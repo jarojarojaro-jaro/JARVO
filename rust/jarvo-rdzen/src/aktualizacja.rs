@@ -2098,7 +2098,7 @@ pub fn miejsca_odwolan(u: &Uklad, dom: &Path) -> Vec<(PathBuf, bool)> {
     pliki.into_iter().filter(|(p, _)| wolno_czytac(p)).collect()
 }
 
-fn linie_pliku(ctx: &mut Kontekst<'_>, p: &Path, publiczne: bool) -> Result<Vec<String>, BladAkt> {
+pub fn linie_pliku(ctx: &mut Kontekst<'_>, p: &Path, publiczne: bool) -> Result<Vec<String>, BladAkt> {
     if !wolno_czytac(p) {
         return Ok(Vec::new());
     }

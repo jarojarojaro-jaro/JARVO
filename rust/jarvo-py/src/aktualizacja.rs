@@ -1236,7 +1236,7 @@ impl Zaleznosci for KontekstPy {
 
     fn sqlite(&mut self, db: &Path, sql: &str, parametry: &[Value]) -> Result<Vec<Vec<Value>>, BladSqlite> {
         Python::attach(|py| {
-            let wynik = (|| -> Result<Vec<Vec<Value>>, BladSqlite> {
+            (|| -> Result<Vec<Vec<Value>>, BladSqlite> {
                 let sqlite3 = py.import("sqlite3").map_err(|e| BladSqlite::Inny(e.to_string()))?;
                 let path_klasa = py
                     .import("pathlib")
@@ -1288,8 +1288,7 @@ impl Zaleznosci for KontekstPy {
                 })();
                 let _ = conn.call_method0("close");
                 wynik
-            })();
-            wynik
+            })()
         })
     }
 
@@ -1614,6 +1613,7 @@ fn ze_stanu<'py>(self_obj: &Bound<'py, PyAny>) -> PyResult<PyRefMut<'py, StanPrz
     Ok(obiekt.extract::<PyRefMut<'_, StanPrzebiegu>>()?)
 }
 
+#[allow(clippy::too_many_arguments)]
 #[pyfunction]
 #[pyo3(signature = (self_obj, u, ot, z, log, r#ref, tylko_sprawdz, magazyn, mimo_kart=false, po_kartach=false))]
 fn _przebieg_nowy(
@@ -2220,15 +2220,22 @@ fn linie_do_py<'py>(py: Python<'py>, linie: &[(String, usize, String)]) -> PyRes
             PyTuple::new(
                 py,
                 vec![
-                    PyString::new(py, &zrodlo).into_any(),
+                    PyString::new(py, zrodlo).into_any(),
                     (*nr).into_pyobject(py)?.into_any(),
-                    PyString::new(py, &linia).into_any(),
+                    PyString::new(py, linia).into_any(),
                 ],
             )?
             .into_any(),
         );
     }
     PyList::new(py, elementy)
+}
+
+#[pyfunction]
+fn _linie_pliku<'py>(py: Python<'py>, p: &Bound<'py, PyAny>, publiczne: bool) -> PyResult<Bound<'py, PyList>> {
+    let p = sciezka_z(p)?;
+    let linie = z_kontekstem(py, |ctx| rdzen::linie_pliku(ctx, &p, publiczne))?;
+    PyList::new(py, linie.iter().map(String::as_str))
 }
 
 fn sciezka_argument(obiekt: Option<&Bound<'_, PyAny>>) -> PyResult<Option<PathBuf>> {
@@ -2441,14 +2448,14 @@ fn nowe_zmiany<'py>(
     let env = slownik_py(env)?;
     let (ile, zmiany, pelna) = z_kontekstem(py, |ctx| rdzen::nowe_zmiany(ctx, baza, cel, klucz, &env))?;
     let lista = PyList::new(py, zmiany.iter().map(|v| z_json(py, v)).collect::<PyResult<Vec<_>>>()?)?;
-    Ok(PyTuple::new(
+    PyTuple::new(
         py,
         vec![
             ile.into_pyobject(py)?.into_any(),
             lista.into_any(),
             PyBool::new(py, pelna).to_owned().into_any(),
         ],
-    )?)
+    )
 }
 
 #[pyfunction]
@@ -2943,6 +2950,7 @@ fn pierwsze_sprawdzenie(py: Python<'_>, u: &Bound<'_, PyAny>, co_ile: f64, teraz
     z_kontekstem(py, |ctx| rdzen::pierwsze_sprawdzenie(ctx, &u, co_ile, teraz_wall))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn aktualizuj_rdzen(
     py: Python<'_>,
     u: &Bound<'_, PyAny>,
@@ -2996,6 +3004,7 @@ fn aktualizuj_rdzen(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 #[pyfunction]
 #[pyo3(signature = (u, ot=None, *, r#ref=None, tylko_sprawdz=false, log=None, zaplecze=None, magazyn=domyslny_magazyn(), mimo_kart=false, po_kartach=false))]
 fn aktualizuj<'py>(
@@ -3497,6 +3506,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(odwolanie_do, m)?)?;
     m.add_function(wrap_pyfunction!(rada_odwolania, m)?)?;
     m.add_function(wrap_pyfunction!(sprzataj, m)?)?;
+    m.add_function(wrap_pyfunction!(_linie_pliku, m)?)?;
     m.add_function(wrap_pyfunction!(_json_z, m)?)?;
     m.add_function(wrap_pyfunction!(opis_liczby_zmian, m)?)?;
     m.add_function(wrap_pyfunction!(regresje, m)?)?;

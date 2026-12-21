@@ -43,6 +43,7 @@ from .jarvo_rdzen.aktualizacja import (API, CO_ILE_PROSBA, CO_ILE_PULS, CO_ILE_R
                                        ZAMEK, ZMIANY_NAJWYZEJ, BladAktualizacji, _Aktualizacja, _GRANICA,
                                        _NIE_CZYTAJ, _POMIN_KOPII, _REF, _RESZTKI, _SHA, _ZLE_ARCHIWUM,
                                        _bez_klucza, _bezpiecznie, _blad_http, _dobry_ref, _json_z, _katalogi_w,
+                                       _linie_pliku,
                                        _klucz_dobry, _klucz_pracy, _liczba, _magazyn_polecenie, _magazyn_windows,
                                        _na_stderr, _otworz, _pisz, _pobierz_plik, _przez_stala, _sciezki_w,
                                        _spij, _stan_po_sprawdzeniu, _sygnaly_konca, _usun_prosbe, _w_uzyciu,
