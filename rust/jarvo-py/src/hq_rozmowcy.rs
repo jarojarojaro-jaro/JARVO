@@ -633,8 +633,7 @@ impl SerwisPy {
         log: Option<Py<PyAny>>,
         zegar: Py<PyAny>,
     ) -> PyResult<Self> {
-        let dane_path = py.import("pathlib")?.getattr("Path")?.call1((dane,))?;
-        let dane_buf = sciezka_z(&dane_path)?;
+        let dane_buf = sciezka_z(dane)?;
         let log = match log {
             Some(l) if l.bind(py).is_truthy()? => Some(l),
             _ => None,
@@ -963,23 +962,8 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
             .call1((PyTuple::new(py, rdzen::TYLKO_DECYZJE)?,))?,
     )?;
     m.add("DECYZJA", re.call_method1("compile", (rdzen::WZOR_DECYZJA, 10))?)?;
-    m.add("_BLAD_KLASA", re.call_method1("compile", (rdzen::WZOR_BLAD_KLASA,))?)?;
-    m.add(
-        "_MODEL_MILCZY",
-        re.call_method1("compile", (rdzen::WZOR_MODEL_MILCZY, 2))?,
-    )?;
-    m.add("_SLAD_LINIA", re.call_method1("compile", (rdzen::WZOR_SLAD_LINIA, 2))?)?;
-    m.add("_MYSLNIK_RE", re.call_method1("compile", (rdzen::WZOR_MYSLNIK,))?)?;
-    m.add("re", re)?;
-    m.add("time", py.import("time")?)?;
-    m.add("Path", py.import("pathlib")?.getattr("Path")?)?;
-    let typing = py.import("typing")?;
-    for nazwa in ["Any", "Callable", "Iterable", "Mapping"] {
-        m.add(nazwa, typing.getattr(nazwa)?)?;
-    }
     m.add_function(wrap_pyfunction!(zdanie_bledu, m)?)?;
     m.add_function(wrap_pyfunction!(do_rozmowy, m)?)?;
     m.add_class::<SerwisPy>()?;
-    m.add_class::<WpisyOmp>()?;
     Ok(())
 }

@@ -11,6 +11,4 @@ if not _app and _Path(__file__).resolve().parent.parts[-2:] == ("hq", "plugin"):
 if _app and _app not in _sys.path:
     _sys.path.append(_app)
 from jarvo.jarvo_rdzen.hq_rozmowcy import (AKTYWNE, DECYZJA, POWIADOM_PO_S, STANY, SYNCHRONIZUJ_S,  # noqa: F401
-                                           TEMAT_S, TYLKO_DECYZJE, Any, Callable, Iterable, Mapping, Path, Serwis,
-                                           _BLAD_KLASA, _MODEL_MILCZY, _MYSLNIK_RE, _SLAD_LINIA, do_rozmowy, re,
-                                           time, zdanie_bledu)
+                                           TEMAT_S, TYLKO_DECYZJE, Serwis, do_rozmowy, zdanie_bledu)

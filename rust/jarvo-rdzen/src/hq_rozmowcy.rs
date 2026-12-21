@@ -4,6 +4,9 @@ use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+
+use crate::system;
+
 pub const STANY: [&str; 8] = [
     "pracuje", "czeka", "wolny", "w_tle", "terminal", "kolejka", "offline", "limit",
 ];
@@ -13,10 +16,14 @@ pub const SYNCHRONIZUJ_S: f64 = 60.0;
 pub const TEMAT_S: f64 = 10.0;
 pub const TYLKO_DECYZJE: [&str; 1] = ["jarvo-patrol"];
 pub const WZOR_DECYZJA: &str = r"^[\s>*_-]*(?:do decyzji|decision needed)[*_]*\s*:[*_]*\s*(.+?)\s*$";
-pub const WZOR_BLAD_KLASA: &str = r"^\s*(?:[\w.]+(?:Error|Exception|Timeout|Interrupt)):\s*";
-pub const WZOR_MODEL_MILCZY: &str = r"unresponsive|no response|timed? ?out|stale";
-pub const WZOR_SLAD_LINIA: &str = r#"^(?:Traceback\b|File\s+")"#;
-pub const WZOR_MYSLNIK: &str = r"\s*[\u2014\u2013]\s*";
+const WZOR_DECYZJA_RDZEN: &str = concat!(
+    r"^[\s\x1c-\x1f>*_-]*(?:do decyzji|decision needed)[*_]*",
+    r"[\s\x1c-\x1f]*:[*_]*[\s\x1c-\x1f]*(.+?)[\s\x1c-\x1f]*$"
+);
+const WZOR_BLAD_KLASA: &str = r"^[\s\x1c-\x1f]*(?:[\w.]+(?:Error|Exception|Timeout|Interrupt)):[\s\x1c-\x1f]*";
+const WZOR_MODEL_MILCZY: &str = r"unresponsive|no response|timed? ?out|stale";
+const WZOR_SLAD_LINIA: &str = r#"^(?:Traceback\b|File[\s\x1c-\x1f]+")"#;
+const WZOR_MYSLNIK: &str = r"[\s\x1c-\x1f]*[—–][\s\x1c-\x1f]*";
 fn wzor(wzór: &str, i: bool, m: bool) -> Regex {
     RegexBuilder::new(wzór)
         .case_insensitive(i)
@@ -24,11 +31,11 @@ fn wzor(wzór: &str, i: bool, m: bool) -> Regex {
         .build()
         .expect("wzór")
 }
-static DECYZJA: LazyLock<Regex> = LazyLock::new(|| wzor(WZOR_DECYZJA, true, true));
+static DECYZJA: LazyLock<Regex> = LazyLock::new(|| wzor(WZOR_DECYZJA_RDZEN, true, true));
 static BLAD_KLASA: LazyLock<Regex> = LazyLock::new(|| wzor(WZOR_BLAD_KLASA, false, false));
 static MODEL_MILCZY: LazyLock<Regex> = LazyLock::new(|| wzor(WZOR_MODEL_MILCZY, true, false));
 static SLAD_LINIA: LazyLock<Regex> = LazyLock::new(|| wzor(WZOR_SLAD_LINIA, true, false));
-static MYSLNIK: LazyLock<Regex> = LazyLock::new(|| wzor(r"\s*[—–]\s*", false, false));
+static MYSLNIK: LazyLock<Regex> = LazyLock::new(|| wzor(WZOR_MYSLNIK, false, false));
 static LINIE: LazyLock<Regex> =
     LazyLock::new(|| wzor(r"\r\n|[\n\r\x0b\x0c\x1c-\x1e\x85\x{2028}\x{2029}]", false, false));
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,7 +207,12 @@ fn prawdziwe(v: Value, domyslny: Value) -> Value {
     if prawda(Some(&v)) { v } else { domyslny }
 }
 fn wymagany<'a, Z: Zaleznosci>(z: &mut Z, v: &'a Value, klucz: &str) -> Result<&'a Value, Z::Blad> {
-    v.get(klucz).ok_or_else(|| z.blad_klucza(klucz))
+    match v {
+        Value::Object(m) => m.get(klucz).ok_or_else(|| z.blad_klucza(klucz)),
+        Value::Array(_) => Err(z.blad_typu("list indices must be integers or slices, not str")),
+        Value::String(_) => Err(z.blad_typu("string indices must be integers, not 'str'")),
+        other => Err(z.blad_typu(&format!("'{}' object is not subscriptable", typ_py(other)))),
+    }
 }
 fn wymagany_tekst<Z: Zaleznosci>(z: &mut Z, v: &Value, klucz: &str) -> Result<String, Z::Blad> {
     Ok(tekst_py(wymagany(z, v, klucz)?))
@@ -208,17 +220,35 @@ fn wymagany_tekst<Z: Zaleznosci>(z: &mut Z, v: &Value, klucz: &str) -> Result<St
 fn liczba_f64<Z: Zaleznosci>(z: &mut Z, v: &Value) -> Result<f64, Z::Blad> {
     match v {
         Value::Bool(b) => Ok(f64::from(*b)),
-        Value::Number(n) => n.as_f64().ok_or_else(|| z.blad_wartosci("float")),
-        Value::String(s) => s.trim().parse().map_err(|_| z.blad_wartosci("float")),
-        _ => Err(z.blad_typu("float()")),
+        Value::Number(n) => n
+            .as_f64()
+            .ok_or_else(|| z.blad_wartosci("could not convert number to float")),
+        Value::String(s) => strip_py(s).parse().map_err(|_| {
+            z.blad_wartosci(&format!(
+                "could not convert string to float: {}",
+                system::repr_napisu(s)
+            ))
+        }),
+        other => Err(z.blad_typu(&format!(
+            "float() argument must be a string or a real number, not '{}'",
+            typ_py(other)
+        ))),
     }
 }
 fn liczba_calkowita<Z: Zaleznosci>(z: &mut Z, v: &Value) -> Result<i64, Z::Blad> {
     match v {
         Value::Bool(b) => Ok(i64::from(*b)),
         Value::Number(n) => Ok(n.as_i64().unwrap_or_else(|| n.as_f64().unwrap_or(0.0).trunc() as i64)),
-        Value::String(s) => s.trim().parse().map_err(|_| z.blad_wartosci("int")),
-        _ => Err(z.blad_typu("int()")),
+        Value::String(s) => strip_py(s).parse().map_err(|_| {
+            z.blad_wartosci(&format!(
+                "invalid literal for int() with base 10: {}",
+                system::repr_napisu(s)
+            ))
+        }),
+        other => Err(z.blad_typu(&format!(
+            "int() argument must be a string, a bytes-like object or a real number, not '{}'",
+            typ_py(other)
+        ))),
     }
 }
 fn dlugosc<Z: Zaleznosci>(z: &mut Z, v: &Value) -> Result<i64, Z::Blad> {
@@ -269,6 +299,13 @@ fn sygnatura(sciezka: &Path, s: Stat, rozmiar: bool) -> Sygnatura {
         size,
     }
 }
+fn stat_lub_none<Z: Zaleznosci>(z: &mut Z, p: &Path) -> Result<Option<Stat>, Z::Blad> {
+    match z.stat(p) {
+        Ok(s) => Ok(s),
+        Err(e) if e.czy_oserror() => Ok(None),
+        Err(e) => Err(e),
+    }
+}
 pub fn zdanie_bledu(tekst: &str, nazwa: &str) -> String {
     let linie: Vec<&str> = splitlines_py(tekst)
         .into_iter()
@@ -278,10 +315,10 @@ pub fn zdanie_bledu(tekst: &str, nazwa: &str) -> String {
     let mut ostatnia = if linie.is_empty() {
         String::new()
     } else {
-        let mut i = linie.len() - 1;
-        while i > 0 && !BLAD_KLASA.is_match(linie[i]) {
-            i -= 1;
-        }
+        let i = (0..linie.len())
+            .rev()
+            .find(|&j| BLAD_KLASA.is_match(linie[j]))
+            .unwrap_or(linie.len() - 1);
         BLAD_KLASA.replace(&linie[i..].join(" "), "").into_owned()
     };
     ostatnia = if SLAD_LINIA.is_match(&ostatnia) {
@@ -344,12 +381,19 @@ pub fn konfiguracja<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Resu
     }
     let mut lista = z.agenci_rozmowcy(&wpisy)?;
     for r in &mut lista {
-        let typ = typ_py(r);
-        let Some(obj) = r.as_object_mut() else {
-            return Err(z.blad_typu(&format!("'{typ}' object does not support item assignment")));
-        };
-        obj.insert("czat".to_string(), Value::from(""));
-        obj.insert("watek_tg".to_string(), Value::from(""));
+        match r {
+            Value::Object(obj) => {
+                obj.insert("czat".to_string(), Value::from(""));
+                obj.insert("watek_tg".to_string(), Value::from(""));
+            }
+            Value::Array(_) => {
+                return Err(z.blad_typu("list indices must be integers or slices, not str"));
+            }
+            other => {
+                let typ = typ_py(other);
+                return Err(z.blad_typu(&format!("'{typ}' object does not support item assignment")));
+            }
+        }
     }
     Ok(lista)
 }
@@ -556,12 +600,18 @@ pub fn stan_hermes<Z: Zaleznosci>(z: &mut Z, r: &Value) -> Result<Value, Z::Blad
             rodowod.push(tekst_py(wymagany(z, s, "sesja_id")?));
         }
         if !rodowod.is_empty() {
-            let teraz = z.teraz()?;
-            match z.czytnik_dzierzawa(&agent, &rodowod, teraz) {
-                Ok(true) => return Ok(wynik("pracuje")),
-                Ok(false) => {}
-                Err(e) if e.czy_value_lub_runtime() => {}
+            let teraz = match z.teraz() {
+                Ok(t) => Some(t),
+                Err(e) if e.czy_value_lub_runtime() => None,
                 Err(e) => return Err(e),
+            };
+            if let Some(teraz) = teraz {
+                match z.czytnik_dzierzawa(&agent, &rodowod, teraz) {
+                    Ok(true) => return Ok(wynik("pracuje")),
+                    Ok(false) => {}
+                    Err(e) if e.czy_value_lub_runtime() => {}
+                    Err(e) => return Err(e),
+                }
             }
         }
     }
@@ -630,7 +680,7 @@ pub fn wpisy_omp<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Result<
         return Ok(z.wpisy_puste());
     }
     let plik = stan.dane.join("jarvo").join("konfig").join(z.plik_konfiguracji()?);
-    let syg = z.stat(&plik)?;
+    let syg = stat_lub_none(z, &plik)?;
     if syg.is_none() || syg != stan.wpisy_syg {
         let (w, nowy_syg) = match z.omp_wpisy(&stan.dane) {
             Ok(w) => (w, syg),
@@ -653,7 +703,7 @@ pub fn plik_sesji<Z: Zaleznosci>(
     let Some(katalog) = wpis_sciezka(z, w, "sesje", Some(&Value::Null))? else {
         return z.omp_plik_sesji(w);
     };
-    let syg = z.stat(&katalog)?.map(|s| sygnatura(&katalog, s, false));
+    let syg = stat_lub_none(z, &katalog)?.map(|s| sygnatura(&katalog, s, false));
     let klucz = wpis_klucz(z, w)?;
     if let Some((Some(stary), plik)) = stan.sesje_pliki.get(&klucz)
         && syg.as_ref() == Some(stary)
@@ -691,7 +741,7 @@ pub fn sygnatura_omp<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Res
         ];
         for p in pliki.into_iter().flatten() {
             let tekst = p.to_string_lossy().into_owned();
-            out.push(match z.stat(&p)? {
+            out.push(match stat_lub_none(z, &p)? {
                 Some(s) => (tekst, Some(s.mtime_ns), Some(s.size)),
                 None => (tekst, None, None),
             });
@@ -774,7 +824,10 @@ pub fn os_omp<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, r: &Value, w:
         Err(e) if e.czy_oserror() => None,
         Err(e) => return Err(e),
     };
-    let s = plik.as_ref().map(|p| z.stat(p)).transpose()?.flatten();
+    let s = match &plik {
+        Some(p) => stat_lub_none(z, p)?,
+        None => None,
+    };
     let syg = match (&plik, s) {
         (Some(p), Some(s)) => Some(sygnatura(p, s, true)),
         _ => None,
@@ -884,6 +937,7 @@ mod testy {
 
     struct Fake {
         teraz: f64,
+        teraz_wynik: Option<Result<f64, BladTest>>,
         logi: Vec<String>,
         omp: bool,
         czytnik: bool,
@@ -923,6 +977,7 @@ mod testy {
         fn nowy() -> Self {
             Fake {
                 teraz: 0.0,
+                teraz_wynik: None,
                 logi: Vec::new(),
                 omp: false,
                 czytnik: false,
@@ -966,7 +1021,10 @@ mod testy {
         type Wpis = Value;
 
         fn teraz(&mut self) -> Result<f64, Self::Blad> {
-            Ok(self.teraz)
+            match &self.teraz_wynik {
+                Some(w) => w.clone(),
+                None => Ok(self.teraz),
+            }
         }
         fn log(&mut self, tekst: &str) -> Result<(), Self::Blad> {
             self.logi.push(tekst.to_string());
@@ -1127,6 +1185,49 @@ mod testy {
             "Brief",
         );
         assert_eq!(uciety, "Brief: nie zrobiłem jej.");
+        assert_eq!(
+            zdanie_bledu("pierwsza linia\nostatnia linia", "Brief"),
+            "Brief: nie zrobiłem jej (ostatnia linia)."
+        );
+    }
+
+    #[test]
+    fn liczba_i_zdanie_blad_maja_komunikaty_pythona() {
+        let mut fake = Fake::nowy();
+        let blad = liczba_f64(&mut fake, &t("abc")).unwrap_err();
+        assert_eq!(blad.nazwa, "ValueError");
+        assert_eq!(blad.tekst, "could not convert string to float: 'abc'");
+        let blad = liczba_f64(&mut fake, &Value::Null).unwrap_err();
+        assert_eq!(blad.nazwa, "TypeError");
+        assert_eq!(
+            blad.tekst,
+            "float() argument must be a string or a real number, not 'NoneType'"
+        );
+        let blad = liczba_calkowita(&mut fake, &t("x")).unwrap_err();
+        assert_eq!(blad.nazwa, "ValueError");
+        assert_eq!(blad.tekst, "invalid literal for int() with base 10: 'x'");
+        let blad = liczba_calkowita(&mut fake, &Value::Null).unwrap_err();
+        assert_eq!(blad.nazwa, "TypeError");
+        assert_eq!(
+            blad.tekst,
+            "int() argument must be a string, a bytes-like object or a real number, not 'NoneType'"
+        );
+        let blad = wymagany(&mut fake, &Value::Array(vec![]), "x").unwrap_err();
+        assert_eq!(blad.nazwa, "TypeError");
+        assert_eq!(blad.tekst, "list indices must be integers or slices, not str");
+    }
+
+    #[test]
+    fn stan_hermes_lapie_value_i_runtime_z_zegara() {
+        let mut fake = Fake::nowy();
+        fake.czytnik = true;
+        let r = obj(vec![("watek_id", t("w1")), ("cel", t("jarvo"))]);
+        fake.db_sesje
+            .insert("w1".to_string(), vec![obj(vec![("sesja_id", t("s1"))])]);
+        fake.teraz_wynik = Some(Err(BladTest::nowy("ValueError")));
+        assert_eq!(stan_hermes(&mut fake, &r).unwrap()["stan"], t("wolny"));
+        fake.teraz_wynik = Some(Err(BladTest::nowy("TypeError")));
+        assert_eq!(stan_hermes(&mut fake, &r).unwrap_err().nazwa, "TypeError");
     }
 
     #[test]
@@ -1143,6 +1244,19 @@ mod testy {
         );
         assert_eq!(do_rozmowy("Do decyzji: x", "Patrol", "jarvo-patrol", true), "");
         assert_eq!(do_rozmowy("decision needed: y", "Patrol", "jarvo-patrol", false), "y");
+        assert_eq!(
+            do_rozmowy("**Do decyzji:** **ważne**  ", "Patrol", "jarvo-patrol", false),
+            "**ważne**"
+        );
+        assert_eq!(
+            do_rozmowy("**Do decyzji: **  abc  ", "Patrol", "jarvo-patrol", false),
+            "**  abc"
+        );
+        assert_eq!(do_rozmowy("Do decyzji:   ", "Patrol", "jarvo-patrol", false), "");
+        assert_eq!(
+            do_rozmowy("\u{1c}**Do decyzji:** **abc**", "Patrol", "jarvo-patrol", false),
+            "**abc**"
+        );
     }
 
     #[test]
