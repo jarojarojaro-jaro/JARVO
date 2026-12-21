@@ -99,8 +99,12 @@ pub trait Otoczenie {
     fn get_indeks(&mut self, o: &Self::Obiekt, indeks: i64) -> Result<Self::Obiekt, Self::Blad>;
     fn przekroj(&mut self, o: &Self::Obiekt, start: i64, koniec: i64) -> Result<Self::Obiekt, Self::Blad>;
     fn ustaw_item(&mut self, o: &mut Self::Obiekt, klucz: &str, wartosc: Self::Obiekt) -> Result<(), Self::Blad>;
-    fn ustaw_item_klucz(&mut self, o: &mut Self::Obiekt, klucz: Self::Obiekt, wartosc: Self::Obiekt)
-    -> Result<(), Self::Blad>;
+    fn ustaw_item_klucz(
+        &mut self,
+        o: &mut Self::Obiekt,
+        klucz: Self::Obiekt,
+        wartosc: Self::Obiekt,
+    ) -> Result<(), Self::Blad>;
     fn ustaw_indeks(&mut self, o: &mut Self::Obiekt, indeks: i64, wartosc: Self::Obiekt) -> Result<(), Self::Blad>;
     fn pop_klucz(&mut self, o: &mut Self::Obiekt, klucz: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad>;
     fn zawiera(&mut self, o: &Self::Obiekt, element: &Self::Obiekt) -> Result<bool, Self::Blad>;
@@ -663,12 +667,7 @@ fn attr<C: Otoczenie>(ot: &mut C, ja: &C::Obiekt, nazwa: &str) -> Result<C::Obie
     ot.getattr(ja, nazwa, None)
 }
 
-fn ustaw_attr<C: Otoczenie>(
-    ot: &mut C,
-    ja: &mut C::Obiekt,
-    nazwa: &str,
-    wartosc: C::Obiekt,
-) -> Result<(), C::Blad> {
+fn ustaw_attr<C: Otoczenie>(ot: &mut C, ja: &mut C::Obiekt, nazwa: &str, wartosc: C::Obiekt) -> Result<(), C::Blad> {
     ot.ustaw_atrybut(ja, nazwa, wartosc)
 }
 
@@ -681,11 +680,7 @@ fn metoda<C: Otoczenie>(
     ot.wywolaj_metode_ja(ja, nazwa, args)
 }
 
-fn podziel_tekst<C: Otoczenie>(
-    ot: &mut C,
-    baza: &C::Obiekt,
-    element: &str,
-) -> Result<C::Obiekt, C::Blad> {
+fn podziel_tekst<C: Otoczenie>(ot: &mut C, baza: &C::Obiekt, element: &str) -> Result<C::Obiekt, C::Blad> {
     let el = ot.tekst_obiekt(element);
     ot.podziel_sciezke(baza, &el)
 }
@@ -1055,11 +1050,7 @@ pub fn raporty<C: Otoczenie>(ot: &mut C, ja: &mut C::Obiekt, raporty: &C::Obiekt
 }
 
 /// Stan rozmówcy Hermesa na podstawie przebiegów wątku i dzierżawy obcej tury.
-pub fn stan_hermes<C: Otoczenie>(
-    ot: &mut C,
-    ja: &mut C::Obiekt,
-    r: &C::Obiekt,
-) -> Result<C::Obiekt, C::Blad> {
+pub fn stan_hermes<C: Otoczenie>(ot: &mut C, ja: &mut C::Obiekt, r: &C::Obiekt) -> Result<C::Obiekt, C::Blad> {
     let watek_get = ot.get_opt(r, "watek_id")?;
     let przebiegi = if ot.prawda(&watek_get)? {
         let wid = ot.get_item(r, "watek_id")?;
@@ -1087,10 +1078,7 @@ pub fn stan_hermes<C: Otoczenie>(
         let n = ot.dlugosc(&przebiegi)?;
         let kolejka = ot.tekst_obiekt("kolejka");
         let czeka = ot.int_obiekt(n);
-        return ot.slownik_obiekt(vec![
-            ("stan".to_string(), kolejka),
-            ("czeka".to_string(), czeka),
-        ]);
+        return ot.slownik_obiekt(vec![("stan".to_string(), kolejka), ("czeka".to_string(), czeka)]);
     }
     let czytnik = attr(ot, ja, "czytnik")?;
     if !ot.czy_none(&czytnik) {
@@ -1137,11 +1125,7 @@ pub fn stan_hermes<C: Otoczenie>(
     };
     let status = ot.get_opt(&w_pusty, "status")?;
     let czeka = ot.tekst_obiekt("czeka");
-    let stan = if ot.rowne(&status, &czeka)? {
-        "czeka"
-    } else {
-        "wolny"
-    };
+    let stan = if ot.rowne(&status, &czeka)? { "czeka" } else { "wolny" };
     let stan_obj = ot.tekst_obiekt(stan);
     ot.slownik_obiekt(vec![("stan".to_string(), stan_obj)])
 }
@@ -1163,10 +1147,7 @@ pub fn stan_omp<C: Otoczenie>(
     if ot.czy_none(&w) {
         let offline = ot.tekst_obiekt("offline");
         let powod = ot.tekst_obiekt("brak wpisu");
-        return ot.slownik_obiekt(vec![
-            ("stan".to_string(), offline),
-            ("powod".to_string(), powod),
-        ]);
+        return ot.slownik_obiekt(vec![("stan".to_string(), offline), ("powod".to_string(), powod)]);
     }
     let wynik_stanu = match attr(ot, ja, "omp") {
         Ok(omp) => ot.omp_stan(&omp, &w),
@@ -1177,10 +1158,7 @@ pub fn stan_omp<C: Otoczenie>(
         Err(e) if e.czy_zwykly_wyjatek() => {
             let offline = ot.tekst_obiekt("offline");
             let powod = ot.tekst_obiekt(&e.nazwa_wyjatku());
-            return ot.slownik_obiekt(vec![
-                ("stan".to_string(), offline),
-                ("powod".to_string(), powod),
-            ]);
+            return ot.slownik_obiekt(vec![("stan".to_string(), offline), ("powod".to_string(), powod)]);
         }
         Err(e) => return Err(e),
     };
@@ -1327,7 +1305,9 @@ pub fn plik_sesji<C: Otoczenie>(ot: &mut C, ja: &mut C::Obiekt, w: &C::Obiekt) -
     let sesje_pliki = attr(ot, ja, "_sesje_pliki")?;
     let klucz = ot.getattr(w, "klucz", None)?;
     let stary = ot.get_klucz(&sesje_pliki, &klucz)?;
-    if !ot.czy_none(&stary) && let Some(syg_obj) = &syg {
+    if !ot.czy_none(&stary)
+        && let Some(syg_obj) = &syg
+    {
         let stary_syg = ot.get_indeks(&stary, 0)?;
         if ot.rowne(&stary_syg, syg_obj)? {
             return ot.get_indeks(&stary, 1);
@@ -1532,12 +1512,7 @@ pub fn stany<C: Otoczenie>(ot: &mut C, ja: &mut C::Obiekt, tylko_omp: bool) -> R
 }
 
 /// Obsługa przyrostu pliku sesji omp dla rozmówcy.
-pub fn os_omp<C: Otoczenie>(
-    ot: &mut C,
-    ja: &mut C::Obiekt,
-    r: &C::Obiekt,
-    w: &C::Obiekt,
-) -> Result<(), C::Blad> {
+pub fn os_omp<C: Otoczenie>(ot: &mut C, ja: &mut C::Obiekt, r: &C::Obiekt, w: &C::Obiekt) -> Result<(), C::Blad> {
     let wynik_pliku = metoda(ot, ja, "_plik_sesji", vec![w.clone()]);
     let (plik, s) = match wynik_pliku {
         Ok(plik) => {
@@ -2068,10 +2043,7 @@ mod testy {
             domyslny: &Self::Obiekt,
         ) -> Result<Self::Obiekt, Self::Blad> {
             match o {
-                Value::Object(m) => Ok(m
-                    .get(&klucz_tekst(klucz))
-                    .cloned()
-                    .unwrap_or_else(|| domyslny.clone())),
+                Value::Object(m) => Ok(m.get(&klucz_tekst(klucz)).cloned().unwrap_or_else(|| domyslny.clone())),
                 _ => Err(BladTest::nowy("AttributeError")),
             }
         }
@@ -2112,8 +2084,16 @@ mod testy {
             match o {
                 Value::Array(a) => {
                     let len = a.len() as i64;
-                    let s = if start < 0 { (len + start).max(0) } else { start.min(len) } as usize;
-                    let e = if koniec < 0 { (len + koniec).max(0) } else { koniec.min(len) } as usize;
+                    let s = if start < 0 {
+                        (len + start).max(0)
+                    } else {
+                        start.min(len)
+                    } as usize;
+                    let e = if koniec < 0 {
+                        (len + koniec).max(0)
+                    } else {
+                        koniec.min(len)
+                    } as usize;
                     if s >= e {
                         Ok(lista(vec![]))
                     } else {
@@ -2157,12 +2137,7 @@ mod testy {
             }
         }
 
-        fn ustaw_indeks(
-            &mut self,
-            o: &mut Self::Obiekt,
-            indeks: i64,
-            wartosc: Self::Obiekt,
-        ) -> Result<(), Self::Blad> {
+        fn ustaw_indeks(&mut self, o: &mut Self::Obiekt, indeks: i64, wartosc: Self::Obiekt) -> Result<(), Self::Blad> {
             match o {
                 Value::Array(a) => {
                     if indeks < 0 || indeks as usize >= a.len() {
@@ -2401,9 +2376,7 @@ mod testy {
 
         fn podziel_sciezke(&mut self, baza: &Self::Obiekt, element: &Self::Obiekt) -> Result<Self::Obiekt, Self::Blad> {
             match (baza, element) {
-                (Value::String(b), Value::String(e)) => {
-                    Ok(tekst(&PathBuf::from(b).join(e).to_string_lossy()))
-                }
+                (Value::String(b), Value::String(e)) => Ok(tekst(&PathBuf::from(b).join(e).to_string_lossy())),
                 _ => Err(BladTest::nowy("TypeError")),
             }
         }
@@ -2493,8 +2466,7 @@ mod testy {
             raport: RaportDoDodania<Self::Obiekt>,
         ) -> Result<Self::Obiekt, Self::Blad> {
             let _ = (db, wid);
-            self.dodane_raporty
-                .push((raport.klucz, raport.tekst, raport.dane));
+            self.dodane_raporty.push((raport.klucz, raport.tekst, raport.dane));
             self.db_dodaj_raport.clone()
         }
 
@@ -2634,7 +2606,10 @@ mod testy {
             ("dane", tekst(&dane_root().to_string_lossy())),
             ("omp", if omp { tekst("omp") } else { Value::Null }),
             ("czytnik", if czytnik { tekst("czytnik") } else { Value::Null }),
-            ("czytnik_omp", if czytnik_omp { tekst("czytnik_omp") } else { Value::Null }),
+            (
+                "czytnik_omp",
+                if czytnik_omp { tekst("czytnik_omp") } else { Value::Null },
+            ),
             ("_pliki", obj(vec![])),
             ("log", tekst("log")),
             ("zegar", tekst("zegar")),
@@ -2749,14 +2724,8 @@ mod testy {
         let mut ja = nowy_serwis(true, false, false);
         let wynik_konfiguracji = konfiguracja(&mut a, &mut ja).unwrap();
         assert_eq!(wynik_konfiguracji.as_array().map(|v| v.len()), Some(1));
-        assert_eq!(
-            wynik_konfiguracji[0].get("czat").and_then(Value::as_str),
-            Some("")
-        );
-        assert_eq!(
-            wynik_konfiguracji[0].get("watek_tg").and_then(Value::as_str),
-            Some("")
-        );
+        assert_eq!(wynik_konfiguracji[0].get("czat").and_then(Value::as_str), Some(""));
+        assert_eq!(wynik_konfiguracji[0].get("watek_tg").and_then(Value::as_str), Some(""));
         assert!(a.logi.iter().any(|l| l == "jarvo-hq: rozmowcy omp: ValueError"));
 
         let mut a2 = Atrapa::nowy();
@@ -2788,10 +2757,7 @@ mod testy {
         a.zegar = 123.0;
         let mut ja = nowy_serwis(false, false, false);
         let wynik = synchronizuj(&mut a, &mut ja).unwrap();
-        assert_eq!(
-            wynik.get("nowe").and_then(Value::as_array).map(|a| a.len()),
-            Some(1)
-        );
+        assert_eq!(wynik.get("nowe").and_then(Value::as_array).map(|a| a.len()), Some(1));
         assert_eq!(attr_value(&ja, "_sync_at").as_f64(), Some(123.0));
         assert_eq!(attr_value(&ja, "_lista").as_array().map(|a| a.len()), Some(1));
         assert!(a.logi.iter().any(|l| l == "jarvo-hq: rozmówcy: nowi 1, usunięci 0"));
@@ -2937,11 +2903,7 @@ mod testy {
         let dodane = raporty(&mut a, &mut ja, &lista(vec![patrol, brief])).unwrap();
         assert_eq!(dodane, 2);
         assert_eq!(a.dodane_raporty.len(), 2);
-        assert!(
-            a.dodane_raporty
-                .iter()
-                .any(|(_, t, _)| t.as_str() == Some("☀️ Brief"))
-        );
+        assert!(a.dodane_raporty.iter().any(|(_, t, _)| t.as_str() == Some("☀️ Brief")));
         assert!(a.dodane_raporty.iter().any(|(_, _, d)| {
             d.get("plik")
                 .and_then(Value::as_str)
@@ -3016,10 +2978,7 @@ mod testy {
         assert_eq!(tury[0].get("watek_id").and_then(Value::as_str), Some("w1"));
         assert_eq!(tury[0].get("agent").and_then(Value::as_str), Some("s:op"));
         assert_eq!(
-            tury[0]
-                .get("tura")
-                .and_then(|t| t.get("id"))
-                .and_then(Value::as_str),
+            tury[0].get("tura").and_then(|t| t.get("id")).and_then(Value::as_str),
             Some("t1")
         );
         let st2 = stan_omp(
@@ -3232,10 +3191,7 @@ mod testy {
         assert_eq!(zm[0].get("powiadom").and_then(Value::as_bool), Some(true));
         assert_eq!(zm[0].get("stan").and_then(Value::as_str), Some("czeka"));
         assert_eq!(attr_value(&ja, "watki"), lista(vec![tekst("w1")]));
-        assert_eq!(
-            attr_value(&ja, "_powiadomione"),
-            lista(vec![tekst("f:jarvo")])
-        );
+        assert_eq!(attr_value(&ja, "_powiadomione"), lista(vec![tekst("f:jarvo")]));
         assert_eq!(a.zdarzenia.len(), 1);
         assert_eq!(a.zdarzenia[0].0, "rozmowca.stan");
 

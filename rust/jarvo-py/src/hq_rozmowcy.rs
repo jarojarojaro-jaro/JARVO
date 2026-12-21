@@ -214,14 +214,6 @@ fn tekst_or_pusty(py: Python<'_>, o: &Bound<'_, PyAny>) -> Result<String, BladPy
     }
 }
 
-fn lista_do_py(py: Python<'_>, lista: Vec<ObiektPy>) -> PyResult<Py<PyAny>> {
-    let wynik = PyList::empty(py);
-    for o in lista {
-        wynik.append(o.do_bound(py))?;
-    }
-    Ok(wynik.into_any().unbind())
-}
-
 struct Kontekst<'py> {
     py: Python<'py>,
     nadpisania: HashMap<&'static str, Py<PyAny>>,
@@ -1386,7 +1378,9 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(_stany, m)?)?;
     m.add_function(wrap_pyfunction!(_os_omp, m)?)?;
     let nazwa_pliku = "<jarvo_rdzen.hq_rozmowcy>";
-    let kod = builtins.getattr("compile")?.call1((ZRODLO_SERWISU, nazwa_pliku, "exec"))?;
+    let kod = builtins
+        .getattr("compile")?
+        .call1((ZRODLO_SERWISU, nazwa_pliku, "exec"))?;
     builtins.getattr("exec")?.call1((kod, m.dict()))?;
     let klasa = m.getattr("Serwis")?.unbind();
     let _ = KLASA_SERWISU.set(py, klasa);
