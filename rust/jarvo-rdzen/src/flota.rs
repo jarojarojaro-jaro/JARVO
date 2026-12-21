@@ -546,13 +546,14 @@ pub fn opcje_buildu<E: From<Blad>>(
     let argv = vec![tekst(python), "-P".to_owned(), tekst(build_py), "--help".to_owned()];
     let mut polecenie = polecenie(&argv, Some(cwd), env);
     let mut przerwanie_blad = || przerwanie().map_err(Blad::bez_sciezki);
+    let mut sen = |s: f64| proces::spij::<Blad>(s);
     let wynik = proces::wynik::<Blad>(
         &mut polecenie,
         limit_czasu(180.0),
         false,
         None,
         &mut przerwanie_blad,
-        &mut proces::spij::<Blad>,
+        &mut sen,
     );
     let w = match wynik {
         Ok(Ok(Some(w))) => w,
@@ -1052,13 +1053,14 @@ pub fn nakladka_floty<E: From<Blad>>(
         ustaw_env(&mut env_git, "GIT_TERMINAL_PROMPT", "0");
         let mut polecenie = polecenie(&argv, None, &env_git);
         let mut przerwanie_blad = || przerwanie().map_err(Blad::bez_sciezki);
+        let mut sen = |s: f64| proces::spij::<Blad>(s);
         let wynik = proces::wynik::<Blad>(
             &mut polecenie,
             limit_czasu(czas_pull),
             false,
             None,
             &mut przerwanie_blad,
-            &mut proces::spij::<Blad>,
+            &mut sen,
         );
         match wynik {
             Ok(Ok(Some(w))) => {
