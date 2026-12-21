@@ -37,10 +37,7 @@ fn blad_agenta_py(py: Python<'_>, b: &rdzen::BladAgenta) -> PyErr {
     let Some(klasa) = BLAD_AGENTA.get(py) else {
         return PyValueError::new_err(b.pl.clone());
     };
-    match klasa
-        .bind(py)
-        .call1((b.pl.as_str(), b.en.as_str(), b.kod.as_str()))
-    {
+    match klasa.bind(py).call1((b.pl.as_str(), b.en.as_str(), b.kod.as_str())) {
         Ok(instancja) => PyErr::from_value(instancja),
         Err(e) => e,
     }
