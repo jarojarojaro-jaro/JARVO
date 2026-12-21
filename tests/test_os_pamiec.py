@@ -2,6 +2,7 @@
 i wąski odczyt przebiegów (rozmowy.przebiegi_osi). Atrapy jak w tests/test_scalanie.py."""
 import json
 import sqlite3
+from pathlib import Path
 
 import pytest
 
@@ -81,26 +82,32 @@ def dane():
     return Baza([w1], [p1], {"web": ["s1"]}), Staly(wiersze)
 
 
-def os_(db, czytnik, plik=None):
-    return json.dumps(sc.os_watku(db, czytnik, WID, budzenia=bz, plik=plik, utajnij=str), ensure_ascii=False)
+def os_(db, czytnik, plik=None, etykieta=None):
+    wynik = sc.os_watku(db, czytnik, WID, budzenia=bz, plik=plik, utajnij=str, etykieta=etykieta)
+    return json.dumps(wynik, ensure_ascii=False)
 
 
 @pytest.fixture
-def liczba(monkeypatch):
-    """Lista wywołań prawdziwego _czlonek; pamięć pozycji pusta na starcie testu."""
-    sc._czlonkowie.clear()
+def liczba():
+    """Dane mają jeden krok: wyliczenie jego etykiety oznacza ponowne przetworzenie sesji."""
     wolania = []
-    prawdziwy = sc._czlonek
-    monkeypatch.setattr(sc, "_czlonek", lambda *a, **k: wolania.append(1) or prawdziwy(*a, **k))
-    return wolania
+
+    def etykieta(nazwa, args):
+        wolania.append(nazwa)
+        return {}
+
+    return etykieta, wolania
 
 
 def z_pamiecia(liczba, db, staly, plik=None):
     """(odpowiedź z pamięcią, ile razy liczono pozycje); odpowiedź bez pamięci musi być znak w znak ta sama."""
-    przed = len(liczba)
-    wynik = os_(db, staly, plik)
-    liczone = len(liczba) - przed
-    assert wynik == os_(db, Zwykly(staly.wiersze), plik)
+    etykieta, wolania = liczba
+    wolania.clear()
+    wynik = os_(db, staly, plik, etykieta)
+    liczone = len(wolania)
+    wolania.clear()
+    assert wynik == os_(db, Zwykly(staly.wiersze), plik, etykieta)
+    assert wolania == ["terminal"]
     return wynik, liczone
 
 
@@ -118,7 +125,7 @@ def test_pozycje_czlonka_z_pamieci_te_same_co_bez_pamieci(liczba):
     assert liczone == 0 and bez_pliku != pierwsza and "/opt/data/x.txt\"}" not in bez_pliku
 
 
-def test_pliki_sprawdzane_tylko_dla_zwracanej_strony(liczba):
+def test_pliki_sprawdzane_tylko_dla_zwracanej_strony():
     """Wywołanie `os_watku(..., limit=4)` nie może sprawdzać na dysku (`plik()`) ścieżek z pozycji spoza strony."""
     wpisy, przebiegi, wiersze = [], [], []
     for n in range(1, 21):
@@ -329,6 +336,8 @@ def test_losowy_os_z_pamiecia_zgodny_z_wynikiem_bez_pamieci(tmp_path):
 
     rz = load_script("hq/plugin/rozmowy.py", "jarvo_test_os_losowy_rozmowy")
     core = load_script("hq/plugin/hq_core.py", "jarvo_test_os_losowy_hq_core")
+    sciezki = load_script("hq/plugin/sciezki.py", "jarvo_test_os_losowy_sciezki")
+    ochrona = load_script("hq/plugin/ochrona.py", "jarvo_test_os_losowy_ochrona")
 
     class RozmowyBezPamieci(rz.Rozmowy):
         def wersja_danych(self):
@@ -362,7 +371,6 @@ def test_losowy_os_z_pamiecia_zgodny_z_wynikiem_bez_pamieci(tmp_path):
     czytnik_ref = cz.Czytnik(profile, lambda: ["jarvo"], tryb="zapasowy")
     czytnik_ref.linie_niezmienne = False
     roots = core.Roots(jarvo_dir=jarvo_dir, korzen=dom)
-    sc._czlonkowie.clear()
 
     def plik_z_pamiecia(raw: str):
         p = core.safe_path(raw, roots)
@@ -372,7 +380,7 @@ def test_losowy_os_z_pamiecia_zgodny_z_wynikiem_bez_pamieci(tmp_path):
         if not raw or "\x00" in raw:
             return None
         try:
-            p = (core.Path(core.sciezki.na_dysk(raw, dom))).resolve(strict=True)
+            p = Path(sciezki.na_dysk(raw, dom)).resolve(strict=True)
         except (OSError, RuntimeError):
             return None
         dozw = [(jarvo_dir / r).resolve() for r in core.PREVIEW_ROOTS] + [
@@ -383,7 +391,7 @@ def test_losowy_os_z_pamiecia_zgodny_z_wynikiem_bez_pamieci(tmp_path):
                 p.relative_to(r)
             except ValueError:
                 continue
-            if p.is_file() and not core._modul("ochrona").poufny_krok(p.as_posix()):
+            if p.is_file() and not ochrona.poufny_krok(p.as_posix()):
                 return core.file_entry(p)
             return None
         return None
@@ -415,7 +423,11 @@ def test_losowy_os_z_pamiecia_zgodny_z_wynikiem_bez_pamieci(tmp_path):
                 nowe[s][1] = max(nowe[s][0], min(nowe[s][1], inf["od_ponownie"]))
         ma_starsze = any(p["_i"] < nowe.get(s, [0, 0])[0] for s, p in scalone)
         kursor = sc.koduj_kursor(g, nowe)
-        wynik = {"pozycje": sc._gotowa_strona(strona, plik_bez_pamieci, str),
+        eksport = sc.pozycje_eksportu(db_ref, czytnik_ref, wid, limit=len(scalone) or 1,
+                                     budzenia=bz, plik=plik_bez_pamieci, utajnij=str)
+        assert [p["id"] for p in eksport] == [p["id"] for _, p in scalone]
+        gotowe = {(s, p["_i"], p["id"]): e for (s, p), e in zip(scalone, eksport)}
+        wynik = {"pozycje": [gotowe[s, p["_i"], p["id"]] for s, p in strona],
                  "przed": kursor if ma_starsze else None, "po": kursor}
         if pelny:
             wynik["pelny"] = True
