@@ -15,7 +15,6 @@
 - Polecenie `jarvo-model` i poczekalnia lekcji znajdują Pythona Hermesa 1.0.8.
 - Agent z narzędziami telefonu steruje telefonem przez `mcp__phone__*`; sterownik `body.py` w terminalu dostaje odmowę z radą.
 - Pasek podagentów Operatora i Kernela pokazuje też pomocników uruchomionych innym narzędziem, z modelem i poziomem myślenia.
-- Obraz dla VPS bierze Chromium z obrazu Hermesa 1.0.8.
 - Rozmowa, której sesja pochodzi z tematu Telegrama, dostaje w panelu własną sesję Hermesa, a sesja tematu zostaje w historii rozmowy.
 - Ustawienia › Użycie pokazują jedną subskrypcję jednym wierszem, także gdy korzystają z niej i Hermes, i omp.
 - `/compact` w rozmowie Kernela i Operatora kończy się wynikiem także wtedy, gdy odpowiedź omp jest większa niż 1 MiB.
