@@ -124,12 +124,16 @@ fn lista_napisow(obj: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
     Ok(wynik)
 }
 
+fn int_py(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<i32> {
+    let w = py.import("builtins")?.getattr("int")?.call1((obj,))?;
+    w.extract::<i32>()
+}
+
 fn jako_int_py(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<i32> {
     if obj.is_none() {
         return Ok(0);
     }
-    let w = py.import("builtins")?.getattr("int")?.call1((obj,))?;
-    w.extract::<i32>()
+    int_py(py, obj)
 }
 
 fn int_lub_zero(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<i32> {
@@ -752,11 +756,7 @@ impl rdzen::Zaplecze for ZapleczePy {
                     continue;
                 }
                 let kod = match strumien.getattr("encoding") {
-                    Ok(v) if v.is_truthy()? => v
-                        .str()?
-                        .to_string_lossy()
-                        .to_lowercase()
-                        .replace(['-', '_'], ""),
+                    Ok(v) if v.is_truthy()? => v.str()?.to_string_lossy().to_lowercase().replace(['-', '_'], ""),
                     Ok(_) => String::new(),
                     Err(e) if e.is_instance_of::<PyAttributeError>(py) => String::new(),
                     Err(e) => return Err(e),
@@ -808,10 +808,10 @@ impl rdzen::Zaplecze for ZapleczePy {
             let lista = PyList::new(py, argv.iter().map(String::as_str))?;
             let log = klasa.call1((sciezka_py(py, sciezka)?, lista))?;
             let sys = py.import("sys")?;
-            if sys.getattr("stdout")?.is_none() {
+            if !sys.getattr("stdout")?.is_truthy()? {
                 sys.setattr("stdout", &log)?;
             }
-            if sys.getattr("stderr")?.is_none() {
+            if !sys.getattr("stderr")?.is_truthy()? {
                 sys.setattr("stderr", &log)?;
             }
             Ok(())
@@ -1488,7 +1488,7 @@ impl rdzen::OtoczenieCli for OtoczeniePy {
             let lista = PyList::new(py, argv.iter().map(String::as_str))?;
             let env_obj = z_json(py, env)?;
             let w = f.call1((lista, env_obj))?;
-            Ok(Some(jako_int_py(py, &w)?))
+            Ok(Some(int_py(py, &w)?))
         })
     }
 
