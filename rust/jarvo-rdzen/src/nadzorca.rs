@@ -5182,6 +5182,14 @@ pub trait GlowneZaleznosci: Send + Sync {
     fn uslugi_jarva(&self, u: &Uklad, env: &[(String, String)]) -> Result<Vec<Usluga>, Blad>;
     fn uruchom_serwis(&self, u: &Uklad, env: &[(String, String)], uslugi: Vec<Usluga>) -> Result<i32, Blad>;
 
+    fn szerokosc_terminala(&self) -> usize {
+        std::env::var("COLUMNS")
+            .ok()
+            .and_then(|s| s.trim().parse().ok())
+            .filter(|&n| n > 0)
+            .unwrap_or(80)
+    }
+
     /// Tłumaczenie komunikatów argparse (w CLI `jarvo` podmienia `argparse._` na polskie napisy).
     fn tlumacz(&self, tekst: &str) -> String {
         tekst.to_owned()
@@ -5334,16 +5342,6 @@ fn linie_uzycia(czesci: &[&str], wciecie: &str, prefiks: Option<&str>, text_widt
     linie
 }
 
-fn szerokosc_terminala() -> usize {
-    match std::env::var("COLUMNS") {
-        Ok(wartosc) => match wartosc.trim().parse::<i64>() {
-            Ok(kolumny) if kolumny > 0 => kolumny as usize,
-            _ => 80,
-        },
-        Err(_) => 80,
-    }
-}
-
 fn uzycie_tekst(z: &dyn GlowneZaleznosci, kolumny: usize) -> String {
     let prefiks = z.tlumacz("usage: ");
     let szerokosc = kolumny.saturating_sub(2);
@@ -5436,11 +5434,11 @@ fn pomoc_tekst(z: &dyn GlowneZaleznosci, kolumny: usize) -> String {
 }
 
 fn pomoz_tekst(z: &dyn GlowneZaleznosci) -> String {
-    pomoc_tekst(z, szerokosc_terminala())
+    pomoc_tekst(z, z.szerokosc_terminala())
 }
 
 fn blad_argparse(z: &dyn GlowneZaleznosci, wiadomosc: &str) -> String {
-    let usage = uzycie_tekst(z, szerokosc_terminala());
+    let usage = uzycie_tekst(z, z.szerokosc_terminala());
     let szablon = z.tlumacz("%(prog)s: error: %(message)s\n");
     let linia = szablon.replace("%(prog)s", PROGRAM).replace("%(message)s", wiadomosc);
     format!("{usage}\n{}", linia.trim_end_matches('\n'))

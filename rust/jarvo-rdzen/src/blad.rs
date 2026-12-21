@@ -89,6 +89,10 @@ impl Rodzaj {
             Self::Model => "BladModelu",
             Self::LokalnyInstalator => "BladInstalacjiLokalnej",
             Self::Sieci => "BladSieci",
+            Self::Nadzorca => "BladNadzorcy",
+            Self::NadzorcaJuzDziala => "NadzorcaJuzDziala",
+            Self::NadzorcaNieDziala => "NadzorcaNieDziala",
+            Self::NadzorcaZatrzymany => "NadzorcaZatrzymany",
         }
     }
 }

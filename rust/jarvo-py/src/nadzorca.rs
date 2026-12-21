@@ -2698,6 +2698,16 @@ impl rdzen::GlowneZaleznosci for GlownePy {
         Python::attach(|py| self.uruchom_serwis_py(py, u, env, uslugi))
     }
 
+    fn szerokosc_terminala(&self) -> usize {
+        Python::attach(|py| {
+            py.import("shutil")
+                .and_then(|m| m.call_method0("get_terminal_size"))
+                .and_then(|rozmiar| rozmiar.getattr("columns"))
+                .and_then(|kolumny| kolumny.extract::<usize>())
+                .unwrap_or(80)
+        })
+    }
+
     fn tlumacz(&self, tekst: &str) -> String {
         Python::attach(|py| {
             py.import("argparse")

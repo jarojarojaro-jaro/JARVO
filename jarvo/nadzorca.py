@@ -4,8 +4,7 @@ rust/jarvo-py/src/nadzorca.rs, budowa modułu: rust/README.md.
 """
 from __future__ import annotations
 
-import subprocess  # noqa: F401
-import sys
+import sys as _sys
 
 from . import przenosne, sprzatanie_kart, srodowisko  # noqa: F401
 from .jarvo_rdzen.nadzorca import (KOD_POSTOJ, KOD_RESTART, KOMPUTER, LIMIT_STOPU_BRAMY, LIMIT_STOPU_KOMPUTERA,  # noqa: F401
@@ -26,4 +25,4 @@ if WINDOWS:
     from .jarvo_rdzen.nadzorca import _sid_uzytkownika  # noqa: F401
 
 if __name__ == "__main__":
-    sys.exit(main())
+    _sys.exit(main())
