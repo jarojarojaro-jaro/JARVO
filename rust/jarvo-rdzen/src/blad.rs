@@ -34,6 +34,8 @@ pub enum Rodzaj {
     Uklad,
     /// `manifest.BrakNarzedzia`: narzędzia albo pliku platformy nie ma w manifeście.
     BrakNarzedzia,
+    /// `hermes.BladHermesa`: instalacja albo konfiguracja Hermesa się nie udała.
+    Hermes,
 }
 
 /// Błąd operacji rdzenia.
