@@ -5,7 +5,7 @@
 - **Startery**: stała lista, jeden na specjalistę z floty (agent musi być w `fleet.json`), PL i EN. Klik tylko
   wpisuje tekst do pola wiadomości (adresat: Jarvo, bez wysyłki); awatar pokazuje specjalistę, który zwykle to robi.
   „Poznajmy się” nie jest starterem: żyje w karcie gotowości, dopóki USER.md nie ma imienia.
-- **Każdy starter to eksperyment** (`nawyki.db`, tabele `podpowiedzi`, `reakcje`, `zakazy`, `meta`; reszta
+- **Każdy starter to eksperyment** (`nawyki.db`, tabele `podpowiedzi`, `reakcje`, `typy`, `zakazy`, `meta`; reszta
   schematu spec-nauka §8.2 przyjdzie w etapie 4c). Reakcje klienta: `pokazana` (raz na dzień, klucz od klienta),
   `kliknieta`, `odrzucona` (×), `nigdy` („Nie pokazuj tego”: na zawsze, zakaz w `zakazy`). Idempotentne po `klucz`.
   Starter ma stały identyfikator (`id_startera`), więc `GET /podpowiedzi` tylko czyta (połączenie `mode=ro`); wiersz
