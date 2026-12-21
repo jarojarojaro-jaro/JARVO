@@ -171,10 +171,10 @@ fn kwargs_py<'py>(py: Python<'py>, kwargs: Option<Value>) -> PyResult<Option<Bou
 fn modul_hq_py<'py>(py: Python<'py>, nazwa: &str, plik: &str, repo: &Path) -> PyResult<Bound<'py, PyAny>> {
     let sys = py.import("sys")?;
     let modules = sys.getattr("modules")?;
-    if let Ok(m) = modules.get_item(nazwa) {
-        if !m.is_none() {
-            return Ok(m);
-        }
+    if let Ok(m) = modules.get_item(nazwa)
+        && !m.is_none()
+    {
+        return Ok(m);
     }
     let importlib = py.import("importlib.util")?;
     let sciezka = sciezka_py(py, &repo.join("hq").join("plugin").join(plik))?;
@@ -618,14 +618,14 @@ impl Swiat for PySwiat {
     }
 
     fn proc_pid(&self, proc: &Self::Obiekt) -> Result<i64, Self::Blad> {
-        Python::attach(|py| Ok(proc.0.bind(py).getattr("pid")?.extract::<i64>()?)).map_err(BladWywolania)
+        Python::attach(|py| proc.0.bind(py).getattr("pid")?.extract::<i64>()).map_err(BladWywolania)
     }
 
     fn proc_czekaj_terminal(&self, proc: &Self::Obiekt) -> Result<i32, Self::Blad> {
         Python::attach(|py| {
             loop {
                 match proc.0.bind(py).call_method0("wait") {
-                    Ok(v) => return Ok(v.extract::<i32>()?),
+                    Ok(v) => return v.extract::<i32>(),
                     Err(e) if e.is_instance_of::<PyKeyboardInterrupt>(py) => continue,
                     Err(e) => return Err(e),
                 }
@@ -694,7 +694,7 @@ impl Swiat for PySwiat {
     fn stdin_read(&self) -> Result<String, Self::Blad> {
         Python::attach(|py| {
             let sys = py.import("sys")?;
-            Ok(tekst_py(&sys.getattr("stdin")?.call_method0("read")?)?)
+            tekst_py(&sys.getattr("stdin")?.call_method0("read")?)
         })
         .map_err(BladWywolania)
     }
@@ -702,7 +702,7 @@ impl Swiat for PySwiat {
     fn stdin_isatty(&self) -> Result<bool, Self::Blad> {
         Python::attach(|py| {
             let sys = py.import("sys")?;
-            Ok(sys.getattr("stdin")?.call_method0("isatty")?.is_truthy()?)
+            sys.getattr("stdin")?.call_method0("isatty")?.is_truthy()
         })
         .map_err(BladWywolania)
     }
@@ -766,7 +766,7 @@ impl Swiat for PySwiat {
             kwargs.set_item("wyslij", lambda)?;
             let pidy_list = PyList::new(py, pidy.iter().copied())?;
             let wynik = straz.getattr("zamknij")?.call((pidy_list,), Some(&kwargs))?;
-            Ok(wynik.extract::<Vec<i64>>()?)
+            wynik.extract::<Vec<i64>>()
         })
         .map_err(BladWywolania)
     }
@@ -792,7 +792,7 @@ impl Swiat for PySwiat {
             let wynik = straz
                 .getattr("zamknij")?
                 .call((pidy_list,), Some(&kwargs))?;
-            Ok(wynik.extract::<Vec<i64>>()?)
+            wynik.extract::<Vec<i64>>()
         })
         .map_err(BladWywolania)
     }
@@ -885,14 +885,12 @@ impl Swiat for PySwiat {
                 return KategoriaBledu::OSError;
             }
             let timeout = py.import("subprocess").and_then(|s| s.getattr("TimeoutExpired"));
-            if let Ok(timeout) = timeout {
-                if let Ok(isinstance) = py.import("builtins").and_then(|b| b.getattr("isinstance")) {
-                    if let Ok(wynik) = isinstance.call1((blad.0.value(py), timeout)) {
-                        if wynik.is_truthy().unwrap_or(false) {
-                            return KategoriaBledu::Timeout;
-                        }
-                    }
-                }
+            if let Ok(timeout) = timeout
+                && let Ok(isinstance) = py.import("builtins").and_then(|b| b.getattr("isinstance"))
+                && let Ok(wynik) = isinstance.call1((blad.0.value(py), timeout))
+                && wynik.is_truthy().unwrap_or(false)
+            {
+                return KategoriaBledu::Timeout;
             }
             KategoriaBledu::Inne
         })

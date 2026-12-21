@@ -201,7 +201,7 @@ impl Sasiad for PySasiad {
     }
 
     fn w_na_start(&self, w: &Self::Obiekt) -> Result<bool, Self::Blad> {
-        Python::attach(|py| Ok(w.0.bind(py).getattr("na_start")?.is_truthy()?)).map_err(BladWywolania)
+        Python::attach(|py| w.0.bind(py).getattr("na_start")?.is_truthy()).map_err(BladWywolania)
     }
 
     fn w_cwd(&self, w: &Self::Obiekt) -> Result<PathBuf, Self::Blad> {
@@ -398,7 +398,7 @@ fn zapisz_ture(
 /// Moduł sesje_omp (sesje_omp.gości sąsiad dla paczki); import dopiero przy wywołaniu.
 #[pyfunction]
 fn _so(py: Python<'_>) -> PyResult<Py<PyAny>> {
-    Ok(py.import("jarvo.sesje_omp")?.into_any().unbind())
+    py.import("jarvo.sesje_omp")?.into_any().unbind()
 }
 
 /// Wypełnia podmoduł `paczka`.
