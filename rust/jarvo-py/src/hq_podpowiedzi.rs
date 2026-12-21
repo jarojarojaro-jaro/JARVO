@@ -369,11 +369,11 @@ impl ZrodlaRankingu for OperacjeKontekst<'_> {
     }
 
     fn priory_start(&mut self) -> Result<(f64, f64), BladPodpowiedzi> {
-        self.k.z_pythonem(|py| priory_start_py(py))
+        self.k.z_pythonem(priory_start_py)
     }
 
     fn sila_k(&mut self) -> Result<f64, BladPodpowiedzi> {
-        self.k.z_pythonem(|py| sila_k_py(py))
+        self.k.z_pythonem(sila_k_py)
     }
 }
 
