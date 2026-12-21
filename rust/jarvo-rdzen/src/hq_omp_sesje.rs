@@ -723,13 +723,11 @@ static LICZNIK_LOSOWY: AtomicU64 = AtomicU64::new(0);
 
 fn token_hex(bajty: usize) -> String {
     let mut buf = vec![0u8; bajty];
-    let mut wypelnione = false;
     #[cfg(unix)]
-    {
-        if let Ok(mut f) = File::open("/dev/urandom") {
-            wypelnione = f.read_exact(&mut buf).is_ok();
-        }
-    }
+    let wypelnione =
+        File::open("/dev/urandom").is_ok_and(|mut f| f.read_exact(&mut buf).is_ok());
+    #[cfg(not(unix))]
+    let wypelnione = false;
     if !wypelnione {
         use std::hash::{Hash, Hasher};
         let teraz = SystemTime::now()
@@ -1517,8 +1515,7 @@ pub fn dzierzawa(
         }
     }
     let omp = z.program_omp()?;
-    let mut wynik: Option<bool> = None;
-    if let Some(omp) = omp {
+    let wynik: Option<bool> = if let Some(omp) = omp {
         let argv: Vec<OsString> = vec![
             OsString::from(omp),
             OsString::from("session"),
@@ -1529,8 +1526,8 @@ pub fn dzierzawa(
         ];
         match uruchom_proces(&argv, false, Some(Duration::from_secs(15)), przerwanie) {
             Err(BladUruchomienia::Przerwanie(e)) => return Err(Blad::bez_sciezki(e)),
-            Err(BladUruchomienia::Io(_)) => wynik = None,
-            Ok(wynik_procesu) if wynik_procesu.timeout => wynik = None,
+            Err(BladUruchomienia::Io(_)) => None,
+            Ok(wynik_procesu) if wynik_procesu.timeout => None,
             Ok(wynik_procesu) if wynik_procesu.kod == 0 => {
                 let stdout = String::from_utf8_lossy(&wynik_procesu.stdout);
                 let tekst = if stdout.is_empty() { "{}" } else { stdout.as_ref() };
@@ -1548,17 +1545,20 @@ pub fn dzierzawa(
                                     break;
                                 }
                             }
-                            wynik = Some(jest);
+                            Some(jest)
                         }
-                        Some(v) if !truthy(v) => wynik = Some(false),
-                        _ => wynik = None,
+                        Some(v) if !truthy(v) => Some(false),
+                        None => Some(false),
+                        _ => None,
                     },
-                    _ => wynik = None,
+                    _ => None,
                 }
             }
-            Ok(_) => wynik = None,
+            Ok(_) => None,
         }
-    }
+    } else {
+        None
+    };
     let mut mapa = DZIERZAWY.lock().unwrap_or_else(|e| e.into_inner());
     mapa.insert(
         w.sesja.clone(),

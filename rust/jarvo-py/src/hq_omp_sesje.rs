@@ -833,28 +833,6 @@ impl<'py> Kontekst<'py> {
         Ok(wynik)
     }
 
-    fn obj_lista_str(&self, obj: &Bound<'py, PyAny>) -> Result<Vec<String>, Blad> {
-        let mut wynik = Vec::new();
-        let iter = match obj.try_iter() {
-            Ok(i) => i,
-            Err(e) => {
-                self.zapisz(e);
-                return Err(self.sentinel());
-            }
-        };
-        for element in iter {
-            let element = match element {
-                Ok(e) => e,
-                Err(e) => {
-                    self.zapisz(e);
-                    return Err(self.sentinel());
-                }
-            };
-            wynik.push(self.obj_str(&element)?);
-        }
-        Ok(wynik)
-    }
-
     fn kwargs_z(&self, mapa: &Map<String, Value>) -> Result<Option<Bound<'py, PyDict>>, Blad> {
         if mapa.is_empty() {
             return Ok(None);
