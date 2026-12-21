@@ -26,6 +26,9 @@ Aplikacja (szczegóły: sekcja [2f](#2f-aplikacja-rozmowa-pasek-szuflada)):
 
 ## 2. Architektura
 
+W [próbie serwera Axum](../rust/README.md#osobny-serwer-panelu) można odpytać listę zadań i szczegóły
+zadania pod tymi samymi ścieżkami wtyczki. Próba nie zmienia adresu panelu ani sposobu logowania.
+
 ```
 przeglądarka (Tailscale) ── :9119 dashboard Hermesa (logowanie hasłem)
    └─ zakładka „/jarvo” = plugin jarvo-hq (React z SDK dashboardu + htm, bez kroku budowania po stronie serwera):

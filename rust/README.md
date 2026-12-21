@@ -11,6 +11,25 @@ samym re-eksportem z modułu natywnego (te same nazwy, sygnatury, typy zwracane 
 
 Wersję Rusta przypina [`rust-toolchain.toml`](rust-toolchain.toml) (rustup pobiera ją sam), zależności `Cargo.lock`.
 
+## Osobny serwer panelu
+
+`jarvo-panel` jest osobnym procesem Axum, nie wymaga modułu Pythona. Budowa: `cargo build -p jarvo-panel`.
+To próba poza działającym dashboardem. Samo zbudowanie nie przełącza żadnej trasy. Nadzorca podaje
+`HERMES_HOME`, losowy `JARVO_PANEL_KEY` (co najmniej 32 bajty) i opcjonalnie `JARVO_PANEL_PORT` (domyślnie
+9121, 0 wybiera wolny port). Proces wypisuje adres `127.0.0.1:port` i kończy pracę po zamknięciu stdin.
+W porównaniu testowym klient przekazuje klucz nagłówkiem `X-Jarvo-Panel`.
+`GET /api/plugins/jarvo-hq/karty` i `GET /api/plugins/jarvo-hq/karty/{tid}` korzystają z danych instalacji.
+Wewnętrzny `X-Jarvo-Silnik: 0` oznacza niedostępny silnik rozmów.
+
+Porównanie po HTTP na Linuksie (z korzenia repo, po budowie, w środowisku testów z `requirements-dev.txt`):
+
+```sh
+tmp=$(mktemp -d)
+git archive c69cbc2b hq/plugin/'*.py' tests/test_silnik_rozmow.py tests/test_raporty.py tests/test_os_floty.py tests/test_os_floty_odwolaj.py | tar x -C "$tmp"
+cc -shared -fPIC tests/porownanie_panelu/zegar.c -o "$tmp/zegar.so"
+python tests/porownanie_panelu/porownaj.py "$tmp" rust/target/debug/jarvo-panel "$tmp/zegar.so"
+```
+
 ## Fundament dla modułów, CLI i panelu
 
 Dla modułów, CLI i przyszłego serwera panelu używaj biblioteki `jarvo-rdzen`, bez PyO3 w logice.

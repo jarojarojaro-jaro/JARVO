@@ -1,0 +1,171 @@
+"""Porównanie po HTTP: porownaj.py <git archive c69cbc2b> <jarvo-panel> <zegar.so>."""
+import ast
+import hashlib
+import json
+import os
+import random
+import secrets
+import shutil
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from collections import Counter
+from contextlib import closing, contextmanager
+from pathlib import Path
+from types import SimpleNamespace
+from urllib.parse import quote
+
+import httpx
+
+P = '/api/plugins/jarvo-hq'
+
+
+def funkcja(archiwum, plik, nazwa, **otoczenie):
+    """Wykonujemy ciało wskazanego testu bez ładowania conftestu ani żywej instalacji."""
+    p = archiwum / 'tests' / plik
+    drzewo = ast.parse(p.read_text(), str(p))
+    f = next(n for n in drzewo.body if isinstance(n, ast.FunctionDef) and n.name == nazwa)
+    f.decorator_list.clear()
+    exec(compile(ast.Module(body=[f], type_ignores=[]), str(p), 'exec'), otoczenie)
+    return otoczenie[nazwa]
+
+
+def instalacja(home):
+    (home / 'jarvo/state').mkdir(parents=True)
+    plugin = home / 'plugins/jarvo-hq/dashboard'
+    plugin.mkdir(parents=True)
+    (plugin / 'fleet.json').write_text(json.dumps({'agents': [{'name': 'jarvo', 'handle': 'jarvo',
+                                                               'aliasy': ['jarvo'], 'short': 'Jarvo'}]}))
+    (home / 'jarvo/state/agenci.json').write_text(json.dumps({
+        'test-e2e-a': {'handle': 'teste2ea', 'nazwa': 'Test A', 'test': True},
+        'test-e2e-b': {'handle': 'teste2eb', 'nazwa': 'Test B', 'test': True}}))
+    (home / 'bin').mkdir()
+
+
+def losuj_zadania(home, klient):
+    rng = random.Random(2112)
+    ids = [f't_{n:04x}' for n in range(49)]
+    teksty = ['Zażółć gęślą jaźń', 'z\u0307o\u0301łc\u0301', 'a' * 1599 + '\U0001f600',
+              ' \n\t' + 'ę' * 402, str(2**100), '4111 1111 1111 1111', '']
+    with closing(sqlite3.connect(home / 'kanban.db')) as db, db:
+        for n, tid in enumerate(ids, 3):
+            t = rng.choice(teksty)
+            status = rng.choice(['running', 'review', 'done', 'archived', 'blocked', 'ready'])
+            db.execute('INSERT INTO tasks VALUES (?,?,?,?,?,?,?,?,?,?)',
+                       (tid, t, 'test-e2e-a', status, 1, 2, 2**60, 4, n, None))
+            meta = rng.choice(['{', '[]', 'null', json.dumps({'artifacts': ['wynik/ł.txt', 'x/', 'wynik/ł.txt']})])
+            db.execute('INSERT INTO task_runs VALUES (?,?,?,?,?,?,?,?,?)',
+                       (n, tid, 'test-e2e-a', status, 1, None, None, t, meta))
+            db.execute('INSERT INTO task_events VALUES (NULL,?,?,?,?,?)',
+                       (tid, n, rng.choice(['heartbeat', 'gave_up', 'blocked']), json.dumps({'note': t, 'reason': t}), 3))
+    for tid in ids:
+        klient.get(f'{P}/karty/{tid}')
+    for n in (0, 1, 39, 40, 41, len(ids)):
+        klient.get(f'{P}/karty', params={'id': ','.join(ids[:n])})
+    for _ in range(65):
+        mix = rng.choices(ids + teksty + [' t_0000abcd ', 't_fff', 't_' + '1' * 33], k=rng.randrange(50))
+        klient.get(f'{P}/karty', params={'id': ','.join(mix)})
+    for sufiks in ('', '?id=t_0000&id=t_0001', '?id=t_0000%2Ct_0000', '/t_0000%20', '/%74_0000',
+                   '/%F0%9F%98', '?id=%F0%9F%98,t_0001', '/' + quote('żółć'), '/t_0000abcd', '/t_0000%2Fx'):
+        klient.get(f'{P}/karty{sufiks}')
+    for wartosc in ('same-origin', 'none', 'SAME-ORIGIN', 'same-site', 'cross-site', 'null', ''):
+        for url in ('/karty', '/karty/zle', '/karty/t_0001'):
+            klient.get(P + url, headers={'sec-fetch-site': wartosc})
+    for url in ('/karty', '/karty/t_0000abcd', '/karty/nie/ma'):
+        for metoda in ('POST', 'HEAD', 'DELETE'):
+            klient.request(metoda, P + url)
+    for url in ('/karty', '/karty/zle'):
+        klient.get(P + url, headers={'x-jarvo-silnik': '0'})
+        klient.get(P + url, headers={'x-jarvo-silnik': '0', 'sec-fetch-site': 'cross-site'})
+        klient.request('GET', P + url, content=b'{"id":"\xf0\x9f', headers={'content-type': 'application/json'})
+
+
+def pliki(home):
+    def dane(p):
+        if p.is_symlink():
+            return os.readlink(p)
+        if p.is_file():
+            with p.open('rb') as f:
+                return hashlib.file_digest(f, 'sha256').hexdigest()
+    return {str(p.relative_to(home)): (p.lstat().st_mode, dane(p)) for p in home.rglob('*')}
+
+
+def odpowiedz(r):
+    return r.status_code, sorted((k.lower(), v) for k, v in r.headers.raw), r.content
+
+
+@contextmanager
+def serwer(program, env, katalog):
+    wyniki = []
+    with subprocess.Popen(program, env=env, cwd=katalog, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE) as proces:
+        try:
+            adres = proces.stdout.readline()
+            if adres != f"127.0.0.1:{env['JARVO_PANEL_PORT']}\n".encode():
+                raise RuntimeError(adres, proces.communicate(timeout=5))
+            def nagraj(r):
+                r.read()
+                wyniki.append((r.request, odpowiedz(r)))
+            with httpx.Client(base_url='http://' + adres.decode().strip(), trust_env=False,
+                              headers={'X-Jarvo-Panel': env['JARVO_PANEL_KEY'], 'X-Jarvo-Request': '1'},
+                              event_hooks={'response': [nagraj]}) as klient:
+                yield klient, wyniki
+        finally:
+            out, err = proces.communicate(timeout=10)
+            wyniki.append((None, (proces.returncode, adres + out, err)))
+
+
+def proba(archiwum, panel, zegar, katalog):
+    home = katalog / 'dane'
+    instalacja(home)
+    shutil.copytree(home, katalog / 'drugi')
+    with socket.socket() as gniazdo:
+        gniazdo.bind(('127.0.0.1', 0))
+        port = gniazdo.getsockname()[1]
+    env = dict(PATH=str(home / 'bin'), HOME=str(katalog), HERMES_HOME=str(home), JARVO_PANEL_PORT=str(port),
+               JARVO_PANEL_KEY=secrets.token_hex(32), JARVO_E2E='1', TZ='UTC', LD_PRELOAD=str(zegar),
+               LANG='C.UTF-8', PYTHONDONTWRITEBYTECODE='1')
+    test = funkcja(archiwum, 'test_silnik_rozmow.py', 'test_karty_pracy_z_tablicy', P=P)
+    oryginal = [sys.executable, str(Path(__file__).with_name('fastapi_hq.py').resolve()), str(archiwum)]
+    for program in (oryginal, [str(panel)]):
+        with serwer(program, env, katalog) as (klient, wyniki):
+            klient.get(P + '/karty?id=t_0000')
+            klient.get(P + '/karty/t_0000')
+            if program is oryginal:
+                test(SimpleNamespace(home=home, k=klient))
+                nagrane = [r for r, _ in wyniki[2:]]
+                shutil.copy2(home / 'kanban.db', katalog / 'kanban.poczatkowy')
+            else:
+                (katalog / 'kanban.poczatkowy').rename(home / 'kanban.db')
+                for r in nagrane:
+                    klient.send(r)
+            losuj_zadania(home, klient)
+        if program is oryginal:
+            wzor = wyniki
+            dysk = pliki(home)
+            home.rename(katalog / 'pierwszy')
+            (katalog / 'drugi').rename(home)
+    roznice = 0
+    for n, ((req, a), (req_b, b)) in enumerate(zip(wzor, wyniki, strict=True)):
+        if req:
+            assert (req.method, req.url, req.headers, req.content) == (req_b.method, req_b.url, req_b.headers, req_b.content)
+        if a != b:
+            roznice += 1
+            if roznice <= 15:
+                print(n, f'{req.method} {str(req.url)[:100]}' if req else 'proces')
+                for pole, stare, nowe in zip(('status', 'nagłówki', 'ciało') if req else ('kod', 'stdout', 'stderr'), a, b):
+                    if stare != nowe:
+                        print(pole, str(stare)[:500], str(nowe)[:500])
+    drugi = pliki(home)
+    zmiany = [p for p in dysk.keys() | drugi.keys() if dysk.get(p) != drugi.get(p)]
+    print(f'HTTP: {len(wzor)-1}, z pytest: {len(nagrane)}, statusy: {Counter(x[0] for _, x in wzor[:-1])}, '
+          f'różnice HTTP/proces: {roznice}, różnice plików: {zmiany}')
+    if roznice or zmiany or wzor[-1][1][0] or wzor[-1][1][2]:
+        raise SystemExit(1)
+
+
+if __name__ == '__main__':
+    with tempfile.TemporaryDirectory() as tmp:
+        proba(*(Path(s).resolve() for s in sys.argv[1:]), Path(tmp))

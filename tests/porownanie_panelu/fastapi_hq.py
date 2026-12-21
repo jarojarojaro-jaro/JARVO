@@ -1,0 +1,59 @@
+"""Adapter HTTP/1.1 do oryginalnego routera z archiwum, bez startu bramy i zadań w tle."""
+import asyncio
+import os
+import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from types import SimpleNamespace
+
+from fastapi import APIRouter, FastAPI
+import httpx
+
+sys.path.insert(0, str(Path(sys.argv[1]) / 'hq/plugin'))
+import agenci
+import czytnik
+import hq_core
+import karty
+import ochrona
+import przebiegi
+import silnik
+import trasy_rozmow
+
+home = Path(os.environ['HERMES_HOME'])
+stan = home / 'jarvo/state'
+flota = agenci.Agenci(home / 'plugins/jarvo-hq/dashboard/fleet.json', stan / 'agenci.json')
+czytanie = czytnik.Czytnik(home / 'profiles', flota.nazwy)
+moduly = SimpleNamespace(hq_core=hq_core, ochrona=ochrona, przebiegi=przebiegi, silnik=silnik, karty=karty)
+sil = SimpleNamespace(home=home, czytnik=czytanie, dziala=lambda: True)
+router = APIRouter(route_class=ochrona.Trasa)
+trasy_rozmow.dolacz(router, m=moduly, silnik=lambda: sil, hub=None, agenci=flota, inbox=home / 'jarvo/inbox')
+app = FastAPI()
+app.include_router(router, prefix='/api/plugins/jarvo-hq')
+
+
+class HTTP(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+    disable_nagle_algorithm = True
+
+    def obsluz(self):
+        sil.dziala = lambda: self.headers.get('x-jarvo-silnik') != '0'
+        r = petla.run(klient.request(self.command, self.path, headers=list(self.headers.items()),
+                                    content=self.rfile.read(int(self.headers.get('content-length', 0)))))
+        self.send_response_only(r.status_code)
+        self.send_header('Date', self.date_time_string())
+        for k, v in r.headers.multi_items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(r.content)
+
+    do_GET = do_POST = do_DELETE = do_PATCH = do_HEAD = do_PUT = obsluz
+
+
+with asyncio.Runner() as petla, HTTPServer(('127.0.0.1', int(os.environ['JARVO_PANEL_PORT'])), HTTP) as serwer:
+    klient = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://127.0.0.1')
+    print('%s:%s' % serwer.server_address, flush=True)
+    threading.Thread(target=lambda: (sys.stdin.buffer.read(), serwer.shutdown()), daemon=True).start()
+    serwer.serve_forever(poll_interval=0.02)
+    petla.run(klient.aclose())

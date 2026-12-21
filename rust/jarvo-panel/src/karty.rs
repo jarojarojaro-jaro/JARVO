@@ -6,11 +6,11 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use axum::Router;
 use jarvo_rdzen::blad::Blad;
 use jarvo_rdzen::hq_agenci::{self, Agenci};
 use jarvo_rdzen::hq_hq_core;
@@ -18,10 +18,8 @@ use jarvo_rdzen::hq_karty::{self, PrzebiegZrodla, StanZrodla};
 use jarvo_rdzen::system;
 use serde_json::{Map, Value};
 
-const SILNIK_PL: &str =
-    "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";
-const SILNIK_EN: &str =
-    "The conversation engine is not running: reload the page or check Settings › Status.";
+const SILNIK_PL: &str = "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";
+const SILNIK_EN: &str = "The conversation engine is not running: reload the page or check Settings › Status.";
 const CSRF_PL: &str = "Odmowa odczytu: żądanie nie przyszło z panelu Jarvo.";
 const CSRF_EN: &str = "Read refused: the request did not come from the Jarvo dashboard.";
 const BRAK_PL: &str = "Nie ma takiej karty.";
@@ -103,10 +101,7 @@ fn naglowek<'a>(request: &'a Request, nazwa: &str) -> Cow<'a, str> {
 fn sprawdz_odczyt(request: &Request) -> Option<Response> {
     let skad = naglowek(request, "sec-fetch-site");
     let skad = system::py_strip(skad.as_ref());
-    if !skad.is_empty()
-        && !skad.eq_ignore_ascii_case("same-origin")
-        && !skad.eq_ignore_ascii_case("none")
-    {
+    if !skad.is_empty() && !skad.eq_ignore_ascii_case("same-origin") && !skad.eq_ignore_ascii_case("none") {
         return Some(crate::blad(403, "csrf", CSRF_PL, CSRF_EN));
     }
     None
@@ -132,9 +127,7 @@ fn zbuduj_stan(home: &Path, ids: &[String], agencja: &Agencja) -> Result<Map<Str
     let db = home.join("kanban.db");
     let recenzent = agencja.recenzent.as_str();
     let znani = &agencja.znani;
-    let mut state_db_cb = |profil: &str| -> Result<Option<PathBuf>, Blad> {
-        Ok(state_db(home, znani, profil))
-    };
+    let mut state_db_cb = |profil: &str| -> Result<Option<PathBuf>, Blad> { Ok(state_db(home, znani, profil)) };
     let mut etykieta_cb = |name: &Value, args: Option<&Value>| -> Result<Map<String, Value>, Blad> {
         let brak = Value::Null;
         let wynik = hq_hq_core::tool_label_z(name, args.unwrap_or(&brak))?;
@@ -143,9 +136,7 @@ fn zbuduj_stan(home: &Path, ids: &[String], agencja: &Agencja) -> Result<Map<Str
             _ => Ok(Map::new()),
         }
     };
-    let mut utajnij_cb = |tekst: &str| -> Result<Value, Blad> {
-        Ok(Value::String(crate::utajnij(tekst)))
-    };
+    let mut utajnij_cb = |tekst: &str| -> Result<Value, Blad> { Ok(Value::String(crate::utajnij(tekst))) };
     let mut zrodla = StanZrodla {
         recenzent: Some(recenzent),
         state_db: &mut state_db_cb,
@@ -164,13 +155,10 @@ fn zbuduj_karte(home: &Path, tid: &str, agencja: &Agencja) -> Result<Option<Valu
     let db = home.join("kanban.db");
     let recenzent = agencja.recenzent.as_str();
     let znani = &agencja.znani;
-    let mut state_db_cb = |profil: &str| -> Result<Option<PathBuf>, Blad> {
-        Ok(state_db(home, znani, profil))
-    };
+    let mut state_db_cb = |profil: &str| -> Result<Option<PathBuf>, Blad> { Ok(state_db(home, znani, profil)) };
     let mut wiadomosci_cb = |sciezka: &Path, sesja: &str| -> Result<Value, Blad> {
         let mut przerwij = || Ok(());
-        let (_, wiadomosci) =
-            hq_hq_core::read_session_messages(sciezka, Some(sesja), None, 120, &mut przerwij)?;
+        let (_, wiadomosci) = hq_hq_core::read_session_messages(sciezka, Some(sesja), None, 120, &mut przerwij)?;
         Ok(Value::Array(wiadomosci))
     };
     let mut aktywnosc_cb = |wiadomosci: &Value| -> Result<Value, Blad> {
@@ -178,9 +166,7 @@ fn zbuduj_karte(home: &Path, tid: &str, agencja: &Agencja) -> Result<Option<Valu
         let kroki = hq_hq_core::activity_from_messages(lista, hq_hq_core::ACTIVITY_LIMIT)?;
         Ok(Value::Array(kroki))
     };
-    let mut utajnij_cb = |tekst: &str| -> Result<Value, Blad> {
-        Ok(Value::String(crate::utajnij(tekst)))
-    };
+    let mut utajnij_cb = |tekst: &str| -> Result<Value, Blad> { Ok(Value::String(crate::utajnij(tekst))) };
     let mut zrodla = PrzebiegZrodla {
         recenzent: Some(recenzent),
         state_db: &mut state_db_cb,

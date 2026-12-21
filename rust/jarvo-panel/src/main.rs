@@ -7,12 +7,12 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use axum::Router;
 use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
-use axum::Router;
 use serde::Serialize;
 use serde_json::json;
 use tokio::io::AsyncReadExt;
@@ -143,16 +143,18 @@ fn jest_json(odp: &Response) -> bool {
     odp.headers()
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
-        .is_some_and(|v| v.split(';').next().unwrap_or("").trim().eq_ignore_ascii_case("application/json"))
+        .is_some_and(|v| {
+            v.split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .eq_ignore_ascii_case("application/json")
+        })
 }
 
 fn popraw_allow(odp: &mut Response) {
     let nowy = {
-        let Some(allow) = odp
-            .headers()
-            .get(header::ALLOW)
-            .and_then(|v| v.to_str().ok())
-        else {
+        let Some(allow) = odp.headers().get(header::ALLOW).and_then(|v| v.to_str().ok()) else {
             return;
         };
         let mut nowy = String::new();
