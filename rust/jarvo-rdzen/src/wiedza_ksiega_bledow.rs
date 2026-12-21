@@ -14,7 +14,7 @@ use std::time::UNIX_EPOCH;
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::fundament::json::{prawdziwa, tekst_pythona};
+use crate::fundament::json::{dumps, parsuj, prawdziwa};
 use crate::system;
 
 /// Najwyżej tyle notatek w dopisku pod wynikiem.
@@ -122,7 +122,7 @@ pub enum ZmianaWpisow {
     Przeladowano,
 }
 
-/// `wpisy_ze_zmiana`: notatki księgi z pamięci procesu i informacja, czy wpis pamięci się zmienił.
+/// `wpisy`: notatki księgi z pamięci procesu i informacja, czy wpis pamięci się zmienił.
 pub fn wpisy_ze_zmiana<W: Clone, E: From<Blad>>(
     cache: Option<WpisCache<W>>,
     teraz: f64,
@@ -149,17 +149,6 @@ pub fn wpisy_ze_zmiana<W: Clone, E: From<Blad>>(
         wpisy: lista.clone(),
     };
     Ok((lista, cache, ZmianaWpisow::Przeladowano))
-}
-
-/// `wpisy`: notatki księgi z pamięci procesu, pliki czytane od nowa tylko po zmianie katalogu.
-pub fn wpisy<W: Clone, E: From<Blad>>(
-    cache: Option<WpisCache<W>>,
-    teraz: f64,
-    kontrola_s: f64,
-    policz_stempel: impl FnOnce() -> Result<Stempel, E>,
-    zaladuj: impl FnOnce(bool) -> Result<W, E>,
-) -> Result<(W, WpisCache<W>), E> {
-    wpisy_ze_zmiana(cache, teraz, kontrola_s, policz_stempel, zaladuj).map(|(wpisy, cache, _)| (wpisy, cache))
 }
 
 fn napisy_json(dane: &Value, out: &mut Vec<String>, glebokosc: usize) {
@@ -196,34 +185,18 @@ fn przytnij_tekst(t: &str, max_skan: usize, koniec_skan: usize) -> String {
     format!("{poczatek}\n{koniec}")
 }
 
-/// `tekst_wyniku` z jawnymi limitami i parserem JSON: wynik JSON rozpakowany (same napisy), długi przycięty.
-pub fn tekst_wyniku_z<E>(
-    result: &str,
-    max_json: usize,
-    max_skan: usize,
-    koniec_skan: usize,
-    parsuj: impl FnOnce(&str) -> Result<Option<String>, E>,
-) -> Result<String, E> {
-    let mut t = result.to_owned();
-    if (result.starts_with('{') || result.starts_with('['))
-        && result.chars().count() <= max_json
-        && let Some(tekst) = parsuj(result)?
-    {
-        t = tekst;
-    }
-    Ok(przytnij_tekst(&t, max_skan, koniec_skan))
-}
-
 /// `tekst_wyniku`: wynik JSON rozpakowany (same napisy, bez ucieczek), długi przycięty do początku i końca.
 pub fn tekst_wyniku(result: &str) -> String {
-    tekst_wyniku_z(result, MAX_JSON, MAX_SKAN, KONIEC_SKAN, |tekst| {
-        Ok::<_, ()>(serde_json::from_str::<Value>(tekst).ok().map(|dane| {
-            let mut napisy = Vec::new();
-            napisy_json(&dane, &mut napisy, 0);
-            napisy.join("\n")
-        }))
-    })
-    .expect("parser bez bledu")
+    let mut t = result.to_owned();
+    if (result.starts_with('{') || result.starts_with('['))
+        && result.chars().count() <= MAX_JSON
+        && let Ok(dane) = serde_json::from_str::<Value>(result)
+    {
+        let mut napisy = Vec::new();
+        napisy_json(&dane, &mut napisy, 0);
+        t = napisy.join("\n");
+    }
+    przytnij_tekst(&t, MAX_SKAN, KONIEC_SKAN)
 }
 
 /// `_narzedzie_pasuje`: równość albo wzór z końcowym `*` (przedrostek).
@@ -253,30 +226,13 @@ pub trait Wpis: Clone {
 
 /// `kandydaci`: notatki, które w ogóle patrzą w wynik tego narzędzia przy tym statusie.
 pub fn kandydaci<W: Wpis>(lista: &[W], narzedzie: &str, blad: bool) -> Result<Vec<W>, W::Blad> {
-    let czytajace: Vec<String> = CZYTAJACE.iter().map(|s| (*s).to_owned()).collect();
-    kandydaci_z(lista, narzedzie, blad, &czytajace, |wzory, nazwa| {
-        Ok(narzedzie_pasuje(wzory, nazwa))
-    })
-}
-
-/// `kandydaci` z jawnym zbiorem narzędzi czytających i własnym dopasowaniem wzorców nazwy.
-pub fn kandydaci_z<W: Wpis, F>(
-    lista: &[W],
-    narzedzie: &str,
-    blad: bool,
-    czytajace: &[String],
-    mut pasuje_narzedzie: F,
-) -> Result<Vec<W>, W::Blad>
-where
-    F: FnMut(&[String], &str) -> Result<bool, W::Blad>,
-{
     let mut wynik = Vec::new();
     for w in lista {
         let narzedzia = w.narzedzia()?;
         let pasuje = if !narzedzia.is_empty() {
-            pasuje_narzedzie(&narzedzia, narzedzie)?
+            narzedzie_pasuje(&narzedzia, narzedzie)
         } else {
-            blad || !czytajace.iter().any(|nazwa| nazwa == narzedzie)
+            blad || !CZYTAJACE.contains(&narzedzie)
         };
         if pasuje {
             wynik.push(w.clone());
@@ -287,50 +243,16 @@ where
 
 /// `dopasuj`: notatki z listy, których sygnatura jest w tekście, najwyżej MAX_TRAFIEN.
 pub fn dopasuj<W: Wpis>(lista: &[W], tekst: &str) -> Result<Vec<W>, W::Blad> {
-    dopasuj_z(lista, tekst, MAX_TRAFIEN)
-}
-
-/// `dopasuj` z jawnym limitem trafień.
-pub fn dopasuj_z<W: Wpis>(lista: &[W], tekst: &str, max_trafien: usize) -> Result<Vec<W>, W::Blad> {
     let mut wynik = Vec::new();
     for w in lista {
         if w.pasuje_tekst(tekst)? {
             wynik.push(w.clone());
-            if wynik.len() == max_trafien {
+            if wynik.len() == MAX_TRAFIEN {
                 break;
             }
         }
     }
     Ok(wynik)
-}
-
-/// Węzeł dla `_napisy`: napis albo dzieci słownika (wartości) lub listy.
-pub trait WezelNapisy: Sized {
-    /// Błąd wywołania Pythona albo rdzenia.
-    type Blad;
-    /// Napis, gdy węzeł jest napisem.
-    fn jako_napis(&self) -> Option<String>;
-    /// Dzieci słownika albo listy; `None` dla innych typów.
-    fn dzieci(&self) -> Result<Option<Vec<Self>>, Self::Blad>;
-}
-
-/// `_napisy`: zbiera napisy z wartości słowników i list do głębokości 8.
-pub fn zbierz_napisy<W: WezelNapisy, F>(dane: &W, glebokosc: i64, zapisz: &mut F) -> Result<(), W::Blad>
-where
-    F: FnMut(&str) -> Result<(), W::Blad>,
-{
-    if let Some(napis) = dane.jako_napis() {
-        zapisz(&napis)?;
-        return Ok(());
-    }
-    if glebokosc < 8
-        && let Some(dzieci) = dane.dzieci()?
-    {
-        for dziecko in dzieci {
-            zbierz_napisy(&dziecko, glebokosc + 1, zapisz)?;
-        }
-    }
-    Ok(())
 }
 
 /// `_pierwszy_raz`: czy klucz pada w tej sesji pierwszy raz; sesje w kolejności wejścia, najwyżej MAX_SESJI.
@@ -400,6 +322,10 @@ pub trait SrodowiskoPolicz {
     fn licznik_bledow(&mut self, stan: &Path) -> Result<Map<String, Value>, Self::Blad>;
     /// `time.strftime("%Y-%m-%d %H:%M")`.
     fn czas_lokalny(&mut self) -> Result<String, Self::Blad>;
+    /// `dane[rel] = {"przypomnien": n, "ostatnio": czas}` na oryginalnym słowniku.
+    fn zapisz_wpis(&mut self, _rel: &str, _n: i64, _czas: &str) -> Result<(), Self::Blad> {
+        Ok(())
+    }
     /// `zamien(tmp, plik)` z rozróżnieniem `OSError`.
     fn zamien(&mut self, tmp: &Path, plik: &Path) -> Result<(), BladPolicz<Self::Blad>>;
     /// `logger.debug(...)`.
@@ -420,7 +346,7 @@ pub trait SrodowiskoPolicz {
     }
     /// `json.dumps(dane, ensure_ascii=False, indent=1)`.
     fn json_dumps(&mut self, dane: &Map<String, Value>) -> Result<String, BladPolicz<Self::Blad>> {
-        Ok(dumps_json(&Value::Object(dane.clone()), 0))
+        Ok(dumps(&Value::Object(dane.clone()), false, false, Some(1)))
     }
     /// `tmp.write_text(tresc, encoding="utf-8", newline="\n")`.
     fn zapisz_tymczasowy(&mut self, tmp: &Path, tresc: &str) -> Result<(), BladPolicz<Self::Blad>> {
@@ -429,64 +355,6 @@ pub trait SrodowiskoPolicz {
     /// `logger.debug("jarvo-wiedza: licznik księgi błędów: %s", e)`.
     fn log_licznik_blad(&mut self, tekst: &str) -> Result<(), Self::Blad> {
         self.log_debug(&format!("jarvo-wiedza: licznik księgi błędów: {tekst}"))
-    }
-}
-
-fn napis_json(s: &str) -> String {
-    let mut wynik = String::with_capacity(s.len() + 2);
-    wynik.push('"');
-    for z in s.chars() {
-        match z {
-            '"' => wynik.push_str("\\\""),
-            '\\' => wynik.push_str("\\\\"),
-            '\u{08}' => wynik.push_str("\\b"),
-            '\u{09}' => wynik.push_str("\\t"),
-            '\u{0a}' => wynik.push_str("\\n"),
-            '\u{0c}' => wynik.push_str("\\f"),
-            '\u{0d}' => wynik.push_str("\\r"),
-            z if (z as u32) < 0x20 => wynik.push_str(&format!("\\u{:04x}", z as u32)),
-            z => wynik.push(z),
-        }
-    }
-    wynik.push('"');
-    wynik
-}
-
-fn dumps_json(v: &Value, poziom: usize) -> String {
-    match v {
-        Value::Null => "null".to_owned(),
-        Value::Bool(b) => if *b { "true" } else { "false" }.to_owned(),
-        Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
-            (Some(i), _, _) => i.to_string(),
-            (_, Some(u), _) => u.to_string(),
-            (_, _, Some(_)) => tekst_pythona(v),
-            _ => n.to_string(),
-        },
-        Value::String(s) => napis_json(s),
-        Value::Array(lista) => {
-            if lista.is_empty() {
-                return "[]".to_owned();
-            }
-            let wciecie = " ".repeat(poziom + 1);
-            let koncowe = " ".repeat(poziom);
-            let elementy: Vec<String> = lista
-                .iter()
-                .map(|x| format!("{wciecie}{}", dumps_json(x, poziom + 1)))
-                .collect();
-            format!("[\n{}\n{koncowe}]", elementy.join(",\n"))
-        }
-        Value::Object(mapa) => {
-            if mapa.is_empty() {
-                return "{}".to_owned();
-            }
-            let wciecie = " ".repeat(poziom + 1);
-            let koncowe = " ".repeat(poziom);
-            let elementy: Vec<String> = mapa
-                .iter()
-                .map(|(k, v)| format!("{wciecie}{}: {}", napis_json(k), dumps_json(v, poziom + 1)))
-                .collect();
-            format!("{{\n{}\n{koncowe}}}", elementy.join(",\n"))
-        }
     }
 }
 
@@ -503,39 +371,7 @@ fn int_z_json(v: &Value) -> Option<i64> {
                 if f.is_finite() { Some(f.trunc() as i64) } else { None }
             }
         }
-        Value::String(s) => {
-            let t = system::py_strip(s);
-            let (znak, reszta) = if let Some(r) = t.strip_prefix('+') {
-                (1i64, r)
-            } else if let Some(r) = t.strip_prefix('-') {
-                (-1i64, r)
-            } else {
-                (1i64, t)
-            };
-            if reszta.is_empty() {
-                return None;
-            }
-            let mut wynik: i64 = 0;
-            let mut poprzednia_cyfra = false;
-            let mut byla_cyfra = false;
-            for z in reszta.chars() {
-                if z == '_' {
-                    if !poprzednia_cyfra {
-                        return None;
-                    }
-                    poprzednia_cyfra = false;
-                    continue;
-                }
-                let cyfra = z.to_digit(10)?;
-                wynik = wynik.checked_mul(10)?.checked_add(i64::from(cyfra))?;
-                poprzednia_cyfra = true;
-                byla_cyfra = true;
-            }
-            if !poprzednia_cyfra || !byla_cyfra {
-                return None;
-            }
-            Some(znak * wynik)
-        }
+        Value::String(s) => parsuj::<i64>(s),
         _ => None,
     }
 }
@@ -567,8 +403,9 @@ fn policz_licznik<S: SrodowiskoPolicz>(
     let czas = srodowisko.czas_lokalny()?;
     let mut wpis = Map::new();
     wpis.insert("przypomnien".to_owned(), Value::Number(n.into()));
-    wpis.insert("ostatnio".to_owned(), Value::String(czas));
+    wpis.insert("ostatnio".to_owned(), Value::String(czas.clone()));
     dane.insert(rel.to_owned(), Value::Object(wpis));
+    srodowisko.zapisz_wpis(rel, n, &czas)?;
     let pid = srodowisko.pid()?;
     let tmp = match srodowisko.tmp_licznika(plik, &pid) {
         Ok(tmp) => tmp,
@@ -646,148 +483,38 @@ pub trait ZrodloWpisow {
     fn katalog_jest(&mut self, skarbiec: &Path) -> Result<bool, Self::Blad> {
         Ok(skarbiec.is_dir())
     }
-    /// `kandydaci(lista, narzedzie, blad)`.
-    fn kandydaci(
-        &mut self,
-        lista: &[Self::Notatka],
-        narzedzie: &str,
-        blad: bool,
-    ) -> Result<Vec<Self::Notatka>, Self::Blad> {
-        kandydaci(lista, narzedzie, blad)
-    }
-    /// `dopasuj(lista, tekst)`.
-    fn dopasuj(&mut self, lista: &[Self::Notatka], tekst: &str) -> Result<Vec<Self::Notatka>, Self::Blad> {
-        dopasuj(lista, tekst)
-    }
-    /// `tekst_wyniku(result)`.
-    fn tekst_wyniku(&mut self, result: &str) -> Result<String, Self::Blad> {
-        Ok(tekst_wyniku(result))
-    }
-    /// `_skroc(s, n)`.
-    fn skroc(&mut self, s: &str, n: isize) -> Result<String, Self::Blad> {
-        Ok(skroc(s, n))
-    }
-    /// `w["wystapienia"] + przyrost` jako napis do komunikatu.
-    fn suma_wystapien(&mut self, notatka: &Self::Notatka, przyrost: i64) -> Result<String, Self::Blad> {
-        Ok((notatka.wystapienia()? + przyrost).to_string())
-    }
-    /// `w["wystapienia"] + policz(...)` jako napis do komunikatu.
-    fn policz_i_suma(&mut self, notatka: &Self::Notatka, stan: &Path, rel: &str) -> Result<String, Self::Blad> {
-        let przyrost = self.policz(stan, rel)?;
-        self.suma_wystapien(notatka, przyrost)
-    }
-}
-
-/// Limity i napisy `dopisek` brane z modułu wtyczki (monkeypatch na module działa).
-#[derive(Debug, Clone)]
-pub struct UstawieniaDopiska {
-    /// `WLASNE`.
-    pub wlasne: String,
-    /// `NAGLOWEK`.
-    pub naglowek: String,
-    /// `MAX_ZNAKOW_KROKU`.
-    pub max_znakow_kroku: isize,
-    /// `MAX_ZNAKOW_BLOKU`.
-    pub max_znakow_bloku: isize,
-}
-
-impl Default for UstawieniaDopiska {
-    fn default() -> Self {
-        UstawieniaDopiska {
-            wlasne: WLASNE.to_owned(),
-            naglowek: NAGLOWEK.to_owned(),
-            max_znakow_kroku: MAX_ZNAKOW_KROKU as isize,
-            max_znakow_bloku: MAX_ZNAKOW_BLOKU as isize,
-        }
-    }
 }
 
 /// `dopisek`: tekst pod wynikiem narzędzia (zaczyna się pustą linią) albo pusty napis.
-pub fn dopisek<Z: ZrodloWpisow>(
+pub fn dopisek<Z, R>(
     zrodlo: &mut Z,
     narzedzie: &str,
-    result: &str,
-    status: &str,
+    pobierz_result: R,
+    blad: bool,
     sesja: &str,
     skarbiec: &Path,
     stan: &Path,
-) -> Result<String, Z::Blad> {
-    dopisek_z(
-        zrodlo,
-        ArgumentyDopiska {
-            narzedzie,
-            pobierz_result: || Ok(result.to_owned()),
-            blad: status == "error",
-            sesja,
-            skarbiec,
-            stan,
-        },
-        &UstawieniaDopiska::default(),
-    )
-}
-
-/// Argumenty `dopisek_z` poza źródłem notatek.
-pub struct ArgumentyDopiska<'a, R> {
-    /// Narzędzie.
-    pub narzedzie: &'a str,
-    /// Leniwy odczyt wyniku.
-    pub pobierz_result: R,
-    /// Czy status to `error`.
-    pub blad: bool,
-    /// Sesja, pusta zostaje `bez-sesji`.
-    pub sesja: &'a str,
-    /// Katalog skarbca.
-    pub skarbiec: &'a Path,
-    /// Katalog stanu.
-    pub stan: &'a Path,
-}
-
-impl<R> std::fmt::Debug for ArgumentyDopiska<'_, R> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ArgumentyDopiska")
-            .field("narzedzie", &self.narzedzie)
-            .field("blad", &self.blad)
-            .field("sesja", &self.sesja)
-            .field("skarbiec", &self.skarbiec)
-            .field("stan", &self.stan)
-            .finish_non_exhaustive()
-    }
-}
-
-/// `dopisek` z jawnymi ustawieniami, statusem błędu i leniwym odczytem wyniku.
-pub fn dopisek_z<Z, R>(
-    zrodlo: &mut Z,
-    argumenty: ArgumentyDopiska<'_, R>,
-    ustawienia: &UstawieniaDopiska,
 ) -> Result<String, Z::Blad>
 where
     Z: ZrodloWpisow,
     R: FnOnce() -> Result<String, Z::Blad>,
 {
-    let ArgumentyDopiska {
-        narzedzie,
-        pobierz_result,
-        blad,
-        sesja,
-        skarbiec,
-        stan,
-    } = argumenty;
-    if narzedzie.is_empty() || narzedzie.starts_with(&ustawienia.wlasne) || !zrodlo.katalog_jest(skarbiec)? {
+    if narzedzie.is_empty() || narzedzie.starts_with(WLASNE) || !zrodlo.katalog_jest(skarbiec)? {
         return Ok(String::new());
     }
     let sesja = if sesja.is_empty() { "bez-sesji" } else { sesja };
     let lista = zrodlo.wpisy(skarbiec, stan)?;
-    let kandydaci = zrodlo.kandydaci(&lista, narzedzie, blad)?;
+    let kandydaci = kandydaci(&lista, narzedzie, blad)?;
     if kandydaci.is_empty() && !blad {
         return Ok(String::new());
     }
     let result = pobierz_result()?;
-    let tekst = zrodlo.tekst_wyniku(&result)?;
+    let tekst = tekst_wyniku(&result);
     let norm = zrodlo.norm_komunikatu(&tekst)?;
-    let trafienia = zrodlo.dopasuj(&kandydaci, &norm)?;
+    let trafienia = dopasuj(&kandydaci, &norm)?;
     if trafienia.is_empty() {
         if blad && zrodlo.pierwszy_raz(sesja, &format!("nowy:{narzedzie}"))? {
-            return Ok(format!("{}{}", ustawienia.naglowek, NOWY_BLAD));
+            return Ok(format!("{NAGLOWEK}{NOWY_BLAD}"));
         }
         return Ok(String::new());
     }
@@ -796,8 +523,8 @@ where
         let sciezka = w.sciezka()?;
         if zrodlo.pierwszy_raz(sesja, &format!("n:{sciezka}"))? {
             let tytul = w.tytul()?;
-            let n = zrodlo.policz_i_suma(w, stan, &sciezka)?;
-            let jak = zrodlo.skroc(&w.jak()?, ustawienia.max_znakow_kroku)?;
+            let n = i128::from(w.wystapienia()?) + i128::from(zrodlo.policz(stan, &sciezka)?);
+            let jak = skroc(&w.jak()?, MAX_ZNAKOW_KROKU as isize);
             linie.push(format!(
                 "To już było: {tytul} (wystąpień: {n}) → jak poprawnie: {jak} Zrób to zamiast ponawiać; całość: \
                  wiedza_czytaj(\"{sciezka}\")."
@@ -809,12 +536,9 @@ where
             ));
         }
     }
-    let na_linie = ustawienia.max_znakow_bloku / linie.len() as isize;
-    let skrocone: Vec<String> = linie
-        .iter()
-        .map(|l| zrodlo.skroc(l, na_linie))
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(format!("{}{}", ustawienia.naglowek, skrocone.join("\n")))
+    let na_linie = MAX_ZNAKOW_BLOKU as isize / linie.len() as isize;
+    let skrocone: Vec<String> = linie.iter().map(|l| skroc(l, na_linie)).collect();
+    Ok(format!("{NAGLOWEK}{}", skrocone.join("\n")))
 }
 
 #[cfg(test)]
@@ -932,6 +656,26 @@ mod testy {
         }
     }
 
+    fn dopisek_test(
+        zrodlo: &mut ZrodloTest,
+        narzedzie: &str,
+        wynik: &str,
+        status: &str,
+        sesja: &str,
+        skarbiec: &Path,
+    ) -> String {
+        dopisek(
+            zrodlo,
+            narzedzie,
+            || Ok::<_, Blad>(wynik.to_owned()),
+            status == "error",
+            sesja,
+            skarbiec,
+            skarbiec,
+        )
+        .unwrap()
+    }
+
     fn turnstile() -> NotatkaTest {
         let mut n = notatka(
             "cloudflare nie przepuszcza komputera, krok na telefonie floty",
@@ -1004,7 +748,8 @@ mod testy {
             Ok(vec!["notatka".to_owned()])
         };
         let policz = || Ok::<_, Blad>(stempel(&katalog));
-        let (lista, cache) = wpisy(None, 10.0, 5.0, policz, zaladuj).unwrap();
+        let (lista, cache, zmiana) = wpisy_ze_zmiana(None, 10.0, 5.0, policz, zaladuj).unwrap();
+        assert_eq!(zmiana, ZmianaWpisow::Przeladowano);
         assert_eq!(lista, vec!["notatka".to_owned()]);
         assert_eq!(*wywolania.borrow(), vec![true]);
         assert_eq!(cache.spr, 10.0);
@@ -1015,14 +760,16 @@ mod testy {
         let zaladuj2 = |_niepusty: bool| -> Result<Vec<String>, Blad> {
             panic!("pamięć powinna wystarczyć");
         };
-        let (lista2, cache2) = wpisy(Some(cache.clone()), 14.0, 5.0, policz2, zaladuj2).unwrap();
+        let (lista2, cache2, zmiana2) = wpisy_ze_zmiana(Some(cache.clone()), 14.0, 5.0, policz2, zaladuj2).unwrap();
+        assert_eq!(zmiana2, ZmianaWpisow::Brak);
         assert_eq!(lista2, lista);
         assert_eq!(cache2.spr, 10.0);
         let policz3 = || Ok::<_, Blad>(stempel(&katalog));
         let zaladuj3 = |_niepusty: bool| -> Result<Vec<String>, Blad> {
             panic!("ten sam stempel");
         };
-        let (_, cache3) = wpisy(Some(cache.clone()), 11.0, 0.0, policz3, zaladuj3).unwrap();
+        let (_, cache3, zmiana3) = wpisy_ze_zmiana(Some(cache.clone()), 11.0, 0.0, policz3, zaladuj3).unwrap();
+        assert_eq!(zmiana3, ZmianaWpisow::Stempel);
         assert_eq!(cache3.spr, 11.0);
         fs::write(katalog.join("b.md"), b"y").unwrap();
         let policz4 = || Ok::<_, Blad>(stempel(&katalog));
@@ -1030,7 +777,8 @@ mod testy {
             assert!(niepusty);
             Ok(vec!["nowa".to_owned()])
         };
-        let (lista4, _) = wpisy(Some(cache3), 12.0, 0.0, policz4, zaladuj4).unwrap();
+        let (lista4, _, zmiana4) = wpisy_ze_zmiana(Some(cache3), 12.0, 0.0, policz4, zaladuj4).unwrap();
+        assert_eq!(zmiana4, ZmianaWpisow::Przeladowano);
         assert_eq!(lista4, vec!["nowa".to_owned()]);
     }
 
@@ -1040,15 +788,16 @@ mod testy {
         let katalog = t.sciezka().join("pusty");
         fs::create_dir_all(&katalog).unwrap();
         let policz = || Ok::<_, Blad>(stempel(&katalog));
-        let (lista, cache) = wpisy(None, 1.0, 5.0, policz, |niepusty| {
+        let (lista, cache, zmiana) = wpisy_ze_zmiana(None, 1.0, 5.0, policz, |niepusty| {
             assert!(!niepusty);
             Ok::<_, Blad>(Vec::<String>::new())
         })
         .unwrap();
+        assert_eq!(zmiana, ZmianaWpisow::Przeladowano);
         assert!(lista.is_empty());
         assert!(cache.stempel.is_empty());
         let policz2 = || Ok::<_, Blad>(stempel(&katalog));
-        let blad = wpisy(None, 1.0, 5.0, policz2, |_| {
+        let blad = wpisy_ze_zmiana(None, 1.0, 5.0, policz2, |_| {
             Err::<Vec<String>, Blad>(Blad::komunikat(Rodzaj::ZlaWartosc, "zle"))
         });
         assert!(blad.is_err());
@@ -1127,68 +876,6 @@ mod testy {
         assert_eq!(wynik[0].tytul, "pierwsza");
         assert_eq!(wynik[1].tytul, "druga");
         assert!(dopasuj(&lista, "cos innego").unwrap().is_empty());
-    }
-
-    #[derive(Clone)]
-    struct WezelTest {
-        napis: Option<String>,
-        dzieci: Option<Vec<WezelTest>>,
-    }
-
-    impl WezelNapisy for WezelTest {
-        type Blad = Blad;
-
-        fn jako_napis(&self) -> Option<String> {
-            self.napis.clone()
-        }
-
-        fn dzieci(&self) -> Result<Option<Vec<WezelTest>>, Blad> {
-            Ok(self.dzieci.clone())
-        }
-    }
-
-    #[test]
-    fn napisy_zbierane_do_glebokosci_8() {
-        let wezel = WezelTest {
-            napis: None,
-            dzieci: Some(vec![
-                WezelTest {
-                    napis: Some("a".to_owned()),
-                    dzieci: None,
-                },
-                WezelTest {
-                    napis: None,
-                    dzieci: Some(vec![WezelTest {
-                        napis: Some("b".to_owned()),
-                        dzieci: None,
-                    }]),
-                },
-            ]),
-        };
-        let mut wynik = Vec::new();
-        zbierz_napisy(&wezel, 0, &mut |s: &str| {
-            wynik.push(s.to_owned());
-            Ok::<(), Blad>(())
-        })
-        .unwrap();
-        assert_eq!(wynik, vec!["a".to_owned(), "b".to_owned()]);
-        let mut za_gleboko = WezelTest {
-            napis: Some("x".to_owned()),
-            dzieci: None,
-        };
-        for _ in 0..9 {
-            za_gleboko = WezelTest {
-                napis: None,
-                dzieci: Some(vec![za_gleboko]),
-            };
-        }
-        let mut pusto = Vec::new();
-        zbierz_napisy(&za_gleboko, 0, &mut |s: &str| {
-            pusto.push(s.to_owned());
-            Ok::<(), Blad>(())
-        })
-        .unwrap();
-        assert!(pusto.is_empty());
     }
 
     #[test]
@@ -1369,26 +1056,24 @@ mod testy {
             "reason": "okienko „jestem człowiekiem” na dataannotation.tech: Weryfikacja negatywna"
         })
         .to_string();
-        let d = dopisek(&mut zrodlo, "komputer", &wynik, "ok", "s1", &skarbiec, &skarbiec).unwrap();
+        let d = dopisek_test(&mut zrodlo, "komputer", &wynik, "ok", "s1", &skarbiec);
         assert!(d.starts_with("\n\n[księga błędów] To już było: Cloudflare nie przepuszcza Komputera"));
         assert!(d.contains("jak poprawnie: krok dla cloudflare"));
         assert!(d.contains("(wystąpień: 2)"));
         assert!(d.contains("wiedza_czytaj(\"bledy/cloudflare nie przepuszcza komputera, krok na telefonie floty\")"));
         assert_eq!(zrodlo.wywolania_policz, 1);
-        let d2 = dopisek(&mut zrodlo, "komputer", &wynik, "ok", "s1", &skarbiec, &skarbiec).unwrap();
+        let d2 = dopisek_test(&mut zrodlo, "komputer", &wynik, "ok", "s1", &skarbiec);
         assert!(d2.contains("masz wyżej w tej rozmowie"));
         assert!(!d2.contains("jak poprawnie:"));
         assert_eq!(zrodlo.wywolania_policz, 1);
-        let d3 = dopisek(
+        let d3 = dopisek_test(
             &mut zrodlo,
             "mcp__phone__act",
             "We couldn’t verify you’re human",
             "ok",
             "s2",
             &skarbiec,
-            &skarbiec,
-        )
-        .unwrap();
+        );
         assert!(d3.contains("(wystąpień: 3)"));
         assert_eq!(zrodlo.wywolania_policz, 2);
     }
@@ -1399,57 +1084,58 @@ mod testy {
         let skarbiec = t.sciezka().join("skarbiec");
         fs::create_dir_all(&skarbiec).unwrap();
         let mut zrodlo = ZrodloTest::nowy(vec![turnstile(), google(), ekran()]);
-        let pusty = |z: &mut ZrodloTest, narzedzie: &str, wynik: &str, status: &str, sesja: &str| {
-            dopisek(z, narzedzie, wynik, status, sesja, &skarbiec, &skarbiec).unwrap()
-        };
         assert_eq!(
-            pusty(
+            dopisek_test(
                 &mut zrodlo,
                 "komputer",
                 r#"{"status": "ok", "url": "https://example.com"}"#,
                 "ok",
-                "s1"
+                "s1",
+                &skarbiec
             ),
             ""
         );
         assert_eq!(
-            pusty(&mut zrodlo, "web_search", "Wyniki: 3 strony o kawie", "ok", "s1"),
+            dopisek_test(&mut zrodlo, "web_search", "Wyniki: 3 strony o kawie", "ok", "s1", &skarbiec),
             ""
         );
         assert_eq!(
-            pusty(
+            dopisek_test(
                 &mut zrodlo,
                 "read_file",
                 "notatka: We couldn't verify you're human",
                 "ok",
-                "s1"
+                "s1",
+                &skarbiec
             ),
             ""
         );
         assert_eq!(
-            pusty(
+            dopisek_test(
                 &mut zrodlo,
                 "wiedza_czytaj",
                 "We couldn't verify you're human",
                 "error",
-                "s1"
+                "s1",
+                &skarbiec
             ),
             ""
         );
         assert_eq!(
-            pusty(&mut zrodlo, "browser_exec", r#"{"odmowa": "zajete"}"#, "ok", "s1"),
+            dopisek_test(&mut zrodlo, "browser_exec", r#"{"odmowa": "zajete"}"#, "ok", "s1", &skarbiec),
             ""
         );
-        let d = pusty(
+        let d = dopisek_test(
             &mut zrodlo,
             "komputer",
             r#"{"odmowa": "zajete", "powod": "ekran ma karta t_1"}"#,
             "ok",
             "s1",
+            &skarbiec,
         );
         assert!(d.contains("Ekran Komputera zajęty przez inną kartę"));
         assert_eq!(
-            pusty(&mut zrodlo, "komputer", "Wszystkie miejsca zajęte", "ok", "s3"),
+            dopisek_test(&mut zrodlo, "komputer", "Wszystkie miejsca zajęte", "ok", "s3", &skarbiec),
             ""
         );
     }
@@ -1460,55 +1146,40 @@ mod testy {
         let skarbiec = t.sciezka().join("skarbiec");
         fs::create_dir_all(&skarbiec).unwrap();
         let mut zrodlo = ZrodloTest::nowy(Vec::new());
-        let d = dopisek(
+        let d = dopisek_test(
             &mut zrodlo,
             "terminal",
             r#"{"error": "ModuleNotFoundError: No module named foo"}"#,
             "error",
             "s1",
             &skarbiec,
-            &skarbiec,
-        )
-        .unwrap();
+        );
         assert!(d.starts_with("\n\n[księga błędów] Tego błędu nie ma w księdze błędów"));
         assert!(d.contains("wiedza_zapisz z typ=blad"));
         assert_eq!(
-            dopisek(
+            dopisek_test(
                 &mut zrodlo,
                 "terminal",
                 r#"{"error": "inny błąd"}"#,
                 "error",
                 "s1",
-                &skarbiec,
                 &skarbiec
-            )
-            .unwrap(),
+            ),
             ""
         );
         assert!(
-            dopisek(
-                &mut zrodlo,
-                "terminal",
-                r#"{"error": "x"}"#,
-                "error",
-                "s9",
-                &skarbiec,
-                &skarbiec
-            )
-            .unwrap()
-            .contains("Tego błędu nie ma")
+            dopisek_test(&mut zrodlo, "terminal", r#"{"error": "x"}"#, "error", "s9", &skarbiec)
+                .contains("Tego błędu nie ma")
         );
         assert_eq!(
-            dopisek(
+            dopisek_test(
                 &mut zrodlo,
                 "terminal",
                 r#"{"output": "ok"}"#,
                 "ok",
                 "s10",
-                &skarbiec,
                 &skarbiec
-            )
-            .unwrap(),
+            ),
             ""
         );
     }
@@ -1531,7 +1202,7 @@ mod testy {
              API rate limit exceeded · Iteration budget exhausted",
             "x".repeat(200_000)
         );
-        let d = dopisek(&mut zrodlo, "browser_exec", &dlugi, "error", "s1", &skarbiec, &skarbiec).unwrap();
+        let d = dopisek_test(&mut zrodlo, "browser_exec", &dlugi, "error", "s1", &skarbiec);
         assert_eq!(d.matches("To już było:").count(), MAX_TRAFIEN);
         assert!(d.chars().count() <= MAX_ZNAKOW_BLOKU + NAGLOWEK.chars().count() + MAX_TRAFIEN);
     }
@@ -1543,160 +1214,36 @@ mod testy {
         fs::create_dir_all(&skarbiec).unwrap();
         let mut zrodlo = ZrodloTest::nowy(vec![turnstile()]);
         assert_eq!(
-            dopisek(&mut zrodlo, "", "x", "error", "s1", &skarbiec, &skarbiec).unwrap(),
+            dopisek_test(&mut zrodlo, "", "x", "error", "s1", &skarbiec),
             ""
         );
         assert_eq!(
-            dopisek(&mut zrodlo, "wiedza_czytaj", "x", "error", "s1", &skarbiec, &skarbiec).unwrap(),
+            dopisek_test(&mut zrodlo, "wiedza_czytaj", "x", "error", "s1", &skarbiec),
             ""
         );
         let brak = t.sciezka().join("nie-ma");
         assert_eq!(
-            dopisek(&mut zrodlo, "komputer", "x", "error", "s1", &brak, &skarbiec).unwrap(),
+            dopisek_test(&mut zrodlo, "komputer", "x", "error", "s1", &brak),
             ""
         );
     }
 
     #[test]
-    fn wpisy_ze_zmiana_wskazuje_zmiane() {
-        let t = Katalog::nowy();
-        let katalog = t.sciezka().join("bledy");
-        fs::create_dir_all(&katalog).unwrap();
-        fs::write(katalog.join("a.md"), b"x").unwrap();
-        let (_, cache, zmiana) = wpisy_ze_zmiana(
-            None,
-            10.0,
-            5.0,
-            || Ok::<_, Blad>(stempel(&katalog)),
-            |_niepusty| -> Result<Vec<String>, Blad> { Ok(vec!["notatka".to_owned()]) },
-        )
-        .unwrap();
-        assert_eq!(zmiana, ZmianaWpisow::Przeladowano);
-        let (_, cache2, zmiana2) = wpisy_ze_zmiana(
-            Some(cache),
-            14.0,
-            5.0,
-            || -> Result<Stempel, Blad> { panic!("pamiec powinna wystarczyc") },
-            |_| -> Result<Vec<String>, Blad> { panic!("pamiec powinna wystarczyc") },
-        )
-        .unwrap();
-        assert_eq!(zmiana2, ZmianaWpisow::Brak);
-        assert_eq!(cache2.spr, 10.0);
-        let (_, cache3, zmiana3) = wpisy_ze_zmiana(
-            Some(cache2),
-            11.0,
-            0.0,
-            || Ok::<_, Blad>(stempel(&katalog)),
-            |_| -> Result<Vec<String>, Blad> { panic!("ten sam stempel") },
-        )
-        .unwrap();
-        assert_eq!(zmiana3, ZmianaWpisow::Stempel);
-        assert_eq!(cache3.spr, 11.0);
-        fs::write(katalog.join("b.md"), b"y").unwrap();
-        let (lista, _, zmiana4) = wpisy_ze_zmiana(
-            Some(cache3),
-            12.0,
-            0.0,
-            || Ok::<_, Blad>(stempel(&katalog)),
-            |niepusty| -> Result<Vec<String>, Blad> {
-                assert!(niepusty);
-                Ok(vec!["nowa".to_owned()])
-            },
-        )
-        .unwrap();
-        assert_eq!(zmiana4, ZmianaWpisow::Przeladowano);
-        assert_eq!(lista, vec!["nowa".to_owned()]);
-    }
-
-    #[test]
-    fn tekst_wyniku_z_parser_i_limity() {
-        let wynik = tekst_wyniku_z(r#"{"a": "x"}"#, 100, 100, 100, |tekst| {
-            assert_eq!(tekst, r#"{"a": "x"}"#);
-            Ok::<_, Blad>(Some("z parsera".to_owned()))
-        })
-        .unwrap();
-        assert_eq!(wynik, "z parsera");
-        let wynik2 = tekst_wyniku_z(r#"{"a":1}"#, 100, 100, 100, |_| Ok::<_, Blad>(None)).unwrap();
-        assert_eq!(wynik2, r#"{"a":1}"#);
-        let wynik3 = tekst_wyniku_z(r#"{"a":1}"#, 2, 100, 100, |_| -> Result<Option<String>, Blad> {
-            panic!("za dlugi json nie powinien byc parsowany")
-        })
-        .unwrap();
-        assert_eq!(wynik3, r#"{"a":1}"#);
-        assert_eq!(
-            tekst_wyniku_z("abcdefghij", 100, 4, 2, |_| Ok::<_, Blad>(None)).unwrap(),
-            "abcd\nij"
-        );
-        assert_eq!(
-            tekst_wyniku_z("abcdefghij", 100, 4, 0, |_| Ok::<_, Blad>(None)).unwrap(),
-            "abcd\nabcdefghij"
-        );
-    }
-
-    #[test]
-    fn kandydaci_z_i_dopasuj_z_limity() {
-        let lista = vec![
-            notatka("ogolna", &["x"], &[], 1),
-            notatka("komputerowa", &["y"], &["komputer"], 1),
-            notatka("telefon", &["z"], &["mcp__phone__*"], 1),
-        ];
-        let czytajace = vec!["read_file".to_owned()];
-        let wynik = kandydaci_z(&lista, "komputer", false, &czytajace, |wzory, nazwa| {
-            Ok::<_, Blad>(
-                wzory
-                    .iter()
-                    .any(|w| w == nazwa || w.strip_suffix('*').is_some_and(|p| nazwa.starts_with(p))),
-            )
-        })
-        .unwrap();
-        assert_eq!(wynik.len(), 2);
-        assert_eq!(wynik[1].tytul, "komputerowa");
-        let czytanie = kandydaci_z(&lista, "read_file", false, &czytajace, |_, _| Ok::<_, Blad>(false)).unwrap();
-        assert!(czytanie.is_empty());
-        let dopasowane = dopasuj_z(&lista, "x y z", 1).unwrap();
-        assert_eq!(dopasowane.len(), 1);
-        assert_eq!(dopasowane[0].tytul, "ogolna");
-    }
-
-    #[test]
-    fn dopisek_z_leniwy_wynik_i_ustawienia() {
+    fn dopisek_nie_czyta_wyniku_przy_pustym_narzedziu() {
         let t = Katalog::nowy();
         let skarbiec = t.sciezka().join("skarbiec");
         fs::create_dir_all(&skarbiec).unwrap();
         let mut zrodlo = ZrodloTest::nowy(vec![turnstile()]);
-        let puste = dopisek_z(
+        let wynik = dopisek(
             &mut zrodlo,
-            ArgumentyDopiska {
-                narzedzie: "",
-                pobierz_result: || -> Result<String, Blad> { panic!("wynik nie powinien byc czytany") },
-                blad: false,
-                sesja: "s1",
-                skarbiec: &skarbiec,
-                stan: &skarbiec,
-            },
-            &UstawieniaDopiska::default(),
+            "",
+            || -> Result<String, Blad> { panic!("wynik nie powinien byc czytany") },
+            false,
+            "s1",
+            &skarbiec,
+            &skarbiec,
         )
         .unwrap();
-        assert_eq!(puste, "");
-        let ustawienia = UstawieniaDopiska {
-            wlasne: "wiedza_".to_owned(),
-            naglowek: "[test] ".to_owned(),
-            max_znakow_kroku: 360,
-            max_znakow_bloku: 1000,
-        };
-        let wynik = dopisek_z(
-            &mut zrodlo,
-            ArgumentyDopiska {
-                narzedzie: "komputer",
-                pobierz_result: || Ok::<_, Blad>("Weryfikacja negatywna".to_owned()),
-                blad: false,
-                sesja: "s2",
-                skarbiec: &skarbiec,
-                stan: &skarbiec,
-            },
-            &ustawienia,
-        )
-        .unwrap();
-        assert!(wynik.starts_with("[test] To już było: Cloudflare"));
+        assert_eq!(wynik, "");
     }
 }
