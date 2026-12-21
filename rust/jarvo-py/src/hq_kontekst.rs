@@ -1,7 +1,7 @@
 //! Wiązanie `jarvo.jarvo_rdzen.hq_kontekst`: blok kontekstu rozmowy, prośba właściciela i zlecenie od Jarva
 //! (jarvo-rdzen `hq_kontekst`).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use jarvo_rdzen::hq_kontekst as rdzen;
 use jarvo_rdzen::hq_kontekst::{Obiekty, Utajnij};
@@ -9,7 +9,7 @@ use pyo3::exceptions::PyKeyError;
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBool, PyDict, PyInt, PyList, PyModule, PyString, PyTuple};
 
-use crate::wspolne::{py_wynik, sciezka_py, sciezka_z};
+use crate::wspolne::{modul_sasiada, py_wynik, sciezka_z};
 
 pub const OPIS: &str = "Przekazanie kontekstu rozmowy agentowi (docs/HQ.md „Rozmowy”): blok tego, co agent \
                         przegapił w wątku, prośba właściciela i zlecenie od Jarva; logika w jarvo-rdzen \
@@ -82,25 +82,6 @@ fn teraz_arg(py: Python<'_>, teraz: Option<&Bound<'_, PyAny>>) -> PyResult<f64> 
 /// `str(obiekt)` jako napis Rusta.
 fn tekst_obiektu(obiekt: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(obiekt.str()?.to_string_lossy().into_owned())
-}
-
-/// Sąsiad wtyczki `jarvo_hq_<nazwa>` z `sys.modules` albo z pliku obok wtyczki przez `spec_from_file_location`.
-fn modul_sasiada(py: Python<'_>, plik: &Path, nazwa: &str) -> PyResult<Py<PyAny>> {
-    let klucz = format!("jarvo_hq_{nazwa}");
-    let modules = py.import("sys")?.getattr("modules")?;
-    if let Ok(d) = modules.cast::<PyDict>()
-        && let Some(m) = d.get_item(klucz.as_str())?
-        && !m.is_none()
-    {
-        return Ok(m.unbind());
-    }
-    let sciezka = plik.with_file_name(format!("{nazwa}.py"));
-    let util = py.import("importlib.util")?;
-    let spec = util.call_method1("spec_from_file_location", (klucz.as_str(), sciezka_py(py, &sciezka)?))?;
-    let modul = util.call_method1("module_from_spec", (spec.clone(),))?;
-    modules.set_item(klucz.as_str(), modul.clone())?;
-    spec.getattr("loader")?.call_method1("exec_module", (modul.clone(),))?;
-    Ok(modul.unbind())
 }
 
 /// Obiekt Pythona i operacje na nim dla rdzenia; `stan` to słownik wtyczki z jej `STREFA`, `SCIEZKA_RE` i `__file__`.
@@ -201,8 +182,8 @@ impl<'py> Obiekty for Kontekst<'py> {
     }
 
     fn utajnij_domyslny(&mut self, tekst: &str) -> PyResult<String> {
-        let modul = modul_sasiada(self.py, &self.plik()?, "ochrona")?;
-        let wynik = modul.bind(self.py).getattr("utajnij")?.call1((tekst,))?;
+        let modul = modul_sasiada(self.py, Some(&self.plik()?), "ochrona")?;
+        let wynik = modul.call_method1("utajnij", (tekst,))?;
         str_or_pusty(&wynik)
     }
 
@@ -561,8 +542,7 @@ fn powiaz_wtyczke(py: Python<'_>, globals: &Bound<'_, PyDict>) -> PyResult<()> {
         .get_item("__file__")?
         .ok_or_else(|| PyKeyError::new_err("__file__"))?;
     let plik = sciezka_z(&plik)?;
-    let sciezki = modul_sasiada(py, &plik, "sciezki")?;
-    let modul = sciezki.bind(py);
+    let modul = modul_sasiada(py, Some(&plik), "sciezki")?;
     let re = modul
         .getattr("wzorzec")?
         .call1((rdzen::WZOR_SCIEZKI, modul.getattr("korzen_danych")?.call0()?))?;

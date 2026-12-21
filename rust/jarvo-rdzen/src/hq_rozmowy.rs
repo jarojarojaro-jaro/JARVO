@@ -3995,53 +3995,14 @@ impl From<BladSqlite> for Blad {
 
 impl From<rusqlite::Error> for BladSqlite {
     fn from(blad: rusqlite::Error) -> Self {
-        let blad = match blad {
-            rusqlite::Error::SqliteFailure(err, tekst) => {
-                let kod = err.extended_code;
-                Blad::komunikat(
-                    rodzaj_sqlite(kod & 0xff),
-                    tekst.unwrap_or_else(|| format!("SQLite error code {kod}")),
-                )
-            }
-            inne => Blad::komunikat(Rodzaj::Sqlite, inne.to_string()),
-        };
-        BladSqlite(blad)
+        Self(blad.into())
     }
-}
-
-fn rodzaj_sqlite(kod: i32) -> Rodzaj {
-    match kod {
-        2 | 12 => Rodzaj::SqliteWewnetrzny,
-        5 => Rodzaj::SqliteZajety,
-        7 => Rodzaj::SqlitePamiec,
-        18 => Rodzaj::SqliteDane,
-        19 | 20 => Rodzaj::SqliteIntegralnosc,
-        21 | 25 => Rodzaj::SqliteInterfejs,
-        1 | 3 | 4 | 6 | 8..=10 | 13..=17 => Rodzaj::Sqlite,
-        _ => Rodzaj::SqliteBaza,
-    }
-}
-
-/// Czy rodzaj błędu to wyjątek `sqlite3.Error` (wszystkie klasy SQLite).
-pub fn rodzaj_sqlite_bledu(rodzaj: Rodzaj) -> bool {
-    matches!(
-        rodzaj,
-        Rodzaj::Sqlite
-            | Rodzaj::SqliteZajety
-            | Rodzaj::SqliteBaza
-            | Rodzaj::SqliteIntegralnosc
-            | Rodzaj::SqliteDane
-            | Rodzaj::SqliteWewnetrzny
-            | Rodzaj::SqliteInterfejs
-            | Rodzaj::SqlitePamiec
-            | Rodzaj::SqliteProgramowanie
-    )
 }
 
 impl BladSqlite {
     /// Czy błąd jest wyjątkiem `sqlite3.Error`.
     pub fn czy_sqlite(&self) -> bool {
-        matches!(&self.0, Blad::Komunikat { rodzaj, .. } if rodzaj_sqlite_bledu(*rodzaj))
+        matches!(&self.0, Blad::Komunikat { rodzaj, .. } if sqlite::czy_blad_sqlite(*rodzaj))
     }
 
     /// Czy błąd jest wyjątkiem `sqlite3.IntegrityError`.
@@ -4392,16 +4353,6 @@ mod testy {
 
     #[test]
     fn migracja_bledy_i_kopie() {
-        assert_eq!(rodzaj_sqlite(2), Rodzaj::SqliteWewnetrzny);
-        assert_eq!(rodzaj_sqlite(12), Rodzaj::SqliteWewnetrzny);
-        assert_eq!(rodzaj_sqlite(5), Rodzaj::SqliteZajety);
-        assert_eq!(rodzaj_sqlite(6), Rodzaj::Sqlite);
-        assert_eq!(rodzaj_sqlite(11), Rodzaj::SqliteBaza);
-        assert_eq!(rodzaj_sqlite(18), Rodzaj::SqliteDane);
-        assert_eq!(rodzaj_sqlite(19), Rodzaj::SqliteIntegralnosc);
-        assert_eq!(rodzaj_sqlite(20), Rodzaj::SqliteIntegralnosc);
-        assert_eq!(rodzaj_sqlite(21), Rodzaj::SqliteInterfejs);
-        assert_eq!(rodzaj_sqlite(25), Rodzaj::SqliteInterfejs);
         let dir = katalog("migracja");
         let mut ot = OtoczenieTest::nowy();
         let sciezka = dir.join("r.db");

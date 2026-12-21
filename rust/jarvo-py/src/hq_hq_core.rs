@@ -11,7 +11,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyFrozenSet, PyList, PySet, PyString, PyTuple};
 use serde_json::{Map, Value};
 
-use crate::wspolne::{przerwanie_py, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
+use crate::wspolne::{modul_sasiada, przerwanie_py, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Jarvo HQ: logika pluginu bez FastAPI i bez importów Hermesa (da się ją testować): tablica \
                         kanbana i sesje pracowników z SQLite, oś aktywności, decyzje, podgląd plików, załączniki \
@@ -99,30 +99,6 @@ fn plik_opcjonalny(stan: Option<&Bound<'_, PyDict>>) -> PyResult<Option<PathBuf>
         Some(plik) => Ok(Some(sciezka_z(&plik)?)),
         None => Ok(None),
     }
-}
-
-/// Sąsiad wtyczki `jarvo_hq_<nazwa>` z `sys.modules` albo z pliku obok `__file__` wtyczki.
-fn modul_sasiada<'py>(py: Python<'py>, plik: Option<&Path>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
-    let klucz = format!("jarvo_hq_{nazwa}");
-    let modules = py.import("sys")?.getattr("modules")?;
-    let modul = modules.call_method1("get", (klucz.as_str(),))?;
-    if !modul.is_none() {
-        return Ok(modul);
-    }
-    let Some(plik) = plik else {
-        return Err(PyRuntimeError::new_err(format!(
-            "brak pliku wtyczki dla modułu {nazwa}"
-        )));
-    };
-    let sciezka = plik.with_file_name(format!("{nazwa}.py"));
-    let util = py.import("importlib.util")?;
-    let spec = util
-        .getattr("spec_from_file_location")?
-        .call1((klucz.as_str(), sciezka_py(py, &sciezka)?))?;
-    let modul = util.getattr("module_from_spec")?.call1((&spec,))?;
-    modules.set_item(&klucz, &modul)?;
-    spec.getattr("loader")?.call_method1("exec_module", (&modul,))?;
-    Ok(modul)
 }
 
 fn home_z_modulu<'py>(py: Python<'py>, sciezki: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {

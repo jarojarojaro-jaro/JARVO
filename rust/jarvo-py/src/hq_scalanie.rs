@@ -11,7 +11,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBool, PyDict, PyInt, PyList, PyModule, PyString, PyTuple};
 use serde_json::Value;
 
-use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
+use crate::wspolne::{BladWywolania, modul_sasiada, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Oś czasu wątku (docs/HQ.md „Rozmowy”): wpisy aplikacji scalone z wierszami sesji \
                         członków, reguły pozycji, kursor, szczegóły kroku, widok kroku i pamięć pozycji; logika w \
@@ -67,26 +67,6 @@ impl Hash for KluczPy {
 }
 
 static PAMIECI: LazyLock<Pamieci<KluczPy>> = LazyLock::new(Pamieci::nowe);
-
-/// Sąsiad wtyczki `jarvo_hq_<nazwa>` z `sys.modules` albo z pliku obok wtyczki przez `spec_from_file_location`.
-fn modul_sasiada(py: Python<'_>, plik: &Path, nazwa: &str) -> PyResult<Py<PyAny>> {
-    let klucz = format!("jarvo_hq_{nazwa}");
-    let sys = py.import("sys")?;
-    let modules = sys.getattr("modules")?;
-    let modules = modules.cast::<PyDict>()?;
-    if let Some(m) = modules.get_item(klucz.as_str())?
-        && !m.is_none()
-    {
-        return Ok(m.unbind());
-    }
-    let sciezka = plik.with_file_name(format!("{nazwa}.py"));
-    let util = py.import("importlib.util")?;
-    let spec = util.call_method1("spec_from_file_location", (klucz.as_str(), sciezka_py(py, &sciezka)?))?;
-    let modul = util.call_method1("module_from_spec", (spec.clone(),))?;
-    modules.set_item(klucz.as_str(), &modul)?;
-    spec.getattr("loader")?.call_method1("exec_module", (&modul,))?;
-    Ok(modul.unbind())
-}
 
 fn klucz_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     if let Ok(s) = obj.cast::<PyString>() {
@@ -288,9 +268,9 @@ impl<'py> KontekstPy<'py> {
     fn sasiad(&self, nazwa: &str) -> PyResult<Py<PyAny>> {
         let plik = self
             .plik_wtyczki
-            .clone()
-            .unwrap_or_else(|| PathBuf::from("hq/plugin/scalanie.py"));
-        modul_sasiada(self.py, &plik, nazwa)
+            .as_deref()
+            .unwrap_or_else(|| Path::new("hq/plugin/scalanie.py"));
+        Ok(modul_sasiada(self.py, Some(plik), nazwa)?.unbind())
     }
 
     fn ustaw_utajnij(&mut self, obj: Option<&Bound<'_, PyAny>>) {
@@ -1057,8 +1037,7 @@ fn powiaz_wtyczke(py: Python<'_>, globals: &Bound<'_, PyDict>) -> PyResult<()> {
         .get_item("__file__")?
         .ok_or_else(|| PyKeyError::new_err("__file__"))?;
     let plik = sciezka_z(&plik)?;
-    let sciezki = modul_sasiada(py, &plik, "sciezki")?;
-    let modul = sciezki.bind(py);
+    let modul = modul_sasiada(py, Some(&plik), "sciezki")?;
     let re = modul
         .getattr("wzorzec")?
         .call1((rdzen::WZOR_SCIEZKI, modul.getattr("korzen_danych")?.call0()?))?;

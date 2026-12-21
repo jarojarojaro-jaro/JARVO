@@ -1,7 +1,6 @@
 //! Wiązanie `jarvo.jarvo_rdzen.hq_agenci`: lista agentów aplikacji Jarvo (jarvo-rdzen `hq_agenci`).
 
 use std::collections::HashSet;
-use std::path::Path;
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 
@@ -13,7 +12,7 @@ use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyBool, PyDict, PyModule, PySet, PyString, PyTuple, PyType};
 use serde_json::Value;
 
-use crate::wspolne::{sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
+use crate::wspolne::{modul_sasiada, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Lista agentów aplikacji Jarvo: flota z fleet.json wtyczki i agenci testowi z agenci.json \
                         przy JARVO_E2E=1; logika w jarvo-rdzen (rust/jarvo-rdzen/src/hq_agenci.rs).";
@@ -118,30 +117,7 @@ fn rozmowcy_sesji(py: Python<'_>, wpisy: &Bound<'_, PyAny>) -> PyResult<Py<PyAny
     lista_do_py(py, wynik)
 }
 
-/// Sąsiad wtyczki `jarvo_hq_<nazwa>` z `sys.modules` albo z pliku obok wtyczki przez `spec_from_file_location`.
-fn modul_sasiada<'py>(py: Python<'py>, plik: &Path, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
-    let klucz = format!("jarvo_hq_{nazwa}");
-    let sys = py.import("sys")?;
-    let modules = sys.getattr("modules")?;
-    if let Ok(d) = modules.cast::<PyDict>()
-        && let Some(m) = d.get_item(klucz.as_str())?
-        && !m.is_none()
-    {
-        return Ok(m);
-    }
-    let sciezka = plik.with_file_name(format!("{nazwa}.py"));
-    let util = py.import("importlib.util")?;
-    let spec = util
-        .getattr("spec_from_file_location")?
-        .call1((klucz.as_str(), sciezka_py(py, &sciezka)?))?;
-    let modul = util.getattr("module_from_spec")?.call1((&spec,))?;
-    modules.set_item(klucz.as_str(), &modul)?;
-    spec.getattr("loader")?.call_method1("exec_module", (&modul,))?;
-    Ok(modul)
-}
-
 /// Wiąże ścieżki i klasę `Agenci` z konkretnym importem wtyczki (moduł dostaje własne stałe i podklasę).
-/// `__file__` czyta z przekazanego słownika `globals` wtyczki.
 #[pyfunction]
 fn powiaz_wtyczke(py: Python<'_>, globals: &Bound<'_, PyAny>) -> PyResult<()> {
     let globals = globals.cast::<PyDict>()?;
@@ -150,7 +126,7 @@ fn powiaz_wtyczke(py: Python<'_>, globals: &Bound<'_, PyAny>) -> PyResult<()> {
         .ok_or_else(|| PyNameError::new_err("name '__file__' is not defined"))?;
     let plik_pb = sciezka_z(&plik_obj)?;
     let plik_pb = system::pathlib(plik_pb.as_os_str());
-    let sciezki_mod = modul_sasiada(py, &plik_pb, "sciezki")?;
+    let sciezki_mod = modul_sasiada(py, Some(&plik_pb), "sciezki")?;
     let home_obj = sciezki_mod.getattr("korzen_danych")?.call0()?;
     let home_pb = sciezka_z(&home_obj)?;
     let os = py.import("os")?;

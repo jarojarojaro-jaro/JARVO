@@ -32,6 +32,26 @@ pub fn podmodul<'py>(
     Ok(())
 }
 
+/// Dashboard rejestruje sąsiadów po nazwie. Samodzielny import wtyczki szuka ich obok jej pliku.
+pub fn modul_sasiada<'py>(py: Python<'py>, plik: Option<&Path>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
+    let klucz = format!("jarvo_hq_{nazwa}");
+    let modules = py.import("sys")?.getattr("modules")?;
+    let modules = modules.cast::<PyDict>()?;
+    if let Some(m) = modules.get_item(&klucz)?
+        && !m.is_none()
+    {
+        return Ok(m);
+    }
+    let plik = plik.ok_or_else(|| PyRuntimeError::new_err(format!("brak pliku wtyczki dla modułu {nazwa}")))?;
+    let sciezka = plik.with_file_name(format!("{nazwa}.py"));
+    let util = py.import("importlib.util")?;
+    let spec = util.call_method1("spec_from_file_location", (klucz.as_str(), sciezka_py(py, &sciezka)?))?;
+    let modul = util.call_method1("module_from_spec", (&spec,))?;
+    modules.set_item(&klucz, &modul)?;
+    spec.getattr("loader")?.call_method1("exec_module", (&modul,))?;
+    Ok(modul)
+}
+
 /// Wyjątek Pythona z błędu rdzenia: ta sama klasa i te same argumenty, co rzucał moduł w Pythonie.
 pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
     match blad {

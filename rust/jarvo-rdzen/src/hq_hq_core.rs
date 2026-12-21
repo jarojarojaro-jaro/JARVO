@@ -290,47 +290,6 @@ fn str_python(v: &Value) -> String {
     }
 }
 
-/// Rodzaj błędu SQLite tłumaczony w wiązaniu na klasę wyjątku sqlite3.
-impl From<rusqlite::Error> for Blad {
-    fn from(blad: rusqlite::Error) -> Self {
-        match blad {
-            rusqlite::Error::SqliteFailure(blad_sqlite, komunikat) => {
-                let kod = blad_sqlite.extended_code;
-                let tekst = komunikat.unwrap_or_else(|| format!("SQLite error code {kod}"));
-                Blad::komunikat(rodzaj_sqlite(kod & 0xff), tekst)
-            }
-            inne => Blad::komunikat(Rodzaj::Sqlite, inne.to_string()),
-        }
-    }
-}
-
-fn rodzaj_sqlite(kod: i32) -> Rodzaj {
-    match kod {
-        2 | 12 => Rodzaj::SqliteWewnetrzny,
-        5 => Rodzaj::SqliteZajety,
-        7 => Rodzaj::SqlitePamiec,
-        18 => Rodzaj::SqliteDane,
-        19 | 20 => Rodzaj::SqliteIntegralnosc,
-        21 | 25 => Rodzaj::SqliteInterfejs,
-        1 | 3 | 4 | 6 | 8..=10 | 13..=17 => Rodzaj::Sqlite,
-        _ => Rodzaj::SqliteBaza,
-    }
-}
-
-fn sqlite_rodzaj(rodzaj: Rodzaj) -> bool {
-    matches!(
-        rodzaj,
-        Rodzaj::Sqlite
-            | Rodzaj::SqliteZajety
-            | Rodzaj::SqliteBaza
-            | Rodzaj::SqliteIntegralnosc
-            | Rodzaj::SqliteDane
-            | Rodzaj::SqliteWewnetrzny
-            | Rodzaj::SqliteInterfejs
-            | Rodzaj::SqliteProgramowanie
-    )
-}
-
 fn atrybut(obiekt: &Value, metoda: &str) -> Blad {
     Blad::komunikat(
         Rodzaj::BrakAtrybutu,
@@ -1608,7 +1567,7 @@ pub fn read_session_messages(
     })();
     match wynik {
         Ok(w) => Ok(w),
-        Err(Blad::Komunikat { rodzaj, .. }) if sqlite_rodzaj(rodzaj) => Ok((sid, Vec::new())),
+        Err(Blad::Komunikat { rodzaj, .. }) if sqlite::czy_blad_sqlite(rodzaj) => Ok((sid, Vec::new())),
         Err(e) => Err(e),
     }
 }

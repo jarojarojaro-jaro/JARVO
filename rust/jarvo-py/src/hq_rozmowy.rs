@@ -20,7 +20,7 @@ use pyo3::types::{
 };
 use serde_json::{Map, Value};
 
-use crate::wspolne::{sciezka_py, sciezka_z, slownik_py, wartosc_py, wyjatek, z_json};
+use crate::wspolne::{modul_sasiada, sciezka_py, sciezka_z, slownik_py, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Magazyn rozmów aplikacji Jarvo: <dane>/jarvo/state/rozmowy.db (SQLite, tryb 0600); wątki, \
                         członkowie, rodowód sesji, wpisy, przebiegi, karty, migracje i import Bazy; logika w \
@@ -499,7 +499,7 @@ impl<'py> Otoczenie for OtoczeniePy<'py> {
             let Some(plik) = self.plik_wtyczki()? else {
                 return Ok(());
             };
-            let modul = modul_sasiada(self.py, &plik, "przenosne")?;
+            let modul = modul_sasiada(self.py, Some(&plik), "przenosne")?;
             let p = sciezka_py(self.py, sciezka)?;
             modul.call_method1("tryb_pliku", (p, 0o600))?;
             Ok(())
@@ -512,33 +512,12 @@ impl<'py> Otoczenie for OtoczeniePy<'py> {
     }
 
     fn czy_sqlite(&self, blad: &Self::Blad) -> bool {
-        blad.rodzaj.is_some_and(rdzen::rodzaj_sqlite_bledu)
+        blad.rodzaj.is_some_and(jarvo_rdzen::fundament::sqlite::czy_blad_sqlite)
     }
 
     fn czy_integrity(&self, blad: &Self::Blad) -> bool {
         matches!(blad.rodzaj, Some(Rodzaj::SqliteIntegralnosc))
     }
-}
-
-/// Wczytuje sąsiedni moduł wtyczki (`sciezki.py`, `przenosne.py`): z `sys.modules` albo z pliku obok `rozmowy.py`.
-fn modul_sasiada<'py>(py: Python<'py>, plik: &Path, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
-    let klucz = format!("jarvo_hq_{nazwa}");
-    let sys = py.import("sys")?;
-    let modules = sys.getattr("modules")?;
-    let modul = modules.call_method1("get", (klucz.as_str(),))?;
-    if !modul.is_none() {
-        return Ok(modul);
-    }
-    let rodzenstwo = plik.with_file_name(format!("{nazwa}.py"));
-    let sciezka = sciezka_py(py, &rodzenstwo)?;
-    let util = py.import("importlib.util")?;
-    let spec = util
-        .getattr("spec_from_file_location")?
-        .call1((klucz.as_str(), sciezka))?;
-    let modul = util.getattr("module_from_spec")?.call1((&spec,))?;
-    modules.set_item(&klucz, &modul)?;
-    spec.getattr("loader")?.call_method1("exec_module", (&modul,))?;
-    Ok(modul)
 }
 
 /// Wywołanie rdzenia z otoczeniem Pythona i przerywalnym czekaniem.
@@ -2029,7 +2008,7 @@ fn powiaz_wtyczke(py: Python<'_>, globals: &Bound<'_, PyDict>) -> PyResult<()> {
         .get_item("__file__")?
         .ok_or_else(|| PyNameError::new_err("name '__file__' is not defined"))?;
     let plik = system::pathlib(sciezka_z(&plik_obj)?.as_os_str());
-    let sciezki = modul_sasiada(py, &plik, "sciezki")?;
+    let sciezki = modul_sasiada(py, Some(&plik), "sciezki")?;
     let home = sciezki.call_method0("korzen_danych")?;
     let home_pb = system::pathlib(sciezka_z(&home)?.as_os_str());
     let environ = py.import("os")?.getattr("environ")?;

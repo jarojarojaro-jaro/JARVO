@@ -24,7 +24,7 @@ use crate::blad::{Blad, Rodzaj};
 use crate::fundament::json::{dumps, prawdziwa, repr_float, tekst_pythona, typ_pythona, zaokraglij};
 use crate::fundament::sciezka::rodzic_pathlib;
 use crate::fundament::skrot::hex;
-use crate::fundament::sqlite::otworz_ro;
+use crate::fundament::sqlite::{klasa_sqlite, otworz_ro};
 use crate::system;
 
 /// Najwyżej rzeczy pod polem wiadomości na ekranie startu.
@@ -262,23 +262,6 @@ impl std::fmt::Display for BladPodpowiedzi {
 }
 
 impl std::error::Error for BladPodpowiedzi {}
-
-/// Jedna mapa kodów SQLite na klasy wyjątków Pythona (`_pysqlite_seterror`, Python 3.13).
-fn klasa_sqlite(blad: &SqliteError) -> (Rodzaj, &'static str) {
-    match blad {
-        SqliteError::SqliteFailure(err, _) => match err.extended_code & 0xff {
-            2 | 12 => (Rodzaj::SqliteWewnetrzny, "InternalError"),
-            7 => (Rodzaj::SqlitePamiec, "MemoryError"),
-            11 => (Rodzaj::SqliteBaza, "DatabaseError"),
-            18 => (Rodzaj::SqliteDane, "DataError"),
-            19 | 20 => (Rodzaj::SqliteIntegralnosc, "IntegrityError"),
-            21 | 25 => (Rodzaj::SqliteInterfejs, "InterfaceError"),
-            1 | 3 | 4 | 5 | 6 | 8 | 9 | 10 | 13 | 14 | 15 | 16 | 17 => (Rodzaj::Sqlite, "OperationalError"),
-            _ => (Rodzaj::SqliteBaza, "DatabaseError"),
-        },
-        _ => (Rodzaj::SqliteBaza, "DatabaseError"),
-    }
-}
 
 fn tekst_sqlite(blad: &SqliteError) -> String {
     match blad {
@@ -1105,7 +1088,7 @@ mod testy {
             (2, Rodzaj::SqliteWewnetrzny, "InternalError"),
             (3, Rodzaj::Sqlite, "OperationalError"),
             (4, Rodzaj::Sqlite, "OperationalError"),
-            (5, Rodzaj::Sqlite, "OperationalError"),
+            (5, Rodzaj::SqliteZajety, "OperationalError"),
             (6, Rodzaj::Sqlite, "OperationalError"),
             (7, Rodzaj::SqlitePamiec, "MemoryError"),
             (8, Rodzaj::Sqlite, "OperationalError"),
