@@ -35,8 +35,9 @@ fn tekst_z_pystr(s: &Bound<'_, PyString>, _py: Python<'_>) -> PyResult<Tekst> {
         return Err(PyRuntimeError::new_err("nieprawidlowa dlugosc utf-32-le"));
     }
     let mut kody = Vec::with_capacity(dane.len() / 4);
-    for porcja in dane.chunks_exact(4) {
-        kody.push(u32::from_le_bytes([porcja[0], porcja[1], porcja[2], porcja[3]]));
+    let (porcje, _) = dane.as_chunks::<4>();
+    for porcja in porcje {
+        kody.push(u32::from_le_bytes(*porcja));
     }
     Ok(Tekst::z_kodow(kody))
 }
@@ -540,7 +541,7 @@ fn _wzmianki_w_tresci<'py>(
         rdzen::wzmianki_w_tresci(&tekst, &aliasy_py, |agent| pomin.contains(agent.bind(py)), &env)?;
     let tresc_py = py_z_tekstu(py, &nowa_tresc)?;
     let lista = PyList::new(py, srodek.iter().map(|v| v.0.clone_ref(py)))?;
-    Ok(PyTuple::new(py, [tresc_py, lista.into_any()])?)
+    PyTuple::new(py, [tresc_py, lista.into_any()])
 }
 
 /// Adresaci i treść jednej wiadomości. Bezstanowe: brak wiodących wzmianek = koordynator wątku.
