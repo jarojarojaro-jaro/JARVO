@@ -557,7 +557,10 @@ fn szczegoly<'py>(
         && let Some(v) = szczegoly.get_item(&klucz_py)?
     {
         return Ok(Some(v));
-    } else if let Some(usuniety) = &wynik.usuniety {
+    }
+    if !wynik.z_pamieci
+        && let Some(usuniety) = &wynik.usuniety
+    {
         let k = klucz_szczegolow_py(py, usuniety)?;
         let _ = szczegoly.call_method1("pop", (k, py.None()))?;
     }

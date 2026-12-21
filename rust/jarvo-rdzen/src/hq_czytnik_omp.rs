@@ -828,7 +828,7 @@ fn dopasuj_heredoc_chars(chars: &[char], i: usize) -> Option<(usize, String)> {
     Some((j, delimiter))
 }
 
-fn shlex_split(s: &str) -> Result<Vec<String>, ()> {
+fn shlex_split(s: &str) -> Option<Vec<String>> {
     let chars: Vec<char> = s.chars().collect();
     let n = chars.len();
     let mut i = 0usize;
@@ -857,7 +857,7 @@ fn shlex_split(s: &str) -> Result<Vec<String>, ()> {
                 i += 1;
             }
             if !zamkniete {
-                return Err(());
+                return None;
             }
         } else if c == '"' {
             i += 1;
@@ -872,7 +872,7 @@ fn shlex_split(s: &str) -> Result<Vec<String>, ()> {
                 }
                 if z == '\\' {
                     if i + 1 >= n {
-                        return Err(());
+                        return None;
                     }
                     let nastepny = chars[i + 1];
                     if nastepny == '"' || nastepny == '\\' || nastepny == '$' || nastepny == '`' {
@@ -891,11 +891,11 @@ fn shlex_split(s: &str) -> Result<Vec<String>, ()> {
                 }
             }
             if !zamkniete {
-                return Err(());
+                return None;
             }
         } else if c == '\\' {
             if i + 1 >= n {
-                return Err(());
+                return None;
             }
             w_tokenie = true;
             token.push(chars[i + 1]);
@@ -909,7 +909,7 @@ fn shlex_split(s: &str) -> Result<Vec<String>, ()> {
     if w_tokenie {
         tokeny.push(token);
     }
-    Ok(tokeny)
+    Some(tokeny)
 }
 
 type TrescHeredocu = Rc<RefCell<Vec<String>>>;
@@ -1027,8 +1027,8 @@ pub fn teksty_oddania(nazwa: &str, argumenty: &Dane) -> Vec<String> {
                 }
             }
             None => match shlex_split(&surowe) {
-                Ok(tokeny) => tokeny.join(" "),
-                Err(()) => surowe,
+                Some(tokeny) => tokeny.join(" "),
+                None => surowe,
             },
         };
         let przyciety = system::py_strip(&tekst);
