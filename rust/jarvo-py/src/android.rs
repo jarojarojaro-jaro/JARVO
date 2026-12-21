@@ -158,7 +158,7 @@ fn json_z_py(obj: &Bound<'_, PyAny>) -> PyResult<rdzen::Json> {
         return Ok(rdzen::Json::Napis(s.to_string_lossy().into_owned()));
     }
     if let Ok(d) = obj.cast::<PyDict>() {
-        let mut wpisy = Vec::with_capacity(d.len());
+        let mut wpisy = Vec::new();
         for (k, v) in d.iter() {
             wpisy.push((klucz_json_z_py(&k)?, json_z_py(&v)?));
         }

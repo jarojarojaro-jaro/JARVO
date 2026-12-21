@@ -969,7 +969,7 @@ impl ParserJson {
                 self.i += 1;
             }
         }
-        let tekst: String = self.znaki[start..self.i].iter().collect();
+        let tekst: String = self.znaki[start..self.i].iter().copied().collect();
         if ulamek {
             let f = tekst.parse::<f64>().ok()?;
             Some(Json::Zmiennoprzecinkowa(f))
@@ -1067,11 +1067,11 @@ impl ParserJson {
                         return None;
                     }
                     let wartosc = self.wartosc(glebokosc + 1)?;
-                    if let Some((_, stara)) = wpisy
-                        .iter_mut()
-                        .find(|(k, _)| matches!(k, KluczJson::Napis(s) if s == &klucz))
-                    {
-                        *stara = wartosc;
+                    let pozycja = wpisy.iter().position(
+                        |(k, _)| matches!(k, KluczJson::Napis(s) if s == &klucz),
+                    );
+                    if let Some(indeks) = pozycja {
+                        wpisy[indeks].1 = wartosc;
                     } else {
                         wpisy.push((KluczJson::Napis(klucz), wartosc));
                     }
@@ -1323,10 +1323,10 @@ fn iso_epoch(s: &str) -> Option<f64> {
         i += 1;
         min = pobierz_liczbe(&znaki, &mut i, 2)?;
         ma_minuty = true;
-    } else if matches!(znaki.get(i), Some('0'..='9')) {
+    } else if matches!(znaki.get(i).copied(), Some('0'..='9')) {
         min = pobierz_liczbe(&znaki, &mut i, 2)?;
         ma_minuty = true;
-    } else if matches!(znaki.get(i), Some('.' | ',')) {
+    } else if matches!(znaki.get(i).copied(), Some('.' | ',')) {
         return None;
     }
     let mut ma_sekundy = false;
@@ -1337,11 +1337,11 @@ fn iso_epoch(s: &str) -> Option<f64> {
             i += 1;
             sek = pobierz_liczbe(&znaki, &mut i, 2)?;
             ma_sekundy = true;
-        } else if !rozszerzony && matches!(znaki.get(i), Some('0'..='9')) {
+        } else if !rozszerzony && matches!(znaki.get(i).copied(), Some('0'..='9')) {
             sek = pobierz_liczbe(&znaki, &mut i, 2)?;
             ma_sekundy = true;
         }
-        if matches!(znaki.get(i), Some('.' | ',')) {
+        if matches!(znaki.get(i).copied(), Some('.' | ',')) {
             if !ma_sekundy {
                 return None;
             }
@@ -1399,7 +1399,7 @@ fn iso_epoch(s: &str) -> Option<f64> {
                         ma_s_off = true;
                     }
                 }
-                if matches!(znaki.get(i), Some('.' | ',')) {
+                if matches!(znaki.get(i).copied(), Some('.' | ',')) {
                     if !ma_s_off {
                         return None;
                     }
