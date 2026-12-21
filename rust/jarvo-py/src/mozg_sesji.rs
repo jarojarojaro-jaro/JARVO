@@ -689,7 +689,14 @@ fn gdzie_link<'py>(
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     let cfg = konfig_arg(cfg)?;
     let pliki = opcjonalne_pliki(pliki)?;
-    let wynik = py_wynik(py, rdzen::gdzie_link(&cfg, klucz, pliki.as_deref(), poza_wierszem))?;
+    let mut przerwanie = przerwanie_py();
+    let wynik = wynik_rdzen(rdzen::gdzie_link_z_przerwaniem(
+        &cfg,
+        klucz,
+        pliki.as_deref(),
+        poza_wierszem,
+        &mut przerwanie,
+    ))?;
     match wynik {
         Some((rel, nr, linia)) => {
             let para = PyTuple::new(
@@ -709,7 +716,8 @@ fn gdzie_link<'py>(
 #[pyfunction]
 fn _pliki_bazy<'py>(py: Python<'py>, cfg: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
     let cfg = konfig_arg(cfg)?;
-    let pliki = rdzen::pliki_bazy(&cfg);
+    let mut przerwanie = przerwanie_py();
+    let pliki = wynik_rdzen(rdzen::pliki_bazy_z_przerwaniem(&cfg, &mut przerwanie))?;
     let elementy = pliki.iter().map(|p| sciezka_py(py, p)).collect::<PyResult<Vec<_>>>()?;
     PyList::new(py, elementy)
 }
@@ -788,7 +796,13 @@ fn stan_linku<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let cfg = konfig_arg(cfg)?;
     let pliki = opcjonalne_pliki(pliki)?;
-    let wynik = py_wynik(py, rdzen::stan_linku(&cfg, url, pliki.as_deref()))?;
+    let mut przerwanie = przerwanie_py();
+    let wynik = wynik_rdzen(rdzen::stan_linku_z_przerwaniem(
+        &cfg,
+        url,
+        pliki.as_deref(),
+        &mut przerwanie,
+    ))?;
     z_json(py, &wynik)
 }
 
@@ -800,7 +814,8 @@ fn zarejestruj<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let cfg = konfig_arg(cfg)?;
     let wiad = lista_wartosci_py(wiadomosci)?;
-    let wynik = py_wynik(py, rdzen::zarejestruj(&cfg, &wiad))?;
+    let mut przerwanie = przerwanie_py();
+    let wynik = wynik_rdzen(rdzen::zarejestruj_z_przerwaniem(&cfg, &wiad, &mut przerwanie))?;
     z_json(py, &serde_json::Value::Array(wynik))
 }
 
@@ -878,7 +893,13 @@ fn _sprawdz_linki<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let cfg = konfig_arg(cfg)?;
     let wiad = lista_wartosci_py(wiadomosci)?;
-    let wynik = py_wynik(py, rdzen::sprawdz_linki_wewnatrz(&cfg, &wiad, odpowiedz))?;
+    let mut przerwanie = przerwanie_py();
+    let wynik = wynik_rdzen(rdzen::sprawdz_linki_wewnatrz_z_przerwaniem(
+        &cfg,
+        &wiad,
+        odpowiedz,
+        &mut przerwanie,
+    ))?;
     z_json(py, &wynik)
 }
 

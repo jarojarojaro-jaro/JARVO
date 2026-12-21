@@ -11,7 +11,8 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -65,6 +66,9 @@ pub const LINKI_Z: [&str; 3] = ["telegram", "panel", "terminal"];
 /// Nazwy kanałów w wierszu rejestru.
 pub const KANALY: [(&str, &str); 3] = [("telegram", "Telegram"), ("panel", "panel"), ("terminal", "terminal")];
 const ZNAKI_KONCA_URL: [char; 6] = ['.', ',', ';', ':', '!', '?'];
+/// Porcja odczytu pliku i liczba linii między sprawdzeniami przerwania przy skanowaniu bazy.
+const PORCJA_ODCZYTU: usize = 64 * 1024;
+const PORCJA_LINII: usize = 1024;
 
 /// Konfiguracja mózgu wpisu `panel.wiedza` (pola jak dataclass `Konfig` w Pythonie).
 #[derive(Debug, Clone, PartialEq)]
@@ -360,12 +364,37 @@ fn czytaj_tekst_utf8(p: &Path) -> Result<String, Blad> {
     Ok(przenosne::nowe_linie(tekst).into_owned())
 }
 
-/// Cały plik jako tekst z `errors="replace"` i uniwersalnymi końcami linii.
-fn czytaj_tekst_utf8_zastepca(p: &Path) -> Result<String, Blad> {
+/// Cały plik jako tekst z `errors="replace"` i uniwersalnymi końcami linii; błąd odczytu pomijany (`None`),
+/// przerwanie sygnałem idzie dalej.
+fn czytaj_tekst_utf8_zastepca<E>(p: &Path, przerwanie: &mut dyn FnMut() -> Result<(), E>) -> Result<Option<String>, E> {
     let p = system::pathlib(p.as_os_str());
-    let dane = fs::read(&p).map_err(|e| Blad::systemu(e, &p))?;
+    let mut plik = loop {
+        przerwanie()?;
+        match fs::File::open(&p) {
+            Ok(plik) => break plik,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => {
+                przerwanie()?;
+                return Ok(None);
+            }
+        }
+    };
+    let mut dane = Vec::new();
+    let mut bufor = [0u8; PORCJA_ODCZYTU];
+    loop {
+        przerwanie()?;
+        match plik.read(&mut bufor) {
+            Ok(0) => break,
+            Ok(n) => dane.extend_from_slice(&bufor[..n]),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => {
+                przerwanie()?;
+                return Ok(None);
+            }
+        }
+    }
     let tekst = String::from_utf8_lossy(&dane);
-    Ok(przenosne::nowe_linie(&tekst).into_owned())
+    Ok(Some(przenosne::nowe_linie(&tekst).into_owned()))
 }
 
 /// Zapis tekstu jak `Path.write_text(..., encoding="utf-8", newline="\n")`: bez tłumaczenia końców linii.
@@ -1206,30 +1235,77 @@ fn klucz_sortowania(p: &Path) -> Vec<String> {
 
 /// `_pliki_bazy`: wszystkie pliki `.md` w katalogu (bez katalogów z kropką), posortowane.
 pub fn pliki_bazy(cfg: &Konfig) -> Vec<PathBuf> {
+    pliki_bazy_z_przerwaniem(cfg, &mut || Ok::<(), Blad>(())).unwrap_or_default()
+}
+
+/// Jak `_pliki_bazy`, z przerwaniem sprawdzanym przy wpisach katalogów; dowiązania do katalogów pomijane jak
+/// `os.walk` (bez wchodzenia).
+pub fn pliki_bazy_z_przerwaniem<E>(
+    cfg: &Konfig,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<Vec<PathBuf>, E> {
     let mut out = Vec::new();
     let mut stos = vec![system::pathlib(cfg.katalog.as_os_str())];
     while let Some(katalog) = stos.pop() {
-        let Ok(ent) = fs::read_dir(&katalog) else {
+        let ent = loop {
+            przerwanie()?;
+            match fs::read_dir(&katalog) {
+                Ok(ent) => break Some(ent),
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => {
+                    przerwanie()?;
+                    break None;
+                }
+            }
+        };
+        let Some(ent) = ent else {
             continue;
         };
-        for wpis in ent.flatten() {
+        for wpis in ent {
+            przerwanie()?;
+            let wpis = match wpis {
+                Ok(wpis) => wpis,
+                Err(_) => {
+                    przerwanie()?;
+                    continue;
+                }
+            };
             let nazwa = wpis.file_name();
             let nazwa_tekst = nazwa.to_string_lossy();
             let sciezka = wpis.path();
-            let Ok(meta) = wpis.metadata() else {
-                continue;
+            let typ = match wpis.file_type() {
+                Ok(typ) => typ,
+                Err(_) => {
+                    przerwanie()?;
+                    continue;
+                }
             };
-            if meta.is_dir() {
+            if typ.is_dir() {
                 if !nazwa_tekst.starts_with('.') {
                     stos.push(system::pathlib(sciezka.as_os_str()));
                 }
-            } else if nazwa_tekst.ends_with(".md") {
-                out.push(system::pathlib(sciezka.as_os_str()));
+            } else {
+                if typ.is_symlink() {
+                    let cel_katalog = match fs::metadata(&sciezka) {
+                        Ok(meta) => meta.is_dir(),
+                        Err(_) => {
+                            przerwanie()?;
+                            false
+                        }
+                    };
+                    if cel_katalog {
+                        continue;
+                    }
+                }
+                if nazwa_tekst.ends_with(".md") {
+                    out.push(system::pathlib(sciezka.as_os_str()));
+                }
             }
         }
     }
+    przerwanie()?;
     out.sort_by_cached_key(|p| klucz_sortowania(p.as_path()));
-    out
+    Ok(out)
 }
 
 /// `gdzie_link`: pierwsze miejsce linku w bazie: (plik względem katalogu, nr linii, linia) albo `None`.
@@ -1239,18 +1315,30 @@ pub fn gdzie_link(
     pliki: Option<&[PathBuf]>,
     poza_wierszem: &str,
 ) -> Result<Option<(String, usize, String)>, Blad> {
+    gdzie_link_z_przerwaniem(cfg, klucz, pliki, poza_wierszem, &mut || Ok(()))
+}
+
+/// Jak `gdzie_link`, z przerwaniem sprawdzanym między plikami, porcjami odczytu i co `PORCJA_LINII` linii.
+pub fn gdzie_link_z_przerwaniem<E: From<Blad>>(
+    cfg: &Konfig,
+    klucz: &str,
+    pliki: Option<&[PathBuf]>,
+    poza_wierszem: &str,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<Option<(String, usize, String)>, E> {
     let igla = igla(klucz).to_lowercase();
     let poza = system::py_strip(poza_wierszem).to_owned();
     let domyslne;
     let lista: &[PathBuf] = match pliki {
         Some(p) => p,
         None => {
-            domyslne = pliki_bazy(cfg);
+            domyslne = pliki_bazy_z_przerwaniem(cfg, &mut *przerwanie)?;
             &domyslne
         }
     };
     for p in lista {
-        let Ok(tekst) = czytaj_tekst_utf8_zastepca(p) else {
+        przerwanie()?;
+        let Some(tekst) = czytaj_tekst_utf8_zastepca(p, &mut *przerwanie)? else {
             continue;
         };
         let maly = tekst.to_lowercase();
@@ -1258,6 +1346,9 @@ pub fn gdzie_link(
             continue;
         }
         for (i, linia) in linie_pythona(&tekst).into_iter().enumerate() {
+            if i.is_multiple_of(PORCJA_LINII) {
+                przerwanie()?;
+            }
             let linia_mala = linia.to_lowercase();
             let linia_strip = system::py_strip(linia);
             if linia_mala.contains(&igla) && linia_strip != poza {
@@ -1266,6 +1357,7 @@ pub fn gdzie_link(
             }
         }
     }
+    przerwanie()?;
     Ok(None)
 }
 
@@ -1447,6 +1539,16 @@ pub fn rel_rejestru(cfg: &Konfig) -> String {
 
 /// `stan_linku`: {url, klucz, stan, gdzie, linia}: czeka, znany albo nowy.
 pub fn stan_linku(cfg: &Konfig, url: &str, pliki: Option<&[PathBuf]>) -> Result<Value, Blad> {
+    stan_linku_z_przerwaniem(cfg, url, pliki, &mut || Ok(()))
+}
+
+/// Jak `stan_linku`, z przerwaniem przy skanowaniu bazy.
+pub fn stan_linku_z_przerwaniem<E: From<Blad>>(
+    cfg: &Konfig,
+    url: &str,
+    pliki: Option<&[PathBuf]>,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<Value, E> {
     let k = klucz_linku(url);
     let mut mapa = Map::new();
     mapa.insert("url".to_owned(), Value::String(url.to_owned()));
@@ -1467,7 +1569,7 @@ pub fn stan_linku(cfg: &Konfig, url: &str, pliki: Option<&[PathBuf]>) -> Result<
         mapa.insert("linia".to_owned(), Value::String(przycien(&linia, 300)));
         return Ok(Value::Object(mapa));
     }
-    if let Some((rel, nr, linia)) = gdzie_link(cfg, &k, pliki, "")? {
+    if let Some((rel, nr, linia)) = gdzie_link_z_przerwaniem(cfg, &k, pliki, "", &mut *przerwanie)? {
         mapa.insert("stan".to_owned(), Value::String("znany".to_owned()));
         mapa.insert("gdzie".to_owned(), Value::String(format!("{rel}:{nr}")));
         mapa.insert("linia".to_owned(), Value::String(przycien(&linia, 300)));
@@ -1489,11 +1591,24 @@ fn kanal_wiersza(zrodlo: &str) -> &'static str {
 
 /// `zarejestruj`: linki z wiadomości (stan_linku); nowy dostaje wiersz zastępczy w rejestrze.
 pub fn zarejestruj(cfg: &Konfig, wiadomosci: &[Value]) -> Result<Vec<Value>, Blad> {
+    zarejestruj_z_przerwaniem(cfg, wiadomosci, &mut || Ok(()))
+}
+
+/// Jak `zarejestruj`, z przerwaniem przy skanowaniu bazy.
+pub fn zarejestruj_z_przerwaniem<E: From<Blad>>(
+    cfg: &Konfig,
+    wiadomosci: &[Value],
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<Vec<Value>, E> {
     let mut wynik = Vec::new();
     let pary = linki_wiadomosci(cfg, wiadomosci)?;
-    let pliki = if pary.is_empty() { Vec::new() } else { pliki_bazy(cfg) };
+    let pliki = if pary.is_empty() {
+        Vec::new()
+    } else {
+        pliki_bazy_z_przerwaniem(cfg, &mut *przerwanie)?
+    };
     for (url, m) in pary {
-        let mut s = stan_linku(cfg, &url, Some(&pliki))?;
+        let mut s = stan_linku_z_przerwaniem(cfg, &url, Some(&pliki), &mut *przerwanie)?;
         let jest_nowy = element(&s, "stan")?.as_str() == Some("nowy");
         if jest_nowy && cfg.zrodla.is_some() {
             let kanal = kanal_wiersza(&zrodlo_wiadomosci(&m)?);
@@ -1626,10 +1741,20 @@ fn dodaj_jeden(v: &mut Value) -> Result<(), Blad> {
 
 /// `_sprawdz_linki`: sprawdzenie po turze bez blokady (wyciąg odpowiedzi, usunięcie wiersza zastępczego, porzucenie).
 pub fn sprawdz_linki_wewnatrz(cfg: &Konfig, wiadomosci: &[Value], odpowiedz: &str) -> Result<Value, Blad> {
+    sprawdz_linki_wewnatrz_z_przerwaniem(cfg, wiadomosci, odpowiedz, &mut || Ok(()))
+}
+
+/// Jak `_sprawdz_linki`, z przerwaniem przy skanowaniu bazy.
+pub fn sprawdz_linki_wewnatrz_z_przerwaniem<E: From<Blad>>(
+    cfg: &Konfig,
+    wiadomosci: &[Value],
+    odpowiedz: &str,
+    przerwanie: &mut dyn FnMut() -> Result<(), E>,
+) -> Result<Value, E> {
     let teraz = if wiadomosci.is_empty() {
         Vec::new()
     } else {
-        zarejestruj(cfg, wiadomosci)?
+        zarejestruj_z_przerwaniem(cfg, wiadomosci, &mut *przerwanie)?
     };
     let mut czek = czekajace(cfg);
     for l in &teraz {
@@ -1653,7 +1778,7 @@ pub fn sprawdz_linki_wewnatrz(cfg: &Konfig, wiadomosci: &[Value], odpowiedz: &st
             }
         }
     }
-    let mut pliki = pliki_bazy(cfg);
+    let mut pliki = pliki_bazy_z_przerwaniem(cfg, &mut *przerwanie)?;
     let mut gotowe = Vec::new();
     let mut czeka = Vec::new();
     let mut porzucone = Vec::new();
@@ -1661,12 +1786,14 @@ pub fn sprawdz_linki_wewnatrz(cfg: &Konfig, wiadomosci: &[Value], odpowiedz: &st
     let wyciag = przycien(&komorka(odpowiedz), WYCIAG);
     let klucze: Vec<String> = czek.keys().cloned().collect();
     for k in klucze {
+        przerwanie()?;
         let wiersz = wiersz_rejestru(cfg, &k)?;
-        let gdzie = gdzie_link(
+        let gdzie = gdzie_link_z_przerwaniem(
             cfg,
             &k,
             Some(&pliki),
             wiersz.as_ref().map(|(_, l)| l.as_str()).unwrap_or(""),
+            &mut *przerwanie,
         )?;
         let werdykt = match &wiersz {
             Some((_, linia)) => {
@@ -1682,7 +1809,7 @@ pub fn sprawdz_linki_wewnatrz(cfg: &Konfig, wiadomosci: &[Value], odpowiedz: &st
                 && werdykt_placeholder
             {
                 zmien_wiersz(cfg, *idx, None)?;
-                pliki = pliki_bazy(cfg);
+                pliki = pliki_bazy_z_przerwaniem(cfg, &mut *przerwanie)?;
             }
             gotowe.push(Value::String(k.clone()));
             czek.remove(&k);
@@ -1738,7 +1865,7 @@ pub fn sprawdz_linki<E: From<Blad>>(
         return Ok(Value::Object(Map::new()));
     }
     let _blokada = zablokuj(cfg, &mut *przerwanie)?;
-    sprawdz_linki_wewnatrz(cfg, wiadomosci, odpowiedz).map_err(E::from)
+    sprawdz_linki_wewnatrz_z_przerwaniem(cfg, wiadomosci, odpowiedz, &mut *przerwanie)
 }
 
 fn json_napis_z_quoted(group: &str) -> Option<String> {
@@ -2086,6 +2213,81 @@ enum WynikProcesu<E> {
     Przerwany(E),
 }
 
+/// Kończy proces potomny razem z jego potomkami (grupa procesów na Unix, drzewo przez `taskkill` na Windows).
+fn zakoncz_proces(dziecko: &mut Child) {
+    #[cfg(unix)]
+    {
+        let pid = dziecko.id() as i32;
+        // SAFETY: pid to nasz proces potomny w nowej grupie procesów.
+        unsafe {
+            libc::kill(-pid, libc::SIGKILL);
+        }
+        let _ = dziecko.kill();
+        let _ = dziecko.wait();
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let system_root = std::env::var_os("SystemRoot")
+            .filter(|w| !w.is_empty())
+            .unwrap_or_else(|| std::ffi::OsString::from(r"C:\Windows"));
+        let taskkill = PathBuf::from(system_root).join("System32").join("taskkill.exe");
+        let pid = dziecko.id().to_string();
+        let _ = Command::new(taskkill)
+            .arg("/PID")
+            .arg(pid)
+            .arg("/T")
+            .arg("/F")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW)
+            .status();
+        let _ = dziecko.kill();
+        let _ = dziecko.wait();
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = dziecko.kill();
+        let _ = dziecko.wait();
+    }
+}
+
+fn czytaj_strumien_procesu<R: Read + Send + 'static>(
+    mut strumien: R,
+    bufor: Arc<Mutex<Vec<u8>>>,
+    gotowe: Arc<AtomicBool>,
+) {
+    let mut porcja = [0u8; PORCJA_ODCZYTU];
+    loop {
+        match strumien.read(&mut porcja) {
+            Ok(0) => break,
+            Ok(n) => {
+                let mut dane = bufor.lock().unwrap_or_else(|e| e.into_inner());
+                dane.extend_from_slice(&porcja[..n]);
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    gotowe.store(true, Ordering::Release);
+}
+
+/// Dołącza tylko wątki, które skończyły czytać (nie blokuje się na trzymanym potoku).
+fn dolacz_gotowe_watki(
+    czytaj_out: thread::JoinHandle<()>,
+    out_gotowe: &AtomicBool,
+    czytaj_err: thread::JoinHandle<()>,
+    err_gotowe: &AtomicBool,
+) {
+    if out_gotowe.load(Ordering::Acquire) {
+        let _ = czytaj_out.join();
+    }
+    if err_gotowe.load(Ordering::Acquire) {
+        let _ = czytaj_err.join();
+    }
+}
+
 fn uruchom_proces<E>(
     program: &str,
     argumenty: &[String],
@@ -2097,61 +2299,80 @@ fn uruchom_proces<E>(
     polecenie.stdin(Stdio::null());
     polecenie.stdout(Stdio::piped());
     polecenie.stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        polecenie.process_group(0);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        polecenie.creation_flags(przenosne::flagi_tla());
+    }
     let mut dziecko = match polecenie.spawn() {
         Ok(d) => d,
         Err(_) => return WynikProcesu::BladStartu,
     };
     let Some(stdout) = dziecko.stdout.take() else {
+        zakoncz_proces(&mut dziecko);
         return WynikProcesu::BladStartu;
     };
     let Some(stderr) = dziecko.stderr.take() else {
+        zakoncz_proces(&mut dziecko);
         return WynikProcesu::BladStartu;
     };
-    let czytaj_out = thread::spawn(move || {
-        let mut r = stdout;
-        let mut dane = Vec::new();
-        let _ = r.read_to_end(&mut dane);
-        dane
-    });
-    let czytaj_err = thread::spawn(move || {
-        let mut r = stderr;
-        let mut dane = Vec::new();
-        let _ = r.read_to_end(&mut dane);
-        dane
-    });
+    let out_buf = Arc::new(Mutex::new(Vec::new()));
+    let err_buf = Arc::new(Mutex::new(Vec::new()));
+    let out_gotowe = Arc::new(AtomicBool::new(false));
+    let err_gotowe = Arc::new(AtomicBool::new(false));
+    let czytaj_out = {
+        let bufor = Arc::clone(&out_buf);
+        let gotowe = Arc::clone(&out_gotowe);
+        thread::spawn(move || czytaj_strumien_procesu(stdout, bufor, gotowe))
+    };
+    let czytaj_err = {
+        let bufor = Arc::clone(&err_buf);
+        let gotowe = Arc::clone(&err_gotowe);
+        thread::spawn(move || czytaj_strumien_procesu(stderr, bufor, gotowe))
+    };
     let start = Instant::now();
+    let mut dziecko_zakonczone = false;
     loop {
-        match dziecko.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) => {
-                if let Err(e) = przerwanie() {
-                    let _ = dziecko.kill();
-                    let _ = dziecko.wait();
-                    let _ = czytaj_out.join();
-                    let _ = czytaj_err.join();
-                    return WynikProcesu::Przerwany(e);
-                }
-                if start.elapsed() >= limit {
-                    let _ = dziecko.kill();
-                    let _ = dziecko.wait();
-                    let _ = czytaj_out.join();
-                    let _ = czytaj_err.join();
-                    return WynikProcesu::Timeout;
-                }
-                thread::sleep(Duration::from_millis(10));
+        let out_ok = out_gotowe.load(Ordering::Acquire);
+        let err_ok = err_gotowe.load(Ordering::Acquire);
+        let potok_zakonczony = out_ok && err_ok;
+        if let Err(e) = przerwanie() {
+            let wszystko_gotowe = dziecko_zakonczone && potok_zakonczony;
+            if !wszystko_gotowe {
+                zakoncz_proces(&mut dziecko);
             }
-            Err(_) => {
-                let _ = dziecko.kill();
-                let _ = dziecko.wait();
-                let _ = czytaj_out.join();
-                let _ = czytaj_err.join();
-                return WynikProcesu::BladStartu;
+            dolacz_gotowe_watki(czytaj_out, &out_gotowe, czytaj_err, &err_gotowe);
+            return WynikProcesu::Przerwany(e);
+        }
+        if !dziecko_zakonczone {
+            match dziecko.try_wait() {
+                Ok(Some(_)) => dziecko_zakonczone = true,
+                Ok(None) => {}
+                Err(_) => {
+                    zakoncz_proces(&mut dziecko);
+                    dolacz_gotowe_watki(czytaj_out, &out_gotowe, czytaj_err, &err_gotowe);
+                    return WynikProcesu::BladStartu;
+                }
             }
         }
+        if dziecko_zakonczone && potok_zakonczony {
+            let _ = czytaj_out.join();
+            let _ = czytaj_err.join();
+            let dane = out_buf.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            return WynikProcesu::Zakonczony(dane);
+        }
+        if start.elapsed() >= limit {
+            zakoncz_proces(&mut dziecko);
+            dolacz_gotowe_watki(czytaj_out, &out_gotowe, czytaj_err, &err_gotowe);
+            return WynikProcesu::Timeout;
+        }
+        thread::sleep(Duration::from_millis(10));
     }
-    let dane = czytaj_out.join().unwrap_or_default();
-    let _ = czytaj_err.join();
-    WynikProcesu::Zakonczony(dane)
 }
 
 fn dodaj_z_rankingu(prefiks: &str, p: &str, wynik: &mut Vec<String>) {
@@ -2382,14 +2603,14 @@ pub fn przypomnienie<W: Wiedza>(
     let mut linki: Vec<Value> = Vec::new();
     if opcje.zapisz && opcje.rejestruj && cfg.zrodla.is_some() {
         let _blokada = zablokuj(cfg, &mut *przerwanie)?;
-        linki = zarejestruj(cfg, wiadomosci)?;
+        linki = zarejestruj_z_przerwaniem(cfg, wiadomosci, &mut *przerwanie)?;
     } else {
         let pary = linki_wiadomosci(cfg, wiadomosci)?;
         if !pary.is_empty() {
-            let pliki = pliki_bazy(cfg);
+            let pliki = pliki_bazy_z_przerwaniem(cfg, &mut *przerwanie)?;
             let mut wynik = Vec::new();
             for (url, _m) in pary {
-                wynik.push(stan_linku(cfg, &url, Some(&pliki))?);
+                wynik.push(stan_linku_z_przerwaniem(cfg, &url, Some(&pliki), &mut *przerwanie)?);
             }
             linki = wynik;
         }
@@ -3432,6 +3653,177 @@ mod testy {
         let p = t.sciezka().join("ranking.sh");
         fs::write(&p, format!("#!/bin/sh\nprintf '%s' '{}'\n", tresc)).unwrap();
         vec!["/bin/sh".to_owned(), p.to_string_lossy().into_owned()]
+    }
+
+    fn blad_przerwania() -> Blad {
+        Blad::komunikat(Rodzaj::ZlaWartosc, "przerwano")
+    }
+
+    #[test]
+    fn przerwanie_skanowania_bazy_i_czytania() {
+        let t = Katalog::nowy();
+        let wiki = wiki_fixture(&t);
+        let cfg = cfg_z(&t, &wiki, json!({}));
+        let duzy = wiki.join("duzy.md");
+        fs::write(&duzy, "x".repeat(PORCJA_ODCZYTU * 3)).unwrap();
+
+        let mut wywolania = 0;
+        let mut przerwanie = || -> Result<(), Blad> {
+            wywolania += 1;
+            if wywolania >= 2 { Err(blad_przerwania()) } else { Ok(()) }
+        };
+        assert!(pliki_bazy_z_przerwaniem(&cfg, &mut przerwanie).is_err());
+        assert!(wywolania >= 2);
+
+        let tylko_duzy = vec![duzy];
+        let mut wywolania = 0;
+        let mut przerwanie = || -> Result<(), Blad> {
+            wywolania += 1;
+            if wywolania >= 4 { Err(blad_przerwania()) } else { Ok(()) }
+        };
+        let wynik = gdzie_link_z_przerwaniem(&cfg, "nie-ma-takiego-linku", Some(&tylko_duzy), "", &mut przerwanie);
+        assert!(wynik.is_err());
+        assert!(wywolania >= 4);
+
+        let mut wywolania = 0;
+        let mut przerwanie = || -> Result<(), Blad> {
+            wywolania += 1;
+            if wywolania >= 2 { Err(blad_przerwania()) } else { Ok(()) }
+        };
+        assert!(gdzie_link_z_przerwaniem(&cfg, "nie-ma-takiego-linku", None, "", &mut przerwanie).is_err());
+        assert!(wywolania >= 2);
+
+        let wiadomosc = json!({"tekst": "https://example.com/a", "czas": "2026-11-17 10:00:00"});
+        let mut wywolania = 0;
+        let mut przerwanie = || -> Result<(), Blad> {
+            wywolania += 1;
+            if wywolania >= 2 { Err(blad_przerwania()) } else { Ok(()) }
+        };
+        assert!(zarejestruj_z_przerwaniem(&cfg, std::slice::from_ref(&wiadomosc), &mut przerwanie).is_err());
+        assert!(wywolania >= 2);
+
+        let mut wywolania = 0;
+        let mut przerwanie = || -> Result<(), Blad> {
+            wywolania += 1;
+            if wywolania >= 2 { Err(blad_przerwania()) } else { Ok(()) }
+        };
+        assert!(
+            sprawdz_linki_wewnatrz_z_przerwaniem(&cfg, std::slice::from_ref(&wiadomosc), "odpowiedź", &mut przerwanie)
+                .is_err()
+        );
+        assert!(wywolania >= 2);
+
+        let silnik = SilnikTest::nowy(&t);
+        let mut wywolania = 0;
+        let mut przerwanie = || -> Result<(), Blad> {
+            wywolania += 1;
+            if wywolania >= 2 { Err(blad_przerwania()) } else { Ok(()) }
+        };
+        let wynik = przypomnienie(
+            &silnik,
+            &cfg,
+            std::slice::from_ref(&wiadomosc),
+            None,
+            OpcjePrzypomnienia {
+                zapisz: true,
+                rejestruj: true,
+                wektory_stan: None,
+            },
+            &mut przerwanie,
+        );
+        assert!(wynik.is_err());
+        assert!(wywolania >= 2);
+
+        let pliki = pliki_bazy(&cfg);
+        assert!(pliki.iter().any(|p| p.ends_with("duzy.md")));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pliki_bazy_pomija_dowiazania_do_katalogow() {
+        use std::os::unix::fs::symlink;
+        let t = Katalog::nowy();
+        let wiki = t.sciezka().join("wiki");
+        fs::create_dir_all(wiki.join("real")).unwrap();
+        fs::write(wiki.join("real").join("a.md"), "# A\n").unwrap();
+        let poza = t.sciezka().join("poza");
+        fs::create_dir_all(&poza).unwrap();
+        fs::write(poza.join("b.md"), "# B\n").unwrap();
+        symlink(&poza, wiki.join("link")).unwrap();
+        symlink(&poza, wiki.join("link.md")).unwrap();
+        symlink(poza.join("b.md"), wiki.join("c.md")).unwrap();
+        let cfg = cfg_z(&t, &wiki, json!({}));
+        let pliki = pliki_bazy(&cfg);
+        let rel: Vec<String> = pliki
+            .iter()
+            .map(|p| p.strip_prefix(&wiki).unwrap().to_string_lossy().replace('\\', "/"))
+            .collect();
+        assert!(rel.iter().any(|r| r == "real/a.md"));
+        assert!(rel.iter().any(|r| r == "c.md"));
+        assert!(!rel.iter().any(|r| r.contains("link")));
+    }
+
+    #[cfg(unix)]
+    fn czekaj_na_znikniecie(pid: i32) -> bool {
+        let koniec = Instant::now() + Duration::from_secs(2);
+        loop {
+            // SAFETY: kill(pid, 0) tylko sprawdza, czy proces istnieje.
+            let wynik = unsafe { libc::kill(pid, 0) };
+            let zyje = wynik == 0 || io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH);
+            let zombie = zyje
+                && fs::read_to_string(format!("/proc/{pid}/stat")).ok().and_then(|s| {
+                    let koniec_nazwy = s.rfind(')')?;
+                    s[koniec_nazwy + 1..].trim_start().chars().next()
+                }) == Some('Z');
+            if !zyje || zombie {
+                return true;
+            }
+            if Instant::now() >= koniec {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ranking_przerywa_odczyt_po_wyjsciu_dziecka_i_sprzata_potomka() {
+        let t = Katalog::nowy();
+        let pid_plik = t.sciezka().join("potomek.pid");
+        let skrypt = t.sciezka().join("potomek.sh");
+        fs::write(&skrypt, "#!/bin/sh\nsleep 30 &\necho $! > \"$1\"\nexit 0\n").unwrap();
+        let program = "/bin/sh".to_owned();
+        let argumenty = vec![
+            skrypt.to_string_lossy().into_owned(),
+            pid_plik.to_string_lossy().into_owned(),
+        ];
+
+        let start = Instant::now();
+        let wynik = uruchom_proces(&program, &argumenty, Duration::from_millis(200), &mut bez_przerwania());
+        assert!(matches!(wynik, WynikProcesu::Timeout), "oczekiwano Timeout");
+        assert!(start.elapsed() < Duration::from_secs(2));
+        let pid: i32 = fs::read_to_string(&pid_plik).unwrap().trim().parse().unwrap();
+        assert!(czekaj_na_znikniecie(pid), "potomek {pid} został po timeoucie");
+
+        fs::remove_file(&pid_plik).unwrap();
+        let mut wywolania = 0;
+        let mut przerwanie = || -> Result<(), &'static str> {
+            wywolania += 1;
+            if wywolania >= 5 && pid_plik.exists() {
+                Err("przerwano")
+            } else {
+                Ok(())
+            }
+        };
+        let start = Instant::now();
+        let wynik = uruchom_proces(&program, &argumenty, Duration::from_secs(5), &mut przerwanie);
+        match wynik {
+            WynikProcesu::Przerwany(e) => assert_eq!(e, "przerwano"),
+            _ => panic!("oczekiwano Przerwany"),
+        }
+        assert!(start.elapsed() < Duration::from_secs(2));
+        let pid: i32 = fs::read_to_string(&pid_plik).unwrap().trim().parse().unwrap();
+        assert!(czekaj_na_znikniecie(pid), "potomek {pid} został po przerwaniu");
     }
 
     #[test]
