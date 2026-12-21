@@ -4028,6 +4028,15 @@ fn zapisz_blad_sprawdzenia(
     Ok(())
 }
 
+/// Wynik pierwszego etapu `uruchom`: sprawdzenie wersji i dane potrzebne dalej.
+struct StanStartu {
+    r: String,
+    przed: Option<String>,
+    wersja_przed: String,
+    sprawdzenie: WynikSprawdzenia,
+    env: Map<String, Value>,
+}
+
 /// `uruchom`: sprawdzenie wersji, decyzja o aktualizacji i przebieg krokow.
 pub fn przebieg_uruchom(
     p: &mut Przebieg,
@@ -4046,7 +4055,7 @@ pub fn przebieg_uruchom(
         return przebieg_koniec(p, ctx, "brak instalacji", &opis, 1);
     };
     let app = system::pathlib(std::ffi::OsStr::new(&app_str));
-    let start = (|| -> Result<(String, Option<String>, String, WynikSprawdzenia, Map<String, Value>), BladSprawdzenia> {
+    let start = (|| -> Result<StanStartu, BladSprawdzenia> {
         let env = ot.env().map_err(BladSprawdzenia::Poczatek)?;
         let r = ustal_ref(ctx, &u, &env, p.ref_jawny.as_deref()).map_err(BladSprawdzenia::Poczatek)?;
         p.wynik.insert("ref".into(), Value::String(r.clone()));
@@ -4067,8 +4076,7 @@ pub fn przebieg_uruchom(
         } else {
             ""
         };
-        przebieg_podlog(p, &format!("wersja {wersja_przed} (ref {r}){dopisek}"))
-            .map_err(BladSprawdzenia::Poczatek)?;
+        przebieg_podlog(p, &format!("wersja {wersja_przed} (ref {r}){dopisek}")).map_err(BladSprawdzenia::Poczatek)?;
         let biez = p.biez.clone();
         let sprawdzenie = sprawdz_wersje(
             ctx,
@@ -4083,9 +4091,21 @@ pub fn przebieg_uruchom(
             None,
             Some(&mut p.wynik),
         )?;
-        Ok((r, przed, wersja_przed, sprawdzenie, env))
+        Ok(StanStartu {
+            r,
+            przed,
+            wersja_przed,
+            sprawdzenie,
+            env,
+        })
     })();
-    let (r, przed, wersja_przed, sprawdzenie, env) = match start {
+    let StanStartu {
+        r,
+        przed,
+        wersja_przed,
+        sprawdzenie,
+        env,
+    } = match start {
         Ok(x) => x,
         Err(BladSprawdzenia::Poczatek(e)) if czy_aktualizacja(&e) => {
             zapisz_blad_sprawdzenia(ctx, &u, &e, None)?;
