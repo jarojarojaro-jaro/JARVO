@@ -1678,13 +1678,13 @@ impl Przegladarka {
             return;
         };
         if let Some(id_val) = mapa.get("id") {
-            if let Some(id) = id_val.as_u64() {
-                let wpis = zablokuj(&self.stan.czeka).get(&id).cloned();
-                if let Some(wpis) = wpis {
-                    let mut stan = zablokuj(&wpis.stan);
-                    *stan = StanWpisu::Wiadomosc(Value::Object(mapa));
-                    wpis.cv.notify_all();
-                }
+            let wpis = id_val
+                .as_u64()
+                .and_then(|id| zablokuj(&self.stan.czeka).get(&id).cloned());
+            if let Some(wpis) = wpis {
+                let mut stan = zablokuj(&wpis.stan);
+                *stan = StanWpisu::Wiadomosc(Value::Object(mapa));
+                wpis.cv.notify_all();
             }
             return;
         }
@@ -1695,14 +1695,14 @@ impl Przegladarka {
             Some(v) if prawdziwa(v) => v.clone(),
             _ => Value::Object(Map::new()),
         };
-        if metoda == "Target.detachedFromTarget" {
-            if let Some(sesja) = params
+        if let ("Target.detachedFromTarget", Some(sesja)) = (
+            metoda,
+            params
                 .as_object()
                 .and_then(|p| p.get("sessionId"))
-                .filter(|s| prawdziwa(s))
-            {
-                self.odlaczona_z_value(sesja);
-            }
+                .filter(|s| prawdziwa(s)),
+        ) {
+            self.odlaczona_z_value(sesja);
         }
         let sesja = match mapa.get("sessionId") {
             Some(v) if !v.is_null() => Some(v.clone()),
@@ -1887,13 +1887,11 @@ fn wiadomosc_w_stanie(stan: &Arc<Stan>, linia: &[u8]) {
         return;
     };
     if let Some(id_val) = mapa.get("id") {
-        if let Some(id) = id_val.as_u64() {
-            let wpis = zablokuj(&stan.czeka).get(&id).cloned();
-            if let Some(wpis) = wpis {
-                let mut s = zablokuj(&wpis.stan);
-                *s = StanWpisu::Wiadomosc(Value::Object(mapa));
-                wpis.cv.notify_all();
-            }
+        let wpis = id_val.as_u64().and_then(|id| zablokuj(&stan.czeka).get(&id).cloned());
+        if let Some(wpis) = wpis {
+            let mut s = zablokuj(&wpis.stan);
+            *s = StanWpisu::Wiadomosc(Value::Object(mapa));
+            wpis.cv.notify_all();
         }
         return;
     }
@@ -1904,14 +1902,14 @@ fn wiadomosc_w_stanie(stan: &Arc<Stan>, linia: &[u8]) {
         Some(v) if prawdziwa(v) => v.clone(),
         _ => Value::Object(Map::new()),
     };
-    if metoda == "Target.detachedFromTarget" {
-        if let Some(sesja) = params
+    if let ("Target.detachedFromTarget", Some(sesja)) = (
+        metoda,
+        params
             .as_object()
             .and_then(|p| p.get("sessionId"))
-            .filter(|s| prawdziwa(s))
-        {
-            odlaczona_w_stanie(stan, sesja);
-        }
+            .filter(|s| prawdziwa(s)),
+    ) {
+        odlaczona_w_stanie(stan, sesja);
     }
     let sesja = match mapa.get("sessionId") {
         Some(v) if !v.is_null() => Some(v.clone()),
@@ -2075,11 +2073,16 @@ while True:
         (p, program)
     }
 
-    struct Zbieracz(Arc<Mutex<Vec<(String, Value, Option<Value>)>>>);
+    type ZdarzenieTest = (String, Value, Option<Value>);
+
+    #[derive(Default)]
+    struct Zbieracz {
+        zdarzenia: Mutex<Vec<ZdarzenieTest>>,
+    }
 
     impl Sluchacz for Zbieracz {
         fn zdarzenie(&self, metoda: &str, params: &Value, sesja: Option<&Value>) {
-            zablokuj(&self.0).push((metoda.to_owned(), params.clone(), sesja.cloned()));
+            zablokuj(&self.zdarzenia).push((metoda.to_owned(), params.clone(), sesja.cloned()));
         }
     }
 
@@ -2105,13 +2108,10 @@ while True:
     fn rozmowa_zdarzenia_i_zamkniecie() {
         let katalog = Katalog::nowy();
         let (p, _program) = start_atrapy(&katalog);
-        let zdarzenia = Arc::new(Mutex::new(Vec::new()));
+        let zdarzenia = Arc::new(Zbieracz::default());
         let mut przerwanie = przerwanie();
-        p.sluchaj(
-            Arc::new(Zbieracz(zdarzenia.clone())) as Arc<dyn Sluchacz>,
-            &mut przerwanie,
-        )
-        .unwrap();
+        p.sluchaj(zdarzenia.clone() as Arc<dyn Sluchacz>, &mut przerwanie)
+            .unwrap();
         let w = p
             .wyslij("Browser.getVersion", json!({"a": 1}), None, Some(10.0), &mut przerwanie)
             .unwrap();
@@ -2145,7 +2145,7 @@ while True:
 
         czekaj_az(
             || {
-                zablokuj(&zdarzenia).iter().any(|(m, params, sesja)| {
+                zablokuj(&zdarzenia.zdarzenia).iter().any(|(m, params, sesja)| {
                     m == "Test.zdarzenie" && params == &json!({"n": 2}) && sesja == &Some(json!("S1"))
                 })
             },

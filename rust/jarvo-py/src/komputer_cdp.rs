@@ -486,11 +486,19 @@ impl PrzegladarkaPy {
             argumenty_lista.append(el?)?;
         }
         let opakowanie_lista = PyList::empty(py);
-        if let Some(o) = opakowanie {
-            if o.is_truthy()? {
-                for el in o.try_iter()? {
-                    opakowanie_lista.append(el?)?;
+        let opakowanie = match opakowanie {
+            Some(o) => {
+                if o.is_truthy()? {
+                    Some(o)
+                } else {
+                    None
                 }
+            }
+            None => None,
+        };
+        if let Some(o) = opakowanie {
+            for el in o.try_iter()? {
+                opakowanie_lista.append(el?)?;
             }
         }
         let zrodlo_env = match env {
@@ -948,10 +956,10 @@ impl PrzegladarkaPy {
             let limit = if czas.is_nan() { czas } else { czas.min(5.0) };
             let kwargs = PyDict::new(py);
             kwargs.set_item("czas", limit)?;
-            if let Err(e) = slf.call_method("wyslij", ("Browser.close",), Some(&kwargs)) {
-                if !jest_blad_cdp(py, &e) {
-                    return Err(e);
-                }
+            match slf.call_method("wyslij", ("Browser.close",), Some(&kwargs)) {
+                Ok(_) => {}
+                Err(e) if !jest_blad_cdp(py, &e) => return Err(e),
+                Err(_) => {}
             }
         }
         let rdzen = slf.borrow().rdzen.clone();
