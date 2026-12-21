@@ -300,21 +300,6 @@ fn nazwa(py: Python<'_>, agent: &Bound<'_, PyAny>, nazwy: Option<&Bound<'_, PyAn
     rdzen::nazwa(&mut ot, &agent, nazwy.filter(|n| !n.is_none()))
 }
 
-/// Pole danych: jedna linia, bez sekretów, bez znaczników-podróbek.
-#[pyfunction]
-#[pyo3(signature = (tekst, utajnij, *, _stan=None))]
-fn _czysc(
-    py: Python<'_>,
-    tekst: &Bound<'_, PyAny>,
-    utajnij: Option<&Bound<'_, PyAny>>,
-    _stan: Option<&Bound<'_, PyAny>>,
-) -> PyResult<String> {
-    let tekst = str_or_pusty(tekst)?;
-    let mut ot = Kontekst::nowy(py, _stan);
-    let mut u = schowek(utajnij)?;
-    rdzen::czysc(&mut ot, &tekst, jako_utajnij(&mut u))
-}
-
 /// Ścieżki floty: podane wprost, potem znalezione w tekście (bez powtórzeń).
 #[pyfunction]
 #[pyo3(signature = (tekst, pliki=domyslna_krotka(), *, _stan=None))]
@@ -595,7 +580,6 @@ fn _zainicjalizuj(py: Python<'_>, plik: &Bound<'_, PyAny>, globals: &Bound<'_, P
         "blok",
         "rozmowa_do_tej_pory",
         "tekst_przebiegu",
-        "_czysc",
     ] {
         let f = nasz.getattr(nazwa)?;
         globals.set_item(nazwa, partial.call((f,), Some(&kwargs))?)?;
@@ -635,7 +619,6 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(przytnij, m)?)?;
     m.add_function(wrap_pyfunction!(godzina, m)?)?;
     m.add_function(wrap_pyfunction!(nazwa, m)?)?;
-    m.add_function(wrap_pyfunction!(_czysc, m)?)?;
     m.add_function(wrap_pyfunction!(sciezki, m)?)?;
     m.add_function(wrap_pyfunction!(projekcja_trwala, m)?)?;
     m.add_function(wrap_pyfunction!(payload_sha, m)?)?;

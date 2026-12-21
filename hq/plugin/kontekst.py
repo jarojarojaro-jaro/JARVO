@@ -29,7 +29,6 @@ from jarvo.jarvo_rdzen.hq_kontekst import (  # noqa: F401
     SCIEZKA_RE,
     STREFA,
     TRYBY,
-    _czysc,
     blok,
     godzina,
     jedna_linia,

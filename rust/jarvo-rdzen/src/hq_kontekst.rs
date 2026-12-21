@@ -402,16 +402,6 @@ pub fn nazwa<O: Obiekty>(ot: &mut O, agent: &str, nazwy: Option<&O::Obiekt>) -> 
     Ok(neutralizuj(&jedna_linia(&wynik)))
 }
 
-/// Pole danych: jedna linia, bez sekretów, bez znaczników-podróbek.
-pub fn czysc<O: Obiekty>(
-    ot: &mut O,
-    tekst: &str,
-    utajnij: Option<&mut dyn Utajnij<Blad = O::Blad>>,
-) -> Result<String, O::Blad> {
-    let mut utajnij = utajnij;
-    czysc_z(ot, tekst, &mut utajnij)
-}
-
 fn dodaj_sciezke(out: &mut Vec<String>, surowa: &str) {
     let p = surowa.trim_end_matches(['.', ',', ':', ';', '!', '?', '…']);
     if !p.is_empty() && !out.iter().any(|x| x == p) {
