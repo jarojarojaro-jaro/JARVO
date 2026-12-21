@@ -1970,10 +1970,6 @@ mod testy {
     use super::*;
     use crate::testowe::Katalog;
 
-    fn bez_przerwania() -> Result<(), &'static str> {
-        Ok(())
-    }
-
     #[test]
     fn iso_czasu_i_kiedy() {
         assert_eq!(iso_timestamp("2026-11-24T13:43:00+00:00"), 1_795_527_780.0);
@@ -2008,6 +2004,7 @@ mod testy {
     fn wolaj_limituje_czas_i_przerywa() {
         #[cfg(unix)]
         {
+            let mut bez = || Ok::<(), &'static str>(());
             let mut sen = |s: f64| {
                 std::thread::sleep(Duration::from_secs_f64(s));
                 Ok(())
@@ -2015,7 +2012,7 @@ mod testy {
             let out = wolaj_z_przerwaniem(
                 &lista_argow(&["sh", "-c", "printf 'a\\r\\nb'"]),
                 5.0,
-                &mut bez_przerwania,
+                &mut bez,
                 &mut sen,
             )
             .unwrap();
@@ -2028,14 +2025,10 @@ mod testy {
                 &mut sen,
             );
             assert!(matches!(wynik, Err("przerwano")));
-            let mut sen = |s: f64| {
-                std::thread::sleep(Duration::from_secs_f64(s));
-                Ok(())
-            };
             let out = wolaj_z_przerwaniem(
                 &lista_argow(&["sh", "-c", "sleep 5"]),
                 0.02,
-                &mut bez_przerwania,
+                &mut bez,
                 &mut sen,
             )
             .unwrap();

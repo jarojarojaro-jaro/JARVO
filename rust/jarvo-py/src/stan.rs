@@ -461,7 +461,7 @@ fn czesc_porty(
 }
 
 #[pyfunction]
-fn katalog_polecen(py: Python<'_>, u: &Bound<'_, PyAny>) -> PyResult<Bound<'_, PyAny>> {
+fn katalog_polecen<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_z(u)?;
     sciezka_py(py, &rdzen::katalog_polecen(&u))
 }
