@@ -1274,8 +1274,7 @@ pub fn systemowy_core(nazwa: &str, windows: bool, env: &HashMap<String, String>)
             katalogi.push(k.to_owned());
         }
     }
-    let szukaj = katalogi.join(":");
-    przenosne::program(OsStr::new(nazwa), Some(OsStr::new(&szukaj))).map(|p| p.to_string_lossy().into_owned())
+    crate::hermes::szukaj(nazwa, &katalogi).ok().flatten()
 }
 
 /// `port_zajety(port, czas=0.3)`.
@@ -5844,8 +5843,8 @@ impl Stan {
                     continue;
                 }
                 for n in &nazwy {
-                    if let Some(p) = przenosne::program(OsStr::new(n.as_str()), Some(katalog.as_os_str())) {
-                        return Ok(Some(system::pathlib(p.as_os_str())));
+                    if let Some(p) = crate::hermes::szukaj(n.as_str(), &[tekst_sciezki(&katalog)])? {
+                        return Ok(Some(system::pathlib(Path::new(&p).as_os_str())));
                     }
                 }
             }
