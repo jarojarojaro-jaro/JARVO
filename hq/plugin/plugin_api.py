@@ -2620,7 +2620,7 @@ async def _zdrowie_rozmow() -> dict:
 if os.environ.get("JARVO_E2E") == "1":
     @router.post("/csrf-proba")
     async def csrf_proba():
-        """Trasa zapisu bez skutków ubocznych dla testu ochrony zapisu (scripts/jarvo-e2e.sh); tylko z JARVO_E2E=1."""
+        """Trasa zapisu bez skutków ubocznych dla testu ochrony zapisu (`tests/live/jarvo_e2e.cjs`); tylko z JARVO_E2E=1."""
         return {"ok": True}
 
     @router.post("/e2e/limit")
@@ -2650,7 +2650,7 @@ if os.environ.get("JARVO_E2E") == "1":
 
     @router.post("/e2e/gotowosc")
     async def e2e_gotowosc(request: Request):
-        """Test ekranu startu (scripts/jarvo-e2e.sh etap3): `{"brama": "startuje"|null}` wymusza stan bramy w gotowości
+        """Test ekranu startu (`tests/live/jarvo_e2e.cjs etap3`): `{"brama": "startuje"|null}` wymusza stan bramy w gotowości
         (młoda brama bez restartu), każde wywołanie czyści pamięć gotowości (model, brama); tylko z JARVO_E2E=1."""
         try:
             brama = (await request.json()).get("brama")

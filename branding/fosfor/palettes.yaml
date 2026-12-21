@@ -1,6 +1,6 @@
 # Motyw „Fosfor” dashboardu Jarvo: terminal CRT z 1982. Cały wygląd liczy się z JEDNEGO koloru.
 # Każda pozycja to osobny motyw w przełączniku motywów (lewy dolny róg dashboardu).
-# Własny kolor: dopisz linię i wdroż (bash scripts/deploy.sh --no-pull). `default` = motyw na start.
+# Własny kolor: dopisz linię i zbuduj ponownie (`jarvo update`). `default` = motyw na start.
 # Dwukolorowy: `frame` (ramki, neon), `fill` (wypełnienia), `bg`, `muted`, `line` (słabe linie).
 # `accent` (opcjonalnie): drugi kolor do wyróżnień, np. celu karty; domyślnie bursztyn (dla ciepłych: błękit).
 default: jarvo

@@ -27,7 +27,8 @@ def domyslne_wyniki() -> Path:
     env = os.environ.get("JARVO_EVAL_RESULTS")
     if env:
         return Path(env)
-    prod = Path(os.environ.get("JARVO_DATA_DIR", "/opt/data/jarvo")) / "evals"
+    prod = (Path(os.environ["JARVO_DATA_DIR"]) if os.environ.get("JARVO_DATA_DIR")
+            else ev.katalog_danych() / "jarvo") / "evals"
     return prod if prod.is_dir() else fl.REPO_ROOT / "evals" / "results"
 
 
