@@ -3,10 +3,11 @@
 use std::path::Path;
 
 use jarvo_rdzen::Blad;
-use jarvo_rdzen::lekki_profil::{self as rdzen, BladWartosci, Sasiad, Wartosc, WartoscYaml};
-use pyo3::exceptions::{PyOSError, PyRuntimeError};
+use jarvo_rdzen::lekki_profil::{self as rdzen, BladWartosci, Napis, Sasiad, Tresc, Wartosc, WartoscYaml};
+use pyo3::buffer::PyBuffer;
+use pyo3::exceptions::{PyOSError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString};
+use pyo3::types::{PyBool, PyByteArray, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString};
 
 use crate::sciezki::uklad_z;
 use crate::wspolne::{sciezka_z, wyjatek};
@@ -41,6 +42,34 @@ impl BladWartosci for BladPy {
     }
 }
 
+/// Napis rdzenia z Pythonowego `str`, z `surrogatepass`, żeby nie tracić samotnych surogatów.
+fn napis_z_pystr(s: &Bound<'_, PyString>) -> PyResult<Napis> {
+    if let Ok(tekst) = s.to_str() {
+        return Ok(Napis::ze(tekst));
+    }
+    let py = s.py();
+    let kodowanie = py.get_type::<PyString>().getattr("encode")?;
+    let bajty = kodowanie.call1((s, "utf-8", "surrogatepass"))?;
+    let bajty = bajty.cast::<PyBytes>()?;
+    Napis::z_wtf8(bajty.as_bytes()).ok_or_else(|| PyValueError::new_err("nieprawidłowe WTF-8"))
+}
+
+/// Napis rdzenia z `str(obiekt)` Pythona.
+fn napis_z_obiektu(obiekt: &Bound<'_, PyAny>) -> PyResult<Napis> {
+    let napis = obiekt.str()?;
+    napis_z_pystr(&napis)
+}
+
+/// Pythonowy `str` z napisu rdzenia, z samotnymi surogatami (`surrogatepass`).
+fn py_napis<'py>(py: Python<'py>, napis: &Napis) -> PyResult<Bound<'py, PyString>> {
+    let bajty = napis.wtf8();
+    if let Ok(tekst) = std::str::from_utf8(&bajty) {
+        return Ok(PyString::new(py, tekst));
+    }
+    let bajty = PyBytes::new(py, &bajty);
+    PyString::from_encoded_object(bajty.as_any(), Some(c"utf-8"), Some(c"surrogatepass"))
+}
+
 /// Obiekt Pythona jako wartość konfiguracji; metody wołają jego własne operacje.
 struct WartoscPy(Py<PyAny>);
 
@@ -50,8 +79,21 @@ impl Clone for WartoscPy {
     }
 }
 
-/// Wartość Pythona jako drzewo YAML, z typami, które `_yaml_skalar` i `_yaml_linie` rozpoznają.
-fn yaml_z_py(obj: &Bound<'_, PyAny>) -> PyResult<WartoscYaml> {
+/// Sposób zamiany wartości Pythona na drzewo YAML: `_yaml_skalar` albo `_yaml_linie`.
+#[derive(Clone, Copy)]
+enum TrybYaml {
+    Skalar,
+    Linie,
+}
+
+fn yaml_z_py(obj: &Bound<'_, PyAny>, tryb: TrybYaml) -> PyResult<WartoscYaml> {
+    match tryb {
+        TrybYaml::Skalar => yaml_skalar_z_py(obj),
+        TrybYaml::Linie => yaml_linie_z_py(obj),
+    }
+}
+
+fn yaml_skalar_z_py(obj: &Bound<'_, PyAny>) -> PyResult<WartoscYaml> {
     if obj.is_none() {
         return Ok(WartoscYaml::Null);
     }
@@ -59,29 +101,128 @@ fn yaml_z_py(obj: &Bound<'_, PyAny>) -> PyResult<WartoscYaml> {
         return Ok(WartoscYaml::Logiczna(obj.extract::<bool>()?));
     }
     if obj.is_instance_of::<PyInt>() || obj.is_instance_of::<PyFloat>() {
-        return Ok(WartoscYaml::Liczba(obj.str()?.to_string_lossy().into_owned()));
-    }
-    if obj.is_instance_of::<PyString>() {
-        return Ok(WartoscYaml::Tekst(obj.str()?.to_string_lossy().into_owned()));
+        return Ok(WartoscYaml::Liczba(napis_z_obiektu(obj)?));
     }
     if obj.is_instance_of::<PyDict>() {
-        let mut pary = Vec::new();
-        for para in obj.call_method0("items")?.try_iter()? {
-            let para = para?;
-            let klucz = para.get_item(0)?;
-            let wartosc = para.get_item(1)?;
-            pary.push((klucz.str()?.to_string_lossy().into_owned(), yaml_z_py(&wartosc)?));
-        }
-        return Ok(WartoscYaml::Slownik(pary));
+        return Ok(WartoscYaml::Slownik {
+            pary: Vec::new(),
+            prawda: false,
+            opis: Some(napis_z_obiektu(obj)?),
+        });
     }
     if obj.is_instance_of::<PyList>() {
-        let mut lista = Vec::new();
-        for element in obj.try_iter()? {
-            lista.push(yaml_z_py(&element?)?);
-        }
-        return Ok(WartoscYaml::Lista(lista));
+        return Ok(WartoscYaml::Lista {
+            elementy: Vec::new(),
+            prawda: false,
+            opis: Some(napis_z_obiektu(obj)?),
+        });
     }
-    Ok(WartoscYaml::Tekst(obj.str()?.to_string_lossy().into_owned()))
+    Ok(WartoscYaml::Tekst(napis_z_obiektu(obj)?))
+}
+
+fn yaml_linie_z_py(obj: &Bound<'_, PyAny>) -> PyResult<WartoscYaml> {
+    if obj.is_instance_of::<PyDict>() {
+        let prawda = obj.is_truthy()?;
+        return yaml_slownik_z_py(obj, prawda);
+    }
+    if obj.is_instance_of::<PyList>() {
+        let prawda = obj.is_truthy()?;
+        return yaml_lista_z_py(obj, prawda);
+    }
+    yaml_skalar_z_py(obj)
+}
+
+fn yaml_slownik_z_py(obj: &Bound<'_, PyAny>, prawda: bool) -> PyResult<WartoscYaml> {
+    if !prawda {
+        return Ok(WartoscYaml::Slownik {
+            pary: Vec::new(),
+            prawda: false,
+            opis: None,
+        });
+    }
+    let mut pary = Vec::new();
+    let items = obj.call_method0("items")?;
+    for para in items.try_iter()? {
+        let para = para?;
+        let mut iter = para.try_iter()?;
+        let klucz = match iter.next() {
+            Some(v) => v?,
+            None => return Err(PyValueError::new_err("not enough values to unpack (expected 2, got 0)")),
+        };
+        let wartosc = match iter.next() {
+            Some(v) => v?,
+            None => return Err(PyValueError::new_err("not enough values to unpack (expected 2, got 1)")),
+        };
+        if let Some(trzeci) = iter.next() {
+            trzeci?;
+            return Err(PyValueError::new_err("too many values to unpack (expected 2)"));
+        }
+        let klucz_n = napis_z_obiektu(&klucz)?;
+        let wartosc_y = yaml_wartosc_slownika(&wartosc)?;
+        pary.push((klucz_n, wartosc_y));
+    }
+    Ok(WartoscYaml::Slownik {
+        pary,
+        prawda: true,
+        opis: None,
+    })
+}
+
+fn yaml_wartosc_slownika(v: &Bound<'_, PyAny>) -> PyResult<WartoscYaml> {
+    if v.is_instance_of::<PyDict>() {
+        let prawda = v.is_truthy()?;
+        if prawda {
+            return yaml_linie_z_py(v);
+        }
+        return Ok(WartoscYaml::Slownik {
+            pary: Vec::new(),
+            prawda: false,
+            opis: None,
+        });
+    }
+    if v.is_instance_of::<PyList>() {
+        let prawda = v.is_truthy()?;
+        if prawda {
+            return yaml_linie_z_py(v);
+        }
+        return Ok(WartoscYaml::Lista {
+            elementy: Vec::new(),
+            prawda: false,
+            opis: None,
+        });
+    }
+    yaml_skalar_z_py(v)
+}
+
+fn yaml_lista_z_py(obj: &Bound<'_, PyAny>, prawda: bool) -> PyResult<WartoscYaml> {
+    if !prawda {
+        return Ok(WartoscYaml::Lista {
+            elementy: Vec::new(),
+            prawda: false,
+            opis: None,
+        });
+    }
+    let mut elementy = Vec::new();
+    for element in obj.try_iter()? {
+        let element = element?;
+        elementy.push(yaml_element_listy(&element)?);
+    }
+    Ok(WartoscYaml::Lista {
+        elementy,
+        prawda: true,
+        opis: None,
+    })
+}
+
+fn yaml_element_listy(item: &Bound<'_, PyAny>) -> PyResult<WartoscYaml> {
+    if item.is_instance_of::<PyDict>() || item.is_instance_of::<PyList>() {
+        let prawda = item.is_truthy()?;
+        if prawda {
+            return yaml_linie_z_py(item);
+        }
+        return yaml_skalar_z_py(item);
+    }
+    yaml_skalar_z_py(item)
 }
 
 impl Wartosc for WartoscPy {
@@ -111,6 +252,10 @@ impl Wartosc for WartoscPy {
         Python::attach(|py| self.0.bind(py).set_item(klucz, wartosc.0.bind(py))).map_err(BladPy)
     }
 
+    fn ustaw_klucz(&mut self, klucz: Self, wartosc: Self) -> Result<(), BladPy> {
+        Python::attach(|py| self.0.bind(py).set_item(klucz.0.bind(py), wartosc.0.bind(py))).map_err(BladPy)
+    }
+
     fn skopiuj_slownik(&self) -> Result<Self, BladPy> {
         Python::attach(|py| {
             let kopia = py.get_type::<PyDict>().call1((self.0.bind(py),))?;
@@ -120,7 +265,7 @@ impl Wartosc for WartoscPy {
     }
 
     fn yaml(&self) -> Result<WartoscYaml, BladPy> {
-        Python::attach(|py| yaml_z_py(self.0.bind(py))).map_err(BladPy)
+        Python::attach(|py| yaml_z_py(self.0.bind(py), TrybYaml::Linie)).map_err(BladPy)
     }
 
     fn null() -> Result<Self, BladPy> {
@@ -174,6 +319,16 @@ impl SasiadPy {
     }
 }
 
+/// Moduł sąsiada `local_ai`: atrybut `jarvo.lekki_profil.local_ai`, gdy podmieniony, inaczej `jarvo.local_ai`.
+fn lokalny_ai<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
+    if let Ok(modul) = py.import("jarvo.lekki_profil")
+        && let Ok(local) = modul.getattr("local_ai")
+    {
+        return Ok(local);
+    }
+    Ok(py.import("jarvo.local_ai")?.into_any())
+}
+
 impl Sasiad<WartoscPy> for SasiadPy {
     fn token_hex(&mut self, n: usize) -> Result<String, BladPy> {
         Python::attach(|py| {
@@ -196,11 +351,15 @@ impl Sasiad<WartoscPy> for SasiadPy {
         .map_err(BladPy)
     }
 
-    fn zapisz_atomowo(&mut self, plik: &Path, tresc: &str) -> Result<(), BladPy> {
+    fn zapisz_atomowo(&mut self, plik: &Path, tresc: &Tresc) -> Result<(), BladPy> {
         Python::attach(|py| {
             let p = sciezka_platformy(py, plik)?;
+            let wartosc: Bound<'_, PyAny> = match tresc {
+                Tresc::Napis(napis) => py_napis(py, napis)?.into_any(),
+                Tresc::Bajty(bajty) => PyBytes::new(py, bajty).into_any(),
+            };
             py.import("jarvo.przenosne")?
-                .call_method1("zapisz_atomowo", (p, tresc))?;
+                .call_method1("zapisz_atomowo", (p, wartosc))?;
             Ok(())
         })
         .map_err(BladPy)
@@ -255,22 +414,34 @@ impl Sasiad<WartoscPy> for SasiadPy {
         .map_err(BladPy)
     }
 
-    fn nazwa_local_ai(&mut self) -> Result<String, BladPy> {
-        Python::attach(|py| py.import("jarvo.local_ai")?.getattr("NAZWA")?.extract::<String>()).map_err(BladPy)
+    fn nazwa_local_ai(&mut self) -> Result<WartoscPy, BladPy> {
+        Python::attach(|py| {
+            let wartosc = lokalny_ai(py)?.getattr("NAZWA")?;
+            Ok(WartoscPy(wartosc.unbind()))
+        })
+        .map_err(BladPy)
     }
 
-    fn adres_local_ai(&mut self) -> Result<String, BladPy> {
-        Python::attach(|py| py.import("jarvo.local_ai")?.getattr("ADRES")?.extract::<String>()).map_err(BladPy)
+    fn adres_local_ai(&mut self) -> Result<WartoscPy, BladPy> {
+        Python::attach(|py| {
+            let wartosc = lokalny_ai(py)?.getattr("ADRES")?;
+            Ok(WartoscPy(wartosc.unbind()))
+        })
+        .map_err(BladPy)
     }
 
-    fn klucz_local_ai(&mut self) -> Result<String, BladPy> {
-        Python::attach(|py| py.import("jarvo.local_ai")?.getattr("KLUCZ")?.extract::<String>()).map_err(BladPy)
+    fn klucz_local_ai(&mut self) -> Result<WartoscPy, BladPy> {
+        Python::attach(|py| {
+            let wartosc = lokalny_ai(py)?.getattr("KLUCZ")?;
+            Ok(WartoscPy(wartosc.unbind()))
+        })
+        .map_err(BladPy)
     }
 
     fn ustawienie_local_ai(&mut self, _u: &jarvo_rdzen::sciezki::Uklad) -> Result<WartoscPy, BladPy> {
         Python::attach(|py| {
             let u = self.u(py)?;
-            let wynik = py.import("jarvo.local_ai")?.call_method1("ustawienie", (u,))?;
+            let wynik = lokalny_ai(py)?.call_method1("ustawienie", (u,))?;
             Ok(WartoscPy(wynik.unbind()))
         })
         .map_err(BladPy)
@@ -289,9 +460,7 @@ impl Sasiad<WartoscPy> for SasiadPy {
                 Some(l) => l.0.bind(py).clone(),
                 None => py.None().into_bound(py),
             };
-            let wynik = py
-                .import("jarvo.local_ai")?
-                .call_method1("model_zapasowy", (u, d, lista))?;
+            let wynik = lokalny_ai(py)?.call_method1("model_zapasowy", (u, d, lista))?;
             Ok(WartoscPy(wynik.unbind()))
         })
         .map_err(BladPy)
@@ -304,7 +473,7 @@ impl Sasiad<WartoscPy> for SasiadPy {
                 Some(l) => l.0.bind(py).clone(),
                 None => py.None().into_bound(py),
             };
-            let wynik = py.import("jarvo.local_ai")?.call_method1("wpis", (d, lista))?;
+            let wynik = lokalny_ai(py)?.call_method1("wpis", (d, lista))?;
             Ok(WartoscPy(wynik.unbind()))
         })
         .map_err(BladPy)
@@ -362,44 +531,77 @@ fn konfig_dict<'py>(
 /// Pełna treść `config.yaml` profilu `jarvo-lekki`.
 #[pyfunction]
 #[pyo3(signature = (u, *, d_local_ai=None, lista=None))]
-fn konfig_yaml(
-    u: &Bound<'_, PyAny>,
-    d_local_ai: Option<&Bound<'_, PyAny>>,
-    lista: Option<&Bound<'_, PyAny>>,
-) -> PyResult<String> {
+fn konfig_yaml<'py>(
+    py: Python<'py>,
+    u: &Bound<'py, PyAny>,
+    d_local_ai: Option<&Bound<'py, PyAny>>,
+    lista: Option<&Bound<'py, PyAny>>,
+) -> PyResult<Bound<'py, PyString>> {
     let u_core = uklad_z(u)?;
     let d = opcjonalna(d_local_ai);
     let lista = opcjonalna(lista);
     let mut sasiad = SasiadPy::nowy(Some(u));
-    rdzen::konfig_yaml::<WartoscPy, SasiadPy>(&mut sasiad, &u_core, d.as_ref(), lista.as_ref()).map_err(|e| e.0)
+    let wynik =
+        rdzen::konfig_yaml::<WartoscPy, SasiadPy>(&mut sasiad, &u_core, d.as_ref(), lista.as_ref()).map_err(|e| e.0)?;
+    py_napis(py, &wynik)
 }
 
 /// `_yaml_skalar(v)` z Pythona.
 #[pyfunction]
-fn _yaml_skalar(v: &Bound<'_, PyAny>) -> PyResult<String> {
-    Ok(rdzen::yaml_skalar(&yaml_z_py(v)?))
+fn _yaml_skalar<'py>(py: Python<'py>, v: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyString>> {
+    let wartosc = yaml_z_py(v, TrybYaml::Skalar)?;
+    py_napis(py, &rdzen::yaml_skalar(&wartosc))
 }
 
 /// `_yaml_klucz(k)` z Pythona.
 #[pyfunction]
-fn _yaml_klucz(k: &str) -> String {
-    rdzen::yaml_klucz(k)
+fn _yaml_klucz<'py>(py: Python<'py>, k: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyString>> {
+    let napis = match k.cast::<PyString>() {
+        Ok(s) => napis_z_pystr(s)?,
+        Err(_) => {
+            let typ = k.get_type().name()?.to_string_lossy().into_owned();
+            return Err(PyTypeError::new_err(format!(
+                "expected string or bytes-like object, got '{typ}'"
+            )));
+        }
+    };
+    py_napis(py, &rdzen::yaml_klucz(&napis))
 }
 
 /// `_yaml_linie(val, wciecie=0)` z Pythona.
 #[pyfunction]
 #[pyo3(signature = (val, wciecie=0))]
-fn _yaml_linie(val: &Bound<'_, PyAny>, wciecie: i64) -> PyResult<Vec<String>> {
-    Ok(rdzen::yaml_linie(&yaml_z_py(val)?, wciecie))
+fn _yaml_linie<'py>(py: Python<'py>, val: &Bound<'py, PyAny>, wciecie: i64) -> PyResult<Bound<'py, PyList>> {
+    let wartosc = yaml_linie_z_py(val)?;
+    let linie = rdzen::yaml_linie(&wartosc, wciecie);
+    let mut wynik = Vec::with_capacity(linie.len());
+    for linia in &linie {
+        wynik.push(py_napis(py, linia)?);
+    }
+    PyList::new(py, wynik)
 }
 
 /// `_zapisz_jesli_inny(plik, tresc, *, tryb=None)` z Pythona.
 #[pyfunction]
 #[pyo3(signature = (plik, tresc, *, tryb=None))]
-fn _zapisz_jesli_inny(plik: &Bound<'_, PyAny>, tresc: &str, tryb: Option<i64>) -> PyResult<bool> {
+fn _zapisz_jesli_inny(plik: &Bound<'_, PyAny>, tresc: &Bound<'_, PyAny>, tryb: Option<i64>) -> PyResult<bool> {
     let plik = sciezka_z(plik)?;
+    let tresc = tresc_z_py(tresc)?;
     let mut sasiad = SasiadPy::nowy(None);
-    rdzen::zapisz_jesli_inny::<WartoscPy, SasiadPy>(&mut sasiad, &plik, tresc, tryb).map_err(|e| e.0)
+    rdzen::zapisz_jesli_inny::<WartoscPy, SasiadPy>(&mut sasiad, &plik, &tresc, tryb).map_err(|e| e.0)
+}
+
+fn tresc_z_py(tresc: &Bound<'_, PyAny>) -> PyResult<Tresc> {
+    if let Ok(napis) = tresc.cast::<PyString>() {
+        return Ok(Tresc::Napis(napis_z_pystr(napis)?));
+    }
+    if let Ok(bajty) = tresc.cast::<PyBytes>() {
+        return Ok(Tresc::Bajty(bajty.as_bytes().to_vec()));
+    }
+    if let Ok(bajty) = tresc.cast::<PyByteArray>() {
+        return Ok(Tresc::Bajty(bajty.to_vec()));
+    }
+    Ok(Tresc::Bajty(PyBuffer::<u8>::get(tresc)?.to_vec(tresc.py())?))
 }
 
 /// `_zapewnij_env(u, kat, d)` z Pythona.
