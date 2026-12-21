@@ -1030,7 +1030,7 @@ impl<'py> Swiat for Adapter<'py> {
         let log_obj = if uzyj_log {
             self.log_py
                 .as_ref()
-                .map(|l| l.clone_ref(self.py))
+                .map(|l| Bound::clone(l).unbind())
                 .unwrap_or_else(|| self.py.None())
         } else {
             self.py.None()
@@ -1122,7 +1122,7 @@ impl<'py> Swiat for Adapter<'py> {
             "log",
             self.log_py
                 .as_ref()
-                .map(|l| l.clone_ref(self.py))
+                .map(|l| Bound::clone(l).unbind())
                 .unwrap_or_else(|| self.py.None()),
         )
         .map_err(|e| self.zapisz(e))?;
@@ -1147,7 +1147,7 @@ impl<'py> Swiat for Adapter<'py> {
             "log",
             self.log_py
                 .as_ref()
-                .map(|l| l.clone_ref(self.py))
+                .map(|l| Bound::clone(l).unbind())
                 .unwrap_or_else(|| self.py.None()),
         )
         .map_err(|e| self.zapisz(e))?;
@@ -1206,7 +1206,7 @@ impl<'py> Swiat for Adapter<'py> {
             "log",
             self.log_py
                 .as_ref()
-                .map(|l| l.clone_ref(self.py))
+                .map(|l| Bound::clone(l).unbind())
                 .unwrap_or_else(|| self.py.None()),
         )
         .map_err(|e| self.zapisz(e))?;
@@ -1268,7 +1268,7 @@ impl<'py> Swiat for Adapter<'py> {
             "log",
             self.log_py
                 .as_ref()
-                .map(|l| l.clone_ref(self.py))
+                .map(|l| Bound::clone(l).unbind())
                 .unwrap_or_else(|| self.py.None()),
         )
         .map_err(|e| self.zapisz(e))?;
@@ -1306,7 +1306,7 @@ impl<'py> Swiat for Adapter<'py> {
             "log",
             self.log_py
                 .as_ref()
-                .map(|l| l.clone_ref(self.py))
+                .map(|l| Bound::clone(l).unbind())
                 .unwrap_or_else(|| self.py.None()),
         )
         .map_err(|e| self.zapisz(e))?;
@@ -1343,7 +1343,7 @@ impl<'py> Swiat for Adapter<'py> {
             "log",
             self.log_py
                 .as_ref()
-                .map(|l| l.clone_ref(self.py))
+                .map(|l| Bound::clone(l).unbind())
                 .unwrap_or_else(|| self.py.None()),
         )
         .map_err(|e| self.zapisz(e))?;
@@ -1362,7 +1362,7 @@ impl<'py> Swiat for Adapter<'py> {
             "log",
             self.log_py
                 .as_ref()
-                .map(|l| l.clone_ref(self.py))
+                .map(|l| Bound::clone(l).unbind())
                 .unwrap_or_else(|| self.py.None()),
         )
         .map_err(|e| self.zapisz(e))?;
@@ -1397,7 +1397,7 @@ impl<'py> Swiat for Adapter<'py> {
             "log",
             self.log_py
                 .as_ref()
-                .map(|l| l.clone_ref(self.py))
+                .map(|l| Bound::clone(l).unbind())
                 .unwrap_or_else(|| self.py.None()),
         )
         .map_err(|e| self.zapisz(e))?;
@@ -1420,7 +1420,7 @@ impl<'py> Swiat for Adapter<'py> {
             "log",
             self.log_py
                 .as_ref()
-                .map(|l| l.clone_ref(self.py))
+                .map(|l| Bound::clone(l).unbind())
                 .unwrap_or_else(|| self.py.None()),
         )
         .map_err(|e| self.zapisz(e))?;
@@ -1444,7 +1444,7 @@ impl<'py> Swiat for Adapter<'py> {
             "log",
             self.log_py
                 .as_ref()
-                .map(|l| l.clone_ref(self.py))
+                .map(|l| Bound::clone(l).unbind())
                 .unwrap_or_else(|| self.py.None()),
         )
         .map_err(|e| self.zapisz(e))?;
@@ -1501,7 +1501,10 @@ impl<'py> Swiat for Adapter<'py> {
         let m = self.modul_ot("zmiany_hosta")?;
         let f = m.getattr("zapisz_plik").map_err(|e| self.zapisz(e))?;
         let tryb_obj = match tryb {
-            Some(t) => t.into_pyobject(self.py).map_err(|e| self.zapisz(e))?.into_any(),
+            Some(t) => match t.into_pyobject(self.py) {
+                Ok(v) => v.into_any(),
+                Err(_) => self.py.None().into_bound(self.py),
+            },
             None => self.py.None().into_bound(self.py),
         };
         let wynik = f
@@ -1695,7 +1698,7 @@ fn adapter_blad_z(adapter: &Adapter<'_>, e: PyErr) -> BladI {
 
 #[pyfunction]
 fn modul<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
-    py.import(&format!("jarvo.{nazwa}"))
+    Ok(py.import(&format!("jarvo.{nazwa}"))?.into_any())
 }
 
 #[pyfunction]
