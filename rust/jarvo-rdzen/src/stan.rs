@@ -778,6 +778,9 @@ fn lista_plikow_profili(dane: &Path, reszta: &[&str]) -> Vec<(String, PathBuf)> 
     let mut pliki = Vec::new();
     for wpis in wpisy.flatten() {
         let nazwa = wpis.file_name().to_string_lossy().into_owned();
+        if nazwa.starts_with('.') {
+            continue;
+        }
         let plik = zlacz_wiele(&wpis.path(), reszta);
         if plik.exists() {
             pliki.push((nazwa, plik));
@@ -789,6 +792,13 @@ fn lista_plikow_profili(dane: &Path, reszta: &[&str]) -> Vec<(String, PathBuf)> 
         ka.cmp(&kb)
     });
     pliki
+}
+
+/// JSON z pliku dowolnej wartości (`json.loads(p.read_text(encoding="utf-8"))`); brak pliku, błąd odczytu,
+/// dekodowania albo JSON to `None`.
+fn wczytaj_wartosc_json(p: &Path) -> Option<Value> {
+    let tekst = przenosne::czytaj_tekst(p, Kodowanie::Utf8, 10).ok()?;
+    serde_json::from_str(&tekst).ok()
 }
 
 fn tekst_z_pliku(p: &str) -> String {
@@ -970,8 +980,11 @@ fn znajdz<'a>(lista: &'a [WlasciwosciWpis], klucz: &str) -> Option<&'a [(String,
 pub fn rutyny_profili(u: &Uklad, teraz: f64) -> Result<Vec<String>, BladStan> {
     let mut w = Vec::new();
     for (profil, plik) in lista_plikow_profili(&u.dane, &["cron", "jobs.json"]) {
-        let dane = wczytaj_json(&plik);
-        let jobs = dane.get("jobs").cloned().unwrap_or(Value::Null);
+        let dane = wczytaj_wartosc_json(&plik).unwrap_or(Value::Null);
+        let jobs = match dane {
+            Value::Object(mapa) => mapa.get("jobs").cloned().unwrap_or(Value::Null),
+            inne => inne,
+        };
         if !prawdziwa(&jobs) {
             continue;
         }
@@ -1715,25 +1728,37 @@ pub fn czesc_poczekalnia(u: &Uklad, teraz: f64) -> Result<Vec<String>, BladStan>
     if let Ok(iter) = fs::read_dir(&profile) {
         for profil_wpis in iter.flatten() {
             let profil = profil_wpis.file_name().to_string_lossy().into_owned();
+            if profil.starts_with('.') {
+                continue;
+            }
             let pending = zlacz(&profil_wpis.path(), "pending");
             let Ok(podsystemy) = fs::read_dir(&pending) else {
                 continue;
             };
             for podsystem_wpis in podsystemy.flatten() {
                 let podsystem = podsystem_wpis.file_name().to_string_lossy().into_owned();
+                if podsystem.starts_with('.') {
+                    continue;
+                }
                 let Ok(pliki) = fs::read_dir(podsystem_wpis.path()) else {
                     continue;
                 };
                 for plik_wpis in pliki.flatten() {
                     let nazwa_pliku = plik_wpis.file_name().to_string_lossy().into_owned();
-                    if !nazwa_pliku.ends_with(".json") {
+                    if nazwa_pliku.starts_with('.') || !nazwa_pliku.ends_with(".json") {
                         continue;
                     }
                     let p = plik_wpis.path();
-                    let dane = wczytaj_json(&p);
-                    let mapa = match dane {
-                        Value::Object(m) => m,
-                        _ => Map::new(),
+                    let dane = wczytaj_wartosc_json(&p);
+                    let mapa = match dane.filter(prawdziwa) {
+                        Some(Value::Object(m)) => m,
+                        Some(inne) => {
+                            return Err(BladStan::from(Blad::komunikat(
+                                Rodzaj::BrakAtrybutu,
+                                format!("'{}' object has no attribute 'get'", typ_pythona(&inne)),
+                            )));
+                        }
+                        None => Map::new(),
                     };
                     let od = match pobierz(&mapa, "created_at") {
                         Some(v) if prawdziwa(v) => float_json(v)?,
@@ -2054,6 +2079,58 @@ mod testy {
         assert!(raporty.iter().any(|x| x.contains("żadnego raportu jeszcze nie ma")));
         let wpisy = czesc_poczekalnia(&u, 0.0).unwrap();
         assert!(wpisy[0].starts_with("nic nie czeka"));
+    }
+
+    #[test]
+    fn rutyny_oba_formaty_jobs_i_bledy_json() {
+        let t = Katalog::nowy();
+        let u = Uklad::z_pol([
+            t.sciezka().to_path_buf(),
+            t.sciezka().join("program"),
+            t.sciezka().join("dane"),
+            t.sciezka().join("stan"),
+            t.sciezka().join("logi"),
+            t.sciezka().join("cache"),
+            t.sciezka().join("build"),
+        ]);
+        let alfa = zlacz_wiele(&u.dane, &["profiles", "alfa", "cron"]);
+        let beta = zlacz_wiele(&u.dane, &["profiles", "beta", "cron"]);
+        fs::create_dir_all(&alfa).unwrap();
+        fs::create_dir_all(&beta).unwrap();
+        fs::write(
+            zlacz(&alfa, "jobs.json"),
+            r#"{"jobs":[{"name":"Alfa","enabled":false,"schedule_display":"co dzień"}]}"#,
+        )
+        .unwrap();
+        fs::write(
+            zlacz(&beta, "jobs.json"),
+            r#"[1,{"id":"Beta","enabled":false,"schedule_display":"co tydzień"}]"#,
+        )
+        .unwrap();
+        let wpisy = rutyny_profili(&u, 0.0).unwrap();
+        assert_eq!(
+            wpisy,
+            vec![
+                "alfa: Alfa · co dzień · wstrzymana, sama nie ruszy".to_owned(),
+                "beta: Beta · co tydzień · wstrzymana, sama nie ruszy".to_owned(),
+            ]
+        );
+        assert_eq!(nazwa_stanu("review"), "do oceny");
+
+        let pending = zlacz_wiele(&u.dane, &["profiles", "alfa", "pending", "skills"]);
+        fs::create_dir_all(&pending).unwrap();
+        fs::write(zlacz(&pending, "ab12.json"), "[]").unwrap();
+        let wpisy = czesc_poczekalnia(&u, 0.0).unwrap();
+        assert!(wpisy[1].contains("alfa · skills · ab12 ·  · czeka od nigdy"));
+        fs::write(zlacz(&pending, "ab12.json"), "[1]").unwrap();
+        let blad = czesc_poczekalnia(&u, 0.0).unwrap_err();
+        assert_eq!(blad.nazwa_typu(), "AttributeError");
+        assert_eq!(blad.komunikat(), "'list' object has no attribute 'get'");
+
+        fs::write(zlacz(&alfa, "jobs.json"), "5").unwrap();
+        let blad = rutyny_profili(&u, 0.0).unwrap_err();
+        assert_eq!(blad.nazwa_typu(), "TypeError");
+        assert_eq!(blad.komunikat(), "'int' object is not iterable");
     }
 
     #[test]
