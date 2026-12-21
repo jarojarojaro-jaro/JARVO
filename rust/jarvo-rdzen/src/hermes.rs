@@ -148,10 +148,10 @@ impl BladOperacji for Blad {
     fn oserror(&self) -> Option<String> {
         match self {
             Blad::System { .. } => Some(self.to_string()),
-            Blad::Komunikat { rodzaj, .. } => match rodzaj {
-                Rodzaj::System | Rodzaj::BrakPliku | Rodzaj::PlikIstnieje | Rodzaj::Zajety => Some(self.to_string()),
-                _ => None,
-            },
+            Blad::Komunikat {
+                rodzaj: Rodzaj::System | Rodzaj::BrakPliku | Rodzaj::PlikIstnieje | Rodzaj::Zajety,
+                ..
+            } => Some(self.to_string()),
             _ => None,
         }
     }
@@ -294,11 +294,6 @@ pub fn tekst_sciezki(p: &Path) -> String {
 /// `p / element` z pathlib.
 fn dolacz(p: &Path, element: &str) -> PathBuf {
     system::pathlib(p.join(element).as_os_str())
-}
-
-/// `p / q` z pathlib.
-fn dolacz_sciezke(p: &Path, q: &Path) -> PathBuf {
-    system::pathlib(p.join(q).as_os_str())
 }
 
 /// `str(p)[:n]` (znaki Unicode).
@@ -659,7 +654,9 @@ pub fn program<E: BladOperacji>(sciezka: Option<&str>, nazwa: &str, env: &EnvMap
 pub fn teraz() -> String {
     #[cfg(unix)]
     {
+        // SAFETY: time(null) zwraca bieżący czas.
         let czas = unsafe { libc::time(std::ptr::null_mut()) };
+        // SAFETY: zerowa struktura tm jest poprawną wartością przed wypełnieniem przez localtime_r.
         let mut tm: libc::tm = unsafe { std::mem::zeroed() };
         // SAFETY: localtime_r wypełnia strukturę dla wskaźnika na lokalny czas.
         let ok = unsafe { !libc::localtime_r(&czas, &mut tm).is_null() };
@@ -689,9 +686,13 @@ pub fn teraz() -> String {
         use windows_sys::Win32::System::SystemInformation::GetLocalTime;
         use windows_sys::Win32::System::SystemServices::TIME_ZONE_ID_DAYLIGHT;
         use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_INFORMATION};
+        // SAFETY: zerowa struktura SYSTEMTIME jest poprawna przed wypełnieniem.
         let mut st: SYSTEMTIME = unsafe { std::mem::zeroed() };
+        // SAFETY: GetLocalTime wypełnia podaną strukturę.
         unsafe { GetLocalTime(&mut st) };
+        // SAFETY: zerowa struktura strefy czasowej jest poprawna przed wypełnieniem.
         let mut tz: TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
+        // SAFETY: GetTimeZoneInformation wypełnia podaną strukturę.
         let id = unsafe { GetTimeZoneInformation(&mut tz) };
         let mut bias = tz.Bias;
         if id == TIME_ZONE_ID_DAYLIGHT {
@@ -723,6 +724,7 @@ pub fn teraz() -> String {
 pub fn ma_konsole() -> bool {
     #[cfg(windows)]
     {
+        // SAFETY: GetConsoleWindow nie przyjmuje argumentów i zwraca uchwyt okna albo NULL.
         unsafe { !windows_sys::Win32::System::Console::GetConsoleWindow().is_null() }
     }
     #[cfg(not(windows))]
@@ -3693,7 +3695,7 @@ mod testy {
             ("TA_ZMIENNA", "x"),
         ]);
         let b = baza(&env);
-        let m = b.as_object().unwrap();
+        let m = &b;
         assert!(!m.contains_key("UV_INDEX_URL"));
         assert!(!m.contains_key("HERMES_HOME"));
         assert!(!m.contains_key("PYTHONPATH"));
@@ -3733,7 +3735,10 @@ mod testy {
         let t = Katalog::nowy();
         let bin = t.sciezka().join("bin");
         let git = utworz_program(&bin, "git", "");
-        let env = env_pary(&[("PATH", &format!(".{}{bin}", if WINDOWS { ";" } else { ":" }))]);
+        let env = env_pary(&[(
+            "PATH",
+            &format!(".{}{}", if WINDOWS { ";" } else { ":" }, tekst_sciezki(&bin)),
+        )]);
         let znaleziony = program::<Blad>(Some("git"), "git", &env).unwrap();
         if cfg!(unix) {
             assert_eq!(PathBuf::from(&znaleziony), git);
@@ -3858,8 +3863,8 @@ mod testy {
 
     #[test]
     fn pin_i_gotowy() {
-        let pin = pin_dobry();
-        let (commit, repo, dodatki, tag) = pin(&pin).unwrap();
+        let pin_dane = pin_dobry();
+        let (commit, repo, dodatki, tag) = pin(&pin_dane).unwrap();
         assert_eq!(commit, COMMIT);
         assert_eq!(repo, "https://example.invalid/hermes-agent");
         assert_eq!(dodatki, vec!["all", "messaging"]);
@@ -3878,7 +3883,7 @@ mod testy {
             (json!({"dodatki": ["all", "--no-locked"]}), "extras"),
             (json!({"dodatki": "all"}), "extras"),
         ] {
-            let mut p = pin.clone();
+            let mut p = pin_dane.clone();
             for (k, v) in zmiana.as_object().unwrap() {
                 p.insert(k.clone(), v.clone());
             }
@@ -4010,7 +4015,7 @@ mod testy {
         assert!(checkout.is_dir());
         assert!(
             !checkout
-                .with_name(format!("{}.new", checkout.file_name().unwrap().to_string_lossy()))
+                .with_file_name(format!("{}.new", checkout.file_name().unwrap().to_string_lossy()))
                 .exists()
         );
         let znacznik: Value = serde_json::from_str(&fs::read_to_string(checkout.join(ZNACZNIK)).unwrap()).unwrap();
@@ -4036,10 +4041,13 @@ mod testy {
             .collect();
         assert_eq!(pm_wolania.len(), 2);
         assert_eq!(
-            &pm_wolania[0][3..],
-            &["install", "--without", "chromium", "--without", "cua-driver"]
+            pm_wolania[0][3..].iter().map(String::as_str).collect::<Vec<_>>(),
+            vec!["install", "--without", "chromium", "--without", "cua-driver"]
         );
-        assert_eq!(&pm_wolania[1][3..], &["install", "--extra", "messaging"]);
+        assert_eq!(
+            pm_wolania[1][3..].iter().map(String::as_str).collect::<Vec<_>>(),
+            vec!["install", "--extra", "messaging"]
+        );
         let clone = op
             .strumien_wolania
             .iter()
@@ -4549,7 +4557,7 @@ mod testy {
         ) -> Result<Wynik, Blad> {
             self.wolania.push(argv.to_vec());
             let mut profil = "default".to_owned();
-            let mut reszta: Vec<String> = argv.clone();
+            let mut reszta: Vec<String> = argv.to_vec();
             if let Some(i) = reszta.iter().position(|a| a == "-p")
                 && let Some(p) = reszta.get(i + 1)
             {
@@ -4928,7 +4936,7 @@ mod testy {
         .unwrap_err();
         assert!(blad.to_string().contains("brak odpowiedzi po 1 s."), "{blad}");
 
-        let argv: Vec<String> = ["/nie-ma-programu".to_owned()];
+        let argv: Vec<String> = vec!["/nie-ma-programu".to_owned()];
         let blad = strumien_z_predykatem(
             &argv,
             t.sciezka(),

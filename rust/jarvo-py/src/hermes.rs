@@ -373,7 +373,7 @@ impl Operacje<BladWywolania> for OperacjePy<'_> {
                 None => false,
             })
         };
-        let mut pred_opt = if przem.is_some() {
+        let pred_opt = if przem.is_some() {
             Some(&mut pred as &mut dyn FnMut(&str) -> Result<bool, BladWywolania>)
         } else {
             None
@@ -705,7 +705,7 @@ fn _strumien(
         let w = f.call1((linia,)).map_err(BladWywolania)?;
         w.is_truthy().map_err(BladWywolania)
     };
-    let mut pred_opt = if przem_obj.is_some() {
+    let pred_opt = if przem_obj.is_some() {
         Some(&mut pred as &mut dyn FnMut(&str) -> Result<bool, BladWywolania>)
     } else {
         None
@@ -761,7 +761,7 @@ fn _usun_drzewo(py: Python<'_>, p: &Bound<'_, PyAny>) -> PyResult<()> {
 
 /// Zmiana nazwy katalogu; na Windows ponawia przy chwilowej odmowie dostępu.
 #[pyfunction]
-#[pyo3(signature = (z, do, proby=40))]
+#[pyo3(signature = (z, na, proby=40))]
 fn _przenies(py: Python<'_>, z: &Bound<'_, PyAny>, na: &Bound<'_, PyAny>, proby: i64) -> PyResult<()> {
     let z = sciezka_z(z)?;
     let na = sciezka_z(na)?;
@@ -828,7 +828,7 @@ fn _git_z_sieci(
         };
         f.call0().map(|_| ()).map_err(BladWywolania)
     };
-    let mut przed_opt = if przed_obj.is_some() {
+    let przed_opt = if przed_obj.is_some() {
         Some(&mut przed as &mut dyn FnMut(&mut dyn Operacje<BladWywolania>) -> Result<(), BladWywolania>)
     } else {
         None
@@ -960,14 +960,14 @@ fn _zaleznosci<'py>(
     python: &str,
     log: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let u = uklad_z(u)?;
+    let u_r = uklad_z(u)?;
     let docelowy = sciezka_z(docelowy)?;
     let dodatki = lista_napisow(dodatki)?;
     let mut op = nowe_operacje(py, Some(log), Some(u))?;
     let log_obj = op.log_py.clone_ref(py);
     let mut log_cb = |linia: &str| -> Result<(), BladWywolania> { wywolaj_log_py(py, &log_obj, linia) };
     let venv =
-        rdzen::zaleznosci(&u, &docelowy, commit, wersja, &dodatki, python, &mut log_cb, &mut op).map_err(|e| e.0)?;
+        rdzen::zaleznosci(&u_r, &docelowy, commit, wersja, &dodatki, python, &mut log_cb, &mut op).map_err(|e| e.0)?;
     sciezka_py(py, &venv)
 }
 
