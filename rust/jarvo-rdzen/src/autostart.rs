@@ -239,9 +239,10 @@ pub fn system_wybierz(system: Option<&str>) -> Result<String, Blad> {
 
 fn windows_pelna(sciezka: &str) -> bool {
     let b = sciezka.as_bytes();
-    let (dysk, korzen) = if b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic() {
-        (true, 2)
-    } else if b.starts_with(b"\\\\") || b.starts_with(b"//") {
+    let (dysk, korzen) = if (b.len() >= 2 && b[1] == b':' && b[0].is_ascii_alphabetic())
+        || b.starts_with(b"\\\\")
+        || b.starts_with(b"//")
+    {
         (true, 2)
     } else {
         (false, 0)
@@ -458,8 +459,8 @@ pub fn pusty_stan(system: &str, nazwa: &str, plik: Option<&Path>) -> Value {
 
 /// Jeden wiersz dla `jarvo status`.
 pub fn opis(s: &Value) -> Result<String, Blad> {
-    let mechanizm = mapa_get(s, "mechanizm").filter(|v| prawdziwa(*v)).map(wartosc_tekst);
-    let blad = mapa_get(s, "blad").filter(|v| prawdziwa(*v)).map(wartosc_tekst);
+    let mechanizm = mapa_get(s, "mechanizm").filter(|v| prawdziwa(v)).map(wartosc_tekst);
+    let blad = mapa_get(s, "blad").filter(|v| prawdziwa(v)).map(wartosc_tekst);
     let Some(mechanizm) = mechanizm else {
         let mut wynik = "wyłączony".to_owned();
         if let Some(blad) = blad {
@@ -481,38 +482,38 @@ pub fn opis(s: &Value) -> Result<String, Blad> {
     if mechanizm == "run" {
         czesci.push("bez podtrzymania po awarii".to_owned());
     }
-    let nasz = mapa_get(s, "nasz");
-    if nasz.is_none() || matches!(nasz, Some(Value::Null)) {
-        czesci.push("nie wiadomo, czy założył go Jarvo".to_owned());
-    } else if !prawdziwa(nasz.unwrap()) {
-        czesci.push("nie założył go Jarvo".to_owned());
-    } else if !wartosc_prawdziwa(mapa_get(s, "blad")) {
-        let wylaczone_w_systemie = match mapa_get(s, "wylaczone_w_systemie") {
-            Some(v) => prawdziwa(v),
-            None => !wartosc_prawdziwa(mapa_get(s, "wlaczony")),
-        };
-        let mut wylaczone: Vec<String> = Vec::new();
-        if wylaczone_w_systemie {
-            wylaczone.push("wyłączone w systemie".to_owned());
+    match mapa_get(s, "nasz") {
+        None | Some(Value::Null) => czesci.push("nie wiadomo, czy założył go Jarvo".to_owned()),
+        Some(v) if !prawdziwa(v) => czesci.push("nie założył go Jarvo".to_owned()),
+        Some(_) if !wartosc_prawdziwa(mapa_get(s, "blad")) => {
+            let wylaczone_w_systemie = match mapa_get(s, "wylaczone_w_systemie") {
+                Some(v) => prawdziwa(v),
+                None => !wartosc_prawdziwa(mapa_get(s, "wlaczony")),
+            };
+            let mut wylaczone: Vec<String> = Vec::new();
+            if wylaczone_w_systemie {
+                wylaczone.push("wyłączone w systemie".to_owned());
+            }
+            if let Some(v) = mapa_get(s, "wylaczone_wyzwalacze")
+                && prawdziwa(v)
+            {
+                let lista = napisy_z_value(Some(v)).unwrap_or_default();
+                let nazwy: Vec<String> = lista
+                    .iter()
+                    .map(|w| {
+                        WYZWALACZE
+                            .iter()
+                            .find(|(k, _)| *k == w.as_str())
+                            .map_or_else(|| w.clone(), |(_, opis)| (*opis).to_owned())
+                    })
+                    .collect();
+                wylaczone.push(format!("wyłączone wyzwalacze: {}", nazwy.join(", ")));
+            }
+            if !wylaczone.is_empty() {
+                czesci.push(format!("{} (włączy je jarvo autostart on)", wylaczone.join(", ")));
+            }
         }
-        if let Some(v) = mapa_get(s, "wylaczone_wyzwalacze")
-            && prawdziwa(v)
-        {
-            let lista = napisy_z_value(Some(v)).unwrap_or_default();
-            let nazwy: Vec<String> = lista
-                .iter()
-                .map(|w| {
-                    WYZWALACZE
-                        .iter()
-                        .find(|(k, _)| *k == w.as_str())
-                        .map_or_else(|| w.clone(), |(_, opis)| (*opis).to_owned())
-                })
-                .collect();
-            wylaczone.push(format!("wyłączone wyzwalacze: {}", nazwy.join(", ")));
-        }
-        if !wylaczone.is_empty() {
-            czesci.push(format!("{} (włączy je jarvo autostart on)", wylaczone.join(", ")));
-        }
+        Some(_) => {}
     }
     match mapa_get(s, "dziala") {
         Some(Value::Bool(true)) => {
@@ -529,7 +530,7 @@ pub fn opis(s: &Value) -> Result<String, Blad> {
     if wartosc_prawdziwa(mapa_get(s, "linger")) {
         czesci.push("także bez logowania (linger)".to_owned());
     }
-    if let Some(b) = mapa_get(s, "blad").filter(|v| prawdziwa(*v)) {
+    if let Some(b) = mapa_get(s, "blad").filter(|v| prawdziwa(v)) {
         czesci.push(wartosc_tekst(b));
     }
     let stan = if wartosc_prawdziwa(mapa_get(s, "wlaczony")) && wartosc_prawdziwa(mapa_get(s, "nasz")) {
@@ -2710,7 +2711,7 @@ pub fn wlacz<E: From<Blad>>(
         linux_wlacz(u, &argv, wykonaj, start, dom, env, przerwanie)?
     };
     if let Some(log) = log {
-        if let Some(k) = mapa_get(&wynik, "komunikat").filter(|v| prawdziwa(*v)) {
+        if let Some(k) = mapa_get(&wynik, "komunikat").filter(|v| prawdziwa(v)) {
             let linia = wartosc_tekst(k);
             log(&linia)?;
         }

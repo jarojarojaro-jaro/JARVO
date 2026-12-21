@@ -1969,7 +1969,7 @@ mod testy {
             zapomnij::<Blad>(
                 &u,
                 "plik",
-                obiekt(&[("sciezka", napis(dziwne[0])), ("sha256", napis("0"))]),
+                obiekt(&[("sciezka", napis(dziwne[1])), ("sha256", napis("1"))]),
                 &mut p
             )
             .unwrap(),
@@ -2307,7 +2307,7 @@ mod testy {
         );
         assert_eq!(
             sha_bajtow(b"abc"),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410fc217796fe59b"
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         assert_eq!(napis_z_surrogateescape(b"a\xff"), napis_z_kodow(&[b'a' as u32, 0xdcff]));
     }
@@ -2331,8 +2331,15 @@ mod testy {
         assert_eq!(sciezka_z_tekstu(&sciezka_tekst(&p)), p);
         assert_eq!(tekst_z_os(&os_z_tekstu("żółć")), "żółć");
         assert_eq!(sha_napisu("abc").unwrap(), sha_bajtow(b"abc"));
-        let w = obiekt(&[("a", napis("żółć")), ("b", Value::Number(2.into()))]);
-        zapisz_liste(&u, &[w.clone()]).unwrap();
+        let w = obiekt(&[
+            ("czas", napis("2026-01-01T00:00:00+00:00")),
+            ("rodzaj", napis("plik")),
+            (
+                "szczegoly",
+                obiekt(&[("sciezka", napis("żółć")), ("sha256", napis("abc"))]),
+            ),
+        ]);
+        zapisz_liste(&u, std::slice::from_ref(&w)).unwrap();
         assert_eq!(wpisy(&u).unwrap(), vec![w]);
     }
 

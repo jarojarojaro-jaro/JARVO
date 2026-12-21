@@ -469,9 +469,7 @@ fn cofnij<'py>(
         Some(w) if !w.is_none(py) => w,
         _ => domyslny_wykonaj(),
     };
-    let rejestr_py = rejestr.filter(|r| !r.is_none()).map(|r| RejestrPy {
-        obiekt: r.clone().unbind(),
-    });
+    let rejestr_py = rejestr_z(py, rejestr, jarvo_rdzen::sciezki::WINDOWS)?.map(|obiekt| RejestrPy { obiekt });
     let log_obiekt = if !log.is_none(py) && log.bind(py).is_truthy()? {
         Some(log)
     } else {
@@ -551,9 +549,7 @@ fn _cofnij_jeden(
 ) -> PyResult<(String, String)> {
     let u = uklad_z(u)?;
     let w = slownik_json(py, w)?;
-    let rejestr_py = rejestr.filter(|r| !r.is_none()).map(|r| RejestrPy {
-        obiekt: r.clone().unbind(),
-    });
+    let rejestr_py = rejestr_z(py, rejestr, jarvo_rdzen::sciezki::WINDOWS)?.map(|obiekt| RejestrPy { obiekt });
     let mut wykonaj_cb = |argv: &[String]| wykonaj_z_py(&wykonaj, argv);
     let wynik = rdzen::cofnij_jeden::<BladWywolania>(
         &u,
