@@ -51,8 +51,6 @@ const ZLY_KURSOR_PL: &str = "Zły kursor osi czasu.";
 const ZLY_KURSOR_EN: &str = "Bad timeline cursor.";
 const PUSTO_PL: &str = "Wybierz rozmowy do eksportu.";
 const PUSTO_EN: &str = "Select conversations to export.";
-const INT_PARSING_MSG: &str = "Input should be a valid integer, unable to parse string as an integer";
-const INT_PARSING_SIZE_MSG: &str = "Unable to parse input string as an integer, exceeded maximum size";
 const WZOR_SCIEZKI: &str = r#"[^\s,;"'<>()\[\]{}`]+"#;
 const PODAGENCI_OKNO_S: f64 = 86400.0;
 const DELEGACJA_WZOR: &str = r"deleg_[0-9a-f]{6,32}";
@@ -222,12 +220,6 @@ enum BladTrasy {
 }
 
 #[derive(Debug)]
-enum IntBlad {
-    Parsing,
-    Size,
-}
-
-#[derive(Debug)]
 enum WynikEksportu {
     Pusty,
     Md { nazwa: String, tresc: String },
@@ -284,9 +276,8 @@ impl Stan {
     }
 }
 
-/// Trasy bez prefiksu wtyczki; `home` to HERMES_HOME (korzeń danych).
+/// Trasy bez prefiksu wtyczki; `home` to już korzeń danych (znormalizowany w main).
 pub(crate) fn router(home: PathBuf) -> Router {
-    let home = korzen(&home);
     let sciezka_re = zbuduj_re_sciezek(&home);
     let db = crate::rozmowy::baza(&home).ok().map(Arc::new);
     let stan = Stan {
@@ -304,41 +295,12 @@ pub(crate) fn router(home: PathBuf) -> Router {
         .with_state(stan)
 }
 
-/// `core.HOME`: HERMES_HOME wykonawcy (`<root>/profiles/<agent>`) wskazuje na `<root>`.
-fn korzen(home: &Path) -> PathBuf {
-    let os_name = if cfg!(windows) { "nt" } else { "posix" };
-    hq_sciezki::korzen_danych(
-        Some(home.as_os_str()),
-        &jarvo_rdzen::otoczenie::Proces,
-        os_name,
-        system::SYS_PLATFORM,
-    )
-    .unwrap_or_else(|_| home.to_path_buf())
-}
-
-/// `plugin_api.FLEET_FILE`: `fleet.json` leży w katalogu wtyczki panelu (`<dane>/plugins/jarvo-hq/dashboard`),
-/// zapasowo obok korzenia danych albo katalogu nad nim (układ testów).
+/// `plugin_api.FLEET_FILE`: `fleet.json` leży w katalogu wtyczki panelu (`<dane>/plugins/jarvo-hq/dashboard`).
 fn fleet_file(home: &Path) -> PathBuf {
-    let standard = home
-        .join("plugins")
+    home.join("plugins")
         .join("jarvo-hq")
         .join("dashboard")
-        .join("fleet.json");
-    if standard.is_file() {
-        return standard;
-    }
-    let mut katalog = home.parent();
-    for _ in 0..2 {
-        let Some(k) = katalog else {
-            break;
-        };
-        let kandydat = k.join("fleet.json");
-        if kandydat.is_file() {
-            return kandydat;
-        }
-        katalog = k.parent();
-    }
-    standard
+        .join("fleet.json")
 }
 
 fn zbuduj_re_sciezek(home: &Path) -> Regex {
@@ -405,69 +367,6 @@ fn id_watku_poprawny(s: &str) -> bool {
         && b[2..]
             .iter()
             .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c))
-}
-
-/// Pydantic v2: liczba całkowita z napisu (białe znaki z brzegów ścięte, znak, cyfry ASCII i pojedyncze
-/// podkreślenia między cyframi); wartość spoza `i64` jest poprawna w Pythonie, więc nasycamy znakiem
-/// (drogi używają tylko zakresu i bool).
-fn parsuj_int_pydantic(s: &str) -> Result<i64, IntBlad> {
-    let t = s.trim();
-    if t.is_empty() {
-        return Err(IntBlad::Parsing);
-    }
-    let (neg, reszta) = match t.as_bytes()[0] {
-        b'-' => (true, &t[1..]),
-        b'+' => (false, &t[1..]),
-        _ => (false, t),
-    };
-    if reszta.is_empty() {
-        return Err(IntBlad::Parsing);
-    }
-    let mut wart: u128 = 0;
-    let mut znaczace: usize = 0;
-    let mut widziano_cyfre = false;
-    let mut poprzedni_podkresnik = false;
-    for b in reszta.bytes() {
-        if b == b'_' {
-            if !widziano_cyfre || poprzedni_podkresnik {
-                return Err(IntBlad::Parsing);
-            }
-            poprzedni_podkresnik = true;
-        } else if b.is_ascii_digit() {
-            widziano_cyfre = true;
-            poprzedni_podkresnik = false;
-            let d = b - b'0';
-            if znaczace > 0 || d != 0 {
-                znaczace += 1;
-                if znaczace > 4300 {
-                    return Err(IntBlad::Size);
-                }
-                wart = wart.saturating_mul(10).saturating_add(u128::from(d));
-            }
-        } else {
-            return Err(IntBlad::Parsing);
-        }
-    }
-    if !widziano_cyfre || poprzedni_podkresnik {
-        return Err(IntBlad::Parsing);
-    }
-    let limit = if neg {
-        i64::MAX as u128 + 1
-    } else {
-        i64::MAX as u128
-    };
-    if wart > limit {
-        return Ok(if neg { i64::MIN } else { i64::MAX });
-    }
-    if neg {
-        if wart == i64::MAX as u128 + 1 {
-            Ok(i64::MIN)
-        } else {
-            Ok(-(wart as i64))
-        }
-    } else {
-        Ok(wart as i64)
-    }
 }
 
 fn blad_pydantic(typ: &str, komunikat: &str, parametr: &str, wartosc: &str) -> Response {
@@ -1889,14 +1788,9 @@ async fn os_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
     let pary = pary_zapytania(request.uri().query());
     let limit = match parametr(&pary, "limit") {
         None => 80i64,
-        Some(s) => match parsuj_int_pydantic(s) {
+        Some(s) => match crate::parsuj_int_pydantic(s) {
             Ok(v) => v,
-            Err(IntBlad::Parsing) => {
-                return blad_pydantic("int_parsing", INT_PARSING_MSG, "limit", s);
-            }
-            Err(IntBlad::Size) => {
-                return blad_pydantic("int_parsing_size", INT_PARSING_SIZE_MSG, "limit", s);
-            }
+            Err(e) => return blad_pydantic(e.typ(), e.komunikat(), "limit", s),
         },
     };
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
@@ -1967,14 +1861,9 @@ async fn krok_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
     let pary = pary_zapytania(request.uri().query());
     let wiecej = match parametr(&pary, "wiecej") {
         None => 0i64,
-        Some(s) => match parsuj_int_pydantic(s) {
+        Some(s) => match crate::parsuj_int_pydantic(s) {
             Ok(v) => v,
-            Err(IntBlad::Parsing) => {
-                return blad_pydantic("int_parsing", INT_PARSING_MSG, "wiecej", s);
-            }
-            Err(IntBlad::Size) => {
-                return blad_pydantic("int_parsing_size", INT_PARSING_SIZE_MSG, "wiecej", s);
-            }
+            Err(e) => return blad_pydantic(e.typ(), e.komunikat(), "wiecej", s),
         },
     };
     let ref_ = parametr(&pary, "ref").unwrap_or("").to_owned();
