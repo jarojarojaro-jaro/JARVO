@@ -196,10 +196,7 @@ fn slownik_py(obj: &Bound<'_, PyAny>) -> PyResult<Map<String, Value>> {
     let d = if let Ok(d) = obj.cast::<PyDict>() {
         d.clone()
     } else {
-        obj.py()
-            .get_type::<PyDict>()
-            .call1((obj,))?
-            .cast_into::<PyDict>()?
+        obj.py().get_type::<PyDict>().call1((obj,))?.cast_into::<PyDict>()?
     };
     let mut mapa = Map::new();
     for (k, v) in d.iter() {
@@ -243,13 +240,7 @@ fn uklad_do_py<'py>(py: Python<'py>, u: &Uklad) -> PyResult<Bound<'py, PyAny>> {
 
 fn proces_do_py<'py>(py: Python<'py>, p: &rdzen::Proces) -> PyResult<Bound<'py, PyAny>> {
     let klasa = py.import("jarvo.odinstalowanie")?.getattr("Proces")?;
-    klasa.call1((
-        p.pid,
-        p.rodzic,
-        p.program.as_str(),
-        p.polecenie.as_str(),
-        p.start,
-    ))
+    klasa.call1((p.pid, p.rodzic, p.program.as_str(), p.polecenie.as_str(), p.start))
 }
 
 fn proces_z_py(obj: &Bound<'_, PyAny>) -> PyResult<rdzen::Proces> {
@@ -750,7 +741,13 @@ impl Zaleznosci for KontekstPy {
             if wynik.is_none() {
                 Ok(None)
             } else {
-                Ok(Some(wynik.str()?.to_string_lossy().into_owned()))
+                Ok(Some(
+                    wynik
+                        .str()
+                        .map_err(|e| wywolanie_z_pyerr(py, e))?
+                        .to_string_lossy()
+                        .into_owned(),
+                ))
             }
         })
     }
@@ -947,7 +944,12 @@ impl Zaleznosci for KontekstPy {
             if r.is_none() {
                 Ok(None)
             } else {
-                Ok(Some(r.str()?.to_string_lossy().into_owned()))
+                Ok(Some(
+                    r.str()
+                        .map_err(|e| wywolanie_z_pyerr(py, e))?
+                        .to_string_lossy()
+                        .into_owned(),
+                ))
             }
         })
     }
@@ -1302,7 +1304,12 @@ impl Zaleznosci for KontekstPy {
             if r.is_none() {
                 Ok(None)
             } else {
-                Ok(Some(r.str()?.to_string_lossy().into_owned()))
+                Ok(Some(
+                    r.str()
+                        .map_err(|e| wywolanie_z_pyerr(py, e))?
+                        .to_string_lossy()
+                        .into_owned(),
+                ))
             }
         })
     }
@@ -1827,7 +1834,7 @@ fn _przebieg_nowy(
         .call_method1("ref", (self_obj,))?
         .unbind();
     let log_obj: Py<PyAny> = log.clone().unbind();
-    let log_box: LogBox = Box::new(move |tekst| {
+    let log_box: LogBox = Box::new(move |tekst: &str| {
         Python::attach(|py| {
             let f = log_obj.bind(py);
             f.call1((tekst,))
@@ -2478,7 +2485,17 @@ fn linie_do_py<'py>(
 ) -> PyResult<Bound<'py, PyList>> {
     let mut elementy = Vec::new();
     for (zrodlo, nr, linia) in linie {
-        elementy.push(PyTuple::new(py, (zrodlo.as_str(), *nr, linia.as_str()))?.into_any());
+        elementy.push(
+            PyTuple::new(
+                py,
+                vec![
+                    PyString::new(py, &zrodlo).into_any(),
+                    (*nr).into_pyobject(py)?.into_any(),
+                    PyString::new(py, &linia).into_any(),
+                ],
+            )?
+            .into_any(),
+        );
     }
     PyList::new(py, elementy)
 }
@@ -2731,7 +2748,14 @@ fn nowe_zmiany<'py>(
             .map(|v| z_json(py, v))
             .collect::<PyResult<Vec<_>>>()?,
     )?;
-    Ok(PyTuple::new(py, (ile, lista, pelna))?)
+    Ok(PyTuple::new(
+        py,
+        vec![
+            ile.into_pyobject(py)?.into_any(),
+            lista.into_any(),
+            pelna.into_pyobject(py)?.into_any(),
+        ],
+    )?)
 }
 
 #[pyfunction]
@@ -2888,7 +2912,16 @@ fn miejsca_odwolan<'py>(
     let miejsca = rdzen::miejsca_odwolan(&u, &dom);
     let mut wynik = Vec::new();
     for (p, publiczne) in miejsca {
-        wynik.push(PyTuple::new(py, (sciezka_py(py, &p)?, publiczne))?.into_any());
+        wynik.push(
+            PyTuple::new(
+                py,
+                vec![
+                    sciezka_py(py, &p)?,
+                    publiczne.into_pyobject(py)?.into_any(),
+                ],
+            )?
+            .into_any(),
+        );
     }
     PyList::new(py, wynik)
 }
@@ -2920,7 +2953,15 @@ fn odwolanie_do<'py>(
     let wynik = z_kontekstem(py, |ctx| rdzen::odwolanie_do(ctx, &k, &linie))?;
     match wynik {
         Some((zrodlo, nr, sciezka)) => Ok(Some(
-            PyTuple::new(py, (zrodlo, nr, sciezka))?.into_any(),
+            PyTuple::new(
+                py,
+                vec![
+                    PyString::new(py, &zrodlo).into_any(),
+                    nr.into_pyobject(py)?.into_any(),
+                    PyString::new(py, &sciezka).into_any(),
+                ],
+            )?
+            .into_any(),
         )),
         None => Ok(None),
     }
@@ -3153,15 +3194,15 @@ fn _pomin_kopii<'py>(
     _katalog: &Bound<'py, PyAny>,
     nazwy: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PySet>> {
-    let mut_wynik: Vec<String> = lista_stringow(nazwy)?
+    let mut wynik: Vec<String> = lista_stringow(nazwy)?
         .into_iter()
         .filter(|n| {
             matches!(n.as_str(), ".git" | "__pycache__" | ".pytest_cache" | "node_modules")
                 || n.ends_with(".pyc")
         })
         .collect();
-    mut_wynik.sort();
-    PySet::new(py, mut_wynik.iter().map(String::as_str))
+    wynik.sort();
+    PySet::new(py, wynik.iter().map(String::as_str))
 }
 
 #[pyfunction]
@@ -3380,7 +3421,11 @@ fn aktualizuj<'py>(
         po_kartach,
     )?;
     let raport_py = z_json(py, &raport)?;
-    Ok(PyTuple::new(py, (kod, raport_py))?.into_any())
+    Ok(PyTuple::new(
+        py,
+        vec![kod.into_pyobject(py)?.into_any(), raport_py],
+    )?
+    .into_any())
 }
 
 #[pyfunction]
@@ -3411,7 +3456,7 @@ fn handler_sygnalu(py: Python<'_>) -> PyResult<Py<PyAny>> {
     let globals = PyDict::new(py);
     py.import("builtins")?.getattr("exec")?.call1((
         "def _koniec(*_):\n    raise KeyboardInterrupt\n",
-        globals,
+        globals.clone(),
     ))?;
     let h = globals
         .get_item("_koniec")?

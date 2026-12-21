@@ -433,10 +433,6 @@ pub struct DaneNieudanej {
     pub wycofaj: bool,
 }
 
-fn bez_sciezki(blad: Blad) -> BladAkt {
-    BladAkt::Blad(blad)
-}
-
 fn sciezka_join(p: &Path, element: &str) -> PathBuf {
     system::pathlib(p.join(element).as_os_str())
 }
