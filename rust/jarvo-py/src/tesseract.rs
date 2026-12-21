@@ -227,7 +227,6 @@ fn _usun_jezyki(py: Python<'_>, tessdata: &Bound<'_, PyAny>) -> PyResult<i64> {
 #[pyfunction]
 #[pyo3(signature = (u, app, *, pixi, env_narzedzia, platforma, modele, log))]
 fn _zainstaluj<'py>(
-    py: Python<'py>,
     u: &Bound<'py, PyAny>,
     app: &Bound<'py, PyAny>,
     pixi: &Bound<'py, PyAny>,
@@ -236,6 +235,7 @@ fn _zainstaluj<'py>(
     modele: &Bound<'py, PyAny>,
     log: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
+    let py = u.py();
     let u = uklad_z(u)?;
     let app = sciezka_z(app)?;
     let pixi = sciezka_z(pixi)?;
