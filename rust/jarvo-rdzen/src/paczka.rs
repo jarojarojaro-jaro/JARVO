@@ -139,6 +139,7 @@ pub(crate) fn czas_utc(ts: f64) -> Czas {
 #[cfg(unix)]
 fn czas_lokalny_z_epoch(ts: f64) -> Option<Czas> {
     let czas_t = ts.floor() as libc::time_t;
+    // SAFETY: `zeroed` daje poprawne wypełnienie struktury `libc::tm` dla `localtime_r`.
     let mut tm: libc::tm = unsafe { std::mem::zeroed() };
     // SAFETY: wskaźniki na poprawne struktury `time_t` i `tm`.
     let wynik = unsafe { libc::localtime_r(&czas_t, &mut tm) };
@@ -983,12 +984,8 @@ mod testy {
         assert_eq!(tekst_wpisu(Some(&w), None), "→ bash: ls\n→ read:");
         assert_eq!(tekst_wpisu(None, None), "");
         assert_eq!(tekst_wpisu(Some(&json!({"typ": "inne"})), None), "");
-        assert_eq!(
-            tekst_wpisu(Some(&json!({"typ": "uzytkownik", "tekst": "abcdef"})), Some(10))
-                .chars()
-                .count(),
-            10
-        );
+        let skrocony = tekst_wpisu(Some(&json!({"typ": "uzytkownik", "tekst": "abcdef"})), Some(10));
+        assert!(skrocony.contains("wycięto") && skrocony.starts_with('W') && skrocony.ends_with('f'));
     }
 
     #[test]

@@ -13,7 +13,7 @@ use pyo3::types::{PyBool, PyDict, PyFrozenSet, PyList, PySet, PyString, PyTuple}
 use serde_json::Value;
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{BladWywolania, prawdziwa_sciezka, py_wynik, sciezka_py, sciezka_z, wyjatek, z_json};
+use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z, wyjatek, z_json};
 
 pub const OPIS: &str = "Wykonawca sesji omp z wpisu `sesje.json`: stan, terminal z blokadą, skrzynka (rozmówca \
 panel), straż, naprawa i `jarvo przed-restartem`; logika w jarvo-rdzen (rust/jarvo-rdzen/src/sesje_omp.rs).";
@@ -541,7 +541,10 @@ impl Swiat for PySwiat {
     ) -> Result<WynikPolecenia, Self::Blad> {
         Python::attach(|py| {
             let so = py.import("jarvo.sesje_omp")?;
-            let subprocess = so.getattr("subprocess").or_else(|_| py.import("subprocess"))?;
+            let subprocess = match so.getattr("subprocess") {
+                Ok(v) => v,
+                Err(_) => py.import("subprocess")?.into_any(),
+            };
             let kwargs = PyDict::new(py);
             kwargs.set_item("capture_output", true)?;
             kwargs.set_item("text", true)?;
@@ -560,7 +563,7 @@ impl Swiat for PySwiat {
                 }
                 kwargs.set_item("env", env)?;
             }
-            let lista = PyList::new(py, argv)?;
+            let lista = PyList::new(py, argv.iter().map(String::as_str))?;
             let r = subprocess.getattr("run")?.call((lista,), Some(&kwargs))?;
             let kod = r.getattr("returncode")?.extract::<i32>()?;
             let stdout = match r.getattr("stdout")? {
@@ -584,7 +587,10 @@ impl Swiat for PySwiat {
     ) -> Result<Self::Obiekt, Self::Blad> {
         Python::attach(|py| {
             let so = py.import("jarvo.sesje_omp")?;
-            let subprocess = so.getattr("subprocess").or_else(|_| py.import("subprocess"))?;
+            let subprocess = match so.getattr("subprocess") {
+                Ok(v) => v,
+                Err(_) => py.import("subprocess")?.into_any(),
+            };
             let os = py.import("os")?;
             let env = os.getattr("environ")?.call_method0("copy")?;
             let d = env.cast::<PyDict>()?;
@@ -594,7 +600,7 @@ impl Swiat for PySwiat {
             let kwargs = PyDict::new(py);
             kwargs.set_item("cwd", sciezka_py(py, cwd)?)?;
             kwargs.set_item("env", env)?;
-            let lista = PyList::new(py, argv)?;
+            let lista = PyList::new(py, argv.iter().map(String::as_str))?;
             let proc = subprocess.getattr("Popen")?.call((lista,), Some(&kwargs))?;
             Ok(proc.unbind())
         })
@@ -621,14 +627,17 @@ impl Swiat for PySwiat {
     fn uruchom_skrzynke_tlo(&self, argv: &[String], cwd: &Path) -> Result<(), Self::Blad> {
         Python::attach(|py| {
             let so = py.import("jarvo.sesje_omp")?;
-            let subprocess = so.getattr("subprocess").or_else(|_| py.import("subprocess"))?;
+            let subprocess = match so.getattr("subprocess") {
+                Ok(v) => v,
+                Err(_) => py.import("subprocess")?.into_any(),
+            };
             let kwargs = PyDict::new(py);
             kwargs.set_item("cwd", sciezka_py(py, cwd)?)?;
             kwargs.set_item("stdin", subprocess.getattr("DEVNULL")?)?;
             kwargs.set_item("stdout", subprocess.getattr("DEVNULL")?)?;
             kwargs.set_item("stderr", subprocess.getattr("DEVNULL")?)?;
             kwargs.set_item("start_new_session", true)?;
-            let lista = PyList::new(py, argv)?;
+            let lista = PyList::new(py, argv.iter().map(String::as_str))?;
             subprocess.getattr("Popen")?.call((lista,), Some(&kwargs))?;
             Ok(())
         })
@@ -741,14 +750,11 @@ impl Swiat for PySwiat {
                 powody_d.set_item(pid, powod)?;
             }
             globals.set_item("powody", powody_d)?;
-            let lambda = py.eval(
-                c"lambda pid, sig: rdzen.sygnal(w, pid, sig, 'sesje_omp.straz', powody[pid])",
-                Some(&globals),
-                Some(&globals),
-            )?;
+            let kod = "lambda pid, sig: rdzen.sygnal(w, pid, sig, 'sesje_omp.straz', powody[pid])";
+            let lambda = py.import("builtins")?.getattr("eval")?.call1((kod, &globals))?;
             let kwargs = PyDict::new(py);
             kwargs.set_item("wyslij", lambda)?;
-            let pidy_list = PyList::new(py, pidy)?;
+            let pidy_list = PyList::new(py, pidy.iter().copied())?;
             let wynik = straz.getattr("zamknij")?.call((pidy_list,), Some(&kwargs))?;
             Ok(wynik.extract::<Vec<i64>>()?)
         })
@@ -768,14 +774,11 @@ impl Swiat for PySwiat {
                 mapa.set_item(pid, w.bind(py))?;
             }
             globals.set_item("wpisy_pidu", mapa)?;
-            let lambda = py.eval(
-                c"lambda pid, sig: rdzen.sygnal(wpisy_pidu[pid], pid, sig, 'sesje_omp.przed_restartem', 'jarvo przed-restartem: każdy omp zamknięty przed restartem serwera') if pid in wpisy_pidu else os.kill(pid, sig)",
-                Some(&globals),
-                Some(&globals),
-            )?;
+            let kod = "lambda pid, sig: rdzen.sygnal(wpisy_pidu[pid], pid, sig, 'sesje_omp.przed_restartem', 'jarvo przed-restartem: każdy omp zamknięty przed restartem serwera') if pid in wpisy_pidu else os.kill(pid, sig)";
+            let lambda = py.import("builtins")?.getattr("eval")?.call1((kod, &globals))?;
             let kwargs = PyDict::new(py);
             kwargs.set_item("wyslij", lambda)?;
-            let pidy_list = PyList::new(py, pidy)?;
+            let pidy_list = PyList::new(py, pidy.iter().copied())?;
             let wynik = straz
                 .getattr("zamknij")?
                 .call((pidy_list,), Some(&kwargs))?;
@@ -787,7 +790,10 @@ impl Swiat for PySwiat {
     fn teraz(&self) -> f64 {
         Python::attach(|py| {
             let so = py.import("jarvo.sesje_omp")?;
-            let time = so.getattr("time").or_else(|_| py.import("time"))?;
+            let time = match so.getattr("time") {
+                Ok(v) => v,
+                Err(_) => py.import("time")?.into_any(),
+            };
             time.call_method0("time")
                 .and_then(|v| v.extract::<f64>())
                 .unwrap_or(0.0)
@@ -797,7 +803,10 @@ impl Swiat for PySwiat {
     fn monotonic(&self) -> f64 {
         Python::attach(|py| {
             let so = py.import("jarvo.sesje_omp")?;
-            let time = so.getattr("time").or_else(|_| py.import("time"))?;
+            let time = match so.getattr("time") {
+                Ok(v) => v,
+                Err(_) => py.import("time")?.into_any(),
+            };
             time.call_method0("monotonic")
                 .and_then(|v| v.extract::<f64>())
                 .unwrap_or(0.0)
@@ -1667,16 +1676,18 @@ fn z_przerwaniem<T>(
     f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, Blad>,
 ) -> PyResult<T> {
     let mut blad_py: Option<PyErr> = None;
-    let mut przerwanie = || -> io::Result<()> {
-        match py.check_signals() {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                blad_py = Some(e);
-                Err(io::Error::from(io::ErrorKind::Interrupted))
+    let wynik = {
+        let mut przerwanie = || -> io::Result<()> {
+            match py.check_signals() {
+                Ok(()) => Ok(()),
+                Err(e) => {
+                    blad_py = Some(e);
+                    Err(io::Error::from(io::ErrorKind::Interrupted))
+                }
             }
-        }
+        };
+        f(&mut przerwanie)
     };
-    let wynik = f(&mut przerwanie);
     match wynik {
         Ok(v) => Ok(v),
         Err(e) => match blad_py.take() {
@@ -1793,13 +1804,6 @@ fn w_obj(obj: &Bound<'_, PyAny>) -> Py<PyAny> {
     obj.clone().unbind()
 }
 
-fn wartosc_z_obiektu(obj: Option<&Bound<'_, PyAny>>) -> PyResult<Value> {
-    match obj {
-        Some(o) if !o.is_none() => wartosc_py(o),
-        _ => Ok(Value::Null),
-    }
-}
-
 fn sciezka_opcjonalna(obj: Option<&Bound<'_, PyAny>>) -> PyResult<Option<PathBuf>> {
     match obj {
         Some(o) if !o.is_none() => Ok(Some(sciezka_z(o)?)),
@@ -1821,10 +1825,6 @@ fn py_lista<'py>(py: Python<'py>, lista: &[String]) -> PyResult<Bound<'py, PyLis
 
 fn py_para<'py>(py: Python<'py>, a: &str, b: &str) -> PyResult<Bound<'py, PyAny>> {
     Ok((a, b).into_pyobject(py)?.into_any())
-}
-
-fn py_wartosc<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
-    z_json(py, v)
 }
 
 #[pyfunction]

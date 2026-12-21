@@ -106,6 +106,16 @@ pub enum Arg<O> {
     Sciezka(PathBuf),
 }
 
+impl<O> std::fmt::Debug for Arg<O> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Arg::Value(_) => f.write_str("Arg::Value"),
+            Arg::Obiekt(_) => f.write_str("Arg::Obiekt"),
+            Arg::Sciezka(p) => f.debug_tuple("Arg::Sciezka").field(p).finish(),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct WynikPolecenia {
     pub kod: i32,
@@ -391,13 +401,14 @@ fn _tekst(m: &Value) -> String {
     let mut wynik = String::new();
     if let Some(Value::Array(contents)) = get(m, "content") {
         for c in contents {
-            if c.as_object().is_some() && get(c, "type").and_then(Value::as_str) == Some("text") {
-                if let Some(t) = get(c, "text") {
-                    if let Value::String(s) = t {
-                        wynik.push_str(s);
-                    } else if !t.is_null() {
-                        wynik.push_str(&tekst_pythona(t));
-                    }
+            if c.as_object().is_some()
+                && get(c, "type").and_then(Value::as_str) == Some("text")
+                && let Some(t) = get(c, "text")
+            {
+                if let Value::String(s) = t {
+                    wynik.push_str(s);
+                } else if !t.is_null() {
+                    wynik.push_str(&tekst_pythona(t));
                 }
             }
         }
@@ -1324,12 +1335,11 @@ fn dokoncz_stop_core<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<(), W::Blad> {
             zmiany.insert("wznow_tura".into(), Value::Null);
         }
     }
-    if let Some(limit) = get(&stan, "limit").filter(|v| prawdziwa(v)) {
-        if let Some(t) = get(limit, "tura") {
-            if tekst_pythona(t) == ident {
-                zmiany.insert("limit".into(), Value::Null);
-            }
-        }
+    if let Some(limit) = get(&stan, "limit").filter(|v| prawdziwa(v))
+        && let Some(t) = get(limit, "tura")
+        && tekst_pythona(t) == ident
+    {
+        zmiany.insert("limit".into(), Value::Null);
     }
     if !zmiany.is_empty() {
         rdzen_zapisz_stan(s, w, Value::Object(zmiany))?;
@@ -1527,14 +1537,12 @@ fn na_start_potrzebny_core<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<bool, W::Bl
     }
     let plik = w_skrzynka(s, w)?.join(PLIK_NA_START);
     let mut ostatni = 0.0f64;
-    if let Ok(dane) = fs::read(&plik) {
-        if let Ok(tekst) = String::from_utf8(dane) {
-            if let Ok(v) = serde_json::from_str::<Value>(&tekst) {
-                if let Some(czas) = get(&v, "czas").filter(|x| prawdziwa(x)) {
-                    ostatni = val_f64(czas);
-                }
-            }
-        }
+    if let Ok(dane) = fs::read(&plik)
+        && let Ok(tekst) = String::from_utf8(dane)
+        && let Ok(v) = serde_json::from_str::<Value>(&tekst)
+        && let Some(czas) = get(&v, "czas").filter(|x| prawdziwa(x))
+    {
+        ostatni = val_f64(czas);
     }
     let licznik = rdzen_licznik(s, w)?;
     let kompresja = get(&licznik, "kompresja")
@@ -2110,6 +2118,12 @@ pub struct RpcRdzen<W: Swiat> {
     stderr_done: Arc<Mutex<Option<mpsc::Receiver<()>>>>,
 }
 
+impl<W: Swiat> std::fmt::Debug for RpcRdzen<W> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RpcRdzen").finish_non_exhaustive()
+    }
+}
+
 fn czytaj_stdout<R: Read>(reader: R, tx: mpsc::Sender<Value>) {
     let mut bufor = BufReader::new(reader);
     let mut linia = Vec::new();
@@ -2190,12 +2204,12 @@ fn czytaj_stderr<R: Read>(reader: R, deque: Arc<Mutex<VecDeque<String>>>, done: 
 }
 
 fn ramka_stdin(stdin: &mut Option<ChildStdin>, d: &Value) {
-    if let Some(plik) = stdin.as_mut() {
-        if let Ok(tekst) = serde_json::to_string(d) {
-            let _ = plik.write_all(tekst.as_bytes());
-            let _ = plik.write_all(b"\n");
-            let _ = plik.flush();
-        }
+    if let Some(plik) = stdin.as_mut()
+        && let Ok(tekst) = serde_json::to_string(d)
+    {
+        let _ = plik.write_all(tekst.as_bytes());
+        let _ = plik.write_all(b"\n");
+        let _ = plik.flush();
     }
 }
 
@@ -2388,10 +2402,10 @@ impl<W: Swiat> RpcRdzen<W> {
             let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             inner.pid
         };
-        if let Some(pid) = pid {
-            if self.zywy() {
-                rdzen_sygnal(sw, &self.w, Value::from(pid), sig, kto, dlaczego, false)?;
-            }
+        if let Some(pid) = pid
+            && self.zywy()
+        {
+            rdzen_sygnal(sw, &self.w, Value::from(pid), sig, kto, dlaczego, false)?;
         }
         Ok(())
     }
@@ -2469,7 +2483,7 @@ impl<W: Swiat> RpcRdzen<W> {
 }
 
 /// Zablokowane pliki wiadomości (ExitStack dopisków i tury).
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct Blokady {
     pliki: Vec<File>,
 }
@@ -2625,6 +2639,12 @@ pub struct Dopisek {
     pub stan: String,
 }
 
+impl<W: Swiat> std::fmt::Debug for TuraStan<W> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TuraStan").finish_non_exhaustive()
+    }
+}
+
 pub struct TuraStan<W: Swiat> {
     pub s: W::Obiekt,
     pub w: W::Obiekt,
@@ -2672,6 +2692,12 @@ pub struct TuraRdzen<W: Swiat> {
     pub stan: Mutex<TuraStan<W>>,
 }
 
+impl<W: Swiat> std::fmt::Debug for TuraRdzen<W> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TuraRdzen").finish_non_exhaustive()
+    }
+}
+
 fn rpc_wyslij<W: Swiat>(sw: &W, rpc: &W::Obiekt, typ: &str, pola: Value) -> Result<String, W::Blad> {
     let v = sw.wywolaj_metode(rpc, "wyslij", vec![arg_s(typ)], Some(pola))?;
     Ok(tekst_pythona(&v))
@@ -2703,10 +2729,10 @@ fn tura_zapisz_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, mut z: Value) -> R
     if typ != "delta" && typ != "mysl_d" {
         wypchnij_locked(sw, st)?;
     }
-    if typ == "narzedzie" || typ == "narzedzie_koniec" || typ == "mysl" {
-        if let Value::Object(m) = &mut z {
-            m.insert("t".into(), Value::from(python_round(sw.teraz(), 3)));
-        }
+    if (typ == "narzedzie" || typ == "narzedzie_koniec" || typ == "mysl")
+        && let Value::Object(m) = &mut z
+    {
+        m.insert("t".into(), Value::from(python_round(sw.teraz(), 3)));
     }
     let linia =
         serde_json::to_string(&z).map_err(|e| W::Blad::from(Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string())))?;
@@ -2799,24 +2825,25 @@ fn domknij_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>) -> Result<(), W::Blad>
         .filter(|d| d.stan == "wyslany")
         .map(|d| d.nazwa.clone())
         .collect();
-    if !wyslane.is_empty() && st.zatrzymana.is_none() {
-        if let Some(rpc) = sw.atrybut_obiekt(&st.s, "rpc")? {
-            for n in wyslane {
-                let tekst = st
-                    .dopiski
-                    .iter()
-                    .find(|d| d.nazwa == n)
-                    .map(|d| d.tekst.clone())
-                    .unwrap_or_default();
-                let kwargs = obj(vec![
-                    ("message", Value::String(tekst)),
-                    ("queue", Value::String("steering".into())),
-                ]);
-                let id = rpc_wyslij(sw, &rpc, "remove_queued_message", kwargs)?;
-                st.usuwane.push((id, n));
-            }
-            return Ok(());
+    if !wyslane.is_empty()
+        && st.zatrzymana.is_none()
+        && let Some(rpc) = sw.atrybut_obiekt(&st.s, "rpc")?
+    {
+        for n in wyslane {
+            let tekst = st
+                .dopiski
+                .iter()
+                .find(|d| d.nazwa == n)
+                .map(|d| d.tekst.clone())
+                .unwrap_or_default();
+            let kwargs = obj(vec![
+                ("message", Value::String(tekst)),
+                ("queue", Value::String("steering".into())),
+            ]);
+            let id = rpc_wyslij(sw, &rpc, "remove_queued_message", kwargs)?;
+            st.usuwane.push((id, n));
         }
+        return Ok(());
     }
     for d in &mut st.dopiski {
         if d.stan != "wlaczony" {
@@ -2897,14 +2924,13 @@ fn pilnuj_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, ja: &W::Obiekt) -> Resu
     let Some(rpc) = sw.atrybut_obiekt(&st.s, "rpc")? else {
         return Ok(());
     };
-    if st.zatrzymana.is_none() {
-        if let Some(stop) = prosba_stop_core(sw, &st.w)? {
-            if get(&stop, "id").is_some_and(|v| tekst_pythona(v) == st.id) {
-                st.zatrzymana = Some(sw.monotonic());
-                let _ = rpc_wyslij(sw, &rpc, "abort_and_restore_queue", empty_obj())?;
-                log(sw, &st.w, &format!("tura {}: stop z panelu", st.id))?;
-            }
-        }
+    if st.zatrzymana.is_none()
+        && let Some(stop) = prosba_stop_core(sw, &st.w)?
+        && get(&stop, "id").is_some_and(|v| tekst_pythona(v) == st.id)
+    {
+        st.zatrzymana = Some(sw.monotonic());
+        let _ = rpc_wyslij(sw, &rpc, "abort_and_restore_queue", empty_obj())?;
+        log(sw, &st.w, &format!("tura {}: stop z panelu", st.id))?;
     }
     if let Some(zat) = st.zatrzymana {
         let minelo = sw.monotonic() - zat;
@@ -2971,24 +2997,26 @@ fn pilnuj_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, ja: &W::Obiekt) -> Resu
             &format!("tura {}: dopisek {} wysłany jako steer", st.id, nazwa),
         )?;
     }
-    if let Some(blok_startu) = st.po_kompresji.pop_front() {
-        if !blok_startu.is_empty() && otwarta && st.zatrzymana.is_none() {
-            rpc_wyslij(
-                sw,
-                &rpc,
-                "steer",
-                obj(vec![(
-                    "message",
-                    Value::String(format!("{PO_KOMPRESJI}\n\n{blok_startu}")),
-                )]),
-            )?;
-            na_start_zapisz_core(sw, &st.w)?;
-            log(
-                sw,
-                &st.w,
-                &format!("tura {}: blok startowy po kompresji wysłany jako steer", st.id),
-            )?;
-        }
+    if let Some(blok_startu) = st.po_kompresji.pop_front()
+        && !blok_startu.is_empty()
+        && otwarta
+        && st.zatrzymana.is_none()
+    {
+        rpc_wyslij(
+            sw,
+            &rpc,
+            "steer",
+            obj(vec![(
+                "message",
+                Value::String(format!("{PO_KOMPRESJI}\n\n{blok_startu}")),
+            )]),
+        )?;
+        na_start_zapisz_core(sw, &st.w)?;
+        log(
+            sw,
+            &st.w,
+            &format!("tura {}: blok startowy po kompresji wysłany jako steer", st.id),
+        )?;
     }
     Ok(())
 }
@@ -3500,6 +3528,12 @@ pub struct Komenda {
     pub przed: Option<Value>,
 }
 
+impl<W: Swiat> std::fmt::Debug for SesjaStan<W> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SesjaStan").finish_non_exhaustive()
+    }
+}
+
 pub struct SesjaStan<W: Swiat> {
     pub rpc: Option<W::Obiekt>,
     pub tura: Option<W::Obiekt>,
@@ -3520,6 +3554,12 @@ pub struct SesjaStan<W: Swiat> {
 pub struct SesjaRdzen<W: Swiat> {
     pub w: W::Obiekt,
     pub stan: Mutex<SesjaStan<W>>,
+}
+
+impl<W: Swiat> std::fmt::Debug for SesjaRdzen<W> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SesjaRdzen").finish_non_exhaustive()
+    }
 }
 
 impl<W: Swiat> SesjaRdzen<W> {
@@ -3667,12 +3707,12 @@ impl<W: Swiat> SesjaRdzen<W> {
             Some(Value::Null) | None => None,
             Some(v) => Some(prawdziwa(&v)),
         };
-        if let Some(f) = fast {
-            if Some(f) != rpc_fast {
-                rpc_wyslij(sw, &rpc, "set_fast_mode", obj(vec![("enabled", Value::Bool(f))]))?;
-                sw.ustaw_atrybut(&rpc, "fast", arg_v(Value::Bool(f)))?;
-                zmiana = true;
-            }
+        if let Some(f) = fast
+            && Some(f) != rpc_fast
+        {
+            rpc_wyslij(sw, &rpc, "set_fast_mode", obj(vec![("enabled", Value::Bool(f))]))?;
+            sw.ustaw_atrybut(&rpc, "fast", arg_v(Value::Bool(f)))?;
+            zmiana = true;
         }
         if zmiana {
             let mysl_txt = if mysl.is_empty() {
@@ -3828,10 +3868,10 @@ impl<W: Swiat> SesjaRdzen<W> {
                 let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
                 st.statystyki = None;
                 drop(st);
-                if truthy_opt(get(&e, "success")) {
-                    if let Some(dane) = get(&e, "data").filter(|v| v.is_object()) {
-                        self.zapisz_licznik(sw, dane)?;
-                    }
+                if truthy_opt(get(&e, "success"))
+                    && let Some(dane) = get(&e, "data").filter(|v| v.is_object())
+                {
+                    self.zapisz_licznik(sw, dane)?;
                 }
             } else if id_e.is_some() && id_e == stan_id {
                 let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
@@ -3920,10 +3960,10 @@ impl<W: Swiat> SesjaRdzen<W> {
                 sw.uruchom_w_tle_po_kompresji(&t)?;
             }
         }
-        if typ != "koniec_procesu" {
-            if let Some(t) = self.tura_klon() {
-                sw.wywolaj_metode(&t, "zdarzenie", vec![arg_v(e)], None)?;
-            }
+        if typ != "koniec_procesu"
+            && let Some(t) = self.tura_klon()
+        {
+            sw.wywolaj_metode(&t, "zdarzenie", vec![arg_v(e)], None)?;
         }
         Ok(())
     }
@@ -4176,10 +4216,10 @@ fn partia_z_wartosci(v: &Value) -> Vec<(PathBuf, Value)> {
     let mut wynik = Vec::new();
     if let Value::Array(lista) = v {
         for x in lista {
-            if let Value::Array(para) = x {
-                if para.len() >= 2 {
-                    wynik.push((val_path(&para[0]), para[1].clone()));
-                }
+            if let Value::Array(para) = x
+                && para.len() >= 2
+            {
+                wynik.push((val_path(&para[0]), para[1].clone()));
             }
         }
     }
@@ -4642,31 +4682,32 @@ impl<W: Swiat> SesjaRdzen<W> {
     pub fn wznow_po_ostrzezeniu(&self, sw: &W) -> Result<(), W::Blad> {
         let stan = rdzen_czytaj_stan(sw, &self.w)?;
         let o = get(&stan, "wznow_o").cloned();
-        if let Some(o) = o {
-            if _liczba_czas(&o).is_some() && sw.teraz() >= val_f64(&o) {
-                let model_w = model_tury_core(sw, &self.w)?;
-                let model = if model_w.is_empty() {
-                    self.model_stanu()
-                } else {
-                    model_w
-                };
-                let teraz = sw.teraz();
-                if let Some(reset) = reset_limitu_core(sw, &self.w, &model, teraz)?.filter(|r| *r != 0.0) {
-                    rdzen_zapisz_stan(
-                        sw,
-                        &self.w,
-                        obj(vec![("wznow_o", Value::from(reset + limit_zapas_s(sw)))]),
-                    )?;
-                    return Ok(());
-                }
-                self.wiadomosc_wznowienia(sw, None)?;
+        if let Some(o) = o
+            && _liczba_czas(&o).is_some()
+            && sw.teraz() >= val_f64(&o)
+        {
+            let model_w = model_tury_core(sw, &self.w)?;
+            let model = if model_w.is_empty() {
+                self.model_stanu()
+            } else {
+                model_w
+            };
+            let teraz = sw.teraz();
+            if let Some(reset) = reset_limitu_core(sw, &self.w, &model, teraz)?.filter(|r| *r != 0.0) {
                 rdzen_zapisz_stan(
                     sw,
                     &self.w,
-                    obj(vec![("wznow_o", Value::Null), ("wznow_tura", Value::Null)]),
+                    obj(vec![("wznow_o", Value::from(reset + limit_zapas_s(sw)))]),
                 )?;
-                log(sw, &self.w, "próba wznowienia po ostrzeżeniu o limicie")?;
+                return Ok(());
             }
+            self.wiadomosc_wznowienia(sw, None)?;
+            rdzen_zapisz_stan(
+                sw,
+                &self.w,
+                obj(vec![("wznow_o", Value::Null), ("wznow_tura", Value::Null)]),
+            )?;
+            log(sw, &self.w, "próba wznowienia po ostrzeżeniu o limicie")?;
         }
         Ok(())
     }
@@ -4929,11 +4970,9 @@ impl<W: Swiat> SesjaRdzen<W> {
             .atrybut_opcjonalny(t, "limit_do")?
             .filter(|v| prawdziwa(v))
             .map(|v| val_f64(&v));
-        if let Some(_) = limit_do.filter(|v| *v != 0.0) {
-            if !zatrzymana {
-                self.na_limicie(sw, t, &wszystkie, sekundy)?;
-                return Ok(());
-            }
+        if limit_do.is_some_and(|v| v != 0.0) && !zatrzymana {
+            self.na_limicie(sw, t, &wszystkie, sekundy)?;
+            return Ok(());
         }
         if wszystkie.is_empty() {
             log(
@@ -5615,22 +5654,22 @@ pub fn straz<W: Swiat>(sw: &W, w: &W::Obiekt, sieroty: bool, wypisz: bool) -> Re
         ),
         ("koniec", Value::Null),
     ]);
-    if let Some(plik) = plik {
-        if zostaly.is_empty() {
-            let k = straz_napraw(sw, &plik)?;
-            if let Value::Object(m) = &mut wynik {
-                m.insert("koniec".into(), k.clone());
-            }
-            if truthy_opt(get(&k, "naprawiono")) {
-                let tekst = format!(
-                    "koniec sesji wskazywał starszy punkt ({}): wraca do punktu z {}",
-                    str_or(get(&k, "powod"), "?"),
-                    str_or(get(&k, "czas"), "?")
-                );
-                log(sw, w, &tekst)?;
-                if wypisz {
-                    sw.pisz_bledy_linie(&format!("{nazwa}: {tekst}"))?;
-                }
+    if let Some(plik) = plik
+        && zostaly.is_empty()
+    {
+        let k = straz_napraw(sw, &plik)?;
+        if let Value::Object(m) = &mut wynik {
+            m.insert("koniec".into(), k.clone());
+        }
+        if truthy_opt(get(&k, "naprawiono")) {
+            let tekst = format!(
+                "koniec sesji wskazywał starszy punkt ({}): wraca do punktu z {}",
+                str_or(get(&k, "powod"), "?"),
+                str_or(get(&k, "czas"), "?")
+            );
+            log(sw, w, &tekst)?;
+            if wypisz {
+                sw.pisz_bledy_linie(&format!("{nazwa}: {tekst}"))?;
             }
         }
     }
@@ -5842,14 +5881,13 @@ fn zajeta_core<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<i32, W::Blad> {
             if !nazwa.to_string_lossy().ends_with(".jsonl") {
                 continue;
             }
-            if let Ok(meta) = fs::metadata(e.path()) {
-                if let Ok(modified) = meta.modified() {
-                    if let Ok(d) = modified.duration_since(UNIX_EPOCH) {
-                        let t = d.as_secs_f64();
-                        if najnowszy.is_none_or(|x| t > x) {
-                            najnowszy = Some(t);
-                        }
-                    }
+            if let Ok(meta) = fs::metadata(e.path())
+                && let Ok(modified) = meta.modified()
+                && let Ok(d) = modified.duration_since(UNIX_EPOCH)
+            {
+                let t = d.as_secs_f64();
+                if najnowszy.is_none_or(|x| t > x) {
+                    najnowszy = Some(t);
                 }
             }
         }
@@ -6270,10 +6308,10 @@ pub fn polecenie_wiedzy<W: Swiat>(sw: &W, w: &W::Obiekt, reszta: &[String]) -> R
         let dane: Value = serde_json::from_str(&tekst)
             .map_err(|e| W::Blad::from(Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string())))?;
         let mut r = call_mozg(sw, "ocena", vec![arg_o(&cfg), arg_v(dane)], None)?;
-        if !reszta.iter().any(|x| x == "--szczegoly") {
-            if let Value::Object(mapa) = &mut r {
-                mapa.remove("pytania");
-            }
+        if !reszta.iter().any(|x| x == "--szczegoly")
+            && let Value::Object(mapa) = &mut r
+        {
+            mapa.remove("pytania");
         }
         sw.pisz_linie(&serde_json::to_string_pretty(&r).unwrap_or_else(|_| "{}".into()))?;
     } else if co == "indeksuj" {
@@ -6363,20 +6401,19 @@ pub fn polecenie_sesja<W: Swiat>(
     reszta: &[String],
 ) -> Result<i32, W::Blad> {
     let akcja = akcja.filter(|a| !a.is_empty()).unwrap_or("stan");
-    let wpisy: Vec<W::Obiekt>;
-    if (akcja == "straz" || akcja == "napraw") && strip_py(klucz).to_lowercase() == "wszystkie" {
-        let all = sw.wpisy_obiekty(&u.dane)?;
-        wpisy = all
-            .into_iter()
-            .map(|(_, w)| w)
-            .filter(|w| w_blad(sw, w).map(|b| b.is_empty()).unwrap_or(false))
-            .collect();
-    } else {
-        let Some(w) = wpis(sw, u, klucz)? else {
-            return Ok(2);
+    let wpisy: Vec<W::Obiekt> =
+        if (akcja == "straz" || akcja == "napraw") && strip_py(klucz).to_lowercase() == "wszystkie" {
+            let all = sw.wpisy_obiekty(&u.dane)?;
+            all.into_iter()
+                .map(|(_, w)| w)
+                .filter(|w| w_blad(sw, w).map(|b| b.is_empty()).unwrap_or(false))
+                .collect()
+        } else {
+            let Some(w) = wpis(sw, u, klucz)? else {
+                return Ok(2);
+            };
+            vec![w]
         };
-        wpisy = vec![w];
-    }
     if akcja == "straz" {
         let mut lista = Vec::new();
         for w in &wpisy {

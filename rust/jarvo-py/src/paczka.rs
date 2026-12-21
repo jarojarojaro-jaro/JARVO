@@ -347,6 +347,7 @@ fn powrot(w: &Bound<'_, PyAny>) -> PyResult<String> {
 /// Tura obcego silnika jako wpisy osi w obce.jsonl: wiadomości właściciela, kroki z pliku tury, teksty oddane
 /// i odpowiedź. Zwraca liczbę wpisów.
 #[pyfunction]
+#[allow(clippy::too_many_arguments)]
 #[pyo3(signature = (plik, tura, silnik, model, wiadomosci, plik_tury, oddane=pusta_krotka(), odpowiedz="", kotwica=0, wynik=""))]
 fn zapisz_ture(
     py: Python<'_>,
