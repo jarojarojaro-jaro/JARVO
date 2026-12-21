@@ -6,8 +6,10 @@ import asyncio
 import http.server
 import importlib.util
 import json
+import os
 import sqlite3
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -671,18 +673,19 @@ def test_pomiar_promptu_lekkiego_ponizej_2000_tokenow(tmp_path, monkeypatch):
     assert "AGENTS.md" not in calosc
 
 
-def test_lekki_profil_env_chroni_acl_na_windows(tmp_path, monkeypatch):
-    """Regresja E (Windows): plik `profiles/jarvo-lekki/.env` dostaje ochronę `przenosne.chron` również na Windows."""
-    from jarvo import lekki_profil, przenosne
-    katalog = tmp_path / "jarvo-lekki"
-    katalog.mkdir(parents=True, exist_ok=True)
-    plik = katalog / ".env"
-    chronione: list[tuple[str, bool | None]] = []
-    monkeypatch.setattr(przenosne, "zapisz_atomowo", lambda p, t, **_k: None)
-    monkeypatch.setattr(przenosne, "chron", lambda p, katalog=None: chronione.append((str(p), katalog)))
-    monkeypatch.setattr(lekki_profil.os, "name", "nt")
-    lekki_profil._zapisz_jesli_inny(plik, "API_SERVER_KEY=abc\n", tryb=0o600)
-    assert chronione == [(str(plik), False)]
+def test_lekki_profil_env_chroni_acl_na_windows(tmp_path):
+    """Plik profilu ma być chroniony po rzeczywistym zapisie, również na Windows."""
+    from jarvo import lekki_profil
+    u = _uklad(tmp_path)
+    lekki_profil.zapewnij(u, d_local_ai={"wlaczony": True, "adres": "http://127.0.0.1:8080/v1"}, lista={})
+    plik = lekki_profil.katalog(u) / ".env"
+    assert plik.is_file()
+    if os.name == "nt":
+        acl = subprocess.run(["icacls", str(plik)], check=True, capture_output=True, text=True,
+                             encoding="utf-8", errors="replace").stdout
+        assert os.environ["USERNAME"].lower() in acl.lower() and "Everyone" not in acl and "(I)" not in acl
+    else:
+        assert plik.stat().st_mode & 0o777 == 0o600
 
 
 def test_tryb_dla_rozpoznaje_custom_local_ai_i_czysci_cache_po_samonaprawie(tmp_path):
