@@ -7,13 +7,15 @@ use std::path::{Path, PathBuf};
 use jarvo_rdzen::Blad;
 use jarvo_rdzen::android as rdzen;
 use jarvo_rdzen::sciezki::Uklad;
-use pyo3::exceptions::{PyAttributeError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyTypeError, PyValueError};
+use pyo3::exceptions::{PyAttributeError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple};
-use serde_json::{Map, Number, Value};
+use pyo3::types::{PyDict, PyList, PyTuple};
+use serde_json::Value;
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, wyjatek, z_json};
+use crate::wspolne::{
+    BladWywolania, przerwanie_py, py_wynik, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json,
+};
 
 pub const OPIS: &str = "Telefon testowy Twórcy aplikacji: `jarvo android status|on|off|ekran` (docs/NATYWNIE.md: \
                         N12, U04, U05, E13, F08); logika w jarvo-rdzen (rust/jarvo-rdzen/src/android.rs).";
@@ -24,187 +26,22 @@ impl From<PyErr> for BladWywolania {
     }
 }
 
-struct Sygnaly {
-    blad: Option<PyErr>,
-}
-
-impl Sygnaly {
-    fn nowe() -> Self {
-        Sygnaly { blad: None }
-    }
-
-    fn sprawdz(&mut self, py: Python<'_>) -> io::Result<()> {
-        match py.check_signals() {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                self.blad = Some(e);
-                Err(io::Error::from(io::ErrorKind::Interrupted))
-            }
-        }
-    }
-}
-
-fn z_sygnalami<T>(py: Python<'_>, wynik: Result<T, Blad>, sygnaly: &mut Sygnaly) -> PyResult<T> {
+fn z_wynikiem<T>(wynik: Result<T, BladWywolania>, przerwanie: Option<PyErr>) -> PyResult<T> {
     match wynik {
         Ok(v) => Ok(v),
-        Err(b) => {
-            if let Some(e) = sygnaly.blad.take() {
-                return Err(e);
-            }
-            Err(wyjatek(py, b))
-        }
+        Err(BladWywolania(e)) => Err(przerwanie.unwrap_or(e)),
     }
 }
 
-fn z_wynikiem<T>(wynik: Result<T, BladWywolania>, sygnaly: &mut Sygnaly) -> PyResult<T> {
+fn z_bledem<T>(py: Python<'_>, wynik: Result<T, Blad>, przerwanie: Option<PyErr>) -> PyResult<T> {
     match wynik {
         Ok(v) => Ok(v),
-        Err(BladWywolania(e)) => {
-            if let Some(syg) = sygnaly.blad.take() {
-                return Err(syg);
-            }
-            Err(e)
-        }
-    }
-}
-
-fn klucz_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
-    if let Ok(s) = obj.cast::<PyString>() {
-        Ok(s.to_string_lossy().into_owned())
-    } else {
-        Ok(obj.str()?.to_string_lossy().into_owned())
+        Err(b) => Err(przerwanie.unwrap_or_else(|| wyjatek(py, b))),
     }
 }
 
 fn tekst_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(obj.str()?.to_string_lossy().into_owned())
-}
-
-fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    if obj.cast::<PyBool>().is_ok() {
-        return Ok(Value::Bool(obj.extract::<bool>()?));
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(s.to_string_lossy().into_owned()));
-    }
-    if let Ok(d) = obj.cast::<PyDict>() {
-        let mut mapa = Map::new();
-        for (k, v) in d.iter() {
-            mapa.insert(klucz_py(&k)?, wartosc_py(&v)?);
-        }
-        return Ok(Value::Object(mapa));
-    }
-    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
-        let mut lista = Vec::new();
-        for x in obj.try_iter()? {
-            lista.push(wartosc_py(&x?)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::Number(i.into()));
-    }
-    if let Ok(u) = obj.extract::<u64>() {
-        return Ok(Value::Number(u.into()));
-    }
-    if let Ok(f) = obj.extract::<f64>() {
-        return Ok(Number::from_f64(f).map_or(Value::Null, Value::Number));
-    }
-    let nazwa = obj.get_type().name()?.to_string_lossy().into_owned();
-    Err(PyTypeError::new_err(format!(
-        "Object of type {nazwa} is not JSON serializable"
-    )))
-}
-
-fn klucz_json_z_py(obj: &Bound<'_, PyAny>) -> PyResult<rdzen::KluczJson> {
-    if obj.is_none() {
-        return Ok(rdzen::KluczJson::Null);
-    }
-    if obj.cast::<PyBool>().is_ok() {
-        return Ok(rdzen::KluczJson::Logiczna(obj.extract::<bool>()?));
-    }
-    if obj.is_instance_of::<PyInt>() {
-        return Ok(rdzen::KluczJson::Calkowita(obj.str()?.to_string_lossy().into_owned()));
-    }
-    if obj.is_instance_of::<PyFloat>() {
-        return Ok(rdzen::KluczJson::Zmiennoprzecinkowa(obj.extract::<f64>()?));
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(rdzen::KluczJson::Napis(s.to_string_lossy().into_owned()));
-    }
-    let nazwa = obj.get_type().name()?.to_string_lossy().into_owned();
-    Err(PyTypeError::new_err(format!(
-        "keys must be str, int, float, bool or None, not {nazwa}"
-    )))
-}
-
-fn json_z_py(obj: &Bound<'_, PyAny>) -> PyResult<rdzen::Json> {
-    if obj.is_none() {
-        return Ok(rdzen::Json::Null);
-    }
-    if obj.cast::<PyBool>().is_ok() {
-        return Ok(rdzen::Json::Logiczna(obj.extract::<bool>()?));
-    }
-    if obj.is_instance_of::<PyInt>() {
-        return Ok(rdzen::Json::Calkowita(obj.str()?.to_string_lossy().into_owned()));
-    }
-    if obj.is_instance_of::<PyFloat>() {
-        return Ok(rdzen::Json::Zmiennoprzecinkowa(obj.extract::<f64>()?));
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(rdzen::Json::Napis(s.to_string_lossy().into_owned()));
-    }
-    if let Ok(d) = obj.cast::<PyDict>() {
-        let mut wpisy = Vec::new();
-        for (k, v) in d.iter() {
-            wpisy.push((klucz_json_z_py(&k)?, json_z_py(&v)?));
-        }
-        return Ok(rdzen::Json::Slownik(wpisy));
-    }
-    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
-        let mut lista = Vec::new();
-        for x in obj.try_iter()? {
-            lista.push(json_z_py(&x?)?);
-        }
-        return Ok(rdzen::Json::Lista(lista));
-    }
-    let nazwa = obj.get_type().name()?.to_string_lossy().into_owned();
-    Err(PyTypeError::new_err(format!(
-        "Object of type {nazwa} is not JSON serializable"
-    )))
-}
-
-fn json_do_py<'py>(py: Python<'py>, v: &rdzen::Json) -> PyResult<Bound<'py, PyAny>> {
-    Ok(match v {
-        rdzen::Json::Null => py.None().into_bound(py),
-        rdzen::Json::Logiczna(b) => PyBool::new(py, *b).to_owned().into_any(),
-        rdzen::Json::Calkowita(s) => {
-            if let Ok(i) = s.parse::<i64>() {
-                i.into_pyobject(py)?.into_any()
-            } else if let Ok(u) = s.parse::<u64>() {
-                u.into_pyobject(py)?.into_any()
-            } else {
-                py.import("builtins")?.getattr("int")?.call1((s.as_str(),))?
-            }
-        }
-        rdzen::Json::Zmiennoprzecinkowa(f) => f.into_pyobject(py)?.into_any(),
-        rdzen::Json::Napis(s) => PyString::new(py, s).into_any(),
-        rdzen::Json::Lista(lista) => PyList::new(
-            py,
-            lista.iter().map(|x| json_do_py(py, x)).collect::<PyResult<Vec<_>>>()?,
-        )?
-        .into_any(),
-        rdzen::Json::Slownik(wpisy) => {
-            let d = PyDict::new(py);
-            for (k, x) in wpisy {
-                d.set_item(k.napis(), json_do_py(py, x)?)?;
-            }
-            d.into_any()
-        }
-    })
 }
 
 fn pary_slownika(obj: &Bound<'_, PyAny>) -> PyResult<Vec<(String, String)>> {
@@ -216,7 +53,7 @@ fn pary_slownika(obj: &Bound<'_, PyAny>) -> PyResult<Vec<(String, String)>> {
     };
     let mut pary = Vec::new();
     for (k, v) in dict.iter() {
-        pary.push((klucz_py(&k)?, tekst_py(&v)?));
+        pary.push((tekst_py(&k)?, tekst_py(&v)?));
     }
     Ok(pary)
 }
@@ -563,7 +400,7 @@ impl<'py> rdzen::Sasiad for PySasiad<'py> {
             let para = para?;
             let k = para.get_item(0)?;
             let v = para.get_item(1)?;
-            pary.push((klucz_py(&k)?, tekst_py(&v)?));
+            pary.push((tekst_py(&k)?, tekst_py(&v)?));
         }
         Ok(pary)
     }
@@ -709,42 +546,7 @@ impl<'py> rdzen::Sasiad for PySasiad<'py> {
         czas: f64,
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<(i32, String), BladWywolania> {
-        let py = self.py;
-        let (f, podmieniona) = funkcja_modulu(py, "uruchom_adb")?;
-        if !podmieniona {
-            return rdzen::uruchom_adb(program, argv, env, czas, przerwanie).map_err(BladWywolania::from);
-        }
-        let argv_py = PyList::new(py, argv)?;
-        let env_py = slownik_z_par(py, env)?;
-        let w = f.call1((program, argv_py, env_py, czas))?;
-        Ok(w.extract::<(i32, String)>()?)
-    }
-
-    fn lista_urzadzen(
-        &mut self,
-        program: &str,
-        env: &[(String, String)],
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<(Vec<Value>, Option<String>), BladWywolania> {
-        let py = self.py;
-        let (f, podmieniona) = funkcja_modulu(py, "lista_urzadzen")?;
-        if !podmieniona {
-            return rdzen::lista_urzadzen(self, program, env, przerwanie);
-        }
-        let env_py = slownik_z_par(py, env)?;
-        let w = f.call1((program, env_py))?;
-        let lista_py = w.get_item(0)?;
-        let mut lista = Vec::new();
-        for x in lista_py.try_iter()? {
-            lista.push(wartosc_py(&x?)?);
-        }
-        let blad_py = w.get_item(1)?;
-        let blad = if blad_py.is_none() {
-            None
-        } else {
-            Some(tekst_py(&blad_py)?)
-        };
-        Ok((lista, blad))
+        rdzen::uruchom_adb(program, argv, env, czas, przerwanie).map_err(BladWywolania::from)
     }
 
     fn uruchom_okno(
@@ -854,15 +656,14 @@ fn _sha(py: Python<'_>, p: &Bound<'_, PyAny>) -> PyResult<String> {
 #[pyfunction]
 fn stan_androida<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_z(u)?;
-    let wartosc = rdzen::stan_androida_json(&u);
-    json_do_py(py, &wartosc)
+    z_json(py, &rdzen::stan_androida(&u))
 }
 
 #[pyfunction]
 fn zapisz_stan(py: Python<'_>, u: &Bound<'_, PyAny>, dane: &Bound<'_, PyAny>) -> PyResult<()> {
     let u = uklad_z(u)?;
-    let dane = json_z_py(dane)?;
-    py_wynik(py, rdzen::zapisz_stan_json(&u, &dane))
+    let dane = wartosc_py(dane)?;
+    py_wynik(py, rdzen::zapisz_stan(&u, &dane))
 }
 
 #[pyfunction]
@@ -996,12 +797,12 @@ fn uruchom_adb<'py>(
         argumenty.push(x?.extract::<String>()?);
     }
     let env = pary_slownika(env)?;
-    let mut sygnaly = Sygnaly::nowe();
+    let mut przerwanie = None;
     let wynik = {
-        let mut przerwanie = || sygnaly.sprawdz(py);
-        rdzen::uruchom_adb(&program, &argumenty, &env, czas, &mut przerwanie)
+        let mut cb = przerwanie_py(&mut przerwanie);
+        rdzen::uruchom_adb(&program, &argumenty, &env, czas, &mut cb)
     };
-    z_sygnalami(py, wynik, &mut sygnaly)
+    z_bledem(py, wynik, przerwanie)
 }
 
 #[pyfunction]
@@ -1009,12 +810,12 @@ fn wersja_adb(py: Python<'_>, program: &Bound<'_, PyAny>, env: &Bound<'_, PyAny>
     let mut sasiad = PySasiad::nowy(py, None);
     let program = tekst_py(program)?;
     let env = pary_slownika(env)?;
-    let mut sygnaly = Sygnaly::nowe();
+    let mut przerwanie = None;
     let wynik = {
-        let mut przerwanie = || sygnaly.sprawdz(py);
-        rdzen::wersja_adb(&mut sasiad, &program, &env, &mut przerwanie)
+        let mut cb = przerwanie_py(&mut przerwanie);
+        rdzen::wersja_adb(&mut sasiad, &program, &env, &mut cb)
     };
-    z_wynikiem(wynik, &mut sygnaly)
+    z_wynikiem(wynik, przerwanie)
 }
 
 #[pyfunction]
@@ -1032,12 +833,12 @@ fn lista_urzadzen<'py>(
     let mut sasiad = PySasiad::nowy(py, None);
     let program = tekst_py(program)?;
     let env = pary_slownika(env)?;
-    let mut sygnaly = Sygnaly::nowe();
+    let mut przerwanie = None;
     let wynik = {
-        let mut przerwanie = || sygnaly.sprawdz(py);
-        rdzen::lista_urzadzen(&mut sasiad, &program, &env, &mut przerwanie)
+        let mut cb = przerwanie_py(&mut przerwanie);
+        rdzen::lista_urzadzen(&mut sasiad, &program, &env, &mut cb)
     };
-    let (lista, blad) = z_wynikiem(wynik, &mut sygnaly)?;
+    let (lista, blad) = z_wynikiem(wynik, przerwanie)?;
     let lista = PyList::new(py, lista.iter().map(|v| z_json(py, v)).collect::<PyResult<Vec<_>>>()?)?;
     Ok((lista, blad))
 }
@@ -1075,12 +876,12 @@ fn _android_wersja(
     let mut sasiad = PySasiad::nowy(py, None);
     let program = tekst_py(program)?;
     let env = pary_slownika(env)?;
-    let mut sygnaly = Sygnaly::nowe();
+    let mut przerwanie = None;
     let wynik = {
-        let mut przerwanie = || sygnaly.sprawdz(py);
-        rdzen::_android_wersja(&mut sasiad, &program, serial, &env, &mut przerwanie)
+        let mut cb = przerwanie_py(&mut przerwanie);
+        rdzen::_android_wersja(&mut sasiad, &program, serial, &env, &mut cb)
     };
-    z_wynikiem(wynik, &mut sygnaly)
+    z_wynikiem(wynik, przerwanie)
 }
 
 #[pyfunction]
@@ -1216,12 +1017,12 @@ fn polecenie_on(
         telefon_testowy: atrybut_bool(a, "telefon_testowy", false)?,
         telefon_prywatny: atrybut_bool(a, "telefon_prywatny", false)?,
     };
-    let mut sygnaly = Sygnaly::nowe();
+    let mut przerwanie = None;
     let wynik = {
-        let mut przerwanie = || sygnaly.sprawdz(py);
-        rdzen::polecenie_on(&mut sasiad, &u, &argi, &mut przerwanie)
+        let mut cb = przerwanie_py(&mut przerwanie);
+        rdzen::polecenie_on(&mut sasiad, &u, &argi, &mut cb)
     };
-    z_wynikiem(wynik, &mut sygnaly)
+    z_wynikiem(wynik, przerwanie)
 }
 
 #[pyfunction]
@@ -1237,12 +1038,12 @@ fn polecenie_off(
     let argi = rdzen::ArgOff {
         zostaw_adb: atrybut_bool(a, "zostaw_adb", false)?,
     };
-    let mut sygnaly = Sygnaly::nowe();
+    let mut przerwanie = None;
     let wynik = {
-        let mut przerwanie = || sygnaly.sprawdz(py);
-        rdzen::polecenie_off(&mut sasiad, &u, &argi, &mut przerwanie)
+        let mut cb = przerwanie_py(&mut przerwanie);
+        rdzen::polecenie_off(&mut sasiad, &u, &argi, &mut cb)
     };
-    z_wynikiem(wynik, &mut sygnaly)
+    z_wynikiem(wynik, przerwanie)
 }
 
 #[pyfunction]
@@ -1276,23 +1077,23 @@ fn polecenie_ekran(
         rozmiar: atrybut_napis_str(a, "rozmiar")?,
         akceptuje_licencje: atrybut_bool(a, "akceptuje_licencje", false)?,
     };
-    let mut sygnaly = Sygnaly::nowe();
+    let mut przerwanie = None;
     let wynik = {
-        let mut przerwanie = || sygnaly.sprawdz(py);
-        rdzen::polecenie_ekran(&mut sasiad, &u, &argi, &mut przerwanie)
+        let mut cb = przerwanie_py(&mut przerwanie);
+        rdzen::polecenie_ekran(&mut sasiad, &u, &argi, &mut cb)
     };
-    z_wynikiem(wynik, &mut sygnaly)
+    z_wynikiem(wynik, przerwanie)
 }
 
 #[pyfunction]
 fn opis_stanu<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let (mut sasiad, u) = sasiad_u(py, u)?;
-    let mut sygnaly = Sygnaly::nowe();
+    let mut przerwanie = None;
     let wynik = {
-        let mut przerwanie = || sygnaly.sprawdz(py);
-        rdzen::opis_stanu(&mut sasiad, &u, &mut przerwanie)
+        let mut cb = przerwanie_py(&mut przerwanie);
+        rdzen::opis_stanu(&mut sasiad, &u, &mut cb)
     };
-    let stan = z_wynikiem(wynik, &mut sygnaly)?;
+    let stan = z_wynikiem(wynik, przerwanie)?;
     z_json(py, &stan)
 }
 
@@ -1309,12 +1110,12 @@ fn polecenie_status(
     let argi = rdzen::ArgStatus {
         json: atrybut_bool(a, "json", false)?,
     };
-    let mut sygnaly = Sygnaly::nowe();
+    let mut przerwanie = None;
     let wynik = {
-        let mut przerwanie = || sygnaly.sprawdz(py);
-        rdzen::polecenie_status(&mut sasiad, &u, &argi, &mut przerwanie)
+        let mut cb = przerwanie_py(&mut przerwanie);
+        rdzen::polecenie_status(&mut sasiad, &u, &argi, &mut cb)
     };
-    z_wynikiem(wynik, &mut sygnaly)
+    z_wynikiem(wynik, przerwanie)
 }
 
 #[pyfunction]
@@ -1326,12 +1127,12 @@ fn sprawdzenia<'py>(
 ) -> PyResult<Bound<'py, PyList>> {
     let _ = ot;
     let (mut sasiad, u) = sasiad_u(py, u)?;
-    let mut sygnaly = Sygnaly::nowe();
+    let mut przerwanie = None;
     let wynik = {
-        let mut przerwanie = || sygnaly.sprawdz(py);
-        rdzen::sprawdzenia(&mut sasiad, &u, &mut przerwanie)
+        let mut cb = przerwanie_py(&mut przerwanie);
+        rdzen::sprawdzenia(&mut sasiad, &u, &mut cb)
     };
-    let wyniki = z_wynikiem(wynik, &mut sygnaly)?;
+    let wyniki = z_wynikiem(wynik, przerwanie)?;
     PyList::new(py, wyniki.iter().map(|v| z_json(py, v)).collect::<PyResult<Vec<_>>>()?)
 }
 
