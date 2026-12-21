@@ -28,13 +28,11 @@ from .jarvo_rdzen.sesje_omp import (  # noqa: F401
     PO_KOMPRESJI,
     PRZERWANIA_PONOW,
     Path,
-    ROZSZERZENIE,
     SCALANIE_S,
     SPRAWDZ_LIMIT_S,
     TIK_S,
     URL,
     UZYCIE_S,
-    Uklad,
     WSTEP_DOPISKU,
     WYJSCIE_S,
     WZNOWIENIE_LIMITU,
@@ -42,12 +40,10 @@ from .jarvo_rdzen.sesje_omp import (  # noqa: F401
     ZATRZYMAJ_FORCE_S,
     ZATRZYMAJ_S,
     ZNACZNIK_ODDAJ,
-    _REPO,
     _dokoncz_stop,
     _jest,
     _kiedy,
     _liczba,
-    _modul_hq,
     _odswiez_uzycie,
     _odswiez_w_tle,
     _pamiec_uzycia,
@@ -63,31 +59,25 @@ from .jarvo_rdzen.sesje_omp import (  # noqa: F401
     blok,
     cel,
     collections,
-    czytnik,
     dopisek,
     dostawca_modelu,
     godzina,
-    importlib,
     json,
     kod_nieaktualny,
     koniec_limitu,
     koniec_uslugi,
     krotki_model,
-    limity,
     linia_modelu,
-    log,
     model_tury,
     mozg_terminalu,
     na_start_potrzebny,
     na_start_tekst,
     na_start_zapisz,
     obrazy_rpc,
-    ochrona,
     odcisk,
     odzyskaj_polkniete,
     okna_modelu,
     os,
-    paczka,
     pamiec_tury,
     po_turze_mozg,
     pobierz_linki,
@@ -103,15 +93,12 @@ from .jarvo_rdzen.sesje_omp import (  # noqa: F401
     przed_tura,
     przenies,
     queue,
-    rdzen,
     re,
     shutil,
     signal,
-    silniki,
     skrzynka,
     stan_strazy,
     straz,
-    straz_omp,
     subprocess,
     sys,
     terminal,
@@ -128,6 +115,24 @@ from .jarvo_rdzen.sesje_omp import (  # noqa: F401
     zamknij_bezczynna,
 )
 from .jarvo_rdzen.sesje_omp import _RpcCore, _SesjaCore, _TuraCore
+
+import importlib.util
+
+from . import paczka, silniki, straz_omp
+from .sciezki import Uklad
+
+_REPO = Path(__file__).resolve().parents[1]
+ROZSZERZENIE = _REPO / "jarvo" / "omp" / "mozg_sesji.ts"
+
+
+def _modul_hq(nazwa: str, plik: str):
+    """Moduł wtyczki HQ (`hq/plugin/<plik>`): jedna definicja dla CLI i panelu; wtyczka HQ jest bez pakietu jarvo."""
+    if nazwa not in sys.modules:
+        spec = importlib.util.spec_from_file_location(nazwa, _REPO / "hq" / "plugin" / plik)
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[nazwa] = mod
+        spec.loader.exec_module(mod)
+    return sys.modules[nazwa]
 
 
 class Rpc:
@@ -348,3 +353,10 @@ def dodaj_polecenia(sub) -> None:
     s.add_argument("akcja", nargs="?", choices=("stan", "terminal", "skrzynka", "wiedza", "straz", "napraw", "silnik"),
                    help="domyślnie stan")
     s.set_defaults(funkcja=polecenie_sesja)
+
+
+rdzen = _modul_hq("jarvo_omp_sesje", "omp_sesje.py")
+czytnik = _modul_hq("jarvo_czytnik_omp", "czytnik_omp.py")
+ochrona = _modul_hq("jarvo_ochrona", "ochrona.py")
+limity = _modul_hq("jarvo_limity", "limity.py")
+log = rdzen.log
