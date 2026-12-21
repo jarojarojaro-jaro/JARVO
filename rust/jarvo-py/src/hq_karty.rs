@@ -4,9 +4,9 @@ use std::cell::RefCell;
 use std::io;
 use std::path::PathBuf;
 
+use jarvo_rdzen::Blad;
 use jarvo_rdzen::hq_karty as rdzen;
 use jarvo_rdzen::hq_karty::{BladKarty, Slownik, Wartosc, ZbieraczPlikow};
-use jarvo_rdzen::Blad;
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyModule, PyString, PyTuple};
@@ -126,12 +126,7 @@ impl<'py> Konwersja<'py> {
         let prawda = obj.is_truthy()?;
         let tekst = obj.str()?.to_string_lossy().into_owned();
         let typ = obj.get_type().name()?.to_string_lossy().into_owned();
-        Ok(Wartosc::Obcy {
-            id,
-            prawda,
-            tekst,
-            typ,
-        })
+        Ok(Wartosc::Obcy { id, prawda, tekst, typ })
     }
 
     fn obcy_lekki(&self, obj: &Bound<'py, PyAny>) -> Wartosc {
@@ -155,9 +150,7 @@ impl<'py> Konwersja<'py> {
         if obj.cast::<PyInt>().is_ok() {
             return match obj.extract::<i64>() {
                 Ok(i) => Ok(Wartosc::Calkowita(i)),
-                Err(_) => Ok(Wartosc::DuzaCalkowita(
-                    obj.str()?.to_string_lossy().into_owned(),
-                )),
+                Err(_) => Ok(Wartosc::DuzaCalkowita(obj.str()?.to_string_lossy().into_owned())),
             };
         }
         if obj.cast::<PyFloat>().is_ok() {
@@ -351,9 +344,7 @@ fn wywolaj_etykiete<'py>(
         Some(a) => k.konw.do_py(a).map_err(|e| k.blad(e))?,
         None => k.py.None().into_bound(k.py),
     };
-    let wynik = etykieta
-        .call1((name_py, args_py))
-        .map_err(|e| k.blad(e))?;
+    let wynik = etykieta.call1((name_py, args_py)).map_err(|e| k.blad(e))?;
     let get = wynik.getattr("get").map_err(|e| k.blad(e))?;
     let mut mapa = Slownik::nowy();
     for klucz in ["verb", "verb_en", "detail", "icon"] {
@@ -362,10 +353,7 @@ fn wywolaj_etykiete<'py>(
         } else {
             get.call1((klucz,)).map_err(|e| k.blad(e))?
         };
-        let w = k
-            .konw
-            .do_wartosci(&wartosc)
-            .map_err(|e| k.blad(e))?;
+        let w = k.konw.do_wartosci(&wartosc).map_err(|e| k.blad(e))?;
         mapa.wstaw_tekst(klucz, w);
     }
     Ok(mapa)
