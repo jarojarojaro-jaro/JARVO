@@ -26,6 +26,9 @@ pub const WZOR_DYSKU: &str = r"^([A-Za-z]):(?:[\\/]|$)";
 /// Wzór zapisu Git Bash: `/c/...` albo samo `/c`.
 pub const WZOR_GIT_BASH: &str = r"^/([A-Za-z])(?=/|$)";
 
+/// Klasa separatora ścieżki z literą dysku w wyrażeniu: backslash albo ukośnik.
+const SEPARATOR_DYSKU: &[u8] = br"[\\/]";
+
 /// Zmienne otoczenia, z których korzystają `domyslne_dane` i `korzen_danych`.
 pub const ZMIENNE: [&str; 5] = [
     "HERMES_HOME",
@@ -104,7 +107,7 @@ pub fn zrodlo(korzen: &OsStr) -> Option<OsString> {
         let dol = litera.to_ascii_lowercase();
         wynik.extend_from_slice(format!("(?:[{gora}{dol}]:|/[{gora}{dol}])").as_bytes());
         for c in czesci.iter().skip(1) {
-            wynik.extend_from_slice(b"[\\/]");
+            wynik.extend_from_slice(SEPARATOR_DYSKU);
             wynik.extend(re_escape(c));
         }
     } else {
@@ -125,7 +128,7 @@ pub fn wzorzec(reszta: &OsStr, korzen: Option<&OsStr>) -> OsString {
     if let Some(korzen) = korzen
         && let Some(z) = zrodlo(korzen).filter(|z| !z.is_empty())
     {
-        let separator: &[u8] = if z_dyskiem(korzen) { b"[\\/]" } else { b"/" };
+        let separator: &[u8] = if z_dyskiem(korzen) { SEPARATOR_DYSKU } else { b"/" };
         let mut pierwsza = system::bajty(&z).to_vec();
         pierwsza.extend_from_slice(separator);
         pierwsza.extend_from_slice(system::bajty(reszta));
