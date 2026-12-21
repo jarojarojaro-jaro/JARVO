@@ -4,19 +4,22 @@
 use pyo3::prelude::*;
 
 mod chrome;
+mod hermes;
 mod manifest;
 mod manimgx;
 mod mozg_sesji;
 mod pobieracz;
 mod przenosne;
 mod sciezki;
+mod sprzatanie_kart;
 mod srodowisko;
 mod straz_omp;
 mod tesseract;
+mod venvy;
 mod wspolne;
 
 /// Logika Jarva z Rusta: sciezki, przenosne, manifest, chrome, srodowisko, tesseract, pobieracz, mozg_sesji,
-/// straz_omp i manimgx.
+/// straz_omp, manimgx, venvy, hermes i sprzatanie_kart.
 #[pymodule]
 fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     wspolne::podmodul(m, "sciezki", sciezki::OPIS, sciezki::wypelnij)?;
@@ -29,5 +32,8 @@ fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     wspolne::podmodul(m, "mozg_sesji", mozg_sesji::OPIS, mozg_sesji::wypelnij)?;
     wspolne::podmodul(m, "straz_omp", straz_omp::OPIS, straz_omp::wypelnij)?;
     wspolne::podmodul(m, "manimgx", manimgx::OPIS, manimgx::wypelnij)?;
+    wspolne::podmodul(m, "venvy", venvy::OPIS, venvy::wypelnij)?;
+    wspolne::podmodul(m, "hermes", hermes::OPIS, hermes::wypelnij)?;
+    wspolne::podmodul(m, "sprzatanie_kart", sprzatanie_kart::OPIS, sprzatanie_kart::wypelnij)?;
     Ok(())
 }
