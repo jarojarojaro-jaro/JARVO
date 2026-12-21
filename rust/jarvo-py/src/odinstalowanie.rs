@@ -9,6 +9,7 @@ use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use jarvo_rdzen::odinstalowanie as rdzen;
 use jarvo_rdzen::odinstalowanie::{
@@ -21,7 +22,7 @@ use pyo3::exceptions::{
 };
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyModule, PySet, PyString, PyTuple, PyType};
+use pyo3::types::{PyBool, PyBytes, PyCFunction, PyDict, PyList, PyModule, PySet, PyString, PyTuple, PyType};
 use serde_json::{Map, Value};
 
 use crate::sciezki::uklad_z;
@@ -626,7 +627,44 @@ impl ZapleczeRdzen for PyZaplecze {
     }
 }
 
-struct SasiedziPy;
+struct LogPy {
+    obj: Py<PyAny>,
+}
+
+impl LogPy {
+    fn nowy(obj: Py<PyAny>) -> Self {
+        Self { obj }
+    }
+
+    fn wywolaj(&self, tekst: &str) -> Result<(), BladOd> {
+        Python::attach(|py| {
+            let tekst = napis_rdzen_do_py(py, tekst).map_err(|e| wywolanie_z_pyerr(py, e))?;
+            self.obj
+                .bind(py)
+                .call1((tekst,))
+                .map(|_| ())
+                .map_err(|e| wywolanie_z_pyerr(py, e))
+        })
+    }
+
+    fn wywolaj_py(&self, py: Python<'_>, tekst: &Bound<'_, PyAny>) -> PyResult<()> {
+        self.obj.bind(py).call1((tekst.clone(),)).map(|_| ())
+    }
+}
+
+struct SasiedziPy {
+    log: Option<Arc<LogPy>>,
+}
+
+impl SasiedziPy {
+    fn nowy() -> Self {
+        Self { log: None }
+    }
+
+    fn z_logiem(log: Arc<LogPy>) -> Self {
+        Self { log: Some(log) }
+    }
+}
 
 impl Sasiedzi for SasiedziPy {
     fn korzen_domyslny(&self, u: &Uklad, env: &Map<String, Value>) -> Result<bool, BladOd> {
@@ -847,7 +885,7 @@ impl Sasiedzi for SasiedziPy {
         u: &Uklad,
         ot: &mut dyn OtoczenieRdzen,
         z: &mut dyn ZapleczeRdzen,
-        log: &mut dyn FnMut(&str) -> Result<(), BladOd>,
+        _log: &mut dyn FnMut(&str) -> Result<(), BladOd>,
     ) -> Result<Vec<Value>, BladOd> {
         Python::attach(|py| {
             let m = py.import("jarvo.zmiany_hosta").map_err(|e| wywolanie_z_pyerr(py, e))?;
@@ -856,8 +894,20 @@ impl Sasiedzi for SasiedziPy {
             let z_raw = zaplecze_py(py, z)?;
             let wykonaj = z_raw.getattr("wykonaj").map_err(|e| wywolanie_z_pyerr(py, e))?;
             let rejestr = ot_raw.getattr("rejestr").map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let logi = PyList::new(py, Vec::<String>::new()).map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let log_cb = logi.getattr("append").map_err(|e| wywolanie_z_pyerr(py, e))?;
+            let log_handle = self
+                .log
+                .clone()
+                .ok_or_else(|| wywolanie_z_pyerr(py, PyRuntimeError::new_err("brak logu dla cofnij")))?;
+            let log_cb = PyCFunction::new_closure(
+                py,
+                Some(c"log"),
+                None,
+                move |args: &Bound<'_, PyTuple>, _kwargs: Option<&Bound<'_, PyDict>>| -> PyResult<()> {
+                    let tekst = args.get_item(0)?;
+                    log_handle.wywolaj_py(tekst.py(), &tekst)
+                },
+            )
+            .map_err(|e| wywolanie_z_pyerr(py, e))?;
             let kw = PyDict::new(py);
             kw.set_item("rejestr", rejestr).map_err(|e| wywolanie_z_pyerr(py, e))?;
             kw.set_item("log", log_cb).map_err(|e| wywolanie_z_pyerr(py, e))?;
@@ -865,15 +915,10 @@ impl Sasiedzi for SasiedziPy {
                 .call_method("cofnij", (u_py, wykonaj), Some(&kw))
                 .map_err(|e| wywolanie_z_pyerr(py, e))?;
             let v = wartosc_py(&r).map_err(|e| wywolanie_z_pyerr(py, e))?;
-            let raport = match v {
+            Ok(match v {
                 Value::Array(a) => a,
                 _ => Vec::new(),
-            };
-            let linie = lista_stringow_z_py(logi.as_any()).map_err(|e| wywolanie_z_pyerr(py, e))?;
-            for linia in linie {
-                log(&linia)?;
-            }
-            Ok(raport)
+            })
         })
     }
 
@@ -1272,7 +1317,7 @@ fn uklad_instalacji<'py>(
 ) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_z(u)?;
     let env = slownik_py(env)?;
-    let wynik = rdzen::uklad_instalacji_z(&u, &env, &SasiedziPy).map_err(|e| z_bledu(py, e))?;
+    let wynik = rdzen::uklad_instalacji_z(&u, &env, &SasiedziPy::nowy()).map_err(|e| z_bledu(py, e))?;
     uklad_do_py(py, &wynik)
 }
 
@@ -1280,7 +1325,7 @@ fn uklad_instalacji<'py>(
 fn env_podprocesu<'py>(py: Python<'py>, u: &Bound<'py, PyAny>, env: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let u = uklad_z(u)?;
     let env = slownik_py(env)?;
-    let wynik = rdzen::env_podprocesu_z(&u, &env, &SasiedziPy).map_err(|e| z_bledu(py, e))?;
+    let wynik = rdzen::env_podprocesu_z(&u, &env, &SasiedziPy::nowy()).map_err(|e| z_bledu(py, e))?;
     z_json_rdzen(py, &Value::Object(wynik))
 }
 
@@ -1292,7 +1337,7 @@ fn inna_instalacja<'py>(
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     let u = uklad_z(u)?;
     let env = slownik_py(env)?;
-    let wynik = rdzen::inna_instalacja_z(&u, &env, &SasiedziPy).map_err(|e| z_bledu(py, e))?;
+    let wynik = rdzen::inna_instalacja_z(&u, &env, &SasiedziPy::nowy()).map_err(|e| z_bledu(py, e))?;
     wynik.map(|s| napis_rdzen_do_py(py, &s)).transpose()
 }
 
@@ -1320,14 +1365,14 @@ fn stara_instalacja<'py>(
         Some(e) if !e.is_none() => Some(slownik_py(e)?),
         _ => None,
     };
-    let wynik = rdzen::stara_instalacja(&u, env.as_ref(), &SasiedziPy).map_err(|e| z_bledu(py, e))?;
+    let wynik = rdzen::stara_instalacja(&u, env.as_ref(), &SasiedziPy::nowy()).map_err(|e| z_bledu(py, e))?;
     wynik.map(|s| napis_rdzen_do_py(py, &s)).transpose()
 }
 
 #[pyfunction]
 fn _plik_polecenia_posix<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
     let u = uklad_z(u)?;
-    let wynik = rdzen::plik_polecenia_posix(&u, &SasiedziPy).map_err(|e| z_bledu(py, e))?;
+    let wynik = rdzen::plik_polecenia_posix(&u, &SasiedziPy::nowy()).map_err(|e| z_bledu(py, e))?;
     wynik.map(|p| sciezka_py(py, &p)).transpose()
 }
 
@@ -1374,7 +1419,7 @@ fn skan_sladow<'py>(
         &u,
         &mut ot,
         &mut z,
-        &SasiedziPy,
+        &SasiedziPy::nowy(),
         dane_zostaja,
         &na_pozniej,
         &pliki_rc,
@@ -1401,7 +1446,7 @@ fn stan_autostartu<'py>(
     let mut z = PyZaplecze {
         obj: z.clone().unbind(),
     };
-    let wynik = rdzen::stan_autostartu_z(&u, &mut ot, &mut z, &SasiedziPy).map_err(|e| z_bledu(py, e))?;
+    let wynik = rdzen::stan_autostartu_z(&u, &mut ot, &mut z, &SasiedziPy::nowy()).map_err(|e| z_bledu(py, e))?;
     z_json_rdzen(py, &Value::Object(wynik))
 }
 
@@ -1531,18 +1576,9 @@ fn odinstaluj_wewnatrz(
     let mut z = PyZaplecze {
         obj: z_py.clone().unbind(),
     };
-    let s = SasiedziPy;
-    let log_obj = log_py.clone().unbind();
-    let mut log = |tekst: &str| -> Result<(), BladOd> {
-        Python::attach(|py| {
-            let tekst = napis_rdzen_do_py(py, tekst).map_err(|e| wywolanie_z_pyerr(py, e))?;
-            log_obj
-                .bind(py)
-                .call1((tekst,))
-                .map(|_| ())
-                .map_err(|e| wywolanie_z_pyerr(py, e))
-        })
-    };
+    let log_handle = Arc::new(LogPy::nowy(log_py.clone().unbind()));
+    let s = SasiedziPy::z_logiem(Arc::clone(&log_handle));
+    let mut log = |tekst: &str| log_handle.wywolaj(tekst);
     let (kod, raport) = uruchom_z_przerwaniem(py, |przerwanie| {
         rdzen::odinstaluj_z(&u, &mut ot, &mut z, &s, &mut log, Opcje { wszystko, tak }, przerwanie)
     })?;
@@ -1623,18 +1659,9 @@ impl OdinstalowaniePy {
         let mut z = PyZaplecze {
             obj: self.z.clone_ref(py),
         };
-        let s = SasiedziPy;
-        let log_obj = self.log.clone_ref(py);
-        let mut log = |tekst: &str| -> Result<(), BladOd> {
-            Python::attach(|py| {
-                let tekst = napis_rdzen_do_py(py, tekst).map_err(|e| wywolanie_z_pyerr(py, e))?;
-                log_obj
-                    .bind(py)
-                    .call1((tekst,))
-                    .map(|_| ())
-                    .map_err(|e| wywolanie_z_pyerr(py, e))
-            })
-        };
+        let log_handle = Arc::new(LogPy::nowy(self.log.clone_ref(py)));
+        let s = SasiedziPy::z_logiem(Arc::clone(&log_handle));
+        let mut log = |tekst: &str| log_handle.wywolaj(tekst);
         let mut stan = self.stan.borrow_mut();
         uruchom_z_przerwaniem(py, |przerwanie| {
             let mut przebieg = rdzen::Przebieg::nowy(&mut stan, &mut ot, &mut z, &s, &mut log, przerwanie);
@@ -1788,7 +1815,10 @@ struct ProcesPy {
 #[pymethods]
 impl ProcesPy {
     #[new]
-    #[pyo3(signature = (pid, rodzic, program, polecenie=None, start=None))]
+    #[pyo3(
+        signature = (pid, rodzic, program, polecenie=None, start=None),
+        text_signature = "(pid, rodzic, program, polecenie='', start=None)"
+    )]
     fn new(
         pid: i32,
         rodzic: i32,
