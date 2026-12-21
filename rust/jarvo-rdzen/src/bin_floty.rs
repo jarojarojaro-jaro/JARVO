@@ -10,8 +10,8 @@ use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
-use flate2::Compression;
-use flate2::write::DeflateEncoder;
+use flate2_zlib::Compression;
+use flate2_zlib::write::DeflateEncoder;
 use sha2::{Digest, Sha256};
 
 use crate::blad::{Blad, Rodzaj};
@@ -74,6 +74,10 @@ fn rodzic(p: &Path) -> PathBuf {
         Some(_) => PathBuf::from("."),
         None => p,
     }
+}
+
+pub fn zrodlo_w(katalog: &Path) -> PathBuf {
+    zlacz(katalog, "programy_floty.py")
 }
 
 pub fn nazwa_pliku(nazwa: &str) -> String {
