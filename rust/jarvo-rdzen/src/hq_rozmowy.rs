@@ -17,6 +17,8 @@ use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::thread::{self, ThreadId};
 use std::time::Duration;
 
+use rusqlite::types::{Value as SqlValue, ValueRef};
+use rusqlite::{Connection, ErrorCode};
 use serde_json::{Map, Value};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
@@ -1590,6 +1592,10 @@ fn klucz_tekst(v: Option<&Value>) -> String {
     }
 }
 
+fn klucz_z_value(v: &Value) -> String {
+    klucz_tekst(Some(v))
+}
+
 impl<B: Baza> Rozmowy<B> {
     /// Wątek z wiersza `_WATEK_SQL` (`_watek_z`).
     fn watek_z(&self, wynik: &Wynik, idx: usize) -> Option<Map<String, Value>> {
@@ -2074,7 +2080,7 @@ impl<B: Baza> Rozmowy<B> {
                     .as_ref()
                     .and_then(|b| b.get("watek_id"))
                     .filter(|v| !v.is_null())
-                    .map(klucz_tekst)
+                    .map(klucz_z_value)
                     .filter(|s| !s.is_empty());
                 let mut trzeba_nowy = false;
                 if let Some(id) = wid.as_ref() {
@@ -2201,7 +2207,7 @@ impl<B: Baza> Rozmowy<B> {
                 let wid = byl
                     .get("watek_id")
                     .filter(|v| value_prawdziwa(v))
-                    .map(klucz_tekst);
+                    .map(klucz_z_value);
                 if let Some(id) = wid.as_ref() {
                     self.conn.wykonaj(
                         "UPDATE watki SET archiwum = 1 WHERE id = ?",
@@ -3959,6 +3965,133 @@ where
     Ok(wynik)
 }
 
+/// Błąd bazy SQLite w rdzeniu (testy i adapter `BazaSqlite`).
+#[derive(Debug)]
+pub enum BladSqlite {
+    /// Błąd rdzenia.
+    Rdzen(Blad),
+    /// Błąd SQLite.
+    Sqlite(rusqlite::Error),
+}
+
+impl From<Blad> for BladSqlite {
+    fn from(b: Blad) -> Self {
+        BladSqlite::Rdzen(b)
+    }
+}
+
+impl From<rusqlite::Error> for BladSqlite {
+    fn from(e: rusqlite::Error) -> Self {
+        BladSqlite::Sqlite(e)
+    }
+}
+
+/// Adapter bazy SQLite w rdzeniu (rusqlite): te same operacje co `Baza` w wiązaniu PyO3.
+#[derive(Clone)]
+pub struct BazaSqlite {
+    conn: Arc<Mutex<Connection>>,
+}
+
+impl fmt::Debug for BazaSqlite {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("BazaSqlite")
+    }
+}
+
+impl BazaSqlite {
+    /// Otwiera połączenie SQLite.
+    pub fn nowa(sciezka: &Path) -> Result<Self, BladSqlite> {
+        Ok(BazaSqlite {
+            conn: Arc::new(Mutex::new(Connection::open(sciezka)?)),
+        })
+    }
+
+    /// Adapter na istniejącym połączeniu.
+    pub fn z_polaczenia(conn: Connection) -> Self {
+        BazaSqlite {
+            conn: Arc::new(Mutex::new(conn)),
+        }
+    }
+
+    fn z_sql(w: &Wartosc) -> SqlValue {
+        match w {
+            Wartosc::Null => SqlValue::Null,
+            Wartosc::Int(i) => SqlValue::Integer(*i),
+            Wartosc::Real(f) => SqlValue::Real(*f),
+            Wartosc::Text(s) => SqlValue::Text(s.clone()),
+            Wartosc::Blob(b) => SqlValue::Blob(b.clone()),
+        }
+    }
+}
+
+fn ref_do_wartosci(v: ValueRef<'_>) -> Wartosc {
+    match v {
+        ValueRef::Null => Wartosc::Null,
+        ValueRef::Integer(i) => Wartosc::Int(i),
+        ValueRef::Real(f) => Wartosc::Real(f),
+        ValueRef::Text(b) => Wartosc::Text(String::from_utf8_lossy(b).into_owned()),
+        ValueRef::Blob(b) => Wartosc::Blob(b.to_vec()),
+    }
+}
+
+impl Baza for BazaSqlite {
+    type Blad = BladSqlite;
+
+    fn wykonaj(&self, sql: &str, parametry: &[Wartosc]) -> Result<i64, BladSqlite> {
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = conn.prepare(sql)?;
+        let params: Vec<SqlValue> = parametry.iter().map(BazaSqlite::z_sql).collect();
+        let zmiany = if stmt.column_count() == 0 {
+            stmt.execute(rusqlite::params_from_iter(params))?
+        } else {
+            let mut rows = stmt.query(rusqlite::params_from_iter(params))?;
+            while rows.next()?.is_some() {}
+            conn.changes() as usize
+        };
+        Ok(zmiany as i64)
+    }
+
+    fn zapytanie(&self, sql: &str, parametry: &[Wartosc]) -> Result<Wynik, BladSqlite> {
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = conn.prepare(sql)?;
+        let kolumny: Vec<String> = stmt.column_names().map(|s| s.to_owned()).collect();
+        let params: Vec<SqlValue> = parametry.iter().map(BazaSqlite::z_sql).collect();
+        let mut rows = stmt.query(rusqlite::params_from_iter(params))?;
+        let mut wiersze = Vec::new();
+        while let Some(row) = rows.next()? {
+            let mut wartosci = Vec::with_capacity(kolumny.len());
+            for i in 0..kolumny.len() {
+                wartosci.push(ref_do_wartosci(row.get_ref(i)?));
+            }
+            wiersze.push(wartosci);
+        }
+        Ok(Wynik { kolumny, wiersze })
+    }
+
+    fn skrypt(&self, sql: &str) -> Result<(), BladSqlite> {
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        conn.execute_batch(sql)?;
+        Ok(())
+    }
+
+    fn w_transakcji(&self) -> Result<bool, BladSqlite> {
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(!conn.is_autocommit())
+    }
+
+    fn zamknij(&self) -> Result<(), BladSqlite> {
+        Ok(())
+    }
+
+    fn kopia_do(&self, cel: &Path) -> Result<(), BladSqlite> {
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let _ = fs::remove_file(cel);
+        let p = cel.to_string_lossy().replace('\'', "''");
+        conn.execute_batch(&format!("VACUUM INTO '{p}'"))?;
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod testy {
     use std::collections::HashSet;
@@ -3967,137 +4100,14 @@ mod testy {
     use std::sync::atomic::{AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};
 
-    use rusqlite::types::{Value as SqlValue, ValueRef};
-    use rusqlite::{Connection, ErrorCode};
     use serde_json::json;
 
     use super::*;
 
-    #[derive(Debug)]
-    enum BladTest {
-        Rdzen(Blad),
-        Sqlite(rusqlite::Error),
-    }
-
-    impl From<Blad> for BladTest {
-        fn from(b: Blad) -> Self {
-            BladTest::Rdzen(b)
-        }
-    }
-
-    impl From<rusqlite::Error> for BladTest {
-        fn from(e: rusqlite::Error) -> Self {
-            BladTest::Sqlite(e)
-        }
-    }
-
-    fn blad_tekst(e: BladTest) -> String {
+    fn blad_tekst(e: BladSqlite) -> String {
         match e {
-            BladTest::Rdzen(b) => b.to_string(),
-            BladTest::Sqlite(e) => e.to_string(),
-        }
-    }
-
-    #[derive(Clone)]
-    struct BazaTest {
-        conn: Arc<Mutex<Connection>>,
-    }
-
-    impl std::fmt::Debug for BazaTest {
-        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-            f.write_str("BazaTest")
-        }
-    }
-
-    impl BazaTest {
-        fn nowa(sciezka: &Path) -> Result<Self, BladTest> {
-            Ok(BazaTest {
-                conn: Arc::new(Mutex::new(Connection::open(sciezka)?)),
-            })
-        }
-
-        fn z_polaczenia(conn: Connection) -> Self {
-            BazaTest {
-                conn: Arc::new(Mutex::new(conn)),
-            }
-        }
-
-        fn z_sql(w: &Wartosc) -> SqlValue {
-            match w {
-                Wartosc::Null => SqlValue::Null,
-                Wartosc::Int(i) => SqlValue::Integer(*i),
-                Wartosc::Real(f) => SqlValue::Real(*f),
-                Wartosc::Text(s) => SqlValue::Text(s.clone()),
-                Wartosc::Blob(b) => SqlValue::Blob(b.clone()),
-            }
-        }
-    }
-
-    fn ref_do_wartosci(v: ValueRef<'_>) -> Wartosc {
-        match v {
-            ValueRef::Null => Wartosc::Null,
-            ValueRef::Integer(i) => Wartosc::Int(i),
-            ValueRef::Real(f) => Wartosc::Real(f),
-            ValueRef::Text(b) => Wartosc::Text(String::from_utf8_lossy(b).into_owned()),
-            ValueRef::Blob(b) => Wartosc::Blob(b.to_vec()),
-        }
-    }
-
-    impl Baza for BazaTest {
-        type Blad = BladTest;
-
-        fn wykonaj(&self, sql: &str, parametry: &[Wartosc]) -> Result<i64, BladTest> {
-            let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-            let mut stmt = conn.prepare(sql)?;
-            let params: Vec<SqlValue> = parametry.iter().map(BazaTest::z_sql).collect();
-            let zmiany = if stmt.column_count() == 0 {
-                stmt.execute(rusqlite::params_from_iter(params))?
-            } else {
-                let mut rows = stmt.query(rusqlite::params_from_iter(params))?;
-                while rows.next()?.is_some() {}
-                conn.changes() as usize
-            };
-            Ok(zmiany as i64)
-        }
-
-        fn zapytanie(&self, sql: &str, parametry: &[Wartosc]) -> Result<Wynik, BladTest> {
-            let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-            let mut stmt = conn.prepare(sql)?;
-            let kolumny: Vec<String> = stmt.column_names().iter().map(|s| (*s).to_owned()).collect();
-            let params: Vec<SqlValue> = parametry.iter().map(BazaTest::z_sql).collect();
-            let mut rows = stmt.query(rusqlite::params_from_iter(params))?;
-            let mut wiersze = Vec::new();
-            while let Some(row) = rows.next()? {
-                let mut wartosci = Vec::with_capacity(kolumny.len());
-                for i in 0..kolumny.len() {
-                    wartosci.push(ref_do_wartosci(row.get_ref(i)?));
-                }
-                wiersze.push(wartosci);
-            }
-            Ok(Wynik { kolumny, wiersze })
-        }
-
-        fn skrypt(&self, sql: &str) -> Result<(), BladTest> {
-            let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-            conn.execute_batch(sql)?;
-            Ok(())
-        }
-
-        fn w_transakcji(&self) -> Result<bool, BladTest> {
-            let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-            Ok(!conn.is_autocommit())
-        }
-
-        fn zamknij(&self) -> Result<(), BladTest> {
-            Ok(())
-        }
-
-        fn kopia_do(&self, cel: &Path) -> Result<(), BladTest> {
-            let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = fs::remove_file(cel);
-            let p = cel.to_string_lossy().replace('\'', "''");
-            conn.execute_batch(&format!("VACUUM INTO '{p}'"))?;
-            Ok(())
+            BladSqlite::Rdzen(b) => b.to_string(),
+            BladSqlite::Sqlite(e) => e.to_string(),
         }
     }
 
@@ -4131,53 +4141,53 @@ mod testy {
     }
 
     impl Otoczenie for OtoczenieTest {
-        type Baza = BazaTest;
-        type Blad = BladTest;
+        type Baza = BazaSqlite;
+        type Blad = BladSqlite;
 
-        fn polacz(&mut self, sciezka: &Path) -> Result<BazaTest, BladTest> {
-            BazaTest::nowa(sciezka)
+        fn polacz(&mut self, sciezka: &Path) -> Result<BazaSqlite, BladSqlite> {
+            BazaSqlite::nowa(sciezka)
         }
 
-        fn zegar(&mut self) -> Result<f64, BladTest> {
+        fn zegar(&mut self) -> Result<f64, BladSqlite> {
             Ok(self.teraz())
         }
 
-        fn nowe_id(&mut self, prefiks: &str, teraz: f64) -> Result<String, BladTest> {
+        fn nowe_id(&mut self, prefiks: &str, teraz: f64) -> Result<String, BladSqlite> {
             let mut g = self.licznik.lock().unwrap_or_else(|e| e.into_inner());
             *g += 1;
             let n = *g;
             Ok(nowe_id(prefiks, teraz, &format!("{n:08x}")))
         }
 
-        fn migracje(&mut self) -> Result<Vec<String>, BladTest> {
+        fn migracje(&mut self) -> Result<Vec<String>, BladSqlite> {
             Ok(self.migracje.clone())
         }
 
-        fn tryb_0600(&mut self, sciezka: &Path) -> Result<(), BladTest> {
+        fn tryb_0600(&mut self, sciezka: &Path) -> Result<(), BladSqlite> {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                let mut perms = fs::metadata(sciezka)?.permissions();
+                let mut perms = fs::metadata(sciezka).unwrap().permissions();
                 perms.set_mode(0o600);
-                fs::set_permissions(sciezka, perms)?;
+                fs::set_permissions(sciezka, perms).unwrap();
             }
             #[cfg(not(unix))]
             let _ = sciezka;
             Ok(())
         }
 
-        fn czy_oserror(&self, blad: &BladTest) -> bool {
-            matches!(blad, BladTest::Rdzen(b) if b.zrodlo_systemu().is_some())
+        fn czy_oserror(&self, blad: &BladSqlite) -> bool {
+            matches!(blad, BladSqlite::Rdzen(b) if b.zrodlo_systemu().is_some())
         }
 
-        fn czy_sqlite(&self, blad: &BladTest) -> bool {
-            matches!(blad, BladTest::Sqlite(_))
+        fn czy_sqlite(&self, blad: &BladSqlite) -> bool {
+            matches!(blad, BladSqlite::Sqlite(_))
         }
 
-        fn czy_integrity(&self, blad: &BladTest) -> bool {
+        fn czy_integrity(&self, blad: &BladSqlite) -> bool {
             matches!(
                 blad,
-                BladTest::Sqlite(rusqlite::Error::SqliteFailure(e, _))
+                BladSqlite::Sqlite(rusqlite::Error::SqliteFailure(e, _))
                     if e.code == ErrorCode::ConstraintViolation
             )
         }
@@ -4211,7 +4221,7 @@ mod testy {
         m
     }
 
-    fn nowa_baza(dir: &Path, ot: &mut OtoczenieTest) -> Rozmowy<BazaTest> {
+    fn nowa_baza(dir: &Path, ot: &mut OtoczenieTest) -> Rozmowy<BazaSqlite> {
         let sciezka = dir.join("state").join("rozmowy.db");
         let db = z_ot!(ot, |k| Rozmowy::nowy(sciezka, k)).unwrap();
         z_ot!(ot, |k| db.migruj(k)).unwrap();
@@ -4282,7 +4292,7 @@ mod testy {
         let db = z_ot!(&mut ot, |k| Rozmowy::nowy(sciezka.clone(), k)).unwrap();
         assert_eq!(z_ot!(&mut ot, |k| db.migruj(k)).unwrap(), 3);
         assert_eq!(z_ot!(&mut ot, |k| db.migruj(k)).unwrap(), 3);
-        assert_eq!(z_ot!(&mut ot, |k| db.wersja(&db.polaczenie().clone())).unwrap(), 3);
+        assert_eq!(z_ot!(&mut ot, |_k| db.wersja(&db.polaczenie().clone())).unwrap(), 3);
         let pr = db.polaczenie().zapytanie("PRAGMA busy_timeout", &[]).unwrap();
         assert_eq!(pierwsza_i64(&pr), 5000);
         let fk = db.polaczenie().zapytanie("PRAGMA foreign_keys", &[]).unwrap();
@@ -4811,7 +4821,7 @@ mod testy {
             None
         ))
         .unwrap_err();
-        assert!(matches!(blad, BladTest::Sqlite(_)));
+        assert!(matches!(blad, BladSqlite::Sqlite(_)));
         let mut przerwanie = || Ok(());
         let mut k_tmp = Kontekst {
             ot: &mut ot,
@@ -4979,12 +4989,13 @@ mod testy {
         assert_eq!(p["payload"], json!({"prosba": "ala"}));
         let pid = p["id"].as_str().unwrap().to_owned();
         ot.plus_zegar(1.0);
+        let teraz = ot.teraz();
         let p = z_ot!(&mut ot, |k| db.zmien_przebieg(
             k,
             &pid,
             mapa(&[
                 ("stan", json!("wysylanie")),
-                ("wyslany_at", json!(ot.teraz())),
+                ("wyslany_at", json!(teraz)),
                 ("payload_sha", json!("abc")),
                 ("sesja_id", json!("s1")),
                 ("kroki", json!([{"nazwa": "terminal", "ms": 120}]))
@@ -4993,7 +5004,7 @@ mod testy {
         .unwrap()
         .unwrap();
         assert_eq!(p["kroki"], json!([{"nazwa": "terminal", "ms": 120}]));
-        let d = z_ot!(&mut ot, |k| db.dodaj_przebieg(
+        let _d = z_ot!(&mut ot, |k| db.dodaj_przebieg(
             k,
             None,
             mapa(&[
@@ -5008,10 +5019,11 @@ mod testy {
         .unwrap();
         assert_eq!(db.przebiegi_aktywne(db.polaczenie()).unwrap().len(), 2);
         assert_eq!(db.przebiegi_lancucha(db.polaczenie(), &eid).unwrap().len(), 2);
+        let teraz = ot.teraz();
         z_ot!(&mut ot, |k| db.zmien_przebieg(
             k,
             &pid,
-            mapa(&[("stan", json!("gotowe")), ("zakonczony_at", json!(ot.teraz()))])
+            mapa(&[("stan", json!("gotowe")), ("zakonczony_at", json!(teraz))])
         ))
         .unwrap();
         assert_eq!(db.przebiegi_watku(db.polaczenie(), &wid, true).unwrap().len(), 1);
@@ -5030,7 +5042,7 @@ mod testy {
             mapa(&[("stan", json!("nieznany"))])
         ))
         .unwrap_err();
-        assert!(matches!(blad, BladTest::Sqlite(_)));
+        assert!(matches!(blad, BladSqlite::Sqlite(_)));
         z_ot!(&mut ot, |k| db.zapisz_zdarzenie(k, &pid, 123.0, "delta")).unwrap();
         let strum = db.przebieg_strumienia(db.polaczenie(), &pid).unwrap().unwrap();
         assert_eq!(strum["id"], json!(pid));
@@ -5134,7 +5146,7 @@ mod testy {
         );
         z_ot!(&mut ot, |k| db.ustaw_model_czlonka(k, &wid, "jarvo", None)).unwrap();
         assert!(db.model_czlonka(db.polaczenie(), &wid, "jarvo").unwrap().is_none());
-        let b = BazaTest::z_polaczenia(Connection::open_in_memory().unwrap());
+        let b = BazaSqlite::z_polaczenia(Connection::open_in_memory().unwrap());
         b.wykonaj("CREATE TABLE meta (klucz TEXT PRIMARY KEY, wartosc TEXT NOT NULL)", &[])
             .unwrap();
         zapisz_meta_baza(&b, "k", "v").unwrap();
@@ -5143,7 +5155,7 @@ mod testy {
         let _ = fs::remove_dir_all(&dir);
     }
 
-    fn meta_tekst(b: &BazaTest, klucz: &str) -> String {
+    fn meta_tekst(b: &BazaSqlite, klucz: &str) -> String {
         let w = b
             .zapytanie(
                 "SELECT wartosc FROM meta WHERE klucz = ?",
@@ -5305,18 +5317,18 @@ mod testy {
         ]
         .into_iter()
         .collect();
-        let mut sesja_cb = |sciezka: &Path, sid: &str| -> Result<Option<SesjaWProfilu>, BladTest> {
+        let mut sesja_cb = |sciezka: &Path, sid: &str| -> Result<Option<SesjaWProfilu>, BladSqlite> {
             let conn = Connection::open(sciezka)?;
-            let baza = BazaTest::z_polaczenia(conn);
+            let baza = BazaSqlite::z_polaczenia(conn);
             sesja_w_profilu_baza(&baza, sid)
         };
         let mut logi: Vec<String> = Vec::new();
-        let mut log_cb = |tekst: &str| -> Result<(), BladTest> {
+        let mut log_cb = |tekst: &str| -> Result<(), BladSqlite> {
             logi.push(tekst.to_owned());
             Ok(())
         };
         let mut zalogowani: HashSet<String> = HashSet::new();
-        let mut zal_cb = |agent: &str| -> Result<bool, BladTest> { Ok(zalogowani.insert(agent.to_owned())) };
+        let mut zal_cb = |agent: &str| -> Result<bool, BladSqlite> { Ok(zalogowani.insert(agent.to_owned())) };
         let wynik = z_ot!(&mut ot, |k| migruj_hq_sessions(
             &db,
             k,
@@ -5346,8 +5358,8 @@ mod testy {
                 .unwrap()["sesja_tip"],
             json!("sa")
         );
-        let mut log2 = |_t: &str| -> Result<(), BladTest> { Ok(()) };
-        let mut zal2 = |_a: &str| -> Result<bool, BladTest> { Ok(false) };
+        let mut log2 = |_t: &str| -> Result<(), BladSqlite> { Ok(()) };
+        let mut zal2 = |_a: &str| -> Result<bool, BladSqlite> { Ok(false) };
         let wynik2 = z_ot!(&mut ot, |k| migruj_hq_sessions(
             &db,
             k,
