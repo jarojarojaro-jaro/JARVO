@@ -154,7 +154,7 @@ fn env_procesu_py(py: Python<'_>) -> PyResult<EnvMap> {
 }
 
 fn moduly_py<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
-    Ok(py.import("sys")?.getattr("modules")?)
+    py.import("sys")?.getattr("modules")
 }
 
 fn modul_z_listy<'py>(py: Python<'py>, nazwy: &[&str]) -> PyResult<Bound<'py, PyAny>> {
@@ -437,7 +437,7 @@ impl Operacje<BladWywolania> for OperacjePy<'_> {
         u: &jarvo_rdzen::sciezki::Uklad,
         dist: &Path,
         brand: Option<&Path>,
-        log: &mut dyn FnMut(&str) -> Result<(), BladWywolania>,
+        _log: &mut dyn FnMut(&str) -> Result<(), BladWywolania>,
     ) -> Result<PathBuf, BladWywolania> {
         let py = self.py;
         if podmienione(py, "dist_jarva").map_err(BladWywolania)? {
@@ -465,7 +465,6 @@ impl Operacje<BladWywolania> for OperacjePy<'_> {
         let app = self.app.clone();
         let mut op = self.kopia();
         let mut log_cb = |linia: &str| -> Result<(), BladWywolania> { wywolaj_log_py(py, &log_obj, linia) };
-        let _ = log;
         rdzen::dist_jarva_core(u, dist, brand, &app, &mut op, &mut log_cb)
     }
 
