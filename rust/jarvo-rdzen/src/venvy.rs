@@ -1726,7 +1726,7 @@ mod testy {
             }
         ));
         assert_eq!(
-            katalog(&u, "x", &json!({"sha256": 1234567890123})).unwrap(),
+            katalog(&u, "x", &json!({"sha256": 1234567890123_i64})).unwrap(),
             u.program.join("venvs").join("x-123456789012")
         );
     }
