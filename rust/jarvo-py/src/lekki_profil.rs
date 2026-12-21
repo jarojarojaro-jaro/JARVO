@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use jarvo_rdzen::lekki_profil::{self as rdzen, BladWartosci, Sasiad, Wartosc, WartoscYaml};
 use jarvo_rdzen::Blad;
+use jarvo_rdzen::lekki_profil::{self as rdzen, BladWartosci, Sasiad, Wartosc, WartoscYaml};
 use pyo3::exceptions::{PyOSError, PyRuntimeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFloat, PyInt, PyList, PyString};
@@ -64,10 +64,7 @@ fn yaml_z_py(obj: &Bound<'_, PyAny>) -> PyResult<WartoscYaml> {
             let para = para?;
             let klucz = para.get_item(0)?;
             let wartosc = para.get_item(1)?;
-            pary.push((
-                klucz.str()?.to_string_lossy().into_owned(),
-                yaml_z_py(&wartosc)?,
-            ));
+            pary.push((klucz.str()?.to_string_lossy().into_owned(), yaml_z_py(&wartosc)?));
         }
         return Ok(WartoscYaml::Slownik(pary));
     }
@@ -246,8 +243,7 @@ impl Sasiad<WartoscPy> for SasiadPy {
     fn usun_dowiazanie(&mut self, p: &Path) -> Result<(), BladPy> {
         Python::attach(|py| {
             let p = sciezka_py(py, p)?;
-            py.import("jarvo.przenosne")?
-                .call_method1("_usun_dowiazanie", (p,))?;
+            py.import("jarvo.przenosne")?.call_method1("_usun_dowiazanie", (p,))?;
             Ok(())
         })
         .map_err(BladPy)
@@ -352,8 +348,8 @@ fn konfig_dict<'py>(
     let d = opcjonalna(d_local_ai);
     let lista = opcjonalna(lista);
     let mut sasiad = SasiadPy::nowy(Some(u));
-    let wynik = rdzen::konfig_dict::<WartoscPy, SasiadPy>(&mut sasiad, &u_core, d.as_ref(), lista.as_ref())
-        .map_err(|e| e.0)?;
+    let wynik =
+        rdzen::konfig_dict::<WartoscPy, SasiadPy>(&mut sasiad, &u_core, d.as_ref(), lista.as_ref()).map_err(|e| e.0)?;
     Ok(wynik.0.into_bound(py))
 }
 
@@ -395,12 +391,7 @@ fn _yaml_linie(val: &Bound<'_, PyAny>, wciecie: i64) -> PyResult<Vec<String>> {
 /// `_zapisz_jesli_inny(plik, tresc, *, tryb=None)` z Pythona.
 #[pyfunction]
 #[pyo3(signature = (plik, tresc, *, tryb=None))]
-fn _zapisz_jesli_inny(
-    py: Python<'_>,
-    plik: &Bound<'_, PyAny>,
-    tresc: &str,
-    tryb: Option<i64>,
-) -> PyResult<bool> {
+fn _zapisz_jesli_inny(py: Python<'_>, plik: &Bound<'_, PyAny>, tresc: &str, tryb: Option<i64>) -> PyResult<bool> {
     let plik = sciezka_z(plik)?;
     let mut sasiad = SasiadPy::nowy(None);
     rdzen::zapisz_jesli_inny::<WartoscPy, SasiadPy>(&mut sasiad, &plik, tresc, tryb).map_err(|e| e.0)
@@ -408,12 +399,7 @@ fn _zapisz_jesli_inny(
 
 /// `_zapewnij_env(u, kat, d)` z Pythona.
 #[pyfunction]
-fn _zapewnij_env(
-    py: Python<'_>,
-    u: &Bound<'_, PyAny>,
-    kat: &Bound<'_, PyAny>,
-    d: &Bound<'_, PyAny>,
-) -> PyResult<bool> {
+fn _zapewnij_env(py: Python<'_>, u: &Bound<'_, PyAny>, kat: &Bound<'_, PyAny>, d: &Bound<'_, PyAny>) -> PyResult<bool> {
     let u_core = uklad_z(u)?;
     let kat = sciezka_z(kat)?;
     let d = WartoscPy(d.clone().unbind());
@@ -434,8 +420,8 @@ fn zapewnij<'py>(
     let d = opcjonalna(d_local_ai);
     let lista = opcjonalna(lista);
     let mut sasiad = SasiadPy::nowy(Some(u));
-    let wynik = rdzen::zapewnij::<WartoscPy, SasiadPy>(&mut sasiad, &u_core, d.as_ref(), lista.as_ref())
-        .map_err(|e| e.0)?;
+    let wynik =
+        rdzen::zapewnij::<WartoscPy, SasiadPy>(&mut sasiad, &u_core, d.as_ref(), lista.as_ref()).map_err(|e| e.0)?;
     Ok(wynik.0.into_bound(py))
 }
 

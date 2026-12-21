@@ -143,11 +143,7 @@ fn yaml_value(v: &Value) -> WartoscYaml {
         Value::Number(_) => WartoscYaml::Liczba(crate::manifest::tekst_pythona(v)),
         Value::String(s) => WartoscYaml::Tekst(s.clone()),
         Value::Array(lista) => WartoscYaml::Lista(lista.iter().map(yaml_value).collect()),
-        Value::Object(mapa) => WartoscYaml::Slownik(
-            mapa.iter()
-                .map(|(k, v)| (k.clone(), yaml_value(v)))
-                .collect(),
-        ),
+        Value::Object(mapa) => WartoscYaml::Slownik(mapa.iter().map(|(k, v)| (k.clone(), yaml_value(v))).collect()),
     }
 }
 
@@ -180,7 +176,10 @@ impl Wartosc for Value {
             }
             inne => Err(Blad::komunikat(
                 Rodzaj::ZlyTyp,
-                format!("'{}' object does not support item assignment", crate::manifest::typ_pythona(inne)),
+                format!(
+                    "'{}' object does not support item assignment",
+                    crate::manifest::typ_pythona(inne)
+                ),
             )),
         }
     }
@@ -380,10 +379,7 @@ fn repr_python(w: &WartoscYaml) -> String {
         WartoscYaml::Logiczna(false) => "False".to_owned(),
         WartoscYaml::Liczba(s) => s.clone(),
         WartoscYaml::Tekst(s) => system::repr_napisu(s),
-        WartoscYaml::Lista(lista) => format!(
-            "[{}]",
-            lista.iter().map(repr_python).collect::<Vec<_>>().join(", ")
-        ),
+        WartoscYaml::Lista(lista) => format!("[{}]", lista.iter().map(repr_python).collect::<Vec<_>>().join(", ")),
         WartoscYaml::Slownik(pary) => format!(
             "{{{}}}",
             pary.iter()
@@ -425,11 +421,7 @@ fn prosty_klucz(k: &str) -> bool {
 
 /// `_yaml_klucz(k)` z Pythona: prosty klucz bez zmian, inaczej `json.dumps(k, ensure_ascii=False)`.
 pub fn yaml_klucz(k: &str) -> String {
-    if prosty_klucz(k) {
-        k.to_owned()
-    } else {
-        json_napis(k)
-    }
+    if prosty_klucz(k) { k.to_owned() } else { json_napis(k) }
 }
 
 /// `_yaml_linie(val, wciecie)` z Pythona.
@@ -490,11 +482,7 @@ pub fn katalog(u: &Uklad) -> PathBuf {
 
 /// `wpis_local_ai(d, lista)`: wpis `providers.local-ai` z `extra_body` ograniczającym odpowiedź i wyłączającym
 /// myślenie.
-pub fn wpis_local_ai<W: Wartosc, S: Sasiad<W>>(
-    sasiad: &mut S,
-    d: &W,
-    lista: Option<&W>,
-) -> Result<W, W::Blad> {
+pub fn wpis_local_ai<W: Wartosc, S: Sasiad<W>>(sasiad: &mut S, d: &W, lista: Option<&W>) -> Result<W, W::Blad> {
     let mut baza = if d.prawdziwa()? {
         sasiad.wpis_local_ai(d, lista)?
     } else {
@@ -561,10 +549,7 @@ pub fn konfig_dict<W: Wartosc, S: Sasiad<W>>(
     let wpis = wpis_local_ai(sasiad, &d, Some(&lista_dla_wpisu))?;
     let kat = as_posix(&katalog(u));
 
-    let model_wartosc = slownik_z(vec![
-        ("provider", W::napis(&klucz)?),
-        ("default", model),
-    ])?;
+    let model_wartosc = slownik_z(vec![("provider", W::napis(&klucz)?), ("default", model)])?;
     let providers = slownik_z(vec![(klucz.as_str(), wpis)])?;
     let agent = slownik_z(vec![
         ("reasoning_effort", W::napis("none")?),
@@ -585,10 +570,7 @@ pub fn konfig_dict<W: Wartosc, S: Sasiad<W>>(
     let platform_toolsets = slownik_z(vec![("api_server", W::lista(Vec::new())?)])?;
     let podpowiedz = slownik_z(vec![("replace", W::napis(WSKAZOWKA_PLATFORMY)?)])?;
     let platform_hints = slownik_z(vec![("api_server", podpowiedz)])?;
-    let terminal = slownik_z(vec![
-        ("backend", W::napis("local")?),
-        ("cwd", W::napis(&kat)?),
-    ])?;
+    let terminal = slownik_z(vec![("backend", W::napis("local")?), ("cwd", W::napis(&kat)?)])?;
     let security = slownik_z(vec![("protected_instruction_files", W::logiczna(false)?)])?;
     let updates = slownik_z(vec![("check", W::logiczna(false)?)])?;
     let plugins = slownik_z(vec![
@@ -704,12 +686,7 @@ fn zamien_pierwsza_linie(tekst: &str, prefiks: &str, nowa: &str) -> Option<Strin
 
 /// `_zapewnij_env(u, kat, d)`: własny `API_SERVER_KEY` w `.env` profilu i synchronizacja `LOCAL_AI_API_KEY` z
 /// `<dane>/.env`, gdy serwer lokalny wymaga klucza.
-pub fn zapewnij_env<W: Wartosc, S: Sasiad<W>>(
-    sasiad: &mut S,
-    u: &Uklad,
-    kat: &Path,
-    d: &W,
-) -> Result<bool, W::Blad> {
+pub fn zapewnij_env<W: Wartosc, S: Sasiad<W>>(sasiad: &mut S, u: &Uklad, kat: &Path, d: &W) -> Result<bool, W::Blad> {
     let plik = zlacz(kat, ".env");
     let tekst = match czytaj_tekst_jesli_plik(&plik) {
         Ok(Some(t)) => t,
@@ -949,12 +926,7 @@ mod testy {
             Ok(self.ustawienie.clone())
         }
 
-        fn model_zapasowy_local_ai(
-            &mut self,
-            _u: &Uklad,
-            d: &Value,
-            lista: Option<&Value>,
-        ) -> Result<Value, Blad> {
+        fn model_zapasowy_local_ai(&mut self, _u: &Uklad, d: &Value, lista: Option<&Value>) -> Result<Value, Blad> {
             self.model_wywolania.push((d.clone(), lista.cloned()));
             Ok(self.model.clone())
         }
@@ -981,10 +953,7 @@ mod testy {
     fn katalog_profilu_lekkiego() {
         let k = Katalog::nowy();
         let u = uklad(k.sciezka());
-        assert_eq!(
-            katalog(&u),
-            k.sciezka().join("dane").join("profiles").join(PROFIL)
-        );
+        assert_eq!(katalog(&u), k.sciezka().join("dane").join("profiles").join(PROFIL));
     }
 
     #[test]
@@ -1032,14 +1001,8 @@ mod testy {
         let d = json!({"wlaczony": true, "nazwa": "Local AI", "adres": "http://127.0.0.1:8080/v1"});
         let lista = json!({"qwen3-1-7b": {"context_length": 65536}});
         let cfg = konfig_dict(&mut s, &u, Some(&d), Some(&lista)).unwrap();
-        assert_eq!(
-            cfg["model"],
-            json!({"provider": "local-ai", "default": "qwen3-1-7b"})
-        );
-        assert_eq!(
-            cfg["providers"]["local-ai"]["extra_body"]["max_tokens"],
-            json!(1024)
-        );
+        assert_eq!(cfg["model"], json!({"provider": "local-ai", "default": "qwen3-1-7b"}));
+        assert_eq!(cfg["providers"]["local-ai"]["extra_body"]["max_tokens"], json!(1024));
         assert_eq!(cfg["platform_toolsets"]["api_server"], json!([]));
         assert_eq!(
             cfg["memory"],
@@ -1130,22 +1093,10 @@ mod testy {
         assert_eq!(yaml_skalar(&WartoscYaml::Liczba("1024".to_owned())), "1024");
         assert_eq!(yaml_skalar(&WartoscYaml::Liczba("3.0".to_owned())), "3.0");
         assert_eq!(yaml_skalar(&WartoscYaml::Tekst("abc".to_owned())), "\"abc\"");
-        assert_eq!(
-            yaml_skalar(&WartoscYaml::Tekst("a\"b".to_owned())),
-            "\"a\\\"b\""
-        );
-        assert_eq!(
-            yaml_skalar(&WartoscYaml::Tekst("a\\b".to_owned())),
-            "\"a\\\\b\""
-        );
-        assert_eq!(
-            yaml_skalar(&WartoscYaml::Tekst("a\nb".to_owned())),
-            "\"a\\nb\""
-        );
-        assert_eq!(
-            yaml_skalar(&WartoscYaml::Tekst("\u{1}".to_owned())),
-            "\"\\u0001\""
-        );
+        assert_eq!(yaml_skalar(&WartoscYaml::Tekst("a\"b".to_owned())), "\"a\\\"b\"");
+        assert_eq!(yaml_skalar(&WartoscYaml::Tekst("a\\b".to_owned())), "\"a\\\\b\"");
+        assert_eq!(yaml_skalar(&WartoscYaml::Tekst("a\nb".to_owned())), "\"a\\nb\"");
+        assert_eq!(yaml_skalar(&WartoscYaml::Tekst("\u{1}".to_owned())), "\"\\u0001\"");
         assert_eq!(yaml_skalar(&WartoscYaml::Tekst("ą".to_owned())), "\"ą\"");
         assert_eq!(yaml_skalar(&WartoscYaml::Lista(Vec::new())), "\"[]\"");
         assert_eq!(yaml_skalar(&WartoscYaml::Slownik(Vec::new())), "\"{}\"");
@@ -1164,10 +1115,7 @@ mod testy {
             ("pusta_lista".to_owned(), WartoscYaml::Lista(Vec::new())),
             (
                 "lista".to_owned(),
-                WartoscYaml::Lista(vec![
-                    WartoscYaml::Tekst("x".to_owned()),
-                    WartoscYaml::Logiczna(true),
-                ]),
+                WartoscYaml::Lista(vec![WartoscYaml::Tekst("x".to_owned()), WartoscYaml::Logiczna(true)]),
             ),
             (
                 "zagniezdzony".to_owned(),
@@ -1196,21 +1144,12 @@ mod testy {
                 "    a: 1",
             ]
         );
-        assert_eq!(
-            yaml_linie(&WartoscYaml::Slownik(Vec::new()), 2),
-            vec!["    {}"]
-        );
+        assert_eq!(yaml_linie(&WartoscYaml::Slownik(Vec::new()), 2), vec!["    {}"]);
         assert_eq!(yaml_linie(&WartoscYaml::Lista(Vec::new()), 1), vec!["  []"]);
-        assert_eq!(
-            yaml_linie(&WartoscYaml::Tekst("x".to_owned()), 1),
-            vec!["  \"x\""]
-        );
+        assert_eq!(yaml_linie(&WartoscYaml::Tekst("x".to_owned()), 1), vec!["  \"x\""]);
         assert_eq!(
             yaml_linie(
-                &WartoscYaml::Lista(vec![
-                    WartoscYaml::Slownik(Vec::new()),
-                    WartoscYaml::Lista(Vec::new())
-                ]),
+                &WartoscYaml::Lista(vec![WartoscYaml::Slownik(Vec::new()), WartoscYaml::Lista(Vec::new())]),
                 0
             ),
             vec!["- \"{}\"", "- \"[]\""]
@@ -1310,7 +1249,11 @@ mod testy {
         fs::write(u.dane.join(".env"), "LOCAL_AI_API_KEY=\n").unwrap();
         fs::write(kat.join(".env"), "API_SERVER_KEY=abcdefghijklmnop\n").unwrap();
         assert!(!zapewnij_env(&mut s, &u, &kat, &d).unwrap());
-        assert!(!fs::read_to_string(kat.join(".env")).unwrap().contains("LOCAL_AI_API_KEY"));
+        assert!(
+            !fs::read_to_string(kat.join(".env"))
+                .unwrap()
+                .contains("LOCAL_AI_API_KEY")
+        );
 
         fs::write(u.dane.join(".env"), [0xffu8]).unwrap();
         let wynik = zapewnij_env(&mut s, &u, &kat, &d);
@@ -1363,10 +1306,7 @@ mod testy {
         let link = kat.join("plugins").join(WTYCZKA_STYLU);
         let wtyczka = u.dane.join("plugins").join(WTYCZKA_STYLU);
         assert!(przenosne_rdzen::jest_dowiazaniem(&link));
-        assert_eq!(
-            fs::canonicalize(&link).unwrap(),
-            fs::canonicalize(&wtyczka).unwrap()
-        );
+        assert_eq!(fs::canonicalize(&link).unwrap(), fs::canonicalize(&wtyczka).unwrap());
 
         let zapisane_przed = s.zapisane.len();
         let tokeny_przed = s.tokeny;
@@ -1410,10 +1350,7 @@ mod testy {
         assert_eq!(w["zmieniony"], json!(true));
         assert!(!kat.join("plugins").exists());
         assert_eq!(fs::read_to_string(kat.join("SOUL.md")).unwrap(), SOUL);
-        assert_ne!(
-            fs::read_to_string(kat.join("config.yaml")).unwrap(),
-            "stara tresc\n"
-        );
+        assert_ne!(fs::read_to_string(kat.join("config.yaml")).unwrap(), "stara tresc\n");
         assert_eq!(s.model_wywolania[0].1, Some(json!({})));
         assert_eq!(s.wpis_wywolania[0].1, Some(json!({})));
     }
