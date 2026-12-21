@@ -31,7 +31,6 @@ JARVO_ROOT) ustawia korzeń jak JARVO_ROOT: zadanie Harmonogramu nie przekazuje 
   uninstall [--all] [--yes] [--json]
                        odinstalowanie (N11, c4; jarvo/odinstalowanie.py): stop, autostart off, cofnięcie dziennika
                        zmian hosta, usunięcie programu, logów i cache; dane tylko z --all po pytaniu; skan śladów
-  migruj               w budowie (etap E12), kod 2
   sesja <klucz> [stan|terminal|skrzynka]
                        sesja omp z wpisu sesje.json (jarvo/sesje_omp.py): stan, terminal z blokadą, tura skrzynki
 
@@ -76,7 +75,7 @@ PORTY = (("panel", None), ("API bramy", None), ("podgląd HQ", 9120), ("ekran te
 NASZE_PORTY = {"panel", "API bramy"}         # bez działającego serwisu muszą być wolne
 CZAS_STOPU = instalator.CZAS_STOPU
 W_BUDOWIE: dict[str, tuple[str, str]] = {}     # polecenie → (etap, opis): podpowiedź dla planowanych poleceń
-Z_RESZTA = ("chat", "serwis", "komputer", "migruj", "sesja")   # argumenty idą dalej (Hermes, nadzorca, Komputer, …)
+Z_RESZTA = ("chat", "serwis", "komputer", "sesja")   # argumenty idą dalej (Hermes, nadzorca, Komputer, …)
 BOOTSTRAP = "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/main/jarvo/bootstrap"
 RADA_INSTALACJI = ("Zainstaluj Jarvo jednym poleceniem: "
                    + (f"irm {BOOTSTRAP}/install.ps1 | iex (PowerShell)" if WINDOWS else

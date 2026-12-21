@@ -1693,7 +1693,7 @@ _kompilacja_trwa = threading.Lock()      # jedna kompilacja z haka naraz w tym p
 
 
 def polecenie_kompilacji(hermes_home: str) -> Optional[tuple[List[str], Dict[str, str], Optional[str]]]:
-    """(argv, środowisko, katalog) przebiegu kompilacji jak `jarvo wiedza kompiluj` i przycisk w zakładce Wiedza:
+    """(argv, środowisko, katalog) przebiegu kompilacji jak `jarvo wiedza kompiluj`:
     kompilacja.py Pythonem procesu (venv Hermesa) w trybie izolowanym, z HERMES_HOME profilu jarvo (model zadania
     jarvo_wiedza; brama działa z HERMES_HOME hosta, który tego zadania nie ma), w katalogu Hermesa. None bez pliku."""
     k = next((p for p in (_HERE / "kompilacja.py", _HERE.parent / "kompilacja.py") if p.is_file()), None)

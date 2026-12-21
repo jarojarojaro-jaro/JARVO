@@ -20,7 +20,7 @@ Stan: **v0.3 (2026-09-26): flota v1 zakodowana i przetestowana lokalnie, gotowa 
 | [HQ.md](HQ.md) | aplikacja Jarvo (czat z flotą na `/jarvo`) |
 | [ADS.md](ADS.md) | projekt agenta reklam płatnych `jarvo-ads` i Skarbca (strażnik budżetu) |
 | [LEADY.md](LEADY.md) | projekt Łowcy leadów: sygnały zakupowe z oficjalnych źródeł → lista firm z „dlaczego teraz” |
-| [WIEDZA.md](WIEDZA.md) | projekt skarbca wiedzy (drugi mózg floty): LLM Wiki w plikach Markdown, wtyczka `jarvo-wiedza`, zakładka „Wiedza” z grafem |
+| [WIEDZA.md](WIEDZA.md) | projekt skarbca wiedzy (drugi mózg floty): LLM Wiki w plikach Markdown, wtyczka `jarvo-wiedza`, Mózg w panelu |
 | [VPS.md](VPS.md) | infrastruktura: topologia, bezpieczeństwo, backupy, monitoring, wdrożenia |
 | [RUNBOOK.md](RUNBOOK.md) | wdrożenie i codzienna obsługa krok po kroku |
 | [NATYWNIE.md](NATYWNIE.md) | plan przejścia na instalację natywną bez Dockera i WSL: mapa kontener → natywnie, etapy, ryzyka, decyzje |
@@ -218,7 +218,7 @@ z prawdziwymi modelami · ⬜ do zrobienia.
 - ✅ Skill `onboarding-interview`: wywiad startowy → `knowledge/user/USER.md`.
 - ✅ MVP pamięci o Tobie: USER.md + pamięć użytkownika Jarva, kontekst przekazywany w kartach.
 - 🟡 **Skarbiec wiedzy (drugi mózg floty):** zbudowany według [WIEDZA.md](WIEDZA.md) (2026-09-30): wzorzec LLM Wiki,
-  wtyczka `jarvo-wiedza` jako dostawca pamięci u wszystkich agentów, kompilacja głównym modelem, zakładka „Wiedza” z grafem,
+  wtyczka `jarvo-wiedza` jako dostawca pamięci u wszystkich agentów, kompilacja głównym modelem, Mózg w panelu,
   synteza tygodnia, red team, evals; czeka na pierwszą kompilację z prawdziwym modelem na VPS.
 - ⬜ Wspólny provider pamięci (Honcho self-host) tylko jeśli skarbiec wiedzy okaże się za mały na wiedzę o Tobie.
 - ⬜ Zasady prywatności: co gdzie leży, co nigdy nie opuszcza serwera.
@@ -307,7 +307,7 @@ Wake word, Home Assistant, aplikacja mobilna, kolejne specjalizacje…
     trafność dobra przy zwykłych importach, błędy przy tych samych nazwach w różnych modułach i importach
     dynamicznych, stąd zasada „graf = wskazówka, potwierdź w pliku”.
   - **Skarbiec wiedzy (drugi mózg): zbudowany według [WIEDZA.md](WIEDZA.md)** (2026-09-30): wzorzec LLM Wiki
-    Karpathy'ego, wtyczka Hermesa `jarvo-wiedza` jako dostawca pamięci, zakładka „Wiedza” z grafem. `AgriciDaniel/claude-obsidian`
+    Karpathy'ego, wtyczka Hermesa `jarvo-wiedza` jako dostawca pamięci, Mózg w panelu. `AgriciDaniel/claude-obsidian`
     (MIT) **nie** jako rdzeń (WIEDZA.md, decyzja W9: 15 skilli i własny rdzeń dublują Hermesa), bierzemy z niego pomysły;
     `Graphify-Labs/graphify` (Apache-2.0) bez zastosowania: graf kodu mamy w `graf-kodu`.
   - **Pomijamy:** `tobi/qmd` (MIT; tryb semantyczny pobiera 3 modele GGUF ~2 GB: za ciężko na VPS 8 GB),

@@ -75,8 +75,8 @@ fonty, opis układu) i własna baza w skarbcu dla branż, których w Inspo prawi
    drugie zrzuty mobile i desktop pierwszego ekranu.
 3. **Karta strony** `@@KNOWLEDGE_DIR@@/inspiracje/strony/<branza>/<domena>.md` według `references/karta-strony.md`:
    czym jest firma, układ hero, sekcje po kolei, paleta i fonty z `DESIGN.md`, co bierzemy, czego unikamy. Tylko to, co widać.
-4. Indeks skarbca wciąga kartę do grafu (zakładka Wiedza, folder „Inspiracje”) i do `wiedza_szukaj(folder="inspiracje")`;
-   następny projekt z tej branży zaczyna od niej. Wniosek dla całej branży → krok 7.
+4. Indeks skarbca udostępnia opis strony w Mózgu w panelu (część „Projekty i marki”) i w `wiedza_szukaj(folder="inspiracje")`;
+   następny projekt z tej branży zaczyna od niego. Wniosek dla całej branży → krok 7.
 5. Bez stron za logowaniem i bez obchodzenia blokad (paywall, CAPTCHA, zakaz w robots.txt): strona nie działa → następna.
 
 ## Wyjścia

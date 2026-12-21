@@ -4,7 +4,7 @@
 > z prawdziwym modelem (w piaskownicy Claude Code nie ma klucza modelu). Właściciel: `jarvo` (jedyny piszący
 > do skarbca) i wtyczka Hermesa `jarvo-wiedza` (wszyscy agenci czytają, zgłaszają szkice, dostają przypomnienia).
 > Decyzje użytkownika: wtyczka u **każdego** agenta; agenci nie piszą notatek, tylko szkice i orzeczenia; skarbiec żyje tam,
-> gdzie stoi Jarvo (VPS, lokalnie, telefon), zakładka jest podglądem wszędzie, Obsidian opcjonalnie; wyciągi z każdej
+> gdzie stoi Jarvo (VPS, lokalnie, telefon), podgląd w Mózgu w panelu, Obsidian opcjonalnie; wyciągi z każdej
 > rozmowy i karty z rozsądnymi progami (nie przepalać, ale nie oszczędzać na wiedzy).
 > Wzorzec: **LLM Wiki** Andreja Karpathy'ego (skarbiec zwykłych plików Markdown, który utrzymuje model, a człowiek
 > ogląda i koryguje), oglądany jak w Obsidianie (graf notatek połączonych linkami), wpięty w Hermesa jako
@@ -15,8 +15,8 @@ i markach, o każdym agencie (co umie, jakie ma skille i narzędzia, czego się 
 ludziach i narzędziach, o metodach, a także **kluczowe ustalenia z każdej rozmowy i karty** oraz **każda Twoja korekta**
 (orzeczenie). Notatki linkują do siebie, więc całość jest grafem, a nie stertą plików. Każdy agent ma do skarbca stały dostęp:
 swoje orzeczenia ma w stałym bloku promptu, a przed każdą turą dostaje 3–5 najbardziej pasujących notatek, resztę doczytuje narzędziem; po rozmowie
-i po karcie ustalenia wracają do skarbca jako szkice, które nocna kompilacja wpina w istniejące notatki. Ty oglądasz graf
-w zakładce **Wiedza** dashboardu (albo w Obsidianie: to ten sam folder).
+i po karcie ustalenia wracają do skarbca jako szkice, które nocna kompilacja wpina w istniejące notatki. Notatki przeglądasz
+w **Mózgu** w panelu (albo w Obsidianie: to ten sam folder).
 
 **Na przykładzie Weba.** W skarbcu jest gałąź `agenci/jarvo-web/`: hub „Web” (rola, 11 skilli z jednym zdaniem każdy, skrypty,
 narzędzia, uchwyt `@web` w rozmowie aplikacji, pokój w HQ; generowany z `fleet.yaml`), a pod nim notatki: „bramka jakości blokuje przy KRYTYCZNE/WYSOKIE”, „Lightpanda
@@ -64,7 +64,7 @@ do skarbca przy wdrożeniu i czytany przez kompilację i przez agentów, gdy pis
 12. **Po polsku, krótko, konkretnie.** Notatki i orzeczenia w trybie oznajmującym, sprawdzalne, bez esejów.
     **Nazwa pliku = tytuł, jak się go mówi:** małe litery, spacje i polskie znaki dozwolone, bez innych znaków niż przecinek,
     myślnik, kropka i nawiasy, do 70 znaków (`bramka jakości blokuje przy krytyczne.md`; Obsidian i Windows odrzucają
-    `* " \ / < > : | ? # ^ [ ]`). W grafie (Obsidian i zakładka)
+    `* " \ / < > : | ? # ^ [ ]`). W grafie Obsidiana
     etykietą węzła jest właśnie nazwa pliku, więc ma być czytelna bez otwierania. Nazwy folderów zostają ASCII bez spacji
     (`pojecia/`, `podmioty/`), bo są w kodzie i w ścieżkach narzędzi. **Hub każdego folderu to plik `_hub-<nazwa>.md`**
     (podkreślenie sortuje go na górze, nazwa jest unikalna w całym skarbcu, więc w grafie widać od razu, który to hub).
@@ -480,7 +480,7 @@ i `wywolaj_model`), więc limit zadania `auxiliary.jarvo_wiedza` (600 s) liczy c
 a nie czas całej odpowiedzi; odpowiedź, która się pisze, Hermes kończy dopiero po 2400 s. Pomiar 2026-12-13: szkic rozmowy
 z czterema notatkami 195 do 229 s, najdłuższa cisza 18 s (start odpowiedzi); szkic faktu ok. 20–25 s. Wpis błędu wywołania
 w LOG podaje czas („… po 600 s”), a nagłówek przebiegu najdłuższe wywołanie („model najdłużej: N s”). Wynik przebiegu
-widać w LOG i w zakładce.
+widać w LOG, a ostatnią kompilację pokazuje `jarvo wiedza status`.
 **Równolegle (od 2026-11-08):** model dostaje szkice falami po 3 (`ROWNOLEGLE`, wątki), a zapis idzie po kolei,
 w kolejności skrzynki, pod tą samą jedną blokadą. Strażnik tematu przy zapisie: gdy notatka zapisana wcześniej w tej fali
 jest wśród kandydatów szkicu (starych albo świeżych) albo celów jego odpowiedzi (ścieżka aktualizacji, ścieżka nowej
@@ -494,7 +494,7 @@ martwe linki, sieroty (bez linku przychodzącego), brak obowiązkowych kluczy fr
 przeczyta (wartość z „: ”, „ #” albo znakiem specjalnym na początku bez cudzysłowu: Obsidian i Quartz odrzucają cały
 plik), notatka bez `zrodlo`, duplikaty
 (tytuły podobne, ten sam temat), `wazne_do` w przeszłości, `status: sprzeczna`, notatki > 250 słów, INDEX niezgodny
-z plikami, wzorce sekretów, foldery „cienkie” (hub z < 3 notatkami). Wynik: `LINT.md` i panel w zakładce.
+z plikami, wzorce sekretów, foldery „cienkie” (hub z < 3 notatkami). Wynik: `LINT.md` i `jarvo wiedza lint`.
 
 **Synteza tygodnia** (Jarvo, model `frontier`, 1 tura, w istniejącym `weekly-review`): czyta `LOG.md` z 7 dni i `LINT.md`,
 pisze `rozmowy/tydzien-<data>.md`: co się zmieniło, co dryfuje (sprzeczności, przeterminowane), co warto zbadać (luki),
@@ -657,7 +657,7 @@ Panel pozwala też czytać i edytować pamięć agenta. Zapis chroni `ochrona.py
 
 **Obsidian.** Skarbiec to zwykły folder, więc Obsidian otwiera go bez wtyczek: w instalacji lokalnej (WSL) jako
 `\\wsl$\<dystrybucja>\home\<user>\jarvo-local\data\hermes\jarvo\knowledge`, na VPS przez `rsync` w jedną stronę (podgląd)
-albo przez samą zakładkę. Zasada: Obsidian jest **oknem**, nie drugim piszącym; edycję ręczną robisz przez orzeczenia i
+albo korzystasz z Mózgu w panelu. Zasada: Obsidian jest **oknem**, nie drugim piszącym; edycję ręczną robisz przez orzeczenia i
 „Zgłoś błąd”, a jeśli poprawisz plik w Obsidianie, kompilacja zobaczy zmianę po `mtime` i przeindeksuje (git zapisze jako
 Twój commit). Oficjalna wtyczka Nous `hermes-memory-wiki` (przegląd sesji z `state.db`, panel MEMORY.md) może działać obok
 jako osobna zakładka; nie zastępuje skarbca (nie ma notatek, linków, orzeczeń ani kompilacji).
@@ -734,7 +734,7 @@ jako osobna zakładka; nie zastępuje skarbca (nie ma notatek, linków, orzecze�
 7. 🟡 **Opcjonalnie:** osadzenia ONNX ✅ (2026-11-08: wektory e5-small z usługi nadzorcy, §7), `hermes-memory-wiki` obok, Obsidian na Twoim komputerze (instrukcja w RUNBOOK).
 
 Kolejność jest taka, żeby po etapie 3 flota już zbierała wiedzę (nawet zanim będzie ją ładnie widać), a po etapie 4 z niej
-korzystała; zakładka jest ostatnia, bo pokazuje to, co już działa.
+korzystała. Wiedzę floty pokazuje Mózg w panelu.
 
 ---
 
@@ -754,7 +754,7 @@ korzystała; zakładka jest ostatnia, bo pokazuje to, co już działa.
 | W10 | Czego nie zapisujemy | sekrety, loginy, hasła (lint + deny), listy leadów (zostają w projekcie Łowcy), surowe transkrypcje rozmów w całości (tylko wyciąg) | bezpieczeństwo i RODO; skarbiec ma być czytelny, nie kompletny |
 
 **Odpowiedzi użytkownika (2026-09-30):** W2 i W3 tak (każdy agent ma wtyczkę); Obsidian bez jednej reguły (Jarvo stoi
-w różnych miejscach), więc zakładka jest głównym podglądem; budżet domyślny (każda rozmowa ≥ 4 tur i każda karta),
+w różnych miejscach), więc głównym podglądem jest Mózg w panelu; budżet domyślny (każda rozmowa ≥ 4 tur i każda karta),
 „nie przepalać, ale jak trzeba, to trzeba”.
 
 ---

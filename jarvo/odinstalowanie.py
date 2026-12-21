@@ -12,7 +12,7 @@ Kolejność (c4):
      przeglądarki, polecenia terminala agentów), oprócz tego procesu i jego przodków (cmd.exe z jarvo.cmd, terminal);
      procesu, który ma korzeń tylko w wierszu polecenia (np. edytor z otwartym katalogiem), nie zamykamy: raport,
   3. autostart off (jarvo/autostart.wylacz: zadanie Harmonogramu, LaunchAgent, jednostka systemd --user, wpis HKCU
-     Run), K6 (reset TCC dla CuaDriver.app) dojdzie z ekranem właściciela,
+     Run),
   4. cofnięcie dziennika zmian hosta od końca (jarvo/zmiany_hosta.cofnij): PATH użytkownika, blok w pliku startowym
      powłoki, ~/.local/bin/jarvo, autostart i linger, tylko tam, gdzie dalej jest nasza wartość. Wpis pliku z korzenia
      (jarvo.cmd, `<root>/bin/jarvo`) zapominamy, a plik znika razem z korzeniem: cmd.exe czyta jarvo.cmd jeszcze po
@@ -819,7 +819,7 @@ def zainstalowane(u: Uklad) -> bool:
 
 
 def stara_instalacja(u: Uklad, env: dict | None = None) -> str | None:
-    """Opis starej instalacji z WSL albo Dockerem obok (do migracji, etap E12), albo None."""
+    """Opis wykrytej instalacji WSL lub Docker albo None."""
     env = os.environ if env is None else env
     if WINDOWS:
         wsl = Path(env.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Jarvo" / "wsl"
