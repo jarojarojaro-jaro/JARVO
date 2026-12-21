@@ -14,14 +14,17 @@ from jarvo.jarvo_rdzen.hq_hq_core import (ACTIVITY_LIMIT, ATTACH_MARK, HUASHU_RO
                                           JARVO_JS_ROOT, KIND_BY_EXT, KROJE_ROOT, LIB_ROOT, LINKS_FILE,
                                           LINKS_MAX, LINK_TTL, MALARZ_ROOT, OPEN, PREVIEW_KANBAN, SITE_DIRS,
                                           SILNIKJAVA_ROOT, TASK_COLS, TEKSTOWE, TOOL_LABELS, TOOL_VERBS_EN,
-                                          TYPY_MIME, UPLOAD_MAX, ZAREZERWOWANE, Any, HOME, Iterable, Path,
-                                          Roots, _TU, _clip, _columns, _connect_ro, _hermes_root, _last_event,
-                                          _modul, _payload, _tables, _within, activity_from_messages,
-                                          compose_message, dataclass, decisions, file_entry, importlib, json,
-                                          lib_file, link_for, link_root, links_load, load_fleet, os,
-                                          polecenie_folderu, przenosne, re, read_board, read_session_messages,
-                                          safe_path, safe_upload_name, sciezki, site_file, site_root, sqlite3,
-                                          sys, time, tool_label, typ_pliku, upload_target)
+                                          TYPY_MIME, UPLOAD_MAX, ZAREZERWOWANE, HOME, Roots, _TU,
+                                          activity_from_messages, compose_message, decisions, file_entry,
+                                          lib_file, link_for, link_root, links_load, load_fleet,
+                                          polecenie_folderu, read_board, read_session_messages,
+                                          safe_path, safe_upload_name, site_file, site_root, tool_label,
+                                          typ_pliku, upload_target, sciezki, przenosne,
+                                          polacz_ro as _connect_ro, czy_wewnatrz as _within,
+                                          modul_wtyczki as _modul)
+
+# tests/test_os_pamiec.py używa core.Path
+Path = _Path
 
 # tests/test_prompt_hermesa.py czyta stałą z AST bez importu modułu (ta sama wartość co w rdzeniu)
 PREVIEW_ROOTS = ("workspaces", "missions", "knowledge", "inbox")
