@@ -7,13 +7,15 @@ use std::time::{Duration, Instant};
 
 use jarvo_rdzen::Blad;
 use jarvo_rdzen::sesje_omp::{self as rdzen, Arg, KategoriaBledu, Swiat, WynikPolecenia, Zrodlo};
-use pyo3::exceptions::{PyAttributeError, PyKeyboardInterrupt, PyOSError, PySystemExit, PyTypeError, PyValueError};
+use pyo3::exceptions::{
+    PyAttributeError, PyBaseException, PyKeyboardInterrupt, PyOSError, PySystemExit, PyTypeError, PyValueError,
+};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyFrozenSet, PyList, PySet, PyString, PyTuple};
 use serde_json::Value;
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z, wyjatek, z_json};
+use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z, z_json};
 
 pub const OPIS: &str = "Wykonawca sesji omp z wpisu `sesje.json`: stan, terminal z blokadą, skrzynka (rozmówca \
 panel), straż, naprawa i `jarvo przed-restartem`; logika w jarvo-rdzen (rust/jarvo-rdzen/src/sesje_omp.rs).";
@@ -814,7 +816,7 @@ impl Swiat for PySwiat {
     }
 
     fn spanie(&self, czas: f64) -> Result<(), Self::Blad> {
-        let mut przerwanie: Option<PyErr> = None;
+        let mut przerwanie: Option<Py<PyBaseException>> = None;
         let wynik = Python::attach(|py| {
             py.detach(|| -> Result<(), jarvo_rdzen::Blad> {
                 let deadline = Instant::now() + Duration::from_secs_f64(czas.max(0.0));
@@ -825,7 +827,7 @@ impl Swiat for PySwiat {
                     }
                     std::thread::sleep(pozostalo.min(Duration::from_millis(20)));
                     if let Err(e) = Python::attach(|py| py.check_signals()) {
-                        przerwanie = Some(e);
+                        przerwanie = Some(Python::attach(|py| e.into_value(py)));
                         return Err(jarvo_rdzen::Blad::bez_sciezki(io::Error::from(
                             io::ErrorKind::Interrupted,
                         )));
@@ -835,7 +837,10 @@ impl Swiat for PySwiat {
         });
         match (wynik, przerwanie) {
             (Ok(()), _) => Ok(()),
-            (Err(_), Some(e)) => Err(BladWywolania(e)),
+            (Err(_), Some(wartosc)) => {
+                let pe = Python::attach(|py| PyErr::from_value(wartosc.into_bound(py).into_any()));
+                Err(BladWywolania(pe))
+            }
             (Err(b), None) => Err(BladWywolania::from(b)),
         }
     }
@@ -1671,10 +1676,13 @@ impl SesjaPy {
 
 // ---------------------------------------------------------------- Rpc (rdzeń)
 
-fn z_przerwaniem<T>(
+fn z_przerwaniem<T, E>(
     py: Python<'_>,
-    f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, Blad>,
-) -> PyResult<T> {
+    f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, E>,
+) -> PyResult<T>
+where
+    E: Into<BladWywolania>,
+{
     let mut blad_py: Option<PyErr> = None;
     let wynik = {
         let mut przerwanie = || -> io::Result<()> {
@@ -1692,7 +1700,7 @@ fn z_przerwaniem<T>(
         Ok(v) => Ok(v),
         Err(e) => match blad_py.take() {
             Some(pe) => Err(pe),
-            None => Err(wyjatek(py, e)),
+            None => Err(e.into().0),
         },
     }
 }

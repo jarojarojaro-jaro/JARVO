@@ -606,14 +606,13 @@ pub fn przejecie<W: Sasiad>(swiat: &W, w: &W::Obiekt, budzet: i64) -> Result<Str
         .cloned()
         .unwrap_or_default();
     let mut streszczenie = pelne_streszczenie(plik.as_deref());
-    if streszczenie.is_empty() {
-        if let Some(x) = wpisy
+    if streszczenie.is_empty()
+        && let Some(x) = wpisy
             .iter()
             .rev()
             .find(|x| pobierz(Some(x), "typ").and_then(Value::as_str) == Some("streszczenie"))
-        {
-            streszczenie = str_or(pobierz(Some(x), "tekst"), "");
-        }
+    {
+        streszczenie = str_or(pobierz(Some(x), "tekst"), "");
     }
     let mut kroki: Vec<Value> = Vec::new();
     for x in &wpisy {

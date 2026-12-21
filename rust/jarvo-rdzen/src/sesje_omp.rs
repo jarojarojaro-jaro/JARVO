@@ -329,14 +329,6 @@ fn obj(entries: Vec<(&str, Value)>) -> Value {
     Value::Object(m)
 }
 
-fn obj_str(entries: Vec<(String, Value)>) -> Value {
-    let mut m = Map::new();
-    for (k, v) in entries {
-        m.insert(k, v);
-    }
-    Value::Object(m)
-}
-
 fn empty_obj() -> Value {
     Value::Object(Map::new())
 }
@@ -374,7 +366,7 @@ fn py_int_to_string(n: i64) -> String {
     let cyfry = n.unsigned_abs().to_string();
     let mut out = String::new();
     for (i, z) in cyfry.chars().enumerate() {
-        if i > 0 && (cyfry.len() - i) % 3 == 0 {
+        if i > 0 && (cyfry.len() - i).is_multiple_of(3) {
             out.push(' ');
         }
         out.push(z);
@@ -386,7 +378,7 @@ fn _tys(n: i64) -> String {
     py_int_to_string(n)
 }
 
-fn _liczba(v: &Value) -> i64 {
+pub fn _liczba(v: &Value) -> i64 {
     match v {
         Value::Bool(_) | Value::Null | Value::String(_) | Value::Array(_) | Value::Object(_) => 0,
         Value::Number(n) => n
@@ -397,7 +389,7 @@ fn _liczba(v: &Value) -> i64 {
     }
 }
 
-fn _tekst(m: &Value) -> String {
+pub fn _tekst(m: &Value) -> String {
     let mut wynik = String::new();
     if let Some(Value::Array(contents)) = get(m, "content") {
         for c in contents {
@@ -416,7 +408,7 @@ fn _tekst(m: &Value) -> String {
     strip_py(&wynik).to_owned()
 }
 
-fn _tekst_wyniku(r: &Value) -> String {
+pub fn _tekst_wyniku(r: &Value) -> String {
     match r {
         Value::String(s) => s.clone(),
         Value::Object(_) => _tekst(r),
@@ -582,10 +574,6 @@ fn cel_core<W: Swiat>(s: &W, w: &W::Obiekt, m: &Value) -> Result<(String, String
     Ok((str_or(get(m, "chat_id"), ""), str_or(get(m, "watek"), "")))
 }
 
-fn attr_value<W: Swiat>(s: &W, o: &W::Obiekt, nazwa: &str) -> Result<Value, W::Blad> {
-    s.atrybut(o, nazwa)
-}
-
 fn attr_string<W: Swiat>(s: &W, o: &W::Obiekt, nazwa: &str) -> Result<String, W::Blad> {
     Ok(tekst_pythona(&s.atrybut(o, nazwa)?))
 }
@@ -606,13 +594,6 @@ fn attr_opt_string<W: Swiat>(s: &W, o: &W::Obiekt, nazwa: &str) -> Result<Option
     Ok(match s.atrybut_opcjonalny(o, nazwa)? {
         Some(Value::Null) | None => None,
         Some(v) => Some(tekst_pythona(&v)),
-    })
-}
-
-fn attr_opt_bool<W: Swiat>(s: &W, o: &W::Obiekt, nazwa: &str) -> Result<Option<bool>, W::Blad> {
-    Ok(match s.atrybut_opcjonalny(o, nazwa)? {
-        Some(Value::Null) | None => None,
-        Some(v) => Some(prawdziwa(&v)),
     })
 }
 
@@ -654,10 +635,6 @@ fn w_tura_dir<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<PathBuf, W::Blad> {
 
 fn w_komendy<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<PathBuf, W::Blad> {
     attr_path(s, w, "komendy")
-}
-
-fn w_cwd<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<PathBuf, W::Blad> {
-    attr_path(s, w, "cwd")
 }
 
 fn w_blokada<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<PathBuf, W::Blad> {
@@ -1161,10 +1138,6 @@ fn paczka_powrot<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<String, W::Blad> {
 
 fn paczka_przejecie<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<String, W::Blad> {
     Ok(tekst_pythona(&call_paczka(s, "przejecie", vec![arg_o(w)])?))
-}
-
-fn obiekty_attr<W: Swiat>(s: &W, o: &W::Obiekt, nazwa: &str) -> Result<Option<W::Obiekt>, W::Blad> {
-    s.atrybut_obiekt(o, nazwa)
 }
 
 fn znajdz_url(tekst: &str) -> Vec<String> {
@@ -1899,7 +1872,8 @@ fn okna_modelu_core<W: Swiat>(
             let Some(wid) = wid else {
                 continue;
             };
-            if !okna_lista.contains(&wid) || (tier != "" && !model.to_lowercase().contains(&tier.to_lowercase())) {
+            if !okna_lista.contains(&wid) || (!tier.is_empty() && !model.to_lowercase().contains(&tier.to_lowercase()))
+            {
                 continue;
             }
             let reset = get(&okno, "resetsAt")
@@ -2015,7 +1989,7 @@ fn linia_modelu_core<W: Swiat>(
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 fn b64_encode(dane: &[u8]) -> String {
-    let mut out = String::with_capacity((dane.len() + 2) / 3 * 4);
+    let mut out = String::with_capacity(dane.len().div_ceil(3) * 4);
     for ch in dane.chunks(3) {
         let b0 = ch[0] as u32;
         let b1 = *ch.get(1).unwrap_or(&0) as u32;
