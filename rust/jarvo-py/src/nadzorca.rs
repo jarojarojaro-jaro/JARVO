@@ -489,12 +489,12 @@ fn zbuduj_kwargs_popen<'py>(
     Ok(kwargs)
 }
 
-fn uruchom_popen_py(
-    py: Python<'_>,
-    argv: &Bound<'_, PyAny>,
-    cwd: Option<&Bound<'_, PyAny>>,
-    env: Option<&Bound<'_, PyAny>>,
-    plik: Option<&Bound<'_, PyAny>>,
+fn uruchom_popen_py<'py>(
+    py: Python<'py>,
+    argv: &Bound<'py, PyAny>,
+    cwd: Option<&Bound<'py, PyAny>>,
+    env: Option<&Bound<'py, PyAny>>,
+    plik: Option<&Bound<'py, PyAny>>,
     breakaway: &AtomicBool,
     log: &dyn Fn(&str),
 ) -> Result<Py<PyAny>, rdzen::BladProcesu> {
@@ -503,7 +503,7 @@ fn uruchom_popen_py(
         .getattr("Popen")
         .map_err(|e| rdzen::BladProcesu::Inny(err_str(py, &e)))?;
     let args = PyTuple::new(py, [argv.clone()]).map_err(|e| rdzen::BladProcesu::Inny(err_str(py, &e)))?;
-    let wywolaj = |flagi: Option<u32>| -> PyResult<Bound<'_, PyAny>> {
+    let wywolaj = |flagi: Option<u32>| -> PyResult<Bound<'py, PyAny>> {
         let kwargs = zbuduj_kwargs_popen(py, cwd, env, plik, !WINDOWS, flagi)?;
         popen.call(args.clone(), Some(&kwargs))
     };
@@ -806,7 +806,9 @@ impl rdzen::Sasiedzi for PySasiedzi {
                 .and_then(|m| m.getattr("migawka_logow_serwera"))
                 .and_then(|f| f.call1((u_py, log_py)))
                 .map_err(|e| self.blad_tekstu(py, e))?;
-            let d = wynik.cast::<PyDict>().map_err(|e| self.blad_tekstu(py, e))?;
+            let d = wynik
+                .cast::<PyDict>()
+                .map_err(|e| self.blad_tekstu(py, PyErr::from(e)))?;
             let mut mapa = Map::new();
             for (k, v) in d.iter() {
                 let klucz = k
@@ -1599,7 +1601,10 @@ fn meta_gotowej(py: Python<'_>, meta: &Option<rdzen::MetaGotowej>) -> PyResult<(
     let Some(meta) = meta else {
         return Ok((None, None));
     };
-    let modul = py.import("jarvo.jarvo_rdzen.nadzorca")?;
+    let modul = match py.import("jarvo.nadzorca") {
+        Ok(m) => m,
+        Err(_) => py.import("jarvo.jarvo_rdzen.nadzorca")?,
+    };
     match meta {
         rdzen::MetaGotowej::Brama { dane } => {
             let f = modul.getattr("brama_gotowa")?.unbind();
@@ -2751,7 +2756,7 @@ impl rdzen::GlowneZaleznosci for GlownePy {
             let mut wynik = Vec::new();
             for element in lista.try_iter().map_err(|e| self.z.blad_tekstu(py, e))? {
                 let element = element.map_err(|e| self.z.blad_tekstu(py, e))?;
-                wynik.push(usluga_z_py(py, &element)?);
+                wynik.push(usluga_z_py(py, &element).map_err(|e| self.z.blad_tekstu(py, e))?);
             }
             Ok(wynik)
         })

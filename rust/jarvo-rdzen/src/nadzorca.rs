@@ -9,8 +9,7 @@
 
 use std::any::Any;
 use std::collections::{HashMap, VecDeque};
-use std::ffi::OsString;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
@@ -2141,14 +2140,10 @@ pub fn zapytaj_brame_z(
     let koniec = Instant::now() + Duration::from_secs_f64(limit.max(0.0));
     let surowe = if WINDOWS {
         let nazwa = potok_bramy_sciezka(dane);
-        let mut plik = None;
-        loop {
+        let mut plik = loop {
             sprawdz(przerwanie)?;
             match OpenOptions::new().read(true).write(true).open(&nazwa) {
-                Ok(f) => {
-                    plik = Some(f);
-                    break;
-                }
+                Ok(f) => break f,
                 Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
                 Err(_) => {
                     if Instant::now() >= koniec {
@@ -2157,8 +2152,7 @@ pub fn zapytaj_brame_z(
                     czekaj_ms(50, przerwanie)?;
                 }
             }
-        }
-        let mut plik = plik.expect("plik potoku");
+        };
         if plik.write_all(&linia).is_err() {
             return Ok(None);
         }
@@ -2773,7 +2767,14 @@ pub fn usluga_komputera(
     }
     let python = z.python_jarva(u)?;
     if let Err(blad) = z.komputer_nakladka_bramki(u, app, &python)
-        && !matches!(blad, Blad::System { .. })
+        && !matches!(
+            &blad,
+            Blad::System { .. }
+                | Blad::Komunikat {
+                    rodzaj: Rodzaj::System,
+                    ..
+                }
+        )
     {
         return Err(blad);
     }
@@ -3248,6 +3249,7 @@ pub fn nadzorca_nowy(w: WejscieNadzorcy) -> Result<Arc<Nadzorca>, Blad> {
     let stany: Vec<Stan> = stany_wejsciowe.into_iter().map(|(u, d)| Stan::nowy(u, d)).collect();
     let nazwy: Vec<String> = stany.iter().map(|s| s.u.nazwa.clone()).collect();
     let cfg = w.cfg;
+    let plik_stanu = w.u.stan.join("nadzorca.json");
     let ster = Arc::new(Sterowanie {
         u: w.u,
         env: w.env,
@@ -3271,7 +3273,7 @@ pub fn nadzorca_nowy(w: WejscieNadzorcy) -> Result<Arc<Nadzorca>, Blad> {
         log_zewn: w.log_zewn,
         dziennik: w.dziennik,
         blokada_logu: Mutex::new(()),
-        plik_stanu: w.u.stan.join("nadzorca.json"),
+        plik_stanu,
         sasiedzi: w.sasiedzi,
         procesy: w.procesy,
         kanal_zaleznosci: w.kanal_zaleznosci,
@@ -4367,11 +4369,15 @@ impl Nadzorca {
     fn kompiluj_skarbiec(&self) -> Result<(), Blad> {
         {
             let mut kompilacja = self.ster.kompilacja.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(proces) = kompilacja.as_ref() {
-                if proces.poll().is_none() {
+            let kod = if let Some(proces) = kompilacja.as_ref() {
+                let Some(kod) = proces.poll() else {
                     return Ok(());
-                }
-                let kod = proces.poll().unwrap_or(0);
+                };
+                Some(kod)
+            } else {
+                None
+            };
+            if let Some(kod) = kod {
                 *kompilacja = None;
                 drop(kompilacja);
                 let opis = self.ster.sasiedzi.wiedza_opis_kompilacji(&self.ster.u, kod)?;
@@ -4851,5 +4857,1078 @@ pub fn zrestartuj_brame_z(u: &Uklad, z: &dyn RestartZaleznosci) -> Result<String
         Ok("bez_nadzorcy".to_owned())
     } else {
         Ok("nie_dziala".to_owned())
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use crate::testowe::Katalog;
+    use std::collections::HashMap;
+    use std::ffi::OsString;
+    use std::fs::File;
+    use std::net::TcpListener;
+    use std::sync::atomic::AtomicBool;
+
+    fn uklad_t(t: &Katalog) -> Uklad {
+        let mut env: HashMap<String, OsString> = HashMap::new();
+        env.insert(
+            "JARVO_ROOT".to_owned(),
+            OsString::from(t.sciezka().to_string_lossy().into_owned()),
+        );
+        crate::sciezki::uklad(&env).unwrap()
+    }
+
+    fn napisz(p: &Path, tekst: &str) {
+        if let Some(k) = p.parent() {
+            fs::create_dir_all(k).unwrap();
+        }
+        fs::write(p, tekst).unwrap();
+    }
+
+    struct Atrapa {
+        python: PathBuf,
+        komputer: bool,
+        wektory: bool,
+        lokalny_stan: Value,
+        lokalny_przygotuj: PrzygotowanieLamy,
+        lokalny_gotowa: bool,
+        lokalny_blad: Option<String>,
+        obniz: Option<ZmianaLamy>,
+        pod_nadzorca: bool,
+    }
+
+    impl Atrapa {
+        fn nowa() -> Self {
+            Atrapa {
+                python: PathBuf::from("/usr/bin/python3"),
+                komputer: false,
+                wektory: false,
+                lokalny_stan: serde_json::json!({}),
+                lokalny_przygotuj: PrzygotowanieLamy {
+                    argv: vec!["llama-server".to_owned()],
+                    katalog: "/tmp".to_owned(),
+                    silnik: "llama".to_owned(),
+                    env: Vec::new(),
+                },
+                lokalny_gotowa: false,
+                lokalny_blad: None,
+                obniz: None,
+                pod_nadzorca: false,
+            }
+        }
+    }
+
+    impl Sasiedzi for Atrapa {
+        fn argv_hermesa(&self, _checkout: &Path, argumenty: &[String]) -> Result<Vec<String>, Blad> {
+            let mut w = vec![
+                self.python.to_string_lossy().into_owned(),
+                "-P".to_owned(),
+                "-m".to_owned(),
+                "hermes_cli.main".to_owned(),
+            ];
+            w.extend_from_slice(argumenty);
+            Ok(w)
+        }
+
+        fn python_jarva(&self, _u: &Uklad) -> Result<PathBuf, Blad> {
+            Ok(self.python.clone())
+        }
+
+        fn argumenty_korzenia(&self, u: &Uklad, _env: &[(String, String)]) -> Result<Vec<String>, Blad> {
+            Ok(vec!["--korzen".to_owned(), u.root.to_string_lossy().into_owned()])
+        }
+
+        fn env_podprocesu(&self, _u: &Uklad, env: &[(String, String)]) -> Result<Vec<(String, String)>, Blad> {
+            Ok(env
+                .iter()
+                .filter(|(k, _)| {
+                    let k = k.to_uppercase();
+                    k != "JARVO_TOKEN" && k != "JARVO_REF"
+                })
+                .cloned()
+                .collect())
+        }
+
+        fn komputer_nakladka_bramki(&self, _u: &Uklad, _app: &Path, _python: &Path) -> Result<(), Blad> {
+            Ok(())
+        }
+
+        fn komputer_dziala(&self, _u: &Uklad) -> Result<bool, Blad> {
+            Ok(self.komputer)
+        }
+
+        fn komputer_do_startu(&self, _u: &Uklad, _env: &[(String, String)]) -> Result<bool, Blad> {
+            Ok(self.komputer)
+        }
+
+        fn wektory_zdrowie(&self, _app: &Path, _stan: &Path) -> Result<bool, Blad> {
+            Ok(self.wektory)
+        }
+
+        fn lokalny_przygotuj_usluge(&self, _u: &Uklad) -> Result<PrzygotowanieLamy, Blad> {
+            Ok(self.lokalny_przygotuj.clone())
+        }
+
+        fn lokalny_stan_uslugi(&self, _u: &Uklad) -> Result<Value, Blad> {
+            Ok(self.lokalny_stan.clone())
+        }
+
+        fn lokalny_migawka_logow(&self, _u: &Uklad, _log_plik: Option<&Path>) -> Result<Value, Blad> {
+            Ok(serde_json::json!({}))
+        }
+
+        fn lokalny_usluga_gotowa(
+            &self,
+            _adres: &str,
+            _logi_od: &Value,
+            _sprawdz_odpowiedz: bool,
+            _silnik: &str,
+        ) -> Result<(bool, Option<String>), Blad> {
+            Ok((self.lokalny_gotowa, self.lokalny_blad.clone()))
+        }
+
+        fn lokalny_obniz(&self, _u: &Uklad, _powod: &str) -> Result<Option<ZmianaLamy>, Blad> {
+            Ok(self.obniz.clone())
+        }
+
+        fn lokalny_pod_nadzorca(&self, _u: &Uklad) -> Result<bool, Blad> {
+            Ok(self.pod_nadzorca)
+        }
+
+        fn wiedza_archiwizuj_briefy(&self, _u: &Uklad) -> Result<Vec<String>, Blad> {
+            Ok(Vec::new())
+        }
+
+        fn wiedza_pora_kompilacji(&self, _u: &Uklad) -> Result<bool, Blad> {
+            Ok(false)
+        }
+
+        fn wiedza_polecenie_kompilacji(
+            &self,
+            _u: &Uklad,
+            _env: &[(String, String)],
+        ) -> Result<(Vec<String>, Vec<(String, String)>, Option<PathBuf>), Blad> {
+            Ok((Vec::new(), Vec::new(), None))
+        }
+
+        fn wiedza_opis_kompilacji(&self, _u: &Uklad, kod: i32) -> Result<String, Blad> {
+            Ok(format!("wynik kod {kod}"))
+        }
+
+        fn wiedza_rutyny_czekaja(&self, _u: &Uklad) -> Result<bool, Blad> {
+            Ok(false)
+        }
+
+        fn wiedza_wlacz_po_mozgu(&self, _u: &Uklad, _env: &[(String, String)]) -> Result<Option<Value>, Blad> {
+            Ok(None)
+        }
+
+        fn sprzatanie_sprzataj(&self, _dane: &Path) -> Result<Vec<(String, f64)>, Blad> {
+            Ok(Vec::new())
+        }
+
+        fn instalator_stan_serwisu(&self, _u: &Uklad) -> Result<(Option<Value>, String), Blad> {
+            Ok((None, "nie działa".to_owned()))
+        }
+
+        fn instalator_usluga_nadzorcy(&self, _stan: &Value, _nazwa: &str) -> Result<Value, Blad> {
+            Ok(serde_json::json!({}))
+        }
+
+        fn instalator_czekaj_na_tury(&self, _u: &Uklad) -> Result<(), Blad> {
+            Ok(())
+        }
+
+        fn znacznik_planowanego_stopu(
+            &self,
+            _python: &Path,
+            _env: &[(String, String)],
+            _pidy: &[i64],
+        ) -> Result<(), Blad> {
+            Ok(())
+        }
+
+        fn srodowisko_jarva(&self, _u: &Uklad) -> Result<Vec<(String, String)>, Blad> {
+            Ok(Vec::new())
+        }
+
+        fn uklad_z_otoczenia(&self) -> Result<Uklad, Blad> {
+            Ok(Uklad::z_pol(std::array::from_fn(|_| PathBuf::new())))
+        }
+    }
+
+    struct ProcesyBrak;
+
+    impl Procesy for ProcesyBrak {
+        fn uruchom(
+            &self,
+            _argv: &[String],
+            _cwd: Option<&Path>,
+            _env: &[(String, String)],
+            _plik: Box<dyn Any + Send>,
+            _naglowek: &str,
+            _breakaway: &AtomicBool,
+            _log: &dyn Fn(&str),
+        ) -> Result<Box<dyn Proces>, BladProcesu> {
+            Err(BladProcesu::BrakDostepu)
+        }
+
+        fn uruchom_kompilacje(
+            &self,
+            _argv: &[String],
+            _env: &[(String, String)],
+            _cwd: Option<&Path>,
+        ) -> Result<Box<dyn Proces>, BladProcesu> {
+            Err(BladProcesu::BrakDostepu)
+        }
+    }
+
+    struct KanalBrak;
+
+    impl KanalZaleznosci for KanalBrak {
+        fn losowe_bajty(&self, n: usize) -> Result<Vec<u8>, Blad> {
+            Ok(vec![0u8; n])
+        }
+
+        fn nowy_sluchacz(&self, _adres: &str, _rodzina: &str) -> Result<Box<dyn Sluchacz>, Blad> {
+            Err(blad_nadzorcy("brak kanału w teście"))
+        }
+
+        fn polacz_kanal(
+            &self,
+            _adres: &str,
+            _rodzina: &str,
+            _limit: f64,
+            _przerwanie: &dyn Przerwanie,
+        ) -> Result<Box<dyn Polaczenie>, BladPol> {
+            Err(BladPol::Ose("brak kanału".to_owned()))
+        }
+    }
+
+    fn nadzorca_test(u: &Uklad, uslugi: Vec<Usluga>, cfg: Konfiguracja) -> Result<Arc<Nadzorca>, Blad> {
+        let mut stany = Vec::new();
+        for usluga in uslugi {
+            let dz = DziennikPlik::nowy(&u.logi.join(format!("{}.log", usluga.nazwa)), 1_000_000, 3);
+            stany.push((usluga, Arc::new(dz) as Arc<dyn Dziennik>));
+        }
+        let dziennik: Arc<dyn Dziennik> = Arc::new(DziennikPlik::nowy(&u.logi.join("nadzorca.log"), 1_000_000, 3));
+        let sasiedzi: Arc<dyn Sasiedzi> = Arc::new(Atrapa::nowa());
+        let procesy: Arc<dyn Procesy> = Arc::new(ProcesyBrak);
+        let kanal: Arc<dyn KanalZaleznosci> = Arc::new(KanalBrak);
+        nadzorca_nowy(WejscieNadzorcy {
+            u: u.clone(),
+            stany,
+            dziennik,
+            env: Vec::new(),
+            cfg,
+            log_zewn: None,
+            sasiedzi,
+            procesy,
+            kanal_zaleznosci: kanal,
+            obsluz: Arc::new(|_| Ok(Value::Null)),
+        })
+    }
+
+    #[test]
+    fn sekrety_iso_kod_i_port() {
+        assert_eq!(
+            bez_sekretow("token 123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw koniec"),
+            "token … koniec"
+        );
+        assert_eq!(bez_sekretow("bez sekretu"), "bez sekretu");
+        assert!(bez_sekretow(&"a".repeat(40)).contains('…'));
+        assert_eq!(iso(None), None);
+        assert_eq!(iso(Some(0.0)), Some("1970-01-01T00:00:00+00:00".to_owned()));
+        assert_eq!(kod_tekst(75), "75");
+        assert_eq!(kod_tekst(-9), "-9 (sygnał 9)");
+        assert_eq!(kod_tekst(0x1_0000), "65536 (0x00010000)");
+        assert_eq!(fmt_g(0.4), "0.4");
+        assert_eq!(fmt_g(10.0), "10");
+        assert_eq!(port_panelu(&[]).unwrap(), PORT_PANELU);
+        assert_eq!(
+            port_panelu(&[("JARVO_PANEL_PORT".to_owned(), "19123".to_owned())]).unwrap(),
+            19123
+        );
+        let blad = port_panelu(&[("JARVO_PANEL_PORT".to_owned(), "abc".to_owned())]).unwrap_err();
+        assert!(tekst_bledu(&blad).contains("JARVO_PANEL_PORT='abc'"));
+        assert_eq!(opis_wlasciciela(None, None), "system nie podał, który");
+        assert_eq!(opis_wlasciciela(Some(12), Some("python.exe")), "PID 12, python.exe");
+    }
+
+    #[test]
+    fn skrot_adres_i_potok() {
+        let t = Katalog::nowy();
+        let u = uklad_t(&t);
+        let s = skrot_sciezki(t.sciezka());
+        assert_eq!(s.len(), 16);
+        assert_eq!(s, skrot_sciezki(t.sciezka()));
+        assert!(potok_bramy(&u.dane).starts_with("\\\\.\\pipe\\hermes-gateway-"));
+        let (adres, rodzina) = adres_kanalu(&u);
+        if WINDOWS {
+            assert_eq!(rodzina, "AF_PIPE");
+            assert!(adres.starts_with("\\\\.\\pipe\\jarvo-nadzorca-"));
+        } else {
+            assert_eq!(rodzina, "AF_UNIX");
+            assert_eq!(adres, u.stan.join("nadzorca.sock").to_string_lossy());
+        }
+    }
+
+    #[test]
+    fn znacznik_zatrzymania_i_stan_z_pliku() {
+        let t = Katalog::nowy();
+        let u = uklad_t(&t);
+        assert!(!zatrzymany(&u));
+        assert!(!zdejmij_zatrzymanie(&u, &BezPrzerwania).unwrap());
+        oznacz_zatrzymanie(&u, "jarvo down, token 123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw").unwrap();
+        assert!(zatrzymany(&u));
+        let z: Value = serde_json::from_slice(&fs::read(plik_zatrzymania(&u)).unwrap()).unwrap();
+        let powod = z["powod"].as_str().unwrap();
+        assert!(powod.starts_with("jarvo down") && !powod.contains("AAHdq"));
+        assert!(z["kiedy"].as_str().is_some());
+        assert_eq!(z["pid"].as_u64(), Some(u64::from(std::process::id())));
+        assert_eq!(stan_z_pliku(&u), Value::Object(Map::new()));
+        assert!(zdejmij_zatrzymanie(&u, &BezPrzerwania).unwrap());
+        assert!(!zatrzymany(&u));
+        assert!(komunikat_zatrzymany(&u).contains("Serwis Jarva jest zatrzymany"));
+        oznacz_zatrzymanie(&u, "jarvo down").unwrap();
+        assert!(komunikat_zatrzymany(&u).contains("jarvo up"));
+        assert!(komunikat_zatrzymany(&u).contains("--wznow"));
+    }
+
+    #[test]
+    fn dziennik_rotacja_kopiuj_i_przytnij() {
+        let t = Katalog::nowy();
+        let p = t.sciezka().join("x.log");
+        let d = DziennikPlik::nowy(&p, 100, 2);
+        let mut f = d.otworz().unwrap();
+        let plik = f.downcast_mut::<File>().unwrap();
+        plik.write_all(&vec![b'a'; 150]).unwrap();
+        assert!(d.rotuj(false).unwrap());
+        plik.write_all(&[b'b'; 10]).unwrap();
+        assert_eq!(fs::read(&p).unwrap(), vec![b'b'; 10]);
+        assert_eq!(fs::read(p.with_file_name("x.log.1")).unwrap(), vec![b'a'; 150]);
+        assert!(!d.rotuj(false).unwrap());
+        plik.write_all(&vec![b'c'; 95]).unwrap();
+        assert!(d.rotuj(false).unwrap());
+        assert!(d.rotuj(true).unwrap());
+        plik.write_all(b"d").unwrap();
+        drop(f);
+        assert_eq!(fs::read(&p).unwrap(), b"d".to_vec());
+        assert_eq!(
+            fs::read(p.with_file_name("x.log.2")).unwrap(),
+            [vec![b'b'; 10], vec![b'c'; 95]].concat()
+        );
+    }
+
+    #[test]
+    fn port_api_bramy_i_http_gotowa() {
+        let t = Katalog::nowy();
+        let dane = t.sciezka().join("dane");
+        assert_eq!(port_api_bramy(&dane), None);
+        napisz(&dane.join(".env"), "API_SERVER_KEY=krotki\n");
+        assert_eq!(port_api_bramy(&dane), None);
+        napisz(
+            &dane.join(".env"),
+            "\u{feff}export API_SERVER_KEY='kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk'\n",
+        );
+        assert_eq!(port_api_bramy(&dane), Some(8642));
+        napisz(
+            &dane.join(".env"),
+            "API_SERVER_KEY=kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk\nAPI_SERVER_PORT=19177\n",
+        );
+        assert_eq!(port_api_bramy(&dane), Some(19177));
+        let port = uruchom_serwer_http("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+        assert!(http_gotowa(&format!("http://127.0.0.1:{port}/api/status"), 2.0));
+        let port = uruchom_serwer_http("HTTP/1.1 503 Service\r\nContent-Length: 0\r\n\r\n");
+        assert!(!http_gotowa(&format!("http://127.0.0.1:{port}/api/status"), 2.0));
+    }
+
+    fn uruchom_serwer_http(odpowiedz: &'static str) -> u16 {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            if let Ok((mut s, _)) = listener.accept() {
+                let mut bufor = [0u8; 2048];
+                let _ = s.read(&mut bufor);
+                let _ = s.write_all(odpowiedz.as_bytes());
+            }
+        });
+        port
+    }
+
+    fn uruchom_serwer_http_json(odpowiedz: Value) -> u16 {
+        let cialo = serde_json::to_vec(&odpowiedz).unwrap();
+        let naglowek = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+            cialo.len()
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        thread::spawn(move || {
+            if let Ok((mut s, _)) = listener.accept() {
+                let mut bufor = [0u8; 2048];
+                let _ = s.read(&mut bufor);
+                let _ = s.write_all(naglowek.as_bytes());
+                let _ = s.write_all(&cialo);
+            }
+        });
+        port
+    }
+
+    #[test]
+    fn panel_gotowy_tylko_dla_wlasnego_hermes_home() {
+        let t = Katalog::nowy();
+        let dane = t.sciezka().join("dane");
+        fs::create_dir_all(&dane).unwrap();
+        let port = uruchom_serwer_http_json(serde_json::json!({
+            "version": "0.21.5",
+            "hermes_home": dane.to_string_lossy().into_owned(),
+            "auth_required": false
+        }));
+        let adres = format!("http://127.0.0.1:{port}/api/status");
+        assert!(panel_gotowy(&adres, &dane, 2.0));
+        let port = uruchom_serwer_http_json(serde_json::json!({
+            "version": "0.21.5",
+            "hermes_home": t.sciezka().join("prywatny-hermes").to_string_lossy().into_owned(),
+            "auth_required": false
+        }));
+        assert!(!panel_gotowy(
+            &format!("http://127.0.0.1:{port}/api/status"),
+            &dane,
+            2.0
+        ));
+        let port = uruchom_serwer_http_json(serde_json::json!({
+            "version": "0.21.5",
+            "auth_required": true
+        }));
+        assert!(panel_gotowy(&format!("http://127.0.0.1:{port}/api/status"), &dane, 2.0));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn zapytaj_brame_i_brama_gotowa() {
+        use std::os::unix::net::UnixListener;
+        let t = Katalog::nowy();
+        let dane = t.sciezka().join("dane");
+        fs::create_dir_all(&dane).unwrap();
+        assert!(zapytaj_brame(&dane, "identify", 1.0).is_none());
+        let gniazdo = dane.join("gateway.sock");
+        let listener = UnixListener::bind(&gniazdo).unwrap();
+        let watek = thread::spawn(move || {
+            if let Ok((mut s, _)) = listener.accept() {
+                let mut bufor = [0u8; 1024];
+                let _ = s.read(&mut bufor);
+                let odp = serde_json::json!({"ok": true, "protocol": 1, "result": {"kind": "gateway", "pid": 4242}});
+                let _ = s.write_all(format!("{odp}\n").as_bytes());
+            }
+        });
+        assert_eq!(
+            zapytaj_brame(&dane, "identify", 2.0),
+            Some(serde_json::json!({"kind": "gateway", "pid": 4242}))
+        );
+        assert!(brama_gotowa(&dane));
+        watek.join().unwrap();
+        assert!(!brama_gotowa(&dane));
+    }
+
+    #[test]
+    fn wlasciciel_portu_i_odcisk() {
+        let port = {
+            let s = TcpListener::bind("127.0.0.1:0").unwrap();
+            s.local_addr().unwrap().port()
+        };
+        assert!(wlasciciel_portu(port).is_none());
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let kto = wlasciciel_portu(port).unwrap();
+        if LINUX {
+            assert_eq!(kto.0, Some(i64::from(std::process::id())));
+            assert!(kto.1.is_some());
+        }
+        drop(listener);
+        let odcisk = odcisk_procesu(Some(i64::from(std::process::id())));
+        assert!(odcisk.is_some());
+        assert_eq!(odcisk_procesu(Some(0)), None);
+        assert_eq!(odcisk_procesu(None), None);
+        assert!(nazwa_procesu(i64::from(std::process::id())).is_some() || !LINUX);
+        assert!(dzieci(i64::from(std::process::id())).is_empty() || WINDOWS);
+    }
+
+    #[test]
+    fn usluga_pomocnika_argv_env_i_limity() {
+        let t = Katalog::nowy();
+        let u = uklad_t(&t);
+        let python = t.sciezka().join("python");
+        napisz(&python, "");
+        let mut atrapa = Atrapa::nowa();
+        atrapa.python = python;
+        let z: Arc<dyn Sasiedzi> = Arc::new(atrapa);
+        let app = t.sciezka().join("app");
+        let env = vec![
+            ("JARVO_TOKEN".to_owned(), "x".to_owned()),
+            ("JARVO_REF".to_owned(), "z-okna".to_owned()),
+            ("JARVO_ROOT".to_owned(), u.root.to_string_lossy().into_owned()),
+        ];
+        assert!(usluga_pomocnika(&z, &u, &env, None).unwrap().is_none());
+        assert!(usluga_pomocnika(&z, &u, &env, Some(&app)).unwrap().is_none());
+        napisz(&app.join("jarvo").join("start.py"), "# atrapa\n");
+        let usluga = usluga_pomocnika(&z, &u, &env, Some(&app)).unwrap().unwrap();
+        assert_eq!(usluga.nazwa, POMOCNIK);
+        assert_eq!(usluga.kolejnosc, 2);
+        assert_eq!(usluga.limit_stopu, Some(LIMIT_STOPU_POMOCNIKA));
+        let start = app.join("jarvo").join("start.py");
+        assert_eq!(
+            usluga.argv[1..5].to_vec(),
+            vec![
+                "-I".to_owned(),
+                "-X".to_owned(),
+                "utf8".to_owned(),
+                start.to_string_lossy().into_owned()
+            ]
+        );
+        assert_eq!(
+            usluga.argv[5..].to_vec(),
+            vec![
+                "--korzen".to_owned(),
+                u.root.to_string_lossy().into_owned(),
+                "update".to_owned(),
+                "--pomocnik".to_owned()
+            ]
+        );
+        assert_eq!(usluga.cwd.as_deref(), Some(u.stan.as_path()));
+        let env_p = usluga.env.unwrap();
+        assert!(!env_p.iter().any(|(k, _)| k == "JARVO_TOKEN" || k == "JARVO_REF"));
+        assert!(env_p.iter().any(|(k, _)| k == "JARVO_ROOT"));
+    }
+
+    #[test]
+    fn usluga_wektorow_komputer_i_llama() {
+        let t = Katalog::nowy();
+        let u = uklad_t(&t);
+        let app = t.sciezka().join("app");
+        let python = t.sciezka().join("python");
+        napisz(&python, "");
+        napisz(&app.join("wiedza").join("wektory.py"), "#\n");
+        let venv_py = t.sciezka().join("venv").join("python");
+        napisz(&venv_py, "");
+        let model = u.jarvo_dane().join("models").join("e5-small");
+        fs::create_dir_all(&model).unwrap();
+        let spis = serde_json::json!({
+            "venv-narzedzia": {"python": venv_py.to_string_lossy().into_owned()},
+            "model-e5-small": {"katalog": model.to_string_lossy().into_owned()}
+        });
+        napisz(&u.stan.join("narzedzia.json"), &serde_json::to_string(&spis).unwrap());
+        let mut atrapa = Atrapa::nowa();
+        atrapa.python = python.clone();
+        let z: Arc<dyn Sasiedzi> = Arc::new(atrapa);
+        let env = vec![("JARVO_ROOT".to_owned(), u.root.to_string_lossy().into_owned())];
+        let wek = usluga_wektorow(&z, &u, &env, Some(&app)).unwrap().unwrap();
+        assert_eq!(wek.nazwa, WEKTORY);
+        assert_eq!(wek.kolejnosc, 3);
+        assert_eq!(wek.limit_stopu, Some(LIMIT_STOPU_WEKTOROW));
+        assert_eq!(wek.argv[0], venv_py.to_string_lossy().into_owned());
+        assert_eq!(wek.argv.last().map(String::as_str), Some("2"));
+        assert!(!wek.gotowa.as_ref().unwrap()().unwrap());
+        let wek2 = wektory_gotowe(z.as_ref(), &app, &u.jarvo_dane().join("state")).unwrap();
+        assert!(!wek2);
+
+        assert!(usluga_komputera(&z, &u, &env, Some(&app)).unwrap().is_none());
+        napisz(&app.join("komputer").join("usluga.py"), "#\n");
+        let komp = usluga_komputera(&z, &u, &env, Some(&app)).unwrap().unwrap();
+        assert_eq!(komp.nazwa, KOMPUTER);
+        assert_eq!(komp.limit_stopu, Some(LIMIT_STOPU_KOMPUTERA));
+        assert!(!komputer_gotowy(z.as_ref(), &u).unwrap());
+        assert!(!komp.wlaczona.as_ref().unwrap()().unwrap());
+
+        let mut atrapa2 = Atrapa::nowa();
+        atrapa2.python = python;
+        atrapa2.lokalny_stan = serde_json::json!({"adres": "http://127.0.0.1:8080/v1", "silnik": "llama"});
+        atrapa2.lokalny_przygotuj = PrzygotowanieLamy {
+            argv: vec!["llama-server".to_owned()],
+            katalog: t.sciezka().to_string_lossy().into_owned(),
+            silnik: "llama".to_owned(),
+            env: Vec::new(),
+        };
+        atrapa2.lokalny_gotowa = false;
+        let z2: Arc<dyn Sasiedzi> = Arc::new(atrapa2);
+        let llama = usluga_llama(&z2, &u, &env).unwrap();
+        assert_eq!(llama.nazwa, LLAMA);
+        assert_eq!(llama.kolejnosc, 3);
+        assert_eq!(llama.limit_stopu, Some(LIMIT_STOPU_LLAMA));
+        let p = llama.przygotuj.as_ref().unwrap()().unwrap();
+        assert_eq!(p.argv, vec!["llama-server".to_owned()]);
+        assert_eq!(p.cwd, Some(t.sciezka().to_path_buf()));
+        if LINUX_ALIAS {
+            assert!(p.env.as_ref().unwrap().iter().any(|(k, _)| k == "LD_LIBRARY_PATH"));
+        }
+        assert!(!llama.gotowa.as_ref().unwrap()().unwrap());
+        assert!(!llama.wlaczona.as_ref().unwrap()().unwrap());
+    }
+
+    const LINUX_ALIAS: bool = LINUX;
+
+    #[test]
+    fn uslugi_jarva_argv_srodowisko_i_limity() {
+        let t = Katalog::nowy();
+        let u = uklad_t(&t);
+        let mut atrapa = Atrapa::nowa();
+        let python = t.sciezka().join("python-hermes");
+        napisz(&python, "");
+        atrapa.python = python.clone();
+        let z: Arc<dyn Sasiedzi> = Arc::new(atrapa);
+        let blad = uslugi_jarva(&z, &u, &[]).unwrap_err();
+        assert!(tekst_bledu(&blad).contains("current.json"));
+        let checkout = u.program.join("hermes").join("f97608f");
+        let py = crate::srodowisko::hermes_python(&checkout);
+        napisz(
+            &u.program.join("current.json"),
+            &serde_json::json!({"hermes": checkout.to_string_lossy().into_owned()}).to_string(),
+        );
+        let blad = uslugi_jarva(&z, &u, &[]).unwrap_err();
+        assert!(tekst_bledu(&blad).contains("Brak Pythona Hermesa"));
+        napisz(&py, "");
+        let env = vec![
+            ("PATH".to_owned(), "/usr/bin".to_owned()),
+            ("JARVO_PANEL_PORT".to_owned(), "19123".to_owned()),
+        ];
+        let uslugi = uslugi_jarva(&z, &u, &env).unwrap();
+        assert_eq!(uslugi[0].nazwa, "brama");
+        assert_eq!(uslugi[1].nazwa, "panel");
+        assert_eq!(uslugi[0].kolejnosc, 0);
+        assert_eq!(uslugi[1].kolejnosc, 1);
+        assert_eq!(uslugi[0].limit_stopu, Some(LIMIT_STOPU_BRAMY));
+        assert_eq!(uslugi[1].limit_stopu, Some(LIMIT_STOPU_PANELU));
+        assert_eq!(uslugi[1].port, Some(19123));
+        let env_b = usluga_env(&uslugi[0]);
+        assert_eq!(mapa_get(&env_b, "HERMES_GATEWAY_DETACHED"), Some("1"));
+        assert_eq!(mapa_get(&env_b, "HERMES_SUPERVISED_CHILD"), Some("1"));
+        let env_p = usluga_env(&uslugi[1]);
+        assert_eq!(mapa_get(&env_p, "HERMES_SUPERVISED_CHILD"), Some("1"));
+        assert_eq!(mapa_get(&env_p, "HERMES_GATEWAY_DETACHED"), None);
+        let m = uslugi[1].argv.iter().position(|x| x == "-m").unwrap();
+        assert_eq!(
+            uslugi[1].argv[m..].to_vec(),
+            vec![
+                "-m".to_owned(),
+                "hermes_cli.main".to_owned(),
+                "dashboard".to_owned(),
+                "--host".to_owned(),
+                "127.0.0.1".to_owned(),
+                "--port".to_owned(),
+                "19123".to_owned(),
+                "--no-open".to_owned(),
+                "--skip-build".to_owned()
+            ]
+        );
+        let blad = uslugi_jarva(&z, &u, &[("JARVO_PANEL_PORT".to_owned(), "abc".to_owned())]).unwrap_err();
+        assert!(tekst_bledu(&blad).contains("JARVO_PANEL_PORT"));
+    }
+
+    fn usluga_env(u: &Usluga) -> Vec<(String, String)> {
+        u.env.clone().unwrap_or_default()
+    }
+
+    #[test]
+    fn nadzorca_walidacja_restart_i_obsluz() {
+        let t = Katalog::nowy();
+        let u = uklad_t(&t);
+        let cfg = Konfiguracja {
+            kanal: false,
+            takt: 0.01,
+            ..Konfiguracja::default()
+        };
+        let blad = nadzorca_test(
+            &u,
+            vec![Usluga::nowa("a", Vec::new()), Usluga::nowa("a", Vec::new())],
+            cfg.clone(),
+        )
+        .unwrap_err();
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::ZlaWartosc,
+                ..
+            }
+        ));
+        let blad = nadzorca_test(&u, vec![Usluga::nowa("Zle", Vec::new())], cfg.clone()).unwrap_err();
+        assert!(tekst_bledu(&blad).contains("zła nazwa usługi 'Zle'"));
+        let n = nadzorca_test(&u, vec![Usluga::nowa("a", Vec::new())], cfg).unwrap();
+        assert_eq!(n.nazwy(), &["a".to_owned()]);
+        let blad = n.restart("nie-ma").unwrap_err();
+        assert!(tekst_bledu(&blad).contains("Nie ma usługi 'nie-ma'"));
+        let odp = n.obsluz(serde_json::json!({"polecenie": "status"})).unwrap();
+        assert_eq!(odp["ok"], true);
+        assert_eq!(odp["stan"], serde_json::json!({}));
+        let odp = n
+            .obsluz(serde_json::json!({"polecenie": "restart", "nazwa": "a"}))
+            .unwrap();
+        assert_eq!(odp["ok"], true);
+        let odp = n
+            .obsluz(serde_json::json!({"polecenie": "stop", "powod": "próba kanału"}))
+            .unwrap();
+        assert_eq!(odp["ok"], true);
+        assert_eq!(odp["trwale"], true);
+        assert!(zatrzymany(&u));
+        let odp = n.obsluz(serde_json::json!({"polecenie": "nie-ma"})).unwrap();
+        assert_eq!(odp["ok"], false);
+        assert!(odp["blad"].as_str().unwrap().contains("Nieznane polecenie"));
+    }
+
+    #[test]
+    fn nadzorca_uruchom_szanuje_znacznik_i_konczy_po_stopie() {
+        let t = Katalog::nowy();
+        let u = uklad_t(&t);
+        oznacz_zatrzymanie(&u, "jarvo down").unwrap();
+        let cfg = Konfiguracja {
+            kanal: false,
+            szanuj_zatrzymanie: true,
+            takt: 0.01,
+            ..Konfiguracja::default()
+        };
+        let n = nadzorca_test(&u, Vec::new(), cfg.clone()).unwrap();
+        let blad = n.uruchom(&BezPrzerwania).unwrap_err();
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::NadzorcaZatrzymany,
+                ..
+            }
+        ));
+        assert!(!u.stan.join("nadzorca.json").exists());
+        zdejmij_zatrzymanie(&u, &BezPrzerwania).unwrap();
+        let n = nadzorca_test(&u, Vec::new(), cfg).unwrap();
+        n.zatrzymaj();
+        n.uruchom(&BezPrzerwania).unwrap();
+        let stan = stan_z_pliku(&u);
+        assert_eq!(stan["nadzorca"]["stan"], "zatrzymany");
+        assert_eq!(stan["dziala"], false);
+    }
+
+    #[test]
+    fn klient_brak_klucza_i_kanal_milczy() {
+        let t = Katalog::nowy();
+        let u = uklad_t(&t);
+        let blad = polacz_klient(u.clone(), 1.0).unwrap_err();
+        assert!(tekst_bledu(&blad).contains("brak klucza kanału"));
+        fs::create_dir_all(&u.stan).unwrap();
+        fs::write(u.stan.join("nadzorca.klucz"), b"k".repeat(32)).unwrap();
+        let k = Klient::nowy(u, 1.0);
+        assert_eq!(k.limit, 1.0);
+        assert_eq!(k.rodzina, if WINDOWS { "AF_PIPE" } else { "AF_UNIX" });
+    }
+
+    struct FakePol {
+        recv_n: Mutex<u32>,
+        send_n: Mutex<u32>,
+        klucz: Vec<u8>,
+        odpowiedz: Value,
+        zadanie: Arc<Mutex<Option<Value>>>,
+    }
+
+    impl Polaczenie for FakePol {
+        fn send_bytes(&self, dane: &[u8]) -> Result<(), BladPol> {
+            let mut n = self.send_n.lock().unwrap();
+            if *n == 3 {
+                let tekst = String::from_utf8_lossy(dane);
+                let v: Value = serde_json::from_str(&tekst).map_err(|_| BladPol::Wartosc("json".into()))?;
+                *self.zadanie.lock().unwrap() = Some(v);
+            }
+            *n += 1;
+            Ok(())
+        }
+
+        fn recv_bytes(&self, _maks: Option<usize>) -> Result<Vec<u8>, BladPol> {
+            let mut n = self.recv_n.lock().unwrap();
+            let wynik = match *n {
+                0 => {
+                    let mut w = b"#CHALLENGE#".to_vec();
+                    w.extend_from_slice(b"{sha256}");
+                    w.extend_from_slice(&[7u8; 40]);
+                    w
+                }
+                2 => {
+                    let mut m = b"{sha256}".to_vec();
+                    m.extend_from_slice(&[0u8; 40]);
+                    let mut w = b"{sha256}".to_vec();
+                    w.extend_from_slice(&hmac_sha256(&self.klucz, &m));
+                    w
+                }
+                3 => serde_json::to_vec(&self.odpowiedz).unwrap(),
+                _ => b"#WELCOME#".to_vec(),
+            };
+            *n += 1;
+            Ok(wynik)
+        }
+
+        fn poll(&self, _timeout: f64) -> Result<bool, BladPol> {
+            Ok(true)
+        }
+
+        fn close(&self) -> Result<(), BladPol> {
+            Ok(())
+        }
+    }
+
+    struct FakeKanal {
+        klucz: Vec<u8>,
+        odpowiedz: Value,
+        zadanie: Arc<Mutex<Option<Value>>>,
+    }
+
+    impl KanalZaleznosci for FakeKanal {
+        fn losowe_bajty(&self, n: usize) -> Result<Vec<u8>, Blad> {
+            Ok(vec![0u8; n])
+        }
+
+        fn nowy_sluchacz(&self, _adres: &str, _rodzina: &str) -> Result<Box<dyn Sluchacz>, Blad> {
+            Err(blad_nadzorcy("brak"))
+        }
+
+        fn polacz_kanal(
+            &self,
+            _adres: &str,
+            _rodzina: &str,
+            _limit: f64,
+            _przerwanie: &dyn Przerwanie,
+        ) -> Result<Box<dyn Polaczenie>, BladPol> {
+            Ok(Box::new(FakePol {
+                recv_n: Mutex::new(0),
+                send_n: Mutex::new(0),
+                klucz: self.klucz.clone(),
+                odpowiedz: self.odpowiedz.clone(),
+                zadanie: self.zadanie.clone(),
+            }))
+        }
+    }
+
+    #[test]
+    fn klient_status_restart_stop_i_blad() {
+        let t = Katalog::nowy();
+        let u = uklad_t(&t);
+        fs::create_dir_all(&u.stan).unwrap();
+        let klucz = b"k".repeat(32);
+        fs::write(u.stan.join("nadzorca.klucz"), &klucz).unwrap();
+        let zadanie = Arc::new(Mutex::new(None));
+        let z = FakeKanal {
+            klucz: klucz.clone(),
+            odpowiedz: serde_json::json!({"ok": true, "stan": {"nadzorca": {"pid": 1}, "uslugi": {}}}),
+            zadanie: zadanie.clone(),
+        };
+        let k = Klient::nowy(u, 5.0);
+        let stan = k.status(&z, &BezPrzerwania).unwrap();
+        assert_eq!(stan["nadzorca"]["pid"], 1);
+        assert_eq!(zadanie.lock().unwrap().as_ref().unwrap()["polecenie"], "status");
+        let z2 = FakeKanal {
+            klucz,
+            odpowiedz: serde_json::json!({"ok": false, "blad": "Nie ma usługi 'x'; są: a."}),
+            zadanie,
+        };
+        let blad = k.restart("x", &z2, &BezPrzerwania).unwrap_err();
+        assert!(tekst_bledu(&blad).contains("Nie ma usługi"));
+    }
+
+    struct KlientApiTest {
+        status: Value,
+        restart: Mutex<Vec<String>>,
+        stop: Mutex<Vec<(f64, String)>>,
+        trwale: bool,
+    }
+
+    impl KlientApi for KlientApiTest {
+        fn status(&self) -> Result<Value, Blad> {
+            Ok(self.status.clone())
+        }
+
+        fn restart(&self, nazwa: &str) -> Result<Value, Blad> {
+            self.restart.lock().unwrap().push(nazwa.to_owned());
+            Ok(serde_json::json!({"ok": true}))
+        }
+
+        fn stop(&self, czekaj: f64, powod: &str) -> Result<Value, Blad> {
+            self.stop.lock().unwrap().push((czekaj, powod.to_owned()));
+            Ok(serde_json::json!({"ok": true, "trwale": self.trwale}))
+        }
+    }
+
+    struct GlowneTest {
+        u: Uklad,
+        polacz: Result<(), Blad>,
+        wypisane: Mutex<Vec<(bool, String)>>,
+        uruchomione: Mutex<u32>,
+        klient: Mutex<Option<Box<dyn KlientApi>>>,
+    }
+
+    impl GlowneZaleznosci for GlowneTest {
+        fn uklad(&self) -> Result<Uklad, Blad> {
+            Ok(self.u.clone())
+        }
+
+        fn wypisz(&self, tekst: &str, blad: bool) {
+            self.wypisane.lock().unwrap().push((blad, tekst.to_owned()));
+        }
+
+        fn polacz(&self, _u: &Uklad, _limit: f64) -> Result<Box<dyn KlientApi>, Blad> {
+            match &self.polacz {
+                Ok(()) => Ok(self.klient.lock().unwrap().take().unwrap()),
+                Err(e) => {
+                    let rodzaj = match e {
+                        Blad::Komunikat { rodzaj, .. } => *rodzaj,
+                        _ => Rodzaj::Nadzorca,
+                    };
+                    Err(Blad::komunikat(rodzaj, tekst_bledu(e)))
+                }
+            }
+        }
+
+        fn srodowisko(&self, _u: &Uklad) -> Result<Vec<(String, String)>, Blad> {
+            Ok(Vec::new())
+        }
+
+        fn uslugi_jarva(&self, _u: &Uklad, _env: &[(String, String)]) -> Result<Vec<Usluga>, Blad> {
+            Ok(Vec::new())
+        }
+
+        fn uruchom_serwis(&self, _u: &Uklad, _env: &[(String, String)], _uslugi: Vec<Usluga>) -> Result<i32, Blad> {
+            *self.uruchomione.lock().unwrap() += 1;
+            Ok(0)
+        }
+    }
+
+    #[test]
+    fn main_przy_znaczniku_status_bez_nadzorcy_i_stop() {
+        let t = Katalog::nowy();
+        let u = uklad_t(&t);
+        oznacz_zatrzymanie(&u, "jarvo down").unwrap();
+        let glowne = GlowneTest {
+            u: u.clone(),
+            polacz: Err(blad_nie_dziala("Nadzorca Jarva nie działa")),
+            wypisane: Mutex::new(Vec::new()),
+            uruchomione: Mutex::new(0),
+            klient: Mutex::new(None),
+        };
+        assert_eq!(main(&[], &glowne, &BezPrzerwania), 0);
+        {
+            let wypisane = glowne.wypisane.lock().unwrap();
+            assert!(wypisane[0].1.contains("zatrzymany (jarvo down"));
+            assert!(wypisane[0].1.contains("jarvo up"));
+        }
+        assert_eq!(main(&["--status".to_owned()], &glowne, &BezPrzerwania), 1);
+        {
+            let wypisane = glowne.wypisane.lock().unwrap();
+            assert!(wypisane.iter().any(|(b, t)| *b && t.contains("jarvo up")));
+        }
+        assert_eq!(main(&["--wznow".to_owned()], &glowne, &BezPrzerwania), 0);
+        assert!(!zatrzymany(&u));
+        let glowne2 = GlowneTest {
+            u: u.clone(),
+            polacz: Err(blad_nie_dziala("Nadzorca Jarva nie działa")),
+            wypisane: Mutex::new(Vec::new()),
+            uruchomione: Mutex::new(0),
+            klient: Mutex::new(None),
+        };
+        assert_eq!(main(&["--stop".to_owned()], &glowne2, &BezPrzerwania), 0);
+        assert!(zatrzymany(&u));
+        {
+            let wypisane = glowne2.wypisane.lock().unwrap();
+            assert!(wypisane.iter().any(|(_, t)| t.contains("nie działał")));
+        }
+    }
+
+    #[test]
+    fn main_status_i_restart_z_klientem() {
+        let t = Katalog::nowy();
+        let u = uklad_t(&t);
+        let klient = KlientApiTest {
+            status: serde_json::json!({"nadzorca": {"pid": 1}}),
+            restart: Mutex::new(Vec::new()),
+            stop: Mutex::new(Vec::new()),
+            trwale: true,
+        };
+        let glowne = GlowneTest {
+            u: u.clone(),
+            polacz: Ok(()),
+            wypisane: Mutex::new(Vec::new()),
+            uruchomione: Mutex::new(0),
+            klient: Mutex::new(Some(Box::new(klient))),
+        };
+        assert_eq!(main(&["--status".to_owned()], &glowne, &BezPrzerwania), 0);
+        {
+            let wypisane = glowne.wypisane.lock().unwrap();
+            assert!(wypisane[0].1.contains("\"pid\": 1"));
+        }
+        let klient = KlientApiTest {
+            status: serde_json::json!({}),
+            restart: Mutex::new(Vec::new()),
+            stop: Mutex::new(Vec::new()),
+            trwale: true,
+        };
+        let glowne2 = GlowneTest {
+            u,
+            polacz: Ok(()),
+            wypisane: Mutex::new(Vec::new()),
+            uruchomione: Mutex::new(0),
+            klient: Mutex::new(Some(Box::new(klient))),
+        };
+        assert_eq!(
+            main(&["--restart".to_owned(), "a".to_owned()], &glowne2, &BezPrzerwania),
+            0
+        );
+        {
+            let wypisane = glowne2.wypisane.lock().unwrap();
+            assert!(wypisane[0].1.contains("a: restart zlecony."));
+        }
+    }
+
+    struct RestartTest {
+        stan: Option<Value>,
+        gotowa: bool,
+        restart: Mutex<Vec<String>>,
+    }
+
+    impl RestartZaleznosci for RestartTest {
+        fn stan_serwisu(&self, _u: &Uklad) -> Result<(Option<Value>, String), Blad> {
+            Ok((self.stan.clone(), String::new()))
+        }
+
+        fn usluga_nadzorcy(&self, stan: &Value, nazwa: &str) -> Result<Value, Blad> {
+            Ok(stan
+                .get("uslugi")
+                .and_then(|u| u.get(nazwa))
+                .cloned()
+                .unwrap_or(serde_json::json!({})))
+        }
+
+        fn czekaj_na_tury(&self, _u: &Uklad) -> Result<(), Blad> {
+            Ok(())
+        }
+
+        fn polacz_restart(&self, _u: &Uklad, nazwa: &str) -> Result<(), Blad> {
+            self.restart.lock().unwrap().push(nazwa.to_owned());
+            Ok(())
+        }
+
+        fn brama_gotowa(&self, _dane: &Path) -> Result<bool, Blad> {
+            Ok(self.gotowa)
+        }
+    }
+
+    #[test]
+    fn zrestartuj_brame_wyniki() {
+        let t = Katalog::nowy();
+        let u = uklad_t(&t);
+        let mut r = RestartTest {
+            stan: Some(serde_json::json!({"uslugi": {"brama": {"stan": "dziala", "pid": 7}}})),
+            gotowa: true,
+            restart: Mutex::new(Vec::new()),
+        };
+        assert_eq!(zrestartuj_brame_z(&u, &r).unwrap(), "zrestartowana");
+        assert_eq!(*r.restart.lock().unwrap(), vec!["brama".to_owned()]);
+        r.stan = Some(serde_json::json!({"uslugi": {"brama": {"stan": "zatrzymana"}}}));
+        assert_eq!(zrestartuj_brame_z(&u, &r).unwrap(), "nie_dziala");
+        r.stan = None;
+        assert_eq!(zrestartuj_brame_z(&u, &r).unwrap(), "bez_nadzorcy");
+        r.gotowa = false;
+        assert_eq!(zrestartuj_brame_z(&u, &r).unwrap(), "nie_dziala");
     }
 }
