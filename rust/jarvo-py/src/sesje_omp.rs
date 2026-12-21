@@ -2756,7 +2756,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     }
     m.add("ExitStack", py.import("contextlib")?.getattr("ExitStack")?)?;
     m.add("Path", py.import("pathlib")?.getattr("Path")?)?;
-    m.add("Uklad", py.import("jarvo.sciezki")?.getattr("Uklad")?)?;
+    m.add("Uklad", py.import("jarvo.jarvo_rdzen.sciezki")?.getattr("Uklad")?)?;
     m.add("paczka", py.import("jarvo.paczka")?)?;
     m.add("silniki", py.import("jarvo.silniki")?)?;
     m.add("straz_omp", py.import("jarvo.straz_omp")?)?;
