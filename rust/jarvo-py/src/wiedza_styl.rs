@@ -13,11 +13,7 @@ fn blad_silnika(blad: rdzen::BladWzorca) -> PyErr {
 }
 
 /// Wynik funkcji rdzenia jako obiekt Pythona; bez zmiany oddaje oryginalny argument.
-fn wynik_napisu<'py>(
-    tekst: &Bound<'py, PyAny>,
-    wejscie: &str,
-    wynik: String,
-) -> PyResult<Bound<'py, PyAny>> {
+fn wynik_napisu<'py>(tekst: &Bound<'py, PyAny>, wejscie: &str, wynik: String) -> PyResult<Bound<'py, PyAny>> {
     if wynik.as_str() == wejscie {
         return Ok(tekst.clone());
     }
@@ -48,10 +44,7 @@ fn bez_karty<'py>(tekst: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
 
 /// Odpowiedź zaczęta od „Jestem, <imię właściciela>” mówi wprost „Jestem tutaj, <imię>”.
 #[pyfunction]
-fn powitanie_bez_imienia<'py>(
-    tekst: &Bound<'py, PyAny>,
-    imie: &Bound<'py, PyAny>,
-) -> PyResult<Bound<'py, PyAny>> {
+fn powitanie_bez_imienia<'py>(tekst: &Bound<'py, PyAny>, imie: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     if !tekst.is_truthy()? {
         return Ok(tekst.clone());
     }

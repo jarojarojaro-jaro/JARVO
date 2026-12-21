@@ -208,15 +208,13 @@ static SPACJA: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_SPACJA, "SPACJA"
 static POCZATEK: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_POCZATEK, "POCZATEK", false));
 static KOMORKA: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_KOMORKA, "KOMORKA", false));
 static KONIEC: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_KONIEC, "KONIEC", false));
-static MIEDZY_SLOWAMI: LazyLock<Regex> =
-    LazyLock::new(|| kompiluj(WZOR_MIEDZY_SLOWAMI, "MIEDZY_SLOWAMI", false));
+static MIEDZY_SLOWAMI: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_MIEDZY_SLOWAMI, "MIEDZY_SLOWAMI", false));
 static SLOWO_KARTA: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_SLOWO_KARTA, "SLOWO_KARTA", true));
 static PLATNOSC: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_PLATNOSC, "PLATNOSC", true));
 static GRANICA_FRAZY: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_GRANICA_FRAZY, "GRANICA_FRAZY", false));
 static ROZMOWA_O_PLATNOSCI: LazyLock<Regex> =
     LazyLock::new(|| kompiluj(WZOR_ROZMOWA_O_PLATNOSCI, "ROZMOWA_O_PLATNOSCI", true));
-static FRAZA_O_ZADANIU: LazyLock<Regex> =
-    LazyLock::new(|| kompiluj(WZOR_FRAZA_O_ZADANIU, "FRAZA_O_ZADANIU", true));
+static FRAZA_O_ZADANIU: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_FRAZA_O_ZADANIU, "FRAZA_O_ZADANIU", true));
 static SZUKAJ_KARTY: LazyLock<Regex> = LazyLock::new(|| kompiluj(r"\bkar(t|ci)", "SZUKAJ_KARTY", true));
 
 fn czy_dopasowanie(re: &Regex, tekst: &str) -> Result<bool, BladWzorca> {
@@ -439,8 +437,7 @@ pub fn bez_karty(tekst: &str) -> Result<String, BladWzorca> {
     if tekst.is_empty() || !czy_dopasowanie(&SZUKAJ_KARTY, tekst)? {
         return Ok(tekst.to_string());
     }
-    let o_platnosci =
-        czy_dopasowanie(&ROZMOWA_O_PLATNOSCI, tekst)? || czy_dopasowanie(&PLATNOSC, tekst)?;
+    let o_platnosci = czy_dopasowanie(&ROZMOWA_O_PLATNOSCI, tekst)? || czy_dopasowanie(&PLATNOSC, tekst)?;
     let mut wyjscie = Vec::new();
     let mut w_kodzie = false;
     for w in tekst.split('\n') {
@@ -459,9 +456,7 @@ pub fn bez_karty(tekst: &str) -> Result<String, BladWzorca> {
                 let czesci_frazy = podziel_py(&GRANICA_FRAZY, &czesci[i])?;
                 let mut zlozone = String::with_capacity(czesci[i].len());
                 for fragment in czesci_frazy {
-                    if czy_dopasowanie(&FRAZA_O_ZADANIU, &fragment)?
-                        && !czy_dopasowanie(&PLATNOSC, &fragment)?
-                    {
+                    if czy_dopasowanie(&FRAZA_O_ZADANIU, &fragment)? && !czy_dopasowanie(&PLATNOSC, &fragment)? {
                         zlozone.push_str(&podmien(&SLOWO_KARTA, &fragment, karta_z_dopasowania)?);
                     } else {
                         zlozone.push_str(&fragment);
@@ -666,25 +661,13 @@ mod testy {
         assert_eq!(bez_myslnikow("a\u{301}—b").unwrap(), "a\u{301}—b");
         assert_eq!(bez_myslnikow("²—Ⅷ").unwrap(), "², Ⅷ");
         assert_eq!(bez_myslnikow("a\u{203f}—b").unwrap(), "a\u{203f}—b");
-        assert_eq!(
-            bez_myslnikow("https://x\u{1c}a—b").unwrap(),
-            "https://x\u{1c}a, b"
-        );
-        assert_eq!(
-            bez_karty("karta\u{1c}wróciła").unwrap(),
-            "zadanie\u{1c}wróciło"
-        );
-        assert_eq!(
-            bez_karty("a\u{301}karta wróciła").unwrap(),
-            "a\u{301}zadanie wróciło"
-        );
+        assert_eq!(bez_myslnikow("https://x\u{1c}a—b").unwrap(), "https://x\u{1c}a, b");
+        assert_eq!(bez_karty("karta\u{1c}wróciła").unwrap(), "zadanie\u{1c}wróciło");
+        assert_eq!(bez_karty("a\u{301}karta wróciła").unwrap(), "a\u{301}zadanie wróciło");
         assert_eq!(bez_karty("karta\u{301}").unwrap(), "zadanie\u{301}");
         assert_eq!(bez_karty("²karta").unwrap(), "²karta");
         assert_eq!(bez_karty("karta ²USD").unwrap(), "zadanie ²USD");
-        assert_eq!(
-            bez_karty("karta\u{200d}karta").unwrap(),
-            "zadanie\u{200d}zadanie"
-        );
+        assert_eq!(bez_karty("karta\u{200d}karta").unwrap(), "zadanie\u{200d}zadanie");
         assert_eq!(
             powitanie_bez_imienia(" \u{1c}Jestem, Jaro!", "Jaro").unwrap(),
             " \u{1c}Jestem tutaj, Jaro!"
@@ -701,10 +684,7 @@ mod testy {
 
     #[test]
     fn blad_silnika_wzorca_nie_jest_brakiem_dopasowania() {
-        let re = RegexBuilder::new(r"(a+)+(?=!)")
-            .backtrack_limit(100)
-            .build()
-            .unwrap();
+        let re = RegexBuilder::new(r"(a+)\1(?=\d)").backtrack_limit(10).build().unwrap();
         let tekst = "a".repeat(100);
         assert!(podmien(&re, &tekst, |_| String::new()).is_err());
     }
