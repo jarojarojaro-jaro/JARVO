@@ -316,13 +316,13 @@ impl X11 {
             let mut nast = okno;
             let mut znaleziono = false;
             for _ in 0..64 {
-                let rodzic = rodzic(x, d, nast)?;
-                if rodzic == root {
+                let rodzic_okna = rodzic(x, d, nast)?;
+                if rodzic_okna == root {
                     szczyt = nast;
                     znaleziono = true;
                     break;
                 }
-                nast = rodzic;
+                nast = rodzic_okna;
             }
             if !znaleziono {
                 return None;
@@ -484,6 +484,7 @@ mod testy {
         1
     }
 
+    #[allow(clippy::too_many_arguments)] // sygnatura C XTranslateCoordinates ma 8 argumentów
     unsafe extern "C" fn przetlumacz_wspolrzedne(
         _d: *mut c_void,
         z: Okno,
