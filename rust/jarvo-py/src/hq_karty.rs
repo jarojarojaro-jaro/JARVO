@@ -1,16 +1,17 @@
 //! Wiązanie `jarvo.jarvo_rdzen.hq_karty`: karty pracy w wątku (jarvo-rdzen `hq_karty`).
 
-use std::cell::RefCell;
 use std::io;
+use std::path::{Path, PathBuf};
 
 use jarvo_rdzen::Blad;
 use jarvo_rdzen::hq_karty as rdzen;
-use jarvo_rdzen::hq_karty::{BladKarty, Slownik, Wartosc, ZbieraczPlikow};
-use pyo3::exceptions::{PyAttributeError, PyTypeError, PyValueError};
+use jarvo_rdzen::hq_karty::BladKarty;
+use pyo3::exceptions::{PyAttributeError, PyTypeError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyModule, PyString, PyTuple};
+use pyo3::types::{PyBytes, PyDict, PyModule, PyString, PyTuple};
+use serde_json::{Map, Value};
 
-use crate::wspolne::{sciezka_z, wyjatek};
+use crate::wspolne::{sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Karty pracy w wątku (docs/HQ.md „Rozmowy”, „Karty pracy”): stan przekazań Jarva na żywo z \
                         tablicy kanbana i z sesji pracowników; logika w jarvo-rdzen (rust/jarvo-rdzen/src/hq_karty.rs).";
@@ -21,63 +22,6 @@ fn domyslny_utajnij() -> Py<PyAny> {
         Ok(s) => s.unbind(),
         Err(_) => py.None(),
     })
-}
-
-fn modul_natywny<'py>(py: Python<'py>) -> PyResult<Bound<'py, PyModule>> {
-    py.import("jarvo.jarvo_rdzen.hq_karty")
-}
-
-/// Moduł wtyczki, który zaimportował te same funkcje (np. `hq/plugin/karty.py` ładowany przez `spec_from_file_location`).
-/// Dzięki temu podmiany `karty.Path`, `karty.sqlite3` i `karty.json` na module wtyczki są widziane.
-fn modul_wtyczki<'py>(py: Python<'py>) -> Option<Bound<'py, PyModule>> {
-    let natywny = modul_natywny(py).ok()?;
-    let nasza = natywny.getattr("stan_kart").ok()?;
-    let natywna_nazwa = natywny.name().ok().map(|n| n.to_string_lossy().into_owned());
-    let sprawdz = |m: &Bound<'py, PyModule>| -> Option<Bound<'py, PyModule>> {
-        let nazwa_modulu = m.name().ok()?.to_string_lossy().into_owned();
-        if Some(&nazwa_modulu) == natywna_nazwa.as_ref() {
-            return None;
-        }
-        let f = m.getattr("stan_kart").ok()?;
-        if !f.eq(&nasza).ok()? {
-            return None;
-        }
-        Some(m.clone())
-    };
-    let sys = py.import("sys").ok()?;
-    if let Ok(moduly) = sys.getattr("modules")
-        && let Ok(dict) = moduly.cast::<PyDict>()
-    {
-        for (_, v) in dict.iter() {
-            if let Ok(m) = v.cast::<PyModule>()
-                && let Some(w) = sprawdz(m)
-            {
-                return Some(w);
-            }
-        }
-    }
-    if let Ok(mut ramka) = sys.call_method1("_getframe", (0,)) {
-        for _ in 0..16 {
-            for atrybut in ["f_globals", "f_locals"] {
-                if let Ok(slownik) = ramka.getattr(atrybut)
-                    && let Ok(dict) = slownik.cast::<PyDict>()
-                {
-                    for (_, v) in dict.iter() {
-                        if let Ok(m) = v.cast::<PyModule>()
-                            && let Some(w) = sprawdz(m)
-                        {
-                            return Some(w);
-                        }
-                    }
-                }
-            }
-            match ramka.getattr("f_back") {
-                Ok(next) if !next.is_none() => ramka = next,
-                _ => break,
-            }
-        }
-    }
-    None
 }
 
 #[derive(Debug)]
@@ -106,197 +50,10 @@ impl BladPy {
     }
 }
 
-struct Konwersja<'py> {
-    py: Python<'py>,
-    obce: RefCell<Vec<Py<PyAny>>>,
-}
-
-impl<'py> Konwersja<'py> {
-    fn nowa(py: Python<'py>) -> Self {
-        Konwersja {
-            py,
-            obce: RefCell::new(Vec::new()),
-        }
-    }
-
-    fn obcy(&self, obj: &Bound<'py, PyAny>) -> PyResult<Wartosc> {
-        let id = self.obce.borrow().len();
-        self.obce.borrow_mut().push(obj.clone().unbind());
-        let prawda = obj.is_truthy()?;
-        let tekst = obj.str()?.to_string_lossy().into_owned();
-        let typ = obj.get_type().name()?.to_string_lossy().into_owned();
-        Ok(Wartosc::Obcy { id, prawda, tekst, typ })
-    }
-
-    fn obcy_lekki(&self, obj: &Bound<'py, PyAny>) -> Wartosc {
-        let id = self.obce.borrow().len();
-        self.obce.borrow_mut().push(obj.clone().unbind());
-        Wartosc::Obcy {
-            id,
-            prawda: true,
-            tekst: String::new(),
-            typ: "object".to_owned(),
-        }
-    }
-
-    fn do_wartosci(&self, obj: &Bound<'py, PyAny>) -> PyResult<Wartosc> {
-        if obj.is_none() {
-            return Ok(Wartosc::Nic);
-        }
-        if obj.cast::<PyBool>().is_ok() {
-            return Ok(Wartosc::Prawda(obj.extract::<bool>()?));
-        }
-        if obj.cast::<PyInt>().is_ok() {
-            return match obj.extract::<i64>() {
-                Ok(i) => Ok(Wartosc::Calkowita(i)),
-                Err(_) => Ok(Wartosc::DuzaCalkowita(obj.str()?.to_string_lossy().into_owned())),
-            };
-        }
-        if obj.cast::<PyFloat>().is_ok() {
-            return Ok(Wartosc::Zmienna(obj.extract::<f64>()?));
-        }
-        if let Ok(s) = obj.cast::<PyString>() {
-            return Ok(Wartosc::Tekst(s.to_string_lossy().into_owned()));
-        }
-        if let Ok(b) = obj.cast::<PyBytes>() {
-            return Ok(Wartosc::Bajty(b.as_bytes().to_vec()));
-        }
-        if let Ok(lista) = obj.cast::<PyList>() {
-            let mut wynik = Vec::with_capacity(lista.len());
-            for element in lista.iter() {
-                wynik.push(self.do_wartosci(&element)?);
-            }
-            return Ok(Wartosc::Lista(wynik));
-        }
-        if let Ok(krotka) = obj.cast::<PyTuple>() {
-            let mut wynik = Vec::with_capacity(krotka.len());
-            for element in krotka.iter() {
-                wynik.push(self.do_wartosci(&element)?);
-            }
-            return Ok(Wartosc::Krotka(wynik));
-        }
-        if let Ok(dict) = obj.cast::<PyDict>() {
-            let mut mapa = Slownik::nowy();
-            for (k, v) in dict.iter() {
-                let klucz = self.do_wartosci(&k)?;
-                let wartosc = self.do_wartosci(&v)?;
-                mapa.wstaw(klucz, wartosc);
-            }
-            return Ok(Wartosc::Slownik(mapa));
-        }
-        self.obcy(obj)
-    }
-
-    fn do_dict(&self, mapa: &Slownik) -> PyResult<Bound<'py, PyDict>> {
-        let dict = PyDict::new(self.py);
-        for (k, v) in mapa.iter() {
-            let klucz = self.do_py(k)?;
-            let wartosc = self.do_py(v)?;
-            dict.set_item(klucz, wartosc)?;
-        }
-        Ok(dict)
-    }
-
-    fn do_py(&self, wartosc: &Wartosc) -> PyResult<Bound<'py, PyAny>> {
-        match wartosc {
-            Wartosc::Nic => Ok(self.py.None().into_bound(self.py)),
-            Wartosc::Prawda(b) => Ok(PyBool::new(self.py, *b).to_owned().into_any()),
-            Wartosc::Calkowita(i) => Ok(i.into_pyobject(self.py)?.into_any()),
-            Wartosc::DuzaCalkowita(s) => {
-                let int = self.py.import("builtins")?.getattr("int")?;
-                Ok(int.call1((s.as_str(),))?)
-            }
-            Wartosc::Zmienna(f) => Ok(f.into_pyobject(self.py)?.into_any()),
-            Wartosc::Tekst(s) => Ok(PyString::new(self.py, s).into_any()),
-            Wartosc::Bajty(b) => Ok(PyBytes::new(self.py, b).into_any()),
-            Wartosc::Lista(lista) => {
-                let mut elementy = Vec::with_capacity(lista.len());
-                for x in lista {
-                    elementy.push(self.do_py(x)?);
-                }
-                Ok(PyList::new(self.py, elementy)?.into_any())
-            }
-            Wartosc::Krotka(lista) => {
-                let mut elementy = Vec::with_capacity(lista.len());
-                for x in lista {
-                    elementy.push(self.do_py(x)?);
-                }
-                Ok(PyTuple::new(self.py, elementy)?.into_any())
-            }
-            Wartosc::Slownik(mapa) => Ok(self.do_dict(mapa)?.into_any()),
-            Wartosc::Obcy { id, .. } => {
-                let guard = self.obce.borrow();
-                let obj = guard
-                    .get(*id)
-                    .ok_or_else(|| PyValueError::new_err("nieznany obiekt Pythona"))?;
-                Ok(obj.bind(self.py).clone())
-            }
-        }
-    }
-}
-
-struct Kontekst<'py> {
-    py: Python<'py>,
-    konw: Konwersja<'py>,
-    path: Bound<'py, PyAny>,
-    sqlite3: Bound<'py, PyAny>,
-    json: Bound<'py, PyAny>,
-}
-
-impl<'py> Kontekst<'py> {
-    fn nowy(py: Python<'py>) -> PyResult<Self> {
-        let natywny = modul_natywny(py)?;
-        let wtyczka = modul_wtyczki(py);
-        let atrybut = |nazwa: &str| -> PyResult<Bound<'py, PyAny>> {
-            if let Some(m) = &wtyczka
-                && let Ok(v) = m.getattr(nazwa)
-            {
-                return Ok(v);
-            }
-            natywny.getattr(nazwa)
-        };
-        let path = atrybut("Path")?;
-        let sqlite3 = atrybut("sqlite3")?;
-        let json = atrybut("json")?;
-        Ok(Kontekst {
-            py,
-            konw: Konwersja::nowa(py),
-            path,
-            sqlite3,
-            json,
-        })
-    }
-
-    fn blad(&self, e: PyErr) -> BladPy {
-        match self.sqlite3.getattr("Error") {
-            Ok(typ) if e.is_instance(self.py, typ.as_any()) => BladPy::Sqlite(e),
-            _ => BladPy::Py(e),
-        }
-    }
-
-    fn polacz(&self, db: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
-        let p = self.path.call1((db,))?;
-        if !p.call_method0("is_file")?.is_truthy()? {
-            return Ok(None);
-        }
-        let uri = p.call_method0("resolve")?.call_method0("as_uri")?;
-        let operator = self.py.import("operator")?;
-        let adres = operator.call_method1("add", (uri, "?mode=ro"))?;
-        let kwargs = PyDict::new(self.py);
-        kwargs.set_item("uri", true)?;
-        kwargs.set_item("timeout", 2)?;
-        let conn = match self.sqlite3.getattr("connect")?.call((adres,), Some(&kwargs)) {
-            Ok(c) => c,
-            Err(e) => {
-                let blad_sql = self.sqlite3.getattr("Error")?;
-                if e.is_instance(self.py, blad_sql.as_any()) {
-                    return Ok(None);
-                }
-                return Err(e);
-            }
-        };
-        conn.setattr("row_factory", self.sqlite3.getattr("Row")?)?;
-        Ok(Some(conn))
+fn blad_py(py: Python<'_>, e: PyErr) -> BladPy {
+    match py.import("sqlite3").and_then(|m| m.getattr("Error")) {
+        Ok(typ) if e.is_instance(py, &typ) => BladPy::Sqlite(e),
+        _ => BladPy::Py(e),
     }
 }
 
@@ -332,37 +89,96 @@ fn napis_z_itemu(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     }
 }
 
-fn wywolaj_etykiete<'py>(
-    k: &Kontekst<'py>,
-    etykieta: &Bound<'py, PyAny>,
-    name: &Wartosc,
-    args: Option<&Wartosc>,
-) -> Result<Slownik, BladPy> {
-    let name_py = k.konw.do_py(name).map_err(|e| k.blad(e))?;
-    let args_py = match args {
-        Some(a) => k.konw.do_py(a).map_err(|e| k.blad(e))?,
-        None => k.py.None().into_bound(k.py),
-    };
-    let wynik = etykieta.call1((name_py, args_py)).map_err(|e| k.blad(e))?;
-    let get = wynik.getattr("get").map_err(|e| k.blad(e))?;
-    let mut mapa = Slownik::nowy();
-    for klucz in ["verb", "verb_en", "detail", "icon"] {
-        let wartosc = if klucz == "detail" {
-            get.call1((klucz, "")).map_err(|e| k.blad(e))?
-        } else {
-            get.call1((klucz,)).map_err(|e| k.blad(e))?
-        };
-        let w = k.konw.do_wartosci(&wartosc).map_err(|e| k.blad(e))?;
-        mapa.wstaw_tekst(klucz, w);
+fn tekst_albo_pusty(obj: &Bound<'_, PyAny>) -> PyResult<String> {
+    if obj.is_none() {
+        return Ok(String::new());
     }
-    Ok(mapa)
+    if let Ok(s) = obj.cast::<PyString>() {
+        return Ok(s.to_string_lossy().into_owned());
+    }
+    Ok(obj.str()?.to_string_lossy().into_owned())
+}
+
+fn opcjonalny_tekst(obj: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
+    if !obj.is_truthy()? {
+        return Ok(None);
+    }
+    if let Ok(s) = obj.cast::<PyString>() {
+        return Ok(Some(s.to_string_lossy().into_owned()));
+    }
+    Ok(Some(obj.str()?.to_string_lossy().into_owned()))
+}
+
+fn wywolaj_etykiete(
+    py: Python<'_>,
+    etykieta: &Bound<'_, PyAny>,
+    name: &Value,
+    args: Option<&Value>,
+) -> Result<Map<String, Value>, BladPy> {
+    let name_py = z_json(py, name).map_err(|e| blad_py(py, e))?;
+    let args_py = match args {
+        Some(a) => z_json(py, a).map_err(|e| blad_py(py, e))?,
+        None => py.None().into_bound(py),
+    };
+    let wynik = etykieta.call1((name_py, args_py)).map_err(|e| blad_py(py, e))?;
+    let wartosc = wartosc_py(&wynik).map_err(|e| blad_py(py, e))?;
+    match wartosc {
+        Value::Object(mapa) => Ok(mapa),
+        _ => {
+            let typ = wynik
+                .get_type()
+                .name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|_| "object".to_owned());
+            Err(BladPy::Py(PyAttributeError::new_err(format!("'{typ}' object has no attribute 'get'"))))
+        }
+    }
+}
+
+fn polacz_py<'py>(py: Python<'py>, db: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
+    let p = py.import("pathlib")?.getattr("Path")?.call1((db,))?;
+    if !p.call_method0("is_file")?.is_truthy()? {
+        return Ok(None);
+    }
+    let uri = p.call_method0("resolve")?.call_method0("as_uri")?.extract::<String>()?;
+    let adres = format!("{uri}?mode=ro");
+    let sqlite3 = py.import("sqlite3")?;
+    let kwargs = PyDict::new(py);
+    kwargs.set_item("uri", true)?;
+    kwargs.set_item("timeout", 2)?;
+    let conn = match sqlite3.getattr("connect")?.call((adres,), Some(&kwargs)) {
+        Ok(c) => c,
+        Err(e) => {
+            if e.is_instance(py, &sqlite3.getattr("Error")?) {
+                return Ok(None);
+            }
+            return Err(e);
+        }
+    };
+    conn.setattr("row_factory", sqlite3.getattr("Row")?)?;
+    Ok(Some(conn))
+}
+
+fn tool_calls_tekst(obj: &Bound<'_, PyAny>) -> PyResult<Option<String>> {
+    if !obj.is_truthy()? {
+        return Ok(None);
+    }
+    if let Ok(s) = obj.cast::<PyString>() {
+        return Ok(Some(s.to_string_lossy().into_owned()));
+    }
+    if let Ok(b) = obj.cast::<PyBytes>() {
+        let dane = b.as_bytes();
+        let dane = dane.strip_prefix(&[0xefu8, 0xbb, 0xbf]).unwrap_or(dane);
+        return Ok(std::str::from_utf8(dane).ok().map(str::to_owned));
+    }
+    let typ = obj.get_type().name()?.to_string_lossy().into_owned();
+    Err(PyTypeError::new_err(format!("the JSON object must be str, bytes or bytearray, not {typ}")))
 }
 
 /// `_polacz(db)`: połączenie SQLite tylko do odczytu albo None.
 #[pyfunction]
 fn _polacz<'py>(py: Python<'py>, db: &Bound<'py, PyAny>) -> PyResult<Option<Bound<'py, PyAny>>> {
-    let k = Kontekst::nowy(py)?;
-    k.polacz(db)
+    polacz_py(py, db)
 }
 
 /// `_json(raw)`: słownik albo pusty słownik; napis z JSON-em będący obiektem jest parsowany.
@@ -374,32 +190,35 @@ fn _json<'py>(py: Python<'py>, raw: &Bound<'py, PyAny>) -> PyResult<Bound<'py, P
     if !raw.is_truthy()? {
         return Ok(PyDict::new(py).into_any());
     }
-    let k = Kontekst::nowy(py)?;
-    let wynik = match k.json.call_method1("loads", (raw,)) {
-        Ok(v) => v,
-        Err(e) => {
-            let value_error = py.get_type::<PyValueError>();
-            let type_error = py.get_type::<PyTypeError>();
-            if e.is_instance(py, value_error.as_any()) || e.is_instance(py, type_error.as_any()) {
-                return Ok(PyDict::new(py).into_any());
-            }
-            return Err(e);
-        }
-    };
-    if wynik.cast::<PyDict>().is_ok() {
-        Ok(wynik)
+    let tekst = if let Ok(s) = raw.cast::<PyString>() {
+        Some(s.to_string_lossy().into_owned())
+    } else if let Ok(b) = raw.cast::<PyBytes>() {
+        let dane = b.as_bytes();
+        let dane = dane.strip_prefix(&[0xefu8, 0xbb, 0xbf]).unwrap_or(dane);
+        std::str::from_utf8(dane).ok().map(str::to_owned)
     } else {
-        Ok(PyDict::new(py).into_any())
-    }
+        None
+    };
+    let mapa = tekst.map(|t| rdzen::json(&t)).unwrap_or_default();
+    z_json(py, &Value::Object(mapa))
 }
 
 /// `_przytnij(tekst, n)`: skrót tekstu do n znaków z wielokropkiem.
 #[pyfunction]
-fn _przytnij<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>, n: &Bound<'py, PyAny>) -> PyResult<String> {
-    let k = Konwersja::nowa(py);
-    let tekst = k.do_wartosci(tekst)?;
-    let n = k.do_wartosci(n)?;
-    rdzen::przytnij_wartosc_n(&tekst, &n).map_err(|b| wyjatek(py, b))
+fn _przytnij(tekst: &Bound<'_, PyAny>, n: &Bound<'_, PyAny>) -> PyResult<String> {
+    let s = if tekst.is_truthy()? {
+        if let Ok(s) = tekst.cast::<PyString>() {
+            s.to_string_lossy().into_owned()
+        } else {
+            tekst.str()?.to_string_lossy().into_owned()
+        }
+    } else {
+        String::new()
+    };
+    let n: i64 = n
+        .extract()
+        .map_err(|_| PyTypeError::new_err("slice indices must be integers or None or have an __index__ method"))?;
+    Ok(rdzen::przytnij(&s, n))
 }
 
 /// Identyfikatory kart z zapytania: tylko `t_<hex>`, bez powtórek, najwyżej NAJWIECEJ.
@@ -415,64 +234,41 @@ fn poprawne_id(ids: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
 /// `_pliki(*metadane)`: ścieżki plików z pól `artifacts` w kolejności, bez katalogów i powtórek, najwyżej 12.
 #[pyfunction]
 #[pyo3(signature = (*metadane))]
-fn _pliki<'py>(py: Python<'py>, metadane: &Bound<'py, PyTuple>) -> PyResult<Vec<String>> {
-    let k = Kontekst::nowy(py)?;
-    let mut zbieracz = ZbieraczPlikow::nowy();
-    let mut is_dir = |s: &str| -> Result<bool, BladPy> {
-        let sciezka = k.path.call1((s,)).map_err(|e| k.blad(e))?;
-        let wynik = sciezka.call_method0("is_dir").map_err(|e| k.blad(e))?;
-        wynik.is_truthy().map_err(|e| k.blad(e))
-    };
+fn _pliki(py: Python<'_>, metadane: &Bound<'_, PyTuple>) -> PyResult<Vec<String>> {
+    let mut mapy = Vec::new();
     for m in metadane.iter() {
-        let get = m.getattr("get").map_err(|e| k.blad(e).do_pyerr())?;
-        let artefakty = get.call1(("artifacts",)).map_err(|e| k.blad(e).do_pyerr())?;
-        if !artefakty.is_truthy().map_err(|e| k.blad(e).do_pyerr())? {
-            continue;
-        }
-        for p in artefakty.try_iter().map_err(|e| k.blad(e).do_pyerr())? {
-            let p = p.map_err(|e| k.blad(e).do_pyerr())?;
-            if p.cast::<PyString>().is_err() {
-                continue;
+        let get = m.call_method1("get", ("artifacts",))?;
+        let mut mapa = Map::new();
+        if get.is_truthy()? {
+            let mut lista = Vec::new();
+            for p in get.try_iter()? {
+                let p = p?;
+                if let Ok(s) = p.cast::<PyString>() {
+                    lista.push(Value::String(s.to_string_lossy().into_owned()));
+                }
             }
-            let strip = p.call_method0("strip").map_err(|e| k.blad(e).do_pyerr())?;
-            if !strip.is_truthy().map_err(|e| k.blad(e).do_pyerr())? {
-                continue;
-            }
-            let Ok(s) = strip.cast::<PyString>() else {
-                let typ = strip
-                    .get_type()
-                    .name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|_| "object".to_owned());
-                return Err(PyAttributeError::new_err(format!(
-                    "'{}' object has no attribute 'endswith'",
-                    typ
-                )));
-            };
-            let s = s.to_string_lossy().into_owned();
-            zbieracz.dodaj_gotowy(&s, &mut is_dir).map_err(|e| e.do_pyerr())?;
+            mapa.insert("artifacts".to_owned(), Value::Array(lista));
         }
+        mapy.push(mapa);
     }
-    Ok(zbieracz.wynik())
+    rdzen::pliki(&mapy).map_err(|b| wyjatek(py, b))
 }
 
 /// `_etap(status, assignee, wykonawca, recenzent, ostatnie)`.
 #[pyfunction]
-fn _etap<'py>(
-    py: Python<'py>,
-    status: &Bound<'py, PyAny>,
-    assignee: &Bound<'py, PyAny>,
-    wykonawca: &Bound<'py, PyAny>,
-    recenzent: &Bound<'py, PyAny>,
-    ostatnie: &Bound<'py, PyAny>,
+fn _etap(
+    status: &Bound<'_, PyAny>,
+    assignee: &Bound<'_, PyAny>,
+    wykonawca: &Bound<'_, PyAny>,
+    recenzent: &Bound<'_, PyAny>,
+    ostatnie: &Bound<'_, PyAny>,
 ) -> PyResult<String> {
-    let k = Konwersja::nowa(py);
-    let status = k.do_wartosci(status)?;
-    let assignee = k.do_wartosci(assignee)?;
-    let wykonawca = k.do_wartosci(wykonawca)?;
-    let recenzent = k.do_wartosci(recenzent)?;
-    let ostatnie = k.do_wartosci(ostatnie)?;
-    Ok(rdzen::etap(&status, &assignee, &wykonawca, &recenzent, &ostatnie).to_owned())
+    let status = tekst_albo_pusty(status)?;
+    let assignee = tekst_albo_pusty(assignee)?;
+    let wykonawca = tekst_albo_pusty(wykonawca)?;
+    let recenzent = opcjonalny_tekst(recenzent)?;
+    let ostatnie = opcjonalny_tekst(ostatnie)?;
+    Ok(rdzen::etap(&status, &assignee, &wykonawca, recenzent.as_deref(), ostatnie.as_deref()).to_owned())
 }
 
 /// `_sesja_przebiegu(state_db, run, tytul)`: sesja kanbana profilu w oknie startu przebiegu.
@@ -483,59 +279,35 @@ fn _sesja_przebiegu<'py>(
     run: &Bound<'py, PyAny>,
     tytul: &Bound<'py, PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let k = Kontekst::nowy(py)?;
-    let Some(conn) = k.polacz(state_db)? else {
+    let Some(conn) = polacz_py(py, state_db)? else {
         return Ok(PyTuple::new(py, [py.None().into_bound(py), py.None().into_bound(py)])?.into_any());
     };
     let started = run.get_item("started_at")?;
     if !started.is_truthy()? {
-        return Ok(PyTuple::new(py, [py.None().into_bound(py), conn.into_any()])?.into_any());
+        return Ok(PyTuple::new(py, [py.None().into_bound(py), conn])?.into_any());
     }
-    let float = py.import("builtins")?.getattr("float")?;
-    let operator = py.import("operator")?;
-    let sql = "SELECT id, title, started_at FROM sessions WHERE source = 'kanban' AND started_at >= ? AND started_at <= ? ORDER BY started_at";
-    let wynik = (|| -> PyResult<Vec<Bound<'py, PyAny>>> {
-        let f1 = float.call1((started.clone(),))?;
-        let f2 = float.call1((started,))?;
-        let od = operator.call_method1("sub", (f1, 5))?;
-        let do_konca = operator.call_method1("add", (f2, rdzen::OKNO_SESJI))?;
-        let param = PyTuple::new(py, [od, do_konca])?;
-        let kursor = conn.call_method1("execute", (sql, param))?;
-        let rows = kursor.call_method0("fetchall")?;
-        let mut lista = Vec::new();
-        for row in rows.try_iter()? {
-            lista.push(row?);
-        }
-        Ok(lista)
-    })();
-    let rows = match wynik {
-        Ok(r) => r,
-        Err(e) => {
-            if e.is_instance(py, k.sqlite3.getattr("Error")?.as_any()) {
-                return Ok(PyTuple::new(py, [py.None().into_bound(py), conn.into_any()])?.into_any());
+    let started_v = wartosc_py(&started)?;
+    let tytul_tekst: String = tytul.call_method0("strip")?.extract()?;
+    let sciezka = sciezka_z(state_db)?;
+    let mut sygnaly = Sygnaly { blad: None };
+    let wynik = {
+        let mut sprawdz = |sprawdz_sygnal(&mut sygnaly, py);
+        rdzen::sesja_przebiegu(&sciezka, &started_v, &tytul_tekst, &mut sprawdz)
+    };
+    let sesja = match wynik {
+        Ok((sesja, _baza)) => sesja,
+        Err(b) => {
+            if let Some(e) = sygnaly.blad {
+                return Err(e);
             }
-            return Err(e);
+            return Err(wyjatek(py, b));
         }
     };
-    if rows.is_empty() {
-        return Ok(PyTuple::new(py, [py.None().into_bound(py), conn.into_any()])?.into_any());
-    }
-    let tytul_strip = tytul.call_method0("strip")?;
-    let mut wybrany = &rows[0];
-    for row in &rows {
-        let title = row.get_item("title")?;
-        let t = if title.is_truthy()? {
-            title.call_method0("strip")?
-        } else {
-            PyString::new(py, "").into_any()
-        };
-        if t.eq(&tytul_strip)? {
-            wybrany = row;
-            break;
-        }
-    }
-    let id = wybrany.get_item("id")?;
-    Ok(PyTuple::new(py, [id, conn.into_any()])?.into_any())
+    let sesja_py = match sesja {
+        Some(s) => PyString::new(py, &s).into_any(),
+        None => py.None().into_bound(py),
+    };
+    Ok(PyTuple::new(py, [sesja_py, conn])?.into_any())
 }
 
 /// `_ostatni_krok(conn, sesja, etykieta)`: ostatni krok z wiadomości asystenta w sesji.
@@ -546,13 +318,14 @@ fn _ostatni_krok<'py>(
     sesja: &Bound<'py, PyAny>,
     etykieta: &Bound<'py, PyAny>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
-    let k = Kontekst::nowy(py)?;
+    let sqlite3 = py.import("sqlite3")?;
+    let typ_sqlite = sqlite3.getattr("Error")?;
     let sql = "SELECT content, tool_calls, timestamp FROM messages WHERE session_id = ? AND role = 'assistant' ORDER BY id DESC LIMIT 1";
     let param = PyTuple::new(py, [sesja.clone()])?;
     let kursor = match conn.call_method1("execute", (sql, param)) {
-        Ok(kursor) => kursor,
+        Ok(k) => k,
         Err(e) => {
-            if e.is_instance(py, k.sqlite3.getattr("Error")?.as_any()) {
+            if e.is_instance(py, &typ_sqlite) {
                 return Ok(None);
             }
             return Err(e);
@@ -561,7 +334,7 @@ fn _ostatni_krok<'py>(
     let wiersz = match kursor.call_method0("fetchone") {
         Ok(w) => w,
         Err(e) => {
-            if e.is_instance(py, k.sqlite3.getattr("Error")?.as_any()) {
+            if e.is_instance(py, &typ_sqlite) {
                 return Ok(None);
             }
             return Err(e);
@@ -570,33 +343,19 @@ fn _ostatni_krok<'py>(
     if wiersz.is_none() {
         return Ok(None);
     }
-    let tool_calls_py = wiersz.get_item("tool_calls")?;
-    let wywolania = if tool_calls_py.is_truthy()? {
-        match k.json.call_method1("loads", (tool_calls_py,)) {
-            Ok(v) => k.konw.do_wartosci(&v)?,
-            Err(e) => {
-                let value_error = py.get_type::<PyValueError>();
-                if e.is_instance(py, value_error.as_any()) {
-                    Wartosc::Lista(Vec::new())
-                } else {
-                    return Err(e);
-                }
-            }
-        }
-    } else {
-        Wartosc::Lista(Vec::new())
+    let content_obj = wiersz.get_item("content")?;
+    let tool_calls_obj = wiersz.get_item("tool_calls")?;
+    let timestamp_obj = wiersz.get_item("timestamp")?;
+    let content = content_obj.cast::<PyString>().ok().map(|s| s.to_string_lossy().into_owned());
+    let tool_calls = tool_calls_tekst(&tool_calls_obj)?;
+    let timestamp = wartosc_py(&timestamp_obj)?;
+    let mut cb = |name: &Value, args: Option<&Value>| -> Result<Map<String, Value>, BladPy> {
+        wywolaj_etykiete(py, etykieta, name, args)
     };
-    let content_py = wiersz.get_item("content")?;
-    let timestamp_py = wiersz.get_item("timestamp")?;
-    let content = k.konw.do_wartosci(&content_py)?;
-    let timestamp = k.konw.do_wartosci(&timestamp_py)?;
-    let mut etykieta_cb = |name: &Wartosc, args: Option<&Wartosc>| -> Result<Slownik, BladPy> {
-        wywolaj_etykiete(&k, etykieta, name, args)
-    };
-    let krok = rdzen::ostatni_krok_z_wartosci::<BladPy>(&content, &wywolania, &timestamp, &mut etykieta_cb)
+    let krok = rdzen::ostatni_krok_z_wiersza(content.as_deref(), tool_calls.as_deref(), &timestamp, &mut cb)
         .map_err(|e| e.do_pyerr())?;
     match krok {
-        Some(v) => Ok(Some(k.konw.do_py(&v)?)),
+        Some(v) => Ok(Some(z_json(py, &v)?)),
         None => Ok(None),
     }
 }
@@ -621,57 +380,45 @@ fn stan_kart<'py>(
     if ids.is_empty() {
         return Ok(PyDict::new(py).into_any());
     }
-    let k = Kontekst::nowy(py)?;
-    let sciezka_db = k.path.call1((kanban_db,))?;
-    if !sciezka_db.call_method0("is_file")?.is_truthy()? {
-        return Ok(PyDict::new(py).into_any());
-    }
-    let db = sciezka_z(&sciezka_db)?;
-    let recenzent_w = k.konw.do_wartosci(recenzent)?;
-    let mut state_cb = |profil: &Wartosc| -> Result<Option<rdzen::Sciezka>, BladPy> {
-        let profil_py = k.konw.do_py(profil).map_err(|e| k.blad(e))?;
-        let wynik = state_db.call1((profil_py,)).map_err(|e| k.blad(e))?;
+    let db = sciezka_z(kanban_db)?;
+    let recenzent_tekst = opcjonalny_tekst(recenzent)?;
+    let mut state_cb = |profil: &str| -> Result<Option<PathBuf>, BladPy> {
+        let p_py = PyString::new(py, profil);
+        let wynik = state_db.call1((p_py,)).map_err(|e| blad_py(py, e))?;
         if wynik.is_none() {
             return Ok(None);
         }
-        let wartosc = k.konw.do_wartosci(&wynik).map_err(|e| k.blad(e))?;
-        let sciezka_py = k.path.call1((&wynik,)).map_err(|e| k.blad(e))?;
-        let sciezka = sciezka_z(&sciezka_py).map_err(|e| k.blad(e))?;
-        Ok(Some(rdzen::Sciezka { sciezka, wartosc }))
+        let p = sciezka_z(&wynik).map_err(|e| blad_py(py, e))?;
+        Ok(Some(p))
     };
-    let mut etykieta_cb = |name: &Wartosc, args: Option<&Wartosc>| -> Result<Slownik, BladPy> {
-        wywolaj_etykiete(&k, etykieta, name, args)
+    let mut etykieta_cb = |name: &Value, args: Option<&Value>| -> Result<Map<String, Value>, BladPy> {
+        wywolaj_etykiete(py, etykieta, name, args)
     };
-    let mut utajnij_cb = |tekst: &str| -> Result<Wartosc, BladPy> {
-        let tekst_py = PyString::new(py, tekst);
-        let wynik = utajnij.bind(py).call1((tekst_py,)).map_err(|e| k.blad(e))?;
-        k.konw.do_wartosci(&wynik).map_err(|e| k.blad(e))
-    };
-    let mut katalog_cb = |s: &str| -> Result<bool, BladPy> {
-        let p = k.path.call1((s,)).map_err(|e| k.blad(e))?;
-        let r = p.call_method0("is_dir").map_err(|e| k.blad(e))?;
-        r.is_truthy().map_err(|e| k.blad(e))
+    let mut utajnij_cb = |tekst: &str| -> Result<Value, BladPy> {
+        let t = PyString::new(py, tekst);
+        let wynik = utajnij.bind(py).call1((t,)).map_err(|e| blad_py(py, e))?;
+        wartosc_py(&wynik).map_err(|e| blad_py(py, e))
     };
     let mut sygnaly = Sygnaly { blad: None };
     let wynik = {
-        let mut sprawdz = || sprawdz_sygnal(&mut sygnaly, py);
+        let mut sprawdz = |sprawdz_sygnal(&mut sygnaly, py);
         let mut zrodla = rdzen::StanZrodla {
-            recenzent: &recenzent_w,
+            recenzent: recenzent_tekst.as_deref(),
             state_db: &mut state_cb,
             etykieta: &mut etykieta_cb,
             utajnij: &mut utajnij_cb,
-            katalog: &mut katalog_cb,
         };
         rdzen::stan_kart::<BladPy>(&db, &ids, &mut zrodla, &mut sprawdz)
     };
     let mapa = zakoncz(wynik, sygnaly)?;
-    k.konw.do_py(&Wartosc::Slownik(mapa))
+    z_json(py, &Value::Object(mapa))
 }
 
 /// `przebieg(kanban_db, tid, *, recenzent, state_db, wiadomosci, aktywnosc, utajnij=str)`: przebieg pracy karty.
 #[pyfunction]
 #[pyo3(signature = (kanban_db, tid, *, recenzent, state_db, wiadomosci, aktywnosc, utajnij=domyslny_utajnij()))]
 fn przebieg<'py>(
+    py: Python<'py>,
     kanban_db: &Bound<'py, PyAny>,
     tid: &Bound<'py, PyAny>,
     recenzent: &Bound<'py, PyAny>,
@@ -680,63 +427,42 @@ fn przebieg<'py>(
     aktywnosc: &Bound<'py, PyAny>,
     utajnij: Py<PyAny>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let py = kanban_db.py();
     let tid_tekst = napis_z_itemu(tid)?;
     if rdzen::poprawne_id([tid_tekst.as_str()]).is_empty() {
-        return Konwersja::nowa(py).do_py(&Wartosc::Lista(Vec::new()));
+        return z_json(py, &Value::Array(Vec::new()));
     }
-    let k = Kontekst::nowy(py)?;
-    let sciezka_db = k.path.call1((kanban_db,))?;
-    if !sciezka_db.call_method0("is_file")?.is_truthy()? {
-        return k.konw.do_py(&Wartosc::Lista(Vec::new()));
-    }
-    let db = sciezka_z(&sciezka_db)?;
-    let recenzent_w = k.konw.do_wartosci(recenzent)?;
-    let mut state_cb = |profil: &Wartosc| -> Result<Option<rdzen::Sciezka>, BladPy> {
-        let profil_py = k.konw.do_py(profil).map_err(|e| k.blad(e))?;
-        let wynik = state_db.call1((profil_py,)).map_err(|e| k.blad(e))?;
+    let db = sciezka_z(kanban_db)?;
+    let recenzent_tekst = opcjonalny_tekst(recenzent)?;
+    let mut state_cb = |profil: &str| -> Result<Option<PathBuf>, BladPy> {
+        let p_py = PyString::new(py, profil);
+        let wynik = state_db.call1((p_py,)).map_err(|e| blad_py(py, e))?;
         if wynik.is_none() {
             return Ok(None);
         }
-        let wartosc = k.konw.do_wartosci(&wynik).map_err(|e| k.blad(e))?;
-        let sciezka_py = k.path.call1((&wynik,)).map_err(|e| k.blad(e))?;
-        let sciezka = sciezka_z(&sciezka_py).map_err(|e| k.blad(e))?;
-        Ok(Some(rdzen::Sciezka { sciezka, wartosc }))
+        let p = sciezka_z(&wynik).map_err(|e| blad_py(py, e))?;
+        Ok(Some(p))
     };
-    let mut wiadomosci_cb = |sciezka: &Wartosc, sesja: &Wartosc| -> Result<Wartosc, BladPy> {
-        let sciezka_py = k.konw.do_py(sciezka).map_err(|e| k.blad(e))?;
-        let sesja_py = k.konw.do_py(sesja).map_err(|e| k.blad(e))?;
-        let wynik = wiadomosci.call1((sciezka_py, sesja_py)).map_err(|e| k.blad(e))?;
-        Ok(k.konw.obcy_lekki(&wynik))
+    let mut wiadomosci_cb = |sciezka: &Path, sesja: &str| -> Result<Value, BladPy> {
+        let p_py = sciezka_py(py, sciezka).map_err(|e| blad_py(py, e))?;
+        let s_py = PyString::new(py, sesja);
+        let wynik = wiadomosci.call1((p_py, s_py)).map_err(|e| blad_py(py, e))?;
+        wartosc_py(&wynik).map_err(|e| blad_py(py, e))
     };
-    let mut aktywnosc_cb = |wiad: &Wartosc| -> Result<Wartosc, BladPy> {
-        let wiad_py = k.konw.do_py(wiad).map_err(|e| k.blad(e))?;
-        let wynik = aktywnosc.call1((wiad_py,)).map_err(|e| k.blad(e))?;
-        if wynik.cast::<PyList>().is_ok()
-            || wynik.cast::<PyTuple>().is_ok()
-            || wynik.cast::<PyDict>().is_ok()
-            || wynik.cast::<PyString>().is_ok()
-            || wynik.cast::<PyBytes>().is_ok()
-        {
-            return k.konw.do_wartosci(&wynik).map_err(|e| k.blad(e));
-        }
-        let mut elementy = Vec::new();
-        for x in wynik.try_iter().map_err(|e| k.blad(e))? {
-            let x = x.map_err(|e| k.blad(e))?;
-            elementy.push(k.konw.do_wartosci(&x).map_err(|e| k.blad(e))?);
-        }
-        Ok(Wartosc::Lista(elementy))
+    let mut aktywnosc_cb = |wiad: &Value| -> Result<Value, BladPy> {
+        let w_py = z_json(py, wiad).map_err(|e| blad_py(py, e))?;
+        let wynik = aktywnosc.call1((w_py,)).map_err(|e| blad_py(py, e))?;
+        wartosc_py(&wynik).map_err(|e| blad_py(py, e))
     };
-    let mut utajnij_cb = |tekst: &str| -> Result<Wartosc, BladPy> {
-        let tekst_py = PyString::new(py, tekst);
-        let wynik = utajnij.bind(py).call1((tekst_py,)).map_err(|e| k.blad(e))?;
-        k.konw.do_wartosci(&wynik).map_err(|e| k.blad(e))
+    let mut utajnij_cb = |tekst: &str| -> Result<Value, BladPy> {
+        let t = PyString::new(py, tekst);
+        let wynik = utajnij.bind(py).call1((t,)).map_err(|e| blad_py(py, e))?;
+        wartosc_py(&wynik).map_err(|e| blad_py(py, e))
     };
     let mut sygnaly = Sygnaly { blad: None };
     let wynik = {
-        let mut sprawdz = || sprawdz_sygnal(&mut sygnaly, py);
+        let mut sprawdz = |sprawdz_sygnal(&mut sygnaly, py);
         let mut zrodla = rdzen::PrzebiegZrodla {
-            recenzent: &recenzent_w,
+            recenzent: recenzent_tekst.as_deref(),
             state_db: &mut state_cb,
             wiadomosci: &mut wiadomosci_cb,
             aktywnosc: &mut aktywnosc_cb,
@@ -745,7 +471,7 @@ fn przebieg<'py>(
         rdzen::przebieg::<BladPy>(&db, &tid_tekst, &mut zrodla, &mut sprawdz)
     };
     let lista = zakoncz(wynik, sygnaly)?;
-    k.konw.do_py(&Wartosc::Lista(lista))
+    z_json(py, &Value::Array(lista))
 }
 
 /// Wypełnia podmoduł `hq_karty`.
