@@ -8,7 +8,7 @@
 #![allow(clippy::too_many_arguments)]
 
 use std::collections::HashMap;
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -418,9 +418,9 @@ impl Wynik {
     }
 }
 
-/// Połączenie SQLite albo inny backend bazy (wiązanie PyO3 używa `sqlite3.Connection`).
+/// Połączenie SQLite albo inny backend bazy (wiązanie PyO3 używa `BazaSqlite`).
 pub trait Baza: Clone + Send + Sync {
-    /// Rodzaj błędu (w wiązaniu `BladWywolania` z `PyErr`).
+    /// Rodzaj błędu.
     type Blad: From<Blad>;
     /// Wykonuje polecenie i zwraca `rowcount`.
     fn wykonaj(&self, sql: &str, parametry: &[Wartosc]) -> Result<i64, Self::Blad>;
@@ -530,7 +530,11 @@ pub fn parametr_z_value(v: &Value) -> Wartosc {
             }
         }
         Value::String(s) => Wartosc::Text(s.clone()),
-        Value::Array(_) | Value::Object(_) => Wartosc::Text(serde_json::to_string(v).unwrap_or_default()),
+        Value::Array(_) | Value::Object(_) => {
+            let mut out = String::new();
+            json_kompakt_pisz(v, &mut out);
+            Wartosc::Text(out)
+        }
     }
 }
 
@@ -543,12 +547,75 @@ pub fn nowe_id(prefiks: &str, teraz: f64, los_hex: &str) -> String {
     format!("{prefiks}_{ms:013x}{los_hex}")
 }
 
+fn json_kompakt_napis(s: &str, out: &mut String) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{08}' => out.push_str("\\b"),
+            '\u{0c}' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                write!(out, "\\u{:04x}", c as u32).unwrap();
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+}
+
+fn json_kompakt_pisz(v: &Value, out: &mut String) {
+    match v {
+        Value::Null => out.push_str("null"),
+        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                out.push_str(&i.to_string());
+            } else if let Some(u) = n.as_u64() {
+                out.push_str(&u.to_string());
+            } else if let Some(f) = n.as_f64() {
+                out.push_str(&repr_float(f));
+            } else {
+                out.push_str(&n.to_string());
+            }
+        }
+        Value::String(s) => json_kompakt_napis(s, out),
+        Value::Array(a) => {
+            out.push('[');
+            for (i, x) in a.iter().enumerate() {
+                if i != 0 {
+                    out.push(',');
+                }
+                json_kompakt_pisz(x, out);
+            }
+            out.push(']');
+        }
+        Value::Object(m) => {
+            out.push('{');
+            for (i, (k, x)) in m.iter().enumerate() {
+                if i != 0 {
+                    out.push(',');
+                }
+                json_kompakt_napis(k, out);
+                out.push(':');
+                json_kompakt_pisz(x, out);
+            }
+            out.push('}');
+        }
+    }
+}
+
 /// `json.dumps(v, ensure_ascii=False, separators=(",", ":"))` albo `None` dla `None`.
 pub fn json_wartosc(v: &Value) -> Option<String> {
     if v.is_null() {
         None
     } else {
-        Some(serde_json::to_string(v).unwrap_or_default())
+        let mut out = String::new();
+        json_kompakt_pisz(v, &mut out);
+        Some(out)
     }
 }
 
@@ -1285,14 +1352,6 @@ impl<B: Baza> Rozmowy<B> {
             (Ok(_), Err(e)) => Err(e),
             (Err(e), _) => Err(e),
         }
-    }
-
-    /// `_odczyt` z jawnym połączeniem z wiązania (dla podmienionego `_odczyt`).
-    pub fn odczyt_wejscie_zewn_otwarcie<O: Otoczenie<Baza = B, Blad = B::Blad>>(
-        &self,
-        k: &mut Kontekst<'_, O>,
-    ) -> Result<OdczytGuard<B>, O::Blad> {
-        self.odczyt_wejscie(k)
     }
 
     /// Znak zmiany zawartości bazy (`wersja_danych`).
@@ -3872,31 +3931,104 @@ where
     Ok(wynik)
 }
 
-/// Błąd bazy SQLite w rdzeniu (testy i adapter `BazaSqlite`).
-#[derive(Debug)]
-pub enum BladSqlite {
-    /// Błąd rdzenia.
-    Rdzen(Blad),
-    /// Błąd SQLite.
-    Sqlite(rusqlite::Error),
+/// Wynik polecenia `execute` (kursor Pythona): kolumny, wiersze i `rowcount`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KursorWynik {
+    /// Nazwy kolumn w kolejności `SELECT`; puste dla poleceń bez wyniku.
+    pub kolumny: Vec<String>,
+    /// Wiersze wartości.
+    pub wiersze: Vec<Vec<Wartosc>>,
+    /// Liczba zmienionych wierszy (`-1` dla zapytań z wynikiem).
+    pub rowcount: i64,
 }
+
+/// Błąd bazy SQLite w rdzeniu: błąd rdzenia albo błąd SQLite przetłumaczony na [`Rodzaj`].
+#[derive(Debug)]
+pub struct BladSqlite(pub Blad);
 
 impl From<Blad> for BladSqlite {
     fn from(b: Blad) -> Self {
-        BladSqlite::Rdzen(b)
+        BladSqlite(b)
+    }
+}
+
+impl From<BladSqlite> for Blad {
+    fn from(b: BladSqlite) -> Self {
+        b.0
     }
 }
 
 impl From<rusqlite::Error> for BladSqlite {
-    fn from(e: rusqlite::Error) -> Self {
-        BladSqlite::Sqlite(e)
+    fn from(blad: rusqlite::Error) -> Self {
+        let blad = match blad {
+            rusqlite::Error::SqliteFailure(err, tekst) => {
+                let kod = err.extended_code;
+                Blad::komunikat(
+                    rodzaj_sqlite(kod & 0xff),
+                    tekst.unwrap_or_else(|| format!("SQLite error code {kod}")),
+                )
+            }
+            inne => Blad::komunikat(Rodzaj::Sqlite, inne.to_string()),
+        };
+        BladSqlite(blad)
     }
+}
+
+fn rodzaj_sqlite(kod: i32) -> Rodzaj {
+    match kod {
+        2 => Rodzaj::SqliteWewnetrzny,
+        7 => Rodzaj::SqlitePamiec,
+        5 => Rodzaj::SqliteZajety,
+        18 | 20 => Rodzaj::SqliteDane,
+        19 => Rodzaj::SqliteIntegralnosc,
+        21 | 25 => Rodzaj::SqliteInterfejs,
+        3 | 4 | 6 | 11 | 13 | 15 | 16 | 23 | 24 | 26 => Rodzaj::SqliteBaza,
+        1 | 8..=10 | 12 | 14 | 17 | 22 => Rodzaj::Sqlite,
+        _ => Rodzaj::SqliteBaza,
+    }
+}
+
+/// Czy rodzaj błędu to wyjątek `sqlite3.Error` (wszystkie klasy SQLite).
+pub fn rodzaj_sqlite_bledu(rodzaj: Rodzaj) -> bool {
+    matches!(
+        rodzaj,
+        Rodzaj::Sqlite
+            | Rodzaj::SqliteZajety
+            | Rodzaj::SqliteBaza
+            | Rodzaj::SqliteIntegralnosc
+            | Rodzaj::SqliteDane
+            | Rodzaj::SqliteWewnetrzny
+            | Rodzaj::SqliteInterfejs
+            | Rodzaj::SqlitePamiec
+    )
+}
+
+impl BladSqlite {
+    /// Czy błąd jest wyjątkiem `sqlite3.Error`.
+    pub fn czy_sqlite(&self) -> bool {
+        matches!(&self.0, Blad::Komunikat { rodzaj, .. } if rodzaj_sqlite_bledu(*rodzaj))
+    }
+
+    /// Czy błąd jest wyjątkiem `sqlite3.IntegrityError`.
+    pub fn czy_integralnosc(&self) -> bool {
+        matches!(
+            &self.0,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::SqliteIntegralnosc,
+                ..
+            }
+        )
+    }
+}
+
+fn blad_zamknietej() -> BladSqlite {
+    BladSqlite(Blad::komunikat(Rodzaj::SqliteBaza, "Cannot operate on a closed database."))
 }
 
 /// Adapter bazy SQLite w rdzeniu (rusqlite): te same operacje co `Baza` w wiązaniu PyO3.
 #[derive(Clone)]
 pub struct BazaSqlite {
-    conn: Arc<Mutex<Connection>>,
+    conn: Arc<Mutex<Option<Connection>>>,
 }
 
 impl fmt::Debug for BazaSqlite {
@@ -3909,14 +4041,14 @@ impl BazaSqlite {
     /// Otwiera połączenie SQLite.
     pub fn nowa(sciezka: &Path) -> Result<Self, BladSqlite> {
         Ok(BazaSqlite {
-            conn: Arc::new(Mutex::new(Connection::open(sciezka)?)),
+            conn: Arc::new(Mutex::new(Some(Connection::open(sciezka)?))),
         })
     }
 
     /// Adapter na istniejącym połączeniu.
     pub fn z_polaczenia(conn: Connection) -> Self {
         BazaSqlite {
-            conn: Arc::new(Mutex::new(conn)),
+            conn: Arc::new(Mutex::new(Some(conn))),
         }
     }
 
@@ -3927,6 +4059,38 @@ impl BazaSqlite {
             Wartosc::Real(f) => SqlValue::Real(*f),
             Wartosc::Text(s) => SqlValue::Text(s.clone()),
             Wartosc::Blob(b) => SqlValue::Blob(b.clone()),
+        }
+    }
+
+    /// Wykonuje jedno polecenie SQL i zwraca kolumny, wiersze oraz `rowcount`.
+    pub fn wykonaj_kursor(&self, sql: &str, parametry: &[Wartosc]) -> Result<KursorWynik, BladSqlite> {
+        let g = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let conn = g.as_ref().ok_or_else(blad_zamknietej)?;
+        let mut stmt = conn.prepare(sql)?;
+        let kolumny: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
+        let params: Vec<SqlValue> = parametry.iter().map(BazaSqlite::z_sql).collect();
+        if kolumny.is_empty() {
+            let zmiany = stmt.execute(rusqlite::params_from_iter(params))?;
+            Ok(KursorWynik {
+                kolumny,
+                wiersze: Vec::new(),
+                rowcount: zmiany as i64,
+            })
+        } else {
+            let mut rows = stmt.query(rusqlite::params_from_iter(params))?;
+            let mut wiersze = Vec::new();
+            while let Some(row) = rows.next()? {
+                let mut wartosci = Vec::with_capacity(kolumny.len());
+                for i in 0..kolumny.len() {
+                    wartosci.push(ref_do_wartosci(row.get_ref(i)?));
+                }
+                wiersze.push(wartosci);
+            }
+            Ok(KursorWynik {
+                kolumny,
+                wiersze,
+                rowcount: -1,
+            })
         }
     }
 }
@@ -3945,53 +4109,37 @@ impl Baza for BazaSqlite {
     type Blad = BladSqlite;
 
     fn wykonaj(&self, sql: &str, parametry: &[Wartosc]) -> Result<i64, BladSqlite> {
-        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        let mut stmt = conn.prepare(sql)?;
-        let params: Vec<SqlValue> = parametry.iter().map(BazaSqlite::z_sql).collect();
-        let zmiany = if stmt.column_count() == 0 {
-            stmt.execute(rusqlite::params_from_iter(params))?
-        } else {
-            let mut rows = stmt.query(rusqlite::params_from_iter(params))?;
-            while rows.next()?.is_some() {}
-            conn.changes() as usize
-        };
-        Ok(zmiany as i64)
+        Ok(self.wykonaj_kursor(sql, parametry)?.rowcount)
     }
 
     fn zapytanie(&self, sql: &str, parametry: &[Wartosc]) -> Result<Wynik, BladSqlite> {
-        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        let mut stmt = conn.prepare(sql)?;
-        let kolumny: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
-        let params: Vec<SqlValue> = parametry.iter().map(BazaSqlite::z_sql).collect();
-        let mut rows = stmt.query(rusqlite::params_from_iter(params))?;
-        let mut wiersze = Vec::new();
-        while let Some(row) = rows.next()? {
-            let mut wartosci = Vec::with_capacity(kolumny.len());
-            for i in 0..kolumny.len() {
-                wartosci.push(ref_do_wartosci(row.get_ref(i)?));
-            }
-            wiersze.push(wartosci);
-        }
-        Ok(Wynik { kolumny, wiersze })
+        let kursor = self.wykonaj_kursor(sql, parametry)?;
+        Ok(Wynik {
+            kolumny: kursor.kolumny,
+            wiersze: kursor.wiersze,
+        })
     }
 
     fn skrypt(&self, sql: &str) -> Result<(), BladSqlite> {
-        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let g = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let conn = g.as_ref().ok_or_else(blad_zamknietej)?;
         conn.execute_batch(sql)?;
         Ok(())
     }
 
     fn w_transakcji(&self) -> Result<bool, BladSqlite> {
-        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
-        Ok(!conn.is_autocommit())
+        let g = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(g.as_ref().is_some_and(|conn| !conn.is_autocommit()))
     }
 
     fn zamknij(&self) -> Result<(), BladSqlite> {
+        self.conn.lock().unwrap_or_else(|e| e.into_inner()).take();
         Ok(())
     }
 
     fn kopia_do(&self, cel: &Path) -> Result<(), BladSqlite> {
-        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let g = self.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let conn = g.as_ref().ok_or_else(blad_zamknietej)?;
         let _ = fs::remove_file(cel);
         let p = cel.to_string_lossy().replace('\'', "''");
         conn.execute_batch(&format!("VACUUM INTO '{p}'"))?;
@@ -4005,16 +4153,12 @@ mod testy {
     use std::fs;
     use std::path::{Path, PathBuf};
 
-    use rusqlite::ErrorCode;
     use serde_json::json;
 
     use super::*;
 
     fn blad_tekst(e: BladSqlite) -> String {
-        match e {
-            BladSqlite::Rdzen(b) => b.to_string(),
-            BladSqlite::Sqlite(e) => e.to_string(),
-        }
+        e.0.to_string()
     }
 
     struct OtoczenieTest {
@@ -4074,19 +4218,15 @@ mod testy {
         }
 
         fn czy_oserror(&self, blad: &BladSqlite) -> bool {
-            matches!(blad, BladSqlite::Rdzen(b) if b.zrodlo_systemu().is_some())
+            blad.0.zrodlo_systemu().is_some()
         }
 
         fn czy_sqlite(&self, blad: &BladSqlite) -> bool {
-            matches!(blad, BladSqlite::Sqlite(_))
+            blad.czy_sqlite()
         }
 
         fn czy_integrity(&self, blad: &BladSqlite) -> bool {
-            matches!(
-                blad,
-                BladSqlite::Sqlite(rusqlite::Error::SqliteFailure(e, _))
-                    if e.code == ErrorCode::ConstraintViolation
-            )
+            blad.czy_integralnosc()
         }
     }
 
@@ -4160,6 +4300,10 @@ mod testy {
         assert_eq!(
             json_wartosc(&json!({"a": [1, true]})).as_deref(),
             Some("{\"a\":[1,true]}")
+        );
+        assert_eq!(
+            json_wartosc(&json!({"x": 1e-5, "y": 1.0})).as_deref(),
+            Some("{\"x\":1e-05,\"y\":1.0}")
         );
         assert_eq!(
             z_json_value(Some(&Value::String("[]".into())), DomyslnaJson::Obiekt),
@@ -4246,7 +4390,7 @@ mod testy {
         let zla_sciezka = dir.join("zla.db");
         let zla = z_ot!(&mut ot2, |k| Rozmowy::nowy(zla_sciezka, k)).unwrap();
         let blad = z_ot!(&mut ot2, |k| zla.migruj(k)).unwrap_err();
-        assert!(matches!(blad, BladSqlite::Sqlite(_)));
+        assert!(blad.czy_sqlite());
         assert_eq!(z_ot!(&mut ot2, |_k| zla.wersja(&zla.polaczenie().clone())).unwrap(), 0);
         z_ot!(&mut ot2, |k| zla.zamknij(k)).unwrap();
 
@@ -4284,7 +4428,15 @@ mod testy {
         let w1 = z_ot!(&mut ot3, |k| baza.wersja_danych(k)).unwrap().unwrap();
         let w2 = z_ot!(&mut ot3, |k| baza.wersja_danych(k)).unwrap().unwrap();
         assert_eq!(w1, w2);
+        let kursor = baza.polaczenie().wykonaj_kursor("SELECT 1 AS x", &[]).unwrap();
+        assert_eq!(kursor.kolumny, vec!["x".to_owned()]);
+        assert_eq!(kursor.wiersze, vec![vec![Wartosc::Int(1)]]);
+        assert_eq!(kursor.rowcount, -1);
         z_ot!(&mut ot3, |k| baza.zamknij(k)).unwrap();
+        assert!(matches!(
+            baza.polaczenie().zapytanie("SELECT 1", &[]),
+            Err(blad) if blad.czy_sqlite()
+        ));
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -4361,7 +4513,7 @@ mod testy {
             None
         ))
         .unwrap_err();
-        assert!(matches!(blad, BladSqlite::Sqlite(_)));
+        assert!(blad.czy_integralnosc());
         let blad = z_ot!(&mut ot, |k| db.dodaj_wpis(
             k,
             &wid,
@@ -4449,7 +4601,7 @@ mod testy {
             mapa(&[("stan", json!("nieznany"))])
         ))
         .unwrap_err();
-        assert!(matches!(blad, BladSqlite::Sqlite(_)));
+        assert!(blad.czy_integralnosc());
         let wersja = z_ot!(&mut ot, |k| db.wersja_danych(k)).unwrap().unwrap();
         let os1 = z_ot!(&mut ot, |k| db.przebiegi_osi(k, db.polaczenie(), &wid, Some(&wersja))).unwrap();
         assert_eq!(os1.len(), 1);
