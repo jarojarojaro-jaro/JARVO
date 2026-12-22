@@ -694,7 +694,14 @@ pub fn zamek_pliku(p: &Path, czekaj_s: f64) -> Result<ZamekPliku, Blad> {
     }
 }
 
-pub fn odchudz_pamiec(profil: &Path, cel: &str, w_skarbcu: &[String]) -> (Vec<String>, Option<Map<String, Value>>, bool) {
+/// Wnętrze `odchudz_pamiec` z wstrzykiwanym `os.fsync` i zapisem `_zapisz_jak_hermes` (testy kolejności i awarii).
+fn odchudz_pamiec_z(
+    profil: &Path,
+    cel: &str,
+    w_skarbcu: &[String],
+    fsync: &mut dyn FnMut(&fs::File) -> std::io::Result<()>,
+    zapisz: &mut dyn FnMut(&Path, &str) -> Result<(), Blad>,
+) -> (Vec<String>, Option<Map<String, Value>>, bool) {
     let limity = match limity_z_configu(profil) {
         Some(l) => l,
         None => return (Vec::new(), None, false),
@@ -792,16 +799,23 @@ pub fn odchudz_pamiec(profil: &Path, cel: &str, w_skarbcu: &[String]) -> (Vec<St
                 return (Vec::new(), None, true);
             }
         }
-        let _ = f.flush();
-        let _ = f.sync_all();
+        if f.flush().is_err() || fsync(&f).is_err() {
+            return (Vec::new(), None, true);
+        }
     }
-    if zapisz_jak_hermes(&plik, &zostaja.join(SEPARATOR_PAMIECI)).is_err() {
+    if zapisz(&plik, &zostaja.join(SEPARATOR_PAMIECI)).is_err() {
         return (Vec::new(), None, true);
     }
     match czytaj_pamiec(&plik) {
         Ok(po_map) => (zdjete, Some(po_map), false),
         Err(_) => (Vec::new(), None, true),
     }
+}
+
+pub fn odchudz_pamiec(profil: &Path, cel: &str, w_skarbcu: &[String]) -> (Vec<String>, Option<Map<String, Value>>, bool) {
+    let mut fsync = |f: &fs::File| f.sync_all();
+    let mut zapisz = |p: &Path, t: &str| zapisz_jak_hermes(p, t);
+    odchudz_pamiec_z(profil, cel, w_skarbcu, &mut fsync, &mut zapisz)
 }
 
 fn dodaj_do_listy(mapa: &mut Map<String, Value>, klucz: &str, wartosc: Value) {
@@ -821,11 +835,13 @@ fn lista_ma(mapa: &Map<String, Value>, klucz: &str, szukany: &str) -> bool {
         .is_some_and(|a| a.iter().any(|v| v.as_str() == Some(szukany)))
 }
 
-pub fn synchronizuj_pamiec(
+fn synchronizuj_pamiec_z(
     sk: &Skarbiec,
     profil: &Path,
     agent: &str,
     marka: &str,
+    fsync: &mut dyn FnMut(&fs::File) -> std::io::Result<()>,
+    zapisz: &mut dyn FnMut(&Path, &str) -> Result<(), Blad>,
 ) -> Result<Map<String, Value>, Blad> {
     let mut wynik = Map::new();
     wynik.insert("zmienione".to_owned(), Value::Array(Vec::new()));
@@ -953,7 +969,7 @@ pub fn synchronizuj_pamiec(
                     })
                     .unwrap_or_default();
                 let znane_przed: HashSet<String> = wpisy_p.iter().map(|w| skrot_wpisu(w.as_str())).collect();
-                let (zdjete, po, nieudane) = odchudz_pamiec(profil, cel, &wpisy_p);
+                let (zdjete, po, nieudane) = odchudz_pamiec_z(profil, cel, &wpisy_p, &mut *fsync, &mut *zapisz);
                 if nieudane {
                     wynik.insert("ponow".to_owned(), Value::Bool(true));
                 } else if !zdjete.is_empty()
@@ -1011,3 +1027,18 @@ pub fn synchronizuj_pamiec(
     }
     Ok(wynik)
 }
+
+pub fn synchronizuj_pamiec(
+    sk: &Skarbiec,
+    profil: &Path,
+    agent: &str,
+    marka: &str,
+) -> Result<Map<String, Value>, Blad> {
+    let mut fsync = |f: &fs::File| f.sync_all();
+    let mut zapisz = |p: &Path, t: &str| zapisz_jak_hermes(p, t);
+    synchronizuj_pamiec_z(sk, profil, agent, marka, &mut fsync, &mut zapisz)
+}
+
+#[cfg(test)]
+#[path = "pamiec_testy.rs"]
+mod pamiec_testy;
