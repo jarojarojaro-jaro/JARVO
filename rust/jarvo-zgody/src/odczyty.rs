@@ -1,7 +1,7 @@
 //! Strażnik kluczy zgód: odczyty, kopie i wysyłka miejsc poufnych.
 //! Port `zgody/plugin/__init__.py` (c69cbc2b), wiersze 4067-4743. Bez Pythona i PyO3.
 
-pub use crate::kasowanie::{MAX_ZAGNIEZDZEN, POWLOKI};
+pub use crate::kasowanie::{MAX_ZAGNIEZDZEN, POWLOKI, wartosci_opcji_powloki};
 use jarvo_fundament::wspolne::wartosc_lub;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -694,21 +694,22 @@ pub fn kl_polecenie(
     let teksty: Vec<Option<String>> = argi.iter().map(|a| a.plaski()).collect();
 
     if POWLOKI.contains(&prog.as_str()) {
-        for (i, t) in teksty.iter().enumerate() {
-            let Some(t) = t.as_deref() else {
+        let mut i = 0usize;
+        while i < teksty.len() {
+            let Some(t) = teksty[i].as_deref() else {
                 return;
             };
             if !(t.starts_with('-') || t.starts_with('+')) {
                 return;
             }
+            let wartosci = wartosci_opcji_powloki(t);
             if !t.starts_with("--") && t[1..].contains('c') {
-                if i + 1 < argi.len()
-                    && let Some(kod) = argi[i + 1].plaski()
-                {
-                    kl_terminal(&kod, cwd.as_deref(), dom, mk, wynik, gl + 1, do_zmiennej);
+                if let Some(Some(kod)) = teksty.get(i + 1 + wartosci) {
+                    kl_terminal(kod, cwd.as_deref(), dom, mk, wynik, gl + 1, do_zmiennej);
                 }
                 return;
             }
+            i += 1 + wartosci;
         }
         for kod in crate::kasowanie::kod_z_wejscia(p) {
             kl_terminal(&kod, cwd.as_deref(), dom, mk, wynik, gl + 1, do_zmiennej);

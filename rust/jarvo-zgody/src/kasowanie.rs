@@ -40,6 +40,15 @@ const WYNIKI_BUDOWANIA: &[&str] = &[
 const SKAN_KATALOGOW: usize = 3000;
 const SKAN_GLEBOKOSC: usize = 4;
 pub const MAX_ZAGNIEZDZEN: usize = 4;
+/// Ile następnych słów zabiera opcja powłoki (`-o pipefail`, `-euo pipefail`, `--rcfile plik`).
+pub fn wartosci_opcji_powloki(opcja: &str) -> usize {
+    match opcja {
+        "--rcfile" | "--init-file" => 1,
+        o if o.starts_with("--") => 0,
+        o => o.chars().filter(|z| matches!(z, 'o' | 'O')).count(),
+    }
+}
+
 pub const POWLOKI: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "yash"];
 const KASUJACE_PROGRAMY: &[&str] = &["rm", "shred", "unlink"];
 const ZABIJAJACE: &[&str] = &["kill", "pkill", "killall"];
@@ -1764,8 +1773,7 @@ pub fn kasowania_polecenia(
                 None => return,
             };
             if t.starts_with('-') && !t.starts_with("--") && t[1..].contains('c') {
-                if i + 1 < argi.len() {
-                    let kod = &argi[i + 1];
+                if let Some(kod) = argi.get(i + 1 + wartosci_opcji_powloki(&t)) {
                     match kod.plaski() {
                         None => kasowanie_nierozebrane(&kod.pokaz, "polecenie z nieznaną treścią ($…)", wynik),
                         Some(kp) => zagniezdzone_polecenie(&kp, cwd.as_deref(), dom, wynik, glebokosc),
@@ -1776,11 +1784,7 @@ pub fn kasowania_polecenia(
             if !(t.starts_with('-') || t.starts_with('+')) {
                 return;
             }
-            i += if matches!(t.as_str(), "-o" | "+o" | "-O" | "+O" | "--rcfile" | "--init-file") {
-                2
-            } else {
-                1
-            };
+            i += 1 + wartosci_opcji_powloki(&t);
         }
         for tresc in kod_z_wejscia(p) {
             zagniezdzone_polecenie(&tresc, cwd.as_deref(), dom, wynik, glebokosc);

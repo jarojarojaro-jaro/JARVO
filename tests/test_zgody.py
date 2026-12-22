@@ -1129,7 +1129,7 @@ BLOKOWANE = [
     ("python3 -c 'import subprocess; subprocess.run([\"rm\", \"-rf\", \"{dom_p}/dev\"])'", None),
     ("uv run python -c 'import os; os.system(\"rm -rf ~/dev\")'", None),
     ("node -e \"require('fs').rmSync('{dom_p}/dev', {{recursive: true}})\"", None),
-    ("bash -c 'rm -rf ~/dev'", None), ("sh -lc \"rm -rf $HOME/strony\"", None), ("eval 'rm -rf ~/dev'", None),
+    ("bash -c 'rm -rf ~/dev'", None), ("bash -euo pipefail -c 'rm -rf ~/dev'", None), ("sh -lc \"rm -rf $HOME/strony\"", None), ("eval 'rm -rf ~/dev'", None),
     ("eval rm -rf ~/dev", None),
     ("echo $(rm -rf ~/dev)", None), ("(cd ~ && rm -rf dev)", None), ("cd ~/dev && rm -rf ./*", None),
     ("bash <<'EOF'\nrm -rf ~/dev\nEOF", None), ("D=~/dev; rm -rf $D", None),
