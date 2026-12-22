@@ -107,7 +107,7 @@ fn tytul(c: char) -> String {
 }
 
 /// `str.capitalize` z Pythona: pierwszy znak jako tytuł, reszta małymi literami (z kontekstem sigmy).
-fn kapitalizuj(tekst: &str) -> String {
+pub fn kapitalizuj(tekst: &str) -> String {
     let Some(pierwszy) = tekst.chars().next() else {
         return String::new();
     };
