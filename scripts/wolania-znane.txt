@@ -244,6 +244,7 @@ chord_at
 clear
 clear_messages
 clock_gettime
+collapse_whitespace
 collect
 column_stack
 comb
@@ -564,6 +565,7 @@ new_context
 new_event_loop
 nonzero
 normcase
+normalize_punct
 notify_all
 ntohs
 nullcontext
@@ -668,6 +670,7 @@ send_bytes
 send_error
 send_header
 send_response
+send_response_only
 send_signal
 send_text
 serialize
@@ -785,6 +788,7 @@ wait_for_selector
 wait_for_url
 waitpid
 waitstatus_to_exitcode
+_getframe
 websocket_connect
 wheel
 with_name
