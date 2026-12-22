@@ -736,7 +736,7 @@ fn git(root: &Path, args: &[&str]) -> Result<String, BladSkryptu> {
     let mut cmd = Command::new("git");
     cmd.arg("-C").arg(tekst_sciezki(root));
     for a in args {
-        cmd.arg(a);
+        cmd.arg(*a);
     }
     let out = cmd.output().map_err(|e| {
         if e.kind() == io::ErrorKind::NotFound {
@@ -2158,7 +2158,7 @@ fn base64_luzno(s: &str) -> Option<Vec<u8>> {
     if filtr.len() % 4 != 0 {
         return None;
     }
-    base64::engine::general_purpose::STANDARD.decode(&filtr).ok()
+    base64::engine::general_purpose::STANDARD.decode(filtr.as_slice()).ok()
 }
 
 fn rola_jwt(token: &str) -> Option<String> {
