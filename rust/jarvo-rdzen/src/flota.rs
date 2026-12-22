@@ -217,7 +217,6 @@ pub trait ZaleznosciFloty<E: From<Blad>> {
     /// Wykonuje instalację floty (`argv_instalacji`) w `<dane>`; domyślnie proces Pythona z wiązania PyO3.
     fn wykonaj_instalacje(
         &mut self,
-        u: &Uklad,
         _app: &Path,
         argv: &[String],
         env: &[(String, String)],
@@ -1257,7 +1256,7 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     let argv_instalacji = z.argv_instalacji(u, &app, &python, pierwsza, opcje.wznow_rutyny, Some(&ustawienia))?;
     let czas_instalacji_limit = z.czas_instalacji();
     let (kod_instalacji, ogon_instalacji) =
-        z.wykonaj_instalacje(u, &app, &argv_instalacji, &e, log, czas_instalacji_limit, przerwanie)?;
+        z.wykonaj_instalacje(&app, &argv_instalacji, &e, log, czas_instalacji_limit, przerwanie)?;
     let wynik = wczytaj_json(&podsumowanie);
     let pusty = match &wynik {
         Value::Object(mapa) => mapa.is_empty(),

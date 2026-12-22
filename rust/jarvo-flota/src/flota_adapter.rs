@@ -240,7 +240,6 @@ impl ZaleznosciFloty<Blad> for Floty {
 
     fn wykonaj_instalacje(
         &mut self,
-        _u: &Uklad,
         app: &Path,
         argv: &[String],
         env: &[(String, String)],
