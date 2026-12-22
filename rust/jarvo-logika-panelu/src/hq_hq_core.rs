@@ -9,6 +9,7 @@
 //! Logika bez Pythona: wiazanie `jarvo-py` tlumaczy obiekty Pythona, sasiednie moduly wtyczki
 //! (sciezki.py, przenosne.py, ochrona.py) sa wolane przez funkcje zwrotne.
 
+use jarvo_fundament::wspolne::przodkowie;
 use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::ffi::OsStr;
@@ -666,20 +667,6 @@ fn czy_plik(p: &Path) -> bool {
 
 fn czy_katalog(p: &Path) -> bool {
     fs::metadata(p).map(|m| m.is_dir()).unwrap_or(false)
-}
-
-fn przodkowie(p: &Path) -> Vec<PathBuf> {
-    let mut wynik = Vec::new();
-    let mut biezacy = system::pathlib(p.as_os_str());
-    loop {
-        let rodzic = rodzic_pathlib(&biezacy);
-        if rodzic == biezacy {
-            break;
-        }
-        wynik.push(rodzic.clone());
-        biezacy = rodzic;
-    }
-    wynik
 }
 
 fn as_posix(p: &Path) -> String {

@@ -3,6 +3,7 @@
 //! `wyslij("prompt")` zapisuje prompt do pliku 0600 i startuje CLI; wątek tłumaczy stdout na wspólny słownik.
 //! Stop to SIGINT; proces bez zdarzenia wyniku kończy turę przez `koniec_procesu` (padł albo przerwany).
 
+pub use jarvo_fundament::wspolne::teraz_epoch;
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::io::{self, Read};
@@ -84,14 +85,6 @@ impl Stan {
             plik: plik_promptu(skrzynka, nazwa),
         }
     }
-}
-
-/// `time.time()`.
-pub fn teraz_epoch() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
 }
 
 /// Linia modelu tury: `[Silnik tej tury: <etykieta>[, model <model>]]`.

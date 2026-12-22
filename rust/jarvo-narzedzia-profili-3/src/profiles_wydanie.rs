@@ -6,6 +6,7 @@
 //! Pliki, JSON, procesy i przerwanie idą przez `fundament` oraz `przenosne`.
 
 pub use crate::profiles_aplikacja::WynikProcesu;
+use jarvo_fundament::wspolne::{czas_epoch_f64, dopasuj_opcje};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -433,13 +434,6 @@ fn czas_lokalny() -> (i32, u32, u32, u32, u32, u32) {
 fn teraz_iso() -> String {
     let (rok, miesiac, dzien, godzina, minuta, sekunda) = czas_lokalny();
     format!("{rok:04}-{miesiac:02}-{dzien:02}T{godzina:02}:{minuta:02}:{sekunda:02}")
-}
-
-fn czas_epoch_f64() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
 }
 
 // ------------------------------------------------------------------ aplikacja i bramki
@@ -1979,21 +1973,6 @@ fn blad_glowny(prog: &str, komunikat: &str) -> WynikParsowania {
 
 fn blad_pod(prog: &str, cmd: &str, komunikat: &str) -> WynikSub {
     WynikSub::Blad(format!("{}\n{prog} {cmd}: error: {komunikat}\n", usage_pod(prog, cmd)))
-}
-
-fn dopasuj_opcje<'a>(nazwa: &'a str, opcje: &[&'a str]) -> Result<Option<&'a str>, Vec<&'a str>> {
-    if opcje.contains(&nazwa) {
-        return Ok(Some(nazwa));
-    }
-    if !nazwa.starts_with("--") {
-        return Ok(None);
-    }
-    let pasujace: Vec<&str> = opcje.iter().copied().filter(|o| o.starts_with(nazwa)).collect();
-    match pasujace.len() {
-        0 => Ok(None),
-        1 => Ok(Some(pasujace[0])),
-        _ => Err(pasujace),
-    }
 }
 
 fn czy_wartosc_opcji(token: &str) -> bool {

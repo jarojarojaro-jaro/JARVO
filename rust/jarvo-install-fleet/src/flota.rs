@@ -1,5 +1,6 @@
 //! Przebieg instalacji floty: te same kroki, komunikaty i podsumowanie co `scripts/install_fleet.py` z c69cbc2b.
 
+use jarvo_fundament::wspolne::czas_epoch;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, File};
 use std::io::{BufReader, Read};
@@ -95,13 +96,6 @@ fn jest_symlinkiem(p: &Path) -> bool {
 fn as_posix(p: &Path) -> String {
     let t = p.to_string_lossy().into_owned();
     if WINDOWS { t.replace('\\', "/") } else { t }
-}
-
-fn czas_epoch() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
 }
 
 fn env_get(env: &[(String, String)], nazwa: &str) -> Option<String> {

@@ -1,5 +1,6 @@
 //! `edytor.py` dla tras dźwięku, lektora, efektów, nagrania i pomiarów: czyste funkcje i polecenia zewnętrzne.
 
+pub(crate) use jarvo_fundament::wspolne::GLOSY;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -21,16 +22,6 @@ use super::py::{
 
 pub(super) const DZWIEKI_DIR: &str = "dzwieki";
 pub(super) const LEKTOR_DIR: &str = "lektor";
-pub(super) const GLOSY: [&str; 8] = [
-    "pl-PL-Matcha-Meski",
-    "pl-PL-Matcha-Damski",
-    "pl-PL-MarekNeural",
-    "pl-PL-ZofiaNeural",
-    "en-US-AndrewMultilingualNeural",
-    "en-US-AvaMultilingualNeural",
-    "de-DE-SeraphinaMultilingualNeural",
-    "en-US-Paradee",
-];
 pub(super) const GLOSY_LOKALNE: [&str; 3] = ["pl-PL-Matcha-Meski", "pl-PL-Matcha-Damski", "en-US-Paradee"];
 pub(super) const LEKTOR_MAX: usize = 3000;
 pub const MAX_DURATION: f64 = 3.0 * 3600.0;

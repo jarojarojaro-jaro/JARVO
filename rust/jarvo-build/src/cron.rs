@@ -1,6 +1,7 @@
 //! `build_cron` z `scripts/build.py`: `cron/jobs.yaml` → `cron/jobs.json` przez prawdziwe API crona Hermesa
 //! w środowisku Hermesa (proces Pythona Hermesa z `--hermes-src`), jak w oryginale.
 
+use jarvo_fundament::wspolne::KatalogTymczasowy;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -46,14 +47,6 @@ shutil.copy2(store, out)
 "#;
 
 static LICZNIK_TMP: AtomicU64 = AtomicU64::new(0);
-
-struct KatalogTymczasowy(PathBuf);
-
-impl Drop for KatalogTymczasowy {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
-}
 
 fn utworz_katalog_tymczasowy() -> Wynik<KatalogTymczasowy> {
     let baza = std::env::temp_dir();

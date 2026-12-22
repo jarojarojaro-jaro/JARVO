@@ -2,6 +2,7 @@
 //! Port `zgody/plugin/__init__.py` (c69cbc2b), wiersze 4067-4743. Bez Pythona i PyO3.
 
 pub use crate::kasowanie::{MAX_ZAGNIEZDZEN, POWLOKI};
+use jarvo_fundament::wspolne::wartosc_lub;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -310,13 +311,6 @@ fn zglos(wynik: &mut Vec<Odczyt>, kto: &str, miejsca: Vec<(String, String)>) {
             miejsce,
             pokaz,
         });
-    }
-}
-
-fn wartosc_lub(v: Option<&Value>, domyslna: &str) -> String {
-    match v {
-        Some(x) if prawdziwa(x) => tekst_pythona(x),
-        _ => domyslna.to_owned(),
     }
 }
 

@@ -15,6 +15,8 @@
 //! Sąsiad z umowy (`jarvo.local_ai`) nie jest jeszcze w rdzeniu: wiązanie Pythona woła jego prawdziwy moduł przez
 //! interfejs zwrotny `Sasiad`. Zapis, uprawnienia i dowiązania idą przez `przenosne`.
 
+use jarvo_fundament::sciezka::zlacz_wiele;
+use jarvo_fundament::wspolne::as_posix;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -77,27 +79,8 @@ fn zlacz(p: &Path, element: &str) -> PathBuf {
     system::pathlib(p.join(element).as_os_str())
 }
 
-fn zlacz_wiele(p: &Path, elementy: &[&str]) -> PathBuf {
-    let mut wynik = p.to_path_buf();
-    for element in elementy {
-        wynik.push(element);
-    }
-    system::pathlib(wynik.as_os_str())
-}
-
 fn tekst_sciezki(p: &Path) -> String {
     p.to_string_lossy().into_owned()
-}
-
-fn as_posix(p: &Path) -> String {
-    #[cfg(windows)]
-    {
-        p.to_string_lossy().replace('\\', "/")
-    }
-    #[cfg(not(windows))]
-    {
-        p.to_string_lossy().into_owned()
-    }
 }
 
 fn jest_plikiem(p: &Path) -> bool {

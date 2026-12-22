@@ -7,6 +7,7 @@
 //! odczyt, wartości dozwolone, domyślna wartość i polecenia przywrócenia; dziennik przywróceń na dysku zna tylko
 //! nazwy ustawień i wartości o znanym kształcie, polecenia składa kod.
 
+pub use jarvo_fundament::wspolne::{OPISY, Wypis};
 use std::collections::HashSet;
 use std::ffi::OsStr;
 #[cfg(unix)]
@@ -106,19 +107,6 @@ pub const AWARIA_RE: &str =
 pub const PRZEZ_SIEC: &str = r"^(?:\[[0-9A-Fa-f:.%]+\]|[A-Za-z0-9][A-Za-z0-9.\-]*):\d{1,5}$|\._adb-tls-";
 /// Wzór komunikatu adb, po którym urządzenie zniknęło.
 pub const ZNIKNAL: &str = r"not found|offline|no devices|unauthorized|brak odpowiedzi|nie uruchomię";
-/// Opisy ustawień w komunikatach i dzienniku (kolejność jak w oryginale).
-pub const OPISY: [(&str, &str); 10] = [
-    ("font_scale", "rozmiar czcionki"),
-    ("wm_size", "rozmiar ekranu"),
-    ("wm_density", "gęstość ekranu"),
-    ("noc", "tryb ciemny"),
-    ("samolot", "tryb samolotowy"),
-    ("wifi", "Wi-Fi"),
-    ("dane", "dane komórkowe"),
-    ("demo_zgoda", "zgoda na tryb demo paska stanu"),
-    ("demo", "tryb demo paska stanu"),
-    ("uprawnienie", "uprawnienie aplikacji"),
-];
 /// Wartości domyślne, gdy na urządzeniu jednorazowym nie da się odczytać obecnej wartości.
 pub const DOMYSLNE: [(&str, &str); 8] = [
     ("font_scale", "1.0"),
@@ -2472,13 +2460,6 @@ pub fn parsuj(argv: &[String], prog: &str) -> WynikParsowania {
             ),
         ),
     }
-}
-
-/// Jedna linia wyjścia `main`: tekst i czy idzie na błąd standardowy.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Wypis {
-    pub tekst: String,
-    pub blad: bool,
 }
 
 /// Wynik `main`: kod z wyjściem, wyjście argparse (`SystemExit`) albo nieprzechwycony błąd z wyjściem.

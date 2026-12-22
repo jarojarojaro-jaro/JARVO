@@ -3,6 +3,7 @@
 //! Silnik codebase-memory-mcp jest pobierany przy pierwszym użyciu, sprawdzany sumą SHA-256 i rozpakowywany do
 //! katalogu narzędzi floty. Mapa i ustawienia leżą tam, bez procesu w tle i bez klucza API.
 
+use jarvo_fundament::wspolne::{ogon, wyglada_na_opcje};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -79,15 +80,6 @@ pub struct WynikProcesu {
 
 fn zmienna<'a>(env: &'a [(String, String)], nazwa: &str) -> Option<&'a str> {
     env.iter().find(|(k, _)| k == nazwa).map(|(_, v)| v.as_str())
-}
-
-fn ogon(s: &str, max: usize) -> String {
-    let ile = s.chars().count();
-    if ile <= max {
-        s.to_owned()
-    } else {
-        s.chars().skip(ile - max).collect()
-    }
 }
 
 fn ustaw_parę(pary: &mut Vec<(String, String)>, klucz: &str, wartosc: String) {
@@ -801,24 +793,6 @@ fn dopasuj_dluga<'a>(nazwa: &str, opcje: &[&'a str]) -> Result<Option<&'a str>, 
         1 => Ok(Some(trafione[0])),
         _ => Err(trafione),
     }
-}
-
-fn wyglada_na_opcje(arg: &str) -> bool {
-    if !arg.starts_with('-') || arg == "-" {
-        return false;
-    }
-    let reszta = &arg[1..];
-    let same_cyfry = |s: &str| !s.is_empty() && s.chars().all(|c| wartosc_cyfry(c).is_some());
-    if same_cyfry(reszta) {
-        return false;
-    }
-    if let Some((cala, ulamek)) = reszta.split_once('.') {
-        let cala_ok = cala.is_empty() || same_cyfry(cala);
-        if cala_ok && same_cyfry(ulamek) {
-            return false;
-        }
-    }
-    true
 }
 
 fn parsuj_argumenty(prog: &str, args: &[String], szerokosc: usize) -> WynikParsowania {

@@ -8,6 +8,7 @@ mod sasiedzi;
 mod sygnaly;
 mod zaplecze;
 
+pub(crate) use jarvo_fundament::wspolne::{env_map, env_tekst};
 use std::collections::HashMap;
 use std::io::{self, Write};
 
@@ -28,29 +29,6 @@ fn pole<'a>(pola: &'a Value, klucz: &str) -> Option<&'a Value> {
 
 fn bool_pola(pola: &Value, klucz: &str) -> bool {
     pole(pola, klucz).is_some_and(prawdziwa)
-}
-
-/// Migawka zmiennych procesu jako mapa JSON (wartości są napisami, jak `dict(os.environ)`).
-pub(crate) fn env_map(env: &HashMap<String, String>) -> Map<String, Value> {
-    let mut mapa = Map::new();
-    for (klucz, wartosc) in env {
-        mapa.insert(klucz.clone(), Value::String(wartosc.clone()));
-    }
-    mapa
-}
-
-/// Mapa JSON otoczenia jako `dict[str, str]` dla `instalator.korzen_domyslny`.
-pub(crate) fn env_tekst(env: &Map<String, Value>) -> HashMap<String, String> {
-    let mut mapa = HashMap::new();
-    for (klucz, wartosc) in env {
-        let tekst = match wartosc {
-            Value::String(s) => s.clone(),
-            Value::Null => String::new(),
-            inne => tekst_pythona(inne),
-        };
-        mapa.insert(klucz.clone(), tekst);
-    }
-    mapa
 }
 
 /// Błąd instalatora jako błąd odinstalowania (zachowuje typ wyjątku i znaczniki OSError/BladInstalacji).

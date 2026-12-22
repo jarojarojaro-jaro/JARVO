@@ -7,6 +7,7 @@
 //! ani uruchamiany.
 
 use crate::metody_pm::{obiekt, zly_typ};
+use jarvo_fundament::wspolne::{Dopasowanie, linie_uzycia, zawin};
 use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
@@ -194,12 +195,6 @@ enum WynikParsowania {
     Argumenty(Opcje),
     Pomoc,
     Blad(String),
-}
-
-enum Dopasowanie {
-    Brak,
-    Jedno(&'static str),
-    Niejednoznaczne(Vec<&'static str>),
 }
 
 fn dopasuj_dluga(nazwa: &str) -> Dopasowanie {
@@ -482,61 +477,6 @@ fn szerokosc_pomocy() -> usize {
         .filter(|k| *k > 0)
         .unwrap_or(80);
     kolumny.saturating_sub(2)
-}
-
-fn zawin(tekst: &str, width: usize, pierwsze: &str, kolejne: &str) -> Vec<String> {
-    let mut linie = Vec::new();
-    let mut linia = String::new();
-    let mut indent = pierwsze;
-    for slowo in tekst.split_ascii_whitespace() {
-        let dlugosc = linia.chars().count();
-        let slowo_len = slowo.chars().count();
-        if linia.is_empty() {
-            linia.push_str(indent);
-            linia.push_str(slowo);
-        } else if dlugosc + 1 + slowo_len <= width {
-            linia.push(' ');
-            linia.push_str(slowo);
-        } else {
-            linie.push(std::mem::take(&mut linia));
-            indent = kolejne;
-            linia.push_str(indent);
-            linia.push_str(slowo);
-        }
-    }
-    if !linia.is_empty() {
-        linie.push(linia);
-    }
-    linie
-}
-
-fn linie_uzycia(parts: &[&str], indent: &str, prefix: Option<&str>, width: usize) -> Vec<String> {
-    let mut linie = Vec::new();
-    let mut linia: Vec<&str> = Vec::new();
-    let indent_len = indent.chars().count();
-    let mut line_len = match prefix {
-        Some(p) => p.chars().count().saturating_sub(1),
-        None => indent_len.saturating_sub(1),
-    };
-    for &part in parts {
-        let part_len = part.chars().count();
-        if line_len + 1 + part_len > width && !linia.is_empty() {
-            linie.push(format!("{indent}{}", linia.join(" ")));
-            linia.clear();
-            line_len = indent_len.saturating_sub(1);
-        }
-        linia.push(part);
-        line_len += part_len + 1;
-    }
-    if !linia.is_empty() {
-        linie.push(format!("{indent}{}", linia.join(" ")));
-    }
-    if prefix.is_some()
-        && let Some(pierwsza) = linie.first_mut()
-    {
-        *pierwsza = pierwsza.chars().skip(indent_len).collect();
-    }
-    linie
 }
 
 fn formatuj_uzycie(prog: &str, width: usize) -> String {

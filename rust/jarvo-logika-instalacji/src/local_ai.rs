@@ -11,6 +11,7 @@
 //! monkeypatch w testach działał) idą przez interfejs zwrotny `Interfejs`; wiązanie `jarvo-py` woła prawdziwe
 //! moduły sąsiadów. Logika bez Pythona.
 
+use jarvo_fundament::wspolne::{element, pobierz, tekst_lub};
 use std::fs;
 use std::io;
 use std::path::Path;
@@ -132,48 +133,8 @@ pub trait Interfejs {
     fn a_domyslny(&mut self) -> Result<bool, Self::Blad>;
 }
 
-/// `p.get(klucz)` dla słownika; `AttributeError` dla innego typu.
-fn pobierz<'a>(v: &'a Value, klucz: &str) -> Result<Option<&'a Value>, Blad> {
-    match v {
-        Value::Object(mapa) => Ok(mapa.get(klucz)),
-        inne => Err(Blad::komunikat(
-            Rodzaj::BrakAtrybutu,
-            format!("'{}' object has no attribute 'get'", typ_pythona(inne)),
-        )),
-    }
-}
-
-/// `v[klucz]` z Pythona na wartości JSON.
-fn element<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, Blad> {
-    match v {
-        Value::Object(mapa) => mapa
-            .get(klucz)
-            .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, klucz)),
-        Value::Array(_) => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            "list indices must be integers or slices, not str",
-        )),
-        Value::String(_) => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            "string indices must be integers, not 'str'",
-        )),
-        inne => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("'{}' object is not subscriptable", typ_pythona(inne)),
-        )),
-    }
-}
-
 fn prawda_opcjonalna(v: Option<&Value>) -> bool {
     v.is_some_and(prawdziwa)
-}
-
-/// `str(v or domyslna)`.
-fn tekst_lub(v: Option<&Value>, domyslna: &str) -> String {
-    match v {
-        Some(x) if prawdziwa(x) => tekst_pythona(x),
-        _ => domyslna.to_owned(),
-    }
 }
 
 /// `next(iter(v))` dla iterowalnego z JSON; `None` dla pustego.

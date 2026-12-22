@@ -4,6 +4,7 @@
 //! `jarvo_build::mapa`, `crate::evalslib`, `jarvo_argumenty::parsuj_skrypt` i fundament. `prog` to `validate.py`;
 //! argumenty bez nazwy programu. Sprawdzanie wołań idzie przez ten sam program (`skrypt wolania`), bez Pythona.
 
+use jarvo_fundament::wspolne::{pole};
 use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
 use crate::skan_skilli::{env_procesu};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -682,10 +683,6 @@ fn korzen_repo() -> PathBuf {
         return resolve(&system::pathlib(cwd.as_os_str()));
     }
     PathBuf::from(".")
-}
-
-fn pole<'a>(v: &'a Value, klucz: &str) -> Option<&'a Value> {
-    v.as_object().and_then(|m| m.get(klucz))
 }
 
 fn prawda_opt(v: Option<&Value>) -> bool {

@@ -4,6 +4,8 @@
 //! `flota.os`. Logika w Ruście na `rusqlite`, `jarvo_fundament`, `hq_omp_sesje`, `os_floty::normuj`
 //! i `czytnik::odpowiedz_tury`, bez Pythona.
 
+pub(crate) use jarvo_fundament::wspolne::SKROT;
+use jarvo_fundament::wspolne::tekst_lub_pusty;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
@@ -53,25 +55,6 @@ const KOLUMNY: [&str; 17] = [
     "watek_id",
     "klucz",
 ];
-pub(crate) const SKROT: [&str; 16] = [
-    "id",
-    "rodzaj",
-    "agent",
-    "zlecil",
-    "kanal",
-    "tytul",
-    "stan",
-    "start_at",
-    "koniec_at",
-    "wynik",
-    "wywolania",
-    "zasoby",
-    "rodzic",
-    "watek_id",
-    "klucz",
-    "zmieniono_at",
-];
-
 const SCHEMAT: &str = r#"
 CREATE TABLE IF NOT EXISTS zadania (
   id TEXT PRIMARY KEY,
@@ -294,14 +277,6 @@ fn teraz_epoch() -> f64 {
 
 fn liczba_json(f: f64) -> Value {
     Number::from_f64(f).map_or(Value::Null, Value::Number)
-}
-
-/// `str(x or "")` dla wartości z JSON/SQLite.
-fn tekst_lub_pusty(v: Option<&Value>) -> String {
-    match v {
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => String::new(),
-    }
 }
 
 fn opcjonalny_tekst(v: Option<&Value>) -> Option<String> {

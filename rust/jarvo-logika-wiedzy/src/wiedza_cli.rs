@@ -5,6 +5,8 @@
 //! oraz `wiedza/wiedza.py` i `briefy.py` idą przez trait `Operacje`; wiązanie PyO3 woła prawdziwych sąsiadów, a testy
 //! rdzenia podstawiają prostą implementację.
 
+use jarvo_fundament::wspolne::czas_epoch;
+pub use jarvo_logika_instalacji::hermes::Wynik;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs;
@@ -67,14 +69,6 @@ pub struct ZmianaRutyn<'a> {
     pub wlacz: bool,
     pub powod: &'a str,
     pub reczne: bool,
-}
-
-/// Wynik programu (`subprocess.CompletedProcess`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Wynik {
-    pub returncode: i32,
-    pub stdout: String,
-    pub stderr: String,
 }
 
 /// Argumenty polecenia `jarvo wiedza kompiluj`.
@@ -343,13 +337,6 @@ fn ustaw_w_env(env: &mut Value, klucz: &str, wartosc: &str) {
     if let Value::Object(mapa) = env {
         mapa.insert(klucz.to_owned(), Value::String(wartosc.to_owned()));
     }
-}
-
-fn czas_epoch() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
 }
 
 pub fn skarbiec(u: &Uklad) -> PathBuf {

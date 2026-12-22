@@ -2,6 +2,7 @@
 //! `jarvo-kanal`, flota i Hermes z `jarvo-flota`, `NodeFloty` na `infra_node_floty` z rdzenia.
 //! Wspólny dla instalatora (`instaluj`) i diagnostyki (`jarvo::zaplecze`: `doctor`, `status`).
 
+use jarvo_fundament::wspolne::{bez_prefixu_nt, env_do_os};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -81,23 +82,6 @@ fn podlog_op(log: &Option<Rc<RefCell<Log>>>, tekst: &str) -> Result<(), BladI> {
         Some(log) => log.borrow_mut().podlog(tekst),
         None => Ok(()),
     }
-}
-
-/// Windows: `current_exe()` może wrócić z przedrostkiem `\\?\`, którego reguły argv autostartu nie znają.
-fn bez_prefixu_nt(p: PathBuf) -> PathBuf {
-    let tekst = p.to_string_lossy().into_owned();
-    if let Some(reszta) = tekst.strip_prefix("\\\\?\\")
-        && reszta.as_bytes().get(1) == Some(&b':')
-    {
-        return PathBuf::from(reszta);
-    }
-    p
-}
-
-fn env_do_os(env: &[(String, String)]) -> HashMap<String, OsString> {
-    env.iter()
-        .map(|(klucz, wartosc)| (klucz.clone(), OsString::from(wartosc.as_str())))
-        .collect()
 }
 
 fn wykonaj_autostart(argv: &[String]) -> Result<(i32, String), BladI> {

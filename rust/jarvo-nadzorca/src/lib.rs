@@ -6,6 +6,7 @@
 //! (pomocnik aktualizacji) jest natywna binarka `std::env::current_exe()`; Python zostaje dla Hermesa, Komputera,
 //! usługi wektorów, serwera MLX i kompilacji skarbca.
 
+use jarvo_fundament::wspolne::Akcja;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -82,15 +83,6 @@ pub fn polecenie(argv: &[String]) -> Result<i32, Blad> {
 pub fn zrestartuj_brame(u: &Uklad) -> Result<String, Blad> {
     let z = Zaleznosci::nowy(Arc::new(nadzorca::BezPrzerwania));
     nadzorca::zrestartuj_brame_z(u, &z)
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Akcja {
-    Serwis,
-    Status,
-    Restart(String),
-    Stop,
-    Wznow,
 }
 
 fn pole_bool(pola: &Value, klucz: &str) -> bool {

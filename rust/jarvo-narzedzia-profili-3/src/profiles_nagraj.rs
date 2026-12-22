@@ -5,6 +5,7 @@
 //! czytający dziennik Komputera, stan w `stan.json` i montaż przyspieszonego filmu MP4 z udanych segmentów.
 //! Czasy, sen i przerwanie są w `Zegar` oraz w parametrze `przerwanie` (Ctrl+C w wiązaniu PyO3).
 
+use jarvo_fundament::wspolne::jako_slownik;
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
@@ -143,16 +144,6 @@ fn jest_przerwaniem(blad: &Blad) -> bool {
 
 fn float_value(liczba: f64) -> Value {
     Number::from_f64(liczba).map_or(Value::Null, Value::Number)
-}
-
-fn jako_slownik<'a>(v: &'a Value, metoda: &str) -> Result<&'a Map<String, Value>, Blad> {
-    match v {
-        Value::Object(mapa) => Ok(mapa),
-        inne => Err(Blad::komunikat(
-            Rodzaj::BrakAtrybutu,
-            format!("'{}' object has no attribute '{metoda}'", typ_pythona(inne)),
-        )),
-    }
 }
 
 fn jako_slownik_mut(v: &mut Value) -> Result<&mut Map<String, Value>, Blad> {

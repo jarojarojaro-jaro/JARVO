@@ -2,6 +2,7 @@
 //! maska sylwetek, koder H.264, polecenie eksportu ffmpeg, kopia podglądowa i eksport NLE.
 
 pub use crate::kolor::edytor::MAX_DURATION;
+use jarvo_fundament::wspolne::{PRZEJSCIA, kamera_krzywa};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write as IoWrite;
@@ -51,25 +52,6 @@ const KAMERA_MIN_BLOK: f64 = 0.6;
 const KAMERA_TRZYMAJ: f64 = 2.5;
 const KAMERA_SKALA: f64 = 1.15;
 const TYPO_LEAD: f64 = 0.03;
-const PRZEJSCIA: [&str; 16] = [
-    "fade",
-    "fadeblack",
-    "fadewhite",
-    "blur",
-    "zoomin",
-    "pixelize",
-    "slideleft",
-    "slideright",
-    "slideup",
-    "slidedown",
-    "coverleft",
-    "coverright",
-    "wipeleft",
-    "wiperight",
-    "smoothleft",
-    "circleopen",
-];
-
 const VAAPI_KONIEC: &str = "format=nv12,hwupload";
 const KARTA_DOMYSLNA: &str = "/dev/dri/renderD128";
 const KODER_ENV: &str = "JARVO_WIDEO_KODER";
@@ -1332,15 +1314,6 @@ fn kamera_ruchy(typo: &Typo) -> Vec<(&Blok, KameraRuch)> {
         out.push((b, r));
     }
     out
-}
-
-fn kamera_krzywa(krzywa: &str, p: f64) -> f64 {
-    let p = p.clamp(0.0, 1.0);
-    if krzywa == "uderzenie" {
-        1.0 - (1.0 - p).powi(3)
-    } else {
-        p * p * (3.0 - 2.0 * p)
-    }
 }
 
 fn kamera_stan(odc: &[OdcinekKamery], t: f64) -> (f64, f64, f64) {

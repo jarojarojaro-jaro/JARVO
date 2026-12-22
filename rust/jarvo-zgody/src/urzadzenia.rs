@@ -4,6 +4,7 @@
 
 use crate::decyzje::tekst_pola;
 pub use crate::decyzje::{KARTA_W_TOKU, WERDYKTY_KART};
+use jarvo_fundament::wspolne::czas_unix;
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -78,13 +79,6 @@ static POCZATEK: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 fn monotonic() -> f64 {
     POCZATEK.elapsed().as_secs_f64()
-}
-
-fn czas_unix() -> f64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs_f64(),
-        Err(e) => -e.duration().as_secs_f64(),
-    }
 }
 
 fn pierwsze_znaki(s: &str, n: usize) -> &str {

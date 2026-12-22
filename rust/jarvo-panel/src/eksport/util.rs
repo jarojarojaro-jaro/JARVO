@@ -1,6 +1,7 @@
 //! Wspólne pomocniki modułu eksportu: formatowanie liczb jak Python, konwersje `float()`/`int()`,
 //! ścieżki `Path` (stem, suffix, with_name), czas, losowy hex i sprzątanie katalogu.
 
+pub use jarvo_fundament::wspolne::prawda;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
@@ -68,10 +69,6 @@ pub fn num_val(v: Option<&Value>, lo: f64, hi: f64, default: f64) -> f64 {
     } else {
         x
     }
-}
-
-pub fn prawda(v: &Value) -> bool {
-    prawdziwa(v)
 }
 
 pub fn prawda_opt(v: Option<&Value>) -> bool {

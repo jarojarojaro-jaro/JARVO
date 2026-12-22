@@ -2,6 +2,7 @@
 //! co u Wideografa. Logika bez Pythona; plik `profiles/jarvo-sherlock/scripts/fakty.py` tylko re-eksportuje moduł.
 
 use crate::profiles_utrzymanie::rozwiaz_opcje;
+use jarvo_fundament::wspolne::obiekt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -380,14 +381,6 @@ pub fn wartosc_w_tekscie(wartosc: &str, tekst: &str) -> bool {
         .flat_map(|d| d.wartosci)
         .collect();
     szukane.iter().any(|a| w_tekscie.iter().any(|v| rowne(*a, *v)))
-}
-
-fn obiekt(pary: Vec<(&str, Value)>) -> Value {
-    let mut mapa = Map::new();
-    for (klucz, wartosc) in pary {
-        mapa.insert(klucz.to_owned(), wartosc);
-    }
-    Value::Object(mapa)
 }
 
 fn napis(tekst: &str) -> Value {

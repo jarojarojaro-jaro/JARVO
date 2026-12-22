@@ -4,6 +4,9 @@
 //! Logika bez Pythona. Zależności z `mobile_lib`, `paczki` i `zgodnosc` przychodzą przez trait `Zaleznosci`;
 //! wiązanie PyO3 woła prawdziwe moduły sąsiadów leniwie. Pliki i procesy idą przez `przenosne` i `fundament`.
 
+pub use jarvo_fundament::wspolne::WynikCli;
+pub(crate) use jarvo_fundament::wspolne::rozwiaz_opcje;
+use jarvo_fundament::wspolne::{blad_argumentow, koncowka};
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs;
@@ -155,13 +158,6 @@ pub struct WynikProcesu {
     pub returncode: i32,
     pub stdout: String,
     pub stderr: String,
-}
-
-/// Wynik `main`: zwykłe wyjście z kodem albo argparse (`SystemExit(0)` / `SystemExit(2)`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WynikCli {
-    Kod { kod: i32, wyjscie: String, bledy: String },
-    SystemExitKod { kod: i32, wyjscie: String, bledy: String },
 }
 
 /// Zależności zewnętrzne modułu: `mobile_lib`, `zgodnosc` i publiczne funkcje modułu.
@@ -316,11 +312,6 @@ fn napis_wymagany<'a>(v: &'a Value, opis: &str) -> Result<&'a str, BladAplikacji
             format!("expected str, not {} ({opis})", typ_pythona(inne)),
         ))),
     }
-}
-
-fn koncowka(s: &str, n: usize) -> String {
-    let dlugosc = s.chars().count();
-    s.chars().skip(dlugosc.saturating_sub(n)).collect()
 }
 
 fn liczba_f64(x: f64) -> Value {
@@ -2605,27 +2596,6 @@ fn pomoc_expo_go(prog: &str) -> String {
         "{}\npositional arguments:\n  katalog\n\noptions:\n  -h, --help            show this help message and exit\n  --kanal KANAL\n  --wiadomosc WIADOMOSC\n",
         uzycie_expo_go(prog)
     )
-}
-
-fn blad_argumentow(prog: &str, pod: Option<&str>, uzycie: &str, komunikat: &str) -> String {
-    let przedrostek = match pod {
-        Some(p) => format!("{prog} {p}"),
-        None => prog.to_owned(),
-    };
-    format!("{uzycie}{przedrostek}: error: {komunikat}\n")
-}
-
-pub(crate) fn rozwiaz_opcje<'a>(nazwa: &str, znane: &[&'a str]) -> Option<&'a str> {
-    if let Some(dokladna) = znane.iter().find(|k| **k == nazwa) {
-        return Some(dokladna);
-    }
-    if nazwa.starts_with("--") && nazwa.len() > 2 {
-        let pasujace: Vec<&&str> = znane.iter().filter(|k| k.starts_with(nazwa)).collect();
-        if pasujace.len() == 1 {
-            return Some(pasujace[0]);
-        }
-    }
-    None
 }
 
 fn parsuj_argumenty(prog: &str, argv: &[String]) -> ParsowanieTop {

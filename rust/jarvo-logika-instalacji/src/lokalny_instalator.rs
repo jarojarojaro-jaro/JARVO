@@ -9,6 +9,8 @@
 #![allow(clippy::collapsible_if)] // Zagnieżdżone warunki odtwarzają kolejność sprawdzeń z Pythona.
 #![allow(clippy::needless_option_as_deref)] // Reborrow callbacku Option<&mut ...> jest potrzebny przy wielokrotnych wywołaniach.
 
+use jarvo_fundament::wspolne::GGUF_POLA;
+pub(crate) use jarvo_fundament::wspolne::ustaw_env;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
@@ -86,21 +88,6 @@ const FLAGI_OKNA_MLX: [(&str, usize); 4] = [
     ("--prompt-cache-size", 1),
 ];
 const KOLEJNOSC_MODELI: [&str; 4] = ["qwen4-35b-a3b", "qwen3-8b", "qwen3-4b", "qwen3-1-7b"];
-const GGUF_POLA: [(&str, &str); 12] = [
-    ("block_count", "warstwy"),
-    ("embedding_length", "wymiar"),
-    ("attention.head_count", "glowy"),
-    ("attention.head_count_kv", "glowy_kv"),
-    ("attention.key_length", "wymiar_klucza"),
-    ("attention.value_length", "wymiar_wartosci"),
-    ("context_length", "okno_treningu"),
-    ("feed_forward_length", "ffn"),
-    ("expert_count", "eksperci"),
-    ("expert_used_count", "eksperci_aktywni"),
-    ("expert_feed_forward_length", "ffn_eksperta"),
-    ("expert_shared_feed_forward_length", "ffn_wspolny"),
-];
-
 /// Błąd instalacji albo uruchomienia lokalnego modelu (kod, tekst PL i EN).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BladInstalacji {
@@ -4416,14 +4403,6 @@ pub fn uruchom_proces_w_tle<S: Swiat>(
                 ))
             }
         }
-    }
-}
-
-pub(crate) fn ustaw_env(env: &mut Vec<(String, String)>, klucz: &str, wartosc: &str) {
-    if let Some((_, v)) = env.iter_mut().find(|(k, _)| k == klucz) {
-        *v = wartosc.to_owned();
-    } else {
-        env.push((klucz.to_owned(), wartosc.to_owned()));
     }
 }
 

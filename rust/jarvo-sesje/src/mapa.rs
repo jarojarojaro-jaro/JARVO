@@ -1,28 +1,7 @@
 //! `wiedza/mapa.py`: sekcje mapy, rdzeń do promptu, notatka „od A do Z” i arsenał floty.
 
-const SEKCJE: [&str; 12] = [
-    "Kim jestem",
-    "Dla kogo pracuję i po co",
-    "Biznesy",
-    "Co robię na co dzień",
-    "Co mogę",
-    "Czego nie robię bez zgody",
-    "Zespół",
-    "Gdzie co jest",
-    "Kiedy",
-    "Jak działa mój mózg",
-    "Jak się poprawiam",
-    "Słownik",
-];
+use jarvo_fundament::wspolne::{SEKCJA_GEN, SEKCJE};
 const TYTUL: &str = "Od A do Z";
-const SEKCJA_GEN: [(&str, &str); 5] = [
-    ("agenci", "Zespół"),
-    ("skille", "Zespół"),
-    ("arsenal", "Co mogę"),
-    ("sciezki", "Gdzie co jest"),
-    ("harmonogram", "Kiedy"),
-];
-
 /// `mapa.render_arsenal(tekst)`: zasoby z sekcji `## Zasoby`, dosłownie po jednym wpisie w linii.
 pub fn render_arsenal(arsenal: &str) -> String {
     let mut w_srodku = false;

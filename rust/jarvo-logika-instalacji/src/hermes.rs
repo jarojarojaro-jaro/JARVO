@@ -6,6 +6,7 @@
 //! z Pythona, a `Zwykle` działa w Ruście bez Pythona.
 
 pub use crate::venvy::{BEZ_CWD, UV_ZOSTAJE};
+use jarvo_fundament::wspolne::wartosc_tekst;
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -263,14 +264,6 @@ fn wartosc_str_or_empty(v: Option<&Value>) -> String {
     match v {
         Some(x) if prawdziwa(x) => tekst_pythona(x),
         _ => String::new(),
-    }
-}
-
-/// `str(x)` dla wartości środowiska (napisy bez zmian, inne jak w Pythonie).
-fn wartosc_tekst(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        inne => tekst_pythona(inne),
     }
 }
 

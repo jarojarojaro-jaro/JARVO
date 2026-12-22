@@ -1,6 +1,7 @@
 //! Wykonanie `jarvo_logika_wiedzy::wiedza_cli::Operacje` natywnie: strumienie, procesy, `jarvo-kanal`, SQLite (przez
 //! `indeks`), skarbiec i klient usługi wektorów. Operacje zapisu nieużywane przez te polecenia są w `Zapisy`.
 
+use jarvo_fundament::wspolne::katalog_kodu;
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, IsTerminal, Write};
@@ -109,30 +110,6 @@ fn env_efektywne(env: &HashMap<String, String>) -> HashMap<String, String> {
         mapa.insert(k.clone(), v.clone());
     }
     mapa
-}
-
-fn katalog_kodu() -> PathBuf {
-    let argv0 = std::env::args_os().next().unwrap_or_default();
-    let z_argv = if Path::new(&argv0).components().count() > 1 {
-        Some(argv0)
-    } else {
-        system::ktory(&argv0, None)
-    };
-    let program = z_argv
-        .and_then(|p| system::abspath(&p).ok())
-        .or_else(|| std::env::current_exe().ok())
-        .unwrap_or_default();
-    let ma_kod =
-        |k: &Path| k.join("jarvo").join("start.py").is_file() || k.join("vendor").join("natywne.lock.json").is_file();
-    if let Some(k) = program.ancestors().skip(1).find(|k| ma_kod(k)) {
-        return k.to_path_buf();
-    }
-    if let Ok(cwd) = std::env::current_dir()
-        && let Some(k) = cwd.ancestors().find(|k| ma_kod(k))
-    {
-        return k.to_path_buf();
-    }
-    program.parent().map(Path::to_path_buf).unwrap_or_default()
 }
 
 fn katalog_aplikacji_impl(u: &Uklad) -> PathBuf {

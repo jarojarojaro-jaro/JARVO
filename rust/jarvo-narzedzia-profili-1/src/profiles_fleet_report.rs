@@ -9,6 +9,7 @@
 use crate::profiles_kopalnia::{cywil_z_dni, dni_z_cywilu};
 pub use crate::profiles_prosty::WynikMain;
 use crate::profiles_prosty::liczba_ujemna;
+pub(crate) use jarvo_fundament::wspolne::dni_w_miesiacu;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -1944,21 +1945,6 @@ pub fn main<S: Sciezki + Zaleznosci>(
 
 fn przestepny(rok: i32) -> bool {
     (rok % 4 == 0 && rok % 100 != 0) || rok % 400 == 0
-}
-
-pub(crate) fn dni_w_miesiacu(rok: i32, miesiac: u32) -> u32 {
-    match miesiac {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if przestepny(rok) {
-                29
-            } else {
-                28
-            }
-        }
-        _ => 0,
-    }
 }
 
 #[cfg(unix)]

@@ -5,6 +5,7 @@
 //! Wiązanie PyO3 jest w `rust/jarvo-py/src/android.rs`; sąsiedzi z Pythona idą przez `Sasiad` i `UrzadzenieFloty`.
 
 use crate::tesseract::ustaw_zmienna;
+use jarvo_fundament::wspolne::opis_oserror;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 #[cfg(windows)]
@@ -964,14 +965,6 @@ pub fn uruchom_adb(
     let tekst = String::from_utf8_lossy(&bajty).into_owned().replace("\r\n", "\n");
     let tekst = system::py_strip(&tekst).to_owned();
     Ok((kod, tekst))
-}
-
-/// Tekst błędu jak `e.strerror or e` z Pythona: opis systemowy z kodu błędu, inaczej własny komunikat.
-fn opis_oserror(e: &io::Error) -> String {
-    match e.raw_os_error() {
-        Some(kod) => system::opis_bledu(kod),
-        None => e.to_string(),
-    }
 }
 
 fn wersja_z_tekstu(tekst: &str) -> Option<String> {

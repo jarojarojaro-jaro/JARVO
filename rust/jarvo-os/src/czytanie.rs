@@ -1,6 +1,7 @@
 //! Odczyt osi floty z `<dane>/jarvo/state/os-floty.db` (tylko do odczytu): port `lista`, `szukaj`, `wpis`,
 //! `normuj`, `slowa_frazy` i `fragment` z `hq/plugin/os_floty.py` (c69cbc2b). Bez Pythona.
 
+use jarvo_fundament::wspolne::SKROT;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -33,25 +34,6 @@ static NIC: Value = Value::Null;
 
 static DZIEN_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A\d{4}-\d{2}-\d{2}\n?\z").expect("wzór dnia jest poprawny"));
-
-const SKROT: [&str; 16] = [
-    "id",
-    "rodzaj",
-    "agent",
-    "zlecil",
-    "kanal",
-    "tytul",
-    "stan",
-    "start_at",
-    "koniec_at",
-    "wynik",
-    "wywolania",
-    "zasoby",
-    "rodzic",
-    "watek_id",
-    "klucz",
-    "zmieniono_at",
-];
 
 const WPIS_KOLUMNY: [&str; 18] = [
     "id",

@@ -10,6 +10,8 @@ use crate::aplikacja::{
     klucze_dostawcy, naglowek_latin1, parsuj_json, poprawny_int, stan_bramy_wstaje, wiek_bramy, yaml_prawdziwa,
     yaml_str_or_empty,
 };
+use jarvo_fundament::wspolne::FALLBACK_SUFFIXES;
+pub(crate) use jarvo_fundament::wspolne::NEVER_SHARED;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -58,19 +60,6 @@ const RUTYNY_DOMYSLNE: [&str; 4] = [
 const BEGIN_KLUCZE: &str =
     "# >>> Jarvo: klucze wspólne z głównego .env (zarządzane automatycznie, nie edytuj tego bloku)";
 const END_KLUCZE: &str = "# <<< Jarvo: klucze wspólne";
-pub(crate) const NEVER_SHARED: [&str; 3] = [
-    "API_SERVER_KEY",
-    "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD",
-    "SUDO_PASSWORD",
-];
-const FALLBACK_SUFFIXES: [&str; 6] = [
-    "_API_KEY",
-    "_API_TOKEN",
-    "_BASE_URL",
-    "_API_URL",
-    "_ACCESS_KEY",
-    "_SECRET_KEY",
-];
 const PRZEDROSTKI: [(&str, &str); 10] = [
     ("sk-or-", "openrouter"),
     ("sk-ant-", "anthropic"),

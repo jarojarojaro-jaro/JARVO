@@ -3,6 +3,7 @@
 //! PNG własnym dekoderem (zlib z `flate2`), JPEG przez `ffmpeg -f image2pipe -vcodec mjpeg`; skalowanie do
 //! miniatur 96 px robi bicubic jak Pillow (domyślny filtr `Image.resize`).
 
+pub(crate) use jarvo_fundament::wspolne::ostatnie_znaki;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Write};
@@ -1451,15 +1452,6 @@ pub fn kompozycja(probki: &[Value], dt: f64) -> Vec<Value> {
 }
 
 // ---------------------------------------------------------------- obraz (PIL → natywnie)
-
-pub(crate) fn ostatnie_znaki(s: &str, limit: usize) -> String {
-    let znaki: Vec<char> = s.chars().collect();
-    if znaki.len() <= limit {
-        s.to_owned()
-    } else {
-        znaki[znaki.len() - limit..].iter().collect()
-    }
-}
 
 fn hex_bajty(b: &[u8]) -> String {
     let mut s = String::with_capacity(b.len() * 2);

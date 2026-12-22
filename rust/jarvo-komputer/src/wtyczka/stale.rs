@@ -1,6 +1,7 @@
 //! Stałe, schemat narzędzia, teksty i drobne pomocniki wtyczki `jarvo-komputer`.
 //! Przekład 1:1 z `komputer/plugin/__init__.py` (wyrocznia c69cbc2b).
 
+pub(crate) use jarvo_fundament::wspolne::prawda;
 use std::fmt;
 use std::io;
 use std::path::Path;
@@ -167,10 +168,6 @@ impl EnvZmiany {
         mapa.insert("usun".to_owned(), Value::Array(self.usun.clone()));
         Some(Value::Object(mapa))
     }
-}
-
-pub(crate) fn prawda(v: &Value) -> bool {
-    prawdziwa(v)
 }
 
 pub(crate) fn tekst_py(v: Option<&Value>) -> String {

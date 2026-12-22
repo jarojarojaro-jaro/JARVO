@@ -5,6 +5,7 @@
 //! (LPP, Inditex, H&M) jako jeden sklep, sprawdzenie linkow zapytaniem jak przegladarka i skladu z
 //! procentami, wynik Markdown ze stemplem dla panelu HQ.
 
+use jarvo_fundament::wspolne::dlugosc;
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::io::{self, Read};
@@ -4738,10 +4739,6 @@ fn szerokosc_terminala() -> usize {
         .filter(|&n| n > 0)
         .unwrap_or(80);
     kolumny.saturating_sub(2).max(11)
-}
-
-fn dlugosc(s: &str) -> usize {
-    s.chars().count()
 }
 
 fn formatuj_usage(prog: &str, podkomenda: Option<&str>, tokeny: &[&str], szerokosc: usize) -> String {

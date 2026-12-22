@@ -5,6 +5,7 @@
 //! Logika bez Pythona. Zależności `_sciezki.py` i `briefy.py` są wołane przez traity `Sciezki` i `Briefy`;
 //! wiązanie PyO3 przekazuje je do rzeczywistych modułów Pythona leniwie.
 
+pub(crate) use jarvo_fundament::wspolne::dni_z_cywilu;
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -816,16 +817,6 @@ pub fn main<S: Sciezki, B: Briefy>(
         wyjscie: format!("{tekst}\n"),
         bledy: String::new(),
     })
-}
-
-pub(crate) fn dni_z_cywilu(rok: i32, miesiac: u32, dzien: u32) -> i64 {
-    let y = i64::from(rok) - i64::from(miesiac <= 2);
-    let era = (if y >= 0 { y } else { y - 399 }).div_euclid(400);
-    let yoe = (y - era * 400) as u64;
-    let m = u64::from(miesiac);
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + u64::from(dzien) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe as i64 - 719_468
 }
 
 pub(crate) fn cywil_z_dni(dni: i64) -> (i32, u32, u32) {

@@ -8,6 +8,7 @@ pub mod siec;
 pub mod skrot;
 pub mod sqlite;
 pub mod tekst;
+pub mod wspolne;
 pub mod wzor_py;
 
 use std::io;

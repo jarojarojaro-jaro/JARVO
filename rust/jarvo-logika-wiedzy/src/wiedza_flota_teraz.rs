@@ -5,6 +5,7 @@
 //! Bez promptów i wyników, najwyżej `MAKS_LINII` linii; nic innego w toku i wolne urządzenia to pusty blok.
 //! Tylko odczyt bazy SQLite (`mode=ro`), bez Pythona. Wiązanie z Pythonem jest w `jarvo-py`.
 
+use jarvo_fundament::wspolne::{pole_t, tekst_json, twoje};
 use std::collections::HashSet;
 use std::io;
 use std::path::Path;
@@ -215,20 +216,6 @@ fn float_sql(v: &WartoscSql) -> Result<f64, Blad> {
     }
 }
 
-fn tekst_json(v: Option<&Value>) -> String {
-    match v {
-        Some(w) if prawdziwa(w) => tekst_pythona(w),
-        _ => String::new(),
-    }
-}
-
-fn pole_t(v: Option<&Value>) -> Result<f64, Blad> {
-    match v {
-        Some(w) if prawdziwa(w) => float_json(w),
-        _ => Ok(0.0),
-    }
-}
-
 /// `zajete(telefony, wlasne, teraz)` z Pythona: urządzenia z krokiem innego zadania w ostatnich `ZAJETY_S` sekundach.
 pub fn zajete(telefony: &Path, wlasne: &HashSet<String>, teraz: f64) -> Result<Zajete, Blad> {
     let Ok(tekst) = przenosne::czytaj_tekst(telefony, Kodowanie::Utf8, 10) else {
@@ -420,14 +407,6 @@ fn tytul_z_wartosci(v: &WartoscSql) -> String {
 fn prefiks_klucza(v: &WartoscSql) -> String {
     let tekst = if prawdziwa_sql(v) { tekst_sql(v) } else { String::new() };
     tekst.split(':').next().unwrap_or("").to_string()
-}
-
-fn twoje(prefiks: &str) -> &'static str {
-    match prefiks {
-        "sesja" => "twoja inna rozmowa",
-        "karta" => "twoja karta",
-        _ => "twoje inne zadanie",
-    }
 }
 
 /// `blok(baza, telefony, profil, wlasne, teraz)` z Pythona: tekst bloku albo pusty napis.

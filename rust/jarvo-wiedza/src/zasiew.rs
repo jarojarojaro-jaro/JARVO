@@ -2,6 +2,7 @@
 //! bez zmian do 15860eb5: linie 2337–2391, 2496–2610, 3151–3356 i 3678–3865).
 
 use crate::panel::ZASIANE_BLEDY;
+use jarvo_fundament::wspolne::{NOTATKI_TOZSAMOSCI, NOTATKI_TOZSAMOSCI_AGENTA};
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -45,51 +46,6 @@ pub const MAPA_NOTATKA: &str = "jarvo/jak działa jarvo";
 static TYTUL_HUB_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^(# .+\n\n)\*\*(.+)\*\*$").expect("TYTUL_HUB_RE"));
 pub(crate) static NAGLOWEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(#{1,5}) ").expect("NAGLOWEK_RE"));
-
-const NOTATKI_TOZSAMOSCI: [(&str, &str, &str, &str, &str); 3] = [
-    (
-        "jarvo/kim jest jarvo",
-        "SOUL.md",
-        "profiles/jarvo/SOUL.md",
-        "Kim jest Jarvo",
-        "Postać Jarva z `profiles/jarvo/SOUL.md`: kim jest, charakter i głos. Jarvo ma ten tekst w prompcie każdej rozmowy",
-    ),
-    (
-        "jarvo/zasady pracy",
-        "ZASADY.md",
-        "profiles/jarvo/ZASADY.md",
-        "Zasady pracy",
-        "Jak Jarvo pracuje (`profiles/jarvo/ZASADY.md`): zasady, mapa skilli, formaty raportów. W prompcie każdej rozmowy, po postaci",
-    ),
-    (
-        "jarvo/zasady krytyczne",
-        "KRYTYCZNE.md",
-        "profiles/jarvo/ZASADY.md",
-        "Zasady krytyczne",
-        "Najważniejsze zasady na samym końcu promptu Jarva (ostatni blok `<critical>` z `profiles/jarvo/ZASADY.md`), powtórka zasad z początku, żeby model ich nie zgubił",
-    ),
-];
-
-const NOTATKI_TOZSAMOSCI_AGENTA: [(&str, &str, &str, &str); 3] = [
-    (
-        "kim jest {k}",
-        "SOUL.md",
-        "Kim jest {s}",
-        "Postać agenta {s} (`{plik}`): kim jest, dla kogo pracuje, charakter i głos. {s} ma ten tekst w prompcie każdej rozmowy",
-    ),
-    (
-        "zasady pracy {k}",
-        "ZASADY.md",
-        "Zasady pracy: {s}",
-        "Jak {s} pracuje (`{plik}`): zakres, zasady, mapa skilli, formaty. W prompcie każdej rozmowy, po postaci",
-    ),
-    (
-        "zasady krytyczne {k}",
-        "KRYTYCZNE.md",
-        "Zasady krytyczne: {s}",
-        "Najważniejsze zasady na samym końcu promptu agenta {s} (zamykający blok `<critical>` z `{plik}`)",
-    ),
-];
 
 fn nfc(s: &str) -> String {
     s.nfc().collect()

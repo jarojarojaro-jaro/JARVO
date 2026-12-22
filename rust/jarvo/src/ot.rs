@@ -6,6 +6,7 @@ mod nadzorca;
 mod panel;
 mod pomoc;
 
+use jarvo_fundament::wspolne::bez_prefixu_nt;
 pub use pomoc::przechwyc_ctrl_c;
 
 use std::any::Any;
@@ -112,17 +113,6 @@ impl<M: Moduly> Otoczenie<M> {
         argv.push("serwis".to_owned());
         Ok(argv)
     }
-}
-
-/// Windows: `current_exe()` może wrócić z przedrostkiem `\\?\`, którego reguły argv autostartu nie znają.
-fn bez_prefixu_nt(p: PathBuf) -> PathBuf {
-    let tekst = p.to_string_lossy().into_owned();
-    if let Some(reszta) = tekst.strip_prefix("\\\\?\\")
-        && reszta.as_bytes().get(1) == Some(&b':')
-    {
-        return PathBuf::from(reszta);
-    }
-    p
 }
 
 impl<M: Moduly> OtoczenieCli for Otoczenie<M> {

@@ -5,6 +5,7 @@
 //! Logika, teksty, pliki i kody wyjścia są takie same jak w oryginale; parser argumentów pochodzi
 //! z `jarvo_argumenty::parsuj_skrypt`.
 
+use jarvo_fundament::wspolne::{wyglada_na_opcje};
 use crate::evals_wyniki::{akcja_pomocy};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
@@ -2440,24 +2441,6 @@ fn opcje_podpolecenia(cmd: &str) -> Vec<(&'static str, RodzajOpcji)> {
         _ => {}
     }
     v
-}
-
-fn wyglada_na_opcje(arg: &str) -> bool {
-    if !arg.starts_with('-') || arg == "-" {
-        return false;
-    }
-    let reszta = &arg[1..];
-    let same_cyfry = |s: &str| !s.is_empty() && s.chars().all(|c| wartosc_cyfry(c).is_some());
-    if same_cyfry(reszta) {
-        return false;
-    }
-    if let Some((cala, ulamek)) = reszta.split_once('.') {
-        let cala_ok = cala.is_empty() || same_cyfry(cala);
-        if cala_ok && same_cyfry(ulamek) {
-            return false;
-        }
-    }
-    true
 }
 
 struct Przygotowane {

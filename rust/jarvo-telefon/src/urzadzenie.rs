@@ -1,5 +1,6 @@
 //! Przywracanie ustawień telefonu z dziennika `android-przywroc.json` (logika `urzadzenie.py` z c69cbc2b).
 
+use jarvo_fundament::wspolne::OPISY;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
@@ -18,19 +19,6 @@ use jarvo_logika_instalacji::android::{self, UrzadzenieFloty};
 
 const CZAS_PRZYWROCENIA: f64 = 20.0;
 const NOCNE: [&str; 6] = ["yes", "no", "auto", "custom", "custom_schedule", "custom_bedtime"];
-const OPISY: [(&str, &str); 10] = [
-    ("font_scale", "rozmiar czcionki"),
-    ("wm_size", "rozmiar ekranu"),
-    ("wm_density", "gęstość ekranu"),
-    ("noc", "tryb ciemny"),
-    ("samolot", "tryb samolotowy"),
-    ("wifi", "Wi-Fi"),
-    ("dane", "dane komórkowe"),
-    ("demo_zgoda", "zgoda na tryb demo paska stanu"),
-    ("demo", "tryb demo paska stanu"),
-    ("uprawnienie", "uprawnienie aplikacji"),
-];
-
 static LICZBA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{1,2}(?:\.\d{1,6})?$").unwrap());
 static ROZMIAR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{2,5}x\d{2,5}$").unwrap());
 static GESTOSC_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{2,4}$").unwrap());

@@ -37,6 +37,7 @@
 //!
 //! Wspólne z Hermesem uruchamianie programów, logi i sumy są w `fundament`.
 
+use jarvo_fundament::wspolne::{WynikProcesu, jako_slownik};
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
@@ -94,24 +95,6 @@ pub const BEZ_CWD: &str = "NoDefaultCurrentDirectoryInExePath";
 pub const KOD_SPRAWDZENIA: &str = "import sys; print(sys.version.split()[0])";
 
 pub type Env = Vec<(String, String)>;
-
-/// Wynik krótkiego wywołania programu (`subprocess.CompletedProcess`).
-#[derive(Debug)]
-struct WynikProcesu {
-    returncode: i32,
-    stdout: String,
-    stderr: String,
-}
-
-fn jako_slownik<'a>(v: &'a Value, metoda: &str) -> Result<&'a Map<String, Value>, Blad> {
-    match v {
-        Value::Object(mapa) => Ok(mapa),
-        inne => Err(Blad::komunikat(
-            Rodzaj::BrakAtrybutu,
-            format!("'{}' object has no attribute '{metoda}'", typ_pythona(inne)),
-        )),
-    }
-}
 
 fn element_klucz(dane: &Value, klucz: &str) -> Result<Value, Blad> {
     match dane {

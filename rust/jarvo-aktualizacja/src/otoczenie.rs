@@ -1,6 +1,7 @@
 //! Otoczenie i zaplecze aktualizacji na systemie: zmienne procesu, zegar, procesy w tle, strumienie poleceń
 //! i procesy systemowe przez `jarvo_logika_instalacji::odinstalowanie`.
 
+pub(crate) use jarvo_fundament::wspolne::env_map;
 use std::any::Any;
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -18,15 +19,6 @@ use jarvo_logika_instalacji::odinstalowanie as rdzen_od;
 use jarvo_logika_instalacji::zmiany_hosta;
 
 use crate::sygnaly;
-
-/// `env` jako mapa JSON (wartości są napisami, jak `dict(os.environ)`).
-pub(crate) fn env_map(env: &HashMap<String, String>) -> Map<String, Value> {
-    let mut mapa = Map::new();
-    for (klucz, wartosc) in env {
-        mapa.insert(klucz.clone(), Value::String(wartosc.clone()));
-    }
-    mapa
-}
 
 /// Mapa otoczenia jako pary `(nazwa, wartość)` dla `Command::env_clear` + `envs`.
 pub(crate) fn env_pary(env: &Map<String, Value>) -> Vec<(String, String)> {

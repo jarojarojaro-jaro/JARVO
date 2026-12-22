@@ -1,5 +1,6 @@
 //! Wykonanie `telefon::Operacje` i `android::Sasiad` na systemie, plikach, procesach i kanale nadzorcy.
 
+use jarvo_fundament::wspolne::opis_oserror;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -368,13 +369,6 @@ fn blad_przy_uzyciu(e: przy_uzyciu::BladOperacji) -> Blad {
     match e {
         przy_uzyciu::BladOperacji::Rdzen(b) => b,
         przy_uzyciu::BladOperacji::PrzyUzyciu(b) => Blad::komunikat(Rodzaj::Programy, b.komunikat),
-    }
-}
-
-fn opis_oserror(e: &io::Error) -> String {
-    match e.raw_os_error() {
-        Some(kod) => system::opis_bledu(kod),
-        None => e.to_string(),
     }
 }
 

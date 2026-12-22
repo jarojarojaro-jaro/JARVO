@@ -3,6 +3,7 @@
 //! Nadzorca woła to co minutę: z wyjść rutyn (`<profil>/cron/output/<zadanie>/<data>.md`) powstają notatki
 //! `briefy/B-RRRR-MM-DD.md` i `briefy/T-RRRR-Wtt.md` z tabelą decyzji, hubem i zamknięciem powtórek.
 
+use jarvo_fundament::wspolne::RUTYNY;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -16,11 +17,6 @@ use jarvo_fundament::sciezki::Uklad;
 use jarvo_logika_wiedzy::wiedza_cli;
 
 const FOLDER: &str = "briefy";
-const RUTYNY: [(&str, &str, &str); 2] = [
-    ("jarvo-daily-brief", "B", "Poranny brief"),
-    ("jarvo-weekly-review", "T", "Przegląd tygodnia"),
-];
-
 static NAGLOWEK_DECYZJI: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(czeka na ciebie|potrzebuj\w* \d+ decyzji|do decyzji|decyzje)").expect("wzorzec nagłówka")
 });

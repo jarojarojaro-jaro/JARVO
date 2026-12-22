@@ -1,5 +1,6 @@
 //! Porządki skarbca (`archiwizuj`, `przenies`, `streszczenie`, `napraw-huby`) i `wiedza.py main` natywnie.
 
+use jarvo_fundament::wspolne::{HUB_LINIA_RE, norm, zbierz_pliki};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -25,21 +26,12 @@ use jarvo_skarbiec::wektory::KlientWektorow;
 
 type LiniaHub = (usize, usize, String, String, Option<String>, Option<String>);
 
-static HUB_LINIA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^(- hub: )\[\[([^\]\|#]+)(#[^\]\|]*)?(?:\|([^\]]*))?\]\][ \t]*$").expect("HUB_LINIA_RE")
-});
 static POWIAZANE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^## Powiązane[ \t]*\n").expect("POWIAZANE_RE"));
 
 pub(crate) struct WynikPorzadkow {
     pub pola: Map<String, Value>,
     pub mapa: Vec<(String, String)>,
-}
-
-fn norm(rel: &str) -> String {
-    let s = rel.trim().trim_matches('/');
-    let s = s.strip_suffix(".md").unwrap_or(s);
-    s.nfc().collect()
 }
 
 fn przepisz_linki<F: Fn(&str) -> Option<String>>(
@@ -428,24 +420,6 @@ fn chronione(rel: &str) -> Option<&'static str> {
         return Some("już w archiwum");
     }
     None
-}
-
-fn zbierz_pliki(katalog: &Path, out: &mut Vec<PathBuf>) -> Result<(), Blad> {
-    let Ok(wpisy) = fs::read_dir(katalog) else {
-        return Ok(());
-    };
-    for w in wpisy.flatten() {
-        let p = w.path();
-        let Ok(ft) = w.file_type() else {
-            continue;
-        };
-        if ft.is_dir() {
-            zbierz_pliki(&p, out)?;
-        } else if ft.is_file() {
-            out.push(p);
-        }
-    }
-    Ok(())
 }
 
 fn archiwizuj(sk: &Skarbiec, sciezki: &[String], powod: &str, zastapiona_przez: &str) -> Result<WynikPorzadkow, Blad> {

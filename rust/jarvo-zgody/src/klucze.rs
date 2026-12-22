@@ -4,6 +4,7 @@
 //! i teksty są te same co w Pythonie; redakcję Hermesa wołamy przez `crate::kontekst::redaguj`.
 
 pub use crate::powloka::{MACOS, WINDOWS};
+pub use jarvo_fundament::wspolne::WZORY_SEKRETOW;
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -155,25 +156,6 @@ pub const CZLONY_KLUCZA: &[&str] = &[
     "webhook",
     "dsn",
     "pat",
-];
-
-/// Kopia `infra/komputer/zasady.py: SEKRETY` (tests/test_zgody_klucze.py pilnuje).
-pub const WZORY_SEKRETOW: &[&str] = &[
-    r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)",
-    r"sk-(?:ant-|proj-|or-v1-)[A-Za-z0-9_-]{20,}",
-    r"\bsk-[A-Za-z0-9_-]{20,}",
-    r"gh[pousr]_[A-Za-z0-9]{30,}",
-    r"github_pat_[A-Za-z0-9_]{30,}",
-    r"glpat-[A-Za-z0-9_-]{20,}",
-    r"\bAKIA[0-9A-Z]{16}\b",
-    r"\bASIA[0-9A-Z]{16}\b",
-    r"\bxox[abprs]-[A-Za-z0-9-]{10,}",
-    r"\bAIza[0-9A-Za-z_-]{35}\b",
-    r"\bhf_[A-Za-z0-9]{30,}",
-    r"\bnpm_[A-Za-z0-9]{36}\b",
-    r"\b(?:rk|sk|pk)_live_[A-Za-z0-9]{20,}",
-    r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
-    r"\b\d{6,12}:AA[A-Za-z0-9_-]{30,}",
 ];
 
 pub const BRAMKI: &[&[&str]] = &[

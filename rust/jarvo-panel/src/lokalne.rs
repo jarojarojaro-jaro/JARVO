@@ -11,6 +11,7 @@ use crate::aplikacja::{
     zdrowie_bramy, zmienna_obecna,
 };
 use crate::mozg::NEVER_SHARED;
+use jarvo_fundament::wspolne::GGUF_POLA;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -987,21 +988,6 @@ const GEN_TEMPO_SUFIKSY: [&str; 3] = [
     "generation_tokens_per_second",
     "decode_tokens_per_second",
 ];
-const GGUF_POLA: [(&str, &str); 12] = [
-    ("block_count", "warstwy"),
-    ("embedding_length", "wymiar"),
-    ("attention.head_count", "glowy"),
-    ("attention.head_count_kv", "glowy_kv"),
-    ("attention.key_length", "wymiar_klucza"),
-    ("attention.value_length", "wymiar_wartosci"),
-    ("context_length", "okno_treningu"),
-    ("feed_forward_length", "ffn"),
-    ("expert_count", "eksperci"),
-    ("expert_used_count", "eksperci_aktywni"),
-    ("expert_feed_forward_length", "ffn_eksperta"),
-    ("expert_shared_feed_forward_length", "ffn_wspolny"),
-];
-
 fn pierwsza_metryka(wartosci: &Map<String, Value>, sufiksy: &[&str]) -> Option<f64> {
     for suf in sufiksy {
         for (k, v) in wartosci {

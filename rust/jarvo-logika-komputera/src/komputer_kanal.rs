@@ -13,6 +13,7 @@
 //! Strumień to bajty (wiersze JSON, jak gniazda Komputera w kontenerze). Na Windows wejście i wyjście idą przez I/O
 //! z nakładaniem (overlapped), bo synchroniczny uchwyt potoku szereguje odczyt i zapis z dwóch wątków.
 
+use jarvo_fundament::wspolne::opis_oserror;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -36,14 +37,6 @@ pub const BUFOR: usize = 1 << 16;
 /// Błąd kanału usługi Komputera (odpowiednik `BladKanalu`, OSError w Pythonie).
 fn blad_kanalu(tekst: impl Into<String>) -> Blad {
     Blad::komunikat(Rodzaj::Kanalu, tekst)
-}
-
-/// `e.strerror or e` z Pythona: opis systemu z kodu błędu albo sam tekst wyjątku.
-fn opis_oserror(e: &io::Error) -> String {
-    match e.raw_os_error() {
-        Some(kod) => system::opis_bledu(kod),
-        None => e.to_string(),
-    }
 }
 
 #[cfg(unix)]

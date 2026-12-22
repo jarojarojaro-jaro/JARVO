@@ -2,6 +2,7 @@
 //! punkt odniesienia, porównanie przebiegów, sędzia z innej rodziny). Biblioteka bez wejścia CLI.
 
 use crate::evals_wyniki::env_fleet;
+use jarvo_fundament::wspolne::wartosc_tekst;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
@@ -176,13 +177,6 @@ fn indeksuj<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, BladBudowy> {
             Rodzaj::ZlyTyp,
             format!("'{}' object is not subscriptable", typ_pythona(inne)),
         ))),
-    }
-}
-
-fn wartosc_tekst(v: &Value) -> String {
-    match v {
-        Value::String(s) => s.clone(),
-        inne => tekst_pythona(inne),
     }
 }
 

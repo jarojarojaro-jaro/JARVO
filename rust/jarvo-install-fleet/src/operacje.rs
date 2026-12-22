@@ -1,6 +1,7 @@
 //! Pomocnicze kroki instalacji floty: scalanie configu hosta i sekretów, model wybrany w panelu, włączanie
 //! wtyczki, ustawienia profili i motywy „Fosfor”.
 
+use jarvo_build::fleet::MODEL_FAMILIES;
 use std::fs;
 use std::path::Path;
 
@@ -255,16 +256,6 @@ pub fn merge_host_config(fleet_path: &Path, target_path: &Path, force_model: boo
 
 const SNAP: &str = ".jarvo-model-before.json";
 const MARK: &str = ".jarvo-fleet-model.json";
-const MODEL_FAMILIES: [(&str, &str); 7] = [
-    ("gpt-", "gpt"),
-    ("chatgpt", "gpt"),
-    ("o3", "gpt"),
-    ("o4", "gpt"),
-    ("claude", "claude"),
-    ("deepseek", "deepseek"),
-    ("kimi", "kimi"),
-];
-
 pub fn model_family(model_id: &str) -> String {
     let mala = model_id.trim().to_lowercase();
     let nazwa = mala.rsplit('/').next().unwrap_or("");

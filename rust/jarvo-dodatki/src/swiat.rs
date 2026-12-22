@@ -2,6 +2,7 @@
 //! kanał nadzorcy (`jarvo-kanal`), venvy, modele i narzędzia npm floty z rdzenia. Metody spoza tej ścieżki
 //! przekazują domyślne wykonanie `SwiatRdzen`.
 
+use jarvo_fundament::wspolne::env_do_os;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io;
@@ -33,12 +34,6 @@ impl SwiatDodatkow {
     fn mapa_env(&self) -> HashMap<String, String> {
         self.env.iter().cloned().collect()
     }
-}
-
-fn env_do_os(env: &[(String, String)]) -> HashMap<String, OsString> {
-    env.iter()
-        .map(|(klucz, wartosc)| (klucz.clone(), OsString::from(wartosc.as_str())))
-        .collect()
 }
 
 fn wykonaj_autostart(argv: &[String]) -> Result<(i32, String), BladI> {

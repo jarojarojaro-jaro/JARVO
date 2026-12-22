@@ -1,5 +1,7 @@
 //! `wiedza/mapa.py` z commita c69cbc2b: mapa Jarva („Jarvo od A do Z”), rdzeń promptu, notatka i bloki GEN.
 
+pub use jarvo_fundament::wspolne::SEKCJE;
+use jarvo_fundament::wspolne::{SEKCJA_GEN, str_or_empty};
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsStr;
@@ -18,29 +20,8 @@ use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 
-pub const SEKCJE: [&str; 12] = [
-    "Kim jestem",
-    "Dla kogo pracuję i po co",
-    "Biznesy",
-    "Co robię na co dzień",
-    "Co mogę",
-    "Czego nie robię bez zgody",
-    "Zespół",
-    "Gdzie co jest",
-    "Kiedy",
-    "Jak działa mój mózg",
-    "Jak się poprawiam",
-    "Słownik",
-];
 pub const TYTUL: &str = "Jarvo od A do Z";
 pub const ZNAKOW_NA_TOKEN: f64 = 3.5;
-const SEKCJA_GEN: [(&str, &str); 5] = [
-    ("agenci", "Zespół"),
-    ("skille", "Zespół"),
-    ("arsenal", "Co mogę"),
-    ("sciezki", "Gdzie co jest"),
-    ("harmonogram", "Kiedy"),
-];
 const DNI: [&str; 8] = [
     "niedziela",
     "poniedziałek",
@@ -146,13 +127,6 @@ fn dodaj_cyfry(a: &str, b: &str) -> String {
 
 fn porownaj_dec(a: &str, b: &str) -> Ordering {
     a.len().cmp(&b.len()).then_with(|| a.cmp(b))
-}
-
-fn str_or_empty(v: Option<&Value>) -> String {
-    match v {
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => String::new(),
-    }
 }
 
 fn pole_tekst(m: &Map<String, Value>, klucz: &str) -> String {

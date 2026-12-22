@@ -10,6 +10,7 @@
 //! `kanban.db` oraz `jarvo/state/rozmowy.db` otwiera ten proces (Komputera) przez `rusqlite` w trybie odczytu
 //! (`fundament::sqlite::otworz_ro`), nigdy Python w tym samym procesie.
 
+pub(crate) use jarvo_fundament::wspolne::{GRANICA_SLOWA_PY, SPACJA_PY};
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fmt::{self, Write as _};
@@ -60,20 +61,10 @@ pub(crate) const POSREDNICY: &[&str] = &[
 
 const SLOWO_KLASA: &str = r"[\p{L}\p{N}_]";
 const SLOWO_KROPKA_KLASA: &str = r"[\p{L}\p{N}_.,]";
-pub(crate) const SPACJA_PY: &str = concat!(
-    r"\t\n\x{0b}\x{0c}\r ",
-    r"\x{1c}-\x{1f}\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}",
-    r"\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}"
-);
 const SPACJA_KLASA: &str = concat!(
     r"[\t\n\x{0b}\x{0c}\r ",
     r"\x{1c}-\x{1f}\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}",
     r"\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]"
-);
-/// Granica słowa jak `\b` w Pythonie (na podstawie pythonowego `\w`).
-pub(crate) const GRANICA_SLOWA_PY: &str = concat!(
-    r"(?:(?<=[\p{L}\p{N}_])(?![\p{L}\p{N}_])",
-    r"|(?<![\p{L}\p{N}_])(?=[\p{L}\p{N}_]))"
 );
 const LICZBA: &str = r"[0-9]{1,12}(?:[.,][0-9]{1,2})?";
 const WALUTA: &str = r"zł|PLN|USD|EUR|GBP|€|£|\$";

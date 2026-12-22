@@ -4,6 +4,7 @@
 //! `tokio::task::spawn_blocking`, bez Pythona.
 
 use crate::raporty::mtime_ns;
+use jarvo_fundament::wspolne::str_or_empty;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -172,13 +173,6 @@ impl Zrodla {
 fn czytaj_json(plik: &Path) -> Option<Value> {
     let tekst = przenosne::czytaj_tekst(plik, Kodowanie::Utf8, 10).ok()?;
     serde_json::from_str(&tekst).ok()
-}
-
-fn str_or_empty(v: Option<&Value>) -> String {
-    match v {
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => String::new(),
-    }
 }
 
 fn przytnij(s: &str, maks: usize) -> String {

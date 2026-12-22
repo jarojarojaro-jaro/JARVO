@@ -5,6 +5,7 @@
 //! Wiązanie z Pythonem: `rust/jarvo-py/src/profiles_eksperyment.rs`.
 
 pub use crate::profiles_eksport::nazwa_programu;
+use jarvo_fundament::wspolne::poczatek_niedomknietego_napisu;
 use std::cmp::Ordering;
 use std::ffi::OsStr;
 use std::io::{self, Read};
@@ -763,31 +764,6 @@ fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
         bajt -= 1;
     }
     tekst[..bajt].chars().count()
-}
-
-fn poczatek_niedomknietego_napisu(tekst: &str) -> usize {
-    let mut w_napisie = false;
-    let mut start = 0;
-    let mut ucieczka = false;
-    for (i, c) in tekst.chars().enumerate() {
-        if w_napisie {
-            if ucieczka {
-                ucieczka = false;
-            } else if c == '\\' {
-                ucieczka = true;
-            } else if c == '"' {
-                w_napisie = false;
-            }
-        } else if c == '"' {
-            w_napisie = true;
-            start = i;
-        }
-    }
-    if w_napisie {
-        start
-    } else {
-        tekst.chars().count().saturating_sub(1)
-    }
 }
 
 fn otwarty_kontener(tekst: &str) -> Option<char> {

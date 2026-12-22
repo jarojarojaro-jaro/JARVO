@@ -5,6 +5,8 @@
 //! warstw bramki oraz polecenie CLI. Token GitHub idzie do gita przez zmienne środowiska (`GIT_CONFIG_*`), nigdy
 //! w argumentach polecenia. Czekanie i procesy są przerywalne sygnałem Pythona przez parametr `przerwanie`.
 
+pub(crate) use jarvo_fundament::wspolne::host_z_adresu;
+use jarvo_fundament::wspolne::{UstawieniaProxy, czas_unix, proxy_z_listy, proxy_z_otoczenia};
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -144,71 +146,6 @@ pub fn token_z(t: &str) -> Result<String, BladIos> {
 enum BladHttp {
     Status(u16, Vec<u8>),
     Transport(String),
-}
-
-/// Ustawienia pośrednika z otoczenia, jak `urllib.request.getproxies_environment`.
-/// Lokalna kopia zachowania `fundament::siec`: jego pomocniki są prywatne, a moduł poza zakresem.
-#[derive(Debug, Default)]
-struct UstawieniaProxy {
-    http: Option<String>,
-    https: Option<String>,
-    all: Option<String>,
-    no: Option<String>,
-}
-
-fn proxy_z_listy(zmienne: impl Iterator<Item = (String, String)>, cgi: bool) -> UstawieniaProxy {
-    let mut wpisy: Vec<(String, String, bool)> = Vec::new();
-    for (nazwa, wartosc) in zmienne {
-        let dolna = nazwa.to_ascii_lowercase();
-        if dolna.len() > 5 && dolna.ends_with("_proxy") {
-            let klucz = dolna[..dolna.len() - 6].to_owned();
-            let mala = nazwa.ends_with("_proxy");
-            wpisy.push((wartosc, klucz, mala));
-        }
-    }
-    let mut mapa: HashMap<String, String> = HashMap::new();
-    for (wartosc, klucz, _) in &wpisy {
-        if !wartosc.is_empty() {
-            mapa.insert(klucz.clone(), wartosc.clone());
-        }
-    }
-    // CVE-2016-1000110: w CGI (REQUEST_METHOD) HTTP_PROXY może pochodzić z nagłówka Proxy klienta.
-    if cgi {
-        mapa.remove("http");
-    }
-    for (wartosc, klucz, mala) in &wpisy {
-        if *mala {
-            if wartosc.is_empty() {
-                mapa.remove(klucz);
-            } else {
-                mapa.insert(klucz.clone(), wartosc.clone());
-            }
-        }
-    }
-    let wez = |klucz: &str| mapa.get(klucz).cloned();
-    UstawieniaProxy {
-        http: wez("http"),
-        https: wez("https"),
-        all: wez("all"),
-        no: wez("no"),
-    }
-}
-
-fn proxy_z_otoczenia() -> UstawieniaProxy {
-    let zmienne = std::env::vars_os().filter_map(|(nazwa, wartosc)| {
-        let nazwa = nazwa.into_string().ok()?;
-        let wartosc = wartosc.into_string().ok()?;
-        Some((nazwa, wartosc))
-    });
-    proxy_z_listy(zmienne, std::env::var_os("REQUEST_METHOD").is_some())
-}
-
-pub(crate) fn host_z_adresu(url: &str) -> Option<&str> {
-    let (_, reszta) = url.split_once("://")?;
-    let koniec = reszta.find(['/', '?', '#']).unwrap_or(reszta.len());
-    let authority = &reszta[..koniec];
-    let hostport = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    (!hostport.is_empty()).then_some(hostport)
 }
 
 /// `host:port` jak `urllib.request._splitport`: port tylko z cyfr, inaczej całość to host.
@@ -702,13 +639,6 @@ pub fn wypchnij(app: &Path, repo: &str, przerwanie: &mut dyn FnMut() -> io::Resu
     }
     let r = git(app, &env, &["rev-parse", "HEAD"], przerwanie)?;
     Ok(system::py_strip(&r.stdout).to_owned())
-}
-
-fn czas_unix() -> f64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs_f64(),
-        Err(e) => -e.duration().as_secs_f64(),
-    }
 }
 
 fn cywil_z_dni(dni: i64) -> (i64, u32, u32) {

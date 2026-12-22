@@ -2,6 +2,10 @@
 //! ujęć, nauka looku) w Ruście: klatki czyta ffmpeg (`rgb48le`), reszta liczy się natywnie, bez Pythona.
 
 pub(crate) use crate::pomiar::ostatnie_znaki;
+pub(crate) use jarvo_fundament::wspolne::{Klatka, Skora, mean_f32, pairwise_sum_f32};
+use jarvo_fundament::wspolne::{
+    Lepiej, lab_ab, median_sorted, neutralne_mask, odleglosc, percentile_sorted, py_slice, sorted_f32, trojka_z_map,
+};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
@@ -41,30 +45,6 @@ fn f64_value(x: f64) -> Value {
 }
 
 pub(crate) type Twarze = Vec<Vec<[f64; 4]>>;
-
-#[derive(Clone, Debug)]
-pub(crate) struct Klatka {
-    pub(crate) w: usize,
-    pub(crate) h: usize,
-    pub(crate) px: Vec<f32>,
-}
-
-#[derive(Clone, Debug)]
-pub(crate) struct Skora {
-    pub(crate) odcien: f64,
-    pub(crate) jasnosc: f64,
-    pub(crate) nasycenie: f64,
-}
-
-impl Skora {
-    fn to_value(&self) -> Value {
-        let mut m = Map::new();
-        m.insert("odcien".to_owned(), f64_value(self.odcien));
-        m.insert("jasnosc".to_owned(), f64_value(self.jasnosc));
-        m.insert("nasycenie".to_owned(), f64_value(self.nasycenie));
-        Value::Object(m)
-    }
-}
 
 #[derive(Clone, Debug)]
 pub(crate) struct Pomiar {
@@ -290,161 +270,7 @@ fn y_of(r: f32, g: f32, b: f32) -> f32 {
     r * 0.2126f32 + g * 0.7152f32 + b * 0.0722f32
 }
 
-fn lab_ab(r: f32, g: f32, b: f32) -> (f32, f32) {
-    fn lin(v: f32) -> f32 {
-        if v <= 0.04045f32 {
-            v / 12.92f32
-        } else {
-            ((v + 0.055f32) / 1.055f32).powf(2.4f32)
-        }
-    }
-    fn f(v: f32) -> f32 {
-        if v > 0.008856f32 {
-            v.cbrt()
-        } else {
-            7.787f32 * v + (16.0f32 / 116.0f32)
-        }
-    }
-    let lr = lin(r);
-    let lg = lin(g);
-    let lb = lin(b);
-    let x = (lr * 0.4124f32 + lg * 0.3576f32 + lb * 0.1805f32) / 0.95047f32;
-    let y = lr * 0.2126f32 + lg * 0.7152f32 + lb * 0.0722f32;
-    let z = (lr * 0.0193f32 + lg * 0.1192f32 + lb * 0.9505f32) / 1.08883f32;
-    let fx = f(x);
-    let fy = f(y);
-    let fz = f(z);
-    (500.0f32 * (fx - fy), 200.0f32 * (fy - fz))
-}
-
-fn sorted_f32(values: &[f32]) -> Vec<f32> {
-    let mut v = values.to_vec();
-    v.sort_unstable_by(|a, b| a.total_cmp(b));
-    v
-}
-
-/// `np.percentile(..., method="linear")` na float32: różnica końców w float32, interpolacja w float64.
-fn percentile_sorted(v: &[f32], q: f64) -> f64 {
-    if v.is_empty() {
-        return f64::NAN;
-    }
-    let n = v.len();
-    if n == 1 {
-        return v[0] as f64;
-    }
-    let idx = (q / 100.0) * (n - 1) as f64;
-    let lo = (idx.floor() as usize).min(n - 1);
-    let hi = (lo + 1).min(n - 1);
-    let frac = idx - lo as f64;
-    let a = v[lo];
-    let diff = v[hi] - a;
-    a as f64 + diff as f64 * frac
-}
-
-fn median_sorted(v: &[f32]) -> f32 {
-    if v.is_empty() {
-        return f32::NAN;
-    }
-    let n = v.len();
-    if n % 2 == 1 {
-        v[n / 2]
-    } else {
-        (v[n / 2 - 1] + v[n / 2]) / 2.0f32
-    }
-}
-
 const PW_BLOCKSIZE: usize = 128;
-
-/// Suma parami jak `pairwise_sum` NumPy dla float32 (bloki 128, 8 akumulatorów, podział na pół).
-pub(crate) fn pairwise_sum_f32(a: &[f32]) -> f32 {
-    let n = a.len();
-    if n < 8 {
-        let mut res = 0.0f32;
-        for &x in a {
-            res += x;
-        }
-        return res;
-    }
-    if n <= PW_BLOCKSIZE {
-        let mut r = [0.0f32; 8];
-        r.copy_from_slice(&a[..8]);
-        let mut i = 8usize;
-        while i + 8 <= n {
-            for k in 0..8 {
-                r[k] += a[i + k];
-            }
-            i += 8;
-        }
-        let mut res = ((r[0] + r[1]) + (r[2] + r[3])) + ((r[4] + r[5]) + (r[6] + r[7]));
-        while i < n {
-            res += a[i];
-            i += 1;
-        }
-        return res;
-    }
-    let mut n2 = n / 2;
-    n2 -= n2 % 8;
-    pairwise_sum_f32(&a[..n2]) + pairwise_sum_f32(&a[n2..])
-}
-
-pub(crate) fn mean_f32(values: &[f32]) -> f32 {
-    if values.is_empty() {
-        return f32::NAN;
-    }
-    pairwise_sum_f32(values) / values.len() as f32
-}
-
-fn neutralne_mask(ys: &[f32], chroma: &[f32]) -> Vec<bool> {
-    let mut mask = vec![false; ys.len()];
-    let mut count = 0usize;
-    for (m, &y) in mask.iter_mut().zip(ys.iter()) {
-        if y > 0.12f32 && y < 0.92f32 {
-            *m = true;
-            count += 1;
-        }
-    }
-    if count < 100 {
-        mask.fill(false);
-        count = 0;
-        for (m, &y) in mask.iter_mut().zip(ys.iter()) {
-            if y > 0.02f32 && y < 0.98f32 {
-                *m = true;
-                count += 1;
-            }
-        }
-    }
-    if count == 0 {
-        return mask;
-    }
-    let mut vals = Vec::with_capacity(count);
-    for (&m, &c) in mask.iter().zip(chroma.iter()) {
-        if m {
-            vals.push(c);
-        }
-    }
-    let prog = percentile_sorted(&sorted_f32(&vals), 30.0);
-    for (m, &c) in mask.iter_mut().zip(chroma.iter()) {
-        if *m && c as f64 > prog {
-            *m = false;
-        }
-    }
-    mask
-}
-
-fn py_slice(start: i64, stop: i64, len: usize) -> (usize, usize) {
-    let l = len as i64;
-    let mut s = start;
-    let mut e = stop;
-    if s < 0 {
-        s += l;
-    }
-    if e < 0 {
-        e += l;
-    }
-    let s = s.clamp(0, l) as usize;
-    let e = e.clamp(0, l) as usize;
-    if e < s { (s, s) } else { (s, e) }
-}
 
 fn piksele_skory(frame: &Klatka, twarze: &[[f64; 4]]) -> Option<Vec<f32>> {
     if twarze.is_empty() {
@@ -693,31 +519,6 @@ pub(crate) fn pomiar_po(
     pomiar(zm.as_deref().unwrap_or(frames), twarze)
 }
 
-fn odleglosc(v: f64, lo: f64, hi: f64) -> f64 {
-    if v < lo {
-        lo - v
-    } else if v > hi {
-        v - hi
-    } else {
-        0.0
-    }
-}
-
-fn trojka_z_map(g: &Map<String, Value>, klucz: &str, domyslna: [f64; 3]) -> [f64; 3] {
-    match g.get(klucz) {
-        Some(Value::Array(a)) if a.len() == 3 => {
-            let mut out = domyslna;
-            for (o, x) in out.iter_mut().zip(a.iter()) {
-                if let Some(v) = x.as_f64() {
-                    *o = v;
-                }
-            }
-            out
-        }
-        _ => domyslna,
-    }
-}
-
 fn liczba_z_map(g: &Map<String, Value>, klucz: &str) -> f64 {
     g.get(klucz).and_then(Value::as_f64).unwrap_or(0.0)
 }
@@ -809,25 +610,6 @@ impl Liczba {
             Self::Kontrast(lo, hi) => odleglosc(m.kontrast, lo, hi),
             Self::Nasycenie(lo, hi) => odleglosc(m.nasycenie, lo, hi),
             Self::NasycenieP95 => m.nasycenie_p95,
-        }
-    }
-}
-
-#[derive(Clone, Copy)]
-enum Lepiej {
-    MaleRuchy,
-    Balans,
-    Gestosc,
-    Kolc,
-}
-
-impl Lepiej {
-    fn wartosc(self, przed: f64, po: f64) -> bool {
-        match self {
-            Self::MaleRuchy => po < przed - 0.005,
-            Self::Balans => po < przed - 1.0,
-            Self::Gestosc => po < przed - 0.3,
-            Self::Kolc => po < przed - 1.0,
         }
     }
 }

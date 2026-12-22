@@ -2,6 +2,7 @@
 //! `json.loads` na bajtach ciała (duże liczby, `NaN`/`Infinity`, UTF-16/32, BOM), ścieżki i czas.
 
 pub(crate) use crate::ustawienia::mtime_f64;
+pub(crate) use jarvo_fundament::wspolne::str_float;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -227,18 +228,6 @@ pub(super) fn koncowka(tekst: &str, limit: usize) -> String {
         t.to_owned()
     } else {
         znaki[znaki.len() - limit..].iter().collect()
-    }
-}
-
-pub(super) fn str_float(x: f64) -> String {
-    if x.is_nan() {
-        "nan".to_owned()
-    } else if x == f64::INFINITY {
-        "inf".to_owned()
-    } else if x == f64::NEG_INFINITY {
-        "-inf".to_owned()
-    } else {
-        repr_float(x)
     }
 }
 

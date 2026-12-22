@@ -15,6 +15,7 @@
 //! od Pythona.
 
 use crate::zgoda::{GRANICA_SLOWA_PY, SPACJA_PY};
+use jarvo_fundament::wspolne::{lista_wartosci, tekst_lub_pusty};
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
@@ -167,13 +168,6 @@ fn blad_zasady() -> Werdykt {
     )
 }
 
-fn tekst_lub_pusty(v: Option<&Value>) -> String {
-    match v {
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => String::new(),
-    }
-}
-
 fn tekst_z_mapy(mapa: &Map<String, Value>, klucz: &str) -> String {
     tekst_lub_pusty(mapa.get(klucz))
 }
@@ -182,18 +176,6 @@ fn tekst_pole_z_domyslna(mapa: &Map<String, Value>, klucz: &str) -> String {
     match mapa.get(klucz) {
         Some(v) => tekst_pythona(v),
         None => String::new(),
-    }
-}
-
-fn lista_wartosci(v: Option<&Value>) -> Vec<Value> {
-    let Some(v) = v.filter(|v| prawdziwa(v)) else {
-        return Vec::new();
-    };
-    match v {
-        Value::Array(lista) => lista.clone(),
-        Value::String(s) => s.chars().map(|c| Value::String(c.to_string())).collect(),
-        Value::Object(mapa) => mapa.keys().map(|k| Value::String(k.clone())).collect(),
-        _ => Vec::new(),
     }
 }
 

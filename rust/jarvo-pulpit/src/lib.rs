@@ -3,6 +3,7 @@
 //! Wykorzystuje już istniejący `jarvo_logika_instalacji::przy_uzyciu` dla `program_z_manifestu`
 //! oraz odwzorowuje prawdziwy warunek dostępności silnika `jarvo skrypt silnik` (`rust/jarvo-skrypty/src/silnik.rs`).
 
+use jarvo_logika_instalacji::nadzorca::teraz_epoch;
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
@@ -141,12 +142,6 @@ pub fn kto(env: &Value) -> String {
     } else {
         format!("{profil} (zadanie {karta})")
     }
-}
-
-fn teraz_epoch() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64())
 }
 
 #[cfg(unix)]

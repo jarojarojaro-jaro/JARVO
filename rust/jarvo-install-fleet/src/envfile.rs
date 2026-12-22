@@ -1,5 +1,6 @@
 //! Pliki `.env`: odczyt z maskowaniem, scalanie z sekretów, wspólne klucze floty i ochrona uprawnień.
 
+use jarvo_fundament::wspolne::{FALLBACK_SUFFIXES, NEVER_SHARED};
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,20 +24,6 @@ static LINIA_ENV: LazyLock<Regex> =
 pub const BEGIN: &str = "# >>> Jarvo: klucze wspólne z głównego .env (zarządzane automatycznie, nie edytuj tego bloku)";
 pub const END: &str = "# <<< Jarvo: klucze wspólne";
 pub const STATE: &str = ".jarvo-shared-keys.json";
-const FALLBACK_SUFFIXES: [&str; 6] = [
-    "_API_KEY",
-    "_API_TOKEN",
-    "_BASE_URL",
-    "_API_URL",
-    "_ACCESS_KEY",
-    "_SECRET_KEY",
-];
-const NEVER_SHARED: [&str; 3] = [
-    "API_SERVER_KEY",
-    "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD",
-    "SUDO_PASSWORD",
-];
-
 fn rstrip_py(s: &str) -> &str {
     s.trim_end_matches(system::py_isspace)
 }

@@ -1,6 +1,7 @@
 //! Sesje omp jako rozmówcy panelu: wpisy z sesje.json, skrzynka, blokada, dzierżawa, stan, ogon tury.
 //! Logika bez Pythona; wiązanie `jarvo-py/src/hq_omp_sesje.rs` tłumaczy ją na moduł `jarvo.jarvo_rdzen.hq_omp_sesje`.
 
+use jarvo_fundament::wspolne::teraz_epoch;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
@@ -489,13 +490,6 @@ fn wczytaj_json(p: &Path) -> Result<Option<Value>, Blad> {
 
 fn czas_lokalny_format(format: &str) -> String {
     Local::now().format(format).to_string()
-}
-
-fn teraz_epoch() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
 }
 
 fn mtime_float(meta: &fs::Metadata) -> Option<f64> {

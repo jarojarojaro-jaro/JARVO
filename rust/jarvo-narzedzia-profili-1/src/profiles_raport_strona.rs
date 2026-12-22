@@ -6,6 +6,7 @@
 //! Domyślne katalogi pochodzą z sąsiada `_sciezki` (`crate::profiles__sciezki`), a ścieżkę modułu skryptu
 //! przekazuje jawnie wiązanie PyO3 (`__file__` re-eksportu).
 
+use jarvo_fundament::wspolne::{cywil_z_dni, jako_slownik, teraz_epoch};
 use std::cmp::Ordering;
 use std::fs;
 use std::io::{self, Write};
@@ -67,16 +68,6 @@ static PUSTY_OBIEKT: LazyLock<Value> = LazyLock::new(|| Value::Object(Map::new()
 
 fn pusty() -> &'static Value {
     &PUSTY_OBIEKT
-}
-
-fn jako_slownik<'a>(v: &'a Value, metoda: &str) -> Result<&'a Map<String, Value>, Blad> {
-    match v {
-        Value::Object(mapa) => Ok(mapa),
-        inne => Err(Blad::komunikat(
-            Rodzaj::BrakAtrybutu,
-            format!("'{}' object has no attribute '{metoda}'", typ_pythona(inne)),
-        )),
-    }
 }
 
 fn get<'a>(v: &'a Value, klucz: &str) -> Result<Option<&'a Value>, Blad> {
@@ -757,13 +748,6 @@ fn link_z_procesu(
     Ok(link)
 }
 
-fn teraz_epoch() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct CzasLokalny {
     rok: i32,
@@ -772,20 +756,6 @@ struct CzasLokalny {
     godzina: u32,
     minuta: u32,
     sekunda: u32,
-}
-
-fn cywil_z_dni(dni: i64) -> (i32, u32, u32) {
-    let z = dni + 719_468;
-    let era = (if z >= 0 { z } else { z - 146_096 }).div_euclid(146_097);
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = y + i64::from(m <= 2);
-    (y as i32, m as u32, d as u32)
 }
 
 fn czas_lokalny_utc(sek: i64) -> CzasLokalny {

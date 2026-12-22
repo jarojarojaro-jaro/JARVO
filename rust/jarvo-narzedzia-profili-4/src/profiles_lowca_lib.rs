@@ -6,6 +6,7 @@
 use crate::profiles_ios_ci::{
     domyslny_kod_odmowy, host_bez_portu, host_z_adresu, komunikat_io, opis_os_jak_python, proxy_bypass,
 };
+use jarvo_fundament::wspolne::{pierwsze_znaki, poprawny_schemat};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
@@ -268,15 +269,6 @@ pub fn klucz(cache: &Path, metoda: &str, url: &str, dane: Option<&[u8]>) -> Path
     system::pathlib(sciezka.as_os_str())
 }
 
-fn poprawny_schemat(s: &str) -> bool {
-    let mut znaki = s.chars();
-    match znaki.next() {
-        Some(c) if c.is_ascii_alphabetic() => {}
-        _ => return false,
-    }
-    znaki.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-}
-
 fn czysty_url(url: &str) -> String {
     let bez: String = url.chars().filter(|c| !matches!(c, '\t' | '\r' | '\n')).collect();
     bez.trim_matches(|c: char| (c as u32) <= 0x20).to_owned()
@@ -396,13 +388,6 @@ fn czas_unix(t: SystemTime) -> f64 {
     match t.duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_secs_f64(),
         Err(e) => -e.duration().as_secs_f64(),
-    }
-}
-
-fn pierwsze_znaki(s: &str, n: usize) -> &str {
-    match s.char_indices().nth(n) {
-        Some((i, _)) => &s[..i],
-        None => s,
     }
 }
 

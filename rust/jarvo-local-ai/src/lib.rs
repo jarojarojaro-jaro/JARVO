@@ -8,6 +8,7 @@
 mod http;
 mod swiat;
 
+use jarvo_logika_instalacji::telefon::KOD_KONFIGU;
 use std::collections::HashMap;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
@@ -28,30 +29,6 @@ use jarvo_logika_instalacji::lokalny_instalator::{self, BladL};
 use jarvo_logika_instalacji::nadzorca::{self, RestartZaleznosci};
 
 use crate::swiat::{SasiadLekki, SwiatLokalny};
-
-const KOD_KONFIGU: &str = r##"
-import json, sys
-from pathlib import Path
-skrypty, dane, tryb, agenci = sys.argv[1], Path(sys.argv[2]), sys.argv[3], sys.argv[4:]
-sys.path.insert(0, skrypty)
-if tryb == "czytaj":
-    import fleetlib
-    load, _ = fleetlib.rt_yaml()
-    wynik = {}
-    for agent in agenci:
-        p = dane / "profiles" / agent / "config.yaml"
-        cfg = load(p) if p.is_file() else None
-        serwery = cfg.get("mcp_servers") if isinstance(cfg, dict) else None
-        wpis = serwery.get("phone") if isinstance(serwery, dict) else None
-        wynik[agent] = None if cfg is None else (wpis if isinstance(wpis, dict) else False)
-    print(json.dumps(wynik, default=str))
-else:
-    import install_fleet
-    a = install_fleet.parser().parse_args(["--dane", str(dane), "--bez-sekretow", "--ustawienia-profili", tryb])
-    f = install_fleet.Flota(a, wypisz=lambda t: print(t.strip()))
-    for agent in agenci:
-        f.ustaw_klucze_profilu(agent, dane / "profiles" / agent / "config.yaml")
-"##;
 
 /// Błąd instalatora jako błąd rdzenia.
 fn blad_z_blad_i(blad: BladI) -> Blad {

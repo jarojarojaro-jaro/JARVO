@@ -4,6 +4,9 @@
 //! `og`, `jsonld`, `content` i `crawl`, kontrola katalogu buildu oraz CLI. Wiązanie:
 //! `rust/jarvo-py/src/profiles_seo_check.rs`.
 
+pub(crate) use jarvo_fundament::wspolne::ISO_8859_2;
+pub use jarvo_fundament::wspolne::WynikMain;
+use jarvo_fundament::wspolne::{dlugosc, dostawca_ring, podziel_host_port, proxy_bypass, wyglada_na_liczbe_ujemna};
 use std::fmt;
 use std::fs;
 use std::io::{self, Read};
@@ -130,17 +133,6 @@ impl fmt::Display for BladSeo {
 }
 
 impl std::error::Error for BladSeo {}
-
-/// Wynik `main`: wydruk z kodem wyjścia, pomoc CLI albo błąd argumentów (jak `SystemExit` w argparse).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WynikMain {
-    /// Tekst na stdout i kod wyjścia 0 albo 1.
-    Wynik { tekst: String, kod: i32 },
-    /// Pomoc na stdout i `SystemExit(0)`.
-    Pomoc(String),
-    /// Błąd argumentów na stderr i `SystemExit(2)`.
-    BladArgumentow(String),
-}
 
 #[derive(Debug, Clone, Default)]
 struct Wiadomosci {
@@ -1783,19 +1775,6 @@ const CP1252: [u16; 128] = [
     0x00FE, 0x00FF,
 ];
 
-pub(crate) const ISO_8859_2: [u16; 128] = [
-    0x0080, 0x0081, 0x0082, 0x0083, 0x0084, 0x0085, 0x0086, 0x0087, 0x0088, 0x0089, 0x008A, 0x008B, 0x008C, 0x008D,
-    0x008E, 0x008F, 0x0090, 0x0091, 0x0092, 0x0093, 0x0094, 0x0095, 0x0096, 0x0097, 0x0098, 0x0099, 0x009A, 0x009B,
-    0x009C, 0x009D, 0x009E, 0x009F, 0x00A0, 0x0104, 0x02D8, 0x0141, 0x00A4, 0x013D, 0x015A, 0x00A7, 0x00A8, 0x0160,
-    0x015E, 0x0164, 0x0179, 0x00AD, 0x017D, 0x017B, 0x00B0, 0x0105, 0x02DB, 0x0142, 0x00B4, 0x013E, 0x015B, 0x02C7,
-    0x00B8, 0x0161, 0x015F, 0x0165, 0x017A, 0x02DD, 0x017E, 0x017C, 0x0154, 0x00C1, 0x00C2, 0x0102, 0x00C4, 0x0139,
-    0x0106, 0x00C7, 0x010C, 0x00C9, 0x0118, 0x00CB, 0x011A, 0x00CD, 0x00CE, 0x010E, 0x0110, 0x0143, 0x0147, 0x00D3,
-    0x00D4, 0x0150, 0x00D6, 0x00D7, 0x0158, 0x016E, 0x00DA, 0x0170, 0x00DC, 0x00DD, 0x0162, 0x00DF, 0x0155, 0x00E1,
-    0x00E2, 0x0103, 0x00E4, 0x013A, 0x0107, 0x00E7, 0x010D, 0x00E9, 0x0119, 0x00EB, 0x011B, 0x00ED, 0x00EE, 0x010F,
-    0x0111, 0x0144, 0x0148, 0x00F3, 0x00F4, 0x0151, 0x00F6, 0x00F7, 0x0159, 0x016F, 0x00FA, 0x0171, 0x00FC, 0x00FD,
-    0x0163, 0x02D9,
-];
-
 const CP1250: [u16; 128] = [
     0x20AC, 0xFFFD, 0x201A, 0xFFFD, 0x201E, 0x2026, 0x2020, 0x2021, 0xFFFD, 0x2030, 0x0160, 0x2039, 0x015A, 0x0164,
     0x017D, 0x0179, 0xFFFD, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0xFFFD, 0x2122, 0x0161, 0x203A,
@@ -2104,43 +2083,6 @@ fn host_z_adresu(url: &str) -> Option<String> {
     if host.is_empty() { None } else { Some(host.to_owned()) }
 }
 
-/// `host:port` jak `urllib.request._splitport`: port tylko z cyfr, inaczej całość to host.
-fn podziel_host_port(host: &str) -> (&str, Option<&str>) {
-    if let Some((przed, po)) = host.rsplit_once(':')
-        && !po.is_empty()
-        && po.bytes().all(|b| b.is_ascii_digit())
-    {
-        return (przed, Some(po));
-    }
-    (host, None)
-}
-
-fn proxy_bypass(host: &str, no_proxy: Option<&str>) -> bool {
-    let Some(no_proxy) = no_proxy else {
-        return false;
-    };
-    if no_proxy == "*" {
-        return true;
-    }
-    let host = host.to_lowercase();
-    let (hostonly, _) = podziel_host_port(&host);
-    for nazwa in no_proxy.split(',') {
-        let nazwa = system::py_strip(nazwa);
-        if nazwa.is_empty() {
-            continue;
-        }
-        let nazwa = nazwa.trim_start_matches('.').to_lowercase();
-        if hostonly == nazwa || host == nazwa {
-            return true;
-        }
-        let z_kropka = format!(".{nazwa}");
-        if hostonly.ends_with(&z_kropka) || host.ends_with(&z_kropka) {
-            return true;
-        }
-    }
-    false
-}
-
 fn proxy_dla_adresu(url: &str, ustawienia: &ProxyOtoczenia) -> Option<String> {
     let host = host_z_adresu(url)?;
     if proxy_bypass(&host, ustawienia.no.as_deref()) {
@@ -2161,13 +2103,6 @@ fn proxy_dla_adresu(url: &str, ustawienia: &ProxyOtoczenia) -> Option<String> {
     } else {
         Some(format!("{}://{wartosc}", sp.scheme))
     }
-}
-
-/// Dostawca *ring*: ureq i tak używa *ring*, a `aws-lc-rs` wymagałby budowy C; rustls 0.23.49 oznacza
-/// `ring::default_provider` jako przestarzały z powodu braku algorytmów post-quantum.
-#[allow(deprecated)]
-fn dostawca_ring() -> rustls::crypto::CryptoProvider {
-    rustls::crypto::ring::default_provider()
 }
 
 static TLS_KLIENTA: LazyLock<Result<Arc<rustls::ClientConfig>, String>> = LazyLock::new(|| {
@@ -3286,10 +3221,6 @@ pub fn check_dir(
     Ok(Value::Object(wynik))
 }
 
-fn dlugosc(s: &str) -> usize {
-    s.chars().count()
-}
-
 fn linie_uzycia(partie: &[&str], wciecie: usize, prefiks: Option<&str>, szerokosc: usize) -> Vec<String> {
     let mut linie = Vec::new();
     let mut biezaca: Vec<&str> = Vec::new();
@@ -3512,27 +3443,6 @@ struct Opcje {
     base_url: Option<String>,
     podglad: bool,
     dir: Option<String>,
-}
-
-fn wyglada_na_liczbe_ujemna(s: &str) -> bool {
-    let Some(reszta) = s.strip_prefix('-') else {
-        return false;
-    };
-    if reszta.is_empty() {
-        return false;
-    }
-    let mut ma_cyfre = false;
-    let mut kropka = false;
-    for z in reszta.chars() {
-        if z.is_ascii_digit() {
-            ma_cyfre = true;
-        } else if z == '.' && !kropka {
-            kropka = true;
-        } else {
-            return false;
-        }
-    }
-    ma_cyfre
 }
 
 fn wyglada_na_opcje(s: &str) -> bool {

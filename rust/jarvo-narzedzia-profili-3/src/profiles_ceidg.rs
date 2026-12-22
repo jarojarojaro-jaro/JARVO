@@ -5,6 +5,7 @@
 //! HTTP idzie przez `ureq` bez przekierowań, z nagłówkiem `Authorization: Bearer` tylko do hosta API.
 
 use crate::profiles_pakiet::parsuj_json;
+use jarvo_fundament::wspolne::{cywil_z_dni, dni_w_miesiacu, dni_z_cywilu, poprawny_schemat};
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsStr;
 use std::fmt;
@@ -356,45 +357,6 @@ fn przestepny(rok: i32) -> bool {
     (rok % 4 == 0 && rok % 100 != 0) || rok % 400 == 0
 }
 
-fn dni_w_miesiacu(rok: i32, miesiac: u32) -> u32 {
-    match miesiac {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if przestepny(rok) {
-                29
-            } else {
-                28
-            }
-        }
-        _ => 0,
-    }
-}
-
-fn dni_z_cywilu(rok: i32, miesiac: u32, dzien: u32) -> i64 {
-    let y = i64::from(rok) - i64::from(miesiac <= 2);
-    let era = (if y >= 0 { y } else { y - 399 }).div_euclid(400);
-    let yoe = (y - era * 400) as u64;
-    let m = u64::from(miesiac);
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + u64::from(dzien) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe as i64 - 719_468
-}
-
-fn cywil_z_dni(dni: i64) -> (i32, u32, u32) {
-    let z = dni + 719_468;
-    let era = (if z >= 0 { z } else { z - 146_096 }).div_euclid(146_097);
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = y + i64::from(m <= 2);
-    (y as i32, m as u32, d as u32)
-}
-
 pub fn dzis_lokalny() -> Data {
     #[cfg(unix)]
     {
@@ -638,15 +600,6 @@ struct UrlSplit {
     path: String,
     query: String,
     fragment: String,
-}
-
-fn poprawny_schemat(s: &str) -> bool {
-    let mut znaki = s.chars();
-    match znaki.next() {
-        Some(c) if c.is_ascii_alphabetic() => {}
-        _ => return false,
-    }
-    znaki.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
 }
 
 fn urlsplit(url: &str) -> UrlSplit {

@@ -11,6 +11,7 @@
 //! śladów, a prywatny Hermes właściciela nie widzi Jarva.
 
 use crate::telefon::{jako_mapa, sciezka_z_value};
+use jarvo_fundament::wspolne::przodkowie;
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -138,20 +139,6 @@ fn jarvo_dane(u: &Uklad) -> PathBuf {
 
 fn bin_floty(u: &Uklad) -> PathBuf {
     system::pathlib(u.bin_floty().as_os_str())
-}
-
-fn przodkowie(p: &Path) -> Vec<PathBuf> {
-    let mut wynik = Vec::new();
-    let mut biezacy = system::pathlib(p.as_os_str());
-    loop {
-        let rodzic = rodzic_pathlib(&biezacy);
-        if rodzic == biezacy {
-            break;
-        }
-        wynik.push(rodzic.clone());
-        biezacy = rodzic;
-    }
-    wynik
 }
 
 fn nazwa_zmiennej(nazwa: &str) -> bool {

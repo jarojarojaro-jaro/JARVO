@@ -1,5 +1,6 @@
 //! `briefy.py synchronizuj` natywnie: notatki briefów i przeglądów tygodniowych w skarbcu.
 
+use jarvo_fundament::wspolne::RUTYNY;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -11,11 +12,6 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::przenosne::{self, Kodowanie};
 
 use jarvo_skarbiec::skarbiec::{czytaj_tekst_zastepczo, dzis_lokalny};
-
-const RUTYNY: [(&str, &str, &str); 2] = [
-    ("jarvo-daily-brief", "B", "Poranny brief"),
-    ("jarvo-weekly-review", "T", "Przegląd tygodnia"),
-];
 
 static NAZWA_WYJSCIA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})\.md$").expect("NAZWA_WYJSCIA"));

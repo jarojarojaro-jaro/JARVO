@@ -10,6 +10,10 @@
 //! - myślnik bez spacji między słowami na przecinek ze spacją; zakres liczb (np. 2 do 3, godziny 13:46 do 15:01)
 //!   zostaje.
 
+use jarvo_fundament::wspolne::{
+    KARTA, PRZYMIOTNIK, WZOR_FRAZA_O_ZADANIU, WZOR_PLATNOSC, WZOR_ROZMOWA_O_PLATNOSCI, bez_ostatniego, escape_re, jak,
+    karta_grupy, odmiana_karty, zamiana_przymiotnika,
+};
 use std::sync::LazyLock;
 
 use fancy_regex::{Captures, Regex, RegexBuilder};
@@ -17,29 +21,6 @@ use jarvo_fundament::wzor_py::wzor_py_granice;
 
 /// Znaki myślnika, których szukamy w tekście odpowiedzi.
 const ZNAKI: [&str; 3] = ["—", "–", "--"];
-
-/// Odmiany „karty” (zadanie z listy zadań) i ich zamiany na „zadanie”.
-const KARTA: [(&str, &str); 9] = [
-    ("karta", "zadanie"),
-    ("karty", "zadania"),
-    ("kartę", "zadanie"),
-    ("kartą", "zadaniem"),
-    ("karcie", "zadaniu"),
-    ("kart", "zadań"),
-    ("kartom", "zadaniom"),
-    ("kartami", "zadaniami"),
-    ("kartach", "zadaniach"),
-];
-
-/// Przymiotniki przy „karcie” (ta, ona, moja...) i ich postać przy „zadaniu”.
-const PRZYMIOTNIK: [(&str, &str); 6] = [
-    ("ta", "to"),
-    ("ona", "ono"),
-    ("moja", "moje"),
-    ("twoja", "twoje"),
-    ("nasza", "nasze"),
-    ("jego", "jego"),
-];
 
 /// Wzór pomijania „karty” w znaczeniu karty graficznej, płatniczej, SIM i podobnych.
 const INNA_KARTA: &str = r"(?!\s+(?:\d{4}\b|graficzn|kredytow|płatnicz|debetow|SIM|sim|pamięci|sieciow|dźwiękow|podarunkow|przeglądark|telefon|NFC|wideo))";
@@ -56,22 +37,8 @@ const WZOR_KOMORKA: &str = r"(?<=\|)([ \t]*)(?:—|–|--)([ \t]*)(?=\|)";
 const WZOR_KONIEC: &str = r"[ \t\u00a0]+(?:—|–)[ \t\u00a0]*$";
 /// Wzór myślnika między literami bez spacji.
 const WZOR_MIEDZY_SLOWAMI: &str = r"(?<=[\p{L}\p{Nl}\p{No}])(?:—|–)(?=[\p{L}\p{Nl}\p{No}])";
-/// Wzór słów o płatności (saldo, doładowanie, sejf, numer karty, waluta).
-const WZOR_PLATNOSC: &str = concat!(
-    r"\b(?:sald[oaue]|doładow\w*|sejf\w*|płatnoś\w*|numer\w*|visa|mastercard|solcard|revolut|przedpłacon\w*)\b",
-    r"|(?:\b|(?<=\d))(?:USD|zł)\b"
-);
 /// Wzór granicy frazy: po znaku interpunkcji, gdy nie następuje cyfra.
 const WZOR_GRANICA_FRAZY: &str = r"(?<=[!?;|.,])(?!\d)";
-/// Wzór rozmowy o płatności (bank, zapłata, zakup, transakcja, CVV i podobne).
-const WZOR_ROZMOWA_O_PLATNOSCI: &str = concat!(
-    r"\b(?:cv[vc]|3-?d ?secure|3ds|bank\w*|zapła[tc]\w*|zakup\w*|kup(?:i[łćl]\w*|ion\w*|uj\w*)?|",
-    r"sklep\w*|transakcj\w*|obciąż\w*|declin\w*|wydawc\w*|stripe|checkout|blik)\b"
-);
-/// Wzór frazy, która wprost mówi o zadaniu z listy zadań.
-const WZOR_FRAZA_O_ZADANIU: &str =
-    r"\bt_?[0-9a-f]{4,}\b|\bocen\w*|\bw toku\b|\bkanban\w*|\bspecjalist\w*|\blist\w+ zadań\b";
-
 /// Błąd silnika wyrażeń regularnych (np. przekroczony limit cofania).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BladWzorca {
@@ -194,75 +161,6 @@ fn czy_bialy_py(znak: char) -> bool {
 
 fn lstrip_py(tekst: &str) -> &str {
     tekst.trim_start_matches(czy_bialy_py)
-}
-
-fn bez_ostatniego(tekst: &str) -> &str {
-    match tekst.char_indices().next_back() {
-        Some((i, _)) => &tekst[..i],
-        None => "",
-    }
-}
-
-fn odmiana_karty(male: &str) -> Option<&'static str> {
-    KARTA
-        .iter()
-        .find(|(odmiana, _)| *odmiana == male)
-        .map(|(_, zamiana)| *zamiana)
-}
-
-fn zamiana_przymiotnika(male: &str) -> Option<&'static str> {
-    PRZYMIOTNIK
-        .iter()
-        .find(|(odmiana, _)| *odmiana == male)
-        .map(|(_, zamiana)| *zamiana)
-}
-
-/// Pierwszy znak `slowo` wielką literą, gdy `wzor` zaczyna się wielką literą.
-fn jak(wzor: &str, slowo: &str) -> String {
-    if wzor.chars().next().is_some_and(char::is_uppercase) {
-        let mut wynik = String::with_capacity(slowo.len());
-        let mut znaki = slowo.chars();
-        if let Some(znak) = znaki.next() {
-            wynik.extend(znak.to_uppercase());
-            wynik.push_str(znaki.as_str());
-        }
-        wynik
-    } else {
-        slowo.to_string()
-    }
-}
-
-/// Zamiana grupy dopasowania odmiany „karty” (przymiotnik, rzeczownik, czasownik) na zadanie.
-fn karta_grupy(przym: Option<&str>, rzecz: &str, czas: Option<&str>) -> String {
-    let male_rzeczy = rzecz.to_lowercase();
-    let odmiana = odmiana_karty(&male_rzeczy).unwrap_or(rzecz);
-    let mut nowe = jak(rzecz, odmiana);
-    if let Some(przym_oryginal) = przym {
-        let mut przym = przym_oryginal.to_string();
-        let p = przym_oryginal.to_lowercase();
-        if male_rzeczy == "karta"
-            && (zamiana_przymiotnika(&p).is_some()
-                || p.ends_with("owa")
-                || p.ends_with("na")
-                || p.ends_with("ta")
-                || p.ends_with("ja")
-                || p.ends_with("ia"))
-        {
-            let podstawa = zamiana_przymiotnika(&p)
-                .map(str::to_string)
-                .unwrap_or_else(|| format!("{}e", bez_ostatniego(&p)));
-            przym = jak(przym_oryginal, &podstawa);
-        }
-        nowe = format!("{przym} {nowe}");
-    }
-    if let Some(czas_oryginal) = czas {
-        let mut czas = czas_oryginal.to_string();
-        if male_rzeczy == "karta" {
-            czas = format!("{}o", bez_ostatniego(&czas));
-        }
-        nowe.push_str(&czas);
-    }
-    nowe
 }
 
 fn karta_z_dopasowania(cap: &Captures<'_, str>) -> String {
@@ -390,25 +288,6 @@ pub fn bez_karty(tekst: &str) -> Result<String, BladWzorca> {
         wyjscie.push(czesci.join(""));
     }
     Ok(wyjscie.join("\n"))
-}
-
-fn escape_re(tekst: &str) -> String {
-    let mut wynik = String::with_capacity(tekst.len());
-    for znak in tekst.chars() {
-        match znak {
-            '\\' | '.' | '+' | '*' | '?' | '(' | ')' | '|' | '[' | ']' | '{' | '}' | '^' | '$' => {
-                wynik.push('\\');
-                wynik.push(znak);
-            }
-            '\n' => wynik.push_str(r"\n"),
-            '\r' => wynik.push_str(r"\r"),
-            '\t' => wynik.push_str(r"\t"),
-            '\x0b' => wynik.push_str(r"\x{0b}"),
-            '\x0c' => wynik.push_str(r"\x{0c}"),
-            _ => wynik.push(znak),
-        }
-    }
-    wynik
 }
 
 /// Odpowiedź zaczęta od „Jestem, <imię właściciela>” zamiast przedstawiania się jego imieniem mówi wprost

@@ -6,6 +6,7 @@
 
 pub use crate::klipy::FPS;
 pub use crate::pomiar::Prostokat;
+use jarvo_fundament::wspolne::KatalogTymczasowy;
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
@@ -1814,14 +1815,6 @@ fn znajdz_bin(env_nazwa: &str, program: &str) -> Option<String> {
         }
     }
     system::ktory(OsStr::new(program), None).map(|x| x.to_string_lossy().into_owned())
-}
-
-struct KatalogTymczasowy(PathBuf);
-
-impl Drop for KatalogTymczasowy {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
-    }
 }
 
 /// Jedno zadanie lektora lokalnego dla `_speak_local`.

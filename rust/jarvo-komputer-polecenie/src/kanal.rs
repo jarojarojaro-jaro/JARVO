@@ -2,6 +2,7 @@
 //! `<stan>/komputer/usluga.json` i jedno polecenie JSON z odpowiedzią (gniazdo AF_UNIX na POSIX, potok nazwany na
 //! Windows). Błędy kanału wracają jako tekst (odpowiednik `BladKanalu`).
 
+use jarvo_fundament::wspolne::pierwszy_wiersz;
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
@@ -119,13 +120,6 @@ fn parsuj_odpowiedz(linia: &[u8]) -> Result<Value, String> {
         mapa.insert("ok".to_owned(), Value::Bool(false));
         mapa.insert("blad".to_owned(), Value::String("zła odpowiedź".to_owned()));
         Ok(Value::Object(mapa))
-    }
-}
-
-fn pierwszy_wiersz(bufor: &[u8]) -> &[u8] {
-    match bufor.iter().position(|&b| b == b'\n') {
-        Some(i) => &bufor[..i],
-        None => bufor,
     }
 }
 

@@ -5,6 +5,7 @@
 //! sąsiadów leniwie. Każde wywołanie zewnętrzne i pętla sprawdzają przerwanie sygnałem Pythona.
 
 use crate::profiles_aplikacja::rozwiaz_opcje;
+use jarvo_fundament::wspolne::pole;
 use std::collections::{BTreeSet, HashSet};
 use std::ffi::OsStr;
 use std::fmt::Write as _;
@@ -220,10 +221,6 @@ fn klucze_w_kolejnosci(v: Option<&Value>) -> Vec<String> {
         Some(Value::String(tekst)) => tekst.chars().map(|c| c.to_string()).collect(),
         _ => Vec::new(),
     }
-}
-
-fn pole<'a>(v: &'a Value, klucz: &str) -> Option<&'a Value> {
-    v.as_object().and_then(|m| m.get(klucz))
 }
 
 fn pole_wymagane<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, Blad> {

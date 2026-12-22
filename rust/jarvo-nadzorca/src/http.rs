@@ -1,5 +1,7 @@
 //! Proste zapytania HTTP dla lokalnych usług Jarva i publicznego pobierania (Hugging Face).
 
+pub(crate) use jarvo_fundament::wspolne::OdpowiedzHttp;
+use jarvo_fundament::wspolne::{czas_limitu, dekoduj_chunked};
 use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
 use std::time::Duration;
@@ -7,20 +9,6 @@ use std::time::Duration;
 use url::Url;
 
 use jarvo_fundament::siec;
-
-#[derive(Debug)]
-pub(crate) struct OdpowiedzHttp {
-    pub kod: u16,
-    pub tresc: Vec<u8>,
-}
-
-fn czas_limitu(timeout: f64) -> Duration {
-    if timeout.is_finite() && timeout > 0.0 {
-        Duration::try_from_secs_f64(timeout).unwrap_or(Duration::from_secs(60))
-    } else {
-        Duration::from_secs(60)
-    }
-}
 
 /// Wykonuje zapytanie HTTP/HTTPS. Lokalne adresy (`127.0.0.1`, `localhost`) i `http://` idą przez zwykłe gniazdo
 /// TCP (bez proxy), a publiczne HTTPS GET przez `jarvo_fundament::siec::Klient` z kontrolą celu.
@@ -221,28 +209,4 @@ fn czytaj_odpowiedz(strumien: &mut TcpStream, limit: usize) -> Result<(u16, Vec<
     };
     let wynik: Vec<u8> = wynik.into_iter().take(limit).collect();
     Ok((kod, wynik))
-}
-
-fn dekoduj_chunked(dane: &[u8]) -> Option<Vec<u8>> {
-    let mut wynik = Vec::new();
-    let mut i = 0usize;
-    loop {
-        let koniec_linii = dane[i..].windows(2).position(|w| w == b"\r\n")? + i;
-        let linia = std::str::from_utf8(&dane[i..koniec_linii]).ok()?;
-        let rozmiar_tekst = linia.split(';').next()?.trim();
-        let rozmiar = usize::from_str_radix(rozmiar_tekst, 16).ok()?;
-        i = koniec_linii + 2;
-        if rozmiar == 0 {
-            break;
-        }
-        if i + rozmiar > dane.len() {
-            return None;
-        }
-        wynik.extend_from_slice(&dane[i..i + rozmiar]);
-        i += rozmiar;
-        if dane.get(i..i + 2) == Some(b"\r\n") {
-            i += 2;
-        }
-    }
-    Some(wynik)
 }

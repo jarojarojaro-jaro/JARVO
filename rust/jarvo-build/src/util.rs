@@ -1,5 +1,6 @@
 //! Wspólne pomocniki build floty: wynik z `SystemExit`/błędem rdzenia, środowisko, pliki, JSON/YAML, gzip, git.
 
+pub use jarvo_fundament::wspolne::{as_posix, pole, prawda};
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs;
@@ -200,19 +201,9 @@ pub fn dump_yaml(v: &Value) -> String {
     yaml::dump(v)
 }
 
-/// `prawda(x)` z JSON.
-pub fn prawda(v: &Value) -> bool {
-    prawdziwa(v)
-}
-
 /// `str(x)` z JSON.
 pub fn jako_tekst(v: &Value) -> String {
     tekst_pythona(v)
-}
-
-/// Wartość pola mapy (brak klucza = None).
-pub fn pole<'a>(v: &'a Value, klucz: &str) -> Option<&'a Value> {
-    v.as_object().and_then(|m| m.get(klucz))
 }
 
 /// Pole tekstowe mapy (tylko gdy napis).
@@ -475,18 +466,6 @@ pub fn base64(dane: &[u8]) -> String {
 /// `str.splitlines()` Pythona.
 pub fn linie(s: &str) -> Vec<&str> {
     linie_pythona(s)
-}
-
-/// Ścieżka jako tekst z `/` (Python `Path.as_posix()`).
-pub fn as_posix(p: &Path) -> String {
-    #[cfg(windows)]
-    {
-        p.to_string_lossy().replace('\\', "/")
-    }
-    #[cfg(not(windows))]
-    {
-        p.to_string_lossy().into_owned()
-    }
 }
 
 /// `Path(p).resolve()` (strict=False).

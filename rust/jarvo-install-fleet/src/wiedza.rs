@@ -2,6 +2,7 @@
 //! profili. Korzysta z publicznych modułów `jarvo-wiedza-cli` (`skarbiec`, `indeks`, `wektory`) oraz z przeniesionych
 //! tu modułów prywatnych tamtej skrzyni (`lint`, `pamiec`).
 
+use jarvo_fundament::wspolne::{HUB_LINIA_RE, NOTATKI_TOZSAMOSCI, NOTATKI_TOZSAMOSCI_AGENTA};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs;
@@ -51,56 +52,8 @@ static MARKA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[a-z0-9][a-z0
 static TYTUL_HUB_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^(# .+\n\n)\*\*(.+)\*\*$").expect("TYTUL_HUB_RE"));
 static NAGLOWEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(#{1,5}) ").expect("NAGLOWEK_RE"));
-static HUB_LINIA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^(- hub: )\[\[([^\]\|#]+)(#[^\]\|]*)?(?:\|([^\]]*))?\]\][ \t]*$").expect("HUB_LINIA_RE")
-});
 static POWIAZANE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^## Powiązane[ \t]*\n").expect("POWIAZANE_RE"));
-
-const NOTATKI_TOZSAMOSCI: [(&str, &str, &str, &str, &str); 3] = [
-    (
-        "jarvo/kim jest jarvo",
-        "SOUL.md",
-        "profiles/jarvo/SOUL.md",
-        "Kim jest Jarvo",
-        "Postać Jarva z `profiles/jarvo/SOUL.md`: kim jest, charakter i głos. Jarvo ma ten tekst w prompcie każdej rozmowy",
-    ),
-    (
-        "jarvo/zasady pracy",
-        "ZASADY.md",
-        "profiles/jarvo/ZASADY.md",
-        "Zasady pracy",
-        "Jak Jarvo pracuje (`profiles/jarvo/ZASADY.md`): zasady, mapa skilli, formaty raportów. W prompcie każdej rozmowy, po postaci",
-    ),
-    (
-        "jarvo/zasady krytyczne",
-        "KRYTYCZNE.md",
-        "profiles/jarvo/ZASADY.md",
-        "Zasady krytyczne",
-        "Najważniejsze zasady na samym końcu promptu Jarva (ostatni blok `<critical>` z `profiles/jarvo/ZASADY.md`), powtórka zasad z początku, żeby model ich nie zgubił",
-    ),
-];
-
-const NOTATKI_TOZSAMOSCI_AGENTA: [(&str, &str, &str, &str); 3] = [
-    (
-        "kim jest {k}",
-        "SOUL.md",
-        "Kim jest {s}",
-        "Postać agenta {s} (`{plik}`): kim jest, dla kogo pracuje, charakter i głos. {s} ma ten tekst w prompcie każdej rozmowy",
-    ),
-    (
-        "zasady pracy {k}",
-        "ZASADY.md",
-        "Zasady pracy: {s}",
-        "Jak {s} pracuje (`{plik}`): zakres, zasady, mapa skilli, formaty. W prompcie każdej rozmowy, po postaci",
-    ),
-    (
-        "zasady krytyczne {k}",
-        "KRYTYCZNE.md",
-        "Zasady krytyczne: {s}",
-        "Najważniejsze zasady na samym końcu promptu agenta {s} (zamykający blok `<critical>` z `{plik}`)",
-    ),
-];
 
 fn blad_wiedzy(tekst: impl Into<String>) -> Blad {
     Blad::komunikat(Rodzaj::ZlaWartosc, tekst)

@@ -8,6 +8,7 @@
 //! `[narzedzie:NAZWA {"arg": 1}]`, `[wolno]`, `[wolno:<s>]`, `[plik:<ścieżka>]`, `[blad]`, `[dlugo]`.
 //! `--odpowiedzi PLIK.json` to mapa fragment wiadomości właściciela → gotowa odpowiedź (Markdown).
 
+use jarvo_fundament::wspolne::obiekt;
 use std::fs::OpenOptions;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -614,14 +615,6 @@ pub fn wczytaj_odpowiedzi(sciezka: &Path) -> Result<Vec<(String, String)>, Blad>
         }
     }
     Ok(wynik)
-}
-
-fn obiekt(pary: Vec<(&str, Value)>) -> Value {
-    let mut mapa = Map::new();
-    for (klucz, wartosc) in pary {
-        mapa.insert(klucz.to_owned(), wartosc);
-    }
-    Value::Object(mapa)
 }
 
 fn tekst(s: &str) -> Value {

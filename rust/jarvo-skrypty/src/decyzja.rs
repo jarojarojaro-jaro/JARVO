@@ -4,6 +4,7 @@
 //! Argumenty parsuje `jarvo_argumenty::parsuj_skrypt`, YAML `jarvo_build::yaml`, datę i zapis
 //! plików `jarvo_narzedzia::profiles_mobile_lib`. Moduł wypisuje identyczne stdout/stderr i kod wyjścia.
 
+use jarvo_fundament::wspolne::{tekst_lub};
 use crate::evals_wyniki::{akcja_pomocy, akcja_pozycyjna, podparser};
 use crate::zgodnosc::{akcja_flaga, lista_tekstow, wypisz_stderr, wypisz_stdout};
 use std::collections::BTreeSet;
@@ -639,13 +640,6 @@ fn pole_arr<'a>(v: &'a Value, klucz: &str) -> &'a [Value] {
 
 fn pole_i64(v: &Value, klucz: &str) -> i64 {
     v.get(klucz).and_then(Value::as_i64).unwrap_or(0)
-}
-
-fn tekst_lub(v: Option<&Value>, domyslna: &str) -> String {
-    match v {
-        Some(x) if prawdziwa(x) => tekst_pythona(x),
-        _ => domyslna.to_owned(),
-    }
 }
 
 fn raport_md(w: &Value) -> String {

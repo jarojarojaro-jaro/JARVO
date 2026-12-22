@@ -15,6 +15,8 @@
 //! Moduł nie ma operacji plikowych ani czekania: wszystkie decyzje są obliczane w pamięci na wartościach JSON
 //! (słownikach z wejscia.py), a kontekst ekranu i zgody dostarcza wołający przez cechę `Kontekst`.
 
+pub use jarvo_fundament::wspolne::WZORY_SEKRETOW;
+use jarvo_fundament::wspolne::{lista_wartosci, pole};
 use std::collections::{BTreeSet, HashSet};
 use std::sync::LazyLock;
 
@@ -290,25 +292,6 @@ const POLE_PLATNOSCI_WZORY: &[&str] = &[
     r"kod (?:bezpiecze[nń]stwa|cvv|cvc|blik)",
 ];
 
-/// Wzorce sekretów w kolejności z oryginału (SEKRETY = re.compile("|".join(WZORY_SEKRETOW))).
-pub const WZORY_SEKRETOW: &[&str] = &[
-    r"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)",
-    r"sk-(?:ant-|proj-|or-v1-)[A-Za-z0-9_-]{20,}",
-    r"\bsk-[A-Za-z0-9_-]{20,}",
-    r"gh[pousr]_[A-Za-z0-9]{30,}",
-    r"github_pat_[A-Za-z0-9_]{30,}",
-    r"glpat-[A-Za-z0-9_-]{20,}",
-    r"\bAKIA[0-9A-Z]{16}\b",
-    r"\bASIA[0-9A-Z]{16}\b",
-    r"\bxox[abprs]-[A-Za-z0-9-]{10,}",
-    r"\bAIza[0-9A-Za-z_-]{35}\b",
-    r"\bhf_[A-Za-z0-9]{30,}",
-    r"\bnpm_[A-Za-z0-9]{36}\b",
-    r"\b(?:rk|sk|pk)_live_[A-Za-z0-9]{20,}",
-    r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
-    r"\b\d{6,12}:AA[A-Za-z0-9_-]{30,}",
-];
-
 pub const GDZIE_WLASCICIEL: &str = "Okno Komputera Jarva (przeglądarka) jest na pulpicie serwera: właściciel łączy \
     się przez VNC do pulpitu serwera (Tailscale), robi ten krok sam w tym oknie i oddaje ekran";
 
@@ -498,10 +481,6 @@ fn puste_dane() -> Value {
     Value::Object(Map::new())
 }
 
-fn pole<'a>(v: &'a Value, klucz: &str) -> Option<&'a Value> {
-    v.as_object().and_then(|m| m.get(klucz))
-}
-
 /// `dict.get(klucz)` z Pythona: brak klucza i wartość None dają None.
 fn wartosc<'a>(v: &'a Value, klucz: &str) -> Option<&'a Value> {
     match pole(v, klucz) {
@@ -565,18 +544,6 @@ fn is_python_int(v: &Value) -> Option<i64> {
             }
         }
         _ => None,
-    }
-}
-
-fn lista_wartosci(v: Option<&Value>) -> Vec<Value> {
-    let Some(v) = v.filter(|v| prawdziwa(v)) else {
-        return Vec::new();
-    };
-    match v {
-        Value::Array(lista) => lista.clone(),
-        Value::String(s) => s.chars().map(|c| Value::String(c.to_string())).collect(),
-        Value::Object(mapa) => mapa.keys().map(|k| Value::String(k.clone())).collect(),
-        _ => Vec::new(),
     }
 }
 

@@ -4,6 +4,7 @@
 //! `zapisz`, `podsumowanie`) przychodzą przez trait `Zaleznosci`: wiązanie PyO3 woła prawdziwy moduł `mobile_lib`
 //! leniwie, bez kopiowania jego logiki. Wiązanie z Pythonem: `rust/jarvo-py/src/profiles_ze_strony.rs`.
 
+use jarvo_fundament::wspolne::{UrlCzesci, unquote, urlsplit};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::sync::LazyLock;
@@ -1615,58 +1616,6 @@ fn kontakty(s: &Strona) -> (Vec<String>, Vec<String>) {
     (tel, unikaty(mail))
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct UrlCzesci {
-    scheme: String,
-    netloc: String,
-    path: String,
-    query: Option<String>,
-    fragment: Option<String>,
-}
-
-fn urlsplit(url: &str) -> UrlCzesci {
-    let mut tekst: String = url.chars().skip_while(|c| u32::from(*c) <= 0x20).collect();
-    tekst.retain(|c| !matches!(c, '\t' | '\r' | '\n'));
-    let mut scheme = String::new();
-    let mut reszta = tekst.as_str();
-    if let Some(i) = reszta.find(':')
-        && i > 0
-    {
-        let kandydat = &reszta[..i];
-        if kandydat.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-            && kandydat
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-        {
-            scheme = kandydat.to_ascii_lowercase();
-            reszta = &reszta[i + 1..];
-        }
-    }
-    let mut netloc = String::new();
-    if let Some(po) = reszta.strip_prefix("//") {
-        let koniec = po.find(['/', '?', '#']).unwrap_or(po.len());
-        netloc = po[..koniec].to_owned();
-        reszta = &po[koniec..];
-    }
-    let mut fragment = None;
-    if let Some((przed, po)) = reszta.split_once('#') {
-        fragment = Some(po.to_owned());
-        reszta = przed;
-    }
-    let mut query = None;
-    if let Some((przed, po)) = reszta.split_once('?') {
-        query = Some(po.to_owned());
-        reszta = przed;
-    }
-    UrlCzesci {
-        scheme,
-        netloc,
-        path: reszta.to_owned(),
-        query,
-        fragment,
-    }
-}
-
 fn urlunsplit(
     scheme: Option<&str>,
     netloc: Option<&str>,
@@ -1808,29 +1757,6 @@ fn urljoin(baza: &str, url: &str) -> String {
         u.query.as_deref(),
         u.fragment.as_deref(),
     )
-}
-
-fn unquote(tekst: &str) -> String {
-    if !tekst.contains('%') {
-        return tekst.to_owned();
-    }
-    let b = tekst.as_bytes();
-    let mut dane = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            let h1 = (b[i + 1] as char).to_digit(16);
-            let h2 = (b[i + 2] as char).to_digit(16);
-            if let (Some(h1), Some(h2)) = (h1, h2) {
-                dane.push(((h1 << 4) | h2) as u8);
-                i += 3;
-                continue;
-            }
-        }
-        dane.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&dane).into_owned()
 }
 
 fn zakres_do(max_stron: Option<i64>, dlugosc: usize) -> usize {

@@ -18,6 +18,7 @@
 //! monkeypatch) zostaje w rdzeniu, a wiązanie tylko tłumaczy obiekty.
 
 pub use crate::hq_wzmianki::KOORDYNATOR;
+use jarvo_fundament::wspolne::dlugosc;
 use std::cmp::Ordering;
 use std::fmt::Write as _;
 use std::io;
@@ -57,11 +58,6 @@ pub const TRYBY: [(&str, &str); 3] = [
 ];
 /// Wzór ścieżek floty w tekście (dalsza część dla `sciezki.wzorzec`).
 pub const WZOR_SCIEZKI: &str = r#"[^\s\x1c-\x1f,;\"'<>()\[\]{}]+"#;
-
-/// Długość napisu jak `len(s)` w Pythonie (znaki Unicode, nie bajty).
-fn dlugosc(s: &str) -> usize {
-    s.chars().count()
-}
 
 /// `unicodedata.category(c) == "Cf"` (format: spacje zerowej szerokości, miękki dywiz, BOM, sterowanie kierunkiem).
 fn jest_cf(c: char) -> bool {

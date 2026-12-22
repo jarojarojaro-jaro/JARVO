@@ -1,6 +1,7 @@
 //! Oś czasu wątku (docs/HQ.md „Rozmowy”): wpisy panelu i wiersze sesji Hermesa lub omp.
 //! Logika `hq/plugin/scalanie.py` bez Pythona; wartości JSON trzymają kolejność kluczy (`serde_json` preserve_order).
 
+pub use jarvo_fundament::wspolne::pole;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
 use std::hash::Hash;
@@ -86,11 +87,6 @@ pub const WIDOK_KROKU: [(&str, LimityWidoku, LimityWidoku); 4] = [
 /// Pusty obiekt JSON.
 pub fn pusty() -> Value {
     Value::Object(Map::new())
-}
-
-/// Pole obiektu JSON albo `None` dla innych wartości.
-pub fn pole<'a>(v: &'a Value, klucz: &str) -> Option<&'a Value> {
-    v.as_object().and_then(|m| m.get(klucz))
 }
 
 /// Wstawia pole do obiektu (istniejący klucz zostaje na miejscu).

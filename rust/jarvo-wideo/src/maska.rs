@@ -2,6 +2,7 @@
 //! oraz sylwetki klatek osi do napisu „za osobą”. Natywnie, bez Pythona i PyO3: ONNX Runtime ładowany
 //! dynamicznie z venvów Jarva, klatki z ffmpeg jak przy eksporcie, PNG RGBA pisany własnym koderem.
 
+pub(crate) use jarvo_fundament::wspolne::{dodaj_venvy_z_narzedzia, typ_os, venv_z_pythona};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{CStr, CString, OsStr, c_char, c_int, c_void};
 use std::fs::{self, File};
@@ -464,47 +465,6 @@ mod dynlib {
     pub(super) fn zamknij(_uchwyt: *mut c_void) {}
 }
 
-pub(crate) fn venv_z_pythona(p: &Path) -> Option<PathBuf> {
-    let rodzic = p.parent()?;
-    let nazwa = rodzic.file_name()?.to_string_lossy();
-    if nazwa.eq_ignore_ascii_case("bin") || nazwa.eq_ignore_ascii_case("Scripts") {
-        return rodzic.parent().map(Path::to_path_buf);
-    }
-    None
-}
-
-pub(crate) fn dodaj_venvy_z_narzedzia(narz: &Value, venvy: &mut Vec<PathBuf>) {
-    let Some(mapa) = narz.as_object() else {
-        return;
-    };
-    for (klucz, wpis) in mapa {
-        if !klucz.starts_with("venv-") {
-            continue;
-        }
-        let Some(m) = wpis.as_object() else {
-            continue;
-        };
-        if let Some(kat) = m.get("katalog").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-            venvy.push(PathBuf::from(kat));
-        }
-        if let Some(py) = m.get("python").and_then(Value::as_str).filter(|s| !s.is_empty())
-            && let Some(venv) = venv_z_pythona(Path::new(py))
-        {
-            venvy.push(venv);
-        }
-        if let Some(env) = m.get("env").and_then(Value::as_object) {
-            for (k, v) in env {
-                if k.ends_with("_PYTHON")
-                    && let Some(py) = v.as_str().filter(|s| !s.is_empty())
-                    && let Some(venv) = venv_z_pythona(Path::new(py))
-                {
-                    venvy.push(venv);
-                }
-            }
-        }
-    }
-}
-
 fn katalogi_site_packages(venv: &Path) -> Vec<PathBuf> {
     let mut wynik = vec![venv.join("Lib").join("site-packages")];
     for lib in ["lib", "lib64"] {
@@ -697,15 +657,6 @@ pub(crate) fn katalog_modeli() -> PathBuf {
             .join("models")
     };
     baza.join("modnet")
-}
-
-pub(crate) fn typ_os(e: &std::io::Error) -> &'static str {
-    match e.kind() {
-        std::io::ErrorKind::NotFound => "FileNotFoundError",
-        std::io::ErrorKind::PermissionDenied => "PermissionError",
-        std::io::ErrorKind::AlreadyExists => "FileExistsError",
-        _ => "OSError",
-    }
 }
 
 fn blad_os(e: &std::io::Error) -> BladOnnx {

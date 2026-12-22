@@ -3,6 +3,7 @@
 //! `Indeks` i `Skarbiec` pochodzą z `jarvo-skarbiec` (rdzeń Rusta); tutaj są metody potrzebne przez
 //! `mozg_sesji::Wiedza` i wykonanie tej cechy bez Pythona.
 
+use jarvo_skarbiec::wektory::wektor_do_bajtow;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -228,14 +229,6 @@ fn zdania_zapytania(q: &str) -> Vec<String> {
 fn tekst_wektora(tytul: &str, streszczenie: &str, tresc: &str) -> String {
     let tresc: String = tresc.chars().take(MAX_ZNAKOW_WEKTORA).collect();
     format!("passage: {tytul}. {streszczenie} {tresc}")
-}
-
-fn wektor_do_bajtow(v: &[f32]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(v.len() * 4);
-    for x in v {
-        out.extend_from_slice(&x.to_le_bytes());
-    }
-    out
 }
 
 fn bajty_na_f32(b: &[u8]) -> Vec<f32> {

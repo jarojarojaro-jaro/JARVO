@@ -7,6 +7,7 @@
 //! `https://<host>/<klucz>.txt` i wysyła POST do api.indexnow.org po 10 000 adresów. Podglądy (localhost, adres IP,
 //! *.trycloudflare.com) są odrzucane. Kod wyjścia 0 przy odpowiedzi 200 albo 202, inaczej 1.
 
+use jarvo_fundament::wspolne::{UstawieniaProxy, dostawca_ring};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::error::Error as StdError;
 use std::fmt;
@@ -151,11 +152,6 @@ impl<E: From<Blad>> Operacje<E> for Siec<'_, '_, E> {
     }
 }
 
-#[allow(deprecated)]
-fn dostawca_ring() -> rustls::crypto::CryptoProvider {
-    rustls::crypto::ring::default_provider()
-}
-
 fn konfiguracja_tls() -> Result<std::sync::Arc<rustls::ClientConfig>, String> {
     let mut korzenie = rustls::RootCertStore::empty();
     let wynik = rustls_native_certs::load_native_certs();
@@ -167,15 +163,6 @@ fn konfiguracja_tls() -> Result<std::sync::Arc<rustls::ClientConfig>, String> {
     Ok(std::sync::Arc::new(
         budowniczy.with_root_certificates(korzenie).with_no_client_auth(),
     ))
-}
-
-/// Ustawienia pośrednika z otoczenia, jak `urllib.request.getproxies_environment`.
-#[derive(Debug, Default)]
-struct UstawieniaProxy {
-    http: Option<String>,
-    https: Option<String>,
-    all: Option<String>,
-    no: Option<String>,
 }
 
 fn proxy_z_listy(zmienne: impl Iterator<Item = (String, String)>, cgi: bool) -> UstawieniaProxy {

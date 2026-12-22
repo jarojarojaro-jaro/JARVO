@@ -6,6 +6,7 @@
 use crate::kolor::tor::TONEMAP;
 use crate::linki::jako_posix;
 use crate::pliki::{parametry_zapytania, sufiks_pythona};
+use jarvo_fundament::wspolne::NAZYWO_ETAPY;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
@@ -116,15 +117,6 @@ const NOWA_FRAZA: &[&str] = &[
 
 const NAZYWO_SPOCZYNEK: f64 = 4.0;
 const NAZYWO_GLEBIA: usize = 3;
-const NAZYWO_ETAPY: [&str; 7] = [
-    "stabilizacja",
-    "ciecie",
-    "kolor",
-    "kadr",
-    "glosnosc",
-    "napisy",
-    "kontrola",
-];
 const VIDEO_EXT_BEZ_KROPKI: [&str; 5] = ["mp4", "webm", "mov", "mkv", "m4v"];
 
 const ZAMEK_ORZECZEN: &str = "wiedza-orzeczenia.zamek";

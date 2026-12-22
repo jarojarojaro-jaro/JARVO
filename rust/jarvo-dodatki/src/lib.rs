@@ -6,6 +6,7 @@
 
 mod swiat;
 
+use jarvo_fundament::wspolne::katalog_kodu;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::OsStr;
 use std::io::{self, Write};
@@ -48,31 +49,6 @@ fn blad_z_blad_i(blad: BladI) -> Blad {
             format!("Command '{}' timed out after {czas} seconds", argv.join(" ")),
         ),
     }
-}
-
-/// Katalog kodu Jarva, z którego działa ta binarka (jak `instalator.APP` w oryginale).
-fn katalog_kodu() -> PathBuf {
-    let argv0 = std::env::args_os().next().unwrap_or_default();
-    let z_argv = if Path::new(&argv0).components().count() > 1 {
-        Some(argv0)
-    } else {
-        system::ktory(&argv0, None)
-    };
-    let program = z_argv
-        .and_then(|p| system::abspath(&p).ok())
-        .or_else(|| std::env::current_exe().ok())
-        .unwrap_or_default();
-    let ma_kod =
-        |k: &Path| k.join("jarvo").join("start.py").is_file() || k.join("vendor").join("natywne.lock.json").is_file();
-    if let Some(k) = program.ancestors().skip(1).find(|k| ma_kod(k)) {
-        return k.to_path_buf();
-    }
-    if let Ok(cwd) = std::env::current_dir()
-        && let Some(k) = cwd.ancestors().find(|k| ma_kod(k))
-    {
-        return k.to_path_buf();
-    }
-    program.parent().map(Path::to_path_buf).unwrap_or_default()
 }
 
 #[derive(Debug)]

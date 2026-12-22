@@ -4,6 +4,7 @@
 //! dziesiętnym, spacjami i „--”, CSV z tytułowymi wierszami Google Ads, grupowanie i wskaźniki.
 
 use crate::profiles_check_media::PREFIX_UZYCIE;
+use jarvo_fundament::wspolne::dlugosc;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -613,10 +614,6 @@ const OPT_PARTY: [&str; 5] = [
     "[--json]",
 ];
 const POZ_PARTY: [&str; 1] = ["plik"];
-
-fn dlugosc(s: &str) -> usize {
-    s.chars().count()
-}
 
 fn linie_usage(partie: &[&str], wciecie: usize, prefiks: Option<&str>, szerokosc: usize) -> Vec<String> {
     let mut linie = Vec::new();

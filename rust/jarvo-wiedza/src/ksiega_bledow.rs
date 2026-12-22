@@ -7,6 +7,11 @@
 //! i wzorce sygnatur z `jarvo_skarbiec::lint`, a pliki i zamki z `jarvo-skarbiec`. Wejście modułu: [`wywolaj`]
 //! (operacje `wpisy`, `tekst_wyniku`, `kandydaci`, `dopasuj`, `policz`, `dopisek`, `stale`).
 
+pub use jarvo_fundament::wspolne::{
+    BladPolicz, BlokadaPolicz, CZYTAJACE, Wpis, WpisCache, ZmianaWpisow, dopasuj, kandydaci, narzedzie_pasuje,
+    pierwszy_raz, stempel, wpisy_ze_zmiana,
+};
+use jarvo_fundament::wspolne::{NOWY_BLAD, czas_mtime_ns, int_z_json, napisy_json, plik_tymczasowy, przytnij_tekst};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -45,134 +50,8 @@ pub const PLIK_ZAMKA: &str = "bledy-licznik.lock";
 pub const WLASNE: &str = "wiedza_";
 /// Nagłówek dopisku pod wynikiem narzędzia.
 pub const NAGLOWEK: &str = "\n\n[księga błędów] ";
-/// Narzędzia, które oddają cudzy tekst: sygnatura w ich wyniku to treść, a nie stan narzędzia.
-pub const CZYTAJACE: [&str; 15] = [
-    "read_file",
-    "search_files",
-    "terminal",
-    "execute_code",
-    "process",
-    "skill_view",
-    "skills_list",
-    "skill_manage",
-    "session_search",
-    "memory",
-    "todo",
-    "write_file",
-    "patch",
-    "delegate_task",
-    "clarify",
-];
-
-const NOWY_BLAD: &str = "Tego błędu nie ma w księdze błędów (`bledy/`). Gdy go rozwiążesz, a może wrócić (nie \
-                         literówka ani zły argument), zapisz go: wiedza_zapisz z typ=blad, sygnatury = dosłowny \
-                         fragment tego komunikatu, treść w akapitach „Objaw: …”, „Przyczyna: …”, „Jak poprawnie: …”.";
-
 /// Odpowiednik `_stempel`: posortowane `(nazwa, mtime_ns, rozmiar)` plików `.md` w katalogu.
 pub type Stempel = Vec<(String, i64, i64)>;
-
-/// Wpis pamięci procesu: czas sprawdzenia, stempel katalogu i lista notatek.
-#[derive(Debug, Clone)]
-pub struct WpisCache<W> {
-    /// Czas ostatniego sprawdzenia (`time.monotonic()`).
-    pub spr: f64,
-    /// Stempel katalogu `bledy/` w chwili wczytania.
-    pub stempel: Stempel,
-    /// Notatki zwrócone przez `lib.wpisy_ksiegi`.
-    pub wpisy: W,
-}
-
-fn czas_mtime_ns(meta: &fs::Metadata) -> Option<i64> {
-    let zmodyfikowany = meta.modified().ok()?;
-    match zmodyfikowany.duration_since(UNIX_EPOCH) {
-        Ok(czas) => i64::try_from(czas.as_nanos()).ok(),
-        Err(blad) => i64::try_from(blad.duration().as_nanos()).ok().map(|ns| -ns),
-    }
-}
-
-/// `_stempel(katalog)`: posortowane `(nazwa, st_mtime_ns, st_size)` plików `.md`; błąd odczytu to pusta lista.
-pub fn stempel(katalog: &Path) -> Stempel {
-    let Ok(wpisy) = fs::read_dir(katalog) else {
-        return Vec::new();
-    };
-    let mut wynik = Vec::new();
-    for wpis in wpisy {
-        let Ok(wpis) = wpis else {
-            return Vec::new();
-        };
-        let nazwa = wpis.file_name().to_string_lossy().into_owned();
-        if !nazwa.ends_with(".md") {
-            continue;
-        }
-        let Ok(meta) = fs::metadata(wpis.path()) else {
-            return Vec::new();
-        };
-        let Some(mtime) = czas_mtime_ns(&meta) else {
-            return Vec::new();
-        };
-        let rozmiar = i64::try_from(meta.len()).unwrap_or(i64::MAX);
-        wynik.push((nazwa, mtime, rozmiar));
-    }
-    wynik.sort();
-    wynik
-}
-
-/// Co zrobił `wpisy_ze_zmiana`: nic (pamięć wystarczyła), tylko czas (ten sam stempel) albo przeładowanie.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ZmianaWpisow {
-    /// Wynik z pamięci, wpis bez zmian.
-    Brak,
-    /// Ten sam stempel, wpis dostał nowy czas sprawdzenia.
-    Stempel,
-    /// Nowy stempel, wpis podmieniony na nowy.
-    Przeladowano,
-}
-
-/// `wpisy`: notatki księgi z pamięci procesu i informacja, czy wpis pamięci się zmienił.
-pub fn wpisy_ze_zmiana<W: Clone, E: From<Blad>>(
-    cache: Option<WpisCache<W>>,
-    teraz: f64,
-    kontrola_s: f64,
-    policz_stempel: impl FnOnce() -> Result<Stempel, E>,
-    zaladuj: impl FnOnce(bool) -> Result<W, E>,
-) -> Result<(W, WpisCache<W>, ZmianaWpisow), E> {
-    if let Some(k) = cache.as_ref()
-        && teraz - k.spr < kontrola_s
-    {
-        return Ok((k.wpisy.clone(), k.clone(), ZmianaWpisow::Brak));
-    }
-    let stempel = policz_stempel()?;
-    if let Some(mut k) = cache
-        && k.stempel == stempel
-    {
-        k.spr = teraz;
-        return Ok((k.wpisy.clone(), k, ZmianaWpisow::Stempel));
-    }
-    let lista = zaladuj(!stempel.is_empty())?;
-    let cache = WpisCache {
-        spr: teraz,
-        stempel,
-        wpisy: lista.clone(),
-    };
-    Ok((lista, cache, ZmianaWpisow::Przeladowano))
-}
-
-fn napisy_json(dane: &Value, out: &mut Vec<String>, glebokosc: usize) {
-    match dane {
-        Value::String(napis) => out.push(napis.clone()),
-        Value::Object(mapa) if glebokosc < 8 => {
-            for wartosc in mapa.values() {
-                napisy_json(wartosc, out, glebokosc + 1);
-            }
-        }
-        Value::Array(lista) if glebokosc < 8 => {
-            for wartosc in lista {
-                napisy_json(wartosc, out, glebokosc + 1);
-            }
-        }
-        _ => {}
-    }
-}
 
 /// `json.loads` Pythona dla wyniku narzędzia: NaN, Infinity, wielkie liczby, `-0` i samotne surrogaty UTF-16
 /// (zamieniane na unikalne znaki z zakresu prywatnego, żeby nie kolidowały z prawdziwym tekstem) nie mogą
@@ -327,23 +206,6 @@ fn loads_json_pythona(s: &str) -> Option<Value> {
     serde_json::from_str::<Value>(&tekst).ok()
 }
 
-/// Przycina tekst do początku i końca, jak `t[:MAX_SKAN] + "\n" + t[-KONIEC_SKAN:]` w Pythonie.
-fn przytnij_tekst(t: &str, max_skan: usize, koniec_skan: usize) -> String {
-    let dlugosc = t.chars().count();
-    if dlugosc <= max_skan + koniec_skan {
-        return t.to_owned();
-    }
-    let poczatek: String = t.chars().take(max_skan).collect();
-    let koniec: String = if koniec_skan == 0 {
-        t.to_owned()
-    } else {
-        let mut znaki: Vec<char> = t.chars().rev().take(koniec_skan).collect();
-        znaki.reverse();
-        znaki.into_iter().collect()
-    };
-    format!("{poczatek}\n{koniec}")
-}
-
 /// `tekst_wyniku`: wynik JSON rozpakowany (same napisy, bez ucieczek), długi przycięty do początku i końca.
 pub fn tekst_wyniku(result: &str) -> String {
     let mut t = result.to_owned();
@@ -356,83 +218,6 @@ pub fn tekst_wyniku(result: &str) -> String {
         t = napisy.join("\n");
     }
     przytnij_tekst(&t, MAX_SKAN, KONIEC_SKAN)
-}
-
-/// `_narzedzie_pasuje`: równość albo wzór z końcowym `*` (przedrostek).
-pub fn narzedzie_pasuje(wzory: &[String], narzedzie: &str) -> bool {
-    wzory
-        .iter()
-        .any(|w| narzedzie == w || w.strip_suffix('*').is_some_and(|p| narzedzie.starts_with(p)))
-}
-
-/// Notatka księgi widziana z rdzenia: dostęp do pól i dopasowanie wzorców (`fancy-regex::Regex::is_match`).
-pub trait Wpis: Clone {
-    /// Błąd wywołania Pythona albo rdzenia.
-    type Blad;
-    /// Pole `narzedzia` (lista wzorów nazw narzędzi).
-    fn narzedzia(&self) -> Result<Vec<String>, Self::Blad>;
-    /// Czy któryś wzorzec notatki pasuje do znormalizowanego tekstu.
-    fn pasuje_tekst(&self, tekst: &str) -> Result<bool, Self::Blad>;
-    /// Pole `sciezka`.
-    fn sciezka(&self) -> Result<String, Self::Blad>;
-    /// Pole `tytul`.
-    fn tytul(&self) -> Result<String, Self::Blad>;
-    /// Pole `jak`.
-    fn jak(&self) -> Result<String, Self::Blad>;
-    /// Pole `wystapienia`.
-    fn wystapienia(&self) -> Result<i64, Self::Blad>;
-}
-
-/// `kandydaci`: notatki, które w ogóle patrzą w wynik tego narzędzia przy tym statusie.
-pub fn kandydaci<W: Wpis>(lista: &[W], narzedzie: &str, blad: bool) -> Result<Vec<W>, W::Blad> {
-    let mut wynik = Vec::new();
-    for w in lista {
-        let narzedzia = w.narzedzia()?;
-        let pasuje = if !narzedzia.is_empty() {
-            narzedzie_pasuje(&narzedzia, narzedzie)
-        } else {
-            blad || !CZYTAJACE.contains(&narzedzie)
-        };
-        if pasuje {
-            wynik.push(w.clone());
-        }
-    }
-    Ok(wynik)
-}
-
-/// `dopasuj`: notatki z listy, których sygnatura jest w tekście, najwyżej MAX_TRAFIEN.
-pub fn dopasuj<W: Wpis>(lista: &[W], tekst: &str) -> Result<Vec<W>, W::Blad> {
-    let mut wynik = Vec::new();
-    for w in lista {
-        if w.pasuje_tekst(tekst)? {
-            wynik.push(w.clone());
-            if wynik.len() == MAX_TRAFIEN {
-                break;
-            }
-        }
-    }
-    Ok(wynik)
-}
-
-/// `_pierwszy_raz`: czy klucz pada w tej sesji pierwszy raz; sesje w kolejności wejścia, najwyżej MAX_SESJI.
-pub fn pierwszy_raz(sesje: &mut VecDeque<(String, HashSet<String>)>, sesja: &str, klucz: &str) -> bool {
-    let indeks = sesje.iter().position(|(nazwa, _)| nazwa == sesja);
-    let zbior = match indeks {
-        Some(i) => &mut sesje[i].1,
-        None => {
-            if sesje.len() >= MAX_SESJI {
-                sesje.pop_front();
-            }
-            sesje.push_back((sesja.to_owned(), HashSet::new()));
-            &mut sesje.back_mut().expect("wstawiona sesja").1
-        }
-    };
-    if zbior.contains(klucz) {
-        false
-    } else {
-        zbior.insert(klucz.to_owned());
-        true
-    }
 }
 
 /// `_skroc`: białe znaki pojedynczo, przycięcie do `n` znaków z końcowym wielokropkiem.
@@ -454,21 +239,6 @@ pub fn skroc(s: &str, n: isize) -> String {
     }
     wynik.push('…');
     wynik
-}
-
-/// Błąd `zamien` w `policz`: `OSError` (log i wynik 0) albo inny błąd, który idzie dalej.
-#[derive(Debug)]
-pub enum BladPolicz<E> {
-    /// `OSError` z komunikatem `str(e)`.
-    Oserror(String),
-    /// Inny wyjątek (np. `ValueError` z podmienionego `zamien`).
-    Inny(E),
-}
-
-/// Blokada `with zamek(...)`: `wyjdz` woła `__exit__` i mówi, czy wyjątek został wyciszony.
-pub trait BlokadaPolicz<E> {
-    /// Kończy blok `with`; `blad` to wyjątek z bloku, jeśli był.
-    fn wyjdz(&mut self, blad: Option<&E>) -> Result<bool, E>;
 }
 
 /// Operacje zewnętrzne `policz`: licznik z `lib`, czas lokalny, zamek, `zamien` i log.
@@ -515,32 +285,6 @@ pub trait SrodowiskoPolicz {
     fn log_licznik_blad(&mut self, tekst: &str) -> Result<(), Self::Blad> {
         self.log_debug(&format!("jarvo-wiedza: licznik księgi błędów: {tekst}"))
     }
-}
-
-fn int_z_json(v: &Value) -> Option<i64> {
-    match v {
-        Value::Bool(b) => Some(if *b { 1 } else { 0 }),
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                Some(i)
-            } else if let Some(u) = n.as_u64() {
-                i64::try_from(u).ok()
-            } else {
-                let f = n.as_f64()?;
-                if f.is_finite() { Some(f.trunc() as i64) } else { None }
-            }
-        }
-        Value::String(s) => parsuj::<i64>(s),
-        _ => None,
-    }
-}
-
-fn plik_tymczasowy(plik: &Path, pid: &str) -> Result<PathBuf, Blad> {
-    let Some(nazwa) = plik.file_name() else {
-        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "ścieżka bez nazwy pliku"));
-    };
-    let nowa = format!("{}.{pid}.tmp", nazwa.to_string_lossy());
-    Ok(plik.with_file_name(nowa))
 }
 
 fn policz_licznik<S: SrodowiskoPolicz>(

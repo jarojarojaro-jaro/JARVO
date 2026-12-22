@@ -4,6 +4,7 @@
 //! (`aplikacja.py`, `mobile_lib.py`, `urzadzenie.py`) idą przez trait `Zaleznosci` i `Urzadzenie`;
 //! wiązanie PyO3 woła prawdziwe moduły sąsiadów.
 
+use jarvo_fundament::wspolne::pobierz;
 use std::collections::BTreeSet;
 use std::fs;
 use std::io;
@@ -138,17 +139,6 @@ static PREFIKS_WEB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"src="(/[^"/
 
 fn blad_pakiet(tekst: impl Into<String>) -> Blad {
     Blad::komunikat(Rodzaj::Pakiet, tekst)
-}
-
-/// `x.get(klucz)` dla słownika z JSON; inny typ to `AttributeError`.
-fn pobierz<'a>(v: &'a Value, klucz: &str) -> Result<Option<&'a Value>, Blad> {
-    match v {
-        Value::Object(mapa) => Ok(mapa.get(klucz)),
-        inne => Err(Blad::komunikat(
-            Rodzaj::BrakAtrybutu,
-            format!("'{}' object has no attribute 'get'", typ_pythona(inne)),
-        )),
-    }
 }
 
 /// `x.get(klucz, domyslna)` dla słownika z JSON.

@@ -2,6 +2,7 @@
 //! `lines_from_words` (zasady Netflix), duble, plan cięcia i krawędzie słów.
 
 use crate::media::{NAPIS_CPS, NAPIS_MAX, NAPIS_MIN, NAPIS_PAUZA, NAPIS_WEJSCIE, NAPIS_WYJSCIE};
+use jarvo_fundament::wspolne::zgodny_poczatek;
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
@@ -282,29 +283,6 @@ fn frazy(words: &[SlowoMowy]) -> Vec<Vec<usize>> {
         }
     }
     out
-}
-
-fn zgodny_poczatek(a: &[String], b: &[String]) -> usize {
-    if a.is_empty() || b.is_empty() || a[0] != b[0] {
-        return 0;
-    }
-    let mut m = 0usize;
-    while m < a.len().min(b.len()) && a[m] == b[m] {
-        m += 1;
-    }
-    let mut best = m;
-    for (da, db) in [(0usize, 1usize), (1, 0)] {
-        let i = m + da;
-        let j = m + db;
-        let mut n = 0usize;
-        while i + n < a.len() && j + n < b.len() && a[i + n] == b[j + n] {
-            n += 1;
-        }
-        if n > 0 {
-            best = best.max(m + n);
-        }
-    }
-    best
 }
 
 fn tresc(f: &[usize], words: &[SlowoMowy]) -> Vec<usize> {

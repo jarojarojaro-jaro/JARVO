@@ -4,6 +4,7 @@
 //! raport Markdown i potwierdzenia. Zależności z profilu (mobile_lib, audyt_mobilny) wołane są bezpośrednio
 //! z rdzenia; zgodnosc, odrzucenie, pakiet i czas bieżący przychodzą przez wiązanie PyO3.
 
+use jarvo_fundament::wspolne::pole;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashSet};
 use std::ffi::OsStr;
@@ -608,10 +609,6 @@ static AI_WZORCE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?i){W
 
 pub fn prawda(v: &Value) -> bool {
     json::prawdziwa(v)
-}
-
-fn pole<'a>(v: &'a Value, klucz: &str) -> Option<&'a Value> {
-    v.as_object().and_then(|m| m.get(klucz))
 }
 
 fn pole_tekst<'a>(v: &'a Value, klucz: &str) -> Option<&'a str> {

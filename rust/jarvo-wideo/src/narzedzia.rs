@@ -1,6 +1,7 @@
 //! Natywne wejście skryptu `narzedzia.py` (profil `jarvo-wideo`): wspólne narzędzia „wideo z kodu” —
 //! sprawdzanie, instalacja, środowisko i kroje. Bez Pythona i PyO3.
 
+use jarvo_fundament::wspolne::zrealizuj;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
@@ -394,13 +395,6 @@ fn blad_wywolania(cmd: &[String], kod: i32) -> BladSkryptu {
         format!("Command '[{lista_arg}]' returned non-zero exit status {kod}.")
     };
     traceback("subprocess.CalledProcessError", tekst)
-}
-
-fn zrealizuj(p: &Path) -> PathBuf {
-    match system::realpath(p.as_os_str()) {
-        Ok(real) => system::pathlib(real.as_os_str()),
-        Err(_) => system::pathlib(p.as_os_str()),
-    }
 }
 
 /// Katalog skryptów profilu `jarvo-wideo` (odpowiednik `Path(__file__).resolve().parent`).

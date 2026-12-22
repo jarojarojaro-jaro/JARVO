@@ -6,6 +6,7 @@
 //! skrzyni `jarvo_skarbiec` (graf przez `crate::panel`). Model jest wołany wyłącznie przez
 //! przekazany styk `hermes("model", [system, user, max_tokens])` na wątku wołającego.
 
+pub(crate) use jarvo_fundament::wspolne::{poczatek_niedomknietego_napisu, str_or_empty};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -34,13 +35,6 @@ use crate::kompilacja::SYSTEM_KLUCZE;
 
 fn wartosc_str(v: Option<&Value>) -> String {
     v.map(tekst_pythona).unwrap_or_default()
-}
-
-pub(crate) fn str_or_empty(v: Option<&Value>) -> String {
-    match v {
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => String::new(),
-    }
 }
 
 fn lista_napisow(v: Option<&Value>) -> Vec<String> {
@@ -177,31 +171,6 @@ fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
         bajt -= 1;
     }
     tekst[..bajt].chars().count()
-}
-
-pub(crate) fn poczatek_niedomknietego_napisu(tekst: &str) -> usize {
-    let mut w_napisie = false;
-    let mut start = 0;
-    let mut ucieczka = false;
-    for (i, c) in tekst.chars().enumerate() {
-        if w_napisie {
-            if ucieczka {
-                ucieczka = false;
-            } else if c == '\\' {
-                ucieczka = true;
-            } else if c == '"' {
-                w_napisie = false;
-            }
-        } else if c == '"' {
-            w_napisie = true;
-            start = i;
-        }
-    }
-    if w_napisie {
-        start
-    } else {
-        tekst.chars().count().saturating_sub(1)
-    }
 }
 
 fn blad_json_pythona(e: serde_json::Error, tekst: &str) -> Blad {

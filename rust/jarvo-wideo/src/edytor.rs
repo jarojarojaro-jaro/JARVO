@@ -6,6 +6,7 @@
 //! PyO3 tłumaczy wartości, ścieżki, wyjątki i monkeypatch, a `hq/plugin/edytor.py` re-eksportuje nazwy.
 
 pub use crate::kolor_math::KOLOR_LUT_N;
+pub use jarvo_fundament::wspolne::{GLOSY, NAZYWO_ETAPY, PRZEJSCIA, kamera_krzywa, zgodny_poczatek};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::fmt::Write as _;
@@ -158,24 +159,6 @@ pub const EFEKT_KOLEJNOSC: [&str; 2] = ["za-przod", "przod-za"];
 pub const EFEKT_PREDKOSC: (f64, f64, f64) = (5.0, 40.0, 180.0);
 pub const EFEKT_NACHYLENIE: (f64, f64) = (40.0, 14.0);
 pub const EFEKT_SLEDZ: usize = 40;
-pub const PRZEJSCIA: [&str; 16] = [
-    "fade",
-    "fadeblack",
-    "fadewhite",
-    "blur",
-    "zoomin",
-    "pixelize",
-    "slideleft",
-    "slideright",
-    "slideup",
-    "slidedown",
-    "coverleft",
-    "coverright",
-    "wipeleft",
-    "wiperight",
-    "smoothleft",
-    "circleopen",
-];
 pub const PRZEJSCIE_D: f64 = 0.5;
 pub const ROZMYCIE_PRZEJSCIA: f64 = 40.0;
 
@@ -310,16 +293,6 @@ pub const SDR_KONIEC: &str = "format=yuv420p";
 pub const ZNACZNIK_EKSPORTU: &str = "eksport.json";
 pub const DZWIEKI_DIR: &str = "dzwieki";
 pub const LEKTOR_DIR: &str = "lektor";
-pub const GLOSY: [&str; 8] = [
-    "pl-PL-Matcha-Meski",
-    "pl-PL-Matcha-Damski",
-    "pl-PL-MarekNeural",
-    "pl-PL-ZofiaNeural",
-    "en-US-AndrewMultilingualNeural",
-    "en-US-AvaMultilingualNeural",
-    "de-DE-SeraphinaMultilingualNeural",
-    "en-US-Paradee",
-];
 pub const GLOSY_LOKALNE: [&str; 3] = ["pl-PL-Matcha-Meski", "pl-PL-Matcha-Damski", "en-US-Paradee"];
 pub const LEKTOR_MAX: usize = 3000;
 
@@ -353,16 +326,6 @@ pub const CISZA_ZOSTAJE: f64 = 1.5;
 
 pub const NAZYWO_SPOCZYNEK: f64 = 4.0;
 pub const NAZYWO_GLEBIA: usize = 3;
-pub const NAZYWO_ETAPY: [&str; 7] = [
-    "stabilizacja",
-    "ciecie",
-    "kolor",
-    "kadr",
-    "glosnosc",
-    "napisy",
-    "kontrola",
-];
-
 pub const POWTORZENIA_WZOR: &str = r"^(.*?)(?: \(×(\d+)\))?$";
 pub const ROBOCZE_WZOR: &str =
     r"^(qa|arkusz|klatk[ai]|kandydaci|porownanie|galeria|wzor)\b|[-_](qa|arkusz|telefon|pasek)\b";
@@ -3506,16 +3469,6 @@ pub fn kamera_ruchy(typo: &Dane) -> Vec<(Dane, Dane)> {
         stan.set("wcisnieta", Dane::Bool(nowa));
     }
     out
-}
-
-/// `kamera_krzywa(krzywa, p)`.
-pub fn kamera_krzywa(krzywa: &str, p: f64) -> f64 {
-    let p = p.clamp(0.0, 1.0);
-    if krzywa == "uderzenie" {
-        1.0 - (1.0 - p).powi(3)
-    } else {
-        p * p * (3.0 - 2.0 * p)
-    }
 }
 
 /// `kamera_stan(odc, t)`.
@@ -8211,30 +8164,6 @@ fn slowo_tekst_bezpieczne(words: &[Dane], k: i64) -> String {
     } else {
         String::new()
     }
-}
-
-/// `zgodny_poczatek(a, b)`.
-pub fn zgodny_poczatek(a: &[String], b: &[String]) -> usize {
-    if a.is_empty() || b.is_empty() || a[0] != b[0] {
-        return 0;
-    }
-    let mut m = 0usize;
-    while m < a.len().min(b.len()) && a[m] == b[m] {
-        m += 1;
-    }
-    let mut best = m;
-    for (da, db) in [(0usize, 1usize), (1, 0)] {
-        let i = m + da;
-        let j = m + db;
-        let mut n = 0usize;
-        while i + n < a.len() && j + n < b.len() && a[i + n] == b[j + n] {
-            n += 1;
-        }
-        if n > 0 {
-            best = best.max(m + n);
-        }
-    }
-    best
 }
 
 /// `duble(words)`.

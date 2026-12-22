@@ -3,6 +3,7 @@
 //! CLI (argparse 3.13) jest tutaj; cała logika instalacji jest w `jarvo_install_fleet::wykonaj`.
 //! Moduł wypisuje identyczny stdout, stderr i kod wyjścia jak `scripts/install_fleet.py`.
 
+pub(crate) use jarvo_fundament::wspolne::{zrealizuj};
 use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -167,13 +168,6 @@ pub(crate) fn env_procesu() -> Vec<(String, String)> {
             )
         })
         .collect()
-}
-
-pub(crate) fn zrealizuj(p: &Path) -> PathBuf {
-    match system::realpath(p.as_os_str()) {
-        Ok(real) => system::pathlib(real.as_os_str()),
-        Err(_) => system::pathlib(p.as_os_str()),
-    }
 }
 
 /// Katalog kodu Jarva (odpowiednik `SKRYPTY.parent` z `scripts/install_fleet.py`): `JARVO_REPO`, obok binarki

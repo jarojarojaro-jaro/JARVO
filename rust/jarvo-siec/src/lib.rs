@@ -3,6 +3,7 @@
 //! Logika ustawień, kluczy, Tailscale i poleceń jest w `jarvo_logika_instalacji::panel_siec`; ta skrzynia dostarcza
 //! wykonanie cech `Http`, `Procesy` i `Operacje` na systemie, plikach i środowisku procesu.
 
+use jarvo_fundament::wspolne::teraz_epoch;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs;
@@ -26,13 +27,6 @@ const NAJWIECEJ_KLUCZY: usize = 5;
 struct Adapter<'a> {
     u: &'a Uklad,
     env: &'a HashMap<String, String>,
-}
-
-fn teraz_epoch() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
 }
 
 /// `_json(p)` z `hq/plugin/siec.py`: słownik z pliku albo `{}` (brak pliku, zły JSON, wartość nie-słownik).

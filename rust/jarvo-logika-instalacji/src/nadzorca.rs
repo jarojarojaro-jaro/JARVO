@@ -7,6 +7,7 @@
 //! wywołania zwrotne Usluga), wchodzą przez interfejsy zwrotne w tym module; wiązanie PyO3 daje ich prawdziwe
 //! implementacje.
 
+use jarvo_fundament::wspolne::Akcja;
 use std::any::Any;
 use std::collections::{HashMap, VecDeque};
 use std::fs::{self, OpenOptions};
@@ -5275,15 +5276,6 @@ pub trait GlowneZaleznosci: Send + Sync {
 const PROGRAM: &str = "jarvo serwis";
 const OPIS: &str = "Nadzorca procesów Jarva: brama i panel Hermesa, włączony Komputer Jarva, restart po awarii, logi i stan dla `jarvo status`.";
 const UZYCIE_CZESCI: [&str; 5] = ["[-h]", "[--status |", "--restart USLUGA |", "--stop |", "--wznow]"];
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Akcja {
-    Serwis,
-    Status,
-    Restart(String),
-    Stop,
-    Wznow,
-}
 
 enum WynikParsowania {
     Akcja(Akcja),

@@ -1,5 +1,6 @@
 //! Wspólne narzędzia konwertera: procesy, programy, katalogi tymczasowe, ścieżki, soffice, Chromium.
 
+pub use jarvo_fundament::wspolne::{WynikProcesu};
 pub use crate::transkrybuj::{wypisz_stderr, wypisz_stdout};
 use std::ffi::OsStr;
 use std::fs;
@@ -76,13 +77,6 @@ pub fn argv(cmd: Vec<String>) -> Vec<String> {
 pub enum BladProcesu {
     Timeout,
     Uruchomienie(io::Error),
-}
-
-#[derive(Debug)]
-pub struct WynikProcesu {
-    pub returncode: i32,
-    pub stdout: String,
-    pub stderr: String,
 }
 
 pub fn proc(

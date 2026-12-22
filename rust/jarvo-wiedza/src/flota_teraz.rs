@@ -9,6 +9,7 @@
 //! wiersze, filtruje klucze własne, interpretuje `zasoby` i składa tekst. Plik `telefon-zadania.json` czyta Rust.
 
 use crate::metody_pm::{obiekt, zly_typ};
+use jarvo_fundament::wspolne::{czas_epoch, pole_t, tekst_json, twoje};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -206,20 +207,6 @@ fn float_sql(v: &WartoscSql) -> Result<f64, Blad> {
             Rodzaj::ZlyTyp,
             "float() argument must be a string or a real number, not 'NoneType'",
         )),
-    }
-}
-
-fn tekst_json(v: Option<&Value>) -> String {
-    match v {
-        Some(w) if prawdziwa(w) => tekst_pythona(w),
-        _ => String::new(),
-    }
-}
-
-fn pole_t(v: Option<&Value>) -> Result<f64, Blad> {
-    match v {
-        Some(w) if prawdziwa(w) => float_json(w),
-        _ => Ok(0.0),
     }
 }
 
@@ -505,14 +492,6 @@ fn prefiks_klucza(v: &WartoscSql) -> String {
     tekst.split(':').next().unwrap_or("").to_string()
 }
 
-fn twoje(prefiks: &str) -> &'static str {
-    match prefiks {
-        "sesja" => "twoja inna rozmowa",
-        "karta" => "twoja karta",
-        _ => "twoje inne zadanie",
-    }
-}
-
 /// `blok(baza, telefony, profil, wlasne, teraz)` z Pythona: tekst bloku albo pusty napis.
 pub fn blok(
     baza: &Path,
@@ -604,13 +583,6 @@ pub fn blok(
         wynik.push_str(linia);
     }
     Ok(wynik)
-}
-
-fn czas_epoch() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
 }
 
 fn brak_argumentu(klucz: &str) -> Blad {

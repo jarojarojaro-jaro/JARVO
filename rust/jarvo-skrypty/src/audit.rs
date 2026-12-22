@@ -5,6 +5,7 @@
 //! zależne (`seo_check`, `security_check`) wołamy tą samą binarką (`std::env::current_exe` + `skrypt NAZWA`),
 //! bez Pythona. Wypisujemy te same teksty na stdout i stderr oraz zwracamy kod wyjścia jak `sys.exit(main())`.
 
+pub(crate) use jarvo_fundament::wspolne::{jako_posix};
 use crate::sources::{wypisz_stderr, wypisz_stdout};
 use crate::wydanie::{wypisz_blad};
 use std::ffi::OsStr;
@@ -31,16 +32,6 @@ const BRAK_CHROME: &str = "Brak Google Chrome: zainstaluj go ze strony https://w
 
 /// `utf8()` z oryginału: w Ruście strumienie są zawsze UTF-8.
 pub(crate) fn utf8() {}
-
-/// `Path.as_posix()`: ścieżka z ukośnikami `/` także na Windows.
-pub(crate) fn jako_posix(p: &Path) -> String {
-    let tekst = tekst_sciezki(p);
-    if cfg!(windows) {
-        tekst.replace('\\', "/")
-    } else {
-        tekst
-    }
-}
 
 /// Katalog `profiles/jarvo-web/scripts` (HERE skryptu): `JARVO_REPO`, obok programu albo w katalogu bieżącym.
 pub(crate) fn katalog_skryptow_web() -> PathBuf {

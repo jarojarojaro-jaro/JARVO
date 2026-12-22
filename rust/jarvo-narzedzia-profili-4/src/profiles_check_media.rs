@@ -4,6 +4,8 @@
 //! plików mediów przez ffprobe względem tabeli SPECS. Wiązanie: `rust/jarvo-py/src/profiles_check_media.rs`.
 
 use crate::profiles_lowca_lib::parsuj_json;
+pub use jarvo_fundament::wspolne::WynikMain;
+use jarvo_fundament::wspolne::{dlugosc, str_float, wyglada_na_liczbe_ujemna};
 use std::fmt;
 use std::fs;
 use std::io;
@@ -110,17 +112,6 @@ impl BladMediow {
     fn przerywa(&self) -> bool {
         matches!(self, BladMediow::Przerwanie(_) | BladMediow::Python)
     }
-}
-
-/// Wynik `main`: wydruk z kodem wyjścia, pomoc CLI albo błąd argumentów (jak `SystemExit` w argparse).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WynikMain {
-    /// Tekst na stdout i kod wyjścia 0 albo 1.
-    Wynik { tekst: String, kod: i32 },
-    /// Pomoc na stdout i `SystemExit(0)`.
-    Pomoc(String),
-    /// Błąd argumentów na stderr i `SystemExit(2)`.
-    BladArgumentow(String),
 }
 
 /// Rozszerzenie ścieżki małymi literami, jak `Path.suffix.lower()` (prowadzące kropki należą do nazwy).
@@ -514,33 +505,8 @@ pub fn probe_z_przerwaniem(path: &Path, przerwanie: &mut dyn FnMut() -> io::Resu
     info_z_ffprobe(&path, &stdout)
 }
 
-fn wyglada_na_liczbe_ujemna(s: &str) -> bool {
-    let Some(reszta) = s.strip_prefix('-') else {
-        return false;
-    };
-    if reszta.is_empty() {
-        return false;
-    }
-    let mut ma_cyfre = false;
-    let mut kropka = false;
-    for z in reszta.chars() {
-        if z.is_ascii_digit() {
-            ma_cyfre = true;
-        } else if z == '.' && !kropka {
-            kropka = true;
-        } else {
-            return false;
-        }
-    }
-    ma_cyfre
-}
-
 fn wyglada_na_opcje(s: &str) -> bool {
     s.starts_with('-') && s.len() > 1 && !wyglada_na_liczbe_ujemna(s)
-}
-
-fn dlugosc(s: &str) -> usize {
-    s.chars().count()
 }
 
 fn linie_uzycia(partie: &[&str], wciecie: usize, prefiks: Option<&str>, szerokosc: usize) -> Vec<String> {
@@ -718,18 +684,6 @@ fn wartosc_opcji(
     }
     *i += 1;
     Ok(nastepny.clone())
-}
-
-fn str_float(x: f64) -> String {
-    if x.is_nan() {
-        "nan".to_owned()
-    } else if x == f64::INFINITY {
-        "inf".to_owned()
-    } else if x == f64::NEG_INFINITY {
-        "-inf".to_owned()
-    } else {
-        repr_float(x)
-    }
 }
 
 fn parsuj_argumenty(argv: &[String], prog: &str) -> Result<Opcje, WynikMain> {

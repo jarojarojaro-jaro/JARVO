@@ -3,6 +3,7 @@
 //! 4744-4865 oraz potrzebne stałe.
 
 pub use crate::powloka::{MAX_POLECENIA, NAZWA, TELEFON};
+use jarvo_fundament::wspolne::pierwsze_znaki;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::sync::LazyLock;
@@ -133,13 +134,6 @@ fn tekst_pola_mapy(mapa: &Map<String, Value>, pole: &str) -> String {
     match mapa.get(pole) {
         Some(v) if prawdziwa(v) => tekst_pythona(v),
         _ => String::new(),
-    }
-}
-
-fn pierwsze_znaki(s: &str, n: usize) -> &str {
-    match s.char_indices().nth(n) {
-        Some((i, _)) => &s[..i],
-        None => s,
     }
 }
 

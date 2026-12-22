@@ -6,6 +6,7 @@
 //! tej warstwy (konfiguracja wpisu, wiersze rejestru, linki od właściciela, blok przypomnienia, dziennik, pomiar,
 //! tożsamość, graf, ranking zewnętrzny i RRF) jest tutaj, bez zależności od Pythona.
 
+use jarvo_fundament::wspolne::{cywil_z_dni, czas_epoch_f64, dlugosc, element};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -203,27 +204,6 @@ fn pobierz_lub<'a>(v: &'a Value, klucz: &str, domyslna: &'a Value) -> Result<&'a
     }
 }
 
-/// `v[klucz]` na wartości JSON.
-fn element<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, Blad> {
-    match v {
-        Value::Object(mapa) => mapa
-            .get(klucz)
-            .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, klucz)),
-        Value::Array(_) => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            "list indices must be integers or slices, not str",
-        )),
-        Value::String(_) => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            "string indices must be integers, not 'str'",
-        )),
-        inne => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("'{}' object is not subscriptable", typ_pythona(inne)),
-        )),
-    }
-}
-
 /// `str(v or "")`: pusta wartość dla fałszywych, inaczej `str(v)`.
 fn str_or_empty(v: Option<&Value>) -> String {
     match v {
@@ -238,10 +218,6 @@ fn get_or_str(v: &Value, klucz: &str, domyslna: &str) -> Result<String, Blad> {
         Some(x) => Ok(tekst_pythona(x)),
         None => Ok(domyslna.to_owned()),
     }
-}
-
-fn dlugosc(s: &str) -> usize {
-    s.chars().count()
 }
 
 fn przycien(s: &str, n: usize) -> String {
@@ -327,20 +303,6 @@ struct CzasLokalny {
     godzina: u32,
     minuta: u32,
     sekunda: u32,
-}
-
-fn cywil_z_dni(dni: i64) -> (i32, u32, u32) {
-    let z = dni + 719_468;
-    let era = (if z >= 0 { z } else { z - 146_096 }).div_euclid(146_097);
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = y + i64::from(m <= 2);
-    (y as i32, m as u32, d as u32)
 }
 
 #[cfg(windows)]
@@ -491,13 +453,6 @@ fn format_data_godzina(c: &CzasLokalny) -> String {
 
 fn dzis_iso() -> String {
     format_data(&czas_lokalny())
-}
-
-fn czas_epoch_f64() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
 }
 
 fn czas_pliku_epoch(p: &Path) -> Result<i64, Blad> {

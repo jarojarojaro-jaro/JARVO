@@ -4,6 +4,7 @@
 //! zwrotny `Zaleznosci`, a czas, sieć, sqlite i strumienie przez `Otoczenie`/`Zaplecze` i `Zaleznosci`.
 
 pub use crate::odinstalowanie::Przerwanie;
+use jarvo_fundament::wspolne::wartosc_lub;
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
@@ -3161,13 +3162,6 @@ fn czy_oserror(e: &BladAkt) -> bool {
             })
             | BladAkt::Wywolanie(Wywolanie { oserror: true, .. })
     )
-}
-
-fn wartosc_lub(v: Option<&Value>, domyslna: &str) -> String {
-    match v {
-        Some(x) if prawdziwa(x) => tekst_pythona(x),
-        _ => domyslna.to_owned(),
-    }
 }
 
 fn env_float(env: &Map<String, Value>, nazwa: &str, domyslna: f64) -> Result<f64, BladAkt> {

@@ -7,6 +7,8 @@
 
 use crate::profiles_ios_ci::{linie_uzycia, usage};
 use crate::profiles_lowca_lib::parsuj_json;
+pub use jarvo_fundament::wspolne::Wypis;
+use jarvo_fundament::wspolne::{dopasuj_opcje, element, ogon, pobierz};
 use std::borrow::Cow;
 use std::fs;
 use std::io;
@@ -141,36 +143,6 @@ fn zapisz_tekst(p: &Path, tekst: &str) -> Result<(), Blad> {
     przenosne::zapisz_tekst(p, &tresc, tryb)
 }
 
-fn element<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, Blad> {
-    match v {
-        Value::Object(mapa) => mapa
-            .get(klucz)
-            .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, klucz)),
-        Value::Array(_) => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            "list indices must be integers or slices, not str",
-        )),
-        Value::String(_) => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            "string indices must be integers, not 'str'",
-        )),
-        inne => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("'{}' object is not subscriptable", typ_pythona(inne)),
-        )),
-    }
-}
-
-fn pobierz<'a>(v: &'a Value, klucz: &str) -> Result<Option<&'a Value>, Blad> {
-    match v {
-        Value::Object(mapa) => Ok(mapa.get(klucz)),
-        inne => Err(Blad::komunikat(
-            Rodzaj::BrakAtrybutu,
-            format!("'{}' object has no attribute 'get'", typ_pythona(inne)),
-        )),
-    }
-}
-
 fn lista(v: &Value) -> Result<&[Value], Blad> {
     match v {
         Value::Array(lista) => Ok(lista),
@@ -210,15 +182,6 @@ fn napis(v: &Value) -> Result<&str, Blad> {
             Rodzaj::ZlyTyp,
             format!("expected str instance, {} found", typ_pythona(inne)),
         )),
-    }
-}
-
-fn ogon(s: &str, max: usize) -> String {
-    let ile = s.chars().count();
-    if ile <= max {
-        s.to_owned()
-    } else {
-        s.chars().skip(ile - max).collect()
     }
 }
 
@@ -658,21 +621,6 @@ fn blad_polecenia(prog: &str, polecenie: &str, komunikat: &str) -> WynikSub {
     ))
 }
 
-fn dopasuj_opcje<'a>(nazwa: &'a str, opcje: &[&'a str]) -> Result<Option<&'a str>, Vec<&'a str>> {
-    if opcje.contains(&nazwa) {
-        return Ok(Some(nazwa));
-    }
-    if !nazwa.starts_with("--") {
-        return Ok(None);
-    }
-    let pasujace: Vec<&str> = opcje.iter().copied().filter(|o| o.starts_with(nazwa)).collect();
-    match pasujace.len() {
-        0 => Ok(None),
-        1 => Ok(Some(pasujace[0])),
-        _ => Err(pasujace),
-    }
-}
-
 fn czy_wartosc_opcji(token: &str) -> bool {
     if !token.starts_with('-') || token == "-" {
         return true;
@@ -1050,13 +998,6 @@ pub fn parsuj_argumenty(argv: &[String], prog: &str) -> WynikParsowania {
             blad_glowny(prog, &format!("unrecognized arguments: {}", extras.join(" ")))
         }
     }
-}
-
-/// Jedna linia wyjścia `main`: tekst i czy idzie na błąd standardowy.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Wypis {
-    pub tekst: String,
-    pub blad: bool,
 }
 
 /// Wynik `main`: kod z wyjściem, wyjście argparse (`SystemExit`) albo nieprzechwycony błąd z wyjściem.

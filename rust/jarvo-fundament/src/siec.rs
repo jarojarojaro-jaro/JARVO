@@ -1,3 +1,6 @@
+use crate::wspolne::{
+    UstawieniaProxy, dostawca_ring, host_z_adresu, podziel_host_port, proxy_bypass, proxy_z_listy, proxy_z_otoczenia,
+};
 use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
@@ -7,107 +10,6 @@ use std::time::Duration;
 use url::Url;
 
 use crate::{Blad, Rodzaj, system};
-
-/// Ustawienia pośrednika z otoczenia, jak `urllib.request.getproxies_environment`.
-#[derive(Debug, Default)]
-struct UstawieniaProxy {
-    http: Option<String>,
-    https: Option<String>,
-    all: Option<String>,
-    no: Option<String>,
-}
-
-fn proxy_z_listy(zmienne: impl Iterator<Item = (String, String)>, cgi: bool) -> UstawieniaProxy {
-    let mut wpisy: Vec<(String, String, bool)> = Vec::new();
-    for (nazwa, wartosc) in zmienne {
-        let dolna = nazwa.to_ascii_lowercase();
-        if dolna.len() > 5 && dolna.ends_with("_proxy") {
-            let klucz = dolna[..dolna.len() - 6].to_owned();
-            let mala = nazwa.ends_with("_proxy");
-            wpisy.push((wartosc, klucz, mala));
-        }
-    }
-    let mut mapa: HashMap<String, String> = HashMap::new();
-    for (wartosc, klucz, _) in &wpisy {
-        if !wartosc.is_empty() {
-            mapa.insert(klucz.clone(), wartosc.clone());
-        }
-    }
-    // CVE-2016-1000110: w CGI (REQUEST_METHOD) HTTP_PROXY może pochodzić z nagłówka Proxy klienta.
-    if cgi {
-        mapa.remove("http");
-    }
-    for (wartosc, klucz, mala) in &wpisy {
-        if *mala {
-            if wartosc.is_empty() {
-                mapa.remove(klucz);
-            } else {
-                mapa.insert(klucz.clone(), wartosc.clone());
-            }
-        }
-    }
-    let wez = |klucz: &str| mapa.get(klucz).cloned();
-    UstawieniaProxy {
-        http: wez("http"),
-        https: wez("https"),
-        all: wez("all"),
-        no: wez("no"),
-    }
-}
-
-fn proxy_z_otoczenia() -> UstawieniaProxy {
-    let zmienne = std::env::vars_os().filter_map(|(nazwa, wartosc)| {
-        let nazwa = nazwa.into_string().ok()?;
-        let wartosc = wartosc.into_string().ok()?;
-        Some((nazwa, wartosc))
-    });
-    proxy_z_listy(zmienne, std::env::var_os("REQUEST_METHOD").is_some())
-}
-
-fn host_z_adresu(url: &str) -> Option<&str> {
-    let (_, reszta) = url.split_once("://")?;
-    let koniec = reszta.find(['/', '?', '#']).unwrap_or(reszta.len());
-    let authority = &reszta[..koniec];
-    let hostport = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    (!hostport.is_empty()).then_some(hostport)
-}
-
-/// `host:port` jak `urllib.request._splitport`: port tylko z cyfr, inaczej całość to host.
-fn podziel_host_port(host: &str) -> (&str, Option<&str>) {
-    if let Some((przed, po)) = host.rsplit_once(':')
-        && !po.is_empty()
-        && po.bytes().all(|b| b.is_ascii_digit())
-    {
-        return (przed, Some(po));
-    }
-    (host, None)
-}
-
-fn proxy_bypass(host: &str, no_proxy: Option<&str>) -> bool {
-    let Some(no_proxy) = no_proxy else {
-        return false;
-    };
-    if no_proxy == "*" {
-        return true;
-    }
-    let host = host.to_lowercase();
-    let (hostonly, _) = podziel_host_port(&host);
-    for nazwa in no_proxy.split(',') {
-        let nazwa = system::py_strip(nazwa);
-        if nazwa.is_empty() {
-            continue;
-        }
-        let nazwa = nazwa.trim_start_matches('.').to_lowercase();
-        if hostonly == nazwa || host == nazwa {
-            return true;
-        }
-        let z_kropka = format!(".{nazwa}");
-        if hostonly.ends_with(&z_kropka) || host.ends_with(&z_kropka) {
-            return true;
-        }
-    }
-    false
-}
 
 fn proxy_dla_adresu(url: &str, ustawienia: &UstawieniaProxy) -> Option<String> {
     if let Some(host) = host_z_adresu(url)
@@ -122,13 +24,6 @@ fn proxy_dla_adresu(url: &str, ustawienia: &UstawieniaProxy) -> Option<String> {
         _ => None,
     };
     wlasny.or(ustawienia.all.as_ref()).cloned()
-}
-
-/// Dostawca *ring*: ureq i tak używa *ring*, a `aws-lc-rs` wymagałby budowy C; rustls 0.23.49 oznacza
-/// `ring::default_provider` jako przestarzały z powodu braku algorytmów post-quantum.
-#[allow(deprecated)]
-fn dostawca_ring() -> rustls::crypto::CryptoProvider {
-    rustls::crypto::ring::default_provider()
 }
 
 /// Certyfikaty z magazynu systemu (firmowe pośredniki) i wbudowana lista jako uzupełnienie.

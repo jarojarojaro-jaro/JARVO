@@ -2,6 +2,10 @@
 //! klatki 0…1 na ramki twarzy 0…1 do pomiaru skóry. Biblioteka ONNX Runtime jest ładowana dynamicznie
 //! z venvów Jarva z manifestu, bez Pythona i bez pobierania bibliotek.
 
+use jarvo_fundament::wspolne::{
+    Tensor, dodaj_venvy_z_narzedzia, katalog_bazowego_pythona, katalog_modeli, katalogi_site_packages, rozmiar, typ_os,
+    venv_z_pythona, znajdz_biblioteki_w,
+};
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fs::File;
@@ -433,109 +437,6 @@ mod dynlib {
     pub(super) fn zamknij(_uchwyt: *mut c_void) {}
 }
 
-fn venv_z_pythona(p: &Path) -> Option<PathBuf> {
-    let rodzic = p.parent()?;
-    let nazwa = rodzic.file_name()?.to_string_lossy();
-    if nazwa.eq_ignore_ascii_case("bin") || nazwa.eq_ignore_ascii_case("Scripts") {
-        return rodzic.parent().map(Path::to_path_buf);
-    }
-    None
-}
-
-fn dodaj_venvy_z_narzedzia(narz: &Value, venvy: &mut Vec<PathBuf>) {
-    let Some(mapa) = narz.as_object() else {
-        return;
-    };
-    for (klucz, wpis) in mapa {
-        if !klucz.starts_with("venv-") {
-            continue;
-        }
-        let Some(m) = wpis.as_object() else {
-            continue;
-        };
-        if let Some(kat) = m.get("katalog").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-            venvy.push(PathBuf::from(kat));
-        }
-        if let Some(py) = m.get("python").and_then(Value::as_str).filter(|s| !s.is_empty())
-            && let Some(venv) = venv_z_pythona(Path::new(py))
-        {
-            venvy.push(venv);
-        }
-        if let Some(env) = m.get("env").and_then(Value::as_object) {
-            for (k, v) in env {
-                if k.ends_with("_PYTHON")
-                    && let Some(py) = v.as_str().filter(|s| !s.is_empty())
-                    && let Some(venv) = venv_z_pythona(Path::new(py))
-                {
-                    venvy.push(venv);
-                }
-            }
-        }
-    }
-}
-
-fn katalogi_site_packages(venv: &Path) -> Vec<PathBuf> {
-    let mut wynik = vec![venv.join("Lib").join("site-packages")];
-    for lib in ["lib", "lib64"] {
-        let baza = venv.join(lib);
-        wynik.push(baza.join("site-packages"));
-        if let Ok(rd) = std::fs::read_dir(&baza) {
-            for e in rd.flatten() {
-                let nazwa = e.file_name();
-                if nazwa.to_string_lossy().starts_with("python") {
-                    wynik.push(e.path().join("site-packages"));
-                }
-            }
-        }
-    }
-    wynik
-}
-
-fn katalog_bazowego_pythona(venv: &Path) -> Option<PathBuf> {
-    let tekst = std::fs::read_to_string(venv.join("pyvenv.cfg")).ok()?;
-    for linia in tekst.lines() {
-        let Some((klucz, wartosc)) = linia.split_once('=') else {
-            continue;
-        };
-        if klucz.trim().eq_ignore_ascii_case("home") {
-            let w = wartosc.trim();
-            if !w.is_empty() {
-                return Some(PathBuf::from(w));
-            }
-        }
-    }
-    None
-}
-
-fn znajdz_biblioteki_w(kat: &Path) -> Vec<PathBuf> {
-    let Ok(rd) = std::fs::read_dir(kat) else {
-        return Vec::new();
-    };
-    let mut wynik = Vec::new();
-    for e in rd.flatten() {
-        let p = e.path();
-        if !p.is_file() {
-            continue;
-        }
-        let nazwa = e.file_name().to_string_lossy().to_ascii_lowercase();
-        let pasuje = if cfg!(windows) {
-            nazwa == "onnxruntime.dll"
-                || (nazwa.starts_with("onnxruntime") && nazwa.ends_with(".dll") && !nazwa.contains("providers"))
-        } else if cfg!(target_os = "macos") {
-            nazwa.starts_with("libonnxruntime") && nazwa.ends_with(".dylib") && !nazwa.contains("providers")
-        } else {
-            nazwa.starts_with("libonnxruntime")
-                && (nazwa.ends_with(".so") || nazwa.contains(".so."))
-                && !nazwa.contains("providers")
-        };
-        if pasuje {
-            wynik.push(p);
-        }
-    }
-    wynik.sort();
-    wynik
-}
-
 fn kandydaci_bibliotek() -> Vec<(PathBuf, Vec<PathBuf>)> {
     let mut venvy: Vec<PathBuf> = Vec::new();
     for zmienna in [
@@ -657,27 +558,6 @@ fn ort_sciezka(p: &Path) -> Result<SciezkaOrt, BladDetektora> {
         let dane = CString::new(p.as_os_str().as_bytes())
             .map_err(|_| BladDetektora::nowy("ValueError", "ścieżka modelu ma znak NUL"))?;
         Ok(SciezkaOrt { dane })
-    }
-}
-
-fn katalog_modeli() -> PathBuf {
-    if let Some(v) = std::env::var_os("JARVO_MODELS_DIR").filter(|v| !v.is_empty()) {
-        return PathBuf::from(v).join("yunet");
-    }
-    system::dom()
-        .unwrap_or_default()
-        .join(".cache")
-        .join("jarvo-wideo")
-        .join("models")
-        .join("yunet")
-}
-
-fn typ_os(e: &std::io::Error) -> &'static str {
-    match e.kind() {
-        std::io::ErrorKind::NotFound => "FileNotFoundError",
-        std::io::ErrorKind::PermissionDenied => "PermissionError",
-        std::io::ErrorKind::AlreadyExists => "FileExistsError",
-        _ => "OSError",
     }
 }
 
@@ -897,23 +777,6 @@ impl Drop for Ksztalt {
     }
 }
 
-struct Tensor {
-    dims: Vec<i64>,
-    dane: *const f32,
-    len: usize,
-}
-
-impl Tensor {
-    fn jako_slice(&self) -> &[f32] {
-        if self.len == 0 {
-            &[]
-        } else {
-            // SAFETY: `dane` wskazuje na `len` elementów f32 w pamięci OrtValue, który żyje w czasie wywołania.
-            unsafe { std::slice::from_raw_parts(self.dane, self.len) }
-        }
-    }
-}
-
 fn odczytaj_tensor(api: Api, wartosc: *mut OrtValue) -> Result<Tensor, BladDetektora> {
     let mut info_ptr: *mut OrtTensorTypeAndShapeInfo = ptr::null_mut();
     // SAFETY: `wartosc` to ważny OrtValue z Run; `info_ptr` to wskaźnik na wynik.
@@ -1095,13 +958,6 @@ fn dekoduj(mapa: &HashMap<String, Tensor>, w: usize, h: usize) -> Result<Vec<[f6
         }
     }
     Ok(out)
-}
-
-fn rozmiar(w: usize, h: usize) -> (usize, usize) {
-    let k = BOK as f64 / w.max(h) as f64;
-    let nw = (((w as f64 * k) as i64) / 2 * 2).max(2) as usize;
-    let nh = (((h as f64 * k) as i64) / 2 * 2).max(2) as usize;
-    (nw, nh)
 }
 
 fn kwant(v: f32) -> u8 {

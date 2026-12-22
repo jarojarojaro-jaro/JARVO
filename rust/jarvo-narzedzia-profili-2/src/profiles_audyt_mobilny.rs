@@ -8,6 +8,7 @@
 
 use crate::profiles_seo_check::{liczba_z_cyfr, znak_z_kodu};
 use crate::profiles_strona::regex_ci;
+use jarvo_fundament::wspolne::{usage, zawin_opt, zawin_pos};
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::Path;
@@ -3876,74 +3877,6 @@ szczegółów w Google Play (tylko /store/apps/details, które robots.txt dopusz
 Kod wyjścia: 0 = audyt zrobiony (także z błędami firmy), 1 = błąd skryptu albo sieci, 3 = źródło odmówiło (blokada)."#;
 
 const KOMENDY: [&str; 6] = ["audyt", "ios", "android", "linki", "opinie", "sprawdz"];
-
-fn zawin_opt(poczatek: &str, opt: &[&str], indent: &str, szerokosc: usize) -> Vec<String> {
-    let mut linie = Vec::new();
-    let mut linia = poczatek.to_owned();
-    for t in opt {
-        let dt = t.chars().count();
-        if linia.chars().count() + 1 + dt > szerokosc {
-            linie.push(linia);
-            linia = format!("{indent}{t}");
-            continue;
-        }
-        linia.push(' ');
-        linia.push_str(t);
-    }
-    linie.push(linia);
-    linie
-}
-
-fn zawin_pos(pos: &[&str], indent: &str, szerokosc: usize) -> Vec<String> {
-    let mut linie = Vec::new();
-    let mut linia = indent.to_owned();
-    let mut pusto = true;
-    for t in pos {
-        let dt = t.chars().count();
-        if !pusto && linia.chars().count() + 1 + dt > szerokosc {
-            linie.push(linia);
-            linia = format!("{indent}{t}");
-        } else {
-            if !pusto {
-                linia.push(' ');
-            }
-            linia.push_str(t);
-        }
-        pusto = false;
-    }
-    if !pusto {
-        linie.push(linia);
-    }
-    linie
-}
-
-fn usage(prog: &str, sub: Option<&str>, opt: &[&str], pos: &[&str]) -> String {
-    let nazwa = match sub {
-        Some(s) => format!("{prog} {s}"),
-        None => prog.to_owned(),
-    };
-    let mut wszystkie: Vec<&str> = Vec::new();
-    wszystkie.extend_from_slice(opt);
-    wszystkie.extend_from_slice(pos);
-    let pelny = if wszystkie.is_empty() {
-        format!("usage: {nazwa}")
-    } else {
-        format!("usage: {nazwa} {}", wszystkie.join(" "))
-    };
-    if pelny.chars().count() <= 78 {
-        return pelny;
-    }
-    let indent = " ".repeat(7 + nazwa.chars().count() + 1);
-    if 7 + nazwa.chars().count() <= 58 {
-        let mut linie = zawin_opt(&format!("usage: {nazwa}"), opt, &indent, 78);
-        if !pos.is_empty() {
-            linie.extend(zawin_pos(pos, &indent, 78));
-        }
-        linie.join("\n")
-    } else {
-        zawin_opt(&format!("usage: {nazwa}"), &wszystkie, &indent, 78).join("\n")
-    }
-}
 
 fn opcje_podpolecenia(cmd: &str) -> (&'static [&'static str], &'static [&'static str]) {
     match cmd {

@@ -4,6 +4,7 @@
 //! budżet, daty, URL z UTM, pliki kreacji i `ffprobe`), a potem `PUBLIKACJA.md`, `teksty.md`, `kreacje/` i
 //! `paczka.json`. Skrypt niczego nie publikuje i nie wydaje.
 
+use jarvo_fundament::wspolne::jako_posix;
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs::{self, File};
@@ -397,11 +398,6 @@ fn sufiks_sciezki(p: &Path) -> String {
         Some(i) if i > 0 && i + 1 < nazwa.len() => nazwa[i..].to_lowercase(),
         _ => String::new(),
     }
-}
-
-fn jako_posix(p: &Path) -> String {
-    let tekst = tekst_sciezki(p);
-    if cfg!(windows) { tekst.replace('\\', "/") } else { tekst }
 }
 
 fn urlsplit(url: &str) -> (String, String, String) {

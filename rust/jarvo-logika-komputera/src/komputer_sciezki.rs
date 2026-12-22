@@ -5,6 +5,7 @@
 //!
 //! Plik: `<HERMES_HOME>/sciezki-komputera.json` (dane profilu agenta), zapis atomowy.
 
+use jarvo_fundament::wspolne::prawda;
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::io;
@@ -144,10 +145,6 @@ impl std::error::Error for BladSciezki {}
 
 fn wiadomosc(tekst: impl Into<String>) -> BladSciezki {
     BladSciezki::Wiadomosc(tekst.into())
-}
-
-fn prawda(v: &Value) -> bool {
-    prawdziwa(v)
 }
 
 fn tekst(v: &Value) -> String {

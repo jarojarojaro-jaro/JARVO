@@ -1,6 +1,7 @@
 //! Zależności aktualizacji w Ruście: system, pliki, procesy, HTTP, kanał nadzorcy, autostart, agenci,
 //! magazyn klucza GitHuba i uruchomienie instalatora wersji docelowej.
 
+use jarvo_fundament::wspolne::{bez_prefixu_nt, env_tekst};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -59,19 +60,6 @@ fn env_do_os(env: &Map<String, Value>) -> HashMap<String, OsString> {
             inne => tekst_pythona(inne),
         };
         mapa.insert(klucz.clone(), OsString::from(tekst));
-    }
-    mapa
-}
-
-fn env_tekst(env: &Map<String, Value>) -> HashMap<String, String> {
-    let mut mapa = HashMap::new();
-    for (klucz, wartosc) in env {
-        let tekst = match wartosc {
-            Value::String(s) => s.clone(),
-            Value::Null => String::new(),
-            inne => tekst_pythona(inne),
-        };
-        mapa.insert(klucz.clone(), tekst);
     }
     mapa
 }
@@ -178,16 +166,6 @@ fn autostart_wlacz_natywny<E: From<Blad>>(
         autostart::PRZERWA_LAUNCHCTL,
         przerwanie,
     )
-}
-
-fn bez_prefixu_nt(p: PathBuf) -> PathBuf {
-    let tekst = p.to_string_lossy().into_owned();
-    if let Some(reszta) = tekst.strip_prefix("\\\\?\\")
-        && reszta.as_bytes().get(1) == Some(&b':')
-    {
-        return PathBuf::from(reszta);
-    }
-    p
 }
 
 fn binarka_biezaca() -> PathBuf {
