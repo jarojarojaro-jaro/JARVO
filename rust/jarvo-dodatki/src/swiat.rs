@@ -402,7 +402,7 @@ impl Swiat for SwiatDodatkow {
 
     fn node_floty(&self, app: &Path) -> Result<Option<Box<dyn NodeFloty>>, BladI> {
         let katalog = app.join("infra").join("node");
-        if katalog.join("node_floty.py").is_file() && katalog.join("package-lock.json").is_file() {
+        if katalog.join("package-lock.json").is_file() {
             Ok(Some(Box::new(NodeFlotyAdapter { app: app.to_path_buf() })))
         } else {
             Ok(None)

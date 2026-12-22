@@ -809,33 +809,27 @@ pub fn przygotuj(
         let kat = sciezki_dir(film);
         fs::create_dir_all(&kat).map_err(|e| e.to_string())?;
         let tmp = kat.join(format!(".render-{clip_id}.mp4"));
-        let html_wideo = super::proces::wideo_skrypt(home, plugin_dir, "html_wideo.py")
-            .or_else(|| {
-                super::proces::wideo_skrypt(home, plugin_dir, "projekt.py").map(|p| {
-                    p.parent()
-                        .map(|d| d.join("html_wideo.py"))
-                        .unwrap_or_else(|| p.with_file_name("html_wideo.py"))
-                })
-            })
-            .ok_or_else(|| "Brak html_wideo.py (profil Wideografa nie jest zainstalowany)".to_owned())?;
-        let py = super::proces::python_narzedzi().to_string_lossy().into_owned();
-        let mut cmd = vec![
-            py,
-            tekst_sciezki(&html_wideo),
-            "wideo".to_owned(),
-            tekst_sciezki(&strona),
-            "--preset".to_owned(),
-            preset,
-            "--od".to_owned(),
-            py_g(od),
-            "--dlugosc".to_owned(),
-            py_g(dl),
-            "--fps".to_owned(),
-            py_g(fps_val),
-            "-o".to_owned(),
-            tekst_sciezki(&tmp),
+        let _ = (home, plugin_dir);
+        let mut reszta = vec![
+            std::ffi::OsString::from("wideo"),
+            std::ffi::OsString::from(tekst_sciezki(&strona)),
+            std::ffi::OsString::from("--preset"),
+            std::ffi::OsString::from(preset),
+            std::ffi::OsString::from("--od"),
+            std::ffi::OsString::from(py_g(od)),
+            std::ffi::OsString::from("--dlugosc"),
+            std::ffi::OsString::from(py_g(dl)),
+            std::ffi::OsString::from("--fps"),
+            std::ffi::OsString::from(py_g(fps_val)),
+            std::ffi::OsString::from("-o"),
+            std::ffi::OsString::from(tekst_sciezki(&tmp)),
         ];
-        cmd.extend(html);
+        reszta.extend(html.into_iter().map(std::ffi::OsString::from));
+        let cmd: Vec<String> = crate::jarvo_bin::skrypt_argv("html_wideo", &reszta)
+            .ok_or_else(|| "Brak html_wideo.py (profil Wideografa nie jest zainstalowany)".to_owned())?
+            .into_iter()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
         (cmd, tmp, od)
     };
     Ok(Przygotowanie { cmd, tmp, proj, od })

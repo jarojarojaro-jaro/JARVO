@@ -1036,12 +1036,11 @@ fn odpowiedz_dane(dane: Bytes, typ: &'static str, extra: Vec<(HeaderName, Header
 }
 
 async fn edit_kolor_looki(State(stan): State<Stan>) -> Response {
-    let home = stan.home.clone();
     let plugin_dir = stan.plugin_dir.clone();
     let jarvo_dir = stan.jarvo_dir.clone();
     let wynik = tokio::task::spawn_blocking(move || -> Result<(Vec<Value>, bool), ()> {
         let looki = tor::kolor_looki_lista(&plugin_dir, &jarvo_dir)?;
-        let ma_kolor = proces::wideo_skrypt(&home, &plugin_dir, "kolor.py").is_some();
+        let ma_kolor = crate::jarvo_bin::dostepny();
         Ok((looki, ma_kolor))
     })
     .await;
@@ -1659,9 +1658,9 @@ async fn edit_lektor(State(stan): State<Stan>, request: Request) -> Response {
         Ok(t) => t,
         Err(_) => return blad_wewnetrzny(),
     };
-    let Some(skrypt) = proces::wideo_skrypt(&stan.home, &stan.plugin_dir, "film.py") else {
+    if !crate::jarvo_bin::dostepny() {
         return detail(503, "Brak skryptu lektora (profil Wideografa nie jest zainstalowany)");
-    };
+    }
     let dest = edytor::lektor_cel(&film, &tekst, &glos, &tempo);
     if !dest.is_file() {
         if let Some(rodzic) = dest.parent()
@@ -1669,10 +1668,7 @@ async fn edit_lektor(State(stan): State<Stan>, request: Request) -> Response {
         {
             return blad_wewnetrzny();
         }
-        let py_os = proces::python_hermesa();
-        let args: Vec<OsString> = vec![
-            py_os,
-            py::str_sciezki(&skrypt).into(),
+        let reszta: Vec<OsString> = vec![
             "lektor".into(),
             tekst.into(),
             "-o".into(),
@@ -1682,6 +1678,9 @@ async fn edit_lektor(State(stan): State<Stan>, request: Request) -> Response {
             "--tempo".into(),
             tempo.into(),
         ];
+        let Some(args) = crate::jarvo_bin::skrypt_argv("film", &reszta) else {
+            return detail(503, "Brak skryptu lektora (profil Wideografa nie jest zainstalowany)");
+        };
         let timeout = if edytor::GLOSY_LOKALNE.contains(&glos.as_str()) {
             900.0
         } else {
@@ -1816,9 +1815,9 @@ async fn edit_efekt(State(stan): State<Stan>, request: Request) -> Response {
         Ok(p) => p,
         Err(r) => return r,
     };
-    let Some(skrypt) = proces::wideo_skrypt(&stan.home, &stan.plugin_dir, "projekt.py") else {
+    if !crate::jarvo_bin::dostepny() {
         return detail(503, "Brak projekt.py (profil Wideografa nie jest zainstalowany)");
-    };
+    }
     match proces::earshot_dostepny() {
         Ok(true) => {}
         Ok(false) => {
@@ -1852,10 +1851,7 @@ async fn edit_efekt(State(stan): State<Stan>, request: Request) -> Response {
         },
         _ => 0.0,
     };
-    let py_os = proces::python_hermesa();
-    let mut args: Vec<OsString> = vec![
-        py_os,
-        py::str_sciezki(&skrypt).into(),
+    let mut reszta: Vec<OsString> = vec![
         "efekt".into(),
         py::str_sciezki(&film).into(),
         rodzaj.into(),
@@ -1865,9 +1861,12 @@ async fn edit_efekt(State(stan): State<Stan>, request: Request) -> Response {
         ziarno.to_string().into(),
     ];
     if dl > 0.0 {
-        args.push("--dlugosc".into());
-        args.push(py::py_g(dl).into());
+        reszta.push("--dlugosc".into());
+        reszta.push(py::py_g(dl).into());
     }
+    let Some(args) = crate::jarvo_bin::skrypt_argv("projekt", &reszta) else {
+        return detail(503, "Brak projekt.py (profil Wideografa nie jest zainstalowany)");
+    };
     let wynik = proces::uruchom(args, 600.0).await;
     let e = match wynik {
         Ok(w) => {

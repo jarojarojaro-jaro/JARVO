@@ -2509,44 +2509,6 @@ fn czasy_niepuste(czasy: Option<&[f64]>) -> Option<&[f64]> {
 
 // ---------------------------------------------------------------- determinizm
 
-fn sys_executable() -> String {
-    if let Ok(py) = std::env::var("JARVO_HERMES_PYTHON")
-        && !py.is_empty()
-    {
-        return py;
-    }
-    let nazwa = if cfg!(windows) { "python" } else { "python3" };
-    system::ktory(OsStr::new(nazwa), None)
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|| nazwa.to_owned())
-}
-
-fn here() -> PathBuf {
-    if let Some(repo) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
-        let p = PathBuf::from(repo).join("profiles").join("jarvo-wideo").join("scripts");
-        if p.is_dir() {
-            return edytor::resolve_sciezki(&p);
-        }
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        for korzen in cwd.ancestors() {
-            let p = korzen.join("profiles").join("jarvo-wideo").join("scripts");
-            if p.is_dir() {
-                return edytor::resolve_sciezki(&p);
-            }
-        }
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        for korzen in exe.ancestors().skip(1) {
-            let p = korzen.join("profiles").join("jarvo-wideo").join("scripts");
-            if p.is_dir() {
-                return edytor::resolve_sciezki(&p);
-            }
-        }
-    }
-    edytor::resolve_sciezki(Path::new("profiles/jarvo-wideo/scripts"))
-}
-
 fn ostatnie_znaki(tekst: &str, ile: usize) -> String {
     let znaki: Vec<char> = tekst.chars().collect();
     let start = znaki_len(znaki.len(), ile);
@@ -2561,9 +2523,10 @@ fn determinizm(src: &str, czasy: &str, preset: &str) -> Result<Value, BladSkrypt
     let mut hashes: Vec<Vec<String>> = Vec::new();
     for _ in 0..2 {
         let tmp = KatalogTymczasowyGuard::nowy("tmp")?;
-        let html = here().join("html_wideo.py");
-        let out = Command::new(sys_executable())
-            .arg(&html)
+        let exe = std::env::current_exe().map_err(|e| blad_sys(e, Path::new("jarvo")))?;
+        let out = Command::new(&exe)
+            .arg("skrypt")
+            .arg("html_wideo")
             .arg("klatki")
             .arg(src)
             .arg("--czasy")
@@ -2573,7 +2536,7 @@ fn determinizm(src: &str, czasy: &str, preset: &str) -> Result<Value, BladSkrypt
             .arg("--out")
             .arg(&tmp.sciezka)
             .output()
-            .map_err(|e| blad_sys(e, Path::new("python3")))?;
+            .map_err(|e| blad_sys(e, &exe))?;
         let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
         let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
         let kod = out.status.code().unwrap_or(1);

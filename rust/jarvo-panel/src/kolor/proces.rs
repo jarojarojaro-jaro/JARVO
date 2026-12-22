@@ -1,4 +1,4 @@
-//! Programy zewnętrzne edytora (ffmpeg, ffprobe, jarvo-stt, film.py, projekt.py) i ich ścieżki.
+//! Programy zewnętrzne edytora (ffmpeg, ffprobe, jarvo-stt, jarvo skrypt) i ich ścieżki.
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -48,24 +48,6 @@ pub(super) async fn uruchom(args: Vec<OsString>, timeout_s: f64) -> Result<Wynik
 
 pub(super) fn stderr_tekst(dane: &[u8]) -> String {
     String::from_utf8_lossy(dane).into_owned()
-}
-
-/// `sys.executable`: w panelu Ruście to `JARVO_HERMES_PYTHON`, a bez niego Python z PATH.
-pub(super) fn python_hermesa() -> OsString {
-    if let Some(v) = std::env::var_os("JARVO_HERMES_PYTHON")
-        && !v.is_empty()
-    {
-        return v;
-    }
-    for nazwa in ["python3", "python"] {
-        if let Some(p) = przenosne::program(OsStr::new(nazwa), None) {
-            if let Ok(pelna) = system::abspath(p.as_os_str()) {
-                return pelna.into_os_string();
-            }
-            return p;
-        }
-    }
-    OsString::from("python3")
 }
 
 pub(super) fn var_os_niepuste(nazwa: &str) -> Option<OsString> {
@@ -119,26 +101,6 @@ pub(super) fn katalog_dzwiekow(plugin_dir: &Path) -> Option<PathBuf> {
         kandydaci.push(zlacz_wiele(&system::pathlib(&v), &["hq", "web", "dzwieki"]));
     }
     kandydaci.into_iter().find(|d| zlacz(d, "katalog.json").is_file())
-}
-
-/// `_wideo_skrypt(name)`: skrypt Wideografa z profilu albo z repo.
-pub(super) fn wideo_skrypt(home: &Path, plugin_dir: &Path, nazwa: &str) -> Option<PathBuf> {
-    let mut kandydaci = vec![zlacz_wiele(
-        &zlacz_wiele(home, &["profiles", "jarvo-wideo", "scripts"]),
-        &[nazwa],
-    )];
-    if let Some(rodzic1) = plugin_dir.parent()
-        && let Some(rodzic2) = rodzic1.parent()
-    {
-        kandydaci.push(zlacz_wiele(
-            &zlacz_wiele(
-                &system::pathlib(rodzic2.as_os_str()),
-                &["profiles", "jarvo-wideo", "scripts"],
-            ),
-            &[nazwa],
-        ));
-    }
-    kandydaci.into_iter().find(|d| d.is_file())
 }
 
 /// `_earshot_dostepny()`.

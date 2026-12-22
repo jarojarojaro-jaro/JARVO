@@ -1191,9 +1191,7 @@ async fn edit_ujecie(State(stan): State<Arc<Stan>>, request: Request) -> Respons
     let Some(strona) = crate::pliki::bezpieczny_plik(&stan.home, &str_py(Some(plik_val))) else {
         return odpowiedz_detail(404, "Strona animacji poza katalogami floty albo nie istnieje");
     };
-    if proces::wideo_skrypt(&stan.home, &stan.plugin_dir, "html_wideo.py").is_none()
-        && proces::wideo_skrypt(&stan.home, &stan.plugin_dir, "projekt.py").is_none()
-    {
+    if !crate::jarvo_bin::dostepny() {
         return odpowiedz_detail(503, "Brak projekt.py (profil Wideografa nie jest zainstalowany)");
     }
     if joby_w_toku("ujecie") {

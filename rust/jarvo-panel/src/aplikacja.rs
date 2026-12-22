@@ -1252,7 +1252,7 @@ fn agenci_wlasni_dostepni() -> bool {
     let root = std::env::var("JARVO_ROOT").ok().filter(|s| !s.is_empty());
     let app = std::env::var("JARVO_REPO").ok().filter(|s| !s.is_empty());
     match (root, app) {
-        (Some(_), Some(app)) => PathBuf::from(app).join("jarvo").join("agenci.py").is_file(),
+        (Some(_), Some(app)) => crate::jarvo_bin::jest_katalog_jarva(&PathBuf::from(app)),
         _ => false,
     }
 }
@@ -1340,7 +1340,7 @@ fn rutyny_dzialaja() -> bool {
         return false;
     };
     let app_path = PathBuf::from(&app_env);
-    if !app_path.join("jarvo").join("wiedza_cli.py").is_file() {
+    if !crate::jarvo_bin::jest_katalog_jarva(&app_path) {
         return false;
     }
     let root_p = system::rozwin_dom(OsStr::new(&root)).unwrap_or_else(|_| PathBuf::from(root));
@@ -1388,7 +1388,7 @@ fn aktywna_aplikacja(root: &Path) -> Option<PathBuf> {
     };
     let app = m.get("app").and_then(Value::as_str).filter(|s| !s.is_empty())?;
     let p = PathBuf::from(app);
-    if p.join("jarvo").join("start.py").is_file() {
+    if crate::jarvo_bin::jest_katalog_jarva(&p) {
         Some(p)
     } else {
         None

@@ -22,6 +22,7 @@ mod diagnostyka;
 mod dostep;
 mod eksport;
 mod hermes;
+mod jarvo_bin;
 mod karty;
 mod klucze_omp;
 mod kolor;
