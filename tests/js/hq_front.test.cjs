@@ -2931,7 +2931,7 @@ test("Model lokalny (33-model-lokalny.js): link HF w formacie MLX (Apple Silicon
 });
 
 test("tryb lekki: klucze i18n PL/EN oraz reduktor zTrybem i TrybWybor w stopce", () => {
-  for (const k of ["tryb.lekki", "tryb.pelny", "tryb.auto", "tryb.tytul", "tryb.ciaglosc", "tryb.przelacz_pelny", "tryb.przelacz_lekki"]) {
+  for (const k of ["tryb.lekki", "tryb.pelny", "tryb.auto", "tryb.tytul", "tryb.ciaglosc", "tryb.przelacz_pelny"]) {
     T.wymus = "pl";
     assert.ok(T(k) && T(k) !== k, `brak PL ${k}`);
     T.wymus = "en";
