@@ -130,7 +130,7 @@ def main(argv: list[str]) -> int:
                     er["JARVO_TOOLS_PYTHON"] = os.environ["PROBA_WIDEO_PYTHON"]
                 # Pythona 3.13 na flota-02 nie ma Pillow (krytyka.py w ciecie.py sprawdz, kadry.py); pyort to 3.12
                 # z PIL i numpy — dla tych skryptów argparse daje identyczne wyjście co 3.13 (sprawdzone).
-                if nazwa in ("ciecie", "kadry"):
+                if nazwa in ("ciecie", "kadry", "krytyka"):
                     py_exe = os.environ["PROBA_WIDEO_PYTHON"]
             py = [py_exe, "-B", "-c", PROBA_LOSOWANIA, str(skrypty[nazwa])]
             rs = [str(jarvo), "skrypt", nazwa]

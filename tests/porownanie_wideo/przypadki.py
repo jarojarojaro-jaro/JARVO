@@ -67,6 +67,18 @@ SLOWA = json.dumps([
     {"start": 0.8, "end": 1.2, "text": "dobry"},
     {"start": 1.3, "end": 2.0, "text": "film"},
 ]).encode()
+KONTROLA = json.dumps({
+    "runda": 2,
+    "osie": {o: 9 for o in ["hook", "telefon", "ruch", "roznorodnosc", "kompozycja", "marka", "dzwiek"]},
+    "problemy": [],
+}, ensure_ascii=False).encode()
+KONTROLA_RUB = json.dumps({
+    "runda": 3,
+    "osie": {o: 9 for o in ["hook", "telefon", "ruch", "roznorodnosc", "kompozycja", "marka", "dzwiek"]},
+    "problemy": [],
+    "roznice": [{"os": "hook"}, {"os": "dzwiek"}, {"os": "blokujaca"}],
+    "wynik": 72, "werdykt": "BLOCK",
+}, ensure_ascii=False).encode()
 PLAN_FILMU = json.dumps({
     "tytul": "Test", "formaty": ["9:16"],
     "lektor": {"glos": "pl-PL-Matcha-Meski", "plik": "lektor.wav"},
@@ -261,3 +273,24 @@ def przypadki():
     yield ("retime", [], {}, b"")
     yield ("retime", ["mapuj"], {}, b"")
     yield ("retime", ["--kotwice"], {}, b"")
+    yield ("rytm", ["film.mp4"], {"film.mp4": film}, b"")
+    yield ("rytm", ["film.mp4", "--json", "rytm.json"], {"film.mp4": film}, b"")
+    yield ("rytm", ["--szczyt", "film.mp4"], {"film.mp4": film}, b"")
+    yield ("rytm", ["sprawdz", "film.mp4", "--ciecia", "0.5,1.0"], {"film.mp4": film}, b"")
+    yield ("rytm", ["sprawdz", "film.mp4", "--ciecia", "0.5", "--json", "sprawdz.json"], {"film.mp4": film}, b"")
+    yield ("krytyka", ["martwe", "film.mp4"], {"film.mp4": film}, b"")
+    yield ("krytyka", ["puls", "film.mp4"], {"film.mp4": film}, b"")
+    yield ("krytyka", ["tempo", "film.mp4"], {"film.mp4": film}, b"")
+    yield ("krytyka", ["tempo", "film.mp4", "--mowa", "film.srt"], {"film.mp4": film, "film.srt": SRT}, b"")
+    yield ("krytyka", ["petla", "film.mp4"], {"film.mp4": film}, b"")
+    yield ("krytyka", ["telefon", "film.mp4"], {"film.mp4": film}, b"")
+    yield ("krytyka", ["pasek", "film.mp4", "--t", "1.0", "--klatek", "6"], {"film.mp4": film}, b"")
+    yield ("krytyka", ["ocena", "kontrola.json"], {"kontrola.json": KONTROLA}, b"")
+    yield ("krytyka", ["ocena", "kontrola.json"], {"kontrola.json": KONTROLA_RUB}, b"")
+    yield ("krytyka", ["ciecia", "film.mp4", "--czasy", "0.5", "--slowa", "mowa.json"],
+           {"film.mp4": film, "mowa.json": MOWA}, b"")
+    yield ("kadry", ["sceny", "film.mp4"], {"film.mp4": film}, b"")
+    yield ("kadry", ["sceny", "film.mp4", "--json"], {"film.mp4": film}, b"")
+    yield ("kadry", ["arkusz", "film.mp4", "-o", "arkusz.jpg"], {"film.mp4": film}, b"")
+    yield ("kadry", ["wzor", "film.mp4", "--bez-ruchu", "-o", "wzor"], {"film.mp4": film}, b"")
+    yield ("kadry", ["obejrzyj", "film.mp4", "--bez-mowy", "--bez-qa", "-o", "obejrzyj"], {"film.mp4": film}, b"")
