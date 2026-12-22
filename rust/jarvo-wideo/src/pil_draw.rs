@@ -173,6 +173,7 @@ impl Obraz {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn prostokat(
         &mut self,
         x0: f64,
@@ -625,7 +626,7 @@ impl Obraz {
             let k0 = u32::from(kolor.first().copied().unwrap_or(255));
             let k1 = u32::from(kolor.get(1).copied().unwrap_or(255));
             let k2 = u32::from(kolor.get(2).copied().unwrap_or(255));
-            for (px, &m) in self.dane.chunks_exact_mut(3).zip(maska.dane.iter()) {
+            for (px, &m) in self.dane.as_chunks_mut::<3>().0.iter_mut().zip(maska.dane.iter()) {
                 if m == 0 {
                     continue;
                 }
@@ -729,25 +730,25 @@ fn box_blur_poziomo_do(dane: &[u8], out: &mut [u8], w: usize, h: usize, rad: f64
             okno += i64::from(row[idx(k)]);
         }
         if start_int < end_int {
-            for x in 0..start_int {
+            for (x, slot) in out_row[..start_int].iter_mut().enumerate() {
                 let xi = x as i64;
-                out_row[x] = wzorzec(okno, row[idx(xi - r - 1)], row[idx(xi + r + 1)]);
+                *slot = wzorzec(okno, row[idx(xi - r - 1)], row[idx(xi + r + 1)]);
                 okno += i64::from(row[idx(xi + 1 + r)]) - i64::from(row[idx(xi - r)]);
             }
-            for x in start_int..end_int {
-                let xi = x as i64;
-                out_row[x] = wzorzec(okno, row[(xi - r - 1) as usize], row[(xi + r + 1) as usize]);
+            for (off, slot) in out_row[start_int..end_int].iter_mut().enumerate() {
+                let xi = (start_int + off) as i64;
+                *slot = wzorzec(okno, row[(xi - r - 1) as usize], row[(xi + r + 1) as usize]);
                 okno += i64::from(row[(xi + 1 + r) as usize]) - i64::from(row[(xi - r) as usize]);
             }
-            for x in end_int..w {
-                let xi = x as i64;
-                out_row[x] = wzorzec(okno, row[idx(xi - r - 1)], row[idx(xi + r + 1)]);
+            for (off, slot) in out_row[end_int..w].iter_mut().enumerate() {
+                let xi = (end_int + off) as i64;
+                *slot = wzorzec(okno, row[idx(xi - r - 1)], row[idx(xi + r + 1)]);
                 okno += i64::from(row[idx(xi + 1 + r)]) - i64::from(row[idx(xi - r)]);
             }
         } else {
-            for x in 0..w {
+            for (x, slot) in out_row.iter_mut().enumerate() {
                 let xi = x as i64;
-                out_row[x] = wzorzec(okno, row[idx(xi - r - 1)], row[idx(xi + r + 1)]);
+                *slot = wzorzec(okno, row[idx(xi - r - 1)], row[idx(xi + r + 1)]);
                 okno += i64::from(row[idx(xi + 1 + r)]) - i64::from(row[idx(xi - r)]);
             }
         }
