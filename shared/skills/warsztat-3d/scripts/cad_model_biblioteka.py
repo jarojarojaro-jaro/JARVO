@@ -142,11 +142,6 @@ def main() -> int:
             kod = ramki[-1].line if ramki else None
             wyslij({"stage": "error", "network": False, "type": type(e).__name__, "text": str(e),
                     "line": linia, "code": kod})
-        except BaseException:
-            sys.stdout = real
-            real.write(bufor.getvalue()[wyslano:])
-            real.flush()
-            raise
         finally:
             sys.stdout = real
     except BaseException:
