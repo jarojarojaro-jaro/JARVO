@@ -97,6 +97,9 @@ missing_debug_implementations = "warn"
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "warn"
 
+[profile.dev.package.jarvo-wideo]
+opt-level = 2
+
 [profile.release]
 codegen-units = 1
 lto = true
