@@ -461,7 +461,7 @@ impl Usluga {
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
             .map(|p| p.port);
-        let emulacja = przegladarka::x64_w_emulacji(Path::new(&self.program), "");
+        let emulacja = przegladarka::x64_w_emulacji(Path::new(self.program.as_str()), "");
         let opcje = przegladarka::OpcjeFlag {
             profil: &self.k.profil,
             port_proxy,
@@ -470,7 +470,7 @@ impl Usluga {
             bez_piaskownicy: self.bez_piaskownicy.load(Ordering::SeqCst),
             jezyk: "pl",
             emulacja,
-            program: Some(Path::new(&self.program)),
+            program: Some(Path::new(self.program.as_str())),
         };
         przegladarka::flagi(&opcje)
     }
@@ -1035,7 +1035,7 @@ impl Usluga {
                 return KOD_BLAD;
             }
         };
-        let sprzatanie = Sprzatanie(self.as_ref());
+        let sprzatanie = Sprzatanie(&**self);
         let wynik = self.uruchom_pod_blokada();
         drop(sprzatanie);
         let _ = blokada.zwolnij();
@@ -1154,7 +1154,7 @@ impl Usluga {
         let cele_len = test
             .get("cele")
             .and_then(Value::as_array)
-            .map(Vec::len)
+            .map(|cele| cele.len())
             .unwrap_or(0);
         if !test_ok {
             let zle: Vec<String> = test
@@ -1250,11 +1250,11 @@ impl Usluga {
         for (nazwa, adres) in [("ster", adres_ster.clone()), ("cua", adres_cua.clone())] {
             let wej = Arc::clone(&wejscie);
             let obsluga: Arc<dyn Fn(Strumien) + Send + Sync> = if nazwa == "ster" {
-                Arc::new(move |strumien| {
+                Arc::new(move |strumien: Strumien| {
                     Wejscie::obsluz_ster(&wej, strumien);
                 })
             } else {
-                Arc::new(move |strumien| {
+                Arc::new(move |strumien: Strumien| {
                     Wejscie::obsluz_cua(&wej, strumien);
                 })
             };
@@ -1536,7 +1536,7 @@ fn parsuj_argumenty(args: &[String]) -> Result<Opcje, i32> {
             let kandydaci: Vec<&'static str> = DLUGIE
                 .iter()
                 .copied()
-                .filter(|o| o.starts_with(&nazwa))
+                .filter(|o| o.starts_with(nazwa.as_str()))
                 .collect();
             let wybrana: Option<&'static str> = if DLUGIE.contains(&nazwa.as_str()) {
                 DLUGIE.iter().copied().find(|o| *o == nazwa.as_str())
@@ -1666,7 +1666,7 @@ pub(crate) fn main(args: &[String]) -> i32 {
         }
     };
     let program = match program {
-        Some(program) if !program.is_empty() && Path::new(&program).is_file() => program,
+        Some(program) if !program.is_empty() && Path::new(program.as_str()).is_file() => program,
         _ => {
             proces::log(format!(
                 "BŁĄD: nie ma przeglądarki Jarva. {}",
@@ -1711,7 +1711,7 @@ pub(crate) fn main(args: &[String]) -> i32 {
             Some(PathBuf::from(s))
         } else {
             match ust.get("strona_testowa") {
-                Some(Value::String(s)) if !s.is_empty() => Some(PathBuf::from(s)),
+                Some(Value::String(s)) if !s.is_empty() => Some(PathBuf::from(s.as_str())),
                 Some(v) if prawdziwa(v) => {
                     proces::log("BŁĄD: strona_testowa musi być ścieżką".to_owned());
                     return KOD_BLAD;
