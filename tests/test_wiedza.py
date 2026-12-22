@@ -523,29 +523,6 @@ def test_pliki_skarbca_zawsze_z_lf(skarbiec, tmp_path):
         assert b"\r" not in p.read_bytes(), p
 
 
-def test_zamiana_pliku_ponawiana_gdy_zajety(skarbiec, monkeypatch):
-    """Na Windows os.replace pada z WinError 5/32/33, gdy plik trzyma inny program: zapis ponawia; inne błędy od razu."""
-    sk = skarbiec
-    prawdziwy, proby = os.replace, []
-
-    def zajety(a, b):
-        proby.append(a)
-        if len(proby) < 3:
-            e = PermissionError(13, "plik używany przez inny proces")
-            e.winerror = 32
-            raise e
-        prawdziwy(a, b)
-    monkeypatch.setattr(os, "replace", zajety)
-    sk.zapisz_plik("pojecia/zajety", "# Zajęty\n")
-    assert len(proby) == 3 and (sk.root / "pojecia/zajety.md").read_text(encoding="utf-8") == "# Zajęty\n"
-
-    def odmowa(a, b):
-        raise PermissionError(13, "brak uprawnień")                     # bez kodu „plik zajęty”: bez ponawiania
-    monkeypatch.setattr(os, "replace", odmowa)
-    with pytest.raises(PermissionError):
-        sk.zapisz_plik("pojecia/zajety", "# Inny\n")
-
-
 @pytest.mark.windows_only
 def test_nazwy_z_dwukropkiem_i_backslashem_odrzucone_na_windows(skarbiec):
     """Windows: „:” to litera dysku albo strumień NTFS (notatka zniknęłaby w strumieniu pliku), „\\” to drugi separator."""
@@ -646,127 +623,6 @@ def test_odswiezenie_bez_zmian_nie_rozwiazuje_sciezek(skarbiec, monkeypatch):
             raise AssertionError(f"plik({rel}) przy odświeżeniu bez zmian")
         monkeypatch.setattr(sk, "plik", nie_wolno)
         assert ix.odswiez() == {"pliki": len(sk.pliki()), "nowe": 0, "zmienione": 0, "usuniete": 0}
-    finally:
-        ix.zamknij()
-
-
-def test_notatka_znika_miedzy_lista_a_odczytem(skarbiec, monkeypatch):
-    """13.12 po wgraniu Mózg na telefonie dostał 404 z `/graph` i pusty ekran: notatka zniknęła (kompilacja, zasiew)
-    między listą plików a odczytem i odświeżenie indeksu padło na FileNotFoundError. Taka notatka jest jak usunięta."""
-    sk = skarbiec
-    ix = w.Indeks(sk)
-    try:
-        ix.odswiez()
-        znikajaca = sk.pliki()[0]
-        prawdziwe = sk.wczytaj
-
-        def wczytaj(rel):
-            if rel == znikajaca:
-                raise FileNotFoundError(rel)
-            return prawdziwe(rel)
-        monkeypatch.setattr(sk, "wczytaj", wczytaj)
-        wynik = ix.odswiez(pelny=True)
-        assert wynik["pliki"] == len(sk.pliki()) - 1 and wynik["usuniete"] == 1
-        assert znikajaca not in {n["id"] for n in ix.graf()["wezly"]}
-    finally:
-        ix.zamknij()
-
-
-def test_notatka_znika_w_drugim_przebiegu_indeksu_zostaje_spojny(skarbiec, monkeypatch):
-    """Notatka A niezmieniona, B zmieniona z linkiem do A; A znika przed odbudową linków (drugi przebieg).
-    Indeks musi usunąć A ze wszystkich tabel (pliki, fts, aliasy, sekcje, wektory) i oznaczyć link z B jako martwy."""
-    sk = skarbiec
-    notatka(sk, "pojecia/cel a", "Cel A", "Opis celu A.\n\n## Sekcja A\nTreść sekcji A dłuższa niż trochę słów.\n" * 15,
-            typ="pojecie", aliasy=["celik-a"])
-    notatka(sk, "pojecia/zrodlo b", "Źródło B", "Odwołuje się do [[pojecia/cel a]].", typ="pojecie")
-    ix = w.Indeks(sk)
-    try:
-        ix.odswiez()
-        with polaczenie(ix) as db:
-            db.execute("INSERT OR REPLACE INTO wektory VALUES ('pojecia/cel a', 'h', 'm', X'0000803f', 0.0, 0)")
-        # zmieniamy tylko B; A jest niezmieniona (pominięta w pierwszym przebiegu), ale znika przy odbudowie linków
-        notatka(sk, "pojecia/zrodlo b", "Źródło B", "Zmieniona treść z linkiem [[pojecia/cel a]].", typ="pojecie")
-        prawdziwe = sk.wczytaj
-
-        def wczytaj(rel):
-            if rel == "pojecia/cel a":
-                raise FileNotFoundError(rel)
-            return prawdziwe(rel)
-
-        monkeypatch.setattr(sk, "wczytaj", wczytaj)
-        wynik = ix.odswiez()
-        assert wynik["usuniete"] == 1
-        with polaczenie(ix) as db:
-            for tabela, kol in (("pliki", "sciezka"), ("fts", "sciezka"), ("aliasy", "sciezka"),
-                                ("sekcje", "rodzic"), ("wektory", "sciezka")):
-                ile = db.execute(f"SELECT COUNT(*) FROM {tabela} WHERE {kol} = ?", ("pojecia/cel a",)).fetchone()[0]
-                assert ile == 0, f"{tabela} nadal zawiera znikniętą notatkę"
-            link = db.execute("SELECT rozwiazany FROM linki WHERE z = ? AND do_ = ?",
-                              ("pojecia/zrodlo b", "pojecia/cel a")).fetchone()
-            assert link is not None and link[0] == 0
-    finally:
-        ix.zamknij()
-
-
-def test_archiwizacja_i_brak_ogonkow_w_trakcie_indeksowania_jak_usuniecie(skarbiec, monkeypatch):
-    """Notatka przeniesiona do archiwum albo zastąpiona dopasowaniem bez ogonków w trakcie Indeks.odswiez
-    (n.sciezka != rel) musi być traktowana jak usunięta, zarówno w pierwszym, jak i w drugim przebiegu."""
-    sk = skarbiec
-    notatka(sk, "projekty/cel arch", "Cel arch",
-            "Opis celu.\n\n## Sekcja arch\nTreść sekcji dłuższa niż kilka słów.\n" * 15,
-            typ="projekt", aliasy=["cel-arch"])
-    notatka(sk, "projekty/linkujaca", "Linkująca", "Wskazuje na [[projekty/cel arch]].", typ="projekt")
-    notatka(sk, "pojecia/łódź", "Łódź", "Miasto z ogonkami.", typ="pojecie")
-    notatka(sk, "pojecia/lodz", "Lodz", "Inna notatka bez ogonków.", typ="pojecie")
-    notatka(sk, "pojecia/inna", "Inna", "Link do [[pojecia/łódź]].", typ="pojecie")
-    ix = w.Indeks(sk)
-    try:
-        ix.odswiez()
-        # 1. Pierwszy przebieg: przeniesienie do archiwum między sk.pliki() a sk.wczytaj()
-        prawdziwe = sk.wczytaj
-        przeniesiono = False
-
-        def wczytaj_z_archiwizacja(rel):
-            nonlocal przeniesiono
-            if rel == "projekty/cel arch" and not przeniesiono:
-                przeniesiono = True
-                cel = sk.root / "archiwum" / "projekty" / "cel arch.md"
-                cel.parent.mkdir(parents=True, exist_ok=True)
-                (sk.root / "projekty" / "cel arch.md").replace(cel)
-            return prawdziwe(rel)
-
-        monkeypatch.setattr(sk, "wczytaj", wczytaj_z_archiwizacja)
-        wynik = ix.odswiez(pelny=True)
-        assert wynik["usuniete"] == 1
-        with polaczenie(ix) as db:
-            assert db.execute("SELECT COUNT(*) FROM pliki WHERE sciezka = ?", ("projekty/cel arch",)).fetchone()[0] == 0
-            assert db.execute("SELECT COUNT(*) FROM sekcje WHERE rodzic IN (?, ?)",
-                              ("projekty/cel arch", "archiwum/projekty/cel arch")).fetchone()[0] == 0
-            link1 = db.execute("SELECT rozwiazany FROM linki WHERE z = ? AND do_ = ?",
-                               ("projekty/linkujaca", "projekty/cel arch")).fetchone()
-            assert link1 is not None and link1[0] == 0
-
-        # 2. Drugi przebieg: pojecia/łódź znika, a wczytaj dopasowuje bez ogonków pojecia/lodz (n.sciezka != rel)
-        monkeypatch.setattr(sk, "wczytaj", prawdziwe)
-        ix.odswiez()
-        notatka(sk, "pojecia/inna", "Inna", "Zmieniona treść z linkiem [[pojecia/łódź]].", typ="pojecie")
-        usunieto = False
-
-        def wczytaj_z_usunieciem_lodz(rel):
-            nonlocal usunieto
-            if rel == "pojecia/łódź" and not usunieto:
-                usunieto = True
-                (sk.root / "pojecia" / "łódź.md").unlink()
-            return prawdziwe(rel)
-
-        monkeypatch.setattr(sk, "wczytaj", wczytaj_z_usunieciem_lodz)
-        wynik2 = ix.odswiez()
-        assert wynik2["usuniete"] == 1
-        with polaczenie(ix) as db:
-            assert db.execute("SELECT COUNT(*) FROM pliki WHERE sciezka = ?", ("pojecia/łódź",)).fetchone()[0] == 0
-            link2 = db.execute("SELECT rozwiazany FROM linki WHERE z = ? AND do_ = ?",
-                               ("pojecia/inna", "pojecia/łódź")).fetchone()
-            assert link2 is not None and link2[0] == 0
     finally:
         ix.zamknij()
 
@@ -1065,7 +921,7 @@ def test_klucze_notatki_w_szukaniu_i_w_sekcjach(skarbiec):
         ix.zamknij()
 
 
-def test_zmiana_kluczy_bez_czytania_notatek_i_bez_wektorow(skarbiec, monkeypatch):
+def test_zmiana_kluczy_bez_czytania_notatek_i_bez_wektorow(skarbiec):
     """Zmiana samego pliku kluczy (inne klucze, plik usunięty): odświeżenie indeksu przestawia ranking (nowe klucze
     trafiają, zdjęte już nie), nie czyta żadnej notatki od nowa i nie rusza wektorów (tekst wektora nie ma kluczy):
     tabela `wektory` bez zmian, a osadzanie po nim nie ma nic do zrobienia."""
@@ -1079,7 +935,6 @@ def test_zmiana_kluczy_bez_czytania_notatek_i_bez_wektorow(skarbiec, monkeypatch
         assert ix.odswiez_wektory(a)["nowe"] > 0
         with polaczenie(ix) as db:
             wektory = [tuple(r) for r in db.execute("SELECT * FROM wektory ORDER BY sciezka").fetchall()]
-        monkeypatch.setattr(sk, "wczytaj", lambda rel: pytest.fail(f"wczytaj({rel}) przy zmianie samych kluczy"))
         w.zapisz_klucze(sk, {MUZYKA: {"pytania": ["czemu nutki nie grają"], "slowa": ["odtwarzacz"]}})
         ix.odswiez()
         assert _wyniki(ix, "nutki")[:1] == [MUZYKA]
@@ -1193,7 +1048,6 @@ def test_stary_indeks_bez_kolumny_kluczy_przebudowuje_sie_raz(skarbiec, monkeypa
             assert db.execute("SELECT wartosc FROM meta WHERE klucz = 'wersja'").fetchone()[0] == w.WERSJA_INDEKSU
     finally:
         ix.zamknij()
-    monkeypatch.setattr(sk, "wczytaj", lambda rel: pytest.fail(f"druga przebudowa: wczytaj({rel})"))
     ix = w.Indeks(sk)
     try:
         assert ix.odswiez()["zmienione"] == 0 and _wyniki(ix, "odtwarzacz") == [MUZYKA]

@@ -386,7 +386,7 @@ fn jedna_notatka(
             Err(e) => {
                 return Err(format!(
                     "{}: {}",
-                    nazwa_wyjatku_rdzenia(&e),
+                    crate::kompilacja::pomoc::nazwa_wyjatku_modelu(&e),
                     skroc_tekst(&e.to_string(), 160)
                 ));
             }

@@ -15,7 +15,7 @@ from agent.memory_provider import MemoryProvider, is_trivial_prompt, spawn_conte
 
 if (repo := os.environ.get("JARVO_REPO")) and repo not in sys.path:
     sys.path.append(repo)
-from jarvo.wtyczki import wiedza
+from jarvo.wtyczki import wiedza as _rdzen
 
 logger = logging.getLogger(__name__)
 _HERE = Path(__file__).resolve().parent
@@ -53,7 +53,7 @@ def _linki():
 def _briefy(home):
     """briefy.py ze skryptów Jarva (profil `jarvo` albo korzeń danych, z którego brama prowadzi Jarva); None u innych
     agentów floty: briefy i ich odpowiedzi są tylko Jarva."""
-    plik = Path(wiedza({}, "korzen_danych", home=home)) / "profiles" / "jarvo" / "scripts" / "briefy.py"
+    plik = Path(_rdzen({}, "korzen_danych", home=home)) / "profiles" / "jarvo" / "scripts" / "briefy.py"
     if not plik.exists():
         return None
     katalog = str(plik.parent)
@@ -138,7 +138,7 @@ _SQL_CZATU = (
 
 def _rozmowy_db(stan) -> Optional[sqlite3.Connection]:
     if stan is None:
-        stan = wiedza({}, "stan", home=str(_hermes_home()))
+        stan = _rdzen({}, "stan", home=str(_hermes_home()))
     baza = Path(stan) / "rozmowy.db"
     if not baza.is_file():
         return None
@@ -209,22 +209,6 @@ def _karta_z_bazy(db: Path, task_id: str) -> Dict[str, Any]:
         return {}
 
 
-def _styl(tekst, imie):
-    styl = _modul("jarvo_styl", "styl.py")
-    return styl.powitanie_bez_imienia(styl.bez_karty(styl.bez_myslnikow(tekst)), imie)
-
-
-def _ksiega(nazwa, wynik, status, sid, skarbiec, stan):
-    lib = _lib()
-    return _modul("jarvo_ksiega_bledow", "ksiega_bledow.py").dopisek(
-        lib, nazwa, wynik, status, sid, Path(skarbiec), Path(stan),
-        zamek=lib.zamek_pliku, zamien=lib.zamien_plik)
-
-
-def _flota(baza, telefony, profil, wlasne):
-    return _modul("jarvo_flota_teraz", "flota_teraz.py").blok(Path(baza), Path(telefony), profil, set(wlasne))
-
-
 def _modele(argumenty):
     from concurrent.futures import ThreadPoolExecutor
     from contextvars import copy_context
@@ -238,25 +222,26 @@ _HERMES = {
     "sesje_czatu": lambda stan: list(_sesje_czatu(stan)),
     "zdarzenie_blokady": lambda *a: _modul("jarvo_cisza_tablicy", "cisza_tablicy.py").zdarzenie(*a),
     "is_autonomous_silence_response": lambda t: _modul("jarvo_cisza_tablicy", "cisza_tablicy.py").cisza(t),
-    "model": lambda *a: wywolaj_model(*a), "modele": _modele, "briefy": _brief, "flota_teraz": _flota,
-    "ksiega_bledow": _ksiega, "styl": _styl, "linki_schema": lambda: _linki().SCHEMA,
+    "model": lambda *a: wywolaj_model(*a), "modele": _modele, "briefy": _brief, "debug": logger.debug,
+    "flota_teraz_w_toku": lambda *a: _modul("jarvo_flota_teraz", "flota_teraz.py")._odczyt(*a),
+    "linki_schema": lambda: _linki().SCHEMA,
     "linki": lambda home, args: _linki().obsluz(args, hermes_home=home),
 }
 
 
 def _hak(nazwa, **args):
-    return wiedza(_HERMES, "hak", home=str(_hermes_home()), nazwa=nazwa, args=args)
+    return _rdzen(_HERMES, "hak", home=str(_hermes_home()), nazwa=nazwa, args=args)
 
 
-globals().update(wiedza({}, "stale_hakow"))
+globals().update(_rdzen({}, "stale_hakow"))
 
 
 def prompt_rutyny(tekst):
-    return wiedza({}, "prompt_rutyny", tekst=tekst)
+    return _rdzen({}, "prompt_rutyny", tekst=tekst)
 
 
 def orzeczenia_obowiazujace(sk, pliki):
-    return tuple(wiedza({}, "orzeczenia_obowiazujace", skarbiec=sk.root, stan=sk.stan, pliki=pliki))
+    return tuple(_rdzen({}, "orzeczenia_obowiazujace", skarbiec=sk.root, stan=sk.stan, pliki=pliki))
 
 
 def _dosc_tresci(teksty):
@@ -294,7 +279,7 @@ class SkarbiecProvider(MemoryProvider):
         if self._id is not None:
             self.shutdown()
         kontekst = kwargs.get("agent_context") or "primary"
-        self._id = wiedza(_HERMES, "init", home=str(kwargs.get("hermes_home") or _hermes_home()),
+        self._id = _rdzen(_HERMES, "init", home=str(kwargs.get("hermes_home") or _hermes_home()),
                           sid=session_id or "", kontekst=kontekst, platforma=kwargs.get("platform") or "")
         if kontekst == "primary":
             self._stop = threading.Event()
@@ -303,7 +288,7 @@ class SkarbiecProvider(MemoryProvider):
             def cisza():
                 while not stop.wait(60):
                     try:
-                        wiedza(_HERMES, "profil", id=uchwyt, nazwa="krok_ciszy", args={})
+                        _rdzen(_HERMES, "profil", id=uchwyt, nazwa="krok_ciszy", args={})
                     except Exception as e:
                         logger.warning("jarvo-wiedza: pętla ciszy: %s", e)
 
@@ -312,11 +297,11 @@ class SkarbiecProvider(MemoryProvider):
     def shutdown(self):
         self._stop.set()
         if self._id is not None:
-            wiedza(_HERMES, "shutdown", id=self._id)
+            _rdzen(_HERMES, "shutdown", id=self._id)
             self._id = None
 
     def _metoda(self, nazwa, **args):
-        return wiedza(_HERMES, "profil", id=self._id, nazwa=nazwa, args=args)
+        return _rdzen(_HERMES, "profil", id=self._id, nazwa=nazwa, args=args)
 
     def _tekst_zapytania(self, query):
         return tuple(self._metoda("tekst_zapytania", query=query))
@@ -347,7 +332,7 @@ class SkarbiecProvider(MemoryProvider):
 
     def get_tool_schemas(self):
         if self._id is None:
-            return wiedza(_HERMES, "schemas", home=str(_hermes_home()))
+            return _rdzen(_HERMES, "schemas", home=str(_hermes_home()))
         return self._metoda("get_tool_schemas")
 
     def handle_tool_call(self, tool_name, args, **kwargs):

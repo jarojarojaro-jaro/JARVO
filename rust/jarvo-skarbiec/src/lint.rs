@@ -210,7 +210,7 @@ fn chodz_nieprzenosne(sk: &Skarbiec, katalog: &Path, out: &mut Vec<String>) -> R
         }
     }
     katalogi.sort();
-    let mut wszystkie: Vec<String> = katalogi.iter().cloned().collect();
+    let mut wszystkie: Vec<String> = katalogi.to_vec();
     wszystkie.extend(pliki.iter().cloned());
     wszystkie.sort();
     let rel_kat = if katalog == sk.root {

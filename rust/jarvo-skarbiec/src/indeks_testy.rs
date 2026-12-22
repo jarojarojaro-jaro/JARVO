@@ -117,7 +117,8 @@ fn graf_ids(ix: &Indeks) -> Vec<String> {
         .map(|r| r.sciezka)
         .filter(|s| {
             !SUROWE.iter().any(|p| s.starts_with(*p))
-                || s.strip_prefix(LUSTRO_REPO).is_some_and(|reszta| reszta.starts_with('/'))
+                || s.strip_prefix(LUSTRO_REPO)
+                    .is_some_and(|reszta| reszta.starts_with('/'))
         })
         .collect()
 }
@@ -198,7 +199,7 @@ fn test_notatka_znika_miedzy_lista_a_odczytem() {
     odswiez(&mut ix, false);
     let znikajaca = sk.pliki()[0].clone();
     let sk_w = sk.clone();
-    let wynik = odswiez_z_test(&mut ix, true, move |rel| {
+    let wynik = odswiez_z_test(&mut ix, true, |rel| {
         if rel == znikajaca.as_str() {
             return Err(Blad::systemu(
                 io::Error::from(io::ErrorKind::NotFound),
@@ -289,7 +290,14 @@ fn test_notatka_znika_w_drugim_przebiegu_indeksu_zostaje_spojny() {
 fn test_archiwizacja_i_brak_ogonkow_w_trakcie_indeksowania_jak_usuniecie() {
     let (_katalog, sk) = skarbiec_testowy();
     let tresc_arch = "Opis celu.\n\n## Sekcja arch\nTreść sekcji dłuższa niż kilka słów.\n".repeat(15);
-    notatka(&sk, "projekty/cel arch", "Cel arch", &tresc_arch, "projekt", &["cel-arch"]);
+    notatka(
+        &sk,
+        "projekty/cel arch",
+        "Cel arch",
+        &tresc_arch,
+        "projekt",
+        &["cel-arch"],
+    );
     notatka(
         &sk,
         "projekty/linkujaca",
@@ -404,14 +412,7 @@ fn test_zmiana_kluczy_bez_czytania_notatek_i_bez_wektorow() {
         let db = ix.baza().expect("baza indeksu");
         wektory_wiersze(db)
     };
-    zapisz_klucze_test(
-        &sk,
-        &[(
-            MUZYKA,
-            &["czemu nutki nie grają"][..],
-            &["odtwarzacz"][..],
-        )],
-    );
+    zapisz_klucze_test(&sk, &[(MUZYKA, &["czemu nutki nie grają"][..], &["odtwarzacz"][..])]);
     odswiez_z_test(&mut ix, false, |rel| -> Result<Notatka, Blad> {
         panic!("wczytaj({rel}) przy zmianie samych kluczy")
     })
@@ -420,14 +421,7 @@ fn test_zmiana_kluczy_bez_czytania_notatek_i_bez_wektorow() {
         wyniki(&ix, "nutki").into_iter().take(1).collect::<Vec<_>>(),
         vec![MUZYKA.to_owned()]
     );
-    zapisz_klucze_test(
-        &sk,
-        &[(
-            MUZYKA,
-            &["gdzie leci muzyka"][..],
-            &["grajek"][..],
-        )],
-    );
+    zapisz_klucze_test(&sk, &[(MUZYKA, &["gdzie leci muzyka"][..], &["grajek"][..])]);
     odswiez_z_test(&mut ix, false, |rel| -> Result<Notatka, Blad> {
         panic!("wczytaj({rel}) przy zmianie samych kluczy")
     })
@@ -456,14 +450,7 @@ fn test_zmiana_kluczy_bez_czytania_notatek_i_bez_wektorow() {
 fn test_stary_indeks_bez_kolumny_kluczy_przebudowuje_sie_raz() {
     let (_katalog, sk) = skarbiec_testowy();
     muzyka(&sk);
-    zapisz_klucze_test(
-        &sk,
-        &[(
-            MUZYKA,
-            &["czemu nutki nie grają"][..],
-            &["odtwarzacz"][..],
-        )],
-    );
+    zapisz_klucze_test(&sk, &[(MUZYKA, &["czemu nutki nie grają"][..], &["odtwarzacz"][..])]);
     let mut ix = Indeks::nowy(sk.clone()).expect("indeks");
     odswiez(&mut ix, false);
     ix.zamknij();

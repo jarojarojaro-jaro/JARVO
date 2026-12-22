@@ -28,7 +28,6 @@ use jarvo_rdzen::sciezki::{MACOS, WINDOWS};
 use jarvo_rdzen::system;
 use jarvo_rdzen::zmiany_hosta::casefold;
 
-use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec as skb;
 use jarvo_skarbiec::skarbiec::{FOLDERY_SKARBCA, Notatka, Skarbiec};
 
@@ -559,18 +558,6 @@ fn zadanie_z_zapasem_impl(task: &str, hermes: &crate::Hermes<'_>) -> Result<bool
     Ok(false)
 }
 
-fn z_indeksem<T>(sk: &Skarbiec, f: impl FnOnce(&mut Indeks) -> Result<T, Blad>) -> Result<T, Blad> {
-    let mut ix = Indeks::nowy(sk.clone())?;
-    let r = f(&mut ix);
-    ix.zamknij();
-    r
-}
-
-fn odswiez_indeks(ix: &mut Indeks) -> Result<(), Blad> {
-    ix.odswiez(false, &mut |tekst: &str| eprintln!("{tekst}"))?;
-    Ok(())
-}
-
 fn wynik_porzadkow(w: &porzadki::WynikPorzadkow, z_mapa: bool) -> Value {
     let mut m = w.pola.clone();
     if z_mapa {
@@ -581,35 +568,6 @@ fn wynik_porzadkow(w: &porzadki::WynikPorzadkow, z_mapa: bool) -> Value {
         m.insert("_mapa".to_owned(), Value::Object(mapa));
     }
     Value::Object(m)
-}
-
-fn przekierowanie_sk(sk: &Skarbiec, rel: &str) -> Result<Option<String>, Blad> {
-    let bez_md = rel.trim().trim_matches('/');
-    let bez_md = bez_md.strip_suffix(".md").unwrap_or(bez_md);
-    if bez_md.is_empty() || bez_md.starts_with("archiwum/") {
-        return Ok(None);
-    }
-    let stara = format!("archiwum/{bez_md}");
-    if !sk.istnieje(&stara)? {
-        return Ok(None);
-    }
-    let Ok(p) = sk.plik(&stara) else {
-        return Ok(Some(stara));
-    };
-    let Ok(dane) = fs::read(&p) else {
-        return Ok(Some(stara));
-    };
-    let tekst = String::from_utf8_lossy(&dane);
-    let tekst = przenosne::nowe_linie(&tekst).into_owned();
-    let (fm, _) = skb::podziel(&tekst);
-    let nastepca_raw = skb::wartosc_str_or_empty(&fm, "zastapiona_przez");
-    let nastepca_trim = nastepca_raw.trim().trim_matches('/');
-    let nastepca = nastepca_trim.strip_suffix(".md").unwrap_or(nastepca_trim);
-    if !nastepca.is_empty() && !nastepca.starts_with("archiwum/") && sk.istnieje(nastepca)? {
-        Ok(Some(nastepca.to_owned()))
-    } else {
-        Ok(Some(stara))
-    }
 }
 
 fn rozwiaz_sk(
@@ -1202,72 +1160,6 @@ fn tytul_huba_agenta_impl(a: &Map<String, Value>) -> Result<String, Blad> {
     }
     czesci.push(format!("({name_txt})"));
     Ok(czesci.join(" "))
-}
-
-fn cofnij_skarbca(sk: &Skarbiec) -> String {
-    if !sk.root.join(".git").exists() {
-        return "skarbiec nie ma punktów zapisu (brak git)".to_owned();
-    }
-    let r = sk.git(&["log", "-1", "--format=%s"]);
-    let ostatni = match &r {
-        Some(o) if o.status.success() => {
-            let tekst = String::from_utf8_lossy(&o.stdout);
-            let przyciety = system::py_strip(&tekst);
-            if przyciety.is_empty() {
-                "?".to_owned()
-            } else {
-                przyciety.to_owned()
-            }
-        }
-        _ => "?".to_owned(),
-    };
-    let r = sk.git(&["revert", "--no-edit", "HEAD"]);
-    let sukces = r.as_ref().is_some_and(|o| o.status.success());
-    if !sukces {
-        let tekst = match &r {
-            Some(o) => {
-                let stderr = String::from_utf8_lossy(&o.stderr).into_owned();
-                let stdout = String::from_utf8_lossy(&o.stdout).into_owned();
-                let surowy = if !stderr.is_empty() { stderr } else { stdout };
-                system::py_strip(&surowy).to_owned()
-            }
-            None => "brak git".to_owned(),
-        };
-        return format!("nie udało się cofnąć: {tekst}");
-    }
-    format!("cofnięto punkt zapisu: {ostatni}")
-}
-
-fn stan_kluczy_impl(ix: &mut Indeks) -> Result<Value, Blad> {
-    let mut z_kluczami: HashSet<String> = HashSet::new();
-    {
-        let db = ix.baza()?;
-        let mut stmt = db.prepare("SELECT sciezka FROM klucze")?;
-        let mut rows = stmt.query([])?;
-        while let Some(r) = rows.next()? {
-            z_kluczami.insert(r.get::<_, String>(0)?);
-        }
-    }
-    let mut notatek = 0i64;
-    let mut z = 0i64;
-    {
-        let db = ix.baza()?;
-        let mut stmt = db.prepare("SELECT sciezka FROM pliki")?;
-        let mut rows = stmt.query([])?;
-        while let Some(r) = rows.next()? {
-            let rel: String = r.get(0)?;
-            if zapisy::notatka_do_kluczy(&rel) {
-                notatek += 1;
-                if z_kluczami.contains(&rel) {
-                    z += 1;
-                }
-            }
-        }
-    }
-    let mut m = Map::new();
-    m.insert("notatek".to_owned(), Value::from(notatek));
-    m.insert("z_kluczami".to_owned(), Value::from(z));
-    Ok(Value::Object(m))
 }
 
 fn wykonaj_operacje_porzadkowa(
@@ -2184,13 +2076,6 @@ fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>
             let sk = skarbiec_z_obj(obj)?;
             nadrob_klucze_impl(&sk, obj, hermes)
         }
-        "stan_kluczy" => {
-            let sk = skarbiec_z_obj(obj)?;
-            z_indeksem(&sk, |ix| {
-                odswiez_indeks(ix)?;
-                stan_kluczy_impl(ix)
-            })
-        }
 
         // ---- księga błędów
         "norm_komunikatu" => {
@@ -2877,7 +2762,7 @@ fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>
         "przekierowanie" => {
             let sk = skarbiec_z_obj(obj)?;
             let rel = tekst_wymagany(obj, "rel")?;
-            Ok(match przekierowanie_sk(&sk, rel)? {
+            Ok(match sk.przekierowanie(rel)? {
                 Some(s) => Value::String(s),
                 None => Value::Null,
             })
@@ -3030,7 +2915,7 @@ fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>
         }
         "cofnij" => {
             let sk = skarbiec_z_obj(obj)?;
-            Ok(Value::String(cofnij_skarbca(&sk)))
+            Ok(Value::String(crate::main_wiedzy::cofnij_skarbca(&sk)))
         }
 
         _ => Err(Blad::komunikat(

@@ -543,55 +543,6 @@ def test_ponowienie_po_czesciowej_awarii_nie_dubluje_szkicu_ani_archiwum(dane, m
     assert "Archiwalny 0:" not in plik.read_text(encoding="utf-8")
 
 
-def test_ponowienie_po_awarii_zamiany_memory_kolejnosc_fsync(dane, monkeypatch):
-    """Wymaga testu Rusta: podmiany Pythona `os.fsync` i `_zapisz_jak_hermes` nie sięgają wnętrza Rusta.
-    Kolejność fsync archiwum przed zapisem MEMORY.md i ponowienie bez duplikatu wpisów w archiwum."""
-    sk, profil = dane["sk"], dane["profil"]
-    plik = profil / "memories" / "MEMORY.md"
-    archiwum = profil / w.ARCHIWUM_PAMIECI
-    wpisy_pelne = [
-        "Archiwalny 0:\nlinia A\n" + "z" * 40,
-        "Archiwalny 1: " + "y" * 45,
-        *[f"Archiwalny {i}: " + "x" * 45 for i in range(2, 5)],
-    ]
-    plik.write_text("\n§\n".join(wpisy_pelne), encoding="utf-8")
-    monkeypatch.setenv("WIEDZA_DZIS", "2026-12-13")
-    kolejnosc = []
-    oryg_fsync = w.os.fsync
-    oryg_zapisz = w._zapisz_jak_hermes
-    blad_pamieci = {"raz": True}
-
-    def fsync_sledzony(fd):
-        kolejnosc.append("fsync")
-        return oryg_fsync(fd)
-
-    def zapisz_z_awaria(p_cel, tresc):
-        kolejnosc.append("zapisz_pamiec")
-        if blad_pamieci["raz"] and p_cel == plik:
-            blad_pamieci["raz"] = False
-            raise OSError("tymczasowa blokada MEMORY.md")
-        return oryg_zapisz(p_cel, tresc)
-
-    monkeypatch.setattr(w.os, "fsync", fsync_sledzony)
-    monkeypatch.setattr(w, "_zapisz_jak_hermes", zapisz_z_awaria)
-
-    r1 = w.synchronizuj_pamiec(sk, profil, "jarvo")
-    assert r1.get("ponow") is True
-    assert archiwum.read_text(encoding="utf-8").count("Archiwalny 0:") == 1
-    assert kolejnosc[:2] == ["fsync", "zapisz_pamiec"]
-
-    # ponowienie kolejnego dnia kończy odchudzanie bez duplikowania wpisów w archiwum
-    monkeypatch.setenv("WIEDZA_DZIS", "2026-12-14")
-    r2 = w.synchronizuj_pamiec(sk, profil, "jarvo")
-    assert r2.get("archiwum", 0) >= 2
-    tresc_archiwum = archiwum.read_text(encoding="utf-8")
-    assert tresc_archiwum.count("Archiwalny 0:") == 1
-    assert tresc_archiwum.count("Archiwalny 1:") == 1
-    assert "Archiwalny 0:" not in plik.read_text(encoding="utf-8")
-
-
-
-
 def test_szkic_z_user_md_trafia_do_user(dane):
     """Lustro USER.md (pamiec-jarvo-user): fakt idzie do user/, choćby model zaproponował agenci/jarvo/."""
     sk = dane["sk"]

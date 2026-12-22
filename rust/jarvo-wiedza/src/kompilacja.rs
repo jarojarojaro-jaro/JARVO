@@ -8,7 +8,7 @@
 
 mod model;
 mod notatka;
-mod pomoc;
+pub(crate) mod pomoc;
 pub(crate) mod tekst;
 
 use std::collections::HashSet;
@@ -169,6 +169,11 @@ pub fn kompiluj(sk: &Skarbiec, args: &Value, hermes: &crate::Hermes<'_>) -> Resu
 pub(crate) fn metoda(sk: &Skarbiec, op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let k = Kompilacja::nowa(sk, args, hermes)?;
     match op {
+        "kompilacja.orzeczenia" => {
+            let agent = args["szkic"]["agent"].as_str().unwrap_or_default();
+            let marka = k.marka_wartosci(agent, args["szkic"].get("marka"))?;
+            Ok(serde_json::json!(k.orzeczenia(agent, &marka)?))
+        }
         "kompilacja.szkice" => Ok(serde_json::json!(k.szkice()?)),
         "kompilacja.sprzatnij_zrobione" => Ok(Value::from(k.sprzatnij_zrobione()?)),
         "kompilacja.cel_kompilacji" => Ok(Value::Bool(k.cel_kompilacji(args["rel"].as_str().unwrap_or_default()))),

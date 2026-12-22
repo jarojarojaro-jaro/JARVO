@@ -30,8 +30,8 @@ use jarvo_rdzen::przenosne;
 use jarvo_rdzen::system;
 use jarvo_skarbiec::skarbiec::{as_posix, zawiera_sekret};
 
-use crate::przed::{marka_z_meta, poza_zakresem};
 pub use crate::przed::{korzen, profil, sciezki};
+use crate::przed::{marka_z_meta, poza_zakresem};
 pub use crate::szukanie::{WSPOLNE_DLA_MAREK, w_zakresie, zakres_marki};
 pub use crate::zapisy::meta_agentow;
 

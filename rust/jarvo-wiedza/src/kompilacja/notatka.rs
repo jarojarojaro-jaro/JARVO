@@ -188,23 +188,22 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         Ok(out)
     }
 
-    pub(super) fn orzeczenia(&self, szkic: &Szkic) -> Result<Vec<String>, Blad> {
+    pub(super) fn orzeczenia(&self, agent: &str, marka: &str) -> Result<Vec<String>, Blad> {
         let mut pliki: Vec<String> = vec!["orzeczenia/wszyscy".to_owned()];
-        if !szkic.agent.is_empty() {
+        if !agent.is_empty() {
             let z_meta = self
                 ._agenci
-                .get(&szkic.agent)
+                .get(agent)
                 .and_then(Value::as_object)
                 .and_then(|m| m.get("orzeczenia"));
             let rel = match z_meta {
                 Some(v) if prawdziwa(v) => tekst_pythona(v),
-                _ => format!("orzeczenia/{}", szkic.agent),
+                _ => format!("orzeczenia/{agent}"),
             };
             pliki.push(rel);
         }
-        let marka = self.marka(szkic)?;
         let marki: Vec<String> = if !marka.is_empty() {
-            vec![marka]
+            vec![marka.to_owned()]
         } else {
             szukanie::marki_z_orzeczeniami(&self.sk)
         };
@@ -298,7 +297,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             );
             linie.insert(1, linia);
         }
-        let orz = self.orzeczenia(szkic)?;
+        let orz = self.orzeczenia(&szkic.agent, &marka)?;
         if orz.is_empty() {
             linie.push("- brak".to_owned());
         } else {

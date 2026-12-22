@@ -27,7 +27,7 @@ use std::time::Duration;
 use rusqlite::params;
 use serde_json::{Map, Value};
 
-use jarvo_build::util::base64;
+use base64::{Engine, engine::general_purpose::STANDARD};
 use jarvo_rdzen::blad::{Blad, Rodzaj};
 use jarvo_rdzen::fundament::json::typ_pythona;
 use jarvo_rdzen::fundament::sqlite::otworz_ro;
@@ -175,7 +175,7 @@ fn aktualne(obj: &Map<String, Value>) -> Result<Value, Blad> {
             let mut lista_wierszy = Vec::with_capacity(wiersze.len());
             for (s, h, b) in wiersze {
                 odcisk_nowy.push((s.clone(), h));
-                lista_wierszy.push(Value::Array(vec![Value::String(s), Value::String(base64(&b))]));
+                lista_wierszy.push(Value::Array(vec![Value::String(s), Value::String(STANDARD.encode(&b))]));
             }
             (wersja, Some(odcisk_nowy), Some(lista_wierszy))
         }

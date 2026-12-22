@@ -262,6 +262,14 @@ class Indeks:
     def porzadkuj_fts(self):
         return _ix('porzadkuj_fts', ix=self)
 
+    @staticmethod
+    def slowa(q):
+        return _ix('slowa', q=q)
+
+    @staticmethod
+    def zapytanie(q):
+        return _ix('zapytanie', q=q)
+
     def slowa_informacyjne(self, q, n=12):
         return _ix('slowa_informacyjne', ix=self, q=q, n=n)
 
@@ -313,6 +321,12 @@ class KlientWektorow:
     def blad(self):
         return _ix('klient.blad', klient=self)
 
+    def _ustaw_token(self, wartosc):
+        _ix('klient.ustaw_token', klient=self, token=wartosc)
+
+    token = property(fset=_ustaw_token)
+
+    @property
     def dostepny(self):
         return _ix('klient.dostepny', klient=self)
 
@@ -472,14 +486,18 @@ plik_pamieci = _funkcja(_pm, 'plik_pamieci profil cel', Path)
 
 def main(argv=None):
     utf8_wyjscie()
-    return wiedza({'model': _model}, 'main', argv=sys.argv[1:] if argv is None else argv)
+    model = None
 
+    def wywolaj(system, user, max_tokens):
+        nonlocal model
+        if model is None:
+            spec = importlib.util.spec_from_file_location('jarvo_kompilacja', Path(__file__).with_name('kompilacja.py'))
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            model = mod._Hermes(mod.model_profilu(os.environ.get('JARVO_WIEDZA_PROFIL') or 'jarvo', max_tokens))
+        return model.wywolaj(system, user, max_tokens)
 
-def _model(system, user, max_tokens):
-    spec = importlib.util.spec_from_file_location('jarvo_kompilacja', Path(__file__).with_name('kompilacja.py'))
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod.model_profilu(os.environ.get('JARVO_WIEDZA_PROFIL') or 'jarvo', max_tokens)(system, user)
+    return wiedza({'model': wywolaj}, 'main', argv=sys.argv[1:] if argv is None else argv)
 
 
 if __name__ == '__main__':

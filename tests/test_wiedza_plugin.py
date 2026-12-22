@@ -596,7 +596,7 @@ def test_lustro_pamieci_i_wyciag(srodowisko, monkeypatch):
 @pytest.mark.parametrize("przerwa", ["cisza", "koniec sesji"])
 @pytest.mark.parametrize("restart", [False, True])
 def test_krotka_korekta_czeka_na_nastepny_wyciag(srodowisko, monkeypatch, przerwa, restart):
-    _, home, sk, p = srodowisko
+    root, home, sk, p = srodowisko
     korekta = "Nie wysyłaj raportu rano, wysyłaj go wieczorem.".ljust(60, "!")
     kolejna = "Raport ma zawierać liczbę zamówień i sumę wpłat z każdego sklepu z ostatniego dnia."
     wywolania = []
@@ -684,22 +684,42 @@ def test_tura_z_ekranem_albo_telefonem_daje_do_wyciagu_tylko_slowa_wlasciciela(s
     assert "Dobrze, raport w piątek rano." in zapis and zapis.count(pl.POMINIETY_EKRAN) == 3
 
 
-def _rozmowy_z_czatem(stan: Path, sesja: str, agent: str):
-    """rozmowy.db panelu z wątkiem zwykłej rozmowy (`czat`), sesją `sesja` członka `agent` i jedną turą zwykłą."""
+def _zapis_panelu(stan, sesja, agent, watek, tekst, czat, at, odpowiedz):
     from conftest import load_script
     rz = load_script("hq/plugin/rozmowy.py", "jarvo_test_wiedza_rozmowy")
     db = rz.Rozmowy(stan / "rozmowy.db")
-    db.migruj()
-    wt = db.utworz_watek(tytul="waciki", czat=True)
-    db.ustaw_sesje(wt["id"], agent, sesja, powod="start")
-
-    def tura(tekst: str, czat: bool, at: float) -> None:
-        e = db.dodaj_wpis(wt["id"], rodzaj="wlasciciel", tekst=tekst, dane={"czat": True} if czat else {})
-        p = db.dodaj_przebieg(watek_id=wt["id"], wpis_id=e["id"], agent=agent, lancuch_id=e["id"],
-                              payload={"prosba": tekst, **({"czat": True} if czat else {})})
+    try:
+        if watek is None:
+            db.migruj()
+            watek = db.utworz_watek(tytul="waciki", czat=True)["id"]
+            db.ustaw_sesje(watek, agent, sesja, powod="start")
+        dane = {"czat": True} if czat else {}
+        e = db.dodaj_wpis(watek, rodzaj="wlasciciel", tekst=tekst, dane=dane)
+        p = db.dodaj_przebieg(watek_id=watek, wpis_id=e["id"], agent=agent, lancuch_id=e["id"],
+                              payload={"prosba": tekst, **dane})
         db.zmien_przebieg(p["id"], sesja_id=sesja, wyslany_at=at)
+        odpowiedz.send(watek)
+    finally:
+        db.zamknij()
 
-    return db, tura
+
+def _rozmowy_z_czatem(stan: Path, sesja: str, agent: str):
+    """Panel używa rusqlite w osobnym procesie, dostawca pamięci czyta rozmowy przez sqlite3."""
+    import multiprocessing
+    ctx = multiprocessing.get_context("spawn")
+    watek = None
+
+    def tura(tekst, czat, at):
+        nonlocal watek
+        odczyt, zapis = ctx.Pipe(False)
+        with odczyt, zapis:
+            proces = ctx.Process(target=_zapis_panelu, args=(stan, sesja, agent, watek, tekst, czat, at, zapis))
+            proces.start()
+            proces.join()
+            assert proces.exitcode == 0
+            watek = odczyt.recv()
+
+    return tura
 
 
 def test_zwykla_rozmowa_czyta_ale_nic_nie_zapisuje(srodowisko, monkeypatch):
@@ -711,7 +731,7 @@ def test_zwykla_rozmowa_czyta_ale_nic_nie_zapisuje(srodowisko, monkeypatch):
     root, home, sk, p = srodowisko
     stan = root / "jarvo" / "state"
     monkeypatch.setenv("HERMES_HOME", str(home))
-    db, tura = _rozmowy_z_czatem(stan, "sesja-czat", "jarvo-web")
+    tura = _rozmowy_z_czatem(stan, "sesja-czat", "jarvo-web")
     tura("znajdź mi waciki kosmetyczne", True, time.time())
     assert pl._czat_sesji("sesja-czat", stan) == (True, True) and pl._czat_sesji("sesja-123", stan) == (False, False)
     for narzedzie in sorted(ZAPISY_CZATU):
@@ -751,7 +771,6 @@ def test_zwykla_rozmowa_czyta_ale_nic_nie_zapisuje(srodowisko, monkeypatch):
     nowy = json.loads(pl.przypomnienie_bledu("session_search", wynik, session_id="sesja-123"))
     assert [x["session_id"] for x in nowy["results"]] == ["sesja-inna"]
     assert pl.przypomnienie_bledu("session_search", json.dumps({"results": [{"session_id": "sesja-inna"}]}), session_id="sesja-123") is None
-    db.zamknij()
 
 
 def test_hak_kanbana(srodowisko, monkeypatch):
@@ -1225,12 +1244,13 @@ def test_skrocony_zapis_zachowuje_autora_urwanej_wypowiedzi(srodowisko, monkeypa
     """Tura dłuższa niż limit idzie sama i traci początek, a urwana wypowiedź zachowuje autora; następna tura idzie
     w następnej części w całości."""
     root, home, sk, p = srodowisko
-    dlugi = "Moim zdaniem " * 2000 + "blokada bywa wyborem."
+    dlugi = "Moim zdaniem " * 310
     wywolania = []
     monkeypatch.setattr(pl, "wywolaj_model", lambda s, u, max_tokens=1200:
                         wywolania.append(u) or "## Fakty\n- Ustalenie testowe o rozmowie i jej przebiegu, wystarczająco długie.\nTytuł: Rozmowa testowa")
     historia = [{"role": "user", "content": "Co sądzisz?"},
-                {"role": "assistant", "content": dlugi},
+                *[{"role": "assistant", "content": dlugi} for _ in range(6)],
+                {"role": "assistant", "content": "blokada bywa wyborem."},
                 {"role": "user", "content": "Nie zgadzam się."}]
     p.on_session_end(historia)
     assert len(wywolania) == 2
@@ -1409,12 +1429,15 @@ def test_progi_wyciagu(srodowisko, monkeypatch):
     p.sync_turn("gdzie jest kod?", "w repo", session_id="s-krotka")
     p.sync_turn("a wgrywanie?", "tylko Jarvo", session_id="s-krotka")
     p.sync_turn("hej", "cześć", session_id="s-jedna")
-    p._obieg_ciszy(teraz + pl.CISZA_S - 5)                                   # jeszcze nie 10 min ciszy
+    assert p._sesje_po_ciszy(teraz + pl.CISZA_S - 5) == []
+    assert [sid for sid, _ in p._sesje_po_ciszy(teraz + pl.CISZA_S + 5)] == ["s-krotka"]
+    # Dwie tury wystarczą do kwalifikacji. Dopiero zapis długości 200 znaków trafia do modelu.
+    p._obieg_ciszy(teraz + pl.CISZA_S + 5)
     assert len(wywolania) == 1
-    p._obieg_ciszy(teraz + pl.CISZA_S + 5)                                   # 2 wiadomości tak, jedno „hej” nie
+    p.sync_turn("a jutro?", "O wdrożeniu zdecyduje właściciel. " * 6, session_id="s-krotka")
+    p._obieg_ciszy(time.time() + pl.CISZA_S + 5)
     assert len(wywolania) == 2 and "gdzie jest kod?" in wywolania[-1] and "hej" not in wywolania[-1]
-    p._obieg_ciszy(teraz + pl.CISZA_S + 5)                                   # już wyciągnięte
-    assert len(wywolania) == 2
+    assert p._sesje_po_ciszy(time.time() + pl.CISZA_S + 5) == []
 
 
 def test_nieudany_wyciag_po_ciszy_nie_wraca_co_minute(srodowisko, monkeypatch):

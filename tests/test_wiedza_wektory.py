@@ -331,10 +331,16 @@ def test_ranking_w_usludze_jak_w_procesie(sk):
         for i in (ix, inny):
             i.odswiez()
             i.odswiez_wektory(AtrapaWektorow())
-        with usluga_atrapy(sk.stan):
+        with usluga_atrapy(sk.stan) as serwer:
             k = w.KlientWektorow(sk.stan, 5.0)
             z_uslugi = []
-            k.najblizsze = lambda *a, _n=k.najblizsze: z_uslugi.append(a) or _n(*a)
+            ranking = serwer.macierz.najblizsze
+
+            def zmierz(pytania, n, zakres):
+                z_uslugi.append(len(pytania) // (4 * serwer.wymiar))
+                return ranking(pytania, n, zakres)
+
+            serwer.macierz.najblizsze = zmierz
             for q in ("jak odstraszyć automaty?", "kopie stron co noc", "oferta Acme", dlugie):
                 for zakres in ((), ("brands/acme/", "pojecia/")):
                     wyn = ix.szukaj_wektorami(k, q, zakres=zakres)
@@ -344,7 +350,7 @@ def test_ranking_w_usludze_jak_w_procesie(sk):
                     assert all(w.w_zakresie(s, zakres) for s, _w in wyn)
             remis = ix.szukaj_wektorami(k, "oferta Acme")
             assert [s for s, _w in remis[:2]] == ["brands/acme/kopia oferty", "brands/acme/oferta"] and remis[0][1] == remis[1][1]
-            assert len(z_uslugi) == 9 and len(z_uslugi[6][0]) == len(w.zdania_zapytania(dlugie)) > 1
+            assert len(z_uslugi) == 9 and z_uslugi[6] == len(w.zdania_zapytania(dlugie)) > 1
             assert inny.szukaj_wektorami(k, "kopie stron co noc") == inny.szukaj_wektorami(AtrapaWektorow(), "kopie stron co noc")
             assert len(z_uslugi) == 9                                                    # inny indeks: bez /szukaj
     finally:

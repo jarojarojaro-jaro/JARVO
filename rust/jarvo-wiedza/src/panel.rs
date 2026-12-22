@@ -456,7 +456,7 @@ fn graf_impl(ix: &Indeks) -> Result<Value, BladPanelu> {
         *wy.entry(l.z.clone()).or_insert(0) += 1;
         let mut m = Map::new();
         m.insert("z".to_owned(), Value::String(l.z));
-        m.insert("do_".to_owned(), Value::String(l.do_));
+        m.insert("do".to_owned(), Value::String(l.do_));
         m.insert("auto".to_owned(), Value::Bool(l.auto_));
         linki.push(m);
     }

@@ -580,12 +580,9 @@ dependencies = [
 name = "jarvo-build"
 version = "0.1.0"
 dependencies = [
- "chrono",
- "flate2",
  "jarvo-rdzen",
  "regex",
  "serde_json",
- "sha2",
 ]
 
 [[package]]
@@ -645,6 +642,7 @@ dependencies = [
 name = "jarvo-wiedza"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "chrono",
  "fancy-regex",
  "jarvo-build",
@@ -664,7 +662,6 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "fancy-regex",
- "getrandom 0.2.17",
  "jarvo-rdzen",
  "libc",
  "regex",

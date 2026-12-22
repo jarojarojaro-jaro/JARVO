@@ -222,31 +222,33 @@ fn loads_json_pythona(s: &str) -> Option<Value> {
                     continue;
                 }
                 let nast = b[i + 1];
-                if nast == b'u' && i + 6 <= b.len() {
-                    if let Some(unit) = hex4(&b[i + 2..i + 6]) {
-                        if (0xD800..=0xDBFF).contains(&unit) {
-                            if i + 12 <= b.len() && b[i + 6] == b'\\' && b[i + 7] == b'u' {
-                                if let Some(low) = hex4(&b[i + 8..i + 12])
-                                    && (0xDC00..=0xDFFF).contains(&low)
-                                {
-                                    out.extend_from_slice(&b[i..i + 12]);
-                                    i += 12;
-                                    continue;
-                                }
-                            }
-                            surrogat_na_znak(unit, &mut out);
-                            i += 6;
+                if nast == b'u'
+                    && i + 6 <= b.len()
+                    && let Some(unit) = hex4(&b[i + 2..i + 6])
+                {
+                    if (0xD800..=0xDBFF).contains(&unit) {
+                        if i + 12 <= b.len()
+                            && b[i + 6] == b'\\'
+                            && b[i + 7] == b'u'
+                            && let Some(low) = hex4(&b[i + 8..i + 12])
+                            && (0xDC00..=0xDFFF).contains(&low)
+                        {
+                            out.extend_from_slice(&b[i..i + 12]);
+                            i += 12;
                             continue;
                         }
-                        if (0xDC00..=0xDFFF).contains(&unit) {
-                            surrogat_na_znak(unit, &mut out);
-                            i += 6;
-                            continue;
-                        }
-                        out.extend_from_slice(&b[i..i + 6]);
+                        surrogat_na_znak(unit, &mut out);
                         i += 6;
                         continue;
                     }
+                    if (0xDC00..=0xDFFF).contains(&unit) {
+                        surrogat_na_znak(unit, &mut out);
+                        i += 6;
+                        continue;
+                    }
+                    out.extend_from_slice(&b[i..i + 6]);
+                    i += 6;
+                    continue;
                 }
                 out.extend_from_slice(&b[i..i + 2]);
                 i += 2;
@@ -309,8 +311,7 @@ fn loads_json_pythona(s: &str) -> Option<Value> {
                     poprawna = false;
                 }
             }
-            let granica = j >= b.len()
-                || matches!(b[j], b' ' | b'\t' | b'\n' | b'\r' | b',' | b']' | b'}' | b':');
+            let granica = j >= b.len() || matches!(b[j], b' ' | b'\t' | b'\n' | b'\r' | b',' | b']' | b'}' | b':');
             if poprawna && granica {
                 out.push(b'0');
             } else {
@@ -703,10 +704,10 @@ where
 
 const LICZNIK_BLEDOW: &str = "bledy-licznik.json";
 
-static KSIEGI: LazyLock<Mutex<HashMap<String, WpisCache<Vec<Notatka>>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-static SESJE: LazyLock<Mutex<VecDeque<(String, HashSet<String>)>>> =
-    LazyLock::new(|| Mutex::new(VecDeque::new()));
+type Ksiegi = HashMap<String, WpisCache<Vec<Notatka>>>;
+type Sesje = VecDeque<(String, HashSet<String>)>;
+static KSIEGI: LazyLock<Mutex<Ksiegi>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static SESJE: LazyLock<Mutex<Sesje>> = LazyLock::new(|| Mutex::new(VecDeque::new()));
 static START: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 fn teraz_monotoniczny() -> f64 {
@@ -912,10 +913,7 @@ where
         let wynik = crate::metody_sk::wywolaj("licznik_bledow", &args, self.hermes)?;
         match wynik {
             Value::Object(mapa) => Ok(mapa),
-            _ => Err(Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                "licznik_bledow musi zwrócić słownik",
-            )),
+            _ => Err(Blad::komunikat(Rodzaj::ZlyTyp, "licznik_bledow musi zwrócić słownik")),
         }
     }
 
@@ -937,8 +935,8 @@ where
         }
     }
 
-    fn log_debug(&mut self, _tekst: &str) -> Result<(), Blad> {
-        Ok(())
+    fn log_debug(&mut self, tekst: &str) -> Result<(), Blad> {
+        (self.hermes)("debug", serde_json::json!([tekst])).map(|_| ())
     }
 
     fn zajmij(&mut self, plik: &Path, czekaj: f64) -> Result<BlokadaRust, Blad> {
@@ -1042,12 +1040,7 @@ fn stale_odpowiedz(obj: &Map<String, Value>) -> Value {
     m.insert("NAGLOWEK".to_owned(), Value::String(NAGLOWEK.to_owned()));
     if let Some(v) = obj.get("nazwy") {
         let wybrane: Option<HashSet<String>> = match v {
-            Value::Array(lista) => Some(
-                lista
-                    .iter()
-                    .filter_map(|x| x.as_str().map(str::to_owned))
-                    .collect(),
-            ),
+            Value::Array(lista) => Some(lista.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()),
             Value::String(s) => Some(std::iter::once(s.clone()).collect()),
             _ => None,
         };

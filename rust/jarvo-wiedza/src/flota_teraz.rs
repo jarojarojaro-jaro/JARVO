@@ -87,10 +87,7 @@ fn czas_poza_zakresem_platformy() -> Blad {
 /// `_godz(ts)` z Pythona: `time.strftime("%H:%M", time.localtime(float(ts)))`.
 pub fn godz(ts: f64) -> Result<String, Blad> {
     if ts.is_nan() {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            "Invalid value NaN (not a number)",
-        ));
+        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "Invalid value NaN (not a number)"));
     }
     if !ts.is_finite() {
         return Err(przepelnienie_czasu());
@@ -275,7 +272,7 @@ fn hex_cyfra(b: u8) -> Option<u8> {
 
 fn dekoduj_hex(tekst: &str) -> Result<Vec<u8>, Blad> {
     let bajty = tekst.as_bytes();
-    if bajty.len() % 2 != 0 {
+    if !bajty.len().is_multiple_of(2) {
         return Err(Blad::komunikat(
             Rodzaj::ZlaWartosc,
             "nieprawidłowa długość hex wartości SQL",
@@ -283,10 +280,10 @@ fn dekoduj_hex(tekst: &str) -> Result<Vec<u8>, Blad> {
     }
     let mut out = Vec::with_capacity(bajty.len() / 2);
     for para in bajty.chunks(2) {
-        let hi = hex_cyfra(para[0])
-            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "nieprawidłowy hex wartości SQL"))?;
-        let lo = hex_cyfra(para[1])
-            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "nieprawidłowy hex wartości SQL"))?;
+        let hi =
+            hex_cyfra(para[0]).ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "nieprawidłowy hex wartości SQL"))?;
+        let lo =
+            hex_cyfra(para[1]).ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "nieprawidłowy hex wartości SQL"))?;
         out.push((hi << 4) | lo);
     }
     Ok(out)
@@ -341,12 +338,9 @@ fn wartosc_z_json(v: &Value) -> Result<WartoscSql, Blad> {
             if let Some(i) = n.as_i64() {
                 Ok(WartoscSql::Integer(i))
             } else if let Some(u) = n.as_u64() {
-                i64::try_from(u).map(WartoscSql::Integer).map_err(|_| {
-                    Blad::komunikat(
-                        Rodzaj::ZlaWartosc,
-                        format!("liczba SQL poza zakresem: {u}"),
-                    )
-                })
+                i64::try_from(u)
+                    .map(WartoscSql::Integer)
+                    .map_err(|_| Blad::komunikat(Rodzaj::ZlaWartosc, format!("liczba SQL poza zakresem: {u}")))
             } else if let Some(f) = n.as_f64() {
                 Ok(WartoscSql::Real(f))
             } else {
@@ -385,10 +379,7 @@ fn wartosc_z_json(v: &Value) -> Result<WartoscSql, Blad> {
 
 fn wiersz_z_json(v: &Value) -> Result<Wiersz, Blad> {
     let Value::Object(mapa) = v else {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            "wiersz os-floty musi być obiektem",
-        ));
+        return Err(Blad::komunikat(Rodzaj::ZlyTyp, "wiersz os-floty musi być obiektem"));
     };
     let pole = |klucz: &str| -> Result<WartoscSql, Blad> {
         match mapa.get(klucz) {
@@ -439,10 +430,7 @@ pub fn w_toku(
         return Ok(Vec::new());
     }
     let prog = teraz - OKNO_S as f64;
-    let wynik = hermes(
-        STYK_W_TOKU,
-        json!([tekst_sciezki(baza), float_do_json(prog)]),
-    )?;
+    let wynik = hermes(STYK_W_TOKU, json!([tekst_sciezki(baza), float_do_json(prog)]))?;
     let Value::Array(lista) = wynik else {
         return Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
@@ -507,20 +495,12 @@ fn parsuj_zasoby(v: &WartoscSql) -> Result<Vec<String>, Blad> {
 }
 
 fn tytul_z_wartosci(v: &WartoscSql) -> String {
-    let tekst = if prawdziwa_sql(v) {
-        tekst_sql(v)
-    } else {
-        String::new()
-    };
+    let tekst = if prawdziwa_sql(v) { tekst_sql(v) } else { String::new() };
     tytul(&tekst)
 }
 
 fn prefiks_klucza(v: &WartoscSql) -> String {
-    let tekst = if prawdziwa_sql(v) {
-        tekst_sql(v)
-    } else {
-        String::new()
-    };
+    let tekst = if prawdziwa_sql(v) { tekst_sql(v) } else { String::new() };
     tekst.split(':').next().unwrap_or("").to_string()
 }
 
@@ -553,8 +533,7 @@ pub fn blok(
                 (x.clone(), klucz.clone())
             };
             let pasuje_zasob = zasoby.iter().any(|z| z == &x);
-            let pasuje_klucz =
-                matches!(&zadanie.klucz, WartoscSql::Text(s) if !s.is_empty() && s == &klucz);
+            let pasuje_klucz = matches!(&zadanie.klucz, WartoscSql::Text(s) if !s.is_empty() && s == &klucz);
             if pasuje_zasob || pasuje_klucz {
                 urzadzenia.remove(i);
                 if !zasoby.iter().any(|z| z == &x) {
@@ -579,10 +558,7 @@ pub fn blok(
             inne => {
                 return Err(Blad::komunikat(
                     Rodzaj::ZlyTyp,
-                    format!(
-                        "sequence item 0: expected str instance, {} found",
-                        typ_sqlita(inne)
-                    ),
+                    format!("sequence item 0: expected str instance, {} found", typ_sqlita(inne)),
                 ));
             }
         };
@@ -721,11 +697,7 @@ fn stale_json() -> Value {
 /// Dyspozytor funkcji `wiedza/plugin/flota_teraz.py` po nazwie (`op` bez prefiksu, dopuszczalne `wiedza.`
 /// i `flota_teraz.`) i obiekcie nazwanych argumentów. Obsługuje `w_toku`, `zajete`, `blok`, `_godz`/`godz`,
 /// `_tytul`/`tytul` i `stale`.
-pub fn wywolaj(
-    op: &str,
-    args: &Value,
-    hermes: &crate::Hermes<'_>,
-) -> Result<Value, Blad> {
+pub fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let bez_wiedzy = op.strip_prefix("wiedza.").unwrap_or(op);
     let operacja = bez_wiedzy.strip_prefix("flota_teraz.").unwrap_or(bez_wiedzy);
     let mapa = obiekt(args)?;
@@ -744,10 +716,7 @@ pub fn wywolaj(
             let wynik = zajete(&telefony, &wlasne, teraz)?;
             let mut wynik_obj = Map::new();
             for (urzadzenie, (klucz, t)) in wynik {
-                wynik_obj.insert(
-                    urzadzenie,
-                    Value::Array(vec![Value::String(klucz), float_do_json(t)]),
-                );
+                wynik_obj.insert(urzadzenie, Value::Array(vec![Value::String(klucz), float_do_json(t)]));
             }
             Ok(Value::Object(wynik_obj))
         }
@@ -757,9 +726,7 @@ pub fn wywolaj(
             let profil = tekst_wymagany(mapa, "profil")?;
             let wlasne = wlasne_wymagane(mapa)?;
             let teraz = teraz_opcjonalne(mapa)?;
-            Ok(Value::String(blok(
-                &baza, &telefony, profil, &wlasne, teraz, hermes,
-            )?))
+            Ok(Value::String(blok(&baza, &telefony, profil, &wlasne, teraz, hermes)?))
         }
         "_godz" | "godz" => {
             let v = mapa.get("ts").ok_or_else(|| brak_argumentu("ts"))?;
@@ -767,11 +734,7 @@ pub fn wywolaj(
         }
         "_tytul" | "tytul" => {
             let v = mapa.get("t").ok_or_else(|| brak_argumentu("t"))?;
-            let tekst = if prawdziwa(v) {
-                tekst_pythona(v)
-            } else {
-                String::new()
-            };
+            let tekst = if prawdziwa(v) { tekst_pythona(v) } else { String::new() };
             Ok(Value::String(tytul(&tekst)))
         }
         "stale" => Ok(stale_json()),
@@ -799,10 +762,7 @@ mod testy {
     impl Katalog {
         fn nowy() -> Self {
             let numer = LICZNIK.fetch_add(1, Ordering::Relaxed);
-            let sciezka = std::env::temp_dir().join(format!(
-                "jarvo-wiedza-flota-teraz-{}-{numer}",
-                std::process::id()
-            ));
+            let sciezka = std::env::temp_dir().join(format!("jarvo-wiedza-flota-teraz-{}-{numer}", std::process::id()));
             fs::create_dir_all(&sciezka).expect("katalog testu");
             Katalog(sciezka)
         }
@@ -863,12 +823,7 @@ mod testy {
     }
 
     fn bez_hermesa() -> impl Fn(&str, Value) -> Result<Value, Blad> {
-        |_, _| {
-            Err(Blad::komunikat(
-                Rodzaj::Runtime,
-                "nieoczekiwane wywołanie hermesa",
-            ))
-        }
+        |_, _| Err(Blad::komunikat(Rodzaj::Runtime, "nieoczekiwane wywołanie hermesa"))
     }
 
     #[test]
@@ -893,12 +848,7 @@ mod testy {
         let tekst = godz(0.0).unwrap();
         assert_eq!(tekst.len(), 5);
         assert_eq!(tekst.as_bytes()[2], b':');
-        assert!(
-            tekst
-                .bytes()
-                .enumerate()
-                .all(|(i, z)| i == 2 || z.is_ascii_digit())
-        );
+        assert!(tekst.bytes().enumerate().all(|(i, z)| i == 2 || z.is_ascii_digit()));
         let nan = godz(f64::NAN).unwrap_err();
         assert!(matches!(
             nan,
@@ -911,10 +861,7 @@ mod testy {
         assert_eq!(inf.to_string(), "timestamp out of range for platform time_t");
         assert!(matches!(inf, Blad::System { .. }));
         let duzy = godz(1e20).unwrap_err();
-        assert_eq!(
-            duzy.to_string(),
-            "timestamp out of range for platform time_t"
-        );
+        assert_eq!(duzy.to_string(), "timestamp out of range for platform time_t");
         #[cfg(unix)]
         {
             use chrono::{Local, LocalResult, TimeZone};
@@ -935,15 +882,7 @@ mod testy {
         let t0 = 1_800_000_000.0;
         let teraz = t0 + 3700.0;
         let wiersze = vec![
-            wiersz(
-                "p:bez_startu",
-                "jarvo",
-                "Bez startu",
-                "w_toku",
-                None,
-                "[]",
-                Some(""),
-            ),
+            wiersz("p:bez_startu", "jarvo", "Bez startu", "w_toku", None, "[]", Some("")),
             wiersz(
                 "k:open",
                 "jarvo-web",
@@ -1020,8 +959,7 @@ mod testy {
                 )
             })
             .collect::<Vec<_>>();
-        let hermes_limit =
-            |_: &str, _: Value| -> Result<Value, Blad> { Ok(Value::Array(limit.clone())) };
+        let hermes_limit = |_: &str, _: Value| -> Result<Value, Blad> { Ok(Value::Array(limit.clone())) };
         let wiersze = w_toku(&baza, &HashSet::new(), t0 + 100.0, &hermes_limit).unwrap();
         assert_eq!(wiersze.len(), MAKS_LINII);
         let id: Vec<String> = wiersze.iter().map(|w| tekst_sql(&w.id)).collect();
@@ -1047,16 +985,26 @@ mod testy {
             }
         ));
 
-        let hermes_zly_typ =
-            |_: &str, _: Value| -> Result<Value, Blad> { Ok(Value::Object(Map::new())) };
+        let hermes_zly_typ = |_: &str, _: Value| -> Result<Value, Blad> { Ok(Value::Object(Map::new())) };
         let blad = w_toku(&baza, &HashSet::new(), 0.0, &hermes_zly_typ).unwrap_err();
-        assert!(matches!(blad, Blad::Komunikat { rodzaj: Rodzaj::ZlyTyp, .. }));
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::ZlyTyp,
+                ..
+            }
+        ));
 
-        let hermes_bez_kolumny = |_: &str, _: Value| -> Result<Value, Blad> {
-            Ok(json!([{"id": "p:1", "agent": "jarvo"}]))
-        };
+        let hermes_bez_kolumny =
+            |_: &str, _: Value| -> Result<Value, Blad> { Ok(json!([{"id": "p:1", "agent": "jarvo"}])) };
         let blad = w_toku(&baza, &HashSet::new(), 0.0, &hermes_bez_kolumny).unwrap_err();
-        assert!(matches!(blad, Blad::Komunikat { rodzaj: Rodzaj::ZlyTyp, .. }));
+        assert!(matches!(
+            blad,
+            Blad::Komunikat {
+                rodzaj: Rodzaj::ZlyTyp,
+                ..
+            }
+        ));
 
         let hermes_zly_hex = |_: &str, _: Value| -> Result<Value, Blad> {
             Ok(json!([wiersz_z(
@@ -1113,23 +1061,12 @@ mod testy {
                 .is_empty()
         );
         fs::write(&telefony, "{nie-json").unwrap();
-        assert!(
-            zajete(&telefony, &HashSet::new(), teraz)
-                .unwrap()
-                .is_empty()
-        );
+        assert!(zajete(&telefony, &HashSet::new(), teraz).unwrap().is_empty());
         fs::write(&telefony, "[]").unwrap();
-        assert!(
-            zajete(&telefony, &HashSet::new(), teraz)
-                .unwrap()
-                .is_empty()
-        );
+        assert!(zajete(&telefony, &HashSet::new(), teraz).unwrap().is_empty());
         fs::write(&telefony, "{\"a\":{\"t\":0}}").unwrap();
         let wynik = zajete(&telefony, &HashSet::new(), 10.0).unwrap();
-        assert_eq!(
-            wynik,
-            vec![("telefon:a".to_string(), (String::new(), 0.0))]
-        );
+        assert_eq!(wynik, vec![("telefon:a".to_string(), (String::new(), 0.0))]);
     }
 
     #[test]
@@ -1183,15 +1120,7 @@ mod testy {
             ),
         )
         .unwrap();
-        let wynik = blok(
-            &baza,
-            &telefony,
-            "jarvo",
-            &zbior(&["sesja:S2"]),
-            teraz,
-            &hermes,
-        )
-        .unwrap();
+        let wynik = blok(&baza, &telefony, "jarvo", &zbior(&["sesja:S2"]), teraz, &hermes).unwrap();
         let linie: Vec<&str> = wynik.lines().collect();
         assert_eq!(linie[0], NAGLOWEK);
         assert!(linie.len() <= MAKS_LINII);
@@ -1200,8 +1129,7 @@ mod testy {
         let g3690 = godz(t0 + 3690.0).unwrap();
         let linia_open = format!("jarvo-web · Otwarta karta · od {g100} · pulpit");
         let linia_pytanie = format!("jarvo-ads · Pytanie (czeka na odpowiedź) · od {g120}");
-        let linia_second =
-            format!("telefon:second · zajęty przez inne zadanie (sesja:TG1) · ostatni krok {g3690}");
+        let linia_second = format!("telefon:second · zajęty przez inne zadanie (sesja:TG1) · ostatni krok {g3690}");
         assert!(linie.contains(&linia_open.as_str()));
         assert!(linie.contains(&linia_pytanie.as_str()));
         assert!(linie.contains(&linia_second.as_str()));
@@ -1211,15 +1139,7 @@ mod testy {
                 .all(|l| !l.contains("Inna rozmowa") && !l.contains("trzeci"))
         );
 
-        let wynik = blok(
-            &baza,
-            &telefony,
-            "jarvo",
-            &HashSet::new(),
-            teraz,
-            &hermes,
-        )
-        .unwrap();
+        let wynik = blok(&baza, &telefony, "jarvo", &HashSet::new(), teraz, &hermes).unwrap();
         let g300 = godz(t0 + 300.0).unwrap();
         assert!(
             wynik
@@ -1237,15 +1157,7 @@ mod testy {
                 .any(|l| l == format!("jarvo-ads · Pytanie (czeka na odpowiedź) · od {g120}"))
         );
 
-        let wynik = blok(
-            &baza,
-            &telefony,
-            "jarvo-web",
-            &zbior(&["karta:t1"]),
-            teraz,
-            &hermes,
-        )
-        .unwrap();
+        let wynik = blok(&baza, &telefony, "jarvo-web", &zbior(&["karta:t1"]), teraz, &hermes).unwrap();
         assert!(!wynik.contains("Otwarta karta"));
         assert!(!wynik.contains("pulpit"));
 
@@ -1276,8 +1188,7 @@ mod testy {
                 )
             })
             .collect::<Vec<_>>();
-        let hermes_limit =
-            |_: &str, _: Value| -> Result<Value, Blad> { Ok(Value::Array(limit.clone())) };
+        let hermes_limit = |_: &str, _: Value| -> Result<Value, Blad> { Ok(Value::Array(limit.clone())) };
         let tekst = blok(
             &baza,
             &telefony.with_file_name("brak.json"),
@@ -1300,36 +1211,12 @@ mod testy {
         fs::write(&baza, b"").unwrap();
         let t0 = 1_800_000_000.0;
         let wiersze = vec![
-            wiersz(
-                "p:tekst",
-                "jarvo",
-                "Tytuł",
-                "w_toku",
-                Some(t0 + 60.0),
-                "\"abc\"",
-                None,
-            ),
-            wiersz(
-                "p:zle",
-                "jarvo",
-                "Tytuł",
-                "w_toku",
-                Some(t0 + 120.0),
-                "nie-json",
-                None,
-            ),
+            wiersz("p:tekst", "jarvo", "Tytuł", "w_toku", Some(t0 + 60.0), "\"abc\"", None),
+            wiersz("p:zle", "jarvo", "Tytuł", "w_toku", Some(t0 + 120.0), "nie-json", None),
         ];
         let hermes = |_: &str, _: Value| -> Result<Value, Blad> { Ok(Value::Array(wiersze.clone())) };
         let telefony = t.sciezka().join("brak.json");
-        let tekst = blok(
-            &baza,
-            &telefony,
-            "jarvo",
-            &HashSet::new(),
-            t0 + 100.0,
-            &hermes,
-        )
-        .unwrap();
+        let tekst = blok(&baza, &telefony, "jarvo", &HashSet::new(), t0 + 100.0, &hermes).unwrap();
         assert!(tekst.contains("a, b, c"));
         assert_eq!(tekst.lines().filter(|l| l.contains("Tytuł")).count(), 2);
 
@@ -1342,18 +1229,8 @@ mod testy {
             "5",
             None,
         )];
-        let hermes_5 = |_: &str, _: Value| -> Result<Value, Blad> {
-            Ok(Value::Array(wiersze_5.clone()))
-        };
-        let blad = blok(
-            &baza,
-            &telefony,
-            "jarvo",
-            &HashSet::new(),
-            t0 + 100.0,
-            &hermes_5,
-        )
-        .unwrap_err();
+        let hermes_5 = |_: &str, _: Value| -> Result<Value, Blad> { Ok(Value::Array(wiersze_5.clone())) };
+        let blad = blok(&baza, &telefony, "jarvo", &HashSet::new(), t0 + 100.0, &hermes_5).unwrap_err();
         assert_eq!(blad.to_string(), "'int' object is not iterable");
         assert!(matches!(
             blad,
@@ -1372,18 +1249,8 @@ mod testy {
             json!("[]"),
             Value::Null,
         )];
-        let hermes_start = |_: &str, _: Value| -> Result<Value, Blad> {
-            Ok(Value::Array(wiersze_start.clone()))
-        };
-        let blad = blok(
-            &baza,
-            &telefony,
-            "jarvo",
-            &HashSet::new(),
-            t0 + 100.0,
-            &hermes_start,
-        )
-        .unwrap_err();
+        let hermes_start = |_: &str, _: Value| -> Result<Value, Blad> { Ok(Value::Array(wiersze_start.clone())) };
+        let blad = blok(&baza, &telefony, "jarvo", &HashSet::new(), t0 + 100.0, &hermes_start).unwrap_err();
         assert_eq!(blad.to_string(), "could not convert string to float: 'nie'");
         assert!(matches!(
             blad,
@@ -1423,16 +1290,17 @@ mod testy {
             json!({"sesja": "twoja inna rozmowa", "karta": "twoja karta"})
         );
 
-        let wynik = wywolaj(
+        let zadania = |klucz| wywolaj(
             "w_toku",
             &json!({
                 "baza": tekst_sciezki(&baza),
-                "wlasne": ["karta:t1"],
+                "wlasne": [klucz],
                 "teraz": teraz,
             }),
             &hermes,
-        )
-        .unwrap();
+        ).unwrap();
+        assert_eq!(zadania("karta:t1"), json!([]));
+        let wynik = zadania("karta:t2");
         assert_eq!(wynik.as_array().unwrap().len(), 1);
         assert_eq!(wynik[0]["id"], json!("p:1"));
         assert_eq!(wynik[0]["klucz"], json!("karta:t1"));
@@ -1522,14 +1390,8 @@ mod testy {
             WartoscSql::Real(f64::INFINITY)
         );
         assert!(wartosc_z_json(&json!({"hex": "c"})).is_err());
-        assert_eq!(
-            repr_bajtow(b"a'b"),
-            "b\"a'b\""
-        );
-        assert_eq!(
-            tekst_sql(&WartoscSql::Blob(vec![0xc5, 0xbc])),
-            "b'\\xc5\\xbc'"
-        );
+        assert_eq!(repr_bajtow(b"a'b"), "b\"a'b\"");
+        assert_eq!(tekst_sql(&WartoscSql::Blob(vec![0xc5, 0xbc])), "b'\\xc5\\xbc'");
         assert_eq!(
             wartosc_do_json(&WartoscSql::Blob(vec![0xc5, 0xbc])),
             json!({"hex": "c5bc"})

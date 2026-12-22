@@ -32,7 +32,6 @@ use jarvo_rdzen::fundament::proces;
 use jarvo_rdzen::fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, wzgledna, zlacz, zlacz_wiele};
 use jarvo_rdzen::fundament::tekst::linie;
 use jarvo_rdzen::otoczenie::Otoczenie;
-use jarvo_rdzen::przenosne;
 use jarvo_rdzen::sciezki::WINDOWS;
 use jarvo_rdzen::system;
 
@@ -665,10 +664,7 @@ fn hermes_home_arg(mapa: &Map<String, Value>) -> Result<(Option<PathBuf>, Option
         Some(v) if !prawdziwa(v) => Ok((None, None)),
         Some(v) => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
-            format!(
-                "expected str, bytes or os.PathLike object, not {}",
-                typ_pythona(v)
-            ),
+            format!("expected str, bytes or os.PathLike object, not {}", typ_pythona(v)),
         )),
     }
 }
@@ -692,10 +688,7 @@ fn here_arg(mapa: &Map<String, Value>) -> Result<PathBuf, Blad> {
             v if !prawdziwa(v) => Ok(system::pathlib(Path::new("wiedza").join("plugin").as_os_str())),
             v => Err(Blad::komunikat(
                 Rodzaj::ZlyTyp,
-                format!(
-                    "expected str, bytes or os.PathLike object, not {}",
-                    typ_pythona(v)
-                ),
+                format!("expected str, bytes or os.PathLike object, not {}", typ_pythona(v)),
             )),
         };
     }
@@ -711,10 +704,7 @@ fn here_arg(mapa: &Map<String, Value>) -> Result<PathBuf, Blad> {
                 v if !prawdziwa(v) => Ok(system::pathlib(Path::new("wiedza").join("plugin").as_os_str())),
                 v => Err(Blad::komunikat(
                     Rodzaj::ZlyTyp,
-                    format!(
-                        "expected str, bytes or os.PathLike object, not {}",
-                        typ_pythona(v)
-                    ),
+                    format!("expected str, bytes or os.PathLike object, not {}", typ_pythona(v)),
                 )),
             };
         }
@@ -733,10 +723,7 @@ fn wyjscie_arg(mapa: &Map<String, Value>) -> Result<Option<OsString>, Blad> {
         Some(Value::String(s)) => Ok(Some(OsString::from(s.as_str()))),
         Some(v) => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
-            format!(
-                "expected str, bytes or os.PathLike object, not {}",
-                typ_pythona(v)
-            ),
+            format!("expected str, bytes or os.PathLike object, not {}", typ_pythona(v)),
         )),
     }
 }
@@ -828,10 +815,10 @@ fn pelne_env_z(v: &Value) -> Result<Vec<(OsString, OsString)>, Blad> {
 
 /// Pełne otoczenie procesu skryptu: `args.pelne_env`, inaczej bieżące otoczenie procesu.
 fn pelne_env_lookup(mapa: &Map<String, Value>) -> Result<Vec<(OsString, OsString)>, Blad> {
-    if let Some(v) = mapa.get("pelne_env") {
-        if !v.is_null() {
-            return pelne_env_z(v);
-        }
+    if let Some(v) = mapa.get("pelne_env")
+        && !v.is_null()
+    {
+        return pelne_env_z(v);
     }
     Ok(std::env::vars_os().collect())
 }
@@ -1150,12 +1137,7 @@ mod testy {
     fn skrypt_wybor_i_kolejnosc() {
         let t = Katalog::nowy();
         let here = t.sciezka().join("wiedza").join("plugin");
-        let repo_skrypt = t
-            .sciezka()
-            .join("profiles")
-            .join("jarvo")
-            .join("scripts")
-            .join(SKRYPT);
+        let repo_skrypt = t.sciezka().join("profiles").join("jarvo").join("scripts").join(SKRYPT);
         fs::create_dir_all(repo_skrypt.parent().unwrap()).unwrap();
         fs::write(&repo_skrypt, b"x").unwrap();
         let env = pary(&[]);
@@ -1557,12 +1539,7 @@ mod testy {
         .unwrap();
         assert_eq!(k, Value::String(tekst_sciezki(t.sciezka())));
 
-        let s = wywolaj(
-            "skrypt",
-            &json!({"here": here_tekst.as_str(), "env": {}}),
-            &hermes,
-        )
-        .unwrap();
+        let s = wywolaj("skrypt", &json!({"here": here_tekst.as_str(), "env": {}}), &hermes).unwrap();
         assert!(s.is_null());
 
         let z = wywolaj(
@@ -1576,10 +1553,7 @@ mod testy {
         assert!(zle.is_err());
 
         let puste = wywolaj("obsluz", &json!({"args": {"linki": []}}), &hermes).unwrap();
-        assert_eq!(
-            puste,
-            Value::String(blad("Podaj co najmniej jeden link w `linki`."))
-        );
+        assert_eq!(puste, Value::String(blad("Podaj co najmniej jeden link w `linki`.")));
         let brak = wywolaj(
             "obsluz",
             &json!({

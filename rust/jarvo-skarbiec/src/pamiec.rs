@@ -158,17 +158,17 @@ pub fn limity_z_configu(profil: &Path) -> Option<HashMap<String, i64>> {
             let reszta = wart.split('#').next().unwrap_or("").trim();
             if reszta.starts_with('{') && reszta.ends_with('}') {
                 for czesc in reszta[1..reszta.len() - 1].split(',') {
-                    if let Some((k, v)) = czesc.split_once(':') {
-                        if let Some(n) = parsuj_limit(v) {
-                            match k.trim() {
-                                "memory_char_limit" => {
-                                    out.insert("memory".to_owned(), n);
-                                }
-                                "user_char_limit" => {
-                                    out.insert("user".to_owned(), n);
-                                }
-                                _ => {}
+                    if let Some((k, v)) = czesc.split_once(':')
+                        && let Some(n) = parsuj_limit(v)
+                    {
+                        match k.trim() {
+                            "memory_char_limit" => {
+                                out.insert("memory".to_owned(), n);
                             }
+                            "user_char_limit" => {
+                                out.insert("user".to_owned(), n);
+                            }
+                            _ => {}
                         }
                     }
                 }
@@ -179,17 +179,17 @@ pub fn limity_z_configu(profil: &Path) -> Option<HashMap<String, i64>> {
                 if !l.trim().is_empty() && !matches!(l.chars().next(), Some(' ' | '\t')) {
                     break;
                 }
-                if let Some((k, v)) = l.trim().split_once(':') {
-                    if let Some(n) = parsuj_limit(v) {
-                        match k.trim() {
-                            "memory_char_limit" => {
-                                out.insert("memory".to_owned(), n);
-                            }
-                            "user_char_limit" => {
-                                out.insert("user".to_owned(), n);
-                            }
-                            _ => {}
+                if let Some((k, v)) = l.trim().split_once(':')
+                    && let Some(n) = parsuj_limit(v)
+                {
+                    match k.trim() {
+                        "memory_char_limit" => {
+                            out.insert("memory".to_owned(), n);
                         }
+                        "user_char_limit" => {
+                            out.insert("user".to_owned(), n);
+                        }
+                        _ => {}
                     }
                 }
                 i += 1;
@@ -267,7 +267,7 @@ pub fn nazwy_agenta(agent: &str, meta: Option<&Map<String, Value>>) -> (String, 
     let k = hub.rsplit_once("/_hub-").map_or(hub.as_str(), |(_, k)| k).to_owned();
     let s = m
         .and_then(|m| m.get("short"))
-        .filter(|v| jarvo_rdzen::fundament::json::prawdziwa(*v))
+        .filter(|v| jarvo_rdzen::fundament::json::prawdziwa(v))
         .map(tekst_pythona)
         .unwrap_or_else(|| {
             let mut znaki = k.chars();
@@ -332,7 +332,7 @@ pub fn notatka_pamieci(
 pub fn liczba(n: usize, jeden: &str, kilka: &str, wiele: &str) -> String {
     let forma = if n == 1 {
         jeden
-    } else if matches!(n % 10, 2 | 3 | 4) && !matches!(n % 100, 12 | 13 | 14) {
+    } else if matches!(n % 10, 2..=4) && !matches!(n % 100, 12..=14) {
         kilka
     } else {
         wiele
@@ -518,7 +518,13 @@ pub fn zapisz_notatke_pamieci(
     zapisz_tozsamosc(sk, &rel, &body, &zmieniono, &plik_rel, "pamiec", cel, false, profil_fm)
 }
 
-pub fn dopisz_szkic_pamieci(sk: &Skarbiec, agent: &str, cel: &str, wpisy: &[String], marka: &str) -> Result<String, Blad> {
+pub fn dopisz_szkic_pamieci(
+    sk: &Skarbiec,
+    agent: &str,
+    cel: &str,
+    wpisy: &[String],
+    marka: &str,
+) -> Result<String, Blad> {
     let rel = format!("skrzynka/pamiec-{agent}{}", if cel == "user" { "-user" } else { "" });
     let plik = sk.plik(&rel)?;
     let mut obecne = if plik.exists() {
@@ -812,7 +818,11 @@ fn odchudz_pamiec_z(
     }
 }
 
-pub fn odchudz_pamiec(profil: &Path, cel: &str, w_skarbcu: &[String]) -> (Vec<String>, Option<Map<String, Value>>, bool) {
+pub fn odchudz_pamiec(
+    profil: &Path,
+    cel: &str,
+    w_skarbcu: &[String],
+) -> (Vec<String>, Option<Map<String, Value>>, bool) {
     let mut fsync = |f: &fs::File| f.sync_all();
     let mut zapisz = |p: &Path, t: &str| zapisz_jak_hermes(p, t);
     odchudz_pamiec_z(profil, cel, w_skarbcu, &mut fsync, &mut zapisz)
@@ -1028,12 +1038,7 @@ fn synchronizuj_pamiec_z(
     Ok(wynik)
 }
 
-pub fn synchronizuj_pamiec(
-    sk: &Skarbiec,
-    profil: &Path,
-    agent: &str,
-    marka: &str,
-) -> Result<Map<String, Value>, Blad> {
+pub fn synchronizuj_pamiec(sk: &Skarbiec, profil: &Path, agent: &str, marka: &str) -> Result<Map<String, Value>, Blad> {
     let mut fsync = |f: &fs::File| f.sync_all();
     let mut zapisz = |p: &Path, t: &str| zapisz_jak_hermes(p, t);
     synchronizuj_pamiec_z(sk, profil, agent, marka, &mut fsync, &mut zapisz)

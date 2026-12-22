@@ -160,7 +160,7 @@ fn pole_tekst(m: &Map<String, Value>, klucz: &str) -> String {
 }
 
 fn wartosc_prawdziwa(m: &Map<String, Value>, klucz: &str) -> Option<String> {
-    m.get(klucz).filter(|v| prawdziwa(*v)).map(tekst_pythona)
+    m.get(klucz).filter(|v| prawdziwa(v)).map(tekst_pythona)
 }
 
 #[allow(dead_code)]
@@ -395,7 +395,7 @@ pub fn render_harmonogram(cron: &[Map<String, Value>], timery: Option<&[Map<Stri
     });
     let mut linie: Vec<String> = Vec::new();
     for (_, _, _, z) in klucze {
-        let wlaczona = z.get("wlaczona").is_none_or(|v| prawdziwa(v));
+        let wlaczona = z.get("wlaczona").is_none_or(prawdziwa);
         if zwarty && !wlaczona {
             continue;
         }
@@ -442,7 +442,7 @@ pub fn render_harmonogram(cron: &[Map<String, Value>], timery: Option<&[Map<Stri
         for timer in t {
             let opis = ["opis", "usluga_opis"]
                 .iter()
-                .filter_map(|k| timer.get(*k).filter(|v| prawdziwa(*v)).map(tekst_pythona))
+                .filter_map(|k| timer.get(*k).filter(|v| prawdziwa(v)).map(tekst_pythona))
                 .collect::<Vec<_>>()
                 .join(" · ");
             let nazwa = match timer.get("nazwa") {
@@ -468,17 +468,17 @@ pub fn render_agenci(agenci: &[Map<String, Value>]) -> String {
         let nazwa = wartosc_prawdziwa(a, "short")
             .or_else(|| wartosc_prawdziwa(a, "title"))
             .unwrap_or_else(|| name.clone());
-        let uchwyt = match a.get("handle").filter(|v| prawdziwa(*v)) {
+        let uchwyt = match a.get("handle").filter(|v| prawdziwa(v)) {
             Some(h) => format!(", `@{}`", tekst_pythona(h)),
             None => String::new(),
         };
-        let etykieta = match a.get("hub").filter(|v| prawdziwa(*v)) {
+        let etykieta = match a.get("hub").filter(|v| prawdziwa(v)) {
             Some(h) => format!("[[{}|{nazwa}]]", tekst_pythona(h)),
             None => nazwa,
         };
         let opis_raw = a
             .get("description")
-            .filter(|v| prawdziwa(*v))
+            .filter(|v| prawdziwa(v))
             .map(tekst_pythona)
             .unwrap_or_default();
         let opis = system::py_split(&opis_raw).collect::<Vec<_>>().join(" ");
@@ -763,7 +763,7 @@ pub fn zadania_cron_profili(profile: &Path) -> Vec<Map<String, Value>> {
                 let interwal = hm
                     .get("kind")
                     .is_some_and(|k| matches!(k, Value::String(s) if s.as_str() == "interval"));
-                if interwal && let Some(minuty) = hm.get("minutes").filter(|v| prawdziwa(*v)) {
+                if interwal && let Some(minuty) = hm.get("minutes").filter(|v| prawdziwa(v)) {
                     kiedy = format!("every {}m", tekst_pythona(minuty));
                 }
             }
@@ -776,7 +776,7 @@ pub fn zadania_cron_profili(profile: &Path) -> Vec<Map<String, Value>> {
                 .and_then(|p| p.file_name())
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            let wlaczona = z.get("enabled").is_none_or(|v| prawdziwa(v))
+            let wlaczona = z.get("enabled").is_none_or(prawdziwa)
                 && !matches!(z.get("state"), Some(Value::String(s)) if s.as_str() == "paused");
             let dostarczanie = str_or_empty(z.get("deliver"));
             let mut obj = Map::new();
@@ -891,7 +891,7 @@ pub fn timery_systemd(katalog_user: Option<&Path>) -> Vec<Map<String, Value>> {
             kiedy = format!("co {}", RE_MONOTONIC.replace_all(surowy, "${1} ${2}"));
         }
         let mut usluga_opis = String::new();
-        if let Some(unit) = pola.get("Unit").filter(|v| prawdziwa(*v)) {
+        if let Some(unit) = pola.get("Unit").filter(|v| prawdziwa(v)) {
             let unit_s = tekst_pythona(unit);
             if let Some(stdout_u) = systemctl_show(&systemctl, OsStr::new(&unit_s), &["Description"]) {
                 let stripped = system::py_strip(&stdout_u);

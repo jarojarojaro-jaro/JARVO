@@ -36,7 +36,7 @@ fn jarvo_rdzen_nazwa_wyjatku(e: &Blad) -> String {
 }
 
 /// Nazwa wyjątku wywołania modelu: `Rodzaj::Timeout` w kontekście modelu to `TimeoutError`.
-pub(super) fn nazwa_wyjatku_modelu(e: &Blad) -> String {
+pub(crate) fn nazwa_wyjatku_modelu(e: &Blad) -> String {
     if let Blad::Komunikat {
         rodzaj: Rodzaj::Timeout,
         ..

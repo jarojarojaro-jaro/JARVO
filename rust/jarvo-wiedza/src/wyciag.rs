@@ -8,12 +8,7 @@
 //! - `hermes("czat_sesji", json!([sid, sciezka_stanu]))` → `[bool, bool]` (albo obiekt `{czat, tura}`), wynik
 //!   `_czat_sesji`; brak/błąd → `[false, false]`;
 //! - `hermes("sesje_czatu", json!([sciezka_stanu]))` → lista identyfikatorów sesji zwykłych rozmów;
-//! - `hermes("flota_teraz", json!([sciezka_os_floty, sciezka_telefonow, profil, wlasne]))` → tekst bloku albo
-//!   `null`/pusty; `wlasne` to lista `"sesja:<id>"` i `"karta:<id>"`;
-//! - `hermes("ksiega_bledow", json!([tool_name, result, status, sesja, sciezka_skarbca, sciezka_stanu]))` → dopisek
-//!   (może być pusty) albo `null`;
-//! - `hermes("styl", json!([tekst, sciezka_skarbca]))` → tekst po `bez_myslnikow`, `bez_karty` i
-//!   `powitanie_bez_imienia` (z imieniem z `user/USER.md`); błąd zostawia tekst bez zmian;
+//! - `flota_teraz_w_toku` czyta wiersze z osi floty przez sqlite3 Hermesa;
 //! - `hermes("briefy", json!(["filtruj_brief", tekst, sciezka_skarbca, sciezka_home]))` → `[nowy_tekst, wyciete]` albo
 //!   `null`; skrypt `briefy.py` leży w `<korzen(home)>/profiles/jarvo/scripts/briefy.py`;
 //! - `hermes("briefy", json!(["odpowiedz_z_wiadomosci", wiadomosc, poprzednia, sciezka_skarbca, sciezka_home]))` →
@@ -1521,7 +1516,9 @@ impl Wyciag {
         if !wymus && self.odcisk_pamieci.as_deref() == Some(odcisk.as_slice()) {
             return;
         }
-        if let Ok(wynik) = synchronizuj_pamiec(&p.sk, &p.home, &p.agent, &p.marka) {
+        if let Ok(marka) = p.moja_marka()
+            && let Ok(wynik) = synchronizuj_pamiec(&p.sk, &p.home, &p.agent, &marka)
+        {
             let zajete = wynik.get("zajete").is_some_and(prawdziwa);
             let ponow = wynik.get("ponow").is_some_and(prawdziwa);
             if zajete || ponow {
@@ -1728,7 +1725,7 @@ impl Wyciag {
                     "tagi": ["rozmowa"],
                     "linki": Value::Null,
                     "skad": format!("{skad} ({powod})"),
-                    "marka": p.marka.clone(),
+                    "marka": p.moja_marka()?,
                     "sygnatury_bledu": Value::Null
                 });
                 crate::zapisy::zapisz_szkic(&p.sk, &args_szkic)?;
@@ -2037,12 +2034,12 @@ fn teraz_we_flocie(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) -> Res
     let karta = std::env::var("HERMES_KANBAN_TASK")
         .map(|s| system::py_strip(&s).to_owned())
         .unwrap_or_default();
-    let mut wlasne: Vec<String> = Vec::new();
+    let mut wlasne = HashSet::new();
     if !session_id.is_empty() {
-        wlasne.push(format!("sesja:{session_id}"));
+        wlasne.insert(format!("sesja:{session_id}"));
     }
     if !karta.is_empty() {
-        wlasne.push(format!("karta:{karta}"));
+        wlasne.insert(format!("karta:{karta}"));
     }
     let (_, stan) = crate::czuwanie::sciezki(home);
     let baza = stan.join("os-floty.db");
@@ -2050,16 +2047,8 @@ fn teraz_we_flocie(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) -> Res
     let rodzic = rodzic_pathlib(&korzen);
     let telefony = rodzic.join("stan").join("telefon-zadania.json");
     let profil = crate::czuwanie::profil(home);
-    let wynik = hermes(
-        "flota_teraz",
-        json!([tekst_sciezki(&baza), tekst_sciezki(&telefony), profil, wlasne]),
-    );
-    match wynik {
-        Ok(v) if prawdziwa(&v) => {
-            let mut m = Map::new();
-            m.insert("context".to_owned(), v);
-            Ok(Value::Object(m))
-        }
+    match crate::flota_teraz::blok(&baza, &telefony, &profil, &wlasne, czas_epoch(), hermes) {
+        Ok(tekst) if !tekst.is_empty() => Ok(json!({"context": tekst})),
         _ => Ok(Value::Null),
     }
 }
@@ -2103,10 +2092,11 @@ fn blokada_bez_ciszy(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) -> R
     let po_stylu = if let Value::String(s) = &wynik {
         let (skarbiec, _) = crate::czuwanie::sciezki(home);
         let pola = crate::przed::pola_wlasciciela(Some(&skarbiec));
-        match hermes("styl", json!([s, pola["imie"]])) {
-            Ok(v) if !v.is_null() => Some(v),
-            _ => None,
-        }
+        crate::wiedza_styl::bez_myslnikow(s)
+            .and_then(|t| crate::wiedza_styl::bez_karty(&t))
+            .and_then(|t| crate::wiedza_styl::powitanie_bez_imienia(&t, pola["imie"].as_str().unwrap_or_default()))
+            .ok()
+            .map(Value::String)
     } else {
         None
     };
@@ -2250,16 +2240,11 @@ fn przypomnienie_bledu(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) ->
         .map(tekst_pythona)
         .unwrap_or_default();
     let (skarbiec, stan) = crate::czuwanie::sciezki(home);
-    let dopisek = match hermes(
-        "ksiega_bledow",
-        json!([
-            tool_name,
-            result.clone(),
-            status,
-            sesja,
-            tekst_sciezki(&skarbiec),
-            tekst_sciezki(&stan)
-        ]),
+    let dopisek = match crate::ksiega_bledow::wywolaj(
+        "dopisek",
+        &json!({"narzedzie": tool_name, "result": result, "status": status, "sesja": sesja,
+                "skarbiec": tekst_sciezki(&skarbiec), "stan": tekst_sciezki(&stan)}),
+        hermes,
     ) {
         Ok(Value::String(s)) => s,
         _ => String::new(),

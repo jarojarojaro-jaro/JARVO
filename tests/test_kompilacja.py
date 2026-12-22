@@ -631,21 +631,12 @@ def test_kolejnosc_szkicow_mtime_potem_nazwa(sk):
     assert [p.name for p in kompilacja(sk, None).szkice()] == [Path(rels[i]).name + ".md" for i in (0, 1, 2)]
 
 
-def test_zrobione_po_zajetym_pliku(sk, monkeypatch):
-    """Szkic przenoszony do zrobione/ mimo chwilowej blokady pliku na Windows (antywirus, indeksowanie: WinError 32)."""
+def test_odrzucony_szkic_trafia_do_zrobionych(sk):
     szkic(sk, "fakt", "Coś", "Treść.")
-    prawdziwy, proby = os.replace, []
-
-    def zajety(a, b):
-        proby.append(a)
-        if len(proby) < 3:
-            e = PermissionError(13, "plik używany przez inny proces")
-            e.winerror = 32
-            raise e
-        prawdziwy(a, b)
-    monkeypatch.setattr(os, "replace", zajety)
+    plik, = (sk.root / "skrzynka").glob("*.md")
     r = kompilacja(sk, model_z([{"wyniki": [{"decyzja": "odrzuc", "powod": "test"}]}])).uruchom()
-    assert r["odrzucone"] == 1 and not list((sk.root / "skrzynka").glob("*.md")) and len(proby) >= 3
+    assert r["odrzucone"] == 1 and not list((sk.root / "skrzynka").glob("*.md"))
+    assert (plik.parent / "zrobione" / plik.name).is_file()
 
 
 def test_sprzatanie_zrobione_po_30_dniach(sk):

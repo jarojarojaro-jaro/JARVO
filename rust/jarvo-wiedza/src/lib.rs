@@ -4,8 +4,11 @@
 //! Wszystkie operacje `wiedza.NAZWA` przyjmują jeden obiekt JSON nazwanych argumentów.
 
 pub mod czuwanie;
+pub mod flota_teraz;
 pub mod kom_cli;
 pub mod kompilacja;
+pub mod ksiega_bledow;
+pub mod linki;
 pub mod macierz;
 pub mod main_wiedzy;
 pub mod mapa;
@@ -18,6 +21,7 @@ pub mod porzadki;
 pub mod przed;
 pub mod schemat;
 pub mod szukanie;
+pub mod wiedza_styl;
 pub mod wyciag;
 pub mod zapisy;
 pub mod zasiew;
@@ -203,8 +207,15 @@ fn shutdown_instancja(mapa: &Map<String, Value>) -> Result<Value, Blad> {
 }
 
 fn profil_metoda(mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value, Blad> {
-    let id = id_arg(mapa)?;
     let nazwa = tekst_wymagany(mapa, "nazwa")?;
+    if mapa.get("id").is_some_and(Value::is_null) {
+        return match nazwa {
+            "handle_tool_call" => Ok(serde_json::json!({"error":"skarbiec wiedzy niedostępny (brak katalogu)"})),
+            "system_prompt_block" | "prefetch" | "on_pre_compress" => Ok(Value::String(String::new())),
+            _ => Err(Blad::komunikat(Rodzaj::ZlaWartosc, "brak sesji dostawcy pamięci")),
+        };
+    }
+    let id = id_arg(mapa)?;
     let args_metody_val = pod_wartosc(mapa, "args")?;
     let Some(args_metody) = args_metody_val.as_object() else {
         return Err(Blad::komunikat(Rodzaj::ZlyTyp, "argument args musi być obiektem"));
@@ -382,6 +393,19 @@ pub fn dyspozytor(nazwa: &str, args: &Value, hermes: &Hermes<'_>) -> Result<Valu
     };
     match operacja {
         op if op.starts_with("mapa.") => mapa::wywolaj(op, args),
+        op if op.starts_with("flota_teraz.") => flota_teraz::wywolaj(op, args, hermes),
+        op if op.starts_with("linki.") => linki::wywolaj(op, args, hermes),
+        op if op.starts_with("ksiega_bledow.") => ksiega_bledow::wywolaj(&op["ksiega_bledow.".len()..], args, hermes),
+        "styl.bez_myslnikow" | "styl.bez_karty" | "styl.powitanie_bez_imienia" => {
+            let tekst = tekst_wymagany(mapa, "tekst")?;
+            match operacja {
+                "styl.bez_myslnikow" => wiedza_styl::bez_myslnikow(tekst),
+                "styl.bez_karty" => wiedza_styl::bez_karty(tekst),
+                _ => wiedza_styl::powitanie_bez_imienia(tekst, tekst_wymagany(mapa, "imie")?),
+            }
+            .map(Value::String)
+            .map_err(|e| Blad::komunikat(Rodzaj::Runtime, e.to_string()))
+        }
         "schemas" => {
             let home = Path::new(tekst_wymagany(mapa, "home")?);
             let profil = przed::Profil::nowy(home, "", "primary", "")?;
@@ -423,7 +447,8 @@ pub fn dyspozytor(nazwa: &str, args: &Value, hermes: &Hermes<'_>) -> Result<Valu
             "SYSTEM": kompilacja::SYSTEM,
             "SYSTEM_KLUCZE": kompilacja::SYSTEM_KLUCZE
         })),
-        "kompilacja.szkice"
+        "kompilacja.orzeczenia"
+        | "kompilacja.szkice"
         | "kompilacja.sprzatnij_zrobione"
         | "kompilacja.cel_kompilacji"
         | "kompilacja.wlasny_format"

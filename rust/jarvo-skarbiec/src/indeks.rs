@@ -454,7 +454,7 @@ impl Indeks {
             }
             let teraz = czas_epoch();
             let delta = teraz - poprzednie;
-            let swiezy = delta >= 0.0 && delta < INDEKS_SWIEZY_S / 2.0;
+            let swiezy = (0.0..INDEKS_SWIEZY_S / 2.0).contains(&delta);
             if nowe > 0 || zmienione > 0 || !usuniete.is_empty() || pelny || !swiezy {
                 db.execute(
                     "INSERT OR REPLACE INTO meta (klucz, wartosc) VALUES ('odswiezono', ?)",
@@ -1208,7 +1208,7 @@ pub fn zbuduj_index(sk: &Skarbiec, ix: &mut Indeks) -> Result<i64, Blad> {
             ));
         }
         let mut posortowane: Vec<&WierszPliku> = wiersze.iter().filter(|r| r.typ != "skill").collect();
-        posortowane.sort_by_key(|r| klucz_notatki(*r));
+        posortowane.sort_by_key(|r| klucz_notatki(r));
         for r in posortowane {
             let s = r.streszczenie.replace('\n', " ");
             let dl = s.chars().count();

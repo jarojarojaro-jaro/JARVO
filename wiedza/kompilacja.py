@@ -107,6 +107,9 @@ class Kompilacja:
     def _metoda(self, nazwa, **args):
         return wiedza({}, 'kompilacja.' + nazwa, skarbiec=self.sk.root, stan=self.sk.stan, **args)
 
+    def orzeczenia(self, szkic):
+        return self._metoda('orzeczenia', szkic=szkic)
+
     def szkice(self):
         return list(map(Path, self._metoda('szkice')))
 

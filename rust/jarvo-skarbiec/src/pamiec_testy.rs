@@ -39,31 +39,6 @@ impl Drop for Katalog {
     }
 }
 
-struct ZmiennaDzis {
-    stara: Option<std::ffi::OsString>,
-}
-
-impl ZmiennaDzis {
-    fn ustaw(wartosc: &str) -> Self {
-        let stara = std::env::var_os("WIEDZA_DZIS");
-        // SAFETY: test ustawia `WIEDZA_DZIS` pod strażnikiem, który przywraca poprzednią wartość w `Drop`.
-        unsafe { std::env::set_var("WIEDZA_DZIS", wartosc) };
-        Self { stara }
-    }
-}
-
-impl Drop for ZmiennaDzis {
-    fn drop(&mut self) {
-        // SAFETY: przywracamy wartość zmiennej ustawionej przez `ZmiennaDzis::ustaw` w tym samym teście.
-        unsafe {
-            match &self.stara {
-                Some(w) => std::env::set_var("WIEDZA_DZIS", w),
-                None => std::env::remove_var("WIEDZA_DZIS"),
-            }
-        }
-    }
-}
-
 #[test]
 fn test_ponowienie_po_awarii_zamiany_memory_kolejnosc_fsync() {
     let katalog = Katalog::nowy();
@@ -92,7 +67,6 @@ fn test_ponowienie_po_awarii_zamiany_memory_kolejnosc_fsync() {
     fs::create_dir_all(&root).expect("katalog skarbca");
     fs::create_dir_all(&stan).expect("katalog stanu");
     let sk = Skarbiec::nowy(&root, &stan).expect("skarbiec");
-    let _dzis = ZmiennaDzis::ustaw("2026-12-13");
 
     let kolejnosc = RefCell::new(Vec::<&'static str>::new());
     let mut blad_pamieci = true;
@@ -112,15 +86,8 @@ fn test_ponowienie_po_awarii_zamiany_memory_kolejnosc_fsync() {
         zapisz_jak_hermes(p_cel, tresc)
     };
 
-    let r1 = synchronizuj_pamiec_z(
-        &sk,
-        &profil,
-        "jarvo",
-        "",
-        &mut fsync_sledzony,
-        &mut zapisz_z_awaria,
-    )
-    .expect("synchronizuj_pamiec");
+    let r1 = synchronizuj_pamiec_z(&sk, &profil, "jarvo", "", &mut fsync_sledzony, &mut zapisz_z_awaria)
+        .expect("synchronizuj_pamiec");
     assert_eq!(r1.get("ponow").and_then(Value::as_bool), Some(true));
     let tresc_archiwum = fs::read_to_string(&archiwum).expect("archiwum");
     assert_eq!(tresc_archiwum.matches("Archiwalny 0:").count(), 1);
@@ -129,18 +96,11 @@ fn test_ponowienie_po_awarii_zamiany_memory_kolejnosc_fsync() {
         vec!["fsync", "zapisz_pamiec"]
     );
 
-    // ponowienie kolejnego dnia kończy odchudzanie bez duplikowania wpisów w archiwum
-    // SAFETY: ten sam test zmienia `WIEDZA_DZIS`; strażnik `_dzis` przywraca wartość w `Drop`.
-    unsafe { std::env::set_var("WIEDZA_DZIS", "2026-12-14") };
-    let r2 = synchronizuj_pamiec_z(
-        &sk,
-        &profil,
-        "jarvo",
-        "",
-        &mut fsync_sledzony,
-        &mut zapisz_z_awaria,
-    )
-    .expect("synchronizuj_pamiec");
+    // Zapis z poprzedniego dnia, bez zmieniania środowiska innych wątków testów.
+    let wczoraj = chrono::Local::now().date_naive().pred_opt().unwrap().to_string();
+    fs::write(&archiwum, tresc_archiwum.replace(&crate::skarbiec::dzis(), &wczoraj)).unwrap();
+    let r2 = synchronizuj_pamiec_z(&sk, &profil, "jarvo", "", &mut fsync_sledzony, &mut zapisz_z_awaria)
+        .expect("synchronizuj_pamiec");
     assert!(r2.get("archiwum").and_then(Value::as_i64).unwrap_or(0) >= 2);
     let tresc_archiwum = fs::read_to_string(&archiwum).expect("archiwum");
     assert_eq!(tresc_archiwum.matches("Archiwalny 0:").count(), 1);

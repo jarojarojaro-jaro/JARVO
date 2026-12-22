@@ -277,6 +277,16 @@ fn parsuj_json_pythona(tekst: &str) -> Result<Value, Blad> {
 fn wywolaj_model(system_tekst: &str, user: &str, max_tokens: u64, hermes: &crate::Hermes<'_>) -> Result<String, Blad> {
     let wynik = hermes("model", json!([system_tekst, user, max_tokens]))?;
     match wynik {
+        Value::Object(m) if m.contains_key("blad_typ") => {
+            let rodzaj = match m["blad_typ"].as_str() {
+                Some("TimeoutError") => Rodzaj::Timeout,
+                Some("ValueError") => Rodzaj::ZlaWartosc,
+                Some("TypeError") => Rodzaj::ZlyTyp,
+                Some("OSError") => Rodzaj::System,
+                _ => Rodzaj::Runtime,
+            };
+            Err(Blad::komunikat(rodzaj, tekst_pythona(&m["blad_tekst"])))
+        }
         Value::String(s) => Ok(s),
         Value::Null => Ok(String::new()),
         v if !prawdziwa(&v) => Ok(String::new()),
@@ -289,7 +299,7 @@ fn wywolaj_model(system_tekst: &str, user: &str, max_tokens: u64, hermes: &crate
 
 // ------------------------------------------------------------------------------------------------ cofnij i schemat
 
-fn cofnij_skarbca(sk: &Skarbiec) -> String {
+pub(crate) fn cofnij_skarbca(sk: &Skarbiec) -> String {
     if !sk.root.join(".git").exists() {
         return "skarbiec nie ma punktów zapisu (brak git)".to_owned();
     }

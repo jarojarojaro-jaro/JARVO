@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use jarvo_rdzen::przenosne;
 
-use super::{PROBY_ZAMIANY, Skarbiec, ZAJETY_PLIK, zamien_plik_z, zapisz_atomowo_z, zajety_plik_z};
+use super::{PROBY_ZAMIANY, Skarbiec, ZAJETY_PLIK, zajety_plik_z, zamien_plik_z, zapisz_atomowo_z};
 
 static NUMER: AtomicU32 = AtomicU32::new(0);
 
@@ -22,10 +22,7 @@ struct Katalog(PathBuf);
 impl Katalog {
     fn nowy() -> Self {
         let numer = NUMER.fetch_add(1, Ordering::Relaxed);
-        let sciezka = std::env::temp_dir().join(format!(
-            "jarvo-skarbiec-zamiana-{}-{numer}",
-            std::process::id()
-        ));
+        let sciezka = std::env::temp_dir().join(format!("jarvo-skarbiec-zamiana-{}-{numer}", std::process::id()));
         fs::create_dir_all(&sciezka).expect("katalog testu");
         let sciezka = jarvo_rdzen::system::realpath(sciezka.as_os_str()).expect("realpath katalogu testu");
         Self(sciezka)
@@ -76,10 +73,7 @@ fn zamiana_pliku_ponawiana_gdy_zajety() {
         fs::read_to_string(sk.root.join("pojecia/zajety.md")).expect("odczyt notatki"),
         "# Zajęty\n"
     );
-    assert_eq!(
-        snu,
-        vec![Duration::from_millis(50), Duration::from_millis(100)]
-    );
+    assert_eq!(snu, vec![Duration::from_millis(50), Duration::from_millis(100)]);
 
     let mut proby_odmowy: Vec<PathBuf> = Vec::new();
     let mut snu_odmowy: Vec<Duration> = Vec::new();
@@ -142,10 +136,7 @@ fn zrobione_po_zajetym_pliku() {
     }
     assert!(proby.len() >= 3);
     assert_eq!(proby.len(), 3);
-    assert_eq!(
-        snu,
-        vec![Duration::from_millis(50), Duration::from_millis(100)]
-    );
+    assert_eq!(snu, vec![Duration::from_millis(50), Duration::from_millis(100)]);
     assert!(!zrodlo.exists());
     let pozostale: Vec<PathBuf> = fs::read_dir(&skrzynka)
         .expect("skrzynka")
@@ -171,8 +162,7 @@ fn zrobione_po_zajetym_pliku() {
             }
         };
         let mut spij = |czas: Duration| snu_znacznika.push(czas);
-        zapisz_atomowo_z(&znacznik, "123 0\n", false, true, &mut zajety, &mut spij)
-            .expect("zapis znacznika");
+        zapisz_atomowo_z(&znacznik, "123 0\n", false, true, &mut zajety, &mut spij).expect("zapis znacznika");
     }
     assert_eq!(proby_znacznika.len(), 3);
     assert_eq!(
@@ -210,10 +200,7 @@ fn warunki_ponawiania_zamiany_pliku() {
         let mut spij = |czas: Duration| snu.push(czas);
         let blad = zamien_plik_z(Path::new("zrodlo"), Path::new("cel"), true, &mut zawsze, &mut spij)
             .expect_err("trwała blokada ma zwrócić błąd");
-        assert_eq!(
-            blad.zrodlo_systemu().and_then(|e| e.raw_os_error()),
-            Some(32)
-        );
+        assert_eq!(blad.zrodlo_systemu().and_then(|e| e.raw_os_error()), Some(32));
     }
     assert_eq!(proby, PROBY_ZAMIANY);
     assert_eq!(snu.len(), (PROBY_ZAMIANY - 1) as usize);
