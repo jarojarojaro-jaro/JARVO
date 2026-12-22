@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- W trakcie pracy agenta rozmowa pokazuje 3 ostatnie linie kroków, a „Pokaż wcześniejsze” liczy ukryte kroki tak samo jak nagłówek.
+- Przyciski zgody pod prośbą agenta działają z Hermesem 1.0.8.
 - Panel Jarva działa na serwerze `jarvo-panel` w Ruście uruchamianym przez nadzorcę, a dashboard Hermesa stoi za nim na prywatnym porcie i jest ukryty w `jarvo status`; paczka, wydanie i `jarvo update` przenoszą `jarvo-panel` razem z sumą.
 - Polecenie `jarvo` i nadzorca działają jako program w Ruście, `doctor` sprawdza jego SQLite oraz Pythona i SQLite Hermesa, a `jarvo update` obsługuje przejście z wersji Python i powrót.
 - Komputer Jarva obsługuje przeglądarkę, zgody i narzędzia Hermesa jednym programem `jarvo-komputer`.

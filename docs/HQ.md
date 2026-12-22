@@ -1339,7 +1339,7 @@ innych kanałów etap 6.
   w pracy każda dosłana wiadomość miała pusty dymek „Kernel ▪▪▪”). Stan, czas
   i **Zatrzymaj** pokazuje raz pasek nad kompozytorem; pod dymkiem zostaje tylko to, czego pasek nie mówi („trwa
   dłużej niż zwykle”, „Zatrzymane · Ponów”). Wiadomość w trakcie pracy stoi pod wcześniejszymi krokami,
-  a dalsza praca pod wiadomością. Widać ostatnie 6 linii, reszta pod „Pokaż wcześniejsze”.
+  a dalsza praca pod wiadomością. Widać ostatnie 3 linie, reszta pod „Pokaż wcześniejsze” z liczbą ukrytych kroków (narzędzi, jak w nagłówku).
   W obu trybach narzędzie pokazuje nazwę, a polecenie, kod i wynik dopiero po rozwinięciu.
   Widoczny na bieżąco opis myślenia po zakończeniu zwija się w jeden wiersz.
   Po turze w obu trybach lista jest zwinięta, a w Szczegółach liczba błędów jest widoczna w podsumowaniu.

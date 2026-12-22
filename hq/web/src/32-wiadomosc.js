@@ -265,7 +265,7 @@ function SzczegolyKroku(p) {
 // o szczegóły (KrokSzczegoly), myśl i komentarz pokazują całość, krok Hermesa bez adresu swój podgląd. Na żywo widać
 // ostatnie KROKI_ZYWE linie, reszta pod „Pokaż wcześniejsze”. Każda linia to osobny komponent (memo): delta myśli
 // i wyjście narzędzia rysują tylko swój krok.
-const KROKI_ZYWE = 6;
+const KROKI_ZYWE = 3;
 const skrot = (t) => String(t || "").replace(/\s+/g, " ").trim().slice(0, 200);
 
 const KrokLinia = React.memo(function KrokLiniaW({ k, klucz, otwarty, trwa, szczegoly, watek, id, przelacz }) {
@@ -318,9 +318,11 @@ function KrokiLista({ kroki, szczegoly, watek, zywe }) {
     linie.push(html`<${KrokLinia} key=${klucz} k=${k} klucz=${klucz} otwarty=${rozwiniete.has(klucz)} trwa=${i === trwa}
       szczegoly=${szczegoly} watek=${watek} id=${`${id}-${i}`} przelacz=${przelacz}/>`);
   }
+  // liczba jak w nagłówku (same narzędzia, bez myśli i komentarzy): ukryte i widoczne kroki sumują się do niego
+  const ukryte = start > 0 ? Os.krokiPodsumowanie(kroki.slice(0, start)).n : 0;
   return html`<div class="j-kroki-l">
     ${start > 0 && html`<button type="button" class="j-link" onClick=${() => setWszystkie(true)}>
-      ${T("kroki.wczesniejsze", { n: start })}</button>`}
+      ${ukryte ? T("kroki.wczesniejsze", { n: ukryte }) : T("kroki.wczesniejsze_mysli")}</button>`}
     <ol>${linie}</ol></div>`;
 }
 
