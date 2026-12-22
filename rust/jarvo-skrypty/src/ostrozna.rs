@@ -1129,10 +1129,10 @@ fn ma_camoufox() -> bool {
             }
         }
     }
-    if !python_env && let Ok(dom) = system::dom() {
+    if !python_env && let Ok(_dom) = system::dom() {
         #[cfg(unix)]
         {
-            if ma_camoufox_w_lib(&zlacz_wiele(&dom, &[".local", "lib"])) {
+            if ma_camoufox_w_lib(&zlacz_wiele(&_dom, &[".local", "lib"])) {
                 return true;
             }
         }
@@ -1205,10 +1205,10 @@ fn ma_sync_api() -> bool {
             }
         }
     }
-    if !python_env && let Ok(dom) = system::dom() {
+    if !python_env && let Ok(_dom) = system::dom() {
         #[cfg(unix)]
         {
-            if ma_sync_api_w_lib(&zlacz_wiele(&dom, &[".local", "lib"])) {
+            if ma_sync_api_w_lib(&zlacz_wiele(&_dom, &[".local", "lib"])) {
                 return true;
             }
         }

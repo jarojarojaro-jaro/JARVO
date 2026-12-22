@@ -667,21 +667,20 @@ fn jezyki_tesseracta(chce: &str) -> String {
         .unwrap_or_else(|| "eng".to_owned())
 }
 
+#[cfg(unix)]
 fn wykonywalny(p: &Path) -> bool {
     if !p.is_file() {
         return false;
     }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        p.metadata()
-            .map(|m| m.permissions().mode() & 0o111 != 0)
-            .unwrap_or(false)
-    }
-    #[cfg(not(unix))]
-    {
-        true
-    }
+    use std::os::unix::fs::PermissionsExt;
+    p.metadata()
+        .map(|m| m.permissions().mode() & 0o111 != 0)
+        .unwrap_or(false)
+}
+
+#[cfg(not(unix))]
+fn wykonywalny(p: &Path) -> bool {
+    p.is_file()
 }
 
 fn znajdz_helper() -> Option<PathBuf> {

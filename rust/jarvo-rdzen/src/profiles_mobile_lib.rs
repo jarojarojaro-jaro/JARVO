@@ -996,7 +996,17 @@ fn jeden(
     for (k, v) in &naglowki {
         req = req.set(k, v);
     }
-    match req.call() {
+    let mut wynik = req.call();
+    if let Err(e) = &wynik
+        && (e.to_string().contains("os error 22") || e.to_string().contains("Invalid argument"))
+    {
+        let mut ponownie = agent.get(url);
+        for (k, v) in &naglowki {
+            ponownie = ponownie.set(k, v);
+        }
+        wynik = ponownie.call();
+    }
+    match wynik {
         Ok(odp) => {
             let kod = i64::from(odp.status());
             let h = naglowki_odp(&odp);
