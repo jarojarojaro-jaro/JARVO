@@ -20,6 +20,8 @@ use super::py::{
     suffix_pythona,
 };
 
+type Kolor = (f64, f64, f64);
+
 const KOLOR_SUWAKI: [&str; 4] = ["brightness", "contrast", "saturation", "temperature"];
 const KOLOR_X: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
 const KOLOR_S: [f64; 5] = [0.0, -0.04, 0.0, 0.04, 0.0];
@@ -640,7 +642,7 @@ fn odcinki(ys: &[f64; 5], v: f64) -> f64 {
     ys[i] + (ys[i + 1] - ys[i]) * (x - i as f64)
 }
 
-fn hsv(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
+fn hsv(r: f64, g: f64, b: f64) -> Kolor {
     let mx = r.max(g).max(b);
     let mn = r.min(g).min(b);
     let c = mx - mn;
@@ -669,7 +671,7 @@ fn skora_waga(r: f64, g: f64, b: f64) -> f64 {
         * min_f64(1.0, (v - 0.1) / 0.1)
 }
 
-fn apple_log(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
+fn apple_log(r: f64, g: f64, b: f64) -> Kolor {
     fn lin(p: f64) -> f64 {
         if p >= 0.20856 {
             2f64.powf((p - 0.69336945) / 0.08550479) - 0.00964052
@@ -695,7 +697,7 @@ fn apple_log(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
     (f(out[0]), f(out[1]), f(out[2]))
 }
 
-fn kolor_cube_wczytaj(path: &Path) -> Result<(usize, Vec<(f64, f64, f64)>), ()> {
+fn kolor_cube_wczytaj(path: &Path) -> Result<(usize, Vec<Kolor>), ()> {
     let bajty = std::fs::read(path).map_err(|_| ())?;
     let tekst = String::from_utf8_lossy(&bajty);
     let mut n = 0usize;
@@ -726,13 +728,13 @@ fn kolor_cube_wczytaj(path: &Path) -> Result<(usize, Vec<(f64, f64, f64)>), ()> 
 }
 
 enum LookFn {
-    Cube { n: usize, lut: Vec<(f64, f64, f64)> },
+    Cube { n: usize, lut: Vec<Kolor> },
     Punkt(Box<Punkt>),
     Identity,
 }
 
 impl LookFn {
-    fn eval(&self, r: f64, g: f64, b: f64) -> Result<(f64, f64, f64), ()> {
+    fn eval(&self, r: f64, g: f64, b: f64) -> Result<Kolor, ()> {
         match self {
             Self::Identity => Ok((r, g, b)),
             Self::Punkt(p) => p.f(r, g, b),
@@ -750,7 +752,7 @@ impl LookFn {
                 let fy = y - j as f64;
                 let fz = z - k as f64;
                 let o = i + n * j + nn * k;
-                let get = |idx: usize| -> Result<(f64, f64, f64), ()> { lut.get(idx).copied().ok_or(()) };
+                let get = |idx: usize| -> Result<Kolor, ()> { lut.get(idx).copied().ok_or(()) };
                 let c0 = get(o)?;
                 let c7 = get(o + 1 + n + nn)?;
                 let (a, b_, wa, wb, w0, w7) = if fx >= fy {
@@ -861,7 +863,7 @@ struct Punkt {
 }
 
 impl Punkt {
-    fn f(&self, r: f64, g: f64, b: f64) -> Result<(f64, f64, f64), ()> {
+    fn f(&self, r: f64, g: f64, b: f64) -> Result<Kolor, ()> {
         let (mut r, mut g, mut b) = (r, g, b);
         if self.log {
             let (nr, ng, nb) = apple_log(r, g, b);
@@ -1103,7 +1105,7 @@ fn kolor_punkt(k: Option<&Map<String, Value>>, plugin_dir: &Path) -> Result<Opti
     }))
 }
 
-pub(super) fn kolor_lut(raw: &Value, n: usize, plugin_dir: &Path) -> Result<Option<Vec<(f64, f64, f64)>>, ()> {
+pub(super) fn kolor_lut(raw: &Value, n: usize, plugin_dir: &Path) -> Result<Option<Vec<Kolor>>, ()> {
     let k = kolor_norm(raw);
     let Some(punkt) = kolor_punkt(k.as_ref(), plugin_dir)? else {
         return Ok(None);
@@ -1172,7 +1174,7 @@ pub(super) fn kolor_klucz(raw: &Value, plugin_dir: &Path) -> Result<Option<Strin
     Ok(Some(h[..20].to_owned()))
 }
 
-pub(super) fn kolor_cube_tekst(lut: &[(f64, f64, f64)], n: usize, tytul: &str) -> String {
+pub(super) fn kolor_cube_tekst(lut: &[Kolor], n: usize, tytul: &str) -> String {
     let mut out = format!("TITLE \"{tytul}\"\nLUT_3D_SIZE {n}\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n");
     for (r, g, b) in lut {
         let _ = writeln!(out, "{r:.6} {g:.6} {b:.6}");
@@ -1338,7 +1340,7 @@ pub(super) fn kolor_przyblizenie(raw: &Value, plugin_dir: &Path) -> Result<Optio
     let Some(lut) = kolor_lut(raw, N, plugin_dir)? else {
         return Ok(None);
     };
-    let os_: Vec<(f64, f64, f64)> = (0..N).map(|i| lut[i + N * i + N * N * i]).collect();
+    let os_: Vec<Kolor> = (0..N).map(|i| lut[i + N * i + N * N * i]).collect();
     let kr: Vec<Vec<f64>> = (0..3)
         .map(|q| {
             os_.iter()

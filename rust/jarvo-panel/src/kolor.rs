@@ -1010,7 +1010,7 @@ async fn kolor_obraz(stan: &Stan, body: &PJ, scopes: bool) -> Result<Bytes, Resp
             Bytes::from(w.out)
         }
         Err(proces::BladProcesu::Timeout) => return Err(detail(504, "Klatka: Przekroczony czas")),
-        Err(proces::BladProcesu::Io(_)) => return Err(blad_wewnetrzny()),
+        Err(proces::BladProcesu::Io) => return Err(blad_wewnetrzny()),
     };
     drop(_perm);
     {
@@ -1036,16 +1036,31 @@ fn odpowiedz_dane(dane: Bytes, typ: &'static str, extra: Vec<(HeaderName, Header
 }
 
 async fn edit_kolor_looki(State(stan): State<Stan>) -> Response {
+    let home = stan.home.clone();
     let plugin_dir = stan.plugin_dir.clone();
     let jarvo_dir = stan.jarvo_dir.clone();
-    let looki = match tokio::task::spawn_blocking(move || tor::kolor_looki_lista(&plugin_dir, &jarvo_dir)).await {
+    let wynik = tokio::task::spawn_blocking(move || -> Result<(Vec<Value>, bool), ()> {
+        let looki = tor::kolor_looki_lista(&plugin_dir, &jarvo_dir)?;
+        let ma_kolor = proces::wideo_skrypt(&home, &plugin_dir, "kolor.py").is_some();
+        Ok((looki, ma_kolor))
+    })
+    .await;
+    let (looki, ma_kolor) = match wynik {
         Ok(Ok(v)) => v,
         _ => return blad_wewnetrzny(),
     };
     let mut m = Map::new();
     m.insert("looki".to_owned(), Value::Array(looki));
-    m.insert("pomiar".to_owned(), Value::Bool(true));
-    m.insert("powod".to_owned(), Value::Null);
+    if ma_kolor {
+        m.insert("pomiar".to_owned(), Value::Bool(true));
+        m.insert("powod".to_owned(), Value::Null);
+    } else {
+        m.insert("pomiar".to_owned(), Value::Bool(false));
+        m.insert(
+            "powod".to_owned(),
+            Value::String("brak kolor.py (profil Wideografa nie jest zainstalowany)".to_owned()),
+        );
+    }
     crate::odpowiedz_json(200, &Value::Object(m))
 }
 
@@ -1681,7 +1696,7 @@ async fn edit_lektor(State(stan): State<Stan>, request: Request) -> Response {
                 }
             }
             Err(proces::BladProcesu::Timeout) => return detail(504, "Lektor: Przekroczony czas"),
-            Err(proces::BladProcesu::Io(_)) => return blad_wewnetrzny(),
+            Err(proces::BladProcesu::Io) => return blad_wewnetrzny(),
         }
     }
     match media_entry_async(&stan, dest).await {
@@ -1874,7 +1889,7 @@ async fn edit_efekt(State(stan): State<Stan>, request: Request) -> Response {
             }
         }
         Err(proces::BladProcesu::Timeout) => return detail(504, "Efekt: Przekroczony czas"),
-        Err(proces::BladProcesu::Io(_)) => return blad_wewnetrzny(),
+        Err(proces::BladProcesu::Io) => return blad_wewnetrzny(),
     };
     let Some(emap) = e.as_object() else {
         return blad_wewnetrzny();
@@ -1938,7 +1953,7 @@ async fn edit_klucz(State(stan): State<Stan>, request: Request) -> Response {
             w.out
         }
         Err(proces::BladProcesu::Timeout) => return detail(504, "Poziom dźwięku: Przekroczony czas"),
-        Err(proces::BladProcesu::Io(_)) => return blad_wewnetrzny(),
+        Err(proces::BladProcesu::Io) => return blad_wewnetrzny(),
     };
     {
         let mut g = zablokuj(&stan.klucz_cache);

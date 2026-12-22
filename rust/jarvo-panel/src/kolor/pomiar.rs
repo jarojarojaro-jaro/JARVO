@@ -644,11 +644,7 @@ fn zastosuj_tab(tab: &[[f32; 3]], frame: &Klatka) -> Klatka {
     for px in frame.px.as_chunks::<3>().0 {
         let mut c = [px[0], px[1], px[2]];
         for v in &mut c {
-            if *v < 0.0 {
-                *v = 0.0;
-            } else if *v > 1.0 {
-                *v = 1.0;
-            }
+            *v = (*v).clamp(0.0, 1.0);
         }
         let x = [c[0] * skala, c[1] * skala, c[2] * skala];
         let i = [

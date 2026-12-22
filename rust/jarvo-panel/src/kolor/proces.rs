@@ -1,7 +1,6 @@
 //! Programy zewnętrzne edytora (ffmpeg, ffprobe, jarvo-stt, film.py, projekt.py) i ich ścieżki.
 
 use std::ffi::{OsStr, OsString};
-use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -14,7 +13,7 @@ use jarvo_rdzen::system;
 #[derive(Debug)]
 pub(super) enum BladProcesu {
     Timeout,
-    Io(io::Error),
+    Io,
 }
 
 #[derive(Debug)]
@@ -26,10 +25,7 @@ pub(super) struct WynikProcesu {
 
 pub(super) fn uruchom_sync(args: Vec<OsString>, timeout_s: f64) -> Result<WynikProcesu, BladProcesu> {
     let Some((pierwszy, reszta)) = args.split_first() else {
-        return Err(BladProcesu::Io(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "brak programu",
-        )));
+        return Err(BladProcesu::Io);
     };
     let mut cmd = Command::new(pierwszy);
     cmd.args(reszta);
@@ -40,14 +36,14 @@ pub(super) fn uruchom_sync(args: Vec<OsString>, timeout_s: f64) -> Result<WynikP
             err: output.stderr,
         }),
         Ok(None) => Err(BladProcesu::Timeout),
-        Err(e) => Err(BladProcesu::Io(e)),
+        Err(_) => Err(BladProcesu::Io),
     }
 }
 
 pub(super) async fn uruchom(args: Vec<OsString>, timeout_s: f64) -> Result<WynikProcesu, BladProcesu> {
     tokio::task::spawn_blocking(move || uruchom_sync(args, timeout_s))
         .await
-        .unwrap_or_else(|e| Err(BladProcesu::Io(io::Error::other(e.to_string()))))
+        .unwrap_or(Err(BladProcesu::Io))
 }
 
 pub(super) fn stderr_tekst(dane: &[u8]) -> String {
@@ -132,12 +128,7 @@ pub(super) fn katalog_dzwiekow(home: &Path, plugin_dir: &Path) -> Option<PathBuf
         kandydaci.push(zlacz_wiele(&d, &["hq", "web", "dzwieki"]));
         biezacy = d.parent().map(Path::to_path_buf);
     }
-    for d in kandydaci {
-        if zlacz(&d, "katalog.json").is_file() {
-            return Some(d);
-        }
-    }
-    None
+    kandydaci.into_iter().find(|d| zlacz(d, "katalog.json").is_file())
 }
 
 /// `_wideo_skrypt(name)`: skrypt Wideografa z profilu albo z repo.
@@ -157,22 +148,7 @@ pub(super) fn wideo_skrypt(home: &Path, plugin_dir: &Path, nazwa: &str) -> Optio
             &[nazwa],
         ));
     }
-    if let Some(v) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
-        kandydaci.push(zlacz_wiele(
-            &zlacz_wiele(&system::pathlib(&v), &["profiles", "jarvo-wideo", "scripts"]),
-            &[nazwa],
-        ));
-    }
-    kandydaci.push(zlacz_wiele(
-        Path::new(env!("CARGO_MANIFEST_DIR")),
-        &["..", "..", "profiles", "jarvo-wideo", "scripts", nazwa],
-    ));
-    for d in kandydaci {
-        if d.is_file() {
-            return Some(d);
-        }
-    }
-    None
+    kandydaci.into_iter().find(|d| d.is_file())
 }
 
 /// `_earshot_dostepny()`.

@@ -127,7 +127,8 @@ const ZAMEK_ORZECZEN: &str = "wiedza-orzeczenia.zamek";
 
 static LICZNIK_TMP: AtomicU64 = AtomicU64::new(0);
 
-static PROBE_CACHE: LazyLock<Mutex<HashMap<(String, i128, u64), Value>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+type KluczProbe = (String, i128, u64);
+static PROBE_CACHE: LazyLock<Mutex<HashMap<KluczProbe, Value>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 static STAMP_CACHE: LazyLock<Mutex<HashMap<String, (f64, Value)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 type KluczKanbana = (i128, i128);
 type WpisKanbana = (KluczKanbana, Option<Value>);
@@ -1085,14 +1086,14 @@ fn gather_info(home: &Path, p: &Path, t: &Narzedzia) -> Result<Value, ()> {
 }
 
 fn wideo_skrypt_istnieje(home: &Path, nazwa: &str) -> bool {
-    let mut kandydaci = vec![home.join("profiles").join("jarvo-wideo").join("scripts").join(nazwa)];
-    let bazy = [
-        home.join("plugins"),
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(".."),
+    let kandydaci = [
+        home.join("profiles").join("jarvo-wideo").join("scripts").join(nazwa),
+        home.join("plugins")
+            .join("profiles")
+            .join("jarvo-wideo")
+            .join("scripts")
+            .join(nazwa),
     ];
-    for baza in bazy {
-        kandydaci.push(baza.join("profiles").join("jarvo-wideo").join("scripts").join(nazwa));
-    }
     kandydaci.iter().any(|p| p.is_file())
 }
 
@@ -2743,9 +2744,10 @@ fn haslo_w_tekscie(tekst: &str) -> bool {
                 break;
             }
             liczba += 1;
-            if c.is_ascii_digit() || jarvo_rdzen::fundament::json::wartosc_cyfry(c).is_some() {
-                znak_specjalny = true;
-            } else if !jest_word(c) && !system::py_isspace(c) {
+            if c.is_ascii_digit()
+                || jarvo_rdzen::fundament::json::wartosc_cyfry(c).is_some()
+                || (!jest_word(c) && !system::py_isspace(c))
+            {
                 znak_specjalny = true;
             }
         }
