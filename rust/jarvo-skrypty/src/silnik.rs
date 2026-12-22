@@ -1079,7 +1079,76 @@ mod linuks {
         d: *mut c_void,
         kmin: c_int,
         kmax: c_int,
-        zapas: c_int,
+    }
+
+    /// Część tekstu wpisywana przy jednej, stałej mapie klawiszy.
+    #[derive(Debug, PartialEq)]
+    struct Porcja {
+        znakow: usize,
+        /// (kod klawisza, znak X), które trzeba dopisać do mapy przed wpisaniem porcji.
+        przypisz: Vec<(c_int, c_ulong)>,
+        /// Kod klawisza dla każdego znaku X spoza układu.
+        kody: HashMap<c_ulong, c_int>,
+    }
+
+    /// Znak dopisany do wolnego klawisza przez `pisz`, także przez poprzedni proces silnika: na każdym poziomie ten sam
+    /// i spoza ASCII.
+    fn dopisany(mapa: &[c_ulong]) -> Option<c_ulong> {
+        let ks = *mapa.first()?;
+        ((0xA0..=0xFF).contains(&ks) || ks > 0x0100_0000)
+            .then_some(ks)
+            .filter(|ks| mapa.iter().all(|k| k == ks || *k == 0))
+    }
+
+    /// Klawisze dla znaków spoza układu (`None`: znak układu). Program czyta mapę klawiszy później, niż dostaje klawisz,
+    /// więc każdy znak ma w całej porcji własny kod, a kod zmienia znaczenie tylko między porcjami. `mapa` to klawisze
+    /// od `kmin`.
+    fn plan_pisania(znaki: &[Option<c_ulong>], mapa: &[Vec<c_ulong>], kmin: c_int) -> Vec<Porcja> {
+        let kod = |i: usize| kmin + i as c_int;
+        let mut stan: Vec<(c_int, Option<c_ulong>)> = (0..mapa.len())
+            .rev()
+            .filter(|&i| mapa[i].iter().all(|&k| k == 0))
+            .map(|i| (kod(i), None))
+            .chain((0..mapa.len()).filter_map(|i| dopisany(&mapa[i]).map(|ks| (kod(i), Some(ks)))))
+            .collect();
+        if stan.is_empty() {
+            stan.push((kod(mapa.len().saturating_sub(1)), None));
+        }
+        let mut porcje = Vec::new();
+        let mut od = 0;
+        while od < znaki.len() {
+            let mut potrzebne: Vec<c_ulong> = Vec::new();
+            let mut znakow = 0;
+            for ks in &znaki[od..] {
+                if let Some(ks) = ks
+                    && !potrzebne.contains(ks)
+                {
+                    if potrzebne.len() == stan.len() {
+                        break;
+                    }
+                    potrzebne.push(*ks);
+                }
+                znakow += 1;
+            }
+            let mut przypisz = Vec::new();
+            let mut kody = HashMap::new();
+            for &ks in &potrzebne {
+                let i = stan
+                    .iter()
+                    .position(|(_, z)| *z == Some(ks))
+                    .or_else(|| stan.iter().position(|(_, z)| z.is_none()))
+                    .or_else(|| stan.iter().position(|(_, z)| z.is_some_and(|z| !potrzebne.contains(&z))))
+                    .expect("znaków porcji jest najwyżej tyle co klawiszy");
+                if stan[i].1 != Some(ks) {
+                    stan[i].1 = Some(ks);
+                    przypisz.push((stan[i].0, ks));
+                }
+                kody.insert(ks, stan[i].0);
+            }
+            porcje.push(Porcja { znakow, przypisz, kody });
+            od += znakow;
+        }
+        porcje
     }
 
     fn keysym(z: &str) -> c_ulong {
@@ -1114,44 +1183,40 @@ mod linuks {
             let mut lo: c_int = 0;
             let mut hi: c_int = 0;
             unsafe { (x11.display_keycodes)(d, &mut lo, &mut hi) };
-            let mut x = X11 {
+            Ok(X11 {
                 x11,
                 xt,
                 d,
                 kmin: lo,
                 kmax: hi,
-                zapas: hi,
-            };
-            let zapas = x.wolny_klawisz();
-            x.zapas = zapas;
-            Ok(x)
+            })
         }
 
         fn sync(&self) {
             unsafe { (self.x11.sync)(self.d, 0) };
         }
 
-        fn mapa(&self, kod: c_int) -> Vec<c_ulong> {
+        /// Znaki X na poziomach kolejnych `ile` klawiszy od `kod`.
+        fn mapy(&self, kod: c_int, ile: c_int) -> Vec<Vec<c_ulong>> {
             let mut n: c_int = 0;
-            let p = unsafe { (self.x11.get_keyboard_mapping)(self.d, kod as u8, 1, &mut n) };
-            if p.is_null() || n <= 0 {
-                if !p.is_null() {
-                    unsafe { (self.x11.free)(p.cast()) };
-                }
+            let p = unsafe { (self.x11.get_keyboard_mapping)(self.d, kod as u8, ile, &mut n) };
+            if p.is_null() {
                 return Vec::new();
             }
-            let wynik = unsafe { std::slice::from_raw_parts(p, n as usize) }.to_vec();
+            let wynik = if n > 0 {
+                unsafe { std::slice::from_raw_parts(p, (n * ile) as usize) }
+                    .chunks(n as usize)
+                    .map(<[c_ulong]>::to_vec)
+                    .collect()
+            } else {
+                Vec::new()
+            };
             unsafe { (self.x11.free)(p.cast()) };
             wynik
         }
 
-        fn wolny_klawisz(&self) -> c_int {
-            for kod in (self.kmin + 1..=self.kmax).rev() {
-                if self.mapa(kod).iter().all(|&k| k == 0) {
-                    return kod;
-                }
-            }
-            self.kmax
+        fn mapa(&self, kod: c_int) -> Vec<c_ulong> {
+            self.mapy(kod, 1).pop().unwrap_or_default()
         }
 
         fn ruch(&self, x: i32, y: i32) {
@@ -1276,56 +1341,64 @@ mod linuks {
 
         fn pisz(&self, tekst: &str) -> Result<(), Blad> {
             let shift = self.kod("Shift_L").0;
-            let mut przypisany = false;
-            let wynik = (|| -> Result<(), Blad> {
-                for z in tekst.chars() {
-                    if z == '\n' || z == '\r' {
-                        self.klawisz(&[], &["Return".to_owned()], 1)?;
-                        continue;
-                    }
-                    if z == '\t' {
-                        self.klawisz(&[], &["Tab".to_owned()], 1)?;
-                        continue;
+            let mut uklad: HashMap<char, (c_uint, bool)> = HashMap::new();
+            let znaki: Vec<char> = tekst.chars().map(|z| if z == '\r' { '\n' } else { z }).collect();
+            let spoza: Vec<Option<c_ulong>> = znaki
+                .iter()
+                .map(|&z| {
+                    if matches!(z, '\n' | '\t') {
+                        return None;
                     }
                     let znak = z.to_string();
-                    let (kod, sh) = if z.is_ascii() { self.kod(&znak) } else { (0, false) };
-                    if kod != 0 {
-                        if sh {
-                            unsafe { (self.xt.fake_key)(self.d, shift, 1, 0) };
+                    if z.is_ascii() && uklad.entry(z).or_insert_with(|| self.kod(&znak)).0 != 0 {
+                        return None;
+                    }
+                    Some(keysym(&znak))
+                })
+                .collect();
+            let mut od = 0;
+            for porcja in plan_pisania(&spoza, &self.mapy(self.kmin, self.kmax - self.kmin + 1), self.kmin) {
+                if !porcja.przypisz.is_empty() {
+                    if od > 0 {
+                        // programy kończą poprzednią porcję, zanim jej kody zmienią znaczenie
+                        std::thread::sleep(Duration::from_secs(1));
+                    }
+                    for (kod, ks) in &porcja.przypisz {
+                        let tab = [*ks, *ks];
+                        unsafe { (self.x11.change_keyboard_mapping)(self.d, *kod, 2, tab.as_ptr(), 1) };
+                    }
+                    self.sync();
+                    std::thread::sleep(Duration::from_secs_f64(0.3));
+                }
+                for (&z, &spoza) in znaki[od..].iter().zip(&spoza[od..]).take(porcja.znakow) {
+                    let (kod, sh) = match (z, spoza) {
+                        ('\n', _) => {
+                            self.klawisz(&[], &["Return".to_owned()], 1)?;
+                            continue;
                         }
-                        unsafe {
-                            (self.xt.fake_key)(self.d, kod, 1, 0);
-                            (self.xt.fake_key)(self.d, kod, 0, 0);
+                        ('\t', _) => {
+                            self.klawisz(&[], &["Tab".to_owned()], 1)?;
+                            continue;
                         }
-                        if sh {
-                            unsafe { (self.xt.fake_key)(self.d, shift, 0, 0) };
-                        }
-                    } else {
-                        let ks = keysym(&znak);
-                        let tab = [ks, ks];
-                        unsafe {
-                            (self.x11.change_keyboard_mapping)(self.d, self.zapas, 2, tab.as_ptr(), 1)
-                        };
-                        self.sync();
-                        przypisany = true;
-                        std::thread::sleep(Duration::from_secs_f64(0.03));
-                        unsafe {
-                            (self.xt.fake_key)(self.d, self.zapas as c_uint, 1, 0);
-                            (self.xt.fake_key)(self.d, self.zapas as c_uint, 0, 0);
-                        }
+                        (_, Some(ks)) => (porcja.kody[&ks] as c_uint, false),
+                        (_, None) => uklad[&z],
+                    };
+                    if sh {
+                        unsafe { (self.xt.fake_key)(self.d, shift, 1, 0) };
+                    }
+                    unsafe {
+                        (self.xt.fake_key)(self.d, kod, 1, 0);
+                        (self.xt.fake_key)(self.d, kod, 0, 0);
+                    }
+                    if sh {
+                        unsafe { (self.xt.fake_key)(self.d, shift, 0, 0) };
                     }
                     self.sync();
                     std::thread::sleep(Duration::from_secs_f64(0.012));
                 }
-                Ok(())
-            })();
-            if przypisany {
-                std::thread::sleep(Duration::from_secs_f64(0.03));
-                let tab: [c_ulong; 2] = [0, 0];
-                unsafe { (self.x11.change_keyboard_mapping)(self.d, self.zapas, 2, tab.as_ptr(), 1) };
-                self.sync();
+                od += porcja.znakow;
             }
-            wynik
+            Ok(())
         }
     }
 
@@ -4335,6 +4408,51 @@ mod linuks {
             );
             assert!(skrot("ctrl+a+b").is_err());
             assert!(skrot("").is_err());
+        }
+
+        /// Znaki, które zobaczy program czytający mapę dopiero po całej porcji.
+        fn odczytaj(tekst: &str, mapa: &mut [Vec<c_ulong>], kmin: c_int) -> (String, usize) {
+            let znaki: Vec<Option<c_ulong>> = tekst
+                .chars()
+                .map(|z| (!z.is_ascii()).then(|| keysym(&z.to_string())))
+                .collect();
+            let porcje = plan_pisania(&znaki, mapa, kmin);
+            let mut wynik = String::new();
+            let mut litery = tekst.chars().zip(&znaki);
+            for p in &porcje {
+                for (kod, ks) in &p.przypisz {
+                    mapa[(kod - kmin) as usize] = vec![*ks, *ks];
+                }
+                for (z, ks) in litery.by_ref().take(p.znakow) {
+                    wynik.push(ks.map_or(z, |ks| {
+                        let widoczny = mapa[(p.kody[&ks] - kmin) as usize][0] as u32;
+                        char::from_u32(if widoczny > 0x0100_0000 { widoczny - 0x0100_0000 } else { widoczny }).unwrap()
+                    }));
+                }
+            }
+            (wynik, porcje.len())
+        }
+
+        #[test]
+        fn kod_klawisza_nie_zmienia_znaczenia_w_trakcie_pisania() {
+            let tekst = "Zażółć gęślą jaźń, listę zakupów i ŻÓŁTĄ ŁÓDŹ; ĄĆĘŃŚŹ „koniec”…";
+            let klawiatura = |wolnych: usize| {
+                let mut m = vec![vec![0x61, 0x41]; 4];
+                m.extend(vec![vec![0; 2]; wolnych]);
+                m
+            };
+            let mut mapa = klawiatura(30);
+            assert_eq!(odczytaj(tekst, &mut mapa, 8), (tekst.to_owned(), 1));
+            let po = mapa.clone();
+            assert_eq!(odczytaj(tekst, &mut mapa, 8), (tekst.to_owned(), 1));
+            assert_eq!(mapa, po, "drugi raz bez zmian w mapie");
+            for wolnych in 1..6 {
+                let mut mapa = klawiatura(wolnych);
+                let (wynik, porcji) = odczytaj(tekst, &mut mapa, 8);
+                assert_eq!(wynik, tekst);
+                assert!(porcji > 1);
+                assert_eq!(mapa[..4], klawiatura(0)[..], "klawisze układu zostają");
+            }
         }
 
         #[test]
