@@ -417,6 +417,13 @@ pub fn dzis() -> String {
     {
         return v;
     }
+    #[cfg(debug_assertions)]
+    if std::env::var_os("ZEGAR_PROBY").is_some() {
+        use chrono::TimeZone;
+        if let Some(dt) = chrono::Local.timestamp_opt(1_795_856_400, 0).single() {
+            return dt.format("%Y-%m-%d").to_string();
+        }
+    }
     dzis_lokalny()
 }
 

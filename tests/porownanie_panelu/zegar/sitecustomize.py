@@ -25,7 +25,7 @@ if os.environ.get('ZEGAR_PROBY'):
         norm = tekst.replace(os.sep, '/')
         if home and tekst.startswith(home + os.sep) and (
                 '/jarvo/knowledge/' in norm
-                or '/jarvo/knowledge/' in norm
+                or '/jarvo/inbox/' in norm
                 or '/profiles/' in norm
                 or '/jarvo/workspaces/' in norm
                 or '/jarvo/state/glos/' in norm):
@@ -68,3 +68,30 @@ if os.environ.get('ZEGAR_PROBY'):
         return plik
 
     _Path.open = _open_proby
+
+    _oryg_os_open = os.open
+    _oryg_fdopen = os.fdopen
+    _fd_sciezki = {}
+
+    def _os_open_proby(sciezka, flagi, tryb=0o777, *, dir_fd=None):
+        if dir_fd is None:
+            fd = _oryg_os_open(sciezka, flagi, tryb)
+        else:
+            fd = _oryg_os_open(sciezka, flagi, tryb, dir_fd=dir_fd)
+        if flagi & (os.O_WRONLY | os.O_RDWR | os.O_CREAT):
+            try:
+                _fd_sciezki[fd] = Path(os.fsdecode(sciezka))
+            except TypeError:
+                pass
+        return fd
+
+    def _fdopen_proby(fd, *a, **kw):
+        plik = _oryg_fdopen(fd, *a, **kw)
+        sciezka = _fd_sciezki.pop(fd, None)
+        tryb = str(a[0] if a else kw.get('mode', 'r'))
+        if sciezka is not None and any(c in tryb for c in 'awx+'):
+            return _PlikZegar(plik, sciezka)
+        return plik
+
+    os.open = _os_open_proby
+    os.fdopen = _fdopen_proby
