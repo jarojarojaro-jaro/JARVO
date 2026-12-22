@@ -1,0 +1,738 @@
+{
+ "skrypt": true,
+ "prog": "film.py",
+ "opis": "Krótki film z planu (plan.json): lektor PL → ujęcia (stock, pliki, AI, kolor) → napisy z czasu słów → muzyka → MP4.\n\n    python3 film.py sprawdz plan.json                        # walidacja i szacunek długości, bez renderu\n    python3 film.py render plan.json [--szkic] [--format 9:16,16:9] [--wariant B | --wszystkie] [--out out/wideo]\n    python3 film.py scenorys plan.json [--format 9:16] [--wariant B] [--out out/wideo]   # klatka na scenę, bez renderu\n    python3 film.py scenorys out/wideo/src/<film>/os_czasu.json [--kompozycja <projekt HyperFrames | strona.html>]\n    python3 film.py lektor \"Tekst lektora.\" -o lektor.mp3 [--glos pl-PL-ZofiaNeural] [--tempo +5%]\n    python3 film.py narracja narracja.txt -o src/lektor.wav [--os src/anim/os_czasu.json] [--cel 60-90] [--sprawdz]\n                             [--fakty src/fakty.json] [--wymowa wymowa.json]\n    python3 film.py glosy                                    # głosy: lokalne (Matcha PL, Paradee EN) i Edge TTS\n    python3 film.py cache [--starsze-niz 14]                 # rozmiar cache i sprzątanie\n\nFormat planu: skill krotki-film, plik references/plan.md. Każdy etap ma cache (lektor, pobrane ujęcia, sceny\npo normalizacji), więc warianty i poprawki renderują się szybko, a drugi render tego samego planu nie pobiera\nniczego z sieci. `--szkic` = połowa rozdzielczości i szybkie kodowanie: do sprawdzenia rytmu przed finałem.\nWynik: <out>/<slug>/<slug>[-wariant]-<format>.mp4, .srt, miniatura, film.json (sceny, źródła, licencje, czasy).\n\n`scenorys`: przed kosztownym renderem jedna klatka na scenę (środek sceny albo `chwila` sceny z planu) bez syntezy\nlektora i bez kodowania wideo: kadr jak w renderze (dopasowanie, ruch zdjęcia, tekst ekranowy z tego samego ASS),\npod klatką numer i czas sceny, kwestia lektora i źródło ujęcia. Wynik w <out>/<slug>/: arkusze `scenorys[-wariant]-N.jpg`\nszerokości ekranu telefonu (4 sceny w pionie, 3 w poziomie) i `scenorys[-wariant].json`. Czasy scen z lektorem\nz pliku i bez lektora są jak w renderze, przy lektorze do syntezy to szacunek 2,5 słowa/s. Film z kodu: sceny to\nujęcia `os_czasu.json` z `narracja` (zdania lektora, start, koniec) albo sekcje kompozycji, gdy filmu nie prowadzi\nlektor; klatki daje `hyperframes snapshot --at` w środku każdej sceny (strona z kontraktem jarvo: `html_wideo.py klatki`).\n\n`narracja`: lektor filmu z kodu z pliku narracji (zdanie w linii, pusty wiersz = nowe ujęcie, `# tytuł` = rozdział,\n`|` = podział napisu, `{nazwa}` = chwila przed słowem). Zdania syntezowane osobno, wycięte do słyszalnej mowy i ułożone\nz pauzami (w akapicie 0,33 s, między akapitami 1 s, przed rozdziałem 1,5 s): jeden plik lektora, `os_czasu.json`\n(zdania, ujęcia, rozdziały, napisy, chwile po nazwie dla `bit()` z `/_lib/jarvo/os_czasu.js`), słowa z czasem i SRT.\nNowe nagranie lektora = nowa oś, animacja idzie za nią sama. Z `fakty.json` (brief Sherlocka) liczba lektora\nz listy niepewnych zatrzymuje syntezę, a liczba bez źródła daje ostrzeżenie; słowniczek briefu i `--wymowa` mówią\nlektorowi, jak czytać termin („Next.js” → „nekst dżej es”), a napisy zostają w pisowni z tekstu.\n",
+ "skroty": true,
+ "wykluczenia": [],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "cmd",
+     "nargs": "A...",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [
+      {
+       "nazwa": "sprawdz",
+       "aliasy": [],
+       "pomoc": "walidacja planu i szacunek długości",
+       "parser": {
+        "skrypt": true,
+        "prog": "film.py sprawdz",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "plan",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "render",
+       "aliasy": [],
+       "pomoc": "render filmu z planu",
+       "parser": {
+        "skrypt": true,
+        "prog": "film.py render",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [
+         {
+          "wymagane": false,
+          "flagi": [
+           "--wariant",
+           "--wszystkie"
+          ]
+         }
+        ],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "plan",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--szkic"
+            ],
+            "dest": "szkic",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "połowa rozdzielczości, szybkie kodowanie",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--format"
+            ],
+            "dest": "format",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "np. 9:16,16:9 (domyślnie z planu)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--wariant"
+            ],
+            "dest": "wariant",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "nazwa wariantu z planu (domyślnie bazowy)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--wszystkie"
+            ],
+            "dest": "wszystkie",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "wszystkie warianty",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--out"
+            ],
+            "dest": "out",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "out/wideo"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "scenorys",
+       "aliasy": [],
+       "pomoc": "scenorys przed renderem: klatka na scenę, kwestia lektora, czas i źródło (bez renderu)",
+       "parser": {
+        "skrypt": true,
+        "prog": "film.py scenorys",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "plan",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "plan.json (krotki-film), os_czasu.json z `narracja` albo kompozycja filmu z kodu (katalog projektu HyperFrames, strona .html)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--kompozycja"
+            ],
+            "dest": "kompozycja",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "kompozycja do os_czasu.json, gdy nie leży obok niego: katalog HyperFrames albo strona .html z kontraktem jarvo",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--format"
+            ],
+            "dest": "format",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "format scenorysu planu (domyślnie pierwszy z planu)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--wariant"
+            ],
+            "dest": "wariant",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "nazwa wariantu z planu (domyślnie bazowy)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--out"
+            ],
+            "dest": "out",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "out/wideo"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "lektor",
+       "aliasy": [],
+       "pomoc": "sam lektor (MP3 + czasy słów)",
+       "parser": {
+        "skrypt": true,
+        "prog": "film.py lektor",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "tekst",
+            "nargs": "?",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--plik"
+            ],
+            "dest": "plik",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "tekst z pliku",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "-o"
+            ],
+            "dest": "o",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--glos"
+            ],
+            "dest": "glos",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "pl-PL-Matcha-Meski"
+           },
+           {
+            "flagi": [
+             "--tempo"
+            ],
+            "dest": "tempo",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "+0%"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "narracja",
+       "aliasy": [],
+       "pomoc": "lektor z pliku narracji: pauzy z akapitów, oś czasu z chwilami (os_czasu.json)",
+       "parser": {
+        "skrypt": true,
+        "prog": "film.py narracja",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "plik",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "narracja.txt",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "-o"
+            ],
+            "dest": "o",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "plik lektora (.wav, albo .mp3/.m4a)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "out/wideo/src/lektor.wav"
+           },
+           {
+            "flagi": [
+             "--os"
+            ],
+            "dest": "os",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "gdzie zapisać os_czasu.json (domyślnie obok lektora; strona animacji czyta go obok siebie)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--glos"
+            ],
+            "dest": "glos",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "pl-PL-Matcha-Meski"
+           },
+           {
+            "flagi": [
+             "--tempo"
+            ],
+            "dest": "tempo",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "+0%"
+           },
+           {
+            "flagi": [
+             "--pauzy"
+            ],
+            "dest": "pauzy",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "np. zdanie=0.4,akapit=1.2 (domyślnie wstep=0.5,zdanie=0.33,akapit=1,rozdzial=1.5,koniec=1.5)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--cel"
+            ],
+            "dest": "cel",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "docelowa długość w s, np. 60-90 (ostrzeżenie poza zakresem)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--fakty"
+            ],
+            "dest": "fakty",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "brief Sherlocka (domyślnie fakty.json obok narracji albo katalog wyżej): liczby lektora muszą mieć w nim źródło, słowniczek daje wymowę terminów",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--wymowa"
+            ],
+            "dest": "wymowa",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "JSON {\"Next.js\": \"nekst dżej es\"}: jak lektor ma czytać termin (napis zostaje w pisowni)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--sprawdz"
+            ],
+            "dest": "sprawdz",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "tylko kontrola tekstu i szacunek długości, bez syntezy",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "glosy",
+       "aliasy": [],
+       "pomoc": "głosy lektora: lokalne i Edge TTS",
+       "parser": {
+        "skrypt": true,
+        "prog": "film.py glosy",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "cache",
+       "aliasy": [],
+       "pomoc": "rozmiar cache; --starsze-niz N usuwa pliki starsze niż N dni",
+       "parser": {
+        "skrypt": true,
+        "prog": "film.py cache",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--starsze-niz"
+            ],
+            "dest": "starsze_niz",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ],
+     "akcja": "_SubParsersAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    }
+   ]
+  }
+ ],
+ "surowy_opis": true
+}

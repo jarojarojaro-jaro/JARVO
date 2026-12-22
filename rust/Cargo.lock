@@ -903,6 +903,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "jarvo-wideo"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "chrono",
+ "flate2",
+ "getrandom 0.2.17",
+ "indexmap",
+ "jarvo-argumenty",
+ "jarvo-rdzen",
+ "libc",
+ "regex",
+ "serde_json",
+ "sha2",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "jarvo-wiedza-cli"
 version = "0.1.0"
 dependencies = [

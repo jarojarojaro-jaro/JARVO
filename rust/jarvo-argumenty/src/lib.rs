@@ -146,6 +146,7 @@ enum RodzajAkcji {
     Store,
     StoreTrue,
     StoreFalse,
+    Append,
     SubParsers,
 }
 
@@ -237,6 +238,7 @@ fn zbuduj_akcje<'a>(ak: &'a Value) -> Result<Akcja<'a>, Blad> {
         "_StoreAction" | "store" => RodzajAkcji::Store,
         "_StoreTrueAction" | "store_true" => RodzajAkcji::StoreTrue,
         "_StoreFalseAction" | "store_false" => RodzajAkcji::StoreFalse,
+        "_AppendAction" | "append" => RodzajAkcji::Append,
         "_SubParsersAction" | "parsers" => RodzajAkcji::SubParsers,
         inne => {
             return Err(Blad::komunikat(
@@ -886,6 +888,16 @@ impl<'a> Stan<'a> {
             RodzajAkcji::StoreFalse => {
                 if let Some(dest) = dest {
                     self.pola.insert(dest, Value::Bool(false));
+                }
+            }
+            RodzajAkcji::Append => {
+                if let Some(dest) = dest {
+                    let mut lista = match self.pola.get(&dest) {
+                        Some(Value::Array(items)) => items.clone(),
+                        _ => Vec::new(),
+                    };
+                    lista.push(wartosc);
+                    self.pola.insert(dest, Value::Array(lista));
                 }
             }
             RodzajAkcji::SubParsers => {

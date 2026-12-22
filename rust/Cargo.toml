@@ -25,6 +25,7 @@ members = [
     "jarvo-skrypty",
     "jarvo-stan",
     "jarvo-telefon",
+    "jarvo-wideo",
     "jarvo-wiedza-cli",
     "jarvo",
 ]

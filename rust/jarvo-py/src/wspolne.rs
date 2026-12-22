@@ -117,6 +117,9 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
             Rodzaj::Tar => wyjatek_biblioteki(py, "tarfile", "ReadError", tekst),
             Rodzaj::Tesseract => crate::tesseract::BladTesseracta::new_err(tekst),
             Rodzaj::Hermes => crate::hermes::BladHermesa::new_err(tekst),
+            Rodzaj::Projekt => PyValueError::new_err(tekst),
+            Rodzaj::Wyjscie => pyo3::exceptions::PySystemExit::new_err(tekst),
+            Rodzaj::Przerwanie => pyo3::exceptions::PyKeyboardInterrupt::new_err(tekst),
         },
         Blad::Utf8 {
             bajty,

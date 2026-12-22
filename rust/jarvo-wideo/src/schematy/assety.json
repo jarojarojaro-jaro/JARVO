@@ -1,0 +1,124 @@
+{
+ "skrypt": true,
+ "prog": "assety.py",
+ "opis": "Prawdziwe assety produktu ze strony: zrzuty (desktop i telefon, cała strona i ekran), logo, kolory, fonty, marka.\n\n    python3 assety.py https://jarvo.pl [--out out/wideo/src/assets] [--podstrony /pricing,/features]\n    python3 assety.py https://jarvo.pl --film [--wycinki \"cta=.btn-primary,plan=.pricing-card\"] [--wysokosc-max 12000]\n\nZasada reelu marki: interfejs i produkt pokazujesz z tych zrzutów (kadrujesz i animujesz prawdziwe wycinki),\nnigdy nie rysujesz UI z wyobraźni. Wynik: katalog z PNG i `assety.json` (lista plików, paleta z użyciem,\nfonty, logo, tytuł, opis) oraz `marka.json` i `marka.css`: siedem ról kolorów (strona, powierzchnia, pole, tekst,\nprzygaszony, akcent z kolorem tekstu na nim, obramowanie), skala kroju (h1–h3, tekst, przycisk), promienie rogów,\ncień karty, szerokość treści i podpowiedź charakteru ruchu do `ruch.js` (decyduje BRIEF i słowa właściciela).\nPrzed animowaniem wypisz w RAPORT, co znalazłeś i czego brakuje (np. logo tylko jako PNG).\n\n`--film`: zrzut do filmowania strony (`film/`, przewodnik `film/uklad.json`). Desktop 1920 px w 2× i telefon\n390 px w 3×, po przygotowaniu strony: przypięte elementy (fixed, sticky) wracają na swoje miejsce, banery cookie\nsą ukryte (nie klikamy zgody), strona przewinięta do końca i z powrotem (leniwe obrazy), fonty wczytane, animacje\ndociągnięte do końca. Cała strona w kaflach (≤ 12 000 px wysokości), mapa elementów `cele` ({id, typ, tekst, x, y,\nw, h} w pikselach CSS całej strony: nagłówki, przyciski, obrazy, sekcje, karty, formularze, ceny, logo, nawigacja),\nwycinki ważnych elementów z przezroczystym tłem (logo, h1, przyciski, karty, ceny, formularze i `--wycinki`)\ni pusta plansza (kafle bez wyciętych elementów: wycinek wlatuje na swoje prawdziwe miejsce).\nZrzut 2× wystarcza na najazd do 2× bez rozmycia (zasada: rozdzielczość ≥ kadr × największe przybliżenie);\nfilmujesz go modułem `/_lib/jarvo/strona.js` (skill `film-z-kodu`, `references/strona-filmowana.md`).\nWymaga: playwright w Pythonie (`narzedzia.py instaluj html`). Kod wyjścia: 0 ok, 2 strona niedostępna.\n",
+ "skroty": true,
+ "wykluczenia": [],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "url",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    },
+    {
+     "flagi": [
+      "--out"
+     ],
+     "dest": "out",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": "out/wideo/src/assets"
+    },
+    {
+     "flagi": [
+      "--podstrony"
+     ],
+     "dest": "podstrony",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "ścieżki po przecinku, np. /cennik,/funkcje",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": ""
+    },
+    {
+     "flagi": [
+      "--film"
+     ],
+     "dest": "film",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "także zrzut do filmowania strony: film/ i film/uklad.json",
+     "dzieci": [],
+     "akcja": "_StoreTrueAction",
+     "typ": "str",
+     "domyslna": false
+    },
+    {
+     "flagi": [
+      "--wycinki"
+     ],
+     "dest": "wycinki",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "własne wycinki do --film: nazwa=selektor,…",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": ""
+    },
+    {
+     "flagi": [
+      "--wysokosc-max"
+     ],
+     "dest": "wysokosc_max",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "ile strony (px CSS) zrzucić do filmu",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "int",
+     "domyslna": 12000
+    }
+   ]
+  }
+ ],
+ "surowy_opis": true
+}

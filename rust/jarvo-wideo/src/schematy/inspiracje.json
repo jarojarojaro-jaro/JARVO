@@ -1,0 +1,203 @@
+{
+ "skrypt": true,
+ "prog": "inspiracje.py",
+ "opis": "Inspiracje do rodzaju filmu: prompty twórców filmów Opus 5.5 (yihui-dev/awesome-opus5-5-videos\ni guanmo-ai/awesome-ai-motion, MIT) oraz opisane drogi produkcji (athemeroy/awesome-opus-5-5-videos, CC-BY 4.0).\n\n    python3 inspiracje.py explainer [--ile 3] [--tag threejs] [--szukaj whiteboard]\n    python3 inspiracje.py --pelny <slug>          # cały prompt jednego wpisu\n    python3 inspiracje.py --rodzaje               # nasze rodzaje → kategorie i słowa listy\n    python3 inspiracje.py --drogi [--ile 3]       # jak naprawdę powstały filmy: droga produkcji + przykłady z dowodem\n    python3 inspiracje.py ujecia [--kategoria kamera] [--energia wysoka] [--szukaj scroll] [--ile 12]\n    python3 inspiracje.py ujecia --karta deck-deal-flyin   # karta ujęcia: plik, demo, czas, energia, skąd ruch, nasz odpowiednik\n\n`ujecia` = katalog 157 kart ujęć video-shotcraft (Apache-2.0) z zainstalowanej kopii (`narzedzia.py instaluj shotcraft`):\nnazwa, kategoria, energia, czas, opis (po chińsku: tłumaczysz w głowie, nie kopiujesz), ścieżki karty i dema TSX.\nKarta z ruchem odtworzonym z cudzej reklamy albo cudzego filmu ma znak „tylko technika”: bierzesz sam ruch, nigdy\nkadrów, układu ani tekstów. „u nas” = gotowy odpowiednik w naszym kodzie (`/_lib/jarvo/…`), od niego zaczynasz.\n\nLista nie ma licencji (prompty należą do autorów), więc NIE trzymamy jej w repo: pobieramy w locie z przypiętego\ncommita (cache 30 dni) i czytamy jak publiczną stronę. Bierz strukturę i chwyty, nie tekst; zainspirowało → autor\ni link w RAPORT. Pokazujemy tylko pełne prompty (bez „partial”), najpierw średnie i długie (najwięcej rzemiosła).\n",
+ "skroty": true,
+ "wykluczenia": [],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "rodzaj",
+     "nargs": "?",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "explainer | promo-produktu | motion-graphics | typografia | dane | scena-3d | interaktywne | logo-intro | fabula | ujecia (karty ujęć shotcraft)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    },
+    {
+     "flagi": [
+      "--ile"
+     ],
+     "dest": "ile",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "ile wyników (prompty: 3, karty ujęć: 12)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "int",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--kategoria"
+     ],
+     "dest": "kategoria",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "ujecia: otwarcie | typografia | wejscie-ui | kamera | dane | interakcja | przejscie | rytm | efekty | zakonczenie",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--energia"
+     ],
+     "dest": "energia",
+     "nargs": null,
+     "metavar": null,
+     "wybory": [
+      "niska",
+      "srednia",
+      "wysoka"
+     ],
+     "wymagane": false,
+     "pomoc": "ujecia: niska | srednia | wysoka",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--karta"
+     ],
+     "dest": "karta",
+     "nargs": null,
+     "metavar": "NAZWA",
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "ujecia: pełna karta jednego ujęcia",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--tag"
+     ],
+     "dest": "tag",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "canvas, threejs, svg, shader, gsap, css, audio, particles, playable, pixel…",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--szukaj"
+     ],
+     "dest": "szukaj",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "fraza w prompcie (po angielsku), np. whiteboard, \"one shape\"",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--pelny"
+     ],
+     "dest": "pelny",
+     "nargs": null,
+     "metavar": "SLUG",
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "pokaż cały prompt jednego wpisu",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--rodzaje"
+     ],
+     "dest": "rodzaje",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreTrueAction",
+     "typ": "str",
+     "domyslna": false
+    },
+    {
+     "flagi": [
+      "--drogi"
+     ],
+     "dest": "drogi",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "drogi produkcji z przykładami (co naprawdę zrobił model)",
+     "dzieci": [],
+     "akcja": "_StoreTrueAction",
+     "typ": "str",
+     "domyslna": false
+    },
+    {
+     "flagi": [
+      "--odswiez"
+     ],
+     "dest": "odswiez",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "pobierz listę ponownie",
+     "dzieci": [],
+     "akcja": "_StoreTrueAction",
+     "typ": "str",
+     "domyslna": false
+    }
+   ]
+  }
+ ],
+ "surowy_opis": true
+}
