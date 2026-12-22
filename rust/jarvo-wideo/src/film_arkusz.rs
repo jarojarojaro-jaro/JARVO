@@ -118,7 +118,8 @@ pub(crate) fn szer_znaku(ch: char, gruby_kroj: bool) -> f64 {
 }
 
 pub(crate) fn szerokosc_tekstu(tekst: &str, rozmiar: i64, gruby_kroj: bool) -> f64 {
-    tekst.chars().map(|c| szer_znaku(c, gruby_kroj) * rozmiar as f64).sum()
+    crate::pil::dlugosc_tekstu(tekst, rozmiar, gruby_kroj)
+        .unwrap_or_else(|| tekst.chars().map(|c| szer_znaku(c, gruby_kroj) * rozmiar as f64).sum())
 }
 
 pub(crate) fn zawijaj(tekst: &str, rozmiar: i64, gruby_kroj: bool, szer: f64, maks: usize) -> Vec<String> {

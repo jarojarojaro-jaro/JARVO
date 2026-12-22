@@ -19,6 +19,7 @@ pub mod maska;
 pub mod montaz;
 pub mod napisy;
 pub mod narzedzia;
+pub mod pil;
 pub mod pomiar;
 mod proces;
 pub mod projekt;
