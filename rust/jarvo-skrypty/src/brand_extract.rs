@@ -287,7 +287,7 @@ pub fn uruchom(argv: &[String]) -> i32 {
     let skarbiec_os = match std::env::var_os("JARVO_KNOWLEDGE_DIR").filter(|v| !v.is_empty()) {
         Some(v) => v,
         None => {
-            return blad("brak JARVO_KNOWLEDGE_DIR w otoczeniu (lub podaj --kit)", 1);
+            return blad("brak JARVO_KNOWLEDGE_DIR w otoczeniu (lub podaj --kit)", 2);
         }
     };
     let skarbiec = jarvo_rdzen::system::pathlib(&skarbiec_os);

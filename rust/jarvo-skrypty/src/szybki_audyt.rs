@@ -591,14 +591,20 @@ fn widoczne_w(katalog: &Path, rel: &str, wynik: &mut Vec<String>) -> Result<(), 
     } else {
         zlacz(katalog, rel)
     };
-    let wpisy = fs::read_dir(&biezacy).map_err(|e| Blad::systemu(e, &biezacy))?;
+    let Ok(wpisy) = fs::read_dir(&biezacy) else {
+        return Ok(());
+    };
     let mut katalogi: Vec<(String, bool)> = Vec::new();
     let mut pliki: Vec<String> = Vec::new();
     for wpis in wpisy {
-        let wpis = wpis.map_err(|e| Blad::systemu(e, &biezacy))?;
+        let Ok(wpis) = wpis else {
+            continue;
+        };
         let nazwa = wpis.file_name().to_string_lossy().into_owned();
         let pelna = wpis.path();
-        let typ = wpis.file_type().map_err(|e| Blad::systemu(e, &pelna))?;
+        let Ok(typ) = wpis.file_type() else {
+            continue;
+        };
         let jest_katalogiem = if typ.is_symlink() {
             fs::metadata(&pelna).map(|m| m.is_dir()).unwrap_or(false)
         } else {
@@ -697,11 +703,8 @@ fn ocen_obrazy(katalog: &Path, udostepniane: &BTreeSet<String>) -> Result<Value,
 }
 
 fn ma_scheme(s: &str) -> bool {
-    if let Some(i) = s.find(':') {
-        i > 0 && s[..i].chars().all(|c| c.is_ascii_alphabetic())
-    } else {
-        false
-    }
+    s.find(':')
+        .is_some_and(|i| i > 0 && s[..i].chars().all(|c| c.is_ascii_alphabetic()))
 }
 
 fn posix_normpath(s: &str) -> String {

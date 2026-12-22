@@ -639,11 +639,10 @@ fn podsumowanie(out: &Path) -> Result<serde_json::Value, Blad> {
                 .and_then(wartosc_liczbowa)
                 .unwrap_or(0.0);
             let kb = (transfer / 1024.0).round_ties_even() as i64;
-            let watek_val = i_obj
-                .get("mainThreadTime")
-                .or_else(|| i_obj.get("blockingTime"))
-                .unwrap_or(&Value::Null);
-            let watek = round_python_wartosc(watek_val);
+            let watek = match i_obj.get("mainThreadTime").or_else(|| i_obj.get("blockingTime")) {
+                Some(v) => round_python_wartosc(v),
+                None => 0,
+            };
             firmy.push((firma, kb, watek));
         }
         firmy.sort_by(|a, b| b.2.cmp(&a.2).then(b.1.cmp(&a.1)));
@@ -842,8 +841,7 @@ pub fn uruchom(argv: &[String]) -> i32 {
         wypisz_blad(&Blad::systemu(e, &out));
         return 1;
     }
-    let chrome = chrome_path();
-    if chrome.is_none() {
+    if chrome_path().is_none() {
         wypisz_stderr(&format!("{}\n", brak_chrome()));
     }
     let node = jarvo_rdzen::system::ktory(OsStr::new("node"), None)
