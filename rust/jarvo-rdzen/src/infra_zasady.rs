@@ -2417,13 +2417,7 @@ mod testy {
             ..TestowyKontekst::default()
         };
         assert_eq!(
-            ocen_test(
-                "type_text",
-                json!({"text": klucz}),
-                &ctx
-            )
-            .unwrap()
-            .kod,
+            ocen_test("type_text", json!({"text": klucz}), &ctx).unwrap().kod,
             "sekret"
         );
         assert_eq!(

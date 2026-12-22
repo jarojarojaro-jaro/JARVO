@@ -494,7 +494,7 @@ impl ProcesModelu {
                 "styk mowy zakończył się bez odpowiedzi",
             ));
         }
-        let v: Value = serde_json::from_str(linia.trim_end_matches(|c| c == '\r' || c == '\n'))
+        let v: Value = serde_json::from_str(linia.trim_end_matches(['\r', '\n']))
             .map_err(|e| Blad::komunikat(Rodzaj::Model, format!("styk mowy: {e}")))?;
         if let Some(blad) = v.get("blad").and_then(Value::as_str) {
             return Err(Blad::komunikat(Rodzaj::Model, blad.to_owned()));
