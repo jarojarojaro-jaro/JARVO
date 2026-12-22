@@ -341,6 +341,7 @@ executescript
 execve
 execvpe
 exif_transpose
+exit
 expandvars
 expect_download
 expect_page
