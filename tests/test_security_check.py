@@ -141,7 +141,7 @@ def test_atak_needs_owner_consent_outside_preview():
 def test_url_finds_server_keys_in_page_js():
     srv, base = aplikacja(dziurawa=True)
     try:
-        txt = skrypt("security_check", "url", base, "--json")
+        txt = skrypt("security_check", "url", base, "--json", kod=1)
     finally:
         srv.shutdown()
     wyn = [x for x in json.loads(txt)["ustalenia"] if "JS wysyłanym do przeglądarki" in x["co"]]
@@ -154,7 +154,7 @@ def test_url_finds_server_keys_in_page_js():
     assert zmapy["waga"] == "KRYTYCZNE" and zmapy["gdzie"].endswith("/assets/app.js.map → src/lib/platnosci.ts")
     srv, base = aplikacja(dziurawa=False)
     try:
-        txt = skrypt("security_check", "url", base, "--json")
+        txt = skrypt("security_check", "url", base, "--json", kod=1)
     finally:
         srv.shutdown()
     czyste = json.loads(txt)["ustalenia"]
@@ -200,7 +200,7 @@ def test_traffic_per_domain_is_capped():
     z przekierowaniami, bez sond wycieków i zdjęć; pełny skan tylko na podglądzie z --zgoda-wlasciciela."""
     srv, base, zadania = licznik()
     try:
-        txt = skrypt("security_check", "naglowki", base + "/", "--json")
+        txt = skrypt("security_check", "naglowki", base + "/", "--json", kod=1)
         assert [(m, p) for m, p, *_ in zadania] == [("HEAD", "/")]
         assert any("CORS wpuszcza dowolną domenę" in x["co"] for x in json.loads(txt)["ustalenia"])
         zadania.clear()
@@ -209,7 +209,7 @@ def test_traffic_per_domain_is_capped():
         assert any("301 → /r2" in x for x in json.loads(txt)["nie_ocenione"])
 
         zadania.clear()
-        txt = skrypt("security_check", "url", base + "/r1", "--json")
+        txt = skrypt("security_check", "url", base + "/r1", "--json", kod=1)
         sciezki = [p for _, p, *_ in zadania]
         assert len(zadania) == sc.LIMIT_ZADAN and sciezki[:3] == ["/r1", "/r2", "/"]   # każde przekierowanie się liczy
         assert sciezki.count("/") == 1 and zadania[2][3] == sc.OBCY_ORIGIN    # CORS w tym samym żądaniu HTML
@@ -219,7 +219,7 @@ def test_traffic_per_domain_is_capped():
         assert f"limit {sc.LIMIT_ZADAN} żądań do 127.0.0.1 wyczerpany" in uwagi and "--zgoda-wlasciciela" in uwagi
 
         zadania.clear()
-        skrypt("security_check", "url", base, "--zgoda-wlasciciela", "--json")   # nasz podgląd: pełny skan
+        skrypt("security_check", "url", base, "--zgoda-wlasciciela", "--json", kod=1)   # nasz podgląd: pełny skan
         sciezki = [p for _, p, *_ in zadania]
         assert len(zadania) <= sc.LIMIT_PODGLAD and "/.env" in sciezki and "/img/a.jpg" in sciezki and "/s0.js.map" in sciezki
 
@@ -227,7 +227,7 @@ def test_traffic_per_domain_is_capped():
         srv2, base2, zadania2 = licznik(skryptow=0)
         try:
             start = time.monotonic()
-            skrypt("security_check", "url", base2 + "/r1", "--odstep", "0.15", "--json")
+            skrypt("security_check", "url", base2 + "/r1", "--odstep", "0.15", "--json", kod=1)
             assert len(zadania2) == 3 and time.monotonic() - start >= 0.29     # odstęp między żądaniami do hosta
         finally:
             srv2.shutdown()
