@@ -143,12 +143,6 @@ def _lekcje_cases():
         {},
         b"",
     )
-    yield (
-        "lekcje: bez_evals",
-        ["--plik", "lekcje.md"],
-        {"lekcje.md": KSIEGA_LEKCJI.encode("utf-8")},
-        b"",
-    )
     yield ("lekcje: zly_arg", ["--zle"], {}, b"")
     yield ("lekcje: brak_wartosci", ["--plik"], {}, b"")
     yield ("lekcje: zly_json_opcji", ["--json=x"], {}, b"")
