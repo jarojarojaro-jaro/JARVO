@@ -95,10 +95,10 @@ def main(argv: list[str]) -> int:
             (modele / "face_detection_yunet_2023mar.onnx").write_bytes(model_zrodlo.read_bytes())
             env["JARVO_MODELS_DIR"] = str(Path(katalog) / "modele")
             os.environ["PROBA_WIDEO_MODEL"] = "1"
-        if os.environ.get("PROBA_WIDEO_PYTHON"):
-            env["JARVO_TOOLS_PYTHON"] = os.environ["PROBA_WIDEO_PYTHON"]
         env["PROBA_WIDEO_ZEGAR_MONO"] = "1"
         env["ORT_DISABLE_TELEMETRY"] = "1"
+        # x264 w trybie ABR (montaz.py zmniejsz) z wątkami daje za każdym razem inne bajty — 1 wątek jak w stałej próbie.
+        env["JARVO_WIDEO_WATKI"] = "1"
         env_py = {**env, "PROBA_WIDEO_LOSOWANIE_PY": str(losowanie)}
         env_rs = {**env, "PROBA_WIDEO_LOSOWANIE": str(losowanie)}
         lista = subprocess.check_output([str(jarvo), "skrypt", "--help"], env=env, text=True)
@@ -120,10 +120,22 @@ def main(argv: list[str]) -> int:
         bledy = Counter()
         wolniej = Counter()
         for nr, (nazwa, args, pliki, stdin) in enumerate(przypadki, 1):
-            py = [sys.executable, "-B", "-c", PROBA_LOSOWANIA, str(skrypty[nazwa])]
+            py_exe = sys.executable
+            ep, er = dict(env_py), dict(env_rs)
+            if os.environ.get("PROBA_WIDEO_PYTHON"):
+                # ONNX Runtime widzą tylko procesy, które dostaną ścieżkę do Pythona z pakietem (twarze/klipy/montaz);
+                # kolor.py w Pythonie nie ma reexecu, więc bez tego oba procesy są bez twarzy (ta sama uwaga).
+                if nazwa in ("twarze", "klipy", "montaz"):
+                    ep["JARVO_TOOLS_PYTHON"] = os.environ["PROBA_WIDEO_PYTHON"]
+                    er["JARVO_TOOLS_PYTHON"] = os.environ["PROBA_WIDEO_PYTHON"]
+                # Pythona 3.13 na flota-02 nie ma Pillow (krytyka.py w ciecie.py sprawdz, kadry.py); pyort to 3.12
+                # z PIL i numpy — dla tych skryptów argparse daje identyczne wyjście co 3.13 (sprawdzone).
+                if nazwa in ("ciecie", "kadry"):
+                    py_exe = os.environ["PROBA_WIDEO_PYTHON"]
+            py = [py_exe, "-B", "-c", PROBA_LOSOWANIA, str(skrypty[nazwa])]
             rs = [str(jarvo), "skrypt", nazwa]
-            a, przed, pamiec_a = uruchom(kat, py, args, pliki, stdin, env_py)
-            b, po, pamiec_b = uruchom(kat, rs, args, pliki, stdin, env_rs)
+            a, przed, pamiec_a = uruchom(kat, py, args, pliki, stdin, ep)
+            b, po, pamiec_b = uruchom(kat, rs, args, pliki, stdin, er)
             a["stderr"] = znormalizuj_traceback(a["stderr"])
             b["stderr"] = znormalizuj_traceback(b["stderr"])
             licznik[nazwa] += 1
