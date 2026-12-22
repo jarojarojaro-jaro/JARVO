@@ -145,6 +145,46 @@ PROJEKT = json.dumps({
 }).encode()
 
 
+INSP_VIDEOS = json.dumps([
+    {"slug": "whiteboard-how-it-works", "author": "ala", "category": "explainer",
+     "prompt": "A whiteboard explainer showing how it works: draw a diagram step by step, with kinetic type labels "
+               "and arrows, then reveal the final answer. " * 2,
+     "prompt_partial": False, "post_url": "https://x.com/ala/1", "tech_tags": ["canvas", "gsap"]},
+    {"slug": "promo-product", "author": "bob", "category": "product",
+     "prompt": "Product launch promo for a SaaS app with UI states, features and a landing page reveal, "
+               "threejs 3d camera and shaders. " * 2,
+     "prompt_partial": False, "post_url": "https://x.com/bob/2", "tech_tags": ["threejs"]},
+    {"slug": "partial", "author": "cy", "category": "explainer",
+     "prompt": "explainer partial", "prompt_partial": True, "post_url": "", "tech_tags": []},
+    {"slug": "long-story", "author": "dee", "category": "stories",
+     "prompt": "A short film story about characters in a Pixar style narrative, tale and protagonist. " * 100,
+     "prompt_partial": False, "post_url": "https://x.com/dee/3", "tech_tags": []},
+    {"slug": "charts-data", "author": "eve", "category": "other",
+     "prompt": "An infographic dashboard with bar chart, graphs and statistics, data-driven reveal. " * 3,
+     "prompt_partial": False, "post_url": "https://x.com/eve/4", "tech_tags": ["css"]},
+], ensure_ascii=False)
+INSP_AIM = json.dumps({"cases": [
+    {"id": 7, "author": {"handle": "eve"}, "category": "知识讲解",
+     "prompt": {"text": "How it works explainer with three.js 3d camera and shaders, whiteboard style. " * 3,
+                "status": "original"},
+     "source": {"url": "https://x.com/eve/7"}, "titleEn": "Explainer", "summaryEn": "Three.js explainer"},
+    {"id": 8, "author": {"handle": "frank"}, "category": "产品宣传",
+     "prompt": {"text": "Product promo app launch", "status": "edited"},
+     "source": {"url": ""}},
+], ensure_ascii=False)
+INSP_ATH = (
+    "label,source_url,primary_path,creator_disclosure\n"
+    "Film A,https://x.com/a/1,one-shot,\"First try, then fix\"\n"
+    "Film B,https://x.com/b/2,one-shot,Iterated\n"
+    "Film C,https://x.com/c/3,storyboard,\"Long, \"\"quoted\"\" text\"\n"
+)
+INSP_CACHE = {
+    "home/.cache/jarvo-wideo/inspiracje/videos-6cdcea6c01a8.json": INSP_VIDEOS.encode(),
+    "home/.cache/jarvo-wideo/inspiracje/aim-dff7a79b9da3.json": INSP_AIM.encode(),
+    "home/.cache/jarvo-wideo/inspiracje/athemeroy-f0728e6fd1e5.csv": INSP_ATH.encode(),
+}
+
+
 def przypadki():
     yield ("narzedzia", [], {}, b"")
     yield ("narzedzia", ["sprawdz"], {}, b"")
@@ -312,3 +352,21 @@ def przypadki():
     yield ("kadry", ["arkusz", "film.mp4", "-o", "arkusz.jpg"], {"film.mp4": film}, b"")
     yield ("kadry", ["wzor", "film.mp4", "--bez-ruchu", "-o", "wzor"], {"film.mp4": film}, b"")
     yield ("kadry", ["obejrzyj", "film.mp4", "--bez-mowy", "--bez-qa", "-o", "obejrzyj"], {"film.mp4": film}, b"")
+    yield ("inspiracje", ["--rodzaje"], {}, b"")
+    yield ("inspiracje", ["explainer"], INSP_CACHE, b"")
+    yield ("inspiracje", ["explainer", "--ile", "5"], INSP_CACHE, b"")
+    yield ("inspiracje", ["explainer", "--tag", "threejs"], INSP_CACHE, b"")
+    yield ("inspiracje", ["explainer", "--szukaj", "WHITEBOARD"], INSP_CACHE, b"")
+    yield ("inspiracje", ["promo-produktu", "--ile", "2"], INSP_CACHE, b"")
+    yield ("inspiracje", ["motion-graphics"], INSP_CACHE, b"")
+    yield ("inspiracje", ["typografia"], INSP_CACHE, b"")
+    yield ("inspiracje", ["scena-3d"], INSP_CACHE, b"")
+    yield ("inspiracje", ["explainer"], {}, b"")
+    yield ("inspiracje", ["--drogi"], {}, b"")
+    yield ("inspiracje", ["--drogi", "--ile", "1"], INSP_CACHE, b"")
+    yield ("inspiracje", ["--pelny", "aim-7"], INSP_CACHE, b"")
+    yield ("inspiracje", ["--pelny", "whiteboard-how-it-works"], INSP_CACHE, b"")
+    yield ("inspiracje", ["--pelny", "nie-ma"], INSP_CACHE, b"")
+    yield ("inspiracje", [], INSP_CACHE, b"")
+    yield ("inspiracje", ["nieznany-rodzaj"], INSP_CACHE, b"")
+    yield ("inspiracje", ["ujecia"], {}, b"")
