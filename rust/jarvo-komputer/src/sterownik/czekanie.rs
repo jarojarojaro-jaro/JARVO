@@ -435,6 +435,9 @@ impl Sterownik {
     /// opis wyniku). Okno JavaScript kończy czekanie (strona stoi, dopóki ktoś go nie zamknie).
     pub(crate) fn czekaj(&self, okno: &Okno, tekst: &str, znika: bool, adres: &str, limit: f64) -> (bool, f64, String) {
         let start = czas();
+        let odmowa = || self.jest_tekst(okno, WZORZEC_ZLEGO_LOGOWANIA, JS_JEST_WZORZEC) == Some(true);
+        // odmowa widoczna już przed czekaniem może być po poprzedniej próbie: liczy się tylko nowa
+        let mozliwa_odmowa = !znika && !odmowa();
         loop {
             let jest = if !adres.is_empty() {
                 self.odswiez_tytul(okno);
@@ -468,6 +471,13 @@ impl Sterownik {
             }
             let dialog = { okno.stan().dialog.as_ref().map(prawda).unwrap_or(false) };
             let po_limicie = ile >= limit;
+            if mozliwa_odmowa && !dialog && !po_limicie && odmowa() {
+                return (
+                    false,
+                    ile,
+                    "strona odrzuciła dane logowania (zły login, hasło albo kod); sprawdź je i wpisz od nowa".to_owned(),
+                );
+            }
             let zgubione = if !dialog && !po_limicie {
                 self.okno(okno.nr).is_none()
             } else {

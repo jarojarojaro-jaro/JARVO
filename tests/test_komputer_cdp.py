@@ -966,6 +966,39 @@ def test_wait_for_tekst_po_chwili_zniknienie_adres_i_czysty_limit(przegl, wejsci
         k.zamknij()
 
 
+def test_logowanie_zastepuje_stare_haslo_i_konczy_czekanie_na_odmowie(przegl, wejscie):
+    """22.12: poprawne hasło dopisało się do złego, które zostało w polu (same kropki), a po każdej odmowie strony
+    agent czekał 20 s na napis z panelu. Wpisanie w pole hasła zastępuje całość, zwykłe pole dostaje dopisek,
+    a wait_for kończy się na nowym komunikacie odmowy (stary, sprzed czekania, go nie przerywa)."""
+    st, _, _ = przegl
+    nr = otworz(st, "https://sklep.jarvo.test/dluga.html")
+    js(st, nr, "document.body.insertAdjacentHTML('afterbegin', '<p id=k></p><input id=l aria-label=Konto>"
+               "<input id=h type=password aria-label=Sekret>'); 1")
+    _, el = migawka(st, nr)
+    cel = {"pid": st.pid, "window_id": nr}
+    for tekst in ("zle-Haslo-1", "dobre-Haslo-22"):
+        w = st.wywolaj("type_text", {**cel, "element_token": el["Sekret"]["element_token"], "text": tekst}, {})
+        assert js(st, nr, "document.getElementById('h').value") == tekst, w
+    assert "w miejsce starego hasła" in w["structuredContent"]["message"], w
+    js(st, nr, "document.getElementById('h').focus(); 1")
+    st.wywolaj("type_text", {**cel, "text": "trzecie-333"}, {})                    # bez celu: pole z fokusem
+    assert js(st, nr, "document.getElementById('h').value") == "trzecie-333"
+    for tekst in ("jan", "@example.com"):
+        st.wywolaj("type_text", {**cel, "element_token": el["Konto"]["element_token"], "text": tekst}, {})
+    assert js(st, nr, "document.getElementById('l').value") == "jan@example.com"
+    k = Mcp(wejscie)
+    try:
+        odmowa = "setTimeout(() => {{ document.getElementById('k').textContent = {!r}; }}, 700); 1"
+        js(st, nr, odmowa.format("Login i/lub hasło są nieprawidłowe."))
+        sc = k.narzedzie("wait_for", {"window_id": nr, "text": "Poczta", "timeout_ms": 15000})["structuredContent"]
+        assert sc["met"] is False and sc["waited_ms"] < 8000 and "odrzuciła dane logowania" in sc["message"], sc
+        js(st, nr, odmowa.format("Login i/lub hasło są nieprawidłowe. Poczta"))     # stara odmowa nie przerywa
+        w = k.narzedzie("wait_for", {"window_id": nr, "text": "Poczta", "timeout_ms": 8000})
+        assert w["structuredContent"]["met"] is True, w
+    finally:
+        k.zamknij()
+
+
 def test_navigate_adres_zablokowany_przez_zasady_a_dozwolony_z_paragonem(przegl, wejscie):
     """navigate oceniają te same zasady co adres wpisany w pasek: file:, javascript:, chrome: i klucz w adresie
     nie przechodzą (sterownik ich nie dostaje), także jako krok paczki, która wtedy staje. Adres http(s): przejście

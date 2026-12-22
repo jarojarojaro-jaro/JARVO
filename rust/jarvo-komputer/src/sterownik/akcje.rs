@@ -521,6 +521,16 @@ impl Sterownik {
         }
     }
 
+    /// Pole hasła pokazuje kropki, więc dopisku do starego hasła nie widać: wpisanie zawsze zastępuje całość.
+    fn zaznacz_stare_haslo(&self, okno: &Okno) -> bool {
+        let Ok(Some(el)) = self.element_fokusu(okno) else {
+            return false;
+        };
+        self.obiekt(okno, &el.0, el.1, el.2.as_deref())
+            .and_then(|obiekt| self.js(&el.0, &obiekt, JS_ZAZNACZ_HASLO, &[], true))
+            .is_ok_and(|w| w == Value::Bool(true))
+    }
+
     pub(crate) fn type_text(&self, args: &Value) -> Wynik<Value> {
         let okno = self.okno_z(args)?;
         let tekst = str_or_empty(args.get("text"));
@@ -596,6 +606,7 @@ impl Sterownik {
                 }
             }
         }
+        let zastapione = tekst.contains(|c| c != '\r' && c != '\n') && self.zaznacz_stare_haslo(&okno);
         let linie = podziel_linie(&tekst);
         for czesc in &linie {
             let c = czesc.as_str();
@@ -624,7 +635,9 @@ impl Sterownik {
             None => false,
         };
         let liczba_znakow = tekst.chars().count();
-        let mut wynik = self.po_dzialaniu(&okno, &format!("wpisano {liczba_znakow} znaków"), &delivery, json!({}))?;
+        let stare = if zastapione { " w miejsce starego hasła" } else { "" };
+        let opis = format!("wpisano {liczba_znakow} znaków{stare}");
+        let mut wynik = self.po_dzialaniu(&okno, &opis, &delivery, json!({}))?;
         if potwierdzone && !wynik.get("isError").map(prawda).unwrap_or(false) {
             let efekt = wynik
                 .get("structuredContent")
@@ -632,7 +645,7 @@ impl Sterownik {
                 .and_then(Value::as_str)
                 == Some("confirmed");
             if !efekt {
-                let nowy = format!("wpisano {liczba_znakow} znaków; wartość pola sprawdzona");
+                let nowy = format!("{opis}; wartość pola sprawdzona");
                 if let Some(sc) = wynik.get_mut("structuredContent").and_then(Value::as_object_mut) {
                     sc.insert("message".to_owned(), Value::String(nowy.clone()));
                 }

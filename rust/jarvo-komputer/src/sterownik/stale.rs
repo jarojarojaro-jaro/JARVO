@@ -502,6 +502,19 @@ pub(crate) const JS_WARTOSC: &str = r#"function(v){
 }"#;
 pub(crate) const JS_WARTOSC_FOKUSU: &str = r#"function(){ const e = this; return ('value' in e) ? String(e.value).slice(-400)
   : (e.isContentEditable ? String(e.innerText).slice(-400) : null); }"#;
+/// Zaznacza niepustą zawartość pola hasła, żeby wpisany tekst ją zastąpił; w innych polach nic nie robi.
+pub(crate) const JS_ZAZNACZ_HASLO: &str = r#"function(){
+  if (String(this.type || '').toLowerCase() !== 'password' || !this.value) return false;
+  this.select();
+  return true;
+}"#;
+/// Komunikat strony, że login, hasło albo kod jest zły (PL i EN), w obu kolejnościach słów.
+pub(crate) const WZORZEC_ZLEGO_LOGOWANIA: &str = concat!(
+    r"(login|has[łl][oa]|password|passcode|kod|code|e-?mail|username|credentials)[^.!?]{0,60}",
+    r"(nieprawid[łl]ow|niepoprawn|b[łl][ęe]dn|incorrect|invalid|wrong|not match)",
+    r"|(nieprawid[łl]ow|niepoprawn|b[łl][ęe]dn|incorrect|invalid|wrong)[^.!?]{0,40}",
+    r"(login|has[łl][oa]|password|passcode|kod|code|e-?mail|username|credentials)"
+);
 pub(crate) const JS_CECHY_HASLA: &str = r#"function(){
   const e = this, a = n => (e.getAttribute && e.getAttribute(n)) || '';
   const ml = parseInt(a('maxlength'), 10), mnl = parseInt(a('minlength'), 10);
