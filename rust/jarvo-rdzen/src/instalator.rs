@@ -3422,7 +3422,7 @@ pub fn tresc_jarvo_cmd(python: &Path, start: &Path, korzen: &[String]) -> Result
 }
 
 /// `tresc_jarvo_cmd` dla natywnej binarki `jarvo` (bez Pythona i `start.py`).
-fn tresc_jarvo_bin_cmd(exe: &Path, korzen: &[String]) -> Result<Vec<u8>, BladI> {
+pub fn tresc_jarvo_bin_cmd(exe: &Path, korzen: &[String]) -> Result<Vec<u8>, BladI> {
     let dodatki: String = korzen
         .iter()
         .map(|a| {
@@ -3434,9 +3434,12 @@ fn tresc_jarvo_bin_cmd(exe: &Path, korzen: &[String]) -> Result<Vec<u8>, BladI> 
         })
         .collect();
     let exe_tekst = tekst_sciezki(exe);
+    // Wywołanie i `exit /b` w jednej linii: cmd.exe czyta całą linię przed uruchomieniem exe, więc gdy
+    // aktualizacja podmieni jarvo.cmd na dłuższy, nie odczyta już kolejnej linii od starego offsetu (błąd 123).
+    // `exit /b` bez argumentu zwraca kod exe; `%ERRORLEVEL%` w tej samej linii rozwinąłby się przed jego startem.
     let tekst = format!(
         "@echo off\r\nrem {ZNACZNIK}: polecenie jarvo. Instalator nadpisuje ten plik przy kazdej wersji.\r\n\
-         \"{exe_tekst}\"{dodatki} %*\r\nexit /b %ERRORLEVEL%\r\n"
+         \"{exe_tekst}\"{dodatki} %* & exit /b\r\n"
     );
     let ma_procent = korzen.iter().any(|k| k.contains('%'));
     if !tekst.is_ascii() || ma_procent {

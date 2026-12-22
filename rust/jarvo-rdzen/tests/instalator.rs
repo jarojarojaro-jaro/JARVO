@@ -450,6 +450,81 @@ fn git_wersja_tekst_pliku() {
     assert_eq!(tekst_pliku(&t.p().join("nie-ma")).unwrap(), "");
 }
 
+#[cfg(windows)]
+#[test]
+fn natywne_jarvo_cmd_przetrwa_podmiane_i_zwraca_kod() {
+    // Dziecko: ten sam plik testowy wywołany przez launcher podmienia go na dłuższy i kończy się zadanym kodem.
+    if let (Ok(launcher), Ok(kod)) = (
+        std::env::var("JARVO_TEST_CMD_LAUNCHER"),
+        std::env::var("JARVO_TEST_CMD_KOD"),
+    ) {
+        let dluzsza = format!(
+            "@echo off\r\nrem podmieniony launcher przez test (dluzszy)\r\n{}exit /b 123\r\n",
+            "rem x\r\n".repeat(500)
+        );
+        jarvo_rdzen::przenosne::zapisz_atomowo(
+            Path::new(&launcher),
+            dluzsza.as_bytes(),
+            None,
+            20,
+        )
+        .unwrap();
+        std::process::exit(kod.parse().unwrap());
+    }
+
+    let exe = std::env::current_exe().unwrap();
+    let korzen = vec!["--korzen".to_owned(), "C:\\Jarvo".to_owned()];
+    let z_korzeniem = String::from_utf8(tresc_jarvo_bin_cmd(&exe, &korzen).unwrap()).unwrap();
+    assert!(z_korzeniem.is_ascii());
+    assert_eq!(z_korzeniem.matches("\r\n").count(), 3);
+    assert!(!z_korzeniem.replace("\r\n", "").contains('\n'));
+    assert!(!z_korzeniem.contains("%ERRORLEVEL%"));
+    let linia = z_korzeniem
+        .split("\r\n")
+        .find(|l| l.starts_with('"'))
+        .expect("linia wywołania exe");
+    assert!(
+        linia.ends_with("--korzen \"C:\\Jarvo\" %* & exit /b"),
+        "{linia}"
+    );
+
+    let tresc = tresc_jarvo_bin_cmd(&exe, &[]).unwrap();
+    let tekst = String::from_utf8(tresc.clone()).unwrap();
+    let linia = tekst
+        .split("\r\n")
+        .find(|l| l.starts_with('"'))
+        .expect("linia wywołania exe");
+    assert!(linia.ends_with("\" %* & exit /b"), "{linia}");
+    assert!(!tekst.contains("%ERRORLEVEL%"));
+
+    let t = Temp::nowy();
+    let launcher = t.p().join("jarvo.cmd");
+    let nazwa = "natywne_jarvo_cmd_przetrwa_podmiane_i_zwraca_kod";
+    for kod in [0, 1, 37] {
+        fs::write(&launcher, &tresc).unwrap();
+        let wynik = std::process::Command::new("cmd.exe")
+            .args(["/d", "/c", ".\\jarvo.cmd", nazwa, "--exact"])
+            .current_dir(t.p())
+            .env("JARVO_TEST_CMD_LAUNCHER", &launcher)
+            .env("JARVO_TEST_CMD_KOD", kod.to_string())
+            .output()
+            .unwrap();
+        assert_eq!(
+            wynik.status.code(),
+            Some(kod),
+            "kod {kod}: stdout={} stderr={}",
+            String::from_utf8_lossy(&wynik.stdout),
+            String::from_utf8_lossy(&wynik.stderr)
+        );
+        let po = fs::read(&launcher).unwrap();
+        assert!(
+            po.len() > tresc.len(),
+            "launcher nie został podmieniony na dłuższy"
+        );
+        assert_ne!(po, tresc);
+    }
+}
+
 #[test]
 fn polecenia_i_sciezki_startowe() {
     let py = Path::new("/home/a/py");
