@@ -128,7 +128,6 @@ static KROJE: &[Kroj] = &[
 
 #[derive(Debug)]
 enum BladSkryptu {
-    SystemExit(String),
     Traceback { typ: String, tekst: String },
 }
 
@@ -184,10 +183,6 @@ fn wypisz_stderr(tekst: &str) {
 
 fn wypisz_blad(blad: &BladSkryptu) -> i32 {
     match blad {
-        BladSkryptu::SystemExit(tekst) => {
-            wypisz_stderr(&format!("{tekst}\n"));
-            1
-        }
         BladSkryptu::Traceback { typ, tekst } => {
             wypisz_stderr(&format!("Traceback (most recent call last):\n  {typ}: {tekst}\n"));
             1

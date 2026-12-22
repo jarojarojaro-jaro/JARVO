@@ -588,27 +588,63 @@ impl Obraz {
         let rad = gauss_promien(radius, 3);
         let w = self.w;
         let h = self.h;
-        let mut a = self.dane.clone();
-        let mut b = vec![0u8; w * h];
+        let mut out = vec![0u8; w * h];
+        let mut minx = w as i64;
+        let mut miny = h as i64;
+        let mut maxx = -1i64;
+        let mut maxy = -1i64;
+        for y in 0..h {
+            let row = &self.dane[y * w..(y + 1) * w];
+            if let Some(first) = row.iter().position(|&v| v != 0) {
+                let last = row.iter().rposition(|&v| v != 0).unwrap_or(first);
+                minx = minx.min(first as i64);
+                maxx = maxx.max(last as i64);
+                miny = miny.min(y as i64);
+                maxy = maxy.max(y as i64);
+            }
+        }
+        if maxx < 0 {
+            return Obraz {
+                w,
+                h,
+                kanaly: 1,
+                dane: out,
+            };
+        }
+        // Trzy przebiegi filtra pudełkowego o promieniu r+1 szerzą niezerowe piksele najwyżej o 3(r+1);
+        // poza tym prostokątem wynik jest zerem, więc liczymy tylko fragment (brzeg obrazu i tak clampuje zera).
+        let margines = 3 * (rad.trunc() as i64 + 1) + 2;
+        let x0 = (minx - margines).max(0) as usize;
+        let y0 = (miny - margines).max(0) as usize;
+        let x1 = (maxx + margines + 1).min(w as i64) as usize;
+        let y1 = (maxy + margines + 1).min(h as i64) as usize;
+        let cw = x1 - x0;
+        let ch = y1 - y0;
+        let mut a = vec![0u8; cw * ch];
+        for y in 0..ch {
+            let src = (y0 + y) * w + x0;
+            a[y * cw..(y + 1) * cw].copy_from_slice(&self.dane[src..src + cw]);
+        }
+        let mut b = vec![0u8; cw * ch];
         for _ in 0..3 {
-            box_blur_poziomo_do(&a, &mut b, w, h, rad);
+            box_blur_poziomo_do(&a, &mut b, cw, ch, rad);
             std::mem::swap(&mut a, &mut b);
         }
-        let mut t = vec![0u8; w * h];
-        for y in 0..h {
-            let row = &a[y * w..(y + 1) * w];
+        let mut t = vec![0u8; cw * ch];
+        for y in 0..ch {
+            let row = &a[y * cw..(y + 1) * cw];
             for (x, &v) in row.iter().enumerate() {
-                t[x * h + y] = v;
+                t[x * ch + y] = v;
             }
         }
         for _ in 0..3 {
-            box_blur_poziomo_do(&t, &mut a, h, w, rad);
+            box_blur_poziomo_do(&t, &mut a, ch, cw, rad);
             std::mem::swap(&mut t, &mut a);
         }
-        let mut out = vec![0u8; w * h];
-        for y in 0..h {
-            for x in 0..w {
-                out[y * w + x] = t[x * h + y];
+        for y in 0..ch {
+            let dst = (y0 + y) * w + x0;
+            for (slot, kolumna) in out[dst..dst + cw].iter_mut().zip(t.chunks_exact(ch)) {
+                *slot = kolumna[y];
             }
         }
         Obraz {
