@@ -36,6 +36,14 @@ const AIM_REV: &str = "dff7a79b9da34dc1553634cabcae22a583ab02fc";
 const ATH_REPO: &str = "https://github.com/athemeroy/awesome-opus-5-5-videos";
 const ATH_REV: &str = "f0728e6fd1e5ec496815c1c7ba115bc70e3a31f9";
 
+/// Adres pliku z przypiętego commita repo na GitHubie.
+fn plik_z_repo(repo: &str, rev: &str, plik: &str) -> String {
+    format!(
+        "{}/{rev}/{plik}",
+        repo.replace("https://github.com/", "https://raw.githubusercontent.com/")
+    )
+}
+
 const AIM_KAT: [(&str, &str); 7] = [
     ("叙事短片", "stories"),
     ("产品宣传", "product"),
@@ -979,7 +987,7 @@ fn from_aim(raw: &str) -> Result<Vec<Value>, BladSkryptu> {
 }
 
 fn load(refresh: bool) -> Result<Vec<Value>, BladSkryptu> {
-    let url = format!("{REPO}/{REV}/data/videos.json");
+    let url = plik_z_repo(REPO, REV, "data/videos.json");
     let raw = fetch(&url, &format!("videos-{}.json", &REV[..12]), refresh, &sprawdz_json)?;
     let mut items: Vec<Value> = Vec::new();
     if let Some(raw) = raw.filter(|r| !r.is_empty()) {
@@ -992,7 +1000,7 @@ fn load(refresh: bool) -> Result<Vec<Value>, BladSkryptu> {
             }
         }
     }
-    let aim_url = format!("{AIM_REPO}/{AIM_REV}/data/cases.json");
+    let aim_url = plik_z_repo(AIM_REPO, AIM_REV, "data/cases.json");
     let aim = fetch(
         &aim_url,
         &format!("aim-{}.json", &AIM_REV[..12]),
@@ -1063,7 +1071,7 @@ fn parsuj_csv(raw: &str) -> (Vec<String>, Vec<Vec<Option<String>>>) {
 }
 
 fn drogi(refresh: bool, ile: i64) -> Result<String, BladSkryptu> {
-    let url = format!("{ATH_REPO}/{ATH_REV}/data/cases.csv");
+    let url = plik_z_repo(ATH_REPO, ATH_REV, "data/cases.csv");
     let raw = fetch(
         &url,
         &format!("athemeroy-{}.csv", &ATH_REV[..12]),
