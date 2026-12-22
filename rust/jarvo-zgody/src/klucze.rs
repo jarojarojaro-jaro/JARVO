@@ -1683,7 +1683,8 @@ struct StanSejfu {
     pliki: HashMap<String, (Sygnatura, Vec<(String, String)>)>,
     odcisk: Option<Vec<(String, String)>>,
     teksty: Vec<(String, String, bool)>,
-    wzorce_tekstow: Vec<Regex>,
+    tab: Vec<u32>,
+    next: Vec<u32>,
     b64: Vec<(String, String)>,
 }
 
@@ -1954,11 +1955,18 @@ impl Sejf {
         wynik_teksty.sort_by_cached_key(|(x, _, _)| Reverse(x.chars().count()));
         b64.sort_by_cached_key(|(x, _)| Reverse(x.chars().count()));
         stan.teksty = wynik_teksty;
-        stan.wzorce_tekstow = stan
-            .teksty
-            .iter()
-            .map(|(igla, _, _)| Regex::new(&regex::escape(igla)).expect("wzór wartości klucza"))
-            .collect();
+        let mut tab = vec![u32::MAX; 1 << 16];
+        let mut next = vec![u32::MAX; stan.teksty.len()];
+        for (i, (igla, _, _)) in stan.teksty.iter().enumerate() {
+            let b = igla.as_bytes();
+            if b.len() >= 2 {
+                let p = ((b[0] as usize) << 8) | b[1] as usize;
+                next[i] = tab[p];
+                tab[p] = i as u32;
+            }
+        }
+        stan.tab = tab;
+        stan.next = next;
         stan.b64 = b64;
         stan.odcisk = Some(nowy_odcisk);
         maskowane_wyczysc();
@@ -2021,17 +2029,57 @@ fn ostrzez(tresc: &str) {
 
 // ------------------------------------------------------------------------------------------------ maskowanie
 
+/// Które igły z `teksty` występują w `tekst`; filtr dwubajtowych prefiksów w tablicy `tab` i łańcuchach `next`.
+fn znajdz_trafienia(tekst: &str, teksty: &[(String, String, bool)], tab: &[u32], next: &[u32]) -> Vec<bool> {
+    let mut trafi = vec![false; teksty.len()];
+    for (i, (igla, _, _)) in teksty.iter().enumerate() {
+        if igla.len() < 2 {
+            trafi[i] = tekst.contains(igla.as_str());
+        }
+    }
+    let b = tekst.as_bytes();
+    if b.len() < 2 {
+        return trafi;
+    }
+    for pos in 0..b.len() - 1 {
+        let p = ((b[pos] as usize) << 8) | b[pos + 1] as usize;
+        let mut i = tab[p];
+        while i != u32::MAX {
+            let idx = i as usize;
+            let igla = teksty[idx].0.as_bytes();
+            if !trafi[idx] && b.len() - pos >= igla.len() && &b[pos..pos + igla.len()] == igla {
+                trafi[idx] = true;
+            }
+            i = next[idx];
+        }
+    }
+    trafi
+}
+
 /// Wartości z sejfu w tekście → [klucz ukryty: NAZWA] (sama, JSON, URL-encoded, fragment base64).
 pub fn maskuj_wartosci(tekst: &str, sejf: &Sejf, json_tekst: bool) -> String {
     let stan = zablokuj(&sejf.stan);
     let mut wynik = tekst.to_owned();
-    for (i, (_, zam, json_ok)) in stan.teksty.iter().enumerate() {
-        if json_tekst && !*json_ok {
-            continue;
+    if stan.tab.len() == 1 << 16 {
+        let mut trafi = znajdz_trafienia(&wynik, &stan.teksty, &stan.tab, &stan.next);
+        for (i, (igla, zam, json_ok)) in stan.teksty.iter().enumerate() {
+            if json_tekst && !*json_ok {
+                continue;
+            }
+            if !trafi[i] {
+                continue;
+            }
+            wynik = wynik.replace(igla.as_str(), zam.as_str());
+            trafi = znajdz_trafienia(&wynik, &stan.teksty, &stan.tab, &stan.next);
         }
-        let wzor = &stan.wzorce_tekstow[i];
-        if wzor.is_match(&wynik) {
-            wynik = wzor.replace_all(&wynik, regex::NoExpand(zam.as_str())).into_owned();
+    } else {
+        for (igla, zam, json_ok) in &stan.teksty {
+            if json_tekst && !*json_ok {
+                continue;
+            }
+            if wynik.contains(igla.as_str()) {
+                wynik = wynik.replace(igla.as_str(), zam.as_str());
+            }
         }
     }
     if !stan.b64.is_empty() {

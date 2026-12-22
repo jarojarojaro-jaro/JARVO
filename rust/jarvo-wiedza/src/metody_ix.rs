@@ -1419,7 +1419,10 @@ pub fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Val
             let mut rows = stmt.query([])?;
             let mut out = Vec::new();
             while let Some(row) = rows.next()? {
-                out.push(Value::Array(vec![wartosc_sqlite(row.get_ref(0)?), wartosc_sqlite(row.get_ref(1)?)]));
+                out.push(Value::Array(vec![
+                    wartosc_sqlite(row.get_ref(0)?),
+                    wartosc_sqlite(row.get_ref(1)?),
+                ]));
             }
             Ok(Value::Array(out))
         }),
