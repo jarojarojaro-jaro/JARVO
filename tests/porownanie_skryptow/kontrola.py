@@ -62,6 +62,18 @@ def przypadki():
         b"",
     )
     yield (
+        "indeks_przewodnikow: unicode_punkt16",
+        ["klon"],
+        {
+            "bin/git": _git(REV_LOCK),
+            "klon/README.md": "- **[dialog](https://example.com/dialog)**: Dialog opis\n".encode("utf-8"),
+            "klon/skills/modern-web-guidance/guides/ui/dialog.md": (
+                "# Dialog\n\n- \x1cLista\u00a0element\n\n1.\u00a0Numer\n\nPierwsze zdanie.\n"
+            ).encode("utf-8"),
+        },
+        b"",
+    )
+    yield (
         "indeks_przewodnikow: duplikaty_id",
         ["klon"],
         {

@@ -171,6 +171,14 @@ if "--write-subs" in args or "--write-auto-subs" in args:
     if "angielski" in url:
         Path(prefiks + ".en.vtt").write_text(
             "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nEnglish line\n", encoding="utf-8")
+    elif "unicode" in url:
+        Path(prefiks + ".pl.vtt").write_text(
+            "WEBVTT\n\n00:00:00.000\u00a0-->\u00a000:00:01.000\n⚠️ m² 3½ e\u0301\n\n"
+            "00:00:01.000 --> 00:00:02.000\nkoniec\n",
+            encoding="utf-8",
+        )
+        Path(prefiks + ".en.vtt").write_text(
+            "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nEnglish\n", encoding="utf-8")
     else:
         vtt = (
             "WEBVTT\nKind: captions\nLanguage: en\n\n"
@@ -316,6 +324,7 @@ def przypadki():
 
     # ------------------------------------------------------------ transkrybuj.py: link i napisy
     yield ("transkrybuj: napisy_platformy", ["https://youtu.be/abc", "-o", "out"], _ytdlp_pliki(), b"")
+    yield ("transkrybuj: napisy_unicode_punkt16", ["https://youtu.be/unicode", "-o", "out"], _ytdlp_pliki(), b"")
     yield ("transkrybuj: napisy_angielski", ["https://youtu.be/angielski", "-o", "out"], _ytdlp_pliki(), b"")
     yield ("transkrybuj: napisy_kanal", ["https://youtu.be/kanal", "-o", "out"], _ytdlp_pliki(), b"")
     yield ("transkrybuj: napisy_bez_tytulu", ["https://youtu.be/bezt", "-o", "out"], _ytdlp_pliki(), b"")

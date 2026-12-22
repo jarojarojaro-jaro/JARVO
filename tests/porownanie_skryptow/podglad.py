@@ -219,6 +219,12 @@ def przypadki(kat):
         b"",
     )
     yield (
+        "jarvo_link: tajne_unicode_punkt16",
+        [f"{OUT}/m².env", f"{OUT}/3½.env", f"{OUT}/⚠️.env"],
+        {f"{OUT}/m².env": b"K=1", f"{OUT}/3½.env": b"K=1", f"{OUT}/⚠️.env": b"K=1"},
+        b"",
+    )
+    yield (
         "jarvo_link: tajne_i_dobre",
         [f"{OUT}/tajne/secret.env", f"{OUT}/pakiet/landing/index.html", f"{OUT}/tajne/auth.json"],
         pliki_tajne,

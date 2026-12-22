@@ -24,7 +24,7 @@ def przypadki(skrypty, kat):
     rng = random.Random(20261222)
     for nazwa in sorted(skrypty):
         yield nazwa, ['--help'], {}, b''
-        zle = ''.join(rng.choices(['ąęść', 'G\u0301', '\u200b', "'", '"', '\\', str(2**90)], k=4))
+        zle = ''.join(rng.choices(['ąęść', 'G\u0301', '⚠️', '²', '½', '\u00a0', '\u200b', "'", '"', '\\', str(2**90)], k=4))
         yield nazwa, ['--nieznane=' + zle], {}, b''
     for plik in sorted(TUTAJ.glob('*.py')):
         if plik.name != 'porownaj.py':
@@ -32,7 +32,7 @@ def przypadki(skrypty, kat):
             yield from generuj(kat) if inspect.signature(generuj).parameters else generuj()
     for _ in range(10):
         yield 'planer', ['prognoza', '--budzet', str(rng.randint(1, 100000)), '--dni', str(rng.randint(1, 60))], {}, b''
-        yield 'prosty', [], {}, ' '.join(rng.choices(['Ja', 'widzę.', 'z\u0301le', 'konto', 'żółć'], k=24)).encode()
+        yield 'prosty', [], {}, ' '.join(rng.choices(['Ja', 'widzę.', 'z\u0301le', '⚠️', 'm²', '3½', 'konto', 'żółć', 'a\u00a0b'], k=24)).encode()
     for dane in (b'{"a":', b'\xf0\x9f\x98', b'{"metryka":123456789012345678901234567890}'):
         yield 'eksperyment', [], {}, dane
 

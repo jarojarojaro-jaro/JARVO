@@ -231,6 +231,10 @@ exit 1
 """
 
 SVG_LOGO = b'<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20"/></svg>\n'
+SVG_UNICODE = (
+    '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="40\u00a0" height="20">'
+    '<rect \u26a0\ufe0fwidth="40" m\u00b2height="20"/></svg>\n'
+).encode("utf-8")
 
 
 def przypadki():
@@ -266,6 +270,7 @@ def przypadki():
     yield ("konwertuj: film_do_pdf", ["a.mp4", "--na", "pdf"], {"a.mp4": b"x"}, b"")
     yield ("konwertuj: pdf_do_docx", ["a.pdf", "--na", "docx"], {"a.pdf": b"%PDF-1.4"}, b"")
     yield ("konwertuj: svg_bez_chrome", ["a.svg", "--na", "png"], {"a.svg": SVG_LOGO}, b"")
+    yield ("konwertuj: svg_unicode_punkt16", ["a.svg", "--na", "png"], {"a.svg": SVG_UNICODE}, b"")
     yield ("konwertuj: zly_rozmiar", ["a.png", "--na", "jpg", "--rozmiar", "duży"], {"a.png": b"x"}, b"")
     yield ("konwertuj: rozmiar_proc_150", ["a.png", "--na", "jpg", "--rozmiar", "150%"], {"a.png": b"x"}, b"")
     yield ("konwertuj: usun_metadane_z_na", ["a.png", "--usun-metadane", "--na", "png"], {"a.png": b"x"}, b"")

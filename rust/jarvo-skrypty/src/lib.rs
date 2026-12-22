@@ -3,6 +3,7 @@
 pub mod evalslib;
 
 mod granice;
+#[rustfmt::skip]
 mod wzor_py;
 
 macro_rules! skrypty {

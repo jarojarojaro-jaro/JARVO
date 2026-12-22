@@ -227,6 +227,29 @@ def _przypadki_repo():
     yield ("security_check: repo_czysty_offline", ["repo", "projekt", "--offline"], _repo(pliki_czyste), b"")
     yield ("security_check: repo_czysty_bez_manifestow", ["repo", "projekt"], _repo(pliki_czyste), b"")
 
+    # punkt 16: znaki, przy których \w, \b i \s w Ruście różnią się od Pythona
+    pliki_unicode = {
+        "projekt/.gitignore": b"node_modules\n",
+        "projekt/app.js": (
+            "const a = 1;\n"
+            "⚠️eval(a);\n"
+            "m²password = 'BardzoTajne123';\n"
+            "½localStorage.setItem('token', 'abc');\n"
+            "e\u0301dangerouslySetInnerHTML={__html:a};\n"
+            "DEBUG\u00a0= True;\n"
+            "productionBrowserSourceMaps\u00a0:\u00a0true;\n"
+            "⚠️password = 'BardzoTajne123';\n"
+        ).encode("utf-8"),
+        "projekt/requirements.txt": "requests==2.32\n\u00a0reqeusts\u00a0>=1\n".encode("utf-8"),
+        "projekt/package.json": b'{"dependencies": {"react": "^19.0.0"}}\n',
+    }
+    yield (
+        "security_check: repo_unicode_punkt16",
+        ["repo", "projekt", "--offline", "--json"],
+        _repo(pliki_unicode),
+        b"",
+    )
+
 
 # ------------------------------------------------------------------ atrapa HTTP 127.0.0.1
 
