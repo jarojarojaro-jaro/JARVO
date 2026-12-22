@@ -1,24 +1,23 @@
 # Kontrakt spec klipu gramatyki
 
-Klip = jedna gramatyka i jeden plik spec (JSON) → odcinek animacji o dokładnie zadanej długości, do wstawienia we fragment filmu z lektorem. Spec czyta ich `clip.js` (`$HUASHU/scripts/engine/clip.js`), więc klucze zostają w oryginale; piszemy go, sprawdzamy i renderujemy przez `gramatyka.py`. Które gramatyki do czego: `wybor.md`; pola `data` i tabela cue każdej gramatyki: jej karta.
+Klip = jedna gramatyka i jeden plik spec (JSON) → odcinek animacji o dokładnie zadanej długości, do wstawienia we fragment filmu z lektorem. Spec czyta ich `clip.js` (`$HUASHU/scripts/engine/clip.js`), więc klucze zostają w oryginale; piszemy go, sprawdzamy i renderujemy przez `jarvo skrypt gramatyka`. Które gramatyki do czego: `wybor.md`; pola `data` i tabela cue każdej gramatyki: jej karta.
 
 ## Polecenia
 ```bash
-G="$HERMES_HOME/scripts/gramatyka.py"
-@@PY@@ "$G" szablon wykresy [--format 9:16] -o out/wideo/src/klip-wykres/spec.json     # szkielet spec po polsku
-@@PY@@ "$G" sprawdz out/wideo/src/klip-wykres/spec.json                                 # przed każdym renderem
-@@PY@@ "$G" render out/wideo/src/klip-wykres/spec.json --klatki 0.5,2,4        # stopklatki → klatki/spec-arkusz.jpg
-@@PY@@ "$G" render out/wideo/src/klip-wykres/spec.json -o out/wideo/klip.mp4            # bez dźwięku, H.264 yuv420p
-@@PY@@ "$G" render out/wideo/src/klip-wykres/spec.json -o out/wideo/klip.mov --alfa     # ProRes 4444 z przezroczystym tłem
-@@PY@@ "$G" pomiar out/wideo/src/klip-wykres/spec.json [--platforma tiktok]    # html_wideo.py pomiar strony klipu
-@@PY@@ "$G" strona out/wideo/src/klip-wykres/spec.json                          # sama strona spec.html (podgląd, własny render)
+jarvo skrypt gramatyka szablon wykresy [--format 9:16] -o out/wideo/src/klip-wykres/spec.json     # szkielet spec po polsku
+jarvo skrypt gramatyka sprawdz out/wideo/src/klip-wykres/spec.json                                 # przed każdym renderem
+jarvo skrypt gramatyka render out/wideo/src/klip-wykres/spec.json --klatki 0.5,2,4        # stopklatki → klatki/spec-arkusz.jpg
+jarvo skrypt gramatyka render out/wideo/src/klip-wykres/spec.json -o out/wideo/klip.mp4            # bez dźwięku, H.264 yuv420p
+jarvo skrypt gramatyka render out/wideo/src/klip-wykres/spec.json -o out/wideo/klip.mov --alfa     # ProRes 4444 z przezroczystym tłem
+jarvo skrypt gramatyka pomiar out/wideo/src/klip-wykres/spec.json [--platforma tiktok]    # jarvo skrypt html_wideo pomiar strony klipu
+jarvo skrypt gramatyka strona out/wideo/src/klip-wykres/spec.json                          # sama strona spec.html (podgląd, własny render)
 ```
-Kolejność: `szablon` → teksty po polsku i `slowo` → `sprawdz` → `render --klatki` (vision, poprawki) → `pomiar` → pełny `render` → kontrola (`qa_wideo.py`, skill `kontrola-wideo`).
+Kolejność: `szablon` → teksty po polsku i `slowo` → `sprawdz` → `render --klatki` (vision, poprawki) → `pomiar` → pełny `render` → kontrola (`jarvo skrypt qa_wideo`, skill `kontrola-wideo`).
 
 **Jeden klip = jeden katalog** (`out/wideo/src/klip-<nazwa>/spec.json`, obrazy obok): strona klipu (`spec.html`) powstaje obok spec, pomiar (`pomiar.json`) i jego odcisk są per katalog, a `fakty.json` i `os_czasu.json` są w nim albo katalog wyżej (`out/wideo/src/`). Przykłady z ich repo: `$HUASHU/scripts/engine/examples/<id>.json` (teksty chińskie, materiały w `examples/assets/`).
 
 ## Zasady renderu
-- **Długość dokładnie `duration`:** liczba klatek = round(duration × fps), klatka i to czas i / fps. Klip idzie potem do montażu (`projekt.py`, `film.py`), który koduje całość od nowa.
+- **Długość dokładnie `duration`:** liczba klatek = round(duration × fps), klatka i to czas i / fps. Klip idzie potem do montażu (`jarvo skrypt projekt`, `jarvo skrypt film`), który koduje całość od nowa.
 - **Rozmiar i fps ze spec**, domyślnie 1920×1080 przy 30 fps. Pion: `"width": 1080, "height": 1920` (każda gramatyka ma osobny układ pionowy; `szablon --format 9:16`).
 - **Obrazy względem pliku spec** (albo ścieżka bezwzględna, `data:`, `http(s):`). Strona klipu leży obok spec, a serwer renderu podaje tylko ten katalog: obraz spoza niego `sprawdz` odrzuca (skopiuj go obok), obraz z sieci tylko ostrzega (render jest offline).
 - **Błąd strony = brak filmu.** Błąd w pliku gramatyki, brakujący obraz, brak `grammar`, `duration` ≤ 0, nieznana gramatyka → render kończy się kodem ≠ 0 i nic nie zapisuje.
@@ -26,7 +25,7 @@ Kolejność: `szablon` → teksty po polsku i `slowo` → `sprawdz` → `render 
 - **`alpha: true` = bez tła** (`--alfa` ustawia to sam). Znika tylko warstwa tła, cienie elementów zostają: papier `vox` i szklane karty `prezentacja` na przezroczystym tle czytają się jak karty unoszące się nad obrazem; `wykresy` (czarne na białym) dostają białą poświatę wokół tekstu, czytelną na ciemnym obrazie; `3b1b` – biały tekst z ciemną obwódką. Pasów `safe.fill` w trybie alfa się nie maluje.
 
 ## Spec
-Schemat (komentarze tylko tutaj; w pliku JSON ich nie pisz). Dodatki Jarva w spec: `od` (gdzie klip zaczyna się na osi lektora: sekundy albo chwila `u3`, `r2`, `u3.mowa`; domyślnie 0), `do` (koniec, zamiast `duration`), `os` (ścieżka `os_czasu.json`), `postac` (kolory postaci `historyjka`); `grammar` może być nazwą po polsku (`wykresy`). `gramatyka.py` zdejmuje je przed stroną.
+Schemat (komentarze tylko tutaj; w pliku JSON ich nie pisz). Dodatki Jarva w spec: `od` (gdzie klip zaczyna się na osi lektora: sekundy albo chwila `u3`, `r2`, `u3.mowa`; domyślnie 0), `do` (koniec, zamiast `duration`), `os` (ścieżka `os_czasu.json`), `postac` (kolory postaci `historyjka`); `grammar` może być nazwą po polsku (`wykresy`). `jarvo skrypt gramatyka` zdejmuje je przed stroną.
 ```js
 {
   "grammar": "t3_finance_chart",          // id z kodu (tabela niżej), bo clip.js ładuje clips/<grammar>.js
@@ -57,7 +56,7 @@ Które pola czyta dana gramatyka – tabela w jej karcie.
 | Pole | Znaczenie |
 |---|---|
 | `at` | Sekundy. **„Klatka odsłonięcia”:** element jest pierwszy raz widoczny w klatce t = `at` (wewnętrzny czas animacji liczy się od klatki przed `at`). Wyjątek: w `number` `at` to chwila, gdy liczba **staje**. Kolejność cue w pliku dowolna (klip sortuje). Cue z `at` > `duration` daje ostrzeżenie i jest odrzucany (niewidoczny, nie zajmuje miejsca w układzie). Wymagane, chyba że cue ma `slowo`. |
-| `slowo` | Dodatek Jarva: słowo lektora zamiast `at`. `gramatyka.py` liczy z niego `at` z osi lektora (`os_czasu.json` z `film.py narracja`): `at` = początek słowa + `offset` − `od`. Szuka tylko w oknie klipu (`od` … `od` + `duration`). Fraza = kilka słów po spacji; `*` na końcu = początek słowa (odmiana: `rekord*`). Nie ma słowa → błąd z listą słów w oknie. |
+| `slowo` | Dodatek Jarva: słowo lektora zamiast `at`. `jarvo skrypt gramatyka` liczy z niego `at` z osi lektora (`os_czasu.json` z `jarvo skrypt film narracja`): `at` = początek słowa + `offset` − `od`. Szuka tylko w oknie klipu (`od` … `od` + `duration`). Fraza = kilka słów po spacji; `*` na końcu = początek słowa (odmiana: `rekord*`). Nie ma słowa → błąd z listą słów w oknie. |
 | `nth` | Dodatek Jarva: które wystąpienie `slowo` w oknie klipu, od 1 (bez `nth` – pierwsze). |
 | `offset` | Dodatek Jarva: przesunięcie w sekundach względem słowa (np. `-0.25`). |
 | `kind` | Wymagane. **Rodzaj, którego gramatyka nie zna, nie daje błędu i nic nie rysuje** – pisz według tabeli w karcie. |
@@ -82,13 +81,13 @@ Które pola czyta dana gramatyka – tabela w jej karcie.
 
 - **Wszystkie 8 gramatyk honoruje `top` i `bottom`:** treść tylko między top a H − bottom. `wykresy` – układ współrzędnych i wiersz źródła; `vox` – powiększenie kamery i środek kadru; `3b1b`, `prezentacja`, `kurzgesagt`, `tablica`, `kinetyczna` – cały układ; `historyjka` – dymki i wielki napis wstawki (postać, stół i twarz w zbliżeniu reakcji to grafika: w pionie wchodzą w pas napisów; napisy na ciele są czytelne, ale grafika się nie odsunie).
 - **`left` i `right` nie zmieniają układu w żadnej gramatyce**: działają tylko z `fill` (zamalowanie), treść i tak dochodzi do krawędzi.
-- **Wartości:** pas napisów lektora (edytor HQ, `projekt.py` i napisy ASS, do dwóch wierszy) to w pionie 1080×1920
+- **Wartości:** pas napisów lektora (edytor HQ, `jarvo skrypt projekt` i napisy ASS, do dwóch wierszy) to w pionie 1080×1920
   y 1220–1440 px, więc `bottom` 700; w poziomie 1920×1080 y 830–1005 px, `bottom` 250 (stała `PAS_NAPISOW`
-  w `wideo_lib.py`; szablon `--format 9:16` wpisuje `top` 140 i `bottom` 700, 16:9 `bottom` 250, a `sprawdz` ostrzega
-  przy mniejszym). `top` pod zakładki platformy: TikTok 140, Shorts 180, Reels 270. `gramatyka.py pomiar` sprawdza
+  w `jarvo-wideo`; szablon `--format 9:16` wpisuje `top` 140 i `bottom` 700, 16:9 `bottom` 250, a `sprawdz` ostrzega
+  przy mniejszym). `top` pod zakładki platformy: TikTok 140, Shorts 180, Reels 270. `jarvo skrypt gramatyka pomiar` sprawdza
   pas napisów sam (`--napisy tak`): tekst klipu w pasie dłużej niż 0,3 s to błąd.
 - **Prawy pasek przycisków TikToka** (ok. 13% szerokości) zasłania to, co gramatyka stawia przy prawej krawędzi
-  (w `wykresy` etykiety osi Y i wielka liczba), a `right` tego nie przesunie. `gramatyka.py pomiar --platforma tiktok`
+  (w `wykresy` etykiety osi Y i wielka liczba), a `right` tego nie przesunie. `jarvo skrypt gramatyka pomiar --platforma tiktok`
   to pokaże: albo klip w montażu mniejszy i przesunięty w lewo (projekt edytora), albo świadomy wyjątek
   (`--wyjatek`) z powodem w RAPORT.md.
 

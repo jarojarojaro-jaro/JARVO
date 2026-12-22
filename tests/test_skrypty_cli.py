@@ -9,7 +9,7 @@ def teksty():
     yield REPO / 'README.md'
     for katalog in ('profiles', 'shared', 'docs'):
         for p in (REPO / katalog).rglob('*'):
-            if 'jarvo-wideo' in p.parts or 'evals' in p.parts:
+            if 'evals' in p.parts:
                 continue
             if p.suffix in ('.md', '.yaml', '.yml', '.sh') and p.is_file():
                 yield p

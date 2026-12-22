@@ -19,6 +19,7 @@ jarvo-logika-instalacji.workspace = true
 jarvo-logika-komputera.workspace = true
 jarvo-logika-panelu.workspace = true
 jarvo-narzedzia.workspace = true
+jarvo-wideo = { path = "../jarvo-wideo" }
 chrono.workspace = true
 fancy-regex = "0.16"
 regex.workspace = true

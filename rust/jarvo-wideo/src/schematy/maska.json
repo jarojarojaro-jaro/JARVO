@@ -1,0 +1,236 @@
+{
+ "skrypt": true,
+ "prog": "maska.py",
+ "opis": "Maska osoby (MODNet, Apache-2.0) dla typografii: gdzie w kadrze jest osoba i jej głowa, żeby napis stanął obok\ntwarzy, a nie na niej, i klatka po klatce sylwetka do napisu „za osobą” (tekst w tle, osoba przed nim).\n\n    maska.py model                                 # pobierz model raz (26 MB, przypięta suma SHA-256)\n    maska.py opis <film> --chwile 1.2,3.4,…        # JSON: osoba i głowa w każdej chwili osi (0–1 kadru)\n    maska.py klatki <film> --od 2.15 --do 3.68     # sylwetki klatek osi → <film>.maska/ (PNG z kanałem alfa)\n\nDziała Pythonem narzędzi (JARVO_TOOLS_PYTHON: onnxruntime + numpy); typografia.py woła go sam. Klatki osi\nskłada jak eksport (klip, czas źródła, dopasowanie kadru), w rozdzielczości modelu (dłuższy bok 512). Sylwetki leżą\nw `<film>.maska/` z `indeks.json` (klucz osi: zmiana klipów unieważnia maski; edytor HQ i eksport sprawdzają klucz).\n",
+ "skroty": true,
+ "wykluczenia": [],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "cmd",
+     "nargs": "A...",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [
+      {
+       "nazwa": "model",
+       "aliasy": [],
+       "pomoc": "pobierz i sprawdź model",
+       "parser": {
+        "skrypt": true,
+        "prog": "maska.py model",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "opis",
+       "aliasy": [],
+       "pomoc": "osoba i głowa w chwilach osi (JSON)",
+       "parser": {
+        "skrypt": true,
+        "prog": "maska.py opis",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--chwile"
+            ],
+            "dest": "chwile",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "sekundy osi po przecinku",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "klatki",
+       "aliasy": [],
+       "pomoc": "sylwetki klatek osi do napisu za osobą",
+       "parser": {
+        "skrypt": true,
+        "prog": "maska.py klatki",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--od"
+            ],
+            "dest": "od",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--do"
+            ],
+            "dest": "do",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ],
+     "akcja": "_SubParsersAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    }
+   ]
+  }
+ ],
+ "surowy_opis": true
+}

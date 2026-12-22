@@ -1,7 +1,7 @@
 # Kontrakt HTML: własna animacja (Canvas, SVG, Three.js, GSAP) → wideo
 
 Jeden plik `out/wideo/src/<nazwa>/index.html` (+ assety obok). Ta sama strona służy do podglądu (odtwarza się
-w pętli) i do renderu klatka po klatce: `html_wideo.py --preset jarvo` woła `window.__seek(t)` dla każdej klatki.
+w pętli) i do renderu klatka po klatce: `jarvo skrypt html_wideo --preset jarvo` woła `window.__seek(t)` dla każdej klatki.
 
 ## Twarde reguły
 1. `window.__seek(t)` rysuje **cały** stan w chwili `t` (sekundy) i nic nie zwraca (albo `Promise`, gdy czeka). Nic poza `t`: zero `Date.now`,
@@ -10,13 +10,13 @@ w pętli) i do renderu klatka po klatce: `html_wideo.py --preset jarvo` woła `w
 2. `window.__W`, `window.__H` = rozmiar kadru (1080×1920 pion, 1920×1080 poziom); `window.__DUR` = długość w s.
 3. `window.__ready = true` dopiero po fontach (`await document.fonts.ready`), obrazach i teksturach. Błąd JS przed
    gotowością zatrzymuje render po 3 s z treścią błędu (bez błędu czeka do 60 s).
-4. Biblioteki lokalnie z `/_lib/` (html_wideo serwuje wspólne `node_modules`; `narzedzia.py instaluj html`):
+4. Biblioteki lokalnie z `/_lib/` (html_wideo serwuje wspólne `node_modules`; `jarvo skrypt narzedzia instaluj html`):
    Three.js `/_lib/three/build/three.module.js` (+ `/_lib/three/examples/jsm/…`), GSAP `/_lib/gsap/dist/gsap.min.js`,
    nasz ruch `/_lib/jarvo/ruch.js` (charakter ruchu z marki, lądowanie, wyjście, smugi: `ruch-i-kompozycja.md`),
    moduły stylów `/_lib/jarvo/{kreska,morph,crt,plotno,piksel}.js` (skill `style-motion`), kamera po zrzucie strony
    klienta `/_lib/jarvo/strona.js` (`film-z-kodu/references/strona-filmowana.md`), ujęcia z kart shotcraft
    `/_lib/jarvo/ujecia.js` (`film-z-kodu/references/ujecia.md`), silnik kanwy 2D huashu-art-motion `/_lib/huashu/`
-   z polską nakładką `/_lib/jarvo/huashu_pl.js` (`narzedzia.py instaluj huashu`; `film-z-kodu/references/narzedzia.md`).
+   z polską nakładką `/_lib/jarvo/huashu_pl.js` (`jarvo skrypt narzedzia instaluj huashu`; `film-z-kodu/references/narzedzia.md`).
    Bez CDN: render ma działać offline i zawsze tak samo.
 5. Tekst jako prawdziwy tekst, nie bitmapa z AI. Kroje: `<link rel="stylesheet" href="/_lib/kroje/kroje.css">`
    = 68 krojów OFL z polskimi znakami (te same co w edytorze HQ, np. Anton, Inter, Fraunces, Caveat, Press Start 2P,
@@ -38,7 +38,7 @@ w pętli) i do renderu klatka po klatce: `html_wideo.py --preset jarvo` woła `w
    przez właściciela w HQ to jego decyzje: zmieniasz je tylko na jego prośbę, a nowe pole dopisujesz z obecną wartością.
 8. **Teksty i kolory planszy z parametrów:** każdy tekst widoczny na planszy i każdy kolor marki to pole `parametry.json`
    czytane z `window.__params`, a pole tekstu ma `"czas": [od, do]` (sekundy osi strony, kiedy go widać): właściciel
-   zmienia je w edytorze filmu (**Edytuj ujęcie**, render tylko tego ujęcia; projekt z `projekt.py z-kodu --strona`).
+   zmienia je w edytorze filmu (**Edytuj ujęcie**, render tylko tego ujęcia; projekt z `jarvo skrypt projekt z-kodu --strona`).
 
 ## Parametry (reguła 7)
 ```json
@@ -134,8 +134,8 @@ Wiedza o GSAP: `gsap-timeline` (osie, etykiety), `gsap-plugins` (SplitText, Morp
 - `backdrop-filter: url()` źle czyta mapy przesunięć w Chromium: „szkło” = klon sceny pod elementem + filtr SVG.
 - Szybki ruch: smuga, duchy albo rozciągnięcie z `ruch.js` (motion blur z `--subklatki` wydłuża render N razy:
   tylko na prośbę właściciela) i trochę wolniej; potem klatka po klatce przez szybkie chwile
-  i `qa_wideo.py` (duchy, skoki, zamrożone klatki, drgania, pasy; pętla z `--petla`).
-- Dźwięk: prawdziwy efekt na każde zdarzenie, położony wg szczytu (`rytm.py efekt.wav --szczyt`), całość −14 LUFS;
+  i `jarvo skrypt qa_wideo` (duchy, skoki, zamrożone klatki, drgania, pasy; pętla z `--petla`).
+- Dźwięk: prawdziwy efekt na każde zdarzenie, położony wg szczytu (`jarvo skrypt rytm efekt.wav --szczyt`), całość −14 LUFS;
   duża chwila = zdanie dźwiękowe (narastanie → uderzenie → błysk), seria elementów = dwa efekty na zmianę, coraz ciszej;
   czasy efektów z tych samych stałych co animacja (zasady w `lektor-i-dzwiek`).
 
@@ -149,8 +149,8 @@ Przed tobą {kolejka}dziesięć osób. | Każdy czeka.   ← | = podział napisu
 To pół godziny dziennie.{zegar}             ← {nazwa} na końcu linii = koniec zdania
 ```
 ```bash
-@@PY@@ "$HERMES_HOME/scripts/film.py" narracja out/wideo/src/narracja.txt --sprawdz          # tekst, szacunek długości
-@@PY@@ "$HERMES_HOME/scripts/film.py" narracja out/wideo/src/narracja.txt -o out/wideo/src/lektor.wav \
+jarvo skrypt film narracja out/wideo/src/narracja.txt --sprawdz          # tekst, szacunek długości
+jarvo skrypt film narracja out/wideo/src/narracja.txt -o out/wideo/src/lektor.wav \
   --os out/wideo/src/<nazwa>/os_czasu.json --cel 60-90 [--glos pl-PL-ZofiaNeural] [--tempo -5%]
 ```
 Każde zdanie jest syntezowane osobno, przycięte do słyszalnej mowy i położone z pauzą: 0,33 s w akapicie, 1 s po
@@ -171,10 +171,10 @@ const napis = O.napis(t);                             // grupa napisów w chwili
   Element wchodzi od 0,2 s przed do 0,1 s po swoim słowie; nowy element tylko na ważnym zdaniu.
 - Ujęcie = akapit. Cięcie wypada w pauzie po akapicie, 0,25 s przed pierwszym słowem następnego: obraz zmienia
   się, gdy lektor milknie, a ostatni element ląduje najpóźniej przy `uN.mowa_koniec` i stoi do cięcia (oddech).
-- Inny tekst, głos albo tempo = `film.py narracja` jeszcze raz; strona się nie zmienia, idzie za nową osią. Nazwa
+- Inny tekst, głos albo tempo = `jarvo skrypt film narracja` jeszcze raz; strona się nie zmienia, idzie za nową osią. Nazwa
   chwili, której w osi już nie ma, zatrzymuje render i pomiar z nazwą (`nieznana chwila „…”`), nic nie przesuwa się po cichu.
 - `--dlugosc` renderu i pomiaru = `O.dlugosc` (narracja podaje gotowe polecenie). Napisy lektora idą do projektu
-  edytora z `lektor.slowa.json` (`projekt.py z-kodu --slowa`), a strona ich nie rysuje (`O.napis(t)` tylko w podglądzie
+  edytora z `lektor.slowa.json` (`jarvo skrypt projekt z-kodu --slowa`), a strona ich nie rysuje (`O.napis(t)` tylko w podglądzie
   albo, gdy napis jest częścią animacji i właściciel o to prosi).
 - Fakty: brief Sherlocka w `out/wideo/src/fakty.json` (katalog wyżej niż strona). `narracja` sprawdza z nim liczby
   lektora, a `pomiar` liczby na ekranie stojące ≥ 0,5 s (klatki licznika w ruchu nie): `liczba_niepewna` = błąd,
@@ -183,10 +183,9 @@ const napis = O.napis(t);                             // grupa napisów w chwili
 
 ## Render
 ```bash
-H="$HERMES_HOME/scripts/html_wideo.py"
-@@PY@@ "$H" klatki out/wideo/src/<nazwa>/index.html --preset jarvo --czasy 0,1.5,3,6,9,11.9 --arkusz out/wideo/qa/look.jpg
-@@PY@@ "$H" pomiar out/wideo/src/<nazwa>/index.html --preset jarvo --dlugosc 12 --platforma tiktok   # przed finałem
-@@PY@@ "$H" wideo  out/wideo/src/<nazwa>/index.html --preset jarvo --dlugosc 12 --fps 30 -o out/wideo/<nazwa>.mp4
+jarvo skrypt html_wideo klatki out/wideo/src/<nazwa>/index.html --preset jarvo --czasy 0,1.5,3,6,9,11.9 --arkusz out/wideo/qa/look.jpg
+jarvo skrypt html_wideo pomiar out/wideo/src/<nazwa>/index.html --preset jarvo --dlugosc 12 --platforma tiktok   # przed finałem
+jarvo skrypt html_wideo wideo  out/wideo/src/<nazwa>/index.html --preset jarvo --dlugosc 12 --fps 30 -o out/wideo/<nazwa>.mp4
 ```
 - Najpierw arkusz (1 klatka na scenę) → vision → poprawki; dopiero potem całość.
 - **Pomiar** (`pomiar.json` + `pomiar.md` obok strony): czas czytania (błąd poniżej 70% minimum dla szybkiego
@@ -197,16 +196,16 @@ H="$HERMES_HOME/scripts/html_wideo.py"
   rozdz. 2): > 5 słów wchodzi razem, > 10 słów w klatce, > 10 nowych słów w 5 s, czytany tekst za szybki, bez lektora
   tekst przez > 80% filmu albo 10 s bez 1,5 s samego obrazu. Tekst w oknie z `overflow` (licznik bębnowy, pasek
   cyfr) liczy się tylko w widocznej części, a czas czytania tylko w końcowym postoju. W trakcie poprawek `--tryb szybki`;
-  film oddajesz tylko z pełnym i aktualnym raportem bez błędów (`html_wideo.py aktualny <strona>` = 0). Świadomy
+  film oddajesz tylko z pełnym i aktualnym raportem bez błędów (`jarvo skrypt html_wideo aktualny <strona>` = 0). Świadomy
   wyjątek z powodem: `--wyjatek "czas_czytania@Logo=znak marki, nie tekst do czytania"`.
 - `--subklatki N` = motion blur (render N× dłuższy): tylko na wyraźną prośbę właściciela. `--alfa -o x.mov` = przezroczyste tło.
 - WebGL liczy się na CPU (przeglądarka renderu bez GPU): zmierz czas 1 klatki (`klatki --czasy 5`) i oszacuj całość, zanim ruszysz 60 s w 60 fps.
   `wideo` renderuje w kilku przeglądarkach naraz (samo: do 4, według rdzeni i pamięci; `--rownolegle N`) i czeka
   na miejsce, gdy na maszynie trwają już 2 pełne rendery albo przy trwającym renderze wolnej pamięci jest < 30%.
-- Dźwięk (lektor, muzyka, efekty) dokłada `film.py` (`"plik"` + `"koniec": "stop"`) albo `montaz.py`; potem `qa_wideo.py`.
-  Film z lektorem z `narracja` i muzyką pisaną kodem: `muzyka.py zrob film.mp4 -o final.mp4 --lektor src/lektor.wav
+- Dźwięk (lektor, muzyka, efekty) dokłada `jarvo skrypt film` (`"plik"` + `"koniec": "stop"`) albo `jarvo skrypt montaz`; potem `jarvo skrypt qa_wideo`.
+  Film z lektorem z `narracja` i muzyką pisaną kodem: `jarvo skrypt muzyka zrob film.mp4 -o final.mp4 --lektor src/lektor.wav
   --cues cues.json` (głos w miksie, muzyka ściszana pod mowę, efekty w pauzach; skill `lektor-i-dzwiek`), potem
-  `projekt.py z-kodu <film> --obraz film.mp4 --z-muzyki final.muzyka.json --ciecia src/os_czasu.json --slowa
+  `jarvo skrypt projekt z-kodu <film> --obraz film.mp4 --z-muzyki final.muzyka.json --ciecia src/os_czasu.json --slowa
   src/lektor.slowa.json --render`: film oddajesz jako projekt edytora (`film-z-kodu/references/projekt-edytora.md`).
 
 ## Trzy formaty z jednej osi czasu
@@ -214,5 +213,5 @@ Jedna scena, jedna oś czasu, **układ liczony z rozmiaru kadru**, a nie stałe 
 na starcie (`W`, `H` z `window.__W/__H`), a każda scena rysuje w jednostkach `L` (np. `L.u = Math.min(W, H) / 100`,
 `L.safe` = bezpieczne marginesy platformy, `L.pion = H > W`). Dla pionu układ się **przestawia** (tekst nad obrazem
 zamiast obok, większa typografia), a nie przycina z poziomu. Render każdego formatu tym samym plikiem:
-`html_wideo.py wideo anim.html --preset jarvo --rozmiar 1080x1920 …`, `--rozmiar 1080x1080`, `--rozmiar 1920x1080`.
-Kontrola: `krytyka.py telefon` dla każdego formatu (tekst czytelny w 360 px).
+`jarvo skrypt html_wideo wideo anim.html --preset jarvo --rozmiar 1080x1920 …`, `--rozmiar 1080x1080`, `--rozmiar 1920x1080`.
+Kontrola: `jarvo skrypt krytyka telefon` dla każdego formatu (tekst czytelny w 360 px).

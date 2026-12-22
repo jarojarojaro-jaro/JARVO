@@ -1,0 +1,210 @@
+{
+ "skrypt": true,
+ "prog": "qa_wideo.py",
+ "opis": "Kontrola techniczna filmu przed oddaniem: jedno przejście FFmpeg, wynik w JSON i arkusz klatek do oceny okiem.\n\n    python3 qa_wideo.py film.mp4 [--platforma tiktok] [--format 9:16] [--lektor] [--z-kodu] [--petla] [--ciecia 3.2,7.5-7.8]\n                             [--nagranie] [--arkusz out/wideo/qa.jpg] [--json]\n\nSprawdza: kontener i kodeki (H.264 + AAC, yuv420p, faststart, bez HDR), rozdzielczość i proporcje, fps, długość wobec\nplatformy, głośność (LUFS zintegrowane, true peak i rozpiętość LRA), czarne klatki, zamrożony obraz, cisze w dźwięku.\nKontrola klatek (wzorce za cinetic forensics, MIT; numpy z JARVO_TOOLS_PYTHON, skrypt sam na niego przechodzi):\n  duch        jedna klatka ze zwartą plamą, której nie ma w sąsiednich (zgubiony stan, zła klatka, słowo na 1 klatkę)  błąd\n  zamrożenie  klatka powtórzona w środku ruchu (zmiana ≈ 0 albo ≤ 10% zmian obok)          błąd z --z-kodu, inaczej ostrzeżenie\n  skok        zmiana w 1–2 klatkach ponad 2,5 × medianę ±4 klatek (kadr albo jeden z 9 regionów), której nie tłumaczy\n              ruch rozłożony na ≥ 3 klatki ani cięcie (połowa kadru albo --ciecia)                              ostrzeżenie\n  drgania     powolny ruch schodkami całych pikseli (korelacja fazowa łatek 256 px w pełnej rozdzielczości)     ostrzeżenie\n  pasy        gładkie przejście kolorów narysowane płaskimi stopniami (kafle 64 px, próbki co sekundę)          ostrzeżenie\n  szew pętli  (--petla) ostatnia → pierwsza klatka zmienia więcej niż max(0,4, 1,5 × krok na końcach)           błąd\nKontrola koloru (kolor.py, progi kolor.PROGI): przepalenia > 2% kadru, zalane czernie > 5% (poza nocą), skóra poza\n105…138° wektoroskopu, skok jasności > 0,12 albo barwy > 6 (Lab) między sąsiednimi ujęciami                ostrzeżenie\n--ciecia 3.2,7.5-7.8: zamierzone cięcia i błyski (sekundy); skok i duch w nich nie są zgłaszane.\n--nagranie: film z kamery (tor `nagranie`); klatka przejścia między ujęciami materiału to ostrzeżenie, nie duch.\nBez numpy zostaje stara kontrola „mrugnięć” (cała klatka inna niż obie sąsiednie) i ostrzeżenie.\n--arkusz: klatki z początku (hook), środka i końca z zaznaczonymi strefami interfejsu platformy (9:16, bez --platforma TikTok):\nna nich widać, czy napisy, tekst i logo nie wchodzą pod przyciski i opis.\nNapisy w strefie (9:16): wypalony tekst z obrysem albo cieniem w strefie interfejsu w ≥ 10% próbek (2 na sekundę),\nz liczbami y w px; z --platforma błąd, bez niej ostrzeżenie (strefy TikToka); pas tekstu w metryce `napisy`.\n--kontrola kontrola.json: wynik dopisany pod kluczem `qa` (obok `ciecie` z `ciecie.py sprawdz --kontrola`).\nFilm z kodu (`--z-kodu`, i zawsze, gdy obok leży projekt z `projekt.py z-kodu`): projekt edytora `<film>.edycja.json`\nistnieje, jego pliki są na miejscu, a film to jego render (ta sama długość, film nie starszy niż projekt), więc\nwłaściciel otworzy w edytorze HQ dokładnie to, co dostał.\nKod wyjścia 1 = jest błąd blokujący. Tabela platform zgodna z skills/wideo/formaty-wideo/references/specs.md.\n",
+ "skroty": true,
+ "wykluczenia": [],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "plik",
+     "nargs": "+",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    },
+    {
+     "flagi": [
+      "--platforma"
+     ],
+     "dest": "platforma",
+     "nargs": null,
+     "metavar": null,
+     "wybory": [
+      "fb-reel",
+      "ig-feed",
+      "ig-reel",
+      "ig-story",
+      "kwadrat",
+      "li-video",
+      "tiktok",
+      "x-video",
+      "yt-short",
+      "yt-video"
+     ],
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--format"
+     ],
+     "dest": "format",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "9:16 | 16:9 | 1:1 | 4:5 (domyślnie z platformy)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--lektor"
+     ],
+     "dest": "lektor",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "film z lektorem: brak audio i długie cisze to błąd/ostrzeżenie",
+     "dzieci": [],
+     "akcja": "_StoreTrueAction",
+     "typ": "str",
+     "domyslna": false
+    },
+    {
+     "flagi": [
+      "--z-kodu"
+     ],
+     "dest": "z_kodu",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "film z kodu: bez projektu edytora (projekt.py z-kodu) to błąd",
+     "dzieci": [],
+     "akcja": "_StoreTrueAction",
+     "typ": "str",
+     "domyslna": false
+    },
+    {
+     "flagi": [
+      "--petla"
+     ],
+     "dest": "petla",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "film to pętla: ostatnia klatka ma przechodzić w pierwszą bez skoku",
+     "dzieci": [],
+     "akcja": "_StoreTrueAction",
+     "typ": "str",
+     "domyslna": false
+    },
+    {
+     "flagi": [
+      "--ciecia"
+     ],
+     "dest": "ciecia",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "zamierzone cięcia i błyski w sekundach: 3.2,7.5-7.8 (skok w nich to nie błąd)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--nagranie"
+     ],
+     "dest": "nagranie",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "film z kamery: klatka przejścia w materiale to ostrzeżenie, nie duch",
+     "dzieci": [],
+     "akcja": "_StoreTrueAction",
+     "typ": "str",
+     "domyslna": false
+    },
+    {
+     "flagi": [
+      "--arkusz"
+     ],
+     "dest": "arkusz",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "JPG z klatkami i strefami UI (przy wielu plikach: katalog)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--json"
+     ],
+     "dest": "json",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreTrueAction",
+     "typ": "str",
+     "domyslna": false
+    },
+    {
+     "flagi": [
+      "--kontrola"
+     ],
+     "dest": "kontrola",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "dopisz wynik do pliku kontroli (kontrola.json obok filmu) pod kluczem `qa`",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  }
+ ],
+ "surowy_opis": true
+}

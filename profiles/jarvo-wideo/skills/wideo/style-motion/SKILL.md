@@ -58,30 +58,30 @@ zdaniem uzasadnienia w RAPORT.md.
 ## Przebieg (wszystko samo, bez zatwierdzania po drodze)
 1. **Styl.** Z briefu albo z marki: tabela wyżej. Niejasne → styl, który najlepiej niesie cel z karty filmu.
 2. **Karta.** Czytasz tylko kartę swojego stylu (inne to półka, nie lektura).
-3. **Wzór.** Okładka `$MGSTYLES/videos/<slug>.jpg`, klatki wzoru `html_wideo.py klatki … --preset mg` (polecenie
-   w karcie) i kod z miejsc, które karta wskazuje. Instalacja: `@@PY@@ "$HERMES_HOME/scripts/narzedzia.py" instaluj mg`;
+3. **Wzór.** Okładka `$MGSTYLES/videos/<slug>.jpg`, klatki wzoru `jarvo skrypt html_wideo klatki … --preset mg` (polecenie
+   w karcie) i kod z miejsc, które karta wskazuje. Instalacja: `jarvo skrypt narzedzia instaluj mg`;
    `$MGSTYLES` = `@@TOOLS_DIR@@/mg-styles-15` (pliki wzoru czytasz wprost). Z wzoru bierzesz techniki, liczby i proporcje,
    nigdy fabułę, teksty, postacie ani zdjęcia.
 4. **Brief** (`out/wideo/src/BRIEF.md`): styl i jego cechy z karty, paleta z marki (role kolorów jak we wzorze),
    oś zdarzeń w `out/wideo/src/cues.json` (jedno źródło czasu dla obrazu i dźwięku).
 5. **Kadry kluczowe przed ruchem.** Strona `out/wideo/src/index.html` w kontrakcie jarvo
    (`rodzaje-filmu/references/kontrakt-html.md`): moduły z `/_lib/jarvo/`, kroje z `/_lib/kroje/kroje.css`
-   (polskie znaki), losowość z ziarna. 6–8 stopklatek `html_wideo.py klatki … --preset jarvo --czasy … --arkusz`: każda ma wyglądać
+   (polskie znaki), losowość z ziarna. 6–8 stopklatek `jarvo skrypt html_wideo klatki … --preset jarvo --czasy … --arkusz`: każda ma wyglądać
    jak plakat (kompozycja, hierarchia, oddech, 5% marginesu). Poprawiasz, aż nic nie wygląda jak szablon.
 6. **Ruch.** Charakter ruchu z marki (`ruch.js`, `rodzaje-filmu/references/ruch-i-kompozycja.md`), hak od klatki 0,
    kulminacja w 60–65% z krótką ciszą tuż przed nią, logo i hasło po 80%, końcowy kadr stoi 0,8–1,2 s z drobnym ruchem.
 7. **Dźwięk** z tej samej osi (`cues.json`): skill `lektor-i-dzwiek`, gatunek i uderzenia z karty, −14 LUFS.
-   Najpierw muzyka pisana pod ten film: `muzyka.py zrob out/wideo/film.mp4 -o out/wideo/final.mp4 --cues
+   Najpierw muzyka pisana pod ten film: `jarvo skrypt muzyka zrob out/wideo/film.mp4 -o out/wideo/final.mp4 --cues
    out/wideo/src/cues.json --styl <styl>` (przepis mgaudio dla stylu, kulminacja i logo z osi, efekty w tych samych
-   chwilach; `muzyka.py przepisy` pokazuje alternatywę bliższą karcie, np. kreska → `--przepis variety`; brak
-   dodatku → `narzedzia.py instaluj mgaudio`). Muzyka klienta albo podkład z biblioteki: synteza efektów
+   chwilach; `jarvo skrypt muzyka przepisy` pokazuje alternatywę bliższą karcie, np. kreska → `--przepis variety`; brak
+   dodatku → `jarvo skrypt narzedzia instaluj mgaudio`). Muzyka klienta albo podkład z biblioteki: synteza efektów
    `sound.mjs` z `--bed` (efekty osobnym plikiem, nie wmiksowane w muzykę). Oddajesz projekt edytora:
-   `projekt.py z-kodu <film> --obraz out/wideo/film.mp4 --z-muzyki out/wideo/final.muzyka.json --render` (albo
-   `--efekty`/`--muzyka` z plików, `film-z-kodu/references/projekt-edytora.md`), potem `qa_wideo.py --z-kodu`.
-   Efekty z biblioteki CC0 dokładasz już do tego projektu: `projekt.py dodaj-dzwiek <film> <id> --start S` (raz na
-   efekt) i `projekt.py render <film> --out <film>`.
-8. **Kontrola:** punkty „Kontrola” z karty, `html_wideo.py pomiar … --preset jarvo` pełny i aktualny bez błędów, potem `kontrola-wideo`.
-9. **Render szybki:** `html_wideo.py wideo out/wideo/src/index.html --preset jarvo --dlugosc N -o out/wideo/film.mp4` bez `--subklatki` (motion blur
+   `jarvo skrypt projekt z-kodu <film> --obraz out/wideo/film.mp4 --z-muzyki out/wideo/final.muzyka.json --render` (albo
+   `--efekty`/`--muzyka` z plików, `film-z-kodu/references/projekt-edytora.md`), potem `jarvo skrypt qa_wideo --z-kodu`.
+   Efekty z biblioteki CC0 dokładasz już do tego projektu: `jarvo skrypt projekt dodaj-dzwiek <film> <id> --start S` (raz na
+   efekt) i `jarvo skrypt projekt render <film> --out <film>`.
+8. **Kontrola:** punkty „Kontrola” z karty, `jarvo skrypt html_wideo pomiar … --preset jarvo` pełny i aktualny bez błędów, potem `kontrola-wideo`.
+9. **Render szybki:** `jarvo skrypt html_wideo wideo out/wideo/src/index.html --preset jarvo --dlugosc N -o out/wideo/film.mp4` bez `--subklatki` (motion blur
    tylko na prośbę właściciela), przeglądarki równolegle same (`--rownolegle`). Czas: `klatki` na 2–3 najcięższych
    chwilach × liczba klatek ÷ przeglądarki (płótno 2D ok. 0,2–0,5 s na klatkę, WebGL na procesorze 2–15 s). Gdy
    wyjdzie dłużej niż kilka minut, najpierw mówisz właścicielowi, ile.

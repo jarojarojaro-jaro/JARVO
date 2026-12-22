@@ -42,7 +42,7 @@ Nie to: jak działa zjawisko → `explainer.md`; samo logo → `logo-intro.md`; 
   na stronie pliku; link i licencja w RAPORT, zasady w `lektor-i-dzwiek`).
 - **Styl domyślny** (gdy marka nie mówi inaczej): 2D, ciepła biel tła, czarny UI, jeden kolor akcentu, jeden czysty
   font (Geist albo Inter); bez 3D, ciemnego motywu, poświat, cząsteczek i przenikań. Keynote Apple, nie trailer gry.
-- **Prawdziwe ekrany, twardo:** najpierw `@@PY@@ "$HERMES_HOME/scripts/assety.py" <URL> --film [--podstrony /cennik]`:
+- **Prawdziwe ekrany, twardo:** najpierw `jarvo skrypt assety <URL> --film [--podstrony /cennik]`:
   zrzuty, logo, fonty, marka (`marka.css`: kolory, kroje, rogi) i strona w 2× z wycinkami (`film-z-kodu`,
   `references/strona-filmowana.md`); w RAPORT co masz i czego brak. Animujesz te zrzuty w kolorach marki. **Nigdy
   nie rysujesz UI z wyobraźni**; aplikacja za logowaniem → zrzuty od klienta. Dane w UI z produktu, nie „Lorem”.
@@ -62,9 +62,9 @@ Formaty i długości:                                 CTA:
 - Płatne API (Runway, generatory wideo) bez zgody i limitu z karty.
 
 ## Kontrola
-- Arkusz: 1 klatka na każdy stan UI; każda funkcja czytelna bez dźwięku; nic nie wchodzi w strefy UI (`qa_wideo.py --arkusz`).
+- Arkusz: 1 klatka na każdy stan UI; każda funkcja czytelna bez dźwięku; nic nie wchodzi w strefy UI (`jarvo skrypt qa_wideo --arkusz`).
 - Liczby i nazwy zgodne z produktem; logo w proporcjach i kolorach z brand kitu; wszystkie formaty wyrenderowane.
 - Licencja Remotion (shotcraft) i muzyki w RAPORT.
 
 ## Inspiracje
-`inspiracje.py promo-produktu --ile 3` (albo `--szukaj keynote`); karty ujęć: `inspiracje.py ujecia --kategoria wejscie-ui`, a karta „u nas: ujecia.js” to ujęcie w HTML (`film-z-kodu/references/ujecia.md`).
+`jarvo skrypt inspiracje promo-produktu --ile 3` (albo `--szukaj keynote`); karty ujęć: `jarvo skrypt inspiracje ujecia --kategoria wejscie-ui`, a karta „u nas: ujecia.js” to ujęcie w HTML (`film-z-kodu/references/ujecia.md`).

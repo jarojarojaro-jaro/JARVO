@@ -11,7 +11,7 @@ Nie to: tekst tylko jako napisy do lektora → `napisy`; logo → `logo-intro.md
 | Styl | Silnik |
 |---|---|
 | promo z animowanym tekstem, szybko | HyperFrames |
-| reveal masek, stagger liter/słów, zmienny font, tekst po ścieżce | `kinetic-typography` (HTML + `html_wideo.py --preset iart`) |
+| reveal masek, stagger liter/słów, zmienny font, tekst po ścieżce | `kinetic-typography` (HTML + `jarvo skrypt html_wideo --preset iart`) |
 | pełna kontrola, tło z ruchem, kamera | własny HTML (`kontrakt-html.md`) |
 | seria z danymi (np. 20 cytatów) | Remotion (`remotion-best-practices`) |
 
@@ -19,7 +19,7 @@ Nie to: tekst tylko jako napisy do lektora → `napisy`; logo → `logo-intro.md
 - **Hasło (8 s):** 0–1 pierwsze słowo już w ruchu; 1–6 reszta frazy, akcent na słowie kluczowym; 6–8 zatrzymanie (czytanie).
 - **Manifest / lyric (30–60 s):** fraza = scena; 2–4 słowa naraz; słowa kluczowe większe i w kolorze akcentu;
   co 3–4 frazy zmiana układu (rozmiar, kierunek, tło), żeby rytm nie usypiał.
-- Czasy słów: lektor `film.py lektor` → `*.slowa.json`; piosenka → `montaz.py transkrypcja` (popraw tekst ręcznie).
+- Czasy słów: lektor `jarvo skrypt film lektor` → `*.slowa.json`; piosenka → `jarvo skrypt montaz transkrypcja` (popraw tekst ręcznie).
 
 ## Rzemiosło
 - Najpierw statyka: interlinia 1,1–1,2 dla tytułów, zwężone światło (−1 do −3%), jeden krój (maks. dwa).
@@ -45,4 +45,4 @@ Format, długość, tło (jednolite / ruch / wideo):
 - Pasek klatek na wejściu: kierunek zgodny z czytaniem; tekst = karta 1:1 (wielkość liter, interpunkcja).
 
 ## Inspiracje
-`@@PY@@ "$HERMES_HOME/scripts/"inspiracje.py typografia --ile 3` (albo `--szukaj lyric`).
+`jarvo skrypt inspiracje typografia --ile 3` (albo `--szukaj lyric`).

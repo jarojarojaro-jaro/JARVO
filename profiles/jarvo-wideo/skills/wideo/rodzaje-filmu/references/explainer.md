@@ -13,9 +13,9 @@ Nie to: sprzedaż produktu z UI → `promo-produktu.md`; sam wykres → `dane.md
 ## Silnik
 | Styl | Silnik |
 |---|---|
-| fragment lektora w jednej z 8 gramatyk (wykresy, tablica, 3Blue1Brown, kolaż Vox, prezentacja, historyjka z postacią, typografia kinetyczna, Kurzgesagt): klip z jednego spec, cue na słowach lektora | `gramatyki-explainera` (`gramatyka.py`) |
+| fragment lektora w jednej z 8 gramatyk (wykresy, tablica, 3Blue1Brown, kolaż Vox, prezentacja, historyjka z postacią, typografia kinetyczna, Kurzgesagt): klip z jednego spec, cue na słowach lektora | `gramatyki-explainera` (`jarvo skrypt gramatyka`) |
 | diagramy, ikony, schematy, „studio motion design” | własny HTML Canvas/SVG (`kontrakt-html.md`) albo HyperFrames (`hyperframes/references/types/explainer.md`) |
-| rysowany ręką pod lektora (tablica, zeszyt, flipchart, blueprint, szkic, neon i 15 innych stylów, rolka 9:16) / ilustracja rysująca się sama bez ręki i lektora (doodle, timelapse) | `film-rysowany` (`rysowany.py`, silnikjava; lint i audyt silnika) / `anidoodle` |
+| rysowany ręką pod lektora (tablica, zeszyt, flipchart, blueprint, szkic, neon i 15 innych stylów, rolka 9:16) / ilustracja rysująca się sama bez ręki i lektora (doodle, timelapse) | `film-rysowany` (`jarvo skrypt rysowany`, silnikjava; lint i audyt silnika) / `anidoodle` |
 | matematyka, algorytm, fizyka | `manim-video` (silnik ManimGX, dodatek `manim`: `film-z-kodu/references/manimgx.md`) |
 | liczby i wykresy w centrum | `dane.md` (+ ten plik dla narracji) |
 | kinowy, markowy („premium”) | `lemo-opuscar` |
@@ -31,14 +31,14 @@ Nie to: sprzedaż produktu z UI → `promo-produktu.md`; sam wykres → `dane.md
 | 45–55 | 24–28 | **Przykład z życia** albo zaskakujący wniosek |
 | 55–60 | 28–30 | **Puenta:** koniec odwraca początek (wraca do sytuacji z haka i pokazuje ją inaczej), nie streszcza; CTA tylko, gdy karta go chce |
 
-Tekst lektora według zasad narracji (`scenariusz/references/narracja.md`: start w sytuacji, jedna linia opowieści, liczba w skali, którą czuć, koniec odwraca początek); `film.py narracja --sprawdz` łapie to, co widać ze słów.
+Tekst lektora według zasad narracji (`scenariusz/references/narracja.md`: start w sytuacji, jedna linia opowieści, liczba w skali, którą czuć, koniec odwraca początek); `jarvo skrypt film narracja --sprawdz` łapie to, co widać ze słów.
 
 ## Rzemiosło
 - Symuluj zamiast rysować: błądzenie losowe to prawdziwe błądzenie (z ziarnem), orbita liczona z prawa, nie klatki z ręki.
 - Liczby prawdziwe, ze źródłem i uczciwą niepewnością (zakres zamiast jednej liczby, gdy szacunki się różnią).
 - Bohater albo obiekt prowadzi przez cały film (foton, kropla, paczka danych); ma osobowość (mimika, reakcje).
 - Zwroty akcji i callbacki: coś z haka wraca w puencie; drobne gagi (onomatopeje) trzymają uwagę.
-- Lektor najpierw: `narracja.txt` (zdanie w linii, akapit = ujęcie) → `film.py narracja` → `lektor.wav` z pauzami
+- Lektor najpierw: `narracja.txt` (zdanie w linii, akapit = ujęcie) → `jarvo skrypt film narracja` → `lektor.wav` z pauzami
   z akapitów i `os_czasu.json`; animacja bierze chwile po nazwie (`kontrakt-html.md`, „Film z lektorem”), więc nowe
   nagranie lektora jej nie psuje. `fakty.json` w `src/`: trudne nazwy lektor czyta ze słowniczka briefu (`wymowa`).
 - Na ekranie ≤ 6 słów naraz (reszta w napisach). Jedna analogia na film (z briefu, nie dalej niż jej `psuje_sie`),
@@ -63,8 +63,8 @@ Format, długość, CTA:                 Dźwięk (muzyka, efekty):
 
 ## Kontrola
 - Arkusz 1 klatka na scenę: czy każda scena ma jedną czytelną ideę; paski klatek na przejściach.
-- Liczby lektora i ekranu kontra `fakty.json` (`film.py narracja`, `pomiar`): ostrzeżenie wyjaśniasz w RAPORT; napisy = lektor.
+- Liczby lektora i ekranu kontra `fakty.json` (`jarvo skrypt film narracja`, `pomiar`): ostrzeżenie wyjaśniasz w RAPORT; napisy = lektor.
 - Test „wyciszony telefon”: bez dźwięku film nadal da się zrozumieć z obrazu i napisów.
 
 ## Inspiracje
-`@@PY@@ "$HERMES_HOME/scripts/"inspiracje.py explainer --ile 3` (albo `--szukaj whiteboard`, `--tag threejs`).
+`jarvo skrypt inspiracje explainer --ile 3` (albo `--szukaj whiteboard`, `--tag threejs`).

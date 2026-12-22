@@ -5,7 +5,7 @@ bez cięć, w którym kropka przechodzi z kształtu w kształt. Widz poznaje sty
 Wzór: okładka `$MGSTYLES/videos/01-flat-vector.jpg`, kod `$MGSTYLES/demos/01-flat-vector/` (MIT), ocena jury 7,64;
 1920×1080, 30 kl./s, 10 s (300 klatek), jedno SVG i jeden skrypt, bez bibliotek; ok. 0,2 s na klatkę na CPU:
 ```
-@@PY@@ "$HERMES_HOME/scripts/html_wideo.py" klatki "@@TOOLS_DIR@@/mg-styles-15/demos/01-flat-vector/index.html" --preset mg \
+jarvo skrypt html_wideo klatki "@@TOOLS_DIR@@/mg-styles-15/demos/01-flat-vector/index.html" --preset mg \
   --czasy 0.5,1.4,3,3.5,5.1,6,8.5,9.5 --arkusz out/wideo/wzor-01-flat-vector.jpg
 ```
 
@@ -71,7 +71,7 @@ Wzór: okładka `$MGSTYLES/videos/01-flat-vector.jpg`, kod `$MGSTYLES/demos/01-f
 
 ## Dźwięk
 - Pop / future bass 120 BPM: motyw 4 nut marimby (we wzorze F5–A5–C6–A5) na dzwonek telefonu i na drop, stopa 808;
-  podkład z `projekt.py dzwieki --muzyka` (np. „Pozytywnie”, „Reklama”), bity z `rytm.py`.
+  podkład z `jarvo skrypt projekt dzwieki --muzyka` (np. „Pozytywnie”, „Reklama”), bity z `jarvo skrypt rytm`.
 - Każde wejście ma dźwięk: `pop` na budynki (`pitch` 0,9 → 1,3), `boing` na odbicie, `whoosh` 0,15 s przed przelotem
   przez okno, `klawiatura` i `powiadomienie` z biblioteki przy biurku, `sparkle` na logo.
 - Drop: 0,25 s ciszy, potem akcent na każdą ćwiartkę (`click` + `pop`). Całość −14 LUFS.
@@ -85,11 +85,11 @@ Wzór: okładka `$MGSTYLES/videos/01-flat-vector.jpg`, kod `$MGSTYLES/demos/01-f
 - Przelot przez okno w skali liniowej: najpierw stoi, potem skacze. Zoom tylko w skali log.
 
 ## Kontrola
-- `@@PY@@ "$HERMES_HOME/scripts/html_wideo.py" klatki out/wideo/src/index.html --preset jarvo
+- `jarvo skrypt html_wideo klatki out/wideo/src/index.html --preset jarvo
   --czasy 0.5,0.8,2,4,11.9,12,16.5,19.5 --arkusz out/wideo/arkusz.jpg`: w każdej klatce jeden bohater; w kodzie
   strony zero `Gradient`, `filter` i `blur`.
-- `krytyka.py pasek out/wideo/film.mp4 --t 0.5 --klatek 12`: ściśnięcie w 1–2 klatkach kontaktu, kształt wraca
+- `jarvo skrypt krytyka pasek out/wideo/film.mp4 --t 0.5 --klatek 12`: ściśnięcie w 1–2 klatkach kontaktu, kształt wraca
   bez drgania; to samo przy przelocie przez okno (płynny zoom, bez skoku).
 - `… pomiar out/wideo/src/index.html --preset jarvo --dlugosc 20 --platforma tiktok` bez błędów (9:16), hasło ≥ 5%
   wysokości; `… wideo … --preset jarvo --dlugosc 20 --fps 30 -o out/wideo/film.mp4` (ok. 0,2 s na klatkę).
-- Ostatni kadr: logo i hasło stoją ≥ 0,8 s; `krytyka.py telefon out/wideo/film.mp4` czytelny na 360 px.
+- Ostatni kadr: logo i hasło stoją ≥ 0,8 s; `jarvo skrypt krytyka telefon out/wideo/film.mp4` czytelny na 360 px.

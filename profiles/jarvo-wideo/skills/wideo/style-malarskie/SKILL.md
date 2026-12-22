@@ -27,7 +27,7 @@ Obraz malowany pociągnięcie po pociągnięciu (pędzel, kredki, pastele, węgi
 tusz, piksel 8-bit, Hopper, Ghibli, Haring i inne. Kadr maluje kod: płaski podkład, renderer stylu (pociągnięcia,
 kropki, kamienie mozaiki, raster), rekwizyty osobno, postać przez ten sam materiał i małe pętle motywów epoki, więc
 obraz cały czas żyje. Silnik i 35 scen-wzorów to huashu-art-motion (MIT, 花叔) pod polską nakładką
-(`/_lib/jarvo/huashu_pl.js`: kroje z ą–ż), a strona, render i kontrola są nasze (`malarz.py`, `html_wideo.py`).
+(`/_lib/jarvo/huashu_pl.js`: kroje z ą–ż), a strona, render i kontrola są nasze (`jarvo skrypt malarz`, `jarvo skrypt html_wideo`).
 
 ## Kiedy
 - Film albo ujęcie w stylu epoki lub malarza: spot marki kultury, luksusu, rzemiosła, historia firmy „od jaskini
@@ -44,33 +44,33 @@ obraz cały czas żyje. Silnik i 35 scen-wzorów to huashu-art-motion (MIT, 花�
 - Kopia cudzego obrazu, postaci albo logo (Marvel, Ghibli, plakat z prawami): bierzesz gramatykę formy, nie dzieło.
 
 ## Przebieg (wszystko samo, bez zatwierdzania po drodze)
-1. **Silnik raz:** `@@PY@@ "$HERMES_HOME/scripts/narzedzia.py" instaluj huashu`.
+1. **Silnik raz:** `jarvo skrypt narzedzia instaluj huashu`.
 2. **Styl:** `references/wybor.md` (tabela 35 stylów i zasady wyboru), obraz wszystkich naraz:
-   `malarz.py galeria -o out/wideo/galeria-stylow.jpg`. Czytasz tylko kartę wybranego stylu
+   `jarvo skrypt malarz galeria -o out/wideo/galeria-stylow.jpg`. Czytasz tylko kartę wybranego stylu
    (`references/style/<id>.md`) i raz `references/metoda.md` (mechanizm, pięć warstw, renderery, pułapki).
-3. **Wzór:** `malarz.py wzor <id> --arkusz out/wideo/wzor-<id>.jpg` (stopklatki sceny-wzoru: dziewczyna, kot
+3. **Wzór:** `jarvo skrypt malarz wzor <id> --arkusz out/wideo/wzor-<id>.jpg` (stopklatki sceny-wzoru: dziewczyna, kot
   i stół z ich filmu). Bierzesz technikę, nie scenę.
-4. **Szkielet:** `malarz.py nowy out/wideo/src/film --styl <id>[,<id>…]` → `index.html` (kontrakt jarvo), `eras.js`
+4. **Szkielet:** `jarvo skrypt malarz nowy out/wideo/src/film --styl <id>[,<id>…]` → `index.html` (kontrakt jarvo), `eras.js`
   (odcinki, ósemki przy BPM, przejście-podpis), `sceny/<id>.js` (kopia sceny-wzoru do przerobienia).
 5. **Najpierw jedna klatka:** przerabiasz scenę na swój temat (szkielet sceny, przedmioty, postać, kolory marki),
-  stopklatki `html_wideo.py klatki out/wideo/src/film/index.html --preset jarvo --czasy … --arkusz …` obok wzoru
+  stopklatki `jarvo skrypt html_wideo klatki out/wideo/src/film/index.html --preset jarvo --czasy … --arkusz …` obok wzoru
   (vision): czy styl rozpoznajesz od razu, czy postać przeszła przez materiał stylu, polskie znaki.
 6. **Ruch:** ruch główny i 2–4 pętle motywów w oknie postoju, bez migotania (karta: „Co się rusza”);
-  `krytyka.py determinizm out/wideo/src/film/index.html --czasy 1.3,4.2 --preset jarvo`.
-7. **Pomiar i film:** `html_wideo.py pomiar … --preset jarvo --dlugosc <s>` (błędy JS, kroje zastępcze, martwe
-  odcinki), potem `html_wideo.py wideo … --dlugosc <s> -o out/wideo/<film>.mp4`. Do filmu idzie przez projekt
+  `jarvo skrypt krytyka determinizm out/wideo/src/film/index.html --czasy 1.3,4.2 --preset jarvo`.
+7. **Pomiar i film:** `jarvo skrypt html_wideo pomiar … --preset jarvo --dlugosc <s>` (błędy JS, kroje zastępcze, martwe
+  odcinki), potem `jarvo skrypt html_wideo wideo … --dlugosc <s> -o out/wideo/<film>.mp4`. Do filmu idzie przez projekt
   edytora (`film-z-kodu/references/projekt-edytora.md`) z muzyką na siatce bitów (`rytm.md`); przed oddaniem
   `kontrola-wideo`.
 
 ## Pion 9:16
 Silnik, 35 scen i przejścia mają kadr 1920×1080 na sztywno (stałe `W, H`). Film pionowy robisz z poziomego w
-projekcie edytora: `projekt.py kadr <film> <id> --wypelnij --fx 0.5` (wycinek środka: główny przedmiot i postać
+projekcie edytora: `jarvo skrypt projekt kadr <film> <id> --wypelnij --fx 0.5` (wycinek środka: główny przedmiot i postać
 w pasie x 656–1264) albo `--rozmyte` (cały obraz, rozmyte tło nad i pod). Scenę pod pion komponujesz od razu tak,
 żeby to, co ważne, stało w środkowym pasie.
 
 ## Zasady, które łamią się najczęściej
 - **Postać przechodzi przez materiał stylu** (pociągnięcia, ziarno, papier przez `multiply`, raster), inaczej
-  wygląda jak naklejka. Ludzie z klatek AI w stylu filmu (`postacie.md`, `malarz.py potnij` / `wytnij`).
+  wygląda jak naklejka. Ludzie z klatek AI w stylu filmu (`postacie.md`, `jarvo skrypt malarz potnij` / `wytnij`).
 - **Obraz żyje, ale nie migocze:** pociągnięcia stoją, zmienia się pole kierunków; „wrzenie” tylko linii rysunku.
 - **Deterministycznie:** każdy los z ziarnem; ta sama chwila dwa razy = te same piksele.
 - **Przejście-podpis z materiału nowego stylu**, 0,4–0,5 s gdy złożone; uderzenie kamery na obu warstwach

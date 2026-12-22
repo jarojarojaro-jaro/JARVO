@@ -38,9 +38,9 @@ limit na kartę pilnuje strażnik wtyczki (3 klipy, 12 obrazów): ponad niego zg
    dłuższe sceny składaj z 2 ujęć albo `"ruch": "zoom"` na samym obrazie (darmowe).
 3. **Spójność serii:** ten sam opis stylu i palety w każdym prompcie (`out/wideo/src/STYL-AI.md`), ta sama proporcja,
    referencja z poprzedniej sceny, jeśli model ją przyjmuje.
-4. **Kontrola** (`dobor-ujec`): `kadry.py arkusz` → vision: deformacje (dłonie, twarze, fizyka), migotanie, tekst-krzaki.
+4. **Kontrola** (`dobor-ujec`): `jarvo skrypt kadry arkusz` → vision: deformacje (dłonie, twarze, fizyka), migotanie, tekst-krzaki.
    Wadliwe odrzucasz; nie „ratujesz” napisem.
-5. **Do planu:** `"ujecie": {"plik": "out/wideo/src/ai-<scena>.mp4"}` (film.py dopasuje kadr i długość, pętli nie ukryje:
+5. **Do planu:** `"ujecie": {"plik": "out/wideo/src/ai-<scena>.mp4"}` (jarvo skrypt film dopasuje kadr i długość, pętli nie ukryje:
    klip krótszy niż scena = skróć scenę albo dodaj drugie ujęcie).
 6. **Rejestr** `out/wideo/src/generacje.jsonl`: scena, narzędzie, model, prompt, koszt/liczba, wynik (użyte/odrzucone).
    W RAPORT: które sceny są z AI (część platform wymaga oznaczenia treści AI).

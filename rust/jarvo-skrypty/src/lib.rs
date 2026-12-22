@@ -140,8 +140,17 @@ pub fn uruchom(argv: &[String]) -> i32 {
             for nazwa in NAZWY {
                 println!("  {nazwa}");
             }
+            for nazwa in jarvo_wideo::NAZWY {
+                println!("  {nazwa}");
+            }
             0
         }
-        _ => wykonaj(nazwa, reszta),
+        _ => {
+            if let Some(kod) = jarvo_wideo::uruchom(nazwa, reszta) {
+                kod
+            } else {
+                wykonaj(nazwa, reszta)
+            }
+        }
     }
 }

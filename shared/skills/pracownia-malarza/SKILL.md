@@ -41,16 +41,16 @@ metadata:
 ## Przebieg
 ```bash
 N="@@REPO_DIR@@/profiles/jarvo-wideo/scripts"
-@@PY@@ "$N/narzedzia.py" instaluj silnikjava                                     # raz
-@@PY@@ "$N/narzedzia.py" uruchom silnikjava -- node {MALARZ}/maluj.mjs zdjecie.jpg --styl olej --out out/malarz/kot \
+jarvo skrypt narzedzia instaluj silnikjava                                     # raz
+jarvo skrypt narzedzia uruchom silnikjava -- node {MALARZ}/maluj.mjs zdjecie.jpg --styl olej --out out/malarz/kot \
   [--skup 0.5,0.3,0.15,0.18,3] [--tytul "Kot"] [--autor "…"]
-@@PY@@ "$N/narzedzia.py" uruchom silnikjava -- node {MALARZ}/maluj.mjs {MALARZ}/motywy/tatry.js --styl akwarela --out out/malarz/tatry
-@@PY@@ "$N/narzedzia.py" uruchom silnikjava -- node {MALARZ}/przeglad.mjs zdjecie.jpg --style olej,akwarela,tusz --watki 2 --out out/malarz/przeglad
-@@PY@@ "$N/narzedzia.py" uruchom silnikjava -- node {MALARZ}/odtworz.mjs out/malarz/kot/obraz.json --skala 3 --okno 0.3,0.25,0.3,0.3
-@@PY@@ "$N/pracownia.py" klatki out/malarz/kot/obraz.json [--czasy 2,8,20,33] --arkusz out/malarz/kot/pracownia.jpg
-@@PY@@ "$N/pracownia.py" film out/malarz/kot/obraz.json -o out/wideo/kot.mp4 [--czas 30] [--koniec 3.5] \
+jarvo skrypt narzedzia uruchom silnikjava -- node {MALARZ}/maluj.mjs {MALARZ}/motywy/tatry.js --styl akwarela --out out/malarz/tatry
+jarvo skrypt narzedzia uruchom silnikjava -- node {MALARZ}/przeglad.mjs zdjecie.jpg --style olej,akwarela,tusz --watki 2 --out out/malarz/przeglad
+jarvo skrypt narzedzia uruchom silnikjava -- node {MALARZ}/odtworz.mjs out/malarz/kot/obraz.json --skala 3 --okno 0.3,0.25,0.3,0.3
+jarvo skrypt pracownia klatki out/malarz/kot/obraz.json [--czasy 2,8,20,33] --arkusz out/malarz/kot/pracownia.jpg
+jarvo skrypt pracownia film out/malarz/kot/obraz.json -o out/wideo/kot.mp4 [--czas 30] [--koniec 3.5] \
   [--uklad pion|poziom] [--dzwiek] [--arkusz qa.jpg] [-- --muzyka m.wav]
-@@PY@@ "$N/narzedzia.py" uruchom silnikjava -- node {MALARZ}/strona.mjs out/malarz/kot/obraz.json [--sam]   # na żywo; --sam = szkicownik
+jarvo skrypt narzedzia uruchom silnikjava -- node {MALARZ}/strona.mjs out/malarz/kot/obraz.json [--sam]   # na żywo; --sam = szkicownik
 ```
 1. Przy portrecie podaj twarz `--skup x,y,rx,ry,waga` w ułamkach kadru, bo zły wynik zwykle naprawia `--skup`, nie więcej pociągnięć.
 2. Cudze dzieła tylko z domeny publicznej.
@@ -59,13 +59,13 @@ N="@@REPO_DIR@@/profiles/jarvo-wideo/scripts"
 5. Kolor oceniasz na środkowym panelu `porownanie.png` (bez światła), detal przez `odtworz.mjs`.
 6. Najpierw `klatki` (nakładanie, tytuł), potem `film`, który składa projekt `<film>.edycja.json` (szelest `--dzwiek` jako efekty).
 7. Kadr pion 1080×1920, a praca szersza niż 1,2:1 sama idzie w poziomie; czas to `--czas` + `--koniec` + 0,9 s.
-8. Kontrola filmu: `kontrola-wideo` z `qa_wideo.py --z-kodu`.
+8. Kontrola filmu: `kontrola-wideo` z `jarvo skrypt qa_wideo --z-kodu`.
 9. Szkicownik (`--sam`) wysyłasz właścicielowi tylko na prośbę.
 
 ## Pułapki
 - `kopia` trwa najdłużej, `olej` 2 do 3 min, `etiuda` ok. 1 min, a film to kilka minut renderu.
 - RMSE to nie jakość, patrz na obraz.
-- `film.mjs` autora u nas nie istnieje, film robi `pracownia.py`.
+- `film.mjs` autora u nas nie istnieje, film robi `jarvo skrypt pracownia`.
 - Pełny opis malarza: `@@TOOLS_DIR@@/silnikjava/.claude/skills/malarz/SKILL.md`.
 
 ## Wynik

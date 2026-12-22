@@ -6,7 +6,7 @@ ramki zaciskających się na celu i po liniach skanu.
 Wzór: okładka `$MGSTYLES/videos/22-hud.jpg`, kod `$MGSTYLES/demos/22-hud/` (MIT), ocena jury 7,93; 1920×1080,
 30 kl./s, 10 s. Klatki wzoru (6,4 s = namierzenie, kulminacja; Three.js z bloomem, ok. 1,5 s na klatkę na CPU):
 ```
-@@PY@@ "$HERMES_HOME/scripts/html_wideo.py" klatki "@@TOOLS_DIR@@/mg-styles-15/demos/22-hud/index.html" --preset mg \
+jarvo skrypt html_wideo klatki "@@TOOLS_DIR@@/mg-styles-15/demos/22-hud/index.html" --preset mg \
   --czasy 1.5,4,6.4,6.6,9 --arkusz out/wideo/wzor-22-hud.jpg
 ```
 
@@ -86,8 +86,8 @@ Wzór: okładka `$MGSTYLES/videos/22-hud.jpg`, kod `$MGSTYLES/demos/22-hud/` (MI
 - Kolor marki jako linia, ale tło zostaje prawie czarne; jasne tło zabija blask i linie skanu.
 
 ## Kontrola
-- `html_wideo.py klatki out/wideo/src/index.html --preset jarvo --czasy 6.2,6.23,6.27,6.3,6.33,6.37,6.4,6.43
+- `jarvo skrypt html_wideo klatki out/wideo/src/index.html --preset jarvo --czasy 6.2,6.23,6.27,6.3,6.33,6.37,6.4,6.43
   --arkusz out/wideo/zatrzask.jpg`: wlot, zatrzask 1,35/1,08/0,96/1,0 i jedna ostra klatka namierzenia.
 - Pasek klatek od startu liczby: losowe cyfry przez 4 klatki, w 5. prawdziwa wartość; kursor miga 2,5 Hz.
 - Arkusz 0.1, 1.5, 4, 6.4, 6.6, 9, 9.9: obraz otwiera się z linii i gaśnie do kropki, jeden bohater, alarm po fali.
-- `html_wideo.py pomiar out/wideo/src/index.html --preset jarvo --dlugosc 10`: kontrast; logo czytelne na 360 px.
+- `jarvo skrypt html_wideo pomiar out/wideo/src/index.html --preset jarvo --dlugosc 10`: kontrast; logo czytelne na 360 px.

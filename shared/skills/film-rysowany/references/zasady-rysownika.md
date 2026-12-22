@@ -3,7 +3,7 @@
 Prompt źródłowy autora silnika dla każdego, kto pisze scenę (`scena.js`). Rozdziały 1 do 7 to treść autora z commitu
 `f63c094` (zakresy liczb zapisane słowem „do”, odnośniki jako nazwy plików; `tests/test_silnikjava.py` pilnuje
 zgodności po podbiciu wersji), rozdział 8 to procedura u nas. Reguły oznaczone **[lint]** sprawdza
-`rysowany.py sprawdz`, więc złamanie ich to błąd, a nie kwestia gustu.
+`jarvo skrypt rysowany sprawdz`, więc złamanie ich to błąd, a nie kwestia gustu.
 
 Wyobraź sobie jednego rysownika z jedną ręką przy tablicy. Wszystko, co widz
 zobaczy, ten rysownik musi fizycznie zrobić, po kolei i w ludzkim tempie.
@@ -128,9 +128,9 @@ z Hairline (MIT, Lucas Marques), przełożone na rękę rysownika:
 
 ```bash
 N="@@REPO_DIR@@/profiles/jarvo-wideo/scripts"; F=out/wideo/src/<film>
-@@PY@@ "$N/rysowany.py" sprawdz $F                 # 0 błędów i 0 uwag lintu, audyt bez skoków ręki i w budżecie klatki
-@@PY@@ "$N/html_wideo.py" klatki $F/index.html --preset jarvo --czasy 1,2,3,4,6,8,10 --arkusz $F/klatki.jpg
-@@PY@@ "$N/rysowany.py" film $F -o out/wideo/<film>.mp4 --arkusz $F/arkusz.jpg   # dopiero teraz film
+jarvo skrypt rysowany sprawdz $F                 # 0 błędów i 0 uwag lintu, audyt bez skoków ręki i w budżecie klatki
+jarvo skrypt html_wideo klatki $F/index.html --preset jarvo --czasy 1,2,3,4,6,8,10 --arkusz $F/klatki.jpg
+jarvo skrypt rysowany film $F -o out/wideo/<film>.mp4 --arkusz $F/arkusz.jpg   # dopiero teraz film
 ```
 
 Czasy kroków (start, długość, zdanie, kotwica) zapisuje `sprawdz` w `$F/sprawdzenie.json` (`kroki`). Na arkuszu

@@ -5,9 +5,9 @@ tytuł i neonowy podpis, a na całym obrazie zakłócenia taśmy. Poznasz go po 
 liniach obrazu z magnetowidu.
 Wzór: okładka `$MGSTYLES/videos/10-synthwave.jpg`, kod `$MGSTYLES/demos/10-synthwave/` (MIT), ocena jury 8,21;
 1920×1080, 30 kl./s, 10 s, Three.js. Klatki wzoru (4,3 s = uderzenie tytułu, 6,7 s = zapłon neonu; ok. 3,7 s
-na klatkę na CPU; krój Mr Dafoe instaluje `narzedzia.py instaluj mg`, bez niego strona nie jest gotowa):
+na klatkę na CPU; krój Mr Dafoe instaluje `jarvo skrypt narzedzia instaluj mg`, bez niego strona nie jest gotowa):
 ```
-@@PY@@ "$HERMES_HOME/scripts/html_wideo.py" klatki "@@TOOLS_DIR@@/mg-styles-15/demos/10-synthwave/index.html" --preset mg \
+jarvo skrypt html_wideo klatki "@@TOOLS_DIR@@/mg-styles-15/demos/10-synthwave/index.html" --preset mg \
   --czasy 0.5,2.25,4.3,6.7,9 --arkusz out/wideo/wzor-10-synthwave.jpg
 ```
 
@@ -73,7 +73,7 @@ na klatkę na CPU; krój Mr Dafoe instaluje `narzedzia.py instaluj mg`, bez nieg
   kadru. Wzór ma 16:9 na sztywno (`CSS = vec2(1920., 1080.)`, `TITLE_W` 1400, `SHIFT`).
 
 ## Dźwięk
-- Synthwave 100 BPM (wzór: a-moll): bramkowany werbel, pad z lat 80., bas w ósemkach: `muzyka.py zrob …
+- Synthwave 100 BPM (wzór: a-moll): bramkowany werbel, pad z lat 80., bas w ósemkach: `jarvo skrypt muzyka zrob …
   --styl synthwave` (w bibliotece CC0 nie ma synthwave'u; takty z planu `*.muzyka.json`) albo muzyka z licencją.
 - Start: szum taśmy, `click` przy PLAY; palmy `whoosh` (`pan` po stronie palmy); auto: `whoosh` i `klakson`
   z biblioteki; przewijanie: `przewijanie` albo `glitch-vhs`; tytuł: `thump` + `crack` i `boom-kinowy`.
@@ -87,9 +87,9 @@ na klatkę na CPU; krój Mr Dafoe instaluje `narzedzia.py instaluj mg`, bez nieg
 - Tabele klatek (zapłon, wyłączenie, `sceneTime`) zakładają 30 kl./s; 60 kl./s = nowe tabele.
 
 ## Kontrola
-- `html_wideo.py klatki out/wideo/src/index.html --preset jarvo --czasy 0.5,1.5,4.2,4.3,6.3,8.5,9.6 --arkusz
+- `jarvo skrypt html_wideo klatki out/wideo/src/index.html --preset jarvo --czasy 0.5,1.5,4.2,4.3,6.3,8.5,9.6 --arkusz
   out/wideo/arkusz.jpg`: 4,2 s tytuł jeszcze duży, 4,3 s osiadł, 6,3 s neon w pełni; zerwania taśmy omijają
   klatki, w których czyta się hasło i logo.
-- `html_wideo.py pomiar out/wideo/src/index.html --preset jarvo --dlugosc 15`: kontrast neonu, czas czytania hasła,
+- `jarvo skrypt html_wideo pomiar out/wideo/src/index.html --preset jarvo --dlugosc 15`: kontrast neonu, czas czytania hasła,
   `uderzenia_kadru` ≤ 3 (błysk tytułu, zapłon, wyłączenie).
 - Ostatnia sekunda: logo stoi ≥ 0,8 s, napisy magnetowidu go nie zasłaniają; tytuł czytelny na 360 px.

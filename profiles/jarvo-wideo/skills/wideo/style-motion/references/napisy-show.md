@@ -4,7 +4,7 @@ Napisy jak z telewizyjnego programu rozrywkowego: grube, kolorowe słowa w kilku
 nad nagraniem klienta i komentują, co się dzieje, obok naklejki, wybuchy, iskry i krople potu. Poznasz go po białym
 i kolorowym obrysie, sprężystym „pyknięciu” liter i obrazie, który drży jak z ręki.
 Wzór: okładka `$MGSTYLES/videos/18-hanazi.jpg`, kod `$MGSTYLES/demos/18-hanazi/index.html` (MIT), ocena jury 7,64;
-1080×1920 (9:16), 30 kl./s, 10 s. Wzór nie rusza w `html_wideo.py`: jego zdjęcia nie mają podanego źródła i nie są
+1080×1920 (9:16), 30 kl./s, 10 s. Wzór nie rusza w `jarvo skrypt html_wideo`: jego zdjęcia nie mają podanego źródła i nie są
 instalowane. Oglądasz okładkę i kod (napisy wzoru są po chińsku; liczby i budowa warstw się przenoszą).
 
 ## Do czego
@@ -76,7 +76,7 @@ instalowane. Oglądasz okładkę i kod (napisy wzoru są po chińsku; liczby i b
 - 16:9: nowy układ (napisy w bocznych trzecich, nagranie w środku); wzór ma 1080×1920 na sztywno (`#stage`, `geom()`).
 
 ## Dźwięk
-- Skoczny podkład 120 BPM (pizzicato, tuba, dzwonki, klaskanie): `muzyka-pozytywna`, `dzingiel-pizzicato`; `rytm.py`.
+- Skoczny podkład 120 BPM (pizzicato, tuba, dzwonki, klaskanie): `muzyka-pozytywna`, `dzingiel-pizzicato`; `jarvo skrypt rytm`.
 - Litera `pop` z `sound.mjs` (`pitch` 0,9–1,3 kolejno), podskok `boing`, cięcie `scratch` albo `zgrzyt-plyty`
   z biblioteki, naklejka `click`, pieczątka `thump`, iskry `sparkle`, wycieranie `whoosh`, karta `migawka`.
 - Szok: przed nim `riser`, potem 0,2 s ciszy, na nim `crack`; miernik drga z `buzz`. Całość −14 LUFS.
@@ -88,9 +88,9 @@ instalowane. Oglądasz okładkę i kod (napisy wzoru są po chińsku; liczby i b
 - Teksty wzoru nie przekładają się słowo w słowo: piszesz od nowa („Serio?!”, „Cisza…”, „Petarda!”), 1–3 słowa.
 
 ## Kontrola
-- `html_wideo.py klatki out/wideo/src/index.html --preset jarvo --czasy 0.37,1.5,2.6,4.9,6,6.2,8.6,9.6 --arkusz
+- `jarvo skrypt html_wideo klatki out/wideo/src/index.html --preset jarvo --czasy 0.37,1.5,2.6,4.9,6,6.2,8.6,9.6 --arkusz
   out/wideo/arkusz.jpg`: 0,37 s szczyt pyknięcia 1. litery (5. klatka), 6,0 s biała klatka, 6,2 s „Szok!!”.
 - „Zażółć gęślą jaźń” każdym krojem na arkuszu, w powiększeniu: ogonki, kreska ł i kropka ż widoczne pod obrysem.
-- `html_wideo.py pomiar out/wideo/src/index.html --preset jarvo --dlugosc 10 --platforma tiktok`: tekst poza UI
+- `jarvo skrypt html_wideo pomiar out/wideo/src/index.html --preset jarvo --dlugosc 10 --platforma tiktok`: tekst poza UI
   platformy (dół i prawa kolumna), czasy czytania, `uderzenia_kadru` ≤ 3.
 - Ostatnia klatka: karta z logo stoi 0,8–1,2 s z kołysaniem napisów; na 360 px napisy czytelne, twarz widoczna.

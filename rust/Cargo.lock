@@ -416,6 +416,17 @@ checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 
 [[package]]
 name = "fancy-regex"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "998b056554fbe42e03ae0e152895cd1a7e1002aec800fdc6635d20270260c46f"
+dependencies = [
+ "bit-set",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
+name = "fancy-regex"
 version = "0.21.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f4c0c707940e9d2a4b631e00c38ca68e562893adadfb411ec81e4dad22e052f2"
@@ -1005,7 +1016,7 @@ dependencies = [
 name = "jarvo-fundament"
 version = "0.1.0"
 dependencies = [
- "fancy-regex",
+ "fancy-regex 0.21.0",
  "libc",
  "regex",
  "rusqlite",
@@ -1069,7 +1080,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "crc32fast",
- "fancy-regex",
+ "fancy-regex 0.21.0",
  "flate2",
  "getrandom 0.2.17",
  "indexmap",
@@ -1121,7 +1132,7 @@ dependencies = [
  "bzip2 0.6.1",
  "caseless",
  "chrono",
- "fancy-regex",
+ "fancy-regex 0.21.0",
  "flate2",
  "jarvo-fundament",
  "libc",
@@ -1144,7 +1155,7 @@ dependencies = [
 name = "jarvo-logika-komputera"
 version = "0.1.0"
 dependencies = [
- "fancy-regex",
+ "fancy-regex 0.21.0",
  "jarvo-fundament",
  "jarvo-logika-instalacji",
  "libc",
@@ -1160,7 +1171,7 @@ name = "jarvo-logika-panelu"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "fancy-regex",
+ "fancy-regex 0.21.0",
  "getrandom 0.2.17",
  "jarvo-fundament",
  "libc",
@@ -1177,7 +1188,7 @@ dependencies = [
 name = "jarvo-logika-wiedzy"
 version = "0.1.0"
 dependencies = [
- "fancy-regex",
+ "fancy-regex 0.21.0",
  "jarvo-fundament",
  "jarvo-logika-instalacji",
  "libc",
@@ -1389,7 +1400,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "crc32fast",
- "fancy-regex",
+ "fancy-regex 0.21.0",
  "flate2",
  "futures-util",
  "getrandom 0.2.17",
@@ -1474,7 +1485,7 @@ name = "jarvo-skarbiec"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "fancy-regex",
+ "fancy-regex 0.21.0",
  "jarvo-fundament",
  "jarvo-logika-instalacji",
  "libc",
@@ -1491,7 +1502,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
- "fancy-regex",
+ "fancy-regex 0.16.2",
  "getrandom 0.2.17",
  "jarvo-argumenty",
  "jarvo-branding",
@@ -1502,6 +1513,7 @@ dependencies = [
  "jarvo-logika-komputera",
  "jarvo-logika-panelu",
  "jarvo-narzedzia",
+ "jarvo-wideo",
  "libc",
  "regex",
  "rusqlite",
@@ -1535,12 +1547,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "jarvo-wideo"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "fancy-regex 0.16.2",
+ "flate2",
+ "getrandom 0.2.17",
+ "indexmap",
+ "jarvo-argumenty",
+ "jarvo-fundament",
+ "jarvo-logika-instalacji",
+ "jarvo-narzedzia",
+ "libc",
+ "regex",
+ "serde_json",
+ "sha2",
+ "unicode-normalization",
+ "ureq",
+ "url",
+]
+
+[[package]]
 name = "jarvo-wiedza"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
- "fancy-regex",
+ "fancy-regex 0.21.0",
  "jarvo-build",
  "jarvo-fundament",
  "jarvo-logika-instalacji",
@@ -1578,7 +1613,7 @@ name = "jarvo-zgody"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "fancy-regex",
+ "fancy-regex 0.21.0",
  "jarvo-fundament",
  "jarvo-logika-instalacji",
  "jarvo-logika-komputera",

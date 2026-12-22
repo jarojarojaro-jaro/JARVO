@@ -10,7 +10,7 @@ members = [
     "jarvo-dodatki", "jarvo-flota", "jarvo-instalacja", "jarvo-install-fleet", "jarvo-kanal",
     "jarvo-komputer", "jarvo-komputer-polecenie", "jarvo-local-ai", "jarvo-nadzorca",
     "jarvo-odinstalowanie", "jarvo-os", "jarvo-sesje", "jarvo-siec", "jarvo-skarbiec",
-    "jarvo-skrypty", "jarvo-stan", "jarvo-telefon", "jarvo-wiedza-cli",
+    "jarvo-skrypty", "jarvo-stan", "jarvo-telefon", "jarvo-wideo", "jarvo-wiedza-cli",
 ]
 
 [workspace.package]
@@ -101,6 +101,9 @@ missing_debug_implementations = "warn"
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "warn"
+
+[profile.dev.package.jarvo-wideo]
+opt-level = 2
 
 [profile.release]
 codegen-units = 1

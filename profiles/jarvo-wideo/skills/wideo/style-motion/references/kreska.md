@@ -6,7 +6,7 @@ Wzór: okładka `$MGSTYLES/videos/05-cel-boil.jpg`, kod `$MGSTYLES/demos/05-cel-
 1920×1080, 24 kl./s, 10 s (240 klatek). Klatki wzoru (0,375 smear, 0,417 kopie, 6,5 i 6,542 klatki uderzenia;
 ok. 0,3 s na klatkę na 4 rdzeniach bez GPU; `$MGSTYLES` = `@@TOOLS_DIR@@/mg-styles-15`):
 ```
-@@PY@@ "$HERMES_HOME/scripts/html_wideo.py" klatki "@@TOOLS_DIR@@/mg-styles-15/demos/05-cel-boil/index.html" --preset mg \
+jarvo skrypt html_wideo klatki "@@TOOLS_DIR@@/mg-styles-15/demos/05-cel-boil/index.html" --preset mg \
   --czasy 0.375,0.417,1.5,4,6.5,6.542,9 --arkusz out/wideo/wzor-05-cel-boil.jpg
 ```
 
@@ -71,7 +71,7 @@ ok. 0,3 s na klatkę na 4 rdzeniach bez GPU; `$MGSTYLES` = `@@TOOLS_DIR@@/mg-sty
 
 ## Dźwięk
 - Swingujący jazz 120 BPM (bit co 0,5 s = 12 klatek): kontrabas pizzicato, ksylofon, miotełki, pianino;
-  akcent z `projekt.py dzwieki --kategoria dzingle` (pizzicato). Kodem: `muzyka.py zrob … --przepis variety`
+  akcent z `jarvo skrypt projekt dzwieki --kategoria dzingle` (pizzicato). Kodem: `jarvo skrypt muzyka zrob … --przepis variety`
   (pizzicato, najbliżej ścieżki wzoru) albo `--styl kreska` (lofi z pianinem, przepis mgaudio dla tego stylu).
 - Cue ok. 0,03 s przed klatką: potarcie `scratch` + `burner`, skok `whoosh`, lądowania `pop` i `boing`, iskry
   `sparkle`, kreska tytułu = nuta (`chime`, `pitch` 0,9 → 1,3), kartkowanie `kartka` (`--kategoria codzienne`).
@@ -81,16 +81,16 @@ ok. 0,3 s na klatkę na 4 rdzeniach bez GPU; `$MGSTYLES` = `@@TOOLS_DIR@@/mg-sty
 - Ziarno wrzenia = numer klatki (szum zamiast rysunku) albo ruch postaci z `t` zamiast `R.t` (filtr, nie animacja).
 - Prompt chce papieru 10–15%, kod przyciemnia o kilka procent: zostań przy kodzie (mocny papier brudzi kolory marki).
 - Błysk, klatki uderzenia i wstrząs to uderzenia całego kadru: najwyżej 3 na film (`pomiar`: `uderzenia_kadru`);
-  `qa_wideo.py` zgłosi klatkę uderzenia jako ducha: zamierzona, podaj jej chwilę w `--ciecia` i wpisz do RAPORT.
+  `jarvo skrypt qa_wideo` zgłosi klatkę uderzenia jako ducha: zamierzona, podaj jej chwilę w `--ciecia` i wpisz do RAPORT.
 - Układ wzoru na sztywno 1920×1080 (`STAGE`, `CLOSE`, `C0`): przenosisz funkcje, nie współrzędne. CPU: na dwójkach
   dwie klatki mają ten sam rysunek, więc gotową warstwę postaci trzymaj w `Map` po `R.id`.
 - Szkielety liter wzoru to tylko H, A, N, D, M, E (+ F, R, B, Y): polskie litery dorysowujesz sam.
 
 ## Kontrola
-- `@@PY@@ "$HERMES_HOME/scripts/html_wideo.py" klatki out/wideo/src/index.html --preset jarvo --fps 24
+- `jarvo skrypt html_wideo klatki out/wideo/src/index.html --preset jarvo --fps 24
   --czasy 0.5,0.542,9.5,9.542,14.5 --arkusz out/wideo/arkusz.jpg` (smear i kopie, dwie klatki uderzenia, koniec).
-- `krytyka.py pasek out/wideo/film.mp4 --t 9.5 --klatek 12`: na dwójkach pary klatek z tą samą pozą, kreska zmienia
+- `jarvo skrypt krytyka pasek out/wideo/film.mp4 --t 9.5 --klatek 12`: na dwójkach pary klatek z tą samą pozą, kreska zmienia
   się co rysunek; stojący przedmiot ma 4 różne rysunki, piąty = pierwszy.
 - `… pomiar out/wideo/src/index.html --preset jarvo --dlugosc 15` bez błędów, potem `… wideo out/wideo/src/index.html
   --preset jarvo --dlugosc 15 --fps 24 -o out/wideo/film.mp4` (360 klatek po ok. 0,3 s, przeglądarki równolegle: 1–2 min).
-- `krytyka.py telefon out/wideo/film.mp4`: kontur widać (9:16: piórko ≥ 6 px), ogonki są, koniec stoi ≥ 0,8 s.
+- `jarvo skrypt krytyka telefon out/wideo/film.mp4`: kontur widać (9:16: piórko ≥ 6 px), ogonki są, koniec stoi ≥ 0,8 s.

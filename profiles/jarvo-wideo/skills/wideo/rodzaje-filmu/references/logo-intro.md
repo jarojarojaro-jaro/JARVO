@@ -10,8 +10,8 @@ Nie to: cały opener z treścią → `motion-graphics.md`; reklama produktu → 
 ## Silnik
 | Materiał | Silnik |
 |---|---|
-| logo z obrazka (PNG/JPG) → SVG rysujące się, składające | `pixel2motion` (+ `html_wideo.py --preset pixel2motion`) |
-| logo jako SVG od klienta, belka, ikona, loader, na stronę i do filmu | `text-to-lottie` (player Skottie) + `html_wideo.py lottie` |
+| logo z obrazka (PNG/JPG) → SVG rysujące się, składające | `pixel2motion` (+ `jarvo skrypt html_wideo --preset pixel2motion`) |
+| logo jako SVG od klienta, belka, ikona, loader, na stronę i do filmu | `text-to-lottie` (player Skottie) + `jarvo skrypt html_wideo lottie` |
 | logo rysujące się ręką, szkic | `anidoodle` |
 | intro z tekstem i kształtami, szybko | HyperFrames |
 | belka w projekcie Remotion | `lower-thirds` |
@@ -44,4 +44,4 @@ Warianty: alfa / tło / Lottie / GIF, formaty:   Belka: imię, funkcja (dokładn
 - Belka na jasnym i ciemnym kadrze testowym; `lottie.json` przechodzi weryfikację w playerze (`?frame=N`).
 
 ## Inspiracje
-`@@PY@@ "$HERMES_HOME/scripts/"inspiracje.py logo-intro --ile 3`.
+`jarvo skrypt inspiracje logo-intro --ile 3`.

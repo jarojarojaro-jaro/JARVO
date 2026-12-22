@@ -28,17 +28,17 @@ właściciel poprawia na osi każde słowo i blok (pas „Typografia”).
 - Nie: film z lektorem i stockiem (tam karaoke z `napisy`), film z samego tekstu bez osoby (`rodzaje-filmu` → typografia).
 
 ## Kroki
-1. **Plan** (0 tokenów, reżyser z reguł): `@@PY@@ "$HERMES_HOME/scripts/typografia.py" plan <film> --motyw <styl>
+1. **Plan** (0 tokenów, reżyser z reguł): `jarvo skrypt typografia plan <film> --motyw <styl>
    [--akcent <kolor marki>] [--tempo spokojne|normalne|ostre]`; styl z tabeli „Styl filmu”, kamera ze stylu (sekcja
    „Kamera i głębia”; `--efekty` = 1–2 efekty wow, sekcja „Efekty wow”). Projekt powstaje sam z filmu, a zwykłe napisy znikają
    (zostają z `--zostaw-napisy`). Kolory dobiera sam z kadru (sekcja „Kolor”). **Gdy plan już jest, nie układam go
    od nowa:** mógł go poprawić właściciel. `--nowy` tylko na jego wyraźną prośbę; same kolory zmienia
-   `typografia.py paleta <film>` (układ i poprawki zostają).
-2. **Czytam** `typografia.py pokaz <film>`: każdy blok z czasem, układem i słowami `numer:[waga]tekst`. Numery i `id`
+   `jarvo skrypt typografia paleta <film>` (układ i poprawki zostają).
+2. **Czytam** `jarvo skrypt typografia pokaz <film>`: każdy blok z czasem, układem i słowami `numer:[waga]tekst`. Numery i `id`
    bloków czytam za każdym razem od nowa (cięcie w HQ robi nowe bloki, np. `b04b`).
-3. **Reżyseruję znaczeniem** (tabela niżej): `zmiany.json` → `typografia.py popraw <film> zmiany.json`. Poprawiam tylko
+3. **Reżyseruję znaczeniem** (tabela niżej): `zmiany.json` → `jarvo skrypt typografia popraw <film> zmiany.json`. Poprawiam tylko
    bloki, które tego potrzebują; poprawek właściciela nie cofam.
-4. **Sprawdzam miarą:** `typografia.py sprawdz <film> --arkusz` (kadr pionowy: `--strefa` platformy, domyślnie
+4. **Sprawdzam miarą:** `jarvo skrypt typografia sprawdz <film> --arkusz` (kadr pionowy: `--strefa` platformy, domyślnie
    TikTok). Mierzy tusz liter tym samym rendererem: napis poza kadrem, bloki na sobie, słowa stykające się literami,
    napis za osobą nieczytelny albo niczym niezasłonięty, a z kamerą blok wypchnięty z kadru ruchem kamery
    (`poza-kadrem-kamera`: słabsza siła, blok bliżej środka, większe `z` albo ruch `brak`) i słowo rozmyte głębią
@@ -49,13 +49,13 @@ właściciel poprawia na osi każde słowo i blok (pas „Typografia”).
    i linie, gdy tusz liter z obrysem stylu (ogonki, kreski nad Ż, Ś, Ć, pochylony krój, obrys, cień 3D) wszedłby
    w sąsiednie słowo. Najmniejszy odstęp to 12% mniejszego słowa. Starych planów nie poprawiam
    (bez tego pola rysują się jak dawniej); poprawiam je tylko na prośbę właściciela.
-5. **Oglądam:** `typografia.py arkusz <film> -o out/wideo/typografia.jpg` → `vision_analyze` (lista „Kontrola”).
-   Najwyżej dwie rundy poprawek. Gdy styl nie jest oczywisty albo właściciel pyta o inne: `typografia.py style <film>`
+5. **Oglądam:** `jarvo skrypt typografia arkusz <film> -o out/wideo/typografia.jpg` → `vision_analyze` (lista „Kontrola”).
+   Najwyżej dwie rundy poprawek. Gdy styl nie jest oczywisty albo właściciel pyta o inne: `jarvo skrypt typografia style <film>`
    (ten sam blok filmu w każdym stylu, linia MEDIA:) i polecam jeden albo dwa z powodem.
-6. **Render:** `@@PY@@ "$HERMES_HOME/scripts/projekt.py" render <film>` → linia MEDIA:, a w odpowiedzi jedno zdanie, że
+6. **Render:** `jarvo skrypt projekt render <film>` → linia MEDIA:, a w odpowiedzi jedno zdanie, że
    wszystko poprawi się w edytorze HQ (pas „Typografia”).
 
-Prośba z HQ o sylwetkę (blok ustawiony „za osobą”): `typografia.py sylwetki <film>` → arkusz tego miejsca → odpowiedź.
+Prośba z HQ o sylwetkę (blok ustawiony „za osobą”): `jarvo skrypt typografia sylwetki <film>` → arkusz tego miejsca → odpowiedź.
 Kod 1 = model maski niedostępny (RUNBOOK); wtedy napis jest widoczny w całości i mówię to wprost.
 
 ## Znaczenie → forma
@@ -136,7 +136,7 @@ Plan ma wirtualną kamerę: film, osoba i napisy jadą jednym ruchem, a napisy s
 (paralaksa) z rozmyciem jak w obiektywie. Osoba stoi na `z` = 1; blok przed nią bliżej (mocny 0,65, zwykły 0,75,
 spokojny 0,85), blok za osobą 1,3. `pokaz` wypisuje `z` i ruch każdego bloku („(styl)” = dobrany ze stylu).
 - **Styl kamery** dobiera `plan` z motywu (`--kamera auto`): `dynamiczna` dla `energia`, `komiks`, `ulica`, `show`,
-  `neon`, reszta `spokojna`. Zmiana na gotowym planie (układ i poprawki zostają): `typografia.py kamera <film>
+  `neon`, reszta `spokojna`. Zmiana na gotowym planie (układ i poprawki zostają): `jarvo skrypt typografia kamera <film>
   --styl spokojna|dynamiczna|brak|auto [--przyslona 0–1] [--ostrosc napis|osoba]`; `--bez` usuwa kamerę (film stoi).
   Wywiad, poradnik, spokojna opowieść: `spokojna`; energia, humor, sprzedaż: `dynamiczna`; właściciel nie chce ruchu,
   ujęcie z ekranu albo kadr ciasny na twarzy: `brak`.
@@ -160,7 +160,7 @@ i wychodzi przed nią, `kolejnosc` `za-przod`, albo odwrotnie, `przod-za`; warst
 - **Kiedy:** efekt to akcent filmu, nie styl: 1–2 na rolkę, na krótkiej frazie (do 18 znaków) z uderzeniem, z której
   widz ma zapamiętać jedną rzecz (nazwa, liczba, puenta). Pierścień na blok ≥ 1 s, przejście ≥ 1,1 s. Nie obok bloku
   za osobą, nie na liście ani zdaniu do przeczytania, nie gdy głowy nie ma w kadrze.
-- **Jak:** `typografia.py efekt <film> --blok ID --rodzaj pierscien|przejscie [--predkosc 5–180] [--nachylenie ±40]
+- **Jak:** `jarvo skrypt typografia efekt <film> --blok ID --rodzaj pierscien|przejscie [--predkosc 5–180] [--nachylenie ±40]
   [--kierunek lewo|prawo] [--kolejnosc za-przod|przod-za]` liczy miejsce z maski (koło na czole, średnica ~1,9
   szerokości głowy, w kadrze; szew przejścia w osi ciała na wysokości piersi, nad opisem platformy), ślad głowy
   (`sledz`, co 0,25 s) i sylwetki. `--rodzaj brak` zdejmuje efekt. `plan --efekty` wybiera bloki sam (najmocniejsza
@@ -209,7 +209,7 @@ Miarę (kadr, stykanie, za osobą, strefy) robi `sprawdz`; okiem oceniam to, cze
 
 ## Definition of Done
 - [ ] plan w projekcie (`typo`), poprawki właściciela z HQ nienaruszone, `popraw` bez ostrzeżeń albo z wyjaśnieniem,
-- [ ] `typografia.py sprawdz` bez błędów (uwagi poprawione albo uzasadnione), także z kamerą: żaden ruch nie wypycha
+- [ ] `jarvo skrypt typografia sprawdz` bez błędów (uwagi poprawione albo uzasadnione), także z kamerą: żaden ruch nie wypycha
       napisu z kadru, żadne słowo do przeczytania nie jest rozmyte w papkę,
 - [ ] efekty (gdy są): najwyżej 1–2 na rolkę, z miejscem i sylwetkami z `efekt`, w arkuszu tył chowa się za osobą,
       a przód jest czytelny,

@@ -2,8 +2,8 @@
 
 35 stylów z huashu-art-motion (MIT). Każdy ma kartę `style/<id>.md`: po czym go poznać (z liczbami i kolorami), jak
 go zbudować, co się rusza, przejście-podpis, wydajność, pułapki i kontrola. Czytasz tylko kartę wybranego stylu.
-Obraz wszystkich naraz: `malarz.py galeria -o out/wideo/galeria-stylow.jpg`; lista z wyszukiwaniem:
-`malarz.py style --szukaj luksus`.
+Obraz wszystkich naraz: `jarvo skrypt malarz galeria -o out/wideo/galeria-stylow.jpg`; lista z wyszukiwaniem:
+`jarvo skrypt malarz style --szukaj luksus`.
 
 | Styl (`id`) | Do czego (przykłady) |
 |---|---|
