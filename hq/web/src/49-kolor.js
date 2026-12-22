@@ -1,7 +1,7 @@
 // ------------------------------------------------------------------ edytor: kolor klipu (strona koloru)
 // Grade klipu (clip.color) to jeden słownik, ten sam co edytor.kolor_norm w Pythonie (testy w node:
 // tests/test_edytor_kolor.py): styl i cztery suwaki jak dotąd oraz pola toru koloru (ekspozycja, balans, koła CDL,
-// krzywe, odcienie, gęstość, vibrance, look z siłą, ochrona skóry, wykończenie). Eksport, kolor.py Wideografa
+// krzywe, odcienie, gęstość, vibrance, look z siłą, ochrona skóry, wykończenie). Eksport, kolor.rs Wideografa
 // i klatki strony koloru liczą go jednym torem na serwerze (tablica 3D lut3d i wykończenie). Podgląd przy
 // odtwarzaniu: filtr SVG (feComponentTransfer „table” + feColorMatrix, sRGB) na warstwie klipu; styl i suwaki
 // liczone tu dokładnie (przepis edytor.kolor_tabele), każdy inny grade przybliżony z jego tablicy (krzywe kanałów
@@ -21,7 +21,7 @@ const ED_KOLOR_SUWAKI = [["brightness", "Jasność", "Brightness"], ["contrast",
   ["saturation", "Nasycenie", "Saturation"], ["temperature", "Temperatura", "Temperature"]];
 const ED_KOLOR_X = [0, 0.25, 0.5, 0.75, 1];
 const ED_KOLOR_S = [0, -0.04, 0, 0.04, 0];          // krzywa S: cienie w dół, światła w górę
-// pola grade'u i zakresy: te same co KOLOR_* w edytor.py (test porównuje)
+// pola grade'u i zakresy: te same co KOLOR_* w edytor.rs (test porównuje)
 const ED_KOLOR_WEJSCIA = ["rec709", "hlg", "pq", "log"];
 const ED_KOLOR_LICZBY = { ekspozycja: [-3, 3, 0], odcien: [-100, 100, 0], pivot: [0.2, 0.8, 0.5], gestosc: [-100, 100, 0],
   vibrance: [-100, 100, 0], skora: [0, 1, 0.6] };
@@ -411,7 +411,7 @@ function KolorStrona({ P, c, path, mobile, tOs, media, meta, strips, saved, eksp
     }, 600);
     return () => { z = false; clearTimeout(a); };
   }, [kluczM, !!lista]);
-  // pomiar klipu przed i po grade (kolor.py, twarz i skóra): 1,5 s po ostatniej zmianie
+  // pomiar klipu przed i po grade (kolor.rs, twarz i skóra): 1,5 s po ostatniej zmianie
   const kluczP = JSON.stringify([klip(c), !mobile && poprzedni ? klip(poprzedni.c) : null]);
   useEffect(() => {
     if (!pomiarOn) return undefined;

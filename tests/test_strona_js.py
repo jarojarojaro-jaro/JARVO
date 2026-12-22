@@ -9,7 +9,7 @@ import subprocess
 
 import pytest
 
-from conftest import REPO, load_script
+from conftest import REPO
 
 MODUL = REPO / "profiles/jarvo-wideo/scripts/strona.js"
 UKLAD = {"url": "http://127.0.0.1:8765/", "strony": {"start": {

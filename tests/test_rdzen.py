@@ -6,7 +6,6 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
-import sys
 import threading
 import zipfile
 from functools import partial
@@ -16,7 +15,6 @@ from pathlib import Path
 import pytest
 
 import rdzen
-from conftest import REPO
 
 PLAT = rdzen.platforma()
 
@@ -216,13 +214,5 @@ def test_pakiet_instalatora_ma_komputer_a_nie_proby(tmp_path, monkeypatch):
         nazwy = set(tar.getnames())
     assert {f"jarvo/{modul.name}", f"jarvo/{komputer.name}", f"bin/{panel.name}"} <= nazwy
     assert "jarvo/jarvo-komputer-proby" not in nazwy
-
-
-def _start(app: Path, env: dict, tmp_path: Path) -> subprocess.CompletedProcess:
-    bez_cargo = {k: v for k, v in os.environ.items() if not k.startswith(("JARVO_", "CARGO", "RUSTUP"))}
-    bez_cargo.update(env, PATH=os.path.dirname(sys.executable), CARGO_HOME=str(tmp_path / "bez-cargo"),
-                     HOME=str(tmp_path / "dom"), USERPROFILE=str(tmp_path / "dom"))
-    return subprocess.run([sys.executable, "-I", "-X", "utf8", str(app / "jarvo" / "start.py"), "version"],
-                          env=bez_cargo, capture_output=True, text=True, encoding="utf-8", timeout=120)
 
 

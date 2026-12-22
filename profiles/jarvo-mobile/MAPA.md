@@ -24,7 +24,7 @@ Audyty mobilne firm, decyzje „natywna czy PWA”, prototypy Expo, bramkę jako
 ## Co mogę
 Mam terminal, przeglądarkę, skrypty w moim profilu i szablon aplikacji Expo JARVO.
 
-- Skrypty: `audyt_mobilny.py`, `decyzja.py`, `zgodnosc.py`, `aplikacja.py`, `paczki.py`, `bramka.py`, `wrogie.cjs`, `urzadzenie.py`, `ios_ci.py`, `zrzuty.cjs`, `kadry.cjs`, `ikony.cjs`, `pakiet.py`, `sklep_check.py`, `wydanie.py`, `odrzucenie.py`, `utrzymanie.py`, `ze_strony.py`.
+- Skrypty: `jarvo skrypt audyt_mobilny`, `jarvo skrypt decyzja`, `jarvo skrypt zgodnosc`, `jarvo skrypt aplikacja`, `jarvo skrypt paczki`, `jarvo skrypt bramka`, `wrogie.cjs`, `jarvo skrypt urzadzenie`, `jarvo skrypt ios_ci`, `zrzuty.cjs`, `kadry.cjs`, `ikony.cjs`, `jarvo skrypt pakiet`, `jarvo skrypt sklep_check`, `jarvo skrypt wydanie`, `jarvo skrypt odrzucenie`, `jarvo skrypt utrzymanie`, `jarvo skrypt ze_strony`.
 - Skille: `audyt-mobilny`, `natywna-czy-pwa`, `nowa-aplikacja`, `podglad-aplikacji`, `bramka-aplikacji`, `pakiet-do-sklepow`, `wydanie`, `odrzucenie`, `aplikacja-ze-strony`, `utrzymanie-aplikacji`.
 - Bez własnych serwerów MCP.
 
@@ -60,5 +60,5 @@ Uczę się z poprawek @@WLASCICIEL_D@@ (orzeczenia), odrzuceń sklepów i księg
 - Rubryka jakości: `quality/rubric.md` profilu; scenariusze: `evals/jarvo-mobile/`.
 
 ## Słownik
-- „Profil zgodności”: wymagania sklepów dla danej aplikacji ustalone przed pierwszym ekranem (`zgodnosc.py`).
+- „Profil zgodności”: wymagania sklepów dla danej aplikacji ustalone przed pierwszym ekranem (`jarvo skrypt zgodnosc`).
 - „Expo Go”: aplikacja do podglądu prototypu na telefonie bez sklepu.

@@ -11,7 +11,7 @@ import subprocess
 
 import pytest
 
-from conftest import REPO, load_script
+from conftest import REPO
 
 JS = (REPO / "hq" / "web" / "src" / "45-edytor.js").read_text(encoding="utf-8")
 
@@ -90,29 +90,5 @@ def test_os_magnetyczna_przegladarka_tak_samo():
 
 
 # dźwięk przypięty do obrazu (linked): głos przez cały film i efekt 12–16 s (w klipie b) idą kawałkami za materiałem
-P0L = {**P0, "audio": [*P0["audio"], {"id": "glos", "start": 0, "in": 0, "out": 30, "linked": True, "volume": 0.8},
-                       {"id": "fx", "start": 12, "in": 0, "out": 4, "linked": True}]}
-PRZYPIETE = {
-    "usun_srodek": {"glos": (0, 0, 10), "glos-1": (10, 20, 30)},                       # efekt znika z ujęciem
-    "przytnij_koniec": {"glos": (0, 0, 6), "glos-1": (6, 10, 30), "fx": (8, 0, 4)},
-    "przytnij_poczatek": {"glos": (0, 0, 10), "glos-1": (10, 13, 30), "fx": (10, 1, 4)},
-    "wstaw": {"glos": (0, 0, 10), "glos-1": (15, 10, 30), "fx": (17, 0, 4)},
-    "tempo": {"glos": (0, 0, 20), "glos-1": (15, 20, 30), "fx": (11, 0, 4)},           # tempo klipu nie zmienia dźwięku
-    "przestaw": {"glos": (0, 20, 30), "glos-1": (10, 0, 20), "fx": (22, 0, 4)},
-    "podziel": {"glos": (0, 0, 30), "fx": (12, 0, 4)},                                 # podział niczego nie tnie
-    "duplikuj": {"glos": (0, 0, 20), "glos-1": (20, 10, 30), "fx": (12, 0, 4), "fx-1": (22, 0, 4)},
-}
-DUPLIKAT = [klip("a", 0, 10), klip("b", 10, 20), klip("bd", 10, 20), klip("c", 20, 30)]
-
-
-def sprawdz_przypiete(wynik, oczekiwane):
-    linked = {m["id"]: (m["start"], m["in"], m["out"]) for m in wynik["audio"] if m.get("linked")}
-    assert linked == oczekiwane
-    assert all(m.get("volume") == 0.8 for m in wynik["audio"] if str(m["id"]).startswith("glos"))   # reszta pól zostaje
-    assert [m["id"] for m in wynik["audio"] if not m.get("linked")] == ["m", "tlo"]
-
-
-def przypadek_przypiete(nazwa):
-    return {**P0L, "clips": DUPLIKAT} if nazwa == "duplikuj" else {**P0L, "clips": PRZYPADKI[nazwa][0]["clips"]}
 
 

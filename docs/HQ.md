@@ -66,9 +66,9 @@ przeglądarka (Tailscale) ── :9119 dashboard Hermesa (logowanie hasłem)
         └─ GET  /api/plugins/jarvo-hq/diag/profil?sekundy=10  gdzie panel spędza czas CPU (profil.py: stosy
                                                    wątków ważone czasem CPU wątku, bez py-spy i ptrace)
 backend pluginu (plugin_api.py, w procesie dashboardu)
-   ├─ ochrona.py: każda trasa zapisu (POST) obu wtyczek tylko z panelu (ochrona CSRF, sekcja 3)
-   ├─ hq_core.py: odczyt kanban.db i state.db profili w trybie tylko do odczytu, wyliczenie stanu
-   ├─ silnik.py: wątek tła z własną pętlą asyncio (rozmowy.db, rejestr przebiegów, obserwator, strumień; sekcja 2e)
+   ├─ ochrona.rs: każda trasa zapisu (POST) obu wtyczek tylko z panelu (ochrona CSRF, sekcja 3)
+   ├─ hq_hq_core.rs: odczyt kanban.db i state.db profili w trybie tylko do odczytu, wyliczenie stanu
+   ├─ jarvo skrypt silnik: wątek tła z własną pętlą asyncio (rozmowy.db, rejestr przebiegów, obserwator, strumień; sekcja 2e)
    └─ klient API gatewaya z kluczem profilu czytanym z jego .env (przeglądarka nigdy go nie widzi)
 ```
 
@@ -77,19 +77,19 @@ Pliki w repo:
 | Ścieżka | Rola |
 |---|---|
 | `hq/plugin/manifest.json` | manifest pluginu dashboardu (zakładka **Jarvo** `/jarvo` w menu, przed CHAT, ikona `MessageSquare`; bez `css`: styl wczytuje loader) |
-| `hq/plugin/ochrona.py` | ochrona zapisu (CSRF) obu wtyczek: `Trasa` dokłada `wymagaj_zapisu` każdej trasie POST (testy: `tests/test_csrf.py`); `jarvo skrypt build` kopiuje ten sam plik do `jarvo-wiedza` |
+| `ochrona.rs` | ochrona zapisu (CSRF) obu wtyczek: `Trasa` dokłada `wymagaj_zapisu` każdej trasie POST (testy: `tests/test_csrf.py`); `jarvo skrypt build` kopiuje ten sam plik do `jarvo-wiedza` |
 | `branding/powloka.json`, `branding/powloka.js` | łatka powłoki dashboardu: wpis `/jarvo` w menu, przekierowania Hermesa na `__JARVO_CEL__`, styl i skrypt w `index.html` (sekcja 2c; testy: `tests/test_powloka.py`) |
 | `hq/plugin/plugin_api.py` | trasy FastAPI, proxy czatu do gatewaya |
-| `hq/plugin/hq_core.py` | logika stanu (bez FastAPI, testowana w `tests/test_hq_core.py`) |
-| `hq/plugin/przenosne.py`, `sciezki.py` | przenośne pomocniki (etap E1 z `docs/NATYWNIE.md`): podprocesy tras w wątkach (`uruchom`: ffmpeg, jarvo-stt, lektor, `hermes kanban unblock`; na Windows pętla dashboardu nie ma podprocesów asyncio), blokada pliku linków (fcntl albo msvcrt), podmiana pliku z ponawianiem na Windows (czytany plik daje tam WinError 5/32), plik tylko dla właściciela (chmod 0600, na Windows ACL przez `icacls`); ścieżki danych: alias `/opt/data` starych rozmów pod faktycznym korzeniem (`HERMES_HOME`) i ścieżki w tekście z literą dysku, „\” i spacjami w korzeniu (bliźniak przeglądarki `hq/web/src/07-sciezki.js`; testy: `tests/test_hq_core.py`, `test_kontekst.py`, `test_scalanie.py`, `tests/js/hq_front.test.cjs`) |
-| `hq/plugin/edytor.py` | edytor filmów: walidacja projektu i planu typografii, polecenie ffmpeg, ffprobe (testy: `tests/test_edytor.py`, `tests/test_typografia.py`) |
-| `hq/plugin/rozmowy.py`, `czytnik.py`, `wzmianki.py`, `kontekst.py`, `agenci.py` | silnik rozmów nowej aplikacji, etap 2a: magazyn `rozmowy.db`, czytnik sesji Hermesa, parser `@uchwyt` (bliźniak przeglądarki `hq/web/src/12-wzmianki.js`), blok kontekstu i raport nadzoru, lista agentów (sekcja 2d; testy: `tests/test_rozmowy_db.py`, `test_czytnik.py`, `test_wzmianki.py`, `test_kontekst.py`, `test_agenci.py`) |
-| `hq/plugin/silnik.py`, `przebiegi.py`, `brama.py`, `strumien.py`, `scalanie.py`, `budzenia.py`, `prace.py`, `obserwator.py`, `trasy_rozmow.py` | silnik rozmów, etap 2b: wątek silnika, maszyna stanów przebiegów, klient `/v1/runs` bramy, strumień SSE aplikacji, oś czasu wątku, wiersze budzenia kanbana, `praca.json`, obserwator plików, trasy `/rozmowy`, `/przebiegi`, `/strumien` (sekcja 2e; testy: `tests/test_silnik_rozmow.py` z atrapą bramy `tests/atrapa_bramy.py`, `test_brama.py`, `test_strumien.py`, `test_scalanie.py`, `test_budzenia.py`) |
-| `hq/plugin/aplikacja.py`, `podpowiedzi.py`, `trasy_aplikacji.py` | start aplikacji, etap 3c: właściciel z `USER.md` i gotowość (model, brama, profil właściciela; same nazwy i wartości logiczne), podpowiedzi startu N0 z rankingiem w `nawyki.db`, trasy `GET /app`, `/podpowiedzi` (sekcja 2f; testy: `tests/test_aplikacja.py`) |
+| `hq_hq_core.rs` | logika stanu (bez FastAPI, testowana w `tests/test_hq_core.py`) |
+| `przenosne.rs`, `hq_sciezki.rs` | przenośne pomocniki (etap E1 z `docs/NATYWNIE.md`): podprocesy tras w wątkach (`uruchom`: ffmpeg, jarvo-stt, lektor, `hermes kanban unblock`; na Windows pętla dashboardu nie ma podprocesów asyncio), blokada pliku linków (fcntl albo msvcrt), podmiana pliku z ponawianiem na Windows (czytany plik daje tam WinError 5/32), plik tylko dla właściciela (chmod 0600, na Windows ACL przez `icacls`); ścieżki danych: alias `/opt/data` starych rozmów pod faktycznym korzeniem (`HERMES_HOME`) i ścieżki w tekście z literą dysku, „\” i spacjami w korzeniu (bliźniak przeglądarki `hq/web/src/07-sciezki.js`; testy: `tests/test_hq_core.py`, `test_kontekst.py`, `test_scalanie.py`, `tests/js/hq_front.test.cjs`) |
+| `edytor.rs` | edytor filmów: walidacja projektu i planu typografii, polecenie ffmpeg, ffprobe (testy: `tests/test_edytor.py`, `tests/test_typografia.py`) |
+| `hq_rozmowy.rs`, `czytnik.rs`, `hq_wzmianki.rs`, `hq_kontekst.rs`, `hq_agenci.rs` | silnik rozmów nowej aplikacji, etap 2a: magazyn `rozmowy.db`, czytnik sesji Hermesa, parser `@uchwyt` (bliźniak przeglądarki `hq/web/src/12-wzmianki.js`), blok kontekstu i raport nadzoru, lista agentów (sekcja 2d; testy: `tests/test_rozmowy_db.py`, `test_czytnik.py`, `test_wzmianki.py`, `test_kontekst.py`, `test_agenci.py`) |
+| `silnik.rs`, `przebiegi.rs`, `brama.rs`, `strumien.rs`, `hq_scalanie.rs`, `hq_budzenia.rs`, `hq_prace.rs`, `obserwator.rs`, `trasy_rozmow.py` | silnik rozmów, etap 2b: wątek silnika, maszyna stanów przebiegów, klient `/v1/runs` bramy, strumień SSE aplikacji, oś czasu wątku, wiersze budzenia kanbana, `praca.json`, obserwator plików, trasy `/rozmowy`, `/przebiegi`, `/strumien` (sekcja 2e; testy: `tests/test_silnik_rozmow.py` z atrapą bramy `tests/atrapa_bramy.py`, `test_brama.py`, `test_strumien.py`, `test_scalanie.py`, `test_budzenia.py`) |
+| `profiles_aplikacja.rs`, `hq_podpowiedzi.rs`, `trasy_aplikacji.py` | start aplikacji, etap 3c: właściciel z `USER.md` i gotowość (model, brama, profil właściciela; same nazwy i wartości logiczne), podpowiedzi startu N0 z rankingiem w `nawyki.db`, trasy `GET /app`, `/podpowiedzi` (sekcja 2f; testy: `tests/test_aplikacja.py`) |
 | `hq/plugin/aplikacje_agentow.py`, `hq/web/src/66-aplikacje.js` | aplikacje agentów (sekcja 2h): sprawdzian manifestu `app/app.json` (ten sam w `jarvo skrypt validate`), uruchamianie poleceń z manifestu, trasy `/aplikacje…`; widok `#/app/<agent>` z komponentów (pakiet `app-aplikacje`; testy: `tests/test_aplikacje_agentow.py`, `tests/js/hq_front.test.cjs`) |
-| `hq/plugin/animacja.py` | animacja HTML: schemat i zapis `parametry.json`, stan pomiaru, mostek podglądu (testy: `tests/test_animacja.py`); build dokłada do pluginu `pomiar.py` Wideografa (odcisk i aktualność raportu) |
+| `hq/plugin/animacja.py` | animacja HTML: schemat i zapis `parametry.json`, stan pomiaru, mostek podglądu (testy: `tests/test_animacja.py`); build dokłada do pluginu `pomiar.rs` Wideografa (odcisk i aktualność raportu) |
 | `jarvo skrypt konwertuj` (kopiowany do pluginu) | konwerter plików karty Konwerter w Centrali, ten sam co skill floty (testy: `tests/test_konwertuj.py`, `tests/test_hq_core.py`) |
-| `shared/skills/izometria/` (kopiowany do pluginu jako `izometria/`, bez przykładów, z krojem OFL) | figura floty w Centrali: `iso.py flota` z `fleet.json` pluginu, ten sam co skill floty (testy: `tests/test_iso.py`, `tests/test_hq_core.py`) |
+| `shared/skills/izometria/` (kopiowany do pluginu jako `izometria/`, bez przykładów, z krojem OFL) | figura floty w Centrali: `jarvo skrypt iso flota` z `fleet.json` pluginu, ten sam co skill floty (testy: `tests/test_iso.py`, `tests/test_hq_core.py`) |
 | `hq/web/src/*.js` | frontend: aplikacja Jarvo, napisy, typografia (`48-typografia.js`), edytor filmów i jego uwagi z kadrami, animacja ujęcia z parametrami, widżet aktualizacji |
 | `hq/web/src/02-sklep.js` … `21-ikony.js`, `30-pasek.js` … `34-pliki.js`, `38-start.js`, `61-szuflada.js`, `90-app.js` | nowa aplikacja, etap 3 (3a–3c): ekran startu (`38-start.js`), sklep, trasa, słownik PL/EN, skróty, motyw, ścieżki floty (`07-sciezki.js`), klient API i strumień, wzmianki (`12-wzmianki.js`), bezpieczny Markdown (`13-markdown.js`), czas, oś, akcje, prymitywy UI, ikony, pasek rozmów, widok wątku (`31-watek.js`), wiadomości, kroki i zgody (`32-wiadomosc.js`), kompozytor (`33-kompozytor.js`), karty plików i podgląd (`34-pliki.js`), szuflada ustawień i powłoka `AppJarvo` (sekcja 2f; testy: `tests/js/hq_front.test.cjs` w node, `tests/test_hq_front.py`) |
 | `hq/web/style.css` | styl (tokeny motywu dashboardu, animacje, responsywność; edytor i okno animacji z własnymi tokenami) |
@@ -118,7 +118,7 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   obrazu, przestawienie) przelicza resztę osi: napisy, uwagi i bloki typografii (z czasami słów) idą za materiałem,
   z którego pochodzą (czas źródła klipu),
   a muzyka i lektor przesuwają się o wycięty albo wstawiony czas; przy przestawieniu napis jedzie z klipem, a audio stoi.
-  Ta sama reguła działa u Wideografa (`edytor.remap_times` w `projekt.py usun` i `dodaj-klip --pozycja`), więc edycje
+  Ta sama reguła działa u Wideografa (`edytor.remap_times` w `jarvo skrypt projekt usun` i `dodaj-klip --pozycja`), więc edycje
   człowieka i agenta nie rozjeżdżają napisów. Testy: `tests/test_edytor_os.py` (te same przypadki w przeglądarce i w Pythonie).
 - **Strefy platform (tylko podgląd):** w kadrze pionowym podgląd zaznacza na czerwono miejsca, które zasłania
   interfejs TikToka, Reels albo Shorts (góra: zakładki i nazwa konta, dół: opis, konto i dźwięk, boki: przyciski);
@@ -126,16 +126,16 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   czerwoną ramkę, a panel tekstu i napisów mówi, pod co wchodzi. Strefy nie trafiają do eksportu ani do kadru dla
   agenta. Liczby (ułamki kadru 1080×1920, przegląd 2026): TikTok 130/484/44/140 px (góra/dół/lewo/prawo), Shorts
   180/390/60/120 px, Reels według zalecenia Meta 14% / 35% / 6%; te same liczby ma kontrola Wideografa
-  (`wideo_lib.STREFY_UI`: arkusz `qa_wideo.py`, `pomiar.py`). Nowy tekst i napisy w kadrze pionowym startują
-  na wysokości 0,68 i z szerokością 74% (nad opisem, obok przycisków), tak samo u Wideografa (`projekt.py dodaj-tekst` i `napisy`). Test: `tests/test_edytor_strefy.py`.
-- **Edytuj ujęcie (film z kodu):** klip, którego obraz powstał ze strony animacji (`projekt.py z-kodu --strona`:
+  (`wideo_lib.STREFY_UI`: arkusz `jarvo skrypt qa_wideo`, `pomiar.rs`). Nowy tekst i napisy w kadrze pionowym startują
+  na wysokości 0,68 i z szerokością 74% (nad opisem, obok przycisków), tak samo u Wideografa (`jarvo skrypt projekt dodaj-tekst` i `napisy`). Test: `tests/test_edytor_strefy.py`.
+- **Edytuj ujęcie (film z kodu):** klip, którego obraz powstał ze strony animacji (`jarvo skrypt projekt z-kodu --strona`:
   projekt trzyma stronę, preset i w `zKodu.ujecia` chwilę strony każdego pliku obrazu, więc odcinek strony klipu to
   ta chwila plus jego zakres), ma w pasku klipu **Edytuj ujęcie** (`47-ujecie.js`). Okno pokazuje pola
   `parametry.json` z `czas` zachodzącym na odcinek ujęcia i pola wspólne bez `czas` (bez przypisań: wszystkie),
   z wartościami, z którymi powstał obecny obraz klipu (`zKodu.parametry`), i podgląd strony na żywo przewijany tylko
   w odcinku ujęcia (mostek jak w 2b). **Zastosuj w filmie** zapisuje projekt, `POST /edit/ujecie` zapisuje zmienione
-  pola do `parametry.json` i uruchamia w tle `projekt.py popraw-ujecie --bez-renderu --postep` Pythonem narzędzi
-  (postęp z linii „klatka” `html_wideo.py`, zadanie w `/edit/job`); błąd albo przerwanie przywraca `parametry.json`.
+  pola do `parametry.json` i uruchamia w tle `jarvo skrypt projekt popraw-ujecie --bez-renderu --postep` Pythonem narzędzi
+  (postęp z linii „klatka” `jarvo skrypt html_wideo`, zadanie w `/edit/job`); błąd albo przerwanie przywraca `parametry.json`.
   Nowy plik ujęcia trafia do `<film>-sciezki/`, edytor wczytuje projekt jako krok, więc ↶ wraca do starego pliku;
   film składa **Eksportuj**. Lista „Z katalogu filmu” pomija pliki robocze kontroli (`edytor.plik_roboczy`: `qa-*`,
   arkusze, klatki, `*-telefon`). Testy: `tests/test_edytor_ujecie.py`.
@@ -176,14 +176,14 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   `rolaAudio`), do zmiany w panelu elementu (Auto, Muzyka, Mowa, Efekt); długi plik bez podpowiedzi w nazwie (np.
   „wywiad.m4a”) przy dodaniu bada Silero VAD (`jarvo-stt --mowa`, trasa `/edit/rola`, 60 s od początku elementu: od
   połowy z mową = mowa), a wynik trafia do pola `rola`. Pole projektu `sciszanie` (`{"wlacz", "db"}`); przełącznik
-  w karcie Muzyka, `projekt.py sciszanie` i `dzwiek --rola`. Podgląd ścisza tak samo: serwer podaje poziom źródeł
+  w karcie Muzyka, `jarvo skrypt projekt sciszanie` i `dzwiek --rola`. Podgląd ścisza tak samo: serwer podaje poziom źródeł
   w paśmie klucza co 50 ms (`edytor.klucz_cmd`, trasa `/edit/klucz`, raz na plik), a `sciszanieKrzywa`
   (`43-dzwiek.js`) liczy z niego te same dwa kompresory (stałe czasu ffmpeg attack/4000 i release/4000 s); test
   porównuje podgląd z plikiem z eksportu (różnica poniżej 2 dB, zmierzona ok. 0,3 dB pod mową).
-- **Efekty liczone kodem:** „Wygeneruj efekt” w karcie Efekty woła `projekt.py efekt --tylko-plik` (trasa
+- **Efekty liczone kodem:** „Wygeneruj efekt” w karcie Efekty woła `jarvo skrypt projekt efekt --tylko-plik` (trasa
   `/edit/efekt`): earshot (MIT, bank efektów do filmu, CPU, bez modeli) liczy whoosh, klik, uderzenie i inne do
   `dzwieki/`, a edytor kładzie szczyt efektu we wskaźniku; bez earshot komunikat mówi, jak go zainstalować
-  (`narzedzia.py instaluj earshot`).
+  (`jarvo skrypt narzedzia instaluj earshot`).
 - **Pasy audio:** muzyka, lektor i efekty grające naraz leżą na osi jeden pod drugim (element trafia na pierwszy
   wolny pas, `pasyAudio`), do 64 elementów audio w projekcie; eksport miesza wszystkie.
 - **Dźwięk przypięty do obrazu** (`linked` w elemencie audio; głos i efekty filmu z kodu): przy cięciu, usunięciu,
@@ -192,9 +192,9 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   z powrotem, kolejne kawałki dostają id `<id>-k`; tempo klipu nie zmienia tempa dźwięku. Na osi łańcuch przed nazwą
   (pole `label`, np. „Głos”, albo nazwa pliku) i ciemniejszy pas; w panelu „Odłącz od obrazu” / „Przypnij do obrazu”.
   Ta sama reguła w `remapTimes` i `edytor.remap_times` (`przypiete`), test parytetu w `tests/test_edytor_os.py`;
-  u agenta `projekt.py dzwiek <film> <id> --przypnij|--odlacz`.
+  u agenta `jarvo skrypt projekt dzwiek <film> <id> --przypnij|--odlacz`.
 - **Film z kodu w edytorze:** każdy film, który Wideograf robi kodem (lemo, animacja HTML i inne), oddaje jako projekt
-  (`projekt.py z-kodu`): czysty obraz bez wypalonych napisów pocięty na ujęcia, głos i efekty przypięte do obrazu, muzyka
+  (`jarvo skrypt projekt z-kodu`): czysty obraz bez wypalonych napisów pocięty na ujęcia, głos i efekty przypięte do obrazu, muzyka
   osobno, napisy jako tekst; kopie w `<film>-sciezki/`, suma dźwięków −14 LUFS wpisana w kopie. Sam film to render tego
   projektu, więc „Edytuj” pokazuje dokładnie to, co oddano, a cięcie, podmiana muzyki i poprawka napisu działają jak
   w nagraniu. Plan: [EDYTOR-PLAN.md](EDYTOR-PLAN.md#film-z-kodu-w-edytorze-poziom-1).
@@ -204,7 +204,7 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   **Muzyka** (9 podkładów CC0, muzyka ze skarbca `wideo/muzyka` i `brands/*/muzyka`, pliki z folderu filmu, wgranie
   z dysku; podkład wchodzi ciszej, 30%), **Wyodrębnij** (dźwięk z innego filmu z folderu albo wgranego), **Lektor**
   (domyślnie lokalny polski Matcha, męski albo damski, bez sieci, głos syntetyczny; Edge TTS, 5 głosów; angielski
-  Paradee bez sieci; tempo −30…+30%, `film.py lektor`) i **Nagraj** (mikrofon w przeglądarce, serwer zapisuje AAC;
+  Paradee bez sieci; tempo −30…+30%, `jarvo skrypt film lektor`) i **Nagraj** (mikrofon w przeglądarce, serwer zapisuje AAC;
   wymaga HTTPS albo localhost, bez tego wgranie notatki głosowej z telefonu). W panelu klipu **Wyodrębnij dźwięk**:
   dźwięk klipu zostaje w tym samym miejscu osi jako osobne audio (AAC kopiowane bez straty), klip się wycisza.
   Dodany plik trafia obok filmu (`dzwieki/`, `lektor/`), więc projekt nie zależy od biblioteki. Endpointy
@@ -223,7 +223,7 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   Display, Bodoni Moda, Lobster, Dancing Script, Bangers, Bungee, Monoton, Press Start 2P, Rubik Bubbles, Space Mono;
   latin + latin-ext, a test czyta mapę znaków każdego pliku i sprawdza „ąćęłńóśźż”; kroje bez polskich znaków albo
   bez licencji OFL odpadają przy dodawaniu) leżą lokalnie w `hq/web/fonts/kroje/` (`kroje.css`, sumy SHA-256
-  w `sumy.json`, wersje w `jarvo skrypt kroje`; `kroje.py sprawdz` w testach). Każdy jest do wyboru w panelu tekstu
+  w `sumy.json`, wersje w `jarvo skrypt kroje`; `jarvo skrypt kroje sprawdz` w testach). Każdy jest do wyboru w panelu tekstu
   (`ED_FONTS` w `44-napisy.js`: 70 pozycji z dwoma systemowymi) i w panelu słowa typografii (`TYPO_KROJE`), w obu
   przewijanym polem z nagłówkami grup (systemowe, mocne, wąskie, okrągłe, szeryfowe, odręczne, ozdobne, techniczne)
   i nazwą pisaną danym krojem; pole samo przewija się do wybranego kroju. Lista napisów zna grubości plików
@@ -239,12 +239,12 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   `nowoczesny`, `retro`, `neon`, `show`); styl to kroje, styl słów i uderzenia (`wypelnij`, `kontur`, `3d`, `blask`,
   `tlo`, `obrys`: gruby obrys pod literą, czarny przy jasnym słowie, biały przy ciemnym, albo `show`: biała litera
   z kolorowym obrysem i wyciągnięciem jak w programie rozrywkowym), wejście (np. `skok`), wyjście i skos.
-  Kolory mocnych słów to **paleta z kadru** (`typo.paleta`, dwa akcenty, które `typografia.py` dobiera
+  Kolory mocnych słów to **paleta z kadru** (`typo.paleta`, dwa akcenty, które `jarvo skrypt typografia` dobiera
   z kontrastu z barwami sceny, np. niebieskie niebo → ciemna czerwień i złoto); akcentem bez palety jest kolor
   motywu, a kolor marki (`akcent`) wygrywa z obydwoma. Słowo w stylu `tlo` ma płytkę w swoim kolorze z czarnym albo
   białym napisem (kontrast); słowo ze znacznikiem `plyta` (kolor słabo odcina się od tła) dostaje ją samo, chyba że
-  styl filmu daje mu obrys. Styl `blask` ciemnego koloru ma jasny rdzeń (neon nie gaśnie). Blok wypełnia część swojej szerokości zależnie od najmocniejszego słowa. Plan układa Wideograf (`typografia.py plan`, reżyser z reguł: mowa, głośność słów, pauzy,
-  interpunkcja, cięcia ujęć) i poprawia według znaczenia (`typografia.py popraw`); serwer sprawdza go
+  styl filmu daje mu obrys. Styl `blask` ciemnego koloru ma jasny rdzeń (neon nie gaśnie). Blok wypełnia część swojej szerokości zależnie od najmocniejszego słowa. Plan układa Wideograf (`jarvo skrypt typografia plan`, reżyser z reguł: mowa, głośność słów, pauzy,
+  interpunkcja, cięcia ujęć) i poprawia według znaczenia (`jarvo skrypt typografia popraw`); serwer sprawdza go
   (`edytor.normalize_typo`). Przy eksporcie przeglądarka rysuje klatkę tylko tam, gdzie obraz warstwy się zmienia
   (`typoOdcinki`), wysyła je jako WebP (PNG, gdy przeglądarka nie zna WebP) razem z pustą klatką w tym samym formacie
   (demuxer `concat` dekoduje całą listę kodekiem pierwszego pliku, więc serwer odrzuca mieszankę PNG i WebP), a ffmpeg
@@ -254,15 +254,15 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   (tekst, waga, kolor z powrotem do motywu, krój z siatki albo „Auto” z motywu, styl, głębia, wielkie litery, skala,
   linia) i blok (układ; „Za osobą” przestawia blok na warstwę `tyl`, rozmiar, szerokość, obrót, perspektywa 3D,
   wejście słów, wyjście). Blok `tyl` bez policzonej sylwetki ma ostrzeżenie i przycisk prośby do Wideografa
-  (`typografia.py sylwetki`; `typografia.py plan` nie nadpisuje planu poprawionego w edytorze bez `--nowy`).
+  (`jarvo skrypt typografia sylwetki`; `jarvo skrypt typografia plan` nie nadpisuje planu poprawionego w edytorze bez `--nowy`).
   Na podglądzie blok przeciąga się z przyciąganiem do środka kadru; na osi zmienia się jego czas (lewa krawędź
   zostawia słowa przy ich czasie w filmie). **Tnij** dzieli blok na słowie pod wskaźnikiem, jest też **Połącz
   z następnym**, **Duplikuj** i **Usuń**; wszystko to jeden krok cofania. Panel **Napisy** ma sekcję typografii:
   **Styl filmu** (karty 14 stylów: blok tego filmu z uderzeniem narysowany tym samym rendererem na pasie bieżącej
   klatki podglądu; klik zmienia motyw, układ, kolory i poprawki zostają; `TypoStyle` w `45-edytor.js`),
   **paleta z filmu** (zmiana koloru palety przenosi na nowy kolor wszystkie słowa w starym, tak jak
-  `typografia.py popraw` z `"paleta"`), akcent, nowy blok, usunięcie planu albo prośba do Wideografa o plan,
-  oraz **Kontrola napisów** („Sprawdź napisy”): `typoKontrola` z `48-typografia.js`, ta sama co `typografia.py sprawdz`,
+  `jarvo skrypt typografia popraw` z `"paleta"`), akcent, nowy blok, usunięcie planu albo prośba do Wideografa o plan,
+  oraz **Kontrola napisów** („Sprawdź napisy”): `typoKontrola` z `48-typografia.js`, ta sama co `jarvo skrypt typografia sprawdz`,
   mierzy tusz liter na kanwie z krótszym bokiem 540 px, ze strefami wybranej platformy i sylwetkami osoby (gdy aktualne):
   napis poza kadrem, bloki na sobie, stykające się litery, napis za osobą nieczytelny albo niezasłonięty, strefy, małe
   słowa, a z kamerą także blok wypchnięty z kadru przez ruch kamery (`poza-kadrem-kamera`: w spoczynku jest w kadrze;
@@ -276,7 +276,7 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   rozsuwa słowa w linii i linie bloku, gdy ich litery z obrysem stylu by się stykały (ogonki, kreski nad Ż, Ś, Ć, pochylony krój, obrys, cień 3D); starsze plany rysują się jak dawniej. Kolory palety stoją też pierwsze przy kolorze słowa. Przycięcie, usunięcie, tempo
   i przestawienie klipów przesuwają bloki i czasy słów razem z materiałem (`typoNaOsi` w `remapTimes`
   i `edytor.remap_times`; test: `tests/test_edytor_os.py`).
-- **Napis za osobą** (głębia jak z montażu: osoba przed słowem): Wideograf liczy maską MODNet (`maska.py`) sylwetkę
+- **Napis za osobą** (głębia jak z montażu: osoba przed słowem): Wideograf liczy maską MODNet (`jarvo skrypt maska`) sylwetkę
   osoby klatka po klatce dla bloków warstwy `tyl` i zapisuje ją obok filmu (`<film>.maska/`: PNG z kanałem alfa
   i `indeks.json` z kluczem osi). Podgląd pobiera indeks (`GET /edit/maska`) i rysuje: warstwa `tyl` → osoba z bieżącej
   klatki filmu wycięta sylwetką → warstwa przednia; eksport robi to samo w ffmpeg (`edytor.maska_concat`, `alphamerge`).
@@ -311,11 +311,11 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   i start ruchu (z blokiem albo od słowa), do tego suwak „Głębia z” (przed osobą 0,3–0,95, za nią 1,05–3) i powrót
   do głębi z warstwy. Zmiana warstwy (także układ „Za osobą”) zostawia `z` tylko zgodne z nową warstwą. Na osi blok
   z ruchem kamery ma żółty pasek u dołu. Cięcie bloku zostawia ruch w części ze słowem startu, a łączenie bierze ruch
-  pierwszego bloku albo drugiego od jego słowa (`typoRuchPodzial` / `typoRuchPolacz`, w `typografia.py` `podziel` i
+  pierwszego bloku albo drugiego od jego słowa (`typoRuchPodzial` / `typoRuchPolacz`, w `jarvo skrypt typografia` `podziel` i
   `polacz` tak samo).
 - **Efekty typografii** (`blok.efekt`, `edytor.efekt_norm` = `typoEfekt` w `48-typografia.js`, test pilnuje list
   i liczb): `pierscien` (napis krąży pierścieniem wokół głowy) i `przejscie` (napis przechodzi przez osobę). Blok
-  z efektem rysuje się w obu warstwach: część za osobą idzie pod jej sylwetkę (`maska.py`), część przed osobą nad nią
+  z efektem rysuje się w obu warstwach: część za osobą idzie pod jej sylwetkę (`jarvo skrypt maska`), część przed osobą nad nią
   (`typoWarstwyBloku` = `edytor.typo_warstwy`: także słowo z własną głębią `z` po drugiej stronie osoby, z > 1 = za
   nią). **Pierścień:** środek koła to `x`, `y` bloku (głowa), średnica `w` szerokości kadru, litery ~0,11 średnicy
   (× `rozmiar`, waga słowa); `predkosc` 5–180°/s (domyślnie 40), `nachylenie` ±40° (domyślnie 14: przód niżej),
@@ -338,12 +338,12 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   odwrotnie). Blok z efektem nie ma przełącznika „Głębia bloku”, a wybór efektu zostawia blok w warstwie przedniej
   bez własnej głębi `z` i, gdy blok nie ma własnego ruchu kamery, ustawia „bez ruchu” (efekt sam jest ruchem). Przy
   śledzeniu głowy panel podaje liczbę punktów i ma „Bez śledzenia głowy”; bez sylwetki w tym fragmencie ostrzega,
-  a przycisk „Poproś Wideografa: efekt na osobie” wysyła prośbę z poleceniem `typografia.py efekt --blok … --rodzaj …`.
+  a przycisk „Poproś Wideografa: efekt na osobie” wysyła prośbę z poleceniem `jarvo skrypt typografia efekt --blok … --rodzaj …`.
   Cięcie bloku z efektem zostawia efekt w obu częściach (druga ze śladem `sledz` od chwili cięcia), łączenie bierze
   efekt pierwszego bloku albo drugiego ze śladem przesuniętym (`typoEfektPodzial` / `typoEfektPolacz`, w
-  `typografia.py` `efekt_podzial` i `efekt_polacz`). Wideograf ustawia efekt z maski: `typografia.py efekt <film>
+  `jarvo skrypt typografia` `efekt_podzial` i `efekt_polacz`). Wideograf ustawia efekt z maski: `jarvo skrypt typografia efekt <film>
   --blok ID --rodzaj pierscien|przejscie|brak` (koło na czole, średnica ~1,9 szerokości głowy, w kadrze; przejście
-  z szwem w osi ciała na wysokości piersi; ślad głowy co 0,25 s; sylwetki), a `typografia.py plan --efekty` daje
+  z szwem w osi ciała na wysokości piersi; ślad głowy co 0,25 s; sylwetki), a `jarvo skrypt typografia plan --efekty` daje
   najmocniejszej krótkiej frazie pierścień, następnej przejście (po jednym na 20 bloków).
 - **Projekt** zapisuje się sam (co ~1 s) jako `<film>.edycja.json` obok filmu: klipy (`src`, `in`, `out`, `speed`,
   `volume`, `muted`, `fit`, `transition`, `fadeIn`, `fadeOut`, `color`, `voice`), napisy, audio (także `label`
@@ -351,13 +351,13 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
 - **Eksport** (`POST /edit/export`): serwer sprawdza projekt (ścieżki tylko z katalogów floty, limity długości
   i liczby elementów), składa jeden przebieg ffmpeg (klipy → concat albo xfade przy przejściach → nakładki → miks
   z limiterem: szczyt −2 dBFS bez podnoszenia całości, liczony na 4× próbkowaniu, `edytor.LIMITER_EKSPORTU`, więc
-  po AAC szczyt prawdziwy zostaje pod −1 dBTP, jak chcą platformy i `qa_wideo.py`), H.264 + AAC,
+  po AAC szczyt prawdziwy zostaje pod −1 dBTP, jak chcą platformy i `jarvo skrypt qa_wideo`), H.264 + AAC,
   `+faststart`. H.264 koduje karta graficzna przez VA-API, gdy działa (próbne kodowanie raz na proces), inaczej x264
   jak dotąd (`edytor.koder_wideo`, wspólny ze skryptami Wideografa; `JARVO_WIDEO_KODER=cpu|vaapi|auto`).
   Jedno zadanie naraz, postęp z `-progress`, przerwanie zabija proces. Plik powstaje jako `.part`
   i dopiero gotowy dostaje nazwę `film-edycja[-N].mp4`: nic nie jest nadpisywane.
   Kadr ma krótszy bok najwyżej 1080 px przy proporcjach źródła (nagranie 4K z iPhone'a 2160×3840 → 1080×1920;
-  `edytor.kadr_eksportu` = `edKadr` w `45-edytor.js`, tak samo `projekt.py`): platformy i tak pokazują najwyżej 1080p,
+  `edytor.kadr_eksportu` = `edKadr` w `45-edytor.js`, tak samo `jarvo skrypt projekt`): platformy i tak pokazują najwyżej 1080p,
   a 4K z warstwami typografii i maską nie mieściło się w pamięci kontenera. Warstwy z klatek (typografia, maska,
   karaoke) zmieniają format przed filtrem `fps`, nie po nim, bo `fps` powtarza długą klatkę od razu wiele razy
   i każda powtórka po konwersji to nowa pełna klatka w pamięci (pomiar 1080×1920 60 kl/s, 10 s, 3 warstwy: 1,1 GB stałe
@@ -368,14 +368,14 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   Zmiana formatu na inny niż materiał daje klipom domyślnie rozmyte tło (pasy wybrane wcześniej zostają), tak samo nowy
   klip o innych proporcjach. Film ma zostać poziomy? Format **16:9** albo **Oryginał**: wtedy poziomy klip wypełnia
   kadr bez tła i pasów, a panel Format mówi to wprost. Podgląd rysuje tło na małej kanwie pod wideo (rozmycie w CSS),
-  eksport tym samym przepisem co `film.py --tryb rozmyte` (`edytor.blur_filter`: `boxblur` + `eq`), Wideograf:
-  `projekt.py dodaj-klip|kadr --rozmyte|--dopasuj|--wypelnij`.
+  eksport tym samym przepisem co `jarvo skrypt film --tryb rozmyte` (`edytor.blur_filter`: `boxblur` + `eq`), Wideograf:
+  `jarvo skrypt projekt dodaj-klip|kadr --rozmyte|--dopasuj|--wypelnij`.
 - **Szybkie cięcie** (jak w CapCut): w ustawieniach klipu **Usuń z lewej** (od początku klipu do wskaźnika,
   klawisz Q) i **Usuń z prawej** (od wskaźnika do końca klipu, W), a **Podziel na równe części** tnie klip na 2, 3
   albo 4 kawałki (np. 7,5 s → 3 × 2,5 s), więc środek wycinasz jednym usunięciem. Reszta osi się dosuwa razem
   z napisami, typografią, uwagami i muzyką (`remapTimes`), przejście zostaje na tym samym cięciu (ostatnia część).
   Logika bez Reacta: `hq/web/src/47-ciecie.js` (testy w node: `tests/test_edytor_ciecie.py`). Wideograf:
-  `projekt.py tnij <film> <id> --w S|--czesci N` i `projekt.py wytnij <film> --od S --do S` (odcinek osi przez klipy).
+  `jarvo skrypt projekt tnij <film> <id> --w S|--czesci N` i `jarvo skrypt projekt wytnij <film> --od S --do S` (odcinek osi przez klipy).
 - **Przejścia między klipami** (jak w CapCut): na każdym cięciu osi jest mały kwadrat; klik otwiera panel z 16
   przejściami (Przenikanie, Przez czerń, Przez biel, Rozmycie, Przybliżenie, Piksele, Przesuń w lewo/prawo/górę/dół,
   Najazd z prawej/lewej, Zasłona w lewo/prawo, Miękka zasłona, Koło), każde z animowaną miniaturą, suwakiem długości
@@ -388,7 +388,7 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   razem z obrazem), „Rozmycie” to przenikanie z rozmyciem Gaussa rosnącym do cięcia (`sendcmd` + `gblur`).
   Podgląd ma dwie warstwy (klip i następny) stylowane przez `przejscieStyl` tymi samymi wzorami co `xfade`
   (krycie, przesunięcie, maska, rozmycie, piksele na kanwie), a test porównuje kolory podglądu z klatkami z ffmpeg
-  (`tests/test_edytor_przejscia.py`). Wideograf: `projekt.py przejscie <film> <id>|--wszystkie [--typ] [--dlugosc] [--usun]`.
+  (`tests/test_edytor_przejscia.py`). Wideograf: `jarvo skrypt projekt przejscie <film> <id>|--wszystkie [--typ] [--dlugosc] [--usun]`.
 - **Kolor** (strona koloru, jak „Dopasuj” i „Filtry” w CapCut): na telefonie ikona „Kolor” na pasku klipu, na
   komputerze „Otwórz kolor” w ustawieniach klipu. Strona przykrywa edytor (`KolorStrona` w `hq/web/src/49-kolor.js`):
   podgląd **PRZED | PO** na jednym kadrze z przeciąganą linią podziału (obie połowy to klatki z serwera w chwili
@@ -402,13 +402,13 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   w kole to barwa, suwak pod kołem jasność; palcem i myszą), **Krzywe** (główna i R, G, B, od 2 do 16 punktów:
   stuknięcie dodaje punkt, przeciągnięcie poza pole go usuwa), **Wykończenie** (poświata, winieta, ostrość, deband,
   ziarno). Pasek pomiaru (twarz, skóra w stopniach z „✓” w zakresie, przepalenia, czernie, na komputerze też skok
-  między ujęciami) liczy `kolor.py` na klatkach klipu przed i po grade, z progami `kolor.PROGI`; waveform leży na
+  między ujęciami) liczy `jarvo skrypt kolor` na klatkach klipu przed i po grade, z progami `kolor.PROGI`; waveform leży na
   podglądzie (telefon), a na komputerze jest waveform i wektoroskop z linią skóry. **Kopiuj kolor** i **Wklej kolor**
   przenoszą grade między ujęciami, **Wyzeruj** go zdejmuje. Stary projekt (styl jako napis i cztery suwaki) wygląda
   jak dotąd: styl stoi w zakładce Look jako zaznaczona pozycja, Brak albo inny look go zdejmuje, a jasność
   i nasycenie widać w Korekcie, dopóki nie są zerem. Zapis: `color` w klipie, jeden słownik grade'u normalizowany tak
   samo w przeglądarce (`kolorNorm`) i w Pythonie (`edytor.kolor_norm`; test zgodności w `tests/test_edytor_kolor.py`).
-  Eksport, klatki strony koloru i `kolor.py` liczą go jednym torem (`edytor.kolor_lancuch`: tablica 3D `lut3d` w 16
+  Eksport, klatki strony koloru i `jarvo skrypt kolor` liczą go jednym torem (`edytor.kolor_lancuch`: tablica 3D `lut3d` w 16
   bitach i wykończenie). Podgląd przy odtwarzaniu w edytorze to filtr SVG na warstwie klipu (obejmuje rozmyte tło,
   osobę nad napisem i kamerę typografii): styl i suwaki liczone dokładnie, każdy inny grade przybliżony z jego tablicy
   (krzywa każdego kanału z osi szarości i nasycenie, trasa `/edit/kolor-przyblizenie`); dokładny obraz daje strona
@@ -417,12 +417,12 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   kluczu grade'u, pliku i chwili; klatka filmu dekodowana raz na plik i chwilę do surowego `gbrp16le` w katalogu
   tymczasowym, `_kolor_zrodlo`, z niej liczone miniatury, podgląd i scopes), `/edit/kolor-scopes` (PNG z
   `edytor.kolor_scopes_vf`), `/edit/kolor-pomiar`,
-  `/edit/kolor-auto`, `/edit/kolor-dopasuj`, `/edit/kolor-naucz`. Pomiar, Auto, dopasowanie i nauka to `kolor.py`
+  `/edit/kolor-auto`, `/edit/kolor-dopasuj`, `/edit/kolor-naucz`. Pomiar, Auto, dopasowanie i nauka to `jarvo skrypt kolor`
   Wideografa (`<HERMES_HOME>/profiles/jarvo-wideo/scripts`) Pythonem narzędzi z numpy (`JARVO_TOOLS_PYTHON`, w obrazie
   `/opt/jarvo/venv/bin/python`); bez niego Auto idzie starą drogą (`signalstats`, suwaki jasności, kontrastu
   i nasycenia, `edytor.kolor_z_pomiaru`), a pomiar, dopasowanie i nauka są wyłączone z powodem na stronie. Wideograf:
-  `projekt.py kolor <film> <id>|--wszystkie [--grade g.json] [--look nazwa --sila] [--styl] [--auto] [--usun]
-  [--podglad]` i `kolor.py` (skill `kolor`).
+  `jarvo skrypt projekt kolor <film> <id>|--wszystkie [--grade g.json] [--look nazwa --sila] [--styl] [--auto] [--usun]
+  [--podglad]` i `jarvo skrypt kolor` (skill `kolor`).
 - **Czysty głos** (jak „Redukcja szumów” i „Wzmocnienie głosu” w CapCut): w ustawieniach dźwięku klipu i każdego
   audio **Brak / Lekko / Średnio / Mocno** (`voice` w projekcie, `edytor.glos_filter`). Lekko: dudnienie poniżej 80 Hz
   i łagodne wyrównanie, dobre nagranie. Średnio: też syczenie, odszumianie (`afftdn`) z progiem z tła nagrania
@@ -432,8 +432,8 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   Przed eksportem serwer mierzy tło każdego źródła raz. Dźwięk klipu z czystym głosem ma w eksporcie osobne wejście
   z sekundą zapasu przed klipem i ścięte opóźnienie `afftdn` (25 ms): usta zgadzają się z obrazem, a klip podzielony
   pod zbliżenie gra bez dziury. Za kajisho5/ffmpeg-skill (MIT), z progiem i ekspanderem dobranymi pomiarem
-  (`tests/test_glos.py`). Wideograf: `projekt.py glos <film> <id>|--wszystkie [--poziom auto|lekki|sredni|mocny|brak]
-  [--probka]`, cały plik: `montaz.py glos`, rolki clipmakera: `klipy.py zbuduj --glos` (domyślnie auto).
+  (`tests/test_glos.py`). Wideograf: `jarvo skrypt projekt glos <film> <id>|--wszystkie [--poziom auto|lekki|sredni|mocny|brak]
+  [--probka]`, cały plik: `jarvo skrypt montaz glos`, rolki clipmakera: `jarvo skrypt klipy zbuduj --glos` (domyślnie auto).
 - **Kadr:** klip w trybie „Wypełnij” (np. pion 9:16 z poziomego nagrania) ma w ustawieniach suwaki **Kadr: poziomo**,
   **Kadr: pionowo** i **Przybliżenie** (1–3×, punch-in). Zapisują się w klipie jako `fx`, `fy`, `zoom`; eksport tnie
   ten sam fragment (`crop` z punktem skupienia w ffmpeg), który pokazuje podgląd (CSS `object-position` + `scale`).
@@ -450,14 +450,14 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   2026-12-13). Potem granice słów dociągają się do ciszy, a
   `edytor.speech_data` dopisuje plan cięcia (`plan`: cisza z całą przerwą, duble, „yyy”, w formacie `edl.json`) i
   krawędzie każdego słowa (`krawedzie`: krawędź przed i po słowie z zapasem 30…200 ms, znacznik „ciasno”). Ta sama
-  logika liczy `ciecie.py` Wideografa, więc panel i agent tną identycznie; starszy `mowa.json` bez planu przechodzi na
+  logika liczy `jarvo skrypt ciecie` Wideografa, więc panel i agent tną identycznie; starszy `mowa.json` bez planu przechodzi na
   nowy przy wczytaniu (sam pomiar ciszy, bez ponownej transkrypcji).
   Widok tekstu: słowa klipów osi w kolejności, dotknięcie słowa zaznacza je (i przewija podgląd), drugie dotknięcie
   zaznacza zakres (myszą także przeciągnięciem), **Usuń** w pasku przy dole wycina zakres z osi od krawędzi za
   poprzednim słowem do krawędzi przed następnym. Wycięte słowa zostają w tekście przekreślone, wycięta cisza jako
   ⟨1,4 s⟩; dotknięcie przywraca je na osi. Przyciski **Wytnij ciszę** (pauzy dłuższe niż suwak, domyślnie 0,5 s),
   **Wytnij duble** i **Wytnij „yyy”** stosują plan. Każde wycięcie to decyzja zapisana w projekcie w `ciecia_tekstu`
-  (pola jak w `edl.json` i `src`); `ciecie.py projekt` zapisuje tam decyzje Wideografa, więc jego wycięcia też da się
+  (pola jak w `edl.json` i `src`); `jarvo skrypt ciecie projekt` zapisuje tam decyzje Wideografa, więc jego wycięcia też da się
   cofnąć dotknięciem. Na osi czerwone znaczniki pauz i pomarańczowe „yyy” to te same decyzje (Wytnij, Zostaw,
   Odsłuchaj). Cięcia to zwykłe cięcia klipów, napisy i muzyka przesuwają się razem z nimi, całość cofa się Ctrl+Z.
   Wynik analizy leży obok źródła jako `<nazwa>.mowa.json` (i `.auto.srt`): następnym razem wczytuje się sam, widzi go
@@ -478,15 +478,15 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   plik, w `state/edytor/proxy/`, sprząta się po 7 dniach). Eksport zawsze bierze oryginał w pełnej jakości.
 - **Film HDR z telefonu** (iPhone: Dolby Vision z warstwą HLG; też HDR10 i HLG z Androida): `probe` rozpoznaje go
   po znacznikach koloru i danych Dolby Vision (`edytor.hdr`). Przeglądarka pokazałaby go sprany albo za ciemny, więc
-  podgląd zawsze idzie przez kopię WebM po przeliczeniu kolorów, a eksport, „Auto” koloru i `projekt.py render`
+  podgląd zawsze idzie przez kopię WebM po przeliczeniu kolorów, a eksport, „Auto” koloru i `jarvo skrypt projekt render`
   przeliczają klip na zwykły obraz (SDR, BT.709) tym samym łańcuchem (`edytor.sdr_filter`: `zscale` do światła
   liniowego, `tonemap` mobius, z powrotem do BT.709). Przeliczenie idzie po dopasowaniu do kadru (4K z telefonu
   w pełnej rozdzielczości liczy się kilka razy dłużej), przed korekcją koloru i napisami.
 - **Wspólny projekt z Wideografem:** „Poproś agenta” każe Wideografowi pracować na tym samym `*.edycja.json`
-  poleceniem `projekt.py` (`pokaz`, `dodaj-audio`, `dodaj-tekst`, `dodaj-klip`, `kadr`, `kolor`, `glos`, `napisy`, `przejscie`, `tnij`, `wytnij`, `dzwiek`, `sciszanie`, `dzwieki`, `dodaj-dzwiek`, `efekt`, `zdanie`, `seria`, `slychac`, `wyodrebnij`, `lektor`, `usun`, `uwaga`,
-  `sprawdz`, `render`). `render` używa tego samego silnika co „Eksportuj” (`edytor.py` kopiowany przy buildzie obok skryptu),
+  poleceniem `jarvo skrypt projekt` (`pokaz`, `dodaj-audio`, `dodaj-tekst`, `dodaj-klip`, `kadr`, `kolor`, `glos`, `napisy`, `przejscie`, `tnij`, `wytnij`, `dzwiek`, `sciszanie`, `dzwieki`, `dodaj-dzwiek`, `efekt`, `zdanie`, `seria`, `slychac`, `wyodrebnij`, `lektor`, `usun`, `uwaga`,
+  `sprawdz`, `render`). `render` używa tego samego silnika co „Eksportuj” (`edytor.rs` kopiowany przy buildzie obok skryptu),
   a napisy i typografię rysują te same funkcje (`hq/web/src/44-napisy.js`, `48-typografia.js`) w przeglądarce bez
-  okna, więc plik od agenta wygląda jak eksport z edytora. Typografię na tym samym projekcie układa `typografia.py`
+  okna, więc plik od agenta wygląda jak eksport z edytora. Typografię na tym samym projekcie układa `jarvo skrypt typografia`
   (`plan`, `pokaz`, `popraw`, `arkusz`, `usun`). Edytor co 3 s (gdy karta jest widoczna) sprawdza, czy projekt zmienił się z zewnątrz: bez Twoich niezapisanych zmian
   wczytuje wersję agenta sam (jako zwykły krok, ↶ ją cofa), a przy kolizji pyta: „Wczytaj jego wersję” albo
   „Zostaw moją”. Zapis nigdy nie nadpisuje po cichu cudzej zmiany (serwer odrzuca go jako nieaktualny).
@@ -497,9 +497,9 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   albo prośba ma do niego ścieżkę. **Wyślij** wysyła prośbę i wszystkie otwarte uwagi naraz, z czasem osi i kadrami
   (pierwsze 4 jako obrazy dla modelu, reszta jako ścieżki do `vision_analyze`). Uwagi są w projekcie (`notes`), więc
   przetrwają zamknięcie edytora i przesuwają się razem z treścią przy wycinaniu pauz. Wideograf zamyka każdą
-  `projekt.py uwaga <film> <id> --zrobione "co zmienił"` albo `--odrzuc "dlaczego"`: pinezka zmienia się w zielone ✓
+  `jarvo skrypt projekt uwaga <film> <id> --zrobione "co zmienił"` albo `--odrzuc "dlaczego"`: pinezka zmienia się w zielone ✓
   z jego opisem, a `render` ostrzega o otwartych. Logika bez Reacta: `hq/web/src/46-uwagi.js` (testy w node).
-- **Recenzja zmian Wideografa** (pomysł z paska recenzji Scarlet, MIT): każde polecenie `projekt.py` i `typografia.py`,
+- **Recenzja zmian Wideografa** (pomysł z paska recenzji Scarlet, MIT): każde polecenie `jarvo skrypt projekt` i `jarvo skrypt typografia`,
   które zmienia montaż, zapisuje osobną pozycję w `<film>.zmiany.json` (operacja, `--powod`, zakres osi, fragment
   projektu przed i po: tylko zmienione elementy, bloki typografii po id w kluczu `typo.bloki`). Pod podglądem pasek
   z kropkami zmian na osi i kolejką **N do recenzji**; karta zaznaczonej zmiany ma powód, **Przed/Po** (klawisz `\`:
@@ -511,7 +511,7 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   Odrzucenie i poprawka to reguła: w `recenzja-reguly.md` w katalogu filmu i jako orzeczenie Wideografa w skarbcu
   (źródło „edytor HQ”, [WIEDZA.md](WIEDZA.md) §1 p. 8), które ma w prompcie każdej sesji, więc obowiązuje we wszystkich
   filmach; ta sama reguła drugi raz podbija licznik „(×N)” w tej samej linii (`wiedza.dodaj_orzeczenie_raz`).
-  `projekt.py pokaz` wypisuje stan recenzji i obie listy reguł. Silnik: `edytor.zmiana_fragmenty` / `zmiana_zastosuj` /
+  `jarvo skrypt projekt pokaz` wypisuje stan recenzji i obie listy reguł. Silnik: `edytor.zmiana_fragmenty` / `zmiana_zastosuj` /
   `recenzja_decyzja`, bliźniak podglądu `zmianaStan` w `hq/web/src/46-recenzja.js`.
 - **Telefon (do 860 px):** układ jak w CapCut: podgląd na górze, pod nim czas, odtwarzanie i cofnij/ponów, oś czasu
   przewijana palcem pod stałym wskaźnikiem na środku (dwa palce: przybliżenie), a na dole pasek **Edytuj · Audio ·
@@ -521,7 +521,7 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   Duplikuj · Usuń**. Akcja działa od razu, a ustawienie otwiera panel od dołu z jedną sekcją (te same sekcje, które
   komputer pokazuje naraz w „Ustawieniach”). **Edytuj** zaznacza klip pod wskaźnikiem, **Tekst** dodaje napis
   i otwiera jego treść. Uchwyty do przycinania pojawiają się na zaznaczonym elemencie.
-- **Przekazanie do programów montażowych** (wzór: „Export, NLE handoff” Scarlet, MIT): `hq/plugin/eksport_nle.py`
+- **Przekazanie do programów montażowych** (wzór: „Export, NLE handoff” Scarlet, MIT): `eksport_nle.rs`
   zamienia projekt na FCPXML 1.10 (DaVinci Resolve, Final Cut Pro), OpenTimelineIO `.otio` (Resolve, Premiere Pro),
   napisy SRT i WebVTT oraz rozdziały YouTube (`0:00 Tytuł`, reguły YouTube: pierwszy w 0:00, każdy co najmniej 10 s)
   ze słów `<źródło>.mowa.json` na zegarze gotowego filmu, bez transkrypcji z napisów albo z cięć. Bez nowych
@@ -537,14 +537,14 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   z polem „kopie mediów”, a po wyniku **Pobierz** każdego pliku, ścieżka i lista „Nie przechodzi 1:1” (błąd 423:
   Wideograf jeszcze pracuje nad filmem). Trasa `POST /edit/nle {path, format: fcpxml|otio|srt|vtt|rozdzialy|folder,
   project?, kopie?}` zapisuje plik obok filmu (napisy jako `<film>.edytor.srt` i `<film>.edytor.vtt`, bo `<film>.srt`
-  to plik `napisy.py` Wideografa do korekty; w folderze przekazania bez dopisku) i zwraca ścieżkę, `braki`, przy
+  to plik `jarvo skrypt napisy` Wideografa do korekty; w folderze przekazania bez dopisku) i zwraca ścieżkę, `braki`, przy
   folderze `pliki` (bez kopii mediów; pliki poprzedniego przekazania, których projekt już nie ma, znikają) i tekst
-  rozdziałów; Wideograf: `projekt.py eksport-nle` (te same nazwy plików). Testy: `tests/test_eksport_nle.py`,
+  rozdziałów; Wideograf: `jarvo skrypt projekt eksport-nle` (te same nazwy plików). Testy: `tests/test_eksport_nle.py`,
   `tests/js/hq_front.test.cjs` (pliki i komunikaty menu).
 - Plan dalszej rozbudowy (szybkie cięcie, audio, naklejki, animacje klipów) i stan kroków: [EDYTOR-PLAN.md](EDYTOR-PLAN.md).
-- Logika serwera: `hq/plugin/edytor.py` (bez FastAPI), testy: `tests/test_edytor.py` (także prawdziwy eksport ffmpeg),
+- Logika serwera: `edytor.rs` (bez FastAPI), testy: `tests/test_edytor.py` (także prawdziwy eksport ffmpeg),
   `tests/test_edytor_przejscia.py` (przejścia: oś, eksport, podgląd = film) i `tests/test_edytor_kolor.py` (kolor: przepis
-  podglądu = eksport, piksele ffmpeg, `projekt.py kolor`).
+  podglądu = eksport, piksele ffmpeg, `jarvo skrypt projekt kolor`).
 
 ## 2b. Animacja HTML: podgląd na żywo i parametry
 
@@ -560,15 +560,15 @@ przy każdym pliku HTML, który ma obok `parametry.json` albo `__seek` w kodzie 
   czekające), więc suwak nie zatyka strony. Ramka ma natywny rozmiar animacji (`__W×__H`) przeskalowany do okna.
 - **Sterowanie:** ▶/❚❚ i Spacja (pętla), suwak czasu, ←/→ klatka (1/30 s), Shift+←/→ sekunda, pole długości
   (z raportu pomiaru albo `__DUR` strony), Esc zamyka. Biblioteki z `/_lib/` (three, gsap) serwer `:9120` podaje z tego samego katalogu
-  narzędzi co `html_wideo.py`, więc podgląd wygląda jak render.
+  narzędzi co `jarvo skrypt html_wideo`, więc podgląd wygląda jak render.
 - **Parametry** (kontrakt HTML, reguła 7): `parametry.json` obok strony ma listę `pola` z typami `liczba` (suwak
   min/max/krok), `kolor` (#RRGGBB), `tekst` (do 400 znaków), `przelacznik`, `wybor` (opcje) i `krzywa`
   (cubic-bezier z uchwytami do przeciągania i gotowymi krzywymi). Zmiana jest widoczna od razu w bieżącej klatce;
   zmienione pole ma ↺ z zapisaną wartością. **Zapisz parametry** zapisuje tylko wartości pól ze schematu (typy
   i zakresy sprawdza serwer, zapis atomowy); kod strony i reszta pliku zostają. Strona bez `window.__params`
   dostaje ostrzeżenie, że zmiany nie będą widoczne na żywo.
-- **Pomiar:** okno czyta `pomiar.json` (`html_wideo.py pomiar`) i liczy jego aktualność tym samym odciskiem co
-  Wideograf (`pomiar.py` w pluginie). Lista ustaleń (błędy, ostrzeżenia, wyjątki z powodem) przewija do chwili
+- **Pomiar:** okno czyta `pomiar.json` (`jarvo skrypt html_wideo pomiar`) i liczy jego aktualność tym samym odciskiem co
+  Wideograf (`pomiar.rs` w pluginie). Lista ustaleń (błędy, ostrzeżenia, wyjątki z powodem) przewija do chwili
   problemu. Zapis parametrów zmienia odcisk, więc raport od razu staje się nieaktualny: „gotowe” wymaga nowego pomiaru.
 - **Poproś Wideografa** wysyła prośbę ze ścieżką strony, kursorem czasu i niezapisanymi zmianami („tempo: 1 → 1.25”)
   oraz poleceniem pomiaru i renderu. Odpowiedź widać w oknie.
@@ -594,10 +594,10 @@ Jak Jarvo wchodzi w dashboard Hermesa. Kod Hermesa zostaje bez zmian poza łatka
   i **Aktualizuj Hermesa** Hermes przechodzi na `/sessions`, bo tam pokazuje dziennik akcji; łatka tego nie zmienia.
 - **Łatka i jej kontrola.** `branding/powloka.json` opisuje każdą zmianę w pakiecie Hermesa wzorcem i dokładną liczbą
   trafień (menu: 1, przekierowania: 2), a selektory powłoki, które aplikacja chowa (`#app-sidebar`, nagłówek i zasłona
-  menu na telefonie, odstęp pod nagłówkiem), dowodem w kodzie Hermesa. Inna liczba trafień = `patch_dashboard.py`
+  menu na telefonie, odstęp pod nagłówkiem), dowodem w kodzie Hermesa. Inna liczba trafień = `jarvo skrypt patch_dashboard`
   kończy się kodem 1 i build obrazu staje: nowa wersja Hermesa wymaga przeglądu łatki. Druga łatka na tym samym
   pakiecie niczego nie zmienia (wzorce „gotowe”).
-- **Loader i zasoby.** `dist/index.js` pluginu (najwyżej 4 KB, pilnuje tego `hqbuild.py`) ładuje się na każdej stronie
+- **Loader i zasoby.** `dist/index.js` pluginu (najwyżej 4 KB, pilnuje tego `jarvo skrypt hqbuild`) ładuje się na każdej stronie
   dashboardu, ale pakiet aplikacji (`app-<skrót>.js`, `app-<skrót>.css`, kroje) pobiera dopiero na `/jarvo`, z trasy
   `/api/plugins/jarvo-hq/zasoby/` (za logowaniem). Nazwa zawiera skrót sha256 treści, obok leży bliźniak `.gz`
   (wysyłany, gdy przeglądarka przyjmuje gzip), nagłówek `Cache-Control: private, max-age=31536000, immutable`. Nowy
@@ -645,7 +645,7 @@ wzmianki, kontekst, lista agentów. Build kopiuje je do pluginu (`PLUGIN_FILES` 
 `plugin_api.py` razem z silnikiem z etapu 2b (sekcja 2e). Każdy z nich to czysty Python (sqlite3, bez Hermesa
 i FastAPI), więc testy idą na hoście. Front aplikacji, który z nich korzysta, przychodzi w etapie 3.
 
-- **Magazyn `rozmowy.db`** (`hq/plugin/rozmowy.py`, klasa `Rozmowy`). Plik `/opt/data/jarvo/state/rozmowy.db`,
+- **Magazyn `rozmowy.db`** (`hq_rozmowy.rs`, klasa `Rozmowy`). Plik `/opt/data/jarvo/state/rozmowy.db`,
   tryb 0600, WAL, `synchronous=NORMAL`, klucze obce, `busy_timeout` 5 s. Pisze jedno połączenie (wątek silnika), każdy
   zapis w jednej transakcji `BEGIN IMMEDIATE`; inne wątki czytają krótkimi połączeniami tylko do odczytu. Tabele:
   - `watki`: rozmowy z paska bocznego (tytuł i jego źródło `auto`/`wlasciciel`/`import`, rodzaj `zwykly`, `import`,
@@ -678,7 +678,7 @@ i FastAPI), więc testy idą na hoście. Front aplikacji, który z nich korzysta
   (Baza)”, aktywność z ostatniej aktywności sesji w Hermesie). Idempotentny po sesji (tabela `sesje`); pomija puste i „None”, agentów spoza
   floty, złe ścieżki, sesje bez wiersza w state.db i bez wiadomości właściciela. Plik i state.db zostają bez zmian,
   sesji w Hermesie nie przemianowujemy.
-- **Czytnik sesji** (`hq/plugin/czytnik.py`). Oś czasu wątku czyta wiersze sesji ze state.db profilu, zawsze tylko do
+- **Czytnik sesji** (`czytnik.rs`). Oś czasu wątku czyta wiersze sesji ze state.db profilu, zawsze tylko do
   odczytu. Główna droga to projekcja Hermesa (`SessionDB(read_only=True).get_messages(…, include_compacted=True)`
   i `_project_for_display`, to samo co `GET /api/sessions/{id}/messages`): kolejność po `display_order`/id, jedna
   pozycja na pokolenie kompresji, bez wierszy `model_only`, streszczenia kompresji rzutowane, nieudane tury jako
@@ -699,18 +699,18 @@ i FastAPI), więc testy idą na hoście. Front aplikacji, który z nich korzysta
   `tests/stan_hermesa.py`. Po aktualizacji Hermesa zrzucamy schemat na nowo z `sqlite_master` state.db dowolnego
   profilu (otwartego z `?mode=ro`), poprawiamy `SCHEMAT_WYMAGANY`, gdy kolumny się zmieniły, i uruchamiamy
   `--porownaj` na prawdziwej sesji.
-- **Wzmianki** (`hq/plugin/wzmianki.py` i bliźniak przeglądarki `hq/web/src/12-wzmianki.js`, wspólne wektory
+- **Wzmianki** (`hq_wzmianki.rs` i bliźniak przeglądarki `hq/web/src/12-wzmianki.js`, wspólne wektory
   `tests/data/wzmianki.json`). `@uchwyt` na początku wiadomości wysyła ją wprost do agenta; bez wzmianki wiadomość idzie
   do koordynatora wątku (Jarvo), a adresat nie przechodzi na następną wiadomość. Uchwyty porównujemy po złożeniu
   (`@Łowca` = `@lowca`). Słowa zarezerwowane (`@file:…`, `@all`, `@wszyscy`, …) i nieznane uchwyty zostają tekstem.
   `@agent` w środku zdania nie wysyła, tylko daje ostrzeżenie. `@jarvo @web …`: pracę dostaje koordynator, reszta
   trafia do treści jako dopisek. Powyżej 3 adresatów aplikacja pyta o potwierdzenie. Uchwyt agenta to pole `handle`
   we `fleet.yaml` (docs/PROFILE-SPEC.md).
-- **Lista agentów** (`hq/plugin/agenci.py`). Flota z `fleet.json` pluginu, a przy `JARVO_E2E=1` także agenci testowi
+- **Lista agentów** (`hq_agenci.rs`). Flota z `fleet.json` pluginu, a przy `JARVO_E2E=1` także agenci testowi
   z `/opt/data/jarvo/state/agenci.json`: tylko wpisy `"test": true` z profilem `test-e2e-*` i wolnym uchwytem
   (`{"test-e2e-a": {"handle": "teste2ea", "nazwa": "Test A", "test": true}}`). Własnych agentów właściciela (wpisy
   bez `test`) lista na razie pomija. Nazwę profilu sprawdza przed zbudowaniem ścieżki (`profil()`).
-- **Blok kontekstu** (`hq/plugin/kontekst.py`, wektory `tests/data/kontekst.json`). Agent, który dostaje wiadomość
+- **Blok kontekstu** (`hq_kontekst.rs`, wektory `tests/data/kontekst.json`). Agent, który dostaje wiadomość
   w wątku, dostaje przed nią to, co przegapił od swojej ostatniej wypowiedzi (`widzial_at`), zawsze po polsku:
 
   ```text
@@ -735,7 +735,7 @@ i FastAPI), więc testy idą na hoście. Front aplikacji, który z nich korzysta
   nawiasów idzie znak po znaku z wyjściem przy pierwszej niezgodności (koszt liniowy także dla JSON-u i linków
   markdown), a silnik składa blok w wątku roboczym, nie na pętli silnika. Ten sam moduł składa
   zlecenie od Jarva (`[Zlecenie od Jarva <kod>]`) i raport nadzoru (do 4 pozycji, najwyżej 3500 znaków).
-- **`ochrona.utajnij`** (`hq/plugin/ochrona.py`): ukrywa sekrety w tekście, który aplikacja przekazuje agentom albo
+- **`ochrona.utajnij`** (`ochrona.rs`): ukrywa sekrety w tekście, który aplikacja przekazuje agentom albo
   zapisuje: najpierw `redact_sensitive_text` Hermesa (gdy jest), potem zawsze wzorce Komputera (kopia `SEKRETY`
   i `KARTA` z `rust/jarvo-logika-komputera/src/infra_zasady.rs`, test pilnuje zgodności) i numery kart z sumą Luhna → `[ukryte]`.
 - **Atrapa modelu do testów** (`jarvo skrypt atrapa_modelu`, docs/JARVO-CALOSC.md): `[wolno:<s>]` rozkłada strumień na
@@ -750,7 +750,7 @@ Etap 2b: silnik rozmów działa w procesie dashboardu i ma trasy HTTP. Aplikacja
 więc dziś z silnika korzystają testy i `curl`. Wszystkie trasy są pod `/api/plugins/jarvo-hq/`, za logowaniem
 dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sekcja 3).
 
-- **Wątek silnika** (`hq/plugin/silnik.py`). Startuje przy imporcie wtyczki (aplikacja dashboardu ma `lifespan`, więc
+- **Wątek silnika** (`silnik.rs`). Startuje przy imporcie wtyczki (aplikacja dashboardu ma `lifespan`, więc
   `on_startup` routera wtyczki nigdy by się nie wykonał): jeden wątek tła `jarvo-silnik` z własną pętlą asyncio.
   Ma jedyne połączenie piszące `rozmowy.db`, klienta httpx bramy, rejestr przebiegów i obserwator plików. Trasy
   wołają go przez `wykonaj(coro)`, odczyty listy i osi idą przez `asyncio.to_thread` krótkimi połączeniami tylko do
@@ -763,7 +763,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   i wyjątki zadań tła (też te, których nikt nie odebrał: własna obsługa wyjątków pętli) mają tylko nazwę typu
   wyjątku, nigdy jego tekstu. Anulowanie trasy (klient się rozłączył) nie przerywa operacji na pętli silnika
   w połowie: `wykonaj` ją osłania, operacja kończy się, wynik przepada.
-- **Klient bramy** (`hq/plugin/brama.py`). Jedna brama Hermesa z `multiplex_profiles`: profil pod `/p/<profil>/…`,
+- **Klient bramy** (`brama.rs`). Jedna brama Hermesa z `multiplex_profiles`: profil pod `/p/<profil>/…`,
   klucz `API_SERVER_KEY` z `.env` profilu (w pamięci 60 s; nigdy w przeglądarce, dzienniku ani odpowiedzi).
   `POST /v1/runs {input, session_id, author}` z `Idempotency-Key: jarvo-<id przebiegu>`; ciało jest czystą funkcją
   tego, co przebieg ma zapisane przed pierwszą wysyłką, więc ponowienie po restarcie dostaje ten sam przebieg bramy.
@@ -773,7 +773,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   Id sesji i przebiegu (z state.db, odpowiedzi bramy i importu) sprawdzane wzorcem przed złożeniem ścieżki (bez
   `/`, `?`, `..`), a klient httpx bramy nie bierze proxy ze zmiennych środowiska (`trust_env=False`): żądanie
   z kluczem profilu idzie tylko do lokalnej bramy.
-- **Przebieg** = jedna tura agenta zlecona przez aplikację (`hq/plugin/przebiegi.py`, klasa `Rejestr`). Stany:
+- **Przebieg** = jedna tura agenta zlecona przez aplikację (`przebiegi.rs`, klasa `Rejestr`). Stany:
 
   ```text
   kolejka(start | zajety_agent | tura | limit | brama | wstrzymane) ─► wysylanie ─► przyjety ─► pracuje ─► gotowe
@@ -908,7 +908,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     właściciela do tego agenta z ostatnich 2 h (od ostatniej odpowiedzi ze stemplem) zamawia listę z liczbą opcji
     co najmniej 10 (`zamowienie_listy`: „30/40 opcji”, „30-40 ofert”, „30 do 40 propozycji”, „kilkadziesiąt
     produktów”, „MIN37 pozycji”; tekst bez wielkich liter i polskich znaków), a odpowiedź ma co najmniej 3 linki
-    i nie ma stempla `lista.py wynik` („Lista sprawdzona: N pozycji, M sklepów, kategorie: …” i co najmniej N
+    i nie ma stempla `jarvo skrypt lista wynik` („Lista sprawdzona: N pozycji, M sklepów, kategorie: …” i co najmniej N
     linków): polecenie dokończenia skillem `lista-wyboru`, najwyżej raz na łańcuch.
   - **Koniec**: każde przejście do stanu końcowego wysyła `przebieg.koniec`, także `anulowane` i `wlaczony`.
   - **Restart dashboardu**: przebiegi w `kolejka`/`dopisany` zostają (`dopisany` rozstrzyga wiersz `steer`
@@ -920,7 +920,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     Tury „tylko z osi czasu” (bez `run_id`) bramy nie da się zapytać: liczą się tylko dzierżawa i wiersze.
     Po 2 h pracy przebieg ma znacznik `dlugo` (`JARVO_HQ_DLUGO_S`). Dzienniki przebiegów, których wiersza już nie
     ma (wątek usunięty na stałe), sprząta z pamięci.
-- **Strumień SSE** (`hq/plugin/strumien.py`, `GET /strumien?klient=k_…&watki=w_…,w_…&od=<kursor>`). Jeden na
+- **Strumień SSE** (`strumien.rs`, `GET /strumien?klient=k_…&watki=w_…,w_…&od=<kursor>`). Jeden na
   przeglądarkę (nowe połączenie tego samego `klient` zamyka starsze). Kursor `<epoka>.<seq>`; wznowienie
   z `Last-Event-ID` (wygrywa) albo `?od=`. Pierścień 2000 zdarzeń albo 5 minut; za stary kursor, inna epoka
   (restart procesu) albo przepełniona kolejka połączenia = `reset` i klient pobiera stan od nowa. `reset` niesie
@@ -949,11 +949,11 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   ≤ migawki. `seq` wątku jest brany przed odczytem (zdarzenie z czasu odczytu przyjdzie jeszcze raz zamiast
   zginąć), a `tekst_dotad` przebiegu nie zawiera tekstu czekającego w buforze delt (przyjdzie deltą z wyższym
   `seq`).
-- **Oś czasu** (`hq/plugin/scalanie.py`, `GET /rozmowy/<id>/os?przed=|po=&limit=`): wpisy aplikacji scalone
+- **Oś czasu** (`hq_scalanie.rs`, `GET /rozmowy/<id>/os?przed=|po=&limit=`): wpisy aplikacji scalone
   z wierszami sesji członków (czytnik, sekcja 2d). Nasze wiersze użytkownika (z blokiem kontekstu i obrazami jako
   `[screenshot]`) są ukryte, bo pokazuje je wpis właściciela. Rodzaje pozycji: `wlasciciel`, `system`, `agent`,
   `kroki` (narzędzia z czasem, błędem i adresem `ref` do szczegółów), `przekazanie` (`kanban_create`), `budzenie` (wiersz `[kanban] Task …`,
-  `hq/plugin/budzenia.py`, szablon z `/opt/hermes/locales/en.yaml`), `dopisano` (obcy steer), `dostawa`, `obca`
+  `hq_budzenia.rs`, szablon z `/opt/hermes/locales/en.yaml`), `dopisano` (obcy steer), `dostawa`, `obca`
   (wiadomość spoza aplikacji), `kompresja`, `blad_tury`, `luka` (sesja rodowodu usunięta). Obcy dopisek pokazujemy
   bez znacznika Hermesa. Odpowiedź asystenta bez linii `[SILENT]` (cicha odpowiedź na budzenie, `scalanie.bez_ciszy`);
   sama cisza nie daje pozycji. Pozycje trwającej tury
@@ -963,7 +963,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   `po` po turze Operatora wracał pusty i skończony żywy dymek zostawał zamiast odpowiedzi). Kursor jest
   nieprzezroczysty; zmiana pokolenia kompresji = `pelny: true`. Członek, którego state.db nie da się przeczytać
   (zmieniony schemat Hermesa), wypada z osi z `niedostepni: [agent]` zamiast błędu całej osi.
-- **Obserwator plików** (`hq/plugin/obserwator.py`, co 1 s, co 0,5 s przy pracy): state.db członków (przedłużenie
+- **Obserwator plików** (`obserwator.rs`, co 1 s, co 0,5 s przy pracy): state.db członków (przedłużenie
   rodowodu po kompresji z rotacją, nowe wiersze spoza naszej tury = `watek.os`; nieprzeczytane i podgląd tylko
   o wiadomości agenta wśród nich: odpowiedź kończąca turę bez `tool_calls` i bez samej ciszy `[SILENT]` albo raport
   rutyny, nigdy kroki narzędzi (`czytnik.wiadomosci_po`); rozmówca omp tak samo z pliku sesji
@@ -971,7 +971,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   w miejscu), `agenci.json`, `update.json`; co minutę przypięcie sesji i `praca.json`, raz na dobę sprzątanie kosza
   (przypinanie i sprzątanie idą osobnym zadaniem, najwyżej jednym naraz: wolna brama nie wstrzymuje patrzenia na
   pliki).
-- **`praca.json`** (`hq/plugin/prace.py`, `/opt/data/jarvo/state/praca.json`): `{aktywne, opis, at}`; liczy nasze
+- **`praca.json`** (`hq_prace.rs`, `/opt/data/jarvo/state/praca.json`): `{aktywne, opis, at}`; liczy nasze
   przebiegi w pracy, karty kanbana w `running` i obce tury z ważną dzierżawą. `install-fleet.sh` ostrzega przed
   restartem bramy, gdy plik jest świeży (< 2 min) i `aktywne > 0` („trwa praca agentów (N); restart bramy ją
   przerwie (w aplikacji: Ponów)”); instalacja nie czeka. Linie opisu (tytuły kart pisane przez agentów) drukuje bez
@@ -991,7 +991,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   | `GET /eksport/rozmowy?rozmowcy=<klucz>,…&agenci=<profil>,…&pozostale=1` | Ustawienia › Eksport: stałe rozmowy wybranych rozmówców, zwykłe rozmowy z wybranymi agentami (członkowie wątku) i przy `pozostale=1` wszystkie zwykłe rozmowy (z Archiwum, bez kosza), każda raz. Jedna rozmowa = ten sam plik `.md` co wyżej; więcej = `rozmowy-jarvo-<RRRR-MM-DD>.zip` z plikiem `.md` na rozmowę (`rozmowa-<tytuł ASCII>.md`, powtórka z `-2`, `-3`: nazwy bezpieczne na Windows), składany w pliku tymczasowym na dysku i wysyłany kawałkami po 64 KB; pusty wybór = 422 `pusto`, odczyt tylko z panelu (`Sec-Fetch-Site`) |
   | `GET /agenci` | agenci aplikacji: nazwa, uchwyt, aliasy wzmianek, opis (z `JARVO_E2E=1` także testowi); źródło listy „Do:” i podpowiedzi `@` |
   | `GET /przebiegi/<id>`, `POST …/stop`, `…/anuluj`, `…/wyslij-teraz`, `…/zgoda {wybor, request_id}`, `…/dopisz {tekst, klucz?}`, `…/ponow` | przebieg i sterowanie nim |
-  | `GET /karty?id=t_a,t_b` | karty pracy wątku (`hq/plugin/karty.py`, najwyżej 40): `etap` (`czeka`, `pracuje`, `zablokowana`, `gotowe`, `porzucona`, a dla starych zadań z historii także `do_oceny`, `ocena`, `poprawki`), `agent` (wykonawca), `od`/`koniec`, `notatka` (heartbeat), `teraz` (ostatni krok sesji pracownika), `podsumowanie` (co zrobił wykonawca), `ocena` (werdykt sędziego dla starych kart z historii), `pliki` (artefakty), `proby`, `powod` (blokada); teksty przez `ochrona.utajnij` |
+  | `GET /karty?id=t_a,t_b` | karty pracy wątku (`hq_karty.rs`, najwyżej 40): `etap` (`czeka`, `pracuje`, `zablokowana`, `gotowe`, `porzucona`, a dla starych zadań z historii także `do_oceny`, `ocena`, `poprawki`), `agent` (wykonawca), `od`/`koniec`, `notatka` (heartbeat), `teraz` (ostatni krok sesji pracownika), `podsumowanie` (co zrobił wykonawca), `ocena` (werdykt sędziego dla starych kart z historii), `pliki` (artefakty), `proby`, `powod` (blokada); teksty przez `ochrona.utajnij` |
   | `GET /karty/<id>` | to samo i `przebieg`: kroki i wypowiedzi z sesji kanbana wykonawcy (a dla starych kart z historii także sędziego; najwyżej 80 najnowszych); sesję przebiegu wiąże profil, źródło `kanban` i czas startu |
   | `GET /strumien`, `POST /strumien/<klient>/subskrypcje` | SSE (wyżej) |
 
@@ -1069,7 +1069,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   i bramy, Ponów, limit (trasa `POST /e2e/limit {limit}`, tylko z `JARVO_E2E=1`, to samo co
   `JARVO_HQ_MAX_PRZEBIEGOW` bez restartu; na końcu wraca poprzedni limit z odpowiedzi trasy) i 429 bramy, zgoda
   z odmową i wygaśnięciem, Stop, dopisz, obrazy,
-  budzenie z karty kanbana, import, czytnik, `validate.py`. Na końcu: bez odmów ochrony zapisu, bez treści
+  budzenie z karty kanbana, import, czytnik, `jarvo skrypt validate`. Na końcu: bez odmów ochrony zapisu, bez treści
   wiadomości w `jarvo-hq.log`, wątki testu usunięte. To, czego strona nie zrobi (state.db, surowa brama, kanban,
   import na tymczasowej bazie), robi `tests/live/jarvo_e2e_etap2.py`; klucze profili nigdy nie trafiają na wyjście.
   Pułapka przy każdym wyjściu usuwa atrapę, profile, wpisy `agenci.json`, tablicę kanbana `jarvo-e2e`, resztki
@@ -1146,7 +1146,7 @@ innych kanałów etap 6.
   odpowiedzi = „Jarvo chwilowo nie odpowiada. Spróbuję ponownie.”; czerwonego paska nie ma. Opis zespołu i lista
   agentów są w Ustawieniach › Zespół, nie na starcie. Wiadomość wysłana ze startu, zanim brama wstanie, czeka w kolejce. Koordynator nowej rozmowy to Jarvo; tylko
   w instalacji testu (`funkcje.e2e`) test podmienia go na `test-e2e-j` (`localStorage` `jarvo.e2e.koordynator`).
-  - `GET /app` (`hq/plugin/trasy_aplikacji.py`, `aplikacja.py`): `wersja`, `silnik`, `agenci` (z krótką `rola`
+  - `GET /app` (`hq/plugin/trasy_aplikacji.py`, `jarvo skrypt aplikacja`): `wersja`, `silnik`, `agenci` (z krótką `rola`
     i `pokoj` z `fleet.yaml`), `wlasciciel {imie, firma}`, `gotowosc {model {dostawca, polaczony, sposob}, brama
     ok|startuje|niedostepna, profil_wlasciciela, pierwsza_sesja, rutyny}` (`rutyny`: choć jedna rutyna Jarva jest
     włączona; instalacja natywna), `ustawienia` (limity wysyłki), `funkcje`, `decyzje` (liczba pytań
@@ -1161,7 +1161,7 @@ innych kanałów etap 6.
     Bez trasy `/app` (stary plugin w trakcie aktualizacji) aplikacja bierze agentów z `/agenci` albo `/fleet`
     i stan z `/update`; inny błąd = pasek „Nie udało się wczytać Jarva” z **Ponów** i ponowieniem po 2–30 s.
   - `GET /podpowiedzi?miejsce=start` i `POST /podpowiedzi/<id>/reakcja {rodzaj, klucz?}`
-    (`hq/plugin/podpowiedzi.py`, warstwa nauki N0): budżet 4 (najpierw „Czeka na Ciebie”, potem do 3 starterów),
+    (`hq_podpowiedzi.rs`, warstwa nauki N0): budżet 4 (najpierw „Czeka na Ciebie”, potem do 3 starterów),
     starter na specjalistę z floty, PL i EN, reakcje `pokazana`, `kliknieta`, `odrzucona`, `nigdy` w `nawyki.db`
     (idempotentne po `klucz`), kolejność z rankingu Beta; starter odrzucony 2 razy śpi 14 dni, 3 razy = wyłączony.
     Klik startera ustawia „Do:” na koordynatora także wtedy, gdy panel pamięta „Zwykłą rozmowę” (starter to praca zespołu).
@@ -1203,7 +1203,7 @@ innych kanałów etap 6.
 - **Wybór modelu:** na górze widać wybrany model i dostawcę rozmowy, a plan pochodzi z właściwego konta Hermesa albo omp. Wybór nie potwierdza, że ostatnią odpowiedź obsłużył główny dostawca. Po zapisie w **Mózgu floty** można sprawdzić użycie lub zmienić dostawcę.
 - **Model na starcie** (1.12 właściciel: „chcę wysłać lokalnemu modelowi, a nie mogę wybrać”): na starcie i w `#/nowa`
   obok „Do:” pigułka modelu (`ModelStartu` w pakiecie „stopka”, ten sam `ModelWybor` i ta sama wysuwka co w stopce
-  rozmowy; w rdzeniu tylko wejście `Leniwy`). Lista z `GET /opcje?agent=<koordynator>` (komendy.py: `Wykonawca.opcje`
+  rozmowy; w rdzeniu tylko wejście `Leniwy`). Lista z `GET /opcje?agent=<koordynator>` (komendy.rs: `Wykonawca.opcje`
   bez rozmowy, jak `GET /rozmowy/{id}/opcje`, z Local AI z llama-swap), pigułka pokazuje domyślny model agenta, na
   którym rozmowa i tak by poszła. Inny wybór czeka w sklepie (`model_startu`, znika przy wyjściu ze startu) i idzie
   z `POST /rozmowy` jako `model {model, provider}`; trasa (`model_startu` w trasy_rozmow.py) sprawdza go na liście
@@ -1266,7 +1266,7 @@ innych kanałów etap 6.
     „Wcześniejsze notatki”. Wartości jedną linią bez Markdownu (bez `#`, `*`, `[`, `<`, `|`…), linki tylko znakami
     adresu; zapis atomowy (plik tymczasowy + `os.replace`); treści właściciela nie ma w logach. Odpowiedź:
     `{wlasciciel, gotowosc}`; puste imię po czyszczeniu = 422 `zle_dane`, błąd zapisu = 500 `zapis`.
-  - `POST /app/klucz {klucz ≤ 400}` (`hq/plugin/mozg.py`, jeden naraz): rozpoznanie dostawcy, jedno zapytanie do
+  - `POST /app/klucz {klucz ≤ 400}` (`mozg.rs`, jeden naraz): rozpoznanie dostawcy, jedno zapytanie do
     niego (200/429 = działa, 401/403 = zły), zapis do głównego `.env` (600), rozdanie agentom (`share_keys.sync`),
     przełączenie profili floty na zestaw dostawcy z `fleet.yaml` (`modele`: `anthropic`, `openai-api`, `openrouter`;
     poziom agenta, delegacja, model kompilacji skarbca, zapasowy) i trwały wybór w `state/dostawca-modeli.json`,
@@ -1362,7 +1362,7 @@ innych kanałów etap 6.
   („tylko ta wiadomość”), po wysłaniu wraca koordynator, × i Esc anulują wybór. Wzmianka w środku zdania nie zmienia
   adresata: podpowiedź pod polem mówi, że wiadomość dostanie koordynator. `@` otwiera podpowiedzi agentów (listbox,
   strzałki, Enter/Tab, Esc; koordynator pierwszy, bez archiwalnych). Więcej niż 3 adresatów (`WIELU`, ten sam próg
-  co `wzmianki.py`) = pytanie przed wysłaniem; Anuluj zostawia tekst w polu. Załączniki: przycisk, wklejenie
+  co `hq_wzmianki.rs`) = pytanie przed wysłaniem; Anuluj zostawia tekst w polu. Załączniki: przycisk, wklejenie
   i przeciągnięcie; obrazy idą jako data URL (do 4), reszta przez `/upload`. Szkic na wątek (`sklep.szkice`,
   `localStorage` po 500 ms). Gdy brama startuje albo nie odpowiada, pod polem stoi „wiadomość poczeka w kolejce”.
   Nad polem pasek trwającej pracy (agent, stan, czas) z **Zatrzymaj**; Esc Esc zatrzymuje wszystkie prace wątku.
@@ -1396,7 +1396,7 @@ innych kanałów etap 6.
   i tryb szybki to nowszy z dwóch: wybór panelu (`model.json`) albo zmiana w sesji. Oś pokazuje kompresję jako
   „Kontekst skompresowany: 611k → 44k tokenów”. Na wąskim ekranie (poniżej 640 px) zostają model (skracany
   wielokropkiem) i pierścień, bez napisu „Do:”.
-- <a id="komendy"></a>**Komendy** (`33-komendy.js`, serwer `hq/plugin/komendy.py`): tekst `/nazwa …` nigdy nie idzie do
+- <a id="komendy"></a>**Komendy** (`33-komendy.js`, serwer `komendy.rs`): tekst `/nazwa …` nigdy nie idzie do
   agenta (brama Hermesa nie wykonuje komend: `input` `/v1/runs` trafia prosto do modelu, a obsługa `/…` żyje tylko
   w kanałach gatewaya; trasa wiadomości odpowiada 409 `komenda`). Po wpisaniu „/” menu komend rozmowy (`GET /komendy`:
   działające najpierw, reszta rejestru Hermesa po wpisaniu nazwy jako niedostępna z powodem); Enter wykonuje, Tab
@@ -1541,7 +1541,7 @@ innych kanałów etap 6.
   (przewijanie strzałkami), pole wiadomości ma pierścień fokusu na całej ramce kompozytora.
 - **Język** (`04-i18n.js`): `T(klucz, {n, …})` ze słownika PL i EN (325 kluczy w każdym), liczba mnoga po polsku
   (`one`, `few`, `many`, `other`) i angielsku (`one`, `other`), język z Hermesa (`useI18n`), nazwy agentów bez odmiany
-  w szablonach. `validate.py` sprawdza, że oba słowniki mają te same klucze i komplet form.
+  w szablonach. `jarvo skrypt validate` sprawdza, że oba słowniki mają te same klucze i komplet form.
 - **Skróty** (`05-skroty.js`, lista w Konto): Ctrl/⌘+Shift+O nowa rozmowa, Ctrl/⌘+Shift+S pasek, Ctrl/⌘+,
   ustawienia, Ctrl/⌘+/ skróty, Alt+↑/↓ poprzedni i następny wątek, F6 i Shift+F6 między regionami (pasek, główna,
   szuflada), `/` do pola wiadomości (bez kompozytora na ekranie: szukaj). W polach tekstowych działają tylko skróty
@@ -1556,10 +1556,10 @@ innych kanałów etap 6.
   `javascript:`, `data:text/html`, `vbscript:`, encje i znaki sterujące w adresie) zostają tekstem, a złośliwe wejście
   mieści się w 250 ms. `tests/test_hq_front.py`: nazwy najwyższego poziomu w `src/*.js` jednoznaczne (pakiet to jeden IIFE), bez
   `innerHTML`, każdy klucz `T("…")` w obu słownikach, te same tokeny w obu motywach i ich kontrast, każda klasa
-  `j-*` z kodu ma styl, CSS aplikacji tylko pod `.jarvo-app`, pakiet przechodzi `node --check`. `validate.py`
+  `j-*` z kodu ma styl, CSS aplikacji tylko pod `.jarvo-app`, pakiet przechodzi `node --check`. `jarvo skrypt validate`
   sprawdza przy każdym przebiegu jednoznaczność nazw, zgodność słowników, sekcje minimum szuflady (Połączenia,
   Konto, System, każda z nazwą w słowniku; Klucze i Modele w ramce), zasadę trybu „bezpośrednio”
-  w `docs/BOSS.md` i w SOUL Jarva oraz znaczniki bloku kontekstu w każdym złożonym SOUL i w `kontekst.py`. `tests/test_aplikacja.py` (14 testów):
+  w `docs/BOSS.md` i w SOUL Jarva oraz znaczniki bloku kontekstu w każdym złożonym SOUL i w `hq_kontekst.rs`. `tests/test_aplikacja.py` (14 testów):
   właściciel z `USER.md`, model OAuth, na klucz (sama nazwa zmiennej, wartość nie wychodzi) i własny, brama
   z dziennika startów, cała gotowość bez sekretów, startery (zimny start, budżet, kolejność, odrzucenie, „nigdy”,
   rozpad wag), `GET /app` jednym zapytaniem, „Czeka na Ciebie” i reakcje, aktualizacja po pracy dopiero po 30 s
@@ -1660,7 +1660,7 @@ innych kanałów etap 6.
 
 W stopce bloczka wpisywania, obok pierścienia kontekstu: limit konta, na którym pracuje rozmówca (`dostawca` z licznika:
 Hermes z modelu profilu, omp z prefiksu modelu), dwa cienkie paski 5 h i tygodnia z procentami, od 80% bursztyn, od 95%
-czerwień; klik = wysuwka z planem i czasem odnowienia. Serwer (`hq/plugin/limity.py`, `GET /limity`) pyta źródła
+czerwień; klik = wysuwka z planem i czasem odnowienia. Serwer (`limity.rs`, `GET /limity`) pyta źródła
 najwyżej raz na 30 s, przeglądarka trzyma jedną odpowiedź dla wszystkich rozmów i odświeża ją co 30 s; otwarcie
 wysuwki limitu i powrót do panelu pytają z `?swieze=1` (stan nie starszy niż 5 s). Odpowiedź: `{dostawcy, konta,
 czas}`; konto = `{id, nazwa, plan, okna: [{id: 5h|7d, procent, reset}], konto?, model?}` (`konto`: nazwa konta albo
@@ -1704,7 +1704,7 @@ W rozmowie z rozmówcą na omp „Dodaj model” na dole wysuwki modelu otwiera 
 Model w Ustawieniach: ta dodaje klucze flocie Hermesa, a Operator i Kernel chodzą na omp. W rozmowie z agentem Hermesa
 (`sesja: null`) przycisk prowadzi do Ustawień › Model jak wcześniej. Formularz: dostawca (Anthropic, OpenAI, Google
 Gemini, OpenRouter, zgodny z OpenAI z adresem API i nazwą, np. Numes), klucz w polu hasła (czyszczony po zapisie),
-„Sprawdź i zapisz” = `POST /omp/klucze` `{sesja, dostawca, klucz, url?, nazwa?}` (`hq/plugin/klucze_omp.py`):
+„Sprawdź i zapisz” = `POST /omp/klucze` `{sesja, dostawca, klucz, url?, nazwa?}` (`klucze_omp.rs`):
 
 1. jedno tanie zapytanie do dostawcy, bez generowania: `GET /v1/models` (Anthropic, OpenAI), `GET /v1beta/models`
    (Gemini, klucz w nagłówku `x-goog-api-key`), `GET /api/v1/key` (OpenRouter, bo jego lista modeli jest publiczna),
@@ -1819,7 +1819,7 @@ zadania w toku, po potwierdzeniu drugim kliknięciem, uruchamia `jarvo flota sto
 
 ### Oś floty: zbieracz, baza, `jarvo flota os`, „Teraz we flocie”
 
-Zaplecze widoku `#/os` (`hq/plugin/os_floty.py`, testy `tests/test_os_floty.py`). Każde zlecenie dowolnego agenta to
+Zaplecze widoku `#/os` (`os_floty.rs`, testy `tests/test_os_floty.py`). Każde zlecenie dowolnego agenta to
 jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy składa panel ze źródeł.
 
 - **Baza** `<dane>/jarvo/state/os-floty.db` (WAL, 0600, na Windows lista dostępu tylko dla właściciela): tabela `zadania` (id, rodzaj, agent, zlecil, kanal, tytul,
@@ -1927,9 +1927,9 @@ prowadzą); Historia bez dnia otwiera ostatni dzień z raportami (tego rodzaju p
   drugi klik nie dubluje cytatu. Dzień Historii obejrzany bez filtra przesuwa znacznik przeczytanych (flaga „nowy”).
 - **Konwencja rutyn** (`shared/protocol/kontrakt-zlecenia.md` p. 18, w SOUL każdego agenta, też z nakładki): raport
   rutyny kończy się w formacie `SEDNO:` jednym zdaniem, potem najwyżej 3 punkty `• etykieta: wartość`, potem pytania do
-  właściciela, jeśli są. `briefy.py` nie bierze linii bloku za nagłówek decyzji.
+  właściciela, jeśli są. `jarvo skrypt briefy` nie bierze linii bloku za nagłówek decyzji.
 
-- **Archiwum** (`hq/plugin/raporty.py`, w kodzie „raporty”, bo „aktualizacja” to aktualizacja Jarva): pętla silnika co
+- **Archiwum** (`raporty.rs`, w kodzie „raporty”, bo „aktualizacja” to aktualizacja Jarva): pętla silnika co
   30 s czyta nowe zapisy `<dane>/profiles/<profil>/cron/output/<zadanie>/*.md` (Hermes trzyma 50 na zadanie) i przepisuje
   raporty do `<jarvo>/state/raporty.db`. Raport = odpowiedź po `## Response`, wyjście skryptu `no_agent` albo błąd;
   cisza (`[SILENT]`, `**Status:** silent`, `wakeAgent=false`) nie jest raportem. Treść przez `utajnij`.
@@ -1955,7 +1955,7 @@ prowadzą); Historia bez dnia otwiera ostatni dzień z raportami (tego rodzaju p
   w pamięci karty: ponowne wejście i powrót do dnia rysują się od razu, świeże dane podmieniają je w tle; raport to
   `React.memo`, nazwy dni i formaty dat z pamięci.
 - **Raport w rozmowie**: raport rutyny (cel `local`, zapis w `cron/output/`) silnik wpisuje do wątku rozmówcy
-  (`rozmowcy.raporty`, niżej); oś (`scalanie.py`, rodzaj `rutyna`) pokazuje go jako wiadomość agenta ze znacznikiem
+  (`rozmowcy.raporty`, niżej); oś (`hq_scalanie.rs`, rodzaj `rutyna`) pokazuje go jako wiadomość agenta ze znacznikiem
   „↻ <rutyna>”, a podgląd w lewej kolumnie jako „<agent> · <rutyna>: …”.
   Patrol floty (`rozmowcy.TYLKO_DECYZJE`) zostaje w Aktualizacjach,
   a do rozmowy z Jarvem idzie tylko jego linia „Do decyzji: …”; bez niej raport patrolu do rozmowy nie trafia.
@@ -1994,7 +1994,7 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   **Firmy i narzędzia** (`podmioty`), **Lekcje i błędy** (`pojecia`, `bledy`), **Rozmowy i briefy** (`rozmowy`,
   `briefy`); z boku, drugorzędnie, **Dokumentacja i źródła** (`zrodla`, `skrzynka`, pliki w korzeniu) i **Archiwum**
   (`archiwum`: wycofane i zastąpione, w układzie dawnej ścieżki). `MOZG_KATEGORIE` obejmuje dokładnie foldery
-  `wiedza.py FOLDERY_SKARBCA` (jedna definicja folderów; test `test_czesci_mozgu_zgodne_z_folderami_skarbca` pilnuje,
+  `jarvo skrypt wiedza FOLDERY_SKARBCA` (jedna definicja folderów; test `test_czesci_mozgu_zgodne_z_folderami_skarbca` pilnuje,
   żeby nowy folder skarbca dostał część, a tożsamość była pierwsza i archiwum drugorzędne). Folder spoza listy jest
   własną częścią (graf z pliku bez części: najwyżej 7 części z folderów, reszta w „Pozostałych”). Instalacja zmienia
   części w `konfig/mozg.json` (`kategorie`, niżej). W części **grupy**: katalog do dwóch członów (`agenci/jarvo-web`)
@@ -2077,7 +2077,7 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
 - **Wycofane.** Notatka `status: wycofana` poza archiwum ma szarą kropkę na mapie i szary tytuł z dopiskiem
   „wycofana” w „Powiązanych”; na stronie notatki (także w archiwum) pas „Wycofana <data>: <powód>. Zastąpiona przez:
   <link>. Jarvo już z niej nie korzysta.” (`wycofano`, `powod`, `zastapiona_przez` z frontmattera).
-- **Źródła** (`hq/plugin/mozg_zrodla.py`): `GET /mozg/zrodla` zawsze zaczyna od skarbca Jarva (graf i notatki
+- **Źródła** (`mozg_zrodla.rs`): `GET /mozg/zrodla` zawsze zaczyna od skarbca Jarva (graf i notatki
   z tras `jarvo-wiedza`: `/graph`, `/note`, `/search`), dalej źródła z `<dane>/jarvo/konfig/mozg.json` instalacji:
   `{"nazwa", "nazwa_en"?, "graf": "<plik json>", "notatka_url"?: "https://…/{id}.md", "notatki"?: "<katalog .md>",
   "rozmowca"?: "s:<sesja>", "kategorie"?}`
@@ -2099,7 +2099,7 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   ekran; przeciąganie przesuwa, dwa palce przybliżają.
 ### Podagenci omp i pomocnicy z innych narzędzi
 
-Rozmówca omp (Operator, Kernel) pokazuje w pasku podagentów sesji omp (`podagenci_omp.py`, transkrypty w katalogu
+Rozmówca omp (Operator, Kernel) pokazuje w pasku podagentów sesji omp (`hq_podagenci_omp.rs`, transkrypty w katalogu
 sesji) oraz pomocników uruchomionych innym narzędziem (np. Gemini przez agy). Pomocnika zgłasza wpis
 `<skrzynka>/w-tle/<pid>.json` z polem `pomocnik` `{"nazwa", "model", "poziom", "narzedzie"}` (`omp_sesje.pomocnicy`);
 stoi na liście jako „pracuje”, dopóki żyje proces wpisu. Skrzynka jest czytana co 2 s.
@@ -2143,7 +2143,7 @@ zamiast JSON-a wyniku (`Os.wynikDelegacji`).
   właściciela: agent czeka), potem klik, prawy klik, kółko, klawisze (znak bez Ctrl, Alt i Cmd jako tekst, także AltGr)
   i wklejenie idą do aktywnej karty (`wejscie` kanału `ster`, sterownik_cdp `wejscie_wlasciciela`, bez twardych zasad:
   robi to człowiek); „Oddaj” wysyła `wznow`. Okien JavaScript i wyboru pliku podgląd jeszcze nie obsługuje.
-- **Serwer** (`hq/plugin/podglad_zywo.py`): WebSocket `/podglad/ws?token=` z uwierzytelnieniem WebSocketów Hermesa;
+- **Serwer** (`podglad_zywo.rs`): WebSocket `/podglad/ws?token=` z uwierzytelnieniem WebSocketów Hermesa;
   telefon przez scrcpy-server 5.1 (`vendor/natywne.yaml` `scrcpy-server`, przy pierwszym użyciu) i adb Jarva,
   tylko obraz H.264 bez przekodowania, pamięć konfiguracji i GOP dla nowego widza; telefon bez H.264 (iPhone, bez
   adb) zrzutem PhoneUse `/shot` co 3 s, tylko zmieniony obraz (`Phone.send`, bez pliku `.busy`); Komputer: klatki
@@ -2209,7 +2209,7 @@ lokalny, panel automatycznie kieruje ją na profil pomocniczy `jarvo-lekki` (oso
 samą multipleksowaną bramę Hermesa pod `/p/jarvo-lekki/…`. Specjaliści, karty kanbana, nadzór i rutyny zawsze działają
 w trybie pełnym.
 
-Reguła wyboru trybu (`hq/plugin/lokalne.py: tryb_dla`, decyzja zapisana w `payload["tryb"]` przed `cialo_sha`):
+Reguła wyboru trybu (`lokalne.rs: tryb_dla`, decyzja zapisana w `payload["tryb"]` przed `cialo_sha`):
 - ręczny wybór wątku (`/tryb lekki` albo `/tryb pelny`) zawsze wygrywa;
 - dostawca inny niż `local-ai` -> `pelny`;
 - model lokalny poniżej 8 mld parametrów (dla MoE liczy się liczba aktywnych parametrów na token, np.
@@ -2217,7 +2217,7 @@ Reguła wyboru trybu (`hq/plugin/lokalne.py: tryb_dla`, decyzja zapisana w `payl
 - rozmiar nieznany (i okno co najmniej 64 000) -> `pelny`.
 
 Ciągłość rozmowy w jednym wątku zapewniają dwie sesje Hermesa (pełna i `…-lekki-v1`) scalane razem na osi czasu
-(`scalanie.py`) oraz sekcja „Rozmowa do tej pory” (`kontekst.rozmowa_do_tej_pory`, do ok. 1 200 tokenów przy wejściu
+(`hq_scalanie.rs`) oraz sekcja „Rozmowa do tej pory” (`kontekst.rozmowa_do_tej_pory`, do ok. 1 200 tokenów przy wejściu
 w tryb lekki i do ok. 6 000 tokenów pominiętych tur lekkich przy powrocie na pełnego Jarva; mały model widzi tylko
 tekst rozmowy, bez wyników narzędzi). Wzmianka innego agenta (`@web` itd.) w trybie lekkim nie uruchamia floty: panel
 odpowiada jednym zdaniem, że praca floty wymaga trybu pełnego (`/tryb pelny`) albo modelu w chmurze. Plakietka w stopce
@@ -2240,7 +2240,7 @@ jarvo panel siec https on  # tailscale serve: panel pod https://<nazwa MagicDNS>
 
 - **Jak działa.** Bramka logowania Hermesa włącza się dla całego procesu (bind spoza pętli zwrotnej albo
   `dashboard.public_url`), więc zabrałaby loopbackowi tryb bez hasła, a drugi proces dashboardu miałby drugi silnik
-  rozmów na tych samych bazach. Dlatego wtyczka `jarvo-hq` (`hq/plugin/siec.py`) dokłada w tym samym procesie i na
+  rozmów na tych samych bazach. Dlatego wtyczka `jarvo-hq` (`siec.rs`) dokłada w tym samym procesie i na
   tej samej pętli zdarzeń drugi serwer uvicorn na `<adres Tailscale>:<port>`, a przed aplikacją Hermesa stawia
   bramkę. Ustawienia czyta co 5 s (`<dane>/jarvo/konfig/panel-siec.json`): włączenie, wyłączenie i nowy adres
   działają bez restartu panelu; adres jeszcze niedostępny (Tailscale wstaje po panelu) = ponowienie co 5 s. Stan
@@ -2259,15 +2259,15 @@ jarvo panel siec https on  # tailscale serve: panel pod https://<nazwa MagicDNS>
   Stronę `GET /login` podaje bramka, nie Hermes: wygląd jarvo.pl (logo, kolory, DM Sans i JetBrains Mono z `site/`),
   teksty po polsku (po angielsku, gdy w panelu wybrano inny język), jedno pole „Klucz jednorazowy” i podpowiedź, skąd
   go wziąć. Źródło `branding/panel-siec/logowanie.html`; build wtyczki (`jarvo skrypt hqbuild`) wstawia logo i kroje
-  jako data: URL i zapisuje `logowanie.html` obok `siec.py`, więc bez sesji nie trzeba żadnych innych plików. Strona
-  logowania obrazu (branding/logowanie, `patch_dashboard.py`) łata Pythona Hermesa tylko w kontenerze; natywnie łatka
+  jako data: URL i zapisuje `logowanie.html` obok `siec.rs`, więc bez sesji nie trzeba żadnych innych plików. Strona
+  logowania obrazu (branding/logowanie, `jarvo skrypt patch_dashboard`) łata Pythona Hermesa tylko w kontenerze; natywnie łatka
   `--web` zostawia Hermesa bez zmian, stąd osobna strona panelu w sieci. Link
   `http://<adres>:<port>/login?next=%2Fjarvo#klucz=…`: klucz w części po # nie idzie do serwera z adresem; strona
   wpisuje go i wchodzi sama. Sesja to ciasteczka
   Hermesa (`hermes_session_at` 12 h, `hermes_session_rt` 30 dni, odnawiane przy każdym odświeżeniu), podpisane HMAC
   sekretem `<dane>/jarvo/konfig/panel-siec.sekret` (32 bajty, tylko właściciel, nigdy na ekranie ani w logach).
 - **Aplikacja na ekranie telefonu.** Bramka podaje bez sesji `/jarvo-aplikacja.webmanifest` (standalone, start
-  `/jarvo`) i ikony `/jarvo-ikona-{180,512}.png` (`branding/panel-siec/`, kopiowane przez build obok `siec.py`)
+  `/jarvo`) i ikony `/jarvo-ikona-{180,512}.png` (`branding/panel-siec/`, kopiowane przez build obok `siec.rs`)
   i dopisuje do `<head>` strony logowania i każdej strony panelu manifest, `apple-touch-icon`
   i `apple-mobile-web-app-capable`, więc „Udostępnij → Do ekranu początkowego” na iPhonie daje Jarva bez pasków
   Safari. Aplikacja z ekranu ma własne ciasteczka: pierwsze wejście wymaga klucza z `jarvo panel klucz`.
@@ -2395,7 +2395,7 @@ widok składa się z gotowych komponentów `66-aplikacje.js` (pakiet na żądani
 - **Ochrona zapisu (CSRF).** Strony agentów na :9120 i serwery deweloperskie na innych portach `localhost` są dla
   przeglądarki tą samą witryną co dashboard, więc ciasteczko logowania (`SameSite=Lax`) mogłoby jechać z ich
   formularzami. Każda trasa zapisu obu wtyczek (`jarvo-hq`, `jarvo-wiedza`) przechodzi `ochrona.wymagaj_zapisu`
-  (`hq/plugin/ochrona.py`): `Sec-Fetch-Site: same-origin` albo `Origin` równy `Host`, a bez obu nagłówek
+  (`ochrona.rs`): `Sec-Fetch-Site: same-origin` albo `Origin` równy `Host`, a bez obu nagłówek
   `X-Jarvo-Request: 1`; do tego treść `application/json` albo ten nagłówek. Panel wysyła `X-Jarvo-Request: 1` przy
   każdym zapytaniu (także przy wysyłce plików). Odmowa: 403 `{"blad": {"kod": "csrf", …}}`, w dzienniku dashboardu
   metoda, ścieżka i powód (nigdy treść). Routery obu wtyczek tworzą trasy klasą `ochrona.Trasa`, więc nowa trasa POST
@@ -2430,7 +2430,7 @@ widok składa się z gotowych komponentów `66-aplikacje.js` (pakiet na żądani
   `state/update-request`), pliki edytora filmów (projekt `*.edycja.json`, analiza `*.mowa.json` i `*.auto.srt`,
   nowe wersje filmu obok oryginału, pliki tymczasowe w `state/edytor/`), wartości pól w `parametry.json` animacji
   (**◐ Animacja**) i blok wspólnych kluczy w `.env` agentów
-  (`share_keys.py`). Na tablicy HQ może tylko ponowić kartę porzuconą po błędach (`hermes kanban unblock`);
+  (`jarvo skrypt share_keys`). Na tablicy HQ może tylko ponowić kartę porzuconą po błędach (`hermes kanban unblock`);
   resztę zmian robią agenci przez swoje narzędzia.
 - Edytor: każda ścieżka z projektu przechodzi przez to samo sprawdzenie co podgląd plików; ffmpeg dostaje argumenty
   listą (bez powłoki), napisy tylko jako poprawne PNG do 12 MB.

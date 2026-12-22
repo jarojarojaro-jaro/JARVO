@@ -10,7 +10,7 @@
 // do Jarva (POST /remark), notatka źródła z `rozmowca` (Kernel) = szkic prośby w jego rozmowie.
 // Klawiatura: w polu szukania strzałki i Enter (combobox), Esc zamyka notatkę, czyści szukanie i oddala; ukryta lista
 // części i grup (`.j-sr`) dla czytnika ekranu. Telefon: mapa na cały ekran (dotyk: przesuwanie, dwa palce przybliżają).
-// Części: MOZG_KATEGORIE (foldery skarbca, ta sama lista co wiedza.py FOLDERY_SKARBCA, pilnuje tego test) albo
+// Części: MOZG_KATEGORIE (foldery skarbca, ta sama lista co wiedza.rs FOLDERY_SKARBCA, pilnuje tego test) albo
 // `kategorie` źródła z konfig/mozg.json; źródło z pliku bez nich dostaje części z folderów. Pakiet `mozg` (ten plik +
 // 63-mozg-neuron.js) i style z bloku „@@pakiet mozg” ładują się po wejściu w widok. Budżet: jarvo skrypt hqbuild BUDZET_GZIP.
 

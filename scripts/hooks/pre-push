@@ -1,15 +1,13 @@
 #!/bin/sh
-# Przed każdym pushem: walidacja repo (jarvo skrypt validate, w tym wołania nazw, których nie ma: jarvo skrypt wolania).
-# 8.12 na GitHub poszedł commit z metodą, której nikt nie napisał; testy na atrapach go przepuściły.
+# Przed każdym pushem: walidacja repo zainstalowanym Jarvem (jarvo skrypt validate).
 # Włączenie w klonie: git config core.hooksPath scripts/hooks
 korzen=$(git rev-parse --show-toplevel) || exit 1
-python="$korzen/.venv/bin/python"
-[ -x "$python" ] || python=$(command -v python3) || { echo "pre-push: brak Pythona, push wstrzymany" >&2; exit 1; }
-# sprawdzamy to, co idzie na GitHub (HEAD), nie niezapisane zmiany w katalogu roboczym
-if ! git -C "$korzen" diff --quiet HEAD -- '*.py' 2>/dev/null; then
-  echo "pre-push: w katalogu są niezacommitowane zmiany w plikach .py; walidacja sprawdza katalog roboczy razem z nimi" >&2
+command -v jarvo >/dev/null || { echo "pre-push: brak polecenia jarvo, push wstrzymany" >&2; exit 1; }
+# walidacja czyta katalog roboczy, a na GitHub idzie HEAD
+if ! git -C "$korzen" diff --quiet HEAD 2>/dev/null; then
+  echo "pre-push: w katalogu są niezacommitowane zmiany; walidacja sprawdza go razem z nimi" >&2
 fi
-if ! wynik=$(cd "$korzen" && "$python" jarvo skrypt validate 2>&1); then
+if ! wynik=$(JARVO_REPO="$korzen" jarvo skrypt validate 2>&1); then
   echo "$wynik" | tail -15 >&2
   echo "pre-push: walidacja repo ma błędy, push wstrzymany" >&2
   exit 1

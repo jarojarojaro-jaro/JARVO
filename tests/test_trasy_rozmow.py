@@ -399,18 +399,6 @@ def test_dopisz_w_koszu_to_409(swiat):
 
 # ----------------------------------------------------------------------------------------------- plugin_api
 
-class _Zadanie:
-    """Atrapa `Request` dla `_przyjmij`: nagłówki i strumień kawałków z przerwą (dwie wysyłki naraz)."""
-
-    def __init__(self, nazwa: str, kawalki: list[bytes]):
-        self.headers = {"X-File-Name": nazwa}
-        self._kawalki = kawalki
-
-    async def stream(self):
-        for k in self._kawalki:
-            await asyncio.sleep(0.02)
-            yield k
-
 
 # ----------------------------------------------------------------------------------------------- trzecia runda przeglądu
 

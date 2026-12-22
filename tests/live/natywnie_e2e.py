@@ -49,46 +49,22 @@ Zrzuty panelu (obszar e6) kładzie się do <artefakty>/zrzuty: skan pomija pliki
 """
 from __future__ import annotations
 
-import argparse
-import contextlib
-import fnmatch
-import hashlib
-import importlib.util
 import json
 import os
-import re
-import secrets
-import shutil
 import subprocess
 import sys
-import tempfile
-import threading
-import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterable
 
 REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
-import natywnie_wspolne as nw  # noqa: E402
 
 WINDOWS = os.name == "nt"
 MACOS = sys.platform == "darwin"
 LINUX = sys.platform.startswith("linux")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
-PROFIL_CZAT = "test-e2e-czat"          # rozmowa i zgody (wtyczka jarvo-zgody, tryb „pytaj”)
-PROFIL_SPEC = "test-e2e-spec"          # specjalista: pracownik kanbana na atrapie
-PROFIL_PRZEGL = "test-e2e-przegl"      # agent z przeglądarką: zgody jak we flocie (smart, bez człowieka: deny)
-MODEL_PRZEGL = "atrapa-przegl"         # po tej nazwie modelu atrapa każe pracownikowi karty użyć browser_exec
-KOD_PRZEGL = "print(6 * 7)"            # kod browser_exec z testu: wynik 42 bez otwierania strony
-PROFIL_OR = "test-e2e-or"              # prawdziwy model przez OpenRouter (opcjonalny krok)
-WTYCZKA_ZGOD = "jarvo-zgody"
-PORT_API = 8642                        # API bramy Hermesa (H05); inny: API_SERVER_PORT
-STATUSY_KONCOWE = {"completed", "failed", "cancelled", "interrupted"}
 ZMIANY_BRAK = "Zmiany w tym przebiegu: brak"
-BEZ_CZLOWIEKA = re.compile(r"runs without a user present")

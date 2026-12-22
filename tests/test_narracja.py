@@ -6,30 +6,10 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
-import sys
-from pathlib import Path
 
 import pytest
 
-from conftest import REPO, load_script
-
-NARRACJA = """// szkic dla piekarni
-# Kolejka
-Wchodzisz do piekarni o siódmej rano. | Przed tobą {kolejka}dziesięć osób.
-Każda czeka trzy minuty.
-
-W 2024 roku sprzedano {liczba}3,5 mln bochenków.{po}
-
-# Skąd to się bierze
-Skąd to się bierze?
-"""
-
-
-FAKTY = {"temat": "kolejka w piekarni",
-         "liczby": [{"id": "L1", "wartosc": "3,5 mln", "jednostka": "bochenków", "twierdzenie": "sprzedano w 2024",
-                     "zrodla": [12], "tier": "B", "skala": "jeden co 9 sekund", "data": "2024"}],
-         "slowniczek": [{"termin": "bochenków", "prosto": "chleb", "wymowa": "bo-chen-kuf"}],
-         "niepewne": ["ok. 40 osób dziennie rezygnuje z kolejki (jedno źródło D)"]}
+from conftest import REPO
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="brak node")

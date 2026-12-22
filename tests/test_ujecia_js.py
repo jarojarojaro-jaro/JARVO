@@ -9,7 +9,7 @@ import subprocess
 
 import pytest
 
-from conftest import REPO, load_script
+from conftest import REPO
 
 MODUL = REPO / "profiles/jarvo-wideo/scripts/ujecia.js"
 KL = 1 / 30

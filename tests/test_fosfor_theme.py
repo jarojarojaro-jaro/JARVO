@@ -1,9 +1,7 @@
 """Motywy Fosfor: jeden kolor → pełny motyw dashboardu Hermesa."""
 
-import importlib.util
 from pathlib import Path
 
-import yaml
 
 REPO = Path(__file__).resolve().parents[1]
 

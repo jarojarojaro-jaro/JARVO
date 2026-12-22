@@ -1,6 +1,6 @@
 // Typografia jak z montażu: słowo po słowie, różne wielkości, kroje, kolory, głębia, skos i perspektywa 3D.
 // Jeden renderer na kanwie (czysty JS, bez zależności), jak 44-napisy.js: podgląd edytora HQ, eksport z edytora
-// i render Wideografa (projekt.py w przeglądarce bez okna). Plan bloków układa typografia.py (reżyser), a człowiek
+// i render Wideografa (projekt.rs w przeglądarce bez okna). Plan bloków układa typografia.rs (reżyser), a człowiek
 // poprawia go w edytorze. Czas słowa liczony od początku bloku: przesunięcie bloku zabiera słowa ze sobą.
 //
 // projekt.typo = {motyw, akcent, paleta, odstep, kamera, bloki: [{id, start, end, uklad, x, y, w, rot, tilt, warstwa, wejscie,
@@ -101,9 +101,9 @@ const TYPO_KROJE_GRUPY = { mocne: ["Mocne", "Bold"], waskie: ["Wąskie", "Conden
   techniczne: ["Techniczne", "Tech"] };
 // Motyw (styl filmu) = zestaw decyzji: kroje (główny, mały do słów funkcyjnych, drugi do słów „z tyłu”), kolory,
 // wejście/wyjście, styl słów (`styl`, domyślnie wypełnienie) i najmocniejszego słowa (`hit`), tekstura, skala skosu
-// (stopnie). Reżyser typografia.py ma te same wartości w MOTYW_CECHY (skos, wyjście, style), test pilnuje zgodności.
+// (stopnie). Reżyser typografia.rs ma te same wartości w MOTYW_CECHY (skos, wyjście, style), test pilnuje zgodności.
 // Kolor marki nadpisuje akcent (projekt.typo.akcent), a bez marki akcentem jest pierwszy kolor palety z kadru
-// (projekt.typo.paleta, typografia.py); kolor motywu zostaje tylko, gdy palety nie ma.
+// (projekt.typo.paleta, typografia.rs); kolor motywu zostaje tylko, gdy palety nie ma.
 const TYPO_MOTYWY = {
   czysty: { nazwa: ["Czysty", "Clean"], kroj: "bricolage", maly: "bricolageL", drugi: "playfairI", akcent: "#FFD400",
     kolor: "#FFFFFF", wielkie: false, wejscie: "pop", wyjscie: "zanik", hit: "wypelnij", skos: 5, lh: 1.0 },
@@ -185,7 +185,7 @@ function typoSlowo(w, m, uklad) {
   const kroj = w.kroj && TYPO_KROJE[w.kroj] ? w.kroj : waga === 0 ? m.maly : glebia < 0 ? m.drugi : m.kroj;
   const kolor = w.kolor || (waga === 3 ? m.akcent : m.kolor);   // akcent tylko na uderzeniu: kolor ma znaczyć, nie zdobić
   const auto = waga === 3 && uklad !== "za" ? m.hit : m.styl || "wypelnij";
-  // `plyta`: kolor słabo odcina się od tła (typografia.py) → płytka, a w motywie z obrysem (obrys, show) obrys wystarczy
+  // `plyta`: kolor słabo odcina się od tła (typografia.rs) → płytka, a w motywie z obrysem (obrys, show) obrys wystarczy
   const styl = TYPO_STYLE.includes(w.styl) ? w.styl : w.plyta && auto !== "obrys" && auto !== "show" && uklad !== "za" ? "tlo" : auto;
   const wielkie = w.wielkie ?? (m.wielkie || waga === 3);
   const tekst = String(w.tekst || "");
@@ -336,7 +336,7 @@ function typoOdcinki(P, fps, total, warstwa) {
 // rośnie i przesuwa się mocniej niż film (paralaksa), a w spoczynku wszystko stoi tam, gdzie w planie. Ostrość:
 // płaszczyzna na głębokości najnowszego bloku (napis; zmiana w 0,3 s) albo osoby; rozmycie σ = 13,4·przysłona·|d − df| / d
 // px przy 1080 (przysłona 0,5 = 6,7 jak u nich), dla słów bez własnej głębi najwyżej 6·przysłona px (czytelne).
-// Ruchy ze stylu i odcinki liczy tak samo edytor.py (kamera_ruchy, kamera_odcinki: ten sam ruch filmu w eksporcie
+// Ruchy ze stylu i odcinki liczy tak samo edytor.rs (kamera_ruchy, kamera_odcinki: ten sam ruch filmu w eksporcie
 // przez ffmpeg `perspective`), test pilnuje zgodności. Plan bez kamery rysuje się jak dawniej, piksel w piksel.
 const TYPO_KAMERY = ["brak", "spokojna", "dynamiczna"];
 const TYPO_RUCHY = ["najazd", "odjazd", "przesuniecie", "brak"];
@@ -488,8 +488,8 @@ function typoKameraCss(k) {
 // blok.efekt = {rodzaj: pierscien|przejscie, kierunek: lewo|prawo, sledz: [[t, dx, dy]]}, pierścień: predkosc (°/s),
 // nachylenie (°), powtorz (napis dookoła koła, domyślnie tak); przejście: kolejnosc za-przod|przod-za. Normalizuje
 // edytor.efekt_norm (te same listy i liczby, test pilnuje zgodności). `sledz`: przesunięcie środka (część kadru) od
-// początku bloku, za ruchem głowy (typografia.py efekt liczy je z maski osoby). Blok z efektem rysuje się w obu
-// warstwach: część „tyl” idzie pod sylwetkę osoby (maska.py), część „przod” nad nią.
+// początku bloku, za ruchem głowy (typografia.rs efekt liczy je z maski osoby). Blok z efektem rysuje się w obu
+// warstwach: część „tyl” idzie pod sylwetkę osoby (maska.rs), część „przod” nad nią.
 //   pierścień   napis na poziomym kole wokół głowy: środek koła = x, y bloku, średnica = w · szerokość kadru, litery
 //               ~0,11 średnicy (× rozmiar, waga słowa). Litera na kącie θ stoi na głębi z = 1 − ρ·sin θ (osoba z = 1,
 //               ρ = 0,35 · średnica / szerokość kadru, rzut 1 / z wokół środka koła): przednia połowa (sin θ > 0)
@@ -651,7 +651,7 @@ function typoRgb(hex) {                  // "#RGB" / "#RRGGBB" → [r, g, b]; b�
   const v = Number.isNaN(n) ? 0xffffff : n;
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
 }
-function typoJasnosc(hex) {               // względna luminancja WCAG (0–1), ta sama co luminancja() w typografia.py
+function typoJasnosc(hex) {               // względna luminancja WCAG (0–1), ta sama co luminancja() w typografia.rs
   const f = (c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
   const [r, g, b] = typoRgb(hex);
   return 0.2126 * f(r / 255) + 0.7152 * f(g / 255) + 0.0722 * f(b / 255);
@@ -848,7 +848,7 @@ function typoRysuj(ctx, P, W, H, now, warstwa) {
   }
   return out;
 }
-// Klucz osi dla sylwetek osoby (maska.py): ten sam napis co edytor.maska_klucz w Pythonie. Inny klucz = klipy
+// Klucz osi dla sylwetek osoby (maska.rs): ten sam napis co edytor.maska_klucz w Pythonie. Inny klucz = klipy
 // zmieniły się po liczeniu maski, więc jej klatki nie pasują i napis „za osobą” zostaje w całości widoczny.
 function maskaKlucz(P) {
   const k3 = (x, d) => { const v = Number.isFinite(+x) && x !== null && x !== "" ? +x : d; return v.toFixed(3); };
@@ -937,7 +937,7 @@ function typoChwilaPelna(b, m) {            // pełny blok: ostatnie słowo wesz
 }
 
 // Kontrola planu na kanwie W×H. opt: {strefy: [{k, x0, y0, x1, y1, nazwa: [pl, en]}] (interfejs platformy w kadrze),
-// sylwetka: async (t) => obraz osoby z kanałem alfa albo null (maska.py; bez niej napisy za osobą bez pomiaru)}.
+// sylwetka: async (t) => obraz osoby z kanałem alfa albo null (maska.rs; bez niej napisy za osobą bez pomiaru)}.
 // Wynik: {bloki, problemy: [{poziom: "blad"|"uwaga", kod, blok, t, opis: [pl, en]}]} po czasie.
 async function typoKontrola(P, W, H, opt = {}) {
   const K = TYPO_KONTROLA, S = Math.min(W, H) / 1080, m = typoMotyw(P), bloki = typoBloki(P);
@@ -1061,9 +1061,9 @@ async function typoKontrola(P, W, H, opt = {}) {
       const tyl = rysuj(b, t, typoStan(b, P, t), P, "tyl");
       if (tyl.r) { ile++; zaslania = Math.max(zaslania, typoPokrycie(tyl.m, typoTusz(sg, cw, ch, 128))); }
     }
-    if (!ile) dodaj("blad", "efekt-bez-sylwetek", b, tf, `${nazwa[0]} ${b.id} („${tekst(b)}”) nie ma sylwetek osoby (typografia.py sylwetki <film>): bez nich tył napisu idzie po twarzy`,
+    if (!ile) dodaj("blad", "efekt-bez-sylwetek", b, tf, `${nazwa[0]} ${b.id} („${tekst(b)}”) nie ma sylwetek osoby (typografia.rs sylwetki <film>): bez nich tył napisu idzie po twarzy`,
       `${nazwa[1]} ${b.id} ("${tekst(b)}") has no person silhouettes: without them the back of the text runs over the face`);
-    else if (zaslania < K.dotyka) dodaj("uwaga", "efekt-obok-osoby", b, tf, `${nazwa[0]} ${b.id} („${tekst(b)}”) mija osobę: sylwetka nie zasłania tyłu napisu (ustaw środek na głowie albo ciele: typografia.py efekt)`,
+    else if (zaslania < K.dotyka) dodaj("uwaga", "efekt-obok-osoby", b, tf, `${nazwa[0]} ${b.id} („${tekst(b)}”) mija osobę: sylwetka nie zasłania tyłu napisu (ustaw środek na głowie albo ciele: typografia.rs efekt)`,
       `${nazwa[1]} ${b.id} ("${tekst(b)}") misses the person: the silhouette covers no part of the back (centre it on the head or body)`);
   };
 
@@ -1104,7 +1104,7 @@ async function typoKontrola(P, W, H, opt = {}) {
       ile++; zaslania = Math.max(zaslania, pok);
       if (1 - pok < widac) { widac = 1 - pok; tMin = t; }
     }
-    if (!ile) dodaj("uwaga", "brak-sylwetek", b, tf, `${b.id} stoi za osobą, ale nie ma sylwetek (typografia.py sylwetki <film>): w eksporcie napis będzie w całości przed osobą`,
+    if (!ile) dodaj("uwaga", "brak-sylwetek", b, tf, `${b.id} stoi za osobą, ale nie ma sylwetek (typografia.rs sylwetki <film>): w eksporcie napis będzie w całości przed osobą`,
       `${b.id} is behind the person but has no silhouettes: it will render fully in front`);
     else if (widac < K.widac) dodaj("blad", "za-osoba-nieczytelne", b, tMin, `„${tekst(b)}” za osobą: widać tylko ${Math.round(widac * 100)}% liter (min. ${Math.round(K.widac * 100)}%): przesuń wyżej (y), zmniejsz albo daj przed osobę`,
       `"${tekst(b)}" behind the person: only ${Math.round(widac * 100)}% visible: move it up, shrink it or put it in front`);

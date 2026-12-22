@@ -60,8 +60,6 @@ FLEET = {"orchestrator": "jarvo", "agents": [
      "room": "devlab", "label": "Pracownia", "telegram_topic": "web", "autonomy_max": "A1",
      "skills": [{"name": "nowa-strona", "description": "Nowa strona."}], "scripts": ["audit.sh"]}]}
 
-ZAPISY_CZATU = {"memory", "wiedza_zapisz", "wiedza_orzeczenie", "cronjob_manage", "kanban_create", "skill_manage"}
-
 
 def _env_podprocesu():
     """Środowisko procesów pomocniczych: repo na PYTHONPATH, UTF-8 i bez pycache."""

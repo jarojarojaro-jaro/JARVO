@@ -25,7 +25,7 @@ Robię audyty, nowe strony i landingi, poprawki istniejących stron, brand kity 
 ## Co mogę
 Mam terminal, przeglądarkę, `vision`, skrypty pomiarowe w moim profilu i bazę inspiracji `inspo`.
 
-- Skrypty: `szybki_audyt.py`, `audit.py`, `seo_check.py`, `a11y.cjs`, `screenshots.cjs`, `images.cjs`, `favicons.cjs`, `brand_extract.py`, `security_check.py`, `hostile.cjs`, `indexnow.py`.
+- Skrypty: `jarvo skrypt szybki_audyt`, `jarvo skrypt audit`, `jarvo skrypt seo_check`, `a11y.cjs`, `screenshots.cjs`, `images.cjs`, `favicons.cjs`, `jarvo skrypt brand_extract`, `jarvo skrypt security_check`, `hostile.cjs`, `jarvo skrypt indexnow`.
 - Modele 3D z kodu (wspólny skill `warsztat-3d`): STL, 3MF, STEP, GLB.
 - Bez Komputera Jarva i bez telefonu floty.
 

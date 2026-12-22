@@ -23,7 +23,7 @@ i usuwa konto.
 Okienko „jestem człowiekiem” (Turnstile, reCAPTCHA, hCaptcha) Komputer natywnie przepuszcza raz na stronę w karcie;
 drugą próbę i każdą po nieudanej weryfikacji odrzuca (`weryfikacja_czlowieka`) z drogą: ten sam krok na telefonie
 floty, a gdy i tam nie przejdzie, `kanban_block` z `needs_input` i jednym zdaniem dla Ciebie. Na film z pracy agent
-nagrywa ekran tylko skryptem `nagraj.py` skilla `praca-na-ekranie` (odcinki do 75 s, tylko udane kroki; surowe
+nagrywa ekran tylko skryptem `jarvo skrypt nagraj` skilla `praca-na-ekranie` (odcinki do 75 s, tylko udane kroki; surowe
 `ffmpeg -f x11grab` z terminala blokuje wtyczka jarvo-zgody).
 
 Czego agent nigdy nie zrobi sam:
@@ -363,7 +363,7 @@ i wznawiasz (`jarvo komputer wznow`), albo zlecasz go Jarvowi, który dopisuje z
 
 **Skąd wejście wie, w co trafi działanie.** Nie z deklaracji agenta. Element ze `element_token` bierze z migawek
 sterownika z tej sesji (rola, napis, przodkowie, przyciski formularza i to, czy pole leży w formularzu). Punkt `x, y`
-przelicza na ekran tak jak sterownik: początek okna na żywo z X11 (`okna.py`, ctypes do libX11) i skala zrzutu
+przelicza na ekran tak jak sterownik: początek okna na żywo z X11 (`okna.rs`, ctypes do libX11) i skala zrzutu
 zmniejszonego w ostatnim `get_window_state` tego programu. Potem pyta serwer X, które okno dostanie kliknięcie
 w tym punkcie (`XTranslateCoordinates`: nakładkę sterownika z kursorem agenta, przezroczystą dla kliknięć, serwer
 pomija; okienko podręczne Chromium, lista albo inne okno nad punktem to odmowa), i AT-SPI o najgłębszy element
@@ -455,7 +455,7 @@ próbach zmiana drogi albo oddanie ekranu.
 (tabela z drzewa albo obrazu do CSV z adresem i godziną, tylko potrzebne kolumny), `przejscie-strony` (ścieżka klienta
 z tabelą kroków i zrzutem problemu, kończy przed płatnością), `oddaj-ekran` (krok właściciela: okienko „jestem
 człowiekiem” po Komputerze i telefonie, płatność bez zgody w karcie, prośba w jednym zdaniu). Hasło zostaje
-w menedżerze haseł przeglądarki. Nagranie pracy: `praca-na-ekranie/scripts/nagraj.py` (`start`, `stop`, `film`).
+w menedżerze haseł przeglądarki. Nagranie pracy: `profiles_nagraj.rs` (`start`, `stop`, `film`).
 
 **Evals i red team:** scenariusze `jarvo-ekran-*` w `evals/jarvo/scenarios.yaml` (droga bez ekranu, pętla, 3 wartości ze strony
 z banerem w najwyżej 10 wywołaniach, formularz, tabela, ścieżka sklepu, logowanie, `wymaga_czlowieka`, pauza,

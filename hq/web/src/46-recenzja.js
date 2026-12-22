@@ -1,5 +1,5 @@
 // ------------------------------------------------------------------ edytor: recenzja zmian Wideografa
-// Każda zmiana agenta (projekt.py i typografia.py → <film>.zmiany.json, edytor.zmiana_dodaj) to pozycja do recenzji:
+// Każda zmiana agenta (projekt.rs i typografia.rs → <film>.zmiany.json, edytor.zmiana_dodaj) to pozycja do recenzji:
 // Przed/Po (klawisz \), Zostaw, Popraw (notatka wraca do agenta jako uwaga z osi), Odrzuć (serwer cofa tylko tę zmianę
 // i zapisuje regułę przy filmie i w orzeczeniach Wideografa). Za Scarlet (MIT): pasek recenzji z Keep / Revise / Reject
 // i kolejką „Needs review”.
@@ -134,7 +134,7 @@ function zmianaSasiad(zmiany, id, krok) {
   return q[(i + (krok < 0 ? -1 : 1) + q.length) % q.length].id;
 }
 
-// Treść uwagi z osi po „Popraw”: agent widzi, którą zmianę i co poprawić (projekt.py pokaz pokazuje jej stan).
+// Treść uwagi z osi po „Popraw”: agent widzi, którą zmianę i co poprawić (projekt.rs pokaz pokazuje jej stan).
 function recenzjaNotatka(z, tekst) {
   return `Popraw zmianę [${z.id}] ${z.op}: „${String(z.powod || "").trim()}”. ${String(tekst || "").trim()}`;
 }

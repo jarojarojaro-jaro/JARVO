@@ -7,7 +7,6 @@ import json
 import os
 import socket
 import tempfile
-import threading
 from pathlib import Path
 
 MAKS_GNIAZDA = 100
@@ -71,28 +70,3 @@ def zapytaj(gdzie: str, polecenie: dict, czas: float = 5.0) -> dict:
         s.close()
 
 
-class Serwer:
-    """Próbna usługa na gnieździe unix: każde połączenie dostaje `obsluga(gniazdo)` we własnym wątku."""
-
-    def __init__(self, gdzie: str, obsluga, nazwa: str):
-        self.adres, self.obsluga, self.nazwa = gdzie, obsluga, nazwa
-
-    def start(self) -> "Serwer":
-        Path(self.adres).parent.mkdir(parents=True, exist_ok=True)
-        self.gniazdo = socket.socket(socket.AF_UNIX)
-        self.gniazdo.bind(self.adres)
-        self.gniazdo.listen()
-        threading.Thread(target=self._petla, daemon=True).start()
-        return self
-
-    def _petla(self) -> None:
-        while True:
-            try:
-                klient, _ = self.gniazdo.accept()
-            except OSError:
-                return
-            threading.Thread(target=self.obsluga, args=(klient,), daemon=True).start()
-
-    def zamknij(self) -> None:
-        self.gniazdo.close()
-        Path(self.adres).unlink(missing_ok=True)

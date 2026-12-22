@@ -22,30 +22,16 @@ from typing import Any
 STAN = os.path.expanduser("~/.jarvo")
 DZIENNIK = os.path.join(STAN, "dziennik.jsonl")
 PAUZA = os.path.join(STAN, "pauza")
-METODY = {"initialize", "notifications/initialized", "notifications/cancelled", "ping", "tools/list",
-          "tools/call"}
 MAKS_ZADANIE = 1 << 20
 LIMIT_DZIALAN = 120
-MAKS_DZIENNIK = 2 << 20
-ROLE_PRZYCISKOW = {"push button", "button"}
-PISANIE = {"type_text", "set_value", "press_key", "hotkey"}
 MAKS_FORMULARZ = 3000
 MAKS_DZIECI = 500
 MAKS_PRZODKOWIE = 200
-ROLE_DOKUMENTU = {"document web", "document frame"}
-STANY_POLA = {"editable", "multi-line", "single-line"}
 ZAJETE_S = 120
-KOLEJKA_S = 30
-MAKS_KOLEJKA = 16
-MAKS_STRACONYCH = 64
-MAKS_POWOD = 300
-PROBY_TRAFIENIA = 3
-PAUZA_TRAFIENIA = 0.12
 WEWNETRZNE = "jarvo-wejscie:"
 CZAS_MIGAWKI = 30
 GRUPA = "notifications/jarvo/grupa"
 WZOR_GRUPY = re.compile(r"^[A-Za-z0-9_-]{16,64}$")
-WZOR_KARTY = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
 BLAD = object()
 _NIEUSTAWIONE = object()

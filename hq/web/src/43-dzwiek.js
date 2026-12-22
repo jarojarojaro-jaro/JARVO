@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------ edytor: dźwięk (zanik i pasy audio)
 // Bez Reacta i bez DOM (testy w node: tests/test_edytor_dzwiek.py). Narastanie (fadeIn) i wyciszanie (fadeOut) w sekundach
-// liniowo, jak afade curve=tri w eksporcie (edytor.py build_command): ta sama głośność w podglądzie i w filmie.
+// liniowo, jak afade curve=tri w eksporcie (edytor.rs build_command): ta sama głośność w podglądzie i w filmie.
 
 const ZANIK_MAX = 10;              // najdłuższe narastanie albo wyciszanie (s); i tak najwyżej połowa elementu
 const zanikMax = (d) => Math.max(0, Math.min(ZANIK_MAX, d / 2));

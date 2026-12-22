@@ -41,7 +41,7 @@ Object.assign(api, {
     return res.json();
   },
   // strona koloru (hq/plugin/plugin_api.py „edytor: strona koloru”): klatki i scopes po grade, przybliżenie podglądu,
-  // pomiar, Auto, dopasowanie ujęć i nauka looku (kolor.py Wideografa)
+  // pomiar, Auto, dopasowanie ujęć i nauka looku (kolor.rs Wideografa)
   editKolorLooki: () => jsonFetch(`${API_ROOT}/edit/kolor-looki`),
   async editKolorKlatka(body) {
     const res = await rawFetch(`${API_ROOT}/edit/kolor-klatka`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -87,7 +87,7 @@ Object.assign(api, {
   // poziom klucza ściszania co 50 ms (podgląd muzyki pod mową) i rola długiego pliku bez podpowiedzi w nazwie (VAD)
   editKlucz: (src) => jsonFetch(`${API_ROOT}/edit/klucz?path=${encodeURIComponent(src)}`),
   editRola: (src, od) => jsonFetch(`${API_ROOT}/edit/rola?path=${encodeURIComponent(src)}&od=${encodeURIComponent(od || 0)}`),
-  // efekt liczony kodem na CPU (earshot, projekt.py efekt): opis pliku w dzwieki/ i szczyt efektu (s od początku)
+  // efekt liczony kodem na CPU (earshot, projekt.rs efekt): opis pliku w dzwieki/ i szczyt efektu (s od początku)
   async editEfekt(path, rodzaj, dlugosc, ziarno) {
     const res = await rawFetch(`${API_ROOT}/edit/efekt`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path, rodzaj, dlugosc, ziarno }) });
     return res.json();

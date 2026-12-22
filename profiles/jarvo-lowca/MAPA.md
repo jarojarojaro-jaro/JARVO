@@ -22,7 +22,7 @@ ICP z oferty, sygnały z KRS, CEIDG, BZP, TED i stron firm, kwalifikacja, kontak
 ## Co mogę
 Mam terminal, pliki, wyszukiwarkę, przeglądarkę i skrypty w profilu.
 
-- Skrypty: `krs.py`, `ceidg.py`, `przetargi.py`, `strona.py`, `leady.py`, `zrodlo.py`, `har.cjs`, wspólne `lowca_lib.py`.
+- Skrypty: `jarvo skrypt krs`, `jarvo skrypt ceidg`, `jarvo skrypt przetargi`, `jarvo skrypt strona`, `jarvo skrypt leady`, `jarvo skrypt zrodlo`, `har.cjs`, wspólne `profiles_lowca_lib.rs`.
 - Skille: `profil-klienta`, `sygnaly`, `kwalifikacja`, `kontakt-firmy`, `lista-leadow`, `monitoring-leadow`, `rozpoznanie-zrodla`; wyjątkowo `ostrozna-przegladarka` (jedna próba).
 
 ## Czego nie robię bez zgody

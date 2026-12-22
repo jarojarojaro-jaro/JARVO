@@ -4,10 +4,7 @@ schematem z obrazu. Pokrycie: przejścia stanów, kolejka członka, powtórka st
 wygaśnięcie zgody, dopisz (steer), stop i wstrzymane, oba warianty Ponów, limit globalny i 429, limit obrazów."""
 from __future__ import annotations
 
-import asyncio
 import base64
-import json
-import secrets
 import time
 from types import SimpleNamespace
 
@@ -16,10 +13,7 @@ import pytest
 pytest.importorskip("fastapi")
 httpx = pytest.importorskip("httpx")
 
-from fastapi import APIRouter, FastAPI  # noqa: E402
-from fastapi.testclient import TestClient  # noqa: E402
 
-import atrapa_bramy  # noqa: E402
 from conftest import load_script  # noqa: E402
 
 M = SimpleNamespace(**{n: load_script(f"hq/plugin/{p}.py", f"jarvo_test_sr_{n}") for n, p in (
@@ -30,8 +24,6 @@ M = SimpleNamespace(**{n: load_script(f"hq/plugin/{p}.py", f"jarvo_test_sr_{n}")
     ("omp_sesje", "omp_sesje"), ("rozmowcy", "rozmowcy"), ("silnik", "silnik"), ("komendy", "komendy"))})
 P = "/api/plugins/jarvo-hq"
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
-AGENCI_TESTOWI = {"test-e2e-a": {"handle": "teste2ea", "nazwa": "Test A", "test": True},
-                  "test-e2e-b": {"handle": "teste2eb", "nazwa": "Test B", "test": True}}
 
 
 def czekaj(warunek, czas: float = 10.0, opis: str = ""):
@@ -108,10 +100,6 @@ def test_zamowienie_listy_i_stempel_rozpoznane():
 # ----------------------------------------------------------------------------------------------- zgoda, stop, dopisz
 
 # ----------------------------------------------------------------------------------------------- trasy i praca
-
-OKNO_ZA_MALE = ("Model LFM3-1.7B-Uncensored-GGUF has a context window of 16,384 tokens, which is below the minimum 64,000 "
-                "required by Hermes Agent.  Your local server is serving a 16,384-token window.  Start it with at least 64K "
-                "context (llama.cpp: -c 64000; vLLM: --max-model-len; Ollama: OLLAMA_CONTEXT_LENGTH=64000")
 
 
 def test_blad_logowania_glownego_dostawcy_przy_modelu_lokalnym_to_nie_blad_serwera():

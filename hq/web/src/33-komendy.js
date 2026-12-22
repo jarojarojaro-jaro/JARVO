@@ -1,4 +1,4 @@
-// Komendy po „/” w kompozytorze (docs/HQ.md „Komendy”, serwer: hq/plugin/komendy.py). Brama Hermesa nie wykonuje
+// Komendy po „/” w kompozytorze (docs/HQ.md „Komendy”, serwer: komendy.rs). Brama Hermesa nie wykonuje
 // komend, więc tekst `/nazwa …` nigdy nie idzie do agenta: wykonuje go `POST /komendy`, a wynik staje w rozmowie jako
 // wpis systemowy typu „komenda” (WynikKomendy). Menu komend (MenuKomend) bierze katalog rozmowy z `GET /komendy`:
 // komendy, które panel wykonuje, najpierw, reszta rejestru Hermesa jako niedostępna z powodem (widać ją po wpisaniu

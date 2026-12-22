@@ -1,4 +1,4 @@
-// Wzmianki: parser @uchwytów w rozmowie (bliźniak hq/plugin/wzmianki.py; serwer decyduje, tu tylko podgląd adresata).
+// Wzmianki: parser @uchwytów w rozmowie (bliźniak hq_wzmianki.rs; serwer decyduje, tu tylko podgląd adresata).
 // Te same wektory testów: tests/data/wzmianki.json (test_wzmianki.py uruchamia je w Pythonie i w node).
 // Jedna nazwa na poziomie pakietu (`Wzmianki`): wszystkie pliki src/*.js dzielą jedno IIFE.
 

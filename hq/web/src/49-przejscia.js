@@ -2,7 +2,7 @@
 // Bez Reacta i bez DOM (testy w node: tests/test_edytor_przejscia.py). Przejście leży na środku cięcia i nie skraca
 // filmu: od T − d/2 do T + d/2 klip A gra dalej (materiał za przycięciem, a gdy go brak, stoi ostatnia klatka),
 // a klip B zaczyna wcześniej (materiał przed przycięciem albo pierwsza klatka). Napisy i muzyka zostają na miejscu.
-// Eksport: xfade i acrossfade z FFmpeg na wydłużonych odcinkach (edytor.py build_command). Podgląd: dwie warstwy
+// Eksport: xfade i acrossfade z FFmpeg na wydłużonych odcinkach (edytor.rs build_command). Podgląd: dwie warstwy
 // stylowane przez przejscieStyl tymi samymi wzorami co xfade (q = 1 − progress), więc film wygląda jak podgląd.
 // „Rozmycie” jest nasze: przenikanie i rozmycie Gaussa rosnące do cięcia na A, malejące od cięcia na B.
 const ED_PRZEJSCIA = [

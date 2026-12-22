@@ -607,7 +607,7 @@ def test_funkcje_na_zywo_w_macierzy(kroki, zadanie):
                              ("Miejsce na dysku po instalacji", "natywnie_miejsce.py sprawdz"),
                              ("Telefon, 3D i ManimGX", "natywnie_telefon_3d.py"),
                              ("Aktualizacja na żywo", "natywnie_update.py aktualizacja"),
-                             ("Przebieg instalacji bez sieci", "natywnie_miejsce.py bez-sieci"),
+                             ("Przebieg instalacji bez sieci", "natywnie_miejsce.py bez-sieci")):
         k = _krok(kroki, poczatek)
         assert skrypt in " ".join(str(k["run"]).split()), poczatek
         assert k["if"].replace(" ", "") == "${{!cancelled()}}", poczatek

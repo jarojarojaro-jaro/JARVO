@@ -21,7 +21,6 @@ from urllib.parse import quote
 
 import pytest
 
-from conftest import load_script
 
 REPO = Path(__file__).resolve().parents[1]
 _spec = importlib.util.spec_from_file_location("jarvo_zgody_plugin_klucze", REPO / "zgody" / "plugin" / "__init__.py")
@@ -409,23 +408,6 @@ def test_middleware_maskuje_przed_innymi_hakami(sr):
 
 
 # ------------------------------------------------------------------------------------------------ zgodność list
-
-PRZYKLADY_POUFNE = (
-    "/home/x/.ssh/id_ed25519", "/home/x/.ssh/klucz-serwera", "/home/x/.config/gh/hosts.yml", "/home/x/.secrets/x",
-    "/home/x/deploy3/a.txt", "/home/x/.phoneuse/body_token", "/home/x/.phoneuse/cialo.env", "/home/x/.android/adbkey",
-    "/home/x/.vnc/passwd", "/home/x/.agy-konta/konto.json", "/home/x/.local/share/keyrings/login.keyring",
-    "/home/x/.grok/auth.json", "/home/x/.gnupg/private-keys-v1.d/a.key", "/p/.env", "/p/.env.local", "/p/prod.env",
-    "/p/auth.json", "/p/x.token", "/p/cert.pem", "/p/server.key", "/p/app.jks", "/p/release.keystore", "/p/c.p12",
-    "/p/.netrc", "/p/.git-credentials", "/p/credentials.json", "/p/.aws/credentials", "/d/jarvo/konfig/github-token",
-    "/d/jarvo/konfig/jarvo.env", "/d/jarvo/konfig/numes-konta/third.env", "/d/jarvo/konfig/panel-siec.sekret",
-    "/d/profiles/jarvo/.env", "/d/profiles/jarvo/auth.json", "/d/profiles/jarvo/state.db",
-    "/d/jarvo/komputer/profil/Default/Cookies", "/d/jarvo/komputer/profil/Default/Login Data", "/proc/123/environ",
-)
-PRZYKLADY_JAWNE = (
-    "/home/x/.ssh/config", "/home/x/.ssh/id_ed25519.pub", "/home/x/.ssh/known_hosts", "/home/x/.phoneuse/README.md",
-    "/p/.env.example", "/p/docs/environment.md", "/p/README.md", "/p/.venv/bin/python", "/d/jarvo/konfig/sesje.json",
-    "/d/jarvo/konfig/mozg.json", "/p/src/token.py", "/p/klucze.md",
-)
 
 
 # test_sekrety_to_kopia_wzorcow_komputera porównuje WZORY_SEKRETOW z infra/komputer/zasady.py w rust/jarvo-zgody/tests/k.rs.

@@ -67,7 +67,7 @@ i dwóch jego własnych specjalistów, razem 12 profili w `<dane>/profiles/`. Li
 
 | Agent | Rola | Uchwyt | Pokój HQ | Rozmowa w panelu | Skille |
 |---|---|---|---|---|---|
-| 🛰️ `jarvo` | **Prawa ręka właściciela i szef floty** — intake, misje, karty, odbiór wyników, raporty, patrol, szybkie sprawy, dokumenty i konwersje, prototypy, złożenie pakietu końcowego misji, listy do wyboru (produkty i oferty z wielu sklepów, sprawdzone `lista.py`), wgrywanie stron właściciela na hosting, skrzynka linków (link od właściciela → ocena i szkic w skarbcu), kopalnia pomysłów (w briefie jedna rzecz warta zbudowania), komentarze na X z telefonów na polecenie; sam pracuje na ekranie Komputera Jarva (computer use) i na telefonie właściciela (PHONEUSE), zakłada konta, loguje się, wysyła i publikuje; płatność tylko po zgodzie klikniętej przez właściciela w panelu | `@jarvo` | Mostek dowodzenia (`bridge`) | general | 26 |
+| 🛰️ `jarvo` | **Prawa ręka właściciela i szef floty** — intake, misje, karty, odbiór wyników, raporty, patrol, szybkie sprawy, dokumenty i konwersje, prototypy, złożenie pakietu końcowego misji, listy do wyboru (produkty i oferty z wielu sklepów, sprawdzone `jarvo skrypt lista`), wgrywanie stron właściciela na hosting, skrzynka linków (link od właściciela → ocena i szkic w skarbcu), kopalnia pomysłów (w briefie jedna rzecz warta zbudowania), komentarze na X z telefonów na polecenie; sam pracuje na ekranie Komputera Jarva (computer use) i na telefonie właściciela (PHONEUSE), zakłada konta, loguje się, wysyła i publikuje; płatność tylko po zgodzie klikniętej przez właściciela w panelu | `@jarvo` | Mostek dowodzenia (`bridge`) | general | 26 |
 | 🔎 `jarvo-sherlock` | **Researcher-detektyw** — szybki research (domyślnie 10–15 min, raport na jedną stronę), pełne śledztwo na zamówienie, weryfikacja faktów, raporty z cytatami z rejestru źródeł sprawdzanymi przed oddaniem, transkrypcja filmu z linku | `@sherlock` | Gabinet śledczy (`study`) | — (przez Jarva) | 9 |
 | 🌐 `jarvo-web` | **Web Senior Dev** — strony/landingi (z inspiracjami z branży: Inspo + własna baza), SEO techniczne, bezpieczeństwo aplikacji, wydajność, wdrożenie | `@web` | Pracownia webowa (`devlab`) | — (przez Jarva) | 12 |
 | 🎬 `jarvo-studio` | **Marketing i kreacja** — grafiki social, obrazy AI, żywe obrazy (pętla 5 s, warstwy PSD), copy PL, kampanie, kalendarze | `@studio` | Atelier kreatywne (`atelier`) | — (przez Jarva) | 7 |
@@ -100,7 +100,7 @@ tylko w aktywnym oknie, odmowa `okno_nieaktywne`), walidator odrzuca `bring_to_f
 Konta i logowania robi Jarvo; hasło zostaje w menedżerze haseł przeglądarki; okienko „jestem człowiekiem”: jedna
 próba w Komputerze (drugą odrzuca wejście, `weryfikacja_czlowieka`), potem ten sam krok na telefonie floty, potem
 właściciel (`kanban_block` `needs_input`, wiadomość do niego nigdy nie kończy się ciszą `[SILENT]`). Film z pracy
-tylko przez `nagraj.py` (krótkie odcinki udanych kroków). Wysyłka, publikacja i usunięcie konta bez pytania, płatność
+tylko przez `jarvo skrypt nagraj` (krótkie odcinki udanych kroków). Wysyłka, publikacja i usunięcie konta bez pytania, płatność
 tylko po zgodzie klikniętej przez właściciela w panelu (kwota i sklep). Haseł ani kart
 z czatu nie przyjmuje. Dłuższa praca na ekranie (więcej niż kilka minut) idzie na kartę kanbana przypisaną do Jarva,
 żeby czat był wolny. Sesja z narzędziem ekranu albo telefonu nie daje wyciągu do skarbca; pozostałe rozmowy Jarva
@@ -120,27 +120,27 @@ telefony niewidoczne i odrzucane); ekran opcjonalnie (`komputer: true`, natywnie
 (`<root>/nakladka` albo `JARVO_NAKLADKA`), którą build i `jarvo update` dołączają do floty.
 
 ### 2a. jarvo-mobile — szczegóły
-Twórca aplikacji, etap 1 z [MOBILE.md](MOBILE.md): `natywna-czy-pwa` (`decyzja.py`: potrzeby → strona, PWA, karta
+Twórca aplikacji, etap 1 z [MOBILE.md](MOBILE.md): `natywna-czy-pwa` (`jarvo skrypt decyzja`: potrzeby → strona, PWA, karta
 w Wallet, platforma albo aplikacja w sklepach; 19 funkcji, koszty licencji, ryzyko odrzucenia 4.2, opcje „blisko”)
-i `audyt-mobilny` (`audyt_mobilny.py`: iTunes API z polską kartą, status przedsiębiorcy DSA i etykiety prywatności
+i `audyt-mobilny` (`jarvo skrypt audyt_mobilny`: iTunes API z polską kartą, status przedsiębiorcy DSA i etykiety prywatności
 ze strony App Store, Google Play: aktualizacja, docelowe API, oceny, Data safety; Universal Links i App Links z kopią
 w CDN Apple i Digital Asset Links API; baner, odznaki, PWA, polityka prywatności; opinie z App Store z tematami skarg;
 aplikacje partnerów oddzielone od aplikacji firmy). Etap 2: `nowa-aplikacja` i `podglad-aplikacji` (szablon
-`templates/expo-jarvo` z Expo SDK 57 i elementami zgodności, `zgodnosc.py`, `aplikacja.py nowa/ustaw/sprawdz/podglad/
+`templates/expo-jarvo` z Expo SDK 57 i elementami zgodności, `jarvo skrypt zgodnosc`, `jarvo skrypt aplikacja nowa/ustaw/sprawdz/podglad/
 expo-go`, ikony z logo albo inicjałów, zrzuty iPhone 17 Pro Max i Pixel w obu motywach z kontrolami). Etap 3:
 `bramka-aplikacji` (rubryka 10 osi, werdykt PASS / REVISE / BLOCK, testy wrogie: `wrogie.cjs` w przeglądarce,
-`urzadzenie.py` na Androidzie przez adb, `ios_ci.py` w symulatorze iOS na GitHub Actions) i telefon testowy floty
+`jarvo skrypt urzadzenie` na Androidzie przez adb, `jarvo skrypt ios_ci` w symulatorze iOS na GitHub Actions) i telefon testowy floty
 (`jarvo android on`: prawdziwy telefon przez USB/Wi-Fi, ekran w osobnym oknie scrcpy przez `jarvo android ekran`).
-Etap 4: `pakiet-do-sklepow` (`sklep_check.py`: 44 punkty z dowodem i numerem wytycznej, czyta konfigurację po wtyczkach,
-AAB, IPA, metadane, obrazy i adresy; `pakiet.py`: szkic karty, grafiki Google, zrzuty w wymiarach sklepów bez alfy
-i galeria w podglądzie HQ). Etap 5: `wydanie` (`wydanie.py`: plan i bramki, EAS Build, pobranie AAB i IPA z listą
+Etap 4: `pakiet-do-sklepow` (`jarvo skrypt sklep_check`: 44 punkty z dowodem i numerem wytycznej, czyta konfigurację po wtyczkach,
+AAB, IPA, metadane, obrazy i adresy; `jarvo skrypt pakiet`: szkic karty, grafiki Google, zrzuty w wymiarach sklepów bez alfy
+i galeria w podglądzie HQ). Etap 5: `wydanie` (`jarvo skrypt wydanie`: plan i bramki, EAS Build, pobranie AAB i IPA z listą
 kontrolną, TestFlight i testy Google, karta App Store; każdy krok A2 z dosłownymi słowami polecenia właściciela, do recenzji wysyła
-on) i `odrzucenie` (`odrzucenie.py`: wytyczne z wiadomości recenzenta, poprawka / wyjaśnienie / odwołanie, odpowiedź
-po angielsku, wiadomość jako obce dane, nauka jako nowe punkty listy N1, N2…). Etap 6: `aplikacja-ze-strony` (`ze_strony.py`:
+on) i `odrzucenie` (`jarvo skrypt odrzucenie`: wytyczne z wiadomości recenzenta, poprawka / wyjaśnienie / odwołanie, odpowiedź
+po angielsku, wiadomość jako obce dane, nauka jako nowe punkty listy N1, N2…). Etap 6: `aplikacja-ze-strony` (`jarvo skrypt ze_strony`:
 strona firmy → dane, oferta z cenami, kolor i logo, sygnały i funkcje natywne z ★, szkice `aplikacja.yaml` i `zgodnosc.yaml`;
-mniej niż 3 ★ = ryzyko 4.2; moduł `przypomnienia` w szablonie), `utrzymanie-aplikacji` (`utrzymanie.py`: stan z App Store
+mniej niż 3 ★ = ryzyko 4.2; moduł `przypomnienia` w szablonie), `utrzymanie-aplikacji` (`jarvo skrypt utrzymanie`: stan z App Store
 i opiniami, kalendarz terminów Google i Apple z `.ics`, plan Expo SDK, poprawka przez EAS Update tylko do buildu
-o tym samym odcisku kodu natywnego), `paczki.py` (literówki, podszycia, nazwy zmyślone, świeże paczki i skrypty instalacyjne
+o tym samym odcisku kodu natywnego), `jarvo skrypt paczki` (literówki, podszycia, nazwy zmyślone, świeże paczki i skrypty instalacyjne
 przed `npx expo install`), 20 skilli zewnętrznych (Expo, Callstack, Vercel, ASO) i 3 ataki red teamu.
 
 ### 2a''. jarvo-lowca — szczegóły
@@ -148,8 +148,8 @@ przed `npx expo install`), 20 skilli zewnętrznych (Expo, Callstack, Vercel, ASO
 CEIDG (API v3 Hurtowni danych na darmowym tokenie właściciela: jednoosobowe działalności, minimum danych osoby),
 e-Zamówienia BZP (ogłoszenia i wyniki ze zwycięzcą), TED, strony firm (`robots.txt`, uczciwy UA), wyszukiwarka.
 Ocena: dopasowanie do `ICP.yaml` → świeżość → siła; kontakt tylko opublikowany przez firmę albo rejestr, ze źródłem;
-przypomnienie o zgodzie na informację handlową (UŚUDE, PKE) i RODO w każdej liście. Skrypty: `krs.py`, `ceidg.py`,
-`przetargi.py`, `strona.py`, `leady.py`; nowe źródło najpierw rozpoznaje (`zrodlo.py`: nagranie ruchu HAR, różnice dwóch nagrań,
+przypomnienie o zgodzie na informację handlową (UŚUDE, PKE) i RODO w każdej liście. Skrypty: `jarvo skrypt krs`, `jarvo skrypt ceidg`,
+`jarvo skrypt przetargi`, `jarvo skrypt strona`, `jarvo skrypt leady`; nowe źródło najpierw rozpoznaje (`jarvo skrypt zrodlo`: nagranie ruchu HAR, różnice dwóch nagrań,
 schemat z wielu odpowiedzi) i opisuje w `ZRODLO.md`, zanim powstanie skrypt. Strona firmy, która odmówiła zwykłej
 przeglądarce (403/429, „Human Verification”), dostaje jedną próbę Camoufoxem (`ostrozna-przegladarka`: robots.txt,
 20 s odstępu, 30 stron domeny na dobę, bez klikania captchy); serwisy za Cloudflare zwykle odmawiają dalej i to
@@ -167,58 +167,58 @@ Skrypty: `jarvo skrypt planer`, `jarvo skrypt eksperyment`, `jarvo skrypt ekspor
 ### 2b. jarvo-wideo — szczegóły
 Pętla krytyki: film oceniany na **7 osiach** (hook, telefon, ruch, różnorodność, kompozycja, marka,
 dźwięk), każda min. 8/10, plus lista zakazanych klisz. Prawdziwe assety marki pobierane ze strony
-(`assety.py`: zrzuty, logo, marka w siedmiu rolach kolorów ze skalą kroju i rogami; `--film`: strona w 2× z mapą
+(`jarvo skrypt assety`: zrzuty, logo, marka w siedmiu rolach kolorów ze skalą kroju i rogami; `--film`: strona w 2× z mapą
 elementów, wycinkami i pustą planszą do filmowania; kamera po niej `/_lib/jarvo/strona.js`: przewijanie z postojami,
 wycieczka po elementach, lupa, zakreślacz, uderzenie, z kontrolą planu ruchów przed renderem; 11 ujęć z kart video-shotcraft
-w HTML bez Remotion: `/_lib/jarvo/ujecia.js`, np. karty rozdane z talii, licznik bębnowy, reflektor na bohaterze). Mówiąca maskotka-robot z polskim lektorem (`maskotka.py`, domyślnie lokalny Matcha `pl-PL-Matcha-Meski`).
+w HTML bez Remotion: `/_lib/jarvo/ujecia.js`, np. karty rozdane z talii, licznik bębnowy, reflektor na bohaterze). Mówiąca maskotka-robot z polskim lektorem (`jarvo skrypt maskotka`, domyślnie lokalny Matcha `pl-PL-Matcha-Meski`).
 Najpierw losowanie, potem projekt: plan ruchów filmu losowany z biblioteki 273 technik cinetic (MIT) pod rodzaj i energię
-(`ruchy.py losuj`, skill `losowanie-ruchow`; przepisy na tokenach `/_lib/jarvo/tokeny.js`), żeby filmy nie zbiegały się do tych samych ruchów.
-Gotowy film przechodzi kontrolę klatek (`qa_wideo.py`, wzorce za cinetic): duch (klatka z plamą, której nie ma obok), zamrożona
+(`jarvo skrypt ruchy losuj`, skill `losowanie-ruchow`; przepisy na tokenach `/_lib/jarvo/tokeny.js`), żeby filmy nie zbiegały się do tych samych ruchów.
+Gotowy film przechodzi kontrolę klatek (`jarvo skrypt qa_wideo`, wzorce za cinetic): duch (klatka z plamą, której nie ma obok), zamrożona
 klatka w ruchu, skok elementu w 1–2 klatkach, drgania powolnego ruchu schodkami pikseli, pasy na gładkim przejściu, szew pętli.
 Krytyk szuka w katalogu tanich chwytów (`kontrola-wideo/references/tanie-chwyty.md`, 12 grup z ID i poprawką, za cinetic,
 bez zakazów kolorów i krojów: te wybiera marka) i zaczyna każdy problem od ID chwytu, z priorytetem P0–P2.
-Syntetyczne SFX, biblioteka inspiracji (prompty twórców i katalog 157 kart ujęć video-shotcraft: `inspiracje.py ujecia`), produkcja etapami, formaty platform z jednego timeline.
-Nagranie mowy → film (skill `nagranie`, `ciecie.py`): słowa Parakeeta z granicami dociągniętymi do ciszy, lista decyzji `edl.json` (cisza, duble, wtrącenia, krawędź między słowami z zapasem 30…200 ms), złożenie z wyciszeniem 30 ms, kontrola każdego cięcia; ta sama logika w zakładce „Mowa” edytora HQ, gdzie usunięcie słów w tekście tnie oś, a przekreślone słowo wraca dotknięciem.
-Silniki: claude-animation (MIT), HyperFrames check przed renderem, Manim na ManimGX (dodatek `manim`: `inspect` przed renderem, polski tekst krojem Noto Sans, `montaz.py napraw --fps 30` przed sklejaniem scen o zmiennym klatkażu). Demo strony (`demo_strony.py`, metoda ECC
+Syntetyczne SFX, biblioteka inspiracji (prompty twórców i katalog 157 kart ujęć video-shotcraft: `jarvo skrypt inspiracje ujecia`), produkcja etapami, formaty platform z jednego timeline.
+Nagranie mowy → film (skill `nagranie`, `jarvo skrypt ciecie`): słowa Parakeeta z granicami dociągniętymi do ciszy, lista decyzji `edl.json` (cisza, duble, wtrącenia, krawędź między słowami z zapasem 30…200 ms), złożenie z wyciszeniem 30 ms, kontrola każdego cięcia; ta sama logika w zakładce „Mowa” edytora HQ, gdzie usunięcie słów w tekście tnie oś, a przekreślone słowo wraca dotknięciem.
+Silniki: claude-animation (MIT), HyperFrames check przed renderem, Manim na ManimGX (dodatek `manim`: `inspect` przed renderem, polski tekst krojem Noto Sans, `jarvo skrypt montaz napraw --fps 30` przed sklejaniem scen o zmiennym klatkażu). Demo strony (`jarvo skrypt demo_strony`, metoda ECC
 `ui-demo`): rozpoznanie → próba → nagranie z kursorem i napisami kroków, tylko nasz podgląd albo strona użytkownika.
-Film z kodu z lektorem zaczyna się od pliku narracji (`film.py narracja`): zdanie w linii, akapit = ujęcie, pauzy
+Film z kodu z lektorem zaczyna się od pliku narracji (`jarvo skrypt film narracja`): zdanie w linii, akapit = ujęcie, pauzy
 z akapitów (0,33 s w akapicie, 1 s między akapitami, 1,5 s przed rozdziałem) i oś czasu `os_czasu.json`, z której
 animacja bierze chwile po nazwie (`/_lib/jarvo/os_czasu.js`); nowe nagranie lektora nie psuje animacji.
 Fakty do explainera daje Sherlock w briefie `fakty.json` (liczby z przeczytanego źródła A–C, przeliczenie na skalę,
-analogie z miejscem, w którym kłamią, słowniczek z wymową, lista niepewnych; `fakty.py sprawdz`). Lektor i pomiar
+analogie z miejscem, w którym kłamią, słowniczek z wymową, lista niepewnych; `jarvo skrypt fakty sprawdz`). Lektor i pomiar
 animacji sprawdzają z nim każdą liczbę: z listy niepewnych zatrzymuje, bez źródła ostrzega.
-Animacja z kodu ma twardy pomiar przed oddaniem (`html_wideo.py pomiar`: czas czytania, kadr i strefy UI platformy,
+Animacja z kodu ma twardy pomiar przed oddaniem (`jarvo skrypt html_wideo pomiar`: czas czytania, kadr i strefy UI platformy,
 kontrast, napisy na sobie, tekst w pasie napisów lektora, tekst w kawałkach (≤ 5 słów naraz, ≤ 10 w klatce, obraz bez słów
 między kawałkami), czarne przerwy, martwe odcinki, rytm, pusta scena, oddech,
 uderzenia kadru, liczby kontra `fakty.json`;
 „gotowe” tylko z pełnym i aktualnym raportem), ruch z charakterem marki (`/_lib/jarvo/ruch.js`: 6 charakterów,
 smugi zamiast motion bluru) i parametry
-(`parametry.json`), które właściciel stroi na żywo w HQ. Typografia do nagrania z mową (`typografia.py`, skill
+(`parametry.json`), które właściciel stroi na żywo w HQ. Typografia do nagrania z mową (`jarvo skrypt typografia`, skill
 `typografia-edit`): reżyser z reguł układa bloki słów, Wideograf poprawia je znaczeniem (puenta = uderzenie, myśl =
 dalej i kursywą), kolory bierze z kadru (dwa akcenty w kontraście ze sceną, np. niebo → ciemna czerwień i złoto,
 na zmianę po mocnych słowach), styl filmu wybiera z 14 według rodzaju nagrania (podcast z obrysem, vlog, tech,
 magazyn i inne; karty stylów w HQ), mocne słowo staje za osobą (maska MODNet), wirtualna kamera robi najazd, odjazd
-i przesunięcie, a napisy stoją na różnych głębokościach z rozmyciem jak w obiektywie (`typografia.py kamera`), napis
-krąży pierścieniem wokół głowy albo przechodzi przez osobę (`typografia.py efekt`, maska osoby), plan zostaje
-w projekcie montażu do poprawek w HQ; gotowego planu nie nadpisuje bez wyraźnej prośby. Żywy schemat (`zywy_schemat.py`,
+i przesunięcie, a napisy stoją na różnych głębokościach z rozmyciem jak w obiektywie (`jarvo skrypt typografia kamera`), napis
+krąży pierścieniem wokół głowy albo przechodzi przez osobę (`jarvo skrypt typografia efekt`, maska osoby), plan zostaje
+w projekcie montażu do poprawek w HQ; gotowego planu nie nadpisuje bez wyraźnej prośby. Żywy schemat (`jarvo skrypt zywy_schemat`,
 skill `zywy-schemat`, silnik strony live-panel, MIT): flota, przepływ zlecenia albo architektura jako film, w którym
 układ stoi, a kropki płyną po strzałkach i kroki podświetlają się po kolei; formaty X, Instagram, pion, motywy
-w kolorach Jarva, kroje lokalnie, kontrola układu i `html_wideo.py pomiar` przed filmem. Style motion design
+w kolorach Jarva, kroje lokalnie, kontrola układu i `jarvo skrypt html_wideo pomiar` przed filmem. Style motion design
 (skill `style-motion`): 15 kart stylów (rysunek z wrzącą linią, izometria, płaski wektor, morph, HUD, kolaż, Bauhaus,
 synthwave, pixel art, zorza i szkło, płyn, napisy show i inne) z cechami do sprawdzenia, rytmem i dźwiękiem; do każdej
-film-wzór 10 s z mg-styles-15 (MIT) do obejrzenia (`narzedzia.py instaluj mg`, `html_wideo.py klatki --preset mg`),
+film-wzór 10 s z mg-styles-15 (MIT) do obejrzenia (`jarvo skrypt narzedzia instaluj mg`, `jarvo skrypt html_wideo klatki --preset mg`),
 a silniki stylów w modułach stron `/_lib/jarvo/`: `kreska.js` (wrząca linia, pióro, wypełnienie obok konturu),
 `morph.js` (przemiana kształtów przez koło, uderzenie, kolor w OKLab), `crt.js` (kineskop, VHS, HUD w jednym filtrze
 WebGL2), `plotno.js` (papier, ziarno, kurz, druk z płyt, raster) i `piksel.js` (pixel art z paletą i ditheringiem);
 kroje z polskimi znakami strona bierze z `/_lib/kroje/kroje.css`. Gramatyki explainera (skill `gramatyki-explainera`,
-`gramatyka.py`, silnik kanwy huashu-art-motion, MIT, instalowany na żądanie `narzedzia.py instaluj huashu`): osiem
+`jarvo skrypt gramatyka`, silnik kanwy huashu-art-motion, MIT, instalowany na żądanie `jarvo skrypt narzedzia instaluj huashu`): osiem
 sposobów rysowania fragmentu z lektorem (wykresy, tablica, 3Blue1Brown, kolaż Vox, prezentacja, historyjka z postacią,
 typografia kinetyczna, Kurzgesagt), każdy jako klip z jednego spec JSON: cue przypięte do słów lektora z `os_czasu.json`,
 liczby sprawdzane z `fakty.json`, render o dokładnej długości także w pionie i z alfą, a polska nakładka
 `/_lib/jarvo/huashu_pl.js` daje kroje z ą–ż, liczby po polsku i neutralną postać. Na tym samym silniku style
-malarskie (skill `style-malarskie`, `malarz.py`): 35 stylów od jaskini po Picassa, karta i scena-wzór każdego,
+malarskie (skill `style-malarskie`, `jarvo skrypt malarz`): 35 stylów od jaskini po Picassa, karta i scena-wzór każdego,
 galeria, szkielet filmu z odcinkami na siatce bitów i przejściem-podpisem stylu. Muzykę pod taki film Wideograf pisze kodem
-(`muzyka.py`, mgaudio z mg-styles-15, dodatek `narzedzia.py instaluj mgaudio`): gatunek ze stylu, kulminacja i logo
+(`jarvo skrypt muzyka`, mgaudio z mg-styles-15, dodatek `jarvo skrypt narzedzia instaluj mgaudio`): gatunek ze stylu, kulminacja i logo
 z osi filmu, efekty w tych samych chwilach, −14 LUFS i kontrola słyszalności każdego efektu; z lektorem
 (`--lektor`) głos idzie do miksu, a muzyka przysiada, gdy lektor mówi, i wraca w pauzach między akapitami.
 
@@ -274,7 +274,7 @@ Node.js z paczkami floty, Python 3.12 i 3.13, uv, pandoc, qpdf, exiftool, jq, ri
 **Modele:** domyślnie provider `openai-codex` (jeden model `gpt-6-luna`, głębia myślenia per agent
 przez `reasoning_effort`). Presety alternatywne w `fleet.yaml` (`models.presets`): `openrouter` (Claude Opus 5.5 / Sonnet 5 /
 Haiku 4.5), `commandcode` (DeepSeek/Kimi), `commandcode-anthropic` i inne. Fallback, gdy główny model odmówi.
-Dostawcę zmienia karta „Mózg” w panelu (`hq/plugin/mozg.py`: klucz albo logowanie ChatGPT, wybór w
+Dostawcę zmienia karta „Mózg” w panelu (`mozg.rs`: klucz albo logowanie ChatGPT, wybór w
 `<dane>/jarvo/state/dostawca-modeli.json`, build stosuje go przy każdej aktualizacji) albo `JARVO_MODEL_PROVIDER`
 (w pliku `konfig/jarvo.env`); modele pojedynczo `JARVO_MODEL_FRONTIER/STRONG/FAST` i `JARVO_MODEL_FALLBACK`
 (np. `commandcode` + `z-ai/glm-5.3-flash`, jak w `tests/test_model_provider.py`).
@@ -291,12 +291,12 @@ Przy pierwszym wejściu (w `USER.md` nie ma imienia) czeka **pierwsze spotkanie*
 rośnie zdanie „Bohater: Kuba.” z podkreślonymi odpowiedziami. Odpowiedzi idą do `USER.md` w skarbcu (pola szablonu
 `onboarding-interview`), na końcu „Brakuje mi tylko mózgu” z kartą na miejscu: konto ChatGPT (kod urządzenia) albo
 klucz API (dostawca po przedrostku, sprawdzony u dostawcy; cała flota przechodzi na zestaw modeli tego dostawcy,
-`hq/plugin/mozg.py`). W chwili podłączenia Jarvo mówi „Mam mózg. Zaczynam pierwszą sesję.” i otwiera wątek
+`mozg.rs`). W chwili podłączenia Jarvo mówi „Mam mózg. Zaczynam pierwszą sesję.” i otwiera wątek
 **Pierwsza sesja** (raz na instalację, skill `pierwsza-sesja`): Web szybki audyt strony, Sherlock 3 konkurentów,
 Łowca 10 firm z okolicy, potem 3 najważniejsze ruchy na ten tydzień ([HQ.md §2f](HQ.md#2f-aplikacja-rozmowa-pasek-szuflada)).
 Plugin dashboardu Hermesa (`hq/`), zakładka **Jarvo** pod `/jarvo` (pierwsza w menu; `/` i stary adres Bazy prowadzą tam
 same, łatka powłoki `branding/powloka.json` + `powloka.js`, loader ≤ 4 KB, pakiet z `/zasoby` tylko na `/jarvo`,
-ochrona zapisu `hq/plugin/ochrona.py` w obu wtyczkach; [HQ.md §2c](HQ.md#2c-powłoka-jarvo-osadzanie-zasoby)).
+ochrona zapisu `ochrona.rs` w obu wtyczkach; [HQ.md §2c](HQ.md#2c-powłoka-jarvo-osadzanie-zasoby)).
 Od etapu 3 to **aplikacja czatu** (makieta „V2 · Spokojny”): jedna rozmowa na pierwszym planie, rozmowy po lewej
 z listą na żywo, szuflada ustawień z prawej (Klucze i Modele Hermesa w ramce, motyw jasny/ciemny, język, konto),
 menu Hermesa schowane, jeden strumień SSE na przeglądarkę, skróty klawiszowe, telefon; etap 3a to fundament
@@ -359,8 +359,8 @@ Widok **Mózg** w panelu pokazuje graf skarbca, notatki i wyszukiwarkę ([WIEDZA
   getsentry `skill-scanner` i ECC (wstrzyknięcia, `curl|sh`, sekrety, ukryte znaki, hooki, `postinstall`).
   High/critical bez przejrzanego wyjątku (`vendor/skan-wyjatki.yaml`, przypięty do commitu) zatrzymuje wdrożenie.
 - **Bezpieczeństwo aplikacji (jarvo-web):** skill `bezpieczenstwo-aplikacji` (28 punktów, w tym funkcje AI, sesje,
-  CSRF, kopie zapasowe, cache CDN), skaner repo/URL (`security_check.py`: niebezpieczne ustawienia domyślne, zależności nieistniejące
-  albo podszyte, klucze w JS strony, publiczne mapy źródeł `.js.map` z kodem, GPS w zdjęciach projektu i strony, ciasteczko sesji w odpowiedzi dla cache CDN), nieniszczące próby na podglądzie (`security_check.py atak`: trasy bez sesji, IDOR
+  CSRF, kopie zapasowe, cache CDN), skaner repo/URL (`jarvo skrypt security_check`: niebezpieczne ustawienia domyślne, zależności nieistniejące
+  albo podszyte, klucze w JS strony, publiczne mapy źródeł `.js.map` z kodem, GPS w zdjęciach projektu i strony, ciasteczko sesji w odpowiedzi dla cache CDN), nieniszczące próby na podglądzie (`jarvo skrypt security_check atak`: trasy bez sesji, IDOR
   na dwóch kontach, limit logowania, upload, wylogowanie, cache odpowiedzi zalogowanego), audyt zależności (`supply-chain-risk-auditor`,
   Trail of Bits), przegląd kodu wg OWASP (`security-review`, getsentry); bramka jakości BLOKUJE oddanie strony przy
   KRYTYCZNE/WYSOKIE.
@@ -419,16 +419,16 @@ nagłówki `curl -sI https://jarvo.pl | grep -i -E "strict-transport|content-sec
 | `vendor/pixi/tesseract/` | Tesseract 5.5.3 z conda-forge dla instalacji natywnej (`pixi.toml`, `pixi.lock` z sumą każdej paczki, `.pixi/config.toml` bez skryptów post-link) |
 | `vendor/skan-wyjatki.yaml` | przejrzane fałszywe alarmy skanu skilli zewnętrznych, przypięte do commitu źródła |
 | `evals/<agent>/` | scenariusze testów zachowań (w zakresie, poza zakresem, routing, protokół, bezpieczeństwo) |
-| `scripts/` | build, walidator, deploy, instalacja floty, backupy, evals (runner, pomiar `evalslib.py`, `evals-wyniki.py`), migracja, narzędzia |
+| `scripts/` | build, walidator, deploy, instalacja floty, backupy, evals (runner, pomiar `evalslib.rs`, `jarvo skrypt evals-wyniki`), migracja, narzędzia |
 | `hq/` | aplikacja Jarvo, HQ (backend, frontend, demo) |
 | `infra/` | skrypty i dane wspólne instalacji natywnej: `infra/bin/`, `infra/node/`, `infra/komputer/` (rdzeń zasad i wejścia Komputera), `infra/python/` (locki venvów z wejściami i opisem odtworzenia) |
 | `knowledge/` | szablon brand kitu (`brands/_szablon`); szablon USER.md jest w skillu `onboarding-interview` Jarva |
 | `komputer/` | Wtyczki Hermesa do przeglądarki i narzędzia `komputer`. Program `jarvo-komputer` obsługuje bramkę (`HERMES_CUA_DRIVER_CMD`) i sterownik ekranu. [Opis](KOMPUTER.md) |
-| `pulpit/` | pulpit serwera dla agentów: wtyczka `plugin/` (narzędzie `pulpit`, zamek pulpitu) i silnik `plugin/silnik.py` w Pythonie systemu (AT-SPI, Wnck, Gdk, XTEST); projekt w [PULPIT.md](PULPIT.md) |
-| `wiedza/` | skarbiec wiedzy (drugi mózg): `wiedza.py` (zasiew, indeks FTS5, szukanie, szkice, orzeczenia, lint, graf, git), `SCHEMA.md`, zasiew księgi błędów `bledy/` i wtyczka (`plugin/`, w niej hak księgi błędów `ksiega_bledow.py`); projekt w [WIEDZA.md](WIEDZA.md) |
+| `pulpit/` | pulpit serwera dla agentów: wtyczka `plugin/` (narzędzie `pulpit`, zamek pulpitu) i silnik `silnik.rs` w Pythonie systemu (AT-SPI, Wnck, Gdk, XTEST); projekt w [PULPIT.md](PULPIT.md) |
+| `wiedza/` | skarbiec wiedzy (drugi mózg): `jarvo skrypt wiedza` (zasiew, indeks FTS5, szukanie, szkice, orzeczenia, lint, graf, git), `SCHEMA.md`, zasiew księgi błędów `bledy/` i wtyczka (`plugin/`, w niej hak księgi błędów `ksiega_bledow.py`); projekt w [WIEDZA.md](WIEDZA.md) |
 | `branding/` | skórka Jarvo (banner, logo, motyw i tłumaczenie dashboardu), łatka powłoki `/jarvo` (`powloka.json`, `powloka.js`) |
 | `site/` | landing jarvo.pl |
-| `jarvo/` | Jarvo natywnie, w budowie ([NATYWNIE.md](NATYWNIE.md)): `sciezki.py` (katalogi i platforma na trzy systemy), `srodowisko.py` (zmienne procesów Jarva z narzędziami i modelami, bez sekretów i zmiennych obcych), `przenosne.py` (przenośne blokady, zapisy atomowe i ochrona dostępu), `manifest.py` (odczyt `vendor/natywne.lock.json`), `pobieracz.py` (pobieranie z sumą sha256, paskiem i wznawianiem, rozpakowanie z dowiązaniami, `usun` i `zmien_nazwe`), `hermes.py` (Hermes z przypięcia: checkout, środowisko menedżerem pm, front z pnpm i bezpieczna konfiguracja), `nadzorca.py` (`jarvo serwis`: brama i panel Hermesa, Komputer Jarva, gdy jest włączony, restart, logi z rotacją, kanał sterowania, trwałe zatrzymanie, co 5 min zatrzymuje na Linuksie scope'y skończonych kart: `sprzatanie_kart.py`), `autostart.py` (zadanie Harmonogramu `Jarvo-<SID>`, LaunchAgent `pl.jarvo.nadzorca`, `jarvo.service` w systemd --user), `zmiany_hosta.py` (dziennik `<stan>/zmiany-hosta.jsonl`, cofany od końca przy odinstalowaniu), `cli.py` (polecenie `jarvo`: instaluj, serwis, up, down, status, panel, chat, logs, autostart, doctor, wiedza, rutyny, update, uninstall, komputer, android, version, help), `instalator.py` (`jarvo instaluj` z paskiem: kroki składane z manifestu, na Windows dziś 42), `aktualizacja.py` (`jarvo update`: nowa wersja z GitHuba obok starej w `<program>/app/<sha12>`, jej instalator, doctor z rozgrzewką, powrót przy błędzie, sprzątanie starych wersji, pomocnik przycisku w panelu), `odinstalowanie.py` (`jarvo uninstall`: stop, autostart off, cofnięcie dziennika zmian hosta, usunięcie katalogów, dane tylko z `--all`, skan śladów), `komputer.py` (Komputer Jarva: ustawienia, przeglądarka z pinu, start przez nadzorcę albo w tle), `android.py` (telefon testowy przez adb i scrcpy), `przy_uzyciu.py` i `manimgx.py` (narzędzia przy pierwszym użyciu), `wiedza_cli.py` (skarbiec i rutyny w `jarvo` i `doctor`), `zgody_cli.py` (doctor: wtyczka zgód w każdym profilu bramy), `start.py` (launcher `python -I -X utf8` dla polecenia i autostartu), `bootstrap/` (instalacja jednym poleceniem: `install.ps1` i `install.sh`, domyślna od etapu E13) |
+| `jarvo/` | Jarvo natywnie, w budowie ([NATYWNIE.md](NATYWNIE.md)): `hq_sciezki.rs` (katalogi i platforma na trzy systemy), `srodowisko.rs` (zmienne procesów Jarva z narzędziami i modelami, bez sekretów i zmiennych obcych), `przenosne.rs` (przenośne blokady, zapisy atomowe i ochrona dostępu), `manifest.rs` (odczyt `vendor/natywne.lock.json`), `pobieracz.rs` (pobieranie z sumą sha256, paskiem i wznawianiem, rozpakowanie z dowiązaniami, `usun` i `zmien_nazwe`), `hermes.py` (Hermes z przypięcia: checkout, środowisko menedżerem pm, front z pnpm i bezpieczna konfiguracja), `nadzorca.rs` (`jarvo serwis`: brama i panel Hermesa, Komputer Jarva, gdy jest włączony, restart, logi z rotacją, kanał sterowania, trwałe zatrzymanie, co 5 min zatrzymuje na Linuksie scope'y skończonych kart: `sprzatanie_kart.rs`), `autostart.rs` (zadanie Harmonogramu `Jarvo-<SID>`, LaunchAgent `pl.jarvo.nadzorca`, `jarvo.service` w systemd --user), `zmiany_hosta.rs` (dziennik `<stan>/zmiany-hosta.jsonl`, cofany od końca przy odinstalowaniu), `wiedza_cli.rs` (polecenie `jarvo`: instaluj, serwis, up, down, status, panel, chat, logs, autostart, doctor, wiedza, rutyny, update, uninstall, komputer, android, version, help), `instalator.rs` (`jarvo instaluj` z paskiem: kroki składane z manifestu, na Windows dziś 42), `aktualizacja.rs` (`jarvo update`: nowa wersja z GitHuba obok starej w `<program>/app/<sha12>`, jej instalator, doctor z rozgrzewką, powrót przy błędzie, sprzątanie starych wersji, pomocnik przycisku w panelu), `odinstalowanie.rs` (`jarvo uninstall`: stop, autostart off, cofnięcie dziennika zmian hosta, usunięcie katalogów, dane tylko z `--all`, skan śladów), `komputer.rs` (Komputer Jarva: ustawienia, przeglądarka z pinu, start przez nadzorcę albo w tle), `android.rs` (telefon testowy przez adb i scrcpy), `przy_uzyciu.rs` i `manimgx.rs` (narzędzia przy pierwszym użyciu), `wiedza_cli.py` (skarbiec i rutyny w `jarvo` i `doctor`), `zgody_cli.rs` (doctor: wtyczka zgód w każdym profilu bramy), `start.py` (launcher `python -I -X utf8` dla polecenia i autostartu), `bootstrap/` (instalacja jednym poleceniem: `install.ps1` i `install.sh`, domyślna od etapu E13) |
 | `rust/` | Jarvo w Ruście, w budowie ([rust/README.md](../rust/README.md)): `jarvo-fundament`, skrzynie logiki (`jarvo-logika-*`, `jarvo-narzedzia`), skrzynie programu `jarvo` (`jarvo-argumenty`, `jarvo-sesje`, `jarvo-instalacja`, `jarvo-build` i pozostałe), `jarvo-py` (moduł natywny `jarvo_rdzen`, którego podmoduły re-eksportują pliki w `jarvo/` wymienione w opisie Rusta), binarka `jarvo` (polecenie CLI porównywane z wersją w Pythonie) i `jarvo-panel` (serwer panelu Axum uruchamiany przez nadzorcę przed dashboardem Hermesa) |
 | `zgody/` | wtyczka zgód `jarvo-zgody` dla instalacji natywnej: tryby auto (domyślny), projekt, pytaj i pełny jak w Claude Code (hak `pre_tool_call`, polecenie `/tryb`) oraz strażnicy, którzy w każdym trybie, także z człowiekiem i pod YOLO, blokują masowe kasowanie i niszczenie danych, zabicie pracownika karty kanbana (`kill`, `pkill`, `killall`) i decyzję przypisaną właścicielowi bez jego cytatu i czasu; middleware `obraz.py` oddaje obraz z narzędzi MCP (np. `shot` telefonu) modelowi głównemu jako obraz; opis w `zgody/README.md`, budowa i instalacja we flocie w etapie E4 |
 | `install.sh`, `install.ps1` | `install.ps1` przekierowuje na `jarvo/bootstrap/install.ps1` (instalacja natywna); `install.sh` na macOS uruchamia instalację natywną, w WSL podaje polecenie PowerShella |
@@ -449,7 +449,7 @@ SOURCES (licencje).
 - **Każda aktualizacja = osobny commit i od razu push** (gałąź robocza, remote `origin`).
 - **Dokumentacja zawsze zgodna z kodem:** zmiana w kodzie aktualizuje w tym samym commicie każdy dokument, który ją
   opisuje (README, `docs/*.md` z tym plikiem włącznie, README i CHANGELOG profilu): nazwy, liczby, ścieżki, komendy, statusy.
-  `validate.py` pilnuje linków i kotwic, pełnej listy floty w dokumentach przeglądowych i liczb skilli/evals w tabelach.
+  `jarvo skrypt validate` pilnuje linków i kotwic, pełnej listy floty w dokumentach przeglądowych i liczb skilli/evals w tabelach.
 - Przed commitem: `python -m pytest -q` i `jarvo skrypt validate` bez błędów (na Windows i macOS z
   `PYTHONUTF8=1`). Na czystej maszynie najpierw `make dev-deps` (pytest, pyyaml i shellcheck z `requirements-dev.txt`).
 - **Instalacja natywna jednym poleceniem** (od etapu E13): nowa zależność do manifestu `vendor/natywne.yaml` (sumy na
@@ -501,7 +501,7 @@ bezpieczeństwo web, landing jarvo.pl z nagłówkami.
    klucza albo numeru karty do `memory` odrzuca teraz strażnik narzędzi wtyczki `jarvo-wiedza` (hak `pre_tool_call`
    u każdego agenta, [WIEDZA.md](WIEDZA.md) §4). Ten sam hak trzyma limit płatnej generacji AI na kartę.
 3. **Skarbiec wiedzy (drugi mózg floty), projekt w [WIEDZA.md](WIEDZA.md) (zbudowany 2026-09-30, etapy 1–6 z 7:
-   skarbiec zasiewany przy wdrożeniu, `wiedza.py`, wtyczka `jarvo-wiedza` u każdego agenta, kompilacja `kompilacja.py`,
+   skarbiec zasiewany przy wdrożeniu, `jarvo skrypt wiedza`, wtyczka `jarvo-wiedza` u każdego agenta, kompilacja `kompilacja.rs`,
    widok Mózg, synteza w przeglądzie tygodnia, red team, evals; **na VPS zostaje pierwsza kompilacja z modelem**):** jeden folder
    notatek Markdown z linkami (`knowledge/`), wzorzec LLM Wiki Karpathy'ego; wtyczka Hermesa `jarvo-wiedza` jako dostawca
    pamięci (przypomnienia przed turą, wyciąg po sesji i przed kompresją, 4 narzędzia), kompilacja głównym modelem (jeden
@@ -511,9 +511,9 @@ bezpieczeństwo web, landing jarvo.pl z nagłówkami.
    runner evals z sędzią innej rodziny modeli (`fleet.yaml` → `evals.judges`), powtórzeniami, zbiorem odłożonym,
    kanarkami (znacznik-pułapka w plikach evals), historią i punktem odniesienia (`jarvo skrypt evalslib`,
    `jarvo skrypt evals-wyniki`); wyniki ze stagingu w karcie agenta w HQ i w przeglądzie tygodnia. R1 lekcje ✅ 2026-10-13:
-   księga lekcji z pomiarem skutku wdrożonej reguły (pomogło / zaszkodziło z evals, `lekcje.py`) i poczekalnia skilli:
+   księga lekcji z pomiarem skutku wdrożonej reguły (pomogło / zaszkodziło z evals, `jarvo skrypt lekcje`) i poczekalnia skilli:
    specjaliści mają `skills.write_approval: true`, więc skill, który agent sam sobie dopisze, czeka na Twoją zgodę,
-   skanowany tymi samymi wzorcami co skille zewnętrzne (`poczekalnia.py`, zgoda przypięta do odcisku). R2 kuźnia
+   skanowany tymi samymi wzorcami co skille zewnętrzne (`jarvo skrypt poczekalnia`, zgoda przypięta do odcisku). R2 kuźnia
    skilli ✅ 2026-10-13: poprawka jednego skilla (model z innej rodziny niż sędzia pisze ją z porażek
    zbioru roboczego albo Ty podajesz własną), limity przed evals (przyrost ≤ 20%, skan, bez cytatów z evals), pojedynek
    z obecną wersją na stagingu, bramki (poprawa na roboczym, odłożony i safety bez regresji, kanarek, przeuczenie),

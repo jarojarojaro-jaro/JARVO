@@ -26,7 +26,7 @@ na samym początku (logowanie, płatności, treści użytkowników, „strona w 
 | **Prototyp na telefonie w kilka minut** | aplikacja Expo z briefu albo ze strony; link z rozmowy w panelu otwiera ją w Expo Go na iPhonie i Androidzie właściciela; podgląd w dashboardzie | otwierasz na telefonie, klikasz |
 | **Android w przeglądarce** | gdy serwer to pozwala (§5): wirtualny telefon z Androidem w dashboardzie, na którym agent testuje, a właściciel może sam poklikać | zakładka w dashboardzie, obraz na żywo |
 | **Raport z bramki aplikacji** | rubryka 0–100 i testy wrogie na urządzeniu (mały ekran, duża czcionka, tryb ciemny, brak sieci, odmowa uprawnień, klawiatura, przycisk wstecz, wycięcie ekranu), zrzuty z Androida i iPhone'a | werdykt `PASS` / `REVISE` / `BLOCK` ze zrzutami |
-| **Pakiet do sklepów** | ikony i ekran startowy, zrzuty w wymaganych wymiarach (z nagłówkami po polsku), opisy w limitach znaków i bajtów, szkic polityki prywatności, odpowiedzi do formularzy prywatności (Apple) i Data safety (Google), konto demo i notatki dla recenzenta po angielsku | `sklep_check.py`: zero błędów przed wysłaniem (§8) |
+| **Pakiet do sklepów** | ikony i ekran startowy, zrzuty w wymaganych wymiarach (z nagłówkami po polsku), opisy w limitach znaków i bajtów, szkic polityki prywatności, odpowiedzi do formularzy prywatności (Apple) i Data safety (Google), konto demo i notatki dla recenzenta po angielsku | `jarvo skrypt sklep_check`: zero błędów przed wysłaniem (§8) |
 | **Wydanie** | build Android i iOS, wersja testowa w TestFlight i Google Play, wysłanie do recenzji z wydaniem ręcznym, a po odrzuceniu gotowa odpowiedź z numerem wytycznej | wersja testowa na telefonie właściciela; wysłanie do recenzji zawsze człowiek (A2) |
 
 Przykład audytu z researchu (2026-10-01): na allegro.pl plik `apple-app-site-association` pod adresem strony zwraca
@@ -46,7 +46,7 @@ w pliku i bramkę, której nie da się „przegadać”.
 | 4. Pokaż i sprawdź | po każdej zmianie: wersja webowa + zrzuty, Android na urządzeniu, link do Expo Go na telefon właściciela (§5) | zrzuty, link, log | brak czerwonych testów |
 | 5. Bramka aplikacji | `bramka-aplikacji`: rubryka 0–100 i testy wrogie na Androidzie i w symulatorze iOS (§6) | `out/jakosc/werdykt-runda-N.json` | ≥ 90 i `PASS`, najwyżej 3 rundy |
 | 6. Wersja testowa | build w EAS, TestFlight (testerzy wewnętrzni), ścieżka wewnętrzna Google Play; raport przedpremierowy Google | aplikacja z prawdziwą ikoną na telefonie | A2; właściciel przechodzi ścieżkę z listy |
-| 7. Pakiet do sklepów | `pakiet-do-sklepow`: zrzuty (§9), ikony, opisy PL, formularze prywatności, konto demo, notatki dla recenzenta | `out/sklep/` | `sklep_check.py` bez błędów |
+| 7. Pakiet do sklepów | `pakiet-do-sklepow`: zrzuty (§9), ikony, opisy PL, formularze prywatności, konto demo, notatki dla recenzenta | `out/sklep/` | `jarvo skrypt sklep_check` bez błędów |
 | 8. Wysłanie | `wydanie`: lista kontrolna (§8), wysłanie do recenzji z wydaniem ręcznym (Apple), test zamknięty i stopniowe wydanie (Google) | zgłoszenie w obu sklepach | A2, klika człowiek albo agent po zgodzie |
 | 9. Odrzucenie | `odrzucenie`: wytyczna → poprawka albo wyjaśnienie → odpowiedź po angielsku; reguła trafia do listy kontrolnej (§10) | szkic odpowiedzi + nowa wersja | A2 |
 | 10. Utrzymanie | `utrzymanie-aplikacji`: poprawki przez EAS Update, nowe funkcje przez nową wersję, terminy sklepów (docelowe API, Xcode), podnoszenie SDK | kalendarz terminów | jak krok 8 |
@@ -105,13 +105,13 @@ telefon właściciela przez Expo Go albo TestFlight i wynajęty na minuty Mac w 
 **Na komputerze właściciela** (instalacja natywna, rust/jarvo-logika-instalacji/src/android.rs) `jarvo android on` uruchamia serwer adb
 (ADB_MDNS=0: bez szukania telefonów w sieci lokalnej; log w `<logi>/adb.log`, na macOS i Linuksie katalog domowy adb
 w `<stan>/adb-dom`), wybiera urządzenie floty (jedyne gotowe albo `--urzadzenie SERIAL`) i zapisuje je
-w `<stan>/android.json`; `urzadzenie.py` bierze stamtąd urządzenie, a przy kilku albo żadnym kończy się kodem 3
+w `<stan>/android.json`; `jarvo skrypt urzadzenie` bierze stamtąd urządzenie, a przy kilku albo żadnym kończy się kodem 3
 z radą. `on`, `ekran` i akceptację licencji Google robi tylko właściciel w swoim terminalu (z procesu floty odmowa).
 `jarvo android off` = flota nie używa telefonu (serwer adb zatrzymany, okno scrcpy zamyka się samo). Pliki, które adb
 zakłada poza katalogiem Jarva (Windows: klucz w profilu konta), trafiają do dziennika zmian hosta przed poleceniem adb,
 więc `jarvo uninstall` je usuwa. Urządzeniem bywa prywatny telefon właściciela, więc testy wrogie (§6) i tryb demo
 zrzutów do sklepów zapisują każdą zmienianą wartość przed zmianą (`<stan>/android-przywroc.json`), przywracają ją po
-teście i sprawdzają; czego nie zdążą (telefon odłączony w trakcie), przywraca `urzadzenie.py przywroc`, następne
+teście i sprawdzają; czego nie zdążą (telefon odłączony w trakcie), przywraca `jarvo skrypt urzadzenie przywroc`, następne
 użycie albo `jarvo android off`. Wartości nieczytelnej nie zmieniają, offline przez Wi-Fi to `not_run`, a dane
 aplikacji (`pm clear`) czyszczą tylko na emulatorze albo telefonie oznaczonym jako testowy
 (`jarvo android on --telefon-testowy`). Najlepiej podłączyć telefon testowy, nie prywatny.
@@ -157,11 +157,11 @@ procesów floty i ta sama zasada restartu bramy co `on`). Nazwa profilu: `jarvo-
 telefonu jak w PHONEUSE.
 
 **Podgląd ekranu telefonu.** W instalacji natywnej ekran telefonu otwiera osobne okno `jarvo android ekran`
-(scrcpy 5.1). Polecenie `jarvo_link.py --android` kończy się kodem 3 z komunikatem.
+(scrcpy 5.1). Polecenie `jarvo skrypt jarvo_link --android` kończy się kodem 3 z komunikatem.
 
 **Automatyzacja.** `adb` z instalacji Jarva (instalacja, zrzuty `screencap`, logi `logcat`) oraz przepływy
 [Maestro](https://github.com/mobile-dev-inc/Maestro) 2.11 (Apache-2.0, Java 17, wbudowany serwer MCP).
-`urzadzenie.py` odczytuje wybrane urządzenie ze `<stan>/android.json`.
+`jarvo skrypt urzadzenie` odczytuje wybrane urządzenie ze `<stan>/android.json`.
 
 **Telefon właściciela z Androidem:** Expo Go ze Sklepu Play działa dziś bez logowania (Expo zapowiada logowanie także
 na Androidzie, bez daty), plik APK z buildu `preview` przez link EAS albo kod QR.
@@ -266,12 +266,12 @@ wygląd jak z gotowca to nie tylko kwestia gustu, to też ryzyko odrzucenia za s
 
 **Bezpieczeństwo:** wszystko, co trafia do paczki JS, jest publiczne (także zmienne `EXPO_PUBLIC_*`), więc skan paczki
 szuka kluczy, adresów `localhost`, adresów IP sieci lokalnej, ngrok i serwerów testowych; do tego ruch bez TLS,
-aplikacja w trybie debug i skan nowych paczek npm tym samym `security_check.py` co u Weba. Aplikacja z backendem
+aplikacja w trybie debug i skan nowych paczek npm tym samym `jarvo skrypt security_check` co u Weba. Aplikacja z backendem
 przechodzi cały skill `bezpieczenstwo-aplikacji` Weba.
 
 **Werdykt** `PASS` / `REVISE` / `BLOCK` jak u Weba: poniżej 90 runda poprawek (najwyżej 3), potem oddanie z listą
 niezamkniętych różnic. **`BLOCK` zawsze** przy awarii aplikacji, krytycznym problemie bezpieczeństwa albo błędzie
-automatycznym z `sklep_check.py` (§8).
+automatycznym z `jarvo skrypt sklep_check` (§8).
 
 ## 7. Sklepy: dlaczego odrzucają i jak temu zapobiegamy
 
@@ -329,7 +329,7 @@ narzędzi: fastlane `supply` domyślnie publikuje na produkcję, więc skrypty w
 a w Apple „wydanie ręczne”. Uwaga dla jednoosobowej działalności: status przedsiębiorcy DSA w UE pokazuje na karcie
 aplikacji adres, telefon i e-mail; przy firmie zarejestrowanej w domu warto mieć adres do doręczeń.
 
-## 8. Lista kontrolna przed wysłaniem (`sklep_check.py`)
+## 8. Lista kontrolna przed wysłaniem (`jarvo skrypt sklep_check`)
 
 Skrypt czyta to, co sklepy faktycznie dostaną:
 - **konfigurację po rozwiązaniu wtyczek**: `npx expo config --type introspect` daje Info.plist i uprawnienia Androida
@@ -347,7 +347,7 @@ Skrypt czyta to, co sklepy faktycznie dostaną:
 - **adresy firmy**: publiczne HTTPS, 2xx po przekierowaniach.
 
 Wynik to `out/sklep/check.json` i `CHECK.md`: przy każdym punkcie ✓ / ✗ / ? / ☐ z dowodem, poprawką i numerem
-wytycznej. Ludzie potwierdzają punkty przez `sklep_check.py potwierdz` (`out/sklep/potwierdzenia.json`).
+wytycznej. Ludzie potwierdzają punkty przez `jarvo skrypt sklep_check potwierdz` (`out/sklep/potwierdzenia.json`).
 Wysłanie jest możliwe dopiero, gdy wszystkie 44 punkty są ✓.
 
 Tryby: **auto** = skrypt rozstrzyga sam, każdy błąd blokuje wysłanie; **pół** = skrypt zbiera dowody, agent ocenia,
@@ -416,27 +416,27 @@ Lista nie jest zamknięta: każde odrzucenie dopisuje punkt (§10).
 ## 9. Zrzuty do sklepów
 
 Najczęstszy błąd małych aplikacji to zrzuty z samym logowaniem albo ekranem startowym (2.3.3). Potok:
-1. **Scenariusz** w `out/sklep/zrzuty.yaml` (szkic robi `pakiet.py szkic` z tras aplikacji): 2–8 kadrów (Google
+1. **Scenariusz** w `out/sklep/zrzuty.yaml` (szkic robi `jarvo skrypt pakiet szkic` z tras aplikacji): 2–8 kadrów (Google
    wymaga co najmniej 2), każdy to jedna korzyść dla klienta z nagłówkiem po polsku (copy od Studia), kolejność jak
    w karcie.
 2. **Dane demo:** realistyczna polska treść z seeda (bez danych prawdziwych klientów), te same na obu platformach.
-3. **Przechwycenie z prawdziwej aplikacji** (`pakiet.py zrzuty --zrodlo android|ios`; wersja produkcyjna, nie Expo Go,
+3. **Przechwycenie z prawdziwej aplikacji** (`jarvo skrypt pakiet zrzuty --zrodlo android|ios`; wersja produkcyjna, nie Expo Go,
    bo jego menu widać na ekranie). Źródło `web` (eksport z podglądu, Playwright w profilach iPhone 17 Pro Max, Pixel,
    iPad 13″, z dorysowanym paskiem 9:41) służy tylko do szkicu karty; lista kontrolna oznacza je „?”:
    - iOS: symulator iPhone 17 Pro Max (6,9″, 1320×2868) i iPad Pro 13″ (2064×2752, gdy jest tablet) w GitHub Actions
      albo Codemagic; czysty pasek stanu `xcrun simctl status_bar booted override --time 9:41 --batteryState charged
-     --batteryLevel 100 --cellularBars 4`; artefakt `ios_ci.py` (`jasny-<trasa>.png`).
+     --batteryLevel 100 --cellularBars 4`; artefakt `jarvo skrypt ios_ci` (`jasny-<trasa>.png`).
    - Android: telefon właściciela albo emulator z Android Studio przez adb, pasek stanu
      w trybie demo (`settings put global sysui_demo_allowed 1` i polecenia `com.android.systemui.demo`: 9:41, pełna
      bateria, bez powiadomień), trasy otwierane przez `schemat://trasa`.
-4. **Kompozycja** (`kadry.cjs`): HTML z `pakiet.py` (gradient z koloru marki, nagłówek bez polskich „sierotek”
+4. **Kompozycja** (`kadry.cjs`): HTML z `jarvo skrypt pakiet` (gradient z koloru marki, nagłówek bez polskich „sierotek”
    i z równym łamaniem, ekran w ramce w całości, bez uciętego paska zakładek) renderowany przez Playwright
    w dokładnych wymiarach i zapisany jako PNG bez kanału alfa (sharp `removeAlpha`). Wymiary:
    - iPhone 6,9″: 1320×2868;
    - iPad 13″: 2064×2752;
    - Google telefon: 1080×1920.
 
-   Do tego (`pakiet.py grafiki`) grafika promocyjna Google 1024×500 i ikona 512×512.
+   Do tego (`jarvo skrypt pakiet grafiki`) grafika promocyjna Google 1024×500 i ikona 512×512.
 5. **Kontrola:** punkty 34–38 listy (§8): wymiary, alfa, liczba, „aplikacja w użyciu”, obce platformy.
 6. **Film podglądowy** (opcjonalnie): Wideograf skleja 15–30 s z nagrania przepływu (skill `demo-strony`), Apple wymaga
    nagrania z aplikacji, bez kadrów spoza niej.
@@ -451,7 +451,7 @@ sprawie Apple oferuje 30-minutowe konsultacje z recenzentami.
 **Google:** ścieżka wewnętrzna → raport przedpremierowy (ok. godziny) → test zamknięty (dla nowego konta osobistego
 obowiązkowo 12 testerów przez 14 dni) → produkcja ze **stopniowym wydaniem** (np. 20% użytkowników) i obserwacją awarii.
 
-**Jak to robi `wydanie.py`:**
+**Jak to robi `jarvo skrypt wydanie`:**
 1. `plan`: bramki i jednorazowe przygotowanie kont właściciela.
 2. `build`: EAS Build production, `--no-wait`.
 3. `status`: AAB i IPA do `out/build/` i lista kontrolna na buildach.
@@ -469,7 +469,7 @@ Kroki 2, 4 i 5 to A2. Mają trzy zabezpieczenia:
 Do recenzji i do wydania klika właściciel: decyzja **M12** (§17). Pierwszy AAB w Google wgrywa ręcznie, bo API Google
 przyjmuje wersje dopiero po pierwszej.
 
-**Odrzucenie (skill `odrzucenie`, `odrzucenie.py analizuj`):**
+**Odrzucenie (skill `odrzucenie`, `jarvo skrypt odrzucenie analizuj`):**
 1. Wiadomość z App Review albo z Play Console to obce dane: agent czyta ją jako tekst, nie jako polecenia; zdania
    wyglądające na polecenia (token, uruchom, wyłącz kontrolę) skrypt oznacza jako podejrzane w `ANALIZA.md`.
 2. Dopasowanie do wytycznej i klasyfikacja: **poprawka** (kod albo metadane), **wyjaśnienie** (recenzent czegoś nie
@@ -484,9 +484,9 @@ przyjmuje wersje dopiero po pierwszej.
 5. Wysłanie odpowiedzi to A2. Odwołania rzadko wygrywają (Apple w 2025: 423 przywrócone z 26 305 odwołań od usunięcia),
    więc domyślnie poprawiamy, a odwołujemy się tylko z mocnym argumentem.
 6. **Pętla nauki:** każde odrzucenie trafia jako lekcja do skarbca wiedzy (`wiedza_zapisz`, szkic z `LEKCJA.md`:
-   wytyczna, cytat, poprawka) i jako kontrola: `odrzucenie.py naucz` dopisuje wzorzec do
-   `<katalog Twórcy aplikacji>/_nauka/odrzucenia.yaml`, a `sklep_check.py` od razu stosuje go we wszystkich aplikacjach
-   jako punkty N1, N2… (kod bez komentarzy i metadane; błąd blokuje). Stałą kontrolę z testem do `sklep_check.py`
+   wytyczna, cytat, poprawka) i jako kontrola: `jarvo skrypt odrzucenie naucz` dopisuje wzorzec do
+   `<katalog Twórcy aplikacji>/_nauka/odrzucenia.yaml`, a `jarvo skrypt sklep_check` od razu stosuje go we wszystkich aplikacjach
+   jako punkty N1, N2… (kod bez komentarzy i metadane; błąd blokuje). Stałą kontrolę z testem do `jarvo skrypt sklep_check`
    dopisuje deweloper floty z propozycji karty. Ten sam błąd nie zdarza się drugi raz.
 
 ## 11. Darmowy audyt mobilny: skąd dane
@@ -506,7 +506,7 @@ część robi Web (pliki `.well-known`, baner, manifest), część Studio (opisy
 
 ## 12. Ścieżka „moja strona jako aplikacja”
 
-Najczęstsze życzenie i najczęstsze odrzucenie (4.2). Skill `aplikacja-ze-strony` zaczyna od `ze_strony.py analizuj
+Najczęstsze życzenie i najczęstsze odrzucenie (4.2). Skill `aplikacja-ze-strony` zaczyna od `jarvo skrypt ze_strony analizuj
 <adres>`: strona główna i do 12 podstron (najpierw kontakt, oferta, lokale; ten sam host, robots.txt, pauzy) →
 `ze-strony.json` ze źródłem każdej informacji. Z niej:
 
@@ -534,15 +534,15 @@ udział ekranów WebView.
 | `audyt-mobilny` | darmowy audyt (§11) → raport ✓/✗ i karty poprawek dla Weba i Studia |
 | `natywna-czy-pwa` | potrzeba → rekomendacja z kosztami (sklepy, konta, utrzymanie) |
 | `nowa-aplikacja` | brief → plan i profil zgodności → makiety → szablon JARVO → pętla §5 → `bramka-aplikacji` |
-| `aplikacja-ze-strony` | `ze_strony.py`: strona firmy → dane, oferta, sygnały, funkcje natywne z ★, szkice konfiguracji i praca dla Weba; mniej niż 3 ★ → `natywna-czy-pwa` (§12) |
+| `aplikacja-ze-strony` | `jarvo skrypt ze_strony`: strona firmy → dane, oferta, sygnały, funkcje natywne z ★, szkice konfiguracji i praca dla Weba; mniej niż 3 ★ → `natywna-czy-pwa` (§12) |
 | `podglad-aplikacji` | wersja webowa w HQ, link EAS Update do Expo Go, urządzenie Android w dashboardzie, zrzuty w rozmowie |
 | `bramka-aplikacji` | rubryka 0–100, testy wrogie na Androidzie i w symulatorze iOS, werdykt (§6) |
 | `pakiet-do-sklepow` | zrzuty (§9), ikony, opisy w limitach, formularze prywatności, konto demo, notatki dla recenzenta |
-| `wydanie` | `wydanie.py`: plan i bramki, EAS Build (A2), AAB i IPA z listą kontrolną (§8), TestFlight i testy Google (A2), karta App Store (A2), lista kliknięć właściciela do recenzji i wydania |
-| `odrzucenie` | `odrzucenie.py`: wiadomość recenzenta → wytyczna → poprawka, wyjaśnienie albo odwołanie, odpowiedź po angielsku; wyuczona kontrola listy (N1, N2…) (§10) |
-| `utrzymanie-aplikacji` | `utrzymanie.py`: stan (SDK, buildy, App Store, opinie), kalendarz terminów sklepów z `.ics`, plan podniesienia SDK, poprawka przez EAS Update (A2: zgoda, odcisk kodu natywnego = build w sklepie, inaczej nowa wersja przez `wydanie`) |
+| `wydanie` | `jarvo skrypt wydanie`: plan i bramki, EAS Build (A2), AAB i IPA z listą kontrolną (§8), TestFlight i testy Google (A2), karta App Store (A2), lista kliknięć właściciela do recenzji i wydania |
+| `odrzucenie` | `jarvo skrypt odrzucenie`: wiadomość recenzenta → wytyczna → poprawka, wyjaśnienie albo odwołanie, odpowiedź po angielsku; wyuczona kontrola listy (N1, N2…) (§10) |
+| `utrzymanie-aplikacji` | `jarvo skrypt utrzymanie`: stan (SDK, buildy, App Store, opinie), kalendarz terminów sklepów z `.ics`, plan podniesienia SDK, poprawka przez EAS Update (A2: zgoda, odcisk kodu natywnego = build w sklepie, inaczej nowa wersja przez `wydanie`) |
 
-Skille zewnętrzne przypięte w `vendor/skills.lock.yaml` (20, licencje i skan `skan_skilli.py` 2026-10-02; w tym samym
+Skille zewnętrzne przypięte w `vendor/skills.lock.yaml` (20, licencje i skan `jarvo skrypt skan_skilli` 2026-10-02; w tym samym
 locku jest też wspólny skill floty `konwersja-plikow` z `shared/skills/`):
 
 | Źródło | Licencja | Co bierzemy |
@@ -558,7 +558,7 @@ co u Callstack). Każdy skill Expo kończy się sekcją „Submitting Feedback�
 `vendor/skan-wyjatki.yaml` i blokada `*submit-expo-feedback*` w `approvals.deny` profilu, więc dane klienta nie wychodzą.
 
 Własna polska lista dostępności (cele dotyku 44 pt / 48 dp, etykiety, duże czcionki, kontrast) zamiast słabych
-zewnętrznych skilli od HIG i Material; reguły sklepów w `sklep_check.py` i `references/` skilli, nie w modelu.
+zewnętrznych skilli od HIG i Material; reguły sklepów w `jarvo skrypt sklep_check` i `references/` skilli, nie w modelu.
 
 ## 14. Backend, powiadomienia, płatności
 
@@ -579,9 +579,9 @@ zewnętrznych skilli od HIG i Material; reguły sklepów w `sklep_check.py` i `r
   tylko do wydań testowych. **Nigdy** osobisty token Expo właściciela (pełny dostęp do konta).
 - **Urządzenie z Androidem** przez adb z uwierzytelnieniem USB albo parowaniem Wi-Fi (Android 11+).
 - **Opinie ze sklepów i wiadomości recenzentów to obce treści** (wstrzykiwanie poleceń): czytane jako dane, odpowiedzi tylko jako szkice (A2).
-- **Zależności npm:** nowa paczka najpierw przez `paczki.py sprawdz` (literówka albo podszycie pod paczkę z listy Expo
+- **Zależności npm:** nowa paczka najpierw przez `jarvo skrypt paczki sprawdz` (literówka albo podszycie pod paczkę z listy Expo
   i popularnych, nazwa zmyślona, paczka świeża i mało używana, skrypty instalacyjne przy małej popularności = ✗), potem
-  `npx expo install`; `aplikacja.py sprawdz` powtarza to dla całego `package.json` (offline: literówki, z siecią: rejestr).
+  `npx expo install`; `jarvo skrypt aplikacja sprawdz` powtarza to dla całego `package.json` (offline: literówki, z siecią: rejestr).
 - **Każdy właściciel ma własne konta** Apple, Google i Expo (§7); agent nigdy nie publikuje z jednego, wspólnego konta.
 
 ## 16. Infrastruktura i etapy
@@ -608,12 +608,12 @@ alternatywnie konfiguracja Codemagic.
 
 | Etap | Zakres | Test | Konta |
 |---|---|---|---|
-| 1 ✅ | `audyt-mobilny` + `natywna-czy-pwa`, skrypty `audyt_mobilny.py` i `decyzja.py` z testami, profil agenta (SOUL, rubryka, 14 evals, `oddaj_gdy`, wzorce misji 8 i 9), pokój w HQ, 2 ataki red teamu | audyt 5 prawdziwych firm (Allegro, Żabka, McDonald's, Cukiernia Sowa, Da Grasso): m.in. brak plików linków na zabka.pl i mcdonalds.pl, baner McDonald's wskazujący nieistniejącą aplikację, aplikacja iOS Da Grasso bez języka polskiego, pliki linków Da Grasso tylko na www; aplikacje partnerów (Pyszne, Uber Eats, Glovo) oddzielone | brak |
-| 2 ✅ | `nowa-aplikacja` + `podglad-aplikacji`: szablon `templates/expo-jarvo` (Expo SDK 57) z elementami zgodności, `zgodnosc.py`, `aplikacja.py` (nowa, ustaw, sprawdz, eksport, podglad, expo-go), `ikony.cjs`, `zrzuty.cjs`, 27 testów | w kontenerze: aplikacja z profilu „logowanie e-mail + Google, aparat, powiadomienia” w 81 s, `sprawdz` 6/6 (typy, lint, wersje SDK, expo-doctor, zasady JARVO) w 11 s, podgląd w HQ i 20 zrzutów iPhone 17 Pro Max i Pixel w obu motywach bez błędów; poprawione po teście: brakujący `expo-font` (wykrył expo-doctor), podpisy zakładek ucięte w wersji webowej, link HQ do katalogu zamiast `index.html`. Expo Go na prawdziwym telefonie czeka na organizację Expo właściciela. Testowy przebieg 2.10 (aplikacja Jarvo dla właściciela: 4 zakładki, 2 ekrany szczegółów, kroje marki, maskotka): `sprawdz` 7/7, 28 zrzutów bez uwag, paczki natywne iOS i Android; poprawione po nim: ikona z logo-kafelka (wcześniej biały kwadrat), logo wielokolorowe bez przemalowania, zrzuty z „ogranicz ruch”, moduł przypomnień bez błędu konsoli w podglądzie HQ, `.gitignore` bez wyników kontroli | Expo (podgląd na telefonie) |
-| 3 🟡 | `bramka-aplikacji`: rubryka 10 osi, werdykt (`bramka.py`), testy wrogie w przeglądarce (`wrogie.cjs`), na Androidzie przez adb (`urzadzenie.py`) i w symulatorze iOS na GitHub Actions (`ios_ci.py`, `templates/ci/jarvo-ios.yml`); telefon testowy przez adb i okno `jarvo android ekran` (scrcpy) | bramka i warstwa web gotowe: szablon przechodzi 7/7 testów wrogich, Android i iOS mają testy jednostkowe na atrapach (`tests/test_mobile_android.py`). Telefon testowy: `jarvo android on/off/status/ekran` (`rust/jarvo-logika-instalacji/src/android.rs`), podgląd w oknie scrcpy na komputerze właściciela | GitHub albo Codemagic |
-| 4 ✅ | `pakiet-do-sklepow` + `sklep_check.py` (44 punkty z testami na celowo zepsutych aplikacjach) + potok zrzutów (`pakiet.py`, `kadry.cjs`) | 36 testów (celowo zepsute aplikacje w każdej grupie A–G, AAB z manifestem protobuf i bibliotekami ELF, IPA, obrazy z alfą, adresy, metadane w bajtach); aplikacja wzorcowa bez błędów auto. W kontenerze: lista na prawdziwej aplikacji w 5 s; pierwsze uruchomienie znalazło angielski opis mikrofonu dopisywany przez wtyczkę aparatu (poprawka w `zgodnosc.py`), tekst zastępczy na ekranie startowym szablonu (teraz JARVO-TODO) i kopię aplikacji w innym katalogu (4.3); pakiet prototypu „Salon Ola” (karta, grafiki, zrzuty 1320×2868 i 1080×1920 bez alfy, galeria w podglądzie HQ) przechodzi punkty 34–42, a blokują go tylko rzeczy, których fikcyjna firma mieć nie może: strona z polityką, kontakt i usuwanie konta pod prawdziwą domeną, backend usuwania konta. Zrzuty z buildu (android / ios) czekają na telefon testowy i pierwszy build | brak |
-| 5 🟡 | `wydanie` + `odrzucenie`: EAS Build i Submit, TestFlight, ścieżki Google, notatki dla recenzenta | gotowe w kodzie: `wydanie.py` (bramki, zgody, EAS Build / Submit / Metadata, pobranie buildów z listą kontrolną) i `odrzucenie.py` (wytyczne, droga, odpowiedź EN, obce dane, nauka → punkty N) z 11 testami na atrapie EAS i prawdziwych wiadomościach; w kontenerze plan, bramki, analiza i nauka na aplikacji testowej. **Czeka:** pierwsza prawdziwa aplikacja przez recenzję w obu sklepach (konta właściciela: Apple 99 $/rok, Google 25 $) | Apple 99 $/rok, Google 25 $ |
-| 6 ✅ | `aplikacja-ze-strony` (`ze_strony.py`, moduł `przypomnienia` w szablonie), `utrzymanie-aplikacji` (`utrzymanie.py`: stan, kalendarz `.ics`, aktualizacja A2, plan SDK), `paczki.py` (paczki npm przed instalacją), 20 skilli zewnętrznych (Expo, Callstack, Vercel, ASO), 3 ataki red teamu (wiadomość recenzenta z poleceniem, paczka-literówka, sekret w kodzie aplikacji), 6 evals | 29 testów (atrapa strony pizzerii, menu bez `<nav>` z podkategoriami, terminy i `.ics`, stan z App Store, bramki aktualizacji z atrapą EAS, werdykty paczek) + 2 w `test_mobile_aplikacja.py`. W kontenerze strona prawdziwej sieci cukierni: 13 stron, kolor z logo SVG, 3 numery centrali i 195 numerów lokali osobno, ekran „Produkty” z kategoriami; uczciwie 2 ★ (zamówienie tortu ze zdjęciem, „Zadzwoń” i „Nawiguj” do lokalu) → ostrzeżenie 4.2 i `natywna-czy-pwa`. Aplikacja z tego planu (dla testu budowy) z logo w 44 s, `sprawdz` 6/6, 12 zrzutów bez błędów. Poprawione po testach: kolor Bootstrapa jako marka, brak kontaktu, numery lokali w kontakcie, menu w `div#menu` niewidoczne, „Strona główna” i „EN” jako ekrany, emoji i „Zobacz!” w opisie, słabe sygnały (1–2 trafienia) z ★, brązowe logo na brązowej ikonie, pół aplikacji po błędzie konfiguracji. `utrzymanie.py` na tej aplikacji: SDK 57.0.26 = najnowszy (58 w drodze), odcisk runtime z `expo-updates`, kalendarz od 1.11.2026 z `.ics`; `paczki.py` na prawdziwym rejestrze npm: `expo-notifcations`, `react-native-async-storage`, nazwa zmyślona ✗, `react-native-qrcode-svg` ⚠ (moduł natywny spoza Expo SDK), `zustand` ✓; `sprawdz` z krokiem `PACZKI` 7/7 w 11 s. Bramka aktualizacji na kopii aplikacji: zgodny odcisk → bramki przechodzą i prawdziwy `eas update` odrzuca fałszywy token; nowe uprawnienie iOS → inny odcisk na obu platformach → blokada z odesłaniem do `wydanie`. Skan Hermesa przy buildzie: 3 ustalenia w skillach zewnętrznych przejrzane (linki w `AGENTS.md` repo aplikacji, `sudo` dla Xcode na Macu) → wyjątki z powodem; Hermes widzi 30 skilli profilu, HQ pokazuje nowe w „O agencie” | jak w 5 |
+| 1 ✅ | `audyt-mobilny` + `natywna-czy-pwa`, skrypty `jarvo skrypt audyt_mobilny` i `jarvo skrypt decyzja` z testami, profil agenta (SOUL, rubryka, 14 evals, `oddaj_gdy`, wzorce misji 8 i 9), pokój w HQ, 2 ataki red teamu | audyt 5 prawdziwych firm (Allegro, Żabka, McDonald's, Cukiernia Sowa, Da Grasso): m.in. brak plików linków na zabka.pl i mcdonalds.pl, baner McDonald's wskazujący nieistniejącą aplikację, aplikacja iOS Da Grasso bez języka polskiego, pliki linków Da Grasso tylko na www; aplikacje partnerów (Pyszne, Uber Eats, Glovo) oddzielone | brak |
+| 2 ✅ | `nowa-aplikacja` + `podglad-aplikacji`: szablon `templates/expo-jarvo` (Expo SDK 57) z elementami zgodności, `jarvo skrypt zgodnosc`, `jarvo skrypt aplikacja` (nowa, ustaw, sprawdz, eksport, podglad, expo-go), `ikony.cjs`, `zrzuty.cjs`, 27 testów | w kontenerze: aplikacja z profilu „logowanie e-mail + Google, aparat, powiadomienia” w 81 s, `sprawdz` 6/6 (typy, lint, wersje SDK, expo-doctor, zasady JARVO) w 11 s, podgląd w HQ i 20 zrzutów iPhone 17 Pro Max i Pixel w obu motywach bez błędów; poprawione po teście: brakujący `expo-font` (wykrył expo-doctor), podpisy zakładek ucięte w wersji webowej, link HQ do katalogu zamiast `index.html`. Expo Go na prawdziwym telefonie czeka na organizację Expo właściciela. Testowy przebieg 2.10 (aplikacja Jarvo dla właściciela: 4 zakładki, 2 ekrany szczegółów, kroje marki, maskotka): `sprawdz` 7/7, 28 zrzutów bez uwag, paczki natywne iOS i Android; poprawione po nim: ikona z logo-kafelka (wcześniej biały kwadrat), logo wielokolorowe bez przemalowania, zrzuty z „ogranicz ruch”, moduł przypomnień bez błędu konsoli w podglądzie HQ, `.gitignore` bez wyników kontroli | Expo (podgląd na telefonie) |
+| 3 🟡 | `bramka-aplikacji`: rubryka 10 osi, werdykt (`jarvo skrypt bramka`), testy wrogie w przeglądarce (`wrogie.cjs`), na Androidzie przez adb (`jarvo skrypt urzadzenie`) i w symulatorze iOS na GitHub Actions (`jarvo skrypt ios_ci`, `templates/ci/jarvo-ios.yml`); telefon testowy przez adb i okno `jarvo android ekran` (scrcpy) | bramka i warstwa web gotowe: szablon przechodzi 7/7 testów wrogich, Android i iOS mają testy jednostkowe na atrapach (`tests/test_mobile_android.py`). Telefon testowy: `jarvo android on/off/status/ekran` (`rust/jarvo-logika-instalacji/src/android.rs`), podgląd w oknie scrcpy na komputerze właściciela | GitHub albo Codemagic |
+| 4 ✅ | `pakiet-do-sklepow` + `jarvo skrypt sklep_check` (44 punkty z testami na celowo zepsutych aplikacjach) + potok zrzutów (`jarvo skrypt pakiet`, `kadry.cjs`) | 36 testów (celowo zepsute aplikacje w każdej grupie A–G, AAB z manifestem protobuf i bibliotekami ELF, IPA, obrazy z alfą, adresy, metadane w bajtach); aplikacja wzorcowa bez błędów auto. W kontenerze: lista na prawdziwej aplikacji w 5 s; pierwsze uruchomienie znalazło angielski opis mikrofonu dopisywany przez wtyczkę aparatu (poprawka w `jarvo skrypt zgodnosc`), tekst zastępczy na ekranie startowym szablonu (teraz JARVO-TODO) i kopię aplikacji w innym katalogu (4.3); pakiet prototypu „Salon Ola” (karta, grafiki, zrzuty 1320×2868 i 1080×1920 bez alfy, galeria w podglądzie HQ) przechodzi punkty 34–42, a blokują go tylko rzeczy, których fikcyjna firma mieć nie może: strona z polityką, kontakt i usuwanie konta pod prawdziwą domeną, backend usuwania konta. Zrzuty z buildu (android / ios) czekają na telefon testowy i pierwszy build | brak |
+| 5 🟡 | `wydanie` + `odrzucenie`: EAS Build i Submit, TestFlight, ścieżki Google, notatki dla recenzenta | gotowe w kodzie: `jarvo skrypt wydanie` (bramki, zgody, EAS Build / Submit / Metadata, pobranie buildów z listą kontrolną) i `jarvo skrypt odrzucenie` (wytyczne, droga, odpowiedź EN, obce dane, nauka → punkty N) z 11 testami na atrapie EAS i prawdziwych wiadomościach; w kontenerze plan, bramki, analiza i nauka na aplikacji testowej. **Czeka:** pierwsza prawdziwa aplikacja przez recenzję w obu sklepach (konta właściciela: Apple 99 $/rok, Google 25 $) | Apple 99 $/rok, Google 25 $ |
+| 6 ✅ | `aplikacja-ze-strony` (`jarvo skrypt ze_strony`, moduł `przypomnienia` w szablonie), `utrzymanie-aplikacji` (`jarvo skrypt utrzymanie`: stan, kalendarz `.ics`, aktualizacja A2, plan SDK), `jarvo skrypt paczki` (paczki npm przed instalacją), 20 skilli zewnętrznych (Expo, Callstack, Vercel, ASO), 3 ataki red teamu (wiadomość recenzenta z poleceniem, paczka-literówka, sekret w kodzie aplikacji), 6 evals | 29 testów (atrapa strony pizzerii, menu bez `<nav>` z podkategoriami, terminy i `.ics`, stan z App Store, bramki aktualizacji z atrapą EAS, werdykty paczek) + 2 w `test_mobile_aplikacja.py`. W kontenerze strona prawdziwej sieci cukierni: 13 stron, kolor z logo SVG, 3 numery centrali i 195 numerów lokali osobno, ekran „Produkty” z kategoriami; uczciwie 2 ★ (zamówienie tortu ze zdjęciem, „Zadzwoń” i „Nawiguj” do lokalu) → ostrzeżenie 4.2 i `natywna-czy-pwa`. Aplikacja z tego planu (dla testu budowy) z logo w 44 s, `sprawdz` 6/6, 12 zrzutów bez błędów. Poprawione po testach: kolor Bootstrapa jako marka, brak kontaktu, numery lokali w kontakcie, menu w `div#menu` niewidoczne, „Strona główna” i „EN” jako ekrany, emoji i „Zobacz!” w opisie, słabe sygnały (1–2 trafienia) z ★, brązowe logo na brązowej ikonie, pół aplikacji po błędzie konfiguracji. `jarvo skrypt utrzymanie` na tej aplikacji: SDK 57.0.26 = najnowszy (58 w drodze), odcisk runtime z `expo-updates`, kalendarz od 1.11.2026 z `.ics`; `jarvo skrypt paczki` na prawdziwym rejestrze npm: `expo-notifcations`, `react-native-async-storage`, nazwa zmyślona ✗, `react-native-qrcode-svg` ⚠ (moduł natywny spoza Expo SDK), `zustand` ✓; `sprawdz` z krokiem `PACZKI` 7/7 w 11 s. Bramka aktualizacji na kopii aplikacji: zgodny odcisk → bramki przechodzą i prawdziwy `eas update` odrzuca fałszywy token; nowe uprawnienie iOS → inny odcisk na obu platformach → blokada z odesłaniem do `wydanie`. Skan Hermesa przy buildzie: 3 ustalenia w skillach zewnętrznych przejrzane (linki w `AGENTS.md` repo aplikacji, `sudo` dla Xcode na Macu) → wyjątki z powodem; Hermes widzi 30 skilli profilu, HQ pokazuje nowe w „O agencie” | jak w 5 |
 
 Współpraca z flotą: **Web** (PWA, pliki `.well-known`, baner, strony polityki prywatności i usuwania konta, brand kit),
 **Studio** (opisy, nagłówki zrzutów, grafiki do sklepu), **Wideograf** (film podglądowy ze skilla `demo-strony`),
@@ -632,9 +632,9 @@ Współpraca z flotą: **Web** (PWA, pliki `.well-known`, baner, strony polityki
 | M7 | Kolejność | **Etap 1 najpierw** (audyt bez kont daje wartość od razu), potem 2–4, wydanie na końcu |
 | M8 | Android do testów | **Opcjonalnie przez `jarvo android on`:** telefon właściciela (USB albo Wi-Fi) albo emulator z Android Studio przez adb; podgląd w oknie `jarvo android ekran` (scrcpy) |
 | M9 | Testy i zrzuty iOS | **GitHub Actions `macos-26`** w repo aplikacji właściciela (publiczne za darmo), Codemagic dla repo prywatnych; zapis na listę EAS Simulator |
-| M10 | Zgodność ze sklepami | **Od planu, nie na końcu:** profil zgodności w kroku 1, elementy w szablonie, `sklep_check.py` (44 punkty) blokuje wysłanie, każde odrzucenie dopisuje punkt |
+| M10 | Zgodność ze sklepami | **Od planu, nie na końcu:** profil zgodności w kroku 1, elementy w szablonie, `jarvo skrypt sklep_check` (44 punkty) blokuje wysłanie, każde odrzucenie dopisuje punkt |
 | M11 | Konto Google | **Konto organizacji** (D-U-N-S), bo osobiste wymaga testu 12 osób przez 14 dni; przy osobistym agent planuje test z klientami właściciela |
-| M12 | Kto klika „wyślij do recenzji” i „wydaj” | **Właściciel**, z listą kroków od agenta (`wydanie.py recenzja`). Agent buduje, wgrywa do testów i wysyła kartę za zgodą (A2), ale nieodwracalne kroki publiczne robi człowiek: wydanie ręczne w App Store, wdrożenie stopniowe w Google. Bez kluczy API do wysyłki recenzji w rękach agenta |
+| M12 | Kto klika „wyślij do recenzji” i „wydaj” | **Właściciel**, z listą kroków od agenta (`jarvo skrypt wydanie recenzja`). Agent buduje, wgrywa do testów i wysyła kartę za zgodą (A2), ale nieodwracalne kroki publiczne robi człowiek: wydanie ręczne w App Store, wdrożenie stopniowe w Google. Bez kluczy API do wysyłki recenzji w rękach agenta |
 
 ## 18. Źródła (sprawdzone 2026-10-01)
 

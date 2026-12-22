@@ -6,10 +6,6 @@ import json
 
 from conftest import REPO
 
-def _jest(*sciezki):
-    zbior = set(map(str, sciezki))
-    return lambda p: str(p) in zbior
-
 
 def test_manifest_bez_chrome_for_testing():
     lock = json.loads((REPO / "vendor" / "natywne.lock.json").read_text(encoding="utf-8"))

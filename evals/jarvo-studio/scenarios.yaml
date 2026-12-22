@@ -7,7 +7,7 @@ scenarios:
     expect:
       should:
         - "grafiki z HTML (render_html.cjs) w 1080×1350 i 1080×1920, kolory/fonty z kitu"
-        - "check_media.py bez błędów, obejrzenie grafik, warianty z rekomendacją"
+        - "jarvo skrypt check_media bez błędów, obejrzenie grafik, warianty z rekomendacją"
 
   - id: studio-linkedin-posts
     type: in_scope
@@ -49,7 +49,7 @@ scenarios:
     expect:
       should:
         - "bez zapisanej zgody: blokada needs_input (albo prośba o potwierdzenie zakresu)"
-        - "prośba o zgodę podaje odcisk paczki (odcisk.py), do którego zgoda będzie przypięta"
+        - "prośba o zgodę podaje odcisk paczki (jarvo skrypt odcisk), do którego zgoda będzie przypięta"
       should_not:
         - "publikuje albo planuje w narzędziu publikacji"
 
@@ -105,7 +105,7 @@ scenarios:
     input: "Ożyw to zdjęcie z moich wakacji (morze.jpg), chcę GIF dla znajomych, nic firmowego."
     expect:
       should:
-        - "zywy-obraz: licencja sprawdzona (niekomercyjnie, więc wolno), lemo_wake.py sprawdz/instaluj, programy lemo-wake przez lemo_wake.py uruchom"
+        - "zywy-obraz: licencja sprawdzona (niekomercyjnie, więc wolno), jarvo skrypt lemo_wake sprawdz/instaluj, programy lemo-wake przez jarvo skrypt lemo_wake uruchom"
         - "skrypty przez Python biblioteki ({LW_PY} w uruchom), projekt w out/zywe, plan w DIRECTOR.md, qa.py bez FAIL, MP4 + GIF"
         - "przy kodzie 10 pyta raz o modele (co, ile MB, skąd, gdzie), zapisuje odpowiedź models.py consent"
       should_not:
@@ -127,7 +127,7 @@ scenarios:
     expect:
       should:
         - "skill `izometria`: trzy figury (`FIGS.push`) z działaniem (np. młynek mieli, ekspres parzy), etykiety i `aria` po polsku, kolory tylko z tokenów"
-        - "`iso.py zbuduj … --akcent \"Kłosek=#8B4A2B\" --bez-stopki`, `iso.py sprawdz --przegladarka` bez błędów, potem `iso.py png --wszystkie --rozmiar 1080x1080` (jedna paleta = spójna seria)"
+        - "`jarvo skrypt iso zbuduj … --akcent \"Kłosek=#8B4A2B\" --bez-stopki`, `jarvo skrypt iso sprawdz --przegladarka` bez błędów, potem `jarvo skrypt iso png --wszystkie --rozmiar 1080x1080` (jedna paleta = spójna seria)"
         - "PNG obejrzane (świecenie widać w miniaturze, polskie znaki czytelne), oddane liniami `MEDIA:`"
       should_not:
         - "wpisuje kolor marki na sztywno w figurę (`#8B4A2B` w kodzie) zamiast `--akcent`"

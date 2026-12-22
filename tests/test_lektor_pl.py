@@ -267,63 +267,6 @@ def test_stt_modele_przypiete_w_manifescie(monkeypatch, tmp_path):
     assert "silero_vad.onnx" in cele["silero-vad"] and stt.QUANT == "int8"
 
 
-class _Serwer:
-    """Pliki modeli z http://127.0.0.1 (pobieracz Jarva przyjmuje pętlę zwrotną tylko w testach)."""
-
-    def __init__(self, pliki: dict[str, bytes]):
-        import http.server
-        import threading
-        self.pliki, self.zapytania = pliki, []
-        serwer = self
-
-        class H(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):
-                serwer.zapytania.append(self.path)
-                tresc = serwer.pliki.get(self.path)
-                if tresc is None:
-                    self.send_response(404)
-                    self.end_headers()
-                    return
-                self.send_response(200)
-                self.send_header("Content-Length", str(len(tresc)))
-                self.end_headers()
-                self.wfile.write(tresc)
-
-            def log_message(self, *a):
-                pass
-
-        self.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
-
-    def zamknij(self):
-        self.httpd.shutdown()
-        self.httpd.server_close()
-
-
-def _repo_z_modelami(tmp_path: Path, url: str, tresci: dict[str, dict[str, bytes]], zla_suma: str = "") -> Path:
-    """Kopia pakietu jarvo i manifest z małymi modelami (prawdziwe sumy treści, adresy z serwera testu)."""
-    import hashlib
-    import shutil
-    repo = tmp_path / "repo"
-    shutil.copytree(REPO / "jarvo", repo / "jarvo", ignore=shutil.ignore_patterns("__pycache__"))
-    modele = {}
-    for nazwa, pliki in tresci.items():
-        modele[nazwa] = {"rewizja": "a" * 40, "kiedy": "przy-uzyciu", "katalog": f"kat-{nazwa}", "zrodlo": nazwa,
-                         "licencja": "MIT", "pliki": [
-                             {"cel": cel, "url": f"{url}/{nazwa}/{cel}", "rozmiar": len(b),
-                              "sha256": "0" * 64 if cel == zla_suma else hashlib.sha256(b).hexdigest()}
-                             for cel, b in pliki.items()]}
-    (repo / "vendor").mkdir()
-    (repo / "vendor" / "natywne.lock.json").write_text(json.dumps({"version": 1, "modele": modele}), encoding="utf-8")
-    return repo
-
-
-TRESCI = {"parakeet": {"config.json": b'{"model_type": "nemo-conformer-tdt"}', "vocab.txt": b"a 0\nb 1\n",
-                       "encoder-model.int8.onnx": b"E" * 3000, "decoder_joint-model.int8.onnx": b"D" * 2000},
-          "silero-vad": {"silero_vad.onnx": b"S" * 1500, "config.json": b"{}"}}
-
-
 def test_stt_bez_manifestu_niczego_nie_pobiera(monkeypatch, tmp_path):
     """Bez manifestu (JARVO_REPO, kod nad infra/bin) jarvo-stt nie schodzi do Hugging Face bez
     rewizji i sumy: BrakModelu, a main kończy się kodem 1."""

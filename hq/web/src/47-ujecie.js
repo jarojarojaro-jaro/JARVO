@@ -1,7 +1,7 @@
-// „Edytuj ujęcie” w edytorze filmu: klip, którego obraz powstał ze strony animacji (projekt.py z-kodu --strona).
+// „Edytuj ujęcie” w edytorze filmu: klip, którego obraz powstał ze strony animacji (projekt.rs z-kodu --strona).
 // Pola z parametry.json strony (z `czas` na odcinku ujęcia i wspólne bez `czas`; bez przypisań wszystkie), podgląd na
 // żywo chwili ujęcia (przewijanie tylko w jego zakresie osi strony) i „Zastosuj w filmie”: serwer zapisuje parametry,
-// renderuje tylko ten odcinek strony (projekt.py popraw-ujecie, postęp z /edit/job) i podmienia obraz klipu. Edytor
+// renderuje tylko ten odcinek strony (projekt.rs popraw-ujecie, postęp z /edit/job) i podmienia obraz klipu. Edytor
 // wczytuje potem projekt jako zwykły krok, więc „Cofnij” wraca do poprzedniego pliku ujęcia.
 
 // Odcinek osi strony [od, do] klipu (jak edytor.zakres_strony); null = projekt nie zna strony albo klip ma inne źródło.

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import shutil
 import subprocess
@@ -12,52 +11,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
-HAS_FF = bool(shutil.which("ffmpeg") and shutil.which("ffprobe"))
-
-
-def _files(tmp: Path) -> dict[str, Path]:
-    out = {}
-    for n in ("a.mp4", "b.webm", "m.mp3", "i.png", "x.txt"):
-        (tmp / n).write_bytes(b"x")
-        out[n] = tmp / n
-    return out
-
-
-def _resolver(tmp: Path):
-    def resolve(raw: str):
-        p = Path(raw)
-        return p if p.is_file() and tmp in p.parents else None
-    return resolve
-
-
-KADRY = [(2160, 3840), (3840, 2160), (1242, 2688), (1080, 1920), (720, 1280), (3840, 3840), (1440, 1080), (16, 3840)]
-
 
 # ------------------------------------------------------------------ napisy karaoke
-
-KAR = {"start": 10.0, "end": 12.0, "text": "Trzy błędy w cenach", "hl": "#FFE14D",
-       "words": [[0, 0.4, "Trzy"], [0.5, 0.9, "błędy"], [1.0, 1.1, "w"], [1.2, 1.9, "cenach"]]}
-
-
-def _pid_zyje(pid: int) -> bool:
-    """Windows: czy proces `pid` jeszcze działa (OpenProcess + GetExitCodeProcess, STILL_ACTIVE = 259)."""
-    import ctypes
-    from ctypes import wintypes
-    k = ctypes.WinDLL("kernel32", use_last_error=True)
-    k.OpenProcess.restype = wintypes.HANDLE
-    h = k.OpenProcess(0x1000, False, pid)            # PROCESS_QUERY_LIMITED_INFORMATION
-    if not h:
-        return False
-    kod = wintypes.DWORD()
-    try:
-        return bool(k.GetExitCodeProcess(h, ctypes.byref(kod))) and kod.value == 259
-    finally:
-        k.CloseHandle(h)
-
-
-def sys_executable() -> str:
-    import sys
-    return sys.executable
 
 
 def _uwagi_js(prog: str):

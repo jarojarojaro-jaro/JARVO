@@ -9,7 +9,7 @@ function basePath() {
 
 // Dashboard z logowaniem rozpoznaje sesję po ciasteczku (credentials: "include"); bez logowania (tylko 127.0.0.1)
 // Hermes wstrzykuje token sesji, którego wymaga każda trasa /api/. Nagłówek X-Jarvo-Request mówi ochronie zapisu
-// (hq/plugin/ochrona.py), że żądanie przyszło z panelu: strona z innego pochodzenia nie może go dodać bez zapytania
+// (ochrona.rs), że żądanie przyszło z panelu: strona z innego pochodzenia nie może go dodać bez zapytania
 // wstępnego CORS, którego dashboard z ciasteczkiem nie przepuści.
 function authHeaders(extra) {
   const h = Object.assign({ "X-Jarvo-Request": "1" }, extra || {});
@@ -179,7 +179,7 @@ Object.assign(api, {
     dopisz: (id, tekst, klucz) => zadanie("POST", `/przebiegi/${kodujUrl(id)}/dopisz`, { tekst, klucz }, { ponawiaj: !!klucz }),
     ponow: (id) => zadanie("POST", `/przebiegi/${kodujUrl(id)}/ponow`),
   },
-  // komendy po „/” (komendy.py): katalog rozmowy {zaplecze, agent, nazwa, komendy} i wykonanie {wynik, wpis}
+  // komendy po „/” (komendy.rs): katalog rozmowy {zaplecze, agent, nazwa, komendy} i wykonanie {wynik, wpis}
   komendy: {
     lista: (p) => zadanie("GET", `/komendy${zapytanieUrl(p)}`),                    // {watek, agent}
     wykonaj: (cialo) => zadanie("POST", "/komendy", cialo, { ponawiaj: !!cialo.watek }),   // {tekst, klucz, watek, agent}
@@ -193,11 +193,11 @@ Object.assign(api, {
   rozmowcy: {
     zmien: (klucz, zmiana) => zadanie("PATCH", `/rozmowcy/${kodujUrl(klucz)}`, zmiana),   // {kolejnosc?}
   },
-  // limity planów modeli w pasku (limity.py)
+  // limity planów modeli w pasku (limity.rs)
   limity: (swieze) => zadanie("GET", swieze ? "/limity?swieze=1" : "/limity"),
   // REACTOR serwera GPU obok rozmowy Kernela i rozmowy z modelem Local AI (plugin_api.py GET /reactor; {ok: false}, gdy serwer nie działa)
   reaktor: () => zadanie("GET", "/reactor"),
-  // Aktualizacje (raporty.py): archiwum raportów rutyn, znacznik przeczytanych Historii i karty Przeglądu dnia
+  // Aktualizacje (raporty.rs): archiwum raportów rutyn, znacznik przeczytanych Historii i karty Przeglądu dnia
   raporty: {
     lista: (p) => zadanie("GET", `/raporty${zapytanieUrl(p)}`),                // {rodzaj, od, przed, limit}
     kalendarz: (p) => zadanie("GET", `/raporty/kalendarz${zapytanieUrl(p)}`),  // {od, do}: miesiąc widoku
@@ -215,7 +215,7 @@ Object.assign(api, {
   reakcja: (id, rodzaj, klucz) => zadanie("POST", `/podpowiedzi/${kodujUrl(id)}/reakcja`, klucz ? { rodzaj, klucz } : { rodzaj }),
   // pierwsze spotkanie (37-poznajmy.js): {imie, firma, zajecie, linki: [{rodzaj, wartosc}], cele} → USER.md
   poznanie: (cialo) => zadanie("POST", "/app/poznanie", cialo),
-  // mózg z karty pierwszego spotkania i Ustawień › Model (hq/plugin/mozg.py): klucz API dowolnego dostawcy z rejestru
+  // mózg z karty pierwszego spotkania i Ustawień › Model (mozg.rs): klucz API dowolnego dostawcy z rejestru
   // Hermesa (nigdy w dzienniku ani w odpowiedzi), program z subskrypcją przez ACP albo ChatGPT kodem urządzenia przez
   // trasy Hermesa; po zalogowaniu /app/mozg/chatgpt przełącza flotę na openai-codex
   kluczDostawcy: () => zadanie("GET", "/app/klucz"),

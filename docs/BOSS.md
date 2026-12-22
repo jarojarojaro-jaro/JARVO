@@ -139,8 +139,8 @@ zdarzenie `completed`:
 | **Cisza, gdy nic do powiedzenia** | Jarvo odpowiada `[SILENT]` na pośrednie zdarzenia (zakończenie karty pośredniej). Rozmowa nie zamyka kart w toku: wtyczka `jarvo-zgody` blokuje w rozmowie zamknięcie karty w statusie `running` lub `review`. Kartę w pracy (`running`) rozmowa zatrzymuje przez `kanban_block` z powodem, nigdy `kill` pracownika (wtyczka blokuje takie `kill`). | brak wiadomości |
 | **Patrol** (cron co 30 min) | skrypt `patrol.py` czyta tablicę **bez modelu**: zablokowane karty bez eskalacji, karty w `triage`, recenzje wiszące za długo, gotowe karty, których nikt nie podjął (dispatcher padł?), misje z wszystkimi kartami `done`, ale bez raportu, karty z przekroczonym czasem, ostrzeżenia diagnostyki kanbana Hermesa, karty z INDEX-u, których nie ma na tablicy. Ta sama anomalia budzi Jarva najwyżej co 12 h (wtedy płytkie myślenie: dane zebrał skrypt). Brak nowych anomalii = `{"wakeAgent": false}`, czyli 0 tokenów. Raport idzie do kanału Aktualizacje; do rozmowy z Jarvem trafia tylko jego linia „Do decyzji: …” (jedno proste zdanie, tylko przy nowej decyzji, `rozmowcy.TYLKO_DECYZJE`) | 0 zł w ciszy |
 | **Circuit breakers Hermesa** | `failure_limit` (2), limit naruszeń protokołu (3), wykrywanie pętli blokad → `triage`, reclaim martwych pracowników | wbudowane |
-| **Poranny brief** (cron codziennie 07:50) | co w toku, co czeka na Twoją decyzję, co skończone wczoraj, co zaplanowane; sekcja „Agenci biznesowi” (skrypt `fleet_report.py` bez modelu, też w przeglądzie tygodnia): na każdego agenta z `marka` liczby lejka (statusy, nowe w 24 h i 7 dni, szkice czekające na Twoją zgodę), wstrzymane rutyny, przydzielony telefon i brand kit `brands/<marka>/BRAND.md`, plus linia ostatniego zwiadu zewnętrznej sesji Kernel, jeśli jest jej `stan.json` (`JARVO_KERNEL_STAN`, domyślnie `~/kernel/stan.json`); brak danych = jedna linia, co brakuje; szkice czekające na Twoją zgodę budzą brief także w cichy dzień; wiadomość trafia też do historii rozmowy z Jarvem (`attach_to_session`, tak samo patrol i przegląd tygodnia), więc odpowiadasz zwykłą wiadomością „1 ok, 2 nie, …” | najwyżej 1 tura w dzień roboczy, płytkie myślenie (dane zebrał skrypt); pusty dzień = 0 tokenów |
-| **Przegląd tygodnia** (cron nd 18:50) | statystyki floty (akceptacja za 1. razem, poprawki per agent; eskalacje, awarie pracownika, cisza i tokeny z `liczby.py` bez modelu), styl wiadomości do właściciela (prosty polski: ile w normie, co zawodzi; `prosty.py` bez modelu), wnioski i propozycje ulepszeń skilli, synteza skarbca wiedzy (co się zmieniło, co dryfuje, co zbadać: szkic „Tydzień floty” do skrzynki, [WIEDZA.md](WIEDZA.md)), strona tygodnia z tymi samymi liczbami (`raport_strona.py` bez modelu: kafle i paski w `workspaces/jarvo/raporty/`, link w wiadomości) | 1 tura tygodniowo |
+| **Poranny brief** (cron codziennie 07:50) | co w toku, co czeka na Twoją decyzję, co skończone wczoraj, co zaplanowane; sekcja „Agenci biznesowi” (skrypt `jarvo skrypt fleet_report` bez modelu, też w przeglądzie tygodnia): na każdego agenta z `marka` liczby lejka (statusy, nowe w 24 h i 7 dni, szkice czekające na Twoją zgodę), wstrzymane rutyny, przydzielony telefon i brand kit `brands/<marka>/BRAND.md`, plus linia ostatniego zwiadu zewnętrznej sesji Kernel, jeśli jest jej `stan.json` (`JARVO_KERNEL_STAN`, domyślnie `~/kernel/stan.json`); brak danych = jedna linia, co brakuje; szkice czekające na Twoją zgodę budzą brief także w cichy dzień; wiadomość trafia też do historii rozmowy z Jarvem (`attach_to_session`, tak samo patrol i przegląd tygodnia), więc odpowiadasz zwykłą wiadomością „1 ok, 2 nie, …” | najwyżej 1 tura w dzień roboczy, płytkie myślenie (dane zebrał skrypt); pusty dzień = 0 tokenów |
+| **Przegląd tygodnia** (cron nd 18:50) | statystyki floty (akceptacja za 1. razem, poprawki per agent; eskalacje, awarie pracownika, cisza i tokeny z `jarvo skrypt liczby` bez modelu), styl wiadomości do właściciela (prosty polski: ile w normie, co zawodzi; `jarvo skrypt prosty` bez modelu), wnioski i propozycje ulepszeń skilli, synteza skarbca wiedzy (co się zmieniło, co dryfuje, co zbadać: szkic „Tydzień floty” do skrzynki, [WIEDZA.md](WIEDZA.md)), strona tygodnia z tymi samymi liczbami (`jarvo skrypt raport_strona` bez modelu: kafle i paski w `workspaces/jarvo/raporty/`, link w wiadomości) | 1 tura tygodniowo |
 | **Świeżość wiedzy** (cron 1. dnia miesiąca 09:20) | skrypt `swiezosc.py` bez modelu: skille z `reviewed:` starszym niż 120 dni (ten sam próg co ostrzeżenie walidatora) i notatki skarbca po `wazne_do` albo `do-sprawdzenia` → lista do przejrzenia; nic przestarzałego = cisza | 0 tokenów |
 | **Nowe wersje** (cron w poniedziałek 07:15) | skrypt `nowe_wersje.py` bez modelu, tylko w instalacji z inżynierem floty (plik zleceń `missions/DLA-CLAUDE.md` istnieje; bez pliku skrypt nic nie robi, bo nowe wersje przynosi `jarvo update`): wydania nowsze niż przypięte w kodzie instalacji (`vendor/natywne.yaml`: wydania GitHuba, Chrome for Testing, Node.js, Hermes; `infra/node/package.json`: paczki npm) → jedno zlecenie w pliku zleceń; decyzja właściciela 16.11: nowe wersje bierzemy od razu (pin, suma, dostosowanie kodu, automatyczne testy repo), bez testów porównawczych; każde wydanie zgłasza raz, do właściciela nic nie wysyła | 0 tokenów |
 
@@ -153,7 +153,7 @@ wyłączone przez Ciebie, po `jarvo update` zachowuje swój stan
 
 Raport rutyny trafia do panelu: cel `deliver` to `local` (`@@ROUTINE_DELIVER@@`, `@@AGENT_ROUTINE_DELIVER@@`
 i `@@AGENT_DELIVER@@` z `jarvo skrypt build`), Hermes zapisuje raport w `profiles/<profil>/cron/output/<rutyna>/`,
-a panel dodaje go do rozmowy tego agenta i do kanału „Aktualizacje” (`hq/plugin/raporty.py`, `rozmowcy.raporty`,
+a panel dodaje go do rozmowy tego agenta i do kanału „Aktualizacje” (`raporty.rs`, `rozmowcy.raporty`,
 `docs/HQ.md`), więc odpowiedź „1 ok, 2 nie” w rozmowie Jarvo rozumie bez cytowania. Specjaliści bez własnej rozmowy
 wyniki oddają przez Jarva. Wyniki zadań i blokady `needs_input` Jarvo zgłasza w rozmowie w panelu.
 
@@ -174,7 +174,7 @@ Dzięki temu nie ginie.
 - Twoja odpowiedź → Jarvo dopisuje decyzję jako komentarz do karty, `kanban_unblock`,
   zapisuje w `MISSION.md` (sekcja *Decyzje*).
 - Nieodpowiedziane decyzje wracają w porannym briefie z dawnym numerem („(z B-2026-11-12/3)”). Nigdy nie znikają same.
-- **Archiwum briefów:** brief ma numer `B-RRRR-MM-DD`, decyzja `B-…/n`, przegląd tygodnia `T-RRRR-Wtt`. Skrypt `briefy.py`
+- **Archiwum briefów:** brief ma numer `B-RRRR-MM-DD`, decyzja `B-…/n`, przegląd tygodnia `T-RRRR-Wtt`. Skrypt `jarvo skrypt briefy`
   (nadzorca co minutę, 0 tokenów) zapisuje każdy wysłany brief w skarbcu (`briefy/<numer>`, graf w widoku Mózg):
   treść i tabela decyzji, w której Jarvo wypełnia Twoją odpowiedź, datę i to, co z nią zrobił. Trwałe ustalenia idą dalej
   do skarbca jako notatki `decyzja` ze źródłem „brief B-…/n”, a przegląd tygodnia liczy briefy, odpowiedzi i zaległe.
@@ -194,7 +194,7 @@ Przejęte z kontraktu firstmate i dostosowane do nas:
 - **Kopalnia pomysłów** (skill `kopalnia-pomyslow`, decyzja 2026-11-14, wzór: idea-miner Garry'ego Tana): poranny
   brief czyta Twoje wiadomości z 48 h, nowe notatki skarbca i skille floty, a na liście decyzji
   daje najwyżej jedną pozycję „🛠 Zbudować …” z dowodem (co się powtórzyło, kiedy). „Ok” = Jarvo buduje i mierzy,
-  „nie” = pomysł nie wraca. Bez powtórek w rozmowach: bez pozycji. Dane bez modelu: `kopalnia.py`.
+  „nie” = pomysł nie wraca. Bez powtórek w rozmowach: bez pozycji. Dane bez modelu: `jarvo skrypt kopalnia`.
 - **Skrzynka linków** (skill `skrzynka-linkow`): link z telefonu (wpis X, film YouTube, strona), także z komentarzem,
   Jarvo pobiera narzędziem `pobierz_link`, ocenia (co to, czemu ważne dla Twoich firm, temat, gardło) i zawsze
   zapisuje szkic w skarbcu z tagiem `skrzynka-linkow`. Film i transkrypcja tylko, gdy trzeba.
@@ -226,11 +226,11 @@ Przejęte z kontraktu firstmate i dostosowane do nas:
   komendy rozmowy, które panel uruchamia sam, także w trakcie tury (Operator: `/kolejka`).
   Wzór: `{"inz": {"nazwa": "Inżynier", "skrzynka": "~/inz/skrzynka", "czat": "-100…", "watek": "12",
   "panel": {"zaplecze": "omp", "sesje": "~/inz/sesje", "sesja": "<id>", "cwd": "~/…", "omp_arg": [],
-  "kolejnosc": 0, "potwierdzenia": true, "zamykaj_bezczynna_min": 0}}}` (kontrakt: `hq/plugin/omp_sesje.py`).
+  "kolejnosc": 0, "potwierdzenia": true, "zamykaj_bezczynna_min": 0}}}` (kontrakt: `hq_omp_sesje.rs`).
 - **Prosty polski** (skill `prosty-polski`, wzór: ASD-STE100 z dokumentacji lotniczej „w 80%”): zdanie do 20–25 słów,
   akapit do 6 zdań, jedna czynność w zdaniu, strona czynna, zwykłe słowa zamiast urzędowych (słownik w skillu),
   ostrzeżenie: najpierw co zrobić, potem ryzyko (⛔ strata pieniędzy, danych, konta; ⚠ gorszy wynik). Te same limity liczy
-  `prosty.py` bez modelu, a przegląd tygodnia pokazuje, ile wiadomości do Ciebie było w normie.
+  `jarvo skrypt prosty` bez modelu, a przegląd tygodnia pokazuje, ile wiadomości do Ciebie było w normie.
 - **Pisze od razu, gdy:** wynik gotowy do Twojej oceny, wnioski z researchu, prawdziwa blokada
   po wyczerpaniu prób, płatność albo zakup, potrzebny login/klucz, decyzja.
 - **Nie pisze o:** rutynowym postępie, automatycznych ponowieniach, wewnętrznych mechanizmach.
@@ -319,7 +319,7 @@ albo robi zadanie sam (szybkie i przekrojowe) z adnotacją „poza snajperami”
 | aplikacja mobilna, „czy potrzebujemy aplikacji”, PWA czy natywna, App Store, Google Play, audyt aplikacji | `jarvo-mobile` |
 | kliknij w panelu albo programie w przeglądarce, wypełnij formularz, przejdź stronę jak klient, przepisz z ekranu, załóż konto, zaloguj się, telefon, gdzie nie ma API | `jarvo` sam (gdy Komputer jest włączony); dłuższe niż kilka minut: karta przypisana do siebie (`assignee: jarvo`); wysyłka i publikacja bez pytania, płatność tylko po zgodzie klikniętej przez właściciela w panelu |
 | szybkie sprawy, dokumenty, konwersje, sklejanie wyników, prototyp na szybko, organizacja, „ogarnij” | `jarvo` sam (skille `warsztat/`: `dokumenty`, `szybki-prototyp`, `zlozenie-pakietu`) |
-| lista do wyboru: „znajdź 30/40 opcji”, oferty, produkty z kilku sklepów | `jarvo` sam (skill `warsztat/lista-wyboru`: odpowiedź to wynik `lista.py wynik` ze stemplem „Lista sprawdzona: …”; lista bez stempla dostaje od panelu HQ jedno polecenie dokończenia) |
+| lista do wyboru: „znajdź 30/40 opcji”, oferty, produkty z kilku sklepów | `jarvo` sam (skill `warsztat/lista-wyboru`: odpowiedź to wynik `jarvo skrypt lista wynik` ze stemplem „Lista sprawdzona: …”; lista bez stempla dostaje od panelu HQ jedno polecenie dokończenia) |
 
 ---
 

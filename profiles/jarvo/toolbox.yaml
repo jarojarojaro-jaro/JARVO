@@ -18,7 +18,7 @@ tools:
   - {name: qpdf, source: https://github.com/qpdf/qpdf, license: Apache-2.0, version: "12.4.4", install: {method: image, spec: "vendor/natywne.yaml (qpdf, zip z wydania, sha256)"}, integration: cli, used_by_skills: [dokumenty], healthcheck: "qpdf --version", autonomy: A1}
   - {name: docling, optional: true, source: https://github.com/docling-project/docling, license: MIT, version: optional, install: {method: uv-tool, spec: docling}, integration: cli, used_by_skills: [dokumenty], healthcheck: "docling --version", autonomy: A0}
   - name: przegladarka-jarva
-    source: "własny (komputer/: usluga.py, sterownik_cdp.py, wejscie_natywne.py, filtr.py, kanal.py) + Chrome for Testing (GoogleChromeLabs/chrome-for-testing)"
+    source: "własny (komputer/: usluga.rs, sterownik_cdp.py, wejscie_natywne.py, filtr.py, kanal.rs) + Chrome for Testing (GoogleChromeLabs/chrome-for-testing)"
     license: "MIT (kod Jarva); BSD-3-Clause i warunki Google (Chrome for Testing)"
     version: "Chrome for Testing Stable 158.0.8127.36 (wpis chrome-komputer manifestu natywnego, kiedy: przy-uzyciu, sha256 z przeglądu)"
     install: {method: binary, spec: "instalacja natywna: jarvo komputer on pobiera przeglądarkę z sumą przy pierwszym włączeniu (ok. 200 MB); jarvo komputer odswiez bierze nowy pin po jarvo update"}

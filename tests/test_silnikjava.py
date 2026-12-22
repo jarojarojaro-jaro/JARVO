@@ -5,35 +5,15 @@ silnikjava` albo JARVO_SILNIKJAVA_SRC)."""
 
 from __future__ import annotations
 
-import array
 import importlib
-import os
-import re
-import shutil
-import subprocess
 import sys
-import urllib.request
 from pathlib import Path
 
-import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 SKRYPTY = REPO / "profiles" / "jarvo-wideo" / "scripts"
 sys.path.insert(0, str(SKRYPTY))
 sys.path.insert(0, str(REPO / "scripts"))
-
-class _Fonty:
-    """Atrapa google/fonts: Kalam (ofl, statyczne), Special Elite (apache), Nima (brak)."""
-    def __init__(self, ttf: bytes):
-        self.ttf, self.pobrane = ttf, []
-
-    def pliki(self, rodzina, licencja="ofl"):
-        return {("kalam", "ofl"): ["Kalam-Regular.ttf", "OFL.txt"],
-                ("specialelite", "apache"): ["SpecialElite-Regular.ttf", "LICENSE.txt"]}.get((rodzina, licencja), [])
-
-    def plik(self, rodzina, nazwa, licencja="ofl"):
-        self.pobrane.append(nazwa)
-        return self.ttf if nazwa.endswith(".ttf") else b"licencja"
 
 
 def test_hq_lib_file_silnikjava(tmp_path):

@@ -1,4 +1,4 @@
-// Ścieżki plików floty w tekście i w UI (docs/NATYWNIE.md W12; bliźniak serwera: hq/plugin/sciezki.py). Kontener
+// Ścieżki plików floty w tekście i w UI (docs/NATYWNIE.md W12; bliźniak serwera: hq_sciezki.rs). Kontener
 // trzyma dane w /opt/data, instalacja natywna w faktycznym korzeniu (C:/Users/Michał Żółć/AppData/Local/Jarvo/dane,
 // ~/.jarvo/dane), który podaje serwer (`katalog_danych` w GET /app i GET /host). Rozpoznajemy oba: /opt/data zostaje
 // dla starych rozmów. Korzeń z literą dysku: litera dowolnej wielkości, separatory „/” i „\” (też mieszane), zapis

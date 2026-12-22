@@ -1,7 +1,7 @@
 // Klucz API dla jednej sesji omp (pakiet „kluczomp”, na żądanie; docs/HQ.md „Klucz API dla sesji omp”): „Dodaj model”
 // w rozmowie z rozmówcą na omp (Operator, Kernel) otwiera ten formularz zamiast sekcji Model w Ustawieniach, która
 // dodaje klucz flocie Hermesa (7.12 właściciel: „do chatu chcę dodać klucz do Operatora, nie Jarva”). Dostawca, klucz
-// (pole hasła, czyszczone po zapisie), „Sprawdź i zapisz” = POST /omp/klucze (hq/plugin/klucze_omp.py): serwer pyta
+// (pole hasła, czyszczone po zapisie), „Sprawdź i zapisz” = POST /omp/klucze (klucze_omp.rs): serwer pyta
 // dostawcę o listę modeli i dopiero wtedy zapisuje klucz w sejfie sesji; wartość klucza nie wraca w odpowiedzi.
 
 // opisy z omp://providers.md: przy Anthropic zapisane logowanie OAuth wygrywa z kluczem ze zmiennej środowiska,
@@ -22,7 +22,7 @@ const DOSTAWCY_KLUCZA = [
     en: "A provider with an OpenAI compatible API (e.g. Numes): API address and name. Models from its /models list, paid to that provider." },
 ];
 
-// Logowanie subskrypcją do omp z telefonu (`/omp/logowania`, hq/plugin/klucze_omp.py: `omp --mode rpc` i `login`):
+// Logowanie subskrypcją do omp z telefonu (`/omp/logowania`, klucze_omp.rs: `omp --mode rpc` i `login`):
 // wszystkie logowania omp z szukaniem; te, które panel skończy (`panel`), mają „Zaloguj”, reszta zdanie, jak to zrobić
 // w terminalu. Po wyborze link do otwarcia i kod urządzenia albo pole na kod z przeglądarki (Claude). Stan odpytywany
 // co 3 s; wyjście z widoku przerywa logowanie.

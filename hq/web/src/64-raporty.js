@@ -215,7 +215,7 @@ function odpowiedzNaRaport(r, rozmowca, dopisek = "") {
 }
 
 // ------------------------------------------------------------------------------------------------- dzień (czyste)
-// stan raportu ze streszczenia zaplecza (raporty.py): decyzja, problem, ok, info; bez streszczenia z flagi błędu
+// stan raportu ze streszczenia zaplecza (raporty.rs): decyzja, problem, ok, info; bez streszczenia z flagi błędu
 const stanRaportu = (r) => r.stan || (r.blad ? "problem" : "info");
 const WAGA_STANU = { decyzja: 0, problem: 1 };
 // raporty dnia → grupy po agencie (poranny brief osobno) [{rodzaj, r: najnowszy, starsze: [...]}]: decyzja i problem
@@ -414,7 +414,7 @@ function Rodzaje({ rodzaje, rodzaj, dzien, rodzajeDnia, kolory }) {
 const otwarteKarty = (k) => { const o = k.raporty.filter((r) => !r.przeglad); return o.length ? o : k.raporty; };
 // klucz oznaczenia w tej karcie przeglądarki: karta z tymi samymi nieprzejrzanymi raportami
 const kluczOznaczenia = (k) => `${k.klucz}|${k.raporty.filter((r) => !r.przeglad).map((r) => r.id).join(",")}`;
-// kolejka przeglądu z kart zaplecza (raporty.py karty_dnia, już w kolejności): karty z raportem do przejrzenia, bez
+// kolejka przeglądu z kart zaplecza (raporty.rs karty_dnia, już w kolejności): karty z raportem do przejrzenia, bez
 // oznaczonych tu przed odpowiedzią serwera; postęp „pozycja z razem” (razem = wszystkie karty dnia)
 function kolejkaPrzegladu(karty, oznaczone = {}) {
   const lista = karty || [];

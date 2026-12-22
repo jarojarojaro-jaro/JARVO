@@ -35,13 +35,13 @@ const strefyKolizja = (box, W, H, pf) => strefyUI(W, H, pf)
 const ED_FITS = [["contain", "Pasy", "Bars"], ["blur", "Rozmyte tło", "Blurred"], ["cover", "Wypełnij", "Fill"]];
 const ED_STYLES = [["shadow", "Cień", "Shadow"], ["box", "Tło", "Box"], ["outline", "Obrys", "Outline"], ["plain", "Zwykły", "Plain"]];
 const ED_MIN = 0.1;
-const ED_MAX_AUDIO = 64;      // elementów audio w projekcie (MAX_AUDIO w edytor.py): muzyka, lektor, efekty i kawałki dźwięku przypiętego do obrazu
+const ED_MAX_AUDIO = 64;      // elementów audio w projekcie (MAX_AUDIO w edytor.rs): muzyka, lektor, efekty i kawałki dźwięku przypiętego do obrazu
 const ED_COLORS = ["#FFFFFF", "#000000", "#FFD60A", "#FF453A", "#32D74B", "#0A84FF", "#BF5AF2", "#FF9F0A"];
 const ED_CAP = { x: 0.5, y: 0.84, size: 58, color: "#FFFFFF", bg: "#000000", style: "outline", bold: true, align: "center", maxw: 0.84,
   font: "'Bricolage Grotesque', system-ui, sans-serif" };
 const ED_HL = "#FFE14D";   // domyślny kolor aktywnego słowa (karaoke)
 // Tekst i napisy w kadrze pionowym startują nad opisem TikToka i Shorts i węższe niż kolumna przycisków
-// (dwie linie mieszczą się w strefach); to samo projekt.PION u agenta i w klipy.py.
+// (dwie linie mieszczą się w strefach); to samo projekt.PION u agenta i w klipy.rs.
 const ED_PION = { y: 0.68, maxw: 0.74 };
 // polska forma liczebnika: plForma(3, ["uwaga", "uwagi", "uwag"]) → "uwagi"
 const plForma = (n, [jeden, kilka, wiele]) => (n === 1 ? jeden : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? kilka : wiele);
@@ -50,7 +50,7 @@ const BLOKI = ["blok", "bloki", "bloków"];
 const ED_FILLER = /^(y+|e+|ee+m*|m+|h?m+|ym+|em+|uh+m*|um+|eh+m*|ah+|yhm+|mhm+)$/;
 const isFiller = (w) => { const x = String(w).toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""); return !!x && ED_FILLER.test(x); };
 // Słowa (czas osi) → paski mowy na osi: nowy pasek po pauzie, końcu zdania, za długim tekście albo czasie
-// (napisy liczy edytor.py lines_from_words przez /edit/napisy).
+// (napisy liczy edytor.rs lines_from_words przez /edit/napisy).
 function groupLines(ws, maxChars = 32, maxGap = 0.6, maxDur = 3.5) {
   const out = [];
   let cur = [];
@@ -199,7 +199,7 @@ function layoutClips(clips) {
 // i uwagi idą za materiałem, z którego pochodzą (czas źródła klipu), a muzyka i lektor przesuwają się o wycięty albo
 // wstawiony czas. Przy samym przestawieniu napis jedzie w całości z klipem, w którym leży, a audio stoi. Dźwięk
 // przypięty do obrazu (linked) idzie kawałkami za materiałem (przypiete).
-// Ta sama reguła w edytor.py remap_times (zmiany agenta przez projekt.py).
+// Ta sama reguła w edytor.rs remap_times (zmiany agenta przez projekt.rs).
 function remapTimes(P0, P1) {
   const L0 = layoutClips(P0.clips), L1 = layoutClips(P1.clips);
   const tot0 = L0.length ? L0[L0.length - 1].end : 0, tot1 = L1.length ? L1[L1.length - 1].end : 0;
@@ -237,7 +237,7 @@ function remapTimes(P0, P1) {
 // Dźwięk przypięty do obrazu (linked: głos i efekty filmu z kodu) po zmianie klipów: każdy kawałek materiału, który został
 // na osi, gra dalej pod tym samym obrazem (wycięte ujęcie zabiera swój dźwięk, przestawione go przenosi, zduplikowane
 // powtarza). Kawałki stykające się na osi i w pliku łączą się w jeden element; pierwszy zostaje z id elementu, kolejne
-// dostają wolne id `<id>-k`. Tempo klipu nie zmienia tempa dźwięku. Ta sama reguła w edytor.py przypiete.
+// dostają wolne id `<id>-k`. Tempo klipu nie zmienia tempa dźwięku. Ta sama reguła w edytor.rs przypiete.
 function przypiete(m, L0, L1, ids0, uzyte) {
   const s0 = +m.start || 0, i0 = +m.in || 0, e0 = s0 + (+m.out || 0) - i0, kaw = [];
   for (const o of L0) {
@@ -481,7 +481,7 @@ function usePlayer(proj, meta, onTick) {
   const lokal = (s, t) => s.c.in + (t - s.start) * (s.c.speed || 1);
   const slotOf = (s) => [0, 1].find((k) => st.current.seg[k] && st.current.seg[k].c.id === s.c.id) ?? -1;
   const elOf = (k) => (st.current.seg[k] && st.current.seg[k].c.kind === "image" ? imgs[k].current : vids[k].current);
-  // kadr jak w eksporcie (edytor.py cover_filter): object-position = punkt skupienia, scale(zoom) wokół niego
+  // kadr jak w eksporcie (edytor.rs cover_filter): object-position = punkt skupienia, scale(zoom) wokół niego
   function applyFit(el, c) {
     const cover = c.fit === "cover";
     const fx = cover ? clamp(c.fx ?? 0.5, 0, 1) : 0.5, fy = cover ? clamp(c.fy ?? 0.5, 0, 1) : 0.5;
@@ -893,7 +893,7 @@ function VideoEditor({ path, onClose }) {
   // mowa: analiza per źródło (czas źródła), pauzy i wtrącenia jako znaczniki na osi
   const [speech, setSpeech] = useState({});
   const [speechJob, setSpeechJob] = useState(null);
-  const [minPause, setMinPause] = useState(0.5);                    // = edytor.CISZA (ciecie.py plan --cisza)
+  const [minPause, setMinPause] = useState(0.5);                    // = edytor.CISZA (ciecie.rs plan --cisza)
   const [cutNote, setCutNote] = useState("");
   const [ignored, setIgnored] = useState(() => new Set());
   const [zazn, setZazn] = useState(null);                           // zaznaczone słowa w widoku tekstu {src, a, b}
@@ -930,7 +930,7 @@ function VideoEditor({ path, onClose }) {
       const [cw, ch] = edKadr(even(+(proj.canvas || {}).w || 1920), even(+(proj.canvas || {}).h || 1080));   // stary projekt 4K → 1080p
       return { ...proj, canvas: { ...(proj.canvas || {}), w: cw, h: ch } };
   }
-  // zmiany z zewnątrz (Wideograf przez projekt.py): wczytujemy jako zwykły krok, więc ↶ cofa zmiany agenta
+  // zmiany z zewnątrz (Wideograf przez projekt.rs): wczytujemy jako zwykły krok, więc ↶ cofa zmiany agenta
   const baseRef = useRef(0);
   const dirtyRef = useRef(false);
   const [conflict, setConflict] = useState(null);
@@ -1039,7 +1039,7 @@ function VideoEditor({ path, onClose }) {
   strefaRef.current = strefa;
 
   const typoFontRef = useRef("");
-  // sylwetka osoby (maska.py Wideografa): napis z warstwy „tyl” chowa się za osobą także w podglądzie
+  // sylwetka osoby (maska.rs Wideografa): napis z warstwy „tyl” chowa się za osobą także w podglądzie
   const maskaRef = useRef({ info: null, img: new Map(), oc: null });
   const [maskaV, setMaskaV] = useState(0);     // nowy indeks sylwetek: panel bloku wie, czy osoba zasłoni napis
   // bloki z częścią za osobą (warstwa „tyl”, efekt, słowo z głębią za osobą; czas): indeks pobieramy po ich zmianie
@@ -1379,7 +1379,7 @@ function VideoEditor({ path, onClose }) {
     const T = P.typo || { motyw: "czysty", odstep: "tusz", bloki: [] };   // nowy plan: linie bez stykania
     return { ...P, typo: { ...T, ...fn({ ...T, bloki: T.bloki || [] }) } };
   });
-  // kolor palety filmu (typografia.py: z kontrastu z kadrem) zmieniony tu: słowa w starym kolorze idą za nim
+  // kolor palety filmu (typografia.rs: z kontrastu z kadrem) zmieniony tu: słowa w starym kolorze idą za nim
   const typoPaletaUpd = (i, v, lv) => typoApply((T) => {
     const stary = String((T.paleta || [])[i] || "").toUpperCase(), nowy = String(v).toUpperCase();
     return { paleta: (T.paleta || []).map((x, k) => (k === i ? nowy : x)),
@@ -1564,7 +1564,7 @@ function VideoEditor({ path, onClose }) {
     }
   }
   // Wyodrębnij dźwięk klipu (jak w CapCut): ten sam fragment jako osobne audio w tym samym miejscu osi, klip wyciszony.
-  // Tak samo projekt.py wyodrebnij <film> <id> (edytor.wyodrebnij_cel: plik w <katalog filmu>/dzwieki/).
+  // Tak samo projekt.rs wyodrebnij <film> <id> (edytor.wyodrebnij_cel: plik w <katalog filmu>/dzwieki/).
   const mozeWyodrebnic = (c) => c.kind !== "image" && !c.muted && Math.abs((c.speed || 1) - 1) < 1e-6 && (meta[c.src] || {}).audio !== false;
   async function wyodrebnijKlip(c) {
     const s = segs.find((x) => x.c.id === c.id);
@@ -1925,7 +1925,7 @@ function VideoEditor({ path, onClose }) {
       if (!got) return;
       sp = { ...sp, ...got };
     }
-    // napisy wg zasad Netflix z edytor.py (ta sama funkcja co SRT Wideografa): klip na osi = osobne ujęcie, karaoke
+    // napisy wg zasad Netflix z edytor.rs (ta sama funkcja co SRT Wideografa): klip na osi = osobne ujęcie, karaoke
     // (wygląd napisów z kolorem słowa, setCaptions go zachowa) w jednej linii; projekt bieżący (rozpoznawanie mowy trwa,
     // w tym czasie mogły zmienić się klipy), jak słowa z timelineWords
     const ws = timelineWords(sp).map((w) => [w.t0, w.t1, w.text]), P = projRef.current;
@@ -1972,7 +1972,7 @@ function VideoEditor({ path, onClose }) {
       const d = speech[s.c.src];
       if (!d) continue;
       const toT = (x) => s.start + (x - s.c.in) / s.c.speed;
-      if (d.plan && (d.words || []).length) {   // plan z mowa.json (te same krawędzie co ciecie.py): pauzy i „yyy” jako decyzje
+      if (d.plan && (d.words || []).length) {   // plan z mowa.json (te same krawędzie co ciecie.rs): pauzy i „yyy” jako decyzje
         for (const x of d.plan) {
           if (x.rodzaj === "cisza" ? !(x.przerwa > minPause) : x.rodzaj !== "wypelniacz") continue;
           const a2 = Math.max(x.od, s.c.in), b2 = Math.min(x.do, s.c.out);
@@ -2038,7 +2038,7 @@ function VideoEditor({ path, onClose }) {
       ...(P.typo ? { typo: typoPrzesun(P.typo, (b) => typoNaOsi(b, shift)) } : {}) }));
     return rs.reduce((a, [x, y]) => a + y - x, 0);
   }
-  // cięcie przez tekst: decyzje w czasie źródła (plan z mowa.json albo zakres słów, krawędzie z edytor.py) → klipy osi
+  // cięcie przez tekst: decyzje w czasie źródła (plan z mowa.json albo zakres słów, krawędzie z edytor.rs) → klipy osi
   // i projekt.ciecia_tekstu (47-ciecie.js); oś magnetyczna (remapTimes) przesuwa napisy, audio i uwagi, ↶ cofa
   function cutDecs(ds) {
     const P0 = projRef.current;
@@ -2213,7 +2213,7 @@ function VideoEditor({ path, onClose }) {
   };
 
   // Kolor klipu: strona koloru (49-kolor.js KolorStrona) z lookami, korektą, kołami, krzywymi i wykończeniem; eksport
-  // liczy grade tym samym torem (edytor.kolor_filter), Wideograf: projekt.py kolor i kolor.py.
+  // liczy grade tym samym torem (edytor.kolor_filter), Wideograf: projekt.rs kolor i kolor.rs.
   const kolorOtworz = (c) => { player.stop(); setSel({ type: "clip", id: c.id }); setKolorId(c.id); };
   const kolorTools = (c) => {
     const k = kolorNorm(c.color);
@@ -2227,7 +2227,7 @@ function VideoEditor({ path, onClose }) {
 
   // Czysty głos klipu albo audio (edytor.glos_filter): lekko = dudnienie i wyrównanie, średnio = też odszumianie
   // i ciszej w pauzach, mocno = telefon, laptop. Podgląd gra oryginał (przeglądarka nie odszumia), więc „Odsłuchaj”
-  // gra 8 s od wskaźnika po czyszczeniu z serwera, a „Auto” dobiera poziom z tła nagrania. Wideograf: projekt.py glos.
+  // gra 8 s od wskaźnika po czyszczeniu z serwera, a „Auto” dobiera poziom z tła nagrania. Wideograf: projekt.rs glos.
   async function glosAuto(type, x) {
     setGlosBusy("auto");
     try {
@@ -2369,7 +2369,7 @@ function VideoEditor({ path, onClose }) {
     ${typoPlanTools()}
   </div>`;
 
-  // ---- kontrola napisów: typoKontrola (48-typografia.js, ta sama co `typografia.py sprawdz`) na kanwie z krótszym
+  // ---- kontrola napisów: typoKontrola (48-typografia.js, ta sama co `typografia.rs sprawdz`) na kanwie z krótszym
   // bokiem 540 px, ze strefami wybranej platformy i sylwetkami osoby (gdy aktualne); problem → skok do chwili i bloku
   async function sprawdzNapisy() {
     const P = projRef.current;
@@ -2478,15 +2478,15 @@ function VideoEditor({ path, onClose }) {
         "Smaller z = closer to the camera: the text grows and moves more with the camera, and blurs more when the focus is elsewhere.")}</p>`;
   };
   // efekt wow bloku (48-typografia.js: typoEfekt): pierścień wokół głowy, przejście przez osobę, z parametrami;
-  // miejsce na osobie z maski liczy Wideograf (typografia.py efekt), tu przycisk prośby
+  // miejsce na osobie z maski liczy Wideograf (typografia.rs efekt), tu przycisk prośby
   const efektTools = (b, u) => {
     const e = typoEfekt(b), E = TYPO_EFEKT;
     const eu = (patch, lv) => u((x) => ({ efekt: typoBez({ ...(x.efekt || {}), ...patch }) }), lv);
     // efekt sam jest ruchem: blok bez własnego ruchu kamery dostaje „bez ruchu” (najazd ze stylu wypychał koło z kadru)
     const wybierz = (v) => (!v ? u({ efekt: undefined }) : u({ efekt: { rodzaj: v }, rot: 0, tilt: 0, warstwa: "przod", z: undefined,
       ...(v === "pierscien" ? { uklad: "srodek" } : {}), ...(b.kamera ? {} : { kamera: { ruch: "brak" } }) }));
-    const prosba = () => setAsk({ text: L(`Ustaw efekt „${L(...TYPO_EFEKTY_NAZWY[e.rodzaj])}” bloku typografii „${typoTekst(b)}” (${b.id}, ${fmtT(b.start, true)}–${fmtT(b.end, true)}) na osobie z maski i policz sylwetkę (typografia.py efekt --blok ${b.id} --rodzaj ${e.rodzaj}).`,
-      `Place the "${L(...TYPO_EFEKTY_NAZWY[e.rodzaj])}" effect of the typography block "${typoTekst(b)}" (${b.id}, ${fmtT(b.start, true)}–${fmtT(b.end, true)}) on the person from the mask and compute the silhouette (typografia.py efekt --blok ${b.id} --rodzaj ${e.rodzaj}).`), reply: "", busy: false });
+    const prosba = () => setAsk({ text: L(`Ustaw efekt „${L(...TYPO_EFEKTY_NAZWY[e.rodzaj])}” bloku typografii „${typoTekst(b)}” (${b.id}, ${fmtT(b.start, true)}–${fmtT(b.end, true)}) na osobie z maski i policz sylwetkę (typografia.rs efekt --blok ${b.id} --rodzaj ${e.rodzaj}).`,
+      `Place the "${L(...TYPO_EFEKTY_NAZWY[e.rodzaj])}" effect of the typography block "${typoTekst(b)}" (${b.id}, ${fmtT(b.start, true)}–${fmtT(b.end, true)}) on the person from the mask and compute the silhouette (typografia.rs efekt --blok ${b.id} --rodzaj ${e.rodzaj}).`), reply: "", busy: false });
     return html`<label>${L("Efekt", "Effect")}${seg([["", L("Brak", "None")], ...TYPO_EFEKTY.map((k2) => [k2, L(...TYPO_EFEKTY_NAZWY[k2])])], e ? e.rodzaj : "", wybierz)}</label>
       ${e && e.rodzaj === "pierscien" && html`<label>${L("Prędkość", "Speed")} · ${Math.round(e.predkosc)}°/s
           <input type="range" min=${E.predkoscMin} max=${E.predkoscMax} step="1" value=${e.predkosc} onInput=${(ev) => eu({ predkosc: +ev.target.value }, true)} onChange=${H.commit}/></label>

@@ -8,20 +8,20 @@ i człowiek. Pełny projekt: `docs/WIEDZA.md` w repo (kopia w `zrodla/jarvo-repo
 1. **Źródła zostają nietknięte.** `zrodla/` to historia tylko do odczytu; kompilacja czyta źródła i pisze notatki, nigdy odwrotnie.
 2. **Jedna notatka = jeden fakt, decyzja, lekcja albo rzecz.** 50–150 słów, tytuł, który da się powiedzieć na głos,
    pierwsze zdanie po tytule = streszczenie (pogrubione; trafia do INDEX i do przypomnień agentów).
-3. **Aktualizuj, nie dubluj.** Zanim powstanie notatka, szukaj istniejącej (`wiedza.py szukaj`, INDEX). Ten sam temat = ta sama
+3. **Aktualizuj, nie dubluj.** Zanim powstanie notatka, szukaj istniejącej (`jarvo skrypt wiedza szukaj`, INDEX). Ten sam temat = ta sama
    notatka z nową datą `zmieniono`.
 4. **Sprzeczność nie nadpisuje.** Nowe źródło przeczy notatce → obie wersje z datami i źródłami, `status: sprzeczna`, sprawa na
    liście lintu. Rozstrzyga człowiek (orzeczenie) albo nowsze, pewniejsze źródło. Decyzja właściciela (rozmowa z nim, jego
    orzeczenie) nowsza niż notatka to nie sprzeczność, tylko aktualizacja: notatka mówi nową decyzję z datą (dawną jednym zdaniem).
 5. **Usuwaj, co błędne, ale z dziennikiem.** Notatkę usuwa tylko kompilacja albo człowiek, zawsze z wpisem w `LOG.md` i punktem
-   zapisu git (`wiedza.py cofnij` przywraca).
+   zapisu git (`jarvo skrypt wiedza cofnij` przywraca).
 6. **Każda notatka ma źródło i datę** (`zrodlo:`, `utworzono:`, `zmieniono:`). Wiedza, która się starzeje, ma `wazne_do:`.
 7. **Każda notatka linkuje:** do huba swojego folderu (`_hub-…`), do 2 sąsiadów i do 1 notatki z innego folderu. Bez linku do
    nieistniejącej notatki: załóż ją krótko albo linkuj hub.
 8. **Orzeczenia są prawem.** Korekta od człowieka = jedna datowana linia w `orzeczenia/<agent>.md`, `orzeczenia/wszyscy.md`
    albo `orzeczenia/marki/<marka>.md`. Agent dostaje swoje orzeczenia przed każdą turą.
-9. **Jeden piszący.** Notatki, INDEX, LOG i listy w hubach pisze tylko kompilacja i `wiedza.py`. Agenci piszą **szkice**
-   (`wiedza.py zapisz` → `skrzynka/`) i orzeczenia (na słowa człowieka). Szkic nie jest wiedzą, dopóki nie stanie się notatką.
+9. **Jeden piszący.** Notatki, INDEX, LOG i listy w hubach pisze tylko kompilacja i `jarvo skrypt wiedza`. Agenci piszą **szkice**
+   (`jarvo skrypt wiedza zapisz` → `skrzynka/`) i orzeczenia (na słowa człowieka). Szkic nie jest wiedzą, dopóki nie stanie się notatką.
    Wyjątek: własne formaty piszą skille skryptami (brand kity w `brands/`: `brand-z-url`; karty stron w `inspiracje/`:
    `inspiracje-stron`; kalendarze w `agenci/<agent>/` ze statusem `generowane` ze skryptów agentów); wnioski
    z nich idą jak zwykle szkicem.
@@ -48,11 +48,11 @@ i człowiek. Pełny projekt: `docs/WIEDZA.md` w repo (kopia w `zrodla/jarvo-repo
 | `inspiracje/strony/<branża>/` | strony referencyjne branż słabo pokrytych w katalogu Inspo (własny format: karta `<domena>.md` + katalog `<domena>/` z `DESIGN.md`, tokenami i zrzutami); pisze Web skillem `inspiracje-stron`; inspiracja, nie wzór do kopiowania, zrzuty tylko do użytku wewnętrznego | `inspiracje/_hub-inspiracje` |
 | `user/` | `USER.md` (własny format), `pamięć jarva o tobie` (lustro `memories/USER.md`, typ `tozsamosc`) i notatki o Tobie: firma, oferta, klienci, głos marki, decyzje, preferencje | `user/_hub-ty` |
 | `podmioty/` | firmy, ludzie w rolach publicznych, narzędzia, usługi, konta: JEDNA notatka na podmiot, nowy fakt dopisywany do niej z datą | `podmioty/_hub-podmioty` |
-| `archiwum/` | notatki wycofane i zastąpione (`wiedza.py archiwizuj`, zasiew dla agenta spoza floty) w układzie dawnej ścieżki; frontmatter `status: wycofana`, `wycofano`, `powod`, opcjonalnie `zastapiona_przez`; poza wyszukiwaniem, przypomnieniami i kompilacją; link i stara ścieżka prowadzą do następcy | `archiwum/_hub-archiwum` |
+| `archiwum/` | notatki wycofane i zastąpione (`jarvo skrypt wiedza archiwizuj`, zasiew dla agenta spoza floty) w układzie dawnej ścieżki; frontmatter `status: wycofana`, `wycofano`, `powod`, opcjonalnie `zastapiona_przez`; poza wyszukiwaniem, przypomnieniami i kompilacją; link i stara ścieżka prowadzą do następcy | `archiwum/_hub-archiwum` |
 | `pojecia/` | metody, wzorce, definicje, lekcje ogólne | `pojecia/_hub-pojecia` |
 | `orzeczenia/` | `wszyscy.md`, `<agent>.md`, `marki/<marka>.md` | `orzeczenia/_hub-orzeczenia` |
 | `rozmowy/` | skompilowane ustalenia z rozmów i kart | `rozmowy/_hub-rozmowy` |
-| `briefy/` | poranne briefy `B-RRRR-MM-DD` i przeglądy tygodnia `T-RRRR-Wtt` (własny format): treść i tabela decyzji z odpowiedziami właściciela; pisze skrypt `briefy.py`, odpowiedzi dopisuje Jarvo (`decision-queue`); kompilacja ich nie nadpisuje | `briefy/_hub-briefy` |
+| `briefy/` | poranne briefy `B-RRRR-MM-DD` i przeglądy tygodnia `T-RRRR-Wtt` (własny format): treść i tabela decyzji z odpowiedziami właściciela; pisze skrypt `jarvo skrypt briefy`, odpowiedzi dopisuje Jarvo (`decision-queue`); kompilacja ich nie nadpisuje | `briefy/_hub-briefy` |
 | `fleet/lekcje.md` | księga lekcji floty (skill `fleet-improvement`) | linkowana z hubów agentów |
 | `fleet/arsenal.md` | arsenał floty: jedna linia na zasób (sprzęt, maszyny, konta, narzędzia), kiedy i jak go użyć; sekcja „## Zasoby” trafia do stałego bloku promptu każdego agenta i sesji Kernel; dopisuje Jarvo po udanej próbie (skill `skrzynka-linkow`), kompilacja go nie nadpisuje | linkowana z `_hub-skarbiec` |
 | `fleet/skille/` | jeden węzeł na skill floty (własny i wspólny), generowany przy zasiewie z repo: opis, agenci, powiązane skille, skrypty, materiały; nie edytuj, poza domyślnym szukaniem (`folder=fleet`) | linkowane z hubów agentów |
@@ -60,12 +60,12 @@ i człowiek. Pełny projekt: `docs/WIEDZA.md` w repo (kopia w `zrodla/jarvo-repo
 
 Pliki specjalne w korzeniu: `_hub-skarbiec.md` (strona główna), `INDEX.md` (generowany), `LOG.md` (tylko dopisywanie),
 `LINT.md` (ostatni raport), `SCHEMA.md` (ten plik), `.klucze.json` (klucze notatek do wyszukiwania: pytania, którymi możesz
-o notatkę zapytać, i słowa, których w niej nie ma; piszą je kompilacja i `wiedza.py klucze`). Bloki `<!-- Jarvo:GEN … -->`
+o notatkę zapytać, i słowa, których w niej nie ma; piszą je kompilacja i `jarvo skrypt wiedza klucze`). Bloki `<!-- Jarvo:GEN … -->`
 w hubach są generowane: nie edytuj ich ręcznie.
-Blok `<!-- Jarvo:STRESZCZENIE -->` pod tytułem huba („najważniejsze z tej części”, do 1500 znaków) pisze `wiedza.py
-streszczenie` (Jarvo przez `jarvo wiedza streszczenie`); zasiew go nie rusza. Notatki przenosi `wiedza.py przenies`,
-wycofuje `wiedza.py archiwizuj` (linki przepisane wszędzie, linia `- hub:` przeniesionej notatki wskazuje hub nowego
-folderu): ręczne przenoszenie plików zostawia martwe linki; po starych przenosinach `wiedza.py napraw-huby`.
+Blok `<!-- Jarvo:STRESZCZENIE -->` pod tytułem huba („najważniejsze z tej części”, do 1500 znaków) pisze `jarvo skrypt wiedza
+streszczenie` (Jarvo przez `jarvo wiedza streszczenie`); zasiew go nie rusza. Notatki przenosi `jarvo skrypt wiedza przenies`,
+wycofuje `jarvo skrypt wiedza archiwizuj` (linki przepisane wszędzie, linia `- hub:` przeniesionej notatki wskazuje hub nowego
+folderu): ręczne przenoszenie plików zostawia martwe linki; po starych przenosinach `jarvo skrypt wiedza napraw-huby`.
 
 ## Notatka
 
@@ -114,12 +114,12 @@ danych osób i sekretów, albo wyrażenie regularne w `/…/`; wielkość liter 
 **Jak poprawnie:** konkretny następny krok przy tym komunikacie (to zdanie wtyczka dopisuje pod wynikiem narzędzia).
 ```
 
-Agent zgłasza błąd szkicem: `wiedza_zapisz` z `typ: blad`, `sygnatury` i treścią w tych akapitach (CLI: `wiedza.py zapisz
+Agent zgłasza błąd szkicem: `wiedza_zapisz` z `typ: blad`, `sygnatury` i treścią w tych akapitach (CLI: `jarvo skrypt wiedza zapisz
 --typ blad --sygnatura "…"`). Przypomnienia wtyczki liczy `state/bledy-licznik.json`; hub księgi pokazuje obie liczby.
 
 ## Orzeczenie
 
-Jedna linia w `orzeczenia/<kogo>.md` (`wiedza.py orzeczenie --kogo web --tresc "…" --zrodlo "rozmowa HQ"`):
+Jedna linia w `orzeczenia/<kogo>.md` (`jarvo skrypt wiedza orzeczenie --kogo web --tresc "…" --zrodlo "rozmowa HQ"`):
 
 ```
 - 2026-09-30 · [web] W stronach użytkownika nie używaj `innerHTML`; buduj DOM przez DOM/DOMParser. (źródło: rozmowa HQ, karta t_3a1)
@@ -127,6 +127,6 @@ Jedna linia w `orzeczenia/<kogo>.md` (`wiedza.py orzeczenie --kogo web --tresc "
 
 ## Szkic (od agenta)
 
-`wiedza.py zapisz --typ fakt --tytul "…" --zrodlo "karta t_…" --agent jarvo-web --tresc "…"` → `skrzynka/<data>-<agent>-<slug>.md`.
+`jarvo skrypt wiedza zapisz --typ fakt --tytul "…" --zrodlo "karta t_…" --agent jarvo-web --tresc "…"` → `skrzynka/<data>-<agent>-<slug>.md`.
 Szkic ma tytuł, treść w punktach, źródło i proponowany typ. Kompilacja decyduje: aktualizacja, nowa notatka, odrzucenie
 albo sprzeczność, i zapisuje wynik w `LOG.md`.

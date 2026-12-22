@@ -82,7 +82,7 @@ prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybra
   nadzorca), uv, git z systemu, Node.js (budowa frontu panelu), ripgrep i jq. Przeglądanie stron przez agentów
   (`browser_exec`) działa na Google Chrome z systemu (`rust/jarvo-logika-instalacji/src/chrome.rs`). Flota buduje się z wszystkimi agentami i wszystkimi ich skillami (Jarvo dla każdego to cała
   flota bez dodatków właściciela); dodatki dokładają tylko programy, venvy i modele. Mechanizm `zrodla_skilli`
-  (`build.py --bez-zrodla`) zostaje, ale żaden dodatek dziś go nie używa.
+  (`jarvo skrypt build --bez-zrodla`) zostaje, ale żaden dodatek dziś go nie używa.
 - **W obu profilach od 2026-11-29:** źródła skilli floty w `~/.cache/jarvo/build` to rzadkie klony jednego commitu (tylko
   katalogi skilli z locka i licencje: 85 MB zamiast 1,4 GB, lekka 37 MB), klony spoza locka build usuwa; checkout
   Hermesa nie ma `.git`, `website` i `tests` (commit w `.hermes_build_sha`, jak w obrazie Hermesa; 0,58 GB zamiast
@@ -115,7 +115,7 @@ Dawne kopie Chrome for Testing (`narzedzia/chrome-headless-shell` 283 MB, `chrom
 `jarvo update`.
 
 - **Gdy części brakuje:** `jarvo-stt` i `jarvo-tts` (bin-floty, POSIX na Pythonie 3.13 Jarva), Tesseract w programach
-  floty, skille odczyt-ekranu (`ocr.py`) i konwersja-plikow (`konwertuj.py`) oraz pobierz_link Jarva (yt-dlp) kończą się
+  floty, skille odczyt-ekranu (`jarvo skrypt ocr`) i konwersja-plikow (`jarvo skrypt konwertuj`) oraz pobierz_link Jarva (yt-dlp) kończą się
   komunikatem z poleceniem `jarvo dodatki <nazwa>`. `jarvo status` (wiersz `profil:`) i `jarvo doctor` („profil
   instalacji”, „wektory skarbca”) pokazują profil i brakujące dodatki jako informację, nie błąd.
 - **Przejście na pełną:** `jarvo dodatki --wszystkie` albo polecenie instalacji z `JARVO_LEKKA=0`. Przełączenie pełnej
@@ -135,7 +135,7 @@ Dawne kopie Chrome for Testing (`narzedzia/chrome-headless-shell` 283 MB, `chrom
 | `narzedzia/uv` | 37 MB | `uv` (bootstrap) | instalator (Hermes, venvy) | rdzeń |
 | `narzedzia/ripgrep`, `narzedzia/jq` | 6 MB, 2 MB | `ripgrep`, `jq` | search_files Hermesa, skille (Łowca, Mobile, Wideograf), HQ | rdzeń |
 | `narzedzia/python312` | 111 MB | `python312` | Python venvów `narzedzia`, `ocr`, `claude-seo` | dodatek |
-| `venvs/narzedzia-*` | 814 MB | venv `narzedzia` | jarvo-tts, jarvo-stt, wektory skarbca, trafilatura i yt-dlp (Jarvo, Sherlock), konwertuj.py (pikepdf), Camoufox | `narzedzia`, `lektor` |
+| `venvs/narzedzia-*` | 814 MB | venv `narzedzia` | jarvo-tts, jarvo-stt, wektory skarbca, trafilatura i yt-dlp (Jarvo, Sherlock), jarvo skrypt konwertuj (pikepdf), Camoufox | `narzedzia`, `lektor` |
 | `venvs/claude-seo-*` | 736 MB | venv `claude-seo` | skille SEO Weba | `seo` |
 | `venvs/ocr-*` | 302 MB | venv `ocr` | odczyt-ekranu (każdy agent), Konwerter | `ocr` |
 | `node-floty/<skrót locka>` | 485 MB na lock (tu 7 locków: 2,8 GB; od 2026-11-29 `jarvo update` zostawia bieżący i poprzedni) | krok „Narzędzia npm floty” (infra/node) | HyperFrames (Wideograf), Lighthouse, axe, html-validate, linkinator (Web), inspo-mcp (MCP Weba), svgo, sharp, favicons (Web, Studio), three (warsztat 3D), playwright-core | `media` |

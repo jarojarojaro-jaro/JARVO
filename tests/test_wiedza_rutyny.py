@@ -20,12 +20,6 @@ ZMIENNE = ("HERMES_HOME", "JARVO_DATA_DIR", "JARVO_MISSIONS_DIR", "JARVO_STATE_D
 
 
 @pytest.fixture
-def czyste(monkeypatch):
-    for z in ZMIENNE:
-        monkeypatch.delenv(z, raising=False)
-
-
-@pytest.fixture
 def instalacja(tmp_path):
     """Układ natywny z c1: <root>/dane (HERMES_HOME) z profilem jarvo i <root>/build obok."""
     root = tmp_path / "Michał Żółć" / "Jarvo"

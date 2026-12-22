@@ -14,16 +14,6 @@ from conftest import REPO, load_script
 NODE = shutil.which("node") or shutil.which("bun")
 
 
-def _graf_operatora(tmp_path, n=3):
-    p = tmp_path / "dane.json"
-    p.write_text(json.dumps({"nodes": [{"id": "_hub", "tytul": "Mózg", "hub": True, "stopien": 2, "opis": "o"},
-                                       {"id": "bledy/a", "tytul": "A", "zmieniono": "2026-11-08"},
-                                       {"id": "bledy/a"}, {"bez": "id"}, {"id": "b"}][:n + 2],
-                             "links": [{"source": "_hub", "target": "bledy/a"}, {"source": {"id": "_hub"}, "target": "b"},
-                                       {"source": "_hub", "target": "nie-ma"}, {"source": "b", "target": "b"}]}), encoding="utf-8")
-    return p
-
-
 WIDOK = r"""
 global.window = {}; const isPL = () => true; const L = (a) => a; const html = () => null; const zadanie = () => null;
 %s

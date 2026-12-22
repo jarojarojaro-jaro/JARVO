@@ -3,7 +3,7 @@
 
 // Prostokąt, w którym przeglądarka rysuje klatkę o wymiarach vw×vh w kadrze W×H: object-fit (contain albo cover),
 // object-position = punkt skupienia (fx, fy) i scale(zoom) wokół niego, tak jak applyFit w podglądzie i cover_filter
-// w eksporcie (edytor.py). Zrzut kadru rysuje klatkę dokładnie tam, gdzie widzi ją użytkownik.
+// w eksporcie (edytor.rs). Zrzut kadru rysuje klatkę dokładnie tam, gdzie widzi ją użytkownik.
 function fitBox(vw, vh, W, H, c) {
   const cover = !!c && c.fit === "cover";
   const lim = (x, a, b, d) => Math.min(b, Math.max(a, Number.isFinite(+x) ? +x : d));
@@ -16,7 +16,7 @@ function fitBox(vw, vh, W, H, c) {
 }
 
 // Rozmyte tło (fit "blur"): ujęcie pokrywające kadr, zmniejszone do ~128 px na kanwie `s` (podgląd rozmywa ją
-// w CSS, kadr dla agenta filtrem kanwy). Eksport: edytor.blur_filter, ten sam wygląd co `film.py --tryb rozmyte`.
+// w CSS, kadr dla agenta filtrem kanwy). Eksport: edytor.blur_filter, ten sam wygląd co `film.rs --tryb rozmyte`.
 function blurBg(s, el, vw, vh, W, H) {
   const k = 128 / Math.max(W, H), w = Math.max(2, Math.round(W * k)), h = Math.max(2, Math.round(H * k));
   if (s.width !== w || s.height !== h) { s.width = w; s.height = h; }
@@ -75,11 +75,11 @@ function askMessage({ path, cursor, where, text, shot, notes, urls }) {
     open.forEach((n, i) => lines.push(`${i + 1}. [${n.id}] ${edClock(n.t)}: „${String(n.text || "").trim() || "zobacz kadr"}”`
       + (n.img ? ` · kadr \`${n.img}\`${pic(n.img)}` : "")));
   }
-  lines.push("Pracuj na tym projekcie: `python3 $HERMES_HOME/scripts/projekt.py pokaz <film>` (uwagi też tam są), zmiany przez "
-    + "`projekt.py dodaj-audio / dodaj-dzwiek / efekt / wyodrebnij / lektor / dodaj-tekst / dodaj-klip / kadr / kolor / napisy / przejscie / tnij / wytnij / dzwiek / sciszanie / usun` (efekty i podkłady CC0: `projekt.py dzwieki`, efekty liczone kodem: `projekt.py efekt`)"
-    + (open.length ? ", każdą uwagę zamknij: `projekt.py uwaga <film> <id> --zrobione \"co zmieniłeś\"` albo `--odrzuc \"dlaczego\"`" : "")
-    + ", na końcu `projekt.py render <film>` i linia MEDIA:. Kadry oglądasz przez vision_analyze. Nie cofaj moich cięć; edytor sam wczyta Twoje zmiany.");
-  lines.push("Typografia słowo po słowie (skill `typografia-edit`): `typografia.py pokaz / popraw / paleta / style / sylwetki <film>`, "
-    + "`typografia.py plan` tylko gdy projekt nie ma jeszcze planu; moje poprawki bloków zostają.");
+  lines.push("Pracuj na tym projekcie: `python3 projekt.rs pokaz <film>` (uwagi też tam są), zmiany przez "
+    + "`projekt.rs dodaj-audio / dodaj-dzwiek / efekt / wyodrebnij / lektor / dodaj-tekst / dodaj-klip / kadr / kolor / napisy / przejscie / tnij / wytnij / dzwiek / sciszanie / usun` (efekty i podkłady CC0: `projekt.rs dzwieki`, efekty liczone kodem: `projekt.rs efekt`)"
+    + (open.length ? ", każdą uwagę zamknij: `projekt.rs uwaga <film> <id> --zrobione \"co zmieniłeś\"` albo `--odrzuc \"dlaczego\"`" : "")
+    + ", na końcu `projekt.rs render <film>` i linia MEDIA:. Kadry oglądasz przez vision_analyze. Nie cofaj moich cięć; edytor sam wczyta Twoje zmiany.");
+  lines.push("Typografia słowo po słowie (skill `typografia-edit`): `typografia.rs pokaz / popraw / paleta / style / sylwetki <film>`, "
+    + "`typografia.rs plan` tylko gdy projekt nie ma jeszcze planu; moje poprawki bloków zostają.");
   return { message: lines.join("\n"), attachments, images };
 }

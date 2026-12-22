@@ -1,5 +1,5 @@
 // ------------------------------------------------------------------ edytor: szybkie cięcie
-// Bez Reacta i bez DOM (testy w node: tests/test_edytor_ciecie.py). Te same reguły u Wideografa: projekt.py tnij
+// Bez Reacta i bez DOM (testy w node: tests/test_edytor_ciecie.py). Te same reguły u Wideografa: projekt.rs tnij
 // (podział) i wytnij (odcinek osi). Przejście (transition) zostaje zawsze na ostatniej części, czyli na tym samym cięciu.
 
 // Klip c podzielony na n równych części (np. 7,5 s → 3 × 2,5 s); pierwsza część zostawia id klipu.
@@ -18,12 +18,12 @@ function przytnijKlip(s, t, side, min = 0.1) {
 }
 
 // ------------------------------------------------------------------ edytor: cięcie przez tekst (zakładka „Mowa”)
-// Plan i krawędzie słów liczy serwer (edytor.py speech_data → <źródło>.mowa.json: `plan`, `krawedzie`), tak samo jak
-// ciecie.py Wideografa; tu tylko czas źródła → klipy osi. Decyzje (format edl.json z polem src) leżą w projekcie
-// w `ciecia_tekstu`, więc cofanie edytora i projekt z `ciecie.py projekt` widzą te same wycięcia.
+// Plan i krawędzie słów liczy serwer (edytor.rs speech_data → <źródło>.mowa.json: `plan`, `krawedzie`), tak samo jak
+// ciecie.rs Wideografa; tu tylko czas źródła → klipy osi. Decyzje (format edl.json z polem src) leżą w projekcie
+// w `ciecia_tekstu`, więc cofanie edytora i projekt z `ciecie.rs projekt` widzą te same wycięcia.
 // lay = [{c, start, end}] (layoutClips), mowa = analiza mowy jednego źródła, decyzje = projekt.ciecia_tekstu.
 
-// Wycięcie słów i..j jednego źródła z krawędziami z mowa.json (edytor.py zakres_slow i decyzja).
+// Wycięcie słów i..j jednego źródła z krawędziami z mowa.json (edytor.rs zakres_slow i decyzja).
 function decyzjaSlow(mowa, src, i, j, rodzaj = "reczne", powod = "usunięte w tekście") {
   const w = mowa.words, k = mowa.krawedzie, dur = +mowa.duration || (w.length ? w[w.length - 1][1] : 0);
   const od = i > 0 ? k[i - 1][1] : 0, d = j + 1 < w.length ? k[j + 1][0] : +dur.toFixed(3);

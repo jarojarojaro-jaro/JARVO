@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import json
-import random
 import shutil
 import subprocess
 import sys
 
 import pytest
-import yaml
 
 from conftest import REPO
 

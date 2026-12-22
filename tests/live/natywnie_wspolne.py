@@ -139,10 +139,6 @@ def port_panelu(env: dict) -> int:
     return int(wartosc) if wartosc.isdigit() else PORT_PANELU
 
 
-def adres_panelu(env: dict) -> str:
-    return f"http://127.0.0.1:{port_panelu(env)}/jarvo"
-
-
 def usluga(status: dict, nazwa: str) -> dict:
     """Usługa nadzorcy z `jarvo status --json`."""
     stan = (status.get("serwis") or {}).get("stan") or {}

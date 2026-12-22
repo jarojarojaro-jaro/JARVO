@@ -438,7 +438,7 @@ function opcjeWatku(watek) {
   return w;
 }
 const opcjeZPamieci = (watek) => (OPCJE.get(watek) || {}).o || null;
-// serwer modeli na tym komputerze do profili (lokalne.py); po nim opcje wszystkich rozmów pytane na nowo
+// serwer modeli na tym komputerze do profili (lokalne.rs); po nim opcje wszystkich rozmów pytane na nowo
 const podlaczLokalny = (adres) => zadanie("POST", "/app/lokalne", { adres }).then((r) => {
   for (const [w, x] of OPCJE) OPCJE.set(w, { ...x, t: 0 });
   return r;

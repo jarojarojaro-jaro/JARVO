@@ -23,7 +23,6 @@ import pytest
 from conftest import REPO
 
 sys.path.insert(0, str(REPO))
-import kanal_komputera as kanal  # noqa: E402
 from porownanie_komputera import filtr, zgoda as zgoda_karty  # noqa: E402
 from porownanie_komputera.profil import przegladarka  # noqa: E402
 from porownanie_komputera.zasady import zasady_natywne  # noqa: E402
@@ -1022,13 +1021,6 @@ def _wtyczka():
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m
-
-
-def _zamknij_wtyczke(wt, root: Path, serwer) -> None:
-    wt._zamknij_wszystkie()
-    wt._MOST.zamknij()
-    serwer.zamknij()
-    shutil.rmtree(root, ignore_errors=True)
 
 
 def test_dwie_rozmowy_kazda_we_wlasnym_oknie_przegladarki(przegl, wejscie):

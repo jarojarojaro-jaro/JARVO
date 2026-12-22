@@ -9,47 +9,17 @@ w instalacji: tests/live/natywnie_telefon_3d.py i tests/live/natywnie_media.py (
 
 from __future__ import annotations
 
-import argparse
-import json
-import os
 import re
-import shutil
 import socket
 import subprocess
 import sys
-from pathlib import Path
 
-import atrapy
-import pytest
 import yaml
 
 from conftest import REPO, load_script
 
 SKILL = REPO / "shared" / "skills" / "warsztat-3d"
 model = load_script("shared/skills/warsztat-3d/scripts/cad_model.py")
-
-
-def args(**kw):
-    baza = dict(model=None, out=None, nazwa=None, formaty="step,stl,glb,3mf", dokladnosc=0.05, material="pla",
-                gestosc=None, mimo_bledow=False)
-    return argparse.Namespace(**(baza | kw))
-
-
-def widok(**kw):
-    baza = dict(rozmiar="1600x1200", kat=35, wysokosc=25, kolor=None, tlo=None, przezroczyste=False, siatka=False,
-                bez_krawedzi=False, skala=1)
-    return argparse.Namespace(**(baza | kw))
-
-
-def _falszywy_python(tmp_path: Path, raport: dict | None, stderr: str = "") -> str:
-    """Atrapa pythona z venvu CAD (tests/atrapy.py): ignoruje argumenty i wypisuje raport (albo błąd)."""
-    kod = "import sys\n"
-    if stderr:
-        kod += f"print({stderr!r}, file=sys.stderr)\n"
-    if raport is not None:
-        kod += "print('Fontconfig warning: cos')\n" + f"print({json.dumps(raport)!r})\n"
-    kod += "sys.exit(1)\n" if stderr else "sys.exit(0)\n"
-    return str(atrapy.program(tmp_path, "fake-python", kod))
 
 
 def test_uwagi_i_nazwy_czesci():
@@ -106,66 +76,6 @@ def test_skill_przyklady_i_strona_podgladu():
 
 # ------------------------------------------------------------------ instalacja natywna (E11): silnik i Three.js przy użyciu
 
-def _paczka_three(k: Path) -> Path:
-    for rel in ("build/three.module.js", "examples/jsm/loaders/GLTFLoader.js"):
-        (k / rel).parent.mkdir(parents=True, exist_ok=True)
-        (k / rel).write_text("//", encoding="utf-8")
-    return k
-
-
-class AtrapaPrzyUzyciu:
-    """Atrapa jarvo/przy_uzyciu.py: venv cad „instalowany” do katalogu tymczasowego, a Three.js w narzędziach npm floty
-    z instalacji (wpis node-floty w narzedzia.json z NODE_PATH, jak z kroku instalatora „Narzędzia npm floty”)."""
-
-    class BladPrzyUzyciu(RuntimeError):
-        pass
-
-    def __init__(self, tmp: Path, *, venv: bool = False, three: bool = False, blad: str = ""):
-        self.tmp, self.blad = tmp, blad
-        self.wywolania: list[str] = []
-        self.python = tmp / "venvs" / "cad-abc" / "python.exe"
-        self.node_modules = tmp / "program" / "node-floty" / "b5a1f4c9e3b8" / "node_modules"
-        self.three = self.node_modules / "three"
-        if venv:
-            self._venv()
-        if three:
-            _paczka_three(self.three)
-
-    def _venv(self):
-        self.python.parent.mkdir(parents=True, exist_ok=True)
-        self.python.write_bytes(b"")
-
-    def gotowy_venv(self, _u, nazwa):
-        assert nazwa == "cad"
-        return {"python": str(self.python), "katalog": str(self.python.parent)} if self.python.is_file() else None
-
-    def venv(self, _u, nazwa, log=print):
-        self.wywolania.append(f"venv {nazwa}")
-        if self.blad:
-            raise self.BladPrzyUzyciu(self.blad)
-        log("venv cad: pierwsze użycie")
-        self._venv()
-        return self.gotowy_venv(_u, nazwa)
-
-    def narzedzie(self, _u, nazwa, log=print):            # Three.js nie pobiera się już przy pierwszym użyciu
-        pytest.fail(f"cad.py nie pobiera narzędzia {nazwa}: three przychodzi z narzędziami npm floty")
-
-    def wpis(self, _u, nazwa):
-        if nazwa == "node-floty" and self.node_modules.is_dir():
-            return {"katalog": str(self.node_modules.parent), "bin": [str(self.node_modules / ".bin")],
-                    "env": {"NODE_PATH": str(self.node_modules)}}
-        return None
-
-    def opis_venvu(self, _u, nazwa):
-        return {"venv": nazwa, "pobranie_mb": 215, "venv_mb": 597, "paczek": 56}
-
-
-def _paczka_npm(nm: Path, nazwa: str, glowny: str) -> None:
-    (nm / nazwa / Path(glowny).parent).mkdir(parents=True, exist_ok=True)
-    (nm / nazwa / glowny).write_text("module.exports = {};\n", encoding="utf-8")
-    (nm / nazwa / "package.json").write_text(json.dumps({"name": nazwa, "version": "1.0.0", "main": glowny}),
-                                             encoding="utf-8")
-
 
 def test_skrypty_warsztatu_bez_surowych_tokenow_buildu():
     """build podstawia tokeny (@@PY@@…) tylko w plikach .md skilli wspólnych: w skryptach i komunikatach agent
@@ -176,9 +86,5 @@ def test_skrypty_warsztatu_bez_surowych_tokenow_buildu():
 
 
 # ------------------------------------------------------------------ z prawdziwym silnikiem i przeglądarką
-
-def _silnik() -> str | None:
-    k = os.environ.get("JARVO_CAD_PYTHON")
-    return k if k and Path(k).exists() else None
 
 

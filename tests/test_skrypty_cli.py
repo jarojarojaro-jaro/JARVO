@@ -1,6 +1,5 @@
 """Polecenia oferowane agentom muszą działać z dostarczonym programem."""
 import re
-from pathlib import Path
 
 from skrypty_cli import REPO, skrypt
 

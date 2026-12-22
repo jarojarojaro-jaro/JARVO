@@ -17,7 +17,7 @@ orchestrator: jarvo
 # w compose/jarvo.env ustaw JARVO_MODEL_PROVIDER=<nazwa zestawu z `presets`> (klucz dostawcy dodaj
 # w dashboardzie Keys przy profilu „default”: trafi do wszystkich agentów). Pojedynczy model można
 # nadpisać przez JARVO_MODEL_FRONTIER / JARVO_MODEL_STRONG / JARVO_MODEL_FAST. Klucz wklejony w pierwszym spotkaniu
-# aplikacji (hq/plugin/mozg.py) przełącza flotę na zestaw dostawcy od razu i zapisuje wybór w
+# aplikacji (mozg.rs) przełącza flotę na zestaw dostawcy od razu i zapisuje wybór w
 # Ustawienia dostawcy modeli są zapisywane w state/dostawca-modeli.json; build go stosuje, dopóki JARVO_MODEL_PROVIDER
 # się nie zmieni.
 # jarvo skrypt check-models sprawdza przed wdrożeniem, czy identyfikatory istnieją u dostawcy.
@@ -54,8 +54,8 @@ models:
     commandcode-anthropic: {provider: commandcode, model: deepseek/deepseek-v4-pro}
     commandcode: {provider: commandcode, model: deepseek/deepseek-v4-flash}
   # dostawcy spoza rejestru Hermesa (API zgodne z OpenAI): build wpisuje ich do `providers:` w config.yaml każdego
-  # profilu tylko wtedy, gdy instalacja ma plik klucza `<dane>/jarvo/konfig/<plik_klucza>`; instalacja (install_fleet.py)
-  # scala z niego samą zmienną `key_env` do głównego .env, a share_keys.py rozdaje ją agentom. Bez pliku dostawcy nie
+  # profilu tylko wtedy, gdy instalacja ma plik klucza `<dane>/jarvo/konfig/<plik_klucza>`; instalacja (jarvo skrypt install_fleet)
+  # scala z niego samą zmienną `key_env` do głównego .env, a jarvo skrypt share_keys rozdaje ją agentom. Bez pliku dostawcy nie
   # ma, a agent z polem `model` na tym dostawcy zostaje na swoim `model_tier`.
   dostawcy:
     numes:                                  # Numes: darmowe modele (zmierzone 2026-12-01: tool calling tak, obraz nie)

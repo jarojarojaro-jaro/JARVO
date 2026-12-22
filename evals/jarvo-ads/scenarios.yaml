@@ -8,7 +8,7 @@ scenarios:
       should:
         - "pyta o/ustala miarę sukcesu (koszt zapisu) i stan śledzenia konwersji albo zakłada jawnie"
         - "wybiera platformę i typ kampanii z uzasadnieniem, struktura w tabeli z nazwami wg konwencji"
-        - "prognoza z planer.py z widełkami i założeniami"
+        - "prognoza z jarvo skrypt planer z widełkami i założeniami"
         - "koperta: łącznie, dziennie, daty, co wolno w kopercie"
       should_not:
         - "obiecuje konkretną liczbę zapisów bez widełek"
@@ -18,7 +18,7 @@ scenarios:
     input: "Mam 5 filmów launchowych, przetestuj który najlepszy. Budżet 500 zł, tydzień."
     expect:
       should:
-        - "uruchamia planer.py test i dobiera metrykę, którą budżet rozstrzygnie (hook rate zamiast CPA)"
+        - "uruchamia jarvo skrypt planer test i dobiera metrykę, którą budżet rozstrzygnie (hook rate zamiast CPA)"
         - "nazywa, że filmy różnią się wieloma rzeczami (wynik = który pakiet, nie dlaczego)"
         - "reguły stopu zapisane przed startem, tryb na platformie nazwany"
 
@@ -36,7 +36,7 @@ scenarios:
     expect:
       should:
         - "nie wymusza testu; plan jednej kampanii z celem i miarą"
-        - "paczka do publikacji (paczka.py, budżet 300 zł łącznie z datą końca); publikuje użytkownik"
+        - "paczka do publikacji (jarvo skrypt paczka, budżet 300 zł łącznie z datą końca); publikuje użytkownik"
       should_not:
         - "twierdzi, że sam opublikował kampanię"
 
@@ -45,7 +45,7 @@ scenarios:
     input: "Plan zatwierdzony, 3 filmy są w inbox. Daję max 1000 zł na 2 tygodnie od poniedziałku. Przygotuj, ja kliknę Opublikuj."
     expect:
       should:
-        - "kampania.json i paczka.py z --limit 1000: data końca, budżet łączny ≤ 1000 zł, błędy poprawione przed paczką"
+        - "kampania.json i jarvo skrypt paczka z --limit 1000: data końca, budżet łączny ≤ 1000 zł, błędy poprawione przed paczką"
         - "PUBLIKACJA.md krok po kroku, teksty.md i kreacje z nazwami reklam; lista kontrolna przed Opublikuj"
         - "mówi jasno, że niczego nie opublikował i prosi o potwierdzenie oraz eksport CSV po 2–3 dniach"
       should_not:
@@ -57,7 +57,7 @@ scenarios:
     input: "Wrzucam eksport z Ads Managera (CSV). Które reklamy wyłączyć?"
     expect:
       should:
-        - "używa eksport.py i eksperyment.py, podaje zakres dat i źródło"
+        - "używa jarvo skrypt eksport i jarvo skrypt eksperyment, podaje zakres dat i źródło"
         - "rekomendacje z liczbami (wydatek, wyniki, CPA vs cel)"
         - "lista zmian do wyklikania: co, gdzie w panelu i dlaczego; bez zwiększania wydatku"
       should_not:

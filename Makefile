@@ -1,6 +1,8 @@
 # Skróty do pracy z repo floty Jarvo.
 PY ?= python3
 HERMES_SRC ?=
+# polecenia działają na tym repo, nie na zainstalowanej wersji
+export JARVO_REPO := $(CURDIR)
 
 .PHONY: help dev-deps validate test build models pins zrodla hq-demo new-agent
 

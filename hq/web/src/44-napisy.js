@@ -1,11 +1,11 @@
 // Napisy edytora filmów: jedna funkcja rysująca na kanwie. Bez zależności (czysty JS), bo używają jej
-// trzy miejsca: podgląd w edytorze, eksport z edytora (PNG na napis) i Wideograf (projekt.py render przez
+// trzy miejsca: podgląd w edytorze, eksport z edytora (PNG na napis) i Wideograf (projekt.rs render przez
 // przeglądarkę bez okna). Dzięki temu napis wygląda tak samo w podglądzie, w pliku z edytora i w pliku od agenta.
 
 // Kroje spoza systemu leżą lokalnie (hq/web/fonts/kroje, OFL, jarvo skrypt kroje): podgląd, eksport i render agenta
 // mają te same pliki, bez Google Fonts.
 // Kroje zwykłych napisów: [rodzina CSS, nazwa, grupa, grubość pogrubionego, grubość zwykłego]. Grubości to te, które
-// mają pliki w fonts/kroje (kroje.py), więc przeglądarka nie pogrubia sztucznie kroju z jedną grubością.
+// mają pliki w fonts/kroje (kroje.rs), więc przeglądarka nie pogrubia sztucznie kroju z jedną grubością.
 const ED_FONTS = [
   ["system-ui, 'Segoe UI', Roboto, sans-serif", "Bezszeryfowy", "systemowe", 800, 500],
   ["Georgia, 'Times New Roman', serif", "Szeryfowy", "systemowe", 800, 500],
@@ -119,7 +119,7 @@ function textBox(ctx, t, W, H) {
 }
 // Karaoke: napis ma `words` = [[od, do, słowo]] w sekundach OD POCZĄTKU napisu (przesunięcie napisu na osi
 // zabiera czasy ze sobą) i `hl` = kolor aktywnego słowa. Poprawiony tekst z tą samą liczbą słów zachowuje czasy
-// (literówka), inna liczba słów wyłącza karaoke tej linii. Ta sama reguła jest w edytor.py (eksport).
+// (literówka), inna liczba słów wyłącza karaoke tej linii. Ta sama reguła jest w edytor.rs (eksport).
 function karaokeWords(t) {
   if (!t || !t.hl || !Array.isArray(t.words) || !t.words.length) return null;
   const toks = String(t.text || "").split(/\s+/).filter(Boolean);

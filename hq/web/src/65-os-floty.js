@@ -213,7 +213,7 @@ function osfOdswiez(zadania, nowe) {
 }
 
 // ------------------------------------------------------------------------------------------------- szukanie (czyste)
-// Tekst do szukania jak normuj() w hq/plugin/os_floty.py: małe litery, NFD bez znaków łączących U+0300–U+036F, litery
+// Tekst do szukania jak normuj() w os_floty.rs: małe litery, NFD bez znaków łączących U+0300–U+036F, litery
 // bez rozkładu (ł, đ, ø, ı) wprost; „Żółw” → „zolw”, długość zwykle ta sama (osfPodswietl liczy pozycje na oryginale).
 const OSF_BEZ_ROZKLADU = { "ł": "l", "đ": "d", "ø": "o", "ı": "i" };
 const osfNormuj = (t) => String(t || "").toLowerCase().replace(/[łđøı]/g, (z) => OSF_BEZ_ROZKLADU[z])

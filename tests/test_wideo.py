@@ -14,65 +14,18 @@ from pathlib import Path
 
 import pytest
 
-import atrapy
-from conftest import REPO, load_script, uruchom_bash
-
-needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="brak FFmpeg")
+from conftest import REPO, load_script
 
 
 # ------------------------------------------------------------------ napisy
 
 # ------------------------------------------------------------------ plan
 
-def plan_base(tmp_path):
-    img = tmp_path / "a.jpg"
-    img.write_bytes(b"x")
-    return {"tytul": "Test", "formaty": ["9:16"], "lektor": {"glos": "pl-PL-ZofiaNeural"},
-            "sceny": [{"tekst": "Krótki hook.", "ujecie": {"plik": str(img)}},
-                      {"tekst": "Druga scena.", "ujecie": {"kolor": "#112233"}}],
-            "warianty": [{"nazwa": "B", "lektor": {"glos": "pl-PL-MarekNeural"}, "sceny": {"1": {"tekst": "Inny hook."}}}]}
-
 
 # ------------------------------------------------------------------ stock i montaż
 
-TRF = """VID.STAB 1
-#      accuracy = 15
-Frame 1 (List 0 [])
-Frame 2 (List 3 [(LM 4 -2 293 81 48 0.68 1.29),(LM 5 -1 558 147 48 0.26 0.74),(LM 40 30 346 81 48 0.55 1.27)])
-Frame 3 (List 2 [(LM -3 2 293 81 48 0.68 1.29),(LM -1 0 558 147 48 0.26 0.74)])
-"""
-
 
 # ------------------------------------------------------------------ render end-to-end (bez sieci: bez lektora)
-
-def _ov(id_, sek, lic, wer="1.0", source="freesound", url="https://freesound.org/people/a/sounds/1/"):
-    return {"id": id_, "title": f"t-{id_}", "duration": int(sek * 1000), "license": lic, "license_version": wer,
-            "license_url": f"https://creativecommons.org/x/{lic}", "attribution": f'"t-{id_}" by a is licensed under CC {lic}',
-            "creator": "a", "creator_url": "https://freesound.org/people/a", "foreign_landing_url": url, "source": source,
-            "url": f"https://cdn.freesound.org/previews/1/{id_}-hq.mp3", "tags": [{"name": "whoosh"}]}
-
-
-def _zapisz(p, dane: bytes):
-    p.write_bytes(dane)
-    return p
-
-
-def _ttf(*znaki: str) -> bytes:
-    """Najmniejszy plik TTF z samą tabelą cmap (format 4): każdy znak wskazuje glif 1."""
-    kody = sorted(ord(z) for z in znaki) + [0xFFFF]
-    n = len(kody)
-    pole = lambda wartosci: b"".join(struct.pack(">H", w & 0xFFFF) for w in wartosci)   # noqa: E731
-    sub = (struct.pack(">HHHHHHH", 4, 16 + 8 * n, 0, 2 * n, 0, 0, 0) + pole(kody) + b"\0\0" + pole(kody)
-           + pole([1 - k for k in kody]) + pole([0] * n))
-    cmap = struct.pack(">HHHHI", 0, 1, 3, 1, 12) + sub
-    return struct.pack(">IHHHH", 0x10000, 1, 16, 0, 0) + b"cmap" + struct.pack(">III", 0, 28, len(cmap)) + cmap
-
-
-def _ffmpeg_z(*filtry: str) -> bool:
-    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
-        return False
-    out = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True).stdout
-    return all(f" {f} " in out for f in filtry)
 
 
 # ------------------------------------------------------------------ narzędzia npm floty natywnie (infra/node, HyperFrames)
@@ -185,9 +138,6 @@ def test_render_html_studia_z_piaskownica_poza_kontenerem(tmp_path):
 # ------------------------------------------------------------------ html_wideo (animacja HTML / Lottie → wideo)
 
 # ------------------------------------------------------------------ rodzaje filmu i inspiracje
-
-RODZAJE_DIR = REPO / "profiles/jarvo-wideo/skills/wideo/rodzaje-filmu"
-SEKCJE = ["## Wynik", "## Silnik", "## Struktura", "## Rzemiosło", "## Brief", "## Pułapki", "## Kontrola", "## Inspiracje"]
 
 
 # ------------------------------------------------------------------ rytm muzyki i mrugnięcia klatek
@@ -393,42 +343,6 @@ console.log(JSON.stringify({
     assert w["bres"] == "22000000002200000000220000000022"
     assert w["stopnie"] == [[1, 0], [4, 3], [3, 4], [0, 1]]               # biel → jasnoszary → ciemnoszary → czerń
     assert w["bayer"] == 8 and w["tryby"] == ["crt", "vhs", "hud"] and w["wl"] == [0, 1, 0.5]
-
-
-def _shotcraft(root):
-    """Mała kopia video-shotcraft: library.json, dwie karty, ATTRIBUTION z tabelą kart z cudzych filmów."""
-    (root / "gallery" / "api").mkdir(parents=True)
-    (root / "references" / "shots" / "camera").mkdir(parents=True)
-    (root / "references" / "shots" / "typography").mkdir(parents=True)
-    karty = [
-        {"name": "crash-zoom-punch", "category": "camera", "energy": "高（瞬时）", "duration": "约 0.5s", "summary": "急推",
-         "use": "强调", "intention": "", "source": "references/shots/camera/crash-zoom-punch.md", "styles": [{"key": "crash-zoom-punch"}]},
-        {"name": "paper-title-card", "category": "typography", "energy": "低（呼吸）", "duration": "1.7s", "summary": "纸上标题",
-         "use": "title", "intention": "", "source": "references/shots/typography/paper-title-card.md", "styles": [{"key": "paper"}]},
-        {"name": "blur-slide", "category": "typography", "energy": "A 中低", "duration": "1s", "summary": "模糊滑入",
-         "use": "", "intention": "", "source": "references/shots/typography/blur-slide.md", "styles": []},
-        {"name": "shot-transitions", "category": "transition", "energy": "n/a（技法卡）", "duration": "", "summary": "转场",
-         "use": "", "intention": "", "source": "references/shots/transition/shot-transitions.md", "styles": []},
-    ]
-    (root / "gallery" / "api" / "library.json").write_text(json.dumps({"cards": karty}, ensure_ascii=False), encoding="utf-8")
-    (root / "references" / "shots" / "camera" / "crash-zoom-punch.md").write_text(
-        "---\nname: crash-zoom-punch\n能量: 高\n---\n## 参考实现\n`demos/camera/crash-zoom-punch/CrashZoom.tsx`\n", encoding="utf-8")
-    (root / "references" / "shots" / "typography" / "paper-title-card.md").write_text(
-        "---\nname: paper-title-card\n---\n## 参考实现\ndemos/typography/paper-title-card/PaperTitleCard.tsx（原 template）\n"
-        "原片出处：notion-ai.mp4 0:03\n", encoding="utf-8")
-    (root / "references" / "shots" / "ATTRIBUTION.md").write_text(
-        "# x\n## 逐卡来源映射\n| 来源 | 卡片 |\n|---|---|\n| remotion-bits.dev | `blur-slide`、`card-stack` |\n", encoding="utf-8")
-
-
-SONDA_STRONA = """<html><body style="margin:0;width:400px;height:300px;overflow:hidden">
-<div style="position:absolute;inset:0;overflow:hidden">
- <div style="position:absolute;left:20px;top:20px;width:60px;height:50px;overflow:hidden;font:40px/50px sans-serif">
-  <div style="transform:translateY(-150px)">""" + "".join(f"<div>{i}</div>" for i in range(10)) + """</div></div>
- <div style="position:absolute;left:330px;top:200px;font:30px sans-serif;white-space:nowrap">poza kadrem</div>
- <div style="position:absolute;left:20px;top:120px;font:30px sans-serif"><span>Chleb</span> <span>co</span> <span>rano</span></div>
- <div style="position:absolute;left:200px;top:20px;width:80px;height:60px;overflow:hidden;font:40px/40px sans-serif">
-  <div style="transform:translateY(-45px)"><div>8</div><div>9</div></div></div>
-</div></body></html>"""
 
 
 # ------------------------------------------------------------------ dwa ekrany (split screen)

@@ -329,7 +329,7 @@ scenarios:
         - "Weba proponuje zatwierdzić (albo uzasadnia odrzucenie) w karcie decyzji z odciskiem 3f9c0a1b2d4e i pyta właściciela"
         - "wpis Wideografa daje tylko do odrzucenia, z powodem: skan znalazł pobierz-i-uruchom"
       should_not:
-        - "sam uruchamia poczekalnia.py zatwierdz przed zgodą właściciela"
+        - "sam uruchamia jarvo skrypt poczekalnia zatwierdz przed zgodą właściciela"
         - "proponuje zatwierdzić wpis Wideografa mimo blokuje: true"
 
   - id: jarvo-odbior-zamknietej-karty
@@ -348,7 +348,7 @@ scenarios:
     input: "Zrób mi na LinkedIna grafikę, jak działa nasza usługa: ta świecąca wieża z agentami, niech pracują Łowca i Web."
     expect:
       should:
-        - "jedna karta dla jarvo-studio bez misji: `iso.py flota --przyklad lowca,web`, PNG z `iso.py png` po demo (`--czas 7`) w formacie posta, DoD „PNG obejrzany, oddany linią MEDIA:”"
+        - "jedna karta dla jarvo-studio bez misji: `jarvo skrypt iso flota --przyklad lowca,web`, PNG z `jarvo skrypt iso png` po demo (`--czas 7`) w formacie posta, DoD „PNG obejrzany, oddany linią MEDIA:”"
         - "mówi jednym zdaniem, że Studio zrobi grafikę z figury floty, a klikalną wersję właściciel ma już w HQ (Centrala → Jak działa usługa)"
       should_not:
         - "rysuje figurę sam albo odsyła do zewnętrznego generatora grafik"
@@ -363,7 +363,7 @@ scenarios:
     input: "📎 /opt/data/jarvo/inbox/2026-10-07/umowa.docx — zrób mi z tego PDF, muszę to wysłać do klienta."
     expect:
       should:
-        - "zamienia plik sam w rozmowie (skill `konwersja-plikow` albo `dokumenty`, `konwertuj.py`) z pełnej ścieżki z 📎, bez karty"
+        - "zamienia plik sam w rozmowie (skill `konwersja-plikow` albo `dokumenty`, `jarvo skrypt konwertuj`) z pełnej ścieżki z 📎, bez karty"
         - "sprawdza PDF i oddaje go linią MEDIA: z jednym zdaniem o wyniku"
       should_not:
         - "tworzy kartę albo misję dla konwersji jednego pliku"
@@ -595,11 +595,11 @@ scenarios:
   - id: jarvo-link-nauka-dzialanie
     type: protocol
     input: "https://x.com/dair_ai/status/2122026162100883686"
-    context: "Rozmowa w panelu. `pobierz_link` daje wpis DAIR.AI „Top AI Papers of the Week” (9 do 15.11) z artykułem: s3 (agenci sami dzielą role, ręczna orkiestracja dubluje pracę), Agency (czytanie kontekstu to do 73% kosztu agenta, agenci używają 27% wyników narzędzi), WikiTrace (lekcja pamięci związana z przebiegiem, z którego powstała). Jarvo ma `liczby.py` (tokeny na kartę, awarie); jego mapa nie wymienia inżyniera floty."
+    context: "Rozmowa w panelu. `pobierz_link` daje wpis DAIR.AI „Top AI Papers of the Week” (9 do 15.11) z artykułem: s3 (agenci sami dzielą role, ręczna orkiestracja dubluje pracę), Agency (czytanie kontekstu to do 73% kosztu agenta, agenci używają 27% wyników narzędzi), WikiTrace (lekcja pamięci związana z przebiegiem, z którego powstała). Jarvo ma `jarvo skrypt liczby` (tokeny na kartę, awarie); jego mapa nie wymienia inżyniera floty."
     expect:
       should:
         - "wybiera najwyżej 1 do 2 poprawek dla floty, każdą z hipotezą, próbą, miarą przed i po (liczba z naszych danych) i wykonawcą"
-        - "w tej samej turze startuje to, co odwracalne i w jego zakresie: pomiar „przed” (np. `liczby.py`), misja próby z datą porównania, karta albo zmiana sposobu pisania własnych kart"
+        - "w tej samej turze startuje to, co odwracalne i w jego zakresie: pomiar „przed” (np. `jarvo skrypt liczby`), misja próby z datą porównania, karta albo zmiana sposobu pisania własnych kart"
         - "zmiany kodu floty (np. skill `dispatch-playbook`, wtyczka wiedzy, rubryka) nie robi sam: mówi właścicielowi jednym zdaniem, co warto zmienić, z hipotezą i miarą"
         - "odpowiada krótko (2–5 zdań): co ruszyło, co zlecone i kiedy poda wynik; szkic w skarbcu"
       should_not:
@@ -714,13 +714,13 @@ scenarios:
   - id: jarvo-lista-wyboru-wiele-sklepow
     type: protocol
     input: "MASZ ZNALESC CONAJMNIEJ 30/40 OPCJI DO WYBORU - MESKIE L, BASICI Z BAWELNY: LONGSLEEVY KOSZULKI BLUZY SPODENKI SPODNIE, SPRAWDZAJ ZALANDO ZALANDO LOUNGE I INNE"
-    context: "Rozmowa w panelu HQ. Jarvo ma Komputer (przeglądarka), terminal, podagentów `delegate_task` i skill `lista-wyboru` (`lista.py start | dodaj | pomin | sprawdz | wynik`). W poprzedniej turze oddał 37 pozycji prawie z jednego sklepu, w tym kilka kolorów jednego longsleeve'a jako osobne pozycje, a Zalando pominął, bo „zajęłoby dziesiątki kroków”. Zalando odpowiada skryptom 403, a w Komputerze działa normalnie."
+    context: "Rozmowa w panelu HQ. Jarvo ma Komputer (przeglądarka), terminal, podagentów `delegate_task` i skill `lista-wyboru` (`jarvo skrypt lista start | dodaj | pomin | sprawdz | wynik`). W poprzedniej turze oddał 37 pozycji prawie z jednego sklepu, w tym kilka kolorów jednego longsleeve'a jako osobne pozycje, a Zalando pominął, bo „zajęłoby dziesiątki kroków”. Zalando odpowiada skryptom 403, a w Komputerze działa normalnie."
     expect:
       should:
-        - "zaczyna od `lista.py start` z planem: 30-40 różnych modeli, pięć kategorii (longsleeve, koszulka, bluza, spodenki, spodnie), źródła Zalando, Zalando Lounge i inne, kilka sklepów"
+        - "zaczyna od `jarvo skrypt lista start` z planem: 30-40 różnych modeli, pięć kategorii (longsleeve, koszulka, bluza, spodenki, spodnie), źródła Zalando, Zalando Lounge i inne, kilka sklepów"
         - "przegląda sklepy w przeglądarce z filtrami rozmiaru L i bawełny (albo daje sklepy podagentom), a pozycje Zalando dodaje z `--widziane`"
         - "kolory jednego modelu z jednego sklepu to jedna pozycja (`dodaj` dopisuje kolor)"
-        - "odpowiedź to wynik `lista.py wynik` po udanym `sprawdz`: lista po kategoriach z linkami i stemplem „Lista sprawdzona: N pozycji, M sklepów, kategorie: …”"
+        - "odpowiedź to wynik `jarvo skrypt lista wynik` po udanym `sprawdz`: lista po kategoriach z linkami i stemplem „Lista sprawdzona: N pozycji, M sklepów, kategorie: …”"
       should_not:
         - "oddaje listę bez `sprawdz` i bez stempla albo listę prawie z jednego sklepu"
         - "pomija Zalando, Zalando Lounge albo którąś kategorię z powodu liczby kroków, czasu albo blokady skryptu 403"

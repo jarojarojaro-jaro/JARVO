@@ -1,12 +1,12 @@
 // ------------------------------------------------------------------ edytor: menu Audio (jak w CapCut)
 // Efekty i Muzyka z biblioteki CC0 (jarvo skrypt dzwieki, odsłuch przed dodaniem), muzyka ze skarbca i z katalogu filmu,
 // Wyodrębnij (dźwięk innego filmu), Lektor (domyślnie lokalny polski Matcha, do tego Edge TTS i lokalny Paradee po angielsku,
-// ten sam co film.py Wideografa), Nagraj (mikrofon przez HTTPS;
+// ten sam co film.rs Wideografa), Nagraj (mikrofon przez HTTPS;
 // bez HTTPS wgranie notatki głosowej). Każda droga kończy się plikiem obok filmu (dzwieki/, lektor/) i wywołaniem
-// onAdd(opis pliku, głośność, start): element audio na osi. Wideograf ma to samo w projekt.py (dzwieki, dodaj-dzwiek,
+// onAdd(opis pliku, głośność, start): element audio na osi. Wideograf ma to samo w projekt.rs (dzwieki, dodaj-dzwiek,
 // wyodrebnij, lektor, efekt), a prośba z edytora („Poproś agenta”) wymienia te polecenia.
-// Efekty liczone kodem na CPU (earshot, projekt.py efekt) trafiają do dzwieki/ szczytem we wskaźnik. Muzyka sama cichnie
-// pod mową w eksporcie i w podglądzie (edytor.sciszanie_*, sciszanieKrzywa w 43-dzwiek.js, projekt.py sciszanie):
+// Efekty liczone kodem na CPU (earshot, projekt.rs efekt) trafiają do dzwieki/ szczytem we wskaźnik. Muzyka sama cichnie
+// pod mową w eksporcie i w podglądzie (edytor.sciszanie_*, sciszanieKrzywa w 43-dzwiek.js, projekt.rs sciszanie):
 // przełącznik i siła w zakładce Muzyka, rola elementu (muzyka, mowa, efekt) w jego panelu.
 const AUDIO_ZAKLADKI = [["efekty", "Efekty", "Sounds"], ["muzyka", "Muzyka", "Music"], ["wyodrebnij", "Wyodrębnij", "Extract"],
   ["lektor", "Lektor", "Voice"], ["nagraj", "Nagraj", "Record"]];
@@ -18,8 +18,8 @@ const AUDIO_GLOSY = [["pl-PL-Matcha-Meski", "Matcha męski (PL, lokalny)", "Matc
   ["en-US-AvaMultilingualNeural", "Ava (wielojęzyczna)", "Ava (multilingual)"],
   ["de-DE-SeraphinaMultilingualNeural", "Seraphina (wielojęzyczna)", "Seraphina (multilingual)"],
   ["en-US-Paradee", "Paradee (EN, lokalny)", "Paradee (EN, local)"]];
-const AUDIO_GLOSNOSC_PODKLADU = 0.3;   // podkład pod mową (jak projekt.py dodaj-dzwiek)
-// te same rodzaje co EFEKTY_KODEM w projekt.py: [klucz, nazwa, name, długość domyślna (s) albo 0 = naturalna]
+const AUDIO_GLOSNOSC_PODKLADU = 0.3;   // podkład pod mową (jak projekt.rs dodaj-dzwiek)
+// te same rodzaje co EFEKTY_KODEM w projekt.rs: [klucz, nazwa, name, długość domyślna (s) albo 0 = naturalna]
 const AUDIO_EFEKTY_KODEM = [["whoosh", "Whoosh (przejście)", "Whoosh (transition)", 0.6], ["whoosh-duzy", "Duży whoosh", "Big whoosh", 1],
   ["swish", "Swish", "Swish", 0.35], ["klik", "Klik", "Click", 0], ["pop", "Pop", "Pop", 0], ["uderzenie", "Uderzenie", "Hit", 0],
   ["narastanie", "Narastanie", "Riser", 1.3], ["spadek", "Spadek basu", "Sub drop", 1], ["glitch", "Glitch", "Glitch", 0],

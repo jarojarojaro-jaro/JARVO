@@ -293,15 +293,6 @@ def edytor_panelu(metoda: str, sciezka: str) -> bool:
     )
 
 
-def cele_samotestu(port_panelu: int = 9119) -> list[tuple[str, int, str]]:
-    wynik = _most().zadanie("cele_samotestu", port_panelu=int(port_panelu))
-    return [(host, int(port), opis) for host, port, opis in wynik]
-
-
-def adresy_tego_komputera() -> set[str]:
-    return set(_most().zadanie("adresy_tego_komputera"))
-
-
 def zapytaj_przez_proxy(
     port_proxy: int,
     host: str,

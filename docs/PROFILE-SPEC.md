@@ -211,7 +211,7 @@ Mechanizmy techniczne:
 - **rubryka sędziego:** jak Jarvo ocenia wynik tego agenta (skill `sdlc-review` u Jarva: `references/rubric-<agent>.md` generowane z `quality/rubric.md` agenta),
 - **evals:** `evals/<agent>/*.yaml` (szablon: `shared/templates/eval.template.yaml`), czyli scenariusze
   „zlecenie → oczekiwane zachowanie → kryteria”, uruchamiane przez `jarvo skrypt run-evals` po zmianie
-  SOUL lub skilli; CI sprawdza tylko ich strukturę (`validate.py`). Każdy plik ma kanarek (znacznik-pułapka), ≥ 2 scenariusze
+  SOUL lub skilli; CI sprawdza tylko ich strukturę (`jarvo skrypt validate`). Każdy plik ma kanarek (znacznik-pułapka), ≥ 2 scenariusze
   w zbiorze odłożonym (pole `zbior` albo skrót id), a runner liczy powtórzenia, prowadzi historię i punkt odniesienia
   (pomiar pętli samodoskonalenia, [RSI.md](RSI.md) §4),
 - **ślady i koszty (planowane, faza 6):** Langfuse (wtyczka Hermesa) ma zbierać przebiegi, koszty i oceny sędziego;
@@ -337,7 +337,7 @@ tabelę „komu oddać” z pól `oddaj_gdy` wszędzie, gdzie skill ma `<!-- Jar
 brakuje usługi z `metadata.jarvo.wymaga` (i dopisuje je do SOUL jako niedostępne),
 tokeny `@@…@@` w `config.yaml`, `distribution.yaml` i skillach, wspólne zakazy w `approvals.deny`, `fallback_providers`,
 `DESCRIPTION.md` kategorii, skille z locka z licencjami oraz `cron/jobs.json` (u Wideografa także silnik edytora HQ
-`edytor.py`, `edytor_napisy.js`, `edytor_typografia.js` i kroje `kroje/` w `scripts/`).
+`edytor.rs`, `edytor_napisy.js`, `edytor_typografia.js` i kroje `kroje/` w `scripts/`).
 
 Właściciel w tekstach agentów (SOUL, ZASADY, MAPA, skille, szablony w `shared/templates/`) to token z formą przypadka:
 `@@WLASCICIEL@@` mianownik (kto?), `@@WLASCICIEL_D@@` dopełniacz i biernik (kogo?: „do”, „od”, „bez”, „dla”, „zgoda”,

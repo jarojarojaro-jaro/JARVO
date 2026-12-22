@@ -12,7 +12,7 @@ i do oceny, jak wynik wygląda.
 | Agent | Po co |
 |---|---|
 | `jarvo` | edytor HQ (zadania z planszami i kolorami marki), LibreOffice (tabele, eksport XLSX i PDF), GIMP; sam robi pracę na ekranie |
-| `jarvo-wideo` | Kdenlive i edytor HQ: podgląd i poprawki montażu, formaty, których `projekt.py` nie ma |
+| `jarvo-wideo` | Kdenlive i edytor HQ: podgląd i poprawki montażu, formaty, których `jarvo skrypt projekt` nie ma |
 | `jarvo-studio` | GIMP i Inkscape: miniatury, grafiki, poprawki obrazu, którego nie da się zrobić skryptem |
 
 Pozostali agenci pracują kodem, przeglądarką albo API (Sherlock, Web, Ads, Łowca, Twórca aplikacji); gdy
@@ -86,10 +86,10 @@ Silnik sprawdza je przed działaniem; odmowa nic nie robi.
 
 ## Instalacja
 
-- Build ([`jarvo skrypt build`](../scripts/build.py), tylko układ natywny na Linuksie) kopiuje `pulpit/plugin` do
+- Build ([`jarvo skrypt build`](build.rs), tylko układ natywny na Linuksie) kopiuje `pulpit/plugin` do
   `plugins/jarvo-pulpit` razem z `zasady.py`, włącza wtyczkę i dokłada toolset `pulpit` na
-  platformach rozmowy i zadań (bez cron) w profilach z `pulpit: true`; `validate.py` nie pozwala wpisać toolsetu
-  ręcznie. `install_fleet.py` dowiązuje wtyczkę w tych profilach.
+  platformach rozmowy i zadań (bez cron) w profilach z `pulpit: true`; `jarvo skrypt validate` nie pozwala wpisać toolsetu
+  ręcznie. `jarvo skrypt install_fleet` dowiązuje wtyczkę w tych profilach.
 - Wymagania pulpitu: Linux z X11 i rozszerzeniem XTEST, `/usr/bin/python3` z `python3-gi`, `gir1.2-atspi-2.0`,
   `gir1.2-wnck-3.0`, `gir1.2-gtk-3.0` i `python3-pil` (pakiety pulpitu Ubuntu z Xfce), FUSE 2 dla AppImage (bez
   niego AppImage rozpakowuje się przy starcie). Bez nich narzędzie mówi, czego brak.
@@ -98,7 +98,7 @@ Silnik sprawdza je przed działaniem; odmowa nic nie robi.
 ## Skille
 
 Wspólne skille ([`shared/skills`](../shared/skills), ładowane na żądanie): `pulpit` (pętla i zasady), `gimp`,
-`libreoffice`, `kdenlive` (z `scripts/melt.py`: melt z AppImage Kdenlive), `edytor-hq` (edytor filmów HQ
+`libreoffice`, `kdenlive` (z `melt.rs`: melt z AppImage Kdenlive), `edytor-hq` (edytor filmów HQ
 w przeglądarce na pulpicie).
 
 ## Porządek na `:0`

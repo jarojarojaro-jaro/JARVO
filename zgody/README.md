@@ -93,12 +93,12 @@ Testy: `tests/test_zgody.py` i `tests/test_zgody_klucze.py` (atrapa kontekstu wt
 narzędzia idzie do dostawcy modelu, więc agent klucze UŻYWA, ale ich nie CZYTA. Strażnik działa przed wszystkim innym,
 w każdym trybie i profilu, z człowiekiem, bez niego i pod YOLO, i zwraca `block` z radą jednym zdaniem: użyj klucza
 bez wypisywania (`set -a; . plik.env; set +a; program` w tym samym poleceniu albo narzędzie, które samo bierze swój
-klucz: ssh, git, gh, adb, `wgraj.py`), a właścicielowi podaj nazwę zmiennej, nie wartość; przy odczycie hurtowym
+klucz: ssh, git, gh, adb, `jarvo skrypt wgraj`), a właścicielowi podaj nazwę zmiennej, nie wartość; przy odczycie hurtowym
 rada to wykluczenie (`--exclude=.env`, `--exclude-dir`, `file_glob`, rg pomija pliki ukryte). Log:
 `jarvo-zgody: zablokowany odczyt klucza (narzędzie, program, rodzaj miejsca)`, bez argumentów.
 
 Jedna lista miejsc poufnych: `zgody/plugin/klucze.py` (`KATALOGI_DOMU`, `NAZWY`, `SEJF`); nazwy dla panelu kopiuje
-`_PLIK_POSWIADCZEN` w `hq/plugin/ochrona.py`, a `tests/test_zgody_klucze.py` sprawdza, że panel rozpoznaje każdy
+`_PLIK_POSWIADCZEN` w `ochrona.rs`, a `tests/test_zgody_klucze.py` sprawdza, że panel rozpoznaje każdy
 przykład poufny. Poufne: `~/.ssh` (poza `config`, `known_hosts*`, `*.pub`), `~/.config/gh`, `~/.secrets`, `~/deploy3`,
 `~/.vnc`, `~/.agy-konta`, `~/.local/share/keyrings`, `~/.gnupg`, sejf `<dane>/jarvo/konfig` (poza plikami ustawień
 `*.json`, `*.yaml`, `*.md` bez słowa klucza w nazwie), w każdym miejscu `.env`, `.env.*` (poza `.env.example` i innymi
@@ -220,7 +220,7 @@ Jarva: …”, a gdy potrzebne jest „tak” właściciela, pytanie (na karcie 
 Surowe nagrywanie ekranu (`ffmpeg`/`avconv` z `-f x11grab`, `gdigrab`, `avfoundation`, `kmsgrab`, `fbdev`, a także
 `ddagrab`, `ximagesrc`, `wf-recorder`, `recordmydesktop`, `byzanz-record`, `simplescreenrecorder`, `vokoscreen`, `kazam`)
 w terminalu, procesie w tle i `execute_code` to `block` w każdym trybie, z człowiekiem, bez niego i pod YOLO.
-Komunikat kieruje do `nagraj.py` ze skilla `praca-na-ekranie` (`start "<krok>"`, `stop`, `film`): krótkie odcinki
+Komunikat kieruje do `jarvo skrypt nagraj` ze skilla `praca-na-ekranie` (`start "<krok>"`, `stop`, `film`): krótkie odcinki
 udanych kroków, koniec nagrywania przy pierwszej odmowie Komputera albo bez ruchu na ekranie. Powód: 16.11 Jarvo
 nagrywał pulpit surowym `ffmpeg -f x11grab` przez ~20 min, w kółko tę samą nieudaną weryfikację, choć sam pracował już
 na telefonie. Blokada trafia do logu (`jarvo-zgody: zablokowane surowe nagrywanie ekranu (…)`).

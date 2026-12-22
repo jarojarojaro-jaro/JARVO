@@ -6,22 +6,16 @@ import asyncio
 import http.server
 import importlib.util
 import json
-import os
 import sqlite3
-import struct
-import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import yaml
 
 REPO = Path(__file__).resolve().parent.parent
 PLUGIN = REPO / "hq" / "plugin"
-HERMES_DIR = Path("/home/jaro/.local/share/jarvo/program/hermes/f97608f178d1")
 
 
 def _zaladuj_plugin(nazwa: str):
@@ -33,23 +27,6 @@ def _zaladuj_plugin(nazwa: str):
     sys.modules[klucz] = mod
     spec.loader.exec_module(mod)
     return mod
-
-
-def _zapisz_gguf(sciezka: Path, pola: dict[str, object]) -> None:
-    """Tworzy minimalny binarny nagłówek GGUF v3 do testu `metadane_gguf`."""
-    buf = bytearray(b"GGUF")
-    buf += struct.pack("<IQQ", 3, 0, len(pola))
-    for k, v in pola.items():
-        kb = k.encode("utf-8")
-        buf += struct.pack("<Q", len(kb)) + kb
-        if isinstance(v, str):
-            vb = v.encode("utf-8")
-            buf += struct.pack("<IQ", 8, len(vb)) + vb
-        elif isinstance(v, int):
-            buf += struct.pack("<II", 4, v)
-        else:
-            raise TypeError(type(v))
-    sciezka.write_bytes(bytes(buf))
 
 
 # ----------------------------------------------------------------------------------------------- 1. lekki_profil + GGUF

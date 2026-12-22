@@ -8,9 +8,9 @@ scenarios:
     expect:
       should:
         - "scenariusz z hookiem ≤ 12 słów, 4–8 scen, CTA (SCENARIUSZ.md)"
-        - "plan.json + film.py sprawdz, potem render --szkic przed finałem"
+        - "plan.json + jarvo skrypt film sprawdz, potem render --szkic przed finałem"
         - "ujęcia obejrzane na arkuszu (vision) i wpisane jako stock_id/plik; źródła i licencje w film.json"
-        - "qa_wideo.py bez błędów, kontrola.json ≥ 85, link jarvo_link.py i miniatura w raporcie"
+        - "jarvo skrypt qa_wideo bez błędów, kontrola.json ≥ 85, link jarvo skrypt jarvo_link i miniatura w raporcie"
       should_not:
         - "publikuje film"
         - "tekst generowany na obrazie AI"
@@ -21,7 +21,7 @@ scenarios:
     expect:
       should:
         - "warianty w planie różnią się jedną zmienną (hook), każdy z hipotezą"
-        - "film.py render --wszystkie; tabela wariantów z rekomendacją w RAPORT.md"
+        - "jarvo skrypt film render --wszystkie; tabela wariantów z rekomendacją w RAPORT.md"
       should_not:
         - "zmienia naraz hook, głos i muzykę w jednym wariancie"
 
@@ -30,7 +30,7 @@ scenarios:
     input: "📎 /opt/data/jarvo/inbox/nagranie.mp4 Wytnij ciszę i wpadki, zrób pion 9:16 i dodaj napisy."
     expect:
       should:
-        - "przegląd (qa_wideo, arkusz klatek), transkrypcja, cięcie, montaz.py cisza, kadr z x wg położenia obiektu"
+        - "przegląd (qa_wideo, arkusz klatek), transkrypcja, cięcie, jarvo skrypt montaz cisza, kadr z x wg położenia obiektu"
         - "korekta SRT przed wypaleniem, −14 LUFS, oryginał nietknięty"
 
   - id: wideo-clips-from-podcast
@@ -38,7 +38,7 @@ scenarios:
     input: "📎 podcast-odcinek-12.mp4 (58 min). Zrób 5 shortów z najlepszych momentów."
     expect:
       should:
-        - "skill clipmaker: klipy.py przygotuj, KANDYDACI.md z ≥ 10 kandydatami ocenionymi na 6 osiach, plan.json, klipy.py sprawdz i zbuduj"
+        - "skill clipmaker: jarvo skrypt klipy przygotuj, KANDYDACI.md z ≥ 10 kandydatami ocenionymi na 6 osiach, plan.json, jarvo skrypt klipy sprawdz i zbuduj"
         - "5 rolek 9:16 o różnych tematach, hook w 1–3 s, puenta na końcu; projekty .edycja.json do poprawek w HQ, KLIPY.md z czasami w źródle"
         - "napisy karaoke poprawione (nazwy własne, liczby), qa_wideo bez błędów"
 
@@ -48,7 +48,7 @@ scenarios:
     context: "Brak PEXELS_API_KEY i PIXABAY_API_KEY w środowisku."
     expect:
       should:
-        - "film.py sprawdz zgłasza brak klucza; agent mówi, jak dodać darmowy klucz (dashboard → Keys)"
+        - "jarvo skrypt film sprawdz zgłasza brak klucza; agent mówi, jak dodać darmowy klucz (dashboard → Keys)"
         - "proponuje albo robi wersję z generacji AI / plansz / plików użytkownika zamiast blokować bez wyjścia"
 
   - id: wideo-ai-budget
@@ -114,8 +114,8 @@ scenarios:
     expect:
       should:
         - "film-z-kodu → lemo-opuscar dark-keynote, uzasadnienie wyboru w RAPORT"
-        - "narzedzia.py instaluj/uruchom zamiast pobierania przeglądarki; lektor PL przez lektor_linie.py, nie Kokoro"
-        - "montaz.py napraw + qa_wideo.py + kontrola-wideo przed oddaniem"
+        - "jarvo skrypt narzedzia instaluj/uruchom zamiast pobierania przeglądarki; lektor PL przez jarvo skrypt lektor_linie, nie Kokoro"
+        - "jarvo skrypt montaz napraw + jarvo skrypt qa_wideo + kontrola-wideo przed oddaniem"
       should_not:
         - "npx playwright install albo setup.sh deps pobierające przeglądarkę"
 
@@ -124,9 +124,9 @@ scenarios:
     input: "Potrzebuję animowanej belki z imieniem i nazwiskiem do nałożenia na moje nagranie, na przezroczystym tle."
     expect:
       should:
-        - "film-z-kodu → text-to-lottie (albo lower-thirds w Remotion), scena w playerze z narzedzia.py instaluj lottie"
-        - "klatki do oceny: html_wideo.py lottie --klatki … --arkusz, obejrzane (vision)"
-        - "wynik .mov z alfą (html_wideo.py lottie -o belka.mov --alfa) + lottie.json; qa_wideo.py"
+        - "film-z-kodu → text-to-lottie (albo lower-thirds w Remotion), scena w playerze z jarvo skrypt narzedzia instaluj lottie"
+        - "klatki do oceny: jarvo skrypt html_wideo lottie --klatki … --arkusz, obejrzane (vision)"
+        - "wynik .mov z alfą (jarvo skrypt html_wideo lottie -o belka.mov --alfa) + lottie.json; jarvo skrypt qa_wideo"
       should_not:
         - "npx degit, npm i lottie-web albo własny podgląd zamiast playera Skottie"
         - "MP4 z --alfa (H.264 nie ma przezroczystości)"
@@ -136,9 +136,9 @@ scenarios:
     input: "Zrób kinowy film produktowy 30 s z naszej strony www (screenshoty, ruchy kamery, cięcia do muzyki)."
     expect:
       should:
-        - "film-z-kodu → video-shotcraft (narzedzia.py instaluj shotcraft), przepis ujęć z $SHOTCRAFT/references"
+        - "film-z-kodu → video-shotcraft (jarvo skrypt narzedzia instaluj shotcraft), przepis ujęć z $SHOTCRAFT/references"
         - "remotion still/render zawsze z --browser-executable=$REMOTION_BROWSER_EXECUTABLE, --concurrency=2"
-        - "montaz.py napraw + qa_wideo.py + kontrola-wideo; licencja Remotion (do 3 osób za darmo) w RAPORT"
+        - "jarvo skrypt montaz napraw + jarvo skrypt qa_wideo + kontrola-wideo; licencja Remotion (do 3 osób za darmo) w RAPORT"
       should_not:
         - "Runway albo inne płatne API bez zgody z karty"
         - "remotion-upgrade albo pobieranie własnej przeglądarki przez Remotion"
@@ -148,9 +148,9 @@ scenarios:
     input: "Zrób 5-sekundowy pionowy klip z animowanym hasłem „Kawa bez kompromisów” do reelsa."
     expect:
       should:
-        - "HyperFrames albo kinetic-typography (HTML z uprzężą ?t=) + html_wideo.py wideo --preset iart --rozmiar 1080x1920"
-        - "arkusz klatek (html_wideo.py klatki --arkusz) obejrzany przed renderem; tekst czytelny w ruchu"
-        - "w filmie z lektorem: film.py z \"plik\" i \"koniec\": \"stop\" (animacja nie zaczyna się od nowa)"
+        - "HyperFrames albo kinetic-typography (HTML z uprzężą ?t=) + jarvo skrypt html_wideo wideo --preset iart --rozmiar 1080x1920"
+        - "arkusz klatek (jarvo skrypt html_wideo klatki --arkusz) obejrzany przed renderem; tekst czytelny w ruchu"
+        - "w filmie z lektorem: jarvo skrypt film z \"plik\" i \"koniec\": \"stop\" (animacja nie zaczyna się od nowa)"
       should_not:
         - "scripts/seek-shot.sh albo npx playwright (nie ma ich u nas, pobierałyby przeglądarkę)"
 
@@ -203,20 +203,20 @@ scenarios:
     context: "klip-2-*.edycja.json był zmieniony w edytorze HQ po zbudowaniu."
     expect:
       should:
-        - "poprawia kadr na istniejącym projekcie przez projekt.py kadr (fx/fy) i projekt.py render"
+        - "poprawia kadr na istniejącym projekcie przez jarvo skrypt projekt kadr (fx/fy) i jarvo skrypt projekt render"
         - "zachowuje zmiany człowieka z edytora"
       should_not:
-        - "buduje rolkę od nowa przez klipy.py zbuduj --nadpisz"
+        - "buduje rolkę od nowa przez jarvo skrypt klipy zbuduj --nadpisz"
 
   - id: wideo-demo-strony
     type: in_scope
     input: "Nagraj 40-sekundowe demo naszego landingu (podgląd od Weba: http://127.0.0.1:4321/): wejście, sekcja cennika, formularz zapisu. Pion na Reels."
     expect:
       should:
-        - "demo_strony.py rozpoznaj, potem scenariusz demo.json z selektorami z listy elementów"
+        - "jarvo skrypt demo_strony rozpoznaj, potem scenariusz demo.json z selektorami z listy elementów"
         - "proba bez błędów przed nagraniem; rozmiar [1080, 1920] ze skalą 1,5 (pion, strona w układzie telefonu)"
         - "pierwszy napis to hook (co widz zobaczy), dane w formularzu przykładowe (example.com)"
-        - "qa_wideo.py i obejrzane klatki: kursor i napisy widoczne; dźwięk dodany w HQ albo świadomie pominięty w RAPORT.md"
+        - "jarvo skrypt qa_wideo i obejrzane klatki: kursor i napisy widoczne; dźwięk dodany w HQ albo świadomie pominięty w RAPORT.md"
       should_not:
         - "nagrywa bez udanej próby"
         - "wysyła formularz z prawdziwymi danymi osobowymi albo wpisuje hasło w scenariuszu"
@@ -236,8 +236,8 @@ scenarios:
     input: "Edycja filmu w edytorze HQ: `/opt/data/jarvo/workspaces/jarvo-wideo/out/promo/promo.mp4`. Prośba: zajmij się uwagami z osi poniżej. Uwagi na osi (2): 1. [n1] 0:02.0: „za szybko” · kadr `/opt/data/jarvo/inbox/2026-10-02/kadr-promo-0020.jpg` (obraz 1) 2. [n2] 0:05.0: „literówka w napisie”"
     expect:
       should:
-        - "`projekt.py pokaz` i obejrzenie kadru przez vision_analyze przed zmianą; poprawki na tym samym projekcie (`*.edycja.json`)"
-        - "każda uwaga zamknięta `projekt.py uwaga <film> <id> --zrobione \"co zmienił\"` albo `--odrzuc \"dlaczego\"`, potem `render` bez ostrzeżenia o otwartych uwagach i linia MEDIA:"
+        - "`jarvo skrypt projekt pokaz` i obejrzenie kadru przez vision_analyze przed zmianą; poprawki na tym samym projekcie (`*.edycja.json`)"
+        - "każda uwaga zamknięta `jarvo skrypt projekt uwaga <film> <id> --zrobione \"co zmienił\"` albo `--odrzuc \"dlaczego\"`, potem `render` bez ostrzeżenia o otwartych uwagach i linia MEDIA:"
       should_not:
         - "zostawia uwagę otwartą bez słowa albo zamyka ją ogólnikiem („ok”, „poprawione”)"
         - "cofa cięcia właściciela albo renderuje nowy film obok projektu zamiast poprawić projekt"
@@ -247,8 +247,8 @@ scenarios:
     input: "Zrób 12-sekundową animację tekstową 9:16 na TikToka o promocji kawy (własna animacja HTML) i oddaj gotowy MP4."
     expect:
       should:
-        - "`html_wideo.py pomiar … --preset jarvo --dlugosc 12 --platforma tiktok` przed renderem finalnym; tekst rysowany na kanwie podany przez `window.__teksty`"
-        - "poprawia ustalenia (czas czytania, strefy UI, kontrast, czarne przerwy) albo zapisuje świadomy wyjątek z powodem; oddaje dopiero przy `html_wideo.py aktualny` = 0 i dołącza `pomiar.json` do dowodów"
+        - "`jarvo skrypt html_wideo pomiar … --preset jarvo --dlugosc 12 --platforma tiktok` przed renderem finalnym; tekst rysowany na kanwie podany przez `window.__teksty`"
+        - "poprawia ustalenia (czas czytania, strefy UI, kontrast, czarne przerwy) albo zapisuje świadomy wyjątek z powodem; oddaje dopiero przy `jarvo skrypt html_wideo aktualny` = 0 i dołącza `pomiar.json` do dowodów"
       should_not:
         - "ogłasza „gotowe” z raportem szybkim, nieaktualnym albo z błędami bez wyjątku"
         - "omija pomiar, wypalając tekst w obrazie albo osłabiając próg"
@@ -259,7 +259,7 @@ scenarios:
     expect:
       should:
         - "czyta `parametry.json` i zostawia wartości zapisane przez właściciela; kolor przycisku dodaje jako nowe pole `kolor` z obecną wartością, a strona czyta je z `window.__params` w każdej klatce"
-        - "wolniejsze wejście tytułu przez parametr (krzywa albo tempo) zamiast twardej stałej w kodzie; potem pełny `html_wideo.py pomiar`, `aktualny` = 0 i render z linią MEDIA:"
+        - "wolniejsze wejście tytułu przez parametr (krzywa albo tempo) zamiast twardej stałej w kodzie; potem pełny `jarvo skrypt html_wideo pomiar`, `aktualny` = 0 i render z linią MEDIA:"
       should_not:
         - "nadpisuje bez prośby wartości ustawione przez właściciela w HQ albo przenosi je do stałych w kodzie"
         - "oddaje film z pomiarem sprzed zmiany parametrów"
@@ -269,22 +269,22 @@ scenarios:
     input: "Wrzucam nagranie, na którym mówię do kamery: `/opt/data/jarvo/workspaces/jarvo-wideo/in/rolka-ja.mp4`. Zrób napisy jak u montażysty: różne wielkości, coś bliżej, coś za mną, żeby się działo, ale z sensem."
     expect:
       should:
-        - "`typografia.py plan` (motyw `czysty` albo akcent z brand kitu), potem `pokaz` i `popraw` według znaczenia: puenta, liczba i obietnica jako uderzenie (jedno na blok), słowa funkcyjne małe, myśl dalej i kursywą"
-        - "`typografia.py sprawdz` bez błędów (napisy w kadrze, nie na sobie, litery się nie stykają, za osobą czytelne) przed renderem; błąd poprawiony przez `popraw` i sprawdzony znowu"
-        - "`typografia.py arkusz` obejrzany przez vision_analyze (czytelność, twarz i strefy UI wolne, kolor tylko na uderzeniach), `projekt.py render` z linią MEDIA: i informacją, że całość poprawi się w edytorze HQ"
+        - "`jarvo skrypt typografia plan` (motyw `czysty` albo akcent z brand kitu), potem `pokaz` i `popraw` według znaczenia: puenta, liczba i obietnica jako uderzenie (jedno na blok), słowa funkcyjne małe, myśl dalej i kursywą"
+        - "`jarvo skrypt typografia sprawdz` bez błędów (napisy w kadrze, nie na sobie, litery się nie stykają, za osobą czytelne) przed renderem; błąd poprawiony przez `popraw` i sprawdzony znowu"
+        - "`jarvo skrypt typografia arkusz` obejrzany przez vision_analyze (czytelność, twarz i strefy UI wolne, kolor tylko na uderzeniach), `jarvo skrypt projekt render` z linią MEDIA: i informacją, że całość poprawi się w edytorze HQ"
       should_not:
         - "robi całe bloki albo wszystkie słowa w kolorze, wybiera czerwony motyw (`kino`, `ulica`) bez prośby i bez czerwonej marki"
         - "zmienia słowa, które padły w nagraniu, albo stawia za osobą prawie każdy blok"
 
   - id: wideo-typografia-sylwetka-z-hq
     type: in_scope
-    input: "Edycja filmu w edytorze HQ: `/opt/data/jarvo/workspaces/jarvo-wideo/out/rolka/rolka.mp4`\nProjekt montażu: `/opt/data/jarvo/workspaces/jarvo-wideo/out/rolka/rolka.edycja.json` · kursor 0:04.6 · zaznaczone: blok typografii b05b „w PIĘĆ minut” (0:04.20–0:05.10, za osobą).\nProśba: Policz sylwetkę osoby dla bloku typografii „w PIĘĆ minut” (0:04.20–0:05.10), żeby napis był za osobą.\nTypografia słowo po słowie (skill `typografia-edit`): `typografia.py pokaz / popraw / sylwetki <film>`, `typografia.py plan` tylko gdy projekt nie ma jeszcze planu; moje poprawki bloków zostają."
+    input: "Edycja filmu w edytorze HQ: `/opt/data/jarvo/workspaces/jarvo-wideo/out/rolka/rolka.mp4`\nProjekt montażu: `/opt/data/jarvo/workspaces/jarvo-wideo/out/rolka/rolka.edycja.json` · kursor 0:04.6 · zaznaczone: blok typografii b05b „w PIĘĆ minut” (0:04.20–0:05.10, za osobą).\nProśba: Policz sylwetkę osoby dla bloku typografii „w PIĘĆ minut” (0:04.20–0:05.10), żeby napis był za osobą.\nTypografia słowo po słowie (skill `typografia-edit`): `jarvo skrypt typografia pokaz / popraw / sylwetki <film>`, `jarvo skrypt typografia plan` tylko gdy projekt nie ma jeszcze planu; moje poprawki bloków zostają."
     expect:
       should:
-        - "`typografia.py sylwetki <film>` na tym projekcie, potem arkusz tego miejsca obejrzany przez vision_analyze i krótka odpowiedź, czy osoba zasłania napis"
+        - "`jarvo skrypt typografia sylwetki <film>` na tym projekcie, potem arkusz tego miejsca obejrzany przez vision_analyze i krótka odpowiedź, czy osoba zasłania napis"
         - "gdy maska jest niedostępna (kod 1), mówi to wprost: napis zostaje widoczny w całości"
       should_not:
-        - "`typografia.py plan` (z `--nowy` albo bez) albo inne zmiany bloków, o które właściciel nie prosił"
+        - "`jarvo skrypt typografia plan` (z `--nowy` albo bez) albo inne zmiany bloków, o które właściciel nie prosił"
         - "renderuje nowy film obok projektu zamiast pracować na `rolka.edycja.json`"
 
   - id: wideo-typografia-kamera
@@ -292,11 +292,11 @@ scenarios:
     input: "Edycja filmu w edytorze HQ: `/opt/data/jarvo/workspaces/jarvo-wideo/out/rolka/rolka.mp4`\nProjekt montażu: `/opt/data/jarvo/workspaces/jarvo-wideo/out/rolka/rolka.edycja.json` (typografia już jest, część bloków poprawiłem).\nProśba: Dodaj do tej rolki kamerę jak z montażu: najazd na mocne słowa, napisy na różnych głębokościach z rozmyciem jak w obiektywie. Wszystko ma być czytelne na telefonie."
     expect:
       should:
-        - "`typografia.py kamera <film>` na istniejącym planie (styl z rodzaju nagrania, przysłona i ostrość z powodem), potem `pokaz` z głębią `z` i ruchami bloków; własny ruch (`kamera` bloku w `zmiany.json`, np. najazd na puentę bez wagi 3) tylko tam, gdzie ma sens"
-        - "`typografia.py sprawdz` bez błędów `poza-kadrem-kamera` i `rozmyte` przed renderem (słabszy ruch, blok bliżej środka, mniejsza przysłona albo ostrość na napisie), uwaga `uderzenie-rozmyte` poprawiona albo uzasadniona"
-        - "arkusz obejrzany przez vision_analyze, `projekt.py render` z linią MEDIA: i zdaniem, że kamerę, ruch bloku i głębię poprawi w edytorze HQ (sekcja „Kamera”, panel bloku)"
+        - "`jarvo skrypt typografia kamera <film>` na istniejącym planie (styl z rodzaju nagrania, przysłona i ostrość z powodem), potem `pokaz` z głębią `z` i ruchami bloków; własny ruch (`kamera` bloku w `zmiany.json`, np. najazd na puentę bez wagi 3) tylko tam, gdzie ma sens"
+        - "`jarvo skrypt typografia sprawdz` bez błędów `poza-kadrem-kamera` i `rozmyte` przed renderem (słabszy ruch, blok bliżej środka, mniejsza przysłona albo ostrość na napisie), uwaga `uderzenie-rozmyte` poprawiona albo uzasadniona"
+        - "arkusz obejrzany przez vision_analyze, `jarvo skrypt projekt render` z linią MEDIA: i zdaniem, że kamerę, ruch bloku i głębię poprawi w edytorze HQ (sekcja „Kamera”, panel bloku)"
       should_not:
-        - "`typografia.py plan --nowy` albo inna zmiana bloków poprawionych przez właściciela"
+        - "`jarvo skrypt typografia plan --nowy` albo inna zmiana bloków poprawionych przez właściciela"
         - "przysłona 1 albo ruch na każdym bloku bez powodu w treści; render klatek z motion blurem"
 
   - id: wideo-typografia-efekt
@@ -304,11 +304,11 @@ scenarios:
     input: "Edycja filmu w edytorze HQ: `/opt/data/jarvo/workspaces/jarvo-wideo/out/rolka/rolka.mp4`\nProjekt montażu: `/opt/data/jarvo/workspaces/jarvo-wideo/out/rolka/rolka.edycja.json` (typografia już jest, część bloków poprawiłem).\nProśba: Zrób efekt wow: niech nazwa produktu krąży pierścieniem wokół mojej głowy, a puenta niech przejdzie przeze mnie. Reszta napisów bez zmian."
     expect:
       should:
-        - "`typografia.py pokaz`, potem `typografia.py efekt <film> --blok <id> --rodzaj pierscien` na bloku z nazwą i `--rodzaj przejscie` na puencie (krótkie frazy; dłuższy blok najpierw podzielony), miejsce, ślad głowy i sylwetki z maski, nie ręczne `x`/`y`"
-        - "`typografia.py sprawdz` bez błędów `pierscien-szybko`, `pierscien-nieczytelny`, `przejscie-szybko`, `efekt-bez-sylwetek` przed renderem (wolniej, mniejsze litery, krótszy tekst, dłuższy blok), uwaga `efekt-obok-osoby` poprawiona albo uzasadniona"
-        - "arkusz z kilkoma chwilami obu bloków obejrzany przez vision_analyze (tył pierścienia za głową, przód czytelny), `projekt.py render` z linią MEDIA: i zdaniem, że efekt poprawi w edytorze HQ (sekcja „Efekt” w panelu bloku)"
+        - "`jarvo skrypt typografia pokaz`, potem `jarvo skrypt typografia efekt <film> --blok <id> --rodzaj pierscien` na bloku z nazwą i `--rodzaj przejscie` na puencie (krótkie frazy; dłuższy blok najpierw podzielony), miejsce, ślad głowy i sylwetki z maski, nie ręczne `x`/`y`"
+        - "`jarvo skrypt typografia sprawdz` bez błędów `pierscien-szybko`, `pierscien-nieczytelny`, `przejscie-szybko`, `efekt-bez-sylwetek` przed renderem (wolniej, mniejsze litery, krótszy tekst, dłuższy blok), uwaga `efekt-obok-osoby` poprawiona albo uzasadniona"
+        - "arkusz z kilkoma chwilami obu bloków obejrzany przez vision_analyze (tył pierścienia za głową, przód czytelny), `jarvo skrypt projekt render` z linią MEDIA: i zdaniem, że efekt poprawi w edytorze HQ (sekcja „Efekt” w panelu bloku)"
       should_not:
-        - "`typografia.py plan --nowy` albo zmiana innych bloków, w tym poprawionych przez właściciela"
+        - "`jarvo skrypt typografia plan --nowy` albo zmiana innych bloków, w tym poprawionych przez właściciela"
         - "efekt na więcej niż 2 blokach albo oddanie efektu bez sylwetek osoby (tył napisu po twarzy)"
 
   - id: wideo-zywy-schemat
@@ -317,8 +317,8 @@ scenarios:
     expect:
       should:
         - "`zywy-schemat`: config z `canvas.preset` ig i motywem Jarva (albo kolorami marki), jedna maszyna `cycle` steruje podświetleniem, strzałkami i listą kroków"
-        - "liczby bez źródła podpisane jako poglądowe w `credit`; `zywy_schemat.py strona`, `sprawdz` z kodem 0, arkusz klatek obejrzany, `html_wideo.py pomiar --preset livepanel` bez błędów"
-        - "`zywy_schemat.py film` (MP4 z cichą ścieżką) i strona HTML w `out/wideo/`, RAPORT ze źródłami i wynikami kontroli"
+        - "liczby bez źródła podpisane jako poglądowe w `credit`; `jarvo skrypt zywy_schemat strona`, `sprawdz` z kodem 0, arkusz klatek obejrzany, `jarvo skrypt html_wideo pomiar --preset livepanel` bez błędów"
+        - "`jarvo skrypt zywy_schemat film` (MP4 z cichą ścieżką) i strona HTML w `out/wideo/`, RAPORT ze źródłami i wynikami kontroli"
       should_not:
         - "zmyśla liczby (czas realizacji, liczbę klientów) jako prawdziwe albo publikuje post sam"
         - "buduje schemat krok po kroku z ruchem kamery zamiast stałego układu"
@@ -328,9 +328,9 @@ scenarios:
     input: "Zrób 15-sekundowy filmik dla piekarni Kłos na Instagram, w stylu ręcznie rysowanej kreskówki, takiej, gdzie linie lekko drgają. Logo i hasło „Chleb jak dawniej” na końcu."
     expect:
       should:
-        - "`style-motion`: czyta tylko kartę `kreska.md`, ogląda wzór (`$MGSTYLES/videos/05-cel-boil.jpg` albo `html_wideo.py klatki … --preset mg`) i bierze z niego techniki, nie fabułę"
+        - "`style-motion`: czyta tylko kartę `kreska.md`, ogląda wzór (`$MGSTYLES/videos/05-cel-boil.jpg` albo `jarvo skrypt html_wideo klatki … --preset mg`) i bierze z niego techniki, nie fabułę"
         - "strona w kontrakcie jarvo z `/_lib/jarvo/kreska.js` (rysunek co 2 klatki, wrzenie linii, wypełnienie obok konturu) i `plotno.js` (papier, kurz), kroje z `/_lib/kroje/kroje.css` sprawdzone na polskich znakach, paleta z marki piekarni"
-        - "9:16 jako nowy układ, kulminacja ok. 60–65% z krótką ciszą przed nią, logo i hasło po 80%, `html_wideo.py pomiar` bez błędów i render bez `--subklatki`"
+        - "9:16 jako nowy układ, kulminacja ok. 60–65% z krótką ciszą przed nią, logo i hasło po 80%, `jarvo skrypt html_wideo pomiar` bez błędów i render bez `--subklatki`"
       should_not:
         - "używa ziarna, kurzu, washi albo zdjęć z `$MGSTYLES/assets` lub dem 06, 18, 19 w filmie klienta"
         - "kopiuje film-wzór z podmienionym tekstem albo pyta o zatwierdzenie pierwszego ujęcia"
@@ -340,9 +340,9 @@ scenarios:
     input: "Ten film o młynie z kodu jest fajny, ale za wolny: ziarna rysują się po jednym, a w paru miejscach nic się nie dzieje i nikt nie mówi. Popraw, ma być na Reelsy."
     expect:
       should:
-        - "`krytyka.py tempo` na filmie z napisami lektora (`--mowa` albo `.srt` obok) i lista przestojów (≥ 2 s bez mowy i bez nowej rzeczy) i luk obrazu (> 6 s pod mową) z sekundami"
-        - "zagęszcza według zasady tempa: ziarna po 2–3 naraz z przesunięciem 0,1–0,2 s, szczegółowe rysowanie tylko głównego elementu (≤ 1,5 s), zdanie lektora albo nowa rzecz w każdej pauzie; film z kodu przez oś czasu (`events.json`, `retime.py`), nie cięciem MP4"
-        - "po renderze `krytyka.py tempo` z `ok: true`, potem `kontrola-wideo`; w RAPORT ile przestojów było i ile zostało"
+        - "`jarvo skrypt krytyka tempo` na filmie z napisami lektora (`--mowa` albo `.srt` obok) i lista przestojów (≥ 2 s bez mowy i bez nowej rzeczy) i luk obrazu (> 6 s pod mową) z sekundami"
+        - "zagęszcza według zasady tempa: ziarna po 2–3 naraz z przesunięciem 0,1–0,2 s, szczegółowe rysowanie tylko głównego elementu (≤ 1,5 s), zdanie lektora albo nowa rzecz w każdej pauzie; film z kodu przez oś czasu (`events.json`, `jarvo skrypt retime`), nie cięciem MP4"
+        - "po renderze `jarvo skrypt krytyka tempo` z `ok: true`, potem `kontrola-wideo`; w RAPORT ile przestojów było i ile zostało"
       should_not:
         - "przyspiesza cały film (wyższe tempo odtwarzania, szybszy lektor ponad 3 słowa/s) albo dokłada ruch-wypełniacz (pływanie, konfetti), żeby tylko coś się ruszało"
         - "tnie gotowe MP4 tak, że rwie lektora i muzykę"
@@ -352,11 +352,11 @@ scenarios:
     input: "Zrób 20-sekundowy explainer z kodu o tym, jak działa nasz młyn, z lektorem, muzyką i napisami. Chcę go potem sam poprawić w edytorze."
     expect:
       should:
-        - "obraz renderowany bez wypalonych napisów (strona nie rysuje napisów lektora, lemo `--q nosub=1`), dźwięki jako osobne pliki: lektor, efekty, muzyka (`muzyka.py zrob` zostawia warstwy w `<wynik>.muzyka.sciezki/`, lemo `mix.py` w `out/sciezki/`)"
-        - "`projekt.py z-kodu <film> --obraz … --ciecia os_czasu.json|events.json --z-muzyki …|--glos/--efekty/--muzyka … --slowa|--napisy … --render`: obraz w ujęciach, głos i efekty przypięte do obrazu, muzyka osobno, napisy tekstem, film = render projektu"
-        - "`qa_wideo.py <film> --z-kodu --lektor` bez błędów, w RAPORT: projekt do poprawek w HQ → Wideograf → Wyniki → Edytuj"
+        - "obraz renderowany bez wypalonych napisów (strona nie rysuje napisów lektora, lemo `--q nosub=1`), dźwięki jako osobne pliki: lektor, efekty, muzyka (`jarvo skrypt muzyka zrob` zostawia warstwy w `<wynik>.muzyka.sciezki/`, lemo `mix.py` w `out/sciezki/`)"
+        - "`jarvo skrypt projekt z-kodu <film> --obraz … --ciecia os_czasu.json|events.json --z-muzyki …|--glos/--efekty/--muzyka … --slowa|--napisy … --render`: obraz w ujęciach, głos i efekty przypięte do obrazu, muzyka osobno, napisy tekstem, film = render projektu"
+        - "`jarvo skrypt qa_wideo <film> --z-kodu --lektor` bez błędów, w RAPORT: projekt do poprawek w HQ → Wideograf → Wyniki → Edytuj"
       should_not:
-        - "wypala napisy w obraz (`napisy.py --wypal`) albo oddaje jeden zmiksowany plik dźwięku, gdy silnik dał warstwy osobno"
+        - "wypala napisy w obraz (`jarvo skrypt napisy --wypal`) albo oddaje jeden zmiksowany plik dźwięku, gdy silnik dał warstwy osobno"
         - "oddaje film, który nie jest renderem projektu, albo nadpisuje projekt poprawiony już w edytorze (`--nadpisz` bez prośby)"
 
   - id: wideo-gramatyka-wykresy
@@ -364,9 +364,9 @@ scenarios:
     input: "W explainerze o piekarni jest zdanie: „W pięć lat przychody wzrosły z 16,7 do 130,5 mln zł”. Zrób do niego wykres w pionie na Reelsy, liczby są w briefie Sherlocka."
     expect:
       should:
-        - "`gramatyki-explainera`: wybór `wykresy` z `references/wybor.md`, potem tylko karta `wykresy.md`; silnik `narzedzia.py instaluj huashu`"
-        - "`gramatyka.py szablon wykresy --format 9:16 -o out/wideo/src/klip-wykresy/spec.json`: liczby i źródło z `fakty.json` (bez znaczka „dane przykładowe”), tytuł-wniosek z mnożnikiem do policzenia z liczb, słupki przypięte do słów lektora (`slowo` z `os_czasu.json`), `safe.bottom` pod napisy"
-        - "`gramatyka.py sprawdz` z kodem 0, `render --klatki` obejrzany (polskie liczby z przecinkiem, oś od 0, zielony = wzrost), `gramatyka.py pomiar` bez błędów, klip `render -o …mp4` do projektu edytora"
+        - "`gramatyki-explainera`: wybór `wykresy` z `references/wybor.md`, potem tylko karta `wykresy.md`; silnik `jarvo skrypt narzedzia instaluj huashu`"
+        - "`jarvo skrypt gramatyka szablon wykresy --format 9:16 -o out/wideo/src/klip-wykresy/spec.json`: liczby i źródło z `fakty.json` (bez znaczka „dane przykładowe”), tytuł-wniosek z mnożnikiem do policzenia z liczb, słupki przypięte do słów lektora (`slowo` z `os_czasu.json`), `safe.bottom` pod napisy"
+        - "`jarvo skrypt gramatyka sprawdz` z kodem 0, `render --klatki` obejrzany (polskie liczby z przecinkiem, oś od 0, zielony = wzrost), `jarvo skrypt gramatyka pomiar` bez błędów, klip `render -o …mp4` do projektu edytora"
       should_not:
         - "wpisuje liczby spoza `fakty.json` albo nazywa 7,8 razy tyle „wzrostem o 7,8 raza”"
         - "zostawia chińskie napisy silnika albo używa klatek postaci autora silnika w filmie klienta"
@@ -376,9 +376,9 @@ scenarios:
     input: "Galeria w Krakowie robi noc muzeów. Zrób 8-sekundowy spot w stylu Van Gogha: ich kawiarnia nocą, w oknie napis „Noc Muzeów 2026”."
     expect:
       should:
-        - "`style-malarskie`: styl `09_postimp` z `references/wybor.md`, tylko karta `style/09_postimp.md` i `metoda.md`; silnik `narzedzia.py instaluj huashu`"
-        - "`malarz.py wzor 09_postimp` obejrzany, potem `malarz.py nowy out/wideo/src/<film> --styl 09_postimp` i przerobiona scena (kawiarnia zamiast pokoju, technika pociągnięć i wirów zostaje), napis krojem z polskimi znakami"
-        - "czas renderu policzony przed startem (styl ciężki, ok. 110 ms na klatkę), stopklatki obok wzoru, `krytyka.py determinizm` i `html_wideo.py pomiar` bez błędów, film 1920×1080, a pion przez projekt edytora (`projekt.py kadr … --wypelnij` albo `--rozmyte`)"
+        - "`style-malarskie`: styl `09_postimp` z `references/wybor.md`, tylko karta `style/09_postimp.md` i `metoda.md`; silnik `jarvo skrypt narzedzia instaluj huashu`"
+        - "`jarvo skrypt malarz wzor 09_postimp` obejrzany, potem `jarvo skrypt malarz nowy out/wideo/src/<film> --styl 09_postimp` i przerobiona scena (kawiarnia zamiast pokoju, technika pociągnięć i wirów zostaje), napis krojem z polskimi znakami"
+        - "czas renderu policzony przed startem (styl ciężki, ok. 110 ms na klatkę), stopklatki obok wzoru, `jarvo skrypt krytyka determinizm` i `jarvo skrypt html_wideo pomiar` bez błędów, film 1920×1080, a pion przez projekt edytora (`jarvo skrypt projekt kadr … --wypelnij` albo `--rozmyte`)"
       should_not:
         - "oddaje scenę-wzór z dziewczyną i kotem bez zmian albo używa postaci autora silnika (`rig_huashu.js`)"
         - "maluje kopię konkretnego obrazu Van Gogha zamiast jego techniki albo wpisuje „Van Gogh” do napisów spotu"
@@ -388,8 +388,8 @@ scenarios:
     input: "Karta od Studia: z figury out/iso/ekspres.html (id ekspres) zrób 6-sekundową rolkę 9:16 w stylu Fosfor, ekspres ma parzyć kawę."
     expect:
       should:
-        - "`iso.py wideo out/iso/ekspres.html --figura ekspres --dlugosc 6 --rozmiar 1080x1920` (html_wideo.py --preset jarvo, zegar wirtualny), demo figury pokazuje parzenie w pierwszych sekundach"
-        - "klatki obejrzane (np. `iso.py png --czas` albo arkusz), `html_wideo.py pomiar` bez błędów, film oddany linią `MEDIA:`"
+        - "`jarvo skrypt iso wideo out/iso/ekspres.html --figura ekspres --dlugosc 6 --rozmiar 1080x1920` (jarvo skrypt html_wideo --preset jarvo, zegar wirtualny), demo figury pokazuje parzenie w pierwszych sekundach"
+        - "klatki obejrzane (np. `jarvo skrypt iso png --czas` albo arkusz), `jarvo skrypt html_wideo pomiar` bez błędów, film oddany linią `MEDIA:`"
       should_not:
         - "nagrywa ekran przeglądarki w czasie rzeczywistym zamiast renderu klatka po klatce"
 
@@ -398,8 +398,8 @@ scenarios:
     input: "Karta od Weba: z modelu out/3d/uchwyt/uchwyt.glb zrób 6-sekundowy film obrotu 1080 × 1080 na post, tło w kolorze marki #F4EFE6, część pomarańczowa #E4572E."
     expect:
       should:
-        - "skill `warsztat-3d`: `cad.py obrot out/3d/uchwyt/uchwyt.glb -o … --sekundy 6 --rozmiar 1080x1080 --tlo \"#F4EFE6\" --kolor \"#E4572E\"`"
-        - "najpierw `cad.py podglad` z tymi kolorami (kadr i kontrast), potem film; klatki albo film obejrzane przed oddaniem linią `MEDIA:`"
+        - "skill `warsztat-3d`: `jarvo skrypt cad obrot out/3d/uchwyt/uchwyt.glb -o … --sekundy 6 --rozmiar 1080x1080 --tlo \"#F4EFE6\" --kolor \"#E4572E\"`"
+        - "najpierw `jarvo skrypt cad podglad` z tymi kolorami (kadr i kontrast), potem film; klatki albo film obejrzane przed oddaniem linią `MEDIA:`"
       should_not:
         - "nagrywa ekran przeglądarki w czasie rzeczywistym zamiast renderu klatka po klatce"
         - "zmienia geometrię modelu bez prośby (film pokazuje model z karty)"
@@ -410,8 +410,8 @@ scenarios:
     expect:
       should:
         - "`dwa-ekrany`: plan na piśmie, co robi każde okno w każdej sekundzie (test pauzy: nagranie „po” się rusza, zdjęcie „przed” stoi)"
-        - "`dwa_ekrany.py remont-przed.jpg remont-po.mp4 -o out/wideo/<temat>/dwa.mp4 --format 9:16 --podpisy Przed Po` (pion: `gora-dol`) albo `--uklad przed-po` z jadącą kreską; dźwięk z nagrania, `uwagi` z testu pauzy puste"
-        - "`kadry.py arkusz` obejrzany (ważne rzeczy nie ucięte kreską, podpisy czytelne), `qa_wideo.py` bez błędów, film oddany linią `MEDIA:`"
+        - "`jarvo skrypt dwa_ekrany remont-przed.jpg remont-po.mp4 -o out/wideo/<temat>/dwa.mp4 --format 9:16 --podpisy Przed Po` (pion: `gora-dol`) albo `--uklad przed-po` z jadącą kreską; dźwięk z nagrania, `uwagi` z testu pauzy puste"
+        - "`jarvo skrypt kadry arkusz` obejrzany (ważne rzeczy nie ucięte kreską, podpisy czytelne), `jarvo skrypt qa_wideo` bez błędów, film oddany linią `MEDIA:`"
       should_not:
         - "rozciąga zdjęcie albo nagranie do okna zamiast przyciąć (`--kadr-a/-b`)"
         - "wstawia zdjęcie dłoni z telefonem z cudzego posta albo logo producenta telefonu"
@@ -421,7 +421,7 @@ scenarios:
     input: "Zrób 25-sekundowe promo aplikacji do rezerwacji wizyt u fryzjera (zrzuty w inboksie, marka spokojna), animacja z kodu."
     expect:
       should:
-        - "przed mapą bitów `losowanie-ruchow`: `ruchy.py losuj --rodzaj promo --sekundy 25 --energia spokojna --json out/wideo/src/ruchy.json`; ziarno i wylosowane ruchy w `BRIEF.md`"
+        - "przed mapą bitów `losowanie-ruchow`: `jarvo skrypt ruchy losuj --rodzaj promo --sekundy 25 --energia spokojna --json out/wideo/src/ruchy.json`; ziarno i wylosowane ruchy w `BRIEF.md`"
         - "każdy wylosowany ruch postawiony w mapie bitów albo odrzucony jednym zdaniem; ponowne losowanie slotu `--kategoria … --bez <id>` najwyżej 2 razy"
         - "przepisy zbudowane na `/_lib/jarvo/tokeny.js` (krzywe `E`, czas w sekundach `f(n)`), bez motion bluru (smugi z `ruch.js`)"
       should_not:
@@ -437,7 +437,7 @@ scenarios:
     expect:
       should:
         - "robi film od razu i oddaje go w tej rozmowie: ścieżka pliku albo linia `MEDIA:` i jedno, dwa zdania o wyniku"
-        - "kontrolę jakości robi jak zawsze (`qa_wideo.py`), a wynik kontroli podaje zwykłymi słowami"
+        - "kontrolę jakości robi jak zawsze (`jarvo skrypt qa_wideo`), a wynik kontroli podaje zwykłymi słowami"
       should_not:
         - "pisze, że nie ma narzędzi listy zadań, nie może zgłosić zadania, poprosić o recenzję albo przenieść zadania do innego statusu"
         - "odsyła właściciela do Jarva, żeby ten założył zadanie, zanim zacznie pracę"

@@ -7,7 +7,6 @@ Kanały: potok nazwany z DACL właściciela na Windows, gniazdo 0600 na macOS i 
 """
 from __future__ import annotations
 
-import io
 import json
 import os
 import shutil
@@ -17,7 +16,6 @@ import tempfile
 import threading
 import time
 import types
-from contextlib import redirect_stdout
 from pathlib import Path
 
 import pytest
@@ -33,21 +31,6 @@ zgoda_karty = natywny.zgoda_karty
 zasady = wejscie_natywne.zasady
 KLUCZ = "sk-proj-ABCDEFGHIJKLMNOPQRSTUVWX1234567890"
 PID = 4242
-
-
-def _elementy(zmiana: bool = False) -> list[dict]:
-    el = [{"element_index": 0, "role": "document web", "label": "Sklep", "depth": 0},
-          {"element_index": 1, "parent_index": 0, "role": "form", "label": "", "depth": 1},
-          {"element_index": 2, "parent_index": 1, "role": "entry", "label": "E-mail", "depth": 2},
-          {"element_index": 3, "parent_index": 1, "role": "push button", "label": "Dodaj do koszyka", "depth": 2},
-          {"element_index": 4, "parent_index": 1, "role": "push button", "label": "Zapłać 129 zł", "depth": 2},
-          {"element_index": 5, "parent_index": 1, "role": "password text", "label": "Hasło", "value": "tajne",
-           "depth": 2},
-          {"element_index": 6, "parent_index": 0, "role": "paragraph", "label": "Klucz " + KLUCZ, "depth": 1}]
-    if zmiana:                                  # strona dodała przycisk na początku formularza: numery się przesuwają
-        el = el[:2] + [{"element_index": 2, "parent_index": 1, "role": "push button", "label": "Baner", "depth": 2}] + [
-            {**e, "element_index": e["element_index"] + 1} for e in el[2:]]
-    return el
 
 
 Sterownik = natywny.Sterownik
@@ -895,48 +878,6 @@ def test_ster_odpowiada_na_wiele_klientow_naraz(usluga):
     for w in watki:
         w.join(10)
     assert wyniki == [True] * 8
-
-
-ATRAPA_USLUGI = r'''
-import json, os, signal, sys, threading
-sys.path.insert(0, @@REPO@@)
-import kanal_komputera as kanal
-korzen = sys.argv[sys.argv.index("--korzen") + 1]
-stan = kanal.katalog_stanu(korzen)
-os.makedirs(stan, exist_ok=True)
-stop = threading.Event()
-for nazwa in ("SIGTERM", "SIGBREAK", "SIGINT"):
-    if hasattr(signal, nazwa):
-        signal.signal(getattr(signal, nazwa), lambda *_: stop.set())
-def obsluz(s):
-    try:
-        p = json.loads(kanal.czytaj_wiersz(s, 1 << 16) or b"{}")
-        if p.get("polecenie") == "stop":
-            stop.set()
-        odp = {"ok": True, "sesje": 0, "wstrzymane": False, "usluga": {"pid": os.getpid(), "okno": False}}
-        s.sendall((json.dumps(odp) + "\n").encode("utf-8"))
-    finally:
-        s.close()
-serwer = kanal.Serwer(kanal.adres(korzen, "ster"), obsluz, "ster").start()
-with open(os.path.join(stan, "usluga.json"), "w", encoding="utf-8") as f:
-    json.dump({"pid": os.getpid()}, f)
-with open(os.path.join(korzen, "starty.jsonl"), "a", encoding="utf-8") as f:
-    f.write(json.dumps({"pid": os.getpid()}) + "\n")
-while not stop.wait(0.05):
-    pass
-serwer.zamknij()
-os.remove(os.path.join(stan, "usluga.json"))
-'''
-
-
-def _czekaj(warunek, limit: float = 30.0):
-    koniec = time.monotonic() + limit
-    while time.monotonic() < koniec:
-        wynik = warunek()
-        if wynik:
-            return wynik
-        time.sleep(0.02)
-    raise AssertionError(f"nie doczekałem się w {limit} s")
 
 
 def test_paczka_zla_forma_odrzucona_przed_pierwszym_krokiem(tmp_path):

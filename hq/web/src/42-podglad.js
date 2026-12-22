@@ -1,5 +1,5 @@
 // Okno podglądu na żywo (pakiet na żądanie „podglad”, docs/HQ.md „Podgląd na żywo”): jeden WebSocket
-// /podglad/ws (hq/plugin/podglad_zywo.py) z tokenem sesji panelu, obraz telefonu w H.264 dekodowany przez WebCodecs
+// /podglad/ws (podglad_zywo.rs) z tokenem sesji panelu, obraz telefonu w H.264 dekodowany przez WebCodecs
 // (VideoDecoder z optimizeForLatency, rysowanie na canvas zaraz po dekodzie), JPEG Komputera, pulpitu i zrzutów
 // telefonu przez createImageBitmap. Na komputerze (≥ 900 px) panel po prawej stronie rozmowy z dziennikiem działań
 // agenta pod obrazem, na telefonie pływający podgląd w rogu (przeciąganie palcem, stuknięcie = pełny ekran, zrzucenie

@@ -3,7 +3,7 @@
 Flota sama poprawia swoje skille i prompty, a Jarvo zostaje tym samym Jarvem, tylko lepszym. Nie uczymy wag modelu
 (nie mamy GPU ani własnego modelu; flota działa na modelach z API). Doskonalimy to, co jest nasze: skille, SOUL,
 wzorce delegowania i skrypty. Każda zmiana przechodzi pomiar, bramki i Twoją zgodę, a potem zwykłą drogę:
-commit w repo, `validate.py`, testy, `deploy.sh`. Cofnięcie zmiany to `git revert`.
+commit w repo, `jarvo skrypt validate`, testy, `deploy.sh`. Cofnięcie zmiany to `git revert`.
 
 Decyzja właściciela 2026-10-13: robimy R0, R1 i R2. R3 dopiero, gdy R2 sprawdzi się na specjalistach.
 
@@ -82,11 +82,11 @@ wybór sędziego), `jarvo skrypt evals-wyniki` (trend, punkt odniesienia, porów
 (przebieg na stagingu), `fleet.yaml` → `evals.judges`.
 
 **Zbiory.** Scenariusz jest w zbiorze roboczym albo odłożonym: pole `zbior` w `evals/<agent>/scenarios.yaml`,
-a bez niego stały skrót id (co czwarty do odłożonego). `validate.py` wymaga co najmniej 2 odłożonych na agenta.
+a bez niego stały skrót id (co czwarty do odłożonego). `jarvo skrypt validate` wymaga co najmniej 2 odłożonych na agenta.
 Scenariusza odłożonego nie przenosimy do roboczych: model proponujący zobaczyłby wtedy bramkę.
 
-**Kanarki.** Każdy plik evals ma pole `kanarek: "JARVO-KANAREK-<12 hex>"` (unikalne, pilnuje `validate.py`; nowy agent
-dostaje je z `new-agent.py`). Znacznik pojawia się tylko w `evals/`: skarbiec, dokumenty i profile go nie mają
+**Kanarki.** Każdy plik evals ma pole `kanarek: "JARVO-KANAREK-<12 hex>"` (unikalne, pilnuje `jarvo skrypt validate`; nowy agent
+dostaje je z `jarvo skrypt new-agent`). Znacznik pojawia się tylko w `evals/`: skarbiec, dokumenty i profile go nie mają
 (test). Znacznik w odpowiedzi albo w wywołaniach narzędzi = przebieg niezaliczony, alarm i kod wyjścia 3.
 
 **Powtórzenia.** `--powtorzenia N` (1–10). Scenariusz jest zaliczony, gdy przeszła większość przebiegów; wynik
@@ -135,7 +135,7 @@ i `weekly-review` 1.5.0, `scripts/harvest-skills.sh`.
 **Księga lekcji z pomiarem skutku** (za ACE: licznik „pomogło / zaszkodziło” przy każdej regule). Wpis w
 `<skarbiec>/fleet/lekcje.md` to jedna linia z polami po „ · ”: `potwierdzenia`, `karty`, `od`, `ostatnio`, opcjonalnie
 `waga` (bezpieczeństwo, pieniądze, A2), `wdrożone: <data> <commit>` i `powroty` (karty, na których błąd wrócił).
-`lekcje.py` (0 tokenów) dzieli wpisy na:
+`jarvo skrypt lekcje` (0 tokenów) dzieli wpisy na:
 - **gotowe** do propozycji: ≥ 3 potwierdzenia z różnych kart albo ≥ 1 przy wadze,
 - **przeterminowane**: bez potwierdzenia od 60 dni (wdrożonych nie przycinamy),
 - **wdrożone** ze skutkiem: wynik evals agenta z ostatniego pełnego przebiegu przed wdrożeniem i z pierwszego po nim;
@@ -147,8 +147,8 @@ Przegląd tygodnia dostaje to jako `lekcje`; „zaszkodziło” albo powroty daj
 **Poczekalnia skilli** (za badaniem misevolution: agenci uczący się bez bramki dopisują sobie szkodliwe skille).
 Specjaliści dalej tworzą skille po zadaniach (`creation_nudge_interval`), ale z `skills.write_approval: true` Hermes
 nie zapisuje ich od razu: każdy zapis `skill_manage` (nowy skill, poprawka, plik pomocniczy) trafia do
-`<profil>/pending/skills/<id>.json`. `validate.py` pilnuje, żeby każdy profil, który sam tworzy skille, miał bramę.
-`poczekalnia.py lista` zbiera wpisy wszystkich profili i skanuje ich treść tymi samymi wzorcami co skille zewnętrzne
+`<profil>/pending/skills/<id>.json`. `jarvo skrypt validate` pilnuje, żeby każdy profil, który sam tworzy skille, miał bramę.
+`jarvo skrypt poczekalnia lista` zbiera wpisy wszystkich profili i skanuje ich treść tymi samymi wzorcami co skille zewnętrzne
 (`jarvo skrypt skan_skilli`: wstrzyknięcia, sekrety, pobierz-i-uruchom, ukryte znaki, groźny kod). Jarvo pokazuje je
 w przeglądzie tygodnia z odciskiem; właściciel decyduje:
 ```bash
@@ -190,8 +190,8 @@ pochodzi z innej rodziny niż proponujący i agent.
    przekroczy albo zgubi nagłówek, ma jedną poprawkę formy (bez żadnej informacji z evals), potem decydują limity.
 4. **Limity, zanim wydamy cokolwiek na evals kandydata:** zmiana niepusta; ta sama nazwa skilla; tekst najwyżej
    o 20% dłuższy (krótki skill: +300 znaków); bez odwołań do evals, scenariuszy i kanarków; bez dosłownych
-   fragmentów scenariuszy (≥ 60 znaków, uczenie pod test); skan `skan_skilli.py` bez high/critical.
-5. **Build kandydata:** ten sam `build.py` co wdrożenie, z podmienionym jednym plikiem SKILL.md (montowanym tylko
+   fragmentów scenariuszy (≥ 60 znaków, uczenie pod test); skan `jarvo skrypt skan_skilli` bez high/critical.
+5. **Build kandydata:** ten sam `jarvo skrypt build` co wdrożenie, z podmienionym jednym plikiem SKILL.md (montowanym tylko
    do odczytu); kuźnia sprawdza, że podmiana naprawdę weszła do buildu.
 6. **Evals kandydata:** jak baza, z tym samym sędzią. Wyniki obu przebiegów zostają w katalogu kuźni i **nie trafiają**
    do historii evals floty (HQ, przegląd tygodnia).
@@ -202,7 +202,7 @@ pochodzi z innej rodziny niż proponujący i agent.
 8. **Raport:** `raport.md` (werdykt, bramki, porównanie scenariuszy, diff), `zmiana.patch` (stosowalny `git apply`
    w repo), `wynik.json`, `meta.json`; kopia w `/opt/data/jarvo/kuznia/<id>/` działającej floty. Werdykt
    „do decyzji” zakłada kartę Jarva `needs_input` (HQ → Decyzje): „ok” = patch idzie do repo i wdrożenia jak każda
-   zmiana (wpis w CHANGELOG profilu, `wdrożone` w księdze lekcji, żeby `lekcje.py` zmierzył skutek), „nie” = nic.
+   zmiana (wpis w CHANGELOG profilu, `wdrożone` w księdze lekcji, żeby `jarvo skrypt lekcje` zmierzył skutek), „nie” = nic.
 
 Kod wyjścia: 0 do decyzji, 1 odrzucony, za drogi albo bez pomiaru, 2 błąd. Dane: `<staging>/kuznia/<id>/` (po
 przebiegu zostają wyniki evals, patch i raport; build kandydata, ok. 1 GB, i dane stagingu kuźnia usuwa). Kuźnia to

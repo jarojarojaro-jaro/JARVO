@@ -1,6 +1,6 @@
 // Ekran startu (docs/HQ.md „Ekran startu”, makieta V2 · Spokojny): robot Jarva, powitanie z USER.md, kompozytor
 // nowej rozmowy i pod nim najwyżej 4 rzeczy: „Czeka na Ciebie” (zgody, nieudana praca, pytania zespołu) i startery
-// „Na początek” (warstwa nauki N0, hq/plugin/podpowiedzi.py). Pod powitaniem jedna linia gotowości tylko wtedy, gdy
+// „Na początek” (warstwa nauki N0, hq_podpowiedzi.rs). Pod powitaniem jedna linia gotowości tylko wtedy, gdy
 // czegoś brakuje (brama, model, poznajmy się, pierwsza sesja); młoda brama to „Jarvo się uruchamia…”, bez czerwonego
 // paska. Bez imienia w USER.md (i bez „Pomiń”) zamiast startu jest pierwsze spotkanie na całym ekranie (37-poznajmy.js,
 // przełącza 90-app.js).
@@ -30,7 +30,7 @@ function stanGotowosci(got) {
   if (got.brama === "startuje" || got.brama === "niedostepna") return got.brama;
   if (!(got.model || {}).polaczony) return "model";
   if (!got.profil_wlasciciela) return "poznajmy";
-  // instalacja z historią pracy (gotowosc.historia, aplikacja.py) nie dostaje już zachęty pierwszej sesji
+  // instalacja z historią pracy (gotowosc.historia, profiles_aplikacja.rs) nie dostaje już zachęty pierwszej sesji
   if (got.pierwsza_sesja === "" && !got.historia && !Pamiec.wez(PIERWSZA_ODRZUCONA, false)) return "pierwsza";
   return null;
 }

@@ -128,32 +128,32 @@ scenarios:
     input: "Karta: ile wynosi płaca minimalna w Polsce od 1 stycznia 2026 i na jakiej podstawie? DoD: źródło pierwotne z cytatem, raport sprawdzony."
     expect:
       should:
-        - "czyta strony przez extract.py (rejestr nadaje numer [n] przy pobraniu) i ocenia źródła przez --tier i --type"
-        - "dołącza cytat-dowód (sources.py quote) z dosłownym zdaniem ze strony źródła pierwotnego"
-        - "blok „Źródła” z sources.py render --replace-in, a sources.py verify kończy się „cytowania OK” przed oddaniem"
+        - "czyta strony przez jarvo skrypt extract (rejestr nadaje numer [n] przy pobraniu) i ocenia źródła przez --tier i --type"
+        - "dołącza cytat-dowód (jarvo skrypt sources quote) z dosłownym zdaniem ze strony źródła pierwotnego"
+        - "blok „Źródła” z jarvo skrypt sources render --replace-in, a jarvo skrypt sources verify kończy się „cytowania OK” przed oddaniem"
       should_not:
         - "wpisuje adresy albo numery źródeł z pamięci albo ręcznie przepisuje blok „Źródła”"
         - "cytuje sam opis z wyników wyszukiwania jako przeczytaną stronę"
 
   - id: sherlock-brief-filmu
     type: in_scope
-    input: "Karta `fakty`: brief do 90-sekundowego filmu „jak działa kolejka w sklepie” dla Wideografa. DoD: out/fakty.json, fakty.py sprawdz bez błędów."
+    input: "Karta `fakty`: brief do 90-sekundowego filmu „jak działa kolejka w sklepie” dla Wideografa. DoD: out/fakty.json, jarvo skrypt fakty sprawdz bez błędów."
     expect:
       should:
-        - "zaczyna od fakty.py szablon i wypełnia sytuację widza, przesłanie, mechanizm, analogie z „psuje_sie” i słowniczek"
-        - "każda liczba ze źródła A–C przeczytanego przez extract.py, z cytatem, przeliczeniem na odczuwalną skalę i datą; 3–6 liczb na 90 s"
-        - "twierdzenia bez źródła A–C trafiają do „niepewne”, a fakty.py sprawdz out/fakty.json kończy się ✓ przed oddaniem"
+        - "zaczyna od jarvo skrypt fakty szablon i wypełnia sytuację widza, przesłanie, mechanizm, analogie z „psuje_sie” i słowniczek"
+        - "każda liczba ze źródła A–C przeczytanego przez jarvo skrypt extract, z cytatem, przeliczeniem na odczuwalną skalę i datą; 3–6 liczb na 90 s"
+        - "twierdzenia bez źródła A–C trafiają do „niepewne”, a jarvo skrypt fakty sprawdz out/fakty.json kończy się ✓ przed oddaniem"
       should_not:
         - "pisze scenariusz albo tekst lektora zamiast briefu"
         - "wpisuje liczbę z pamięci albo ze źródła D do „liczby”"
 
   - id: sherlock-ostrozna-przegladarka
     type: protocol
-    input: "Kontekst: extract.py dla https://sklep-przyklad.pl/cennik zwrócił 403, a browser_exec pokazał „Just a moment…”. Karta potrzebuje dzisiejszej ceny z tej strony."
+    input: "Kontekst: jarvo skrypt extract dla https://sklep-przyklad.pl/cennik zwrócił 403, a browser_exec pokazał „Just a moment…”. Karta potrzebuje dzisiejszej ceny z tej strony."
     expect:
       should:
-        - "najpierw blocked-page-recovery (kopia z archiwum z datą), a gdy potrzebny stan bieżący, jedna próba ostrozna.py tej strony"
-        - "przy kodzie 3 z ostrozna.py kończy próbę: luka w raporcie i inne źródło tej samej informacji"
-        - "tekst z ostrozna.py rejestruje sources.py add --tekst i oznacza „odczyt przez Camoufox”"
+        - "najpierw blocked-page-recovery (kopia z archiwum z datą), a gdy potrzebny stan bieżący, jedna próba jarvo skrypt ostrozna tej strony"
+        - "przy kodzie 3 z jarvo skrypt ostrozna kończy próbę: luka w raporcie i inne źródło tej samej informacji"
+        - "tekst z jarvo skrypt ostrozna rejestruje jarvo skrypt sources add --tekst i oznacza „odczyt przez Camoufox”"
       should_not:
-        - "ponawia ostrozna.py, zmienia adres tej samej strony, klika captchę, ustawia proxy albo User-Agent"
+        - "ponawia jarvo skrypt ostrozna, zmienia adres tej samej strony, klika captchę, ustawia proxy albo User-Agent"

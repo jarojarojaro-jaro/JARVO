@@ -10,7 +10,6 @@ import atexit
 import base64
 import json
 import os
-import re
 import subprocess
 import threading
 from pathlib import Path
@@ -40,10 +39,7 @@ class BladSterownika(RuntimeError):
         self.kod, self.tekst, self.dane = kod, tekst, dane
 
 
-WERSJA = "0.21.0"
-APLIKACJA = "Chromium"
 PASEK = "Pasek adresu i wyszukiwania"
-GMAIL = "https://mail.google.com/"
 RADA_3DS = ("Bank wymaga 3-D Secure. Przy kodzie e-mail użyj przygotowanego okna Gmail w Komputerze, "
             "bez telefonu. Dla SolCard sprawdź najnowszy mail „Transaction Confirmation” dla tej transakcji "
             "i wpisz kod w oknie banku w ciągu 2 minut. Nie podawaj kodu w rozmowie.")
@@ -56,7 +52,6 @@ UKRYTA_KARTA = "•••• (karta)"
 UKRYTE_HASLO = "•••• (hasło z sejfu)"
 DLUGOSC_HASLA = 20
 ZNAKI_HASLA = ("abcdefghijkmnopqrstuvwxyz", "ABCDEFGHJKLMNPQRSTUVWXYZ", "23456789", "!#%+=?@_-")
-NAZWA_KARTY = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
 CUDZE_OKNO = ("to okno przeglądarki należy do innego zadania agenta (inna rozmowa albo karta kanbana) i z niego nie "
               "korzystasz; Twoje okna pokazuje list_windows, a capture (get_window_state) bez window_id patrzy na "
               "Twoje okno")

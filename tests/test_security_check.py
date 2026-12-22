@@ -1,15 +1,12 @@
 """security_check.py: próby `atak` na dwóch lokalnych aplikacjach (dziurawej i poprawnej), klucze w JS strony,
 zależności z rejestru (podstawiony, bez sieci)."""
 import base64
-import datetime as dt
 import json
 import sys
 import threading
-import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "profiles" / "jarvo-web" / "scripts"))
 
@@ -149,56 +146,6 @@ def test_url_finds_server_keys_in_page_js():
     assert not [x for x in czyste if "JS" in x["co"] or "map" in x["co"]]     # klucz anon jest publiczny; bez odnośnika .map nie zgadujemy
 
 
-def licznik(skryptow: int = 30):
-    """Strona z 30 skryptami, zdjęciem i łańcuchem przekierowań /r1 → /r2 → /; zapisuje każde żądanie."""
-    zadania = []
-
-    class H(BaseHTTPRequestHandler):
-        def log_message(self, *a):
-            pass
-
-        def odp(self):
-            zadania.append((self.command, self.path, self.headers.get("User-Agent"), self.headers.get("Origin")))
-            nag, tresc = {"Content-Type": "text/html"}, b"<html>404</html>"
-            if self.path in ("/r1", "/r2"):
-                kod, nag["Location"] = (301, "/r2") if self.path == "/r1" else (302, "/")
-            elif self.path == "/":
-                kod, nag["Access-Control-Allow-Origin"] = 200, self.headers.get("Origin", "")
-                tresc = ("".join(f'<script src="/s{i}.js"></script>' for i in range(skryptow)) + '<img src="/img/a.jpg">').encode()
-            elif self.path.endswith(".js"):
-                kod, nag, tresc = 200, {"Content-Type": "application/javascript"}, b"x()"
-            else:
-                kod = 404
-            self.send_response(kod)
-            for k, v in {**nag, "Content-Length": str(len(tresc))}.items():
-                self.send_header(k, v)
-            self.end_headers()
-            if self.command != "HEAD":
-                self.wfile.write(tresc)
-
-        do_GET = do_HEAD = odp
-
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
-    threading.Thread(target=srv.serve_forever, daemon=True).start()
-    return srv, f"http://127.0.0.1:{srv.server_address[1]}", zadania
-
-
 # ------------------------------------------------------------------ GPS w zdjęciach
-
-def _tiff_gps(e="<", szer=(52, 13, 48.5), dl=(21, 0, 36), ns="N", ew="E"):
-    """Minimalny EXIF (TIFF) z GPS IFD: 52°13'48.5"N 21°0'36"E = 52.23014, 21.01."""
-    import struct
-    asc = lambda c: c.encode() + b"\0\0\0"
-    ifd0 = struct.pack(e + "H", 1) + struct.pack(e + "HHII", 0x8825, 4, 1, 26) + struct.pack(e + "I", 0)
-    wpisy = [(1, 2, 2, asc(ns)), (2, 5, 3, struct.pack(e + "I", 80)), (3, 2, 2, asc(ew)), (4, 5, 3, struct.pack(e + "I", 104))]
-    gps = struct.pack(e + "H", 4) + b"".join(struct.pack(e + "HHI", t, ty, n) + v for t, ty, n, v in wpisy) + struct.pack(e + "I", 0)
-    dane = b"".join(struct.pack(e + "II", int(x * 10), 10) for x in (*szer, *dl))
-    return (b"II*\0" if e == "<" else b"MM\0*") + struct.pack(e + "I", 8) + ifd0 + gps + dane
-
-
-def _jpg(tiff=None):
-    import struct
-    app1 = b"\xff\xe1" + struct.pack(">H", len(tiff) + 8) + b"Exif\0\0" + tiff if tiff else b""
-    return b"\xff\xd8" + app1 + b"\xff\xda" + b"\0" * 64 + b"\xff\xd9"
 
 

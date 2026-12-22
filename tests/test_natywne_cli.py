@@ -11,27 +11,22 @@ przełącza się dopiero po udanym Hermesie, froncie i konfiguracji, a `jarvo do
 """
 from __future__ import annotations
 
-import argparse
 import hashlib
 import io
 import json
 import os
 import re
 import shutil
-import socket
-import stat
 import subprocess
 import sys
 import tarfile
 import threading
-import zipfile
 from functools import partial
-from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path, PurePosixPath
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 import pytest
 
-import atrapy
 from conftest import REPO, WINDOWS, uruchom_bash
 
 sys.path.insert(0, str(REPO))
@@ -39,12 +34,8 @@ sys.path.insert(0, str(REPO))
 PS1 = REPO / "jarvo" / "bootstrap" / "install.ps1"
 SH = REPO / "jarvo" / "bootstrap" / "install.sh"
 LOCK = json.loads((REPO / "vendor" / "natywne.lock.json").read_text(encoding="utf-8"))
-PIN = LOCK["hermes"]["commit"]
 UV = LOCK["narzedzia"]["uv"]["wersja"]                     # wersja uv z manifestu (doctor porównuje z nią)
 SHA_JARVA = "fb7e3ffa0e77b125f7f24457f8316026bbb3a07b"
-PLATFORMY_PS1 = ("windows-x64", "windows-arm64")
-PLATFORMY_SH = ("macos-arm64", "linux-x64", "linux-arm64")
-ZMIENNE_PROCESU = ("NoDefaultCurrentDirectoryInExePath", "JARVO_ROOT", "JARVO_PANEL_PORT")
 
 
 # ---------------------------------------------------------------- pomocnicze
@@ -78,30 +69,6 @@ def serwer(tmp_path):
     yield katalog, f"http://127.0.0.1:{port}"
     httpd.shutdown()
     httpd.server_close()
-
-
-@pytest.fixture
-def bez_zmian_procesu():
-    """cli.main bez atrapy Otoczenia ustawia zmienne procesu (Windows: NoDefaultCurrentDirectoryInExePath,
-    JARVO_ROOT, JARVO_PANEL_PORT): po teście wracają do stanu sprzed niego."""
-    przed = {k: os.environ.get(k) for k in ZMIENNE_PROCESU}
-    yield
-    for k, v in przed.items():
-        if v is None:
-            os.environ.pop(k, None)
-        else:
-            os.environ[k] = v
-
-
-def wolny_port() -> int:
-    for port in range(19100, 19200):
-        with socket.socket() as s:
-            try:
-                s.bind(("127.0.0.1", port))
-                return port
-            except OSError:
-                continue
-    pytest.skip("brak wolnego portu 19100–19199")
 
 
 def _sha(b: bytes) -> str:
@@ -168,26 +135,6 @@ def _sh_na_sucho(tmp_path: Path, system: str, maszyna: str, **env) -> subprocess
     dom.mkdir(exist_ok=True)
     return _sh(ATRAPA_UNAME + f'source "{_msys(SH)}"\nmain\n', FAKE_S=system, FAKE_M=maszyna, JARVO_DRY_RUN="1",
                JARVO_ROOT=_msys(tmp_path / "root"), HOME=_msys(dom), **env)
-
-
-def _wpisy_ps1() -> dict[tuple[str, str], dict]:
-    tekst = PS1.read_text(encoding="utf-8")
-    wynik = {}
-    for m in re.finditer(r"@\{ platforma = '([^']+)'; nazwa = '([^']+)'; katalog = '([^']+)'; format = '([^']+)'; "
-                         r"poziom = (\d+); rozmiar = (\d+)\s+url = '([^']+)'\s+sha256 = '([0-9a-f]{64})' \}", tekst):
-        wynik[(m[1], m[2])] = {"katalog": m[3], "format": m[4], "usun_poziom": int(m[5]), "rozmiar": int(m[6]),
-                               "url": m[7], "sha256": m[8]}
-    return wynik
-
-
-def _wpisy_sh() -> dict[tuple[str, str], dict]:
-    tekst = SH.read_text(encoding="utf-8")
-    wynik = {}
-    wzor = r"([a-z0-9-]+):([a-z0-9]+)\) K=([^;]+); P=(\d+); F=([^\s]+)\s+U='([^']+)'\s+S=([0-9a-f]{64}) ;;"
-    for m in re.finditer(wzor, tekst):
-        wynik[(m[1], m[2])] = {"katalog": m[3], "usun_poziom": int(m[4]), "format": m[5], "url": m[6],
-                               "sha256": m[7]}
-    return wynik
 
 
 # ---------------------------------------------------------------- bootstrap: zgodność z manifestem i składnia
@@ -556,217 +503,7 @@ def test_start_py_wylacza_szukanie_programow_w_katalogu_biezacym(tmp_path):
     assert ("ZMIENNA=1" if WINDOWS else "ZMIENNA=None") in r.stdout
 
 
-class AtrapaNadzorcyBezZnacznika:
-    """Jak jarvo/nadzorca.py sprzed znacznika trwałego zatrzymania: kanał (polacz, status, stop) i stan z pliku."""
-    CZAS_ZATRZYMANIA = 110.0
-
-    def __init__(self, dziala=False, *, panel="dziala", powod_panelu=None):
-        self.dziala, self.zatrzymania, self.argv = dziala, 0, None
-        self.panel, self.powod_panelu = panel, powod_panelu
-        self.stopy: list[dict] = []
-        self.restarty: list[str] = []            # restart(nazwa) z kanału: usługa wstaje z nowym PID-em
-
-    def polacz(self, u):
-        if not self.dziala:
-            raise ConnectionRefusedError("Nadzorca Jarva nie działa (atrapa)")
-        return self
-
-    def status(self):
-        def pid(nazwa: str, baza: int) -> int:
-            return baza + 10 * self.restarty.count(nazwa)
-        return {"nadzorca": {"pid": 100, "stan": "dziala"},
-                "uslugi": {"brama": {"stan": "dziala", "pid": pid("brama", 101), "pidy": [111], "gotowa": True,
-                                     "restarty": self.restarty.count("brama")},
-                           "panel": {"stan": self.panel, "pid": pid("panel", 102), "pidy": [112],
-                                     "gotowa": self.panel == "dziala", "restarty": 2 + self.restarty.count("panel"),
-                                     "ostatni_kod": 78 if self.panel == "postoj" else None,
-                                     "powod": self.powod_panelu}}}
-
-    def stop(self, czekaj: float = 0.0):
-        self.dziala = False
-        self.zatrzymania += 1
-        self.stopy.append({"czekaj": czekaj})
-        return {"ok": True}
-
-    def restart(self, nazwa):
-        self.restarty.append(nazwa)
-        return {"ok": True}
-
-    def stan_z_pliku(self, u):
-        return {"dziala": False, "uslugi": {"brama": {"stan": "postój", "ostatni_kod": 78,
-                                                       "powod": "brak klucza modelu"}}}
-
-    def main(self, argv):
-        self.argv = list(argv)
-        return 0
-
-
-class AtrapaNadzorcy(AtrapaNadzorcyBezZnacznika):
-    """Jak jarvo/nadzorca.py ze znacznikiem `<stan>/zatrzymany.json` (oznacz, zdejmij, zatrzymany; stop z powodem)."""
-
-    def __init__(self, *a, **kw):
-        super().__init__(*a, **kw)
-        self.znaczniki: list[tuple] = []
-
-    def stop(self, czekaj: float = 0.0, powod: str = ""):
-        wynik = super().stop(czekaj)
-        self.stopy[-1]["powod"] = powod
-        return {**wynik, "trwale": True}
-
-    def oznacz_zatrzymanie(self, u, powod=""):
-        self.znaczniki.append(("oznacz", powod))
-        (u.stan / "zatrzymany.json").write_text(json.dumps({"wersja": 1, "kiedy": "2026-10-25T10:00:00",
-                                                            "powod": powod, "pid": 1}), encoding="utf-8")
-
-    def zdejmij_zatrzymanie(self, u):
-        self.znaczniki.append(("zdejmij",))
-        (u.stan / "zatrzymany.json").unlink(missing_ok=True)
-        return True
-
-    def zatrzymany(self, u):
-        return (u.stan / "zatrzymany.json").is_file()
-
-
-class AtrapaAutostartu:
-    """Jak jarvo/autostart.py: wlacz(start=True) od razu uruchamia nadzorcę mechanizmem systemu; `blad` = wlacz
-    rzuca BladAutostartu (np. brak user busa systemd)."""
-
-    class BladAutostartu(RuntimeError):
-        pass
-
-    def __init__(self, nadzorca: AtrapaNadzorcyBezZnacznika | None = None, *, mechanizm="harmonogram", blad=None):
-        self.nadzorca, self.mechanizm, self.blad = nadzorca, mechanizm, blad
-        self.wlaczony, self.argv, self.env, self.wywolania = False, None, None, []
-
-    def wlacz(self, u, argv, wykonaj=None, *, start=True, log=print, env=None, **_kw):
-        self.wywolania.append(("wlacz", start))
-        if self.blad:
-            raise self.BladAutostartu(self.blad)
-        zmieniony = not self.wlaczony or self.argv != list(argv)
-        self.wlaczony, self.argv, self.env = True, list(argv), env
-        if start and self.nadzorca is not None:
-            self.nadzorca.dziala = True
-        return {"system": "atrapa", "mechanizm": self.mechanizm, "zmieniony": zmieniony, "uruchomiony": start,
-                "uwagi": []}
-
-    def wylacz(self, u, wykonaj=None, *, env=None, log=print, **_kw):
-        self.wlaczony, self.argv = False, None
-        self.wywolania.append(("wylacz",))
-        return {"usuniety": True, "uwagi": []}
-
-    def stan(self, u, wykonaj=None, *, env=None, **_kw):
-        return {"wlaczony": self.wlaczony, "nasz": True, "mechanizm": self.mechanizm if self.wlaczony else None,
-                "opis": "włączony (zadanie Harmonogramu Jarvo)" if self.wlaczony else "wyłączony"}
-
-
-class RejestrAtrapa:
-    """HKCU w pamięci, interfejs jarvo/zmiany_hosta.Rejestr (rejestru właściciela test nie dotyka)."""
-
-    def __init__(self, path: str | None = r"C:\Narzedzia;%USERPROFILE%\bin;", typ: int = 2):
-        self.wartosci = {} if path is None else {("Environment", "Path"): (path, typ)}
-        self.zapisy, self.ogloszenia = [], 0
-
-    def czytaj(self, klucz, nazwa):
-        return self.wartosci.get((klucz, nazwa))
-
-    def zapisz(self, klucz, nazwa, wartosc, typ):
-        self.wartosci[(klucz, nazwa)] = (wartosc, typ)
-        self.zapisy.append((klucz, nazwa, wartosc))
-
-    def usun(self, klucz, nazwa):
-        self.wartosci.pop((klucz, nazwa), None)
-
-    def oglos(self):
-        self.ogloszenia += 1
-
-
-class AtrapaZmian:
-    """Dziennik zmian hosta w pamięci z tymi samymi pomocnikami co jarvo/zmiany_hosta.py (plik, blok-rc,
-    path-uzytkownika); pliki i bloki zapisuje naprawdę (w katalogu testu). `blad_pliku`: zapisz_plik rzuca OSError."""
-
-    def __init__(self):
-        self.lista = []
-        self.blad_pliku: str | None = None
-
-    def dopisz(self, u, rodzaj, **szczegoly):
-        wpis = {"rodzaj": rodzaj, "szczegoly": {k: str(v) if isinstance(v, Path) else v for k, v in szczegoly.items()}}
-        if wpis not in self.lista:
-            self.lista.append(wpis)
-        return wpis
-
-    def wpisy(self, u):
-        return [dict(w) for w in self.lista]
-
-    def katalog_przed_zmiana(self, u, cel, dozwolone):
-        if Path(cel).exists():
-            return None
-        self.dopisz(u, "katalog", sciezka=str(cel), dozwolone=sorted(dozwolone))
-        return Path(cel)
-
-    def zapisz_plik(self, u, sciezka, tresc, tryb=0o644):
-        if self.blad_pliku:
-            raise OSError(self.blad_pliku)
-        dane = tresc.encode("utf-8") if isinstance(tresc, str) else tresc
-        self.dopisz(u, "plik", sciezka=str(sciezka), sha256=hashlib.sha256(dane).hexdigest())
-        if Path(sciezka).is_file() and Path(sciezka).read_bytes() == dane:
-            return False
-        Path(sciezka).parent.mkdir(parents=True, exist_ok=True)
-        Path(sciezka).write_bytes(dane)
-        if tryb is not None and not WINDOWS:
-            os.chmod(sciezka, tryb)
-        return True
-
-    def dodaj_blok_rc(self, u, sciezka, tresc, znacznik="jarvo"):
-        blok = f"# >>> {znacznik} >>>\n{tresc}\n# <<< {znacznik} <<<\n"
-        self.dopisz(u, "blok-rc", sciezka=str(sciezka), znacznik=znacznik,
-                    sha256=hashlib.sha256(blok.encode()).hexdigest())
-        p = Path(sciezka)
-        stary = p.read_text(encoding="utf-8") if p.exists() else ""
-        if blok in stary:
-            return False
-        p.write_text(stary + ("\n" if stary and not stary.endswith("\n") else "") + blok, encoding="utf-8")
-        return True
-
-    def dodaj_do_path(self, u, katalog, *, rejestr=None):
-        self.dopisz(u, "path-uzytkownika", wartosc=str(katalog))
-        tekst, typ = rejestr.czytaj("Environment", "Path") or ("", 2)
-        if any(c.strip().rstrip("\\").casefold() == str(katalog).rstrip("\\").casefold() for c in tekst.split(";")):
-            return False
-        nowa = f"{tekst.rstrip(';')};{katalog}" if tekst.strip(";") else str(katalog)
-        rejestr.zapisz("Environment", "Path", nowa, typ)
-        rejestr.oglos()
-        return True
-
-
-class _Status(BaseHTTPRequestHandler):
-    tresc: dict = {}
-
-    def do_GET(self):  # noqa: N802 - nazwa z http.server
-        dane = json.dumps(self.tresc).encode("utf-8") if self.path == "/api/status" else b"nie ma"
-        self.send_response(200 if self.path == "/api/status" else 404)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(dane)))
-        self.end_headers()
-        self.wfile.write(dane)
-
-    def log_message(self, *_a):
-        pass
-
-
 # ---------------------------------------------------------------- instalator
-
-HERMES_PIN = {"repo": "https://github.com/NousResearch/hermes-agent", "tag": "v2026.9.24", "commit": PIN,
-              "wersja": "0.21.5", "dodatki": ["all"]}
-
-
-def _migawka(katalog: Path) -> dict[str, bytes]:
-    return {str(p.relative_to(katalog)): p.read_bytes() for p in sorted(katalog.rglob("*"))
-            if p.is_file() and p.name != "instalacja.log"}
-
-
-KROKI = ("Sprawdzenie komputera", "Katalogi", "uv", "Python 3.13", "Python 3.12", "Spis narzędzi", "Wersja Jarva",
-         "Hermes", "Front panelu", "Bezpieczne ustawienia Hermesa", "Klucz API bramy", "Przełączenie wersji",
-         "Programy floty", "Flota", "Środowisko procesów", "Polecenie jarvo", "Autostart", "Serwis", "Panel")
 
 
 # ---------------------------------------------------------------- z prawdziwymi modułami (po scaleniu etapu E3)

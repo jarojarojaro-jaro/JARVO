@@ -456,7 +456,7 @@ function SekcjaSystem() {
     </details>`;
 }
 
-// ---- Użycie (GET /limity `konta`, hq/plugin/limity.py): każde podłączone konto modelu z oknami 5 h i tygodnia
+// ---- Użycie (GET /limity `konta`, limity.rs): każde podłączone konto modelu z oknami 5 h i tygodnia
 // (procent zużycia, odnowienie), bez liczb jednym zdaniem; „Odśwież” pyta z `?swieze=1`. Pasek pod rozmową zostaje
 // przy `dostawcy` tej samej odpowiedzi.
 const poziomUzycia = (p) => (p >= 95 ? "is-blad" : p >= 80 ? "is-duzo" : "");

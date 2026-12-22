@@ -56,8 +56,8 @@ własną przeglądarkę i ~0,3 GB; całą witrynę audytujemy `audit.sh` po kole
 | Narzędzie | Po co | Licencja | Ostatni commit | Integracja |
 |---|---|---|---|---|
 | [SearXNG](https://github.com/searxng/searxng) 2026.10.19-81371861f | własna metawyszukiwarka (70+ silników), bez kluczy i limitów; obraz przypięty wersją i digestem w `infra/docker-compose.yml` | AGPL-3.0 | 2026-10 | sidecar + dostawca `searxng` |
-| [trafilatura](https://github.com/adbar/trafilatura) | czysta treść artykułów, metadane, daty publikacji (`extract.py`) | Apache-2.0 | 2026-09 | skrypt |
-| [Camoufox](https://github.com/daijro/camoucat) 159.0-beta.51 + biblioteka `camoufox` 0.5.6 | zapasowa przeglądarka tylko po odmowie strony (`ostrozna.py`, wspólny skill `ostrozna-przegladarka`, [niżej](#łowca-i-sherlock-skill-ostrozna-przegladarka)) | MPL-2.0 (przeglądarka), MIT (biblioteka) | 2026-12 | skrypt |
+| [trafilatura](https://github.com/adbar/trafilatura) | czysta treść artykułów, metadane, daty publikacji (`jarvo skrypt extract`) | Apache-2.0 | 2026-09 | skrypt |
+| [Camoufox](https://github.com/daijro/camoucat) 159.0-beta.51 + biblioteka `camoufox` 0.5.6 | zapasowa przeglądarka tylko po odmowie strony (`jarvo skrypt ostrozna`, wspólny skill `ostrozna-przegladarka`, [niżej](#łowca-i-sherlock-skill-ostrozna-przegladarka)) | MPL-2.0 (przeglądarka), MIT (biblioteka) | 2026-12 | skrypt |
 | [Scrapling](https://github.com/D4Vinci/Scrapling) | odporny scraping (skill [H] `scrapling`) | BSD-3 | 2026-09 | CLI |
 | [Docling](https://github.com/docling-project/docling) | PDF-y, raporty, tabele → Markdown | MIT | 2026-09 | skrypt |
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp) | napisy i transkrypcje z wideo jako źródła | Unlicense | 2026-09 | CLI |
@@ -89,11 +89,11 @@ Crawl4AI (ciężki drugi Chromium; trafilatura, Lightpanda i `web_extract` Herme
 
 | Narzędzie | Po co | Licencja | Ostatni commit | Integracja |
 |---|---|---|---|---|
-| FFmpeg | ffprobe dla `check_media.py` (wymiary, waga plików) | LGPL/GPL | n/d | CLI |
+| FFmpeg | ffprobe dla `jarvo skrypt check_media` (wymiary, waga plików) | LGPL/GPL | n/d | CLI |
 | [Satori](https://github.com/vercel/satori) + [resvg](https://github.com/linebender/resvg) | grafiki z HTML/JSX → SVG → PNG (posty, OG images, banery) | MPL-2.0 / Apache-2.0 | 2026-09 | skrypt |
 | [rembg](https://github.com/danielgatis/rembg) | usuwanie tła ze zdjęć produktów (CPU; dodatek `rembg`) | MIT | 2026-09 | CLI |
 | [sharp](https://github.com/lovell/sharp) | przycinanie i eksport w wymiarach platform | Apache-2.0 | 2026-09 | skrypt |
-| [lemo-wake](https://github.com/lemomo-ai/lemo-wake) | zdjęcie albo grafika → pętla ok. 5 s (MP4, GIF, WebP) i warstwy PSD; modele ONNX na CPU (głębia, wycinanie, SAM, LaMa, ~600 MB po zgodzie właściciela); instaluje `lemo_wake.py`, skill `zywy-obraz` | CC BY-NC 4.0 (komercyjnie za zgodą autora) | 2026-10 | skrypt + skill |
+| [lemo-wake](https://github.com/lemomo-ai/lemo-wake) | zdjęcie albo grafika → pętla ok. 5 s (MP4, GIF, WebP) i warstwy PSD; modele ONNX na CPU (głębia, wycinanie, SAM, LaMa, ~600 MB po zgodzie właściciela); instaluje `jarvo skrypt lemo_wake`, skill `zywy-obraz` | CC BY-NC 4.0 (komercyjnie za zgodą autora) | 2026-10 | skrypt + skill |
 | [Postiz](https://github.com/gitroomhq/postiz-app) | kolejka i harmonogram publikacji; Studio przygotowuje, Ty akceptujesz | AGPL-3.0 | 2026-09 | sidecar |
 | [Penpot](https://github.com/penpot/penpot) | otwarte narzędzie do projektowania (opcjonalnie, ciężkie) | MPL-2.0 | 2026-09 | sidecar (opcja) |
 
@@ -112,35 +112,35 @@ Wideo: sekcja [`jarvo-wideo`](#jarvo-wideo-wideograf).
 
 | Narzędzie | Po co | Licencja | Ostatni commit | Integracja |
 |---|---|---|---|---|
-| FFmpeg (libass, libx264, h264_vaapi, libvidstab, fontconfig) | cały montaż: normalizacja scen, przejścia, napisy ASS, muzyka z duckingiem, loudnorm, stabilizacja nagrań z ręki, kontrola; H.264 na karcie Intela przez VA-API, gdy działa, inaczej x264 (`edytor.koder_wideo`, wspólny z eksportem edytora HQ; `JARVO_WIDEO_KODER`) | LGPL/GPL | n/d | `film.py`, `montaz.py`, `qa_wideo.py`, `rytm.py`, `kadry.py` |
-| [Matcha-TTS-PL v2](https://huggingface.co/machinekind/Matcha-TTS-PL) (rewizja `9374474`, ONNX t2, 2 × 140 MB) | domyślny polski lektor bez sieci i bez limitu: głosy `pl-PL-Matcha-Meski` i `pl-PL-Matcha-Damski` (syntetyczne) w `film.py`, `projekt.py lektor` i edytorze HQ; liczby, daty, kwoty i skrótowce czyta słowami (normalizator `jarvo_tts_pl.py`); czasy słów z Parakeeta | CC-BY-SA-4.0 | 2026-10 | `jarvo-tts` (model w obrazie; w instalacji natywnej `modele.matcha-pl` z `vendor/natywne.yaml`, przegląd 2026-10-24) |
+| FFmpeg (libass, libx264, h264_vaapi, libvidstab, fontconfig) | cały montaż: normalizacja scen, przejścia, napisy ASS, muzyka z duckingiem, loudnorm, stabilizacja nagrań z ręki, kontrola; H.264 na karcie Intela przez VA-API, gdy działa, inaczej x264 (`edytor.koder_wideo`, wspólny z eksportem edytora HQ; `JARVO_WIDEO_KODER`) | LGPL/GPL | n/d | `jarvo skrypt film`, `jarvo skrypt montaz`, `jarvo skrypt qa_wideo`, `jarvo skrypt rytm`, `jarvo skrypt kadry` |
+| [Matcha-TTS-PL v2](https://huggingface.co/machinekind/Matcha-TTS-PL) (rewizja `9374474`, ONNX t2, 2 × 140 MB) | domyślny polski lektor bez sieci i bez limitu: głosy `pl-PL-Matcha-Meski` i `pl-PL-Matcha-Damski` (syntetyczne) w `jarvo skrypt film`, `jarvo skrypt projekt lektor` i edytorze HQ; liczby, daty, kwoty i skrótowce czyta słowami (normalizator `jarvo_tts_pl.py`); czasy słów z Parakeeta | CC-BY-SA-4.0 | 2026-10 | `jarvo-tts` (model w obrazie; w instalacji natywnej `modele.matcha-pl` z `vendor/natywne.yaml`, przegląd 2026-10-24) |
 | [edge-tts](https://github.com/rany2/edge-tts) 7.2.7 | lektor PL za darmo, bez klucza (Marek, Zofia), z czasem słów do napisów karaoke; do wyboru i zapas polskiego lektora lokalnego | LGPL-3.0 | 2026-08 | leniwa instalacja Hermesa (`tts.edge`) |
-| [Paradee-8M](https://huggingface.co/sahilmahendrakar/Paradee-8M-v1.0) v1.0 (commit `8f34b01`, int8 ONNX, 9 MB) + misaki 0.9.4 | lektor angielski bez sieci i bez limitu: głos `en-US-Paradee` w `film.py`, `projekt.py lektor` i edytorze HQ; czasy słów z Parakeeta | Apache-2.0 | 2026-10 | `jarvo-tts` (model w obrazie; w instalacji natywnej `modele.paradee`, przegląd 2026-10-24) |
-| [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) przez [onnx-asr](https://github.com/istupakov/onnx-asr) (ONNX int8 [istupakov/parakeet-tdt-0.6b-v3-onnx](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) `8f23f0c`, ~0,67 GB) | transkrypcja z czasem słów: napisy do nagrań, wybór fragmentów, cięcie nagrania po słowach (`ciecie.py` i zakładka „Mowa” edytora HQ: granice słów dociągnięte do ciszy, krawędź z zapasem 30…200 ms), test wymowy lektora | CC-BY-4.0 (model) / MIT | 2026-07 | `jarvo-stt` (pobierany przy pierwszym użyciu; w instalacji natywnej `modele.parakeet` z sumą, przegląd 2026-10-24) |
+| [Paradee-8M](https://huggingface.co/sahilmahendrakar/Paradee-8M-v1.0) v1.0 (commit `8f34b01`, int8 ONNX, 9 MB) + misaki 0.9.4 | lektor angielski bez sieci i bez limitu: głos `en-US-Paradee` w `jarvo skrypt film`, `jarvo skrypt projekt lektor` i edytorze HQ; czasy słów z Parakeeta | Apache-2.0 | 2026-10 | `jarvo-tts` (model w obrazie; w instalacji natywnej `modele.paradee`, przegląd 2026-10-24) |
+| [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) przez [onnx-asr](https://github.com/istupakov/onnx-asr) (ONNX int8 [istupakov/parakeet-tdt-0.6b-v3-onnx](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) `8f23f0c`, ~0,67 GB) | transkrypcja z czasem słów: napisy do nagrań, wybór fragmentów, cięcie nagrania po słowach (`jarvo skrypt ciecie` i zakładka „Mowa” edytora HQ: granice słów dociągnięte do ciszy, krawędź z zapasem 30…200 ms), test wymowy lektora | CC-BY-4.0 (model) / MIT | 2026-07 | `jarvo-stt` (pobierany przy pierwszym użyciu; w instalacji natywnej `modele.parakeet` z sumą, przegląd 2026-10-24) |
 | [Silero VAD](https://github.com/snakers4/silero-vad) 6.2 (ONNX [istupakov/silero-vad-onnx](https://huggingface.co/istupakov/silero-vad-onnx) `b3e3ee3`, 2,3 MB) | wykrywanie mowy przed Parakeetem: nagranie dzielone na kawałki do 20 s, więc pamięć nie rośnie z długością | MIT | 2026-03 | `jarvo-stt` (`onnx_asr.load_vad`; w instalacji natywnej `modele.silero-vad`, przegląd 2026-10-24) |
-| [YuNet](https://huggingface.co/opencv/face_detection_yunet) 2023mar (OpenCV Zoo, `3cc26e7`, 0,23 MB) | twarze w nagraniu: kadr 9:16 na mówcy, kto mówi (ruch ust), okładka rolki | MIT | 2025-06 | `twarze.py` (onnxruntime bez OpenCV; pobierany przy pierwszym użyciu z sumą; w instalacji natywnej `modele.yunet`, przegląd 2026-10-24) |
-| [MODNet](https://github.com/ZHKKKe/MODNet) (ONNX [DavG25/modnet-pretrained-models](https://huggingface.co/DavG25/modnet-pretrained-models) `903cc06`, 26 MB) | maska osoby: napis obok twarzy albo za osobą (typografia) | Apache-2.0 | 2023-04 | `maska.py` (pobierany przy pierwszym użyciu z sumą; w instalacji natywnej `modele.modnet`, przegląd 2026-10-24) |
-| [Pexels API](https://www.pexels.com/api/) | darmowe ujęcia i zdjęcia stock (klucz `PEXELS_API_KEY`) | Pexels License | n/d | `stock.py` |
-| [Pixabay API](https://pixabay.com/api/docs/) | darmowe ujęcia i zdjęcia stock (klucz `PIXABAY_API_KEY`), cache 24 h | Pixabay Content License | n/d | `stock.py` |
-| [Openverse API](https://api.openverse.org/v1/) (WordPress, bez klucza: 20 zapytań/min, 200/dzień; więcej z `OPENVERSE_CLIENT_ID`/`_SECRET`) | dźwięki do filmów: efekty, tło, muzyka; z indeksu tylko Freesound (Wikimedia to głównie wymowa słów, strony Jamendo nie dają się sprawdzić); CC0 i PDM, CC BY z podpisem, nigdy NC/ND/SA; licencja i to, że dźwięk istnieje, sprawdzane na stronie pliku (indeks pokazuje też usunięte); cache 24 h | licencja każdego pliku (CC0 / CC BY) | 2026-10 | `stock.py --typ dzwiek` |
+| [YuNet](https://huggingface.co/opencv/face_detection_yunet) 2023mar (OpenCV Zoo, `3cc26e7`, 0,23 MB) | twarze w nagraniu: kadr 9:16 na mówcy, kto mówi (ruch ust), okładka rolki | MIT | 2025-06 | `jarvo skrypt twarze` (onnxruntime bez OpenCV; pobierany przy pierwszym użyciu z sumą; w instalacji natywnej `modele.yunet`, przegląd 2026-10-24) |
+| [MODNet](https://github.com/ZHKKKe/MODNet) (ONNX [DavG25/modnet-pretrained-models](https://huggingface.co/DavG25/modnet-pretrained-models) `903cc06`, 26 MB) | maska osoby: napis obok twarzy albo za osobą (typografia) | Apache-2.0 | 2023-04 | `jarvo skrypt maska` (pobierany przy pierwszym użyciu z sumą; w instalacji natywnej `modele.modnet`, przegląd 2026-10-24) |
+| [Pexels API](https://www.pexels.com/api/) | darmowe ujęcia i zdjęcia stock (klucz `PEXELS_API_KEY`) | Pexels License | n/d | `jarvo skrypt stock` |
+| [Pixabay API](https://pixabay.com/api/docs/) | darmowe ujęcia i zdjęcia stock (klucz `PIXABAY_API_KEY`), cache 24 h | Pixabay Content License | n/d | `jarvo skrypt stock` |
+| [Openverse API](https://api.openverse.org/v1/) (WordPress, bez klucza: 20 zapytań/min, 200/dzień; więcej z `OPENVERSE_CLIENT_ID`/`_SECRET`) | dźwięki do filmów: efekty, tło, muzyka; z indeksu tylko Freesound (Wikimedia to głównie wymowa słów, strony Jamendo nie dają się sprawdzić); CC0 i PDM, CC BY z podpisem, nigdy NC/ND/SA; licencja i to, że dźwięk istnieje, sprawdzane na stronie pliku (indeks pokazuje też usunięte); cache 24 h | licencja każdego pliku (CC0 / CC BY) | 2026-10 | `jarvo skrypt stock --typ dzwiek` |
 | HyperFrames 0.10.58 (skille `hyperframes`, `hyperframes-cli`, `media-use`, `slideshow` z tagu v0.9.52) | wideo z HTML + GSAP → MP4/WebM | Apache-2.0 | 2026-12 | CLI w obrazie (`npx hyperframes` bez pobierania; render przez Chromium obrazu, GSAP z paczki, bez telemetrii) |
-| [motion-broll](https://github.com/Barty-Bart/motion-graphics) | animowany B-roll do nagrania, zgrany ze słowami; panele ProRes 4444 z alfą | MIT | 2026-09 | skill + `narzedzia.py` |
-| [lemo-opuscar](https://github.com/lemomo-ai/lemo-opuscar) | cały film w 43 stylach (keynote, akwarela, anime, 3D, miedzioryt, hologram…); lektor PL przez `lektor_linie.py` | MIT | 2026-09 | skill + biblioteka (`narzedzia.py`; sample i Kokoro tylko z `JARVO_EXTRAS=lemo` w `compose/.env`, bez przebudowy obrazu: compose przekazuje zmienną do kontenera) |
-| [anidoodle](https://github.com/alexgreensh/anidoodle) | rysunek kodem w 31 stylach, timelapse, HTML offline, muzyka syntezowana | Apache-2.0 | 2026-09 | skill + `narzedzia.py` |
-| [Remotion skills](https://github.com/remotion-dev/skills) + iart | wideo w React: create, render, napisy; typografia, wykresy, belki, odliczanie | Remotion License / MIT | 2026-09 | skille + `narzedzia.py instaluj remotion` |
-| [video-shotcraft](https://github.com/Vincentwei1021/video-shotcraft) | kinowe filmy produktu: 157 kart ujęć (indeks galerii), szablon | Apache-2.0 | 2026-09 | `narzedzia.py instaluj shotcraft` |
-| [mg-styles-15](https://github.com/Vincentwei1021/mg-styles-15) | wzory 15 stylów motion design dla skilla `style-motion` (kreska, izometria, morph, HUD, VHS, napisy show…): kod, notatki stylów, okładki, tekstury, kroje wzorów z google/fonts | MIT | 2026-10 | `narzedzia.py instaluj mg`, `html_wideo.py --preset mg` |
-| [earshot](https://github.com/Leonxlnx/earshot) | efekty dźwiękowe liczone kodem na CPU z banku do filmu (whoosh, klik, uderzenie, narastanie…), bez modeli i sieci; szczyt efektu w chwili osi | MIT | 2026-12 | dodatek `narzedzia.py instaluj earshot` (klon ~45 MB + venv ~430 MB), `projekt.py efekt`, „Wygeneruj efekt” w edytorze HQ |
-| mgaudio (z [mg-styles-15](https://github.com/Vincentwei1021/mg-styles-15)) | muzyka i efekty pisane kodem: 15 przepisów gatunków (synthwave, lofi, explainer, chiptune…), forma pod kulminację i logo filmu, mastering −14 LUFS; sample VCSL (15 instrumentów) | MIT (sample CC0) | 2026-10 | dodatek `narzedzia.py instaluj mgaudio` (venv ~390 MB + sample 56 MB), `muzyka.py` |
-| [huashu-art-motion](https://github.com/alchaincyf/huashu-art-motion) | silnik kanwy 2D: 35 stylów malarskich (od jaskini po Picassa), 8 gramatyk explainera (Kurzgesagt, Vox, tablica, historyjka, kinetyczna typografia, 3Blue1Brown, prezentacja, wykresy finansowe), wykresy, schematy, typografia, przejścia; polska nakładka (kroje z ą–ż, liczby, napisy, neutralna postać) | MIT (kroje OFL) | 2026-10 | `narzedzia.py instaluj huashu`, `/_lib/huashu/` + `/_lib/jarvo/huashu_pl.js` (`--preset jarvo`), `html_wideo.py --preset huashu` (ich strony-wzory); skille `gramatyki-explainera` (`gramatyka.py`) i `style-malarskie` (`malarz.py`); `kadry.py wzor` (mapa ruchu i siatka przejść, port `breakdown.py`) |
-| [silnikjava](https://github.com/jarojarojaro-jaro/silnikjava) | repo właściciela: film rysowany (ręka rysuje i pisze pod lektora, 21 stylów, rolki 9:16), obraz malowany pędzlem albo na papierze z filmem z pracowni, diorama z klocków w ASCII; kroje stylów z google/fonts lokalnie | MIT | 2026-11 | `narzedzia.py instaluj silnikjava` + `rysowany.py`, `pracownia.py`, `voxel.py` (skille `film-rysowany`, `pracownia-malarza`, `voxel-ascii`, też u Jarva) |
+| [motion-broll](https://github.com/Barty-Bart/motion-graphics) | animowany B-roll do nagrania, zgrany ze słowami; panele ProRes 4444 z alfą | MIT | 2026-09 | skill + `jarvo skrypt narzedzia` |
+| [lemo-opuscar](https://github.com/lemomo-ai/lemo-opuscar) | cały film w 43 stylach (keynote, akwarela, anime, 3D, miedzioryt, hologram…); lektor PL przez `jarvo skrypt lektor_linie` | MIT | 2026-09 | skill + biblioteka (`jarvo skrypt narzedzia`; sample i Kokoro tylko z `JARVO_EXTRAS=lemo` w `compose/.env`, bez przebudowy obrazu: compose przekazuje zmienną do kontenera) |
+| [anidoodle](https://github.com/alexgreensh/anidoodle) | rysunek kodem w 31 stylach, timelapse, HTML offline, muzyka syntezowana | Apache-2.0 | 2026-09 | skill + `jarvo skrypt narzedzia` |
+| [Remotion skills](https://github.com/remotion-dev/skills) + iart | wideo w React: create, render, napisy; typografia, wykresy, belki, odliczanie | Remotion License / MIT | 2026-09 | skille + `jarvo skrypt narzedzia instaluj remotion` |
+| [video-shotcraft](https://github.com/Vincentwei1021/video-shotcraft) | kinowe filmy produktu: 157 kart ujęć (indeks galerii), szablon | Apache-2.0 | 2026-09 | `jarvo skrypt narzedzia instaluj shotcraft` |
+| [mg-styles-15](https://github.com/Vincentwei1021/mg-styles-15) | wzory 15 stylów motion design dla skilla `style-motion` (kreska, izometria, morph, HUD, VHS, napisy show…): kod, notatki stylów, okładki, tekstury, kroje wzorów z google/fonts | MIT | 2026-10 | `jarvo skrypt narzedzia instaluj mg`, `jarvo skrypt html_wideo --preset mg` |
+| [earshot](https://github.com/Leonxlnx/earshot) | efekty dźwiękowe liczone kodem na CPU z banku do filmu (whoosh, klik, uderzenie, narastanie…), bez modeli i sieci; szczyt efektu w chwili osi | MIT | 2026-12 | dodatek `jarvo skrypt narzedzia instaluj earshot` (klon ~45 MB + venv ~430 MB), `jarvo skrypt projekt efekt`, „Wygeneruj efekt” w edytorze HQ |
+| mgaudio (z [mg-styles-15](https://github.com/Vincentwei1021/mg-styles-15)) | muzyka i efekty pisane kodem: 15 przepisów gatunków (synthwave, lofi, explainer, chiptune…), forma pod kulminację i logo filmu, mastering −14 LUFS; sample VCSL (15 instrumentów) | MIT (sample CC0) | 2026-10 | dodatek `jarvo skrypt narzedzia instaluj mgaudio` (venv ~390 MB + sample 56 MB), `jarvo skrypt muzyka` |
+| [huashu-art-motion](https://github.com/alchaincyf/huashu-art-motion) | silnik kanwy 2D: 35 stylów malarskich (od jaskini po Picassa), 8 gramatyk explainera (Kurzgesagt, Vox, tablica, historyjka, kinetyczna typografia, 3Blue1Brown, prezentacja, wykresy finansowe), wykresy, schematy, typografia, przejścia; polska nakładka (kroje z ą–ż, liczby, napisy, neutralna postać) | MIT (kroje OFL) | 2026-10 | `jarvo skrypt narzedzia instaluj huashu`, `/_lib/huashu/` + `/_lib/jarvo/huashu_pl.js` (`--preset jarvo`), `jarvo skrypt html_wideo --preset huashu` (ich strony-wzory); skille `gramatyki-explainera` (`jarvo skrypt gramatyka`) i `style-malarskie` (`jarvo skrypt malarz`); `jarvo skrypt kadry wzor` (mapa ruchu i siatka przejść, port `breakdown.py`) |
+| [silnikjava](https://github.com/jarojarojaro-jaro/silnikjava) | repo właściciela: film rysowany (ręka rysuje i pisze pod lektora, 21 stylów, rolki 9:16), obraz malowany pędzlem albo na papierze z filmem z pracowni, diorama z klocków w ASCII; kroje stylów z google/fonts lokalnie | MIT | 2026-11 | `jarvo skrypt narzedzia instaluj silnikjava` + `jarvo skrypt rysowany`, `jarvo skrypt pracownia`, `jarvo skrypt voxel` (skille `film-rysowany`, `pracownia-malarza`, `voxel-ascii`, też u Jarva) |
 | [bang-motion](https://github.com/bangtutorial/bang-motion) | openery, promo, explainery z wyglądem z marki | MIT | 2026-09 | skill |
 | [pixel2motion](https://github.com/nolangz/pixel2motion) | logo z obrazka → animacja SVG / GIF / MP4 | MIT | 2026-09 | skill |
-| [live-panel](https://github.com/ythx-101/live-panel-skill) | żywy schemat z JSON: układ stoi, kropki po strzałkach, kroki, log, liczniki; strona offline i MP4 | MIT | 2026-10 | skill + `zywy_schemat.py`, `html_wideo.py --preset livepanel` |
+| [live-panel](https://github.com/ythx-101/live-panel-skill) | żywy schemat z JSON: układ stoi, kropki po strzałkach, kroki, log, liczniki; strona offline i MP4 | MIT | 2026-10 | skill + `jarvo skrypt zywy_schemat`, `jarvo skrypt html_wideo --preset livepanel` |
 | [lottie](https://github.com/diffusionstudio/lottie) | animacje Lottie na strony i aplikacje | MIT | 2026-09 | skill (Wideograf + Web) |
 | [screenwriting-skills](https://github.com/jtydhr88/screenwriting-skills) | premisa, scena, dialog, konflikt (do `scenariusz`) | MIT | 2026-09 | skille |
 | [ManimGX](https://github.com/academa-labs/manimgx) 0.1.1 | animacje edukacyjne i matematyczne: kod Manim CE z `from manimgx import *` (skill [H] `manim-video`, zasady `film-z-kodu/references/manimgx.md`; dodatek `manim`, zamiast Manim CE od 2026-10-11) | MIT (kod); koło Linux jako całość GPL-3.0-or-later (x264, Mesa, Typst Apache-2.0); fonty OFL-1.1 | 2026-10 | CLI `manimgx` |
-| [auto-editor](https://github.com/WyattBlue/auto-editor) | wycinanie ciszy (dodatek `media`; bez niego `montaz.py cisza`) | Unlicense | 2026-09 | CLI |
+| [auto-editor](https://github.com/WyattBlue/auto-editor) | wycinanie ciszy (dodatek `media`; bez niego `jarvo skrypt montaz cisza`) | Unlicense | 2026-09 | CLI |
 | [Remotion](https://github.com/remotion-dev/remotion) | wideo w React (per projekt) | **Remotion License** ⚠️ | 2026-09 | per projekt |
 | [Motion Canvas](https://github.com/motion-canvas/motion-canvas) / [Revideo](https://github.com/redotvideo/revideo) | animacje i render programowy (per projekt) | MIT | 2026-07 | per projekt |
 
@@ -174,13 +174,13 @@ Bez Skarbca agent pracuje na eksportach CSV. Wydatki tylko na poziomie A2, w kop
 
 | Narzędzie | Po co | Licencja | Ostatni commit | Integracja |
 |---|---|---|---|---|
-| [API KRS](https://api-krs.ms.gov.pl) (Ministerstwo Sprawiedliwości) | odpisy firm (NIP, PKD, adres, kapitał, e-mail i www, jeśli podane) i dzienny biuletyn wpisów | dane publiczne | n/d | `krs.py` |
-| [CEIDG API v3](https://dane.biznes.gov.pl) (Hurtownia danych CEIDG i Biznes.gov.pl, MRiT) | jednoosobowe działalności po PKD, miejscu, statusie i dacie rozpoczęcia; szczegóły: PKD, telefon, e-mail, www podane w rejestrze (biała lista pól, minimum danych osoby); limit 1000 zapytań/h | dane publiczne (open data), darmowy token `CEIDG_TOKEN` | n/d | `ceidg.py szukaj`, `firma`, `sprawdz`; healthcheck `ceidg.py --help` |
-| [e-Zamówienia BZP](https://ezamowienia.gov.pl) (API tablicy ogłoszeń) | ogłoszenia o zamówieniach i wyniki ze zwycięzcą (NIP); odcina (403) za serię ciężkich zapytań, stąd pauza 4 s, a przy zapytaniu z frazą (`OrderObject`, filtr przedmiotu po stronie API) 3 s; przebieg kończy się po 240 s | dane publiczne | n/d | `przetargi.py bzp`, healthcheck `przetargi.py sprawdz bzp` |
-| [TED API v3](https://api.ted.europa.eu) | przetargi unijne z CPV | dane publiczne (reuse UE) | n/d | `przetargi.py ted`, healthcheck `przetargi.py sprawdz ted` |
-| `strona.py`, `leady.py`, `lowca_lib.py` | kontakt opublikowany na stronie firmy (`robots.txt`), także z danych ukrytych w HTML (JSON-LD, Next.js, Nuxt), technologie, odcisk strony; lista leadów, ocena wg ICP, monitoring | własny kod | n/d | skrypt |
-| [Camoufox](https://github.com/daijro/camoucat) (`ostrozna.py`) | jedna próba odczytu strony firmy, która odmówiła zwykłej przeglądarce ([niżej](#łowca-i-sherlock-skill-ostrozna-przegladarka)) | MPL-2.0 | 2026-12 | wspólny skill `ostrozna-przegladarka` |
-| `zrodlo.py`, `har.cjs` | rozpoznanie nowego źródła: nagranie ruchu strony do HAR (`robots.txt`, uczciwy UA, playwright-core), żądania z danymi, różnice dwóch nagrań, schemat sumy odpowiedzi (pola opcjonalne, `null`, niespójne typy) | własny kod | n/d | skrypt, skill `rozpoznanie-zrodla` |
+| [API KRS](https://api-krs.ms.gov.pl) (Ministerstwo Sprawiedliwości) | odpisy firm (NIP, PKD, adres, kapitał, e-mail i www, jeśli podane) i dzienny biuletyn wpisów | dane publiczne | n/d | `jarvo skrypt krs` |
+| [CEIDG API v3](https://dane.biznes.gov.pl) (Hurtownia danych CEIDG i Biznes.gov.pl, MRiT) | jednoosobowe działalności po PKD, miejscu, statusie i dacie rozpoczęcia; szczegóły: PKD, telefon, e-mail, www podane w rejestrze (biała lista pól, minimum danych osoby); limit 1000 zapytań/h | dane publiczne (open data), darmowy token `CEIDG_TOKEN` | n/d | `jarvo skrypt ceidg szukaj`, `firma`, `sprawdz`; healthcheck `jarvo skrypt ceidg --help` |
+| [e-Zamówienia BZP](https://ezamowienia.gov.pl) (API tablicy ogłoszeń) | ogłoszenia o zamówieniach i wyniki ze zwycięzcą (NIP); odcina (403) za serię ciężkich zapytań, stąd pauza 4 s, a przy zapytaniu z frazą (`OrderObject`, filtr przedmiotu po stronie API) 3 s; przebieg kończy się po 240 s | dane publiczne | n/d | `jarvo skrypt przetargi bzp`, healthcheck `jarvo skrypt przetargi sprawdz bzp` |
+| [TED API v3](https://api.ted.europa.eu) | przetargi unijne z CPV | dane publiczne (reuse UE) | n/d | `jarvo skrypt przetargi ted`, healthcheck `jarvo skrypt przetargi sprawdz ted` |
+| `jarvo skrypt strona`, `jarvo skrypt leady`, `profiles_lowca_lib.rs` | kontakt opublikowany na stronie firmy (`robots.txt`), także z danych ukrytych w HTML (JSON-LD, Next.js, Nuxt), technologie, odcisk strony; lista leadów, ocena wg ICP, monitoring | własny kod | n/d | skrypt |
+| [Camoufox](https://github.com/daijro/camoucat) (`jarvo skrypt ostrozna`) | jedna próba odczytu strony firmy, która odmówiła zwykłej przeglądarce ([niżej](#łowca-i-sherlock-skill-ostrozna-przegladarka)) | MPL-2.0 | 2026-12 | wspólny skill `ostrozna-przegladarka` |
+| `jarvo skrypt zrodlo`, `har.cjs` | rozpoznanie nowego źródła: nagranie ruchu strony do HAR (`robots.txt`, uczciwy UA, playwright-core), żądania z danymi, różnice dwóch nagrań, schemat sumy odpowiedzi (pola opcjonalne, `null`, niespójne typy) | własny kod | n/d | skrypt, skill `rozpoznanie-zrodla` |
 
 Źródła bez kluczy, oprócz CEIDG: darmowy token właściciela w Kluczach profilu `jarvo-lowca`
 ([LEADY.md](LEADY.md#token-ceidg)). Odmowa źródła (403/429, strona antybotowa) = blokada, bez obchodzenia; w CEIDG
@@ -194,18 +194,18 @@ API rejestrów (KRS, CEIDG, BZP, TED) go nie dostają.
 
 | Narzędzie | Po co | Licencja | Ostatni commit | Integracja |
 |---|---|---|---|---|
-| [iTunes Search API](https://performance-partners.apple.com/search-api) | aplikacje w polskim App Store (lookup po ID i bundleId, wyszukiwanie z `lang=pl_pl`), kanał RSS opinii; ~20 zapytań/min, więc pauza 4 s także między procesami | dane publiczne | n/d | `audyt_mobilny.py`, healthcheck `audyt_mobilny.py sprawdz` |
-| strona aplikacji w [App Store](https://apps.apple.com) | status przedsiębiorcy DSA, etykiety prywatności, link do polityki | strona publiczna | n/d | `audyt_mobilny.py` |
-| strona szczegółów [Google Play](https://play.google.com/store/apps) | ocena, liczba ocen, ostatnia aktualizacja, pobrania, Data safety (tylko `/store/apps/details`, które robots.txt dopuszcza) | strona publiczna | n/d | `audyt_mobilny.py` |
-| [Digital Asset Links API](https://developers.google.com/digital-asset-links) i CDN Apple (`app-site-association.cdn-apple.com`) | potwierdzenie App Links i kopii pliku Universal Links | API publiczne | n/d | `audyt_mobilny.py` |
-| `decyzja.py`, `mobile_lib.py` | natywna czy PWA (19 funkcji, 5 rozwiązań, koszty); grzeczne HTTP z robots.txt, pauzą i pamięcią odpowiedzi; wspólna wersja EAS CLI i odczyt JSON skryptów Mobile | własny kod | n/d | skrypt |
-| [Expo SDK 57](https://github.com/expo/expo) (szablon `templates/expo-jarvo`) | aplikacje React Native z expo-router; `aplikacja.py nowa/ustaw/sprawdz/eksport/podglad` | MIT | 2026-09 | per projekt (npm, `npx expo install`) |
-| [expo-doctor](https://github.com/expo/expo/tree/main/packages/expo-doctor) 1.21.1 | konfiguracja i zależności projektu (`aplikacja.py sprawdz`) | MIT | 2026-09 | `npx`, przy pierwszym użyciu |
-| [eas-cli](https://github.com/expo/eas-cli) 24.7.0 | projekt w organizacji właściciela i EAS Update do podglądu w Expo Go (`aplikacja.py expo-go`, token robota `EXPO_TOKEN`); wersja w `mobile_lib.EAS_CLI` dla wszystkich skryptów, nadpisywana przez `JARVO_EAS_CLI` | MIT | 2026-09 | `npx`, przy pierwszym użyciu |
-| [adb](https://developer.android.com/tools/adb) (platform-tools r37.0.3 od Google z [`vendor/natywne.yaml`](../vendor/natywne.yaml), przy pierwszym użyciu; przegląd 2026-10-24, aktualizacja 2026-12-13) | Android przez adb: instalacja, zrzuty, logi, testy wrogie (`urzadzenie.py`) | Apache-2.0 | 2026-09 | instalacja natywna |
+| [iTunes Search API](https://performance-partners.apple.com/search-api) | aplikacje w polskim App Store (lookup po ID i bundleId, wyszukiwanie z `lang=pl_pl`), kanał RSS opinii; ~20 zapytań/min, więc pauza 4 s także między procesami | dane publiczne | n/d | `jarvo skrypt audyt_mobilny`, healthcheck `jarvo skrypt audyt_mobilny sprawdz` |
+| strona aplikacji w [App Store](https://apps.apple.com) | status przedsiębiorcy DSA, etykiety prywatności, link do polityki | strona publiczna | n/d | `jarvo skrypt audyt_mobilny` |
+| strona szczegółów [Google Play](https://play.google.com/store/apps) | ocena, liczba ocen, ostatnia aktualizacja, pobrania, Data safety (tylko `/store/apps/details`, które robots.txt dopuszcza) | strona publiczna | n/d | `jarvo skrypt audyt_mobilny` |
+| [Digital Asset Links API](https://developers.google.com/digital-asset-links) i CDN Apple (`app-site-association.cdn-apple.com`) | potwierdzenie App Links i kopii pliku Universal Links | API publiczne | n/d | `jarvo skrypt audyt_mobilny` |
+| `jarvo skrypt decyzja`, `profiles_mobile_lib.rs` | natywna czy PWA (19 funkcji, 5 rozwiązań, koszty); grzeczne HTTP z robots.txt, pauzą i pamięcią odpowiedzi; wspólna wersja EAS CLI i odczyt JSON skryptów Mobile | własny kod | n/d | skrypt |
+| [Expo SDK 57](https://github.com/expo/expo) (szablon `templates/expo-jarvo`) | aplikacje React Native z expo-router; `jarvo skrypt aplikacja nowa/ustaw/sprawdz/eksport/podglad` | MIT | 2026-09 | per projekt (npm, `npx expo install`) |
+| [expo-doctor](https://github.com/expo/expo/tree/main/packages/expo-doctor) 1.21.1 | konfiguracja i zależności projektu (`jarvo skrypt aplikacja sprawdz`) | MIT | 2026-09 | `npx`, przy pierwszym użyciu |
+| [eas-cli](https://github.com/expo/eas-cli) 24.7.0 | projekt w organizacji właściciela i EAS Update do podglądu w Expo Go (`jarvo skrypt aplikacja expo-go`, token robota `EXPO_TOKEN`); wersja w `mobile_lib.EAS_CLI` dla wszystkich skryptów, nadpisywana przez `JARVO_EAS_CLI` | MIT | 2026-09 | `npx`, przy pierwszym użyciu |
+| [adb](https://developer.android.com/tools/adb) (platform-tools r37.0.3 od Google z [`vendor/natywne.yaml`](../vendor/natywne.yaml), przy pierwszym użyciu; przegląd 2026-10-24, aktualizacja 2026-12-13) | Android przez adb: instalacja, zrzuty, logi, testy wrogie (`jarvo skrypt urzadzenie`) | Apache-2.0 | 2026-09 | instalacja natywna |
 | [scrcpy](https://github.com/Genymobile/scrcpy) 5.1 | instalacja natywna: ekran i sterowanie telefonem w osobnym oknie zamiast ws-scrcpy w HQ (I24), scrcpy-server z tego wydania do podglądu telefonów floty w panelu; przegląd 2026-10-24, aktualizacja do 5.1 2026-12-13: `SHA256SUMS.txt` z podpisem GPG zgodny, bez telemetrii, bez podpisu Authenticode; Linux tylko x86_64 | Apache-2.0 (+ LGPL: FFmpeg, libusb) | 2026-12 | [`vendor/natywne.yaml`](../vendor/natywne.yaml), przy pierwszym użyciu |
-| [GitHub Actions `macos-26`](https://github.com/actions/runner-images) | symulator iOS: zrzuty jasny / ciemny / duża czcionka, logi (`ios_ci.py`, `templates/ci/jarvo-ios.yml`) | usługa GitHub | 2026-09 | workflow w repo aplikacji właściciela |
-| `zgodnosc.py`, `ikony.cjs` (sharp), `zrzuty.cjs` (playwright-core, axe-core) | profil zgodności → wymagania sklepów; ikony bez alfy, adaptacyjne i ekran startowy; zrzuty iPhone 17 Pro Max i Pixel w obu motywach z kontrolami | własny kod | n/d | skrypt |
+| [GitHub Actions `macos-26`](https://github.com/actions/runner-images) | symulator iOS: zrzuty jasny / ciemny / duża czcionka, logi (`jarvo skrypt ios_ci`, `templates/ci/jarvo-ios.yml`) | usługa GitHub | 2026-09 | workflow w repo aplikacji właściciela |
+| `jarvo skrypt zgodnosc`, `ikony.cjs` (sharp), `zrzuty.cjs` (playwright-core, axe-core) | profil zgodności → wymagania sklepów; ikony bez alfy, adaptacyjne i ekran startowy; zrzuty iPhone 17 Pro Max i Pixel w obu motywach z kontrolami | własny kod | n/d | skrypt |
 
 Wszystkie źródła bez kluczy. Odmowa źródła = blokada, bez obchodzenia; opinii z Google Play nie pobieramy ([MOBILE.md](MOBILE.md)).
 
@@ -224,7 +224,7 @@ Wszystkie źródła bez kluczy. Odmowa źródła = blokada, bez obchodzenia; opi
 | [cua-driver](https://github.com/trycua/cua) 0.21.0 | sterownik ekranu w Komputerze (AT-SPI, zrzuty, wejście w tle); telemetria i aktualizacje wyłączone, suma SHA-256 w `vendor/zrodla.yaml` | MIT | 2026-10 | binarka w obrazie `jarvo-komputer` |
 | wtyczka `jarvo-komputer` (`komputer/plugin`) | narzędzie `komputer`: `stan` (czy Komputer działa, pauza, kto steruje), `dziennik` (ostatnie działania bez treści), `oddaj` (prośba do właściciela jako pauza z powodem); natywnie strony przez bramkę i wejście z twardymi zasadami: `idz` (navigate), `patrz` (drzewo z numerami), `kroki` (run_steps: do 20 działań, każdy krok oceniony), `czekaj` (wait_for do 30 s); wznowić nie umie | własny kod (MIT) | n/d | wtyczka Hermesa, healthcheck `komputer/plugin/__init__.py stan` (opcjonalny) |
 | [Pandoc](https://github.com/jgm/pandoc) | konwersje dokumentów (MD ↔ DOCX ↔ PDF ↔ HTML), skill `dokumenty` | GPL-2.0 | 2026-09 | CLI |
-| Chromium (z obrazu) + pandoc | Markdown/HTML/DOCX → PDF (`konwertuj.py`), bez osobnej usługi; `dokumenty`, `zlozenie-pakietu` | BSD / GPL-2.0 | n/d | skrypt |
+| Chromium (z obrazu) + pandoc | Markdown/HTML/DOCX → PDF (`jarvo skrypt konwertuj`), bez osobnej usługi; `dokumenty`, `zlozenie-pakietu` | BSD / GPL-2.0 | n/d | skrypt |
 | [LibreOffice](https://www.libreoffice.org) | XLSX/PPTX/DOC → PDF (dodatek `office`) | MPL-2.0 | 2026-09 | CLI |
 | [OCRmyPDF](https://github.com/ocrmypdf/OCRmyPDF) | OCR skanów | MPL-2.0 | 2026-09 | CLI |
 | [qpdf](https://github.com/qpdf/qpdf) | operacje na PDF (łączenie, naprawa) | Apache-2.0 | 2026-09 | CLI |
@@ -233,8 +233,8 @@ Wszystkie źródła bez kluczy. Odmowa źródła = blokada, bez obchodzenia; opi
 Ekran: stałe zgody na działania w tle (`cua:<działanie>:background`) i na działania wejścia na wierzchu w aktywnym
 oknie (`cua:<działanie>:foreground`); okno na wierzch zatwierdza człowiek. Szczegóły: [KOMPUTER.md](KOMPUTER.md).
 
-Warsztat (`skills/warsztat/`): pakiet końcowy misji składa `pack.py` (w `profiles/jarvo/scripts/`), PDF robi `konwertuj.py` (wspólny skill `konwersja-plikow`),
-listę do wyboru sprawdza `lista-wyboru/scripts/lista.py` (plan, model raz na sklep, kategorie, źródła, linki zapytaniem
+Warsztat (`skills/warsztat/`): pakiet końcowy misji składa `jarvo skrypt pack` (w `profiles/jarvo/scripts/`), PDF robi `jarvo skrypt konwertuj` (wspólny skill `konwersja-plikow`),
+listę do wyboru sprawdza `lista.rs` (plan, model raz na sklep, kategorie, źródła, linki zapytaniem
 jak przeglądarka, wynik ze stemplem); wtyczka Hermesa `document-reader` czyta dokumenty.
 
 Z katalogu wtyczek Hermesa do oceny w fazie 6: `afterforge` (zamienia porażki agentów
@@ -245,7 +245,7 @@ w przejrzane testy regresji), `gonogo` (wynik evali → decyzja o wdrożeniu).
 ## Wszyscy agenci: skill `konwersja-plikow`
 
 Wspólny skill floty (`shared/skills/konwersja-plikow/`, wzór: [convt](https://github.com/opencoredev/convt), AGPL-3.0,
-bez jego kodu): `konwertuj.py` wybiera najtańszą trasę przez silniki, które są w obrazie (bez silnika trasa znika).
+bez jego kodu): `jarvo skrypt konwertuj` wybiera najtańszą trasę przez silniki, które są w obrazie (bez silnika trasa znika).
 Metadane (miejsce GPS, telefon, daty, autor, opisy) nie przechodzą przez żadną zamianę zdjęcia, filmu ani dźwięku,
 a `--usun-metadane` daje ten sam plik bez nich, bez przekodowania; `--metadane` pokazuje, co plik mówi o człowieku.
 Dokumenty też: PDF (exiftool + qpdf przepisuje plik) i DOCX, XLSX, PPTX, ODT, ODS, ODP (właściwości w XML czyści
@@ -267,7 +267,7 @@ z nazwiskami skrypt tylko wskazuje.
 
 ## Wszyscy agenci: skill `odczyt-ekranu`
 
-Wspólny skill floty (`shared/skills/odczyt-ekranu/`, decyzja właściciela 2026-10-17): `ocr.py` czyta tekst ze zrzutu
+Wspólny skill floty (`shared/skills/odczyt-ekranu/`, decyzja właściciela 2026-10-17): `jarvo skrypt ocr` czyta tekst ze zrzutu
 ekranu, skanu, zdjęcia, PDF albo klatki filmu (`--czas`) na serwerze, bez sieci i bez tokenów modelu. Wynik: sam tekst,
 `--format json` (linie z ramką w pikselach i pewnością), `--format md` (Markdown z układu strony) albo `--szukaj`
 (gdzie jest napis: ramka i środek do kliknięcia, bez wielkości liter i ogonków). Zwykły `python3` sam przechodzi do
@@ -287,24 +287,24 @@ chiński tekst czyta tylko Indra.
 ## Web, Studio, Wideograf: skill `izometria`
 
 Wspólny skill (`shared/skills/izometria/`): klikalne figury izometryczne ze świeceniem w jednym pliku HTML (czysty SVG,
-bez bibliotek), PNG w chwili t i film. Szablon, kernel i przykłady z iso-glow bez zmian w `assets/iso-glow/`; `iso.py`
+bez bibliotek), PNG w chwili t i film. Szablon, kernel i przykłady z iso-glow bez zmian w `assets/iso-glow/`; `jarvo skrypt iso`
 dokłada polskie napisy, krój OFL zamiast Google Fonts, kolor marki z kontrastem na obu motywach, tryb kadru do
 `<iframe>`, kontrolę figur i zegar wirtualny (`iso_jarvo.js`), dzięki któremu PNG i film wychodzą zawsze tak samo.
-`iso.py flota` robi figurę floty z `fleet.yaml` (`iso_flota.js`: mostek Jarva, pokoje agentów, demo = droga zlecenia).
+`jarvo skrypt iso flota` robi figurę floty z `fleet.yaml` (`iso_flota.js`: mostek Jarva, pokoje agentów, demo = droga zlecenia).
 
 | Narzędzie | Po co | Licencja | Ostatni commit | Integracja |
 |---|---|---|---|---|
 | [iso-glow](https://iso-glow.vercel.app) (April Zhu) na [iso-figure](https://github.com/MrBongoC/ai-iso-skill) (Tolga Cohce) | szablon galerii, kernel izometrii, klasy świecenia, palety, 2 przykłady | MIT | paczka 2026-10 (`1e69ce1…`), iso-figure 2026-10-04 | kopia w skillu |
-| JetBrains Mono (z krojów HQ, `hq/web/fonts/kroje`) | krój figur z polskimi znakami, w pliku strony | OFL-1.1 | n/d | build kopiuje obok `iso.py` |
-| Chromium + playwright-core (Node, z obrazu) | `iso.py png` i `sprawdz --przegladarka` (`iso_render.cjs`) | BSD / Apache-2.0 | n/d | skrypt |
-| `html_wideo.py` Wideografa | `iso.py wideo`: film klatka po klatce (`--preset jarvo`) | nasz | n/d | skrypt |
+| JetBrains Mono (z krojów HQ, `hq/web/fonts/kroje`) | krój figur z polskimi znakami, w pliku strony | OFL-1.1 | n/d | build kopiuje obok `jarvo skrypt iso` |
+| Chromium + playwright-core (Node, z obrazu) | `jarvo skrypt iso png` i `sprawdz --przegladarka` (`iso_render.cjs`) | BSD / Apache-2.0 | n/d | skrypt |
+| `jarvo skrypt html_wideo` Wideografa | `jarvo skrypt iso wideo`: film klatka po klatce (`--preset jarvo`) | nasz | n/d | skrypt |
 
 ---
 
 ## Łowca i Sherlock: skill `ostrozna-przegladarka`
 
 Wspólny skill (`shared/skills/ostrozna-przegladarka/`, decyzja właściciela z 2026-10-11): gdy zwykła droga dostała
-odmowę (403/429, „Just a moment…”, „Human Verification”, captcha), `ostrozna.py <url>` czyta tę jedną stronę
+odmowę (403/429, „Just a moment…”, „Human Verification”, captcha), `jarvo skrypt ostrozna <url>` czyta tę jedną stronę
 Camoufoxem: Firefoksem, który pokazuje spójny odcisk zwykłej przeglądarki (bez `navigator.webdriver`). Wynik:
 Markdown głównej treści (trafilatura), HTML po JavaScripcie albo zrzut. Nigdy domyślnie i nigdy do API rejestrów.
 
@@ -321,7 +321,7 @@ Aleo i rejestr.io (403); G2 raz przepuszcza, raz nie. Wyniki Google zabrania rob
 
 | Narzędzie | Po co | Licencja | Ostatni commit | Integracja |
 |---|---|---|---|---|
-| [Camoufox](https://github.com/daijro/camoucat) 159.0-beta.51 (binarka z wydania `camoucat-bin`, SHA-256 amd64 i arm64 w `infra/Dockerfile`) | Firefox z podmienionym odciskiem przeglądarki; w obrazie tylko fonty z grup Linuksa (bez grup macOS i Windows, bez fontów Adobe i Microsoftu, bez Iosevki), więc udaje tylko Linuksa; bez pobierania wtyczek GMP przy starcie | MPL-2.0 | 2026-12 | `/opt/jarvo/camoufox`, healthcheck `ostrozna.py --sprawdz` |
+| [Camoufox](https://github.com/daijro/camoucat) 159.0-beta.51 (binarka z wydania `camoucat-bin`, SHA-256 amd64 i arm64 w `infra/Dockerfile`) | Firefox z podmienionym odciskiem przeglądarki; w obrazie tylko fonty z grup Linuksa (bez grup macOS i Windows, bez fontów Adobe i Microsoftu, bez Iosevki), więc udaje tylko Linuksa; bez pobierania wtyczek GMP przy starcie | MPL-2.0 | 2026-12 | `/opt/jarvo/camoufox`, healthcheck `jarvo skrypt ostrozna --sprawdz` |
 | biblioteka [`camoufox`](https://pypi.org/project/camoufox/) 0.5.6 + [Playwright](https://github.com/microsoft/playwright-python) 1.62.0 | odcisk przeglądarki (BrowserForge) i sterowanie Firefoksem; Playwright na Node z obrazu | MIT / Apache-2.0 | 2026-09 | venv `/opt/jarvo/venv` |
 | GTK 3 (`libgtk-3-0t64`, apt) | biblioteka, bez której Firefox nie startuje, także bez okna | LGPL-2.1 | n/d | pakiet systemowy |
 
@@ -330,9 +330,9 @@ Aleo i rejestr.io (403); G2 raz przepuszcza, raz nie. Wyniki Google zabrania rob
 ## Web, Wideograf, Mobile: skill `warsztat-3d`
 
 Wspólny skill (`shared/skills/warsztat-3d/`): model 3D z kodu Pythona (build123d), wymiary w mm, parametry na górze
-skryptu. `cad.py zbuduj` daje STEP (CAD, wycena), STL i 3MF (druk 3D; zestaw: osobny STL każdej części), GLB
+skryptu. `jarvo skrypt cad zbuduj` daje STEP (CAD, wycena), STL i 3MF (druk 3D; zestaw: osobny STL każdej części), GLB
 (strona, aplikacja, scena Three.js) i raport JSON (wymiary, objętość, masa w materiale, poprawność, części);
-`cad.py podglad` robi PNG, a `cad.py obrot` film MP4 z obracającym się modelem. Budowa idzie w osobnym venvie
+`jarvo skrypt cad podglad` robi PNG, a `jarvo skrypt cad obrot` film MP4 z obracającym się modelem. Budowa idzie w osobnym venvie
 bez sieci (`cad_model.py` blokuje gniazda i `export_to_pcbway`); podgląd to strona z Three.js w Chromium z obrazu
 (`cad_render.cjs`, WebGL na CPU, każdy adres poza stroną odrzucony). Blender: na razie nie (decyzja właściciela,
 może później jako dodatek obrazu).
@@ -343,14 +343,14 @@ może później jako dodatek obrazu).
 | [OCP](https://github.com/CadQuery/OCP) (`cadquery-ocp-novtk` 8.0.1.1.0) | jądro OpenCascade 8.0 (bryły, operacje logiczne, siatki) | Apache-2.0; OpenCascade LGPL-2.1 z wyjątkiem | `a6d078c` (tag `8.0.1.1`) | ten sam venv (~0,38 GB z 0,77 GB) |
 | [three.js](https://github.com/mrdoob/three.js) 0.188.0 | podgląd PNG i klatki filmu obrotu (GLTFLoader, RoomEnvironment, krawędzie) | MIT | `ef8cc64` (r188) | npm w obrazie ([`package.json`](../infra/node/package.json)) |
 | Chromium + playwright-core (Node, z obrazu) | strona podglądu `cad_podglad.html` (SwiftShader) | BSD / Apache-2.0 | n/d | `cad_render.cjs` |
-| FFmpeg (z obrazu) | klatki → MP4 (H.264, yuv420p, faststart) | LGPL/GPL | n/d | `cad.py obrot` |
+| FFmpeg (z obrazu) | klatki → MP4 (H.264, yuv420p, faststart) | LGPL/GPL | n/d | `jarvo skrypt cad obrot` |
 
 ---
 
 ## Wideograf i Jarvo: skille `film-rysowany`, `pracownia-malarza`, `voxel-ascii`
 
 Wspólne skille (`shared/skills/`) na silnikjava właściciela (`f63c094`, MIT), instalowanym na żądanie
-(`narzedzia.py instaluj silnikjava`, bez obrazków dokumentacji, nagrań głosów przykładów i `tools/`). Jarvo robi sam
+(`jarvo skrypt narzedzia instaluj silnikjava`, bez obrazków dokumentacji, nagrań głosów przykładów i `tools/`). Jarvo robi sam
 obraz i krótki filmik, Wideograf filmy do publikacji. Cztery podobne rzeczy, cztery skille:
 
 | Skill | Co to jest | Przykład zlecenia |
@@ -362,9 +362,9 @@ obraz i krótki filmik, Wideograf filmy do publikacji. Cztery podobne rzeczy, cz
 
 | Narzędzie | Po co | Licencja | Ostatni commit | Integracja |
 |---|---|---|---|---|
-| silnik rysowany (`src/` silnikjava) | ręka z fizyką, pismo kreskami liter, kamera, ścieranie, lint zasad rysownika | MIT | 2026-11 | `rysowany.py` (strona w kontrakcie jarvo, render `html_wideo.py`, lint i audyt w naszej przeglądarce, lektor z `film.py narracja`, projekt edytora) |
-| malarz (`.claude/skills/malarz`) | obraz z tysięcy pociągnięć pędzla albo kresek na papierze, pracownia, szkicownik | MIT | 2026-11 | Node przez `narzedzia.py uruchom silnikjava`, film `pracownia.py` |
-| voxel ASCII (`.claude/skills/voxel-ascii`) + numpy, scipy 1.16.3, Pillow | świat z klocków, światło, animacja, filtr ASCII | MIT / BSD / HPND | 2026-11 | `voxel.py` (`nice -n 15`, 2 procesy), pełny film przez `zapas-mocy` |
+| silnik rysowany (`src/` silnikjava) | ręka z fizyką, pismo kreskami liter, kamera, ścieranie, lint zasad rysownika | MIT | 2026-11 | `jarvo skrypt rysowany` (strona w kontrakcie jarvo, render `jarvo skrypt html_wideo`, lint i audyt w naszej przeglądarce, lektor z `jarvo skrypt film narracja`, projekt edytora) |
+| malarz (`.claude/skills/malarz`) | obraz z tysięcy pociągnięć pędzla albo kresek na papierze, pracownia, szkicownik | MIT | 2026-11 | Node przez `jarvo skrypt narzedzia uruchom silnikjava`, film `jarvo skrypt pracownia` |
+| voxel ASCII (`.claude/skills/voxel-ascii`) + numpy, scipy 1.16.3, Pillow | świat z klocków, światło, animacja, filtr ASCII | MIT / BSD / HPND | 2026-11 | `jarvo skrypt voxel` (`nice -n 15`, 2 procesy), pełny film przez `zapas-mocy` |
 | kroje stylów (31 rodzin z google/fonts) | pismo stylów bez sieci w renderze | OFL / Apache-2.0 | n/d | `/_lib/silnikjava/kroje/fonts.css` |
 
 ---
@@ -408,7 +408,7 @@ w ciągu 12 miesięcy albo świadomy wyjątek), przypięta wersja i healthcheck.
 | Warstwa | Co |
 |---|---|
 | Hermes | wersja przypięta w `vendor/natywne.yaml` (sekcja `hermes`), instalowana własnym menedżerem z Pythonem, Node i ffmpeg |
-| przeglądarki | Google Chrome z systemu (`rust/jarvo-logika-instalacji/src/chrome.rs`, `browser_exec` i Komputer Jarva przez CDP); Camoufox (Firefox) dla `ostrozna.py` Łowcy i Sherlocka po odmowie strony |
+| przeglądarki | Google Chrome z systemu (`rust/jarvo-logika-instalacji/src/chrome.rs`, `browser_exec` i Komputer Jarva przez CDP); Camoufox (Firefox) dla `jarvo skrypt ostrozna` Łowcy i Sherlocka po odmowie strony |
 | narzędzia Node | `infra/node/package.json` (`lighthouse`, `axe-core`, `playwright-core`, `sharp`, `svgo`, `favicons`, `linkinator`, `html-validate`, `dembrandt`, `inspo-mcp`, `three`) |
 | narzędzia Pythona | venv `narzedzia` z `infra/python/natywne/` (trafilatura, yt-dlp, onnx-asr, misaki + `en_core_web_sm`, phonemizer, camoufox, Playwright) |
 | warsztat 3D | venv `cad` (`build123d` na OpenCascade, lock z sumami sha256) |

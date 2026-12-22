@@ -1,6 +1,6 @@
 // ------------------------------------------------------------------ edytor: przekazanie do programów montażowych
-// Menu „Do programu montażowego” przy Eksportuj: POST /edit/nle (hq/plugin/eksport_nle.py) zapisuje plik obok filmu
-// (napisy jako <film>.edytor.srt i .edytor.vtt: <film>.srt to plik napisy.py Wideografa) albo folder <film>-nle/;
+// Menu „Do programu montażowego” przy Eksportuj: POST /edit/nle (eksport_nle.rs) zapisuje plik obok filmu
+// (napisy jako <film>.edytor.srt i .edytor.vtt: <film>.srt to plik napisy.rs Wideografa) albo folder <film>-nle/;
 // tu wybór formatu, pobranie plików, lista tego, co nie przechodzi 1:1, i rozdziały YouTube do skopiowania.
 // Wzór: „Export, NLE handoff” Scarlet (MIT).
 

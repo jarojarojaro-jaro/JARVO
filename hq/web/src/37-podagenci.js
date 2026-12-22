@@ -1,5 +1,5 @@
 // Podagenci sesji omp (Operator, Kernel) na żywo (docs/HQ.md „Podagenci omp”; 28.11 właściciel: „musi się to
-// wyświetlać w panelu, że jest ich 3 i pracują”). Serwer (hq/plugin/podagenci_omp.py) wysyła listę tylko przy zmianie:
+// wyświetlać w panelu, że jest ich 3 i pracują”). Serwer (hq_podagenci_omp.rs) wysyła listę tylko przy zmianie:
 // zdarzenie `rozmowca.podagenci` {klucz, podagenci, at} i pola `podagenci`, `podagenci_at` rozmówcy w GET /app; z dwóch
 // źródeł wygrywa nowsze (`at`). W rdzeniu tylko sklep, licznik przy rozmówcy (lewa kolumna, dok telefonu) i wejście
 // paska nad kompozytorem; sam pasek z listą to pakiet „podagenci” (37-podagenci-pasek.js), wczytywany dopiero, gdy

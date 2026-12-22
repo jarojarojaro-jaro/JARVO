@@ -22,14 +22,14 @@
   natywnej: Windows `%LOCALAPPDATA%\Jarvo\dane\jarvo\knowledge`, macOS `~/.jarvo/dane/…`, Linux
   `~/.local/share/jarvo/dane/…`, `JARVO_ROOT` przenosi), więc
   zmiana w kodzie albo flocie musi do niego dotrzeć. Zasiew przy każdej instalacji i aktualizacji (krok „Flota”,
-  `wiedza.py zasiej`) odświeża sam:
+  `jarvo skrypt wiedza zasiej`) odświeża sam:
   lustro `docs/*.md` w `zrodla/jarvo-repo/` i tam też, w układzie repo, SOUL, README, CHANGELOG i rubryka każdego profilu,
   materiały skilli (`references/**/*.md`, z podkatalogami) i spis źródeł (`vendor/zrodla.md`), bloki `Jarvo:GEN` hubów agentów (skille, skrypty,
   skille zewnętrzne, serwery MCP, nazwy zmiennych, narzędzia, evals, ostatnie zmiany z `CHANGELOG.md` profilu i linki do
   kopii jego plików), węzły grafu `fleet/skille/` (każdy skill: opis, agenci, powiązane skille, skrypty, materiały)
   i opis agenta z `fleet.yaml`; lint skarbca wskazuje notatki o flocie
   z odwołaniem do skryptu, którego już nie ma. Dlatego każda zmiana zachowania agenta ma wpis w CHANGELOG profilu. Wszystko inne, co opisuje kod (szablony i treści w `knowledge/`, `wiedza/SCHEMA.md`,
-  generatory hubów w `wiedza.py`), zmieniamy w tym samym commicie; po instalacji sprawdzamy, że skarbiec mówi to samo
+  generatory hubów w `jarvo skrypt wiedza`), zmieniamy w tym samym commicie; po instalacji sprawdzamy, że skarbiec mówi to samo
   co repo (np. `grep` w `<dane>/jarvo/knowledge`), a `jarvo wiedza lint` jest bez błędów.
   **Wszystko ma być w grafie wiedzy:** nowy agent, skill, skrypt albo zmiana zachowania ma trafić do grafu (zakładka Wiedza),
   najlepiej przez zasiew z repo; czego zasiew nie obejmuje, dodajemy do zasiewu w tym samym commicie, a nie ręcznie w skarbcu.
@@ -41,11 +41,11 @@
   komputerze użytkownika poza katalogiem Jarva (PATH, autostart, pliki) tylko przez `rust/jarvo-logika-instalacji/src/zmiany_hosta.rs` (dziennik
   cofany przy `jarvo uninstall`). Wersja Hermesa tylko w `vendor/natywne.yaml` (sekcja `hermes`).
   Opis zmian instalacji w `docs/INSTALER.md`.
-- Przed commitem: `python -m pytest -q` i `jarvo skrypt validate` bez błędów (na Windows i macOS z
+- Przed commitem: `python -m pytest -q` i `JARVO_REPO=$PWD jarvo skrypt validate` bez błędów (na Windows i macOS z
   `PYTHONUTF8=1`; na Windows `python`, nie `python3`). Na czystej maszynie najpierw `make dev-deps` (pytest, pyyaml,
   shellcheck z `requirements-dev.txt`) — nie doinstalowujemy narzędzi ręcznie, wszystko jest przypięte w repo.
 - Push pilnuje hak `scripts/hooks/pre-push` (włączenie w klonie: `git config core.hooksPath scripts/hooks`): przed
-  każdym pushem idzie `jarvo skrypt validate`, w tym `jarvo skrypt wolania` (wołania funkcji i metod, których nie ma).
+  każdym pushem idzie `jarvo skrypt validate`.
 - **Po każdym dodaniu test na działającej instalacji natywnej**, nie tylko pytest: instalacja próbna w osobnym
   katalogu (`JARVO_ROOT=<katalog>` i bootstrap z `JARVO_REF=<commit>` albo `jarvo --korzen <katalog> instaluj` z kodu
   repo), potem `jarvo doctor`,
@@ -53,8 +53,8 @@
   środowiskiem), a GUI przez panel (`tests/live/natywnie_panel.py`). Pełna próba jak w CI:
   `tests/live/natywnie_e2e.py sprawdz|panel|komputer`. Wszystko ma się spinać: instalacja → doctor → realne użycie;
   na pięciu systemach sprawdza to `natywnie.yml` po każdym pushu.
-- **Filmy renderujemy szybko.** Bez motion bluru (`html_wideo.py --subklatki` zostaje na 1), klatki w kilku
-  przeglądarkach naraz (`html_wideo.py wideo` robi to sam, `--rownolegle N`; inne silniki: `klatki --czasy`
+- **Filmy renderujemy szybko.** Bez motion bluru (`jarvo skrypt html_wideo --subklatki` zostaje na 1), klatki w kilku
+  przeglądarkach naraz (`jarvo skrypt html_wideo wideo` robi to sam, `--rownolegle N`; inne silniki: `klatki --czasy`
   po kawałkach), potem sklejenie ffmpeg. Jeśli render i tak potrwa dłużej
   niż kilka minut, najpierw mówimy właścicielowi, ile, zanim go puścimy.
   Gotowy film wysyłamy właścicielowi (on pobiera go do siebie), a potem usuwamy w piaskownicy klatki, nagrania

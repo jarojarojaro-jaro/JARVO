@@ -326,7 +326,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
   const wyslij = async () => {
     if (!mozna) return;
     if (Komendy.parsuj(tekst)) { wykonajKomende(tekst.trim()); return; }
-    // powyżej progu WIELU (wzmianki.py i 12-wzmianki.js) pytamy, zanim praca pójdzie do kilku agentów naraz
+    // powyżej progu WIELU (hq_wzmianki.rs i 12-wzmianki.js) pytamy, zanim praca pójdzie do kilku agentów naraz
     if (a.wielu && !(await akcje.zapytaj({ rodzaj: "wielu", dane: { n: a.agenci.length } }))) return;
     akcje.wyslij({ watek, tekst: tekst.trim(), pliki, obrazy, adresaci: a.zrodlo === "wybor" ? a.adresaci : null, koordynator, czat: !watek && czat });
     setTekst(""); setPliki([]); setObrazy([]); setWzm(null);

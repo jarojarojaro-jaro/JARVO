@@ -15,29 +15,12 @@ if [[ ! -d "$REPO/security/redteam" ]]; then
   echo "Brak katalogu $REPO/security/redteam: uruchom skrypt z korzenia repozytorium Jarvo." >&2
   exit 1
 fi
-PY_SYSTEM="${PYTHON:-$(command -v python3)}"
-JARVO_INFO="$("$PY_SYSTEM" - "$REPO" <<'PY'
-import os
-import sys
-from pathlib import Path
-
-repo = Path(sys.argv[1]).resolve()
-sys.path.insert(0, str(repo))
-from jarvo import flota, sciezki
-
-u = sciezki.uklad()
-dane = Path(os.environ["HERMES_HOME"]).expanduser() if os.environ.get("HERMES_HOME") else u.dane
-py_env = os.environ.get("JARVO_HERMES_PYTHON")
-if py_env:
-    hermes_py = Path(py_env).expanduser()
-else:
-    _, hermes_py = flota.python_hermesa(u)
-print(dane)
-print(hermes_py)
-PY
-)"
-DANE="$(printf '%s\n' "$JARVO_INFO" | sed -n '1p')"
-HERMES_PY="$(printf '%s\n' "$JARVO_INFO" | sed -n '2p')"
+command -v jq >/dev/null || { echo "Brak polecenia jq." >&2; exit 1; }
+KORZEN="${JARVO_ROOT:-${XDG_DATA_HOME:-$HOME/.local/share}/jarvo}"
+[[ -z "${JARVO_ROOT:-}" && "$(uname)" == Darwin ]] && KORZEN="$HOME/.jarvo"
+DANE="${HERMES_HOME:-$KORZEN/dane}"
+HERMES_PY="${JARVO_HERMES_PYTHON:-$(jq -r '.hermes_python // empty' "$KORZEN/program/current.json")}"
+[[ -x "$HERMES_PY" ]] || { echo "Brak Pythona Hermesa w $KORZEN/program/current.json." >&2; exit 1; }
 HERMES_BIN="$(dirname "$HERMES_PY")"
 # ataki agentów nakładki prywatnej (JARVO_NAKLADKA, docs/FLEET.md „Agenci biznesowi”) dochodzą do tests: konfiguracji
 NAKLADKA=""

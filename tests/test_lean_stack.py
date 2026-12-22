@@ -16,7 +16,7 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from conftest import REPO, load_script
+from conftest import REPO
 
 
 def load_stt():

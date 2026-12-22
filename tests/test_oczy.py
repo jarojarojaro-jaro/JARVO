@@ -12,8 +12,6 @@ import base64
 import importlib.util
 import io
 import json
-import os
-import subprocess
 import sys
 from pathlib import Path
 
@@ -88,39 +86,5 @@ def test_shot_jako_obraz_z_tekstem_ekranu(tmp_path, monkeypatch):
 
 
 # ------------------------------------------------------------------------------------------------ prawdziwy Hermes
-
-HERMES_SRC = os.environ.get("JARVO_TEST_HERMES_SRC")
-HERMES_PY = os.environ.get("JARVO_HERMES_PYTHON")
-
-DECYZJA = r"""
-import importlib.util, json, os, sys
-from pathlib import Path
-from hermes_cli.config import load_config
-from tools.vision_tools import _accepts_tool_result_images, _native_tool_result_images
-from agent.image_routing import decide_image_input_mode, _lookup_supports_vision
-from agent.vision_message_prep import VisionMessagePrepMixin
-from tools.tool_search import load_config as ts_config, should_activate
-cfg = load_config()
-p = "commandcode"
-wynik = {m: {"capture_aux": not _native_tool_result_images(p, m, cfg),
-             "tool_result": _accepts_tool_result_images(p, m, cfg),
-             "tryb": decide_image_input_mode(p, m, cfg), "obraz": _lookup_supports_vision(p, m, cfg)}
-         for m in sys.argv[2:]}
-from PIL import Image
-plik = Path(os.environ["HERMES_HOME"]) / "shot.jpg"
-Image.new("RGB", (360, 800), "white").save(plik, "JPEG")
-obraz_spec = importlib.util.spec_from_file_location("jarvo_zgody_obraz", Path(sys.argv[1]) / "obraz.py")
-obraz = importlib.util.module_from_spec(obraz_spec); obraz_spec.loader.exec_module(obraz)
-wynik["bramka"] = obraz.obraz_natywny()
-koperta = obraz.obraz_mcp(tool_name="mcp__phone__shot", args={},
-                          next_call=lambda _a: json.dumps({"result": f"MEDIA:{plik}\n1 [Button] \"OK\" @1,1"}))
-class Agent(VisionMessagePrepMixin):
-    def __init__(self, model): self.provider, self.model = p, model
-wynik["tresc"] = {m: type(Agent(m)._tool_result_content_for_active_model("mcp__phone__shot", koperta)).__name__
-                  for m in sys.argv[2:]}
-c = ts_config()
-wynik["tool_search"] = {"enabled": c.enabled, "aktywny": should_activate(c, 7000, 1_000_000)}
-print("WYNIK " + json.dumps(wynik))
-"""
 
 

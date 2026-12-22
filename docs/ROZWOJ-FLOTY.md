@@ -9,7 +9,7 @@ wskazówki do projektu, nie porada prawna.
 
 Miarą jest to, co już robią Web i Wideograf: **gotowy, sprawdzalny w sekundę wynik, którego zwykły czat
 z AI nie da, bo nie ma narzędzi, danych ani pamięci.** Web daje `llms.txt`, sitemapę, stronę 404, favicony i WebP
-sprawdzone 23-punktową listą widoczności (`seo_check.py`). Wideograf tnie długie nagranie na rolki z napisami i oddaje je do
+sprawdzone 23-punktową listą widoczności (`jarvo skrypt seo_check`). Wideograf tnie długie nagranie na rolki z napisami i oddaje je do
 wbudowanego edytora.
 
 Z tego wynikają cztery reguły tego planu:
@@ -53,7 +53,7 @@ Te punkty nie wymagają decyzji, tylko poprawki:
    a SOUL agenta dostaje wygenerowaną listę tego, czego nie zrobi. Walidator odrzuca skill wołający polecenia Skarbca bez
    tej deklaracji. Zostaje: [ADS.md](ADS.md) podaje Graph API v25, a od 29.07.2026 jest v26.
 5. **Sherlock:** wtyczka OpenAlex od lutego 2026 wymaga klucza (`OPENALEX_API_KEY`). Naprawione 2026-10-03:
-   `sources.py --archive` zapisuje HTML i tekst strony.
+   `jarvo skrypt sources --archive` zapisuje HTML i tekst strony.
 6. **Studio i dokumentacja:** [TOOLBOX.md](TOOLBOX.md) wymienia Satori i resvg, a renderuje Playwright.
    Postiz od wersji 2.12 potrzebuje Temporal, Postgresa i Redisa (2–4 GB), więc nie zmieści się jako
    „lekki sidecar” obok floty.
@@ -73,7 +73,7 @@ z datą i surowym JSON-em jako dowodem.
 | [GUS REGON BIR](https://api.stat.gov.pl/Home/RegonApi) | dane firm spoza KRS, nowe podmioty dziennie | darmowy klucz e-mailem | 3/s, 6 000/h |
 | [CEIDG API v3](https://dane.biznes.gov.pl) | jednoosobowe działalności | darmowy token | 1 000/h |
 
-Łowca ma już `krs.py` i `ceidg.py` (CEIDG od 2026-10-05), więc moduł zaczyna od nich. Nakład: S.
+Łowca ma już `jarvo skrypt krs` i `jarvo skrypt ceidg` (CEIDG od 2026-10-05), więc moduł zaczyna od nich. Nakład: S.
 
 ## 5. Plan dla każdego agenta
 
@@ -140,7 +140,7 @@ spotkań zamienione w zadania.
 | 9 | Zadania | Todoist (oficjalne zdalne MCP) albo Notion, jeśli ich używasz; inaczej `TASKS.md` w skarbcu bez nowej usługi | S |
 | 10 | „Czy mogę to zapłacić?” | NIP i rachunek na białej liście VAT przed przelewem (powyżej 15 tys. zł rachunek spoza listy to brak kosztu i solidarna odpowiedzialność za VAT), kurs NBP do faktur zagranicznych; wspólny moduł z §4 | S |
 | 10b | e-Doręczenia | przekazywanie maila z powiadomieniem w panelu: od dziś (1.10.2026) każda firma z CEIDG musi mieć adres, a nieodebrana przesyłka po 14 dniach uznaje się za doręczoną | S |
-| 11 | `pack.py` v2 (tabela kierowania już naprawiona, §3) | paczka czyta artefakty z kart kanbana, sprawdza linki w `INDEX.md` i wyłapuje niezgodności między kartami (nazwy, ceny, adresy) | S |
+| 11 | `jarvo skrypt pack` v2 (tabela kierowania już naprawiona, §3) | paczka czyta artefakty z kart kanbana, sprawdza linki w `INDEX.md` i wyłapuje niezgodności między kartami (nazwy, ceny, adresy) | S |
 
 **Bezpieczeństwo poczty (reguła dwóch).** Czytanie maili łączy prywatne dane, obce treści i kanały
 wyjścia. Dlatego triage działa jako zadanie crona bez przeglądarki, sieci i terminala, a jedyne wyjścia to
@@ -158,7 +158,7 @@ w Wayback, datą i hashem, a skrypt potwierdza, że cytat naprawdę tam jest.
 
 | # | Co | Po co | Nakład |
 |---|---|---|---|
-| 1 | 🟡 rozbudowa `sources.py` | ✅ 2026-10-03: rejestr z numerami przy pobraniu, dopasowanie cytatu do zapisanego tekstu, link `#:~:text=` z podświetleniem, SHA-256 tekstu, liczba domen w `verify` (skill `cytowania`). Zostaje: kopia w Wayback (darmowy klucz archive.org) i poprzednia wersja strony z Wayback CDX | S |
+| 1 | 🟡 rozbudowa `jarvo skrypt sources` | ✅ 2026-10-03: rejestr z numerami przy pobraniu, dopasowanie cytatu do zapisanego tekstu, link `#:~:text=` z podświetleniem, SHA-256 tekstu, liczba domen w `verify` (skill `cytowania`). Zostaje: kopia w Wayback (darmowy klucz archive.org) i poprzednia wersja strony z Wayback CDX | S |
 | 2 | Prawo PL i UE | [prawo-pl-eli](https://github.com/jamarpl21/prawo-pl-eli) (MIT, 8 skilli: Sejm ELI, EUR-Lex, SAOS, CBOSA, UODO); projekt młody, więc przypięta rewizja i przegląd; ELI daje akty od 2025 tylko jako PDF (`poppler-utils` do obrazu) | S |
 | 3 | Rejestry firm | wspólny `rejestry_pl.py` (§4) | — |
 | 4 | Statystyki z pochodzeniem | [GUS BDL](https://api.stat.gov.pl/Home/BdlApi) i Eurostat: wartość, zmienna, jednostka, rok i adres zapytania, które ją odtwarza | S–M |
@@ -181,7 +181,7 @@ zasobu, karuzela jako PDF dla LinkedIna i PNG dla Instagrama.
 | 2 | `brand_lint.py` | kontrast WCAG AA, strefy bezpieczne 9:16, dozwolone fonty; polska typografia: twarda spacja po „w, z, i, o, u, a”, cudzysłowy „”, półpauzy | S |
 | 3 | `copy_check.py` | sito frazesów AI (dziś tylko w prompcie), limity znaków platform, długość hooka | S |
 | 4 | Biblioteka 8–10 szablonów | karuzela, PDF na LinkedIn, promocja, miniatura; sprawdzenie układu przy renderze (przepełnienie, minimalny font) | S–M |
-| 5 | Zasoby z licencją i oznaczenie AI | [Openverse](https://api.openverse.org/v1/) i Pexels (dźwięki z Openverse ma już Wideograf: `stock.py --typ dzwiek`); IPTC `DigitalSourceType=trainedAlgorithmicMedia` w obrazach AI (exiftool), bo od 2.08.2026 obowiązuje art. 50 AI Act | S |
+| 5 | Zasoby z licencją i oznaczenie AI | [Openverse](https://api.openverse.org/v1/) i Pexels (dźwięki z Openverse ma już Wideograf: `jarvo skrypt stock --typ dzwiek`); IPTC `DigitalSourceType=trainedAlgorithmicMedia` w obrazach AI (exiftool), bo od 2.08.2026 obowiązuje art. 50 AI Act | S |
 | 6 | (opcjonalnie) LanguageTool po polsku | własna instancja, 0,5–1 GB RAM: sieć na literówki i gramatykę, nie ocena stylu; tylko po pomiarze | M |
 | 7 | Publikacja | Postiz jako zewnętrzna usługa (osobny mały serwer albo Postiz Cloud) albo eksport ICS/CSV do ręcznego importu | S |
 

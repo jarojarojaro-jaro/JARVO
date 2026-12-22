@@ -4,55 +4,20 @@ mtime bez podprocesów, blokada zapisu w katalogu pracującego zadania i czysta 
 
 from __future__ import annotations
 
-import asyncio
 import json
 import os
 import shutil
-import sqlite3
 import subprocess
-import time
-from pathlib import Path
 
 import pytest
 
-from conftest import REPO, load_script
+from conftest import REPO
 
 HAS_NODE = bool(shutil.which("node"))
-EDL = {"zrodlo": "/x/stabilne.mp4", "dlugosc": 42.0, "slowa": [[0, 1, "a"], [1, 2, "b"]], "decyzje": [], "segmenty": [[0, 42.0]],
-       "wynik": {"przed_s": 42.01, "po_s": 31.53, "wyciete_s": 10.48, "ciec": 6}}
 # kolejność plików z prawdziwego przebiegu toru (t_d9f814cb, 4.12): nazwa → etap
-TOR = [("start.txt", None), ("stabilne.mp4", "stabilizacja"), ("arkusz-ruch.jpg", "stabilizacja"),
-       ("stabilne.mowa.json", "ciecie"), ("stabilne.auto.srt", "ciecie"), ("edl.json", "ciecie"), ("ciecie-ciecia", "ciecie"),
-       ("ciecie.mp4", "ciecie"), ("ciecie.slowa.json", "ciecie"), ("ciecie.mowa.json", "ciecie"), ("grade.json", "kolor"),
-       ("kolor-arkusz.jpg", "kolor"), ("kolor.mp4", "kolor"), ("f1.png", None), ("pion-rozmyte.mp4", "kadr"),
-       ("arkusz-pion.jpg", "kadr"), ("pion-przytnij.mp4", "kadr"), ("pion-dzwiek.mp4", "glosnosc"),
-       ("pion-dzwiek.napisy.mp4", "napisy"), ("wstawka.mp4", "plik:wstawka.mp4"), ("qa", "kontrola"),
-       ("ciecie.edycja.json", "ciecie")]
-
-
-def tor(film: Path, n: int | None = None, teraz: float | None = None) -> list[str]:
-    """Pierwsze n plików toru w katalogu filmu, puste, z mtime co 10 s (ostatni `teraz`, gdy podany)."""
-    film.mkdir(parents=True, exist_ok=True)
-    pliki = TOR[:n] if n else TOR
-    t0 = (teraz or time.time() - 1000) - 10 * (len(pliki) - 1)
-    for i, (nazwa, _) in enumerate(pliki):
-        p = film / nazwa
-        if nazwa in ("qa", "ciecie-ciecia"):
-            p.mkdir(exist_ok=True)
-        else:
-            p.write_text(json.dumps(EDL) if nazwa == "edl.json" else "", encoding="utf-8")
-        os.utime(p, (t0 + 10 * i, t0 + 10 * i))
-    return [x for x, _ in pliki]
 
 
 # ------------------------------------------------------------------ trasa wtyczki: kanban.db, korzenie, zapis
-
-def _zadania(api, *wiersze):
-    db = sqlite3.connect(api.HOME / "kanban.db")
-    db.execute("CREATE TABLE IF NOT EXISTS tasks (id TEXT PRIMARY KEY, status TEXT, assignee TEXT, workspace_path TEXT)")
-    db.executemany("INSERT OR REPLACE INTO tasks VALUES (?, ?, ?, ?)", wiersze)
-    db.commit()
-    db.close()
 
 
 # ------------------------------------------------------------------ 45-nazywo.js: czysta logika w node
