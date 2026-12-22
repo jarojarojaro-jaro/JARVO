@@ -46,6 +46,7 @@ jarvo-logika-wiedzy = { path = "jarvo-logika-wiedzy" }
 jarvo-argumenty = { path = "jarvo-argumenty" }
 libc = "0.2.192"
 liblzma = "0.4"
+mimalloc = { version = "0.1", default-features = false }
 percent-encoding = "2"
 pyo3 = { version = "0.30.1", features = ["abi3-py311"] }
 pyo3-build-config = "0.30.1"
