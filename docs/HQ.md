@@ -27,7 +27,7 @@ Aplikacja (szczegóły: sekcja [2f](#2f-aplikacja-rozmowa-pasek-szuflada)):
 ## 2. Architektura
 
 [Próba serwera Axum](../rust/README.md#osobny-serwer-panelu) korzysta z tych samych ścieżek wtyczki do zadań,
-raportów, osi floty, rozmów, aplikacji agentów, plików i źródeł Mózgu. Przeglądarka łączy się z serwerem
+raportów, osi floty, rozmów, aplikacji agentów, plików, źródeł Mózgu, podglądu i edytora. Przeglądarka łączy się z serwerem
 próbnym, który przekazuje strony, API i WebSocket dashboardu do Hermesa. Próba nie przełącza działającego panelu.
 
 ```

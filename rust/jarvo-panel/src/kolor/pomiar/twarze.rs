@@ -1029,7 +1029,7 @@ fn dekoduj(mapa: &HashMap<String, Tensor>, w: usize, h: usize) -> Result<Vec<[f6
         for (i, ((&c_raw, &o_raw), (bb, kp))) in cls
             .iter()
             .zip(obj.iter())
-            .zip(bbox.as_chunks::<4>().0.iter().zip(kps.chunks_exact(10)))
+            .zip(bbox.as_chunks::<4>().0.iter().zip(kps.as_chunks::<10>().0))
             .enumerate()
         {
             let c = c_raw.clamp(0.0, 1.0);

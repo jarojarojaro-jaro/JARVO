@@ -92,6 +92,7 @@ async fn uruchom() -> Result<(), String> {
         ));
     }
     let hub = strumien::Hub::default();
+    hub.ustaw_log(|wpis| eprintln!("jarvo-hq: {wpis}"));
     let klucz = Arc::new(klucz);
     let (aplikacja, rejestr, obserwator) =
         aplikacja(home, klucz.clone(), hub.clone(), hermes_port, adres.port(), proba)?;

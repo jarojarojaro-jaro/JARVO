@@ -549,19 +549,7 @@ fn uruchom_watek(listener: TcpListener, stan: StanPodgladu) -> Result<u16, Strin
     Ok(port)
 }
 
-fn uruchom_watek_sieci(
-    listener: TcpListener,
-    stan: StanPodgladu,
-) -> Result<
-    (
-        String,
-        u16,
-        tokio::sync::oneshot::Sender<()>,
-        std::sync::mpsc::Receiver<()>,
-        std::thread::JoinHandle<()>,
-    ),
-    String,
-> {
+fn uruchom_watek_sieci(listener: TcpListener, stan: StanPodgladu) -> Result<SiecPodgladu, String> {
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let addr = listener.local_addr().map_err(|e| e.to_string())?;
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
@@ -573,7 +561,13 @@ fn uruchom_watek_sieci(
             let _ = ack_tx.send(());
         })
         .map_err(|e| e.to_string())?;
-    Ok((addr.ip().to_string(), addr.port(), stop_tx, ack_rx, watek))
+    Ok(SiecPodgladu {
+        adres: addr.ip().to_string(),
+        port: addr.port(),
+        stop: Some(stop_tx),
+        ack: Some(ack_rx),
+        watek: Some(watek),
+    })
 }
 
 fn zatrzymaj_siec_podgladu(mut siec: SiecPodgladu) {
@@ -624,15 +618,7 @@ pub(crate) fn podglad_w_sieci(adres: Option<&str>) {
                 Err(_) => return,
             };
             match uruchom_watek_sieci(listener, stan.clone()) {
-                Ok((bounded_adres, bounded_port, stop, ack, watek)) => {
-                    g.siec = Some(SiecPodgladu {
-                        adres: bounded_adres,
-                        port: bounded_port,
-                        stop: Some(stop),
-                        ack: Some(ack),
-                        watek: Some(watek),
-                    });
-                }
+                Ok(siec) => g.siec = Some(siec),
                 Err(_) => return,
             }
         }

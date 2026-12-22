@@ -23,8 +23,10 @@ Hermes słucha lokalnie za panelem (`JARVO_HERMES_PORT`, domyślnie 9121). Klien
 nieprzeniesione trasy wtyczek Jarva do Hermesa i zlicza je. Bez tej opcji brak trasy Jarva daje 404.
 Przy `JARVO_E2E=1` nagłówek `X-Jarvo-Silnik: 0` symuluje niedostępny silnik rozmów bez przekazywania tras.
 
-`JARVO_PANEL_OBSERWATOR=1` uruchamia obsługę kolejki rozmów, zbieranie osi floty i podgląd plików.
-Włączaj ją tylko na oddzielnej instalacji, bez drugiego procesu prowadzącego te same rozmowy.
+`JARVO_PANEL_OBSERWATOR=1` uruchamia obsługę kolejki rozmów, obserwatora i zbieranie osi floty.
+Włączaj tę opcję tylko na oddzielnej instalacji, bez drugiego procesu prowadzącego te same rozmowy.
+Podgląd plików działa pod osobnym adresem `127.0.0.1:9120`. Ustawienie `JARVO_PREVIEW_PORT=0`
+wyłącza go. Konfiguracja dostępu sieciowego pozostaje w `jarvo/konfig/panel-siec.json`.
 `JARVO_HQ_API_BASE` wskazuje bramę profili Hermesa, domyślnie na `127.0.0.1:8642`.
 `JARVO_HERMES_PYTHON` wskazuje interpreter Hermesa dla wywołań jego prywatnych funkcji oraz skryptów
 aplikacji agentów. Odczyty zadań, raportów, osi i rozmów oraz strumień nie potrzebują tego pomocnika.
@@ -43,6 +45,15 @@ Test zgodności z przypiętą wersją Hermesa porównuje redakcję, ścieżki i 
 W środowisku testowym Hermesa uruchom `python tests/porownanie_panelu/hermes.py "$tmp" "$hermes" "$tmp/porcja.jsonl"`
 (`hermes` to katalog jego źródeł z wersji w `vendor/natywne.yaml`), potem z katalogu `rust`
 `JARVO_PORCJA_HERMESA="$tmp/porcja.jsonl" cargo test -p jarvo-panel porownanie`.
+
+Bramkę sieciową porównasz bez udostępniania panelu w sieci. Użyj tego samego zegara dla obu procesów
+(z korzenia repo, `tmp` to katalog z rozpakowanym archiwum jak wyżej):
+
+```sh
+cc -O2 -Wall -shared -fPIC tests/porownanie_panelu/zegar.c -o "$tmp/zegar.so"
+LD_PRELOAD="$tmp/zegar.so" python tests/porownanie_panelu/dostep.py "$tmp" "$tmp/siec.jsonl"
+(cd rust && JARVO_PORCJA_DOSTEPU="$tmp/siec.jsonl" LD_PRELOAD="$tmp/zegar.so" cargo test -p jarvo-panel porcja_dostepu_roznicowy)
+```
 
 ## Fundament dla modułów, CLI i panelu
 

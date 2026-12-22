@@ -189,12 +189,13 @@ def rozruch(panel, env, katalog):
     with serwer([str(panel)], osobne, katalog) as (k, wyniki):
         stan = k.get(P + '/health').raise_for_status().json()
         assert stan['pid'] == k.pid_serwera and stan['silnik'] == 'ok'
-        assert stan['rozmowy']['db_ok'] and stan['rozmowy']['watki'] == 0
+        # Synchronizacja zakłada stały wątek Jarva, poza listą zwykłych rozmów.
+        assert stan['rozmowy']['db_ok'] and stan['rozmowy']['watki'] == 1, stan
         assert stan['rozmowy']['limit'] == 3 and stan['obserwator']['bledy'] == 0
         assert k.post(P + '/e2e/limit', json={'limit': 1}).status_code == 404
         assert k.get(P + '/rozmowy').raise_for_status().json()['watki'] == []
         assert k.post(P + '/rozmowy', json={'tytul': 'Żółć'}).status_code == 201
-        assert k.get(P + '/health').raise_for_status().json()['rozmowy']['watki'] == 1
+        assert k.get(P + '/health').raise_for_status().json()['rozmowy']['watki'] == 2
     assert wyniki[-1][1][0] == 0 and b'panicked' not in wyniki[-1][1][2]
     with serwer([str(panel)], osobne, katalog) as (k, wyniki):
         watki = k.get(P + '/rozmowy').raise_for_status().json()['watki']

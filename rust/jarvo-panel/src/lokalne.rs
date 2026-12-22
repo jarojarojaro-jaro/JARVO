@@ -6300,15 +6300,12 @@ async fn grupuj_pliki_mlx(
     Ok((warianty, pierwszy_cfg.unwrap_or_default()))
 }
 
-#[derive(Debug, Clone)]
 struct OknoMlx {
-    kontekst: i64,
-    kv: String,
     miesci_sie: bool,
     z_zapasem: bool,
 }
 
-fn kandydaci_okna_mlx(meta: &MetaModel, rozmiar_wag_bajty: i64, sprzet: &Sprzet) -> Vec<OknoMlx> {
+fn pierwsze_okno_mlx(meta: &MetaModel, rozmiar_wag_bajty: i64, sprzet: &Sprzet) -> OknoMlx {
     let rozm_gib = rozmiar_wag_bajty as f64 / (1024.0 * 1024.0 * 1024.0);
     let mut apple_limit = limit_gpu_apple(sprzet.ram_gb, sprzet.wired_limit_mb);
     if apple_limit <= 0.0 && sprzet.vram_gb > 0.0 {
@@ -6321,32 +6318,19 @@ fn kandydaci_okna_mlx(meta: &MetaModel, rozmiar_wag_bajty: i64, sprzet: &Sprzet)
     }
     let mut okna: Vec<i64> = zbior.into_iter().collect();
     okna.sort_unstable_by(|a, b| b.cmp(a));
-    let wpis = |okno: i64, kv: &str, udzial: f64, miesci: bool| -> OknoMlx {
-        let kv_gib = pamiec_kv_gib(meta, okno, udzial, rozm_gib);
-        let zapas = zapas_obliczen_apple(okno, 512);
-        let lacznie = rozm_gib + kv_gib + zapas;
-        let zapas_ok = apple_limit > 0.0 && lacznie <= apple_limit * 0.90;
-        OknoMlx {
-            kontekst: okno,
-            kv: kv.to_owned(),
-            miesci_sie: miesci,
-            z_zapasem: miesci && zapas_ok,
-        }
-    };
-    let mut lista: Vec<OknoMlx> = Vec::new();
-    for (kv, udzial, _flagi) in TYPY_KV_MLX {
-        for okno in &okna {
-            let budzet_kv = apple_limit - rozm_gib - zapas_obliczen_apple(*okno, 512);
-            if apple_limit > 0.0 && zaokr(pamiec_kv_gib(meta, *okno, udzial, rozm_gib), 2) <= budzet_kv {
-                lista.push(wpis(*okno, kv, udzial, true));
+    for (_, udzial, _) in TYPY_KV_MLX {
+        for &okno in &okna {
+            let kv = pamiec_kv_gib(meta, okno, udzial, rozm_gib);
+            let zapas = zapas_obliczen_apple(okno, 512);
+            if apple_limit > 0.0 && zaokr(kv, 2) <= apple_limit - rozm_gib - zapas {
+                return OknoMlx {
+                    miesci_sie: true,
+                    z_zapasem: rozm_gib + kv + zapas <= apple_limit * 0.90,
+                };
             }
         }
     }
-    if lista.is_empty() {
-        let ostatnie = okna.last().copied().unwrap_or(KONTEKST_MIN);
-        lista.push(wpis(ostatnie, TYPY_KV_MLX[0].0, TYPY_KV_MLX[0].1, false));
-    }
-    lista
+    OknoMlx { miesci_sie: false, z_zapasem: false }
 }
 
 fn wybor_kwantyzacji_indeks(lista: &[WariantHF], indeksy: &[usize]) -> Option<usize> {
@@ -6528,13 +6512,7 @@ fn ocen_kwantyzacje_mlx(warianty: Vec<WariantHF>, sprzet: &Sprzet) -> (Vec<Waria
     let mut ocenione = warianty;
     for w in &mut ocenione {
         let (r_pl, r_en) = format_rozmiar(w.rozmiar);
-        let kand = kandydaci_okna_mlx(&w.meta, w.rozmiar_modelu, sprzet);
-        let k0 = kand.first().cloned().unwrap_or(OknoMlx {
-            kontekst: KONTEKST_MIN,
-            kv: "q4_0".to_owned(),
-            miesci_sie: false,
-            z_zapasem: false,
-        });
+        let k0 = pierwsze_okno_mlx(&w.meta, w.rozmiar_modelu, sprzet);
         let (miesci, zapas, tryb, et_pl, et_en): (bool, bool, String, String, String) = if !jest_apple {
             (
                 false,
