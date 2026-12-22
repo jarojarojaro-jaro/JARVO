@@ -48,7 +48,7 @@ Dla każdego scenariusza (i każdego powtórzenia):
      wobec expect.should / should_not → PASS/FAIL;
      sędzia z `fleet.yaml` → `evals.judges`, pierwszy z innej rodziny niż model agenta,
   5. sprzątanie: archiwizacja kart utworzonych przez scenariusz.
-Scenariusz z powtórzeniami jest zaliczony, gdy przeszła większość przebiegów (scripts/evalslib.py).
+Scenariusz z powtórzeniami jest zaliczony, gdy przeszła większość przebiegów.
 Wyniki: <out>/<data>/<agent>.jsonl i podsumowanie.json, dopisek do <out>/historia.jsonl, porównanie z punktem
 odniesienia <out>/odniesienie/<agent>.jsonl (gdy jest; --ustaw-odniesienie zapisuje ten przebieg jako nowy).
 Bez sędziego (brak OPENROUTER_API_KEY) scenariusz bez twardego błędu jest NIEOCENIONY, nie zaliczony; pusta odpowiedź

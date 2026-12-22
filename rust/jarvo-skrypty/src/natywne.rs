@@ -32,7 +32,7 @@ const OPIS: &str = r#"Manifest narzędzi instalacji natywnej (docs/NATYWNIE.md, 
     jarvo skrypt natywne generuj      # zapis vendor/natywne.lock.json (czyta go instalator bez YAML)
 
 Lock trzyma też sumę każdego locka venvu (sekcja `venvy`), więc zmiana manifestu albo locka venvu bez nowego
-natywne.lock.json nie przejdzie `sprawdz` ani testu tests/test_natywne.py. Sekcja `lekka` (rdzeń i dodatki lekkiej
+natywne.lock.json nie przejdzie `sprawdz`. Sekcja `lekka` (rdzeń i dodatki lekkiej
 instalacji, JARVO_LEKKA=1) idzie do locka z listami nazw; każdy wpis `kiedy: instalacja` musi być w rdzeniu albo dodatku.
 "#;
 
