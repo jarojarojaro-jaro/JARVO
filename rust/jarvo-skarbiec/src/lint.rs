@@ -12,8 +12,8 @@ use unicode_normalization::UnicodeNormalization;
 
 use jarvo_fundament::blad::Blad;
 use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona};
-use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::system;
 use jarvo_logika_instalacji::zmiany_hosta::casefold;
 
