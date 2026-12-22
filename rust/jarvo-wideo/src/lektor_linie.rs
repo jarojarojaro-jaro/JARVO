@@ -132,7 +132,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                     _ => 1.0,
                 };
                 let n = zaokraglij_do_int((speed - 1.0) * 100.0);
-                format!("{n:+}")
+                format!("{n:+}%")
             }
         };
         let text = match ln {

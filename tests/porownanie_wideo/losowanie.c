@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #include <stdarg.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
@@ -63,17 +64,27 @@ long syscall(long number, ...) {
     long a5 = va_arg(ap, long);
     long a6 = va_arg(ap, long);
     va_end(ap);
-    if (number == SYS_getrandom && a2 == 32 && a3 == 0) {
+    if (number == SYS_getrandom && (a2 == 32 || a2 == 4) && a3 == 0) {
         const char *sciezka = getenv("PROBA_WIDEO_LOSOWANIE");
         if (sciezka && *sciezka) {
             static int fd = -1;
             static off_t pozycja = 0;
             if (fd < 0) fd = (int)prawdziwy(SYS_openat, -100 /* AT_FDCWD */, (long)sciezka, 0 /* O_RDONLY */, 0, 0, 0);
             if (fd >= 0) {
-                long n = prawdziwy(SYS_pread64, fd, a1, 32, pozycja, 0, 0);
-                if (n == 32) {
-                    pozycja += 32;
-                    return 32;
+                if (a2 == 32) {
+                    long n = prawdziwy(SYS_pread64, fd, a1, 32, pozycja, 0, 0);
+                    if (n == 32) {
+                        pozycja += 32;
+                        return 32;
+                    }
+                } else {
+                    char tmp[32];
+                    long n = prawdziwy(SYS_pread64, fd, (long)tmp, 32, pozycja, 0, 0);
+                    if (n == 32) {
+                        pozycja += 32;
+                        memcpy((void *)a1, tmp, (size_t)a2);
+                        return a2;
+                    }
                 }
             }
         }

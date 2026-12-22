@@ -243,7 +243,7 @@ fn rozwin(cfg: &Value) -> Result<(Value, Vec<String>), BladSkryptu> {
         {
             let w = f.w;
             let h = f.h;
-            cv_obj.remove("preset");
+            cv_obj.shift_remove("preset");
             cv_obj.entry("width".to_owned()).or_insert_with(|| Value::from(w));
             cv_obj.entry("height".to_owned()).or_insert_with(|| Value::from(h));
         }

@@ -50,7 +50,7 @@ const errText = (e) => {
   return s;
 };
 (async () => {
-  let browser = null, page = null, cdp = null;
+  let browser = null, page = null, cdp = null, ctx = null;
   const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   const send = (o) => { process.stdout.write(JSON.stringify(o) + '\n'); };
   const runEval = async (js, arg) => page.evaluate(({ js, arg }) => {
@@ -159,6 +159,83 @@ const errText = (e) => {
       } else if (cmd.op === 'set_attr') {
         await page.$eval(cmd.selector, (el, v) => el.setAttribute(v[0], v[1]), [cmd.attr, cmd.value]);
         send({ ok: true });
+      } else if (cmd.op === 'new_context') {
+        if (ctx) { try { await ctx.close(); } catch (e) {} ctx = null; }
+        const opts = { viewport: { width: cmd.width, height: cmd.height }, deviceScaleFactor: cmd.scale };
+        if (cmd.video_dir) { opts.recordVideoDir = cmd.video_dir; opts.recordVideoSize = { width: cmd.vw, height: cmd.vh }; }
+        ctx = await browser.newContext(opts);
+        page = await ctx.newPage();
+        page.on('pageerror', (e) => send({ op: 'event', name: 'pageerror', text: (e && e.message) ? e.message : String(e) }));
+        page.on('response', (r) => {
+          if (r.status() >= 400) {
+            let sciezka = r.url();
+            try { sciezka = new URL(r.url()).pathname; } catch (e) {}
+            send({ op: 'event', name: 'response', url: r.url(), status: r.status(), path: sciezka });
+          }
+        });
+        page.on('requestfailed', (r) => {
+          const f = r.failure();
+          send({ op: 'event', name: 'requestfailed', url: r.url(), failure: f == null ? 'None' : String(f) });
+        });
+        page.setDefaultTimeout(cmd.timeout);
+        send({ ok: true });
+      } else if (cmd.op === 'ctx_close') {
+        let video = null;
+        try { if (page) video = page.video(); } catch (e) { video = null; }
+        if (ctx) { try { await ctx.close(); } catch (e) {} }
+        let path = null;
+        if (video) { try { path = await video.path(); } catch (e) { path = null; } }
+        ctx = null; page = null; cdp = null;
+        send({ ok: true, path });
+      } else if (cmd.op === 'page_title') {
+        send({ ok: true, title: await page.title() });
+      } else if (cmd.op === 'page_url') {
+        send({ ok: true, url: page.url() });
+      } else if (cmd.op === 'wait_load') {
+        try {
+          if (cmd.timeout !== null && cmd.timeout !== undefined) await page.waitForLoadState(cmd.state, { timeout: cmd.timeout });
+          else await page.waitForLoadState(cmd.state);
+          send({ ok: true, timeout: false });
+        } catch (e) { send({ ok: true, timeout: true }); }
+      } else if (cmd.op === 'loc_wait') {
+        try {
+          await page.locator(cmd.selector).first().waitFor({ state: 'visible', timeout: cmd.timeout });
+          send({ ok: true, found: true });
+        } catch (e) { send({ ok: true, found: false }); }
+      } else if (cmd.op === 'loc_count') {
+        send({ ok: true, count: await page.locator(cmd.selector).count() });
+      } else if (cmd.op === 'loc_visible') {
+        send({ ok: true, visible: await page.locator(cmd.selector).nth(cmd.idx).isVisible() });
+      } else if (cmd.op === 'loc_scroll_box') {
+        const loc = page.locator(cmd.selector).nth(cmd.idx);
+        await loc.scrollIntoViewIfNeeded();
+        const box = await loc.boundingBox();
+        send({ ok: true, box });
+      } else if (cmd.op === 'loc_scroll_center') {
+        await page.locator(cmd.selector).nth(cmd.idx).evaluate("el => el.scrollIntoView({behavior: 'smooth', block: 'center'})");
+        send({ ok: true });
+      } else if (cmd.op === 'loc_click') {
+        await page.locator(cmd.selector).nth(cmd.idx).click();
+        send({ ok: true });
+      } else if (cmd.op === 'loc_fill') {
+        await page.locator(cmd.selector).nth(cmd.idx).fill(cmd.tekst);
+        send({ ok: true });
+      } else if (cmd.op === 'loc_press') {
+        await page.locator(cmd.selector).nth(cmd.idx).pressSequentially(cmd.tekst, { delay: cmd.delay });
+        send({ ok: true });
+      } else if (cmd.op === 'loc_select') {
+        await page.locator(cmd.selector).nth(cmd.idx).selectOption({ label: cmd.label });
+        send({ ok: true });
+      } else if (cmd.op === 'loc_options') {
+        const texts = await page.locator(cmd.selector).nth(cmd.idx).locator('option').allInnerTexts();
+        send({ ok: true, texts });
+      } else if (cmd.op === 'mouse_move') {
+        if (cmd.steps !== null && cmd.steps !== undefined) await page.mouse.move(cmd.x, cmd.y, { steps: cmd.steps });
+        else await page.mouse.move(cmd.x, cmd.y);
+        send({ ok: true });
+      } else if (cmd.op === 'mouse_wheel') {
+        await page.mouse.wheel(0, cmd.dy);
+        send({ ok: true });
       } else if (cmd.op === 'close') {
         if (browser) { try { await browser.close(); } catch (e) {} }
         browser = null; page = null; cdp = null;
@@ -184,7 +261,7 @@ fn f64_value(x: f64) -> Value {
     Number::from_f64(x).map_or(Value::Null, Value::Number)
 }
 
-fn blad_przegladarki(tekst: impl Into<String>) -> BladSkryptu {
+pub(crate) fn blad_przegladarki(tekst: impl Into<String>) -> BladSkryptu {
     traceback("playwright._impl._errors.Error", tekst)
 }
 
@@ -585,6 +662,145 @@ impl Przegladarka {
             "attr": attr,
             "value": wartosc,
         });
+        self.wyslij(&cmd)?;
+        Ok(())
+    }
+
+    pub(crate) fn nowy_kontekst(
+        &mut self,
+        szer: i64,
+        wys: i64,
+        skala: f64,
+        timeout_ms: i64,
+        video: Option<(&Path, i64, i64)>,
+    ) -> Result<(), BladSkryptu> {
+        let mut cmd = Map::new();
+        cmd.insert("op".to_owned(), Value::String("new_context".to_owned()));
+        cmd.insert("width".to_owned(), Value::from(szer));
+        cmd.insert("height".to_owned(), Value::from(wys));
+        cmd.insert("scale".to_owned(), f64_value(skala));
+        cmd.insert("timeout".to_owned(), Value::from(timeout_ms));
+        if let Some((dir, vw, vh)) = video {
+            cmd.insert("video_dir".to_owned(), Value::String(edytor::tekst_sciezki(dir)));
+            cmd.insert("vw".to_owned(), Value::from(vw));
+            cmd.insert("vh".to_owned(), Value::from(vh));
+        }
+        self.wyslij(&Value::Object(cmd))?;
+        self.ma_strone = true;
+        Ok(())
+    }
+
+    pub(crate) fn zamknij_kontekst(&mut self) -> Result<Option<String>, BladSkryptu> {
+        let odp = self.wyslij(&serde_json::json!({"op": "ctx_close"}))?;
+        self.ma_strone = false;
+        Ok(odp.get("path").and_then(Value::as_str).map(str::to_owned))
+    }
+
+    pub(crate) fn tytul(&mut self) -> Result<String, BladSkryptu> {
+        let odp = self.wyslij(&serde_json::json!({"op": "page_title"}))?;
+        Ok(odp.get("title").and_then(Value::as_str).unwrap_or("").to_owned())
+    }
+
+    pub(crate) fn url(&mut self) -> Result<String, BladSkryptu> {
+        let odp = self.wyslij(&serde_json::json!({"op": "page_url"}))?;
+        Ok(odp.get("url").and_then(Value::as_str).unwrap_or("").to_owned())
+    }
+
+    pub(crate) fn wait_load_state(&mut self, stan: &str, timeout: Option<i64>) -> Result<bool, BladSkryptu> {
+        let cmd = serde_json::json!({"op": "wait_load", "state": stan, "timeout": timeout});
+        let odp = self.wyslij(&cmd)?;
+        Ok(odp.get("timeout").and_then(Value::as_bool) != Some(true))
+    }
+
+    pub(crate) fn loc_wait_visible(&mut self, selektor: &str, timeout_ms: i64) -> Result<bool, BladSkryptu> {
+        let cmd = serde_json::json!({"op": "loc_wait", "selector": selektor, "timeout": timeout_ms});
+        let odp = self.wyslij(&cmd)?;
+        Ok(odp.get("found").and_then(Value::as_bool) == Some(true))
+    }
+
+    pub(crate) fn loc_count(&mut self, selektor: &str) -> Result<i64, BladSkryptu> {
+        let cmd = serde_json::json!({"op": "loc_count", "selector": selektor});
+        let odp = self.wyslij(&cmd)?;
+        Ok(odp.get("count").and_then(Value::as_i64).unwrap_or(0))
+    }
+
+    pub(crate) fn loc_visible(&mut self, selektor: &str, idx: i64) -> Result<bool, BladSkryptu> {
+        let cmd = serde_json::json!({"op": "loc_visible", "selector": selektor, "idx": idx});
+        let odp = self.wyslij(&cmd)?;
+        Ok(odp.get("visible").and_then(Value::as_bool) == Some(true))
+    }
+
+    pub(crate) fn loc_scroll_box(
+        &mut self,
+        selektor: &str,
+        idx: i64,
+    ) -> Result<Option<(f64, f64, f64, f64)>, BladSkryptu> {
+        let cmd = serde_json::json!({"op": "loc_scroll_box", "selector": selektor, "idx": idx});
+        let odp = self.wyslij(&cmd)?;
+        match odp.get("box") {
+            Some(Value::Object(m)) => {
+                let x = m.get("x").and_then(Value::as_f64);
+                let y = m.get("y").and_then(Value::as_f64);
+                let w = m.get("width").and_then(Value::as_f64);
+                let h = m.get("height").and_then(Value::as_f64);
+                Ok(match (x, y, w, h) {
+                    (Some(x), Some(y), Some(w), Some(h)) => Some((x, y, w, h)),
+                    _ => None,
+                })
+            }
+            _ => Ok(None),
+        }
+    }
+
+    pub(crate) fn loc_scroll_center(&mut self, selektor: &str, idx: i64) -> Result<(), BladSkryptu> {
+        let cmd = serde_json::json!({"op": "loc_scroll_center", "selector": selektor, "idx": idx});
+        self.wyslij(&cmd)?;
+        Ok(())
+    }
+
+    pub(crate) fn loc_click(&mut self, selektor: &str, idx: i64) -> Result<(), BladSkryptu> {
+        let cmd = serde_json::json!({"op": "loc_click", "selector": selektor, "idx": idx});
+        self.wyslij(&cmd)?;
+        Ok(())
+    }
+
+    pub(crate) fn loc_fill(&mut self, selektor: &str, idx: i64, tekst: &str) -> Result<(), BladSkryptu> {
+        let cmd = serde_json::json!({"op": "loc_fill", "selector": selektor, "idx": idx, "tekst": tekst});
+        self.wyslij(&cmd)?;
+        Ok(())
+    }
+
+    pub(crate) fn loc_press(&mut self, selektor: &str, idx: i64, tekst: &str, delay: i64) -> Result<(), BladSkryptu> {
+        let cmd =
+            serde_json::json!({"op": "loc_press", "selector": selektor, "idx": idx, "tekst": tekst, "delay": delay});
+        self.wyslij(&cmd)?;
+        Ok(())
+    }
+
+    pub(crate) fn loc_select(&mut self, selektor: &str, idx: i64, label: &str) -> Result<(), BladSkryptu> {
+        let cmd = serde_json::json!({"op": "loc_select", "selector": selektor, "idx": idx, "label": label});
+        self.wyslij(&cmd)?;
+        Ok(())
+    }
+
+    pub(crate) fn loc_options(&mut self, selektor: &str, idx: i64) -> Result<Vec<String>, BladSkryptu> {
+        let cmd = serde_json::json!({"op": "loc_options", "selector": selektor, "idx": idx});
+        let odp = self.wyslij(&cmd)?;
+        Ok(odp
+            .get("texts")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect())
+            .unwrap_or_default())
+    }
+
+    pub(crate) fn mouse_move(&mut self, x: f64, y: f64, steps: Option<i64>) -> Result<(), BladSkryptu> {
+        let cmd = serde_json::json!({"op": "mouse_move", "x": f64_value(x), "y": f64_value(y), "steps": steps});
+        self.wyslij(&cmd)?;
+        Ok(())
+    }
+
+    pub(crate) fn mouse_wheel(&mut self, dy: f64) -> Result<(), BladSkryptu> {
+        let cmd = serde_json::json!({"op": "mouse_wheel", "dy": f64_value(dy)});
         self.wyslij(&cmd)?;
         Ok(())
     }

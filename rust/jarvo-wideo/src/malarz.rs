@@ -388,7 +388,7 @@ fn cmd_style(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
 }
 
 fn cmd_wzor(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
-    let id = pole_str(pola, "styl").unwrap_or_default();
+    let id = pole_str(pola, "id").unwrap_or_default();
     styl(&id, &karty_dir())?;
     let eng = silnik()?;
     let eras = if id == "16_2026" { "eras.js" } else { "eras_gallery.js" };
@@ -939,7 +939,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     };
     let cmd = pola.get("cmd").and_then(Value::as_str).unwrap_or("").to_owned();
     if cmd == "wzor" {
-        let id = pole_str(&pola, "styl").unwrap_or_default();
+        let id = pole_str(&pola, "id").unwrap_or_default();
         if !ID_RE.is_match(&id) {
             return Err(BladSkryptu::SystemExit(format!(
                 "✗ id stylu wygląda jak 09_postimp, nie {id}"

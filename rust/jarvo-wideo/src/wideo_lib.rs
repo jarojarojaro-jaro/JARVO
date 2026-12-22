@@ -1995,12 +1995,166 @@ fn klucz_tts(tekst: &Value, glos: &Value, rate: &Value, volume: &Value, pitch: &
     ])
 }
 
-/// Lektor dla wielu tekstów naraz z cache w `cache_dir("lektor")`; obsługuje głosy lokalne.
-/// Dla głosu Edge (spoza `LOCAL_VOICES`) poza cache zwraca jasny błąd (Edge TTS nie jest przeniesiony).
+struct EdgePozycja {
+    indeks: usize,
+    tekst: String,
+    glos: String,
+    rate: String,
+    volume: String,
+    pitch: String,
+    mp3: PathBuf,
+    meta: PathBuf,
+}
+
+const EDGE_BRIDGE: &str = r#"import asyncio, json, os, sys
+from pathlib import Path
+def _import():
+    try:
+        import edge_tts
+        return edge_tts
+    except ImportError:
+        pass
+    target = os.environ.get("HERMES_LAZY_INSTALL_TARGET")
+    if target and Path(target, "edge_tts").is_dir() and target not in sys.path:
+        sys.path.insert(0, target)
+        try:
+            import edge_tts
+            return edge_tts
+        except ImportError:
+            pass
+    raise SystemExit("Brak pakietu edge-tts. Użyj raz narzędzia text_to_speech (Hermes go doinstaluje) albo: pip install edge-tts==7.2.7")
+def _ssl():
+    bundle = os.environ.get("SSL_CERT_FILE") or os.environ.get("REQUESTS_CA_BUNDLE")
+    if bundle and Path(bundle).is_file():
+        try:
+            import certifi
+            certifi.where = lambda: bundle
+        except ImportError:
+            pass
+edge_tts = _import()
+_ssl()
+plan = json.load(sys.stdin)
+async def synth(item):
+    comm = edge_tts.Communicate(item["text"], item["voice"], rate=item["rate"], volume=item["volume"], pitch=item["pitch"], boundary="WordBoundary")
+    words = []
+    with open(item["wyjscie"], "wb") as f:
+        async for chunk in comm.stream():
+            if chunk["type"] == "audio":
+                f.write(chunk["data"])
+            elif chunk["type"] == "WordBoundary":
+                s = chunk["offset"] / 1e7
+                words.append([round(s, 3), round(s + chunk["duration"] / 1e7, 3), chunk["text"]])
+    return words
+async def main():
+    sem = asyncio.Semaphore(4)
+    async def worker(item):
+        async with sem:
+            for attempt in range(3):
+                try:
+                    return await synth(item)
+                except Exception as exc:
+                    if attempt == 2:
+                        raise SystemExit(f"Lektor (Edge TTS) nie odpowiedział: {exc}")
+                    await asyncio.sleep(1.5 * (attempt + 1))
+    return await asyncio.gather(*(worker(item) for item in plan))
+print(json.dumps(asyncio.run(main()), ensure_ascii=False))
+"#;
+
+fn edge_tts_synteza(todo: &[EdgePozycja], out: &mut [Option<Speech>]) -> Result<(), Blad> {
+    use std::io::Write as _;
+    let python = crate::narzedzia::sys_executable();
+    let mut plan = Vec::with_capacity(todo.len());
+    for p in todo {
+        let mut m = Map::new();
+        m.insert("text".to_owned(), Value::String(bez_klamer(&p.tekst)));
+        m.insert("voice".to_owned(), Value::String(p.glos.clone()));
+        m.insert("rate".to_owned(), Value::String(p.rate.clone()));
+        m.insert("volume".to_owned(), Value::String(p.volume.clone()));
+        m.insert("pitch".to_owned(), Value::String(p.pitch.clone()));
+        let part = p.mp3.with_extension("part");
+        m.insert("wyjscie".to_owned(), Value::String(edytor::tekst_sciezki(&part)));
+        plan.push(Value::Object(m));
+    }
+    let wejscie = fjson::dumps(&Value::Array(plan), false, false, None);
+    let mut dziecko = Command::new(&python)
+        .arg("-c")
+        .arg(EDGE_BRIDGE)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .map_err(|e| Blad::systemu(e, Path::new(&python)))?;
+    if let Some(mut stdin) = dziecko.stdin.take() {
+        let _ = stdin.write_all(wejscie.as_bytes());
+    }
+    let wyjscie = dziecko.wait_with_output().map_err(Blad::bez_sciezki)?;
+    let kod = proces::kod(wyjscie.status);
+    let stdout = proces::tekst(&wyjscie.stdout);
+    let stderr = proces::tekst(&wyjscie.stderr);
+    if kod != 0 {
+        let msg = system::py_strip(&stderr).to_owned();
+        let msg = if msg.is_empty() {
+            ostatnie_linie(&stderr, &stdout, 6)
+        } else {
+            msg
+        };
+        return Err(blad_wyjscie(msg));
+    }
+    let wyniki = json_parse(&stdout)?;
+    let lista = wyniki
+        .as_array()
+        .ok_or_else(|| blad_wartosc("edge-tts: oczekiwano listy wyników"))?;
+    for (p, slowa) in todo.iter().zip(lista.iter()) {
+        let part = p.mp3.with_extension("part");
+        if part.exists() {
+            przenosne::zamien(&part, &p.mp3).map_err(|e| Blad::systemu2(e, &part, &p.mp3))?;
+        }
+        let dur = duration(&p.mp3)?;
+        let mut words: Vec<Word> = Vec::new();
+        if let Some(arr) = slowa.as_array() {
+            for w in arr {
+                let Some(wa) = w.as_array() else { continue };
+                if wa.len() < 3 {
+                    continue;
+                }
+                let start = fjson::float_json(&wa[0])?;
+                let end = fjson::float_json(&wa[1])?;
+                let text = wa[2].as_str().unwrap_or("").to_owned();
+                words.push(Word {
+                    start,
+                    end,
+                    text,
+                    podzial: false,
+                });
+            }
+        }
+        let mut meta = Map::new();
+        meta.insert("duration".to_owned(), liczba_f64_value(dur));
+        meta.insert(
+            "words".to_owned(),
+            Value::Array(words.iter().map(word_do_wartosci).collect()),
+        );
+        meta.insert("text".to_owned(), Value::String(p.tekst.clone()));
+        meta.insert("voice".to_owned(), Value::String(p.glos.clone()));
+        let meta_tekst = fjson::dumps(&Value::Object(meta), false, false, None);
+        zapisz_tekst_platformowo(&p.meta, &meta_tekst)?;
+        if let Some(slot) = out.get_mut(p.indeks) {
+            *slot = Some(Speech {
+                audio: p.mp3.clone(),
+                duration: dur,
+                words,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Lektor dla wielu tekstów naraz z cache w `cache_dir("lektor")`: głosy lokalne przez `jarvo-tts`, głosy Edge
+/// przez cienki most do Pythona z pakietem `edge-tts` (albo ten sam komunikat co Python, gdy pakietu nie ma).
 pub fn speak_many(items: &[Value], _concurrency: usize) -> Result<Vec<Speech>, Blad> {
     let mut out: Vec<Option<Speech>> = vec![None; items.len()];
     let mut lokalne: Vec<PozycjaLektora> = Vec::new();
-    let mut edge_todo: Vec<(usize, String)> = Vec::new();
+    let mut edge_todo: Vec<EdgePozycja> = Vec::new();
     for (i, item) in items.iter().enumerate() {
         let obj = item
             .as_object()
@@ -2035,6 +2189,7 @@ pub fn speak_many(items: &[Value], _concurrency: usize) -> Result<Vec<Speech>, B
             .unwrap_or_else(|| Value::String("+0Hz".to_owned()));
         let rate_tekst = tekst_parametru(&rate_json);
         let volume_tekst = tekst_parametru(&volume_json);
+        let pitch_tekst = tekst_parametru(&pitch_json);
         let key = klucz_tts(&tekst_json, &glos_json, &rate_json, &volume_json, &pitch_json);
         let lektor = cache_dir(&["lektor"])?;
         let mp3 = lektor.join(format!("{key}.mp3"));
@@ -2061,7 +2216,16 @@ pub fn speak_many(items: &[Value], _concurrency: usize) -> Result<Vec<Speech>, B
                 meta,
             });
         } else {
-            edge_todo.push((i, glos));
+            edge_todo.push(EdgePozycja {
+                indeks: i,
+                tekst: tekst.clone(),
+                glos: glos.clone(),
+                rate: rate_tekst.clone(),
+                volume: volume_tekst.clone(),
+                pitch: pitch_tekst.clone(),
+                mp3: mp3.clone(),
+                meta: meta.clone(),
+            });
         }
     }
     if !lokalne.is_empty() {
@@ -2139,20 +2303,23 @@ pub fn speak_many(items: &[Value], _concurrency: usize) -> Result<Vec<Speech>, B
                     if cache_ok(&mp3, &meta) {
                         out[p.indeks] = Some(speech_z_meta(&mp3, &meta)?);
                     } else {
-                        edge_todo.push((p.indeks, zapas_glos));
+                        edge_todo.push(EdgePozycja {
+                            indeks: p.indeks,
+                            tekst: p.tekst.clone(),
+                            glos: zapas_glos,
+                            rate: p.rate_tekst.clone(),
+                            volume: p.volume_tekst.clone(),
+                            pitch: tekst_parametru(&p.pitch_json),
+                            mp3: mp3.clone(),
+                            meta: meta.clone(),
+                        });
                     }
                 }
             }
         }
     }
     if !edge_todo.is_empty() {
-        let mut glosy: Vec<String> = edge_todo.iter().map(|(_, g)| g.clone()).collect();
-        glosy.sort();
-        glosy.dedup();
-        return Err(blad_wyjscie(format!(
-            "Lektor Edge TTS ({}) nie jest dostępny w Ruście: edge_tts z Pythona nie jest przeniesiony; wybierz głos lokalny z LOCAL_VOICES (jarvo-tts).",
-            glosy.join(", ")
-        )));
+        edge_tts_synteza(&edge_todo, &mut out)?;
     }
     Ok(out.into_iter().flatten().collect())
 }

@@ -8,6 +8,8 @@ mod akcenty;
 pub mod assety;
 pub mod bledy;
 pub mod ciecie;
+pub mod demo_strony;
+pub mod dwa_ekrany;
 pub mod edytor;
 pub mod eksport_nle;
 pub mod film;
@@ -23,11 +25,13 @@ pub mod krytyka;
 pub mod lektor_linie;
 pub mod malarz;
 pub mod maska;
+pub mod maskotka;
 pub mod montaz;
 pub mod muzyka;
 pub mod napisy;
 pub mod narzedzia;
 pub mod pil;
+pub mod pil_draw;
 pub mod png;
 pub mod pomiar;
 pub mod pracownia;
@@ -73,6 +77,8 @@ mod testowe;
 pub const NAZWY: &[&str] = &[
     "assety",
     "ciecie",
+    "demo_strony",
+    "dwa_ekrany",
     "film",
     "flota-jarva",
     "gramatyka",
@@ -85,6 +91,7 @@ pub const NAZWY: &[&str] = &[
     "lektor_linie",
     "malarz",
     "maska",
+    "maskotka",
     "montaz",
     "muzyka",
     "napisy",
@@ -108,6 +115,8 @@ pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
     match nazwa {
         "assety" => Some(assety::uruchom(argv)),
         "ciecie" => Some(ciecie::uruchom(argv)),
+        "demo_strony" => Some(demo_strony::uruchom(argv)),
+        "dwa_ekrany" => Some(dwa_ekrany::uruchom(argv)),
         "film" => Some(film::uruchom(argv)),
         "flota-jarva" => Some(flota_jarva::uruchom(argv)),
         "gramatyka" => Some(gramatyka::uruchom(argv)),
@@ -120,6 +129,7 @@ pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
         "lektor_linie" => Some(lektor_linie::uruchom(argv)),
         "malarz" => Some(malarz::uruchom(argv)),
         "maska" => Some(maska::uruchom(argv)),
+        "maskotka" => Some(maskotka::uruchom(argv)),
         "montaz" => Some(montaz::uruchom(argv)),
         "muzyka" => Some(muzyka::uruchom(argv)),
         "napisy" => Some(napisy::uruchom(argv)),

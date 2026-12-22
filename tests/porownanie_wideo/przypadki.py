@@ -675,3 +675,47 @@ def przypadki():
     # flota-jarva
     yield ("flota-jarva", ["wynik.json"], {}, b"")
     yield ("flota-jarva", [], {}, b"")
+
+    # dwa_ekrany
+    zdj = _bialy_png()
+    yield ("dwa_ekrany", ["film.mp4", "zdj.png", "-o", "out.mp4", "--podpisy", "A", "B", "--bez-testu"],
+           {"film.mp4": film, "zdj.png": zdj}, b"")
+    yield ("dwa_ekrany", ["film.mp4", "zdj.png", "-o", "out.mp4", "--uklad", "obok", "--format", "16:9", "--sek", "1", "--bez-testu"],
+           {"film.mp4": film, "zdj.png": zdj}, b"")
+    yield ("dwa_ekrany", ["film.mp4", "film.mp4", "-o", "out.mp4", "--uklad", "przed-po", "--sek", "2",
+                          "--podpisy", "Przed", "Po", "--kreska", "0=0,2=1", "--bez-testu"],
+           {"film.mp4": film}, b"")
+    yield ("dwa_ekrany", ["film.mp4", "zdj.png", "-o", "out.mp4", "--uklad", "telefony", "--format", "9:16",
+                          "--sek", "1", "--podpisy", "Telefon A", "Telefon B", "--bez-testu"],
+           {"film.mp4": film, "zdj.png": zdj}, b"")
+    yield ("dwa_ekrany", ["zdj.png", "zdj.png", "-o", "out.mp4", "--uklad", "obok", "--format", "16:9", "--sek", "2"],
+           {"zdj.png": zdj}, b"")
+    yield ("dwa_ekrany", ["film.mp4", "zdj.png", "-o", "out.mp4", "--bez-testu", "--dzwiek", "brak"],
+           {"film.mp4": film, "zdj.png": zdj}, b"")
+    yield ("dwa_ekrany", ["brak.mp4", "zdj.png", "-o", "out.mp4"], {"zdj.png": zdj}, b"")
+    yield ("dwa_ekrany", ["film.mp4", "zdj.png", "-o", "out.mp4", "--format", "5:4"],
+           {"film.mp4": film, "zdj.png": zdj}, b"")
+    yield ("dwa_ekrany", ["film.mp4", "zdj.png", "-o", "out.mp4", "--uklad", "przed-po", "--kreska", "dwa=pół", "--sek", "1"],
+           {"film.mp4": film, "zdj.png": zdj}, b"")
+    yield ("dwa_ekrany", ["film.mp4", "zdj.png", "-o", "out.mp4", "--uklad", "telefony", "--kolor", "czerwony", "--bez-testu"],
+           {"film.mp4": film, "zdj.png": zdj}, b"")
+    yield ("dwa_ekrany", ["film.mp4", "zdj.png", "-o", "out.mp4", "--kadr-a", "0.5"],
+           {"film.mp4": film, "zdj.png": zdj}, b"")
+
+    # demo_strony (bez przeglądarki na flota-02: ścieżki przed startem Chrome)
+    DEMO_OK = json.dumps({"url": "http://127.0.0.1:4321/", "kroki": [{"napis": "Test"}]}).encode()
+    yield ("demo_strony", ["proba", "brak.json"], {}, b"")
+    yield ("demo_strony", ["proba", "zly.json"], {"zly.json": b"{"}, b"")
+    yield ("demo_strony", ["proba", "demo.json"], {"demo.json": DEMO_OK}, b"")
+    yield ("demo_strony", ["nagraj", "demo.json", "-o", "out.mp4"], {"demo.json": DEMO_OK}, b"")
+    yield ("demo_strony", ["rozpoznaj", "http://127.0.0.1:1/"], {}, b"")
+
+    # maskotka (atrapa jarvo-tts; z napisami renderuje projekt w tym samym procesie)
+    mask_pliki = {"bin/jarvo-tts": TTS_STUB}
+    yield ("maskotka", ["Dzień dobry", "-o", "out.mp4", "--format", "1x1", "--ogon", "0.1", "--bez-napisow"], mask_pliki, b"")
+    yield ("maskotka", ["--plik", "tekst.txt", "-o", "out.mp4", "--format", "1x1", "--ogon", "0.1", "--bez-napisow",
+                        "--tlo", "#102030", "--akcent", "#ff0000"],
+           {**mask_pliki, "tekst.txt": b"  Krotki film\n"}, b"")
+    yield ("maskotka", ["", "-o", "out.mp4"], mask_pliki, b"")
+    yield ("maskotka", ["--plik", "brak.txt", "-o", "out.mp4"], {}, b"")
+    yield ("maskotka", ["Dzień dobry", "-o", "out.mp4", "--format", "1x1", "--ogon", "0.1"], mask_pliki, b"")
