@@ -497,9 +497,30 @@ fn dlugo_s() -> f64 {
         .unwrap_or(DLUGO_S)
 }
 
+/// Rdzenie dozwolone procesowi. `available_parallelism` odejmuje też `CPUQuota` systemd, a pula wątków bramy
+/// Hermesa jej nie liczy, więc limit przebiegów byłby niższy niż miejsce w bramie.
+fn rdzenie_procesu() -> usize {
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: jądro zapisuje najwyżej podany rozmiar do lokalnego, wyzerowanego zbioru.
+        let n = unsafe {
+            let mut zbior: libc::cpu_set_t = std::mem::zeroed();
+            if libc::sched_getaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &mut zbior) == 0 {
+                libc::CPU_COUNT(&zbior)
+            } else {
+                0
+            }
+        };
+        if n > 0 {
+            return n as usize;
+        }
+    }
+    std::thread::available_parallelism().map_or(1, |n| n.get())
+}
+
 fn limit_z_otoczenia() -> usize {
     let domyslny = || {
-        let cpu = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
+        let cpu = rdzenie_procesu();
         let pula = cpu.saturating_add(4).min(32);
         pula.saturating_sub(3).clamp(1, 8)
     };
