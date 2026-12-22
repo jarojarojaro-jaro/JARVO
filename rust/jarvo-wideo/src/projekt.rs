@@ -4394,6 +4394,11 @@ impl eksport_nle::Edytor for EdytorProjektu {
         Ok(resolve(s))
     }
 
+    /// `normalize` oddaje źródła jako tekst JSON, więc porównanie też idzie na tekście.
+    fn resolve_wartosc(&mut self, s: &str) -> Result<Option<eksport_nle::WartoscSciezki>, Blad> {
+        Ok(resolve(s).map(|p| eksport_nle::WartoscSciezki::Napis(edytor::tekst_sciezki(&p))))
+    }
+
     fn layout_clips(&mut self, clips: &[Value]) -> Result<Vec<(Value, f64, f64)>, Blad> {
         let dane: Vec<Dane> = clips.iter().map(edytor::dane_z_json).collect();
         Ok(edytor::layout_clips(&dane)
@@ -6743,5 +6748,34 @@ pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),
+    }
+}
+
+#[cfg(test)]
+mod testy_eksportu {
+    use super::*;
+    use crate::eksport_nle::Edytor as _;
+
+    #[test]
+    fn eksport_nle_znajduje_audio_projektu() {
+        let t = crate::testowe::Katalog::nowy();
+        let (film, dzwiek) = (t.sciezka().join("f.mp4"), t.sciezka().join("m.wav"));
+        std::fs::write(&film, "x").unwrap();
+        std::fs::write(&dzwiek, "x").unwrap();
+        let projekt = serde_json::json!({
+            "clips": [{"src": film, "in": 0, "out": 4}],
+            "audio": [{"id": "a1", "label": "Muzyka", "src": dzwiek, "in": 0, "out": 2, "start": 1}],
+        });
+        let mut ed = EdytorProjektu {
+            ctx: edytor::Kontekst::nowy(t.sciezka()),
+        };
+        let norma = ed.normalize(&projekt).unwrap();
+        let wynik = eksport_nle::dopasuj_audio(
+            projekt["audio"].as_array().unwrap(),
+            norma["audio"].as_array().unwrap(),
+            &mut |s: &str| ed.resolve_wartosc(s),
+        )
+        .unwrap();
+        assert_eq!(wynik[0]["id"], "a1");
     }
 }

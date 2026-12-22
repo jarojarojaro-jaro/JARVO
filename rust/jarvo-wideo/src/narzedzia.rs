@@ -3,12 +3,12 @@
 
 use jarvo_fundament::wspolne::zrealizuj;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::sync::{LazyLock, Mutex};
+use std::sync::LazyLock;
 use std::thread;
 use std::time::Duration;
 
@@ -218,7 +218,7 @@ pub static REMOTION_PKGS: LazyLock<Vec<String>> = LazyLock::new(|| {
     ]
 });
 pub const PUPPETEER: &str = "puppeteer@24.43.1";
-pub const HTML_LIBS: &[&str] = &["three@0.187.0", "gsap@3.15.0", "p5@2.3.4"];
+pub const HTML_LIBS: &[&str] = &["three@0.188.0", "gsap@3.15.0", "p5@2.3.4"];
 
 pub static JARVO_JS: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "jarvo-js"));
 pub const JARVO_JS_PLIKI: &[&str] = &[
@@ -306,9 +306,6 @@ pub static _ODWROC_BITY: LazyLock<[u8; 256]> = LazyLock::new(|| {
     }
     tablica
 });
-
-// Parametry skryptu zapamiętane przez `uruchom` (odpowiednik `sys.argv[1:]` dla `od_nowa`).
-static ARGV_BEZ_PROGRAMU: LazyLock<Mutex<Vec<OsString>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
 fn wypisz_linie(tekst: &str) {
     let mut out = io::stdout().lock();
@@ -785,51 +782,18 @@ pub fn py() -> String {
     tekst_sciezki(&venv_python(VENV.as_path()))
 }
 
+/// Python z pakietami skryptów (edge-tts, numpy): `JARVO_TOOLS_PYTHON`. Panel HQ ma w środowisku też Pythona Hermesa,
+/// który ich nie ma, więc `JARVO_HERMES_PYTHON` jest dopiero drugi; na końcu `python3` z PATH (Windows: `python`).
 pub fn sys_executable() -> String {
-    // W Ruście nie ma `sys.executable`; w instalacji i porównaniu daje go JARVO_HERMES_PYTHON,
-    // a bez niego bierzemy python3 (POSIX) albo python (Windows).
-    if let Some(py) = zmienna_niepusta("JARVO_HERMES_PYTHON") {
-        return py;
+    for zmienna in ["JARVO_TOOLS_PYTHON", "JARVO_HERMES_PYTHON"] {
+        if let Some(py) = zmienna_niepusta(zmienna).filter(|p| Path::new(p).is_file()) {
+            return py;
+        }
     }
     let nazwa = if WINDOWS { "python" } else { "python3" };
     system::ktory(OsStr::new(nazwa), None)
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|| nazwa.to_owned())
-}
-
-pub fn od_nowa<P: AsRef<Path>>(python: P, skrypt: &str) -> Result<(), BladSkryptu> {
-    let python: &Path = python.as_ref();
-    let python_s = tekst_sciezki(python);
-    let skrypt_s = tekst_sciezki(&zrealizuj(Path::new(skrypt)));
-    let mut argv: Vec<OsString> = vec![OsString::from(python_s.as_str()), OsString::from(skrypt_s.as_str())];
-    let dodatkowe = ARGV_BEZ_PROGRAMU.lock().map(|g| (*g).clone()).unwrap_or_default();
-    argv.extend(dodatkowe);
-
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        let mut cmd = Command::new(&argv[0]);
-        cmd.args(&argv[1..]);
-        let blad = cmd.exec();
-        Err(Blad::systemu(blad, Path::new(python_s.as_str())).into())
-    }
-    #[cfg(windows)]
-    {
-        let _ = io::stdout().flush();
-        let _ = io::stderr().flush();
-        let status = Command::new(&argv[0])
-            .args(&argv[1..])
-            .status()
-            .map_err(|e| Blad::systemu(e, Path::new(python_s.as_str())))?;
-        Err(BladSkryptu::SystemExitKod(proces::kod(status)))
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = (&argv, python_s);
-        Err(BladSkryptu::SystemExit(
-            "od_nowa: brak execv na tym systemie".to_owned(),
-        ))
-    }
 }
 
 /// Program `node`: z PATH, a gdy próba ma zawężony PATH, znane ścieżki systemowe (także `node` z instalacji).
@@ -858,11 +822,6 @@ pub fn wymagaj_playwright(_skrypt: &str, _flaga: &str, komunikat: &str, dopisek:
         )));
     }
     Ok(())
-}
-
-pub fn wymagaj_modulow(_skrypt: &str, _flaga: &str, _moduly: &[&str]) -> bool {
-    // Obliczenia są natywne, więc numpy/PIL nie są tu potrzebne.
-    false
 }
 
 pub fn py_name(spec: &str) -> String {
@@ -1160,6 +1119,10 @@ pub fn install_html() -> Result<(), BladSkryptu> {
     ensure_venv(&pkgs, None)?;
     let mut node_pkgs = vec![PUPPETEER.to_owned()];
     node_pkgs.extend(HTML_LIBS.iter().map(|s| (*s).to_owned()));
+    if node_z_playwrightem().is_none() {
+        // przeglądarką steruje Node; bez narzędzi npm floty (NODE_PATH) sterownik musi być tutaj
+        node_pkgs.push(format!("playwright-core@{PW_VERSION}"));
+    }
     ensure_node(&node_pkgs)?;
     let _ = sync_jarvo_js()?;
     Ok(())
@@ -1874,10 +1837,7 @@ pub fn status() -> Result<Value, BladSkryptu> {
         "motion".to_owned(),
         Value::Bool(node_modules_playwright.exists() && venv_py.exists()),
     );
-    mapa.insert(
-        "html".to_owned(),
-        Value::Bool(venv_has("playwright") && venv_has("PIL")),
-    );
+    mapa.insert("html".to_owned(), Value::Bool(node_z_playwrightem().is_some()));
     mapa.insert("html_biblioteki".to_owned(), Value::Bool(html_biblioteki));
     mapa.insert("lemo".to_owned(), Value::Bool(lemo_ok));
     mapa.insert("lemo_hdri".to_owned(), Value::Bool(lemo_hdri));
@@ -2936,9 +2896,6 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
 
 /// Uruchamia `jarvo skrypt narzedzia` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
-    if let Ok(mut zapisane) = ARGV_BEZ_PROGRAMU.lock() {
-        *zapisane = argv.iter().map(|s| OsString::from(s.as_str())).collect();
-    }
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),

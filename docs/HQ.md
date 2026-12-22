@@ -2501,7 +2501,7 @@ Mono, linie skanowania, numerowane menu, podświetlenie w negatywie. Wieża zost
   i `COPY` w `infra/Dockerfile`) oraz fonty Fosforu (strona „brak metod logowania”) idą do publicznego `/fonts/`
   dashboardu, bo pliki pluginu HQ są za logowaniem. Stopka menu: „Jarvo · Hermes Agent”.
 - **Klucz jednorazowy (wejście bez hasła).** `jarvo open` i `jarvo link` proszą instalację o klucz
-  `JRV-XXXX-XXXX-XXXX` (`<program>/bin-floty/jarvo-klucz nowy`, z `infra/bin/`: ważny 15 min, najwyżej 5 naraz)
+  `JRV-XXXX-XXXX-XXXX` (wydaje go sam program `jarvo`, `rust/jarvo-siec`: ważny 15 min, najwyżej 5 naraz)
   i otwierają `http://localhost:9119/jarvo#klucz=…`. Strona logowania czyta klucz z części adresu po `#` (nie idzie
   do serwera w adresie i znika z historii), sama go wpisuje, wchodzi i stawia pieczątkę „Przyjęto”; zły albo
   zużyty klucz wraca do zwykłego formularza z podpowiedzią. Na dysku leży tylko skrót SHA-256 z czasem wygaśnięcia
