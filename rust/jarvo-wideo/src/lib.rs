@@ -11,6 +11,7 @@ pub mod kolor;
 pub mod kolor_math;
 pub mod napisy;
 pub mod narzedzia;
+pub mod projekt;
 mod proces;
 mod py;
 pub mod retime;
@@ -38,7 +39,7 @@ pub(crate) fn int_z_value(v: Option<&serde_json::Value>) -> i64 {
 mod testowe;
 
 /// Nazwy skryptów gotowych do uruchomienia (`jarvo skrypt --help`).
-pub const NAZWY: &[&str] = &["kolor", "napisy", "narzedzia", "retime"];
+pub const NAZWY: &[&str] = &["kolor", "napisy", "narzedzia", "projekt", "retime"];
 
 /// Uruchamia skrypt o podanej nazwie; `None` = nazwa spoza tej skrzyni.
 pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
@@ -46,6 +47,7 @@ pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
         "kolor" => Some(kolor::uruchom(argv)),
         "napisy" => Some(napisy::uruchom(argv)),
         "narzedzia" => Some(narzedzia::uruchom(argv)),
+        "projekt" => Some(projekt::uruchom(argv)),
         "retime" => Some(retime::uruchom(argv)),
         _ => None,
     }
