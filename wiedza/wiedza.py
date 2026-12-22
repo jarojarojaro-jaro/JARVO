@@ -420,58 +420,54 @@ def _funkcja(modul, opis, wynik=None):
 
 
 # Nazwy argumentów biblioteki. Wartości domyślne i walidacja należą do Rusta.
-for _modul, _lista in (
-    (_sk, '''sklej fm tresc
-zly_naglowek text
-nazwa_pliku tytul
-urzadzenie_windows nazwa
-nieprzenosna czesc
-slug_ascii tytul n
-zawiera_sekret text
-podsumowanie_huba tresc
-streszczenie_tresci tresc od
-notatka_do_kluczy rel
-czytaj_klucze sk
-zapisz_klucze sk zmiany
-klucze_wpisu pytania slowa
-scal_klucze nowe stare
-tekst_kluczy wpis
-klucze_z_odpowiedzi tekst
-licznik_bledow stan
-zasiej_bledy sk katalog
-przenies_notatki sk mapa fm_dodaj przekieruj pliki
-zasiej sk fleet docs schema repo bledy tozsamosc profile
-zapisz_szkic sk typ tytul tresc zrodlo agent tagi linki skad marka sygnatury_bledu
-linie_orzeczen sk rel
-uchylenia_orzeczen linie
-dodaj_orzeczenie sk kogo tresc zrodlo
-nazwy_nieprzenosne sk'''),
-    (_ix, '''_ma_fraze slowa fraza
-zdania_zapytania q
-hub_agenta_nazwany sciezka slowa_pytania
-tozsamosc_w_prompcie sciezka agent
-tozsamosc_obca sciezka agent slowa_pytania
-w_zakresie rel zakres
-status sk ix
-lint sk ix
-zbuduj_index sk ix
-odswiez_listy_hubow sk ix
-opis_wektorow w
-stan_wektorow sk ix
-stan_kluczy ix'''),
-    (_pm, '''wpisy_z_pamieci surowy
-czytaj_pamiec plik
-limity_pamieci profil
-_zapisz_jak_hermes plik tresc
-meta_agentow stan
-stan_pamieci profil cel meta
-zapisz_pamiec profil cel wpisy wersja skaner meta
-_dopisz_szkic_pamieci sk agent cel wpisy marka
-odchudz_pamiec profil cel w_skarbcu
-synchronizuj_pamiec sk profil agent marka'''),
-):
-    for _opis in _lista.splitlines():
-        globals()[_opis.split()[0]] = _funkcja(_modul, _opis)
+sklej = _funkcja(_sk, 'sklej fm tresc')
+zly_naglowek = _funkcja(_sk, 'zly_naglowek text')
+nazwa_pliku = _funkcja(_sk, 'nazwa_pliku tytul')
+urzadzenie_windows = _funkcja(_sk, 'urzadzenie_windows nazwa')
+nieprzenosna = _funkcja(_sk, 'nieprzenosna czesc')
+slug_ascii = _funkcja(_sk, 'slug_ascii tytul n')
+zawiera_sekret = _funkcja(_sk, 'zawiera_sekret text')
+podsumowanie_huba = _funkcja(_sk, 'podsumowanie_huba tresc')
+streszczenie_tresci = _funkcja(_sk, 'streszczenie_tresci tresc od')
+notatka_do_kluczy = _funkcja(_sk, 'notatka_do_kluczy rel')
+czytaj_klucze = _funkcja(_sk, 'czytaj_klucze sk')
+zapisz_klucze = _funkcja(_sk, 'zapisz_klucze sk zmiany')
+klucze_wpisu = _funkcja(_sk, 'klucze_wpisu pytania slowa')
+scal_klucze = _funkcja(_sk, 'scal_klucze nowe stare')
+tekst_kluczy = _funkcja(_sk, 'tekst_kluczy wpis')
+klucze_z_odpowiedzi = _funkcja(_sk, 'klucze_z_odpowiedzi tekst')
+licznik_bledow = _funkcja(_sk, 'licznik_bledow stan')
+zasiej_bledy = _funkcja(_sk, 'zasiej_bledy sk katalog')
+przenies_notatki = _funkcja(_sk, 'przenies_notatki sk mapa fm_dodaj przekieruj pliki')
+zasiej = _funkcja(_sk, 'zasiej sk fleet docs schema repo bledy tozsamosc profile')
+zapisz_szkic = _funkcja(_sk, 'zapisz_szkic sk typ tytul tresc zrodlo agent tagi linki skad marka sygnatury_bledu')
+linie_orzeczen = _funkcja(_sk, 'linie_orzeczen sk rel')
+uchylenia_orzeczen = _funkcja(_sk, 'uchylenia_orzeczen linie')
+dodaj_orzeczenie = _funkcja(_sk, 'dodaj_orzeczenie sk kogo tresc zrodlo')
+nazwy_nieprzenosne = _funkcja(_sk, 'nazwy_nieprzenosne sk')
+_ma_fraze = _funkcja(_ix, '_ma_fraze slowa fraza')
+zdania_zapytania = _funkcja(_ix, 'zdania_zapytania q')
+hub_agenta_nazwany = _funkcja(_ix, 'hub_agenta_nazwany sciezka slowa_pytania')
+tozsamosc_w_prompcie = _funkcja(_ix, 'tozsamosc_w_prompcie sciezka agent')
+tozsamosc_obca = _funkcja(_ix, 'tozsamosc_obca sciezka agent slowa_pytania')
+w_zakresie = _funkcja(_ix, 'w_zakresie rel zakres')
+status = _funkcja(_ix, 'status sk ix')
+lint = _funkcja(_ix, 'lint sk ix')
+zbuduj_index = _funkcja(_ix, 'zbuduj_index sk ix')
+odswiez_listy_hubow = _funkcja(_ix, 'odswiez_listy_hubow sk ix')
+opis_wektorow = _funkcja(_ix, 'opis_wektorow w')
+stan_wektorow = _funkcja(_ix, 'stan_wektorow sk ix')
+stan_kluczy = _funkcja(_ix, 'stan_kluczy ix')
+wpisy_z_pamieci = _funkcja(_pm, 'wpisy_z_pamieci surowy')
+czytaj_pamiec = _funkcja(_pm, 'czytaj_pamiec plik')
+limity_pamieci = _funkcja(_pm, 'limity_pamieci profil')
+_zapisz_jak_hermes = _funkcja(_pm, '_zapisz_jak_hermes plik tresc')
+meta_agentow = _funkcja(_pm, 'meta_agentow stan')
+stan_pamieci = _funkcja(_pm, 'stan_pamieci profil cel meta')
+zapisz_pamiec = _funkcja(_pm, 'zapisz_pamiec profil cel wpisy wersja skaner meta')
+_dopisz_szkic_pamieci = _funkcja(_pm, '_dopisz_szkic_pamieci sk agent cel wpisy marka')
+odchudz_pamiec = _funkcja(_pm, 'odchudz_pamiec profil cel w_skarbcu')
+synchronizuj_pamiec = _funkcja(_pm, 'synchronizuj_pamiec sk profil agent marka')
 
 podziel = _funkcja(_sk, 'podziel text', tuple)
 adresat_orzeczenia = _funkcja(_sk, 'adresat_orzeczenia sk kogo', tuple)
