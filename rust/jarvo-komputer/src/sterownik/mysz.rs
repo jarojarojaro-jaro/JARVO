@@ -301,7 +301,7 @@ impl Sterownik {
         let Some(c) = cel else {
             return Ok((x, y));
         };
-        if c.0.as_str() == "dialog" || c.0.as_str() == "pasek" || c.1 == 0 {
+        if c.0.as_str() == "dialog" || c.0.as_str() == "pasek" || c.1 <= 0 {
             return Ok((x, y));
         }
         let mut x = x;
@@ -357,7 +357,7 @@ impl Sterownik {
                 if let Some(c) = cel {
                     if c.0.as_str() != "dialog"
                         && c.0.as_str() != "pasek"
-                        && c.1 != 0
+                        && c.1 > 0
                     {
                         let (nx, ny) = self.srodek(okno, &c.0, c.1, c.2.as_deref())?;
                         if (nx - x).abs() >= 2.0 || (ny - y).abs() >= 2.0 {
