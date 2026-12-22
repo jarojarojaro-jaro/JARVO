@@ -1397,6 +1397,39 @@ pub fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Val
         "odswiez_wektory" => z_indeksem(mapa, |ix| odswiez_wektory_op(mapa, ix, hermes)),
         "notatki" => z_indeksem(mapa, |ix| wiersze_notatek(ix)),
         "linki" => z_indeksem(mapa, |ix| wiersze_linkow(ix)),
+        "wiersz_pliku" => z_indeksem(mapa, |ix| {
+            let sciezka = tekst_wymagany(mapa, "sciezka")?;
+            let db = ix.baza()?;
+            let sql = "SELECT sciezka, tytul, streszczenie, typ, status FROM pliki WHERE sciezka = ?";
+            let mut stmt = db.prepare(sql)?;
+            let mut rows = stmt.query([sciezka])?;
+            let Some(row) = rows.next()? else {
+                return Ok(Value::Null);
+            };
+            let kolumny = ["sciezka", "tytul", "streszczenie", "typ", "status"];
+            let mut m = Map::new();
+            for (i, nazwa) in kolumny.iter().enumerate() {
+                m.insert((*nazwa).to_owned(), wartosc_sqlite(row.get_ref(i)?));
+            }
+            Ok(Value::Object(m))
+        }),
+        "streszczenia" => z_indeksem(mapa, |ix| {
+            let db = ix.baza()?;
+            let mut stmt = db.prepare("SELECT sciezka, streszczenie FROM pliki")?;
+            let mut rows = stmt.query([])?;
+            let mut out = Vec::new();
+            while let Some(row) = rows.next()? {
+                out.push(Value::Array(vec![wartosc_sqlite(row.get_ref(0)?), wartosc_sqlite(row.get_ref(1)?)]));
+            }
+            Ok(Value::Array(out))
+        }),
+        "policz" => z_indeksem(mapa, |ix| {
+            let tabela = tekst_wymagany(mapa, "tabela")?;
+            let db = ix.baza()?;
+            let sql = format!("SELECT count(*) FROM {tabela}");
+            let n: i64 = db.query_row(&sql, [], |row| row.get(0))?;
+            Ok(Value::from(n))
+        }),
         "graf" => z_indeksem(mapa, |ix| crate::panel::panel(ix, None, "graph", &Value::Null, hermes)),
         "notatki_przypomnienia" => z_indeksem(mapa, |ix| notatki_przypomnienia_op(mapa, ix, hermes)),
         "ocena" => z_indeksem(mapa, |ix| ocena_op(mapa, ix, hermes)),

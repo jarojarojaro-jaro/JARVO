@@ -158,11 +158,11 @@ pub trait Wiedza {
     ) -> Result<Vec<Value>, Self::Blad>;
     /// `lib.trafia(sciezka, wzor)`.
     fn trafia(&self, sciezka: &str, wzor: &[String]) -> Result<bool, Self::Blad>;
-    /// `ix.db.execute("SELECT sciezka, tytul, streszczenie, typ, status FROM pliki WHERE sciezka = ?", (s,)).fetchone()`.
+    /// Wiersz `pliki` po ścieżce (`SELECT sciezka, tytul, streszczenie, typ, status FROM pliki WHERE sciezka = ?`).
     fn wiersz_pliku(&self, ix: &mut Self::Indeks, sciezka: &str) -> Result<Option<WierszPliku>, Self::Blad>;
-    /// `SELECT sciezka, streszczenie FROM pliki`.
+    /// Wszystkie pary `(sciezka, streszczenie)` z tabeli `pliki`.
     fn streszczenia(&self, ix: &mut Self::Indeks) -> Result<Vec<(Value, Value)>, Self::Blad>;
-    /// `SELECT count(*) FROM <tabela>`.
+    /// Liczba wierszy tabeli `tabela` (`SELECT count(*) FROM <tabela>`).
     fn policz(&self, ix: &mut Self::Indeks, tabela: &str) -> Result<i64, Self::Blad>;
     /// `ix.silnik`.
     fn silnik(&self, ix: &Self::Indeks) -> Result<String, Self::Blad>;

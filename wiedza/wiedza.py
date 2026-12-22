@@ -293,6 +293,15 @@ class Indeks:
     def linki(self):
         return _ix('linki', ix=self)
 
+    def wiersz_pliku(self, sciezka):
+        return _ix('wiersz_pliku', ix=self, sciezka=sciezka)
+
+    def streszczenia(self):
+        return _ix('streszczenia', ix=self)
+
+    def policz(self, tabela):
+        return _ix('policz', ix=self, tabela=tabela)
+
     def graf(self):
         return _ix('graf', ix=self)
 
