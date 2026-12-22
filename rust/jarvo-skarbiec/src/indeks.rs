@@ -1452,3 +1452,7 @@ pub fn opis_wektorow(w: &Value) -> String {
         }
     )
 }
+
+#[cfg(test)]
+#[path = "indeks_testy.rs"]
+mod testy;
