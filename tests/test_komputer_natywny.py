@@ -176,6 +176,7 @@ def _karta_w_kanbanie(baza: Path, karta: str, tresc: str) -> None:
 
 def _zaplac(k: Klient) -> dict:
     stan = k.narzedzie("get_window_state", {"pid": PID, "window_id": 3})
+    assert "elements" in stan.get("structuredContent", {}), stan
     el = {e["label"]: e for e in stan["structuredContent"]["elements"]}
     return k.narzedzie("click", {"pid": PID, "window_id": 3, "element_token": el["Zapłać 129 zł"]["element_token"]})
 

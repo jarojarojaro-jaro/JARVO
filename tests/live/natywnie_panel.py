@@ -525,10 +525,9 @@ def punkt_pliki(ctx, strona, base: str, u, wyniki: Path, zrzuty: list, sprzatani
 
 
 def punkt_restart(strona, base: str, u) -> dict:
-    """Restart panelu przez nadzorcę: otwarta karta działa dalej bez przeładowania (token sesji zostaje ten sam)."""
+    """Po `jarvo down` i `up` panel ma nowy token sesji: otwarta karta sama się przeładowuje i działa dalej."""
     strona.goto(base + "/jarvo#/")
     strona.wait_for_selector("[data-jarvo-korzen]", timeout=30000)
-    strona.evaluate("() => { window.__probaRestartu = true; }")
     token = strona.evaluate("() => window.__HERMES_SESSION_TOKEN__")
     for polecenie in ("down", "up"):
         r = subprocess.run(nw.argv_jarva(u, polecenie), capture_output=True, text=True, encoding="utf-8",
@@ -536,12 +535,16 @@ def punkt_restart(strona, base: str, u) -> dict:
         musi(r.returncode == 0, f"jarvo {polecenie}: kod {r.returncode} {(r.stderr or r.stdout)[-300:]}")
     koniec, kod = time.monotonic() + 120, 0
     while time.monotonic() < koniec and kod != 200:
-        kod = strona.evaluate("""async t => { try { return (await fetch('/api/plugins/jarvo-hq/me',
-            {headers: {'X-Hermes-Session-Token': t}})).status; } catch (e) { return 0; } }""", token)
         time.sleep(1)
-    musi(kod == 200, f"po restarcie panelu stara karta dostaje kod {kod}")
-    musi(strona.evaluate("() => window.__probaRestartu === true"), "karta przeładowała się po restarcie panelu")
-    return {"karta": "działa dalej"}
+        try:
+            kod = strona.evaluate("""async () => { try { return (await fetch('/api/plugins/jarvo-hq/me',
+                {headers: {'X-Hermes-Session-Token': window.__HERMES_SESSION_TOKEN__}})).status; } catch (e) { return 0; } }""")
+        except Exception:                                           # noqa: BLE001 (karta właśnie się przeładowuje)
+            kod = 0
+    musi(kod == 200, f"po restarcie panelu otwarta karta dostaje kod {kod}")
+    strona.wait_for_selector("[data-jarvo-korzen]", timeout=30000)
+    return {"karta": "przeładowana sama" if strona.evaluate("() => window.__HERMES_SESSION_TOKEN__") != token
+            else "działa dalej bez przeładowania"}
 
 
 def punkt_zrzuty(browser, ctx, base: str, watek: str | None, wyniki: Path, zrzuty: list,

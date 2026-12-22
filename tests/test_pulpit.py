@@ -101,7 +101,7 @@ def test_rozmowa_z_silnikiem_atrapa(wtyczka, tmp_path, monkeypatch):
         wtyczka._koniec()
 
 
-@pytest.mark.posix_only
+@pytest.mark.skipif(sys.platform != "linux", reason="pulpit działa na ekranie X11 Linuksa")
 def test_dostepny_nowego_silnika(wtyczka, tmp_path, monkeypatch):
     """dostepny() sprawdza binarkę jarvo, ekran X11 i gi bez wymagania /usr/bin/python3 ani silnik.py."""
     binarka = tmp_path / "jarvo"

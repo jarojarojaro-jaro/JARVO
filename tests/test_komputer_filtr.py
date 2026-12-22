@@ -62,6 +62,10 @@ def test_adres_z_portem():
         filtr._host_port("example.com:99999", 80)
 
 
+def _dlugosc(naglowki: bytes) -> int:
+    return next((int(x.split(b":")[1]) for x in naglowki.split(b"\r\n") if x.lower().startswith(b"content-length:")), 0)
+
+
 class _Serwer:
     """Serwer TCP na 127.0.0.1: zapamiętuje, co dostał, odsyła echo albo odpowiedź HTTP."""
 
@@ -83,6 +87,9 @@ class _Serwer:
             k.settimeout(5)
             try:
                 d = k.recv(65536)
+                if self.http:                              # całe żądanie: na Windows zamknięcie z nieczytaną treścią zrywa odpowiedź
+                    while not (glowa := d.partition(b"\r\n\r\n"))[1] or len(glowa[2]) < _dlugosc(glowa[0]):
+                        d += k.recv(65536) or b"\r\n\r\n" + b" " * 65536
                 self.dane.append(d)
                 k.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok" if self.http else d)
             except OSError:

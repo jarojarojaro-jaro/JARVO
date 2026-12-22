@@ -287,20 +287,20 @@ def _krok_pomocnika(inst: e2e.Instalacja, rap: e2e.Raport, art: Path, z_panelu: 
     gotowe, s, opis = serwis_z_otoczeniem(inst, art, {nw.FAKE: str(z_panelu)}, nazwa,
                                           budzet.czas(CZAS_SERWISU))
     us = usluga(s, "aktualizacje")
-    stan_panelu = czekaj(lambda: (lambda x: x if isinstance(x[1], dict) and x[1].get("online") else None)(
+    odp_panelu = czekaj(lambda: (lambda x: x if isinstance(x[1], dict) and x[1].get("online") else None)(
         panel(inst, "GET", API_UPDATE)), 120, 3) or panel(inst, "GET", API_UPDATE)
-    online = isinstance(stan_panelu[1], dict) and bool(stan_panelu[1].get("online"))
+    online = isinstance(odp_panelu[1], dict) and bool(odp_panelu[1].get("online"))
     od = time.time()
     kod_post, odp = panel(inst, "POST", API_UPDATE, {"action": "check"})
     sprawdzone = czekaj(lambda: (lambda x: x if x.get("latest") == sha[:7] and float(x.get("checked_at") or 0) >= od
                                  else None)(stan_panelu(inst.u)), 120, 2) or {}
     ok = gotowe and online and kod_post == 202 and sprawdzone.get("behind") == 1
     szczegoly["kroki"][nazwa] = {"czas_s": round(time.monotonic() - t0, 1), "serwis": opis,
-                                 "aktualizacje": us, "panel": stan_panelu[1] if isinstance(stan_panelu[1], dict)
-                                 else str(stan_panelu[1]), "check": [kod_post, odp], "update.json": sprawdzone}
+                                 "aktualizacje": us, "panel": odp_panelu[1] if isinstance(odp_panelu[1], dict)
+                                 else str(odp_panelu[1]), "check": [kod_post, odp], "update.json": sprawdzone}
     rap.punkt(f"update-{nazwa}", "pomocnik pod nadzorcą: usługa „aktualizacje”, panel online, „Sprawdź” z panelu", ok,
               f"{opis}; usługa aktualizacje: {us.get('stan')} (PID {us.get('pid')}); panel GET /update: "
-              f"{'online' if online else stan_panelu}; POST check: {kod_post}; update.json: latest "
+              f"{'online' if online else odp_panelu}; POST check: {kod_post}; update.json: latest "
               f"{sprawdzone.get('latest')} (oczekiwany {sha[:7]}), behind {sprawdzone.get('behind')}",
               czas_s=round(time.monotonic() - t0, 1))
     return ok

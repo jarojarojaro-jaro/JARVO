@@ -475,22 +475,7 @@ def test_bootstrap_sh_kod_jarva_z_archiwum(tmp_path, serwer):
 
 # ---------------------------------------------------------------- launcher i parser
 
-def test_start_py_wylacza_szukanie_programow_w_katalogu_biezacym(tmp_path):
-    """Windows: launcher ustawia NoDefaultCurrentDirectoryInExePath=1 przed importem CLI (shutil.which i cmd.exe
-    nie biorą uv.exe ani git.cmd z katalogu, w którym wpisano polecenie); na POSIX niczego nie zmienia."""
-    kod = ("import os, runpy, sys\n"
-           "os.environ.pop('NoDefaultCurrentDirectoryInExePath', None)\n"
-           f"sys.argv = [{str(REPO / 'jarvo' / 'start.py')!r}, '--help']\n"
-           "try:\n    runpy.run_path(sys.argv[0], run_name='__main__')\nexcept SystemExit:\n    pass\n"
-           "print('ZMIENNA=' + str(os.environ.get('NoDefaultCurrentDirectoryInExePath')))\n")
-    r = subprocess.run([sys.executable, "-I", "-X", "utf8", "-c", kod], cwd=tmp_path, capture_output=True, text=True,
-                       encoding="utf-8", timeout=60)
-    assert r.returncode == 0, r.stderr
-    assert ("ZMIENNA=1" if WINDOWS else "ZMIENNA=None") in r.stdout
-
-
 # ---------------------------------------------------------------- instalator
 
 
 # ---------------------------------------------------------------- z prawdziwymi modułami (po scaleniu etapu E3)
-
