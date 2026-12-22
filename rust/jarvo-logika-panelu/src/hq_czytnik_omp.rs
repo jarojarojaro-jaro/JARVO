@@ -1100,7 +1100,7 @@ fn czytaj_prosty_napis(b: &[u8], i: usize) -> Option<(&[u8], usize)> {
 
 /// Szybka ekstrakcja metadanych z linii `toolResult` (zwartej i rozwiniętej) bez parsowania treści.
 /// Działa z uwzględnieniem napisów JSON na pierwszych 600 bajtach; zwraca `None`, gdy nagłówek
-/// jest niejednoznaczny lub zawiera ucieczki (wtedy linia idzie na pełny strumieniowy parser).
+/// jest niejednoznaczny, niepełny lub zawiera ucieczki (wtedy linia idzie na pełny strumieniowy parser).
 fn parsuj_naglowek_tool_result(prefiks: &[u8]) -> Option<(Option<String>, Option<String>, Option<String>)> {
     let mut i = 0usize;
     while i < prefiks.len() && czy_bialy_json(prefiks[i]) {
@@ -1204,13 +1204,8 @@ fn parsuj_naglowek_tool_result(prefiks: &[u8]) -> Option<(Option<String>, Option
                                 };
                                 i = koniec;
                             }
-                            b"content" | b"details" => {
-                                // Reszta `toolResult` jest zbędna — jeśli znamy już wszystkie pola nagłówka, kończymy.
-                                if czy_message && czy_tool_result && ma_id && ma_parent_id {
-                                    return Some((id, rodzic, wyw));
-                                }
-                                return None;
-                            }
+                            // `toolCallId` dopiero za treścią: numer wywołania zna tylko pełny parser.
+                            b"content" | b"details" => return None,
                             _ => i = wart_start,
                         }
                     } else {
@@ -1230,11 +1225,7 @@ fn parsuj_naglowek_tool_result(prefiks: &[u8]) -> Option<(Option<String>, Option
             return Some((id, rodzic, wyw));
         }
     }
-    if czy_message && czy_tool_result && ma_id && ma_parent_id {
-        Some((id, rodzic, wyw))
-    } else {
-        None
-    }
+    None
 }
 
 enum KluczBloku {
@@ -3057,6 +3048,19 @@ mod testy {
         cz.zapomnij_wszystko();
         let po = cz.szczegoly(&p, "a0", "c0").unwrap();
         assert!(!po.z_pamieci && po.zapisany);
+    }
+
+    #[test]
+    fn naglowek_wyniku_bez_numeru_wywolania_idzie_na_pelny_parser() {
+        let pocz = r#"{"type": "message", "id": "r1", "parentId": "a1", "message": {"role": "toolResult", "#;
+        let numer_przed = format!(r#"{pocz}"toolCallId": "c1", "content": []}}}}"#);
+        assert_eq!(
+            parsuj_naglowek_tool_result(numer_przed.as_bytes()).unwrap().2.as_deref(),
+            Some("c1")
+        );
+        for dalej in [r#""content": [], "toolCallId": "c1"}}"#, r#""toolName": "bash", "ts": 1"#] {
+            assert!(parsuj_naglowek_tool_result(format!("{pocz}{dalej}").as_bytes()).is_none());
+        }
     }
 
     #[test]
