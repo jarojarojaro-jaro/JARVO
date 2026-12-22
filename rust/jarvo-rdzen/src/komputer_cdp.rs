@@ -705,7 +705,7 @@ pub fn uruchom_posix(
                 libc::open(
                     c.as_ptr(),
                     libc::O_WRONLY | libc::O_CREAT | libc::O_APPEND,
-                    0o600 as libc::mode_t,
+                    0o600 as libc::c_uint,
                 )
             };
             if fd < 0 {
