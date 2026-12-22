@@ -19,7 +19,7 @@ tools:
     install: {method: api, spec: "CEIDG_TOKEN (darmowy token JWT z dane.biznes.gov.pl)"}
     integration: skill-script
     used_by_skills: [sygnaly, kontakt-firmy, kwalifikacja, lista-leadow, monitoring-leadow]
-    healthcheck: "python3 @@REPO_DIR@@/profiles/jarvo-lowca/scripts/ceidg.py --help"
+    healthcheck: "jarvo skrypt ceidg --help"
     autonomy: A0
     optional: true
     notes: "ceidg.py szukaj/firma: jednoosobowe działalności (KRS = spółki). Limit 1000 zapytań/h, skrypt ≥ 4 s między zapytaniami; 429 = czeka i ponawia, potem kod 3. Token tylko w nagłówku, nigdy w wyjściu. Minimum danych osoby: bez imienia i nazwiska, ulicy, adresu korespondencyjnego; `ceidg.py sprawdz` sprawdza token."
@@ -30,7 +30,7 @@ tools:
     install: {method: none, spec: "HTTP, bez klucza"}
     integration: skill-script
     used_by_skills: [sygnaly, monitoring-leadow]
-    healthcheck: "python3 @@REPO_DIR@@/profiles/jarvo-lowca/scripts/przetargi.py sprawdz bzp"
+    healthcheck: "jarvo skrypt przetargi sprawdz bzp"
     autonomy: A0
     optional: true
     notes: "przetargi.py bzp: ogłoszenia i wyniki ze zwycięzcą. Odcina za serię ciężkich zapytań: pauza 4 s, dzień dzielony na województwa."
@@ -41,7 +41,7 @@ tools:
     install: {method: none, spec: "HTTP, bez klucza"}
     integration: skill-script
     used_by_skills: [sygnaly, monitoring-leadow]
-    healthcheck: "python3 @@REPO_DIR@@/profiles/jarvo-lowca/scripts/przetargi.py sprawdz ted"
+    healthcheck: "jarvo skrypt przetargi sprawdz ted"
     autonomy: A0
     optional: true
     notes: "przetargi.py ted: ogłoszenia unijne z CPV."

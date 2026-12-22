@@ -18,8 +18,8 @@ małe aplikacje w App Store i Google Play. **Nie usuwaj ich.**
 npx expo install <paczka>     # zawsze zamiast npm install <paczka>: wersje zgodne z SDK
 npx tsc --noEmit              # typy
 npx expo lint                 # lint
-python3 $HERMES_HOME/scripts/aplikacja.py sprawdz .    # komplet kontroli Twórcy aplikacji (przed oddaniem)
-python3 $HERMES_HOME/scripts/aplikacja.py podglad .    # wersja webowa w HQ + zrzuty iPhone i Pixel
+jarvo skrypt aplikacja sprawdz .    # komplet kontroli Twórcy aplikacji (przed oddaniem)
+jarvo skrypt aplikacja podglad .    # wersja webowa w HQ + zrzuty iPhone i Pixel
 ```
 
 ## Zasady

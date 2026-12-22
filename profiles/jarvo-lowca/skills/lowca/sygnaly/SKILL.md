@@ -25,11 +25,11 @@ wygrała przetarg, rekrutuje, zmieniła stronę. Zbierasz je do `sygnaly.jsonl` 
 2. **Skrypty (0 tokenów):**
    ```bash
    S="$HERMES_HOME/scripts"; P="@@WORKSPACES_DIR@@/jarvo-lowca/leady/<projekt>"
-   @@PY@@ "$S/krs.py" biuletyn <wczoraj> --nowe --pkd 62,73 --woj MAZOWIECKIE --limit 800 -o "$P/nowe.jsonl"
-   @@PY@@ "$S/ceidg.py" szukaj --pkd 62.01.Z,73.11.Z --woj MAZOWIECKIE --od-daty <30 dni temu> --limit 100 -o "$P/jdg.jsonl"
-   @@PY@@ "$S/przetargi.py" bzp --od <tydzień temu> --cpv 72 [--woj PL14] -o "$P/bzp.jsonl"          # zamawiający
-   @@PY@@ "$S/przetargi.py" bzp --od <tydzień temu> --cpv 45 --wyniki -o "$P/wygrane.jsonl"          # zwycięzcy
-   @@PY@@ "$S/przetargi.py" ted --od <miesiąc temu> --cpv 72 -o "$P/ted.jsonl"
+   jarvo skrypt krs biuletyn <wczoraj> --nowe --pkd 62,73 --woj MAZOWIECKIE --limit 800 -o "$P/nowe.jsonl"
+   jarvo skrypt ceidg szukaj --pkd 62.01.Z,73.11.Z --woj MAZOWIECKIE --od-daty <30 dni temu> --limit 100 -o "$P/jdg.jsonl"
+   jarvo skrypt przetargi bzp --od <tydzień temu> --cpv 72 [--woj PL14] -o "$P/bzp.jsonl"          # zamawiający
+   jarvo skrypt przetargi bzp --od <tydzień temu> --cpv 45 --wyniki -o "$P/wygrane.jsonl"          # zwycięzcy
+   jarvo skrypt przetargi ted --od <miesiąc temu> --cpv 72 -o "$P/ted.jsonl"
    @@PY@@ "$S/leady.py" dodaj "$P" "$P/nowe.jsonl" "$P/bzp.jsonl" …                                       # bez duplikatów
    ```
    **Przetargi po frazie:** jedno polecenie z frazami po „|”, nie kilka naraz (wszystkie pytają ten sam serwer

@@ -18,7 +18,7 @@ metadata:
 
 Strony właściciela stoją na hostingu współdzielonym (alias SSH `seohost` albo `--host`). Każda strona to prywatne repo
 `<konto właściciela>/<domena>`: korzeń repo to dokładnie `public_html` serwera, a gałąź `main` to strona na żywo.
-Na serwer wgrywasz **tylko Ty** i **tylko** skryptem `@@PY@@ "$HERMES_HOME/scripts/wgraj.py"`, na polecenie
+Na serwer wgrywasz **tylko Ty** i **tylko** skryptem `jarvo skrypt wgraj`, na polecenie
 właściciela i bez pytania o „tak”, bo jego polecenie jest zgodą. Każde wgranie dotyczy jednego planu i jego odcisku.
 
 Skrypt potrzebuje narzędzia terminal; masz je w rozmowie w panelu, w sesji CLI i na karcie. Gdy w tej
