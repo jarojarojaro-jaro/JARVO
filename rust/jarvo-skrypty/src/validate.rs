@@ -546,7 +546,7 @@ fn klucz_sciezki(p: &Path, baza: &Path) -> Vec<String> {
 }
 
 fn posortuj_sciezki(v: &mut [PathBuf], baza: &Path) {
-    v.sort_by(|a, b| klucz_sciezki(a, baza).cmp(&klucz_sciezki(b, baza)));
+    v.sort_by_key(|a| klucz_sciezki(a, baza));
 }
 
 fn zbierz_pliki(root: &Path, pomij: &[&str]) -> Vec<PathBuf> {
@@ -1034,26 +1034,23 @@ fn check_marki(fleet: &fleet::Fleet, r: &mut Raport) {
     let mut raw: HashMap<String, &Map<String, Value>> = HashMap::new();
     if let Some(lista) = pole(&fleet.raw, "agents").and_then(Value::as_array) {
         for e in lista {
-            if let Some(m) = e.as_object() {
-                if let Some(Value::String(nazwa)) = m.get("name") {
+            if let Some(m) = e.as_object()
+                && let Some(Value::String(nazwa)) = m.get("name") {
                     raw.insert(nazwa.as_str().to_owned(), m);
                 }
-            }
         }
     }
     let mut wlasciciel: HashMap<String, String> = HashMap::new();
     for a in &fleet.agents {
-        if let Some(entry) = raw.get(&a.name) {
-            if let Some(marka) = entry.get("marka") {
-                if !matches!(marka, Value::String(_)) {
+        if let Some(entry) = raw.get(&a.name)
+            && let Some(marka) = entry.get("marka")
+                && !matches!(marka, Value::String(_)) {
                     r.err(format!(
                         "{}: marka musi być napisem (slug [a-z0-9-]+)",
                         a.name
                     ));
                     continue;
                 }
-            }
-        }
         if a.marka.is_empty() {
             continue;
         }
@@ -1593,7 +1590,7 @@ fn check_profile(
         let name = str_map(&fm, "name", "");
         let katalog_nazwa = skill_md
             .parent()
-            .map(|p| jarvo_rdzen::fundament::sciezka::nazwa_path(p))
+            .map(jarvo_rdzen::fundament::sciezka::nazwa_path)
             .unwrap_or_default();
         if name != katalog_nazwa {
             r.err(format!(
@@ -2446,14 +2443,13 @@ fn strona_i_most(
                 let app_dir = resolve(&zlacz(prof, "app"));
                 if !plik.as_path().ancestors().skip(1).any(|p| p == app_dir.as_path()) || !plik.is_file() {
                     bledy.push(format!("strona: nie ma app/{s} w profilu"));
-                } else if let Ok(meta) = fs::metadata(&plik) {
-                    if meta.len() > APL_STRONA_MAKS {
+                } else if let Ok(meta) = fs::metadata(&plik)
+                    && meta.len() > APL_STRONA_MAKS {
                         bledy.push(format!(
                             "strona: app/{s} ponad {} MB",
                             APL_STRONA_MAKS / 1_000_000
                         ));
                     }
-                }
             }
         } else {
             bledy.push("strona: nazwa pliku <nazwa>.html w app/ profilu".to_owned());
@@ -2507,13 +2503,12 @@ fn strona_i_most(
                 "bez pola {tekst}"
             };
             bledy.push(format!("most.{k}: akcja {opis}"));
-        } else if let Some(odswiez) = am.get("odswiez") {
-            if prawdziwa(odswiez) && !zawiera_wartosc(odswiez, mm.get("stan")) {
+        } else if let Some(odswiez) = am.get("odswiez")
+            && prawdziwa(odswiez) && !zawiera_wartosc(odswiez, mm.get("stan")) {
                 bledy.push(format!(
                     "most.{k}: odswiez akcji obejmuje źródło most.stan albo jest puste (polecenie zwraca stan)"
                 ));
             }
-        }
     }
     for k in ["zdjecie", "zdjecie_en"] {
         if let Some(v) = mm.get(k) {
@@ -2665,8 +2660,8 @@ fn check_lock(
             if !dests.insert(dest.clone()) {
                 r.err(format!("lock/{agent}: zduplikowany dest {dest}"));
             }
-            if let Some(pomin) = em.get("pomin") {
-                if !pomin.is_null() {
+            if let Some(pomin) = em.get("pomin")
+                && !pomin.is_null() {
                     let ok = match pomin {
                         Value::Array(lista) => {
                             if !lista
@@ -2691,7 +2686,6 @@ fn check_lock(
                         ));
                     }
                 }
-            }
             if nakladka {
                 continue;
             }
@@ -3070,8 +3064,8 @@ fn check_cron(
         if !jm.get("schedule").is_some_and(prawdziwa) {
             r.err(format!("{}/cron/{jid}: brak schedule", a.name));
         }
-        if let Some(skrypt) = jm.get("script") {
-            if prawdziwa(skrypt) {
+        if let Some(skrypt) = jm.get("script")
+            && prawdziwa(skrypt) {
                 let nazwa = tekst_pythona(skrypt);
                 let p = zlacz(&zlacz(&a.dir(), "scripts"), Path::new(&nazwa));
                 if !p.exists() {
@@ -3081,9 +3075,8 @@ fn check_cron(
                     ));
                 }
             }
-        }
-        if let Some(skille) = jm.get("skills") {
-            if prawdziwa(skille) {
+        if let Some(skille) = jm.get("skills")
+            && prawdziwa(skille) {
                 for s in iterowalne(skille)? {
                     let ok = match &s {
                         Value::String(tekst) => {
@@ -3100,7 +3093,6 @@ fn check_cron(
                     }
                 }
             }
-        }
     }
     Ok(())
 }
@@ -3135,7 +3127,7 @@ fn check_related(
             if !known.contains(&nazwa) {
                 let katalog = skill_md
                     .parent()
-                    .map(|p| jarvo_rdzen::fundament::sciezka::nazwa_path(p))
+                    .map(jarvo_rdzen::fundament::sciezka::nazwa_path)
                     .unwrap_or_default();
                 let msg = format!(
                     "{}/{katalog}: related_skills {} nie istnieje w profilu",
@@ -3191,7 +3183,7 @@ fn check_evals(fleet: &fleet::Fleet, r: &mut Raport) -> Result<(), BladSkryptu> 
         }
         let odlozone = scen
             .iter()
-            .filter(|s| evalslib::zbior(*s) == "odlozony")
+            .filter(|s| evalslib::zbior(s) == "odlozony")
             .count();
         if odlozone < 2 {
             r.err(format!(
@@ -3367,8 +3359,8 @@ fn check_scripts(
                     w_repo(&path, root, repo)
                 ));
             }
-        } else if matches!(suf.as_str(), ".cjs" | ".mjs" | ".js") {
-            if let Some(node) = system::ktory(OsStr::new("node"), None) {
+        } else if matches!(suf.as_str(), ".cjs" | ".mjs" | ".js")
+            && let Some(node) = system::ktory(OsStr::new("node"), None) {
                 let node = node.to_string_lossy().into_owned();
                 let wyjscie = Command::new(&node)
                     .arg("--check")
@@ -3384,7 +3376,6 @@ fn check_scripts(
                     ));
                 }
             }
-        }
     }
     if bez_basha > 0 {
         r.warn(format!(
@@ -3442,14 +3433,13 @@ impl SkanerPythona {
                 return Some((1, p.to_string()));
             }
         }
-        if let Some(drugi) = c1 {
-            if matches!(c2, Some('\'') | Some('"')) {
+        if let Some(drugi) = c1
+            && matches!(c2, Some('\'') | Some('"')) {
                 let p = format!("{}{}", mala(c0), mala(drugi));
                 if matches!(p.as_str(), "br" | "rb" | "fr" | "rf") {
                     return Some((2, p));
                 }
             }
-        }
         None
     }
 
@@ -3614,15 +3604,14 @@ impl SkanerPythona {
             }
             if let Some((dlugosc, prefiks)) = self.prefiks_napisu() {
                 let qpos = self.i + dlugosc;
-                if let Some(&quote) = self.z.get(qpos) {
-                    if quote == '\'' || quote == '"' {
+                if let Some(&quote) = self.z.get(qpos)
+                    && (quote == '\'' || quote == '"') {
                         for _ in 0..dlugosc {
                             self.naprzod();
                         }
                         self.skanuj_napis(&prefiks, quote)?;
                         continue;
                     }
-                }
             }
             if c == '{' {
                 glebokosc += 1;
@@ -3673,8 +3662,8 @@ fn sprawdz_skladnie_pythona(tekst: &str) -> Option<(String, usize)> {
         }
         if let Some((dlugosc, prefiks)) = s.prefiks_napisu() {
             let qpos = s.i + dlugosc;
-            if let Some(&quote) = s.z.get(qpos) {
-                if quote == '\'' || quote == '"' {
+            if let Some(&quote) = s.z.get(qpos)
+                && (quote == '\'' || quote == '"') {
                     for _ in 0..dlugosc {
                         s.naprzod();
                     }
@@ -3683,7 +3672,6 @@ fn sprawdz_skladnie_pythona(tekst: &str) -> Option<(String, usize)> {
                     }
                     continue;
                 }
-            }
         }
         match c {
             '(' | '[' | '{' => {
@@ -3783,7 +3771,7 @@ fn nazwy_globalne_js(tekst: &str) -> Vec<String> {
         for cz in wnetrze.split(',') {
             let nazwa = system::py_strip(cz);
             let nazwa = nazwa.strip_prefix("...").unwrap_or(nazwa);
-            let nazwa = nazwa.split(':').last().unwrap_or(nazwa);
+            let nazwa = nazwa.split(':').next_back().unwrap_or(nazwa);
             let nazwa = nazwa.split('=').next().unwrap_or(nazwa);
             let nazwa = system::py_strip(nazwa);
             if RE_NAZWA_JS.is_match(nazwa) {
@@ -4382,17 +4370,15 @@ fn check_docs(
                     let agent = RE_TABLE_AGENT
                         .captures(&row[0])
                         .and_then(|c| c.get(1).map(|m| m.as_str().to_owned()));
-                    if let Some(agent) = agent {
-                        if let Some(handle) = uchwyty.get(&agent) {
-                            if kol < row.len() && !zawiera_uchwyt(&row[kol], handle) {
+                    if let Some(agent) = agent
+                        && let Some(handle) = uchwyty.get(&agent)
+                            && kol < row.len() && !zawiera_uchwyt(&row[kol], handle) {
                                 r.err(format!(
                                     "{}: {agent} ma uchwyt @{handle}, a tabela podaje {}",
                                     w_repo(doc, None, repo),
                                     system::repr_napisu(&row[kol])
                                 ));
                             }
-                        }
-                    }
                 }
             }
             let mut cols: Vec<(usize, &str)> = Vec::new();
@@ -4853,15 +4839,14 @@ pub fn uruchom(argv: &[String]) -> i32 {
         Some(Value::String(raw)) => Some(system::pathlib(OsStr::new(raw.as_str()))),
         _ => None,
     };
-    if let Some(p) = &nakladka {
-        if !p.is_dir() {
+    if let Some(p) = &nakladka
+        && !p.is_dir() {
             wypisz_stdout(&format!(
                 "  ✗ --nakladka {}: nie ma takiego katalogu\n",
                 tekst_sciezki(p)
             ));
             return 1;
         }
-    }
     match uruchom_walidacje(nakladka.as_deref()) {
         Ok(raport) => {
             for w in &raport.ostrzezenia {

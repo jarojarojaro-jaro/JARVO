@@ -1258,7 +1258,7 @@ mod linuks {
                 }
                 kody.push(k);
             }
-            if kody.iter().any(|&k| k == 0) {
+            if kody.contains(&0) {
                 return Err(Blad::odmowa("nieznany modyfikator"));
             }
             for _ in 0..razy {
@@ -1467,7 +1467,7 @@ mod linuks {
 
     fn convert_l(im: &ObrazRgb) -> Vec<u8> {
         let mut out = Vec::with_capacity((im.w.max(0) * im.h.max(0)) as usize);
-        for piksel in im.px.chunks_exact(3) {
+        for piksel in im.px.as_chunks::<3>().0 {
             let r = i32::from(piksel[0]);
             let g = i32::from(piksel[1]);
             let b = i32::from(piksel[2]);
@@ -3621,7 +3621,7 @@ mod linuks {
 
         fn klawisz(&mut self, a: &Value) -> Result<Value, Blad> {
             let kombinacja = str_or_empty(a.get("klawisz"));
-            let (mody, k) = skrot(&kombinacja).map_err(|e| Blad::odmowa(e))?;
+            let (mody, k) = skrot(&kombinacja).map_err(Blad::odmowa)?;
             let razy = a
                 .get("razy")
                 .and_then(numer_int)

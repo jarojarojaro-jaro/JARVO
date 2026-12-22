@@ -2223,10 +2223,11 @@ mod testy {
             }
         ));
 
+        let klucz = concat!("ghp_", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
         let struktura = json!({
             "elements": [
                 {"role": "password text", "label": "Hasło", "value": "tajne"},
-                {"role": "entry", "label": "Uwagi", "value": "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+                {"role": "entry", "label": "Uwagi", "value": klucz},
                 {"role": "entry", "label": "Imię", "value": "Jan"}
             ]
         });
@@ -2410,6 +2411,7 @@ mod testy {
         assert_eq!(w.dane, json!({"zgoda": "platnosc"}));
 
         let pole = json!({"nazwa": "Uwagi"});
+        let klucz = concat!("ghp_", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
         let ctx = TestowyKontekst {
             fokus: Some(pole),
             ..TestowyKontekst::default()
@@ -2417,7 +2419,7 @@ mod testy {
         assert_eq!(
             ocen_test(
                 "type_text",
-                json!({"text": "ghp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}),
+                json!({"text": klucz}),
                 &ctx
             )
             .unwrap()
