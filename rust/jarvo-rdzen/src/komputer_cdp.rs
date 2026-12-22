@@ -938,7 +938,6 @@ pub fn uruchom_windows(
     let stdin_plik = std::fs::File::open("NUL")?;
     let stdout_plik = match log {
         Some(sciezka) => std::fs::OpenOptions::new()
-            .write(true)
             .create(true)
             .append(true)
             .open(sciezka)?,
@@ -1848,14 +1847,17 @@ while True:
 
     fn atrapa(katalog: &Katalog) -> PathBuf {
         let python = python_path();
-        if cfg!(windows) {
+        #[cfg(windows)]
+        {
             let skrypt = katalog.sciezka().join("atrapa.py");
             std::fs::write(&skrypt, ATRAPA).unwrap();
             let cmd = katalog.sciezka().join("atrapa.cmd");
             let tresc = format!("@\"{python}\" -I \"{}\" %*\r\n", skrypt.display());
             std::fs::write(&cmd, tresc).unwrap();
             cmd
-        } else {
+        }
+        #[cfg(not(windows))]
+        {
             let p = katalog.sciezka().join("atrapa");
             let tresc = format!("#!{python} -I\n{ATRAPA}");
             std::fs::write(&p, tresc).unwrap();
