@@ -1387,7 +1387,7 @@ pub(crate) fn host(strona: Option<&str>) -> String {
     let Some(czesci) = rozdziel_url(&adres) else {
         return String::new();
     };
-    if czesci.scheme != "https" || czesci.ma_uzytkownika {
+    if czesci.scheme.as_str() != "https" || czesci.ma_uzytkownika {
         return String::new();
     }
     if let Some(port) = czesci.port.as_deref() {
@@ -1422,7 +1422,7 @@ pub(crate) fn posrednik(strona: Option<&str>) -> bool {
 pub(crate) fn obejmuje(odbiorca: &str, strona: Option<&str>) -> bool {
     let h = host(strona);
     !odbiorca.is_empty()
-        && (h == odbiorca || h.ends_with(&format!(".{odbiorca}")))
+        && (h.as_str() == odbiorca || h.ends_with(&format!(".{odbiorca}")))
         && !posrednik(Some(&h))
 }
 

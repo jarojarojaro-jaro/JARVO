@@ -526,12 +526,12 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
     }
     let celowane_teraz = celowane(args);
     if matches!(nazwa, "click" | "double_click" | "drag" | "right_click") {
-        let el = if celowane_teraz {
+        let el_owned = if celowane_teraz {
             ctx.cel("click", args)?
         } else {
             None
         };
-        let el = sprawdz_el_opcjonalnie::<K>(el.as_ref())?;
+        let el = sprawdz_el_opcjonalnie::<K>(el_owned.as_ref())?;
         if let Some(el_val) = el.filter(|e| prawdziwa(*e)) {
             if !czy_nieznany::<K>(el_val)? {
                 if nazwa == "right_click" {
@@ -552,7 +552,8 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
         let sk = skrot(args, nazwa);
         let znak_po_znaku = match sk.last() {
             Some(ostatni) => {
-                ostatni.chars().count() == 1 && sk[..sk.len() - 1].iter().all(|k| k == "shift")
+                ostatni.chars().count() == 1
+                    && sk[..sk.len() - 1].iter().all(|k| k.as_str() == "shift")
             }
             None => false,
         };
@@ -580,7 +581,7 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
             if let Some(powod) = powod {
                 let mut zgody = ZgodyStan::nowe();
                 if !zgody.ma("platnosc", ctx)? {
-                    let bez = bez_zgody("platnosc").map_err(K::z_bledu)?;
+                    let bez = bez_zgody("platnosc").map_err(|b| K::z_bledu(b))?;
                     let cel_opis = opis_z_maska(el.as_ref(), &mut *maska)?;
                     let tekst = format!("{powod}: kartę, CVV i BLIK, także znak po znaku ({bez})");
                     return Ok(Some(Werdykt::nowy(
@@ -602,12 +603,12 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
         if !aktywujacy {
             return Ok(None);
         }
-        let el = if celowane_teraz {
+        let el_owned = if celowane_teraz {
             ctx.cel(nazwa, args)?
         } else {
             ctx.fokus(args)?
         };
-        let el = sprawdz_el_opcjonalnie::<K>(el.as_ref())?;
+        let el = sprawdz_el_opcjonalnie::<K>(el_owned.as_ref())?;
         if let Some(el_val) = el.filter(|e| prawdziwa(*e)) {
             if !czy_nieznany::<K>(el_val)? {
                 if KLAWISZE_ENTER.contains(&ostatni.as_str()) {
@@ -624,12 +625,12 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
         return Ok(None);
     }
     if nazwa == "type_text" {
-        let el = if celowane_teraz {
+        let el_owned = if celowane_teraz {
             ctx.cel(nazwa, args)?
         } else {
             ctx.fokus(args)?
         };
-        let el = sprawdz_el_opcjonalnie::<K>(el.as_ref())?;
+        let el = sprawdz_el_opcjonalnie::<K>(el_owned.as_ref())?;
         if let Some(el_val) = el.filter(|e| prawdziwa(*e)) {
             if !czy_nieznany::<K>(el_val)? {
                 let mapa = el_val
@@ -667,7 +668,8 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
                     nowy_dialog.insert("akceptuje".to_owned(), Value::Bool(true));
                     let mut nowy_el = mapa.clone();
                     nowy_el.insert("dialog".to_owned(), Value::Object(nowy_dialog));
-                    if let Some(zly) = okno_js(Some(&Value::Object(nowy_el)), &mut *maska)? {
+                    let nowy_el_val = Value::Object(nowy_el);
+                    if let Some(zly) = okno_js(Some(&nowy_el_val), &mut *maska)? {
                         return Ok(Some(zly));
                     }
                 }
@@ -676,8 +678,8 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
         return Ok(None);
     }
     if nazwa == "set_value" {
-        let el = ctx.cel(nazwa, args)?;
-        let el = sprawdz_el_opcjonalnie::<K>(el.as_ref())?;
+        let el_owned = ctx.cel(nazwa, args)?;
+        let el = sprawdz_el_opcjonalnie::<K>(el_owned.as_ref())?;
         if let Some(el_val) = el.filter(|e| prawdziwa(*e)) {
             if !czy_nieznany::<K>(el_val)? {
                 return plik(Some(el_val), &mut *maska);
