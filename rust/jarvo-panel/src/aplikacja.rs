@@ -1453,38 +1453,8 @@ fn agenci_wlasni_dostepni() -> bool {
     }
 }
 
-fn program_glosu() -> Option<PathBuf> {
-    if let Ok(kandydat) = std::env::var("JARVO_TTS")
-        && !kandydat.is_empty()
-    {
-        let p = PathBuf::from(&kandydat);
-        if plik_wykonywalny(&p) {
-            return Some(p);
-        }
-    }
-    system::ktory(OsStr::new("jarvo-tts"), None).map(PathBuf::from)
-}
-
-fn plik_wykonywalny(p: &Path) -> bool {
-    let Ok(meta) = fs::metadata(p) else {
-        return false;
-    };
-    if !meta.is_file() {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        true
-    }
-}
-
 fn glos_dostepny() -> bool {
-    if program_glosu().is_none() {
+    if crate::ustawienia::program_glosu().is_none() {
         return false;
     }
     if std::env::var("JARVO_TTS").ok().is_some_and(|s| !s.is_empty()) {

@@ -492,21 +492,18 @@ fn plik_wykonywalny(p: &Path) -> bool {
     let Ok(meta) = std::fs::metadata(p) else {
         return false;
     };
-    if !meta.is_file() {
-        return false;
-    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        meta.permissions().mode() & 0o111 != 0
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
     }
     #[cfg(not(unix))]
     {
-        true
+        meta.is_file()
     }
 }
 
-fn program_glosu() -> Option<PathBuf> {
+pub(crate) fn program_glosu() -> Option<PathBuf> {
     if let Some(kandydat) = std::env::var_os("JARVO_TTS")
         && !kandydat.is_empty()
     {

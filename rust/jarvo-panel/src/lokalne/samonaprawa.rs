@@ -1407,6 +1407,7 @@ fn nadzorca_pilnuje_llamy(u: &Uklad) -> bool {
     dziala && ma
 }
 
+#[cfg(unix)]
 fn katalog_tymczasowy() -> PathBuf {
     for nazwa in ["TMPDIR", "TEMP", "TMP"] {
         if let Some(v) = std::env::var_os(nazwa)
@@ -1415,19 +1416,12 @@ fn katalog_tymczasowy() -> PathBuf {
             return PathBuf::from(v);
         }
     }
-    #[cfg(unix)]
-    {
-        for p in ["/tmp", "/var/tmp", "/usr/tmp"] {
-            if Path::new(p).is_dir() {
-                return PathBuf::from(p);
-            }
+    for p in ["/tmp", "/var/tmp", "/usr/tmp"] {
+        if Path::new(p).is_dir() {
+            return PathBuf::from(p);
         }
-        std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/tmp"))
     }
-    #[cfg(not(unix))]
-    {
-        std::env::temp_dir()
-    }
+    std::env::current_dir().unwrap_or_else(|_| PathBuf::from("/tmp"))
 }
 
 #[cfg(unix)]

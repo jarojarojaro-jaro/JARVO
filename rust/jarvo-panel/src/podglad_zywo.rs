@@ -94,6 +94,7 @@ const FLAGA_KONFIG: u64 = 1 << 62;
 const FLAGA_KLUCZ: u64 = 1 << 61;
 const MASKA_PTS: u64 = FLAGA_KLUCZ - 1;
 const PORT_CIALA: u16 = 18888;
+#[cfg(not(windows))]
 const MAKS_GNIAZDA: usize = 100;
 const USTAWIENIA: [&str; 4] = ["JARVO_PANEL_PORT", "JARVO_API_PORT", "JARVO_LEKKA", "JARVO_DODATKI"];
 

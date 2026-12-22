@@ -1080,11 +1080,6 @@ fn uruchom_polecenie(polecenie: &Polecenie) -> io::Result<()> {
                 return Err(io::Error::new(io::ErrorKind::NotFound, "puste polecenie"));
             };
             let mut c = Command::new(pierwszy.as_str());
-            #[cfg(all(debug_assertions, feature = "zegar-porownania", target_os = "macos"))]
-            if let Some(program) = std::env::var_os("PROGRAM_FOLDERU") {
-                c = Command::new(program);
-                c.arg(pierwszy);
-            }
             for arg in reszta {
                 c.arg(arg.as_str());
             }
@@ -1107,6 +1102,14 @@ fn uruchom_polecenie(polecenie: &Polecenie) -> io::Result<()> {
             }
         }
     };
+    #[cfg(all(debug_assertions, feature = "zegar-porownania"))]
+    if let Some(program) = std::env::var_os("PROGRAM_FOLDERU") {
+        cmd = Command::new(program);
+        match polecenie {
+            Polecenie::Lista(args) => cmd.args(args),
+            Polecenie::Tekst(tekst) => cmd.arg(tekst),
+        };
+    }
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     let mut child = cmd.spawn()?;
     std::thread::spawn(move || {

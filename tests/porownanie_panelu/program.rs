@@ -5,6 +5,11 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let exe = env::current_exe().unwrap();
+    if exe.file_stem().unwrap() == "folder" {
+        let dom = env::var_os("HERMES_HOME").unwrap();
+        std::fs::write(Path::new(&dom).join("folder.argv"), env::args().nth(1).unwrap()).unwrap();
+        return ExitCode::SUCCESS;
+    }
     if exe.file_stem().unwrap() == "ffprobe" {
         println!("{}", r#"{"format":{"duration":"1.0"},"streams":[{"codec_type":"video","width":640,"height":360,"codec_name":"h264","r_frame_rate":"30/1"}]}"#);
         return ExitCode::SUCCESS;

@@ -309,6 +309,7 @@ def proba(archiwum, panel, zegar, katalog):
                 env[nazwa] = os.environ[nazwa]
         if os.name == 'nt':
             env.update(USERPROFILE=str(katalog), TEMP=str(katalog), TMP=str(katalog))
+            env['PROGRAM_FOLDERU'] = str(home / 'bin/folder.exe')
         if sys.platform == 'darwin':
             env['PROGRAM_FOLDERU'] = str(home / 'bin/folder')
     test = funkcja(archiwum, 'test_silnik_rozmow.py', 'test_karty_pracy_z_tablicy', P=P)
@@ -359,8 +360,12 @@ def proba(archiwum, panel, zegar, katalog):
                     if stare != nowe:
                         print(pole, str(stare)[:500], str(nowe)[:500])
     if 'PROGRAM_FOLDERU' in env:
-        assert (home / 'folder.argv').read_text().splitlines() == [
-            '/usr/bin/open', '-R', str(home / 'jarvo/workspaces/raport Łódź/wynik.txt')]
+        plik = home / 'jarvo/workspaces/raport Łódź/wynik.txt'
+        if os.name == 'nt':
+            explorer = Path(env['SYSTEMROOT']) / 'explorer.exe'
+            assert (home / 'folder.argv').read_text() == f'"{explorer}" /select,"{plik}"'
+        else:
+            assert (home / 'folder.argv').read_text().splitlines() == ['/usr/bin/open', '-R', str(plik)]
     drugi = pliki(home)
     zmiany = [p for p in dysk.keys() | drugi.keys() if dysk.get(p) != drugi.get(p)]
     for p in zmiany:

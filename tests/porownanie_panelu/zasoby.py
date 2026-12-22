@@ -65,7 +65,9 @@ def dolacz(archiwum, router, home, silnik, hub, m):
         # Finder zapisuje własne .DS_Store asynchronicznie, już po odpowiedzi.
         # Sprawdź dokładne argumenty na granicy procesu, bez zmieniania routera.
         otworz = zakres['_otworz_folder']
-        zakres['_otworz_folder'] = lambda argv: otworz([os.environ['PROGRAM_FOLDERU'], *argv])
+        def uruchom(argv):
+            otworz([os.environ['PROGRAM_FOLDERU'], *([argv] if isinstance(argv, str) else argv)])
+        zakres['_otworz_folder'] = uruchom
     zakres['_start_preview']()
     mozg_zrodla.dolacz(router, konfig=home / 'jarvo/konfig/mozg.json')
     aplikacje = aplikacje_agentow.Aplikacje(home, home / 'jarvo', silnik.agenci.nazwy, uruchom=przenosne.uruchom)
@@ -99,6 +101,9 @@ def przygotuj(archiwum, home):
 printf '%s\\n' "$@" > "$HERMES_HOME/folder.argv"
 ''')
         program.chmod(0o700)
+    elif os.name == 'nt':
+        import shutil
+        shutil.copyfile(os.environ['PROGRAM_PROBY'], home / 'bin/folder.exe')
     for nazwa in ('wynik.txt', 'wynik.html', 'z\u0307aba.md', 'a.png', 'puste.txt'):
         plik = raport / nazwa
         plik.write_bytes('Zażółć gęślą jaźń\n'.encode() if nazwa != 'puste.txt' else b'')
