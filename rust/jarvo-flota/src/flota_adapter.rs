@@ -241,7 +241,7 @@ impl ZaleznosciFloty<Blad> for Floty {
             env,
             log,
             "    ",
-            "jarvo skrypt build",
+            "build.py",
             |app, argv, env, log| jarvo_build::wykonaj(app, argv, env, log),
         )
     }
@@ -261,7 +261,7 @@ impl ZaleznosciFloty<Blad> for Floty {
             env,
             log,
             "  ",
-            "jarvo skrypt install_fleet",
+            "install_fleet.py",
             |app, argv, env, log| jarvo_install_fleet::wykonaj(app, argv, env, log),
         )
     }
