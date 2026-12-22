@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 
 use chrono::Local;
 use regex::Regex;
+
+use jarvo_fundament::wzor_py::wzor_py;
 use serde_json::{Map, Value, json};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
@@ -71,18 +73,23 @@ i znaczniki, ocena wiarygodności, zapisany tekst stron, odcisk SHA-256, link z 
 
 static CITE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[(\d{1,4})\]").expect("wzorzec cytowania"));
 static NAGLOWEK_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^\s*(?:#{1,6}\s*)?(?:\*\*)?(?:źródła|zrodla|sources):?(?:\*\*)?\s*$").expect("wzorzec nagłówka")
+    Regex::new(&wzor_py(r"(?i)^\s*(?:#{1,6}\s*)?(?:\*\*)?(?:źródła|zrodla|sources):?(?:\*\*)?\s*$"))
+        .expect("wzorzec nagłówka")
 });
 static LINIA_ZRODLA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\s*(?:[-*]\s+)?\[(\d{1,4})\]\s*[-–:]?\s*(\S+)").expect("wzorzec linii źródła")
+    Regex::new(&wzor_py(r"^\s*(?:[-*]\s+)?\[(\d{1,4})\]\s*[-–:]?\s*(\S+)"))
+        .expect("wzorzec linii źródła")
 });
-static URL_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"https?://(?:[^\s"'<>()\[\]{}]|\([^\s"'<>()]*\))+"#).expect("wzorzec URL"));
-static FENCE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(?:```|~~~)").expect("wzorzec płotu"));
+static URL_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r#"https?://(?:[^\s"'<>()\[\]{}]|\([^\s"'<>()]*\))+"#)).expect("wzorzec URL")
+});
+static FENCE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&wzor_py(r"^\s*(?:```|~~~)")).expect("wzorzec płotu"));
 static NIEZWERYFIKOWANE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\[(?:niezweryfikowane|unverified)\]").expect("wzorzec niezweryfikowanego"));
-static MD_LINK_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\[([^\]]*)\]\((?:[^()\s]|\([^()]*\))*\)").expect("wzorzec linku markdown"));
+static MD_LINK_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r"\[([^\]]*)\]\((?:[^()\s]|\([^()]*\))*\)")).expect("wzorzec linku markdown")
+});
 static TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").expect("wzorzec znacznika HTML"));
 static OTWARCIE_SKRYPTU_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)<(script|style|noscript)[^>]*>").expect("wzorzec skryptu HTML"));

@@ -10,6 +10,8 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
+
+use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_build::fleet;
 use jarvo_build::util::{self, BladBudowy, Env};
 use jarvo_fundament::Blad;
@@ -366,7 +368,7 @@ fn telefon_biznesowy(name: &str) -> String {
 fn dopisz_skill_telefonu(lock: &Path, name: &str) -> Result<(), BladSkryptu> {
     let mut tekst = czytaj_tekst(lock)?;
     let wzor = format!(r"(?m)^  {}:\s*$", regex::escape(name));
-    if regex::Regex::new(&wzor)
+    if regex::Regex::new(&wzor_py(&wzor))
         .map_err(|e| BladSkryptu::Wyjatek {
             klasa: "re.error".to_owned(),
             tekst: e.to_string(),
@@ -382,7 +384,7 @@ fn dopisz_skill_telefonu(lock: &Path, name: &str) -> Result<(), BladSkryptu> {
     if !re_agents.is_match(&tekst) {
         tekst = format!("{}\nagents:\n", tekst.trim_end_matches('\n'));
     }
-    let re_pusty = regex::Regex::new(r"(?m)^agents:\s*(?:\{\}|\[\])?\s*$").expect("wzorzec agents");
+    let re_pusty = regex::Regex::new(&wzor_py(r"(?m)^agents:\s*(?:\{\}|\[\])?\s*$")).expect("wzorzec agents");
     tekst = re_pusty.replace_all(&tekst, "agents:").into_owned();
     let koniec = format!(
         "\n  {name}:\n    # telefon floty z przydziału (jarvo telefon przydziel {name} <telefon>)\n{}",

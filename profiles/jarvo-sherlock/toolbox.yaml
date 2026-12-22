@@ -39,7 +39,7 @@ tools:
     used_by_skills: [ostrozna-przegladarka, metoda-sherlocka]
     healthcheck: "jarvo skrypt ostrozna --sprawdz"
     autonomy: A1
-    notes: "Zapasowa przeglądarka tylko po odmowie zwykłej (extract.py albo browser_exec z 403/429, „Just a moment…”, captcha; archiwum z blocked-page-recovery nie wystarcza): `ostrozna.py <url>`. Jedna naraz, ~0,8 GB RAM, 20 s odstępu i 30 stron domeny na dobę, robots.txt, bez klikania captchy i logowania; jej odmowa = blokada. Serwisy za Cloudflare zwykle odmawiają dalej."
+    notes: "Zapasowa przeglądarka tylko po odmowie zwykłej (jarvo skrypt extract albo browser_exec z 403/429, „Just a moment…”, captcha; archiwum z blocked-page-recovery nie wystarcza): `jarvo skrypt ostrozna <url>`. Jedna naraz, ~0,8 GB RAM, 20 s odstępu i 30 stron domeny na dobę, robots.txt, bez klikania captchy i logowania; jej odmowa = blokada. Serwisy za Cloudflare zwykle odmawiają dalej."
   - name: exiftool
     source: https://github.com/exiftool/exiftool
     license: GPL-3.0 (CLI, osobny program)

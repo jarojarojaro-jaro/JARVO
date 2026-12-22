@@ -8,6 +8,8 @@ use std::time::Instant;
 
 use regex::bytes::Regex as BytesRegex;
 use regex::Regex;
+
+use jarvo_fundament::wzor_py::wzor_py;
 use serde_json::{Map, Value};
 
 use super::formaty::{
@@ -28,7 +30,7 @@ static BEZ_KONTROLI: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(System|File|Composite|ExifTool|ICC.*)$").unwrap());
 static DATA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(\d{4})[:-](\d\d)[:-](\d\d)(?:[ T](\d\d):(\d\d))?").unwrap());
-static SPACJE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").unwrap());
+static SPACJE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"\s+")).unwrap());
 
 const WRAZLIWE: &[(&str, &str, &str)] = &[
     (
@@ -87,7 +89,7 @@ static WZORY_WRAZLIWE: LazyLock<Vec<(&'static str, &'static str, Regex)>> = Lazy
             (
                 *k,
                 *o,
-                Regex::new(&format!(r"^(?:{w})$")).expect("wzór wrażliwych metadanych"),
+                Regex::new(&wzor_py(&format!(r"^(?:{w})$"))).expect("wzór wrażliwych metadanych"),
             )
         })
         .collect()
@@ -96,7 +98,7 @@ static WZORY_WRAZLIWE: LazyLock<Vec<(&'static str, &'static str, Regex)>> = Lazy
 const TRESC_Z_NAZWISKAMI: &[(&str, &str, &str)] = &[
     (
         r"^(word/comments\w*\.xml|xl/comments\d*\.xml|xl/threadedComments/.+|ppt/comments/.+|ppt/commentAuthors\.xml)$",
-        r"<(\w+:)?(comment|threadedComment|cm|cmAuthor)[ >]",
+        r"<([A-Za-z0-9_]+:)?(comment|threadedComment|cm|cmAuthor)[ >]",
         "komentarze z nazwiskami autorów",
     ),
     (
@@ -121,7 +123,7 @@ static TRESC_WZORY: LazyLock<Vec<(Regex, BytesRegex, &'static str)>> = LazyLock:
         .iter()
         .map(|&(nazwa, wzor, opis)| {
             (
-                Regex::new(nazwa).expect("wzór nazwy części"),
+                Regex::new(&wzor_py(nazwa)).expect("wzór nazwy części"),
                 BytesRegex::new(wzor).expect("wzór treści"),
                 opis,
             )

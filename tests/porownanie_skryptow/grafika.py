@@ -51,6 +51,12 @@ FIG_SKRYPT = """FIGS.push({ id: 'z', x: '</script>' });
 
 FIG_BRAK = b"const a = 1;\n"
 
+FIG_UNICODE = """FIGS.push({ id:\u00a0'u', name: 'U', aria: 'a', demo() {},
+  mount(stage, api) {
+    ⚠️eval(1); m²fetch('/x'); 3½setTimeout(() => {}, 1); e\u0301localStorage.setItem('a', 'b');
+  } });
+""".encode("utf-8")
+
 FIG_ZLY_KOLOR = """FIGS.push({ id: 'a', name: 'A', aria: 'a', demo() {}, mount(s) { s.style.fill = 'rgb(1,2,3)'; } });
 """.encode("utf-8")
 
@@ -219,6 +225,7 @@ def _iso_cases():
             b"",
         )
     yield ("iso: zbuduj_ostrzezenia", ["zbuduj", "figs/w.js", "-o", "out/w.html", "--kroj", "systemowy"], {"figs/w.js": FIG_OSTRZEZENIA}, b"")
+    yield ("iso: zbuduj_unicode_punkt16", ["zbuduj", "figs/u.js", "-o", "out/u.html", "--kroj", "systemowy"], {"figs/u.js": FIG_UNICODE}, b"")
     yield ("iso: zbuduj_bledy_kolor", ["zbuduj", "figs/z.js", "-o", "out/z.html", "--kroj", "systemowy"], {"figs/z.js": FIG_ZLY_KOLOR}, b"")
     yield ("iso: zbuduj_duplikat_id", ["zbuduj", "figs/a.js", "figs/a2.js", "-o", "out/x.html", "--kroj", "systemowy"], {"figs/a.js": FIG_DOBRA, "figs/a2.js": FIG_DOBRA}, b"")
     yield ("iso: zbuduj_brak_pliku", ["zbuduj", "brak.js", "-o", "out/x.html"], {}, b"")

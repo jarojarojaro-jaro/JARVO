@@ -20,6 +20,7 @@ jarvo-logika-komputera.workspace = true
 jarvo-logika-panelu.workspace = true
 jarvo-narzedzia.workspace = true
 chrono.workspace = true
+fancy-regex = "0.16"
 regex.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true

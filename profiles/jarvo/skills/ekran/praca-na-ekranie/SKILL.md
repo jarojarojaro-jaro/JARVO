@@ -140,20 +140,20 @@ Każdy z tych punktów to wynik do poprawki, nie „prawie gotowe”:
 - dane osób ponad zakres zadania (dokumenty, zdrowie, hasła) w `out/` albo w odpowiedzi;
 - treść zastępcza w wyniku („[TU WPISZ…]”, lorem ipsum), chyba że właściciel prosił o szablon;
 - nagrywanie ekranu z terminala (`ffmpeg -f x11grab`, `gdigrab`, `avfoundation`, inne programy do nagrywania;
-  terminal ich nie przepuszcza) zamiast `nagraj.py`, nagrany krok, który nie wyszedł, albo nagrana pętla
+  terminal ich nie przepuszcza) zamiast `jarvo skrypt nagraj`, nagrany krok, który nie wyszedł, albo nagrana pętla
   ponowień.
 
 ## Nagrywanie (film z pracy na ekranie)
 Nagranie albo zrzut ekranu dowolnego komputera floty albo właściciela (lokalnie albo po SSH, bez otwierania przeglądarek i OCR) robisz jednym poleceniem `jarvo-ekran [--ssh <host>] [--czas N] [--w-trakcie "<polecenie>"] -o <plik>` i oddajesz linię `MEDIA:<ścieżka>` z jego wyjścia.
 Gdy właściciel prosi o nagranie wielokrokowego procesu w Komputerze Jarva z cięciami tylko z udanych kroków, używasz skryptu (JSON na wyjściu):
-`N="$HERMES_HOME/skills/ekran/praca-na-ekranie/scripts/nagraj.py"`.
-1. `python3 "$N" start "<krok>"` tuż przed krokiem, który ma się udać; `python3 "$N" stop` zaraz po jego
+`N="jarvo skrypt nagraj"`.
+1. `$N start "<krok>"` tuż przed krokiem, który ma się udać; `$N stop` zaraz po jego
    potwierdzeniu (paragon). Krok, który nie wyszedł: `stop --nieudany`. Segment trwa najwyżej 75 s.
 2. Nagrywasz tylko kroki, które działają. Przy pierwszej blokadzie (odmowa, `wymaga_czlowieka`, captcha,
    `wstrzymane`) nagranie się kończy (skrypt zamyka segment sam, także po 20 s bez kroku w Komputerze) i ponowień już
    nie nagrywasz. Nagrywa się tylko ekran z oknem Komputera: krok na telefonie nie trafia do filmu.
-3. Na końcu `python3 "$N" film` (tylko udane segmenty, szybkie cięcia, `out/nagranie/film.mp4`), wysyłasz film
-   właścicielowi, potem `python3 "$N" wyczysc --z-filmem`. `stan` pokazuje segmenty.
+3. Na końcu `$N film` (tylko udane segmenty, szybkie cięcia, `out/nagranie/film.mp4`), wysyłasz film
+   właścicielowi, potem `$N wyczysc --z-filmem`. `stan` pokazuje segmenty.
 
 ## Koniec
 Limit 60 działań na zadanie (krok paczki to działanie); 3 nieudane próby tego samego kroku = zmiana drogi albo

@@ -16,11 +16,11 @@ metadata:
 
 # Lista leadów
 
-Oddanie: ranking firm, z którymi warto porozmawiać teraz, z powodem i kontaktem ze źródłem. `leady.py ocen` pisze
+Oddanie: ranking firm, z którymi warto porozmawiać teraz, z powodem i kontaktem ze źródłem. `jarvo skrypt leady ocen` pisze
 `leady.csv` (pełna lista) i `LEADY.md` (czołówka, pokrycie, przypomnienie o zgodach); Ty dopisujesz wnioski i kroki.
 
 ## Kroki
-1. `leady.py ocen <projekt> --top 30` po kwalifikacji i kontaktach.
+1. `jarvo skrypt leady ocen <projekt> --top 30` po kwalifikacji i kontaktach.
 2. `out/leady/<projekt>/`: kopia `ICP.yaml`, `ICP.md`, `leady.csv`, `LEADY.md` (katalog projektu zostaje w
    `@@WORKSPACES_DIR@@/jarvo-lowca/leady/` dla monitoringu).
 3. `out/RAPORT.md`: 3–5 zdań wniosków (skąd najlepsze leady, co odpadło i dlaczego), pokrycie, koszt przebiegu
@@ -30,7 +30,7 @@ Oddanie: ranking firm, z którymi warto porozmawiać teraz, z powodem i kontakte
    albo spotkanie; e-mail i telefon dopiero po zgodzie (art. 398 PKE).
 4. Kolejny krok to propozycja dla Jarva, nie akcja: szkic pierwszej wiadomości do czołówki → `jarvo-studio`
    (`copy-pl`, z „dlaczego teraz” każdej firmy); wysyłka zawsze przez człowieka.
-5. Przypomnienie o zgodach i RODO jest w `LEADY.md` (dopisuje je `leady.py`); nie usuwasz go.
+5. Przypomnienie o zgodach i RODO jest w `LEADY.md` (dopisuje je `jarvo skrypt leady`); nie usuwasz go.
 
 ## Definition of Done
 - [ ] `LEADY.md` z pokryciem, czołówką (ocena, dlaczego teraz, kontakt, źródło) i przypomnieniem o zgodach,

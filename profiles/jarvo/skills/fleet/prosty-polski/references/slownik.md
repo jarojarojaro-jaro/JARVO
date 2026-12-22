@@ -1,6 +1,6 @@
 # Słownik: zwykłe słowa zamiast urzędowych
 
-`prosty.py` czyta tę tabelę: pierwsza kolumna to wzorzec (`*` = dowolna końcówka, bez rozróżniania wielkości liter),
+`jarvo skrypt prosty` czyta tę tabelę: pierwsza kolumna to wzorzec (`*` = dowolna końcówka, bez rozróżniania wielkości liter),
 druga to zamiennik. Słowa w `kodzie` i w blokach kodu skrypt pomija (nazwy skilli, ścieżki).
 
 | Zamiast | Pisz |

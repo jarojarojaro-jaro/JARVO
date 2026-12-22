@@ -3,7 +3,7 @@
 source: oh-my-hermes `omh-visual-qa/references/visual-verdict-contract.md` (MIT), przełożone; bramka jakości Weba
 reviewed: 2026-10-01
 
-Ocena agenta (`out/jakosc/ocena-runda-N.json`, szablon: `bramka.py ocena-szablon`):
+Ocena agenta (`out/jakosc/ocena-runda-N.json`, szablon: `jarvo skrypt bramka ocena-szablon`):
 
 ```json
 {"runda": 2, "osie": [
@@ -15,7 +15,7 @@ Ocena agenta (`out/jakosc/ocena-runda-N.json`, szablon: `bramka.py ocena-szablon
 ]}
 ```
 
-Werdykt (`bramka.py werdykt`): `wynik` 0–100, `werdykt` PASS / REVISE / BLOCK, `blokady`, `problemy` (−15), `roznice`
+Werdykt (`jarvo skrypt bramka werdykt`): `wynik` 0–100, `werdykt` PASS / REVISE / BLOCK, `blokady`, `problemy` (−15), `roznice`
 (z osi), `niezmierzone` (warstwy i scenariusze bez pomiaru), `warstwy` (web, android, ios).
 
 - Ponowna ocena tych samych zrzutów to nie runda: nowa runda = nowe zrzuty po poprawkach.

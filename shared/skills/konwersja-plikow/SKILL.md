@@ -27,22 +27,22 @@ w HQ możesz też wskazać Centrala → Konwerter: zrobi to sam w kilka sekund.
 
 ## Kroki
 ```bash
-K="$HERMES_HOME/skills/pliki/konwersja-plikow/scripts/konwertuj.py"
-@@PY@@ "$K" <plik> --cele                       # na co da się zamienić ten plik (gdy prośba jest niejasna)
-@@PY@@ "$K" <plik> --na pdf                     # wynik obok pliku: <nazwa>.pdf (istniejący: <nazwa>-2.pdf)
-@@PY@@ "$K" zdjecie.heic --na jpg --rozmiar 2000 --jakosc 85
-@@PY@@ "$K" film.mov --na mp4                   # H.264 z MOV/MKV: samo przepakowanie, sekundy
-@@PY@@ "$K" film.mp4 --na mp3                   # dźwięk z filmu
-@@PY@@ "$K" film.mp4 --na mp4 --rozmiar 720p    # mniejszy film (ten sam format + rozmiar/jakość)
-@@PY@@ "$K" dokument.pdf --na png --strony 1-3 --dpi 200
-@@PY@@ "$K" skan.pdf --na pdf --jakosc 40           # mniejszy PDF (zdjęcia w środku zmniejszone)
-@@PY@@ "$K" logo.svg --na png                       # SVG → PNG w wymiarach z SVG
-@@PY@@ "$K" skan1.jpg skan2.jpg umowa.pdf --polacz -o razem.pdf
-@@PY@@ "$K" katalog/ --na webp --katalog out/webp   # cały katalog (-r z podkatalogami)
-@@PY@@ "$K" IMG_2041.heic film.mov --metadane   # co plik mówi o człowieku: miejsce GPS, telefon, data, autor, opis
-@@PY@@ "$K" IMG_2041.heic --usun-metadane       # ten sam plik bez metadanych: IMG_2041-bez-metadanych.heic
-@@PY@@ "$K" zdjecia/ --usun-metadane --katalog czyste/   # cały katalog bez metadanych
-@@PY@@ "$K" oferta.docx umowa.pdf --usun-metadane  # dokument bez autora, firmy, programu, dat i historii zmian
+K="jarvo skrypt konwertuj"
+$K <plik> --cele                       # na co da się zamienić ten plik (gdy prośba jest niejasna)
+$K <plik> --na pdf                     # wynik obok pliku: <nazwa>.pdf (istniejący: <nazwa>-2.pdf)
+$K zdjecie.heic --na jpg --rozmiar 2000 --jakosc 85
+$K film.mov --na mp4                   # H.264 z MOV/MKV: samo przepakowanie, sekundy
+$K film.mp4 --na mp3                   # dźwięk z filmu
+$K film.mp4 --na mp4 --rozmiar 720p    # mniejszy film (ten sam format + rozmiar/jakość)
+$K dokument.pdf --na png --strony 1-3 --dpi 200
+$K skan.pdf --na pdf --jakosc 40           # mniejszy PDF (zdjęcia w środku zmniejszone)
+$K logo.svg --na png                       # SVG → PNG w wymiarach z SVG
+$K skan1.jpg skan2.jpg umowa.pdf --polacz -o razem.pdf
+$K katalog/ --na webp --katalog out/webp   # cały katalog (-r z podkatalogami)
+$K IMG_2041.heic film.mov --metadane   # co plik mówi o człowieku: miejsce GPS, telefon, data, autor, opis
+$K IMG_2041.heic --usun-metadane       # ten sam plik bez metadanych: IMG_2041-bez-metadanych.heic
+$K zdjecia/ --usun-metadane --katalog czyste/   # cały katalog bez metadanych
+$K oferta.docx umowa.pdf --usun-metadane  # dokument bez autora, firmy, programu, dat i historii zmian
 ```
 1. Plik od człowieka leży w `@@INBOX_DIR@@/` (ścieżka po 📎 w zleceniu). Format wyniku z prośby;
    niejasny („zrób, żeby się otwierało”) → wybierz najprostszy powszechny (zdjęcie: JPG, film: MP4, dźwięk: MP3,
@@ -97,4 +97,4 @@ K="$HERMES_HOME/skills/pliki/konwersja-plikow/scripts/konwertuj.py"
 
 ## Definition of Done
 - [ ] wynik istnieje i ma właściwy format; rozmiar przed i po podany (przy `--usun-metadane`: co usunięto),
-- [ ] plik oddany linią `MEDIA:` albo linkiem `jarvo_link.py`, oryginał nietknięty.
+- [ ] plik oddany linią `MEDIA:` albo linkiem `jarvo skrypt jarvo_link`, oryginał nietknięty.

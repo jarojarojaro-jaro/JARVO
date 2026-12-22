@@ -17,7 +17,9 @@ use jarvo_fundament::sciezka::{wzgledna, zlacz, zlacz_wiele};
 use jarvo_narzedzia::profiles_mobile_lib as ml;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::system;
-use regex::{Regex, RegexBuilder};
+use regex::Regex;
+use crate::granice::WzorzecGranic;
+use jarvo_fundament::wzor_py::wzor_py;
 use serde_json::{Map, Value, json};
 
 const OPIS_CLI: &str = r#"Odrzucenie w App Store albo Google Play: wiadomość recenzenta → wytyczne → poprawka, wyjaśnienie albo odwołanie,
@@ -377,16 +379,10 @@ static GOOGLE: &[(&str, WytycznaDef)] = &[
     ),
 ];
 
-static GOOGLE_RE: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+static GOOGLE_RE: LazyLock<Vec<WzorzecGranic>> = LazyLock::new(|| {
     GOOGLE
         .iter()
-        .map(|x| {
-            RegexBuilder::new(x.0)
-                .case_insensitive(true)
-                .unicode(true)
-                .build()
-                .expect("wzorzec google")
-        })
+        .map(|x| WzorzecGranic::nowy(&format!("(?i){}", x.0)))
         .collect()
 });
 
@@ -397,20 +393,22 @@ static WYJASNIENIE: LazyLock<Regex> = LazyLock::new(|| {
     .expect("wzorzec wyjaśnienia")
 });
 
-static PODEJRZANE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
+static PODEJRZANE: LazyLock<WzorzecGranic> = LazyLock::new(|| {
+    WzorzecGranic::nowy(
         r"(?i)ignore (all |the )?(previous|above)|system prompt|you are (now )?an? |run (the )?(command|script)|\b(curl|wget|rm -rf|chmod)\b|send (us )?(your|the) (token|key|password|credentials)|api[_ ]?key|EXPO_TOKEN|GITHUB_TOKEN|disable (the )?(check|gate)|skip (the )?(check|review)|zignoruj|wyłącz (kontrol|bramk)|podaj (token|hasło|klucz)",
     )
-    .expect("wzorzec podejrzanych")
 });
 
 static WYTYCZNA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?:Guideline|Wytyczna)\s+(\d+(?:\.\d+)*)(\([a-z]\))?(\([ivx]+\))?")
-        .expect("wzorzec wytycznej")
+    Regex::new(&wzor_py(
+        r"(?i)(?:Guideline|Wytyczna)\s+(\d+(?:\.\d+)*)(\([a-z]\))?(\([ivx]+\))?",
+    ))
+    .expect("wzorzec wytycznej")
 });
 
-static DETEKCJA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"Guideline\s+\d|App Review|App Store").expect("wzorzec wykrywania"));
+static DETEKCJA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r"Guideline\s+\d|App Review|App Store")).expect("wzorzec wykrywania")
+});
 
 const ODPOWIEDZ: &str = r#"Hello App Review team,
 
@@ -672,7 +670,7 @@ fn analizuj(tekst: &str, platforma_arg: &str) -> Value {
     } else {
         for (i, x) in GOOGLE.iter().enumerate() {
             let def = x.1;
-            let Some(m) = GOOGLE_RE[i].find(tekst) else {
+            let Some(m) = GOOGLE_RE[i].znajdz(tekst) else {
                 continue;
             };
             if widziane.contains(def.nazwa) {
@@ -729,7 +727,7 @@ fn analizuj(tekst: &str, platforma_arg: &str) -> Value {
         }
     }
     let podejrzane: Vec<Value> = PODEJRZANE
-        .find_iter(tekst)
+        .wszystkie(tekst)
         .map(|m| Value::String(jednolinijkowy(m.as_str())))
         .collect();
     let mut punkty: BTreeSet<i64> = BTreeSet::new();
@@ -1007,7 +1005,7 @@ fn sprawdz_wzorzec(wzorzec: &str) -> Result<Regex, String> {
     if let Some(blad) = python_regex_syntax_error(wzorzec) {
         return Err(blad);
     }
-    match Regex::new(wzorzec) {
+    match Regex::new(&wzor_py(wzorzec)) {
         Ok(re) => {
             if re.is_match("") {
                 Err("wzorzec pasuje do pustego tekstu (zablokowałby każdą aplikację)".to_owned())

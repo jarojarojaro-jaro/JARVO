@@ -17,7 +17,7 @@ metadata:
 
 # Patrol floty
 
-Rutyna cron co 30 minut. Skrypt `scripts/patrol.py` sprawdza tablicę **bez modelu**. Budzi Cię
+Rutyna cron co 30 minut. Skrypt `jarvo skrypt patrol` sprawdza tablicę **bez modelu**. Budzi Cię
 tylko wtedy, gdy są nowe sygnały; ich lista jest w kontekście tej tury (sekcja z wyjściem skryptu).
 
 ## Co robisz z każdym sygnałem

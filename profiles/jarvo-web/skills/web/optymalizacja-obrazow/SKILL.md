@@ -31,10 +31,10 @@ Wynik: warianty plików + `out/img/manifest.json` (dla każdego obrazu: wymiary,
 - **Alt:** opisowy dla treści, pusty (`alt=""`) dla dekoracji.
 - **Bez metadanych:** zdjęcie z telefonu ma w środku GPS (miejsce zrobienia, często dom właściciela), model telefonu
   i datę. `images.cjs` (sharp) ich nie kopiuje; oryginału nie wrzucasz prosto do `public/`. Plik, który musi zostać
-  oryginałem: `konwertuj.py --usun-metadane` (skill `konwersja-plikow`).
+  oryginałem: `jarvo skrypt konwertuj --usun-metadane` (skill `konwersja-plikow`).
 
 ## DoD
 - [ ] każdy obraz ma AVIF i WebP (albo uzasadnienie),
 - [ ] `<picture>`/`srcset`/`sizes` i wymiary w kodzie,
 - [ ] łączna waga obrazów strony w raporcie przed/po,
-- [ ] `security_check.py repo <projekt>` bez zdjęć z GPS.
+- [ ] `jarvo skrypt security_check repo <projekt>` bez zdjęć z GPS.

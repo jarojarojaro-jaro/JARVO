@@ -17,7 +17,7 @@ metadata:
 # Profil idealnego klienta (ICP)
 
 Pierwszy krok każdego szukania. ICP mówi, **kogo** szukamy i **po czym poznamy, że to dobry moment**. Bez niego lista
-to przypadkowe firmy. Wynik: `ICP.yaml` (czyta go `leady.py`) i `ICP.md` (dla człowieka).
+to przypadkowe firmy. Wynik: `ICP.yaml` (czyta go `jarvo skrypt leady`) i `ICP.md` (dla człowieka).
 
 ## Kroki
 1. **Oferta w jednym zdaniu:** co użytkownik sprzedaje, komu, za ile (rząd wielkości), jaki problem rozwiązuje.
@@ -45,7 +45,7 @@ dopasowanie:
   wyklucz_slowa: ["likwidacji"]
   wyklucz_formy: [FUNDACJA, STOWARZYSZENIE]
   prog: 1.0
-sygnaly:                           # waga 0–3, okno świeżości w dniach (reszta: wartości domyślne leady.py)
+sygnaly:                           # waga 0–3, okno świeżości w dniach (reszta: wartości domyślne jarvo skrypt leady)
   krs-nowa-firma: {waga: 3, okno: 30}
   przetarg-ogloszenie: {waga: 3, okno: 14}
   rekrutacja: {waga: 2, okno: 30}

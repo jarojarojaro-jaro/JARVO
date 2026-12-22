@@ -27,9 +27,9 @@ porównań ani raportu. Odpowiedź z cytatem w jednej rundzie wyszukiwania, bez 
 1. **Zakres przed szukaniem** (jedna linia w `notes/brief.md`): dokładne pytanie, okno aktualności („stan na
    2026”), jurysdykcja albo wersja („Polska”, „Astro 5”).
 2. **Jedna runda:** 1–3 zapytania, najpierw źródło pierwotne (ustawa, rejestr, dokumentacja, strona producenta).
-   Strony czytasz przez `extract.py <url> --tier … --type …`: rejestruje źródło i podaje jego numer `[n]`.
+   Strony czytasz przez `jarvo skrypt extract <url> --tier … --type …`: rejestruje źródło i podaje jego numer `[n]`.
 3. **Każde zdanie odpowiedzi ma numer źródła** z rejestru, z tierem A–D (skala z `weryfikacja-faktow`) i datą
-   publikacji. Kluczowe zdanie dostaje cytat-dowód: `sources.py quote <n> --text "…"` (skill `cytowania`).
+   publikacji. Kluczowe zdanie dostaje cytat-dowód: `jarvo skrypt sources quote <n> --text "…"` (skill `cytowania`).
 4. **Sporne?** (źródła się różnią albo jest tylko tier C/D) → drugie niezależne źródło z innej domeny.
    Nadal sporne → piszesz „niepotwierdzone” z opisem rozbieżności, nie wybierasz po cichu.
 5. **Stop na odpowiedzi.** Lista tropów rośnie zamiast maleć → to nie jest szybki fakt: `kanban_comment` z jednym
@@ -44,12 +44,12 @@ Pewność: wysoka / średnia / niska · stan na: RRRR-MM-DD (data sprawdzenia)
 Braki: <czego nie udało się potwierdzić albo „brak”>
 
 ## Źródła
-<blok z `sources.py render --replace-in out/FAKT.md --styl dowody`>
+<blok z `jarvo skrypt sources render --replace-in out/FAKT.md --styl dowody`>
 ```
-Przed oddaniem `sources.py verify out/FAKT.md --dowody` kończy się „cytowania OK”.
+Przed oddaniem `jarvo skrypt sources verify out/FAKT.md --dowody` kończy się „cytowania OK”.
 
 ## Definition of Done
 - odpowiedź na dokładnie zadane pytanie, z datą „stan na”,
 - każde zdanie z przypisem z rejestru; pewność zgodna ze skalą z `weryfikacja-faktow`,
-- `sources.py verify out/FAKT.md --dowody` bez błędów,
+- `jarvo skrypt sources verify out/FAKT.md --dowody` bez błędów,
 - sporne twierdzenie potwierdzone drugim niezależnym źródłem albo oznaczone jako niepotwierdzone.

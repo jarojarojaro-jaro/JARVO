@@ -179,20 +179,43 @@ pub fn opis_skilla(app: &Path, env: &Env, path: &Path, skrypty: &HashSet<String>
     }
     mentions.remove(&name);
     let mut scripts: BTreeSet<String> = BTreeSet::new();
+    let czyste_slowa: Vec<String> = body
+        .split_whitespace()
+        .map(|w| {
+            w.trim_matches(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-'))
+                .to_owned()
+        })
+        .collect();
     for s in skrypty {
         if s.is_empty() {
             continue;
         }
         let wzor = format!(r"{}\b", regex::escape(s));
+        let mut znaleziony = false;
         if let Ok(re) = Regex::new(&wzor) {
             for m in re.find_iter(&body) {
                 let przed = body[..m.start()].chars().next_back();
                 let zabroniony = przed.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.' || c == '-');
                 if !zabroniony {
-                    scripts.insert(s.clone());
+                    znaleziony = true;
                     break;
                 }
             }
+        }
+        if !znaleziony {
+            let rdzen = Path::new(s)
+                .file_stem()
+                .map(|x| x.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let wariant = rdzen.replace('_', "-");
+            znaleziony = czyste_slowa.windows(3).any(|w| {
+                w[0].as_str() == "jarvo"
+                    && w[1].as_str() == "skrypt"
+                    && (w[2].as_str() == rdzen.as_str() || w[2].as_str() == wariant.as_str())
+            });
+        }
+        if znaleziony {
+            scripts.insert(s.clone());
         }
     }
     for s in skrypty_skilla(rodzic) {

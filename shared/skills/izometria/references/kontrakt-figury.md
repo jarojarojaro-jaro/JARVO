@@ -1,7 +1,7 @@
 # Kontrakt figury izometrycznej (iso-glow, nakładka Jarva)
 
 Streszczenie po polsku z `assets/iso-glow/ISO-GLOW.md` (iso-glow, April Zhu, na iso-figure, Tolga Cohce; MIT) plus
-to, co dokłada Jarvo (`iso.py`, `iso_jarvo.js`). Oryginał po angielsku czytaj tylko, gdy tu czegoś brakuje.
+to, co dokłada Jarvo (`jarvo skrypt iso`, `iso_jarvo.js`). Oryginał po angielsku czytaj tylko, gdy tu czegoś brakuje.
 
 ## Wygląd w jednym zdaniu
 Monochromatyczna cienka kreska na ciemnym panelu; **jeden kolor akcentu, tylko na tym, co żyje**, i to świeci:
@@ -106,7 +106,7 @@ skrypt liczy sam). Widz wybiera kolor w przełączniku; PNG i film: `--akcent <n
 - Rzeczy okrągłe (kopuły, klosze, snopy): obrys rzutowanych okręgów albo stos brył, w stylu cienkiej kreski.
 - Dźwięk tylko po geście człowieka, w try/catch (w filmie go nie ma: dźwięk dokłada Wideograf).
 
-## Nakładka Jarva (iso.py)
+## Nakładka Jarva (jarvo skrypt iso)
 - Polskie napisy strony (Rys., Wstecz/Dalej, Kolor poświaty), `lang="pl"`, krój JetBrains Mono (OFL, polskie znaki)
   w pliku zamiast Google Fonts (`--kroj systemowy` = bez kroju w pliku).
 - Tryb kadru (`--kadr` / `?kadr`), podpis (`?podpis`), motyw, akcent, przezroczyste tło (`?tlo=0`), wybór figury
@@ -114,7 +114,7 @@ skrypt liczy sam). Widz wybiera kolor w przełączniku; PNG i film: `--akcent <n
 - Render (`?render=1`): kadr + zegar wirtualny (`iso_jarvo.js`), `window.__seek(t)`, `__ready`, `__W`/`__H`:
   kontrakt `html_wideo.py --preset jarvo`. Cofnięcie czasu = figura od nowa i znów do przodu.
 - Stopka iso-glow zostaje na naszych materiałach; `--bez-stopki` na pracach dla klientów.
-- `iso.py flota`: figura floty z `fleet.yaml` (szablon `scripts/iso_flota.js`, dane między znacznikami `/*FLOTA*/`).
+- `jarvo skrypt iso flota`: figura floty z `fleet.yaml` (szablon `scripts/iso_flota.js`, dane między znacznikami `/*FLOTA*/`).
   Wzór figury z wieloma klikalnymi częściami, stanem w jednym obiekcie, kablami i impulsami (`api.replay`) po kolei.
 - Zakazy z oryginału: żadnych prawdziwych logo, sylwetek markowych produktów ani znaków towarowych; ściany tylko
   przez `plane()` (TOP/FRONT/SIDE), nie ręcznie skośne wielokąty; bez zewnętrznych skryptów; `svg role="img"`

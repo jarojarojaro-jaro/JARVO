@@ -86,5 +86,5 @@ bez zmian, z przypiętego commitu w `vendor/skills.lock.yaml` repo Jarvo (`upstr
 licencja; licencja w `upstream/LICENSE-UPSTREAM`). Upstreamowego SKILL.md nie dołączamy, bo każe uruchamiać
 `npx` z wersją `@latest`; ten skill go zastępuje. Ty niczego w tym skillu nie zmieniasz ani nie aktualizujesz.
 Aktualizacja (w repo floty): nowy `rev` źródła `modern-web-guidance` w locku po przejrzeniu diffu,
-przebudowa `INDEX.tsv` skryptem `scripts/indeks_przewodnikow.py` na tym commicie i build (skan bezpieczeństwa,
+przebudowa `INDEX.tsv` skryptem `jarvo skrypt indeks_przewodnikow` na tym commicie i build (skan bezpieczeństwa,
 kontrola zgodności indeksu z przewodnikami).

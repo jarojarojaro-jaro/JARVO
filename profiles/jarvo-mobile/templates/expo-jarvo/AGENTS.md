@@ -11,7 +11,7 @@ małe aplikacje w App Store i Google Play. **Nie usuwaj ich.**
   w `konto.ts` blokuje wydanie, dopóki usuwanie nie jest podłączone do backendu.
 - `src/components/BrakSieci.tsx`, `src/components/Stan.tsx`, `ErrorBoundary`: nigdy pusty ani biały ekran (Apple 2.1).
 - `app.config.ts`: `usesNonExemptEncryption: false`, `blockedPermissions`, opisy uprawnień po polsku w `jarvo.app.json`
-  (`uprawnienia_ios`) i `locales/pl.json`; zmienia je `aplikacja.py ustaw`, nie ręka.
+  (`uprawnienia_ios`) i `locales/pl.json`; zmienia je `jarvo skrypt aplikacja ustaw`, nie ręka.
 
 ## Polecenia
 ```bash

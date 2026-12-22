@@ -43,8 +43,8 @@ z mocnym sygnałem wracasz do decyzji `natywna-czy-pwa`.
    których strona nie podaje (pola z `JARVO-TODO` w `aplikacja.yaml`: e-mail, adres, telefon, kolor). Danych firmy
    nie zgadujesz; z sieci lokali bierzesz numer centrali, nie pierwszy z listy.
 4. **Szkice → konfiguracja:** `aplikacja.yaml` i `zgodnosc.yaml` z wyniku to szkice: popraw je, wpisz polskie powody
-   uprawnień (≥ 40 znaków, z nazwą funkcji), usuń funkcje, których właściciel nie chce. `zgodnosc.py sprawdz` bez błędów.
-5. **Aplikacja:** dalej skill `nowa-aplikacja` od kroku 4 (`aplikacja.py nowa … --logo <logo z planu albo brand kitu>`).
+   uprawnień (≥ 40 znaków, z nazwą funkcji), usuń funkcje, których właściciel nie chce. `jarvo skrypt zgodnosc sprawdz` bez błędów.
+5. **Aplikacja:** dalej skill `nowa-aplikacja` od kroku 4 (`jarvo skrypt aplikacja nowa … --logo <logo z planu albo brand kitu>`).
    Przypomnienia o wizycie / odbiorze są w module `przypomnienia` (włącza się sam, gdy profil ma `powiadomienia`).
    Ekrany z tabeli „Ekrany”, treści z `tresci.json` (pozycje oferty z cenami, godziny, lokale) jako dane w
    `src/lib/`, nie wpisane w komponenty. Ceny i godziny z datą odczytu w raporcie: właściciel je potwierdza.

@@ -901,6 +901,14 @@ def skrypty_skilla(katalog: Path) -> list[str]:
         if d.is_dir() else []
 
 
+def _skrypt_w_tresci(body: str, nazwa: str) -> bool:
+    if re.search(rf"(?<![\w.-]){re.escape(nazwa)}\b", body):
+        return True
+    rdzen = Path(nazwa).stem
+    return any(re.search(rf"\bjarvo\s+skrypt\s+{re.escape(w)}\b", body)
+               for w in {rdzen, rdzen.replace("_", "-")})
+
+
 def opis_skilla(path: Path, skrypty: set[str]) -> dict:
     """Skill jako węzeł grafu wiedzy: opis, wersja, data przeglądu, powiązane skille (frontmatter i nazwy w `…`),
     skrypty floty wymienione w treści i własne skrypty skilla, sekcje i plik w repo."""
@@ -911,7 +919,7 @@ def opis_skilla(path: Path, skrypty: set[str]) -> dict:
             "version": str(fm.get("version") or ""), "reviewed": str((meta.get("jarvo") or {}).get("reviewed") or ""),
             "related": [str(s) for s in (meta.get("hermes") or {}).get("related_skills") or []],
             "mentions": sorted(set(re.findall(r"`([a-z][a-z0-9-]{2,40})`", body)) - {path.parent.name}),
-            "scripts": sorted({*(s for s in skrypty if re.search(rf"(?<![\w.-]){re.escape(s)}\b", body)),
+            "scripts": sorted({*(s for s in skrypty if _skrypt_w_tresci(body, s)),
                                *skrypty_skilla(path.parent)}),
             "sections": [h.strip() for h in re.findall(r"^## (.+)$", body, re.M)][:10],
             "references": sorted(r.relative_to(path.parent / "references").with_suffix("").as_posix()

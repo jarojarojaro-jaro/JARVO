@@ -12,6 +12,8 @@ use std::sync::LazyLock;
 use std::time::Duration;
 
 use regex::Regex;
+
+use jarvo_fundament::wzor_py::wzor_py;
 use serde_json::{Map, Number, Value, json};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
@@ -108,14 +110,14 @@ static ZAKAZANE: LazyLock<Regex> = LazyLock::new(|| {
 static RE_NAGLOWEK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)\A---\r?\n(.*?)\r?\n---").expect("wzorzec nagłówka YAML"));
 static RE_OPIS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"[\wąćęłńóśźż-]{5,}").expect("wzorzec słów opisu")
+    Regex::new(&wzor_py(r"[\wąćęłńóśźż-]{5,}")).expect("wzorzec słów opisu")
 });
 static RE_SPACJE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\s+").expect("wzorzec odstępów"));
+    LazyLock::new(|| Regex::new(&wzor_py(r"\s+")).expect("wzorzec odstępów"));
 static RE_OCZYSZCZ_START: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^```[a-z]*\n").expect("wzorzec bloku start"));
 static RE_OCZYSZCZ_KONIEC: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\n```\s*$").expect("wzorzec bloku koniec"));
+    LazyLock::new(|| Regex::new(&wzor_py(r"\n```\s*$")).expect("wzorzec bloku koniec"));
 
 enum BladSkryptu {
     SystemExit(String),

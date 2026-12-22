@@ -18,7 +18,7 @@ metadata:
 
 Lista sygnałów to nie lista leadów: zwykle **odpada ponad połowa**. Kolejność oceny: najpierw **dopasowanie** (brak
 dopasowania = brak wiersza), potem **świeżość** (sygnał sprzed tygodnia bije sygnał sprzed kwartału), potem **siła**
-(dwa niezależne sygnały na jednej firmie biją jeden); przy remisie wyżej firma z opublikowanym kontaktem. Liczy to `leady.py ocen` według `ICP.yaml`; Ty sprawdzasz,
+(dwa niezależne sygnały na jednej firmie biją jeden); przy remisie wyżej firma z opublikowanym kontaktem. Liczy to `jarvo skrypt leady ocen` według `ICP.yaml`; Ty sprawdzasz,
 czy liczby mają sens. Dopasowanie liczy tylko kryteria, które dane sygnału pozwalają sprawdzić; reszta jest w kolumnie
 `niesprawdzone` (np. `cpv, slowa` przy nowej spółce z KRS): przy czołówce dopilnuj ich sam, zanim lead trafi dalej.
 Opis wpisu z KRS i CEIDG to tylko branża (PKD), więc słowa kluczowe sprawdzasz na stronie firmy. Sam wpis w CEIDG
@@ -31,7 +31,7 @@ z innym sygnałem. ICP bez jednoosobowych firm: `wyklucz_formy: [JEDNOOSOBOWA]`.
    branża; firma w likwidacji; konkurent użytkownika; własny klient). Poprawiasz **ICP** (wykluczenia, próg, wagi),
    nie wynik ręcznie, i liczysz od nowa.
 3. Dla czołówki zweryfikuj sygnał w źródle (otwórz link): czy data i treść się zgadzają.
-4. „Dlaczego teraz” słowami użytkownika dla czołówki: `leady.py powod <projekt> <klucz> "nowa spółka IT bez strony,
+4. „Dlaczego teraz” słowami użytkownika dla czołówki: `jarvo skrypt leady powod <projekt> <klucz> "nowa spółka IT bez strony,
    założona 3 dni temu"`. Jedno zdanie, konkretne, bez przymiotników.
 5. Zapisz pokrycie z `LEADY.md` („N sygnałów → M firm → K po dopasowaniu”) i powody największych odrzutów.
 

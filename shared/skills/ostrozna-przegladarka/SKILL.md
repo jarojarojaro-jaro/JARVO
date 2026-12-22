@@ -21,7 +21,7 @@ To jedyny wyjątek od zasady 16 kontraktu (zapisany w SOUL Łowcy i Sherlocka) i
 
 ## Kiedy
 Tylko gdy zwykła droga już odmówiła na tej stronie:
-- `extract.py`, `strona.py` albo `lowca_lib` zgłosiły blokadę (kod 3, „odmówił (403/429)”),
+- `jarvo skrypt extract`, `jarvo skrypt strona` albo `lowca_lib` zgłosiły blokadę (kod 3, „odmówił (403/429)”),
 - `browser_exec` (zasada 24 kontraktu) pokazał „Just a moment…”, „Human Verification”, „Verify you are human”,
   „Access denied”, captchę albo kod 403/429.
 
@@ -31,17 +31,17 @@ jest stan bieżący albo kopii nie ma.
 
 ## Krok
 ```bash
-O="$HERMES_HOME/skills/web/ostrozna-przegladarka/scripts/ostrozna.py"
-@@PY@@ "$O" "<url>"                              # Markdown głównej treści (z linkami)
-@@PY@@ "$O" "<url>" -o out/strony/firma.md       # to samo do pliku (cała treść)
-@@PY@@ "$O" "<url>" --html -o out/strony/a.html  # HTML po JavaScripcie
-@@PY@@ "$O" "<url>" --zrzut out/strony/a.png     # zrzut całej strony
+O="jarvo skrypt ostrozna"
+$O "<url>"                              # Markdown głównej treści (z linkami)
+$O "<url>" -o out/strony/firma.md       # to samo do pliku (cała treść)
+$O "<url>" --html -o out/strony/a.html  # HTML po JavaScripcie
+$O "<url>" --zrzut out/strony/a.png     # zrzut całej strony
 ```
 Kody: 0 strona przeczytana, 1 błąd (sieć, 404, brak Camoufoxa na tym komputerze), 2 zły adres, **3 blokada**, 4 limit.
 
 - **0:** treść z adresem źródła jak z każdej innej strony. W raporcie dopisz „odczyt przez Camoufox” przy źródle.
-  Sherlock: tekst do rejestru `sources.py add <url> --tekst <plik.md>` (numer `[n]` jak przy `extract.py`).
-  Łowca: `--html -o <projekt>/strony/<domena>.html`, potem `strona.py kontakt <url> --z-html <ten plik> --json`
+  Sherlock: tekst do rejestru `jarvo skrypt sources add <url> --tekst <plik.md>` (numer `[n]` jak przy `jarvo skrypt extract`).
+  Łowca: `--html -o <projekt>/strony/<domena>.html`, potem `jarvo skrypt strona kontakt <url> --z-html <ten plik> --json`
   (skill `kontakt-firmy`): kontakt tylko taki, jaki strona opublikowała, z adresem strony.
 - **3:** koniec. Zapisz w `risks` „<domena>: odmowa także w Camoufoxie (<powód>)” i zgłoś blokadę jednym zdaniem.
   Bez drugiej próby, innego adresu tej samej strony, archiwum na siłę ani innego narzędzia.

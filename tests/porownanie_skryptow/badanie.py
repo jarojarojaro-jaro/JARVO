@@ -350,6 +350,14 @@ def przypadki():
         ),
     }, b"")
     yield ("sources: verify_brak_pliku", ["verify", "brak.md"], {}, b"")
+    yield ("sources: verify_unicode_punkt16", ["verify", "out/RAPORT.md"], {
+        "out/zrodla.json": _ledger(_src(1, "https://a.pl/r", tier="A", tekst="strony/1.txt")),
+        "out/strony/1.txt": _tekst("Treść źródła pierwszego jest tutaj."),
+        "out/RAPORT.md": _tekst(
+            "# Raport\n\nTo zdanie ma numer pierwszego źródła [1].\n\n"
+            "## Źródła\u00a0\n\n- [1] https://a.pl/r\u00a0— ⚠️ m² 3½ e\u0301\n"
+        ),
+    }, b"")
 
     # ---------------------------------------------------------------- extract
 

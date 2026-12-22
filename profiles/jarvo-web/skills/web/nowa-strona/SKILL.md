@@ -50,7 +50,7 @@ metadata:
    - obraz OG 1200×630 (PNG albo JPEG) w `public/og.png`: od `jarvo-studio` albo roboczy (zrzut sekcji hero
      przycięty do 1200×630), roboczy oznaczony w RAPORT.md.
 6. **Build i podgląd:** `npm run build` → `npx astro preview --host 127.0.0.1 --port 4321` (w tle) albo statyczny serwer z `dist/`
-   (adres działa tylko na tym komputerze, do Twoich testów; człowiekowi link z `jarvo_link.py`, zasada 9 protokołu).
+   (adres działa tylko na tym komputerze, do Twoich testów; człowiekowi link z `jarvo skrypt jarvo_link`, zasada 9 protokołu).
    Build, skrypt albo test pada → `systematic-debugging`: najpierw przyczyna (odtworzenie, jedna hipoteza naraz),
    potem jedna poprawka; bez zgadywania kolejnych zmian.
 7. **Kontrola jakości:** `audyt-strony` na podglądzie → popraw do budżetów → zapisz wyniki przed/po.
@@ -62,11 +62,11 @@ metadata:
 - [ ] Lighthouse mobile ≥ 90 × 4 kategorie,
 - [ ] zrzuty 375/768/1440 bez poziomego przewijania,
 - [ ] komplet head (favicony, manifest, OG, JSON-LD, canonical, lang),
-- [ ] widoczność: `seo_check.py --dir dist --base-url <adres produkcyjny>` bez błędów (każda strona: własny title
+- [ ] widoczność: `jarvo skrypt seo_check --dir dist --base-url <adres produkcyjny>` bez błędów (każda strona: własny title
   i description, canonical, obraz OG 1200×630, landmarki; witryna: `404.html`, `robots.txt` bez `Disallow: /`, sitemap,
-  `llms.txt`) i `seo_check.py <adres podglądu> --podglad` bez błędów (nieistniejący adres daje 404, obraz OG się
+  `llms.txt`) i `jarvo skrypt seo_check <adres podglądu> --podglad` bez błędów (nieistniejący adres daje 404, obraz OG się
   pobiera), czyste adresy, ≥ 3 linki wewnętrzne (lista: skill `audyt-strony`, `widocznosc.md`),
-- [ ] bezpieczeństwo: `security_check.py url` bez KRYTYCZNYCH i WYSOKICH, `security_check.py repo` bez zdjęć z GPS; aplikacja z backendem: skill `bezpieczenstwo-aplikacji`,
+- [ ] bezpieczeństwo: `jarvo skrypt security_check url` bez KRYTYCZNYCH i WYSOKICH, `jarvo skrypt security_check repo` bez zdjęć z GPS; aplikacja z backendem: skill `bezpieczenstwo-aplikacji`,
 - [ ] aplikacja z backendem: lista wydajności `audyt-strony/references/wydajnosc-aplikacji.md` (11 punktów) w RAPORT.md,
 - [ ] zgodność z brand kitem, tekst roboczy oznaczony `[SZKIC]`,
 - [ ] `bramka-jakosci`: ostatnia runda ≥ 90 (`out/jakosc/werdykt-runda-N.json`), testy wrogie bez porażek albo opisane.

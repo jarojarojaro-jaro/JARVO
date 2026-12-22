@@ -30,13 +30,13 @@ Wynik: raport priorytetów, który da się od razu zamienić na karty poprawek.
    - axe-core (pełna lista naruszeń WCAG),
    - linkinator (martwe linki, do 2 poziomów); kody chwilowe (429, 503, brak odpowiedzi) skrypt sprawdza drugi
      raz, po kolei i wolno; co dalej ogranicza, jest w `links.niesprawdzone`, a nie w `broken`,
-   - `seo_check.py` (head, meta, OG, JSON-LD, H1, alt, wymiary obrazów, linki wewnętrzne, czyste adresy, robots,
+   - `jarvo skrypt seo_check` (head, meta, OG, JSON-LD, H1, alt, wymiary obrazów, linki wewnętrzne, czyste adresy, robots,
      sitemap, llms.txt, strona 404, obraz OG, landmarki, hreflang); pełna lista widoczności (23 punkty, llms.txt, 404, linki zewnętrzne): `references/widocznosc.md`,
-   - bezpieczeństwo: na podglądzie (localhost) `security_check.py url` (nagłówki, HTTPS, CORS, klucze w JS), na każdym
-     innym adresie `security_check.py naglowki` (jedno żądanie HEAD, jak `curl -sI`); w `summary.json` liczby ustaleń
+   - bezpieczeństwo: na podglądzie (localhost) `jarvo skrypt security_check url` (nagłówki, HTTPS, CORS, klucze w JS), na każdym
+     innym adresie `jarvo skrypt security_check naglowki` (jedno żądanie HEAD, jak `curl -sI`); w `summary.json` liczby ustaleń
      według wagi, całość w `security.json`; szczegóły: skill `bezpieczenstwo-aplikacji`,
    - **nagłówki tylko na domenie ze zmiany** (tej, na której właśnie coś wgrano): jedno żądanie nagłówków na domenę
-     (`curl -sI`), nie skrypt i nie scrapowanie; nagłówki zmienia wgranie, nie upływ czasu. `security_check.py url` wolno
+     (`curl -sI`), nie skrypt i nie scrapowanie; nagłówki zmienia wgranie, nie upływ czasu. `jarvo skrypt security_check url` wolno
      tylko na naszym podglądzie (localhost), nigdy na produkcji. Audyt wielu stron robisz z maszyny
      zapasowej z arsenału floty (`fleet/arsenal.md`), nie z komputera właściciela: seria żądań z jednego adresu kończy się
      blokadą IP na hostingu współdzielonym,
@@ -51,7 +51,7 @@ Wynik: raport priorytetów, który da się od razu zamienić na karty poprawek.
    Karta prosi o ocenę designu → dodaj werdykt z `bramka-jakosci` (bez pętli poprawek: audyt nie zmienia strony).
    **Aplikacja z backendem** (logowanie, baza, API): lista `references/wydajnosc-aplikacji.md` (11 punktów: indeksy,
    polityki RLS, N+1, stronicowanie, zapytania równolegle, praca w tle, region serwera przy bazie, cache, treść
-   z serwera, szkielety, strumień odpowiedzi AI) z kodem w ręku i `security_check.py repo` (wolne polityki RLS w `*.sql`).
+   z serwera, szkielety, strumień odpowiedzi AI) z kodem w ręku i `jarvo skrypt security_check repo` (wolne polityki RLS w `*.sql`).
 3. **Priorytety:**
    - **P0**: blokuje użytkowników albo indeksowanie (noindex przez pomyłkę, błędy 5xx, brak mobile, formularz nie działa),
    - **P1**: duży wpływ (LCP > 4 s, CLS > 0,25, brak title/description na kluczowych stronach, krytyczne a11y),
@@ -82,6 +82,6 @@ Wynik: raport priorytetów, który da się od razu zamienić na karty poprawek.
 
 ## Uwagi
 - Audytujesz **tylko** wskazane strony. Gdy karta prosi o całą witrynę: weź URL-e z `sitemap.xml`, wybierz
-  reprezentatywne (strona główna, po 1–2 z każdego typu, maks. 10) i puść `audit.py` **po kolei**, nie równolegle
+  reprezentatywne (strona główna, po 1–2 z każdego typu, maks. 10) i puść `jarvo skrypt audit` **po kolei**, nie równolegle
   (jedna Chromium naraz: każda bierze kilkaset MB pamięci, a komputer może mieć tylko 8 GB).
 - Wyniki Lighthouse wahają się: przy wątpliwościach 3 pomiary i mediana.

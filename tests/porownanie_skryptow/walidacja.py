@@ -328,6 +328,18 @@ def przypadki(kat: Path):
             ).encode("utf-8"),
         )
         yield ("validate: kotwice i blok kodu", [], {}, b"")
+
+        rel = "docs/UNICODE.md"
+        _podmien(
+            oryginal,
+            rel,
+            (
+                "# Tytuł\u00a0\n\n"
+                "[link](https://a.pl/⚠️/m²/3½/e\u0301)\n\n"
+                "⚠️12345678:" + "A" * 35 + "\n"
+            ).encode("utf-8"),
+        )
+        yield ("validate: unicode_punkt16", [], {}, b"")
         _przywroc(oryginal, baza, rel)
 
         rel = "README.md"

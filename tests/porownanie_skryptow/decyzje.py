@@ -488,6 +488,20 @@ def przypadki():
         b"",
     )
     yield (
+        "odrzucenie: analizuj_unicode_punkt16",
+        ["analizuj", "app", "--plik", "wiadomosc.txt"],
+        {
+            "app/jarvo.app.json": app_json,
+            "app/out/wydanie/buildy.json": buildy_json,
+            "wiadomosc.txt": _b(
+                "⚠️spam⚠️ m²spam 3½spam e\u0301spam\n"
+                "Guideline\u00a02.1 - Performance\n"
+                "Your app contains spam\u00a0i repetitive content.\n"
+            ),
+        },
+        b"",
+    )
+    yield (
         "odrzucenie: analizuj_google",
         ["analizuj", "app", "--plik", "wiadomosc.txt"],
         {

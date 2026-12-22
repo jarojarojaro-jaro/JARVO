@@ -74,7 +74,7 @@ lub meta tag). Rekord DNS zmienia tylko właściciel, bo zmiany DNS to osobna zg
 
 ## W raporcie z wdrożenia
 
-- wynik `indexnow.py zglos` (liczba adresów, odpowiedź HTTP),
+- wynik `jarvo skrypt indexnow zglos` (liczba adresów, odpowiedź HTTP),
 - czy domena jest już w Bing Webmaster Tools i Search Console (pytamy właściciela przy pierwszym wdrożeniu),
 - jeśli nie: instrukcja z punktów 2 i 3, prostym językiem, z gotowym adresem sitemapy,
 - raport AI Performance przejrzany: tak/nie (data eksportu i zakres; „nie”, gdy od dodania witryny minęło mniej niż 48 h).

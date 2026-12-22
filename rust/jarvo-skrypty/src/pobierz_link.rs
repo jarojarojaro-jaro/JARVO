@@ -30,6 +30,9 @@ use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::system;
 use regex::bytes::Regex as RegexBytes;
 use regex::Regex;
+
+use crate::granice::WzorzecGranic;
+use jarvo_fundament::wzor_py::wzor_py;
 use serde_json::{Map, Value, json};
 
 const UA: &str = "Mozilla/5.0 (compatible; Jarvo-skrzynka-linkow/1.0)";
@@ -1782,7 +1785,7 @@ fn _transkrypcja(
 
 fn znaki(surowe: &[u8], typ: &str) -> String {
     static RE_TYP: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)charset=([\w-]+)").expect("wzór charset"));
+        LazyLock::new(|| Regex::new(&wzor_py(r"(?i)charset=([\w-]+)")).expect("wzór charset"));
     static RE_META: LazyLock<RegexBytes> = LazyLock::new(|| {
         RegexBytes::new(r#"(?i-u)<meta[^>]+charset=["']?([A-Za-z0-9_-]+)"#)
             .expect("wzór meta charset")
@@ -1829,7 +1832,7 @@ fn znajdz_zamkniecie(html: &str, od: usize, tag: &str) -> Option<usize> {
     None
 }
 
-fn usun_bloki(html: &str, re: &Regex) -> String {
+fn usun_bloki(html: &str, re: &WzorzecGranic) -> String {
     let mut wynik = String::new();
     let mut kopia = 0usize;
     let mut szukaj = 0usize;
@@ -1862,9 +1865,8 @@ fn prosty_wyciag(html: &str) -> Map<String, Value> {
     static RE_TYTUL: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?is)<title[^>]*>(.*?)</title>").expect("wzór tytułu")
     });
-    static RE_OTW: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?is)<(head|title|script|style|noscript|svg|nav|footer|header)\b")
-            .expect("wzór bloków")
+    static RE_OTW: LazyLock<WzorzecGranic> = LazyLock::new(|| {
+        WzorzecGranic::nowy(r"(?is)<(head|title|script|style|noscript|svg|nav|footer|header)\b")
     });
     static RE_LAM: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"(?i)<(?:br|/p|/div|/li|/h[1-6])[^>]*>").expect("wzór łamania")

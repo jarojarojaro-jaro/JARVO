@@ -79,6 +79,19 @@ ODT_PLIK = _zip(
         ("content.xml", ODT_TRESC, zipfile.ZIP_DEFLATED),
     ]
 )
+CORE_UNICODE = (
+    CORE.replace("Oferta dla klienta", "⚠️ Oferta\u00a0m² 3½ e\u0301")
+    .replace("Jan Kowalski", "Jan\u00a0Kowalski")
+)
+DOCX_UNICODE = _zip(
+    [
+        ("[Content_Types].xml", "<Types/>", zipfile.ZIP_DEFLATED),
+        ("word/document.xml", TRESC, zipfile.ZIP_DEFLATED),
+        ("docProps/core.xml", CORE_UNICODE, zipfile.ZIP_DEFLATED),
+        ("docProps/app.xml", APP, zipfile.ZIP_DEFLATED),
+    ],
+    komentarz=b"Jan K.",
+)
 
 # ---------------------------------------------------------------- atrapy programów
 
@@ -231,6 +244,10 @@ exit 1
 """
 
 SVG_LOGO = b'<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20"/></svg>\n'
+SVG_UNICODE = (
+    '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="40\u00a0" height="20">'
+    '<rect \u26a0\ufe0fwidth="40" m\u00b2height="20" data-x="3\u00bd e\u0301"/></svg>\n'
+).encode("utf-8")
 
 
 def przypadki():
@@ -266,6 +283,7 @@ def przypadki():
     yield ("konwertuj: film_do_pdf", ["a.mp4", "--na", "pdf"], {"a.mp4": b"x"}, b"")
     yield ("konwertuj: pdf_do_docx", ["a.pdf", "--na", "docx"], {"a.pdf": b"%PDF-1.4"}, b"")
     yield ("konwertuj: svg_bez_chrome", ["a.svg", "--na", "png"], {"a.svg": SVG_LOGO}, b"")
+    yield ("konwertuj: svg_unicode_punkt16", ["a.svg", "--na", "png"], {"a.svg": SVG_UNICODE}, b"")
     yield ("konwertuj: zly_rozmiar", ["a.png", "--na", "jpg", "--rozmiar", "duży"], {"a.png": b"x"}, b"")
     yield ("konwertuj: rozmiar_proc_150", ["a.png", "--na", "jpg", "--rozmiar", "150%"], {"a.png": b"x"}, b"")
     yield ("konwertuj: usun_metadane_z_na", ["a.png", "--usun-metadane", "--na", "png"], {"a.png": b"x"}, b"")
@@ -290,6 +308,12 @@ def przypadki():
 
     # ---------------------------------------------------------------- metadane: pakiety Office/ODF
     yield ("konwertuj: metadane_docx", ["oferta.docx", "--metadane"], {"oferta.docx": DOCX_PELNY}, b"")
+    yield (
+        "konwertuj: metadane_docx_unicode_punkt16",
+        ["oferta.docx", "--metadane"],
+        {"oferta.docx": DOCX_UNICODE},
+        b"",
+    )
     yield ("konwertuj: metadane_odt", ["a.odt", "--metadane"], {"a.odt": ODT_PLIK}, b"")
     yield (
         "konwertuj: metadane_dwa_pakiety",
@@ -361,6 +385,12 @@ def przypadki():
         "konwertuj: ffmpeg_svg_png",
         ["a.svg", "--na", "png"],
         {"a.svg": SVG_LOGO, **baza_ff},
+        b"",
+    )
+    yield (
+        "konwertuj: ffmpeg_svg_png_unicode_punkt16",
+        ["a.svg", "--na", "png"],
+        {"a.svg": SVG_UNICODE, **baza_ff},
         b"",
     )
 

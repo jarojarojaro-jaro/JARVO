@@ -10,8 +10,8 @@ filmu) za anything2explainer; ich licencja jest niekomercyjna, więc bierzemy my
 
 ## Kroki
 1. `jarvo skrypt fakty szablon --temat "<temat>" --dlugosc <s>` → `out/fakty.json` z opisem pól.
-2. Śledztwo jak zwykle (metoda-sherlocka): każda strona przez `extract.py`, każda liczba ze źródła A–C
-   z cytatem-dowodem (`sources.py quote`). Liczbę wpisujesz cyframi dokładnie tak, jak stoi w źródle albo
+2. Śledztwo jak zwykle (metoda-sherlocka): każda strona przez `jarvo skrypt extract`, każda liczba ze źródła A–C
+   z cytatem-dowodem (`jarvo skrypt sources quote`). Liczbę wpisujesz cyframi dokładnie tak, jak stoi w źródle albo
    z mnożnikiem („3,5 mln” pokrywa „3 500 000” i „3.5 million”).
 3. Wypełniasz pola (niżej). Wszystko, czego nie potwierdziło źródło A–C, idzie do `niepewne`.
 4. `jarvo skrypt fakty sprawdz out/fakty.json` kończy się ✓ (rejestr `out/zrodla.json` obok).

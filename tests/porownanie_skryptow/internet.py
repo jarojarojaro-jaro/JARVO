@@ -113,6 +113,19 @@ def przypadki():
     yield ("szybki_audyt: brak_katalogu", ["nie-ma", "--out", "out"], {}, b"")
     yield ("szybki_audyt: katalog_to_plik", ["plik", "--out", "out"], {"plik": b"x"}, b"")
     yield (
+        "szybki_audyt: unicode_punkt16",
+        ["strona", "--out", "out"],
+        _strona(
+            {
+                "public_html/index.html": (
+                    '<html lang="pl"><head><meta http-equiv="refresh" content="0;\u00a0url=/⚠️/m²">'
+                    "<title>Strona\u00a0⚠️</title></head><body><h1>m² 3½ e\u0301</h1></body></html>"
+                ).encode("utf-8"),
+            }
+        ),
+        b"",
+    )
+    yield (
         "szybki_audyt: out_to_plik",
         ["strona", "--out", "out", "--bez-zrzutow"],
         {"strona/index.html": MINIMALNA.encode("utf-8"), "out": b"x"},

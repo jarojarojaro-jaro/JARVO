@@ -1,9 +1,7 @@
 //! Natywne wejście `profiles/jarvo-web/scripts/security_check.py` (wyrocznia c69cbc2b, zmiany do main 0a30e08f).
 //!
-//! Tryby obronne `repo`, `naglowki` i `url` bez `--zgoda-wlasciciela` są przeniesione 1:1, z `--offline`, `--json`,
-//! `--odstep`, limitami żądań i skanem JS/HTML (sekrety, mapy źródeł, nagłówki, ciasteczka, cache CDN, CORS).
-//! `atak` i `url --zgoda-wlasciciela` to aktywne sondy: moduł zostawia parsowanie argumentów oraz walidację zgody
-//! i adresu, a potem wypisuje komunikat o nieprzeniesionych sondach i zwraca kod 2.
+//! Wszystkie tryby (`repo`, `naglowki`, `url` z `--zgoda-wlasciciela` i bez, `atak`) są przeniesione 1:1 z
+//! wyroczni, z tymi samymi bramkami zgody i adresu, limitami żądań, odstępem i treścią wyniku.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -22,6 +20,8 @@ use serde_json::{Map, Value, json};
 use url::Url;
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
+use crate::granice::WzorzecGranic;
+use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_fundament::json::{
     dumps, prawdziwa, repr_float, tekst_pythona, wartosc_cyfry, zaokraglij,
 };
@@ -95,6 +95,19 @@ const LIMIT_PODGLAD: u32 = 120;
 const MAX_PRZEKIEROWAN: usize = 5;
 const OBCY_ORIGIN: &str = "https://atak.example";
 const POCZATEK: usize = 512_000;
+const MAX_ZDJEC: usize = 40;
+const WYCIEKI: [(&str, &str); 10] = [
+    ("/.env", "KRYTYCZNE"),
+    ("/.git/HEAD", "KRYTYCZNE"),
+    ("/.git/config", "KRYTYCZNE"),
+    ("/.DS_Store", "NISKIE"),
+    ("/server-status", "ŚREDNIE"),
+    ("/phpinfo.php", "WYSOKIE"),
+    ("/.vscode/settings.json", "NISKIE"),
+    ("/wp-config.php.bak", "KRYTYCZNE"),
+    ("/config.json", "ŚREDNIE"),
+    ("/backup.zip", "WYSOKIE"),
+];
 
 const SEKRETY: [(&str, &str); 9] = [
     ("klucz AWS", r"AKIA[0-9A-Z]{16}"),
@@ -174,14 +187,14 @@ const USUN_GPS: &str = "usuń metadane: `konwertuj.py --usun-metadane <plik>` (s
 struct Regula {
     waga: &'static str,
     opis: &'static str,
-    wzor: Regex,
+    wzor: WzorzecGranic,
     poprawka: &'static str,
 }
 
 static SEKRETY_RE: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     SEKRETY
         .iter()
-        .map(|para| Regex::new(para.1).expect("wzorzec sekretu"))
+        .map(|para| Regex::new(&wzor_py(para.1)).expect("wzorzec sekretu"))
         .collect()
 });
 
@@ -190,72 +203,65 @@ static RYZYKA: LazyLock<Vec<Regula>> = LazyLock::new(|| {
         Regula {
             waga: "WYSOKIE",
             opis: "token logowania w localStorage/sessionStorage",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r#"(local|session)Storage\.setItem\(\s*['"][^'"]*(token|jwt|session|auth)"#,
-            )
-            .expect("wzorzec localStorage"),
+            ),
             poprawka: "token w ciasteczku httpOnly; Secure; SameSite=Lax (ustawia serwer)",
         },
         Regula {
             waga: "WYSOKIE",
             opis: "SQL sklejany z danych wejściowych",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r#"(?i)(query|execute|raw)\s*\(\s*[`'"](select|insert|update|delete)[^`'"]*(\$\{|['"]\s*\+)"#,
-            )
-            .expect("wzorzec SQL"),
+            ),
             poprawka: "zapytania z parametrami ($1/?/:nazwa) albo ORM",
         },
         Regula {
             waga: "WYSOKIE",
             opis: "eval na danych",
-            wzor: Regex::new(r"\beval\s*\(|new Function\s*\(").expect("wzorzec eval"),
+            wzor: WzorzecGranic::nowy(r"\beval\s*\(|new Function\s*\("),
             poprawka: "usuń eval; parsuj JSON.parse, mapuj akcje słownikiem",
         },
         Regula {
             waga: "ŚREDNIE",
             opis: "HTML wstrzykiwany bez oczyszczenia",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r"dangerouslySetInnerHTML|\.innerHTML\s*=|v-html=|set:html=|\{@html",
-            )
-            .expect("wzorzec HTML"),
+            ),
             poprawka: "tekst zamiast HTML; jeśli musi być HTML: DOMPurify po stronie klienta/serwera",
         },
         Regula {
             waga: "ŚREDNIE",
             opis: "klucz serwerowy w zmiennej publicznej frontu",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r"(NEXT_PUBLIC|PUBLIC|VITE|NUXT_PUBLIC)_[A-Z0-9_]*(SECRET|SERVICE_ROLE|PRIVATE|STRIPE_SK)",
-            )
-            .expect("wzorzec zmiennej publicznej"),
+            ),
             poprawka: "sekret tylko w zmiennych serwera; na froncie wyłącznie klucze publiczne (anon, publishable)",
         },
         Regula {
             waga: "ŚREDNIE",
             opis: "CORS otwarty dla wszystkich z ciasteczkami",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r#"(?i)(origin:\s*['"]\*['"]|Access-Control-Allow-Origin['"]?\s*[,:]\s*['"]\*)"#,
-            )
-            .expect("wzorzec CORS"),
+            ),
             poprawka: "lista dozwolonych domen; nigdy * razem z credentials",
         },
         Regula {
             waga: "ŚREDNIE",
             opis: "tryb debug na stałe",
-            wzor: Regex::new(r"(?i)(DEBUG\s*=\s*True|app\.debug\s*=\s*true|debug:\s*true)")
-                .expect("wzorzec debug"),
+            wzor: WzorzecGranic::nowy(r"(?i)(DEBUG\s*=\s*True|app\.debug\s*=\s*true|debug:\s*true)"),
             poprawka: "debug tylko z env i nigdy na produkcji",
         },
         Regula {
             waga: "NISKIE",
             opis: "haszowanie hasła słabym algorytmem",
-            wzor: Regex::new(r"(?i)(md5|sha1)\s*\(.*pass").expect("wzorzec haszowania"),
+            wzor: WzorzecGranic::nowy(r"(?i)(md5|sha1)\s*\(.*pass"),
             poprawka: "argon2id albo bcrypt (koszt ≥ 12)",
         },
         Regula {
             waga: "ŚREDNIE",
             opis: "mapy źródeł publikowane w buildzie produkcyjnym (cały kod frontu do przeczytania)",
-            wzor: Regex::new(r"productionBrowserSourceMaps\s*:\s*true")
-                .expect("wzorzec map źródeł"),
+            wzor: WzorzecGranic::nowy(r"productionBrowserSourceMaps\s*:\s*true"),
             poprawka: "productionBrowserSourceMaps: false; mapy tylko do narzędzia błędów (Sentry), nie na serwer",
         },
     ]
@@ -270,67 +276,61 @@ static DOMYSLNE: LazyLock<Vec<Regula>> = LazyLock::new(|| {
         Regula {
             waga: "WYSOKIE",
             opis: "sekret z wartością zapasową w kodzie (aplikacja ruszy ze znanym kluczem)",
-            wzor: Regex::new(&wzor_zapasowy).expect("wzorzec sekretu zapasowego"),
+            wzor: WzorzecGranic::nowy(&wzor_zapasowy),
             poprawka: "bez wartości zapasowej: brak zmiennej = błąd przy starcie (os.environ['X'] / throw)",
         },
         Regula {
             waga: "WYSOKIE",
             opis: "zabezpieczenie wyłączone, gdy brak konfiguracji (fail-open)",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r#"(?i)(?:environ\.get|getenv|process\.env)\W+(?:REQUIRE_AUTH|AUTH_ENABLED|ENABLE_AUTH|CSRF\w*|VERIFY_\w+|SSL_VERIFY)['"]?\s*(?:,|\|\||\?\?)\s*['"](?:false|0|no|off)['"]"#,
-            )
-            .expect("wzorzec fail-open"),
+            ),
             poprawka: "domyślnie włączone; wyłączenie tylko jawną zmienną w środowisku deweloperskim",
         },
         Regula {
             waga: "WYSOKIE",
             opis: "weryfikacja certyfikatu TLS wyłączona",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r#"verify\s*=\s*False|rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0"#,
-            )
-            .expect("wzorzec TLS"),
+            ),
             poprawka: "zostaw weryfikację; własny CA przez verify=<ścieżka do CA> / ca: [...]",
         },
         Regula {
             waga: "WYSOKIE",
             opis: "JWT bez weryfikacji podpisu",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r#"(?i)algorithms\s*=\s*\[?\s*['"]none['"]|verify_signature['"]?\s*:\s*False|jwt\.decode\([^)]*verify\s*=\s*False"#,
-            )
-            .expect("wzorzec JWT"),
+            ),
             poprawka: "stały algorytm (HS256/RS256) i weryfikacja podpisu zawsze",
         },
         Regula {
             waga: "WYSOKIE",
             opis: "domyślne hasło w kodzie",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r#"(?i)(?:password|passwd|pass|haslo)\w*['"]?\s*[:=]\s*['"](?:admin|password|changeme|root|secret|qwerty|123456)\w{0,4}['"]"#,
-            )
-            .expect("wzorzec domyślnego hasła"),
+            ),
             poprawka: "hasło tylko ze zmiennej środowiskowej; żadnego konta z hasłem domyślnym",
         },
         Regula {
             waga: "ŚREDNIE",
             opis: "szczegóły błędu (stos, komunikat bazy) w odpowiedzi do klienta",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r"(?:jsonify|res\.(?:send|json)|Response)\([^\n]*(?:traceback\.format_exc|\.stack\b)",
-            )
-            .expect("wzorzec błędu"),
+            ),
             poprawka: "pełny błąd do logów, klientowi ogólny komunikat",
         },
         Regula {
             waga: "ŚREDNIE",
             opis: "introspekcja GraphQL włączona na stałe",
-            wzor: Regex::new(r"introspection\s*:\s*true").expect("wzorzec GraphQL"),
+            wzor: WzorzecGranic::nowy(r"introspection\s*:\s*true"),
             poprawka: "introspection: process.env.NODE_ENV !== 'production'",
         },
         Regula {
             waga: "ŚREDNIE",
             opis: "uprawnienia plików dla wszystkich (0o666/0o777, public-read)",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r#"0o?7[67]7\b|0o?666\b|chmod\s+(?:-R\s+)?777|['"]public-read(?:-write)?['"]"#,
-            )
-            .expect("wzorzec uprawnień"),
+            ),
             poprawka: "najmniejsze potrzebne uprawnienia; publiczny odczyt tylko dla zasobów, które mają być publiczne",
         },
     ]
@@ -346,19 +346,36 @@ static RE_SEKRET_IGNOROWANY: LazyLock<Regex> =
 static RE_SEKRET_JS_IGNOROWANY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(example|placeholder|your|xxx|dummy)").expect("wzorzec ignorowany JS"));
 static RE_ENV: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\.env(\..+)?$").expect("wzorzec .env"));
-static RE_POLITYKA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)create\s+policy|alter\s+policy").expect("wzorzec polityki"));
-static RE_AUTH_POLITYKA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\bauth\.(uid|jwt|role)\(\)").expect("wzorzec auth w polityce"));
-static RE_SELECT_NA_WEJSICU: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\(\s*select\s+$").expect("wzorzec select"));
+static RE_POLITYKA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r"(?i)create\s+policy|alter\s+policy")).expect("wzorzec polityki")
+});
+static RE_AUTH_POLITYKA: LazyLock<WzorzecGranic> =
+    LazyLock::new(|| WzorzecGranic::nowy(r"(?i)\bauth\.(uid|jwt|role)\(\)"));
+static RE_SELECT_NA_WEJSICU: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r"(?i)\(\s*select\s+$")).expect("wzorzec select")
+});
 static RE_MAP_HEADER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:webpack|vite|turbopack)://[^/]*/").expect("wzorzec prefiksu mapy")
 });
 static RE_MAP_DOT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?:\.\./|\./)+").expect("wzorzec kropek mapy"));
-static RE_SOURCE_MAP_URL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[#@]\s*sourceMappingURL=(\S+)").expect("wzorzec sourceMappingURL"));
+static RE_SOURCE_MAP_URL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r"[#@]\s*sourceMappingURL=(\S+)")).expect("wzorzec sourceMappingURL")
+});
+static RE_ODMOWA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)log|sign|auth").expect("wzorzec odmowy"));
+static RE_IMG_SRC: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)<(?:img|source)[^>]+?(?:data-)?src=["']([^"']+)"#).expect("wzorzec zdjęcia src")
+});
+static RE_IMG_SRCSET: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)<(?:img|source)[^>]+?srcset=["']([^"']+)"#).expect("wzorzec zdjęcia srcset")
+});
+static RE_OG_IMAGE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)<meta[^>]+property=["']og:image["'][^>]*content=["']([^"']+)"#)
+        .expect("wzorzec og:image")
+});
+static RE_JPG_W_BYTACH: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
+    regex::bytes::Regex::new(r"[A-Za-z0-9_./-]+\.jpg").expect("wzorzec ścieżki .jpg")
+});
 static RE_SCRIPT_SRC: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)<script[^>]+src=["']([^"']+)"#).expect("wzorzec script src")
 });
@@ -393,7 +410,7 @@ static RE_S_MAXAGE: LazyLock<Regex> =
 static RE_MAXAGE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"max-age=(\d+)").expect("wzorzec max-age"));
 static RE_SPEC_PAKIETU: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)").expect("wzorzec nazwy pakietu")
+    Regex::new(&wzor_py(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")).expect("wzorzec nazwy pakietu")
 });
 static RE_SPEC_LOKALNY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:file|link|workspace|git\+|github:|https?:|npm:)").expect("wzorzec lokalnej zależności")
@@ -846,7 +863,7 @@ fn repo(root: &Path) -> Result<Vec<Value>, BladSkryptu> {
         ) {
             let testowy = PLIK_TESTOW.is_match(rel);
             for reg in RYZYKA.iter() {
-                if let Some(m) = reg.wzor.find(&txt) {
+                if let Some(m) = reg.wzor.znajdz(&txt) {
                     let line = linia_meczu(&txt, m.start());
                     wyn.push(u(
                         reg.waga,
@@ -858,7 +875,7 @@ fn repo(root: &Path) -> Result<Vec<Value>, BladSkryptu> {
             }
             if !testowy {
                 for reg in DOMYSLNE.iter() {
-                    if let Some(m) = reg.wzor.find(&txt) {
+                    if let Some(m) = reg.wzor.znajdz(&txt) {
                         let line = linia_meczu(&txt, m.start());
                         wyn.push(u(
                             reg.waga,
@@ -2030,6 +2047,13 @@ fn pobierz(
         for (k, v) in headers {
             req = req.set(k.as_str(), v.as_str());
         }
+        if cialo_dane.is_some()
+            && !headers
+                .iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+        {
+            req = req.set("Content-Type", "application/x-www-form-urlencoded");
+        }
         let wynik = if let Some(d) = cialo_dane {
             req.send_bytes(d)
         } else {
@@ -2253,6 +2277,30 @@ fn zaczyna_sie_od_klamry(b: &[u8]) -> bool {
         .is_some_and(|&x| x == b'{')
 }
 
+fn zaczyna_sie_od_znaku_mniejszosci(b: &[u8]) -> bool {
+    b.iter()
+        .find(|&&x| !matches!(x, b' ' | b'\t' | b'\n' | b'\r' | b'\x0b' | b'\x0c'))
+        .is_some_and(|&x| x == b'<')
+}
+
+fn losowy_hex(bajty: usize) -> Result<String, BladSkryptu> {
+    let mut dane = vec![0u8; bajty];
+    getrandom::getrandom(&mut dane)
+        .map_err(|e| BladSkryptu::wyjatek("OSError", format!("getrandom: {e}")))?;
+    let mut out = String::with_capacity(bajty * 2);
+    for b in dane {
+        out.push_str(&format!("{b:02x}"));
+    }
+    Ok(out)
+}
+
+fn losowy_token_urlsafe(bajty: usize) -> Result<String, BladSkryptu> {
+    let mut dane = vec![0u8; bajty];
+    getrandom::getrandom(&mut dane)
+        .map_err(|e| BladSkryptu::wyjatek("OSError", format!("getrandom: {e}")))?;
+    Ok(base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(dane))
+}
+
 fn tresc_mapy(v: &Value) -> Option<&str> {
     match v {
         Value::String(s) if !system::py_strip(s).is_empty() => Some(s.as_str()),
@@ -2265,6 +2313,7 @@ fn mapa_zrodel(
     js: &str,
     tekst: &str,
     naglowki: &HashMap<String, String>,
+    sondy: bool,
 ) -> Result<Vec<Value>, BladSkryptu> {
     let mut ref_url = naglowki
         .get("sourcemap")
@@ -2296,8 +2345,12 @@ fn mapa_zrodel(
             Err(_) => return Ok(Vec::new()),
         }
         gdzie = format!("{js} (mapa wbudowana w skrypt)");
-    } else if !ref_url.is_empty() {
-        gdzie = urljoin_py(js, &ref_url);
+    } else if !ref_url.is_empty() || sondy {
+        gdzie = if !ref_url.is_empty() {
+            urljoin_py(js, &ref_url)
+        } else {
+            format!("{}.map", js.split('?').next().unwrap_or(js))
+        };
         if netloc_z_url(&gdzie) != netloc_z_url(js) {
             return Ok(Vec::new());
         }
@@ -2529,7 +2582,87 @@ fn odpowiedz(
     wyn
 }
 
-fn strona(url: &str, stan: &mut Stan) -> Result<Vec<Value>, BladSkryptu> {
+fn zdjecia_strony(base: &str, html: &str) -> Vec<String> {
+    let mut adresy: Vec<String> = Vec::new();
+    for caps in RE_IMG_SRC.captures_iter(html) {
+        if let Some(g) = caps.get(1) {
+            adresy.push(g.as_str().to_owned());
+        }
+    }
+    for caps in RE_IMG_SRCSET.captures_iter(html) {
+        if let Some(g) = caps.get(1) {
+            for kawalek in g.as_str().split(',') {
+                if let Some(pierwsze) = kawalek.split_whitespace().next() {
+                    adresy.push(pierwsze.to_owned());
+                }
+            }
+        }
+    }
+    for caps in RE_OG_IMAGE.captures_iter(html) {
+        if let Some(g) = caps.get(1) {
+            adresy.push(g.as_str().to_owned());
+        }
+    }
+    let podstawa = format!("{base}/");
+    let mut widziane: HashSet<String> = HashSet::new();
+    let mut wynik = Vec::new();
+    for a in adresy {
+        if a.starts_with("data:") {
+            continue;
+        }
+        let pelny = urljoin_py(&podstawa, &a.replace("&amp;", "&"));
+        if !(pelny.starts_with("http://") || pelny.starts_with("https://")) {
+            continue;
+        }
+        let sciezka = Url::parse(&pelny)
+            .map(|u| u.path().to_lowercase())
+            .unwrap_or_default();
+        if sciezka.ends_with(".svg") || sciezka.ends_with(".ico") || sciezka.ends_with(".gif") {
+            continue;
+        }
+        if widziane.insert(pelny.clone()) {
+            wynik.push(pelny);
+        }
+    }
+    wynik
+}
+
+fn gps_na_stronie(stan: &mut Stan, base: &str, html: &str) -> Result<Vec<Value>, BladSkryptu> {
+    let adresy = zdjecia_strony(base, html);
+    if adresy.is_empty() {
+        stan.uwagi.push(
+            "zdjęcia: brak <img> w HTML (obrazy z CSS albo dokładane skryptem nie są sprawdzone)".to_owned(),
+        );
+        return Ok(Vec::new());
+    }
+    if adresy.len() > MAX_ZDJEC {
+        stan.uwagi.push(format!(
+            "zdjęcia: sprawdzono {MAX_ZDJEC} z {} (reszta: `repo` na plikach projektu)",
+            adresy.len()
+        ));
+    }
+    let mut wyn = Vec::new();
+    let mut ok = 0usize;
+    for adres in adresy.iter().take(MAX_ZDJEC) {
+        let odp = pobierz_get(stan, adres, &[], POCZATEK)?;
+        if odp.status != 200 || odp.cialo.is_empty() {
+            continue;
+        }
+        ok += 1;
+        if let Some(gps) = gps_w_obrazie(&odp.cialo) {
+            let poprawka = format!("{USUN_GPS}, podmień plik na serwerze i wyczyść cache CDN");
+            wyn.push(gps_ustalenie(gps, adres.clone(), poprawka.as_str()));
+        }
+    }
+    if ok > 0 && wyn.is_empty() {
+        stan
+            .sprawdzone
+            .push(format!("zdjęcia bez GPS ({ok} sprawdzonych)"));
+    }
+    Ok(wyn)
+}
+
+fn strona(url: &str, stan: &mut Stan, sondy: bool) -> Result<Vec<Value>, BladSkryptu> {
     let base = url.trim_end_matches('/').to_owned();
     let naglowki_origin = [("Origin".to_owned(), OBCY_ORIGIN.to_owned())];
     let odp = pobierz_get(stan, &base, &naglowki_origin, 3_000_000)?;
@@ -2540,7 +2673,7 @@ fn strona(url: &str, stan: &mut Stan) -> Result<Vec<Value>, BladSkryptu> {
         if odp_js.status == 200 {
             let tekst = String::from_utf8_lossy(&odp_js.cialo).into_owned();
             wyn.extend(sekrety_w_js(&tekst, &js, "JS wysyłanym do przeglądarki"));
-            wyn.extend(mapa_zrodel(stan, &js, &tekst, &odp_js.naglowki)?);
+            wyn.extend(mapa_zrodel(stan, &js, &tekst, &odp_js.naglowki, sondy)?);
         }
     }
     wyn.extend(odpowiedz(
@@ -2550,10 +2683,37 @@ fn strona(url: &str, stan: &mut Stan) -> Result<Vec<Value>, BladSkryptu> {
         &odp.ciasteczka,
         &odp.cialo,
     ));
-    stan.uwagi.push(
-        "sondy wycieków (/.env, /.git…), pliki .map bez odnośnika i GPS w zdjęciach strony: tylko na naszym podglądzie z --zgoda-wlasciciela (na produkcji nie sondujemy)"
-            .to_owned(),
-    );
+    if !sondy {
+        stan.uwagi.push(
+            "sondy wycieków (/.env, /.git…), pliki .map bez odnośnika i GPS w zdjęciach strony: tylko na naszym podglądzie z --zgoda-wlasciciela (na produkcji nie sondujemy)"
+                .to_owned(),
+        );
+        return Ok(wyn);
+    }
+    if odp.status == 200 {
+        wyn.extend(gps_na_stronie(stan, &base, &html)?);
+    }
+    for (sciezka, waga) in WYCIEKI {
+        let cel = format!("{base}{sciezka}");
+        let odp_wyciek = pobierz_get(stan, &cel, &[], 3000)?;
+        let typ = odp_wyciek
+            .naglowki
+            .get("content-type")
+            .map(String::as_str)
+            .unwrap_or("");
+        if odp_wyciek.status == 200
+            && !odp_wyciek.cialo.is_empty()
+            && !typ.contains("text/html")
+            && !zaczyna_sie_od_znaku_mniejszosci(&odp_wyciek.cialo)
+        {
+            wyn.push(u(
+                waga,
+                format!("publicznie dostępny {sciezka}"),
+                cel,
+                "zablokuj na serwerze (deny) i usuń z katalogu publicznego",
+            ));
+        }
+    }
     Ok(wyn)
 }
 
@@ -2598,6 +2758,429 @@ fn tylko_naglowki(url: &str, stan: &mut Stan) -> Result<Vec<Value>, BladSkryptu>
         &odp.ciasteczka,
         b"",
     ))
+}
+
+fn lista_str(pola: &Map<String, Value>, klucz: &str) -> Vec<String> {
+    match pola.get(klucz) {
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(|x| x.as_str().map(str::to_owned))
+            .collect(),
+        Some(Value::String(s)) => vec![s.clone()],
+        _ => Vec::new(),
+    }
+}
+
+fn naglowek(linia: Option<&str>) -> Vec<(String, String)> {
+    let Some(linia) = linia else {
+        return Vec::new();
+    };
+    if linia.is_empty() {
+        return Vec::new();
+    }
+    let (k, v) = match linia.split_once(':') {
+        Some((k, v)) => (k, v),
+        None => (linia, ""),
+    };
+    vec![(k.trim().to_owned(), v.trim().to_owned())]
+}
+
+fn odmowa(status: u16, h: &HashMap<String, String>) -> bool {
+    if matches!(status, 401 | 403 | 404) {
+        return true;
+    }
+    if matches!(status, 301 | 302 | 303 | 307 | 308) {
+        let location = h.get("location").map(String::as_str).unwrap_or("");
+        return RE_ODMOWA.is_match(location);
+    }
+    false
+}
+
+fn url_sciezki(base: &str, sciezka: &str) -> String {
+    format!("{base}/{}", sciezka.trim_start_matches('/'))
+}
+
+fn kody_tekst(kody: &[u16]) -> String {
+    let mut v = kody.to_vec();
+    v.sort_unstable();
+    v.dedup();
+    format!("{v:?}")
+}
+
+fn seria(
+    stan: &mut Stan,
+    base: &str,
+    sciezka: &str,
+    metoda: &str,
+    cialo: Option<&[u8]>,
+    naglowki: &[(String, String)],
+) -> Result<Vec<u16>, BladSkryptu> {
+    let mut kody = Vec::new();
+    let cel = url_sciezki(base, sciezka);
+    for _ in 0..12 {
+        let odp = pobierz(
+            stan,
+            &cel,
+            metoda,
+            naglowki,
+            cialo,
+            OpcjePobrania {
+                timeout: 15,
+                limit: 500,
+                przekierowania: false,
+            },
+        )?;
+        kody.push(odp.status);
+        if odp.status == 429 {
+            break;
+        }
+    }
+    Ok(kody)
+}
+
+fn atak(
+    cel: &str,
+    pola: &Map<String, Value>,
+    stan: &mut Stan,
+) -> Result<Vec<Value>, BladSkryptu> {
+    let base = cel.trim_end_matches('/').to_owned();
+    let mut wyn: Vec<Value> = Vec::new();
+    let sa = naglowek(pola.get("sesja_a").and_then(Value::as_str));
+    let sb = naglowek(pola.get("sesja_b").and_then(Value::as_str));
+    let chronione = lista_str(pola, "chronione");
+    let zasob_a = lista_str(pola, "zasob_a");
+    let limity = lista_str(pola, "limit");
+    let logowanie = pola.get("logowanie").and_then(Value::as_str);
+    let upload = pola.get("upload").and_then(Value::as_str);
+    let wyloguj = pola.get("wyloguj").and_then(Value::as_str);
+
+    let nazwa404 = format!("jarvo-nie-istnieje-{}", losowy_hex(4)?);
+    let odp404 = pobierz(
+        stan,
+        &url_sciezki(&base, &nazwa404),
+        "GET",
+        &[],
+        None,
+        OpcjePobrania {
+            timeout: 15,
+            limit: 20000,
+            przekierowania: false,
+        },
+    )?;
+    let wzor404 = odp404.cialo;
+
+    for sciezka in &chronione {
+        let odp = pobierz(
+            stan,
+            &url_sciezki(&base, sciezka),
+            "GET",
+            &[],
+            None,
+            OpcjePobrania {
+                timeout: 15,
+                limit: 20000,
+                przekierowania: false,
+            },
+        )?;
+        let s = odp.status;
+        if odmowa(s, &odp.naglowki) {
+            stan
+                .sprawdzone
+                .push(format!("{sciezka} bez sesji: {s} (odmowa)"));
+        } else if s == 200 && odp.cialo == wzor404 {
+            stan.uwagi.push(format!(
+                "{sciezka} bez sesji: 200 jak dla nieistniejącej strony (SPA); sprawdź trasę API, nie widok"
+            ));
+        } else if s < 300 {
+            wyn.push(u(
+                "WYSOKIE",
+                format!("{sciezka} odpowiada bez logowania ({s})"),
+                url_sciezki(&base, sciezka),
+                "sprawdzenie sesji i roli w handlerze/middleware serwera, nie tylko ukrycie w UI",
+            ));
+        } else {
+            stan
+                .uwagi
+                .push(format!("{sciezka} bez sesji: {s}, nie oceniono"));
+        }
+    }
+
+    for sciezka in &zasob_a {
+        let odp_a = pobierz(
+            stan,
+            &url_sciezki(&base, sciezka),
+            "GET",
+            &sa,
+            None,
+            OpcjePobrania {
+                timeout: 15,
+                limit: 200000,
+                przekierowania: false,
+            },
+        )?;
+        let s_a = odp_a.status;
+        if s_a != 200 {
+            stan.uwagi.push(format!(
+                "{sciezka}: konto A dostało {s_a}, a powinno widzieć własny zasób; próba IDOR pominięta"
+            ));
+            continue;
+        }
+        if let Some(zgoda) = cache_wspolny(&odp_a.naglowki) {
+            wyn.push(u(
+                "WYSOKIE",
+                format!(
+                    "odpowiedź dla zalogowanego może trafić do cache CDN i do innej osoby ({zgoda})"
+                ),
+                url_sciezki(&base, sciezka),
+                POPRAWKA_CACHE,
+            ));
+        } else if !odp_a.naglowki.contains_key("cache-control") {
+            wyn.push(u(
+                "NISKIE",
+                format!("odpowiedź dla zalogowanego bez Cache-Control ({sciezka})"),
+                url_sciezki(&base, sciezka),
+                "jawnie Cache-Control: private, no-store (domyślne zachowanie CDN zależy od dostawcy)",
+            ));
+        } else {
+            let cc = odp_a
+                .naglowki
+                .get("cache-control")
+                .map(String::as_str)
+                .unwrap_or("");
+            stan.sprawdzone.push(format!(
+                "{sciezka} sesją konta A: {cc} (poza wspólnym cache)"
+            ));
+        }
+        let odp_b = pobierz(
+            stan,
+            &url_sciezki(&base, sciezka),
+            "GET",
+            &sb,
+            None,
+            OpcjePobrania {
+                timeout: 15,
+                limit: 200000,
+                przekierowania: false,
+            },
+        )?;
+        let s_b = odp_b.status;
+        if s_b == 200 && odp_b.cialo == odp_a.cialo {
+            wyn.push(u(
+                "WYSOKIE",
+                format!("konto B czyta zasób konta A ({sciezka})"),
+                url_sciezki(&base, sciezka),
+                "zapytanie z właścicielem z sesji: where id = $1 and user_id = $2; RLS w bazie",
+            ));
+        } else if odmowa(s_b, &odp_b.naglowki) || s_b == 200 {
+            let dokladka = if s_b == 200 {
+                " (inna treść niż u A)"
+            } else {
+                " (odmowa)"
+            };
+            stan
+                .sprawdzone
+                .push(format!("{sciezka} sesją konta B: {s_b}{dokladka}"));
+        }
+        let odp0 = pobierz(
+            stan,
+            &url_sciezki(&base, sciezka),
+            "GET",
+            &[],
+            None,
+            OpcjePobrania {
+                timeout: 15,
+                limit: 2000,
+                przekierowania: false,
+            },
+        )?;
+        if odp0.status < 300 && !odmowa(odp0.status, &odp0.naglowki) {
+            wyn.push(u(
+                "WYSOKIE",
+                format!("zasób konta A dostępny bez logowania ({sciezka})"),
+                url_sciezki(&base, sciezka),
+                "sprawdzenie sesji na serwerze",
+            ));
+        }
+    }
+
+    if let Some(sciezka) = logowanie {
+        let email = format!("jarvo-test-{}@example.invalid", losowy_hex(3)?);
+        let haslo = losowy_token_urlsafe(12)?;
+        let cialo = format!("{{\"email\": \"{email}\", \"password\": \"{haslo}\"}}").into_bytes();
+        let naglowki = [("Content-Type".to_owned(), "application/json".to_owned())];
+        let kody = seria(stan, &base, sciezka, "POST", Some(&cialo), &naglowki)?;
+        if kody.iter().all(|&k| k == 404 || k == 405) {
+            stan.uwagi.push(format!(
+                "{sciezka}: trasa nie istnieje albo nie przyjmuje POST ({}), nie oceniono",
+                kody[0]
+            ));
+        } else if kody.contains(&429) {
+            stan.sprawdzone.push(format!(
+                "{sciezka}: limit prób działa (429 po {} próbach)",
+                kody.len()
+            ));
+        } else {
+            wyn.push(u(
+                "WYSOKIE",
+                format!(
+                    "logowanie bez limitu prób: 12 prób, kody {}",
+                    kody_tekst(&kody)
+                ),
+                url_sciezki(&base, sciezka),
+                "limit na IP i konto (np. 5/min) z 429 i Retry-After; blokada po serii błędów",
+            ));
+        }
+    }
+
+    for sciezka in &limity {
+        let kody = seria(stan, &base, sciezka, "GET", None, &sa)?;
+        if kody.iter().all(|&k| k == 404 || k == 405) {
+            stan
+                .uwagi
+                .push(format!("{sciezka}: trasa nie istnieje ({}), nie oceniono", kody[0]));
+        } else if kody.contains(&429) {
+            stan
+                .sprawdzone
+                .push(format!("{sciezka}: limit żądań działa (429 po {})", kody.len()));
+        } else {
+            wyn.push(u(
+                "ŚREDNIE",
+                format!(
+                    "{sciezka} bez limitu żądań: 12 żądań, kody {}",
+                    kody_tekst(&kody)
+                ),
+                url_sciezki(&base, sciezka),
+                "limit na użytkownika i IP; przy endpointach AI także limit długości wejścia i max_tokens",
+            ));
+        }
+    }
+
+    if let Some(up) = upload {
+        let (sciezka, pole) = match up.split_once(':') {
+            Some((s, p)) if !p.is_empty() => (s, p),
+            Some((s, _)) => (s, "file"),
+            None => (up, "file"),
+        };
+        let granica = format!("jarvo{}", losowy_hex(8)?);
+        let tresc = b"<html><body><script>alert(document.domain)</script></body></html>";
+        let mut cialo: Vec<u8> = Vec::new();
+        cialo.extend_from_slice(
+            format!(
+                "--{granica}\r\nContent-Disposition: form-data; name=\"{pole}\"; filename=\"obrazek.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        cialo.extend_from_slice(tresc);
+        cialo.extend_from_slice(format!("\r\n--{granica}--\r\n").as_bytes());
+        let mut naglowki = sa.clone();
+        naglowki.push((
+            "Content-Type".to_owned(),
+            format!("multipart/form-data; boundary={granica}"),
+        ));
+        let odp = pobierz(
+            stan,
+            &url_sciezki(&base, sciezka),
+            "POST",
+            &naglowki,
+            Some(&cialo),
+            OpcjePobrania {
+                timeout: 15,
+                limit: 20000,
+                przekierowania: false,
+            },
+        )?;
+        let s = odp.status;
+        if (400..500).contains(&s) {
+            stan
+                .sprawdzone
+                .push(format!("{sciezka}: HTML jako obrazek odrzucony ({s})"));
+        } else if (200..300).contains(&s) {
+            let gdzie = RE_JPG_W_BYTACH
+                .find(&odp.cialo)
+                .map(|m| String::from_utf8_lossy(m.as_bytes()).into_owned());
+            let mut waga = "WYSOKIE";
+            let mut co = "upload przyjął plik HTML udający obrazek";
+            if let Some(gdzie) = gdzie {
+                let odp2 = pobierz(
+                    stan,
+                    &url_sciezki(&base, &gdzie),
+                    "GET",
+                    &[],
+                    None,
+                    OpcjePobrania {
+                        timeout: 15,
+                        limit: 500,
+                        przekierowania: true,
+                    },
+                )?;
+                let ct = odp2
+                    .naglowki
+                    .get("content-type")
+                    .map(String::as_str)
+                    .unwrap_or("");
+                if odp2.status == 200 && ct.contains("html") {
+                    waga = "KRYTYCZNE";
+                    co = "upload przyjął HTML i serwuje go jako stronę (XSS z pliku)";
+                }
+            }
+            wyn.push(u(
+                waga,
+                co,
+                url_sciezki(&base, sciezka),
+                "typ po zawartości (magic bytes), lista typów, losowa nazwa, osobna domena/bucket z Content-Disposition: attachment i nosniff",
+            ));
+        } else {
+            stan
+                .uwagi
+                .push(format!("{sciezka}: upload odpowiedział {s}, nie oceniono"));
+        }
+    }
+
+    if let Some(sciezka) = wyloguj {
+        if zasob_a.is_empty() || sa.is_empty() {
+            stan.uwagi.push(
+                "--wyloguj wymaga --sesja-a i --zasob-a; pominięte".to_owned(),
+            );
+        } else {
+            pobierz(
+                stan,
+                &url_sciezki(&base, sciezka),
+                "POST",
+                &sa,
+                Some(b""),
+                OpcjePobrania {
+                    timeout: 15,
+                    limit: 500,
+                    przekierowania: false,
+                },
+            )?;
+            let odp = pobierz(
+                stan,
+                &url_sciezki(&base, &zasob_a[0]),
+                "GET",
+                &sa,
+                None,
+                OpcjePobrania {
+                    timeout: 15,
+                    limit: 500,
+                    przekierowania: false,
+                },
+            )?;
+            if odmowa(odp.status, &odp.naglowki) {
+                stan
+                    .sprawdzone
+                    .push(format!("po wylogowaniu stara sesja nie działa ({})", odp.status));
+            } else if odp.status == 200 {
+                wyn.push(u(
+                    "ŚREDNIE",
+                    "stara sesja działa po wylogowaniu",
+                    url_sciezki(&base, sciezka),
+                    "unieważnienie sesji na serwerze (lista odwołanych albo krótki JWT + odświeżanie z rotacją)",
+                ));
+            }
+        }
+    }
+    Ok(wyn)
 }
 
 fn ip_prywatny(ip: std::net::IpAddr) -> bool {
@@ -2836,17 +3419,6 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
         );
         return Ok(2);
     }
-    if tryb == "atak" {
-        wypisz_stderr("✗ tryb `atak` to aktywne sondy, nieprzeniesione do Rusta\n");
-        return Ok(2);
-    }
-    if tryb == "url" && zgoda {
-        wypisz_stderr(
-            "✗ url z --zgoda-wlasciciela to aktywne sondy (wycieki, pliki .map, zdjęcia), nieprzeniesione do Rusta\n",
-        );
-        return Ok(2);
-    }
-
     let mut stan = Stan::nowy();
     if tryb == "url" || tryb == "naglowki" {
         stan.limit = Some(if tryb == "naglowki" {
@@ -2874,8 +3446,10 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
         wszystkie
     } else if tryb == "naglowki" {
         tylko_naglowki(&cel, &mut stan)?
+    } else if tryb == "atak" {
+        atak(&cel, &pola, &mut stan)?
     } else {
-        strona(&cel, &mut stan)?
+        strona(&cel, &mut stan, zgoda)?
     };
 
     wyn.sort_by_key(waga_indeks);

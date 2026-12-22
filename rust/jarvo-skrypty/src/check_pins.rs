@@ -13,6 +13,8 @@ use std::time::Duration;
 
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use regex::{Captures, Regex};
+
+use jarvo_fundament::wzor_py::wzor_py;
 use serde_json::{Map, Value, json};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
@@ -38,10 +40,12 @@ Kod wyjścia 1 przy problemie. Wymaga dostępu do registry.npmjs.org i pypi.org.
 "#;
 
 static RE_ZAKRES: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(>=|!=|\^|~|>|<=|<)?\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?").expect("wzorzec zakresu wersji")
+    Regex::new(&wzor_py(r"(>=|!=|\^|~|>|<=|<)?\s*v?(\d+)(?:\.(\d+))?(?:\.(\d+))?"))
+        .expect("wzorzec zakresu wersji")
 });
 static RE_REQ: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\s*([A-Za-z0-9_.-]+)(\[[^\]]+\])?==(\S+)").expect("wzorzec przypiętej paczki")
+    Regex::new(&wzor_py(r"^\s*([A-Za-z0-9_.-]+)(\[[^\]]+\])?==(\S+)"))
+        .expect("wzorzec przypiętej paczki")
 });
 
 #[derive(Debug)]

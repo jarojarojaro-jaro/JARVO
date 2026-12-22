@@ -47,7 +47,7 @@ czego dany podgląd nie pokazuje.
 - Nie uruchamiasz serwera deweloperskiego dla iPhone'a: wymagałby osobistego tokenu właściciela z pełnym dostępem do
   jego konta Expo. Zawsze EAS Update i token robota.
 - Adres typu `localhost` działa tylko na tym komputerze, nie na telefonie właściciela: tylko link
-  z `aplikacja.py podglad` (serwer HQ).
+  z `jarvo skrypt aplikacja podglad` (serwer HQ).
 - Zrzuty z wersji webowej nie idą do sklepów (to robi pakiet do sklepów z prawdziwej aplikacji).
 
 ## Wyjścia
