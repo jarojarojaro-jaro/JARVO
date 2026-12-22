@@ -109,10 +109,6 @@ pub(crate) fn blad_isoformat(tekst: &str) -> Blad {
     )
 }
 
-fn przestepny(rok: i32) -> bool {
-    (rok % 4 == 0 && rok % 100 != 0) || rok % 400 == 0
-}
-
 pub(crate) fn dni_z_cywilu(rok: i32, miesiac: u32, dzien: u32) -> i64 {
     let y = i64::from(rok) - i64::from(miesiac <= 2);
     let era = if y >= 0 { y } else { y - 399 } / 400;

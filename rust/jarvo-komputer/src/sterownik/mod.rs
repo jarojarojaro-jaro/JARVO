@@ -10,7 +10,7 @@ use indexmap::IndexMap;
 use jarvo_logika_komputera::komputer_cdp::{BladCdp, Oczekiwanie, Przegladarka, Sluchacz};
 use serde_json::{Map, Value, json};
 
-mod stale;
+pub(crate) mod stale;
 pub(crate) use stale::*;
 
 mod akcje;

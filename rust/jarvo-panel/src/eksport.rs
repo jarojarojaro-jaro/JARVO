@@ -4,7 +4,7 @@
 
 mod anim;
 mod dzwiek;
-mod edytor;
+pub(crate) mod edytor;
 mod kolor;
 mod mowa;
 mod nle;

@@ -353,10 +353,6 @@ fn blad_isoformat(tekst: &str) -> BladCeidg {
     BladCeidg::Wartosc(format!("Invalid isoformat string: {}", system::repr_napisu(tekst)))
 }
 
-fn przestepny(rok: i32) -> bool {
-    (rok % 4 == 0 && rok % 100 != 0) || rok % 400 == 0
-}
-
 pub fn dzis_lokalny() -> Data {
     #[cfg(unix)]
     {
@@ -462,20 +458,6 @@ fn data_z_epoch_lokalny(sek: i64) -> Data {
 fn data_z_epoch_utc(sek: i64) -> Option<Data> {
     let (rok, miesiac, dzien) = cywil_z_dni(sek.div_euclid(86_400));
     (1..=9999).contains(&rok).then_some(Data { rok, miesiac, dzien })
-}
-
-fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
-    let poczatek_wiersza: usize = tekst
-        .split_inclusive('\n')
-        .take(wiersz.saturating_sub(1))
-        .map(str::len)
-        .sum::<usize>()
-        .min(tekst.len());
-    let mut bajt = (poczatek_wiersza + kolumna.saturating_sub(1)).min(tekst.len());
-    while !tekst.is_char_boundary(bajt) {
-        bajt -= 1;
-    }
-    tekst[..bajt].chars().count()
 }
 
 /// `CEIDG_TOKEN` ze środowiska bez „Bearer ”, cudzysłowów i spacji; brak = `BladTokenu`.

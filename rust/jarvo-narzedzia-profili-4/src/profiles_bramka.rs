@@ -103,20 +103,6 @@ fn posix_path(p: &Path) -> String {
     if cfg!(windows) { s.replace('\\', "/") } else { s }
 }
 
-fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
-    let poczatek_wiersza: usize = tekst
-        .split_inclusive('\n')
-        .take(wiersz.saturating_sub(1))
-        .map(str::len)
-        .sum::<usize>()
-        .min(tekst.len());
-    let mut bajt = (poczatek_wiersza + kolumna.saturating_sub(1)).min(tekst.len());
-    while !tekst.is_char_boundary(bajt) {
-        bajt -= 1;
-    }
-    tekst[..bajt].chars().count()
-}
-
 fn wczytaj_json_opt(p: &Path) -> Option<Value> {
     let tekst = przenosne::czytaj_tekst(p, Kodowanie::Utf8, 10).ok()?;
     parsuj_json(&tekst).ok()

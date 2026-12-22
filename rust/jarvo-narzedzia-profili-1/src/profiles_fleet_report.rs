@@ -1943,10 +1943,6 @@ pub fn main<S: Sciezki + Zaleznosci>(
     Ok(WynikMain::Zakonczony { kod: 0, wyjscie })
 }
 
-fn przestepny(rok: i32) -> bool {
-    (rok % 4 == 0 && rok % 100 != 0) || rok % 400 == 0
-}
-
 #[cfg(unix)]
 fn lokalny_z_sekund(sek: i64) -> Option<(Data, u32, u32, u32)> {
     let t = sek as libc::time_t;

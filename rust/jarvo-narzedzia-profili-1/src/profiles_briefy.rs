@@ -173,10 +173,6 @@ impl Czas {
     }
 }
 
-fn przestepny(rok: i32) -> bool {
-    (rok % 4 == 0 && rok % 100 != 0) || rok % 400 == 0
-}
-
 fn poprawna_data(data: &Data) -> bool {
     (1..=9999).contains(&data.rok)
         && (1..=12).contains(&data.miesiac)
