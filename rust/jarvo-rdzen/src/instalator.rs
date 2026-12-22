@@ -6538,6 +6538,13 @@ impl Stan {
         let checkout = swiat.hermes_zainstaluj(&self.u, &pin, &git, &python)?;
         self.checkout = Some(checkout.clone());
         ustaw_w_objekcie(&mut self.nowe, "hermes", Value::String(tekst_sciezki(&checkout)));
+        if swiat.binarka()?.is_some() {
+            ustaw_w_objekcie(
+                &mut self.nowe,
+                "hermes_python",
+                Value::String(tekst_sciezki(&srodowisko::hermes_python(&checkout))),
+            );
+        }
         Ok(())
     }
 
