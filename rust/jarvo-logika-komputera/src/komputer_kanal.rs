@@ -46,6 +46,7 @@ fn opis_oserror(e: &io::Error) -> String {
     }
 }
 
+#[cfg(unix)]
 fn blad_timeout() -> io::Error {
     io::Error::new(io::ErrorKind::TimedOut, "timed out")
 }
@@ -82,7 +83,7 @@ fn dlugosc_bajtow_sciezki(p: &Path) -> usize {
 
 #[cfg(not(unix))]
 fn dlugosc_bajtow_sciezki(p: &Path) -> usize {
-    p.to_string_lossy().as_bytes().len()
+    p.to_string_lossy().len()
 }
 
 #[cfg(unix)]
@@ -1515,11 +1516,7 @@ mod potoki {
             let ms = ((pozostalo.as_millis() as u64).clamp(1, 100)) as u32;
             // SAFETY: nazwa jest zakończona zerem.
             let ok = unsafe { WaitNamedPipeW(nazwa.as_ptr(), ms) };
-            let kod;
-            if ok == 0 {
-                // SAFETY: GetLastError nie przyjmuje argumentów.
-                kod = unsafe { GetLastError() };
-            } else {
+            if ok != 0 {
                 // SAFETY: nazwa jest zakończona zerem, wskaźniki poprawne.
                 let h = unsafe {
                     CreateFileW(
@@ -1535,9 +1532,9 @@ mod potoki {
                 if h != INVALID_HANDLE_VALUE && !h.is_null() {
                     break h;
                 }
-                // SAFETY: GetLastError nie przyjmuje argumentów.
-                kod = unsafe { GetLastError() };
             }
+            // SAFETY: bezpośrednio po błędzie WaitNamedPipeW lub CreateFileW.
+            let kod = unsafe { GetLastError() };
             let teraz = Instant::now();
             if kod == ERROR_FILE_NOT_FOUND || kod == ERROR_PATH_NOT_FOUND {
                 let od = *brak_od.get_or_insert(teraz);
@@ -1697,11 +1694,13 @@ pub use potoki::{
 
 #[cfg(test)]
 mod testy {
+    #[cfg(unix)]
     use std::sync::atomic::{AtomicBool, Ordering};
 
     use super::*;
     use jarvo_fundament::testowe::Katalog;
 
+    #[cfg(unix)]
     fn bez_przerwania() -> io::Result<()> {
         Ok(())
     }

@@ -705,7 +705,7 @@ pub fn uruchom_posix(
                 libc::open(
                     c.as_ptr(),
                     libc::O_WRONLY | libc::O_CREAT | libc::O_APPEND,
-                    0o600 as libc::mode_t,
+                    0o600 as libc::c_int,
                 )
             };
             if fd < 0 {
@@ -937,11 +937,7 @@ pub fn uruchom_windows(
 
     let stdin_plik = std::fs::File::open("NUL")?;
     let stdout_plik = match log {
-        Some(sciezka) => std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .append(true)
-            .open(sciezka)?,
+        Some(sciezka) => std::fs::OpenOptions::new().create(true).append(true).open(sciezka)?,
         None => std::fs::OpenOptions::new().write(true).open("NUL")?,
     };
     let stdin_handle = stdin_plik.as_raw_handle() as HANDLE;
@@ -1848,14 +1844,17 @@ while True:
 
     fn atrapa(katalog: &Katalog) -> PathBuf {
         let python = python_path();
-        if cfg!(windows) {
+        #[cfg(windows)]
+        {
             let skrypt = katalog.sciezka().join("atrapa.py");
             std::fs::write(&skrypt, ATRAPA).unwrap();
             let cmd = katalog.sciezka().join("atrapa.cmd");
             let tresc = format!("@\"{python}\" -I \"{}\" %*\r\n", skrypt.display());
             std::fs::write(&cmd, tresc).unwrap();
             cmd
-        } else {
+        }
+        #[cfg(unix)]
+        {
             let p = katalog.sciezka().join("atrapa");
             let tresc = format!("#!{python} -I\n{ATRAPA}");
             std::fs::write(&p, tresc).unwrap();

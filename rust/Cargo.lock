@@ -650,6 +650,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "jarvo-logika-wiedzy"
+version = "0.1.0"
+dependencies = [
+ "fancy-regex",
+ "jarvo-fundament",
+ "jarvo-logika-instalacji",
+ "libc",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "jarvo-narzedzia"
 version = "0.1.0"
 dependencies = [
@@ -672,25 +686,11 @@ dependencies = [
  "jarvo-logika-instalacji",
  "jarvo-logika-komputera",
  "jarvo-logika-panelu",
- "jarvo-narzedzia",
  "jarvo-logika-wiedzy",
+ "jarvo-narzedzia",
  "pyo3",
  "pyo3-build-config",
  "serde_json",
-]
-
-[[package]]
-name = "jarvo-logika-wiedzy"
-version = "0.1.0"
-dependencies = [
- "fancy-regex",
- "jarvo-fundament",
- "jarvo-logika-instalacji",
- "libc",
- "regex",
- "rusqlite",
- "serde_json",
- "windows-sys 0.101.0",
 ]
 
 [[package]]

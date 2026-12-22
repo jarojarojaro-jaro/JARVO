@@ -1641,7 +1641,7 @@ fn teraz_lokalnie() -> String {
     {
         use windows_sys::Win32::Foundation::SYSTEMTIME;
         use windows_sys::Win32::System::SystemInformation::GetLocalTime;
-        let mut st: SYSTEMTIME = unsafe { std::mem::zeroed() };
+        let mut st = SYSTEMTIME::default();
         // SAFETY: GetLocalTime wypełnia podaną lokalną strukturę SYSTEMTIME.
         unsafe { GetLocalTime(&mut st) };
         format!(

@@ -25,7 +25,9 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dodaj_utf8, kody_z_napisu, napis_z_kodow, tekst_pythona};
+#[cfg(unix)]
+use jarvo_fundament::json::dodaj_utf8;
+use jarvo_fundament::json::{kody_z_napisu, napis_z_kodow, tekst_pythona};
 use jarvo_fundament::otoczenie::{Bez, Otoczenie as OtoczenieRdzenia, Proces as OtoczenieProcesu};
 use jarvo_fundament::proces;
 use jarvo_fundament::sciezki::{self, Uklad};
