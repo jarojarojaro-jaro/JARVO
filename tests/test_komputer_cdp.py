@@ -1850,17 +1850,17 @@ def test_gmail_przed_wpisaniem_karty(przegl, wejscie, monkeypatch, tmp_path):
 
 
 def test_autoryzacja_jedna_runda_bez_starej_wiadomosci(przegl, wejscie, monkeypatch, tmp_path):
-    from types import SimpleNamespace
     st, _, _ = przegl
-    wt = _wtyczka()
-    sklep = otworz(st, "https://sklep.jarvo.test/checkout.html")
-    js(st, sklep, """document.querySelector('#zaplac').onclick=()=>{
-        location.href='/platnosc_3ds.html'}; true""")
-    wejscie.kanban = tmp_path
-    zgoda_karty.zapisz_zgode_platnosci(tmp_path, "14,76 USD", "sklep.jarvo.test", zrodlo="w:p")
-    poczta = otworz(st, "https://mail.google.com/mail/?authuser=test%40example.org#inbox")
-    k = Mcp(wejscie)
+    wt, root, serwer, grupa = _wtyczka_przez_kanal(monkeypatch, wejscie, prefiks="jka")
+    rozmowa = wt.rozmowa_sesji("s1")
+    k = Mcp(wejscie, {"grupa": grupa, "rozmowa": rozmowa})
     try:
+        sklep = otworz(st, "https://sklep.jarvo.test/checkout.html")
+        js(st, sklep, """document.querySelector('#zaplac').onclick=()=>{
+            location.href='/platnosc_3ds.html'}; true""")
+        wejscie.kanban = tmp_path
+        zgoda_karty.zapisz_zgode_platnosci(tmp_path, "14,76 USD", "sklep.jarvo.test", zrodlo="w:p")
+        poczta = otworz(st, "https://mail.google.com/mail/?authuser=test%40example.org#inbox")
         for nr in (sklep, poczta):
             assert not k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False})["isError"]
         sejf = tmp_path / "karty"
@@ -1872,36 +1872,62 @@ def test_autoryzacja_jedna_runda_bez_starej_wiadomosci(przegl, wejscie, monkeypa
         js(st, poczta, """document.title='Inbox - test@example.org - Gmail';
             document.body.innerHTML='<main role="main"><table role="grid"><tbody><tr role="row" aria-label="SolCard Transaction Confirmation stara"><td>stara</td></tr></tbody></table></main>'""")
         assert migawka(st, poczta)[1]["SolCard Transaction Confirmation stara"]["role"] == "table row"
-        monkeypatch.setitem(wt.CZASY, "autoryzacja", 10.0)
 
-        def wywolaj(nazwa, args, czas):
-            wynik = k.narzedzie(nazwa, args)
-            if nazwa == "run_steps" and not wynik["isError"] and any(
-                    "element_index" in krok.get("click", {}) for krok in args["steps"]):
-                assert "One-Time Passcode" in migawka(st, sklep)[1]
-                js(st, poczta, """document.querySelector('tbody').insertAdjacentHTML('afterbegin',
-                   '<tr role="row" aria-label="SolCard Transaction Confirmation nowa" onclick="document.title=123"><td>nowa</td></tr>')""")
-            return wynik
-        c = SimpleNamespace(narzedzie=wywolaj, poczta_3ds=None, nagranie=[], migawka=None, elementy={}, adres="")
-        assert "Brak aktywnego" in wt._strona("autoryzacja", {"okno": poczta}, c)
-        wynik = wt._strona("kroki", {"okno": sklep, "kroki": [
-            {"fill_card": {"card": "test"}}, {"click": {"text": "Zapłać 14,76 USD"}}]}, c)
+        # Prawdziwa wtyczka po kanale: gdy bank pokaże krok z kodem, test dopisuje nową wiadomość w Gmailu.
+        stop = threading.Event()
+
+        def dopisz_maile():
+            koniec = time.monotonic() + 60
+            while time.monotonic() < koniec and not stop.is_set():
+                okno = st.okno(sklep)
+                ramki = list(okno.ramki.values()) if okno is not None else []
+                widoczny = False
+                for sesja_ramki in ramki:
+                    try:
+                        w = st.b.wyslij("Runtime.evaluate", {
+                            "expression": "(() => { const k = document.getElementById('krok2');"
+                                          " const w = document.getElementById('wyslany');"
+                                          " return !!k && !k.hidden && !!w &&"
+                                          " w.textContent.includes('One-Time Passcode'); })()",
+                            "returnByValue": True}, sesja_ramki, czas=5)
+                    except cdp.BladCDP:
+                        continue
+                    if (w.get("result") or {}).get("value"):
+                        widoczny = True
+                        break
+                if widoczny:
+                    js(st, poczta, """document.querySelector('tbody').insertAdjacentHTML('afterbegin',
+                       '<tr role="row" aria-label="SolCard Transaction Confirmation nowa" onclick="document.title=123"><td>nowa</td></tr>')""")
+                    return
+                time.sleep(0.1)
+
+        watek = threading.Thread(target=dopisz_maile, daemon=True, name="jka-mail")
+        watek.start()
+        try:
+            assert "Brak aktywnego" in wt.obsluz({"akcja": "autoryzacja", "okno": poczta}, session_id="s1")
+            wynik = wt.obsluz({"akcja": "kroki", "okno": sklep, "kroki": [
+                {"fill_card": {"card": "test"}}, {"click": {"text": "Zapłać 14,76 USD"}}]}, session_id="s1")
+        finally:
+            stop.set()
+            watek.join(timeout=5)
         assert "Gmail do 3-D Secure gotowy" in wynik, wynik
         assert "Nowa wiadomość" in wynik and "One-Time Passcode" in wynik and "Submit" in wynik, wynik
+        assert "One-Time Passcode" in migawka(st, sklep)[1]
         token = wynik.split("element_token=")[1].split(". ")[0]
-        mail = wt._strona("kroki", {"okno": poczta, "kroki": [{"click": {"element_token": token}}],
-                                    "obserwuj": True}, c)
+        mail = wt.obsluz({"akcja": "kroki", "okno": poczta, "kroki": [{"click": {"element_token": token}}],
+                          "obserwuj": True}, session_id="s1")
         assert "1/1 kroków ok" in mail and js(st, poczta, "document.title") == "123"
         pola = dict(linia.split(": element_token=") for linia in wynik.splitlines() if ": element_token=" in linia)
-        odpowiedz = wt._strona("kroki", {"okno": sklep, "kroki": [
+        odpowiedz = wt.obsluz({"akcja": "kroki", "okno": sklep, "kroki": [
             {"type_text": {"element_token": pola["entry One-Time Passcode"], "text": "123456"}},
-            {"click": {"element_token": pola["push button Submit"]}}], "obserwuj": True}, c)
+            {"click": {"element_token": pola["push button Submit"]}}], "obserwuj": True}, session_id="s1")
         assert "2/2 kroków ok" in odpowiedz and "Transaction verified" in odpowiedz
-        assert "123456" not in str(c.nagranie)
-        assert "Nie wysłano ponownie" in wt._strona("autoryzacja", {"okno": sklep}, c)
+        assert "123456" not in wt.obsluz({"akcja": "sciezki"}, session_id="s1")
+        assert "Nie wysłano ponownie" in wt.obsluz({"akcja": "autoryzacja", "okno": sklep}, session_id="s1")
         assert len(wejscie._platnosci()) == 1
     finally:
         k.zamknij()
+        _zamknij_wtyczke(wt, root, serwer)
 
 
 def test_okno_3ds_banku_w_ramce_ramki_platnosci_czytelne_i_klikalne(przegl, wejscie):
