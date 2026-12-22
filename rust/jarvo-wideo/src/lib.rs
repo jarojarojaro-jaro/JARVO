@@ -10,9 +10,11 @@ pub mod ciecie;
 pub mod edytor;
 pub mod eksport_nle;
 pub mod film;
+pub mod kadry;
 pub mod klipy;
 pub mod kolor;
 pub mod kolor_math;
+pub mod krytyka;
 pub mod maska;
 pub mod montaz;
 pub mod napisy;
@@ -23,6 +25,7 @@ pub mod projekt;
 mod py;
 pub mod qa_wideo;
 pub mod retime;
+pub mod rytm;
 mod tor;
 pub mod twarze;
 pub mod typografia;
@@ -52,8 +55,10 @@ mod testowe;
 pub const NAZWY: &[&str] = &[
     "ciecie",
     "film",
+    "kadry",
     "klipy",
     "kolor",
+    "krytyka",
     "maska",
     "montaz",
     "napisy",
@@ -61,6 +66,7 @@ pub const NAZWY: &[&str] = &[
     "projekt",
     "qa_wideo",
     "retime",
+    "rytm",
     "twarze",
     "typografia",
 ];
@@ -70,8 +76,10 @@ pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
     match nazwa {
         "ciecie" => Some(ciecie::uruchom(argv)),
         "film" => Some(film::uruchom(argv)),
+        "kadry" => Some(kadry::uruchom(argv)),
         "klipy" => Some(klipy::uruchom(argv)),
         "kolor" => Some(kolor::uruchom(argv)),
+        "krytyka" => Some(krytyka::uruchom(argv)),
         "maska" => Some(maska::uruchom(argv)),
         "montaz" => Some(montaz::uruchom(argv)),
         "napisy" => Some(napisy::uruchom(argv)),
@@ -79,6 +87,7 @@ pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
         "projekt" => Some(projekt::uruchom(argv)),
         "qa_wideo" => Some(qa_wideo::uruchom(argv)),
         "retime" => Some(retime::uruchom(argv)),
+        "rytm" => Some(rytm::uruchom(argv)),
         "twarze" => Some(twarze::uruchom(argv)),
         "typografia" => Some(typografia::uruchom(argv)),
         _ => None,

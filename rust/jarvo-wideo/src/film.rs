@@ -31,7 +31,7 @@ use crate::edytor::{self, Dane};
 use crate::wideo_lib::{self, Word};
 
 #[path = "film_arkusz.rs"]
-mod arkusz;
+pub(crate) mod arkusz;
 #[path = "film_stock.rs"]
 mod stock;
 
