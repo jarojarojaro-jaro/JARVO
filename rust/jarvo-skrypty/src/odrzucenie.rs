@@ -427,7 +427,7 @@ const BLOK_POPRAWKA: &str = "Regarding Guideline {w} ({nazwa_en}): JARVO-TODO: w
 const BLOK_WYJASNIENIE: &str = "Regarding Guideline {w} ({nazwa_en}): JARVO-TODO: the explanation with the exact path in the app (screen by screen) and, if relevant, the demo account in App Review Information (no SMS code, no 2FA).\n";
 const BLOK_ODWOLANIE: &str = "Regarding Guideline {w} ({nazwa_en}): we believe the app complies because JARVO-TODO: the concrete argument with evidence (screens, documents). We kindly ask for another look.\n";
 
-const NAZWY_EN: &[(&str, &str)] = &[
+static NAZWY_EN: &[(&str, &str)] = &[
     ("1.2", "User-Generated Content"),
     ("2.1", "App Completeness"),
     ("2.3", "Accurate Metadata"),
@@ -576,7 +576,7 @@ fn formatuj(szablon: &str, pary: &[(&str, &str)]) -> String {
                 j += 1;
             }
             if j < znaki.len() {
-                let klucz: String = znaki[i + 1..j].iter().collect();
+                let klucz: String = znaki[i + 1..j].iter().copied().collect();
                 if let Some(p) = pary.iter().find(|p| p.0 == klucz.as_str()) {
                     wynik.push_str(p.1);
                 } else {
@@ -654,7 +654,7 @@ fn analizuj(tekst: &str, platforma_arg: &str) -> Value {
                 .unwrap_or(liczba_znakow)
                 .min(start_ch + 700)
                 .min(liczba_znakow);
-            let fragment: String = znaki[start_ch..koniec].iter().collect();
+            let fragment: String = znaki[start_ch..koniec].iter().copied().collect();
             let cytat = skroc_znaki(&jednolinijkowy(&fragment), 400);
             let mut obj = Map::new();
             obj.insert("wytyczna".to_owned(), Value::String(numer));
@@ -685,7 +685,7 @@ fn analizuj(tekst: &str, platforma_arg: &str) -> Value {
                 .rposition(|&c| c == '\n')
                 .unwrap_or(0);
             let koniec = (start + 400).min(liczba_znakow);
-            let fragment: String = znaki[start..koniec].iter().collect();
+            let fragment: String = znaki[start..koniec].iter().copied().collect();
             let cytat = jednolinijkowy(&fragment);
             let mut obj = Map::new();
             obj.insert("wytyczna".to_owned(), Value::String(def.nazwa.to_owned()));
@@ -1089,7 +1089,7 @@ fn naucz(
         kontrole.push(Value::Object(wpis.clone()));
         wpis
     };
-    let tekst = format!("{NAGLOWEK}{}", yaml::dump(&dane));
+    let tekst = format!("{}{}", NAGLOWEK, yaml::dump(&dane));
     zapisz(&p, &tekst)?;
     Ok(Value::Object(wpis))
 }
@@ -1113,8 +1113,7 @@ fn wyuczone() -> Result<Vec<Value>, BladSkryptu> {
         ))
     })?;
     match obj.get("kontrole") {
-        Some(Value::Array(a)) => Ok(a.clone()),
-        Some(x) if prawdziwa(x) => Ok(Vec::new()),
+        Some(v) if v.as_array().is_some() => Ok(v.as_array().cloned().unwrap_or_default()),
         _ => Ok(Vec::new()),
     }
 }

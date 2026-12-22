@@ -31,7 +31,7 @@ Koszty licencji sprawdzone 2026-10-01 (Apple Developer 99 $/rok, Google Play 25 
 Supabase Free / Pro 25 $/mies.); czas pracy to szacunek, nie wycena.
 "#;
 
-const ROZWIAZANIA: [(&str, &str); 5] = [
+static ROZWIAZANIA: [(&str, &str); 5] = [
     ("strona", "lepsza strona mobilna"),
     ("pwa", "PWA (strona z ikoną na ekranie głównym)"),
     ("wallet", "karta w Apple Wallet i Google Wallet"),
@@ -46,7 +46,7 @@ struct Funkcja {
     uwaga: &'static str,
 }
 
-const FUNKCJE: &[Funkcja] = &[
+static FUNKCJE: &[Funkcja] = &[
     Funkcja {
         klucz: "rezerwacje",
         opis: "rezerwacja wizyt i terminów",
@@ -228,16 +228,16 @@ fn funkcja(klucz: &str) -> Option<&'static Funkcja> {
 
 fn wsparcie(klucz: &str, rozwiazanie: &str) -> i64 {
     funkcja(klucz)
-        .and_then(|f| f.wsparcie.iter().find(|(r, _)| *r == rozwiazanie))
-        .map(|(_, v)| *v)
+        .and_then(|f| f.wsparcie.iter().find(|p| p.0 == rozwiazanie))
+        .map(|p| p.1)
         .unwrap_or(0)
 }
 
 fn nazwa_rozwiazania(klucz: &str) -> &'static str {
     ROZWIAZANIA
         .iter()
-        .find(|(k, _)| *k == klucz)
-        .map(|(_, v)| *v)
+        .find(|p| p.0 == klucz)
+        .map(|p| p.1)
         .unwrap_or("")
 }
 
@@ -372,7 +372,7 @@ fn ocen(p: &Value) -> Result<Value, BladSkryptu> {
     };
     let musi = lista_wartosci(fun.get("musi"), true)?;
     let fajnie = lista_wartosci(fun.get("fajnie"), true)?;
-    let znane: BTreeSet<&str> = FUNKCJE.iter().map(|f| f.klucz).collect();
+    let znane: BTreeSet<String> = FUNKCJE.iter().map(|f| f.klucz.to_owned()).collect();
     let nieznane: Vec<String> = musi
         .iter()
         .chain(fajnie.iter())
@@ -421,19 +421,22 @@ fn ocen(p: &Value) -> Result<Value, BladSkryptu> {
         }
         let braki: Vec<String> = musi
             .iter()
-            .filter(|f| wsparcie(f, r) == 0)
+            .filter(|f| wsparcie(f.as_str(), r) == 0)
             .cloned()
             .collect();
         let ograniczenia: Vec<String> = musi
             .iter()
             .chain(fajnie.iter())
-            .filter(|f| wsparcie(f, r) == 1)
+            .filter(|f| wsparcie(f.as_str(), r) == 1)
             .cloned()
             .collect();
         let pokrycie_fajnie: i64 = fajnie.iter().map(|f| wsparcie(f, r)).sum();
         let mut punkty: i64 = 70
             - 40 * braki.len() as i64
-            - 8 * musi.iter().filter(|f| wsparcie(f, r) == 1).count() as i64
+            - 8 * musi
+                .iter()
+                .filter(|f| wsparcie(f.as_str(), r) == 1)
+                .count() as i64
             + 3 * pokrycie_fajnie;
         let mut powody: Vec<String> = Vec::new();
         let mut ryzyka: Vec<String> = Vec::new();
@@ -441,7 +444,8 @@ fn ocen(p: &Value) -> Result<Value, BladSkryptu> {
             let wartosc: Vec<String> = musi
                 .iter()
                 .filter(|f| {
-                    NATYWNE_WARTOSCI.contains(&f.as_str()) && wsparcie(f, "pwa") < 2
+                    NATYWNE_WARTOSCI.contains(&f.as_str())
+                        && wsparcie(f.as_str(), "pwa") < 2
                 })
                 .cloned()
                 .collect();
@@ -571,9 +575,9 @@ fn ocen(p: &Value) -> Result<Value, BladSkryptu> {
     };
     let mut ranking = kolejnosc.clone();
     ranking.sort_by(|a, b| {
-        odpada_z(a)
-            .cmp(&odpada_z(b))
-            .then_with(|| punkty_z(b).cmp(&punkty_z(a)))
+        odpada_z(*a)
+            .cmp(&odpada_z(*b))
+            .then_with(|| punkty_z(*b).cmp(&punkty_z(*a)))
     });
     let pierwsza = *ranking.first().unwrap_or(&"strona");
     let mut uzupelnienie = Value::Null;
@@ -762,7 +766,7 @@ fn raport_md(w: &Value) -> String {
         "| Funkcja | {} |",
         ROZWIAZANIA
             .iter()
-            .map(|(_, v)| *v)
+            .map(|x| x.1)
             .collect::<Vec<_>>()
             .join(" | ")
     ));
@@ -781,14 +785,14 @@ fn raport_md(w: &Value) -> String {
     for f in pole_arr(w, "musi").iter().chain(pole_arr(w, "fajnie").iter()) {
         let klucz = tekst_pythona(f);
         let opis = funkcja(&klucz).map(|x| x.opis).unwrap_or("");
-        let sufiks = if musi_glowne.iter().any(|x| *x == klucz) {
+        let sufiks = if musi_glowne.iter().any(|x| x.as_str() == klucz.as_str()) {
             " (musi)"
         } else {
             ""
         };
         let kolumny = ROZWIAZANIA
             .iter()
-            .map(|(r, _)| znak(wsparcie(&klucz, r)))
+            .map(|x| znak(wsparcie(&klucz, x.0)))
             .collect::<Vec<_>>()
             .join(" | ");
         l.push(format!("| {opis}{sufiks} | {kolumny} |"));

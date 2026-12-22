@@ -78,7 +78,7 @@ struct Uprawnienie {
     odblokuj: &'static [&'static str],
 }
 
-const UPRAWNIENIA: &[Uprawnienie] = &[
+static UPRAWNIENIA: &[Uprawnienie] = &[
     Uprawnienie {
         nazwa: "aparat",
         modul: "expo-camera",
@@ -180,7 +180,7 @@ const UPRAWNIENIA: &[Uprawnienie] = &[
     },
 ];
 
-const KLUCZE_OBCE: &[(&str, &[(&str, &str)])] = &[
+static KLUCZE_OBCE: &[(&str, &[(&str, &str)])] = &[
     ("expo-camera", &[("microphonePermission", "mikrofon")]),
     (
         "expo-image-picker",
@@ -328,7 +328,7 @@ fn ocen(p: &Value) -> Result<Value, BladSkryptu> {
         .get("branza")
         .cloned()
         .unwrap_or_else(|| Value::String("zwykla".to_owned()));
-    let branza_zwykla = matches!(&branza_val, Value::String(s) if s == "zwykla");
+    let branza_zwykla = matches!(&branza_val, Value::String(s) if s.as_str() == "zwykla");
     let branza_poprawna = matches!(&branza_val, Value::String(s) if BRANZE.contains(&s.as_str()));
     if !branza_poprawna {
         bledy.push(format!("branza: nieznana {}", repr_wartosci(&branza_val)));
@@ -360,7 +360,7 @@ fn ocen(p: &Value) -> Result<Value, BladSkryptu> {
     let tablet = mapa.get("tablet").is_some_and(prawdziwa);
     let konto_google_osobiste = mapa
         .get("konto_google")
-        .is_some_and(|v| matches!(v, Value::String(s) if s == "osobiste"));
+        .is_some_and(|v| matches!(v, Value::String(s) if s.as_str() == "osobiste"));
     let mut w: Vec<Value> = Vec::new();
 
     wym(
