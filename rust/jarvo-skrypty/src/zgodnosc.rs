@@ -686,7 +686,7 @@ fn ocen(p: &Value) -> Result<Value, BladSkryptu> {
         .collect();
     let mut wtyczki_arr: Vec<Value> = Vec::new();
     for (nazwa, props) in &wtyczki {
-        let puste = props.as_object().map(Map::is_empty).unwrap_or(true);
+        let puste = props.as_object().map(|m| m.is_empty()).unwrap_or(true);
         if puste {
             wtyczki_arr.push(Value::String(nazwa.clone()));
         } else {
