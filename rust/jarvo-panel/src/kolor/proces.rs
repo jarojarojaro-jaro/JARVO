@@ -1,4 +1,4 @@
-//! Programy zewnętrzne edytora (ffmpeg, ffprobe, jarvo-stt, kolor.py, film.py, projekt.py) i ich ścieżki.
+//! Programy zewnętrzne edytora (ffmpeg, ffprobe, jarvo-stt, film.py, projekt.py) i ich ścieżki.
 
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -24,28 +24,30 @@ pub(super) struct WynikProcesu {
     pub(super) err: Vec<u8>,
 }
 
+pub(super) fn uruchom_sync(args: Vec<OsString>, timeout_s: f64) -> Result<WynikProcesu, BladProcesu> {
+    let Some((pierwszy, reszta)) = args.split_first() else {
+        return Err(BladProcesu::Io(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "brak programu",
+        )));
+    };
+    let mut cmd = Command::new(pierwszy);
+    cmd.args(reszta);
+    match proces::proba(&mut cmd, limit_czasu(timeout_s)) {
+        Ok(Some(output)) => Ok(WynikProcesu {
+            kod: proces::kod(output.status),
+            out: output.stdout,
+            err: output.stderr,
+        }),
+        Ok(None) => Err(BladProcesu::Timeout),
+        Err(e) => Err(BladProcesu::Io(e)),
+    }
+}
+
 pub(super) async fn uruchom(args: Vec<OsString>, timeout_s: f64) -> Result<WynikProcesu, BladProcesu> {
-    tokio::task::spawn_blocking(move || {
-        let Some((pierwszy, reszta)) = args.split_first() else {
-            return Err(BladProcesu::Io(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "brak programu",
-            )));
-        };
-        let mut cmd = Command::new(pierwszy);
-        cmd.args(reszta);
-        match proces::proba(&mut cmd, limit_czasu(timeout_s)) {
-            Ok(Some(output)) => Ok(WynikProcesu {
-                kod: proces::kod(output.status),
-                out: output.stdout,
-                err: output.stderr,
-            }),
-            Ok(None) => Err(BladProcesu::Timeout),
-            Err(e) => Err(BladProcesu::Io(e)),
-        }
-    })
-    .await
-    .unwrap_or_else(|e| Err(BladProcesu::Io(io::Error::other(e.to_string()))))
+    tokio::task::spawn_blocking(move || uruchom_sync(args, timeout_s))
+        .await
+        .unwrap_or_else(|e| Err(BladProcesu::Io(io::Error::other(e.to_string()))))
 }
 
 pub(super) fn stderr_tekst(dane: &[u8]) -> String {
@@ -72,13 +74,6 @@ pub(super) fn python_hermesa() -> OsString {
 
 pub(super) fn var_os_niepuste(nazwa: &str) -> Option<OsString> {
     std::env::var_os(nazwa).filter(|v| !v.is_empty())
-}
-
-/// `os.environ.get("JARVO_TOOLS_PYTHON") or sys.executable` + klucz pamięci `_kolor_numpy`.
-pub(super) fn python_narzedzi() -> (OsString, String) {
-    let py = var_os_niepuste("JARVO_TOOLS_PYTHON").unwrap_or_else(python_hermesa);
-    let klucz = py.to_string_lossy().into_owned();
-    (py, klucz)
 }
 
 pub(super) struct Narzedzia {

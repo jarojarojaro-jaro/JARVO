@@ -31,6 +31,7 @@ use tokio::sync::Semaphore;
 use unicode_normalization::UnicodeNormalization;
 
 mod edytor;
+mod pomiar;
 mod proces;
 mod py;
 mod tor;
@@ -50,37 +51,6 @@ static NAZYWO_ID_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^t_[0-9a-f]{4,32}$").expect("wzorzec id zadania"));
 static RODZAJ_EFEKTU_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[a-z][a-z-]{0,30}\z").expect("wzorzec rodzaju efektu"));
-
-const KOLOR_ZADANIE: &str = r#"
-import json, sys
-from pathlib import Path
-sys.path.insert(0, sys.argv[1])
-import kolor as k
-zad = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
-
-def zmierz(u):
-    _, fr, tw, uw = k._klatki_i_twarze(Path(u["src"]), u.get("od"), u.get("do"), k.KLATEK)
-    return fr, tw, uw
-
-def po(fr, tw, g):
-    return k.pomiar(k._po(fr, k.ed.kolor_norm(g)), tw)
-
-wynik = {"progi": k.PROGI}
-if zad["rodzaj"] == "pomiar":
-    fr, tw, uw = zmierz(zad["klip"])
-    wynik.update(przed=k.pomiar(fr, tw), po=po(fr, tw, zad["klip"].get("grade")), skora_uwaga=uw)
-    if zad.get("sasiad"):
-        fs, tws, _ = zmierz(zad["sasiad"])
-        wynik["sasiad"] = po(fs, tws, zad["sasiad"].get("grade"))
-else:
-    fr, tw, _ = zmierz(zad["wzor"])
-    wynik["wzor"] = wzor = po(fr, tw, zad["wzor"].get("grade"))
-    wynik["ujecia"] = []
-    for u in zad["ujecia"]:
-        fu, tu, _ = zmierz(u)
-        wynik["ujecia"].append({"id": u["id"], **k.dopasuj(wzor, fu, tu, k.ed.kolor_norm(u.get("grade")), zad["sila"])})
-Path(sys.argv[3]).write_text(json.dumps(wynik, ensure_ascii=False), encoding="utf-8")
-"#;
 
 #[derive(Default)]
 struct KlatkiCache {
@@ -122,7 +92,6 @@ type CacheWartosci = Arc<Mutex<HashMap<KluczPliku, Value>>>;
 type CacheTlo = Arc<Mutex<HashMap<KluczTlo, Option<f64>>>>;
 type CacheRoli = Arc<Mutex<HashMap<KluczRoli, Value>>>;
 type CachePomiarow = Arc<Mutex<HashMap<String, Value>>>;
-type CacheNumpy = Arc<Mutex<HashMap<String, bool>>>;
 type CacheZrodel = Arc<Mutex<VecDeque<(String, (PathBuf, i64, i64))>>>;
 type CacheKanbana = Arc<Mutex<HashMap<String, (Vec<i128>, Option<Option<String>>)>>>;
 
@@ -138,7 +107,6 @@ struct Stan {
     rola_cache: CacheRoli,
     kolor_klatki: Arc<Mutex<KlatkiCache>>,
     kolor_pomiary: CachePomiarow,
-    kolor_numpy: CacheNumpy,
     kolor_zrodla: CacheZrodel,
     lekkie: Arc<Semaphore>,
     ciezkie: Arc<Semaphore>,
@@ -165,7 +133,6 @@ pub(crate) fn router(home: PathBuf) -> Router {
         rola_cache: Arc::new(Mutex::new(HashMap::new())),
         kolor_klatki: Arc::new(Mutex::new(KlatkiCache::default())),
         kolor_pomiary: Arc::new(Mutex::new(HashMap::new())),
-        kolor_numpy: Arc::new(Mutex::new(HashMap::new())),
         kolor_zrodla: Arc::new(Mutex::new(VecDeque::new())),
         lekkie: Arc::new(Semaphore::new(1)),
         ciezkie: Arc::new(Semaphore::new(1)),
@@ -694,90 +661,26 @@ async fn edit_wyodrebnij(State(stan): State<Stan>, request: Request) -> Response
 
 // ------------------------------------------------------------------------------------------- kolor: wspólne
 
-async fn kolor_narzedzia(stan: &Stan) -> Result<(OsString, PathBuf), String> {
-    let Some(skrypt) = proces::wideo_skrypt(&stan.home, &stan.plugin_dir, "kolor.py") else {
-        return Err("brak kolor.py (profil Wideografa nie jest zainstalowany)".to_owned());
-    };
-    let (py_os, py_key) = proces::python_narzedzi();
-    {
-        let g = zablokuj(&stan.kolor_numpy);
-        if let Some(&ok) = g.get(&py_key) {
-            return if ok {
-                Ok((py_os, skrypt))
-            } else {
-                Err("Python narzędzi bez numpy".to_owned())
-            };
-        }
-    }
-    let wynik = proces::uruchom(
-        vec![py_os.clone(), "-c".into(), "import numpy".into()],
-        60.0,
-    )
-    .await;
-    let ok = matches!(&wynik, Ok(w) if w.kod == 0);
-    {
-        let mut g = zablokuj(&stan.kolor_numpy);
-        g.insert(py_key, ok);
-    }
-    if ok {
-        Ok((py_os, skrypt))
-    } else {
-        Err("Python narzędzi bez numpy".to_owned())
-    }
-}
-
-async fn kolor_zadanie(stan: &Stan, zad: &Value, timeout: f64) -> Result<Value, Response> {
-    let (py_os, skrypt) = match kolor_narzedzia(stan).await {
-        Ok(x) => x,
-        Err(reason) => return Err(detail(503, &format!("Pomiar koloru niedostępny: {reason}"))),
-    };
+async fn kolor_zadanie(stan: &Stan, zad: &Value) -> Result<Value, Response> {
     let d = zlacz_wiele(&stan.jarvo_dir, &["state", "edytor"]);
     if std::fs::create_dir_all(&d).is_err() {
         return Err(blad_wewnetrzny());
     }
-    let wej = zlacz(&d, &format!("kolor-{}.json", hex_losowy(12)));
-    let wyj = zlacz(&d, &format!("kolor-{}.wynik.json", hex_losowy(12)));
-    let tekst = dumps(zad, false, false, None);
-    if std::fs::write(&wej, tekst.as_bytes()).is_err() {
-        let _ = std::fs::remove_file(&wej);
-        let _ = std::fs::remove_file(&wyj);
-        return Err(blad_wewnetrzny());
-    }
-    let args: Vec<OsString> = vec![
-        py_os,
-        "-c".into(),
-        KOLOR_ZADANIE.into(),
-        py::str_sciezki(&rodzic_pathlib(&skrypt)).into(),
-        py::str_sciezki(&wej).into(),
-        py::str_sciezki(&wyj).into(),
-    ];
-    let proces_wynik = match stan.ciezkie.clone().acquire_owned().await {
-        Ok(_perm) => Some(proces::uruchom(args, timeout).await),
-        Err(_) => None,
+    let st = stan.clone();
+    let zad_val = zad.clone();
+    let _perm = match stan.ciezkie.clone().acquire_owned().await {
+        Ok(p) => p,
+        Err(_) => return Err(blad_wewnetrzny()),
     };
-    let wynik = match proces_wynik {
-        Some(Ok(w)) => {
-            if w.kod != 0 || !wyj.is_file() {
-                let err = proces::stderr_tekst(&w.err);
-                let msg = py::ostatnia_linia(&err, "kolor.py: błąd", 300);
-                Err(detail(502, &msg))
-            } else {
-                match std::fs::read_to_string(&wyj) {
-                    Ok(t) => match py::parsuj_json_tekst(&t) {
-                        Some(v) => Ok(v),
-                        None => Err(blad_wewnetrzny()),
-                    },
-                    Err(_) => Err(blad_wewnetrzny()),
-                }
-            }
+    let wynik = match tokio::task::spawn_blocking(move || pomiar::wykonaj_zadanie(&st, &zad_val)).await {
+        Ok(Ok(v)) => v,
+        Ok(Err(msg)) => {
+            let msg = py::ostatnia_linia(&msg, "kolor.py: błąd", 300);
+            return Err(detail(502, &msg));
         }
-        Some(Err(proces::BladProcesu::Timeout)) => Err(detail(504, "Kolor: Przekroczony czas")),
-        Some(Err(proces::BladProcesu::Io(_))) => Err(blad_wewnetrzny()),
-        None => Err(blad_wewnetrzny()),
+        Err(_) => return Err(blad_wewnetrzny()),
     };
-    let _ = std::fs::remove_file(&wej);
-    let _ = std::fs::remove_file(&wyj);
-    wynik
+    Ok(wynik)
 }
 
 async fn kolor_klip(
@@ -1168,15 +1071,10 @@ async fn edit_kolor_looki(State(stan): State<Stan>) -> Response {
         Ok(Ok(v)) => v,
         _ => return blad_wewnetrzny(),
     };
-    let narz = kolor_narzedzia(&stan).await;
-    let (pomiar, powod) = match narz {
-        Ok(_) => (true, Value::Null),
-        Err(reason) => (false, Value::String(reason)),
-    };
     let mut m = Map::new();
     m.insert("looki".to_owned(), Value::Array(looki));
-    m.insert("pomiar".to_owned(), Value::Bool(pomiar));
-    m.insert("powod".to_owned(), powod);
+    m.insert("pomiar".to_owned(), Value::Bool(true));
+    m.insert("powod".to_owned(), Value::Null);
     crate::odpowiedz_json(200, &Value::Object(m))
 }
 
@@ -1303,7 +1201,7 @@ async fn edit_kolor_pomiar(State(stan): State<Stan>, request: Request) -> Respon
             g.clear();
         }
     }
-    let wynik = match kolor_zadanie(&stan, &zad_val, 300.0).await {
+    let wynik = match kolor_zadanie(&stan, &zad_val).await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -1323,162 +1221,39 @@ async fn edit_kolor_auto(State(stan): State<Stan>, request: Request) -> Response
         Ok(v) => v,
         Err(r) => return r,
     };
-    let narz = proces::tools();
-    let Some(ffmpeg) = narz.ffmpeg else {
+    if proces::tools().ffmpeg.is_none() {
         return detail(503, "Brak ffmpeg");
-    };
-    let narzedzia = kolor_narzedzia(&stan).await;
+    }
     let klip_obj = klip.as_object().cloned().unwrap_or_default();
-    let od = klip_obj.get("od").and_then(Value::as_f64).unwrap_or(0.0);
-    let do_ = klip_obj.get("do").and_then(Value::as_f64).unwrap_or(0.0);
-    let src_str = klip_obj
-        .get("src")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
-    let grade_obj = klip_obj.get("grade").and_then(Value::as_object).cloned();
+    let grade_obj = klip_obj.get("grade").and_then(Value::as_object);
     let kolor_auto_pola = ["ekspozycja", "balans", "srodek", "swiatla", "cienie", "gestosc"];
-    let suwaki = ["brightness", "contrast", "saturation", "temperature"];
-    match narzedzia {
-        Err(reason) => {
-            let src = system::pathlib(OsStr::new(&src_str));
-            let info = match probe_async(&stan, src.clone()).await {
-                Ok(v) => v,
-                Err(r) => return r,
-            };
-            let sdr = match info.get("sdr") {
-                Some(Value::String(s)) if !s.is_empty() => s.clone(),
-                _ => String::new(),
-            };
-            let args = tor::kolor_pomiar_cmd(&src, od, do_, ffmpeg.as_os_str(), &sdr);
-            let wynik_proc = proces::uruchom(args, 180.0).await;
-            let log = match wynik_proc {
-                Ok(w) if w.kod == 0 => proces::stderr_tekst(&w.err),
-                Ok(_) => return detail(500, "Nie udało się zmierzyć klatek klipu"),
-                Err(_) => return blad_wewnetrzny(),
-            };
-            let wynik = match tor::kolor_z_pomiaru(&log) {
-                Ok(Some(v)) => v,
-                Ok(None) => return detail(500, "Nie udało się zmierzyć klatek klipu"),
-                Err(_) => return blad_wewnetrzny(),
-            };
-            let mut baza = Map::new();
-            if let Some(g) = &grade_obj {
-                for (k, v) in g {
-                    if !suwaki.contains(&k.as_str()) || k.as_str() == "temperature" {
-                        baza.insert(k.clone(), v.clone());
-                    }
-                }
+    let mut baza = Map::new();
+    if let Some(g) = grade_obj {
+        for (k, v) in g {
+            if !kolor_auto_pola.contains(&k.as_str()) {
+                baza.insert(k.clone(), v.clone());
             }
-            if let Some(Value::Object(kol)) = wynik.get("color") {
-                for (k, v) in kol {
-                    baza.insert(k.clone(), v.clone());
-                }
-            }
-            let color = match tor::kolor_norm(&Value::Object(baza)) {
-                Some(m) => Value::Object(m),
-                None => Value::Null,
-            };
-            let mut out = Map::new();
-            out.insert("color".to_owned(), color);
-            out.insert(
-                "pomiar".to_owned(),
-                wynik.get("pomiar").cloned().unwrap_or(Value::Null),
-            );
-            out.insert("droga".to_owned(), Value::String("signalstats".to_owned()));
-            out.insert("powod".to_owned(), Value::String(reason));
-            return crate::odpowiedz_json(200, &Value::Object(out));
-        }
-        Ok((py_os, skrypt)) => {
-            let mut baza = Map::new();
-            if let Some(g) = &grade_obj {
-                for (k, v) in g {
-                    if !kolor_auto_pola.contains(&k.as_str()) {
-                        baza.insert(k.clone(), v.clone());
-                    }
-                }
-            }
-            let nazwa_wyj = format!("kolor-auto-{}.json", hex_losowy(12));
-            let wyj = zlacz_wiele(
-                &stan.jarvo_dir,
-                &["state", "edytor", nazwa_wyj.as_str()],
-            );
-            if let Some(rodzic) = wyj.parent()
-                && std::fs::create_dir_all(rodzic).is_err()
-            {
-                return blad_wewnetrzny();
-            }
-            let grade_tekst = dumps(&Value::Object(baza), false, false, None);
-            let args: Vec<OsString> = vec![
-                py_os,
-                py::str_sciezki(&skrypt).into(),
-                "auto".into(),
-                src_str.into(),
-                "--od".into(),
-                format!("{od:.3}").into(),
-                "--do".into(),
-                format!("{do_:.3}").into(),
-                "--grade".into(),
-                grade_tekst.into(),
-                "-o".into(),
-                py::str_sciezki(&wyj).into(),
-            ];
-            let proces_wynik = match stan.ciezkie.clone().acquire_owned().await {
-                Ok(_perm) => Some(proces::uruchom(args, 300.0).await),
-                Err(_) => None,
-            };
-            let wynik = match proces_wynik {
-                Some(Ok(w)) => {
-                    if w.kod != 0 || !wyj.is_file() {
-                        let err = proces::stderr_tekst(&w.err);
-                        let msg = py::ostatnia_linia(&err, "kolor.py auto: błąd", 300);
-                        Err(detail(502, &msg))
-                    } else {
-                        match std::fs::read_to_string(&wyj) {
-                            Ok(t) => match py::parsuj_json_tekst(&t) {
-                                Some(v) => Ok(v),
-                                None => Err(blad_wewnetrzny()),
-                            },
-                            Err(_) => Err(blad_wewnetrzny()),
-                        }
-                    }
-                }
-                Some(Err(proces::BladProcesu::Timeout)) => Err(detail(504, "Auto: Przekroczony czas")),
-                Some(Err(proces::BladProcesu::Io(_))) => Err(blad_wewnetrzny()),
-                None => Err(blad_wewnetrzny()),
-            };
-            let _ = std::fs::remove_file(&wyj);
-            let wynik = match wynik {
-                Ok(v) => v,
-                Err(r) => return r,
-            };
-            let Some(wmap) = wynik.as_object() else {
-                return blad_wewnetrzny();
-            };
-            let grade_w = wmap.get("grade").cloned().unwrap_or(Value::Null);
-            let color = match tor::kolor_norm(&grade_w) {
-                Some(m) => Value::Object(m),
-                None => Value::Null,
-            };
-            let mut out = Map::new();
-            out.insert("color".to_owned(), color);
-            out.insert("przed".to_owned(), wmap.get("przed").cloned().unwrap_or(Value::Null));
-            out.insert("po".to_owned(), wmap.get("po").cloned().unwrap_or(Value::Null));
-            out.insert(
-                "kroki".to_owned(),
-                match wmap.get("kroki") {
-                    Some(v) if jarvo_rdzen::fundament::json::prawdziwa(v) => v.clone(),
-                    _ => Value::Array(Vec::new()),
-                },
-            );
-            out.insert(
-                "skora_uwaga".to_owned(),
-                wmap.get("skora_uwaga").cloned().unwrap_or(Value::Null),
-            );
-            out.insert("droga".to_owned(), Value::String("kolor.py".to_owned()));
-            crate::odpowiedz_json(200, &Value::Object(out))
         }
     }
+    let d = zlacz_wiele(&stan.jarvo_dir, &["state", "edytor"]);
+    if std::fs::create_dir_all(&d).is_err() {
+        return blad_wewnetrzny();
+    }
+    let st = stan.clone();
+    let klip_val = klip.clone();
+    let _perm = match stan.ciezkie.clone().acquire_owned().await {
+        Ok(p) => p,
+        Err(_) => return blad_wewnetrzny(),
+    };
+    let wynik = match tokio::task::spawn_blocking(move || pomiar::auto_klip(&st, &klip_val, &baza)).await {
+        Ok(Ok(v)) => v,
+        Ok(Err(msg)) => {
+            let msg = py::ostatnia_linia(&msg, "kolor.py auto: błąd", 300);
+            return detail(502, &msg);
+        }
+        Err(_) => return blad_wewnetrzny(),
+    };
+    crate::odpowiedz_json(200, &wynik)
 }
 
 async fn edit_kolor_dopasuj(State(stan): State<Stan>, request: Request) -> Response {
@@ -1528,14 +1303,13 @@ async fn edit_kolor_dopasuj(State(stan): State<Stan>, request: Request) -> Respo
             lista.push(Value::Object(wpis));
         }
     }
-    let timeout = 120.0 + 60.0 * lista.len() as f64;
     let mut zad = Map::new();
     zad.insert("rodzaj".to_owned(), Value::String("dopasuj".to_owned()));
     zad.insert("wzor".to_owned(), wzor);
     zad.insert("sila".to_owned(), sila);
     zad.insert("ujecia".to_owned(), Value::Array(lista));
     let zad_val = Value::Object(zad);
-    let wynik = match kolor_zadanie(&stan, &zad_val, timeout).await {
+    let wynik = match kolor_zadanie(&stan, &zad_val).await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -1627,48 +1401,35 @@ async fn edit_kolor_naucz(State(stan): State<Stan>, request: Request) -> Respons
     if nazwa.is_empty() {
         return detail(400, "Podaj nazwę looku (litery i cyfry)");
     }
-    let (py_os, skrypt) = match kolor_narzedzia(&stan).await {
-        Ok(x) => x,
-        Err(reason) => return detail(503, &format!("Nauka looku niedostępna: {reason}")),
-    };
     let kat = tor::kolor_looki_wlasne(&stan.jarvo_dir);
     if std::fs::create_dir_all(&kat).is_err() {
         return blad_wewnetrzny();
     }
-    let od = klip.get("od").and_then(Value::as_f64).unwrap_or(0.0);
-    let do_ = klip.get("do").and_then(Value::as_f64).unwrap_or(0.0);
-    let args: Vec<OsString> = vec![
-        py_os,
-        py::str_sciezki(&skrypt).into(),
-        "naucz".into(),
-        src_str.into(),
-        "--nazwa".into(),
-        nazwa.clone().into(),
-        "--od".into(),
-        format!("{od:.3}").into(),
-        "--do".into(),
-        format!("{do_:.3}").into(),
-        "-o".into(),
-        py::str_sciezki(&kat).into(),
-    ];
-    let proces_wynik = match stan.ciezkie.clone().acquire_owned().await {
-        Ok(_perm) => Some(proces::uruchom(args, 300.0).await),
-        Err(_) => None,
+    let st = stan.clone();
+    let klip_val = klip.clone();
+    let kat_val = kat.clone();
+    let nazwa_val = nazwa.clone();
+    let _perm = match stan.ciezkie.clone().acquire_owned().await {
+        Ok(p) => p,
+        Err(_) => return blad_wewnetrzny(),
     };
-    let wynik = match proces_wynik {
-        Some(Ok(w)) => {
-            let cel = zlacz(&kat, &format!("{nazwa}.json"));
-            if w.kod != 0 || !cel.is_file() {
-                let err = proces::stderr_tekst(&w.err);
-                let msg = py::ostatnia_linia(&err, "kolor.py naucz: błąd", 300);
-                Err(detail(502, &msg))
-            } else {
+    let wynik = match tokio::task::spawn_blocking(move || {
+        pomiar::naucz_klip(&st, &klip_val, &kat_val, &nazwa_val)
+    })
+    .await
+    {
+        Ok(Ok(())) => {
+            if zlacz(&kat, &format!("{nazwa}.json")).is_file() {
                 Ok(())
+            } else {
+                Err(detail(502, "kolor.py naucz: błąd"))
             }
         }
-        Some(Err(proces::BladProcesu::Timeout)) => Err(detail(504, "Nauka looku: Przekroczony czas")),
-        Some(Err(proces::BladProcesu::Io(_))) => Err(blad_wewnetrzny()),
-        None => Err(blad_wewnetrzny()),
+        Ok(Err(msg)) => Err(detail(
+            502,
+            &py::ostatnia_linia(&msg, "kolor.py naucz: błąd", 300),
+        )),
+        Err(_) => Err(blad_wewnetrzny()),
     };
     if let Err(r) = wynik {
         return r;

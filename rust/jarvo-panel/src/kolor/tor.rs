@@ -1,18 +1,16 @@
-//! Tor koloru edytora (`edytor.py` i `plugin_api.py`): `kolor_norm`, tablica 3D LUT, łańcuchy filtrów, scopes,
-//! pomiar signalstats i przybliżenie dla podglądu.
+//! Tor koloru edytora (`edytor.py` i `plugin_api.py`): `kolor_norm`, tablica 3D LUT, łańcuchy filtrów, scopes
+//! i przybliżenie dla podglądu.
 
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 
 use jarvo_rdzen::fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona};
 use jarvo_rdzen::fundament::sciezka::{rodzic_pathlib, zlacz, zlacz_wiele};
 use jarvo_rdzen::fundament::skrot::hex;
 use jarvo_rdzen::przenosne;
 use jarvo_rdzen::system;
-use regex::Regex;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -72,10 +70,6 @@ const WINIETA_MASKA: i64 = 128;
 const POSWIATA_SKALA: f64 = 4.0;
 const SDR_KONIEC: &str = "format=yuv420p";
 const TONEMAP: &str = "mobius:param=0.5:desat=0";
-
-static STATYSTYKI_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"lavfi\.signalstats\.(YAVG|YLOW|YHIGH|SATAVG)=([\d.]+)").expect("wzorzec signalstats")
-});
 
 fn styl_krzywa_lift(nazwa: &str) -> Option<(f64, f64)> {
     match nazwa {
@@ -1103,7 +1097,7 @@ fn kolor_punkt(k: Option<&Map<String, Value>>, plugin_dir: &Path) -> Result<Opti
     }))
 }
 
-fn kolor_lut(raw: &Value, n: usize, plugin_dir: &Path) -> Result<Option<Vec<(f64, f64, f64)>>, ()> {
+pub(super) fn kolor_lut(raw: &Value, n: usize, plugin_dir: &Path) -> Result<Option<Vec<(f64, f64, f64)>>, ()> {
     let k = kolor_norm(raw);
     let Some(punkt) = kolor_punkt(k.as_ref(), plugin_dir)? else {
         return Ok(None);
@@ -1172,7 +1166,7 @@ fn kolor_klucz(raw: &Value, plugin_dir: &Path) -> Result<Option<String>, ()> {
     Ok(Some(h[..20].to_owned()))
 }
 
-fn kolor_cube_tekst(lut: &[(f64, f64, f64)], n: usize, tytul: &str) -> String {
+pub(super) fn kolor_cube_tekst(lut: &[(f64, f64, f64)], n: usize, tytul: &str) -> String {
     let mut out = format!("TITLE \"{tytul}\"\nLUT_3D_SIZE {n}\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n");
     for (r, g, b) in lut {
         let _ = writeln!(out, "{r:.6} {g:.6} {b:.6}");
@@ -1347,132 +1341,6 @@ pub(super) fn kolor_scopes_vf(raw: &Value, sdr: &str, plugin_dir: &Path) -> Resu
     Ok(format!(
         "scale=-2:360:flags=area{g},format=gbrp,split=4[o][a][b][c];[o]scale=640:360:force_original_aspect_ratio=decrease,pad=640:360:(ow-iw)/2:(oh-ih)/2[o2];[a]format=yuv444p,waveform=components=1:graticule=green:flags=numbers+dots:intensity=0.2,scale=640:360[w];[b]waveform=display=parade:components=7:graticule=green:flags=numbers:intensity=0.2:bgopacity=0,scale=640:360[p];[c]format=yuv444p,vectorscope=mode=color3:graticule=color:flags=name,scale=360:360,pad=640:360:140:0[v];[o2][w][p][v]xstack=inputs=4:layout=0_0|w0_0|0_h0|w0_h0"
     ))
-}
-
-pub(super) fn kolor_pomiar_cmd(
-    src: &Path,
-    a: f64,
-    b: f64,
-    ffmpeg: &OsStr,
-    sdr: &str,
-) -> Vec<std::ffi::OsString> {
-    if crate::media::media_kind(src) == Some("image") {
-        return vec![
-            ffmpeg.to_owned(),
-            "-nostdin".into(),
-            "-hide_banner".into(),
-            "-nostats".into(),
-            "-loglevel".into(),
-            "info".into(),
-            "-i".into(),
-            str_sciezki(src).into(),
-            "-vf".into(),
-            "scale=320:-2,signalstats,metadata=print".into(),
-            "-frames:v".into(),
-            "1".into(),
-            "-f".into(),
-            "null".into(),
-            "-".into(),
-        ];
-    }
-    let d = max_f64(0.1, b - a);
-    let fps = min_f64(4.0, max_f64(0.5, 12.0 / d));
-    let sdr_czesc = if sdr.is_empty() {
-        String::new()
-    } else {
-        format!("{sdr},")
-    };
-    let vf = format!("fps={fps:.3},scale=320:-2,{sdr_czesc}signalstats,metadata=print");
-    vec![
-        ffmpeg.to_owned(),
-        "-nostdin".into(),
-        "-hide_banner".into(),
-        "-nostats".into(),
-        "-loglevel".into(),
-        "info".into(),
-        "-ss".into(),
-        py_f(a).into(),
-        "-t".into(),
-        py_f(d).into(),
-        "-i".into(),
-        str_sciezki(src).into(),
-        "-vf".into(),
-        vf.into(),
-        "-an".into(),
-        "-f".into(),
-        "null".into(),
-        "-".into(),
-    ]
-}
-
-pub(super) fn kolor_z_pomiaru(log: &str) -> Result<Option<Map<String, Value>>, ()> {
-    let mut yavg = Vec::new();
-    let mut ylow = Vec::new();
-    let mut yhigh = Vec::new();
-    let mut satavg = Vec::new();
-    for m in STATYSTYKI_RE.captures_iter(log) {
-        let klucz = m.get(1).map(|x| x.as_str()).unwrap_or("");
-        let wartosc = m.get(2).map(|x| x.as_str()).unwrap_or("");
-        let x = parsuj::<f64>(wartosc).ok_or(())?;
-        match klucz {
-            "YAVG" => yavg.push(x),
-            "YLOW" => ylow.push(x),
-            "YHIGH" => yhigh.push(x),
-            "SATAVG" => satavg.push(x),
-            _ => {}
-        }
-    }
-    if yavg.is_empty() || ylow.is_empty() || yhigh.is_empty() || satavg.is_empty() {
-        return Ok(None);
-    }
-    let srednia = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
-    let yavg = srednia(&yavg);
-    let ylow = srednia(&ylow);
-    let yhigh = srednia(&yhigh);
-    let sat = srednia(&satavg);
-    let y = (yavg - 16.0) / 219.0;
-    let zakres = (yhigh - ylow) / 219.0;
-    let jas = if y < 0.40 {
-        let r = round_int((0.45 - y) / 0.2 * 100.0).map_err(|_| ())?;
-        if r < 30 { r } else { 30 }
-    } else if y > 0.62 {
-        let r = round_int((0.58 - y) / 0.2 * 100.0).map_err(|_| ())?;
-        if r > -15 { r } else { -15 }
-    } else {
-        0
-    };
-    let kon = if zakres < 0.55 {
-        let r = round_int((0.62 / max_f64(zakres, 0.2) - 1.0) / 0.35 * 100.0).map_err(|_| ())?;
-        if r < 30 { r } else { 30 }
-    } else {
-        0
-    };
-    let nas = if sat < 14.0 {
-        15
-    } else if sat > 55.0 {
-        -10
-    } else {
-        0
-    };
-    let mut kol = Map::new();
-    kol.insert("brightness".to_owned(), Value::from(jas));
-    kol.insert("contrast".to_owned(), Value::from(kon));
-    kol.insert("saturation".to_owned(), Value::from(nas));
-    let color = match kolor_norm(&Value::Object(kol)) {
-        Some(m) => Value::Object(m),
-        None => Value::Null,
-    };
-    let liczba_json = |x: f64| -> Value {
-        serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
-    };
-    let mut pomiar = Map::new();
-    pomiar.insert("jasnosc".to_owned(), liczba_json(round_f64(y, 3)));
-    pomiar.insert("rozpietosc".to_owned(), liczba_json(round_f64(zakres, 3)));
-    pomiar.insert("nasycenie".to_owned(), liczba_json(round_f64(sat, 1)));
-    let mut out = Map::new();
-    out.insert("color".to_owned(), color);
-    out.insert("pomiar".to_owned(), Value::Object(pomiar));
-    Ok(Some(out))
 }
 
 pub(super) fn kolor_przyblizenie(raw: &Value, plugin_dir: &Path) -> Result<Option<Value>, ()> {
