@@ -17,7 +17,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
+#[cfg(unix)]
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -598,6 +600,7 @@ mod win {
     pub type Handle = *mut c_void;
 
     #[repr(C)]
+    #[derive(Clone, Copy)]
     pub struct FileTime {
         pub low: u32,
         pub high: u32,
@@ -662,9 +665,6 @@ mod win {
 
     #[link(name = "advapi32")]
     unsafe extern "system" {
-        pub fn CredReadW(target: *const u16, typ: u32, flags: u32, cred: *mut *mut c_void) -> i32;
-        pub fn CredDeleteW(target: *const u16, typ: u32, flags: u32) -> i32;
-        pub fn CredFree(buffer: *mut c_void);
         pub fn RegOpenKeyExW(key: Handle, subkey: *const u16, options: u32, sam: u32, result: *mut Handle) -> i32;
         pub fn RegEnumValueW(
             key: Handle,
@@ -841,12 +841,12 @@ fn procesy_linux() -> Vec<Proces> {
             continue;
         }
         let katalog = PathBuf::from("/proc").join(Path::new(&nazwa_os));
-        let Ok(meta) = fs::metadata(&katalog) else {
-            continue;
-        };
         #[cfg(unix)]
         {
             use std::os::unix::fs::MetadataExt;
+            let Ok(meta) = fs::metadata(&katalog) else {
+                continue;
+            };
             if meta.uid() != uid {
                 continue;
             }
@@ -947,7 +947,7 @@ fn procesy_ps(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Vec<Proc
         Err(BladOd::Przerwanie) => return Err(BladOd::Przerwanie),
         Err(e) => return Err(e),
     };
-    let uid = {
+    let uid: Option<u32> = {
         #[cfg(unix)]
         {
             // SAFETY: getuid nie przyjmuje argumentów.
@@ -1450,10 +1450,7 @@ fn chmod_do_usuniecia(sciezka: &Path, katalog: bool) -> io::Result<()> {
     #[cfg(windows)]
     {
         let _ = katalog;
-        let meta = fs::metadata(sciezka)?;
-        let mut prawa = meta.permissions();
-        prawa.set_readonly(false);
-        fs::set_permissions(sciezka, prawa)
+        system::windows::ustaw_zapisywalne(sciezka)
     }
     #[cfg(not(any(unix, windows)))]
     {
@@ -1635,20 +1632,21 @@ pub fn czy_tak(odp: Option<&str>) -> bool {
 
 #[cfg(windows)]
 pub fn cred_windows(usun: bool) -> bool {
+    use windows_sys::Win32::Security::Credentials::{CRED_TYPE_GENERIC, CredDeleteW, CredFree, CredReadW};
     let cel = win::szeroki(MAGAZYN_KLUCZA);
     if usun {
         // SAFETY: napis zakończony zerem.
-        return unsafe { win::CredDeleteW(cel.as_ptr(), 1, 0) } != 0;
+        return unsafe { CredDeleteW(cel.as_ptr(), CRED_TYPE_GENERIC, 0) } != 0;
     }
-    let mut wsk: *mut std::ffi::c_void = std::ptr::null_mut();
+    let mut wsk = std::ptr::null_mut();
     // SAFETY: napis zakończony zerem, wskaźnik na lokalną zmienną.
-    let ok = unsafe { win::CredReadW(cel.as_ptr(), 1, 0, &mut wsk) };
+    let ok = unsafe { CredReadW(cel.as_ptr(), CRED_TYPE_GENERIC, 0, &mut wsk) };
     if ok == 0 {
         return false;
     }
     // SAFETY: wskaźnik zwrócony przez CredReadW zwalniamy raz.
     unsafe {
-        win::CredFree(wsk);
+        CredFree(wsk.cast());
     }
     true
 }
@@ -1964,9 +1962,17 @@ fn wpis_aplikacji_windows(nazwa: &str) -> Option<Map<String, Value>> {
         }
         let nazwa_w = napis_z_utf16(&nazwa_buf[..dlugosc_nazwy as usize]);
         let dane = &dane_buf[..dlugosc_danych as usize];
+        let utf16 = || {
+            dane.as_chunks::<2>()
+                .0
+                .iter()
+                .copied()
+                .map(u16::from_le_bytes)
+                .collect::<Vec<_>>()
+        };
         let wartosc = match typ {
             1 | 2 => {
-                let mut slowa: Vec<u16> = dane.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                let mut slowa = utf16();
                 if slowa.last() == Some(&0) {
                     slowa.pop();
                 }
@@ -1976,7 +1982,7 @@ fn wpis_aplikacji_windows(nazwa: &str) -> Option<Map<String, Value>> {
             4 if dane.len() >= 4 => u32::from_le_bytes([dane[0], dane[1], dane[2], dane[3]]).to_string(),
             5 if dane.len() >= 4 => u32::from_be_bytes([dane[0], dane[1], dane[2], dane[3]]).to_string(),
             7 => {
-                let slowa: Vec<u16> = dane.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+                let slowa = utf16();
                 let mut czesci: Vec<String> = Vec::new();
                 let mut start = 0usize;
                 for (i, &z) in slowa.iter().enumerate() {
@@ -3545,8 +3551,6 @@ pub fn polecenie_z(
 #[cfg(test)]
 mod testy {
     use std::collections::VecDeque;
-    use std::ffi::OsString;
-    use std::process::Command;
 
     use serde_json::json;
 
@@ -4359,6 +4363,7 @@ mod testy {
         let root = k.sciezka().join("j");
         let xdg = k.sciezka().join("xdg");
         let env = json!({
+            "LOCALAPPDATA": xdg,
             "XDG_DATA_HOME": xdg.to_string_lossy(),
             "XDG_STATE_HOME": k.sciezka().join("xdg-state").to_string_lossy(),
             "XDG_CACHE_HOME": k.sciezka().join("xdg-cache").to_string_lossy(),
@@ -4389,10 +4394,16 @@ mod testy {
             ..FakeSasiedzi::default()
         };
         assert_eq!(inna_instalacja_z(&u, &env, &s_domyslny).unwrap(), None);
-        assert_eq!(stara_instalacja_z(&u, None, &dom, &s).unwrap(), None);
-        fs::create_dir_all(dom.join("jarvo-local")).unwrap();
-        let stara = stara_instalacja_z(&u, None, &dom, &s).unwrap().unwrap();
-        assert!(stara.contains("Dockerem"));
+        assert_eq!(stara_instalacja_z(&u, Some(&env), &dom, &s).unwrap(), None);
+        let stary_katalog = if WINDOWS {
+            xdg.join("Jarvo").join("wsl")
+        } else {
+            dom.join("jarvo-local")
+        };
+        fs::create_dir_all(&stary_katalog).unwrap();
+        let stara = stara_instalacja_z(&u, Some(&env), &dom, &s).unwrap().unwrap();
+        assert!(stara.contains(if WINDOWS { "WSL" } else { "Dockerem" }));
+        assert!(stara.contains(&tekst_sciezki(&stary_katalog)));
     }
 
     #[cfg(not(windows))]
@@ -4675,8 +4686,11 @@ mod testy {
         let k = Katalog::nowy();
         let root = k.sciezka().join(Path::new(OsStr::from_bytes(b"jarvo-\xff")));
         let program = root.join("program").join("python");
-        fs::create_dir_all(program.parent().unwrap()).unwrap();
-        fs::write(&program, "").unwrap();
+        // APFS nie przyjmuje nazwy z surowym bajtem 0xff. Porównanie ścieżek działa też przed zapisem.
+        match fs::create_dir_all(program.parent().unwrap()) {
+            Ok(()) => fs::write(&program, "").unwrap(),
+            Err(e) => assert_eq!(e.raw_os_error(), Some(libc::EILSEQ)),
+        }
         let tekst_root = tekst_sciezki(&root);
         let tekst_program = tekst_sciezki(&program);
         assert!(w_katalogu(&tekst_program, &root));

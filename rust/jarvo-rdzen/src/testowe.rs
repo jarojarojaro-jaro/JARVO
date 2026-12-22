@@ -14,7 +14,8 @@ impl Katalog {
         let numer = LICZNIK.fetch_add(1, Ordering::Relaxed);
         let sciezka = std::env::temp_dir().join(format!("jarvo-rdzen-test-{}-{numer}", std::process::id()));
         std::fs::create_dir_all(&sciezka).expect("katalog testu");
-        Katalog(sciezka)
+        // Jak Path.resolve() w instalatorze: /var na macOS i krótkie nazwy 8.3 na Windows.
+        Katalog(crate::system::realpath(sciezka.as_os_str()).expect("pełna ścieżka katalogu testu"))
     }
 
     pub fn sciezka(&self) -> &Path {

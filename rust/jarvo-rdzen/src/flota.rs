@@ -1341,7 +1341,7 @@ pub fn potwierdz_restart_panelu(u: &Uklad, odcisk: &str) -> Result<bool, Blad> {
 #[cfg(test)]
 mod testy {
     use std::fs;
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
 
     use serde_json::json;
 
@@ -1401,11 +1401,13 @@ mod testy {
         }
     }
 
+    #[cfg(unix)]
     struct FlotyTest {
         app_domyslny: PathBuf,
         lekki: Value,
     }
 
+    #[cfg(unix)]
     impl ZaleznosciFloty<Blad> for FlotyTest {
         fn katalog_kodu(&mut self, u: &Uklad) -> Result<PathBuf, Blad> {
             katalog_kodu(u, &self.app_domyslny)
@@ -1544,8 +1546,8 @@ mod testy {
             ("HERMES_HOME", "zly"),
             ("PATH", "/bin"),
         ]);
-        let python = Path::new("/usr/bin/python3");
-        let wynik = _env(&u, &env, python);
+        let python = u.program.join(if WINDOWS { "python.exe" } else { "python3" });
+        let wynik = _env(&u, &env, &python);
         let mapa: HashMap<String, String> = wynik.iter().cloned().collect();
         assert_eq!(mapa.get("Inne").map(String::as_str), Some("zostaje"));
         assert_eq!(mapa.get("PATH").map(String::as_str), Some("/bin"));
@@ -1558,7 +1560,7 @@ mod testy {
         );
         assert_eq!(
             mapa.get("JARVO_HERMES_PYTHON").map(String::as_str),
-            Some(tekst(python).as_str())
+            Some(tekst(&python).as_str())
         );
         assert_eq!(
             mapa.get("HERMES_INSTALL_STATE_DIR").map(String::as_str),
@@ -2377,7 +2379,7 @@ mod testy {
         assert!(logi.iter().any(|x| x == "Instalacja floty (pierwsza)"));
         assert!(logi.iter().any(|x| x == "  ▶ Katalogi floty"));
         let ust_plik = u.stan.join(USTAWIENIA_PROFILI);
-        let ust: Value = serde_json_parse(&fs::read_to_string(&ust_plik).unwrap());
+        let ust: Value = serde_json::from_slice(&fs::read(&ust_plik).unwrap()).unwrap();
         assert_eq!(ust["wersja"], json!(1));
         assert_eq!(ust["wszystkie"], klucze_wszystkich());
         let mut opcje2 = OpcjeFloty {
@@ -2418,10 +2420,6 @@ mod testy {
                 .iter()
                 .any(|x| x.contains("nie zna --bez-zrodla: buduję wszystkie skille"))
         );
-    }
-
-    fn serde_json_parse(tekst: &str) -> Value {
-        serde_json::from_str(tekst).unwrap()
     }
 
     #[cfg(unix)]

@@ -59,7 +59,8 @@ fn json_shlex_i_isabs() {
     );
     assert_eq!(shlex_quote("a b"), "'a b'");
     assert_eq!(shlex_quote("a'b"), "'a'\"'\"'b'");
-    assert!(isabs("/x"));
+    assert_eq!(isabs("/x"), !cfg!(windows));
+    assert_eq!(isabs(r"C:\x"), cfg!(windows));
     assert!(!isabs("x"));
 }
 
@@ -175,9 +176,11 @@ fn istniejacy_wolne_miejsce_dysk_punkt() {
     assert_eq!(istniejacy(&brak).unwrap(), t.p());
     assert!(wolne_miejsce(t.p()).unwrap() > 0);
     assert!(dysk(t.p()).is_ok());
-    let punkt = punkt_dysku(t.p(), false).unwrap();
-    #[cfg(unix)]
-    assert!(punkt.starts_with('/'));
+    let punkt = punkt_dysku(t.p(), cfg!(windows)).unwrap();
+    assert!(Path::new(&punkt).is_absolute());
+    assert!(t.p().starts_with(&punkt));
+    #[cfg(windows)]
+    assert_eq!(Path::new(&punkt).parent(), None);
 }
 
 #[test]
@@ -219,20 +222,37 @@ fn woluminy_core_wolumin_posix_windows_dyski() {
     let w = Wolumin::nowy("/dev/proba", t.p().to_string_lossy().into_owned(), "ext4");
     assert_eq!(wolumin_posix_indeks(t.p(), &[w]), Some(0));
     assert_eq!(wolumin_posix_indeks(t.p(), &[]), None);
-    let skrypt = t.p().join("mount-atrapa");
-    fs::write(&skrypt, "#!/bin/sh\nprintf '/dev/x on / (apfs, local)\\n'\n").unwrap();
+    #[cfg(windows)]
+    let skrypt = {
+        let p = t.p().join("mount-atrapa.cmd");
+        fs::write(&p, "@echo /dev/x on / (apfs, local)\r\n").unwrap();
+        p
+    };
     #[cfg(unix)]
-    {
+    let skrypt = {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&skrypt, fs::Permissions::from_mode(0o755)).unwrap();
-    }
+        let p = t.p().join("mount-atrapa");
+        fs::write(&p, "#!/bin/sh\nprintf '/dev/x on / (apfs, local)\\n'\n").unwrap();
+        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        p
+    };
     let mut systemowy = |_n: &str| Ok(Some(skrypt.to_string_lossy().into_owned()));
     let lista = woluminy_core(true, &mut systemowy, &mut || Ok(())).unwrap();
     assert_eq!(lista.len(), 1);
     assert_eq!(lista[0].typ, "apfs");
-    let mut zaden = |_n: &str| Ok(None);
-    assert!(!woluminy_core(false, &mut zaden, &mut || Ok(())).unwrap().is_empty());
-    let _ = wolumin_core(t.p(), false, false, &mut |_n| Ok(None)).unwrap();
+    #[cfg(unix)]
+    assert!(
+        !woluminy_core(MACOS, &mut |n| SwiatRdzen.systemowy(n), &mut || Ok(()))
+            .unwrap()
+            .is_empty()
+    );
+    let wolumin = wolumin_core(t.p(), WINDOWS, MACOS, &mut |n| SwiatRdzen.systemowy(n)).unwrap();
+    #[cfg(windows)]
+    assert_eq!(wolumin.unwrap().typ, "NTFS");
+    #[cfg(unix)]
+    if let Some(w) = wolumin {
+        assert!(w.urzadzenie.starts_with("/dev/") || w.typ == "zfs");
+    }
     #[cfg(not(windows))]
     assert_eq!(wolumin_windows_core(t.p()), None);
     #[cfg(not(windows))]
@@ -255,11 +275,13 @@ fn rozmiar_katalogu_i_usuwanie() {
         rozmiar_katalogu(&t.p().join("nie-ma"), &mut HashSet::new(), false).unwrap(),
         0
     );
-    #[cfg(unix)]
     {
         let link = katalog.join("link");
         fs::hard_link(katalog.join("a"), &link).unwrap();
-        assert_eq!(rozmiar_katalogu(&katalog, &mut HashSet::new(), false).unwrap(), 8);
+        assert_eq!(
+            rozmiar_katalogu(&katalog, &mut HashSet::new(), false).unwrap(),
+            if WINDOWS { 13 } else { 8 }
+        );
         assert_eq!(rozmiar_katalogu(&katalog, &mut HashSet::new(), true).unwrap(), 3);
         fs::remove_file(&link).unwrap();
     }
@@ -495,13 +517,21 @@ fn katalog_aliasow_i_obca_instalacja() {
         obca_instalacja(&u, Some(dom.as_path()), true, &SwiatRdzen).unwrap(),
         None
     );
-    fs::write(dom.join(".local").join("bin").join("jarvo"), b"#!/bin/sh\necho obce\n").unwrap();
-    assert!(
-        obca_instalacja(&u, Some(dom.as_path()), true, &SwiatRdzen)
-            .unwrap()
-            .unwrap()
-            .contains("innej instalacji")
-    );
+    let plik = if WINDOWS {
+        u.root.join("bin").join("jarvo.cmd")
+    } else {
+        dom.join(".local").join("bin").join("jarvo")
+    };
+    fs::create_dir_all(plik.parent().unwrap()).unwrap();
+    fs::write(&plik, b"echo obce\n").unwrap();
+    let opis = obca_instalacja(&u, Some(dom.as_path()), true, &SwiatRdzen)
+        .unwrap()
+        .unwrap();
+    assert!(opis.contains(if WINDOWS { "WSL" } else { "innej instalacji" }));
+    if WINDOWS {
+        assert_eq!(obca_instalacja(&u, Some(&dom), false, &SwiatRdzen).unwrap(), Some(opis));
+        fs::write(&plik, ZNACZNIK).unwrap();
+    }
     assert_eq!(
         obca_instalacja(&u, Some(dom.as_path()), false, &SwiatRdzen).unwrap(),
         None

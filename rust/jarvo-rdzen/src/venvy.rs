@@ -305,9 +305,7 @@ fn odblokuj(p: &Path) -> io::Result<()> {
     }
     #[cfg(windows)]
     {
-        let mut uprawnienia = fs::metadata(p)?.permissions();
-        uprawnienia.set_readonly(false);
-        fs::set_permissions(p, uprawnienia)
+        system::windows::ustaw_zapisywalne(p)
     }
     #[cfg(not(any(unix, windows)))]
     {
@@ -984,7 +982,9 @@ pub fn sprawdz(
 #[cfg(test)]
 mod testy {
     use std::collections::{BTreeSet, HashMap};
+    #[cfg(unix)]
     use std::thread;
+    #[cfg(unix)]
     use std::time::Instant;
 
     use crate::fundament::skrot::sha256_hex;
@@ -1063,6 +1063,7 @@ mod testy {
         fs::read_to_string(p).is_ok_and(|s| s.trim().parse::<i32>().is_ok())
     }
 
+    #[cfg(unix)]
     fn pid_z_pliku(p: &Path) -> i32 {
         fs::read_to_string(p).unwrap().trim().parse().unwrap()
     }

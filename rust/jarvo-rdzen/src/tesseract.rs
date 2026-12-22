@@ -162,10 +162,7 @@ fn ustaw_do_zapisu(p: &Path) -> io::Result<()> {
     }
     #[cfg(windows)]
     {
-        let meta = fs::metadata(p)?;
-        let mut uprawnienia = meta.permissions();
-        uprawnienia.set_readonly(false);
-        fs::set_permissions(p, uprawnienia)
+        system::windows::ustaw_zapisywalne(p)
     }
     #[cfg(not(any(unix, windows)))]
     {
@@ -846,8 +843,6 @@ pub fn sprawdz(tess: &Path, tessdata: &Path, czas: f64, baza: &[(String, String)
 mod testy {
     use std::collections::HashMap;
     use std::fs;
-    use std::thread;
-    use std::time::Duration;
 
     use super::*;
     use crate::testowe::Katalog;
@@ -1234,12 +1229,13 @@ mod testy {
             if !wynik.1.contains("Text file busy") {
                 break;
             }
-            thread::sleep(Duration::from_millis(50));
+            std::thread::sleep(std::time::Duration::from_millis(50));
             wynik = sprawdz(prog, tessdata, limit, env);
         }
         wynik
     }
 
+    #[cfg(unix)]
     fn skrypt(t: &Katalog, nazwa: &str, tresc: &str) -> PathBuf {
         use std::os::unix::fs::PermissionsExt;
         let p = t.sciezka().join(nazwa);
