@@ -41,11 +41,28 @@ fn zmiany_json(zmiany: &EnvZmiany) -> Option<Value> {
     zmiany.do_json()
 }
 
+/// Numer żądania z początku wiersza (`{"id": N, …`, tak pisze go styk Pythona). Styk czeka na odpowiedź z tym
+/// numerem bez limitu, więc ma ją także wiersz, którego nie da się rozebrać (NaN, za głębokie zagnieżdżenie).
+fn id_zadania(dane: &[u8]) -> Value {
+    let liczba = dane.strip_prefix(b"{\"id\": ").unwrap_or_default();
+    let koniec = liczba
+        .iter()
+        .position(|b| !b.is_ascii_digit())
+        .unwrap_or(liczba.len());
+    std::str::from_utf8(&liczba[..koniec])
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+        .map_or(Value::Null, Value::from)
+}
+
 fn obsluz_linie(dane: &[u8]) -> Value {
     let req: Value = match serde_json::from_slice(dane) {
         Ok(v) => v,
-        Err(_) => {
-            return odpowiedz(Value::Null, Err(BladW::Wiadomosc("zły JSON".to_owned())));
+        Err(e) => {
+            return odpowiedz(
+                id_zadania(dane),
+                Err(BladW::Wiadomosc(format!("argumenty nie są poprawnym JSON-em: {e}"))),
+            );
         }
     };
     let Some(obj) = req.as_object() else {
@@ -123,6 +140,14 @@ fn obsluz_linie(dane: &[u8]) -> Value {
     odpowiedz(id, wynik)
 }
 
+fn wypisz(wyjscie: &Mutex<io::Stdout>, odp: &Value) {
+    let tekst = dumps(odp, false, false, None);
+    let mut out = wyjscie.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = out.write_all(tekst.as_bytes());
+    let _ = out.write_all(b"\n");
+    let _ = out.flush();
+}
+
 pub(crate) fn uruchom() -> i32 {
     let stdin = io::stdin();
     let mut reader = BufReader::new(stdin.lock());
@@ -143,16 +168,15 @@ pub(crate) fn uruchom() -> i32 {
         let wyjscie = Arc::clone(&stdout);
         let uchwyt = thread::Builder::new()
             .name("jarvo-komputer-wtyczka".to_owned())
-            .spawn(move || {
-                let odp = obsluz_linie(&dane);
-                let tekst = dumps(&odp, false, false, None);
-                let mut out = wyjscie.lock().unwrap_or_else(|e| e.into_inner());
-                let _ = out.write_all(tekst.as_bytes());
-                let _ = out.write_all(b"\n");
-                let _ = out.flush();
-            });
-        if let Ok(h) = uchwyt {
-            watki.push(h);
+            .spawn(move || wypisz(&wyjscie, &obsluz_linie(&dane)));
+        // Hak pyta przy każdym narzędziu bramy: uchwyt skończonego wątku trzymałby jego stos do końca programu.
+        watki.retain(|w| !w.is_finished());
+        match uchwyt {
+            Ok(h) => watki.push(h),
+            Err(e) => wypisz(
+                &stdout,
+                &odpowiedz(id_zadania(&linia), Err(BladW::Wiadomosc(format!("brak wątku: {e}")))),
+            ),
         }
     }
     klient::zamknij_wszystkie();
