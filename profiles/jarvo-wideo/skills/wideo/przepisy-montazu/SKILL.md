@@ -16,8 +16,8 @@ metadata:
 
 # Przepisy montażu
 
-Gotowa kolejność przejść dla czterech rodzajów nagrania mowy, zawsze naszymi narzędziami (`ciecie.py`, `montaz.py`,
-`projekt.py`, `napisy.py`, `kolor.py`, `qa_wideo.py`). Skill `nagranie` opisuje każde narzędzie krok po kroku, a przepis
+Gotowa kolejność przejść dla czterech rodzajów nagrania mowy, zawsze naszymi narzędziami (`jarvo skrypt ciecie`, `jarvo skrypt montaz`,
+`jarvo skrypt projekt`, `jarvo skrypt napisy`, `jarvo skrypt kolor`, `jarvo skrypt qa_wideo`). Skill `nagranie` opisuje każde narzędzie krok po kroku, a przepis
 mówi, co w danym rodzaju robisz inaczej: tempo, kadr, zbliżenia, przebitki, dźwięk i kontrolę. Czytasz tylko plik
 swojego przepisu, a przy grafice w ruchu także [`references/wzory-ruchu.md`](references/wzory-ruchu.md).
 
@@ -39,15 +39,15 @@ swojego przepisu, a przy grafice w ruchu także [`references/wzory-ruchu.md`](re
 | pion 9:16 z nagrania (surowe albo z długiego filmu) | [`references/short.md`](references/short.md) | hook w 2 s, ciasne tempo, zmiana co 2…3 s, napisy poza strefami |
 
 ## Wspólny łańcuch (kolejność się nie zmienia)
-1. **Przegląd:** `qa_wideo.py <nagranie>` i `kadry.py arkusz <nagranie> --klatek 6` → `vision_analyze`: rodzaj nagrania, ile osób i kamer, ekran, jakość.
-2. **Przejście dialogowe:** skill `przejscie-dialogowe` z tempem z przepisu, potem `ciecie.py zloz` i `ciecie.py sprawdz`.
-3. **Dźwięk:** `montaz.py glos` z poziomem z tła, muzyka 12…15 dB pod mową (`projekt.py sciszanie`), na końcu `montaz.py glosnosc --lufs -14`.
-4. **Kadr i zbliżenia:** z przepisu (`montaz.py kadr`, `projekt.py kadr`, `projekt.py tnij`).
+1. **Przegląd:** `jarvo skrypt qa_wideo <nagranie>` i `jarvo skrypt kadry arkusz <nagranie> --klatek 6` → `vision_analyze`: rodzaj nagrania, ile osób i kamer, ekran, jakość.
+2. **Przejście dialogowe:** skill `przejscie-dialogowe` z tempem z przepisu, potem `jarvo skrypt ciecie zloz` i `jarvo skrypt ciecie sprawdz`.
+3. **Dźwięk:** `jarvo skrypt montaz glos` z poziomem z tła, muzyka 12…15 dB pod mową (`jarvo skrypt projekt sciszanie`), na końcu `jarvo skrypt montaz glosnosc --lufs -14`.
+4. **Kadr i zbliżenia:** z przepisu (`jarvo skrypt montaz kadr`, `jarvo skrypt projekt kadr`, `jarvo skrypt projekt tnij`).
 5. **Wsparcie obrazu:** przebitki, nakładki i grafika tylko tam, gdzie wyjaśniają zdanie (`typografia-edit`, `film-z-kodu` silnik motion-broll, `dobor-ujec`).
-6. **Przejścia:** zwykłe cięcia w rozmowie i na zbliżeniach, przejście (`projekt.py przejscie`) tylko na prawdziwej zmianie rozdziału, miejsca albo czasu.
-7. **Kolor:** skill `kolor` po cięciu i przed napisami, dopasowanie kamer (`kolor.py dopasuj`) przy kilku kamerach.
+6. **Przejścia:** zwykłe cięcia w rozmowie i na zbliżeniach, przejście (`jarvo skrypt projekt przejscie`) tylko na prawdziwej zmianie rozdziału, miejsca albo czasu.
+7. **Kolor:** skill `kolor` po cięciu i przed napisami, dopasowanie kamer (`jarvo skrypt kolor dopasuj`) przy kilku kamerach.
 8. **Napisy:** skill `napisy` na końcu łańcucha, w pionie nad strefą platformy (`--platforma`).
-9. **Projekt i kontrola:** projekt edytora obok filmu (`ciecie.py projekt`), potem `kontrola-wideo` i `qa_wideo.py <plik> --nagranie --platforma <platforma> --ciecia <lista>`.
+9. **Projekt i kontrola:** projekt edytora obok filmu (`jarvo skrypt ciecie projekt`), potem `kontrola-wideo` i `jarvo skrypt qa_wideo <plik> --nagranie --platforma <platforma> --ciecia <lista>`.
 
 Prośba o jedno przejście („tylko dźwięk”, „tylko zbliżenia”) robi tylko to przejście na istniejącym projekcie,
 bez ruszania reszty montażu i synchronizacji.
@@ -65,4 +65,4 @@ bez ruszania reszty montażu i synchronizacji.
 ## Definition of Done
 - [ ] przepis dobrany do rodzaju nagrania i przeczytany, wspólny łańcuch w kolejności,
 - [ ] punkty „Przed oddaniem” z pliku przepisu sprawdzone na gotowym filmie,
-- [ ] `ciecie.py sprawdz` i `qa_wideo.py` bez błędów, `kontrola-wideo` ≥ 85, projekt edytora obok filmu.
+- [ ] `jarvo skrypt ciecie sprawdz` i `jarvo skrypt qa_wideo` bez błędów, `kontrola-wideo` ≥ 85, projekt edytora obok filmu.

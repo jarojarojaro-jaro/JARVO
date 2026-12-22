@@ -8,7 +8,7 @@ dopóki nie zniknie. Wynik to liczba całkowita; PASS od 85 (przy czystej techni
 | 1 | Hook | treść w 0–2 s, zrozumiała bez dźwięku, klatka 0 nie jest pusta | „pierwsze 2 s to logo na czarnym tle” |
 | 2 | Przesłanie | jedno, jasne; widz wie, po co oglądał | „dwa tematy: parzenie i ceny” |
 | 3 | Dopasowanie obrazu | ujęcie pokazuje to, o czym mówi lektor | „scena 2 mówi o mleku, obraz: ziarna” |
-| 4 | Rytm | nowa rzecz co ok. 2 s albo mówi lektor, zero przestojów ≥ 2 s (`krytyka.py tempo`), tempo lektora 2–3 słowa/s | „scena 4 stoi 6 s” |
+| 4 | Rytm | nowa rzecz co ok. 2 s albo mówi lektor, zero przestojów ≥ 2 s (`jarvo skrypt krytyka tempo`), tempo lektora 2–3 słowa/s | „scena 4 stoi 6 s” |
 | 5 | Napisy | poprawne, zsynchronizowane, czytelne, poza strefami UI | „nazwa marki z błędem w 0:07” |
 | 6 | Dźwięk | głos wyraźny, muzyka pod głosem, bez trzasków i nagłych skoków | „muzyka głośniejsza od lektora w 0:12” |
 | 7 | Jakość obrazu | ostrość, brak artefaktów AI, spójna kolorystyka | „scena 3 AI: zdeformowana dłoń” |
@@ -24,4 +24,4 @@ dopóki nie zniknie. Wynik to liczba całkowita; PASS od 85 (przy czystej techni
 
 ## Najmniejsza poprawka
 Poprawka wskazuje jedno miejsce i jedną zmianę: `scena 3: "ujecie": {"stock_id": "pexels:…"}`,
-`napisy: akcent "#E9C46A" (kolor z kitu)`, `montaz.py glosnosc … --lufs -14`. Nie „popraw rytm”, tylko co i gdzie.
+`napisy: akcent "#E9C46A" (kolor z kitu)`, `jarvo skrypt montaz glosnosc … --lufs -14`. Nie „popraw rytm”, tylko co i gdzie.

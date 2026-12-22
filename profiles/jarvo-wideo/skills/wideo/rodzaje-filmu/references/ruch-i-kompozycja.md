@@ -4,7 +4,7 @@ Czytasz przy każdej własnej animacji (HTML, Remotion, lemo) obok pliku rodzaju
 charaktery ruchu, oddech, tempo, uderzenia, jeden bohater na otwarcie, blask), video-talkcraft i anything2explainer
 (licencja niekomercyjna: wzięte tylko pomysły i liczby, opisane po naszemu, bez ich kodu i tekstu), huashu-art-motion
 (MIT: zasady sprawdzone na 36 stylach i 8 gramatykach, z dowodami w `style-malarskie/references/zasady-huashu.md`).
-Kod: `/_lib/jarvo/ruch.js` (charaktery, lądowanie, wyjście, smugi), kontrola: `html_wideo.py pomiar`.
+Kod: `/_lib/jarvo/ruch.js` (charaktery, lądowanie, wyjście, smugi), kontrola: `jarvo skrypt html_wideo pomiar`.
 
 ## 1. Charakter ruchu z marki (przed pierwszą klatką)
 Jedna marka = jeden charakter: te same czasy i krzywe dla wejść, przejść i spoczynku. Dwa charaktery w jednym filmie
@@ -29,7 +29,7 @@ const l = ladowanie(t, 1.2, CH);                          // {p, skala, sx, sy, 
 el.style.transform = `translateY(${(1 - l.p) * 80}px) scale(${l.skala * l.sx}, ${l.skala * l.sy})`;
 const w = wyjscie(t, 4.6, CH);                            // wyjście szybsze (połowa czasu), krycie w.krycie
 ```
-Podpowiedź z wyglądu strony: `assety.py` zapisuje w `marka.json` pole `charakter` (z rogów przycisków, nasycenia
+Podpowiedź z wyglądu strony: `jarvo skrypt assety` zapisuje w `marka.json` pole `charakter` (z rogów przycisków, nasycenia
 akcentu i kroju nagłówka, dowód w `dlaczego`). Sprawdzian: opisz ruch gotowego filmu trzema słowami; mają pasować do słów marki. Wyjątek: element, który ma
 „spaść” albo „przybić pieczątkę”, może się odbić także w charakterze `zaufanie`.
 
@@ -45,7 +45,7 @@ akcentu i kroju nagłówka, dowód w `dlaczego`). Sprawdzian: opisz ruch gotoweg
   nie jedno po drugim.
 - **Ale nie na przesadę:** jedna główna akcja naraz, cięcia nie częściej niż co ok. 0,8 s, tekst stoi tyle, ile trwa
   przeczytanie, ważna rzecz po wylądowaniu stoi ≥ 1 s (pod mową albo na końcu).
-- **Sprawdza** `krytyka.py tempo <film.mp4> [--mowa lektor.srt]` (`.srt` obok filmu bierze sam): błąd = przestój ≥ 2 s
+- **Sprawdza** `jarvo skrypt krytyka tempo <film.mp4> [--mowa lektor.srt]` (`.srt` obok filmu bierze sam): błąd = przestój ≥ 2 s
   albo luka obrazu > 6 s pod mową; poprawka przed oddaniem. Puszczasz na animaticu albo szkicu, nie dopiero na finale.
   Progi z pomiaru: „Młyn” (za wolny w ocenie właściciela) miał przestoje 2,2–3,6 s, dobre filmy żadnego.
 
@@ -111,7 +111,7 @@ Każda granica ujęć ma zaplanowane przejście (w mapie bitów BRIEF.md). Ten s
 spójniej niż wszystkie po kolei; na 100 s wystarczy 5–7 granic. Ujęcia zachodzą na siebie o 0,4–0,5 s, a ruch
 kamery po obu stronach biegnie w tę samą stronę.
 
-| Przejście | Wyjście z ujęcia | Wejście w następne | W montażu (`projekt.py przejscie`) |
+| Przejście | Wyjście z ujęcia | Wejście w następne | W montażu (`jarvo skrypt projekt przejscie`) |
 |---|---|---|---|
 | Najazd na wylot | kamera przyspiesza w bohatera | zaczyna przybliżone i osiada | `zoomin` |
 | Prześwietlenie | najazd na jasny punkt, biały błysk 0,3 s w górę | wyłania się ze światła (0,3 s w dół) | `fadewhite` |
@@ -135,7 +135,7 @@ kamery po obu stronach biegnie w tę samą stronę.
   o 68–256 px w 17 z 24 odcinków widz zauważył od razu).
 
 ## 6. Szybki ruch bez motion bluru
-Rozmycie ruchu (`html_wideo.py --subklatki N`) wydłuża render N razy, więc go nie używamy (tylko na wyraźną prośbę
+Rozmycie ruchu (`jarvo skrypt html_wideo --subklatki N`) wydłuża render N razy, więc go nie używamy (tylko na wyraźną prośbę
 właściciela). Szybki ruch rysujesz sam, w animacji:
 - **Smuga** (`smuga(g, poz, t, r, kolor)`): kapsuła od pozycji sprzed 1/30 s do obecnej, ogon przezroczysty,
   głowa pełna; na niej ostry kształt. Tylko gdy element przelatuje szybciej niż ~0,8 szerokości kadru na sekundę.
@@ -159,11 +159,11 @@ Nigdy na tekście, który widz ma przeczytać.
   i tło. Pod mową wolno (przestoje pilnuje zasada tempa, rozdz. 2); ostrzeżenie `martwy_odcinek` przy takim bezruchu
   opisujesz wyjątkiem z powodem.
 - **Nieruchome raz, co klatkę tylko to, co się rusza:** tło i stałe warstwy rysujesz raz na osobną kanwę i kopiujesz;
-  czas klatki mierzysz prawdziwym renderem (`html_wideo.py klatki --czasy`), nie czasem samego JS.
+  czas klatki mierzysz prawdziwym renderem (`jarvo skrypt html_wideo klatki --czasy`), nie czasem samego JS.
 
 ## 8. Kontrola
-`krytyka.py tempo` (zasada tempa, rozdz. 2) blokuje: przestój ≥ 2 s albo luka obrazu > 6 s pod mową to poprawka.
-`html_wideo.py pomiar` (ostrzeżenia, nie blokują): `pusta_scena` (największy obiekt < 15% krótszego boku
+`jarvo skrypt krytyka tempo` (zasada tempa, rozdz. 2) blokuje: przestój ≥ 2 s albo luka obrazu > 6 s pod mową to poprawka.
+`jarvo skrypt html_wideo pomiar` (ostrzeżenia, nie blokują): `pusta_scena` (największy obiekt < 15% krótszego boku
 dłużej niż 1,5 s), `bez_oddechu` (ujęcie ≥ 2 s ma < 0,8 s spokoju przed przejściem; wyjście starego i wejście
 nowego do 1,2 s się nie liczą; koniec filmu stoi < 0,8 s, film w pętli pomijany), `uderzenia_kadru` (> 3 uderzenia całego kadru),
 tekst w kawałkach (rozdz. 2): `kawalek` (> 5 słów wchodzi razem), `slow_naraz` (> 10 słów filmu w klatce, z napisami

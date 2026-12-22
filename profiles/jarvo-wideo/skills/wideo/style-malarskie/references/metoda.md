@@ -2,7 +2,7 @@
 
 Jak zbudować scenę, która jest „żywym obrazem” w danym stylu, i jak złożyć z takich scen film (przegląd stylów,
 przemiana jednego miejsca, podróż przez epoki). Źródło: repo huashu-art-motion (MIT). Kod biblioteki:
-`@@PY@@ "$HERMES_HOME/scripts/narzedzia.py" instaluj huashu`; katalog biblioteki
+`jarvo skrypt narzedzia instaluj huashu`; katalog biblioteki
 `$HUASHU` = `@@TOOLS_DIR@@/huashu-art-motion` (pliki czytasz wprost), silnik w `$HUASHU/scripts/engine/`.
 Postacie: `postacie.md`. Długi zwój (bohater idzie przez obrazy): `dlugi-zwoj.md`. Rytm i muzyka: `rytm.md`.
 Sprawdzone zasady z dowodami: `zasady-huashu.md`.
@@ -99,7 +99,7 @@ Niezależnie od drogi najpierw powstaje jedna „właściwa” klatka.
   „zachowaj dokładnie kompozycję, kadr, położenie i wielkość każdego przedmiotu, kolory i pociągnięcia z obrazu
   referencyjnego; zmień tylko dwie rzeczy: …”. W teście nałożenie 50% na oryginał pokrywa się prawie piksel
   w piksel. Kompozycję trzyma obraz referencyjny, nie współrzędne opisane w tekście. Ostatnie klatki odcinków
-  w pełnym kadrze: `@@PY@@ "$HERMES_HOME/scripts/kadry.py" wzor film-wzor.mp4 -o out/wideo/wzor` → `ref/odc01.png` ….
+  w pełnym kadrze: `jarvo skrypt kadry wzor film-wzor.mp4 -o out/wideo/wzor` → `ref/odc01.png` ….
 - **Nie ma wzoru:** najpierw ustal szkielet sceny (współrzędne kompozycji wzorcowej), zrób zrzut makiety szkieletu
   i użyj go jako referencji.
 - **Bramka trzech kierunków:** interpretację postaci (w replice: strój epoki / ta sama osoba w podróży / oryginał
@@ -125,10 +125,10 @@ Pułapki klatki koncepcyjnej:
 Klatka koncepcyjna idzie jako referencja, prompt: „Namaluj tylko XX z obrazu referencyjnego… Cała reszta to
 jednolite #00FF00, bez cienia, podłoża i tekstu. Położenie, wielkość i kierunek dokładnie jak na referencji.”
 Wygenerowana postać stoi już we współrzędnych klatki. Przy wycinaniu **nie przycinaj do ramki obiektu bez zapisania
-pozycji**: `malarz.py wytnij` (port ich `key_green.py`) przycina i zapisuje lewy górny róg w `sprites.json` (`x`, `y`, `w`, `h` w kadrze
+pozycji**: `jarvo skrypt malarz wytnij` (port ich `key_green.py`) przycina i zapisuje lewy górny róg w `sprites.json` (`x`, `y`, `w`, `h` w kadrze
 1920×1080), więc przy składaniu wklejasz w oryginalne miejsce i wszystko trafia za pierwszym razem:
 ```sh
-@@PY@@ "$HERMES_HOME/scripts/malarz.py" wytnij out/wideo/src/surowe/*.png --out out/wideo/src/sprites [--soft 40 --hard 110]
+jarvo skrypt malarz wytnij out/wideo/src/surowe/*.png --out out/wideo/src/sprites [--soft 40 --hard 110]
 ```
 (Domyślnie `--soft 30 --hard 100 --pad 4`; numpy i Pillow bierze z Pythona narzędzi sam. W `sprites.json` jest też
 `kadr` = rozmiar klatki źródłowej.)
@@ -169,20 +169,20 @@ Obecna wersja ładuje też wspólne biblioteki `lib/brush.js` (pędzle), `lib/re
 
 W Jarvie nie używamy ich `render.py` ani `compare.py`:
 - szkielet naszej strony (kontrakt jarvo, `window.__seek(t)`):
-  `@@PY@@ "$HERMES_HOME/scripts/malarz.py" nowy out/wideo/src/film --styl <id>[,<id>…]` robi `index.html`
+  `jarvo skrypt malarz nowy out/wideo/src/film --styl <id>[,<id>…]` robi `index.html`
   (biblioteki z `/_lib/huashu/`, polska nakładka `/_lib/jarvo/huashu_pl.js`, ich `transitions.js`,
   `scenes/index.js` i `engine.js`; bez `lib/rig_huashu.js`, czyli postaci autora), `eras.js` (Twoja tabela
   odcinków: ósemki przy `window.BPM`, przejście-podpis wchodzącego stylu z galerii) i `sceny/<id>.js` (kopia
   sceny-wzoru z nagłówkiem licencji: punkt startu, który przerabiasz). Kadr 1920×1080 na sztywno (stałe `W, H`
   w bibliotekach, scenach i przejściach); film pionowy: `SKILL.md`, „Pion 9:16”;
-- katalog i galeria: `malarz.py style [--szukaj …]`, `malarz.py galeria -o out/wideo/galeria-stylow.jpg`
+- katalog i galeria: `jarvo skrypt malarz style [--szukaj …]`, `jarvo skrypt malarz galeria -o out/wideo/galeria-stylow.jpg`
   (jeden kadr każdego z 35 stylów z podpisem);
 - stopklatki sceny-wzoru w czasie lokalnym odcinka:
-  `@@PY@@ "$HERMES_HOME/scripts/malarz.py" wzor <id> --czasy 0.3,0.6,0.9 --arkusz out/wideo/wzor-<id>.jpg`;
-- klatki i film z naszej strony: `@@PY@@ "$HERMES_HOME/scripts/html_wideo.py" klatki out/wideo/src/film/index.html
-  --preset jarvo --czasy … --arkusz …` oraz `html_wideo.py wideo … --dlugosc <s> -o out/wideo/film.mp4`
+  `jarvo skrypt malarz wzor <id> --czasy 0.3,0.6,0.9 --arkusz out/wideo/wzor-<id>.jpg`;
+- klatki i film z naszej strony: `jarvo skrypt html_wideo klatki out/wideo/src/film/index.html
+  --preset jarvo --czasy … --arkusz …` oraz `jarvo skrypt html_wideo wideo … --dlugosc <s> -o out/wideo/film.mp4`
   (klatki w kilku przeglądarkach naraz same, `--rownolegle N`; bez motion bluru, `--subklatki` zostaje 1);
-- porównanie wzoru i Twojej wersji obok siebie (zamiast `compare.py`): `@@PY@@ "$HERMES_HOME/scripts/kadry.py"
+- porównanie wzoru i Twojej wersji obok siebie (zamiast `compare.py`): `jarvo skrypt kadry
   arkusz wzor.mp4 moja.mp4 --klatek 6 -o out/wideo/porownanie.jpg` (każdy klip w jednym rzędzie).
 
 Szybkość w źródle: cały film 15 s w 60 kl./s ok. 90 s (Mac z procesorem serii M); pojedynczy odcinek zwykle
@@ -266,9 +266,9 @@ Pięć warstw to domyślna kolejność dla olejnych i graficznych stylów, nie r
 - Zmierz ilość ruchu: dwie klatki i ich różnica. **Omijaj 0,35 s po przejściu** (uderzenie kamery: wtedy rusza się
   cały kadr). Pierwsze pomiary (po końcu skalowania, 0,45 ↔ 0,9 s): jaskinia 2,8%, Egipt 3,4%, Rzym 6,4%, Grecja
   9,9%; ten sam fragment oryginału na mapie ruchu: 6,9%, 6,2%, 17,3%, 11,6%. Za statycznie: dodaj ruch motywów.
-  W Jarvie: `html_wideo.py klatki out/wideo/src/film/index.html --preset jarvo --czasy <t0+0.45>,<t0+0.9>` i porównanie
-  obu klatek okiem i liczbą (udział zmienionych pikseli); na gotowym klipie `krytyka.py martwe` (odcinki bez zmiany
-  obrazu) i `krytyka.py puls` (gdzie film zwalnia).
+  W Jarvie: `jarvo skrypt html_wideo klatki out/wideo/src/film/index.html --preset jarvo --czasy <t0+0.45>,<t0+0.9>` i porównanie
+  obu klatek okiem i liczbą (udział zmienionych pikseli); na gotowym klipie `jarvo skrypt krytyka martwe` (odcinki bez zmiany
+  obrazu) i `jarvo skrypt krytyka puls` (gdzie film zwalnia).
 - To, co się rusza, ma leżeć w punkcie skupienia wzroku: postać, kot, okno.
 
 ## 8. Pułapki (każda już się zdarzyła)
@@ -328,22 +328,22 @@ SCENES['<id>'] = { draw(c, lt, t) { /* maluje cały kadr 1920×1080 */ }, init(I
   liczy się sama z tabeli.
 - Przejście w `transitions.js`: `TRANSITIONS.<nazwa> = (c, A stary, B nowy, p, o) => {}`.
 - Brak pliku sceny, błąd składni, scena niezarejestrowana: silnik nie startuje. W Jarvie zgłosi to render
-  (`html_wideo.py`) i pomiar (`blad_js`). Nie oceniaj sukcesu po tym, że „coś się wyrenderowało”.
+  (`jarvo skrypt html_wideo`) i pomiar (`blad_js`). Nie oceniaj sukcesu po tym, że „coś się wyrenderowało”.
 
 ### Najpierw przeczytaj (w tej kolejności)
 1. Tę kartę (mechanizm, potok, renderery, pułapki) i `zasady-huashu.md`.
 2. Kartę najbliższego stylu (`<id>.md` w tym skillu) jako punkt startu.
 3. Wzorcową scenę `$HUASHU/scripts/engine/scenes/09_postimp.js` i kod sceny najbliższego stylu
-   (stopklatki: `malarz.py wzor <id>`).
+   (stopklatki: `jarvo skrypt malarz wzor <id>`).
 4. `$HUASHU/scripts/engine/lib/`: `paint.js` (szum, tekstury, renderery, palety, choreografia), `rig.js` (szkielet
    postaci, visibleLines), `kit.js` i inne. **Najpierw sprawdź, czy biblioteka to ma, dopiero potem pisz sam.**
 
 ### Dwa punkty startu
-**Jest film-wzór:** `@@PY@@ "$HERMES_HOME/scripts/kadry.py" wzor film-wzor.mp4 -o out/wideo/wzor` daje arkusze klatek
+**Jest film-wzór:** `jarvo skrypt kadry wzor film-wzor.mp4 -o out/wideo/wzor` daje arkusze klatek
 z czasem, cięcia, rytm i rozbiór ruchu (port ich `breakdown.py`): starty przejść na siatce bitów, arkusz każdego
 przejścia co 2 klatki (`przejscia/P01.jpg`), mapę ruchu odcinków (`ruch-1.jpg`) i klatki kluczowe (`ref/odc01.png`
 w pełnym kadrze). Klatki wzoru decydują o kompozycji, motywach i kolorach; co w obrazie się rusza, pokazuje mapa
-ruchu, szczegół akcji gęstszy arkusz (`--fps`) i `krytyka.py pasek`.
+ruchu, szczegół akcji gęstszy arkusz (`--fps`) i `jarvo skrypt krytyka pasek`.
 
 **Nie ma wzoru** (częściej):
 1. Zapisz 3–5 najbardziej rozpoznawalnych elementów formalnych stylu (materiał, pociągnięcie, paleta, motyw, ślady
@@ -379,15 +379,15 @@ ruchu, szczegół akcji gęstszy arkusz (`--fps`) i `krytyka.py pasek`.
 ### Samokontrola i oddanie
 ```sh
 # stopklatki Twojej sceny (czas lokalny odcinka)
-@@PY@@ "$HERMES_HOME/scripts/html_wideo.py" klatki out/wideo/src/film/index.html --preset jarvo \
+jarvo skrypt html_wideo klatki out/wideo/src/film/index.html --preset jarvo \
   --czasy 0.4,0.6,0.8,1.0 --arkusz out/wideo/klatki-<id>.jpg
 # wzór do porównania
-@@PY@@ "$HERMES_HOME/scripts/malarz.py" wzor <id> --czasy 0.4,0.6,0.8,1.0 --arkusz out/wideo/wzor-<id>.jpg
+jarvo skrypt malarz wzor <id> --czasy 0.4,0.6,0.8,1.0 --arkusz out/wideo/wzor-<id>.jpg
 # deterministyczność: ta sama klatka 2× = ten sam obraz
-@@PY@@ "$HERMES_HOME/scripts/krytyka.py" determinizm out/wideo/src/film/index.html --czasy 1.3,4.2 --preset jarvo
+jarvo skrypt krytyka determinizm out/wideo/src/film/index.html --czasy 1.3,4.2 --preset jarvo
 # liczby: błędy JS, kroje zastępcze, martwe odcinki; po renderze duchy, skoki i zamrożone klatki
-@@PY@@ "$HERMES_HOME/scripts/html_wideo.py" pomiar out/wideo/src/film/index.html --preset jarvo --dlugosc <s>
-@@PY@@ "$HERMES_HOME/scripts/qa_wideo.py" out/wideo/film.mp4 --json
+jarvo skrypt html_wideo pomiar out/wideo/src/film/index.html --preset jarvo --dlugosc <s>
+jarvo skrypt qa_wideo out/wideo/film.mp4 --json
 ```
 Każdy odcinek co najmniej 3 rundy: stopklatki obok oryginału albo wzoru → liczby (ruch, statyczne pary klatek,
 skoki, czas, deterministyczność) → poprawka. Cztery pytania:

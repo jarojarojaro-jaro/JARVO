@@ -27,8 +27,8 @@ Skrypt wybiera szybko, ale nie widzi. Każde ujęcie w finale oglądam na arkusz
 
 ## Kroki
 1. **Arkusz kandydatów:**
-   - stock: `stock.py szukaj "<zapytanie>" --arkusz out/wideo/kandydaci-s<N>.jpg` (numer = kolejność na liście),
-   - pliki (nagrania, generacje AI): `@@PY@@ "$HERMES_HOME/scripts/kadry.py" arkusz a.mp4 b.mp4 c.mp4 --klatek 4 -o out/wideo/kandydaci.jpg`
+   - stock: `jarvo skrypt stock szukaj "<zapytanie>" --arkusz out/wideo/kandydaci-s<N>.jpg` (numer = kolejność na liście),
+   - pliki (nagrania, generacje AI): `jarvo skrypt kadry arkusz a.mp4 b.mp4 c.mp4 --klatek 4 -o out/wideo/kandydaci.jpg`
      (rząd = klip, klatki równo rozłożone, podpis `klip.klatka czas`).
 2. **Ocena** (`vision_analyze` na arkuszu, pytanie konkretne): dla każdego kandydata 0–2 w kryteriach:
    | Kryterium | 0 | 2 |
@@ -40,7 +40,7 @@ Skrypt wybiera szybko, ale nie widzi. Każde ujęcie w finale oglądam na arkusz
    | ryzyko | rozpoznawalna twarz w centrum, marka | brak |
    Odrzut, gdy „czystość” albo „ryzyko” = 0. Wybór: najwyższa suma; remis → ujęcie z ruchem.
 3. **Fragment:** gdy najlepsza część jest w środku klipu, wpisz `"od": <sekunda>` w ujęciu sceny.
-   Cięcia w długim nagraniu: `kadry.py sceny nagranie.mp4` (lista ujęć z czasami).
+   Cięcia w długim nagraniu: `jarvo skrypt kadry sceny nagranie.mp4` (lista ujęć z czasami).
 4. **Spójność serii:** podobna temperatura barw i tempo ruchu w sąsiednich scenach; jedna odstająca → wymień.
 5. **Zapis decyzji** w `out/wideo/DOBOR.md`: scena, wybrane id/plik, dlaczego, odrzucone i powód (1 linia każde).
 

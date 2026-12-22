@@ -50,4 +50,4 @@ Format, długość, fps, tekst na końcu:          Budżet renderu (czas 1 klatk
 - Pomiar czasu renderu zapisany w RAPORT; licencje HDRI i tekstur w RAPORT.
 
 ## Inspiracje
-`@@PY@@ "$HERMES_HOME/scripts/"inspiracje.py scena-3d --ile 3` (albo `--tag shader`, `--szukaj flyover`).
+`jarvo skrypt inspiracje scena-3d --ile 3` (albo `--tag shader`, `--szukaj flyover`).

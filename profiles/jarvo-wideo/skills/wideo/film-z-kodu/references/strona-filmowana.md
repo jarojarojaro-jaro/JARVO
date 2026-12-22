@@ -5,11 +5,11 @@ z dowodem ze strony). Strona jest filmowana z własnego zrzutu, a nie nagrywana 
 Skąd: video-shotcraft (Apache-2.0: zrzut 2×, wycinki, pusta plansza, wygląd z kolorów i krojów produktu, lądowanie
 w slocie) i video-talkcraft (licencja niekomercyjna: wzięte tylko pomysły i liczby, opisane po naszemu).
 
-## 1. Zrzut (`assety.py --film`)
+## 1. Zrzut (`jarvo skrypt assety --film`)
 ```bash
-@@PY@@ "$HERMES_HOME/scripts/assety.py" <URL> --film --out out/wideo/src/<nazwa>/assets [--podstrony /cennik] [--wycinki "cta=.btn-primary"]
+jarvo skrypt assety <URL> --film --out out/wideo/src/<nazwa>/assets [--podstrony /cennik] [--wycinki "cta=.btn-primary"]
 ```
-`--out` w katalogu animacji: `html_wideo.py` serwuje tylko katalog strony (`out/wideo/src/<nazwa>/`).
+`--out` w katalogu animacji: `jarvo skrypt html_wideo` serwuje tylko katalog strony (`out/wideo/src/<nazwa>/`).
 | Plik w `assets/` | Co |
 |---|---|
 | `film/<strona>-desktop-<k>.png` | cała strona 1920 px w 2× (3840 px szerokości), kafle do 12 000 px wysokości |

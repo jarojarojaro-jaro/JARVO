@@ -10,8 +10,8 @@ Zasady ogólne (nie tylko dla stylów malarskich) są też w skillach ruchu i ko
 
 Numeracja jest ciągła. W źródle numery 33–35 występują dwa razy, a jeden wpis nie ma numeru: tu to zasady 33–40.
 Litery A, B, G1–G3 to niezależne grupy wykonawców testów (A, B: nowe style; G1, G2: gramatyki z YouTube;
-G3: gramatyki nauki i finansów). `qa.py` źródła odpowiada u nas zestaw: `krytyka.py determinizm`, `qa_wideo.py`,
-`krytyka.py martwe` / `puls`, `html_wideo.py pomiar`; ich `breakdown.py` to u nas `kadry.py wzor`.
+G3: gramatyki nauki i finansów). `qa.py` źródła odpowiada u nas zestaw: `jarvo skrypt krytyka determinizm`, `jarvo skrypt qa_wideo`,
+`jarvo skrypt krytyka martwe` / `puls`, `jarvo skrypt html_wideo pomiar`; ich `breakdown.py` to u nas `jarvo skrypt kadry wzor`.
 
 ## I. Reżyseria i mechanizm
 
@@ -77,7 +77,7 @@ G3: gramatyki nauki i finansów). `qa.py` źródła odpowiada u nas zestaw: `kry
   ≥ 2 kamienie szerokości); podzbiór kroju bez znaku po cichu spada na krój systemowy i na innej maszynie wygląda
   inaczej.
 - Kiedy: tytuł, szyld, podpis najlepiej ścieżką w materiale stylu; jeśli krój, najpierw sprawdź glify (u nas też
-  polskie znaki: nakładka `huashu_pl.js`, `html_wideo.py pomiar` → `czcionka_zastepcza`).
+  polskie znaki: nakładka `huashu_pl.js`, `jarvo skrypt html_wideo pomiar` → `czcionka_zastepcza`).
 
 **10. Fizyczny proces powstawania materiału to renderer.**
 - Dowód: ukiyo-e „kolor przesunięty o (3,2) px wobec linii + poziome smugi cieniowania” = druk z wielu klocków;
@@ -127,13 +127,13 @@ G3: gramatyki nauki i finansów). `qa.py` źródła odpowiada u nas zestaw: `kry
 - Dowód: `qa.py` w 40 s mierzy 16 odcinków (obszar ruchu, statyczne pary klatek, skoki, prawdziwy czas z wymuszonym
   GPU flush, deterministyczność); sama różnica początku i końca przeoczy zacięcie (A: Klimt zmienia się w 33%, a 14
   z 48 par klatek stoi), a sam czas JS daje fałszywe 1 ms (B).
-- Kiedy: każdy odcinek. U nas `krytyka.py determinizm`, `qa_wideo.py` (duchy, skoki, zamrożone klatki),
-  `krytyka.py martwe` i `puls`, `html_wideo.py pomiar`; czas klatki mierzysz prawdziwym renderem.
+- Kiedy: każdy odcinek. U nas `jarvo skrypt krytyka determinizm`, `jarvo skrypt qa_wideo` (duchy, skoki, zamrożone klatki),
+  `jarvo skrypt krytyka martwe` i `puls`, `jarvo skrypt html_wideo pomiar`; czas klatki mierzysz prawdziwym renderem.
 
 **18. Każdy los z ziarnem; ta sama chwila dwa razy = identyczne piksele.**
 - Dowód: wszystkie 36 stylów przeszło porównanie renderu „na zimno” i „na ciepło”; render nie migocze, a film można
   renderować kawałkami i sklejać.
-- Kiedy: zawsze (`krytyka.py determinizm … --preset jarvo`).
+- Kiedy: zawsze (`jarvo skrypt krytyka determinizm … --preset jarvo`).
 
 **19. Statyczne części w cache, co klatkę rysujesz tylko to, co się rusza.**
 - Dowód: Bauhaus 2,5 ms, pop-art 5 ms, 8-bit 3 ms na klatkę; w B 4 z 5 odcinków ma całe tło w cache; najcięższy
@@ -152,15 +152,15 @@ G3: gramatyki nauki i finansów). `qa.py` źródła odpowiada u nas zestaw: `kry
 **21. Mapa ruchu przed startem pokazuje, że „obraz żyje”.**
 - Dowód: mapa ruchu wzoru pokazała, że w każdym odcinku rusza się 2,5–34% powierzchni (a nie stoi jeden obraz),
   i to przesądziło o całej drodze produkcji.
-- Kiedy: przed każdym filmem ze wzoru: `kadry.py wzor` → `ruch-1.jpg` (na czerwono, co się rusza w odcinku)
-  i `ruch_proc` każdego odcinka w `wzor.json`; szczegół akcji: gęsty arkusz `--fps …` i `krytyka.py pasek`.
+- Kiedy: przed każdym filmem ze wzoru: `jarvo skrypt kadry wzor` → `ruch-1.jpg` (na czerwono, co się rusza w odcinku)
+  i `ruch_proc` każdego odcinka w `wzor.json`; szczegół akcji: gęsty arkusz `--fps …` i `jarvo skrypt krytyka pasek`.
 
 **22. Siatkę dopasowujesz jako „największy krok przy ≥ 80% punktów wewnętrznych”.**
 - Dowód: najmniejsza suma błędów wybiera bardzo mały krok i na siłę dopasowuje wszystko; po zmianie z 16 wykrytych
   punktów wyszło 14,1 klatki (ósemka przy 128 BPM), a 3 fałszywe punkty oznaczone jako odstające.
-- Kiedy: rozpis rytmu cudzej muzyki albo montażu (`rytm.md`); u nas `kadry.py wzor` (pole `siatka`). Przy kilku
+- Kiedy: rozpis rytmu cudzej muzyki albo montażu (`rytm.md`); u nas `jarvo skrypt kadry wzor` (pole `siatka`). Przy kilku
   startach siatka bywa przypadkowa: `przypadek` mówi, jak często losowe starty dają równie duży krok; tempo bierzesz
-  z niej tylko przy `pewna` (≤ 5% albo krok pasuje do tempa muzyki z `rytm.py`).
+  z niej tylko przy `pewna` (≤ 5% albo krok pasuje do tempa muzyki z `jarvo skrypt rytm`).
 
 ## VI. Skala (scalenie 36 stylów)
 
@@ -193,7 +193,7 @@ G3: gramatyki nauki i finansów). `qa.py` źródła odpowiada u nas zestaw: `kry
   ma ani razu, a pierwsza tablica miała dymki myśli, których nie ma w próbkach RSA; G2 zmierzył film TheOdd1sOut:
   średnie ujęcie 2,4 s, 70% sąsiednich klatek bez żadnej zmiany.
 - Kiedy: przed nową gramatyką weź 2–5 reprezentatywnych filmów i zmierz długość ujęć, udział bezruchu i typy przejść
-  (`kadry.py wzor`: `sr_odcinek_s`, `bez_zmian_proc`, arkusze `przejscia/`), dopiero potem pisz kartę. Zapamiętane „cechy stylu” często należą do kogoś innego.
+  (`jarvo skrypt kadry wzor`: `sr_odcinek_s`, `bez_zmian_proc`, arkusze `przejscia/`), dopiero potem pisz kartę. Zapamiętane „cechy stylu” często należą do kogoś innego.
 
 **27. Kamera zależy tylko od czasu filmu; funkcja przejścia tylko składa dwa ujęcia.**
 - Dowód: przejazd ze skalą ×60 w Kurzgesagt jest w całości przerysowywany wektorowo i się nie rozmywa; w Vox
@@ -212,7 +212,7 @@ G3: gramatyki nauki i finansów). `qa.py` źródła odpowiada u nas zestaw: `kry
   napis po wylądowaniu już się nie rusza, ruch dają kamera i tło; próg „statyczne pary > 40% = zacięcie” tych dwóch
   nie dotyczy.
 - Kiedy: liczby czytaj według gramatyki: przegląd stylów „żyje cały czas”, opowieść i tekst „ruszają się w węzłach,
-  stoją na puencie” (u nas świadomy wyjątek z powodem: `html_wideo.py pomiar --wyjatek`).
+  stoją na puencie” (u nas świadomy wyjątek z powodem: `jarvo skrypt html_wideo pomiar --wyjatek`).
 
 **30. Recenzja sprawdza logikę i znaczenie liczb, nie tylko obraz.**
 - Dowód: w G3 recenzja złapała trzy błędy przy idealnym obrazie: „neuron wyjściowy połączony z warstwą ukrytą,
@@ -220,7 +220,7 @@ G3: gramatyki nauki i finansów). `qa.py` źródła odpowiada u nas zestaw: `kry
   nie zgadza się z końcem świec dziennych ¥286.40”.
 - Kiedy: każdy film z danymi. Wykres finansowy: oś bez mylącego ucięcia (ucięcie podpisane „oś pionowa nie zaczyna
   się od 0”), jednostki, źródło, znacznik danych przykładowych; u nas liczby z `fakty.json`
-  (`html_wideo.py pomiar --fakty`).
+  (`jarvo skrypt html_wideo pomiar --fakty`).
 
 **31. Jeden kadr, jeden punkt skupienia: najpierw struktura, potem dane, na końcu oznacz jedną rzecz.**
 - Dowód: 3 gramatyki doszły do tego niezależnie: kinetic („słowo główne wpada, reszta wyjeżdża z maski”), finanse
@@ -247,8 +247,8 @@ G3: gramatyki nauki i finansów). `qa.py` źródła odpowiada u nas zestaw: `kry
 - Dlaczego: reżyseria potoku liczy w sekundach oryginału, gotowy film w sekundach gotowego filmu, a animacja żyje
   tylko w gotowym filmie; okno z osi gotowego filmu omija trzy przeliczenia (tempo, cięcia, „koniec fragmentu =
   początek następnego”).
-- Kiedy: każda animacja wstawiana w film z lektorem. U nas oś to `os_czasu.json` (`film.py narracja`), klip robi
-  `gramatyka.py` (szablon → `sprawdz` → `render`), synchronizację sprawdzasz klatka po klatce.
+- Kiedy: każda animacja wstawiana w film z lektorem. U nas oś to `os_czasu.json` (`jarvo skrypt film narracja`), klip robi
+  `jarvo skrypt gramatyka` (szablon → `sprawdz` → `render`), synchronizację sprawdzasz klatka po klatce.
 
 **34. Cue pisze „które słowo”, nie „która sekunda”; na klatki przelicza skrypt przed renderem.**
 - Dowód: 5 cue (słupek rośnie, etykieta wyskakuje, wycinek się odsłania, dwa zakreślenia) trafia w początek słowa
@@ -256,7 +256,7 @@ G3: gramatyki nauki i finansów). `qa.py` źródła odpowiada u nas zestaw: `kry
   odmówił, zamiast cicho się rozjechać.
 - Dlaczego: sekunda to liczba przepisana z listy słów (każde przepisanie to szansa na błąd), a słowo to prawdziwy
   zamiar reżysera.
-- Kiedy: każdy cue pod lektora. U nas `{"slowo": "7.8", "kind": "highlight"}` (`gramatyka.py` liczy `at` z osi
+- Kiedy: każdy cue pod lektora. U nas `{"slowo": "7.8", "kind": "highlight"}` (`jarvo skrypt gramatyka` liczy `at` z osi
   lektora); to samo słowo kilka razy: `nth`; wcześniej niż słowo: `offset`.
 
 **35. Pion z prawdziwym zrzutem: dwa zakreślenia, po jednym na półzdanie, które czyta lektor.**
@@ -266,7 +266,7 @@ G3: gramatyki nauki i finansów). `qa.py` źródła odpowiada u nas zestaw: `kry
 - Dlaczego: w pionie wąskim gardłem jest szerokość, więc punktem skupienia może być tylko półzdanie; Vox to gramatyka
   „spójrz na to zdanie”, więc zakreślanie zdanie po zdaniu za lektorem pasuje do niej.
 - Kiedy: zrzut przycinasz z klatki bez zmian (zachowaj kopię klatki źródłowej), prostokąt najpierw sprawdzasz na
-  stopklatce (`gramatyka.py render … --klatki`); ocena na oko myli się zwykle o 20–30%.
+  stopklatce (`jarvo skrypt gramatyka render … --klatki`); ocena na oko myli się zwykle o 20–30%.
 
 **36. Gramatyka z tekstem ustępuje pasowi napisów, a nie napisy animacji.**
 - Dowód: w pionie etykieta wykresu t3 wypadała na y≈1460, na wypalonych napisach (1400–1520 w ich filmie; u nas pas napisów to 1220–1440,
@@ -287,7 +287,7 @@ G3: gramatyki nauki i finansów). `qa.py` źródła odpowiada u nas zestaw: `kry
   klatka pisaka zasłaniała „nie” i odwracała sens.
 - Kiedy: każdy klip sterowany spec. Recenzję rób na innych danych: ujemne, ułamki, długi tytuł, pion, brak zrzutu,
   przezroczyste tło, bardzo długi tekst; co najmniej jeden „nieprzyjazny” spec na każdy przypadek; materiały
-  przykładowe do odbioru też czyste (nie zrzut spisu treści). U nas `gramatyka.py sprawdz` i `render --klatki`.
+  przykładowe do odbioru też czyste (nie zrzut spisu treści). U nas `jarvo skrypt gramatyka sprawdz` i `render --klatki`.
 
 ## XI. Klip animacji w filmie z lektorem
 
@@ -352,7 +352,7 @@ Te zasady źródło podaje bez liczb (liczby są w 33–38), więc mają postać
 - Zasada: ruchy przypinasz do słów kluczowych (jak `TM.cue` w kodzie wzorcowym), nie wpisujesz czasów na sztywno.
   Kamera idzie za ramką treści; pas napisów to ograniczenie w przestrzeni kamery i przy zbliżeniu też trzeba go
   ominąć.
-- Kiedy: każdy film z lektorem (u nas cue ze `slowo`, oś z `film.py narracja`).
+- Kiedy: każdy film z lektorem (u nas cue ze `slowo`, oś z `jarvo skrypt film narracja`).
 
 **45. Tablica: jedno duże płótno, które się zapełnia.**
 - Zasada: pierwsza kreska bloku zaczyna się razem z dojazdem kamery, w bloku piszesz w tempie mowy. Po
@@ -371,9 +371,9 @@ Te zasady źródło podaje bez liczb (liczby są w 33–38), więc mają postać
   nakładanie się napisów, pas napisów, prawie pusty kadr); duże ozdobne litery mogą dać fałszywy alarm, więc
   oglądasz wskazaną klatkę. Jasne tło: osobne sprawdzenie, czy grafika wchodzi w pas napisów (w źródle
   `subzone_gate.py`, próg ciemnych pikseli; na tle z fakturą nie działa).
-- Kiedy: przed oddaniem. U nas `html_wideo.py pomiar` (tekst poza kadrem, strefy platformy, kontrast, napisy na sobie, tekst w pasie
+- Kiedy: przed oddaniem. U nas `jarvo skrypt html_wideo pomiar` (tekst poza kadrem, strefy platformy, kontrast, napisy na sobie, tekst w pasie
   napisów lektora `--napisy`; grafika bez tekstu w pasie: oko na arkuszu) i arkusz
-  `qa_wideo.py --arkusz`.
+  `jarvo skrypt qa_wideo --arkusz`.
 
 **48. Niezależna recenzja z dziennikiem problemów.**
 - Zasada: przed oddaniem film ogląda wykonawca, który go nie robił; długi film co najmniej dwóch. Każdy problem

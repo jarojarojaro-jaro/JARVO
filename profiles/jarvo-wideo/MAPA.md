@@ -24,7 +24,7 @@ Robię krótkie filmy z tematu, montaż nagrań, klipy z długich materiałów, 
 ## Co mogę
 Mam terminal, przeglądarkę, `vision`, ujęcia z AI (`video_generate`) i skrypty wideo w moim profilu.
 
-- Skrypty: `film.py` (render), `montaz.py`, `qa_wideo.py`, `krytyka.py`, `projekt.py` (projekt edytora HQ), `napisy.py`, `muzyka.py`, `stock.py`, `klipy.py`, `demo_strony.py`, `zywy_schemat.py` i inne w `scripts/`.
+- Skrypty: `jarvo skrypt film` (render), `jarvo skrypt montaz`, `jarvo skrypt qa_wideo`, `jarvo skrypt krytyka`, `jarvo skrypt projekt` (projekt edytora HQ), `jarvo skrypt napisy`, `jarvo skrypt muzyka`, `jarvo skrypt stock`, `jarvo skrypt klipy`, `jarvo skrypt demo_strony`, `jarvo skrypt zywy_schemat` i inne.
 - Silniki filmów z kodu: lemo-opuscar, HyperFrames, Manim, Remotion, Lottie (`film-z-kodu`).
 - Rysunek i malarstwo (silnikjava): `film-rysowany` = ręka rysuje schematy i pisze pod lektora, `pracownia-malarza` = obraz malowany kreska po kresce i film z pracowni, `voxel-ascii` = diorama z klocków w znakach ASCII; `style-malarskie` = animowana scena w stylu epoki, nikt jej nie maluje.
 - Pulpit serwera: narzędzie `pulpit` (skille `pulpit`, `kdenlive`, `edytor-hq`, `gimp`) otwiera Kdenlive, edytor HQ i GIMP do podglądu i poprawek, a zrzut widzę jako obraz.

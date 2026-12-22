@@ -42,19 +42,19 @@ opowiedzieć → historia. Nadal niejasne: jedno pytanie („ma wyjaśnić, sprz
 1. Rodzaj z indeksu → jego plik. Każdy film z kodu → też `references/ruch-i-kompozycja.md` (charakter ruchu z marki,
    oddech, jeden bohater, przejścia, smugi zamiast motion bluru, obraz żywy bez migotania; kod: `ruch.js`). Własna animacja HTML (Canvas, SVG, Three.js, GSAP)
    → też `references/kontrakt-html.md`.
-   **Film-wzór** („zrób coś takiego”): `kadry.py wzor wzor.mp4` (klatki co 0,5 s, cięcia, rytm, przejścia na siatce bitów, mapa ruchu) → rozpisz go na bity
+   **Film-wzór** („zrób coś takiego”): `jarvo skrypt kadry wzor wzor.mp4` (klatki co 0,5 s, cięcia, rytm, przejścia na siatce bitów, mapa ruchu) → rozpisz go na bity
    (przejścia, kamera, kolory, fonty) i przenieś tę strukturę na produkt; treści, logo i assetów wzoru nie bierzesz.
 2. **Brief** `out/wideo/src/BRIEF.md` w 6 częściach: **wejścia** (pliki, dane, marka), **kierunek** (styl w 3 zdaniach +
    czego nie ma być, charakter ruchu z marki), **struktura** (mapa bitów: sekunda → scena → ruch → dźwięk), **budowa** (silnik, format, fps),
    **pułapki**, **start** (pierwszy krok). Szablon pól z pliku rodzaju. Brak wejścia: karta → brand kit → rozsądna
    domyślna nazwana w RAPORT; pytasz tylko o to, bez czego film będzie zły.
-   **Ruchy losujesz przed mapą bitów** (skill `losowanie-ruchow`): `ruchy.py losuj --rodzaj promo|funkcja|aplikacja|logo|petla|pion --sekundy <s> --json out/wideo/src/ruchy.json` (explainer, dane, typografia, historia: `--kategoria … --ile 1–3`); ziarno i ruchy w „strukturze”, każdy na swojej sekundzie albo odrzucony z powodem; ruchu spoza losowania nie dodajesz.
-   Muzyka: `@@PY@@ "$HERMES_HOME/scripts/rytm.py" muzyka.mp3` → BPM, takty, drop, perkusja; cięcia na taktach, po renderze `rytm.py sprawdz`.
+   **Ruchy losujesz przed mapą bitów** (skill `losowanie-ruchow`): `jarvo skrypt ruchy losuj --rodzaj promo|funkcja|aplikacja|logo|petla|pion --sekundy <s> --json out/wideo/src/ruchy.json` (explainer, dane, typografia, historia: `--kategoria … --ile 1–3`); ziarno i ruchy w „strukturze”, każdy na swojej sekundzie albo odrzucony z powodem; ruchu spoza losowania nie dodajesz.
+   Muzyka: `jarvo skrypt rytm muzyka.mp3` → BPM, takty, drop, perkusja; cięcia na taktach, po renderze `jarvo skrypt rytm sprawdz`.
 3. Inspiracje tylko, gdy brief nie ma pomysłu na formę:
-   `@@PY@@ "$HERMES_HOME/scripts/inspiracje.py" <rodzaj> --ile 3` (prompty twórców filmów Opus 5.5 z dwóch list, pobierane w locie); `inspiracje.py --drogi` pokazuje, jak naprawdę powstały opisane filmy (droga produkcji z dowodem): sprawdź, zanim obiecasz „jeden prompt”. Pojedyncze ujęcie (wejście UI, kamera, liczby, przejście, finał): `inspiracje.py ujecia --kategoria <…>` (157 kart video-shotcraft z naszym odpowiednikiem). Bierzesz strukturę i chwyty, nie tekst; zainspirowało → autor i link w RAPORT.
+   `jarvo skrypt inspiracje <rodzaj> --ile 3` (prompty twórców filmów Opus 5.5 z dwóch list, pobierane w locie); `jarvo skrypt inspiracje --drogi` pokazuje, jak naprawdę powstały opisane filmy (droga produkcji z dowodem): sprawdź, zanim obiecasz „jeden prompt”. Pojedyncze ujęcie (wejście UI, kamera, liczby, przejście, finał): `jarvo skrypt inspiracje ujecia --kategoria <…>` (157 kart video-shotcraft z naszym odpowiednikiem). Bierzesz strukturę i chwyty, nie tekst; zainspirowało → autor i link w RAPORT.
 4. Scenariusz i lektor (`scenariusz`), silnik z pliku rodzaju (komendy: `film-z-kodu`). **Mapa bitów + 4 kadry
    kluczowe** (arkusz) do oceny, zanim wyrenderujesz całość; potem 2–3 rundy uwag „jak reżyser”, nie od zera.
-5. Kontrola z pliku rodzaju, `qa_wideo.py`, `kontrola-wideo` (≥ 85).
+5. Kontrola z pliku rodzaju, `jarvo skrypt qa_wideo`, `kontrola-wideo` (≥ 85).
 
 ## Zasady wspólne
 - Pierwsze 2 s: coś się dzieje (ruch, pytanie, liczba), nie logo na czarnym tle.
@@ -62,9 +62,9 @@ opowiedzieć → historia. Nadal niejasne: jedno pytanie („ma wyjaśnić, sprz
 - Jeden charakter ruchu na film, jeden bohater na ujęcie, ważna rzecz po wylądowaniu stoi ≥ 1 s, ≤ 3 uderzenia kadru.
 - Czas z `t`, nie z zegara: każdą klatkę da się wyrenderować osobno i zawsze tak samo.
 - Prawdziwe dane, UI i fakty; zero zmyślonych liczb, logo i cytatów. Brak danych: mniej konkretu albo pytanie przez Jarva.
-- Arkusz klatek przed renderem całości; gotowy film obejrzany jeszcze raz (arkusz z `qa_wideo.py`).
+- Arkusz klatek przed renderem całości; gotowy film obejrzany jeszcze raz (arkusz z `jarvo skrypt qa_wideo`).
 
 ## Definition of Done
 - [ ] rodzaj nazwany w RAPORT z uzasadnieniem; przeczytany tylko jego plik (plus kontrakt HTML, gdy dotyczy),
 - [ ] `BRIEF.md` wypełniony (z charakterem ruchu i ziarnem losowania ruchów), wynik zgodny z sekcją „Wynik” pliku rodzaju,
-- [ ] kontrola rodzaju odhaczona, `qa_wideo.py` bez błędów, `kontrola-wideo` ≥ 85.
+- [ ] kontrola rodzaju odhaczona, `jarvo skrypt qa_wideo` bez błędów, `kontrola-wideo` ≥ 85.

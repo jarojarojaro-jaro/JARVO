@@ -16,7 +16,7 @@ Nie to: coś ma zostać wyjaśnione → `explainer.md`; hasło jest treścią �
 | opener z wyglądem marki | `bang-motion` |
 | 15 stylów motion design (wrząca linia, izometria, morph, HUD, Bauhaus, synthwave, pixel…) | skill `style-motion`: karta stylu + moduły `/_lib/jarvo/` |
 | 43 style kina (akwarela, anime, pixel, papier, miedzioryt, sitodruk…) | `lemo-opuscar` |
-| 35 stylów malarskich jako żywy obraz (jaskinia, Van Gogh, Klimt, tusz, Hopper…), przegląd epok | skill `style-malarskie` (`malarz.py`) |
+| 35 stylów malarskich jako żywy obraz (jaskinia, Van Gogh, Klimt, tusz, Hopper…), przegląd epok | skill `style-malarskie` (`jarvo skrypt malarz`) |
 
 ## Struktura
 | 15 s | Rytm |
@@ -53,4 +53,4 @@ Muzyka (BPM, takty, licencja):                  Pętla tak/nie, długość, form
 - Klatka pierwsza obok ostatniej (pętla); czytelność na 360 px szerokości (zmniejsz arkusz i obejrzyj).
 
 ## Inspiracje
-`@@PY@@ "$HERMES_HOME/scripts/"inspiracje.py motion-graphics --ile 3` (albo `--szukaj "infinite zoom"`, `--tag shader`).
+`jarvo skrypt inspiracje motion-graphics --ile 3` (albo `--szukaj "infinite zoom"`, `--tag shader`).

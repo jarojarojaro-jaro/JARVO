@@ -10,7 +10,7 @@ Dostępność: program `manimgx` jest od instalacji Jarva, a pierwsze wywołanie
 sumami (ok. 85 MB na Windows, 64 MB na macOS, kilkanaście sekund): pierwsze polecenie z limitem czasu terminala ok.
 900 s i jedno zdanie do właściciela („instaluję raz silnik animacji, ok. pół minuty”). `manimgx --version` = jest.
 Gdy ManimGX nie jest zainstalowany lub instalacja nie może się wykonać (brak sieci, inna suma), zgłoś to właścicielowi
-i wybierz inny silnik z tabeli w `SKILL.md` (wykres, algorytm: HTML z `html_wideo.py`; wzór krok po kroku: gramatyka
+i wybierz inny silnik z tabeli w `SKILL.md` (wykres, algorytm: HTML z `jarvo skrypt html_wideo`; wzór krok po kroku: gramatyka
 `3b1b`). Błędu instalacji nie obchodzisz.
 
 ## Kod i polecenia
@@ -46,27 +46,27 @@ manimgx render script.py Scena1 -r 1920x1080 --fps 30 -o out/scena1.mp4         
    `surface.set_fill_by_value(axes=axes, colorscale=[BLUE, GREEN, YELLOW], axis=2)`, szachownica:
    `set_fill_by_checkerboard(KOLOR1, KOLOR2)`.
 6. **Bez `self.say()`** (lektor fal.ai, wysyła tekst poza serwer, klucz FAL_KEY) i bez `manimgx present` / `preview`
-   (okno, przeglądarka). Polski lektor jest nasz: `film.py narracja` / `film.py lektor` (Matcha, Edge TTS,
+   (okno, przeglądarka). Polski lektor jest nasz: `jarvo skrypt film narracja` / `jarvo skrypt film lektor` (Matcha, Edge TTS,
    `wideo_lib.speak_many`) daje czasy słów, pod nie ustawiasz `run_time` i `self.wait()`; głos dokłada
-   `projekt.py z-kodu --glos`, nie scena. `add_subcaption` nie zastępuje napisów: napisy robi `projekt.py`.
+   `jarvo skrypt projekt z-kodu --glos`, nie scena. `add_subcaption` nie zastępuje napisów: napisy robi `jarvo skrypt projekt`.
 
 ## Sklejanie scen: najpierw stały klatkaż
 ManimGX zapisuje MP4 o **zmiennym klatkażu**: klatka trzymana na końcu (`self.wait()`) to jedna długa klatka.
 Sklejanie (`concat`) albo filtr `fps=` kończy taką scenę na początku tej klatki, czyli gubi ostatnie ~1–1,5 s
-(scena 2,5 s → 1,03 s). Dlatego **każda scena przez `montaz.py napraw --fps 30`** (fps + powielenie ostatniej
+(scena 2,5 s → 1,03 s). Dlatego **każda scena przez `jarvo skrypt montaz napraw --fps 30`** (fps + powielenie ostatniej
 klatki do pełnej długości z kontenera, zakres TV, yuv420p), dopiero potem sklejanie:
 
 ```bash
 for s in scena1 scena2 scena3; do
-  @@PY@@ "$HERMES_HOME/scripts/montaz.py" napraw out/$s.mp4 -o out/$s-30.mp4 --fps 30
+  jarvo skrypt montaz napraw out/$s.mp4 -o out/$s-30.mp4 --fps 30
 done
 printf "file '%s'\n" "$PWD"/out/scena{1,2,3}-30.mp4 > sceny.txt      # ścieżki pełne: concat liczy je od listy
 ffmpeg -y -f concat -safe 0 -i sceny.txt -c copy out/obraz.mp4          # -c copy bezpieczne: sceny mają te same parametry
 ```
 
 `ffprobe out/obraz.mp4`: długość = suma scen (± 1 klatka na scenę). Klip ManimGX wstawiony jako ujęcie do
-`film.py` jest bezpieczny: normalizacja scen trzyma ostatnią klatkę do długości sceny. Dalej jak każdy film z kodu:
-`projekt.py z-kodu <film> --obraz out/obraz.mp4 …`, `qa_wideo.py --z-kodu`, `kontrola-wideo`.
+`jarvo skrypt film` jest bezpieczny: normalizacja scen trzyma ostatnią klatkę do długości sceny. Dalej jak każdy film z kodu:
+`jarvo skrypt projekt z-kodu <film> --obraz out/obraz.mp4 …`, `jarvo skrypt qa_wideo --z-kodu`, `kontrola-wideo`.
 
 ## Czasy i pamięć (CPU 4 vCPU, bez GPU)
 | Treść | Render na 1 s filmu | 30 s filmu |

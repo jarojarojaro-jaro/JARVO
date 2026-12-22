@@ -12,7 +12,7 @@ Ostatnia klatka = pierwsza, więc film się zapętla. Pasuje do promo produktu, 
 ```xml
 <wejscia>
   Produkt + URL, 8–12 stanów UI, które opowiadają historię, prawdziwe dane w każdym stanie
-  (z assety.py albo od klienta), kolory i fonty marki + jeden akcent, muzyka ~120 BPM (albo synteza), formaty.
+  (z jarvo skrypt assety albo od klienta), kolory i fonty marki + jeden akcent, muzyka ~120 BPM (albo synteza), formaty.
 </wejscia>
 <kierunek>
   Jeden kontener, zero cięć. Kursor prowadzi każdą zmianę. Ciepłe neutralne tło, jeden akcent.
@@ -28,12 +28,12 @@ Ostatnia klatka = pierwsza, więc film się zapętla. Pasuje do promo produktu, 
   2. Sprężyny w zamkniętej postaci; wartość z wieloma celami = suma sprężyn, jedna na zmianę.
   3. Tekst w przemieniającym się kontenerze wchodzi po starcie przemiany i wychodzi przed następną.
   4. Wskaźniki (zakładki): przód i tył na różnych sprężynach, więc się rozciągają.
-  5. Siatka bitów z rytm.py; start na mocnym bicie; dźwięki UI (click, pop, whoosh) z sound.mjs na zdarzeniach.
-  6. Render html_wideo.py wideo (bez podklatek); szybki ruch = smuga i duchy z /_lib/jarvo/ruch.js.
+  5. Siatka bitów z jarvo skrypt rytm; start na mocnym bicie; dźwięki UI (click, pop, whoosh) z sound.mjs na zdarzeniach.
+  6. Render jarvo skrypt html_wideo wideo (bez podklatek); szybki ruch = smuga i duchy z /_lib/jarvo/ruch.js.
 </budowa>
 <pulapki>
   Nigdy will-change na tym, co kamera skaluje (rozmyty tekst).
-  Ostatnia klatka = pierwsza, łącznie z pozycją i prędkością kursora (krytyka.py petla).
+  Ostatnia klatka = pierwsza, łącznie z pozycją i prędkością kursora (jarvo skrypt krytyka petla).
 </pulapki>
 <start>
   Najpierw lista stanów na siatce bitów (tabela: takt, bit, stan, treść, dźwięk). Dopiero potem kod.
@@ -49,4 +49,4 @@ Ostatnia klatka = pierwsza, więc film się zapętla. Pasuje do promo produktu, 
 | … | … | … | … | … | … |
 
 ## Kontrola
-`krytyka.py pasek` na każdej przemianie (tekst nie nachodzi), `krytyka.py petla` (szew), `determinizm`.
+`jarvo skrypt krytyka pasek` na każdej przemianie (tekst nie nachodzi), `jarvo skrypt krytyka petla` (szew), `determinizm`.

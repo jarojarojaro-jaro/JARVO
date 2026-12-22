@@ -19,7 +19,7 @@ metadata:
 Film krótki wygrywa w pierwszych 2 sekundach i przegrywa na każdej zbędnej. Wzorce hooków i struktur z polskimi
 przykładami: `references/hooki.md`; metoda (trzy warstwy, 18 taktyk, korpus słów klientów): skill `hooki`.
 Film, który coś wyjaśnia (explainer, „wyjaśnij mi filmem”, film z kodu z lektorem): zasady narracji, budżet słów
-i kontrola w `references/narracja.md`, tekst w pliku `narracja.txt` dla `film.py narracja`.
+i kontrola w `references/narracja.md`, tekst w pliku `narracja.txt` dla `jarvo skrypt film narracja`.
 
 ## Kiedy użyć
 - Przed każdym filmem z lektorem albo tekstem na ekranie (`krotki-film`, `film-z-kodu`, `warianty-ab`).
@@ -45,8 +45,8 @@ formie bierz tylko zasady (hak = zwrot wartości, jedna scena = jedna zmiana), n
 
 ## Kroki
 1. **Jedno zdanie przesłania** („Widz ma wyjść z przekonaniem, że…”). Nie da się → temat za szeroki, zawęź.
-2. **Budżet słów:** krótki film (`film.py render`) długość × 2,5 słowa/s (lektor +0%), 30 s ≈ 70 słów;
-   film z narracją (`film.py narracja`, pauzy z akapitów) × 2, 60 s ≈ 120 słów. Hook ≤ 12 słów, scena ≤ 22.
+2. **Budżet słów:** krótki film (`jarvo skrypt film render`) długość × 2,5 słowa/s (lektor +0%), 30 s ≈ 70 słów;
+   film z narracją (`jarvo skrypt film narracja`, pauzy z akapitów) × 2, 60 s ≈ 120 słów. Hook ≤ 12 słów, scena ≤ 22.
 3. **Hook (0–2 s):** wzorzec z `references/hooki.md`, taktyka ze skilla `hooki`; konkret, liczba, konflikt albo
    obietnica; bez „Cześć, dziś…”. Wypisz **trzy warstwy**: obraz pierwszej sekundy, zdanie lektora, tekst ekranowy
    (≤ 5 słów, zrozumiały bez dźwięku). Tekst ekranowy nie powtarza lektora: dokłada stawkę albo wywołuje odbiorcę.
@@ -57,13 +57,13 @@ formie bierz tylko zasady (hak = zwrot wartości, jedna scena = jedna zmiana), n
 5. **Obraz do każdej sceny:** co widać (konkretny obiekt i kadr, nie „coś o kawie”), zapytanie stock po angielsku.
 6. **CTA** jedno, na końcu (i opcjonalnie wpleciony w połowie przy > 40 s).
 7. **Czytanie na głos:** zdania krótkie, bez nawiasów, skrótów i cyfr rzymskich; liczby tak, jak mają być czytane
-   („dwa razy”, „30 procent”). Test: `film.py lektor "<hook>" -o out/hook.mp3` → czas hooka ≤ 2,5 s.
+   („dwa razy”, „30 procent”). Test: `jarvo skrypt film lektor "<hook>" -o out/hook.mp3` → czas hooka ≤ 2,5 s.
 
 ## Wyjścia
 - `out/wideo/SCENARIUSZ.md`: przesłanie, odbiorca, długość, tabela scen (nr, tekst lektora, tekst ekranowy, obraz,
   zapytanie stock, czas szacowany), CTA, źródła faktów.
 - Film z narracją: `out/wideo/src/narracja.txt` (zdanie w linii, akapit = ujęcie) i wynik
-  `film.py narracja --sprawdz` bez ostrzeżeń albo z powodem w RAPORT.
+  `jarvo skrypt film narracja --sprawdz` bez ostrzeżeń albo z powodem w RAPORT.
 
 ## Definition of Done
 - [ ] jedno przesłanie; hook ≤ 12 słów i ≤ 2,5 s czytania, trzy warstwy hooka bez powtórzeń,

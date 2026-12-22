@@ -18,7 +18,7 @@ metadata:
 
 Pierwsze cięcie mowy samymi prostymi cięciami: wypowiedź łatwo śledzić, a mówca dalej brzmi jak on sam.
 Sens i kolejność wypowiedzi zostają, a dźwięk, kolor, kadr, przebitki i napisy robią kolejne kroki przepisu.
-Narzędzie: `"$HERMES_HOME/scripts/ciecie.py"` (`plan`, `tekst`, `usun`, `przywroc`, `zloz`, `sprawdz`), a przypadki
+Narzędzie: `jarvo skrypt ciecie` (`plan`, `tekst`, `usun`, `przywroc`, `zloz`, `sprawdz`), a przypadki
 trudniejsze i przykłady są w [`references/reguly.md`](references/reguly.md).
 
 ## Kiedy użyć
@@ -30,14 +30,14 @@ trudniejsze i przykłady są w [`references/reguly.md`](references/reguly.md).
 - Film z lektora syntetycznego bez nagrania → `krotki-film` (lektor nie ma dubli).
 
 ## Kroki
-1. **Plan:** `@@PY@@ "$HERMES_HOME/scripts/ciecie.py" plan <nagranie> -o out/wideo/<film>/edl.json --cisza <próg>
+1. **Plan:** `jarvo skrypt ciecie plan <nagranie> -o out/wideo/<film>/edl.json --cisza <próg>
    --wypelniacze`, z progiem ciszy z tabeli tempa niżej.
-2. **Cały tekst:** `ciecie.py tekst out/wideo/<film>/edl.json` czytasz od początku do końca, zanim ruszysz pierwszą decyzję.
+2. **Cały tekst:** `jarvo skrypt ciecie tekst out/wideo/<film>/edl.json` czytasz od początku do końca, zanim ruszysz pierwszą decyzję.
 3. **Decyzje:** każdą decyzję planu i każde miejsce, którego plan nie znalazł, rozstrzygasz według reguł niżej
-   (`ciecie.py usun … --slowa A-B --powod "…"`, `ciecie.py przywroc … --decyzja N`).
+   (`jarvo skrypt ciecie usun … --slowa A-B --powod "…"`, `jarvo skrypt ciecie przywroc … --decyzja N`).
 4. **Złącza:** każdą linię `⚠` audytu złączy na końcu `tekst` rozstrzygasz przed złożeniem.
 5. **Spójność:** czytasz tekst po cięciu jeszcze raz jako widz (sekcja „Spójność”).
-6. **Złożenie i kontrola:** `ciecie.py zloz` i `ciecie.py sprawdz` jak w skillu `nagranie` (kroki 6 i 7).
+6. **Złożenie i kontrola:** `jarvo skrypt ciecie zloz` i `jarvo skrypt ciecie sprawdz` jak w skillu `nagranie` (kroki 6 i 7).
 7. **Do decyzji:** wątpliwe miejsca wpisujesz do `out/RAPORT.md` w sekcji „Do decyzji” (sekcja „Kiedy pytać właściciela”).
 
 ## Tempo według rodzaju
@@ -98,4 +98,4 @@ w zakładce „Mowa”.
 - [ ] cały tekst przeczytany przed decyzjami i po nich, każdy dubel i każda linia `⚠` rozstrzygnięte,
 - [ ] żadne porzucone podejście ani jego kawałek nie zostało przy złączu, żadne zdanie nie straciło sensu,
 - [ ] pauzy według tabeli tempa, żaden kawałek krótszy niż 1 s między cięciami bez powodu,
-- [ ] `ciecie.py sprawdz`: 0 cięć w słowie i 0 pyknięć, wątpliwości w „Do decyzji”.
+- [ ] `jarvo skrypt ciecie sprawdz`: 0 cięć w słowie i 0 pyknięć, wątpliwości w „Do decyzji”.

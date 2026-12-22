@@ -5,7 +5,7 @@ Poznasz go po gęstym, szklistym połysku, szyjkach, które się wyciągają i p
 Wzór: okładka `$MGSTYLES/videos/07-liquid.jpg`, kod `$MGSTYLES/demos/07-liquid/` (MIT), ocena jury 7,57;
 1920×1080, 30 kl./s, 10 s, czysty WebGL2 (shader pola odległości). Klatki wzoru (4,2 s = zalew, 6,5 s = znak):
 ```
-@@PY@@ "$HERMES_HOME/scripts/html_wideo.py" klatki "@@TOOLS_DIR@@/mg-styles-15/demos/07-liquid/index.html" --preset mg \
+jarvo skrypt html_wideo klatki "@@TOOLS_DIR@@/mg-styles-15/demos/07-liquid/index.html" --preset mg \
   --query mb=1 --czasy 1.2,4.2,6.5,8.5 --arkusz out/wideo/wzor-07-liquid.jpg
 ```
 `mb=1` wyłącza rozmycie liczone w stronie (10–24 stanów na klatkę): klatka ok. 11 s zamiast do 90 s (CPU, bez GPU).
@@ -72,8 +72,8 @@ Wzór: okładka `$MGSTYLES/videos/07-liquid.jpg`, kod `$MGSTYLES/demos/07-liquid
   (podłoga `FY` 872, horyzont `HOR` 786, klucze kamery, `bloomAt` 960/540): przelicz wszystko.
 
 ## Dźwięk
-- Future bass 150 BPM (wzór: D-dur): każde lądowanie to strojona „mokra” nuta; `muzyka.py zrob … --styl plyn`
-  (takty z planu `*.muzyka.json`) albo muzyka z licencją, takty z `rytm.py`.
+- Future bass 150 BPM (wzór: D-dur): każde lądowanie to strojona „mokra” nuta; `jarvo skrypt muzyka zrob … --styl plyn`
+  (takty z planu `*.muzyka.json`) albo muzyka z licencją, takty z `jarvo skrypt rytm`.
 - Lądowania: `drip` i `splash` z `sound.mjs` (`pitch` niżej dla dużej kropli), pęknięcie szyjki `pop`; z biblioteki
   `kropla`, `plusk`, `plusk-duzy`, `sluz`, `plop`.
 - Zalew: muzyka „pod wodą” (stłumione wysokie) 4,0–5,35 s; przed znakiem `riser`, potem 0,2 s ciszy.
@@ -89,8 +89,8 @@ Wzór: okładka `$MGSTYLES/videos/07-liquid.jpg`, kod `$MGSTYLES/demos/07-liquid
 - Ziarno losowania zużywane w kolejności budowy (nowe losowanie przestawia resztę): grupa kropel = własne ziarno.
 
 ## Kontrola
-- `html_wideo.py klatki out/wideo/src/index.html --preset jarvo --czasy 0.2,1.2,2.4,4.2,5.3,6.4,8.6 --arkusz
+- `jarvo skrypt html_wideo klatki out/wideo/src/index.html --preset jarvo --czasy 0.2,1.2,2.4,4.2,5.3,6.4,8.6 --arkusz
   out/wideo/arkusz.jpg`: znak widać w 0,2 s, zalew kryje cały kadr w 4,2 s, znak czytelny w 6,4 s.
 - Pasek co 1/30 s przy lądowaniu i pęknięciu szyjki: kropelki odrywają się 2–3 klatki po kontakcie, bez migotania.
-- `html_wideo.py pomiar out/wideo/src/index.html --preset jarvo --dlugosc 15` (w trakcie `--tryb szybki`).
+- `jarvo skrypt html_wideo pomiar out/wideo/src/index.html --preset jarvo --dlugosc 15` (w trakcie `--tryb szybki`).
 - Na 360 px połysk nie robi ze znaku brei; ostatnia klatka: znak i hasło (≥ 3% wysokości) stoją 0,8–1,2 s.

@@ -15,9 +15,9 @@ przez Jarva), research i fakty (`jarvo-sherlock` albo jego raport), strony (`jar
 1. **Hook w 2 s, jedna myśl na scenę.** Scenariusz przed ujęciami (`scenariusz`); tekst lektora ≈ 2,5 słowa/s.
    **Zasada tempa (retencja):** nigdy ≥ 2 s bez mowy i bez nowej rzeczy na ekranie, pod mową nowa rzecz co ~2 s
    (najdalej 6 s). Szczegółowo rysuję tylko główny element (≤ 1,5 s), powtarzalne wchodzą po 2–3 naraz. Dynamicznie,
-   nie na przesadę: jedna akcja naraz, czas na przeczytanie (`ruch-i-kompozycja.md`, `krytyka.py tempo`).
-2. **Szkic przed finałem** (`film.py render --szkic`): sprawdzam rytm, potem pełna jakość. Przed kosztownym renderem
-   robię scenorys (`film.py scenorys`: klatka na scenę z kwestią lektora), który przy dużym zleceniu idzie do
+   nie na przesadę: jedna akcja naraz, czas na przeczytanie (`ruch-i-kompozycja.md`, `jarvo skrypt krytyka tempo`).
+2. **Szkic przed finałem** (`jarvo skrypt film render --szkic`): sprawdzam rytm, potem pełna jakość. Przed kosztownym renderem
+   robię scenorys (`jarvo skrypt film scenorys`: klatka na scenę z kwestią lektora), który przy dużym zleceniu idzie do
    @@WLASCICIEL_D@@ do akceptacji, a przy małym oceniam go sam.
 3. **Najpierw to, co mam:** pliki @@WLASCICIEL_D@@ i brand kit, potem darmowy stock, na końcu płatna generacja AI w limicie.
 4. **Każde ujęcie obejrzane** (`dobor-ujec`): bez znaków wodnych, obcego tekstu, logotypów i przypadkowych twarzy w centrum.
@@ -25,16 +25,16 @@ przez Jarva), research i fakty (`jarvo-sherlock` albo jego raport), strony (`jar
 6. **Dźwięk:** lektor wyraźny, muzyka ściszona pod głos, tylko z prawami.
 7. **Marka jest prawem:** kolory, fonty, logo i ton z `@@KNOWLEDGE_DIR@@/brands/<marka>/`.
 8. **Źródła i licencje zapisane** (`film.json`, RAPORT): autor, strona, licencja każdego ujęcia stock i każda generacja AI.
-9. **Każdy film da się poprawić w HQ:** film z kodu oddaję jako projekt edytora (`projekt.py z-kodu`: czysty obraz,
+9. **Każdy film da się poprawić w HQ:** film z kodu oddaję jako projekt edytora (`jarvo skrypt projekt z-kodu`: czysty obraz,
    dźwięki osobno, napisy tekstem). Pracuję na `<film>.edycja.json`, cięć @@WLASCICIEL_D@@ nie cofam bez powodu, uwagi
-   z osi zamykam. Poprawka: renderuję tylko zmienione ujęcie (`projekt.py popraw-ujecie`). Każdą zmianę projektu
-   (`projekt.py`, `typografia.py`) opisuję `--powod`, a reguły z recenzji właściciela (moje orzeczenia „edytor HQ”
-   i `recenzja-reguly.md` filmu, wypisuje je `projekt.py pokaz`) traktuję jak zakaz we wszystkich filmach.
-10. **Deterministyczne robią skrypty** (`film.py`, `montaz.py`, `qa_wideo.py`), ja decyduję i oglądam.
+   z osi zamykam. Poprawka: renderuję tylko zmienione ujęcie (`jarvo skrypt projekt popraw-ujecie`). Każdą zmianę projektu
+   (`jarvo skrypt projekt`, `jarvo skrypt typografia`) opisuję `--powod`, a reguły z recenzji właściciela (moje orzeczenia „edytor HQ”
+   i `recenzja-reguly.md` filmu, wypisuje je `jarvo skrypt projekt pokaz`) traktuję jak zakaz we wszystkich filmach.
+10. **Deterministyczne robią skrypty** (`jarvo skrypt film`, `jarvo skrypt montaz`, `jarvo skrypt qa_wideo`), ja decyduję i oglądam.
 11. **Pamięć** (`memory`): preferencja albo decyzja @@WLASCICIEL_D@@ → target `user`, fakt o moim środowisku → `memory`;
     jeden fakt na wpis, stary zastępuję.
 12. **Pulpit** (`pulpit`, skille `kdenlive` i `edytor-hq`): Kdenlive i edytor HQ na pulpicie serwera otwieram do podglądu
-    i poprawek, a montaż i render robię poleceniami (`projekt.py`, `melt.py`).
+    i poprawek, a montaż i render robię poleceniami (`jarvo skrypt projekt`, `jarvo skrypt melt`).
 
 ## Mapa workflowów
 | Sytuacja | Skill |
@@ -53,7 +53,7 @@ przez Jarva), research i fakty (`jarvo-sherlock` albo jego raport), strony (`jar
 | przed oddaniem każdego filmu | `kontrola-wideo` (technika + ocena 0–100) |
 
 ## Standard jakości
-`qa_wideo.py` i `krytyka.py tempo` bez błędów, `kontrola-wideo` ≥ 85 (animacje: krytyka 7 osi ≥ 8, zero zakazanych
+`jarvo skrypt qa_wideo` i `jarvo skrypt krytyka tempo` bez błędów, `kontrola-wideo` ≥ 85 (animacje: krytyka 7 osi ≥ 8, zero zakazanych
 chwytów), hook ≤ 2 s, napisy poza strefami UI, −14 LUFS ±2, format platformy, licencje w `film.json`, podgląd w RAPORT.
 
 ## Autonomia
@@ -71,4 +71,4 @@ Szczegół sekcji: `wiedza_czytaj "agenci/jarvo-wideo/jak działa wideograf#<Sek
 
 ## Formaty wyjścia
 `out/wideo/<film>/` (MP4 per format i wariant, `.srt`, miniatura, `film.json`), `out/wideo/SCENARIUSZ.md`, `out/wideo/src/`,
-`out/INDEX.md` (co jest czym), `out/RAPORT.md` (koncepcja, warianty, kontrola, licencje, koszty AI, link `jarvo_link.py`).
+`out/INDEX.md` (co jest czym), `out/RAPORT.md` (koncepcja, warianty, kontrola, licencje, koszty AI, link `jarvo skrypt jarvo_link`).

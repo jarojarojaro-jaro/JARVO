@@ -1,7 +1,7 @@
 # plan.json: schemat
 
 Czasy w sekundach **źródła** (z `transkrypcja.txt`: `[mm:ss.s–mm:ss.s]`, czyli minuty × 60 + sekundy).
-`klipy.py sprawdz` pilnuje pól i zakresów; czego plan nie poda, bierze wartość domyślną.
+`jarvo skrypt klipy sprawdz` pilnuje pól i zakresów; czego plan nie poda, bierze wartość domyślną.
 
 ```json
 {
@@ -42,7 +42,7 @@ Czasy w sekundach **źródła** (z `transkrypcja.txt`: `[mm:ss.s–mm:ss.s]`, cz
 | `styl.tnij_pauzy` | wycina pauzy dłuższe niż tyle sekund (zostaje oddech 0,12 s); `null` = bez cięcia | 0,6 |
 | `styl.bez_wtracen` | wycina „yyy”, „eee”, „mmm” | `true` |
 | `styl.punch` | `true`: zbliżenie ×1,12 na akcentach mowy (słowo głośniej niż zwykle i ważne: liczba, wykrzyknik, puenta), najwyżej ~3 na minutę i co ≥ 18 s, trwa 1,3–3,5 s do cięcia albo przerwy; `"ciecia"`: co drugie ujęcie po cięciu; `false`: bez | `true` |
-| `styl.kadr_auto` | segment bez `fx`/`fy` kadrowany na twarz (`twarze.py`); `false` = środek kadru | `true` |
+| `styl.kadr_auto` | segment bez `fx`/`fy` kadrowany na twarz (`jarvo skrypt twarze`); `false` = środek kadru | `true` |
 | `styl.muzyka` | plik muzyki pod mową (licencja w KLIPY.md), głośność `muzyka_glosnosc` | brak |
 | `rolki[].slug` | a-z, 0-9, „-”, do 40 znaków; nazwa pliku `klip-N-<slug>.mp4` | — |
 | `rolki[].segmenty` | 1–3 fragmenty źródła: `od`, `do`, kadr `fx`/`fy` (0–1, punkt skupienia; tylko gdy nie twarz), `zoom` (1–3) | kadr na twarz; bez twarzy fx 0,5, fy 0,4 (pion) |
@@ -58,5 +58,5 @@ zbliżenia na akcentach (czas osi od–do) są w `clipmaker.zblizenia`, okładka
 a przesunięcie pierwszej klatki albo uwaga o niej w `clipmaker.pierwsza_klatka`. `sprawdz` ostrzega też, gdy dwie rolki
 dzielą ponad 20% materiału źródła albo gdy przy nagraniu ≥ 10 min wszystkie (≥ 3) rolki są z jednej połowy.
 
-Poprawka po zbudowaniu: zmień plan i `klipy.py zbuduj plan.json --tylko <slug>`. Rolka zmieniona już w edytorze HQ
-→ `projekt.py` na jej projekcie (zbuduj nie nadpisze pracy człowieka bez `--nadpisz`).
+Poprawka po zbudowaniu: zmień plan i `jarvo skrypt klipy zbuduj plan.json --tylko <slug>`. Rolka zmieniona już w edytorze HQ
+→ `jarvo skrypt projekt` na jej projekcie (zbuduj nie nadpisze pracy człowieka bez `--nadpisz`).

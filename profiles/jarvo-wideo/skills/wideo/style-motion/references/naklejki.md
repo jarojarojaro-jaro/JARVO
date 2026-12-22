@@ -86,9 +86,9 @@ L307–359 (mapa i trasy), L392–452 (karta końcowa).
 - Prompt każe płótno 6000×3000, kod ma 2400×5900: liczy się kolejność punktów i ciągłość lotu, nie rozmiar.
 
 ## Kontrola
-- `html_wideo.py klatki out/wideo/src/index.html --preset jarvo --czasy 0.3,2,3.5,5,6.45,8.2,9.8
+- `jarvo skrypt html_wideo klatki out/wideo/src/index.html --preset jarvo --czasy 0.3,2,3.5,5,6.45,8.2,9.8
   --arkusz out/wideo/arkusz.jpg`: w każdej klatce jeden bohater i ta sama biel obrysu.
 - Obrys 10 px ± 2 na każdej naklejce (zmierz na klatce 1:1), cień miękki, bez ciemnych krawędzi.
 - Liczby: licznik = suma kategorii = wysokości słupków; sprawdź w kodzie i na klatce.
-- `html_wideo.py pomiar out/wideo/src/index.html --preset jarvo --dlugosc 15`: czas czytania, tekst nie pod UI.
+- `jarvo skrypt html_wideo pomiar out/wideo/src/index.html --preset jarvo --dlugosc 15`: czas czytania, tekst nie pod UI.
 - Ostatnia klatka: liczba i nagłówek czytelne na 360 px szerokości; kadr stoi ≥ 0,8 s.

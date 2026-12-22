@@ -9,14 +9,14 @@ Matthew Berman and Scarlet contributors, commit `80c117b`), trzy traktowania obr
 - Pierwsze zdanie ląduje od razu: cisza przed startem, chrząknięcie i falstart wypadają.
 - Przejście dialogowe z `--cisza 0.5`, a krótki oddech zostaje między odrębnymi myślami i przed puentą.
 - Uwaga mówcy do montażysty („wytnij to”, „powiem jeszcze raz”) wypada razem z pomyłką, której dotyczy.
-- Głos ma się zgadzać z ustami w całym filmie, więc po złożeniu `ciecie.py sprawdz` musi dać dryf poniżej pół klatki.
+- Głos ma się zgadzać z ustami w całym filmie, więc po złożeniu `jarvo skrypt ciecie sprawdz` musi dać dryf poniżej pół klatki.
 
 ## Dźwięk
-- `montaz.py glos` lekko: pogłos, szum wentylatora i dudnienie mają przestać przeszkadzać, a głos nie może brzmieć na przetworzony.
-- Każde zdanie stoi na tej samej głośności (`montaz.py glosnosc --lufs -14`), muzyka tylko gdy jest w projekcie albo w zleceniu.
+- `jarvo skrypt montaz glos` lekko: pogłos, szum wentylatora i dudnienie mają przestać przeszkadzać, a głos nie może brzmieć na przetworzony.
+- Każde zdanie stoi na tej samej głośności (`jarvo skrypt montaz glosnosc --lufs -14`), muzyka tylko gdy jest w projekcie albo w zleceniu.
 
 ## Zbliżenia (punch-in)
-- Na każdym jump cucie kadr się zmienia, żeby cięcie wyglądało jak nowe ujęcie: `montaz.py kadr … --twarz --edl edl.json --zblizenie 1.1`.
+- Na każdym jump cucie kadr się zmienia, żeby cięcie wyglądało jak nowe ujęcie: `jarvo skrypt montaz kadr … --twarz --edl edl.json --zblizenie 1.1`.
 - Zbliżenie przez jump cut to około 110% szerokiego kadru, zdanie z wagą około 120%, a dalej tylko zamierzone duże zbliżenie.
 - W środku zdania wystarczy łagodny krok w przód, a powrót do szerokiego kadru przychodzi dopiero na końcu myśli.
 - Cięcia blisko siebie dzielą jedno ciasne ujęcie, a po wyciętym długim czekaniu zdanie wchodzi w ciaśniejszym kadrze.
@@ -30,7 +30,7 @@ Matthew Berman and Scarlet contributors, commit `80c117b`), trzy traktowania obr
 - Po powrocie z przebitki kadr trzyma około 3 s przed zbliżeniem, żeby nie mignąć jednym kadrem i od razu drugim.
 - Odjazd tylko po to, żeby za chwilę znów najechać, pomijasz: od razu następny kadr albo spokojna chwila między nimi.
 - Zbliżenie nie przekracza szczegółów źródła: 1080p wytrzymuje około 120%, 4K do 200%.
-- W projekcie edytora pojedyncze zbliżenie poprawiasz na klipie: `projekt.py kadr <film> <id> --wypelnij --fx <x> --fy <y> --zoom 1.2 --powod "…"`.
+- W projekcie edytora pojedyncze zbliżenie poprawiasz na klipie: `jarvo skrypt projekt kadr <film> <id> --wypelnij --fx <x> --fy <y> --zoom 1.2 --powod "…"`.
 
 ## Obraz: osoba, nakładka, przykrycie
 Każde zdanie dostaje jedno z trzech traktowań, z jednym zdaniem powodu w planie (`out/wideo/<film>/PLAN.md`).
@@ -49,7 +49,7 @@ Każde zdanie dostaje jedno z trzech traktowań, z jednym zdaniem powodu w plani
 
 ## Przejścia i kolor
 - Cięcia w mowie i zbliżenia to zwykłe cięcia, a przejście dostaje tylko prawdziwy rozdział.
-- Dobrze naświetlone nagranie z jednej kamery bez zamówionego looku zostaje naturalne (`kolor.py auto`, bez looku).
+- Dobrze naświetlone nagranie z jednej kamery bez zamówionego looku zostaje naturalne (`jarvo skrypt kolor auto`, bez looku).
 
 ## Przed oddaniem
 - Głos zgadza się z ustami, przy żadnym złączu nie ma podwójnego słowa, uciętej sylaby ani resztki dubla.
