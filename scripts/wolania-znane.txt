@@ -11,6 +11,7 @@ CFUNCTYPE
 CalledProcessError
 CertGetNameStringW
 Client
+CloseHandle
 Communicate
 CompletedProcess
 Compound
@@ -76,6 +77,7 @@ LPWSTR
 Limits
 Listener
 LoadLibrary
+LocalFree
 Lock
 Mesher
 MethodType
