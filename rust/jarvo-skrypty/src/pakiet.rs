@@ -865,7 +865,7 @@ fn parsuj_float_yaml(t: &str) -> Option<f64> {
 pub fn uruchom(argv: &[String]) -> i32 {
     let mut zaleznosci = ZaleznosciNatywne;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
-    match rdzen::main(&mut zaleznosci, "pakiet.py", argv, &mut przerwanie) {
+    match rdzen::main::<Blad>(&mut zaleznosci, "pakiet.py", argv, &mut przerwanie) {
         Ok(rdzen::WynikMain::Kod(kod)) | Ok(rdzen::WynikMain::Wyjscie(kod)) => kod,
         Err(blad) => {
             wypisz_blad_z(&blad);

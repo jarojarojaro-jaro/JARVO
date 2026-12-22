@@ -393,7 +393,7 @@ impl rdzen::Zaleznosci<Blad> for ZaleznosciNatywne {
 pub fn uruchom(argv: &[String]) -> i32 {
     let mut zaleznosci = ZaleznosciNatywne;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
-    match rdzen::main("wydanie.py", argv, &mut zaleznosci, &mut przerwanie) {
+    match rdzen::main::<Blad>("wydanie.py", argv, &mut zaleznosci, &mut przerwanie) {
         Ok(rdzen::WynikMain::Kod { kod, wyjscie, bledy })
         | Ok(rdzen::WynikMain::SystemExit { kod, wyjscie, bledy }) => {
             wypisz_stdout(&wyjscie);
