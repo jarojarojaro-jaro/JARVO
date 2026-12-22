@@ -1,12 +1,12 @@
-//! Wiązanie `jarvo.jarvo_rdzen.hq_rozmowcy`: rozmówcy panelu w silniku (jarvo-rdzen `hq_rozmowcy`).
+//! Wiązanie `jarvo.jarvo_rdzen.hq_rozmowcy`: rozmówcy panelu w silniku (jarvo-logika-panelu `hq_rozmowcy`).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 
-use jarvo_rdzen::hq_rozmowcy as rdzen;
-use jarvo_rdzen::hq_rozmowcy::{BladOtoczenia, RaportDoDodania, Stan, Stat, Zaleznosci};
-use jarvo_rdzen::system;
+use jarvo_fundament::system;
+use jarvo_logika_panelu::hq_rozmowcy as rdzen;
+use jarvo_logika_panelu::hq_rozmowcy::{BladOtoczenia, RaportDoDodania, Stan, Stat, Zaleznosci};
 use pyo3::exceptions::{
     PyAttributeError, PyException, PyKeyError, PyOSError, PyRuntimeError, PyTypeError, PyValueError,
 };
@@ -17,8 +17,8 @@ use serde_json::Value;
 use crate::wspolne::{sciezka_py, sciezka_z, wartosc_py, z_json};
 
 pub const OPIS: &str = "Rozmówcy panelu w silniku (centrum §1, §3): lista z konfiguracji, stałe wątki i stan \
-                        na bieżąco, raporty rutyn, stany Hermesa i omp; logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/hq_rozmowcy.rs).";
+                        na bieżąco, raporty rutyn, stany Hermesa i omp; logika w jarvo-logika-panelu \
+                        (rust/jarvo-logika-panelu/src/hq_rozmowcy.rs).";
 
 /// Obiekt Pythona trzymany w rdzeniu; klonowanie zwiększa licznik odwołań.
 struct ObiektPy(Py<PyAny>);

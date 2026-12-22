@@ -1,14 +1,14 @@
 //! `jarvo version`: wersja kodu Jarva i przypięty Hermes, ten sam wiersz co `polecenie_wersja` z jarvo/cli.py.
 //! Odpowiedniki `srodowisko.wczytaj_json` i `biezace` oraz `instalator.katalog_aplikacji`, `wersja_aplikacji`
-//! i `head_gita` dla tego jednego polecenia; te moduły przejdą do jarvo-rdzen w częściach 3 i 4.
+//! i `head_gita` dla tego jednego polecenia; te moduły przejdą do jarvo-instalacja w częściach 3 i 4.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
-use jarvo_rdzen::manifest;
-use jarvo_rdzen::przenosne::nowe_linie;
-use jarvo_rdzen::{Blad, system};
+use jarvo_fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_fundament::przenosne::nowe_linie;
+use jarvo_fundament::{Blad, system};
+use jarvo_instalacja::manifest;
 use serde_json::Value;
 
 /// Wyjątek, który w Pythonie przerywał polecenie (`BŁĄD: <klasa>: <komunikat>`).
@@ -21,7 +21,7 @@ pub struct Awaria {
 impl Awaria {
     /// Klasa wyjątku Pythona dla błędu rdzenia i jego komunikat.
     pub fn z_bledu(blad: &Blad) -> Self {
-        use jarvo_rdzen::Rodzaj;
+        use jarvo_fundament::Rodzaj;
         let klasa = match blad {
             Blad::Utf8 { .. } => "UnicodeDecodeError",
             Blad::Json { .. } => "JSONDecodeError",
@@ -50,7 +50,7 @@ impl Awaria {
 
 /// Katalog aplikacji według bieżącej wersji albo kodu uruchomionego polecenia.
 pub fn katalog_aplikacji(program: &Path, kod: &Path) -> Result<PathBuf, Awaria> {
-    let biezace = jarvo_rdzen::srodowisko::biezace_programu(program);
+    let biezace = jarvo_instalacja::srodowisko::biezace_programu(program);
     match biezace.get("app") {
         Some(Value::String(app)) if !app.is_empty() => {
             let app = system::pathlib(app.as_ref());
@@ -173,7 +173,7 @@ pub fn opis_hermesa(app: &Path) -> Result<String, Awaria> {
         Ok(pin) => pin,
         Err(
             e @ Blad::Komunikat {
-                rodzaj: jarvo_rdzen::Rodzaj::ZlyTyp,
+                rodzaj: jarvo_fundament::Rodzaj::ZlyTyp,
                 ..
             },
         ) => return Err(Awaria::z_bledu(&e)),

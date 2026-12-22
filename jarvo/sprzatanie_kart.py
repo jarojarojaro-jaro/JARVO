@@ -11,7 +11,7 @@ Zadanie odwołane przez właściciela (`jarvo flota stop`, `odwolaj`): wpis w `<
 i natychmiastowe zatrzymanie wszystkich scope'ów zadania (`zatrzymaj_karte`: SIGTERM, po chwili SIGKILL), także
 trwającego przebiegu. 8.12 odwołany zakup dawał kolejne przebiegi, a „stop” zostawiał pracujące procesy.
 
-Re-eksport z modułu natywnego jarvo_rdzen; logika: rust/jarvo-rdzen/src/sprzatanie_kart.rs, wiązanie z Pythonem:
+Re-eksport z modułu natywnego jarvo_rdzen; logika: rust/jarvo-narzedzia/src/sprzatanie_kart.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/sprzatanie_kart.rs, budowa modułu: rust/README.md.
 """
 from .jarvo_rdzen.sprzatanie_kart import (WZOR_SCOPE, ZAPAS, STANY_ZAMKNIETE, KARTA, PLIK_ODWOLANYCH,  # noqa: F401

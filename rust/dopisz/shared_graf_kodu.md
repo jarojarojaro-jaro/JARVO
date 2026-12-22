@@ -1,4 +1,4 @@
-## rust/jarvo-rdzen/src/lib.rs
+## rust/jarvo-narzedzia/src/lib.rs
 pub mod shared_graf_kodu;
 
 ## rust/jarvo-py/src/lib.rs
@@ -8,7 +8,7 @@ mod shared_graf_kodu;
 ## rust/README.md
 * `shared/skills/graf-kodu/scripts/graf_kodu.py`: `jarvo.jarvo_rdzen.shared_graf_kodu`.
 
-## rust/jarvo-rdzen/src/blad.rs
+## rust/jarvo-fundament/src/blad.rs
     SystemExit,
     WyjscieKod,
     Timeout,
@@ -20,7 +20,7 @@ mod shared_graf_kodu;
 
 ## rust/Cargo.toml
 
-## rust/jarvo-rdzen/Cargo.toml
+## rust/jarvo-narzedzia/Cargo.toml
 
 ## rust/jarvo-py/Cargo.toml
 

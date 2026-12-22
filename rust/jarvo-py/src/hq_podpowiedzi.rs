@@ -1,11 +1,11 @@
-//! Wiązanie `hq/plugin/podpowiedzi.py`: podpowiedzi na ekranie startu (jarvo-rdzen `hq_podpowiedzi`).
+//! Wiązanie `hq/plugin/podpowiedzi.py`: podpowiedzi na ekranie startu (jarvo-logika-panelu `hq_podpowiedzi`).
 
 use std::io;
 use std::sync::{LazyLock, Mutex};
 
-use jarvo_rdzen::hq_podpowiedzi as rdzen;
-use jarvo_rdzen::hq_podpowiedzi::BladPodpowiedzi;
-use jarvo_rdzen::{Blad, Rodzaj};
+use jarvo_fundament::{Blad, Rodzaj};
+use jarvo_logika_panelu::hq_podpowiedzi as rdzen;
+use jarvo_logika_panelu::hq_podpowiedzi::BladPodpowiedzi;
 use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyModule, PyString, PyTuple};
@@ -14,8 +14,8 @@ use serde_json::{Map, Value};
 use crate::wspolne::{sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Podpowiedzi na ekranie startu, etap N0 warstwy nauki (docs/HQ.md „Ekran startu”): \
-                        startery z floty, ranking Beta i reakcje w nawyki.db; logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/hq_podpowiedzi.rs).";
+                        startery z floty, ranking Beta i reakcje w nawyki.db; logika w jarvo-logika-panelu \
+                        (rust/jarvo-logika-panelu/src/hq_podpowiedzi.rs).";
 
 pyo3::create_exception!(
     jarvo.jarvo_rdzen.hq_podpowiedzi,

@@ -1,5 +1,5 @@
 """Twarde zasady Komputera Jarva (etap K2, docs/KOMPUTER.md §6): re-eksport z modułu natywnego
-jarvo.jarvo_rdzen.infra_zasady. Logika: rust/jarvo-rdzen/src/infra_zasady.rs, wiązanie z Pythonem:
+jarvo.jarvo_rdzen.infra_zasady. Logika: rust/jarvo-komputer/src/infra_zasady.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/infra_zasady.rs, budowa modułu: rust/README.md.
 """
 import os as _os, sys as _sys

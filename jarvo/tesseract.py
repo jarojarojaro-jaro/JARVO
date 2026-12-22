@@ -1,5 +1,5 @@
 """Tesseract z conda-forge przez pixi (docs/NATYWNIE.md: E05, L04, I22, I23; vendor/pixi/tesseract): re-eksport
-z modułu natywnego jarvo_rdzen. Logika i opis: rust/jarvo-rdzen/src/tesseract.rs, wiązanie z Pythonem:
+z modułu natywnego jarvo_rdzen. Logika i opis: rust/jarvo-instalacja/src/tesseract.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/tesseract.rs, budowa modułu: rust/README.md.
 """
 from . import przenosne, srodowisko  # noqa: F401

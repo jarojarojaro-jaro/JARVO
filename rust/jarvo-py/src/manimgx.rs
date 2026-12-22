@@ -1,13 +1,13 @@
-//! Wiązanie `jarvo.manimgx`: program `manimgx` z instalacją przy pierwszym użyciu (jarvo-rdzen `manimgx`).
+//! Wiązanie `jarvo.manimgx`: program `manimgx` z instalacją przy pierwszym użyciu (jarvo-narzedzia `manimgx`).
 
 use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::fundament::sciezka::{tekst, zlacz, zlacz_wiele};
-use jarvo_rdzen::manimgx as rdzen;
-use jarvo_rdzen::{Blad, system};
+use jarvo_fundament::sciezka::{tekst, zlacz, zlacz_wiele};
+use jarvo_fundament::{Blad, system};
+use jarvo_narzedzia::manimgx as rdzen;
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::{PyAttributeError, PyImportError, PyOSError, PyRuntimeError};
 use pyo3::prelude::*;
@@ -17,8 +17,8 @@ use pyo3::types::{PyByteArray, PyBytes, PyDict, PyList, PyString, PyTuple};
 use crate::wspolne::{otoczenie, sciezka_py, sciezka_z, wyjatek, z_json};
 
 pub const OPIS: &str = "ManimGX w Jarvie natywnie: program `manimgx` z instalacją przy pierwszym użyciu \
-                        (docs/NATYWNIE.md M04, etap E11); logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/manimgx.rs).";
+                        (docs/NATYWNIE.md M04, etap E11); logika w jarvo-narzedzia \
+                        (rust/jarvo-narzedzia/src/manimgx.rs).";
 
 static KLASA_BLEDU: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static MODUL: PyOnceLock<Py<PyDict>> = PyOnceLock::new();

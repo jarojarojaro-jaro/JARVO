@@ -1,4 +1,4 @@
-## rust/jarvo-rdzen/src/lib.rs
+## rust/jarvo-instalacja/src/lib.rs
 pub mod zmiany_hosta;
 
 ## rust/jarvo-py/src/lib.rs
@@ -8,13 +8,13 @@ mod zmiany_hosta;
 ## rust/README.md
 * `jarvo/zmiany_hosta.py`: `jarvo.jarvo_rdzen.zmiany_hosta`.
 
-## rust/jarvo-rdzen/src/blad.rs
+## rust/jarvo-fundament/src/blad.rs
 
 ## rust/jarvo-py/src/wspolne.rs
 
 ## rust/Cargo.toml
 
-## rust/jarvo-rdzen/Cargo.toml
+## rust/jarvo-instalacja/Cargo.toml
 caseless = "0.2"
 
 ## rust/jarvo-py/Cargo.toml

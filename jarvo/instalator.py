@@ -1,6 +1,6 @@
 """Instalator Jarva natywnie: `jarvo instaluj` po bootstrapie (docs/NATYWNIE.md, c3, c1, c4, N01, L01–L03, H05,
 S01, S11, F12; etapy E3 i E4): re-eksport z modułu natywnego jarvo_rdzen. Logika i opis:
-rust/jarvo-rdzen/src/instalator.rs, wiązanie z Pythonem: rust/jarvo-py/src/instalator.rs, budowa modułu:
+rust/jarvo-instalacja/src/instalator.rs, wiązanie z Pythonem: rust/jarvo-py/src/instalator.rs, budowa modułu:
 rust/README.md.
 """
 from __future__ import annotations

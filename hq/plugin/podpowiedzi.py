@@ -15,7 +15,7 @@
   „exactly 3”), więc próg 0,25 nie ukrywa starterów, tylko ustala kolejność; remis = stała kolejność listy.
   Starter odrzucony 2 razy bez kliknięcia śpi 14 dni, 3 razy = wyłączony; `nigdy` = nigdy więcej.
 Bez tokenów i bez modelu. Testy: tests/test_aplikacja.py. Re-eksport z modułu natywnego `jarvo_rdzen`; logika:
-rust/jarvo-rdzen/src/hq_podpowiedzi.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_podpowiedzi.rs.
+rust/jarvo-logika-panelu/src/hq_podpowiedzi.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_podpowiedzi.rs.
 """
 import os as _os, sys as _sys
 from pathlib import Path as _Path

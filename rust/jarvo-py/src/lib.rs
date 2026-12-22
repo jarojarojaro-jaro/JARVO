@@ -1,4 +1,4 @@
-//! Moduł natywny jarvo_rdzen: logika Jarva z Rusta (skrzynia jarvo-rdzen) dla pakietu jarvo. Leży w pakiecie jako
+//! Moduł natywny jarvo_rdzen: wiązania skrzyń Jarva dla pakietu jarvo. Leży w pakiecie jako
 //! jarvo/jarvo_rdzen.abi3.so; pliki pakietu jarvo re-eksportują jego podmoduły o tych samych nazwach.
 
 use pyo3::prelude::*;

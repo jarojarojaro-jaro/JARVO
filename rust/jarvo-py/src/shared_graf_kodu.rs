@@ -1,7 +1,7 @@
 //! Wiązanie `jarvo.shared_graf_kodu`: mapa kodu (graf wywołań) na silniku codebase-memory-mcp
-//! (jarvo-rdzen `shared_graf_kodu`).
+//! (jarvo-narzedzia `shared_graf_kodu`).
 
-use jarvo_rdzen::shared_graf_kodu as rdzen;
+use jarvo_narzedzia::shared_graf_kodu as rdzen;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyString};
 

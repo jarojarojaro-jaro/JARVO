@@ -1,6 +1,6 @@
 """Agenci właściciela: `jarvo agent nowy|lista|wdroz` i ta sama droga z panelu (Ustawienia › Zespół › Nowy agent,
 hq/plugin/trasy_aplikacji.py) i z rozmowy z Jarvem (docs/FLEET.md „Agenci właściciela”). Re-eksport z modułu natywnego
-jarvo_rdzen; logika: rust/jarvo-rdzen/src/agenci.rs, wiązanie z Pythonem: rust/jarvo-py/src/agenci.rs, budowa modułu:
+jarvo_rdzen; logika: rust/jarvo-instalacja/src/agenci.rs, wiązanie z Pythonem: rust/jarvo-py/src/agenci.rs, budowa modułu:
 rust/README.md.
 """
 from .jarvo_rdzen.agenci import (INSTRUKCJA_MAKS, KATALOG, LOG, NAGLOWEK, NAZWA_MAKS, PROSBA, ROLA_MAKS, STAN,  # noqa: F401

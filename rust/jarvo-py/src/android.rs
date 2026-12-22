@@ -1,12 +1,12 @@
-//! Wiązanie `jarvo.android`: telefon testowy Twórcy aplikacji (jarvo-rdzen `android`).
+//! Wiązanie `jarvo.android`: telefon testowy Twórcy aplikacji (jarvo-instalacja `android`).
 
 use std::collections::HashSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::Blad;
-use jarvo_rdzen::android as rdzen;
-use jarvo_rdzen::sciezki::Uklad;
+use jarvo_fundament::Blad;
+use jarvo_fundament::sciezki::Uklad;
+use jarvo_instalacja::android as rdzen;
 use pyo3::exceptions::{PyAttributeError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
@@ -16,7 +16,7 @@ use crate::sciezki::uklad_z;
 use crate::wspolne::{BladWywolania, przerwanie_py, py_wynik, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Telefon testowy Twórcy aplikacji: `jarvo android status|on|off|ekran` (docs/NATYWNIE.md: \
-                        N12, U04, U05, E13, F08); logika w jarvo-rdzen (rust/jarvo-rdzen/src/android.rs).";
+                        N12, U04, U05, E13, F08); logika w jarvo-instalacja (rust/jarvo-instalacja/src/android.rs).";
 
 fn z_wynikiem<T>(wynik: Result<T, BladWywolania>, przerwanie: Option<PyErr>) -> PyResult<T> {
     match wynik {

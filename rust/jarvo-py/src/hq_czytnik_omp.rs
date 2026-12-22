@@ -1,10 +1,10 @@
-//! Wiązanie `jarvo.jarvo_rdzen.hq_czytnik_omp`: oś rozmowy z pliku sesji omp (jarvo-rdzen `hq_czytnik_omp`).
+//! Wiązanie `jarvo.jarvo_rdzen.hq_czytnik_omp`: oś rozmowy z pliku sesji omp (jarvo-logika-panelu `hq_czytnik_omp`).
 
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex};
 
-use jarvo_rdzen::hq_czytnik_omp::{self as rdzen, Czytnik, KluczSzczegolow};
-use jarvo_rdzen::system;
+use jarvo_fundament::system;
+use jarvo_logika_panelu::hq_czytnik_omp::{self as rdzen, Czytnik, KluczSzczegolow};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -14,7 +14,7 @@ use serde_json::Value;
 use crate::wspolne::{sciezka_z, wartosc_py, z_json};
 
 pub const OPIS: &str = "Oś rozmowy z pliku sesji omp (*.jsonl, wersja 3), tylko odczyt (docs/centrum §3.2, krok 1d); \
-                        logika w jarvo-rdzen (rust/jarvo-rdzen/src/hq_czytnik_omp.rs).";
+                        logika w jarvo-logika-panelu (rust/jarvo-logika-panelu/src/hq_czytnik_omp.rs).";
 
 static CZYTNIK: LazyLock<Mutex<Czytnik>> = LazyLock::new(|| Mutex::new(Czytnik::new()));
 static SZCZEGOLY: PyOnceLock<Py<PyDict>> = PyOnceLock::new();

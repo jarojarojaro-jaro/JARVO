@@ -1,11 +1,11 @@
-//! Wiązanie `jarvo.sesje_omp`: wykonawca sesji omp z wpisu `sesje.json` (jarvo-rdzen `sesje_omp`).
+//! Wiązanie `jarvo.sesje_omp`: wykonawca sesji omp z wpisu `sesje.json` (jarvo-instalacja `sesje_omp`).
 
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use jarvo_rdzen::sesje_omp::{self as rdzen, Arg, KategoriaBledu, Swiat, WynikPolecenia, Zrodlo};
+use jarvo_instalacja::sesje_omp::{self as rdzen, Arg, KategoriaBledu, Swiat, WynikPolecenia, Zrodlo};
 use pyo3::exceptions::{
     PyAttributeError, PyBaseException, PyKeyboardInterrupt, PyOSError, PySystemExit, PyTypeError, PyValueError,
 };
@@ -19,7 +19,7 @@ use crate::sciezki::uklad_z;
 use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z, wartosc_py, z_json};
 
 pub const OPIS: &str = "Wykonawca sesji omp z wpisu `sesje.json`: stan, terminal z blokadą, skrzynka (rozmówca \
-panel), straż, naprawa i `jarvo przed-restartem`; logika w jarvo-rdzen (rust/jarvo-rdzen/src/sesje_omp.rs).";
+panel), straż, naprawa i `jarvo przed-restartem`; logika w jarvo-instalacja (rust/jarvo-instalacja/src/sesje_omp.rs).";
 
 fn z_json_krotka<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
     match v {
@@ -736,7 +736,7 @@ impl Swiat for PySwiat {
     fn spanie(&self, czas: f64) -> Result<(), Self::Blad> {
         let mut przerwanie: Option<Py<PyBaseException>> = None;
         let wynik = Python::attach(|py| {
-            py.detach(|| -> Result<(), jarvo_rdzen::Blad> {
+            py.detach(|| -> Result<(), jarvo_fundament::Blad> {
                 let deadline = Instant::now() + Duration::from_secs_f64(czas.max(0.0));
                 loop {
                     let pozostalo = deadline.saturating_duration_since(Instant::now());
@@ -746,7 +746,7 @@ impl Swiat for PySwiat {
                     std::thread::sleep(pozostalo.min(Duration::from_millis(20)));
                     if let Err(e) = Python::attach(|py| py.check_signals()) {
                         przerwanie = Some(Python::attach(|py| e.into_value(py)));
-                        return Err(jarvo_rdzen::Blad::bez_sciezki(io::Error::from(
+                        return Err(jarvo_fundament::Blad::bez_sciezki(io::Error::from(
                             io::ErrorKind::Interrupted,
                         )));
                     }

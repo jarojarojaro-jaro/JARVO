@@ -5,8 +5,8 @@ use std::ffi::{CString, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::fundament::json;
-use jarvo_rdzen::{Blad, Rodzaj, system};
+use jarvo_fundament::json;
+use jarvo_fundament::{Blad, Rodzaj, system};
 use pyo3::exceptions::{
     PyAssertionError, PyAttributeError, PyBlockingIOError, PyFileExistsError, PyFileNotFoundError, PyKeyError,
     PyOSError, PyRuntimeError, PyTypeError, PyUnicodeDecodeError, PyValueError,

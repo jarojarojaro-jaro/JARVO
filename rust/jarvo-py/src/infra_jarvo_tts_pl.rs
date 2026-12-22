@@ -1,6 +1,6 @@
-//! Wiązanie `jarvo.infra_jarvo_tts_pl`: polski normalizator tekstu lektora (jarvo-rdzen `infra_jarvo_tts_pl`).
+//! Wiązanie `jarvo.infra_jarvo_tts_pl`: polski normalizator tekstu lektora (jarvo-narzedzia `infra_jarvo_tts_pl`).
 
-use jarvo_rdzen::infra_jarvo_tts_pl as rdzen;
+use jarvo_narzedzia::infra_jarvo_tts_pl as rdzen;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
 
@@ -8,7 +8,7 @@ use crate::wspolne::py_wynik;
 
 pub const OPIS: &str = "Polski normalizator tekstu lektora (jarvo-tts, głosy pl-PL-Matcha-*): liczby, daty, godziny, \
                         kwoty, procenty, jednostki, numery telefonów, skróty i skrótowce na słowa, zanim tekst trafi do \
-                        fonemizera; logika w jarvo-rdzen (rust/jarvo-rdzen/src/infra_jarvo_tts_pl.rs).";
+                        fonemizera; logika w jarvo-narzedzia (rust/jarvo-narzedzia/src/infra_jarvo_tts_pl.rs).";
 
 /// Forma rzeczownika po liczbie: (1, 2-4, 5+); 12-14 i 22, 25... jak 5+.
 #[pyfunction]

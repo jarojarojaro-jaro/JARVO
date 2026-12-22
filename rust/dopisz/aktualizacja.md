@@ -1,4 +1,4 @@
-## rust/jarvo-rdzen/src/lib.rs
+## rust/jarvo-instalacja/src/lib.rs
 pub mod aktualizacja;
 
 ## rust/jarvo-py/src/lib.rs
@@ -8,7 +8,7 @@ mod aktualizacja;
 ## rust/README.md
 * `jarvo/aktualizacja.py`: `jarvo.jarvo_rdzen.aktualizacja`.
 
-## rust/jarvo-rdzen/src/blad.rs
+## rust/jarvo-fundament/src/blad.rs
     Aktualizacja,
 
 ## rust/jarvo-py/src/wspolne.rs
@@ -16,7 +16,7 @@ mod aktualizacja;
 
 ## rust/Cargo.toml
 
-## rust/jarvo-rdzen/Cargo.toml
+## rust/jarvo-instalacja/Cargo.toml
 
 ## rust/jarvo-py/Cargo.toml
 

@@ -1,6 +1,6 @@
-//! Wiązanie `jarvo.bin_floty`: programy floty w `<program>/bin-floty` (jarvo-rdzen `bin_floty`).
+//! Wiązanie `jarvo.bin_floty`: programy floty w `<program>/bin-floty` (jarvo-instalacja `bin_floty`).
 
-use jarvo_rdzen::bin_floty as rdzen;
+use jarvo_instalacja::bin_floty as rdzen;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyString, PyTuple};
 
@@ -8,7 +8,7 @@ use crate::sciezki::uklad_z;
 use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z};
 
 pub const OPIS: &str = "Programy floty w `<program>/bin-floty` (docs/NATYWNIE.md: S01, F12, V11, E05; kontrakt z \
-                        scripts/build.py); logika w jarvo-rdzen (rust/jarvo-rdzen/src/bin_floty.rs).";
+                        scripts/build.py); logika w jarvo-instalacja (rust/jarvo-instalacja/src/bin_floty.rs).";
 
 pyo3::create_exception!(
     jarvo.bin_floty,
@@ -141,7 +141,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("NA_ZYWO", PyTuple::new(py, rdzen::NA_ZYWO)?)?;
     m.add("WSZYSTKIE", PyTuple::new(py, rdzen::WSZYSTKIE)?)?;
     m.add("_DATA_ZIP", PyTuple::new(py, rdzen::DATA_ZIP)?)?;
-    m.add("WINDOWS", jarvo_rdzen::sciezki::WINDOWS)?;
+    m.add("WINDOWS", jarvo_fundament::sciezki::WINDOWS)?;
     m.add("BladProgramow", py.get_type::<BladProgramow>())?;
     m.add_function(wrap_pyfunction!(nazwa_pliku, m)?)?;
     m.add_function(wrap_pyfunction!(zbuduj_kolo, m)?)?;

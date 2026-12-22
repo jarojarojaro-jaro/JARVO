@@ -1,4 +1,4 @@
-//! Wiązanie `jarvo.nadzorca`: nadzorca procesów Jarva (jarvo-rdzen `nadzorca`).
+//! Wiązanie `jarvo.nadzorca`: nadzorca procesów Jarva (jarvo-instalacja `nadzorca`).
 
 use std::any::Any;
 use std::io;
@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::nadzorca as rdzen;
-use jarvo_rdzen::sciezki::{Uklad, WINDOWS};
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::sciezki::{Uklad, WINDOWS};
+use jarvo_instalacja::nadzorca as rdzen;
 use pyo3::exceptions::{
     PyEOFError, PyOSError, PyPermissionError, PyRuntimeError, PySystemExit, PyTimeoutError, PyValueError,
 };
@@ -22,8 +22,8 @@ use crate::sciezki::uklad_z;
 use crate::wspolne::{sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Nadzorca procesów Jarva (docs/NATYWNIE.md: H04, H09, H22, c2, I10, N03): pętla usług, kanał \
-                        sterowania, znacznik zatrzymania, logi i usługa `jarvo serwis`; logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/nadzorca.rs).";
+                        sterowania, znacznik zatrzymania, logi i usługa `jarvo serwis`; logika w jarvo-instalacja \
+                        (rust/jarvo-instalacja/src/nadzorca.rs).";
 
 pyo3::create_exception!(
     jarvo.nadzorca,
@@ -1966,7 +1966,7 @@ impl UslugaObj {
         let r = self.r.lock().unwrap_or_else(|e| e.into_inner());
         format!(
             "Usluga(nazwa={}, argv={:?}, kolejnosc={})",
-            jarvo_rdzen::system::repr_napisu(&r.nazwa),
+            jarvo_fundament::system::repr_napisu(&r.nazwa),
             r.argv,
             r.kolejnosc
         )

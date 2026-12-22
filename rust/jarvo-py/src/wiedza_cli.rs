@@ -1,11 +1,11 @@
-//! Wiązanie `jarvo.wiedza_cli`: skarbiec i rutyny (jarvo-rdzen `wiedza_cli`).
+//! Wiązanie `jarvo.wiedza_cli`: skarbiec i rutyny (jarvo-wiedza `wiedza_cli`).
 
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::fundament::json::wczytaj_json;
-use jarvo_rdzen::sciezki::LINUX;
-use jarvo_rdzen::system;
-use jarvo_rdzen::wiedza_cli as rdzen;
+use jarvo_fundament::json::wczytaj_json;
+use jarvo_fundament::sciezki::LINUX;
+use jarvo_fundament::system;
+use jarvo_wiedza::wiedza_cli as rdzen;
 use pyo3::exceptions::{
     PyAttributeError, PyImportError, PyIndexError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyValueError,
 };
@@ -19,7 +19,7 @@ use crate::wspolne::{
 };
 
 pub const OPIS: &str = "Skarbiec i rutyny natywnie: `jarvo wiedza`, `jarvo rutyny` (docs/NATYWNIE.md, etap E7: \
-                        K02, K03, K07, K08, H06, I36); logika w jarvo-rdzen (rust/jarvo-rdzen/src/wiedza_cli.rs).";
+                        K02, K03, K07, K08, H06, I36); logika w jarvo-wiedza (rust/jarvo-wiedza/src/wiedza_cli.rs).";
 
 #[pyclass(module = "jarvo.jarvo_rdzen.wiedza_cli", name = "_WynikProcesu")]
 #[derive(Debug)]
@@ -67,7 +67,7 @@ fn dane_wyjscia<'py>(py: Python<'py>, dane: Option<&[u8]>) -> PyResult<Bound<'py
         None => Ok(py.None().into_bound(py)),
         Some(b) if cfg!(windows) => {
             let lossy = String::from_utf8_lossy(b);
-            let tekst = jarvo_rdzen::przenosne::nowe_linie(&lossy);
+            let tekst = jarvo_fundament::przenosne::nowe_linie(&lossy);
             Ok(PyString::new(py, tekst.as_ref()).into_any())
         }
         Some(b) => Ok(PyBytes::new(py, b).into_any()),
@@ -172,7 +172,7 @@ fn hermes_python_py(py: Python<'_>, checkout: &Path) -> PyResult<PathBuf> {
         let p = sciezka_z(&wynik)?;
         Ok(system::pathlib(p.as_os_str()))
     } else {
-        Ok(jarvo_rdzen::srodowisko::hermes_python(checkout))
+        Ok(jarvo_instalacja::srodowisko::hermes_python(checkout))
     }
 }
 
@@ -291,7 +291,7 @@ impl rdzen::Operacje<BladWywolania> for OperacjePy {
         }))
     }
 
-    fn katalog_aplikacji(&mut self, _u: &jarvo_rdzen::sciezki::Uklad) -> Result<PathBuf, BladWywolania> {
+    fn katalog_aplikacji(&mut self, _u: &jarvo_fundament::sciezki::Uklad) -> Result<PathBuf, BladWywolania> {
         z_py(Python::attach(|py| {
             let u = self.u_obj(py)?;
             let m = py.import("jarvo.instalator")?;
@@ -307,7 +307,7 @@ impl rdzen::Operacje<BladWywolania> for OperacjePy {
 
     fn stan_serwisu(
         &mut self,
-        _u: &jarvo_rdzen::sciezki::Uklad,
+        _u: &jarvo_fundament::sciezki::Uklad,
         ot: &Self::Otoczenie,
     ) -> Result<(Option<Value>, String), BladWywolania> {
         z_py(Python::attach(|py| {
@@ -338,7 +338,7 @@ impl rdzen::Operacje<BladWywolania> for OperacjePy {
         }))
     }
 
-    fn jest_lekka(&mut self, _u: &jarvo_rdzen::sciezki::Uklad) -> Result<bool, BladWywolania> {
+    fn jest_lekka(&mut self, _u: &jarvo_fundament::sciezki::Uklad) -> Result<bool, BladWywolania> {
         z_py(Python::attach(|py| {
             let u = self.u_obj(py)?;
             let m = py.import("jarvo.instalator")?;
@@ -388,7 +388,7 @@ impl rdzen::Operacje<BladWywolania> for OperacjePy {
 
     fn flota_zainstaluj(
         &mut self,
-        _u: &jarvo_rdzen::sciezki::Uklad,
+        _u: &jarvo_fundament::sciezki::Uklad,
         ot: &Self::Otoczenie,
         env: &Value,
     ) -> Result<Value, BladWywolania> {
@@ -424,7 +424,7 @@ impl rdzen::Operacje<BladWywolania> for OperacjePy {
     fn flota_potwierdz_restart_panelu(
         &mut self,
         ot: &Self::Otoczenie,
-        _u: &jarvo_rdzen::sciezki::Uklad,
+        _u: &jarvo_fundament::sciezki::Uklad,
         odcisk: &str,
     ) -> Result<bool, BladWywolania> {
         z_py(Python::attach(|py| {
@@ -440,7 +440,7 @@ impl rdzen::Operacje<BladWywolania> for OperacjePy {
     fn nadzorca_klient(
         &mut self,
         ot: &Self::Otoczenie,
-        _u: &jarvo_rdzen::sciezki::Uklad,
+        _u: &jarvo_fundament::sciezki::Uklad,
     ) -> Result<Self::KlientNadzorcy, BladWywolania> {
         z_py(Python::attach(|py| {
             let nadzorca = ot.bind(py).call_method1("modul", ("nadzorca",))?;
@@ -2036,7 +2036,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("KOMPILACJA_STARA_S", rdzen::KOMPILACJA_STARA_S)?;
     m.add("SCIEZKA_KORZENIA_MAKS", rdzen::SCIEZKA_KORZENIA_MAKS)?;
     m.add("CZAS_HERMESA", rdzen::CZAS_HERMESA)?;
-    m.add("WINDOWS", jarvo_rdzen::sciezki::WINDOWS)?;
+    m.add("WINDOWS", jarvo_fundament::sciezki::WINDOWS)?;
     m.add("LINUX", LINUX)?;
     let re = py.import("re")?;
     let mflag = re.getattr("M")?;

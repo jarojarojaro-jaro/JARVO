@@ -1,9 +1,9 @@
-//! Wiązanie `jarvo.chrome`: Google Chrome z systemu (jarvo-rdzen `chrome`).
+//! Wiązanie `jarvo.chrome`: Google Chrome z systemu (jarvo-instalacja `chrome`).
 
 use std::ffi::{OsStr, OsString};
 
-use jarvo_rdzen::chrome as rdzen;
-use jarvo_rdzen::system;
+use jarvo_fundament::system;
+use jarvo_instalacja::chrome as rdzen;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 
@@ -11,7 +11,7 @@ use crate::wspolne::{BladWywolania, otoczenie, prawdziwa_sciezka, prawdziwy_napi
 
 pub const OPIS: &str = "Google Chrome stable z systemu: jedyna przeglądarka Chromium Jarva natywnie (decyzja \
                         właściciela 29.11): kolejność szukania, zmienna próby, zdanie braku, wersja i marka; logika \
-                        w jarvo-rdzen (rust/jarvo-rdzen/src/chrome.rs).";
+                        w jarvo-instalacja (rust/jarvo-instalacja/src/chrome.rs).";
 
 type Szukaj<'a> = dyn FnMut(&str, Option<&OsStr>) -> Result<Option<OsString>, BladWywolania> + 'a;
 type Istnieje<'a> = dyn FnMut(&OsStr) -> Result<bool, BladWywolania> + 'a;

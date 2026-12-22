@@ -1,6 +1,6 @@
 [package]
 name = "jarvo-py"
-description = "Moduł natywny Pythona jarvo_rdzen (PyO3, stabilne ABI od Pythona 3.11) z logiką jarvo-rdzen"
+description = "Moduł natywny Pythona jarvo_rdzen (PyO3, stabilne ABI od Pythona 3.11)"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -14,7 +14,12 @@ test = false
 doctest = false
 
 [dependencies]
-jarvo-rdzen.workspace = true
+jarvo-fundament.workspace = true
+jarvo-instalacja.workspace = true
+jarvo-komputer.workspace = true
+jarvo-logika-panelu.workspace = true
+jarvo-narzedzia.workspace = true
+jarvo-wiedza.workspace = true
 pyo3.workspace = true
 serde_json.workspace = true
 

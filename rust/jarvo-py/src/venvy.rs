@@ -1,6 +1,6 @@
-//! Wiązanie `jarvo.venvy`: środowiska Pythona narzędzi z locków z sumami (jarvo-rdzen `venvy`).
+//! Wiązanie `jarvo.venvy`: środowiska Pythona narzędzi z locków z sumami (jarvo-instalacja `venvy`).
 
-use jarvo_rdzen::venvy as rdzen;
+use jarvo_instalacja::venvy as rdzen;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
@@ -10,7 +10,7 @@ use crate::wspolne::{BladWywolania, przerwanie_py, py_wynik, sciezka_py, sciezka
 
 pub const OPIS: &str = "Venvy Jarva z locków z sumami (docs/NATYWNIE.md: c3 krok 6, P01, P03, I31, E10, V01): \
                         budowa venv z uv, sprawdzanie sum locka, wpisy narzedzia.json, miejsce i sprzątanie \
-                        cache uv; logika w jarvo-rdzen (rust/jarvo-rdzen/src/venvy.rs).";
+                        cache uv; logika w jarvo-instalacja (rust/jarvo-instalacja/src/venvy.rs).";
 
 pyo3::create_exception!(
     jarvo.venvy,
@@ -321,7 +321,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("WZOR", rdzen::WZOR)?;
     m.add("WSP_VENVU", rdzen::WSP_VENVU)?;
     m.add("WSP_CACHE", rdzen::WSP_CACHE)?;
-    m.add("WINDOWS", jarvo_rdzen::sciezki::WINDOWS)?;
+    m.add("WINDOWS", jarvo_fundament::sciezki::WINDOWS)?;
     m.add("BladVenvu", py.get_type::<BladVenvu>())?;
     m.add_function(wrap_pyfunction!(do_instalacji, m)?)?;
     m.add_function(wrap_pyfunction!(katalog, m)?)?;

@@ -1,5 +1,5 @@
 """Ścieżki danych floty w HQ (docs/NATYWNIE.md W05, W12; bliźniak przeglądarki: hq/web/src/07-sciezki.js): re-eksport
-z modułu natywnego jarvo_rdzen. Logika i opis: rust/jarvo-rdzen/src/hq_sciezki.rs, wiązanie z Pythonem:
+z modułu natywnego jarvo_rdzen. Logika i opis: rust/jarvo-logika-panelu/src/hq_sciezki.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/hq_sciezki.rs, budowa modułu: rust/README.md.
 """
 import os as _os, sys as _sys

@@ -1,5 +1,5 @@
 """Hermes natywnie z przypięcia (docs/NATYWNIE.md: H01, H02, H03, H13, H16, H23, H24, I13; c3 punkt 5, c4):
-re-eksport z modułu natywnego jarvo_rdzen. Logika: rust/jarvo-rdzen/src/hermes.rs, wiązanie z Pythonem:
+re-eksport z modułu natywnego jarvo_rdzen. Logika: rust/jarvo-instalacja/src/hermes.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/hermes.rs, budowa modułu: rust/README.md.
 """
 from . import przenosne, srodowisko  # noqa: F401

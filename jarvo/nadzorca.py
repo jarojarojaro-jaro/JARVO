@@ -1,5 +1,5 @@
 """Nadzorca procesów Jarva, polecenie `jarvo serwis` (docs/NATYWNIE.md: H04, H09, H22, c2, I10, N03): re-eksport
-z modułu natywnego jarvo_rdzen. Logika: rust/jarvo-rdzen/src/nadzorca.rs, wiązanie z Pythonem:
+z modułu natywnego jarvo_rdzen. Logika: rust/jarvo-instalacja/src/nadzorca.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/nadzorca.rs, budowa modułu: rust/README.md.
 """
 from __future__ import annotations

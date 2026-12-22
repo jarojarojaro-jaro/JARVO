@@ -1,8 +1,8 @@
-//! Wiązanie `jarvo.zmiany_hosta`: dziennik zmian hosta (jarvo-rdzen `zmiany_hosta`).
+//! Wiązanie `jarvo.zmiany_hosta`: dziennik zmian hosta (jarvo-instalacja `zmiany_hosta`).
 
 use std::io;
 
-use jarvo_rdzen::zmiany_hosta as rdzen;
+use jarvo_instalacja::zmiany_hosta as rdzen;
 use pyo3::exceptions::{PyException, PyIndexError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyTuple};
@@ -14,8 +14,8 @@ use crate::wspolne::{
 };
 
 pub const OPIS: &str = "Dziennik zmian hosta (docs/NATYWNIE.md: D08, N08 i c4 \"jarvo uninstall\", krok 4): wpisy JSONL \
-                        w `<stan>/zmiany-hosta.jsonl`, cofanie od końca i PATH użytkownika; logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/zmiany_hosta.rs).";
+                        w `<stan>/zmiany-hosta.jsonl`, cofanie od końca i PATH użytkownika; logika w jarvo-instalacja \
+                        (rust/jarvo-instalacja/src/zmiany_hosta.rs).";
 
 /// Domyślny `log` (Pythonowe `print`).
 pub(crate) fn domyslny_log() -> Py<PyAny> {
@@ -304,7 +304,7 @@ fn cofnij<'py>(
         .filter(|r| !r.is_none())
         .map(|r| -> PyResult<_> { r.try_iter()?.map(|x| napis_py_do_rdzen(&x?)).collect() })
         .transpose()?;
-    let rejestr_py = rejestr_z(py, rejestr, jarvo_rdzen::sciezki::WINDOWS)?.map(|obiekt| RejestrPy { obiekt });
+    let rejestr_py = rejestr_z(py, rejestr, jarvo_fundament::sciezki::WINDOWS)?.map(|obiekt| RejestrPy { obiekt });
     let log_on = !log.is_none(py) && log.bind(py).is_truthy()?;
     let mut log_cb = |tekst: &str| -> Result<(), BladWywolania> {
         Python::attach(|py| {

@@ -1,9 +1,9 @@
-//! Wiązanie `jarvo.hq_budzenia`: wiersze budzenia kanbana (jarvo-rdzen `hq_budzenia`).
+//! Wiązanie `jarvo.hq_budzenia`: wiersze budzenia kanbana (jarvo-logika-panelu `hq_budzenia`).
 
 use std::collections::HashMap;
 
-use jarvo_rdzen::hq_budzenia as rdzen;
-use jarvo_rdzen::hq_budzenia::BladBudzenia;
+use jarvo_logika_panelu::hq_budzenia as rdzen;
+use jarvo_logika_panelu::hq_budzenia::BladBudzenia;
 use pyo3::exceptions::PyOverflowError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyString, PyTuple};
@@ -13,7 +13,7 @@ use crate::wspolne::{przerwanie_py, sciezka_z, wartosc_py, wyjatek};
 
 pub const OPIS: &str = "Wiersze budzenia kanbana w sesji członka wątku (docs/HQ.md „Rozmowy”): parsowanie i \
                         formatowanie wiadomości budzenia, raport rutyny, zdarzenia api_server z kanban.db; logika \
-                        w jarvo-rdzen (rust/jarvo-rdzen/src/hq_budzenia.rs).";
+                        w jarvo-logika-panelu (rust/jarvo-logika-panelu/src/hq_budzenia.rs).";
 
 fn domyslny_pusty() -> Py<PyAny> {
     Python::attach(|py| PyString::new(py, "").into_any().unbind())

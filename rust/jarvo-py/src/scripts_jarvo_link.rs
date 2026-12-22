@@ -1,12 +1,12 @@
-//! Wiązanie `jarvo.jarvo_rdzen.scripts_jarvo_link`: link do podglądu wyniku (jarvo-rdzen `scripts_jarvo_link`).
+//! Wiązanie `jarvo.jarvo_rdzen.scripts_jarvo_link`: link do podglądu wyniku (jarvo-narzedzia `scripts_jarvo_link`).
 
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::fundament::sciezka::{rodzic_pathlib, zlacz_wiele};
-use jarvo_rdzen::hq_hq_core as hq;
-use jarvo_rdzen::otoczenie::Proces;
-use jarvo_rdzen::scripts_jarvo_link as rdzen;
-use jarvo_rdzen::scripts_jarvo_link::{BladOperacji, Operacje};
+use jarvo_fundament::otoczenie::Proces;
+use jarvo_fundament::sciezka::{rodzic_pathlib, zlacz_wiele};
+use jarvo_logika_panelu::hq_hq_core as hq;
+use jarvo_narzedzia::scripts_jarvo_link as rdzen;
+use jarvo_narzedzia::scripts_jarvo_link::{BladOperacji, Operacje};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict};
@@ -15,7 +15,7 @@ use crate::hq_hq_core;
 use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z};
 
 pub const OPIS: &str = "Link do obejrzenia wyniku w przeglądarce użytkownika (serwer podglądu Jarvo HQ, port 9120); \
-                        logika w jarvo-rdzen (rust/jarvo-rdzen/src/scripts_jarvo_link.rs).";
+                        logika w jarvo-narzedzia (rust/jarvo-narzedzia/src/scripts_jarvo_link.rs).";
 
 impl BladOperacji for BladWywolania {
     fn wartosc(&self) -> Option<String> {

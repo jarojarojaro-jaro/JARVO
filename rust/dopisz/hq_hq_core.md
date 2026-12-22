@@ -1,4 +1,4 @@
-## rust/jarvo-rdzen/src/lib.rs
+## rust/jarvo-logika-panelu/src/lib.rs
 pub mod hq_hq_core;
 
 ## rust/jarvo-py/src/lib.rs
@@ -8,7 +8,7 @@ mod hq_hq_core;
 ## rust/README.md
 * `hq/plugin/hq_core.py`: `jarvo.jarvo_rdzen.hq_hq_core`.
 
-## rust/jarvo-rdzen/src/blad.rs
+## rust/jarvo-fundament/src/blad.rs
     Sqlite,
     SqliteZajety,
     SqliteBaza,
@@ -33,7 +33,7 @@ mod hq_hq_core;
 ## rust/Cargo.toml
 unicode-normalization = "0.1.26"
 
-## rust/jarvo-rdzen/Cargo.toml
+## rust/jarvo-logika-panelu/Cargo.toml
 unicode-normalization.workspace = true
 
 ## rust/jarvo-py/Cargo.toml

@@ -1,0 +1,19 @@
+[package]
+name = "jarvo-komputer"
+description = "Komputer i okna"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+jarvo-fundament.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+unicode-normalization.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[lints]
+workspace = true

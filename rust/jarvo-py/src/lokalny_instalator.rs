@@ -1,5 +1,5 @@
 //! Wiązanie `jarvo.lokalny_instalator`: instalacja lokalnego modelu jednym kliknięciem
-//! (jarvo-rdzen `lokalny_instalator`).
+//! (jarvo-instalacja `lokalny_instalator`).
 #![allow(clippy::too_many_arguments)] // Funkcje PyO3 odtwarzają sygnatury Pythona.
 #![allow(clippy::type_complexity)] // Typy callbacków odpowiadają adnotacjom Callable z Pythona.
 #![allow(clippy::collapsible_if)] // Zagnieżdżone warunki odtwarzają kolejność sprawdzeń z Pythona.
@@ -9,10 +9,10 @@ use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use jarvo_rdzen::lokalny_instalator::{
+use jarvo_fundament::sciezki::Uklad;
+use jarvo_instalacja::lokalny_instalator::{
     self as rdzen, BladHttp, BladInstalacji, BladL, BladUruchomienia, OpisProcesu, Proces, SpecHF, Sprzet, Swiat,
 };
-use jarvo_rdzen::sciezki::Uklad;
 use pyo3::exceptions::{PyException, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -24,8 +24,8 @@ use crate::wspolne::{sciezka_py, sciezka_z, slownik_py, wartosc_py, wyjatek, z_j
 
 pub const OPIS: &str = "Instalacja lokalnego modelu jednym kliknięciem (`jarvo local-ai zainstaluj` i panel Jarva): \
                         wykrywanie sprzętu, dobór modelu i okna, plany GGUF i MLX z manifestu i Hugging Face, \
-                        usługa systemd/nadzorca, sprawdzenie odpowiedzi i samonaprawa; logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/lokalny_instalator.rs).";
+                        usługa systemd/nadzorca, sprawdzenie odpowiedzi i samonaprawa; logika w jarvo-instalacja \
+                        (rust/jarvo-instalacja/src/lokalny_instalator.rs).";
 
 static SPRZET_KLASA: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 static SPEC_KLASA: PyOnceLock<Py<PyType>> = PyOnceLock::new();
@@ -151,7 +151,7 @@ _GGUF_POLA = {
 
 /// Tłumaczy zakodowany błąd `Rodzaj::LokalnyInstalator` na `BladInstalacjiLokalnej`.
 pub fn wyjatek_instalatora(py: Python<'_>, tekst: &str) -> PyErr {
-    let v: Value = jarvo_rdzen::fundament::json::loads(tekst).unwrap_or(Value::Null);
+    let v: Value = jarvo_fundament::json::loads(tekst).unwrap_or(Value::Null);
     let kod = v.get("kod").and_then(|x| x.as_str()).unwrap_or("");
     let pl = v.get("pl").and_then(|x| x.as_str()).unwrap_or("");
     let en = v.get("en").and_then(|x| x.as_str()).unwrap_or("");
@@ -678,7 +678,7 @@ impl Swiat for SwiatPy {
 
     fn sys_platform(&mut self) -> String {
         Python::attach(|py| -> PyResult<String> { py.import("sys")?.getattr("platform")?.extract() })
-            .unwrap_or_else(|_| jarvo_rdzen::system::SYS_PLATFORM.to_owned())
+            .unwrap_or_else(|_| jarvo_fundament::system::SYS_PLATFORM.to_owned())
     }
 
     fn env_os(&mut self) -> Result<Vec<(String, String)>, BladL> {
@@ -812,8 +812,8 @@ impl Swiat for SwiatPy {
         Python::attach(|py| -> PyResult<PathBuf> {
             let modul = py.import("jarvo.mlx_serwer")?;
             let plik: String = modul.getattr("__file__")?.extract()?;
-            let p = jarvo_rdzen::fundament::sciezka::rodzic_pathlib(Path::new(&plik)).join("mlx_serwer.py");
-            Ok(jarvo_rdzen::system::realpath(p.as_os_str()).unwrap_or(p))
+            let p = jarvo_fundament::sciezka::rodzic_pathlib(Path::new(&plik)).join("mlx_serwer.py");
+            Ok(jarvo_fundament::system::realpath(p.as_os_str()).unwrap_or(p))
         })
         .unwrap_or_else(|_| PathBuf::from("mlx_serwer.py"))
     }

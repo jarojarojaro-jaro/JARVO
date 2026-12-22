@@ -1,10 +1,10 @@
-//! Wiązanie `jarvo.dodatki`: dodatki lekkiej instalacji (jarvo-rdzen `dodatki`).
+//! Wiązanie `jarvo.dodatki`: dodatki lekkiej instalacji (jarvo-instalacja `dodatki`).
 
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::Blad;
-use jarvo_rdzen::dodatki::{self as rdzen, BladZaleznosci, BudowniczyPolecenia, Zaleznosci};
-use jarvo_rdzen::sciezki::Uklad;
+use jarvo_fundament::Blad;
+use jarvo_fundament::sciezki::Uklad;
+use jarvo_instalacja::dodatki::{self as rdzen, BladZaleznosci, BudowniczyPolecenia, Zaleznosci};
 use pyo3::exceptions::{PyKeyError, PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList};
@@ -14,7 +14,7 @@ use crate::sciezki::uklad_z;
 use crate::wspolne::{prawdziwa_sciezka, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Dodatki lekkiej instalacji: `jarvo dodatki [nazwa…|--wszystkie]` (docs/INSTALER.md „Lekka \
-                        instalacja”); logika w jarvo-rdzen (rust/jarvo-rdzen/src/dodatki.rs).";
+                        instalacja”); logika w jarvo-instalacja (rust/jarvo-instalacja/src/dodatki.rs).";
 
 /// Błąd wywołania zależności albo błędu rdzenia; wie, czy `stan` go połyka (`OSError`, `ValueError`, `KeyError`).
 #[derive(Debug)]

@@ -1,4 +1,4 @@
-## rust/jarvo-rdzen/src/lib.rs
+## rust/jarvo-instalacja/src/lib.rs
 pub mod lokalny_instalator;
 
 ## rust/jarvo-py/src/lib.rs
@@ -8,7 +8,7 @@ mod lokalny_instalator;
 ## rust/README.md
 * `jarvo/lokalny_instalator.py`: `jarvo.jarvo_rdzen.lokalny_instalator`.
 
-## rust/jarvo-rdzen/src/blad.rs
+## rust/jarvo-fundament/src/blad.rs
     LokalnyInstalator,
 
 ## rust/jarvo-py/src/wspolne.rs
@@ -17,7 +17,7 @@ mod lokalny_instalator;
 ## rust/Cargo.toml
 sha1 = "0.10"
 
-## rust/jarvo-rdzen/Cargo.toml
+## rust/jarvo-instalacja/Cargo.toml
 sha1.workspace = true
 
 ## rust/jarvo-py/Cargo.toml

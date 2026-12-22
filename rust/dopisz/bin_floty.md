@@ -1,4 +1,4 @@
-## rust/jarvo-rdzen/src/lib.rs
+## rust/jarvo-instalacja/src/lib.rs
 pub mod bin_floty;
 
 ## rust/jarvo-py/src/lib.rs
@@ -8,7 +8,7 @@ mod bin_floty;
 ## rust/README.md
 * `jarvo/bin_floty.py`: `jarvo.jarvo_rdzen.bin_floty`.
 
-## rust/jarvo-rdzen/src/blad.rs
+## rust/jarvo-fundament/src/blad.rs
     Programy,
 
 ## rust/jarvo-py/src/wspolne.rs
@@ -16,6 +16,6 @@ mod bin_floty;
 
 ## rust/Cargo.toml
 
-## rust/jarvo-rdzen/Cargo.toml
+## rust/jarvo-instalacja/Cargo.toml
 
 ## rust/jarvo-py/Cargo.toml

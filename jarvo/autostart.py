@@ -1,6 +1,6 @@
 """Autostart nadzorcy Jarva (docs/NATYWNIE.md: H22, c2 „Autostart”, N08 `jarvo autostart on/off/status`, D08).
 
-Re-eksport z modułu natywnego jarvo_rdzen; logika: rust/jarvo-rdzen/src/autostart.rs, wiązanie z Pythonem:
+Re-eksport z modułu natywnego jarvo_rdzen; logika: rust/jarvo-instalacja/src/autostart.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/autostart.rs, budowa modułu: rust/README.md.
 """
 from .jarvo_rdzen.autostart import (CO_ILE, DOMYSLNE, ETYKIETA, JEDNOSTKA, KLUCZ_RUN, LAUNCHCTL, LIMIT_ZATRZYMANIA,  # noqa: F401

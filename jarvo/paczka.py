@@ -1,5 +1,5 @@
 """Paczka przejęcia dla obcego silnika, blok powrotny dla omp i zapis obcej tury do `<skrzynka>/obce.jsonl`.
-Re-eksport z modułu natywnego jarvo_rdzen; logika: rust/jarvo-rdzen/src/paczka.rs, wiązanie z Pythonem:
+Re-eksport z modułu natywnego jarvo_rdzen; logika: rust/jarvo-instalacja/src/paczka.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/paczka.rs, budowa modułu: rust/README.md.
 """
 from .jarvo_rdzen.paczka import (BUDZET_HISTORII, BUDZET_POWROTU, KONCE_TURY, KROKI_WYNIKI, NAGLOWEK,  # noqa: F401

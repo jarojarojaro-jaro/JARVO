@@ -1,11 +1,11 @@
-//! Wiązanie `jarvo.jarvo_rdzen.hq_scalanie`: oś czasu wątku (jarvo-rdzen `hq_scalanie`).
+//! Wiązanie `jarvo.jarvo_rdzen.hq_scalanie`: oś czasu wątku (jarvo-logika-panelu `hq_scalanie`).
 
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
 
-use jarvo_rdzen::fundament::json::prawdziwa;
-use jarvo_rdzen::hq_scalanie::{self as rdzen, BladCzytnika, Linia, Pamieci, PlikArg, Pozycja, SesjaLinii};
+use jarvo_fundament::json::prawdziwa;
+use jarvo_logika_panelu::hq_scalanie::{self as rdzen, BladCzytnika, Linia, Pamieci, PlikArg, Pozycja, SesjaLinii};
 use pyo3::exceptions::{PyAttributeError, PyKeyError, PyKeyboardInterrupt, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBool, PyDict, PyInt, PyList, PyModule, PyString, PyTuple};
@@ -17,7 +17,7 @@ use crate::wspolne::{
 
 pub const OPIS: &str = "Oś czasu wątku (docs/HQ.md „Rozmowy”): wpisy aplikacji scalone z wierszami sesji \
                         członków, reguły pozycji, kursor, szczegóły kroku, widok kroku i pamięć pozycji; logika w \
-                        jarvo-rdzen (rust/jarvo-rdzen/src/hq_scalanie.rs).";
+                        jarvo-logika-panelu (rust/jarvo-logika-panelu/src/hq_scalanie.rs).";
 
 /// Tożsamość obiektu Pythona trzymana tylko tak długo, jak wpis pamięci LRU.
 #[derive(Debug)]

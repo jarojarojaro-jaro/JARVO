@@ -1,11 +1,11 @@
-//! Wiązanie `jarvo.autostart`: autostart nadzorcy (jarvo-rdzen `autostart`).
+//! Wiązanie `jarvo.autostart`: autostart nadzorcy (jarvo-instalacja `autostart`).
 
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io;
 
-use jarvo_rdzen::autostart as rdzen;
-use jarvo_rdzen::zmiany_hosta::Rejestr;
+use jarvo_instalacja::autostart as rdzen;
+use jarvo_instalacja::zmiany_hosta::Rejestr;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyString, PyTuple};
@@ -18,7 +18,7 @@ use crate::zmiany_hosta::{RejestrPy, domyslny_log, domyslny_rejestr, domyslny_wy
 
 pub const OPIS: &str = "Autostart nadzorcy Jarva (docs/NATYWNIE.md: H22, c2 „Autostart”, N08, D08): zadanie \
                         Harmonogramu na Windows, LaunchAgent na macOS, jednostka systemd --user na Linuksie; logika \
-                        w jarvo-rdzen (rust/jarvo-rdzen/src/autostart.rs).";
+                        w jarvo-instalacja (rust/jarvo-instalacja/src/autostart.rs).";
 
 pyo3::create_exception!(
     jarvo.autostart,
@@ -119,7 +119,7 @@ fn atrybut_modulu(py: Python<'_>, atrybut: &str) -> PyResult<Option<Py<PyAny>>> 
 fn wywolaj_attr(
     py: Python<'_>,
     atrybut: &str,
-    fallback: impl FnOnce() -> Result<String, jarvo_rdzen::Blad>,
+    fallback: impl FnOnce() -> Result<String, jarvo_fundament::Blad>,
 ) -> PyResult<String> {
     if let Some(f) = atrybut_modulu(py, atrybut)? {
         let wynik = f.bind(py).call0()?;
@@ -147,7 +147,7 @@ fn rejestr_autostart(py: Python<'_>, rejestr: Option<&Bound<'_, PyAny>>) -> PyRe
     if let Some(r) = rejestr.filter(|r| !r.is_none()) {
         return Ok(Some(r.clone().unbind()));
     }
-    if jarvo_rdzen::sciezki::WINDOWS {
+    if jarvo_fundament::sciezki::WINDOWS {
         return Ok(Some(domyslny_rejestr(py)?));
     }
     Ok(None)

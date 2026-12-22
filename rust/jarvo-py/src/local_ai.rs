@@ -1,10 +1,10 @@
-//! Wiązanie `jarvo.local_ai`: własne modele właściciela jako dostawca Local AI (jarvo-rdzen `local_ai`).
+//! Wiązanie `jarvo.local_ai`: własne modele właściciela jako dostawca Local AI (jarvo-instalacja `local_ai`).
 
 use std::path::Path;
 
-use jarvo_rdzen::local_ai::{self as rdzen, AkcjaArgumentu, Interfejs, ListaArg, PlanWynik, Wlaczenie};
-use jarvo_rdzen::sciezki::Uklad;
-use jarvo_rdzen::system;
+use jarvo_fundament::sciezki::Uklad;
+use jarvo_fundament::system;
+use jarvo_instalacja::local_ai::{self as rdzen, AkcjaArgumentu, Interfejs, ListaArg, PlanWynik, Wlaczenie};
 use pyo3::exceptions::{PyAttributeError, PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyModule, PyString};
@@ -15,8 +15,8 @@ use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, wartosc_py,
 
 pub const OPIS: &str = "Własne modele właściciela (serwer zgodny z OpenAI, np. llama-swap na karcie GPU) jako \
                         dostawca Local AI w wyborze modelu Jarva i agentów: ustawienie local-ai.json, wpis \
-                        providers.local-ai, lista zapasowych i instalacja; logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/local_ai.rs).";
+                        providers.local-ai, lista zapasowych i instalacja; logika w jarvo-instalacja \
+                        (rust/jarvo-instalacja/src/local_ai.rs).";
 
 fn opcjonalna_lista(obiekt: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Value>> {
     match obiekt {

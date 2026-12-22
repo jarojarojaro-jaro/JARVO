@@ -1,5 +1,5 @@
 """Okna X11 pulpitu Komputera Jarva (docs/KOMPUTER.md §6): re-eksport z modułu natywnego jarvo_rdzen. Logika i opis:
-rust/jarvo-rdzen/src/infra_okna.rs, wiązanie z Pythonem: rust/jarvo-py/src/infra_okna.rs, budowa modułu:
+rust/jarvo-komputer/src/infra_okna.rs, wiązanie z Pythonem: rust/jarvo-py/src/infra_okna.rs, budowa modułu:
 rust/README.md.
 """
 import os as _os, sys as _sys

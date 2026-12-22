@@ -1,4 +1,4 @@
-//! Wiązanie `jarvo.instalator`: instalator Jarva natywnie (jarvo-rdzen `instalator`).
+//! Wiązanie `jarvo.instalator`: instalator Jarva natywnie (jarvo-instalacja `instalator`).
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -6,10 +6,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use jarvo_rdzen::instalator as rdzen;
-use jarvo_rdzen::instalator::{BladI, Kategoria, Profil, Swiat, Wolumin, WynikAutostartu};
-use jarvo_rdzen::sciezki::Uklad;
-use jarvo_rdzen::system;
+use jarvo_fundament::sciezki::Uklad;
+use jarvo_fundament::system;
+use jarvo_instalacja::instalator as rdzen;
+use jarvo_instalacja::instalator::{BladI, Kategoria, Profil, Swiat, Wolumin, WynikAutostartu};
 use pyo3::exceptions::{
     PyAttributeError, PyImportError, PyKeyError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PySystemExit,
     PyTypeError, PyValueError,
@@ -23,8 +23,8 @@ use crate::sciezki::uklad_z;
 use crate::wspolne::{py_wynik, sciezka_py, sciezka_z, slownik_py, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Instalator Jarva natywnie: `jarvo instaluj` po bootstrapie (docs/NATYWNIE.md, c3, c1, c4, \
-                        N01, L01–L03, H05, S01, S11, F12; etapy E3 i E4); logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/instalator.rs).";
+                        N01, L01–L03, H05, S01, S11, F12; etapy E3 i E4); logika w jarvo-instalacja \
+                        (rust/jarvo-instalacja/src/instalator.rs).";
 
 pyo3::create_exception!(
     jarvo.instalator,
@@ -529,7 +529,7 @@ impl<'py> Adapter<'py> {
             return Err(if e.kind() == io::ErrorKind::Interrupted {
                 BladI::Obcy
             } else {
-                BladI::from(jarvo_rdzen::Blad::bez_sciezki(e))
+                BladI::from(jarvo_fundament::Blad::bez_sciezki(e))
             });
         }
         let f = self.ot.getattr("zapytaj_http").map_err(|e| self.zapisz(e))?;
@@ -557,7 +557,7 @@ impl<'py> Adapter<'py> {
             return Err(if e.kind() == io::ErrorKind::Interrupted {
                 BladI::Obcy
             } else {
-                BladI::from(jarvo_rdzen::Blad::bez_sciezki(e))
+                BladI::from(jarvo_fundament::Blad::bez_sciezki(e))
             });
         }
         let f = self.ot.getattr("sluchacz").map_err(|e| self.zapisz(e))?;
@@ -1685,7 +1685,7 @@ fn modul<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
 
 #[pyfunction]
 fn _program_systemowy(nazwa: &str) -> Option<String> {
-    jarvo_rdzen::przenosne::program(std::ffi::OsStr::new(nazwa), None).map(|p| p.to_string_lossy().into_owned())
+    jarvo_fundament::przenosne::program(std::ffi::OsStr::new(nazwa), None).map(|p| p.to_string_lossy().into_owned())
 }
 
 #[pyfunction]
@@ -3430,7 +3430,7 @@ fn _inst_inicjuj(
     platforma: Option<&str>,
 ) -> PyResult<()> {
     let app = sciezka_z(app)?;
-    let app = system::abspath(app.as_os_str()).map_err(|e| wyjatek(py, jarvo_rdzen::Blad::bez_sciezki(e)))?;
+    let app = system::abspath(app.as_os_str()).map_err(|e| wyjatek(py, jarvo_fundament::Blad::bez_sciezki(e)))?;
     let app = system::pathlib(app.as_os_str());
     let app_py = sciezka_py(py, &app)?;
     slf.setattr("u", Bound::clone(u))?;

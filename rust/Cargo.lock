@@ -546,29 +546,38 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 name = "jarvo"
 version = "0.1.0"
 dependencies = [
- "jarvo-rdzen",
+ "jarvo-fundament",
+ "jarvo-instalacja",
  "serde_json",
 ]
 
 [[package]]
-name = "jarvo-py"
+name = "jarvo-fundament"
 version = "0.1.0"
 dependencies = [
- "jarvo-rdzen",
- "pyo3",
- "pyo3-build-config",
+ "libc",
+ "regex",
+ "rusqlite",
+ "rustls",
+ "rustls-native-certs",
  "serde_json",
+ "sha2",
+ "unicode-normalization",
+ "ureq",
+ "url",
+ "webpki-roots 0.26.11",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
-name = "jarvo-rdzen"
+name = "jarvo-instalacja"
 version = "0.1.0"
 dependencies = [
  "bzip2 0.6.1",
  "caseless",
  "chrono",
  "flate2",
- "getrandom 0.2.17",
+ "jarvo-fundament",
  "libc",
  "liblzma",
  "regex",
@@ -579,12 +588,80 @@ dependencies = [
  "sha1",
  "sha2",
  "tar",
- "unicode-normalization",
- "ureq",
  "url",
  "webpki-roots 0.26.11",
  "windows-sys 0.101.0",
  "zip",
+]
+
+[[package]]
+name = "jarvo-komputer"
+version = "0.1.0"
+dependencies = [
+ "jarvo-fundament",
+ "libc",
+ "regex",
+ "serde_json",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "jarvo-logika-panelu"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "getrandom 0.2.17",
+ "jarvo-fundament",
+ "libc",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "sha2",
+ "unicode-normalization",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "jarvo-narzedzia"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "jarvo-fundament",
+ "libc",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "sha2",
+ "tar",
+ "zip",
+]
+
+[[package]]
+name = "jarvo-py"
+version = "0.1.0"
+dependencies = [
+ "jarvo-fundament",
+ "jarvo-instalacja",
+ "jarvo-komputer",
+ "jarvo-logika-panelu",
+ "jarvo-narzedzia",
+ "jarvo-wiedza",
+ "pyo3",
+ "pyo3-build-config",
+ "serde_json",
+]
+
+[[package]]
+name = "jarvo-wiedza"
+version = "0.1.0"
+dependencies = [
+ "jarvo-fundament",
+ "jarvo-instalacja",
+ "libc",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]

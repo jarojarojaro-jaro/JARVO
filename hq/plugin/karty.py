@@ -1,5 +1,5 @@
 """Karty pracy w wątku (docs/HQ.md „Rozmowy”, „Karty pracy”): re-eksport z modułu natywnego jarvo_rdzen.
-Logika: rust/jarvo-rdzen/src/hq_karty.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_karty.rs, budowa: rust/README.md.
+Logika: rust/jarvo-logika-panelu/src/hq_karty.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_karty.rs, budowa: rust/README.md.
 """
 import os as _os, sys as _sys
 from pathlib import Path as _Path

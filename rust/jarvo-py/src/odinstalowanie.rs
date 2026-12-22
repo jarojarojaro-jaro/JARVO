@@ -1,4 +1,4 @@
-//! Wiązanie `jarvo.odinstalowanie`: odinstalowanie Jarva natywnie (jarvo-rdzen `odinstalowanie`).
+//! Wiązanie `jarvo.odinstalowanie`: odinstalowanie Jarva natywnie (jarvo-instalacja `odinstalowanie`).
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -11,11 +11,11 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use jarvo_rdzen::odinstalowanie as rdzen;
-use jarvo_rdzen::odinstalowanie::{
+use jarvo_fundament::sciezki::Uklad;
+use jarvo_instalacja::odinstalowanie as rdzen;
+use jarvo_instalacja::odinstalowanie::{
     BladOd, Opcje, Otoczenie as OtoczenieRdzen, Sasiedzi, Wywolanie, Zaplecze as ZapleczeRdzen,
 };
-use jarvo_rdzen::sciezki::Uklad;
 use pyo3::exceptions::{
     PyAttributeError, PyBaseException, PyImportError, PyKeyboardInterrupt, PyOSError, PyOverflowError, PyRuntimeError,
     PyValueError,
@@ -30,7 +30,7 @@ use crate::wspolne::{napis_py_do_rdzen, napis_rdzen_do_py, sciezka_py, sciezka_z
 
 pub const OPIS: &str = "Odinstalowanie Jarva natywnie: `jarvo uninstall [--all] [--yes] [--json]` (docs/NATYWNIE.md: \
                         N11, c4 „jarvo uninstall”, D08, T08, etap E13) i narzędzia wspólne z aktualizacją; logika w \
-                        jarvo-rdzen (rust/jarvo-rdzen/src/odinstalowanie.rs).";
+                        jarvo-instalacja (rust/jarvo-instalacja/src/odinstalowanie.rs).";
 
 pyo3::create_exception!(
     jarvo.odinstalowanie,
@@ -926,7 +926,7 @@ impl Sasiedzi for SasiedziPy {
     }
 
     fn dom(&self) -> Result<PathBuf, BladOd> {
-        jarvo_rdzen::system::dom().map_err(BladOd::Blad)
+        jarvo_fundament::system::dom().map_err(BladOd::Blad)
     }
 }
 

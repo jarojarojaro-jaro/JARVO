@@ -1,11 +1,11 @@
-//! Wiązanie `jarvo.jarvo_rdzen.hq_hq_core`: logika pluginu HQ (jarvo-rdzen `hq_hq_core`).
+//! Wiązanie `jarvo.jarvo_rdzen.hq_hq_core`: logika pluginu HQ (jarvo-logika-panelu `hq_hq_core`).
 
 use std::cell::RefCell;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::Blad;
-use jarvo_rdzen::hq_hq_core as rdzen;
+use jarvo_fundament::Blad;
+use jarvo_logika_panelu::hq_hq_core as rdzen;
 use pyo3::exceptions::{PyAttributeError, PyKeyError, PyRuntimeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyFrozenSet, PyList, PySet, PyString, PyTuple};
@@ -18,8 +18,8 @@ use crate::wspolne::{
 
 pub const OPIS: &str = "Jarvo HQ: logika pluginu bez FastAPI i bez importów Hermesa (da się ją testować): tablica \
                         kanbana i sesje pracowników z SQLite, oś aktywności, decyzje, podgląd plików, załączniki \
-                        czatu, linki podglądu, typy plików i „Pokaż w folderze”; logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/hq_hq_core.rs).";
+                        czatu, linki podglądu, typy plików i „Pokaż w folderze”; logika w jarvo-logika-panelu \
+                        (rust/jarvo-logika-panelu/src/hq_hq_core.rs).";
 
 const NASZ_MODUL: &str = "jarvo.jarvo_rdzen.hq_hq_core";
 
@@ -29,7 +29,7 @@ fn zapamietaj(slot: &RefCell<Option<PyErr>>, e: PyErr) -> Blad {
         *s = Some(e);
     }
     drop(s);
-    Blad::komunikat(jarvo_rdzen::Rodzaj::ZlaWartosc, "wyjątek Pythona")
+    Blad::komunikat(jarvo_fundament::Rodzaj::ZlaWartosc, "wyjątek Pythona")
 }
 
 fn wartosc_py_hq(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
@@ -712,7 +712,7 @@ fn polecenie_folderu(
     which: Option<&Bound<'_, PyAny>>,
 ) -> PyResult<Py<PyAny>> {
     let s = plik.str()?.to_string_lossy().into_owned();
-    let system_name = system.unwrap_or(jarvo_rdzen::system::SYS_PLATFORM).to_owned();
+    let system_name = system.unwrap_or(jarvo_fundament::system::SYS_PLATFORM).to_owned();
     let env_obj = match env {
         Some(e) => e.clone(),
         None => py.import("os")?.getattr("environ")?,

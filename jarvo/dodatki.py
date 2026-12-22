@@ -1,5 +1,5 @@
 """Dodatki lekkiej instalacji: `jarvo dodatki [nazwa…|--wszystkie]` (docs/INSTALER.md „Lekka instalacja”): re-eksport
-z modułu natywnego jarvo_rdzen. Logika: rust/jarvo-rdzen/src/dodatki.rs, wiązanie z Pythonem:
+z modułu natywnego jarvo_rdzen. Logika: rust/jarvo-instalacja/src/dodatki.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/dodatki.rs, budowa modułu: rust/README.md.
 """
 from . import instalator, manifest, sciezki, srodowisko  # noqa: F401

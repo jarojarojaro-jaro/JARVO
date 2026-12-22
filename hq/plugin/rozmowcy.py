@@ -1,6 +1,6 @@
 """Rozmówcy panelu w silniku (centrum §1, §3): re-eksport z modułu natywnego jarvo_rdzen.hq_rozmowcy.
 
-Logika: rust/jarvo-rdzen/src/hq_rozmowcy.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_rozmowcy.rs,
+Logika: rust/jarvo-logika-panelu/src/hq_rozmowcy.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_rozmowcy.rs,
 budowa modułu: rust/README.md.
 """
 import os as _os, sys as _sys
