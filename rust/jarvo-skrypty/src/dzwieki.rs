@@ -473,13 +473,13 @@ fn kenney_url(paczka: &str) -> Option<&'static str> {
 
 fn role_id(id: &str) -> Vec<String> {
     ROLE.iter()
-        .filter(|(_, ids)| ids.iter().any(|i| *i == id))
+        .filter(|(_, ids)| ids.contains(&id))
         .map(|(rola, _)| (*rola).to_owned())
         .collect()
 }
 
 fn gra(d: &Dzwiek) -> bool {
-    d.kat == "gry" || GRA.iter().any(|i| *i == d.id)
+    d.kat == "gry" || GRA.contains(&d.id)
 }
 
 fn dzwiek(d: &(&'static str, &'static str, &'static str, &'static str, Zrodlo)) -> Dzwiek {
@@ -535,14 +535,14 @@ fn pobierz_pole<'a>(v: &'a Value, klucz: &str) -> Result<Option<&'a Value>, Blad
     }
 }
 
-fn jako_map_get<'a>(v: &'a Value) -> Result<&'a Map<String, Value>, BladSkryptu> {
+fn jako_map_get(v: &Value) -> Result<&Map<String, Value>, BladSkryptu> {
     match v {
         Value::Object(m) => Ok(m),
         inne => Err(blad_atrybutu(inne, "get")),
     }
 }
 
-fn lista_lub_pusta<'a>(v: Option<&'a Value>) -> Result<Vec<&'a Value>, BladSkryptu> {
+fn lista_lub_pusta(v: Option<&Value>) -> Result<Vec<&Value>, BladSkryptu> {
     match v {
         None => Ok(Vec::new()),
         Some(v) if !prawdziwa(v) => Ok(Vec::new()),
@@ -774,13 +774,7 @@ fn przygotuj(src: &Path, dest: &Path, muzyka: bool) -> Result<(), BladSkryptu> {
     let rodzic = rodzic_pathlib(dest);
     utworz_katalog(&rodzic, true, true)?;
     let enc: Vec<&str> = if muzyka { vec!["-b:a", "96k"] } else { vec!["-q:a", "6"] };
-    let kanaly = if muzyka {
-        "2"
-    } else if !mono(src)? {
-        "2"
-    } else {
-        "1"
-    };
+    let kanaly = if muzyka || !mono(src)? { "2" } else { "1" };
     let mut args = vec![
         "-y".to_owned(),
         "-i".to_owned(),
@@ -889,8 +883,8 @@ fn szczyt(path: &Path) -> Result<f64, BladSkryptu> {
     let mut energie: Vec<i64> = Vec::new();
     let mut suma = 0i64;
     let mut ile = 0usize;
-    for chunk in dane.chunks_exact(2) {
-        let x = i64::from(i16::from_le_bytes([chunk[0], chunk[1]]));
+    for chunk in dane.as_chunks::<2>().0 {
+        let x = i64::from(i16::from_le_bytes(*chunk));
         suma += x * x;
         ile += 1;
         if ile == 80 {
@@ -1022,7 +1016,7 @@ fn bledy() -> Result<Vec<String>, BladSkryptu> {
     }
     for d in DZWIEKI {
         if let Zrodlo::Kenney { paczka, .. } = &d.4
-            && kenney_url(*paczka).is_none()
+            && kenney_url(paczka).is_none()
         {
             out.push(format!("{}: paczka Kenney spoza KENNEY", d.0));
         }
@@ -1150,15 +1144,11 @@ fn bledy() -> Result<Vec<String>, BladSkryptu> {
                 _ => None,
             };
             let szczyt_ok = match szczyt_f {
-                Some(s) => {
-                    if 0.0 <= s {
-                        let dl_f = float_lub_zero(pobierz_pole(w, "dl")?)?;
-                        s <= dl_f
-                    } else {
-                        false
-                    }
+                Some(s) if 0.0 <= s => {
+                    let dl_f = float_lub_zero(pobierz_pole(w, "dl")?)?;
+                    s <= dl_f
                 }
-                None => false,
+                _ => false,
             };
             if !szczyt_ok {
                 out.push(format!(

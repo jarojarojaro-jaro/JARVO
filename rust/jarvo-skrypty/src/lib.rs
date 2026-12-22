@@ -1,5 +1,7 @@
 //! Polecenia floty uruchamiane w procesie `jarvo`, bez ładowania interpretera.
 
+mod evalslib;
+
 macro_rules! skrypty {
     ($($nazwa:ident $(=> $etykieta:literal)?),+ $(,)?) => {
         $(mod $nazwa;)+
@@ -107,6 +109,10 @@ skrypty!(
     install_themes,
     share_keys,
     security_check,
+    natywne,
+    zrodla,
+    new_agent => "new-agent",
+    kuznia,
 );
 
 /// Po nazwie skryptu nie interpretujemy już żadnych opcji globalnych Jarva.

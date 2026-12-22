@@ -600,10 +600,8 @@ fn dekoduj_ignore(dane: &[u8]) -> String {
             }
             Err(e) => {
                 let poprawna = e.valid_up_to();
-                if poprawna > 0 {
-                    if let Ok(s) = std::str::from_utf8(&dane[i..i + poprawna]) {
-                        out.push_str(s);
-                    }
+                if poprawna > 0 && let Ok(s) = std::str::from_utf8(&dane[i..i + poprawna]) {
+                    out.push_str(s);
                 }
                 i += poprawna;
                 let blad = e.error_len().unwrap_or(dane.len() - i);
@@ -924,9 +922,9 @@ fn repo(root: &Path) -> Result<Vec<Value>, BladSkryptu> {
         if let Ok(wartosc) = serde_json::from_str::<Value>(tekst) {
             let v = wartosc
                 .get("metadata")
-                .and_then(|x| if prawdziwa(x) { Some(x) } else { None })
+                .filter(|&x| prawdziwa(x))
                 .and_then(|x| x.get("vulnerabilities"))
-                .and_then(|x| if prawdziwa(x) { Some(x) } else { None });
+                .filter(|&x| prawdziwa(x));
             if let Some(v) = v
                 && let Some(map) = v.as_object()
             {
@@ -1282,7 +1280,7 @@ fn manifesty(root: &Path) -> Vec<(String, String, String)> {
         };
         for linia in linie(&tekst) {
             let m = RE_SPEC_PAKIETU.captures(linia);
-            let bez_spacji = linia.trim_start_matches(|z| system::py_isspace(z));
+            let bez_spacji = linia.trim_start_matches(system::py_isspace);
             if let Some(caps) = m
                 && !(bez_spacji.starts_with('#') || bez_spacji.starts_with('-'))
                 && let Some(grupa) = caps.get(1)
@@ -1519,7 +1517,7 @@ fn zaleznosci(root: &Path, dzis: Option<NaiveDate>, stan: &mut Stan) -> Vec<Valu
     let dzis = dzis.unwrap_or_else(|| chrono::Local::now().date_naive());
     let dane = pobierz_pakiety(&lista);
     let mut wyn = Vec::new();
-    for ((eko, nazwa, plik), d) in lista.into_iter().zip(dane.into_iter()) {
+    for ((eko, nazwa, plik), d) in lista.into_iter().zip(dane) {
         let Some(istnieje) = d.istnieje else {
             stan
                 .uwagi
@@ -1555,7 +1553,7 @@ fn zaleznosci(root: &Path, dzis: Option<NaiveDate>, stan: &mut Stan) -> Vec<Valu
         let nazwa_mala = nazwa.to_lowercase();
         let podobny = popularne
             .split_whitespace()
-            .find(|p| odleglosc1(&nazwa_mala, *p))
+            .find(|p| odleglosc1(&nazwa_mala, p))
             .map(str::to_owned);
         let pobrania_tekst = pobrania
             .as_ref()
@@ -1850,7 +1848,7 @@ fn gps_w_obrazie(b: &[u8]) -> Option<(f64, f64)> {
             };
         }
     }
-    if b.len() >= 12 && b.starts_with(b"RIFF") && &b[8..12] == &b"WEBP"[..] {
+    if b.len() >= 12 && b.starts_with(b"RIFF") && b[8..12] == b"WEBP"[..] {
         let mut o = 12usize;
         while o + 8 <= b.len() {
             let typ = &b[o..o + 4];
@@ -1999,20 +1997,24 @@ impl Odpowiedz {
     }
 }
 
+struct OpcjePobrania {
+    timeout: u64,
+    limit: usize,
+    przekierowania: bool,
+}
+
 fn pobierz(
     stan: &mut Stan,
     url: &str,
     method: &str,
     headers: &[(String, String)],
-    timeout: u64,
-    limit: usize,
     dane: Option<&[u8]>,
-    przekierowania: bool,
+    opcje: OpcjePobrania,
 ) -> Result<Odpowiedz, BladSkryptu> {
     let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(timeout))
-        .timeout_read(Duration::from_secs(timeout))
-        .timeout_write(Duration::from_secs(timeout))
+        .timeout_connect(Duration::from_secs(opcje.timeout))
+        .timeout_read(Duration::from_secs(opcje.timeout))
+        .timeout_write(Duration::from_secs(opcje.timeout))
         .redirects(0)
         .build();
     let mut biezacy = url.to_owned();
@@ -2058,7 +2060,7 @@ fn pobierz(
             }
         }
         let mut cialo = Vec::new();
-        let mut czytnik = odp.into_reader().take(limit as u64);
+        let mut czytnik = odp.into_reader().take(opcje.limit as u64);
         czytnik
             .read_to_end(&mut cialo)
             .map_err(|e| BladSkryptu::wyjatek("OSError", e.to_string()))?;
@@ -2073,7 +2075,7 @@ fn pobierz(
             .get("location")
             .cloned()
             .unwrap_or_default();
-        if !przekierowania
+        if !opcje.przekierowania
             || !matches!(status, 301 | 302 | 303 | 307 | 308)
             || location.is_empty()
         {
@@ -2095,7 +2097,18 @@ fn pobierz_get(
     headers: &[(String, String)],
     limit: usize,
 ) -> Result<Odpowiedz, BladSkryptu> {
-    pobierz(stan, url, "GET", headers, 15, limit, None, true)
+    pobierz(
+        stan,
+        url,
+        "GET",
+        headers,
+        None,
+        OpcjePobrania {
+            timeout: 15,
+            limit,
+            przekierowania: true,
+        },
+    )
 }
 
 fn int_dodatni(tekst: &str) -> bool {
@@ -2156,7 +2169,7 @@ fn base64_luzno(s: &str) -> Option<Vec<u8>> {
         .bytes()
         .filter(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
         .collect();
-    if filtr.len() % 4 != 0 {
+    if !filtr.len().is_multiple_of(4) {
         return None;
     }
     base64::engine::general_purpose::STANDARD.decode(filtr.as_slice()).ok()
@@ -2302,7 +2315,7 @@ fn mapa_zrodel(
     let Some(mapa_obj) = mapa.as_object() else {
         return Ok(Vec::new());
     };
-    let Some(sources_val) = mapa_obj.get("sources").filter(|v| prawdziwa(*v)) else {
+    let Some(sources_val) = mapa_obj.get("sources").filter(|&v| prawdziwa(v)) else {
         return Ok(Vec::new());
     };
     let Some(sources_arr) = sources_val.as_array() else {
@@ -2317,14 +2330,14 @@ fn mapa_zrodel(
         .iter()
         .zip(tresci.iter())
         .filter_map(|(z, c)| {
-            if !z.contains("node_modules") && tresc_mapy(*c).is_some() {
+            if !z.contains("node_modules") && tresc_mapy(c).is_some() {
                 Some(krotko(z))
             } else {
                 None
             }
         })
         .collect();
-    if !tresci.iter().any(|c| tresc_mapy(*c).is_some()) {
+    if !tresci.iter().any(|c| tresc_mapy(c).is_some()) {
         return Ok(vec![u(
             "NISKIE",
             format!(
@@ -2350,7 +2363,7 @@ fn mapa_zrodel(
         POPRAWKA_MAP,
     )];
     for (z, c) in zrodla.iter().zip(tresci.iter()) {
-        if let Some(tresc) = tresc_mapy(*c)
+        if let Some(tresc) = tresc_mapy(c)
             && !z.contains("node_modules")
         {
             wyn.extend(sekrety_w_js(
@@ -2461,7 +2474,7 @@ fn odpowiedz(
     let sesyjne: Vec<String> = cookies
         .iter()
         .map(|c| c.split_once('=').map_or(c.as_str(), |(n, _)| n))
-        .filter(|nazwa| RE_CIAS_NAZWA.is_match(*nazwa))
+        .filter(|nazwa| RE_CIAS_NAZWA.is_match(nazwa))
         .map(str::to_owned)
         .collect();
     if let Some(pierwsze) = sesyjne.first() {
@@ -2552,10 +2565,12 @@ fn tylko_naglowki(url: &str, stan: &mut Stan) -> Result<Vec<Value>, BladSkryptu>
         &base,
         "HEAD",
         &naglowki_origin,
-        15,
-        3000,
         None,
-        false,
+        OpcjePobrania {
+            timeout: 15,
+            limit: 3000,
+            przekierowania: false,
+        },
     )?;
     if matches!(odp.status, 301 | 302 | 303 | 307 | 308) {
         let location = odp

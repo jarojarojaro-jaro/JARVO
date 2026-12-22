@@ -124,7 +124,7 @@ Mechanizm:
 **Jak zbudować własnego.** Jedno polecenie zakłada szkielet w prywatnej nakładce:
 
 ```bash
-python3 scripts/new-agent.py --marka sklep --title "Sklep: klienci sklepu internetowego"   # profil jarvo-sklep
+jarvo skrypt new-agent --marka sklep --title "Sklep: klienci sklepu internetowego"   # profil jarvo-sklep
 ```
 
 Domyślnie pisze do `JARVO_NAKLADKA`, a bez niej do `<root>/nakladka` instalacji (`--nakladka DIR` wskazuje inny

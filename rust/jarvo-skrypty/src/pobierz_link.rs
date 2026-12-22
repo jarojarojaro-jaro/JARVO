@@ -503,17 +503,17 @@ fn rozpoznaj(url: &str) -> Result<Info, BladLink> {
             vid = Some(sciezka[1].to_owned());
             krotki = sciezka[0] == "shorts";
         }
-        if let Some(v) = vid {
-            if ma_vid(&v) {
-                let url = format!("https://www.youtube.com/watch?v={v}");
-                return Ok(Info {
-                    rodzaj: "youtube",
-                    url,
-                    id: v,
-                    autor: None,
-                    shorts: krotki,
-                });
-            }
+        if let Some(v) = vid
+            && ma_vid(&v)
+        {
+            let url = format!("https://www.youtube.com/watch?v={v}");
+            return Ok(Info {
+                rodzaj: "youtube",
+                url,
+                id: v,
+                autor: None,
+                shorts: krotki,
+            });
         }
         return Ok(Info {
             rodzaj: "strona",
