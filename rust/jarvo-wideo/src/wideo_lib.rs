@@ -923,6 +923,16 @@ pub fn duration(path: &Path) -> Result<f64, Blad> {
     Ok(p.get("duration").and_then(Value::as_f64).unwrap_or(0.0))
 }
 
+/// `edytor.koder_wideo(crf, preset, limity, wymiar)` z bieżącego otoczenia (karta albo x264).
+pub fn koder_wideo(
+    crf: i64,
+    preset: &str,
+    limity: bool,
+    wymiar: Option<(i64, i64)>,
+) -> Result<edytor::Koder, Blad> {
+    edytor::koder_wideo(crf, preset, limity, wymiar)
+}
+
 /// Łańcuch HDR → zwykły obraz albo "" (zwykły film, zdjęcie, brak obrazu).
 pub fn sdr(path: &Path) -> Result<String, Blad> {
     let p = probe(path)?;

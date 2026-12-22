@@ -28,13 +28,13 @@ use crate::wideo_lib;
 static SCHEMAT: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("schematy/twarze.json")).expect("schemat twarze.json"));
 
-const CO: f64 = 0.5; // domyślnie dwie próbki na sekundę
+pub(crate) const CO: f64 = 0.5; // domyślnie dwie próbki na sekundę
 const WERSJA: i64 = 2; // pamięć <nagranie>.twarze.json: 2 = twarze z ostrością i oczami
 const USTA_CO: f64 = 0.125; // ruch ust: 8 klatek na sekundę
 const SIATKA: (usize, usize) = (12, 16);
 
 // tor twarzy i kadr za twarzą
-const LUKA: f64 = 1.0;
+pub(crate) const LUKA: f64 = 1.0;
 const PRZY: f64 = 3.0;
 const MARTWA: f64 = 0.08;
 const ZAPAS: f64 = 0.9;

@@ -11,9 +11,10 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use indexmap::IndexMap;
 use regex::Regex;
@@ -6109,6 +6110,96 @@ pub fn koder_wideo_z(
         wyjscie,
         koniec: String::new(),
     })
+}
+
+/// Pierwsza karta, na której h264_vaapi naprawdę koduje (raz na proces).
+pub(crate) fn karta_vaapi() -> Option<String> {
+    static KARTA: LazyLock<Mutex<Option<Option<String>>>> = LazyLock::new(|| Mutex::new(None));
+    {
+        let g = KARTA.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(w) = g.as_ref() {
+            return w.clone();
+        }
+    }
+    let wynik = (|| -> Option<String> {
+        let ffmpeg = system::ktory(OsStr::new("ffmpeg"), None)?;
+        let ffmpeg = ffmpeg.to_string_lossy().into_owned();
+        for karta in karty_vaapi() {
+            let mut args: Vec<String> = vec![
+                ffmpeg.clone(),
+                "-nostdin".to_owned(),
+                "-hide_banner".to_owned(),
+                "-loglevel".to_owned(),
+                "error".to_owned(),
+                "-vaapi_device".to_owned(),
+                karta.clone(),
+                "-f".to_owned(),
+                "lavfi".to_owned(),
+                "-i".to_owned(),
+                "color=c=black:s=64x64:r=30:d=0.1".to_owned(),
+                "-vf".to_owned(),
+                VAAPI_KONIEC.to_owned(),
+            ];
+            args.extend(_vaapi_wyjscie(18, "medium", true, Some((1080, 1920))));
+            args.extend(["-f".to_owned(), "null".to_owned(), "-".to_owned()]);
+            let Ok(mut dziecko) = Command::new(&args[0])
+                .args(&args[1..])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+            else {
+                continue;
+            };
+            let start = Instant::now();
+            let ok = loop {
+                match dziecko.try_wait() {
+                    Ok(Some(status)) => break status.success(),
+                    Ok(None) if start.elapsed() < Duration::from_secs(30) => {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    _ => {
+                        let _ = dziecko.kill();
+                        let _ = dziecko.wait();
+                        break false;
+                    }
+                }
+            };
+            if ok {
+                return Some(karta);
+            }
+        }
+        None
+    })();
+    let mut g = KARTA.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(w) = g.as_ref() {
+        return w.clone();
+    }
+    *g = Some(wynik.clone());
+    wynik
+}
+
+/// `koder_wideo(crf, preset, limity, wymiar)`: karta (VA-API) albo libx264, jak w `edytor.py`.
+pub(crate) fn koder_wideo(
+    crf: i64,
+    preset: &str,
+    limity: bool,
+    wymiar: Option<(i64, i64)>,
+) -> Result<Koder, Blad> {
+    let tryb = tryb_kodera();
+    let karta = if tryb == "auto" {
+        karta_vaapi()
+    } else if tryb == "vaapi" {
+        Some(
+            karty_vaapi()
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| KARTA_DOMYSLNA.to_owned()),
+        )
+    } else {
+        None
+    };
+    let enc = enc_limits();
+    koder_wideo_z(crf, preset, limity, wymiar, &tryb, karta.as_deref(), &enc)
 }
 
 /// Opcje `build_command`.
