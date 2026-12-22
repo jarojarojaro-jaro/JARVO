@@ -117,6 +117,9 @@ skrypty!(
     evals_wyniki => "evals-wyniki",
     run_evals => "run-evals",
     ostrozna,
+    wolania,
+    komputer_natywny_test,
+    swiat,
 );
 
 /// Po nazwie skryptu nie interpretujemy już żadnych opcji globalnych Jarva.
