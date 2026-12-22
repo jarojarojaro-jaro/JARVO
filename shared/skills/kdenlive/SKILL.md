@@ -38,4 +38,4 @@ $M out/plan.mlt -consumer avformat:out/pion.mp4 vcodec=libx264 acodec=aac
 - Kdenlive (Qt) daje drzewo elementów dla menu, przycisków i pól; oś czasu i monitor to płótno, więc tam klikasz `xy` z obrazu i powiększasz `obszar`.
 - Skróty: spacja odtwarza, ctrl+enter renderuje (okno Render), ctrl+s zapisuje, shift+r tnie klip pod głowicą.
 - Poprawki z okna zapisujesz jako projekt i renderujesz melt z tego projektu, żeby wynik był powtarzalny.
-- Filmy floty montuje Wideograf w swoim projekcie edytora (`projekt.py`); Kdenlive jest do zleceń, które go wprost wymagają, i do formatów, których edytor nie ma.
+- Filmy floty montuje Wideograf w swoim projekcie edytora (`jarvo skrypt projekt`); Kdenlive jest do zleceń, które go wprost wymagają, i do formatów, których edytor nie ma.

@@ -1,7 +1,7 @@
 # 21 stylów filmu rysowanego (silnikjava)
 
 Styl to `new Storyboard({ theme: '<id>' })`; scena z kolorami palety działa w każdym stylu.
-Stopklatki: `rysowany.py wzor <id>`; kod wzoru: `@@TOOLS_DIR@@/silnikjava/examples/scenes/styles/<id>.js`; własny styl: `docs/STYLE.md` silnika.
+Stopklatki: `jarvo skrypt rysowany wzor <id>`; kod wzoru: `@@TOOLS_DIR@@/silnikjava/examples/scenes/styles/<id>.js`; własny styl: `docs/STYLE.md` silnika.
 
 | id | Styl | Podłoże i kreska | Kolor | W ręce | Do czego |
 |---|---|---|---|---|---|

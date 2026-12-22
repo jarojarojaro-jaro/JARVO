@@ -1,6 +1,6 @@
 # API sceny (silnikjava) dla `scena.js`
 
-Scena to moduł ES z `export function zbuduj(glos)` zwracającym `Storyboard`; `glos` to wynik `rysowany.py glos` albo `null`.
+Scena to moduł ES z `export function zbuduj(glos)` zwracającym `Storyboard`; `glos` to wynik `jarvo skrypt rysowany glos` albo `null`.
 Import zawsze: `import { Storyboard, rect, line, curve, ellipse, polyline, arc, star, svgPath, chain } from '/_lib/silnikjava/src/index.js';`.
 Czas kroku liczy model ręki, więc `dur` podajesz tylko świadomie; pełny opis: `@@TOOLS_DIR@@/silnikjava/README.md`.
 
@@ -37,7 +37,7 @@ sb.say(glos.beat(1), () => {
 });
 glos.beats.slice(1).forEach((b, i) => sb.say(b, () => { /* jeden obiekt na zdanie */ }));
 ```
-Gdy rysunek nie zdąży na pierwszą kotwicę, silnik przesuwa zdanie najwyżej o 1,5 s, a `rysowany.py film` układa tam nagranie.
+Gdy rysunek nie zdąży na pierwszą kotwicę, silnik przesuwa zdanie najwyżej o 1,5 s, a `jarvo skrypt rysowany film` układa tam nagranie.
 `glos.beat(n).words` to słowa z czasem (`w`, `s`, `e`); opcje `say`: `lead`, `after`, `maxWait`, `voiceWaits: false`.
 
 ## Ścieżki

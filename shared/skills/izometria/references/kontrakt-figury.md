@@ -112,7 +112,7 @@ skrypt liczy sam). Widz wybiera kolor w przełączniku; PNG i film: `--akcent <n
 - Tryb kadru (`--kadr` / `?kadr`), podpis (`?podpis`), motyw, akcent, przezroczyste tło (`?tlo=0`), wybór figury
   (`?figura=id`) i demo (`?demo`) z parametrów adresu.
 - Render (`?render=1`): kadr + zegar wirtualny (`iso_jarvo.js`), `window.__seek(t)`, `__ready`, `__W`/`__H`:
-  kontrakt `html_wideo.py --preset jarvo`. Cofnięcie czasu = figura od nowa i znów do przodu.
+  kontrakt `jarvo skrypt html_wideo --preset jarvo`. Cofnięcie czasu = figura od nowa i znów do przodu.
 - Stopka iso-glow zostaje na naszych materiałach; `--bez-stopki` na pracach dla klientów.
 - `jarvo skrypt iso flota`: figura floty z `fleet.yaml` (szablon `scripts/iso_flota.js`, dane między znacznikami `/*FLOTA*/`).
   Wzór figury z wieloma klikalnymi częściami, stanem w jednym obiekcie, kablami i impulsami (`api.replay`) po kolei.

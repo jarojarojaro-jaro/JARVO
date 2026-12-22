@@ -17,9 +17,9 @@ metadata:
 Edytor HQ to strona panelu Jarva; film i jego projekt `<film>.edycja.json` leżą obok siebie, a każda zmiana w edytorze to zmiana projektu.
 
 ## Kiedy edytor, kiedy polecenie
-- Wideograf zmienia projekt poleceniami `projekt.py` (cięcie, napisy, audio, `popraw-ujecie` dla plansz z kodu), a edytor otwiera do podglądu i oceny wyniku.
-- Teksty i kolory planszy filmu z kodu zmienia okno **Edytuj ujęcie** w edytorze albo `projekt.py popraw-ujecie`; oba zapisują `parametry.json` ujęcia.
-- Edytor jest drogą dla zadań, które wprost każą coś zrobić w edytorze, i dla agenta bez `projekt.py` (Jarvo).
+- Wideograf zmienia projekt poleceniami `jarvo skrypt projekt` (cięcie, napisy, audio, `popraw-ujecie` dla plansz z kodu), a edytor otwiera do podglądu i oceny wyniku.
+- Teksty i kolory planszy filmu z kodu zmienia okno **Edytuj ujęcie** w edytorze albo `jarvo skrypt projekt popraw-ujecie`; oba zapisują `parametry.json` ujęcia.
+- Edytor jest drogą dla zadań, które wprost każą coś zrobić w edytorze, i dla agenta bez `jarvo skrypt projekt` (Jarvo).
 
 ## Otwarcie
 - Adres: `http://127.0.0.1:9119/jarvo#/?n=edytor&p=<pełna ścieżka filmu albo projektu, zakodowana jak w URL>`; na tym komputerze bez logowania.
@@ -32,6 +32,6 @@ Edytor HQ to strona panelu Jarva; film i jego projekt `<film>.edycja.json` leż�
 - Skróty edytora: spacja odtwarza, S tnie pod głowicą, ctrl+z cofa, ctrl+shift+z ponawia.
 - Przed oddaniem obejrzyj podgląd w kilku miejscach osi (`zobacz` po przesunięciu głowicy) i porównaj z zadaniem.
 - **Eksportuj** zapisuje nową wersję obok oryginału (`film-edycja.mp4`), oryginał zostaje.
-- Montaż do DaVinci Resolve, Final Cut albo Premiere oddajesz poleceniem `projekt.py eksport-nle <film> --format folder` albo w edytorze strzałką przy **Eksportuj** (**Do programu montażowego**): FCPXML, OTIO, napisy SRT i VTT, rozdziały YouTube i `NOTATKA.txt` z tym, co nie przechodzi 1:1.
-- Napisy SRT i VTT zapisane obok filmu (polecenie i menu) nazywają się `<film>.edytor.srt` i `<film>.edytor.vtt`, więc `<film>.srt` z `napisy.py` zostaje nietknięty.
+- Montaż do DaVinci Resolve, Final Cut albo Premiere oddajesz poleceniem `jarvo skrypt projekt eksport-nle <film> --format folder` albo w edytorze strzałką przy **Eksportuj** (**Do programu montażowego**): FCPXML, OTIO, napisy SRT i VTT, rozdziały YouTube i `NOTATKA.txt` z tym, co nie przechodzi 1:1.
+- Napisy SRT i VTT zapisane obok filmu (polecenie i menu) nazywają się `<film>.edytor.srt` i `<film>.edytor.vtt`, więc `<film>.srt` z `jarvo skrypt napisy` zostaje nietknięty.
 - Okno przeglądarki, które otworzyłeś na pulpicie, zamykasz na koniec (`zamknij`).
