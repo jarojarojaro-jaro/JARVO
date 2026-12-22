@@ -56,9 +56,7 @@ impl Macierz {
                 .prepare("SELECT sciezka, wektor FROM wektory WHERE model = ? ORDER BY sciezka")?
                 .query_map([&self.model], |r| {
                     let bajty = r.get_ref(1)?.as_blob()?;
-                    let liczby = bajty
-                        .chunks_exact(4)
-                        .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+                    let liczby = bajty.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b));
                     Ok((r.get(0)?, liczby.collect::<Vec<f32>>()))
                 })?
                 .filter(|w| !matches!(w, Ok((_, v)) if v.len() != self.wymiar))

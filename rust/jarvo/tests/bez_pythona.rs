@@ -37,11 +37,6 @@ const WYJATKI: &[(&str, &str, &str)] = &[
         "programy floty uruchamiają wskazany Python narzędzi (nie własny zastąpiony skrypt)",
     ),
     (
-        "jarvo-build/src/build.rs",
-        "dest.join(\"scripts\").join(\"projekt.py\").exists()",
-        "fallback budowania zasobów profilu jarvo-wideo obok sprawdzenia agent.name == \"jarvo-wideo\"",
-    ),
-    (
         "jarvo-build/src/cron.rs",
         "hermes::uruchom_python_hermesa(",
         "API crona Hermesa (uruchamiane w Pythonie Hermesa)",
