@@ -334,10 +334,13 @@ Instalator klonuje gałąź `main`, `JARVO_BRANCH=…` wybiera inną; przy prywa
 - **Moduł natywny `jarvo_rdzen`** (część Jarva w Ruście, [rust/README.md](../rust/README.md)): pakiet `jarvo` bez
   niego się nie importuje, a archiwum kodu z GitHuba go nie ma. `python scripts/rdzen.py zapewnij` kładzie go w
   `<app>/jarvo/` z wydania GitHuba `rdzen-<skrót12>` (skrót treści `rust/`) po sprawdzeniu sumy z `SUMY.txt`;
-  wołają to bootstrap natywny przed instalatorem, `jarvo update` na nowej wersji przed jej instalatorem (błąd =
-  stara wersja działa dalej), `jarvo/start.py`, gdy modułu brak (przejście ze starej wersji), i `scripts/deploy.sh`
-  serwera z Dockerem (moduł dla Linuksa kontenera w repo na hoście). Bez wydania i z Rustem na komputerze moduł
-  buduje się na miejscu.
+  bootstrap wywołuje to polecenie przed instalacją. Na komputerze z Rustem moduł może też powstać lokalnie.
+- **Program `jarvo`**: jednoplikowy instalator zawiera zasoby floty i moduł wtyczek Hermesa. Po `instaluj`
+  polecenie i nadzorca używają binarki z katalogu wersji. Do działania polecenia nie potrzeba Pythona w PATH.
+  `doctor` podaje wersję SQLite programu i oddzielnie sprawdza interpreter oraz SQLite środowiska Hermesa.
+  Przy przejściu przez `jarvo update` starsza instalacja uruchamia `jarvo/start.py` nowej wersji.
+  Pobranie binarki wymaga wydania `rdzen-<skrót12>` i zgodnych sum. Przy błędzie pobierania dotychczasowa wersja
+  pozostaje aktywna. Powrót: `jarvo update --ref <pełny SHA poprzedniej wersji>`.
 
 ## 4. Etapy
 
