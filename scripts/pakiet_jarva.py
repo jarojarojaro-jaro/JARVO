@@ -33,7 +33,18 @@ def pakuj(cel: Path) -> None:
     print(f'Pakiet instalatora: {os.path.getsize(cel)} B')
 
 
+def archiwa_proby(katalog: Path) -> None:
+    for nazwa, ref, dodatek in (('kontrola', 'c69cbc2b', 'tests/live/natywnie_e2e.py'), ('nowa', 'HEAD', 'rust')):
+        subprocess.run(['git', 'archive', '--format=tar.gz', '-o', katalog / f'{nazwa}.tar.gz', ref, '--',
+                        *ZASOBY, dodatek, *POMIN], cwd=rdzen.domyslna_aplikacja(), check=True)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('cel', type=Path)
-    pakuj(parser.parse_args().cel)
+    parser.add_argument('--archiwa-proby', action='store_true', help='przygotuj w katalogu dwie wersje do próby update')
+    args = parser.parse_args()
+    if args.archiwa_proby:
+        archiwa_proby(args.cel.absolute())
+    else:
+        pakuj(args.cel)

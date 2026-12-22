@@ -51,10 +51,7 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then exe=jarvo.exe; fi
           cp "rust/target/release/$exe" rust/zgodnosc/instalacja.py dostawa/
           git fetch --no-tags --depth=1 origin c69cbc2b2a434521151e503b3b7ae0e2e17ae97a
-          zasoby=(README.md fleet.yaml branding docs dostawcy evals hq infra jarvo knowledge komputer profiles pulpit scripts sesje shared styl vendor wiedza zgody)
-          pomin=(':(exclude)**/*.env' ':(exclude)**/*.token' ':(exclude)**/auth.json' ':(exclude)**/state.db' ':(exclude)**/*keystore*')
-          git archive --format=tar.gz -o dostawa/kontrola.tar.gz c69cbc2b -- "${zasoby[@]}" tests/live/natywnie_e2e.py "${pomin[@]}"
-          git archive --format=tar.gz -o dostawa/nowa.tar.gz HEAD -- "${zasoby[@]}" rust "${pomin[@]}"
+          python scripts/pakiet_jarva.py --archiwa-proby dostawa
           cp jarvo/jarvo_rdzen.* dostawa/
       - name: Testy dostawy, aktualizacji i wywołania przez dotychczasowe polecenie
         run: |
