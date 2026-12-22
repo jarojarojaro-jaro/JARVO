@@ -46,7 +46,6 @@ static RE_REQ: LazyLock<Regex> = LazyLock::new(|| {
 
 #[derive(Debug)]
 enum BladSkryptu {
-    SystemExit(String),
     Wyjatek { klasa: String, tekst: String },
 }
 
@@ -86,9 +85,6 @@ fn wypisz_stderr(tekst: &str) {
 
 fn wypisz_blad(blad: BladSkryptu) -> i32 {
     match blad {
-        BladSkryptu::SystemExit(komunikat) => {
-            wypisz_stderr(&format!("{komunikat}\n"));
-        }
         BladSkryptu::Wyjatek { klasa, tekst } => {
             wypisz_stderr(&format!("Traceback (most recent call last):\n  {klasa}: {tekst}\n"));
         }
@@ -482,8 +478,8 @@ fn epoch_nanos(dt: &DateTime<Utc>) -> i128 {
     i128::from(dt.timestamp()) * 1_000_000_000 + i128::from(dt.timestamp_subsec_nanos())
 }
 
-fn dni_od(now: DateTime<Utc>, ts: DateTime<Utc>) -> i64 {
-    let roznica = epoch_nanos(&now) - epoch_nanos(&ts);
+fn dni_od(now: &DateTime<Utc>, ts: &DateTime<Utc>) -> i64 {
+    let roznica = epoch_nanos(now) - epoch_nanos(ts);
     roznica.div_euclid(86_400_000_000_000) as i64
 }
 
@@ -572,7 +568,7 @@ fn check_python(python: &str, now: DateTime<Utc>, repo: &Path) -> Result<i64, Bl
                 }
             }
             let min_ts = min_ts.ok_or_else(|| BladSkryptu::wyjatek("ValueError", "min() arg is an empty sequence"))?;
-            let age = dni_od(now, min_ts);
+            let age = dni_od(&now, &min_ts);
             let py = if req_nazwa == "requirements-manimgx.txt" {
                 "3.13"
             } else {
@@ -636,7 +632,7 @@ fn uruchom_wewnetrznie(node: &str, python: &str) -> Result<i32, BladSkryptu> {
             inne => return Err(attr_error(inne, "replace")),
         };
         let published_dt = parse_ts(ts_tekst)?;
-        let age = dni_od(now, published_dt);
+        let age = dni_od(&now, &published_dt);
         let versions = pobierz_klucz(&data, "versions")?;
         let versions_obj = jako_obiekt(versions, "get")?;
         let wpis_wersji = ver_klucz.and_then(|v| versions_obj.get(v));
