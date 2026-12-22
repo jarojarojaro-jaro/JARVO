@@ -1360,26 +1360,34 @@ pub fn sha1_hex(dane: &[u8]) -> String {
     hex
 }
 
-/// Losowy ciąg hex (uuid4().hex): 16 losowych bajtów z czasu, PID, licznika i adresu na stosie.
+/// Losowy ciąg hex (uuid4().hex): 16 losowych bajtów z generatora systemu, z bitami wersji 4 jak `uuid.uuid4()`.
 pub fn losowy_hex(ile: usize) -> String {
-    static LICZNIK: AtomicU64 = AtomicU64::new(0);
-    let n = LICZNIK.fetch_add(1, Ordering::Relaxed);
-    let czas = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0);
-    let pid = std::process::id() as u64;
-    let adres = &n as *const u64 as u64;
-    let mut ziarno = Vec::new();
-    ziarno.extend_from_slice(&czas.to_le_bytes());
-    ziarno.extend_from_slice(&pid.to_le_bytes());
-    ziarno.extend_from_slice(&n.to_le_bytes());
-    ziarno.extend_from_slice(&adres.to_le_bytes());
-    let a = sha256_hex(&ziarno);
-    let b = sha256_hex(format!("{a}{n}").as_bytes());
-    let mut wynik = String::with_capacity(64);
-    wynik.push_str(&a);
-    wynik.push_str(&b);
+    // 32 bajty: próba podaje wspólną próbkę dla getrandom(32), a losowanie HashMap w std (16 bajtów) jej nie zużywa.
+    let mut buf = [0u8; 32];
+    if getrandom::getrandom(&mut buf).is_err() {
+        static LICZNIK: AtomicU64 = AtomicU64::new(0);
+        let n = LICZNIK.fetch_add(1, Ordering::Relaxed);
+        let czas = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0);
+        let pid = std::process::id() as u64;
+        let adres = &n as *const u64 as u64;
+        let mut ziarno = Vec::new();
+        ziarno.extend_from_slice(&czas.to_le_bytes());
+        ziarno.extend_from_slice(&pid.to_le_bytes());
+        ziarno.extend_from_slice(&n.to_le_bytes());
+        ziarno.extend_from_slice(&adres.to_le_bytes());
+        let a = sha256_hex(&ziarno);
+        let b = sha256_hex(format!("{a}{n}").as_bytes());
+        buf.copy_from_slice(&format!("{a}{b}").as_bytes()[..32]);
+    }
+    buf[6] = (buf[6] & 0x0f) | 0x40;
+    buf[8] = (buf[8] & 0x3f) | 0x80;
+    let mut wynik = String::with_capacity(32);
+    for b in &buf[..16] {
+        let _ = write!(wynik, "{b:02x}");
+    }
     wynik.truncate(ile.min(wynik.len()));
     wynik
 }
@@ -1493,9 +1501,28 @@ pub fn blank_png(path: &Path, w: i64, h: i64) -> Result<PathBuf, Blad> {
     Ok(path.to_path_buf())
 }
 
-/// Zapis atomowy z nazwą unikalną dla procesu i wywołania (jak `zapisz_atomowo` w edytorze).
+/// Zapis atomowy z nazwą unikalną dla procesu i wywołania (jak `zapisz_atomowo` w edytorze):
+/// plik tymczasowy `.{nazwa}.{pid}.{hex}.part` tworzony jak `write_text` (0666 & umask), potem `replace`.
 pub fn zapisz_atomowo(cel: &Path, tekst: &str) -> Result<(), Blad> {
-    przenosne::zapisz_atomowo(cel, tekst.as_bytes(), None, 1)
+    let nazwa = cel.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = cel.with_file_name(format!(".{nazwa}.{}.{}.part", std::process::id(), losowy_hex(8)));
+    let wynik = (|| -> Result<(), Blad> {
+        let mut opcje = fs::OpenOptions::new();
+        opcje.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opcje.mode(0o666);
+        }
+        let mut plik = opcje.open(&tmp).map_err(|e| Blad::systemu(e, &tmp))?;
+        plik.write_all(tekst.as_bytes()).map_err(|e| Blad::systemu(e, &tmp))?;
+        drop(plik);
+        przenosne::zamien(&tmp, cel).map_err(|e| Blad::systemu2(e, &tmp, cel))
+    })();
+    if tmp.exists() {
+        let _ = fs::remove_file(&tmp);
+    }
+    wynik
 }
 
 /// Zamek recenzji filmu (jak `zamek_zmian`): blokada na `.film.zmiany.lock`.

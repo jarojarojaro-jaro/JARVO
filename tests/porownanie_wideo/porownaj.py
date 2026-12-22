@@ -6,6 +6,7 @@ kod wyjścia, stdout, stderr (po normalizacji ramek tracebacku) i pliki po biegu
 from __future__ import annotations
 
 import os
+import random
 import runpy
 import subprocess
 import sys
@@ -18,6 +19,28 @@ BASE = runpy.run_path(str(TUTAJ.parent / "porownanie_skryptow" / "porownaj.py"))
 POMIAR = BASE["POMIAR"]
 uruchom = BASE["uruchom"]
 znormalizuj_traceback = BASE["znormalizuj_traceback"]
+
+# uuid.uuid4() w Pythonie czyta os.urandom(16); w Ruście losowy_hex czyta getrandom(32). Obie strony dostają
+# te same 32-bajtowe bloki z jednego pliku (losowanie.c dla Rusta, ta preambuła dla Pythona), żeby losowe id
+# zmian i elementów projektu dały się porównać bez normalizowania wyników.
+PROBA_LOSOWANIA = '''
+import os, runpy, sys
+sciezka = os.environ["PROBA_WIDEO_LOSOWANIE_PY"]
+blok = open(sciezka, "rb").read()
+pozycja = 0
+systemowe = os.urandom
+def probka(n):
+    global pozycja
+    if n == 16 and pozycja + 32 <= len(blok):
+        dane = blok[pozycja:pozycja + 16]
+        pozycja += 32
+        return dane
+    return systemowe(n)
+os.urandom = probka
+sys.argv.pop(0)
+sys.path[0] = os.path.dirname(os.path.abspath(sys.argv[0]))
+runpy.run_path(sys.argv[0], run_name="__main__")
+'''
 
 
 def przypadki_wideo():
@@ -63,6 +86,10 @@ def main(argv: list[str]) -> int:
         )
         if biblioteki:
             env["LD_PRELOAD"] = biblioteki
+        losowanie = Path(katalog) / "losowanie.bin"
+        losowanie.write_bytes(random.Random(20261222).randbytes(1 << 20))
+        env_py = {**env, "PROBA_WIDEO_LOSOWANIE_PY": str(losowanie)}
+        env_rs = {**env, "PROBA_WIDEO_LOSOWANIE": str(losowanie)}
         lista = subprocess.check_output([str(jarvo), "skrypt", "--help"], env=env, text=True)
         nazwy_jarvo = {s.strip() for s in lista.splitlines() if s.startswith("  ")}
         brak_jarvo = sorted(set(skrypty) - nazwy_jarvo)
@@ -82,10 +109,10 @@ def main(argv: list[str]) -> int:
         bledy = Counter()
         wolniej = Counter()
         for nr, (nazwa, args, pliki, stdin) in enumerate(przypadki, 1):
-            py = [sys.executable, "-B", str(skrypty[nazwa])]
+            py = [sys.executable, "-B", "-c", PROBA_LOSOWANIA, str(skrypty[nazwa])]
             rs = [str(jarvo), "skrypt", nazwa]
-            a, przed, pamiec_a = uruchom(kat, py, args, pliki, stdin, env)
-            b, po, pamiec_b = uruchom(kat, rs, args, pliki, stdin, env)
+            a, przed, pamiec_a = uruchom(kat, py, args, pliki, stdin, env_py)
+            b, po, pamiec_b = uruchom(kat, rs, args, pliki, stdin, env_rs)
             a["stderr"] = znormalizuj_traceback(a["stderr"])
             b["stderr"] = znormalizuj_traceback(b["stderr"])
             licznik[nazwa] += 1

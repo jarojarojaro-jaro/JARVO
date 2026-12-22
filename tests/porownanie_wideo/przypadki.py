@@ -106,12 +106,23 @@ def przypadki():
     yield ("napisy", ["tlumaczenie", "in.srt", "tlum.txt"], {"in.srt": SRT, "tlum.txt": b"Good morning everyone\n\nIt is a short film\n"}, b"")
     proj = {"film.mp4": film, "film.edycja.json": PROJEKT}
     yield ("projekt", ["pokaz", "film.mp4"], proj, b"")
+    yield ("projekt", ["pokaz", "film.mp4", "--json"], proj, b"")
     yield ("projekt", ["sprawdz", "film.mp4"], proj, b"")
+    yield ("projekt", ["dodaj-tekst", "film.mp4", "Dzień dobry", "--start", "0.2", "--koniec", "1.5"], proj, b"")
+    yield ("projekt", ["dodaj-klip", "film.mp4", "--od", "0", "--do", "1", "--pozycja", "0"], proj, b"")
+    yield ("projekt", ["dodaj-audio", "dzwiek.wav", "--start", "0.5", "--glosnosc", "0.5"], {**proj, "dzwiek.wav": _wav()}, b"")
+    yield ("projekt", ["dzwiek", "film.mp4", "c1", "--glosnosc", "0.5", "--wycisz"], proj, b"")
+    yield ("projekt", ["sciszanie", "film.mp4", "--sila", "12"], proj, b"")
+    yield ("projekt", ["napisy", "film.mp4", "--srt", "in.srt"], {**proj, "in.srt": SRT}, b"")
+    yield ("projekt", ["napisy", "film.mp4", "--slowa", "slowa.json", "--karaoke"], {**proj, "slowa.json": SLOWA}, b"")
     yield ("projekt", ["kadr", "film.mp4", "c1", "--wypelnij", "--fx", "0.4", "--fy", "0.35", "--zoom", "1.15"], proj, b"")
     yield ("projekt", ["kolor", "film.mp4", "c1", "--look", "analog", "--sila", "0.5"], proj, b"")
     yield ("projekt", ["przejscie", "film.mp4", "c1", "--typ", "fade", "--dlugosc", "0.5"], proj, b"")
+    yield ("projekt", ["tnij", "film.mp4", "c1", "--w", "1"], proj, b"")
+    yield ("projekt", ["wytnij", "film.mp4", "--od", "0.5", "--do", "1.5"], proj, b"")
     yield ("projekt", ["usun", "film.mp4", "c2"], proj, b"")
     yield ("projekt", ["eksport-nle", "film.mp4", "--format", "fcpxml", "-o", "out.fcpxml"], proj, b"")
+    yield ("projekt", ["z-kodu", "nowy.mp4", "--obraz", "film.mp4"], {"film.mp4": film}, b"")
     yield ("projekt", ["render", "film.mp4", "--out", "out.mp4"], {"film.mp4": film, "film.edycja.json": json.dumps({
         "version": 1, "format": "orig", "canvas": {"w": 320, "h": 180, "fps": 30},
         "clips": [{"id": "c1", "src": "film.mp4", "kind": "video", "in": 0, "out": 2, "speed": 1,
