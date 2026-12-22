@@ -485,8 +485,24 @@ def _zbierz_ekran(pg, root: Path, wynik: Path, meta: dict, chrome: str) -> dict:
         pg.on("response", zapisz_odp)
         pg.on("request", zapisz_zad)
         os.environ["OBCHOD_FFMPEG"] = _znajdz_ffmpeg(root)
-        pg.goto(PANEL + "/jarvo#/", timeout=60000)
-        pg.wait_for_selector(".j-uklad", timeout=30000)
+        ostatni = None
+        for proba in range(3):
+            try:
+                pg.goto(PANEL + "/jarvo#/", timeout=60000)
+                pg.wait_for_selector(".j-uklad", timeout=30000)
+                ostatni = None
+                break
+            except Exception as e:  # noqa: BLE001 - wolny start ukrytego dashboardu
+                ostatni = e
+                if proba < 2:
+                    pg.wait_for_timeout(3000)
+        if ostatni is not None:
+            try:
+                pg.screenshot(path=str(wynik / "start-blad.jpg"), quality=75)
+                tekst = pg.locator("body").inner_text()[:500]
+            except Exception:  # noqa: BLE001
+                tekst = ""
+            raise RuntimeError(f"start panelu: {ostatni}; url={pg.url}; tekst={tekst!r}")
         dluga = _pomiar_dlugiej(pg, meta)
         ekrany = _lista_ekranow(pg, root, meta)
         for nr, (trasa, stan) in enumerate(ekrany):
@@ -636,7 +652,7 @@ def _scenariusze(pg, root: Path, wynik: Path, meta: dict, token: str) -> dict:
     nowy_watek()
     plik = wynik / "proba-upload.txt"
     plik_tresc = "Załącznik testowy Jarvo.\n"
-    plik.write_text(pliktresc, encoding="utf-8")
+    plik.write_text(plik_tresc, encoding="utf-8")
     pole_plik = pg.locator(".j-komp input[type=file]").first
     pole_plik.set_input_files(str(plik))
     pg.wait_for_selector(".j-zal-p", timeout=10000)

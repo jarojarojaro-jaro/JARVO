@@ -363,6 +363,11 @@ jobs:
           if [ -d "$RUNNER_TEMP/front-aktualny/dashboard/dzwieki" ]; then
             cp -a "$RUNNER_TEMP/front-aktualny/dashboard/dzwieki/." "$DASH/dzwieki/"
           fi
+          WIEDZA_DASH=$(find "$JARVO_ROOT/dane" -type d -path '*/plugins/jarvo-wiedza/dashboard' | head -1)
+          if [ -n "$WIEDZA_DASH" ]; then
+            mkdir -p "$WIEDZA_DASH/dist"
+            cp wiedza/plugin/dashboard/dist/index.js "$WIEDZA_DASH/dist/index.js"
+          fi
           PY=$(find "$JARVO_ROOT" -path '*/venvs/narzedzia-*/bin/python' 2>/dev/null | head -1)
           test -x "$PY"
           "$PY" tests/live/serwer_front.py front --korzen "$JARVO_ROOT" --etykieta python \
