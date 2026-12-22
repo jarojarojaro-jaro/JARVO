@@ -1022,13 +1022,17 @@ def test_komputer_dziala_tylko_wlaczony_i_z_przegladarka(u, tmp_path):
     i nie wraca, włączona znowu startuje bez restartu nadzorcy."""
     from jarvo import komputer as jk
     app, plik, chrome = tmp_path / "app", u.root / "komputer-starty.jsonl", tmp_path / "chrome"
-    (app / "komputer").mkdir(parents=True)
-    (app / "komputer" / "usluga.py").write_text(ATRAPA_KOMPUTERA, encoding="utf-8")
+    program = jk.program_komputera(app)
+    program.parent.mkdir(parents=True)
+    program.touch()
     u.root.mkdir(parents=True, exist_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith("JARVO_KOMPUTER_CHROME")}
     env["JARVO_CHROME_PROBA"] = str(chrome)                               # Google Chrome z systemu (jarvo/chrome.py)
     assert nadzorca.usluga_komputera(u, env, tmp_path / "bez-kodu") is None
-    n = nowy(u, [nadzorca.usluga_komputera(u, env, app)], co_ile_wlaczona=0.05)
+    us = nadzorca.usluga_komputera(u, env, app)
+    assert us.argv[:2] == [str(program), "usluga"]
+    us.argv = [PY, "-c", ATRAPA_KOMPUTERA, *us.argv[1:]]
+    n = nowy(u, [us], co_ile_wlaczona=0.05)
 
     def stan() -> dict:
         return usluga(n, nadzorca.KOMPUTER)
@@ -1058,14 +1062,15 @@ def test_nadzorca_przepina_bramke_komputera_na_biezaca_wersje(u, tmp_path):
     from jarvo import komputer as jk
     stara, nowa = tmp_path / "app-stara", tmp_path / "app-nowa"
     for app in (stara, nowa):
-        (app / "komputer").mkdir(parents=True)
-        (app / "komputer" / "usluga.py").write_text(ATRAPA_KOMPUTERA, encoding="utf-8")
+        program = jk.program_komputera(app)
+        program.parent.mkdir(parents=True)
+        program.touch()
     u.bin_floty.mkdir(parents=True, exist_ok=True)
-    nakladka = jk.nakladka_bramki(u, stara, tmp_path / "python")
+    nakladka = jk.nakladka_bramki(u, stara)
     shutil.rmtree(stara)                                       # sprzątanie starych wersji po aktualizacji
     assert nadzorca.usluga_komputera(u, dict(os.environ), nowa) is not None
     tresc = nakladka.read_text(encoding="utf-8")
-    assert str(nowa / "komputer" / "jarvo_cua.py") in tresc and str(stara) not in tresc
+    assert str(jk.program_komputera(nowa)) in tresc and str(stara) not in tresc
 
 
 @contextmanager

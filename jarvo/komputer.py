@@ -172,12 +172,12 @@ def nakladka_bramki(u: Uklad, app: Path) -> Path:
         # cmd.exe czyta plik w stronie kodowej OEM: same znaki ASCII (ścieżki <program> są ASCII, c1)
         cel = u.bin_floty / "jarvo-cua.cmd"
         tresc = ("@echo off\r\nrem Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD), zapis: jarvo komputer on"
-                 f"\r\n\"{bramka}\" %*\r\n")
+                 f"\r\n\"{bramka}\" bramka %*\r\n")
         przenosne.zapisz_atomowo(cel, tresc)
     else:
         cel = u.bin_floty / "jarvo-cua"
         tresc = ("#!/bin/sh\n# Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD); tworzy ją "
-                 f"`jarvo komputer on`.\nexec {shlex.quote(str(bramka))} \"$@\"\n")
+                 f"`jarvo komputer on`.\nexec {shlex.quote(str(bramka))} bramka \"$@\"\n")
         przenosne.zapisz_atomowo(cel, tresc, tryb=0o755)
     return cel
 

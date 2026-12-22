@@ -3783,10 +3783,14 @@ def _z_potwierdzeniem(x: Any, glebokosc: int = 0) -> bool:
 def _zgoda_karty_kanbana() -> bool:
     """Zgoda na czynność niepłatną z zadania. Brak odczytu oznacza brak zgody."""
     try:
-        zk = _wczytaj_obok("zgoda_karty", "komputer")
-        karta = os.environ.get("HERMES_KANBAN_TASK", "").strip()
-        return bool(karta and zk.zgoda_z_tresci(zk.tresc_karty(karta)))
-    except Exception:
+        import subprocess
+        if not os.environ.get("HERMES_KANBAN_TASK", "").strip():
+            return False
+        app = Path(os.environ.get("JARVO_REPO") or _HERE.parent.parent)
+        program = app / "jarvo" / ("jarvo-komputer.exe" if os.name == "nt" else "jarvo-komputer")
+        wynik = subprocess.run([program, "zgody"], input=b'{"metoda":"zadanie"}', stdout=subprocess.PIPE)
+        return wynik.returncode == 0 and json.loads(wynik.stdout) is True
+    except (OSError, ValueError):
         return False
 
 
@@ -4034,7 +4038,7 @@ def _straznik_rutyn(args: Dict[str, Any]) -> Optional[Dict[str, str]]:
 # (source w tym samym poleceniu, --env-file, ssh -i, git, gh, adb, skrypty, które same czytają swoje klucze), ale ich
 # nie czyta, nie kopiuje poza sejf i nie wysyła. Lista miejsc poufnych i maskowanie wyników: klucze.py.
 
-def _wczytaj_obok(nazwa: str, katalog_repo: str = "") -> Any:
+def _wczytaj_obok(nazwa: str) -> Any:
     """Moduł z katalogu wtyczki: jako część pakietu (Hermes) albo z pliku (testy wczytują __init__.py po ścieżce)."""
     if __package__:
         try:
@@ -4045,8 +4049,6 @@ def _wczytaj_obok(nazwa: str, katalog_repo: str = "") -> Any:
     if pelna in sys.modules:
         return sys.modules[pelna]
     plik = _HERE / f"{nazwa}.py"
-    if katalog_repo and not plik.is_file() and _HERE.parent.name == "zgody":
-        plik = _HERE.parent.parent / katalog_repo / plik.name
     spec = importlib.util.spec_from_file_location(pelna, plik)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[pelna] = mod
