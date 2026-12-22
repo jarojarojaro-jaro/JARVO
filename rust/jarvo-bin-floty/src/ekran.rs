@@ -93,17 +93,20 @@ fn akcja(polecenie: String, opoznienie: Duration, srodowisko: Vec<(OsString, OsS
     if koniec.recv_timeout(opoznienie) != Err(mpsc::RecvTimeoutError::Timeout) {
         return;
     }
-    let mut cmd = if cfg!(windows) {
+    #[cfg(windows)]
+    let mut cmd = {
+        // cmd nie zna ucieczki `\"` z `arg`: polecenie idzie dosłownie
         let mut c = Command::new("cmd");
-        c.arg("/C");
-        c
-    } else {
-        let mut c = Command::new("sh");
-        c.arg("-c");
+        std::os::windows::process::CommandExt::raw_arg(&mut c, format!("/S /C \"{polecenie}\""));
         c
     };
-    cmd.arg(polecenie)
-        .env_clear()
+    #[cfg(not(windows))]
+    let mut cmd = {
+        let mut c = Command::new("sh");
+        c.args(["-c", &polecenie]);
+        c
+    };
+    cmd.env_clear()
         .envs(srodowisko)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
