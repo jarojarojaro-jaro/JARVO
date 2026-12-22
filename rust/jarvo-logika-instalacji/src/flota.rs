@@ -1420,6 +1420,8 @@ mod testy {
         let p = t.sciezka().join(nazwa);
         fs::write(&p, tresc).unwrap();
         fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        // równoległy test, który właśnie rozwidla proces, trzyma przez chwilę otwarty zapis tego pliku (ETXTBSY)
+        std::thread::sleep(std::time::Duration::from_millis(30));
         p
     }
 
