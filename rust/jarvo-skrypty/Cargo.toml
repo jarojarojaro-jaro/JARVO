@@ -11,7 +11,9 @@ base64 = "0.22"
 getrandom.workspace = true
 libc.workspace = true
 jarvo-argumenty.workspace = true
+jarvo-branding = { path = "../jarvo-branding" }
 jarvo-build = { path = "../jarvo-build" }
+jarvo-install-fleet = { path = "../jarvo-install-fleet" }
 jarvo-rdzen.workspace = true
 chrono.workspace = true
 regex.workspace = true

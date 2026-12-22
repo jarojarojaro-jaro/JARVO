@@ -1,21 +1,26 @@
 //! Polecenia floty uruchamiane w procesie `jarvo`, bez ładowania interpretera.
 
 macro_rules! skrypty {
-    ($($nazwa:ident),+ $(,)?) => {
+    ($($nazwa:ident $(=> $etykieta:literal)?),+ $(,)?) => {
         $(mod $nazwa;)+
 
-        pub const NAZWY: &[&str] = &[$(stringify!($nazwa)),+];
+        pub const NAZWY: &[&str] = &[$(skrypty!(@etykieta $nazwa $(=> $etykieta)?)),+];
 
         fn wykonaj(nazwa: &str, argv: &[String]) -> i32 {
-            match nazwa {
-                $(stringify!($nazwa) => $nazwa::uruchom(argv),)+
-                _ => {
-                    eprintln!("Nieznany skrypt: {nazwa}");
-                    2
+            const WPISY: &[(&str, fn(&[String]) -> i32)] = &[
+                $((skrypty!(@etykieta $nazwa $(=> $etykieta)?), $nazwa::uruchom as fn(&[String]) -> i32),)+
+            ];
+            for &(etykieta, funkcja) in WPISY {
+                if etykieta == nazwa {
+                    return funkcja(argv);
                 }
             }
+            eprintln!("Nieznany skrypt: {nazwa}");
+            2
         }
     };
+    (@etykieta $nazwa:ident => $etykieta:literal) => { $etykieta };
+    (@etykieta $nazwa:ident) => { stringify!($nazwa) };
 }
 
 skrypty!(
@@ -74,6 +79,25 @@ skrypty!(
     ze_strony,
     zgodnosc,
     zrodlo,
+    atrapa_modelu,
+    odcisk,
+    odswiez_prompt,
+    prune_skills,
+    iso,
+    melt,
+    graf_kodu,
+    check_models => "check-models",
+    check_pins => "check-pins",
+    indeks_przewodnikow,
+    cad,
+    cad_model,
+    ocr,
+    transkrybuj,
+    konwertuj,
+    build,
+    install_fleet,
+    hqbuild,
+    patch_dashboard,
 );
 
 /// Po nazwie skryptu nie interpretujemy już żadnych opcji globalnych Jarva.
