@@ -1000,7 +1000,7 @@ pub(crate) mod zgodnosc {
             if start + n > chars.len() {
                 return Err(yaml_blad("krótka ucieczka znaku"));
             }
-            let s: String = chars[start..start + n].iter().collect();
+            let s: String = chars[start..start + n].iter().copied().collect();
             let v = u32::from_str_radix(&s, 16).map_err(|_| yaml_blad("zła ucieczka znaku"))?;
             *i = start + n - 1;
             Ok(v)
