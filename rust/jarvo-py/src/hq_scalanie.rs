@@ -531,15 +531,15 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
         }
     }
 
-    fn wpisy_db(&mut self, wid: &str, limit: usize) -> Result<Vec<Value>, Self::Blad> {
+    fn wpisy_db(&mut self, wid: &str, limit: usize) -> Result<Arc<Vec<Value>>, Self::Blad> {
         let db = self.db_obj()?;
         let kwargs = PyDict::new(self.py);
         kwargs.set_item("limit", limit)?;
         let wynik = db.bind(self.py).call_method("wpisy", (wid,), Some(&kwargs))?;
-        Ok(lista_wartosci(&wynik)?)
+        Ok(Arc::new(lista_wartosci(&wynik)?))
     }
 
-    fn przebiegi_db(&mut self, wid: &str) -> Result<Vec<Value>, Self::Blad> {
+    fn przebiegi_db(&mut self, wid: &str) -> Result<Arc<Vec<Value>>, Self::Blad> {
         let db = self.db_obj()?;
         let getattr = self.py.import("builtins")?.getattr("getattr")?;
         let attr = getattr.call1((db.bind(self.py), "przebiegi_osi", self.py.None()))?;
@@ -548,7 +548,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
         } else {
             db.bind(self.py).call_method1("przebiegi_watku", (wid,))?
         };
-        Ok(lista_wartosci(&wynik)?)
+        Ok(Arc::new(lista_wartosci(&wynik)?))
     }
 
     fn rozmowca_watku(&mut self, wid: &str) -> Result<Option<Value>, Self::Blad> {

@@ -110,6 +110,15 @@ fn lista_map_do_py<'py>(py: Python<'py>, lista: &[Map<String, Value>]) -> PyResu
     PyList::new(py, elementy)
 }
 
+fn wiersze_do_py<'py>(py: Python<'py>, lista: &[Value]) -> PyResult<Bound<'py, PyList>> {
+    let elementy = lista
+        .iter()
+        .filter_map(Value::as_object)
+        .map(|m| mapa_do_py(py, m))
+        .collect::<PyResult<Vec<_>>>()?;
+    PyList::new(py, elementy)
+}
+
 fn wartosc_do_py<'py>(py: Python<'py>, w: &Wartosc) -> PyResult<Bound<'py, PyAny>> {
     Ok(match w {
         Wartosc::Null => py.None().into_bound(py),
@@ -1465,16 +1474,16 @@ impl RozmowyPy {
             if let Some(w) = wersja.as_ref() {
                 let trafienie = z_core(py, Some(slf.as_any()), |k| rdzen.wpisy_pamiec_sprawdz(k, wid, lim, w))?;
                 if let Some(lista) = trafienie {
-                    return lista_map_do_py(py, &lista);
+                    return wiersze_do_py(py, &lista);
                 }
             }
             let lista = z_odczyt(py, slf, |k, baza| {
                 rdzen.wpisy(k, baza, wid, przed, po, lim, wersja.as_ref())
             })?;
-            lista_map_do_py(py, &lista)
+            wiersze_do_py(py, &lista)
         } else {
             let lista = z_odczyt(py, slf, |k, baza| rdzen.wpisy(k, baza, wid, przed, po, lim, None))?;
-            lista_map_do_py(py, &lista)
+            wiersze_do_py(py, &lista)
         }
     }
 
@@ -1625,11 +1634,11 @@ impl RozmowyPy {
                 rdzen.przebiegi_osi_pamiec_sprawdz(k, wid, w)
             })?;
             if let Some(lista) = trafienie {
-                return lista_map_do_py(py, &lista);
+                return wiersze_do_py(py, &lista);
             }
         }
         let lista = z_odczyt(py, slf, |k, baza| rdzen.przebiegi_osi(k, baza, wid, wersja.as_ref()))?;
-        lista_map_do_py(py, &lista)
+        wiersze_do_py(py, &lista)
     }
 
     #[pyo3(signature = (wid, *, limit=5))]

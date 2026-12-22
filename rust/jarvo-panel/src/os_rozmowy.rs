@@ -33,7 +33,7 @@ use jarvo_logika_panelu::hq_budzenia;
 use jarvo_logika_panelu::hq_czytnik_omp::{self, Czytnik as CzytnikOmp};
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci};
-use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy};
+use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy, Wiersze};
 use jarvo_logika_panelu::hq_scalanie::{self, BladCzytnika, Linia, Pamieci, PlikArg};
 use jarvo_logika_panelu::hq_sciezki;
 use percent_encoding::percent_decode_str;
@@ -533,7 +533,7 @@ impl<'a> hq_scalanie::Kontekst for KontekstRozmow<'a> {
         Ok(self.db.watek(self.baza, wid)?.map(Value::Object))
     }
 
-    fn wpisy_db(&mut self, wid: &str, limit: usize) -> Result<Vec<Value>, Blad> {
+    fn wpisy_db(&mut self, wid: &str, limit: usize) -> Result<Wiersze, Blad> {
         let lim = limit.max(1) as i64;
         let mut system = crate::rozmowy::System;
         let mut przerwanie = || Ok::<(), std::io::Error>(());
@@ -542,13 +542,12 @@ impl<'a> hq_scalanie::Kontekst for KontekstRozmow<'a> {
             przerwanie: &mut przerwanie,
         };
         let wersja = self.db.wersja_danych(&mut k)?;
-        let lista = self
+        Ok(self
             .db
-            .wpisy(&mut k, self.baza, wid, None, None, lim, wersja.as_ref())?;
-        Ok(lista.into_iter().map(Value::Object).collect())
+            .wpisy(&mut k, self.baza, wid, None, None, lim, wersja.as_ref())?)
     }
 
-    fn przebiegi_db(&mut self, wid: &str) -> Result<Vec<Value>, Blad> {
+    fn przebiegi_db(&mut self, wid: &str) -> Result<Wiersze, Blad> {
         let mut system = crate::rozmowy::System;
         let mut przerwanie = || Ok::<(), std::io::Error>(());
         let mut k = hq_rozmowy::Kontekst {
@@ -556,8 +555,7 @@ impl<'a> hq_scalanie::Kontekst for KontekstRozmow<'a> {
             przerwanie: &mut przerwanie,
         };
         let wersja = self.db.wersja_danych(&mut k)?;
-        let lista = self.db.przebiegi_osi(&mut k, self.baza, wid, wersja.as_ref())?;
-        Ok(lista.into_iter().map(Value::Object).collect())
+        Ok(self.db.przebiegi_osi(&mut k, self.baza, wid, wersja.as_ref())?)
     }
 
     fn rozmowca_watku(&mut self, wid: &str) -> Result<Option<Value>, Blad> {

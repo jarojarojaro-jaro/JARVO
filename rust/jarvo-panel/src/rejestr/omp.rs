@@ -4,8 +4,8 @@
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
@@ -337,7 +337,7 @@ impl Zaleznosci for ZaleznosciOmp<'_> {
         let db = self.db;
         let lista =
             z_k(|k| db.wpisy(k, db.polaczenie(), wid, None, None, limit as i64, None)).map_err(BladOmp::from)?;
-        Ok(lista.into_iter().map(Value::Object).collect())
+        Ok(Arc::unwrap_or_clone(lista))
     }
 
     fn db_dodaj_raport(&mut self, wid: &str, raport: RaportDoDodania) -> Result<Value, BladOmp> {

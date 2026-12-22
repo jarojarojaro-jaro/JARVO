@@ -5595,7 +5595,7 @@ impl Rejestr {
         };
         let lista = z_k(|k| db.wpisy(k, db.polaczenie(), &wid, None, Some(od), 200, None)).unwrap_or_default();
         let mut cytat = String::new();
-        for w in lista.into_iter().rev() {
+        for w in lista.iter().rev() {
             let adresaci: Vec<Value> = w.get("adresaci").and_then(Value::as_array).cloned().unwrap_or_default();
             if jako_tekst(w.get("rodzaj")) == "wlasciciel"
                 && (adresaci.is_empty() || adresaci.iter().any(|a| hq_rozmowy::tekst_z_value(a) == agent))

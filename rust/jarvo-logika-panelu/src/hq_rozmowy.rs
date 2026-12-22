@@ -975,11 +975,14 @@ pub fn plik_0600<O: Otoczenie>(sciezka: &Path, k: &mut Kontekst<'_, O>) -> Resul
 #[derive(Debug, Clone)]
 struct Pamiec {
     wersja: WersjaDanych,
-    surowe: Vec<Vec<Wartosc>>,
-    lista: Vec<Map<String, Value>>,
+    surowe: Arc<Vec<Vec<Wartosc>>>,
+    lista: Wiersze,
 }
 
-/// Odczyt wpisu pamięci po kluczu (kopia, żeby zwolnić blokadę przed SQL).
+/// Wiersze odczytu współdzielone z pamięcią: ta sama wersja bazy daje ten sam obiekt, bez kopii rozmowy.
+pub type Wiersze = Arc<Vec<Value>>;
+
+/// Odczyt wpisu pamięci po kluczu (współdzielony, żeby zwolnić blokadę przed SQL).
 fn pamiec_znajdz<K, O>(
     k: &mut Kontekst<'_, O>,
     pamiec: &Mutex<Vec<(K, Pamiec)>>,
@@ -1001,14 +1004,14 @@ fn pamiec_zapisz<K, O>(
     wersja: WersjaDanych,
     stary: Option<Pamiec>,
     surowe: Vec<Vec<Wartosc>>,
-    zbuduj: impl FnOnce() -> Vec<Map<String, Value>>,
-) -> Result<Vec<Map<String, Value>>, O::Blad>
+    zbuduj: impl FnOnce() -> Wiersze,
+) -> Result<Wiersze, O::Blad>
 where
     O: Otoczenie,
 {
-    let lista = match stary {
-        Some(j) if j.surowe == surowe => j.lista,
-        _ => zbuduj(),
+    let (surowe, lista) = match stary {
+        Some(j) if *j.surowe == surowe => (j.surowe, j.lista),
+        _ => (Arc::new(surowe), zbuduj()),
     };
     let nowa = Pamiec { wersja, surowe, lista };
     let zwrot = nowa.lista.clone();
@@ -2706,7 +2709,7 @@ impl<B: Baza> Rozmowy<B> {
         wid: &str,
         lim: i64,
         wersja: &WersjaDanych,
-    ) -> Result<Option<Vec<Map<String, Value>>>, O::Blad> {
+    ) -> Result<Option<Wiersze>, O::Blad> {
         let Some(p) = pamiec_znajdz(k, &self.pamiec_wpisow, |k_| k_.0.as_str() == wid && k_.1 == lim)? else {
             return Ok(None);
         };
@@ -2725,7 +2728,7 @@ impl<B: Baza> Rozmowy<B> {
         wid: &str,
         lim: i64,
         wersja: Option<&WersjaDanych>,
-    ) -> Result<Vec<Map<String, Value>>, O::Blad> {
+    ) -> Result<Wiersze, O::Blad> {
         let stary = if wersja.is_some() {
             pamiec_znajdz(k, &self.pamiec_wpisow, |k_| k_.0.as_str() == wid && k_.1 == lim)?
         } else {
@@ -2735,12 +2738,12 @@ impl<B: Baza> Rozmowy<B> {
             "SELECT * FROM wpisy WHERE watek_id = ? ORDER BY seq DESC LIMIT ?",
             &[Wartosc::Text(wid.to_owned()), Wartosc::Int(lim)],
         )?;
-        let zbuduj = |wynik: &Wynik| -> Vec<Map<String, Value>> {
+        let zbuduj = |wynik: &Wynik| -> Wiersze {
             let mut lista = Vec::with_capacity(wynik.wiersze.len());
             for i in (0..wynik.wiersze.len()).rev() {
-                lista.push(wiersz_z_wyniku("wpisy", wynik, i));
+                lista.push(Value::Object(wiersz_z_wyniku("wpisy", wynik, i)));
             }
-            lista
+            Arc::new(lista)
         };
         let Some(wersja) = wersja else {
             return Ok(zbuduj(&wynik));
@@ -2769,7 +2772,7 @@ impl<B: Baza> Rozmowy<B> {
         po_at: Option<f64>,
         limit: i64,
         wersja: Option<&WersjaDanych>,
-    ) -> Result<Vec<Map<String, Value>>, O::Blad> {
+    ) -> Result<Wiersze, O::Blad> {
         let lim = limit.max(1);
         if przed_at.is_none() && po_at.is_none() {
             if let Some(w) = wersja
@@ -2779,7 +2782,8 @@ impl<B: Baza> Rozmowy<B> {
             }
             self.wpisy_odczyt(k, baza, wid, lim, wersja)
         } else {
-            self.wpisy_granice(baza, wid, przed_at, po_at, lim)
+            let lista = self.wpisy_granice(baza, wid, przed_at, po_at, lim)?;
+            Ok(Arc::new(lista.into_iter().map(Value::Object).collect()))
         }
     }
 
@@ -3126,7 +3130,7 @@ impl<B: Baza> Rozmowy<B> {
         k: &mut Kontekst<'_, O>,
         wid: &str,
         wersja: &WersjaDanych,
-    ) -> Result<Option<Vec<Map<String, Value>>>, O::Blad> {
+    ) -> Result<Option<Wiersze>, O::Blad> {
         let Some(p) = pamiec_znajdz(k, &self.pamiec_osi, |k_| k_.as_str() == wid)? else {
             return Ok(None);
         };
@@ -3144,7 +3148,7 @@ impl<B: Baza> Rozmowy<B> {
         baza: &B,
         wid: &str,
         wersja: Option<&WersjaDanych>,
-    ) -> Result<Vec<Map<String, Value>>, O::Blad> {
+    ) -> Result<Wiersze, O::Blad> {
         if let Some(w) = wersja
             && let Some(lista) = self.przebiegi_osi_pamiec_sprawdz(k, wid, w)?
         {
@@ -3160,7 +3164,7 @@ impl<B: Baza> Rozmowy<B> {
         baza: &B,
         wid: &str,
         wersja: Option<&WersjaDanych>,
-    ) -> Result<Vec<Map<String, Value>>, O::Blad> {
+    ) -> Result<Wiersze, O::Blad> {
         let stary = if wersja.is_some() {
             pamiec_znajdz(k, &self.pamiec_osi, |k_| k_.as_str() == wid)?
         } else {
@@ -3174,21 +3178,21 @@ impl<B: Baza> Rozmowy<B> {
             }
         }
         let sql = sql_przebiegow_osi(&kolumny);
+        let zbuduj = |wynik: &Wynik| -> Wiersze {
+            Arc::new(
+                (0..wynik.wiersze.len())
+                    .map(|i| Value::Object(wiersz_z_wyniku("przebiegi", wynik, i)))
+                    .collect(),
+            )
+        };
         let Some(sql) = sql else {
             let wynik = baza.zapytanie(
                 "SELECT * FROM przebiegi WHERE watek_id = ? ORDER BY utworzony_at, id",
                 &[Wartosc::Text(wid.to_owned())],
             )?;
-            return Ok((0..wynik.wiersze.len())
-                .map(|i| wiersz_z_wyniku("przebiegi", &wynik, i))
-                .collect());
+            return Ok(zbuduj(&wynik));
         };
         let wynik = baza.zapytanie(&sql, &[Wartosc::Text(wid.to_owned())])?;
-        let zbuduj = |wynik: &Wynik| -> Vec<Map<String, Value>> {
-            (0..wynik.wiersze.len())
-                .map(|i| wiersz_z_wyniku("przebiegi", wynik, i))
-                .collect()
-        };
         let Some(wersja) = wersja else {
             return Ok(zbuduj(&wynik));
         };
@@ -4506,7 +4510,7 @@ mod testy {
                 .unwrap()
                 .is_some()
         );
-        let mut p2 = z_ot!(&mut ot, |k| db.wpisy_odczyt(
+        let p2 = z_ot!(&mut ot, |k| db.wpisy_odczyt(
             k,
             db.polaczenie(),
             &wid,
@@ -4515,7 +4519,7 @@ mod testy {
         ))
         .unwrap();
         assert_eq!(p2, p1);
-        p2[0].insert("tekst".into(), json!("zmienione"));
+        assert!(Arc::ptr_eq(&p2, &p1), "bez zmian w bazie nic się nie kopiuje");
         assert_eq!(
             z_ot!(&mut ot, |k| db.wpisy_odczyt(
                 k,

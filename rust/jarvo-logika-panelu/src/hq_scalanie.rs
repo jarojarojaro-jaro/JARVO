@@ -161,10 +161,10 @@ fn systemowy(rodzaj: &Value) -> Value {
     Value::String("Komunikat systemowy".to_owned())
 }
 
-/// Wartość pozycji osi z kolejnością kluczy jak `_pozycja` w Pythonie.
+/// Wartość pozycji osi z kolejnością kluczy jak `_pozycja` w Pythonie. Kopia dzieli pola, zmiana je rozdziela.
 #[derive(Debug, Clone)]
 pub struct Pozycja {
-    pola: Map<String, Value>,
+    pola: Arc<Map<String, Value>>,
     pliki_krotka: bool,
 }
 
@@ -183,7 +183,7 @@ impl Pozycja {
         p.insert("przebieg_id".to_owned(), Value::Null);
         p.insert("w_toku".to_owned(), Value::Bool(false));
         Pozycja {
-            pola: p,
+            pola: Arc::new(p),
             pliki_krotka: false,
         }
     }
@@ -191,22 +191,30 @@ impl Pozycja {
     pub fn z_polami(pola: Vec<(String, Value)>, pliki_krotka: bool) -> Self {
         let mut p = Pozycja::nowa();
         p.pliki_krotka = pliki_krotka;
+        let wspolne = Arc::make_mut(&mut p.pola);
         for (k, v) in pola {
-            p.pola.insert(k, v);
+            wspolne.insert(k, v);
         }
         p
     }
 
     pub fn z_mapy(pola: Map<String, Value>, pliki_krotka: bool) -> Self {
-        Pozycja { pola, pliki_krotka }
+        Pozycja {
+            pola: Arc::new(pola),
+            pliki_krotka,
+        }
+    }
+
+    pub fn pola(&self) -> &Map<String, Value> {
+        &self.pola
     }
 
     pub fn do_mapy(&self) -> Map<String, Value> {
-        self.pola.clone()
+        self.pola.as_ref().clone()
     }
 
     pub fn do_value(&self) -> Value {
-        Value::Object(self.pola.clone())
+        Value::Object(self.pola.as_ref().clone())
     }
 
     pub fn pole(&self, klucz: &str) -> Option<&Value> {
@@ -214,11 +222,11 @@ impl Pozycja {
     }
 
     pub fn pole_mut(&mut self, klucz: &str) -> Option<&mut Value> {
-        self.pola.get_mut(klucz)
+        Arc::make_mut(&mut self.pola).get_mut(klucz)
     }
 
     pub fn ustaw(&mut self, klucz: &str, wartosc: Value) {
-        self.pola.insert(klucz.to_owned(), wartosc);
+        Arc::make_mut(&mut self.pola).insert(klucz.to_owned(), wartosc);
     }
 
     pub fn pliki_krotka(&self) -> bool {
@@ -226,7 +234,7 @@ impl Pozycja {
     }
 
     pub fn ustaw_pliki(&mut self, wartosc: Value, krotka: bool) {
-        self.pola.insert("pliki".to_owned(), wartosc);
+        Arc::make_mut(&mut self.pola).insert("pliki".to_owned(), wartosc);
         self.pliki_krotka = krotka;
     }
 }
@@ -397,8 +405,8 @@ pub struct Wznow {
 pub struct WpisCache<K> {
     pub obiekty: [K; 4],
     pub wartosci: [Value; 2],
-    pub przebiegi: Vec<Value>,
-    pub wpisy: Vec<Value>,
+    pub przebiegi: Arc<Vec<Value>>,
+    pub wpisy: Arc<Vec<Value>>,
     pub linia: Vec<SesjaCache<K>>,
     pub pozycje: Vec<Pozycja>,
     pub inf: Value,
@@ -463,7 +471,11 @@ pub struct Pamieci<K: Clone + Eq + Hash> {
     pub podglady: Mutex<Lru<(K, String), String>>,
     pub intencje: Mutex<Lru<(K, String), String>>,
     pub czlonkowie: Mutex<PamiecCzlonkow<K>>,
+    /// Pozycje wpisów tej samej listy z pamięci odczytu (`pozycje_wpisow`).
+    wpisy: Mutex<Vec<PozycjeWpisow<K>>>,
 }
+
+type PozycjeWpisow<K> = ([K; 4], Arc<Vec<Value>>, Vec<Pozycja>);
 
 impl<K: Clone + Eq + Hash> Pamieci<K> {
     pub fn nowe() -> Self {
@@ -471,6 +483,7 @@ impl<K: Clone + Eq + Hash> Pamieci<K> {
             podglady: Mutex::new(Lru::nowa()),
             intencje: Mutex::new(Lru::nowa()),
             czlonkowie: Mutex::new(PamiecCzlonkow::nowa()),
+            wpisy: Mutex::default(),
         }
     }
 }
@@ -567,14 +580,14 @@ pub trait Kontekst: Sized {
         Ok(None)
     }
 
-    fn wpisy_db(&mut self, wid: &str, limit: usize) -> Result<Vec<Value>, Self::Blad> {
+    fn wpisy_db(&mut self, wid: &str, limit: usize) -> Result<Arc<Vec<Value>>, Self::Blad> {
         let _ = (wid, limit);
-        Ok(Vec::new())
+        Ok(Arc::default())
     }
 
-    fn przebiegi_db(&mut self, wid: &str) -> Result<Vec<Value>, Self::Blad> {
+    fn przebiegi_db(&mut self, wid: &str) -> Result<Arc<Vec<Value>>, Self::Blad> {
         let _ = wid;
-        Ok(Vec::new())
+        Ok(Arc::default())
     }
 
     fn rozmowca_watku(&mut self, wid: &str) -> Result<Option<Value>, Self::Blad> {
@@ -1280,7 +1293,7 @@ fn wspolne(
     idx: i64,
     od_ponownie: &mut Option<i64>,
 ) -> Result<Vec<(String, Value)>, Blad> {
-    let w_toku = biezacy.is_some_and(|i| pole(&przebiegi[i], "aktywny").is_some_and(prawdziwa));
+    let w_toku = biezacy.is_some_and(|i| aktywny(&przebiegi[i]));
     if w_toku && od_ponownie.is_none() {
         *od_ponownie = Some(idx);
     }
@@ -1697,7 +1710,7 @@ fn czlonek_wewnatrz<C: Kontekst>(
                 }
                 if let Some(n) = nasz {
                     biezacy = Some(n);
-                    if pole(&przebiegi[n], "aktywny").is_some_and(prawdziwa) && od_ponownie.is_none() {
+                    if aktywny(&przebiegi[n]) && od_ponownie.is_none() {
                         od_ponownie = Some(idx);
                     }
                     if pole(&przebiegi[n], "zrodlo") == Some(&Value::String("system".to_owned()))
@@ -2148,6 +2161,11 @@ pub fn czlonek<C: Kontekst>(
     }
 }
 
+/// Te same wiersze: ten sam obiekt z pamięci odczytu albo równe wartości.
+fn te_same(a: &Arc<Vec<Value>>, b: &Arc<Vec<Value>>) -> bool {
+    Arc::ptr_eq(a, b) || a == b
+}
+
 fn ta_sama_sesje<K: PartialEq>(stara: &[SesjaCache<K>], nowe: &[SesjaLinii<K>]) -> bool {
     if stara.len() != nowe.len() {
         return false;
@@ -2209,9 +2227,9 @@ fn ogon<C: Kontekst>(
     agent: &str,
     rola: &str,
     linia: &Linia<C::Klucz>,
-    przebiegi: &[Value],
+    przebiegi: &Arc<Vec<Value>>,
     wpisy_id: &WpisyId<'_>,
-    wpisy_lista: &[Value],
+    wpisy_lista: &Arc<Vec<Value>>,
     obiekty: &[C::Klucz; 4],
     wartosci: &[Value; 2],
     nadpisz: Option<&Value>,
@@ -2224,8 +2242,8 @@ fn ogon<C: Kontekst>(
         && stary.is_some_and(|j| {
             j.obiekty.as_slice() == obiekty.as_slice()
                 && j.wartosci.as_slice() == wartosci.as_slice()
-                && j.przebiegi.as_slice() == przebiegi
-                && j.wpisy.as_slice() == wpisy_lista
+                && te_same(&j.przebiegi, przebiegi)
+                && te_same(&j.wpisy, wpisy_lista)
                 && tylko_dopisek(&j.linia, linia)
         });
     if mozliwy && let Some(w) = w {
@@ -2282,10 +2300,10 @@ pub fn wydanie<C: Kontekst>(
     agent: &str,
     rola: &str,
     linia: &Linia<C::Klucz>,
-    przebiegi: &[Value],
+    przebiegi: &Arc<Vec<Value>>,
     wpisy_id: &WpisyId<'_>,
     wid: &str,
-    wpisy_lista: &[Value],
+    wpisy_lista: &Arc<Vec<Value>>,
     nadpisz: Option<&Value>,
     import_: bool,
     zrodlo_obcej: Option<&str>,
@@ -2319,8 +2337,8 @@ pub fn wydanie<C: Kontekst>(
         j.obiekty == obiekty
             && j.wartosci.as_slice() == wartosci.as_slice()
             && ta_sama_linia(&j.linia, linia)
-            && j.przebiegi.as_slice() == przebiegi
-            && j.wpisy.as_slice() == wpisy_lista
+            && te_same(&j.przebiegi, przebiegi)
+            && te_same(&j.wpisy, wpisy_lista)
     });
     if zgodny && let Some(j) = stary.take() {
         let wynik = (j.pozycje.clone(), j.inf.clone());
@@ -2349,8 +2367,8 @@ pub fn wydanie<C: Kontekst>(
             let nowy = WpisCache {
                 obiekty,
                 wartosci,
-                przebiegi: przebiegi.to_vec(),
-                wpisy: wpisy_lista.to_vec(),
+                przebiegi: przebiegi.clone(),
+                wpisy: wpisy_lista.clone(),
                 linia: linia.sesje.iter().map(SesjaCache::z_linii).collect(),
                 pozycje: pozycje.clone(),
                 inf: inf.clone(),
@@ -2390,7 +2408,7 @@ pub fn pozycje_omp<C: Kontekst>(
     let mut tla: Vec<(f64, Option<f64>, String)> = tury.to_vec();
     tla.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
     let starty: Vec<f64> = tla.iter().map(|t| t.0).collect();
-    let wpisy_os = tablica(pole(os_, "wpisy")).to_vec();
+    let wpisy_os = tablica(pole(os_, "wpisy"));
     for (i, e) in wpisy_os.iter().enumerate() {
         if !e.is_object() {
             continue;
@@ -2657,14 +2675,16 @@ pub fn gotowa_strona<C: Kontekst>(
     let mut out = Vec::with_capacity(strona.len());
     for (_, p) in strona {
         let mut poz = Map::new();
-        for (k, v) in p.do_mapy() {
-            if !k.starts_with('_') {
-                poz.insert(k, v);
+        for (k, v) in p.pola() {
+            if k == "kroki" {
+                poz.insert(k.clone(), Value::Null);
+            } else if !k.starts_with('_') {
+                poz.insert(k.clone(), v.clone());
             }
         }
-        let kroki_we = tablica(poz.get("kroki")).to_vec();
+        let kroki_we = tablica(p.pole("kroki"));
         let mut kroki_out = Vec::with_capacity(kroki_we.len());
-        for k in kroki_we {
+        for k in kroki_we.iter().cloned() {
             let mut kd = match k {
                 Value::Object(m) => m,
                 _ => Map::new(),
@@ -2701,6 +2721,14 @@ pub fn gotowa_strona<C: Kontekst>(
     Ok(out)
 }
 
+/// Czy przebieg jest w toku: pole `aktywny` od wywołującego albo stan.
+fn aktywny(p: &Value) -> bool {
+    match pole(p, "aktywny") {
+        Some(v) => prawdziwa(v),
+        None => matches!(pole(p, "stan"), Some(Value::String(s)) if AKTYWNE_STANY.contains(&s.as_str())),
+    }
+}
+
 /// Wynik `zrodla` (słowniki `zrodla` i `info`, pokolenie `g`, błędy członków).
 #[derive(Debug)]
 pub struct ZrodlaWynik {
@@ -2735,16 +2763,12 @@ fn info_skompaktowane(inf: &Value) -> Result<i64, Blad> {
 pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) -> Result<ZrodlaWynik, C::Blad> {
     let watek = c.watek(wid)?.filter(prawdziwa).unwrap_or_else(pusty);
     let wpisy_lista = c.wpisy_db(wid, 10_000)?;
-    let mut przebiegi = c.przebiegi_db(wid)?;
-    for p in &mut przebiegi {
-        let stan = pole(p, "stan").ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "stan"))?;
-        let aktywny = matches!(stan, Value::String(s) if AKTYWNE_STANY.contains(&s.as_str()));
-        if let Value::Object(m) = p {
-            m.insert("aktywny".to_owned(), Value::Bool(aktywny));
-        }
+    let przebiegi = c.przebiegi_db(wid)?;
+    if przebiegi.iter().any(|p| pole(p, "stan").is_none()) {
+        return Err(Blad::komunikat(Rodzaj::BrakKlucza, "stan").into());
     }
     let wpisy_id = WpisyId::nowy(&wpisy_lista)?;
-    let mut out_zrodla: Vec<(String, Vec<Pozycja>)> = vec![("w".to_owned(), wpisy(c, &wpisy_lista)?)];
+    let mut out_zrodla: Vec<(String, Vec<Pozycja>)> = vec![("w".to_owned(), pozycje_wpisow(c, pamieci, &wpisy_lista)?)];
     let mut out_info: Vec<(String, Value)> = vec![(
         "w".to_owned(),
         wartosc_z_par(vec![
@@ -2783,7 +2807,7 @@ pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) ->
                             .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "utworzony_at"))?,
                     };
                     let start = jako_f64(&start_val)?;
-                    let aktywny = pole(p, "aktywny").is_some_and(prawdziwa);
+                    let aktywny = aktywny(p);
                     let koniec = if aktywny {
                         None
                     } else {
@@ -3013,7 +3037,7 @@ pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) ->
                 "jarvo-lekki",
                 "rozmowa",
                 &linia_l,
-                &przeb_l,
+                &Arc::new(przeb_l),
                 &wpisy_id,
                 wid,
                 &wpisy_lista,
@@ -3581,6 +3605,35 @@ pub fn widok_kroku<C: Kontekst>(c: &mut C, surowy: &Value, wiecej: bool) -> Resu
         ("przyciete", Value::Bool(przyciete)),
         ("wiecej", Value::Bool(wiecej)),
     ]))
+}
+
+/// `wpisy` z pamięci procesu, gdy lista jest tym samym obiektem co poprzednio (baza bez zmian).
+fn pozycje_wpisow<C: Kontekst>(
+    c: &mut C,
+    pamieci: &Pamieci<C::Klucz>,
+    lista: &Arc<Vec<Value>>,
+) -> Result<Vec<Pozycja>, C::Blad> {
+    if !c.linie_niezmienne() {
+        return wpisy(c, lista);
+    }
+    let obiekty = c.id_obiekty()?;
+    let znane = zablokuj(&pamieci.wpisy, c)?
+        .iter()
+        .find(|(o, l, _)| Arc::ptr_eq(l, lista) && *o == obiekty)
+        .map(|(_, _, pozycje)| pozycje.clone());
+    if let Some(pozycje) = znane {
+        return Ok(pozycje);
+    }
+    let pozycje = wpisy(c, lista)?;
+    let id_watku = |l: &[Value]| l.first().and_then(|w| pole(w, "watek_id")).cloned();
+    let watek = id_watku(lista);
+    let mut pamiec = zablokuj(&pamieci.wpisy, c)?;
+    pamiec.retain(|(_, l, _)| id_watku(l) != watek);
+    pamiec.push((obiekty, lista.clone(), pozycje.clone()));
+    if pamiec.len() > PAMIEC_CZLONKOW {
+        pamiec.remove(0);
+    }
+    Ok(pozycje)
 }
 
 /// `_wpisy(wpisy)`: pozycje wpisów wątku.
