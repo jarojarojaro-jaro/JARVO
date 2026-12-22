@@ -283,7 +283,7 @@ pub fn czas_czytania(tekst: &str, jezyk: &str) -> f64 {
         return 0.0;
     }
     let tempo = if jezyk.starts_with("en") { 3.3 } else { 3.0 };
-    let minimum = if slowa == 1 { 0.5 } else { 0.8 };
+    let minimum: f64 = if slowa == 1 { 0.5 } else { 0.8 };
     edytor::zaokraglij(minimum.max(0.4 + slowa as f64 / tempo), 2)
 }
 
@@ -1643,7 +1643,6 @@ fn dekoduj_png(dane: &[u8]) -> Result<ObrazRgb, BladSkryptu> {
     let mut height = 0usize;
     let mut bit_depth = 0u8;
     let mut color_type = 0u8;
-    let mut interlace = 0u8;
     let mut idat: Vec<u8> = Vec::new();
     let mut plte: Vec<u8> = Vec::new();
     while pos + 8 <= dane.len() {
@@ -1675,7 +1674,7 @@ fn dekoduj_png(dane: &[u8]) -> Result<ObrazRgb, BladSkryptu> {
             color_type = data[9];
             let compression = data[10];
             let filter = data[11];
-            interlace = data[12];
+            let interlace = data[12];
             if compression != 0 || filter != 0 || interlace != 0 {
                 return Err(traceback("OSError", "nieobsługiwany PNG"));
             }

@@ -454,7 +454,8 @@ pub fn sheet(
                 rodzaj: Rodzaj::Runtime,
                 ..
             }) => {
-                args[args.len() - 2] = base;
+                let n = args.len();
+                args[n - 2] = base;
                 wideo_lib::run(&args, None, true).map_err(ff)?;
             }
             Err(e) => return Err(ff(e)),
@@ -1147,7 +1148,7 @@ fn fft_radix2(a: &mut [C], inverse: bool) {
     }
 }
 
-fn nastepna_potega2(mut x: usize) -> usize {
+fn nastepna_potega2(x: usize) -> usize {
     let mut p = 1usize;
     while p < x {
         p <<= 1;
@@ -1438,7 +1439,7 @@ pub fn drgania(
             let suma_dlug: f64 = dlug.iter().copied().sum();
             if suma >= 2.0
                 && max_d < 1.6
-                && suma_dlug / dlug.len() as f64 < 1.0
+                && suma_dlug / (dlug.len() as f64) < 1.0
                 && (calkowite as f64) >= 0.85 * dlug.len() as f64
                 && (stoi as f64) >= DRG_UDZIAL * dlug.len() as f64
                 && dlug.len() - stoi >= 2
@@ -2147,7 +2148,7 @@ pub fn pasy_tekstu(k: &KlatkaSzara) -> Vec<(i64, i64, i64, i64)> {
     for (g0, g1) in grupy {
         let y0 = g0 as i64;
         let y1 = g1 as i64 + 1;
-        if (y1 - y0) as f64 < (0.008 * h as f64).max(3.0) {
+        if ((y1 - y0) as f64) < (0.008 * h as f64).max(3.0) {
             continue;
         }
         let mut xs: Vec<i64> = Vec::new();
@@ -2687,7 +2688,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         } else {
             results.first().cloned().unwrap_or(Value::Null)
         };
-        wideo_lib::dopisz_kontrole(&system::pathlib(OsStr::new(k.as_str())), "qa", &wartosc)?;
+        wideo_lib::dopisz_kontrole(&system::pathlib(OsStr::new(k)), "qa", &wartosc)?;
     }
     let wynik = if results.len() > 1 {
         Value::Array(results.clone())
