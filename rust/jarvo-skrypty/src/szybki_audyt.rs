@@ -178,10 +178,11 @@ fn parsuj_strone(html: &str) -> StronaSzybka {
                 atrybuty,
                 samozamykajacy,
             } => {
-                if tag.as_str() == "script"
-                    && let Some((_, Some(src))) = atrybuty.iter().find(|(k, _)| k.as_str() == "src")
-                    && !src.is_empty()
-                {
+                let src = atrybuty
+                    .iter()
+                    .find(|(k, _)| k.as_str() == "src")
+                    .and_then(|(_, v)| v.as_ref());
+                if tag.as_str() == "script" && let Some(src) = src && !src.is_empty() {
                     skrypty.push(src.clone());
                 }
                 strona.handle_starttag(tag.as_str(), atrybuty);
