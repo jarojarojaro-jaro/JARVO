@@ -6,6 +6,7 @@ Filmy i dźwięki powstają z ffmpeg (testsrc2, sine), najwyżej 5 s i 320x180, 
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import tempfile
 from functools import lru_cache
@@ -75,6 +76,14 @@ PLAN_FILMU = json.dumps({
     ],
 }, ensure_ascii=False).encode()
 NARRACJA = "# Rozdział\nDzień dobry wszystkim.\n\nTo krótki film.\n".encode()
+MOWA = json.dumps({
+    "words": [[0.2, 0.5, "Dzień"], [0.5, 0.9, "dobry"], [1.0, 1.4, "film"]],
+    "silences": [], "lines": [], "duration": 2.0,
+}, ensure_ascii=False).encode()
+PLAN_KLIPY = json.dumps({
+    "zrodlo": "film.mp4",
+    "rolki": [{"slug": "test", "tytul": "Krótki film", "segmenty": [{"od": 0.0, "do": 2.0}]}],
+}, ensure_ascii=False).encode()
 PROJEKT = json.dumps({
     "version": 1, "format": "orig", "canvas": {"w": 320, "h": 180, "fps": 30},
     "clips": [
@@ -143,6 +152,13 @@ def przypadki():
     yield ("film", ["sprawdz", "nie-ma.json"], {}, b"")
     yield ("film", ["narracja", "narracja.txt", "--sprawdz"], {"narracja.txt": NARRACJA}, b"")
     yield ("film", ["cache"], {}, b"")
+    yield ("klipy", ["sprawdz", "plan.json"], {"plan.json": PLAN_KLIPY, "film.mp4": film, "film.mowa.json": MOWA}, b"")
+    yield ("klipy", ["sprawdz", "zly.json"], {"zly.json": b"{"}, b"")
+    yield ("klipy", ["sprawdz", "nie-ma.json"], {}, b"")
+    if os.environ.get("PROBA_WIDEO_MODEL"):
+        yield ("twarze", ["model"], {}, b"")
+        yield ("twarze", ["wykryj", "film.mp4", "--odcinki", "0-2"], {"film.mp4": film}, b"")
+        yield ("twarze", ["ocen", "film.mp4", "--chwile", "0.5,1.0"], {"film.mp4": film}, b"")
     yield ("retime", ["--help"], {}, b"")
     yield ("retime", ["mapuj", "k.json", "1", "6", "-2"], {"k.json": KOTWICE}, b"")
     yield (

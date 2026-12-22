@@ -88,6 +88,15 @@ def main(argv: list[str]) -> int:
             env["LD_PRELOAD"] = biblioteki
         losowanie = Path(katalog) / "losowanie.bin"
         losowanie.write_bytes(random.Random(20261222).randbytes(1 << 20))
+        model_zrodlo = Path.cwd() / "yunet.onnx"
+        if model_zrodlo.is_file():
+            modele = katalog / "modele" / "yunet"
+            modele.mkdir(parents=True, exist_ok=True)
+            (modele / "face_detection_yunet_2023mar.onnx").write_bytes(model_zrodlo.read_bytes())
+            env["JARVO_MODELS_DIR"] = str(katalog / "modele")
+            os.environ["PROBA_WIDEO_MODEL"] = "1"
+        if os.environ.get("PROBA_WIDEO_PYTHON"):
+            env["JARVO_TOOLS_PYTHON"] = os.environ["PROBA_WIDEO_PYTHON"]
         env_py = {**env, "PROBA_WIDEO_LOSOWANIE_PY": str(losowanie)}
         env_rs = {**env, "PROBA_WIDEO_LOSOWANIE": str(losowanie)}
         lista = subprocess.check_output([str(jarvo), "skrypt", "--help"], env=env, text=True)

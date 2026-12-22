@@ -34,14 +34,10 @@ use crate::wideo_lib;
 
 static SCHEMAT: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("schematy/klipy.json")).expect("schemat klipy.json"));
-static RE_PTS_TIME: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"pts_time:([\d.]+)").expect("wzorzec pts_time"));
-static RE_SLUG: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A[a-z0-9][a-z0-9-]{0,39}\z").expect("wzorzec slugu"));
-static RE_EBUR_I: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"I:\s+(-?[\d.]+) LUFS").expect("regex LUFS"));
-static RE_EBUR_PK: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"Peak:\s+(-?[\d.]+) dBFS").expect("regex peak"));
+static RE_PTS_TIME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"pts_time:([\d.]+)").expect("wzorzec pts_time"));
+static RE_SLUG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[a-z0-9][a-z0-9-]{0,39}\z").expect("wzorzec slugu"));
+static RE_EBUR_I: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"I:\s+(-?[\d.]+) LUFS").expect("regex LUFS"));
+static RE_EBUR_PK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Peak:\s+(-?[\d.]+) dBFS").expect("regex peak"));
 
 const FORMATY: [(&str, (i64, i64)); 2] = [("9:16", (1080, 1920)), ("16:9", (1920, 1080))];
 const FPS: i64 = 30;
@@ -112,7 +108,11 @@ fn blad_cmd(args: &[String], kod: i32) -> BladSkryptu {
     let lista: Vec<String> = args.iter().map(|a| system::repr_napisu(a)).collect();
     traceback(
         "subprocess.CalledProcessError",
-        format!("Command '[{}]' returned non-zero exit status {}.", lista.join(", "), kod),
+        format!(
+            "Command '[{}]' returned non-zero exit status {}.",
+            lista.join(", "),
+            kod
+        ),
     )
 }
 
@@ -197,7 +197,7 @@ fn clips_ref(proj: &Dane) -> &[Dane] {
         .unwrap_or(&[])
 }
 
-fn obiekt_ref<'a>(v: &'a Value) -> Result<&'a Map<String, Value>, BladSkryptu> {
+fn obiekt_ref(v: &Value) -> Result<&Map<String, Value>, BladSkryptu> {
     v.as_object().ok_or_else(|| {
         traceback(
             "AttributeError",
@@ -416,7 +416,10 @@ fn parse_slowa_dane(words: &[Dane]) -> Result<Vec<Slowo>, BladSkryptu> {
         let l = w.as_lista().ok_or_else(|| {
             traceback(
                 "TypeError",
-                format!("'{}' object is not subscriptable", fjson::typ_pythona(&edytor::json_z_dane(w))),
+                format!(
+                    "'{}' object is not subscriptable",
+                    fjson::typ_pythona(&edytor::json_z_dane(w))
+                ),
             )
         })?;
         if l.len() < 3 {
@@ -476,7 +479,10 @@ fn parse_twarze(v: &Value) -> Result<TwarzeDane, BladSkryptu> {
                 format!("'{}' object is not subscriptable", fjson::typ_pythona(&p)),
             )
         })?;
-        let t = py_float_value(arr.first().ok_or_else(|| traceback("IndexError", "list index out of range"))?)?;
+        let t = py_float_value(
+            arr.first()
+                .ok_or_else(|| traceback("IndexError", "list index out of range"))?,
+        )?;
         let faces_val = arr
             .get(1)
             .ok_or_else(|| traceback("IndexError", "list index out of range"))?;
@@ -531,7 +537,10 @@ fn parse_usta(v: &Value) -> Result<UstaDane, BladSkryptu> {
                 format!("'{}' object is not subscriptable", fjson::typ_pythona(&p)),
             )
         })?;
-        let t = py_float_value(arr.first().ok_or_else(|| traceback("IndexError", "list index out of range"))?)?;
+        let t = py_float_value(
+            arr.first()
+                .ok_or_else(|| traceback("IndexError", "list index out of range"))?,
+        )?;
         let faces_val = arr
             .get(1)
             .ok_or_else(|| traceback("IndexError", "list index out of range"))?;
@@ -545,10 +554,22 @@ fn parse_usta(v: &Value) -> Result<UstaDane, BladSkryptu> {
                             format!("'{}' object is not subscriptable", fjson::typ_pythona(f)),
                         )
                     })?;
-                    let x0 = py_float_value(farr.first().ok_or_else(|| traceback("IndexError", "list index out of range"))?)?;
-                    let y0 = py_float_value(farr.get(1).ok_or_else(|| traceback("IndexError", "list index out of range"))?)?;
-                    let x1 = py_float_value(farr.get(2).ok_or_else(|| traceback("IndexError", "list index out of range"))?)?;
-                    let y1 = py_float_value(farr.get(3).ok_or_else(|| traceback("IndexError", "list index out of range"))?)?;
+                    let x0 = py_float_value(
+                        farr.first()
+                            .ok_or_else(|| traceback("IndexError", "list index out of range"))?,
+                    )?;
+                    let y0 = py_float_value(
+                        farr.get(1)
+                            .ok_or_else(|| traceback("IndexError", "list index out of range"))?,
+                    )?;
+                    let x1 = py_float_value(
+                        farr.get(2)
+                            .ok_or_else(|| traceback("IndexError", "list index out of range"))?,
+                    )?;
+                    let y1 = py_float_value(
+                        farr.get(3)
+                            .ok_or_else(|| traceback("IndexError", "list index out of range"))?,
+                    )?;
                     let ruch = match farr.get(4) {
                         None | Some(Value::Null) => None,
                         Some(x) => Some(py_float_value(x)?),
@@ -705,13 +726,7 @@ pub(crate) fn sceny(src: &Path, prog: f64) -> Result<Vec<f64>, BladSkryptu> {
     Ok(cuts)
 }
 
-fn arkusze(
-    src: &Path,
-    dur: f64,
-    out: &Path,
-    na_arkusz: usize,
-    kolumny: usize,
-) -> Result<Vec<Value>, BladSkryptu> {
+fn arkusze(src: &Path, dur: f64, out: &Path, na_arkusz: usize, kolumny: usize) -> Result<Vec<Value>, BladSkryptu> {
     let co = max_f64(5.0, dur / 72.0);
     let n = ((dur / co) as i64).max(1);
     fs::create_dir_all(out).map_err(|e| blad_sys(e, out))?;
@@ -791,10 +806,7 @@ fn arkusze(
         let mut obj = Map::new();
         obj.insert("plik".to_owned(), Value::String(edytor::as_posix(&dest)));
         obj.insert("od".to_owned(), json_float(edytor::zaokraglij(t0, 1)));
-        obj.insert(
-            "do".to_owned(),
-            json_float(edytor::zaokraglij(t0 + cnt as f64 * co, 1)),
-        );
+        obj.insert("do".to_owned(), json_float(edytor::zaokraglij(t0 + cnt as f64 * co, 1)));
         obj.insert("co_s".to_owned(), json_float(edytor::zaokraglij(co, 1)));
         wynik.push(Value::Object(obj));
         first += na;
@@ -839,7 +851,7 @@ fn zdania(words: &[Slowo], max_gap: f64, max_dur: f64) -> Vec<Zdanie> {
 fn okna(zd: &[Zdanie], dl: f64) -> Vec<Okno> {
     let mut out: Vec<Okno> = Vec::new();
     for z in zd {
-        if out.last().map_or(true, |o| z.od - o.od >= dl) {
+        if out.last().is_none_or(|o| z.od - o.od >= dl) {
             out.push(Okno {
                 n: out.len() + 1,
                 od: z.od,
@@ -890,9 +902,7 @@ fn cmd_przygotuj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     } else {
         Vec::new()
     };
-    let words_val = d
-        .get("words")
-        .ok_or_else(|| traceback("KeyError", "'words'"))?;
+    let words_val = d.get("words").ok_or_else(|| traceback("KeyError", "'words'"))?;
     let words_count = words_val.as_array().map(|a| a.len()).unwrap_or(0);
     let words = slowa_z_value(words_val)?;
     let zd = zdania(&words, 1.0, 25.0);
@@ -904,8 +914,14 @@ fn cmd_przygotuj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
                 format!("'{}' object is not subscriptable", fjson::typ_pythona(&s)),
             )
         })?;
-        let a = py_float_value(arr.first().ok_or_else(|| traceback("IndexError", "list index out of range"))?)?;
-        let b = py_float_value(arr.get(1).ok_or_else(|| traceback("IndexError", "list index out of range"))?)?;
+        let a = py_float_value(
+            arr.first()
+                .ok_or_else(|| traceback("IndexError", "list index out of range"))?,
+        )?;
+        let b = py_float_value(
+            arr.get(1)
+                .ok_or_else(|| traceback("IndexError", "list index out of range"))?,
+        )?;
         if b - a >= 1.5 {
             pauzy.push((a, b));
         }
@@ -928,10 +944,7 @@ fn cmd_przygotuj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     let mut starty: Vec<Okno> = ok.clone();
     for z in &zd {
         while pi < pauzy.len() && pauzy[pi].0 < z.od {
-            lines.push(format!(
-                "      (pauza {:.1} s)",
-                pauzy[pi].1 - pauzy[pi].0
-            ));
+            lines.push(format!("      (pauza {:.1} s)", pauzy[pi].1 - pauzy[pi].0));
             pi += 1;
         }
         if let Some(pos) = starty.iter().position(|o| o.od == z.od) {
@@ -939,12 +952,7 @@ fn cmd_przygotuj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             if o.n > 1 {
                 lines.push(String::new());
             }
-            lines.push(format!(
-                "## Okno {} [{}–{}]",
-                o.n,
-                mmss(o.od),
-                mmss(o.do_)
-            ));
+            lines.push(format!("## Okno {} [{}–{}]", o.n, mmss(o.od), mmss(o.do_)));
         }
         lines.push(format!("[{}–{}] {}", mmss(z.od), mmss(z.do_), z.tekst));
     }
@@ -968,10 +976,7 @@ fn cmd_przygotuj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     );
     res.insert("slowa".to_owned(), Value::Number(Number::from(words_count as i64)));
     res.insert("zdania".to_owned(), Value::Number(Number::from(zd.len() as i64)));
-    res.insert(
-        "okna".to_owned(),
-        Value::Array(ok.iter().map(okno_value).collect()),
-    );
+    res.insert("okna".to_owned(), Value::Array(ok.iter().map(okno_value).collect()));
     res.insert(
         "ciecia_ujec".to_owned(),
         Value::Array(cuts.iter().map(|t| json_float(*t)).collect()),
@@ -1043,8 +1048,7 @@ fn wczytaj_plan_dict(plan: Value) -> Result<Value, BladSkryptu> {
 fn wczytaj_plan(path: &Path) -> Result<Value, BladSkryptu> {
     let tekst = przenosne::czytaj_tekst(path, Kodowanie::Utf8, 10)
         .map_err(|e| BladSkryptu::SystemExit(format!("plan.json nie czyta się: {e}")))?;
-    let plan = parsuj_json(&tekst)
-        .map_err(|e| BladSkryptu::SystemExit(format!("plan.json nie czyta się: {e}")))?;
+    let plan = parsuj_json(&tekst).map_err(|e| BladSkryptu::SystemExit(format!("plan.json nie czyta się: {e}")))?;
     wczytaj_plan_dict(plan)
 }
 
@@ -1107,22 +1111,20 @@ fn powtarza_mowe(tytul: &str, words: &[Slowo], od: f64, okno: f64) -> bool {
 }
 
 fn dosun(t: f64, words: &[Slowo], koniec: bool, dur: Option<f64>) -> f64 {
-    let i = words
-        .iter()
-        .position(|w| w.start + 0.01 < t && t < w.end - 0.01);
+    let i = words.iter().position(|w| w.start + 0.01 < t && t < w.end - 0.01);
     let Some(i) = i else {
         return t;
     };
     let mid = (words[i].start + words[i].end) / 2.0;
-    let nowy;
-    if !koniec {
+
+    let nowy = if !koniec {
         let j = if mid >= t { i } else { i + 1 };
         if j >= words.len() {
             return t;
         }
         let s = words[j].start;
         let przerwa = s - if j > 0 { words[j - 1].end } else { 0.0 };
-        nowy = s - min_f64(LEAD, max_f64(0.0, przerwa) / 2.0);
+        s - min_f64(LEAD, max_f64(0.0, przerwa) / 2.0)
     } else {
         let j = if mid < t { i as isize } else { i as isize - 1 };
         if j < 0 {
@@ -1139,8 +1141,8 @@ fn dosun(t: f64, words: &[Slowo], koniec: bool, dur: Option<f64>) -> f64 {
             }
         };
         let przerwa = nastepny - e;
-        nowy = e + min_f64(TAIL, max_f64(0.0, przerwa) / 2.0);
-    }
+        e + min_f64(TAIL, max_f64(0.0, przerwa) / 2.0)
+    };
     if (nowy - t).abs() > 1.5 {
         return t;
     }
@@ -1167,9 +1169,7 @@ fn wspolne(a: &[(f64, f64)], b: &[(f64, f64)]) -> f64 {
     s
 }
 
-fn sprawdz_plan(
-    plan: &Value,
-) -> Result<(Vec<String>, Vec<String>, Option<KontekstPlan>), BladSkryptu> {
+fn sprawdz_plan(plan: &Value) -> Result<(Vec<String>, Vec<String>, Option<KontekstPlan>), BladSkryptu> {
     let mut bledy: Vec<String> = Vec::new();
     let mut uwagi: Vec<String> = Vec::new();
     let zrodlo_txt = match plan.get("zrodlo") {
@@ -1219,8 +1219,7 @@ fn sprawdz_plan(
     };
     if !punch_ok {
         bledy.push(
-            "styl.punch: true (zbliżenia na akcentach), \"ciecia\" (co drugie ujęcie po cięciu) albo false"
-                .to_owned(),
+            "styl.punch: true (zbliżenia na akcentach), \"ciecia\" (co drugie ujęcie po cięciu) albo false".to_owned(),
         );
     }
     if rolki.is_empty() || rolki.len() > 12 {
@@ -1248,11 +1247,7 @@ fn sprawdz_plan(
             _ => false,
         };
         if !fmt_ok {
-            let dozwolone = FORMATY
-                .iter()
-                .map(|(k, _)| *k)
-                .collect::<Vec<_>>()
-                .join(", ");
+            let dozwolone = FORMATY.iter().map(|(k, _)| *k).collect::<Vec<_>>().join(", ");
             bledy.push(format!(
                 "{tag}: format {} (dozwolone: {dozwolone})",
                 py_repr_value(&fmt_val)
@@ -1289,21 +1284,19 @@ fn sprawdz_plan(
             for k in ["fx", "fy"] {
                 if let Some(v) = s_obj.get(k) {
                     let fv = py_float_value(v)?;
-                    if !(0.0 <= fv && fv <= 1.0) {
+                    if !(0.0..=1.0).contains(&fv) {
                         bledy.push(format!("{tag}: {k}={} (0–1)", py_str_value(v)));
                     }
                 }
             }
             if let Some(v) = s_obj.get("zoom") {
                 let fv = py_float_value(v)?;
-                if !(1.0 <= fv && fv <= 3.0) {
+                if !(1.0..=3.0).contains(&fv) {
                     bledy.push(format!("{tag}: zoom={} (1–3)", py_str_value(v)));
                 }
             }
             for (t, gdzie) in [(od, "początek"), (do_, "koniec")] {
-                let w = words
-                    .iter()
-                    .find(|w| w.start + 0.05 < t && t < w.end - 0.05);
+                let w = words.iter().find(|w| w.start + 0.05 < t && t < w.end - 0.05);
                 if let Some(w) = w {
                     let nowy = dosun(t, &words, gdzie == "koniec", Some(dur));
                     let dalej = if nowy != t {
@@ -1320,11 +1313,9 @@ fn sprawdz_plan(
         }
         czasy.push((n, cz));
         if !segs.is_empty() && bledy.is_empty() {
-            if !(8.0 <= suma && suma <= 90.0) {
-                bledy.push(format!(
-                    "{tag}: długość {suma:.1} s (dozwolone 8–90, najlepiej 20–60)"
-                ));
-            } else if !(20.0 <= suma && suma <= 60.0) {
+            if !(8.0..=90.0).contains(&suma) {
+                bledy.push(format!("{tag}: długość {suma:.1} s (dozwolone 8–90, najlepiej 20–60)"));
+            } else if !(20.0..=60.0).contains(&suma) {
                 uwagi.push(format!("{tag}: długość {suma:.1} s poza 20–60 s"));
             }
             let s0 = obiekt_ref(&segs[0])?;
@@ -1415,14 +1406,8 @@ fn sprawdz_plan(
             }
         }
     }
-    let konce: Vec<f64> = czasy
-        .iter()
-        .flat_map(|(_, cz)| cz.iter().map(|(_, y)| *y))
-        .collect();
-    let poczatki: Vec<f64> = czasy
-        .iter()
-        .flat_map(|(_, cz)| cz.iter().map(|(x, _)| *x))
-        .collect();
+    let konce: Vec<f64> = czasy.iter().flat_map(|(_, cz)| cz.iter().map(|(_, y)| *y)).collect();
+    let poczatki: Vec<f64> = czasy.iter().flat_map(|(_, cz)| cz.iter().map(|(x, _)| *x)).collect();
     if dur >= 600.0 && czasy.len() >= 3 && !konce.is_empty() {
         let max_k = konce.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         let min_p = poczatki.iter().copied().fold(f64::INFINITY, f64::min);
@@ -1439,16 +1424,7 @@ fn sprawdz_plan(
             ));
         }
     }
-    Ok((
-        bledy,
-        uwagi,
-        Some(KontekstPlan {
-            src,
-            dur,
-            words,
-            info,
-        }),
-    ))
+    Ok((bledy, uwagi, Some(KontekstPlan { src, dur, words, info })))
 }
 
 fn cmd_sprawdz(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
@@ -1500,9 +1476,7 @@ fn fragmenty(od: f64, do_: f64, words: &[Slowo], prog: Option<f64>, bez_wtracen:
     }
     let mut merged: Vec<[f64; 2]> = Vec::new();
     for [a, b] in out {
-        let doklej = merged
-            .last()
-            .is_some_and(|last| b - a < 0.35 || a - last[1] < 0.05);
+        let doklej = merged.last().is_some_and(|last| b - a < 0.35 || a - last[1] < 0.05);
         if doklej {
             if let Some(last) = merged.last_mut() {
                 last[1] = b;
@@ -1523,7 +1497,7 @@ pub(crate) fn twarze_zrodla(
     polecenie: &str,
     chwile: Option<&[f64]>,
 ) -> Option<Value> {
-    if odcinki.is_empty() && chwile.map_or(true, |c| c.is_empty()) {
+    if odcinki.is_empty() && chwile.is_none_or(|c| c.is_empty()) {
         return None;
     }
     let wynik = if let Some(ch) = chwile.filter(|c| !c.is_empty()) {
@@ -1604,17 +1578,15 @@ fn sledz(probki: &[ProbkaTwarzy]) -> Vec<(f64, Option<Vec<f64>>, usize)> {
                 cur = Some(best.clone());
                 kand = None;
                 n += 1;
-                for k in od..out.len() {
-                    let znaleziona = probki
-                        .get(k)
-                        .and_then(|p| {
-                            p.twarze
-                                .iter()
-                                .find(|f| twarze::ta_sama(f.as_slice(), best.as_slice()))
-                                .cloned()
-                        });
-                    out[k].1 = Some(znaleziona.unwrap_or_else(|| best.clone()));
-                    out[k].2 = n;
+                for (k, x) in out.iter_mut().enumerate().skip(od) {
+                    let znaleziona = probki.get(k).and_then(|p| {
+                        p.twarze
+                            .iter()
+                            .find(|f| twarze::ta_sama(f.as_slice(), best.as_slice()))
+                            .cloned()
+                    });
+                    x.1 = Some(znaleziona.unwrap_or_else(|| best.clone()));
+                    x.2 = n;
                 }
             } else {
                 let nowa = probka
@@ -1663,11 +1635,7 @@ fn ustawienia(slad: &[(f64, Option<Vec<f64>>, usize)], szer: f64) -> Vec<Ustawie
             if (x - med).abs() > ODEJSCIE * szer {
                 daleko.push((t, x, y));
                 if daleko.len() >= ZMIANA {
-                    out.push(Ustawienie {
-                        od: daleko[0].0,
-                        x,
-                        y,
-                    });
+                    out.push(Ustawienie { od: daleko[0].0, x, y });
                     xs = daleko.iter().map(|d| d.1).collect();
                     ys = daleko.iter().map(|d| d.2).collect();
                     daleko.clear();
@@ -1693,10 +1661,10 @@ fn ustawienia(slad: &[(f64, Option<Vec<f64>>, usize)], szer: f64) -> Vec<Ustawie
             last.y = sy[sy.len() / 2];
         }
     }
-    if let Some(first) = out.first_mut() {
-        if let Some((t0, _, _)) = slad.first() {
-            first.od = *t0;
-        }
+    if let Some(first) = out.first_mut()
+        && let Some((t0, _, _)) = slad.first()
+    {
+        first.od = *t0;
     }
     out
 }
@@ -1716,7 +1684,7 @@ fn kilka_osob(probki: &[ProbkaTwarzy]) -> bool {
             .twarze
             .iter()
             .filter(|f| {
-                let area = (face_at(*f, 2) - face_at(*f, 0)) * (face_at(*f, 3) - face_at(*f, 1));
+                let area = (face_at(f, 2) - face_at(f, 0)) * (face_at(f, 3) - face_at(f, 1));
                 area >= 0.35 * max_area
             })
             .count();
@@ -1737,10 +1705,9 @@ fn centyl(v: &[f64], q: f64) -> f64 {
     s[idx.min(s.len() - 1)]
 }
 
-fn mowiacy(
-    usta: &[ProbkaUst],
-    words: &[Slowo],
-) -> (Vec<(f64, Option<usize>)>, BTreeMap<usize, (f64, f64)>) {
+type Mowiacy = (Vec<(f64, Option<usize>)>, BTreeMap<usize, (f64, f64)>);
+
+fn mowiacy(usta: &[ProbkaUst], words: &[Slowo]) -> Mowiacy {
     let mut osoby: BTreeMap<usize, [f64; 3]> = BTreeMap::new();
     let mut ruchy: Vec<(f64, BTreeMap<usize, f64>)> = Vec::new();
     for probka in usta {
@@ -1769,17 +1736,12 @@ fn mowiacy(
                         Some(v) => *v,
                         None => [x, y, fw],
                     };
-                    if (v[0] - x).abs() > 0.6 * max_f64(fw, v[2])
-                        || (v[1] - y).abs() > 0.6 * max_f64(fw, v[2])
-                    {
+                    if (v[0] - x).abs() > 0.6 * max_f64(fw, v[2]) || (v[1] - y).abs() > 0.6 * max_f64(fw, v[2]) {
                         let id = osoby.len();
                         osoby.insert(id, [x, y, fw]);
                         id
                     } else {
-                        osoby.insert(
-                            k,
-                            [0.8 * v[0] + 0.2 * x, 0.8 * v[1] + 0.2 * y, 0.8 * v[2] + 0.2 * fw],
-                        );
+                        osoby.insert(k, [0.8 * v[0] + 0.2 * x, 0.8 * v[1] + 0.2 * y, 0.8 * v[2] + 0.2 * fw]);
                         k
                     }
                 }
@@ -1834,10 +1796,7 @@ fn mowiacy(
     let podloga = max_f64(1e-3, 0.25 * centyl(&vals, 0.5));
     let mut zakres: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
     for o in osoby.keys() {
-        let v: Vec<f64> = okna
-            .iter()
-            .filter_map(|(_, sr, _)| sr.get(o).copied())
-            .collect();
+        let v: Vec<f64> = okna.iter().filter_map(|(_, sr, _)| sr.get(o).copied()).collect();
         let p20 = centyl(&v, 0.2);
         let p80 = centyl(&v, 0.8);
         let spoczynek = min_f64(p20, 0.5 * p80);
@@ -1862,9 +1821,7 @@ fn mowiacy(
         });
         if !*mowa || norm.is_empty() {
             werdykty.push(None);
-        } else if norm.len() == 1
-            || (norm[0].0 - norm[1].0 >= PRZEWAGA && norm[0].0 >= 1.3 * norm[1].0)
-        {
+        } else if norm.len() == 1 || (norm[0].0 - norm[1].0 >= PRZEWAGA && norm[0].0 >= 1.3 * norm[1].0) {
             werdykty.push(Some(norm[0].1));
         } else {
             werdykty.push(None);
@@ -1900,15 +1857,8 @@ fn mowiacy(
             .map(|x| if x.is_none() { pierwszy } else { x })
             .collect();
     }
-    let wynik: Vec<(f64, Option<usize>)> = okna
-        .iter()
-        .map(|(a, _, _)| *a)
-        .zip(out.iter().copied())
-        .collect();
-    let osoby_wynik: BTreeMap<usize, (f64, f64)> = osoby
-        .iter()
-        .map(|(k, v)| (*k, (v[0], v[1])))
-        .collect();
+    let wynik: Vec<(f64, Option<usize>)> = okna.iter().map(|(a, _, _)| *a).zip(out.iter().copied()).collect();
+    let osoby_wynik: BTreeMap<usize, (f64, f64)> = osoby.iter().map(|(k, v)| (*k, (v[0], v[1]))).collect();
     (wynik, osoby_wynik)
 }
 
@@ -1946,8 +1896,8 @@ fn na_mowiacego(
         let mut best_idx = 0usize;
         let mut best_d = f64::INFINITY;
         for (fi, f) in p.twarze.iter().enumerate() {
-            let d = ((face_at(f, 0) + face_at(f, 2)) / 2.0 - x).abs()
-                + ((face_at(f, 1) + face_at(f, 3)) / 2.0 - y).abs();
+            let d =
+                ((face_at(f, 0) + face_at(f, 2)) / 2.0 - x).abs() + ((face_at(f, 1) + face_at(f, 3)) / 2.0 - y).abs();
             if d < best_d {
                 best_d = d;
                 best_idx = fi;
@@ -1969,17 +1919,17 @@ fn na_mowiacego(
     out
 }
 
-fn ogniskowa(x: f64, y: f64, W: i64, H: i64, zoom: f64, sw: f64, sh: f64) -> (f64, f64) {
-    let k = max_f64(W as f64 * zoom / sw, H as f64 * zoom / sh);
+fn ogniskowa(x: f64, y: f64, kadr_w: i64, kadr_h: i64, zoom: f64, sw: f64, sh: f64) -> (f64, f64) {
+    let k = max_f64(kadr_w as f64 * zoom / sw, kadr_h as f64 * zoom / sh);
     let iw = sw * k;
     let ih = sh * k;
-    let fx = if iw - W as f64 > 1.0 {
-        (x * iw - W as f64 / 2.0) / (iw - W as f64)
+    let fx = if iw - kadr_w as f64 > 1.0 {
+        (x * iw - kadr_w as f64 / 2.0) / (iw - kadr_w as f64)
     } else {
         0.5
     };
-    let fy = if ih - H as f64 > 1.0 {
-        (y * ih - KADR_Y * H as f64) / (ih - H as f64)
+    let fy = if ih - kadr_h as f64 > 1.0 {
+        (y * ih - KADR_Y * kadr_h as f64) / (ih - kadr_h as f64)
     } else {
         0.5
     };
@@ -1989,12 +1939,7 @@ fn ogniskowa(x: f64, y: f64, W: i64, H: i64, zoom: f64, sw: f64, sh: f64) -> (f6
     )
 }
 
-fn podziel(
-    a: f64,
-    b: f64,
-    ust: &[Ustawienie],
-    words: &[Slowo],
-) -> Vec<(f64, f64, Option<Ustawienie>)> {
+fn podziel(a: f64, b: f64, ust: &[Ustawienie], words: &[Slowo]) -> Vec<(f64, f64, Option<Ustawienie>)> {
     if ust.is_empty() {
         return vec![(a, b, None)];
     }
@@ -2055,11 +2000,7 @@ fn podziel(
     out
 }
 
-fn slowa_rolki(
-    clips: &[Dane],
-    words: &[Slowo],
-    glosy: Option<&HashMap<String, f64>>,
-) -> Vec<SlowoRolki> {
+fn slowa_rolki(clips: &[Dane], words: &[Slowo], glosy: Option<&HashMap<String, f64>>) -> Vec<SlowoRolki> {
     let mut out = Vec::new();
     let mut s = 0.0f64;
     for c in clips {
@@ -2138,14 +2079,14 @@ fn starty(clips: &[Dane]) -> (Vec<f64>, f64) {
     (out, s)
 }
 
-fn rozetnij(clips: &mut Vec<Dane>, meta: &mut Vec<(Option<Ustawienie>, f64)>, T: f64) {
+fn rozetnij(clips: &mut Vec<Dane>, meta: &mut Vec<(Option<Ustawienie>, f64)>, total: f64) {
     let (st, _) = starty(clips);
     for i in 0..clips.len() {
         let c_in = edytor::float_or(clips[i].get("in"), 0.0);
         let c_out = edytor::float_or(clips[i].get("out"), 0.0);
         let s = st[i];
-        if s + 0.04 < T && T < s + c_out - c_in - 0.04 {
-            let t = edytor::zaokraglij(c_in + T - s, 3);
+        if s + 0.04 < total && total < s + c_out - c_in - 0.04 {
+            let t = edytor::zaokraglij(c_in + total - s, 3);
             let c = clips[i].clone();
             let mut c1 = c.clone();
             c1.set("out", Dane::Float(t));
@@ -2164,13 +2105,14 @@ fn rozetnij(clips: &mut Vec<Dane>, meta: &mut Vec<(Option<Ustawienie>, f64)>, T:
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn przybliz(
     clips: &mut Vec<Dane>,
     meta: &mut Vec<(Option<Ustawienie>, f64)>,
     slowa: &[SlowoRolki],
     chwile: &[f64],
-    W: i64,
-    H: i64,
+    kadr_w: i64,
+    kadr_h: i64,
     sw: f64,
     sh: f64,
 ) -> Vec<(f64, f64)> {
@@ -2198,10 +2140,7 @@ fn przybliz(
             .filter(|g| t - 0.6 <= *g && *g <= t + 0.02)
             .collect();
         let p = if !przed.is_empty() {
-            let m = przed
-                .iter()
-                .copied()
-                .fold(f64::NEG_INFINITY, |a, b| max_f64(a, b));
+            let m = przed.iter().copied().fold(f64::NEG_INFINITY, max_f64);
             max_f64(0.0, m)
         } else {
             let a = t - 0.12;
@@ -2240,7 +2179,7 @@ fn przybliz(
                 let zoom = edytor::zaokraglij(min_f64(3.0, baza * PUNCH), 3);
                 clips[i].set("zoom", Dane::Float(zoom));
                 if let Some(u) = u {
-                    let (fx, fy) = ogniskowa(u.x, u.y, W, H, zoom, sw, sh);
+                    let (fx, fy) = ogniskowa(u.x, u.y, kadr_w, kadr_h, zoom, sw, sh);
                     clips[i].set("fx", Dane::Float(fx));
                     clips[i].set("fy", Dane::Float(fy));
                 }
@@ -2251,7 +2190,7 @@ fn przybliz(
     out
 }
 
-fn widoczne(c: &Dane, W: i64, H: i64, sw: f64, sh: f64) -> (f64, f64, f64, f64, f64, f64) {
+fn widoczne(c: &Dane, kadr_w: i64, kadr_h: i64, sw: f64, sh: f64) -> (f64, f64, f64, f64, f64, f64) {
     let z = match c.get("zoom") {
         Some(v) if v.prawda() => edytor::float_or(Some(v), 1.0),
         _ => 1.0,
@@ -2264,19 +2203,12 @@ fn widoczne(c: &Dane, W: i64, H: i64, sw: f64, sh: f64) -> (f64, f64, f64, f64, 
         Some(v) => edytor::float_or(Some(v), 0.5),
         None => 0.5,
     };
-    let k = max_f64(W as f64 * z / sw, H as f64 * z / sh);
+    let k = max_f64(kadr_w as f64 * z / sw, kadr_h as f64 * z / sh);
     let iw = sw * k;
     let ih = sh * k;
-    let x0 = (iw - W as f64) * fx / iw;
-    let y0 = (ih - H as f64) * fy / ih;
-    (
-        x0,
-        y0,
-        x0 + W as f64 / iw,
-        y0 + H as f64 / ih,
-        iw,
-        ih,
-    )
+    let x0 = (iw - kadr_w as f64) * fx / iw;
+    let y0 = (ih - kadr_h as f64) * fy / ih;
+    (x0, y0, x0 + kadr_w as f64 / iw, y0 + kadr_h as f64 / ih, iw, ih)
 }
 
 fn twarz_w_kadrze(twarze: &[Vec<f64>], okno: (f64, f64, f64, f64, f64, f64)) -> Option<Vec<f64>> {
@@ -2308,21 +2240,14 @@ fn frontalnosc(f: &[f64]) -> f64 {
     }
 }
 
-fn probki_rolki(
-    clips: &[Dane],
-    twarze: Option<&TwarzeDane>,
-    W: i64,
-    H: i64,
-    sw: f64,
-    sh: f64,
-) -> Vec<ProbkaRolki> {
+fn probki_rolki(clips: &[Dane], twarze: Option<&TwarzeDane>, kadr_w: i64, kadr_h: i64, sw: f64, sh: f64) -> Vec<ProbkaRolki> {
     let mut out = Vec::new();
     let mut s = 0.0f64;
     if sw == 0.0 || sh == 0.0 {
         return out;
     }
     for (i, c) in clips.iter().enumerate() {
-        let okno = widoczne(c, W, H, sw, sh);
+        let okno = widoczne(c, kadr_w, kadr_h, sw, sh);
         let c_in = edytor::float_or(c.get("in"), 0.0);
         let c_out = edytor::float_or(c.get("out"), 0.0);
         if let Some(tw) = twarze {
@@ -2331,10 +2256,8 @@ fn probki_rolki(
                     let f = twarz_w_kadrze(&p.twarze, okno);
                     let pole = match &f {
                         Some(f) => {
-                            (face_at(f, 2) - face_at(f, 0)) * okno.4
-                                * (face_at(f, 3) - face_at(f, 1))
-                                * okno.5
-                                / (W as f64 * H as f64)
+                            (face_at(f, 2) - face_at(f, 0)) * okno.4 * (face_at(f, 3) - face_at(f, 1)) * okno.5
+                                / (kadr_w as f64 * kadr_h as f64)
                         }
                         None => 0.0,
                     };
@@ -2358,15 +2281,17 @@ fn wzorzec(probki: &[ProbkaRolki]) -> Wzorzec {
         .iter()
         .filter_map(|p| p.f.as_ref().filter(|f| f.len() >= 17))
         .collect();
-    let ostr_vals: Vec<f64> = f.iter().map(|x| face_at(*x, 15)).collect();
-    let oczy_vals: Vec<f64> = f.iter().map(|x| face_at(*x, 16)).collect();
+    let ostr_vals: Vec<f64> = f.iter().map(|x| face_at(x, 15)).collect();
+    let oczy_vals: Vec<f64> = f.iter().map(|x| face_at(x, 16)).collect();
     let max_ostr = f
         .iter()
-        .map(|x| face_at(*x, 15))
-        .fold(None, |acc: Option<f64>, v| Some(match acc {
-            Some(a) => max_f64(a, v),
-            None => v,
-        }))
+        .map(|x| face_at(x, 15))
+        .fold(None, |acc: Option<f64>, v| {
+            Some(match acc {
+                Some(a) => max_f64(a, v),
+                None => v,
+            })
+        })
         .unwrap_or(0.0);
     Wzorzec {
         ostr: centyl(&ostr_vals, 0.5),
@@ -2440,11 +2365,9 @@ fn chwile_poczatku(clips: &[Dane], words: &[Slowo], od: f64) -> Vec<f64> {
     let mut pe = 0.0f64;
     let mut pe_any = false;
     for w in words {
-        if (w.start + w.end) / 2.0 < c_in {
-            if !pe_any || w.end > pe {
-                pe = w.end;
-                pe_any = true;
-            }
+        if (w.start + w.end) / 2.0 < c_in && (!pe_any || w.end > pe) {
+            pe = w.end;
+            pe_any = true;
         }
     }
     let lo = max_f64(max_f64(od, pe + 0.02), max_f64(w0 - POCZATEK, 0.0));
@@ -2468,8 +2391,8 @@ fn pierwsza_klatka(
     c0: &Dane,
     ocena: Option<&TwarzeDane>,
     wz: &Wzorzec,
-    W: i64,
-    H: i64,
+    kadr_w: i64,
+    kadr_h: i64,
     sw: f64,
     sh: f64,
 ) -> (Option<f64>, Option<String>) {
@@ -2480,7 +2403,7 @@ fn pierwsza_klatka(
     if probki.is_empty() || sw == 0.0 || sh == 0.0 {
         return (None, None);
     }
-    let okno = widoczne(c0, W, H, sw, sh);
+    let okno = widoczne(c0, kadr_w, kadr_h, sw, sh);
     let c_in = edytor::float_or(c0.get("in"), 0.0);
     let oceny: Vec<(f64, Option<String>)> = probki
         .iter()
@@ -2503,11 +2426,7 @@ fn pierwsza_klatka(
     if teraz_sl.is_none() {
         return (None, None);
     }
-    let dobre: Vec<f64> = oceny
-        .iter()
-        .filter(|(_, sl)| sl.is_none())
-        .map(|(t, _)| *t)
-        .collect();
+    let dobre: Vec<f64> = oceny.iter().filter(|(_, sl)| sl.is_none()).map(|(t, _)| *t).collect();
     if dobre.is_empty() {
         (None, teraz_sl.clone())
     } else {
@@ -2516,13 +2435,13 @@ fn pierwsza_klatka(
     }
 }
 
-fn zapisz_okladke(src: &Path, c: &Dane, t: f64, W: i64, H: i64, plik: &Path) -> bool {
+fn zapisz_okladke(src: &Path, c: &Dane, t: f64, kadr_w: i64, kadr_h: i64, plik: &Path) -> bool {
     let sdr = util::probe_edytor(src)
         .get("sdr")
         .and_then(Dane::as_str)
         .unwrap_or("")
         .to_owned();
-    let mut vf = edytor::cover_filter(W, H, c);
+    let mut vf = edytor::cover_filter(kadr_w, kadr_h, c);
     if !sdr.is_empty() {
         vf.push(',');
         vf.push_str(&sdr);
@@ -2552,6 +2471,7 @@ fn zapisz_okladke(src: &Path, c: &Dane, t: f64, W: i64, H: i64, plik: &Path) -> 
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn projekt_rolki(
     plan: &Value,
     r: &Value,
@@ -2568,7 +2488,7 @@ fn projekt_rolki(
         _ => Map::new(),
     };
     let fmt_val = wybierz_format(plan, r);
-    let (W, H) = format_rolki(&fmt_val)?;
+    let (kadr_w, kadr_h) = format_rolki(&fmt_val)?;
     let fmt = fmt_val.as_str().unwrap_or("9:16").to_owned();
     let pion = fmt == "9:16";
     let sw = match info.get("w") {
@@ -2587,16 +2507,8 @@ fn projekt_rolki(
     let segs = elementy_sekwencji(r.get("segmenty"))?;
     for s in &segs {
         let s_obj = obiekt_ref(s)?;
-        let od_in = py_float_value(
-            s_obj
-                .get("od")
-                .ok_or_else(|| traceback("KeyError", "'od'"))?,
-        )?;
-        let do_in = py_float_value(
-            s_obj
-                .get("do")
-                .ok_or_else(|| traceback("KeyError", "'do'"))?,
-        )?;
+        let od_in = py_float_value(s_obj.get("od").ok_or_else(|| traceback("KeyError", "'od'"))?)?;
+        let do_in = py_float_value(s_obj.get("do").ok_or_else(|| traceback("KeyError", "'do'"))?)?;
         let dur = info_duration(info);
         let (od, do_) = granice(od_in, do_in, words, dur);
         gr.push(Dane::List(vec![Dane::Float(od), Dane::Float(do_)]));
@@ -2636,7 +2548,7 @@ fn projekt_rolki(
             probki
         };
         let ust = if auto {
-            let szer = min_f64(1.0, (W as f64 / H as f64) / (sw / sh));
+            let szer = min_f64(1.0, (kadr_w as f64 / kadr_h as f64) / (sw / sh));
             ustawienia(&sledz(&probki), szer)
         } else {
             Vec::new()
@@ -2668,7 +2580,7 @@ fn projekt_rolki(
                     zoom = min_f64(3.0, zoom * PUNCH);
                 }
                 let (fx, fy) = if let Some(u) = &u {
-                    ogniskowa(u.x, u.y, W, H, zoom, sw, sh)
+                    ogniskowa(u.x, u.y, kadr_w, kadr_h, zoom, sw, sh)
                 } else {
                     let fx = match s_obj.get("fx") {
                         Some(v) => py_float_value(v)?,
@@ -2717,18 +2629,14 @@ fn projekt_rolki(
         let slowa = slowa_rolki(&clips, words, glosy);
         let total = starty(&clips).1;
         let chwile = akcenty(&slowa, total);
-        zbl = przybliz(&mut clips, &mut meta, &slowa, &chwile, W, H, sw, sh);
+        zbl = przybliz(&mut clips, &mut meta, &slowa, &chwile, kadr_w, kadr_h, sw, sh);
     }
     let mut proj = Dane::pusty();
     proj.set("version", Dane::Int(1));
     proj.set("format", Dane::Str(fmt));
     proj.set(
         "canvas",
-        Dane::slownik([
-            ("w", Dane::Int(W)),
-            ("h", Dane::Int(H)),
-            ("fps", Dane::Int(FPS)),
-        ]),
+        Dane::slownik([("w", Dane::Int(kadr_w)), ("h", Dane::Int(kadr_h)), ("fps", Dane::Int(FPS))]),
     );
     proj.set("clips", Dane::List(clips));
     proj.set("texts", Dane::List(Vec::new()));
@@ -2805,10 +2713,7 @@ fn projekt_rolki(
             t.set("id", Dane::Str(projekt::new_id("t")));
             t.set("cap", Dane::Bool(true));
             t.set("start", Dane::Float(start));
-            t.set(
-                "end",
-                Dane::Float(edytor::float_or(ln.get("end"), 0.0).min(total)),
-            );
+            t.set("end", Dane::Float(edytor::float_or(ln.get("end"), 0.0).min(total)));
             t.set("text", ln.get("text").cloned().unwrap_or(Dane::Null));
             if look.get("hl").is_some_and(Dane::prawda) && ln.get("words").is_some_and(Dane::prawda) {
                 t.set("words", ln.get("words").cloned().unwrap_or(Dane::Null));
@@ -2852,7 +2757,7 @@ fn projekt_rolki(
             texts.push(title);
         }
     }
-    if let Some(m_val) = st.get("muzyka").filter(|v| fjson::prawdziwa(*v)) {
+    if let Some(m_val) = st.get("muzyka").filter(|v| fjson::prawdziwa(v)) {
         let m_txt = py_str_value(m_val);
         let m = sciezka(&m_txt);
         if m.is_file() {
@@ -2867,10 +2772,7 @@ fn projekt_rolki(
             };
             let mut a = Dane::pusty();
             a.set("id", Dane::Str(projekt::new_id("a")));
-            a.set(
-                "src",
-                Dane::Str(edytor::tekst_sciezki(&edytor::resolve_sciezki(&m))),
-            );
+            a.set("src", Dane::Str(edytor::tekst_sciezki(&edytor::resolve_sciezki(&m))));
             a.set("start", Dane::Float(0.0));
             a.set("in", Dane::Float(0.0));
             a.set("out", Dane::Float(min_f64(md, total)));
@@ -2891,14 +2793,8 @@ fn glosnosc_zrodla(src: &Path, odcinki: &[(f64, f64)], glos: &str) -> Option<(f6
     if odcinki.is_empty() {
         return None;
     }
-    let t0 = odcinki
-        .iter()
-        .map(|(a, _)| *a)
-        .fold(f64::INFINITY, f64::min);
-    let t1 = odcinki
-        .iter()
-        .map(|(_, b)| *b)
-        .fold(f64::NEG_INFINITY, f64::max);
+    let t0 = odcinki.iter().map(|(a, _)| *a).fold(f64::INFINITY, f64::min);
+    let t1 = odcinki.iter().map(|(_, b)| *b).fold(f64::NEG_INFINITY, f64::max);
     let wybor = odcinki
         .iter()
         .map(|(a, b)| format!("between(t\\,{:.3}\\,{:.3})", a - t0, b - t0))
@@ -2953,11 +2849,7 @@ fn glosnosc_zrodla(src: &Path, odcinki: &[(f64, f64)], glos: &str) -> Option<(f6
     Some((lufs, szczyt))
 }
 
-fn glosnosc_slow(
-    src: &Path,
-    words: &[Slowo],
-    odcinki: &[(f64, f64)],
-) -> HashMap<String, f64> {
+fn glosnosc_slow(src: &Path, words: &[Slowo], odcinki: &[(f64, f64)]) -> HashMap<String, f64> {
     let mut out: HashMap<String, f64> = HashMap::new();
     for &(a, b) in odcinki {
         let args: Vec<String> = vec![
@@ -2987,7 +2879,9 @@ fn glosnosc_slow(
         };
         let bajty = &out_ff.stdout[..out_ff.stdout.len() / 2 * 2];
         let pcm: Vec<i16> = bajty
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| i16::from_le_bytes([c[0], c[1]]))
             .collect();
         for w in words {
@@ -3013,10 +2907,7 @@ fn glosnosc_slow(
                 let n = (koniec - start) as f64;
                 let rms = (suma as f64 / n).sqrt() / 32768.0;
                 let db = 20.0 * (rms + 1e-9).log10();
-                out.insert(
-                    format!("{:.3}", w.start),
-                    edytor::zaokraglij(db, 2),
-                );
+                out.insert(format!("{:.3}", w.start), edytor::zaokraglij(db, 2));
             }
         }
     }
@@ -3024,17 +2915,11 @@ fn glosnosc_slow(
 }
 
 fn wzmocnienie(lufs: f64, szczyt: f64) -> f64 {
-    let db = min_f64(
-        min_f64(LUFS - lufs, SZCZYT - szczyt),
-        20.0 * 2.0f64.log10(),
-    );
+    let db = min_f64(min_f64(LUFS - lufs, SZCZYT - szczyt), 20.0 * 2.0f64.log10());
     if db.abs() < 1.0 {
         1.0
     } else {
-        edytor::zaokraglij(
-            min_f64(2.0, max_f64(0.25, 10f64.powf(db / 20.0))),
-            3,
-        )
+        edytor::zaokraglij(min_f64(2.0, max_f64(0.25, 10f64.powf(db / 20.0))), 3)
     }
 }
 
@@ -3056,15 +2941,12 @@ fn odcinki_twarzy(
     for r in &rolki {
         let ro = obiekt_ref(r)?;
         let fmt_val = wybierz_format(plan, r);
-        let (W, H) = format_rolki(&fmt_val)?;
+        let (kadr_w, kadr_h) = format_rolki(&fmt_val)?;
         let slug = match ro.get("slug") {
             Some(v) => py_str_value(v),
             None => "None".to_owned(),
         };
-        if tylko.is_some_and(|t| !t.is_empty() && slug.as_str() != t)
-            || !info_ma_wideo(info)
-            || sw == 0.0
-            || sh == 0.0
+        if tylko.is_some_and(|t| !t.is_empty() && slug.as_str() != t) || !info_ma_wideo(info) || sw == 0.0 || sh == 0.0
         {
             continue;
         }
@@ -3074,21 +2956,15 @@ fn odcinki_twarzy(
             }
             continue;
         }
-        if ((W as f64 / H as f64) - (sw / sh)).abs() < 0.05 {
+        if ((kadr_w as f64 / kadr_h as f64) - (sw / sh)).abs() < 0.05 {
             continue;
         }
         let segs = elementy_sekwencji(ro.get("segmenty"))?;
         for s in &segs {
             let so = obiekt_ref(s)?;
             if auto_kadr(&styl, so) {
-                let od = py_float_value(
-                    so.get("od")
-                        .ok_or_else(|| traceback("KeyError", "'od'"))?,
-                )?;
-                let do_ = py_float_value(
-                    so.get("do")
-                        .ok_or_else(|| traceback("KeyError", "'do'"))?,
-                )?;
+                let od = py_float_value(so.get("od").ok_or_else(|| traceback("KeyError", "'od'"))?)?;
+                let do_ = py_float_value(so.get("do").ok_or_else(|| traceback("KeyError", "'do'"))?)?;
                 out.push(granice(od, do_, words, info_duration(info)));
             }
         }
@@ -3101,14 +2977,8 @@ fn segmenty_od_do(r: &Value) -> Result<Vec<(f64, f64)>, BladSkryptu> {
     let mut out = Vec::new();
     for s in &segs {
         let so = obiekt_ref(s)?;
-        let od = py_float_value(
-            so.get("od")
-                .ok_or_else(|| traceback("KeyError", "'od'"))?,
-        )?;
-        let do_ = py_float_value(
-            so.get("do")
-                .ok_or_else(|| traceback("KeyError", "'do'"))?,
-        )?;
+        let od = py_float_value(so.get("od").ok_or_else(|| traceback("KeyError", "'od'"))?)?;
+        let do_ = py_float_value(so.get("do").ok_or_else(|| traceback("KeyError", "'do'"))?)?;
         out.push((od, do_));
     }
     Ok(out)
@@ -3192,10 +3062,7 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             ));
         }
     };
-    let out_arg = pola
-        .get("out")
-        .and_then(Value::as_str)
-        .unwrap_or("out/wideo/klipy");
+    let out_arg = pola.get("out").and_then(Value::as_str).unwrap_or("out/wideo/klipy");
     let out = edytor::resolve_sciezki(&sciezka(out_arg));
     fs::create_dir_all(&out).map_err(|e| blad_sys(e, &out))?;
     let nadpisz = flaga(pola, "nadpisz");
@@ -3224,17 +3091,10 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             let probki = w
                 .probki
                 .iter()
-                .filter(|p| {
-                    odc.iter()
-                        .any(|(a, b)| *a - 0.01 <= p.t && p.t <= *b + 0.01)
-                })
+                .filter(|p| odc.iter().any(|(a, b)| *a - 0.01 <= p.t && p.t <= *b + 0.01))
                 .cloned()
                 .collect();
-            Some(TwarzeDane {
-                w: w.w,
-                h: w.h,
-                probki,
-            })
+            Some(TwarzeDane { w: w.w, h: w.h, probki })
         }
         _ => None,
     };
@@ -3265,11 +3125,7 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         Some(v) => Some(parse_usta(v)?),
         None => None,
     };
-    let glos_arg = pola
-        .get("glos")
-        .and_then(Value::as_str)
-        .unwrap_or("auto")
-        .to_owned();
+    let glos_arg = pola.get("glos").and_then(Value::as_str).unwrap_or("auto").to_owned();
     let mut glos: Option<String> = None;
     let mut tlo: Option<f64> = None;
     if glos_arg != "brak" && info_ma_audio(&ctx.info) {
@@ -3289,23 +3145,17 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             seg.extend(segmenty_od_do(r)?);
         }
         if !seg.is_empty() {
-            let min_x = seg
-                .iter()
-                .map(|(x, _)| *x)
-                .fold(f64::INFINITY, f64::min);
-            let max_y = seg
-                .iter()
-                .map(|(_, y)| *y)
-                .fold(f64::NEG_INFINITY, f64::max);
+            let min_x = seg.iter().map(|(x, _)| *x).fold(f64::INFINITY, f64::min);
+            let max_y = seg.iter().map(|(_, y)| *y).fold(f64::NEG_INFINITY, f64::max);
             let od = max_f64(0.0, min_x - 30.0);
             let d = max_y - od + 30.0;
             let cmd = edytor::szum_cmd(&ctx.src, "ffmpeg", od, d);
             let mut tlo_wynik: Option<f64> = None;
-            if let Ok(r) = Command::new(&cmd[0]).args(&cmd[1..]).output() {
-                if r.status.success() {
-                    let stderr = String::from_utf8_lossy(&r.stderr);
-                    tlo_wynik = edytor::szum_z_logu(&stderr);
-                }
+            if let Ok(r) = Command::new(&cmd[0]).args(&cmd[1..]).output()
+                && r.status.success()
+            {
+                let stderr = String::from_utf8_lossy(&r.stderr);
+                tlo_wynik = edytor::szum_z_logu(&stderr);
             }
             tlo = tlo_wynik;
             let g = if glos_arg == "auto" {
@@ -3329,9 +3179,7 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     for (idx, r) in rolki.iter().enumerate() {
         let n = idx + 1;
         let ro = obiekt_ref(r)?;
-        let slug_raw = ro
-            .get("slug")
-            .ok_or_else(|| traceback("KeyError", "'slug'"))?;
+        let slug_raw = ro.get("slug").ok_or_else(|| traceback("KeyError", "'slug'"))?;
         let slug = py_str_value(slug_raw);
         if let Some(t) = &tylko
             && slug.as_str() != t.as_str()
@@ -3345,10 +3193,7 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
                 edytor::nazwa_sciezki(&film)
             )));
         }
-        let punch_styl = plan
-            .get("styl")
-            .and_then(Value::as_object)
-            .and_then(|m| m.get("punch"));
+        let punch_styl = plan.get("styl").and_then(Value::as_object).and_then(|m| m.get("punch"));
         let glosy: Option<HashMap<String, f64>> = if punch_akcenty(punch_styl) && info_ma_audio(&ctx.info) {
             let mut odcinki: Vec<(f64, f64)> = Vec::new();
             for (od, do_) in segmenty_od_do(r)? {
@@ -3369,18 +3214,11 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             glosy.as_ref(),
             None,
         )?;
-        let W = edytor::int_or(proj.get("canvas").and_then(|c| c.get("w")), 1920);
-        let H = edytor::int_or(proj.get("canvas").and_then(|c| c.get("h")), 1080);
+        let kadr_w = edytor::int_or(proj.get("canvas").and_then(|c| c.get("w")), 1920);
+        let kadr_h = edytor::int_or(proj.get("canvas").and_then(|c| c.get("h")), 1080);
         let sw = dane_float_truthy(ctx.info.get("w"), 0.0);
         let sh = dane_float_truthy(ctx.info.get("h"), 0.0);
-        let wz = wzorzec(&probki_rolki(
-            clips_ref(&proj),
-            wszystkie_dane.as_ref(),
-            W,
-            H,
-            sw,
-            sh,
-        ));
+        let wz = wzorzec(&probki_rolki(clips_ref(&proj), wszystkie_dane.as_ref(), kadr_w, kadr_h, sw, sh));
         if wszystkie_dane.is_some() && !clips_ref(&proj).is_empty() {
             let granice0 = proj
                 .get("clipmaker")
@@ -3403,15 +3241,7 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
                 Some(v) => Some(parse_twarze(v)?),
                 None => None,
             };
-            let (start, slaba) = pierwsza_klatka(
-                &clips_snapshot[0],
-                ocena_dane.as_ref(),
-                &wz,
-                W,
-                H,
-                sw,
-                sh,
-            );
+            let (start, slaba) = pierwsza_klatka(&clips_snapshot[0], ocena_dane.as_ref(), &wz, kadr_w, kadr_h, sw, sh);
             if let Some(st_val) = start {
                 proj = projekt_rolki(
                     &plan,
@@ -3425,10 +3255,7 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
                     Some(st_val),
                 )?;
                 let mut pk = Dane::pusty();
-                pk.set(
-                    "przesuniecie",
-                    Dane::Float(edytor::zaokraglij(st_val - stary, 3)),
-                );
+                pk.set("przesuniecie", Dane::Float(edytor::zaokraglij(st_val - stary, 3)));
                 pk.set(
                     "bylo",
                     match slaba {
@@ -3447,25 +3274,15 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
                 }
             }
         }
-        let probki_cover = probki_rolki(
-            clips_ref(&proj),
-            wszystkie_dane.as_ref(),
-            W,
-            H,
-            sw,
-            sh,
-        );
+        let probki_cover = probki_rolki(clips_ref(&proj), wszystkie_dane.as_ref(), kadr_w, kadr_h, sw, sh);
         let ok = okladka(&probki_cover, &wz);
-        let plik_okl = edytor::z_nazwa(
-            &film,
-            &format!("{}-okladka.jpg", edytor::rdzen_sciezki(&film)),
-        );
+        let plik_okl = edytor::z_nazwa(&film, &format!("{}-okladka.jpg", edytor::rdzen_sciezki(&film)));
         if let Some(okp) = ok {
             let zapisano = {
                 let clips_now = clips_ref(&proj);
                 clips_now
                     .get(okp.nr)
-                    .is_some_and(|c| zapisz_okladke(&ctx.src, c, okp.t_zrodlo, W, H, &plik_okl))
+                    .is_some_and(|c| zapisz_okladke(&ctx.src, c, okp.t_zrodlo, kadr_w, kadr_h, &plik_okl))
             };
             if zapisano {
                 let mut ok_d = Dane::pusty();
@@ -3476,22 +3293,17 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
                 }
             }
         }
-        if let Some(g) = &glos {
-            if let Some(Dane::List(clips)) = proj.get_mut("clips") {
-                for c in clips.iter_mut() {
-                    c.set("voice", Dane::Str(g.clone()));
-                }
+        if let Some(g) = &glos
+            && let Some(Dane::List(clips)) = proj.get_mut("clips")
+        {
+            for c in clips.iter_mut() {
+                c.set("voice", Dane::Str(g.clone()));
             }
         }
         let gl = if info_ma_audio(&ctx.info) {
             let odcinki: Vec<(f64, f64)> = clips_ref(&proj)
                 .iter()
-                .map(|c| {
-                    (
-                        edytor::float_or(c.get("in"), 0.0),
-                        edytor::float_or(c.get("out"), 0.0),
-                    )
-                })
+                .map(|c| (edytor::float_or(c.get("in"), 0.0), edytor::float_or(c.get("out"), 0.0)))
                 .collect();
             let filtr = edytor::glos_filter(glos.as_deref(), tlo);
             glosnosc_zrodla(&ctx.src, &odcinki, &filtr)
@@ -3513,8 +3325,7 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
                 cm.set("glosnosc", gl_d);
             }
         }
-        let _ = edytor::normalize(&proj, &mut |s: &str| projekt::resolve(s))
-            .map_err(BladSkryptu::from)?;
+        let _ = edytor::normalize(&proj, &mut |s: &str| projekt::resolve(s)).map_err(BladSkryptu::from)?;
         let pod = podpis(&proj, true);
         if let Some(cm) = proj.get_mut("clipmaker") {
             cm.set("podpis", Dane::Str(pod));
@@ -3526,11 +3337,7 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         let napisy_ile = proj
             .get("texts")
             .and_then(Dane::as_lista)
-            .map(|ts| {
-                ts.iter()
-                    .filter(|t| t.get("cap").is_some_and(Dane::prawda))
-                    .count()
-            })
+            .map(|ts| ts.iter().filter(|t| t.get("cap").is_some_and(Dane::prawda)).count())
             .unwrap_or(0);
         let kadr_txt = proj
             .get("clipmaker")
@@ -3538,9 +3345,8 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             .and_then(Dane::as_lista)
             .map(|l| l.iter().map(Dane::tekst).collect::<Vec<_>>().join(", "))
             .unwrap_or_default();
-        let mut linia = format!(
-            "▶ rolka {n}: {film_name} · {ujecia} ujęć · {dl:.1} s · {napisy_ile} napisów · kadr: {kadr_txt}"
-        );
+        let mut linia =
+            format!("▶ rolka {n}: {film_name} · {ujecia} ujęć · {dl:.1} s · {napisy_ile} napisów · kadr: {kadr_txt}");
         if let Some((lufs, _)) = gl {
             let vol = proj
                 .get("clipmaker")
@@ -3548,44 +3354,35 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
                 .and_then(|g| g.get("volume"))
                 .map(|v| edytor::float_or(Some(v), 1.0))
                 .unwrap_or(1.0);
-            linia.push_str(&format!(
-                " · głośność {lufs:.1} LUFS → ×{}",
-                edytor::py_float_str(vol)
-            ));
+            linia.push_str(&format!(" · głośność {lufs:.1} LUFS → ×{}", edytor::py_float_str(vol)));
         }
         if let Some(cm) = proj.get("clipmaker") {
-            if let Some(zbl) = cm.get("zblizenia").and_then(Dane::as_lista) {
-                if !zbl.is_empty() {
-                    let zbl_txt = zbl
-                        .iter()
-                        .filter_map(|p| {
-                            let l = p.as_lista()?;
-                            Some(format!(
-                                "{:.1}–{:.1} s",
-                                edytor::float_or(l.first(), 0.0),
-                                edytor::float_or(l.get(1), 0.0)
-                            ))
-                        })
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    linia.push_str(&format!(" · zbliżenia {zbl_txt}"));
-                }
+            if let Some(zbl) = cm.get("zblizenia").and_then(Dane::as_lista)
+                && !zbl.is_empty()
+            {
+                let zbl_txt = zbl
+                    .iter()
+                    .filter_map(|p| {
+                        let l = p.as_lista()?;
+                        Some(format!(
+                            "{:.1}–{:.1} s",
+                            edytor::float_or(l.first(), 0.0),
+                            edytor::float_or(l.get(1), 0.0)
+                        ))
+                    })
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                linia.push_str(&format!(" · zbliżenia {zbl_txt}"));
             }
-            if let Some(ok_d) = cm.get("okladka") {
-                if ok_d.prawda() {
-                    let t_ok = ok_d
-                        .get("t")
-                        .map(|v| edytor::float_or(Some(v), 0.0))
-                        .unwrap_or(0.0);
-                    linia.push_str(&format!(" · okładka {t_ok:.1} s"));
-                }
+            if let Some(ok_d) = cm.get("okladka")
+                && ok_d.prawda()
+            {
+                let t_ok = ok_d.get("t").map(|v| edytor::float_or(Some(v), 0.0)).unwrap_or(0.0);
+                linia.push_str(&format!(" · okładka {t_ok:.1} s"));
             }
         }
         println!("{linia}");
-        let pk_opt = proj
-            .get("clipmaker")
-            .and_then(|cm| cm.get("pierwsza_klatka"))
-            .cloned();
+        let pk_opt = proj.get("clipmaker").and_then(|cm| cm.get("pierwsza_klatka")).cloned();
         if let Some(pk) = pk_opt {
             if pk.get("bylo").is_some_and(Dane::prawda) {
                 let przes = pk
@@ -3607,9 +3404,7 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         if !bez_renderu {
             let out_s = edytor::tekst_sciezki(&film);
             if projekt::cmd_render(&film, Some(out_s.as_str()))? != 0 {
-                return Err(BladSkryptu::SystemExit(format!(
-                    "render {film_name} nie wyszedł"
-                )));
+                return Err(BladSkryptu::SystemExit(format!("render {film_name} nie wyszedł")));
             }
         }
         let granice_pairs: Vec<(f64, f64)> = proj
@@ -3620,22 +3415,13 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
                 l.iter()
                     .filter_map(|p| {
                         let a = p.as_lista()?;
-                        Some((
-                            edytor::float_or(a.first(), 0.0),
-                            edytor::float_or(a.get(1), 0.0),
-                        ))
+                        Some((edytor::float_or(a.first(), 0.0), edytor::float_or(a.get(1), 0.0)))
                     })
                     .collect()
             })
             .unwrap_or_default();
-        let okladka_d = proj
-            .get("clipmaker")
-            .and_then(|cm| cm.get("okladka"))
-            .cloned();
-        let pierwsza_d = proj
-            .get("clipmaker")
-            .and_then(|cm| cm.get("pierwsza_klatka"))
-            .cloned();
+        let okladka_d = proj.get("clipmaker").and_then(|cm| cm.get("okladka")).cloned();
+        let pierwsza_d = proj.get("clipmaker").and_then(|cm| cm.get("pierwsza_klatka")).cloned();
         wyniki.push(WynikRolki {
             n,
             r: r.clone(),
@@ -3669,18 +3455,10 @@ fn wartosc_lub_dash(v: Option<&Value>) -> String {
     }
 }
 
-fn pisz_klipy_md(
-    _plan: &Value,
-    wyniki: &[WynikRolki],
-    out: &Path,
-    ctx: &KontekstPlan,
-) -> Result<(), BladSkryptu> {
+fn pisz_klipy_md(_plan: &Value, wyniki: &[WynikRolki], out: &Path, ctx: &KontekstPlan) -> Result<(), BladSkryptu> {
     let src = &ctx.src;
     let mut lines: Vec<String> = Vec::new();
-    lines.push(format!(
-        "# Rolki z nagrania {}",
-        edytor::nazwa_sciezki(src)
-    ));
+    lines.push(format!("# Rolki z nagrania {}", edytor::nazwa_sciezki(src)));
     lines.push(String::new());
     lines.push(format!(
         "Źródło: `{}` ({}). Każdą rolkę otwierasz w HQ („✎ Edytuj”): cięcia, kadr, napisy i tytuł są edytowalne, eksport robi nową wersję obok.",
@@ -3763,9 +3541,7 @@ fn pisz_klipy_md(
                 }
                 czesci.join(" ")
             }
-            Some(Value::String(s)) if !s.is_empty() => {
-                s.chars().map(|c| c.to_string()).collect::<Vec<_>>().join(" ")
-            }
+            Some(Value::String(s)) if !s.is_empty() => s.chars().map(|c| c.to_string()).collect::<Vec<_>>().join(" "),
             Some(Value::Object(m)) if !m.is_empty() => m.keys().cloned().collect::<Vec<_>>().join(" "),
             Some(v) if fjson::prawdziwa(v) => {
                 return Err(traceback("TypeError", "can only join an iterable"));
@@ -3773,27 +3549,24 @@ fn pisz_klipy_md(
             _ => "–".to_owned(),
         };
         lines.push(format!("- hashtagi: {hashtagi}"));
-        if let Some(Value::Object(oc)) = r.get("oceny") {
-            if !oc.is_empty() {
-                let czesci = oc
-                    .iter()
-                    .map(|(k, v)| format!("{k} {}", py_str_value(v)))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                lines.push(format!("- oceny: {czesci}"));
-            }
+        if let Some(Value::Object(oc)) = r.get("oceny")
+            && !oc.is_empty()
+        {
+            let czesci = oc
+                .iter()
+                .map(|(k, v)| format!("{k} {}", py_str_value(v)))
+                .collect::<Vec<_>>()
+                .join(", ");
+            lines.push(format!("- oceny: {czesci}"));
         }
-        if let Some(ok_d) = &w.okladka {
-            if ok_d.prawda() {
-                let plik = ok_d.get("plik").map(Dane::tekst).unwrap_or_default();
-                let t_ok = ok_d
-                    .get("t")
-                    .map(|v| edytor::float_or(Some(v), 0.0))
-                    .unwrap_or(0.0);
-                lines.push(format!(
+        if let Some(ok_d) = &w.okladka
+            && ok_d.prawda()
+        {
+            let plik = ok_d.get("plik").map(Dane::tekst).unwrap_or_default();
+            let t_ok = ok_d.get("t").map(|v| edytor::float_or(Some(v), 0.0)).unwrap_or(0.0);
+            lines.push(format!(
                     "- okładka: `{plik}` (klatka z {t_ok:.1} s rolki: duża, ostra twarz; na TikToku i w Reels wybierz tę chwilę jako okładkę albo wgraj plik)"
                 ));
-            }
         }
         if let Some(pk) = &w.pierwsza {
             if pk.get("bylo").is_some_and(Dane::prawda) {

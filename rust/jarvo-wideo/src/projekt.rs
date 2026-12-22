@@ -231,7 +231,8 @@ static RE_EBUR_I: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"I:\s+(-?[\d.]+
 static RE_EBUR_PK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Peak:\s+(-?[\d.]+|-inf) dBFS").expect("regex peak"));
 static RE_NIE_ALNUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^a-z0-9-]+").expect("regex nazwy ścieżki"));
 
-pub(crate) static PRZED_ZAPISEM: LazyLock<Mutex<HashMap<PathBuf, Option<Dane>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+pub(crate) static PRZED_ZAPISEM: LazyLock<Mutex<HashMap<PathBuf, Option<Dane>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 // ------------------------------------------------------------------ pomocnicze
 

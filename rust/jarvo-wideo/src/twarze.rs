@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 
 use serde_json::{Map, Number, Value};
 
-use jarvo_argumenty::{parsuj_skrypt, WynikSkryptu};
+use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_rdzen::Blad;
 use jarvo_rdzen::fundament::json as fjson;
 use jarvo_rdzen::profiles_eksperyment::parsuj_json;
@@ -71,14 +71,21 @@ fn blad_cmd(args: &[String], kod: i32) -> BladSkryptu {
     let lista: Vec<String> = args.iter().map(|a| system::repr_napisu(a)).collect();
     traceback(
         "subprocess.CalledProcessError",
-        format!("Command '[{}]' returned non-zero exit status {}.", lista.join(", "), kod),
+        format!(
+            "Command '[{}]' returned non-zero exit status {}.",
+            lista.join(", "),
+            kod
+        ),
     )
 }
 
 fn float_str(s: &str) -> Result<f64, BladSkryptu> {
-    s.trim()
-        .parse::<f64>()
-        .map_err(|_| traceback("ValueError", format!("could not convert string to float: {}", system::repr_napisu(s))))
+    s.trim().parse::<f64>().map_err(|_| {
+        traceback(
+            "ValueError",
+            format!("could not convert string to float: {}", system::repr_napisu(s)),
+        )
+    })
 }
 
 fn tekst_wymagany(pola: &Map<String, Value>, klucz: &str) -> Result<String, BladSkryptu> {
@@ -247,11 +254,7 @@ where
             return Err(blad_cmd(&args, kod));
         }
         let size = w * h * 3;
-        let ile = if size == 0 {
-            0
-        } else {
-            (out.stdout.len() / size).min(n)
-        };
+        let ile = out.stdout.len().checked_div(size).unwrap_or(0).min(n);
         for k in 0..ile {
             na_klatke(chwile[i + k], &out.stdout[k * size..(k + 1) * size])?;
         }
@@ -267,14 +270,11 @@ fn szary(rgb: &[u8], w: usize, h: usize) -> Result<Vec<f32>, BladSkryptu> {
     if rgb.len() < n * 3 {
         return Err(traceback(
             "ValueError",
-            format!(
-                "cannot reshape array of size {} into shape ({h},{w},3)",
-                rgb.len()
-            ),
+            format!("cannot reshape array of size {} into shape ({h},{w},3)", rgb.len()),
         ));
     }
     let mut out = Vec::with_capacity(n);
-    for px in rgb[..n * 3].chunks_exact(3) {
+    for px in rgb[..n * 3].as_chunks::<3>().0 {
         let r = px[0] as f32;
         let g = px[1] as f32;
         let b = px[2] as f32;
@@ -376,11 +376,7 @@ fn linspace_idx(start: f64, stop: f64, num: usize, limit: usize) -> Vec<usize> {
     let div = (num - 1) as f64;
     let step = if div != 0.0 { (stop - start) / div } else { 0.0 };
     for i in 0..num {
-        let val = if i + 1 == num {
-            stop
-        } else {
-            start + i as f64 * step
-        };
+        let val = if i + 1 == num { stop } else { start + i as f64 * step };
         let rounded = val.round_ties_even();
         let idx = if rounded.is_nan() { 0 } else { rounded as i64 };
         let gora = (limit as i64) - 1;
@@ -622,10 +618,7 @@ pub(crate) fn usta(src: &Path, odcinki: &[(f64, f64)], co: f64) -> Result<Value,
                 .and_then(|u| u.get("probki"))
                 .and_then(Value::as_object)
                 .ok_or_else(|| traceback("KeyError", "'probki'"))?;
-            chwile
-                .iter()
-                .skip(1)
-                .all(|t| zapis.contains_key(&klucz_czasu(*t)))
+            chwile.iter().skip(1).all(|t| zapis.contains_key(&klucz_czasu(*t)))
         };
         if wszystkie {
             continue;
@@ -764,8 +757,7 @@ fn pole_face(f: &[f64]) -> f64 {
 pub(crate) fn ta_sama(a: &[f64], b: &[f64]) -> bool {
     let dx = (face_at(a, 0) + face_at(a, 2) - face_at(b, 0) - face_at(b, 2)) / 2.0;
     let dy = (face_at(a, 1) + face_at(a, 3) - face_at(b, 1) - face_at(b, 3)) / 2.0;
-    (dx * dx + dy * dy).sqrt()
-        < 0.6 * max_f64(face_at(a, 2) - face_at(a, 0), face_at(b, 2) - face_at(b, 0))
+    (dx * dx + dy * dy).sqrt() < 0.6 * max_f64(face_at(a, 2) - face_at(a, 0), face_at(b, 2) - face_at(b, 0))
 }
 
 #[derive(Clone, Debug)]
@@ -781,18 +773,29 @@ fn value_float(v: &Value) -> Result<f64, BladSkryptu> {
 }
 
 fn twarze_z_probki(p: &Value) -> Result<(f64, Vec<Vec<f64>>), BladSkryptu> {
-    let arr = p
-        .as_array()
-        .ok_or_else(|| traceback("TypeError", format!("'{}' object is not subscriptable", fjson::typ_pythona(p))))?;
-    let t = value_float(arr.first().ok_or_else(|| traceback("IndexError", "list index out of range"))?)?;
-    let faces_val = arr.get(1).ok_or_else(|| traceback("IndexError", "list index out of range"))?;
+    let arr = p.as_array().ok_or_else(|| {
+        traceback(
+            "TypeError",
+            format!("'{}' object is not subscriptable", fjson::typ_pythona(p)),
+        )
+    })?;
+    let t = value_float(
+        arr.first()
+            .ok_or_else(|| traceback("IndexError", "list index out of range"))?,
+    )?;
+    let faces_val = arr
+        .get(1)
+        .ok_or_else(|| traceback("IndexError", "list index out of range"))?;
     let mut faces = Vec::new();
     match faces_val {
         Value::Array(fa) => {
             for f in fa {
-                let farr = f
-                    .as_array()
-                    .ok_or_else(|| traceback("TypeError", format!("'{}' object is not subscriptable", fjson::typ_pythona(f))))?;
+                let farr = f.as_array().ok_or_else(|| {
+                    traceback(
+                        "TypeError",
+                        format!("'{}' object is not subscriptable", fjson::typ_pythona(f)),
+                    )
+                })?;
                 let mut nums = Vec::with_capacity(farr.len());
                 for x in farr {
                     nums.push(value_float(x)?);
@@ -812,12 +815,7 @@ fn twarze_z_probki(p: &Value) -> Result<(f64, Vec<Vec<f64>>), BladSkryptu> {
 }
 
 /// Próbki `wykryj` → tor jednej twarzy [t, [x0,y0,x1,y1] albo None, z wykrycia].
-pub(crate) fn tor(
-    probki: &[Value],
-    granice: &[f64],
-    co: f64,
-    luka: f64,
-) -> Result<Vec<TorPunkt>, BladSkryptu> {
+pub(crate) fn tor(probki: &[Value], granice: &[f64], co: f64, luka: f64) -> Result<Vec<TorPunkt>, BladSkryptu> {
     let mut gr = granice.to_vec();
     sort_f64(&mut gr);
     let ujecie = |t: f64| bisect_right(&gr, t + 1e-6);
@@ -877,16 +875,12 @@ pub(crate) fn tor(
             && (k - o - 1) as f64 * co <= luka + 1e-6
             && ujecie(out[k].t) == ujecie(out[o].t)
         {
-            let a = match out[o].f {
-                Some(f) => f,
-                None => [0.0; 4],
-            };
+            let a = out[o].f.unwrap_or([0.0; 4]);
             let ta = out[o].t;
             let t = out[k].t;
-            for j in (o + 1)..k {
-                let tj = out[j].t;
-                let u = (tj - ta) / (t - ta);
-                out[j].f = Some([
+            for p in &mut out[(o + 1)..k] {
+                let u = (p.t - ta) / (t - ta);
+                p.f = Some([
                     edytor::zaokraglij(a[0] + (f_cur[0] - a[0]) * u, 4),
                     edytor::zaokraglij(a[1] + (f_cur[1] - a[1]) * u, 4),
                     edytor::zaokraglij(a[2] + (f_cur[2] - a[2]) * u, 4),
@@ -941,29 +935,30 @@ pub(crate) struct KawalekKadru {
     pub(crate) klucze: Vec<KluczKadru>,
 }
 
-/// Kadr o proporcjach w:h: największy mieszczący się w źródle W×H, pomniejszony `zoom` razy (boki parzyste).
-pub(crate) fn okno(W: i64, H: i64, w: i64, h: i64, zoom: f64) -> (i64, i64) {
-    let k = min_f64(W as f64 / w as f64, H as f64 / h as f64) / max_f64(1.0, zoom);
+/// Kadr o proporcjach w:h: największy mieszczący się w źródle kadr_w×kadr_h, pomniejszony `zoom` razy (boki parzyste).
+pub(crate) fn okno(kadr_w: i64, kadr_h: i64, w: i64, h: i64, zoom: f64) -> (i64, i64) {
+    let k = min_f64(kadr_w as f64 / w as f64, kadr_h as f64 / h as f64) / max_f64(1.0, zoom);
     let cw = ((w as f64 * k) as i64 / 2 * 2).max(2);
     let ch = ((h as f64 * k) as i64 / 2 * 2).max(2);
     (cw, ch)
 }
 
-fn polozenie(lo: f64, hi: f64, chce: f64, dl: f64, D: f64) -> f64 {
+fn polozenie(lo: f64, hi: f64, chce: f64, dl: f64, bok: f64) -> f64 {
     let a = hi - dl;
     let b = lo;
     let p = min_f64(max_f64(chce, min_f64(a, b)), max_f64(a, b));
-    min_f64(max_f64(p, 0.0), max_f64(0.0, D - dl))
+    min_f64(max_f64(p, 0.0), max_f64(0.0, bok - dl))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn zamknij_grupe(
     out: &mut Vec<UstawienieKadru>,
     g: &[(f64, f64, f64, f64, f64)],
     m: &[f64; 8],
     cw: i64,
     ch: i64,
-    W: i64,
-    H: i64,
+    kadr_w: i64,
+    kadr_h: i64,
     ky: f64,
 ) {
     let (Some(pierwsza), Some(ostatnia)) = (g.first(), g.last()) else {
@@ -971,8 +966,8 @@ fn zamknij_grupe(
     };
     let fx = (m[0] + m[1]) / 2.0;
     let fy = (m[2] + m[3]) / 2.0;
-    let lewa = edytor::zaokraglij_do_int(polozenie(m[4], m[5], fx - cw as f64 / 2.0, cw as f64, W as f64));
-    let gora = edytor::zaokraglij_do_int(polozenie(m[6], m[7], fy - ky * ch as f64, ch as f64, H as f64));
+    let lewa = edytor::zaokraglij_do_int(polozenie(m[4], m[5], fx - cw as f64 / 2.0, cw as f64, kadr_w as f64));
+    let gora = edytor::zaokraglij_do_int(polozenie(m[6], m[7], fy - ky * ch as f64, ch as f64, kadr_h as f64));
     out.push(UstawienieKadru {
         od: pierwsza.0,
         do_: ostatnia.0,
@@ -986,8 +981,8 @@ pub(crate) fn ustawienia(
     ramki: &[(f64, f64, f64, f64, f64)],
     cw: i64,
     ch: i64,
-    W: i64,
-    H: i64,
+    kadr_w: i64,
+    kadr_h: i64,
     ky: f64,
 ) -> Vec<UstawienieKadru> {
     let mut out: Vec<UstawienieKadru> = Vec::new();
@@ -1016,7 +1011,7 @@ pub(crate) fn ustawienia(
                 || n[5] - n[4] > ZAPAS * cw as f64
                 || n[7] - n[6] > ZAPAS * ch as f64)
         {
-            zamknij_grupe(&mut out, &g, &m, cw, ch, W, H, ky);
+            zamknij_grupe(&mut out, &g, &m, cw, ch, kadr_w, kadr_h, ky);
             g = vec![*r];
             m = [cx, cx, cy, cy, r.1, r.3, r.2, r.4];
         } else {
@@ -1025,16 +1020,17 @@ pub(crate) fn ustawienia(
         }
     }
     if !g.is_empty() {
-        zamknij_grupe(&mut out, &g, &m, cw, ch, W, H, ky);
+        zamknij_grupe(&mut out, &g, &m, cw, ch, kadr_w, kadr_h, ky);
     }
     out
 }
 
 /// Tor twarzy → kawałki kadru między cięciami (ujęć i z edl.json).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn droga(
     tor_: &[TorPunkt],
-    W: i64,
-    H: i64,
+    kadr_w: i64,
+    kadr_h: i64,
     w: i64,
     h: i64,
     dlugosc: f64,
@@ -1060,15 +1056,7 @@ pub(crate) fn droga(
     let ramki: Vec<(f64, f64, f64, f64, f64)> = tor_
         .iter()
         .filter_map(|p| {
-            p.f.map(|f| {
-                (
-                    p.t,
-                    f[0] * W as f64,
-                    f[1] * H as f64,
-                    f[2] * W as f64,
-                    f[3] * H as f64,
-                )
-            })
+            p.f.map(|f| (p.t, f[0] * kadr_w as f64, f[1] * kadr_h as f64, f[2] * kadr_w as f64, f[3] * kadr_h as f64))
         })
         .collect();
     let czasy: Vec<f64> = ramki.iter().map(|r| r.0).collect();
@@ -1086,30 +1074,18 @@ pub(crate) fn droga(
         } else {
             1.0
         };
-        let (cw, ch) = okno(W, H, w, h, z);
+        let (cw, ch) = okno(kadr_w, kadr_h, w, h, z);
         let uj = bisect_right(&sc, a + 1e-6);
         let lo = bisect_left(&czasy, a - 1e-6);
         let hi = bisect_left(&czasy, b - 1e-6).min(ramki.len());
         let rk: Vec<(f64, f64, f64, f64, f64)> = if lo < hi { ramki[lo..hi].to_vec() } else { Vec::new() };
-        let mut ust = ustawienia(&rk, cw, ch, W, H, ky);
+        let mut ust = ustawienia(&rk, cw, ch, kadr_w, kadr_h, ky);
         if ust.is_empty() {
             if let Some((fx, fy)) = ogn
                 && ogn_uj == Some(uj)
             {
-                let lewa = edytor::zaokraglij_do_int(polozenie(
-                    fx,
-                    fx,
-                    fx - cw as f64 / 2.0,
-                    cw as f64,
-                    W as f64,
-                ));
-                let gora = edytor::zaokraglij_do_int(polozenie(
-                    fy,
-                    fy,
-                    fy - ky * ch as f64,
-                    ch as f64,
-                    H as f64,
-                ));
+                let lewa = edytor::zaokraglij_do_int(polozenie(fx, fx, fx - cw as f64 / 2.0, cw as f64, kadr_w as f64));
+                let gora = edytor::zaokraglij_do_int(polozenie(fy, fy, fy - ky * ch as f64, ch as f64, kadr_h as f64));
                 ust = vec![UstawienieKadru {
                     od: a,
                     do_: a,
@@ -1118,8 +1094,8 @@ pub(crate) fn droga(
                 }];
             } else {
                 let xx = min_f64(1.0, max_f64(0.0, x));
-                let lewa = edytor::zaokraglij_do_int((W - cw) as f64 * xx);
-                let gora = edytor::zaokraglij_do_int((H - ch) as f64 / 2.0);
+                let lewa = edytor::zaokraglij_do_int((kadr_w - cw) as f64 * xx);
+                let gora = edytor::zaokraglij_do_int((kadr_h - ch) as f64 / 2.0);
                 ust = vec![UstawienieKadru {
                     od: a,
                     do_: a,
@@ -1258,7 +1234,7 @@ pub(crate) fn filtr_kadru(kawalki: &[KawalekKadru], plik: &str) -> Result<String
 }
 
 /// (próbki z wykrytą twarzą, z nich twarz ucięta przez kadr).
-pub(crate) fn ucieta<F>(tor_: &[TorPunkt], kadr: F, W: i64, H: i64) -> (usize, usize)
+pub(crate) fn ucieta<F>(tor_: &[TorPunkt], kadr: F, kadr_w: i64, kadr_h: i64) -> (usize, usize)
 where
     F: Fn(f64) -> (f64, f64, f64, f64),
 {
@@ -1271,13 +1247,13 @@ where
         let Some(f) = p.f else {
             continue;
         };
-        let x0 = f[0] * W as f64;
-        let y0 = f[1] * H as f64;
-        let x1 = f[2] * W as f64;
-        let y1 = f[3] * H as f64;
+        let x0 = f[0] * kadr_w as f64;
+        let y0 = f[1] * kadr_h as f64;
+        let x1 = f[2] * kadr_w as f64;
+        let y1 = f[3] * kadr_h as f64;
         let (lw, gr, cw, ch) = kadr(p.t);
-        let wsp = max_f64(0.0, min_f64(x1, lw + cw) - max_f64(x0, lw))
-            * max_f64(0.0, min_f64(y1, gr + ch) - max_f64(y0, gr));
+        let wsp =
+            max_f64(0.0, min_f64(x1, lw + cw) - max_f64(x0, lw)) * max_f64(0.0, min_f64(y1, gr + ch) - max_f64(y0, gr));
         n += 1;
         if wsp < UCIETA * max_f64(1e-9, (x1 - x0) * (y1 - y0)) {
             zle += 1;

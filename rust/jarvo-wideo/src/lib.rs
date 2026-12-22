@@ -9,9 +9,9 @@ pub mod bledy;
 pub mod edytor;
 pub mod eksport_nle;
 pub mod film;
+pub mod klipy;
 pub mod kolor;
 pub mod kolor_math;
-pub mod klipy;
 pub mod napisy;
 pub mod narzedzia;
 mod proces;
@@ -43,7 +43,16 @@ pub(crate) fn int_z_value(v: Option<&serde_json::Value>) -> i64 {
 mod testowe;
 
 /// Nazwy skryptów gotowych do uruchomienia (`jarvo skrypt --help`).
-pub const NAZWY: &[&str] = &["film", "klipy", "kolor", "napisy", "narzedzia", "projekt", "retime", "twarze"];
+pub const NAZWY: &[&str] = &[
+    "film",
+    "klipy",
+    "kolor",
+    "napisy",
+    "narzedzia",
+    "projekt",
+    "retime",
+    "twarze",
+];
 
 /// Uruchamia skrypt o podanej nazwie; `None` = nazwa spoza tej skrzyni.
 pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {

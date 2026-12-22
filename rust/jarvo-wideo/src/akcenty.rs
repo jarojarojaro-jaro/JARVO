@@ -30,8 +30,7 @@ static LICZEBNIKI: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
         .collect()
 });
 
-static RE_LICZBA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\d|%|zł|\$|€").expect("wzorzec liczby w słowie"));
+static RE_LICZBA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d|%|zł|\$|€").expect("wzorzec liczby w słowie"));
 
 fn czyste(slowo: &str) -> String {
     slowo
