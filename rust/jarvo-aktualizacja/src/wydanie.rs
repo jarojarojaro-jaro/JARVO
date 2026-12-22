@@ -6,10 +6,11 @@
 //! z wydania `rdzen-<skrót12>`, sprawdza obie sumy przed jakimkolwiek zapisem i kładzie atomowo:
 //! - moduł wtyczek Hermesa do `app/jarvo/jarvo_rdzen.abi3.so` (Windows `jarvo_rdzen.pyd`),
 //! - znacznik `app/jarvo/jarvo_rdzen.skrot` z pełnym skrótem i platformą,
+//! - serwer panelu `jarvo-panel` do `app/bin/jarvo-panel` (Windows `jarvo-panel.exe`),
 //! - binarkę do `app/bin/jarvo` (Windows `jarvo.exe`) na końcu, tylko gdy jej jeszcze nie ma.
 //!
 //! Nazwy plików wydania są takie jak w `.github/workflows/rdzen.yml`: `jarvo-<platforma>[.exe]`,
-//! `jarvo_rdzen-<platforma>.<so|pyd>` i `SUMY.txt`. Domyślnie pliki idą z GitHuba przez HTTPS; `JARVO_RDZEN_WYDANIA`
+//! `jarvo-panel-<platforma>[.exe]`, `jarvo_rdzen-<platforma>.<so|pyd>` i `SUMY.txt`. Domyślnie pliki idą z GitHuba przez HTTPS; `JARVO_RDZEN_WYDANIA`
 //! zmienia bazę wydań jak w `scripts/rdzen.py` (próby mogą podać lokalny `http://127.0.0.1:…` albo
 //! `http://localhost:…`), a `JARVO_TOKEN` pozwala pobrać wydanie z prywatnej kopii przez API GitHuba. Klucz idzie
 //! wyłącznie w nagłówku do `api.github.com` i nigdy nie trafia do komunikatu błędu.
@@ -76,16 +77,17 @@ fn zapewnij_wewnetrznie(app: &Path, srodowisko: &SrodowiskoWydan) -> Result<Path
     let plat = sciezki::platforma(None, None)?;
     let cele = Cele::nowe(app, plat.starts_with("windows"));
     sprawdz_cele(app, &cele)?;
-    if fs::symlink_metadata(&cele.binarka).is_ok() {
+    if fs::symlink_metadata(&cele.binarka).is_ok() && fs::symlink_metadata(&cele.panel).is_ok() {
         return Ok(cele.binarka);
     }
 
     let skrot_rust = skrot(app)?;
     let wydanie = nazwa_wydania(&skrot_rust);
     let nazwa_bin = nazwa_binarki(&plat);
+    let nazwa_pan = nazwa_panelu(&plat);
     let nazwa_mod = nazwa_modulu(&plat);
     let klient = siec::Klient::instalator().map_err(BladAkt::Blad)?;
-    let adresy = adresy_wydania(&klient, &wydanie, &nazwa_mod, &nazwa_bin, srodowisko)
+    let adresy = adresy_wydania(&klient, &wydanie, &nazwa_mod, &nazwa_bin, &nazwa_pan, srodowisko)
         .map_err(|e| z_wydania_err(e, &wydanie, &plat))?;
     let accept = adresy.accept.as_deref();
     let klucz = adresy.klucz.as_deref();
@@ -99,14 +101,17 @@ fn zapewnij_wewnetrznie(app: &Path, srodowisko: &SrodowiskoWydan) -> Result<Path
     let sumy = parsuj_sumy(&sumy_tekst).map_err(|e| BladAkt::akt(format!("{SUMY} wydania {wydanie}: {e}")))?;
     let suma_mod = suma_z_sumy(&sumy, &nazwa_mod, &wydanie).map_err(|e| z_wydania_err(e, &wydanie, &plat))?;
     let suma_bin = suma_z_sumy(&sumy, &nazwa_bin, &wydanie).map_err(|e| z_wydania_err(e, &wydanie, &plat))?;
+    let suma_pan = suma_z_sumy(&sumy, &nazwa_pan, &wydanie).map_err(|e| z_wydania_err(e, &wydanie, &plat))?;
 
     let dane_mod = pobierz_plik(&format!("{nazwa_mod} z wydania {wydanie}"), &adresy.modul)?;
     sprawdz_sume(&dane_mod, &suma_mod, &nazwa_mod, &wydanie)?;
+    let dane_pan = pobierz_plik(&format!("{nazwa_pan} z wydania {wydanie}"), &adresy.panel)?;
+    sprawdz_sume(&dane_pan, &suma_pan, &nazwa_pan, &wydanie)?;
     let dane_bin = pobierz_plik(&format!("{nazwa_bin} z wydania {wydanie}"), &adresy.binarka)?;
     sprawdz_sume(&dane_bin, &suma_bin, &nazwa_bin, &wydanie)?;
 
     let znacznik = format!("{skrot_rust}\n{plat}\n").into_bytes();
-    zainstaluj(app, &cele, &dane_mod, &dane_bin, &znacznik)?;
+    zainstaluj(app, &cele, &dane_mod, &dane_pan, &dane_bin, &znacznik)?;
     Ok(cele.binarka)
 }
 
@@ -120,6 +125,13 @@ fn nazwa_binarki(plat: &str) -> String {
     format!("jarvo-{plat}{}", if plat.starts_with("windows") { ".exe" } else { "" })
 }
 
+fn nazwa_panelu(plat: &str) -> String {
+    format!(
+        "jarvo-panel-{plat}{}",
+        if plat.starts_with("windows") { ".exe" } else { "" }
+    )
+}
+
 fn nazwa_modulu(plat: &str) -> String {
     let rozszerzenie = if plat.starts_with("windows") { ".pyd" } else { ".so" };
     format!("jarvo_rdzen-{plat}{rozszerzenie}")
@@ -127,6 +139,7 @@ fn nazwa_modulu(plat: &str) -> String {
 
 struct Cele {
     binarka: PathBuf,
+    panel: PathBuf,
     modul: PathBuf,
     znacznik: PathBuf,
 }
@@ -135,6 +148,9 @@ impl Cele {
     fn nowe(app: &Path, windows: bool) -> Self {
         Self {
             binarka: app.join("bin").join(if windows { "jarvo.exe" } else { "jarvo" }),
+            panel: app
+                .join("bin")
+                .join(if windows { "jarvo-panel.exe" } else { "jarvo-panel" }),
             modul: app.join("jarvo").join(if windows {
                 "jarvo_rdzen.pyd"
             } else {
@@ -400,7 +416,7 @@ fn sprawdz_cele(app: &Path, cele: &Cele) -> Result<(), BladAkt> {
     for katalog in [app.join("jarvo"), app.join("bin")] {
         sprawdz_cel(&katalog, true)?;
     }
-    for plik in [&cele.modul, &cele.binarka, &cele.znacznik] {
+    for plik in [&cele.modul, &cele.panel, &cele.binarka, &cele.znacznik] {
         sprawdz_cel(plik, false)?;
     }
     Ok(())
@@ -433,13 +449,23 @@ fn utworz_katalog(p: &Path) -> Result<(), BladAkt> {
     }
 }
 
-fn zainstaluj(app: &Path, cele: &Cele, modul: &[u8], binarka: &[u8], znacznik: &[u8]) -> Result<(), BladAkt> {
+fn zainstaluj(
+    app: &Path,
+    cele: &Cele,
+    modul: &[u8],
+    panel: &[u8],
+    binarka: &[u8],
+    znacznik: &[u8],
+) -> Result<(), BladAkt> {
     for katalog in [app.join("jarvo"), app.join("bin")] {
         utworz_katalog(&katalog)?;
     }
     przenosne::zapisz_atomowo(&cele.modul, modul, Some(0o755), 20).map_err(BladAkt::Blad)?;
+    przenosne::zapisz_atomowo(&cele.panel, panel, Some(0o755), 20).map_err(BladAkt::Blad)?;
     przenosne::zapisz_atomowo(&cele.znacznik, znacznik, Some(0o644), 20).map_err(BladAkt::Blad)?;
-    przenosne::zapisz_atomowo(&cele.binarka, binarka, Some(0o755), 20).map_err(BladAkt::Blad)?;
+    if fs::symlink_metadata(&cele.binarka).is_err() {
+        przenosne::zapisz_atomowo(&cele.binarka, binarka, Some(0o755), 20).map_err(BladAkt::Blad)?;
+    }
     Ok(())
 }
 
@@ -454,17 +480,19 @@ enum BladPobrania {
 struct AdresyWydania {
     sumy: String,
     modul: String,
+    panel: String,
     binarka: String,
     accept: Option<String>,
     klucz: Option<String>,
 }
 
 impl AdresyWydania {
-    fn z_bazy(baza: &str, wydanie: &str, nazwa_mod: &str, nazwa_bin: &str) -> Self {
+    fn z_bazy(baza: &str, wydanie: &str, nazwa_mod: &str, nazwa_bin: &str, nazwa_pan: &str) -> Self {
         let baza = baza.trim_end_matches('/');
         Self {
             sumy: format!("{baza}/{wydanie}/{SUMY}"),
             modul: format!("{baza}/{wydanie}/{nazwa_mod}"),
+            panel: format!("{baza}/{wydanie}/{nazwa_pan}"),
             binarka: format!("{baza}/{wydanie}/{nazwa_bin}"),
             accept: None,
             klucz: None,
@@ -477,13 +505,14 @@ fn adresy_wydania(
     wydanie: &str,
     nazwa_mod: &str,
     nazwa_bin: &str,
+    nazwa_pan: &str,
     srodowisko: &SrodowiskoWydan,
 ) -> Result<AdresyWydania, BladPobrania> {
     if let Some(baza) = srodowisko.baza.as_deref().filter(|b| !b.is_empty()) {
-        return Ok(AdresyWydania::z_bazy(baza, wydanie, nazwa_mod, nazwa_bin));
+        return Ok(AdresyWydania::z_bazy(baza, wydanie, nazwa_mod, nazwa_bin, nazwa_pan));
     }
     let Some(klucz) = srodowisko.klucz.as_deref().filter(|k| !k.is_empty()) else {
-        return Ok(AdresyWydania::z_bazy(WYDANIA, wydanie, nazwa_mod, nazwa_bin));
+        return Ok(AdresyWydania::z_bazy(WYDANIA, wydanie, nazwa_mod, nazwa_bin, nazwa_pan));
     };
     let adres = format!("{API}/repos/{REPO_GH}/releases/tags/{wydanie}");
     let dane = pobierz(
@@ -503,7 +532,7 @@ fn adresy_wydania(
         .filter_map(|a| Some((a.get("name")?.as_str()?, a.get("url")?.as_str()?)))
         .filter(|(n, u)| !n.is_empty() && !u.is_empty())
         .collect();
-    let nazwy = [SUMY, nazwa_mod, nazwa_bin];
+    let nazwy = [SUMY, nazwa_mod, nazwa_pan, nazwa_bin];
     let brak: Vec<&str> = nazwy.iter().copied().filter(|n| !dostepne.contains_key(n)).collect();
     if !brak.is_empty() {
         return Err(BladPobrania::BrakWydania(format!(
@@ -515,6 +544,7 @@ fn adresy_wydania(
     Ok(AdresyWydania {
         sumy: adres_pliku(SUMY),
         modul: adres_pliku(nazwa_mod),
+        panel: adres_pliku(nazwa_pan),
         binarka: adres_pliku(nazwa_bin),
         accept: Some("application/octet-stream".to_owned()),
         klucz: Some(klucz.to_owned()),
@@ -609,7 +639,7 @@ fn pobierz_raz(
 fn z_wydania_err(e: BladPobrania, wydanie: &str, plat: &str) -> BladAkt {
     match e {
         BladPobrania::BrakWydania(detail) => BladAkt::akt(format!(
-            "brak wydania {wydanie} z binarką jarvo i modułem jarvo_rdzen dla {plat} ({detail}). Rada: poczekaj, aż \
+            "brak wydania {wydanie} z binarką jarvo, jarvo-panel i modułem jarvo_rdzen dla {plat} ({detail}). Rada: poczekaj, aż \
              GitHub Actions (workflow rdzen) opublikuje wydanie {wydanie} (kilkanaście minut po pushu), i uruchom \
              polecenie jeszcze raz."
         )),
@@ -726,15 +756,22 @@ mod testy {
         fundament_skrot::sha256_hex(dane)
     }
 
-    fn wydanie_pliki(skrot_rust: &str, plat: &str, bin: &[u8], modul: &[u8]) -> HashMap<String, Vec<u8>> {
+    fn wydanie_pliki(skrot_rust: &str, plat: &str, bin: &[u8], panel: &[u8], modul: &[u8]) -> HashMap<String, Vec<u8>> {
         let wydanie = nazwa_wydania(skrot_rust);
-        let (nb, nm) = (nazwa_binarki(plat), nazwa_modulu(plat));
+        let (nb, nm, np) = (nazwa_binarki(plat), nazwa_modulu(plat), nazwa_panelu(plat));
         HashMap::from([
             (format!("/{wydanie}/{nb}"), bin.to_vec()),
+            (format!("/{wydanie}/{np}"), panel.to_vec()),
             (format!("/{wydanie}/{nm}"), modul.to_vec()),
             (
                 format!("/{wydanie}/{SUMY}"),
-                format!("{}  {nm}\r\n{}  *{nb}\r\n", suma(modul), suma(bin)).into_bytes(),
+                format!(
+                    "{}  {nm}\r\n{}  {np}\r\n{}  *{nb}\r\n",
+                    suma(modul),
+                    suma(panel),
+                    suma(bin)
+                )
+                .into_bytes(),
             ),
         ])
     }
@@ -843,18 +880,19 @@ mod testy {
     }
 
     #[test]
-    fn zapewnij_pobiera_binarke_modul_i_znacznik() {
+    fn zapewnij_pobiera_binarke_panel_modul_i_znacznik() {
         let t = Katalog::nowy();
         let app = &t.0;
         drzewo(app);
         let plat = plat();
         let skrot_rust = skrot(app).unwrap();
-        let (bin, modul): (&[u8], &[u8]) = (b"binarka-test", b"modul-test");
-        let serwer = Serwer::nowy(wydanie_pliki(&skrot_rust, &plat, bin, modul));
+        let (bin, panel, modul): (&[u8], &[u8], &[u8]) = (b"binarka-test", b"panel-test", b"modul-test");
+        let serwer = Serwer::nowy(wydanie_pliki(&skrot_rust, &plat, bin, panel, modul));
         let wynik = zapewnij_wewnetrznie(app, &serwer.srodowisko()).unwrap();
         let cele = Cele::nowe(app, plat.starts_with("windows"));
         assert_eq!(wynik, cele.binarka);
         assert_eq!(fs::read(&cele.binarka).unwrap().as_slice(), bin);
+        assert_eq!(fs::read(&cele.panel).unwrap().as_slice(), panel);
         assert_eq!(fs::read(&cele.modul).unwrap().as_slice(), modul);
         assert_eq!(
             fs::read(&cele.znacznik).unwrap(),
@@ -865,6 +903,7 @@ mod testy {
             use std::os::unix::fs::PermissionsExt;
             let tryb = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
             assert_eq!(tryb(&cele.binarka), 0o755);
+            assert_eq!(tryb(&cele.panel), 0o755);
             assert_eq!(tryb(&cele.modul), 0o755);
             assert_eq!(tryb(&cele.znacznik), 0o644);
         }
@@ -883,6 +922,7 @@ mod testy {
         let cele = Cele::nowe(app, plat().starts_with("windows"));
         fs::create_dir_all(app.join("bin")).unwrap();
         fs::write(&cele.binarka, b"dziala").unwrap();
+        fs::write(&cele.panel, b"panel").unwrap();
         let serwer = Serwer::nowy(HashMap::new());
         assert_eq!(zapewnij_wewnetrznie(app, &serwer.srodowisko()).unwrap(), cele.binarka);
         assert_eq!(fs::read(&cele.binarka).unwrap().as_slice(), b"dziala".as_slice());
@@ -896,14 +936,14 @@ mod testy {
         let plat = plat();
         let skrot_rust = skrot(app).unwrap();
         let wydanie = nazwa_wydania(&skrot_rust);
-        let (nb, nm) = (nazwa_binarki(&plat), nazwa_modulu(&plat));
+        let (nb, nm, np) = (nazwa_binarki(&plat), nazwa_modulu(&plat), nazwa_panelu(&plat));
         let cele = Cele::nowe(app, plat.starts_with("windows"));
-        let (bin, modul) = (b"binarka", b"modul");
+        let (bin, panel, modul) = (b"binarka", b"panel", b"modul");
         for sumy in [
             format!("{}  {nm}\n", suma(modul)),
-            format!("{}  {nm}\n{}  {nb}\n", suma(modul), "0".repeat(64)),
+            format!("{}  {nm}\n{}  {np}\n{}  {nb}\n", suma(modul), "0".repeat(64), suma(bin)),
         ] {
-            let mut pliki = wydanie_pliki(&skrot_rust, &plat, bin, modul);
+            let mut pliki = wydanie_pliki(&skrot_rust, &plat, bin, panel, modul);
             pliki.insert(format!("/{wydanie}/{SUMY}"), sumy.into_bytes());
             let serwer = Serwer::nowy(pliki);
             let err = zapewnij_wewnetrznie(app, &serwer.srodowisko()).unwrap_err();
@@ -912,7 +952,7 @@ mod testy {
                 "{}",
                 err.tekst()
             );
-            assert!(!cele.binarka.exists() && !cele.modul.exists() && !cele.znacznik.exists());
+            assert!(!cele.binarka.exists() && !cele.panel.exists() && !cele.modul.exists() && !cele.znacznik.exists());
         }
     }
 
@@ -928,7 +968,7 @@ mod testy {
             fs::create_dir_all(&zewnatrz).unwrap();
             std::os::unix::fs::symlink(&zewnatrz, app.join("bin")).unwrap();
             let plat = plat();
-            let serwer = Serwer::nowy(wydanie_pliki(&skrot(&app).unwrap(), &plat, b"bin", b"mod"));
+            let serwer = Serwer::nowy(wydanie_pliki(&skrot(&app).unwrap(), &plat, b"bin", b"panel", b"mod"));
             let err = zapewnij_wewnetrznie(&app, &serwer.srodowisko()).unwrap_err();
             assert!(err.tekst().contains("dowiązanie"), "{}", err.tekst());
             assert!(!zewnatrz.join("jarvo").exists());

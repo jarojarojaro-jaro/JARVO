@@ -39,7 +39,10 @@ jobs:
         run: |
           python -m pip install 'maturin>=1.16,<2'
           python scripts/rdzen.py zbuduj -- --locked
-          python scripts/pakiet_jarva.py "$RUNNER_TEMP/zasoby.tar.gz"
+          (cd rust && cargo build --release --locked -p jarvo-panel)
+          panel=jarvo-panel
+          if [ "$RUNNER_OS" = Windows ]; then panel=jarvo-panel.exe; fi
+          python scripts/pakiet_jarva.py --panel "rust/target/release/$panel" "$RUNNER_TEMP/zasoby.tar.gz"
       - name: Program i kontrola spoza testowanej wersji
         env:
           JARVO_PAKIET: ${{ runner.temp }}/zasoby.tar.gz
@@ -48,8 +51,9 @@ jobs:
           (cd rust && cargo build --release --locked -p jarvo)
           mkdir dostawa
           exe=jarvo
-          if [ "$RUNNER_OS" = Windows ]; then exe=jarvo.exe; fi
-          cp "rust/target/release/$exe" rust/zgodnosc/instalacja.py dostawa/
+          panel=jarvo-panel
+          if [ "$RUNNER_OS" = Windows ]; then exe=jarvo.exe; panel=jarvo-panel.exe; fi
+          cp "rust/target/release/$exe" "rust/target/release/$panel" rust/zgodnosc/instalacja.py dostawa/
           git fetch --no-tags --depth=1 origin c69cbc2b2a434521151e503b3b7ae0e2e17ae97a
           python scripts/pakiet_jarva.py --archiwa-proby dostawa
           cp jarvo/jarvo_rdzen.* dostawa/

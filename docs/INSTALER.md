@@ -128,7 +128,7 @@ Dawne kopie Chrome for Testing (`narzedzia/chrome-headless-shell` 283 MB, `chrom
 | Część (na dysku) | Rozmiar | Skąd (manifest, krok) | Kto używa | Lekka |
 |---|---|---|---|---|
 | `program/hermes/<commit>` | 900 MB (.venv 403, .git 238, website, tests i apps 130); nowy checkout bez .git, website i tests: ok. 580 MB | `hermes` (pin), kroki „Hermes” i „Front panelu” | brama, kanban, panel HQ, wszyscy agenci | rdzeń |
-| `program/app/<sha>` | 44 MB na wersję (tu 3 wersje: 133 MB) | bootstrap, `jarvo update` | polecenie jarvo, nadzorca, flota | rdzeń |
+| `program/app/<sha>` | 44 MB na wersję (tu 3 wersje: 133 MB) | bootstrap, `jarvo update` | polecenie jarvo, nadzorca, panel Rust (`bin/jarvo-panel`), flota | rdzeń |
 | `program/web-dist` | 3 MB | krok „Front panelu” | panel HQ | rdzeń |
 | `narzedzia/node` | 230 MB (w tym include 67) | `node` | budowa frontu panelu (npm), narzędzia npm floty, MCP z Node | rdzeń |
 | `narzedzia/python313` | 112 MB | `python313` (bootstrap) | menedżer Hermesa, `manimgx`, instalator wersji Python przy powrocie | rdzeń |
@@ -338,12 +338,13 @@ Instalator klonuje gałąź `main`, `JARVO_BRANCH=…` wybiera inną; przy prywa
   niego się nie importuje, a archiwum kodu z GitHuba go nie ma. `python scripts/rdzen.py zapewnij` kładzie go w
   `<app>/jarvo/` z wydania GitHuba `rdzen-<skrót12>` (skrót treści `rust/`) po sprawdzeniu sumy z `SUMY.txt`;
   bootstrap wywołuje to polecenie przed instalacją. Na komputerze z Rustem moduł może też powstać lokalnie.
-- **Program `jarvo`**: jednoplikowy instalator zawiera zasoby floty i moduł wtyczek Hermesa. Po `instaluj`
-  polecenie i nadzorca używają binarki z katalogu wersji. Do działania polecenia nie potrzeba Pythona w PATH.
-  `doctor` podaje wersję SQLite programu i oddzielnie sprawdza interpreter oraz SQLite środowiska Hermesa.
-  Przy przejściu przez `jarvo update` starsza instalacja uruchamia `jarvo/start.py` nowej wersji.
-  Pobranie binarki wymaga wydania `rdzen-<skrót12>` i zgodnych sum. Przy błędzie pobierania dotychczasowa wersja
-  pozostaje aktywna. Powrót: `jarvo update --ref <pełny SHA poprzedniej wersji>`.
+- **Program `jarvo`**: jednoplikowy instalator zawiera zasoby floty, moduł wtyczek Hermesa i serwer panelu
+  `jarvo-panel`. Po `instaluj` polecenie i nadzorca używają binarek z katalogu wersji; nadzorca uruchamia
+  `jarvo-panel` na porcie panelu, a dashboard Hermesa trzyma za nim na prywatnym porcie. Do działania polecenia
+  nie potrzeba Pythona w PATH. `doctor` podaje wersję SQLite programu i oddzielnie sprawdza interpreter oraz
+  SQLite środowiska Hermesa. Przy przejściu przez `jarvo update` starsza instalacja uruchamia `jarvo/start.py`
+  nowej wersji. Pobranie binarek wymaga wydania `rdzen-<skrót12>` i zgodnych sum. Przy błędzie pobierania
+  dotychczasowa wersja pozostaje aktywna. Powrót: `jarvo update --ref <pełny SHA poprzedniej wersji>`.
 
 ## 4. Etapy
 

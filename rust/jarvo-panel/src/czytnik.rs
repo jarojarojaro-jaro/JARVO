@@ -501,7 +501,7 @@ fn wiersze_widoku(conn: &Connection, sesja_id: &str) -> Result<Vec<Map<String, V
 
 fn pobierz_wiersze(conn: &Connection, sql: &str, parametry: Vec<SqlValue>) -> Result<Vec<Map<String, Value>>, Blad> {
     let mut stmt = conn.prepare(sql)?;
-    let kolumny: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
+    let kolumny: Vec<String> = stmt.column_names().map(str::to_owned).collect();
     let mut rows = stmt.query(params_from_iter(parametry))?;
     let mut wynik = Vec::new();
     while let Some(row) = rows.next()? {

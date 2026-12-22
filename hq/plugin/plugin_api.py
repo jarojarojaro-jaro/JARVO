@@ -2532,7 +2532,9 @@ roz.klucze_omp.dolacz(router, trasy=trasy_rozmow, omp=roz.omp_sesje, dane=HOME, 
 # panel w sieci Tailscale (siec.py, docs/HQ.md „Panel w sieci”): drugi nasłuch tego dashboardu z logowaniem kluczem
 # jednorazowym, gdy <dane>/jarvo/konfig/panel-siec.json ma wlaczony (jarvo panel siec on); 127.0.0.1 bez zmian
 siec = _load("jarvo_hq_siec", "siec.py")
-siec.zahacz(core.JARVO_DIR, _log_hq, podglad=podglad_w_sieci)
+# Za panelem Jarva (jarvo-panel) sieć i podgląd w sieci obsługuje panel, nie proces Hermesa.
+if os.environ.get("JARVO_HQ_SIEC", "1") != "0":
+    siec.zahacz(core.JARVO_DIR, _log_hq, podglad=podglad_w_sieci)
 # start aplikacji (GET /app, podpowiedzi N0): gotowość bez sekretów (aplikacja.py), nawyki.db (podpowiedzi.py);
 # rutyny Jarva włączają się same po podłączeniu mózgu (aplikacja.Rutyny, instalacja natywna)
 RUTYNY = roz.aplikacja.Rutyny(log=_log_hq)
