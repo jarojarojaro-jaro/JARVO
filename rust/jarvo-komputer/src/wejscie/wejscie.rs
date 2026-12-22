@@ -12,7 +12,7 @@ struct StanWejscia {
 
 /// Kanały `cua` (sesje MCP) i `ster` (stan, pauza, wznowienie, dziennik, polecenia usługi).
 pub(crate) struct Wejscie {
-    sterownik: Arc<Mutex<Option<Arc<Sterownik>>>>,
+    sterownik: Arc<Mutex<Option<Arc<dyn SterownikWejscia>>>>,
     pub(super) dziennik: DziennikNatywny,
     pub(super) ekran: EkranNatywny,
     wewnetrzne: Mutex<StanWejscia>,
@@ -31,7 +31,7 @@ impl Wejscie {
         kanban: Option<PathBuf>,
     ) -> Arc<Self> {
         let dziennik = DziennikNatywny::nowy(katalog_danych.join("dziennik.jsonl"));
-        let sterownik = Arc::new(Mutex::new(None));
+        let sterownik: Arc<Mutex<Option<Arc<dyn SterownikWejscia>>>> = Arc::new(Mutex::new(None));
         let ekran = EkranNatywny::nowy(Arc::clone(&sterownik), katalog_danych.join("pauza"));
         let plik_platnosci = katalog_danych.join("platnosci.json");
         Arc::new(Self {
@@ -52,16 +52,24 @@ impl Wejscie {
         })
     }
 
-    pub(crate) fn ustaw_sterownik(&self, sterownik: Option<Arc<Sterownik>>) {
+    pub(crate) fn ustaw_sterownik(&self, sterownik: Option<Arc<dyn SterownikWejscia>>) {
         *zamek(&self.sterownik) = sterownik;
     }
 
-    pub(crate) fn sterownik(&self) -> Option<Arc<Sterownik>> {
+    pub(crate) fn sterownik(&self) -> Option<Arc<dyn SterownikWejscia>> {
         zamek(&self.sterownik).clone()
     }
 
     pub(crate) fn zapisz(&self, wpis: Value) {
         self.dziennik.zapisz(wpis);
+    }
+
+    pub(crate) fn dziennik_ostatnie(&self) -> Vec<Value> {
+        self.dziennik.ostatnie()
+    }
+
+    pub(crate) fn ekran(&self) -> &EkranNatywny {
+        &self.ekran
     }
 
     pub(crate) fn wstrzymane(&self) -> bool {
@@ -143,7 +151,7 @@ impl Wejscie {
         tytul_w == przyciety(tytul, 120) && teraz - t < PLATNOSC_ODSTEP
     }
 
-    fn _platnosci(&self) -> Result<Vec<Map<String, Value>>, zgoda::BladZgody> {
+    pub(crate) fn _platnosci(&self) -> Result<Vec<Map<String, Value>>, zgoda::BladZgody> {
         let dane = match std::fs::read(&self.plik_platnosci) {
             Ok(d) => d,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
