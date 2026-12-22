@@ -23,6 +23,24 @@ use nt as os_path;
 #[cfg(unix)]
 use posix as os_path;
 
+/// (st_dev, st_ino) dla stat i lstat. Na POSIX wykorzystaj pobrane już metadane.
+pub fn identyfikator_pliku(p: &Path, meta: &std::fs::Metadata) -> io::Result<(u64, u64)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let _ = p;
+        Ok((meta.dev(), meta.ino()))
+    }
+    #[cfg(windows)]
+    {
+        let info = windows::informacje_pliku(p, !meta.file_type().is_symlink())?;
+        Ok((
+            u64::from(info.dwVolumeSerialNumber),
+            windows::zloz_u64(info.nFileIndexHigh, info.nFileIndexLow),
+        ))
+    }
+}
+
 /// (st_dev, st_ino, st_size) z jednej migawki, również przy podmianie pliku sesji.
 pub(crate) fn stat_pliku(p: &Path) -> io::Result<(u64, u64, u64)> {
     #[cfg(unix)]
