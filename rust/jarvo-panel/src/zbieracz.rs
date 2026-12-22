@@ -1305,9 +1305,9 @@ impl Zbieracz {
             return Ok(());
         }
         let znak = self.float_z_znaku("przebiegi", "0")?;
-        let otwarte: Vec<String> = self
-            .otwarte_wpisy("p:")?
-            .into_iter()
+        let otwarte_wpisy = self.otwarte_wpisy("p:")?;
+        let otwarte: Vec<String> = otwarte_wpisy
+            .iter()
             .map(|w| tekst_lub_pusty(w.get("id")).chars().skip(2).collect::<String>())
             .collect();
         let sql = "SELECT p.*, w.tekst AS wpis_tekst, w.dane AS wpis_dane, c.sesja_id AS sesja_czlonka \
@@ -1329,6 +1329,16 @@ impl Zbieracz {
             for row in zapytanie_arc(&conn, &format!("{sql}p.id IN ({q})"), &args)? {
                 let id = tekst_lub_pusty(row.get("id"));
                 wiersze.insert(id, Value::Object(row));
+            }
+        }
+        // przebieg usunięty na stałe razem z rozmową nie dostanie już stanu końcowego
+        for (id, stary) in otwarte.iter().zip(&otwarte_wpisy) {
+            if !wiersze.contains_key(id) {
+                let mut nowy = WpisDanych::z_wiersza(stary);
+                nowy.zasoby = lista_zasobow(stary.get("zasoby"));
+                nowy.stan = stan_przebiegu("zatrzymane").to_owned();
+                nowy.koniec_at = Some(teraz);
+                self.zapisz_wpis(&nowy, Some(stary), true)?;
             }
         }
         let mut cele: Vec<String> = Vec::new();
