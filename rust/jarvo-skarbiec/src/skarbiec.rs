@@ -690,13 +690,15 @@ pub fn zamien_plik(zrodlo: &Path, cel: &Path) -> Result<(), Blad> {
 #[allow(clippy::unnecessary_cast)]
 fn ident_watku() -> u64 {
     // SAFETY: `pthread_self()` nie przyjmuje argumentów i zwraca identyfikator bieżącego wątku.
-    (unsafe { libc::pthread_self() }) as usize as u64
+    let ident = unsafe { libc::pthread_self() };
+    ident as usize as u64
 }
 
 #[cfg(windows)]
 fn ident_watku() -> u64 {
     // SAFETY: `GetCurrentThreadId()` nie przyjmuje argumentów i zwraca identyfikator bieżącego wątku.
-    (unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }) as u64
+    let ident = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+    ident as u64
 }
 
 fn sciezka_tymczasowa(p: &Path, z_watkiem: bool) -> PathBuf {
