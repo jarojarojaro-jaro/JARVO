@@ -15,7 +15,7 @@ pub(crate) fn rozgrzej() {
     projekcja::rozgrzej();
 }
 
-use crate::obserwator::{KONTEKST_TURY, PREFIKS_JSON, bez_kontekstu_tury, repr_bajtow};
+use crate::obserwator::{PREFIKS_JSON, bez_kontekstu_tury, repr_bajtow};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};

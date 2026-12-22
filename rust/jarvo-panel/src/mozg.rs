@@ -5,17 +5,16 @@
 //! próbą ACP i statusem logowania Hermesa jest liczone w Ruście.
 
 use crate::aplikacja::{
-    BRAMA_MLODA_S, BRAMA_PO_OK_S, HISTORIA_CACHE_S, HISTORIA_WATKI, IMIE_MAKS, KLUCZE_DOSTAWCOW, OAUTH_ZNANI,
-    StatusHermesa, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, config_yaml, czy_niefinit, dlugosc_ciala,
-    klucze_dostawcy, naglowek_latin1, parsuj_json, poprawny_int, stan_bramy_wstaje, wiek_bramy, yaml_prawdziwa,
-    yaml_str_or_empty,
+    BRAMA_MLODA_S, BRAMA_PO_OK_S, HISTORIA_CACHE_S, HISTORIA_WATKI, IMIE_MAKS, OAUTH_ZNANI, StatusHermesa, ZA_DUZE_EN,
+    ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, config_yaml, czy_niefinit, dlugosc_ciala, klucze_dostawcy, naglowek_latin1,
+    parsuj_json, stan_bramy_wstaje, wiek_bramy, yaml_prawdziwa, yaml_str_or_empty,
 };
 use jarvo_fundament::wspolne::FALLBACK_SUFFIXES;
 pub(crate) use jarvo_fundament::wspolne::NEVER_SHARED;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -1673,30 +1672,6 @@ fn yaml_get<'a>(v: &'a Yaml, klucz: &str) -> Option<&'a Yaml> {
     map_get(m, klucz)
 }
 
-fn yaml_repr(v: &Yaml) -> String {
-    match v {
-        Yaml::Null => "None".to_owned(),
-        Yaml::Bool(b) => {
-            if *b {
-                "True".to_owned()
-            } else {
-                "False".to_owned()
-            }
-        }
-        Yaml::Number(_) => yaml_str_or_empty(v),
-        Yaml::String(s) => system::repr_napisu(s),
-        Yaml::Sequence(a) => format!("[{}]", a.iter().map(yaml_repr).collect::<Vec<_>>().join(", ")),
-        Yaml::Mapping(m) => format!(
-            "{{{}}}",
-            m.iter()
-                .map(|(k, val)| format!("{}: {}", yaml_repr(k), yaml_repr(val)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        _ => "None".to_owned(),
-    }
-}
-
 fn zmienna_obecna(profil: &Path, nazwy: &[String]) -> bool {
     let nazwy: Vec<&str> = nazwy.iter().filter(|n| !n.is_empty()).map(|n| n.as_str()).collect();
     for n in &nazwy {
@@ -1812,10 +1787,6 @@ fn stan_modelu(profil: &Path) -> Value {
 
 fn lstrip_py(s: &str) -> &str {
     s.trim_start_matches(system::py_isspace)
-}
-
-fn split_whitespace_py(s: &str) -> Vec<&str> {
-    s.split(system::py_isspace).filter(|x| !x.is_empty()).collect()
 }
 
 fn czytaj_lossy(sciezka: &Path) -> std::io::Result<String> {

@@ -4,7 +4,7 @@
 use crate::kolor::tor::KOLOR_LUT_N;
 use jarvo_fundament::wspolne::{
     Klatka, Lepiej, Skora, lab_ab, mean_f32, median_sorted, neutralne_mask, odleglosc, ostatnie_znaki,
-    pairwise_sum_f32, percentile_sorted, py_slice, sorted_f32, trojka_z_map,
+    percentile_sorted, py_slice, sorted_f32, trojka_z_map,
 };
 use std::cmp::Ordering;
 use std::ffi::{OsStr, OsString};
@@ -283,8 +283,6 @@ fn twarze_z_uwaga(frames: &[Klatka], pobierz: bool) -> (Option<Twarze>, Option<S
 fn y_of(r: f32, g: f32, b: f32) -> f32 {
     r * 0.2126f32 + g * 0.7152f32 + b * 0.0722f32
 }
-
-const PW_BLOCKSIZE: usize = 128;
 
 fn piksele_skory(frame: &Klatka, twarze: &[[f64; 4]]) -> Option<Vec<f32>> {
     if twarze.is_empty() {

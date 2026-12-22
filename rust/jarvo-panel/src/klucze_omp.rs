@@ -4,7 +4,7 @@
 //! rodzic dokłada prefiks, klucz panelu i globalny CSRF zapisu. `home` to korzeń `HERMES_HOME`,
 //! katalog danych Jarva uwzględnia `JARVO_DATA_DIR`.
 
-use crate::aplikacja::{CIALO_MAKS, dlugosc_ciala, parsuj_json, poprawny_int};
+use crate::aplikacja::{CIALO_MAKS, dlugosc_ciala, parsuj_json};
 use crate::ustawienia::naglowek_latin1;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};

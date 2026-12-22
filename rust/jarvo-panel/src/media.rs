@@ -39,7 +39,6 @@ use regex::Regex;
 use serde_json::{Map, Number, Value, json};
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
-use url::form_urlencoded;
 
 const DETAIL_INFO_404: &str = "Film poza katalogami floty albo nie istnieje";
 const DETAIL_FILM_404: &str = "Film poza katalogami floty";

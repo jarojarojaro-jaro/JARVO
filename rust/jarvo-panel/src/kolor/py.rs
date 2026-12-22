@@ -6,7 +6,7 @@ pub(crate) use jarvo_fundament::wspolne::str_float;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use jarvo_fundament::json::{parsuj, repr_float};
+use jarvo_fundament::json::parsuj;
 use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, zlacz};
 use jarvo_fundament::system;
 use serde_json::{Map, Value};

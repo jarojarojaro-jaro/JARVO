@@ -17,7 +17,7 @@ use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use chrono::{Duration as ChronoDuration, Local, LocalResult, NaiveDate, TimeZone};
-use jarvo_fundament::json::{parsuj, prawdziwa, repr_float, tekst_pythona};
+use jarvo_fundament::json::{parsuj, prawdziwa, tekst_pythona};
 use jarvo_fundament::system;
 use jarvo_fundament::{proces, sqlite, tekst};
 use jarvo_logika_panelu::hq_hq_core;
@@ -26,7 +26,7 @@ use regex::Regex;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::types::{Type, Value as SqlValue, ValueRef};
 use rusqlite::{Row, params_from_iter};
-use serde_json::{Map, Number, Value};
+use serde_json::{Map, Value};
 use tokio::task::spawn_blocking;
 use unicode_normalization::UnicodeNormalization;
 

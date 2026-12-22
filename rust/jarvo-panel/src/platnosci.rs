@@ -32,7 +32,7 @@ use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, wartosc_cyf
 use jarvo_fundament::przenosne;
 use jarvo_fundament::sqlite::czy_blad_sqlite;
 use jarvo_fundament::system;
-use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
+use jarvo_fundament::wzor_py::wzor_py_granice;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
 use jarvo_logika_panelu::hq_budzenia;
 use jarvo_logika_panelu::hq_czytnik_omp;
@@ -41,7 +41,6 @@ use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci};
 use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Kontekst, Rozmowy, Wiersze};
 use jarvo_logika_panelu::hq_scalanie::{self, BladCzytnika, Linia, Pamieci, PlikArg};
 use jarvo_logika_panelu::hq_sciezki;
-use percent_encoding::percent_decode_str;
 use regex::Regex;
 use serde::Deserialize;
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
@@ -153,19 +152,6 @@ fn blad_wewnetrzny() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
 }
 
-fn blad_dane(status: u16, kod: &str, pl: &str, en: &str, dane: &[(&str, Value)]) -> Response {
-    let mut wewnatrz = Map::new();
-    wewnatrz.insert("kod".to_owned(), Value::String(kod.to_owned()));
-    wewnatrz.insert("komunikat".to_owned(), Value::String(pl.to_owned()));
-    wewnatrz.insert("komunikat_en".to_owned(), Value::String(en.to_owned()));
-    for (klucz, wartosc) in dane {
-        wewnatrz.insert((*klucz).to_owned(), wartosc.clone());
-    }
-    let mut mapa = Map::new();
-    mapa.insert("blad".to_owned(), Value::Object(wewnatrz));
-    crate::odpowiedz_json(status, &Value::Object(mapa))
-}
-
 fn blad_decyzja() -> Response {
     crate::blad(422, "zle_dane", DECYZJA_PL, DECYZJA_EN)
 }
@@ -175,10 +161,6 @@ fn blad_z_akcji(blad: BladAkcji) -> Response {
         BladAkcji::Http(r) => r,
         _ => blad_wewnetrzny(),
     }
-}
-
-fn domyslny_404() -> Response {
-    crate::odpowiedz_json(404, &serde_json::json!({"detail": "Not Found"}))
 }
 
 fn naglowek_str(naglowki: &HeaderMap, nazwa: &str) -> Option<String> {

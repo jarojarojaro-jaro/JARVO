@@ -18,8 +18,7 @@ use std::time::Duration;
 use jarvo_fundament::json::wczytaj_json;
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_fundament::siec::{BladHttp, Klient};
-use jarvo_fundament::{przenosne, sciezki, system};
-use serde_json::Value;
+use jarvo_fundament::{przenosne, sciezki};
 use sha2::{Digest, Sha256};
 
 use super::super::py::round_f64;

@@ -10,7 +10,6 @@ use crate::zapisy::{
     BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, BladAkcji, SILNIK_EN, SILNIK_PL, TEMPO_WIADOMIEN, TempoRez, TempoStan,
     W_KOSZU_EN, W_KOSZU_PL, blad_pole, watek_krotki,
 };
-use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::io;
 use std::path::Path;
@@ -25,7 +24,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use jarvo_fundament::json::{parsuj, prawdziwa, tekst_pythona, wartosc_cyfry};
 use jarvo_fundament::system;
-use jarvo_logika_panelu::hq_rozmowy::{BazaSqlite, BladSqlite, Kontekst, Rozmowy};
+use jarvo_logika_panelu::hq_rozmowy::{BazaSqlite, Kontekst, Rozmowy};
 use percent_encoding::percent_decode_str;
 use serde::Deserialize;
 use serde::de::{self, MapAccess, SeqAccess, Visitor};

@@ -39,7 +39,6 @@ use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci, Wpis};
 use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Kontekst as KontekstDb, Rozmowy};
 use jarvo_logika_panelu::hq_wzmianki;
-use percent_encoding::percent_decode_str;
 use regex::Regex;
 use rusqlite::params_from_iter;
 use serde_json::{Map, Value, json};

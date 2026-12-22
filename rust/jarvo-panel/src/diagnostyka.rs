@@ -24,7 +24,6 @@ use chrono::{Local, NaiveDate, NaiveTime, TimeZone};
 use jarvo_fundament::blad::Blad;
 use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, zaokraglij};
 use jarvo_fundament::przenosne;
-use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_sciezki;

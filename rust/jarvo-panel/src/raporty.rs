@@ -28,7 +28,6 @@ use jarvo_logika_panelu::hq_sciezki;
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::{Map, Value};
-use url::form_urlencoded;
 
 const RUNDA_S: f64 = 30.0;
 const LIMIT: i64 = 40;

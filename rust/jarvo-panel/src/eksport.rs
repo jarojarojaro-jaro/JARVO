@@ -31,7 +31,6 @@ use jarvo_logika_panelu::hq_hq_core;
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 use tokio::task::spawn_blocking;
-use url::form_urlencoded;
 
 use dzwiek::{szum_cmd, szum_z_logu, szum_zakresy};
 use edytor::{

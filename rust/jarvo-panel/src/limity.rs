@@ -19,7 +19,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use chrono::{DateTime, Datelike, Duration as ChronoDuration, Local, LocalResult, NaiveDate, NaiveDateTime, TimeZone};
-use jarvo_fundament::json::{prawdziwa, tekst_pythona, wartosc_cyfry, zaokraglij};
+use jarvo_fundament::json::{prawdziwa, wartosc_cyfry, zaokraglij};
 use jarvo_fundament::sciezka::rodzic_pathlib;
 use jarvo_fundament::system;
 use jarvo_fundament::{limit_czasu, proces, tekst};

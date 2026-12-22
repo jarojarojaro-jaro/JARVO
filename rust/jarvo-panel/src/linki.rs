@@ -1664,40 +1664,6 @@ fn blad_json_pythona(e: serde_json::Error, tekst: &str) -> Blad {
     }
 }
 
-fn dekoduj_utf16(b: &[u8], little: bool) -> Option<String> {
-    if !b.len().is_multiple_of(2) {
-        return None;
-    }
-    let iter = b.as_chunks::<2>().0.iter().map(|p| {
-        if little {
-            u16::from_le_bytes([p[0], p[1]])
-        } else {
-            u16::from_be_bytes([p[0], p[1]])
-        }
-    });
-    let mut out = String::new();
-    for r in char::decode_utf16(iter) {
-        out.push(r.ok()?);
-    }
-    Some(out)
-}
-
-fn dekoduj_utf32(b: &[u8], little: bool) -> Option<String> {
-    if !b.len().is_multiple_of(4) {
-        return None;
-    }
-    let mut out = String::new();
-    for p in b.as_chunks::<4>().0 {
-        let kod = if little {
-            u32::from_le_bytes([p[0], p[1], p[2], p[3]])
-        } else {
-            u32::from_be_bytes([p[0], p[1], p[2], p[3]])
-        };
-        out.push(char::from_u32(kod)?);
-    }
-    Some(out)
-}
-
 fn parsuj_json_ciala(tekst: &str) -> Option<Value> {
     if let Ok(v) = serde_json::from_str::<Value>(tekst) {
         return Some(v);

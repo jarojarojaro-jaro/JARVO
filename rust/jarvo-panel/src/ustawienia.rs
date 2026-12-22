@@ -3,7 +3,7 @@
 //! wtyczki; rodzic dokłada prefiks, klucz panelu i globalny CSRF zapisu. `home` to już korzeń `HERMES_HOME`
 //! po normalizacji w `main.rs`; katalog danych Jarva uwzględnia `JARVO_DATA_DIR`.
 
-use crate::aplikacja::{CIALO_MAKS, czy_niefinit, dlugosc_ciala, parsuj_json, poprawny_int};
+use crate::aplikacja::{CIALO_MAKS, czy_niefinit, dlugosc_ciala, parsuj_json};
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::io;
