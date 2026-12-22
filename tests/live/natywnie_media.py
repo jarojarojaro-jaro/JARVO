@@ -5,7 +5,7 @@ E9: M01–M12, V01–V11; P02, I32, E11).
     python -X utf8 -B tests/live/natywnie_media.py --wyniki <katalog> [--korzen <JARVO_ROOT>] [--punkty 1,3]
         [--dopusc "5=powód;…"] [--zostaw]
 
-Sprawdza instalację z zewnątrz, tak jak pracuje flota: programy w środowisku procesów Jarva (jarvo/srodowisko.py
+Sprawdza instalację z zewnątrz, tak jak pracuje flota: programy w środowisku procesów Jarva (`<stan>/srodowisko.json`
 z `<stan>/narzedzia.json` i `<program>/current.json`, jak brama i panel), skrypty Wideografa z zainstalowanego profilu
 (`<dane>/profiles/jarvo-wideo/scripts`) Pythonem floty (`<program>/bin-floty/python3`, jak @@PY@@ w skillach), lektor
 i rozpoznawanie mowy przez programy floty z bin-floty, edytor przez API panelu na 127.0.0.1 (token sesji z index.html,

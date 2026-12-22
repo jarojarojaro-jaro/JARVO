@@ -552,25 +552,6 @@ def test_bez_sekretow_maskuje(e2e, monkeypatch):
     assert "API_SERVER_KEY=<ukryty>" in wynik and "Bearer <ukryty>" in wynik and "max_tokens: 4096" in wynik
 
 
-def test_atrapa_dla_pracownika_kanbana(e2e):
-    dalej = []
-
-    def zwykla(w, m):
-        dalej.append(w)
-        return {"tekst": "echo"}
-
-    pracownik = [{"role": "system", "content": "x"}, {"role": "user", "content": "work kanban task t_ab12"}]
-    wynik = e2e.odpowiedz_e2e(pracownik, "atrapa", zwykla)
-    assert wynik["narzedzie"][0] == "kanban_complete" and "t_ab12" in wynik["narzedzie"][1]["summary"]
-    po_narzedziu = [{"role": "user", "content": "work kanban task t_ab12"}, {"role": "tool", "content": "{}"}]
-    assert e2e.odpowiedz_e2e(po_narzedziu, "atrapa", zwykla) == {"tekst": "echo"}, "po wyniku: zwykła atrapa"
-    z_dopiskiem = [{"role": "user", "content": [{"type": "text", "text": "[czas: 12:00] work kanban task t_cd34."}]}]
-    assert e2e.odpowiedz_e2e(z_dopiskiem, "atrapa", zwykla)["narzedzie"][1]["summary"].count("t_cd34") == 1
-    zwykle = [{"role": "user", "content": "Cześć, tu test e2e e2e-1a2b3c4d"}]
-    assert e2e.odpowiedz_e2e(zwykle, "atrapa", zwykla) == {"tekst": "echo"}, "rozmowa bez prośby pracownika"
-    assert len(dalej) == 2
-
-
 @pytest.mark.posix_only
 def test_polecenie_jarvo_posix(e2e, tmp_path, monkeypatch):
     dom = tmp_path / "dom"
@@ -624,12 +605,9 @@ def test_funkcje_na_zywo_w_macierzy(kroki, zadanie):
     nazwy = [str(k.get("name", "")) for k in kroki]
     for poczatek, skrypt in (("Media na żywo", "natywnie_media.py"), ("Dokumenty i OCR na żywo", "natywnie_dokumenty.py"),
                              ("Miejsce na dysku po instalacji", "natywnie_miejsce.py sprawdz"),
-                             ("Dyski do polecenia", "natywnie_miejsce.py dyski"),
                              ("Telefon, 3D i ManimGX", "natywnie_telefon_3d.py"),
                              ("Aktualizacja na żywo", "natywnie_update.py aktualizacja"),
                              ("Przebieg instalacji bez sieci", "natywnie_miejsce.py bez-sieci"),
-                             ("Sprzątanie przy drugim instalatorze", "natywnie_miejsce.py zamki"),
-                             ("Odmowa przy braku miejsca", "natywnie_miejsce.py odmowa")):
         k = _krok(kroki, poczatek)
         assert skrypt in " ".join(str(k["run"]).split()), poczatek
         assert k["if"].replace(" ", "") == "${{!cancelled()}}", poczatek

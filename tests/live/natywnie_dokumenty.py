@@ -7,7 +7,7 @@
 Sprawdza skrypty floty tak, jak wołają je agenci na zainstalowanym korzeniu (--korzen, JARVO_ROOT
 albo domyślny katalog systemu, jak polecenie jarvo): kopie z profilu jarvo w `<dane>/profiles/jarvo` (skille
 `pliki/konwersja-plikow` i `pliki/odczyt-ekranu`, skrypt `pack.py`), uruchamiane Pythonem skryptów
-floty (@@PY@@ = Python venvu narzędzi z `<stan>/narzedzia.json`) w środowisku procesów Jarva (jarvo/srodowisko.py: PATH
+floty (@@PY@@ = Python venvu narzędzi z `<stan>/narzedzia.json`) w środowisku procesów Jarva (`<stan>/srodowisko.json`: PATH
 z bin-floty i programami z instalacji, CHROME_PATH, JARVO_OCR_PYTHON, JARVO_TOOLS_PYTHON, TESSDATA_PREFIX…). Pliki
 próby leżą w `<dane>/jarvo/workspaces/test-dokumenty-<czas>/Michał Żółć/`.
 Pliki próby znikają po teście, także po błędzie (--zostaw: zostają). Skrypt działa na samej bibliotece standardowej
@@ -15,8 +15,7 @@ Pliki próby znikają po teście, także po błędzie (--zostaw: zostają). Skry
 
 Punkty:
   1. programy i silniki: pandoc, qpdf, exiftool, ffmpeg, ffprobe, tesseract (bin-floty) są w `<program>`
-     (nie z PATH właściciela), a CHROME_PATH to Google Chrome z systemu (jarvo/chrome.py: ten sam plik, który
-     znajduje `chrome.znajdz`, z marką Google, nie kopia w `<program>`); `konwertuj.py --formaty` ma pillow, ffmpeg,
+     (nie z PATH właściciela), a CHROME_PATH to Google Chrome z systemu, nie kopia w `<program>`; `konwertuj.py --formaty` ma pillow, ffmpeg,
      pdfium, pikepdf, qpdf, pandoc i chromium, a PDFium i pikepdf biegną w Pythonie skryptów (venv narzędzi);
      `ocr.py --stan`: Indra z modelami, Tesseract z językiem pol, strony PDF dla Tesseracta przez pypdfium2
   2. md → pdf (pandoc + Chromium) z polskim tekstem i tabelą; ten PDF → txt (PDFium) ma „Zażółć gęślą jaźń”
@@ -44,7 +43,6 @@ tryb, system i Python skryptów; postęp linia po linii na stderr. Na komputerze
 from __future__ import annotations
 
 import argparse
-import contextlib
 import importlib.util
 import json
 import os

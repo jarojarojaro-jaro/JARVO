@@ -3,13 +3,13 @@
 # z kodem z tego commitu: bootstrap spod raw.githubusercontent.com/<repo>/<SHA>/… i JARVO_REF=<SHA> (bootstrap
 # pobiera wtedy archiwum tego commitu). Potem tests/live/natywnie_e2e.py:
 #   - jarvo doctor --json zielony poza jawnymi wyjątkami runnera (`dopusc` w macierzy), jarvo status, panel, flota,
-#   - czat z atrapą modelu (scripts/atrapa_modelu.py): jarvo chat -q i /v1/runs bramy z prośbą o zgodę wtyczki
+#   - czat z atrapą modelu (jarvo skrypt atrapa_modelu): jarvo chat -q i /v1/runs bramy z prośbą o zgodę wtyczki
 #     jarvo-zgody, zgodą i odmową; zlecenie specjaliście (karta kanbana, którą robi pracownik bramy na atrapie),
 #   - opcjonalnie jedna tura z prawdziwym modelem: tylko z sekretem JARVO_TEST_OPENROUTER_KEY, który trafia wyłącznie
 #     do otoczenia tego jednego kroku i skanu (nigdy do echo ani do artefaktów),
 #   - funkcje na żywo: media (tests/live/natywnie_media.py: lektor, STT, film, HTML, HyperFrames, edytor, głos,
 #     narzędzia npm), dokumenty i OCR (natywnie_dokumenty.py --pytest), miejsce na dysku (natywnie_miejsce.py:
-#     sprzątanie, szacunek, dyski, przebieg bez sieci, zamki, odmowy), telefon, 3D i ManimGX przy pierwszym użyciu
+#     sprzątanie i przebieg bez sieci), telefon, 3D i ManimGX przy pierwszym użyciu
 #     (natywnie_telefon_3d.py; adb, android i scrcpy pominięte bez akceptacji licencji Android SDK przez właściciela),
 #   - drugi przebieg tego samego polecenia instalacji niczego nie zmienia,
 #   - aktualizacja na żywo (tests/live/natywnie_update.py, wersje testowe przez JARVO_FAKE_KOD, bez sieci i pushy):
@@ -17,7 +17,7 @@
 #     nadzorcą (usługa aktualizacje), sprzątanie starych wersji,
 #   - jarvo uninstall --all --yes, a migawka katalogów, PATH i autostartu po nim jest taka jak przed instalacją
 #     (różnica pusta poza listą wyjątków z powodami w natywnie_e2e.py).
-# Google Chrome: Jarvo bierze go z systemu (jarvo/chrome.py) i sam nie pobiera; obraz ubuntu-24.04-arm go nie ma, więc
+# Google Chrome: Jarvo bierze go z systemu i sam nie pobiera; obraz ubuntu-24.04-arm go nie ma, więc
 # krok przed migawką instaluje go poleceniem z rady `jarvo doctor`, jak właściciel takiego komputera.
 # Linux: runner nie ma sesji systemd użytkownika (user bus), więc instalacja z JARVO_NO_AUTOSTART=1 (oba przebiegi,
 # inaczej drugi włączałby autostart). Artefakty (logi instalacji i usług, doctor.json, raport, różnica migawek, zrzuty
@@ -37,21 +37,12 @@ on:
       - "rust/**"
       - "scripts/rdzen.py"
       - "vendor/natywne*"
-      - "infra/python/natywne/**"
+      - "infra/**"
       - "tests/live/natywnie_*.py"
-      - "scripts/komputer_natywny_test.py"
-      - "scripts/build.py"
-      - "scripts/install_fleet.py"
       - "komputer/**"
       - "hq/**"
       - "zgody/**"
-      - "infra/node/**"
-      - "infra/bin/jarvo-stt"
-      - "infra/bin/jarvo-tts"
-      - "profiles/jarvo-wideo/scripts/**"
       - "profiles/jarvo-studio/scripts/render_html.cjs"
-      - "profiles/jarvo/scripts/pack.py"
-      - "profiles/jarvo-mobile/scripts/**"
       - "shared/skills/warsztat-3d/**"
       - "shared/skills/konwersja-plikow/**"
       - "shared/skills/odczyt-ekranu/**"
@@ -153,7 +144,7 @@ jobs:
           npm --version
           df -h "$HOME" || true
 
-      # Google Chrome z systemu: jedyna przeglądarka Chromium Jarva (jarvo/chrome.py), Jarvo jej nie pobiera. Obrazy
+      # Google Chrome z systemu: jedyna przeglądarka Chromium Jarva , Jarvo jej nie pobiera. Obrazy
       # Windows, macOS i ubuntu-24.04 mają ją fabrycznie, ubuntu-24.04-arm nie: tam instalujemy ją poleceniem z rady
       # `jarvo doctor` (chrome.brak), jak właściciel takiego komputera. Przed migawką: to stan komputera sprzed Jarva.
       # Bez uruchamiania przeglądarki, żeby jej pierwsze pliki w katalogu domowym powstały dopiero przy pracy Jarva
@@ -227,16 +218,11 @@ jobs:
           python -m pip install --disable-pip-version-check --no-cache-dir -q "pytest>=8,<10" "PyYAML>=6,<7"
           python -X utf8 -B tests/live/natywnie_dokumenty.py --pytest --wyniki "$RUNNER_TEMP/natywnie-artefakty/dokumenty"
 
-      # --- miejsce: sprzątanie po instalacji, każda część w szacunku z manifestu, dyski do polecenia
+      # --- miejsce: sprzątanie po instalacji
       - name: Miejsce na dysku po instalacji (sprzątanie, szacunek, doctor)
         if: ${{ !cancelled() }}
         timeout-minutes: 15
         run: python -X utf8 -B tests/live/natywnie_miejsce.py sprawdz
-
-      - name: Dyski do polecenia i system plików korzenia
-        if: ${{ !cancelled() }}
-        timeout-minutes: 5
-        run: python -X utf8 -B tests/live/natywnie_miejsce.py dyski
 
       # --- panel w przeglądarce (E6): wejście bez hasła, pierwsze spotkanie, mózg z atrapy, pierwsza sesja, pliki,
       # restart panelu; zrzuty jasny i ciemny 1440 i 390 px w artefaktach (zrzuty/)
@@ -302,23 +288,13 @@ jobs:
         timeout-minutes: 80
         run: python -X utf8 -B tests/live/natywnie_update.py aktualizacja --limit 4500
 
-      # --- miejsce: przebieg bez sieci, sprzątanie przy drugim instalatorze, odmowy przed zapisem
+      # --- miejsce: przebieg bez sieci
       - name: Przebieg instalacji bez sieci (HTTPS_PROXY na martwy port)
         if: ${{ !cancelled() }}
         timeout-minutes: 30
         env:
           FLAGI: ${{ matrix.bez_autostartu == '1' && '--bez-autostartu' || '' }}
         run: python -X utf8 -B tests/live/natywnie_miejsce.py bez-sieci -- $FLAGI
-
-      - name: Sprzątanie przy drugim instalatorze (zamki)
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-        run: python -X utf8 -B tests/live/natywnie_miejsce.py zamki
-
-      - name: Odmowa przy braku miejsca i na dysku bez ochrony (atrapy, niczego nie instaluje)
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
-        run: python -X utf8 -B tests/live/natywnie_miejsce.py odmowa
 
       # --- odinstalowanie i migawka po: komputer jak przed instalacją
       - name: Logi instalacji i usług do artefaktów

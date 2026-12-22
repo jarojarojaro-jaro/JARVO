@@ -108,13 +108,13 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     for (const x of pozycje) if (x.rodzaj === "agent" && x.przebieg_id) m[x.przebieg_id] = x.id;
     return m;
   }, [pozycje]);
-  // „[[czeka-na-tak]]”: ostatnia odpowiedź z planem bez odpowiedzi właściciela = przyciski Tak/Nie; odpowiedziana =
-  // linia z odpowiedzią (pierwszy dymek właściciela po niej)
+  // „[[czeka-na-tak]]”: ostatni plan bez odpowiedzi właściciela = przyciski Tak/Nie, także gdy agent pracuje i pisze
+  // dalej; odpowiedziany = linia z odpowiedzią (pierwszy dymek właściciela po nim)
   const tak = useMemo(() => {
     const m = {};
     let pyta = null;
     for (const x of pozycje) {
-      if (x.rodzaj === "agent" || x.rodzaj === "zywy") pyta = czekaNaTak(x) && x.rodzaj === "agent" ? x.id : null;
+      if (x.rodzaj === "agent" && czekaNaTak(x)) pyta = x.id;
       else if (x.rodzaj === "wlasciciel" && pyta) { m[pyta] = String(x.tekst || "").slice(0, 90); pyta = null; }
     }
     if (pyta) m[pyta] = "czeka";

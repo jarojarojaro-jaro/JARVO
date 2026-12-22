@@ -35,7 +35,7 @@ dostają tylko to, co zostało, a punkty po jego końcu są pominięte z powodem
 limit czasu przerwie proces.
 --raport-e2e: punkty także w <artefakty>/raport.json testu natywnie_e2e.py (id `e11-<punkt>`, ten sam katalog co jego
 --artefakty, domyślnie $JARVO_E2E_ARTEFAKTY albo $RUNNER_TEMP/natywnie-artefakty), więc widać je w jego podsumowaniu.
-Polecenia skilli idą w środowisku procesów floty (jarvo/srodowisko.py, Python venvu narzędzi = @@PY@@). Na koniec
+Polecenia skilli idą w środowisku procesów floty (`<stan>/srodowisko.json`, Python venvu narzędzi = @@PY@@). Na koniec
 telefon testowy wyłączony (`off`), a venvy i narzędzia przy pierwszym użyciu zostają w instalacji (to ich normalny
 stan). Sama biblioteka standardowa (dowolny Python 3.11+); okien nie otwiera, sieci używa tylko do pobrań z sumą.
 """

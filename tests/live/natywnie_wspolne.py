@@ -11,6 +11,7 @@ import socket
 import stat
 import subprocess
 import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -310,3 +311,67 @@ def wpis_aplikacji() -> bool:
         return True
     except OSError:
         return False
+
+
+def autostart(u: Uklad) -> bool:
+    """Czy system ma wpis startu Jarva z tego korzenia (systemd, LaunchAgents, Harmonogram zadań albo Run)."""
+    if WINDOWS:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as k:
+            wpisy = [str(winreg.EnumValue(k, i)[1]) for i in range(winreg.QueryInfoKey(k)[1])]
+        r = subprocess.run([systemowy("schtasks") or "schtasks", "/Query", "/XML"], capture_output=True,
+                           creationflags=NO_WINDOW)
+        wpisy.append(r.stdout.decode("utf-16" if r.stdout[:2] == b"\xff\xfe" else "oem", "replace"))
+        return any(zawiera_sciezke(w, u.root) for w in wpisy)
+    katalog = Path.home() / ("Library/LaunchAgents" if MACOS else ".config/systemd/user")
+    return any(zawiera_sciezke(p.read_text("utf-8", "replace"), u.root)
+               for p in katalog.glob("*.plist" if MACOS else "*.service") if p.is_file())
+
+
+# ---------------------------------------------------------------- atrapa modelu
+
+class Atrapa:
+    """`jarvo skrypt atrapa_modelu` na 127.0.0.1 z dziennikiem zapytań (JSONL)."""
+
+    def __init__(self, u: Uklad, dziennik: Path, port: int = 0, odpowiedzi: dict[str, str] | None = None):
+        if not port:
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                port = s.getsockname()[1]
+        self.port, self.dziennik = port, dziennik
+        dziennik.parent.mkdir(parents=True, exist_ok=True)
+        argv = argv_jarva(u, "skrypt", "atrapa_modelu", "--port", str(port), "--dziennik", str(dziennik))
+        if odpowiedzi:
+            plik = dziennik.with_name("atrapa-odpowiedzi.json")
+            plik.write_text(json.dumps(odpowiedzi, ensure_ascii=False), encoding="utf-8")
+            argv += ["--odpowiedzi", str(plik)]
+        self.proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+        koniec = time.monotonic() + 15
+        while not port_zajety(port):
+            if self.proc.poll() is not None or time.monotonic() > koniec:
+                self.zamknij()
+                raise RuntimeError(f"atrapa modelu nie wstała na porcie {port}")
+            time.sleep(0.1)
+
+    def adres(self, profil: str) -> str:
+        return f"http://127.0.0.1:{self.port}/p/{profil}/v1"
+
+    def zapytania(self, profil: str) -> list[dict]:
+        wynik = []
+        try:
+            linie = self.dziennik.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            return wynik
+        for linia in linie:
+            try:
+                z = json.loads(linia)
+            except ValueError:                          # linia właśnie dopisywana
+                continue
+            if str(z.get("_sciezka", "")).startswith(f"/p/{profil}/"):
+                wynik.append(z)
+        return wynik
+
+    def zamknij(self) -> None:
+        self.proc.kill()
+        self.proc.wait()

@@ -19,7 +19,7 @@ use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use regex::{Regex, RegexBuilder};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, float_json, parsuj, prawdziwa, tekst_pythona};
@@ -141,6 +141,41 @@ fn wolno(mut plan: Plan, tekst: &str) -> Plan {
     plan
 }
 
+/// Model, który w zadaniu z listy najpierw woła `browser_exec`.
+const MODEL_PRZEGLADARKI: &str = "atrapa-przegl";
+static RE_ZADANIE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\bwork kanban task ([A-Za-z0-9_-]+)").expect("wzór zadania z listy"));
+
+/// Pracownik zadania z listy („work kanban task <id>”) kończy je przez `kanban_complete` jak prawdziwy specjalista.
+fn pracownik_zadania(wiadomosci: &[Value], prosba: &str, model: &str) -> Option<Plan> {
+    let zadanie = RE_ZADANIE.captures(prosba)?.get(1)?.as_str();
+    let zakoncz = |podsumowanie: String| Plan::Narzedzie {
+        nazwa: "kanban_complete".to_owned(),
+        argumenty: json!({"summary": podsumowanie}),
+    };
+    let ostatnia = wiadomosci.last()?;
+    if pole(ostatnia, "role").and_then(Value::as_str) != Some("tool") {
+        return Some(if model == MODEL_PRZEGLADARKI {
+            Plan::Narzedzie {
+                nazwa: "browser_exec".to_owned(),
+                argumenty: json!({"code": "print(6 * 7)", "session": "e2e-karta"}),
+            }
+        } else {
+            zakoncz(format!("Test e2e: karta {zadanie} wykonana przez atrapę modelu."))
+        });
+    }
+    let narzedzie = wiadomosci.iter().rev().find_map(|w| w["tool_calls"].as_array()?.last());
+    if narzedzie?["function"]["name"] != "browser_exec" {
+        return None;
+    }
+    let wynik = pole(ostatnia, "content").map(tekst_tresci).unwrap_or_default();
+    let od = wynik.chars().count().saturating_sub(600);
+    Some(zakoncz(format!(
+        "browser_exec: {}",
+        wynik.chars().skip(od).collect::<String>()
+    )))
+}
+
 /// Co atrapa „powie” dla wiadomości: tekst, narzędzie, błąd albo tempo z `[wolno:<s>]`.
 pub fn odpowiedz(wiadomosci: &[Value], model: &str, gotowe: &[(String, String)]) -> Plan {
     let ostatnia = wiadomosci.last();
@@ -151,6 +186,9 @@ pub fn odpowiedz(wiadomosci: &[Value], model: &str, gotowe: &[(String, String)])
         .and_then(|w| pole(w, "content"))
         .map(tekst_tresci)
         .unwrap_or_default();
+    if let Some(plan) = pracownik_zadania(wiadomosci, &tekst, model) {
+        return plan;
+    }
     if ostatnia.and_then(|w| pole(w, "role")).and_then(Value::as_str) == Some("tool") {
         let wynik: String = ostatnia
             .and_then(|w| pole(w, "content"))
@@ -1284,6 +1322,32 @@ mod testy {
             assert!(n > 0, "połączenie zamknięte przed odpowiedzią");
             dane.extend_from_slice(&bufor[..n]);
         }
+    }
+
+    #[test]
+    fn pracownik_zadania_konczy_je_narzedziem() {
+        let prosba = json!({"role": "user", "content": [{"type": "text", "text": "[12:00] work kanban task t_ab12."}]});
+        let nazwa = |rozmowa: &[Value], model: &str| match odpowiedz(rozmowa, model, &[]) {
+            Plan::Narzedzie { nazwa, argumenty } => (nazwa, argumenty["summary"].as_str().unwrap_or("").to_owned()),
+            _ => (String::new(), String::new()),
+        };
+        let (narzedzie, opis) = nazwa(std::slice::from_ref(&prosba), "atrapa");
+        assert!(narzedzie == "kanban_complete" && opis.contains("t_ab12 "));
+        assert_eq!(
+            nazwa(std::slice::from_ref(&prosba), MODEL_PRZEGLADARKI).0,
+            "browser_exec"
+        );
+        let rozmowa = [
+            prosba.clone(),
+            json!({"role": "assistant", "tool_calls": [{"function": {"name": "browser_exec"}}]}),
+            json!({"role": "tool", "content": "42"}),
+        ];
+        assert_eq!(nazwa(&rozmowa, MODEL_PRZEGLADARKI).1, "browser_exec: 42");
+        assert!(
+            nazwa(&[prosba, json!({"role": "tool", "content": "{}"})], "atrapa")
+                .0
+                .is_empty()
+        );
     }
 
     #[test]

@@ -206,55 +206,7 @@ class Stan:
         return bledy
 
 
-class Atrapa:
-    """scripts/atrapa_modelu.py na 127.0.0.1 z dziennikiem i gotową odpowiedzią na prośbę „[Pierwsza sesja]”."""
-
-    def __init__(self, port: int, katalog: Path):
-        if not port:
-            with closing(socket.socket()) as s:
-                s.bind(("127.0.0.1", 0))
-                port = s.getsockname()[1]
-        self.port = port
-        self.dziennik = katalog / "atrapa.jsonl"
-        odp = katalog / "atrapa-odpowiedzi.json"
-        odp.write_text(json.dumps({"[Pierwsza sesja]": ODPOWIEDZ}, ensure_ascii=False), encoding="utf-8")
-        self.proc = subprocess.Popen(
-            [sys.executable, "-I", "-X", "utf8", str(REPO / "scripts" / "atrapa_modelu.py"), "--port", str(port),
-             "--dziennik", str(self.dziennik), "--odpowiedzi", str(odp)],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0)
-        for _ in range(100):
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/models", timeout=1):   # noqa: S310
-                    return
-            except OSError:
-                time.sleep(0.1)
-        self.stop()
-        raise Niepowodzenie(f"atrapa modelu nie wstała na porcie {port}")
-
-    def adres(self, profil: str) -> str:
-        return f"http://127.0.0.1:{self.port}/p/{profil}/v1"
-
-    def sciezki(self) -> list[str]:
-        try:
-            linie = self.dziennik.read_text(encoding="utf-8").splitlines()
-        except OSError:
-            return []
-        out = []
-        for linia in linie:
-            try:
-                out.append(json.loads(linia).get("_sciezka") or "")
-            except ValueError:
-                pass
-        return out
-
-    def stop(self) -> None:
-        if self.proc.poll() is None:
-            self.proc.kill()
-            self.proc.wait(timeout=10)
-
-
-def mozg_z_atrapy(u: nw.Uklad, atrapa: Atrapa) -> None:
+def mozg_z_atrapy(u: nw.Uklad, atrapa: nw.Atrapa) -> None:
     """Profil jarvo na atrapie: `hermes -p jarvo config set` (to samo CLI, którym instalator ustawia profile)."""
     musi(nw.hermes_python(u).is_file(), f"brak Pythona Hermesa: {nw.hermes_python(u)}")
     env = nw.srodowisko(u)
@@ -450,7 +402,7 @@ def punkt_mozg(ctx, strona, wyniki: Path, zrzuty: list, prawdziwy: bool) -> dict
     return out
 
 
-def punkt_pierwsza_sesja(strona, u, atrapa: Atrapa, wyniki: Path, zrzuty: list) -> dict:
+def punkt_pierwsza_sesja(strona, u, atrapa: nw.Atrapa, wyniki: Path, zrzuty: list) -> dict:
     mozg_z_atrapy(u, atrapa)
     # aplikacja odpytuje gotowość co 5 s; model liczy serwer najwyżej co 30 s (aplikacja.Gotowosc)
     strona.wait_for_function("() => /^#\\/r\\/w_[0-9a-f]{21}/.test(location.hash)", timeout=120000)
@@ -467,7 +419,7 @@ def punkt_pierwsza_sesja(strona, u, atrapa: Atrapa, wyniki: Path, zrzuty: list) 
     musi(ile == 1, f"odpowiedź Jarva stoi na osi {ile} razy (wpisy systemowe: {systemowe})")
     musi(len(systemowe) == 1, f"wpisy systemowe na osi: {systemowe}")
     tytul = strona.evaluate("() => (document.querySelector('[data-jarvo-korzen] h1, [data-jarvo-korzen] header') || {}).innerText || ''")
-    sciezki_atrapy = atrapa.sciezki()
+    sciezki_atrapy = [z["_sciezka"] for z in atrapa.zapytania("jarvo")]
     musi(any("/p/jarvo/" in s for s in sciezki_atrapy), f"tura Jarva nie poszła do atrapy: {sciezki_atrapy[-3:]}")
     strona.wait_for_timeout(800)
     zrzuty.append(zrzut(strona, wyniki, "pierwsza-sesja"))
@@ -713,7 +665,8 @@ def main(argv=None) -> int:
             krok("3", "karta mózgu: ChatGPT kodem urządzenia, klucz API z rozpoznaniem dostawcy",
                  lambda: punkt_mozg(ctx, strona, wyniki, raport["zrzuty"], a.prawdziwy_chatgpt))
             if not wybrane or "4" in wybrane:
-                atrapa = Atrapa(a.atrapa_port, wyniki)
+                atrapa = nw.Atrapa(u, wyniki / "atrapa.jsonl", a.atrapa_port,
+                                   {"[Pierwsza sesja]": ODPOWIEDZ})
             w = krok("4", "mózg z atrapy → „Pierwsza sesja” z odpowiedzią Jarva",
                      lambda: punkt_pierwsza_sesja(strona, u, atrapa, wyniki, raport["zrzuty"]))
             watek = (w or {}).get("watek")
@@ -739,7 +692,7 @@ def main(argv=None) -> int:
         raport["blad"] = f"{type(e).__name__}: {e}"[:600]
     finally:
         if atrapa is not None:
-            atrapa.stop()
+            atrapa.zamknij()
         if stan is not None and not a.zostaw:
             if watek:
                 try:                              # token od nowa: po restarcie panelu (punkt 7) stary już nie działa
