@@ -1,148 +1,112 @@
 # Jarvo
 
-Prywatny asystent AI zbudowany na [Hermes Agent](https://github.com/NousResearch/hermes-agent)
-(Nous Research). Na zewnątrz jeden agent, a w środku flota wyspecjalizowanych profili („snajperów”)
-prowadzona przez **Jarva**, szefa floty. Jarvo przyjmuje zlecenia, rozdziela je, odbiera wyniki,
-pilnuje terminów i niczego nie zapomina. Z każdym specjalistą można też rozmawiać bezpośrednio.
+**Twój prywatny zespół agentów AI na własnym komputerze.** Piszesz do jednego asystenta, a pracę wykonują specjaliści:
+od stron, filmów, researchu, reklam i aplikacji. Jarvo rozdziela zadania, pilnuje terminów, pamięta ustalenia i oddaje
+gotowy wynik.
 
-| Agent | Rola |
-|---|---|
-| 🛰️ `jarvo` | Jarvo, szef floty: przyjmuje zlecenia, planuje misje, rozdziela karty, odbiera wyniki, raportuje, patroluje; sam robi szybkie sprawy, dokumenty i konwersje, prototypy i składa pakiet końcowy misji; sam pracuje na ekranie Komputera Jarva i na Twoim telefonie (klik, formularze, konta), płatność i wysyłka tylko z Twoją zgodą |
-| 🔎 `jarvo-sherlock` | detektyw researchu: wiele źródeł, weryfikacja faktów, raporty z cytatami |
-| 🌐 `jarvo-web` | Web Senior Dev: brand z URL, inspiracje z branży (Inspo), audyty, strony i landingi, SEO, favicony, obrazy |
-| 🎬 `jarvo-studio` | marketing i kreacja: grafiki social, obrazy AI (OpenRouter), copy PL, kampanie |
-| 🎥 `jarvo-wideo` | wideograf: krótkie filmy z tematu (lektor PL, napisy karaoke, stock/AI), warianty A/B, montaż, klipy z nagrań, typografia jak z montażu, explainery z wykresem i tablicą, żywy obraz w 35 stylach malarskich, żywe schematy na X i Instagram |
-| 📈 `jarvo-ads` | specjalista Ads: Meta i Google Ads, kampanie, testy A/B/C, raporty; przygotowuje paczkę do publikacji, publikujesz Ty |
-| 🎯 `jarvo-lowca` | łowca leadów: sygnały zakupowe z KRS, CEIDG, przetargów i stron firm → ranking firm z „dlaczego teraz” i opublikowanym kontaktem; nic nie wysyła |
-| 📱 `jarvo-mobile` | twórca aplikacji: uczciwe „natywna czy PWA” z kosztami, darmowy audyt mobilny (App Store, Google Play, linki strona → aplikacja, PWA), aplikacje Expo ze zgodnością ze sklepami od planu (także ze strony firmy), podgląd w HQ i w Expo Go, bramka jakości, pakiet do sklepów z listą 44 punktów, wydanie i poprawki OTA za zgodą, kontrola paczek npm; konta zawsze właściciela |
+*Jarvo is a private team of AI agents that runs on your own computer (Windows, macOS, Linux). The interface and docs are
+in Polish; the app also speaks English.*
 
-## Próba: Jarvo jako paczka do zwykłego Hermesa
+- Działa natywnie, bez Dockera, WSL i uprawnień administratora
+- Dane, pamięć i pliki zostają u Ciebie; model wybierasz sam, także lokalny
+- Płatność, publikacja i wysyłka tylko po Twojej zgodzie
 
-Od 28.10.2026 sprawdzamy drugą drogę, w osobnym repo
-[jarojarojaro-jaro/jarvo-hermes-plugin](https://github.com/jarojarojaro-jaro/jarvo-hermes-plugin) (na razie prywatne).
-Zamiast własnego instalatora, panelu i nadzorcy instalujesz oficjalnego Hermesa (v0.22.5 sam dokłada Pythona, Node,
-Chromium i ffmpeg), a Jarvo dochodzi jako dystrybucje profili Hermesa (`hermes profile install`), jednym poleceniem
-(`install.ps1`, `install.sh`). Na start jeden agent, Web, z nowym progiem jakości: wynik zamiast szkieletu (zero
-„[TU WPISZ]”), najwyżej jedno pytanie albo pełna propozycja, kontrola wyglądu na zrzutach przed oddaniem, odpowiedź
-bez list plików. To repo zostaje bez zmian, dopóki właściciel nie oceni próby.
+## Instalacja
 
-## Aplikacja Jarvo
+Windows 10/11 (PowerShell):
 
-Jarvo w przeglądarce (`/jarvo`): spokojny ekran z jedną rozmową, rozmowy po lewej, ustawienia w szufladzie z prawej,
-bez menu Hermesa. Na starcie Jarvo wita Cię po imieniu (z profilu właściciela), a gdy czegoś brakuje, mówi to jednym
-zdaniem z jednym przyciskiem (połącz model albo poznajmy się); opis zespołu jest w Ustawieniach › Zespół. Pod polem wiadomości są sprawy, które czekają na Ciebie,
-i kilka podpowiedzi na początek. Piszesz do Jarva; `@agent` na początku wiadomości kieruje tylko tę jedną wiadomość
-wprost do agenta, bez karty (tryb „bezpośrednio”), a następna znów idzie do Jarva. Odpowiedź pojawia się na żywo,
-zgody na ryzykowne polecenia zatwierdzasz w rozmowie, pliki od agentów otwierasz w podglądzie, a rozmowę możesz
-wyeksportować do Markdown. W Ustawieniach: klucze i modele, motyw, język (także dla stron Hermesa), wylogowanie,
-klasyczny panel i **System › Aktualizacja** (gdy agenci pracują, Jarvo pyta, czy zaktualizować po ich pracy).
-Szczegóły: [docs/HQ.md](docs/HQ.md).
+```powershell
+irm https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/main/jarvo/bootstrap/install.ps1 | iex
+```
 
-## Szybki start
-
-Instalacja jednym poleceniem, bez Dockera i bez WSL (Windows 10/11, macOS 15+ na Apple Silicon, Linux x64 i arm64).
-Bez administratora i sudo: instalator pobiera przypięte programy (uv, Python, Node.js, git na Windows, ffmpeg,
-przeglądarka, modele) ze sprawdzeniem sum sha256 i stawia całą flotę z panelem. Na macOS i Linuksie potrzebny jest
-systemowy git (bez niego instalator mówi, jak go dodać):
+macOS 15+ (Apple Silicon) i Linux (x64, arm64), potrzebny systemowy `git`:
 
 ```bash
-# Windows (PowerShell, zwykły użytkownik):
-irm https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/main/jarvo/bootstrap/install.ps1 | iex
-# macOS i Linux (Terminal):
 curl -fsSL https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/main/jarvo/bootstrap/install.sh | bash
 ```
 
-Krótszy adres po wgraniu strony (`scripts/deploy-site.sh`): `curl -fsSL https://jarvo.pl/install.sh | bash` i
-`irm https://jarvo.pl/install.ps1 | iex` (przekierowanie na ten sam bootstrap, `site/.htaccess`).
+Instalator pobiera przypięte wersje programów i sprawdza ich sumy SHA-256. Lekka instalacja zajmuje ok. 3,3 GB. Inny dysk:
+przed poleceniem `$env:JARVO_ROOT = 'D:\Jarvo'` albo `JARVO_ROOT=/sciezka`. Szczegóły: [docs/INSTALER.md](docs/INSTALER.md).
 
-Potem `jarvo` (rozmowa w terminalu, tryby zgód `--tryb pytaj|projekt|pelny`), `jarvo panel`, `jarvo status`,
-`jarvo doctor`, `jarvo update`, `jarvo down` / `jarvo up`, `jarvo uninstall` (`jarvo help`: wszystkie). Panel
-z Maca albo telefonu w sieci Tailscale: `jarvo panel siec on` i `jarvo panel klucz` (logowanie kluczem jednorazowym,
-127.0.0.1 dalej bez hasła; [docs/HQ.md §2g](docs/HQ.md#2g-panel-w-sieci-tailscale)). Inny dysk:
-przed poleceniem `$env:JARVO_ROOT = 'D:\Jarvo'` (Windows) albo `JARVO_ROOT=/sciezka` (macOS, Linux). Szczegóły: [docs/INSTALER.md](docs/INSTALER.md),
-plan i stan: [docs/NATYWNIE.md](docs/NATYWNIE.md).
+## Pierwsze kroki
 
-Praca z repo:
+| Polecenie | Co robi |
+|---|---|
+| `jarvo panel` | otwiera aplikację w przeglądarce |
+| `jarvo` | rozmowa w terminalu |
+| `jarvo status`, `jarvo doctor` | co działa i co wymaga naprawy |
+| `jarvo update` | aktualizacja z zachowaniem danych i powrotem, gdyby coś poszło źle |
+| `jarvo up`, `jarvo down` | włącz, wyłącz |
+| `jarvo uninstall` | odinstalowanie |
 
-```bash
-make dev-deps        # zależności testów i walidacji (pytest, pyyaml, shellcheck z requirements-dev.txt)
-make validate        # walidacja repo: fleet ↔ profile, skille, evals, sekrety, dokumentacja ↔ kod
-make test            # testy (pytest): walidator, patrol, raporty, build, skrypty agentów
-make models          # czy modele z fleet.yaml istnieją u wybranego dostawcy (openai-codex: brak listy, pomija)
+W aplikacji łączysz model, mówisz Jarvowi, kim jesteś, i piszesz zlecenie zwykłym zdaniem. `@web` albo `@wideo` na początku
+wiadomości kieruje ją wprost do specjalisty. Panel otworzysz też z telefonu w sieci Tailscale (`jarvo panel siec on`).
+
+## Zespół
+
+| Agent | Od czego jest |
+|---|---|
+| `jarvo` | szef zespołu: przyjmuje zlecenia, planuje, rozdziela, odbiera wyniki; szybkie sprawy i dokumenty robi sam |
+| `jarvo-web` | strony i landingi, SEO, audyty, marka z adresu strony |
+| `jarvo-wideo` | filmy z tematu, montaż, napisy, lektor, klipy z długich nagrań |
+| `jarvo-studio` | grafiki, obrazy, teksty i kampanie |
+| `jarvo-sherlock` | research z wielu źródeł, sprawdzanie faktów, raporty z cytatami |
+| `jarvo-mobile` | aplikacje na telefon od pomysłu do sklepu |
+| `jarvo-ads` | reklamy Meta i Google: kampanie, testy, raporty; publikujesz Ty |
+| `jarvo-lowca` | szuka firm, które mogą kupić, z powodem „dlaczego teraz”; niczego nie wysyła |
+
+## Jak to działa
+
+```
+Ty (aplikacja, terminal)
+ └─ Jarvo ── zadanie z celem i warunkami odbioru ──> specjalista pracuje w swoim katalogu
+                                                      └─ sprawdza wynik i zamyka zadanie
+ └─ raport z wynikiem wraca do rozmowy; pamięć zapisuje ustalenia w notatkach Markdown (widok Mózg)
 ```
 
-Instalacja natywna (Linux, macOS, Windows): `jarvo/bootstrap/install.sh` albo `jarvo/bootstrap/install.ps1` (opis: **[docs/INSTALER.md](docs/INSTALER.md)**).
+- **Silnik agentów:** [Hermes Agent](https://github.com/NousResearch/hermes-agent) 1.0.8 od Nous Research, bez forka
+- **Reszta Jarva w Ruście:** polecenie `jarvo`, serwer aplikacji `jarvo-panel`, przeglądarka agentów `jarvo-komputer`,
+  strażnik zgód, pamięć i skrypty agentów ([rust/README.md](rust/README.md))
+- **Zgody:** tryby pytaj, projekt i pełny; masowe kasowanie jest zablokowane w każdym ([zgody/README.md](zgody/README.md))
 
 ## Mapa repo
 
 | Ścieżka | Co tam jest |
 |---|---|
-| [`fleet.yaml`](fleet.yaml) | rejestr floty: agenci, modele (domyślnie `openai-codex`, presety OpenRouter i CommandCode), rozmówcy panelu (koordynator, agenci prywatni i biznesowi), wspólne katalogi |
-| [`profiles/<agent>/`](profiles) | każdy agent jako dystrybucja Hermesa: `SOUL.md`, `config.yaml`, skille, skrypty, rubryka, toolbox |
-| [`profiles/_host/`](profiles/_host) | profil hosta: gateway z multipleksacją, dispatcher kanbana |
-| [`shared/protocol/`](shared/protocol) | kontrakt zlecenia wstrzykiwany do każdego SOUL (karta: CEL, DoD, WYJŚCIA, GRANICE…) |
-| [`shared/security/deny.yaml`](shared/security/deny.yaml) | zakazy dla całej floty, dopinane do `approvals.deny` każdego profilu |
-| [`shared/skills/`](shared/skills) | skille własne wspólne dla kilku agentów (`graf-kodu` u Weba, `transkrypcja-filmu` (tekst mowy z linku do filmu) u Sherlocka i Wideografa, `hooki` (trzy warstwy hooka, 18 taktyk) u Studia, Wideografa i Ads, `izometria` (figury izometryczne ze świeceniem: strona, PNG, film) u Weba, Studia i Wideografa, `warsztat-3d` (model 3D z kodu build123d: STEP, STL, GLB, 3MF do druku i na stronę, podgląd PNG, film obrotu) u Weba, Wideografa i Mobile, `konwersja-plikow` (plik → inny format: zdjęcia, wideo, audio, PDF, Word; plik bez metadanych, np. GPS) i `odczyt-ekranu` (tekst ze zrzutu ekranu, skanu, PDF albo klatki filmu w ułamku sekundy: Indra OCR, zapas Tesseract) u wszystkich, `ostrozna-przegladarka` (jedna próba zapasową przeglądarką Camoufox po odmowie strony) u Łowcy i Sherlocka) |
-| [`shared/calibration/`](shared/calibration) | kalibracja SOUL pod rodzinę modelu (przy buildzie) |
-| [`shared/templates/`](shared/templates) | szablony SOUL, skilla, evals i toolboxa (`make new-agent`) |
-| [`vendor/skills.lock.yaml`](vendor/skills.lock.yaml) | skille zewnętrzne przypięte do commitów (licencje w [docs/SOURCES.md](docs/SOURCES.md)) |
-| [`vendor/zrodla.yaml`](vendor/zrodla.yaml) | spis wszystkich repo, z których bierzemy kod, skille albo wzorce, i obserwowanych: status i ostatni przejrzany commit; nowości pokazuje `scripts/zrodla.py sprawdz`, wdrożenie tylko po zgodzie właściciela |
-| [`vendor/natywne.yaml`](vendor/natywne.yaml) | instalacja natywna: narzędzia (jedna wersja i plik z sumą sha256 dla każdej platformy albo `brak:` z powodem), modele (pliki z rewizją i sumą) i venvy (locki w `infra/python/natywne/`); lock `vendor/natywne.lock.json` z `scripts/natywne.py generuj`; plan w [docs/NATYWNIE.md](docs/NATYWNIE.md) |
-| [`vendor/pixi/tesseract/`](vendor/pixi/tesseract) | Tesseract 5.5.3 z conda-forge dla instalacji natywnej: `pixi.toml`, `pixi.lock` z sumą każdej paczki, `.pixi/config.toml` bez skryptów post-link |
-| [`vendor/skan-wyjatki.yaml`](vendor/skan-wyjatki.yaml) | przejrzane fałszywe alarmy skanu skilli zewnętrznych (`scripts/skan_skilli.py`), przypięte do commitu źródła |
-| [`evals/<agent>/`](evals) | scenariusze testowe zachowań (w zakresie, poza zakresem, routing, protokół, bezpieczeństwo) |
-| [`security/redteam/`](security/redteam) | red team na promptfoo: ataki na agentów (`scripts/redteam.sh`) |
-| [`scripts/`](scripts) | build dystrybucji, walidator, deploy, instalacja floty, backupy, evals, narzędzia |
-| [`hq/`](hq) | aplikacja Jarvo (HQ): plugin dashboardu (backend, frontend, demo) |
-| [`infra/`](infra) | zasoby instalacji natywnej: `infra/bin/` (`jarvo-tts`, `jarvo-stt`, `jarvo-ekran`, `jarvo-model`, `jarvo-klucz`, `manimgx`), `infra/node/`, `infra/python/natywne/` (locki venvów z wejściami i opisem odtworzenia), `infra/komputer/` (rdzeń zasad i wejścia Komputera Jarva) |
-| [`knowledge/`](knowledge) | szablon brand kitu kopiowany na serwer |
-| [`branding/`](branding) | skórka Jarvo: terminal, favicon, motyw i tłumaczenie dashboardu, łatka powłoki `/jarvo` (`powloka.json`, `powloka.js`) |
-| [`site/`](site) | landing jarvo.pl (`scripts/deploy-site.sh`) |
-| [`jarvo/bootstrap/install.sh`](jarvo/bootstrap/install.sh), [`jarvo/bootstrap/install.ps1`](jarvo/bootstrap/install.ps1) | instalator natywny jednym poleceniem (Linux, macOS, Windows) |
-| [`jarvo/`](jarvo) | Jarvo natywnie, w budowie ([docs/NATYWNIE.md](docs/NATYWNIE.md)): `sciezki.py` (katalogi i platforma na trzy systemy), `srodowisko.py` (zmienne procesów Jarva z narzędziami i modelami, bez sekretów i zmiennych obcych), `przenosne.py` (przenośne blokady, zapisy atomowe i ochrona dostępu), `manifest.py` (odczyt `vendor/natywne.lock.json`), `pobieracz.py` (pobieranie z sumą sha256, paskiem i wznawianiem, rozpakowanie z dowiązaniami, `usun` i `zmien_nazwe`), `hermes.py` (Hermes z przypięcia: checkout, środowisko menedżerem pm, front z pnpm i bezpieczna konfiguracja), `nadzorca.py` (`jarvo serwis`: brama i panel Hermesa, Komputer Jarva, gdy jest włączony, restart, logi z rotacją, kanał sterowania, trwałe zatrzymanie, co 5 min zatrzymuje na Linuksie scope'y skończonych kart: `sprzatanie_kart.py`), `autostart.py` (zadanie Harmonogramu `Jarvo-<SID>`, LaunchAgent `pl.jarvo.nadzorca`, `jarvo.service` w systemd --user), `zmiany_hosta.py` (dziennik `<stan>/zmiany-hosta.jsonl`, cofany od końca przy odinstalowaniu), `cli.py` (polecenie `jarvo`: instaluj, serwis, up, down, status, panel, chat, logs, autostart, doctor, wiedza, rutyny, update, uninstall, komputer, android, version, help), `instalator.py` (`jarvo instaluj` z paskiem: kroki składane z manifestu, na Windows dziś 42), `aktualizacja.py` (`jarvo update`: nowa wersja z GitHuba obok starej w `<program>/app/<sha12>`, jej instalator, doctor z rozgrzewką, powrót przy błędzie, sprzątanie starych wersji, pomocnik przycisku w panelu), `odinstalowanie.py` (`jarvo uninstall`: stop, autostart off, cofnięcie dziennika zmian hosta, usunięcie katalogów, dane tylko z `--all`, skan śladów), `komputer.py` (Komputer Jarva: ustawienia, przeglądarka z pinu, start przez nadzorcę albo w tle), `android.py` (telefon testowy przez adb i scrcpy), `przy_uzyciu.py` i `manimgx.py` (narzędzia przy pierwszym użyciu), `wiedza_cli.py` (skarbiec i rutyny w `jarvo` i `doctor`), `zgody_cli.py` (doctor: wtyczka zgód w każdym profilu bramy), `start.py` (launcher `python -I -X utf8` dla polecenia i autostartu), `bootstrap/` (instalacja jednym poleceniem: `install.ps1` i `install.sh`, domyślna od etapu E13) |
-| [`rust/`](rust) | Jarvo w Ruście, w budowie ([rust/README.md](rust/README.md)): `jarvo-fundament`, skrzynie logiki (`jarvo-logika-*`, `jarvo-narzedzia`), skrzynie programu `jarvo` (`jarvo-argumenty`, `jarvo-sesje`, `jarvo-instalacja`, `jarvo-build` i pozostałe), `jarvo-py` (moduł natywny `jarvo_rdzen`, którego podmoduły re-eksportują pliki w `jarvo/` wymienione w opisie Rusta), binarka `jarvo` (polecenie CLI porównywane z wersją w Pythonie) i `jarvo-panel` (serwer panelu Axum uruchamiany przez nadzorcę przed dashboardem Hermesa) |
-| [`zgody/`](zgody) | wtyczka zgód `jarvo-zgody` dla instalacji natywnej: tryby pytaj, projekt (domyślny) i pełny jak w Claude Code (hak `pre_tool_call`, polecenie `/tryb`) oraz strażnicy, którzy w każdym trybie, także z człowiekiem i pod YOLO, blokują masowe kasowanie i niszczenie danych, zabicie pracownika karty kanbana (`kill`, `pkill`, `killall`) i decyzję przypisaną właścicielowi bez jego cytatu i czasu; opis w [zgody/README.md](zgody/README.md), budowa i instalacja we flocie w etapie E4 |
-| [`requirements-dev.txt`](requirements-dev.txt) | zależności testów i walidacji (`make dev-deps`) |
-| [`tests/`](tests) | testy pytest (w `tests/live/` testy na żywo instalacji natywnej) |
-| [`rust/jarvo-komputer/`](rust/jarvo-komputer) | Sterownik ekranu i bramka `jarvo-komputer` dla Hermesa, [wtyczki](komputer). Włączasz poleceniem `jarvo komputer on`. [Opis](docs/KOMPUTER.md) |
-| [`wiedza/`](wiedza) | skarbiec wiedzy floty (drugi mózg): `wiedza.py` i `SCHEMA.md`, projekt w [docs/WIEDZA.md](docs/WIEDZA.md) |
-| [`docs/`](docs) | dokumentacja (niżej) |
+| [`fleet.yaml`](fleet.yaml) | agenci, modele i rozmówcy panelu |
+| [`profiles/`](profiles) | każdy agent: zasady (`SOUL.md`), ustawienia, skille |
+| [`shared/`](shared) | wspólne zasady, skille i zakazy bezpieczeństwa |
+| [`rust/`](rust) | programy Jarva |
+| [`hq/`](hq) | aplikacja w przeglądarce |
+| [`wiedza/`](wiedza) | pamięć: format notatek i narzędzia |
+| [`vendor/`](vendor) | przypięte wersje programów, modeli i skilli z sumami |
+| [`evals/`](evals), [`tests/`](tests) | sprawdziany agentów i testy |
+| [`docs/`](docs) | dokumentacja |
 
 ## Dokumentacja
 
 | Dokument | O czym |
 |---|---|
-| [PLAN.md](docs/PLAN.md) | wizja, architektura, roadmapa, decyzje |
-| [BOSS.md](docs/BOSS.md) | jak Jarvo trzyma wszystko w kupie: misje, kolejka decyzji, patrol, eskalacje |
-| [FLEET.md](docs/FLEET.md) | specyfikacja agentów floty v1 |
-| [PROFILE-SPEC.md](docs/PROFILE-SPEC.md) | anatomia agenta: 10 warstw, kontrakt zlecenia, Definition of Ready |
-| [TOOLBOX.md](docs/TOOLBOX.md) | narzędzia open-source per agent |
-| [HQ.md](docs/HQ.md) | aplikacja Jarvo na `/jarvo` (ekran startu z gotowością, rozmowa, pasek rozmów, szuflada ustawień z aktualizacją, strumień), architektura, bezpieczeństwo, pokoje |
-| [EDYTOR-PLAN.md](docs/EDYTOR-PLAN.md) | plan edytora filmów HQ jak CapCut: przejścia, szybkie cięcie, audio (efekty, lektor, nagranie), kolor, naklejki, animacje klipów; stan kroków |
-| [KLIPY.md](docs/KLIPY.md) | projekt clipmakera Wideografa: długie nagranie → edytowalne rolki 9:16 z napisami karaoke |
-| [ADS.md](docs/ADS.md) | projekt agenta reklam płatnych `jarvo-ads` i Skarbca (strażnik budżetu) |
-| [LEADY.md](docs/LEADY.md) | projekt Łowcy leadów: sygnały zakupowe z oficjalnych źródeł → lista firm z „dlaczego teraz” |
-| [WIEDZA.md](docs/WIEDZA.md) | projekt skarbca wiedzy (drugi mózg floty): notatki Markdown z linkami, wtyczka `jarvo-wiedza`, graf w widoku Mózg |
-| [RSI.md](docs/RSI.md) | pętla samodoskonalenia floty: research, zasady, etapy R0–R4 (pomiar evals, lekcje, kuźnia skilli), koszty |
-| [RUNBOOK.md](docs/RUNBOOK.md) | codzienna obsługa instalacji natywnej krok po kroku |
-| [INSTALER.md](docs/INSTALER.md) | instalator jednym poleceniem na Linuksie, macOS i Windowsie: jak działa na każdym systemie, aktualizacje, testy, etapy |
-| [NATYWNIE.md](docs/NATYWNIE.md) | architektura instalacji natywnej (Windows, macOS, Linux), zgody jak w Claude Code, etapy, decyzje |
-| [ROZWOJ-FLOTY.md](docs/ROZWOJ-FLOTY.md) | plan dopracowania agentów (Łowca, Ads, Sherlock, Studio) i audyt zgodności jako skill Weba |
-| [KOMPUTER.md](docs/KOMPUTER.md) | computer use i server use: Komputer Jarva (własna przeglądarka sterowana przez CDP), Jarvo przy ekranie, Ekran w HQ, terminal i serwery; bramka sterownika, zasady bezpieczeństwa |
-| [MOBILE.md](docs/MOBILE.md) | projekt Twórcy aplikacji `jarvo-mobile`: pełny proces od pomysłu do sklepu (darmowy audyt mobilny, prototyp Expo na telefonie, Android w dashboardzie i iOS w chmurze, bramka aplikacji, lista kontrolna sklepów, zrzuty, odrzucenia, aplikacja ze strony, utrzymanie); etapy i stan w §16 |
-| [SOURCES.md](docs/SOURCES.md) | źródła, atrybucje i licencje |
-| [JARVO-CALOSC.md](docs/JARVO-CALOSC.md) | całość od A do Z w jednym pliku (kontekst na start sesji) |
+| [RUNBOOK.md](docs/RUNBOOK.md) | codzienna obsługa krok po kroku |
+| [INSTALER.md](docs/INSTALER.md), [NATYWNIE.md](docs/NATYWNIE.md) | instalacja, aktualizacja i architektura na trzech systemach |
+| [HQ.md](docs/HQ.md) | aplikacja: rozmowy, zadania, ustawienia, bezpieczeństwo |
+| [FLEET.md](docs/FLEET.md), [PROFILE-SPEC.md](docs/PROFILE-SPEC.md) | agenci i jak powstaje nowy |
+| [BOSS.md](docs/BOSS.md) | jak Jarvo prowadzi misje i pilnuje terminów |
+| [WIEDZA.md](docs/WIEDZA.md) | pamięć zespołu |
+| [KOMPUTER.md](docs/KOMPUTER.md), [PULPIT.md](docs/PULPIT.md) | przeglądarka i ekran agentów |
+| [TOOLBOX.md](docs/TOOLBOX.md) | narzędzia agentów |
+| [KLIPY.md](docs/KLIPY.md), [EDYTOR-PLAN.md](docs/EDYTOR-PLAN.md) | klipy z nagrań i edytor filmów |
+| [MOBILE.md](docs/MOBILE.md), [ADS.md](docs/ADS.md), [LEADY.md](docs/LEADY.md) | specjaliści od aplikacji, reklam i leadów |
+| [RSI.md](docs/RSI.md), [ROZWOJ-FLOTY.md](docs/ROZWOJ-FLOTY.md), [PLAN.md](docs/PLAN.md) | rozwój zespołu, plan i decyzje |
+| [JARVO-CALOSC.md](docs/JARVO-CALOSC.md) | całość w jednym pliku |
+| [SOURCES.md](docs/SOURCES.md) | źródła, autorzy i licencje |
 
-## Jak to działa w skrócie
+## Praca nad kodem
 
-```
-Ty (panel Jarvo / `jarvo chat`)
- └─ gateway Hermesa (multipleks profili) ─┬─ rozmowa z Jarvem → jarvo (szef floty)
-                                          └─ @uchwyt albo rozmówca agenta → snajper
-jarvo: intake → MISSION.md → karty kanban (CEL, DoD, GRANICE) → snajperzy pracują w swoich katalogach
-    → samokontrola DoD + kontrola kodu → kanban_complete → raport efektów Jarva
-patrol co 30 min (skrypt bez modelu; budzi Jarva tylko przy anomaliach), brief rano, przegląd tygodnia
+```bash
+make dev-deps    # zależności testów
+make validate    # spójność repo: agenci, skille, sekrety, dokumentacja
+make test        # testy
 ```
 
-Zasady: nie forkujemy Hermesa, repo jest źródłem prawdy (na serwerze nic nie edytujemy ręcznie),
-działania nieodwracalne (publikacja, wdrożenie produkcyjne, płatności, wysyłka) tylko za Twoją zgodą.
+Nie forkujemy Hermesa, a repo jest źródłem prawdy: na zainstalowanym komputerze niczego nie edytuje się ręcznie.
