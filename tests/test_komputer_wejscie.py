@@ -23,8 +23,8 @@ import pytest
 
 from conftest import REPO
 
-sys.path.insert(0, str(REPO / "infra" / "komputer"))
-import wejscie  # noqa: E402
+sys.path.insert(0, str(REPO))
+from porownanie_komputera import wejscie  # noqa: E402
 
 KLUCZ = "sk-proj-ABCDEFGHIJKLMNOPQRSTUVWX1234567890"
 STEROWNIK = textwrap.dedent('''
