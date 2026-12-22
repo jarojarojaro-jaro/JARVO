@@ -1845,7 +1845,7 @@ fn check_komputer(
     }
     if toolsets
         .values()
-        .any(|ts| zawiera_w_ts(Some(*ts), "pulpit"))
+        .any(|ts| zawiera_w_ts(Some(ts), "pulpit"))
     {
         r.err(format!(
             "{}: toolset pulpit w config.yaml: dokłada go build agentom z `pulpit: true` we fleet.yaml (docs/PULPIT.md), nie wpisuj go ręcznie",
@@ -1960,7 +1960,7 @@ fn check_komputer(
         };
         let ma_terminal = toolsets
             .values()
-            .any(|ts| iter_zawiera(*ts, "terminal"));
+            .any(|ts| iter_zawiera(ts, "terminal"));
         if backend != "local" && sync_nie_zero && ma_terminal {
             r.err(format!(
                 "{}: terminal w Komputerze Jarva wymaga terminal.sync_back_max_bytes: 0 (zdalny katalog nie wraca do profilu)",
@@ -2039,7 +2039,7 @@ fn aplik_polecenie(
     } else if let Some(prof) = profil {
         let skrypt = resolve(&zlacz(prof, Path::new(p0)));
         let scripts = resolve(&zlacz(prof, "scripts"));
-        if !skrypt.is_file() || !skrypt.parents().any(|p| p == scripts.as_path()) {
+        if !skrypt.is_file() || !skrypt.as_path().parents().any(|p| p == scripts.as_path()) {
             bledy.push(format!("{gdzie}: nie ma {p0} w profilu"));
         }
     }
@@ -2440,7 +2440,7 @@ fn strona_i_most(
             } else if let Some(prof) = profil {
                 let plik = resolve(&zlacz_wiele(prof, &["app", s.as_str()]));
                 let app_dir = resolve(&zlacz(prof, "app"));
-                if !plik.parents().any(|p| p == app_dir.as_path()) || !plik.is_file() {
+                if !plik.as_path().parents().any(|p| p == app_dir.as_path()) || !plik.is_file() {
                     bledy.push(format!("strona: nie ma app/{s} w profilu"));
                 } else if let Ok(meta) = fs::metadata(&plik) {
                     if meta.len() > APL_STRONA_MAKS {

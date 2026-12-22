@@ -348,7 +348,7 @@ mod linuks {
         }
     }
 
-    fn liczba_json(v: &Value) -> Value {
+    fn liczba_json(v: f64) -> Value {
         serde_json::Number::from_f64(v).map_or(Value::Null, Value::Number)
     }
 
@@ -1134,13 +1134,13 @@ mod linuks {
         fn mapa(&self, kod: c_int) -> Vec<c_ulong> {
             let mut n: c_int = 0;
             let p = unsafe { (self.x11.get_keyboard_mapping)(self.d, kod as u8, 1, &mut n) };
-            if p.is_null() || n.value <= 0 {
+            if p.is_null() || n <= 0 {
                 if !p.is_null() {
                     unsafe { (self.x11.free)(p.cast()) };
                 }
                 return Vec::new();
             }
-            let wynik = unsafe { std::slice::from_raw_parts(p, n.value as usize) }.to_vec();
+            let wynik = unsafe { std::slice::from_raw_parts(p, n as usize) }.to_vec();
             unsafe { (self.x11.free)(p.cast()) };
             wynik
         }
@@ -2020,7 +2020,7 @@ mod linuks {
             let adv = (slot.metrics.hori_advance as f64 / 64.0).round() as i32;
             let left = slot.bitmap_left;
             let top = slot.bitmap_top;
-            if unsafe { (self.ft.render_glyph)(slot_ptr, 0) } != 0 {
+            if unsafe { (self.ft.render_glyph)(slot_ptr.cast(), 0) } != 0 {
                 return Err(brak_pil());
             }
             let slot = unsafe { &*slot_ptr };
@@ -2516,11 +2516,11 @@ mod linuks {
         }
 
         fn w_active(&self, w: *mut c_void) -> bool {
-            unsafe { (self.wnck.window_is_active)(w) } != 0
+            unsafe { (self.wnck.window_is_active)(w) != 0 }
         }
 
         fn w_minimized(&self, w: *mut c_void) -> bool {
-            unsafe { (self.wnck.window_is_minimized)(w) } != 0
+            unsafe { (self.wnck.window_is_minimized)(w) != 0 }
         }
 
         fn czas_x(&self) -> c_uint {
@@ -2740,7 +2740,7 @@ mod linuks {
             }
             let set = self.obiekt(p);
             let contains = |state: c_int| -> bool {
-                unsafe { (self.atspi.state_set_contains)(set.p, state) } != 0
+                unsafe { (self.atspi.state_set_contains)(set.p, state) != 0 }
             };
             Stany {
                 showing: contains(25),

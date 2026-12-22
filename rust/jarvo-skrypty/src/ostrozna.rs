@@ -262,7 +262,6 @@ fn urlsplit(url: &str) -> Result<UrlCzesci, String> {
     if let Some(po) = reszta.strip_prefix("//") {
         let koniec = po.find(['/', '?', '#']).unwrap_or(po.len());
         netloc = po[..koniec].to_owned();
-        reszta = &po[koniec..];
         if (netloc.contains('[') && !netloc.contains(']')) || (netloc.contains(']') && !netloc.contains('[')) {
             return Err("Invalid IPv6 URL".to_owned());
         }
