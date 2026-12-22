@@ -3,9 +3,7 @@
 //! Źródła odpowiadające ochroną antybotową albo odmową traktujemy jak blokadę (kontrakt pkt 16): skrypt zgłasza błąd
 //! i nie próbuje innej drogi. Logika bez Pythona; wiązanie w `rust/jarvo-py/src/profiles_lowca_lib.rs`.
 
-use crate::profiles_ios_ci::{
-    domyslny_kod_odmowy, host_bez_portu, host_z_adresu, komunikat_io, opis_os_jak_python, proxy_bypass,
-};
+use crate::profiles_ios_ci::{domyslny_kod_odmowy, host_z_adresu, komunikat_io, opis_os_jak_python, proxy_bypass};
 use jarvo_fundament::wspolne::{pierwsze_znaki, poprawny_schemat};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;

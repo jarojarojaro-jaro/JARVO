@@ -5,7 +5,7 @@
 //! eksporcie `dist-web` (serwer SPA z `aplikacja.py` i `wrogie.cjs` przez node) oraz polecenie CLI. Czekanie na proces
 //! jest przerywalne sygnałem Pythona przez parametr `przerwanie`.
 
-use crate::profiles_ios_ci::{linie_uzycia, usage};
+use crate::profiles_ios_ci::usage;
 use crate::profiles_lowca_lib::parsuj_json;
 pub use jarvo_fundament::wspolne::Wypis;
 use jarvo_fundament::wspolne::{dopasuj_opcje, element, ogon, pobierz};

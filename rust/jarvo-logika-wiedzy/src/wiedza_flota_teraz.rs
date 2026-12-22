@@ -17,7 +17,7 @@ use rusqlite::{Connection, params};
 use serde_json::Value;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{float_json, parsuj, prawdziwa, repr_float, tekst_pythona, typ_pythona};
+use jarvo_fundament::json::{parsuj, repr_float, typ_pythona};
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sprawdz_przerwanie;
 use jarvo_fundament::sqlite::otworz_ro;

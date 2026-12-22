@@ -7,7 +7,7 @@
 
 pub use jarvo_fundament::wspolne::WynikCli;
 pub(crate) use jarvo_fundament::wspolne::rozwiaz_opcje;
-use jarvo_fundament::wspolne::{blad_argumentow, koncowka, usage, zawin_opt, zawin_pos};
+use jarvo_fundament::wspolne::{blad_argumentow, koncowka, usage};
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};

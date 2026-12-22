@@ -8,7 +8,7 @@
 
 use crate::profiles_seo_check::{liczba_z_cyfr, znak_z_kodu};
 use crate::profiles_strona::regex_ci;
-use jarvo_fundament::wspolne::{usage, zawin_opt, zawin_pos};
+use jarvo_fundament::wspolne::usage;
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::Path;

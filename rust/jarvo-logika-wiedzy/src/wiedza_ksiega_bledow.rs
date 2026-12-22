@@ -10,16 +10,14 @@ pub use jarvo_fundament::wspolne::{
     BladPolicz, BlokadaPolicz, CZYTAJACE, Wpis, WpisCache, ZmianaWpisow, dopasuj, kandydaci, narzedzie_pasuje,
     pierwszy_raz, stempel, wpisy_ze_zmiana,
 };
-use jarvo_fundament::wspolne::{NOWY_BLAD, czas_mtime_ns, int_z_json, napisy_json, plik_tymczasowy, przytnij_tekst};
-use std::collections::{HashSet, VecDeque};
+use jarvo_fundament::wspolne::{NOWY_BLAD, int_z_json, napisy_json, plik_tymczasowy, przytnij_tekst};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
 
 use serde_json::{Map, Value};
 
-use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dumps, parsuj, prawdziwa};
+use jarvo_fundament::blad::Blad;
+use jarvo_fundament::json::{dumps, prawdziwa};
 use jarvo_fundament::system;
 
 /// Najwyżej tyle notatek w dopisku pod wynikiem.

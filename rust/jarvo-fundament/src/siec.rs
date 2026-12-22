@@ -1,7 +1,4 @@
-use crate::wspolne::{
-    UstawieniaProxy, dostawca_ring, host_z_adresu, podziel_host_port, proxy_bypass, proxy_z_listy, proxy_z_otoczenia,
-};
-use std::collections::HashMap;
+use crate::wspolne::{UstawieniaProxy, dostawca_ring, host_z_adresu, proxy_bypass, proxy_z_otoczenia};
 use std::io;
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
 use std::sync::Arc;
@@ -9,7 +6,7 @@ use std::time::Duration;
 
 use url::Url;
 
-use crate::{Blad, Rodzaj, system};
+use crate::{Blad, Rodzaj};
 
 fn proxy_dla_adresu(url: &str, ustawienia: &UstawieniaProxy) -> Option<String> {
     if let Some(host) = host_z_adresu(url)
@@ -211,6 +208,7 @@ impl Klient {
 #[cfg(test)]
 mod testy {
     use super::*;
+    use crate::wspolne::proxy_z_listy;
 
     #[test]
     fn proxy_z_zmiennych_i_no_proxy() {

@@ -7,7 +7,7 @@
 use crate::profiles_seo_check::{
     WynikStart, cdata_dla, czekaj_na_encje, liczba_z_cyfr, nazwa_endtagu, znajdz_koniec_cdata, znajdz_koniec_komentarza,
 };
-use jarvo_fundament::wspolne::{UrlCzesci, unquote, urlsplit};
+use jarvo_fundament::wspolne::{unquote, urlsplit};
 use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::io;

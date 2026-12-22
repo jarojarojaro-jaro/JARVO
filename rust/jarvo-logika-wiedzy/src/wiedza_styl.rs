@@ -11,8 +11,7 @@
 //!   zostaje.
 
 use jarvo_fundament::wspolne::{
-    KARTA, PRZYMIOTNIK, WZOR_FRAZA_O_ZADANIU, WZOR_PLATNOSC, WZOR_ROZMOWA_O_PLATNOSCI, bez_ostatniego, escape_re, jak,
-    karta_grupy, odmiana_karty, zamiana_przymiotnika,
+    KARTA, WZOR_FRAZA_O_ZADANIU, WZOR_PLATNOSC, WZOR_ROZMOWA_O_PLATNOSCI, escape_re, karta_grupy,
 };
 use std::sync::LazyLock;
 

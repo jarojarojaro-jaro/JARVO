@@ -16,7 +16,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona};
+use jarvo_fundament::json::{dumps, tekst_pythona};
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie as linie_pythona;

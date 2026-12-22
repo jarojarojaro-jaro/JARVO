@@ -18,7 +18,7 @@ use serde_json::{Map, Value};
 use tar::Archive;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{parsuj, prawdziwa, tekst_pythona, typ_pythona, wartosc_cyfry};
+use jarvo_fundament::json::{parsuj, prawdziwa, tekst_pythona, typ_pythona};
 use jarvo_fundament::proces;
 use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, z_nazwa, zlacz, zlacz_wiele};

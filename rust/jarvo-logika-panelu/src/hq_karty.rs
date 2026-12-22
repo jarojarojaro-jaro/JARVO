@@ -10,7 +10,6 @@ use rusqlite::{Connection, ErrorCode, Row, ToSql};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 use std::fmt;
-use std::io;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};

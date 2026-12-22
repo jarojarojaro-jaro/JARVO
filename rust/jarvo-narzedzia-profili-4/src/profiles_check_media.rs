@@ -16,7 +16,7 @@ use std::time::Duration;
 use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dumps, float_json, prawdziwa, repr_float, tekst_pythona, typ_pythona, zaokraglij};
+use jarvo_fundament::json::{dumps, float_json, prawdziwa, tekst_pythona, typ_pythona, zaokraglij};
 use jarvo_fundament::proces;
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::system;

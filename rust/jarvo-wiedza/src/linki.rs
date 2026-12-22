@@ -18,14 +18,14 @@ pub use jarvo_fundament::wspolne::{
     Wejscie, blad, katalog_linkow, klucz_linku, korzen, python_narzedzi, schema, skrypt, sprawdz_linki,
 };
 use jarvo_fundament::wspolne::{
-    ZNANE_UWAGA, argumenty, bez_rozszerzenia, linki_z_mapy, linki_z_wyniku, pasuje_md, posortuj, wczytaj_tekst,
-    wylaczona, zbierz_md_rek,
+    ZNANE_UWAGA, argumenty, bez_rozszerzenia, linki_z_wyniku, pasuje_md, posortuj, wczytaj_tekst, wylaczona,
+    zbierz_md_rek,
 };
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -37,7 +37,7 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona};
 use jarvo_fundament::otoczenie::Otoczenie;
 use jarvo_fundament::proces;
-use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, wzgledna, zlacz, zlacz_wiele};
+use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki, wzgledna, zlacz};
 use jarvo_fundament::sciezki::WINDOWS;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;

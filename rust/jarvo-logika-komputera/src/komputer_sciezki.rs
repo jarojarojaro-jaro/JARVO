@@ -21,7 +21,7 @@ use serde_json::{Map, Value};
 use unicode_normalization::UnicodeNormalization;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, typ_pythona, zaokraglij};
+use jarvo_fundament::json::{dumps, parsuj, tekst_pythona, typ_pythona, zaokraglij};
 use jarvo_fundament::przenosne::{Kodowanie, czytaj_tekst, zapisz_platformowo};
 use jarvo_fundament::sciezka::{nazwa_path, tekst_sciezki};
 use jarvo_fundament::system;

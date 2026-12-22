@@ -70,6 +70,7 @@ pub fn bez_prefixu_nt(p: PathBuf) -> PathBuf {
     p
 }
 
+#[derive(Debug)]
 pub struct KatalogTymczasowy(pub PathBuf);
 
 impl Drop for KatalogTymczasowy {
@@ -1353,6 +1354,7 @@ pub const RUTYNY: [(&str, &str, &str); 2] = [
     ("jarvo-weekly-review", "T", "Przegląd tygodnia"),
 ];
 
+#[derive(Debug)]
 pub enum Dopasowanie {
     Brak,
     Jedno(&'static str),
@@ -2006,6 +2008,7 @@ pub fn typ_os(e: &std::io::Error) -> &'static str {
     }
 }
 
+#[derive(Debug)]
 pub struct Tensor {
     pub dims: Vec<i64>,
     pub dane: *const f32,
@@ -2250,7 +2253,7 @@ pub fn trojka_z_map(g: &Map<String, Value>, klucz: &str, domyslna: [f64; 3]) -> 
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub enum Lepiej {
     MaleRuchy,
     Balans,

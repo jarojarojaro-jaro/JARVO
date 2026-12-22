@@ -6,19 +6,16 @@
 //! (`crate::profiles__sciezki`, `crate::profiles_liczby`).
 
 pub use crate::profiles_kopalnia::Parametr;
-use crate::profiles_kopalnia::{
-    CZAS_NA_BAZE, blad_sqlite, czy_zajete, otworz_ro_z_przerwaniem, tekst_sqlita, wartosc_sqlita, wykonaj_z_przerwaniem,
-};
+use crate::profiles_kopalnia::{otworz_ro_z_przerwaniem, tekst_sqlita, wartosc_sqlita, wykonaj_z_przerwaniem};
 use std::cell::RefCell;
 use std::fmt;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use regex::{Regex, RegexBuilder};
-use rusqlite::types::{Assign, ValueRef};
-use rusqlite::{Connection, ErrorCode, ToSql, params_from_iter};
+use rusqlite::{Connection, params_from_iter};
 use serde_json::{Map, Number, Value};
 
 use crate::profiles__sciezki;
@@ -28,10 +25,9 @@ use jarvo_fundament::json::dumps;
 use jarvo_fundament::otoczenie::Otoczenie;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::{rodzic_pathlib, zlacz_wiele};
-use jarvo_fundament::sqlite;
+use jarvo_fundament::sprawdz_przerwanie;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
-use jarvo_fundament::{KROK_PRZERWANIA, sen_z_przerwaniem, sprawdz_przerwanie};
 
 pub const AKAPIT_MAX: usize = 6;
 pub const LANCUCH_MAX: usize = 2;

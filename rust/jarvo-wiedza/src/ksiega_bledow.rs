@@ -11,17 +11,17 @@ pub use jarvo_fundament::wspolne::{
     BladPolicz, BlokadaPolicz, CZYTAJACE, Wpis, WpisCache, ZmianaWpisow, dopasuj, kandydaci, narzedzie_pasuje,
     pierwszy_raz, stempel, wpisy_ze_zmiana,
 };
-use jarvo_fundament::wspolne::{NOWY_BLAD, czas_mtime_ns, int_z_json, napisy_json, plik_tymczasowy, przytnij_tekst};
+use jarvo_fundament::wspolne::{NOWY_BLAD, int_z_json, napisy_json, plik_tymczasowy, przytnij_tekst};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
-use std::time::{Instant, UNIX_EPOCH};
+use std::time::Instant;
 
 use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona};
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::system;
 use jarvo_skarbiec::lint::{Wzorzec, norm_komunikatu, wzorzec_z_napisu};

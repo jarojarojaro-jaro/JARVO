@@ -5,7 +5,7 @@
 use jarvo_fundament::wspolne::{bez_prefixu_nt, env_do_os};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;

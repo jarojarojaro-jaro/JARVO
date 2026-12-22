@@ -4,7 +4,7 @@
 //! `zapisz`, `podsumowanie`) przychodzą przez trait `Zaleznosci`: wiązanie PyO3 woła prawdziwy moduł `mobile_lib`
 //! leniwie, bez kopiowania jego logiki. Wiązanie z Pythonem: `rust/jarvo-py/src/profiles_ze_strony.rs`.
 
-use jarvo_fundament::wspolne::{UrlCzesci, unquote, urlsplit};
+use jarvo_fundament::wspolne::{unquote, urlsplit};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::sync::LazyLock;

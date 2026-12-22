@@ -7,7 +7,6 @@
 pub use crate::profiles_eksport::nazwa_programu;
 use jarvo_fundament::wspolne::poczatek_niedomknietego_napisu;
 use std::cmp::Ordering;
-use std::ffi::OsStr;
 use std::io::{self, Read};
 use std::path::Path;
 

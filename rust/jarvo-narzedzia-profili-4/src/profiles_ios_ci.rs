@@ -6,14 +6,13 @@
 //! w argumentach polecenia. Czekanie i procesy są przerywalne sygnałem Pythona przez parametr `przerwanie`.
 
 pub(crate) use jarvo_fundament::wspolne::host_z_adresu;
-use jarvo_fundament::wspolne::{UstawieniaProxy, czas_unix, proxy_z_listy, proxy_z_otoczenia};
-use std::collections::HashMap;
+use jarvo_fundament::wspolne::{UstawieniaProxy, czas_unix, proxy_z_otoczenia};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use serde_json::{Map, Value};
 

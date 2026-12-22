@@ -6,7 +6,7 @@
 
 pub(crate) use jarvo_fundament::wspolne::ISO_8859_2;
 pub use jarvo_fundament::wspolne::WynikMain;
-use jarvo_fundament::wspolne::{dlugosc, dostawca_ring, podziel_host_port, proxy_bypass, wyglada_na_liczbe_ujemna};
+use jarvo_fundament::wspolne::{dlugosc, dostawca_ring, proxy_bypass, wyglada_na_liczbe_ujemna};
 use std::fmt;
 use std::fs;
 use std::io::{self, Read};
