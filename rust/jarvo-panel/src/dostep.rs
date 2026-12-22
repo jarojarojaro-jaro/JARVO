@@ -1545,11 +1545,14 @@ impl Petla {
         let app = Router::new().fallback(obsluz).with_state(stan);
         let (stop, stop_rx) = oneshot::channel::<()>();
         let handle = tokio::spawn(async move {
-            let _ = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
-                .with_graceful_shutdown(async move {
-                    let _ = stop_rx.await;
-                })
-                .await;
+            let _ = axum::serve(
+                crate::bez_zwloki(listener),
+                app.into_make_service_with_connect_info::<SocketAddr>(),
+            )
+            .with_graceful_shutdown(async move {
+                let _ = stop_rx.await;
+            })
+            .await;
         });
         Ok(Nasluch {
             handle: Some(handle),

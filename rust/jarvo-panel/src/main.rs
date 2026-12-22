@@ -117,6 +117,14 @@ async fn main() {
     }
 }
 
+/// Połączenia z `TCP_NODELAY`: bez tego odpowiedź w dwóch zapisach (nagłówki, potem treść z dashboardu Hermesa)
+/// czeka 40 ms na opóźnione potwierdzenie przeglądarki.
+pub(crate) fn bez_zwloki(nasluch: TcpListener) -> axum::serve::TapIo<TcpListener, fn(&mut tokio::net::TcpStream)> {
+    axum::serve::ListenerExt::tap_io(nasluch, |s| {
+        let _ = s.set_nodelay(true);
+    })
+}
+
 async fn uruchom() -> Result<(), String> {
     let wejscie_panelu = przejmij_wejscie().map_err(|e| format!("stdin: {e}"))?;
     let klucz = klucz_z_otoczenia()?;
@@ -147,7 +155,7 @@ async fn uruchom() -> Result<(), String> {
     }
     #[cfg(all(debug_assertions, feature = "zegar-porownania"))]
     let aplikacja = zegar::http(aplikacja);
-    axum::serve(nasluch, aplikacja)
+    axum::serve(bez_zwloki(nasluch), aplikacja)
         .with_graceful_shutdown(async move {
             if bez_stdin {
                 std::future::pending::<()>().await;

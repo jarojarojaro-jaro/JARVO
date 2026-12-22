@@ -539,6 +539,7 @@ async fn wyslij_do_hermesa(
 ) -> Result<(axum::http::Response<Incoming>, http1::SendRequest<Body>), Response> {
     let adres = std::net::SocketAddr::from(([127, 0, 0, 1], stan.hermes_port));
     let strumien = TcpStream::connect(adres).await.map_err(|_| blad_hermesa())?;
+    let _ = strumien.set_nodelay(true);
     let (mut sender, conn) = http1::handshake::<_, Body>(TokioIo::new(strumien))
         .await
         .map_err(|_| blad_hermesa())?;

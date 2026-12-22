@@ -524,12 +524,12 @@ fn serwuj_podglad(listener: TcpListener, stan: StanPodgladu, stop: Option<tokio:
         match stop {
             Some(stop_rx) => {
                 tokio::select! {
-                    _ = axum::serve(listener, app) => {}
+                    _ = axum::serve(crate::bez_zwloki(listener), app) => {}
                     _ = async move { let _ = stop_rx.await; } => {}
                 }
             }
             None => {
-                let _ = axum::serve(listener, app).await;
+                let _ = axum::serve(crate::bez_zwloki(listener), app).await;
             }
         }
     });
