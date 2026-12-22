@@ -3698,7 +3698,7 @@ fn zrestartuj_brame(u: &Uklad) -> String {
     let gniazdo = u.stan.join("nadzorca.sock");
     let ma_nadzorce = klucz.is_file() && (gniazdo.exists() || jarvo_fundament::sciezki::WINDOWS);
     if ma_nadzorce {
-        let mut cmd = Command::new("jarvo");
+        let mut cmd = crate::jarvo_bin::polecenie();
         cmd.args(["serwis", "--restart", "brama"]);
         cmd.stdin(Stdio::null());
         match proces::proba(&mut cmd, Duration::from_secs(30)) {
@@ -4219,7 +4219,7 @@ fn rutyny_po_mozgu(home: &Path, jarvo_dir: &Path) {
     if zapis.get("wlaczone").is_some() {
         return;
     }
-    let mut cmd = Command::new("jarvo");
+    let mut cmd = crate::jarvo_bin::polecenie();
     cmd.args(["rutyny", "on"]);
     cmd.stdin(Stdio::null());
     let _ = proces::proba(&mut cmd, Duration::from_secs(120));
@@ -7227,7 +7227,7 @@ fn zainstaluj_w_tle(stan: Arc<Stan>, domyslny: bool, model_id: String, hf: Strin
     if domyslny {
         args.push("--domyslny".to_owned());
     }
-    let mut cmd = Command::new("jarvo");
+    let mut cmd = crate::jarvo_bin::polecenie();
     cmd.args(args.iter().map(String::as_str));
     cmd.stdin(Stdio::null());
     let wynik_proc = proces::proba(&mut cmd, Duration::from_secs(3600));

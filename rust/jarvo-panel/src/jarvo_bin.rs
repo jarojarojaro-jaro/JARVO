@@ -4,6 +4,7 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use jarvo_fundament::sciezka::zlacz_wiele;
 use jarvo_fundament::system;
@@ -20,6 +21,11 @@ pub(crate) fn program() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let obok = exe.parent()?.join(NAZWA_BINARKI);
     obok.is_file().then_some(obok)
+}
+
+/// Polecenie `jarvo` tej samej wersji. PATH usługi nie musi go mieć, a Windows szuka najpierw obok panelu.
+pub(crate) fn polecenie() -> Command {
+    Command::new(program().unwrap_or_else(|| PathBuf::from(NAZWA_BINARKI)))
 }
 
 /// Czy program `jarvo` tej samej wersji jest dostępny.

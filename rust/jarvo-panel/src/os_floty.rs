@@ -899,7 +899,7 @@ fn granice_dnia(dzien: &str) -> Option<(f64, f64)> {
 // ----------------------------------------------------------------------------------------------- odwołanie
 
 fn odwolaj_procesem(karta: &str) -> Option<Value> {
-    let mut cmd = Command::new("jarvo");
+    let mut cmd = crate::jarvo_bin::polecenie();
     cmd.args(["flota", "stop", "--json", karta, POWOD_PANELU]);
     cmd.stdin(Stdio::null());
     let out = proces::proba(&mut cmd, Duration::from_secs_f64(ODWOLAJ_S)).ok()??;

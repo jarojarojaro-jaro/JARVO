@@ -123,7 +123,8 @@ def os_floty(c, p, home):
     akcja = url + '/k:t_5b554892/odwolaj'
     for scenariusz, status in (('ok', 200), ('zywe', 200), ('blad', 502)):
         (home / 'scenariusz').write_text(scenariusz)
-        assert c.post(akcja).status_code == status
+        odp = c.post(akcja)
+        assert odp.status_code == status, (scenariusz, odp.status_code, odp.text)
     (home / 'scenariusz').write_text('ok')
     assert c.post(akcja, headers={'sec-fetch-site': 'cross-site'}).status_code == 403
     r = c.build_request('POST', akcja)
