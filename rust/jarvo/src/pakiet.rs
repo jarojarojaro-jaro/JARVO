@@ -1,19 +1,10 @@
 //! Dystrybucja jednoplikowa `jarvo`: rozpakowanie osadzonego pakietu przy `instaluj` i `up`.
 //!
-//! Kontrakt:
-//! - Binarka zbudowana bez `JARVO_PAKIET`/`JARVO_PAKIET_SHA` (`cfg(not(jarvo_pakiet))`) oraz binarka, obok
-//!   której leży kod Jarva (`vendor/natywne.lock.json` albo `jarvo/start.py`), działa jak dotąd.
-//! - Przy `instaluj` i `up` bez kodu obok: przed zmianami sprawdzamy `instalator::korzen_nieosobny`, odmawiamy
-//!   dowiązań na ścieżce celu (`root`, `program`, `program/app`, `stan`, `<program>/app/<sha12>`), tworzymy
-//!   katalogi z uprawnieniami właściciela (`przenosne::chron`) i bierzemy zamek `<stan>/pakiet.lock`.
-//! - Pod zamkiem: jeśli `<program>/app/<sha12>` już istnieje i jest kompletem z tym samym SHA, używamy go
-//!   (ponowienie po przerwaniu); cudzy albo niepełny cel to błąd, nigdy nie kasujemy ani nie nadpisujemy.
-//! - Nowy prywatny katalog tymczasowy w `<program>/app` dostaje rozpakowany przez `pobieracz::rozpakuj`
-//!   tar.gz bez prefiksu; do `bin/jarvo(.exe)` idzie kopia bieżącej binarki (0755), do `.jarvo-wersja` pełny
-//!   SHA z nową linią, a katalog jest przenoszony atomowo (z ponowieniem na Windows) na `<program>/app/<sha12>`.
-//! - Zamek zwalniamy przed uruchomieniem `<program>/app/<sha12>/bin/jarvo(.exe)` z `instaluj`, `--korzen
-//!   <root>` i tymi samymi opcjami co wywołanie (`up` woła domyślne opcje), żeby polecenie i usługi używały
-//!   docelowej ścieżki. Bez Pythona, bez zakleszczenia.
+//! Bez pakietu albo z kodem Jarva obok binarki (`jarvo/start.py`, `vendor/natywne.lock.json`) zwracamy `None`
+//! i działa zwykły instalator. Inaczej pod `<program>/app/<sha12>` trafia rozpakowane archiwum z kopią bieżącej
+//! binarki i `.jarvo-wersja` (pełny SHA), a zamek `<stan>/pakiet.lock` zwalniamy przed startem skopiowanej
+//! binarki z `instaluj --korzen <root>`. Istniejący cel używamy tylko, gdy ma ten sam SHA i binarkę o tym samym
+//! SHA-256; dowiązań na ścieżce celu ani w celu nie akceptujemy.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -21,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
+use jarvo_rdzen::fundament::skrot::plik_hex;
 use jarvo_rdzen::sciezki::{self, Uklad};
 use jarvo_rdzen::{Blad, Rodzaj, instalator, manifest, pobieracz, przenosne, system};
 
@@ -46,10 +38,6 @@ fn ma_kod(app: &Path) -> bool {
     app.join("jarvo").join("start.py").is_file() || manifest::sciezka_locka(app).is_file()
 }
 
-fn poprawny_sha(sha: &str) -> bool {
-    sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
 /// Obsługa `instaluj`/`up` z dystrybucji jednoplikowej. `None`: normalna instalacja z kodu obok binarki.
 /// `Some(kod)`: pakiet rozpakowany i uruchomiona skopiowana binarka (albo wypisany błąd).
 pub(crate) fn sprobuj(
@@ -63,11 +51,6 @@ pub(crate) fn sprobuj(
     let (archiwum, sha) = osadzone()?;
     if ma_kod(app) {
         return None;
-    }
-    let sha = sha.to_ascii_lowercase();
-    if !poprawny_sha(&sha) {
-        eprintln!("BŁĄD: osadzony JARVO_PAKIET_SHA nie jest 40 znakami hex commita");
-        return Some(1);
     }
     let u = match instalator::bezwzgledny(u) {
         Ok(u) => u,
@@ -92,7 +75,7 @@ pub(crate) fn sprobuj(
             return Some(1);
         }
     }
-    let binarka = match przygotuj(&u, archiwum, &sha) {
+    let binarka = match przygotuj(&u, archiwum, sha) {
         Ok(binarka) => binarka,
         Err(blad) => {
             eprintln!("BŁĄD: {blad}");
@@ -108,17 +91,26 @@ pub(crate) fn sprobuj(
     }
 }
 
+fn blad_dowiazania(p: &Path) -> Blad {
+    Blad::komunikat(
+        Rodzaj::ZlaWartosc,
+        format!(
+            "{} jest dowiązaniem: odmawiam rozpakowania tam pakietu Jarva",
+            tekst_sciezki(p)
+        ),
+    )
+}
+
+fn sprawdz_dowiazanie(p: &Path) -> Result<(), Blad> {
+    if przenosne::jest_dowiazaniem(p) {
+        return Err(blad_dowiazania(p));
+    }
+    Ok(())
+}
+
 fn sprawdz_dowiazania(sciezki: &[&Path]) -> Result<(), Blad> {
     for p in sciezki {
-        if przenosne::jest_dowiazaniem(p) {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                format!(
-                    "{} jest dowiązaniem: odmawiam rozpakowania tam pakietu Jarva",
-                    tekst_sciezki(p)
-                ),
-            ));
-        }
+        sprawdz_dowiazanie(p)?;
     }
     Ok(())
 }
@@ -127,7 +119,7 @@ fn zwykly_plik(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_file())
 }
 
-fn sprawdz_cel(target: &Path, sha: &str, bin_name: &str) -> Result<Option<PathBuf>, Blad> {
+fn sprawdz_cel(target: &Path, sha: &str, bin_name: &str, zrodlo: &Path) -> Result<Option<PathBuf>, Blad> {
     let meta = match fs::symlink_metadata(target) {
         Ok(meta) => meta,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -142,7 +134,10 @@ fn sprawdz_cel(target: &Path, sha: &str, bin_name: &str) -> Result<Option<PathBu
             ),
         ));
     }
-    let manifest_plik = target.join("vendor").join("natywne.lock.json");
+    let vendor = target.join("vendor");
+    let bin_dir = target.join("bin");
+    sprawdz_dowiazania(&[vendor.as_path(), bin_dir.as_path()])?;
+    let manifest_plik = vendor.join("natywne.lock.json");
     if !zwykly_plik(&manifest_plik) {
         return Err(Blad::komunikat(
             Rodzaj::ZlaWartosc,
@@ -154,20 +149,21 @@ fn sprawdz_cel(target: &Path, sha: &str, bin_name: &str) -> Result<Option<PathBu
         ));
     }
     let wersja_plik = target.join(".jarvo-wersja");
-    let wersja = przenosne::czytaj_tekst(&wersja_plik, przenosne::Kodowanie::Utf8, 10)
-        .ok()
-        .and_then(|tekst| system::py_split(&tekst).next().map(str::to_owned));
-    if wersja.as_deref() != Some(sha) {
+    sprawdz_dowiazanie(&wersja_plik)?;
+    let wersja_tekst = przenosne::czytaj_tekst(&wersja_plik, przenosne::Kodowanie::Utf8, 10).ok();
+    let wersja = wersja_tekst.as_deref().and_then(|tekst| system::py_split(tekst).next());
+    if wersja != Some(sha) {
         return Err(Blad::komunikat(
             Rodzaj::ZlaWartosc,
             format!(
                 "{} już istnieje z inną wersją ({}): nie nadpisuję ani nie kasuję",
                 tekst_sciezki(target),
-                wersja.as_deref().unwrap_or("brak .jarvo-wersja")
+                wersja.unwrap_or("brak .jarvo-wersja")
             ),
         ));
     }
-    let bin = target.join("bin").join(bin_name);
+    let bin = bin_dir.join(bin_name);
+    sprawdz_dowiazanie(&bin)?;
     if !zwykly_plik(&bin) {
         return Err(Blad::komunikat(
             Rodzaj::ZlaWartosc,
@@ -192,19 +188,22 @@ fn sprawdz_cel(target: &Path, sha: &str, bin_name: &str) -> Result<Option<PathBu
             ));
         }
     }
+    let skrot_celu = plik_hex(&bin, &mut || Ok(()))?;
+    let skrot_zrodla = plik_hex(zrodlo, &mut || Ok(()))?;
+    if skrot_celu != skrot_zrodla {
+        return Err(Blad::komunikat(
+            Rodzaj::ZlaWartosc,
+            format!(
+                "{} nie jest kopią bieżącej binarki Jarva: odmawiam uruchomienia podmienionej binarki",
+                tekst_sciezki(&bin)
+            ),
+        ));
+    }
     Ok(Some(bin))
 }
 
 fn przygotuj_lock(lock: &Path) -> Result<(), Blad> {
-    if przenosne::jest_dowiazaniem(lock) {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            format!(
-                "{} jest dowiązaniem: odmawiam rozpakowania tam pakietu Jarva",
-                tekst_sciezki(lock)
-            ),
-        ));
-    }
+    sprawdz_dowiazanie(lock)?;
     let mut opcje = OpenOptions::new();
     opcje.write(true).create_new(true);
     #[cfg(unix)]
@@ -214,7 +213,7 @@ fn przygotuj_lock(lock: &Path) -> Result<(), Blad> {
     }
     match opcje.open(lock) {
         Ok(_) => przenosne::chron(lock, Some(false)),
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => sprawdz_dowiazanie(lock),
         Err(e) => Err(Blad::systemu(e, lock)),
     }
 }
@@ -296,42 +295,30 @@ fn przygotuj(u: &Uklad, archiwum: &[u8], sha: &str) -> Result<PathBuf, Blad> {
     let sha12 = &sha[..12];
     let target = app_dir.join(sha12);
     let bin_name = if sciezki::WINDOWS { "jarvo.exe" } else { "jarvo" };
+    let lock = u.stan.join("pakiet.lock");
+    let exe = std::env::current_exe().map_err(Blad::bez_sciezki)?;
 
     sprawdz_dowiazania(&[
         u.root.as_path(),
         u.program.as_path(),
         app_dir.as_path(),
         u.stan.as_path(),
+        lock.as_path(),
         target.as_path(),
     ])?;
-    if let Some(binarka) = sprawdz_cel(&target, sha, bin_name)? {
+    if let Some(binarka) = sprawdz_cel(&target, sha, bin_name, &exe)? {
         return Ok(binarka);
     }
 
-    for katalog in [
-        u.root.as_path(),
-        u.program.as_path(),
-        app_dir.as_path(),
-        u.stan.as_path(),
-    ] {
+    for katalog in [u.root.as_path(), u.program.as_path(), app_dir.as_path(), u.stan.as_path()] {
         fs::create_dir_all(katalog).map_err(|e| Blad::systemu(e, katalog))?;
-    }
-    for katalog in [
-        u.root.as_path(),
-        u.program.as_path(),
-        app_dir.as_path(),
-        u.stan.as_path(),
-    ] {
         przenosne::chron(katalog, Some(true))?;
     }
-
-    let lock = u.stan.join("pakiet.lock");
     przygotuj_lock(&lock)?;
     let zamek = przenosne::Zamek::new(&lock, true);
     let _blokada = zamek.zajmij(&mut || Ok::<(), io::Error>(()))?;
 
-    sprawdz_dowiazania(&[u.program.as_path(), app_dir.as_path()])?;
-    if let Some(binarka) = sprawdz_cel(&target, sha, bin_name)? {
+    if let Some(binarka) = sprawdz_cel(&target, sha, bin_name, &exe)? {
         return Ok(binarka);
     }
 
@@ -375,7 +362,6 @@ fn przygotuj(u: &Uklad, archiwum: &[u8], sha: &str) -> Result<PathBuf, Blad> {
     }
     przenosne::chron(&bin_dir, Some(true))?;
 
-    let exe = std::env::current_exe().map_err(Blad::bez_sciezki)?;
     let cel_bin = bin_dir.join(bin_name);
     if fs::symlink_metadata(&cel_bin).is_ok() {
         return Err(Blad::komunikat(
@@ -396,20 +382,21 @@ fn przygotuj(u: &Uklad, archiwum: &[u8], sha: &str) -> Result<PathBuf, Blad> {
     przenosne::zapisz_atomowo(&plik_wersji, tresc_wersji.as_bytes(), Some(0o600), 20)?;
     przenosne::chron(&plik_wersji, Some(false))?;
 
-    if let Some(binarka) = sprawdz_cel(&target, sha, bin_name)? {
-        return Ok(binarka);
+    if fs::symlink_metadata(&target).is_ok() {
+        return Err(Blad::komunikat(
+            Rodzaj::ZlaWartosc,
+            format!(
+                "{} pojawił się w trakcie instalacji: nie nadpisuję ani nie kasuję",
+                tekst_sciezki(&target)
+            ),
+        ));
     }
     match przenies_z_ponowieniem(&temp_dir, &target) {
         Ok(()) => {
             sprzatanie.katalog = None;
             Ok(target.join("bin").join(bin_name))
         }
-        Err(e) => {
-            if let Some(binarka) = sprawdz_cel(&target, sha, bin_name)? {
-                return Ok(binarka);
-            }
-            Err(Blad::systemu2(e, &temp_dir, &target))
-        }
+        Err(e) => Err(Blad::systemu2(e, &temp_dir, &target)),
     }
 }
 
@@ -470,4 +457,54 @@ fn uruchom(
         }
     }
     Ok(1)
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    struct Katalog(PathBuf);
+
+    impl Katalog {
+        fn nowy() -> Self {
+            static KOLEJNY: AtomicU64 = AtomicU64::new(0);
+            let k = std::env::temp_dir().join(format!(
+                "jarvo-pakiet-{}-{}",
+                std::process::id(),
+                KOLEJNY.fetch_add(1, Ordering::Relaxed)
+            ));
+            let _ = fs::remove_dir_all(&k);
+            fs::create_dir_all(&k).unwrap();
+            Katalog(k)
+        }
+    }
+
+    impl Drop for Katalog {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn odmawia_podmienionej_binarki_w_istniejacym_celu() {
+        let t = Katalog::nowy();
+        let sha = "a".repeat(40);
+        let cel = t.0.join(&sha[..12]);
+        let bin = cel.join("bin").join("jarvo");
+        fs::create_dir_all(cel.join("vendor")).unwrap();
+        fs::create_dir_all(cel.join("bin")).unwrap();
+        fs::write(cel.join("vendor").join("natywne.lock.json"), "{}").unwrap();
+        fs::write(cel.join(".jarvo-wersja"), format!("{sha}\n")).unwrap();
+        fs::write(&bin, b"obca binarka").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&bin, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let zrodlo = t.0.join("biezaca-binarka");
+        fs::write(&zrodlo, b"biezaca binarka").unwrap();
+        let blad = sprawdz_cel(&cel, &sha, "jarvo", &zrodlo).unwrap_err();
+        assert!(blad.to_string().contains("podmienion"), "{blad}");
+    }
 }
