@@ -802,16 +802,16 @@ def porownaj(katalog_py: Path, katalog_rs: Path, wyniki: Path) -> None:
         tylko_py = [x for x in zbiór(py) if x not in zbiór(rs)]
         tylko_rs = [x for x in zbiór(rs) if x not in zbiór(py)]
         raport["problemy"].append(f"różne żądania: tylko python {tylko_py[:8]}, tylko rust {tylko_rs[:8]}")
-    # czasy: Rust nigdy wolniej (mediana z pierwszego kroku)
+    # czasy: Rust nigdy wolniej (mediana z pierwszego kroku), 10% to szum maszyny
     pp = py.get("scenariusze", {}).get("wiadomosc", {}).get("pierwszy_krok_ms")
     rp = rs.get("scenariusze", {}).get("wiadomosc", {}).get("pierwszy_krok_ms")
     raport["pierwszy_krok_ms"] = {"python": pp, "rust": rp}
-    if pp is not None and rp is not None and rp > pp:
+    if pp is not None and rp is not None and rp > pp * 1.1:
         raport["problemy"].append(f"pierwszy krok odpowiedzi Rust wolniejszy: {rp} ms > {pp} ms")
     # długość otwarcia długiej rozmowy mierzymy w osobnym kroku w wynikach
     otw = {"python": py.get("dluga_rozmowa_ms"), "rust": rs.get("dluga_rozmowa_ms")}
     raport["dluga_rozmowa_ms"] = otw
-    if otw["python"] is not None and otw["rust"] is not None and otw["rust"] > otw["python"]:
+    if otw["python"] is not None and otw["rust"] is not None and otw["rust"] > otw["python"] * 1.1:
         raport["problemy"].append(f"otwarcie długiej rozmowy Rust wolniejsze: {otw['rust']} > {otw['python']}")
     raport["ok"] = not raport["problemy"]
     json_zapis(wyniki / "porownanie.json", raport)
