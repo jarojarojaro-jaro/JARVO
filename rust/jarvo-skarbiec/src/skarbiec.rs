@@ -1265,7 +1265,7 @@ impl Skarbiec {
         }
     }
 
-    fn przekierowanie(&self, rel: &str) -> Result<Option<String>, Blad> {
+    pub fn przekierowanie(&self, rel: &str) -> Result<Option<String>, Blad> {
         let bez_md = rel.trim().trim_matches('/');
         let bez_md = bez_md.strip_suffix(".md").unwrap_or(bez_md);
         if bez_md.is_empty() || bez_md.starts_with("archiwum/") {
