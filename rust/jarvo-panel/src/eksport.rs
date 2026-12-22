@@ -11,6 +11,7 @@ mod kolor;
 mod mowa;
 mod nle;
 mod proces;
+mod ujecie;
 mod util;
 
 use std::collections::HashMap;
@@ -58,6 +59,7 @@ const DETAIL_ZADANIE: &str = "Nie ma takiego eksportu";
 struct Stan {
     home: PathBuf,
     jarvo_dir: PathBuf,
+    plugin_dir: PathBuf,
 }
 
 #[derive(Clone)]
@@ -81,7 +83,14 @@ static ZADANIA_CACHE: LazyLock<Mutex<HashMap<String, ((i64, i64), Option<Zadanie
 pub(crate) fn router(home: PathBuf) -> axum::Router {
     let env_dir = std::env::var("JARVO_DATA_DIR").ok();
     let jarvo_dir = hq_hq_core::jarvo_dir(&home, env_dir.as_deref());
-    let stan = Arc::new(Stan { home, jarvo_dir });
+    let plugin_dir = proces::katalog_wtyczki(&home);
+    kolor::ustaw_katalog_wtyczki(plugin_dir.clone());
+    kolor::kolor_looki_wideografa(&home, &plugin_dir);
+    let stan = Arc::new(Stan {
+        home,
+        jarvo_dir,
+        plugin_dir,
+    });
     Router::new()
         .route("/edit/speech", get(edit_speech_get).post(edit_speech_post))
         .route("/edit/proxy", post(edit_proxy))
@@ -283,49 +292,7 @@ fn do_zapisu(stan: &Stan, p: &Path) -> Result<(), Response> {
     Ok(())
 }
 
-fn wideo_skrypt(stan: &Stan, nazwa: &str) -> Option<PathBuf> {
-    let mut kandydaci: Vec<PathBuf> = vec![
-        stan.home
-            .join("profiles")
-            .join("jarvo-wideo")
-            .join("scripts")
-            .join(nazwa),
-    ];
-    if let Some(repo) = std::env::var_os("JARVO_REPO")
-        && !repo.is_empty()
-    {
-        kandydaci.push(
-            PathBuf::from(repo)
-                .join("profiles")
-                .join("jarvo-wideo")
-                .join("scripts")
-                .join(nazwa),
-        );
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        kandydaci.push(cwd.join("profiles").join("jarvo-wideo").join("scripts").join(nazwa));
-    }
-    kandydaci.into_iter().find(|p| p.is_file())
-}
 
-fn program_pythona() -> String {
-    if let Some(v) = std::env::var_os("JARVO_TOOLS_PYTHON")
-        && !v.is_empty()
-    {
-        return v.to_string_lossy().into_owned();
-    }
-    if let Some(v) = std::env::var_os("JARVO_HERMES_PYTHON")
-        && !v.is_empty()
-    {
-        return v.to_string_lossy().into_owned();
-    }
-    for nazwa in ["python3", "python"] {
-        if let Some(p) = jarvo_rdzen::system::ktory(std::ffi::OsStr::new(nazwa), None) {
-            return p.to_string_lossy().into_owned();
-        }
-    }
-    "python3".to_owned()
-}
 
 // ------------------------------------------------------------------ zadania (jobs)
 
@@ -1218,9 +1185,11 @@ async fn edit_ujecie(State(stan): State<Arc<Stan>>, request: Request) -> Respons
     let Some(strona) = crate::pliki::bezpieczny_plik(&stan.home, &str_py(Some(plik_val))) else {
         return odpowiedz_detail(404, "Strona animacji poza katalogami floty albo nie istnieje");
     };
-    let Some(skrypt) = wideo_skrypt(&stan, "projekt.py") else {
+    if proces::wideo_skrypt(&stan.home, &stan.plugin_dir, "html_wideo.py").is_none()
+        && proces::wideo_skrypt(&stan.home, &stan.plugin_dir, "projekt.py").is_none()
+    {
         return odpowiedz_detail(503, "Brak projekt.py (profil Wideografa nie jest zainstalowany)");
-    };
+    }
     if joby_w_toku("ujecie") {
         return odpowiedz_detail(409, "Trwa render innego ujęcia: poczekaj, aż się skończy");
     }
@@ -1288,19 +1257,14 @@ async fn edit_ujecie(State(stan): State<Arc<Stan>>, request: Request) -> Respons
     m.insert("klatek".to_owned(), Value::from(klatek));
     let job = dodaj_job(m);
     let widok = job_view(&job);
-    let py = program_pythona();
-    let cmd = vec![
-        py,
-        tekst_sciezki(&skrypt),
-        "popraw-ujecie".to_owned(),
-        tekst_sciezki(&film),
-        str_py(Some(&c_id)),
-        "--bez-renderu".to_owned(),
-        "--postep".to_owned(),
-    ];
     let job2 = job.clone();
+    let clip_id = str_py(Some(&c_id));
+    let film2 = film.clone();
+    let strona2 = strona.clone();
+    let home = stan.home.clone();
+    let plugin_dir = stan.plugin_dir.clone();
     tokio::spawn(async move {
-        run_ujecie(job2, cmd, parametry, stare).await;
+        run_ujecie(job2, film2, clip_id, strona2, home, plugin_dir, parametry, stare).await;
     });
     crate::odpowiedz_json(200, &widok)
 }
@@ -1420,7 +1384,6 @@ async fn run_export(job: Job, mut cmd: Vec<String>, total: f64, tmpdir: PathBuf,
     }
     let job_start = job.clone();
     let start: Box<dyn Fn(Arc<Proces>) + Send + 'static> = Box::new(move |proc| {
-        proces::przypnij_drzewo(&proc);
         *job_start.proc.lock().unwrap_or_else(|e| e.into_inner()) = Some(proc);
     });
     let job_postep = job.clone();
@@ -1441,9 +1404,12 @@ async fn run_export(job: Job, mut cmd: Vec<String>, total: f64, tmpdir: PathBuf,
     let wynik: Result<(), String> = async {
         zapisz_eksport(&tmpdir, &part, None).map_err(|b| b.komunikat())?;
         let cmd2 = cmd.clone();
-        let res = spawn_blocking(move || proces::uruchom(&cmd2, None, Some(postep), Some(start)))
-            .await
-            .map_err(|e| e.to_string())??;
+        let res = spawn_blocking(move || {
+            proces::uruchom(&cmd2, None, Some(postep), Some(start))
+        })
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())?;
         let (code, _out, err_bytes) = res;
         let err_dec = String::from_utf8_lossy(&err_bytes).into_owned();
         let err = py_strip(&err_dec).to_owned();
@@ -1485,62 +1451,100 @@ async fn run_export(job: Job, mut cmd: Vec<String>, total: f64, tmpdir: PathBuf,
     usun_katalog(&tmpdir);
 }
 
-async fn run_ujecie(job: Job, cmd: Vec<String>, parametry: Option<PathBuf>, stare: Option<String>) {
-    let job_start = job.clone();
-    let start: Box<dyn Fn(Arc<Proces>) + Send + 'static> = Box::new(move |proc| {
-        proces::przypnij_drzewo(&proc);
-        *job_start.proc.lock().unwrap_or_else(|e| e.into_inner()) = Some(proc);
-    });
-    let job_postep = job.clone();
-    let postep: Box<dyn Fn(Vec<u8>) + Send + 'static> = Box::new(move |line: Vec<u8>| {
-        let trim: Vec<u8> = line.iter().copied().skip_while(|b| b.is_ascii_whitespace()).collect();
-        let koniec = trim
-            .iter()
-            .rposition(|b| !b.is_ascii_whitespace())
-            .map(|i| i + 1)
-            .unwrap_or(0);
-        if trim[..koniec] == b"klatka"[..] {
-            let klatki = job_get(&job_postep, "klatki").and_then(|v| v.as_i64()).unwrap_or(0) + 1;
-            job_ustaw(&job_postep, "klatki", Value::from(klatki));
-            let klatek = job_get(&job_postep, "klatek")
-                .and_then(|v| v.as_i64())
-                .unwrap_or(1)
-                .max(1);
-            job_ustaw(
-                &job_postep,
-                "progress",
-                fnum((0.95f64).min(klatki as f64 / klatek as f64)),
-            );
-        }
-    });
+fn bialy_znak(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn run_ujecie(
+    job: Job,
+    film: PathBuf,
+    clip_id: String,
+    strona: PathBuf,
+    home: PathBuf,
+    plugin_dir: PathBuf,
+    parametry: Option<PathBuf>,
+    stare: Option<String>,
+) {
     let wynik: Result<(), String> = async {
-        let res = spawn_blocking(move || proces::uruchom(&cmd, None, Some(postep), Some(start)))
-            .await
-            .map_err(|e| e.to_string())??;
-        let (code, _out, err_bytes) = res;
+        let film_c = film.clone();
+        let clip_c = clip_id.clone();
+        let strona_c = strona.clone();
+        let home_c = home.clone();
+        let plugin_c = plugin_dir.clone();
+        let przygotowanie = spawn_blocking(move || {
+            ujecie::przygotuj(&film_c, &clip_c, &strona_c, &home_c, &plugin_c)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+        let ujecie::Przygotowanie { cmd, tmp, proj, od } = przygotowanie;
+        let job_start = job.clone();
+        let start: Box<dyn Fn(Arc<Proces>) + Send + 'static> = Box::new(move |proc| {
+            *job_start.proc.lock().unwrap_or_else(|e| e.into_inner()) = Some(proc);
+        });
+        let job_postep = job.clone();
+        let postep: Box<dyn Fn(Vec<u8>) + Send + 'static> = Box::new(move |line: Vec<u8>| {
+            let poczatek = line.iter().position(|b| !bialy_znak(*b));
+            let koniec = line.iter().rposition(|b| !bialy_znak(*b));
+            if let (Some(a), Some(b)) = (poczatek, koniec)
+                && a <= b
+                && line[a..=b] == b"klatka"[..]
+            {
+                let klatki = job_get(&job_postep, "klatki")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0)
+                    + 1;
+                job_ustaw(&job_postep, "klatki", Value::from(klatki));
+                let klatek = job_get(&job_postep, "klatek")
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(1)
+                    .max(1);
+                job_ustaw(
+                    &job_postep,
+                    "progress",
+                    fnum((0.95f64).min(klatki as f64 / klatek as f64)),
+                );
+            }
+        });
+        let res = spawn_blocking(move || {
+            proces::uruchom_z_env(
+                &cmd,
+                None,
+                Some(postep),
+                Some(start),
+                &[("JARVO_HTML_POSTEP".to_owned(), "1".to_owned())],
+            )
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        let (code, _out, _err) = match res {
+            Ok(v) => v,
+            Err(e) => {
+                let _ = fs::remove_file(&tmp);
+                return Err(e.to_string());
+            }
+        };
         if job_get(&job, "state")
             .and_then(|v| v.as_str().map(str::to_owned))
             .as_deref()
             == Some("cancelled")
         {
+            let _ = fs::remove_file(&tmp);
             return Ok(());
         }
         if code != 0 {
-            let err = String::from_utf8_lossy(&err_bytes).into_owned();
-            let linie: Vec<String> = err
-                .lines()
-                .filter(|x| !py_strip(x).is_empty())
-                .map(str::to_owned)
-                .collect();
-            let ostatni = linie
-                .last()
-                .cloned()
-                .unwrap_or_else(|| format!("projekt.py zakończył się kodem {code}"));
-            let msg: String = ostatni.chars().take(400).collect();
-            job_ustaw(&job, "state", Value::String("error".to_owned()));
-            job_ustaw(&job, "error", Value::String(msg));
-            return Ok(());
+            let _ = fs::remove_file(&tmp);
+            return Err("render ujęcia nie wyszedł (html_wideo.py)".to_owned());
         }
+        let film_c = film.clone();
+        let clip_c = clip_id.clone();
+        let strona_c = strona.clone();
+        let tmp_c = tmp.clone();
+        spawn_blocking(move || {
+            ujecie::po_renderze(&film_c, &clip_c, &strona_c, &tmp_c, od, proj)
+        })
+        .await
+        .map_err(|e| e.to_string())??;
         job_ustaw(&job, "state", Value::String("done".to_owned()));
         job_ustaw(&job, "progress", fnum(1.0));
         Ok(())

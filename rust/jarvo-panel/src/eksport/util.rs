@@ -385,6 +385,35 @@ pub fn usun_katalog(p: &Path) {
     }
 }
 
+/// `tempfile.gettempdir()`: `TMPDIR`, `TEMP`, `TMP`, potem domyślne katalogi systemu.
+pub fn tempdir() -> PathBuf {
+    for zmienna in ["TMPDIR", "TEMP", "TMP"] {
+        if let Some(v) = std::env::var_os(zmienna).filter(|v| !v.is_empty()) {
+            let p = jarvo_rdzen::system::pathlib(v.as_os_str());
+            if p.is_dir() {
+                return p;
+            }
+        }
+    }
+    #[cfg(unix)]
+    {
+        for k in ["/tmp", "/var/tmp", "/usr/tmp"] {
+            let p = PathBuf::from(k);
+            if p.is_dir() {
+                return p;
+            }
+        }
+        PathBuf::from("/tmp")
+    }
+    #[cfg(windows)]
+    {
+        if let Ok(p) = std::env::current_dir() {
+            return jarvo_rdzen::system::pathlib(p.as_os_str());
+        }
+        PathBuf::from(".")
+    }
+}
+
 pub fn mapa() -> Map<String, Value> {
     Map::new()
 }

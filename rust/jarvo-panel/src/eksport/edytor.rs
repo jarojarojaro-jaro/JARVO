@@ -2484,20 +2484,14 @@ pub struct Narzedzia {
 }
 
 pub fn stt_bin() -> Option<String> {
-    if let Ok(env) = std::env::var("JARVO_STT_BIN")
-        && !env.is_empty()
-    {
-        return if Path::new(&env).exists() { Some(env) } else { None };
-    }
-    system::ktory(std::ffi::OsStr::new("jarvo-stt"), None).map(|p| p.to_string_lossy().into_owned())
+    super::proces::stt_bin()
 }
 
 pub fn tools() -> Narzedzia {
-    let which = |n: &str| system::ktory(std::ffi::OsStr::new(n), None).map(|p| p.to_string_lossy().into_owned());
     Narzedzia {
-        ffmpeg: which("ffmpeg"),
-        ffprobe: which("ffprobe"),
-        stt: stt_bin(),
+        ffmpeg: super::proces::program("ffmpeg"),
+        ffprobe: super::proces::program("ffprobe"),
+        stt: super::proces::stt_bin(),
     }
 }
 

@@ -4,16 +4,77 @@
 
 #![allow(dead_code)]
 
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 
 use jarvo_rdzen::fundament::json::dumps;
 use jarvo_rdzen::fundament::skrot::sha256_hex;
+use jarvo_rdzen::system;
 use regex::Regex;
 use serde_json::{Map, Value};
 
-use super::util::{f_liczba, fnum, num_val, py_round, py_round_int};
+use super::util::{f_liczba, fnum, num_val, py_round, py_round_int, tekst_sciezki};
+
+static KATALOG_WTYCZKI: OnceLock<PathBuf> = OnceLock::new();
+
+/// Katalog wtyczki z `router(home)` (do czasu mtime `edytor.py` i biblioteki looków); bez routera fallback repo.
+pub fn ustaw_katalog_wtyczki(p: PathBuf) {
+    let _ = KATALOG_WTYCZKI.set(p);
+}
+
+fn katalog_wtyczki() -> PathBuf {
+    if let Some(p) = KATALOG_WTYCZKI.get() {
+        return p.clone();
+    }
+    if let Some(v) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
+        let p = system::pathlib(v.as_os_str()).join("hq").join("plugin");
+        if p.is_dir() {
+            return system::pathlib(p.as_os_str());
+        }
+    }
+    let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("hq")
+        .join("plugin");
+    system::pathlib(p.as_os_str())
+}
+
+/// `_kolor_looki_wideografa` z `plugin_api.py`: dopisz looki obok `kolor.py` profilu do `JARVO_LOOKI`.
+pub fn kolor_looki_wideografa(home: &Path, plugin_dir: &Path) {
+    let Some(skrypt) = super::proces::wideo_skrypt(home, plugin_dir, "kolor.py") else {
+        return;
+    };
+    let Some(rodzic) = skrypt.parent() else {
+        return;
+    };
+    let looki = rodzic.join("looki");
+    if !looki.is_dir() {
+        return;
+    }
+    let sep = if cfg!(windows) { ';' } else { ':' };
+    let obecne = std::env::var("JARVO_LOOKI").unwrap_or_default();
+    let mut lista: Vec<String> = Vec::new();
+    for p in obecne.split(sep) {
+        if !p.is_empty() && !lista.iter().any(|x| x == p) {
+            lista.push(p.to_owned());
+        }
+    }
+    let nowy = tekst_sciezki(&looki);
+    if !lista.contains(&nowy) {
+        lista.push(nowy);
+    }
+    let sep_tekst = if cfg!(windows) { ";" } else { ":" };
+    let wynik = lista.join(sep_tekst);
+    if std::env::var("JARVO_LOOKI").ok().as_deref() != Some(wynik.as_str()) {
+        // SAFETY: wywoływane raz przy tworzeniu routera, przed wątkami roboczymi; w Pythonie ta sama zmiana przy imporcie.
+        unsafe {
+            std::env::set_var("JARVO_LOOKI", wynik.as_str());
+        }
+    }
+}
 
 const KOLOR_LUT_N: usize = 33;
 const KOLOR_WERSJA: i64 = 3;
@@ -435,50 +496,46 @@ fn apple_log(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
 }
 
 fn kolor_looki_katalogi() -> Vec<PathBuf> {
+    let plugin_dir = katalog_wtyczki();
     let mut out: Vec<PathBuf> = Vec::new();
     if let Ok(v) = std::env::var("JARVO_LOOKI") {
-        for p in std::env::split_paths(&v) {
-            if !p.as_os_str().is_empty() {
-                out.push(p);
+        let sep = if cfg!(windows) { ';' } else { ':' };
+        for czesc in v.split(sep) {
+            if !czesc.is_empty() {
+                out.push(system::pathlib(OsStr::new(czesc)));
             }
         }
     }
-    if let Some(home) = std::env::var_os("HERMES_HOME") {
-        let home = PathBuf::from(home);
-        out.push(home.join("profiles").join("jarvo-wideo").join("scripts").join("looki"));
-        out.push(home.join("plugins").join("jarvo-hq").join("dashboard").join("looki"));
-    }
-    if let Some(repo) = std::env::var_os("JARVO_REPO") {
-        out.push(
-            PathBuf::from(repo)
-                .join("profiles")
+    out.push(system::pathlib(plugin_dir.join("looki").as_os_str()));
+    if let Some(p1) = plugin_dir.parent()
+        && let Some(p2) = p1.parent()
+    {
+        out.push(system::pathlib(
+            p2.join("profiles")
                 .join("jarvo-wideo")
                 .join("scripts")
-                .join("looki"),
-        );
+                .join("looki")
+                .as_os_str(),
+        ));
     }
-    if let Ok(cwd) = std::env::current_dir() {
-        out.push(cwd.join("profiles").join("jarvo-wideo").join("scripts").join("looki"));
-    }
-    out.retain(|p| p.is_dir());
-    out
+    out.into_iter().filter(|p| p.is_dir()).collect()
 }
 
 static NAZWA_LOOKU_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[a-z0-9][a-z0-9-]*\z").expect("wzorzec looku"));
 
 pub fn kolor_look_plik(nazwa: &str) -> Option<PathBuf> {
-    let p = Path::new(nazwa);
-    let suf = super::util::sufiks_py(p).to_lowercase();
+    let p = system::pathlib(OsStr::new(nazwa));
+    let suf = super::util::sufiks_py(&p).to_lowercase();
     if (suf == ".json" || suf == ".cube") && p.is_absolute() {
-        return if p.is_file() { Some(p.to_path_buf()) } else { None };
+        return p.is_file().then_some(p);
     }
     if !NAZWA_LOOKU_RE.is_match(nazwa) {
         return None;
     }
     for d in kolor_looki_katalogi() {
         for ext in [".json", ".cube"] {
-            let f = d.join(format!("{nazwa}{ext}"));
+            let f = system::pathlib(d.join(format!("{nazwa}{ext}")).as_os_str());
             if f.is_file() {
                 return Some(f);
             }
@@ -497,16 +554,25 @@ pub fn kolor_look_domyslne(nazwa: &str) -> Value {
     {
         rec = m;
     }
-    let wyk = kolor_norm(&Value::Object({
+    let wyk = match kolor_norm(&Value::Object({
         let mut m = Map::new();
         m.insert(
             "wykonczenie".to_owned(),
             rec.get("wykonczenie").cloned().unwrap_or(Value::Null),
         );
         m
-    }))
-    .and_then(|v| v.get("wykonczenie").cloned())
-    .unwrap_or_else(|| Value::Object(Map::new()));
+    })) {
+        Some(v) => v
+            .get("wykonczenie")
+            .cloned()
+            .unwrap_or_else(|| Value::Object(Map::new())),
+        None => Value::Object(Map::new()),
+    };
+    let wyk = if super::util::prawda(&wyk) {
+        wyk
+    } else {
+        Value::Object(Map::new())
+    };
     let mut out = Map::new();
     out.insert(
         "sila".to_owned(),
@@ -874,6 +940,42 @@ pub fn kolor_cube_tekst(lut: &[(f64, f64, f64)], n: usize, tytul: &str) -> Strin
     out
 }
 
+fn mtime_ns_meta(meta: &fs::Metadata) -> i128 {
+    match meta.modified() {
+        Ok(t) => match t.duration_since(std::time::UNIX_EPOCH) {
+            Ok(d) => d.as_nanos() as i128,
+            Err(e) => -(e.duration().as_nanos() as i128),
+        },
+        Err(_) => 0,
+    }
+}
+
+fn silnik_mtime_ns(plugin_dir: &Path) -> i128 {
+    let mut kandydaci = vec![plugin_dir.join("edytor.py")];
+    if let Some(v) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
+        kandydaci.push(
+            system::pathlib(v.as_os_str())
+                .join("hq")
+                .join("plugin")
+                .join("edytor.py"),
+        );
+    }
+    kandydaci.push(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("hq")
+            .join("plugin")
+            .join("edytor.py"),
+    );
+    for p in kandydaci {
+        if let Ok(m) = fs::metadata(&p) {
+            return mtime_ns_meta(&m);
+        }
+    }
+    0
+}
+
 pub fn kolor_klucz(raw: &Value) -> Option<String> {
     let norm = kolor_norm(raw)?;
     let mut k = norm.as_object()?.clone();
@@ -885,18 +987,16 @@ pub fn kolor_klucz(raw: &Value) -> Option<String> {
         .and_then(kolor_look_plik);
     let znacznik = match &p {
         Some(p) => {
-            let meta = fs::metadata(p).ok();
-            let mtime = meta.as_ref().map(super::util::mtime_ns).unwrap_or(0);
-            let size = meta.as_ref().map(|m| m.len() as i64).unwrap_or(0);
+            let meta = fs::metadata(p).ok()?;
             Value::Array(vec![
-                Value::String(jarvo_rdzen::fundament::sciezka::tekst_sciezki(p)),
-                Value::from(mtime),
-                Value::from(size),
+                Value::String(tekst_sciezki(p)),
+                Value::from(mtime_ns_meta(&meta) as i64),
+                Value::from(meta.len()),
             ])
         }
         None => Value::Null,
     };
-    let silnik: i64 = 0;
+    let silnik = silnik_mtime_ns(&katalog_wtyczki()) as i64;
     let wartosc = Value::Array(vec![
         Value::from(KOLOR_WERSJA),
         Value::from(silnik),
@@ -910,12 +1010,16 @@ pub fn kolor_klucz(raw: &Value) -> Option<String> {
 
 pub fn kolor_lut_plik(raw: &Value, katalog: Option<&Path>) -> Option<PathBuf> {
     let klucz = kolor_klucz(raw)?;
-    let d = katalog.map(Path::to_path_buf).unwrap_or_else(|| {
-        std::env::var_os("JARVO_KOLOR_CACHE")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| std::env::temp_dir().join("jarvo-kolor"))
-    });
+    let d = katalog
+        .map(|p| system::pathlib(p.as_os_str()))
+        .unwrap_or_else(|| {
+            std::env::var_os("JARVO_KOLOR_CACHE")
+                .filter(|v| !v.is_empty())
+                .map(|v| system::pathlib(v.as_os_str()))
+                .unwrap_or_else(|| {
+                    system::pathlib(super::util::tempdir().join("jarvo-kolor").as_os_str())
+                })
+        });
     let p = d.join(format!("{klucz}.cube"));
     if p.is_file() {
         return Some(p);
@@ -929,7 +1033,7 @@ pub fn kolor_lut_plik(raw: &Value, katalog: Option<&Path>) -> Option<PathBuf> {
         let _ = fs::remove_file(&tmp);
         return None;
     }
-    if fs::rename(&tmp, &p).is_err() {
+    if super::util::zamien(&tmp, &p).is_err() {
         let _ = fs::remove_file(&tmp);
         return None;
     }
