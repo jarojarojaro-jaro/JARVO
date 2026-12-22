@@ -19,11 +19,13 @@ pub mod klipy;
 pub mod kolor;
 pub mod kolor_math;
 pub mod krytyka;
+pub mod malarz;
 pub mod maska;
 pub mod montaz;
 pub mod napisy;
 pub mod narzedzia;
 pub mod pil;
+pub mod png;
 pub mod pomiar;
 pub mod pracownia;
 mod proces;
@@ -75,6 +77,7 @@ pub const NAZWY: &[&str] = &[
     "klipy",
     "kolor",
     "krytyka",
+    "malarz",
     "maska",
     "montaz",
     "napisy",
@@ -105,6 +108,7 @@ pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
         "klipy" => Some(klipy::uruchom(argv)),
         "kolor" => Some(kolor::uruchom(argv)),
         "krytyka" => Some(krytyka::uruchom(argv)),
+        "malarz" => Some(malarz::uruchom(argv)),
         "maska" => Some(maska::uruchom(argv)),
         "montaz" => Some(montaz::uruchom(argv)),
         "napisy" => Some(napisy::uruchom(argv)),

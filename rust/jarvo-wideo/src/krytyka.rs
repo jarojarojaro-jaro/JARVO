@@ -219,7 +219,7 @@ fn wspolczynniki(in_size: usize, out_size: usize) -> Vec<Wspolczynnik> {
     out
 }
 
-fn przeskaluj_kanaly(data: &[u8], w: usize, h: usize, channels: usize, out_w: usize, out_h: usize) -> Vec<u8> {
+pub(crate) fn przeskaluj_kanaly(data: &[u8], w: usize, h: usize, channels: usize, out_w: usize, out_h: usize) -> Vec<u8> {
     if w == out_w && h == out_h {
         return data.to_vec();
     }
