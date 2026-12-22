@@ -19,16 +19,13 @@ from conftest import REPO
 import validate
 
 BRAMKA = REPO / "komputer" / "jarvo_cua.py"
-sys.path.insert(0, str(BRAMKA.parent))
-import jarvo_cua  # noqa: E402
+sys.path.insert(0, str(REPO))
+from porownanie_komputera import bramka as jarvo_cua  # noqa: E402
 
 
 def uruchom(*args: str, root: str | Path | None = None) -> subprocess.CompletedProcess:
     def _wykonaj(katalog: str) -> subprocess.CompletedProcess:
-        env = {**os.environ, "JARVO_ROOT": katalog}
-        # -I pomija PYTHONUTF8: na Windows UTF-8 na wyjściu zapewnia sama bramka (wyjscie_utf8)
-        return subprocess.run([sys.executable, "-I", str(BRAMKA), *args], capture_output=True, text=True,
-                              encoding="utf-8", env=env, timeout=20)
+        return jarvo_cua.uruchom(*args, root=katalog)
 
     if root is not None:
         return _wykonaj(str(root))
@@ -240,7 +237,7 @@ def test_schemat_krokow_komputera_nazywa_kazde_dzialanie_paczki():
     spec = importlib.util.spec_from_file_location("jarvo_komputer_plugin_schemat", REPO / "komputer" / "plugin" / "__init__.py")
     pl = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pl)
-    from komputer import sterownik_cdp
+    from porownanie_komputera import bramka as sterownik_cdp
     krok = pl.KROK_SCHEMAT
     assert krok["minProperties"] == 1 and krok["additionalProperties"] is True
     assert set(krok["properties"]) == set(sterownik_cdp.KROKI_PACZKI) | {"wait_for"}
@@ -262,7 +259,7 @@ def test_migawka_ukrywa_wartosci_pol_karty():
     assert linie[3].endswith("= „JAREK JAROSZ”")
     assert "•••• (wpisane)" in pl._drzewo([{"element_index": 5, "role": "entry", "label": "CID", "value": "1214"}])[0]
     # 12.12 przegląd: pole bez etykiety karty nie wyda wpisanych wartości ani numeru z sumą Luhna
-    from komputer import sterownik_cdp as sc
+    from porownanie_komputera import bramka as sc
     assert sc.bez_numeru_karty("Karta 4242 4242 4242 4242, zamówienie 1234567890123") == \
         f"Karta {sc.UKRYTA_KARTA}, zamówienie 1234567890123"
     s = sc.Sterownik.__new__(sc.Sterownik)
@@ -276,7 +273,7 @@ def test_migawka_ukrywa_wartosci_pol_karty():
 
 def test_maskowanie_hasla_przed_obcieciem_i_dluzsze_pierwsze():
     """Pozycja 21: dłuższe hasło maskowane przed krótszym prefiksem; maska przed obcięciem [:MAKS_NAPIS]."""
-    from komputer import sterownik_cdp as sc
+    from porownanie_komputera import bramka as sc
     s = sc.Sterownik.__new__(sc.Sterownik)
     s._wpisane_karty = set()
     # lista wymusza kolejność krótsze przed dłuższym (jak niekorzystny porządek w zbiorze)
@@ -288,23 +285,15 @@ def test_maskowanie_hasla_przed_obcieciem_i_dluzsze_pierwsze():
     s._wpisane_hasla = {haslo}
     okno = sc.Okno(1, "t1", "s1")
     okno.url, okno.tytul, okno.zmierzone = "https://sklep.jarvo.test/", "Sklep", True
-    s._odswiez_tytul = lambda _o: None
-    s._ramki_okna = lambda _o: [{"ramka": "f1", "sesja": "s1", "korzen": True, "rodzic": None, "oopif": False}]
-    s._snapshot = lambda _ses: {"wezly": {}, "dokumenty": []}
-    s._przesuniecia = lambda _o, _r, _sn: {("s1", "f1"): (0.0, 0.0)}
-    s._przykryte = lambda _o, _su, _sn: set()
-
-    class _B:
-        def wyslij(self, metoda, _params, _sesja=None, **_kw):
-            if metoda == "Accessibility.getFullAXTree":
-                return {"nodes": [
-                    {"nodeId": "1", "role": {"value": "RootWebArea"}, "name": {"value": "Sklep"}, "childIds": ["2"]},
-                    {"nodeId": "2", "parentId": "1", "backendDOMNodeId": 2, "role": {"value": "button"},
-                     "name": {"value": ("a" * 290) + haslo}},
-                ]}
-            return {}
-
-    s.b = _B()
+    s.b = sc.CDP({
+        "Page.getFrameTree": {"frameTree": {"frame": {"id": "f1"}}},
+        "DOMSnapshot.captureSnapshot": {"strings": [], "documents": []},
+        "Accessibility.getFullAXTree": {"nodes": [
+            {"nodeId": "1", "role": {"value": "RootWebArea"}, "name": {"value": "Sklep"}, "childIds": ["2"]},
+            {"nodeId": "2", "parentId": "1", "backendDOMNodeId": 2, "role": {"value": "button"},
+             "name": {"value": ("a" * 290) + haslo}},
+        ]},
+    })
     elementy, _, _ = s._elementy(okno)
     przycisk = next(e for e in elementy if e["role"] == "push button")
     assert haslo[:8] not in przycisk["label"] and haslo not in przycisk["label"]
@@ -314,7 +303,7 @@ def test_haslo_zamaskowane_w_tytule_adresie_dialogu_paragonie_i_run_steps():
     """Pozycja 5: hasło z sejfu maskowane na każdej drodze tekstowej do modelu."""
     import json
     from urllib.parse import quote
-    from komputer import sterownik_cdp as sc
+    from porownanie_komputera import bramka as sc
     haslo = "Ab1!Cd2@Ef3#Gh4$Ij5%"
     haslo_url = quote(haslo, safe="")
     s = sc.Sterownik.__new__(sc.Sterownik)
@@ -328,10 +317,8 @@ def test_haslo_zamaskowane_w_tytule_adresie_dialogu_paragonie_i_run_steps():
     okno.tytul = f"Panel {haslo}"
     okno.url = f"https://sklep.jarvo.test/{'p' * 165}?h={haslo}&e={haslo_url}"
     okno.zmierzone = True
-    s.okna = lambda: [okno]
-    s.okno = lambda nr: okno if nr == 1 else None
-    s.aktywne_okno = lambda _wl=None: 1
-    s._odswiez_tytul = lambda _o: None
+    s._okna = [okno]
+    s._aktywne = 1
 
     # 1. Pasek adresu
     pasek = s._element_paska(okno)
@@ -352,9 +339,15 @@ def test_haslo_zamaskowane_w_tytule_adresie_dialogu_paragonie_i_run_steps():
     okno.stan = {"klucze": __import__("collections").Counter(), "url": "https://sklep.jarvo.test/",
                  "przewiniecie": (0, 0), "fokus": None, "wiersze": {}}
     okno.przed = {"okna": 1, "pobrania": 0}
-    s._stan = lambda _o: {"klucze": __import__("collections").Counter(),
-                          "url": f"https://sklep.jarvo.test/{'a' * 150}?p={haslo}",
-                          "przewiniecie": (0, 0), "fokus": None, "wiersze": {}}
+    s.b = sc.CDP({
+        "Page.getFrameTree": {"frameTree": {"frame": {"id": "f1"}}},
+        "Page.createIsolatedWorld": {"executionContextId": 1},
+        "Runtime.evaluate": {"result": {"value": [
+            "Sklep", f"https://sklep.jarvo.test/{'a' * 150}?p={haslo}",
+        ]}},
+        "DOMSnapshot.captureSnapshot": {"strings": [], "documents": []},
+        "Accessibility.getFullAXTree": {"nodes": []},
+    })
     _, paragon = s._paragon(okno, "klik")
     assert haslo not in paragon and haslo[:8] not in paragon
 
@@ -380,7 +373,7 @@ def test_zrzut_ekranu_zamazuje_pole_z_haslem_lub_pomija_obraz_bez_prostokata():
     import base64
     import struct
     import zlib
-    from komputer import sterownik_cdp as sc
+    from porownanie_komputera import bramka as sc
 
     def _png(szer: int, wys: int, kolor_fn, typ_koloru: int = 6) -> bytes:
         bpp = 4 if typ_koloru == 6 else 3
@@ -429,22 +422,15 @@ def test_zrzut_ekranu_zamazuje_pole_z_haslem_lub_pomija_obraz_bez_prostokata():
     okno = sc.Okno(1, "t1", "s1")
     okno.rozmiar = (40.0, 20.0)
     okno.zmierzone = True
-    s.okno = lambda nr: okno if nr == 1 else None
-    s.aktywne_okno = lambda _wl=None: 1
-
-    class _B:
-        pid = 4242
-
-        def wyslij(self, metoda, _params, _sesja=None, **_kw):
-            if metoda == "Page.getLayoutMetrics":
-                return {"cssVisualViewport": {"clientWidth": 40, "clientHeight": 20, "pageX": 0, "pageY": 0}}
-            if metoda == "Page.captureScreenshot":
-                return {"data": orig_b64}
-            return {}
-
-    s.b = _B()
+    s._okna = [okno]
+    s.b = sc.CDP({
+        "Page.getFrameTree": {"frameTree": {"frame": {"id": "f1"}}},
+        "Page.createIsolatedWorld": {"executionContextId": 1},
+        "Runtime.evaluate": {"result": {"value": {"prostokaty": [[10.0, 6.0, 12.0, 6.0]], "niepewne": False}}},
+        "Page.getLayoutMetrics": {"cssVisualViewport": {"clientWidth": 40, "clientHeight": 20, "pageX": 0, "pageY": 0}},
+        "Page.captureScreenshot": {"data": orig_b64},
+    })
     # 1. Widoczne pole z hasłem: prostokąt (10, 6, 12, 6) zamazany, reszta bez zmian
-    s._pola_z_jawnym_haslem = lambda _o: ([(10.0, 6.0, 12.0, 6.0)], False)
     odp = s.wywolaj("get_desktop_state", {"window_id": 1}, {})
     obr = next(c for c in odp["content"] if c.get("type") == "image")
     _, _, px_przed = _piksele(orig_png)
@@ -458,7 +444,7 @@ def test_zrzut_ekranu_zamazuje_pole_z_haslem_lub_pomija_obraz_bez_prostokata():
     assert px_po[0][0] == px_przed[0][0] and px_po[19][39] == px_przed[19][39] and px_po[1][25] == px_przed[1][25]
 
     # 2. Brak możliwości ustalenia prostokąta: brak obrazu i jedno zdanie powodu
-    s._pola_z_jawnym_haslem = lambda _o: ([], True)
+    s.b.odpowiedzi["Runtime.evaluate"] = {"result": {"value": {"prostokaty": [], "niepewne": True}}}
     odp_brak = s.wywolaj("get_desktop_state", {"window_id": 1}, {})
     assert not any(c.get("type") == "image" for c in odp_brak["content"])
     assert odp_brak["structuredContent"].get("screenshot_error")
