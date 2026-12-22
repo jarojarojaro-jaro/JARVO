@@ -181,8 +181,10 @@ def proba():
         uruchom(cli, 'down')
     finally:
         try:
-            if cli.is_file():
-                uruchom(cli, 'uninstall', '--all', '--yes')
+            # Instalacja może się przerwać po zapisie spisu narzędzi, ale przed założeniem polecenia w PATH.
+            program = cli if cli.is_file() else root / 'program/app' / sha[:12] / 'bin' / EXE
+            if program.is_file() and (cli.is_file() or (root / 'stan/narzedzia.json').is_file()):
+                uruchom(program, 'uninstall', '--all', '--yes')
                 if WINDOWS:
                     # Proces sprzątający czeka na zwolnienie jarvo.exe i jarvo.cmd.
                     koniec = time.monotonic() + 120
