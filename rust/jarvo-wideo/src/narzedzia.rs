@@ -1119,6 +1119,10 @@ pub fn install_html() -> Result<(), BladSkryptu> {
     ensure_venv(&pkgs, None)?;
     let mut node_pkgs = vec![PUPPETEER.to_owned()];
     node_pkgs.extend(HTML_LIBS.iter().map(|s| (*s).to_owned()));
+    if node_z_playwrightem().is_none() {
+        // przeglądarką steruje Node; bez narzędzi npm floty (NODE_PATH) sterownik musi być tutaj
+        node_pkgs.push(format!("playwright-core@{PW_VERSION}"));
+    }
     ensure_node(&node_pkgs)?;
     let _ = sync_jarvo_js()?;
     Ok(())
@@ -1833,10 +1837,7 @@ pub fn status() -> Result<Value, BladSkryptu> {
         "motion".to_owned(),
         Value::Bool(node_modules_playwright.exists() && venv_py.exists()),
     );
-    mapa.insert(
-        "html".to_owned(),
-        Value::Bool(venv_has("playwright") && venv_has("PIL")),
-    );
+    mapa.insert("html".to_owned(), Value::Bool(node_z_playwrightem().is_some()));
     mapa.insert("html_biblioteki".to_owned(), Value::Bool(html_biblioteki));
     mapa.insert("lemo".to_owned(), Value::Bool(lemo_ok));
     mapa.insert("lemo_hdri".to_owned(), Value::Bool(lemo_hdri));
