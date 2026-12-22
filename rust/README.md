@@ -60,12 +60,16 @@ i workflow testów. Binarki `jarvo` instalator jeszcze nie używa.
 
 ## Granica wtyczek Hermesa
 
-Projekt wtyczek `jarvo-zgody` i `jarvo-wiedza` rozdziela decyzje od obsługi API Hermesa.
-Każdy hak przekazuje jedno wywołanie do wspólnej biblioteki natywnej. Hermes rejestruje
-haki i narzędzia, udostępnia kontekst sesji i model. Błąd oceny zgód musi zatrzymać
-wywołanie. Przy porównaniu liczy się również treść pytania i klucz reguły.
-Wiedza wymaga identycznych plików skarbca i kolejności przypomnień.
-Model wektorów pozostaje w `wektory.py`.
+[Zgody](jarvo-zgody) i [wiedza](jarvo-wiedza) korzystają z jednego modułu `jarvo_rdzen`.
+Przed uruchomieniem wtyczek z repo przygotuj go poleceniem `python scripts/rdzen.py zapewnij`.
+Hermes rejestruje haki i narzędzia w Pythonie, przekazuje kontekst sesji i udostępnia model.
+Decyzje podejmuje Rust. Błąd oceny blokuje wywołanie. Kod Pythona w poleceniu rozpoznaje
+`ast` tej samej wersji CPythona, która uruchamia Hermesa.
+
+W jednym procesie dany plik SQLite może otwierać tylko jeden silnik, także do odczytu.
+W Hermesie jego bazy, rozmowy i oś floty obsługuje `sqlite3`. Indeks `wiedza.db` obsługuje
+[skarbiec](jarvo-skarbiec) przez `rusqlite`, również w panelu i usłudze wektorów.
+Model i obliczenia macierzy pozostają w `wektory.py`.
 
 ## Kontrole
 
