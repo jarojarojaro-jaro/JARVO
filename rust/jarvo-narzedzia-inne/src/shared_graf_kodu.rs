@@ -1308,7 +1308,7 @@ mod testy {
         let szerokosc = 78;
         let pomoc = pomoc_glowna("jarvo skrypt graf_kodu", szerokosc);
         assert!(pomoc.starts_with(
-            "usage: jarvo skrypt graf_kodu [-h]\n                              {indeks,kto-wola,co-wola,szukaj,architektura,wplyw,surowo}\n                              ...\n\n"
+            "usage: jarvo skrypt graf_kodu [-h]\n                              {indeks,kto-wola,co-wola,szukaj,architektura,wplyw,surowo} ...\n\n"
         ));
         assert!(pomoc.contains("Mapa kodu (graf wywołań)"));
         assert!(pomoc.contains("  -h, --help            show this help message and exit\n"));
@@ -1318,7 +1318,7 @@ mod testy {
         };
         assert_eq!(
             tekst,
-            "usage: jarvo skrypt graf_kodu [-h]\n                              {indeks,kto-wola,co-wola,szukaj,architektura,wplyw,surowo}\n                              ...\n\
+            "usage: jarvo skrypt graf_kodu [-h]\n                              {indeks,kto-wola,co-wola,szukaj,architektura,wplyw,surowo} ...\n\
              jarvo skrypt graf_kodu: error: the following arguments are required: cmd\n"
         );
         let krotki = uzycie_glowne("-", szerokosc);

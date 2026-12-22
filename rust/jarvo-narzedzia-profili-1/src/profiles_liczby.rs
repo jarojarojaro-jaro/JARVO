@@ -1617,7 +1617,7 @@ mod testy {
             panic!("oczekiwano pomocy");
         };
         assert!(
-            tekst.starts_with("usage: jarvo skrypt liczby [-h] [--dni DNI] [--dane DANE] [--teraz TERAZ]\n                           [--json]\n\n")
+            tekst.starts_with("usage: jarvo skrypt liczby [-h] [--dni DNI] [--dane DANE] [--teraz TERAZ] [--json]\n\n")
         );
         assert!(tekst.contains("Liczby floty bez modelu (0 tokenów)"));
         assert!(tekst.ends_with("  --json         tylko JSON\n"));
@@ -1633,7 +1633,7 @@ mod testy {
         assert_eq!(
             blad,
             WynikCli::Blad {
-                tekst: "usage: jarvo skrypt liczby [-h] [--dni DNI] [--dane DANE] [--teraz TERAZ]\n                           [--json]\njarvo skrypt liczby: error: argument --dni: invalid int value: 'x'\n".to_owned()
+                tekst: "usage: jarvo skrypt liczby [-h] [--dni DNI] [--dane DANE] [--teraz TERAZ] [--json]\njarvo skrypt liczby: error: argument --dni: invalid int value: 'x'\n".to_owned()
             }
         );
         let blad = main_cli(

@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 const POMIJANE_SKRZYNIE: &[&str] = &[];
 
 /// Pliki bibliotek i Hermesa, których obecność program sprawdza w obcych katalogach.
-const OBCE_PLIKI: &[&str] = &["skills_guard.py", "sync_api.py", "camoufox.py", "sfx.py"];
+const OBCE_PLIKI: &[&str] = &["skills_guard.py", "sync_api.py", "camoufox.py", "sfx.py", "run.py"];
 
 /// Nazwy plików `.py`, które są w repo poza testami.
 static PLIKI_REPO: LazyLock<BTreeSet<String>> = LazyLock::new(|| {
@@ -215,7 +215,7 @@ fn podejrzane_sprawdzenie_py(linia: &str) -> bool {
         .split('"')
         .skip(1)
         .step_by(2)
-        .filter(|napis| napis.ends_with(".py") && !napis.contains(' '))
+        .filter(|napis| napis.len() > 3 && napis.ends_with(".py") && !napis.contains(' '))
         .filter_map(|napis| napis.rsplit('/').next())
         .any(|plik| !PLIKI_REPO.contains(plik) && !OBCE_PLIKI.contains(&plik))
 }

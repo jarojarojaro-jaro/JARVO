@@ -2729,7 +2729,7 @@ mod testy {
             "usage: jarvo skrypt wydanie build [-h] --zgoda ZGODA\n                                  [--platforma {all,ios,android}]\n                                  app\n\npositional arguments:\n  app\n\noptions:\n  -h, --help            show this help message and exit\n  --zgoda ZGODA         dosłowne słowa polecenia właściciela (A2)\n  --platforma {all,ios,android}\n"
         );
         assert!(pomoc_glowna("jarvo skrypt wydanie").starts_with(
-            "usage: jarvo skrypt wydanie [-h]\n                            {plan,status,recenzja,build,testy,karta,wersja}\n                            ...\n\nWydanie aplikacji:"
+            "usage: jarvo skrypt wydanie [-h]\n                            {plan,status,recenzja,build,testy,karta,wersja} ...\n\nWydanie aplikacji:"
         ));
         let puste: [String; 0] = [];
         let WynikParsowania::Blad(tekst) = parsuj_argumenty(&puste, "jarvo skrypt wydanie") else {

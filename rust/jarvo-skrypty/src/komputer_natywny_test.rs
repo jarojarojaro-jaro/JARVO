@@ -591,7 +591,6 @@ fn katalog_kodu() -> PathBuf {
             || korzen.join("jarvo").join("start.py").is_file()
             || korzen.join("jarvo").join("jarvo-komputer").is_file()
             || korzen.join("jarvo").join("jarvo-komputer.exe").is_file()
-            || korzen.join("komputer").join("jarvo_cua.py").is_file()
             || korzen.join("fleet.yaml").is_file();
         if ma_kod {
             return system::pathlib(korzen.as_os_str());

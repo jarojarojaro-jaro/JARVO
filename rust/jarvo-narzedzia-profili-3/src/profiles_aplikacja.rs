@@ -3909,7 +3909,7 @@ mod testy {
         };
         assert_eq!(kod, 0);
         assert!(bledy.is_empty());
-        assert!(wyjscie.starts_with("usage: jarvo skrypt aplikacja [-h]\n                              {konfiguracja,nowa,ustaw,sprawdz,eksport,podglad,expo-go}\n                              ...\n\nAplikacja Expo"));
+        assert!(wyjscie.starts_with("usage: jarvo skrypt aplikacja [-h]\n                              {konfiguracja,nowa,ustaw,sprawdz,eksport,podglad,expo-go} ...\n\nAplikacja Expo"));
         assert!(wyjscie.ends_with("options:\n  -h, --help            show this help message and exit\n"));
 
         for argument in ["-hx", "--he"] {
@@ -3944,7 +3944,7 @@ mod testy {
             panic!("oczekiwano SystemExit");
         };
         assert_eq!(kod, 0);
-        assert!(wyjscie.starts_with("usage: jarvo skrypt aplikacja podglad [-h] [--trasy [TRASY ...]]\n                                      [--bez-eksportu]\n                                      katalog\n"));
+        assert!(wyjscie.starts_with("usage: jarvo skrypt aplikacja podglad [-h] [--trasy [TRASY ...]] [--bez-eksportu]\n                                      katalog\n"));
         assert!(bledy.is_empty());
 
         let WynikCli::SystemExitKod { kod, wyjscie, bledy } =
