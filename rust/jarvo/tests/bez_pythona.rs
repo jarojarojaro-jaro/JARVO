@@ -53,6 +53,11 @@ const WYJATKI: &[(&str, &str, &str)] = &[
     ),
     (
         "jarvo-build/src/hermes.rs",
+        "wybierz_python_hermesa(",
+        "wybór Pythona Hermesa w pomocniku uruchom_python_hermesa",
+    ),
+    (
+        "jarvo-build/src/hermes.rs",
         "Command::new(python)",
         "realizacja pomocnika uruchom_python_hermesa dla środowiska Hermesa",
     ),
@@ -107,6 +112,11 @@ const WYJATKI: &[(&str, &str, &str)] = &[
         "kompilacja skarbca w tle wymaga modelu LLM ze środowiska Hermesa (kom_cli)",
     ),
     (
+        "jarvo-narzedzia-inne/src/manimgx.rs",
+        "\"jarvo\", \"przy_uzyciu.py\"",
+        "fallback dla starszej wersji obok sprawdzenia vendor/natywne.lock.json",
+    ),
+    (
         "jarvo-narzedzia-profili-1/src/profiles_raport_strona.rs",
         "Command::new(python)",
         "zgodność biblioteczna link_z_procesu (jarvo-skrypty/raport_strona.rs woła jarvo_link w Ruście)",
@@ -132,14 +142,29 @@ const WYJATKI: &[(&str, &str, &str)] = &[
         "zewnętrzny silnik build123d w venv-cad (odczyt wersji pakietu)",
     ),
     (
+        "jarvo-skrypty/src/cad.rs",
+        "\"jarvo\", \"przy_uzyciu.py\"",
+        "fallback dla starszej wersji obok sprawdzenia vendor/natywne.lock.json",
+    ),
+    (
         "jarvo-skrypty/src/cad_model.rs",
         "Command::new(&py)",
         "zewnętrzny silnik build123d w venv-cad (uruchomienie modelu użytkownika)",
     ),
     (
+        "jarvo-skrypty/src/ostrozna.rs",
+        "\"jarvo\", \"przy_uzyciu.py\"",
+        "fallback dla starszej wersji obok sprawdzenia vendor/natywne.lock.json",
+    ),
+    (
         "jarvo-skrypty/src/poczekalnia.rs",
         "python_hermesa",
         "styk poczekalni z kodem Hermesa (HERMES_SRC)",
+    ),
+    (
+        "jarvo-skrypty/src/ostrozna.rs",
+        "\"jarvo\", \"przy_uzyciu.py\"",
+        "fallback dla starszej wersji obok sprawdzenia vendor/natywne.lock.json",
     ),
     (
         "jarvo-skrypty/src/poczekalnia.rs",
