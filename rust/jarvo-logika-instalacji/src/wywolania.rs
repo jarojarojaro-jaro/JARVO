@@ -123,6 +123,10 @@ pub fn kompilacja(python: &Path, app: &Path, skarbiec: &Path, stan: &Path, argum
     wiedza_z_modelem(python, app, "kompilacja", skarbiec, stan, argumenty)
 }
 
+/// Narzędzie z manifestu z ONNX Runtime arm64, instalowane tylko na Windows arm64: `jarvo` jest tam programem arm64,
+/// a venv narzędzi ma bibliotekę x64.
+const ONNX_WINDOWS_ARM64: &str = "onnxruntime-windows-arm64";
+
 /// Biblioteka ONNX Runtime z pakietu `onnxruntime` w środowisku Pythona narzędzi.
 fn biblioteka_onnx(python: &Path) -> Option<PathBuf> {
     let venv = python.parent()?.parent()?;
@@ -148,14 +152,18 @@ fn biblioteka_onnx(python: &Path) -> Option<PathBuf> {
         .map(|w| w.path())
 }
 
-/// Polecenie usługi wektorów: program tej wersji, biblioteka z venvu narzędzi i model z `narzedzia.json`.
+/// Polecenie usługi wektorów: program tej wersji, model i biblioteka z `narzedzia.json` (z venvu narzędzi, a na
+/// Windows arm64 z osobnego narzędzia).
 pub fn wektory_usluga(u: &Uklad, app: &Path, model_klucz: &str, watki: &str) -> Option<Vec<String>> {
     let narz = crate::srodowisko::narzedzia(u);
     let pole = |wpis: &str, pole: &str| {
         let wartosc = narz.get(wpis)?.get(pole)?.as_str()?;
         (!wartosc.is_empty()).then(|| PathBuf::from(wartosc))
     };
-    let biblioteka = biblioteka_onnx(&pole("venv-narzedzia", "python")?)?;
+    let biblioteka = match pole(ONNX_WINDOWS_ARM64, "katalog") {
+        Some(katalog) => zlacz_wiele(&katalog, &["capi", "onnxruntime.dll"]),
+        None => biblioteka_onnx(&pole("venv-narzedzia", "python")?)?,
+    };
     let model = pole(&format!("model-{model_klucz}"), "katalog").filter(|m| m.is_dir())?;
     let program = app.join("bin").join(if jarvo_fundament::sciezki::WINDOWS {
         "jarvo.exe"
@@ -571,5 +579,46 @@ mod testy {
         assert_eq!(argv.last().map(String::as_str), Some("2"));
         fs::remove_dir_all(&model).unwrap();
         assert_eq!(wektory_usluga(&u, &app, "e5-small", "2"), None);
+    }
+
+    #[test]
+    fn usluga_wektorow_na_windows_arm64_bierze_biblioteke_arm64() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
+        let narzedzia = crate::manifest::wczytaj(&repo).unwrap();
+        for platforma in jarvo_fundament::sciezki::PLATFORMY {
+            assert_eq!(
+                crate::manifest::plik(&narzedzia, ONNX_WINDOWS_ARM64, platforma).is_ok(),
+                platforma == "windows-arm64",
+                "{platforma}"
+            );
+        }
+
+        let t = Katalog::nowy();
+        let u = uklad_t(&t);
+        let venv = t.sciezka().join("venv");
+        let model = t.sciezka().join("models").join("e5-small");
+        fs::create_dir_all(&model).unwrap();
+        let (lib, plik) = if jarvo_fundament::sciezki::WINDOWS {
+            (venv.join("Lib"), "onnxruntime.dll")
+        } else {
+            (venv.join("lib").join("python3.12"), "libonnxruntime.so.1.29.0")
+        };
+        napisz(
+            &lib.join("site-packages").join("onnxruntime").join("capi").join(plik),
+            "",
+        );
+        let onnx = t.sciezka().join("narzedzia").join(ONNX_WINDOWS_ARM64).join("1.29.0");
+        napisz(
+            &u.stan.join("narzedzia.json"),
+            &json!({
+                "venv-narzedzia": {"python": venv.join("bin").join("python")},
+                "model-e5-small": {"katalog": model},
+                ONNX_WINDOWS_ARM64: {"katalog": onnx},
+            })
+            .to_string(),
+        );
+        let argv = wektory_usluga(&u, &t.sciezka().join("app"), "e5-small", "2").unwrap();
+        let i = argv.iter().position(|a| a == "--biblioteka").unwrap();
+        assert_eq!(argv[i + 1], tekst_sciezki(&onnx.join("capi").join("onnxruntime.dll")));
     }
 }

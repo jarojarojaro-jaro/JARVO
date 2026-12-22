@@ -3227,7 +3227,7 @@ pub fn wektory_gotowe(z: &dyn Sasiedzi, app: &Path, stan: &Path) -> Result<bool,
     z.wektory_zdrowie(app, stan)
 }
 
-/// Usługa `wektory` z kodu bieżącej wersji, venvu narzędzi i modelu e5-small.
+/// Usługa `wektory` z kodu bieżącej wersji, biblioteki ONNX Runtime i modelu e5-small.
 pub fn usluga_wektorow(
     z: &Arc<dyn Sasiedzi>,
     u: &Uklad,
