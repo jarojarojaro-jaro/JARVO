@@ -1,5 +1,5 @@
 //! Polecenie `jarvo` w Ruście. `version` (też `wersja` i `--wersja`, z `--korzen KATALOG` na początku) ma szybką
-//! ścieżkę z tym samym wynikiem co `polecenie_wersja` z cli.py; reszta idzie wprost przez `jarvo_rdzen::cli::main`
+//! ścieżkę, `skrypt` przekazuje własne argumenty do `jarvo_skrypty`, reszta idzie przez `jarvo_rdzen::cli::main`
 //! z natywnymi `ot` i `zaplecze`, bez Pythona.
 
 mod ot;
@@ -141,6 +141,25 @@ fn main() -> ExitCode {
         };
     }
     let (korzen, reszta) = zdejmij_korzen(&argumenty);
+    if matches!(reszta, [p, ..] if p == "skrypt") {
+        if let Some(k) = korzen.filter(|k| !k.is_empty()) {
+            let root = match system::abspath(&system::rozwin_dom_os(&k)) {
+                Ok(root) => root,
+                Err(e) => return awaria(&Awaria::z_bledu(&Blad::bez_sciezki(e))),
+            };
+            // SAFETY: początek main, przed uruchomieniem wątków lub jakiegokolwiek skryptu.
+            unsafe { std::env::set_var("JARVO_ROOT", root) };
+        }
+        let pomin = argumenty.len() - reszta.len() + 1;
+        let argv = argumenty.into_iter().skip(pomin).map(OsString::into_string).collect::<Result<Vec<_>, _>>();
+        return match argv {
+            Ok(argv) => ExitCode::from(jarvo_skrypty::uruchom(&argv) as u8),
+            Err(_) => {
+                eprintln!("Argument skryptu nie jest poprawnym tekstem Unicode.");
+                ExitCode::from(2)
+            }
+        };
+    }
     if !matches!(reszta, [p] if p == "version" || p == "wersja" || p == "--wersja") {
         return pelne();
     }

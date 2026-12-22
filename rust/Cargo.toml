@@ -22,6 +22,7 @@ members = [
     "jarvo-sesje",
     "jarvo-siec",
     "jarvo-skarbiec",
+    "jarvo-skrypty",
     "jarvo-stan",
     "jarvo-telefon",
     "jarvo-wiedza-cli",

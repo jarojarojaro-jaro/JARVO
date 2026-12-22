@@ -76,7 +76,7 @@ def _dane_fleet_report() -> dict:
 
 def _baza_wiadomosci(wiadomosci: list[tuple[str, str, str, float]]) -> bytes:
     with tempfile.TemporaryDirectory() as katalog:
-        plik = Path(katalog) / "state.db"
+        plik = Path(katalog) / "syntetyczne.sqlite"
         conn = sqlite3.connect(plik)
         conn.execute("CREATE TABLE sessions (id TEXT, source TEXT)")
         conn.execute("CREATE TABLE messages (session_id TEXT, role TEXT, content TEXT, timestamp REAL, tool_calls TEXT)")
