@@ -613,7 +613,10 @@ fn wytnij_sekcje_sk(n: &Notatka, sekcja: &str) -> Option<Notatka> {
             let linki = n
                 .linki
                 .iter()
-                .filter(|link| raw.contains(&format!("[[{}", link.0)))
+                .filter(|link| {
+                    let cel = &(**link).0;
+                    raw.contains(&format!("[[{cel}"))
+                })
                 .cloned()
                 .collect();
             let slowa = skb::liczba_slow(&raw);
@@ -1898,13 +1901,7 @@ fn stale_odpowiedz(obj: &Map<String, Value>) -> Value {
             _ => None,
         };
         if let Some(wybrane) = wybrane {
-            let mut nowy = Map::new();
-            for (k, v) in mapa {
-                if wybrane.contains(&k) {
-                    nowy.insert(k, v);
-                }
-            }
-            mapa = nowy;
+            mapa.retain(|k, _| wybrane.contains(k));
         }
     }
     Value::Object(mapa)
