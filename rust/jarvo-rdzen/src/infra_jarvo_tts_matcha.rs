@@ -102,11 +102,8 @@ fn podstaw_skrot(tekst: &str, klucz: &str, wartosc: &str) -> String {
             let poprzedni = tekst[..i].chars().next_back();
             let mut dopasowanie: Option<usize> = None;
             if poprzedni.is_some_and(|p| matches!(p, '0'..='9' | 'i' | 'v' | 'x')) {
-                if system::py_isspace(c) {
-                    let po_spacji = i + c.len_utf8();
-                    if tekst[po_spacji..].starts_with(klucz) {
-                        dopasowanie = Some(po_spacji + klucz.len());
-                    }
+                if system::py_isspace(c) && tekst[i + c.len_utf8()..].starts_with(klucz) {
+                    dopasowanie = Some(i + c.len_utf8() + klucz.len());
                 }
                 if dopasowanie.is_none() && tekst[i..].starts_with(klucz) {
                     dopasowanie = Some(i + klucz.len());
@@ -392,15 +389,6 @@ pub trait Backend {
     fn fon(&mut self, jezyk: &str, tekst: &str) -> Result<String, Blad>;
 }
 
-impl<F> Backend for F
-where
-    F: FnMut(&str, &str) -> Result<String, Blad>,
-{
-    fn fon(&mut self, jezyk: &str, tekst: &str) -> Result<String, Blad> {
-        self(jezyk, tekst)
-    }
-}
-
 /// Tekst polski po normalizacji → IPA (`_pl_phon`): `iʲ` znika jak w danych treningowych.
 pub fn pl_phon<B: Backend + ?Sized>(tekst: &str, backend: &mut B) -> Result<String, Blad> {
     let maly = tekst.to_lowercase();
@@ -438,12 +426,10 @@ pub fn fonemy<B: Backend + ?Sized>(tekst: &str, backend: &mut B) -> Result<Strin
             let pierwszy = pl.chars().next().unwrap();
             let glue = !system::py_isspace(pierwszy) && !out.is_empty();
             let ph = pl_phon(pl, backend)?;
-            if !glue {
-                out.push(' ');
-            }
             if glue {
                 out.push_str(&unstress(&ph));
             } else {
+                out.push(' ');
                 out.push_str(&ph);
             }
         }
@@ -468,12 +454,10 @@ pub fn fonemy<B: Backend + ?Sized>(tekst: &str, backend: &mut B) -> Result<Strin
         let pierwszy = tail.chars().next().unwrap();
         let glue = !system::py_isspace(pierwszy);
         let ph = pl_phon(tail, backend)?;
-        if !glue {
-            out.push(' ');
-        }
         if glue {
             out.push_str(&unstress(&ph));
         } else {
+            out.push(' ');
             out.push_str(&ph);
         }
     }
@@ -682,6 +666,17 @@ mod testy {
     use std::cell::RefCell;
     use std::rc::Rc;
 
+    struct Atrapa<F>(F);
+
+    impl<F> Backend for Atrapa<F>
+    where
+        F: FnMut(&str, &str) -> Result<String, Blad>,
+    {
+        fn fon(&mut self, jezyk: &str, tekst: &str) -> Result<String, Blad> {
+            (self.0)(jezyk, tekst)
+        }
+    }
+
     #[test]
     fn symbole_i_na_id() {
         assert_eq!(SYMBOLE.len(), 179);
@@ -757,10 +752,10 @@ mod testy {
         let wywolania = Rc::new(RefCell::new(Vec::<(String, String)>::new()));
         let mut backend = {
             let w = Rc::clone(&wywolania);
-            move |jezyk: &str, tekst: &str| -> Result<String, Blad> {
+            Atrapa(move |jezyk: &str, tekst: &str| -> Result<String, Blad> {
                 w.borrow_mut().push((jezyk.to_owned(), tekst.to_owned()));
                 Ok(format!("<{jezyk}:{tekst}>"))
-            }
+            })
         };
         assert_eq!(
             fonemy("Dzięki za {feedback}.", &mut backend).unwrap(),
@@ -793,22 +788,22 @@ mod testy {
 
     #[test]
     fn fonemy_w_i_z_i_znaki_specjalne() {
-        let mut backend = |jezyk: &str, tekst: &str| -> Result<String, Blad> {
+        let mut backend = Atrapa(|jezyk: &str, tekst: &str| -> Result<String, Blad> {
             Ok(match jezyk {
                 "en-us" => "slˈak".to_owned(),
-                _ => format!("{tekst}"),
+                _ => tekst.to_owned(),
             })
-        };
+        });
         assert_eq!(fonemy("w {Slack}", &mut backend).unwrap(), "f slˈak");
-        let mut backend = |_: &str, _: &str| -> Result<String, Blad> { Ok("tɕiʲa".to_owned()) };
+        let mut backend = Atrapa(|_: &str, _: &str| -> Result<String, Blad> { Ok("tɕiʲa".to_owned()) });
         assert_eq!(fonemy("x", &mut backend).unwrap(), "tɕia");
-        let mut backend = |jezyk: &str, _: &str| -> Result<String, Blad> {
+        let mut backend = Atrapa(|jezyk: &str, _: &str| -> Result<String, Blad> {
             Ok(if jezyk == "en-us" { "fʲi".to_owned() } else { "p".to_owned() })
-        };
+        });
         assert_eq!(fonemy("{x}", &mut backend).unwrap(), "fi");
-        let mut backend = |_: &str, _: &str| -> Result<String, Blad> {
+        let mut backend = Atrapa(|_: &str, _: &str| -> Result<String, Blad> {
             panic!("backend nie powinien być wołany dla pustego tekstu")
-        };
+        });
         assert_eq!(fonemy("  \t ", &mut backend).unwrap(), "");
     }
 }
