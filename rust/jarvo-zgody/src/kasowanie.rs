@@ -2306,7 +2306,8 @@ fn pkill_cmd(prog: &str, argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
     };
     let mut pelny = false;
     let mut dokladnie = false;
-    let mut bez_wielkosci = false;
+    // macOS: Python z frameworka nazywa się „Python”, a polecenie pisze się małą literą
+    let mut bez_wielkosci = cfg!(target_os = "macos");
     let mut odwrotnie = false;
     let mut wyrazenie = false;
     let mut po = false;
