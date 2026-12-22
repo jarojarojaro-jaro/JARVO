@@ -633,9 +633,15 @@ impl Sterownik {
         };
         let mut w_migawce: HashMap<i64, i64> = HashMap::new();
         if let Some(m) = m.as_ref() {
-            for (nr, c) in m.mapa.iter() {
+            for el in m.elementy.iter() {
+                let Some(nr) = el.get("element_index").and_then(Value::as_i64) else {
+                    continue;
+                };
+                let Some(c) = m.mapa.get(&nr) else {
+                    continue;
+                };
                 if c.0.as_str() == ts {
-                    w_migawce.insert(c.1, *nr);
+                    w_migawce.insert(c.1, nr);
                 }
             }
         }
