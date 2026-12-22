@@ -21,6 +21,9 @@ i stronę, `index.html` na końcu, bez `tools/` i README. Nie kasuje starych pli
   rysunku nad podłogą.
 - **Dwa układy:** szeroki (treść po lewej, winda po prawej) i wąski (napis piętra na stropie, pod nim sala). Warunek
   jest w `style.css` i jako `WIDE` w `app.js`; muszą być takie same.
+- **Telefon z chowanym paskiem:** układ liczy się z `100svh` i `100lvh`, nigdy z bieżącej wysokości okna, więc nic nie
+  skacze, gdy przeglądarka chowa paski. Odstępy na telefonie rosną płynnie z `--wys` w `style.css`. Ostatni ekran jest
+  wyśrodkowany w niebie nad latarnią dla wysokości okna, którą `app.js` wpisuje do `--okno`, dopóki tego ekranu nie widać.
 - **Bez JS i przy `prefers-reduced-motion`:** zamiast canvasa stoją gotowe kadry (`assets/kadr-*.webp`). Bez JS polecenia
   i kroki instalacji są wypisane w `<noscript>`; muszą zgadzać się z `OS` w `app.js` (pilnuje test).
 - **Kontakt:** stała `CONTACT` na górze `app.js` (e-mail albo adres strony; pusto = zgłoszenia na GitHubie).

@@ -16,14 +16,18 @@
   --l2: #8FCB26; --l3: #B8FF3D; --l4: #E2FF9E;
   --sans: "DM Sans", system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
-  --deck: 16; --p: 2px; --cxp: 50vw; --cell: calc(var(--p) * 3); --bok: 20px;
+  --deck: 16; --p: 2px; --cxp: 50vw; --cell: calc(var(--p) * 3); --bok: max(20px, var(--wciecie));
+  --wciecie: max(env(safe-area-inset-left, 0px), env(safe-area-inset-right, 0px)); --pasek: 0px;
   background: var(--m1);
 }
-@media (min-width: 560px) { :root { --p: 3px; --bok: 40px; } }
-@media (min-width: 1100px), (min-width: 700px) and (orientation: landscape) { :root { --cxp: 66vw; --bok: clamp(48px, 5vw, 110px); } }
+@media (min-width: 560px) { :root { --p: 3px; --bok: max(40px, var(--wciecie)); } }
+@media (min-width: 1100px), (min-width: 700px) and (orientation: landscape) { :root { --cxp: 66vw; --bok: max(clamp(48px, 5vw, 110px), var(--wciecie) + 8px); } }
 @media (min-width: 1750px) { :root { --p: 4px; } }
 @media (min-width: 2240px) { :root { --p: 5px; } }
 @media (min-width: 2800px) { :root { --p: 6px; } }
+/* --pasek: o tyle rośnie okno telefonu, gdy przeglądarka chowa swoje paski. Układ liczy się ze stałych svh i lvh,
+   nigdy z bieżącej wysokości okna, więc przy chowaniu paska nic nie przeskakuje. */
+@supports (height: 100lvh) { :root { --pasek: calc(100lvh - 100svh); } }
 
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -55,28 +59,28 @@ button { font: inherit; color: inherit; cursor: pointer; border-radius: 0; }
 .build { --sciana: url(assets/build-tlo.webp); --przod: url(assets/build-przod.webp); --kolor: var(--c2); }
 .review { --sciana: url(assets/review-tlo.webp); --przod: url(assets/review-przod.webp); --kolor: var(--l3); color: var(--m1); }
 .morze { --sciana: url(assets/morze-tlo.webp); --przod: url(assets/morze-przod.webp); --kolor: var(--m0); --strop: 60;
-  height: calc(100vh + var(--p) * 60); height: calc(100svh + var(--p) * 60); min-height: calc(340px + var(--p) * 60); }
+  height: calc(100vh + var(--p) * 60); height: calc(100lvh + var(--p) * 60); min-height: calc(340px + var(--p) * 60); }
 
-.tor { position: absolute; z-index: 1; inset: 0; pointer-events: none; }
-.winda { position: absolute; top: 0; width: 100%; height: 100vh; height: 100svh; min-height: 340px; overflow: hidden; }
+.tor { position: absolute; z-index: 1; inset: 0 0 calc(var(--pasek) * -1); pointer-events: none; }
+.winda { position: absolute; top: 0; width: 100%; height: 100vh; height: 100lvh; min-height: 340px; overflow: hidden; }
 .zywy .winda { position: sticky; }                      /* bez animacji robot i dymek zostają na dachu, niżej stoją kadry */
 #scena { position: absolute; left: 0; bottom: 0; image-rendering: pixelated; visibility: hidden; }
 .zywy #scena { visibility: visible; }
-.bot { position: absolute; left: calc(var(--cxp) - var(--p) * 72); bottom: calc(var(--p) * var(--deck)); width: calc(var(--p) * 60); height: calc(var(--p) * 92);
+.bot { position: absolute; left: calc(var(--cxp) - var(--p) * 72); bottom: calc(var(--pasek) + var(--p) * var(--deck)); width: calc(var(--p) * 60); height: calc(var(--p) * 92);
   padding: 0; border: 0; background: none; pointer-events: auto; -webkit-tap-highlight-color: transparent; touch-action: pan-y; }
 .kadr { position: absolute; z-index: 1; left: calc(var(--cxp) - var(--p) * 100); bottom: calc((var(--strop) - 6) * var(--p)); width: calc(var(--p) * 200); height: auto; image-rendering: pixelated; }
 .morze .kadr { width: calc(var(--p) * 480); left: calc(var(--cxp) - var(--p) * 317); bottom: calc(38 * var(--p)); max-width: none; }
 .zywy .kadr { display: none; }
 
 /* dymek Jarva */
-.bubble { position: absolute; left: calc(var(--cxp) - var(--p) * 8); bottom: calc(var(--p) * (var(--deck) + 52)); width: max-content; max-width: min(300px, calc(100vw - var(--cxp) - 12px + var(--p) * 8));
+.bubble { position: absolute; left: calc(var(--cxp) - var(--p) * 8); bottom: calc(var(--pasek) + var(--p) * (var(--deck) + 52)); width: max-content; max-width: min(300px, calc(100vw - var(--cxp) - 12px + var(--p) * 8));
   padding: 10px 14px 11px; background: var(--w0); color: var(--m1); font: 500 14px/1.45 var(--mono); white-space: pre-line; opacity: 0; transform: translateY(var(--p)); transition: opacity .15s steps(3), transform .15s steps(3);
   box-shadow: var(--p) 0 0 var(--w0), calc(var(--p) * -1) 0 0 var(--w0), 0 var(--p) 0 var(--m0), 0 calc(var(--p) * -1) 0 var(--m0),
     calc(var(--p) * 2) 0 0 var(--m0), calc(var(--p) * -2) 0 0 var(--m0), var(--p) var(--p) 0 var(--m0), calc(var(--p) * -1) var(--p) 0 var(--m0), var(--p) calc(var(--p) * -1) 0 var(--m0), calc(var(--p) * -1) calc(var(--p) * -1) 0 var(--m0); }
 .bubble::after { content: ""; position: absolute; left: calc(var(--p) * 3); top: 100%; width: calc(var(--p) * 6); height: calc(var(--p) * 6); background: var(--w0);
   clip-path: polygon(0 0, 100% 0, 66% 0, 66% 33%, 33% 33%, 33% 66%, 0 66%); }
 .bubble.show { opacity: 1; transform: none; }
-.bubble.koncowy { left: auto; right: calc(100% - var(--cxp) - var(--p) * 2); bottom: calc(var(--p) * (var(--deck) + 99)); max-width: calc(var(--cxp) - 10px); }
+.bubble.koncowy { left: auto; right: calc(100% - var(--cxp) - var(--p) * 2); bottom: calc(var(--pasek) + var(--p) * (var(--deck) + 99)); max-width: calc(var(--cxp) - 10px); }
 .bubble.koncowy::after { left: auto; right: calc(var(--p) * 26); }
 .bubble b { font-weight: 700; color: var(--c4); }
 .bubble .caret { display: inline-block; width: 8px; height: 15px; margin: 0 -11px 0 3px; vertical-align: -2px; background: var(--l2); }
@@ -157,45 +161,48 @@ button { font: inherit; color: inherit; cursor: pointer; border-radius: 0; }
 
 /* telefon i tablet: napis jest na stropie, który mija windę z przodu, pod nim otwarta sala */
 @media (max-width: 699px), (max-width: 1099px) and (orientation: portrait) {
-  .nav { top: 10px; gap: 20px; }
+  /* --wys: 0 na niskim telefonie (560), rośnie z wysokością; od niej zależą odstępy, więc nie ma skoków układu */
+  :root { --wys: clamp(0px, 100vh - 560px, 340px); --wys: clamp(0px, 100svh - 560px, 340px); --gora: env(safe-area-inset-top, 0px); }
+  .nav { top: calc(4px + var(--wys) * .06 + var(--gora)); gap: 20px; }
   .nav-logo img { height: 34px; }
   .nav-links { justify-content: flex-end; gap: 22px; font-size: 16px; }
-  .hero { width: auto; right: var(--bok); top: clamp(64px, 9.5svh, 110px); max-width: 620px; }
+  /* hasło pośrodku nieba: od paska menu do pomysłu nad głową robota */
+  .hero { width: auto; right: var(--bok); top: calc(54px + var(--wys) * .06 + var(--gora)); max-width: 620px; min-height: calc(100vh - var(--p) * 168 - 54px); min-height: calc(100svh - var(--p) * 168 - 54px - var(--wys) * .06 - var(--gora));
+    display: flex; flex-direction: column; justify-content: center; align-items: flex-start; }
   .kicker { font-size: 12px; }
-  .title { margin-top: 14px; }
-  .sub { margin-top: 14px; font-size: 24px; }
-  .hero .btn-start { min-height: 56px; margin-top: 20px; padding: 0 26px; font-size: 19px; }
+  .title { width: 100%; margin-top: calc(9px + var(--wys) * .04); }
+  .sub { margin-top: calc(7px + var(--wys) * .05); font-size: clamp(21px, 21px + var(--wys) * .03, 26px); }
+  .hero .btn-start { min-height: clamp(48px, 48px + var(--wys) * .08, 60px); margin: calc(11px + var(--wys) * .07) 0 0; padding: 0 26px; font-size: 19px; }
   .bubble { font-size: 13px; }
-  .terminal, .plan, .build, .review { --plyta: 146px; height: clamp(var(--plyta) + var(--p) * 178, 100vh, var(--plyta) + var(--p) * 220); height: clamp(var(--plyta) + var(--p) * 178, 100svh, var(--plyta) + var(--p) * 220); }
-  .terminal { --plyta: 236px; --rant: var(--m4); height: clamp(var(--plyta) + var(--p) * 116, 100vh, var(--plyta) + var(--p) * 166); height: clamp(var(--plyta) + var(--p) * 116, 100svh, var(--plyta) + var(--p) * 166); }
-  .pietro[class] > .tabl { min-height: var(--plyta); background: var(--kolor); border-bottom: calc(var(--p) * 2) solid var(--rant); padding: 10px var(--bok); box-shadow: 0 var(--p) 0 var(--m0); }
+  .terminal, .plan, .build, .review { --plyta: calc(146px + var(--wys) * .6); height: clamp(var(--plyta) + var(--p) * 178, 100vh, var(--plyta) + var(--p) * 250); height: clamp(var(--plyta) + var(--p) * 178, 100svh, var(--plyta) + var(--p) * 250); }
+  .terminal { --plyta: calc(236px + var(--wys) * .5); --rant: var(--m4); --sciana: url(assets/terminal-tlo-tel.webp); height: clamp(var(--plyta) + var(--p) * 116, 100vh, var(--plyta) + var(--p) * 214); height: clamp(var(--plyta) + var(--p) * 116, 100svh, var(--plyta) + var(--p) * 214); }
+  .pietro[class] > .tabl { min-height: var(--plyta); background: var(--kolor); border-bottom: calc(var(--p) * 2) solid var(--rant); padding: 8px var(--bok); box-shadow: 0 var(--p) 0 var(--m0); }
   .plan { --rant: #9A9484; } .build { --rant: #24090F; } .review { --rant: #5C8518; }
-  .terminal .tabl { padding: calc(var(--p) * 5 + 6px) var(--bok); }
+  .terminal[class] > .tabl { padding: calc(var(--p) * 5 + 14px) var(--bok) calc(var(--p) * 5 + 8px); }
   .term-bar { height: 44px; }
-  .term-body { flex: none; height: 142px; padding: 12px 14px; font-size: 15px; line-height: 1.45; }
+  .term-body { flex: none; height: calc(var(--plyta) - var(--p) * 12 - 66px); padding: 12px 14px; font-size: clamp(15px, 15px + var(--wys) * .012, 18px); line-height: 1.45; }
   .t-line { margin-top: 6px; }
-  .plan .tabl, .build .tabl, .review .tabl { --cell: calc(var(--p) * 2); display: grid; grid-template-columns: auto 1fr auto; align-content: center; align-items: center; gap: 13px 12px; }
-  .pietro h2 { margin: 0; }
-  .ik { height: calc(var(--p) * 14); }
+  .plan .tabl, .build .tabl, .review .tabl { --cell: min(5px + var(--wys) * .02, (100vw - var(--bok) * 2) / 47); display: grid; grid-template-columns: 1fr auto; align-content: center; align-items: center; row-gap: calc(7px + var(--wys) * .07); }
+  .pietro h2 { grid-area: 2 / 1 / 3 / -1; margin: 0; }
+  .ik { grid-area: 1 / 2; height: calc(var(--p) * 12); }
   .build .ik, .review .ik { height: calc(var(--p) * 10); }
-  .opis { grid-column: 1 / -1; font-size: 18px; line-height: 1.32; }
-  .koniec { z-index: 0; right: var(--bok); top: calc(100% - 100vh + 26px); top: calc(100% - 100svh + 26px); }
-  .koniec .btn-start { min-height: 60px; }
-  .haslo { width: min(100%, 380px); margin-bottom: 20px; }
+  .nr { font-size: 18px; }
+  .opis { grid-column: 1 / -1; font-size: clamp(18px, 18px + var(--wys) * .025, 26px); line-height: 1.32; }
+  /* koniec: wyśrodkowany w wolnym niebie nad latarnią. --okno to wysokość okna, którą app.js wpisuje tylko wtedy, gdy
+     tego ekranu nie widać (dla schowanych pasków jest inna); bez JS połowa drogi między oknem z paskami i bez nich */
+  .koniec { --niebo: calc(var(--okno, 100vh) - var(--p) * 200); z-index: 0; left: var(--bok); right: var(--bok); bottom: calc(var(--p) * 200); height: var(--niebo);
+    display: flex; flex-direction: column; justify-content: center; align-items: center; }
+  @supports (height: 100lvh) { .koniec { --niebo: calc(var(--okno, 100lvh - var(--pasek) / 2) - var(--p) * 200); } }
+  .koniec .btn-start { flex: none; min-height: 60px; margin: 0; }
+  .linki { justify-content: center; margin-top: clamp(14px, (var(--niebo) - 180px) * .15, 22px); }
+  /* hasło maleje z wolnym niebem, a poniżej 220 px (bardzo niskie okno) zostają same przyciski */
+  .haslo { flex: none; width: min(100%, 460px, (var(--niebo) - 170px) * 2.9); max-height: clamp(0px, (var(--niebo) - 220px) * 999, 200px);
+    margin-bottom: min(clamp(0px, (var(--niebo) - 220px) * 999, 99px), clamp(16px, (var(--niebo) - 180px) * .2, 26px)); object-fit: contain; }
 }
-/* wyższy telefon i tablet: większy napis, numer i ikona nad nim */
-@media (min-height: 620px) and (max-width: 699px), (min-height: 620px) and (max-width: 1099px) and (orientation: portrait) {
-  .plan, .build, .review { --plyta: 220px; }
-  .terminal { --plyta: 278px; }
-  .term-body { height: 168px; font-size: 16px; }
-  .plan .tabl, .build .tabl, .review .tabl { --cell: calc(var(--p) * 3); grid-template-columns: 1fr auto; row-gap: 15px; }
-  .pietro h2 { grid-area: 2 / 1 / 3 / -1; }
-  .ik { grid-area: 1 / 2; }
-  .opis { font-size: 21px; }
-}
+/* tablet pionowo */
 @media (min-width: 560px) and (max-width: 699px), (min-width: 560px) and (max-width: 1099px) and (orientation: portrait) {
   .hero { max-width: 560px; }
-  .plan, .build, .review { --plyta: 262px; }
+  .nr { font-size: 22px; }
   .opis { font-size: 26px; }
 }
 
@@ -217,17 +224,7 @@ button { font: inherit; color: inherit; cursor: pointer; border-radius: 0; }
 @media (min-width: 700px) and (max-width: 1200px) and (orientation: landscape) {
   .term-body { padding: 16px 20px; font-size: 16px; }
 }
-/* niskie okna: telefon w poziomie i małe telefony */
-@media (max-height: 700px) and (max-width: 699px) {
-  .haslo { display: none; }
-}
-@media (max-height: 619px) and (max-width: 699px) {
-  .nav { top: 4px; }
-  .hero { top: 54px; }
-  .title { margin-top: 9px; }
-  .sub { margin-top: 7px; font-size: 21px; }
-  .hero .btn-start { min-height: 48px; margin: 11px 0 0; }
-}
+/* telefon w poziomie */
 @media (max-height: 560px) and (min-width: 700px) {
   .nav { top: 6px; }
   .hero { top: 56px; }

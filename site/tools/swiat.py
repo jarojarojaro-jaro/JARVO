@@ -204,6 +204,29 @@ def term():
     return a, belka("m4", "m6", "m2", nity=True)
 
 
+def term_tel(a):
+    """Terminal na telefonie: widać prawie sam szyb, więc w nim stoi szafa z diodami, a nad robotem wisi lampa."""
+    f = PH - 16
+    q = random.Random(5)
+    x, h = C + 6, 184
+    a.box(x, f - h, 60, h, "m3", "m0", "m5", "m1")
+    for j in range(13):
+        y = f - h + 7 + j * 13
+        a.rect(x + 5, y, 50, 10, "m1"); a.rect(x + 5, y, 50, 1, "m4")
+        for k in range(7):
+            a.rect(x + 9 + k * 4, y + 4, 2, 2, q.choice(["l3", "l3", "m4", "l1", "c4"]))
+        a.rect(x + 41, y + 3, 10, 1, "m4"); a.rect(x + 41, y + 5, 10, 1, "m4"); a.rect(x + 41, y + 7, 6, 1, "m4")
+    for k, c in enumerate(("c4", "l2")):              # kable w górę
+        a.rect(x + 14 + k * 5, 0, 2, f - h, c)
+    lx, ly = C - 44, f - 150                          # lampa i jej światło
+    a.dith(lx - 40, ly + 12, 80, f - ly - 12, "m4", lambda X, Y: .4 * (1 - (Y - ly) / (f - ly)) if abs(X - lx) < 12 + (Y - ly) * .3 else 0)
+    a.rect(lx - 1, 0, 2, ly, "m0")
+    for j in range(10):
+        a.rect(lx - 4 - j, ly + j, 8 + j * 2, 1, "c4" if j < 8 else "c3")
+    a.rect(lx - 9, ly + 10, 18, 2, "l3")
+    return a
+
+
 def belka(c, hi, lo, nity=False):
     a = Px(W, 16, c)
     a.rect(0, 0, W, 1, hi); a.rect(0, 1, W, 1, hi); a.rect(0, 11, W, 5, lo); a.rect(0, 15, W, 1, "m0")
@@ -625,6 +648,8 @@ if __name__ == "__main__":
     for n, fn in (("terminal", term), ("plan", plan), ("build", build), ("review", review)):
         a, b = fn()
         save(a, f"{n}-tlo"); save(b, f"{n}-przod")
+        if n == "terminal":
+            save(term_tel(a), "terminal-tlo-tel")
     save(cien(), "cien")
     save(sea(), "morze-tlo"); save(skala(), "morze-przod")
     for w, c in (("PLAN", "#0E121A"), ("BUILD", "#F2F1E8"), ("REVIEW", "#0E121A")):

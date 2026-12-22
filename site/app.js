@@ -100,13 +100,16 @@
     l1: "5C8518", l2: "8FCB26", l3: "B8FF3D", l4: "E2FF9E" }).map(([k, v]) => [k, hex(v)]));
   const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + .5) / 16);
 
-  let ideaTop = 0, P = 3, W = 0, H = 0, cx = 0, gy = 0, buf = null, image = null, deck = FLOOR, stops = [], scrolls = [], tops = [], warp = [], spr = null;
+  let ideaTop = 0, P = 3, W = 0, H = 0, base = 0, sh = 0, rock = 44, cx = 0, gy = 0, buf = null, image = null, deck = FLOOR, stops = [], scrolls = [], tops = [], warp = [], spr = null;
 
+  // najmniejsza wysokość okna telefonu (100svh, paski przeglądarki na wierzchu): dach ma 100svh + 28 pikseli rysunku.
+  // Windę liczymy zawsze od niej, a kiedy paski się chowają, canvas (100lvh) tylko odsłania ciąg dalszy
+  const small = () => floors[0].getBoundingClientRect().height - 28 * parseFloat(getComputedStyle(root).getPropertyValue("--p"));
   // miejsce, w którym platforma stoi na podłodze kolejnych pięter, w pikselach dokumentu
   function measure() {
     const dpr = devicePixelRatio || 1, vw = root.clientWidth, wide = WIDE.matches;
     root.style.removeProperty("--p"); root.style.removeProperty("--cxp"); root.style.removeProperty("--cell");
-    const sh = winda.clientHeight;
+    sh = small();
     let want = wide ? vw / 480 : vw < 560 ? vw / 195 : vw / 250;
     let k = Math.max(1, Math.min(Math.round(want * dpr), Math.floor(sh / 214 * dpr)));
     while (vw / (k / dpr) > 585) k++;                    // tło ma 600 pikseli szerokości
@@ -118,23 +121,28 @@
       const bok = parseFloat(getComputedStyle($(".nav")).left);
       root.style.setProperty("--cell", clamp(Math.floor((cx - 92 - bok / P) / 47), 2, 4) * P + "px");
     }
-    W = Math.ceil(vw / P); H = Math.ceil(sh / P); gy = H - deck;
+    W = Math.ceil(vw / P); base = Math.ceil(sh / P - .01); const more = Math.max(0, winda.clientHeight - sh), below = Math.ceil(more / P - .01); H = base + below; gy = base - deck;
     canvas.width = W; canvas.height = H;
-    canvas.style.width = W * P + "px"; canvas.style.height = H * P + "px";
+    canvas.style.width = W * P + "px"; canvas.style.height = H * P + "px"; canvas.style.bottom = more - below * P + "px";
     image = ctx.createImageData(W, H); buf = new Uint32Array(image.data.buffer);
     remeasure();
   }
   function remeasure() {
+    const last = floors[floors.length - 1].getBoundingClientRect();
+    if (last.top > innerHeight || last.bottom < 0) root.style.setProperty("--okno", innerHeight + "px");
     const y0 = scrollY + winda.parentNode.getBoundingClientRect().top;
     ideaTop = WIDE.matches ? 0 : ($(".hero").getBoundingClientRect().bottom + scrollY) / P + 13;     // pod przyciskiem, nie na nim
     tops = floors.map((f) => scrollY + f.getBoundingClientRect().top - y0);
-    const sh = winda.clientHeight;
+    sh = small();
     stars();
     stops = floors.map((f, i) => {
       const end = tops[i] + f.offsetHeight;
       return i === 0 || i === floors.length - 1 ? end - ROCK * P : end - FLOOR * P;
     });
-    scrolls = stops.map((y, i) => y + (i === floors.length - 1 ? ROCK : FLOOR) * P - sh);
+    // na końcu strony okno bez pasków sięga niżej, więc winda schodzi do skały o tyle samo
+    const over = Math.max(0, innerHeight - sh);
+    rock = ROCK - over / P;
+    scrolls = stops.map((y, i) => i === floors.length - 1 ? y + ROCK * P - sh - over : y + FLOOR * P - sh);
     // na wąskim ekranie napis piętra zasłania windę: praca (pomysł, rysunek, budowa, poprawki) zaczyna się, gdy ją widać
     warp = [0, 0, INK[0] - 1, BUILD[0] - 2, REVIEW[0] - 3].map((s, i) => [s, s && !WIDE.matches ? clamp((floors[i].querySelector(".tabl").offsetHeight + 56 * P) / (stops[i] - stops[i - 1]), s, .8) : s]);
   }
@@ -159,14 +167,14 @@
       }
     }
   }
-  const deckY = () => clamp(scrollY, 0, root.scrollHeight) + winda.clientHeight - deck * P;       // platforma w świecie
+  const deckY = () => clamp(scrollY, 0, root.scrollHeight) + sh - deck * P;       // platforma w świecie
   function progress() {
     const y = clamp(scrollY, 0, root.scrollHeight), end = scrolls.length - 1;
     let i = 1;
     while (i < end && y > scrolls[i]) i++;
     let f = clamp((y - scrolls[i - 1]) / (scrolls[i] - scrolls[i - 1]));
-    const d = i < end ? FLOOR : Math.round(FLOOR + (ROCK - FLOOR) * ease(span(f, .3, .95)));
-    if (d !== deck) { deck = d; gy = H - deck; root.style.setProperty("--deck", deck); }
+    const d = i < end ? FLOOR : Math.round(FLOOR + (rock - FLOOR) * ease(span(f, .3, .95)));
+    if (d !== deck) { deck = d; gy = base - deck; root.style.setProperty("--deck", deck); }
     const [s, at] = warp[i] || [0, 0];
     if (at > s) f = f < at ? f * s / at : s + (f - at) * (1 - s) / (1 - at);
     return i - 1 + f;
@@ -533,7 +541,7 @@
 
   let sizeKey = "";
   function resize(force) {
-    const key = [root.clientWidth, winda.clientHeight, devicePixelRatio].join();
+    const key = [root.clientWidth, winda.clientHeight, Math.round(small()), devicePixelRatio].join();
     if (!live && !force) return;
     if (key !== sizeKey || force) { sizeKey = key; measure(); settle(); draw(performance.now(), 0); } else remeasure();
     wakeUp();
