@@ -33,7 +33,6 @@ static SCHEMAT: LazyLock<Value> =
 static RE_SRT_CZAS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(\d+:\d\d:\d\d[,.]\d+)\s*-->\s*(\d+:\d\d:\d\d[,.]\d+)").expect("wzorzec czasu SRT"));
 static RE_PTS_TIME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"pts_time:([\d.]+)").expect("wzorzec pts_time"));
-static RE_KONIEC_ZDANIA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?…]$").expect("wzorzec końca zdania"));
 
 pub const OSIE: [&str; 7] = [
     "hook",
@@ -780,7 +779,6 @@ fn wynik_rubryki(k: &Map<String, Value>) -> Result<Map<String, Value>, BladSkryp
 
 struct WynikFf {
     returncode: i32,
-    stdout: String,
     stderr: String,
 }
 
@@ -800,7 +798,6 @@ fn ff(args: &[String]) -> Result<WynikFf, BladSkryptu> {
         .map_err(|e| blad_sys(e, Path::new(&cmd[0])))?;
     Ok(WynikFf {
         returncode: out.status.code().unwrap_or(1),
-        stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
     })
 }
@@ -1420,21 +1417,21 @@ fn puls(film: &Path, prog: f64, min_s: f64) -> Result<Value, BladSkryptu> {
             if start.is_none() {
                 start = Some(i as i64);
             }
-        } else if let Some(st) = start.take() {
-            if (i as i64 - st) as f64 >= min_s {
-                let st_u = st as usize;
-                let sr = if st_u < i {
-                    sek[st_u..i].iter().sum::<f64>() / (i - st_u) as f64
-                } else {
-                    0.0
-                };
-                let mut m = Map::new();
-                m.insert("od".to_owned(), Value::Number(Number::from(st)));
-                m.insert("do".to_owned(), Value::Number(Number::from(i as i64)));
-                m.insert("sek".to_owned(), Value::Number(Number::from(i as i64 - st)));
-                m.insert("srednio".to_owned(), f64_value(edytor::zaokraglij(sr, 2)));
-                wolne.push(m);
-            }
+        } else if let Some(st) = start.take()
+            && (i as i64 - st) as f64 >= min_s
+        {
+            let st_u = st as usize;
+            let sr = if st_u < i {
+                sek[st_u..i].iter().sum::<f64>() / (i - st_u) as f64
+            } else {
+                0.0
+            };
+            let mut m = Map::new();
+            m.insert("od".to_owned(), Value::Number(Number::from(st)));
+            m.insert("do".to_owned(), Value::Number(Number::from(i as i64)));
+            m.insert("sek".to_owned(), Value::Number(Number::from(i as i64 - st)));
+            m.insert("srednio".to_owned(), f64_value(edytor::zaokraglij(sr, 2)));
+            wolne.push(m);
         }
     }
     let suma: i64 = wolne
@@ -1650,7 +1647,9 @@ fn domyslne_klipu(c: &Dane) -> Dane {
     d
 }
 
-pub(crate) fn ciecia_projektu(proj: &Dane) -> Result<(Vec<Map<String, Value>>, Vec<Value>), BladSkryptu> {
+type CieciaProjektu = (Vec<Map<String, Value>>, Vec<Value>);
+
+pub(crate) fn ciecia_projektu(proj: &Dane) -> Result<CieciaProjektu, BladSkryptu> {
     let proj_map = proj.jako_dict().ok_or_else(|| {
         traceback(
             "AttributeError",
@@ -1830,9 +1829,8 @@ fn lista_tekstow(c: &Map<String, Value>, klucz: &str) -> Vec<String> {
 }
 
 fn dopisz_liste(c: &mut Map<String, Value>, klucz: &str, tekst: String) {
-    match c.get_mut(klucz) {
-        Some(Value::Array(a)) => a.push(Value::String(tekst)),
-        _ => {}
+    if let Some(Value::Array(a)) = c.get_mut(klucz) {
+        a.push(Value::String(tekst))
     }
 }
 
@@ -2801,7 +2799,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                 .filter(|s| !s.is_empty())
                 .map(sciezka);
             let okno_arg = pola.get("okno").and_then(Value::as_f64).unwrap_or(1.5);
-            let okno = okno_arg.min(5.0).max(0.3);
+            let okno = okno_arg.clamp(0.3, 5.0);
             let tylko_arg = pola.get("tylko").and_then(Value::as_str).filter(|s| !s.is_empty());
             let tylko: Option<Vec<i64>> = match tylko_arg {
                 Some(s) => {
@@ -2852,7 +2850,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     } else {
         println!("{}", fjson::dumps(&r, false, false, Some(2)));
     }
-    let ok = r.get("ok").map_or(true, fjson::prawdziwa);
+    let ok = r.get("ok").is_none_or(fjson::prawdziwa);
     Ok(if ok { 0 } else { 1 })
 }
 

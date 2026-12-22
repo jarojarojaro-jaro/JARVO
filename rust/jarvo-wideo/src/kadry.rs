@@ -132,6 +132,7 @@ fn str_py(v: &Value) -> String {
     fjson::tekst_pythona(v)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn podpis(
     teksty: &mut Vec<TekstRys>,
     x: f64,
@@ -435,7 +436,7 @@ impl PyRandom {
         let mut shift = 0u32;
         for i in 0..words {
             let mut v = self.gen_u32() as u128;
-            if i == words - 1 && k % 32 != 0 {
+            if i == words - 1 && !k.is_multiple_of(32) {
                 v >>= 32 - (k % 32);
             }
             res |= v << shift;
@@ -648,9 +649,7 @@ impl Strumien {
         let mut buf = vec![0u8; self.n];
         let mut filled = 0usize;
         while filled < self.n {
-            let Some(stdout) = self.stdout.as_mut() else {
-                return None;
-            };
+            let stdout = self.stdout.as_mut()?;
             match stdout.read(&mut buf[filled..]) {
                 Ok(0) => return None,
                 Ok(k) => filled += k,
@@ -682,7 +681,7 @@ fn arkusz_klatek(
         let cw = part[0].w;
         let ch = part[0].h;
         let cols = kolumny.min(part.len());
-        let rows = (part.len() + kolumny - 1) / kolumny;
+        let rows = part.len().div_ceil(kolumny);
         let mut canvas = RgbImage::nowy(cols * cw, rows * ch, [0x0b, 0x0d, 0x12]);
         for (i, im) in part.iter().enumerate() {
             let x = ((i % kolumny) * cw) as i64;
@@ -857,14 +856,14 @@ fn rozbior(
                     baza = Some(f.clone());
                     mx = vec![0.0f32; (mw * mh) as usize];
                 } else if let Some(p) = &poprz {
-                    for p_idx in 0..(mw * mh) as usize {
+                    for (p_idx, m) in mx.iter_mut().enumerate() {
                         let idx = 3 * p_idx;
                         let suma = ((f[idx] as i16 - p[idx] as i16).abs()
                             + (f[idx + 1] as i16 - p[idx + 1] as i16).abs()
                             + (f[idx + 2] as i16 - p[idx + 2] as i16).abs()) as f64;
                         let d = (suma / 3.0) as f32;
-                        if d > mx[p_idx] {
-                            mx[p_idx] = d;
+                        if d > *m {
+                            *m = d;
                         }
                     }
                 }
@@ -949,12 +948,12 @@ fn rozbior(
                             (3, 2),
                         );
                     }
-                    if c == 14 || j >= n - 1 {
-                        if let Some((sheet, teksty)) = otwarte.remove(&t) {
-                            let dest = out_dir.join("przejscia").join(format!("P{:02}.jpg", t + 1));
-                            krytyka::zapisz_jpeg(&sheet, &dest, &teksty, 85, &tmp, &mut licznik)?;
-                            arkusze_przejsc.insert(t, edytor::tekst_sciezki(&dest));
-                        }
+                    if (c == 14 || j >= n - 1)
+                        && let Some((sheet, teksty)) = otwarte.remove(&t)
+                    {
+                        let dest = out_dir.join("przejscia").join(format!("P{:02}.jpg", t + 1));
+                        krytyka::zapisz_jpeg(&sheet, &dest, &teksty, 85, &tmp, &mut licznik)?;
+                        arkusze_przejsc.insert(t, edytor::tekst_sciezki(&dest));
                     }
                 }
             }
@@ -1427,17 +1426,16 @@ fn linie_mowy(slowa: &[(f64, f64, String)], ciecia: &[f64]) -> Vec<(f64, f64, St
     let mut out: Vec<(f64, f64, String)> = Vec::new();
     let mut akt: Vec<(f64, f64, String)> = Vec::new();
     for (a, b, t) in posortowane {
-        if let Some((pa, pb, pt)) = akt.last().cloned() {
-            if a - pb > PAUZA_LINII
+        if let Some((pa, pb, pt)) = akt.last().cloned()
+            && (a - pb > PAUZA_LINII
                 || RE_KONIEC_ZDANIA.is_match(&pt)
                 || akt.len() >= SLOW_W_LINII
-                || ciecia.iter().any(|&c| (pa + pb) / 2.0 < c && c <= (a + b) / 2.0)
-            {
-                let start = akt[0].0;
-                let tekst = akt.iter().map(|w| w.2.clone()).collect::<Vec<_>>().join(" ");
-                out.push((start, pb, tekst));
-                akt.clear();
-            }
+                || ciecia.iter().any(|&c| (pa + pb) / 2.0 < c && c <= (a + b) / 2.0))
+        {
+            let start = akt[0].0;
+            let tekst = akt.iter().map(|w| w.2.clone()).collect::<Vec<_>>().join(" ");
+            out.push((start, pb, tekst));
+            akt.clear();
         }
         akt.push((a, b, t));
     }
@@ -1450,12 +1448,14 @@ fn linie_mowy(slowa: &[(f64, f64, String)], ciecia: &[f64]) -> Vec<(f64, f64, St
     out
 }
 
+type MowaFilmu = (Vec<(f64, f64, String)>, Vec<(f64, f64, String)>, String);
+
 fn mowa_filmu(
     film: &Path,
     plik_arg: Option<&Path>,
     transkrybuj: bool,
     ciecia: &[f64],
-) -> Result<(Vec<(f64, f64, String)>, Vec<(f64, f64, String)>, String), BladSkryptu> {
+) -> Result<MowaFilmu, BladSkryptu> {
     let mut plik: Option<PathBuf> = plik_arg.map(Path::to_path_buf);
     if plik.is_none() {
         for b in nazwy_bazowe(&edytor::rdzen_sciezki(film)) {
@@ -2062,10 +2062,10 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             let co = pola.get("co").and_then(Value::as_f64).filter(|c| *c > 0.0);
             let prog = pola.get("prog").and_then(Value::as_f64).unwrap_or(0.35);
             let r = obejrzyj(&film, &out_dir, co, prog, mowa.as_deref(), !bez_mowy, qa_opcje.as_ref())?;
-            if let Some(kontrola) = pola.get("kontrola").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                if let Some(q) = r.get("qa").filter(|v| fjson::prawdziwa(v)) {
-                    wl::dopisz_kontrole(&sciezka(kontrola), "qa", q).map_err(BladSkryptu::from)?;
-                }
+            if let Some(kontrola) = pola.get("kontrola").and_then(Value::as_str).filter(|s| !s.is_empty())
+                && let Some(q) = r.get("qa").filter(|v| fjson::prawdziwa(v))
+            {
+                wl::dopisz_kontrole(&sciezka(kontrola), "qa", q).map_err(BladSkryptu::from)?;
             }
             let json = pola.get("json").is_some_and(fjson::prawdziwa);
             if json {
@@ -2120,7 +2120,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             let bez_ruchu = pola.get("bez_ruchu").is_some_and(fjson::prawdziwa);
             let ruch = !bez_ruchu;
             let fps_arg = pola.get("fps").and_then(Value::as_f64).unwrap_or(2.0);
-            let fps = fps_arg.min(10.0).max(0.25);
+            let fps = fps_arg.clamp(0.25, 10.0);
             let o = pola.get("o").and_then(Value::as_str).unwrap_or("out/wideo/wzor");
             let prog = pola.get("prog").and_then(Value::as_f64).unwrap_or(PROG_PRZEJSCIA);
             let przerwa = pola
@@ -2214,10 +2214,10 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                 let mut ruchy: Vec<f64> = Vec::new();
                 if let Some(odcinki) = r.get("odcinki").and_then(Value::as_array) {
                     for o in odcinki {
-                        if let Some(v) = o.get("ruch_proc").filter(|v| !v.is_null()) {
-                            if let Some(f) = v.as_f64() {
-                                ruchy.push(f);
-                            }
+                        if let Some(v) = o.get("ruch_proc").filter(|v| !v.is_null())
+                            && let Some(f) = v.as_f64()
+                        {
+                            ruchy.push(f);
                         }
                     }
                 }

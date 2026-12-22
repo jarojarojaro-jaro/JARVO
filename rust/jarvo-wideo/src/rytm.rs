@@ -37,6 +37,7 @@ pub const ENV_SR: f64 = 100.0;
 pub const TOL: f64 = 0.035;
 pub const NAJ_ODSTEP: i64 = 16;
 
+#[derive(Debug)]
 pub struct Pasmo {
     pub nazwa: &'static str,
     pub filtry: &'static [&'static str],
@@ -155,7 +156,7 @@ pub fn envelope(path: &Path, start: f64, end: Option<f64>, af: Option<&str>, sr:
         )));
     }
     let mut pcm: Vec<i16> = Vec::with_capacity(raw.len() / 2);
-    for b in raw[..raw.len() - raw.len() % 2].chunks_exact(2) {
+    for b in raw[..raw.len() - raw.len() % 2].as_chunks::<2>().0 {
         pcm.push(i16::from_le_bytes([b[0], b[1]]));
     }
     let hop = sr / 100;
@@ -410,8 +411,8 @@ pub fn piki(on: &[f64], odstep: f64) -> Vec<(f64, f64)> {
             wybrane.push(i);
             let start = (i as i64 - d as i64 + 1).max(0) as usize;
             let end = ((i as i64 + d as i64).min(on.len() as i64)).max(0) as usize;
-            for j in start..end {
-                zajete[j] = true;
+            for z in &mut zajete[start..end] {
+                *z = true;
             }
         }
     }
@@ -841,16 +842,17 @@ fn najmocniejsze(uderzenia: &[Uderzenie], bity: &[f64], okres: f64, ile: usize) 
     }
     let mut kandydaci: Vec<Kand> = Vec::new();
     for u in uderzenia {
-        if u.k == "stopa" && u.t >= bity[0] + 1.0 - TOL {
-            if let Some(b) = najblizszy(bity, u.t) {
-                let bit = bity.iter().position(|&x| x == b).unwrap_or(0);
-                kandydaci.push(Kand {
-                    t: u.t,
-                    s: u.s,
-                    bit,
-                    na_bicie: (b - u.t).abs() <= TOL,
-                });
-            }
+        if u.k == "stopa"
+            && u.t >= bity[0] + 1.0 - TOL
+            && let Some(b) = najblizszy(bity, u.t)
+        {
+            let bit = bity.iter().position(|&x| x == b).unwrap_or(0);
+            kandydaci.push(Kand {
+                t: u.t,
+                s: u.s,
+                bit,
+                na_bicie: (b - u.t).abs() <= TOL,
+            });
         }
     }
     let mut out: Vec<Kand> = Vec::new();
