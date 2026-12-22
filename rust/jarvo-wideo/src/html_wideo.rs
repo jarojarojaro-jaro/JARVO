@@ -32,8 +32,8 @@ use crate::edytor;
 use crate::krytyka::{self, KatalogTymczasowyGuard, RgbImage, TekstRys};
 use crate::narzedzia as nz;
 use crate::pomiar as pm;
-use crate::przegladarka::{OpcjeStrony, OpcjeZrzutu, Przegladarka};
 use crate::projekt;
+use crate::przegladarka::{OpcjeStrony, OpcjeZrzutu, Przegladarka};
 use crate::wideo_lib as wl;
 
 const BANG_SEEK: &str = r#"async (t) => {
@@ -140,7 +140,9 @@ fn preset(nazwa: &str) -> Option<Preset> {
         "bang" => Preset {
             param: None,
             jednostka: None,
-            gotowe: Some("window.OPENER && window.OPENER.ready && (!window.OPENER.clipsReady || window.OPENER.clipsReady())"),
+            gotowe: Some(
+                "window.OPENER && window.OPENER.ready && (!window.OPENER.clipsReady || window.OPENER.clipsReady())",
+            ),
             seek: Some(BANG_SEEK),
             selektor: None,
             query: &[("clean", "1")],
@@ -366,8 +368,12 @@ fn pole_v<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, BladSkryptu> {
 
 fn liczba_pole(v: &Value, klucz: &str) -> Result<f64, BladSkryptu> {
     let x = pole_v(v, klucz)?;
-    x.as_f64()
-        .ok_or_else(|| traceback("TypeError", format!("'{}' object is not a number", fjson::typ_pythona(x))))
+    x.as_f64().ok_or_else(|| {
+        traceback(
+            "TypeError",
+            format!("'{}' object is not a number", fjson::typ_pythona(x)),
+        )
+    })
 }
 
 fn f64_value(x: f64) -> Value {
@@ -660,13 +666,7 @@ fn uses_netloc(scheme: &str) -> bool {
     )
 }
 
-pub(crate) fn urlunsplit_py(
-    scheme: &str,
-    netloc: &str,
-    path: &str,
-    query: &str,
-    fragment: &str,
-) -> String {
+pub(crate) fn urlunsplit_py(scheme: &str, netloc: &str, path: &str, query: &str, fragment: &str) -> String {
     let mut url = path.to_owned();
     if !netloc.is_empty() || (!scheme.is_empty() && uses_netloc(scheme) && !url.starts_with("//")) {
         if !url.is_empty() && !url.starts_with('/') {
@@ -743,7 +743,11 @@ pub(crate) fn urljoin_py(base: &str, url: &str) -> String {
         return urlunsplit_py(&b_scheme, &u_netloc, &u_path, &u_query, &u_frag);
     }
     let (new_path, new_query) = if u_path.is_empty() {
-        let q = if u_query.is_empty() { b_query.clone() } else { u_query.clone() };
+        let q = if u_query.is_empty() {
+            b_query.clone()
+        } else {
+            u_query.clone()
+        };
         (b_path.clone(), q)
     } else if u_path.starts_with('/') {
         (usun_kropki_sciezki(&u_path), u_query.clone())
@@ -850,9 +854,7 @@ fn ile_przegladarek(klatek: i64, zadane: Option<i64>, rdzenie: Option<i64>, woln
     let zadane = match zadane {
         Some(z) if z != 0 => z,
         _ => {
-            let rdzenie = rdzenie
-                .filter(|r| *r != 0)
-                .unwrap_or_else(|| cpu_count().unwrap_or(2));
+            let rdzenie = rdzenie.filter(|r| *r != 0).unwrap_or_else(|| cpu_count().unwrap_or(2));
             let wolne_gb = wolne_gb.unwrap_or_else(|| wl::wolna_pamiec().1);
             let a = 4i64.min((rdzenie / 2).max(1));
             let b = (wolne_gb.trunc() as i64).max(1);
@@ -957,7 +959,11 @@ fn encode_cmd(pattern: &str, fps: f64, out: &Path, alfa: bool) -> Result<Vec<Str
         kod.obraz(&format!("pad=ceil(iw/2)*2:ceil(ih/2)*2,{}", wl::TV_RANGE)),
     ]);
     cmd.extend(kod.wyjscie.iter().cloned());
-    cmd.extend(["-movflags".to_owned(), "+faststart".to_owned(), edytor::tekst_sciezki(out)]);
+    cmd.extend([
+        "-movflags".to_owned(),
+        "+faststart".to_owned(),
+        edytor::tekst_sciezki(out),
+    ]);
     Ok(cmd)
 }
 
@@ -977,9 +983,12 @@ fn lottie_check(data: &Value) -> Result<Vec<String>, BladSkryptu> {
         }
     }
     if problems.is_empty() {
-        let obj = data
-            .as_object()
-            .ok_or_else(|| traceback("TypeError", format!("'{}' object is not subscriptable", fjson::typ_pythona(data))))?;
+        let obj = data.as_object().ok_or_else(|| {
+            traceback(
+                "TypeError",
+                format!("'{}' object is not subscriptable", fjson::typ_pythona(data)),
+            )
+        })?;
         if !obj.get("layers").is_some_and(fjson::prawdziwa) {
             problems.push("pusta lista layers".to_owned());
         }
@@ -1095,7 +1104,7 @@ pub(crate) fn capture(
         let cdp = if lekki { false } else { page.cdp_init()? };
         let seek = niepusty(&o.seek);
         let mut frames: Vec<PathBuf> = Vec::with_capacity(times.len());
-        if let Some(seek_js) = seek {
+        if seek.is_some() {
             let url = page_url(&src_owned, &o.query)?;
             if let Some(msg) = page.goto(&url, "load", None)? {
                 return Err(blad_strony(msg));
@@ -1198,14 +1207,26 @@ pub(crate) fn capture_rownolegle(
 ) -> Result<Vec<PathBuf>, BladSkryptu> {
     let kawalki = odcinki(times, names, n);
     if kawalki.len() <= 1 {
-        return capture(src, times, names, out_dir, o, fps, size, size_explicit, scale, alfa, wait_ms);
+        return capture(
+            src,
+            times,
+            names,
+            out_dir,
+            o,
+            fps,
+            size,
+            size_explicit,
+            scale,
+            alfa,
+            wait_ms,
+        );
     }
     let wyniki: Vec<Result<Vec<PathBuf>, BladSkryptu>> = thread::scope(|s| {
         let mut handles = Vec::new();
         for (ts, ns) in &kawalki {
-            handles.push(s.spawn(move || {
-                capture(src, ts, ns, out_dir, o, fps, size, size_explicit, scale, alfa, wait_ms)
-            }));
+            handles.push(
+                s.spawn(move || capture(src, ts, ns, out_dir, o, fps, size, size_explicit, scale, alfa, wait_ms)),
+            );
         }
         handles
             .into_iter()
@@ -1572,7 +1593,10 @@ fn wczytaj_png_rgba(path: &Path) -> Result<ObrazRgba, BladSkryptu> {
     } else {
         Err(traceback(
             "OSError",
-            format!("cannot identify image file {}", system::repr_napisu(&edytor::tekst_sciezki(path))),
+            format!(
+                "cannot identify image file {}",
+                system::repr_napisu(&edytor::tekst_sciezki(path))
+            ),
         ))
     }
 }
@@ -1704,7 +1728,10 @@ fn sheet(frames: &[PathBuf], labels: &[String], out: &Path, width: i64) -> Resul
 
 fn blend(paths: &[PathBuf], out: &Path, alfa: bool) -> Result<PathBuf, BladSkryptu> {
     if paths.is_empty() {
-        return Err(traceback("TypeError", "unsupported operand type(s) for /: 'NoneType' and 'int'"));
+        return Err(traceback(
+            "TypeError",
+            "unsupported operand type(s) for /: 'NoneType' and 'int'",
+        ));
     }
     let pierwszy = wczytaj_png_rgba(&paths[0])?;
     let (w, h) = (pierwszy.w, pierwszy.h);
@@ -1715,7 +1742,10 @@ fn blend(paths: &[PathBuf], out: &Path, alfa: bool) -> Result<PathBuf, BladSkryp
     for p in &paths[1..] {
         let obraz = wczytaj_png_rgba(p)?;
         if obraz.w != w || obraz.h != h {
-            return Err(traceback("ValueError", "operands could not be broadcast together with shapes"));
+            return Err(traceback(
+                "ValueError",
+                "operands could not be broadcast together with shapes",
+            ));
         }
         for (i, px) in obraz.px.iter().enumerate() {
             acc[i] += *px as f32;
@@ -1833,11 +1863,7 @@ impl Drop for Serwer {
     }
 }
 
-pub(crate) fn serve(
-    root: PathBuf,
-    lib: bool,
-    alias: Vec<(String, PathBuf)>,
-) -> Result<Serwer, BladSkryptu> {
+pub(crate) fn serve(root: PathBuf, lib: bool, alias: Vec<(String, PathBuf)>) -> Result<Serwer, BladSkryptu> {
     let konfiguracja = if lib {
         KonfiguracjaSerwera {
             root,
@@ -1861,8 +1887,8 @@ pub(crate) fn serve(
             aliasy: alias,
         }
     };
-    let listener = TcpListener::bind(("127.0.0.1", 0))
-        .map_err(|e| BladSkryptu::from(Blad::systemu(e, Path::new("127.0.0.1"))))?;
+    let listener =
+        TcpListener::bind(("127.0.0.1", 0)).map_err(|e| BladSkryptu::from(Blad::systemu(e, Path::new("127.0.0.1"))))?;
     let port = listener
         .local_addr()
         .map_err(|e| BladSkryptu::from(Blad::bez_sciezki(e)))?
@@ -1964,8 +1990,8 @@ fn posixpath_normpath(path: &str) -> String {
     if path.is_empty() {
         return ".".to_owned();
     }
-    let initial_slashes = path.starts_with('/')
-        && (!path.starts_with("//") || (path.starts_with("///") && !path.starts_with("////")));
+    let initial_slashes =
+        path.starts_with('/') && (!path.starts_with("//") || (path.starts_with("///") && !path.starts_with("////")));
     let mut comps: Vec<&str> = Vec::new();
     for comp in path.split('/') {
         if comp.is_empty() || comp == "." {
@@ -2131,15 +2157,19 @@ fn guess_type(path: &Path) -> &'static str {
     "application/octet-stream"
 }
 
-fn wyslij_liste_katalogu(
-    stream: &mut TcpStream,
-    katalog: &Path,
-    target: &str,
-    head: bool,
-) -> std::io::Result<()> {
+fn wyslij_liste_katalogu(stream: &mut TcpStream, katalog: &Path, target: &str, head: bool) -> std::io::Result<()> {
     let wpisy = match fs::read_dir(katalog) {
         Ok(r) => r,
-        Err(_) => return wyslij_blad(stream, 404, "No permission to list directory", "No permission to list directory", "Nothing matches the given URI.", head),
+        Err(_) => {
+            return wyslij_blad(
+                stream,
+                404,
+                "No permission to list directory",
+                "No permission to list directory",
+                "Nothing matches the given URI.",
+                head,
+            );
+        }
     };
     let mut nazwy: Vec<String> = wpisy
         .flatten()
@@ -2167,7 +2197,10 @@ fn wyslij_liste_katalogu(
             displayname = format!("{name}/");
             linkname = format!("{name}/");
         }
-        if fs::symlink_metadata(&full).map(|m| m.file_type().is_symlink()).unwrap_or(false) {
+        if fs::symlink_metadata(&full)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false)
+        {
             displayname = format!("{name}@");
         }
         r.push(format!(
@@ -2222,13 +2255,27 @@ fn obsluz_get(
             None => return wyslij_liste_katalogu(stream, &sciezka, target, head),
         }
     } else if przetlumaczona.ukosnik_koncowy {
-        return wyslij_blad(stream, 404, "File not found", "File not found", "Nothing matches the given URI.", head);
+        return wyslij_blad(
+            stream,
+            404,
+            "File not found",
+            "File not found",
+            "Nothing matches the given URI.",
+            head,
+        );
     }
     let ctype = guess_type(&sciezka);
     let mut plik = match fs::File::open(&sciezka) {
         Ok(f) => f,
         Err(_) => {
-            return wyslij_blad(stream, 404, "File not found", "File not found", "Nothing matches the given URI.", head);
+            return wyslij_blad(
+                stream,
+                404,
+                "File not found",
+                "File not found",
+                "Nothing matches the given URI.",
+                head,
+            );
         }
     };
     let meta = plik.metadata()?;
@@ -2383,10 +2430,7 @@ fn lottie_render(
         let httpd = serve(
             tmp.clone(),
             false,
-            vec![
-                ("/ck/".to_owned(), ck.clone()),
-                ("/scene/".to_owned(), scene.clone()),
-            ],
+            vec![("/ck/".to_owned(), ck.clone()), ("/scene/".to_owned(), scene.clone())],
         )?;
         let url = format!("http://127.0.0.1:{}/index.html", httpd.port());
         fs::create_dir_all(out_dir).map_err(|e| BladSkryptu::from(Blad::systemu(e, out_dir)))?;
@@ -2516,7 +2560,7 @@ fn zmierz(
             timeout_ms: TIMEOUT_MS,
         })?;
         let seek = niepusty(&o.seek);
-        if let Some(seek_js) = seek {
+        if seek.is_some() {
             let url = page_url(&src_owned, &o.query)?;
             if let Some(msg) = page.goto(&url, "load", None)? {
                 return Err(blad_strony(msg));
@@ -2682,7 +2726,7 @@ fn zmierz(
             czcionki,
             bledy_js,
             zasoby,
-            rozmiar: rozmiar,
+            rozmiar,
         })
     })();
     drop(httpd);
@@ -2720,17 +2764,15 @@ fn raport_pomiaru(
             let full = pole_v(x, "full")?
                 .as_str()
                 .ok_or_else(|| traceback("TypeError", "full nie jest napisem"))?;
-            if a >= 0.6
-                && seen.chars().count() as f64 >= full.chars().count() as f64 * 0.98
-                && jpgs.contains_key(&i)
-            {
-                let id = pm::IdTekstu::z_value(pole_v(x, "id")?)
-                    .ok_or_else(|| traceback("TypeError", "zły id tekstu"))?;
+            if a >= 0.6 && seen.chars().count() as f64 >= full.chars().count() as f64 * 0.98 && jpgs.contains_key(&i) {
+                let id =
+                    pm::IdTekstu::z_value(pole_v(x, "id")?).ok_or_else(|| traceback("TypeError", "zły id tekstu"))?;
                 chwile.entry(id).or_default().push((i, x.clone()));
             }
         }
     }
-    let mut grupy: BTreeMap<usize, Vec<(pm::IdTekstu, (f64, f64, f64, f64))>> = BTreeMap::new();
+    type GrupyChwil = BTreeMap<usize, Vec<(pm::IdTekstu, (f64, f64, f64, f64))>>;
+    let mut grupy: GrupyChwil = BTreeMap::new();
     for (tid, lista) in &chwile {
         let (i, x) = &lista[lista.len() / 2];
         let bbox = (
@@ -2817,14 +2859,8 @@ fn raport_pomiaru(
                 .push(full.to_owned());
         }
     }
-    let brak = pole_v(czcionki, "brak")?
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let bledne = pole_v(czcionki, "bledne")?
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
+    let brak = pole_v(czcionki, "brak")?.as_array().cloned().unwrap_or_default();
+    let bledne = pole_v(czcionki, "bledne")?.as_array().cloned().unwrap_or_default();
     let mut wszystkie = brak.clone();
     for b in bledne {
         if !brak.contains(&b) {
@@ -2866,7 +2902,10 @@ fn raport_pomiaru(
             "opis".to_owned(),
             Value::String(format!("błąd JavaScript: {}", skroc_znaki(e, 160))),
         );
-        m.insert("poprawka".to_owned(), Value::String("napraw skrypt animacji".to_owned()));
+        m.insert(
+            "poprawka".to_owned(),
+            Value::String("napraw skrypt animacji".to_owned()),
+        );
         m.insert("od".to_owned(), f64_value(0.0));
         m.insert("do".to_owned(), dlugosc_val.clone());
         ust.push(Value::Object(m));
@@ -2959,10 +2998,7 @@ fn html_opts(pola: &Map<String, Value>) -> Result<Opcje, BladSkryptu> {
         seek: pole_opt_string(pola, "seek"),
         selektor: pole_opt_string(pola, "selektor"),
         query,
-        serwer: pola
-            .get("serwer")
-            .and_then(Value::as_bool)
-            .filter(|b| *b),
+        serwer: pola.get("serwer").and_then(Value::as_bool).filter(|b| *b),
     };
     resolve_opts(pola.get("preset").and_then(Value::as_str), flagi)
 }
@@ -3023,11 +3059,7 @@ fn cmd_pomiar(pola: &Map<String, Value>, o: &Opcje, size: (i64, i64)) -> Result<
     let wyjatek_lista: Vec<String> = pola
         .get("wyjatek")
         .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .map(|v| v.as_str().unwrap_or("").to_owned())
-                .collect()
-        })
+        .map(|a| a.iter().map(|v| v.as_str().unwrap_or("").to_owned()).collect())
         .unwrap_or_default();
     let wyj = pm::wyjatki(&wyjatek_lista)?;
     let fakty = if let Some(f) = pola.get("fakty").and_then(Value::as_str).filter(|s| !s.is_empty()) {
@@ -3039,8 +3071,7 @@ fn cmd_pomiar(pola: &Map<String, Value>, o: &Opcje, size: (i64, i64)) -> Result<
         pm::fakty_info(znaleziony.as_deref())?
     };
     let napisy_arg = pola.get("napisy").and_then(Value::as_str).unwrap_or("auto");
-    let napisy = napisy_arg == "tak"
-        || (napisy_arg == "auto" && pm::napisy_auto(&rodzic_albo_kropka(&anim)));
+    let napisy = napisy_arg == "tak" || (napisy_arg == "auto" && pm::napisy_auto(&rodzic_albo_kropka(&anim)));
     let dlugosc = pola
         .get("dlugosc")
         .and_then(Value::as_f64)
@@ -3054,33 +3085,24 @@ fn cmd_pomiar(pola: &Map<String, Value>, o: &Opcje, size: (i64, i64)) -> Result<
     ustawienia.insert("dlugosc".to_owned(), f64_value(dlugosc));
     ustawienia.insert(
         "rozmiar".to_owned(),
-        rozmiar_arg
-            .clone()
-            .map_or(Value::Null, Value::String),
+        rozmiar_arg.clone().map_or(Value::Null, Value::String),
     );
     ustawienia.insert(
         "preset".to_owned(),
-        pola
-            .get("preset")
+        pola.get("preset")
             .and_then(Value::as_str)
             .map_or(Value::Null, |s| Value::String(s.to_owned())),
     );
     ustawienia.insert("query".to_owned(), Value::Object(o.query.clone()));
     ustawienia.insert(
         "platforma".to_owned(),
-        pola
-            .get("platforma")
+        pola.get("platforma")
             .and_then(Value::as_str)
             .map_or(Value::Null, |s| Value::String(s.to_owned())),
     );
     ustawienia.insert(
         "jezyk".to_owned(),
-        Value::String(
-            pola.get("jezyk")
-                .and_then(Value::as_str)
-                .unwrap_or("pl")
-                .to_owned(),
-        ),
+        Value::String(pola.get("jezyk").and_then(Value::as_str).unwrap_or("pl").to_owned()),
     );
     if napisy {
         ustawienia.insert("napisy".to_owned(), Value::Bool(true));
@@ -3110,7 +3132,10 @@ fn cmd_pomiar(pola: &Map<String, Value>, o: &Opcje, size: (i64, i64)) -> Result<
     zapisz_tekst_py(&md, &pm::podsumowanie_md(&raport))?;
     let w = pole_v(&raport, "werdykt")?;
     let ok = w.get("ok").is_some_and(fjson::prawdziwa);
-    let bledy = w.get("bledy").map(fjson::tekst_pythona).unwrap_or_else(|| "?".to_owned());
+    let bledy = w
+        .get("bledy")
+        .map(fjson::tekst_pythona)
+        .unwrap_or_else(|| "?".to_owned());
     let ostrzezenia = w
         .get("ostrzezenia")
         .map(fjson::tekst_pythona)
@@ -3203,11 +3228,7 @@ fn cmd_lottie(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     };
     let fps = pola.get("fps").and_then(Value::as_f64);
     let alfa = pola.get("alfa").is_some_and(fjson::prawdziwa);
-    let tlo = pola
-        .get("tlo")
-        .and_then(Value::as_str)
-        .unwrap_or("#000000")
-        .to_owned();
+    let tlo = pola.get("tlo").and_then(Value::as_str).unwrap_or("#000000").to_owned();
     let skala = pola.get("skala").and_then(Value::as_f64).unwrap_or(1.0);
     let arkusz = pola
         .get("arkusz")
@@ -3278,10 +3299,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         return cmd_lottie(&pola);
     }
     let o = html_opts(&pola)?;
-    let rozmiar_s = pola
-        .get("rozmiar")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty());
+    let rozmiar_s = pola.get("rozmiar").and_then(Value::as_str).filter(|s| !s.is_empty());
     let size = match rozmiar_s {
         Some(s) => parse_size(s)?,
         None => (1920, 1080),
@@ -3310,10 +3328,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             .map(|t| edytor::zaokraglij(od + t, 6))
             .collect();
         let names: Vec<String> = times.iter().map(|t| format!("t{t:08.3}.png")).collect();
-        let out_arg = pola
-            .get("out")
-            .and_then(Value::as_str)
-            .unwrap_or("out/wideo/klatki");
+        let out_arg = pola.get("out").and_then(Value::as_str).unwrap_or("out/wideo/klatki");
         let frames = capture(
             &zrodlo,
             &times,
@@ -3330,18 +3345,9 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         let mut result = Map::new();
         result.insert(
             "klatki".to_owned(),
-            Value::Array(
-                frames
-                    .iter()
-                    .map(|f| Value::String(edytor::as_posix(f)))
-                    .collect(),
-            ),
+            Value::Array(frames.iter().map(|f| Value::String(edytor::as_posix(f))).collect()),
         );
-        if let Some(ark) = pola
-            .get("arkusz")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        {
+        if let Some(ark) = pola.get("arkusz").and_then(Value::as_str).filter(|s| !s.is_empty()) {
             let labels: Vec<String> = times.iter().map(|t| format!("t={}s", edytor::py_g(*t))).collect();
             let sciezka = sheet(&frames, &labels, Path::new(ark), 1600)?;
             result.insert("arkusz".to_owned(), Value::String(edytor::as_posix(&sciezka)));
@@ -3377,12 +3383,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         let rezultat: Result<Map<String, Value>, BladSkryptu> = (|| -> Result<Map<String, Value>, BladSkryptu> {
             let mut o = o.clone();
             let wolne = disk_usage_free(&work)?;
-            if !zrzut_na_dysk(
-                times.len() as i64 * (n + if n > 1 { 1 } else { 0 }),
-                size,
-                skala,
-                wolne,
-            )? {
+            if !zrzut_na_dysk(times.len() as i64 * (n + if n > 1 { 1 } else { 0 }), size, skala, wolne)? {
                 o.zrzut_lekki = true;
                 eprintln!(
                     "ℹ mało miejsca na dysku: klatki zwykłym zrzutem (pliki o połowę mniejsze, render ok. 3× wolniejszy)"
@@ -3450,11 +3451,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             if let Some(ark) = &arkusz {
                 let step = (frames.len() / 12).max(1);
                 let pick: Vec<PathBuf> = frames.iter().step_by(step).cloned().collect();
-                let lab: Vec<String> = times
-                    .iter()
-                    .step_by(step)
-                    .map(|t| format!("t={t:.2}s"))
-                    .collect();
+                let lab: Vec<String> = times.iter().step_by(step).map(|t| format!("t={t:.2}s")).collect();
                 let sciezka = sheet(&pick, &lab, Path::new(ark), 1600)?;
                 result.insert("arkusz".to_owned(), Value::String(edytor::as_posix(&sciezka)));
             }

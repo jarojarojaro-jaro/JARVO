@@ -118,8 +118,9 @@ static RE_LIVE_CONFIG: LazyLock<Regex> = LazyLock::new(|| {
 });
 static RE_FONT_FAMILY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"font-family: "([^"]+)""#).expect("wzorzec font-family"));
-static SCHEMAT: LazyLock<Value> =
-    LazyLock::new(|| serde_json::from_str(include_str!("schematy/zywy_schemat.json")).expect("schemat zywy_schemat.json"));
+static SCHEMAT: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("schematy/zywy_schemat.json")).expect("schemat zywy_schemat.json")
+});
 
 fn katalog_skryptow() -> PathBuf {
     html_wideo::katalog_skryptow()
@@ -243,20 +244,14 @@ fn rozwin(cfg: &Value) -> Result<(Value, Vec<String>), BladSkryptu> {
             let w = f.w;
             let h = f.h;
             cv_obj.remove("preset");
-            cv_obj
-                .entry("width".to_owned())
-                .or_insert_with(|| Value::from(w));
-            cv_obj
-                .entry("height".to_owned())
-                .or_insert_with(|| Value::from(h));
+            cv_obj.entry("width".to_owned()).or_insert_with(|| Value::from(w));
+            cv_obj.entry("height".to_owned()).or_insert_with(|| Value::from(h));
         }
         let th = match obj.get("theme") {
             Some(v) if fjson::prawdziwa(v) => v.clone(),
             _ => Value::Object(Map::new()),
         };
-        if fjson::prawdziwa(&th)
-            && !th.is_object()
-        {
+        if fjson::prawdziwa(&th) && !th.is_object() {
             let typ = fjson::typ_pythona(&th);
             return Err(traceback(
                 "AttributeError",
@@ -319,18 +314,14 @@ fn rozwin(cfg: &Value) -> Result<(Value, Vec<String>), BladSkryptu> {
     }
     if !cfg.get("credit").is_some_and(fjson::prawdziwa) {
         uwagi.push(
-            "brak linii `credit` na dole: źródło liczb albo „liczby poglądowe”, autor przerabianego obrazka"
-                .to_owned(),
+            "brak linii `credit` na dole: źródło liczb albo „liczby poglądowe”, autor przerabianego obrazka".to_owned(),
         );
     }
     if cfg.get("machines").is_some_and(fjson::prawdziwa) {
         let dump = fjson::dumps(&cfg, false, false, None).to_lowercase();
         let credit_text = match cfg.get("credit") {
             Some(v) if fjson::prawdziwa(v) => match v {
-                Value::Object(m) => m
-                    .get("text")
-                    .map(fjson::tekst_pythona)
-                    .unwrap_or_default(),
+                Value::Object(m) => m.get("text").map(fjson::tekst_pythona).unwrap_or_default(),
                 _ => {
                     return Err(traceback(
                         "AttributeError",
@@ -350,11 +341,7 @@ fn rozwin(cfg: &Value) -> Result<(Value, Vec<String>), BladSkryptu> {
     Ok((cfg, uwagi))
 }
 
-fn strona(
-    cfg: &Value,
-    szablon: Option<&Path>,
-    kroje_dir: Option<&Path>,
-) -> Result<(String, Vec<String>), BladSkryptu> {
+fn strona(cfg: &Value, szablon: Option<&Path>, kroje_dir: Option<&Path>) -> Result<(String, Vec<String>), BladSkryptu> {
     let domyslny = szablon_domyslny();
     let szablon = szablon.unwrap_or(domyslny.as_path());
     if !szablon.is_file() {
@@ -434,10 +421,7 @@ fn film(plik: &Path, wyjscie: &Path, audio: bool) -> Result<i32, BladSkryptu> {
         fs::create_dir_all(parent).map_err(|e| BladSkryptu::from(Blad::systemu(e, parent)))?;
     }
     let surowy = if audio {
-        edytor::z_nazwa(
-            wyjscie,
-            &format!("{}.bez-audio.mp4", edytor::rdzen_sciezki(wyjscie)),
-        )
+        edytor::z_nazwa(wyjscie, &format!("{}.bez-audio.mp4", edytor::rdzen_sciezki(wyjscie)))
     } else {
         wyjscie.to_path_buf()
     };
@@ -539,10 +523,7 @@ fn sprawdz(plik: &Path, probki: i64) -> Result<Value, BladSkryptu> {
     if let Some(msg) = page.goto(&url, "load", None)? {
         return Err(traceback("playwright._impl._errors.Error", msg));
     }
-    if !page.wait_for_function(
-        "window.__ready === true || !!window.__error",
-        html_wideo::TIMEOUT_MS,
-    )? {
+    if !page.wait_for_function("window.__ready === true || !!window.__error", html_wideo::TIMEOUT_MS)? {
         return Err(traceback(
             "playwright._impl._errors.TimeoutError",
             format!("Page.wait_for_function: Timeout {}ms exceeded.", html_wideo::TIMEOUT_MS),
@@ -640,10 +621,7 @@ return [parseInt(s.style.width) || 1200, parseInt(s.style.height) || 1500, c.dur
         })
         .collect();
     let mut wynik = Map::new();
-    wynik.insert(
-        "rozmiar".to_owned(),
-        Value::Array(vec![Value::from(w), Value::from(h)]),
-    );
+    wynik.insert("rozmiar".to_owned(), Value::Array(vec![Value::from(w), Value::from(h)]));
     wynik.insert("dlugosc".to_owned(), dlugosc_val);
     wynik.insert("probek".to_owned(), Value::from(probki));
     wynik.insert("bledy".to_owned(), Value::Array(bledy_dedup));
@@ -770,7 +748,11 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             let h = rozmiar.get(1).map(fjson::tekst_pythona).unwrap_or_default();
             let dlugosc = wynik.get("dlugosc").map(fjson::tekst_pythona).unwrap_or_default();
             let probek_s = wynik.get("probek").map(fjson::tekst_pythona).unwrap_or_default();
-            let znak = if bledy.is_empty() && problemy.is_empty() { "✓" } else { "✗" };
+            let znak = if bledy.is_empty() && problemy.is_empty() {
+                "✓"
+            } else {
+                "✗"
+            };
             println!(
                 "{znak} {strona_s}: {w}×{h}, {dlugosc} s, {probek_s} próbek, problemów: {}",
                 problemy.len() + bledy.len()

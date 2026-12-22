@@ -514,13 +514,13 @@ mod natywne {
                 if ok != 0 {
                     return None;
                 }
-                // SAFETY: j.w.
-                if unsafe { (self.ft.render_glyph)(self.face, 0) } != 0 {
-                    return None;
-                }
                 // SAFETY: `face` wskazuje na `FT_Face` z wypełnionym `glyph`.
                 let slot_ptr = unsafe { (*(self.face as *const FtFace)).glyph };
                 if slot_ptr.is_null() {
+                    return None;
+                }
+                // SAFETY: `FT_Render_Glyph` przyjmuje `FT_GlyphSlot`, nie `FT_Face`.
+                if unsafe { (self.ft.render_glyph)(slot_ptr.cast::<c_void>(), 0) } != 0 {
                     return None;
                 }
                 // SAFETY: `slot_ptr` wskazuje na `FT_GlyphSlot` twarzy.
@@ -655,30 +655,35 @@ mod natywne {
         if t.tekst.is_empty() {
             return true;
         }
-        let Some((u, mask, px, py)) = z_fontem(t.rozmiar, t.gruby, |font, _| {
+        // Pillow przekazuje ułamki startu do C jako float (`(ff)`) i liczy origin w 26.6 z `round`.
+        let fx = f64::from(t.x.fract() as f32);
+        let fy = f64::from(t.y.fract() as f32);
+        let xi = t.x.trunc() as i64;
+        let yi = t.y.trunc() as i64;
+        let Some((u, mask, w, h)) = z_fontem(t.rozmiar, t.gruby, |font, _| {
             let u = font.uklad(&t.tekst)?;
-            let fx = t.x.fract();
-            let fy = t.y.fract();
-            let xi = t.x.trunc() as i64;
-            let yi = t.y.trunc() as i64;
-            let w = u.w0 + if fx != 0.0 { 1 } else { 0 };
-            let h = u.h0 + if fy != 0.0 { 1 } else { 0 };
+            let w = u.w0 + fx.ceil() as i64;
+            let h = u.h0 + fy.ceil() as i64;
             if w <= 0 || h <= 0 {
-                return Some((u, Vec::new(), xi, yi));
+                return Some((u, Vec::new(), w, h));
             }
+            let x_org = ((-(u.off_x as f64) + fx) * 64.0).round() as i64;
+            let y_org = ((-(u.max_top as f64) - fy) * 64.0).round() as i64;
             let mut mask = vec![0u8; (w * h) as usize];
             for el in &u.items {
                 let Some(g) = font.glif(el.idx) else {
                     continue;
                 };
-                let gx = ((el.x + i64::from(el.xo)) as f64 / 64.0 + fx + 0.5).floor() as i64 + g.left - u.off_x;
-                let gy = (u.max_top - g.top) + ((el.y + i64::from(el.yo)) as f64 / 64.0 + fy + 0.5).floor() as i64;
-                if g.w <= 0 || g.rows <= 0 {
+                let px = round_26_6(x_org + el.x + i64::from(el.xo));
+                let py = round_26_6(y_org + el.y + i64::from(el.yo));
+                let xx = px + g.left;
+                let yy = -(py + g.top);
+                if g.w <= 0 || g.rows <= 0 || g.data.is_empty() {
                     continue;
                 }
                 let gw = g.w as usize;
                 for (row, wiersz) in g.data.chunks_exact(gw).take(g.rows as usize).enumerate() {
-                    let ty = gy + row as i64;
+                    let ty = yy + row as i64;
                     if ty < 0 || ty >= h {
                         continue;
                     }
@@ -686,7 +691,7 @@ mod natywne {
                         if v == 0 {
                             continue;
                         }
-                        let tx = gx + col as i64;
+                        let tx = xx + col as i64;
                         if tx < 0 || tx >= w {
                             continue;
                         }
@@ -696,17 +701,15 @@ mod natywne {
                     }
                 }
             }
-            Some((u, mask, xi, yi))
+            Some((u, mask, w, h))
         }) else {
             return false;
         };
-        let w = u.w0 + if t.x.fract() != 0.0 { 1 } else { 0 };
-        let h = u.h0 + if t.y.fract() != 0.0 { 1 } else { 0 };
         if w <= 0 || h <= 0 || mask.is_empty() {
             return true;
         }
-        let x0 = px + u.off_x;
-        let y0 = py + u.off_y;
+        let x0 = xi + u.off_x;
+        let y0 = yi + u.off_y;
         let kolor = t.kolor;
         for row in 0..h {
             let dy = y0 + row;
