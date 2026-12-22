@@ -665,7 +665,7 @@ fn link_podswietlenia(url: &str, quote: &str) -> String {
         koduj(&slowa)
     } else {
         let pierwsze = koduj(&slowa[..4]);
-        let ostatnie = koduj(&slowa[sloa.len() - 4..]);
+        let ostatnie = koduj(&slowa[slowa.len() - 4..]);
         format!("{pierwsze},{ostatnie}")
     };
     format!("{url}#:~:text={fragment}")

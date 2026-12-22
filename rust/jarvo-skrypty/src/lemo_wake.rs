@@ -14,7 +14,7 @@ use std::sync::LazyLock;
 use jarvo_rdzen::Blad as BladRdzen;
 use jarvo_rdzen::fundament::json::{dumps, tekst_pythona, wartosc_cyfry};
 use jarvo_rdzen::fundament::proces;
-use jarvo_rdzen::fundament::sciezka::{rodzic_pathlib, tekst_sciezki, zlacz, zlacz_wiele};
+use jarvo_rdzen::fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, zlacz, zlacz_wiele};
 use jarvo_rdzen::fundament::tekst::linie;
 use jarvo_rdzen::przenosne::{self, Kodowanie};
 use jarvo_rdzen::system;
@@ -415,7 +415,7 @@ fn bez_wsadu(argv: &[String]) -> Result<(), BladLemo> {
                     .iter()
                     .find(|a| a.chars().any(|c| ZNAKI_CMD.contains(c)))
                 {
-                    let nazwa = system::nazwa_path(&system::pathlib(OsStr::new(pierwszy)));
+                    let nazwa = nazwa_path(&system::pathlib(OsStr::new(pierwszy)));
                     let skrocone: String = zle.chars().take(60).collect();
                     return Err(BladLemo::SystemExit(format!(
                         "✗ {nazwa} to plik wsadowy cmd.exe, a argument {} ma znaki, które cmd.exe wykonałby jako polecenie (& | < > ^ % ! \"). Podaj go bez nich (np. w pliku).",

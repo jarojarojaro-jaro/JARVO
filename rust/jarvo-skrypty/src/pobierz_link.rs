@@ -802,7 +802,7 @@ fn blad_ytdlp(stderr: &str) -> BladLink {
     let linie_v = linie(oczyszczone);
     let z_error = linie_v.iter().copied().find(|l| l.starts_with("ERROR"));
     let wybrana = z_error
-        .or_else(|| linie_v.last())
+        .or_else(|| linie_v.last().copied())
         .unwrap_or("brak komunikatu");
     BladLink::zwykly(format!("yt-dlp nie dał rady: {}", skroc(wybrana, 300)))
 }
@@ -1002,7 +1002,7 @@ fn transkrybuj(zrodlo: &str, katalog: &Path, max_min: f64) -> Result<Map<String,
             stdout_trim
         };
         let linie_v = linie(zrodlo_tekstu);
-        let ostatnia = linie_v.last().unwrap_or("brak komunikatu");
+        let ostatnia = linie_v.last().copied().unwrap_or("brak komunikatu");
         return Err(BladLink::zwykly(format!(
             "transkrypcja się nie udała: {}",
             skroc(ostatnia, 300)

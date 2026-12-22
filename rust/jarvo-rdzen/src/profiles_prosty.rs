@@ -74,13 +74,77 @@ static LINK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[([^\]]*)\]\([^
 static WYROZNIENIE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[*_]{1,3}").unwrap());
 static SLOWO_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\w+").unwrap());
 
+#[derive(Debug)]
+enum MatcherWpisu {
+    Regex(Regex),
+    Tabela { slowa: Vec<String>, gwiazdka: bool },
+}
+
 /// Wpis słownika: wzorzec, słowo urzędowe i zamiennik.
 #[derive(Debug)]
 pub struct Wpis {
     pub wzorzec: String,
     pub zamiast: String,
     pub pisz: String,
-    regex: Regex,
+    matcher: MatcherWpisu,
+}
+
+fn czy_slowo(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+fn dopasuj_od(znaki: &[(usize, char)], start: usize, slowa: &[String], gwiazdka: bool) -> Option<usize> {
+    let mut pos = start;
+    for (indeks, slowo) in slowa.iter().enumerate() {
+        if indeks > 0 {
+            let pocz = pos;
+            while pos < znaki.len() && znaki[pos].1.is_whitespace() {
+                pos += 1;
+            }
+            if pos == pocz {
+                return None;
+            }
+        }
+        for wzor in slowo.chars() {
+            if pos >= znaki.len() {
+                return None;
+            }
+            let mut male = znaki[pos].1.to_lowercase();
+            if male.next() != Some(wzor) || male.next().is_some() {
+                return None;
+            }
+            pos += 1;
+        }
+    }
+    if gwiazdka {
+        while pos < znaki.len() && czy_slowo(znaki[pos].1) {
+            pos += 1;
+        }
+    } else if pos < znaki.len() && czy_slowo(znaki[pos].1) {
+        return None;
+    }
+    Some(pos)
+}
+
+fn dopasuj_tabele<'a>(tekst: &'a str, slowa: &[String], gwiazdka: bool) -> Vec<&'a str> {
+    let znaki: Vec<(usize, char)> = tekst.char_indices().collect();
+    let mut wynik = Vec::new();
+    let mut i = 0usize;
+    while i < znaki.len() {
+        if !czy_slowo(znaki[i].1) || (i > 0 && czy_slowo(znaki[i - 1].1)) {
+            i += 1;
+            continue;
+        }
+        if let Some(koniec) = dopasuj_od(&znaki, i, slowa, gwiazdka) {
+            let start = znaki[i].0;
+            let koniec_bajtow = if koniec < znaki.len() { znaki[koniec].0 } else { tekst.len() };
+            wynik.push(&tekst[start..koniec_bajtow]);
+            i = koniec;
+        } else {
+            i += 1;
+        }
+    }
+    wynik
 }
 
 impl Wpis {
@@ -93,8 +157,69 @@ impl Wpis {
             wzorzec: wzorzec.to_owned(),
             zamiast: zamiast.to_owned(),
             pisz: pisz.to_owned(),
-            regex,
+            matcher: MatcherWpisu::Regex(regex),
         })
+    }
+
+    /// Wpis z tabeli słownika: zwykłe słowa bez składni wyrażeń dopasowuje bez kompilowania 35 wyrażeń.
+    fn z_tabeli(wzorzec: &str, zamiast: &str, pisz: &str) -> Result<Self, Blad> {
+        let slowa: Vec<String> = system::py_split(zamiast).map(str::to_owned).collect();
+        let gwiazdka = zamiast.ends_with('*');
+        let prosty = !slowa.is_empty()
+            && slowa.iter().enumerate().all(|(i, slowo)| {
+                let bez = if i + 1 == slowa.len() && gwiazdka {
+                    slowo.strip_suffix('*').unwrap_or("")
+                } else {
+                    slowo.as_str()
+                };
+                !bez.is_empty()
+                    && bez.chars().all(czy_slowo)
+                    && bez.to_lowercase().chars().count() == bez.chars().count()
+            });
+        let matcher = if prosty {
+            let male = slowa
+                .iter()
+                .enumerate()
+                .map(|(i, slowo)| {
+                    let bez = if i + 1 == slowa.len() && gwiazdka {
+                        slowo.strip_suffix('*').unwrap_or("")
+                    } else {
+                        slowo.as_str()
+                    };
+                    bez.to_lowercase()
+                })
+                .collect();
+            MatcherWpisu::Tabela {
+                slowa: male,
+                gwiazdka,
+            }
+        } else {
+            let regex = RegexBuilder::new(wzorzec)
+                .case_insensitive(true)
+                .build()
+                .map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, format!("invalid regular expression: {e}")))?;
+            MatcherWpisu::Regex(regex)
+        };
+        Ok(Self {
+            wzorzec: wzorzec.to_owned(),
+            zamiast: zamiast.to_owned(),
+            pisz: pisz.to_owned(),
+            matcher,
+        })
+    }
+
+    fn czy_pasuje(&self, tekst: &str) -> bool {
+        match &self.matcher {
+            MatcherWpisu::Regex(regex) => regex.is_match(tekst),
+            MatcherWpisu::Tabela { slowa, gwiazdka } => !dopasuj_tabele(tekst, slowa, *gwiazdka).is_empty(),
+        }
+    }
+
+    fn dopasowania<'a>(&self, tekst: &'a str) -> Vec<&'a str> {
+        match &self.matcher {
+            MatcherWpisu::Regex(regex) => regex.find_iter(tekst).map(|m| m.as_str()).collect(),
+            MatcherWpisu::Tabela { slowa, gwiazdka } => dopasuj_tabele(tekst, slowa, *gwiazdka),
+        }
     }
 }
 
@@ -443,7 +568,7 @@ pub fn slownik(md: &Path) -> Result<Vec<Wpis>, Blad> {
             .collect();
         let koncowka = if kol[0].ends_with('*') { "" } else { r"\b" };
         let wzorzec = format!(r"\b{}{}", slowa.join(r"\s+"), koncowka);
-        out.push(Wpis::z_wzorca(&wzorzec, kol[0], kol[1], true)?);
+        out.push(Wpis::z_tabeli(&wzorzec, kol[0], kol[1])?);
     }
     Ok(out)
 }
@@ -527,10 +652,10 @@ fn sprawdz_wewnetrznie(tekst: &str, slow: &[Wpis]) -> WynikSprawdz {
                 ciag.clear();
             }
             for wpis in slow {
-                for m in wpis.regex.find_iter(z) {
+                for dopasowanie in wpis.dopasowania(z) {
                     uwagi.push(Uwaga {
                         typ: format!("„{}…”", wpis.zamiast.trim_end_matches('*')),
-                        opis: format!("„{}” → {}", m.as_str(), wpis.pisz),
+                        opis: format!("„{dopasowanie}” → {}", wpis.pisz),
                         gdzie: gdzie.clone(),
                     });
                 }
@@ -992,11 +1117,11 @@ mod testy {
         assert_eq!(wpisy[0].zamiast, "dokona*");
         assert_eq!(wpisy[0].pisz, "zrobić");
         assert_eq!(wpisy[0].wzorzec, r"\bdokona\w*");
-        assert!(wpisy[0].regex.is_match("dokonano"));
-        assert!(!wpisy[0].regex.is_match("niedokonano"));
+        assert!(wpisy[0].czy_pasuje("dokonano"));
+        assert!(!wpisy[0].czy_pasuje("niedokonano"));
         assert_eq!(wpisy[1].wzorzec, r"\bw\s+celu\b");
-        assert!(wpisy[1].regex.is_match("W CELU"));
-        assert!(!wpisy[1].regex.is_match("celu"));
+        assert!(wpisy[1].czy_pasuje("W CELU"));
+        assert!(!wpisy[1].czy_pasuje("celu"));
         let zly = Wpis::z_wzorca("(", "x", "y", false).unwrap_err();
         assert!(matches!(
             zly,
