@@ -3,18 +3,18 @@ use std::io;
 
 /// Zastępstwo AT-SPI z kontenera: drzewo dostępności daje przeglądarka (CDP), więc „działa”, gdy ona działa.
 pub(crate) struct DostepnoscNatywna {
-    sterownik: Arc<Mutex<Option<Arc<Sterownik>>>>,
+    sterownik: Arc<Mutex<Option<Arc<dyn SterownikWejscia>>>>,
 }
 
 impl DostepnoscNatywna {
-    pub(crate) fn nowa(sterownik: Arc<Mutex<Option<Arc<Sterownik>>>>) -> Self {
+    pub(crate) fn nowa(sterownik: Arc<Mutex<Option<Arc<dyn SterownikWejscia>>>>) -> Self {
         Self { sterownik }
     }
 
     pub(crate) fn dziala(&self) -> bool {
         let s = { zamek(&self.sterownik).clone() };
         match s {
-            Some(s) => s.b.dziala().unwrap_or(false),
+            Some(s) => s.dziala(),
             None => false,
         }
     }
@@ -50,7 +50,7 @@ pub(crate) struct EkranNatywny {
 }
 
 impl EkranNatywny {
-    pub(crate) fn nowy(sterownik: Arc<Mutex<Option<Arc<Sterownik>>>>, plik_pauzy: PathBuf) -> Self {
+    pub(crate) fn nowy(sterownik: Arc<Mutex<Option<Arc<dyn SterownikWejscia>>>>, plik_pauzy: PathBuf) -> Self {
         let pauza = Self::wczytaj(&plik_pauzy);
         Self {
             dostepnosc: DostepnoscNatywna::nowa(sterownik),

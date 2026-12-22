@@ -95,12 +95,15 @@ jobs:
         run: |
           pip install "maturin>=1.16,<2"
           python scripts/rdzen.py zbuduj
+          (cd rust && cargo build --locked -p jarvo-komputer --features proby)
+          cp rust/target/debug/jarvo-komputer jarvo/jarvo-komputer-proby
       - uses: actions/upload-artifact@v4
         with:
           name: modul
           path: |
             jarvo/jarvo_rdzen.*
             jarvo/jarvo-komputer
+            jarvo/jarvo-komputer-proby
           retention-days: 1
 
   testy:
@@ -129,6 +132,7 @@ jobs:
         run: pip install -r requirements-dev.txt pytest-xdist
       - name: Testy
         run: |
-          chmod +x jarvo/jarvo-komputer
+          chmod +x jarvo/jarvo-komputer jarvo/jarvo-komputer-proby
+          export JARVO_KOMPUTER_PROBY="$PWD/jarvo/jarvo-komputer-proby"
           mapfile -t pliki < <(git ls-files 'tests/test_*.py' | awk -v c=${{ matrix.czesc }} 'NR % 4 == c')
           python -m pytest -q -rfE -p no:cacheprovider -n 4 --dist loadfile "${pliki[@]}"

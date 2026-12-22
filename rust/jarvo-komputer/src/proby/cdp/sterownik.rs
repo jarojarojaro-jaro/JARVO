@@ -109,7 +109,7 @@ pub(crate) fn start(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
     let hak: Arc<dyn crate::sterownik::HakProby> = Arc::new(HakFetchProby {
         opoznienia: Arc::clone(&s.opoznienia),
     });
-    s.st.ustaw_hak_proby(Some(hak));
+    s.st.ustaw_hak_proby(hak);
     s.st.start().map_err(|e| BladProby::z_bladu(&e))?;
     Ok(json!({"pid": s.st.pid()}))
 }

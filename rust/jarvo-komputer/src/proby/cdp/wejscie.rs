@@ -111,7 +111,7 @@ pub(crate) fn ustaw_sterownik(probe: &Probe, msg: &Value) -> Result<Value, BladP
         }
         None => None,
     };
-    w.wej.ustaw_sterownik(st);
+    w.wej.ustaw_sterownik(st.map(|s| s as Arc<dyn crate::wejscie::SterownikWejscia>));
     Ok(Value::Null)
 }
 

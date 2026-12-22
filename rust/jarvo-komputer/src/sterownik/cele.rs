@@ -83,6 +83,10 @@ impl Sterownik {
                 wzorce.push(json!({"urlPattern": w}));
             }
         }
+        #[cfg(feature = "proby")]
+        if let Some(hak) = self.hak_proby.get() {
+            wzorce.extend(hak.wzorce_fetch());
+        }
         Value::Array(wzorce)
     }
 
@@ -678,6 +682,10 @@ impl Sterownik {
     }
 
     pub(crate) fn zadanie_fetch(&self, p: &Value, sesja: Option<&str>) {
+        #[cfg(feature = "proby")]
+        if self.hak_proby.get().is_some_and(|hak| hak.fetch(self, p, sesja)) {
+            return;
+        }
         let ident = p.get("requestId").cloned().unwrap_or(Value::Null);
         let url = p
             .get("request")

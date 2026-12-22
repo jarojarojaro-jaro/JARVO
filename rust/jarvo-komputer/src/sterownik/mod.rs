@@ -425,6 +425,12 @@ pub(crate) struct Stan {
     pub(crate) produkt: String,
 }
 
+#[cfg(feature = "proby")]
+pub(crate) trait HakProby: Send + Sync + std::fmt::Debug {
+    fn wzorce_fetch(&self) -> Vec<Value>;
+    fn fetch(&self, st: &Sterownik, p: &Value, sesja: Option<&str>) -> bool;
+}
+
 /// Narzędzia MCP sterownika na jednej przeglądarce (CDP).
 #[derive(Debug)]
 pub(crate) struct Sterownik {
@@ -438,6 +444,8 @@ pub(crate) struct Sterownik {
     pub(crate) w_tle: bool,
     pub(crate) marka: Option<String>,
     pub(crate) maski: Mutex<sejf::Maski>,
+    #[cfg(feature = "proby")]
+    hak_proby: OnceLock<Arc<dyn HakProby>>,
     pub(crate) sejf_hasel_lock: Mutex<()>,
     pub(crate) podglad: Mutex<Value>,
     pub(crate) podglad_zmiana: Condvar,
@@ -448,6 +456,11 @@ pub(crate) struct Sterownik {
 }
 
 impl Sterownik {
+    #[cfg(feature = "proby")]
+    pub(crate) fn ustaw_hak_proby(&self, hak: Arc<dyn HakProby>) {
+        self.hak_proby.set(hak).expect("tylko jeden odbiornik Fetch");
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn nowy(
         b: Arc<jarvo_rdzen::komputer_cdp::Przegladarka>,
@@ -475,6 +488,8 @@ impl Sterownik {
             w_tle,
             marka,
             maski: Mutex::default(),
+            #[cfg(feature = "proby")]
+            hak_proby: OnceLock::new(),
             sejf_hasel_lock: Mutex::new(()),
             podglad: Mutex::new(json!({
                 "okno": null,
