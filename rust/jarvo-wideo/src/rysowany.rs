@@ -181,8 +181,8 @@ fn num(x: f64) -> Value {
 
 fn zaokraglij_wartosc(v: &Value, n: usize) -> Value {
     match v {
-        Value::Number(num) => {
-            let s = num.to_string();
+        Value::Number(liczba) => {
+            let s = liczba.to_string();
             if s.contains(['.', 'e', 'E']) {
                 num(zaokraglij(v.as_f64().unwrap_or(0.0), n))
             } else {
@@ -381,7 +381,7 @@ fn zdania_ze_slow(slowa: &[Value]) -> Result<Vec<Zdanie>, BladSkryptu> {
     Ok(out)
 }
 
-fn voice_json(zdania: &[Zdanie], lektor: &str, podzialy: Option<&HashSet<f64>>) -> Value {
+fn voice_json(zdania: &[Zdanie], lektor: &str, podzialy: Option<&[f64]>) -> Value {
     let mut beats = Vec::new();
     let mut meta = Vec::new();
     for (i, z) in zdania.iter().enumerate() {
@@ -394,7 +394,7 @@ fn voice_json(zdania: &[Zdanie], lektor: &str, podzialy: Option<&HashSet<f64>>) 
             m.insert("s".to_owned(), num(zaokraglij((w.start - st).max(0.0), 3)));
             m.insert("e".to_owned(), num(zaokraglij((w.koniec - st).max(0.0), 3)));
             if let Some(p) = podzialy
-                && p.contains(&zaokraglij(w.start, 3))
+                && p.iter().any(|&v| v == zaokraglij(w.start, 3))
             {
                 m.insert("p".to_owned(), Value::Bool(true));
             }
@@ -883,17 +883,17 @@ fn cmd_glos(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             "✗ nie znajduję nagrania lektora ({repr}): podaj --lektor plik"
         )));
     };
-    let mut podzialy: Option<HashSet<f64>> = None;
+    let mut podzialy: Option<Vec<f64>> = None;
     let slowa_lektora = plik.with_extension("slowa.json");
     if slowa_lektora.is_file() {
         let t = przenosne::czytaj_tekst(&slowa_lektora, Kodowanie::Utf8, 10).map_err(BladSkryptu::from)?;
         let lista = parsuj_json(&t).map_err(BladSkryptu::from)?;
-        let mut zbior = HashSet::new();
+        let mut zbior: Vec<f64> = Vec::new();
         if let Some(arr) = lista.as_array() {
             for w in arr {
                 if w.is_object() && prawda(w.get("podzial")) {
                     if let Some(s) = w.get("start") {
-                        zbior.insert(zaokraglij(f64_z(s)?, 3));
+                        zbior.push(zaokraglij(f64_z(s)?, 3));
                     }
                 }
             }
@@ -903,7 +903,7 @@ fn cmd_glos(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     let glos_dir = katalog.join("glos");
     fs::create_dir_all(&glos_dir).map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, &glos_dir)))?;
     let voice_path = glos_dir.join("voice.json");
-    let voice = voice_json(&zdania, &sciezka_posix(&plik), podzialy.as_ref());
+    let voice = voice_json(&zdania, &sciezka_posix(&plik), podzialy.as_deref());
     wl::write_json(&voice_path, &voice).map_err(BladSkryptu::from)?;
     let html = przenosne::czytaj_tekst(&index, Kodowanie::Utf8, 10).map_err(BladSkryptu::from)?;
     let nowy_html = GLOS_RE.replacen(
@@ -911,7 +911,7 @@ fn cmd_glos(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         1,
         r#"const GLOS = "glos/voice.json";"#,
     );
-    fs::write(&index, nowy_html.as_ref()).map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, &index)))?;
+    fs::write(&index, nowy_html.as_bytes()).map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, &index)))?;
     let liczba_slow: usize = zdania.iter().map(|z| z.slowa.len()).sum();
     let mut odp = Map::new();
     odp.insert("glos".to_owned(), Value::String(sciezka_posix(&voice_path)));
