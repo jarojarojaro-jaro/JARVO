@@ -17,7 +17,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use base64::Engine as _;
 use futures_util::StreamExt;
@@ -262,7 +262,7 @@ fn zablokuj<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 fn zegar() -> f64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
+    match crate::teraz().duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_secs_f64(),
         Err(e) => -e.duration().as_secs_f64(),
     }

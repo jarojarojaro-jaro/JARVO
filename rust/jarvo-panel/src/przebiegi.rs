@@ -9,7 +9,7 @@ use std::fmt;
 use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -519,7 +519,7 @@ fn rezerwuj_tempo(tempo: &Arc<Mutex<TempoStan>>, naglowki: &HeaderMap) -> Result
 // ------------------------------------------------------------------------------------------- pomocnicze
 
 fn czas_systemowy() -> f64 {
-    SystemTime::now()
+    crate::teraz()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64())
 }

@@ -215,7 +215,7 @@ fn przypadki_wbudowane() -> Vec<Value> {
         przypadek("poufny_krok", json!("cat ~/.ssh/id_rsa"), json!(true)),
         przypadek("poufny_krok", json!("cat ~/.ssh/config"), json!(false)),
         przypadek("poufny_krok", json!("cat ~/.ssh/id_ed25519.pub"), json!(false)),
-        przypadek("poufny_krok", json!("open /home/jaro/.env"), json!(true)),
+        przypadek("poufny_krok", json!("open /home/test/.env"), json!(true)),
         przypadek("poufny_krok", json!("state.db-wal"), json!(true)),
         przypadek("poufny_krok", json!("/proc/123/environ"), json!(true)),
         przypadek("poufny_krok", json!("echo Cześć"), json!(false)),

@@ -1423,11 +1423,13 @@ mod testy {
 
     #[test]
     fn trace_odpowiedzi_i_bledy_json() {
-        let repo = Path::new("/tmp/repo");
+        let repo = Path::new(if cfg!(windows) { r"C:\tmp\repo" } else { "/tmp/repo" });
         let ok = odpowiedz_trace(repo, "f", "{\"a\": 1}", 0).unwrap();
         assert_eq!(ok, "{\"a\": 1}");
         let brak = odpowiedz_trace(repo, "f", "{\"error\": \"function not found\"}", 0).unwrap();
-        assert!(brak.contains("Nie ma funkcji „f”") && brak.contains("/tmp/repo") && brak.contains("szukaj"));
+        assert!(
+            brak.contains("Nie ma funkcji „f”") && brak.contains(repo.to_str().unwrap()) && brak.contains("szukaj")
+        );
         let niejednoznaczne = odpowiedz_trace(
             repo,
             "f",

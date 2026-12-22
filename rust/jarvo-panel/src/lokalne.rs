@@ -14,7 +14,7 @@ use std::net::{IpAddr, Ipv4Addr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::Router;
 use axum::body::to_bytes;
@@ -622,7 +622,7 @@ fn stan_instalacji_poczatkowy() -> Value {
 }
 
 fn czas_teraz() -> f64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
+    match crate::teraz().duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_secs_f64(),
         Err(e) => -e.duration().as_secs_f64(),
     }

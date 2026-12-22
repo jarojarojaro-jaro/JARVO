@@ -96,6 +96,8 @@ def sprawdz(serwer, panel, env, katalog, archiwum):
             assert websocket(port, 'zly', True) == 403
             wzor = subprocess.check_output([sys.executable, '-c', '''
 import asyncio, time, podglad_zywo as p
+import sys
+sys.stdout.reconfigure(newline=chr(10))
 stan = asyncio.run(p.Podglad.z_otoczenia().urzadzenia())
 print(p.tekst(typ="witaj", czas=time.time()*1000, **stan))
 print(p.tekst(typ="pong", t=17, s=time.time()*1000), end="")

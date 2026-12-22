@@ -16,7 +16,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::task::{Poll, Waker};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::Router;
 use axum::body::Bytes;
@@ -157,7 +157,7 @@ fn wartosc_f64(x: f64) -> Value {
 }
 
 fn czas_epoch() -> f64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
+    match crate::teraz().duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_secs_f64(),
         Err(e) => -e.duration().as_secs_f64(),
     }
@@ -1733,7 +1733,7 @@ async fn uruchom(program: &str, args: &[&str], czas: Duration) -> Result<String,
 
 fn losowy_scid() -> u32 {
     let n = NASTEPNY_WIDZ.fetch_add(1, Ordering::Relaxed);
-    let czas = SystemTime::now()
+    let czas = crate::teraz()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos() as u64)
         .unwrap_or(0);

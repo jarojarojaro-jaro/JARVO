@@ -4,10 +4,11 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
 use std::hash::Hash;
-use std::sync::{Mutex, MutexGuard, TryLockError};
+use std::sync::{LazyLock, Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 
 use chrono::{DateTime, Local, LocalResult, NaiveDate, NaiveDateTime, TimeZone};
+use regex::Regex;
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
@@ -620,6 +621,17 @@ pub fn brak_czytnika_omp() -> Value {
 /// Wartość `str(x)` dla liczb i napisów w `_sha`.
 pub fn sha_hex(tekst: &str) -> String {
     sha256_hex(tekst.as_bytes())
+}
+
+/// Hermes 1.0.8 dodaje przed zrzutem ekranu ścieżki kopii, których nie było w prośbie panelu.
+fn sha_projekcji(tresc: &str) -> String {
+    const WZOR: &str = r"\n\n(?:\[Image attached at: [^\n]*\]\n)+\[screenshot\]";
+    static OBRAZ: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR).unwrap());
+    if tresc.contains("[Image attached at: ") {
+        sha_hex(&OBRAZ.replace_all(tresc, "\n[screenshot]"))
+    } else {
+        sha_hex(tresc)
+    }
 }
 
 fn dlugosc_znakow(s: &str) -> usize {
@@ -1538,9 +1550,18 @@ fn czlonek_wewnatrz<C: Kontekst>(
                 }
                 continue;
             }
-            if rola_m == Value::String("user".to_owned()) {
+            if rola_m == "user" {
                 grupa_idx = None;
-                if rodzaj == Value::String("steer".to_owned()) {
+                // Między turami Hermes zapisuje dopisek bez rodzaju steer.
+                let dopisek = if rodzaj == "steer" {
+                    Some(c.tekst_steera(&tresc).map_err(BladCzlonka::Kontekst)?)
+                } else if !prawdziwa(&rodzaj) && system::py_strip(&tresc).starts_with("[OUT-OF-BAND USER MESSAGE") {
+                    let tekst = c.tekst_steera(&tresc).map_err(BladCzlonka::Kontekst)?;
+                    (tekst != system::py_strip(&tresc)).then_some(tekst)
+                } else {
+                    None
+                };
+                if let Some(tekst_steera) = dopisek {
                     let mut nasz_steer = false;
                     for d in &dopisane {
                         if c.dopisek_w_steerze(&tresc, d).map_err(BladCzlonka::Kontekst)? {
@@ -1551,7 +1572,6 @@ fn czlonek_wewnatrz<C: Kontekst>(
                     if nasz_steer {
                         continue;
                     }
-                    let tekst_steera = c.tekst_steera(&tresc).map_err(BladCzlonka::Kontekst)?;
                     let mut pola: Vec<(String, Value)> = vec![
                         ("id".to_owned(), Value::String(klucz)),
                         ("rodzaj".to_owned(), Value::String("dopisano".to_owned())),
@@ -1627,7 +1647,7 @@ fn czlonek_wewnatrz<C: Kontekst>(
                     nasz = Some(n);
                 }
                 if nasz.is_none() && !po_sha.is_empty() {
-                    let sha = sha_hex(&tresc);
+                    let sha = sha_projekcji(&tresc);
                     let ts = ts_float(m)?;
                     let mut pasuja: Vec<usize> = Vec::new();
                     for &pidx in &po_sha {

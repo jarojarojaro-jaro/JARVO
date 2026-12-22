@@ -1,5 +1,7 @@
 """Dane wejściowe pozostałych grup HTTP z instalacji archiwalnej."""
 import json
+import os
+import shutil
 import random
 import sqlite3
 import sys
@@ -34,7 +36,13 @@ esac
 ''')
     polecenie.chmod(0o700)
     start = home / 'jarvo/start.py'
-    start.write_text("import os,sys\nos.execvp('jarvo', ['jarvo', *sys.argv[1:]])\n")
+    if os.name == 'nt':
+        polecenie.unlink()
+        shutil.copyfile(os.environ['PROGRAM_PROBY'], polecenie.with_suffix('.exe'))
+        start.write_text("import os,sys,subprocess\nsys.exit(subprocess.call([os.path.join(os.environ['HERMES_HOME'], "
+                         "'bin', 'jarvo.exe'), *sys.argv[1:]]))\n")
+    else:
+        start.write_text("import os,sys\nos.execvp('jarvo', ['jarvo', *sys.argv[1:]])\n")
     with closing(sqlite3.connect(stan / 'raporty.db')) as db, db:
         db.executescript(raporty.SCHEMAT)
         db.execute('ALTER TABLE raporty ADD COLUMN streszczenie TEXT')

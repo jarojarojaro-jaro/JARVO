@@ -139,6 +139,29 @@ def serwer(program, env, katalog):
                 print('Błąd po', len(wyniki) - 1, 'żądaniach:', program[0], proces.returncode, err[-3000:], file=sys.stderr)
 
 
+def pamiec_kib(pid):
+    if sys.platform == 'darwin':
+        return int(subprocess.check_output(['ps', '-o', 'rss=', '-p', str(pid)]))
+    if os.name == 'nt':
+        import ctypes as c
+        from ctypes import wintypes as w
+        kernel = c.WinDLL('kernel32', use_last_error=True)
+        kernel.OpenProcess.restype = w.HANDLE
+        uchwyt = w.HANDLE(kernel.OpenProcess(0x410, False, pid))
+        try:
+            class Liczniki(c.Structure):
+                _fields_ = [('cb', w.DWORD), ('faults', w.DWORD), ('peak', c.c_size_t),
+                            ('rss', c.c_size_t), ('reszta', c.c_size_t * 6)]
+            dane = Liczniki()
+            if not c.WinDLL('psapi').GetProcessMemoryInfo(uchwyt, c.byref(dane), c.sizeof(dane)):
+                raise c.WinError()
+            return dane.rss // 1024
+        finally:
+            kernel.CloseHandle(uchwyt)
+    stat = Path(f'/proc/{pid}/status').read_text()
+    return int(next(line.split()[1] for line in stat.splitlines() if line.startswith('VmRSS:')))
+
+
 def pomiar(klient, proces, nazwa):
     # To samo połączenie co w porównaniu. Odpowiedzi pomiaru także podlegają kontroli.
     for url in ('/karty', '/raporty', '/flota/os?dzien=2026-11-28', '/rozmowy',
@@ -150,8 +173,7 @@ def pomiar(klient, proces, nazwa):
             r = klient.get(P + url)
             czasy.append(time.perf_counter_ns() - start)
             r.raise_for_status()
-        stat = Path(f'/proc/{proces}/status').read_text()
-        rss = next(line.split()[1] for line in stat.splitlines() if line.startswith('VmRSS:'))
+        rss = pamiec_kib(proces)
         print(f'{nazwa} {url}: mediana {median(czasy)/1e6:.3f} ms, RSS {rss} KiB')
 
 
@@ -273,11 +295,20 @@ def proba(archiwum, panel, zegar, katalog):
             podglad.bind(('127.0.0.1', 0))
             port_podgladu = podglad.getsockname()[1]
     env = dict(PATH=str(home / 'bin'), HOME=str(katalog), HERMES_HOME=str(home), JARVO_PANEL_PORT=str(port),
-               JARVO_PANEL_KEY=secrets.token_hex(32), JARVO_REPO=str(home), JARVO_E2E='1', TZ='UTC', LD_PRELOAD=str(zegar),
+               JARVO_PANEL_KEY=secrets.token_hex(32), JARVO_REPO=str(home), JARVO_E2E='1', TZ='UTC', PYTHONUTF8='1',
                LANG='C.UTF-8', PYTHONDONTWRITEBYTECODE='1', LD_LIBRARY_PATH=os.environ.get('LD_LIBRARY_PATH', ''),
                PYTHONPATH=os.environ.get('PYTHONPATH', ''), JARVO_HERMES_PYTHON=sys.executable,
                JARVO_HQ_API_BASE='http://127.0.0.1:1', JARVO_HQ_MAX_PRZEBIEGOW='3',
                JARVO_NARZEDZIA=str(home / 'jarvo/narzedzia'), JARVO_PREVIEW_PORT=str(port_podgladu))
+    if zegar:
+        env['LD_PRELOAD'] = str(zegar)
+    else:
+        env['ZEGAR_PROBY'] = '1'
+        for nazwa in ('DYLD_LIBRARY_PATH', 'SQLITE_PROBY', 'SYSTEMROOT', 'PATHEXT', 'WINDIR'):
+            if nazwa in os.environ:
+                env[nazwa] = os.environ[nazwa]
+        if os.name == 'nt':
+            env.update(USERPROFILE=str(katalog), TEMP=str(katalog), TMP=str(katalog))
     test = funkcja(archiwum, 'test_silnik_rozmow.py', 'test_karty_pracy_z_tablicy', P=P)
     oryginal = [sys.executable, str(Path(__file__).with_name('fastapi_hq.py').resolve()), str(archiwum)]
     for program in (oryginal, [str(panel)]):
@@ -366,4 +397,5 @@ def proba(archiwum, panel, zegar, katalog):
 
 if __name__ == '__main__':
     with tempfile.TemporaryDirectory() as tmp:
-        proba(*(Path(s).resolve() for s in sys.argv[1:]), Path(tmp))
+        proba(Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve(),
+              Path(sys.argv[3]).resolve() if len(sys.argv) > 3 else None, Path(tmp).resolve())

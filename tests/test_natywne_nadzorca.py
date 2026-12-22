@@ -736,19 +736,16 @@ def test_dziennik_kopiuj_i_przytnij_bez_dziury(tmp_path):
     assert (tmp_path / "x.log").read_bytes() == b"d" and (tmp_path / "x.log.2").read_bytes() == b"b" * 10 + b"c" * 95
 
 
-def test_start_mimo_nieudanej_rotacji_dziennika_nadzorcy(u, tmp_path, monkeypatch):
-    """Windows: kopię dziennika trzyma podgląd bez FILE_SHARE_DELETE; rotacja przy starcie nie może zatrzymać floty."""
-    oryginal = nadzorca._Dziennik.rotuj
-
-    def rotuj(self, wymus=False):
-        if self.sciezka.name == "nadzorca.log":
-            raise PermissionError(32, "plik używany przez inny proces")
-        return oryginal(self, wymus)
-
-    monkeypatch.setattr(nadzorca._Dziennik, "rotuj", rotuj)
+def test_start_mimo_nieudanej_rotacji_dziennika_nadzorcy(u, tmp_path):
+    """Brak możliwości nadpisania kopii przy rotacji nie może zatrzymać floty."""
+    u.logi.mkdir(parents=True, exist_ok=True)
+    dziennik = u.logi / "nadzorca.log"
+    dziennik.write_bytes(b"a" * 150)
+    (u.logi / "nadzorca.log.1").mkdir()
     plik = tmp_path / "a.jsonl"
-    with dziala(nowy(u, [Usluga("a", atrapa(plik, "spi"))])):
+    with dziala(nowy(u, [Usluga("a", atrapa(plik, "spi"))], log_max=100, log_kopie=1)):
         czekaj(lambda: starty(plik), opis="start mimo rotacji")
+        assert dziennik.read_bytes().startswith(b"a" * 150)
 
 
 def test_logi_uslugi_rotacja_przy_pracujacym_procesie(u, tmp_path):
@@ -1041,6 +1038,7 @@ def test_komputer_dziala_tylko_wlaczony_i_z_przegladarka(u, tmp_path):
         time.sleep(0.5)
         assert not starty(plik) and stan()["stan"] == "wylaczona" and not stan()["powod"]
         chrome.write_bytes(b"x")
+        assert jk.do_startu(u, env)
         czekaj(lambda: len(starty(plik)) == 1 and stan().get("stan") == "dziala", opis="start po włączeniu")
         assert starty(plik)[0]["argv"][-3:] == ["--korzen", str(u.root), "--zastap"]
         pid = stan()["pid"]
@@ -1244,7 +1242,7 @@ def test_windows_breakaway_wylaczany_dopiero_po_udanym_starcie_bez_flagi(u, monk
             raise PermissionError(5, "Odmowa dostępu")
         return "proces"
 
-    monkeypatch.setattr(nadzorca.subprocess, "Popen", popen)
+    monkeypatch.setattr(subprocess, "Popen", popen)
     with pytest.raises(PermissionError):                 # brak dostępu do programu, nie job: flaga zostaje
         n._popen(s, {}, None)
     assert n._breakaway is True and len(flagi) == 2

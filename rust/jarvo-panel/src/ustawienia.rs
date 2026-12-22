@@ -9,7 +9,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, LazyLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, UNIX_EPOCH};
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -603,7 +603,7 @@ fn dotknij(p: &Path) -> io::Result<()> {
         .write(true)
         .open(p)
         .or_else(|_| std::fs::OpenOptions::new().read(true).open(p))?;
-    let teraz = SystemTime::now();
+    let teraz = crate::teraz();
     plik.set_times(std::fs::FileTimes::new().set_accessed(teraz).set_modified(teraz))
 }
 
@@ -1073,7 +1073,7 @@ fn odpowiedz_416(rozmiar: u64) -> Response {
 fn losowy_hex(ile: usize) -> String {
     let mut bajty = vec![0u8; ile];
     if getrandom::getrandom(&mut bajty).is_err() {
-        let teraz = SystemTime::now()
+        let teraz = crate::teraz()
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_nanos())
             .unwrap_or(0);

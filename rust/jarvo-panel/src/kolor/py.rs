@@ -2,7 +2,7 @@
 //! `json.loads` na bajtach ciała (duże liczby, `NaN`/`Infinity`, UTF-16/32, BOM), ścieżki i czas.
 
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use jarvo_rdzen::fundament::json::{parsuj, repr_float};
 use jarvo_rdzen::fundament::sciezka::{nazwa_path, rodzic_pathlib, zlacz};
@@ -312,7 +312,7 @@ pub(super) fn mtime_f64(meta: &std::fs::Metadata) -> f64 {
 }
 
 pub(super) fn teraz_f64() -> f64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
+    match crate::teraz().duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_secs_f64(),
         Err(e) => -e.duration().as_secs_f64(),
     }

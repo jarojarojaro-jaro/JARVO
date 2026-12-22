@@ -44,6 +44,9 @@ def przygotuj(home):
 printf '%s\\n' '{"format":{"duration":"1.0"},"streams":[{"codec_type":"video","width":640,"height":360,"codec_name":"h264","r_frame_rate":"30/1"}]}'
 ''')
     program.chmod(0o700)
+    if os.name == 'nt':
+        program.unlink()
+        shutil.copyfile(os.environ['PROGRAM_PROBY'], program.with_suffix('.exe'))
 
 
 def seria(c, p, home):
@@ -59,7 +62,8 @@ def seria(c, p, home):
     assert not c.get(url + 'info', params={'path': src}).json()['earshot']
     efekt = c.post(url + 'efekt', json={'path': src, 'rodzaj': 'whoosh', 'dlugosc': 0.6, 'ziarno': 1})
     assert efekt.status_code == 503 and 'earshot' in efekt.json()['detail'].lower()
-    for plik in ('venv-earshot/bin/python', 'earshot/earshot/forge/sfx.py'):
+    python = 'Scripts/python.exe' if os.name == 'nt' else 'bin/python'
+    for plik in ('venv-earshot/' + python, 'earshot/earshot/forge/sfx.py'):
         f = home / 'jarvo/narzedzia' / plik
         f.parent.mkdir(parents=True)
         f.touch()

@@ -136,7 +136,7 @@ fn sciezki_danych(py: Python<'_>) -> PyResult<(PathBuf, PathBuf, PathBuf)> {
     Ok((home, jarvo, lib))
 }
 
-fn allowed_do_listy(roots: &Bound<'_, PyAny>) -> PyResult<Vec<PathBuf>> {
+pub(crate) fn allowed_do_listy(roots: &Bound<'_, PyAny>) -> PyResult<Vec<PathBuf>> {
     let mut lista = Vec::new();
     for r in roots.call_method0("allowed")?.try_iter()? {
         lista.push(sciezka_z(&r?)?);
@@ -221,7 +221,7 @@ fn domyslna_krotka() -> Py<PyAny> {
 /// Wiąże moduł wtyczki z jego stałymi ścieżkami, modułami sąsiadów i `__file__`: wywoływane raz przy
 /// imporcie `hq_core.py` (`powiaz_wtyczke(globals())`), jak w `hq_kontekst`.
 #[pyfunction]
-fn powiaz_wtyczke(py: Python<'_>, globals: &Bound<'_, PyDict>) -> PyResult<()> {
+pub(crate) fn powiaz_wtyczke(py: Python<'_>, globals: &Bound<'_, PyDict>) -> PyResult<()> {
     let plik = globals
         .get_item("__file__")?
         .ok_or_else(|| PyKeyError::new_err("__file__"))?;
@@ -475,9 +475,18 @@ fn safe_path<'py>(
         return Ok(None);
     }
     let raw: String = raw.extract()?;
-    z_rootsami(py, roots, _stan, |na, al, po| rdzen::safe_path(&raw, na, al, po))?
+    sciezka_podgladu(py, &raw, roots, _stan)?
         .map(|p| sciezka_py(py, &p))
         .transpose()
+}
+
+pub(crate) fn sciezka_podgladu(
+    py: Python<'_>,
+    raw: &str,
+    roots: &Bound<'_, PyAny>,
+    stan: Option<&Bound<'_, PyDict>>,
+) -> PyResult<Option<PathBuf>> {
+    z_rootsami(py, roots, stan, |na, al, po| rdzen::safe_path(raw, na, al, po))
 }
 
 /// `_within(p, root)`: czy `p` leży leksykalnie pod `root`.
@@ -610,8 +619,10 @@ fn links_load<'py>(py: Python<'py>, path: &Bound<'py, PyAny>) -> PyResult<Bound<
 #[pyfunction]
 #[pyo3(signature = (path, root, now, ttl=604800.0))]
 fn link_for(py: Python<'_>, path: &Bound<'_, PyAny>, root: &Bound<'_, PyAny>, now: f64, ttl: f64) -> PyResult<String> {
-    let p = sciezka_z(path)?;
-    let r = sciezka_z(root)?;
+    token_linku(py, &sciezka_z(path)?, &sciezka_z(root)?, now, ttl)
+}
+
+pub(crate) fn token_linku(py: Python<'_>, p: &Path, r: &Path, now: f64, ttl: f64) -> PyResult<String> {
     let mut przerwanie: Option<PyErr> = None;
     let wyjatki: RefCell<Option<PyErr>> = RefCell::new(None);
     let wynik = {
@@ -623,7 +634,7 @@ fn link_for(py: Python<'_>, path: &Bound<'_, PyAny>, root: &Bound<'_, PyAny>, no
                 .map_err(|e| zapamietaj(&wyjatki, e))
         };
         let mut sygnal_cb = przerwanie_py(&mut przerwanie);
-        rdzen::link_for(&p, &r, now, ttl, &mut token, &mut sygnal_cb)
+        rdzen::link_for(p, r, now, ttl, &mut token, &mut sygnal_cb)
     };
     if let Some(e) = przerwanie {
         return Err(e);

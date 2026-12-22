@@ -108,7 +108,8 @@ class HTTP(BaseHTTPRequestHandler):
 
 with asyncio.Runner() as petla, HTTPServer(('127.0.0.1', int(os.environ['JARVO_PANEL_PORT'])), HTTP) as serwer:
     klient = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url='http://127.0.0.1')
-    print('%s:%s' % serwer.server_address, flush=True)
+    sys.stdout.buffer.write(('%s:%s\n' % serwer.server_address).encode())
+    sys.stdout.buffer.flush()
     threading.Thread(target=lambda: (sys.stdin.buffer.read(), serwer.shutdown()), daemon=True).start()
     serwer.serve_forever(poll_interval=0.02)
     petla.run(klient.aclose())

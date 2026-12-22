@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use async_stream::stream;
 use axum::Router;
@@ -318,6 +318,13 @@ async fn upload(State(stan): State<Stan>, request: Request) -> Response {
         let _ = tokio::fs::remove_file(&tmp).await;
         return odpowiedz_detail(409, "Nie da się zapisać pliku — spróbuj jeszcze raz");
     }
+    #[cfg(all(debug_assertions, feature = "zegar-porownania"))]
+    std::fs::File::options()
+        .write(true)
+        .open(&tmp)
+        .unwrap()
+        .set_modified(crate::teraz())
+        .unwrap();
     if std::fs::rename(&tmp, &target).is_err() {
         let _ = tokio::fs::remove_file(&tmp).await;
         return blad_wewnetrzny();
@@ -822,7 +829,7 @@ fn cytuj_python(tekst: &str) -> String {
 fn losowy_hex(bajtow: usize) -> String {
     static LICZNIK: AtomicU64 = AtomicU64::new(0);
     let mut h = Sha256::new();
-    let teraz = SystemTime::now()
+    let teraz = crate::teraz()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
@@ -1000,7 +1007,7 @@ fn hex_val(b: u8) -> Option<u8> {
 }
 
 fn teraz_sekundy() -> i64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
+    match crate::teraz().duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_secs() as i64,
         Err(e) => {
             let d = e.duration();

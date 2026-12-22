@@ -41,6 +41,33 @@ mod wejscie;
 mod zapisy;
 mod zbieracz;
 
+#[cfg(all(debug_assertions, feature = "zegar-porownania"))]
+mod zegar {
+    pub fn teraz() -> std::time::SystemTime {
+        std::time::UNIX_EPOCH + std::time::Duration::from_secs(1795856400)
+    }
+
+    pub fn http(router: axum::Router) -> axum::Router {
+        router.layer(axum::middleware::map_response(
+            |mut odp: axum::response::Response| async move {
+                let data = chrono::DateTime::<chrono::Utc>::from(teraz());
+                odp.headers_mut()
+                    .entry(axum::http::header::DATE)
+                    .or_insert_with(|| data.format("%a, %d %b %Y %T GMT").to_string().parse().unwrap());
+                odp
+            },
+        ))
+    }
+}
+
+#[inline]
+fn teraz() -> std::time::SystemTime {
+    #[cfg(all(debug_assertions, feature = "zegar-porownania"))]
+    return zegar::teraz();
+    #[cfg(not(all(debug_assertions, feature = "zegar-porownania")))]
+    std::time::SystemTime::now()
+}
+
 use std::borrow::Cow;
 use std::io::Write;
 use std::path::PathBuf;
@@ -101,6 +128,8 @@ async fn uruchom() -> Result<(), String> {
         writeln!(wyjscie, "{adres}").map_err(|e| format!("stdout: {e}"))?;
         wyjscie.flush().map_err(|e| format!("stdout: {e}"))?;
     }
+    #[cfg(all(debug_assertions, feature = "zegar-porownania"))]
+    let aplikacja = zegar::http(aplikacja);
     axum::serve(nasluch, aplikacja)
         .with_graceful_shutdown(async move {
             czekaj_na_eof(hub, rejestr, obserwator).await;

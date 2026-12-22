@@ -12,7 +12,7 @@ use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -538,7 +538,7 @@ async fn czytaj_decyzje(naglowki: &HeaderMap, cialo: Body) -> Result<ZgodaPlatno
 // ------------------------------------------------------------------------------------------- czas i skróty
 
 fn czas_systemowy() -> f64 {
-    SystemTime::now()
+    crate::teraz()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64())
 }

@@ -838,7 +838,9 @@ fn fragment(tekst: &str, slowa: &[String]) -> String {
 
 fn dzis(teraz: Option<f64>) -> String {
     match teraz {
-        None => Local::now().format("%Y-%m-%d").to_string(),
+        None => chrono::DateTime::<Local>::from(crate::teraz())
+            .format("%Y-%m-%d")
+            .to_string(),
         Some(t) => {
             let sekundy = t.floor() as i64;
             match Local.timestamp_opt(sekundy, 0).single() {

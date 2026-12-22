@@ -17,12 +17,6 @@ pub const OPIS: &str = "Oś czasu wątku (docs/HQ.md „Rozmowy”): wpisy aplik
                         członków, reguły pozycji, kursor, szczegóły kroku, widok kroku i pamięć pozycji; logika w \
                         jarvo-rdzen (rust/jarvo-rdzen/src/hq_scalanie.rs).";
 
-impl From<PyErr> for BladWywolania {
-    fn from(e: PyErr) -> Self {
-        BladWywolania(e)
-    }
-}
-
 /// Tożsamość obiektu Pythona trzymana tylko tak długo, jak wpis pamięci LRU.
 #[derive(Debug)]
 struct KluczPy {

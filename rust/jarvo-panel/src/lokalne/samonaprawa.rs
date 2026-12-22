@@ -823,7 +823,9 @@ fn zmiany_hosta_dopisz_plik(u: &Uklad, sciezka: &Path, sha: &str) -> Result<(), 
             return Ok(());
         }
     }
-    let czas = chrono::Local::now().format("%Y-%m-%dT%H:%M:%S%:z").to_string();
+    let czas = chrono::DateTime::<chrono::Local>::from(crate::teraz())
+        .format("%Y-%m-%dT%H:%M:%S%:z")
+        .to_string();
     let mut wpis = Map::new();
     wpis.insert("czas".to_owned(), Value::String(czas));
     wpis.insert("rodzaj".to_owned(), Value::String("plik".to_owned()));

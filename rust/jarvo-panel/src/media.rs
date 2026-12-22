@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::Router;
 use axum::extract::{Request, State};
@@ -374,14 +374,14 @@ fn mtime_f64(meta: &fs::Metadata) -> f64 {
 }
 
 fn teraz_f64() -> f64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
+    match crate::teraz().duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_secs_f64(),
         Err(e) => -e.duration().as_secs_f64(),
     }
 }
 
 fn teraz_ns() -> i128 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
+    match crate::teraz().duration_since(UNIX_EPOCH) {
         Ok(d) => i128::from(d.as_secs()) * 1_000_000_000 + i128::from(d.subsec_nanos()),
         Err(e) => {
             let d = e.duration();
@@ -391,7 +391,9 @@ fn teraz_ns() -> i128 {
 }
 
 fn dzis_localny() -> String {
-    Local::now().format("%Y-%m-%d").to_string()
+    chrono::DateTime::<Local>::from(crate::teraz())
+        .format("%Y-%m-%d")
+        .to_string()
 }
 
 fn dzis_wiedza() -> String {
@@ -2269,7 +2271,10 @@ async fn edit_zmiana_decyzja(State(stan): State<Stan>, request: Request) -> Resp
 
 fn log_hq(home: &Path, linia: &str) {
     let utajniona = crate::utajnij(linia);
-    let wpis = format!("{} {utajniona}", Local::now().format("%Y-%m-%dT%H:%M:%S"));
+    let wpis = format!(
+        "{} {utajniona}",
+        chrono::DateTime::<Local>::from(crate::teraz()).format("%Y-%m-%dT%H:%M:%S")
+    );
     println!("{wpis}");
     if std::env::var("JARVO_HQ_SILNIK").ok().as_deref() == Some("0") {
         return;

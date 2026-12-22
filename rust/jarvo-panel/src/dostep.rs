@@ -19,7 +19,7 @@ use std::io::{self, Write};
 use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
@@ -273,7 +273,9 @@ fn ustawienia(sc: &Sciezki) -> Ustawienia {
 }
 
 fn teraz_iso() -> String {
-    Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()
+    chrono::DateTime::<Local>::from(crate::teraz())
+        .format("%Y-%m-%dT%H:%M:%S")
+        .to_string()
 }
 
 fn zapisz_stan(sc: &Sciezki, pola: Vec<(&str, Value)>) {
@@ -335,7 +337,7 @@ struct Odcisk {
 }
 
 fn teraz_f64() -> f64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
+    match crate::teraz().duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_secs_f64(),
         Err(e) => -e.duration().as_secs_f64(),
     }

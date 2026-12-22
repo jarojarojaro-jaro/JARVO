@@ -9,7 +9,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::Router;
 use axum::extract::{Request, State};
@@ -40,7 +40,7 @@ const ZLY_KURSOR_PL: &str = "Zły kursor listy.";
 const ZLY_KURSOR_EN: &str = "Bad list cursor.";
 
 fn teraz_systemowy() -> f64 {
-    SystemTime::now()
+    crate::teraz()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64())
 }

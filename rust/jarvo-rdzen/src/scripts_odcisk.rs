@@ -734,7 +734,15 @@ mod testy {
         fs::create_dir(&paczka).unwrap();
         let nazwa = OsString::from_vec(b"wynik-\xff".to_vec());
         let plik = paczka.join(&nazwa);
-        fs::write(&plik, b"tresc").unwrap();
+        if let Err(e) = fs::write(&plik, b"tresc") {
+            // APFS odrzuca takie nazwy przed zapisem. Sprawdź obie granice kodowania bez systemu plików.
+            assert_eq!(e.raw_os_error(), Some(libc::EILSEQ));
+            let mut rel = dolacz_skladowa(OsStr::new("paczka"), &nazwa);
+            assert_eq!(zakoduj_rel(&rel), Err((13, 14)));
+            rel.push(OsString::from_vec(vec![0xfe]));
+            assert_eq!(zakoduj_rel(&rel), Err((13, 15)));
+            return;
+        }
         let lista = pliki(std::slice::from_ref(&paczka)).unwrap();
         assert_eq!(lista.len(), 1);
         let rel = lista[0].0.clone().into_vec();

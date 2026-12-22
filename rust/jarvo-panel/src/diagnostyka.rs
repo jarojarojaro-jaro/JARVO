@@ -10,7 +10,7 @@ use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
@@ -88,7 +88,7 @@ fn zablokuj<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 fn czas_epoch() -> f64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
+    match crate::teraz().duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_secs_f64(),
         Err(e) => -e.duration().as_secs_f64(),
     }
@@ -600,7 +600,10 @@ async fn zapewnij_sesje(
             }
         }
     }
-    let tytul = format!("Jarvo HQ · {name} · {}", Local::now().format("%Y-%m-%d %H:%M:%S"));
+    let tytul = format!(
+        "Jarvo HQ · {name} · {}",
+        chrono::DateTime::<Local>::from(crate::teraz()).format("%Y-%m-%d %H:%M:%S")
+    );
     let cialo = json!({"title": tytul});
     let url = format!("{base}/api/sessions");
     let odp = match klient

@@ -12,7 +12,7 @@ use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -1645,7 +1645,11 @@ fn zapisz_wybor(stan: &Path, dostawca: &str, build_json: Option<&Path>, zestaw: 
     wybor.insert("nad".to_owned(), nad.unwrap_or(Value::Null));
     wybor.insert(
         "kiedy".to_owned(),
-        Value::String(Local::now().format("%Y-%m-%dT%H:%M:%S%z").to_string()),
+        Value::String(
+            chrono::DateTime::<Local>::from(crate::teraz())
+                .format("%Y-%m-%dT%H:%M:%S%z")
+                .to_string(),
+        ),
     );
     if let Some(z) = zestaw
         && prawdziwa(z)
@@ -1669,7 +1673,7 @@ fn api_base_z_otoczenia() -> String {
 }
 
 fn czas_teraz() -> f64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
+    match crate::teraz().duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_secs_f64(),
         Err(e) => -e.duration().as_secs_f64(),
     }
@@ -2458,7 +2462,11 @@ fn przelacz_rutyny(u: &sciezki::Uklad, app: &Path) -> Result<Option<Value>, ()> 
     stan.insert("wlaczone".to_owned(), Value::Bool(true));
     stan.insert(
         "kiedy".to_owned(),
-        Value::String(Local::now().format("%Y-%m-%dT%H:%M:%S").to_string()),
+        Value::String(
+            chrono::DateTime::<Local>::from(crate::teraz())
+                .format("%Y-%m-%dT%H:%M:%S")
+                .to_string(),
+        ),
     );
     stan.insert("powod".to_owned(), Value::String(POWOD_MOZGU.to_owned()));
     stan.insert("reczne".to_owned(), Value::Bool(false));

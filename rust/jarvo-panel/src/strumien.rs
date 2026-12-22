@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Weak};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use async_stream::stream;
 use axum::Router;
@@ -45,7 +45,7 @@ fn teraz_mono() -> f64 {
 }
 
 fn teraz_epoch() -> f64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
+    match crate::teraz().duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_secs_f64(),
         Err(e) => -e.duration().as_secs_f64(),
     }
@@ -209,7 +209,7 @@ impl Hub {
     fn z_ustawieniami(pojemnosc: usize, wiek_s: f64, zycie_s: f64, ping_s: f64) -> Self {
         let mut bajty = [0u8; 3];
         if getrandom::getrandom(&mut bajty).is_err() {
-            let czas = SystemTime::now()
+            let czas = crate::teraz()
                 .duration_since(UNIX_EPOCH)
                 .map(|d| d.as_nanos())
                 .unwrap_or(0);

@@ -76,6 +76,19 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
             Rodzaj::SqliteIntegralnosc => wyjatek_biblioteki(py, "sqlite3", "IntegrityError", tekst),
             Rodzaj::WyjscieKod => pyo3::exceptions::PySystemExit::new_err(tekst.parse::<i32>().unwrap_or(1)),
             Rodzaj::Timeout => crate::shared_graf_kodu::wyjatek_timeout(py, tekst),
+            Rodzaj::Flota => crate::flota::BladFloty::new_err(tekst),
+            Rodzaj::Nadzorca => crate::nadzorca::BladNadzorcy::new_err(tekst),
+            Rodzaj::NadzorcaJuzDziala => crate::nadzorca::NadzorcaJuzDziala::new_err(tekst),
+            Rodzaj::NadzorcaNieDziala => crate::nadzorca::NadzorcaNieDziala::new_err(tekst),
+            Rodzaj::NadzorcaZatrzymany => crate::nadzorca::NadzorcaZatrzymany::new_err(tekst),
+            Rodzaj::Aktualizacja => crate::aktualizacja::BladAktualizacji::new_err(tekst),
+            Rodzaj::Autostart => crate::autostart::BladAutostartu::new_err(tekst),
+            Rodzaj::Programy => crate::bin_floty::BladProgramow::new_err(tekst),
+            Rodzaj::Model => crate::modele::BladModelu::new_err(tekst),
+            Rodzaj::Python => PyRuntimeError::new_err(tekst),
+            Rodzaj::LokalnyInstalator => crate::lokalny_instalator::wyjatek_instalatora(py, &tekst),
+            Rodzaj::Sieci => crate::panel_siec::BladSieci::new_err(tekst),
+            Rodzaj::Indeks => pyo3::exceptions::PyIndexError::new_err(tekst),
             Rodzaj::System => PyOSError::new_err(tekst),
             Rodzaj::BrakPliku => PyFileNotFoundError::new_err(tekst),
             Rodzaj::PlikIstnieje => PyFileExistsError::new_err(tekst),
@@ -164,6 +177,12 @@ pub fn py_wynik<T>(py: Python<'_>, wynik: Result<T, Blad>) -> PyResult<T> {
 
 /// Błąd wywołania zwrotnego z Pythona albo błąd rdzenia, dla funkcji rdzenia z argumentami-funkcjami.
 pub struct BladWywolania(pub PyErr);
+
+impl From<PyErr> for BladWywolania {
+    fn from(blad: PyErr) -> Self {
+        Self(blad)
+    }
+}
 
 impl From<Blad> for BladWywolania {
     fn from(blad: Blad) -> Self {

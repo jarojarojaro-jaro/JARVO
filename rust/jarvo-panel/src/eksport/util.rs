@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use jarvo_rdzen::fundament::json::{parsuj, prawdziwa, repr_wartosci, tekst_pythona};
 pub use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
@@ -287,7 +287,7 @@ pub fn as_posix(p: &Path) -> String {
 }
 
 pub fn czas_teraz() -> f64 {
-    SystemTime::now()
+    crate::teraz()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
         .unwrap_or(0.0)

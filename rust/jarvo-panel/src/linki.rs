@@ -13,7 +13,7 @@ use std::io::{self, Read};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, UNIX_EPOCH};
 
 use axum::Router;
 use axum::body::Body;
@@ -301,7 +301,7 @@ fn sciezka_z_pola(v: Option<&Value>) -> String {
 }
 
 fn teraz_f64() -> f64 {
-    SystemTime::now()
+    crate::teraz()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
         .unwrap_or(0.0)
@@ -525,6 +525,8 @@ fn serwuj_podglad(listener: TcpListener, stan: StanPodgladu, stop: Option<tokio:
             Err(_) => return,
         };
         let app = Router::new().fallback(podglad_obsluz).with_state(stan);
+        #[cfg(all(debug_assertions, feature = "zegar-porownania"))]
+        let app = crate::zegar::http(app);
         match stop {
             Some(stop_rx) => {
                 tokio::select! {

@@ -13,7 +13,7 @@ use std::hash::{Hash, Hasher};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use axum::Router;
 use axum::body::Body;
@@ -698,7 +698,7 @@ impl<'a> hq_scalanie::Kontekst for KontekstRozmow<'a> {
 // ----------------------------------------------------------------------------------------------- podagenci
 
 fn teraz_epoch() -> f64 {
-    SystemTime::now()
+    crate::teraz()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64())
 }
@@ -1488,7 +1488,7 @@ impl Write for LicznikZip<'_> {
 }
 
 fn zip_czas_lokalny() -> std::io::Result<(u16, u16)> {
-    let teraz = chrono::Local::now();
+    let teraz = chrono::DateTime::<chrono::Local>::from(crate::teraz());
     let rok = teraz.year();
     if !(1980..=2107).contains(&rok) {
         return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "rok spoza ZIP"));

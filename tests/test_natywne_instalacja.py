@@ -363,7 +363,11 @@ def test_programy_floty_w_bin_floty(tmp_path, uv):
         tekst = (u.bin_floty / "jarvo-tts").read_text(encoding="utf-8")
         assert tekst.startswith("#!/bin/sh\n") and f"exec {venv_py}" in tekst and "jarvo-tts" in tekst
         assert os.access(u.bin_floty / "python3", os.X_OK) and wywolania() == []
-        assert (u.bin_floty / "jarvo_programy_floty.py").read_bytes() == bin_floty._zrodlo()
+        zrodlo = (REPO / "jarvo" / "programy_floty.py").read_bytes().replace(b"\r\n", b"\n")
+        assert (u.bin_floty / "jarvo_programy_floty.py").read_bytes() == zrodlo
+        linie = tekst.splitlines()
+        assert linie[0] == "#!/bin/sh" and linie.index("unset PYTHONPATH PYTHONHOME") < next(
+            i for i, w in enumerate(linie) if w.startswith("exec "))
     # drugi przebieg: nic; bez Tesseracta shim znika
     assert bin_floty.przygotuj(u, venv_python=venv_py, uv=Path(program_uv), tesseract=tess,
                                log=lambda _t: None) == []
@@ -407,10 +411,6 @@ def test_program_floty_bez_paczek_pythona_wolajacego(tmp_path, monkeypatch):
     """Hermes 1.0 ustawia w swoim procesie PYTHONPATH na paczki własnego Pythona 3.14: program floty wołany z panelu
     (jarvo-tts z głosem angielskim) importował z nich pydantic_core i kończył błędem. Skrypt sh zdejmuje PYTHONPATH
     i PYTHONHOME przed startem Pythona, a dyspozytor (Windows: start bez sh) z otoczenia i z sys.path."""
-    sh = bin_floty._sh("/x/venv/bin/python", "/x/jarvo_programy_floty.py", "jarvo-tts").decode()
-    linie = sh.splitlines()
-    assert linie[0] == "#!/bin/sh" and linie.index("unset PYTHONPATH PYTHONHOME") < next(
-        i for i, w in enumerate(linie) if w.startswith("exec "))
     obce, swoje = tmp_path / "hermes" / "site-packages", tmp_path / "swoje"
     monkeypatch.setenv("PYTHONPATH", os.pathsep.join([str(obce), str(tmp_path / "hermes")]))
     monkeypatch.setenv("PYTHONHOME", str(tmp_path / "hermes"))
@@ -966,7 +966,9 @@ def test_potrzebne_miejsce_z_manifestu_tylko_brakujace_czesci(tmp_path):
     kat.mkdir(parents=True)
     for plik in model["pliki"]:
         (kat / plik["cel"]).write_bytes(b"\0" * plik["rozmiar"])
-    (kat / modele.ZNACZNIK).write_text(json.dumps(modele._znacznik(model)), encoding="utf-8")
+    znacznik = {"rewizja": model.get("rewizja"),
+                "pliki": {p["cel"]: [p["sha256"], p.get("rozmiar")] for p in model["pliki"]}}
+    (kat / modele.ZNACZNIK).write_text(json.dumps(znacznik), encoding="utf-8")
     kat = tesseract.katalog(u, app)
     tesseract.program(kat).parent.mkdir(parents=True)
     tesseract.program(kat).write_bytes(b"")
@@ -1615,7 +1617,7 @@ def test_narzedzia_npm_floty_krok_instalatora_i_drugi_przebieg(tmp_path, stanowi
     assert potrzeby["cache npm narzędzi floty"].zostaje == 0 and potrzeby["cache npm narzędzi floty"].gdzie == u.cache
     dom = tmp_path / "dom-hf"
     (dom / ".hyperframes").mkdir(parents=True)                         # był przed Jarvem: zostaje bez wpisu
-    monkeypatch.setattr(instalator.Path, "home", staticmethod(lambda: dom))
+    monkeypatch.setenv("USERPROFILE" if WINDOWS else "HOME", str(dom))
     assert tc._instaluj(s, app) == 0, "\n".join(s["log"])
     katalogi = [w["szczegoly"] for w in s["zmiany"].lista if w["rodzaj"] == "katalog"]
     assert katalogi == [{"sciezka": str(dom / ".cache" / "hyperframes"),
@@ -1705,7 +1707,11 @@ def test_programy_floty_maja_manimgx_z_kodu_tej_wersji(tmp_path, stanowisko):
         pytest.skip(f"brak {inst._bin_narzedzia('python313')} (Python w innym układzie niż z manifestu)")
     s["u"].bin_floty.mkdir(parents=True, exist_ok=True)
     program = s["u"].bin_floty / ("manimgx.exe" if WINDOWS else "manimgx")
+    sciezki_przed = sys.path.copy()
     assert inst._manimgx() == [str(program)] and inst._manimgx() == []
+    assert sys.path == sciezki_przed
+    from komputer import przegladarka
+    assert przegladarka.program({"JARVO_KOMPUTER_CHROME_PROBA": "chrome-test"}) == "chrome-test"
     env = {k: v for k, v in os.environ.items() if not k.startswith(("JARVO_", "MANIMGX_"))}
     r = subprocess.run([str(program), "--jarvo-stan"], capture_output=True, text=True, encoding="utf-8", env=env,
                        cwd=tmp_path, timeout=120)
