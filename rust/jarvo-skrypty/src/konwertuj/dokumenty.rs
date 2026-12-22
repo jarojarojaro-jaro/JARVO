@@ -281,6 +281,8 @@ fn serwer_start(strona: PathBuf, korzenie: Vec<PathBuf>) -> Result<Serwer, Blad>
         while !stop_watek.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((strumien, _)) => {
+                    // Windows i macOS: połączenie dziedziczy po nasłuchu tryb bez czekania
+                    let _ = strumien.set_nonblocking(false);
                     let strona = strona.clone();
                     let korzenie = korzenie.clone();
                     thread::spawn(move || obsluz(strumien, strona, korzenie));

@@ -1942,6 +1942,8 @@ pub(crate) fn serve(root: PathBuf, lib: bool, alias: Vec<(String, PathBuf)>) -> 
         while !stop_w.load(Ordering::SeqCst) {
             match listener.accept() {
                 Ok((stream, _)) => {
+                    // Windows i macOS: połączenie dziedziczy po nasłuchu tryb bez czekania
+                    let _ = stream.set_nonblocking(false);
                     let cfg = Arc::clone(&cfg_w);
                     let h = thread::spawn(move || {
                         let _ = obsluz_polaczenie(stream, &cfg);

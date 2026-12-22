@@ -804,6 +804,8 @@ mod testy {
                         std::thread::sleep(Duration::from_millis(5));
                         continue;
                     };
+                    // Windows i macOS: połączenie dziedziczy po nasłuchu tryb bez czekania
+                    let _ = s.set_nonblocking(false);
                     let mut req = Vec::new();
                     let mut buf = [0u8; 1024];
                     while !req.windows(4).any(|w| w == b"\r\n\r\n") {

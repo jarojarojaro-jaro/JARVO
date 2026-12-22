@@ -985,6 +985,8 @@ impl SerwerStatyczny {
             while !stop_watek.load(Ordering::SeqCst) {
                 match gniazdo.accept() {
                     Ok((strumien, _)) => {
+                        // Windows i macOS: połączenie dziedziczy po nasłuchu tryb bez czekania
+                        let _ = strumien.set_nonblocking(false);
                         let katalog = katalog.clone();
                         let _ = std::thread::spawn(move || {
                             let _ = obsluz_polaczenie(strumien, &katalog);

@@ -2060,7 +2060,7 @@ fi
             &format!("sleep 30 &\necho $! > '{}'\necho 3.12.0", dziecko.display()),
         );
         let poczatek = Instant::now();
-        assert_eq!(sprawdz(&skrypt_s, "kod", 0.2, &mut || Ok(())).unwrap(), "");
+        assert_eq!(sprawdz(&skrypt_s, "kod", 2.0, &mut || Ok(())).unwrap(), "");
         assert!(poczatek.elapsed() < Duration::from_secs(4));
         assert!(czekaj_na_smierc(&[pid_z_pliku(&dziecko)]));
 

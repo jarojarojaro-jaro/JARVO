@@ -1902,6 +1902,8 @@ impl SerwerSpa {
             while !stop_watek.load(Ordering::SeqCst) {
                 match gniazdo.accept() {
                     Ok((strumien, _)) => {
+                        // Windows i macOS: połączenie dziedziczy po nasłuchu tryb bez czekania
+                        let _ = strumien.set_nonblocking(false);
                         let katalog = katalog.clone();
                         let prefiks = prefiks.clone();
                         let _ = std::thread::spawn(move || {

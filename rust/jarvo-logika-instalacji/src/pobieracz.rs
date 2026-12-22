@@ -1714,6 +1714,8 @@ mod testy {
                 while !s2.load(Ordering::Relaxed) {
                     match gniazdo.accept() {
                         Ok((mut strumien, _)) => {
+                            // Windows i macOS: połączenie dziedziczy po nasłuchu tryb bez czekania
+                            let _ = strumien.set_nonblocking(false);
                             let mut zadanie = Vec::new();
                             let mut bufor = [0u8; 1024];
                             loop {

@@ -217,6 +217,8 @@ fn akceptuj(listener: TcpListener, wspolny: Arc<StanWspolny>) {
         }
         match listener.accept() {
             Ok((strumien, _adres)) => {
+                // Windows i macOS: połączenie dziedziczy po nasłuchu tryb bez czekania
+                let _ = strumien.set_nonblocking(false);
                 let id = wspolny.nastepny_id.fetch_add(1, Ordering::SeqCst);
                 {
                     let mut mapa = zablokuj(&wspolny.aktywne);
