@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib.util
 import shutil
 import sys
+import types
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
@@ -42,205 +43,80 @@ def _czuwanie_mod():
     return mod
 
 
-def test_czuwanie_trzyma_blokade_do_konca_ostatniego_zapytania(monkeypatch):
-    """11.12 Mac właściciela zasypiał w trakcie czytania promptu przez model lokalny (brief 35 tys. tokenów po 2048
-    na godzinę): blokada snu trwa od pierwszego zapytania do chwili po ostatnim, zapytania naraz liczą się osobno,
-    a zapytanie bez końca (zgubiony hak) nie trzyma komputera w nieskończoność."""
-    m = _czuwanie_mod()
-    teraz = [0.0]
-    c = m.Czuwanie(system="darwin", zegar=lambda: teraz[0])
-    stany = []
-    monkeypatch.setattr(c, "_mac", lambda: stany.append(c.trzyma))
-    c.start(api_request_id="a")
-    c.start(api_request_id="b")
-    c.stop(api_request_id="a")
-    c.zwolnij()                                   # termin zwolnienia minął, ale "b" jeszcze trwa
-    assert c.trzyma and stany == [True]
-    c.stop(api_request_id="b")
-    c.start(api_request_id="c")                   # następne zapytanie tury przed upływem PO_ZAPYTANIU_S
-    assert c._zwolnienie is None and stany == [True]
-    c.stop(api_request_id="c")
-    c.zwolnij()
-    assert not c.trzyma and stany == [True, False]
-    c.start(api_request_id="zgubione")            # koniec nigdy nie przyszedł
-    teraz[0] = m.NAJDLUZEJ_S + 1
-    c.start(api_request_id="d")
-    c.stop(api_request_id="d")
-    c.zwolnij()
-    assert not c.trzyma and stany == [True, False, True, False]
-
-
-def test_czuwanie_na_linuksie_nic_nie_robi():
-    m = _czuwanie_mod()
-    c = m.Czuwanie(system="linux")
-    c.start(api_request_id="a")
-    assert not c.trzyma and c._proc is None and c._watek is None
-
-
-def test_czuwanie_kilka_zapytan_blad_anonimowe_i_straznik(monkeypatch):
-    """Kilka zapytań naraz (z id i bez id), api_request_error zwalnia tylko zakończone zapytanie,
-    a zgubione zapytanie zwalnia blokadę po NAJDLUZEJ_S także przy stop() i bez kolejnych zapytań."""
-    m = _czuwanie_mod()
-    teraz = [0.0]
-    c = m.Czuwanie(system="darwin", zegar=lambda: teraz[0])
-    stany = []
-    monkeypatch.setattr(c, "_mac", lambda: stany.append(c.trzyma))
-    monkeypatch.setattr(m, "PO_ZAPYTANIU_S", 0.05)
-
-    # Dwa zapytania z id: błąd jednego (api_request_error -> stop) nie zwalnia blokady
-    c.start(api_request_id="r1")
-    c.start(api_request_id="r2")
-    c.stop(api_request_id="r1")       # api_request_error wywołuje tę samą metodę stop
-    assert c.trzyma and c._zwolnienie is None
-    c.stop(api_request_id="r2")
-    assert c._zwolnienie is not None
-    c.zwolnij()
-    assert not c.trzyma and stany == [True, False]
-
-    # Dwa równoległe zapytania bez api_request_id nie znoszą się wzajemnie
-    c.start()
-    c.start(api_request_id=None)
-    c.stop()
-    assert c.trzyma and c._zwolnienie is None
-    c.stop(api_request_id="")
-    c.zwolnij()
-    assert not c.trzyma
-
-    # Zgubione zapytanie przy stop() innego (po upływie NAJDLUZEJ_S): stop() przycina wygasłe i planuje zwolnienie
-    c.start(api_request_id="zgubione")
-    teraz[0] = 100.0
-    c.start(api_request_id="ok")
-    teraz[0] = m.NAJDLUZEJ_S + 10.0
-    c.stop(api_request_id="ok")
-    assert c._zwolnienie is not None
-    c.zwolnij()
-    assert not c.trzyma
-
-    # Jedno zgubione zapytanie bez żadnego kolejnego wywołania: strażnik _pilnuj_limit zwalnia blokadę
-    c.start(api_request_id="samotne")
-    assert c.trzyma and c._straznik is not None
-    teraz[0] += m.NAJDLUZEJ_S + 1.0
-    c._pilnuj_limit()
-    assert not c.trzyma and c._straznik is None
-
-
-def test_czuwanie_padniety_caffeinate_i_brak_binarki(monkeypatch):
-    """Proces caffeinate, który padł w trakcie pracy, wraca przy kolejnym start(); brak /usr/bin/caffeinate
-    nie rzuca wyjątku, zostawia trzyma=False i nie planuje timera."""
-    m = _czuwanie_mod()
-    c = m.Czuwanie(system="darwin")
-
-    utworzone = []
-
-    class AtrapaProc:
-        def __init__(self):
-            self.kod = None
-            self.terminated = False
-            self.killed = False
-            utworzone.append(self)
-
-        def poll(self):
-            return self.kod
-
-        def terminate(self):
-            self.terminated = True
-            self.kod = -15
-
-        def wait(self, timeout=None):
-            return self.kod
-
-        def kill(self):
-            self.killed = True
-            self.kod = -9
-
-    monkeypatch.setattr(m.subprocess, "Popen", lambda argv, **kw: AtrapaProc())
-    c.start(api_request_id="a")
-    assert c.trzyma and len(utworzone) == 1
-    assert c._proc is utworzone[0]
-
-    # Proces caffeinate padł (np. zabity z zewnątrz) podczas trwającej sesji
-    utworzone[0].kod = 1
-    c.start(api_request_id="b")
-    assert c.trzyma and len(utworzone) == 2 and c._proc is utworzone[1]
-
-    # Zakończenie obu zapytań zwalnia i zamyka drugi proces
-    c.stop(api_request_id="a")
-    c.stop(api_request_id="b")
-    c.zwolnij()
-    assert not c.trzyma and utworzone[1].terminated and c._proc is None
-
-    # Brak /usr/bin/caffeinate: bez wyjątku, trzyma=False, brak timera
-    c2 = m.Czuwanie(system="darwin")
-    monkeypatch.setattr(m.subprocess, "Popen",
-                        lambda argv, **kw: (_ for _ in ()).throw(FileNotFoundError("/usr/bin/caffeinate")))
-    c2.start(api_request_id="x")
-    assert not c2.trzyma and c2._proc is None and c2._straznik is None
-    c2.stop(api_request_id="x")
-    assert c2._zwolnienie is None
-
-
-def test_czuwanie_windows_watek_i_uszkodzony_junction(monkeypatch):
-    """Windows: wątek czuwania ustawia SetThreadExecutionState przez WinDLL (DWORD) i wznawia się po zatrzymaniu.
-    Złamany junction na Windows (usuwany przez os.rmdir zamiast os.unlink) sprawdza test Rusta
-    przenosne::testy::zlamany_junction_na_windows_usuwany_jak_katalog."""
-    import ctypes
-    import threading
-    import time
-
-    m = _czuwanie_mod()
-    wywolania = []
-    zdarzenie = threading.Event()
-
-    class AtrapaFn:
-        argtypes = None
-        restype = None
-
-        def __call__(self, flaga):
-            wywolania.append(flaga)
-            zdarzenie.set()
-            return flaga
-
-    class AtrapaK32:
-        def __init__(self):
-            self.SetThreadExecutionState = AtrapaFn()
-
-    k32 = AtrapaK32()
-    monkeypatch.setattr(ctypes, "WinDLL", lambda nazwa, **kw: k32, raising=False)
-    monkeypatch.setattr(ctypes, "wintypes", type("W", (), {"DWORD": ctypes.c_uint32}), raising=False)
-
-    c = m.Czuwanie(system="win32")
-    c.start(api_request_id="w1")
-    assert zdarzenie.wait(2.0)
-    assert k32.SetThreadExecutionState.argtypes == [ctypes.c_uint32]
-    assert wywolania[-1] == (m._ES_CONTINUOUS | m._ES_SYSTEM_REQUIRED)
-    zdarzenie.clear()
-    c.stop(api_request_id="w1")
-    c.zwolnij()
-    assert zdarzenie.wait(2.0)
-    assert wywolania[-1] == m._ES_CONTINUOUS
-
-
-def test_rutyny_na_macu_czekaja_na_pelne_wybudzenie():
+def test_rutyny_na_macu_czekaja_na_pelne_wybudzenie(monkeypatch):
     """12.12: brief ruszył w ciemnym wybudzeniu Maca na baterii i czytał prompt kawałkami między snami przez 2 h.
-    W ciemnym wybudzeniu (`pmset -g systemstate` bez „Graphics” i „Audio”) harmonogram nie widzi zaległych rutyn; po pełnym
-    wybudzeniu oddaje je przy następnym takcie. Poza macOS i bez pmset: bez zmian."""
-    import types
+    Cienki Python owija `get_due_jobs`; `StanSnu`, `ciemne` i `rutyny_czekaja` są w Ruście
+    (`rust/jarvo-wiedza/src/czuwanie_testy.rs`). Poza macOS bez zmian."""
     m = _czuwanie_mod()
-    wyjscie = ["Current System Capabilities are: CPU Network \nCurrent Power State: 4\n"]
-    zegar = [100.0]
-    stan = m.StanSnu(system="darwin", wykonaj=lambda: wyjscie[0], zegar=lambda: zegar[0])
+    monkeypatch.setattr(m, "sys", types.SimpleNamespace(platform="darwin"))
+    wyniki = [True, True, False, False, False, False]
+    zapytania = []
+
+    def wiedza(hermes, operacja, **dane):
+        zapytania.append((hermes, operacja, dane))
+        assert (hermes, operacja, dane) == ({}, "hak", {"nazwa": "rutyny_czekaja", "args": {}})
+        return wyniki.pop(0)
+
+    monkeypatch.setattr(m, "wiedza", wiedza)
     wolania = []
-    sched = types.SimpleNamespace(get_due_jobs=lambda: wolania.append(1) or [{"id": "brief"}])
-    assert m.rutyny_po_wybudzeniu(sched, stan) is True
-    assert m.rutyny_po_wybudzeniu(sched, stan) is False                  # idempotentne
-    assert sched.get_due_jobs() == [] and wolania == []                  # ciemne wybudzenie: rutyna czeka
-    wyjscie[0] = "Current System Capabilities are: CPU Graphics Audio Network \n"
-    assert sched.get_due_jobs() == []                                    # pamięć stanu 10 s
-    zegar[0] += m.STAN_SNU_S
-    assert sched.get_due_jobs() == [{"id": "brief"}] and wolania == [1]  # pełne wybudzenie: rutyna rusza
-    wyjscie[0] = "Current System Capabilities are: CPU Audio Network \n"  # wygaszony ekran albo Mac bez monitora
-    zegar[0] += m.STAN_SNU_S
-    assert sched.get_due_jobs() == [{"id": "brief"}]
-    zle = m.StanSnu(system="darwin", wykonaj=lambda: (_ for _ in ()).throw(OSError("brak pmset")))
-    assert zle.ciemne() is False
-    assert m.rutyny_po_wybudzeniu(types.SimpleNamespace(get_due_jobs=lambda: []), m.StanSnu(system="linux")) is False
+
+    class Sched:
+        def get_due_jobs(self, *args, **kwargs):
+            wolania.append((args, kwargs))
+            return [{"id": "brief"}]
+
+    sched = Sched()
+    assert m.rutyny_po_wybudzeniu(sched) is True
+    assert getattr(sched.get_due_jobs, m.ZNACZNIK_RUTYN, False) is True
+    assert m.rutyny_po_wybudzeniu(sched) is False                          # idempotentne
+    assert sched.get_due_jobs() == [] and wolania == []                    # ciemne wybudzenie: rutyna czeka
+    assert sched.get_due_jobs() == [] and wolania == []                    # pamięć stanu 10 s
+    assert sched.get_due_jobs() == [{"id": "brief"}] and wolania == [((), {})]  # pełne wybudzenie: rutyna rusza
+    assert sched.get_due_jobs() == [{"id": "brief"}] and len(wolania) == 2     # wygaszony ekran / Mac bez monitora
+    assert sched.get_due_jobs() == [{"id": "brief"}] and len(wolania) == 3     # błąd pmset: bez zmian
+    assert sched.get_due_jobs(1, x=2) == [{"id": "brief"}]
+    assert wolania[-1] == ((1,), {"x": 2})
+    assert len(zapytania) == 6 and wyniki == []
+
+    # brak/niewywoływalny get_due_jobs albo już owinięty: False bez zmiany
+    assert m.rutyny_po_wybudzeniu(types.SimpleNamespace()) is False
+    assert m.rutyny_po_wybudzeniu(types.SimpleNamespace(get_due_jobs=None)) is False
+
+    def juz_owiniety(*args, **kwargs):
+        return [{"id": "stare"}]
+
+    setattr(juz_owiniety, m.ZNACZNIK_RUTYN, True)
+    assert m.rutyny_po_wybudzeniu(types.SimpleNamespace(get_due_jobs=juz_owiniety)) is False
+
+    # poza macOS bez zmian
+    monkeypatch.setattr(m, "sys", types.SimpleNamespace(platform="linux"))
+    assert m.rutyny_po_wybudzeniu(Sched()) is False
+
+
+def test_rutyny_po_wybudzeniu_bez_modulu_importuje_cron_scheduler(monkeypatch):
+    """`rutyny_po_wybudzeniu()` bez modułu bierze `cron.scheduler.get_due_jobs` (takt harmonogramu Hermesa)."""
+    m = _czuwanie_mod()
+    monkeypatch.setattr(m, "sys", types.SimpleNamespace(platform="darwin"))
+    wywolania = []
+
+    def wiedza(hermes, operacja, **dane):
+        wywolania.append((hermes, operacja, dane))
+        return False
+
+    monkeypatch.setattr(m, "wiedza", wiedza)
+    cron = types.ModuleType("cron")
+    scheduler = types.ModuleType("cron.scheduler")
+    wolania = []
+
+    def get_due_jobs(*args, **kwargs):
+        wolania.append((args, kwargs))
+        return [{"id": "brief"}]
+
+    scheduler.get_due_jobs = get_due_jobs
+    cron.scheduler = scheduler
+    monkeypatch.setitem(sys.modules, "cron", cron)
+    monkeypatch.setitem(sys.modules, "cron.scheduler", scheduler)
+    assert m.rutyny_po_wybudzeniu() is True
+    assert getattr(scheduler.get_due_jobs, m.ZNACZNIK_RUTYN, False) is True
+    assert scheduler.get_due_jobs() == [{"id": "brief"}] and wolania == [((), {})]
+    assert wywolania == [({}, "hak", {"nazwa": "rutyny_czekaja", "args": {}})]

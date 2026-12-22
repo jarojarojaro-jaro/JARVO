@@ -50,13 +50,23 @@ def _przebieg(c, id_, *, agent="jarvo", stan="gotowe", t=T0, wpis=None, zaplecze
     c.execute(f"INSERT INTO przebiegi ({', '.join(d)}) VALUES ({', '.join('?' * len(d))})", list(d.values()))
 
 
+def _migruj_panel(plik):
+    r = ROZ.Rozmowy(plik)
+    try:
+        r.migruj()
+    finally:
+        r.zamknij()
+
+
 @pytest.fixture
 def swiat(tmp_path):
+    import multiprocessing
     dane = tmp_path / "dane"
     state = dane / "jarvo" / "state"
-    r = ROZ.Rozmowy(state / "rozmowy.db")
-    r.migruj()
-    r.zamknij()
+    panel = multiprocessing.get_context("spawn").Process(target=_migruj_panel, args=(state / "rozmowy.db",))
+    panel.start()
+    panel.join()
+    assert panel.exitcode == 0
     c = sqlite3.connect(state / "rozmowy.db")
     c.execute("INSERT INTO watki (id, utworzony_at, aktywnosc_at) VALUES ('w1', ?, ?)", (T0, T0))
     c.execute("INSERT INTO watki (id, utworzony_at, aktywnosc_at) VALUES ('w2', ?, ?)", (T0, T0))

@@ -1,19 +1,25 @@
-"""Narzędzie `pobierz_link` (skill Jarva `skrzynka-linkow`): link od właściciela → treść do analizy, bez terminala.
+"""Ścieżki środowiska Hermesa dla narzędzia pobierz_link."""
+import sys
+from pathlib import Path
 
-Re-eksport z modułu natywnego jarvo_rdzen. Logika: rust/jarvo-logika-wiedzy/src/wiedza_linki.rs, wiązanie z Pythonem:
-rust/jarvo-py/src/wiedza_linki.rs, budowa modułu: rust/README.md.
-"""
-from __future__ import annotations
-import os as _os, sys as _sys
-from pathlib import Path as _Path
-_app = _os.environ.get("JARVO_REPO")
-if not _app and _Path(__file__).resolve().parent.parts[-2:] == ("wiedza", "plugin"):
-    _app = str(_Path(__file__).resolve().parents[2])
-if _app and _app not in _sys.path:
-    _sys.path.append(_app)
+from jarvo.wtyczki import wiedza
 
-_HERE = _Path(__file__).resolve().parent
+_HERE = Path(__file__).resolve().parent
+globals().update(wiedza({}, 'linki.stale'))
 
-from jarvo.jarvo_rdzen.wiedza_linki import (CZAS, CZAS_FILMU, MAX_LINKOW, MAX_WYNIKU, SCHEMA, SKRYPT,  # noqa: F401
-                                            _zbinduj, obsluz, python_narzedzi, skrypt, znane)
-_zbinduj(globals())
+
+def skrypt(hermes_home):
+    p = wiedza({}, 'linki.skrypt', hermes_home=hermes_home, here=_HERE)
+    return Path(p) if p else None
+
+
+def python_narzedzi():
+    return wiedza({}, 'linki.python_narzedzi', wyjscie=sys.executable)
+
+
+def znane(urle, hermes_home):
+    return wiedza({}, 'linki.znane', urle=urle, hermes_home=hermes_home)
+
+
+def obsluz(args, hermes_home=None, **_):
+    return wiedza({}, 'linki.obsluz', args=args, hermes_home=hermes_home, here=_HERE, wyjscie=sys.executable)

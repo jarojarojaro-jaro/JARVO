@@ -1,92 +1,33 @@
-"""Blokada `needs_input` nigdy nie kończy się ciszą (`[SILENT]`).
-
-Hak `pre_llm_call` rozpoznaje budzenie „blocked; needs attention” (szablon Hermesa, locales/en.yaml
-`gateway.kanban.wake`) i czyta z kanban.db ostatnią blokadę karty; przy `needs_input` dokłada do tury
-przypomnienie, że trzeba napisać do właściciela. Hak `transform_llm_output` zamienia odpowiedź-ciszę
-(`[SILENT]`) w tej turze na jedno zdanie dla właściciela z tytułem karty i powodem blokady.
-"""
-from __future__ import annotations
-
-import json
-import logging
-import re
-import threading
-from typing import Any, Optional
-
-logger = logging.getLogger(__name__)
-
-# budzenie Jarva po zmianie karty (hermes locales/en.yaml gateway.kanban.wake.message; statusy łączy „, ”)
-BUDZENIE = re.compile(r"^\[kanban\] Task (\S+) (.+?)\.\nTitle: (.*)\nAssignee: @(\S+)\nBoard: (\S+)")
-STATUS_BLOKADY = "blocked; needs attention"
-MAKS_CZEKA = 64
-_CZEKA: dict[str, tuple[str, str, str]] = {}      # sesja → (tura, tytuł karty, powód blokady needs_input)
-_ZAMEK = threading.Lock()
+"""Połączenie z bazą zadań i filtrem odpowiedzi należą do Hermesa."""
+from jarvo.wtyczki import wiedza
 
 
-def blokada_z_budzenia(tekst: Any) -> Optional[tuple[str, str, str]]:
-    """(karta, tytuł, tablica) z budzenia Hermesa o blokadzie karty; None dla innych wiadomości."""
-    m = BUDZENIE.match(str(tekst or ""))
-    if not m or STATUS_BLOKADY not in m.group(2).split(", "):
-        return None
-    return m.group(1), m.group(3).strip(), m.group(5)
+def zdarzenie(tablica, task_id):
+    from hermes_cli import kanban_db_connect
+    with kanban_db_connect.connect_closing(board=tablica) as conn:
+        wiersz = conn.execute("SELECT payload FROM task_events WHERE task_id = ? AND kind = 'blocked' "
+                              "ORDER BY id DESC LIMIT 1", (task_id,)).fetchone()
+        return wiersz[0] if wiersz else None
 
 
-def powod_needs_input(conn, task_id: str) -> Optional[str]:
-    """Powód ostatniej blokady karty, gdy to `needs_input` (karta czeka na właściciela); inaczej None."""
-    wiersz = conn.execute("SELECT payload FROM task_events WHERE task_id = ? AND kind = 'blocked' "
-                          "ORDER BY id DESC LIMIT 1", (task_id,)).fetchone()
-    try:
-        dane = json.loads(wiersz[0]) if wiersz and wiersz[0] else {}
-    except (TypeError, ValueError):
-        return None
-    if not isinstance(dane, dict) or dane.get("kind") != "needs_input":
-        return None
-    return str(dane.get("reason") or "").strip()
-
-
-def przed_tura(session_id: str = "", turn_id: str = "", user_message: Any = None, **_kw: Any) -> Optional[dict]:
-    """Hak `pre_llm_call`: budzenie o karcie z `needs_input` zapamiętuje turę i przypomina, że trzeba napisać do
-    właściciela. Błąd = log, tura idzie dalej."""
-    blokada = blokada_z_budzenia(user_message)
-    if blokada is None or not session_id:
-        return None
-    karta, tytul, tablica = blokada
-    try:
-        from hermes_cli import kanban_db_connect as kbc
-        with kbc.connect_closing(board=tablica) as conn:
-            powod = powod_needs_input(conn, karta)
-    except Exception as exc:  # noqa: BLE001 - przypomnienie nie może psuć tury
-        logger.warning("cisza tablicy: nie odczytałem blokady %s: %r", karta, exc)
-        return None
-    if powod is None:
-        return None
-    with _ZAMEK:
-        if len(_CZEKA) >= MAKS_CZEKA:
-            _CZEKA.pop(next(iter(_CZEKA)))
-        _CZEKA[session_id] = (str(turn_id), tytul, powod)
-    return {"context": f"Zadanie „{tytul}” czeka na decyzję właściciela (needs_input): {powod or 'bez powodu'}. "
-                       "Ta blokada nigdy nie kończy się [SILENT]: napisz właścicielowi jednym zdaniem, czego "
-                       "potrzebujesz i gdzie to zrobić (skill decision-queue)."}
-
-
-def _cisza(tekst: str) -> bool:
+def cisza(tekst):
     try:
         from gateway.response_filters import is_autonomous_silence_response
-        return bool(is_autonomous_silence_response(tekst))
-    except Exception:  # noqa: BLE001 - bez Hermesa (testy): znacznik na początku, w pierwszej albo ostatniej linii
-        linie = [x.strip().upper() for x in tekst.strip().splitlines() if x.strip()]
-        return bool(linie) and (linie[0].startswith("[SILENT]") or linie[-1] == "[SILENT]")
-
-
-def po_odpowiedzi(response_text: Any = None, session_id: str = "", turn_id: str = "", **_kw: Any) -> Optional[str]:
-    """Hak `transform_llm_output`: w turze budzenia o karcie z `needs_input` odpowiedź-cisza staje się zdaniem dla
-    właściciela (tytuł karty i powód blokady). Inna odpowiedź i inna tura: bez zmian (None)."""
-    with _ZAMEK:
-        czeka = _CZEKA.get(session_id)
-        if czeka is None or czeka[0] != str(turn_id):
-            return None
-        _CZEKA.pop(session_id, None)
-    if not isinstance(response_text, str) or not _cisza(response_text):
+    except ImportError:
         return None
-    _, tytul, powod = czeka
-    return f"Zadanie „{tytul}” czeka na Ciebie: {powod}" if powod else f"Zadanie „{tytul}” czeka na Twoją decyzję."
+    return is_autonomous_silence_response(tekst)
+
+
+def blokada_z_budzenia(tekst):
+    wynik = wiedza({}, 'hak', nazwa='blokada_z_budzenia', args={'tekst': tekst})
+    return tuple(wynik) if wynik is not None else None
+
+
+def przed_tura(session_id='', turn_id='', user_message=None, **_):
+    return wiedza({'zdarzenie_blokady': zdarzenie}, 'hak', nazwa='przed_tura',
+                  args=dict(session_id=session_id, turn_id=turn_id, user_message=user_message))
+
+
+def po_odpowiedzi(response_text=None, session_id='', turn_id='', **_):
+    return wiedza({'is_autonomous_silence_response': cisza}, 'hak', nazwa='po_odpowiedzi',
+                  args=dict(session_id=session_id, turn_id=turn_id, response_text=response_text))

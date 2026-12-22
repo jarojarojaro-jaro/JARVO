@@ -59,7 +59,7 @@ def test_uwaga_do_notatki(panel):
     assert s["szkic"].startswith("skrzynka/2026-09-30-czlowiek-poprawka-audyt-strony-")
     with pytest.raises(ValueError):
         panel.add_remark("pojecia/audyt strony", "za")
-    szkic = panel.sk.wczytaj(s["szkic"])
+    szkic = w.Skarbiec(panel.skarbiec, panel.stan).wczytaj(s["szkic"])
     assert szkic.tytul == "Poprawka: Audyt strony" and "[[pojecia/audyt strony]]" in szkic.tresc
     assert szkic.fm["agent"] == "czlowiek"
 
@@ -68,6 +68,6 @@ def test_historia_notatki_z_polskimi_znakami(panel):
     """Historia notatki z gita dekodowana w UTF-8 (dawniej błąd 500 na „Ł” przy kodowaniu cp1250 na Windows)."""
     if not GIT:
         pytest.skip("brak git")
-    w.dodaj_orzeczenie(panel.sk, "marki/Łódź Żółć", "Logo zawsze na białym tle", "test")
+    w.dodaj_orzeczenie(w.Skarbiec(panel.skarbiec, panel.stan), "marki/Łódź Żółć", "Logo zawsze na białym tle", "test")
     historia = panel.note("orzeczenia/marki/łódź-żółć")["historia"]
     assert historia[0]["opis"] == "orzeczenie: łódź żółć" and len(historia) == 1

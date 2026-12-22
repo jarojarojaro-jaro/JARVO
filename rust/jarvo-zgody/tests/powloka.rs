@@ -1,0 +1,69 @@
+//! Testy wewnętrznego rozbioru powłoki i ścieżek łaty przeniesione z tests/test_zgody.py.
+
+use jarvo_zgody::decyzje::sciezki_latki;
+use jarvo_zgody::powloka::{klamry, rozbierz, sed_bezpieczny};
+use serde_json::json;
+
+#[test]
+fn rozbior_polecen_powloki() {
+    let (polecenia, zlozone) =
+        rozbierz("A=1 cmd 'x y' \"z $B\" 2>err.log >> out.txt | tee -a log && echo ok # komentarz").unwrap();
+    assert!(!zlozone);
+    let laczniki: Vec<&str> = polecenia.iter().map(|p| p.lacznik.as_str()).collect();
+    assert_eq!(laczniki, vec!["|", "&&", ""]);
+    let pierwsze = &polecenia[0];
+    let slowa: Vec<String> = pierwsze.slowa.iter().map(|s| s.surowe()).collect();
+    assert_eq!(
+        slowa,
+        vec![
+            "A=1".to_string(),
+            "cmd".to_string(),
+            "x y".to_string(),
+            "z $B".to_string()
+        ]
+    );
+    let przekierowania: Vec<(&str, String)> = pierwsze
+        .przekierowania
+        .iter()
+        .map(|(op, s)| (op.as_str(), s.surowe()))
+        .collect();
+    assert_eq!(
+        przekierowania,
+        vec![(">", "err.log".to_string()), (">>", "out.txt".to_string())]
+    );
+    assert!(rozbierz("echo $(rm -rf ~)").unwrap().1);
+    assert!(rozbierz("cat <(ls)").unwrap().1);
+    assert!(rozbierz("(cd x; rm y)").unwrap().1);
+    assert!(rozbierz("echo 'bez końca").is_err());
+    assert_eq!(
+        klamry("a{b,c{d,e}}f", 0),
+        Some(vec!["abf".to_string(), "acdf".to_string(), "acef".to_string()])
+    );
+    assert_eq!(
+        klamry("x{1..3}", 0),
+        Some(vec!["x1".to_string(), "x2".to_string(), "x3".to_string()])
+    );
+    assert_eq!(
+        klamry("${HOME}/{a,b}", 0),
+        Some(vec!["${HOME}/a".to_string(), "${HOME}/b".to_string()])
+    );
+    assert_eq!(klamry("{a,", 0), None);
+    assert!(sed_bezpieczny("1,20p"));
+    assert!(sed_bezpieczny("/start/,/koniec/p;s|a|b|g"));
+    assert!(!sed_bezpieczny("s/a/b/w plik"));
+    assert!(!sed_bezpieczny("1e rm -rf /"));
+    assert_eq!(
+        sciezki_latki(&json!({
+            "mode": "patch",
+            "patch": "*** Move File: a.py -> b/c.py\n*** Update File: d.py\n"
+        })),
+        vec!["d.py".to_string(), "a.py".to_string(), "b/c.py".to_string()]
+    );
+}
+
+#[test]
+fn rozbior_zachowuje_tresc_heredocow() {
+    let (polecenia, _) = rozbierz("python3 - <<'EOF'\nimport shutil\nEOF\ncat <<-X\n\tlinia\n\tX\n").unwrap();
+    assert_eq!(polecenia[0].heredoki, vec!["import shutil".to_string()]);
+    assert_eq!(polecenia[1].heredoki, vec!["linia".to_string()]);
+}

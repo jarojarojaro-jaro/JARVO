@@ -117,6 +117,13 @@ def _szkic(u, tytul):
     return w.zapisz_szkic(sk, "fakt", tytul, f"Treść szkicu: {tytul}.", "próba", "jarvo")
 
 
+def _sql_wiedza(stan, sql):
+    """SQL na wiedza.db w osobnym procesie (w procesie testu bazę otwiera tylko rusqlite)."""
+    kod = "import sqlite3, sys; db = sqlite3.connect(sys.argv[1]); db.execute(sys.argv[2]); db.commit(); db.close()"
+    r = subprocess.run([sys.executable, "-c", kod, str(Path(stan) / "wiedza.db"), sql], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+
+
 def _jobs(u, *, wlaczone=False, deliver="local", brak=(), powod=None, biegla=False):
     jobs = [{"id": i, "name": i, "enabled": wlaczone, "state": "scheduled" if wlaczone else "paused",
              "paused_at": None if wlaczone else "2026-10-25T02:00:00", "paused_reason": None if wlaczone else powod,
@@ -346,17 +353,11 @@ def test_wektory_w_diagnozie(inst, capsys):
         assert r["stan"] == "ok" and "wektory: 0/" not in r["opis"], r
         assert wc.polecenie_wiedza_status(u, _a(json=False), [], ot) == 0
         assert f"usługa: działa ({MODEL})" in capsys.readouterr().out
-        ix = w.Indeks(w.Skarbiec(wc.skarbiec(u), wc.stan_skarbca(u)))
-        try:
-            with ix.db:
-                ix.db.execute("UPDATE wektory SET mtime=mtime-1")
-            assert wc.sprawdz_wektory(u, ot)["stan"] == "uwaga"
-            with ix.db:
-                ix.db.execute("DROP TABLE wektory")
-            wynik = wc.sprawdz_wektory(u, ot)
-            assert wynik["stan"] == "uwaga" and "nie można odczytać" in wynik["opis"]
-        finally:
-            ix.zamknij()
+        _sql_wiedza(wc.stan_skarbca(u), "UPDATE wektory SET mtime=mtime-1")
+        assert wc.sprawdz_wektory(u, ot)["stan"] == "uwaga"
+        _sql_wiedza(wc.stan_skarbca(u), "DROP TABLE wektory")
+        wynik = wc.sprawdz_wektory(u, ot)
+        assert wynik["stan"] == "uwaga" and "nie można odczytać" in wynik["opis"]
     assert wc.polecenie_wiedza_indeksuj(u, _a(pelny=False), [], ot) == 0               # bez usługi: bez błędu
     assert "usługa wektorów nie działa" in capsys.readouterr().out
 
@@ -613,7 +614,7 @@ def test_modul_jako_skrypt(inst):
     assert d["root"] == str(u.root) and any(x["nazwa"] == "skarbiec" for x in d["wyniki"])
 
 
-def test_porzadki_przez_jarvo_wiedza(inst, capsys):
+def test_porzadki_przez_jarvo_wiedza(inst, capfd):
     """`jarvo wiedza przenies|archiwizuj|streszczenie|pamiec` to wiedza.py tej wersji na skarbcu i profilu instalacji."""
     u, ot = inst
     sk = w.Skarbiec(wc.skarbiec(u), wc.stan_skarbca(u))
@@ -632,4 +633,4 @@ def test_porzadki_przez_jarvo_wiedza(inst, capsys):
     (wc.profil(u) / "memories" / "USER.md").write_text("JARO pisze krótko", encoding="utf-8")
     assert wc.polecenie_wiedza_porzadki(u, _a(wiedza_polecenie="pamiec"), [], ot) == 0
     assert "JARO pisze krótko" in sk.wczytaj("user/pamięć jarva o tobie").tresc
-    assert "pamięć jarvo: zmienione" in capsys.readouterr().out
+    assert "pamięć jarvo: zmienione" in capfd.readouterr().out

@@ -109,6 +109,7 @@ mod wiedza_ksiega_bledow;
 mod wiedza_linki;
 mod wiedza_styl;
 mod wspolne;
+mod wtyczki;
 mod zmiany_hosta;
 
 /// Moduły Jarva i narzędzi floty dostępne z Pythona.

@@ -126,6 +126,19 @@ oraz `JARVO_PAKIET_SHA` na pełny SHA bieżącego commita. Uruchomienie tej bina
 Na gałęzi `proba/instalacja` osobna maszyna każdego systemu sprawdza instalację bez checkoutu i bez Pythona
 w PATH polecenia, aktualizację, powrót i stan komputera po odinstalowaniu.
 
+## Granica wtyczek Hermesa
+
+[Zgody](jarvo-zgody) i [wiedza](jarvo-wiedza) korzystają z jednego modułu `jarvo_rdzen`.
+Przed uruchomieniem wtyczek z repo przygotuj go poleceniem `python scripts/rdzen.py zapewnij`.
+Hermes rejestruje haki i narzędzia w Pythonie, przekazuje kontekst sesji i udostępnia model.
+Decyzje podejmuje Rust. Błąd oceny blokuje wywołanie. Kod Pythona w poleceniu rozpoznaje
+`ast` tej samej wersji CPythona, która uruchamia Hermesa.
+
+W jednym procesie dany plik SQLite może otwierać tylko jeden silnik, także do odczytu.
+W Hermesie jego bazy, rozmowy i oś floty obsługuje `sqlite3`. Indeks `wiedza.db` obsługuje
+[skarbiec](jarvo-skarbiec) przez `rusqlite`, również w panelu i usłudze wektorów.
+Model i obliczenia macierzy pozostają w `wektory.py`.
+
 ## Kontrole
 
 ```

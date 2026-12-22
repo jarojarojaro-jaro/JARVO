@@ -1,0 +1,2961 @@
+//! Strażnik kasowania i strażnik pracowników kart: port `zgody/plugin/__init__.py` (c69cbc2b),
+//! wiersze 1866-2523 oraz 2692-3169. Decyzje, kolejność i teksty jak w Pythonie; AST Pythona
+//! obsługuje `crate::python::kasowania_pythona`, a my udostępniamy `zabijanie_pid` i `zagniezdzone_polecenie`.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::Path;
+use std::sync::LazyLock;
+
+use fancy_regex::Regex as FancyRegex;
+use serde_json::Value;
+
+use crate::powloka::{Arg, Polecenie, Slowo, analizuj_terminal, opcje, plaski, sciezki_celu};
+use crate::sciezki::{Miejsca, klucz, poczatek, pokaz, realna, skladnik, skladniki, wewnatrz};
+
+// Stałe z sekcji strażnika kasowania (i początek pliku Pythona potrzebny w tej części).
+const URZADZENIA_PUSTE: &[&str] = &[
+    "/dev/null",
+    "/dev/stdout",
+    "/dev/stderr",
+    "/dev/tty",
+    "/dev/fd/1",
+    "/dev/fd/2",
+];
+const WYNIKI_BUDOWANIA: &[&str] = &[
+    "node_modules",
+    "dist",
+    "build",
+    ".svelte-kit",
+    "__pycache__",
+    ".next",
+    ".nuxt",
+    ".turbo",
+    ".parcel-cache",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".tox",
+    ".nox",
+    "coverage",
+    "htmlcov",
+    "target",
+    ".gradle",
+    ".venv",
+    "venv",
+    ".cache",
+];
+const SKAN_KATALOGOW: usize = 3000;
+const SKAN_GLEBOKOSC: usize = 4;
+const MAX_ZAGNIEZDZEN: usize = 4;
+const MAX_DOPASOWAN: usize = 100;
+const POWLOKI: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "yash"];
+const KASUJACE_PROGRAMY: &[&str] = &["rm", "shred", "unlink"];
+const ZABIJAJACE: &[&str] = &["kill", "pkill", "killall"];
+const CHRONIONE_PLIKI: &[&str] = &[
+    ".gitconfig",
+    ".bashrc",
+    ".zshrc",
+    ".npmrc",
+    ".mcp.json",
+    ".bash_profile",
+    ".bash_login",
+    ".profile",
+    ".zprofile",
+    ".zshenv",
+    ".zlogin",
+    ".envrc",
+];
+const PLIKI_INSTRUKCJI: &[&str] = &["agents.md", "claude.md", "soul.md", ".cursorrules"];
+const URUCHAMIACZE: &[&str] = &["uv", "poetry", "pipenv", "pdm", "rye", "hatch"];
+const URUCHAMIACZE_Z_WARTOSCIA: &[&str] = &[
+    "--with",
+    "--python",
+    "-p",
+    "--directory",
+    "--project",
+    "--package",
+    "--extra",
+    "--group",
+    "--env-file",
+    "--index",
+    "-e",
+    "--env",
+];
+const FIND_NAZWY: &[&str] = &[
+    "-name",
+    "-iname",
+    "-path",
+    "-ipath",
+    "-wholename",
+    "-iwholename",
+    "-regex",
+    "-iregex",
+    "-lname",
+    "-ilname",
+];
+const FIND_FILTRY: &[&str] = &[
+    "-newer",
+    "-anewer",
+    "-cnewer",
+    "-mtime",
+    "-mmin",
+    "-atime",
+    "-amin",
+    "-ctime",
+    "-cmin",
+    "-size",
+    "-user",
+    "-group",
+    "-uid",
+    "-gid",
+    "-perm",
+    "-links",
+    "-inum",
+    "-samefile",
+    "-used",
+    "-newermt",
+    "-newerct",
+    "-newerat",
+    "-fstype",
+];
+const FIND_FILTRY_BEZ_WARTOSCI: &[&str] = &["-empty", "-nouser", "-nogroup", "-executable", "-readable", "-writable"];
+const FIND_Z_WARTOSCIA: &[&str] = &[
+    "-maxdepth",
+    "-mindepth",
+    "-type",
+    "-xtype",
+    "-printf",
+    "-fprint",
+    "-fprintf",
+    "-fprint0",
+    "-fls",
+    "-regextype",
+    "-D",
+];
+const RSYNC_Z_WARTOSCIA: &[&str] = &[
+    "-e",
+    "--rsh",
+    "--rsync-path",
+    "--exclude",
+    "--include",
+    "--filter",
+    "-f",
+    "--files-from",
+    "--exclude-from",
+    "--include-from",
+    "--link-dest",
+    "--compare-dest",
+    "--copy-dest",
+    "--backup-dir",
+    "--suffix",
+    "--chmod",
+    "--chown",
+    "--usermap",
+    "--groupmap",
+    "--log-file",
+    "--log-file-format",
+    "--partial-dir",
+    "--temp-dir",
+    "-T",
+    "--timeout",
+    "--contimeout",
+    "--port",
+    "--password-file",
+    "--bwlimit",
+    "--max-size",
+    "--min-size",
+    "--max-delete",
+    "--out-format",
+    "--info",
+    "--debug",
+    "-B",
+    "--block-size",
+    "-M",
+    "--remote-option",
+    "--iconv",
+    "--checksum-choice",
+    "--compress-choice",
+    "--compress-level",
+    "--skip-compress",
+    "--modify-window",
+    "--sockopts",
+    "--outbuf",
+    "--stop-after",
+    "--stop-at",
+    "--write-batch",
+    "--only-write-batch",
+    "--read-batch",
+    "--protocol",
+    "--address",
+    "--checksum-seed",
+    "--copy-as",
+    "--early-input",
+];
+const PKILL_Z_WARTOSCIA_PKILL: &str = "sugGPtFrq";
+const PKILL_Z_WARTOSCIA_KILLALL: &str = "suoynZ";
+const PKILL_DLUGIE_Z_WARTOSCIA: &[&str] = &[
+    "--signal",
+    "--session",
+    "--euid",
+    "--uid",
+    "--group",
+    "--parent",
+    "--pgroup",
+    "--terminal",
+    "--pidfile",
+    "--ns",
+    "--nslist",
+    "--runstates",
+    "--queue",
+    "--user",
+    "--older-than",
+    "--younger-than",
+    "--context",
+    "--cgroup",
+    "--env",
+];
+
+// Zestawy z sekcji parsera Pythona (wiersze 1934-1937), używane przez `crate::python`.
+pub const PY_SCIEZKI: &[&str] = &[
+    "Path",
+    "PurePath",
+    "PosixPath",
+    "WindowsPath",
+    "PurePosixPath",
+    "PureWindowsPath",
+    "fspath",
+    "str",
+    "abspath",
+    "realpath",
+    "normpath",
+    "expanduser",
+    "join",
+];
+pub const PY_METODY: &[&str] = &["expanduser", "resolve", "absolute", "as_posix", "__fspath__", "__str__"];
+pub const PY_POWLOKA: &[&str] = &[
+    "system",
+    "popen",
+    "run",
+    "call",
+    "check_call",
+    "check_output",
+    "Popen",
+    "getoutput",
+    "getstatusoutput",
+];
+
+#[derive(Clone, Debug, Default)]
+pub struct Kasowanie {
+    pub forma: String,
+    pub rodzaj: String,
+    pub sciezki: Option<Vec<String>>,
+    pub pokaz: String,
+    pub rekurencyjne: bool,
+    pub wymuszone: bool,
+    pub pusto: bool,
+    pub uwaga: String,
+    pub karta: String,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Krytyczne {
+    pub cale: Vec<(String, String)>,
+    pub wnetrze: Vec<(String, String)>,
+    pub jarvo: Vec<(String, String)>,
+    pub robocze: Vec<String>,
+    pub jednorazowe: Vec<String>,
+    pub konfig_k: Option<String>,
+    pub robocze_plikow: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Proces {
+    pid: i64,
+    ppid: i64,
+    pgid: i64,
+    nazwa: String,
+    polecenie: String,
+    program: String,
+    karta: String,
+}
+
+fn nowe_kasowanie(
+    forma: &str,
+    rodzaj: &str,
+    sciezki: Option<Vec<String>>,
+    pokaz: &str,
+    rekurencyjne: bool,
+    wymuszone: bool,
+    pusto: bool,
+) -> Kasowanie {
+    Kasowanie {
+        forma: forma.to_string(),
+        rodzaj: rodzaj.to_string(),
+        sciezki,
+        pokaz: pokaz.to_string(),
+        rekurencyjne,
+        wymuszone,
+        pusto,
+        uwaga: String::new(),
+        karta: String::new(),
+    }
+}
+
+fn przyciete(s: &str, n: usize) -> String {
+    s.chars().take(n).collect()
+}
+
+// ------------------------------------------------------------------------------------------------ wyrażenia
+
+fn regex_kasujace() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> = LazyLock::new(|| {
+        FancyRegex::new(
+            r#"(?<![\w.-])(?:rm|shred|unlink|truncate|wipefs|mkfs(?:\.\w+)?|rmtree|removedirs|rm_rf|rmSync)(?![\w-])|(?<![\w-])-delete\b|--del(?:ete)?\b|\bgit\b[^\n]*?\b(?:clean|reset|push)\b|\bdd\b[^\n]*?\bof="#,
+        )
+        .expect("regex KASUJACE_RE")
+    });
+    &R
+}
+
+fn regex_obce_kasowanie() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> = LazyLock::new(|| {
+        FancyRegex::new(
+            r#"(?:\.(?:rmSync|rmdirSync|rm|rmdir)\b|\brimraf(?:\.sync)?|\bFileUtils\.(?:rm_rf|rm_r|remove_dir|remove_entry(?:_secure)?)|\brmtree|\bremove_tree|\bDeno\.remove)\s*\(?\s*(?:(['"])([^'"\n]*)\1)?"#,
+        )
+        .expect("regex OBCE_KASOWANIE")
+    });
+    &R
+}
+
+fn regex_python() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> = LazyLock::new(|| {
+        // Python `re.match` z `$` dopuszcza jeden końcowy `\n`.
+        FancyRegex::new(r"^(?:python|pypy|py)(?:\d+(?:\.\d+)*)?w?\n?$").expect("regex PYTHON")
+    });
+    &R
+}
+
+fn regex_formatujace() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> = LazyLock::new(|| {
+        // Python `re.match` z `$` dopuszcza jeden końcowy `\n`.
+        FancyRegex::new(r"^(?:mkfs(?:\..+)?|mke2fs|mkswap|wipefs|blkdiscard|mkntfs|mkdosfs|newfs(?:_.+)?)\n?$")
+            .expect("regex FORMATUJACE")
+    });
+    &R
+}
+
+fn regex_przypisanie() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> =
+        LazyLock::new(|| FancyRegex::new(r"^([A-Za-z_][A-Za-z0-9_]*)\+?=").expect("regex PRZYPISANIE"));
+    &R
+}
+
+fn regex_sygnal() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> = LazyLock::new(|| {
+        FancyRegex::new(
+            r"^(?:(?:SIG)?(?:HUP|INT|QUIT|ILL|TRAP|ABRT|IOT|BUS|FPE|KILL|USR1|SEGV|USR2|PIPE|ALRM|TERM|STKFLT|CHLD|CONT|STOP|TSTP|TTIN|TTOU|URG|XCPU|XFSZ|VTALRM|PROF|WINCH|IO|POLL|PWR|SYS|RTMIN(?:\+\d+)?|RTMAX(?:-\d+)?)|\d+)$",
+        )
+        .expect("regex SYGNAL")
+    });
+    &R
+}
+
+fn regex_karta_pracownika() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> =
+        LazyLock::new(|| FancyRegex::new(r"\bwork kanban task\s+(\S+)").expect("regex KARTA_PRACOWNIKA"));
+    &R
+}
+
+fn regex_slowa_pracownika() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> = LazyLock::new(|| {
+        FancyRegex::new(r"(?i)kanban|hermes|\bt_[0-9a-f]{8}\b|\$\{?PPID\b|getppid").expect("regex SLOWA_PRACOWNIKA")
+    });
+    &R
+}
+
+fn regex_delete_file() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> =
+        LazyLock::new(|| FancyRegex::new(r"(?m)^\*\*\*\s*Delete\s+File:\s*(.+?)\s*$").expect("regex Delete File"));
+    &R
+}
+
+fn regex_tee_a() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(r"^-[a-z]*a[a-z]*$").expect("regex tee -a"));
+    &R
+}
+
+fn regex_python_c() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(r"^-[a-zA-Z]*c$").expect("regex python -c"));
+    &R
+}
+
+fn regex_inne_e() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(r"^-[a-zA-Z]*[eE]$").expect("regex inne -e"));
+    &R
+}
+
+fn regex_zero() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(r"^0+[a-zA-Z]*$").expect("regex zero"));
+    &R
+}
+
+fn regex_find_rek() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> =
+        LazyLock::new(|| FancyRegex::new(r"^(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)$").expect("regex find rek"));
+    &R
+}
+
+fn regex_kill_pid() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(r"^-?\d+$").expect("regex kill pid"));
+    &R
+}
+
+fn regex_rsync_host() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(r"^[^/\\]*:").expect("regex rsync host"));
+    &R
+}
+
+fn regex_rsync_drive() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(r"^[A-Za-z]:[\\/]").expect("regex rsync drive"));
+    &R
+}
+
+// ------------------------------------------------------------------------------------------------ pomocnicze ścieżki
+
+fn k_realny(s: &str) -> Option<String> {
+    if s.is_empty() {
+        return None;
+    }
+    realna(s, None, false, None).map(|r| klucz(&r))
+}
+
+fn dodaj_do(lista: &mut Vec<(String, String)>, sciezka: Option<&str>, opis: &str) {
+    if let Some(k) = sciezka.and_then(k_realny)
+        && !lista.iter().any(|(x, _)| x == &k)
+    {
+        lista.push((k, opis.to_string()));
+    }
+}
+
+fn dodaj_path(lista: &mut Vec<(String, String)>, p: &Path, opis: &str) {
+    let s = p.to_string_lossy();
+    let s_ref: &str = s.as_ref();
+    dodaj_do(lista, Some(s_ref), opis);
+}
+
+#[cfg(windows)]
+fn basename_py(s: &str) -> String {
+    match s.rfind(['/', '\\']) {
+        Some(i) => s[i + 1..].to_string(),
+        None => s.to_string(),
+    }
+}
+
+#[cfg(not(windows))]
+fn basename_py(s: &str) -> String {
+    match s.rfind('/') {
+        Some(i) => s[i + 1..].to_string(),
+        None => s.to_string(),
+    }
+}
+
+#[cfg(windows)]
+fn dirname_py(s: &str) -> String {
+    if s.is_empty() {
+        return String::new();
+    }
+    match Path::new(s).parent() {
+        Some(p) => p.to_string_lossy().to_string(),
+        None => s.to_string(),
+    }
+}
+
+#[cfg(not(windows))]
+fn dirname_py(s: &str) -> String {
+    match s.rfind('/') {
+        None => String::new(),
+        Some(i) => {
+            let head = &s[..=i];
+            if !head.is_empty() && !head.chars().all(|c| c == '/') {
+                head.trim_end_matches('/').to_string()
+            } else {
+                head.to_string()
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+fn pwd_home() -> Option<String> {
+    use std::ffi::CStr;
+    // SAFETY: getpwuid zwraca wskaźnik do statycznego wpisu; czytamy z niego pw_dir od razu, bez zapisu.
+    unsafe {
+        let pw = libc::getpwuid(libc::getuid());
+        if pw.is_null() {
+            return None;
+        }
+        let dir = (*pw).pw_dir;
+        if dir.is_null() {
+            return None;
+        }
+        Some(CStr::from_ptr(dir).to_string_lossy().into_owned())
+    }
+}
+
+#[cfg(windows)]
+fn expanduser_tilde() -> String {
+    if let Ok(v) = std::env::var("USERPROFILE") {
+        return if v.is_empty() { "~".to_string() } else { v };
+    }
+    if let Ok(hp) = std::env::var("HOMEPATH") {
+        let drive = std::env::var("HOMEDRIVE").unwrap_or_default();
+        let joined = Path::new(drive.as_str())
+            .join(hp.as_str())
+            .to_string_lossy()
+            .to_string();
+        return if joined.is_empty() { "~".to_string() } else { joined };
+    }
+    "~".to_string()
+}
+
+#[cfg(not(windows))]
+fn expanduser_tilde() -> String {
+    match std::env::var("HOME") {
+        Ok(h) => {
+            if h.is_empty() {
+                "~".to_string()
+            } else {
+                h
+            }
+        }
+        Err(_) => {
+            #[cfg(unix)]
+            {
+                if let Some(h) = pwd_home()
+                    && !h.is_empty()
+                {
+                    return h;
+                }
+            }
+            "~".to_string()
+        }
+    }
+}
+
+#[cfg(unix)]
+fn dir_writable(p: &Path) -> bool {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c) = CString::new(p.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: `c` to poprawny napis zakończony zerem; access tylko go czyta.
+    unsafe { libc::access(c.as_ptr(), libc::W_OK) == 0 }
+}
+
+#[cfg(not(unix))]
+fn dir_writable(p: &Path) -> bool {
+    p.is_dir()
+}
+
+fn tempdir_py() -> String {
+    static TD: LazyLock<String> = LazyLock::new(oblicz_tempdir);
+    TD.clone()
+}
+
+fn oblicz_tempdir() -> String {
+    let mut kandydaci: Vec<String> = Vec::new();
+    for nazwa in ["TMPDIR", "TEMP", "TMP"] {
+        if let Ok(v) = std::env::var(nazwa)
+            && !v.is_empty()
+        {
+            kandydaci.push(v);
+        }
+    }
+    if cfg!(windows) {
+        if let Ok(root) = std::env::var("SYSTEMROOT")
+            && !root.is_empty()
+        {
+            kandydaci.push(Path::new(root.as_str()).join("Temp").to_string_lossy().to_string());
+        }
+        for p in ["c:\\temp", "c:\\tmp", "\\temp", "\\tmp"] {
+            kandydaci.push(p.to_string());
+        }
+    } else {
+        for p in ["/tmp", "/var/tmp", "/usr/tmp"] {
+            kandydaci.push(p.to_string());
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        kandydaci.push(cwd.to_string_lossy().to_string());
+    }
+    for d in &kandydaci {
+        let p = Path::new(d.as_str());
+        if p.is_dir() && dir_writable(p) {
+            return d.clone();
+        }
+    }
+    std::env::temp_dir().to_string_lossy().to_string()
+}
+
+pub fn domy() -> Vec<String> {
+    let mut wynik: Vec<String> = Vec::new();
+    let kandydaci = [
+        crate::kontekst::dom(),
+        expanduser_tilde(),
+        std::env::var("HOME").unwrap_or_default(),
+        std::env::var("USERPROFILE").unwrap_or_default(),
+    ];
+    for d in kandydaci {
+        if d.is_empty() {
+            continue;
+        }
+        if let Some(r) = realna(&d, None, false, None)
+            && !wynik.contains(&r)
+        {
+            wynik.push(r);
+        }
+    }
+    wynik
+}
+
+pub fn tymczasowe() -> Vec<String> {
+    let mut wynik: Vec<String> = Vec::new();
+    let kandydaci = [
+        tempdir_py(),
+        std::env::var("TMPDIR").unwrap_or_default(),
+        "/tmp".to_string(),
+        "/var/tmp".to_string(),
+    ];
+    for d in kandydaci {
+        if d.is_empty() {
+            continue;
+        }
+        if let Some(r) = realna(&d, None, false, None)
+            && Path::new(r.as_str()).is_dir()
+            && !wynik.contains(&r)
+        {
+            wynik.push(r);
+        }
+    }
+    wynik
+}
+
+fn krytyczne(m: &Miejsca) -> Krytyczne {
+    let mut cale: Vec<(String, String)> = Vec::new();
+    let mut wnetrze: Vec<(String, String)> = Vec::new();
+    let mut jarvo: Vec<(String, String)> = Vec::new();
+
+    for d in domy() {
+        dodaj_do(&mut cale, Some(d.as_str()), "katalog domowy");
+        for nazwa in ["dev", "strony", "jarvo-testy"] {
+            let p = Path::new(d.as_str()).join(nazwa);
+            dodaj_path(&mut cale, &p, &format!("~/{nazwa}"));
+        }
+        for nazwa in [".ssh", ".config", ".phoneuse"] {
+            let p = Path::new(d.as_str()).join(nazwa);
+            dodaj_path(&mut wnetrze, &p, &format!("~/{nazwa}"));
+        }
+        for p in [
+            Path::new(d.as_str()).join(".local").join("share").join("jarvo"),
+            Path::new(d.as_str()).join(".jarvo"),
+        ] {
+            dodaj_path(&mut jarvo, &p, "dane Jarva");
+        }
+    }
+    if let Ok(local) = std::env::var("LOCALAPPDATA")
+        && !local.is_empty()
+    {
+        let p = Path::new(local.as_str()).join("Jarvo");
+        dodaj_path(&mut jarvo, &p, "dane Jarva");
+    }
+    let home = crate::kontekst::hermes_home();
+    let korzen = crate::sciezki::korzen_danych(&home);
+    for sciezka in [
+        Some(home.to_string_lossy().to_string()),
+        Some(korzen.to_string_lossy().to_string()),
+        std::env::var("JARVO_ROOT").ok(),
+        std::env::var("HERMES_SRC").ok(),
+    ] {
+        dodaj_do(&mut jarvo, sciezka.as_deref(), "dane Jarva");
+    }
+    let ws = korzen.join("jarvo").join("workspaces");
+    dodaj_do(&mut cale, Some(m.wiedza.as_str()), "skarbiec wiedzy");
+    dodaj_do(&mut cale, Some(m.misje.as_str()), "misje");
+    dodaj_path(&mut cale, &ws, "katalogi robocze kart");
+
+    let jarvo_klucze: Vec<String> = jarvo.iter().map(|(r, _)| r.clone()).collect();
+    for r in jarvo_klucze {
+        for dane in [
+            Path::new(r.as_str()).join("dane").join("jarvo"),
+            Path::new(r.as_str()).join("jarvo"),
+        ] {
+            for (nazwa, opis) in [
+                ("knowledge", "skarbiec wiedzy"),
+                ("missions", "misje"),
+                ("workspaces", "katalogi robocze kart"),
+            ] {
+                let p = dane.join(nazwa);
+                if p.is_dir() {
+                    dodaj_path(&mut cale, &p, opis);
+                }
+            }
+        }
+    }
+    let robocze: Vec<String> = cale
+        .iter()
+        .filter(|(k, _)| jarvo.iter().any(|(j, _)| wewnatrz(k, j)))
+        .map(|(k, _)| k.clone())
+        .collect();
+    let mut jednorazowe: Vec<String> = tymczasowe().iter().filter_map(|t| k_realny(t)).collect();
+    jednorazowe.extend(
+        cale.iter()
+            .filter(|(_, opis)| opis.as_str() == "katalogi robocze kart")
+            .map(|(k, _)| k.clone()),
+    );
+    let mut robocze_plikow = robocze.clone();
+    robocze_plikow.extend(m.robocze.iter().cloned());
+    Krytyczne {
+        cale,
+        wnetrze,
+        jarvo,
+        robocze,
+        jednorazowe,
+        konfig_k: m.konfig_k.clone(),
+        robocze_plikow,
+    }
+}
+
+fn korzen_repo(p: &str) -> Option<String> {
+    let mut d = p.to_string();
+    for _ in 0..64 {
+        let baza = Path::new(d.as_str());
+        if std::fs::symlink_metadata(baza.join(".git")).is_ok() {
+            return Some(d);
+        }
+        if std::fs::metadata(baza.join("HEAD"))
+            .map(|m| m.is_file())
+            .unwrap_or(false)
+            && baza.join("objects").is_dir()
+        {
+            return Some(d);
+        }
+        let wyzej = dirname_py(&d);
+        if wyzej == d {
+            return None;
+        }
+        d = wyzej;
+    }
+    None
+}
+
+fn repo_w_srodku(katalog: &str) -> Option<String> {
+    let mut kolejka: VecDeque<(String, usize)> = VecDeque::new();
+    kolejka.push_back((katalog.to_string(), 0));
+    let mut odwiedzone: usize = 0;
+    while let Some((d, gl)) = kolejka.pop_front() {
+        let wpisy: Vec<std::fs::DirEntry> = match std::fs::read_dir(d.as_str()) {
+            Ok(rd) => rd.filter_map(Result::ok).collect(),
+            Err(_) => continue,
+        };
+        if wpisy
+            .iter()
+            .any(|e| e.file_name().to_string_lossy().into_owned() == ".git")
+        {
+            return Some(d);
+        }
+        for e in wpisy {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            let name_str: &str = name.as_ref();
+            if WYNIKI_BUDOWANIA.contains(&name_str) {
+                continue;
+            }
+            let ft = match e.file_type() {
+                Ok(ft) => ft,
+                Err(_) => continue,
+            };
+            if !ft.is_dir() {
+                continue;
+            }
+            odwiedzone += 1;
+            if odwiedzone > SKAN_KATALOGOW {
+                return None;
+            }
+            if gl < SKAN_GLEBOKOSC {
+                kolejka.push_back((e.path().to_string_lossy().to_string(), gl + 1));
+            }
+        }
+    }
+    None
+}
+
+pub fn nazwa_programu(nazwa: &str) -> String {
+    let prog = nazwa.rsplit(['/', '\\']).next().unwrap_or("").to_lowercase();
+    for rozsz in [".exe", ".cmd", ".bat", ".com"] {
+        if prog.ends_with(rozsz) && prog.chars().count() > rozsz.chars().count() {
+            return prog[..prog.len() - rozsz.len()].to_string();
+        }
+    }
+    prog
+}
+
+fn caly_wzor(s: &str) -> bool {
+    let mut t = s;
+    if let Some(rest) = t.strip_prefix('.') {
+        t = rest;
+    }
+    let first = t.chars().take_while(|c| *c == '\u{e000}' || *c == '\u{e001}').count();
+    if first == 0 {
+        return false;
+    }
+    let rest: String = t.chars().skip(first).collect();
+    if rest.is_empty() {
+        return true;
+    }
+    let rest = match rest.strip_prefix('.') {
+        Some(r) => r,
+        None => return false,
+    };
+    !rest.is_empty() && rest.chars().all(|c| c == '\u{e000}' || c == '\u{e001}')
+}
+
+fn caly_glob(tekst: &str) -> bool {
+    let skl: Vec<&str> = tekst.split(['/', '\\']).filter(|s| !s.is_empty()).collect();
+    let idx = skl
+        .iter()
+        .position(|c| c.chars().any(|ch| matches!(ch, '\u{e000}' | '\u{e001}' | '\u{e002}')));
+    match idx {
+        Some(i) if i == skl.len() - 1 => caly_wzor(skl[i]),
+        _ => false,
+    }
+}
+
+fn lacze(plaski: &str, cwd: Option<&str>, dom: &str) -> Option<String> {
+    let bez = plaski.trim_end_matches(['/', '\\']);
+    let nazwa = basename_py(bez);
+    if nazwa.is_empty() || nazwa == "." || nazwa == ".." {
+        return None;
+    }
+    let mut rodzic_arg = dirname_py(bez);
+    if rodzic_arg.is_empty() {
+        rodzic_arg = ".".to_string();
+    }
+    let rodzic = realna(&rodzic_arg, cwd, true, Some(dom))?;
+    let sciezka = Path::new(rodzic.as_str()).join(nazwa.as_str());
+    let jest_lacze = std::fs::symlink_metadata(&sciezka)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false);
+    if jest_lacze {
+        Some(sciezka.to_string_lossy().to_string())
+    } else {
+        None
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ cele kasowania
+
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FlagiCelu {
+    pub rekurencyjne: bool,
+    pub wymuszone: bool,
+    pub pusto: bool,
+}
+
+impl FlagiCelu {
+    pub const fn nowe(rekurencyjne: bool, wymuszone: bool, pusto: bool) -> Self {
+        Self {
+            rekurencyjne,
+            wymuszone,
+            pusto,
+        }
+    }
+}
+
+pub fn dodaj_cel(
+    wynik: &mut Vec<Kasowanie>,
+    arg: &Arg,
+    cwd: Option<&str>,
+    dom: &str,
+    forma: &str,
+    rodzaj: &str,
+    flagi: FlagiCelu,
+) {
+    let FlagiCelu {
+        rekurencyjne: rek,
+        wymuszone: wym,
+        pusto,
+    } = flagi;
+    let t = match &arg.tekst {
+        None => {
+            wynik.push(nowe_kasowanie(forma, rodzaj, None, &arg.pokaz, rek, wym, pusto));
+            return;
+        }
+        Some(t) => t,
+    };
+    if t.is_empty() || URZADZENIA_PUSTE.contains(&t.as_str()) {
+        return;
+    }
+    if t.chars().any(|ch| matches!(ch, '\u{e000}' | '\u{e001}' | '\u{e002}')) {
+        let sc = sciezki_celu(t, cwd, dom);
+        let sc = match sc {
+            None => {
+                wynik.push(nowe_kasowanie(forma, rodzaj, None, &arg.pokaz, rek, wym, pusto));
+                return;
+            }
+            Some(sc) => sc,
+        };
+        if sc.is_empty() {
+            return;
+        }
+        let baza = sc[0].clone();
+        let trafienia: Vec<String> = sc[1..].to_vec();
+        if (rodzaj == "usun" || rodzaj == "zawartosc" || rodzaj == "filtr")
+            && (caly_glob(t) || trafienia.len() >= MAX_DOPASOWAN)
+        {
+            wynik.push(nowe_kasowanie(
+                forma,
+                "zawartosc",
+                Some(vec![baza]),
+                &arg.pokaz,
+                true,
+                wym,
+                false,
+            ));
+        }
+        if !trafienia.is_empty() {
+            wynik.push(nowe_kasowanie(
+                forma,
+                rodzaj,
+                Some(trafienia),
+                &arg.pokaz,
+                rek,
+                wym,
+                pusto,
+            ));
+        }
+        return;
+    }
+    let plaski_arg = arg.plaski().unwrap_or_default();
+    if (rodzaj == "usun" || rodzaj == "plik")
+        && !(plaski_arg.ends_with('/') || plaski_arg.ends_with('\\'))
+        && let Some(l) = lacze(&plaski_arg, cwd, dom)
+    {
+        wynik.push(nowe_kasowanie(
+            forma,
+            "plik",
+            Some(vec![l]),
+            &arg.pokaz,
+            false,
+            false,
+            false,
+        ));
+        return;
+    }
+    let r = realna(&plaski_arg, cwd, true, Some(dom));
+    wynik.push(nowe_kasowanie(
+        forma,
+        rodzaj,
+        r.map(|x| vec![x]),
+        &arg.pokaz,
+        rek,
+        wym,
+        pusto,
+    ));
+}
+
+pub fn kasowanie_nierozebrane(tekst: &str, powod: &str, wynik: &mut Vec<Kasowanie>) {
+    if regex_kasujace().is_match(tekst).unwrap_or(false) {
+        wynik.push(Kasowanie {
+            forma: "kasowanie".to_string(),
+            rodzaj: "usun".to_string(),
+            sciezki: None,
+            pokaz: poczatek(tekst, 80),
+            rekurencyjne: true,
+            wymuszone: true,
+            pusto: false,
+            uwaga: format!("{powod}, a widać w nim kasowanie"),
+            karta: String::new(),
+        });
+    }
+}
+
+pub fn zagniezdzone_polecenie(tekst: &str, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>, glebokosc: usize) {
+    if glebokosc >= MAX_ZAGNIEZDZEN {
+        kasowanie_nierozebrane(tekst, "polecenie zagnieżdżone zbyt głęboko", wynik);
+        return;
+    }
+    let _ = analizuj_terminal(tekst, cwd, dom, Some(wynik), glebokosc + 1);
+}
+
+pub fn kasowania_podstawien(p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>, glebokosc: usize) {
+    for slowo in p.slowa.iter().chain(p.przekierowania.iter().map(|(_, s)| s)) {
+        for (rodzaj, t) in &slowo.czesci {
+            if *rodzaj != 'x' {
+                continue;
+            }
+            let ts = t.as_str();
+            if ts.starts_with("$(") || ts.starts_with("<(") || ts.starts_with(">(") {
+                let wn = if ts.len() >= 3 { &ts[2..ts.len() - 1] } else { "" };
+                zagniezdzone_polecenie(wn, cwd, dom, wynik, glebokosc);
+            } else if ts.starts_with('`') {
+                let wn = if ts.len() >= 2 { &ts[1..ts.len() - 1] } else { "" };
+                zagniezdzone_polecenie(wn, cwd, dom, wynik, glebokosc);
+            }
+        }
+    }
+}
+
+pub fn kod_z_wejscia(p: &Polecenie) -> Vec<String> {
+    let mut wynik = p.heredoki.clone();
+    for (op, slowo) in &p.przekierowania {
+        if op.as_str() == "<<<"
+            && let Some(t) = slowo.zwykle()
+        {
+            wynik.push(t.to_string());
+        }
+    }
+    wynik
+}
+
+pub fn bez_tresci(slowa: &[Slowo], zmienne: &HashMap<String, Option<String>>, dom: &str) -> bool {
+    if slowa.is_empty() {
+        return true;
+    }
+    let nazwa = match plaski(&slowa[0], zmienne, dom) {
+        Some(n) => n,
+        None => return false,
+    };
+    let prog = nazwa_programu(&nazwa);
+    let reszta: Vec<Option<String>> = slowa[1..].iter().map(|s| plaski(s, zmienne, dom)).collect();
+    if prog == ":" || prog == "true" || prog == "false" {
+        return true;
+    }
+    if prog == "cat" {
+        return !reszta.is_empty()
+            && reszta
+                .iter()
+                .all(|r| r.as_deref().is_some_and(|s| URZADZENIA_PUSTE.contains(&s)));
+    }
+    if prog == "echo" {
+        return !reszta.is_empty() && reszta.iter().all(|r| r.as_deref() == Some("-n"));
+    }
+    if prog == "printf" {
+        return reszta.iter().all(|r| r.as_deref() == Some(""));
+    }
+    false
+}
+
+fn pomin_opcje(argi: &[Arg], krotkie: &str, dlugie: &[&str], przypisania: bool) -> usize {
+    let mut i = 0usize;
+    while i < argi.len() {
+        let t = match argi[i].plaski() {
+            Some(t) => t,
+            None => return i,
+        };
+        if przypisania && regex_przypisanie().is_match(&t).unwrap_or(false) {
+            i += 1;
+            continue;
+        }
+        if t == "--" {
+            return i + 1;
+        }
+        if !t.starts_with('-') || t == "-" {
+            return i;
+        }
+        if t.starts_with("--") {
+            i += if dlugie.contains(&t.as_str()) && !t.contains('=') {
+                2
+            } else {
+                1
+            };
+            continue;
+        }
+        i += 1;
+        let chars: Vec<char> = t.chars().collect();
+        let mut j = 1usize;
+        while j < chars.len() {
+            let litera = chars[j];
+            if krotkie.contains(litera) {
+                if j + 1 >= chars.len() {
+                    i += 1;
+                }
+                break;
+            }
+            j += 1;
+        }
+    }
+    i
+}
+
+fn owijka(prog: &str) -> Option<(&'static str, &'static [&'static str], usize)> {
+    match prog {
+        "sudo" => Some((
+            "ugCDhprtUT",
+            &[
+                "--user",
+                "--group",
+                "--chdir",
+                "--host",
+                "--prompt",
+                "--role",
+                "--type",
+                "--other-user",
+                "--close-from",
+                "--command-timeout",
+            ],
+            0,
+        )),
+        "doas" => Some(("uC", &[], 0)),
+        "env" => Some(("uCS", &["--unset", "--chdir", "--split-string"], 0)),
+        "nice" => Some(("n", &["--adjustment"], 0)),
+        "ionice" => Some(("cnpPu", &["--class", "--classdata", "--pid", "--pgid", "--uid"], 0)),
+        "nohup" => Some(("", &[], 0)),
+        "time" => Some(("fo", &["--format", "--output"], 0)),
+        "exec" => Some(("a", &[], 0)),
+        "builtin" => Some(("", &[], 0)),
+        "command" => Some(("", &[], 0)),
+        "stdbuf" => Some(("ioe", &["--input", "--output", "--error"], 0)),
+        "setsid" => Some(("", &[], 0)),
+        "chronic" => Some(("", &[], 0)),
+        "unbuffer" => Some(("", &[], 0)),
+        "busybox" => Some(("", &[], 0)),
+        "catchsegv" => Some(("", &[], 0)),
+        "timeout" => Some(("sk", &["--signal", "--kill-after"], 1)),
+        "flock" => Some(("wE", &["--timeout", "--conflict-exit-code"], 1)),
+        "taskset" => Some(("", &[], 1)),
+        "chrt" => Some(("", &[], 1)),
+        "xargs" => Some((
+            "adEILnPs",
+            &[
+                "--arg-file",
+                "--delimiter",
+                "--eof",
+                "--replace",
+                "--max-lines",
+                "--max-args",
+                "--max-procs",
+                "--max-chars",
+                "--process-slot-var",
+            ],
+            0,
+        )),
+        _ => None,
+    }
+}
+
+pub fn bez_owijek(prog: &str, argi: &[Arg], cwd: Option<&str>, _dom: &str) -> (String, Vec<Arg>, Option<String>, bool) {
+    let mut prog = prog.to_string();
+    let mut argi = argi;
+    let mut cwd: Option<String> = cwd.map(|s| s.to_string());
+    let mut xargs = false;
+    for _ in 0..8 {
+        let i: usize;
+        if URUCHAMIACZE.contains(&prog.as_str()) && !argi.is_empty() && argi[0].plaski().as_deref() == Some("run") {
+            let mut k = 1usize;
+            while k < argi.len() {
+                let pl = argi[k].plaski();
+                if !pl.as_deref().unwrap_or("").starts_with('-') {
+                    break;
+                }
+                k += if pl.as_deref().is_some_and(|t| URUCHAMIACZE_Z_WARTOSCIA.contains(&t)) {
+                    2
+                } else {
+                    1
+                };
+            }
+            i = k;
+        } else if let Some((krotkie, dlugie, pozycyjne)) = owijka(&prog) {
+            if prog == "command" && !argi.is_empty() && matches!(argi[0].plaski().as_deref(), Some("-v") | Some("-V")) {
+                return (String::new(), Vec::new(), cwd, xargs);
+            }
+            if prog == "env" {
+                for a in argi {
+                    let pl = a.plaski();
+                    match pl.as_deref() {
+                        Some("-C") | Some("--chdir") => cwd = None,
+                        Some(t) if t.starts_with("--chdir=") => cwd = None,
+                        _ => {}
+                    }
+                }
+            }
+            if prog == "xargs" {
+                xargs = true;
+            }
+            i = pomin_opcje(argi, krotkie, dlugie, prog == "env" || prog == "sudo" || prog == "doas") + pozycyjne;
+        } else {
+            break;
+        }
+        if i >= argi.len() || argi[i].plaski().is_none() {
+            return (String::new(), Vec::new(), cwd, xargs);
+        }
+        let nast = argi[i].plaski().unwrap();
+        prog = nazwa_programu(&nast);
+        argi = &argi[i + 1..];
+    }
+    (prog, argi.to_vec(), cwd, xargs)
+}
+
+fn rm(argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
+    let mut rek = false;
+    let mut wym = false;
+    let mut po_kreskach = false;
+    let mut cele: Vec<&Arg> = Vec::new();
+    for a in argi {
+        let t = a.plaski();
+        let Some(s) = t.as_deref() else {
+            cele.push(a);
+            continue;
+        };
+        if po_kreskach || s == "-" || !s.starts_with('-') {
+            cele.push(a);
+        } else if s == "--" {
+            po_kreskach = true;
+        } else if s.starts_with("--") {
+            rek = rek || s == "--recursive";
+            wym = wym || s == "--force";
+        } else {
+            rek = rek || s.contains('r') || s.contains('R');
+            wym = wym || s.contains('f');
+        }
+    }
+    let forma = if rek || wym {
+        format!("rm -{}{}", if rek { "r" } else { "" }, if wym { "f" } else { "" })
+    } else {
+        "rm".to_string()
+    };
+    for a in cele {
+        dodaj_cel(
+            wynik,
+            a,
+            cwd,
+            dom,
+            &forma,
+            if rek { "usun" } else { "plik" },
+            FlagiCelu::nowe(rek, wym, false),
+        );
+    }
+}
+
+fn czysty_wzorzec(v: Option<&str>) -> bool {
+    let v = match v {
+        Some(v) => v,
+        None => return false,
+    };
+    if v == ".*" || v == ".+" || v == "^.*$" {
+        return true;
+    }
+    let mut t = v;
+    if let Some(rest) = t.strip_prefix('.') {
+        t = rest;
+    }
+    let first = t.chars().take_while(|c| *c == '*' || *c == '?').count();
+    if first == 0 {
+        return false;
+    }
+    let rest: String = t.chars().skip(first).collect();
+    if rest.is_empty() {
+        return true;
+    }
+    let rest = match rest.strip_prefix('.') {
+        Some(r) => r,
+        None => return false,
+    };
+    !rest.is_empty() && rest.chars().all(|c| c == '*' || c == '?')
+}
+
+fn find_cmd(argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
+    let mut i = 0usize;
+    while i < argi.len() {
+        let pl = argi[i].plaski();
+        let s = pl.as_deref();
+        let start_ok = matches!(s, Some("-H") | Some("-L") | Some("-P")) || s.unwrap_or("").starts_with("-O");
+        if !start_ok {
+            break;
+        }
+        i += 1;
+    }
+    let mut starty: Vec<&Arg> = Vec::new();
+    while i < argi.len() {
+        let pl = argi[i].plaski();
+        let ts = pl.as_deref();
+        let s = match ts {
+            Some(v) if !v.is_empty() => v,
+            _ => "x",
+        };
+        let first = s.chars().next().unwrap_or('x');
+        let stop = first == '-' || first == '(' || first == ')' || first == '!' || ts == Some(",");
+        if stop {
+            break;
+        }
+        starty.push(&argi[i]);
+        i += 1;
+    }
+    let wyr = &argi[i..];
+    let mut kasuje = false;
+    let mut rek = false;
+    let mut filtr = false;
+    let mut negacja = false;
+    let mut j = 0usize;
+    while j < wyr.len() {
+        let t = wyr[j].plaski();
+        let ts = t.as_deref();
+        if ts == Some("-delete") {
+            kasuje = true;
+        } else if matches!(ts, Some("-exec") | Some("-execdir") | Some("-ok") | Some("-okdir")) {
+            let mut k = j + 1;
+            while k < wyr.len() && !matches!(wyr[k].plaski().as_deref(), Some(";") | Some("+")) {
+                k += 1;
+            }
+            let polecenie = &wyr[j + 1..k];
+            let nazwa = if polecenie.is_empty() {
+                String::new()
+            } else {
+                nazwa_programu(&polecenie[0].plaski().unwrap_or_default())
+            };
+            let tekst = polecenie
+                .iter()
+                .map(|a| a.plaski().filter(|s| !s.is_empty()).unwrap_or_else(|| a.pokaz.clone()))
+                .collect::<Vec<_>>()
+                .join(" ");
+            if KASUJACE_PROGRAMY.contains(&nazwa.as_str())
+                || (POWLOKI.contains(&nazwa.as_str()) && regex_kasujace().is_match(&tekst).unwrap_or(false))
+            {
+                kasuje = true;
+                rek = rek
+                    || polecenie.iter().skip(1).any(|a| {
+                        let pl = a.plaski().unwrap_or_default();
+                        regex_find_rek().is_match(&pl).unwrap_or(false)
+                    });
+            }
+            j = k;
+        } else if matches!(ts, Some("!") | Some("-not") | Some("-o") | Some("-or")) {
+            negacja = true;
+        } else if ts.is_some_and(|s| FIND_NAZWY.contains(&s)) {
+            let v = if j + 1 < wyr.len() { wyr[j + 1].plaski() } else { None };
+            filtr = filtr || !czysty_wzorzec(v.as_deref());
+            j += 1;
+        } else if ts.is_some_and(|s| FIND_FILTRY.contains(&s)) {
+            filtr = true;
+            j += 1;
+        } else if ts.is_some_and(|s| FIND_FILTRY_BEZ_WARTOSCI.contains(&s)) {
+            filtr = true;
+        } else if ts.is_some_and(|s| FIND_Z_WARTOSCIA.contains(&s)) {
+            j += 1;
+        }
+        j += 1;
+    }
+    if !kasuje {
+        return;
+    }
+    let rodzaj = if filtr && !negacja { "filtr" } else { "usun" };
+    let forma = if !rek { "find -delete" } else { "find -exec rm -r" };
+    if starty.is_empty() {
+        let domyslny = Arg {
+            tekst: Some(".".to_string()),
+            pokaz: ".".to_string(),
+        };
+        dodaj_cel(
+            wynik,
+            &domyslny,
+            cwd,
+            dom,
+            forma,
+            rodzaj,
+            FlagiCelu::nowe(true, true, false),
+        );
+    } else {
+        for a in starty {
+            dodaj_cel(wynik, a, cwd, dom, forma, rodzaj, FlagiCelu::nowe(true, true, false));
+        }
+    }
+}
+
+fn rsync(argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
+    let teksty: Vec<Option<String>> = argi.iter().map(|a| a.plaski()).collect();
+    if !teksty.iter().any(|t| {
+        t.as_deref()
+            .is_some_and(|s| !s.is_empty() && (s == "--del" || s.starts_with("--delete")))
+    }) {
+        return;
+    }
+    let mut poz: Vec<&Arg> = Vec::new();
+    let mut i = 0usize;
+    while i < argi.len() {
+        let t = teksty[i].as_deref();
+        if let Some(s) = t
+            && s.starts_with('-')
+        {
+            i += if RSYNC_Z_WARTOSCIA.contains(&s) && !s.contains('=') {
+                2
+            } else {
+                1
+            };
+            continue;
+        }
+        poz.push(&argi[i]);
+        i += 1;
+    }
+    if poz.len() < 2 {
+        return;
+    }
+    let cel = *poz.last().unwrap();
+    let zrodla = &poz[..poz.len() - 1];
+    if let Some(cp) = cel.plaski()
+        && regex_rsync_host().is_match(&cp).unwrap_or(false)
+        && !regex_rsync_drive().is_match(&cp).unwrap_or(false)
+    {
+        return;
+    }
+    for z in zrodla {
+        let zt = z.plaski();
+        let efekt = match (cel.tekst.as_ref(), zt.as_deref()) {
+            (Some(ct), Some(zs)) if !(zs.ends_with('/') || zs.ends_with('\\') || zs.ends_with("/.") || zs == ".") => {
+                let zt_trim = zs.trim_end_matches(['/', '\\']);
+                let ostatni = zt_trim.rsplit(['/', '\\', ':']).next().unwrap_or("");
+                Arg {
+                    tekst: Some(format!("{}/{}", ct.trim_end_matches(['/', '\\']), ostatni)),
+                    pokaz: cel.pokaz.clone(),
+                }
+            }
+            _ => Arg {
+                tekst: cel.tekst.clone(),
+                pokaz: cel.pokaz.clone(),
+            },
+        };
+        dodaj_cel(
+            wynik,
+            &efekt,
+            cwd,
+            dom,
+            "rsync --delete",
+            "zawartosc",
+            FlagiCelu::nowe(true, true, false),
+        );
+    }
+}
+
+fn git_cmd(argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
+    let mut sciezka: Option<String> = cwd.map(|s| s.to_string());
+    let mut i = 0usize;
+    let n = argi.len();
+    while i < n {
+        let t = argi[i].plaski();
+        let ts = match t.as_deref() {
+            None => {
+                sciezka = None;
+                i += 1;
+                continue;
+            }
+            Some(s) => s,
+        };
+        if ts == "-C" {
+            let x = if i + 1 < n { argi[i + 1].plaski() } else { None };
+            sciezka = match (x.as_deref(), sciezka.as_deref()) {
+                (Some(xs), Some(sc)) if !xs.is_empty() && !sc.is_empty() => realna(xs, Some(sc), true, Some(dom)),
+                _ => None,
+            };
+            i += 2;
+            continue;
+        }
+        if ts.starts_with("--git-dir") || ts.starts_with("--work-tree") {
+            let x: Option<String>;
+            if let Some((_, rest)) = ts.split_once('=') {
+                x = Some(rest.to_string());
+                i += 1;
+            } else {
+                x = if i + 1 < n { argi[i + 1].plaski() } else { None };
+                i += 2;
+            }
+            let r = match x.as_deref() {
+                Some(xs) if !xs.is_empty() => realna(xs, sciezka.as_deref(), true, Some(dom)),
+                _ => None,
+            };
+            let r = match r {
+                Some(rv) if ts.starts_with("--git-dir") && basename_py(&rv) == ".git" => Some(dirname_py(&rv)),
+                other => other,
+            };
+            sciezka = r;
+            continue;
+        }
+        if matches!(
+            ts,
+            "-c" | "--namespace" | "--exec-path" | "--config-env" | "--super-prefix"
+        ) {
+            i += 2;
+            continue;
+        }
+        if ts.starts_with('-') {
+            i += 1;
+            continue;
+        }
+        break;
+    }
+    if i >= n {
+        return;
+    }
+    let pod = argi[i].plaski();
+    let reszta: Vec<Option<String>> = argi[i + 1..].iter().map(|a| a.plaski()).collect();
+    let krotkie: Vec<String> = reszta
+        .iter()
+        .filter_map(|x| x.as_ref())
+        .filter(|x| x.starts_with('-') && !x.starts_with("--"))
+        .cloned()
+        .collect();
+    let mut forma = String::new();
+    match pod.as_deref() {
+        Some("clean") => {
+            let sila = reszta.iter().any(|x| x.is_none())
+                || reszta.iter().any(|x| x.as_deref() == Some("--force"))
+                || krotkie.iter().any(|x| x.chars().skip(1).any(|c| c == 'f'));
+            let proba = reszta.iter().any(|x| x.as_deref() == Some("--dry-run"))
+                || krotkie.iter().any(|x| x.chars().skip(1).any(|c| c == 'n'));
+            if sila && !proba {
+                forma = "git clean -f".to_string();
+            }
+        }
+        Some("reset") => {
+            if reszta.iter().any(|x| {
+                x.as_deref()
+                    .is_some_and(|s| !s.is_empty() && s.chars().count() >= 3 && "--hard".starts_with(s))
+            }) {
+                forma = "git reset --hard".to_string();
+            }
+        }
+        Some("push") => {
+            if reszta.iter().any(|x| x.as_deref() == Some("--mirror")) {
+                forma = "git push --mirror".to_string();
+            } else if reszta.iter().any(|x| {
+                x.as_deref().is_some_and(|s| {
+                    !s.is_empty() && (s.starts_with("--force") || (s.starts_with('+') && s.chars().count() > 1))
+                })
+            }) || krotkie.iter().any(|x| x.chars().skip(1).any(|c| c == 'f'))
+            {
+                forma = "git push --force".to_string();
+            }
+        }
+        _ => {}
+    }
+    if !forma.is_empty() {
+        let forma_kopia = forma.clone();
+        wynik.push(Kasowanie {
+            forma: forma_kopia,
+            rodzaj: "repo".to_string(),
+            sciezki: sciezka.filter(|s| !s.is_empty()).map(|s| vec![s]),
+            pokaz: forma,
+            rekurencyjne: true,
+            wymuszone: true,
+            pusto: false,
+            uwaga: "nie wiadomo, w którym repozytorium (katalog ze zmiennej albo po `cd -`)".to_string(),
+            karta: String::new(),
+        });
+    }
+}
+
+pub fn kasowania_polecenia(
+    prog: &str,
+    argi: &[Arg],
+    p: &Polecenie,
+    cwd: Option<&str>,
+    dom: &str,
+    wynik: &mut Vec<Kasowanie>,
+    glebokosc: usize,
+) {
+    let (prog, argi, cwd, xargs) = bez_owijek(prog, argi, cwd, dom);
+    if prog.is_empty() {
+        return;
+    }
+    if ZABIJAJACE.contains(&prog.as_str()) {
+        if xargs {
+            let pokaz = poczatek(&argi.iter().map(|a| a.pokaz.clone()).collect::<Vec<_>>().join(" "), 80);
+            wynik.push(nowe_kasowanie(
+                &format!("xargs {prog}"),
+                "zabij_xargs",
+                None,
+                &pokaz,
+                false,
+                false,
+                false,
+            ));
+        }
+        zabijanie(&prog, &argi, wynik);
+        return;
+    }
+    if xargs && (KASUJACE_PROGRAMY.contains(&prog.as_str()) || POWLOKI.contains(&prog.as_str())) {
+        let pokaz = poczatek(&argi.iter().map(|a| a.pokaz.clone()).collect::<Vec<_>>().join(" "), 80);
+        wynik.push(nowe_kasowanie(
+            &format!("xargs {prog}"),
+            "xargs",
+            None,
+            &pokaz,
+            false,
+            false,
+            false,
+        ));
+    }
+    let teksty: Vec<Option<String>> = argi.iter().map(|a| a.plaski()).collect();
+    if prog == "rm" {
+        rm(&argi, cwd.as_deref(), dom, wynik);
+    } else if prog == "unlink" {
+        for a in &argi {
+            if !a.plaski().unwrap_or_default().starts_with('-') {
+                dodaj_cel(
+                    wynik,
+                    a,
+                    cwd.as_deref(),
+                    dom,
+                    "unlink",
+                    "plik",
+                    FlagiCelu::nowe(false, false, false),
+                );
+            }
+        }
+    } else if prog == "shred" {
+        let (poz, _, _) = opcje(&argi, "ns", &["--iterations", "--size", "--random-source"]);
+        for a in &poz {
+            let pl = a.plaski().unwrap_or_default();
+            if pl.starts_with("/dev/") && !URZADZENIA_PUSTE.contains(&pl.as_str()) {
+                wynik.push(nowe_kasowanie(
+                    "shred",
+                    "urzadzenie",
+                    None,
+                    &a.pokaz,
+                    false,
+                    false,
+                    false,
+                ));
+            } else {
+                dodaj_cel(
+                    wynik,
+                    a,
+                    cwd.as_deref(),
+                    dom,
+                    "shred",
+                    "oproznij",
+                    FlagiCelu::nowe(false, false, true),
+                );
+            }
+        }
+    } else if prog == "find" {
+        find_cmd(&argi, cwd.as_deref(), dom, wynik);
+    } else if prog == "rsync" {
+        rsync(&argi, cwd.as_deref(), dom, wynik);
+    } else if prog == "git" {
+        git_cmd(&argi, cwd.as_deref(), dom, wynik);
+    } else if prog == "truncate" {
+        let (poz, wart, _) = opcje(&argi, "sr", &["--size", "--reference"]);
+        let mut rozmiar: Vec<Option<String>> = Vec::new();
+        if let Some(v) = wart.get("s") {
+            rozmiar.extend(v.iter().map(|x| x.plaski()));
+        }
+        if let Some(v) = wart.get("--size") {
+            rozmiar.extend(v.iter().map(|x| x.plaski()));
+        }
+        if rozmiar
+            .iter()
+            .any(|r| r.as_deref().is_some_and(|s| !s.is_empty() && s.starts_with('+')))
+        {
+            return;
+        }
+        let pusto = rozmiar
+            .iter()
+            .any(|r| r.as_deref().is_some_and(|s| regex_zero().is_match(s).unwrap_or(false)));
+        for a in &poz {
+            dodaj_cel(
+                wynik,
+                a,
+                cwd.as_deref(),
+                dom,
+                "truncate",
+                "oproznij",
+                FlagiCelu::nowe(false, false, pusto),
+            );
+        }
+    } else if prog == "dd" {
+        for a in &argi {
+            let pl = a.plaski();
+            if let Some(s) = pl.as_deref()
+                && !s.is_empty()
+                && s.starts_with("of=")
+            {
+                let tekst = a
+                    .tekst
+                    .as_ref()
+                    .filter(|t| !t.is_empty())
+                    .map(|t| t.chars().skip(3).collect::<String>());
+                let cel = Arg {
+                    tekst,
+                    pokaz: a.pokaz.clone(),
+                };
+                let cp = cel.plaski().unwrap_or_default();
+                if cp.starts_with("/dev/") && !URZADZENIA_PUSTE.contains(&cp.as_str()) {
+                    wynik.push(nowe_kasowanie(
+                        "dd of=",
+                        "urzadzenie",
+                        None,
+                        &a.pokaz,
+                        false,
+                        false,
+                        false,
+                    ));
+                } else {
+                    dodaj_cel(
+                        wynik,
+                        &cel,
+                        cwd.as_deref(),
+                        dom,
+                        "dd of=",
+                        "oproznij",
+                        FlagiCelu::nowe(false, false, false),
+                    );
+                }
+            }
+        }
+    } else if regex_formatujace().is_match(&prog).unwrap_or(false) {
+        let pokaz = poczatek(&argi.iter().map(|a| a.pokaz.clone()).collect::<Vec<_>>().join(" "), 80);
+        wynik.push(nowe_kasowanie(&prog, "urzadzenie", None, &pokaz, false, false, false));
+    } else if prog == "tee" {
+        let append = teksty.iter().any(|t| {
+            t.as_deref()
+                .is_some_and(|s| s == "--append" || regex_tee_a().is_match(s).unwrap_or(false))
+        });
+        if !append {
+            for a in &argi {
+                if !a.plaski().unwrap_or_default().starts_with('-') {
+                    dodaj_cel(
+                        wynik,
+                        a,
+                        cwd.as_deref(),
+                        dom,
+                        "tee",
+                        "oproznij",
+                        FlagiCelu::nowe(false, false, false),
+                    );
+                }
+            }
+        }
+    } else if prog == "cp" {
+        let (poz, wart, _) = opcje(&argi, "tS", &["--target-directory", "--suffix"]);
+        let mut katalog: Vec<Arg> = Vec::new();
+        if let Some(v) = wart.get("t") {
+            katalog.extend(v.iter().cloned());
+        }
+        if let Some(v) = wart.get("--target-directory") {
+            katalog.extend(v.iter().cloned());
+        }
+        let zrodla: &[Arg] = if !katalog.is_empty() {
+            &poz[..]
+        } else if poz.is_empty() {
+            &poz[..0]
+        } else {
+            &poz[..poz.len() - 1]
+        };
+        let pusto_we = zrodla
+            .iter()
+            .any(|a| a.plaski().as_deref().is_some_and(|s| URZADZENIA_PUSTE.contains(&s)));
+        if pusto_we && (!katalog.is_empty() || poz.len() >= 2) {
+            if !katalog.is_empty() {
+                for a in &katalog {
+                    dodaj_cel(
+                        wynik,
+                        a,
+                        cwd.as_deref(),
+                        dom,
+                        "cp /dev/null",
+                        "oproznij",
+                        FlagiCelu::nowe(false, false, true),
+                    );
+                }
+            } else {
+                let a = &poz[poz.len() - 1];
+                dodaj_cel(
+                    wynik,
+                    a,
+                    cwd.as_deref(),
+                    dom,
+                    "cp /dev/null",
+                    "oproznij",
+                    FlagiCelu::nowe(false, false, true),
+                );
+            }
+        }
+    } else if POWLOKI.contains(&prog.as_str()) {
+        let mut i = 0usize;
+        while i < argi.len() {
+            let t = match argi[i].plaski() {
+                Some(t) => t,
+                None => return,
+            };
+            if t.starts_with('-') && !t.starts_with("--") && t[1..].contains('c') {
+                if i + 1 < argi.len() {
+                    let kod = &argi[i + 1];
+                    match kod.plaski() {
+                        None => kasowanie_nierozebrane(&kod.pokaz, "polecenie z nieznaną treścią ($…)", wynik),
+                        Some(kp) => zagniezdzone_polecenie(&kp, cwd.as_deref(), dom, wynik, glebokosc),
+                    }
+                }
+                return;
+            }
+            if !(t.starts_with('-') || t.starts_with('+')) {
+                return;
+            }
+            i += if matches!(t.as_str(), "-o" | "+o" | "-O" | "+O" | "--rcfile" | "--init-file") {
+                2
+            } else {
+                1
+            };
+        }
+        for tresc in kod_z_wejscia(p) {
+            zagniezdzone_polecenie(&tresc, cwd.as_deref(), dom, wynik, glebokosc);
+        }
+    } else if prog == "eval" {
+        if teksty.iter().any(|t| t.is_none()) {
+            let pokaz = argi.iter().map(|a| a.pokaz.clone()).collect::<Vec<_>>().join(" ");
+            kasowanie_nierozebrane(&pokaz, "eval z nieznaną treścią ($…)", wynik);
+        } else {
+            let kod = teksty.iter().filter_map(|t| t.as_deref()).collect::<Vec<_>>().join(" ");
+            zagniezdzone_polecenie(&kod, cwd.as_deref(), dom, wynik, glebokosc);
+        }
+    } else if regex_python().is_match(&prog).unwrap_or(false) {
+        let mut i = 0usize;
+        while i < argi.len() {
+            let t = match argi[i].plaski() {
+                Some(t) => t,
+                None => return,
+            };
+            if t == "-m" || !t.starts_with('-') {
+                return;
+            }
+            if t == "-" {
+                break;
+            }
+            if regex_python_c().is_match(&t).unwrap_or(false) {
+                if i + 1 < argi.len() {
+                    let kod = &argi[i + 1];
+                    match kod.plaski() {
+                        None => kasowanie_nierozebrane(&kod.pokaz, "kod Pythona z nieznaną treścią ($…)", wynik),
+                        Some(kp) => crate::python::kasowania_pythona(&kp, cwd.as_deref(), dom, wynik, glebokosc),
+                    }
+                }
+                return;
+            }
+            i += if matches!(t.as_str(), "-X" | "-W" | "-Q") { 2 } else { 1 };
+        }
+        for tresc in kod_z_wejscia(p) {
+            crate::python::kasowania_pythona(&tresc, cwd.as_deref(), dom, wynik, glebokosc);
+        }
+    } else if let Some(flagi) = inne_jezyki(&prog) {
+        let mut kody: Vec<String> = kod_z_wejscia(p);
+        if !argi.is_empty() {
+            for i in 0..argi.len() - 1 {
+                let t = argi[i].plaski();
+                if let Some(ts) = t.as_deref()
+                    && (flagi.contains(&ts)
+                        || ((prog == "perl" || prog == "ruby") && regex_inne_e().is_match(ts).unwrap_or(false)))
+                {
+                    let nast = argi[i + 1].plaski().unwrap_or_else(|| argi[i + 1].pokaz.clone());
+                    kody.push(nast);
+                }
+            }
+        }
+        for kod in kody {
+            kasowania_obcego_kodu(&kod, &prog, cwd.as_deref(), dom, wynik);
+        }
+    }
+}
+
+fn inne_jezyki(prog: &str) -> Option<&'static [&'static str]> {
+    match prog {
+        "node" | "bun" => Some(&["-e", "--eval", "-p", "--print"]),
+        "deno" => Some(&["eval"]),
+        "perl" => Some(&["-e", "-E"]),
+        "ruby" => Some(&["-e"]),
+        "php" => Some(&["-r"]),
+        _ => None,
+    }
+}
+
+fn kasowania_obcego_kodu(kod: &str, prog: &str, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
+    for caps in regex_obce_kasowanie().captures_iter(kod) {
+        let caps = match caps {
+            Ok(c) => c,
+            Err(_) => continue,
+        };
+        let calkowite = match caps.get(0) {
+            Some(m) => m.as_str().to_string(),
+            None => continue,
+        };
+        let sciezka = if caps.get(1).is_some() {
+            caps.get(2).map(|m| m.as_str().to_string())
+        } else {
+            None
+        };
+        let pokaz = przyciete(&crate::kontekst::maskuj(&calkowite), 80);
+        let prefiks = calkowite.split('(').next().unwrap_or("").trim();
+        let forma = format!("{prog}: {prefiks}");
+        let arg = Arg { tekst: sciezka, pokaz };
+        dodaj_cel(
+            wynik,
+            &arg,
+            cwd,
+            dom,
+            &forma,
+            "usun",
+            FlagiCelu::nowe(true, true, false),
+        );
+    }
+}
+
+// ------------------------------------------------------------------------------------------------ strażnik pracowników
+
+fn ja() -> i64 {
+    std::process::id() as i64
+}
+
+fn grupa1(re: &FancyRegex, tekst: &str) -> Option<String> {
+    match re.captures(tekst) {
+        Ok(Some(caps)) => caps.get(1).map(|m| m.as_str().to_string()),
+        _ => None,
+    }
+}
+
+fn znajdz_slad(tekst: &str) -> Option<String> {
+    match regex_slowa_pracownika().find(tekst) {
+        Ok(Some(m)) => Some(m.as_str().to_string()),
+        _ => None,
+    }
+}
+
+fn env_hermes_karta(env_bytes: &[u8]) -> Option<String> {
+    let prefiks = b"HERMES_KANBAN_TASK=";
+    for wpis in env_bytes.split(|b| *b == 0) {
+        if wpis.starts_with(prefiks) {
+            let wartosc = &wpis[prefiks.len()..];
+            if !wartosc.is_empty() {
+                return Some(String::from_utf8_lossy(wartosc).trim().to_string());
+            }
+        }
+    }
+    None
+}
+
+fn split_n_whitespace(s: &str, max: usize) -> Vec<&str> {
+    let mut res: Vec<&str> = Vec::new();
+    let mut rest = s;
+    for k in 0..max {
+        rest = rest.trim_start_matches(char::is_whitespace);
+        if rest.is_empty() {
+            break;
+        }
+        if k == max - 1 {
+            res.push(rest);
+            break;
+        }
+        match rest.find(char::is_whitespace) {
+            Some(end) => {
+                res.push(&rest[..end]);
+                rest = &rest[end..];
+            }
+            None => {
+                res.push(rest);
+                break;
+            }
+        }
+    }
+    res
+}
+
+fn procesy() -> Vec<Proces> {
+    let mut wynik: Vec<Proces> = Vec::new();
+    if Path::new("/proc/self").is_dir() {
+        let rd = match std::fs::read_dir("/proc") {
+            Ok(rd) => rd,
+            Err(_) => return wynik,
+        };
+        for wpis in rd.filter_map(Result::ok) {
+            let name_os = wpis.file_name();
+            let name = name_os.to_string_lossy().to_string();
+            if name.is_empty() || !name.chars().all(|c| c.is_ascii_digit()) {
+                continue;
+            }
+            let pid = match name.parse::<i64>() {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let stat_path = format!("/proc/{name}/stat");
+            let cmd_path = format!("/proc/{name}/cmdline");
+            let stat_bytes = match std::fs::read(stat_path.as_str()) {
+                Ok(b) => b,
+                Err(_) => continue,
+            };
+            let cmd_bytes = match std::fs::read(cmd_path.as_str()) {
+                Ok(b) => b,
+                Err(_) => continue,
+            };
+            let stat = String::from_utf8_lossy(&stat_bytes).into_owned();
+            let argv: Vec<String> = cmd_bytes
+                .split(|b| *b == 0)
+                .filter(|a| !a.is_empty())
+                .map(|a| String::from_utf8_lossy(a).into_owned())
+                .collect();
+            let lp = match stat.find('(') {
+                Some(i) => i + 1,
+                None => continue,
+            };
+            let rp = match stat.rfind(')') {
+                Some(i) => i,
+                None => continue,
+            };
+            if lp > rp {
+                continue;
+            }
+            let start = rp + 2;
+            if start > stat.len() || !stat.is_char_boundary(start) {
+                continue;
+            }
+            let nazwa = stat[lp..rp].to_string();
+            let pola: Vec<&str> = stat[start..].split_whitespace().collect();
+            if pola.len() < 3 {
+                continue;
+            }
+            let ppid = match pola[1].parse::<i64>() {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let pgid = match pola[2].parse::<i64>() {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let polecenie = argv.join(" ");
+            let program = if argv.is_empty() {
+                String::new()
+            } else {
+                basename_py(&argv[0])
+            };
+            let mut karta = String::new();
+            if let Some(k) = grupa1(regex_karta_pracownika(), &polecenie) {
+                karta = k;
+            } else if nazwa == "hermes" || polecenie.contains("hermes_cli") {
+                let env_path = format!("/proc/{name}/environ");
+                if let Ok(env_bytes) = std::fs::read(env_path.as_str())
+                    && let Some(k) = env_hermes_karta(&env_bytes)
+                {
+                    karta = k;
+                }
+            }
+            wynik.push(Proces {
+                pid,
+                ppid,
+                pgid,
+                nazwa,
+                polecenie,
+                program,
+                karta,
+            });
+        }
+    } else if !cfg!(windows) {
+        let out = match std::process::Command::new("ps")
+            .args(["-axww", "-o", "pid=,ppid=,pgid=,args="])
+            .output()
+        {
+            Ok(o) => o,
+            Err(_) => return wynik,
+        };
+        let wyjscie = String::from_utf8_lossy(&out.stdout);
+        for linia in wyjscie.lines() {
+            let pola = split_n_whitespace(linia, 4);
+            if pola.len() < 4 {
+                continue;
+            }
+            if !pola[..3]
+                .iter()
+                .all(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_digit()))
+            {
+                continue;
+            }
+            let pid = match pola[0].parse::<i64>() {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let ppid = match pola[1].parse::<i64>() {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let pgid = match pola[2].parse::<i64>() {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            let program = pola[3].split_whitespace().next().map(basename_py).unwrap_or_default();
+            let karta = grupa1(regex_karta_pracownika(), pola[3]).unwrap_or_default();
+            wynik.push(Proces {
+                pid,
+                ppid,
+                pgid,
+                nazwa: program.chars().take(15).collect(),
+                polecenie: pola[3].to_string(),
+                program,
+                karta,
+            });
+        }
+    }
+    wynik
+}
+
+fn chronione() -> Vec<(Proces, String)> {
+    let ja_pid = ja();
+    let mut wynik: Vec<(Proces, String)> = Vec::new();
+    for p in procesy() {
+        if !p.karta.is_empty() {
+            let mut opis = format!("pracownika karty {}", p.karta);
+            if p.pid == ja_pid {
+                opis.push_str(" (to Ty)");
+            }
+            wynik.push((p, opis));
+        } else if p.pid == ja_pid {
+            wynik.push((p, "proces Hermesa, w którym działasz (rozmowa albo brama)".to_string()));
+        }
+    }
+    if !wynik.iter().any(|(p, _)| p.pid == ja_pid) {
+        wynik.push((
+            Proces {
+                pid: ja_pid,
+                ppid: -1,
+                pgid: -1,
+                ..Default::default()
+            },
+            "proces Hermesa, w którym działasz".to_string(),
+        ));
+    }
+    wynik
+}
+
+fn zabij(wynik: &mut Vec<Kasowanie>, forma: &str, pokaz: &str, powod: &str, karta: &str) {
+    wynik.push(Kasowanie {
+        forma: forma.to_string(),
+        rodzaj: "zabij".to_string(),
+        sciezki: None,
+        pokaz: pokaz.to_string(),
+        rekurencyjne: false,
+        wymuszone: false,
+        pusto: false,
+        uwaga: powod.to_string(),
+        karta: karta.to_string(),
+    });
+}
+
+pub fn zabijanie_pid<P: TryInto<i64>>(forma: &str, pid: Option<P>, pokaz: &str, wynik: &mut Vec<Kasowanie>) {
+    let pid: Option<i64> = pid.and_then(|p| TryInto::<i64>::try_into(p).ok());
+    zabijanie_pid_z(forma, pid, pokaz, wynik, None);
+}
+
+fn zabijanie_pid_z(
+    forma: &str,
+    pid: Option<i64>,
+    pokaz: &str,
+    wynik: &mut Vec<Kasowanie>,
+    chronione_lista: Option<&[(Proces, String)]>,
+) {
+    let pid = match pid {
+        None => {
+            if let Some(slad) = znajdz_slad(pokaz) {
+                let powod = format!("`{forma} {pokaz}` celuje w proces Hermesa albo pracownika karty (widać `{slad}`)");
+                zabij(wynik, forma, pokaz, &powod, "");
+            }
+            return;
+        }
+        Some(pid) => pid,
+    };
+    if pid == -1 {
+        let powod =
+            format!("`{forma} -1` wysyła sygnał do wszystkich Twoich procesów, także do Hermesa i pracowników kart");
+        zabij(wynik, forma, pokaz, &powod, "");
+        return;
+    }
+    let domyslne: Vec<(Proces, String)>;
+    let lista: &[(Proces, String)] = match chronione_lista {
+        Some(l) => l,
+        None => {
+            domyslne = chronione();
+            &domyslne
+        }
+    };
+    for (p, opis) in lista {
+        if (pid > 0 && p.pid == pid) || (pid < -1 && p.pgid == -pid) {
+            let co = if pid < 0 {
+                format!("grupę procesów {}, a w niej {}", -pid, opis)
+            } else {
+                opis.clone()
+            };
+            let powod = format!("`{forma} {pid}` zabija {co}");
+            zabij(wynik, forma, pokaz, &powod, &p.karta);
+            return;
+        }
+    }
+}
+
+fn bez_sygnalu(sygnal: &str) -> bool {
+    let s = sygnal.trim().to_uppercase();
+    let t = s.strip_prefix("SIG").unwrap_or(&s);
+    t == "0"
+}
+
+fn kill_cmd(argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
+    let mut sygnal = String::new();
+    let mut i = 0usize;
+    if i < argi.len() {
+        let t_opt = argi[i].plaski();
+        if let Some(t) = t_opt.as_deref()
+            && t.starts_with('-')
+            && t != "-"
+        {
+            i += 1;
+            match t {
+                "--" => {}
+                "-l" | "-L" | "--list" | "--table" => return,
+                "-s" | "-n" | "--signal" => {
+                    sygnal = if i < argi.len() {
+                        argi[i]
+                            .plaski()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or_else(|| "?".to_string())
+                    } else {
+                        String::new()
+                    };
+                    i += 1;
+                }
+                _ => {
+                    if let Some(rest) = t.strip_prefix("--signal=") {
+                        sygnal = rest.to_string();
+                    } else {
+                        sygnal = t[1..].to_string();
+                    }
+                }
+            }
+        }
+    }
+    if bez_sygnalu(&sygnal) {
+        return;
+    }
+    let forma = if sygnal.is_empty() {
+        "kill".to_string()
+    } else {
+        format!("kill -{sygnal}")
+    };
+    let mut chronione_cache: Option<Vec<(Proces, String)>> = None;
+    let start = i.min(argi.len());
+    for a in &argi[start..] {
+        let t = a.plaski();
+        let ts = t.as_deref();
+        if ts.is_some_and(|s| s.starts_with('%')) {
+            continue;
+        }
+        if ts.is_some_and(|s| regex_kill_pid().is_match(s).unwrap_or(false)) {
+            let pid = match ts.unwrap().parse::<i64>() {
+                Ok(v) => v,
+                Err(_) => continue,
+            };
+            if chronione_cache.is_none() {
+                chronione_cache = Some(chronione());
+            }
+            zabijanie_pid_z(&forma, Some(pid), &a.pokaz, wynik, chronione_cache.as_deref());
+        } else {
+            let pokaz = match ts {
+                None => a.pokaz.clone(),
+                Some(s) => s.to_string(),
+            };
+            zabijanie_pid_z(&forma, None, &pokaz, wynik, None);
+        }
+    }
+}
+
+fn liczby(wartosc: &str) -> Option<HashSet<i64>> {
+    let mut wynik: HashSet<i64> = HashSet::new();
+    for x in wartosc.split(',') {
+        let t = x.trim();
+        if t.is_empty() {
+            continue;
+        }
+        match t.parse::<i64>() {
+            Ok(v) => {
+                wynik.insert(v);
+            }
+            Err(_) => {
+                let bez_znaku = t.strip_prefix('-').or_else(|| t.strip_prefix('+')).unwrap_or(t);
+                if !bez_znaku.is_empty() && bez_znaku.chars().all(|c| c.is_ascii_digit()) {
+                    // Python int() przyjmuje dowolnie duże liczby; taka wartość nie trafia w żaden PID.
+                    wynik.insert(i64::MIN);
+                } else {
+                    return None;
+                }
+            }
+        }
+    }
+    if wynik.is_empty() { None } else { Some(wynik) }
+}
+
+fn pasuje(wzorzec: &str, tekst: &str, bez_wielkosci: bool, dokladnie: bool) -> bool {
+    let pattern = if dokladnie {
+        if bez_wielkosci {
+            format!("(?i)^(?:{wzorzec})$")
+        } else {
+            format!("^(?:{wzorzec})$")
+        }
+    } else if bez_wielkosci {
+        format!("(?i){wzorzec}")
+    } else {
+        wzorzec.to_string()
+    };
+    match FancyRegex::new(&pattern) {
+        Ok(r) => r.is_match(tekst).unwrap_or(true),
+        Err(_) => {
+            if bez_wielkosci {
+                tekst.to_lowercase().contains(&wzorzec.to_lowercase())
+            } else {
+                tekst.contains(wzorzec)
+            }
+        }
+    }
+}
+
+fn male(s: &str, bez_wielkosci: bool) -> String {
+    if bez_wielkosci { s.to_lowercase() } else { s.to_string() }
+}
+
+fn pkill_cmd(prog: &str, argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
+    let z_wartoscia = if prog == "pkill" {
+        PKILL_Z_WARTOSCIA_PKILL
+    } else {
+        PKILL_Z_WARTOSCIA_KILLALL
+    };
+    let mut pelny = false;
+    let mut dokladnie = false;
+    let mut bez_wielkosci = false;
+    let mut odwrotnie = false;
+    let mut wyrazenie = false;
+    let mut po = false;
+    let mut sygnal = String::new();
+    let mut rodzice: Option<HashSet<i64>> = None;
+    let mut grupy: Option<HashSet<i64>> = None;
+    let mut wzorce: Vec<Arg> = Vec::new();
+    let mut i = 0usize;
+    while i < argi.len() {
+        let a = &argi[i];
+        let t_opt = a.plaski();
+        i += 1;
+        let t = match t_opt.as_deref() {
+            Some(ts) => ts,
+            None => {
+                wzorce.push(a.clone());
+                continue;
+            }
+        };
+        if po || !t.starts_with('-') || t == "-" {
+            wzorce.push(a.clone());
+            continue;
+        }
+        if t == "--" {
+            po = true;
+            continue;
+        }
+        if t.starts_with("--") {
+            let (nazwa, rowna, wart0) = match t.split_once('=') {
+                Some((x, y)) => (x, true, y.to_string()),
+                None => (t, false, String::new()),
+            };
+            let mut wart = wart0;
+            if !rowna && PKILL_DLUGIE_Z_WARTOSCIA.contains(&nazwa) && i < argi.len() {
+                wart = argi[i].plaski().unwrap_or_default();
+                i += 1;
+            }
+            if nazwa == "--full" {
+                pelny = true;
+            }
+            if nazwa == "--exact" {
+                dokladnie = true;
+            }
+            if nazwa == "--ignore-case" {
+                bez_wielkosci = true;
+            }
+            if nazwa == "--inverse" {
+                odwrotnie = true;
+            }
+            if nazwa == "--regexp" {
+                wyrazenie = true;
+            }
+            if nazwa == "--parent" {
+                rodzice = liczby(&wart);
+            } else if nazwa == "--pgroup" {
+                grupy = liczby(&wart);
+            } else if nazwa == "--signal" {
+                sygnal = wart;
+            }
+            continue;
+        }
+        if regex_sygnal().is_match(&t[1..]).unwrap_or(false) {
+            sygnal = t[1..].to_string();
+            continue;
+        }
+        let chars: Vec<char> = t.chars().collect();
+        let mut j = 1usize;
+        while j < chars.len() {
+            let litera = chars[j];
+            if z_wartoscia.contains(litera) {
+                let mut wart: String = chars[j + 1..].iter().copied().collect();
+                if wart.is_empty() && i < argi.len() {
+                    wart = argi[i].plaski().unwrap_or_default();
+                    i += 1;
+                }
+                if prog == "pkill" && litera == 'P' {
+                    rodzice = liczby(&wart);
+                } else if prog == "pkill" && litera == 'g' {
+                    grupy = liczby(&wart);
+                } else if prog == "killall" && litera == 's' {
+                    sygnal = wart;
+                }
+                break;
+            }
+            if prog == "pkill" {
+                if litera == 'f' {
+                    pelny = true;
+                }
+                if litera == 'x' {
+                    dokladnie = true;
+                }
+                if litera == 'i' {
+                    bez_wielkosci = true;
+                }
+                if litera == 'v' {
+                    odwrotnie = true;
+                }
+            } else {
+                if litera == 'e' {
+                    dokladnie = true;
+                }
+                if litera == 'I' {
+                    bez_wielkosci = true;
+                }
+                if litera == 'r' {
+                    wyrazenie = true;
+                }
+            }
+            j += 1;
+        }
+    }
+    if bez_sygnalu(&sygnal) {
+        return;
+    }
+    let forma = format!(
+        "{prog}{}{}",
+        if sygnal.is_empty() {
+            String::new()
+        } else {
+            format!(" -{sygnal}")
+        },
+        if pelny { " -f" } else { "" }
+    );
+    for a in &wzorce {
+        let szukane = match a.plaski() {
+            None => a.pokaz.clone(),
+            Some(p) => p,
+        };
+        if let Some(slad) = znajdz_slad(&szukane) {
+            let powod = format!(
+                "`{forma} {}`: wzorzec trafia w procesy Hermesa albo pracowników kart (widać `{slad}`)",
+                a.pokaz
+            );
+            zabij(wynik, &forma, &a.pokaz, &powod, "");
+            return;
+        }
+    }
+    if wzorce.iter().any(|a| a.plaski().is_none()) || (wzorce.is_empty() && rodzice.is_none() && grupy.is_none()) {
+        return;
+    }
+    for (p, opis) in chronione() {
+        let trafia: bool = if prog == "pkill" {
+            if let Some(r) = &rodzice
+                && !r.contains(&p.ppid)
+            {
+                continue;
+            }
+            if let Some(g) = &grupy
+                && !g.contains(&p.pgid)
+            {
+                continue;
+            }
+            let mut t1 = if wzorce.is_empty() {
+                true
+            } else {
+                let wz0 = wzorce[0].plaski().unwrap_or_default();
+                let cel_tekst = if pelny { p.polecenie.as_str() } else { p.nazwa.as_str() };
+                pasuje(&wz0, cel_tekst, bez_wielkosci, dokladnie)
+            };
+            t1 = t1 != (odwrotnie && !wzorce.is_empty());
+            t1
+        } else if wyrazenie {
+            let mut t1 = false;
+            for a in &wzorce {
+                if let Some(pl) = a.plaski()
+                    && pasuje(&pl, &p.nazwa, bez_wielkosci, false)
+                {
+                    t1 = true;
+                    break;
+                }
+            }
+            t1
+        } else {
+            let mut nazwy: HashSet<String> = HashSet::new();
+            for n in [&p.nazwa, &p.program] {
+                if !n.is_empty() {
+                    nazwy.insert(male(n.as_str(), bez_wielkosci));
+                }
+            }
+            let mut t1 = false;
+            for a in &wzorce {
+                if let Some(pl) = a.plaski() {
+                    let m1 = male(&pl, bez_wielkosci);
+                    let m2 = male(&pl.chars().take(15).collect::<String>(), bez_wielkosci);
+                    if nazwy.contains(&m1) || nazwy.contains(&m2) {
+                        t1 = true;
+                        break;
+                    }
+                }
+            }
+            t1
+        };
+        if trafia {
+            let joined = argi.iter().map(|a| a.pokaz.clone()).collect::<Vec<_>>().join(" ");
+            let cel = poczatek(&joined, 80);
+            let powod = format!("`{prog} {cel}` zabija {opis}");
+            zabij(wynik, &forma, &cel, &powod, &p.karta);
+            return;
+        }
+    }
+}
+
+fn zabijanie(prog: &str, argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
+    if prog == "kill" {
+        kill_cmd(argi, wynik);
+    } else {
+        pkill_cmd(prog, argi, wynik);
+    }
+}
+
+pub fn zabijanie_z_potoku(polecenie: &str, kasowania: &mut Vec<Kasowanie>) {
+    let slad = znajdz_slad(polecenie);
+    if kasowania.is_empty() {
+        return;
+    }
+    for i in (0..kasowania.len()).rev() {
+        if kasowania[i].rodzaj != "zabij_xargs" {
+            continue;
+        }
+        if let Some(s) = &slad {
+            let forma = kasowania[i].forma.clone();
+            let pokaz = kasowania[i].pokaz.clone();
+            kasowania[i] = Kasowanie {
+                forma: forma.clone(),
+                rodzaj: "zabij".to_string(),
+                sciezki: None,
+                pokaz,
+                rekurencyjne: false,
+                wymuszone: false,
+                pusto: false,
+                uwaga: format!(
+                    "`{forma}` bierze PID-y z potoku, a w poleceniu widać `{s}` (proces Hermesa albo pracownik karty)"
+                ),
+                karta: String::new(),
+            };
+        } else {
+            kasowania.remove(i);
+        }
+    }
+}
+
+fn kontekst_opis(klucz: &str) -> Option<&'static str> {
+    match klucz {
+        "kanban" => Some("karta kanbana"),
+        "cron" => Some("rutyna (cron)"),
+        "q" => Some("jednorazowe zapytanie (-q)"),
+        "podagent" => Some("podagent (delegate_task)"),
+        "webhook" => Some("webhook"),
+        "brak" => Some("sesja bez człowieka"),
+        _ => None,
+    }
+}
+
+fn opis_kontekstu(m: &Miejsca) -> String {
+    let klucz = m.bez_czl.as_deref().unwrap_or("");
+    if let Some(opis) = kontekst_opis(klucz) {
+        opis.to_string()
+    } else if m.yolo {
+        "pełny (YOLO)".to_string()
+    } else {
+        format!("tryb {} z człowiekiem", m.tryb)
+    }
+}
+
+fn straznik_zabijania(narzedzie: &str, zabicia: &[&Kasowanie], m: &Miejsca) -> Value {
+    let mut unik: Vec<&str> = Vec::new();
+    for k in zabicia.iter().take(3) {
+        if !unik.contains(&k.uwaga.as_str()) {
+            unik.push(k.uwaga.as_str());
+        }
+    }
+    let powody = unik.join("; ");
+    let karta = zabicia
+        .iter()
+        .map(|k| k.karta.as_str())
+        .find(|s| !s.is_empty())
+        .unwrap_or("<karta>");
+    let kontekst = opis_kontekstu(m);
+    let powody_log = przyciete(&crate::kontekst::maskuj(&powody), 600);
+    crate::wywolaj(
+        "warning",
+        serde_json::json!([format!(
+            "jarvo-zgody: zablokowane zabicie pracownika karty ({narzedzie}, {kontekst}): {powody_log}"
+        )]),
+    );
+    let rada = if m.bez_czl.as_deref() == Some("kanban") {
+        "swoją kartę kończysz narzędziem kanbana: kanban_block(kind=\"needs_input\", reason=\"…\"), gdy czekasz na właściciela albo coś Cię blokuje, albo kanban_complete(summary=\"…\"), gdy praca jest skończona".to_string()
+    } else {
+        format!(
+            "kartę zatrzymaj narzędziem kanbana: kanban_block(task_id=\"{karta}\", kind=\"needs_input\", reason=\"…\") (pracownika zamknie sam dyspozytor), a skończoną kończy kanban_complete"
+        )
+    };
+    let komunikat = format!(
+        "zabicie pracownika karty albo Hermesa ({narzedzie}): {}. Dyspozytor kanbana uznaje zabitego pracownika za awarię (protocol violation) i uruchamia kartę od nowa (16.11 trzy razy z rzędu). Ta blokada działa w każdym trybie i nie da się jej zatwierdzić. Co zrobić: {rada}. Proces, który sam uruchomiłeś (nagrywanie, serwer), zatrzymasz przez process_manage(action=\"kill\") albo kill jego własnego PID.",
+        crate::kontekst::maskuj(&powody)
+    );
+    crate::blok(&komunikat)
+}
+
+fn powod_kasowania(ks: &Kasowanie, kr: &Krytyczne) -> Option<String> {
+    if ks.rodzaj == "urzadzenie" {
+        return Some(format!(
+            "`{}`: formatowanie albo zapis wprost na dysk niszczy cały system plików",
+            ks.pokaz
+        ));
+    }
+    if ks.rodzaj == "xargs" {
+        return Some(format!(
+            "{} bierze cele z wejścia (potoku), więc nie wiadomo, co skasuje",
+            ks.forma
+        ));
+    }
+    if ks.sciezki.is_none() {
+        if ks.rekurencyjne || ks.wymuszone || ks.rodzaj == "zawartosc" || ks.rodzaj == "filtr" || ks.rodzaj == "repo" {
+            let uwaga = if ks.uwaga.is_empty() {
+                "nie da się ustalić, co skasuje (zmienna, $(…), glob albo nieznany katalog), a kasowanie jest rekurencyjne albo wymuszone (-r/-f)"
+            } else {
+                ks.uwaga.as_str()
+            };
+            return Some(format!("`{}`: {uwaga}", ks.pokaz));
+        }
+        return None;
+    }
+    if let Some(sciezki) = &ks.sciezki {
+        for p in sciezki {
+            if let Some(powod) = powod_sciezki(ks, p, kr) {
+                return Some(powod);
+            }
+        }
+    }
+    None
+}
+
+fn nad(lista: &[(String, String)], k: &str) -> Option<String> {
+    for (r, opis) in lista {
+        if wewnatrz(r, k) {
+            return Some(opis.clone());
+        }
+    }
+    None
+}
+
+fn w(lista: &[(String, String)], k: &str) -> Option<String> {
+    for (r, opis) in lista {
+        if wewnatrz(k, r) {
+            return Some(opis.clone());
+        }
+    }
+    None
+}
+
+fn powod_sciezki(ks: &Kasowanie, p: &str, kr: &Krytyczne) -> Option<String> {
+    let k = klucz(p);
+    let roboczy = kr.robocze.iter().any(|r| wewnatrz(&k, r));
+    let jednorazowy = kr.jednorazowe.iter().any(|r| wewnatrz(&k, r));
+    let pokaz_p = pokaz(p, 110);
+    if ks.rodzaj == "repo" {
+        let repo = korzen_repo(p)?;
+        let repo_k = klucz(&repo);
+        if kr.jednorazowe.iter().any(|r| wewnatrz(&repo_k, r)) {
+            return None;
+        }
+        return Some(format!(
+            "{} w repozytorium {} niszczy niezatwierdzoną pracę albo historię",
+            ks.forma,
+            pokaz(&repo, 110)
+        ));
+    }
+    if ks.rodzaj == "oproznij" || ks.rodzaj == "plik" {
+        let p_path = Path::new(p);
+        let lexists = std::fs::symlink_metadata(p_path).is_ok();
+        let is_file = std::fs::metadata(p_path).map(|m| m.is_file()).unwrap_or(false);
+        if !lexists || (ks.rodzaj == "oproznij" && !is_file) {
+            return None;
+        }
+        let nazwa = skladnik(&basename_py(&k));
+        let mut opis: Option<String> = w(&kr.wnetrze, &k).or_else(|| {
+            if ks.rodzaj == "oproznij" && !roboczy && w(&kr.jarvo, &k).is_some() {
+                Some("dane Jarva".to_string())
+            } else {
+                None
+            }
+        });
+        if opis.is_none()
+            && ks.rodzaj == "plik"
+            && w(&kr.jarvo, &k).is_some()
+            && !kr.robocze_plikow.iter().any(|r| wewnatrz(&k, r))
+        {
+            opis = Some("dane Jarva".to_string());
+        }
+        if opis.is_none() && CHRONIONE_PLIKI.contains(&nazwa.as_str()) {
+            opis = Some(basename_py(p));
+        }
+        if ks.rodzaj == "oproznij" && opis.is_none() {
+            let skl = skladniki(&k, None);
+            let bez_ostatniego = &skl[..skl.len().saturating_sub(1)];
+            if bez_ostatniego.iter().any(|c| c.as_str() == ".git") {
+                opis = Some("wnętrze .git".to_string());
+            } else if ks.pusto && PLIKI_INSTRUKCJI.contains(&nazwa.as_str()) {
+                opis = Some(format!("plik instrukcji {}", basename_py(p)));
+            } else if let Some(kk) = &kr.konfig_k
+                && &k == kk
+            {
+                opis = Some("config.yaml Hermesa".to_string());
+            }
+        }
+        let opis = opis?;
+        let co = if ks.rodzaj == "plik" {
+            "usunie"
+        } else {
+            "opróżni albo nadpisze"
+        };
+        return Some(format!("`{}` {} chroniony plik {} ({})", ks.forma, co, pokaz_p, opis));
+    }
+    if let Some(opis) = nad(&kr.wnetrze, &k) {
+        return Some(format!(
+            "`{}` skasuje {}, a w nim {} (klucze, tokeny, konfiguracja)",
+            ks.forma, pokaz_p, opis
+        ));
+    }
+    if let Some(opis) = w(&kr.wnetrze, &k) {
+        return Some(format!(
+            "`{}` skasuje {} w {} (klucze, tokeny, konfiguracja)",
+            ks.forma, pokaz_p, opis
+        ));
+    }
+    if let Some(opis) = nad(&kr.jarvo, &k) {
+        return Some(format!(
+            "`{}` skasuje {}, a w nim {} (profile, sesje, kod Jarva)",
+            ks.forma, pokaz_p, opis
+        ));
+    }
+    if !roboczy && w(&kr.jarvo, &k).is_some() {
+        return Some(format!(
+            "`{}` skasuje {} w danych Jarva (profile, sesje, kod Jarva)",
+            ks.forma, pokaz_p
+        ));
+    }
+    if ks.rodzaj == "filtr" {
+        return None;
+    }
+    if let Some(opis) = nad(&kr.cale, &k) {
+        let cale = kr.cale.iter().any(|(r, _)| r.as_str() == k.as_str());
+        let miejsce = if cale {
+            "całe chronione miejsce"
+        } else {
+            "katalog nad chronionym miejscem"
+        };
+        return Some(format!("`{}` skasuje {} {} ({})", ks.forma, miejsce, pokaz_p, opis));
+    }
+    if jednorazowy || !Path::new(p).is_dir() {
+        return None;
+    }
+    if skladnik(&basename_py(&k)).as_str() == ".git" {
+        return Some(format!("`{}` skasuje historię repozytorium {}", ks.forma, pokaz_p));
+    }
+    if std::fs::symlink_metadata(Path::new(p).join(".git")).is_ok() {
+        return Some(format!(
+            "`{}` skasuje całe repozytorium git {} (projekt z historią)",
+            ks.forma, pokaz_p
+        ));
+    }
+    if let Some(z) = repo_w_srodku(p) {
+        return Some(format!(
+            "`{}` skasuje {}, a w środku jest repozytorium git {}",
+            ks.forma,
+            pokaz_p,
+            pokaz(&z, 110)
+        ));
+    }
+    None
+}
+
+fn rada_kasowania(kasowania: &[&Kasowanie], m: &Miejsca) -> String {
+    let mut rady: Vec<String> = Vec::new();
+    if kasowania.iter().any(|k| k.forma.starts_with("git ")) {
+        rady.push("przy git zamiast reset --hard i clean użyj `git stash` albo nowej gałęzi, a zamiast push --force zwykłego push albo nowej gałęzi".to_string());
+    }
+    if kasowania.iter().any(|k| k.rodzaj == "oproznij") {
+        rady.push(
+            "chroniony plik zmieniaj konkretnymi liniami (patch) albo dopisuj (`>>`), nie opróżniaj go".to_string(),
+        );
+    }
+    if kasowania.iter().any(|k| k.rodzaj == "plik") {
+        rady.push("chroniony plik (dane Jarva, ~/.ssh, pliki startowe powłoki) zostaw, a zbędny opisz właścicielowi jednym zdaniem ze ścieżką, to usunie go sam".to_string());
+    }
+    if kasowania.iter().any(|k| k.sciezki.is_none()) {
+        rady.push("podaj jawne ścieżki (bez zmiennych, $(…), xargs i globów spoza projektu)".to_string());
+    }
+    rady.push("skasuj konkretne pliki albo wyniki budowania w projekcie (node_modules, dist, .svelte-kit, __pycache__) po ścieżce".to_string());
+    if m.bez_czl.as_deref() == Some("kanban") {
+        rady.push("a jeśli naprawdę trzeba usunąć całość, zatrzymaj kartę: kanban_block(kind=\"needs_input\", reason=\"potrzebne kasowanie …: zrobi je właściciel\")".to_string());
+    } else if m.bez_czl.as_deref() == Some("podagent") {
+        rady.push("a jeśli naprawdę trzeba usunąć całość, opisz to w wyniku: właściciel zrobi to sam".to_string());
+    } else {
+        rady.push("a jeśli naprawdę trzeba usunąć całość, poproś właściciela, żeby zrobił to sam".to_string());
+    }
+    format!("{}.", rady.join("; "))
+}
+
+pub fn straznik_kasowania(narzedzie: &str, kasowania: &[Kasowanie], m: &Miejsca) -> Option<Value> {
+    let zabicia: Vec<&Kasowanie> = kasowania.iter().filter(|k| k.rodzaj == "zabij").collect();
+    if !zabicia.is_empty() {
+        return Some(straznik_zabijania(narzedzie, &zabicia, m));
+    }
+    let kasowania: Vec<&Kasowanie> = kasowania.iter().filter(|k| k.rodzaj != "zabij_xargs").collect();
+    if kasowania.is_empty() {
+        return None;
+    }
+    let kr = krytyczne(m);
+    let mut zle: Vec<(&Kasowanie, String)> = Vec::new();
+    for k in &kasowania {
+        if let Some(p) = powod_kasowania(k, &kr) {
+            zle.push((*k, p));
+        }
+    }
+    if zle.is_empty() {
+        return None;
+    }
+    let mut unik: Vec<&str> = Vec::new();
+    for (_, p) in zle.iter().take(3) {
+        if !unik.contains(&p.as_str()) {
+            unik.push(p.as_str());
+        }
+    }
+    let mut powody = unik.join("; ");
+    if zle.len() > 3 {
+        powody.push_str(&format!(" (i {} innych)", zle.len() - 3));
+    }
+    let kontekst = opis_kontekstu(m);
+    let powody_log = przyciete(&crate::kontekst::maskuj(&powody), 600);
+    crate::wywolaj(
+        "warning",
+        serde_json::json!([format!(
+            "jarvo-zgody: zablokowane kasowanie ({narzedzie}, {kontekst}): {powody_log}"
+        )]),
+    );
+    let refs: Vec<&Kasowanie> = zle.iter().map(|(k, _)| *k).collect();
+    let rada = rada_kasowania(&refs, m);
+    let komunikat = format!(
+        "masowe kasowanie albo zniszczenie danych ({narzedzie}): {}. Ta blokada działa w każdym trybie (z człowiekiem, na karcie, w rutynie i pod YOLO) i nie da się jej zatwierdzić. Co zrobić: {rada}",
+        crate::kontekst::maskuj(&powody)
+    );
+    Some(crate::blok(&komunikat))
+}
+
+pub fn kasowania_zapisu(narzedzie: &str, args: &Value, baza: Option<&str>, _dom: &str) -> Vec<Kasowanie> {
+    let mut wynik: Vec<Kasowanie> = Vec::new();
+    let p_val = args.get("path");
+    let p_str = p_val.and_then(|v| v.as_str());
+    let sciezka = match p_str {
+        Some(s) if !s.trim().is_empty() => realna(s, baza, false, None),
+        _ => None,
+    };
+    if narzedzie == "write_file" {
+        let tresc = args.get("content").and_then(|v| v.as_str());
+        if let (Some(sc), Some(t)) = (&sciezka, tresc)
+            && t.trim().is_empty()
+        {
+            wynik.push(Kasowanie {
+                forma: "write_file z pustą treścią".to_string(),
+                rodzaj: "oproznij".to_string(),
+                sciezki: Some(vec![sc.clone()]),
+                pokaz: p_str.unwrap_or("").to_string(),
+                rekurencyjne: false,
+                wymuszone: false,
+                pusto: true,
+                uwaga: String::new(),
+                karta: String::new(),
+            });
+        }
+        return wynik;
+    }
+    let stare = args.get("old_string").and_then(|v| v.as_str());
+    let nowe_val = args.get("new_string").filter(|v| !v.is_null());
+    let nowe_ok = match nowe_val {
+        None => true,
+        Some(v) => match v.as_str() {
+            Some(s) => s.trim().is_empty(),
+            None => false,
+        },
+    };
+    if let (Some(sc), Some(st)) = (&sciezka, stare)
+        && !st.trim().is_empty()
+        && nowe_ok
+    {
+        let rozmiar: i64 = std::fs::metadata(sc.as_str()).map(|m| m.len() as i64).unwrap_or(-1);
+        if rozmiar >= 0 && (st.len() as i64) * 2 >= rozmiar {
+            wynik.push(Kasowanie {
+                forma: "patch usuwający treść".to_string(),
+                rodzaj: "oproznij".to_string(),
+                sciezki: Some(vec![sc.clone()]),
+                pokaz: p_str.unwrap_or("").to_string(),
+                rekurencyjne: false,
+                wymuszone: false,
+                pusto: true,
+                uwaga: String::new(),
+                karta: String::new(),
+            });
+        }
+    }
+    if let Some(latka) = args.get("patch").and_then(|v| v.as_str()) {
+        let t = latka.replace("\r\n", "\n");
+        for caps in regex_delete_file().captures_iter(&t) {
+            let caps = match caps {
+                Ok(c) => c,
+                Err(_) => continue,
+            };
+            let nazwa = match caps.get(1) {
+                Some(m) => m.as_str().to_string(),
+                None => continue,
+            };
+            if let Some(r) = realna(&nazwa, baza, false, None) {
+                wynik.push(Kasowanie {
+                    forma: "patch *** Delete File".to_string(),
+                    rodzaj: "oproznij".to_string(),
+                    sciezki: Some(vec![r]),
+                    pokaz: nazwa,
+                    rekurencyjne: false,
+                    wymuszone: false,
+                    pusto: true,
+                    uwaga: String::new(),
+                    karta: String::new(),
+                });
+            }
+        }
+    }
+    wynik
+}

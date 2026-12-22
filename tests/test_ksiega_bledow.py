@@ -1,25 +1,53 @@
 """Księga błędów (docs/WIEDZA.md §4b): notatki `bledy/` z sygnaturami, zasiew z repo, lint, kompilacja szkicu `blad`
 i dopisek pod wynikiem narzędzia (wiedza/plugin/ksiega_bledow.py, hak `transform_tool_result`)."""
-import contextlib
 import importlib.util
 import json
-import os
 import re
 import shutil
 import sys
 import time
+import types
 from pathlib import Path
 
 import pytest
 
 REPO = Path(__file__).resolve().parents[1]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "wiedza"))
 import wiedza as w  # noqa: E402
 import kompilacja as k  # noqa: E402
 
+# stałe księgi; dopisek idzie przez publiczny hak wtyczki `przypomnienie_bledu`
 _spec = importlib.util.spec_from_file_location("jarvo_ksiega_bledow_test", REPO / "wiedza" / "plugin" / "ksiega_bledow.py")
 kb = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(kb)
+
+# stub interfejsu Hermesa (jak w test_wiedza_plugin.py): agent/memory_provider.py bez importu Hermesa
+if "agent.memory_provider" not in sys.modules:
+    agent_pkg = types.ModuleType("agent")
+    mp = types.ModuleType("agent.memory_provider")
+
+    class MemoryProvider:                      # noqa: D401 - stub
+        pass
+
+    class _Thread:
+        def __init__(self, target, name): self.target = target
+        def start(self): pass
+
+    mp.MemoryProvider = MemoryProvider
+    mp.is_trivial_prompt = lambda text: not text or len(text.strip()) < 4 or text.strip().startswith("/")
+    mp.spawn_context_thread = lambda target, *, name, daemon=True: _Thread(target, name)
+    agent_pkg.memory_provider = mp
+    sys.modules["agent"], sys.modules["agent.memory_provider"] = agent_pkg, mp
+
+if "jarvo_wiedza_plugin" in sys.modules:
+    pl = sys.modules["jarvo_wiedza_plugin"]
+else:
+    spec = importlib.util.spec_from_file_location("jarvo_wiedza_plugin", REPO / "wiedza" / "plugin" / "__init__.py")
+    pl = importlib.util.module_from_spec(spec)
+    sys.modules["jarvo_wiedza_plugin"] = pl
+    spec.loader.exec_module(pl)
 
 ZASIEW = REPO / "wiedza" / "bledy"
 TURNSTILE = "bledy/cloudflare nie przepuszcza komputera, krok na telefonie floty"
@@ -30,26 +58,30 @@ FLEET = {"orchestrator": "jarvo", "agents": [
      "room": "devlab", "label": "Pracownia", "telegram_topic": "web", "autonomy_max": "A1", "skills": [], "scripts": []}]}
 
 
-@contextlib.contextmanager
-def _bez_zamka(_plik, _czekaj=0):
-    yield True
-
-
 @pytest.fixture
 def sk(tmp_path, monkeypatch):
     """Skarbiec po zasiewie jak przy instalacji: flota, SCHEMA i księga błędów z repo."""
     monkeypatch.setenv("WIEDZA_DZIS", "2026-11-17")
-    monkeypatch.setattr(k, "ROWNOLEGLE", 1)
+    for zmienna in ("JARVO_KNOWLEDGE_DIR", "JARVO_STATE_DIR"):
+        monkeypatch.delenv(zmienna, raising=False)
+    dane = tmp_path / "data"
+    home = dane / "profiles" / "jarvo-web"
+    home.mkdir(parents=True)
+    monkeypatch.setenv("HERMES_HOME", str(home))
     fleet = tmp_path / "fleet.json"
     fleet.write_text(json.dumps(FLEET, ensure_ascii=False), encoding="utf-8")
-    root, stan = tmp_path / "knowledge", tmp_path / "state"
+    root, stan = dane / "jarvo" / "knowledge", dane / "jarvo" / "state"
     assert w.main(["--skarbiec", str(root), "--stan", str(stan), "zasiej", "--fleet", str(fleet), "--bledy", str(ZASIEW)]) == 0
     return w.Skarbiec(root, stan)
 
 
 def dopisek(sk, narzedzie, wynik, status="ok", sesja="s1"):
-    return kb.dopisek(w, narzedzie, wynik, status, f"{sk.root}:{sesja}", sk.root, sk.stan,
-                      zamek=_bez_zamka, zamien=os.replace)
+    sesja = f"{sk.root}::{sesja}"                          # unikalna sesja testu: bez wspólnych wpisów pamięci wtyczki
+    pelny = pl.przypomnienie_bledu(tool_name=narzedzie, result=wynik, status=status, session_id=sesja)
+    if pelny is None:
+        return ""
+    assert pelny.startswith(wynik)
+    return pelny[len(wynik):]
 
 
 # ------------------------------------------------------------------------------------------------ zasiew i lint
@@ -234,7 +266,7 @@ def test_nowa_notatka_w_ksiedze_widoczna_bez_restartu(sk):
          "zrodlo": "test", "sygnatury": ["ERR_SSL_PROTOCOL_ERROR"], "wystapienia": 1},
         "# Certyfikat strony nieważny\n\n**Strona bez ważnego certyfikatu.**\n\nObjaw: błąd SSL.\n\n"
         "Jak poprawnie: sprawdź adres http i zgłoś właścicielowi strony.\n"))
-    time.sleep(kb.KONTROLA_S)
+    time.sleep(kb.KONTROLA_S + 0.1)                          # realne okno kontroli plików księgi w pamięci procesu
     assert "Certyfikat strony nieważny" in dopisek(sk, "browser_exec", "net::ERR_SSL_PROTOCOL_ERROR")
 
 
@@ -270,7 +302,7 @@ def test_kompilacja_kladzie_blad_w_ksiedze_i_liczy_wystapienia(sk):
     r = k.Kompilacja(sk, _model([{"wyniki": [{
         "decyzja": "nowa", "sciezka": "pojecia/npm eintegrity", "typ": "lekcja", "tytul": "Npm EINTEGRITY",
         "streszczenie": "Uszkodzony cache npm daje EINTEGRITY", "tresc": TRESC_BLEDU, "sygnatury": ["sha512 mismatch"],
-        "linki": [TURNSTILE], "powod": "nowy błąd"}]}])).uruchom()
+        "linki": [TURNSTILE], "powod": "nowy błąd"}]}]), rownolegle=1).uruchom()
     assert r["nowe"] == 1 and sk.istnieje("bledy/npm eintegrity") and not sk.istnieje("pojecia/npm eintegrity")
     fm = sk.wczytaj("bledy/npm eintegrity").fm
     assert fm["typ"] == "blad" and fm["sygnatury"] == ["EINTEGRITY", "sha512 mismatch"] and fm["wystapienia"] == "1"
@@ -281,7 +313,7 @@ def test_kompilacja_kladzie_blad_w_ksiedze_i_liczy_wystapienia(sk):
     r = k.Kompilacja(sk, _model([{"wyniki": [{
         "decyzja": "aktualizacja", "sciezka": "bledy/npm eintegrity", "typ": "blad", "tytul": "Npm EINTEGRITY",
         "streszczenie": "Uszkodzony cache npm daje EINTEGRITY", "tresc": TRESC_BLEDU + " Drugi przypadek 17.11.",
-        "powod": "ten sam błąd"}]}])).uruchom()
+        "powod": "ten sam błąd"}]}]), rownolegle=1).uruchom()
     assert r["aktualizacje"] == 1
     fm = sk.wczytaj("bledy/npm eintegrity").fm
     assert fm["wystapienia"] == "2" and fm["sygnatury"] == ["EINTEGRITY", "sha512 mismatch", "npm ERR! code EINTEGRITY"]

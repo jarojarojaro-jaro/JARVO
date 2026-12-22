@@ -92,7 +92,9 @@ OperationalError
 POINTER
 PdfDocument
 PdfImage
+Pipe
 PipeConnection
+Process
 Profile
 ProxyHandler
 QueryValueEx
@@ -168,6 +170,7 @@ _read_all
 _registry_lookup
 _replace
 abort
+access
 accumulate
 aclose
 acquire
@@ -182,6 +185,7 @@ add_marker
 add_middleware
 add_mutually_exclusive_group
 add_parser
+add_provider
 add_script_tag
 add_shape
 add_style_tag
@@ -199,6 +203,7 @@ answer_challenge
 api_route
 append_message
 append_messages_batch
+apply_defaults
 arange
 archive_and_compact
 aread
@@ -220,6 +225,7 @@ atan2
 b64decode
 b64encode
 backup
+basename
 betavariate
 bincount
 bind
@@ -232,6 +238,7 @@ build_request
 bus_get_sync
 byref
 byteswap
+c_char_p
 c_int
 c_size_t
 c_uint
@@ -250,6 +257,7 @@ cbrt
 ceil
 chdir
 check_all_command_guards
+check_output
 chord_at
 clear
 clear_messages
@@ -265,8 +273,11 @@ compile
 complete_password_login
 concatenate
 conj
+copy2
 copy_context
+copyfile
 copyfileobj
+copytree
 correlate
 cpu_count
 cpu_percent
@@ -295,8 +306,10 @@ delenv
 delitem
 deliver_challenge
 detach
+dict
 difference
 difference_update
+dirname
 discard
 disk_usage
 dismiss
@@ -329,6 +342,7 @@ executescript
 execve
 execvpe
 exif_transpose
+exit
 expandvars
 expect_download
 expect_page
@@ -341,6 +355,7 @@ extract_tb
 extractall
 extractfile
 fail
+fchmod
 fdopen
 fetch_url
 fetchall
@@ -357,6 +372,7 @@ find_spec
 findall
 finditer
 flatnonzero
+flock
 floor
 fnmatchcase
 force_update
@@ -396,6 +412,7 @@ get_close_matches
 get_component_iface
 get_config_var
 get_content_charset
+get_context
 get_current_value
 get_data_path
 get_default
@@ -454,8 +471,10 @@ getpgid
 getpid
 getppid
 getpwuid
+getrandbits
 getresponse
 getroot
+getrusage
 getsampwidth
 getsignal
 getsize
@@ -467,11 +486,13 @@ getvalue
 gmtime
 grid_report
 group_by
+groups
 hanning
 header_items
 heappop
 heappush
 hexdigest
+hookimpl
 hosts
 hypot
 ifft2
@@ -484,6 +505,7 @@ importorskip
 include_router
 infolist
 init_forms
+initialize_all
 input_value
 integers
 interp
@@ -578,6 +600,7 @@ model_validate_json
 module_from_spec
 monotonic_ns
 most_common
+move
 move_to_end
 multi_items
 namelist
@@ -602,6 +625,7 @@ parse_args
 parse_known_args
 parse_qs
 partition
+paste
 pdf_page
 percentile
 perf_counter
@@ -613,6 +637,7 @@ pointer
 popitem
 popleft
 posix_spawn
+prefetch_all
 press
 press_sequentially
 print_help
@@ -638,6 +663,7 @@ randint
 randrange
 ravel
 raw_decode
+read_bytes
 read_from_string
 read_raw_bytes
 reader
@@ -645,6 +671,7 @@ readexactly
 readframes
 readline
 readlines
+readlink
 readouterr
 readuntil
 receive_text
@@ -674,6 +701,7 @@ rgb_to_hsv
 rglob
 rindex
 rint
+rmdir
 rollback
 round
 rounded_rectangle
@@ -735,6 +763,7 @@ settimeout
 sha1
 shield
 shuffle
+shutdown_all
 shutdown_asyncgens
 shutdown_default_executor
 sign
@@ -789,6 +818,8 @@ translate
 transpose
 trim
 truetype
+truncate
+umask
 undo
 unescape
 unified_diff

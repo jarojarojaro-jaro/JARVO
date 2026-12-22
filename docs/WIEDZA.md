@@ -667,7 +667,7 @@ jako osobna zakładka; nie zastępuje skarbca (nie ma notatek, linków, orzecze�
 ## 9. Etapy (każdy z testem w kontenerze, status w tym dokumencie)
 
 1. ✅ **Plan** (ten dokument), decyzje z §10 zaakceptowane 2026-09-30.
-2. ✅ **Skarbiec i skrypt** `wiedza/wiedza.py` (bez zależności poza biblioteką standardową;
+2. ✅ **Skarbiec i skrypt** `wiedza/wiedza.py` (z [modułem natywnym](../rust/README.md) instalowanym razem z Jarvem;
    `python3 wiedza/wiedza.py`): `zasiej` (katalogi, `SCHEMA.md`, huby folderów i agentów z `build/wiedza/fleet.json`,
    orzeczenia, `fleet/lekcje.md`, docs repo i `--repo` (pliki profili z buildu) do `zrodla/jarvo-repo/`, git init i punkt zapisu), `indeksuj` (FTS5 w `state/wiedza.db`,
    `INDEX.md`, listy w hubach), `szukaj`, `czytaj`, `zapisz`, `orzeczenie`, `lint`, `graf`, `cofnij`, `status`, `ocena`; `wiedza/SCHEMA.md`;
@@ -797,7 +797,8 @@ Wpisy do [SOURCES.md](SOURCES.md) i [TOOLBOX.md](TOOLBOX.md) dojdą z etapem, w 
 
 | Ścieżka | Rola |
 |---|---|
-| `wiedza/wiedza.py` | narzędzie skarbca (zasiew, indeks, szukanie, szkice, orzeczenia, lint, graf, punkty zapisu, pomiar przypomnień `ocena`); importowane przez wtyczkę |
+| `wiedza/wiedza.py` | wejście narzędzia skarbca i biblioteka dla Hermesa, korzystają ze wspólnego modułu `jarvo_rdzen` |
+| `rust/jarvo-wiedza`, `rust/jarvo-skarbiec` | zasiew, indeks, szukanie, szkice, kompilacja, orzeczenia, lint, graf, punkty zapisu, pomiar przypomnień `ocena` |
 | `wiedza/SCHEMA.md` | zasady skarbca kopiowane do `knowledge/SCHEMA.md` |
 | `wiedza/mapa.py` | mapa Jarva (§2b): rdzeń do promptu (build, validate) i notatka `jarvo/jak działa jarvo` (zasiew) |
 | `jarvo/mozg_sesji.py`, `tests/test_mozg_sesji.py` | mózg sesji omp (§4c): przypomnienie przed turą w skrzynce, linki od właściciela w rejestrze, tożsamość z rdzeniem mapy, graf Mózgu, `ocena`; `jarvo sesja <klucz> wiedza …` |
