@@ -3,15 +3,19 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
+use std::sync::LazyLock;
 
+use fancy_regex::{Regex as FancyRegex, RegexBuilder as FancyRegexBuilder};
 use regex::Regex;
 use serde_json::{Map, Value};
 use unicode_normalization::UnicodeNormalization;
 
 use jarvo_rdzen::blad::Blad;
-use jarvo_rdzen::fundament::json::{dumps, prawdziwa, tekst_pythona};
+use jarvo_rdzen::fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona};
 use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
 use jarvo_rdzen::przenosne::{self, Kodowanie};
+use jarvo_rdzen::system;
+use jarvo_rdzen::zmiany_hosta::casefold;
 
 use crate::indeks::Indeks;
 use crate::skarbiec::{
@@ -20,94 +24,136 @@ use crate::skarbiec::{
     dzis, hub_folder, mtime_f64, nieprzenosna, wartosc_str_or_empty, zawiera_sekret, zly_naglowek,
 };
 
-static JAK_START_RE: &str = r"(?im)^\W*jak poprawnie\W*?:\**[ \t]*";
+/// Wzorzec sygnatury księgi błędów (`fancy-regex`, jak `re` w Pythonie: lookahead i backreference).
+pub type Wzorzec = FancyRegex;
 
-fn sygnatury(fm: &Map<String, Value>) -> Vec<String> {
-    let mut lista: Vec<String> = Vec::new();
-    match fm.get("sygnatury") {
-        Some(Value::Array(a)) => {
-            for v in a {
-                let s = tekst_pythona(v).trim().to_owned();
-                if !s.is_empty() {
-                    lista.push(s);
-                }
-            }
+/// Typograficzne apostrofy i cudzysłowy tłumaczone na proste (`_ZNAKI_KOMUNIKATU`).
+pub const ZNAKI_KOMUNIKATU: [(char, char); 8] = [
+    ('’', '\''),
+    ('‘', '\''),
+    ('ʼ', '\''),
+    ('“', '"'),
+    ('”', '"'),
+    ('„', '"'),
+    ('«', '"'),
+    ('»', '"'),
+];
+
+/// Najwyżej tyle sygnatur bierze `sygnatury`.
+pub const MAX_SYGNATUR: usize = 12;
+/// Długość jednej sygnatury po przycięciu.
+pub const MAX_ZNAKOW_SYGNATURY: usize = 200;
+
+static JAK_START_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?im)^\W*jak poprawnie\W*?:\**[ \t]*").expect("JAK_START_RE"));
+static JAK_BLANK_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)\n[\s\x1c-\x1f]*\n").expect("JAK_BLANK_RE"));
+static JAK_ETYKIETA_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\n\W*(?:objaw|przyczyna)\W*?:").expect("JAK_ETYKIETA_RE"));
+static JAK_NAGLOWEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n#").expect("JAK_NAGLOWEK_RE"));
+
+/// `_lista_fm(v)` z `wiedza.py`: lista napisów (lista albo jeden tekst), każdy po `str(x).strip()`, bez pustych.
+pub fn lista_fm(v: Option<&Value>) -> Vec<String> {
+    let lista: Vec<&Value> = match v {
+        Some(Value::Array(a)) => a.iter().collect(),
+        Some(v @ Value::String(_)) => vec![v],
+        _ => Vec::new(),
+    };
+    let mut out = Vec::new();
+    for x in lista {
+        let s = tekst_pythona(x);
+        let t = system::py_strip(&s);
+        if !t.is_empty() {
+            out.push(t.to_owned());
         }
-        Some(Value::String(s)) => {
-            let s = s.trim().to_owned();
-            if !s.is_empty() {
-                lista.push(s);
-            }
-        }
-        _ => {}
     }
-    lista
+    out
+}
+
+/// `sygnatury(fm)` z `wiedza.py`: pole `sygnatury:` notatki albo szkicu, najwyżej `MAX_SYGNATUR` po
+/// `MAX_ZNAKOW_SYGNATURY`.
+pub fn sygnatury(fm: &Map<String, Value>) -> Vec<String> {
+    lista_fm(fm.get("sygnatury"))
         .into_iter()
-        .map(|s| s.chars().take(200).collect())
-        .take(12)
+        .take(MAX_SYGNATUR)
+        .map(|s| s.chars().take(MAX_ZNAKOW_SYGNATURY).collect())
         .collect()
 }
 
-fn norm_komunikatu(s: &str) -> String {
+/// `norm_komunikatu(s)` z `wiedza.py`: typograficzne apostrofy i cudzysłowy jak proste, białe znaki pojedynczo, małe
+/// litery (`casefold`); ogonki zostają.
+pub fn norm_komunikatu(s: &str) -> String {
     let przetlumaczony: String = s
         .chars()
-        .map(|c| match c {
-            '’' | '‘' | 'ʼ' => '\'',
-            '“' | '”' | '„' | '«' | '»' => '"',
-            inne => inne,
-        })
+        .map(|c| ZNAKI_KOMUNIKATU.iter().find(|(z, _)| *z == c).map_or(c, |(_, n)| *n))
         .collect();
-    przetlumaczony
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
+    casefold(&system::py_split(&przetlumaczony).collect::<Vec<_>>().join(" "))
 }
 
-fn wzorzec_sygnatury(s: &str) -> Option<Regex> {
-    let s = s.trim();
-    if s.chars().count() > 2 && s.starts_with('/') && s.ends_with('/') {
-        let wnetrze = &s[1..s.len() - 1];
-        return Regex::new(&format!("(?i){wnetrze}")).ok();
+/// `re.escape(s)` z Pythona: backslash przed znakami specjalnymi i białymi ASCII.
+fn escape_regex_pythona(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        if matches!(
+            c,
+            '\\' | '.' | '+' | '*' | '?' | '(' | ')' | '|' | '[' | ']' | '{' | '}' | '^' | '$' | '#'
+                | '&' | '-' | '~' | ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'
+        ) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Kompiluje wzorzec sygnatury z napisu (po `as_str()` z `wzorzec_sygnatury`) z `re.I`, jak w Pythonie.
+pub fn wzorzec_z_napisu(wzor: &str) -> Result<Wzorzec, fancy_regex::Error> {
+    FancyRegexBuilder::new(wzor).case_insensitive(true).build()
+}
+
+/// `wzorzec_sygnatury(s)` z `wiedza.py`: `/…/` = wyrażenie regularne (`re.I`), inne = dosłowny fragment komunikatu
+/// (po `norm_komunikatu`); `None` = pusta albo błędne wyrażenie.
+pub fn wzorzec_sygnatury(s: &str) -> Option<Wzorzec> {
+    let s = system::py_strip(s);
+    let znaki: Vec<char> = s.chars().collect();
+    if znaki.len() > 2 && znaki.first() == Some(&'/') && znaki.last() == Some(&'/') {
+        let wnetrze: String = znaki[1..znaki.len() - 1].iter().collect();
+        return wzorzec_z_napisu(&wnetrze).ok();
     }
     let norm = norm_komunikatu(s);
     if norm.is_empty() {
         None
     } else {
-        Regex::new(&regex::escape(&norm)).ok()
+        FancyRegex::new(&escape_regex_pythona(&norm)).ok()
     }
 }
 
-fn wystapienia(fm: &Map<String, Value>) -> i64 {
-    let tekst = match fm.get("wystapienia") {
-        None | Some(Value::Null) => "0".to_owned(),
-        Some(v) if !prawdziwa(v) => "0".to_owned(),
-        Some(Value::Number(n)) if n.is_i64() || n.is_u64() => tekst_pythona(&Value::Number(n.clone())),
-        Some(Value::String(s)) => s.clone(),
-        Some(v) => tekst_pythona(v),
+/// `wystapienia(fm)` z `wiedza.py`: liczba wystąpień (pusto/nie-liczba = 0, nigdy ujemna).
+pub fn wystapienia(fm: &Map<String, Value>) -> i64 {
+    let s = match fm.get("wystapienia") {
+        Some(v) if prawdziwa(v) => tekst_pythona(v),
+        _ => "0".to_owned(),
     };
-    tekst.trim().parse::<i64>().unwrap_or(0).max(0)
+    parsuj::<i64>(&s).unwrap_or(0).max(0)
 }
 
-fn jak_poprawnie(tresc: &str) -> String {
-    let start = regex::Regex::new(JAK_START_RE).expect("JAK_START_RE");
-    let Some(m) = start.find(tresc) else {
+/// `jak_poprawnie(tresc)` z `wiedza.py`: akapit „Jak poprawnie: …” w jednej linii, bez pogrubień i z etykietami
+/// zamiast linków; pusto, gdy go nie ma.
+pub fn jak_poprawnie(tresc: &str) -> String {
+    let Some(m) = JAK_START_RE.find(tresc) else {
         return String::new();
     };
     let reszta = &tresc[m.end()..];
-    let blank = regex::Regex::new(r"(?s)\n\s*\n").expect("blank");
-    let etykieta = regex::Regex::new(r"(?i)\n\W*(?:objaw|przyczyna)\W*?:").expect("etykieta");
-    let naglowek = regex::Regex::new(r"\n#").expect("naglowek");
     let koniec = [
-        blank.find(reszta).map(|m| m.start()),
-        etykieta.find(reszta).map(|m| m.start()),
-        naglowek.find(reszta).map(|m| m.start()),
+        JAK_BLANK_RE.find(reszta).map(|x| x.start()),
+        JAK_ETYKIETA_RE.find(reszta).map(|x| x.start()),
+        JAK_NAGLOWEK_RE.find(reszta).map(|x| x.start()),
     ]
     .into_iter()
     .flatten()
     .min()
     .unwrap_or(reszta.len());
-    let surowy = reszta[..koniec].trim();
+    let surowy = system::py_strip(&reszta[..koniec]);
     if surowy.is_empty() {
         return String::new();
     }
@@ -115,16 +161,14 @@ fn jak_poprawnie(tresc: &str) -> String {
         let cel = caps.get(1).map_or("", |m| m.as_str());
         let etykieta = caps.get(3).map_or("", |m| m.as_str());
         let wybrana = if etykieta.is_empty() { cel } else { etykieta };
-        wybrana.trim().to_owned()
+        system::py_strip(wybrana).to_owned()
     });
-    podmieniony
-        .replace("**", "")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    let bez = podmieniony.replace("**", "");
+    system::py_split(&bez).collect::<Vec<_>>().join(" ")
 }
 
-fn lint_bledu(n: &crate::skarbiec::Notatka) -> (Vec<String>, Vec<String>) {
+/// `lint_bledu(n)` z `wiedza.py`: (błędy, ostrzeżenia) notatki księgi błędów.
+pub fn lint_bledu(n: &crate::skarbiec::Notatka) -> (Vec<String>, Vec<String>) {
     let mut bledy = Vec::new();
     let mut ostrz = Vec::new();
     let syg = sygnatury(&n.fm);
@@ -139,7 +183,7 @@ fn lint_bledu(n: &crate::skarbiec::Notatka) -> (Vec<String>, Vec<String>) {
     if let Some(v) = n.fm.get("wystapienia")
         && !matches!(v, Value::Null)
         && !(matches!(v, Value::String(s) if s.is_empty()))
-        && !tekst_pythona(v).chars().all(|c| c.is_ascii_digit())
+        && !tekst_pythona(v).chars().all(|c| c.is_numeric())
     {
         bledy.push(format!("`wystapienia: {}` nie jest liczbą", tekst_pythona(v)));
     }
@@ -629,4 +673,27 @@ pub fn lint(sk: &Skarbiec, ix: &mut Indeks) -> Result<Value, Blad> {
         let _ = przenosne::zapisz_tekst(&cel, &tresc, None);
     }
     Ok(Value::Object(raport))
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    const SYGNATURA_DECYZJI: &str =
+        r#"/(decyzj\w* właściciela|właściciel zdecydował|zgod\w* właściciela)(?![^"]{0,60}")/"#;
+
+    #[test]
+    fn sygnatura_z_repo_przyjmuje_pozytywna_i_wyklucza_cytat() {
+        let wzor = wzorzec_sygnatury(SYGNATURA_DECYZJI).expect("sygnatura z repo ma być poprawna");
+        let pozytywny = norm_komunikatu("Decyzja właściciela z 23:15");
+        assert!(wzor.is_match(&pozytywny).unwrap());
+        let wykluczony = norm_komunikatu("Decyzja właściciela: „tak” 23:15");
+        assert!(!wzor.is_match(&wykluczony).unwrap());
+    }
+
+    #[test]
+    fn sygnatura_z_bledna_skladnia_to_none() {
+        assert!(wzorzec_sygnatury("/(niedomkniety/").is_none());
+        assert!(wzorzec_sygnatury("/(?!/").is_none());
+    }
 }

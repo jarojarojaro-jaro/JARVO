@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use regex::{Regex, RegexBuilder};
+use regex::Regex;
 use serde_json::{Map, Value};
 
 use jarvo_rdzen::blad::{Blad, Rodzaj};
@@ -20,23 +20,23 @@ use jarvo_rdzen::fundament::skrot::sha256_hex;
 use jarvo_rdzen::fundament::tekst::{linie, zloz};
 use jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_rdzen::przenosne::{self, Kodowanie};
-use jarvo_rdzen::zmiany_hosta::casefold;
 
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::pamiec::hub_frontmatter;
+pub use jarvo_skarbiec::lint::{
+    MAX_SYGNATUR, MAX_ZNAKOW_SYGNATURY, jak_poprawnie, norm_komunikatu, sygnatury, wzorzec_sygnatury,
+};
 pub use jarvo_skarbiec::skarbiec::{
     BEZ_KLUCZY, MAX_PYTAN_KLUCZY, MAX_SLOW_KLUCZY, MAX_ZNAKOW_PYTANIA, MAX_ZNAKOW_SLOWA, PLIK_KLUCZY, TYPY,
 };
 use jarvo_skarbiec::skarbiec::{
-    Blokada, LINK_RE, Skarbiec, bez_ogonkow, czytaj_tekst_zastepczo, dzis, nazwa_pliku, podziel, sklej, zawiera_sekret,
+    Blokada, Skarbiec, bez_ogonkow, czytaj_tekst_zastepczo, dzis, nazwa_pliku, podziel, sklej, zawiera_sekret,
 };
 
 pub const KLUCZE_TRESC: usize = 1800;
 pub const KLUCZE_WATKI: usize = 3;
 pub const KLUCZE_PACZKA: usize = 20;
 pub const KLUCZE_CZEKAJ_S: f64 = 60.0;
-pub const MAX_SYGNATUR: usize = 12;
-pub const MAX_ZNAKOW_SYGNATURY: usize = 200;
 pub const MAX_ORZECZEN: usize = 60;
 pub const MAX_ORZECZEN_MARKI: usize = 30;
 pub const ZAMEK_ORZECZEN: &str = "wiedza-orzeczenia.zamek";
@@ -51,12 +51,6 @@ static CEL_UCHYLENIA_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r#"(\d{4}-\d{2}-\d{2})[^„"]{0,40}[„"]([^”"]{6,})[”"]"#).ok());
 static ZAPIS_ORZECZENIA_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"; zapis=(\d+)\)$").ok());
 static POWTORZENIA_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]*\(×(\d+)\)$").ok());
-static JAK_START_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?im)^\W*jak poprawnie\W*?:\**[ \t]*").ok());
-static JAK_BLANK_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?s)\n[\s\x1c-\x1f]*\n").ok());
-static JAK_ETYKIETA_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?i)\n\W*(?:objaw|przyczyna)\W*?:").ok());
-static JAK_NAGLOWEK_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\n#").ok());
 
 /// Białe znaki Pythona (`str.isspace`): White_Space plus separatory `\x1c`–`\x1f`.
 fn biale_pythona(c: char) -> bool {
@@ -644,105 +638,6 @@ fn lista_wartosci_pythona(v: Option<&Value>) -> Result<Vec<Value>, Blad> {
             format!("'{}' object is not iterable", typ_pythona(inne)),
         )),
     }
-}
-
-fn dodaj_sygnature(out: &mut Vec<String>, x: &Value) {
-    let s = tekst_pythona(x);
-    let t = strip_pythona(&s);
-    if !t.is_empty() {
-        out.push(t.chars().take(MAX_ZNAKOW_SYGNATURY).collect());
-    }
-}
-
-/// `sygnatury(fm)` z `wiedza.py`.
-pub fn sygnatury(fm: &Map<String, Value>) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let Some(v) = fm.get("sygnatury") else {
-        return out;
-    };
-    match v {
-        Value::Array(a) => {
-            for x in a {
-                if out.len() >= MAX_SYGNATUR {
-                    break;
-                }
-                dodaj_sygnature(&mut out, x);
-            }
-        }
-        Value::String(_) => dodaj_sygnature(&mut out, v),
-        _ => {}
-    }
-    out
-}
-
-/// `norm_komunikatu(s)` z `wiedza.py`.
-pub fn norm_komunikatu(s: &str) -> String {
-    let przetlumaczony: String = s
-        .chars()
-        .map(|c| match c {
-            '’' | '‘' | 'ʼ' => '\'',
-            '“' | '”' | '„' | '«' | '»' => '"',
-            inne => inne,
-        })
-        .collect();
-    casefold(&scal_biale_pythona(&przetlumaczony))
-}
-
-/// `wzorzec_sygnatury(s)` z `wiedza.py`.
-pub fn wzorzec_sygnatury(s: &str) -> Option<Regex> {
-    let s = strip_pythona(s);
-    let znaki: Vec<char> = s.chars().collect();
-    if znaki.len() > 2 && znaki.first() == Some(&'/') && znaki.last() == Some(&'/') {
-        let wnetrze: String = znaki[1..znaki.len() - 1].iter().collect();
-        return RegexBuilder::new(&wnetrze).case_insensitive(true).build().ok();
-    }
-    let norm = norm_komunikatu(s);
-    if norm.is_empty() {
-        None
-    } else {
-        Regex::new(&regex::escape(&norm)).ok()
-    }
-}
-
-/// `jak_poprawnie(tresc)` z `wiedza.py`.
-pub fn jak_poprawnie(tresc: &str) -> String {
-    let Some(start_re) = JAK_START_RE.as_ref() else {
-        return String::new();
-    };
-    let Some(m) = start_re.find(tresc) else {
-        return String::new();
-    };
-    let reszta = &tresc[m.end()..];
-    let Some(blank_re) = JAK_BLANK_RE.as_ref() else {
-        return String::new();
-    };
-    let Some(etykieta_re) = JAK_ETYKIETA_RE.as_ref() else {
-        return String::new();
-    };
-    let Some(naglowek_re) = JAK_NAGLOWEK_RE.as_ref() else {
-        return String::new();
-    };
-    let koniec = [
-        blank_re.find(reszta).map(|x| x.start()),
-        etykieta_re.find(reszta).map(|x| x.start()),
-        naglowek_re.find(reszta).map(|x| x.start()),
-    ]
-    .into_iter()
-    .flatten()
-    .min()
-    .unwrap_or(reszta.len());
-    let surowy = strip_pythona(&reszta[..koniec]);
-    if surowy.is_empty() {
-        return String::new();
-    }
-    let podmieniony = LINK_RE.replace_all(surowy, |caps: &regex::Captures<'_>| {
-        let cel = caps.get(1).map_or("", |m| m.as_str());
-        let etykieta = caps.get(3).map_or("", |m| m.as_str());
-        let wybrana = if etykieta.is_empty() { cel } else { etykieta };
-        strip_pythona(wybrana).to_owned()
-    });
-    let bez = podmieniony.replace("**", "");
-    scal_biale_pythona(&bez)
 }
 
 /// `slug_ascii(tytul, n=40)` z `wiedza.py`.

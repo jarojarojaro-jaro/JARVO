@@ -3,9 +3,9 @@
 //! Notatki `bledy/` z sygnaturami trzymane w pamięci procesu; pliki czytane od nowa po zmianie katalogu
 //! (sprawdzenie najwyżej co KONTROLA_S). Dopisek pod wynikiem: lekcja z krokiem „jak poprawnie”, a pod błędem bez
 //! notatki jedna linia o zapisie błędu. Licznik przypomnień w `state/bledy-licznik.json` pod blokadą międzyprocesową
-//! i zapisem atomowym. Logika jest w Rust bez wywołań Pythona: wpisy i licznik z `metody_sk`, normalizacja z
-//! `zapisy`, a pliki i zamki z `jarvo-skarbiec`. Wejście modułu: [`wywolaj`] (operacje `wpisy`, `tekst_wyniku`,
-//! `kandydaci`, `dopasuj`, `policz`, `dopisek`, `stale`).
+//! i zapisem atomowym. Logika jest w Rust bez wywołań Pythona: wpisy i licznik z `metody_sk`, normalizacja
+//! i wzorce sygnatur z `jarvo_skarbiec::lint`, a pliki i zamki z `jarvo-skarbiec`. Wejście modułu: [`wywolaj`]
+//! (operacje `wpisy`, `tekst_wyniku`, `kandydaci`, `dopasuj`, `policz`, `dopisek`, `stale`).
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
@@ -13,13 +13,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Instant, UNIX_EPOCH};
 
-use regex::RegexBuilder;
 use serde_json::{Map, Value};
 
 use jarvo_rdzen::blad::{Blad, Rodzaj};
 use jarvo_rdzen::fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, typ_pythona};
 use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
 use jarvo_rdzen::system;
+use jarvo_skarbiec::lint::{Wzorzec, norm_komunikatu, wzorzec_z_napisu};
 use jarvo_skarbiec::pamiec::{ZamekPliku, zamek_pliku};
 use jarvo_skarbiec::skarbiec::{KSIEGA, zamien_plik};
 
@@ -365,7 +365,7 @@ pub fn narzedzie_pasuje(wzory: &[String], narzedzie: &str) -> bool {
         .any(|w| narzedzie == w || w.strip_suffix('*').is_some_and(|p| narzedzie.starts_with(p)))
 }
 
-/// Notatka księgi widziana z rdzenia: dostęp do pól i dopasowanie wzorców (w Ruście przez `Regex::is_match`).
+/// Notatka księgi widziana z rdzenia: dostęp do pól i dopasowanie wzorców (`fancy-regex::Regex::is_match`).
 pub trait Wpis: Clone {
     /// Błąd wywołania Pythona albo rdzenia.
     type Blad;
@@ -723,7 +723,7 @@ pub struct Notatka {
     jak: String,
     wystapienia: i64,
     narzedzia: Vec<String>,
-    wzorce: Vec<regex::Regex>,
+    wzorce: Vec<Wzorzec>,
 }
 
 impl Wpis for Notatka {
@@ -734,7 +734,7 @@ impl Wpis for Notatka {
     }
 
     fn pasuje_tekst(&self, tekst: &str) -> Result<bool, Blad> {
-        Ok(self.wzorce.iter().any(|w| w.is_match(tekst)))
+        Ok(self.wzorce.iter().any(|w| w.is_match(tekst).unwrap_or(false)))
     }
 
     fn sciezka(&self) -> Result<String, Blad> {
@@ -782,20 +782,17 @@ fn notatka_z_json(v: &Value) -> Result<Notatka, Blad> {
         Some(Value::Array(lista)) => {
             let mut wynik = Vec::with_capacity(lista.len());
             for x in lista {
-                let Value::String(s) = x else {
+                let Some(s) = x.as_str() else {
                     return Err(Blad::komunikat(
                         Rodzaj::ZlyTyp,
                         format!("wzorzec notatki musi być tekstem, jest {}", typ_pythona(x)),
                     ));
                 };
                 // `/…/` w oryginale ma `re.I`; literały są już po `norm_komunikatu` (małe litery).
-                let re = RegexBuilder::new(s).case_insensitive(true).build().map_err(|e| {
+                let re = wzorzec_z_napisu(s).map_err(|_| {
                     Blad::komunikat(
                         Rodzaj::ZlaWartosc,
-                        format!(
-                            "błędne wyrażenie w sygnaturze `{}`: {e}",
-                            s.chars().take(60).collect::<String>()
-                        ),
+                        format!("błędne wyrażenie w sygnaturze `{}`", s.chars().take(60).collect::<String>()),
                     )
                 })?;
                 wynik.push(re);
@@ -965,7 +962,7 @@ where
     }
 
     fn norm_komunikatu(&mut self, tekst: &str) -> Result<String, Blad> {
-        Ok(crate::zapisy::norm_komunikatu(tekst))
+        Ok(norm_komunikatu(tekst))
     }
 
     fn pierwszy_raz(&mut self, sesja: &str, klucz: &str) -> Result<bool, Blad> {
@@ -1949,5 +1946,33 @@ mod testy {
         .unwrap();
         assert_eq!(dopasuj.as_array().unwrap().len(), 1);
         assert_eq!(dopasuj[0]["sciezka"].as_str(), Some("bledy/a"));
+    }
+
+    #[test]
+    fn dopasuj_sygnature_z_wykluczeniem_cytatu() {
+        let hermes: &crate::Hermes<'_> = &hermes_pusty;
+        let wzor = jarvo_skarbiec::lint::wzorzec_sygnatury(
+            r#"/(decyzj\w* właściciela|właściciel zdecydował|zgod\w* właściciela)(?![^"]{0,60}")/"#,
+        )
+        .unwrap();
+        let lista = json!([{
+            "sciezka": "bledy/decyzja właściciela tylko z jego cytatem",
+            "tytul": "Decyzja właściciela tylko z jego cytatem",
+            "jak": "krok",
+            "wystapienia": 1,
+            "narzedzia": [],
+            "wzorce": [wzor.as_str()],
+        }]);
+        let pozytywny = norm_komunikatu("Decyzja właściciela z 23:15");
+        let trafienie = wywolaj(
+            "dopasuj",
+            &json!({"lista": lista.clone(), "tekst": pozytywny}),
+            hermes,
+        )
+        .unwrap();
+        assert_eq!(trafienie.as_array().unwrap().len(), 1);
+        let wykluczony = norm_komunikatu("Decyzja właściciela: „tak” 23:15");
+        let brak = wywolaj("dopasuj", &json!({"lista": lista, "tekst": wykluczony}), hermes).unwrap();
+        assert!(brak.as_array().unwrap().is_empty());
     }
 }

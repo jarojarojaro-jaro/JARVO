@@ -28,6 +28,7 @@ use jarvo_rdzen::sciezki::{MACOS, WINDOWS};
 use jarvo_rdzen::system;
 use jarvo_rdzen::zmiany_hosta::casefold;
 
+use jarvo_skarbiec::lint;
 use jarvo_skarbiec::skarbiec as skb;
 use jarvo_skarbiec::skarbiec::{FOLDERY_SKARBCA, Notatka, Skarbiec};
 
@@ -798,27 +799,6 @@ fn wartosc_py(v: &str) -> Value {
     }
 }
 
-fn lista_fm(v: Option<&Value>) -> Vec<String> {
-    let lista: Vec<&Value> = match v {
-        Some(Value::Array(a)) => a.iter().collect(),
-        Some(v) if matches!(v, Value::String(_)) => vec![v],
-        _ => Vec::new(),
-    };
-    lista
-        .into_iter()
-        .map(|x| tekst_pythona(x).trim().to_owned())
-        .filter(|s| !s.is_empty())
-        .collect()
-}
-
-fn wystapienia_fm(fm: &Map<String, Value>) -> i64 {
-    let s = match fm.get("wystapienia") {
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => "0".to_owned(),
-    };
-    parsuj::<i64>(&s).unwrap_or(0).max(0)
-}
-
 fn licznik_bledow_plik(stan: &Path) -> Map<String, Value> {
     let p = stan.join("bledy-licznik.json");
     let Ok(dane) = fs::read(&p) else {
@@ -865,10 +845,10 @@ fn wpisy_ksiegi_impl(sk: &Skarbiec) -> Result<Vec<Value>, Blad> {
         if status == "przestarzala" {
             continue;
         }
-        let syg = zapisy::sygnatury(&n.fm);
+        let syg = lint::sygnatury(&n.fm);
         let mut wzorce: Vec<Value> = Vec::new();
         for s in syg {
-            if let Some(re) = zapisy::wzorzec_sygnatury(&s) {
+            if let Some(re) = lint::wzorzec_sygnatury(&s) {
                 wzorce.push(Value::String(re.as_str().to_owned()));
             }
         }
@@ -876,55 +856,22 @@ fn wpisy_ksiegi_impl(sk: &Skarbiec) -> Result<Vec<Value>, Blad> {
             continue;
         }
         let jak = {
-            let j = zapisy::jak_poprawnie(&n.tresc);
+            let j = lint::jak_poprawnie(&n.tresc);
             if j.is_empty() { n.streszczenie.clone() } else { j }
         };
         let mut m = Map::new();
         m.insert("sciezka".to_owned(), Value::String(rel));
         m.insert("tytul".to_owned(), Value::String(n.tytul.clone()));
         m.insert("jak".to_owned(), Value::String(jak));
-        m.insert("wystapienia".to_owned(), Value::from(wystapienia_fm(&n.fm)));
+        m.insert("wystapienia".to_owned(), Value::from(lint::wystapienia(&n.fm)));
         m.insert("wzorce".to_owned(), Value::Array(wzorce));
         m.insert(
             "narzedzia".to_owned(),
-            Value::Array(lista_fm(n.fm.get("narzedzia")).into_iter().map(Value::String).collect()),
+            Value::Array(lint::lista_fm(n.fm.get("narzedzia")).into_iter().map(Value::String).collect()),
         );
         out.push(Value::Object(m));
     }
     Ok(out)
-}
-
-fn lint_bledu_impl(n: &Notatka) -> (Vec<String>, Vec<String>) {
-    let mut bledy = Vec::new();
-    let mut ostrz = Vec::new();
-    let syg = zapisy::sygnatury(&n.fm);
-    for s in &syg {
-        if zapisy::wzorzec_sygnatury(s).is_none() {
-            bledy.push(format!(
-                "błędne wyrażenie w sygnaturze `{}`",
-                s.chars().take(60).collect::<String>()
-            ));
-        }
-    }
-    if let Some(v) = n.fm.get("wystapienia")
-        && !matches!(v, Value::Null)
-        && !(matches!(v, Value::String(s) if s.is_empty()))
-    {
-        let t = tekst_pythona(v);
-        if !t.chars().all(|c| c.is_numeric()) {
-            bledy.push(format!("`wystapienia: {t}` nie jest liczbą"));
-        }
-    }
-    if syg.is_empty() {
-        ostrz.push("błąd bez sygnatur (wtyczka nie przypomni go pod wynikiem narzędzia)".to_owned());
-    }
-    if zapisy::jak_poprawnie(&n.tresc).is_empty() {
-        ostrz.push("błąd bez akapitu „Jak poprawnie:”".to_owned());
-    }
-    if n.typ() != "blad" {
-        ostrz.push(format!("w księdze błędów typ `{}` zamiast `blad`", n.typ()));
-    }
-    (bledy, ostrz)
 }
 
 fn nazwy_nieprzenosne_impl(sk: &Skarbiec) -> Result<Vec<String>, Blad> {
@@ -1636,10 +1583,10 @@ fn mapa_stalych() -> Map<String, Value> {
         "ZASIANE_BLEDY".to_owned(),
         Value::String("bledy-zasiane.json".to_owned()),
     );
-    m.insert("MAX_SYGNATUR".to_owned(), Value::from(zapisy::MAX_SYGNATUR as i64));
+    m.insert("MAX_SYGNATUR".to_owned(), Value::from(lint::MAX_SYGNATUR as i64));
     m.insert(
         "MAX_ZNAKOW_SYGNATURY".to_owned(),
-        Value::from(zapisy::MAX_ZNAKOW_SYGNATURY as i64),
+        Value::from(lint::MAX_ZNAKOW_SYGNATURY as i64),
     );
     m.insert(
         "JAK_POPRAWNIE_RE".to_owned(),
@@ -1683,17 +1630,8 @@ fn mapa_stalych() -> Map<String, Value> {
         "_ZNAKI_KOMUNIKATU".to_owned(),
         Value::Object({
             let mut d = Map::new();
-            for (z, na) in [
-                ('’', "'"),
-                ('‘', "'"),
-                ('ʼ', "'"),
-                ('“', "\""),
-                ('”', "\""),
-                ('„', "\""),
-                ('«', "\""),
-                ('»', "\""),
-            ] {
-                d.insert(z.to_string(), Value::String(na.to_owned()));
+            for (z, na) in lint::ZNAKI_KOMUNIKATU {
+                d.insert(z.to_string(), Value::String(na.to_string()));
             }
             d
         }),
@@ -2081,19 +2019,19 @@ fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>
         "norm_komunikatu" => {
             let v = wymagany(obj, "s")?;
             let s = str_or_empty(Some(v));
-            Ok(Value::String(zapisy::norm_komunikatu(&s)))
+            Ok(Value::String(lint::norm_komunikatu(&s)))
         }
         "wzorzec_sygnatury" => {
             let v = wymagany(obj, "s")?;
             let s = str_or_empty(Some(v));
-            Ok(match zapisy::wzorzec_sygnatury(&s) {
+            Ok(match lint::wzorzec_sygnatury(&s) {
                 Some(re) => Value::String(re.as_str().to_owned()),
                 None => Value::Null,
             })
         }
         "_lista_fm" => {
             let v = wymagany(obj, "v")?;
-            Ok(Value::Array(lista_fm(Some(v)).into_iter().map(Value::String).collect()))
+            Ok(Value::Array(lint::lista_fm(Some(v)).into_iter().map(Value::String).collect()))
         }
         "sygnatury" => {
             let fm_val = wymagany(obj, "fm")?;
@@ -2103,7 +2041,7 @@ fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>
                     format!("argument fm musi być obiektem, jest {}", typ_pythona(fm_val)),
                 ));
             };
-            let s = zapisy::sygnatury(fm);
+            let s = lint::sygnatury(fm);
             Ok(Value::Array(s.into_iter().map(Value::String).collect()))
         }
         "wystapienia" => {
@@ -2114,12 +2052,12 @@ fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>
                     format!("argument fm musi być obiektem, jest {}", typ_pythona(fm_val)),
                 ));
             };
-            Ok(Value::from(wystapienia_fm(fm)))
+            Ok(Value::from(lint::wystapienia(fm)))
         }
         "jak_poprawnie" => {
             let v = wymagany(obj, "tresc")?;
             let t = str_or_empty(Some(v));
-            Ok(Value::String(zapisy::jak_poprawnie(&t)))
+            Ok(Value::String(lint::jak_poprawnie(&t)))
         }
         "licznik_bledow" => {
             let stan = sciezka_wymagana(obj, "stan")?;
@@ -2131,7 +2069,7 @@ fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>
         }
         "lint_bledu" => {
             let n = notatka_z_value(wymagany(obj, "n")?)?;
-            let (bledy, ostrz) = lint_bledu_impl(&n);
+            let (bledy, ostrz) = lint::lint_bledu(&n);
             Ok(Value::Array(vec![
                 Value::Array(bledy.into_iter().map(Value::String).collect()),
                 Value::Array(ostrz.into_iter().map(Value::String).collect()),
@@ -2187,7 +2125,7 @@ fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>
             };
             let sciezka = tekst_wymagany(r, "sciezka")?;
             let tytul = tekst_wymagany(r, "tytul")?;
-            let n = sk.wczytaj(sciezka).map(|n| wystapienia_fm(&n.fm)).unwrap_or(0);
+            let n = sk.wczytaj(sciezka).map(|n| lint::wystapienia(&n.fm)).unwrap_or(0);
             let lic = licznik.get(sciezka).and_then(Value::as_object);
             let przyp = match lic {
                 Some(l) if l.get("przypomnien").is_some_and(prawdziwa) => {
