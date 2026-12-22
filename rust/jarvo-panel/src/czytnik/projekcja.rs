@@ -1194,6 +1194,9 @@ fn strip_think_blocks_str(tekst: &str) -> String {
     if tekst.is_empty() {
         return String::new();
     }
+    if !tekst.contains('<') {
+        return tekst.to_owned();
+    }
     let wz = wzorce();
     let mut s = tekst.to_owned();
     for re in &wz.reasoning_pairs {

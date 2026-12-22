@@ -109,17 +109,19 @@ pub(crate) fn utajnij_krok(tekst: &str) -> String {
 fn utajnij_wzorce_ochrony(tekst: &str) -> String {
     let mut wynik = String::with_capacity(tekst.len());
     let mut ostatni = 0usize;
-    for m in sekrety_re().find_iter(tekst) {
-        let m = m.expect("redakcja: błąd wzorca SEKRETY");
-        if m.start() < ostatni {
-            continue;
+    if sekrety_szybkie_re().is_match(tekst) {
+        for m in sekrety_re().find_iter(tekst) {
+            let m = m.expect("redakcja: błąd wzorca SEKRETY");
+            if m.start() < ostatni {
+                continue;
+            }
+            wynik.push_str(&tekst[ostatni..m.start()]);
+            wynik.push_str(UKRYTE);
+            if m.as_str().ends_with('\n') {
+                wynik.push('\n');
+            }
+            ostatni = m.end();
         }
-        wynik.push_str(&tekst[ostatni..m.start()]);
-        wynik.push_str(UKRYTE);
-        if m.as_str().ends_with('\n') {
-            wynik.push('\n');
-        }
-        ostatni = m.end();
     }
     wynik.push_str(&tekst[ostatni..]);
     for numer in karta_matches(&wynik) {
@@ -131,6 +133,27 @@ fn utajnij_wzorce_ochrony(tekst: &str) -> String {
         }
     }
     wynik
+}
+
+/// Szybki filtr przed `sekrety_re`: te same wzorce bez granic `\b` (nadzbiór dopasowań), więc brak trafienia
+/// pozwala pominąć wolniejsze `fancy_regex` bez zmiany wyniku.
+fn sekrety_szybkie_re() -> &'static Regex {
+    static RE: LazyLock<Regex> = LazyLock::new(|| {
+        let wzor = infra_zasady::WZORY_SEKRETOW
+            .iter()
+            .map(|w| {
+                if w.contains(r"[\s\S]") {
+                    (*w).to_owned()
+                } else {
+                    wzor_py(w).replace(r"\b", "")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("|")
+            .replacen("|$)", r"|(?:\n?\z))", 1);
+        Regex::new(&wzor).expect("wzorzec SEKRETY szybki")
+    });
+    &RE
 }
 
 fn sekrety_re() -> &'static FancyRegex {
