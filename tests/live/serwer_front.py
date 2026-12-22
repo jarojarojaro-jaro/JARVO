@@ -593,6 +593,18 @@ def _pomiar_dlugiej(pg, meta: dict) -> float:
     return round(statistics.median(czasy), 1)
 
 
+def _zgodny_z_prompt_id(korzen: Path) -> None:
+    """Hermes 1.0.8 wysyła zgody kanoniczne z `prompt_id`; stary panel c69cbc2b czyta `request_id`."""
+    for p in korzen.rglob("przebiegi.py"):
+        tekst = p.read_text(encoding="utf-8")
+        if 'prompt_id' in tekst:
+            continue
+        nowy = tekst.replace('ev.get("request_id")', '(ev.get("request_id") or ev.get("prompt_id"))')
+        nowy = nowy.replace('a.get("request_id")', '(a.get("request_id") or a.get("prompt_id"))')
+        if nowy != tekst:
+            p.write_text(nowy, encoding="utf-8")
+
+
 def _scenariusze(pg, root: Path, wynik: Path, meta: dict, token: str) -> dict:
     import klik_panelu as K
     out = {}
@@ -671,7 +683,6 @@ def _scenariusze(pg, root: Path, wynik: Path, meta: dict, token: str) -> dict:
     wyslij('[narzedzie:terminal {"command": "python3 -c \\"print(1)\\""}]')
     try:
         pg.wait_for_selector(".j-zgoda:not(.is-wygasla)", timeout=45000)
-        pg.wait_for_timeout(800)
         karta = pg.locator(".j-zgoda:not(.is-wygasla)").first
         przyciski = karta.locator(".j-zgoda-b .j-btn").all_inner_texts()
         karta.locator(".j-zgoda-b .j-btn").filter(has_text="Odmów").first.click()
@@ -727,6 +738,8 @@ def front(korzen: Path, etykieta: str, wyniki: Path, dane: Path) -> None:
         _hermes_config(inst, "model.base_url", base_url)
         _hermes_config(inst, "model.default", "atrapa")
         inst.scal_config(inst.u.dane / "profiles" / "jarvo" / "config.yaml", {"approvals": {"mode": "manual"}})
+        if etykieta == "python":
+            _zgodny_z_prompt_id(korzen)
         r = inst.jarvo_cmd("up", czas=300)
         musi(r.kod == 0, f"jarvo up: kod {r.kod}: {r.err[-500:]}")
         _czekaj_panel(180)
