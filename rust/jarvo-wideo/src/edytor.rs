@@ -5202,7 +5202,9 @@ pub fn kolor_lut_plik(raw: Option<&Dane>, katalog: Option<&Path>, ctx: &Kontekst
     };
     fs::create_dir_all(&d).map_err(|e| Blad::systemu(e, &d))?;
     let tekst = kolor_cube_tekst(&lut, KOLOR_LUT_N, &klucz);
-    przenosne::zapisz_atomowo(&p, tekst.as_bytes(), None, 1)?;
+    let tmp = p.with_name(format!("{}.{}.tmp", p.stem().and_then(|s| s.to_str()).unwrap_or(&klucz), std::process::id()));
+    fs::write(&tmp, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &tmp))?;
+    fs::rename(&tmp, &p).map_err(|e| Blad::systemu(e, &tmp))?;
     Ok(Some(p))
 }
 
