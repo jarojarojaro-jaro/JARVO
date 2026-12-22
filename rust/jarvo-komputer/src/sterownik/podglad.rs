@@ -39,6 +39,17 @@ fn tekst_bledu(b: &Blad) -> String {
 
 /// Części `urlsplit(url)`: schemat małymi literami i `netloc` (pusty, gdy brak `//`).
 pub(crate) fn podziel_url(url: &str) -> (String, String) {
+    let wlasny;
+    let mut url = url;
+    if url.chars().any(|c| c <= '\u{20}') {
+        wlasny = url
+            .chars()
+            .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+            .collect::<String>()
+            .trim_matches(|c: char| c <= '\u{20}')
+            .to_owned();
+        url = &wlasny;
+    }
     let mut koniec_schematu = None;
     for (i, c) in url.char_indices() {
         match c {
