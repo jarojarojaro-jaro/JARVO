@@ -4,7 +4,7 @@
 //! bez klasy `MemoryProvider` i czynności cyklu życia (pamięć, wyciągi, sprzątanie, sesje robi inny moduł).
 //!
 //! Bazy: `wiedza.db` otwiera wyłącznie wspólny `jarvo_skarbiec::indeks::Indeks`; SQLite Hermesa
-//! (`kanban.db` przez `karta_z_bazy`, `rozmowy.db` przez `czat_sesji`) idzie wyłącznie przez styk
+//! (`kanban.db` przez `karta_z_bazy`, `rozmowy.db` przez `wiersz_czatu`) idzie wyłącznie przez styk
 //! `hermes("nazwa", [argumenty])`, nigdy przez `rusqlite` w tym procesie.
 
 use std::cmp::Ordering;
@@ -1274,18 +1274,67 @@ fn str_or_empty(v: Option<&Value>) -> String {
     }
 }
 
-/// `_czat_sesji`: (sesja z wątku zwykłej rozmowy, jej ostatnia tura jest zwykła) przez styk Hermesa.
+/// `czat_w`: czy tekst z pola `payload`/`dane` to obiekt JSON z `"czat": true` (dokładnie `True`, nie 1).
+fn czat_w_tekst(tekst: &str) -> bool {
+    let Ok(Value::Object(mapa)) = serde_json::from_str::<Value>(tekst) else {
+        return false;
+    };
+    matches!(mapa.get("czat"), Some(Value::Bool(true)))
+}
+
+fn czat_w(wartosc: &Value) -> bool {
+    match wartosc {
+        Value::String(tekst) => czat_w_tekst(tekst),
+        _ => false,
+    }
+}
+
+/// `any(czat_w(t) for t in wartosc)` z wyroczni: lista, klucze obiektu albo znaki napisu.
+fn czat_w_wartosci(wartosc: &Value) -> bool {
+    match wartosc {
+        Value::Array(lista) => lista.iter().any(czat_w),
+        Value::Object(mapa) => mapa.keys().any(|klucz| czat_w_tekst(klucz)),
+        Value::String(tekst) => tekst.chars().any(|znak| {
+            let mut bufor = [0u8; 4];
+            let znak: &str = znak.encode_utf8(&mut bufor);
+            czat_w_tekst(znak)
+        }),
+        _ => false,
+    }
+}
+
+/// `_czat_sesji`: (sesja z wątku zwykłej rozmowy, jej ostatnia tura jest zwykła).
+/// Python przekazuje surowy wynik `fetchone()` z `rozmowy.db` przez `hermes("wiersz_czatu", [sid, stan])`:
+/// `null` (brak sesji albo błąd SQLite), `[null]` albo `[tekst]`, gdzie `tekst` to JSON `[payload, dane]`.
 pub fn czat_sesji(sid: &str, stan: &Path, hermes: &Hermes<'_>) -> Result<(bool, bool), Blad> {
     if sid.is_empty() {
         return Ok((false, false));
     }
-    let wynik = hermes("czat_sesji", json!([sid, tekst_sciezki(stan)]))?;
-    let Value::Array(lista) = wynik else {
+    let wiersz = hermes("wiersz_czatu", json!([sid, tekst_sciezki(stan)]))?;
+    let Value::Array(wiersz) = wiersz else {
         return Ok((false, false));
     };
-    let pierwszy = lista.first().and_then(Value::as_bool).unwrap_or(false);
-    let drugi = lista.get(1).and_then(Value::as_bool).unwrap_or(false);
-    Ok((pierwszy, drugi))
+    let tekst = wiersz.into_iter().next().unwrap_or(Value::Null);
+    let tura = match tekst {
+        Value::Null => false,
+        Value::String(tekst) => {
+            if tekst.is_empty() {
+                false
+            } else {
+                match serde_json::from_str::<Value>(&tekst) {
+                    Ok(wartosc) => czat_w_wartosci(&wartosc),
+                    Err(_) => {
+                        return Err(Blad::komunikat(
+                            Rodzaj::ZlaWartosc,
+                            "zepsuty JSON w wierszu czatu",
+                        ));
+                    }
+                }
+            }
+        }
+        _ => false,
+    };
+    Ok((true, tura))
 }
 
 enum KluczTs {
@@ -1343,4 +1392,78 @@ fn zamien_z_ponowieniem(zrodlo: &Path, cel: &Path) -> io::Result<()> {
         }
     }
     unreachable!()
+}
+
+#[cfg(test)]
+mod testy_czatu {
+    use super::czat_sesji;
+    use jarvo_rdzen::blad::Blad;
+    use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
+    use serde_json::{Value, json};
+    use std::path::Path;
+
+    const STAN: &str = "stan-czatu";
+
+    fn wiersz(wartosc: Value) -> (bool, bool) {
+        let hermes = move |nazwa: &str, argumenty: Value| -> Result<Value, Blad> {
+            assert_eq!(nazwa, "wiersz_czatu");
+            assert_eq!(argumenty, json!(["sesja-czat", tekst_sciezki(Path::new(STAN))]));
+            Ok(wartosc.clone())
+        };
+        czat_sesji("sesja-czat", Path::new(STAN), &hermes).expect("wynik czat_sesji")
+    }
+
+    fn pola(payload: Value, dane: Value) -> Value {
+        let tekst = serde_json::to_string(&Value::Array(vec![payload, dane])).expect("JSON pól");
+        Value::Array(vec![Value::String(tekst)])
+    }
+
+    #[test]
+    fn wiersz_czatu_null_i_sesja_bez_tury() {
+        assert_eq!(wiersz(Value::Null), (false, false));
+        assert_eq!(wiersz(json!([null])), (true, false));
+        assert_eq!(wiersz(json!([""])), (true, false));
+        assert_eq!(wiersz(json!(["[null, null]"])), (true, false));
+    }
+
+    #[test]
+    fn czat_dokladnie_true_w_payloadzie_albo_danych() {
+        let tak = json!(r#"{"czat": true}"#);
+        let nie = json!(r#"{"czat": false}"#);
+        assert_eq!(wiersz(pola(tak.clone(), Value::Null)), (true, true));
+        assert_eq!(wiersz(pola(nie.clone(), tak.clone())), (true, true));
+        assert_eq!(wiersz(pola(tak.clone(), nie)), (true, true));
+        assert_eq!(wiersz(pola(json!(r#"{"czat": 1}"#), Value::Null)), (true, false));
+        assert_eq!(wiersz(pola(json!(r#"{"czat": "true"}"#), Value::Null)), (true, false));
+    }
+
+    #[test]
+    fn zepsuty_json_w_polach_to_false_a_nie_blad() {
+        let zepsuty = json!(r#"{"czat": true"#);
+        assert_eq!(wiersz(pola(zepsuty.clone(), Value::Null)), (true, false));
+        assert_eq!(wiersz(pola(Value::Null, zepsuty)), (true, false));
+        assert_eq!(
+            wiersz(pola(json!(r#"{"czat": true}"#), json!(r#"{"czat": true"#))),
+            (true, true)
+        );
+    }
+
+    #[test]
+    fn zepsuty_json_calego_wiersza_jest_bledem() {
+        let hermes = |_nazwa: &str, _argumenty: Value| -> Result<Value, Blad> {
+            Ok(json!(["{zepsuty"]))
+        };
+        assert!(czat_sesji("sesja-czat", Path::new(STAN), &hermes).is_err());
+    }
+
+    #[test]
+    fn pusty_sid_nie_wola_styku() {
+        let hermes = |_nazwa: &str, _argumenty: Value| -> Result<Value, Blad> {
+            panic!("styk nie powinien być wołany dla pustego sid");
+        };
+        assert_eq!(
+            czat_sesji("", Path::new(STAN), &hermes).expect("pusty sid"),
+            (false, false)
+        );
+    }
 }

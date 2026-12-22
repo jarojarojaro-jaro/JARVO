@@ -1519,20 +1519,8 @@ pub fn zdejmij_ekran(sid: &str) -> bool {
 }
 
 pub fn czat_sesji(home: &Path, sid: &str, hermes: &dyn Fn(&str, Value) -> Result<Value, Blad>) -> (bool, bool) {
-    if sid.is_empty() {
-        return (false, false);
-    }
     let (_skarbiec, stan) = sciezki(home);
-    let stan_tekst = tekst_sciezki(&stan);
-    match hermes("czat_sesji", json!([sid, stan_tekst])) {
-        Ok(Value::Array(a)) if a.len() >= 2 => (prawdziwa(&a[0]), prawdziwa(&a[1])),
-        Ok(Value::Object(m)) => {
-            let pierwszy = m.get("czat").or_else(|| m.get("sesja")).is_some_and(prawdziwa);
-            let drugi = m.get("tura").or_else(|| m.get("zwykla")).is_some_and(prawdziwa);
-            (pierwszy, drugi)
-        }
-        _ => (false, false),
-    }
+    crate::przed::czat_sesji(sid, &stan, hermes).unwrap_or((false, false))
 }
 
 pub fn straznik(

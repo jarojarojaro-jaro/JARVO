@@ -5,8 +5,9 @@
 //!
 //! Kontrakt `hermes` (cienki styk Pythona):
 //! - `hermes("model", json!([system, user, max_tokens]))` → `string` (odpowiedź modelu), błąd przerywa część wyciągu;
-//! - `hermes("czat_sesji", json!([sid, sciezka_stanu]))` → `[bool, bool]` (albo obiekt `{czat, tura}`), wynik
-//!   `_czat_sesji`; brak/błąd → `[false, false]`;
+//! - `hermes("wiersz_czatu", json!([sid, sciezka_stanu]))` → surowy wynik `fetchone()` z `rozmowy.db`: `null`
+//!   (brak sesji albo błąd SQLite), `[null]` albo `[tekst]` z JSON-em `[payload, dane]`; pola czatu rozbiera
+//!   wspólne `przed::czat_sesji`;
 //! - `hermes("sesje_czatu", json!([sciezka_stanu]))` → lista identyfikatorów sesji zwykłych rozmów;
 //! - `flota_teraz_w_toku` czyta wiersze z osi floty przez sqlite3 Hermesa;
 //! - `hermes("briefy", json!(["filtruj_brief", tekst, sciezka_skarbca, sciezka_home]))` → `[nowy_tekst, wyciete]` albo
@@ -459,22 +460,9 @@ fn tura_ekranu(sid: &str, messages: Option<&Value>) -> bool {
 // ------------------------------------------------------------------------------------------------ rozmowy.db przez styk
 
 fn czat_sesji_z(home: &Path, sid: &str, stan_opt: Option<&Path>, hermes: &crate::Hermes<'_>) -> (bool, bool) {
-    let Some(stan) = stan_opt else {
-        return crate::czuwanie::czat_sesji(home, sid, hermes);
-    };
-    if sid.is_empty() {
-        return (false, false);
-    }
-    let stan_tekst = tekst_sciezki(stan);
-    match hermes("czat_sesji", json!([sid, stan_tekst])) {
-        Ok(Value::Array(a)) if a.len() >= 2 => (prawdziwa(&a[0]), prawdziwa(&a[1])),
-        Ok(Value::Object(m)) => {
-            let pierwszy = m.get("czat").or_else(|| m.get("sesja")).is_some_and(prawdziwa);
-            let drugi = m.get("tura").or_else(|| m.get("zwykla")).is_some_and(prawdziwa);
-            (pierwszy, drugi)
-        }
-        _ => (false, false),
-    }
+    let (_, domyslny_stan) = crate::czuwanie::sciezki(home);
+    let stan = stan_opt.map(Path::to_path_buf).unwrap_or(domyslny_stan);
+    crate::przed::czat_sesji(sid, &stan, hermes).unwrap_or((false, false))
 }
 
 fn sesje_czatu(home: &Path, stan_opt: Option<&Path>, hermes: &crate::Hermes<'_>) -> HashSet<String> {
