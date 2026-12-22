@@ -223,18 +223,6 @@ fn blad_json(rodzaj: &str, tekst: &str) -> String {
     dumps(&Value::Object(mapa), false, false, None)
 }
 
-fn liczba_z_i128(n: i128) -> Value {
-    if let Ok(i) = i64::try_from(n) {
-        Value::from(i)
-    } else if let Ok(u) = u64::try_from(n) {
-        Value::from(u)
-    } else if n > 0 {
-        Value::from(i64::MAX)
-    } else {
-        Value::from(i64::MIN)
-    }
-}
-
 fn tekst_albo(v: Option<&Value>, domyslny: &str) -> String {
     match v {
         Some(val) if prawdziwa(val) => tekst_pythona(val),
@@ -649,7 +637,6 @@ struct Zadanie {
     label: String,
     dlugosc: i128,
     znaki: bool,
-    hook_haslo: bool,
 }
 
 fn wewnatrz_stempli(
@@ -667,31 +654,8 @@ fn wewnatrz_stempli(
         );
         return Ok(blad_json("brak_pola_hasla", &tekst));
     }
-    let haslo = if zadanie.hook_haslo {
-        let haslo_val = prot.zapytaj(
-            "nowe_haslo",
-            vec![liczba_z_i128(zadanie.dlugosc), Value::Bool(zadanie.znaki)],
-        )?;
-        match haslo_val.as_str() {
-            Some(s) => s.to_owned(),
-            None => {
-                return Err(Blad::Wywolanie(blad_wywolania(
-                    "TypeError",
-                    format!("nowe_haslo zwróciło {} zamiast tekstu", typ_pythona(&haslo_val)),
-                )));
-            }
-        }
-    } else {
-        match nowe_haslo(zadanie.dlugosc, zadanie.znaki) {
-            Some(haslo) => haslo,
-            None => {
-                return Err(Blad::Wywolanie(blad_wywolania(
-                    "OSError",
-                    "brak losowości systemowej",
-                )));
-            }
-        }
-    };
+    let haslo = nowe_haslo(zadanie.dlugosc, zadanie.znaki)
+        .ok_or_else(|| Blad::Wywolanie(blad_wywolania("OSError", "brak losowości systemowej")))?;
     let mut sekret = Map::new();
     sekret.insert("password".to_owned(), Value::String(haslo.clone()));
     let sekret_val = Value::Object(sekret);
@@ -849,7 +813,6 @@ fn obsluz(
     prot: &mut Protokol,
     args: &Value,
     task_id: &Value,
-    hook_haslo: bool,
 ) -> Result<String, Blad> {
     let puste = Map::new();
     let mapa = args.as_object().unwrap_or(&puste);
@@ -887,7 +850,6 @@ fn obsluz(
         label,
         dlugosc,
         znaki,
-        hook_haslo,
     };
     nowe_konto(prot, &zadanie, &tid)
 }
@@ -943,8 +905,7 @@ pub(crate) fn main() -> i32 {
         "obsluz" => {
             let args = zadanie.get("args").cloned().unwrap_or(Value::Null);
             let tid = zadanie.get("task_id").cloned().unwrap_or(Value::Null);
-            let hook_haslo = zadanie.get("hook_haslo").is_some_and(prawdziwa);
-            match obsluz(&mut prot, &args, &tid, hook_haslo) {
+            match obsluz(&mut prot, &args, &tid) {
                 Ok(tekst) => {
                     wyslij_wynik(&mut prot, &tekst);
                     0

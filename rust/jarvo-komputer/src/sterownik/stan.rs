@@ -1,7 +1,7 @@
 use super::*;
 
 use base64::Engine;
-use jarvo_rdzen::fundament::json::{dumps, prawdziwa as prawda_json, tekst_pythona, zaokraglij};
+use jarvo_rdzen::fundament::json::{prawdziwa as prawda_json, tekst_pythona, zaokraglij};
 use jarvo_rdzen::system::py_strip;
 
 use super::obraz::{rozmiar_png, zamaz_prostokaty_png};

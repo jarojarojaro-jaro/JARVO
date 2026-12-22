@@ -160,6 +160,14 @@ impl Sterownik {
         wynik
     }
 
+    pub(crate) fn bez_hasla_w_strukturze(&self, mut wartosc: Value) -> Value {
+        let maski = zamek(&self.maski);
+        if !maski.wzory.is_empty() {
+            maski.ukryj_w(&mut wartosc);
+        }
+        wartosc
+    }
+
     pub(crate) fn bez_hasla_w_odpowiedzi(&self, mut odp: Value) -> Value {
         let maski = zamek(&self.maski);
         if !maski.wzory.is_empty() {
