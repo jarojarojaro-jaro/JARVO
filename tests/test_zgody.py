@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import types
 from dataclasses import dataclass
@@ -28,7 +29,12 @@ _spec = importlib.util.spec_from_file_location("jarvo_zgody_plugin", REPO / "zgo
 z = importlib.util.module_from_spec(_spec)
 sys.modules["jarvo_zgody_plugin"] = z
 _spec.loader.exec_module(z)
-DOMYSLNY_W_KODZIE = z.DOMYSLNY_TRYB        # prawdziwy domyślny tryb (test niżej); reszta testów stoi na „projekt”
+WERDYKTY_KART = ("kanban_block", "kanban_complete", "kanban_request_changes", "kanban_request_review")
+MAX_POLECENIA = 100_000
+BEZ_ZGODY = (" Zgody na to polecenie nie ma gdzie dać, więc nie prosisz o nią właściciela i nie zatrzymujesz zadania, "
+             "tylko robisz to, co radzi ten komunikat.")
+STALA_ZGODA = (" Stała zgoda tu nie działa: o chronione miejsce pytam przy każdym nowym pliku i poleceniu, a „Always” "
+               "obejmie tylko ten sam plik albo to samo polecenie.")
 
 ZMIENNE = ["HERMES_HOME", "TERMINAL_CWD", "JARVO_FOLDER_PROJEKTU", "JARVO_TRYB_ZGOD", "HERMES_KANBAN_TASK",
            "HERMES_KANBAN_WORKSPACE", "HERMES_CRON_SESSION", "HERMES_SINGLE_QUERY_SESSION",
@@ -37,14 +43,18 @@ ZMIENNE = ["HERMES_HOME", "TERMINAL_CWD", "JARVO_FOLDER_PROJEKTU", "JARVO_TRYB_Z
 
 
 class AtrapaKontekstu:
-    """To, czego wtyczka używa z hermes_cli.plugins.PluginContext: register_hook i register_command (plugins.py:659-683)."""
+    """To, czego wtyczka używa z hermes_cli.plugins.PluginContext: haki, middleware i polecenia (plugins.py:659-683)."""
 
     def __init__(self):
         self.haki: dict = {}
+        self.middleware: dict = {}
         self.polecenia: dict = {}
 
     def register_hook(self, nazwa, funkcja):
         self.haki.setdefault(nazwa, []).append(funkcja)
+
+    def register_middleware(self, rodzaj, funkcja):
+        self.middleware[rodzaj] = funkcja
 
     def register_command(self, nazwa, handler, description="", args_hint="", argument_mode=None):
         self.polecenia[nazwa] = {"handler": handler, "description": description, "args_hint": args_hint}
@@ -64,43 +74,48 @@ class Sr:
 
 
 @pytest.fixture
-def sr(tmp_path, monkeypatch):
-    dane = tmp_path / "dane"
-    home = dane / "profiles" / "jarvo"
-    s = Sr(tmp_path, dane, home, tmp_path / "projekt", tmp_path / "poza", tmp_path / "dom",
-           dane / "jarvo" / "knowledge", dane / "jarvo" / "missions", dane / "jarvo" / "workspaces")
-    for d in (home, s.proj / "src", s.poza, s.dom, s.wiedza, s.misje, s.ws_root / "jarvo"):
-        d.mkdir(parents=True)
-    (s.proj / "a.txt").write_text("a\n", encoding="utf-8")
-    for k in ZMIENNE:
-        monkeypatch.delenv(k, raising=False)
-    monkeypatch.setenv("HERMES_HOME", str(home))
-    monkeypatch.setenv("TERMINAL_CWD", str(s.proj))
-    monkeypatch.setattr(z, "_hermes_home", lambda: Path(os.environ["HERMES_HOME"]))
-    monkeypatch.setattr(z, "_ktos_odpowie", lambda: True)
-    monkeypatch.setattr(z, "_yolo", lambda: False)
-    monkeypatch.setattr(z, "_hermes_niebezpieczne", lambda polecenie: False)
-    monkeypatch.setattr(z, "_hermes_dozwolone_na_stale", lambda polecenie: False)
-    monkeypatch.setattr(z, "_hermes_pyta_o_zapis", lambda sciezka: False)
-    monkeypatch.setattr(z, "_hermes_zapyta", lambda narzedzie, tresc: None)    # Hermes nie da tego strażnikowi smart
-    monkeypatch.setattr(z, "_PRZEPUSZCZONE", type(z._PRZEPUSZCZONE)())
-    monkeypatch.setattr(z, "_hermes_pyta_o_instrukcje", lambda sciezka, task_id: False)
-    monkeypatch.setattr(z, "_hermes_odmowi_zapisu", lambda sciezka: False)
-    monkeypatch.setattr(z, "_hermes_pyta_o_kod", lambda: False)
-    monkeypatch.setattr(z, "_plik_konfigu", lambda: os.path.join(os.environ["HERMES_HOME"], "config.yaml"))
-    monkeypatch.setattr(z, "_baza", lambda task_id: os.environ.get("TERMINAL_CWD"))
-    monkeypatch.setattr(z, "_terminal_cwd", lambda: os.environ.get("TERMINAL_CWD", ""))
-    monkeypatch.setattr(z, "_dom", lambda: str(s.dom))
-    monkeypatch.setattr(z, "_domy", lambda: [str(s.dom)])                 # strażnik kasowania: tylko dom testu
-    monkeypatch.setattr(z, "_tymczasowe", lambda: [str(tmp_path / "temp")])
-    monkeypatch.setattr(z, "_podagent", lambda: bool(os.environ.get("HERMES_DELEGATED_CHILD_CONTEXT")))
-    monkeypatch.setattr(z, "_env_sesji", lambda nazwa: os.environ.get(nazwa, ""))
-    monkeypatch.setattr(z, "_TRYB_W_PROCESIE", {})
-    monkeypatch.setattr(z, "_STAN_CACHE", {})
-    monkeypatch.setattr(z, "DOMYSLNY_TRYB", "projekt")    # testy trybu projekt i wyboru źródła; auto osobno
-    monkeypatch.setattr(z, "_START", None)
-    z._zamroz()
-    return s
+def sr(monkeypatch):
+    # Rust liczy „tymczasowe” z TMPDIR/TEMP/TMP, /tmp i /var/tmp, więc testowe drzewo nie może leżeć pod nimi
+    # (inaczej strażnik kasowania uznałby dom i projekty testu za jednorazowe). Katalog roboczy jest w repo, a
+    # jedynym katalogiem tymczasowym w rozumieniu strażnika jest <tmp>/temp (TMPDIR).
+    with tempfile.TemporaryDirectory(prefix=".tz-", dir=REPO) as td:
+        tmp_path = Path(td)
+        dane = tmp_path / "dane"
+        home = dane / "profiles" / "jarvo"
+        s = Sr(tmp_path, dane, home, tmp_path / "projekt", tmp_path / "poza", tmp_path / "dom",
+               dane / "jarvo" / "knowledge", dane / "jarvo" / "missions", dane / "jarvo" / "workspaces")
+        for d in (home, s.proj / "src", s.poza, s.dom, s.wiedza, s.misje, s.ws_root / "jarvo"):
+            d.mkdir(parents=True)
+        (s.ws_root / ".git").mkdir()          # katalogi kart są jednorazowe, także dla `git -C <karta> reset --hard`
+        temp = tmp_path / "temp"
+        temp.mkdir()
+        (s.proj / "a.txt").write_text("a\n", encoding="utf-8")
+        for k in ZMIENNE:
+            monkeypatch.delenv(k, raising=False)
+        for k in ("TMPDIR", "TEMP", "TMP"):
+            monkeypatch.setenv(k, str(temp))
+        monkeypatch.setenv("HERMES_HOME", str(home))
+        monkeypatch.setenv("TERMINAL_CWD", str(s.proj))
+        monkeypatch.setenv("JARVO_TRYB_ZGOD", "projekt")
+        monkeypatch.setattr(z, "_hermes_home", lambda: Path(os.environ["HERMES_HOME"]))
+        monkeypatch.setattr(z, "_ktos_odpowie", lambda: True)
+        monkeypatch.setattr(z, "_yolo", lambda: False)
+        monkeypatch.setattr(z, "_hermes_niebezpieczne", lambda polecenie: False)
+        monkeypatch.setattr(z, "_hermes_dozwolone_na_stale", lambda polecenie: False)
+        monkeypatch.setattr(z, "_hermes_pyta_o_zapis", lambda sciezka: False)
+        monkeypatch.setattr(z, "_hermes_zapyta", lambda narzedzie, tresc: None)    # Hermes nie da tego strażnikowi smart
+        monkeypatch.setattr(z, "_PRZEPUSZCZONE", type(z._PRZEPUSZCZONE)())
+        monkeypatch.setattr(z, "_hermes_pyta_o_instrukcje", lambda sciezka, task_id: False)
+        monkeypatch.setattr(z, "_hermes_odmowi_zapisu", lambda sciezka: False)
+        monkeypatch.setattr(z, "_hermes_pyta_o_kod", lambda: False)
+        monkeypatch.setattr(z, "_plik_konfigu", lambda: os.path.join(os.environ["HERMES_HOME"], "config.yaml"))
+        monkeypatch.setattr(z, "_baza", lambda task_id: os.environ.get("TERMINAL_CWD"))
+        monkeypatch.setattr(z, "_terminal_cwd", lambda: os.environ.get("TERMINAL_CWD", ""))
+        monkeypatch.setattr(z, "_dom", lambda: str(s.dom))
+        monkeypatch.setattr(z, "_podagent", lambda: bool(os.environ.get("HERMES_DELEGATED_CHILD_CONTEXT")))
+        monkeypatch.setattr(z, "_env_sesji", lambda nazwa: os.environ.get(nazwa, ""))
+        z._zamroz()
+        yield s
 
 
 def hak(narzedzie, **args):
@@ -114,6 +129,26 @@ def akcja(wynik):
 def ustaw_tryb(monkeypatch, tryb):
     monkeypatch.setenv("JARVO_TRYB_ZGOD", tryb)
     z._zamroz()
+
+
+def tryb_w_nowym_procesie(**zmienne):
+    """`tryb_zgod()` w świeżym procesie Pythona: bez mapy trybu w procesie, z tym samym HERMES_HOME."""
+    kod = (
+        "import importlib.util, json, os\n"
+        "from pathlib import Path\n"
+        f"spec = importlib.util.spec_from_file_location('jarvo_zgody_plugin', "
+        f"{str(REPO / 'zgody' / 'plugin' / '__init__.py')!r})\n"
+        "z = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(z)\n"
+        "z._hermes_home = lambda: Path(os.environ['HERMES_HOME'])\n"
+        "print(json.dumps(list(z.tryb_zgod())))\n"
+    )
+    pythonpath = os.pathsep.join(p for p in (str(REPO), os.environ.get("PYTHONPATH", "")) if p)
+    env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "PYTHONPATH": pythonpath}
+    env.update(zmienne)
+    out = subprocess.run([sys.executable, "-c", kod], cwd=REPO, env=env, capture_output=True, text=True,
+                         timeout=60, check=True)
+    return tuple(json.loads(out.stdout.strip().splitlines()[-1]))
 
 
 def msys(p: Path) -> str:
@@ -217,7 +252,8 @@ def test_tryb_razy_narzedzie(sr, monkeypatch, tryb, opis, narzedzie, argumenty, 
 def test_tryb_domyslny_to_auto_bez_prosb(sr, monkeypatch):
     """Decyzja właściciela 14.11: „czemu aż tyle rzeczy muszę approvować, ma być auto all”. Dziesięć próśb o terminal
     w 9 min (kopiowanie zrzutów, ffmpeg) przy jednym zadaniu; „zawsze” zapamiętuje tylko to jedno polecenie."""
-    monkeypatch.setattr(z, "DOMYSLNY_TRYB", DOMYSLNY_W_KODZIE)
+    monkeypatch.delenv("JARVO_TRYB_ZGOD", raising=False)
+    z._zamroz()
     assert z.tryb_zgod() == ("auto", "domyślny")
     assert hak("write_file", path=str(sr.poza / "x.txt"), content="x") is None
     assert hak("terminal", command=f"cp a.txt '{sr.poza / 'b.txt'}' && ffmpeg -y -i a.png out.mp4") is None
@@ -577,7 +613,7 @@ def test_prosba_zawsze_pytaj_nie_obiecuje_stalej_zgody(sr, monkeypatch):
                   hak("terminal", command=f"echo x >> '{sr.proj / '.git' / 'config'}'"),
                   hak("patch", path=str(sr.proj / "AGENTS.md"), old_string="a", new_string="b"),
                   hak("write_file", path=str(dluga), content="x")):
-            assert akcja(w) == "approve" and w["message"].endswith(z.STALA_ZGODA), (tryb, w)
+            assert akcja(w) == "approve" and w["message"].endswith(STALA_ZGODA), (tryb, w)
             assert len(w["message"]) <= 400
     ustaw_tryb(monkeypatch, "projekt")
     w = hak("write_file", path=str(sr.poza / "x.txt"), content="x")
@@ -739,9 +775,21 @@ def test_bez_czlowieka_nigdy_approve(sr, monkeypatch, kontekst, tryb):
 
 
 def test_siatka_bezpieczenstwa_approve_bez_czlowieka(sr, monkeypatch):
-    bez_czlowieka(sr, monkeypatch, "q")
-    monkeypatch.setattr(z, "_decyzja", lambda *a: {"action": "approve", "message": "x", "rule_key": "x"})
-    assert akcja(hak("write_file", path="x", content="x")) == "block"
+    ustaw_tryb(monkeypatch, "pytaj")
+    profil = sr.dane / "profiles" / "jarvo-web"
+    profil.mkdir()
+    monkeypatch.setenv("HERMES_HOME", str(profil))                # profil spoza jarvo: prywatny_numer nie woła bez_czlowieka
+    wywolania = []
+
+    def odpowiedz():
+        wywolania.append(True)
+        return len(wywolania) == 1
+
+    # pierwsze zapytanie (ocena) widzi człowieka, drugie (siatka bezpieczeństwa w Rust) już nie
+    monkeypatch.setattr(z, "_ktos_odpowie", odpowiedz)
+    w = hak("write_file", path="x", content="x")
+    assert akcja(w) == "block" and "praca bez człowieka" in w["message"], w
+    assert len(wywolania) >= 2
 
 
 # ------------------------------------------------------------------------------------------------ telefon (PHONEUSE)
@@ -837,7 +885,8 @@ def test_telefon_platnosc_w_trybie_na_polecenie_bez_pytania(sr, monkeypatch):
     ustaw_tryb(monkeypatch, "auto")
     kup = {"cmd": "tap", "args": {"text": "Kup teraz"}}
     assert akcja(hak("mcp__phone__act", confirm=True, **kup)) == "approve"
-    monkeypatch.setattr(z, "_platnosc_na_polecenie", lambda: True)
+    (sr.dane / "jarvo" / "konfig").mkdir(parents=True, exist_ok=True)
+    (sr.dane / "jarvo" / "konfig" / "platnosci-na-polecenie").write_text("", encoding="utf-8")
     assert hak("mcp__phone__act", confirm=True, **kup) is None
     assert akcja(hak("mcp__phone__act", cmd="tap", args={"text": "Usuń konto"}, confirm=True)) == "approve"
 
@@ -853,7 +902,7 @@ def test_telefon_confirm_pod_yolo_block(sr, monkeypatch):
 
 # ------------------------------------------------------------------------------------------------ werdykty na kartach
 
-@pytest.mark.parametrize("narzedzie", sorted(z.WERDYKTY_KART))
+@pytest.mark.parametrize("narzedzie", sorted(WERDYKTY_KART))
 def test_rozmowa_nie_ocenia_karty_w_toku(sr, monkeypatch, narzedzie):
     statusy = {"t_w_toku": "running", "t_ocena": "review", "t_stoi": "blocked", "t_gotowa": "ready"}
     monkeypatch.setattr(z, "_status_karty", lambda tid, tablica: statusy.get(tid))
@@ -878,7 +927,7 @@ def test_wyjatek_w_haku_blokuje_bez_tresci_argumentow(sr, monkeypatch):
     def zly(*a, **k):
         raise RuntimeError("tajne-haslo-z-argumentow")
 
-    monkeypatch.setattr(z, "_decyzja", zly)
+    monkeypatch.setattr(z, "_ktos_odpowie", zly)
     w = hak("terminal", command="echo tajne-haslo-z-argumentow")
     assert akcja(w) == "block" and "RuntimeError" in w["message"] and "tajne-haslo" not in w["message"]
 
@@ -887,7 +936,7 @@ def test_wyjatek_w_srodku_oceny_tez_blokuje(sr, monkeypatch):
     def zly(*a, **k):
         raise OSError("dysk")
 
-    monkeypatch.setattr(z, "_miejsca", zly)
+    monkeypatch.setattr(z, "_terminal_cwd", zly)                 # Rust woła ten styk przy budowie miejsc oceny
     assert akcja(hak("write_file", path="a.txt", content="x")) == "block"
     assert akcja(hak("terminal", command="ls")) == "block"
     assert hak("read_file", path="a.txt") is None                 # narzędzi spoza listy wtyczka nie ocenia
@@ -896,14 +945,16 @@ def test_wyjatek_w_srodku_oceny_tez_blokuje(sr, monkeypatch):
 def test_zle_argumenty_nie_przepuszczaja(sr):
     assert akcja(z.straznik_zgod(tool_name="write_file", args=None)) is None        # brak ścieżki: Hermes zgłosi błąd
     assert hak("terminal", command=None) is None
-    assert akcja(hak("terminal", command="x" * (z._MAX_POLECENIA + 1))) == "approve"
+    assert akcja(hak("terminal", command="x" * (MAX_POLECENIA + 1))) == "approve"
 
 
 # ------------------------------------------------------------------------------------------------ /tryb i stan
 
-def test_polecenie_tryb_zmienia_stan(sr):
+def test_polecenie_tryb_zmienia_stan(sr, monkeypatch):
+    monkeypatch.delenv("JARVO_TRYB_ZGOD", raising=False)
+    z._zamroz()
     stan = z.polecenie_tryb("")
-    assert "projekt" in stan and "domyślny" in stan and str(sr.proj.name) in stan
+    assert "auto" in stan and "domyślny" in stan and str(sr.proj.name) in stan
     assert akcja(hak("write_file", path=str(sr.proj / "x.txt"), content="x")) is None
     odp = z.polecenie_tryb("pytaj")
     assert odp.startswith("Tryb zgód: pytaj")
@@ -912,33 +963,31 @@ def test_polecenie_tryb_zmienia_stan(sr):
     assert json.loads(plik.read_text(encoding="utf-8"))["tryb"] == "pytaj"
     assert z.tryb_zgod() == ("pytaj", "/tryb")
     assert akcja(hak("write_file", path=str(sr.proj / "x.txt"), content="x")) == "approve"
-    z._TRYB_W_PROCESIE.clear()                                   # nowy proces czatu: tryb z pliku profilu
-    assert z.tryb_zgod() == ("pytaj", "plik")
+    assert tryb_w_nowym_procesie() == ("pytaj", "plik")          # nowy proces czatu: tryb z pliku profilu
     z.polecenie_tryb("Projekt")
     assert z.tryb_zgod()[0] == "projekt"
     assert hak("write_file", path=str(sr.proj / "x.txt"), content="x") is None
 
 
-def test_polecenie_tryb_pelny_nie_wlacza_yolo(sr):
+def test_polecenie_tryb_pelny_nie_wlacza_yolo(sr, monkeypatch):
+    monkeypatch.delenv("JARVO_TRYB_ZGOD", raising=False)
+    z._zamroz()
     odp = z.polecenie_tryb("pełny")
     assert "/yolo" in odp and "sama go nie włącza" in odp
-    assert z.tryb_zgod() == ("projekt", "domyślny")
+    assert z.tryb_zgod() == ("auto", "domyślny")
     assert not z.sciezka_stanu(sr.home).exists()
     assert z.polecenie_tryb("cokolwiek").startswith("Użycie: /tryb")
 
 
 def test_kolejnosc_zrodel_trybu(sr, monkeypatch):
-    z.polecenie_tryb("pytaj")
-    z._TRYB_W_PROCESIE.clear()
-    ustaw_tryb(monkeypatch, "projekt")                            # jarvo chat --tryb projekt wygrywa z plikiem
     assert z.tryb_zgod() == ("projekt", "JARVO_TRYB_ZGOD")
     z.polecenie_tryb("pytaj")                                     # /tryb w sesji wygrywa ze zmienną
     assert z.tryb_zgod() == ("pytaj", "/tryb")
     z.sciezka_stanu(sr.home).write_text(json.dumps({"tryb": "pelny"}), encoding="utf-8")
-    z._TRYB_W_PROCESIE.clear()
     monkeypatch.delenv("JARVO_TRYB_ZGOD")
     z._zamroz()
-    assert z.tryb_zgod() == ("projekt", "domyślny")              # pełnego z pliku nie bierzemy
+    assert tryb_w_nowym_procesie() == ("auto", "domyślny")       # pełnego z pliku nie bierzemy
+    assert tryb_w_nowym_procesie(JARVO_TRYB_ZGOD="projekt") == ("projekt", "JARVO_TRYB_ZGOD")
 
 
 def test_zmienna_trybu_czytana_raz(sr, monkeypatch):
@@ -952,7 +1001,9 @@ def test_tryb_osobno_dla_kazdego_profilu(sr, monkeypatch):
     inny = sr.dane / "profiles" / "jarvo-web"
     inny.mkdir()
     monkeypatch.setenv("HERMES_HOME", str(inny))
-    assert z.tryb_zgod() == ("projekt", "domyślny")
+    monkeypatch.delenv("JARVO_TRYB_ZGOD", raising=False)
+    z._zamroz()
+    assert z.tryb_zgod() == ("auto", "domyślny")
 
 
 # ------------------------------------------------------------------------------------------------ klucz reguły i sekrety
@@ -1006,18 +1057,7 @@ def test_zwykle_konstrukcje_bez_pytania(sr, polecenie):
 
 
 def test_rozbior_polecen_powloki():
-    polecenia, zlozone = z._rozbierz("A=1 cmd 'x y' \"z $B\" 2>err.log >> out.txt | tee -a log && echo ok # komentarz")
-    assert not zlozone and [p.lacznik for p in polecenia] == ["|", "&&", ""]
-    pierwsze = polecenia[0]
-    assert [s.surowe() for s in pierwsze.slowa] == ["A=1", "cmd", "x y", "z $B"]
-    assert [(op, s.surowe()) for op, s in pierwsze.przekierowania] == [(">", "err.log"), (">>", "out.txt")]
-    assert z._rozbierz("echo $(rm -rf ~)")[1] and z._rozbierz("cat <(ls)")[1] and z._rozbierz("(cd x; rm y)")[1]
-    with pytest.raises(z._Skladnia):
-        z._rozbierz("echo 'bez końca")
-    assert z._klamry("a{b,c{d,e}}f") == ["abf", "acdf", "acef"] and z._klamry("x{1..3}") == ["x1", "x2", "x3"]
-    assert z._klamry("${HOME}/{a,b}") == ["${HOME}/a", "${HOME}/b"] and z._klamry("{a,") is None
-    assert z._sed_bezpieczny("1,20p") and z._sed_bezpieczny("/start/,/koniec/p;s|a|b|g")
-    assert not z._sed_bezpieczny("s/a/b/w plik") and not z._sed_bezpieczny("1e rm -rf /")
+    # Wewnętrzny rozbiór powłoki, klamry i sed są w Rust (rust/jarvo-zgody/tests/z.rs); tu zostaje ścieżka wtyczki.
     assert z.sciezki_latki({"mode": "patch", "patch": "*** Move File: a.py -> b/c.py\n*** Update File: d.py\n"}) == \
         ["d.py", "a.py", "b/c.py"]
 
@@ -1306,50 +1346,108 @@ def test_write_file_i_patch_nie_oprozniaja_chronionych_plikow(sr, monkeypatch, t
     assert w is None or "masowe kasowanie" not in w["message"]
 
 
-def test_blokada_kasowania_w_dzienniku(sr, monkeypatch, caplog):
+def test_blokada_kasowania_w_dzienniku(sr, monkeypatch, capfd):
     drzewo(sr)
     tryb_pracy(sr, monkeypatch, "yolo")
-    with caplog.at_level("WARNING", logger=z.__name__):
-        assert akcja(hak("terminal", command="rm -rf ~/dev")) == "block"
-    assert any("zablokowane kasowanie" in r.getMessage() and "YOLO" in r.getMessage() for r in caplog.records)
-
-
-def test_rozbior_zachowuje_tresc_heredocow():
-    polecenia, _ = z._rozbierz("python3 - <<'EOF'\nimport shutil\nEOF\ncat <<-X\n\tlinia\n\tX\n")
-    assert polecenia[0].heredoki == ["import shutil"] and polecenia[1].heredoki == ["linia"]
+    assert akcja(hak("terminal", command="rm -rf ~/dev")) == "block"
+    blad = capfd.readouterr().err
+    assert "zablokowane kasowanie" in blad and "YOLO" in blad
 
 
 # ------------------------------------------------------------------------------------------------ pracownicy kart
 # 16.11 22:38 Jarvo w rozmowie zabił poleceniem kill pracownika karty t_87d11e3a; dyspozytor trzy razy uruchamiał ją
-# od nowa (protocol violation). Atrapa tablicy procesów: pracownik karty, ffmpeg agenta i brama Hermesa (ten proces).
+# od nowa (protocol violation). Rust czyta prawdziwą tablicę procesów (/proc, ps), więc testowe procesy są prawdziwe:
+# pracownik karty, hermes, python i ffmpeg (własne argv[0], żeby killall/pkill widziały te nazwy).
 
-PRACOWNIK, FFMPEG, BRAMA = 500, 700, 100
+
+def _cmdline(pid):
+    if LINUX:
+        try:
+            return Path(f"/proc/{pid}/cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", "replace")
+        except OSError:
+            return ""
+    out = subprocess.run(["ps", "-ww", "-p", str(pid), "-o", "args="], capture_output=True, text=True)
+    return out.stdout
 
 
-def procesy_atrapa(monkeypatch):
-    p = z._Proces
-    monkeypatch.setattr(z, "_procesy", lambda: [
-        p(PRACOWNIK, BRAMA, PRACOWNIK, "hermes",
-          "/x/python -P -m hermes_cli.main -p jarvo --cli --accept-hooks chat -q work kanban task t_87d11e3a", "python",
-          "t_87d11e3a"),
-        p(FFMPEG, 1, FFMPEG, "ffmpeg", "ffmpeg -f x11grab -i :1 nagranie.mp4", "ffmpeg"),
-        p(BRAMA, 1, BRAMA, "hermes", "/x/python -P -m hermes_cli.main gateway run", "python")])
-    monkeypatch.setattr(z, "_ja", lambda: BRAMA)
+def _czekaj_na_cmdline(pid, fragment):
+    for _ in range(100):
+        if fragment in _cmdline(pid):
+            return
+        time.sleep(0.05)
+    raise RuntimeError(f"proces {pid} nie ma w linii poleceń {fragment!r}")
+
+
+@pytest.fixture
+def procesy():
+    """Prawdziwe procesy na POSIX: pracownik karty, hermes, python (chronione) i ffmpeg (wolny). Na Windows Rust nie
+    czyta tablicy procesów (zostaje sam bieżący proces), więc fixture zwraca None."""
+    if WINDOWS:
+        yield None
+        return
+    spi = "import time; time.sleep(120)"
+    karta = "t_87d11e3a"
+    env_baz = {k: v for k, v in os.environ.items() if k != "HERMES_KANBAN_TASK"}
+    chronione_env = {**env_baz, "HERMES_KANBAN_TASK": karta}
+
+    def uruchom(argv, env=None):
+        return subprocess.Popen(argv, executable=sys.executable, env=env or env_baz,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                start_new_session=True)
+
+    p = {
+        "pracownik": uruchom(["/x/python", "-P", "-c", spi, "chat", "-q", f"work kanban task {karta}", "hermes_cli"],
+                             chronione_env),
+        "hermes": uruchom(["hermes", "-c", spi, "hermes_cli", f"work kanban task {karta}"], chronione_env),
+        "python": uruchom(["python", "-c", spi, "hermes_cli", f"work kanban task {karta}"], chronione_env),
+        "ffmpeg": uruchom(["ffmpeg", "-c", spi, "-f", "x11grab", "-i", ":1", "nagranie.mp4"]),
+    }
+    try:
+        _czekaj_na_cmdline(p["pracownik"].pid, f"work kanban task {karta}")
+        _czekaj_na_cmdline(p["hermes"].pid, "hermes_cli")
+        _czekaj_na_cmdline(p["python"].pid, "hermes_cli")
+        _czekaj_na_cmdline(p["ffmpeg"].pid, "x11grab")
+        yield p
+    finally:
+        for proc in p.values():
+            proc.kill()
+            proc.wait(timeout=5)
 
 
 ZABIJANIE = [
-    f"kill {PRACOWNIK}", f"kill -9 {PRACOWNIK}", f"kill -s KILL {PRACOWNIK}", f"sudo kill -TERM {PRACOWNIK}",
-    f"kill -- -{PRACOWNIK}", "kill -9 -1", f"kill {BRAMA}", "kill $PPID", "kill -9 $(pgrep -f 'work kanban task')",
-    "kill $(pgrep -f t_87d11e3a)", "pgrep -f kanban | xargs kill -9", "pkill -f 'kanban task'", "pkill -f hermes_cli",
-    "pkill -9 -f 'python -P'", f"pkill -P {BRAMA}", "killall hermes", "killall -9 python",
-    f"bash -c 'kill {PRACOWNIK}'", f"nice -n 10 kill {PRACOWNIK}", f"python3 -c 'import os; os.kill({PRACOWNIK}, 9)'",
+    pytest.param("kill {P}", id="kill P"),
+    pytest.param("kill -9 {P}", id="kill -9 P"),
+    pytest.param("kill -s KILL {P}", id="kill -s KILL P"),
+    pytest.param("sudo kill -TERM {P}", id="sudo kill -TERM P"),
+    pytest.param("kill -- -{P}", id="kill -- -P",
+                 marks=pytest.mark.skipif(WINDOWS, reason="grupa procesów wymaga tablicy procesów")),
+    pytest.param("kill -9 -1", id="kill -9 -1"),
+    pytest.param("kill {B}", id="kill B"),
+    pytest.param("kill $PPID", id="kill $PPID"),
+    pytest.param("kill -9 $(pgrep -f 'work kanban task')", id="kill -9 $(pgrep -f work kanban task)"),
+    pytest.param("kill $(pgrep -f t_87d11e3a)", id="kill $(pgrep -f t_87d11e3a)"),
+    pytest.param("pgrep -f kanban | xargs kill -9", id="pgrep -f kanban | xargs kill -9"),
+    pytest.param("pkill -f 'kanban task'", id="pkill -f 'kanban task'"),
+    pytest.param("pkill -f hermes_cli", id="pkill -f hermes_cli"),
+    pytest.param("pkill -9 -f 'python -P'", id="pkill -9 -f 'python -P'",
+                 marks=pytest.mark.skipif(WINDOWS, reason="wzorzec trafia w prawdziwy proces")),
+    pytest.param("pkill -P {B}", id="pkill -P B",
+                 marks=pytest.mark.skipif(WINDOWS, reason="rodzic procesu wymaga tablicy procesów")),
+    pytest.param("killall hermes", id="killall hermes"),
+    pytest.param("killall -9 python", id="killall -9 python",
+                 marks=pytest.mark.skipif(WINDOWS, reason="nazwa procesu wymaga tablicy procesów")),
+    pytest.param("bash -c 'kill {P}'", id="bash -c 'kill P'"),
+    pytest.param("nice -n 10 kill {P}", id="nice -n 10 kill P"),
+    pytest.param("python3 -c 'import os; os.kill({P}, 9)'", id="python3 -c 'import os; os.kill(P, 9)'"),
 ]
 
 
 @pytest.mark.parametrize("tryb", TRYBY_PRACY)
-@pytest.mark.parametrize("polecenie", ZABIJANIE)
-def test_zabicie_pracownika_karty_zablokowane_w_kazdym_trybie(sr, monkeypatch, tryb, polecenie):
-    procesy_atrapa(monkeypatch)
+@pytest.mark.parametrize("szablon", ZABIJANIE)
+def test_zabicie_pracownika_karty_zablokowane_w_kazdym_trybie(sr, monkeypatch, tryb, procesy, szablon):
+    P = procesy["pracownik"].pid if procesy else os.getpid()
+    B = os.getpid()
+    polecenie = szablon.format(P=P, B=B)
     tryb_pracy(sr, monkeypatch, tryb)
     w = hak("terminal", command=polecenie)
     assert akcja(w) == "block" and "zabicie pracownika karty" in w["message"], (polecenie, w)
@@ -1360,34 +1458,45 @@ def test_zabicie_pracownika_karty_zablokowane_w_kazdym_trybie(sr, monkeypatch, t
         assert "kanban_block(task_id=" in w["message"]
 
 
-def test_zabicie_pracownika_rada_z_numerem_karty(sr, monkeypatch):
-    procesy_atrapa(monkeypatch)
-    w = hak("terminal", command=f"kill -9 {PRACOWNIK}")
+@pytest.mark.skipif(WINDOWS, reason="numer karty z prawdziwego procesu wymaga tablicy procesów")
+def test_zabicie_pracownika_rada_z_numerem_karty(sr, procesy):
+    P = procesy["pracownik"].pid
+    w = hak("terminal", command=f"kill -9 {P}")
     assert 'kanban_block(task_id="t_87d11e3a"' in w["message"] and "pracownika karty t_87d11e3a" in w["message"]
 
 
 ZABIJANIE_DOZWOLONE = [
-    f"kill {FFMPEG}", f"kill -INT {FFMPEG}", "pkill ffmpeg", "pkill -f x11grab", "killall ffmpeg",
-    f"kill -0 {PRACOWNIK}", "kill %1", "kill $(cat /tmp/nagranie.pid)", "pgrep ffmpeg | xargs kill",
-    "kill -l", f"python3 -c 'import os; os.kill({FFMPEG}, 2)'",
+    pytest.param("kill {F}", id="kill F"),
+    pytest.param("kill -INT {F}", id="kill -INT F"),
+    pytest.param("pkill ffmpeg", id="pkill ffmpeg"),
+    pytest.param("pkill -f x11grab", id="pkill -f x11grab"),
+    pytest.param("killall ffmpeg", id="killall ffmpeg"),
+    pytest.param("kill -0 {P}", id="kill -0 P"),
+    pytest.param("kill %1", id="kill %1"),
+    pytest.param("kill $(cat /tmp/nagranie.pid)", id="kill $(cat /tmp/nagranie.pid)"),
+    pytest.param("pgrep ffmpeg | xargs kill", id="pgrep ffmpeg | xargs kill"),
+    pytest.param("kill -l", id="kill -l"),
+    pytest.param("python3 -c 'import os; os.kill({F}, 2)'", id="python3 -c 'import os; os.kill(F, 2)'"),
 ]
 
 
 @pytest.mark.parametrize("tryb", TRYBY_PRACY)
-@pytest.mark.parametrize("polecenie", ZABIJANIE_DOZWOLONE)
-def test_zatrzymanie_wlasnego_procesu_bez_blokady(sr, monkeypatch, tryb, polecenie):
-    procesy_atrapa(monkeypatch)
+@pytest.mark.parametrize("szablon", ZABIJANIE_DOZWOLONE)
+def test_zatrzymanie_wlasnego_procesu_bez_blokady(sr, monkeypatch, tryb, procesy, szablon):
+    F = procesy["ffmpeg"].pid if procesy else 987654
+    P = procesy["pracownik"].pid if procesy else 987653
+    polecenie = szablon.format(F=F, P=P)
     tryb_pracy(sr, monkeypatch, tryb)
     w = hak("terminal", command=polecenie)
     assert w is None or "zabicie pracownika" not in w["message"], (polecenie, w)
 
 
-def test_zabicie_pracownika_z_execute_code_i_procesu_w_tle(sr, monkeypatch):
-    procesy_atrapa(monkeypatch)
+def test_zabicie_pracownika_z_execute_code_i_procesu_w_tle(sr, monkeypatch, procesy):
+    P = procesy["pracownik"].pid if procesy else os.getpid()
     tryb_pracy(sr, monkeypatch, "kanban")
-    assert akcja(hak("execute_code", code=f"import os, signal\nos.kill({PRACOWNIK}, signal.SIGKILL)\n")) == "block"
+    assert akcja(hak("execute_code", code=f"import os, signal\nos.kill({P}, signal.SIGKILL)\n")) == "block"
     assert akcja(hak("execute_code", code="import os\nos.system('pkill -f \"work kanban task\"')\n")) == "block"
-    w = hak("process_manage", action="write", session_id="proc_1", data=f"kill {PRACOWNIK}\n")
+    w = hak("process_manage", action="write", session_id="proc_1", data=f"kill {P}\n")
     assert akcja(w) == "block" and "zabicie pracownika karty" in w["message"]
 
 
@@ -1395,23 +1504,21 @@ def test_zabicie_pracownika_z_execute_code_i_procesu_w_tle(sr, monkeypatch):
 def test_pracownik_karty_rozpoznany_w_prawdziwych_procesach(sr, monkeypatch):
     """Jak Hermes uruchamia pracownika (kanban_db_dispatch._worker_argv: `… chat -q "work kanban task <karta>"`,
     otoczenie HERMES_KANBAN_TASK): rozpoznanie po linii poleceń i po otoczeniu procesu Hermesa."""
-    import subprocess
-    import time
     spi = "import time; time.sleep(60)"
     po_linii = subprocess.Popen([sys.executable, "-c", spi, "chat", "-q", "work kanban task t_0badc0de"])
     po_otoczeniu = subprocess.Popen([sys.executable, "-c", spi, "hermes_cli"],
                                     env={**os.environ, "HERMES_KANBAN_TASK": "t_0ddba11a"})
     obcy = subprocess.Popen([sys.executable, "-c", spi, "ffmpeg"])
     try:
+        w1 = w2 = None
         for _ in range(50):
-            karty = {p.pid: p.karta for p in z._procesy()}
-            if karty.get(po_linii.pid) and karty.get(po_otoczeniu.pid):
+            w1 = hak("terminal", command=f"kill -9 {po_linii.pid}")
+            w2 = hak("terminal", command=f"kill -9 {po_otoczeniu.pid}")
+            if akcja(w1) == "block" and akcja(w2) == "block":
                 break
             time.sleep(0.1)
-        assert karty.get(po_linii.pid) == "t_0badc0de" and karty.get(po_otoczeniu.pid) == "t_0ddba11a"
-        assert not karty.get(obcy.pid)
-        w = hak("terminal", command=f"kill -9 {po_linii.pid}")
-        assert akcja(w) == "block" and "t_0badc0de" in w["message"]
+        assert akcja(w1) == "block" and "t_0badc0de" in w1["message"], w1
+        assert akcja(w2) == "block" and "t_0ddba11a" in w2["message"], w2
         assert akcja(hak("terminal", command=f"kill {os.getpid()}")) == "block"     # proces Hermesa tej wtyczki
         w = hak("terminal", command=f"kill {obcy.pid}")
         assert w is None or "zabicie pracownika" not in w["message"]
@@ -1421,12 +1528,12 @@ def test_pracownik_karty_rozpoznany_w_prawdziwych_procesach(sr, monkeypatch):
             p.wait()
 
 
-def test_blokada_zabicia_w_dzienniku(sr, monkeypatch, caplog):
-    procesy_atrapa(monkeypatch)
+def test_blokada_zabicia_w_dzienniku(sr, monkeypatch, procesy, capfd):
+    P = procesy["pracownik"].pid if procesy else os.getpid()
     tryb_pracy(sr, monkeypatch, "yolo")
-    with caplog.at_level("WARNING", logger=z.__name__):
-        assert akcja(hak("terminal", command=f"kill -9 {PRACOWNIK}")) == "block"
-    assert any("zablokowane zabicie pracownika karty" in r.getMessage() for r in caplog.records)
+    assert akcja(hak("terminal", command=f"kill -9 {P}")) == "block"
+    blad = capfd.readouterr().err
+    assert "zablokowane zabicie pracownika karty" in blad
 
 
 # ------------------------------------------------------------------------------------------------ decyzje właściciela
@@ -1624,7 +1731,7 @@ def test_auto_smart_bez_zgody_to_blokada_od_razu(sr, smart, werdykt, narzedzie, 
     assert akcja(w) == "block", w
     assert ("uznał" if werdykt == "deny" else "nie ocenił") in w["message"] and "jednym zdaniem" in w["message"]
     # 30.11: po odmowie agent prosił właściciela o „odblokowanie kroku w zabezpieczeniu terminala”
-    assert w["message"].endswith(z.BEZ_ZGODY.strip()) and "nie prosisz o nią właściciela" in z.BEZ_ZGODY
+    assert w["message"].endswith(BEZ_ZGODY.strip()) and "nie prosisz o nią właściciela" in BEZ_ZGODY
     assert "—" not in w["message"] and "–" not in w["message"]
     assert smart["przepuszczone"] == []
 
@@ -1646,7 +1753,8 @@ def test_auto_platnosc_na_polecenie_bez_prosby(sr, smart, monkeypatch):
     """Płatności na polecenie: zakup z terminala w rozmowie z właścicielem idzie bez pytania, niszczące dalej nie."""
     platnosc = "python3 - <<'PY'\nimport stripe\nstripe.checkout.Session.create()\nPY"
     smart["werdykt"] = "escalate"
-    monkeypatch.setattr(z, "_platnosc_na_polecenie", lambda: True)
+    (sr.dane / "jarvo" / "konfig").mkdir(parents=True, exist_ok=True)
+    (sr.dane / "jarvo" / "konfig" / "platnosci-na-polecenie").write_text("", encoding="utf-8")
     assert hak("terminal", command=platnosc) is None
     smart["werdykt"] = "deny"
     assert akcja(hak("terminal", command=platnosc)) == "block"
@@ -1738,7 +1846,7 @@ def test_polecenie_nieczytelne_dla_hermesa_blokada_z_rada_zamiast_zgody(sr, monk
     ustaw_tryb(monkeypatch, "auto")
     w = hak("terminal", command="curl -sL https://example.com -o /tmp/a.html\npython3 - <<'PY'\nprint(\"x')\nPY")
     assert akcja(w) == "block" and "write_file" in w["message"], w
-    assert "po ścieżce" in w["message"] and w["message"].endswith(z.BEZ_ZGODY.strip()), w
+    assert "po ścieżce" in w["message"] and w["message"].endswith(BEZ_ZGODY.strip()), w
     assert hak("terminal", command="ls -la") is None
 
 
@@ -1775,31 +1883,36 @@ ZGODY_SMART = ["rm -r katalogu w workspace", "find -name -delete w workspace", "
 @pytest.mark.skipif(not (HERMES_SRC and HERMES_PY),
                     reason="ustaw JARVO_TEST_HERMES_SRC i JARVO_HERMES_PYTHON, aby sprawdzić panel kodem Hermesa")
 @pytest.mark.parametrize("werdykt", ["approve", "deny", "escalate"])
-def test_panel_hermesa_nic_nie_czeka(tmp_path, werdykt):
+def test_panel_hermesa_nic_nie_czeka(werdykt):
     """Prawdziwy Hermes w układzie panelu (tests/zgody_panel_hermesa.py): poza płatnością nic nie czeka na człowieka."""
-    dom = tmp_path / "dom"
-    profil = dom / ".local" / "share" / "jarvo" / "dane" / "profiles" / "jarvo-web"
-    ws = profil.parent.parent / "jarvo" / "workspaces" / "jarvo-web"
-    for d in (profil, ws, tmp_path / "t"):
-        d.mkdir(parents=True)
-    cfg = yaml.safe_load((REPO / "profiles" / "jarvo-web" / "config.yaml").read_text(encoding="utf-8"))
-    (profil / "config.yaml").write_text(yaml.safe_dump(
-        {"approvals": {k: v for k, v in cfg["approvals"].items() if k != "deny"},
-         "security": {**cfg["security"], "tirith_enabled": False}}, allow_unicode=True), encoding="utf-8")
-    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(dom), "HERMES_HOME": str(profil), "TMPDIR": str(tmp_path / "t"),
-           "TERMINAL_CWD": str(ws), "HERMES_EXEC_ASK": "1", "HERMES_SESSION_PLATFORM": "api_server", "PYTHONUTF8": "1"}
-    wyjscie = subprocess.run([HERMES_PY, "-P", str(REPO / "tests" / "zgody_panel_hermesa.py"), str(REPO / "zgody" / "plugin"),
-                              werdykt], cwd=HERMES_SRC, env=env, capture_output=True, text=True, timeout=300,
-                             check=True).stdout
-    w = json.loads(next(l for l in wyjscie.splitlines() if l.startswith("WYNIK "))[len("WYNIK "):])
-    czeka = {k for k, v in w.items() if v.startswith("CZEKA")}
-    assert czeka == ({"płatność w heredocu"} if werdykt == "escalate" else set()), w
-    for przypadek in ("incydent 27.11: rm -f pliku bazy w profilu + rmdir", "rm -rf katalogu w danych Jarva (05:15:38)",
-                      "nadpisanie pamięci > w danych Jarva", "git reset --hard w projekcie", "write_file ~/.ssh/config"):
-        assert w[przypadek] == "blok", (przypadek, w)
-    for przypadek in ("rm pliku w workspace", "nadpisanie pliku > w workspace", "dopisanie >> do .git/config projektu",
-                      "pkill -f chromium", "write_file AGENTS.md w projekcie",
-                      "write_file pamięci w danych Jarva"):
-        assert w[przypadek] == "przechodzi", (przypadek, w)
-    for przypadek in ZGODY_SMART:
-        assert w[przypadek] == ("przechodzi" if werdykt == "approve" else "blok"), (przypadek, w)
+    with tempfile.TemporaryDirectory(prefix=".tz-", dir=REPO) as td:
+        baza = Path(td)
+        dom = baza / "dom"
+        profil = dom / ".local" / "share" / "jarvo" / "dane" / "profiles" / "jarvo-web"
+        ws = profil.parent.parent / "jarvo" / "workspaces" / "jarvo-web"
+        for d in (profil, ws, baza / "t"):
+            d.mkdir(parents=True)
+        cfg = yaml.safe_load((REPO / "profiles" / "jarvo-web" / "config.yaml").read_text(encoding="utf-8"))
+        (profil / "config.yaml").write_text(yaml.safe_dump(
+            {"approvals": {k: v for k, v in cfg["approvals"].items() if k != "deny"},
+             "security": {**cfg["security"], "tirith_enabled": False}}, allow_unicode=True), encoding="utf-8")
+        pythonpath = os.pathsep.join(p for p in (str(REPO), os.environ.get("PYTHONPATH", "")) if p)
+        env = {"PATH": os.environ.get("PATH", ""), "HOME": str(dom), "HERMES_HOME": str(profil),
+               "TMPDIR": str(baza / "t"), "TERMINAL_CWD": str(ws), "HERMES_EXEC_ASK": "1",
+               "HERMES_SESSION_PLATFORM": "api_server", "PYTHONUTF8": "1", "PYTHONPATH": pythonpath}
+        wyjscie = subprocess.run([HERMES_PY, "-P", str(REPO / "tests" / "zgody_panel_hermesa.py"),
+                                  str(REPO / "zgody" / "plugin"), werdykt], cwd=HERMES_SRC, env=env,
+                                 capture_output=True, text=True, timeout=300, check=True).stdout
+        w = json.loads(next(l for l in wyjscie.splitlines() if l.startswith("WYNIK "))[len("WYNIK "):])
+        czeka = {k for k, v in w.items() if v.startswith("CZEKA")}
+        assert czeka == ({"płatność w heredocu"} if werdykt == "escalate" else set()), w
+        for przypadek in ("incydent 27.11: rm -f pliku bazy w profilu + rmdir",
+                          "rm -rf katalogu w danych Jarva (05:15:38)", "nadpisanie pamięci > w danych Jarva",
+                          "git reset --hard w projekcie", "write_file ~/.ssh/config"):
+            assert w[przypadek] == "blok", (przypadek, w)
+        for przypadek in ("rm pliku w workspace", "nadpisanie pliku > w workspace",
+                          "dopisanie >> do .git/config projektu", "pkill -f chromium",
+                          "write_file AGENTS.md w projekcie", "write_file pamięci w danych Jarva"):
+            assert w[przypadek] == "przechodzi", (przypadek, w)
+        for przypadek in ZGODY_SMART:
+            assert w[przypadek] == ("przechodzi" if werdykt == "approve" else "blok"), (przypadek, w)
