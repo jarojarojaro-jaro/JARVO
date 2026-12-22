@@ -979,6 +979,37 @@ fn znajdz_zgode_platnosci(dane: &Path, strona: Option<&str>, teraz_opt: Option<f
     None
 }
 
+/// `aktywne_zgody` z `komputer/zgoda_karty.py`: najnowsza decyzja sklepu wygrywa, także dla poddomen;
+/// pośrednicy i zgody bez adresata nie idą do przekazania.
+fn aktywne_zgody(zgody: &[Map<String, Value>], teraz: f64) -> Vec<Map<String, Value>> {
+    let mut nowsze: HashSet<String> = HashSet::new();
+    let mut do_przekazania: Vec<Map<String, Value>> = Vec::new();
+    for z in zgody.iter().rev() {
+        let sklep = z.get("odbiorca").and_then(Value::as_str).unwrap_or("").to_owned();
+        if nowsze.contains(&sklep) {
+            continue;
+        }
+        nowsze.insert(sklep.clone());
+        let zlecenie = matches!(z.get("zlecenie"), Some(Value::Bool(true)));
+        let adresat = z.get("adresat").is_some_and(prawdziwa);
+        let uzyta_none = matches!(z.get("uzyta_at"), Some(Value::Null));
+        let utworzona = z.get("utworzona").and_then(czas_value);
+        let wazna_do = z.get("wazna_do").and_then(czas_value);
+        let w_terminie = matches!((utworzona, wazna_do), (Some(od), Some(kres)) if od <= teraz && teraz < kres);
+        if !(zlecenie && adresat && uzyta_none && w_terminie) {
+            continue;
+        }
+        let poddomena = sklep
+            .match_indices('.')
+            .any(|(i, _)| nowsze.contains(&sklep[i + 1..]));
+        if !posrednik(Some(sklep.as_str())) && !poddomena {
+            do_przekazania.push(z.clone());
+        }
+    }
+    do_przekazania.reverse();
+    do_przekazania
+}
+
 fn wartosci_rowne(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Null, Value::Null) => true,
@@ -1653,6 +1684,148 @@ fn przekaz_zgode(
         wynik.insert("przebiegi".to_owned(), Value::Array(vec![Value::Object(p)]));
     }
     Ok(wynik)
+}
+
+// ------------------------------------------------------------------------------------------- odzyskiwanie zgód
+
+fn blad_sqlite_tekst(blad: BladSqlite) -> String {
+    blad.0.to_string()
+}
+
+/// Jedna aktywna zgoda po restarcie: odtwórz brakujący wpis i przebieg, chyba że decyzja się zmieniła,
+/// wpis już jest albo w międzyczasie pojawił się późniejszy wpis (wtedy przebieg czeka jako `wstrzymane`).
+fn odzyskaj_zgode(
+    home: &Path,
+    db: &Rozmowy<BazaSqlite>,
+    z: &Map<String, Value>,
+) -> Result<Option<(String, bool)>, BladSqlite> {
+    let zrodlo = z.get("zrodlo").and_then(Value::as_str).unwrap_or("");
+    let (wid, poz) = match zrodlo.split_once(':') {
+        Some((wid, poz)) => (wid, poz),
+        None => (zrodlo, ""),
+    };
+    if poz.is_empty() {
+        return Ok(None);
+    }
+    let baza = db.polaczenie();
+    let Some(w) = db.watek(baza, wid)? else {
+        return Ok(None);
+    };
+    if w.get("usuniety_at").is_some_and(prawdziwa) || w.get("archiwum").is_some_and(prawdziwa) {
+        return Ok(None);
+    }
+    let adresat = z.get("adresat").and_then(Value::as_str).unwrap_or("");
+    let kwota = z.get("kwota").and_then(Value::as_str).unwrap_or("");
+    let odbiorca = z.get("odbiorca").and_then(Value::as_str).unwrap_or("");
+    let slad = slad_klikniecia(zrodlo, adresat, kwota, odbiorca);
+    let Some(koniec) = db.meta(baza, &slad, None)?.filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let z_id = z.get("id").and_then(Value::as_str).unwrap_or("");
+    if db.wpis_po_kluczu_baza(baza, wid, z_id)?.is_some() {
+        return Ok(None);
+    }
+    let mut agent = koordynator_z(&w);
+    if w.get("rozmowca").is_some_and(prawdziwa) {
+        let klucz = w.get("rozmowca").map(wartosc_jako_napis).unwrap_or_default();
+        let Some(r) = db.rozmowca(baza, &klucz)? else {
+            return Ok(None);
+        };
+        if r.get("usuniety_at").is_some_and(prawdziwa) {
+            return Ok(None);
+        }
+        let zaplecze = r.get("zaplecze").and_then(Value::as_str).unwrap_or("");
+        let pole = if zaplecze == "hermes" { "cel" } else { "klucz" };
+        agent = wartosc_jako_napis(r.get(pole).unwrap_or(&Value::Null));
+    }
+    if agent != adresat {
+        return Ok(None);
+    }
+    let tekst = format!("Zgoda na płatność kliknięta w panelu: {kwota}, {odbiorca}.");
+    let utworzona = z.get("utworzona").and_then(czas_value).unwrap_or_else(czas_systemowy);
+    let czat = w.get("czat").is_some_and(prawdziwa);
+    let omp = w.get("zaplecze").and_then(Value::as_str) == Some("omp");
+    let mut ot = crate::rozmowy::System;
+    let mut przerwanie = || Ok::<(), std::io::Error>(());
+    let mut k = Kontekst {
+        ot: &mut ot,
+        przerwanie: &mut przerwanie,
+    };
+    let guard = db.tx_wejscie(&mut k)?;
+    let wynik = (|| -> Result<Option<(String, bool)>, BladSqlite> {
+        let aktualna = znajdz_zgode_platnosci(home, Some(odbiorca), None);
+        if !aktualna.as_ref().is_some_and(|a| rowne_map(a, z)) {
+            return Ok(None);
+        }
+        let pozniejsze = !db.ten_sam_koniec_watku(db.polaczenie(), wid, &koniec)?;
+        let adresaci = [Value::String(agent.clone())];
+        let dane = Map::new();
+        let wpis = db.dodaj_wpis(
+            &mut k,
+            wid,
+            "wlasciciel",
+            &tekst,
+            &tekst,
+            &adresaci,
+            "jarvo",
+            &[],
+            &[],
+            &dane,
+            Some(z_id),
+            Some(utworzona),
+        )?;
+        if wpis.get("powtorzony").is_some_and(prawdziwa) {
+            return Ok(None);
+        }
+        let _ = db.usun_meta(&mut k, &slad)?;
+        if !omp {
+            let _ = db.zapewnij_czlonka(&mut k, wid, &agent, "rozmowa")?;
+        }
+        let wpis_id = wpis.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
+        let q = zlec(db, &mut k, wid, &wpis_id, &agent, &tekst, &[], &wpis_id, false, czat)?;
+        let q_id = q.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
+        if pozniejsze {
+            let mut pola = Map::new();
+            pola.insert("powod".to_owned(), Value::String("wstrzymane".to_owned()));
+            let _ = db.zmien_przebieg(&mut k, &q_id, pola)?;
+        } else {
+            let at = wpis.get("utworzony_at").and_then(liczba_f64).unwrap_or(utworzona);
+            let _ = db.aktywnosc(&mut k, wid, at, Some(format!("Ty: {tekst}")), 0, None, None)?;
+        }
+        Ok(Some((q_id, pozniejsze)))
+    })();
+    match wynik {
+        Ok(wynik) => {
+            db.tx_wyjscie(guard, true, &mut k)?;
+            Ok(wynik)
+        }
+        Err(e) => {
+            let _ = db.tx_wyjscie(guard, false, &mut k);
+            Err(e)
+        }
+    }
+}
+
+/// `odzyskaj_zgody` z `hq/plugin/trasy_rozmow.py` (wołane przez `silnik.py` przed startem rejestru):
+/// po awarii między zapisem zgody i wpisem odtwarza tylko brakującą wiadomość i przebieg.
+pub(crate) fn odzyskaj_zgody(rej: &crate::rejestr::Rejestr) -> Result<(), String> {
+    let baza_rozmow = rej.db().map_err(blad_sqlite_tekst)?;
+    let db = baza_rozmow.as_ref();
+    let home = rej.home();
+    let zgody = match czytaj_zgody(home) {
+        Ok(zgody) => aktywne_zgody(&zgody, czas_systemowy()),
+        Err(_) => {
+            eprintln!("jarvo-hq: nie można odczytać zgód płatności: ValueError");
+            return Ok(());
+        }
+    };
+    for z in &zgody {
+        if let Some((q_id, wstrzymane)) = odzyskaj_zgode(home, db, z).map_err(blad_sqlite_tekst)? {
+            let wstrzymane = if wstrzymane { "True" } else { "False" };
+            eprintln!("jarvo-hq: odzyskano przekazanie zgody {q_id}, wstrzymane={wstrzymane}");
+        }
+    }
+    Ok(())
 }
 
 // ------------------------------------------------------------------------------------------- oś dla skanu prośby
