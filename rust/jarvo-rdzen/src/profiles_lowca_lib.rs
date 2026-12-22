@@ -1794,7 +1794,10 @@ mod testy {
             #[cfg(unix)]
             assert_eq!(
                 blad.to_string(),
-                format!("{url}: <urlopen error [Errno 111] Connection refused>")
+                format!(
+                    "{url}: <urlopen error [Errno {}] Connection refused>",
+                    libc::ECONNREFUSED
+                )
             );
             #[cfg(windows)]
             assert!(blad.to_string().contains("WinError 10061"), "{blad}");
