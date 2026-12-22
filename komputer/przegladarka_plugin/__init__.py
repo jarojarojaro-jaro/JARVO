@@ -35,6 +35,9 @@ def _hermes(stos):
     strona = sejf = None
     konteksty = {}
 
+    def skup(*args):
+        bv._focus_bound_origin(*args)       # oddaje _CheckedPage, który nie przejdzie przez potok; stronę czyta strona_biezaca
+
     def strona_biezaca(tid):
         nonlocal strona
         strona = bv._current_page_check(tid)
@@ -62,7 +65,7 @@ def _hermes(stos):
 
     return {
         "importy": lambda: {"ok": True},
-        "focus_bound_origin": bv._focus_bound_origin,
+        "focus_bound_origin": skup,
         "current_page_check": strona_biezaca,
         "unreadable_page_refusal": lambda *a: opcja("_unreadable_page_refusal", *a),
         "pinned_enter": lambda tid: otworz("_pinned_page_session", tid, strona),
