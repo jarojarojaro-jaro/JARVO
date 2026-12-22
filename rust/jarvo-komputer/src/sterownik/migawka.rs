@@ -1,8 +1,10 @@
 use super::dom::{
-    bounds_f64, bounds_ok, casefold, obetnij, pole_tekst, pusty_adres, rola_zasad, tablica, wezel_snapshot,
-    zaokraglij_py,
+    bounds_f64, bounds_ok, casefold, obetnij, pusty_adres, rola_zasad, tablica, wezel_snapshot, zaokraglij_py,
 };
 use super::*;
+
+use indexmap::IndexMap;
+use std::fmt::Write as _;
 
 pub(crate) struct SurowyElement {
     pub(crate) el: Value,
@@ -76,13 +78,13 @@ struct Budowa<'a> {
     okno: &'a Okno,
     snapy: &'a HashMap<String, Value>,
     przes: &'a HashMap<String, (f64, f64)>,
-    wlasciciele: &'a HashMap<(String, Option<i64>), String>,
+    wlasciciele: &'a IndexMap<String, IndexMap<Option<i64>, String>>,
     sesja_ramki: &'a HashMap<String, String>,
     puste: &'a HashSet<String>,
     glowna: String,
     surowe: Vec<SurowyElement>,
     odwiedzone_ramki: HashSet<String>,
-    przyklejone: HashMap<(String, i64), bool>,
+    przyklejone: HashMap<String, HashMap<i64, bool>>,
     nazwy_pol: HashMap<String, Vec<String>>,
     niewczytane: HashSet<(String, i64)>,
 }
@@ -113,7 +115,7 @@ impl<'a> Budowa<'a> {
             if droga.len() >= 512 {
                 break;
             }
-            if let Some(&w) = self.przyklejone.get(&(sesja.to_owned(), b)) {
+            if let Some(&w) = self.przyklejone.get(sesja).and_then(|m| m.get(&b)) {
                 wynik = w;
                 break;
             }
@@ -133,8 +135,15 @@ impl<'a> Budowa<'a> {
             }
             bid = w.get("rodzic").and_then(Value::as_i64);
         }
-        for b in droga {
-            self.przyklejone.insert((sesja.to_owned(), b), wynik);
+        if !droga.is_empty() {
+            if !self.przyklejone.contains_key(sesja) {
+                self.przyklejone.insert(sesja.to_owned(), HashMap::new());
+            }
+            if let Some(mapa) = self.przyklejone.get_mut(sesja) {
+                for b in droga {
+                    mapa.insert(b, wynik);
+                }
+            }
         }
         wynik
     }
@@ -166,13 +175,13 @@ impl<'a> Budowa<'a> {
     fn etykieta_zaznaczona(&self, sesja: &str, bid: Option<i64>) -> bool {
         let s = self.snapy.get(sesja);
         let wezly = s.and_then(|s| s.get("wezly")).and_then(Value::as_object);
-        let klucz_bid = bid.map(|b| b.to_string());
-        let w = match wezly {
-            Some(m) => match &klucz_bid {
-                Some(k) => m.get(k.as_str()),
-                None => None,
-            },
-            None => None,
+        let mut klucz = String::new();
+        let w = if let (Some(m), Some(b)) = (wezly, bid) {
+            klucz.clear();
+            let _ = write!(klucz, "{b}");
+            m.get(klucz.as_str())
+        } else {
+            None
         };
         let atr_w = w.and_then(|w| w.get("atr")).and_then(Value::as_object);
         let dla = atr_w.and_then(|m| m.get("for"));
@@ -184,8 +193,9 @@ impl<'a> Budowa<'a> {
             let Some(z) = z_val.as_i64() else {
                 continue;
             };
-            let klucz_z = z.to_string();
-            let wz = wezly.and_then(|m| m.get(klucz_z.as_str()));
+            klucz.clear();
+            let _ = write!(klucz, "{z}");
+            let wz = wezly.and_then(|m| m.get(klucz.as_str()));
             if let Some(dla_val) = dla {
                 if prawda(dla_val) {
                     let doc_wz = wz.and_then(|n| n.get("doc"));
@@ -207,9 +217,10 @@ impl<'a> Budowa<'a> {
                 if Some(pv) == bid {
                     return true;
                 }
-                let klucz_p = pv.to_string();
+                klucz.clear();
+                let _ = write!(klucz, "{pv}");
                 p = wezly
-                    .and_then(|m| m.get(klucz_p.as_str()))
+                    .and_then(|m| m.get(klucz.as_str()))
                     .and_then(|n| n.get("rodzic"))
                     .and_then(Value::as_i64);
             }
@@ -245,11 +256,8 @@ impl<'a> Budowa<'a> {
                 }
             }
         }
-        czesci
-            .into_iter()
-            .filter(|c| !c.trim().is_empty())
-            .collect::<Vec<_>>()
-            .join(" ")
+        czesci.retain(|c| !c.trim().is_empty());
+        czesci.join(" ")
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -280,7 +288,11 @@ impl<'a> Budowa<'a> {
             .map(|v| tekst_lub_pusty(Some(v)).to_lowercase())
             .unwrap_or_default();
         let mut rola = rola_zasad(&r_cdp, &typ);
-        let mut fid = self.wlasciciele.get(&(sesja.to_owned(), bid)).cloned();
+        let mut fid = self
+            .wlasciciele
+            .get(sesja)
+            .and_then(|m| m.get(&bid))
+            .cloned();
         if rola == "document web" && rodzic.is_some() {
             rola = "document frame".to_owned();
         }
@@ -375,18 +387,21 @@ impl<'a> Budowa<'a> {
             }
             let prost = self.prostokat(sesja, bid);
             if rola == "internal frame" {
-                let src = w_snap
+                let src_puste = match w_snap
                     .and_then(|w| w.get("atr"))
                     .and_then(Value::as_object)
                     .and_then(|m| m.get("src"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
+                {
+                    None => true,
+                    Some(Value::String(s)) => pusty_adres(s),
+                    Some(_) => false,
+                };
                 let fid_ma_drzewo = fid
                     .as_ref()
                     .and_then(|f| drzewa.get(f.as_str()))
                     .is_some_and(|v| !v.is_empty());
                 let fid_puste = fid.as_ref().is_some_and(|f| self.puste.contains(f.as_str()));
-                if !fid_ma_drzewo || (fid_puste && !pusty_adres(src)) {
+                if !fid_ma_drzewo || (fid_puste && !src_puste) {
                     if let Some(b) = bid {
                         self.niewczytane.insert((sesja.to_owned(), b));
                     }
@@ -525,19 +540,16 @@ impl Sterownik {
                 mut info,
                 niewczytane,
             } = self.odczytaj_elementy(okno, zasloniete)?;
-            let nowe = {
-                let dane = okno.stan();
-                niewczytane.iter().any(|x| !dane.niewczytane.contains(x))
-            };
-            if !nowe || czas() >= koniec {
-                {
-                    let mut dane = okno.stan();
-                    dane.niewczytane = niewczytane.clone();
+            {
+                let mut dane = okno.stan();
+                let nowe = niewczytane.iter().any(|x| !dane.niewczytane.contains(x));
+                if !nowe || czas() >= koniec {
+                    dane.niewczytane = niewczytane;
+                    if let Some(obj) = info.as_object_mut() {
+                        obj.insert("nowe_niewczytane".to_owned(), Value::Bool(nowe));
+                    }
+                    return Ok((elementy, mapa, info));
                 }
-                if let Some(obj) = info.as_object_mut() {
-                    obj.insert("nowe_niewczytane".to_owned(), Value::Bool(nowe));
-                }
-                return Ok((elementy, mapa, info));
             }
             std::thread::sleep(Duration::from_millis(50));
         }
@@ -546,44 +558,56 @@ impl Sterownik {
     pub(crate) fn odczytaj_elementy(&self, okno: &Okno, zasloniete: bool) -> Wynik<OdczytElementow> {
         let mut ramki = self.ramki_okna_wynik(okno)?;
         let mut snapy: HashMap<String, Value> = HashMap::new();
+        let mut kolejnosc_sesji: Vec<String> = Vec::new();
         for r in &ramki {
-            let sesja = pole_tekst(r, "sesja");
-            if snapy.contains_key(sesja.as_str()) {
+            let sesja = r.get("sesja").and_then(Value::as_str).unwrap_or("");
+            if snapy.contains_key(sesja) {
                 continue;
             }
-            let snap = match self.snapshot(&sesja) {
+            let snap = match self.snapshot(sesja) {
                 Ok(s) => s,
                 Err(_) => json!({"wezly": {}, "dokumenty": []}),
             };
-            snapy.insert(sesja, snap);
+            snapy.insert(sesja.to_owned(), snap);
+            kolejnosc_sesji.push(sesja.to_owned());
         }
         let przes = self.przesuniecia_wew(okno, &mut ramki, &snapy);
         let mut drzewa: HashMap<String, Vec<Value>> = HashMap::new();
         for r in &ramki {
-            let sesja = pole_tekst(r, "sesja");
-            let ramka = pole_tekst(r, "ramka");
+            let sesja = r.get("sesja").and_then(Value::as_str).unwrap_or("");
+            let ramka = r.get("ramka").and_then(Value::as_str).unwrap_or("").to_owned();
             let korzen = r.get("korzen").map(prawda).unwrap_or(false);
             let params = if korzen {
                 json!({})
             } else {
-                json!({"frameId": ramka.clone()})
+                json!({"frameId": ramka.as_str()})
             };
-            let nodes = match self.cdp(&sesja, "Accessibility.getFullAXTree", params) {
-                Ok(v) => v.get("nodes").and_then(Value::as_array).cloned().unwrap_or_default(),
+            let nodes = match self.cdp(sesja, "Accessibility.getFullAXTree", params) {
+                Ok(mut v) => v
+                    .get_mut("nodes")
+                    .and_then(Value::as_array_mut)
+                    .map(std::mem::take)
+                    .unwrap_or_default(),
                 Err(_) => Vec::new(),
             };
             drzewa.insert(ramka, nodes);
         }
         let mut sesja_ramki: HashMap<String, String> = HashMap::new();
         for r in &ramki {
-            sesja_ramki.insert(pole_tekst(r, "ramka"), pole_tekst(r, "sesja"));
+            let ramka = r.get("ramka").and_then(Value::as_str).unwrap_or("");
+            let sesja = r.get("sesja").and_then(Value::as_str).unwrap_or("");
+            sesja_ramki.insert(ramka.to_owned(), sesja.to_owned());
         }
-        let mut wlasciciele: HashMap<(String, Option<i64>), String> = HashMap::new();
-        for (sesja, s) in snapy.iter() {
+        let mut wlasciciele: IndexMap<String, IndexMap<Option<i64>, String>> = IndexMap::new();
+        for sesja in &kolejnosc_sesji {
+            let Some(s) = snapy.get(sesja.as_str()) else {
+                continue;
+            };
             let dokumenty = tablica(s.get("dokumenty"));
             let Some(wezly) = s.get("wezly").and_then(Value::as_object) else {
                 continue;
             };
+            let mapa = wlasciciele.entry(sesja.clone()).or_default();
             for (bid_str, w) in wezly {
                 let Some(j) = w.get("zawartosc").and_then(Value::as_i64) else {
                     continue;
@@ -595,7 +619,7 @@ impl Sterownik {
                     continue;
                 };
                 let fid = dokumenty[j as usize].get("ramka").and_then(Value::as_str).unwrap_or("");
-                wlasciciele.insert((sesja.clone(), Some(bid)), fid.to_owned());
+                mapa.insert(Some(bid), fid.to_owned());
             }
         }
         for r in &ramki {
@@ -604,7 +628,10 @@ impl Sterownik {
                     if let Some(s) = wl[0].as_str() {
                         let bid = wl[1].as_i64();
                         let fid = r.get("ramka").and_then(Value::as_str).unwrap_or("");
-                        wlasciciele.insert((s.to_owned(), bid), fid.to_owned());
+                        wlasciciele
+                            .entry(s.to_owned())
+                            .or_default()
+                            .insert(bid, fid.to_owned());
                     }
                 }
             }
@@ -621,11 +648,12 @@ impl Sterownik {
             }
         }
         let mut sesja_wlasciciela: HashMap<String, (String, Option<i64>)> = HashMap::new();
-        for (klucz, fid) in &wlasciciele {
-            let (sesja_rodzica, wbid) = klucz;
-            if let Some(sesja_fid) = sesja_ramki.get(fid.as_str()) {
-                if sesja_fid.as_str() != sesja_rodzica.as_str() {
-                    sesja_wlasciciela.insert(sesja_fid.clone(), (sesja_rodzica.clone(), *wbid));
+        for (sesja_rodzica, mapa) in &wlasciciele {
+            for (wbid, fid) in mapa {
+                if let Some(sesja_fid) = sesja_ramki.get(fid.as_str()) {
+                    if sesja_fid.as_str() != sesja_rodzica.as_str() {
+                        sesja_wlasciciela.insert(sesja_fid.clone(), (sesja_rodzica.clone(), *wbid));
+                    }
                 }
             }
         }

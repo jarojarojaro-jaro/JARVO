@@ -2,17 +2,24 @@ use super::dom::{przewiniecie_xy, zaokraglij_py};
 use super::migawka::SurowyElement;
 use super::*;
 
+use std::fmt::Write as _;
+
 fn przodkowie(wezly: Option<&Map<String, Value>>, bid: Option<i64>) -> HashSet<i64> {
     let mut wynik = HashSet::new();
     let mut b = bid;
+    let mut klucz = String::new();
     while let Some(bv) = b {
         if wynik.contains(&bv) || wynik.len() >= 512 {
             break;
         }
         wynik.insert(bv);
-        let klucz = bv.to_string();
-        b = wezly
-            .and_then(|m| m.get(klucz.as_str()))
+        let Some(m) = wezly else {
+            break;
+        };
+        klucz.clear();
+        let _ = write!(klucz, "{bv}");
+        b = m
+            .get(klucz.as_str())
             .and_then(|w| w.get("rodzic"))
             .and_then(Value::as_i64);
     }
@@ -25,13 +32,13 @@ fn etykieta_wyboru(
     pod: &HashSet<i64>,
     nad: &HashSet<i64>,
 ) -> bool {
-    let klucz_bid = bid.map(|b| b.to_string());
-    let w = match wezly {
-        Some(m) => match &klucz_bid {
-            Some(k) => m.get(k.as_str()),
-            None => None,
-        },
-        None => None,
+    let mut klucz = String::new();
+    let w = if let (Some(m), Some(b)) = (wezly, bid) {
+        klucz.clear();
+        let _ = write!(klucz, "{b}");
+        m.get(klucz.as_str())
+    } else {
+        None
     };
     let tag = w.and_then(|w| w.get("tag")).and_then(Value::as_str);
     if tag != Some("input") {
@@ -50,8 +57,9 @@ fn etykieta_wyboru(
     let atr_id_truthy = atr_id.is_some_and(prawda);
     let w_doc = w.and_then(|w| w.get("doc"));
     for &p in nad {
-        let klucz_p = p.to_string();
-        let e = wezly.and_then(|m| m.get(klucz_p.as_str()));
+        klucz.clear();
+        let _ = write!(klucz, "{p}");
+        let e = wezly.and_then(|m| m.get(klucz.as_str()));
         let e_tag = e.and_then(|e| e.get("tag")).and_then(Value::as_str);
         if e_tag != Some("label") {
             continue;
@@ -153,7 +161,7 @@ impl Sterownik {
                 Err(_) => break,
             }
         }
-        let mut drugie: Vec<(usize, String, Option<i64>, jarvo_rdzen::komputer_cdp::Oczekiwanie)> = Vec::new();
+        let mut drugie: Vec<(usize, Option<i64>, jarvo_rdzen::komputer_cdp::Oczekiwanie)> = Vec::new();
         let mut wynik: HashSet<usize> = HashSet::new();
         for (i, cx, cy, o) in &pierwsze {
             let tbid = trafiony(o);
@@ -224,11 +232,12 @@ impl Sterownik {
                 Some(Value::String(sesja.clone())),
                 &mut bez_przerwania,
             ) {
-                Ok(o) => drugie.push((*i, sesja.clone(), bid, o)),
+                Ok(o) => drugie.push((*i, bid, o)),
                 Err(_) => continue,
             }
         }
-        for (i, sesja, bid, o) in &drugie {
+        for (i, bid, o) in &drugie {
+            let sesja = &surowe[*i].cel.0;
             let wezly = snapy
                 .get(sesja.as_str())
                 .and_then(|s| s.get("wezly"))

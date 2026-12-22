@@ -213,7 +213,8 @@ impl Sterownik {
                 let mut dane = okno.stan();
                 match ramka {
                     Some(r) if !r.is_empty() => {
-                        dane.swiaty.remove(&(sesja.to_owned(), r.to_owned()));
+                        dane.swiaty
+                            .retain(|(s, rr), _| !(s.as_str() == sesja && rr.as_str() == r));
                     }
                     _ => {
                         let klucz = dane.swiaty.keys().find(|(s, _)| s.as_str() == sesja).cloned();
@@ -254,17 +255,18 @@ impl Sterownik {
             "returnByValue": wartosc,
             "arguments": args
         });
-        let wynik = self.cdp(sesja, "Runtime.callFunctionOn", params)?;
+        let mut wynik = self.cdp(sesja, "Runtime.callFunctionOn", params)?;
         if wynik.get("exceptionDetails").is_some_and(prawda) {
             return Err(Blad::nowy("js", "błąd odczytu strony"));
         }
-        let result = wynik
-            .get("result")
+        let mut result = wynik
+            .get_mut("result")
+            .map(Value::take)
             .ok_or_else(|| Blad::nowy("js", "błąd odczytu strony"))?;
         if wartosc {
-            Ok(result.get("value").cloned().unwrap_or(Value::Null))
+            Ok(result.get_mut("value").map(Value::take).unwrap_or(Value::Null))
         } else {
-            Ok(result.clone())
+            Ok(result)
         }
     }
 
@@ -287,36 +289,13 @@ impl Sterownik {
         wynik.push(Value::Object(root));
         zbierz_ramki(drzewo, &okno.sesja, 0, &mut wynik)?;
 
-        let mut oopif: Vec<(String, String)> = {
+        let oopif: Vec<(String, String)> = {
             let dane = okno.stan();
             dane.ramki
                 .iter()
                 .map(|(fid, sesja)| (fid.clone(), sesja.clone()))
                 .collect()
         };
-        let z_stanu: Vec<(String, String)> = {
-            let stan = self.stan();
-            let mut lista = Vec::new();
-            for (sesja, wpis) in stan.sesje_ramek.iter() {
-                if wpis.0 == okno.nr {
-                    lista.push((wpis.1.clone(), sesja.clone()));
-                }
-            }
-            lista
-        };
-        for (fid, sesja) in z_stanu {
-            let mut znaleziony = false;
-            for (f, s) in oopif.iter_mut() {
-                if f.as_str() == fid.as_str() {
-                    *s = sesja.clone();
-                    znaleziony = true;
-                    break;
-                }
-            }
-            if !znaleziony {
-                oopif.push((fid, sesja));
-            }
-        }
         for (fid, sesja) in oopif {
             if wynik.len() >= MAKS_RAMEK {
                 break;
@@ -617,22 +596,31 @@ impl Sterownik {
             if !oopif || !snapy.contains_key(sesja_r.as_str()) {
                 continue;
             }
+            let rodzic_sesja = self.rodzic(sesja_r.as_str());
+            let rodzic_w_snapy = rodzic_sesja
+                .as_deref()
+                .is_some_and(|r| snapy.contains_key(r));
             for (sesja_rodzica, s) in snapy.iter() {
-                if sesja_rodzica.as_str() == sesja_r.as_str() {
+                let pasuje = if rodzic_w_snapy {
+                    rodzic_sesja.as_deref() == Some(sesja_rodzica.as_str())
+                } else {
+                    sesja_rodzica.as_str() != sesja_r.as_str()
+                };
+                if !pasuje {
                     continue;
                 }
                 let wl = match self.cdp_czas(
                     sesja_rodzica.as_str(),
                     "DOM.getFrameOwner",
-                    json!({"frameId": ramka_r.clone()}),
+                    json!({"frameId": ramka_r.as_str()}),
                     5.0,
                 ) {
                     Ok(wl) => wl,
                     Err(_) => continue,
                 };
-                let backend_val = wl.get("backendNodeId").cloned().unwrap_or(Value::Null);
-                let backend_id = backend_val.as_i64();
+                let backend_id = wl.get("backendNodeId").and_then(Value::as_i64);
                 if let Some(obj) = ramki[idx_r].as_object_mut() {
+                    let backend_val = wl.get("backendNodeId").cloned().unwrap_or(Value::Null);
                     obj.insert(
                         "wlasciciel".to_owned(),
                         Value::Array(vec![Value::String(sesja_rodzica.clone()), backend_val]),
@@ -673,12 +661,11 @@ impl Sterownik {
                     .get(sesja_r.as_str())
                     .map(|sd| tablica(sd.get("dokumenty")))
                     .unwrap_or(&[]);
-                let (sx, sy) = dokumenty_dziecka
-                    .first()
+                let d0 = dokumenty_dziecka.first();
+                let (sx, sy) = d0
                     .map(|d0| przewiniecie_xy(d0.get("przewiniecie")))
                     .unwrap_or((0.0, 0.0));
-                let ramka_d0 = dokumenty_dziecka
-                    .first()
+                let ramka_d0 = d0
                     .and_then(|d0| d0.get("ramka"))
                     .and_then(Value::as_str)
                     .filter(|x| !x.is_empty())
@@ -695,12 +682,14 @@ impl Sterownik {
     }
 
     pub(crate) fn element_paska(&self, okno: &Okno) -> Value {
-        let (pasek, url) = {
+        let (wartosc, ma_pasek) = {
             let dane = okno.stan();
-            (dane.pasek.clone(), dane.url.clone())
+            match &dane.pasek {
+                Some(p) => (p.clone(), true),
+                None => (dane.url.clone(), false),
+            }
         };
-        let wartosc = pasek.as_deref().unwrap_or(url.as_str());
-        let maska = self.bez_hasla(wartosc);
+        let maska = self.bez_hasla(&wartosc);
         let mut el = Map::new();
         el.insert("element_index".to_owned(), Value::from(0_i64));
         el.insert("depth".to_owned(), Value::from(0_i64));
@@ -709,7 +698,7 @@ impl Sterownik {
         el.insert("in_web_content".to_owned(), Value::Bool(false));
         el.insert("value".to_owned(), Value::String(obetnij(&maska, 200)));
         el.insert("element_token".to_owned(), Value::String(String::new()));
-        if pasek.is_some() {
+        if ma_pasek {
             el.insert(
                 "states".to_owned(),
                 Value::Array(vec![Value::String("focused".to_owned())]),
