@@ -315,9 +315,7 @@ impl Przegladarka {
         for (k, v) in env_map {
             env_val.insert(k, Value::String(v));
         }
-        let node = system::ktory(OsStr::new("node"), None)
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "node".to_owned());
+        let node = narzedzia::node_program();
         let node_modules = narzedzia::NODE.join("node_modules");
         let mut dziecko = Command::new(node.as_str())
             .arg("-e")
