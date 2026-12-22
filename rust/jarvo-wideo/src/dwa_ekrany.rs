@@ -293,14 +293,19 @@ fn wyrazenie_kreski(pts: &[(f64, f64)]) -> String {
     format!("if(lt(t,{:.3}),{:.4},{expr})", pts[0].0, pts[0].1)
 }
 
-fn dlugosc(pliki: &[PathBuf], sek: Option<f64>) -> Result<f64, BladSkryptu> {
+fn dlugosc(pliki: &[PathBuf], sondy: &[Option<Value>; 2], sek: Option<f64>) -> Result<f64, BladSkryptu> {
     if let Some(s) = sek.filter(|s| *s != 0.0) {
         return Ok(s);
     }
     let mut filmy = Vec::new();
-    for p in pliki {
+    for (i, p) in pliki.iter().enumerate() {
         if !wl::is_image(p) {
-            filmy.push(wl::duration(p).map_err(blad_ff)?);
+            let d = sondy[i]
+                .as_ref()
+                .and_then(|pr| pr.get("duration"))
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0);
+            filmy.push(d);
         }
     }
     if filmy.is_empty() {
@@ -328,7 +333,15 @@ fn wejscie(p: &Path, sek: f64) -> Vec<String> {
     }
 }
 
-fn okno_filtr(i: usize, p: &Path, sw: i64, sh: i64, xy: (f64, f64), sek: f64) -> Result<String, BladSkryptu> {
+fn okno_filtr(
+    i: usize,
+    p: &Path,
+    sonda: Option<&Value>,
+    sw: i64,
+    sh: i64,
+    xy: (f64, f64),
+    sek: f64,
+) -> Result<String, BladSkryptu> {
     let (x, y) = xy;
     let chain = format!(
         "[{i}:v]scale={sw}:{sh}:force_original_aspect_ratio=increase:flags=lanczos,crop={sw}:{sh}:x=(iw-{sw})*{x:.3}:y=(ih-{sh})*{y:.3},setsar=1"
@@ -336,7 +349,10 @@ fn okno_filtr(i: usize, p: &Path, sw: i64, sh: i64, xy: (f64, f64), sek: f64) ->
     let sdr = if wl::is_image(p) {
         String::new()
     } else {
-        wl::sdr(p).map_err(blad_ff)?
+        match sonda {
+            Some(pr) => wl::sdr_z_probe(p, pr).map_err(blad_ff)?,
+            None => wl::sdr(p).map_err(blad_ff)?,
+        }
     };
     let chain = wl::z_sdr(&chain, &sdr);
     Ok(format!(
@@ -345,16 +361,22 @@ fn okno_filtr(i: usize, p: &Path, sw: i64, sh: i64, xy: (f64, f64), sek: f64) ->
     ))
 }
 
-fn ma_dzwiek(p: &Path) -> Result<bool, BladSkryptu> {
+fn ma_dzwiek(p: &Path, sonda: Option<&Value>) -> Result<bool, BladSkryptu> {
     if wl::is_image(p) {
         return Ok(false);
     }
-    let probe = wl::probe(p).map_err(blad_ff)?;
+    let probe = match sonda {
+        Some(pr) => pr.clone(),
+        None => wl::probe(p).map_err(blad_ff)?,
+    };
     Ok(probe.get("audio").is_some_and(fjson::prawdziwa))
 }
 
-fn zrodlo_dzwieku(wybor: &str, pliki: &[PathBuf]) -> Result<Vec<usize>, BladSkryptu> {
-    let ma = [ma_dzwiek(&pliki[0])?, ma_dzwiek(&pliki[1])?];
+fn zrodlo_dzwieku(wybor: &str, pliki: &[PathBuf], sondy: &[Option<Value>; 2]) -> Result<Vec<usize>, BladSkryptu> {
+    let ma = [
+        ma_dzwiek(&pliki[0], sondy[0].as_ref())?,
+        ma_dzwiek(&pliki[1], sondy[1].as_ref())?,
+    ];
     Ok(match wybor {
         "brak" => vec![],
         "a" => {
@@ -477,7 +499,8 @@ fn zloz(
         .filter(|p| !p.is_empty())
         .collect();
     let pliki = [a.to_path_buf(), b.to_path_buf()];
-    for p in &pliki {
+    let mut sondy: [Option<Value>; 2] = [None, None];
+    for (i, p) in pliki.iter().enumerate() {
         if !p.exists() {
             return Err(BladSkryptu::SystemExit(format!("Brak pliku: {}", tekst_sciezki(p))));
         }
@@ -489,12 +512,13 @@ fn zloz(
                     edytor::nazwa_sciezki(p)
                 )));
             }
+            sondy[i] = Some(probe);
         }
     }
-    let sek = dlugosc(&pliki, sek)?;
+    let sek = dlugosc(&pliki, &sondy, sek)?;
     let sloty = okna(&uklad, w, h);
     let xy = [kadr_xy(kadr_a)?, kadr_xy(kadr_b)?];
-    let audio = zrodlo_dzwieku(dzwiek, &pliki)?;
+    let audio = zrodlo_dzwieku(dzwiek, &pliki, &sondy)?;
     let out = out.canonicalize().unwrap_or_else(|_| {
         if out.is_absolute() {
             out.to_path_buf()
@@ -527,7 +551,7 @@ fn zloz(
         ]);
         let mut fc: Vec<String> = Vec::new();
         for (i, p) in pliki.iter().enumerate() {
-            fc.push(okno_filtr(i, p, sloty[i].2, sloty[i].3, xy[i], sek)?);
+            fc.push(okno_filtr(i, p, sondy[i].as_ref(), sloty[i].2, sloty[i].3, xy[i], sek)?);
         }
         if uklad == "przed-po" {
             let mut maska = Obraz::nowy(2 * w as usize, h as usize, 1, &[0]);
