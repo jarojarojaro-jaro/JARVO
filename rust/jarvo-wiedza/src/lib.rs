@@ -44,14 +44,16 @@ use jarvo_skarbiec::wektory::KlientWektorow;
 /// Wywołanie zwrotne z Rusta do cienkiego styku Pythona: `[nazwa, lista_argumentów]` -> goły JSON.
 pub type Hermes<'a> = dyn Fn(&str, Value) -> Result<Value, Blad> + 'a;
 
+/// Jeden dostawca pamięci. Haki sesji przychodzą z kilku wątków, a wyciąg po ciszy i pobranie linku trwają minuty:
+/// profil jest zajęty tylko na przypomnienie i prompt, a długie operacje pracują na jego kopii.
 #[derive(Debug)]
 struct Instancja {
-    profil: przed::Profil,
-    wyciag: wyciag::Wyciag,
+    profil: Mutex<przed::Profil>,
+    wyciag: Mutex<wyciag::Wyciag>,
 }
 
 static NASTEPNY_ID: AtomicU64 = AtomicU64::new(1);
-static INSTANCJE: LazyLock<Mutex<HashMap<u64, Arc<Mutex<Instancja>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static INSTANCJE: LazyLock<Mutex<HashMap<u64, Arc<Instancja>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 static PUSTY_OBIEKT: LazyLock<Value> = LazyLock::new(|| Value::Object(Map::new()));
 
@@ -165,11 +167,14 @@ fn init_instancja(args: &Value, mapa: &Map<String, Value>, hermes: &Hermes<'_>) 
         if t.is_empty() { "primary".to_owned() } else { t }
     };
     let platforma = tekst_opcjonalny(mapa, "platforma");
-    let mut profil = przed::Profil::nowy(Path::new(home.as_str()), &sid, &kontekst, &platforma)?;
-    let mut wyciag = wyciag::Wyciag::default();
-    wyciag.hak(&mut profil, "initialize", args, hermes)?;
+    let profil = przed::Profil::nowy(Path::new(home.as_str()), &sid, &kontekst, &platforma)?;
+    let wyciag = Mutex::new(wyciag::Wyciag::default());
+    wyciag::Wyciag::hak(&wyciag, &profil, "initialize", args, hermes)?;
     let id = NASTEPNY_ID.fetch_add(1, Ordering::Relaxed);
-    let instancja = Arc::new(Mutex::new(Instancja { profil, wyciag }));
+    let instancja = Arc::new(Instancja {
+        profil: Mutex::new(profil),
+        wyciag,
+    });
     INSTANCJE
         .lock()
         .unwrap_or_else(|e| e.into_inner())
@@ -207,34 +212,41 @@ fn profil_metoda(mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value
             .cloned()
             .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, format!("nieznana instancja: {id}")))?
     };
-    let mut straz = instancja.lock().unwrap_or_else(|e| e.into_inner());
-    let Instancja { profil, wyciag } = &mut *straz;
+    let profil = || instancja.profil.lock().unwrap_or_else(|e| e.into_inner());
     match nazwa {
-        "system_prompt_block" => Ok(Value::String(profil.system_prompt_block()?)),
+        "system_prompt_block" => Ok(Value::String(profil().system_prompt_block()?)),
         "tekst_zapytania" => Ok(serde_json::json!(
-            profil.tekst_zapytania(tekst_wymagany(args_metody, "query")?, hermes)?
+            profil().tekst_zapytania(tekst_wymagany(args_metody, "query")?, hermes)?
         )),
         "prefetch" => {
             let query = tekst_wymagany(args_metody, "query")?;
             let session_id = tekst_opcjonalny(args_metody, "session_id");
-            Ok(Value::String(profil.prefetch(query, session_id.as_str(), hermes)?))
+            Ok(Value::String(profil().prefetch(query, session_id.as_str(), hermes)?))
         }
-        "get_tool_schemas" => narzedzia::schemas(&*profil),
+        "get_tool_schemas" => narzedzia::schemas(&profil()),
         "handle_tool_call" => {
             let tool_name = tekst_wymagany(args_metody, "tool_name")?;
             let tool_args = pod_wartosc(args_metody, "args")?;
-            narzedzia::narzedzie(&mut *profil, tool_name, tool_args, hermes)
+            let mut kopia = profil().clone();
+            let wynik = narzedzia::narzedzie(&mut kopia, tool_name, tool_args, hermes);
+            if tool_name == "wiedza_orzeczenie" {
+                profil().cache = kopia.cache; // nowe orzeczenie kasuje przypomnienie z pamięci
+            }
+            wynik
         }
         "on_turn_start" => {
-            profil.on_turn_start(&tekst_opcjonalny(args_metody, "message"));
+            profil().on_turn_start(&tekst_opcjonalny(args_metody, "message"));
             Ok(Value::Null)
         }
         "on_session_switch" => {
             let nowa = tekst_opcjonalny(args_metody, "new_session_id");
-            profil.on_session_switch(nowa.as_str());
+            profil().on_session_switch(nowa.as_str());
             Ok(Value::Null)
         }
-        _ => wyciag.hak(&mut *profil, nazwa, args_metody_val, hermes),
+        _ => {
+            let kopia = profil().clone();
+            wyciag::Wyciag::hak(&instancja.wyciag, &kopia, nazwa, args_metody_val, hermes)
+        }
     }
 }
 
