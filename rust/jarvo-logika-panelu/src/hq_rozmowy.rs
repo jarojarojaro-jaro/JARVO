@@ -3176,24 +3176,36 @@ impl<B: Baza> Rozmowy<B> {
                 kolumny.push(wartosc_tekst(w));
             }
         }
-        let sql = sql_przebiegow_osi(&kolumny);
-        let zbuduj = |wynik: &Wynik| -> Wiersze {
-            Arc::new(
-                (0..wynik.wiersze.len())
-                    .map(|i| Value::Object(wiersz_z_wyniku("przebiegi", wynik, i)))
-                    .collect(),
-            )
-        };
-        let Some(sql) = sql else {
+        let Some(sql) = sql_przebiegow_osi(&kolumny) else {
             let wynik = baza.zapytanie(
                 "SELECT * FROM przebiegi WHERE watek_id = ? ORDER BY utworzony_at, id",
                 &[Wartosc::Text(wid.to_owned())],
             )?;
-            return Ok(zbuduj(&wynik));
+            return Ok(Arc::new(
+                (0..wynik.wiersze.len())
+                    .map(|i| Value::Object(wiersz_z_wyniku("przebiegi", &wynik, i)))
+                    .collect(),
+            ));
         };
         let wynik = baza.zapytanie(&sql, &[Wartosc::Text(wid.to_owned())])?;
+        let mut kroki = self.kroki_osi(baza, &wynik, stary.as_ref())?;
+        let zbuduj = || -> Wiersze {
+            Arc::new(
+                (0..wynik.wiersze.len())
+                    .map(|i| {
+                        let mut p = wiersz_z_wyniku("przebiegi", &wynik, i);
+                        p.remove(ZNAK_KROKOW[0]);
+                        p.remove(ZNAK_KROKOW[1]);
+                        let id = p.get("id").and_then(Value::as_str).unwrap_or_default();
+                        let k = kroki.remove(id).unwrap_or(Value::Null);
+                        p.insert("kroki".to_owned(), k);
+                        Value::Object(p)
+                    })
+                    .collect(),
+            )
+        };
         let Some(wersja) = wersja else {
-            return Ok(zbuduj(&wynik));
+            return Ok(zbuduj());
         };
         let surowe = wynik.wiersze.clone();
         pamiec_zapisz(
@@ -3204,8 +3216,44 @@ impl<B: Baza> Rozmowy<B> {
             *wersja,
             stary,
             surowe,
-            || zbuduj(&wynik),
+            zbuduj,
         )
+    }
+
+    /// Kroki przebiegów osi po id: z poprzedniego odczytu, gdy ich znak (`ZNAK_KROKOW`) jest ten sam, reszta z bazy.
+    fn kroki_osi(&self, baza: &B, wynik: &Wynik, stary: Option<&Pamiec>) -> Result<HashMap<String, Value>, B::Blad> {
+        let kolumna = |nazwa: &str| wynik.kolumny.iter().position(|k| k == nazwa);
+        let (Some(id), Some(bajty), Some(at)) = (kolumna("id"), kolumna(ZNAK_KROKOW[0]), kolumna(ZNAK_KROKOW[1]))
+        else {
+            return Ok(HashMap::new());
+        };
+        let znane: HashMap<String, (&Vec<Wartosc>, &Value)> = stary
+            .iter()
+            .flat_map(|p| p.surowe.iter().zip(p.lista.iter()))
+            .filter(|(w, _)| w.len() == wynik.kolumny.len())
+            .filter_map(|(w, p)| Some((wartosc_tekst(w.get(id)?), (w, p))))
+            .collect();
+        let mut kroki = HashMap::with_capacity(wynik.wiersze.len());
+        let mut brak = Vec::new();
+        for w in &wynik.wiersze {
+            let nr = wartosc_tekst(&w[id]);
+            match znane.get(&nr) {
+                Some((stare, p)) if stare[bajty] == w[bajty] && stare[at] == w[at] => {
+                    kroki.insert(nr, p.get("kroki").cloned().unwrap_or(Value::Null));
+                }
+                _ => brak.push(Value::String(nr)),
+            }
+        }
+        if !brak.is_empty() {
+            let doczytane = baza.zapytanie(SQL_KROKOW_OSI, &[Wartosc::Text(Value::Array(brak).to_string())])?;
+            for i in 0..doczytane.wiersze.len() {
+                let mut p = wiersz_z_wyniku("przebiegi", &doczytane, i);
+                if let (Some(Value::String(nr)), Some(k)) = (p.remove("id"), p.remove("kroki")) {
+                    kroki.insert(nr, k);
+                }
+            }
+        }
+        Ok(kroki)
     }
 
     /// `karty_watku`: surowe wiersze kart wątku.
@@ -3442,10 +3490,27 @@ const POLA_OSI: [&str; 19] = [
     "uzycie",
 ];
 
-/// `_sql_przebiegow_osi(kolumny)`: SELECT przebiegów wątku z polami osi, `payload` tylko w dopiskach, a z kroków
-/// tylko narzędzie i czas.
+/// Kolumny, po których widać zmianę kroków bez czytania ich z dysku.
+const ZNAK_KROKOW: [&str; 2] = ["kroki_bajty", "kroki_at"];
+
+/// Kroki przebiegów o podanych id: tylko narzędzie i czas.
+const SQL_KROKOW_OSI: &str = "SELECT id, CASE WHEN json_valid(kroki) THEN (SELECT json_group_array(CASE type \
+    WHEN 'object' THEN json_object('narzedzie', json_extract(value, '$.narzedzie'), 'czas_ms', \
+    json_extract(value, '$.czas_ms')) END) FROM json_each(kroki)) ELSE kroki END AS kroki FROM przebiegi \
+    WHERE id IN (SELECT value FROM json_each(?))";
+
+/// `_sql_przebiegow_osi(kolumny)`: SELECT przebiegów wątku z polami osi, `payload` tylko w dopiskach, a zamiast
+/// kroków ich znak (`ZNAK_KROKOW`).
 pub fn sql_przebiegow_osi(kolumny: &[String]) -> Option<String> {
-    let wymagane = ["id", "watek_id", "utworzony_at", "dopisany_do", "payload"];
+    let wymagane = [
+        "id",
+        "watek_id",
+        "utworzony_at",
+        "dopisany_do",
+        "payload",
+        "kroki",
+        "ostatnie_zdarzenie_at",
+    ];
     if !wymagane.iter().all(|w| kolumny.iter().any(|k| k == w)) {
         return None;
     }
@@ -3454,10 +3519,10 @@ pub fn sql_przebiegow_osi(kolumny: &[String]) -> Option<String> {
         .filter(|k| POLA_OSI.contains(&k.as_str()))
         .map(|k| match k.as_str() {
             "payload" => "CASE WHEN dopisany_do IS NOT NULL THEN payload ELSE '{}' END AS payload".to_owned(),
-            "kroki" => "CASE WHEN json_valid(kroki) THEN (SELECT json_group_array(CASE type WHEN 'object' THEN \
-                        json_object('narzedzie', json_extract(value, '$.narzedzie'), \
-                        'czas_ms', json_extract(value, '$.czas_ms')) END) FROM json_each(kroki)) ELSE kroki END AS kroki"
-                .to_owned(),
+            "kroki" => format!(
+                "octet_length(kroki) AS {}, ostatnie_zdarzenie_at AS {}",
+                ZNAK_KROKOW[0], ZNAK_KROKOW[1]
+            ),
             _ => format!("\"{k}\""),
         })
         .collect();
@@ -4606,29 +4671,49 @@ mod testy {
         );
         assert!(sql_przebiegow_osi(&["id".into(), "watek_id".into()]).is_none());
         assert!(os1[0].get("ostatnie_zdarzenie").is_none());
-        let sql = |kroki: &str| {
-            let zapytanie = format!(
-                "WITH przebiegi(id, watek_id, utworzony_at, dopisany_do, payload, kroki) AS (SELECT 'p', 'w', 1.0, NULL, \
-                 '{{}}', {kroki}) {}",
-                sql_przebiegow_osi(
-                    &["id", "watek_id", "utworzony_at", "dopisany_do", "payload", "kroki"].map(String::from)
-                )
-                .unwrap()
-            );
+        let kroki = |k: &str| {
+            let sql = SQL_KROKOW_OSI.replacen("FROM przebiegi", &format!("FROM (SELECT 'p' AS id, {k} AS kroki)"), 1);
             let wynik = db
                 .polaczenie()
-                .zapytanie(&zapytanie, &[Wartosc::Text("w".into())])
+                .zapytanie(&sql, &[Wartosc::Text("[\"p\"]".into())])
                 .unwrap();
             wiersz_z_wyniku("przebiegi", &wynik, 0)["kroki"].clone()
         };
         assert_eq!(
-            sql(
+            kroki(
                 r#"'[{"narzedzie":"terminal","podglad":"długi","czas_ms":12},{"narzedzie":"x","czas_ms":null},"zły"]'"#
             ),
             json!([{"narzedzie": "terminal", "czas_ms": 12}, {"narzedzie": "x", "czas_ms": null}, null])
         );
-        assert_eq!(sql("NULL"), Value::Null);
-        assert_eq!(sql("'[]'"), json!([]));
+        assert_eq!(kroki("NULL"), Value::Null);
+        assert_eq!(kroki("'[]'"), json!([]));
+        for (nr, zapis) in [
+            "[{\"narzedzie\":\"a\",\"czas_ms\":1}]",
+            "[{\"narzedzie\":\"a\",\"czas_ms\":2}]",
+        ]
+        .iter()
+        .enumerate()
+        {
+            db.polaczenie()
+                .wykonaj(
+                    "UPDATE przebiegi SET kroki = ?, ostatnie_zdarzenie_at = ? WHERE watek_id = ?",
+                    &[
+                        Wartosc::Text((*zapis).into()),
+                        Wartosc::Real(nr as f64),
+                        Wartosc::Text(wid.clone()),
+                    ],
+                )
+                .unwrap();
+            let os = z_ot!(&mut ot, |k| db.przebiegi_osi_odczyt(
+                k,
+                db.polaczenie(),
+                &wid,
+                Some(&wersja)
+            ))
+            .unwrap();
+            assert_eq!(os[0]["kroki"], serde_json::from_str::<Value>(zapis).unwrap());
+            assert!(os[0].get("kroki_at").is_none() && os[0].get("kroki_bajty").is_none());
+        }
         z_ot!(&mut ot, |k| db.zamknij(k)).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
