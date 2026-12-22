@@ -551,6 +551,7 @@ dependencies = [
  "jarvo-aktualizacja",
  "jarvo-argumenty",
  "jarvo-bin-floty",
+ "jarvo-build",
  "jarvo-dodatki",
  "jarvo-instalacja",
  "jarvo-kanal",
@@ -676,6 +677,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "getrandom 0.2.17",
+ "jarvo-build",
  "jarvo-rdzen",
  "jarvo-skarbiec",
  "libc",

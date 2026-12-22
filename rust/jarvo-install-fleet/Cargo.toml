@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 getrandom = "0.2"
+jarvo-build = { path = "../jarvo-build" }
 jarvo-rdzen.workspace = true
 jarvo-skarbiec = { path = "../jarvo-skarbiec" }
 regex.workspace = true

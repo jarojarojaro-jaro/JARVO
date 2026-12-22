@@ -12,6 +12,7 @@ jarvo-agenci = { path = "../jarvo-agenci" }
 jarvo-aktualizacja = { path = "../jarvo-aktualizacja" }
 jarvo-argumenty = { path = "../jarvo-argumenty" }
 jarvo-bin-floty = { path = "../jarvo-bin-floty" }
+jarvo-build = { path = "../jarvo-build" }
 jarvo-dodatki = { path = "../jarvo-dodatki" }
 jarvo-instalacja = { path = "../jarvo-instalacja" }
 jarvo-kanal = { path = "../jarvo-kanal" }

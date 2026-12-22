@@ -1,10 +1,12 @@
-//! YAML dla build floty: czytnik podzbioru YAML 1.1 używanego przez `fleet.yaml`, `vendor/skills.lock.yaml`,
-//! konfiguracje profili, `cron/jobs.yaml` i frontmatter skilli oraz pisarz w układzie PyYAML
+//! YAML dla build floty i wspólny czytnik dla instalacji floty oraz zaplecza Jarva: podzbiór YAML 1.1 używany
+//! przez `fleet.yaml`, `vendor/skills.lock.yaml`, konfiguracje profili, `cron/jobs.yaml` i frontmatter skilli
+//! (z kotwicami, aliasami i kluczem merge `<<`) oraz pisarz w układzie PyYAML
 //! (`safe_dump(..., allow_unicode=True, sort_keys=False, width=100)`).
 //!
 //! Rdzeń (`jarvo-rdzen`) nie ma ogólnego czytnika YAML (tylko `stan::z_yaml` na jeden klucz i prywatny pisarz
 //! profilu lekkiego), więc skrzynia `jarvo-build` ma własny moduł bez nowej zależności z `Cargo.lock`.
 
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::LazyLock;
 
@@ -40,16 +42,13 @@ static RE_INT_DEC: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[-+]?(?:0|[1-9][0-9_]*)$").expect("wzorzec liczby"));
 static RE_INT_HEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[-+]?0x[0-9a-fA-F_]+$").expect("wzorzec szesnastkowej"));
-static RE_INT_OCT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[-+]?0o?[0-7_]+$").expect("wzorzec ósemkowej"));
-static RE_INT_BIN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[-+]?0b[01_]+$").expect("wzorzec binarnej"));
+static RE_INT_OCT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[-+]?0o?[0-7_]+$").expect("wzorzec ósemkowej"));
+static RE_INT_BIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[-+]?0b[01_]+$").expect("wzorzec binarnej"));
 static RE_FLOAT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^[-+]?(?:(?:\.[0-9][0-9_]*|[0-9][0-9_]*\.[0-9_]*)(?:[eE][-+]?[0-9]+)?|[0-9][0-9_]*[eE][-+]?[0-9]+)$")
         .expect("wzorzec liczby zmiennoprzecinkowej")
 });
-static RE_DATE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\d{4}-\d{1,2}-\d{1,2}$").expect("wzorzec daty"));
+static RE_DATE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{4}-\d{1,2}-\d{1,2}$").expect("wzorzec daty"));
 
 /// Czy `s` jest pustym dokumentem albo komentarzem.
 fn pusta_lub_komentarz(linia: &str) -> bool {
@@ -199,8 +198,9 @@ fn parsuj_cudzyslow_znaki(znaki: &[char], start: usize) -> Option<(String, usize
     None
 }
 
-/// Rozdziela wpis mapy `klucz: wartość` (klucz może być w cudzysłowie). Zwraca klucz i resztę po dwukropku.
-fn podziel_klucz(tresc: &str) -> Option<(String, String)> {
+/// Rozdziela wpis mapy `klucz: wartość` (klucz może być w cudzysłowie). Zwraca klucz, resztę po dwukropku
+/// i informację, czy klucz był w cudzysłowie.
+fn podziel_klucz(tresc: &str) -> Option<(String, String, bool)> {
     let znaki: Vec<char> = tresc.chars().collect();
     if znaki.is_empty() {
         return None;
@@ -215,7 +215,7 @@ fn podziel_klucz(tresc: &str) -> Option<(String, String)> {
             return None;
         }
         let reszta: String = znaki[i + 1..].iter().collect();
-        return Some((klucz, reszta.trim_start_matches([' ', '\t']).to_owned()));
+        return Some((klucz, reszta.trim_start_matches([' ', '\t']).to_owned(), true));
     }
     for i in 0..znaki.len() {
         if znaki[i] == ':' {
@@ -227,7 +227,7 @@ fn podziel_klucz(tresc: &str) -> Option<(String, String)> {
                     return None;
                 }
                 let reszta: String = znaki[i + 1..].iter().collect();
-                return Some((klucz, reszta.trim_start_matches([' ', '\t']).to_owned()));
+                return Some((klucz, reszta.trim_start_matches([' ', '\t']).to_owned(), false));
             }
         }
     }
@@ -238,10 +238,174 @@ fn klucz_z_wartosci(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
         Value::Null => "null".to_owned(),
-        Value::Bool(b) => if *b { "true".to_owned() } else { "false".to_owned() },
+        Value::Bool(b) => {
+            if *b {
+                "true".to_owned()
+            } else {
+                "false".to_owned()
+            }
+        }
         Value::Number(n) => n.to_string(),
         _ => String::new(),
     }
+}
+
+fn klucz_z_aliasu(v: &Value) -> Result<String, BladYaml> {
+    match v {
+        Value::String(_) | Value::Null | Value::Bool(_) | Value::Number(_) => Ok(klucz_z_wartosci(v)),
+        _ => Err(BladYaml::nowy("alias jako klucz mapy YAML musi być skalarem")),
+    }
+}
+
+const LIMIT_EKSPANSJI_ALIASOW: usize = 100_000;
+
+struct Kotwice {
+    wartosci: HashMap<String, (Value, usize)>,
+    w_toku: HashSet<String>,
+    rozwiniete: usize,
+}
+
+impl Kotwice {
+    fn nowe() -> Self {
+        Kotwice {
+            wartosci: HashMap::new(),
+            w_toku: HashSet::new(),
+            rozwiniete: 0,
+        }
+    }
+
+    fn zacznij(&mut self, nazwa: &str) -> Result<(), BladYaml> {
+        if self.wartosci.contains_key(nazwa) || self.w_toku.contains(nazwa) {
+            return Err(BladYaml::nowy(format!("podwójna kotwica YAML: &{nazwa}")));
+        }
+        self.w_toku.insert(nazwa.to_owned());
+        Ok(())
+    }
+
+    fn zakoncz(&mut self, nazwa: &str, wartosc: Value) {
+        self.w_toku.remove(nazwa);
+        let rozmiar = rozmiar_wartosci(&wartosc);
+        self.wartosci.insert(nazwa.to_owned(), (wartosc, rozmiar));
+    }
+
+    fn alias(&mut self, nazwa: &str) -> Result<Value, BladYaml> {
+        let rozmiar = match self.wartosci.get(nazwa) {
+            Some((_, rozmiar)) => *rozmiar,
+            None if self.w_toku.contains(nazwa) => {
+                return Err(BladYaml::nowy(format!("cykliczny alias YAML: *{nazwa}")));
+            }
+            None => return Err(BladYaml::nowy(format!("nieznany alias YAML: *{nazwa}"))),
+        };
+        let nowy = self.rozwiniete.saturating_add(rozmiar);
+        if nowy > LIMIT_EKSPANSJI_ALIASOW {
+            return Err(BladYaml::nowy("przekroczony limit ekspansji aliasów YAML"));
+        }
+        self.rozwiniete = nowy;
+        match self.wartosci.get(nazwa) {
+            Some((wartosc, _)) => Ok(wartosc.clone()),
+            None => Ok(Value::Null),
+        }
+    }
+}
+
+fn rozmiar_wartosci(v: &Value) -> usize {
+    let mut stos = vec![v];
+    let mut ile = 0usize;
+    while let Some(w) = stos.pop() {
+        ile = ile.saturating_add(1);
+        match w {
+            Value::Array(lista) => stos.extend(lista.iter()),
+            Value::Object(mapa) => {
+                ile = ile.saturating_add(mapa.len());
+                stos.extend(mapa.values());
+            }
+            _ => {}
+        }
+    }
+    ile
+}
+
+fn czy_znak_nazwy_anchora(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '-' || c == '_'
+}
+
+fn czytaj_nazwe_od(znaki: &[char], pozycja: usize, znak: char) -> Result<(String, usize), BladYaml> {
+    let mut i = pozycja + 1;
+    let poczatek = i;
+    while i < znaki.len() && czy_znak_nazwy_anchora(znaki[i]) {
+        i += 1;
+    }
+    if i == poczatek {
+        return Err(BladYaml::nowy(format!("niepoprawna nazwa po {znak} w YAML")));
+    }
+    if let Some(&nast) = znaki.get(i)
+        && !(nast.is_whitespace() || matches!(nast, '?' | ':' | ',' | ']' | '}' | '%' | '@' | '`'))
+    {
+        return Err(BladYaml::nowy(format!("zły znak po nazwie {znak} w YAML")));
+    }
+    Ok((znaki[poczatek..i].iter().collect(), i))
+}
+
+fn rozbij_anchor(tekst: &str) -> Result<(String, String), BladYaml> {
+    let znaki: Vec<char> = tekst.chars().collect();
+    if znaki.first() != Some(&'&') {
+        return Err(BladYaml::nowy("oczekiwano kotwicy YAML"));
+    }
+    let (nazwa, po) = czytaj_nazwe_od(&znaki, 0, '&')?;
+    let reszta: String = znaki[po..].iter().collect();
+    Ok((nazwa, reszta.trim_start_matches([' ', '\t']).to_owned()))
+}
+
+fn rozbij_alias_cale(tekst: &str) -> Result<String, BladYaml> {
+    let znaki: Vec<char> = tekst.chars().collect();
+    if znaki.first() != Some(&'*') {
+        return Err(BladYaml::nowy("oczekiwano aliasu YAML"));
+    }
+    let (nazwa, po) = czytaj_nazwe_od(&znaki, 0, '*')?;
+    if znaki[po..].iter().any(|c| !c.is_whitespace()) {
+        return Err(BladYaml::nowy("dodatkowa treść po aliasie YAML"));
+    }
+    Ok(nazwa)
+}
+
+fn zloz_mape(wpisy: Vec<(String, Value, bool)>) -> Result<Value, BladYaml> {
+    let mut scalone: Vec<(String, Value)> = Vec::new();
+    let mut jawne: Vec<(String, Value)> = Vec::new();
+    for (klucz, wartosc, merge) in wpisy {
+        if merge {
+            match wartosc {
+                Value::Object(mapa) => scalone.extend(mapa),
+                Value::Array(lista) => {
+                    let mut czesci: Vec<Vec<(String, Value)>> = Vec::with_capacity(lista.len());
+                    for element in lista {
+                        match element {
+                            Value::Object(mapa) => czesci.push(mapa.into_iter().collect()),
+                            _ => {
+                                return Err(BladYaml::nowy("wartość merge << musi być mapą albo listą map YAML"));
+                            }
+                        }
+                    }
+                    czesci.reverse();
+                    for czesc in czesci {
+                        scalone.extend(czesc);
+                    }
+                }
+                _ => {
+                    return Err(BladYaml::nowy("wartość merge << musi być mapą albo listą map YAML"));
+                }
+            }
+        } else {
+            jawne.push((klucz, wartosc));
+        }
+    }
+    let mut wynik = Map::new();
+    for (klucz, wartosc) in scalone {
+        wynik.insert(klucz, wartosc);
+    }
+    for (klucz, wartosc) in jawne {
+        wynik.insert(klucz, wartosc);
+    }
+    Ok(Value::Object(wynik))
 }
 
 /// Wartość skalara w stylu PyYAML SafeLoader (YAML 1.1).
@@ -254,8 +418,24 @@ fn skalarna_wartosc(tekst: &str) -> Value {
     }
     if matches!(
         tekst,
-        "true" | "True" | "TRUE" | "false" | "False" | "FALSE" | "yes" | "Yes" | "YES" | "no" | "No" | "NO"
-            | "on" | "On" | "ON" | "off" | "Off" | "OFF"
+        "true"
+            | "True"
+            | "TRUE"
+            | "false"
+            | "False"
+            | "FALSE"
+            | "yes"
+            | "Yes"
+            | "YES"
+            | "no"
+            | "No"
+            | "NO"
+            | "on"
+            | "On"
+            | "ON"
+            | "off"
+            | "Off"
+            | "OFF"
     ) {
         return Value::Bool(matches!(
             tekst,
@@ -265,7 +445,11 @@ fn skalarna_wartosc(tekst: &str) -> Value {
     if RE_DATE.is_match(tekst) {
         return Value::String(tekst.to_owned());
     }
-    if RE_INT_DEC.is_match(tekst) || RE_INT_HEX.is_match(tekst) || RE_INT_OCT.is_match(tekst) || RE_INT_BIN.is_match(tekst) {
+    if RE_INT_DEC.is_match(tekst)
+        || RE_INT_HEX.is_match(tekst)
+        || RE_INT_OCT.is_match(tekst)
+        || RE_INT_BIN.is_match(tekst)
+    {
         let (znak, bez_znaku) = match tekst.strip_prefix('-') {
             Some(reszta) => (-1i128, reszta),
             None => (1i128, tekst.strip_prefix('+').unwrap_or(tekst)),
@@ -287,7 +471,9 @@ fn skalarna_wartosc(tekst: &str) -> Value {
             if let Ok(v) = i64::try_from(wartosc) {
                 return Value::Number(Number::from(v));
             }
-            if wartosc >= 0 && let Ok(v) = u64::try_from(wartosc) {
+            if wartosc >= 0
+                && let Ok(v) = u64::try_from(wartosc)
+            {
                 return Value::Number(Number::from(v));
             }
         }
@@ -313,8 +499,24 @@ fn czy_typ_yaml(s: &str) -> bool {
     matches!(s, "~" | "null" | "Null" | "NULL")
         || matches!(
             s,
-            "true" | "True" | "TRUE" | "false" | "False" | "FALSE" | "yes" | "Yes" | "YES" | "no" | "No"
-                | "NO" | "on" | "On" | "ON" | "off" | "Off" | "OFF"
+            "true"
+                | "True"
+                | "TRUE"
+                | "false"
+                | "False"
+                | "FALSE"
+                | "yes"
+                | "Yes"
+                | "YES"
+                | "no"
+                | "No"
+                | "NO"
+                | "on"
+                | "On"
+                | "ON"
+                | "off"
+                | "Off"
+                | "OFF"
         )
         || RE_INT_DEC.is_match(s)
         || RE_INT_HEX.is_match(s)
@@ -322,22 +524,21 @@ fn czy_typ_yaml(s: &str) -> bool {
         || RE_INT_BIN.is_match(s)
         || RE_FLOAT.is_match(s)
         || RE_DATE.is_match(s)
-        || matches!(
-            s.to_ascii_lowercase().as_str(),
-            ".inf" | "+.inf" | "-.inf" | ".nan"
-        )
+        || matches!(s.to_ascii_lowercase().as_str(), ".inf" | "+.inf" | "-.inf" | ".nan")
 }
 
-struct Flow {
+struct Flow<'a> {
     znaki: Vec<char>,
     i: usize,
+    kotwice: &'a mut Kotwice,
 }
 
-impl Flow {
-    fn nowy(tekst: &str) -> Self {
+impl<'a> Flow<'a> {
+    fn nowy(tekst: &str, kotwice: &'a mut Kotwice) -> Self {
         Flow {
             znaki: tekst.chars().collect(),
             i: 0,
+            kotwice,
         }
     }
 
@@ -360,8 +561,29 @@ impl Flow {
             '[' => self.parse_lista(),
             '{' => self.parse_mapa(),
             '\'' | '"' => self.parse_cudzyslow(),
+            '&' => self.parse_anchor(),
+            '*' => self.parse_alias(),
             _ => self.parse_plain(false),
         }
+    }
+
+    fn parse_anchor(&mut self) -> Result<Value, BladYaml> {
+        let (nazwa, po) = czytaj_nazwe_od(&self.znaki, self.i, '&')?;
+        self.i = po;
+        self.kotwice.zacznij(&nazwa)?;
+        self.skip_ws();
+        let wartosc = match self.znaki.get(self.i).copied() {
+            None | Some(',') | Some(']') | Some('}') => Value::Null,
+            _ => self.parse_value()?,
+        };
+        self.kotwice.zakoncz(&nazwa, wartosc.clone());
+        Ok(wartosc)
+    }
+
+    fn parse_alias(&mut self) -> Result<Value, BladYaml> {
+        let (nazwa, po) = czytaj_nazwe_od(&self.znaki, self.i, '*')?;
+        self.i = po;
+        self.kotwice.alias(&nazwa)
     }
 
     fn parse_cudzyslow(&mut self) -> Result<Value, BladYaml> {
@@ -387,9 +609,7 @@ impl Flow {
             }
             if c == ':' && !klucz {
                 let nastepny = self.znaki.get(self.i + 1).copied();
-                if nastepny.is_none()
-                    || matches!(nastepny, Some(' ' | '\t' | '\n' | '\r' | ',' | ']' | '}'))
-                {
+                if nastepny.is_none() || matches!(nastepny, Some(' ' | '\t' | '\n' | '\r' | ',' | ']' | '}')) {
                     break;
                 }
             }
@@ -435,7 +655,7 @@ impl Flow {
 
     fn parse_mapa(&mut self) -> Result<Value, BladYaml> {
         self.i += 1;
-        let mut mapa = Map::new();
+        let mut wpisy: Vec<(String, Value, bool)> = Vec::new();
         loop {
             self.skip_ws();
             if self.znaki.get(self.i) == Some(&'}') {
@@ -445,17 +665,23 @@ impl Flow {
             if self.i >= self.znaki.len() {
                 return Err(BladYaml::nowy("niezamknięta mapa YAML"));
             }
-            let klucz = if matches!(self.znaki.get(self.i).copied(), Some('\'' | '"')) {
+            let cytat = matches!(self.znaki.get(self.i).copied(), Some('\'' | '"'));
+            let alias_klucz = !cytat && self.znaki.get(self.i).copied() == Some('*');
+            let klucz = if cytat {
                 match self.parse_cudzyslow()? {
                     Value::String(s) => s,
                     inne => klucz_z_wartosci(&inne),
                 }
+            } else if alias_klucz {
+                let wartosc = self.parse_alias()?;
+                klucz_z_aliasu(&wartosc)?
             } else {
                 match self.parse_plain(true)? {
                     Value::String(s) => s,
                     inne => klucz_z_wartosci(&inne),
                 }
             };
+            let merge = !cytat && !alias_klucz && klucz == "<<";
             self.skip_ws();
             if self.znaki.get(self.i) != Some(&':') {
                 return Err(BladYaml::nowy("brak dwukropka w mapie YAML"));
@@ -466,7 +692,7 @@ impl Flow {
                 None | Some(',') | Some('}') => Value::Null,
                 _ => self.parse_value()?,
             };
-            mapa.insert(klucz, wartosc);
+            wpisy.push((klucz, wartosc, merge));
             self.skip_ws();
             match self.znaki.get(self.i) {
                 Some(',') => {
@@ -479,7 +705,7 @@ impl Flow {
                 _ => return Err(BladYaml::nowy("brak przecinka w mapie YAML")),
             }
         }
-        Ok(Value::Object(mapa))
+        zloz_mape(wpisy)
     }
 }
 
@@ -518,6 +744,7 @@ fn glebokosc_flow(tekst: &str) -> i32 {
 struct Parser {
     linie: Vec<String>,
     i: usize,
+    kotwice: Kotwice,
 }
 
 impl Parser {
@@ -527,6 +754,7 @@ impl Parser {
         Parser {
             linie: tekst.split('\n').map(str::to_owned).collect(),
             i: 0,
+            kotwice: Kotwice::nowe(),
         }
     }
 
@@ -554,7 +782,11 @@ impl Parser {
 
     fn parsuj_dokument(&mut self) -> Result<Value, BladYaml> {
         self.pomin_puste();
-        if self.i < self.linie.len() && self.linie[self.i].trim() == "---" {
+        while self.i < self.linie.len() {
+            let (ind, tresc) = self.wczytaj_linie(self.i);
+            if ind != 0 || (tresc != "---" && tresc != "...") {
+                break;
+            }
             self.i += 1;
             self.pomin_puste();
         }
@@ -564,7 +796,18 @@ impl Parser {
         let (ind, _) = self.wczytaj_linie(self.i);
         let wynik = self.parse_node(ind)?;
         self.pomin_puste();
-        if self.i < self.linie.len() && self.linie[self.i].trim() != "..." {
+        loop {
+            if self.i >= self.linie.len() {
+                break;
+            }
+            let (ind, tresc) = self.wczytaj_linie(self.i);
+            if ind != 0 || tresc != "..." {
+                break;
+            }
+            self.i += 1;
+            self.pomin_puste();
+        }
+        if self.i < self.linie.len() {
             return Err(BladYaml::nowy("dodatkowa treść po dokumencie YAML"));
         }
         Ok(wynik)
@@ -579,18 +822,68 @@ impl Parser {
         if ind < indent {
             return Ok(Value::Null);
         }
+        if tresc.starts_with('&') {
+            let (nazwa, dalej) = rozbij_anchor(&tresc)?;
+            self.kotwice.zacznij(&nazwa)?;
+            let wynik = if dalej.is_empty() {
+                self.i += 1;
+                let j = self.nastepna_niepusta(self.i);
+                if j < self.linie.len() {
+                    let (ind2, _) = self.wczytaj_linie(j);
+                    if ind2 >= ind {
+                        self.i = j;
+                        self.parse_node(ind2)?
+                    } else {
+                        self.i = j;
+                        Value::Null
+                    }
+                } else {
+                    self.i = j;
+                    Value::Null
+                }
+            } else if dalej.starts_with('[') || dalej.starts_with('{') {
+                self.parse_inline_current(&dalej, ind)?
+            } else if podziel_klucz(&dalej).is_some() {
+                self.linie[self.i] = format!("{}{}", " ".repeat(ind), dalej);
+                self.parse_mapping_at(ind)?
+            } else if jest_sekwencja(&dalej) {
+                self.linie[self.i] = format!("{}{}", " ".repeat(ind), dalej);
+                self.parse_sequence(ind)?
+            } else {
+                self.parse_inline_current(&dalej, ind)?
+            };
+            self.kotwice.zakoncz(&nazwa, wynik.clone());
+            return Ok(wynik);
+        }
         if jest_sekwencja(&tresc) {
             return self.parse_sequence(ind);
         }
+        if tresc.starts_with('[') || tresc.starts_with('{') {
+            return self.parse_inline_current(&tresc, ind);
+        }
         if podziel_klucz(&tresc).is_some() {
-            let mut mapa = Map::new();
-            self.parse_mapping_entries_into(&mut mapa, ind)?;
-            return Ok(Value::Object(mapa));
+            return self.parse_mapping_at(ind);
         }
         self.parse_inline_current(&tresc, ind)
     }
 
-    fn parse_mapping_entries_into(&mut self, mapa: &mut Map<String, Value>, indent: usize) -> Result<(), BladYaml> {
+    fn parse_mapping_at(&mut self, indent: usize) -> Result<Value, BladYaml> {
+        let mut wpisy = Vec::new();
+        self.parse_mapping_entries_into(&mut wpisy, indent)?;
+        zloz_mape(wpisy)
+    }
+
+    fn klucz_aliasu(&mut self, tekst: &str) -> Result<String, BladYaml> {
+        let nazwa = rozbij_alias_cale(tekst)?;
+        let wartosc = self.kotwice.alias(&nazwa)?;
+        klucz_z_aliasu(&wartosc)
+    }
+
+    fn parse_mapping_entries_into(
+        &mut self,
+        wpisy: &mut Vec<(String, Value, bool)>,
+        indent: usize,
+    ) -> Result<(), BladYaml> {
         loop {
             self.pomin_puste();
             if self.i >= self.linie.len() {
@@ -600,28 +893,46 @@ impl Parser {
             if ind != indent || jest_sekwencja(&tresc) {
                 break;
             }
-            let Some((klucz, reszta)) = podziel_klucz(&tresc) else {
+            let Some((klucz, reszta, cytat)) = podziel_klucz(&tresc) else {
                 break;
             };
+            let alias_klucz = !cytat && klucz.starts_with('*');
+            let klucz = if alias_klucz { self.klucz_aliasu(&klucz)? } else { klucz };
+            let merge = !cytat && !alias_klucz && klucz == "<<";
             let wartosc = self.parse_value_after_key(&reszta, indent)?;
-            mapa.insert(klucz, wartosc);
+            wpisy.push((klucz, wartosc, merge));
         }
         Ok(())
     }
 
+    fn parse_nested_value(&mut self, parent_indent: usize, dopuszczaj_sekwencje: bool) -> Result<Value, BladYaml> {
+        self.i += 1;
+        let j = self.nastepna_niepusta(self.i);
+        if j < self.linie.len() {
+            let (ind2, t2) = self.wczytaj_linie(j);
+            if ind2 > parent_indent || (dopuszczaj_sekwencje && ind2 == parent_indent && jest_sekwencja(&t2)) {
+                self.i = j;
+                return self.parse_node(ind2);
+            }
+        }
+        self.i = j;
+        Ok(Value::Null)
+    }
+
     fn parse_value_after_key(&mut self, reszta: &str, parent_indent: usize) -> Result<Value, BladYaml> {
         if reszta.is_empty() {
-            self.i += 1;
-            let j = self.nastepna_niepusta(self.i);
-            if j < self.linie.len() {
-                let (ind2, t2) = self.wczytaj_linie(j);
-                if ind2 > parent_indent || (ind2 == parent_indent && jest_sekwencja(&t2)) {
-                    self.i = j;
-                    return self.parse_node(ind2);
-                }
-            }
-            self.i = j;
-            return Ok(Value::Null);
+            return self.parse_nested_value(parent_indent, true);
+        }
+        if reszta.starts_with('&') {
+            let (nazwa, dalej) = rozbij_anchor(reszta)?;
+            self.kotwice.zacznij(&nazwa)?;
+            let wynik = if dalej.is_empty() {
+                self.parse_nested_value(parent_indent, true)?
+            } else {
+                self.parse_inline_current(&dalej, parent_indent)?
+            };
+            self.kotwice.zakoncz(&nazwa, wynik.clone());
+            return Ok(wynik);
         }
         if reszta.starts_with('|') || reszta.starts_with('>') {
             return self.parse_block_scalar(parent_indent, reszta);
@@ -630,6 +941,24 @@ impl Parser {
     }
 
     fn parse_inline_current(&mut self, tekst: &str, parent_indent: usize) -> Result<Value, BladYaml> {
+        if tekst.starts_with('&') {
+            let (nazwa, dalej) = rozbij_anchor(tekst)?;
+            self.kotwice.zacznij(&nazwa)?;
+            let wynik = if dalej.is_empty() {
+                self.i += 1;
+                Value::Null
+            } else {
+                self.parse_inline_current(&dalej, parent_indent)?
+            };
+            self.kotwice.zakoncz(&nazwa, wynik.clone());
+            return Ok(wynik);
+        }
+        if tekst.starts_with('*') {
+            let nazwa = rozbij_alias_cale(tekst)?;
+            let wartosc = self.kotwice.alias(&nazwa)?;
+            self.i += 1;
+            return Ok(wartosc);
+        }
         if tekst.starts_with('|') || tekst.starts_with('>') {
             return self.parse_block_scalar(parent_indent, tekst);
         }
@@ -655,41 +984,53 @@ impl Parser {
             }
             let znaki: Vec<char> = tresc.chars().collect();
             let mut k = 1usize;
-            while k < znaki.len() && (znaki_odstep(znaki[k])) {
+            while k < znaki.len() && znaki_odstep(znaki[k]) {
                 k += 1;
             }
-            let reszta: String = znaki[k..].iter().collect();
+            let mut reszta: String = znaki[k..].iter().collect();
             let rest_col = indent + k;
-            if reszta.is_empty() {
-                self.i += 1;
-                let j = self.nastepna_niepusta(self.i);
-                if j < self.linie.len() {
-                    let (ind2, _) = self.wczytaj_linie(j);
-                    if ind2 > indent {
-                        self.i = j;
-                        lista.push(self.parse_node(ind2)?);
-                        continue;
-                    }
-                }
-                self.i = j;
-                lista.push(Value::Null);
-            } else if reszta.starts_with('|') || reszta.starts_with('>') {
-                lista.push(self.parse_block_scalar(indent, &reszta)?);
-            } else if jest_sekwencja(&reszta) {
-                let syntetyczna = format!("{}{}", " ".repeat(rest_col), reszta);
-                self.linie[self.i] = syntetyczna;
-                lista.push(self.parse_sequence(rest_col)?);
-            } else if let Some((klucz, reszta_wart)) = podziel_klucz(&reszta) {
-                let mut mapa = Map::new();
-                let wartosc = self.parse_value_after_key(&reszta_wart, rest_col)?;
-                mapa.insert(klucz, wartosc);
-                self.parse_mapping_entries_into(&mut mapa, rest_col)?;
-                lista.push(Value::Object(mapa));
-            } else {
-                lista.push(self.parse_inline_current(&reszta, indent)?);
+            let mut kotwica: Option<String> = None;
+            if reszta.starts_with('&') {
+                let (nazwa, dalej) = rozbij_anchor(&reszta)?;
+                self.kotwice.zacznij(&nazwa)?;
+                kotwica = Some(nazwa);
+                reszta = dalej;
             }
+            let wartosc = self.parse_sequence_item_body(&reszta, indent, rest_col)?;
+            if let Some(nazwa) = kotwica {
+                self.kotwice.zakoncz(&nazwa, wartosc.clone());
+            }
+            lista.push(wartosc);
         }
         Ok(Value::Array(lista))
+    }
+
+    fn parse_sequence_item_body(&mut self, reszta: &str, indent: usize, rest_col: usize) -> Result<Value, BladYaml> {
+        if reszta.is_empty() {
+            return self.parse_nested_value(indent, false);
+        }
+        if reszta.starts_with('|') || reszta.starts_with('>') {
+            return self.parse_block_scalar(indent, reszta);
+        }
+        if jest_sekwencja(reszta) {
+            let syntetyczna = format!("{}{}", " ".repeat(rest_col), reszta);
+            self.linie[self.i] = syntetyczna;
+            return self.parse_sequence(rest_col);
+        }
+        if reszta.starts_with('[') || reszta.starts_with('{') {
+            return self.parse_inline_current(reszta, indent);
+        }
+        if let Some((klucz, reszta_wart, cytat)) = podziel_klucz(reszta) {
+            let alias_klucz = !cytat && klucz.starts_with('*');
+            let klucz = if alias_klucz { self.klucz_aliasu(&klucz)? } else { klucz };
+            let merge = !cytat && !alias_klucz && klucz == "<<";
+            let mut wpisy = Vec::new();
+            let wartosc = self.parse_value_after_key(&reszta_wart, rest_col)?;
+            wpisy.push((klucz, wartosc, merge));
+            self.parse_mapping_entries_into(&mut wpisy, rest_col)?;
+            return zloz_mape(wpisy);
+        }
+        self.parse_inline_current(reszta, indent)
     }
 
     fn parse_block_scalar(&mut self, parent_indent: usize, naglowek: &str) -> Result<Value, BladYaml> {
@@ -815,7 +1156,10 @@ impl Parser {
     fn zbierz_cudzyslow(&mut self, tekst: &str) -> Result<Value, BladYaml> {
         let start = self.i;
         let znaki: Vec<char> = tekst.chars().collect();
-        if let Some((s, _)) = parsuj_cudzyslow_znaki(&znaki, 0) {
+        if let Some((s, po)) = parsuj_cudzyslow_znaki(&znaki, 0) {
+            if znaki[po..].iter().any(|c| !c.is_whitespace()) {
+                return Err(BladYaml::nowy("dodatkowa treść po napisie YAML"));
+            }
             self.i = start + 1;
             return Ok(Value::String(s));
         }
@@ -831,7 +1175,10 @@ impl Parser {
                 zbior.push_str(&tresc);
             }
             let znaki: Vec<char> = zbior.chars().collect();
-            if let Some((s, _)) = parsuj_cudzyslow_znaki(&znaki, 0) {
+            if let Some((s, po)) = parsuj_cudzyslow_znaki(&znaki, 0) {
+                if znaki[po..].iter().any(|c| !c.is_whitespace()) {
+                    return Err(BladYaml::nowy("dodatkowa treść po napisie YAML"));
+                }
                 self.i = j + 1;
                 return Ok(Value::String(s));
             }
@@ -851,12 +1198,15 @@ impl Parser {
         if glebokosc_flow(&zbior) > 0 {
             return Err(BladYaml::nowy("niezamknięta kolekcja YAML"));
         }
-        let mut flow = Flow::nowy(&zbior);
-        let wartosc = flow.parse_value()?;
-        flow.skip_ws();
-        if flow.i < flow.znaki.len() {
-            return Err(BladYaml::nowy("dodatkowa treść po kolekcji YAML"));
-        }
+        let wartosc = {
+            let mut flow = Flow::nowy(&zbior, &mut self.kotwice);
+            let wartosc = flow.parse_value()?;
+            flow.skip_ws();
+            if flow.i < flow.znaki.len() {
+                return Err(BladYaml::nowy("dodatkowa treść po kolekcji YAML"));
+            }
+            wartosc
+        };
         self.i += 1;
         Ok(wartosc)
     }
@@ -938,11 +1288,7 @@ fn styl_scalara(s: &str) -> Styl {
     if ma_niedrukowalny {
         return Styl::Double;
     }
-    if czy_plain(s) {
-        Styl::Plain
-    } else {
-        Styl::Single
-    }
+    if czy_plain(s) { Styl::Plain } else { Styl::Single }
 }
 
 fn czy_plain(s: &str) -> bool {
@@ -959,7 +1305,10 @@ fn czy_plain(s: &str) -> bool {
         return false;
     }
     let pierwszy = s.chars().next().unwrap();
-    if matches!(pierwszy, '#' | ',' | '[' | ']' | '{' | '}' | '&' | '*' | '!' | '|' | '>' | '\'' | '"' | '%' | '@' | '`') {
+    if matches!(
+        pierwszy,
+        '#' | ',' | '[' | ']' | '{' | '}' | '&' | '*' | '!' | '|' | '>' | '\'' | '"' | '%' | '@' | '`'
+    ) {
         return false;
     }
     if matches!(pierwszy, '-' | '?' | ':') {
@@ -1204,4 +1553,134 @@ pub fn wczytaj_plik(sciezka: &std::path::Path) -> Result<Value, BladYaml> {
     let tekst = jarvo_rdzen::przenosne::czytaj_tekst(sciezka, jarvo_rdzen::przenosne::Kodowanie::Utf8, 10)
         .map_err(|e| BladYaml::nowy(format!("{}: {e}", system::pathlib(sciezka.as_os_str()).display())))?;
     parsuj(&tekst)
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use serde_json::json;
+
+    fn klucze(v: &Value) -> Vec<&str> {
+        v.as_object().unwrap().keys().map(String::as_str).collect()
+    }
+
+    #[test]
+    fn kotwice_skalarow_sekwencji_i_map() {
+        let v = parsuj("a: &x 1\nb: *x\nc: &t true\nd: *t\ne: &z ~\nf: *z\n").unwrap();
+        assert_eq!(v, json!({"a": 1, "b": 1, "c": true, "d": true, "e": null, "f": null}));
+
+        let v = parsuj("lista: &l\n  - x\n  - y\nkopia: *l\n").unwrap();
+        assert_eq!(v, json!({"lista": ["x", "y"], "kopia": ["x", "y"]}));
+
+        let v = parsuj("baza: &b\n  a: 1\n  b: [2, 3]\nkopia: *b\n").unwrap();
+        assert_eq!(
+            v,
+            json!({"baza": {"a": 1, "b": [2, 3]}, "kopia": {"a": 1, "b": [2, 3]}})
+        );
+    }
+
+    #[test]
+    fn kotwice_w_flow_i_blokowych_wartosciach() {
+        let v = parsuj("a: {x: &v 1, y: *v}\nb: [&w 2, *w]\n").unwrap();
+        assert_eq!(v, json!({"a": {"x": 1, "y": 1}, "b": [2, 2]}));
+
+        let v = parsuj("{a: 1, b: [2, 3]}").unwrap();
+        assert_eq!(v, json!({"a": 1, "b": [2, 3]}));
+
+        let v = parsuj("themes:\n  - {name: jarvo, label: \"Jarvo\", color: \"#fff\"}\n").unwrap();
+        assert_eq!(
+            v,
+            json!({"themes": [{"name": "jarvo", "label": "Jarvo", "color": "#fff"}]})
+        );
+
+        let v = parsuj("a: &s \"tekst\"\nb: *s\nc: &l |-\n  linia\nd: *l\n").unwrap();
+        assert_eq!(v, json!({"a": "tekst", "b": "tekst", "c": "linia", "d": "linia"}));
+
+        let v = parsuj("- &x\n  a: 1\n- *x\n").unwrap();
+        assert_eq!(v, json!([{"a": 1}, {"a": 1}]));
+
+        let v = parsuj("a: &p\n  b: 1\nc: *p\n").unwrap();
+        assert_eq!(v, json!({"a": {"b": 1}, "c": {"b": 1}}));
+
+        let v = parsuj("a: &n\nb: *n\n").unwrap();
+        assert_eq!(v, json!({"a": null, "b": null}));
+
+        let v = parsuj("a: {x: &v 1}\nb: *v\nc: &w 2\nd: [*w]\n").unwrap();
+        assert_eq!(v, json!({"a": {"x": 1}, "b": 1, "c": 2, "d": [2]}));
+    }
+
+    #[test]
+    fn alias_jako_klucz_mapy() {
+        let v = parsuj("a: &k klucz\n*k: wartosc\n").unwrap();
+        assert_eq!(v, json!({"a": "klucz", "klucz": "wartosc"}));
+    }
+
+    #[test]
+    fn merge_scala_nadpisuje_i_zachowuje_kolejnosc() {
+        let v = parsuj("baza: &b\n  a: 1\n  b: 2\ndziecko:\n  <<: *b\n  b: 3\n  c: 4\n").unwrap();
+        assert_eq!(v["dziecko"], json!({"a": 1, "b": 3, "c": 4}));
+        assert_eq!(klucze(&v["dziecko"]), vec!["a", "b", "c"]);
+        assert_eq!(v["baza"], json!({"a": 1, "b": 2}));
+
+        let v = parsuj("baza: &b {a: 1, b: 2}\ndziecko: {<<: *b, b: 3, c: 4}\n").unwrap();
+        assert_eq!(v["dziecko"], json!({"a": 1, "b": 3, "c": 4}));
+
+        let v = parsuj("baza: &b {a: 1, b: 2}\ndziecko:\n  b: 3\n  <<: *b\n").unwrap();
+        assert_eq!(v["dziecko"], json!({"a": 1, "b": 3}));
+        assert_eq!(klucze(&v["dziecko"]), vec!["a", "b"]);
+    }
+
+    #[test]
+    fn merge_lista_pierwsza_mapa_wygrywa() {
+        let v = parsuj("a: &a {x: 1, y: 1}\nb: &b {x: 2, z: 2}\nc:\n  <<: [*a, *b]\n  w: 3\n").unwrap();
+        assert_eq!(v["c"], json!({"x": 1, "y": 1, "z": 2, "w": 3}));
+        assert_eq!(klucze(&v["c"]), vec!["x", "z", "y", "w"]);
+    }
+
+    #[test]
+    fn merge_zagniezdzony_i_w_flow() {
+        let v = parsuj("a: &a {x: 1}\nb: &b\n  <<: *a\n  y: 2\nc:\n  <<: *b\n  z: 3\n").unwrap();
+        assert_eq!(v["c"], json!({"x": 1, "y": 2, "z": 3}));
+
+        let v = parsuj("a: &a {x: 1}\nb: {<<: *a, y: 2}\n").unwrap();
+        assert_eq!(v["b"], json!({"x": 1, "y": 2}));
+    }
+
+    #[test]
+    fn cytowany_merge_to_zwykly_klucz() {
+        let v = parsuj("baza: &b {a: 1}\ndziecko:\n  '<<': *b\n").unwrap();
+        assert_eq!(v["dziecko"], json!({"<<": {"a": 1}}));
+        let v = parsuj("baza: &b {a: 1}\ndziecko: {'<<': *b}\n").unwrap();
+        assert_eq!(v["dziecko"], json!({"<<": {"a": 1}}));
+    }
+
+    #[test]
+    fn znaczniki_dokumentu() {
+        assert_eq!(parsuj("---\n...\n").unwrap(), Value::Null);
+        assert_eq!(parsuj("--- # start\na: 1\n... # koniec\n").unwrap(), json!({"a": 1}));
+    }
+
+    #[test]
+    fn bledy_kotwic_aliasow_i_merge() {
+        assert!(parsuj("a: *brak\n").is_err());
+        assert!(parsuj("a: &x 1\nb: &x 2\n").is_err());
+        assert!(parsuj("a: &a {b: *a}\n").is_err());
+        assert!(parsuj("a: &a [*a]\n").is_err());
+        assert!(parsuj("a: &a\n  b: *a\n").is_err());
+        assert!(parsuj("a: &a 1\nb:\n  <<: *a\n").is_err());
+        assert!(parsuj("a: &a {x: 1}\nb: &b 2\nc:\n  <<: [*a, *b]\n").is_err());
+    }
+
+    #[test]
+    fn limit_ekspansji_aliasow() {
+        let mut tekst = String::from("a0: &a0 [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]\n");
+        for i in 1..8 {
+            let refs = vec![format!("*a{}", i - 1); 10].join(", ");
+            tekst.push_str(&format!("a{i}: &a{i} [{refs}]\n"));
+        }
+        assert!(parsuj(&tekst).is_err());
+
+        let ok = parsuj("a: &a [1, 2, 3]\nb: [*a, *a, *a]\n").unwrap();
+        assert_eq!(ok, json!({"a": [1, 2, 3], "b": [[1, 2, 3], [1, 2, 3], [1, 2, 3]]}));
+    }
 }
