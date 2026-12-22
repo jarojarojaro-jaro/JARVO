@@ -658,7 +658,7 @@ def front(korzen: Path, etykieta: str, wyniki: Path, dane: Path) -> None:
         _hermes_config(inst, "model.default", "atrapa")
         inst.scal_config(inst.u.dane / "profiles" / "jarvo" / "config.yaml", {"approvals": {"mode": "manual"}})
         r = inst.jarvo_cmd("up", czas=300)
-        musi(r.kod == 0, f"jarvo up: kod {r.kod}: {r.stderr[-500:]}")
+        musi(r.kod == 0, f"jarvo up: kod {r.kod}: {r.err[-500:]}")
         _czekaj_panel(180)
         token = token_sesji(PANEL)
         # pewność, że to nasz panel i nasze dane

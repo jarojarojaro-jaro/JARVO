@@ -178,7 +178,7 @@ def wytrzymalosc(korzen: Path, wyniki: Path, czas_s: float, klienci: int, rozmow
         SF._hermes_config(inst, "model.default", "atrapa")
         inst.scal_config(inst.u.dane / "profiles" / "jarvo" / "config.yaml", {"approvals": {"mode": "manual"}})
         r = inst.jarvo_cmd("up", czas=300)
-        musi(r.kod == 0, f"jarvo up: kod {r.kod}: {r.stderr[-500:]}")
+        musi(r.kod == 0, f"jarvo up: kod {r.kod}: {r.err[-500:]}")
         SF._czekaj_panel(180)
         api = Api()
         # 6 rozmów
