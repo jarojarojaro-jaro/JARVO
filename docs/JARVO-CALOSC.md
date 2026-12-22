@@ -160,8 +160,8 @@ Specjalista Ads Managera dla **Meta (FB/IG) i Google**. Planuje kampanie, robi t
 A/B, A/B/C), audytuje konta, optymalizuje i raportuje. Wyniki liczy **statystyką bayesowską**
 (P(best)). 8 skilli: `plan-kampanii`, `plan-testu`, `publikacja-reczna`,
 `audyt-konta`, `raport-reklam`, `wnioski-marki`, `sledzenie-konwersji`, `zgodnosc-reklam`.
-Skrypty: `planer.py`, `eksperyment.py`, `eksport.py`,
-`paczka.py` (paczka do publikacji: sprawdzenie limitów, budżetu ponad zgodę i daty końca, instrukcja krok po kroku).
+Skrypty: `jarvo skrypt planer`, `jarvo skrypt eksperyment`, `jarvo skrypt eksport`,
+`jarvo skrypt paczka` (paczka do publikacji: sprawdzenie limitów, budżetu ponad zgodę i daty końca, instrukcja krok po kroku).
 **Stan: BEZ kluczy, z wyboru.** Agent przygotowuje kampanię, właściciel ją publikuje.
 
 ### 2b. jarvo-wideo — szczegóły

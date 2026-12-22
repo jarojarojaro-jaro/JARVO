@@ -50,7 +50,7 @@ firmy → `kanban_block(kind="needs_input")` z propozycją; identyfikatora aplik
 5. **Ekrany z planu** (zasady: `references/ekrany.md`): komponenty z `src/components/`, kolory z `useKolory()`, na
    każdym ekranie z danymi stany ładowania, pustki i błędu, formularze z typem klawiatury i autouzupełnianiem, prośba
    o uprawnienie w momencie użycia z ekranem wyjaśnienia przed oknem systemowym, nic za logowaniem bez potrzeby.
-   Nowa paczka: najpierw `@@PY@@ "$HERMES_HOME/scripts/paczki.py" sprawdz <projekt>/app <paczka>` (literówka,
+   Nowa paczka: najpierw `jarvo skrypt paczki sprawdz <projekt>/app <paczka>` (literówka,
    podszycie, nazwa zmyślona, świeża albo ze skryptem instalacyjnym = ✗, nie instalujesz), potem tylko
    `npx expo install <paczka>`; w prototypie trzymaj się modułów dostępnych w Expo Go (podgląd bez builda). Backend: Supabase z kluczem `anon` (nigdy `service_role` w aplikacji).
 6. **Pętla po każdej większej zmianie:**

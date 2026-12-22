@@ -164,7 +164,7 @@ Odrzucone: ComfyUI self-host (GPL-3.0, wymaga GPU; generowanie idzie przez API),
 | Narzędzie | Po co | Licencja | Ostatni commit | Integracja |
 |---|---|---|---|---|
 | Skarbiec (`jarvo-skarbiec`, własny) | tokeny Meta/Google, polityka budżetu, koperty i kody zgody; agent nie ma tokenów | MIT | n/d | sidecar (**w planie, jeszcze nie zbudowany**: brak usługi w `infra/docker-compose.yml`) |
-| `eksport.py`, `planer.py`, `eksperyment.py` | eksporty CSV z Ads Managera / Google Ads, planowanie budżetu testu, werdykt testu A/B/C | własny kod | n/d | skrypt |
+| `jarvo skrypt eksport`, `jarvo skrypt planer`, `jarvo skrypt eksperyment` | eksporty CSV z Ads Managera / Google Ads, planowanie budżetu testu, werdykt testu A/B/C | własny kod | n/d | skrypt |
 
 Bez Skarbca agent pracuje na eksportach CSV. Wydatki tylko na poziomie A2, w kopercie zatwierdzonej kodem ([ADS.md](ADS.md)).
 

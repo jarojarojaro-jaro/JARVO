@@ -86,6 +86,11 @@ cargo fmt --check
 Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
 
 ## Skrypty agentów
+
+`jarvo skrypt --help` wypisuje nazwy z `jarvo-skrypty`. Po nazwie wszystkie opcje, również `--help`, trafiają do skryptu.
+Agent Ads uruchamia `jarvo skrypt planer`, `jarvo skrypt eksperyment`, `jarvo skrypt eksport` i `jarvo skrypt paczka`.
+Testy poleceń korzystają z `cargo build --locked -p jarvo` w `rust/` albo binarki wskazanej przez `JARVO_TEST_BIN`.
+
 * `profiles/jarvo-studio/scripts/check_media.py`: `jarvo.jarvo_rdzen.profiles_check_media`.
 * `profiles/jarvo/scripts/briefy.py`: `jarvo.jarvo_rdzen.profiles_briefy`.
 * `profiles/jarvo/scripts/liczby.py`: `jarvo.jarvo_rdzen.profiles_liczby`.
@@ -172,8 +177,6 @@ ma podawać wersję Pythona z manifestu.
 * `profiles/jarvo/scripts/pack.py`: `jarvo.jarvo_rdzen.profiles_pack`.
 * `profiles/jarvo/skills/ekran/praca-na-ekranie/scripts/nagraj.py`: `jarvo.jarvo_rdzen.profiles_nagraj`.
 * `profiles/jarvo/skills/warsztat/lista-wyboru/scripts/lista.py`: `jarvo.jarvo_rdzen.profiles_lista`.
-* `profiles/jarvo-ads/scripts/eksport.py`: `jarvo.jarvo_rdzen.profiles_eksport`.
-* `profiles/jarvo-ads/scripts/paczka.py`: `jarvo.jarvo_rdzen.profiles_paczka`.
 * `profiles/jarvo-lowca/scripts/lowca_lib.py`: `jarvo.jarvo_rdzen.profiles_lowca_lib`.
 * `profiles/jarvo-mobile/scripts/ios_ci.py`: `jarvo.jarvo_rdzen.profiles_ios_ci`.
 * `profiles/jarvo-mobile/scripts/mobile_lib.py`: `jarvo.jarvo_rdzen.profiles_mobile_lib`.
@@ -187,7 +190,6 @@ ma podawać wersję Pythona z manifestu.
 * `profiles/jarvo-mobile/scripts/aplikacja.py`: `jarvo.jarvo_rdzen.profiles_aplikacja`.
 * `profiles/jarvo-mobile/scripts/pakiet.py`: `jarvo.jarvo_rdzen.profiles_pakiet`.
 
-* `profiles/jarvo-ads/scripts/planer.py`: `jarvo.jarvo_rdzen.profiles_planer`.
 * `profiles/jarvo-web/scripts/indexnow.py`: `jarvo.jarvo_rdzen.profiles_indexnow`.
 * `profiles/jarvo/scripts/lekcje.py`: `jarvo.jarvo_rdzen.profiles_lekcje`.
 * `profiles/jarvo/scripts/wgraj.py`: `jarvo.jarvo_rdzen.profiles_wgraj`.
@@ -195,7 +197,6 @@ ma podawać wersję Pythona z manifestu.
 * `profiles/jarvo-lowca/scripts/zrodlo.py`: `jarvo.jarvo_rdzen.profiles_zrodlo`.
 * `profiles/jarvo-mobile/scripts/sklep_check.py`: `jarvo.jarvo_rdzen.profiles_sklep_check`.
 
-* `profiles/jarvo-ads/scripts/eksperyment.py`: `jarvo.jarvo_rdzen.profiles_eksperyment`.
 * `profiles/jarvo/scripts/patrol.py`: `jarvo.jarvo_rdzen.profiles_patrol`.
 * `profiles/jarvo/scripts/fleet_report.py`: `jarvo.jarvo_rdzen.profiles_fleet_report`.
 * `profiles/jarvo-mobile/scripts/wydanie.py`: `jarvo.jarvo_rdzen.profiles_wydanie`.

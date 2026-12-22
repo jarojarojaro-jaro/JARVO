@@ -26,11 +26,11 @@ albo wszystkim (wtedy wiemy tylko, KTÓRY pakiet wygrał). Oba są w porządku, 
 
 ## Kroki
 1. **Pytanie testu** jednym zdaniem: „Który z 5 filmów launchowych zatrzymuje najwięcej osób?”.
-   Zaznacz: jedna zmienna czy wiele (`wiele_zmiennych: true` w danych dla `eksperyment.py`).
+   Zaznacz: jedna zmienna czy wiele (`wiele_zmiennych: true` w danych dla `jarvo skrypt eksperyment`).
 2. **Metryka z drabiny** (od najtańszej): hook rate (wideo, 3 s / wyświetlenia) → CTR → CVR → CPA.
    Wybierz najdroższą metrykę, którą budżet rozstrzygnie. Metryka pasuje do zmienianej warstwy (lejek w `hooki`):
    test hooka → hook rate, test rozbiegu → hold rate (15 s / 3 s); słaby CVR naprawia strona, nie nowe hooki.
-3. **Moc:** `@@PY@@ "$HERMES_HOME/scripts/planer.py" test --metryka … --warianty … --budzet-dzienny … --dni … (--bazowa | --cpa)`.
+3. **Moc:** `jarvo skrypt planer test --metryka … --warianty … --budzet-dzienny … --dni … (--bazowa | --cpa)`.
    Kod 1 = niewykonalny: zastosuj rekomendację (mniej wariantów, tańsza metryka, dłużej) i przelicz. Nie planuj testu,
    który z góry nic nie rozstrzygnie.
 4. **Tryb na platformie:**

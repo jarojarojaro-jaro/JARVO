@@ -1,9 +1,9 @@
 # Jarvo Ads: specjalista Ads Managera
 
 > Stan: **agent przygotowuje, Ty publikujesz.** Agent nie ma dostępu do kont reklamowych ani żadnej usługi pośredniej:
-> każdą kampanię oddaje jako paczkę (`publikacja-reczna`, `paczka.py`) z instrukcją krok po kroku w Menedżerze reklam
+> każdą kampanię oddaje jako paczkę (`publikacja-reczna`, `jarvo skrypt paczka`) z instrukcją krok po kroku w Menedżerze reklam
 > albo Google Ads, tekstami do wklejenia, kreacjami z nazwami reklam, budżetem nie wyższym niż Twoja zgoda i zawsze
-> z datą końca. „Opublikuj” klikasz Ty, wyniki wracają eksportem CSV (`eksport.py`, `raport-reklam`).
+> z datą końca. „Opublikuj” klikasz Ty, wyniki wracają eksportem CSV (`jarvo skrypt eksport`, `raport-reklam`).
 > Platformy: **Meta Ads i Google Ads.** Fakty o platformach sprawdzone 2026-09-29 (źródła w sekcji 9).
 
 Specjalista floty: **`jarvo-ads`**. Planuje kampanie, buduje paczki do publikacji, analizuje eksporty CSV, ocenia testy
@@ -15,10 +15,10 @@ A/B/C/D statystycznie, raportuje wyniki i zapisuje wnioski dla kreacji.
 
 | Obszar | Co konkretnie |
 |---|---|
-| **planowanie kampanii** | cel biznesowy → cel kampanii (sprzedaż, leady, zapisy, ruch), struktura (kampanie, zestawy/grupy, reklamy), odbiorcy, miejsca emisji, budżety, harmonogram, prognoza wyników i kosztów (`planer.py`) |
-| **paczka do publikacji** | `kampania.json` → `paczka.py` (limity tekstów, budżet ≤ zgoda, data końca, pliki i proporcje kreacji, URL z UTM) → `PUBLIKACJA.md` krok po kroku, `teksty.md`, `kreacje/` |
-| **analiza konta i raporty** | eksport CSV z Ads Managera lub Google Ads (`eksport.py`, nagłówki PL i EN) → tabela, wykresy, wnioski, lista zmian do wyklikania |
-| **testy** | jedna reklama, A/B, A/B/C albo więcej wariantów (`eksperyment.py`): uczciwa ocena, co da się z testu wyczytać (sekcja 3) |
+| **planowanie kampanii** | cel biznesowy → cel kampanii (sprzedaż, leady, zapisy, ruch), struktura (kampanie, zestawy/grupy, reklamy), odbiorcy, miejsca emisji, budżety, harmonogram, prognoza wyników i kosztów (`jarvo skrypt planer`) |
+| **paczka do publikacji** | `kampania.json` → `jarvo skrypt paczka` (limity tekstów, budżet ≤ zgoda, data końca, pliki i proporcje kreacji, URL z UTM) → `PUBLIKACJA.md` krok po kroku, `teksty.md`, `kreacje/` |
+| **analiza konta i raporty** | eksport CSV z Ads Managera lub Google Ads (`jarvo skrypt eksport`, nagłówki PL i EN) → tabela, wykresy, wnioski, lista zmian do wyklikania |
+| **testy** | jedna reklama, A/B, A/B/C albo więcej wariantów (`jarvo skrypt eksperyment`): uczciwa ocena, co da się z testu wyczytać (sekcja 3) |
 | **wnioski marki** | co zadziałało i dlaczego, zapisane z dowodami w `brands/<marka>/reklamy/WNIOSKI.md`, żeby Studio i Wideograf robili kolejne kreacje lepiej |
 
 Pętla pracy:
@@ -33,13 +33,13 @@ Pętla pracy:
   ② kreacje: brief do Studia (grafiki, copy) i Wideografa (filmy, wersje hooków)
         │
         ▼
-  ③ paczka do publikacji (paczka.py): wszystko do wklejenia, budżet ≤ zgoda, data końca
+  ③ paczka do publikacji (jarvo skrypt paczka): wszystko do wklejenia, budżet ≤ zgoda, data końca
         │
         ▼
   ④ publikacja: wklejasz wartości w Ads Managerze / Google Ads i klikasz „Opublikuj”
         │
         ▼
-  ⑤ eksport CSV → analiza (eksport.py, eksperyment.py) → raport i lista zmian do wyklikania
+  ⑤ eksport CSV → analiza (jarvo skrypt eksport, jarvo skrypt eksperyment) → raport i lista zmian do wyklikania
         │
         ▼
   ⑥ wnioski marki → następne kreacje i kampanie (wraca do ①)
@@ -58,7 +58,7 @@ w panelu reklamowym.
 | Poziom | Akcje | Zgoda |
 |---|---|---|
 | **A0** odczyt | analiza eksportów CSV, audyt konta, raporty, zgodność reklam, lista kontrolna śledzenia | nie |
-| **A1** szkic | plan kampanii, plan testu, brief kreacji, paczka do publikacji (`paczka.py`), zapis wniosków marki | nie (budżet w paczce ≤ Twoja zgoda) |
+| **A1** szkic | plan kampanii, plan testu, brief kreacji, paczka do publikacji (`jarvo skrypt paczka`), zapis wniosków marki | nie (budżet w paczce ≤ Twoja zgoda) |
 | **A2** wydatek | publikacja kampanii, zmiana budżetu, przedłużenie, pauza, wznowienie | Ty klikasz w panelu reklamowym |
 | **A3** nigdy | metody płatności, limit konta, uprawnienia w Business Managerze/MCC, dostęp do kont, usuwanie historii | niedostępne |
 
@@ -88,10 +88,10 @@ Przykład z założeniami: CPM 20 zł, test dwóch wariantów, istotność 5%, m
 | koszt wyniku (CPA) | 1,3× | ~230 konwersji | zwykle tysiące zł |
 
 Domyślna strategia przy małych budżetach: **tanio przesiać hooki (hook rate), średnio sprawdzić CTR na 2–3 najlepszych,
-drogo potwierdzić CPA tylko na zwycięzcy.** Planer mocy (`planer.py`) liczy to przed startem i wskazuje testy, które
+drogo potwierdzić CPA tylko na zwycięzcy.** Planer mocy (`jarvo skrypt planer`) liczy to przed startem i wskazuje testy, które
 przy podanym budżecie nic nie rozstrzygną.
 
-### 3.3 Statystyka (`eksperyment.py`)
+### 3.3 Statystyka (`jarvo skrypt eksperyment`)
 
 - **Wskaźniki** (hook rate, CTR, CVR): model beta-dwumianowy, rozkład a priori Beta(1, 1).
 - **Koszt wyniku:** wyniki na złotówkę jako proces Poissona z rozkładem gamma, więc nierówny wydatek wariantów nie psuje porównania.
@@ -117,10 +117,10 @@ Własne (`profiles/jarvo-ads/skills/ads/`, 8 skilli):
 
 | Skill | Co robi | Poziom |
 |---|---|---|
-| `plan-kampanii` | cel biznesowy → typ kampanii (Meta/Google), struktura, odbiorcy/słowa kluczowe, budżet, harmonogram, prognoza z `planer.py`, konwencja nazw | A1 |
+| `plan-kampanii` | cel biznesowy → typ kampanii (Meta/Google), struktura, odbiorcy/słowa kluczowe, budżet, harmonogram, prognoza z `jarvo skrypt planer`, konwencja nazw | A1 |
 | `audyt-konta` | analiza konta z eksportu CSV: struktura, marnotrawstwo, piksel/CAPI, zmęczone kreacje, szybkie wygrane | A0 |
 | `plan-testu` | hipoteza, zmienna, warianty, metryka z drabiny, planer mocy, brief kreacji dla Studia/Wideografa | A1 |
-| `publikacja-reczna` | paczka do publikacji: `kampania.json` → `paczka.py` → `PUBLIKACJA.md`, `teksty.md`, `kreacje/` | A1 |
+| `publikacja-reczna` | paczka do publikacji: `kampania.json` → `jarvo skrypt paczka` → `PUBLIKACJA.md`, `teksty.md`, `kreacje/` | A1 |
 | `raport-reklam` | raport krótki, tygodniowy z wykresami i końcowy testu na podstawie eksportu CSV | A0 |
 | `wnioski-marki` | zapis wniosków z dowodami do `knowledge/brands/<marka>/reklamy/WNIOSKI.md` | A1 |
 | `zgodnosc-reklam` | zasady reklamowe Meta, kategorie specjalne, polskie prawo (oznaczanie reklam, UOKiK, obietnice), RODO przy pikselu | A0 |
@@ -129,11 +129,11 @@ Własne (`profiles/jarvo-ads/skills/ads/`, 8 skilli):
 Zewnętrzne (MIT, [coreyhaines31/marketingskills](https://github.com/coreyhaines31/marketingskills)):
 `ads`, `ab-testing`, `attribution`, `analytics`, `ad-creative`.
 
-Skrypty (`profiles/jarvo-ads/scripts/`, deterministyczne, `--help`, JSON):
-- `paczka.py`: buduje paczkę do ręcznej publikacji (`PUBLIKACJA.md`, `teksty.md`, `kreacje/`), sprawdza limity tekstów, budżet, datę końca, proporcje kreacji i UTM,
-- `eksport.py`: eksport CSV z Ads Managera / Google Ads (nagłówki PL i EN) → tabela (wydatek, CTR, CPC, CPA, hook rate), `--json` dla `eksperyment.py`, `--grupuj kampania|zestaw|reklama`,
-- `eksperyment.py`: P(najlepszy), strata, reguły stopu, werdykt,
-- `planer.py`: moc testu, czas i koszt do rozstrzygnięcia, rekomendacja liczby wariantów.
+Polecenia programu Jarvo (deterministyczne, `--help`, JSON):
+- `jarvo skrypt paczka`: buduje paczkę do ręcznej publikacji (`PUBLIKACJA.md`, `teksty.md`, `kreacje/`), sprawdza limity tekstów, budżet, datę końca, proporcje kreacji i UTM,
+- `jarvo skrypt eksport`: eksport CSV z Ads Managera / Google Ads (nagłówki PL i EN) → tabela (wydatek, CTR, CPC, CPA, hook rate), `--json` dla `jarvo skrypt eksperyment`, `--grupuj kampania|zestaw|reklama`,
+- `jarvo skrypt eksperyment`: P(najlepszy), strata, reguły stopu, werdykt,
+- `jarvo skrypt planer`: moc testu, czas i koszt do rozstrzygnięcia, rekomendacja liczby wariantów.
 
 ---
 

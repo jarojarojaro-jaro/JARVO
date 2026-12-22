@@ -57,7 +57,7 @@ pola rozdzielone „ · ”: tak czyta je `lekcje.py` (0 tokenów).
 - **Propozycja zmiany dopiero przy 3 potwierdzeniach z różnych kart** (albo 1, gdy błąd dotyczy bezpieczeństwa,
   pieniędzy lub akcji A2). Mniej = lekcja czeka w księdze.
 - Lekcja bez nowego potwierdzenia przez 60 dni wypada z księgi (przegląd tygodnia). Wdrożonych nie przycinasz.
-- `@@PY@@ "$HERMES_HOME/scripts/lekcje.py"` liczy to za Ciebie: `gotowe` (do propozycji), `przeterminowane` (do usunięcia),
+- `jarvo skrypt lekcje` liczy to za Ciebie: `gotowe` (do propozycji), `przeterminowane` (do usunięcia),
   `wdrozone` ze `skutek` (za ACE: pomogło / zaszkodziło z wyniku evals przed i po dacie wdrożenia). `zaszkodziło` albo
   `uwaga` o powrotach → propozycja poprawki albo cofnięcia tej zmiany (dowód: wynik przed i po, commit, karty powrotów).
   `brak pomiaru` → nic nie wnioskuj, napisz, że brak przebiegu evals po wdrożeniu.

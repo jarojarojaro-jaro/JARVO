@@ -31,10 +31,10 @@ pytasz, ile najwyżej), pliki kreacji (od Studia i Wideografa), URL strony docel
 1. **Zgodność** treści (`zgodnosc-reklam`): obietnice, kategorie specjalne, oznaczenie reklamy.
 2. **`out/kampania.json`** według `references/kampania.md`: platforma, kampania (nazwa wg konwencji, cel, budżet,
    **data końca zawsze**), zestawy/grupy, reklamy z plikami i tekstami, URL z UTM.
-3. **Sprawdzenie:** `@@PY@@ "$HERMES_HOME/scripts/paczka.py" out/kampania.json --sprawdz --limit <zgoda>`. Każdy błąd
+3. **Sprawdzenie:** `jarvo skrypt paczka out/kampania.json --sprawdz --limit <zgoda>`. Każdy błąd
    poprawiasz w pliku (krótszy tekst, data końca, mniejszy budżet); uwagi oceniasz i opisujesz właścicielowi.
    Budżet ponad zgodę = błąd: nie podnosisz `--limit` sam.
-4. **Paczka:** `paczka.py out/kampania.json -o out/paczka --limit <zgoda>` → `PUBLIKACJA.md` (krok po kroku, lista
+4. **Paczka:** `jarvo skrypt paczka out/kampania.json -o out/paczka --limit <zgoda>` → `PUBLIKACJA.md` (krok po kroku, lista
    kontrolna przed „Opublikuj”), `teksty.md` (bloki do skopiowania), `kreacje/` (pliki z nazwami reklam).
    Zdjęcia z telefonu: najpierw bez metadanych (`konwersja-plikow`, `--usun-metadane`).
 5. **Oddanie:** krótko, co jest w paczce, ile kosztuje łącznie i do kiedy, link do `PUBLIKACJA.md`. Prosisz
@@ -45,7 +45,7 @@ pytasz, ile najwyżej), pliki kreacji (od Studia i Wideografa), URL strony docel
 budżet łączny, daty, uwagi skryptu i co zrobi właściciel.
 
 ## Definition of Done
-- [ ] `paczka.py` bez błędów, budżet łączny ≤ zgoda właściciela, data końca wpisana,
+- [ ] `jarvo skrypt paczka` bez błędów, budżet łączny ≤ zgoda właściciela, data końca wpisana,
 - [ ] każda reklama ma pliki, teksty w limitach, CTA i URL z UTM,
 - [ ] treść przeszła `zgodnosc-reklam`,
 - [ ] w odpowiedzi jasne: agent niczego nie opublikował; publikuje właściciel.

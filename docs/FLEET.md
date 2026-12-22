@@ -527,9 +527,9 @@ Pełna lista narzędzi: [TOOLBOX.md](TOOLBOX.md#jarvo-wideo-wideograf).
 
 Meta Ads i Google Ads od planu kampanii po raport: plan, testy A/B/C, paczka do publikacji, raporty z listą zmian
 do wyklikania, wnioski dla Studia i Wideografa. **Agent przygotowuje, Ty publikujesz:** `publikacja-reczna`
-(`paczka.py`) daje wszystko do wklejenia w Menedżerze reklam albo Google Ads, krok po kroku, z budżetem nie
+(`jarvo skrypt paczka`) daje wszystko do wklejenia w Menedżerze reklam albo Google Ads, krok po kroku, z budżetem nie
 wyższym niż Twoja zgoda i datą końca; „Opublikuj” klikasz Ty. Agent nie ma dostępu do kont.
-Praca `jarvo-ads` odbywa się na eksportach CSV, paczkach do publikacji i statystyce (`planer.py`, `eksperyment.py`, `eksport.py`, `paczka.py`).
+Praca `jarvo-ads` odbywa się na eksportach CSV, paczkach do publikacji i statystyce (`jarvo skrypt planer`, `jarvo skrypt eksperyment`, `jarvo skrypt eksport`, `jarvo skrypt paczka`).
 Pełny projekt: [ADS.md](ADS.md).
 
 ---

@@ -43,7 +43,7 @@ Z zgodą:
    (pełny skan tylko na podglądzie) i nigdy pętla po innych domenach: nagłówki zmienia wgranie, nie upływ czasu (seria
    żądań z jednego adresu kończy się blokadą IP na hostingu współdzielonym).
 4. Zgłoszenie wyszukiwarkom ([references/wyszukiwarki.md](references/wyszukiwarki.md)): gdy kontrola z punktu 3 nie ma błędów,
-   `@@PY@@ "@@REPO_DIR@@/profiles/jarvo-web/scripts/indexnow.py" zglos <produkcyjny URL> --katalog <projekt>/public`
+   `jarvo skrypt indexnow zglos <produkcyjny URL> --katalog <projekt>/public`
    (adresy z sitemapy do IndexNow: Bing i reszta wyszukiwarek IndexNow; zgoda na wdrożenie obejmuje to zgłoszenie).
    Bing Webmaster Tools i Google Search Console zakłada właściciel: przy pierwszym wdrożeniu domeny pytasz, czy już są,
    a jeśli nie, dajesz gotową instrukcję z adresem sitemapy. Domena zweryfikowana w Bing: po ok. 48 h raport AI Performance

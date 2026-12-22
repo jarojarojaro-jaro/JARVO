@@ -94,7 +94,7 @@ wybór elementu (SAM) i wypełnienie dziury (LaMa). Model, który jest już na d
    (jedna akcja, która należy tylko do tego obrazu), `index.html`, kadry kontrolne (`render.mjs … stills`, `sheet.py`),
    pełny render, pętla, kodowanie (`encode.py`) i `qa.py`.
 4. **Marka:** dodatki (napis, CTA, kolor tła przy innym formacie) z brand kitu `@@KNOWLEDGE_DIR@@/brands/<marka>/`.
-5. **Kontrola:** `qa.py` bez FAIL, `@@PY@@ "$HERMES_HOME/scripts/check_media.py" out/zywe/<slug>-alive/<slug>.mp4 --auto`
+5. **Kontrola:** `qa.py` bez FAIL, `jarvo skrypt check_media out/zywe/<slug>-alive/<slug>.mp4 --auto`
    (sam plik: katalog projektu ma też setki klatek), obejrzyj
    `qa_sheet.jpg` (ostatni kafel to pierwsza klatka: szew pętli) i pierwszą klatkę, bo to okładka w wielu aplikacjach.
 6. **Warstwy (PSD), gdy ktoś o nie prosi:** instrukcja `$LW_WARSTWY/SKILL.md` z podstawieniami z tabeli wyżej.

@@ -8,7 +8,7 @@ tools:
     install: {method: none, spec: "HTTP, bez klucza; ~20 zapytań/min"}
     integration: skill-script
     used_by_skills: [audyt-mobilny]
-    healthcheck: "python3 @@REPO_DIR@@/profiles/jarvo-mobile/scripts/audyt_mobilny.py sprawdz"
+    healthcheck: "jarvo skrypt audyt_mobilny sprawdz"
     autonomy: A0
     optional: true
     notes: "audyt_mobilny.py: lookup po ID i bundleId, wyszukiwanie, kanał RSS opinii; pauza 4 s między zapytaniami (także między procesami)."

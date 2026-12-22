@@ -54,6 +54,6 @@ Przykład: „⛔ OSTRZEŻENIE: Nie zatwierdzaj budżetu przed sprawdzeniem grup
 - Po: „Sprawdziłem wdrożenie z misji M-12. Formularz kontaktowy działa.”
 
 ## Sprawdzenie
-Akapity, słownik, stronę bierną i łańcuchy liczy skrypt bez modelu: `@@PY@@ "$HERMES_HOME/scripts/prosty.py" --tekst "…"`
+Akapity, słownik, stronę bierną i łańcuchy liczy skrypt bez modelu: `jarvo skrypt prosty --tekst "…"`
 (albo plik), gdy masz terminal. Przegląd tygodnia dostaje te same liczby dla wszystkich wiadomości Jarva do właściciela
 (`fleet_report.py --mode weekly`, klucz `prosty_polski`) jako informację, nie jako ocenę.
