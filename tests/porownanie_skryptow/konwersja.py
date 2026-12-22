@@ -79,6 +79,19 @@ ODT_PLIK = _zip(
         ("content.xml", ODT_TRESC, zipfile.ZIP_DEFLATED),
     ]
 )
+CORE_UNICODE = (
+    CORE.replace("Oferta dla klienta", "⚠️ Oferta\u00a0m² 3½ e\u0301")
+    .replace("Jan Kowalski", "Jan\u001cKowalski")
+)
+DOCX_UNICODE = _zip(
+    [
+        ("[Content_Types].xml", "<Types/>", zipfile.ZIP_DEFLATED),
+        ("word/document.xml", TRESC, zipfile.ZIP_DEFLATED),
+        ("docProps/core.xml", CORE_UNICODE, zipfile.ZIP_DEFLATED),
+        ("docProps/app.xml", APP, zipfile.ZIP_DEFLATED),
+    ],
+    komentarz=b"Jan K.",
+)
 
 # ---------------------------------------------------------------- atrapy programów
 
@@ -295,6 +308,12 @@ def przypadki():
 
     # ---------------------------------------------------------------- metadane: pakiety Office/ODF
     yield ("konwertuj: metadane_docx", ["oferta.docx", "--metadane"], {"oferta.docx": DOCX_PELNY}, b"")
+    yield (
+        "konwertuj: metadane_docx_unicode_punkt16",
+        ["oferta.docx", "--metadane"],
+        {"oferta.docx": DOCX_UNICODE},
+        b"",
+    )
     yield ("konwertuj: metadane_odt", ["a.odt", "--metadane"], {"a.odt": ODT_PLIK}, b"")
     yield (
         "konwertuj: metadane_dwa_pakiety",

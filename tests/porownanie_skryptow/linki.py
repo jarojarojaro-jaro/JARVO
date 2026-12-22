@@ -193,7 +193,7 @@ def przypadki():
         {},
         (
             "<title>A &amp; B\u00a0⚠️</title>"
-            "<script>zle()</script>\x1c< head>m²</head>"
+            "<script>zle()</script>\x1c<head⚠️>m²</head>"
             "<p>Jeden\u00a03½ e\u0301</p>"
         ).encode("utf-8"),
     )
