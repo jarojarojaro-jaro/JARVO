@@ -4,13 +4,14 @@
 //! brama przez `crate::brama::Brama`, zdarzenia przez `crate::strumien::Hub`.
 //!
 //! Styk dla pozostałych modułów: `Rejestr` jest `Clone` przez `Arc`, ma synchroniczne `home()`, `hub()`, `brama()`,
-//! `limit()`, `ustaw_limit()`, `dziala()`, `dziala_flaga()`, `obudz()`, a `nowy(home, hub, brama)` i `start()`
+//! `limit()`, `ustaw_limit()`, `dziala()`, `dziala_flaga()`, `obudz()`, a `nowy(home, hub, brama, lokalne)` i `start()`
 //! uruchamiają pętle przez `tokio::spawn`.
 
 #![allow(dead_code)]
 #![allow(clippy::style, clippy::complexity, clippy::perf)]
 
 pub(crate) mod omp;
+mod start;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
@@ -30,7 +31,6 @@ use jarvo_rdzen::hq_agenci;
 use jarvo_rdzen::hq_hq_core;
 use jarvo_rdzen::hq_kontekst;
 use jarvo_rdzen::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy};
-use jarvo_rdzen::hq_scalanie;
 use regex::Regex;
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, params_from_iter};
@@ -595,6 +595,10 @@ struct Dziennik {
     tempo_at: Option<f64>,
     lokalny: Option<bool>,
     postep: Option<Map<String, Value>>,
+    metryki_baza: Option<(f64, f64, Option<f64>)>,
+    metryki_ost: Option<(f64, f64, Option<f64>)>,
+    metryki_sprawdzone_at: f64,
+    kontekst: Option<i64>,
     kid: i64,
     od_znaku: usize,
     komentarz: String,
@@ -631,6 +635,10 @@ impl Dziennik {
             tempo_at: None,
             lokalny: None,
             postep: None,
+            metryki_baza: None,
+            metryki_ost: None,
+            metryki_sprawdzone_at: 0.0,
+            kontekst: None,
             kid: 0,
             od_znaku: 0,
             komentarz: String::new(),
@@ -725,6 +733,7 @@ struct Wewnetrzny {
     home: PathBuf,
     hub: crate::strumien::Hub,
     brama: crate::brama::Brama,
+    lokalne: crate::lokalne::Lokalne,
     db: Mutex<Option<Arc<Rozmowy<BazaSqlite>>>>,
     stan: Mutex<StanWewnetrzny>,
     omp: omp::OmpStan,
@@ -738,13 +747,19 @@ struct Wewnetrzny {
 }
 
 impl Rejestr {
-    pub(crate) fn nowy(home: PathBuf, hub: crate::strumien::Hub, brama: crate::brama::Brama) -> Self {
+    pub(crate) fn nowy(
+        home: PathBuf,
+        hub: crate::strumien::Hub,
+        brama: crate::brama::Brama,
+        lokalne: crate::lokalne::Lokalne,
+    ) -> Self {
         let omp = omp::OmpStan::nowy(&home);
         Rejestr {
             wewn: Arc::new(Wewnetrzny {
                 home,
                 hub,
                 brama,
+                lokalne,
                 db: Mutex::new(None),
                 stan: Mutex::new(StanWewnetrzny::nowy()),
                 omp,
@@ -2403,7 +2418,15 @@ impl Rejestr {
                 ("status", Value::String("failed".to_owned())),
                 ("error", msg),
             ]));
-            self.koniec_ze_statusu_wew(st, Some(&p), &st_map);
+            if self.potrzebny_sprawdz_dostawcy_w_koncu(st, &p, &st_map) && Handle::try_current().is_ok() {
+                let rej = self.clone();
+                let p_ev = p.clone();
+                self.spawn(async move {
+                    rej.koniec_ze_statusu_async(Some(&p_ev), &st_map).await;
+                });
+            } else {
+                self.koniec_ze_statusu_wew(st, Some(&p), &st_map, None);
+            }
             return true;
         } else if let Some(status) = typ.strip_prefix("run.") {
             if BRAMA_KONCOWE.contains(&status) {
@@ -2412,7 +2435,16 @@ impl Rejestr {
                     _ => Map::new(),
                 };
                 st_map.insert("status".to_owned(), Value::String(status.to_owned()));
-                self.koniec_ze_statusu_wew(st, Some(&p), &Value::Object(st_map));
+                let st_map = Value::Object(st_map);
+                if self.potrzebny_sprawdz_dostawcy_w_koncu(st, &p, &st_map) && Handle::try_current().is_ok() {
+                    let rej = self.clone();
+                    let p_ev = p.clone();
+                    self.spawn(async move {
+                        rej.koniec_ze_statusu_async(Some(&p_ev), &st_map).await;
+                    });
+                } else {
+                    self.koniec_ze_statusu_wew(st, Some(&p), &st_map, None);
+                }
                 return true;
             }
         }
@@ -2535,37 +2567,6 @@ impl Rejestr {
         ZGODA_DOMYSLNIE_S
     }
 
-    fn dostawca_profilu(&self, agent: &str) -> String {
-        let sciezka = if agent.is_empty() || agent == "default" {
-            self.wewn.home.join("config.yaml")
-        } else {
-            self.wewn.home.join("profiles").join(agent).join("config.yaml")
-        };
-        let Ok(tekst) = std::fs::read_to_string(&sciezka) else {
-            return String::new();
-        };
-        let mut w_modelu = false;
-        let mut indent = 0usize;
-        for linia in tekst.lines() {
-            let bez = linia.trim_start();
-            let wciecie = linia.len() - bez.len();
-            if !w_modelu {
-                if bez.starts_with("model:") {
-                    w_modelu = true;
-                    indent = wciecie;
-                }
-                continue;
-            }
-            if !bez.is_empty() && wciecie <= indent {
-                break;
-            }
-            if let Some(reszta) = bez.strip_prefix("provider:") {
-                return reszta.trim().trim_matches(|c| c == '"' || c == '\'').to_lowercase();
-            }
-        }
-        String::new()
-    }
-
     fn dostawca_przebiegu(&self, p: &Map<String, Value>) -> String {
         let z_payload = payload_get(p, "model")
             .and_then(Value::as_object)
@@ -2591,10 +2592,6 @@ impl Rejestr {
             .and_then(|m| m.get("model"))
             .map(hq_rozmowy::tekst_z_value)
             .unwrap_or_default()
-    }
-
-    fn lokalny_kontekst(&self, p: &Map<String, Value>) -> (String, String) {
-        (self.model_przebiegu(p), String::new())
     }
 
     fn liczy_aktywnosc(&self, p: &Map<String, Value>) -> bool {
@@ -2735,6 +2732,17 @@ impl Rejestr {
         if jako_tekst(p2.get("stan")) != stan {
             return Some(p2);
         }
+        if let Some(Value::Object(b)) = blad.as_ref() {
+            if b.get("kod").and_then(Value::as_str) == Some("lokalny_pamiec") {
+                let powod = b
+                    .get("szczegoly")
+                    .filter(|v| prawdziwa(v))
+                    .map(hq_rozmowy::tekst_z_value)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "Compute error".to_owned());
+                self.samonapraw_lokalny(&powod);
+            }
+        }
         if let Some(dz) = st.dzienniki.get_mut(&pid) {
             dz.koniec_at = Some(zegar());
         }
@@ -2792,6 +2800,7 @@ impl Rejestr {
         st: &mut StanWewnetrzny,
         p: Option<&Map<String, Value>>,
         status_map: &Value,
+        st_dost: Option<Map<String, Value>>,
     ) -> Option<Map<String, Value>> {
         let p0 = p?;
         let pid = jako_tekst(p0.get("id"));
@@ -2940,8 +2949,24 @@ impl Rejestr {
                 let surowy = skroc(&crate::utajnij(&st_txt(status_map, "error")), 300);
                 let dost = self.dostawca_przebiegu(&p);
                 let (model, adres) = self.lokalny_kontekst(&p);
-                let b_auth = blad_za_duzej_rozmowy(&surowy, Some(powod_str.as_str()))
+                let mut b_auth = blad_za_duzej_rozmowy(&surowy, Some(powod_str.as_str()))
                     .or_else(|| blad_uwierzytelnienia(&surowy, Some(powod_str.as_str()), &dost, &model, &adres));
+                if b_auth.is_none() && !dost.is_empty() {
+                    if let Some(st_d) = st_dost.as_ref() {
+                        if matches!(st_d.get("dziala"), Some(Value::Bool(false))) {
+                            b_auth = Some(if czy_lokalny(&dost) {
+                                blad_serwera_lokalnego(&surowy, &dost, &model, &adres)
+                            } else {
+                                let sposob = st_d
+                                    .get("sposob")
+                                    .filter(|v| prawdziwa(v))
+                                    .map(hq_rozmowy::tekst_z_value)
+                                    .unwrap_or_else(|| "oauth".to_owned());
+                                blad_braku_logowania(&dost, &sposob, &surowy, false)
+                            });
+                        }
+                    }
+                }
                 stan = "blad";
                 blad = Some(b_auth.unwrap_or_else(|| {
                     let mut m = Map::new();
@@ -3036,13 +3061,71 @@ Settings › Model."
         Some(p2)
     }
 
+    fn potrzebny_sprawdz_dostawcy_w_koncu(
+        &self,
+        st: &StanWewnetrzny,
+        p: &Map<String, Value>,
+        status_map: &Value,
+    ) -> bool {
+        if st_txt(status_map, "status") != "completed" {
+            return false;
+        }
+        let pid = jako_tekst(p.get("id"));
+        let p_akt = self.przebieg(&pid).unwrap_or_else(|| (*p).clone());
+        if hq_rozmowy_koncowy(&p_akt)
+            || jako_tekst(p_akt.get("zrodlo")) == "nadzor"
+            || czy_budzenie(&p_akt)
+        {
+            return false;
+        }
+        let dz = st.dzienniki.get(&pid);
+        let dz_tekst = dz.map(|d| d.tekst.clone()).unwrap_or_default();
+        let dz_kroki_puste = dz.is_none_or(|d| d.kroki.is_empty());
+        let wynik = status_map.get("output");
+        let tekst = match wynik {
+            Some(Value::String(w))
+                if !w.is_empty() && (jako_prawda(p_akt.get("odlaczony")) || dz_tekst.is_empty()) =>
+            {
+                w.clone()
+            }
+            _ => dz_tekst,
+        };
+        tekst.trim().is_empty() && dz_kroki_puste && !self.dostawca_przebiegu(&p_akt).is_empty()
+    }
+
+    async fn koniec_ze_statusu_async(
+        &self,
+        p: Option<&Map<String, Value>>,
+        status_map: &Value,
+    ) -> Option<Map<String, Value>> {
+        let mut st_dost = None;
+        if let Some(p) = p {
+            let potrzebny = {
+                let st = self.stan_lock();
+                self.potrzebny_sprawdz_dostawcy_w_koncu(&st, p, status_map)
+            };
+            if potrzebny {
+                let pid = jako_tekst(p.get("id"));
+                let p_akt = self.przebieg(&pid).unwrap_or_else(|| (*p).clone());
+                let dost = self.dostawca_przebiegu(&p_akt);
+                if !dost.is_empty() {
+                    st_dost = self
+                        .sprawdz_dostawce(&jako_tekst(p_akt.get("agent")), &dost)
+                        .await;
+                }
+            }
+        }
+        let mut st = self.stan_lock();
+        self.koniec_ze_statusu_wew(&mut st, p, status_map, st_dost)
+    }
+
     pub(crate) fn koniec_ze_statusu(
         &self,
         p: Option<&Map<String, Value>>,
         status_map: &Value,
     ) -> Option<Map<String, Value>> {
         let mut st = self.stan_lock();
-        self.koniec_ze_statusu_wew(&mut st, p, status_map)
+        self.koniec_ze_statusu_wew(&mut st, p, status_map, None)
     }
 }
 
@@ -3139,34 +3222,8 @@ fn bez_kontekstu_tury(tekst: &str) -> &str {
         .unwrap_or(tekst)
 }
 
-fn tekst_steera(tresc: &str) -> String {
-    let t = hq_rdzen_strip(tresc);
-    let otwarcie = "[OUT-OF-BAND USER MESSAGE";
-    let zamkniecie = "[/OUT-OF-BAND USER MESSAGE]";
-    if t.starts_with(otwarcie) && t.ends_with(zamkniecie) {
-        let reszta = t.split_once('\n').map_or("", |(_, r)| r);
-        if reszta.len() >= zamkniecie.len() {
-            return reszta[..reszta.len() - zamkniecie.len()].trim_matches('\n').to_owned();
-        }
-    }
-    t.to_owned()
-}
-
 fn hq_rdzen_strip(s: &str) -> &str {
     jarvo_rdzen::system::py_strip(s)
-}
-
-fn dopisek_w_steerze(tresc: &str, tekst: &str) -> bool {
-    let szukane: Vec<&str> = hq_rdzen_strip(tekst).split('\n').collect();
-    if szukane.len() == 1 && szukane[0].is_empty() {
-        return false;
-    }
-    let surowy = tekst_steera(tresc);
-    let linie: Vec<&str> = surowy.split('\n').collect();
-    if linie.len() < szukane.len() {
-        return false;
-    }
-    linie.windows(szukane.len()).any(|okno| okno == szukane.as_slice())
 }
 
 impl Rejestr {
@@ -3381,7 +3438,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
         }
         let od_ts = jako_f64(q.get("utworzony_at")).unwrap_or(0.0) - OKNO_SHA;
         let steery = self.steery_po(&profil, &rodowod, od_ts);
-        steery.iter().any(|t| dopisek_w_steerze(t, &tekst))
+        steery.iter().any(|t| crate::czytnik::dopisek_w_steerze(t, &tekst))
     }
 
     /// Dopisek z `zapisy.rs` (wiadomość z kluczem wpisu, bez `klucz_dopisz` trasy `/przebiegi/.../dopisz`):
@@ -3600,419 +3657,6 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
         ]))]))
     }
 
-    fn zbuduj_pozycje_kontekstu(
-        &self,
-        db: &Arc<Rozmowy<BazaSqlite>>,
-        wid: &str,
-        watek: &Map<String, Value>,
-        p: &Map<String, Value>,
-        czat: bool,
-    ) -> (Vec<Value>, Option<Value>) {
-        let mut pozycje: Vec<Value> = Vec::new();
-        let wpisy = z_k(|k| db.wpisy(k, db.polaczenie(), wid, None, None, 10_000, None)).unwrap_or_default();
-        for w in wpisy {
-            let ts = jako_f64(w.get("utworzony_at")).unwrap_or(0.0);
-            let rodzaj = jako_tekst(w.get("rodzaj"));
-            if rodzaj == "wlasciciel" {
-                let adresaci: Vec<Value> = w.get("adresaci").and_then(Value::as_array).cloned().unwrap_or_default();
-                let tekst = w
-                    .get("tekst")
-                    .filter(|v| prawdziwa(v))
-                    .or_else(|| w.get("tresc"))
-                    .cloned()
-                    .unwrap_or_else(|| Value::String(String::new()));
-                let pliki: Vec<Value> = w
-                    .get("zalaczniki")
-                    .and_then(Value::as_array)
-                    .map(|a| a.iter().filter_map(|z| z.get("path").cloned()).collect())
-                    .unwrap_or_default();
-                let obrazy: Vec<Value> = w
-                    .get("obrazy")
-                    .and_then(Value::as_array)
-                    .map(|a| a.iter().filter_map(|o| o.get("path").cloned()).collect())
-                    .unwrap_or_default();
-                let mut m = Map::new();
-                m.insert("ts".to_owned(), liczba(ts));
-                m.insert("rodzaj".to_owned(), Value::String("wlasciciel".to_owned()));
-                m.insert("adresaci".to_owned(), Value::Array(adresaci));
-                m.insert("tekst".to_owned(), tekst);
-                m.insert("pliki".to_owned(), Value::Array(pliki));
-                m.insert("obrazy".to_owned(), Value::Array(obrazy));
-                if let Some(id) = w.get("id") {
-                    m.insert("wpis_id".to_owned(), id.clone());
-                }
-                pozycje.push(Value::Object(m));
-            } else if rodzaj == "system" {
-                let typ = w
-                    .get("dane")
-                    .and_then(Value::as_object)
-                    .and_then(|d| d.get("typ"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
-                if ["dolaczyl", "kompresja", "komenda", "tryb_zmiana", "tryb_flota"].contains(&typ) {
-                    continue;
-                }
-                let mut m = Map::new();
-                m.insert("ts".to_owned(), liczba(ts));
-                m.insert("rodzaj".to_owned(), Value::String("system".to_owned()));
-                m.insert(
-                    "tekst".to_owned(),
-                    w.get("tekst").cloned().unwrap_or_else(|| Value::String(String::new())),
-                );
-                m.insert("pliki".to_owned(), Value::Array(Vec::new()));
-                pozycje.push(Value::Object(m));
-            } else if rodzaj == "rutyna" {
-                let nazwa = w
-                    .get("dane")
-                    .and_then(Value::as_object)
-                    .and_then(|d| d.get("nazwa"))
-                    .map(hq_rozmowy::tekst_z_value)
-                    .unwrap_or_default();
-                let tekst_w = jako_tekst(w.get("tekst"));
-                let mut m = Map::new();
-                m.insert("ts".to_owned(), liczba(ts));
-                m.insert("rodzaj".to_owned(), Value::String("system".to_owned()));
-                m.insert(
-                    "tekst".to_owned(),
-                    Value::String(format!("raport rutyny „{nazwa}”: {tekst_w}")),
-                );
-                m.insert("pliki".to_owned(), Value::Array(Vec::new()));
-                pozycje.push(Value::Object(m));
-            }
-        }
-        let czlonkowie = db.czlonkowie(db.polaczenie(), wid, None).unwrap_or_default();
-        let mut widziane: HashSet<(String, String, String)> = HashSet::new();
-        for cz in czlonkowie {
-            let agent = jako_tekst(cz.get("agent"));
-            if agent.is_empty() {
-                continue;
-            }
-            let rola = {
-                let r = jako_tekst(cz.get("rola"));
-                if r.is_empty() { "rozmowa".to_owned() } else { r }
-            };
-            let sesje = db
-                .sesje_watku(db.polaczenie(), wid, Some(agent.as_str()), Some(rola.as_str()))
-                .unwrap_or_default();
-            if sesje.is_empty() {
-                continue;
-            }
-            let Some(conn) = self.otworz_state(&agent) else {
-                continue;
-            };
-            for s in sesje {
-                let sid = jako_tekst(s.get("sesja_id"));
-                if sid.is_empty() {
-                    continue;
-                }
-                let Ok(mut stmt) = conn.prepare(
-                    "SELECT role, content, timestamp, display_kind, display_metadata FROM messages \
-WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
-                ) else {
-                    continue;
-                };
-                let Ok(mut rows) = stmt.query(rusqlite::params![sid.as_str()]) else {
-                    continue;
-                };
-                while let Ok(Some(row)) = rows.next() {
-                    let rola_m = row.get_ref(0).map(sql_tekst).unwrap_or_default();
-                    if rola_m != "assistant" {
-                        continue;
-                    }
-                    let meta_raw = row.get_ref(4).map(sql_tekst).unwrap_or_default();
-                    let meta = serde_json::from_str::<Value>(&meta_raw)
-                        .ok()
-                        .and_then(|v| v.as_object().cloned())
-                        .unwrap_or_default();
-                    if meta.get("model_only").is_some_and(prawdziwa) {
-                        continue;
-                    }
-                    let display_kind = row.get_ref(3).map(sql_tekst).unwrap_or_default();
-                    if !display_kind.is_empty() {
-                        continue;
-                    }
-                    let raw = row.get_ref(1).map(sql_tekst).unwrap_or_default();
-                    let tresc = hq_scalanie::bez_ciszy(&tresc_wiersza(&raw));
-                    if tresc.trim().is_empty() {
-                        continue;
-                    }
-                    let ts = row.get::<_, f64>(2).unwrap_or(0.0);
-                    let klucz = (agent.clone(), format!("{ts:.6}"), tresc.clone());
-                    if !widziane.insert(klucz) {
-                        continue;
-                    }
-                    let mut m = Map::new();
-                    m.insert("ts".to_owned(), liczba(ts));
-                    m.insert("rodzaj".to_owned(), Value::String("agent".to_owned()));
-                    m.insert("agent".to_owned(), Value::String(agent.clone()));
-                    m.insert("rola".to_owned(), Value::String(rola.clone()));
-                    m.insert("tekst".to_owned(), Value::String(tresc));
-                    m.insert("tryb".to_owned(), Value::String("bezposrednio".to_owned()));
-                    m.insert("pliki".to_owned(), Value::Array(Vec::new()));
-                    m.insert("obrazy".to_owned(), Value::Array(Vec::new()));
-                    pozycje.push(Value::Object(m));
-                }
-            }
-        }
-        let agent_p = jako_tekst(p.get("agent"));
-        let rola_p = {
-            let r = jako_tekst(p.get("rola"));
-            if r.is_empty() { "rozmowa".to_owned() } else { r }
-        };
-        let koord = watek
-            .get("koordynator")
-            .filter(|v| prawdziwa(v))
-            .map(hq_rozmowy::tekst_z_value)
-            .unwrap_or_default();
-        let koordynator = if !czat && !koord.is_empty() && agent_p == koord && rola_p == "rozmowa" {
-            let ostatnia = hq_scalanie::ostatnia_praca(&pozycje, &agent_p)
-                .ok()
-                .flatten()
-                .unwrap_or(Value::Null);
-            let aktywne = db.przebiegi_watku(db.polaczenie(), wid, true).unwrap_or_default();
-            let mut w_toku: Vec<String> = aktywne
-                .iter()
-                .filter(|q| {
-                    let a = jako_tekst(q.get("agent"));
-                    a != agent_p && hq_rozmowy::STANY_W_LIMICIE.contains(&jako_tekst(q.get("stan")).as_str())
-                })
-                .map(|q| jako_tekst(q.get("agent")))
-                .collect();
-            w_toku.sort();
-            w_toku.dedup();
-            let mut m = Map::new();
-            m.insert("ostatnia".to_owned(), ostatnia);
-            m.insert(
-                "w_toku".to_owned(),
-                Value::Array(w_toku.into_iter().map(Value::String).collect()),
-            );
-            Some(Value::Object(m))
-        } else {
-            None
-        };
-        (pozycje, koordynator)
-    }
-
-    fn przygotuj_start_wew(&self, st: &mut StanWewnetrzny, pid: &str) -> Option<Map<String, Value>> {
-        let p = self.przebieg(pid)?;
-        if jako_tekst(p.get("stan")) != "wysylanie" {
-            return None;
-        }
-        let Ok(db) = self.db() else {
-            return None;
-        };
-        let wid = jako_tekst(p.get("watek_id"));
-        let agent = jako_tekst(p.get("agent"));
-        let rola = jako_tekst(p.get("rola"));
-        let rola = if rola.is_empty() { "rozmowa".to_owned() } else { rola };
-        let mut p = p;
-        let mut payload = payload_map(&p);
-        let ma_cialo_sha = p.get("cialo_sha").is_some_and(prawdziwa);
-        if !ma_cialo_sha {
-            if rola == "rozmowa" {
-                let model = self.wybor_czlonka(&wid, &agent).map(Value::Object);
-                let stary = payload.get("model").filter(|v| !v.is_null()).cloned();
-                if stary != model || jako_prawda(payload.get("zmiana_modelu")) {
-                    payload.remove("zmiana_modelu");
-                    payload.insert("model".to_owned(), model.unwrap_or(Value::Null));
-                    if let Ok(Some(np)) = z_k(|k| {
-                        db.zmien_przebieg(k, pid, mapa_z_pol(vec![("payload", Value::Object(payload.clone()))]))
-                    }) {
-                        p = np;
-                    }
-                }
-            }
-            let watek = db.watek(db.polaczenie(), &wid).ok().flatten().unwrap_or_default();
-            let koord = watek
-                .get("koordynator")
-                .filter(|v| prawdziwa(v))
-                .map(hq_rozmowy::tekst_z_value)
-                .unwrap_or_else(|| "jarvo".to_owned());
-            let moze_lekki = agent == "jarvo"
-                && rola == "rozmowa"
-                && koord == "jarvo"
-                && jako_tekst(p.get("zaplecze")) != "omp"
-                && jako_tekst(p.get("zrodlo")) != "nadzor"
-                && !czy_budzenie(&p);
-            let mut tryb = "pelny".to_owned();
-            let mut linia_pl = "Pełny Jarvo";
-            let mut linia_en = "Full Jarvo";
-            if moze_lekki && self.tryb_czlonka(&wid, &agent) == "lekki" {
-                tryb = "lekki".to_owned();
-                linia_pl = "Tryb lekki";
-                linia_en = "Light mode";
-            }
-            if payload.get("tryb").and_then(Value::as_str) != Some(tryb.as_str()) {
-                payload.insert("tryb".to_owned(), Value::String(tryb.clone()));
-                if tryb == "lekki" {
-                    payload.insert("tryb_powod".to_owned(), Value::String(linia_pl.to_owned()));
-                }
-                if let Ok(Some(np)) =
-                    z_k(|k| db.zmien_przebieg(k, pid, mapa_z_pol(vec![("payload", Value::Object(payload.clone()))])))
-                {
-                    p = np;
-                }
-            }
-            if moze_lekki {
-                let klucz_ost = format!("{TRYB_OSTATNI_META}{wid}");
-                let poprz = db
-                    .meta(db.polaczenie(), &klucz_ost, None)
-                    .ok()
-                    .flatten()
-                    .unwrap_or_default();
-                if !poprz.is_empty() && poprz != tryb {
-                    let dane = mapa_z_pol(vec![
-                        ("typ", Value::String("tryb_zmiana".to_owned())),
-                        ("tryb", Value::String(tryb.clone())),
-                        ("powod", Value::String(linia_pl.to_owned())),
-                        ("powod_en", Value::String(linia_en.to_owned())),
-                    ]);
-                    if let Ok(w) = z_k(|k| {
-                        db.dodaj_wpis(
-                            k,
-                            &wid,
-                            "system",
-                            linia_pl,
-                            "",
-                            &[],
-                            "jarvo",
-                            &[],
-                            &[],
-                            &dane,
-                            None,
-                            None,
-                        )
-                    }) {
-                        let mut dd = Map::new();
-                        dd.insert("watek_id".to_owned(), Value::String(wid.clone()));
-                        dd.insert("wpis".to_owned(), Value::Object(w));
-                        self.wewn.hub.nadaj("watek.wpis", Value::Object(dd), Some(wid.as_str()));
-                    }
-                }
-                if poprz != tryb {
-                    let _ = z_k(|k| db.ustaw_meta(k, &klucz_ost, &tryb));
-                }
-            }
-        }
-        let payload = payload_map(&p);
-        let ma_tekst = payload.get("tekst").is_some_and(prawdziwa);
-        if !ma_tekst && !p.get("cialo_sha").is_some_and(prawdziwa) {
-            let czl = z_k(|k| db.zapewnij_czlonka(k, &wid, &agent, &rola)).unwrap_or_default();
-            let teraz = zegar();
-            let prosba = payload
-                .get("prosba")
-                .filter(|v| prawdziwa(v))
-                .map(hq_rozmowy::tekst_z_value)
-                .unwrap_or_default();
-            let obrazy: Vec<Value> = payload
-                .get("obrazy")
-                .and_then(Value::as_array)
-                .cloned()
-                .unwrap_or_default();
-            let wprost = !obrazy.is_empty() && self.obraz_wprost();
-            let zlecenie = jako_tekst(p.get("zrodlo")) == "przekaz";
-            let kod = hq_kontekst::kod().unwrap_or_default();
-            let watek_ctx = db.watek(db.polaczenie(), &wid).ok().flatten().unwrap_or_default();
-            let tryb_ctx = payload.get("tryb").and_then(Value::as_str).unwrap_or("pelny");
-            let blok = if tryb_ctx == "lekki" || jako_prawda(watek_ctx.get("rozmowca")) {
-                String::new()
-            } else {
-                let widzial = if tryb_ctx == "lekki" {
-                    let klucz = format!("{LEKKI_WIDZIAL_META}{wid}");
-                    db.meta(db.polaczenie(), &klucz, None)
-                        .ok()
-                        .flatten()
-                        .and_then(|s| s.parse::<f64>().ok())
-                        .unwrap_or(0.0)
-                } else {
-                    jako_f64(czl.get("widzial_at")).unwrap_or(0.0)
-                };
-                let czat_ctx = jako_prawda(payload.get("czat"));
-                let (pozycje, koordynator) = self.zbuduj_pozycje_kontekstu(&db, &wid, &watek_ctx, &p, czat_ctx);
-                let nazwy: Map<String, Value> = self
-                    .nazwy_agentow()
-                    .into_iter()
-                    .map(|(k, v)| (k, Value::String(v)))
-                    .collect();
-                let nazwy_v = Value::Object(nazwy);
-                let pozycje_v = Value::Array(pozycje);
-                let wpis_id = p.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str);
-                let mut ot = ObiektyJson;
-                hq_kontekst::blok(
-                    &mut ot,
-                    &pozycje_v,
-                    &agent,
-                    &jako_tekst(watek_ctx.get("tytul")),
-                    &kod,
-                    &rola,
-                    widzial,
-                    wpis_id,
-                    Some(&nazwy_v),
-                    teraz,
-                    None,
-                    koordynator.as_ref(),
-                )
-                .unwrap_or_default()
-            };
-            let tekst = tekst_przebiegu_wew(&blok, &prosba, &kod, zlecenie);
-            let mut payload2 = payload_map(&p);
-            payload2.insert("tekst".to_owned(), Value::String(tekst.clone()));
-            payload2.insert("wprost".to_owned(), Value::Bool(wprost));
-            let sha = hq_kontekst::payload_sha(&tekst, if wprost { obrazy.len() as i64 } else { 0 });
-            if let Ok(Some(np)) = z_k(|k| {
-                db.zmien_przebieg(
-                    k,
-                    pid,
-                    mapa_z_pol(vec![
-                        ("payload", Value::Object(payload2)),
-                        ("payload_sha", Value::String(sha)),
-                    ]),
-                )
-            }) {
-                p = np;
-            }
-            let tryb_p = payload_map(&p)
-                .get("tryb")
-                .and_then(Value::as_str)
-                .unwrap_or("pelny")
-                .to_owned();
-            if tryb_p == "lekki" {
-                let klucz = format!("{LEKKI_WIDZIAL_META}{wid}");
-                let stary = db
-                    .meta(db.polaczenie(), &klucz, None)
-                    .ok()
-                    .flatten()
-                    .and_then(|s| s.parse::<f64>().ok())
-                    .unwrap_or(0.0);
-                if teraz > stary {
-                    let _ = z_k(|k| db.ustaw_meta(k, &klucz, &format!("{teraz}")));
-                }
-            } else {
-                let _ = z_k(|k| db.zmien_czlonka(k, &wid, &agent, &rola, Some(teraz), None, 0));
-            }
-        }
-        let payload = payload_map(&p);
-        let tekst_ok = payload.get("tekst").is_some_and(prawdziwa);
-        let prosba_ok = payload.get("prosba").is_some_and(|v| !v.is_null());
-        if !tekst_ok && !prosba_ok {
-            let blad = Value::Object(mapa_z_pol(vec![
-                ("kod", Value::String("brak_tresci".to_owned())),
-                (
-                    "komunikat",
-                    Value::String("Treść tej wiadomości już nie jest przechowywana.".to_owned()),
-                ),
-            ]));
-            let _ = self.koniec_wew(st, Some(&p), "blad", Some(blad), Pending::Nieznane, None);
-            return None;
-        }
-        Some(p)
-    }
-
-    fn przygotuj_start(&self, pid: &str) -> Option<Map<String, Value>> {
-        let mut st = self.stan_lock();
-        self.przygotuj_start_wew(&mut st, pid)
-    }
-
     fn wyjatek_wysylki(&self, pid: &str, opis: &str) {
         self.loguj(&format!("jarvo-hq: przebieg {pid}: wysyłka {opis}"));
         let pierwszy = {
@@ -4042,7 +3686,7 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
                 return;
             }
         }
-        let Some(p) = self.przygotuj_start(pid) else {
+        let Some(p) = self.przygotuj_start(pid).await else {
             return;
         };
         let sesja = match p
@@ -4333,16 +3977,25 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
                 Ok(s) => s,
                 Err(_) => Value::Object(mapa_z_pol(vec![("status", Value::String(status.clone()))])),
             };
-            self.koniec_ze_statusu(Some(&p), &st_map);
+            self.koniec_ze_statusu_async(Some(&p), &st_map).await;
             return;
         }
         if jako_prawda(p.get("stop_lokalny")) {
             self.stop_bramy(&p).await;
+            self.przerwij_lokalny(&p);
         }
         if odp.get("replayed").is_some_and(prawdziwa) && !matches!(status.as_str(), "started" | "queued") {
             self.zmien(&p, mapa_z_pol(vec![("odlaczony", Value::Bool(true))]));
             self.odpytuj_start(pid);
             return;
+        }
+        if czy_lokalny(&self.dostawca_przebiegu(&p)) {
+            let rej = self.clone();
+            let pid_s = pid.to_owned();
+            let model = self.model_przebiegu(&p);
+            self.spawn(async move {
+                rej.zapamietaj_baze_metryk(&pid_s, &model).await;
+            });
         }
         self.sluchaj_start(pid);
     }
@@ -4458,7 +4111,7 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
                     }
                     let s = st_txt(&status, "status");
                     if BRAMA_KONCOWE.contains(&s.as_str()) {
-                        self.koniec_ze_statusu(Some(&p), &status);
+                        self.koniec_ze_statusu_async(Some(&p), &status).await;
                     } else {
                         self.ze_statusu(&p, &status);
                     }
@@ -4517,7 +4170,9 @@ WHERE session_id = ? AND (active = 1 OR compacted = 1) ORDER BY id",
     }
 }
 
-struct ObiektyJson;
+struct ObiektyJson {
+    re_sciezki: Option<Regex>,
+}
 
 impl hq_kontekst::Obiekty for ObiektyJson {
     type Obiekt = Value;
@@ -4575,8 +4230,12 @@ impl hq_kontekst::Obiekty for ObiektyJson {
         Ok(crate::utajnij(t))
     }
 
-    fn znajdz_sciezki(&mut self, _t: &str) -> Result<Vec<String>, String> {
-        Ok(Vec::new())
+    fn znajdz_sciezki(&mut self, t: &str) -> Result<Vec<String>, String> {
+        Ok(self
+            .re_sciezki
+            .as_ref()
+            .map(|re| re.find_iter(t).map(|m| m.as_str().to_owned()).collect())
+            .unwrap_or_default())
     }
 }
 
@@ -4779,7 +4438,7 @@ impl Rejestr {
         }
         st.sprzed_startu.remove(&pid);
         st.steer_wyslany.remove(&pid);
-        if !tekst.trim().is_empty() && steery.iter().any(|t| dopisek_w_steerze(t, &tekst)) {
+        if !tekst.trim().is_empty() && steery.iter().any(|t| crate::czytnik::dopisek_w_steerze(t, &tekst)) {
             let _ = self.koniec_wew(st, Some(&q), "wlaczony", None, Pending::Nieznane, None);
         } else {
             let _ = self.przejdz_wew(st, &q, "kolejka", Some("wstrzymane"), false, Map::new());
@@ -5187,8 +4846,6 @@ impl Rejestr {
             }
         }
     }
-
-    fn przerwij_lokalny(&self, _p: &Map<String, Value>) {}
 
     pub(crate) async fn stop(&self, pid: &str) -> Result<Map<String, Value>, BladRejestru> {
         let p = self
@@ -6251,7 +5908,7 @@ impl Rejestr {
                     let s = st_txt(&st_map, "status");
                     if BRAMA_KONCOWE.contains(&s.as_str()) {
                         let p = self.przebieg(pid);
-                        self.koniec_ze_statusu(p.as_ref(), &st_map);
+                        self.koniec_ze_statusu_async(p.as_ref(), &st_map).await;
                     }
                     return;
                 }
@@ -6340,6 +5997,7 @@ impl Rejestr {
     async fn kontrola_petla(&self) {
         while self.wewn.dziala.load(Ordering::SeqCst) {
             self.kontrola();
+            self.kontrola_po_async().await;
             let _ = tokio::time::timeout(Duration::from_secs(1), self.wewn.kontrola_budzik.notified()).await;
         }
     }
@@ -6493,45 +6151,6 @@ impl Rejestr {
                         continue;
                     }
                 }
-                let dz_ostatnie = st.dzienniki.get(&pid).and_then(|d| d.ostatnie_at);
-                if matches!(jako_tekst(p_akt.get("stan")).as_str(), "przyjety" | "czeka_na_ture")
-                    && jako_f64(p_akt.get("przyjety_at")).is_some_and(|t| teraz - t >= CZEKA_NA_TURE_S)
-                    && dz_ostatnie.is_none()
-                {
-                    if let Some(run_id) = p_akt.get("run_id").filter(|v| prawdziwa(v)).and_then(Value::as_str) {
-                        let sonda_ok = st
-                            .sonda_stanu
-                            .get(&pid)
-                            .copied()
-                            .is_none_or(|t| teraz - t >= CZEKA_NA_TURE_S);
-                        if sonda_ok {
-                            st.sonda_stanu.insert(pid.clone(), teraz);
-                            let rej = self.clone();
-                            let profil_s = profil.clone();
-                            let run_id_s = run_id.to_owned();
-                            let pid_s = pid.clone();
-                            self.spawn(async move {
-                                let Ok(st_map) = rej.wewn.brama.stan(&profil_s, &run_id_s).await else {
-                                    return;
-                                };
-                                let s = st_txt(&st_map, "status");
-                                if BRAMA_KONCOWE.contains(&s.as_str()) {
-                                    if let Some(p_now) = rej.przebieg(&pid_s) {
-                                        if !hq_rozmowy_koncowy(&p_now) {
-                                            rej.koniec_ze_statusu(Some(&p_now), &st_map);
-                                        }
-                                    }
-                                }
-                            });
-                        }
-                    }
-                    if jako_tekst(p_akt.get("stan")) == "przyjety" {
-                        let d = self.dzierzawa(&profil, &rodowod, teraz);
-                        if d {
-                            let _ = self.przejdz_wew(st, &p_akt, "czeka_na_ture", None, false, Map::new());
-                        }
-                    }
-                }
             } else if matches!(stan.as_str(), "pracuje" | "zatrzymywanie")
                 && !p.get("run_id").is_some_and(prawdziwa)
                 && p.get("user_msg_id").is_some_and(prawdziwa)
@@ -6545,6 +6164,123 @@ impl Rejestr {
                 }
             }
             self.zapisz_goraca_wew(st, &pid);
+        }
+    }
+
+    async fn kontrola_po_async(&self) {
+        let teraz = zegar();
+        let Ok(db) = self.db() else {
+            return;
+        };
+        let aktywne = db.przebiegi_aktywne(db.polaczenie()).unwrap_or_default();
+        for p0 in aktywne {
+            let pid = jako_tekst(p0.get("id"));
+            let Some(p) = self.przebieg(&pid) else {
+                continue;
+            };
+            let stan = jako_tekst(p.get("stan"));
+            if hq_rozmowy::STANY_KONCOWE.contains(&stan.as_str())
+                || stan == "kolejka"
+                || jako_tekst(p.get("zaplecze")) == "omp"
+            {
+                continue;
+            }
+            if !p.get("user_msg_id").is_some_and(prawdziwa)
+                && p.get("payload_sha").is_some_and(prawdziwa)
+                && p.get("wyslany_at").is_some_and(prawdziwa)
+                && matches!(stan.as_str(), "przyjety" | "czeka_na_ture")
+            {
+                let dz_ostatnie = {
+                    let st = self.stan_lock();
+                    st.dzienniki.get(&pid).and_then(|d| d.ostatnie_at)
+                };
+                if jako_f64(p.get("przyjety_at")).is_some_and(|t| teraz - t >= CZEKA_NA_TURE_S)
+                    && dz_ostatnie.is_none()
+                {
+                    let rodowod = self.rodowod(&p);
+                    let profil = self.profil_bramy(&p);
+                    let mut p_akt = p.clone();
+                    if let Some(run_id) = p_akt
+                        .get("run_id")
+                        .filter(|v| prawdziwa(v))
+                        .and_then(Value::as_str)
+                    {
+                        let sonda_ok = {
+                            let st = self.stan_lock();
+                            st.sonda_stanu
+                                .get(&pid)
+                                .copied()
+                                .is_none_or(|t| teraz - t >= CZEKA_NA_TURE_S)
+                        };
+                        if sonda_ok {
+                            {
+                                let mut st = self.stan_lock();
+                                st.sonda_stanu.insert(pid.clone(), teraz);
+                            }
+                            if let Ok(st_map) = self.wewn.brama.stan(&profil, run_id).await {
+                                let s = st_txt(&st_map, "status");
+                                if BRAMA_KONCOWE.contains(&s.as_str()) {
+                                    if let Some(p_now) = self.przebieg(&pid) {
+                                        if !hq_rozmowy_koncowy(&p_now) {
+                                            self.koniec_ze_statusu_async(Some(&p_now), &st_map).await;
+                                        }
+                                    }
+                                    continue;
+                                }
+                            }
+                        }
+                    }
+                    if let Some(now) = self.przebieg(&pid) {
+                        p_akt = now;
+                    }
+                    if jako_tekst(p_akt.get("stan")) == "przyjety" {
+                        let d = self.dzierzawa(&profil, &rodowod, teraz);
+                        let mut duza: Option<Map<String, Value>> = None;
+                        if d {
+                            let wybrany = payload_get(&p_akt, "model").and_then(Value::as_object).cloned();
+                            duza = self.rozmiar_rozmowy(&profil, rodowod.clone(), wybrany).await;
+                        }
+                        let Some(p_now) = self.przebieg(&pid) else {
+                            continue;
+                        };
+                        if d && jako_tekst(p_now.get("stan")) == "przyjety" {
+                            let streszcza = duza.as_ref().is_some_and(|m| {
+                                m.get("streszcza").is_some_and(prawdziwa)
+                                    || (m.get("okno").and_then(Value::as_f64).unwrap_or(0.0) > 0.0
+                                        && m.get("kontekst").and_then(Value::as_f64).unwrap_or(0.0)
+                                            >= start::PROG_STRESZCZANIA
+                                                * m.get("okno").and_then(Value::as_f64).unwrap_or(0.0))
+                            });
+                            let mut st = self.stan_lock();
+                            if streszcza {
+                                let _ = self.przejdz_wew(
+                                    &mut st,
+                                    &p_now,
+                                    "czeka_na_ture",
+                                    Some("streszczanie"),
+                                    false,
+                                    Map::new(),
+                                );
+                            } else {
+                                let _ = self.przejdz_wew(
+                                    &mut st,
+                                    &p_now,
+                                    "czeka_na_ture",
+                                    None,
+                                    false,
+                                    Map::new(),
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(p_akt) = self.przebieg(&pid) {
+                let s = jako_tekst(p_akt.get("stan"));
+                if matches!(s.as_str(), "przyjety" | "pracuje") {
+                    self.sprawdz_postep_ciszy(&p_akt, teraz).await;
+                }
+            }
         }
     }
 
@@ -6623,7 +6359,7 @@ impl Rejestr {
             };
             if BRAMA_KONCOWE.contains(&s.as_str()) {
                 let p_akt = self.przebieg(&pid);
-                self.koniec_ze_statusu(p_akt.as_ref(), &st_map);
+                self.koniec_ze_statusu_async(p_akt.as_ref(), &st_map).await;
                 continue;
             }
             if matches!(s.as_str(), "running" | "queued" | "stopping" | "waiting_for_approval") {

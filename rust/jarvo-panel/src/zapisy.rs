@@ -242,6 +242,7 @@ struct Przygotowana {
     tresc: String,
     ostrzezenia: Vec<String>,
     czat: bool,
+    wskazani: bool,
     odcisk: Option<String>,
 }
 
@@ -1473,6 +1474,7 @@ fn przygotuj_wysylke(
         tresc,
         ostrzezenia,
         czat: czat && adresat.filter(|a| !a.is_empty()).is_none() && !wskazani,
+        wskazani,
         odcisk: None,
     })
 }
@@ -2024,6 +2026,7 @@ struct WyslijCtx<'a> {
     wid: &'a str,
     body: &'a WyslijBody,
     prz: &'a Przygotowana,
+    blokada_floty: bool,
 }
 
 struct Zapisane {
@@ -2099,7 +2102,7 @@ fn wyslij_zapisz_sync(
             dane.insert("odcisk_wysylki".to_owned(), Value::String(odcisk.clone()));
         }
         let mut dopisane: HashMap<String, Map<String, Value>> = HashMap::new();
-        if ctx.body.tryb_kolejki == "dopisz" {
+        if ctx.body.tryb_kolejki == "dopisz" && !ctx.blokada_floty {
             for a in &adresaci {
                 let (cel, powod) = ctx.stan.rej.do_dopisania(ctx.wid, a.as_str(), false);
                 if let Some(c) = cel {
@@ -2141,6 +2144,32 @@ fn wyslij_zapisz_sync(
             )?;
             let powtorzony = w.get("powtorzony").is_some_and(prawdziwa);
             if !powtorzony {
+                if ctx.blokada_floty {
+                    let pl = "Praca floty wymaga trybu pełnego (/tryb pelny) albo modelu w chmurze.";
+                    let en = "Fleet work requires full mode (/tryb pelny) or a cloud model.";
+                    let mut d = Map::new();
+                    d.insert("typ".to_owned(), Value::String("tryb_flota".to_owned()));
+                    d.insert("komunikat".to_owned(), Value::String(pl.to_owned()));
+                    d.insert("komunikat_en".to_owned(), Value::String(en.to_owned()));
+                    let odmowa = db.dodaj_wpis(
+                        &mut *k,
+                        ctx.wid,
+                        "system",
+                        pl,
+                        "",
+                        &[],
+                        "jarvo",
+                        &[],
+                        &[],
+                        &d,
+                        None,
+                        None,
+                    )?;
+                    let at = odmowa.get("utworzony_at").and_then(Value::as_f64).unwrap_or(0.0);
+                    let _ = db.aktywnosc(&mut *k, ctx.wid, at, Some(pl.to_owned()), 0, None, None)?;
+                    db.przeczytane(&mut *k, ctx.wid, at)?;
+                    dolaczyli.push(odmowa);
+                } else {
                 let w_id = w.get("id").map(wartosc_jako_napis).unwrap_or_default();
                 for a in &adresaci {
                     if !przed.is_empty() && !przed.contains(a) {
@@ -2218,6 +2247,7 @@ fn wyslij_zapisz_sync(
                 let at = w.get("utworzony_at").and_then(Value::as_f64).unwrap_or(0.0);
                 let _ = db.aktywnosc(&mut *k, ctx.wid, at, Some(format!("Ty: {podglad}")), 0, None, None)?;
                 db.przeczytane(&mut *k, ctx.wid, at)?;
+                }
             }
             Ok(w)
         })();
@@ -2393,6 +2423,115 @@ enum NowaFaza {
     Utworzono(Box<NowaUtworzona>),
 }
 
+async fn model_startu(
+    stan: &Stan,
+    agent: &str,
+    model: &str,
+    provider: &str,
+) -> Result<Option<Map<String, Value>>, Response> {
+    if !provider.is_empty() {
+        if let Some(st_w) = stan.rej.sprawdz_dostawce(agent, provider).await {
+            if matches!(st_w.get("dziala"), Some(Value::Bool(false))) {
+                let sposob = st_w.get("sposob").and_then(Value::as_str).unwrap_or("oauth");
+                let (pl, en) = crate::komendy::komunikat_braku_logowania(provider, sposob);
+                return Err(blad_dane(
+                    409,
+                    "brak_logowania",
+                    &pl,
+                    &en,
+                    &[("dostawca", Value::String(provider.to_owned()))],
+                ));
+            }
+        }
+    }
+    let opcje = match stan.rej.brama().opcje_modeli(agent, false).await {
+        Ok(v) => v,
+        Err(_) => {
+            let mut m = Map::new();
+            m.insert("model".to_owned(), Value::String(model.to_owned()));
+            m.insert("provider".to_owned(), Value::String(provider.to_owned()));
+            return Ok(Some(m));
+        }
+    };
+    if !provider.is_empty() {
+        if let Some(sposob) = crate::komendy::problem_dostawcy_w_opcjach(&opcje, provider) {
+            let (pl, en) = crate::komendy::komunikat_braku_logowania(provider, &sposob);
+            return Err(blad_dane(
+                409,
+                "brak_logowania",
+                &pl,
+                &en,
+                &[("dostawca", Value::String(provider.to_owned()))],
+            ));
+        }
+    }
+    let cel = crate::komendy::znajdz_model_z_opcji(&opcje, model, provider);
+    let prov_norm = system::py_strip(provider).to_lowercase();
+    let prov_norm = prov_norm
+        .strip_prefix("custom:")
+        .unwrap_or(prov_norm.as_str())
+        .to_owned();
+    if cel.is_none() && prov_norm == "local-ai" {
+        let mut m = Map::new();
+        m.insert("model".to_owned(), Value::String(model.to_owned()));
+        m.insert("provider".to_owned(), Value::String("local-ai".to_owned()));
+        return Ok(Some(m));
+    }
+    let Some(cel) = cel else {
+        return Err(crate::blad(
+            422,
+            "nieznany_model",
+            "Nie ma takiego modelu u dostawców agenta.",
+            "No such model among the agent's providers.",
+        ));
+    };
+    let cel_provider = cel
+        .get("provider")
+        .map(wartosc_jako_napis)
+        .unwrap_or_default();
+    if let Some(st_c) = stan.rej.sprawdz_dostawce(agent, &cel_provider).await {
+        if matches!(st_c.get("dziala"), Some(Value::Bool(false))) {
+            let sposob = st_c.get("sposob").and_then(Value::as_str).unwrap_or("oauth");
+            let (pl, en) = crate::komendy::komunikat_braku_logowania(&cel_provider, sposob);
+            return Err(blad_dane(
+                409,
+                "brak_logowania",
+                &pl,
+                &en,
+                &[("dostawca", Value::String(cel_provider))],
+            ));
+        }
+    }
+    let cel_model = cel.get("model").map(wartosc_jako_napis).unwrap_or_default();
+    let opcje_model = opcje.get("model").map(wartosc_jako_napis).unwrap_or_default();
+    let opcje_provider = opcje.get("provider").map(wartosc_jako_napis).unwrap_or_default();
+    if cel_model == opcje_model && cel_provider == opcje_provider {
+        return Ok(None);
+    }
+    Ok(Some(cel))
+}
+
+async fn czy_blokada_floty(
+    stan: &Stan,
+    wid: &str,
+    koordynator: &str,
+    zaplecze: &str,
+    czat: bool,
+    adresaci: &[String],
+    wskazani: bool,
+) -> bool {
+    if koordynator != "jarvo" || zaplecze == "omp" {
+        return false;
+    }
+    let ma_innych = adresaci.iter().any(|a| a != koordynator);
+    let wzmianka_w_czacie = czat && wskazani;
+    if !(ma_innych || wzmianka_w_czacie) {
+        return false;
+    }
+    let st_tryb = stan.rej.tryb_watku(wid, koordynator).await;
+    st_tryb.get("tryb").and_then(Value::as_str) == Some("lekki")
+}
+
 async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
     let (czesci, cialo) = request.into_parts();
     let naglowki = czesci.headers;
@@ -2477,11 +2616,34 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
     if let (Some(p), Some(podpis)) = (prz.as_mut(), podpis.as_ref()) {
         p.odcisk = Some(podpis.clone());
     }
+    let cel_startu = if let Some(m) = body.model.as_ref() {
+        match model_startu(&stan, &koordynator, &m.model, &m.provider).await {
+            Ok(v) => v,
+            Err(r) => return r,
+        }
+    } else {
+        None
+    };
+    let blokada_floty = if let Some(prz) = prz.as_ref() {
+        czy_blokada_floty(
+            &stan,
+            "",
+            &koordynator,
+            "hermes",
+            body.czat,
+            &prz.adresaci,
+            prz.wskazani,
+        )
+        .await
+    } else {
+        false
+    };
     let _blokada = stan.zapis.lock().await;
     let stan_klon = stan.clone();
     let body_klon = body.clone();
     let koord_klon = koordynator.clone();
     let prz_klon = prz.take();
+    let cel_klon = cel_startu;
     let faza = match w_tle(move || -> Result<NowaFaza, BladAkcji> {
         let db = baza_stanu(&stan_klon)?;
         let mut ot = crate::rozmowy::System;
@@ -2495,12 +2657,6 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
         {
             return Ok(NowaFaza::Powtorka(jest));
         }
-        let cel = body_klon.model.as_ref().map(|m| {
-            let mut mm = Map::new();
-            mm.insert("model".to_owned(), Value::String(m.model.clone()));
-            mm.insert("provider".to_owned(), Value::String(m.provider.clone()));
-            mm
-        });
         let tytul = hq_rozmowy::zloz_biale(&body_klon.tytul);
         let tytul_zrodlo = if system::py_strip(&body_klon.tytul).is_empty() {
             None
@@ -2520,7 +2676,7 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
                     None,
                     body_klon.czat,
                 )?;
-                if let Some(cel) = cel.as_ref() {
+                if let Some(cel) = cel_klon.as_ref() {
                     let wid = w.get("id").map(wartosc_jako_napis).unwrap_or_default();
                     db.ustaw_model_czlonka(&mut k, &wid, &koord_klon, Some(cel))?;
                 }
@@ -2557,6 +2713,7 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
                 wid: &wid,
                 body: msg,
                 prz,
+                blokada_floty,
             };
             match wyslij_zapisz_sync(&ctx, &mut k) {
                 Ok(z) => Some(z),
@@ -2794,6 +2951,29 @@ async fn wiadomosc(State(stan): State<Stan>, request: Request) -> Response {
         Err(_) => return blad_wewnetrzny(),
     };
     prz.odcisk = Some(podpis.clone());
+    let koordynator = watek
+        .get("koordynator")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("jarvo")
+        .to_owned();
+    let zaplecze = watek
+        .get("zaplecze")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("hermes")
+        .to_owned();
+    let czat_watku = watek.get("czat").is_some_and(prawdziwa);
+    let blokada_floty = czy_blokada_floty(
+        &stan,
+        &wid,
+        &koordynator,
+        &zaplecze,
+        czat_watku,
+        &prz.adresaci,
+        prz.wskazani,
+    )
+    .await;
     let _blokada = stan.zapis.lock().await;
     let wid_klon = wid.clone();
     let body_klon = body.clone();
@@ -2812,6 +2992,7 @@ async fn wiadomosc(State(stan): State<Stan>, request: Request) -> Response {
             wid: &wid_klon,
             body: body_klon.as_ref(),
             prz: &prz,
+            blokada_floty,
         };
         wyslij_zapisz_sync(&ctx, &mut k)
     })
