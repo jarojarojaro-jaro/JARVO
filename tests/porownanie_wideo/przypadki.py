@@ -53,6 +53,16 @@ KOTWICE = json.dumps({"kotwice": [[0, 0], [5, 4], [10, 10]], "koniec": 12.5}).en
 
 
 def przypadki():
+    yield ("narzedzia", [], {}, b"")
+    yield ("narzedzia", ["sprawdz"], {}, b"")
+    yield ("narzedzia", ["env", "motion"], {}, b"")
+    yield ("narzedzia", ["env", "html"], {}, b"")
+    yield ("narzedzia", ["uruchom", "motion", "--", "printf", "ok"], {}, b"")
+    yield ("narzedzia", ["link", "projekt"], {}, b"")
+    yield ("narzedzia", ["instaluj"], {}, b"")
+    yield ("narzedzia", ["instaluj", "nie-ma"], {}, b"")
+    yield ("narzedzia", ["nieznane"], {}, b"")
+    yield ("narzedzia", ["kroje"], {}, b"")
     yield ("retime", ["--help"], {}, b"")
     yield ("retime", ["mapuj", "k.json", "1", "6", "-2"], {"k.json": KOTWICE}, b"")
     yield (

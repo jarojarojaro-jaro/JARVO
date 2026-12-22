@@ -14,6 +14,7 @@ use std::time::Duration;
 use regex::Regex;
 use serde_json::{Map, Value};
 
+use jarvo_rdzen::Blad;
 use jarvo_rdzen::fundament::json::{dumps, prawdziwa, typ_pythona, wartosc_cyfry};
 use jarvo_rdzen::fundament::proces;
 use jarvo_rdzen::fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, zlacz, zlacz_wiele};
@@ -21,9 +22,8 @@ use jarvo_rdzen::fundament::tekst;
 use jarvo_rdzen::profiles_eksperyment::parsuj_json;
 use jarvo_rdzen::przenosne::{self, Kodowanie};
 use jarvo_rdzen::system;
-use jarvo_rdzen::Blad;
 
-use crate::bledy::{traceback, wypisz_blad, BladSkryptu};
+use crate::bledy::{BladSkryptu, traceback, wypisz_blad};
 use crate::edytor::as_posix;
 
 const OPIS: &str = r##"Narzędzia „wideo z kodu”: sprawdzenie i instalacja raz, we wspólnym katalogu.
@@ -163,8 +163,7 @@ pub const EARSHOT_PY: &[&str] = &[
     "soxr==1.2.0",
 ];
 pub const MG_SAMPLE: &str = "/lib/audio/samples/";
-pub static MG_DODANE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"/lib/audio/samples/").expect("regex MG_DODANE"));
+pub static MG_DODANE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/lib/audio/samples/").expect("regex MG_DODANE"));
 
 pub static HUASHU: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "huashu-art-motion"));
 pub const HUASHU_REPO: &str = "https://github.com/alchaincyf/huashu-art-motion.git";
@@ -183,12 +182,8 @@ pub const SILNIKJAVA_POMIN: &[&str] = &[
     "/tools/",
     "/.claude/skills/malarz/film.mjs",
 ];
-pub static MALARZ: LazyLock<PathBuf> = LazyLock::new(|| {
-    zlacz_wiele(
-        &zlacz_wiele(SILNIKJAVA.as_path(), &[".claude", "skills"]),
-        &["malarz"],
-    )
-});
+pub static MALARZ: LazyLock<PathBuf> =
+    LazyLock::new(|| zlacz_wiele(&zlacz_wiele(SILNIKJAVA.as_path(), &[".claude", "skills"]), &["malarz"]));
 pub static VOXEL: LazyLock<PathBuf> = LazyLock::new(|| {
     zlacz_wiele(
         &zlacz_wiele(SILNIKJAVA.as_path(), &[".claude", "skills"]),
@@ -229,12 +224,8 @@ pub const JARVO_JS_PLIKI: &[&str] = &[
     "huashu_pl.js",
 ];
 pub const PY_BASE: &[&str] = &["numpy", "pillow"];
-pub static PY_HTML: LazyLock<Vec<String>> = LazyLock::new(|| {
-    vec![
-        format!("playwright=={PW_VERSION}"),
-        "imageio".to_owned(),
-    ]
-});
+pub static PY_HTML: LazyLock<Vec<String>> =
+    LazyLock::new(|| vec![format!("playwright=={PW_VERSION}"), "imageio".to_owned()]);
 pub const PY_MODULES: &[(&str, &str)] = &[
     ("pillow", "PIL"),
     ("kokoro-onnx", "kokoro_onnx"),
@@ -444,11 +435,7 @@ fn klucz_sciezki(p: &Path) -> Vec<String> {
     p.components()
         .map(|c| {
             let s = c.as_os_str().to_string_lossy().into_owned();
-            if WINDOWS {
-                s.to_lowercase()
-            } else {
-                s
-            }
+            if WINDOWS { s.to_lowercase() } else { s }
         })
         .collect()
 }
@@ -561,9 +548,7 @@ fn relpath_posix(path: &Path, start: &Path) -> Result<String, BladSkryptu> {
         i += 1;
     }
     let mut wynik: Vec<&str> = Vec::new();
-    for _ in i..s_czesci.len() {
-        wynik.push("..");
-    }
+    wynik.extend(std::iter::repeat_n("..", s_czesci.len().saturating_sub(i)));
     wynik.extend_from_slice(&p_czesci[i..]);
     if wynik.is_empty() {
         Ok(".".to_owned())
@@ -605,7 +590,7 @@ pub fn site_packages(venv: &Path) -> Vec<PathBuf> {
             wynik.push(kandydat);
         }
     }
-    wynik.sort_by(|a, b| klucz_sciezki(a).cmp(&klucz_sciezki(b)));
+    wynik.sort_by_key(|a| klucz_sciezki(a));
     wynik
 }
 
@@ -641,9 +626,7 @@ pub fn bash() -> Option<String> {
     }
     for k in kandydaci {
         let tekst = tekst_sciezki(&k);
-        if fs::metadata(&k).map(|m| m.is_file()).unwrap_or(false)
-            && !tekst.to_lowercase().contains("system32")
-        {
+        if fs::metadata(&k).map(|m| m.is_file()).unwrap_or(false) && !tekst.to_lowercase().contains("system32") {
             return Some(tekst);
         }
     }
@@ -663,21 +646,17 @@ pub fn sh() -> Result<String, BladSkryptu> {
 }
 
 pub fn bez_wsadu(argv: &[String]) -> Result<&[String], BladSkryptu> {
-    if WINDOWS {
-        if let Some(pierwszy) = argv.first() {
-            let maly = pierwszy.to_lowercase();
-            if maly.ends_with(".cmd") || maly.ends_with(".bat") {
-                let zle = argv[1..]
-                    .iter()
-                    .find(|a| a.chars().any(|z| ZNAKI_CMD.contains(&z)));
-                if let Some(zle) = zle {
-                    let nazwa = nazwa_path(&system::pathlib(Path::new(pierwszy.as_str()).as_os_str()));
-                    let skrot: String = zle.chars().take(60).collect();
-                    return Err(BladSkryptu::SystemExit(format!(
-                        "✗ {nazwa} to plik wsadowy cmd.exe, a argument {} ma znaki, które cmd.exe wykonałby jako polecenie (& | < > ^ % ! \"). Podaj go bez nich (np. w pliku).",
-                        system::repr_napisu(&skrot)
-                    )));
-                }
+    if WINDOWS && let Some(pierwszy) = argv.first() {
+        let maly = pierwszy.to_lowercase();
+        if maly.ends_with(".cmd") || maly.ends_with(".bat") {
+            let zle = argv[1..].iter().find(|a| a.chars().any(|z| ZNAKI_CMD.contains(&z)));
+            if let Some(zle) = zle {
+                let nazwa = nazwa_path(&system::pathlib(Path::new(pierwszy.as_str()).as_os_str()));
+                let skrot: String = zle.chars().take(60).collect();
+                return Err(BladSkryptu::SystemExit(format!(
+                    "✗ {nazwa} to plik wsadowy cmd.exe, a argument {} ma znaki, które cmd.exe wykonałby jako polecenie (& | < > ^ % ! \"). Podaj go bez nich (np. w pliku).",
+                    system::repr_napisu(&skrot)
+                )));
             }
         }
     }
@@ -692,15 +671,14 @@ pub fn program(nazwa: &str, path: Option<&str>) -> Result<String, BladSkryptu> {
     if matches!(maly.as_str(), "bash" | "bash.exe" | "sh" | "sh.exe") {
         return sh();
     }
-    match system::ktory(OsStr::new(nazwa), path.map(|p| OsStr::new(p))) {
+    match system::ktory(OsStr::new(nazwa), path.map(OsStr::new)) {
         Some(p) => Ok(p.to_string_lossy().into_owned()),
         None => Ok(nazwa.to_owned()),
     }
 }
 
 pub fn _build_no(d: &Path) -> i128 {
-    static RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"-(\d+)(?:\n)?\z").expect("regex numeru buildu"));
+    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-(\d+)(?:\n)?\z").expect("regex numeru buildu"));
     let nazwa = nazwa_path(d);
     let Some(caps) = RE.captures(&nazwa) else {
         return -1;
@@ -735,7 +713,7 @@ pub fn przegladarka() -> Option<String> {
             }
         }
     }
-    kandydaci.sort_by(|a, b| _build_no(b.as_path()).cmp(&_build_no(a.as_path())));
+    kandydaci.sort_by_key(|p| std::cmp::Reverse(_build_no(p.as_path())));
     for d in &kandydaci {
         for &(sub, exe) in SHELL_LAYOUTS {
             let sciezka = zlacz(&zlacz(d.as_path(), sub), exe);
@@ -770,11 +748,7 @@ pub fn full_extras() -> bool {
     dodatek("lemo")
 }
 
-pub fn run(
-    cmd: &[String],
-    cwd: Option<&Path>,
-    env: Option<&[(&str, &str)]>,
-) -> Result<(), BladSkryptu> {
+pub fn run(cmd: &[String], cwd: Option<&Path>, env: Option<&[(&str, &str)]>) -> Result<(), BladSkryptu> {
     wypisz_linie(&format!("▶ {}", cmd.join(" ")));
     let pierwszy = cmd
         .first()
@@ -823,14 +797,8 @@ pub fn od_nowa<P: AsRef<Path>>(python: P, skrypt: &str) -> Result<(), BladSkrypt
     let python: &Path = python.as_ref();
     let python_s = tekst_sciezki(python);
     let skrypt_s = tekst_sciezki(&zrealizuj(Path::new(skrypt)));
-    let mut argv: Vec<OsString> = vec![
-        OsString::from(python_s.as_str()),
-        OsString::from(skrypt_s.as_str()),
-    ];
-    let dodatkowe = ARGV_BEZ_PROGRAMU
-        .lock()
-        .map(|g| (*g).clone())
-        .unwrap_or_default();
+    let mut argv: Vec<OsString> = vec![OsString::from(python_s.as_str()), OsString::from(skrypt_s.as_str())];
+    let dodatkowe = ARGV_BEZ_PROGRAMU.lock().map(|g| (*g).clone()).unwrap_or_default();
     argv.extend(dodatkowe);
 
     #[cfg(unix)]
@@ -860,12 +828,7 @@ pub fn od_nowa<P: AsRef<Path>>(python: P, skrypt: &str) -> Result<(), BladSkrypt
     }
 }
 
-pub fn wymagaj_playwright(
-    _skrypt: &str,
-    _flaga: &str,
-    _komunikat: &str,
-    _dopisek: &str,
-) -> Result<(), BladSkryptu> {
+pub fn wymagaj_playwright(_skrypt: &str, _flaga: &str, _komunikat: &str, _dopisek: &str) -> Result<(), BladSkryptu> {
     // W Ruście nie importujemy Pythona: realnym warunkiem jest obecność przeglądarki (ten sam komunikat instalacji).
     wymagaj_przegladarki().map(|_| ())
 }
@@ -976,16 +939,7 @@ pub fn ensure_venv<S: AsRef<str>>(pkgs: &[S], venv: Option<&Path>) -> Result<(),
             )?;
         } else {
             let py_s = sys_executable();
-            run(
-                &vec![
-                    py_s,
-                    "-m".to_owned(),
-                    "venv".to_owned(),
-                    venv_s,
-                ],
-                None,
-                None,
-            )?;
+            run(&[py_s, "-m".to_owned(), "venv".to_owned(), venv_s], None, None)?;
         }
     }
     let mut missing: Vec<String> = Vec::new();
@@ -1005,11 +959,7 @@ pub fn npm_name(spec: &str) -> String {
     let scoped = spec.starts_with('@');
     let body = if scoped { &spec[1..] } else { spec };
     let head = body.split_once('@').map(|(h, _)| h).unwrap_or(body);
-    if scoped {
-        format!("@{head}")
-    } else {
-        head.to_owned()
-    }
+    if scoped { format!("@{head}") } else { head.to_owned() }
 }
 
 pub fn npm_installed(spec: &str, node_modules: &Path) -> Result<bool, BladSkryptu> {
@@ -1025,8 +975,7 @@ pub fn npm_installed(spec: &str, node_modules: &Path) -> Result<bool, BladSkrypt
     } else {
         String::new()
     };
-    static RE_WERSJA: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\A\d+\.\d+\.\d+\z").expect("regex wersji npm"));
+    static RE_WERSJA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A\d+\.\d+\.\d+\z").expect("regex wersji npm"));
     if !RE_WERSJA.is_match(&want) {
         return Ok(true);
     }
@@ -1084,8 +1033,7 @@ pub fn git_sparse(dest: &Path) -> Result<String, BladSkryptu> {
 }
 
 fn pelne_dopasowanie(re: &Regex, tekst: &str) -> bool {
-    re.find_iter(tekst)
-        .any(|m| m.start() == 0 && m.end() == tekst.len())
+    re.find_iter(tekst).any(|m| m.start() == 0 && m.end() == tekst.len())
 }
 
 pub fn clone_pinned<S: AsRef<str>>(
@@ -1099,10 +1047,7 @@ pub fn clone_pinned<S: AsRef<str>>(
     if git_dir.exists() {
         if git_head(dest)? != rev {
             run(
-                &git_cmd(
-                    dest,
-                    &["fetch", "--quiet", "--filter=blob:none", "origin", rev],
-                ),
+                &git_cmd(dest, &["fetch", "--quiet", "--filter=blob:none", "origin", rev]),
                 None,
                 None,
             )?;
@@ -1131,7 +1076,7 @@ pub fn clone_pinned<S: AsRef<str>>(
     let mut dodane: Vec<String> = Vec::new();
     if let Some(re) = keep {
         for w in &linie {
-            if pelne_dopasowanie(re, *w) {
+            if pelne_dopasowanie(re, w) {
                 dodane.push((*w).to_owned());
             }
         }
@@ -1175,11 +1120,8 @@ pub fn ensure_chrome_wrapper() -> Result<Option<PathBuf>, BladSkryptu> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(
-            CHROME_WRAPPER.as_path(),
-            fs::Permissions::from_mode(0o755),
-        )
-        .map_err(|e| Blad::systemu(e, CHROME_WRAPPER.as_path()))?;
+        fs::set_permissions(CHROME_WRAPPER.as_path(), fs::Permissions::from_mode(0o755))
+            .map_err(|e| Blad::systemu(e, CHROME_WRAPPER.as_path()))?;
     }
     Ok(Some(CHROME_WRAPPER.as_path().to_path_buf()))
 }
@@ -1201,10 +1143,10 @@ pub fn _zastap(tmp: &Path, cel: &Path, tresc: &[u8]) -> Result<(), BladSkryptu> 
         match przenosne::zamien(tmp, cel) {
             Ok(()) => return Ok(()),
             Err(e) if system::odmowa_dostepu(&e) => {
-                if let Ok(obecne) = fs::read(cel) {
-                    if obecne.as_slice() == tresc {
-                        return Ok(());
-                    }
+                if let Ok(obecne) = fs::read(cel)
+                    && obecne.as_slice() == tresc
+                {
+                    return Ok(());
                 }
                 if proba == 49 {
                     return Err(Blad::systemu2(e, tmp, cel).into());
@@ -1236,18 +1178,14 @@ pub fn sync_jarvo_js() -> Result<PathBuf, BladSkryptu> {
         let (mut plik, tmp) = loop {
             if proby >= 100 {
                 return Err(Blad::systemu(
-                    io::Error::new(
-                        io::ErrorKind::AlreadyExists,
-                        "brak wolnej nazwy pliku tymczasowego",
-                    ),
+                    io::Error::new(io::ErrorKind::AlreadyExists, "brak wolnej nazwy pliku tymczasowego"),
                     JARVO_JS.as_path(),
                 )
                 .into());
             }
             let mut losowe = [0u8; 6];
-            getrandom::getrandom(&mut losowe).map_err(|e| {
-                BladSkryptu::from(Blad::bez_sciezki(io::Error::other(e.to_string())))
-            })?;
+            getrandom::getrandom(&mut losowe)
+                .map_err(|e| BladSkryptu::from(Blad::bez_sciezki(io::Error::other(e.to_string()))))?;
             let sufiks: String = losowe.iter().map(|b| format!("{:02x}", *b)).collect();
             let kandydat = zlacz(JARVO_JS.as_path(), &format!(".{nazwa}.{sufiks}"));
             let mut opcje = OpenOptions::new();
@@ -1274,8 +1212,7 @@ pub fn sync_jarvo_js() -> Result<PathBuf, BladSkryptu> {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
-                fs::set_permissions(&tmp, fs::Permissions::from_mode(0o644))
-                    .map_err(|e| Blad::systemu(e, &tmp))?;
+                fs::set_permissions(&tmp, fs::Permissions::from_mode(0o644)).map_err(|e| Blad::systemu(e, &tmp))?;
             }
             _zastap(&tmp, &cel, &tresc)
         });
@@ -1376,17 +1313,8 @@ pub fn lemo_poziomy() -> Vec<String> {
 }
 
 pub fn install_lemo() -> Result<(), BladSkryptu> {
-    clone_pinned(
-        LEMO_REPO,
-        LEMO_REV,
-        LEMO.as_path(),
-        LEMO_POMIN,
-        Some(&*LEMO_DODANE),
-    )?;
-    let _ = uruchom_przechwyc(&git_cmd(
-        LEMO.as_path(),
-        &["config", "--unset", "lemo.managed"],
-    ))?;
+    clone_pinned(LEMO_REPO, LEMO_REV, LEMO.as_path(), LEMO_POMIN, Some(&*LEMO_DODANE))?;
+    let _ = uruchom_przechwyc(&git_cmd(LEMO.as_path(), &["config", "--unset", "lemo.managed"]))?;
     if !lemo_gotowe(None)? {
         run(
             &lista(&["npm", "install", "--no-audit", "--no-fund", "--silent"]),
@@ -1411,11 +1339,7 @@ pub fn install_lemo() -> Result<(), BladSkryptu> {
             )?;
         } else {
             let py_s = sys_executable();
-            run(
-                &vec![py_s, "-m".to_owned(), "venv".to_owned(), venv_s],
-                None,
-                None,
-            )?;
+            run(&[py_s, "-m".to_owned(), "venv".to_owned(), venv_s], None, None)?;
         }
     }
     for poziom in lemo_poziomy() {
@@ -1478,6 +1402,7 @@ pub fn install_shotcraft() -> Result<(), BladSkryptu> {
         let _ = OpenOptions::new()
             .write(true)
             .create(true)
+            .truncate(false)
             .open(&znacznik)
             .map_err(|e| Blad::systemu(e, &znacznik))?;
     }
@@ -1503,13 +1428,7 @@ pub fn install_mg() -> Result<(), BladSkryptu> {
 
 pub fn install_huashu() -> Result<(), BladSkryptu> {
     install_html()?;
-    clone_pinned(
-        HUASHU_REPO,
-        HUASHU_REV,
-        HUASHU.as_path(),
-        HUASHU_POMIN,
-        None,
-    )
+    clone_pinned(HUASHU_REPO, HUASHU_REV, HUASHU.as_path(), HUASHU_POMIN, None)
 }
 
 pub fn huashu_gotowe() -> Result<bool, BladSkryptu> {
@@ -1567,10 +1486,9 @@ fn wpisy_iter(v: &Value) -> Result<Vec<&Value>, BladSkryptu> {
         Value::Array(a) => Ok(a.iter().collect()),
         Value::Object(m) if m.is_empty() => Ok(Vec::new()),
         Value::String(s) if s.is_empty() => Ok(Vec::new()),
-        Value::Object(_) | Value::String(_) => Err(traceback(
-            "TypeError",
-            "string indices must be integers, not 'str'",
-        )),
+        Value::Object(_) | Value::String(_) => {
+            Err(traceback("TypeError", "string indices must be integers, not 'str'"))
+        }
         inne => Err(traceback(
             "TypeError",
             format!("'{}' object is not iterable", typ_pythona(inne)),
@@ -1592,10 +1510,7 @@ fn wpis_file(w: &Value) -> Result<String, BladSkryptu> {
             )),
             None => Err(traceback("KeyError", system::repr_napisu("file"))),
         },
-        Value::String(_) => Err(traceback(
-            "TypeError",
-            "string indices must be integers, not 'str'",
-        )),
+        Value::String(_) => Err(traceback("TypeError", "string indices must be integers, not 'str'")),
         Value::Array(_) => Err(traceback(
             "TypeError",
             "list indices must be integers or slices, not str",
@@ -1645,10 +1560,7 @@ pub fn napraw_indeks_sampli(katalog: Option<&Path>) -> Result<i64, BladSkryptu> 
         }
     }
     if usuniete != 0 {
-        let tresc = format!(
-            "{}\n",
-            dumps(&Value::Object(zgodny.clone()), false, false, Some(1))
-        );
+        let tresc = format!("{}\n", dumps(&Value::Object(zgodny.clone()), false, false, Some(1)));
         zapisz_tekst(&plik, &tresc)?;
         wypisz_linie(&format!(
             "↪ indeks sampli mgaudio: {usuniete} wpisów bez pliku usunięte, zostało {} instrumentów",
@@ -1725,12 +1637,9 @@ pub fn install_mgaudio() -> Result<(), BladSkryptu> {
         Some(&*MG_DODANE),
     )?;
     let lista_tekst = git_sparse(MGSTYLES.as_path())?;
-    if !tekst::linie(&lista_tekst).iter().any(|w| *w == MG_SAMPLE) {
+    if !tekst::linie(&lista_tekst).contains(&MG_SAMPLE) {
         run(
-            &git_cmd(
-                MGSTYLES.as_path(),
-                &["sparse-checkout", "add", MG_SAMPLE],
-            ),
+            &git_cmd(MGSTYLES.as_path(), &["sparse-checkout", "add", MG_SAMPLE]),
             None,
             None,
         )?;
@@ -1768,13 +1677,7 @@ pub fn earshot_gotowe() -> Result<bool, BladSkryptu> {
 }
 
 pub fn install_earshot() -> Result<(), BladSkryptu> {
-    clone_pinned(
-        EARSHOT_REPO,
-        EARSHOT_REV,
-        EARSHOT.as_path(),
-        EARSHOT_POMIN,
-        None,
-    )?;
+    clone_pinned(EARSHOT_REPO, EARSHOT_REV, EARSHOT.as_path(), EARSHOT_POMIN, None)?;
     ensure_venv(EARSHOT_PY, Some(EARSHOT_VENV.as_path()))
 }
 
@@ -1815,10 +1718,7 @@ pub fn install_animacja() -> Result<(), BladSkryptu> {
 }
 
 pub fn canvaskit_dir() -> PathBuf {
-    zlacz_wiele(
-        LOTTIE.as_path(),
-        &["node_modules", "canvaskit-wasm", "bin", "full"],
-    )
+    zlacz_wiele(LOTTIE.as_path(), &["node_modules", "canvaskit-wasm", "bin", "full"])
 }
 
 pub fn venv_has(module: &str) -> bool {
@@ -1875,9 +1775,7 @@ pub fn status() -> Result<Value, BladSkryptu> {
         }
     }
 
-    let lemo_ok = if !zlacz(LEMO.as_path(), ".git").exists() {
-        false
-    } else if git_head(LEMO.as_path())? != LEMO_REV {
+    let lemo_ok = if !zlacz(LEMO.as_path(), ".git").exists() || git_head(LEMO.as_path())? != LEMO_REV {
         false
     } else {
         let mut ok = lemo_gotowe(None)?;
@@ -1893,11 +1791,7 @@ pub fn status() -> Result<Value, BladSkryptu> {
     };
 
     let lemo_hdri = hdri.is_dir() && glob_ma_koncowke(&hdri, ".hdr");
-    let lemo_glos_kokoro = zlacz_wiele(
-        LEMO.as_path(),
-        &["core", "tts", "kokoro-v1.0.onnx"],
-    )
-    .exists();
+    let lemo_glos_kokoro = zlacz_wiele(LEMO.as_path(), &["core", "tts", "kokoro-v1.0.onnx"]).exists();
     let lemo_sample = if !instruments.is_dir() {
         false
     } else {
@@ -1909,13 +1803,11 @@ pub fn status() -> Result<Value, BladSkryptu> {
         }
     };
 
-    let mg_ok = if !zlacz(MGSTYLES.as_path(), ".git").exists() {
-        false
-    } else if git_head(MGSTYLES.as_path())? != MGSTYLES_REV {
-        false
-    } else if !zlacz(MGSTYLES.as_path(), "prompts").is_dir() {
-        false
-    } else if !zlacz(MGSTYLES.as_path(), MG_CJK).exists() {
+    let mg_ok = if !zlacz(MGSTYLES.as_path(), ".git").exists()
+        || git_head(MGSTYLES.as_path())? != MGSTYLES_REV
+        || !zlacz(MGSTYLES.as_path(), "prompts").is_dir()
+        || !zlacz(MGSTYLES.as_path(), MG_CJK).exists()
+    {
         false
     } else {
         let mut ok = true;
@@ -1949,10 +1841,7 @@ pub fn status() -> Result<Value, BladSkryptu> {
             None => Value::Null,
         },
     );
-    mapa.insert(
-        "playwright".to_owned(),
-        Value::Bool(node_modules_playwright.exists()),
-    );
+    mapa.insert("playwright".to_owned(), Value::Bool(node_modules_playwright.exists()));
     mapa.insert("venv".to_owned(), Value::Bool(venv_py.exists()));
     mapa.insert(
         "motion".to_owned(),
@@ -1967,10 +1856,7 @@ pub fn status() -> Result<Value, BladSkryptu> {
     mapa.insert("lemo_hdri".to_owned(), Value::Bool(lemo_hdri));
     mapa.insert("lemo_glos_kokoro".to_owned(), Value::Bool(lemo_glos_kokoro));
     mapa.insert("lemo_sample".to_owned(), Value::Bool(lemo_sample));
-    mapa.insert(
-        "anidoodle".to_owned(),
-        Value::Bool(zlacz(&nm, "esbuild").exists()),
-    );
+    mapa.insert("anidoodle".to_owned(), Value::Bool(zlacz(&nm, "esbuild").exists()));
     mapa.insert(
         "animacja".to_owned(),
         Value::Bool(zlacz_wiele(&nm, &["@napi-rs", "canvas"]).exists()),
@@ -1979,10 +1865,7 @@ pub fn status() -> Result<Value, BladSkryptu> {
         "remotion".to_owned(),
         Value::Bool(zlacz_wiele(&nm, &["@remotion", "cli"]).exists()),
     );
-    mapa.insert(
-        "puppeteer".to_owned(),
-        Value::Bool(zlacz(&nm, "puppeteer").exists()),
-    );
+    mapa.insert("puppeteer".to_owned(), Value::Bool(zlacz(&nm, "puppeteer").exists()));
     mapa.insert(
         "shotcraft".to_owned(),
         Value::Bool(
@@ -2176,8 +2059,7 @@ pub fn dowiaz_katalog(link_: &Path, cel: &Path) -> Result<(), BladSkryptu> {
     let cel_norm = system::pathlib(cel.as_os_str());
     #[cfg(unix)]
     {
-        std::os::unix::fs::symlink(&cel_norm, link_)
-            .map_err(|e| Blad::systemu2(e, &cel_norm, link_))?;
+        std::os::unix::fs::symlink(&cel_norm, link_).map_err(|e| Blad::systemu2(e, &cel_norm, link_))?;
         Ok(())
     }
     #[cfg(not(unix))]
@@ -2239,9 +2121,7 @@ fn u32_be(dane: &[u8], offset: usize) -> Result<u32, BladSkryptu> {
     let kawalek = dane
         .get(offset..koniec)
         .ok_or_else(|| struct_error(4, offset, dane.len()))?;
-    Ok(u32::from_be_bytes([
-        kawalek[0], kawalek[1], kawalek[2], kawalek[3],
-    ]))
+    Ok(u32::from_be_bytes([kawalek[0], kawalek[1], kawalek[2], kawalek[3]]))
 }
 
 fn u32x3_be(dane: &[u8], offset: usize) -> Result<(u32, u32, u32), BladSkryptu> {
@@ -2277,13 +2157,9 @@ pub fn znaki_kroju(path: &Path) -> Result<HashSet<u32>, BladSkryptu> {
         let start = 12usize
             .checked_add(16usize.saturating_mul(i))
             .ok_or_else(|| struct_error(4, 0, dane.len()))?;
-        let koniec = start
-            .checked_add(4)
-            .ok_or_else(|| struct_error(4, start, dane.len()))?;
+        let koniec = start.checked_add(4).ok_or_else(|| struct_error(4, start, dane.len()))?;
         if dane.get(start..koniec) == Some(&b"cmap"[..]) {
-            let offset = start
-                .checked_add(8)
-                .ok_or_else(|| struct_error(8, start, dane.len()))?;
+            let offset = start.checked_add(8).ok_or_else(|| struct_error(8, start, dane.len()))?;
             cmap = Some(u32x2_be(&dane, offset)?);
             break;
         }
@@ -2300,9 +2176,7 @@ pub fn znaki_kroju(path: &Path) -> Result<HashSet<u32>, BladSkryptu> {
             .and_then(|x| x.checked_add(8usize.saturating_mul(i)))
             .ok_or_else(|| struct_error(4, off, dane.len()))?;
         let rel = u32_be(&dane, rekord)? as usize;
-        let s = off
-            .checked_add(rel)
-            .ok_or_else(|| struct_error(2, off, dane.len()))?;
+        let s = off.checked_add(rel).ok_or_else(|| struct_error(2, off, dane.len()))?;
         let fmt = u16_be(&dane, s)?;
         if fmt == 4 {
             let seg = (u16_be(&dane, s.saturating_add(6))? / 2) as usize;
@@ -2313,8 +2187,7 @@ pub fn znaki_kroju(path: &Path) -> Result<HashSet<u32>, BladSkryptu> {
             for k in 0..seg {
                 let a = u16_be(&dane, starts.saturating_add(2usize.saturating_mul(k)))? as u32;
                 let b = u16_be(&dane, ends.saturating_add(2usize.saturating_mul(k)))? as u32;
-                let delta =
-                    i16_be(&dane, deltas.saturating_add(2usize.saturating_mul(k)))? as i32;
+                let delta = i16_be(&dane, deltas.saturating_add(2usize.saturating_mul(k)))? as i32;
                 let ro = u16_be(&dane, ranges.saturating_add(2usize.saturating_mul(k)))? as usize;
                 let gora = b.min(0xFFFE);
                 if a <= gora {
@@ -2337,9 +2210,7 @@ pub fn znaki_kroju(path: &Path) -> Result<HashSet<u32>, BladSkryptu> {
         } else if fmt == 12 {
             let n = u32_be(&dane, s.saturating_add(12))?;
             for k in 0..(n as usize) {
-                let baza = s
-                    .saturating_add(16)
-                    .saturating_add(12usize.saturating_mul(k));
+                let baza = s.saturating_add(16).saturating_add(12usize.saturating_mul(k));
                 let (a, b, _) = u32x3_be(&dane, baza)?;
                 if a <= b {
                     for c in a..=b {
@@ -2425,12 +2296,7 @@ impl GoogleFonts {
         self.plik_z(rodzina, nazwa, "ofl")
     }
 
-    pub fn plik_z(
-        &self,
-        rodzina: &str,
-        nazwa: &str,
-        licencja: &str,
-    ) -> Result<Vec<u8>, BladSkryptu> {
+    pub fn plik_z(&self, rodzina: &str, nazwa: &str, licencja: &str) -> Result<Vec<u8>, BladSkryptu> {
         let spec = format!("HEAD:{licencja}/{rodzina}/{nazwa}");
         let p = self._git(&["cat-file", "blob", spec.as_str()])?;
         if proces::kod(p.status) != 0 {
@@ -2495,10 +2361,7 @@ pub fn dopasuj_kroj(nazwa: &str, pliki: &[String]) -> Option<String> {
     }
 }
 
-pub fn kroje(
-    katalog: &Path,
-    zrodlo: Option<&mut GoogleFonts>,
-) -> Result<Vec<String>, BladSkryptu> {
+pub fn kroje(katalog: &Path, zrodlo: Option<&mut GoogleFonts>) -> Result<Vec<String>, BladSkryptu> {
     let css = czytaj_tekst(&zlacz(katalog, "fonts.css"))?;
     let mut domyslne = GoogleFonts::new(None);
     let zrodlo: &mut GoogleFonts = match zrodlo {
@@ -2524,11 +2387,7 @@ pub fn kroje(
         }
         let cel = zlacz(katalog, nazwa.as_str());
         if !cel.exists() {
-            let rodzina = nazwa
-                .split(|c| c == '-' || c == '.' || c == '[')
-                .next()
-                .unwrap_or("")
-                .to_lowercase();
+            let rodzina = nazwa.split(['-', '.', '[']).next().unwrap_or("").to_lowercase();
             let wybor = if let Some(pliki) = katalogi.get(&rodzina).cloned() {
                 dopasuj_kroj(&nazwa, &pliki)
             } else {
@@ -2550,22 +2409,14 @@ pub fn kroje(
                 .get(&rodzina)
                 .map(|p| p.iter().any(|x| x.as_str() == "OFL.txt"))
                 .unwrap_or(false);
-            if ma_ofl
-                && !licencje.contains(&format!("ofl-{rodzina}.txt"))
-                && !licencje.contains("ofl.txt")
-            {
+            if ma_ofl && !licencje.contains(&format!("ofl-{rodzina}.txt")) && !licencje.contains("ofl.txt") {
                 let dane = zrodlo.plik(&rodzina, "OFL.txt")?;
                 zapisz_bajty(&zlacz(katalog, format!("OFL-{rodzina}.txt").as_str()), &dane)?;
             }
-            wypisz_linie(&format!(
-                "↓ {nazwa} ← google/fonts ofl/{rodzina}/{wybor}"
-            ));
+            wypisz_linie(&format!("↓ {nazwa} ← google/fonts ofl/{rodzina}/{wybor}"));
         }
         let kody = znaki_kroju(&cel)?;
-        let brak: String = POLSKIE
-            .chars()
-            .filter(|z| !kody.contains(&(*z as u32)))
-            .collect();
+        let brak: String = POLSKIE.chars().filter(|z| !kody.contains(&(*z as u32))).collect();
         if !brak.is_empty() {
             uwagi.push(format!(
                 "{nazwa}: brak polskich znaków {brak} (przeglądarka podstawi inny krój): zmień krój na taki z polskimi znakami"
@@ -2575,21 +2426,16 @@ pub fn kroje(
     Ok(uwagi)
 }
 
-pub fn kroje_mg(
-    mg: &Path,
-    zrodlo: Option<&mut GoogleFonts>,
-) -> Result<Vec<String>, BladSkryptu> {
+pub fn kroje_mg(mg: &Path, zrodlo: Option<&mut GoogleFonts>) -> Result<Vec<String>, BladSkryptu> {
     let mut domyslne = GoogleFonts::new(None);
     let zrodlo: &mut GoogleFonts = match zrodlo {
         Some(z) => z,
         None => &mut domyslne,
     };
-    static RE_URL: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"url\(\s*['"]?(/[^'")]+?\.(?:ttf|otf))['"]?\s*\)"#).expect("regex url mg")
-    });
-    static RE_KOD: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"['"(](/demos/[^'")]+?\.(?:ttf|otf))['")]"#).expect("regex krojów w kodzie")
-    });
+    static RE_URL: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"url\(\s*['"]?(/[^'")]+?\.(?:ttf|otf))['"]?\s*\)"#).expect("regex url mg"));
+    static RE_KOD: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#"['"(](/demos/[^'")]+?\.(?:ttf|otf))['")]"#).expect("regex krojów w kodzie"));
     let css = czytaj_tekst(&zlacz_wiele(mg, &["assets", "fonts", "fonts.css"]))?;
     let mut sciezki: Vec<String> = Vec::new();
     for caps in RE_URL.captures_iter(&css) {
@@ -2598,7 +2444,7 @@ pub fn kroje_mg(
         }
     }
     let mut kody_plikow = glob_demos(&zlacz(mg, "demos"));
-    kody_plikow.sort_by(|a, b| klucz_sciezki(a).cmp(&klucz_sciezki(b)));
+    kody_plikow.sort_by_key(|a| klucz_sciezki(a));
     for kod in &kody_plikow {
         let sufiks = crate::edytor::sufiks_sciezki(kod);
         if !matches!(sufiks.as_str(), ".html" | ".js" | ".mjs" | ".css") {
@@ -2617,10 +2463,7 @@ pub fn kroje_mg(
     let wzor_zastepczy = format!("/{MG_CJK}");
     sciezki.sort_by_key(|s| s != &wzor_zastepczy);
     let mut widziane = HashSet::new();
-    let sciezki: Vec<String> = sciezki
-        .into_iter()
-        .filter(|s| widziane.insert(s.clone()))
-        .collect();
+    let sciezki: Vec<String> = sciezki.into_iter().filter(|s| widziane.insert(s.clone())).collect();
 
     let mut uwagi: Vec<String> = Vec::new();
     let mut zastepcze: Vec<String> = Vec::new();
@@ -2636,11 +2479,7 @@ pub fn kroje_mg(
         let rodzina = if grupa.as_str() == "latin" || grupa.as_str() == "cjk" {
             nazwa_path(&rodzic_cel)
         } else {
-            nazwa_cel
-                .split(|c| c == '-' || c == '.' || c == '[')
-                .next()
-                .unwrap_or("")
-                .to_lowercase()
+            nazwa_cel.split(['-', '.', '[']).next().unwrap_or("").to_lowercase()
         };
         let mut wybor: Option<String> = None;
         let mut licencja = "ofl";
@@ -2658,27 +2497,18 @@ pub fn kroje_mg(
         if let Some(w) = wybor {
             let dane = zrodlo.plik_z(&rodzina, w.as_str(), licencja)?;
             zapisz_bajty(&cel, &dane)?;
-            let lic = if licencja == "ofl" {
-                "OFL.txt"
-            } else {
-                "LICENSE.txt"
-            };
+            let lic = if licencja == "ofl" { "OFL.txt" } else { "LICENSE.txt" };
             let nazwa_lic = if grupa.as_str() == "latin" || grupa.as_str() == "cjk" {
                 lic.to_owned()
             } else {
-                format!(
-                    "{}-{rodzina}.txt",
-                    lic.strip_suffix(".txt").unwrap_or(lic)
-                )
+                format!("{}-{rodzina}.txt", lic.strip_suffix(".txt").unwrap_or(lic))
             };
             let lic_cel = zlacz(&rodzic_cel, nazwa_lic.as_str());
             if !lic_cel.exists() {
                 let dane = zrodlo.plik_z(&rodzina, lic, licencja)?;
                 zapisz_bajty(&lic_cel, &dane)?;
             }
-            wypisz_linie(&format!(
-                "↓ {sciezka} ← google/fonts {licencja}/{rodzina}/{w}"
-            ));
+            wypisz_linie(&format!("↓ {sciezka} ← google/fonts {licencja}/{rodzina}/{w}"));
         } else if grupa.as_str() == "cjk" && zlacz(mg, MG_CJK).exists() {
             let zrodlo_cjk = zlacz(mg, MG_CJK);
             if WINDOWS {
@@ -2705,19 +2535,14 @@ pub fn kroje_mg(
         }
     }
     if !zastepcze.is_empty() {
-        wypisz_linie(&format!(
-            "↪ Noto Sans SC zamiast: {}",
-            zastepcze.join(", ")
-        ));
+        wypisz_linie(&format!("↪ Noto Sans SC zamiast: {}", zastepcze.join(", ")));
     }
     Ok(uwagi)
 }
 
 pub fn rodziny_stylow(themes_js: &str) -> Vec<String> {
-    static RE_BLOK: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"fonts:\s*\{([^}]*)\}").expect("regex bloku fonts"));
-    static RE_CYTAT: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r##""([^"]+)""##).expect("regex cytatu"));
+    static RE_BLOK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"fonts:\s*\{([^}]*)\}").expect("regex bloku fonts"));
+    static RE_CYTAT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r##""([^"]+)""##).expect("regex cytatu"));
     let mut out: Vec<String> = Vec::new();
     let mut widziane = HashSet::new();
     for caps in RE_BLOK.captures_iter(themes_js) {
@@ -2776,10 +2601,7 @@ pub fn pliki_rodziny(pliki: &[String]) -> Vec<(String, String)> {
     wynik
 }
 
-pub fn kroje_silnikjava(
-    sj: &Path,
-    zrodlo: Option<&mut GoogleFonts>,
-) -> Result<Vec<String>, BladSkryptu> {
+pub fn kroje_silnikjava(sj: &Path, zrodlo: Option<&mut GoogleFonts>) -> Result<Vec<String>, BladSkryptu> {
     let katalog = zlacz(sj, SILNIKJAVA_KROJE);
     let css_plik = zlacz(&katalog, "fonts.css");
     let rodziny = rodziny_stylow(&czytaj_tekst(&zlacz_wiele(sj, &["src", "themes.js"]))?);
@@ -2814,9 +2636,7 @@ pub fn kroje_silnikjava(
     let mut uwagi: Vec<String> = Vec::new();
     let mut css: Vec<String> = vec![naglowek];
     for rodzina in &rodziny {
-        let nazwa_gf = RE_NIE_ALNUM
-            .replace_all(&rodzina.to_lowercase(), "")
-            .into_owned();
+        let nazwa_gf = RE_NIE_ALNUM.replace_all(&rodzina.to_lowercase(), "").into_owned();
         let mut wybor: Vec<(String, String)> = Vec::new();
         let mut licencja = "ofl";
         for lic in ["ofl", "apache"] {
@@ -2834,10 +2654,7 @@ pub fn kroje_silnikjava(
             continue;
         }
         for (plik, waga) in &wybor {
-            let nazwa_cel = plik
-                .replace('[', "-")
-                .replace(']', "")
-                .replace(',', "-");
+            let nazwa_cel = plik.replace('[', "-").replace(']', "").replace(',', "-");
             let cel = zlacz(&katalog, nazwa_cel.as_str());
             if !cel.exists() {
                 let dane = zrodlo.plik_z(&nazwa_gf, plik.as_str(), licencja)?;
@@ -2847,25 +2664,15 @@ pub fn kroje_silnikjava(
                     nazwa_path(&cel)
                 ));
             }
-            let lic = if licencja == "ofl" {
-                "OFL.txt"
-            } else {
-                "LICENSE.txt"
-            };
-            let nazwa_lic = format!(
-                "{}-{nazwa_gf}.txt",
-                lic.strip_suffix(".txt").unwrap_or(lic)
-            );
+            let lic = if licencja == "ofl" { "OFL.txt" } else { "LICENSE.txt" };
+            let nazwa_lic = format!("{}-{nazwa_gf}.txt", lic.strip_suffix(".txt").unwrap_or(lic));
             let lic_cel = zlacz(&katalog, nazwa_lic.as_str());
             if !lic_cel.exists() {
                 let dane = zrodlo.plik_z(&nazwa_gf, lic, licencja)?;
                 zapisz_bajty(&lic_cel, &dane)?;
             }
             let kody = znaki_kroju(&cel)?;
-            let brak: String = POLSKIE
-                .chars()
-                .filter(|z| !kody.contains(&(*z as u32)))
-                .collect();
+            let brak: String = POLSKIE.chars().filter(|z| !kody.contains(&(*z as u32))).collect();
             if !brak.is_empty() && waga.as_str() != "700" {
                 uwagi.push(format!(
                     "{rodzina}: bez polskich liter {brak}; te litery rysuje następny krój stylu"
@@ -2883,14 +2690,10 @@ pub fn kroje_silnikjava(
 }
 
 pub fn msys(sciezka: &str) -> String {
-    static RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^([A-Za-z]):[\\/]?(.*)").expect("regex msys"));
+    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^([A-Za-z]):[\\/]?(.*)").expect("regex msys"));
     let wynik = match RE.captures(sciezka) {
         Some(caps) => {
-            let litera = caps
-                .get(1)
-                .map(|m| m.as_str().to_ascii_lowercase())
-                .unwrap_or_default();
+            let litera = caps.get(1).map(|m| m.as_str().to_ascii_lowercase()).unwrap_or_default();
             let reszta = caps.get(2).map(|m| m.as_str()).unwrap_or("");
             format!("/{litera}/{reszta}")
         }
@@ -2920,9 +2723,7 @@ pub fn uruchom_polecenie(tool: &str, polecenie: &[String]) -> Result<i32, BladSk
         .iter()
         .find(|para| para.0.as_str() == "PATH")
         .map(|para| para.1.clone())
-        .or_else(|| {
-            std::env::var_os("PATH").map(|v| v.to_string_lossy().into_owned())
-        });
+        .or_else(|| std::env::var_os("PATH").map(|v| v.to_string_lossy().into_owned()));
     static RE_PLACEHOLDER: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\{([A-Z_][A-Z0-9_]*)\}").expect("regex {NAZWA}"));
     let argv: Vec<String> = polecenie
@@ -2933,10 +2734,7 @@ pub fn uruchom_polecenie(tool: &str, polecenie: &[String]) -> Result<i32, BladSk
                     let klucz = caps.get(1).map(|m| m.as_str()).unwrap_or("");
                     match zmienne.iter().find(|para| para.0.as_str() == klucz) {
                         Some(para) => para.1.clone(),
-                        None => caps
-                            .get(0)
-                            .map(|m| m.as_str().to_owned())
-                            .unwrap_or_default(),
+                        None => caps.get(0).map(|m| m.as_str().to_owned()).unwrap_or_default(),
                     }
                 })
                 .into_owned()
@@ -2951,11 +2749,7 @@ pub fn uruchom_polecenie(tool: &str, polecenie: &[String]) -> Result<i32, BladSk
     let argumenty = bez_wsadu(&pelne)?;
     let status = Command::new(argumenty[0].as_str())
         .args(&argumenty[1..])
-        .envs(
-            zmienne
-                .iter()
-                .map(|(k, v)| (k.as_str(), v.as_str())),
-        )
+        .envs(zmienne.iter().map(|(k, v)| (k.as_str(), v.as_str())))
         .status()
         .map_err(|e| BladSkryptu::from(Blad::systemu(e, Path::new(argumenty[0].as_str()))))?;
     Ok(proces::kod(status))
@@ -2998,11 +2792,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     if cmd == "uruchom" {
         let narz = argv.get(1).map(String::as_str);
         let polecenie: &[String] = if argv.get(2).map(String::as_str) == Some("--") {
-            if argv.len() > 3 {
-                &argv[3..]
-            } else {
-                &[]
-            }
+            if argv.len() > 3 { &argv[3..] } else { &[] }
         } else if argv.len() > 2 {
             &argv[2..]
         } else {
@@ -3022,9 +2812,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     }
     if cmd == "kroje" {
         if argv.len() < 2 {
-            return Err(BladSkryptu::SystemExit(
-                "kroje <katalog z fonts.css>".to_owned(),
-            ));
+            return Err(BladSkryptu::SystemExit("kroje <katalog z fonts.css>".to_owned()));
         }
         let katalog = system::pathlib(Path::new(argv[1].as_str()).as_os_str());
         match kroje(&katalog, None) {
@@ -3032,23 +2820,17 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                 let tekst = if uwagi.is_empty() {
                     "kroje gotowe, wszystkie z polskimi znakami".to_owned()
                 } else {
-                    uwagi
-                        .iter()
-                        .map(|u| format!("! {u}"))
-                        .collect::<Vec<_>>()
-                        .join("\n")
+                    uwagi.iter().map(|u| format!("! {u}")).collect::<Vec<_>>().join("\n")
                 };
                 wypisz_linie(&tekst);
                 return Ok(if uwagi.is_empty() { 0 } else { 1 });
             }
             Err(blad) => {
-                if let BladSkryptu::Traceback { typ, tekst } = &blad {
-                    if typ.as_str() == "subprocess.CalledProcessError"
-                        || jest_os_error_typ(typ.as_str())
-                    {
-                        eprintln!("! nie mogę pobrać krojów z google/fonts: {tekst}");
-                        return Ok(1);
-                    }
+                if let BladSkryptu::Traceback { typ, tekst } = &blad
+                    && (typ.as_str() == "subprocess.CalledProcessError" || jest_os_error_typ(typ.as_str()))
+                {
+                    eprintln!("! nie mogę pobrać krojów z google/fonts: {tekst}");
+                    return Ok(1);
                 }
                 return Err(blad);
             }
@@ -3122,18 +2904,13 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         wypisz_linie(&dumps(&stan, false, false, Some(1)));
         return Ok(0);
     }
-    Err(BladSkryptu::SystemExit(format!(
-        "nieznane polecenie: {cmd}"
-    )))
+    Err(BladSkryptu::SystemExit(format!("nieznane polecenie: {cmd}")))
 }
 
 /// Uruchamia `narzedzia.py` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
     if let Ok(mut zapisane) = ARGV_BEZ_PROGRAMU.lock() {
-        *zapisane = argv
-            .iter()
-            .map(|s| OsString::from(s.as_str()))
-            .collect();
+        *zapisane = argv.iter().map(|s| OsString::from(s.as_str())).collect();
     }
     match main(argv) {
         Ok(kod) => kod,
