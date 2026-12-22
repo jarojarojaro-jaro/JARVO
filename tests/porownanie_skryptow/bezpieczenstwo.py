@@ -9,10 +9,47 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import struct
 import threading
 import zlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+_LOG_KAT: Path | None = None
+_LOG_BUF: list[str] = []
+
+
+def _zaloguj(handler, cialo: bytes = b"", reset=None):
+    """Zapisuje znormalizowane żądanie do pliku w katalogu próby (porównywany jak każdy plik wyniku)."""
+    if _LOG_KAT is None:
+        return
+    plik = _LOG_KAT / "serwer-zadania.log"
+    if not plik.exists():
+        _LOG_BUF.clear()
+        if reset is not None:
+            reset()
+    sciezka = re.sub(r"jarvo-nie-istnieje-[0-9a-f]{8}", "jarvo-nie-istnieje-XXXXXXXX", handler.path)
+    ua = handler.headers.get("User-Agent") or ""
+    origin = handler.headers.get("Origin") or ""
+    cookie = handler.headers.get("Cookie") or ""
+    ct = re.sub(r"boundary=jarvo[0-9a-f]{16}", "boundary=GRANICA", handler.headers.get("Content-Type") or "")
+    tekst = cialo.decode("utf-8", "replace")
+    tekst = re.sub(r"jarvo-test-[0-9a-f]{6}@example\.invalid", "jarvo-test-EMAIL@example.invalid", tekst)
+    tekst = re.sub(r'"password": "[A-Za-z0-9_-]+"', '"password": "HASLO"', tekst)
+    tekst = re.sub(r"jarvo[0-9a-f]{16}", "GRANICA", tekst)
+    _LOG_BUF.append(
+        f"{handler.command} {sciezka} UA={ua} ORIGIN={origin} COOKIE={cookie} CT={ct} BODY={tekst}"
+    )
+    try:
+        plik.write_text("\n".join(sorted(_LOG_BUF)) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _cialo_post(handler) -> bytes:
+    dlugosc = int(handler.headers.get("Content-Length") or 0)
+    return handler.rfile.read(dlugosc) if dlugosc > 0 else b""
 
 KLUCZ_STRIPE = "sk_live_" + "Q7w" * 8
 KLUCZ_AWS = "AKIA" + "Z7Q3M9X2P5R8T4W6"
@@ -233,6 +270,10 @@ class _Atrapa(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def _obsluz(self):
+        _zaloguj(self)
+        self._obsluz_wew()
+
     def _wyslij(self, kod, tresc=b"", typ="text/html; charset=utf-8", nag=None):
         self.close_connection = True
         self.send_response_only(kod)
@@ -244,7 +285,7 @@ class _Atrapa(BaseHTTPRequestHandler):
         if self.command != "HEAD" and tresc:
             self.wfile.write(tresc)
 
-    def _obsluz(self):
+    def _obsluz_wew(self):
         p = self.path
         if p == "/":
             nag = {
@@ -350,6 +391,18 @@ class _Atrapa(BaseHTTPRequestHandler):
             return self._wyslij(200, b"<html>ok</html>")
         if p == "/.env":
             return self._wyslij(200, b"SECRET=1\n", "application/octet-stream")
+        if p == "/z-gps":
+            return self._wyslij(
+                200,
+                b'<html><head><meta property="og:image" content="/img/bez.jpg"></head>'
+                b'<body><img src="/img/gps.jpg"><img src="/img/bez.jpg"></body></html>',
+                "text/html; charset=utf-8",
+                _BEZPIECZNE,
+            )
+        if p == "/img/gps.jpg":
+            return self._wyslij(200, _jpg(_tiff_gps()), "image/jpeg")
+        if p == "/img/bez.jpg":
+            return self._wyslij(200, _jpg(), "image/jpeg")
         return self._wyslij(404, b"<html>404</html>")
 
     do_GET = _obsluz
@@ -358,6 +411,133 @@ class _Atrapa(BaseHTTPRequestHandler):
 
 _SERWER = None
 _BAZA = None
+
+
+def _aplikacja_atak(dziurawa: bool):
+    stan = {"proby": 0, "sesje": {"A", "B"}}
+
+    def reset():
+        stan["proby"] = 0
+        stan["sesje"] = {"A", "B"}
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def odp(self, kod, tresc=b"", typ="application/json", **nag):
+            self.send_response(kod)
+            self.send_header("Content-Type", typ)
+            for k, v in nag.items():
+                self.send_header(k.replace("_", "-"), v)
+            self.end_headers()
+            self.wfile.write(tresc)
+
+        def sesja(self):
+            c = self.headers.get("Cookie", "")
+            s = c.partition("sid=")[2] or None
+            return s if s in stan["sesje"] else None
+
+        def do_GET(self):
+            _zaloguj(self, b"", reset)
+            p = self.path
+            if p == "/":
+                cache = (
+                    {"Set_Cookie": "sid=gosc; Path=/", "Cache_Control": "public, max-age=300"}
+                    if dziurawa
+                    else {
+                        "Set_Cookie": "sid=gosc; Path=/; Secure; HttpOnly; SameSite=Lax",
+                        "Cache_Control": "private, no-store",
+                    }
+                )
+                return self.odp(
+                    200,
+                    b'<html><script src="/assets/app.js"></script><script src="https://cdn.obca.pl/x.js">'
+                    b"</script></html>",
+                    "text/html",
+                    **cache,
+                )
+            if p == "/assets/app.js":
+                js = f'const a="{JWT_ANON}";' + (
+                    f'const s="{KLUCZ_STRIPE}";const r="{JWT_SERVICE}";' if dziurawa else ""
+                )
+                js += "\n//# sourceMappingURL=app.js.map" if dziurawa else ""
+                return self.odp(200, js.encode(), "application/javascript")
+            if p == "/assets/app.js.map" and dziurawa:
+                mapa = {
+                    "version": 3,
+                    "sources": ["webpack://app/./src/lib/platnosci.ts", "webpack://app/./node_modules/react/index.js"],
+                    "sourcesContent": [f'// TODO usunąć\nconst klucz = "{KLUCZ_STRIPE}";', "module.exports = {}"],
+                    "mappings": "AAAA",
+                }
+                return self.odp(200, json.dumps(mapa).encode())
+            if p == "/api/admin":
+                return self.odp(200, b'{"users":[]}') if dziurawa or self.sesja() else self.odp(401)
+            if p == "/api/orders/1":
+                s = self.sesja()
+                if dziurawa or s == "A":
+                    return self.odp(
+                        200,
+                        b'{"id":1,"owner":"A","adres":"ul. Tajna 1"}',
+                        Cache_Control="public, s-maxage=60" if dziurawa else "private, no-store",
+                    )
+                return self.odp(404 if s else 401)
+            if p == "/uploads/obrazek.jpg":
+                return self.odp(200, b"<html>x</html>", "text/html")
+            if p == "/api/search":
+                stan["proby"] += 1
+                return self.odp(429 if not dziurawa and stan["proby"] > 5 else 200, b"[]")
+            return self.odp(200, b"<html>SPA</html>", "text/html")
+
+        def do_POST(self):
+            cialo = _cialo_post(self)
+            _zaloguj(self, cialo, reset)
+            if self.path == "/api/login":
+                stan["proby"] += 1
+                return self.odp(429 if not dziurawa and stan["proby"] > 5 else 401, b"{}", Retry_After="60")
+            if self.path == "/api/upload":
+                return self.odp(200, b'{"url":"/uploads/obrazek.jpg"}') if dziurawa else self.odp(415)
+            if self.path == "/api/logout":
+                if not dziurawa:
+                    stan["sesje"].discard(self.sesja())
+                return self.odp(204)
+            return self.odp(404)
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    srv.daemon_threads = True
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    return srv, f"http://127.0.0.1:{srv.server_address[1]}"
+
+
+ARGS_ATAK = [
+    "--chronione", "/api/admin", "/panel",
+    "--sesja-a", "Cookie: sid=A", "--sesja-b", "Cookie: sid=B",
+    "--zasob-a", "/api/orders/1", "--logowanie", "/api/login",
+    "--upload", "/api/upload:plik", "--wyloguj", "/api/logout",
+]
+
+
+def _przypadki_atak():
+    proby = [
+        ("chronione", ["--chronione", "/api/admin", "/panel"]),
+        ("zasob", ["--sesja-a", "Cookie: sid=A", "--sesja-b", "Cookie: sid=B", "--zasob-a", "/api/orders/1"]),
+        ("logowanie", ["--logowanie", "/api/login"]),
+        ("limit", ["--limit", "/api/search"]),
+        ("upload", ["--sesja-a", "Cookie: sid=A", "--upload", "/api/upload:plik"]),
+        ("wyloguj", ["--sesja-a", "Cookie: sid=A", "--zasob-a", "/api/orders/1", "--wyloguj", "/api/logout"]),
+    ]
+    for dziurawa, opis in ((True, "usterki"), (False, "czysty")):
+        for nazwa, argv in proby:
+            srv, base = _aplikacja_atak(dziurawa)
+            try:
+                yield (f"security_check: atak_{nazwa}_{opis}", ["atak", base, *argv, "--json"], {}, b"")
+            finally:
+                srv.shutdown()
+        srv, base = _aplikacja_atak(dziurawa)
+        try:
+            yield (f"security_check: atak_wszystkie_{opis}", ["atak", base, *ARGS_ATAK, "--json"], {}, b"")
+            yield (f"security_check: atak_wszystkie_{opis}_tekst", ["atak", base, *ARGS_ATAK], {}, b"")
+        finally:
+            srv.shutdown()
 
 
 def _serwer() -> str:
@@ -389,6 +569,11 @@ def _przypadki_http():
     yield ("security_check: url_mapa_wbudowana", ["url", baza + "/data-map", "--json"], {}, b"")
     yield ("security_check: url_limit_zadan", ["url", baza + "/duzo", "--json"], {}, b"")
     yield ("security_check: url_odstep", ["url", baza + "/bez-mapy", "--odstep", "0.05", "--json"], {}, b"")
+    yield ("security_check: url_zgoda_podglad_json", ["url", baza + "/", "--zgoda-wlasciciela", "--json"], {}, b"")
+    yield ("security_check: url_zgoda_podglad_tekst", ["url", baza + "/", "--zgoda-wlasciciela"], {}, b"")
+    yield ("security_check: url_zgoda_gps_json", ["url", baza + "/z-gps", "--zgoda-wlasciciela", "--json"], {}, b"")
+    yield ("security_check: url_zgoda_bez_img", ["url", baza + "/prywatna", "--zgoda-wlasciciela", "--json"], {}, b"")
+    yield ("security_check: url_zgoda_duzo", ["url", baza + "/duzo", "--zgoda-wlasciciela", "--json"], {}, b"")
 
 
 def _przypadki_cli():
@@ -414,7 +599,10 @@ def _przypadki_cli():
     )
 
 
-def przypadki():
+def przypadki(kat: Path | None = None):
+    global _LOG_KAT
+    _LOG_KAT = Path(kat) if kat is not None else None
     yield from _przypadki_cli()
     yield from _przypadki_repo()
     yield from _przypadki_http()
+    yield from _przypadki_atak()
