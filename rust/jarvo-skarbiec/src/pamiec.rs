@@ -21,7 +21,7 @@ use crate::skarbiec::{
     wartosc_str_or_empty, zawiera_sekret,
 };
 
-fn nazwa_pliku_pamieci(cel: &str) -> Result<&'static str, Blad> {
+pub fn nazwa_pliku_pamieci(cel: &str) -> Result<&'static str, Blad> {
     PLIKI_PAMIECI.iter().find(|x| x.0 == cel).map(|x| x.1).ok_or_else(|| {
         Blad::komunikat(
             Rodzaj::ZlaWartosc,
@@ -30,11 +30,11 @@ fn nazwa_pliku_pamieci(cel: &str) -> Result<&'static str, Blad> {
     })
 }
 
-fn plik_pamieci(profil: &Path, cel: &str) -> Result<PathBuf, Blad> {
+pub fn plik_pamieci(profil: &Path, cel: &str) -> Result<PathBuf, Blad> {
     Ok(profil.join("memories").join(nazwa_pliku_pamieci(cel)?))
 }
 
-fn wpisy_z_pamieci(surowy: &str) -> Vec<String> {
+pub fn wpisy_z_pamieci(surowy: &str) -> Vec<String> {
     surowy
         .split(SEPARATOR_PAMIECI)
         .map(str::trim)
@@ -55,7 +55,7 @@ fn czas_iso(mtime: f64) -> String {
     }
 }
 
-fn czytaj_pamiec(plik: &Path) -> Result<Map<String, Value>, Blad> {
+pub fn czytaj_pamiec(plik: &Path) -> Result<Map<String, Value>, Blad> {
     let nazwa = plik.file_name().and_then(|n| n.to_str()).unwrap_or("");
     let (dane, mtime) = match fs::read(plik) {
         Ok(d) => {
@@ -98,16 +98,16 @@ fn czytaj_pamiec(plik: &Path) -> Result<Map<String, Value>, Blad> {
     Ok(m)
 }
 
-fn skrot_wpisu(w: &str) -> String {
+pub fn skrot_wpisu(w: &str) -> String {
     jarvo_rdzen::fundament::skrot::sha256_hex(w.as_bytes())
 }
 
-fn formatuj_wpis_listy(w: &str) -> String {
+pub fn formatuj_wpis_listy(w: &str) -> String {
     let w = w.replace("\r\n", "\n").replace('\r', "\n");
     w.replace('\n', "\n  ")
 }
 
-fn obecne_wpisy_listy(plik: &Path, etykieta: &str) -> HashSet<String> {
+pub fn obecne_wpisy_listy(plik: &Path, etykieta: &str) -> HashSet<String> {
     let Ok(dane) = fs::read(plik) else {
         return HashSet::new();
     };
@@ -141,13 +141,13 @@ fn obecne_wpisy_listy(plik: &Path, etykieta: &str) -> HashSet<String> {
     obecne
 }
 
-fn progi_pamieci(limit: i64) -> (i64, i64) {
+pub fn progi_pamieci(limit: i64) -> (i64, i64) {
     let pelna = limit - ((0.15 * limit as f64) as i64).min(PAMIEC_WOLNE_MIN);
     let po = limit - ((0.35 * limit as f64) as i64).min(PAMIEC_WOLNE_PO);
     (pelna, po)
 }
 
-fn limity_z_configu(profil: &Path) -> Option<HashMap<String, i64>> {
+pub fn limity_z_configu(profil: &Path) -> Option<HashMap<String, i64>> {
     let tekst = fs::read_to_string(profil.join("config.yaml")).ok()?;
     let mut out: HashMap<String, i64> = HashMap::new();
     let linie: Vec<&str> = tekst.lines().collect();
@@ -208,7 +208,7 @@ fn parsuj_limit(v: &str) -> Option<i64> {
     if n > 0 { Some(n) } else { None }
 }
 
-fn limity_pamieci(profil: &Path) -> (i64, i64) {
+pub fn limity_pamieci(profil: &Path) -> (i64, i64) {
     let mut out = LIMITY_PAMIECI;
     if let Some(odczytane) = limity_z_configu(profil) {
         if let Some(v) = odczytane.get("memory") {
@@ -257,7 +257,7 @@ fn meta_agentow(stan: &Path) -> Result<Map<String, Value>, Blad> {
     Ok(mapa)
 }
 
-fn nazwy_agenta(agent: &str, meta: Option<&Map<String, Value>>) -> (String, String, String) {
+pub fn nazwy_agenta(agent: &str, meta: Option<&Map<String, Value>>) -> (String, String, String) {
     let m = meta;
     let mut hub = m.and_then(|m| m.get("hub")).map(wartosc_z).unwrap_or_default();
     if !HUB_AGENTA_RE.is_match(&hub) || hub.split('/').nth(1) != Some(agent) {
@@ -292,7 +292,7 @@ fn wartosc_z(v: &Value) -> String {
     }
 }
 
-fn notatka_pamieci(
+pub fn notatka_pamieci(
     agent: &str,
     cel: &str,
     meta: Option<&Map<String, Value>>,
@@ -329,7 +329,7 @@ fn notatka_pamieci(
     ))
 }
 
-fn liczba(n: usize, jeden: &str, kilka: &str, wiele: &str) -> String {
+pub fn liczba(n: usize, jeden: &str, kilka: &str, wiele: &str) -> String {
     let forma = if n == 1 {
         jeden
     } else if matches!(n % 10, 2 | 3 | 4) && !matches!(n % 100, 12 | 13 | 14) {
@@ -442,7 +442,7 @@ pub fn zapisz_tozsamosc(
     Ok(true)
 }
 
-fn zapisz_notatke_pamieci(
+pub fn zapisz_notatke_pamieci(
     sk: &Skarbiec,
     profil: &Path,
     cel: &str,
@@ -518,7 +518,7 @@ fn zapisz_notatke_pamieci(
     zapisz_tozsamosc(sk, &rel, &body, &zmieniono, &plik_rel, "pamiec", cel, false, profil_fm)
 }
 
-fn dopisz_szkic_pamieci(sk: &Skarbiec, agent: &str, cel: &str, wpisy: &[String], marka: &str) -> Result<String, Blad> {
+pub fn dopisz_szkic_pamieci(sk: &Skarbiec, agent: &str, cel: &str, wpisy: &[String], marka: &str) -> Result<String, Blad> {
     let rel = format!("skrzynka/pamiec-{agent}{}", if cel == "user" { "-user" } else { "" });
     let plik = sk.plik(&rel)?;
     let mut obecne = if plik.exists() {
@@ -579,7 +579,7 @@ fn dopisz_szkic_pamieci(sk: &Skarbiec, agent: &str, cel: &str, wpisy: &[String],
     Ok(rel)
 }
 
-fn zapisz_jak_hermes(plik: &Path, tresc: &str) -> Result<(), Blad> {
+pub fn zapisz_jak_hermes(plik: &Path, tresc: &str) -> Result<(), Blad> {
     let cel = system::realpath(plik.as_os_str()).unwrap_or_else(|_| plik.to_path_buf());
     let tresc = if WINDOWS {
         tresc.replace('\n', "\r\n")
@@ -589,14 +589,15 @@ fn zapisz_jak_hermes(plik: &Path, tresc: &str) -> Result<(), Blad> {
     przenosne::zapisz_atomowo(&cel, tresc.as_bytes(), None, 20)
 }
 
-struct ZamekPamieci {
+#[derive(Debug)]
+pub struct ZamekPamieci {
     #[cfg(unix)]
     _plik: fs::File,
     #[cfg(not(unix))]
     _blokada: przenosne::Blokada,
 }
 
-fn zamek_pamieci(plik: &Path, czekaj_s: f64, wymagaj: bool) -> Option<ZamekPamieci> {
+pub fn zamek_pamieci(plik: &Path, czekaj_s: f64, wymagaj: bool) -> Option<ZamekPamieci> {
     let lock = plik.with_file_name(format!(
         "{}.lock",
         plik.file_name().and_then(|n| n.to_str()).unwrap_or("")
@@ -667,12 +668,13 @@ fn zamek_pamieci(plik: &Path, czekaj_s: f64, wymagaj: bool) -> Option<ZamekPamie
     }
 }
 
-enum ZamekPliku {
+#[derive(Debug)]
+pub enum ZamekPliku {
     Wziety(Option<przenosne::Blokada>),
     Zajety,
 }
 
-fn zamek_pliku(p: &Path, czekaj_s: f64) -> Result<ZamekPliku, Blad> {
+pub fn zamek_pliku(p: &Path, czekaj_s: f64) -> Result<ZamekPliku, Blad> {
     if let Some(parent) = p.parent() {
         fs::create_dir_all(parent).map_err(|e| Blad::systemu(e, parent))?;
     }
@@ -692,7 +694,7 @@ fn zamek_pliku(p: &Path, czekaj_s: f64) -> Result<ZamekPliku, Blad> {
     }
 }
 
-fn odchudz_pamiec(profil: &Path, cel: &str, w_skarbcu: &[String]) -> (Vec<String>, Option<Map<String, Value>>, bool) {
+pub fn odchudz_pamiec(profil: &Path, cel: &str, w_skarbcu: &[String]) -> (Vec<String>, Option<Map<String, Value>>, bool) {
     let limity = match limity_z_configu(profil) {
         Some(l) => l,
         None => return (Vec::new(), None, false),
