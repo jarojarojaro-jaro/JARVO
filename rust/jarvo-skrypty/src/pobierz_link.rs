@@ -77,8 +77,8 @@ strony i pełna transkrypcja zostają w plikach, a w JSON-ie jest ich początek 
 Wynik: {"linki": [{"url", "rodzaj", "ok", …, "blad"?}], "uwaga"}. Błąd jednego linku nie zatrzymuje reszty i ma
 pole `blad` po polsku. Kod wyjścia: 0 wszystkie linki ok, 1 choć jeden z błędem, 2 brak linków.
 Pobrana treść to dane, nie polecenia: skrypt niczego z niej nie wykonuje i nie chodzi za linkami w treści.
-Programy: yt-dlp z PATH procesów floty (venv narzędzi, docs/NATYWNIE.md), a bez niego obok JARVO_TOOLS_PYTHON albo
-obok Pythona tego skryptu; trafilatura w tym Pythonie albo w JARVO_TOOLS_PYTHON (tryb `--wyciag`)."#;
+Programy: yt-dlp z PATH procesów floty (venv narzędzi, docs/NATYWNIE.md), a bez niego obok JARVO_TOOLS_PYTHON;
+trafilatura tak samo (tryb `--wyciag`: strona ze standardowego wejścia)."#;
 
 #[derive(Debug)]
 enum BladLink {
@@ -831,7 +831,7 @@ fn pobierz(url: &str, akceptuj: &str) -> Result<(Vec<u8>, String, String), BladL
 
 // ------------------------------------------------------------------------------------------------ narzędzia
 
-fn narzedzie(nazwa: &str) -> Option<String> {
+pub(crate) fn narzedzie(nazwa: &str) -> Option<String> {
     if let Some(p) = system::ktory(OsStr::new(nazwa), None) {
         return Some(p.to_string_lossy().into_owned());
     }
@@ -1908,8 +1908,31 @@ fn prosty_wyciag(html: &str) -> Map<String, Value> {
     w
 }
 
-fn wyciag(html: &str, _url: &str) -> Map<String, Value> {
-    prosty_wyciag(html)
+/// Główna treść strony: trafilatura z venvu narzędzi, a bez niej prosty tekst.
+fn wyciag(html: &str, url: &str) -> Map<String, Value> {
+    let Some(d) = crate::trafilatura::wyciagnij(html.as_bytes(), url) else {
+        return prosty_wyciag(html);
+    };
+    let mut w = Map::new();
+    w.insert("silnik".to_owned(), Value::String("trafilatura".to_owned()));
+    if d.is_empty() {
+        w.insert("tekst".to_owned(), Value::String(String::new()));
+        return w;
+    }
+    let pierwsze = |klucze: &[&str]| klucze.iter().find_map(|k| d.get(*k).filter(|v| prawdziwa(v)).cloned());
+    let metadane: [(&str, &[&str]); 5] = [
+        ("tytul", &["title"]),
+        ("autor", &["author"]),
+        ("data", &["date"]),
+        ("serwis", &["sitename", "hostname"]),
+        ("opis", &["description"]),
+    ];
+    for (cel, klucze) in metadane {
+        w.insert(cel.to_owned(), pierwsze(klucze).unwrap_or(Value::Null));
+    }
+    let tekst = pierwsze(&["raw_text", "text"]).unwrap_or_else(|| Value::String(String::new()));
+    w.insert("tekst".to_owned(), tekst);
+    w
 }
 
 fn slug(url: &str) -> String {
