@@ -24,12 +24,11 @@ use jarvo_rdzen::zmiany_hosta::casefold;
 
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::pamiec::hub_frontmatter;
-use jarvo_skarbiec::skarbiec::{
-    Blokada, LINK_RE, Skarbiec, bez_ogonkow, czytaj_tekst_zastepczo, dzis, nazwa_pliku, podziel, sklej,
-    zawiera_sekret,
-};
 pub use jarvo_skarbiec::skarbiec::{
     BEZ_KLUCZY, MAX_PYTAN_KLUCZY, MAX_SLOW_KLUCZY, MAX_ZNAKOW_PYTANIA, MAX_ZNAKOW_SLOWA, PLIK_KLUCZY, TYPY,
+};
+use jarvo_skarbiec::skarbiec::{
+    Blokada, LINK_RE, Skarbiec, bez_ogonkow, czytaj_tekst_zastepczo, dzis, nazwa_pliku, podziel, sklej, zawiera_sekret,
 };
 
 pub const KLUCZE_TRESC: usize = 1800;
@@ -51,12 +50,10 @@ static UCHYLENIE_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?i
 static CEL_UCHYLENIA_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r#"(\d{4}-\d{2}-\d{2})[^„"]{0,40}[„"]([^”"]{6,})[”"]"#).ok());
 static ZAPIS_ORZECZENIA_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"; zapis=(\d+)\)$").ok());
-static POWTORZENIA_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]*\(×(\d+)\)$").ok());
+static POWTORZENIA_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]*\(×(\d+)\)$").ok());
 static JAK_START_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?im)^\W*jak poprawnie\W*?:\**[ \t]*").ok());
-static JAK_BLANK_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"(?s)\n[\s\x1c-\x1f]*\n").ok());
+static JAK_BLANK_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?s)\n[\s\x1c-\x1f]*\n").ok());
 static JAK_ETYKIETA_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?i)\n\W*(?:objaw|przyczyna)\W*?:").ok());
 static JAK_NAGLOWEK_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"\n#").ok());
@@ -475,21 +472,22 @@ pub fn nadrob_klucze(
                 let nadawca = nadawca.clone();
                 let indeks = &indeks;
                 let kolejka = &kolejka;
-                s.spawn(move || loop {
-                    let i = indeks.fetch_add(1, Ordering::Relaxed);
-                    if i >= kolejka.len() {
-                        break;
-                    }
-                    let wynik = jedna_notatka(sk, model, system, &kolejka[i]);
-                    if nadawca.send((i, wynik)).is_err() {
-                        break;
+                s.spawn(move || {
+                    loop {
+                        let i = indeks.fetch_add(1, Ordering::Relaxed);
+                        if i >= kolejka.len() {
+                            break;
+                        }
+                        let wynik = jedna_notatka(sk, model, system, &kolejka[i]);
+                        if nadawca.send((i, wynik)).is_err() {
+                            break;
+                        }
                     }
                 });
             }
             drop(nadawca);
         });
-        let mut zebrane: Vec<Option<Result<Map<String, Value>, String>>> =
-            (0..kolejka.len()).map(|_| None).collect();
+        let mut zebrane: Vec<Option<Result<Map<String, Value>, String>>> = (0..kolejka.len()).map(|_| None).collect();
         for (i, wynik) in odbiorca {
             if let Some(slot) = zebrane.get_mut(i) {
                 *slot = Some(wynik);
@@ -605,11 +603,7 @@ fn sprawdz_argumenty(args: &Value, wymagane: &[&str]) -> Result<(), Blad> {
             ),
         ));
     };
-    let brak: Vec<&str> = wymagane
-        .iter()
-        .copied()
-        .filter(|k| !mapa.contains_key(*k))
-        .collect();
+    let brak: Vec<&str> = wymagane.iter().copied().filter(|k| !mapa.contains_key(*k)).collect();
     if brak.is_empty() {
         return Ok(());
     }
@@ -700,10 +694,7 @@ pub fn wzorzec_sygnatury(s: &str) -> Option<Regex> {
     let znaki: Vec<char> = s.chars().collect();
     if znaki.len() > 2 && znaki.first() == Some(&'/') && znaki.last() == Some(&'/') {
         let wnetrze: String = znaki[1..znaki.len() - 1].iter().collect();
-        return RegexBuilder::new(&wnetrze)
-            .case_insensitive(true)
-            .build()
-            .ok();
+        return RegexBuilder::new(&wnetrze).case_insensitive(true).build().ok();
     }
     let norm = norm_komunikatu(s);
     if norm.is_empty() {
@@ -771,11 +762,7 @@ pub fn slug_ascii(tytul: &str, n: usize) -> String {
     let s = s.trim_matches('-');
     let s: String = s.chars().take(n).collect();
     let s = s.trim_end_matches('-');
-    if s.is_empty() {
-        "szkic".to_owned()
-    } else {
-        s.to_owned()
-    }
+    if s.is_empty() { "szkic".to_owned() } else { s.to_owned() }
 }
 
 fn sha1_hex(dane: &[u8]) -> String {
@@ -791,15 +778,10 @@ fn sha1_hex(dane: &[u8]) -> String {
         wiadomosc.push(0);
     }
     wiadomosc.extend_from_slice(&bit_len.to_be_bytes());
-    for chunk in wiadomosc.chunks_exact(64) {
+    for chunk in wiadomosc.as_chunks::<64>().0 {
         let mut w = [0u32; 80];
         for i in 0..16 {
-            w[i] = u32::from_be_bytes([
-                chunk[i * 4],
-                chunk[i * 4 + 1],
-                chunk[i * 4 + 2],
-                chunk[i * 4 + 3],
-            ]);
+            w[i] = u32::from_be_bytes([chunk[i * 4], chunk[i * 4 + 1], chunk[i * 4 + 2], chunk[i * 4 + 3]]);
         }
         for i in 16..80 {
             w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
@@ -871,17 +853,11 @@ pub fn zapisz_szkic(sk: &Skarbiec, args: &Value) -> Result<String, Blad> {
     }
     let tytul = wymagany_tekst(args, "tytul")?;
     if strip_pythona(&tytul).is_empty() {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            "szkic musi mieć tytuł i treść",
-        ));
+        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "szkic musi mieć tytuł i treść"));
     }
     let tresc = wymagany_tekst(args, "tresc")?;
     if strip_pythona(&tresc).is_empty() {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            "szkic musi mieć tytuł i treść",
-        ));
+        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "szkic musi mieć tytuł i treść"));
     }
     let zrodlo = wymagany_tekst(args, "zrodlo")?;
     if strip_pythona(&zrodlo).is_empty() {
@@ -894,11 +870,11 @@ pub fn zapisz_szkic(sk: &Skarbiec, args: &Value) -> Result<String, Blad> {
     let skad = tekst_argumentu(args, "skad");
     let marka = tekst_argumentu(args, "marka");
     let tagi = argument(args, "tagi")
-        .filter(|v| prawdziwa(*v))
+        .filter(|v| prawdziwa(v))
         .cloned()
         .unwrap_or(Value::Array(Vec::new()));
     let linki = argument(args, "linki")
-        .filter(|v| prawdziwa(*v))
+        .filter(|v| prawdziwa(v))
         .cloned()
         .unwrap_or(Value::Array(Vec::new()));
     let lista_syg = lista_wartosci_pythona(argument(args, "sygnatury_bledu"))?;
@@ -951,15 +927,9 @@ pub fn zapisz_szkic(sk: &Skarbiec, args: &Value) -> Result<String, Blad> {
     let mut fm = Map::new();
     fm.insert("szkic".to_owned(), Value::Bool(true));
     fm.insert("typ".to_owned(), Value::String(typ));
-    fm.insert(
-        "tytul".to_owned(),
-        Value::String(strip_pythona(&tytul).to_owned()),
-    );
+    fm.insert("tytul".to_owned(), Value::String(strip_pythona(&tytul).to_owned()));
     fm.insert("agent".to_owned(), Value::String(agent));
-    fm.insert(
-        "zrodlo".to_owned(),
-        Value::String(strip_pythona(&zrodlo).to_owned()),
-    );
+    fm.insert("zrodlo".to_owned(), Value::String(strip_pythona(&zrodlo).to_owned()));
     fm.insert("utworzono".to_owned(), Value::String(dzis()));
     fm.insert("skad".to_owned(), Value::String(skad));
     fm.insert("tagi".to_owned(), tagi);
@@ -1049,10 +1019,7 @@ fn uchylone_pozycje(linie: &[String]) -> BTreeMap<usize, Vec<usize>> {
         let tresc = m.get(2).map_or("", |g| g.as_str()).to_owned();
         rozbite.push((data, tresc, czas, plik));
     }
-    let rdzenie: Vec<String> = rozbite
-        .iter()
-        .map(|(_, t, _, _)| rdzen_uchylenia(t))
-        .collect();
+    let rdzenie: Vec<String> = rozbite.iter().map(|(_, t, _, _)| rdzen_uchylenia(t)).collect();
     for i in 0..rozbite.len() {
         let (data, tresc, czas, plik) = &rozbite[i];
         if !uchyl_re.is_match(tresc) {
@@ -1071,9 +1038,7 @@ fn uchylone_pozycje(linie: &[String]) -> BTreeMap<usize, Vec<usize>> {
                 if d.as_str() != data_celu || j == i || cele.contains(&j) {
                     continue;
                 }
-                if d.as_str() == data.as_str()
-                    && (if plik == zrodlo { j > i } else { *kiedy > *czas })
-                {
+                if d.as_str() == data.as_str() && (if plik == zrodlo { j > i } else { *kiedy > *czas }) {
                     continue;
                 }
                 if rdzenie[j].contains(r.as_str()) {
@@ -1344,16 +1309,15 @@ pub fn meta_agentow(stan: &Path) -> Result<Map<String, Value>, Blad> {
 /// `adresat_orzeczenia(sk, kogo)` z `wiedza.py`.
 pub fn adresat_orzeczenia(sk: &Skarbiec, kogo: &str) -> Result<(String, String), Blad> {
     let kogo = strip_pythona(kogo).to_lowercase();
-    if kogo.starts_with("marki/") {
-        let reszta = &kogo[6..];
+    if let Some(reszta) = kogo.strip_prefix("marki/") {
         let rel = format!("orzeczenia/marki/{}", nazwa_pliku(reszta).replace(' ', "-"));
         return Ok((rel, reszta.to_owned()));
     }
     let meta = meta_agentow(&sk.stan)?;
-    let mut wpis: Option<&Value> = meta.get(kogo.as_str()).filter(|v| prawdziwa(*v));
+    let mut wpis: Option<&Value> = meta.get(kogo.as_str()).filter(|v| prawdziwa(v));
     if wpis.is_none() {
         wpis = meta.values().find(|m| {
-            let m: &Value = *m;
+            let m: &Value = m;
             let skrot = wartosc_prawdziwa_tekst(pole_meta(m, "short")).to_lowercase();
             let orz = wartosc_prawdziwa_tekst(pole_meta(m, "orzeczenia"));
             let nazwa = orz.rsplit_once('/').map_or(orz.as_str(), |(_, b)| b);
@@ -1361,7 +1325,7 @@ pub fn adresat_orzeczenia(sk: &Skarbiec, kogo: &str) -> Result<(String, String),
         });
     }
     if let Some(w) = wpis
-        && let Some(orz) = pole_meta(w, "orzeczenia").filter(|v| prawdziwa(*v))
+        && let Some(orz) = pole_meta(w, "orzeczenia").filter(|v| prawdziwa(v))
     {
         let rel = tekst_pythona(orz);
         let skrot = wartosc_prawdziwa_tekst(pole_meta(w, "short"));
@@ -1421,9 +1385,7 @@ fn zamek_pliku(p: &Path, czekaj_s: f64) -> Result<Option<ZamekPliku>, Blad> {
     loop {
         match zamek.zajmij(&mut || Ok::<(), io::Error>(())) {
             Ok(b) => {
-                return Ok(Some(ZamekPliku {
-                    _blokada: Some(b),
-                }));
+                return Ok(Some(ZamekPliku { _blokada: Some(b) }));
             }
             Err(e) if przenosne::zajety(&e) => {
                 if Instant::now() >= koniec {
@@ -1526,12 +1488,7 @@ fn zwieksz_liczbe(cyfry: &str) -> String {
 }
 
 /// `dodaj_orzeczenie_raz(sk, kogo, tresc, zrodlo)` z `wiedza.py`.
-pub fn dodaj_orzeczenie_raz(
-    sk: &Skarbiec,
-    kogo: &str,
-    tresc: &str,
-    zrodlo: &str,
-) -> Result<(String, i64), Blad> {
+pub fn dodaj_orzeczenie_raz(sk: &Skarbiec, kogo: &str, tresc: &str, zrodlo: &str) -> Result<(String, i64), Blad> {
     let klucz = rdzen_orzeczenia(&scal_biale_pythona(tresc));
     let (rel, etykieta) = adresat_orzeczenia(sk, kogo)?;
     let zamkowy = sk.stan.join(ZAMEK_ORZECZEN);

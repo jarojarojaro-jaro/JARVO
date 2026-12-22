@@ -81,28 +81,22 @@ const STALY_BLOK_PROMPTU: &str = concat!(
     "- Nigdy nie zapisuję sekretów, haseł ani loginów."
 );
 
-static ZRODLO_ORZECZENIA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"[\s\x1c-\x1f]*\(źródło: .*\)[\s\x1c-\x1f]*$").expect("wzór źródła orzeczenia")
-});
+static ZRODLO_ORZECZENIA_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]*\(źródło: .*\)[\s\x1c-\x1f]*$").expect("wzór źródła orzeczenia"));
 static EMAIL_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"`?[\p{L}\p{N}_.+-]+@[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+`?(?:[\s\x1c-\x1f]*\([^)]*\))?",
-    )
-    .expect("wzór adresu e-mail")
+    Regex::new(r"`?[\p{L}\p{N}_.+-]+@[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)+`?(?:[\s\x1c-\x1f]*\([^)]*\))?")
+        .expect("wzór adresu e-mail")
 });
-static SLOWO_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[\p{L}\p{N}_]+").expect("wzór słowa"));
+static SLOWO_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}_]+").expect("wzór słowa"));
 static SOUL_CRITICAL_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)<critical>.*?</critical>").expect("wzór bloku critical"));
 static POLE_WLASCICIELA_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^-[\s\x1c-\x1f]*(Imię / jak się zwracać|Czym się zajmuję|Firma / marki)[^:\n]*:[ \t]*(.*)$")
         .expect("wzór pól właściciela")
 });
-static IMIE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[^\p{L}\p{N}_ -]").expect("wzór znaków imienia"));
-static FORMULARZE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^## Dane do formularzy i kont[\s\x1c-\x1f]*$").expect("wzór sekcji formularzy")
-});
+static IMIE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\p{L}\p{N}_ -]").expect("wzór znaków imienia"));
+static FORMULARZE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^## Dane do formularzy i kont[\s\x1c-\x1f]*$").expect("wzór sekcji formularzy"));
 static KANBAN_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^[\s\x1c-\x1f]*work kanban task\b[\s\x1c-\x1f]*([^\s\x1c-\x1f]*)[\s\x1c-\x1f]*$")
         .expect("wzór polecenia kanbana")
@@ -115,16 +109,13 @@ static NOTATNIK_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?s)^## Job notepad \(persistent across runs\)\n.*?\n\n(?:- [^\n]*(?:\n|$))*[\s\x1c-\x1f]*")
         .expect("wzór notatnika harmonogramu")
 });
-static BLOK_DANYCH_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?s)^## [^\n]+\n[^\n]*\n\n```\n.*?\n```\n\n").expect("wzór bloku danych")
-});
+static BLOK_DANYCH_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)^## [^\n]+\n[^\n]*\n\n```\n.*?\n```\n\n").expect("wzór bloku danych"));
 static ARSENAL_SEKCJA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^## Zasoby[\s\x1c-\x1f]*\n").expect("wzór sekcji arsenału"));
-static ARSENAL_NAGLOWEK_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?m)^## ").expect("wzór nagłówka sekcji"));
-static ARSENAL_NAZWA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\*\*(.+?)\*\*[\s\x1c-\x1f]*(.*)$").expect("wzór wpisu arsenału")
-});
+static ARSENAL_NAGLOWEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^## ").expect("wzór nagłówka sekcji"));
+static ARSENAL_NAZWA_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\*\*(.+?)\*\*[\s\x1c-\x1f]*(.*)$").expect("wzór wpisu arsenału"));
 static NOTATKA_LINIA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^- `([^`]+)`").expect("wzór linii notatki w przypomnieniu"));
 
@@ -204,11 +195,7 @@ pub fn marka(meta: &Value, agent: &str) -> Result<String, Blad> {
 
 /// `_poza_zakresem`: komunikat odmowy dla ścieżki poza zakresem marki.
 pub fn poza_zakresem(rel: &str, marka: &str, zakres: &[String]) -> String {
-    let widzi = zakres
-        .iter()
-        .map(|z| format!("`{z}`"))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let widzi = zakres.iter().map(|z| format!("`{z}`")).collect::<Vec<_>>().join(", ");
     format!(
         "`{rel}` jest poza Twoim zakresem skarbca (agent marki `{marka}`). Widzisz tylko: {widzi}. Wiedzę bierz przez wiedza_szukaj i wiedza_czytaj w tym zakresie."
     )
@@ -285,7 +272,7 @@ pub fn przytnij(tekst: &str, limit: usize) -> String {
     } else {
         ciete.clear();
     }
-    if ciete.matches('`').count() % 2 != 0 {
+    if !ciete.matches('`').count().is_multiple_of(2) {
         let idx = ciete.rfind('`').unwrap_or(0);
         ciete.truncate(idx);
     }
@@ -303,9 +290,7 @@ fn podziel_arsenal_opis(s: &str) -> String {
         }
         if c == '.'
             && znaki.get(i + 1).is_some_and(|&n| py_isspace(n))
-            && znaki
-                .get(i + 2)
-                .is_some_and(|&n| "AĄĆĘŁŃÓŚŹŻ".contains(n))
+            && znaki.get(i + 2).is_some_and(|&n| "AĄĆĘŁŃÓŚŹŻ".contains(n))
         {
             koniec = i;
             break;
@@ -322,12 +307,9 @@ pub fn zasob_arsenalu(wpis: &str) -> (String, String) {
     let (nazwa, czesci) = if let Some(caps) = ARSENAL_NAZWA_RE.captures(&wpis) {
         let nazwa = py_strip(caps.get(1).map_or("", |m| m.as_str())).to_owned();
         let reszta = caps.get(2).map_or("", |m| m.as_str());
-        let reszta = reszta.trim_start_matches(|c| c == ' ' || c == '·');
+        let reszta = reszta.trim_start_matches([' ', '·']);
         let mut czesci: Vec<String> = reszta.split(" · ").map(|c| py_strip(c).to_owned()).collect();
-        if czesci
-            .first()
-            .is_some_and(|c| c.starts_with('(') && c.ends_with(')'))
-        {
+        if czesci.first().is_some_and(|c| c.starts_with('(') && c.ends_with(')')) {
             czesci.remove(0);
         }
         (nazwa, czesci)
@@ -364,14 +346,11 @@ pub fn zasob_arsenalu(wpis: &str) -> (String, String) {
     let kiedy = if !kiedy.is_empty() {
         kiedy
     } else {
-        opis.iter()
-            .find(|c| **c != co)
-            .copied()
-            .unwrap_or("")
+        opis.iter().find(|c| **c != co).copied().unwrap_or("")
     };
     let co = podziel_arsenal_opis(co);
-    let co = co.trim_end_matches(|c| c == ' ' || c == '.' || c == ';');
-    let kiedy = kiedy.trim_end_matches(|c| c == ' ' || c == '.');
+    let co = co.trim_end_matches([' ', '.', ';']);
+    let kiedy = kiedy.trim_end_matches([' ', '.']);
     let wynik = [co, kiedy]
         .into_iter()
         .filter(|c| !c.is_empty())
@@ -396,9 +375,7 @@ pub fn arsenal(sk: &Skarbiec) -> String {
     let sekcja = match ARSENAL_SEKCJA_RE.find(&tekst) {
         Some(m) => {
             let reszta = &tekst[m.end()..];
-            let koniec = ARSENAL_NAGLOWEK_RE
-                .find(reszta)
-                .map_or(reszta.len(), |x| x.start());
+            let koniec = ARSENAL_NAGLOWEK_RE.find(reszta).map_or(reszta.len(), |x| x.start());
             &reszta[..koniec]
         }
         None => "",
@@ -421,19 +398,10 @@ pub fn arsenal(sk: &Skarbiec) -> String {
             }
         })
         .collect();
-    let budzet = MAX_ARSENAL as i64
-        - NAGLOWEK_ARSENALU.chars().count() as i64
-        - (pelne.len() as i64 - 1);
-    let mut sufit = pelne
-        .iter()
-        .map(|l| l.chars().count() as i64)
-        .max()
-        .unwrap_or(0);
+    let budzet = MAX_ARSENAL as i64 - NAGLOWEK_ARSENALU.chars().count() as i64 - (pelne.len() as i64 - 1);
+    let mut sufit = pelne.iter().map(|l| l.chars().count() as i64).max().unwrap_or(0);
     while sufit > 8 {
-        let suma: i64 = pelne
-            .iter()
-            .map(|l| (l.chars().count() as i64).min(sufit))
-            .sum();
+        let suma: i64 = pelne.iter().map(|l| (l.chars().count() as i64).min(sufit)).sum();
         if suma <= budzet {
             break;
         }
@@ -492,25 +460,16 @@ pub fn pola_wlasciciela(skarbiec: Option<&Path>) -> Value {
         }
     };
     let imie_surowe = czysc("Imię / jak się zwracać");
-    let pierwsza = imie_surowe
-        .split(|c| c == '(' || c == ',')
-        .next()
-        .unwrap_or("");
+    let pierwsza = imie_surowe.split(['(', ',']).next().unwrap_or("");
     let imie_bez = IMIE_RE.replace_all(pierwsza, "");
     let mut imie: String = py_strip(imie_bez.as_ref()).chars().take(40).collect();
-    if imie.chars().count() > 1
-        && imie.chars().any(|c| c.is_uppercase())
-        && !imie.chars().any(|c| c.is_lowercase())
-    {
+    if imie.chars().count() > 1 && imie.chars().any(|c| c.is_uppercase()) && !imie.chars().any(|c| c.is_lowercase()) {
         imie = kapitalizuj(&imie);
     }
     let formularze = FORMULARZE_RE.is_match(&tekst);
     let mut wynik = Map::new();
     wynik.insert("imie".to_owned(), Value::String(imie));
-    wynik.insert(
-        "zajecie".to_owned(),
-        Value::String(czysc("Czym się zajmuję")),
-    );
+    wynik.insert("zajecie".to_owned(), Value::String(czysc("Czym się zajmuję")));
     wynik.insert("marki".to_owned(), Value::String(czysc("Firma / marki")));
     wynik.insert("formularze".to_owned(), Value::Bool(formularze));
     Value::Object(wynik)
@@ -537,27 +496,15 @@ pub fn wlasciciel_i_ja(skarbiec: Option<&Path>, nazwa: &str, marka: &str) -> Str
         "- Jarvo to osobisty agent AI właściciela, jego cyfrowa prawa ręka: flota agentów, która prowadzi za niego firmy i projekty.".to_owned(),
     ];
     if marka.is_empty() {
-        if let Some(zajecie) = pola
-            .get("zajecie")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        {
+        if let Some(zajecie) = pola.get("zajecie").and_then(Value::as_str).filter(|s| !s.is_empty()) {
             let zajecie = przytnij(zajecie, 240);
             linie.push(format!("- Czym zajmuje się właściciel: {zajecie}"));
         }
-        if let Some(marki) = pola
-            .get("marki")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        {
+        if let Some(marki) = pola.get("marki").and_then(Value::as_str).filter(|s| !s.is_empty()) {
             let marki = przytnij(marki, 300);
             linie.push(format!("- Jego firmy i marki: {marki}"));
         }
-        if pola
-            .get("formularze")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-        {
+        if pola.get("formularze").and_then(Value::as_bool).unwrap_or(false) {
             linie.push(format!(
                 "- Dane właściciela do formularzy i kont (imię i nazwisko, telefon, kraj, data urodzenia) czytam z sekcji „{SEKCJA_FORMULARZY}” w `user/USER`; pola, którego tam nie ma, nie wymyślam: pytam o nie raz i zapisuję odpowiedź przez wiedza_zapisz."
             ));
@@ -583,10 +530,7 @@ pub fn prompt_rutyny(tekst: &str) -> String {
         }
         prompt = krotszy;
     }
-    let przed = prompt
-        .split("\n\n## Run Context\n")
-        .next()
-        .unwrap_or(&prompt);
+    let przed = prompt.split("\n\n## Run Context\n").next().unwrap_or(&prompt);
     let wynik = py_strip(przed).to_owned();
     if wynik.is_empty() {
         py_strip(reszta).to_owned()
@@ -689,16 +633,13 @@ fn orzeczenia_z_wyniku(v: Value) -> Result<WynikOrzeczen, Blad> {
 }
 
 /// `orzeczenia_obowiazujace`: (linie do promptu, uchylenia) z plików `[(rel, limit), …]`.
-pub fn orzeczenia_obowiazujace(
-    sk: &Skarbiec,
-    pliki: &[(String, usize)],
-) -> Result<(Vec<String>, Uchylenia), Blad> {
+pub fn orzeczenia_obowiazujace(sk: &Skarbiec, pliki: &[(String, usize)]) -> Result<(Vec<String>, Uchylenia), Blad> {
     let wynik = crate::zapisy::orzeczenia_w_mocy(sk, pliki)?;
     let (w_mocy, uchylenia, pominiete) = orzeczenia_z_wyniku(wynik)?;
     for (rel, ile) in pominiete {
         let nowy = {
             let mut zgloszone = ZGLOSZONE_LIMITY.lock().unwrap_or_else(|e| e.into_inner());
-            let zbior = zgloszone.get_or_insert_with(|| HashSet::new());
+            let zbior = zgloszone.get_or_insert_with(HashSet::new);
             zbior.insert((rel.clone(), ile))
         };
         if nowy {
@@ -741,6 +682,8 @@ pub struct Profil {
     pub platforma: String,
     pub w_prompcie: Option<HashSet<String>>,
     pub cache: Option<(String, f64, String)>,
+    biezace: HashMap<String, String>,
+    ostatnia: String,
 }
 
 /// Wpis dziennika przypomnień (`zapisz_przypomnienie`).
@@ -757,12 +700,7 @@ pub struct WpisPrzypomnienia<'a> {
 
 impl Profil {
     /// `initialize` bez cyklu życia (pamięć, bufory, wątek ciszy robi inny moduł).
-    pub fn nowy(
-        home: &Path,
-        sid: &str,
-        kontekst: &str,
-        platforma: &str,
-    ) -> Result<Self, Blad> {
+    pub fn nowy(home: &Path, sid: &str, kontekst: &str, platforma: &str) -> Result<Self, Blad> {
         let home: PathBuf = if home.as_os_str().is_empty() {
             env_os("HERMES_HOME").map(PathBuf::from).unwrap_or_default()
         } else {
@@ -773,11 +711,7 @@ impl Profil {
         let meta = Value::Object(meta_agentow(&stan)?);
         let marka = marka(&meta, &agent)?;
         let sk = Skarbiec::nowy(&skarbiec, &stan)?;
-        let kontekst = if kontekst.is_empty() {
-            "primary"
-        } else {
-            kontekst
-        };
+        let kontekst = if kontekst.is_empty() { "primary" } else { kontekst };
         Ok(Self {
             home,
             agent,
@@ -789,16 +723,14 @@ impl Profil {
             platforma: platforma.to_owned(),
             w_prompcie: None,
             cache: None,
+            biezace: HashMap::new(),
+            ostatnia: String::new(),
         })
     }
 
     /// `_sk`: skarbiec, gdy katalog istnieje.
     pub fn skarbiec(&self) -> Option<&Skarbiec> {
-        if self.sk.root.is_dir() {
-            Some(&self.sk)
-        } else {
-            None
-        }
+        if self.sk.root.is_dir() { Some(&self.sk) } else { None }
     }
 
     fn wpis_meta(&self) -> Option<&Map<String, Value>> {
@@ -883,16 +815,24 @@ impl Profil {
         let Value::Array(lista) = m.get("odciski")? else {
             return None;
         };
-        Some(
-            lista
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect(),
-        )
+        Some(lista.iter().filter_map(Value::as_str).map(str::to_owned).collect())
     }
 
-    /// `on_session_switch`: po kompresji nowa sesja dostaje odciski orzeczeń z tego bloku.
+    pub fn on_turn_start(&mut self, tekst: &str) {
+        if !tekst.is_empty() {
+            self.ostatnia.clear();
+            self.ostatnia.push_str(tekst);
+            if !self.sid.is_empty() {
+                self.biezace.insert(self.sid.clone(), tekst.to_owned());
+            }
+        }
+    }
+
+    pub fn biezaca_wiadomosc(&self) -> &str {
+        self.biezace.get(&self.sid).unwrap_or(&self.ostatnia)
+    }
+
+    /// Po kompresji nowa sesja dostaje odciski orzeczeń z bloku poprzedniej.
     pub fn on_session_switch(&mut self, new_sid: &str) {
         let stara = std::mem::replace(&mut self.sid, new_sid.to_owned());
         let odciski = self.w_prompcie.clone();
@@ -907,21 +847,13 @@ impl Profil {
 
     /// `_zapisz_odciski`: zapis odcisków orzeczeń sesji w `state/` (błąd tylko w logu, jak w oryginale).
     pub fn zapisz_odciski(&self, sid: &str, odciski: &HashSet<String>, nadpisz: bool) {
-        if sid.is_empty()
-            || self.sk.stan.as_os_str().is_empty()
-            || self.kontekst != "primary"
-        {
+        if sid.is_empty() || self.sk.stan.as_os_str().is_empty() || self.kontekst != "primary" {
             return;
         }
         let _ = self.zapisz_odciski_wewnetrznie(sid, odciski, nadpisz);
     }
 
-    fn zapisz_odciski_wewnetrznie(
-        &self,
-        sid: &str,
-        odciski: &HashSet<String>,
-        nadpisz: bool,
-    ) -> Result<(), Blad> {
+    fn zapisz_odciski_wewnetrznie(&self, sid: &str, odciski: &HashSet<String>, nadpisz: bool) -> Result<(), Blad> {
         let stan = &self.sk.stan;
         fs::create_dir_all(stan).map_err(|e| Blad::systemu(e, stan))?;
         let _wewn = lock_profilu();
@@ -962,12 +894,8 @@ impl Profil {
             }
         }
         if swieze.len() > 1 {
-            let ma_liczbe = swieze
-                .iter()
-                .any(|(_, _, k)| matches!(k, KluczTs::Liczba(_)));
-            let ma_tekst = swieze
-                .iter()
-                .any(|(_, _, k)| matches!(k, KluczTs::Tekst(_)));
+            let ma_liczbe = swieze.iter().any(|(_, _, k)| matches!(k, KluczTs::Liczba(_)));
+            let ma_tekst = swieze.iter().any(|(_, _, k)| matches!(k, KluczTs::Tekst(_)));
             if ma_liczbe && ma_tekst {
                 return Err(Blad::komunikat(
                     Rodzaj::ZlyTyp,
@@ -975,9 +903,7 @@ impl Profil {
                 ));
             }
             swieze.sort_by(|a, b| match (&a.2, &b.2) {
-                (KluczTs::Liczba(x), KluczTs::Liczba(y)) => {
-                    x.partial_cmp(y).unwrap_or(Ordering::Equal)
-                }
+                (KluczTs::Liczba(x), KluczTs::Liczba(y)) => x.partial_cmp(y).unwrap_or(Ordering::Equal),
                 (KluczTs::Tekst(x), KluczTs::Tekst(y)) => x.cmp(y),
                 _ => Ordering::Equal,
             });
@@ -1054,11 +980,7 @@ impl Profil {
     }
 
     /// `_tekst_zapytania`: (tekst do wyszukania, skąd) dla karty kanbana, rutyny albo wiadomości.
-    pub fn tekst_zapytania(
-        &self,
-        query: &str,
-        hermes: &Hermes<'_>,
-    ) -> Result<(String, String), Blad> {
+    pub fn tekst_zapytania(&self, query: &str, hermes: &Hermes<'_>) -> Result<(String, String), Blad> {
         if let Some(caps) = KANBAN_RE.captures(query) {
             let z_grupy = caps.get(1).map_or("", |m| m.as_str());
             let task_id = if !z_grupy.is_empty() {
@@ -1094,10 +1016,7 @@ impl Profil {
                 _ => String::new(),
             };
             if !tekst.is_empty() {
-                return Ok((
-                    tekst.chars().take(MAX_ZNAKOW_KARTY).collect(),
-                    "kanban".to_owned(),
-                ));
+                return Ok((tekst.chars().take(MAX_ZNAKOW_KARTY).collect(), "kanban".to_owned()));
             }
             return Ok((String::new(), "kanban-brak".to_owned()));
         }
@@ -1115,10 +1034,7 @@ impl Profil {
         let _ = self.zapisz_przypomnienie_wewnetrznie(wpis);
     }
 
-    fn zapisz_przypomnienie_wewnetrznie(
-        &self,
-        wpis: &WpisPrzypomnienia<'_>,
-    ) -> Result<(), Blad> {
+    fn zapisz_przypomnienie_wewnetrznie(&self, wpis: &WpisPrzypomnienia<'_>) -> Result<(), Blad> {
         let notatki: Vec<Value> = NOTATKA_LINIA_RE
             .captures_iter(wpis.wynik)
             .filter_map(|c| c.get(1))
@@ -1136,49 +1052,24 @@ impl Profil {
         mapa.insert("ts".to_owned(), Value::from(zaokraglij(czas_epoch(), 1)));
         mapa.insert(
             "data".to_owned(),
-            Value::String(
-                chrono::Local::now()
-                    .format("%Y-%m-%d %H:%M:%S")
-                    .to_string(),
-            ),
+            Value::String(chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string()),
         );
         mapa.insert("agent".to_owned(), Value::String(self.agent.clone()));
-        mapa.insert(
-            "sesja".to_owned(),
-            Value::String(wpis.sid.chars().take(12).collect()),
-        );
-        mapa.insert(
-            "platforma".to_owned(),
-            Value::String(self.platforma.clone()),
-        );
+        mapa.insert("sesja".to_owned(), Value::String(wpis.sid.chars().take(12).collect()));
+        mapa.insert("platforma".to_owned(), Value::String(self.platforma.clone()));
         mapa.insert("zapytanie".to_owned(), Value::String(zapytanie));
-        mapa.insert(
-            "zrodlo_zapytania".to_owned(),
-            Value::String(wpis.zrodlo.to_owned()),
-        );
+        mapa.insert("zrodlo_zapytania".to_owned(), Value::String(wpis.zrodlo.to_owned()));
         mapa.insert("szukano".to_owned(), Value::String(szukano));
         mapa.insert("notatki".to_owned(), Value::Array(notatki));
         mapa.insert("orzeczen".to_owned(), Value::from(orzeczen));
-        mapa.insert(
-            "znakow".to_owned(),
-            Value::from(wpis.wynik.chars().count() as i64),
-        );
-        mapa.insert(
-            "silnik".to_owned(),
-            Value::String(wpis.silnik.to_owned()),
-        );
+        mapa.insert("znakow".to_owned(), Value::from(wpis.wynik.chars().count() as i64));
+        mapa.insert("silnik".to_owned(), Value::String(wpis.silnik.to_owned()));
         mapa.insert("ms".to_owned(), Value::from(wpis.ms));
         let stan = &self.sk.stan;
         let plik = stan.join(DZIENNIK_PRZYPOMNIEN);
         fs::create_dir_all(stan).map_err(|e| Blad::systemu(e, stan))?;
         let _wewn = lock_profilu();
-        if plik.exists()
-            && plik
-                .metadata()
-                .map_err(|e| Blad::systemu(e, &plik))?
-                .len()
-                > DZIENNIK_MAX_B
-        {
+        if plik.exists() && plik.metadata().map_err(|e| Blad::systemu(e, &plik))?.len() > DZIENNIK_MAX_B {
             let tekst = czytaj_tekst_zastepczo(&plik)?;
             let wszystkie = linie(&tekst);
             let start = wszystkie.len().saturating_sub(2000);
@@ -1193,28 +1084,19 @@ impl Profil {
             .map_err(|e| Blad::systemu(e, &plik))?;
         let tresc = dumps(&Value::Object(mapa), false, false, None);
         let linia = format!("{tresc}\n");
-        f.write_all(linia.as_bytes())
-            .map_err(|e| Blad::systemu(e, &plik))?;
+        f.write_all(linia.as_bytes()).map_err(|e| Blad::systemu(e, &plik))?;
         Ok(())
     }
 
     /// `_przypomnienie`: (blok przypomnienia, silnik szukania).
-    pub fn przypomnienie(
-        &self,
-        sk: &Skarbiec,
-        query: &str,
-        sid: &str,
-    ) -> Result<(String, String), Blad> {
+    pub fn przypomnienie(&self, sk: &Skarbiec, query: &str, sid: &str) -> Result<(String, String), Blad> {
         let mut ix = Indeks::nowy(sk.clone())?;
-        let wynik = (|| -> Result<(Vec<Value>, Map<String, Value>, String), Blad> {
+        type WynikPrzypomnienia = (Vec<Value>, Map<String, Value>, String);
+        let wynik = (|| -> Result<WynikPrzypomnienia, Blad> {
             szukanie::odswiez_przed_tura(&mut ix)?;
             let klient = KlientWektorow::nowy(&sk.stan, None);
             let zakres = self.zakres();
-            let wektory = if klient.dostepny() {
-                Some(&klient)
-            } else {
-                None
-            };
+            let wektory = if klient.dostepny() { Some(&klient) } else { None };
             let notatki = szukanie::notatki_przypomnienia(
                 &mut ix,
                 query,
@@ -1247,9 +1129,9 @@ impl Profil {
             let mut nowe: Vec<String> = Vec::new();
             for (u, cele) in &uchylenia {
                 if !w_prompcie.contains(&odcisk(u))
-                    && cele.iter().any(|c| {
-                        !aktywne.contains(c.as_str()) && w_prompcie.contains(&odcisk(c))
-                    })
+                    && cele
+                        .iter()
+                        .any(|c| !aktywne.contains(c.as_str()) && w_prompcie.contains(&odcisk(c)))
                 {
                     nowe.push(u.clone());
                 }
@@ -1290,9 +1172,7 @@ impl Profil {
                 && !termin.is_empty()
                 && termin < dzis.as_str()
             {
-                linia.push_str(&format!(
-                    " (po terminie ważności {termin}: sprawdź, zanim użyjesz)"
-                ));
+                linia.push_str(&format!(" (po terminie ważności {termin}: sprawdź, zanim użyjesz)"));
             }
             let dlugosc = notatki_linie.join("\n").chars().count() + 1 + linia.chars().count();
             if dlugosc > MAX_PRZYPOMNIENIA {
@@ -1308,12 +1188,7 @@ impl Profil {
     }
 
     /// `prefetch`: notatki i orzeczenia przed turą (Hermes woła po `is_trivial_prompt` cienkiej wtyczki).
-    pub fn prefetch(
-        &mut self,
-        q: &str,
-        sid: &str,
-        hermes: &Hermes<'_>,
-    ) -> Result<String, Blad> {
+    pub fn prefetch(&mut self, q: &str, sid: &str, hermes: &Hermes<'_>) -> Result<String, Blad> {
         if q.is_empty() || self.skarbiec().is_none() {
             return Ok(String::new());
         }
@@ -1376,11 +1251,7 @@ fn str_or_empty(v: Option<&Value>) -> String {
 }
 
 /// `_czat_sesji`: (sesja z wątku zwykłej rozmowy, jej ostatnia tura jest zwykła) przez styk Hermesa.
-pub fn czat_sesji(
-    sid: &str,
-    stan: &Path,
-    hermes: &Hermes<'_>,
-) -> Result<(bool, bool), Blad> {
+pub fn czat_sesji(sid: &str, stan: &Path, hermes: &Hermes<'_>) -> Result<(bool, bool), Blad> {
     if sid.is_empty() {
         return Ok((false, false));
     }

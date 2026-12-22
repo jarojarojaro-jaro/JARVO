@@ -577,10 +577,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "jarvo-build"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "flate2",
+ "jarvo-rdzen",
+ "regex",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
 name = "jarvo-py"
 version = "0.1.0"
 dependencies = [
  "jarvo-rdzen",
+ "jarvo-wiedza",
  "jarvo-zgody",
  "pyo3",
  "pyo3-build-config",
@@ -612,6 +625,37 @@ dependencies = [
  "webpki-roots 0.26.11",
  "windows-sys 0.101.0",
  "zip",
+]
+
+[[package]]
+name = "jarvo-skarbiec"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "jarvo-rdzen",
+ "libc",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "unicode-normalization",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "jarvo-wiedza"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "fancy-regex",
+ "jarvo-build",
+ "jarvo-rdzen",
+ "jarvo-skarbiec",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "unicode-normalization",
 ]
 
 [[package]]

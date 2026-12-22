@@ -86,6 +86,16 @@ pub fn wywolaj(nazwa: &str, argumenty: Value) -> Value {
     }
 }
 
+/// Pythonowy `surrogatepass` dla niepełnych znaków. Zwykłe napisy nie
+/// wymagają wywołania zwrotnego ani alokacji, nawet dla znaków spoza BMP.
+fn surogaty(tekst: &str) -> Option<Vec<u8>> {
+    if !tekst.as_bytes().contains(&0xf3) || !tekst.chars().any(|c| ('\u{f0000}'..='\u{ffffd}').contains(&c)) {
+        return None;
+    }
+    let odpowiedz = wywolaj("surogaty", serde_json::json!([tekst]));
+    serde_json::from_value(odpowiedz).unwrap_or_else(|_| std::panic::resume_unwind(Box::new(())))
+}
+
 /// Odpowiedź blokująca `_blok` z Pythona.
 pub fn blok(tresc: &str) -> Value {
     let mut mapa = Map::new();

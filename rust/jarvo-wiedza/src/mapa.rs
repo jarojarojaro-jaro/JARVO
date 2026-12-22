@@ -15,7 +15,10 @@ use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
 
 fn obiekt(args: &Value) -> Result<&Map<String, Value>, Blad> {
     args.as_object().ok_or_else(|| {
-        Blad::komunikat(Rodzaj::ZlyTyp, format!("argumenty muszą być obiektem, jest {}", typ_pythona(args)))
+        Blad::komunikat(
+            Rodzaj::ZlyTyp,
+            format!("argumenty muszą być obiektem, jest {}", typ_pythona(args)),
+        )
     })
 }
 
@@ -24,7 +27,10 @@ fn brak_argumentu(klucz: &str) -> Blad {
 }
 
 fn zly_typ(klucz: &str, oczekiwany: &str, v: &Value) -> Blad {
-    Blad::komunikat(Rodzaj::ZlyTyp, format!("argument {klucz} musi być {oczekiwany}, jest {}", typ_pythona(v)))
+    Blad::komunikat(
+        Rodzaj::ZlyTyp,
+        format!("argument {klucz} musi być {oczekiwany}, jest {}", typ_pythona(v)),
+    )
 }
 
 fn tekst_wymagany<'a>(obj: &'a Map<String, Value>, klucz: &str) -> Result<&'a str, Blad> {
@@ -71,7 +77,10 @@ fn lista_obiektow_wymagana(obj: &Map<String, Value>, klucz: &str) -> Result<Vec<
         Value::String(s) if s.is_empty() => return Ok(Vec::new()),
         Value::Object(m) if m.is_empty() => return Ok(Vec::new()),
         Value::String(_) | Value::Object(_) => {
-            return Err(Blad::komunikat(Rodzaj::BrakAtrybutu, "'str' object has no attribute 'get'"));
+            return Err(Blad::komunikat(
+                Rodzaj::BrakAtrybutu,
+                "'str' object has no attribute 'get'",
+            ));
         }
         v => return Err(zly_typ(klucz, "listą obiektów", v)),
     };
@@ -209,7 +218,11 @@ pub fn wywolaj(nazwa: &str, args: &Value) -> Result<Value, Blad> {
             } else {
                 lista_obiektow_opcjonalna(obj, "timery")?
             };
-            Ok(Value::String(mapa::render_harmonogram(&cron, timery.as_deref(), zwarty)))
+            Ok(Value::String(mapa::render_harmonogram(
+                &cron,
+                timery.as_deref(),
+                zwarty,
+            )))
         }
         "render_sciezki" => {
             let zwarty = obj.get("zwarty").is_some_and(prawdziwa);
@@ -231,13 +244,19 @@ pub fn wywolaj(nazwa: &str, args: &Value) -> Result<Value, Blad> {
         "notatka" => {
             let mapa_repo = tekst_lub_pusty(obj, "mapa_repo")?;
             let mapa_nakladka = tekst_do_sekcji(obj, "mapa_nakladka")?;
-            let gen = mapa_tekstow_wymagana(obj, "gen")?;
+            let bloki = mapa_tekstow_wymagana(obj, "gen")?;
             let zrodla = mapa_tekstow_opcjonalna(obj, "zrodla")?;
             let tytul = match obj.get("tytul") {
                 None => mapa::TYTUL.to_owned(),
                 Some(v) => tekst_pythona(v),
             };
-            Ok(Value::String(mapa::notatka(&mapa_repo, mapa_nakladka.as_deref(), &gen, zrodla.as_ref(), &tytul)))
+            Ok(Value::String(mapa::notatka(
+                &mapa_repo,
+                mapa_nakladka.as_deref(),
+                &bloki,
+                zrodla.as_ref(),
+                &tytul,
+            )))
         }
         "rdzen" => {
             let mapa_repo = tekst_lub_pusty(obj, "mapa_repo")?;
@@ -250,7 +269,12 @@ pub fn wywolaj(nazwa: &str, args: &Value) -> Result<Value, Blad> {
                 Some(v) if !prawdziwa(v) => Vec::new(),
                 _ => pary_sciezek(obj, "sciezki", true)?,
             };
-            Ok(Value::String(mapa::rdzen(&mapa_repo, mapa_nakladka.as_deref(), &cron, &sciezki)))
+            Ok(Value::String(mapa::rdzen(
+                &mapa_repo,
+                mapa_nakladka.as_deref(),
+                &cron,
+                &sciezki,
+            )))
         }
         "zadania_cron_profili" => {
             let profile = tekst_wymagany(obj, "profile")?;
@@ -273,7 +297,9 @@ pub fn wywolaj(nazwa: &str, args: &Value) -> Result<Value, Blad> {
             let wynik = mapa::timery_systemd(katalog);
             Ok(Value::Array(wynik.into_iter().map(Value::Object).collect()))
         }
-        "SEKCJE" => Ok(Value::Array(mapa::SEKCJE.iter().map(|s| Value::String((*s).to_owned())).collect())),
+        "SEKCJE" => Ok(Value::Array(
+            mapa::SEKCJE.iter().map(|s| Value::String((*s).to_owned())).collect(),
+        )),
         "TYTUL" => Ok(Value::String(mapa::TYTUL.to_owned())),
         "ZNAKOW_NA_TOKEN" => Ok(Value::from(mapa::ZNAKOW_NA_TOKEN)),
         _ => Err(Blad::komunikat(

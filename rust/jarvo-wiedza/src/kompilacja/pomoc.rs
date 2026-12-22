@@ -49,14 +49,15 @@ pub(super) fn nazwa_wyjatku_modelu(e: &Blad) -> String {
 
 /// `except (OSError, ValueError)` dla `Skarbiec.wczytaj`.
 pub(super) fn czy_wczytaj_zlapany(e: &Blad) -> bool {
-    match e {
-        Blad::System { .. } | Blad::Utf8 { .. } => true,
-        Blad::Komunikat {
-            rodzaj: Rodzaj::ZlaWartosc | Rodzaj::BrakPliku,
-            ..
-        } => true,
-        _ => false,
-    }
+    matches!(
+        e,
+        Blad::System { .. }
+            | Blad::Utf8 { .. }
+            | Blad::Komunikat {
+                rodzaj: Rodzaj::ZlaWartosc | Rodzaj::BrakPliku,
+                ..
+            }
+    )
 }
 
 /// `except (ValueError, FileNotFoundError)` dla treści kandydata w prompcie.
@@ -74,9 +75,7 @@ pub(super) fn czy_wczytaj_zlapany_wasko(e: &Blad) -> bool {
 
 /// `folder in FOLDERY_NOTATEK` (foldery z `kompilator: true`).
 pub(super) fn folder_notatek(nazwa: &str) -> bool {
-    FOLDERY_SKARBCA
-        .iter()
-        .any(|f| f.kompilator && f.nazwa == nazwa)
+    FOLDERY_SKARBCA.iter().any(|f| f.kompilator && f.nazwa == nazwa)
 }
 
 /// `hub_marki(marka)` z `wiedza.py`.

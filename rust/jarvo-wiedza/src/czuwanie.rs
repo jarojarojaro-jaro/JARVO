@@ -83,8 +83,7 @@ const KATALOGI_POMIJANE: [&str; 5] = ["node_modules", ".git", "strony", ".expo",
 const MAKS_PLIKOW: usize = 400;
 const MAKS_BAJTOW: u64 = 2_000_000;
 
-static MARKA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A[a-z0-9][a-z0-9-]*\z").expect("MARKA_RE"));
+static MARKA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[a-z0-9][a-z0-9-]*\z").expect("MARKA_RE"));
 static LOGOWANIE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)\b(has[łl]o|password|passwd|pin)\b(?:\s+[^\s\d!@#$%^&*]{1,12}){0,3}?\s*(?:[:=]|to\b|jest\b)?\s*\S*[\d!@#$%^&*]\S*",
@@ -94,21 +93,17 @@ static LOGOWANIE_RE: LazyLock<Regex> = LazyLock::new(|| {
 static LOGIN_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(login|username|nazwa użytkownika)\b[^\n]{0,40}?\S+@\S+\.\w+").expect("LOGIN_RE")
 });
-static KARTA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(karta|karty|kartę|card|visa|mastercard)\b").expect("KARTA_RE")
-});
-static CYFRY_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
-    FancyRegex::new(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)").expect("CYFRY_RE")
-});
+static KARTA_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(karta|karty|kartę|card|visa|mastercard)\b").expect("KARTA_RE"));
+static CYFRY_RE: LazyLock<FancyRegex> =
+    LazyLock::new(|| FancyRegex::new(r"(?<!\d)(?:\d[ -]?){12,18}\d(?!\d)").expect("CYFRY_RE"));
 static DZIURA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\[\s*TU\s+(?:WPISZ|WSTAW|DODAJ|UZUPE[ŁL]NIJ)\b|\blorem ipsum\b|\bJARVO-TODO\b")
-        .expect("DZIURA_RE")
+    Regex::new(r"(?i)\[\s*TU\s+(?:WPISZ|WSTAW|DODAJ|UZUPE[ŁL]NIJ)\b|\blorem ipsum\b|\bJARVO-TODO\b").expect("DZIURA_RE")
 });
 static V4A_PLIK_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^\*\*\* (?:Update|Add|Delete) File: (.+)$").expect("V4A_PLIK_RE"));
 static BUDZENIE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\[kanban\] Task (\S+) (.+?)\.\nTitle: (.*)\nAssignee: @(\S+)\nBoard: (\S+)")
-        .expect("BUDZENIE_RE")
+    Regex::new(r"^\[kanban\] Task (\S+) (.+?)\.\nTitle: (.*)\nAssignee: @(\S+)\nBoard: (\S+)").expect("BUDZENIE_RE")
 });
 
 // ------------------------------------------------------------------------------------------------ pomocnicze
@@ -125,11 +120,7 @@ fn blok_komunikat(message: impl Into<String>) -> Value {
 }
 
 fn str_or_empty(v: &Value) -> String {
-    if prawdziwa(v) {
-        tekst_pythona(v)
-    } else {
-        String::new()
-    }
+    if prawdziwa(v) { tekst_pythona(v) } else { String::new() }
 }
 
 fn tekst_arg(args: &Value, klucz: &str, domyslny: &str) -> String {
@@ -171,10 +162,7 @@ pub fn korzen(home: &Path) -> PathBuf {
     let h = system::pathlib(home.as_os_str());
     let rodzic = h.parent();
     if rodzic.and_then(Path::file_name).and_then(|n| n.to_str()) == Some("profiles") {
-        rodzic
-            .and_then(Path::parent)
-            .map(Path::to_path_buf)
-            .unwrap_or(h)
+        rodzic.and_then(Path::parent).map(Path::to_path_buf).unwrap_or(h)
     } else {
         h
     }
@@ -194,11 +182,10 @@ pub fn profil(home: &Path) -> String {
 
 pub fn sciezki(home: &Path) -> (PathBuf, PathBuf) {
     let root = korzen(home);
-    let skarbiec = env_sciezka("JARVO_KNOWLEDGE_DIR").unwrap_or_else(|| {
-        system::pathlib(root.join("jarvo").join("knowledge").as_os_str())
-    });
-    let stan = env_sciezka("JARVO_STATE_DIR")
-        .unwrap_or_else(|| system::pathlib(root.join("jarvo").join("state").as_os_str()));
+    let skarbiec = env_sciezka("JARVO_KNOWLEDGE_DIR")
+        .unwrap_or_else(|| system::pathlib(root.join("jarvo").join("knowledge").as_os_str()));
+    let stan =
+        env_sciezka("JARVO_STATE_DIR").unwrap_or_else(|| system::pathlib(root.join("jarvo").join("state").as_os_str()));
     (skarbiec, stan)
 }
 
@@ -554,9 +541,7 @@ struct CzuwanieRdzen {
 
 impl fmt::Debug for CzuwanieRdzen {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("CzuwanieRdzen")
-            .field("system", &self.system)
-            .finish()
+        f.debug_struct("CzuwanieRdzen").field("system", &self.system).finish()
     }
 }
 
@@ -577,10 +562,7 @@ impl fmt::Debug for Czuwanie {
 impl Czuwanie {
     pub fn nowy(system: &str) -> Self {
         let start = Instant::now();
-        Self::z_zegarem(
-            system,
-            Box::new(move || start.elapsed().as_secs_f64()),
-        )
+        Self::z_zegarem(system, Box::new(move || start.elapsed().as_secs_f64()))
     }
 
     pub fn z_zegarem(system: &str, zegar: Box<dyn Fn() -> f64 + Send + Sync>) -> Self {
@@ -797,14 +779,13 @@ fn mac(stan: &mut StanCzuwania) -> io::Result<()> {
                 .spawn()?;
             stan.proc = Some(dziecko);
         }
-    } else if let Some(mut proc) = stan.proc.take() {
-        if matches!(proc.try_wait(), Ok(None))
-            && wyslij_sygterm(&proc).is_ok()
-            && !czekaj_na_proces(&mut proc, Duration::from_secs(2))
-        {
-            let _ = proc.kill();
-            let _ = czekaj_na_proces(&mut proc, Duration::from_secs(1));
-        }
+    } else if let Some(mut proc) = stan.proc.take()
+        && matches!(proc.try_wait(), Ok(None))
+        && wyslij_sygterm(&proc).is_ok()
+        && !czekaj_na_proces(&mut proc, Duration::from_secs(2))
+    {
+        let _ = proc.kill();
+        let _ = czekaj_na_proces(&mut proc, Duration::from_secs(1));
     }
     Ok(())
 }
@@ -911,9 +892,7 @@ struct StanSnuRdzen {
 
 impl fmt::Debug for StanSnuRdzen {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("StanSnuRdzen")
-            .field("system", &self.system)
-            .finish()
+        f.debug_struct("StanSnuRdzen").field("system", &self.system).finish()
     }
 }
 
@@ -924,9 +903,7 @@ pub struct StanSnu {
 
 impl fmt::Debug for StanSnu {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("StanSnu")
-            .field("system", &self.rdzen.system)
-            .finish()
+        f.debug_struct("StanSnu").field("system", &self.rdzen.system).finish()
     }
 }
 
@@ -982,10 +959,7 @@ impl StanSnu {
             return stan.ciemne;
         }
         stan.t = teraz;
-        let wyjscie = match catch_unwind(AssertUnwindSafe(|| (self.rdzen.wykonaj)())) {
-            Ok(w) => w,
-            Err(_) => String::new(),
-        };
+        let wyjscie = catch_unwind(AssertUnwindSafe(|| (self.rdzen.wykonaj)())).unwrap_or_default();
         let linia = linie(&wyjscie)
             .into_iter()
             .find(|x| x.contains("Capabilities"))
@@ -1048,11 +1022,12 @@ pub fn powod_needs_input(
     tablica: &str,
     task_id: &str,
 ) -> Result<Option<String>, Blad> {
-    match hermes("powod_needs_input", json!([tablica, task_id]))? {
-        Value::Null => Ok(None),
-        Value::String(s) => Ok(Some(system::py_strip(&s).to_owned())),
-        inne => Ok(Some(system::py_strip(&tekst_pythona(&inne)).to_owned())),
-    }
+    let zdarzenie = hermes("zdarzenie_blokady", json!([tablica, task_id]))?;
+    let Some(dane) = zdarzenie.as_str().and_then(parsuj::<Value>) else {
+        return Ok(None);
+    };
+    Ok((dane.get("kind").and_then(Value::as_str) == Some("needs_input"))
+        .then(|| system::py_strip(&str_or_empty(&dane["reason"])).to_owned()))
 }
 
 pub fn przed_tura(
@@ -1083,11 +1058,7 @@ pub fn przed_tura(
             ));
         }
     }
-    let powod_tekst = if powod.is_empty() {
-        "bez powodu"
-    } else {
-        powod.as_str()
-    };
+    let powod_tekst = if powod.is_empty() { "bez powodu" } else { powod.as_str() };
     let context = format!(
         "Zadanie „{tytul}” czeka na decyzję właściciela (needs_input): {powod_tekst}. Ta blokada nigdy nie kończy się [SILENT]: napisz właścicielowi jednym zdaniem, czego potrzebujesz i gdzie to zrobić (skill decision-queue)."
     );
@@ -1113,8 +1084,7 @@ pub fn cisza(tekst: &str, hermes: &dyn Fn(&str, Value) -> Result<Value, Blad>) -
     if linie_tekstu.is_empty() {
         return false;
     }
-    linie_tekstu[0].starts_with("[SILENT]")
-        || linie_tekstu.last().is_some_and(|x| x.as_str() == "[SILENT]")
+    linie_tekstu[0].starts_with("[SILENT]") || linie_tekstu.last().is_some_and(|x| x.as_str() == "[SILENT]")
 }
 
 pub fn po_odpowiedzi(
@@ -1226,12 +1196,7 @@ pub fn dziury_w_wyniku(out: &Path) -> Vec<String> {
     znalezione
 }
 
-fn chodz_wynik(
-    out: &Path,
-    katalog: &Path,
-    przejrzane: &mut usize,
-    znalezione: &mut Vec<String>,
-) -> bool {
+fn chodz_wynik(out: &Path, katalog: &Path, przejrzane: &mut usize, znalezione: &mut Vec<String>) -> bool {
     let Ok(odczyt) = fs::read_dir(katalog) else {
         return false;
     };
@@ -1260,10 +1225,8 @@ fn chodz_wynik(
             .extension()
             .and_then(|e| e.to_str())
             .map(|e| format!(".{}", e.to_lowercase()));
-        let jest_tekstowy = rozszerzenie
-            .as_deref()
-            .is_some_and(|e| TEKSTOWE.iter().any(|x| *x == e));
-        if !jest_tekstowy || POMIJANE.iter().any(|x| *x == nazwa_lower.as_str()) {
+        let jest_tekstowy = rozszerzenie.as_deref().is_some_and(|e| TEKSTOWE.contains(&e));
+        if !jest_tekstowy || POMIJANE.contains(&nazwa_lower.as_str()) {
             continue;
         }
         *przejrzane += 1;
@@ -1284,10 +1247,7 @@ fn chodz_wynik(
     }
     for (nazwa, katalog_pod) in katalogi {
         let nazwa_lower = nazwa.to_lowercase();
-        if KATALOGI_POMIJANE
-            .iter()
-            .any(|x| *x == nazwa_lower.as_str())
-        {
+        if KATALOGI_POMIJANE.contains(&nazwa_lower.as_str()) {
             continue;
         }
         if chodz_wynik(out, &katalog_pod, przejrzane, znalezione) {
@@ -1300,10 +1260,7 @@ fn chodz_wynik(
 fn artefakty_oddania(args: &Value) -> Vec<String> {
     let pusta = Map::new();
     let mapa = args.as_object().unwrap_or(&pusta);
-    let meta = mapa
-        .get("metadata")
-        .and_then(Value::as_object)
-        .unwrap_or(&pusta);
+    let meta = mapa.get("metadata").and_then(Value::as_object).unwrap_or(&pusta);
     let mut out: Vec<String> = Vec::new();
     for zrodlo in [meta.get("artifacts"), mapa.get("artifacts")] {
         let elementy: Vec<&Value> = match zrodlo {
@@ -1326,16 +1283,12 @@ fn artefakty_oddania(args: &Value) -> Vec<String> {
 
 fn dod_check_pusty(meta: &Map<String, Value>) -> bool {
     match meta.get("dod_check") {
-        Some(Value::Object(m)) => !m
-            .values()
-            .any(|v| !system::py_strip(&str_or_empty(v)).is_empty()),
+        Some(Value::Object(m)) => !m.values().any(|v| !system::py_strip(&str_or_empty(v)).is_empty()),
         Some(Value::Array(a)) => {
             for x in a {
                 match x {
                     Value::Object(m) => {
-                        if m.values()
-                            .any(|v| !system::py_strip(&str_or_empty(v)).is_empty())
-                        {
+                        if m.values().any(|v| !system::py_strip(&str_or_empty(v)).is_empty()) {
                             return false;
                         }
                     }
@@ -1393,10 +1346,7 @@ pub fn sprawdz_zamkniecie_karty(home: &Path, args: &Value) -> Option<Value> {
         }
     }
     let pusta_meta = Map::new();
-    let meta = mapa
-        .get("metadata")
-        .and_then(Value::as_object)
-        .unwrap_or(&pusta_meta);
+    let meta = mapa.get("metadata").and_then(Value::as_object).unwrap_or(&pusta_meta);
     let artefakty = artefakty_oddania(args);
     if artefakty.is_empty() {
         braki.push("puste metadata.artifacts (podaj ścieżki plików wynikowych)".to_owned());
@@ -1408,18 +1358,13 @@ pub fn sprawdz_zamkniecie_karty(home: &Path, args: &Value) -> Option<Value> {
                 if !p.exists() {
                     brakujace.push(a.clone());
                 }
-            } else if !ws.is_empty()
-                && !system::pathlib(OsStr::new(ws.as_str())).join(&p).exists()
-            {
+            } else if !ws.is_empty() && !system::pathlib(OsStr::new(ws.as_str())).join(&p).exists() {
                 brakujace.push(a.clone());
             }
         }
         if !brakujace.is_empty() {
             let pokaz: Vec<String> = brakujace.iter().take(5).cloned().collect();
-            braki.push(format!(
-                "pliki z artifacts nie istnieją: {}",
-                pokaz.join(", ")
-            ));
+            braki.push(format!("pliki z artifacts nie istnieją: {}", pokaz.join(", ")));
         }
     }
     if dod_check_pusty(meta) {
@@ -1489,8 +1434,7 @@ fn zamien_z_ponowieniem(tmp: &Path, plik: &Path) -> Result<(), Blad> {
         match przenosne::zamien(tmp, plik) {
             Ok(()) => return Ok(()),
             Err(e) => {
-                let ponow =
-                    cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33)) && proba < 9;
+                let ponow = cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33)) && proba < 9;
                 if ponow {
                     std::thread::sleep(Duration::from_millis(50 * (proba + 1)));
                     continue;
@@ -1504,14 +1448,9 @@ fn zamien_z_ponowieniem(tmp: &Path, plik: &Path) -> Result<(), Blad> {
 
 static GENERACJE_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
-pub fn limit_generacji(
-    home: &Path,
-    tool_name: &str,
-    task_id: &str,
-    session_id: &str,
-) -> Result<Option<Value>, Blad> {
-    let (zmienna, domyslny) = parametry_limitu(tool_name)
-        .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, tool_name.to_owned()))?;
+pub fn limit_generacji(home: &Path, tool_name: &str, task_id: &str, session_id: &str) -> Result<Option<Value>, Blad> {
+    let (zmienna, domyslny) =
+        parametry_limitu(tool_name).ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, tool_name.to_owned()))?;
     let limit = match env_tekst(zmienna) {
         Some(s) if !s.is_empty() => match parsuj::<i64>(&s) {
             Some(n) => n,
@@ -1540,10 +1479,7 @@ pub fn limit_generacji(
     let plik = stan.join("generacje-ai.json");
     let _proces = GENERACJE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let Some(_zamek) = zajmij_zamek(&stan.join("generacje-ai.lock"), 10.0) else {
-        return Err(Blad::komunikat(
-            Rodzaj::System,
-            "brak blokady licznika generacji",
-        ));
+        return Err(Blad::komunikat(Rodzaj::System, "brak blokady licznika generacji"));
     };
     let liczniki_val: Value = match fs::read(&plik) {
         Ok(bajty) => {
@@ -1551,8 +1487,7 @@ pub fn limit_generacji(
                 Ok(t) => przenosne::nowe_linie(t).into_owned(),
                 Err(e) => return Err(Blad::utf8(&bajty, e)),
             };
-            serde_json::from_str(&tekst)
-                .map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()))?
+            serde_json::from_str(&tekst).map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()))?
         }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Value::Object(Map::new()),
         Err(e) => return Err(Blad::systemu(e, &plik)),
@@ -1560,10 +1495,7 @@ pub fn limit_generacji(
     let mut liczniki = match liczniki_val {
         Value::Object(m) => m,
         _ => {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                "uszkodzony licznik generacji",
-            ));
+            return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "uszkodzony licznik generacji"));
         }
     };
     let n: i64 = match liczniki.get(&klucz) {
@@ -1581,25 +1513,16 @@ pub fn limit_generacji(
                 match wartosc {
                     Some(v) if v >= 0 => v,
                     _ => {
-                        return Err(Blad::komunikat(
-                            Rodzaj::ZlaWartosc,
-                            "uszkodzony licznik generacji",
-                        ));
+                        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "uszkodzony licznik generacji"));
                     }
                 }
             }
             Some(_) => {
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    "uszkodzony licznik generacji",
-                ));
+                return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "uszkodzony licznik generacji"));
             }
         },
         Some(_) => {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                "uszkodzony licznik generacji",
-            ));
+            return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "uszkodzony licznik generacji"));
         }
     };
     if n >= limit {
@@ -1622,32 +1545,24 @@ pub fn limit_generacji(
     }
     {
         let Some(Value::Object(mapa_wpisu)) = liczniki.get_mut(&klucz) else {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                "uszkodzony licznik generacji",
-            ));
+            return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "uszkodzony licznik generacji"));
         };
         mapa_wpisu.insert(tool_name.to_owned(), Value::from(n + 1));
     }
     let tresc = dumps(&Value::Object(liczniki), false, false, None);
     let tmp = plik.with_file_name(format!(
         "{}.tmp",
-        plik.file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("generacje-ai.json")
+        plik.file_name().and_then(|n| n.to_str()).unwrap_or("generacje-ai.json")
     ));
     let mut f = fs::File::create(&tmp).map_err(|e| Blad::systemu(e, &tmp))?;
-    f.write_all(tresc.as_bytes())
-        .map_err(|e| Blad::systemu(e, &tmp))?;
+    f.write_all(tresc.as_bytes()).map_err(|e| Blad::systemu(e, &tmp))?;
     f.flush().map_err(|e| Blad::systemu(e, &tmp))?;
     f.sync_all().map_err(|e| Blad::systemu(e, &tmp))?;
     drop(f);
     zamien_z_ponowieniem(&tmp, &plik)?;
     if cfg!(unix) {
         let katalog = fs::File::open(&stan).map_err(|e| Blad::systemu(e, &stan))?;
-        katalog
-            .sync_all()
-            .map_err(|e| Blad::systemu(e, &stan))?;
+        katalog.sync_all().map_err(|e| Blad::systemu(e, &stan))?;
     }
     Ok(None)
 }
@@ -1659,8 +1574,7 @@ struct WzrokStan {
 }
 
 static WZROK_STAN: LazyLock<Mutex<WzrokStan>> = LazyLock::new(|| Mutex::new(WzrokStan::default()));
-static RESEARCH_LICZNIK: LazyLock<Mutex<HashMap<String, i64>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static RESEARCH_LICZNIK: LazyLock<Mutex<HashMap<String, i64>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub fn json_lista(v: &Value) -> Vec<String> {
     let lista_val: Value = match v {
@@ -1734,12 +1648,10 @@ pub fn budzet_wzroku(
         stan.karty.insert(klucz_karty.clone(), skille);
     }
     let skille = stan.karty.get(&klucz_karty).cloned().unwrap_or_default();
-    let Some((skill, limit)) = skille.iter().find_map(|s| {
+    let (skill, limit) = skille.iter().find_map(|s| {
         let nazwa = s.as_str();
         limit_wzroku(nazwa).map(|l| (nazwa.to_owned(), l))
-    }) else {
-        return None;
-    };
+    })?;
     let drugi = if run_id.is_empty() {
         session_id.to_owned()
     } else {
@@ -1756,27 +1668,16 @@ pub fn budzet_wzroku(
     )))
 }
 
-pub fn budzet_researchu(
-    home: &Path,
-    tool_name: &str,
-    session_id: &str,
-    turn_id: &str,
-) -> Option<Value> {
+pub fn budzet_researchu(home: &Path, tool_name: &str, session_id: &str, turn_id: &str) -> Option<Value> {
     let env_karta = env_tekst("HERMES_KANBAN_TASK").unwrap_or_default();
     if !system::py_strip(&env_karta).is_empty() || profil(home) != ORKIESTRATOR {
         return None;
     }
-    let klucz = if !turn_id.is_empty() {
-        turn_id
-    } else {
-        session_id
-    };
+    let klucz = if !turn_id.is_empty() { turn_id } else { session_id };
     if klucz.is_empty() {
         return None;
     }
-    let mut licznik = RESEARCH_LICZNIK
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut licznik = RESEARCH_LICZNIK.lock().unwrap_or_else(|e| e.into_inner());
     if licznik.len() > 500 {
         licznik.clear();
     }
@@ -1902,16 +1803,13 @@ pub fn poza_zakresem_marki(home: &Path, args: &Value) -> Option<Value> {
             } else {
                 rel.clone()
             };
-            return Some(blok_komunikat(poza_zakresem_komunikat(
-                &pokaz, &marka, &zakres,
-            )));
+            return Some(blok_komunikat(poza_zakresem_komunikat(&pokaz, &marka, &zakres)));
         }
     }
     None
 }
 
-static SESJE_EKRANU: LazyLock<Mutex<HashSet<String>>> =
-    LazyLock::new(|| Mutex::new(HashSet::new()));
+static SESJE_EKRANU: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
 pub fn narzedzie_ekranu(nazwa: &str) -> bool {
     NARZEDZIA_EKRANU.contains(&nazwa) || nazwa.starts_with(NARZEDZIA_TELEFONU)
@@ -1930,17 +1828,10 @@ pub fn zdejmij_ekran(sid: &str) -> bool {
     if sid.is_empty() {
         return false;
     }
-    SESJE_EKRANU
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(sid)
+    SESJE_EKRANU.lock().unwrap_or_else(|e| e.into_inner()).remove(sid)
 }
 
-pub fn czat_sesji(
-    home: &Path,
-    sid: &str,
-    hermes: &dyn Fn(&str, Value) -> Result<Value, Blad>,
-) -> (bool, bool) {
+pub fn czat_sesji(home: &Path, sid: &str, hermes: &dyn Fn(&str, Value) -> Result<Value, Blad>) -> (bool, bool) {
     if sid.is_empty() {
         return (false, false);
     }
@@ -1949,14 +1840,8 @@ pub fn czat_sesji(
     match hermes("czat_sesji", json!([sid, stan_tekst])) {
         Ok(Value::Array(a)) if a.len() >= 2 => (prawdziwa(&a[0]), prawdziwa(&a[1])),
         Ok(Value::Object(m)) => {
-            let pierwszy = m
-                .get("czat")
-                .or_else(|| m.get("sesja"))
-                .is_some_and(prawdziwa);
-            let drugi = m
-                .get("tura")
-                .or_else(|| m.get("zwykla"))
-                .is_some_and(prawdziwa);
+            let pierwszy = m.get("czat").or_else(|| m.get("sesja")).is_some_and(prawdziwa);
+            let drugi = m.get("tura").or_else(|| m.get("zwykla")).is_some_and(prawdziwa);
             (pierwszy, drugi)
         }
         _ => (false, false),
@@ -1975,9 +1860,7 @@ pub fn straznik(
     if narzedzie_ekranu(tool_name) {
         oznacz_ekran(session_id);
     }
-    match straznik_wewnatrz(
-        home, tool_name, args, task_id, session_id, turn_id, hermes,
-    ) {
+    match straznik_wewnatrz(home, tool_name, args, task_id, session_id, turn_id, hermes) {
         Ok(wynik) => wynik,
         Err(_) => {
             if parametry_limitu(tool_name).is_some() {
@@ -2049,16 +1932,7 @@ pub fn hak(
             let task_id = tekst_arg(args, "task_id", "");
             let session_id = tekst_arg(args, "session_id", "");
             let turn_id = tekst_arg(args, "turn_id", "");
-            Ok(straznik(
-                home,
-                &tool_name,
-                tool_args,
-                &task_id,
-                &session_id,
-                &turn_id,
-                hermes,
-            )
-            .unwrap_or(Value::Null))
+            Ok(straznik(home, &tool_name, tool_args, &task_id, &session_id, &turn_id, hermes).unwrap_or(Value::Null))
         }
         "przed_tura" | "blokada_przed_tura" => {
             let session_id = tekst_arg(args, "session_id", "");
@@ -2083,19 +1957,11 @@ pub fn hak(
         "powod_needs_input" => {
             let tablica = {
                 let t = tekst_arg(args, "tablica", "");
-                if t.is_empty() {
-                    tekst_arg(args, "board", "")
-                } else {
-                    t
-                }
+                if t.is_empty() { tekst_arg(args, "board", "") } else { t }
             };
             let task_id = {
                 let t = tekst_arg(args, "task_id", "");
-                if t.is_empty() {
-                    tekst_arg(args, "karta", "")
-                } else {
-                    t
-                }
+                if t.is_empty() { tekst_arg(args, "karta", "") } else { t }
             };
             match powod_needs_input(hermes, &tablica, &task_id)? {
                 Some(s) => Ok(Value::String(s)),
@@ -2120,11 +1986,7 @@ pub fn hak(
                 }
             };
             let task_id = tekst_arg(args, "task_id", "");
-            Ok(Value::Object(karta_z_bazy(
-                Path::new(&db),
-                &task_id,
-                hermes,
-            )))
+            Ok(Value::Object(karta_z_bazy(Path::new(&db), &task_id, hermes)))
         }
         "limit_generacji" | "_limit_generacji" => {
             let tool_name = tekst_arg(args, "tool_name", "");
@@ -2153,10 +2015,7 @@ pub fn hak(
             let tool_name = tekst_arg(args, "tool_name", "");
             let session_id = tekst_arg(args, "session_id", "");
             let turn_id = tekst_arg(args, "turn_id", "");
-            Ok(
-                budzet_researchu(home, &tool_name, &session_id, &turn_id)
-                    .unwrap_or(Value::Null),
-            )
+            Ok(budzet_researchu(home, &tool_name, &session_id, &turn_id).unwrap_or(Value::Null))
         }
         "poza_zakresem_marki" | "_poza_zakresem_marki" => {
             let tool_args = args.get("args").unwrap_or(args);

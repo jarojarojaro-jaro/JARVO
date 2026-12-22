@@ -149,11 +149,7 @@ impl StanModelu {
             return Ok(None);
         }
         if self.user.is_none() {
-            let tresc = self
-                .czesci
-                .get(self.indeks_czesci)
-                .map(String::as_str)
-                .unwrap_or("");
+            let tresc = self.czesci.get(self.indeks_czesci).map(String::as_str).unwrap_or("");
             let prompt = k.prompt_z_trescia(&self.szkic, tresc, &self.kandydaci)?;
             self.user = Some(prompt);
         }
@@ -235,12 +231,9 @@ impl StanModelu {
 }
 
 impl<'a, 'h> Kompilacja<'a, 'h> {
-    pub(super) fn wywolaj_model(&self, call: &WywolanieModelu) -> (WynikModelu, f64) {
+    fn wywolaj_model(&self, call: &WywolanieModelu) -> (WynikModelu, f64) {
         let start = Instant::now();
-        let wynik = (self.hermes)(
-            "model",
-            argumenty_modelu(SYSTEM, &call.user, self.max_tokens),
-        );
+        let wynik = (self.hermes)("model", argumenty_modelu(SYSTEM, &call.user, self.max_tokens));
         let trwalo = start.elapsed().as_secs_f64();
         let wynik = match wynik {
             Ok(v) => wartosc_na_wynik_modelu(&v),
@@ -249,16 +242,9 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         (wynik, trwalo)
     }
 
-    pub(super) fn wykonaj_jednego(
-        &mut self,
-        szkic: &Szkic,
-        kandydaci: &[Value],
-    ) -> Result<Odpowiedz, Blad> {
+    pub(super) fn wykonaj_jednego(&mut self, szkic: &Szkic, kandydaci: &[Value]) -> Result<Odpowiedz, Blad> {
         let mut stan = StanModelu::nowy(szkic.clone(), kandydaci.to_vec(), &*self);
-        loop {
-            let Some(call) = stan.przygotuj(&*self)? else {
-                break;
-            };
+        while let Some(call) = stan.przygotuj(self)? {
             let (wynik, trwalo) = self.wywolaj_model(&call);
             stan.przyjmij(wynik, trwalo, &mut *self);
         }
@@ -270,18 +256,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         }))
     }
 
-    pub(super) fn zapytaj_model(
-        &mut self,
-        szkic: &Szkic,
-        kandydaci: &[Value],
-    ) -> Result<Odpowiedz, Blad> {
+    pub(super) fn zapytaj_model(&mut self, szkic: &Szkic, kandydaci: &[Value]) -> Result<Odpowiedz, Blad> {
         self.wykonaj_jednego(szkic, kandydaci)
     }
 
-    pub(super) fn modele_rownolegle(
-        &mut self,
-        fala: &[(PathBuf, Szkic, Vec<Value>)],
-    ) -> Result<Vec<Odpowiedz>, Blad> {
+    pub(super) fn modele_rownolegle(&mut self, fala: &[(PathBuf, Szkic, Vec<Value>)]) -> Result<Vec<Odpowiedz>, Blad> {
         if fala.is_empty() {
             return Ok(Vec::new());
         }
@@ -326,17 +305,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     let bm = blad_modelu_z_blad(&e);
                     vec![Err(bm); liczba]
                 }
-                Ok(Value::Array(items)) if items.len() == liczba => {
-                    items.iter().map(wartosc_na_wynik_modelu).collect()
-                }
+                Ok(Value::Array(items)) if items.len() == liczba => items.iter().map(wartosc_na_wynik_modelu).collect(),
                 Ok(Value::Array(items)) => vec![
                     Err(BladModelu {
                         typ: "RuntimeError".to_owned(),
-                        tekst: format!(
-                            "modele: oczekiwano {} wyników, dostałem {}",
-                            liczba,
-                            items.len()
-                        ),
+                        tekst: format!("modele: oczekiwano {} wyników, dostałem {}", liczba, items.len()),
                     });
                     liczba
                 ],
@@ -348,7 +321,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     liczba
                 ],
             };
-            for ((idx, _), wynik) in aktywne.into_iter().zip(wyniki.into_iter()) {
+            for ((idx, _), wynik) in aktywne.into_iter().zip(wyniki) {
                 stany[idx].przyjmij(wynik, trwalo, &mut *self);
             }
         }
@@ -374,4 +347,3 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         }
     }
 }
-

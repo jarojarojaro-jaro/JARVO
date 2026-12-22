@@ -3,14 +3,14 @@
 //! cienkiej wtyczce nie mają już pythonowego wejścia (`Miejsca`, `Sejf`, `wartosci_z_tekstu`, `WZORY_SEKRETOW`).
 
 use std::collections::HashMap;
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use jarvo_zgody::klucze::{maskuj_tekst, wartosci_z_tekstu, Miejsca, Sejf, WZORY_SEKRETOW};
+use jarvo_zgody::klucze::{Miejsca, Sejf, WZORY_SEKRETOW, maskuj_tekst, wartosci_z_tekstu};
 use jarvo_zgody::ustaw_zwrotny;
 
 const PRZYKLADY_POUFNE: &[&str] = &[
@@ -74,19 +74,14 @@ fn katalog_tmp(nazwa: &str) -> PathBuf {
         .unwrap_or_default()
         .as_nanos();
     let mut p = std::env::temp_dir();
-    p.push(format!(
-        "jarvo-zgody-k-{}-{}-{}",
-        std::process::id(),
-        nazwa,
-        unikalny
-    ));
+    p.push(format!("jarvo-zgody-k-{}-{}-{}", std::process::id(), nazwa, unikalny));
     std::fs::create_dir_all(&p).expect("katalog tymczasowy");
     p
 }
 
 fn base64_koduj(dane: &[u8]) -> String {
     const ALFABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut wynik = String::with_capacity((dane.len() + 2) / 3 * 4);
+    let mut wynik = String::with_capacity(dane.len().div_ceil(3) * 4);
     for porcja in dane.chunks(3) {
         let b0 = porcja[0];
         let b1 = porcja.get(1).copied();
@@ -121,10 +116,7 @@ fn lista_miejsc_poufnych_zgodna_z_panelem() {
 
 #[test]
 fn sekrety_to_kopia_wzorcow_komputera() {
-    assert_eq!(
-        WZORY_SEKRETOW.join("|"),
-        jarvo_rdzen::infra_zasady::wzor_sekretow()
-    );
+    assert_eq!(WZORY_SEKRETOW.join("|"), jarvo_rdzen::infra_zasady::wzor_sekretow());
 }
 
 #[test]
@@ -208,9 +200,7 @@ fn blad_maskowania_nie_wywraca_narzedzia() {
     }));
     let sejf = Sejf::z_zrodlami(|| -> (Vec<String>, Vec<String>) { panic!("awaria") });
     let klucz = format!("sk-ant-{}", "W".repeat(30));
-    let wynik = catch_unwind(AssertUnwindSafe(|| {
-        maskuj_tekst(&format!("a {klucz} b"), Some(&sejf))
-    }));
+    let wynik = catch_unwind(AssertUnwindSafe(|| maskuj_tekst(&format!("a {klucz} b"), Some(&sejf))));
     let nowy = match wynik {
         Ok(wynik) => wynik,
         Err(_) => panic!("maskowanie nie może panikować przy błędzie sejfu"),
@@ -218,9 +208,7 @@ fn blad_maskowania_nie_wywraca_narzedzia() {
     assert!(!nowy.contains(&klucz), "zostały wzorce: {nowy}");
     let zebrane = ostrzezenia.lock().unwrap();
     assert!(
-        zebrane
-            .iter()
-            .any(|w| w.contains("maskowanie") || w.contains("sejf")),
+        zebrane.iter().any(|w| w.contains("maskowanie") || w.contains("sejf")),
         "{zebrane:?}"
     );
 }
@@ -237,9 +225,7 @@ fn czas_maskowania_200_kb_150_wartosci() {
         .collect();
     let mut stan: u64 = 7;
     let mut los = |granica: usize| -> usize {
-        stan = stan
-            .wrapping_mul(6364136223846793005)
-            .wrapping_add(1442695040888963407);
+        stan = stan.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         ((stan >> 33) as usize) % granica
     };
     let mut wartosci: Vec<(String, String)> = Vec::new();
@@ -288,9 +274,7 @@ fn czas_maskowania_200_kb_150_wartosci() {
     tekst.push(' ');
     tekst.push_str(&wartosci[7].1);
     tekst.push(' ');
-    tekst.push_str(&base64_koduj(
-        format!("KLUCZ_9={}", wartosci[9].1).as_bytes(),
-    ));
+    tekst.push_str(&base64_koduj(format!("KLUCZ_9={}", wartosci[9].1).as_bytes()));
     let json_tekst = json!({"output": tekst.clone(), "exit_code": 0}).to_string();
     for t in [tekst, json_tekst] {
         let _ = maskuj_tekst(&t, Some(&sejf)); // rozgrzanie: pierwsze wczytanie sejfu

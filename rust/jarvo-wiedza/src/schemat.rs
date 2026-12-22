@@ -37,29 +37,21 @@ pub const INSTALACJE_WINDOWS: [(&str, &str, &str, &str, &str); 5] = [
 ];
 
 static RE_SVG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<svg").expect("wzór <svg"));
-static RE_ALNUM: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A[\p{L}\p{N}]\z").expect("wzór znaku słowa"));
+static RE_ALNUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[\p{L}\p{N}]\z").expect("wzór znaku słowa"));
 static RE_ATRYBUTY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"([\p{L}\p{N}_:-]+)[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]*)""#)
-        .expect("wzór atrybutów")
+    Regex::new(r#"([\p{L}\p{N}_:-]+)[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"([^"]*)""#).expect("wzór atrybutów")
 });
 static RE_LICZBA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\A[\s\x1c-\x1f]*([\d.]+)[\s\x1c-\x1f]*(?:px)?[\s\x1c-\x1f]*\z")
-        .expect("wzór liczby")
+    Regex::new(r"\A[\s\x1c-\x1f]*([\d.]+)[\s\x1c-\x1f]*(?:px)?[\s\x1c-\x1f]*\z").expect("wzór liczby")
 });
-static RE_VIEWBOX_LICZBA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A-?[\d.]+\z").expect("wzór liczby viewBox"));
-static RE_OTWARCIE_SCRIPT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)<script").expect("wzór <script"));
-static RE_ZAMKNIECIE_SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)</script[\s\x1c-\x1f]*>").expect("wzór </script>")
-});
+static RE_VIEWBOX_LICZBA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A-?[\d.]+\z").expect("wzór liczby viewBox"));
+static RE_OTWARCIE_SCRIPT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)<script").expect("wzór <script"));
+static RE_ZAMKNIECIE_SCRIPT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)</script[\s\x1c-\x1f]*>").expect("wzór </script>"));
 static RE_WYMIAR_ATRYBUT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"[\s\x1c-\x1f](?:width|height)[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"[^"]*""#)
-        .expect("wzór width/height")
+    Regex::new(r#"[\s\x1c-\x1f](?:width|height)[\s\x1c-\x1f]*=[\s\x1c-\x1f]*"[^"]*""#).expect("wzór width/height")
 });
-static RE_POCZATEK_SVG: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\A<svg").expect("wzór początku <svg"));
+static RE_POCZATEK_SVG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\A<svg").expect("wzór początku <svg"));
 
 /// Schemat narzędzia `schemat` (`SCHEMA` z oryginału).
 pub fn schemat_narzedzia() -> Value {
@@ -83,10 +75,7 @@ pub fn schemat_narzedzia() -> Value {
     parametry.insert("properties".to_owned(), Value::Object(wlasciwosci));
     parametry.insert(
         "required".to_owned(),
-        Value::Array(vec![
-            Value::String("svg".to_owned()),
-            Value::String("tytul".to_owned()),
-        ]),
+        Value::Array(vec![Value::String("svg".to_owned()), Value::String("tytul".to_owned())]),
     );
     let mut wynik = Map::new();
     wynik.insert("name".to_owned(), Value::String("schemat".to_owned()));
@@ -175,10 +164,7 @@ fn liczba(v: Option<&str>) -> Result<Option<f64>, Blad> {
         Some(x) => Ok(Some(x)),
         None => Err(Blad::komunikat(
             Rodzaj::ZlaWartosc,
-            format!(
-                "could not convert string to float: {}",
-                system::repr_napisu(grupa)
-            ),
+            format!("could not convert string to float: {}", system::repr_napisu(grupa)),
         )),
     }
 }
@@ -324,7 +310,7 @@ fn format_g(x: f64) -> String {
     if neg {
         wynik.push('-');
     }
-    if exp < -4 || exp >= 6 {
+    if !(-4..6).contains(&exp) {
         let mut it = cyfry.chars();
         if let Some(pierwsza) = it.next() {
             wynik.push(pierwsza);
@@ -407,10 +393,7 @@ fn otwarcie_tag(tag: &str, w: u32, h: u32, vb: &str) -> String {
     let bez = RE_WYMIAR_ATRYBUT.replace_all(tag, "");
     let tekst = bez.as_ref();
     if let Some(m) = RE_POCZATEK_SVG.find(tekst) {
-        format!(
-            "<svg width=\"{w}\" height=\"{h}\"{vb}{}",
-            &tekst[m.end()..]
-        )
+        format!("<svg width=\"{w}\" height=\"{h}\"{vb}{}", &tekst[m.end()..])
     } else {
         tekst.to_owned()
     }
@@ -429,12 +412,7 @@ pub fn strona(svg: &str, w: u32, h: u32) -> Result<String, Blad> {
     let wynik = if let Some((start, koniec)) = znajdz_tag_svg(&bez_scriptow) {
         let tag = &bez_scriptow[start..koniec];
         let nowy = otwarcie_tag(tag, w, h, &vb);
-        format!(
-            "{}{}{}",
-            &bez_scriptow[..start],
-            nowy,
-            &bez_scriptow[koniec..]
-        )
+        format!("{}{}{}", &bez_scriptow[..start], nowy, &bez_scriptow[koniec..])
     } else {
         bez_scriptow
     };
@@ -446,11 +424,7 @@ pub fn strona(svg: &str, w: u32, h: u32) -> Result<String, Blad> {
 /// Nazwa pliku z tytułu: litery i cyfry ASCII, myślnik między słowami, najwyżej 48 znaków.
 pub fn slug(tekst: &str) -> String {
     let podmienione = tekst.replace('ł', "l").replace('Ł', "L");
-    let s: String = podmienione
-        .as_str()
-        .nfkd()
-        .filter(|c| c.is_ascii())
-        .collect();
+    let s: String = podmienione.as_str().nfkd().filter(|c| c.is_ascii()).collect();
     let maly = s.to_ascii_lowercase();
     let mut wynik = String::new();
     let mut ostatni_myslnik = false;
@@ -465,11 +439,7 @@ pub fn slug(tekst: &str) -> String {
         }
     }
     let przyciete = wynik.trim_matches('-');
-    let wynik = if przyciete.is_empty() {
-        "schemat"
-    } else {
-        przyciete
-    };
+    let wynik = if przyciete.is_empty() { "schemat" } else { przyciete };
     wynik.chars().take(48).collect()
 }
 
@@ -514,16 +484,12 @@ pub fn chromium() -> Option<String> {
 /// `Path.as_posix()`: na Windows ukośniki zwykłe zamiast `\`.
 fn as_posix(p: &Path) -> String {
     let tekst = system::pathlib(p.as_os_str()).to_string_lossy().into_owned();
-    if WINDOWS {
-        tekst.replace('\\', "/")
-    } else {
-        tekst
-    }
+    if WINDOWS { tekst.replace('\\', "/") } else { tekst }
 }
 
 fn hermes_home_z_env() -> Result<PathBuf, Blad> {
     if let Some(h) = std::env::var_os("HERMES_HOME").filter(|v| !v.is_empty()) {
-        return Ok(system::pathlib(Path::new(h.as_os_str())));
+        return Ok(system::pathlib(&h));
     }
     // Python: bez HERMES_HOME próbuje hermes_constants.get_hermes_home(); w czystym Rust styk
     // przekazuje home wprost, a poza Hermesem zostaje katalog danych w układzie natywnym.
@@ -548,7 +514,7 @@ pub fn katalog_schematow(hermes_home: Option<&Path>) -> Result<PathBuf, Blad> {
         h
     };
     if let Some(katalog) = std::env::var_os("JARVO_SCHEMATY_DIR").filter(|v| !v.is_empty()) {
-        return Ok(system::pathlib(Path::new(katalog.as_os_str())));
+        return Ok(system::pathlib(&katalog));
     }
     let mut wynik = korzen;
     for czesc in ["jarvo", "workspaces", "jarvo", "schematy"] {
@@ -624,9 +590,8 @@ fn losowy_sufiks() -> String {
 fn cytuj_uri(bajty: &[u8], dwukropek: bool) -> String {
     let mut wynik = String::with_capacity(bajty.len() * 3);
     for &b in bajty {
-        let bezpieczny = b.is_ascii_alphanumeric()
-            || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/')
-            || (dwukropek && b == b':');
+        let bezpieczny =
+            b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~' | b'/') || (dwukropek && b == b':');
         if bezpieczny {
             wynik.push(b as char);
         } else {
@@ -667,10 +632,7 @@ fn as_uri(p: &Path) -> Result<String, Blad> {
     #[cfg(not(any(unix, windows)))]
     {
         let _ = p;
-        Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            "file URI nieobsługiwany",
-        ))
+        Err(Blad::komunikat(Rodzaj::ZlaWartosc, "file URI nieobsługiwany"))
     }
 }
 
@@ -691,10 +653,7 @@ fn dekoduj_base64(v: &Value) -> Result<Vec<u8>, Blad> {
         inne => {
             return Err(Blad::komunikat(
                 Rodzaj::ZlyTyp,
-                format!(
-                    "a bytes-like object is required, not '{}'",
-                    typ_pythona(inne)
-                ),
+                format!("a bytes-like object is required, not '{}'", typ_pythona(inne)),
             ));
         }
     };
@@ -743,10 +702,7 @@ fn dekoduj_base64(v: &Value) -> Result<Vec<u8>, Blad> {
                 match wartosc_b64(dane[i + j]) {
                     Some(w) => *slot = w,
                     None => {
-                        return Err(Blad::komunikat(
-                            Rodzaj::ZlaWartosc,
-                            "Invalid base64-encoded string",
-                        ));
+                        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "Invalid base64-encoded string"));
                     }
                 }
             }
@@ -865,10 +821,7 @@ mod posix {
     impl Potok {
         pub fn nowy(argv: &[String], err: &File) -> Result<Self, Blad> {
             let Some(program) = argv.first() else {
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    "brak programu do uruchomienia",
-                ));
+                return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "brak programu do uruchomienia"));
             };
             let (do_chrome, my_pisz) = utworz_potok()?;
             let (my_czyt, od_chrome) = match utworz_potok() {
@@ -897,21 +850,21 @@ mod posix {
             unsafe {
                 cmd.pre_exec(move || {
                     // SAFETY: dup2 kopiuje odczyt potoku na fd 3 przed exec.
-                    let r1 = unsafe { dup2(do_chrome, 3) };
+                    let r1 = dup2(do_chrome, 3);
                     if r1 < 0 {
                         return Err(std::io::Error::last_os_error());
                     }
                     // SAFETY: dup2 kopiuje zapis potoku na fd 4 przed exec.
-                    let r2 = unsafe { dup2(od_chrome, 4) };
+                    let r2 = dup2(od_chrome, 4);
                     if r2 < 0 {
                         return Err(std::io::Error::last_os_error());
                     }
                     // SAFETY: fcntl czysci FD_CLOEXEC na fd 3, gdy dup2 nic nie zmienil.
-                    if unsafe { fcntl(3, 2, 0) } < 0 {
+                    if fcntl(3, 2, 0) < 0 {
                         return Err(std::io::Error::last_os_error());
                     }
                     // SAFETY: fcntl czysci FD_CLOEXEC na fd 4.
-                    if unsafe { fcntl(4, 2, 0) } < 0 {
+                    if fcntl(4, 2, 0) < 0 {
                         return Err(std::io::Error::last_os_error());
                     }
                     Ok(())
@@ -942,13 +895,7 @@ mod posix {
             let mut zapisane = 0usize;
             while zapisane < dane.len() {
                 // SAFETY: fd jest otwartym końcem zapisu, wskaźnik obejmuje pozostałe bajty.
-                let n = unsafe {
-                    write(
-                        fd,
-                        dane[zapisane..].as_ptr().cast::<c_void>(),
-                        dane.len() - zapisane,
-                    )
-                };
+                let n = unsafe { write(fd, dane[zapisane..].as_ptr().cast::<c_void>(), dane.len() - zapisane) };
                 if n < 0 {
                     let e = std::io::Error::last_os_error();
                     if e.kind() == std::io::ErrorKind::Interrupted {
@@ -1163,16 +1110,11 @@ mod win {
             let od_chrome_wart = od_chrome.as_raw_handle() as usize;
             let mut argv2 = argv.to_vec();
             if let Some(ostatni) = argv2.pop() {
-                argv2.push(format!(
-                    "--remote-debugging-io-pipes={do_chrome_wart},{od_chrome_wart}"
-                ));
+                argv2.push(format!("--remote-debugging-io-pipes={do_chrome_wart},{od_chrome_wart}"));
                 argv2.push(ostatni);
             }
             if argv2.is_empty() {
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    "brak programu do uruchomienia",
-                ));
+                return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "brak programu do uruchomienia"));
             }
             let mut cmd = Command::new(&argv2[0]);
             cmd.args(&argv2[1..]);
@@ -1404,12 +1346,8 @@ fn rowna_py(a: &Value, b: &Value) -> bool {
             (Some(fx), Some(fy)) => fx == fy,
             _ => false,
         },
-        (Value::Bool(x), Value::Number(y)) => {
-            y.as_f64() == Some(if *x { 1.0 } else { 0.0 })
-        }
-        (Value::Number(x), Value::Bool(y)) => {
-            x.as_f64() == Some(if *y { 1.0 } else { 0.0 })
-        }
+        (Value::Bool(x), Value::Number(y)) => y.as_f64() == Some(if *x { 1.0 } else { 0.0 }),
+        (Value::Number(x), Value::Bool(y)) => x.as_f64() == Some(if *y { 1.0 } else { 0.0 }),
         _ => false,
     }
 }
@@ -1429,8 +1367,7 @@ fn parsuj_wiadomosc(wiadomosc: &[u8]) -> Result<Value, Blad> {
             return Err(Blad::komunikat(Rodzaj::ZlaWartosc, blad.to_string()));
         }
     };
-    serde_json::from_str::<Value>(tekst)
-        .map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()))
+    serde_json::from_str::<Value>(tekst).map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()))
 }
 
 struct Cdp<'a> {
@@ -1484,12 +1421,7 @@ impl<'a> Cdp<'a> {
         }
     }
 
-    fn wyslij(
-        &mut self,
-        metoda: &str,
-        sesja: Option<&Value>,
-        params: Vec<(&str, Value)>,
-    ) -> Result<u64, Blad> {
+    fn wyslij(&mut self, metoda: &str, sesja: Option<&Value>, params: Vec<(&str, Value)>) -> Result<u64, Blad> {
         self.numer += 1;
         let numer = self.numer;
         let mut mapa = Map::new();
@@ -1512,12 +1444,7 @@ impl<'a> Cdp<'a> {
         Ok(numer)
     }
 
-    fn wywolaj(
-        &mut self,
-        metoda: &str,
-        sesja: Option<&Value>,
-        params: Vec<(&str, Value)>,
-    ) -> Result<Value, Blad> {
+    fn wywolaj(&mut self, metoda: &str, sesja: Option<&Value>, params: Vec<(&str, Value)>) -> Result<Value, Blad> {
         let nr = self.wyslij(metoda, sesja, params)?;
         loop {
             let m = self.czytaj()?;
@@ -1528,27 +1455,15 @@ impl<'a> Cdp<'a> {
                     let komunikat = pole_obiektu(&blad, "message")?
                         .map(tekst_pythona)
                         .unwrap_or_else(|| "None".to_owned());
-                    return Err(Blad::komunikat(
-                        Rodzaj::Runtime,
-                        format!("{metoda}: {komunikat}"),
-                    ));
+                    return Err(Blad::komunikat(Rodzaj::Runtime, format!("{metoda}: {komunikat}")));
                 }
-                return Ok(mapa
-                    .get("result")
-                    .cloned()
-                    .unwrap_or_else(|| Value::Object(Map::new())));
+                return Ok(mapa.get("result").cloned().unwrap_or_else(|| Value::Object(Map::new())));
             }
         }
     }
 }
 
-fn wykonaj_cdp(
-    potok: &mut Potok,
-    url: &str,
-    w: u32,
-    h: u32,
-    limit: f64,
-) -> Result<Vec<u8>, Blad> {
+fn wykonaj_cdp(potok: &mut Potok, url: &str, w: u32, h: u32, limit: f64) -> Result<Vec<u8>, Blad> {
     let mut cdp = Cdp::nowy(potok, limit);
     let cel_wynik = cdp.wywolaj(
         "Target.createTarget",
@@ -1588,15 +1503,9 @@ fn wykonaj_cdp(
             let warunek = if ma_blad {
                 true
             } else {
-                let res = mapa
-                    .get("result")
-                    .cloned()
-                    .unwrap_or_else(|| Value::Object(Map::new()));
+                let res = mapa.get("result").cloned().unwrap_or_else(|| Value::Object(Map::new()));
                 let res_obj = jako_obiekt(&res)?;
-                let et = res_obj
-                    .get("errorText")
-                    .cloned()
-                    .unwrap_or(Value::Null);
+                let et = res_obj.get("errorText").cloned().unwrap_or(Value::Null);
                 prawdziwa(&et)
             };
             if warunek {
@@ -1714,12 +1623,7 @@ fn lapany_obsluz(e: &Blad) -> bool {
 }
 
 /// Renderuje SVG do PNG i zwraca ścieżkę pliku (jak `renderuj` z oryginału).
-pub fn renderuj(
-    svg: &str,
-    tytul: &str,
-    katalog: &Path,
-    przegladarka: Option<&str>,
-) -> Result<PathBuf, Blad> {
+pub fn renderuj(svg: &str, tytul: &str, katalog: &Path, przegladarka: Option<&str>) -> Result<PathBuf, Blad> {
     let przegladarka = match przegladarka {
         Some(p) if !p.is_empty() => p.to_owned(),
         _ => match chromium() {
@@ -1747,9 +1651,7 @@ pub fn renderuj(
     let out = system::pathlib(katalog.join(&nazwa).as_os_str());
     let png = {
         let tmp = KatalogTymczasowy::nowy()?;
-        let tmp_tekst = system::pathlib(tmp.sciezka.as_os_str())
-            .to_string_lossy()
-            .into_owned();
+        let tmp_tekst = system::pathlib(tmp.sciezka.as_os_str()).to_string_lossy().into_owned();
         let src = system::pathlib(tmp.sciezka.join("schemat.html").as_os_str());
         let html = strona(svg, w, h)?;
         fs::write(&src, html.as_bytes()).map_err(|e| Blad::systemu(e, &src))?;
@@ -1833,9 +1735,7 @@ pub fn obsluz(args: &Value, hermes_home: Option<&Path>) -> Result<Value, Blad> {
     let png = match render {
         Ok(p) => p,
         Err(e) if lapany_obsluz(&e) => {
-            return Ok(obiekt_bledu(&format!(
-                "Nie udało się narysować schematu: {e}"
-            )));
+            return Ok(obiekt_bledu(&format!("Nie udało się narysować schematu: {e}")));
         }
         Err(e) => return Err(e),
     };
@@ -1845,10 +1745,7 @@ pub fn obsluz(args: &Value, hermes_home: Option<&Path>) -> Result<Value, Blad> {
     wynik.insert("ok".to_owned(), Value::Bool(true));
     wynik.insert("plik".to_owned(), Value::String(sciezka.clone()));
     wynik.insert("rozmiar".to_owned(), Value::String(format!("{w}×{h}")));
-    wynik.insert(
-        "media".to_owned(),
-        Value::String(format!("MEDIA:{sciezka}")),
-    );
+    wynik.insert("media".to_owned(), Value::String(format!("MEDIA:{sciezka}")));
     wynik.insert(
         "dalej".to_owned(),
         Value::String(format!(
@@ -1860,10 +1757,6 @@ pub fn obsluz(args: &Value, hermes_home: Option<&Path>) -> Result<Value, Blad> {
 
 /// `obsluz` z katalogiem HERMES_HOME podanym przez wtyczkę (pusta ścieżka = HERMES_HOME procesu).
 pub fn schemat(home: &Path, args: &Value) -> Result<Value, Blad> {
-    let hermes_home = if home.as_os_str().is_empty() {
-        None
-    } else {
-        Some(home)
-    };
+    let hermes_home = if home.as_os_str().is_empty() { None } else { Some(home) };
     obsluz(args, hermes_home)
 }

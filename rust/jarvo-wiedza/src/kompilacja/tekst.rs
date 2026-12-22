@@ -15,17 +15,13 @@ use jarvo_skarbiec::skarbiec::{Notatka, STOPSLOWA, bez_gen, bez_ogonkow};
 
 static RE_H1: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*# [^\n]*\n").expect("RE_H1"));
 static RE_BOLD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\*\*[^\n]*\*\*\s*\n").expect("RE_BOLD"));
-static RE_POWIAZANE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?m)^## Powiązane\s*$").expect("RE_POWIAZANE"));
-static RE_WPIS: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^- [\d-]+ · \w+ \w+: ").expect("RE_WPIS"));
-static RE_OGROD: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?s)^```(?:json)?\s*|\s*```$").expect("RE_OGROD"));
+static RE_POWIAZANE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^## Powiązane\s*$").expect("RE_POWIAZANE"));
+static RE_WPIS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^- [\d-]+ · \w+ \w+: ").expect("RE_WPIS"));
+static RE_OGROD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)^```(?:json)?\s*|\s*```$").expect("RE_OGROD"));
 static RE_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\w+").expect("RE_WORD"));
 static RE_DATA_POCZ_M: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^\d{4}-\d{2}-\d{2}: ").expect("RE_DATA_POCZ_M"));
-static RE_DATA_POCZ: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}: ").expect("RE_DATA_POCZ"));
+static RE_DATA_POCZ: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}: ").expect("RE_DATA_POCZ"));
 static RE_SZCZEGOLY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"[+-]?\d+(?:[.,:/-]\d+)*%?|\b(?i:nie|nigdy|bez|brak)\b|\b[A-Z]\b").expect("RE_SZCZEGOLY")
 });
@@ -66,10 +62,7 @@ pub(super) fn iter_unpack(v: Option<&Value>) -> Vec<Value> {
     }
     match x {
         Value::Array(a) => a.clone(),
-        Value::String(s) => s
-            .chars()
-            .map(|c| Value::String(c.to_string()))
-            .collect(),
+        Value::String(s) => s.chars().map(|c| Value::String(c.to_string())).collect(),
         Value::Object(o) => o.keys().map(|k| Value::String(k.clone())).collect(),
         _ => Vec::new(),
     }
@@ -108,11 +101,12 @@ pub(super) fn wpisy_lustra(tresc: &str) -> Vec<String> {
     for linia in linie(tresc) {
         if linia.starts_with("- ") {
             out.push(RE_WPIS.replace(linia, "").into_owned());
-        } else if !out.is_empty() && linia.starts_with("  ") {
-            if let Some(ostatni) = out.last_mut() {
-                ostatni.push('\n');
-                ostatni.push_str(&linia[2..]);
-            }
+        } else if !out.is_empty()
+            && linia.starts_with("  ")
+            && let Some(ostatni) = out.last_mut()
+        {
+            ostatni.push('\n');
+            ostatni.push_str(&linia[2..]);
         }
     }
     out
@@ -231,11 +225,7 @@ pub(super) fn liczba(v: Option<&Value>) -> i64 {
             } else if let Some(u) = n.as_u64() {
                 i64::try_from(u).unwrap_or(i64::MAX).max(0)
             } else if let Some(f) = n.as_f64() {
-                if f.is_finite() {
-                    (f.trunc() as i64).max(0)
-                } else {
-                    0
-                }
+                if f.is_finite() { (f.trunc() as i64).max(0) } else { 0 }
             } else {
                 0
             }
@@ -312,10 +302,7 @@ pub(super) fn tresc_wlasciwa(n: &Notatka) -> String {
 }
 
 fn szczegoly(z: &str) -> Vec<String> {
-    RE_SZCZEGOLY
-        .find_iter(z)
-        .map(|m| m.as_str().to_lowercase())
-        .collect()
+    RE_SZCZEGOLY.find_iter(z).map(|m| m.as_str().to_lowercase()).collect()
 }
 
 /// `nowe_zdania(n, tresc, tylko_biezace)`.
@@ -323,9 +310,7 @@ pub(super) fn nowe_zdania(n: &Notatka, tresc: &str, tylko_biezace: bool) -> Vec<
     let body = if tylko_biezace {
         String::new()
     } else {
-        RE_DATA_POCZ_M
-            .replace_all(&tresc_wlasciwa(n), "")
-            .into_owned()
+        RE_DATA_POCZ_M.replace_all(&tresc_wlasciwa(n), "").into_owned()
     };
     let mut stare: Vec<(Vec<String>, HashSet<String>)> = Vec::new();
     for z in zdania(&n.streszczenie).into_iter().chain(zdania(&body)) {
@@ -355,13 +340,7 @@ pub(super) fn nowe_zdania(n: &Notatka, tresc: &str, tylko_biezace: bool) -> Vec<
 }
 
 /// `_dopisz_zdania(n, nowe, data, opis, dawny)`.
-pub(super) fn dopisz_zdania(
-    n: &Notatka,
-    nowe: &[String],
-    data: &str,
-    opis: &str,
-    dawny: bool,
-) -> (String, String) {
+pub(super) fn dopisz_zdania(n: &Notatka, nowe: &[String], data: &str, opis: &str, dawny: bool) -> (String, String) {
     let stary = n.streszczenie.clone();
     let mut tresc = tresc_wlasciwa(n);
     let mut opis = opis.to_owned();
@@ -391,23 +370,12 @@ pub(super) fn dopisz_zdania(
     if RE_DATA_POCZ.is_match(&dopisek) {
         data.clear();
     }
-    let wynik = format!(
-        "{}\n\n{}{}",
-        tresc.trim_end_matches(py_isspace),
-        data,
-        dopisek
-    );
+    let wynik = format!("{}\n\n{}{}", tresc.trim_end_matches(py_isspace), data, dopisek);
     (opis, py_strip(&wynik).to_owned())
 }
 
 /// `_tresc_notatki(tytul, streszczenie, tresc, linki, dodatek)`.
-pub(super) fn tresc_notatki(
-    tytul: &str,
-    streszczenie: &str,
-    tresc: &str,
-    linki: &[String],
-    dodatek: &str,
-) -> String {
+pub(super) fn tresc_notatki(tytul: &str, streszczenie: &str, tresc: &str, linki: &[String], dodatek: &str) -> String {
     let s = normalizuj_spacje(streszczenie);
     let s = s.trim_end_matches('.');
     let powiazane = if linki.is_empty() {
@@ -417,11 +385,7 @@ pub(super) fn tresc_notatki(
             .iter()
             .map(|l| {
                 let ostatni = l.rsplit('/').next().unwrap_or(l);
-                let prefiks = if ostatni.starts_with("_hub-") {
-                    "hub: "
-                } else {
-                    ""
-                };
+                let prefiks = if ostatni.starts_with("_hub-") { "hub: " } else { "" };
                 format!("- {prefiks}[[{l}]]")
             })
             .collect::<Vec<_>>()

@@ -5,13 +5,17 @@
 
 pub mod czuwanie;
 pub mod kompilacja;
+pub mod main_wiedzy;
+pub mod mapa;
 pub mod narzedzia;
 pub mod panel;
+pub mod porzadki;
 pub mod przed;
 pub mod schemat;
 pub mod szukanie;
 pub mod wyciag;
 pub mod zapisy;
+pub mod zasiew;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -37,8 +41,7 @@ struct Instancja {
 }
 
 static NASTEPNY_ID: AtomicU64 = AtomicU64::new(1);
-static INSTANCJE: LazyLock<Mutex<HashMap<u64, Arc<Mutex<Instancja>>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static INSTANCJE: LazyLock<Mutex<HashMap<u64, Arc<Mutex<Instancja>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 static PUSTY_OBIEKT: LazyLock<Value> = LazyLock::new(|| Value::Object(Map::new()));
 
@@ -58,10 +61,7 @@ fn tekst_wymagany<'a>(mapa: &'a Map<String, Value>, klucz: &str) -> Result<&'a s
             Rodzaj::ZlyTyp,
             format!("argument {klucz} musi być tekstem, jest {}", typ_pythona(v)),
         )),
-        None => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("brak argumentu: {klucz}"),
-        )),
+        None => Err(Blad::komunikat(Rodzaj::ZlyTyp, format!("brak argumentu: {klucz}"))),
     }
 }
 
@@ -82,14 +82,9 @@ fn id_arg(mapa: &Map<String, Value>) -> Result<u64, Blad> {
             if let Some(u) = n.as_u64() {
                 Ok(u)
             } else if let Some(i) = n.as_i64() {
-                u64::try_from(i).map_err(|_| {
-                    Blad::komunikat(Rodzaj::ZlaWartosc, "id musi być liczbą nieujemną")
-                })
+                u64::try_from(i).map_err(|_| Blad::komunikat(Rodzaj::ZlaWartosc, "id musi być liczbą nieujemną"))
             } else {
-                Err(Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    "id musi być liczbą całkowitą",
-                ))
+                Err(Blad::komunikat(Rodzaj::ZlaWartosc, "id musi być liczbą całkowitą"))
             }
         }
         Some(v) => Err(Blad::komunikat(
@@ -109,10 +104,7 @@ fn limit_arg(mapa: &Map<String, Value>) -> Result<usize, Blad> {
             } else if let Some(u) = n.as_u64() {
                 Ok(usize::try_from(u).unwrap_or(usize::MAX))
             } else {
-                Err(Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    "limit musi być liczbą całkowitą",
-                ))
+                Err(Blad::komunikat(Rodzaj::ZlaWartosc, "limit musi być liczbą całkowitą"))
             }
         }
         Some(v) if prawdziwa(v) => {
@@ -143,8 +135,7 @@ fn stan_domyslny(root: &Path) -> PathBuf {
     if let Some(v) = std::env::var_os("JARVO_STATE_DIR").filter(|v| !v.is_empty()) {
         return PathBuf::from(v);
     }
-    let root_abs =
-        jarvo_rdzen::system::realpath(root.as_os_str()).unwrap_or_else(|_| root.to_path_buf());
+    let root_abs = jarvo_rdzen::system::realpath(root.as_os_str()).unwrap_or_else(|_| root.to_path_buf());
     root_abs
         .parent()
         .map_or_else(|| PathBuf::from("state"), |p| p.join("state"))
@@ -177,20 +168,12 @@ fn sciezka_opcjonalna(mapa: &Map<String, Value>, klucz: &str) -> Result<Option<P
     }
 }
 
-fn init_instancja(
-    args: &Value,
-    mapa: &Map<String, Value>,
-    hermes: &Hermes<'_>,
-) -> Result<Value, Blad> {
+fn init_instancja(args: &Value, mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value, Blad> {
     let home = tekst_opcjonalny(mapa, "home");
     let sid = tekst_opcjonalny(mapa, "sid");
     let kontekst = {
         let t = tekst_opcjonalny(mapa, "kontekst");
-        if t.is_empty() {
-            "primary".to_owned()
-        } else {
-            t
-        }
+        if t.is_empty() { "primary".to_owned() } else { t }
     };
     let platforma = tekst_opcjonalny(mapa, "platforma");
     let mut profil = przed::Profil::nowy(Path::new(home.as_str()), &sid, &kontekst, &platforma)?;
@@ -219,16 +202,14 @@ fn profil_metoda(mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value
     let nazwa = tekst_wymagany(mapa, "nazwa")?;
     let args_metody_val = pod_wartosc(mapa, "args")?;
     let Some(args_metody) = args_metody_val.as_object() else {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            "argument args musi być obiektem",
-        ));
+        return Err(Blad::komunikat(Rodzaj::ZlyTyp, "argument args musi być obiektem"));
     };
     let instancja = {
         let rejestr = INSTANCJE.lock().unwrap_or_else(|e| e.into_inner());
-        rejestr.get(&id).cloned().ok_or_else(|| {
-            Blad::komunikat(Rodzaj::ZlaWartosc, format!("nieznana instancja: {id}"))
-        })?
+        rejestr
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, format!("nieznana instancja: {id}")))?
     };
     let mut straz = instancja.lock().unwrap_or_else(|e| e.into_inner());
     let Instancja { profil, wyciag } = &mut *straz;
@@ -237,15 +218,17 @@ fn profil_metoda(mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value
         "prefetch" => {
             let query = tekst_wymagany(args_metody, "query")?;
             let session_id = tekst_opcjonalny(args_metody, "session_id");
-            Ok(Value::String(
-                profil.prefetch(query, session_id.as_str(), hermes)?,
-            ))
+            Ok(Value::String(profil.prefetch(query, session_id.as_str(), hermes)?))
         }
         "get_tool_schemas" => narzedzia::schemas(&*profil, hermes),
         "handle_tool_call" => {
             let tool_name = tekst_wymagany(args_metody, "tool_name")?;
             let tool_args = pod_wartosc(args_metody, "args")?;
             narzedzia::narzedzie(&mut *profil, tool_name, tool_args, hermes)
+        }
+        "on_turn_start" => {
+            profil.on_turn_start(&tekst_opcjonalny(args_metody, "message"));
+            Ok(Value::Null)
         }
         "on_session_switch" => {
             let nowa = tekst_opcjonalny(args_metody, "new_session_id");
@@ -263,19 +246,40 @@ fn hak_op(mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value, Blad>
     let home = Path::new(home.as_str());
     match nazwa {
         "tik_kompilacji" | "on_kanban_dispatch_tick" => narzedzia::tik_kompilacji(home, hermes),
-        "karta_zamknieta" | "kanban_task_completed" => {
-            narzedzia::karta_zamknieta(home, args_haka, hermes)
-        }
-        "straznik" | "pre_tool_call" | "przed_tura" | "po_odpowiedzi" | "blokada_z_budzenia"
-        | "powod_needs_input" | "przed_zapytaniem" | "pre_api_request" | "po_zapytaniu"
-        | "post_api_request" | "api_request_error" | "karta_z_bazy" | "_karta_z_bazy"
-        | "limit_generacji" | "_limit_generacji" | "bez_etapu_oceny" | "_bez_etapu_oceny"
-        | "sprawdz_zamkniecie_karty" | "_sprawdz_zamkniecie_karty" | "budzet_wzroku"
-        | "_budzet_wzroku" | "budzet_researchu" | "_budzet_researchu" | "poza_zakresem_marki"
-        | "_poza_zakresem_marki" | "zapis_w_skarbcu" | "_zapis_w_skarbcu" | "dziury_w_wyniku"
-        | "_dziury_w_wyniku" | "numer_karty" | "_numer_karty" | "ciemne" | "rutyny_czekaja" => {
-            czuwanie::hak(home, nazwa, args_haka, hermes)
-        }
+        "karta_zamknieta" | "kanban_task_completed" => narzedzia::karta_zamknieta(home, args_haka, hermes),
+        "straznik"
+        | "pre_tool_call"
+        | "przed_tura"
+        | "po_odpowiedzi"
+        | "blokada_z_budzenia"
+        | "powod_needs_input"
+        | "przed_zapytaniem"
+        | "pre_api_request"
+        | "po_zapytaniu"
+        | "post_api_request"
+        | "api_request_error"
+        | "karta_z_bazy"
+        | "_karta_z_bazy"
+        | "limit_generacji"
+        | "_limit_generacji"
+        | "bez_etapu_oceny"
+        | "_bez_etapu_oceny"
+        | "sprawdz_zamkniecie_karty"
+        | "_sprawdz_zamkniecie_karty"
+        | "budzet_wzroku"
+        | "_budzet_wzroku"
+        | "budzet_researchu"
+        | "_budzet_researchu"
+        | "poza_zakresem_marki"
+        | "_poza_zakresem_marki"
+        | "zapis_w_skarbcu"
+        | "_zapis_w_skarbcu"
+        | "dziury_w_wyniku"
+        | "_dziury_w_wyniku"
+        | "numer_karty"
+        | "_numer_karty"
+        | "ciemne"
+        | "rutyny_czekaja" => czuwanie::hak(home, nazwa, args_haka, hermes),
         _ => wyciag::hak(home, nazwa, args_haka, hermes),
     }
 }
@@ -323,13 +327,13 @@ fn ocena_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
     let limit = limit_arg(mapa)?;
     let pomin = pomin_tozsamosc_arg(mapa);
     let mut ix = Indeks::nowy(sk)?;
-    let wynik = (|| -> Result<Value, Blad> {
+    let wynik = {
         let opcje: szukanie::Szukanie<'_> = szukanie::Szukanie {
             limit,
             ..Default::default()
         };
         szukanie::ocena(&mut ix, zestaw, opcje, &pomin)
-    })();
+    };
     ix.zamknij();
     wynik
 }
@@ -366,12 +370,50 @@ fn zapisz_szkic_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
 pub fn dyspozytor(nazwa: &str, args: &Value, hermes: &Hermes<'_>) -> Result<Value, Blad> {
     let operacja = nazwa.strip_prefix("wiedza.").unwrap_or(nazwa);
     let Some(mapa) = args.as_object() else {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            "argumenty operacji muszą być obiektem",
-        ));
+        return Err(Blad::komunikat(Rodzaj::ZlyTyp, "argumenty operacji muszą być obiektem"));
     };
     match operacja {
+        op if op.starts_with("mapa.") => mapa::wywolaj(op, args),
+        "schemat.schema" => Ok(serde_json::json!([schemat::schemat_narzedzia(), schemat::MAX_ZNAKOW])),
+        "schemat.rozmiar" => Ok(serde_json::json!(schemat::rozmiar(tekst_wymagany(mapa, "svg")?)?)),
+        "schemat.wymiary" => Ok(serde_json::json!(schemat::wymiary(tekst_wymagany(mapa, "svg")?)?)),
+        "schemat.strona" => {
+            let bok = |k| {
+                args.get(k)
+                    .and_then(Value::as_u64)
+                    .and_then(|v| u32::try_from(v).ok())
+                    .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "nieprawidłowy wymiar schematu"))
+            };
+            schemat::strona(tekst_wymagany(mapa, "svg")?, bok("w")?, bok("h")?).map(Value::String)
+        }
+        "schemat.slug" => Ok(Value::String(schemat::slug(tekst_wymagany(mapa, "tekst")?))),
+        "schemat.chromium" => Ok(Value::from(schemat::chromium())),
+        "schemat.renderuj" => {
+            let plik = schemat::renderuj(
+                tekst_wymagany(mapa, "svg")?,
+                tekst_wymagany(mapa, "tytul")?,
+                Path::new(tekst_wymagany(mapa, "katalog")?),
+                args.get("przegladarka").and_then(Value::as_str),
+            )?;
+            Ok(Value::String(tekst_sciezki(&plik)))
+        }
+        "schemat.pelny_png" => Ok(Value::Bool(schemat::pelny_png(Path::new(tekst_wymagany(
+            mapa, "plik",
+        )?)))),
+        "schemat.katalog" => {
+            let katalog = schemat::katalog_schematow(sciezka_opcjonalna(mapa, "home")?.as_deref())?;
+            Ok(Value::String(tekst_sciezki(&katalog)))
+        }
+        "main" => {
+            let zly_typ = || Blad::komunikat(Rodzaj::ZlyTyp, "argv musi być listą napisów");
+            let argv = args["argv"]
+                .as_array()
+                .ok_or_else(zly_typ)?
+                .iter()
+                .map(|v| v.as_str().map(str::to_owned).ok_or_else(zly_typ))
+                .collect::<Result<Vec<_>, _>>()?;
+            main_wiedzy::uruchom(&argv, hermes).map(Value::from)
+        }
         "init" => init_instancja(args, mapa, hermes),
         "shutdown" => shutdown_instancja(mapa),
         "profil" => profil_metoda(mapa, hermes),

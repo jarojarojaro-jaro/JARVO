@@ -2629,7 +2629,9 @@ pub fn analizuj_terminal(
                         if prog == "set" && (t == "allexport" || t == "-a" || czy_set_a(&t)) {
                             a.nieznane = true;
                         }
-                        if prog != "unset" && let Some(mm) = m {
+                        if prog != "unset"
+                            && let Some(mm) = m
+                        {
                             let wartosc = if mm.plus {
                                 None
                             } else {
@@ -2689,8 +2691,15 @@ pub fn analizuj_terminal(
                 let argumenty_celu = argumenty(cel, &zmienne, dom);
                 if let Some(k) = kasowania.as_mut() {
                     for x in &argumenty_celu {
-                        kasowanie::dodaj_cel(k, x, cwd.as_deref(), dom, &forma, "oproznij",
-                            kasowanie::FlagiCelu::nowe(false, false, pusto));
+                        kasowanie::dodaj_cel(
+                            k,
+                            x,
+                            cwd.as_deref(),
+                            dom,
+                            &forma,
+                            "oproznij",
+                            kasowanie::FlagiCelu::nowe(false, false, pusto),
+                        );
                     }
                 }
             }

@@ -864,7 +864,11 @@ pub struct FlagiCelu {
 
 impl FlagiCelu {
     pub const fn nowe(rekurencyjne: bool, wymuszone: bool, pusto: bool) -> Self {
-        Self { rekurencyjne, wymuszone, pusto }
+        Self {
+            rekurencyjne,
+            wymuszone,
+            pusto,
+        }
     }
 }
 
@@ -877,7 +881,11 @@ pub fn dodaj_cel(
     rodzaj: &str,
     flagi: FlagiCelu,
 ) {
-    let FlagiCelu { rekurencyjne: rek, wymuszone: wym, pusto } = flagi;
+    let FlagiCelu {
+        rekurencyjne: rek,
+        wymuszone: wym,
+        pusto,
+    } = flagi;
     let t = match &arg.tekst {
         None => {
             wynik.push(nowe_kasowanie(forma, rodzaj, None, &arg.pokaz, rek, wym, pusto));
@@ -1347,7 +1355,15 @@ fn find_cmd(argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowani
             tekst: Some(".".to_string()),
             pokaz: ".".to_string(),
         };
-        dodaj_cel(wynik, &domyslny, cwd, dom, forma, rodzaj, FlagiCelu::nowe(true, true, false));
+        dodaj_cel(
+            wynik,
+            &domyslny,
+            cwd,
+            dom,
+            forma,
+            rodzaj,
+            FlagiCelu::nowe(true, true, false),
+        );
     } else {
         for a in starty {
             dodaj_cel(wynik, a, cwd, dom, forma, rodzaj, FlagiCelu::nowe(true, true, false));
@@ -1394,12 +1410,7 @@ fn rsync(argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>)
     for z in zrodla {
         let zt = z.plaski();
         let efekt = match (cel.tekst.as_ref(), zt.as_deref()) {
-            (Some(ct), Some(zs))
-                if !(zs.ends_with('/')
-                    || zs.ends_with('\\')
-                    || zs.ends_with("/.")
-                    || zs == ".") =>
-            {
+            (Some(ct), Some(zs)) if !(zs.ends_with('/') || zs.ends_with('\\') || zs.ends_with("/.") || zs == ".") => {
                 let zt_trim = zs.trim_end_matches(['/', '\\']);
                 let ostatni = zt_trim.rsplit(['/', '\\', ':']).next().unwrap_or("");
                 Arg {
@@ -1588,7 +1599,15 @@ pub fn kasowania_polecenia(
     } else if prog == "unlink" {
         for a in &argi {
             if !a.plaski().unwrap_or_default().starts_with('-') {
-                dodaj_cel(wynik, a, cwd.as_deref(), dom, "unlink", "plik", FlagiCelu::nowe(false, false, false));
+                dodaj_cel(
+                    wynik,
+                    a,
+                    cwd.as_deref(),
+                    dom,
+                    "unlink",
+                    "plik",
+                    FlagiCelu::nowe(false, false, false),
+                );
             }
         }
     } else if prog == "shred" {
@@ -1606,7 +1625,15 @@ pub fn kasowania_polecenia(
                     false,
                 ));
             } else {
-                dodaj_cel(wynik, a, cwd.as_deref(), dom, "shred", "oproznij", FlagiCelu::nowe(false, false, true));
+                dodaj_cel(
+                    wynik,
+                    a,
+                    cwd.as_deref(),
+                    dom,
+                    "shred",
+                    "oproznij",
+                    FlagiCelu::nowe(false, false, true),
+                );
             }
         }
     } else if prog == "find" {
@@ -1695,7 +1722,15 @@ pub fn kasowania_polecenia(
         if !append {
             for a in &argi {
                 if !a.plaski().unwrap_or_default().starts_with('-') {
-                    dodaj_cel(wynik, a, cwd.as_deref(), dom, "tee", "oproznij", FlagiCelu::nowe(false, false, false));
+                    dodaj_cel(
+                        wynik,
+                        a,
+                        cwd.as_deref(),
+                        dom,
+                        "tee",
+                        "oproznij",
+                        FlagiCelu::nowe(false, false, false),
+                    );
                 }
             }
         }
@@ -1859,7 +1894,15 @@ fn kasowania_obcego_kodu(kod: &str, prog: &str, cwd: Option<&str>, dom: &str, wy
         let prefiks = calkowite.split('(').next().unwrap_or("").trim();
         let forma = format!("{prog}: {prefiks}");
         let arg = Arg { tekst: sciezka, pokaz };
-        dodaj_cel(wynik, &arg, cwd, dom, &forma, "usun", FlagiCelu::nowe(true, true, false));
+        dodaj_cel(
+            wynik,
+            &arg,
+            cwd,
+            dom,
+            &forma,
+            "usun",
+            FlagiCelu::nowe(true, true, false),
+        );
     }
 }
 

@@ -100,10 +100,7 @@ pub unsafe extern "C" fn jarvo_hak(
                     let tekst = blad.to_string();
                     Value::Array(vec![
                         Value::Bool(false),
-                        Value::Array(vec![
-                            Value::String(nazwa_wyjatku),
-                            Value::String(tekst),
-                        ]),
+                        Value::Array(vec![Value::String(nazwa_wyjatku), Value::String(tekst)]),
                     ])
                 }
             };

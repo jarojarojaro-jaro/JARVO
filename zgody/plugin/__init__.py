@@ -12,6 +12,8 @@ import threading
 from pathlib import Path
 from typing import Any, Optional, Tuple
 
+if (repo := os.environ.get("JARVO_REPO")) and repo not in sys.path:
+    sys.path.append(repo)
 from jarvo.wtyczki import wywolaj
 
 logger = logging.getLogger(__name__)

@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use jarvo_zgody::{ustaw_zwrotny, urzadzenia};
+use jarvo_zgody::{urzadzenia, ustaw_zwrotny};
 use serde_json::{Value, json};
 
 static LICZNIK: AtomicU32 = AtomicU32::new(0);

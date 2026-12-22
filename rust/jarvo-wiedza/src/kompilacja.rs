@@ -51,9 +51,8 @@ pub const KANDYDATOW_FOLDERU: usize = 2;
 pub const MIN_ALIASU: usize = 4;
 pub const WEKTORY_CZAS_NARZEDZIA_S: f64 = 2.0;
 
-pub static LIMIT_KONTA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)RateLimit|\b429\b|usage limit").expect("LIMIT_KONTA")
-});
+pub static LIMIT_KONTA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)RateLimit|\b429\b|usage limit").expect("LIMIT_KONTA"));
 
 static RE_H1_SZKIC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^# [^\n]*\n").expect("RE_H1_SZKIC"));
 
@@ -162,11 +161,7 @@ struct Kompilacja<'a, 'h> {
 /// Punkt wejścia kompilacji skarbca: `args` to obiekt nazwanych argumentów konstruktora
 /// (`limit_szkicow`, `limit_notatek`, `na_sucho`, opcjonalnie `rownolegle`/`ROWNOLEGLE` i `max_tokens`),
 /// a `hermes` to cienki styk wywołań.
-pub fn kompiluj(
-    sk: &Skarbiec,
-    args: &Value,
-    hermes: &crate::Hermes<'_>,
-) -> Result<Value, Blad> {
+pub fn kompiluj(sk: &Skarbiec, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let mut k: Kompilacja<'_, '_> = Kompilacja::nowa(sk, args, hermes)?;
     k.uruchom()
 }
@@ -251,10 +246,8 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         match self.raport.get_mut("bledy_opis") {
             Some(Value::Array(a)) => a.push(Value::String(tekst)),
             _ => {
-                self.raport.insert(
-                    "bledy_opis".to_owned(),
-                    Value::Array(vec![Value::String(tekst)]),
-                );
+                self.raport
+                    .insert("bledy_opis".to_owned(), Value::Array(vec![Value::String(tekst)]));
             }
         }
     }
@@ -291,8 +284,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             self.blok = Some(b);
             Ok(true)
         } else {
-            self.raport
-                .insert("powod_blokady".to_owned(), Value::String(b.powod()));
+            self.raport.insert("powod_blokady".to_owned(), Value::String(b.powod()));
             Ok(false)
         }
     }
@@ -306,18 +298,9 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
     fn lint(&mut self, ix: &mut Indeks) -> Map<String, Value> {
         match jarvo_skarbiec::lint::lint(&self.sk, ix) {
             Ok(r) => {
-                let bledy = r
-                    .get("bledy")
-                    .and_then(Value::as_array)
-                    .map_or(0, |a| a.len());
-                let ostrzezenia = r
-                    .get("ostrzezenia")
-                    .and_then(Value::as_array)
-                    .map_or(0, |a| a.len());
-                let informacje = r
-                    .get("informacje")
-                    .and_then(Value::as_array)
-                    .map_or(0, |a| a.len());
+                let bledy = r.get("bledy").and_then(Value::as_array).map_or(0, |a| a.len());
+                let ostrzezenia = r.get("ostrzezenia").and_then(Value::as_array).map_or(0, |a| a.len());
+                let informacje = r.get("informacje").and_then(Value::as_array).map_or(0, |a| a.len());
                 let mut out = Map::new();
                 out.insert("bledy".to_owned(), Value::from(bledy as i64));
                 out.insert("ostrzezenia".to_owned(), Value::from(ostrzezenia as i64));
@@ -349,11 +332,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             let marki: Vec<String> = zakres
                 .iter()
                 .filter(|z| z.starts_with("brands/"))
-                .filter_map(|z| {
-                    z.trim_end_matches('/')
-                        .split_once('/')
-                        .map(|(_, m)| m.to_owned())
-                })
+                .filter_map(|z| z.trim_end_matches('/').split_once('/').map(|(_, m)| m.to_owned()))
                 .collect();
             let mut wszystkie: Vec<String> = Vec::new();
             for m in &marki {
@@ -384,15 +363,9 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
         let pid = std::process::id();
-        let mut cel = p.with_file_name(format!(
-            "{stem}.kompilacja-{}-{pid}.md",
-            pomoc::czas_ns()
-        ));
+        let mut cel = p.with_file_name(format!("{stem}.kompilacja-{}-{pid}.md", pomoc::czas_ns()));
         while cel.exists() {
-            cel = p.with_file_name(format!(
-                "{stem}.kompilacja-{}-{pid}.md",
-                pomoc::czas_ns()
-            ));
+            cel = p.with_file_name(format!("{stem}.kompilacja-{}-{pid}.md", pomoc::czas_ns()));
         }
         zamien_plik(p, &cel)?;
         Ok(Some(cel))
@@ -503,8 +476,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 continue;
             }
             let meta = fs::metadata(&p).map_err(|e| Blad::systemu(e, &p))?;
-            if jarvo_skarbiec::skarbiec::czas_epoch() - mtime_f64(&meta)
-                > (ZROBIONE_DNI as f64) * 86400.0
+            if jarvo_skarbiec::skarbiec::czas_epoch() - mtime_f64(&meta) > (ZROBIONE_DNI as f64) * 86400.0
                 && fs::remove_file(&p).is_ok()
             {
                 n += 1;
@@ -521,8 +493,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             return Ok(Value::Object(self.raport.clone()));
         }
         if !self.na_sucho && !self.blokada()? {
-            self.raport
-                .insert("zablokowana".to_owned(), Value::Bool(true));
+            self.raport.insert("zablokowana".to_owned(), Value::Bool(true));
             return Ok(Value::Object(self.raport.clone()));
         }
         let mut ix = match Indeks::nowy(self.sk.clone()) {
@@ -550,18 +521,10 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             let lp = self.lint(ix);
             self.raport.insert("lint_przed".to_owned(), Value::Object(lp));
         }
-        let do_zrobienia: Vec<PathBuf> = szkice
-            .iter()
-            .take(self.limit_szkicow)
-            .cloned()
-            .collect();
+        let do_zrobienia: Vec<PathBuf> = szkice.iter().take(self.limit_szkicow).cloned().collect();
         let zastapione = self.zastapione(&do_zrobienia)?;
         let klient = KlientWektorow::nowy(&self.sk.stan, Some(WEKTORY_CZAS_NARZEDZIA_S));
-        self.wektory = if klient.dostepny() {
-            Some(klient)
-        } else {
-            None
-        };
+        self.wektory = if klient.dostepny() { Some(klient) } else { None };
         let do_len = do_zrobienia.len();
         let mut i = 0usize;
         let mut przerwany = false;
@@ -578,10 +541,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                if !self.na_sucho
-                    && nazwa_p.starts_with("pamiec-")
-                    && !nazwa_p.contains(".kompilacja-")
-                {
+                if !self.na_sucho && nazwa_p.starts_with("pamiec-") && !nazwa_p.contains(".kompilacja-") {
                     match self.przejmij_szkic_pamieci(&p)? {
                         Some(np) => p = np,
                         None => {
@@ -640,12 +600,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                         .unwrap_or_default();
                     let lista: Vec<String> = kand
                         .iter()
-                        .map(|k| {
-                            k.get("sciezka")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_owned()
-                        })
+                        .map(|k| k.get("sciezka").and_then(Value::as_str).unwrap_or("").to_owned())
                         .collect();
                     let zlaczone = lista.join(", ");
                     let opis = if zlaczone.is_empty() {
@@ -661,11 +616,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             let fala_len = fala.len();
             let odpowiedzi = self.modele_rownolegle(&fala)?;
             let mut zapisane_w_fali: HashSet<String> = HashSet::new();
-            for (j, ((p, szkic, mut kand), mut odp)) in fala
-                .into_iter()
-                .zip(odpowiedzi.into_iter())
-                .enumerate()
-            {
+            for (j, ((p, szkic, mut kand), mut odp)) in fala.into_iter().zip(odpowiedzi).enumerate() {
                 if przerwany || self._dotkniete >= self.limit_notatek {
                     self.ink_raport("pominiete", 1);
                     continue;
@@ -675,20 +626,10 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     let swiezi = self.kandydaci(ix, &szkic)?;
                     let mut dotyka: HashSet<String> = HashSet::new();
                     for x in &kand {
-                        dotyka.insert(
-                            x.get("sciezka")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_owned(),
-                        );
+                        dotyka.insert(x.get("sciezka").and_then(Value::as_str).unwrap_or("").to_owned());
                     }
                     for x in &swiezi {
-                        dotyka.insert(
-                            x.get("sciezka")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_owned(),
-                        );
+                        dotyka.insert(x.get("sciezka").and_then(Value::as_str).unwrap_or("").to_owned());
                     }
                     if let Some(wyniki_odp) = odp.wyniki.as_ref() {
                         for c in self.cele(wyniki_odp, &szkic)? {
@@ -714,11 +655,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     None
                 };
                 if let Some(cel) = wlasna {
-                    let nowy = self.nowa_wersja(
-                        &szkic,
-                        wyniki.as_ref().map(|w| w.as_slice()).unwrap_or(&[]),
-                        &cel,
-                    )?;
+                    let nowy = self.nowa_wersja(&szkic, wyniki.as_deref().unwrap_or(&[]), &cel)?;
                     wyniki = Some(vec![Value::Object(nowy)]);
                 }
                 let nazwa_p = p
@@ -751,10 +688,8 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     if !self._awaria.is_empty() {
                         let reszta = (fala_len - j - 1) + (do_len - i);
                         self.ink_raport("pominiete", (do_len - i) as i64);
-                        self.raport.insert(
-                            "przerwana".to_owned(),
-                            Value::String(self._awaria.clone()),
-                        );
+                        self.raport
+                            .insert("przerwana".to_owned(), Value::String(self._awaria.clone()));
                         wpisy.push(format!(
                             "przebieg przerwany po błędzie wywołania modelu ({}); {} szkiców czeka bez zmiany licznika prób",
                             self._awaria, reszta
@@ -783,10 +718,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                             bledy.push(format!("błąd zapisu wyniku {nr}: {msg}"));
                         }
                         Err(BladZapisu::Blad(b)) => {
-                            bledy.push(format!(
-                                "błąd zapisu wyniku {nr}: {}",
-                                pomoc::nazwa_wyjatku(&b)
-                            ));
+                            bledy.push(format!("błąd zapisu wyniku {nr}: {}", pomoc::nazwa_wyjatku(&b)));
                         }
                     }
                 }
@@ -856,21 +788,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             tekst.push_str(&format!(" · pominięte (limit): {pominiete}"));
         }
         if !self._czasy.is_empty() {
-            let max = self
-                ._czasy
-                .iter()
-                .cloned()
-                .fold(f64::NEG_INFINITY, |a, b| a.max(b));
+            let max = self._czasy.iter().cloned().fold(f64::NEG_INFINITY, |a, b| a.max(b));
             tekst.push_str(&format!(" · model najdłużej: {max:.0} s"));
         }
         tekst.push('\n');
-        tekst.push_str(
-            &wpisy
-                .iter()
-                .map(|w| format!("- {w}"))
-                .collect::<Vec<_>>()
-                .join("\n"),
-        );
+        tekst.push_str(&wpisy.iter().map(|w| format!("- {w}")).collect::<Vec<_>>().join("\n"));
         self.sk.dopisz_log("kompilacja", &tekst)?;
         let git = self.sk.punkt_zapisu(&format!(
             "kompilacja: {nowe} nowych, {aktualizacje} aktualizacji, {sprzeczne} sprzecznych"
@@ -891,10 +813,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         obj.insert("raport".to_owned(), Value::Object(bez_wpisow));
         let tresc = dumps(&Value::Object(obj), false, false, Some(1));
         let cel = self.sk.stan.join("wiedza-kompilacja.json");
-        let tmp = cel.with_file_name(format!(
-            "wiedza-kompilacja.json.{}.tmp",
-            std::process::id()
-        ));
+        let tmp = cel.with_file_name(format!("wiedza-kompilacja.json.{}.tmp", std::process::id()));
         let mut ok = fs::write(&tmp, tresc.as_bytes()).is_ok();
         if ok {
             ok = zamien_plik(&tmp, &cel).is_ok();
@@ -905,4 +824,3 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         Ok(())
     }
 }
-

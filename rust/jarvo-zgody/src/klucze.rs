@@ -2004,10 +2004,7 @@ fn bez_paniki<F, R>(f: F) -> Option<R>
 where
     F: FnOnce() -> R,
 {
-    match panic::catch_unwind(AssertUnwindSafe(move || f())) {
-        Ok(wynik) => Some(wynik),
-        Err(_) => None,
-    }
+    panic::catch_unwind(AssertUnwindSafe(f)).ok()
 }
 
 fn ostrzez(tresc: &str) {
@@ -2111,10 +2108,11 @@ static SEKRETY_OSOBNO: LazyLock<Vec<(Vec<&'static str>, Wzor)>> = LazyLock::new(
 /// Wzorce znanych kluczy: redakcja Hermesa (gdy jest), SEKRETY, Bearer/Basic, hasło w adresie.
 pub fn maskuj_wzorce(tekst: &str, json_tekst: bool) -> String {
     let mut wynik = tekst.to_owned();
-    if !json_tekst && wynik.chars().count() <= HERMES_DO {
-        if let Some(zredagowany) = bez_paniki(|| crate::kontekst::redaguj(&wynik)) {
-            wynik = zredagowany;
-        }
+    if !json_tekst
+        && wynik.chars().count() <= HERMES_DO
+        && let Some(zredagowany) = bez_paniki(|| crate::kontekst::redaguj(&wynik))
+    {
+        wynik = zredagowany;
     }
     for (bramki, wzor) in &*SEKRETY_OSOBNO {
         if bramki.iter().any(|b| wynik.contains(*b)) {

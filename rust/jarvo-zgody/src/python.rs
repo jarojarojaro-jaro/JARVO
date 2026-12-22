@@ -241,7 +241,15 @@ pub fn kasowania_pythona(kod: &str, cwd: Option<&str>, dom: &str, wynik: &mut Ve
                 pokaz: pokaz.clone(),
             };
             let forma = format!("{ostatnia} (Python)");
-            dodaj_cel(wynik, &arg, cwd, dom, &forma, "usun", FlagiCelu::nowe(true, true, false));
+            dodaj_cel(
+                wynik,
+                &arg,
+                cwd,
+                dom,
+                &forma,
+                "usun",
+                FlagiCelu::nowe(true, true, false),
+            );
         } else if matches!(pelna, "os.remove" | "os.unlink" | "remove" | "unlink") {
             if let Some(sciezka) = call.delete.as_deref().filter(|s| !s.is_empty()) {
                 let arg = Arg {
@@ -249,7 +257,15 @@ pub fn kasowania_pythona(kod: &str, cwd: Option<&str>, dom: &str, wynik: &mut Ve
                     pokaz: pokaz.clone(),
                 };
                 let forma = format!("{pelna} (Python)");
-                dodaj_cel(wynik, &arg, cwd, dom, &forma, "plik", FlagiCelu::nowe(false, false, false));
+                dodaj_cel(
+                    wynik,
+                    &arg,
+                    cwd,
+                    dom,
+                    &forma,
+                    "plik",
+                    FlagiCelu::nowe(false, false, false),
+                );
             }
         } else if call.attr && ostatnia == "unlink" {
             if let Some(sciezka) = call.receiver.as_deref().filter(|s| !s.is_empty()) {

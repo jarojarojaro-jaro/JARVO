@@ -18,9 +18,8 @@ use jarvo_rdzen::fundament::json::{parsuj, prawdziwa, repr_float, tekst_pythona,
 use jarvo_rdzen::system::{py_isspace, py_split, py_strip};
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec::{
-    ARCHIWUM, DATA_RE, INDEKS_SWIEZY_S, KOLEJNOSC_TOZSAMOSCI, MAX_ZNAKOW_WEKTORA, NOTATKI_PAMIECI,
-    POZA_WYSZUKIWANIEM, PROFIL_TOZSAMOSCI, STOPSLOWA, Skarbiec, bez_ogonkow, czas_epoch, czytaj_tekst_zastepczo,
-    podsumowanie_huba,
+    ARCHIWUM, DATA_RE, INDEKS_SWIEZY_S, KOLEJNOSC_TOZSAMOSCI, MAX_ZNAKOW_WEKTORA, NOTATKI_PAMIECI, POZA_WYSZUKIWANIEM,
+    PROFIL_TOZSAMOSCI, STOPSLOWA, Skarbiec, bez_ogonkow, czas_epoch, czytaj_tekst_zastepczo, podsumowanie_huba,
 };
 use jarvo_skarbiec::wektory::KlientWektorow;
 
@@ -62,8 +61,7 @@ pub const MAPA_NOTATKA: &str = "jarvo/jak działa jarvo";
 const MAPA_AGENTA_PREFIKS: &str = "jak działa ";
 const KOLUMNY: &str = "p.sciezka, p.tytul, p.streszczenie, p.typ, p.status, p.folder, p.agent, p.zmieniono";
 
-static SLOWO_PY_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[\p{L}\p{N}_]+").expect("SLOWO_PY_RE"));
+static SLOWO_PY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}_]+").expect("SLOWO_PY_RE"));
 
 /// Opcje wyszukiwania i przypomnień (`Indeks.szukaj`, `notatki_przypomnienia`, `ocena`).
 #[derive(Debug, Clone, Copy)]
@@ -187,9 +185,9 @@ pub fn w_zakresie(rel: &str, zakres: &[String]) -> bool {
     let przycieta = py_strip(rel);
     let bez_ukosnikow = przycieta.trim_matches('/');
     let rel = bez_ukosnikow.strip_suffix(".md").unwrap_or(bez_ukosnikow);
-    zakres.iter().any(|z| {
-        rel == z.trim_end_matches('/') || (z.ends_with('/') && rel.starts_with(z.as_str()))
-    })
+    zakres
+        .iter()
+        .any(|z| rel == z.trim_end_matches('/') || (z.ends_with('/') && rel.starts_with(z.as_str())))
 }
 
 /// `folder_w_zakresie(folder, zakres)`: folder `wiedza_szukaj` w zakresie agenta.
@@ -212,10 +210,7 @@ pub fn warunek_zakresu(zakres: &[String]) -> (String, Vec<String>) {
     for z in zakres {
         if z.ends_with('/') {
             czesci.push("sciezka LIKE ? ESCAPE '\\'".to_owned());
-            let ucieczka = z
-                .replace('\\', "\\\\")
-                .replace('%', "\\%")
-                .replace('_', "\\_");
+            let ucieczka = z.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
             arg.push(format!("{ucieczka}%"));
         } else {
             czesci.push("sciezka = ?".to_owned());
@@ -230,10 +225,7 @@ pub fn warunek_zakresu(zakres: &[String]) -> (String, Vec<String>) {
 /// `_slowa_lista(s)`: słowa po `bez_ogonkow` i `lower`, z zachowaniem kolejności i powtórzeń.
 pub fn slowa_lista(s: &str) -> Vec<String> {
     let zlozone = bez_ogonkow(s).to_lowercase();
-    SLOWO_PY_RE
-        .find_iter(&zlozone)
-        .map(|m| m.as_str().to_owned())
-        .collect()
+    SLOWO_PY_RE.find_iter(&zlozone).map(|m| m.as_str().to_owned()).collect()
 }
 
 /// `_ma_fraze(slowa, fraza)`: fraza aliasu w słowach pytania; słowo od 4 liter pasuje też w odmianie.
@@ -278,11 +270,7 @@ pub fn zdania_zapytania(q: &str) -> Vec<String> {
             }
         }
     }
-    if out.is_empty() {
-        vec![q.to_owned()]
-    } else {
-        out
-    }
+    if out.is_empty() { vec![q.to_owned()] } else { out }
 }
 
 /// Odpowiednik `re.split(r"(?<=[.!?])\s+|\n+| — ", q)` bez lookbehind.
@@ -293,10 +281,7 @@ fn podziel_zdania(q: &str) -> Vec<String> {
     let mut i = 0usize;
     while i < znaki.len() {
         let mut koniec: Option<usize> = None;
-        if i > 0
-            && matches!(znaki[i - 1], '.' | '!' | '?')
-            && py_isspace(znaki[i])
-        {
+        if i > 0 && matches!(znaki[i - 1], '.' | '!' | '?') && py_isspace(znaki[i]) {
             let mut j = i;
             while j < znaki.len() && py_isspace(znaki[j]) {
                 j += 1;
@@ -308,11 +293,7 @@ fn podziel_zdania(q: &str) -> Vec<String> {
                 j += 1;
             }
             koniec = Some(j);
-        } else if i + 2 < znaki.len()
-            && znaki[i] == ' '
-            && znaki[i + 1] == '—'
-            && znaki[i + 2] == ' '
-        {
+        } else if i + 2 < znaki.len() && znaki[i] == ' ' && znaki[i + 1] == '—' && znaki[i + 2] == ' ' {
             koniec = Some(i + 3);
         }
         if let Some(j) = koniec {
@@ -346,7 +327,9 @@ pub fn wektor_do_bajtow(v: &[f32]) -> Vec<u8> {
 pub fn wektor_z_bajtow(b: &[u8]) -> Vec<f32> {
     let dl = b.len() - b.len() % 4;
     b[..dl]
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
         .collect()
 }
@@ -399,11 +382,7 @@ pub fn najblizsze_wektory(
             .unwrap_or(Ordering::Equal)
             .then_with(|| a.1.cmp(&b.1))
     });
-    wyniki
-        .into_iter()
-        .take(n)
-        .map(|(w, s)| (s, -w))
-        .collect()
+    wyniki.into_iter().take(n).map(|(w, s)| (s, -w)).collect()
 }
 
 // ------------------------------------------------------------------------------------------------ indeks: szukanie
@@ -415,10 +394,7 @@ pub fn slowa(q: &str) -> Vec<String> {
     let mut out = Vec::new();
     for m in SLOWO_PY_RE.find_iter(&male) {
         let w = m.as_str();
-        if w.chars().count() >= 2
-            && !STOPSLOWA.iter().any(|s| *s == w)
-            && widziane.insert(w.to_owned())
-        {
+        if w.chars().count() >= 2 && !STOPSLOWA.contains(&w) && widziane.insert(w.to_owned()) {
             out.push(w.to_owned());
         }
     }
@@ -464,27 +440,17 @@ pub fn slowa_informacyjne(ix: &Indeks, q: &str, n: usize) -> Result<Vec<String>,
     let sql = format!("SELECT {podzapytania}");
     let paramy: Vec<String> = ocenione.iter().map(|w| format!("\"{w}\"*")).collect();
     let db = ix.baza()?;
-    let licznosci: Vec<i64> = db.query_row(
-        &sql,
-        params_from_iter(paramy.iter().map(String::as_str)),
-        |r| {
-            (0..ocenione.len())
-                .map(|i| r.get::<_, i64>(i))
-                .collect::<rusqlite::Result<Vec<i64>>>()
-        },
-    )?;
-    let mut trafne: Vec<usize> = (0..ocenione.len())
-        .filter(|&i| licznosci[i] != 0)
-        .collect();
+    let licznosci: Vec<i64> = db.query_row(&sql, params_from_iter(paramy.iter().map(String::as_str)), |r| {
+        (0..ocenione.len())
+            .map(|i| r.get::<_, i64>(i))
+            .collect::<rusqlite::Result<Vec<i64>>>()
+    })?;
+    let mut trafne: Vec<usize> = (0..ocenione.len()).filter(|&i| licznosci[i] != 0).collect();
     if trafne.is_empty() {
         return Ok(lista.into_iter().take(n).collect());
     }
     trafne.sort_by_key(|&i| licznosci[i]);
-    let wybrane: HashSet<String> = trafne
-        .into_iter()
-        .take(n)
-        .map(|i| ocenione[i].clone())
-        .collect();
+    let wybrane: HashSet<String> = trafne.into_iter().take(n).map(|i| ocenione[i].clone()).collect();
     Ok(lista.into_iter().filter(|w| wybrane.contains(w)).collect())
 }
 
@@ -686,11 +652,8 @@ fn dopuszczona(
             return false;
         };
         let bez_ukosnikow = folder.trim_matches('/');
-        let pierwszy = bez_ukosnikow
-            .split_once('/')
-            .map_or(bez_ukosnikow, |(a, _)| a);
-        return pierwszy == ARCHIWUM
-            && s.starts_with(&format!("{}/", folder.trim_end_matches('/')));
+        let pierwszy = bez_ukosnikow.split_once('/').map_or(bez_ukosnikow, |(a, _)| a);
+        return pierwszy == ARCHIWUM && s.starts_with(&format!("{}/", folder.trim_end_matches('/')));
     }
     if !zrodla && POZA_WYSZUKIWANIEM.iter().any(|p| s.starts_with(*p)) {
         return false;
@@ -771,11 +734,7 @@ fn bm25(ix: &Indeks, zap: &str, ile: usize, zakres: &[String]) -> Result<Vec<(Wp
     }
     let mut kolejnosc: Vec<(f64, bool, i64)> = top
         .iter()
-        .filter_map(|&(i, w)| {
-            wiersze
-                .get(&i)
-                .map(|r| (w, r.sciezka.contains('#'), i))
-        })
+        .filter_map(|&(i, w)| wiersze.get(&i).map(|r| (w, r.sciezka.contains('#'), i)))
         .collect();
     kolejnosc.sort_by(|a, b| {
         a.0.partial_cmp(&b.0)
@@ -796,7 +755,7 @@ fn bm25(ix: &Indeks, zap: &str, ile: usize, zakres: &[String]) -> Result<Vec<(Wp
 /// `Indeks.szukaj(q, ...)`: notatki do pytania (BM25, wektory albo hybryda RRF).
 pub fn szukaj(ix: &mut Indeks, q: &str, opcje: Szukanie<'_>) -> Result<Vec<Value>, Blad> {
     let silnik = match opcje.silnik {
-        Some(s) if SILNIKI.iter().any(|x| *x == s) => s,
+        Some(s) if SILNIKI.contains(&s) => s,
         _ => SILNIK,
     };
     let aliasy = wczytaj_aliasy(ix)?;
@@ -844,9 +803,7 @@ pub fn szukaj(ix: &mut Indeks, q: &str, opcje: Szukanie<'_>) -> Result<Vec<Value
     }
 
     let ranking: Vec<(Wpis, f64)> = if wek.is_none() {
-        bm.into_iter()
-            .map(|(r, w)| (r, zaokraglij(-w, 3)))
-            .collect()
+        bm.into_iter().map(|(r, w)| (r, zaokraglij(-w, 3))).collect()
     } else {
         let wek = wek.unwrap_or_default();
         let mut meta: HashMap<String, Wpis> = HashMap::new();
@@ -904,17 +861,14 @@ pub fn szukaj(ix: &mut Indeks, q: &str, opcje: Szukanie<'_>) -> Result<Vec<Value
                 .collect();
             for lista in [&lista_wek, &lista_bm] {
                 for (poz, s) in lista.iter().enumerate() {
-                    wynik
-                        .entry(s.clone())
-                        .or_insert(1.0 / (RRF_K as f64 + poz as f64));
+                    wynik.entry(s.clone()).or_insert(1.0 / (RRF_K as f64 + poz as f64));
                 }
             }
         } else {
             let lista_bm: Vec<String> = bm.iter().map(|(r, _)| r.sciezka.clone()).collect();
             for lista in [&lista_bm, &lista_wek] {
                 for (poz, s) in lista.iter().enumerate() {
-                    *wynik.entry(s.clone()).or_insert(0.0) +=
-                        1.0 / (RRF_K_HYBRYDY as f64 + poz as f64);
+                    *wynik.entry(s.clone()).or_insert(0.0) += 1.0 / (RRF_K_HYBRYDY as f64 + poz as f64);
                 }
             }
         }
@@ -964,10 +918,7 @@ pub fn szukaj(ix: &mut Indeks, q: &str, opcje: Szukanie<'_>) -> Result<Vec<Value
                 widziane.insert(orz.clone());
                 let mut m = Map::new();
                 m.insert("sciezka".to_owned(), Value::String(orz));
-                m.insert(
-                    "tytul".to_owned(),
-                    Value::String(format!("Orzeczenia marki {marka}")),
-                );
+                m.insert("tytul".to_owned(), Value::String(format!("Orzeczenia marki {marka}")));
                 m.insert(
                     "streszczenie".to_owned(),
                     Value::String("korekty użytkownika dotyczące tej marki".to_owned()),
@@ -1024,11 +975,9 @@ fn odswiezono(ix: &Indeks) -> f64 {
         return 0.0;
     };
     let wynik = db
-        .query_row(
-            "SELECT wartosc FROM meta WHERE klucz = 'odswiezono'",
-            [],
-            |r| r.get::<_, Option<String>>(0),
-        )
+        .query_row("SELECT wartosc FROM meta WHERE klucz = 'odswiezono'", [], |r| {
+            r.get::<_, Option<String>>(0)
+        })
         .optional();
     match wynik {
         Ok(Some(Some(s))) => parsuj::<f64>(&s).unwrap_or(0.0),
@@ -1045,7 +994,7 @@ fn odswiez_ix(ix: &mut Indeks) -> Result<Value, Blad> {
 pub fn odswiez_przed_tura(ix: &mut Indeks) -> Result<Option<Value>, Blad> {
     if !ix.przebuduj() {
         let delta = czas_epoch() - odswiezono(ix);
-        if 0.0 <= delta && delta < INDEKS_SWIEZY_S {
+        if (0.0..INDEKS_SWIEZY_S).contains(&delta) {
             return Ok(None);
         }
     }
@@ -1074,12 +1023,7 @@ pub fn ustaw_przypomnienia(ix: &Indeks, q: &str, wyniki: &mut [Value]) -> Result
     }
     let sciezki: Vec<String> = wyniki
         .iter()
-        .map(|t| {
-            t.get("sciezka")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned()
-        })
+        .map(|t| t.get("sciezka").and_then(Value::as_str).unwrap_or("").to_owned())
         .collect();
     let mut prefiksy: HashSet<String> = HashSet::new();
     for slowo in &pytanie {
@@ -1101,9 +1045,7 @@ pub fn ustaw_przypomnienia(ix: &Indeks, q: &str, wyniki: &mut [Value]) -> Result
     } else {
         let db = ix.baza()?;
         let placeholders = vec!["?"; sciezki.len()].join(",");
-        let sql = format!(
-            "SELECT sciezka, klucze FROM fts WHERE fts MATCH ? AND sciezka IN ({placeholders})"
-        );
+        let sql = format!("SELECT sciezka, klucze FROM fts WHERE fts MATCH ? AND sciezka IN ({placeholders})");
         let mut paramy: Vec<String> = Vec::with_capacity(sciezki.len() + 1);
         paramy.push(format!("klucze : ({zap})"));
         paramy.extend(sciezki.iter().cloned());
@@ -1118,33 +1060,17 @@ pub fn ustaw_przypomnienia(ix: &Indeks, q: &str, wyniki: &mut [Value]) -> Result
         mapa
     };
     for t in wyniki.iter_mut() {
-        let tytul_tekst = t
-            .get("tytul")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        let streszczenie_tekst = t
-            .get("streszczenie")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        let sciezka = t
-            .get("sciezka")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        let tytul: HashSet<String> = pytanie
-            .intersection(&rdzenie(&tytul_tekst))
-            .cloned()
-            .collect();
+        let tytul_tekst = t.get("tytul").and_then(Value::as_str).unwrap_or("").to_owned();
+        let streszczenie_tekst = t.get("streszczenie").and_then(Value::as_str).unwrap_or("").to_owned();
+        let sciezka = t.get("sciezka").and_then(Value::as_str).unwrap_or("").to_owned();
+        let tytul: HashSet<String> = pytanie.intersection(&rdzenie(&tytul_tekst)).cloned().collect();
         let mut trafione: HashSet<String> = tytul.clone();
         trafione.extend(pytanie.intersection(&rdzenie(&streszczenie_tekst)).cloned());
         if let Some(klucze_tekst) = klucze.get(&sciezka) {
             trafione.extend(pytanie.intersection(&rdzenie(klucze_tekst)).cloned());
         }
         let stary = t.get("wynik").and_then(Value::as_f64).unwrap_or(0.0);
-        let nowy = stary
-            * (1.0 + (tytul.len() + trafione.len()) as f64 / pytanie.len() as f64);
+        let nowy = stary * (1.0 + (tytul.len() + trafione.len()) as f64 / pytanie.len() as f64);
         if let Value::Object(m) = t {
             m.insert("wynik".to_owned(), Value::from(nowy));
         }
@@ -1160,21 +1086,17 @@ pub fn ustaw_przypomnienia(ix: &Indeks, q: &str, wyniki: &mut [Value]) -> Result
 /// `hub_agenta_nazwany(sciezka, slowa_pytania)`.
 pub fn hub_agenta_nazwany(sciezka: &str, slowa_pytania: &HashSet<String>) -> bool {
     let (katalog, plik) = sciezka.rsplit_once("/_hub-").unwrap_or(("", sciezka));
-    let agent = katalog
-        .split_once('/')
-        .map_or(katalog, |(_, b)| b);
+    let agent = katalog.split_once('/').map_or(katalog, |(_, b)| b);
     let agent = agent.strip_prefix("jarvo-").unwrap_or(agent);
     let nazwy = [slowa_ascii(plik), slowa_ascii(agent)];
-    nazwy
-        .iter()
-        .any(|n| !n.is_empty() && n.is_subset(slowa_pytania))
+    nazwy.iter().any(|n| !n.is_empty() && n.is_subset(slowa_pytania))
 }
 
 /// `tozsamosc_w_prompcie(sciezka, agent)`.
 pub fn tozsamosc_w_prompcie(sciezka: &str, agent: &str) -> bool {
     let rel = sciezka.split_once('#').map_or(sciezka, |(a, _)| a);
     if agent == PROFIL_TOZSAMOSCI {
-        return KOLEJNOSC_TOZSAMOSCI.iter().any(|s| *s == rel) && rel != MAPA_NOTATKA;
+        return KOLEJNOSC_TOZSAMOSCI.contains(&rel) && rel != MAPA_NOTATKA;
     }
     if !rel.starts_with(&format!("agenci/{agent}/")) {
         return false;
@@ -1184,12 +1106,7 @@ pub fn tozsamosc_w_prompcie(sciezka: &str, agent: &str) -> bool {
 }
 
 fn imie_w_tozsamosci(plik: &str) -> Option<&str> {
-    const PREFIKSY: [&str; 4] = [
-        "kim jest ",
-        "jak działa ",
-        "zasady pracy ",
-        "zasady krytyczne ",
-    ];
+    const PREFIKSY: [&str; 4] = ["kim jest ", "jak działa ", "zasady pracy ", "zasady krytyczne "];
     for prefiks in PREFIKSY {
         if let Some(reszta) = plik.strip_prefix(prefiks) {
             let koniec = reszta
@@ -1206,12 +1123,10 @@ fn imie_w_tozsamosci(plik: &str) -> Option<&str> {
 /// `tozsamosc_obca(sciezka, agent, slowa_pytania)`.
 pub fn tozsamosc_obca(sciezka: &str, agent: &str, slowa_pytania: &HashSet<String>) -> bool {
     let rel = sciezka.split_once('#').map_or(sciezka, |(a, _)| a);
-    if KOLEJNOSC_TOZSAMOSCI.iter().any(|s| *s == rel) {
+    if KOLEJNOSC_TOZSAMOSCI.contains(&rel) {
         let pamiec = NOTATKI_PAMIECI.iter().any(|n| n.1 == rel);
         let jarvo = slowa_ascii(PROFIL_TOZSAMOSCI);
-        return !pamiec
-            && agent != PROFIL_TOZSAMOSCI
-            && !jarvo.is_subset(slowa_pytania);
+        return !pamiec && agent != PROFIL_TOZSAMOSCI && !jarvo.is_subset(slowa_pytania);
     }
     if !rel.starts_with("agenci/") || rel.starts_with(&format!("agenci/{agent}/")) {
         return false;
@@ -1223,14 +1138,10 @@ pub fn tozsamosc_obca(sciezka: &str, agent: &str, slowa_pytania: &HashSet<String
     if katalog.matches('/').count() != 1 {
         return false;
     }
-    let nazwa = katalog
-        .split_once('/')
-        .map_or(katalog, |(_, b)| b);
+    let nazwa = katalog.split_once('/').map_or(katalog, |(_, b)| b);
     let nazwa = nazwa.strip_prefix("jarvo-").unwrap_or(nazwa);
     let nazwy = [slowa_ascii(nazwa), slowa_ascii(imie)];
-    !nazwy
-        .iter()
-        .any(|n| !n.is_empty() && n.is_subset(slowa_pytania))
+    !nazwy.iter().any(|n| !n.is_empty() && n.is_subset(slowa_pytania))
 }
 
 fn czy_hub_agenta(sciezka: &str) -> bool {
@@ -1247,10 +1158,7 @@ fn czy_hub_agenta(sciezka: &str) -> bool {
     if czesci.next().is_some() {
         return false;
     }
-    !agent.is_empty()
-        && hub
-            .strip_prefix("_hub-")
-            .is_some_and(|k| !k.is_empty())
+    !agent.is_empty() && hub.strip_prefix("_hub-").is_some_and(|k| !k.is_empty())
 }
 
 /// `notatki_przypomnienia(ix, q, ...)`: notatki „może się przydać” przed turą.
@@ -1278,14 +1186,8 @@ pub fn notatki_przypomnienia(
     let mut out = Vec::new();
     for t in wyniki {
         let typ = t.get("typ").and_then(Value::as_str).unwrap_or("");
-        let sciezka = t
-            .get("sciezka")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        if typ == "orzeczenia"
-            || (!agent.is_empty() && typ == "tozsamosc" && tozsamosc_w_prompcie(&sciezka, agent))
-        {
+        let sciezka = t.get("sciezka").and_then(Value::as_str).unwrap_or("").to_owned();
+        if typ == "orzeczenia" || (!agent.is_empty() && typ == "tozsamosc" && tozsamosc_w_prompcie(&sciezka, agent)) {
             continue;
         }
         if sciezka.starts_with("briefy/") {
@@ -1352,19 +1254,11 @@ fn normalizuj_wzor(s: &Value) -> String {
     let surowy = tekst_pythona(s);
     let przyciety = py_strip(&surowy);
     let bez_ukosnikow = przyciety.trim_matches('/');
-    bez_ukosnikow
-        .strip_suffix(".md")
-        .unwrap_or(bez_ukosnikow)
-        .to_owned()
+    bez_ukosnikow.strip_suffix(".md").unwrap_or(bez_ukosnikow).to_owned()
 }
 
 /// `ocena(ix, zestaw, ...)`: trafność przypomnień (hit@k, MRR, czasy) na zestawie pytań.
-pub fn ocena(
-    ix: &mut Indeks,
-    zestaw: &[Value],
-    opcje: Szukanie<'_>,
-    pomin_tozsamosc: &str,
-) -> Result<Value, Blad> {
+pub fn ocena(ix: &mut Indeks, zestaw: &[Value], opcje: Szukanie<'_>, pomin_tozsamosc: &str) -> Result<Value, Blad> {
     for p in zestaw {
         let Value::Object(obj) = p else {
             return Err(blad_zestawu());
@@ -1396,12 +1290,12 @@ pub fn ocena(
         let poczatkowy = wzor.clone();
         let mut dodatki = Vec::new();
         for s in &poczatkowy {
-            if !ix.sk.istnieje(s)? {
-                if let Some(n) = ix.sk.przekierowanie(s)? {
-                    if !n.is_empty() && !poczatkowy.contains(&n) {
-                        dodatki.push(n);
-                    }
-                }
+            if !ix.sk.istnieje(s)?
+                && let Some(n) = ix.sk.przekierowanie(s)?
+                && !n.is_empty()
+                && !poczatkowy.contains(&n)
+            {
+                dodatki.push(n);
             }
         }
         wzor.extend(dodatki);
@@ -1417,26 +1311,13 @@ pub fn ocena(
             wektory: opcje.wektory,
             silnik: opcje.silnik,
         };
-        let wyniki = notatki_przypomnienia(
-            ix,
-            &pytanie_tekst,
-            wewnetrzne,
-            pomin_tozsamosc,
-        )?;
+        let wyniki = notatki_przypomnienia(ix, &pytanie_tekst, wewnetrzne, pomin_tozsamosc)?;
         let ms = zaokraglij(start.elapsed().as_secs_f64() * 1000.0, 1);
         let sciezki: Vec<String> = wyniki
             .iter()
-            .map(|t| {
-                t.get("sciezka")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned()
-            })
+            .map(|t| t.get("sciezka").and_then(Value::as_str).unwrap_or("").to_owned())
             .collect();
-        let pozycja = sciezki
-            .iter()
-            .position(|s| trafia(s, &wzor))
-            .map_or(0usize, |i| i + 1);
+        let pozycja = sciezki.iter().position(|s| trafia(s, &wzor)).map_or(0usize, |i| i + 1);
         czasy.push(ms);
         let mut pm = Map::new();
         pm.insert("pytanie".to_owned(), pytanie_val);
@@ -1467,11 +1348,7 @@ pub fn ocena(
     };
     let mut silniki = Map::new();
     for p in &pytania {
-        let s = p
-            .get("silnik")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let s = p.get("silnik").and_then(Value::as_str).unwrap_or("").to_owned();
         let ile = silniki.get(s.as_str()).and_then(Value::as_i64).unwrap_or(0) + 1;
         silniki.insert(s, Value::from(ile));
     }
@@ -1487,11 +1364,7 @@ pub fn ocena(
             suma_mrr += 1.0 / pozycja as f64;
         }
     }
-    let mrr = if n > 0 {
-        zaokraglij(suma_mrr / n as f64, 3)
-    } else {
-        0.0
-    };
+    let mrr = if n > 0 { zaokraglij(suma_mrr / n as f64, 3) } else { 0.0 };
     let ms_mediana = zaokraglij(mediana, 1);
     let ms_p95 = if n > 0 {
         let idx = (0.95 * (n as f64 - 1.0)).round_ties_even() as usize;
@@ -1499,9 +1372,7 @@ pub fn ocena(
     } else {
         0.0
     };
-    let ms_max = czasy
-        .iter()
-        .fold(0.0f64, |m, &x| if x > m { x } else { m });
+    let ms_max = czasy.iter().fold(0.0f64, |m, &x| if x > m { x } else { m });
     let mut wynik = Map::new();
     wynik.insert("pytan".to_owned(), Value::from(n as i64));
     wynik.insert("k".to_owned(), Value::from(opcje.limit as i64));

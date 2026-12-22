@@ -156,7 +156,7 @@ class _Wtyczka:
             dane["wlaczony"] = wlaczony
         if profile is not None:
             dane["profile"] = profile
-        plik = (root or self.root) / "stan" / "telefon.json"
+        plik = (root or self.root.parent) / "stan" / "telefon.json"
         plik.parent.mkdir(parents=True, exist_ok=True)
         plik.write_text(json.dumps(dane), encoding="utf-8")
 
@@ -171,7 +171,7 @@ class _Wtyczka:
 
     @property
     def zadania(self):
-        return self.root / "stan" / "telefon-zadania.json"
+        return self.root.parent / "stan" / "telefon-zadania.json"
 
     def przesun_czas(self, sekundy):
         """Przesuwa w tył znaczniki t w telefon-zadania.json (jak przesunięcie zegara w oryginale)."""

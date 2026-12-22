@@ -168,7 +168,8 @@ pub fn popraw_hub(
     {
         return Ok(tekst.to_owned());
     }
-    let linie: Vec<(usize, usize, String, String, Option<String>, Option<String>)> = HUB_LINIA_RE
+    type LiniaHuba = (usize, usize, String, String, Option<String>, Option<String>);
+    let linie: Vec<LiniaHuba> = HUB_LINIA_RE
         .captures_iter(&body)
         .filter_map(|c| {
             let m = c.get(0)?;
@@ -372,7 +373,7 @@ pub fn przenies_notatki(
         }
         let p = sk.plik(rel)?;
         let tekst = czytaj_tekst_zastepczo(&p)?;
-        let (mut nowy, mut ile) = przepisz_linki(&tekst, &cele, &rozwiaz, &znane_po);
+        let (mut nowy, mut ile) = przepisz_linki(&tekst, &cele, rozwiaz, &znane_po);
         if przeniesione.contains(rel.as_str()) {
             let stary_hub = stare_huby.get(rel).cloned().unwrap_or_default();
             let stary_hub_cel = cele.get(&stary_hub).cloned().unwrap_or(stary_hub);
@@ -786,4 +787,3 @@ pub fn domyslny_skarbiec() -> PathBuf {
     };
     dane.join("jarvo").join("knowledge")
 }
-

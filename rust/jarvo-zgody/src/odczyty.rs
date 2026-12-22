@@ -422,13 +422,7 @@ impl<'a> Filtr<'a> {
     }
 }
 
-pub fn kl_poufne(
-    arg: &Arg,
-    cwd: Option<&str>,
-    dom: &str,
-    mk: &Miejsca,
-    filtr: &Filtr,
-) -> Vec<(String, String)> {
+pub fn kl_poufne(arg: &Arg, cwd: Option<&str>, dom: &str, mk: &Miejsca, filtr: &Filtr) -> Vec<(String, String)> {
     let mut wynik = Vec::new();
     let sciezki = kl_sciezki(arg, cwd, dom);
     if sciezki.is_empty()
@@ -827,11 +821,7 @@ pub fn kl_polecenie(
                 tekst: Some(v.clone()),
                 pokaz: v,
             };
-            zglos(
-                wynik,
-                &prog,
-                kl_poufne(&arg, cwd.as_deref(), dom, mk, &Filtr::pliki()),
-            );
+            zglos(wynik, &prog, kl_poufne(&arg, cwd.as_deref(), dom, mk, &Filtr::pliki()));
         }
         return;
     }
@@ -846,11 +836,7 @@ pub fn kl_polecenie(
                     tekst: Some(g.clone()),
                     pokaz: g,
                 };
-                zglos(
-                    wynik,
-                    &prog,
-                    kl_poufne(&arg, cwd.as_deref(), dom, mk, &Filtr::pliki()),
-                );
+                zglos(wynik, &prog, kl_poufne(&arg, cwd.as_deref(), dom, mk, &Filtr::pliki()));
             }
         }
         return;
@@ -1371,11 +1357,7 @@ pub fn kl_git(argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &
             }
             continue;
         }
-        zglos(
-            wynik,
-            &kto,
-            kl_poufne(a, cwd.as_deref(), dom, mk, &Filtr::pliki()),
-        );
+        zglos(wynik, &kto, kl_poufne(a, cwd.as_deref(), dom, mk, &Filtr::pliki()));
     }
 }
 

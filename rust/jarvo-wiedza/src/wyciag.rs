@@ -29,11 +29,11 @@ use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::UNIX_EPOCH;
 
 use chrono::{Datelike, FixedOffset, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
 use regex::Regex;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 use jarvo_rdzen::blad::{Blad, Rodzaj};
 use jarvo_rdzen::fundament::json::{dumps, float_json, parsuj, prawdziwa, tekst_pythona, typ_pythona};
@@ -43,9 +43,7 @@ use jarvo_rdzen::fundament::tekst::linie;
 use jarvo_rdzen::przenosne;
 use jarvo_rdzen::system;
 use jarvo_skarbiec::pamiec::synchronizuj_pamiec;
-use jarvo_skarbiec::skarbiec::{
-    PLIKI_PAMIECI, czas_epoch, dzis, mtime_f64, sklej, zawiera_sekret,
-};
+use jarvo_skarbiec::skarbiec::{PLIKI_PAMIECI, czas_epoch, dzis, mtime_f64, sklej, zawiera_sekret};
 
 // ------------------------------------------------------------------------------------------------ stałe
 
@@ -106,27 +104,20 @@ pub const WYCIAG_SYSTEM: &str = concat!(
 );
 
 static RE_NADAWCA_AUTOMAT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\A(?:\[(?:automat|kontrola|ping|strażnik|system)|kontrola stanu)")
-        .expect("RE_NADAWCA_AUTOMAT")
+    Regex::new(r"(?i)\A(?:\[(?:automat|kontrola|ping|strażnik|system)|kontrola stanu)").expect("RE_NADAWCA_AUTOMAT")
 });
 static RE_NADAWCA_OPERATOR: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)\A(?:operator[: ]|[\[(]operator|od operatora|zlecenie od |polecenie właściciela \()",
-    )
-    .expect("RE_NADAWCA_OPERATOR")
+    Regex::new(r"(?i)\A(?:operator[: ]|[\[(]operator|od operatora|zlecenie od |polecenie właściciela \()")
+        .expect("RE_NADAWCA_OPERATOR")
 });
 static RE_CYTAT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\|[\s\x1c-\x1f]*cytat:[\s\x1c-\x1f]*(.*?)[\s\x1c-\x1f]*(?:\|[\s\x1c-\x1f]*dotyczy:.*)?$")
         .expect("RE_CYTAT")
 });
-static RE_TYTUL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^Tytuł:[\s\x1c-\x1f]*(.+)$").expect("RE_TYTUL")
-});
-static RE_TYTUL_LINIA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?m)^Tytuł:.*$").expect("RE_TYTUL_LINIA"));
+static RE_TYTUL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^Tytuł:[\s\x1c-\x1f]*(.+)$").expect("RE_TYTUL"));
+static RE_TYTUL_LINIA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^Tytuł:.*$").expect("RE_TYTUL_LINIA"));
 
-static BUFORY_SPRZATNIETE: LazyLock<Mutex<HashSet<String>>> =
-    LazyLock::new(|| Mutex::new(HashSet::new()));
+static BUFORY_SPRZATNIETE: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
 // ------------------------------------------------------------------------------------------------ pomocnicze
 
@@ -204,7 +195,10 @@ fn int_python(v: &Value) -> Result<i64, Blad> {
                     Ok(t as i64)
                 }
             } else {
-                Err(Blad::komunikat(Rodzaj::ZlyTyp, "int() argument must be a number or string"))
+                Err(Blad::komunikat(
+                    Rodzaj::ZlyTyp,
+                    "int() argument must be a number or string",
+                ))
             }
         }
         Value::String(s) => {
@@ -222,10 +216,7 @@ fn int_python(v: &Value) -> Result<i64, Blad> {
             }
             Err(Blad::komunikat(
                 Rodzaj::ZlaWartosc,
-                format!(
-                    "invalid literal for int() with base 10: {}",
-                    system::repr_napisu(s)
-                ),
+                format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
             ))
         }
         Value::Null | Value::Array(_) | Value::Object(_) => Err(Blad::komunikat(
@@ -260,7 +251,7 @@ fn czas_z_iso(tekst: &str) -> Option<String> {
     let dzien: u32 = data_czesc[8..].parse().ok()?;
     let data = NaiveDate::from_ymd_opt(rok, miesiac, dzien)?;
     let reszta = &tekst[10..];
-    let (czas_czesc, offset_sek: Option<i32>) = if reszta.is_empty() {
+    let (czas_czesc, offset_sek): (String, Option<i32>) = if reszta.is_empty() {
         (String::new(), None)
     } else {
         let pierwszy = reszta.chars().next()?;
@@ -281,10 +272,7 @@ fn czas_z_iso(tekst: &str) -> Option<String> {
             let (godziny, minuty): (i32, i32) = if let Some((h, m)) = reszta_strefy.split_once(':') {
                 (h.parse().ok()?, m.parse().ok()?)
             } else if reszta_strefy.len() == 4 {
-                (
-                    reszta_strefy[..2].parse().ok()?,
-                    reszta_strefy[2..].parse().ok()?,
-                )
+                (reszta_strefy[..2].parse().ok()?, reszta_strefy[2..].parse().ok()?)
             } else if reszta_strefy.len() == 2 {
                 (reszta_strefy.parse().ok()?, 0)
             } else {
@@ -459,11 +447,7 @@ fn tura_ekranu(sid: &str, messages: Option<&Value>) -> bool {
     let mut ostatnia: Vec<&Value> = Vec::new();
     if let Some(Value::Array(arr)) = messages {
         for m in arr {
-            if m.as_object()
-                .and_then(|o| o.get("role"))
-                .and_then(Value::as_str)
-                == Some("user")
-            {
+            if m.as_object().and_then(|o| o.get("role")).and_then(Value::as_str) == Some("user") {
                 ostatnia.clear();
             } else {
                 ostatnia.push(m);
@@ -475,12 +459,7 @@ fn tura_ekranu(sid: &str, messages: Option<&Value>) -> bool {
 
 // ------------------------------------------------------------------------------------------------ rozmowy.db przez styk
 
-fn czat_sesji_z(
-    home: &Path,
-    sid: &str,
-    stan_opt: Option<&Path>,
-    hermes: &crate::Hermes<'_>,
-) -> (bool, bool) {
+fn czat_sesji_z(home: &Path, sid: &str, stan_opt: Option<&Path>, hermes: &crate::Hermes<'_>) -> (bool, bool) {
     let Some(stan) = stan_opt else {
         return crate::czuwanie::czat_sesji(home, sid, hermes);
     };
@@ -491,33 +470,19 @@ fn czat_sesji_z(
     match hermes("czat_sesji", json!([sid, stan_tekst])) {
         Ok(Value::Array(a)) if a.len() >= 2 => (prawdziwa(&a[0]), prawdziwa(&a[1])),
         Ok(Value::Object(m)) => {
-            let pierwszy = m
-                .get("czat")
-                .or_else(|| m.get("sesja"))
-                .is_some_and(prawdziwa);
-            let drugi = m
-                .get("tura")
-                .or_else(|| m.get("zwykla"))
-                .is_some_and(prawdziwa);
+            let pierwszy = m.get("czat").or_else(|| m.get("sesja")).is_some_and(prawdziwa);
+            let drugi = m.get("tura").or_else(|| m.get("zwykla")).is_some_and(prawdziwa);
             (pierwszy, drugi)
         }
         _ => (false, false),
     }
 }
 
-fn sesje_czatu(
-    home: &Path,
-    stan_opt: Option<&Path>,
-    hermes: &crate::Hermes<'_>,
-) -> HashSet<String> {
+fn sesje_czatu(home: &Path, stan_opt: Option<&Path>, hermes: &crate::Hermes<'_>) -> HashSet<String> {
     let (_, domyslny_stan) = crate::czuwanie::sciezki(home);
     let stan = stan_opt.map(Path::to_path_buf).unwrap_or(domyslny_stan);
     match hermes("sesje_czatu", json!([tekst_sciezki(&stan)])) {
-        Ok(Value::Array(a)) => a
-            .iter()
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
-            .collect(),
+        Ok(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
         _ => HashSet::new(),
     }
 }
@@ -561,10 +526,7 @@ fn bez_zwyklych_rozmow(
                             }
                         }
                         Value::Array(_) | Value::Object(_) => {
-                            return Err(Blad::komunikat(
-                                Rodzaj::ZlyTyp,
-                                "unhashable type: 'list'",
-                            ));
+                            return Err(Blad::komunikat(Rodzaj::ZlyTyp, "unhashable type: 'list'"));
                         }
                         _ => {}
                     }
@@ -613,11 +575,7 @@ fn przytnij_ture(linie_we: &mut Vec<String>) -> String {
             let mut nowe: Vec<String> = vec!["[…początek pominięty…]".to_owned()];
             if ile > 0 {
                 let n = tekst.chars().count();
-                let skip = if (ile as usize) >= n {
-                    0
-                } else {
-                    n - ile as usize
-                };
+                let skip = n.saturating_sub(ile as usize);
                 let suf: String = tekst.chars().skip(skip).collect();
                 nowe.push(format!("{autor}: …{suf}"));
             }
@@ -657,12 +615,7 @@ impl Czesc {
             Value::Array(
                 self.wiadomosci
                     .iter()
-                    .map(|(a, t)| {
-                        Value::Array(vec![
-                            Value::String(a.clone()),
-                            Value::String(t.clone()),
-                        ])
-                    })
+                    .map(|(a, t)| Value::Array(vec![Value::String(a.clone()), Value::String(t.clone())]))
                     .collect(),
             ),
         );
@@ -672,7 +625,7 @@ impl Czesc {
     }
 }
 
-fn dodaj_linie(nowe_tury: &mut Vec<Turn>, autor: &str, tekst: &str, czas: &Value) {
+fn dodaj_linie(nowe_tury: &mut [Turn], autor: &str, tekst: &str, czas: &Value) {
     let naglowek = if prawdziwa(czas) {
         format!("[{}] {autor}: ", tekst_pythona(czas))
     } else {
@@ -684,11 +637,8 @@ fn dodaj_linie(nowe_tury: &mut Vec<Turn>, autor: &str, tekst: &str, czas: &Value
     }
 }
 
-fn dodaj_narzedzie(nowe_tury: &mut Vec<Turn>, kto: &str, czas: &Value, nazwa: &str, argumenty: &str) {
-    let tekst = format!(
-        "(narzędzie {nazwa}) {}",
-        truncate_chars(argumenty, 200)
-    );
+fn dodaj_narzedzie(nowe_tury: &mut [Turn], kto: &str, czas: &Value, nazwa: &str, argumenty: &str) {
+    let tekst = format!("(narzędzie {nazwa}) {}", truncate_chars(argumenty, 200));
     dodaj_linie(nowe_tury, kto, &tekst, czas);
 }
 
@@ -724,12 +674,7 @@ fn zapis_rozmowy(
         if !is_user && ekranowe.contains(&tury) {
             if tury > od_tury && !zaznaczone.contains(&tury) {
                 zaznaczone.insert(tury);
-                dodaj_linie(
-                    &mut nowe_tury,
-                    &kto,
-                    POMINIETY_EKRAN,
-                    &Value::String(String::new()),
-                );
+                dodaj_linie(&mut nowe_tury, &kto, POMINIETY_EKRAN, &Value::String(String::new()));
             }
             continue;
         }
@@ -801,35 +746,14 @@ fn zapis_rozmowy(
                 Some(Value::Array(lista)) => {
                     for tc in lista {
                         if let Some(obj) = tc.as_object() {
-                            let fn_obj = obj
-                                .get("function")
-                                .filter(|v| prawdziwa(v))
-                                .and_then(Value::as_object);
+                            let fn_obj = obj.get("function").filter(|v| prawdziwa(v)).and_then(Value::as_object);
                             match fn_obj {
                                 Some(f) => {
-                                    let nazwa = f
-                                        .get("name")
-                                        .map(tekst_pythona)
-                                        .unwrap_or_else(|| "?".to_owned());
-                                    let argumenty = f
-                                        .get("arguments")
-                                        .map(tekst_pythona)
-                                        .unwrap_or_default();
-                                    dodaj_narzedzie(
-                                        &mut nowe_tury,
-                                        &kto,
-                                        &czas_val,
-                                        &nazwa,
-                                        &argumenty,
-                                    );
+                                    let nazwa = f.get("name").map(tekst_pythona).unwrap_or_else(|| "?".to_owned());
+                                    let argumenty = f.get("arguments").map(tekst_pythona).unwrap_or_default();
+                                    dodaj_narzedzie(&mut nowe_tury, &kto, &czas_val, &nazwa, &argumenty);
                                 }
-                                None => dodaj_narzedzie(
-                                    &mut nowe_tury,
-                                    &kto,
-                                    &czas_val,
-                                    "?",
-                                    "",
-                                ),
+                                None => dodaj_narzedzie(&mut nowe_tury, &kto, &czas_val, "?", ""),
                             }
                         } else {
                             dodaj_narzedzie(&mut nowe_tury, &kto, &czas_val, "?", "");
@@ -864,9 +788,7 @@ fn zapis_rozmowy(
     for t in nowe_tury.iter_mut() {
         let tekst = przytnij_ture(&mut t.linie);
         if czesci.is_empty()
-            || (!tekst.is_empty()
-                && dlugosc > 0
-                && dlugosc + tekst.chars().count() > MAX_ZNAKOW_ROZMOWY)
+            || (!tekst.is_empty() && dlugosc > 0 && dlugosc + tekst.chars().count() > MAX_ZNAKOW_ROZMOWY)
         {
             czesci.push(Czesc {
                 od: t.nr,
@@ -905,11 +827,7 @@ fn tytul_z_wyciagu(wyciag: &str, domyslny: &str) -> (String, String) {
             let s = system::py_strip(raw);
             let s = s.trim_matches(|c| matches!(c, '`' | '*' | '"'));
             let t = truncate_chars(s, 70);
-            if t.is_empty() {
-                domyslny.to_owned()
-            } else {
-                t
-            }
+            if t.is_empty() { domyslny.to_owned() } else { t }
         }
         None => domyslny.to_owned(),
     };
@@ -922,7 +840,8 @@ fn ujednolic(tekst: &str) -> String {
     let mut przetlumaczony = String::with_capacity(tekst.len());
     for c in tekst.chars() {
         match c {
-            '"' | '\'' | '„' | '”' | '“' | '‟' | '«' | '»' | '‚' | '‘' | '’' | '‛' | '‹' | '›' => {}
+            '"' | '\'' | '„' | '”' | '“' | '‟' | '«' | '»' | '‚' | '‘' | '’' | '‛' | '‹' | '›' => {
+            }
             '…' => przetlumaczony.push_str("..."),
             inne => przetlumaczony.push(inne),
         }
@@ -943,9 +862,9 @@ fn find_longest_match(
     let mut bestj = blo;
     let mut bestsize = 0usize;
     let mut j2len: HashMap<usize, usize> = HashMap::new();
-    for i in alo..ahi {
+    for (i, element) in a.iter().enumerate().take(ahi).skip(alo) {
         let mut newj2len: HashMap<usize, usize> = HashMap::new();
-        if let Some(positions) = b2j.get(&a[i]) {
+        if let Some(positions) = b2j.get(element) {
             for &j in positions {
                 if j < blo {
                     continue;
@@ -953,11 +872,7 @@ fn find_longest_match(
                 if j >= bhi {
                     break;
                 }
-                let prev = if j == 0 {
-                    0
-                } else {
-                    *j2len.get(&(j - 1)).unwrap_or(&0)
-                };
+                let prev = if j == 0 { 0 } else { *j2len.get(&(j - 1)).unwrap_or(&0) };
                 let k = prev + 1;
                 newj2len.insert(j, k);
                 if k > bestsize {
@@ -1054,9 +969,7 @@ struct Sekcja {
 
 fn nazwa_sekcji(s: &Sekcja) -> String {
     let reszta: String = s.glowa.chars().skip(3).collect();
-    reszta
-        .trim_matches(|c| c == ' ' || c == ':')
-        .to_lowercase()
+    reszta.trim_matches(|c| c == ' ' || c == ':').to_lowercase()
 }
 
 fn kontrola_zasad(wyciag: &str, wiadomosci: &[(String, String)]) -> String {
@@ -1128,24 +1041,14 @@ fn kontrola_zasad(wyciag: &str, wiadomosci: &[(String, String)]) -> String {
                 } else if let Some(c) = &caps
                     && let Some(g) = c.get(1)
                 {
-                    zostaje.push(format!(
-                        "{}„{}”{}",
-                        &linia[..g.start()],
-                        padlo,
-                        &linia[g.end()..]
-                    ));
+                    zostaje.push(format!("{}„{}”{}", &linia[..g.start()], padlo, &linia[g.end()..]));
                 } else {
                     zostaje.push(linia.clone());
                 }
-            } else if dl >= MIN_CYTATU
-                && slowa_wiadomosci(&cytat, &slowa_operator).is_some()
-            {
+            } else if dl >= MIN_CYTATU && slowa_wiadomosci(&cytat, &slowa_operator).is_some() {
                 przeniesione_decyzje.push(format!("{} (operator)", py_rstrip(linia)));
             } else {
-                przeniesione_fakty.push(format!(
-                    "{} (bez potwierdzonego cytatu właściciela)",
-                    py_rstrip(linia)
-                ));
+                przeniesione_fakty.push(format!("{} (bez potwierdzonego cytatu właściciela)", py_rstrip(linia)));
             }
         }
         if zostaje.is_empty() {
@@ -1159,10 +1062,7 @@ fn kontrola_zasad(wyciag: &str, wiadomosci: &[(String, String)]) -> String {
             sekcje.remove(idx);
         }
     }
-    for (cel, linie_dodawane) in [
-        ("decyzje", przeniesione_decyzje),
-        ("fakty", przeniesione_fakty),
-    ] {
+    for (cel, linie_dodawane) in [("decyzje", przeniesione_decyzje), ("fakty", przeniesione_fakty)] {
         if linie_dodawane.is_empty() {
             continue;
         }
@@ -1172,11 +1072,7 @@ fn kontrola_zasad(wyciag: &str, wiadomosci: &[(String, String)]) -> String {
                 let ranga = kolejnosc.iter().position(|x| x == cel).expect("ranga");
                 let i = sekcje
                     .iter()
-                    .position(|x| {
-                        kolejnosc[ranga + 1..]
-                            .iter()
-                            .any(|k| k == &nazwa_sekcji(x))
-                    })
+                    .position(|x| kolejnosc[ranga + 1..].iter().any(|k| k == &nazwa_sekcji(x)))
                     .unwrap_or(sekcje.len());
                 sekcje.insert(
                     i,
@@ -1247,10 +1143,7 @@ impl Bufor {
         m.insert("ts".to_owned(), Value::from(self.ts));
         m.insert("wyciagnieto".to_owned(), Value::from(self.wyciagnieto));
         if let Some((a, b)) = self.proby {
-            m.insert(
-                "proby".to_owned(),
-                Value::Array(vec![Value::from(a), Value::from(b)]),
-            );
+            m.insert("proby".to_owned(), Value::Array(vec![Value::from(a), Value::from(b)]));
         }
         Value::Object(m)
     }
@@ -1325,19 +1218,11 @@ impl WynikWyciagu {
             None => 0,
         };
         let zrodla = match mapa.get("zrodla") {
-            Some(Value::Array(a)) => a
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect(),
+            Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
             _ => Vec::new(),
         };
         let wyciagi = match mapa.get("wyciagi") {
-            Some(Value::Array(a)) => a
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect(),
+            Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
             _ => Vec::new(),
         };
         Ok(Self {
@@ -1406,13 +1291,11 @@ fn bufor_z_json(d: &Value, sid: &str) -> Result<Option<Bufor>, Blad> {
                 });
             }
         }
-        Some(v) if prawdziwa(v) => {
-            if v.is_number() || v.as_bool() == Some(true) {
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlyTyp,
-                    format!("'{}' object is not iterable", typ_pythona(v)),
-                ));
-            }
+        Some(v) if prawdziwa(v) && (v.is_number() || v.as_bool() == Some(true)) => {
+            return Err(Blad::komunikat(
+                Rodzaj::ZlyTyp,
+                format!("'{}' object is not iterable", typ_pythona(v)),
+            ));
         }
         _ => {}
     }
@@ -1420,9 +1303,7 @@ fn bufor_z_json(d: &Value, sid: &str) -> Result<Option<Bufor>, Blad> {
         Some(v) if prawdziwa(v) => int_python(v)?,
         _ => 0,
     };
-    let wyciagnieto = wyciagnieto_raw
-        .max(0)
-        .min(tury.len() as i64);
+    let wyciagnieto = wyciagnieto_raw.max(0).min(tury.len() as i64);
     let mut proby: Option<(i64, i64)> = None;
     if let Some(Value::Array(a)) = mapa.get("proby")
         && a.len() == 2
@@ -1447,9 +1328,7 @@ fn sprzatnij_bufory(stan: &Path) {
     let kat = stan.join("wiedza-bufor");
     let klucz = tekst_sciezki(&kat);
     {
-        let mut sprzatniete = BUFORY_SPRZATNIETE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut sprzatniete = BUFORY_SPRZATNIETE.lock().unwrap_or_else(|e| e.into_inner());
         if !sprzatniete.insert(klucz) {
             return;
         }
@@ -1475,12 +1354,7 @@ fn sprzatnij_bufory(stan: &Path) {
 
 // ------------------------------------------------------------------------------------------------ wyciąg roboczy
 
-fn wywolaj_model(
-    system_tekst: &str,
-    user: &str,
-    max_tokens: u64,
-    hermes: &crate::Hermes<'_>,
-) -> Result<String, Blad> {
+fn wywolaj_model(system_tekst: &str, user: &str, max_tokens: u64, hermes: &crate::Hermes<'_>) -> Result<String, Blad> {
     let wynik = hermes("model", json!([system_tekst, user, max_tokens]))?;
     match wynik {
         Value::String(s) => Ok(s),
@@ -1510,24 +1384,12 @@ impl Wyciag {
             return None;
         }
         let (_skarbiec, stan) = crate::czuwanie::sciezki(&p.home);
-        let agent = if p.agent.is_empty() {
-            "agent"
-        } else {
-            p.agent.as_str()
-        };
+        let agent = if p.agent.is_empty() { "agent" } else { p.agent.as_str() };
         let skrot: String = sha256_hex(sid.as_bytes()).chars().take(16).collect();
-        Some(
-            stan.join("wiedza-bufor")
-                .join(format!("{agent}-{skrot}.json")),
-        )
+        Some(stan.join("wiedza-bufor").join(format!("{agent}-{skrot}.json")))
     }
 
-    fn bufor_sesji(
-        &mut self,
-        p: &crate::przed::Profil,
-        sid: &str,
-        zaloz: bool,
-    ) -> Option<&mut Bufor> {
+    fn bufor_sesji(&mut self, p: &crate::przed::Profil, sid: &str, zaloz: bool) -> Option<&mut Bufor> {
         if let Some(pozycja) = self.bufor.iter().position(|(s, _)| s.as_str() == sid) {
             return self.bufor.get_mut(pozycja).map(|(_, b)| b);
         }
@@ -1557,22 +1419,14 @@ impl Wyciag {
                 },
             ));
         }
-        self.bufor
-            .iter_mut()
-            .find(|(s, _)| s.as_str() == sid)
-            .map(|(_, b)| b)
+        self.bufor.iter_mut().find(|(s, _)| s.as_str() == sid).map(|(_, b)| b)
     }
 
     fn zapisz_bufor(&mut self, p: &crate::przed::Profil, sid: &str) {
         let Some(plik) = self.plik_bufora(p, sid) else {
             return;
         };
-        let Some(b) = self
-            .bufor
-            .iter_mut()
-            .find(|(s, _)| s.as_str() == sid)
-            .map(|(_, b)| b)
-        else {
+        let Some(b) = self.bufor.iter_mut().find(|(s, _)| s.as_str() == sid).map(|(_, b)| b) else {
             let _ = przenosne::usun_plik(&plik);
             return;
         };
@@ -1619,25 +1473,14 @@ impl Wyciag {
         let ile = match messages {
             Value::Array(a) => a
                 .iter()
-                .filter(|m| {
-                    m.as_object()
-                        .and_then(|o| o.get("role"))
-                        .and_then(Value::as_str)
-                        == Some("user")
-                })
+                .filter(|m| m.as_object().and_then(|o| o.get("role")).and_then(Value::as_str) == Some("user"))
                 .count() as i64,
             _ => 0,
         };
         Some((ile - nowe).max(0))
     }
 
-    fn oznacz_wyciag(
-        &mut self,
-        p: &crate::przed::Profil,
-        sid: &str,
-        n: &WynikWyciagu,
-        od: i64,
-    ) {
+    fn oznacz_wyciag(&mut self, p: &crate::przed::Profil, sid: &str, n: &WynikWyciagu, od: i64) {
         {
             if let Some(b) = self.bufor_sesji(p, sid, true) {
                 b.wyciagnieto = if n.wyciagnieto == n.tury {
@@ -1685,12 +1528,7 @@ impl Wyciag {
         }
     }
 
-    fn sync_turn(
-        &mut self,
-        p: &crate::przed::Profil,
-        args: &Value,
-        hermes: &crate::Hermes<'_>,
-    ) -> Result<(), Blad> {
+    fn sync_turn(&mut self, p: &crate::przed::Profil, args: &Value, hermes: &crate::Hermes<'_>) -> Result<(), Blad> {
         self.sprawdz_pamiec(p, false);
         if p.kontekst != "primary" {
             return Ok(());
@@ -1699,23 +1537,12 @@ impl Wyciag {
             .filter(|v| prawdziwa(v))
             .map(tekst_pythona)
             .unwrap_or_default();
-        let sid = if sid_arg.is_empty() {
-            p.sid.clone()
-        } else {
-            sid_arg
-        };
+        let sid = if sid_arg.is_empty() { p.sid.clone() } else { sid_arg };
         if czat_sesji_z(&p.home, &sid, None, hermes).0 {
             return Ok(());
         }
         let messages = arg(args, "messages").cloned().unwrap_or(Value::Null);
-        let ekran = tura_ekranu(
-            &sid,
-            if messages.is_null() {
-                None
-            } else {
-                Some(&messages)
-            },
-        );
+        let ekran = tura_ekranu(&sid, if messages.is_null() { None } else { Some(&messages) });
         let ostatnia = match &messages {
             Value::Array(a) => a.iter().rev().find_map(|m| {
                 let obj = m.as_object()?;
@@ -1810,13 +1637,7 @@ impl Wyciag {
         };
         let (czesci, tury, nowe) = zapis_rozmowy(messages, &p.agent, od_tury, &czasy)?;
         let nowe_ref: Vec<&str> = nowe.iter().map(String::as_str).collect();
-        if !dosc_tresci(&nowe_ref)
-            || czesci
-                .iter()
-                .map(|c| c.zapis.chars().count())
-                .sum::<usize>()
-                < 200
-        {
+        if !dosc_tresci(&nowe_ref) || czesci.iter().map(|c| c.zapis.chars().count()).sum::<usize>() < 200 {
             return Ok(None);
         }
         let skrot: String = sha256_hex(sid.as_bytes()).chars().take(10).collect();
@@ -1859,24 +1680,15 @@ impl Wyciag {
                 break;
             }
             let wyciag = wyciag.unwrap_or_default();
-            if wyciag.is_empty()
-                || wyciag.chars().count() < 40
-                || zawiera_sekret(&wyciag).is_some()
-            {
+            if wyciag.is_empty() || wyciag.chars().count() < 40 || zawiera_sekret(&wyciag).is_some() {
                 break;
             }
             let domyslny = format!("rozmowa {} {}", p.agent, data);
             let (tytul, tresc0) = tytul_z_wyciagu(&wyciag, &domyslny);
             let tresc = kontrola_zasad(&tresc0, &c.wiadomosci);
             let slug = crate::zapisy::slug_ascii(&tytul, 30);
-            let rel_zrodlo = format!(
-                "zrodla/rozmowy/{}-{}-s{}-t{}-{}",
-                data, p.agent, skrot, c.od, slug
-            );
-            let skad = format!(
-                "data wyciągu: {}, identyfikator sesji, to nie data: {}",
-                data, sid
-            );
+            let rel_zrodlo = format!("zrodla/rozmowy/{}-{}-s{}-t{}-{}", data, p.agent, skrot, c.od, slug);
+            let skad = format!("data wyciągu: {}, identyfikator sesji, to nie data: {}", data, sid);
             let platforma = if p.platforma.is_empty() {
                 "czat"
             } else {
@@ -1896,10 +1708,7 @@ impl Wyciag {
             fm.insert("status".to_owned(), Value::String("aktualna".to_owned()));
             fm.insert(
                 "zrodlo".to_owned(),
-                Value::String(format!(
-                    "{skad} ({platforma}, {powod}, tury {}–{})",
-                    c.od, c.do_
-                )),
+                Value::String(format!("{skad} ({platforma}, {powod}, tury {}–{})", c.od, c.do_)),
             );
             fm.insert("agent".to_owned(), Value::String(p.agent.clone()));
             let body = format!("# Wyciąg z rozmowy: {tytul}\n\n{tresc}\n");
@@ -1933,11 +1742,7 @@ impl Wyciag {
             wynik.wyciagi.push(tresc);
             wynik.wyciagnieto = c.do_;
         }
-        Ok(if wynik.zrodla.is_empty() {
-            None
-        } else {
-            Some(wynik)
-        })
+        Ok(if wynik.zrodla.is_empty() { None } else { Some(wynik) })
     }
 
     fn obieg_ciszy(
@@ -1966,7 +1771,7 @@ impl Wyciag {
             let len_snap = b.tury.len() as i64;
             let mut istnieje = true;
             {
-                if let Some(biezacy) = self.bufor.iter_mut().find(|(s, _)| s.as_str() == sid) {
+                if let Some((_, biezacy)) = self.bufor.iter_mut().find(|(s, _)| s.as_str() == sid) {
                     if let Some(wynik) = n {
                         biezacy.wyciagnieto = biezacy.wyciagnieto.max(wynik.wyciagnieto);
                         biezacy.proby = None;
@@ -2107,9 +1912,7 @@ impl Wyciag {
                 Ok(Value::Array(
                     lista
                         .into_iter()
-                        .map(|(sid, b)| {
-                            Value::Array(vec![Value::String(sid), b.do_json()])
-                        })
+                        .map(|(sid, b)| Value::Array(vec![Value::String(sid), b.do_json()]))
                         .collect(),
                 ))
             }
@@ -2218,19 +2021,11 @@ fn briefy_dostepne(home: &Path) -> bool {
     plik.exists()
 }
 
-fn blokada_przed_tura(
-    home: &Path,
-    args: &Value,
-    hermes: &crate::Hermes<'_>,
-) -> Result<Value, Blad> {
+fn blokada_przed_tura(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     Ok(crate::czuwanie::hak(home, "blokada_przed_tura", args, hermes).unwrap_or(Value::Null))
 }
 
-fn teraz_we_flocie(
-    home: &Path,
-    args: &Value,
-    hermes: &crate::Hermes<'_>,
-) -> Result<Value, Blad> {
+fn teraz_we_flocie(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let session_id = arg(args, "session_id")
         .filter(|v| prawdziwa(v))
         .map(tekst_pythona)
@@ -2253,12 +2048,7 @@ fn teraz_we_flocie(
     let profil = crate::czuwanie::profil(home);
     let wynik = hermes(
         "flota_teraz",
-        json!([
-            tekst_sciezki(&baza),
-            tekst_sciezki(&telefony),
-            profil,
-            wlasne
-        ]),
+        json!([tekst_sciezki(&baza), tekst_sciezki(&telefony), profil, wlasne]),
     );
     match wynik {
         Ok(v) if prawdziwa(&v) => {
@@ -2270,11 +2060,7 @@ fn teraz_we_flocie(
     }
 }
 
-fn blokada_bez_ciszy(
-    home: &Path,
-    args: &Value,
-    hermes: &crate::Hermes<'_>,
-) -> Result<Value, Blad> {
+fn blokada_bez_ciszy(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let tekst = arg(args, "response_text").cloned().unwrap_or(Value::Null);
     let po_ciszy = match crate::czuwanie::hak(home, "po_odpowiedzi", args, hermes) {
         Ok(Value::String(s)) if !s.is_empty() => Some(s),
@@ -2312,7 +2098,8 @@ fn blokada_bez_ciszy(
     }
     let po_stylu = if let Value::String(s) = &wynik {
         let (skarbiec, _) = crate::czuwanie::sciezki(home);
-        match hermes("styl", json!([s.clone(), tekst_sciezki(&skarbiec)])) {
+        let pola = crate::przed::pola_wlasciciela(Some(&skarbiec));
+        match hermes("styl", json!([s, pola["imie"]])) {
             Ok(v) if !v.is_null() => Some(v),
             _ => None,
         }
@@ -2323,17 +2110,10 @@ fn blokada_bez_ciszy(
         wynik = v;
     }
     let wynik_tekst = match &wynik {
-        Value::String(s)
-            if !s.is_empty()
-                && !matches!(&tekst, Value::String(t) if t == s) =>
-        {
-            Some(s.clone())
-        }
+        Value::String(s) if !s.is_empty() && !matches!(&tekst, Value::String(t) if t == s) => Some(s.clone()),
         _ => None,
     };
-    Ok(wynik_tekst
-        .map(Value::String)
-        .unwrap_or(Value::Null))
+    Ok(wynik_tekst.map(Value::String).unwrap_or(Value::Null))
 }
 
 type WynikBriefy = (String, Vec<(String, String)>, Vec<String>, String);
@@ -2343,10 +2123,7 @@ fn parsuj_wynik_briefy(v: &Value) -> Option<WynikBriefy> {
         Value::Object(m) => {
             let numer = m.get("numer").map(tekst_pythona)?;
             let przypisane: Vec<(String, String)> = match m.get("przypisane") {
-                Some(Value::Object(o)) => o
-                    .iter()
-                    .map(|(k, v)| (k.clone(), tekst_pythona(v)))
-                    .collect(),
+                Some(Value::Object(o)) => o.iter().map(|(k, v)| (k.clone(), tekst_pythona(v))).collect(),
                 _ => Vec::new(),
             };
             let puste: Vec<String> = match m.get("puste") {
@@ -2359,10 +2136,7 @@ fn parsuj_wynik_briefy(v: &Value) -> Option<WynikBriefy> {
         Value::Array(a) if a.len() >= 4 => {
             let numer = tekst_pythona(&a[0]);
             let przypisane: Vec<(String, String)> = match &a[1] {
-                Value::Object(o) => o
-                    .iter()
-                    .map(|(k, v)| (k.clone(), tekst_pythona(v)))
-                    .collect(),
+                Value::Object(o) => o.iter().map(|(k, v)| (k.clone(), tekst_pythona(v))).collect(),
                 _ => Vec::new(),
             };
             let puste: Vec<String> = match &a[2] {
@@ -2376,11 +2150,7 @@ fn parsuj_wynik_briefy(v: &Value) -> Option<WynikBriefy> {
     }
 }
 
-fn odpowiedz_na_brief(
-    home: &Path,
-    args: &Value,
-    hermes: &crate::Hermes<'_>,
-) -> Result<Value, Blad> {
+fn odpowiedz_na_brief(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let user_message = match arg(args, "user_message") {
         Some(Value::String(s)) if !system::py_strip(s).is_empty() => s.clone(),
         _ => return Ok(Value::Null),
@@ -2447,11 +2217,7 @@ fn odpowiedz_na_brief(
     Ok(Value::Object(m))
 }
 
-fn przypomnienie_bledu(
-    home: &Path,
-    args: &Value,
-    hermes: &crate::Hermes<'_>,
-) -> Result<Value, Blad> {
+fn przypomnienie_bledu(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let tool_name = match arg(args, "tool_name") {
         Some(Value::String(s)) if !s.is_empty() => s.clone(),
         _ => return Ok(Value::Null),
@@ -2503,12 +2269,7 @@ fn przypomnienie_bledu(
 
 // ------------------------------------------------------------------------------------------------ punkt wejścia modułu
 
-pub fn hak(
-    home: &Path,
-    nazwa: &str,
-    args: &Value,
-    hermes: &crate::Hermes<'_>,
-) -> Result<Value, Blad> {
+pub fn hak(home: &Path, nazwa: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     match nazwa {
         "blokada_przed_tura" => blokada_przed_tura(home, args, hermes),
         "teraz_we_flocie" => teraz_we_flocie(home, args, hermes),
@@ -2523,10 +2284,7 @@ pub fn hak(
                         Value::String(s) => Ok(s.clone()),
                         inne => Err(Blad::komunikat(
                             Rodzaj::ZlyTyp,
-                            format!(
-                                "expected str instance, {} found",
-                                typ_pythona(inne)
-                            ),
+                            format!("expected str instance, {} found", typ_pythona(inne)),
                         )),
                     })
                     .collect::<Result<Vec<_>, _>>()?,
@@ -2537,10 +2295,7 @@ pub fn hak(
                             Value::String(s) => Ok(s.clone()),
                             inne => Err(Blad::komunikat(
                                 Rodzaj::ZlyTyp,
-                                format!(
-                                    "expected str instance, {} found",
-                                    typ_pythona(inne)
-                                ),
+                                format!("expected str instance, {} found", typ_pythona(inne)),
                             )),
                         })
                         .collect::<Result<Vec<_>, _>>()?,
@@ -2574,11 +2329,7 @@ pub fn hak(
         "_tura_ekranu" | "tura_ekranu" => {
             let sid = arg_tekst_lub_puste(args, "sid");
             let messages = arg(args, "messages").cloned().unwrap_or(Value::Null);
-            let opt = if messages.is_null() {
-                None
-            } else {
-                Some(&messages)
-            };
+            let opt = if messages.is_null() { None } else { Some(&messages) };
             Ok(Value::Bool(tura_ekranu(&sid, opt)))
         }
         "_czat_sesji" | "czat_sesji" => {
@@ -2589,9 +2340,7 @@ pub fn hak(
         }
         "_sesje_czatu" | "sesje_czatu" => {
             let stan = arg(args, "stan").and_then(Value::as_str).filter(|s| !s.is_empty());
-            let mut lista: Vec<String> = sesje_czatu(home, stan.map(Path::new), hermes)
-                .into_iter()
-                .collect();
+            let mut lista: Vec<String> = sesje_czatu(home, stan.map(Path::new), hermes).into_iter().collect();
             lista.sort();
             Ok(Value::Array(lista.into_iter().map(Value::String).collect()))
         }
@@ -2599,10 +2348,7 @@ pub fn hak(
             let result = match arg(args, "result") {
                 Some(Value::String(s)) => s.clone(),
                 _ => {
-                    return Err(Blad::komunikat(
-                        Rodzaj::ZlyTyp,
-                        "wynik session_search musi być tekstem",
-                    ));
+                    return Err(Blad::komunikat(Rodzaj::ZlyTyp, "wynik session_search musi być tekstem"));
                 }
             };
             let session_id = arg_tekst_lub_puste(args, "session_id");
@@ -2656,10 +2402,7 @@ pub fn hak(
             let wyciag = arg_tekst_lub_puste(args, "wyciag");
             let domyslny = arg_tekst_lub_puste(args, "domyslny");
             let (tytul, tresc) = tytul_z_wyciagu(&wyciag, &domyslny);
-            Ok(Value::Array(vec![
-                Value::String(tytul),
-                Value::String(tresc),
-            ]))
+            Ok(Value::Array(vec![Value::String(tytul), Value::String(tresc)]))
         }
         "_ujednolic" | "ujednolic" => {
             let tekst = arg_tekst_lub_puste(args, "tekst");
@@ -2668,11 +2411,7 @@ pub fn hak(
         "_slowa_wiadomosci" | "slowa_wiadomosci" => {
             let cytat = arg_tekst_lub_puste(args, "cytat");
             let teksty: Vec<String> = match arg(args, "teksty") {
-                Some(Value::Array(a)) => a
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect(),
+                Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).map(str::to_owned).collect(),
                 _ => Vec::new(),
             };
             Ok(match slowa_wiadomosci(&cytat, &teksty) {
@@ -2719,12 +2458,7 @@ pub fn hak(
                 Some(v) if prawdziwa(v) => int_python(v)?.max(0) as u64,
                 _ => 1200,
             };
-            Ok(Value::String(wywolaj_model(
-                &system_tekst,
-                &user,
-                max_tokens,
-                hermes,
-            )?))
+            Ok(Value::String(wywolaj_model(&system_tekst, &user, max_tokens, hermes)?))
         }
         _ => Err(Blad::komunikat(
             Rodzaj::ZlaWartosc,

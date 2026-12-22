@@ -78,7 +78,7 @@ def sr(monkeypatch):
     # Rust liczy „tymczasowe” z TMPDIR/TEMP/TMP, /tmp i /var/tmp, więc testowe drzewo nie może leżeć pod nimi
     # (inaczej strażnik kasowania uznałby dom i projekty testu za jednorazowe). Katalog roboczy jest w repo, a
     # jedynym katalogiem tymczasowym w rozumieniu strażnika jest <tmp>/temp (TMPDIR).
-    with tempfile.TemporaryDirectory(prefix=".tz-", dir=REPO) as td:
+    with tempfile.TemporaryDirectory(prefix=".tz-", dir=os.environ.get("JARVO_TEST_PROJEKTY", REPO)) as td:
         tmp_path = Path(td)
         dane = tmp_path / "dane"
         home = dane / "profiles" / "jarvo"
@@ -1885,7 +1885,7 @@ ZGODY_SMART = ["rm -r katalogu w workspace", "find -name -delete w workspace", "
 @pytest.mark.parametrize("werdykt", ["approve", "deny", "escalate"])
 def test_panel_hermesa_nic_nie_czeka(werdykt):
     """Prawdziwy Hermes w układzie panelu (tests/zgody_panel_hermesa.py): poza płatnością nic nie czeka na człowieka."""
-    with tempfile.TemporaryDirectory(prefix=".tz-", dir=REPO) as td:
+    with tempfile.TemporaryDirectory(prefix=".tz-", dir=os.environ.get("JARVO_TEST_PROJEKTY", REPO)) as td:
         baza = Path(td)
         dom = baza / "dom"
         profil = dom / ".local" / "share" / "jarvo" / "dane" / "profiles" / "jarvo-web"

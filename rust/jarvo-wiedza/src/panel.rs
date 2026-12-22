@@ -42,7 +42,7 @@ use jarvo_skarbiec::indeks::{Indeks, WierszPliku};
 use jarvo_skarbiec::skarbiec::{
     ARCHIWUM, Blokada, HUB_AGENTA_RE, KSIEGA, LIMITY_PAMIECI, LUSTRO_REPO, MAX_STRESZCZENIA_HUBA, NOTATKI_PAMIECI,
     NOTATKI_PAMIECI_AGENTA, PLIKI_PAMIECI, PROFIL_TOZSAMOSCI, SEPARATOR_PAMIECI, SUROWE, Skarbiec, TOZSAMOSC, TYPY,
-    dzis, hub_folder, mtime_f64, nazwa_pliku, podziel, podsumowanie_huba, wartosc_str_or_empty, zawiera_sekret,
+    dzis, hub_folder, mtime_f64, nazwa_pliku, podsumowanie_huba, podziel, wartosc_str_or_empty, zawiera_sekret,
 };
 
 const ZASIANE_BLEDY: &str = "bledy-zasiane.json";
@@ -126,7 +126,12 @@ pub fn panel(
     match wynik {
         Ok(v) => Ok(v),
         Err(BladPanelu::Blad(b)) => Err(b),
-        Err(BladPanelu::Pamieci { kod, opis, status, dane }) => {
+        Err(BladPanelu::Pamieci {
+            kod,
+            opis,
+            status,
+            dane,
+        }) => {
             let mut m = Map::new();
             m.insert("blad".to_owned(), Value::String(opis));
             m.insert("kod".to_owned(), Value::String(kod.to_owned()));
@@ -335,7 +340,8 @@ fn w_grafie(s: &str) -> bool {
     if !SUROWE.iter().any(|p| s.starts_with(p)) {
         return true;
     }
-    s.strip_prefix(LUSTRO_REPO).is_some_and(|reszta| reszta.starts_with('/'))
+    s.strip_prefix(LUSTRO_REPO)
+        .is_some_and(|reszta| reszta.starts_with('/'))
 }
 
 fn zasiane_bledy(stan: &Path) -> HashMap<String, String> {
@@ -365,7 +371,10 @@ fn zasiane_bledy(stan: &Path) -> HashMap<String, String> {
 
 fn wbudowana(sk: &Skarbiec, r: &WierszPliku, zasiane: &HashMap<String, String>) -> bool {
     let rel = &r.sciezka;
-    if rel.strip_prefix(LUSTRO_REPO).is_some_and(|reszta| reszta.starts_with('/')) {
+    if rel
+        .strip_prefix(LUSTRO_REPO)
+        .is_some_and(|reszta| reszta.starts_with('/'))
+    {
         return true;
     }
     if r.status == "generowane" {
@@ -467,14 +476,8 @@ fn graf_impl(ix: &Indeks) -> Result<Value, BladPanelu> {
         w.insert("hub".to_owned(), Value::Bool(r.hub));
         w.insert("agent".to_owned(), Value::String(r.agent.clone()));
         w.insert("zmieniono".to_owned(), Value::String(r.zmieniono.clone()));
-        w.insert(
-            "we".to_owned(),
-            Value::from(*we.get(&r.sciezka).unwrap_or(&0)),
-        );
-        w.insert(
-            "wy".to_owned(),
-            Value::from(*wy.get(&r.sciezka).unwrap_or(&0)),
-        );
+        w.insert("we".to_owned(), Value::from(*we.get(&r.sciezka).unwrap_or(&0)));
+        w.insert("wy".to_owned(), Value::from(*wy.get(&r.sciezka).unwrap_or(&0)));
         if r.hub || r.typ == "tozsamosc" || r.sciezka.starts_with(&archiwum_prefix) {
             for (k, v) in pola_mozgu(sk, &r.sciezka, r.hub).iter() {
                 w.insert(k.clone(), v.clone());
@@ -504,20 +507,11 @@ fn op_search(ix: &mut Indeks, args: &Value) -> Result<Value, BladPanelu> {
     let limit_raw = arg_liczba(args, "limit", 12);
     let limit = limit_raw.clamp(1, 30) as usize;
     let folder_raw = str_or_empty(args.get("folder"));
-    let folder = if folder_raw.is_empty() {
-        None
-    } else {
-        Some(folder_raw)
-    };
+    let folder = if folder_raw.is_empty() { None } else { Some(folder_raw) };
     ix.odswiez(false, &mut |_: &str| {})?;
     let opcje = crate::szukanie::Szukanie {
         limit,
         folder: folder.as_deref(),
-        agent: None,
-        zrodla: false,
-        zakres: &[],
-        wektory: None,
-        silnik: None,
         ..Default::default()
     };
     let wyniki = crate::szukanie::szukaj(ix, &q_obciete, opcje)?;
@@ -535,13 +529,12 @@ fn op_add_remark(ix: &mut Indeks, args: &Value) -> Result<Value, BladPanelu> {
         return Err(wartosc_bledu("uwaga jest za krótka"));
     }
     let typ_notatki = n.typ();
-    let typ = if TYPY.iter().any(|t| *t == typ_notatki.as_str())
-        && !matches!(typ_notatki.as_str(), "hub" | "orzeczenia" | "zrodlo")
-    {
-        typ_notatki
-    } else {
-        "fakt".to_owned()
-    };
+    let typ =
+        if TYPY.contains(&typ_notatki.as_str()) && !matches!(typ_notatki.as_str(), "hub" | "orzeczenia" | "zrodlo") {
+            typ_notatki
+        } else {
+            "fakt".to_owned()
+        };
     let tytul: String = format!("Poprawka: {}", n.tytul).chars().take(70).collect();
     let tresc = format!("{uwaga}\n\nDotyczy notatki [[{}]].", n.sciezka);
     let zrodlo = format!("człowiek, Mózg ({})", dzis());
@@ -551,10 +544,7 @@ fn op_add_remark(ix: &mut Indeks, args: &Value) -> Result<Value, BladPanelu> {
     a.insert("tresc".to_owned(), Value::String(tresc));
     a.insert("zrodlo".to_owned(), Value::String(zrodlo));
     a.insert("agent".to_owned(), Value::String("czlowiek".to_owned()));
-    a.insert(
-        "tagi".to_owned(),
-        Value::Array(vec![Value::String("uwaga".to_owned())]),
-    );
+    a.insert("tagi".to_owned(), Value::Array(vec![Value::String("uwaga".to_owned())]));
     a.insert("linki".to_owned(), Value::Null);
     a.insert("skad".to_owned(), Value::String("Mózg".to_owned()));
     a.insert("marka".to_owned(), Value::String(String::new()));
@@ -622,9 +612,7 @@ fn nazwa_pliku_pamieci(cel: &str) -> Result<&'static str, BladPanelu> {
             return Ok(wpis.1);
         }
     }
-    Err(wartosc_bledu(format!(
-        "nieznana pamięć `{cel}` (memory albo user)"
-    )))
+    Err(wartosc_bledu(format!("nieznana pamięć `{cel}` (memory albo user)")))
 }
 
 fn plik_pamieci(profil: &Path, cel: &str) -> Result<PathBuf, BladPanelu> {
@@ -744,9 +732,7 @@ fn limity_pamieci(profil: &Path) -> (i64, i64) {
     };
     let tekst = String::from_utf8_lossy(&dane);
     let tekst = przenosne::nowe_linie(&tekst);
-    let Ok(re) =
-        regex::Regex::new(r"(?m)^memory:[ \t]*(?:#.*)?\n((?:[ \t]+.*(?:\n|$)|[ \t]*\n)*)")
-    else {
+    let Ok(re) = regex::Regex::new(r"(?m)^memory:[ \t]*(?:#.*)?\n((?:[ \t]+.*(?:\n|$)|[ \t]*\n)*)") else {
         return out;
     };
     if let Some(caps) = re.captures(&tekst)
@@ -859,7 +845,6 @@ fn zamek_pamieci(plik: &Path, czekaj_s: f64, wymagaj: bool) -> Result<Option<Zam
             Err(_) => {
                 if !prawo {
                     ustaw_prawo(&lock)?;
-                    prawo = true;
                 }
                 if wymagaj {
                     return Err(blad_pamieci(
@@ -881,12 +866,7 @@ fn sprawdz_wpisy(
     hermes: &dyn Fn(&str, Value) -> Result<Value, Blad>,
 ) -> Result<Vec<String>, BladPanelu> {
     let Value::Array(lista) = wpisy else {
-        return Err(blad_pamieci(
-            "zly_wpis",
-            "`wpisy` to lista tekstów",
-            400,
-            Map::new(),
-        ));
+        return Err(blad_pamieci("zly_wpis", "`wpisy` to lista tekstów", 400, Map::new()));
     };
     let mut czyste: Vec<String> = Vec::new();
     for (i, w_val) in lista.iter().enumerate() {
@@ -912,10 +892,7 @@ fn sprawdz_wpisy(
         if wpisy_z_pamieci(&proba) != oczekiwane {
             return Err(blad_pamieci(
                 "zly_wpis",
-                format!(
-                    "wpis {} ma znak „§” w osobnej linii (to separator wpisów)",
-                    i + 1
-                ),
+                format!("wpis {} ma znak „§” w osobnej linii (to separator wpisów)", i + 1),
                 400,
                 dane_indeks(i),
             ));
@@ -1151,9 +1128,7 @@ fn notatka_pamieci(
             .iter()
             .find(|x| x.0 == cel)
             .ok_or_else(|| wartosc_bledu(format!("nieznana pamięć `{cel}` (memory albo user)")))?;
-        let hub = hub_folder(TOZSAMOSC)
-            .map(|(h, _)| h)
-            .unwrap_or("_hub-jarvo");
+        let hub = hub_folder(TOZSAMOSC).map(|(h, _)| h).unwrap_or("_hub-jarvo");
         return Ok((
             wpis.1.to_owned(),
             wpis.2.to_owned(),
@@ -1173,11 +1148,7 @@ fn notatka_pamieci(
     Ok((rel, tytul, opis, format!("[[{hub}|{s}]]")))
 }
 
-fn stan_pamieci(
-    profil: &Path,
-    cel: &str,
-    meta: Option<&Map<String, Value>>,
-) -> Result<Value, BladPanelu> {
+fn stan_pamieci(profil: &Path, cel: &str, meta: Option<&Map<String, Value>>) -> Result<Value, BladPanelu> {
     let p = czytaj_pamiec(&plik_pamieci(profil, cel)?)?;
     let limity = limity_pamieci(profil);
     let limit = if cel == "memory" { limity.0 } else { limity.1 };
@@ -1208,11 +1179,9 @@ fn agent_ok(agent: &str) -> bool {
         .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == '-')
 }
 
-fn profil_pamieci(
-    sk: &Skarbiec,
-    dane: Option<&Path>,
-    profil: &str,
-) -> Result<(PathBuf, String, Option<Map<String, Value>>), BladPanelu> {
+type ProfilPamieci = (PathBuf, String, Option<Map<String, Value>>);
+
+fn profil_pamieci(sk: &Skarbiec, dane: Option<&Path>, profil: &str) -> Result<ProfilPamieci, BladPanelu> {
     let Some(dane) = dane else {
         return Err(brak_pliku("brak katalogu danych (profil agenta nieznany)"));
     };
@@ -1275,10 +1244,7 @@ fn zapisz_pamiec_pamieci(
     }
     let tresc = czyste.join(SEPARATOR_PAMIECI);
     let ochrona = plik.with_extension("mozg.json");
-    let skroty: Vec<Value> = czyste
-        .iter()
-        .map(|w| Value::String(sha256_hex(w.as_bytes())))
-        .collect();
+    let skroty: Vec<Value> = czyste.iter().map(|w| Value::String(sha256_hex(w.as_bytes()))).collect();
     if !ochrona.exists() || teraz.wpisy != czyste {
         let json = dumps(&Value::Array(skroty), true, false, None);
         przenosne::zapisz_tekst(&ochrona, &json, None)?;
@@ -1322,9 +1288,7 @@ fn op_zapisz_pamiec(
     let (katalog, agent, meta) = profil_pamieci(&sk, dane, &profil)?;
     let cel = arg_tekst(args, &["cel"], "");
     if !PLIKI_PAMIECI.iter().any(|wpis| wpis.0 == cel.as_str()) {
-        return Err(brak_pliku(format!(
-            "nieznana pamięć `{cel}` (memory albo user)"
-        )));
+        return Err(brak_pliku(format!("nieznana pamięć `{cel}` (memory albo user)")));
     }
     let przed = czytaj_pamiec(&plik_pamieci(&katalog, &cel)?)?.wpisy;
     let wpisy = args.get("wpisy").cloned().unwrap_or(Value::Null);
@@ -1343,20 +1307,12 @@ fn op_zapisz_pamiec(
     };
     let nazwa = nazwa_pliku_pamieci(&cel)?;
     let liczba_przed = przed.len();
-    let liczba_po = wynik
-        .get("wpisy")
-        .and_then(Value::as_array)
-        .map_or(0, |a| a.len());
-    let notatka = wynik
-        .get("notatka")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
+    let liczba_po = wynik.get("wpisy").and_then(Value::as_array).map_or(0, |a| a.len());
+    let notatka = wynik.get("notatka").and_then(Value::as_str).unwrap_or("").to_owned();
     let mut blok = Blokada::nowa(&sk.stan, 2.0);
     if blok.wez()? {
-        let tresc_log = format!(
-            "zmiana z Mózgu: {nazwa} {kto}, wpisów {liczba_przed} → {liczba_po} (lustro: {notatka})"
-        );
+        let tresc_log =
+            format!("zmiana z Mózgu: {nazwa} {kto}, wpisów {liczba_przed} → {liczba_po} (lustro: {notatka})");
         let wynik_log = sk.dopisz_log("pamiec", &tresc_log);
         if wynik_log.is_ok() {
             let _ = sk.punkt_zapisu(&format!("pamięć z Mózgu: {nazwa} {kto}"));

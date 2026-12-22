@@ -13,17 +13,17 @@ use jarvo_rdzen::system::{py_split, py_strip};
 
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec::{
-    DATA_RE, KSIEGA, KOLEJNOSC_TOZSAMOSCI, Notatka, POZA_WYSZUKIWANIEM, Skarbiec, TOZSAMOSC, TYPY, bez_ogonkow,
-    dzis, nazwa_pliku, sklej, zawiera_sekret,
+    DATA_RE, KOLEJNOSC_TOZSAMOSCI, KSIEGA, Notatka, POZA_WYSZUKIWANIEM, Skarbiec, TOZSAMOSC, TYPY, bez_ogonkow, dzis,
+    nazwa_pliku, sklej, zawiera_sekret,
 };
 
 use crate::szukanie::{self, Szukanie};
 
-use super::tekst;
 use super::pomoc;
+use super::tekst;
 use super::{
-    BladZapisu, KANDYDATOW, KANDYDATOW_FOLDERU, KANDYDATOW_LUSTRA, Kompilacja, LIMIT_TRESCI, MAX_LINKOW,
-    MIN_ALIASU, PELNA_TRESC_KANDYDATOW, PODOBNY_TYTUL, Szkic,
+    BladZapisu, KANDYDATOW, KANDYDATOW_FOLDERU, KANDYDATOW_LUSTRA, Kompilacja, LIMIT_TRESCI, MAX_LINKOW, MIN_ALIASU,
+    PELNA_TRESC_KANDYDATOW, PODOBNY_TYTUL, Szkic,
 };
 
 type KluczWersji = (String, String, String, String, String);
@@ -49,14 +49,9 @@ fn wartosc_lub_pusta(v: Option<&Value>) -> Value {
 }
 
 impl<'a, 'h> Kompilacja<'a, 'h> {
-    pub(super) fn marka_wartosci(
-        &self,
-        agent: &str,
-        podana: Option<&Value>,
-    ) -> Result<String, Blad> {
+    pub(super) fn marka_wartosci(&self, agent: &str, podana: Option<&Value>) -> Result<String, Blad> {
         let profil = self._agenci.get(agent).and_then(Value::as_object);
-        let przypisana =
-            szukanie::sprawdz_marke_wartosc(profil.and_then(|m| m.get("marka")))?;
+        let przypisana = szukanie::sprawdz_marke_wartosc(profil.and_then(|m| m.get("marka")))?;
         let podana = szukanie::sprawdz_marke_wartosc(podana)?;
         if !przypisana.is_empty() && !podana.is_empty() && przypisana != podana {
             return Err(Blad::komunikat(
@@ -64,11 +59,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 "Marka szkicu nie zgadza się z profilem agenta",
             ));
         }
-        Ok(if !przypisana.is_empty() {
-            przypisana
-        } else {
-            podana
-        })
+        Ok(if !przypisana.is_empty() { przypisana } else { podana })
     }
 
     pub(super) fn marka_fm(&self, fm: &Map<String, Value>) -> Result<String, Blad> {
@@ -78,8 +69,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
 
     pub(super) fn marka(&self, szkic: &Szkic) -> Result<String, Blad> {
         let profil = self._agenci.get(&szkic.agent).and_then(Value::as_object);
-        let przypisana =
-            szukanie::sprawdz_marke_wartosc(profil.and_then(|m| m.get("marka")))?;
+        let przypisana = szukanie::sprawdz_marke_wartosc(profil.and_then(|m| m.get("marka")))?;
         let podana = szukanie::sprawdz_marke(Some(szkic.marka_pole.as_str()))?;
         if !przypisana.is_empty() && !podana.is_empty() && przypisana != podana {
             return Err(Blad::komunikat(
@@ -87,11 +77,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 "Marka szkicu nie zgadza się z profilem agenta",
             ));
         }
-        Ok(if !przypisana.is_empty() {
-            przypisana
-        } else {
-            podana
-        })
+        Ok(if !przypisana.is_empty() { przypisana } else { podana })
     }
 
     pub(super) fn zakres(&self, szkic: &Szkic) -> Result<Vec<String>, Blad> {
@@ -121,9 +107,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             return Ok(Vec::new());
         }
         let mut out = vec![format!("brands/{marka}")];
-        if !szkic.agent.is_empty()
-            && self.sk.root.join("agenci").join(&szkic.agent).is_dir()
-        {
+        if !szkic.agent.is_empty() && self.sk.root.join("agenci").join(&szkic.agent).is_dir() {
             out.push(format!("agenci/{}", szkic.agent));
         }
         Ok(out)
@@ -133,11 +117,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         szkic.plik.starts_with("pamiec-") || szkic.skad == "lustro memory"
     }
 
-    pub(super) fn kandydaci(
-        &self,
-        ix: &mut Indeks,
-        szkic: &Szkic,
-    ) -> Result<Vec<Value>, Blad> {
+    pub(super) fn kandydaci(&self, ix: &mut Indeks, szkic: &Szkic) -> Result<Vec<Value>, Blad> {
         let zakres = self.zakres(szkic)?;
         let dobry = |r: &Value| -> bool {
             match r.get("typ").and_then(Value::as_str) {
@@ -145,12 +125,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 None => true,
             }
         };
-        let sciezka = |r: &Value| -> String {
-            r.get("sciezka")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned()
-        };
+        let sciezka = |r: &Value| -> String { r.get("sciezka").and_then(Value::as_str).unwrap_or("").to_owned() };
         if self.lustro_pamieci(szkic) {
             let wpisy = tekst::wpisy_lustra(&szkic.tresc);
             let start = wpisy.len().saturating_sub(KANDYDATOW_LUSTRA);
@@ -195,10 +170,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 };
                 for r in szukanie::szukaj(ix, &zap, opcje2)? {
                     let typ = r.get("typ").and_then(Value::as_str);
-                    if dobry(&r)
-                        && typ != Some("hub")
-                        && !out.iter().any(|o| sciezka(o) == sciezka(&r))
-                    {
+                    if dobry(&r) && typ != Some("hub") && !out.iter().any(|o| sciezka(o) == sciezka(&r)) {
                         out.push(r);
                     }
                 }
@@ -246,29 +218,12 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             .as_array()
             .and_then(|a| a.first())
             .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_str().map(str::to_owned))
-                    .collect()
-            })
+            .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
             .unwrap_or_default();
         Ok(linie)
     }
 
-    pub(super) fn prompt(
-        &self,
-        szkic: &Szkic,
-        kandydaci: &[Value],
-    ) -> Result<String, Blad> {
-        self.prompt_z_trescia(szkic, &szkic.tresc, kandydaci)
-    }
-
-    pub(super) fn prompt_z_trescia(
-        &self,
-        szkic: &Szkic,
-        tresc: &str,
-        kandydaci: &[Value],
-    ) -> Result<String, Blad> {
+    pub(super) fn prompt_z_trescia(&self, szkic: &Szkic, tresc: &str, kandydaci: &[Value]) -> Result<String, Blad> {
         let marka = self.marka(szkic)?;
         let agent = if szkic.agent.is_empty() {
             "brak"
@@ -299,11 +254,19 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             format!("- źródło: {}", szkic.zrodlo),
             format!(
                 "- skąd: {}",
-                if szkic.skad.is_empty() { "-" } else { szkic.skad.as_str() }
+                if szkic.skad.is_empty() {
+                    "-"
+                } else {
+                    szkic.skad.as_str()
+                }
             ),
             format!(
                 "- utworzono: {}",
-                if szkic.utworzono.is_empty() { "-" } else { szkic.utworzono.as_str() }
+                if szkic.utworzono.is_empty() {
+                    "-"
+                } else {
+                    szkic.utworzono.as_str()
+                }
             ),
             format!("- tagi: {tagi_txt}"),
         ];
@@ -317,16 +280,10 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             tekst::skroc(tresc, LIMIT_TRESCI)
         });
         linie.push(String::new());
-        linie.push(
-            "ORZECZENIA WŁAŚCICIELA (wiążące, z datą; nowsze niż notatka rozstrzygają):".to_owned(),
-        );
+        linie.push("ORZECZENIA WŁAŚCICIELA (wiążące, z datą; nowsze niż notatka rozstrzygają):".to_owned());
         if !marka.is_empty() {
             let foldery = self.foldery_marki(szkic)?;
-            let lista = foldery
-                .iter()
-                .map(|f| format!("{f}/"))
-                .collect::<Vec<_>>()
-                .join(", ");
+            let lista = foldery.iter().map(|f| format!("{f}/")).collect::<Vec<_>>().join(", ");
             let linia = format!(
                 "Marka agenta: {marka}. Notatki tylko w folderach: {lista}; linki tylko do ścieżek z listy niżej (ten agent nie widzi innych marek, projektów ani rozmów)."
             );
@@ -378,11 +335,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         Ok(linie.join("\n"))
     }
 
-    pub(super) fn sciezka_nowej(
-        &self,
-        wynik: &Map<String, Value>,
-        szkic: &Szkic,
-    ) -> Result<String, Blad> {
+    pub(super) fn sciezka_nowej(&self, wynik: &Map<String, Value>, szkic: &Szkic) -> Result<String, Blad> {
         let typ = tekst::tekst_truthy_lub(wynik.get("typ"), &szkic.typ);
         let prop = tekst::prop_sciezki(wynik);
         let (folder, nazwa) = match prop.rsplit_once('/') {
@@ -412,26 +365,17 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             return Ok(format!("{KSIEGA}/{}", nazwa_pliku(&tytul)));
         }
         let o_agencie = matches!(wynik.get("o_agencie"), Some(Value::Bool(true)));
-        let o_wlascicielu = matches!(wynik.get("o_wlascicielu"), Some(Value::Bool(true)))
-            || szkic.pamiec == "user";
-        if o_wlascicielu
-            && matches!(typ.as_str(), "fakt" | "decyzja" | "lekcja")
-            && !o_agencie
-        {
+        let o_wlascicielu = matches!(wynik.get("o_wlascicielu"), Some(Value::Bool(true))) || szkic.pamiec == "user";
+        if o_wlascicielu && matches!(typ.as_str(), "fakt" | "decyzja" | "lekcja") && !o_agencie {
             return Ok(format!("user/{}", nazwa_pliku(&tytul)));
         }
-        let istnieje = |f: &str| -> bool {
-            f.matches('/').count() == 1 && self.sk.root.join(f).is_dir()
-        };
+        let istnieje = |f: &str| -> bool { f.matches('/').count() == 1 && self.sk.root.join(f).is_dir() };
         let mut folder = folder.to_owned();
         let dozwolony = pomoc::folder_notatek(&folder)
             || (folder.starts_with("agenci/") && o_agencie && istnieje(&folder))
             || (folder.starts_with("brands/") && istnieje(&folder));
         if !dozwolony {
-            if o_agencie
-                && !szkic.agent.is_empty()
-                && istnieje(&format!("agenci/{}", szkic.agent))
-            {
+            if o_agencie && !szkic.agent.is_empty() && istnieje(&format!("agenci/{}", szkic.agent)) {
                 folder = format!("agenci/{}", szkic.agent);
             } else if let Some(f) = typ_do_folderu(&typ) {
                 folder = f.to_owned();
@@ -444,11 +388,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         Ok(format!("{folder}/{}", nazwa_pliku(&tytul)))
     }
 
-    pub(super) fn podmiot_nazwany(
-        &self,
-        tekst_we: &str,
-        kandydaci: &[Value],
-    ) -> Result<Option<String>, Blad> {
+    pub(super) fn podmiot_nazwany(&self, tekst_we: &str, kandydaci: &[Value]) -> Result<Option<String>, Blad> {
         let slowa = szukanie::slowa_lista(tekst_we);
         for k in kandydaci {
             let s = k.get("sciezka").and_then(Value::as_str).unwrap_or("");
@@ -524,9 +464,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         let (zbior, znane) = self.sk.mapa();
         let linki_modelu: Vec<String> = match wynik.get("linki") {
             Some(Value::Array(a)) => a.iter().map(tekst_pythona).collect(),
-            Some(Value::String(s)) if !s.is_empty() => {
-                s.chars().map(|c| c.to_string()).collect()
-            }
+            Some(Value::String(s)) if !s.is_empty() => s.chars().map(|c| c.to_string()).collect(),
             Some(Value::Object(o)) if !o.is_empty() => o.keys().cloned().collect(),
             _ => Vec::new(),
         };
@@ -572,9 +510,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 }
             }
         }
-        let ma_inny = out
-            .iter()
-            .any(|c| c.split('/').next().unwrap_or("") != folder);
+        let ma_inny = out.iter().any(|c| c.split('/').next().unwrap_or("") != folder);
         if !ma_inny {
             for k in kandydaci {
                 let s = k.get("sciezka").and_then(Value::as_str).unwrap_or("");
@@ -588,21 +524,12 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         Ok(out)
     }
 
-    pub(super) fn sygnatury_wyniku(
-        &self,
-        szkic: &Szkic,
-        wynik: &Map<String, Value>,
-    ) -> Vec<String> {
+    pub(super) fn sygnatury_wyniku(&self, szkic: &Szkic, wynik: &Map<String, Value>) -> Vec<String> {
         let od_modelu: Vec<Value> = match wynik.get("sygnatury") {
             Some(Value::Array(a)) => a.clone(),
             _ => Vec::new(),
         };
-        let mut items: Vec<Value> = szkic
-            .sygnatury
-            .iter()
-            .cloned()
-            .map(Value::String)
-            .collect();
+        let mut items: Vec<Value> = szkic.sygnatury.iter().cloned().map(Value::String).collect();
         items.extend(od_modelu);
         let mut fm = Map::new();
         fm.insert("sygnatury".to_owned(), Value::Array(items));
@@ -712,10 +639,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         ))
     }
 
-    pub(super) fn zastapione(
-        &self,
-        szkice: &[PathBuf],
-    ) -> Result<HashMap<PathBuf, String>, Blad> {
+    pub(super) fn zastapione(&self, szkice: &[PathBuf]) -> Result<HashMap<PathBuf, String>, Blad> {
         let mut ostatni: HashMap<KluczWersji, PathBuf> = HashMap::new();
         let mut klucze: Vec<(PathBuf, KluczWersji)> = Vec::new();
         for p in szkice {
@@ -775,17 +699,12 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             if self.wlasny_format(&rel)? {
                 continue;
             }
-            if !wlasne.is_empty()
-                && !wlasne.iter().any(|f| rel.starts_with(&format!("{f}/")))
-            {
+            if !wlasne.is_empty() && !wlasne.iter().any(|f| rel.starts_with(&format!("{f}/"))) {
                 continue;
             }
             let n = self.sk.wczytaj(&rel)?;
             let zrodlo_tekst = tekst::tekst_lub_pusty(n.fm.get("zrodlo"));
-            let zrodla: Vec<String> = zrodlo_tekst
-                .split(';')
-                .map(|z| py_strip(z).to_owned())
-                .collect();
+            let zrodla: Vec<String> = zrodlo_tekst.split(';').map(|z| py_strip(z).to_owned()).collect();
             let agent_n = tekst::tekst_lub_pusty(n.fm.get("agent"));
             if agent_n.as_str() == agent.as_str() && zrodla.iter().any(|z| z == zrodlo) {
                 return Ok(Some(rel));
@@ -794,12 +713,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         Ok(None)
     }
 
-    pub(super) fn nowa_wersja(
-        &self,
-        szkic: &Szkic,
-        wyniki: &[Value],
-        cel: &str,
-    ) -> Result<Map<String, Value>, Blad> {
+    pub(super) fn nowa_wersja(&self, szkic: &Szkic, wyniki: &[Value], cel: &str) -> Result<Map<String, Value>, Blad> {
         let n = self.sk.wczytaj(cel)?;
         let tresc = tekst::bez_ramy(&szkic.tresc);
         let porownanie = |s: &str| py_split(s).collect::<Vec<_>>().join(" ");
@@ -862,8 +776,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         m.insert(
             "powod".to_owned(),
             Value::String(
-                "nowa wersja własnej notatki agenta (to samo źródło): treść ze szkicu, bez scalania"
-                    .to_owned(),
+                "nowa wersja własnej notatki agenta (to samo źródło): treść ze szkicu, bez scalania".to_owned(),
             ),
         );
         Ok(m)
@@ -881,11 +794,10 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
     }
 
     pub(super) fn dawny(&self, szkic: &Szkic, n: &Notatka) -> bool {
-        let v = n
-            .fm
-            .get("zmieniono")
-            .filter(|x| prawdziwa(x))
-            .or_else(|| n.fm.get("utworzono").filter(|x| prawdziwa(x)));
+        let v =
+            n.fm.get("zmieniono")
+                .filter(|x| prawdziwa(x))
+                .or_else(|| n.fm.get("utworzono").filter(|x| prawdziwa(x)));
         let s = match v {
             Some(x) => tekst_pythona(x),
             None => String::new(),
@@ -902,8 +814,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         streszczenie: &str,
     ) -> Option<(String, String)> {
         let dawny = self.dawny(szkic, stara);
-        let koryguje =
-            matches!(wynik.get("koryguje"), Some(Value::Bool(true))) && !dawny;
+        let koryguje = matches!(wynik.get("koryguje"), Some(Value::Bool(true))) && !dawny;
         let opis = if koryguje && !tekst::nowe_zdania(stara, streszczenie, true).is_empty() {
             streszczenie.to_owned()
         } else {
@@ -926,15 +837,8 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         Some(tekst::dopisz_zdania(stara, &nowe, &data, &opis, dawny))
     }
 
-    pub(super) fn zapisz_klucze(
-        &self,
-        rel: &str,
-        wynik: &Map<String, Value>,
-        nowa: bool,
-    ) -> Result<(), Blad> {
-        let Some(klucze) =
-            crate::zapisy::klucze_wpisu(wynik.get("pytania"), wynik.get("slowa"))
-        else {
+    pub(super) fn zapisz_klucze(&self, rel: &str, wynik: &Map<String, Value>, nowa: bool) -> Result<(), Blad> {
+        let Some(klucze) = crate::zapisy::klucze_wpisu(wynik.get("pytania"), wynik.get("slowa")) else {
             return Ok(());
         };
         let wartosc = if nowa {
@@ -953,11 +857,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         Ok(())
     }
 
-    pub(super) fn cele(
-        &self,
-        wyniki: &[Value],
-        szkic: &Szkic,
-    ) -> Result<HashSet<String>, Blad> {
+    pub(super) fn cele(&self, wyniki: &[Value], szkic: &Szkic) -> Result<HashSet<String>, Blad> {
         let mut cele: HashSet<String> = HashSet::new();
         for w in wyniki {
             let Some(wm) = w.as_object() else {
@@ -984,11 +884,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         kandydaci: &[Value],
     ) -> Result<String, BladZapisu> {
         let mut wynik = wynik_we.clone();
-        let mut decyzja = wynik
-            .get("decyzja")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let mut decyzja = wynik.get("decyzja").and_then(Value::as_str).unwrap_or("").to_owned();
         let mut powod = {
             let p = tekst::tekst_lub_pusty(wynik.get("powod"));
             let p = tekst::normalizuj_spacje(&p);
@@ -998,11 +894,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             self.ink_raport("odrzucone", 1);
             return Ok(format!(
                 "odrzucony ({})",
-                if powod.is_empty() {
-                    "bez powodu"
-                } else {
-                    powod.as_str()
-                }
+                if powod.is_empty() { "bez powodu" } else { powod.as_str() }
             ));
         }
         let mut tytul = {
@@ -1024,9 +916,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             return Err(BladZapisu::Odrzucony("sekret w treści".to_owned()));
         }
         let mut typ = tekst::tekst_truthy_lub(wynik.get("typ"), &szkic.typ);
-        if !TYPY.contains(&typ.as_str())
-            || matches!(typ.as_str(), "hub" | "orzeczenia" | "zrodlo")
-        {
+        if !TYPY.contains(&typ.as_str()) || matches!(typ.as_str(), "hub" | "orzeczenia" | "zrodlo") {
             typ = if TYPY.contains(&szkic.typ.as_str()) {
                 szkic.typ.clone()
             } else {
@@ -1081,9 +971,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         let cel_istnieje = if cel.is_empty() {
             false
         } else {
-            self.sk.istnieje(&cel)?
-                && self.cel_kompilacji(&cel)
-                && !KOLEJNOSC_TOZSAMOSCI.contains(&cel.as_str())
+            self.sk.istnieje(&cel)? && self.cel_kompilacji(&cel) && !KOLEJNOSC_TOZSAMOSCI.contains(&cel.as_str())
         };
         let cel_hub = if cel_istnieje {
             let ostatni = cel.rsplit('/').next().unwrap_or(cel.as_str());
@@ -1092,21 +980,16 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 ch = self.wlasny_format(&cel)?;
             }
             if !ch {
-                ch = !wlasne.is_empty()
-                    && !wlasne.iter().any(|f| cel.starts_with(&format!("{f}/")));
+                ch = !wlasne.is_empty() && !wlasne.iter().any(|f| cel.starts_with(&format!("{f}/")));
             }
             if !ch {
-                ch = typ == "blad"
-                    && wlasne.is_empty()
-                    && !cel.starts_with(&format!("{KSIEGA}/"));
+                ch = typ == "blad" && wlasne.is_empty() && !cel.starts_with(&format!("{KSIEGA}/"));
             }
             ch
         } else {
             false
         };
-        if (decyzja == "aktualizacja" || decyzja == "sprzecznosc")
-            && (!cel_istnieje || cel_hub)
-        {
+        if (decyzja == "aktualizacja" || decyzja == "sprzecznosc") && (!cel_istnieje || cel_hub) {
             decyzja = "nowa".to_owned();
         }
         let zakres = self.zakres(szkic)?;
@@ -1126,16 +1009,13 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     && wlasne.is_empty()
                     && !matches!(wynik.get("o_agencie"), Some(Value::Bool(true)))
                     && !sc.starts_with("user/")
-                    && let Some(podmiot) =
-                        self.podmiot_nazwany(&format!("{tytul} {tresc}"), kandydaci)?
+                    && let Some(podmiot) = self.podmiot_nazwany(&format!("{tytul} {tresc}"), kandydaci)?
                 {
                     let stara_p = self.sk.wczytaj(&podmiot)?;
                     let nowe_zdania = tekst::nowe_zdania(&stara_p, &tresc, false);
                     if nowe_zdania.is_empty() {
                         self.ink_raport("odrzucone", 1);
-                        return Ok(format!(
-                            "odrzucony (już w notatce podmiotu [[{podmiot}]])"
-                        ));
+                        return Ok(format!("odrzucony (już w notatce podmiotu [[{podmiot}]])"));
                     }
                     decyzja = "aktualizacja".to_owned();
                     cel = podmiot;
@@ -1153,7 +1033,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     streszczenie = ns;
                     tresc = nt;
                     powod = format!("fakt o podmiocie dopisany do jego notatki; {powod}")
-                        .trim_end_matches(|c| c == ';' || c == ' ')
+                        .trim_end_matches([';', ' '])
                         .to_owned();
                     zalatwione = true;
                 }
@@ -1179,11 +1059,9 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     let (ns, nt) = tekst::dopisz_zdania(&stara_b, &nowe_zdania, "", "", dawny);
                     streszczenie = ns;
                     tresc = nt;
-                    powod = format!(
-                        "prawie ten sam tytuł co istniejąca notatka, dopisane nowe zdania; {powod}"
-                    )
-                    .trim_end_matches(|c| c == ';' || c == ' ')
-                    .to_owned();
+                    powod = format!("prawie ten sam tytuł co istniejąca notatka, dopisane nowe zdania; {powod}")
+                        .trim_end_matches([';', ' '])
+                        .to_owned();
                 }
                 if decyzja == "nowa" {
                     nowa_sciezka = sc;
@@ -1205,9 +1083,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             fm.insert("zmieniono".to_owned(), Value::String(dzis2));
             fm.insert("status".to_owned(), Value::String("aktualna".to_owned()));
             fm.insert("zrodlo".to_owned(), Value::String(szkic.zrodlo.clone()));
-            if !aliasy.is_empty()
-                && (typ == "podmiot" || sciezka_ref.starts_with("user/"))
-            {
+            if !aliasy.is_empty() && (typ == "podmiot" || sciezka_ref.starts_with("user/")) {
                 fm.insert(
                     "aliasy".to_owned(),
                     Value::Array(aliasy.iter().cloned().map(Value::String).collect()),
@@ -1231,8 +1107,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 fm.insert("wystapienia".to_owned(), Value::from(1i64));
             }
             if !self.na_sucho {
-                let tekst_notatki =
-                    tekst::tresc_notatki(&tytul, &streszczenie, &tresc, &linki, "");
+                let tekst_notatki = tekst::tresc_notatki(&tytul, &streszczenie, &tresc, &linki, "");
                 self.sk.zapisz_plik(sciezka_ref, &sklej(&fm, &tekst_notatki))?;
                 self.zapisz_klucze(sciezka_ref, &wynik, true)?;
             }
@@ -1360,8 +1235,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             }
             let linki = self.linki(&wynik, &cel, kandydaci, &stare_linki, &zakres)?;
             if !self.na_sucho {
-                let tekst_notatki =
-                    tekst::tresc_notatki(&tytul, &streszczenie, &tresc, &linki, "");
+                let tekst_notatki = tekst::tresc_notatki(&tytul, &streszczenie, &tresc, &linki, "");
                 self.sk.zapisz_plik(&cel, &sklej(&fm, &tekst_notatki))?;
                 self.zapisz_klucze(&cel, &wynik, false)?;
             }
@@ -1387,11 +1261,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 dodatek,
                 &stara.tresc[pos..]
             ),
-            None => format!(
-                "{}\n{}",
-                stara.tresc.trim_end_matches('\n'),
-                dodatek
-            ),
+            None => format!("{}\n{}", stara.tresc.trim_end_matches('\n'), dodatek),
         };
         if !self.na_sucho {
             self.sk.zapisz_plik(&cel, &sklej(&fm, &body))?;
@@ -1403,4 +1273,3 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         Ok(format!("sprzeczność w [[{cel}]] ({powod})"))
     }
 }
-

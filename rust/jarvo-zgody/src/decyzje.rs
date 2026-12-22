@@ -187,20 +187,15 @@ pub fn losowy_hex() -> String {
     let mut buf = [0u8; 8];
     match getrandom::getrandom(&mut buf) {
         Ok(()) => jarvo_rdzen::fundament::skrot::hex(&buf),
-        Err(_) => {
-            let czas = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0);
-            format!("{czas:016x}")
-        }
+        Err(_) => std::panic::resume_unwind(Box::new(())),
     }
 }
 
 pub fn klucz_reguly(narzedzie: &str, m: &Miejsca, tresc: &str) -> String {
     let folder = m.folder_k.as_deref().filter(|s| !s.is_empty()).unwrap_or("-");
     let odcisk = sha256_hex(folder.as_bytes());
-    let skrot = sha256_hex(tresc.as_bytes());
+    let bajty = crate::surogaty(tresc);
+    let skrot = sha256_hex(bajty.as_deref().unwrap_or(tresc.as_bytes()));
     format!("{}:{narzedzie}:{}:{}", NAZWA, &odcisk[..10], &skrot[..16])
 }
 

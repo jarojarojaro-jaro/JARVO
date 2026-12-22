@@ -6,6 +6,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/syscall.h>
+#include <time.h>
+
+/* Zamrażamy tylko zegar ścienny, nie pomiar czasu ani zegar blokad. */
+int clock_gettime(clockid_t id, struct timespec *ts) {
+    if (id == CLOCK_REALTIME && getenv("JARVO_TEST_ZEGAR")) {
+        *ts = (struct timespec){.tv_sec = 1797901000, .tv_nsec = 234000000};
+        return 0;
+    }
+    return syscall(SYS_clock_gettime, id, ts);
+}
 
 int getpwuid_r(uid_t uid, struct passwd *pw, char *buf, size_t len, struct passwd **out) {
     const char *home = getenv("HOME");

@@ -30,15 +30,7 @@ use crate::zapisy;
 
 pub const SCHEMAT_DLA: [&str; 1] = ["jarvo"];
 pub const LIMIT_NOTATEK: usize = 5;
-pub const TYPY_SZKICU: [&str; 7] = [
-    "fakt",
-    "decyzja",
-    "lekcja",
-    "podmiot",
-    "pojecie",
-    "projekt",
-    "blad",
-];
+pub const TYPY_SZKICU: [&str; 7] = ["fakt", "decyzja", "lekcja", "podmiot", "pojecie", "projekt", "blad"];
 pub const POLA_SZKICU: [&str; 6] = ["typ", "tytul", "tresc", "zrodlo", "tagi", "sygnatury"];
 pub const ZAPISY_CZATU: [&str; 6] = [
     "memory",
@@ -102,10 +94,7 @@ fn lista_pythona(v: Option<&Value>) -> Result<Vec<Value>, Blad> {
     }
     match v {
         Value::Array(a) => Ok(a.clone()),
-        Value::String(s) => Ok(s
-            .chars()
-            .map(|c| Value::String(c.to_string()))
-            .collect()),
+        Value::String(s) => Ok(s.chars().map(|c| Value::String(c.to_string())).collect()),
         Value::Object(m) => Ok(m.keys().map(|k| Value::String(k.clone())).collect()),
         inne => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
@@ -142,19 +131,13 @@ fn int_python(v: &Value) -> Result<i64, Blad> {
                     ))
                 }
             } else {
-                Err(Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    "invalid literal for int()",
-                ))
+                Err(Blad::komunikat(Rodzaj::ZlaWartosc, "invalid literal for int()"))
             }
         }
         Value::String(s) => parsuj::<i64>(s).ok_or_else(|| {
             Blad::komunikat(
                 Rodzaj::ZlaWartosc,
-                format!(
-                    "invalid literal for int() with base 10: {}",
-                    system::repr_napisu(s)
-                ),
+                format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
             )
         }),
         inne => Err(Blad::komunikat(
@@ -212,10 +195,7 @@ fn ustaw_opis(wartosc: &mut Value, sciezka: &[&str], opis: String) {
 pub fn schemas(p: &Profil, hermes: &Hermes<'_>) -> Result<Value, Blad> {
     let marka = szukanie::sprawdz_marke(Some(p.moja_marka()))?;
     let agent = p.agent.clone();
-    let typy: Vec<Value> = TYPY_SZKICU
-        .iter()
-        .map(|t| Value::String((*t).to_owned()))
-        .collect();
+    let typy: Vec<Value> = TYPY_SZKICU.iter().map(|t| Value::String((*t).to_owned())).collect();
     let mut narzedzia = vec![
         json!({
             "name": "wiedza_szukaj",
@@ -332,12 +312,7 @@ pub fn schemas(p: &Profil, hermes: &Hermes<'_>) -> Result<Value, Blad> {
 // ------------------------------------------------------------------------------------------------ wywołania narzędzi
 
 /// `handle_tool_call`: wynik jako obiekt JSON (cienki styk zamienia go na napis).
-pub fn narzedzie(
-    p: &mut Profil,
-    nazwa: &str,
-    args: &Value,
-    hermes: &Hermes<'_>,
-) -> Result<Value, Blad> {
+pub fn narzedzie(p: &mut Profil, nazwa: &str, args: &Value, hermes: &Hermes<'_>) -> Result<Value, Blad> {
     if nazwa == "schemat" && SCHEMAT_DLA.contains(&p.agent.as_str()) {
         return match crate::schemat::schemat(&p.home, args) {
             Ok(v) => Ok(v),
@@ -358,9 +333,7 @@ pub fn narzedzie(
         };
     }
     if p.skarbiec().is_none() {
-        return Ok(obiekt_bledu(
-            "skarbiec wiedzy niedostępny (brak katalogu)",
-        ));
+        return Ok(obiekt_bledu("skarbiec wiedzy niedostępny (brak katalogu)"));
     }
     let sk = p.sk.clone();
     if ZAPISY_CZATU.contains(&nazwa) {
@@ -379,12 +352,7 @@ pub fn narzedzie(
     }
 }
 
-fn wykonaj_narzedzie(
-    p: &mut Profil,
-    sk: &Skarbiec,
-    nazwa: &str,
-    args: &Value,
-) -> Result<Value, Blad> {
+fn wykonaj_narzedzie(p: &mut Profil, sk: &Skarbiec, nazwa: &str, args: &Value) -> Result<Value, Blad> {
     match nazwa {
         "wiedza_szukaj" => _szukaj(p, sk, args),
         "wiedza_czytaj" => {
@@ -393,9 +361,7 @@ fn wykonaj_narzedzie(
         }
         "wiedza_zapisz" => {
             if p.kontekst != "primary" && p.kontekst != "cron" {
-                return Ok(obiekt_bledu(
-                    "szkice zgłasza główna sesja albo rutyna, nie subagent",
-                ));
+                return Ok(obiekt_bledu("szkice zgłasza główna sesja albo rutyna, nie subagent"));
             }
             let obce = match args.as_object() {
                 Some(mapa) => {
@@ -437,14 +403,8 @@ fn wykonaj_narzedzie(
             a.insert("agent".to_owned(), Value::String(p.agent.clone()));
             a.insert("tagi".to_owned(), Value::Array(tagi));
             a.insert("linki".to_owned(), Value::Null);
-            a.insert(
-                "skad".to_owned(),
-                Value::String(format!("sesja {}", p.sid)),
-            );
-            a.insert(
-                "marka".to_owned(),
-                Value::String(p.moja_marka().to_owned()),
-            );
+            a.insert("skad".to_owned(), Value::String(format!("sesja {}", p.sid)));
+            a.insert("marka".to_owned(), Value::String(p.moja_marka().to_owned()));
             a.insert("sygnatury_bledu".to_owned(), Value::Array(sygnatury));
             let rel = zapisy::zapisz_szkic(sk, &Value::Object(a))?;
             let mut out = Map::new();
@@ -499,11 +459,7 @@ fn szukaj_w_indeksie(
     };
     let q = str_or_default(args, "zapytanie", "");
     let klient = KlientWektorow::nowy(&sk.stan, Some(WEKTORY_CZAS_NARZEDZIA_S));
-    let wektory = if klient.dostepny() {
-        Some(&klient)
-    } else {
-        None
-    };
+    let wektory = if klient.dostepny() { Some(&klient) } else { None };
     let opcje = Szukanie {
         limit,
         folder,
@@ -571,10 +527,7 @@ fn _czytaj(p: &Profil, sk: &Skarbiec, sciezka: &str) -> Result<Value, Blad> {
     m.insert("sciezka".to_owned(), Value::String(n.sciezka));
     m.insert("tytul".to_owned(), Value::String(n.tytul));
     m.insert("frontmatter".to_owned(), Value::Object(n.fm));
-    m.insert(
-        "tresc".to_owned(),
-        Value::String(n.tresc.chars().take(12000).collect()),
-    );
+    m.insert("tresc".to_owned(), Value::String(n.tresc.chars().take(12000).collect()));
     Ok(Value::Object(m))
 }
 
@@ -649,9 +602,7 @@ fn _orzeczenie(p: &mut Profil, sk: &Skarbiec, args: &Value) -> Result<Value, Bla
         }
         _ => (Value::Null, Value::Null),
     };
-    let w_uchyleniach = uchylenia
-        .as_object()
-        .is_some_and(|m| m.contains_key(linia.as_str()));
+    let w_uchyleniach = uchylenia.as_object().is_some_and(|m| m.contains_key(linia.as_str()));
     let w_aktywnych = aktywne
         .as_array()
         .is_some_and(|a| a.iter().any(|v| v.as_str() == Some(linia.as_str())));
@@ -731,20 +682,12 @@ fn karta_z_bazy(db: &Path, task_id: &str, hermes: &Hermes<'_>) -> Map<String, Va
 
 /// `karta_zamknieta`: raporty z `out/` zamkniętej karty do `zrodla/karty/` i szkic w skrzynce.
 /// Błędy nie psują karty (jak w oryginale); wynikiem jest `null`.
-pub fn karta_zamknieta(
-    home: &Path,
-    args: &Value,
-    hermes: &Hermes<'_>,
-) -> Result<Value, Blad> {
+pub fn karta_zamknieta(home: &Path, args: &Value, hermes: &Hermes<'_>) -> Result<Value, Blad> {
     let _ = karta_zamknieta_wewn(home, args, hermes);
     Ok(Value::Null)
 }
 
-fn karta_zamknieta_wewn(
-    home: &Path,
-    args: &Value,
-    hermes: &Hermes<'_>,
-) -> Result<(), Blad> {
+fn karta_zamknieta_wewn(home: &Path, args: &Value, hermes: &Hermes<'_>) -> Result<(), Blad> {
     let (skarbiec, stan) = crate::przed::sciezki(home);
     if !skarbiec.is_dir() {
         return Ok(());
@@ -817,12 +760,7 @@ fn karta_zamknieta_wewn(
                         .file_stem()
                         .map(|s| s.to_string_lossy().into_owned())
                         .unwrap_or_default();
-                    let cel = format!(
-                        "zrodla/karty/{}-{}-{}",
-                        dzis(),
-                        task_id,
-                        zapisy::slug_ascii(&stem, 30)
-                    );
+                    let cel = format!("zrodla/karty/{}-{}-{}", dzis(), task_id, zapisy::slug_ascii(&stem, 30));
                     let cel_path = sk.plik(&cel)?;
                     skopiuj_z_czasami(p, &cel_path)?;
                     pliki.push(cel);
@@ -831,26 +769,17 @@ fn karta_zamknieta_wewn(
         }
     }
     let mut czesci: Vec<String> = Vec::new();
-    czesci.push(format!(
-        "**Zamknięta karta `{task_id}` agenta `{agent}`: {tytul}.**"
-    ));
+    czesci.push(format!("**Zamknięta karta `{task_id}` agenta `{agent}`: {tytul}.**"));
     if args.get("summary").is_some_and(prawdziwa) {
         let summary = arg_tekst_lub(args, "summary", "");
-        czesci.push(format!(
-            "Podsumowanie: {}",
-            przytnij_biale(&summary, 1500)
-        ));
+        czesci.push(format!("Podsumowanie: {}", przytnij_biale(&summary, 1500)));
     }
     if let Some(v) = karta.get("result").filter(|v| prawdziwa(v)) {
         let wynik = tekst_pythona(v);
         czesci.push(format!("Wynik: {}", przytnij_biale(&wynik, 1500)));
     }
     if !pliki.is_empty() {
-        let raporty = pliki
-            .iter()
-            .map(|p| format!("[[{p}]]"))
-            .collect::<Vec<_>>()
-            .join(", ");
+        let raporty = pliki.iter().map(|p| format!("[[{p}]]")).collect::<Vec<_>>().join(", ");
         czesci.push(format!("Raporty: {raporty}"));
     }
     if let Some(ws) = ws_tekst.as_deref() {
@@ -877,18 +806,12 @@ fn karta_zamknieta_wewn(
     a.insert("typ".to_owned(), Value::String("projekt".to_owned()));
     a.insert(
         "tytul".to_owned(),
-        Value::String(format!(
-            "Karta: {}",
-            tytul.chars().take(60).collect::<String>()
-        )),
+        Value::String(format!("Karta: {}", tytul.chars().take(60).collect::<String>())),
     );
     a.insert("tresc".to_owned(), Value::String(tresc));
     a.insert("zrodlo".to_owned(), Value::String(format!("karta {task_id}")));
     a.insert("agent".to_owned(), Value::String(agent));
-    a.insert(
-        "tagi".to_owned(),
-        Value::Array(vec![Value::String("karta".to_owned())]),
-    );
+    a.insert("tagi".to_owned(), Value::Array(vec![Value::String("karta".to_owned())]));
     a.insert("linki".to_owned(), Value::Null);
     a.insert("skad".to_owned(), Value::String(skad));
     a.insert("marka".to_owned(), Value::String(marka));

@@ -1,0 +1,23 @@
+[package]
+name = "jarvo-wiedza"
+description = "Pamięć Hermesa, wyszukiwanie, kompilacja i panel skarbca Jarva"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono.workspace = true
+fancy-regex = "0.16"
+jarvo-build = { path = "../jarvo-build" }
+jarvo-rdzen.workspace = true
+jarvo-skarbiec = { path = "../jarvo-skarbiec" }
+regex.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+unicode-normalization.workspace = true
+
+[lints]
+workspace = true

@@ -1,6 +1,6 @@
 """API skarbca wiedzy dla widoku Mózg w panelu HQ (montowane pod /api/plugins/jarvo-wiedza/).
 
-Działa w procesie dashboardu (za jego logowaniem). Logika w panel.py (bez FastAPI), skarbiec przez wiedza.py obok.
+Działa w procesie dashboardu (za jego logowaniem). Panel przekazuje operacje do jarvo-wiedza.
 Odczyt: note, graph, search, pamiec. Zapis tylko: POST remark (uwaga do notatki = szkic), PUT pamiec/{memory|user}?profil=
 (wpisy pamięci agenta floty, domyślnie Jarva: plik Hermesa, potem lustro w skarbcu). Każdy zapis przechodzi
 ochrona.wymagaj_zapisu (ten sam plik co w jarvo-hq): tylko z panelu albo z nagłówkiem X-Jarvo-Request: 1.
@@ -120,7 +120,7 @@ async def zapisz_pamiec(cel: str, request: Request, profil: str = ""):
         return JSONResponse({"blad": {"kod": "zly_wpis", "opis": "ciało to JSON {\"wpisy\": [...], \"wersja\": \"...\"}"}}, 400)
     try:
         return await asyncio.to_thread(PANEL.zapisz_pamiec, cel, body.get("wpisy"), str(body.get("wersja") or ""), profil)
-    except PANEL.lib.BladPamieci as e:
+    except panel_mod.BladPamieci as e:
         return JSONResponse(e.jako_json(), e.status)
     except Exception as e:
         raise _blad(e)

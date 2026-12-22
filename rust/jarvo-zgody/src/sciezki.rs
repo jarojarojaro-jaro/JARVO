@@ -167,7 +167,7 @@ pub fn wewnatrz(k: &str, korzen: &str) -> bool {
 /// Rzeczywista ścieżka (realpath: dowiązania, junction, `..`); None = nie wiadomo, gdzie leży.
 pub fn realna(surowa: &str, baza: Option<&str>, powloka: bool, dom: Option<&str>) -> Option<String> {
     let mut s = system::py_strip(surowa).to_owned();
-    if s.is_empty() || s.contains('\0') || przestrzen_nt(&s) {
+    if s.is_empty() || s.contains('\0') || przestrzen_nt(&s) || crate::surogaty(&s).is_some() {
         return None;
     }
     if s == "~" || s.starts_with("~/") || (WINDOWS && s.starts_with("~\\")) {

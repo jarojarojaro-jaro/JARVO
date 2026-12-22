@@ -29,10 +29,7 @@ fn rozbior_polecen_powloki() {
         .collect();
     assert_eq!(
         przekierowania,
-        vec![
-            (">", "err.log".to_string()),
-            (">>", "out.txt".to_string())
-        ]
+        vec![(">", "err.log".to_string()), (">>", "out.txt".to_string())]
     );
     assert!(rozbierz("echo $(rm -rf ~)").unwrap().1);
     assert!(rozbierz("cat <(ls)").unwrap().1);
@@ -40,11 +37,7 @@ fn rozbior_polecen_powloki() {
     assert!(rozbierz("echo 'bez końca").is_err());
     assert_eq!(
         klamry("a{b,c{d,e}}f", 0),
-        Some(vec![
-            "abf".to_string(),
-            "acdf".to_string(),
-            "acef".to_string()
-        ])
+        Some(vec!["abf".to_string(), "acdf".to_string(), "acef".to_string()])
     );
     assert_eq!(
         klamry("x{1..3}", 0),
@@ -70,8 +63,7 @@ fn rozbior_polecen_powloki() {
 
 #[test]
 fn rozbior_zachowuje_tresc_heredocow() {
-    let (polecenia, _) =
-        rozbierz("python3 - <<'EOF'\nimport shutil\nEOF\ncat <<-X\n\tlinia\n\tX\n").unwrap();
+    let (polecenia, _) = rozbierz("python3 - <<'EOF'\nimport shutil\nEOF\ncat <<-X\n\tlinia\n\tX\n").unwrap();
     assert_eq!(polecenia[0].heredoki, vec!["import shutil".to_string()]);
     assert_eq!(polecenia[1].heredoki, vec!["linia".to_string()]);
 }

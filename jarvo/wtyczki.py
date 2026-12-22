@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes as c
 import json
 from collections.abc import Callable, Mapping
+from pathlib import PurePath
 from typing import Any
 
 from . import jarvo_rdzen
@@ -18,21 +19,64 @@ _zwolnij.argtypes = (c.c_void_p,)
 _zwolnij.restype = None
 
 
-def _json(wartosc: Any) -> bytes:
-    return json.dumps(wartosc, ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf-8', 'backslashreplace')
+def _typ(wartosc):
+    if isinstance(wartosc, PurePath):
+        return str(wartosc)
+    if isinstance(wartosc, (set, frozenset)):
+        return list(wartosc)
+    metoda = getattr(wartosc, "__jarvo_json__", None)
+    if metoda is not None:
+        return metoda()
+    raise TypeError(f"Typ spoza interfejsu wtyczki: {type(wartosc).__name__}")
+
+
+def _json(wartosc: Any, zamiana=None) -> bytes:
+    tekst = json.dumps(wartosc, ensure_ascii=False, separators=(',', ':'), allow_nan=False, default=_typ)
+    try:
+        dane = tekst.encode('utf-8')
+    except UnicodeEncodeError:
+        if zamiana is None:
+            raise
+        # str CPythona może zawierać samotną połówkę pary UTF-16. Na czas
+        # wywołania przypisz jej jeden wolny znak prywatny, bez utraty pozycji.
+        if any(chr(k) in tekst for k in zamiana):
+            raise
+        zajete = set(tekst)
+        znaki = (i for i in range(0xf0000, 0xffffe) if i not in zamiana and chr(i) not in zajete)
+        odwrotna = {v: k for k, v in zamiana.items()}
+        for ch in zajete:
+            kod = ord(ch)
+            if 0xd800 <= kod <= 0xdfff and kod not in odwrotna:
+                znak = next(znaki)
+                odwrotna[kod] = znak
+                zamiana[znak] = kod
+        return tekst.translate(odwrotna).encode()
+    if zamiana and any(chr(k) in tekst for k in zamiana):
+        raise UnicodeError("Kolizja znaków w wywołaniu zwrotnym")
+    return dane
 
 
 def wywolaj(hermes: Mapping[str, Callable], nazwa: str, *args: Any) -> Any:
     # Właścicielem odpowiedzi zwrotnej jest to wywołanie haka. Rust czyta ją
     # synchronicznie, przed następnym wywołaniem zwrotnym na tym samym stosie.
     bufor = blad = None
+    zamiana = {}
+
+    def odczytaj(dane):
+        return json.loads(dane.decode().translate(zamiana) if zamiana else dane)
 
     @_odpowiedz
     def funkcja(dane):
         nonlocal bufor, blad
         try:
-            operacja, argumenty = json.loads(dane)
-            bufor = c.c_char_p(_json(hermes[operacja](*argumenty)))
+            operacja, argumenty = odczytaj(dane)
+            if operacja == "surogaty":
+                tekst = argumenty[0]
+                wynik = list(tekst.encode("utf-8", "surrogatepass")) if any(
+                    0xd800 <= ord(ch) <= 0xdfff for ch in tekst) else None
+            else:
+                wynik = hermes[operacja](*argumenty)
+            bufor = c.c_char_p(_json(wynik, zamiana))
             return c.cast(bufor, c.c_void_p).value
         except BaseException as e:
             # ctypes nie przenosi wyjątków przez ABI. Wskaźnik NULL to błąd,
@@ -40,13 +84,25 @@ def wywolaj(hermes: Mapping[str, Callable], nazwa: str, *args: Any) -> Any:
             blad = e
             return None
 
-    adres = _hak(_json((nazwa, args)), funkcja)
+    adres = _hak(_json((nazwa, args), zamiana), funkcja)
     try:
         if blad is not None:
             raise blad
         if not adres:
             raise RuntimeError(f'Niepowodzenie haka {nazwa}')
-        return json.loads(c.string_at(adres))
+        return odczytaj(c.string_at(adres))
     finally:
         if adres:
             _zwolnij(adres)
+
+
+def wiedza(hermes: Mapping[str, Callable], operacja: str, /, **dane):
+    ok, wynik = wywolaj(hermes, "wiedza." + operacja, dane)
+    if ok:
+        return wynik
+    rodzaj, opis = wynik
+    blad = {"ValueError": ValueError, "FileNotFoundError": FileNotFoundError, "KeyError": KeyError,
+            "AttributeError": AttributeError, "TypeError": TypeError, "IndexError": IndexError,
+            "PermissionError": PermissionError, "OSError": OSError,
+            "TimeoutError": TimeoutError}.get(rodzaj, RuntimeError)
+    raise blad(opis)
