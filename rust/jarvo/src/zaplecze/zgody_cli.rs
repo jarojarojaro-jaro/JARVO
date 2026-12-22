@@ -366,7 +366,7 @@ pub(crate) fn sprawdzenie_od(
         return Ok(wynik(
             "uwaga",
             "nie sprawdzone (brak <dane>/config.yaml: Jarvo nie jest zainstalowane)",
-            "Uruchom instalację ponownie.",
+            "",
         ));
     }
     let stan = match profile(u) {

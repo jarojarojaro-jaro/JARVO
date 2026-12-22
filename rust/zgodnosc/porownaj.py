@@ -85,7 +85,7 @@ def przygotuj(kat, pliki_wejsciowe):
         p = kat / nazwa
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(dane)
-        if nazwa == 'checkout/.venv/bin/python':
+        if nazwa in ('checkout/.venv/bin/python', 'home/.local/bin/jarvo') or nazwa.endswith('/uv'):
             p.chmod(0o755)
     for p in kat.rglob('*'):
         os.utime(p, (1797854400, 1797854400))
@@ -105,7 +105,7 @@ def sledz(kat, cmd, env):
     # Dopiero po kompletnym wierszu zmieniamy log; nie zgadujemy czasu startu procesu.
     p = kat / 'root/logi/panel.log'
     with Proces(cmd, cwd=kat, env=env, stdin=subprocess.DEVNULL,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proces:
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proces:
         dane = bytearray()
 
         def odbierz(tekst):
@@ -132,18 +132,41 @@ def sledz(kat, cmd, env):
                 proces.kill()
 
 
-def uruchom(kat, cmd, argv, zegar, kolumny):
+# Część wydań CPythona pobiera entropię bez przejścia przez libc. Podajemy tę samą
+# świeżą próbkę na granicy systemowej, przed importem Jarva. Nie zmieniamy token_hex.
+PROBA_LOSOWANIA = '''
+import os, runpy, sys
+fd = int(os.environ["PROBA_JARVO_LOSOWANIE_FD"])
+systemowe = os.urandom
+def probka(n):
+    if n != 32:
+        return systemowe(n)
+    os.urandom = systemowe
+    return os.pread(fd, n, 0)
+os.urandom = probka
+sys.argv.pop(0)
+runpy.run_path(sys.argv[0], run_name="__main__")
+'''
+
+
+def uruchom(kat, cmd, argv, zegar, kolumny, losowanie):
     env = dict(PATH=str(kat / 'bin'), HOME=str(kat / 'home'), TMPDIR=str(kat / 'tmp'),
                JARVO_ROOT=str(kat / 'root'), LC_ALL='C.UTF-8', TZ='UTC', LD_PRELOAD=str(zegar),
                COLUMNS=str(kolumny), PYTHONPATH=str(kat / 'obcy'))
     if argv[:2] == ['komputer', 'on']:
         env['JARVO_CHROME_PROBA'] = str(kat / 'nie-ma')
+    deskryptory = ()
+    if losowanie is not None:
+        deskryptory = (losowanie,)
+        env['PROBA_JARVO_LOSOWANIE_FD'] = str(losowanie)
+        if cmd[0] == sys.executable:
+            cmd = [*cmd[:-1], '-c', PROBA_LOSOWANIA, cmd[-1]]
     start = time.perf_counter_ns()
     if argv[:1] == ['logs'] and '-f' in argv:
         r, stdout, stderr = sledz(kat, [*cmd, *argv], env)
     else:
         with Proces([*cmd, *argv], cwd=kat, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE) as r:
+                    stderr=subprocess.PIPE, pass_fds=deskryptory) as r:
             try:
                 stdout, stderr = r.communicate(input=b'', timeout=30)
             except subprocess.TimeoutExpired:
@@ -176,10 +199,18 @@ def porownaj(baza, polecenia, argv, dane, zegar, kolumny):
         shutil.copytree(baza / 'app', d / 'python' / 'app', symlinks=True)
         shutil.copytree(d / 'python', d / 'rust', symlinks=True)
         wyniki = []
-        for nazwa, cmd in polecenia.items():
-            (d / nazwa).rename(d / 'proba')
-            wyniki.append(uruchom(d / 'proba', cmd, argv, zegar, kolumny))
-            (d / 'proba').rename(d / nazwa)
+        # Założenie profilu lekkiego losuje 32 bajty. Ta sama próbka systemowa dla obu pustych drzew.
+        losowanie = os.memfd_create('proba-jarvo') if argv == ['local-ai', 'off'] else None
+        try:
+            if losowanie is not None:
+                os.write(losowanie, os.urandom(32))
+            for nazwa, cmd in polecenia.items():
+                (d / nazwa).rename(d / 'proba')
+                wyniki.append(uruchom(d / 'proba', cmd, argv, zegar, kolumny, losowanie))
+                (d / 'proba').rename(d / nazwa)
+        finally:
+            if losowanie is not None:
+                os.close(losowanie)
         (oryginal, pomiar_py), (rust, pomiar_rs) = wyniki
         if b'Traceback (most recent call last)' in oryginal['stderr']:
             raise RuntimeError(oryginal['stderr'].decode(errors='replace'))

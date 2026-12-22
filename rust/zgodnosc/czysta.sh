@@ -6,7 +6,7 @@ manifest=$(realpath "${2:?podaj vendor/natywne.lock.json}")
 proba=$(mktemp -d)
 trap 'rm -f "$proba/bin/jarvo" "$proba/vendor/natywne.lock.json"; rmdir "$proba/bin" "$proba/vendor" "$proba/dom" "$proba"' EXIT
 mkdir "$proba"/{bin,vendor,dom}
-install -m 755 "$binarka" "$proba/bin/jarvo"
+ln "$binarka" "$proba/bin/jarvo" 2>/dev/null || install -m 755 "$binarka" "$proba/bin/jarvo"
 install -m 644 "$manifest" "$proba/vendor/natywne.lock.json"
 cd "$proba"
 env -i HOME="$proba/dom" JARVO_ROOT="$proba/root" PATH="$proba/bin" LC_ALL=C.UTF-8 /bin/sh -eu <<'SH'

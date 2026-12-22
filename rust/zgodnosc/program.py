@@ -6,7 +6,8 @@ def przypadki():
     for cmd in (['instaluj'], ['up'], ['instaluj', '--bez-autostartu', '--bez-startu', '--bez-path']):
         yield cmd, {'root/dokument.docx': b'x'}
     # test_cli_update_i_uninstall_nie_sa_juz_w_budowie, test_odinstalowanie_zly_korzen_i_brak_instalacji.
-    for cmd in (['update'], ['update', '--sprawdz', '--json', '--ref', 'main'], ['update', '--pomocnik', '--raz'],
+    for cmd in (['update'], ['update', '--json'], ['uninstall', '--yes'],
+                ['update', '--sprawdz', '--json', '--ref', 'main'], ['update', '--pomocnik', '--raz'],
                 ['update', '--nieznana'], ['uninstall', '--all', '--yes'], ['uninstall', '-y'],
                 ['uninstall', '--json', '-y'], ['--korzen', '~', 'uninstall', '--yes']):
         yield cmd, {}
@@ -18,7 +19,10 @@ def przypadki():
                 'sesja brak skrzynka', 'sesja brak wiedza', 'sesja brak straz', 'sesja brak napraw',
                 'oddaj', 'oddaj Michał G\u0301ęś'):
         yield cmd.split(), {}
-    for cmd in (['komputer', 'on'], ['komputer', 'off'], ['komputer', 'nieznane'],
+    for cmd in (['komputer', 'on'], ['komputer', 'on', '--w-tle'], ['komputer', 'off'], ['komputer', 'nieznane'],
+                ['sesja', 'op', 'terminal', '--model', 'opus'], ['telefon', 'spis'], ['android', 'off'],
+                ['android', 'ekran'], ['local-ai', 'off'], ['wiedza', 'lint'], ['wiedza', 'indeksuj'],
+                ['wiedza', 'napraw-huby'], ['wiedza', 'pamiec'], ['wiedza', 'streszczenie'],
                 ['komputer', 'okno', 'off'], ['komputer', 'pauza', 'próba', 'bez', 'usługi'],
                 ['telefon', 'on', '--phoneuse', 'nie-ma', '--python', 'brak/python'],
                 ['telefon', 'off'], ['telefon', 'przydziel', 'jarvo-sklep', 'fb'],

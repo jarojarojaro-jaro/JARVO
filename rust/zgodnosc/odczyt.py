@@ -30,6 +30,29 @@ def os_floty(app):
         return {'root/dane/jarvo/state/os-floty.db': db.serialize()}
 
 
+def instalacja(app):
+    """Układ plików z test_natywne_cli._zainstalowane, bez importowania Jarva lub instalowania usług."""
+    lock = json.loads((app / 'vendor/natywne.lock.json').read_bytes())
+    pin = lock['hermes']['commit']
+    uv = lock['narzedzia']['uv']['wersja']
+
+    def pliki(kat):
+        checkout = f'root/program/hermes/{pin[:12]}'
+        katalog = f'root/program/narzedzia/uv/{uv}'
+        narzedzia = {'uv': {'wersja': uv, 'katalog': str(kat / katalog), 'bin': [str(kat / katalog)], 'env': {}}}
+        current = {'app': str(kat / 'app'), 'hermes': str(kat / checkout), 'wersja': 'abc123def456'}
+        return {
+            f'{checkout}/.git/HEAD': (pin + '\n').encode(),
+            f'{checkout}/.venv/bin/python': b'',
+            f'{katalog}/uv': f'#!/bin/sh\necho "uv {uv} (atrapa 2026-10-01)"\n'.encode(),
+            'home/.local/bin/jarvo': b'#!/bin/sh\n',
+            'root/stan/narzedzia.json': json.dumps(narzedzia).encode(),
+            'root/program/current.json': json.dumps(current).encode(),
+            'root/dane/profiles/jarvo/config.yaml': b'{}',
+        }
+    return pliki
+
+
 def przypadki(app, rng):
     for cmd in ('status', 'doctor', 'wiedza status', 'wiedza doctor', 'rutyny status', 'panel siec status'):
         yield cmd.split(), {}
@@ -40,6 +63,11 @@ def przypadki(app, rng):
                  ['stan', 'nieznany'], ['stan', 'porty', 'wiedza', 'flota'], ['flota', 'os'],
                  ['flota', 'os', '--json'], ['autostart', 'status']):
         yield argv, {}
+    zainstalowana = instalacja(app)
+    for argv in (['status'], ['status', '--json'], ['doctor', '--json']):
+        yield argv, zainstalowana
+    yield ['--korzen', 'inny', 'status', '--json'], {}
+    yield ['--korzen', 'nieznany', 'nieznane-polecenie'], {}
     for temat in 'serwis rutyny raporty wiedza flota poczekalnia telefony sprzet porty polecenia'.split():
         yield ['stan', temat], {}
     yield ['stan', 'poczekalnia'], {'root/dane/profiles/jarvo/pending/skills/ab12.json': json.dumps({
