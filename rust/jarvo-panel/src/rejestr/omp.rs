@@ -12,7 +12,6 @@ use std::time::{Duration, UNIX_EPOCH};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
-use jarvo_logika_panelu::hq_czytnik_omp::Czytnik;
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci, Wpis};
 use jarvo_logika_panelu::hq_podagenci_omp::{
@@ -41,7 +40,6 @@ pub(super) struct WpisyOmp(Vec<(String, Wpis)>);
 pub(super) struct OmpStan {
     rozmowcy: Mutex<hq_rozmowcy::Stan<WpisyOmp>>,
     podagenci: Mutex<Czujnik>,
-    czytnik: Mutex<Czytnik>,
     syg: Mutex<Option<Vec<SygnaturaWpisu>>>,
 }
 
@@ -50,7 +48,6 @@ impl OmpStan {
         OmpStan {
             rozmowcy: Mutex::new(hq_rozmowcy::Stan::nowy(home.to_path_buf())),
             podagenci: Mutex::new(Czujnik::nowy()),
-            czytnik: Mutex::new(Czytnik::new()),
             syg: Mutex::new(None),
         }
     }
@@ -422,7 +419,7 @@ impl Zaleznosci for ZaleznosciOmp<'_> {
     }
 
     fn czytnik_omp_odpowiedzi(&mut self, plik: &Path) -> Result<Option<i64>, BladOmp> {
-        let mut c = zablokuj(&self.rej.wewn.omp.czytnik);
+        let mut c = zablokuj(&crate::os_rozmowy::CZYTNIK_OMP);
         Ok(c.odpowiedzi(plik))
     }
 

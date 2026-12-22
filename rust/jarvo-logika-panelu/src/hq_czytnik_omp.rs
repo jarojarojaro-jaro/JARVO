@@ -1,7 +1,8 @@
 //! Oś rozmowy z pliku sesji omp (`*.jsonl`, wersja 3), tylko odczyt (docs/centrum §3.2, krok 1d).
 //! Plik czytany przyrostowo; linie `toolResult` w zapisie zwartym idą szybką ścieżką bez parsowania JSON.
-//! Logika bez Pythona; wiązanie PyO3 jest w `rust/jarvo-py/src/hq_czytnik_omp.rs`.
+//! W pamięci stoi szkielet pliku (id, rodzic, offset, cechy) i skróty ostatnich wpisów; reszta wraca z pliku.
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime};
+use indexmap::IndexMap;
 use jarvo_fundament::blad::Blad;
 use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_fundament::system;
@@ -13,6 +14,7 @@ use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::fs::File;
+use std::hash::{Hash, Hasher};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
@@ -2064,11 +2066,70 @@ fn skrot_z_wpisu(w: WpisSurowy) -> (Option<Map<String, Value>>, Option<String>) 
     (None, None)
 }
 
-/// Wpis w pamięci czytnika: rodzic i skrót wpisu osi współdzielony przez `Arc`.
-#[derive(Debug, Clone)]
+/// Ile ostatnich skrótów wpisów trzyma stan pliku; starszy skrót wraca z pliku spod offsetu wpisu.
+const SKROTY_W_PAMIECI: usize = 1024;
+/// Wpis bez rodzica albo z rodzicem, którego w pliku nie ma.
+const BEZ_RODZICA: u32 = u32::MAX;
+/// Wpis ma niepusty skrót (stoi na osi rozmowy).
+const F_SKROT: u8 = 1;
+/// Wiadomość właściciela.
+const F_UZYTKOWNIK: u8 = 2;
+/// Wiadomość właściciela wysłana z panelu.
+const F_Z_PANELU: u8 = 4;
+/// Wpis asystenta z krokami.
+const F_KROKI: u8 = 8;
+/// Odpowiedź asystenta.
+const F_ASYSTENT: u8 = 16;
+
+/// Wpis pliku sesji w pamięci czytnika: numer rodzica, offset linii i cechy skrótu.
+#[derive(Debug, Clone, Copy)]
 struct WpisStan {
-    rodzic: Option<String>,
-    skrot: Option<Arc<Map<String, Value>>>,
+    od: u64,
+    rodzic: u32,
+    flagi: u8,
+}
+
+type Skrot = Arc<Map<String, Value>>;
+
+/// Skrót identyfikatora wywołania narzędzia (tylko do wyszukiwania w pamięci procesu).
+fn skrot_id(id: &str) -> u64 {
+    let mut h = std::hash::DefaultHasher::new();
+    id.hash(&mut h);
+    h.finish()
+}
+
+fn flagi_skrotu(sk: &Map<String, Value>) -> u8 {
+    let mut f = if sk.is_empty() { 0 } else { F_SKROT };
+    match sk.get("typ").and_then(Value::as_str) {
+        Some("uzytkownik") => {
+            f |= F_UZYTKOWNIK;
+            if sk.get("klucze").is_some_and(prawdziwa) {
+                f |= F_Z_PANELU;
+            }
+        }
+        Some("asystent") => f |= F_ASYSTENT,
+        _ => {}
+    }
+    if sk.get("kroki").is_some_and(prawdziwa) {
+        f |= F_KROKI;
+    }
+    f
+}
+
+/// Skrót wpisu odczytany z pliku spod offsetu jego linii.
+fn skrot_z_pliku(plik: &Path, od: u64) -> Option<Skrot> {
+    let mut f = File::open(plik).ok()?;
+    f.seek(SeekFrom::Start(od)).ok()?;
+    let mut de = serde_json::Deserializer::from_reader(BufReader::new(f));
+    let mapa = match WpisLinii::deserialize(&mut de) {
+        Ok(WpisLinii::Obiekt(w)) => skrot_z_wpisu(*w).0,
+        Ok(WpisLinii::NieObiekt) => None,
+        Err(_) => match skrot(&linia(plik, od).ok()??) {
+            Some(Value::Object(m)) => Some(m),
+            _ => None,
+        },
+    };
+    mapa.map(Arc::new)
 }
 
 /// Zapamiętana gotowa odpowiedź `os_sesji` ważna aż do zmiany `od` albo podmiany pliku.
@@ -2087,36 +2148,85 @@ struct Stan {
     ino: u64,
     od: u64,
     naglowek: Option<Map<String, Value>>,
-    wpisy: HashMap<String, WpisStan>,
-    lisc: Option<String>,
+    /// Klucz to id wpisu, a pozycja to jego numer w pliku.
+    wpisy: IndexMap<Box<str>, WpisStan>,
+    skroty: HashMap<u32, Skrot>,
+    kolejnosc: VecDeque<u32>,
+    lisc: Option<u32>,
     blad: Option<String>,
     odpowiedzi: i64,
-    wywolania: HashMap<String, u64>,
-    wyniki: HashMap<String, Vec<u64>>,
-    wpis_wywolania: HashMap<String, String>,
-    nr: HashMap<String, usize>,
+    /// (skrót id wywołania, offset wyniku) w kolejności pliku.
+    wyniki: Vec<(u64, u64)>,
+    /// (skrót id wywołania, numer wpisu asystenta) w kolejności pliku.
+    wywolania: Vec<(u64, u32)>,
     os_cache: VecDeque<OdpOsCache>,
 }
 
-fn z_panelu_map(wpisy: &HashMap<String, WpisStan>, i: Option<&str>) -> bool {
-    let mut widziane: HashSet<&str> = HashSet::new();
-    let mut aktualny = i;
-    while let Some(id) = aktualny {
-        if id.is_empty() || !widziane.insert(id) {
-            break;
+impl Stan {
+    fn dodaj(&mut self, id: String, rodzic: Option<&str>, od: u64, skrot: Option<Map<String, Value>>) {
+        let rodzic = rodzic
+            .filter(|r| !r.is_empty())
+            .and_then(|r| self.wpisy.get_index_of(r))
+            .map_or(BEZ_RODZICA, |n| n as u32);
+        let flagi = skrot.as_ref().map_or(0, flagi_skrotu);
+        let (nr, stary) = self
+            .wpisy
+            .insert_full(id.into_boxed_str(), WpisStan { od, rodzic, flagi });
+        let nr = nr as u32;
+        if stary.is_some() {
+            self.skroty.remove(&nr);
         }
-        let Some(wpis) = wpisy.get(id) else {
-            break;
-        };
-        if let Some(sk) = &wpis.skrot
-            && sk.get("typ").and_then(Value::as_str) == Some("uzytkownik")
-        {
-            return sk.get("klucze").is_some_and(prawdziwa);
+        if let Some(sk) = skrot.filter(|_| flagi & F_SKROT != 0) {
+            if flagi & F_KROKI != 0
+                && let Some(kroki) = sk.get("kroki").and_then(Value::as_array)
+            {
+                self.wywolania.extend(
+                    kroki
+                        .iter()
+                        .filter_map(|k| k.get("id"))
+                        .map(|k| (skrot_id(&klucz_id(k)), nr)),
+                );
+            }
+            self.zapamietaj(nr, Arc::new(sk));
         }
-        aktualny = wpis.rodzic.as_deref();
+        if flagi & (F_ASYSTENT | F_KROKI) == F_ASYSTENT && !self.z_panelu(rodzic) {
+            self.odpowiedzi += 1;
+        }
+        self.lisc = Some(nr);
     }
-    false
+
+    fn zapamietaj(&mut self, nr: u32, skrot: Skrot) {
+        if self.skroty.insert(nr, skrot).is_none() {
+            self.kolejnosc.push_back(nr);
+        }
+        while self.kolejnosc.len() > SKROTY_W_PAMIECI
+            && let Some(stary) = self.kolejnosc.pop_front()
+        {
+            self.skroty.remove(&stary);
+        }
+    }
+
+    fn wpis(&self, nr: u32) -> Option<(&str, &WpisStan)> {
+        self.wpisy
+            .get_index(nr as usize)
+            .map(|(id, w)| (&**id, w))
+            .filter(|(id, _)| !id.is_empty())
+    }
+
+    /// Czy najbliższa wiadomość właściciela nad wpisem przyszła z panelu.
+    fn z_panelu(&self, mut nr: u32) -> bool {
+        // rodzic nie zapętli przejścia na dłużej niż liczba wpisów
+        for _ in 0..self.wpisy.len() {
+            let Some((_, w)) = self.wpis(nr) else { return false };
+            if w.flagi & F_UZYTKOWNIK != 0 {
+                return w.flagi & F_Z_PANELU != 0;
+            }
+            nr = w.rodzic;
+        }
+        false
+    }
 }
+
 /// `_linia(plik, od)`: jeden wpis sesji spod offsetu; `None` dla linii zbyt długiej albo nie JSON.
 fn linia(plik: &Path, od: u64) -> Result<Option<Value>, Blad> {
     let mut f = File::open(plik).map_err(|e| Blad::systemu(e, plik))?;
@@ -2186,43 +2296,11 @@ impl Czytnik {
         }
         let id = w.id.as_ref().map(klucz_id).unwrap_or_else(|| "None".to_owned());
         let rodzic = rodzic_z_value(w.parent_id.as_ref());
-        let (skrot_mapa, tool_call_id) = skrot_z_wpisu(w);
-        let skrot_arc = skrot_mapa.map(Arc::new);
-        let ma_kroki = skrot_arc.as_ref().and_then(|sk| sk.get("kroki")).is_some_and(prawdziwa);
-        let typ_asystent = skrot_arc.as_ref().and_then(|sk| sk.get("typ")).and_then(Value::as_str) == Some("asystent");
-        let rodzic_do_panelu = if typ_asystent && !ma_kroki {
-            rodzic.clone()
-        } else {
-            None
-        };
-        if ma_kroki && let Some(sk) = &skrot_arc {
-            p.wywolania.insert(id.clone(), od_linii);
-            if let Some(arr) = sk.get("kroki").and_then(Value::as_array) {
-                for k in arr {
-                    if let Some(kid) = k.as_object().and_then(|m| m.get("id")) {
-                        p.wpis_wywolania.insert(klucz_id(kid), id.clone());
-                    }
-                }
-            }
-        }
+        let (skrot, tool_call_id) = skrot_z_wpisu(w);
         if let Some(tc) = tool_call_id {
-            p.wyniki.entry(tc).or_default().push(od_linii);
+            p.wyniki.push((skrot_id(&tc), od_linii));
         }
-        p.wpisy.insert(
-            id.clone(),
-            WpisStan {
-                rodzic,
-                skrot: skrot_arc,
-            },
-        );
-        if !p.nr.contains_key(&id) {
-            let n = p.nr.len();
-            p.nr.insert(id.clone(), n);
-        }
-        if typ_asystent && !ma_kroki && !z_panelu_map(&p.wpisy, rodzic_do_panelu.as_deref()) {
-            p.odpowiedzi += 1;
-        }
-        p.lisc = Some(id);
+        p.dodaj(id, rodzic.as_deref(), od_linii, skrot);
         false
     }
 
@@ -2252,49 +2330,18 @@ impl Czytnik {
         }
         let id = mapa.get("id").map(klucz_id).unwrap_or_else(|| "None".to_owned());
         let rodzic = rodzic_z_value(mapa.get("parentId"));
-        let skrot_arc = skrot(e).and_then(|v| match v {
-            Value::Object(m) => Some(Arc::new(m)),
+        let skrot = skrot(e).and_then(|v| match v {
+            Value::Object(m) => Some(m),
             _ => None,
         });
-        let ma_kroki = skrot_arc.as_ref().and_then(|sk| sk.get("kroki")).is_some_and(prawdziwa);
-        let typ_asystent = skrot_arc.as_ref().and_then(|sk| sk.get("typ")).and_then(Value::as_str) == Some("asystent");
-        let rodzic_do_panelu = if typ_asystent && !ma_kroki {
-            rodzic.clone()
-        } else {
-            None
-        };
-        if ma_kroki && let Some(sk) = &skrot_arc {
-            p.wywolania.insert(id.clone(), od_linii);
-            if let Some(arr) = sk.get("kroki").and_then(Value::as_array) {
-                for k in arr {
-                    if let Some(kid) = k.as_object().and_then(|m| m.get("id")) {
-                        p.wpis_wywolania.insert(klucz_id(kid), id.clone());
-                    }
-                }
-            }
-        }
         if mapa.get("type").and_then(Value::as_str) == Some("message")
             && let Some(m) = mapa.get("message").and_then(Value::as_object)
             && m.get("role").and_then(Value::as_str) == Some("toolResult")
             && let Some(tc) = m.get("toolCallId").filter(|v| prawdziwa(v))
         {
-            p.wyniki.entry(klucz_id(tc)).or_default().push(od_linii);
+            p.wyniki.push((skrot_id(&klucz_id(tc)), od_linii));
         }
-        p.wpisy.insert(
-            id.clone(),
-            WpisStan {
-                rodzic,
-                skrot: skrot_arc,
-            },
-        );
-        if !p.nr.contains_key(&id) {
-            let n = p.nr.len();
-            p.nr.insert(id.clone(), n);
-        }
-        if typ_asystent && !ma_kroki && !z_panelu_map(&p.wpisy, rodzic_do_panelu.as_deref()) {
-            p.odpowiedzi += 1;
-        }
-        p.lisc = Some(id);
+        p.dodaj(id, rodzic.as_deref(), od_linii, skrot);
         false
     }
 
@@ -2306,15 +2353,10 @@ impl Czytnik {
         od_linii: u64,
     ) {
         if let Some(wyw) = wyw {
-            p.wyniki.entry(wyw).or_default().push(od_linii);
+            p.wyniki.push((skrot_id(&wyw), od_linii));
         }
         if let Some(id) = id {
-            p.wpisy.insert(id.clone(), WpisStan { rodzic, skrot: None });
-            if !p.nr.contains_key(&id) {
-                let n = p.nr.len();
-                p.nr.insert(id.clone(), n);
-            }
-            p.lisc = Some(id);
+            p.dodaj(id, rodzic.as_deref(), od_linii, None);
         }
     }
 
@@ -2545,10 +2587,7 @@ impl Czytnik {
         let Some(p) = self.pamiec.get(&klucz_pliku(plik)) else {
             return -1;
         };
-        let Some(lisc) = p.lisc.as_ref().filter(|s| !s.is_empty()) else {
-            return -1;
-        };
-        p.nr.get(lisc).map_or(-1, |n| *n as i64)
+        p.lisc.filter(|nr| p.wpis(*nr).is_some()).map_or(-1, i64::from)
     }
     /// `os_sesji(plik, ostatnie=200, obce=())`: aktywna gałąź sesji jako wpisy osi.
     pub fn os_sesji(&mut self, plik: Option<&Path>, ostatnie: i64, obce: &[Value], obce_prawda: bool) -> Value {
@@ -2580,24 +2619,28 @@ impl Czytnik {
             return odp;
         }
 
-        type PozycjaGalezi<'a> = (&'a str, i64, &'a Arc<Map<String, Value>>);
         let limit = ostatnie.saturating_mul(4);
-        let mut galaz: Vec<PozycjaGalezi<'_>> = Vec::new();
-        let mut i = p.lisc.as_deref();
-        let mut widziane: HashSet<&str> = HashSet::new();
         let mult = if obce_prawda { 1000 } else { 2 };
-        while let Some(id) = i {
-            if id.is_empty() || !widziane.insert(id) || (galaz.len() as i64) >= limit {
+        let mut numery: Vec<u32> = Vec::new();
+        let mut i = p.lisc.unwrap_or(BEZ_RODZICA);
+        for _ in 0..p.wpisy.len() {
+            if (numery.len() as i64) >= limit {
                 break;
             }
-            let Some(wpis) = p.wpisy.get(id) else {
-                break;
+            let Some((_, w)) = p.wpis(i) else { break };
+            if w.flagi & F_SKROT != 0 {
+                numery.push(i);
+            }
+            i = w.rodzic;
+        }
+        // skróty spoza pamięci (po powrocie do starszej gałęzi) wracają z pliku
+        let mut galaz: Vec<(&str, i64, Skrot)> = Vec::with_capacity(numery.len());
+        for nr in numery {
+            let Some((id, w)) = p.wpis(nr) else { continue };
+            let Some(sk) = p.skroty.get(&nr).cloned().or_else(|| skrot_z_pliku(plik, w.od)) else {
+                continue;
             };
-            if let Some(sk) = wpis.skrot.as_ref().filter(|m| !m.is_empty()) {
-                let nr = *p.nr.get(id).unwrap_or(&0) as i64;
-                galaz.push((id, mult * nr, sk));
-            }
-            i = wpis.rodzic.as_deref();
+            galaz.push((id, mult * i64::from(nr), sk));
         }
         galaz.reverse();
         let ile_galaz = galaz.len();
@@ -2741,17 +2784,22 @@ impl Czytnik {
             if p.blad.is_some() {
                 return None;
             }
-            let wpis_rozwi = if wpis == "_" {
-                p.wpis_wywolania.get(wywolanie).cloned().unwrap_or_default()
+            let skrot_wyw = skrot_id(wywolanie);
+            let (id, w) = if wpis == "_" {
+                let nr = p.wywolania.iter().rev().find(|(s, _)| *s == skrot_wyw)?.1;
+                p.wpis(nr)?
             } else {
-                wpis.to_owned()
+                p.wpisy.get_key_value(wpis).map(|(id, w)| (&**id, w))?
             };
-            let od = *p.wywolania.get(&wpis_rozwi)?;
+            if w.flagi & F_KROKI == 0 {
+                return None;
+            }
             let od_w = p
                 .wyniki
-                .get(wywolanie)
-                .and_then(|lista| lista.iter().copied().find(|&o| o > od));
-            (p.ino, wpis_rozwi, od, od_w)
+                .iter()
+                .find(|(s, od_w)| *s == skrot_wyw && *od_w > w.od)
+                .map(|(_, od_w)| *od_w);
+            (p.ino, id.to_owned(), w.od, od_w)
         };
         let klucz = KluczSzczegolow {
             plik: klucz_plik,
