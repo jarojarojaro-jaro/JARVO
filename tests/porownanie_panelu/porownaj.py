@@ -394,6 +394,7 @@ def proba(archiwum, panel, zegar, katalog):
     jarvo_bin = home / 'bin' / ('jarvo.exe' if os.name == 'nt' else 'jarvo')
     env = dict(PATH=str(home / 'bin'), HOME=str(katalog), HERMES_HOME=str(home), JARVO_PANEL_PORT=str(port),
                JARVO_PANEL_KEY=secrets.token_hex(32), JARVO_REPO=str(home), JARVO_BIN=str(jarvo_bin),
+               JARVO_LOOKI=str(archiwum / 'profiles/jarvo-wideo/scripts/looki'),
                JARVO_E2E='1', TZ='UTC', PYTHONUTF8='1',
                LANG='C.UTF-8', PYTHONDONTWRITEBYTECODE='1', LD_LIBRARY_PATH=os.environ.get('LD_LIBRARY_PATH', ''),
                PYTHONPATH=pythonpath, ZEGAR_PROBY='1', JARVO_HERMES_PYTHON=sys.executable,
