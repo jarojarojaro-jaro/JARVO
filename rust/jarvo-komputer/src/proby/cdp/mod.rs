@@ -37,6 +37,7 @@ impl Probe {
             "przegladarka_nowy" => przegladarka::nowy(self, msg),
             "przegladarka_start" => przegladarka::start(self, msg),
             "przegladarka_wyslij" => przegladarka::wyslij(self, msg),
+            "przegladarka_dziala" => przegladarka::dziala(self, msg),
             "przegladarka_poll" => przegladarka::poll(self, msg),
             "przegladarka_pid" => przegladarka::pid(self, msg),
             "przegladarka_argumenty" => przegladarka::argumenty(self, msg),

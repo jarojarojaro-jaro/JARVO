@@ -400,6 +400,9 @@ class Przegladarka:
     def start(self) -> None:
         _most().zadanie("przegladarka_start", id=self._id)
 
+    def dziala(self) -> bool:
+        return bool(_most().zadanie("przegladarka_dziala", id=self._id))
+
     def wyslij(self, metoda: str, params: dict | None = None, sesja: str | None = None,
                czas: float | None = None) -> dict:
         return _most().zadanie(

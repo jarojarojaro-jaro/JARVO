@@ -102,6 +102,11 @@ pub(crate) fn wyslij(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
         .map_err(BladProby::z_cdp)
 }
 
+pub(crate) fn dziala(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
+    let b = znajdz(probe, msg)?;
+    Ok(Value::Bool(b.p.dziala()))
+}
+
 pub(crate) fn poll(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
     let b = znajdz(probe, msg)?;
     let Some(proces) = b.p.proces() else {
