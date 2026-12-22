@@ -52,11 +52,12 @@ fn blad_modelu(e: impl fmt::Display) -> Blad {
 
 impl Model {
     pub fn wczytaj(katalog: &Path, biblioteka: &Path, watki: usize) -> Result<Self, Blad> {
-        ort::init_from(biblioteka)
+        let srodowisko = ort::init_from(biblioteka)
             .map_err(blad_modelu)?
             .with_telemetry(false)
-            .commit();
-        let sesja = Session::builder()
+            .build()
+            .map_err(blad_modelu)?;
+        let sesja = Session::builder(&srodowisko)
             .map_err(blad_modelu)?
             // bez areny pamięć po dużej paczce wraca do systemu
             .with_execution_providers([ep::CPU::default().with_arena_allocator(false).build()])

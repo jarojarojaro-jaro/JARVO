@@ -19,12 +19,11 @@ def load():
     return mod
 
 
-def test_wlacz_strumien_panelu_wysyla_mysl_i_tool_generating(monkeypatch):
+def test_wlacz_strumien_panelu_wysyla_mysl_i_tool_generating():
     """Wtyczka jarvo-sesje owija `_execute_run` i `_run_agent_sync` w api_server_runs: delty myślenia
     (`reasoning.delta`) i start argumentów narzędzia (`tool.generating`) trafiają do kolejki SSE przebiegu."""
     import types
     s = load()
-    monkeypatch.setattr(s, "MYSL_KOALESCENCJA_S", 0.05)
 
     class _Run:
         def __init__(self, rid):
@@ -101,34 +100,11 @@ def _kawalki(tekst: str, rozmiary: tuple[int, ...]):
         i, k = i + n, k + 1
 
 
-def test_argumenty_na_zywo_odczytuja_kod_z_kazdego_podzialu_json():
-    """Kod z argumentów narzędzia przy dowolnym podziale tekstu JSON na kawałki: ucieczki (także \\u i pary zastępcze
-    rozdzielone między kawałki), polskie znaki, cudzysłowy, klucz kodu w zagnieżdżonym obiekcie pominięty."""
-    s = load()
-    kod = 'linia "1"\n\tC:\\ścieżka\\plik\\n 😀 \u2028 koniec\\'
-    przypadki = [
-        ({"path": "gra/index.html", "content": kod, "extra": {"content": "nie"}}, kod, "gra/index.html"),
-        ({"content": kod, "path": "a.txt"}, kod, "a.txt"),
-        ({"mode": "replace", "path": "a.py", "old_string": "x = 1", "new_string": kod}, kod, "a.py"),
-        ({"files": [{"content": "nie", "path": "nie"}], "content": "tak"}, "tak", None),
-        ({"content": kod, "new_string": "drugi klucz nie miesza"}, kod, None),
-    ]
-    for args, oczekiwany, sciezka in przypadki:
-        for ascii_ in (True, False):
-            tekst = json.dumps(args, ensure_ascii=ascii_)
-            for rozmiary in ((1,), (2,), (3, 1, 7), (5, 11, 2), (len(tekst),)):
-                p = s.ArgumentyNaZywo()
-                assert "".join(p.karm(c) for c in _kawalki(tekst, rozmiary)) == oczekiwany, (args, ascii_, rozmiary)
-                assert p.sciezka == sciezka
-
-
-def test_kod_z_argumentow_i_tempo_tury_ida_do_strumienia_raz_i_po_starcie_kroku(monkeypatch):
+def test_kod_z_argumentow_idzie_do_strumienia_raz_i_po_starcie_kroku():
     """Akumulator głównej pętli oddaje każdy kawałek argumentów raz (kopia Relay ma oryginalną klasę), kod idzie
-    po `tool.generating`, cały przed `tool.started`; `run.tempo` liczy tokeny zakończonych wywołań z bieżącymi
-    kawałkami. Agent bez odbiorcy (inne kanały) nic nie wysyła."""
+    po `tool.generating`, cały przed `tool.started`. Agent bez odbiorcy (inne kanały) nic nie wysyła."""
     import types
     s = load()
-    monkeypatch.setattr(s, "TEMPO_ODSTEP_S", 0.0)
 
     class Akum:                                            # kształt `_ToolCallAccumulator` Hermesa
         def __init__(self):
@@ -219,32 +195,14 @@ def test_kod_z_argumentow_i_tempo_tury_ida_do_strumienia_raz_i_po_starcie_kroku(
     assert {e["slot"] for e in args} == {args[0]["slot"]} and {e["tool"] for e in args} == {"write_file"}
     assert args[0]["path"] == "gra/index.html" and all("path" not in e for e in args[1:])
     assert kopia_relay[0] == tekst                                  # Relay składa swoje, panel dostał kawałki raz
-    tempo = [e for e in zd if e["event"] == "run.tempo"]
-    assert tempo and tempo[-1]["tokeny"] == 700 + 5 and all(e["tps"] > 0 for e in tempo)
 
 
 def test_straznik_petli_przerywa_ture_raz_a_zwykly_dlugi_tekst_zostaje(monkeypatch):
     """12.12 (post o Qwen4: te same zdania i „Actually…” do końca okna): Hermes sprawdza powtórzenia tylko przy
     ucięciu odpowiedzi, a serwer lokalny bez `max_tokens` liczy do końca okna. Pętla w myśli przerywa turę raz
     i daje `run.petla`; długi kod i tekst z różnymi liniami (także podobnymi) nie są pętlą."""
-    import importlib.util as iu
     import types
     s = load()
-    rg = Path("/home/jaro/.local/share/jarvo/program/hermes/f97608f178d1/agent/repetition_guard.py")
-    if rg.is_file():                                   # miara Hermesa, gdy jest checkout (na serwerze)
-        spec = iu.spec_from_file_location("hermes_repetition_guard_t", rg)
-        mod = iu.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        miara = mod.is_runaway_repetition
-        petla = "Actually, wait. Let me reconsider whether the loop is correct here.\n" * 200
-        kod = "".join(f'  <div class="cell" data-i="{i}">#........#</div>\n' for i in range(400))
-        mapa = "".join("#" + "".join(".#c~"[(i * 7 + j * j) % 4] for j in range(30)) + "#\n" for i in range(400))
-        dwa_wiersze = "".join(("#" + "." * 30 + "#\n") if i % 3 else ("#" + "." * 14 + "c" + "." * 15 + "#\n")
-                              for i in range(400))
-        assert s.petla_powtorzen(petla[-s.PETLA_OKNO:], miara) is True
-        assert s.petla_powtorzen(dwa_wiersze[-s.PETLA_OKNO:], miara) is True   # 2 wiersze na zmianę przez 8 tys. znaków
-        assert s.petla_powtorzen(kod[-s.PETLA_OKNO:], miara) is False
-        assert s.petla_powtorzen(mapa[-s.PETLA_OKNO:], miara) is False          # mapa poziomu z różnymi wierszami
     monkeypatch.setattr(s, "_miara_petli", lambda: (lambda t: len(set(t.split("\n"))) < 5))
 
     class _Run:
@@ -301,5 +259,6 @@ def test_cele_delegacji_zapisane_obok_manifestu(tmp_path, monkeypatch):
     s.hak_po_narzedziu(tool_name="delegate_task", args=args, result=wynik)
     zapis = json.loads((live / "deleg_177dbd37" / "jarvo-cele.json").read_text(encoding="utf-8"))
     assert [z["cel"].split()[-1] for z in zapis["zadania"]] == ["pierwszy", "drugi"] and zapis["zadania"][1]["kontekst"] == ""
-    assert s.zapisz_cele_delegacji(args, json.dumps({"delegation_id": "deleg_zle"})) is None
-    assert s.zapisz_cele_delegacji(args, json.dumps({"delegation_id": "deleg_aaaaaa11"})) is None   # brak katalogu
+    for zly in ("deleg_zle", "deleg_aaaaaa11"):                     # zły identyfikator, brak katalogu
+        s.hak_po_narzedziu(tool_name="delegate_task", args=args, result=json.dumps({"delegation_id": zly}))
+    assert [p.name for p in live.rglob("*") if p.is_file()] == ["jarvo-cele.json"]

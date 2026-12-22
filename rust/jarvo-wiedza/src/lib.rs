@@ -374,7 +374,6 @@ pub fn dyspozytor(nazwa: &str, args: &Value, hermes: &Hermes<'_>) -> Result<Valu
     match operacja {
         op if op.starts_with("mapa.") => mapa::wywolaj(op, args),
         op if op.starts_with("flota_teraz.") => flota_teraz::wywolaj(op, args, hermes),
-        op if op.starts_with("linki.") => linki::wywolaj(op, args, hermes),
         op if op.starts_with("ksiega_bledow.") => ksiega_bledow::wywolaj(&op["ksiega_bledow.".len()..], args, hermes),
         "styl.bez_myslnikow" | "styl.bez_karty" | "styl.powitanie_bez_imienia" => {
             let tekst = tekst_wymagany(mapa, "tekst")?;

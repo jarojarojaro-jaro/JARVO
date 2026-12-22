@@ -48,12 +48,12 @@ impl Macierz {
             return Ok(());
         }
         let odcisk = db
-            .prepare_cached("SELECT sciezka, hash FROM wektory WHERE model = ? ORDER BY sciezka")?
+            .prepare("SELECT sciezka, hash FROM wektory WHERE model = ? ORDER BY sciezka")?
             .query_map([&self.model], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         if stan.wersja.is_none() || stan.odcisk != odcisk {
             stan.notatki = db
-                .prepare_cached("SELECT sciezka, wektor FROM wektory WHERE model = ? ORDER BY sciezka")?
+                .prepare("SELECT sciezka, wektor FROM wektory WHERE model = ? ORDER BY sciezka")?
                 .query_map([&self.model], |r| {
                     let bajty = r.get_ref(1)?.as_blob()?;
                     let liczby = bajty

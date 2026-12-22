@@ -891,7 +891,6 @@ fn odcisk(katalog: &Path, hermes_src: Option<&Path>) -> Wynik<String> {
 /// `skan_skilli.Straznik`: skan każdego skilla zewnętrznego w buildzie.
 #[derive(Debug)]
 pub struct Straznik<'a> {
-    app: PathBuf,
     env: &'a Env,
     hermes_src: Option<PathBuf>,
     cache_dir: Option<PathBuf>,
@@ -916,7 +915,6 @@ impl<'a> Straznik<'a> {
             None => wczytaj_wyjatki(app)?,
         };
         Ok(Straznik {
-            app: app.to_path_buf(),
             env,
             hermes_src: hermes_src.map(Path::to_path_buf),
             cache_dir: cache_dir.map(Path::to_path_buf),

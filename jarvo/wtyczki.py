@@ -96,7 +96,7 @@ def wywolaj(hermes: Mapping[str, Callable], nazwa: str, *args: Any) -> Any:
 
     adres = _hak(_json((nazwa, args), zamiana), funkcja)
     try:
-        if blad is not None and (not adres or not nazwa.startswith(("wiedza.", "pulpit.", "mowa.")) or not isinstance(blad, Exception)):
+        if blad is not None and (not adres or not nazwa.startswith(("wiedza.", "pulpit.", "mowa.", "strumien.")) or not isinstance(blad, Exception)):
             raise blad
         if not adres:
             raise RuntimeError(f'Niepowodzenie haka {nazwa}')
@@ -128,3 +128,7 @@ def pulpit(hermes: Mapping[str, Callable], operacja: str, /, **dane):
 
 def mowa(operacja: str, /, **dane):
     return _wywolaj_wtyczke({}, "mowa.", operacja, dane)
+
+
+def strumien(operacja: str, /, **dane):
+    return _wywolaj_wtyczke({}, "strumien.", operacja, dane)

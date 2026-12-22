@@ -42,10 +42,6 @@ def _modul(nazwa: str, plik: str):
     raise ImportError(f"jarvo-wiedza: brak {plik} obok wtyczki")
 
 
-def _linki():
-    return _modul("jarvo_linki", "linki.py")
-
-
 def _dane_bez_hermesa() -> str:
     """Bez HERMES_HOME i bez Hermesa (testy, skrypt): katalog danych w układzie natywnym (JARVO_ROOT,
     %LOCALAPPDATA%/Jarvo, ~/.jarvo, XDG_DATA_HOME/jarvo lub ~/.local/share/jarvo)."""
@@ -190,8 +186,6 @@ _HERMES = {
     "is_autonomous_silence_response": lambda t: _modul("jarvo_cisza_tablicy", "cisza_tablicy.py").cisza(t),
     "model": lambda *a: wywolaj_model(*a), "modele": _modele, "debug": logger.debug,
     "flota_teraz_w_toku": lambda *a: _modul("jarvo_flota_teraz", "flota_teraz.py")._odczyt(*a),
-    "linki_schema": lambda: _linki().SCHEMA,
-    "linki": lambda home, args: _linki().obsluz(args, hermes_home=home),
 }
 
 

@@ -1010,37 +1010,6 @@ pub fn katalog_linkow(korzen: &Path) -> PathBuf {
     zlacz_wiele(&zlacz(korzen, "jarvo"), &["workspaces", "jarvo", "linki"])
 }
 
-/// Skrypt profilu (wdrożenie) albo z repo (wtyczka uruchomiona z checkoutu, testy).
-pub fn skrypt(here: &Path, hermes_home: Option<&Path>, env: &HashMap<String, OsString>) -> Option<PathBuf> {
-    let mut kandydaci = Vec::new();
-    if let Some(h) = hermes_home {
-        let h = system::pathlib(h.as_os_str());
-        kandydaci.push(zlacz_wiele(&h, &["scripts", SKRYPT]));
-    }
-    if let Some(repo) = env.zmienna("JARVO_REPO") {
-        let repo = system::pathlib(&repo);
-        kandydaci.push(zlacz_wiele(&repo, &["profiles", "jarvo", "scripts", SKRYPT]));
-    }
-    let here = system::pathlib(here.as_os_str());
-    let korzen = rodzic_pathlib(&rodzic_pathlib(&here));
-    kandydaci.push(zlacz_wiele(&korzen, &["profiles", "jarvo", "scripts", SKRYPT]));
-    kandydaci.into_iter().find(|k| k.is_file())
-}
-
-/// Nazwa skryptu profilu uruchamianego w osobnym procesie.
-pub const SKRYPT: &str = "pobierz_link.py";
-
-/// Python venvu narzędzi (`JARVO_TOOLS_PYTHON`) albo `wyjscie` (`sys.executable`).
-pub fn python_narzedzi(env: &HashMap<String, OsString>, wyjscie: Option<&OsStr>) -> Option<OsString> {
-    if let Some(p) = env.zmienna("JARVO_TOOLS_PYTHON") {
-        let sciezka = system::pathlib(&p);
-        if sciezka.is_file() {
-            return Some(p);
-        }
-    }
-    wyjscie.map(OsStr::to_os_string)
-}
-
 /// `json.dumps({"error": tekst}, ensure_ascii=False)`.
 pub fn blad(tekst: &str) -> String {
     let mut mapa = Map::new();
@@ -1120,17 +1089,6 @@ pub fn posortuj(sciezki: &mut [PathBuf]) {
 pub fn wczytaj_tekst(p: &Path) -> Option<String> {
     let dane = fs::read(p).ok()?;
     Some(proces::tekst(&dane))
-}
-
-/// Argumenty wywołania `obsluz` (bez Pythona).
-#[derive(Debug)]
-pub struct Wejscie<'a> {
-    pub args: &'a Value,
-    pub here: &'a Path,
-    pub hermes_home: Option<&'a Path>,
-    pub env: &'a HashMap<String, OsString>,
-    pub pelne_env: &'a [(OsString, OsString)],
-    pub wyjscie: Option<&'a OsStr>,
 }
 
 /// Walidacja listy linków: gotowy tekst błędu albo None.

@@ -377,7 +377,7 @@ fn ustaw_env(cmd: &mut Command, env: &Srodowisko) {
 
 fn wypisz_blad(nazwa: &str, tekst: &str) {
     let mut blad = io::stderr().lock();
-    let _ = writeln!(blad, "{}", rdzen::blad(nazwa, tekst));
+    let _ = writeln!(blad, "{nazwa}: {tekst}");
 }
 
 fn czekaj(cmd: &mut Command) -> io::Result<ExitStatus> {

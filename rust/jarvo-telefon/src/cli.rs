@@ -24,7 +24,6 @@ use jarvo_fundament::sqlite;
 use jarvo_fundament::system;
 use jarvo_install_fleet::klucze;
 use jarvo_logika_instalacji::android as rdzen_android;
-use jarvo_logika_instalacji::flota as rdzen_flota;
 use jarvo_logika_instalacji::instalator::{self, CZAS_TUR, USTAWIENIA};
 use jarvo_logika_instalacji::nadzorca;
 use jarvo_logika_instalacji::pobieracz;

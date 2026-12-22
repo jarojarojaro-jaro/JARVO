@@ -9,7 +9,6 @@ publish.workspace = true
 [lib]
 name = "jarvo_rdzen"
 crate-type = ["cdylib"]
-test = false
 doctest = false
 
 [dependencies]

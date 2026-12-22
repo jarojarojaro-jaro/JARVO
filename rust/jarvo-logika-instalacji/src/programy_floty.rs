@@ -86,7 +86,6 @@ pub const DODATKI: [(&str, Dodatek); 3] = [
 
 /// `os.pathsep`.
 const PATHSEP: char = if cfg!(windows) { ';' } else { ':' };
-const PATHSEP_BAJT: u8 = if cfg!(windows) { b';' } else { b':' };
 
 /// Rodzic jak `Path.parent`: `.` dla samej nazwy, korzeń dla korzenia.
 fn rodzic(p: &Path) -> PathBuf {

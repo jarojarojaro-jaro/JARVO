@@ -1,5 +1,7 @@
-//! Styk C ABI wtyczek `jarvo-zgody`, `jarvo-wiedza` i `jarvo-pulpit` oraz programów mowy (`mowa.*`).
+//! Styk C ABI wtyczek `jarvo-zgody`, `jarvo-wiedza`, `jarvo-pulpit` i `jarvo-sesje` oraz programów mowy (`mowa.*`).
 //! JSON UTF-8 zakończony NUL w obie strony; pamięć wyniku zwalnia `jarvo_zwolnij`.
+
+mod strumien;
 
 use std::cell::Cell;
 use std::ffi::{CStr, CString, c_char};
@@ -82,7 +84,7 @@ fn mowa(operacja: &str, dane: &Value) -> Result<Value, Blad> {
 
 /// Wejście: JSON `[nazwa, lista_argumentów]`. Dla zgód wynik: goły JSON (alokowany przez Rust, zwolnić
 /// `jarvo_zwolnij`) albo NULL przy błędzie, panice lub błędzie wywołania zwrotnego. Dla `wiedza.NAZWA`,
-/// `pulpit.NAZWA` i `mowa.NAZWA`
+/// `pulpit.NAZWA`, `mowa.NAZWA` i `strumien.NAZWA`
 /// (dokładnie jeden argument: obiekt nazwanych parametrów): `[true, wynik]` albo
 /// `[false, [nazwa_wyjątku_Pythona, treść]]`, a NULL przy błędzie ABI.
 ///
@@ -124,7 +126,7 @@ pub unsafe extern "C" fn jarvo_hak(
         let Some(argumenty) = tablica[1].as_array() else {
             return std::ptr::null_mut();
         };
-        if let Some((dzial @ ("wiedza" | "pulpit" | "mowa"), operacja)) = nazwa.split_once('.') {
+        if let Some((dzial @ ("wiedza" | "pulpit" | "mowa" | "strumien"), operacja)) = nazwa.split_once('.') {
             if operacja.is_empty() || argumenty.len() != 1 || !argumenty[0].is_object() {
                 return std::ptr::null_mut();
             }
@@ -141,6 +143,7 @@ pub unsafe extern "C" fn jarvo_hak(
             let wynik = match dzial {
                 "wiedza" => jarvo_wiedza::dyspozytor(nazwa, &argumenty[0], &hermes),
                 "pulpit" => jarvo_pulpit::dyspozytor(nazwa, &argumenty[0]),
+                "strumien" => strumien::wywolaj(operacja, &argumenty[0]),
                 _ => mowa(operacja, &argumenty[0]),
             };
             if wynik.is_err() && blad_abi.get() {

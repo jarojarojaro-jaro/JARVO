@@ -161,17 +161,6 @@ fn czy_value_lub_brak_pliku(blad: &Blad) -> bool {
     }
 }
 
-/// Wynik `hermes("linki", …)` albo `linki_schema`: tekst JSON zamieniamy na `Value`.
-fn wartosc_z_hermesa(v: Value) -> Value {
-    match v {
-        Value::String(s) => match serde_json::from_str::<Value>(&s) {
-            Ok(parsowane) => parsowane,
-            Err(_) => Value::String(s),
-        },
-        inne => inne,
-    }
-}
-
 fn ustaw_opis(wartosc: &mut Value, sciezka: &[&str], opis: String) {
     let mut biezacy = wartosc;
     for klucz in sciezka {
@@ -298,12 +287,7 @@ pub fn schemas(p: &Profil, hermes: &Hermes<'_>) -> Result<Value, Blad> {
     }
     if SCHEMAT_DLA.contains(&agent.as_str()) {
         narzedzia.push(crate::schemat::schemat_narzedzia());
-        if let Ok(v) = hermes("linki_schema", json!([])) {
-            let v = wartosc_z_hermesa(v);
-            if !v.is_null() {
-                narzedzia.push(v);
-            }
-        }
+        narzedzia.push(jarvo_fundament::wspolne::schema());
     }
     Ok(Value::Array(narzedzia))
 }
@@ -322,9 +306,8 @@ pub fn narzedzie(p: &mut Profil, nazwa: &str, args: &Value, hermes: &Hermes<'_>)
         };
     }
     if nazwa == "pobierz_link" && SCHEMAT_DLA.contains(&p.agent.as_str()) {
-        let home = p.home.to_string_lossy().into_owned();
-        return match hermes("linki", json!([home, args])) {
-            Ok(v) => Ok(wartosc_z_hermesa(v)),
+        return match crate::linki::narzedzie(args, &p.home) {
+            Ok(tekst) => Ok(serde_json::from_str(&tekst).unwrap_or(Value::String(tekst))),
             Err(e) => Ok(obiekt_bledu(przytnij_znaki(
                 &format!("Narzędzie pobierz_link niedostępne: {e}"),
                 300,

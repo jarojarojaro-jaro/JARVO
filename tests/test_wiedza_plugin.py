@@ -998,7 +998,7 @@ def test_narzedzia_jarva_przed_initialize_jak_w_hermesie(tmp_path, monkeypatch):
 
 
 def test_awaria_schematu_nie_zabiera_skarbca(srodowisko, tmp_path, monkeypatch):
-    """Awaria narzędzia (schemat nie rysuje, brak linki.py): Jarvo traci tylko to narzędzie, narzędzia wiedza_* zostają."""
+    """Awaria narzędzia (schemat nie rysuje): Jarvo traci tylko to narzędzie, narzędzia wiedza_* zostają."""
     root, _home, _sk, _p = srodowisko
     (root / "profiles" / "jarvo").mkdir(parents=True)
     j = pl.SkarbiecProvider()
@@ -1009,15 +1009,6 @@ def test_awaria_schematu_nie_zabiera_skarbca(srodowisko, tmp_path, monkeypatch):
     nazwy = [s["name"] for s in j.get_tool_schemas()]
     assert nazwy[:4] == ["wiedza_szukaj", "wiedza_czytaj", "wiedza_zapisz", "wiedza_orzeczenie"]
     assert nazwy[-2:] == ["schemat", "pobierz_link"] and len(nazwy) == 6
-    assert "error" in json.loads(j.handle_tool_call("schemat", {"svg": "<svg/>", "tytul": "x"}))
-    assert "wyniki" in json.loads(j.handle_tool_call("wiedza_szukaj", {"zapytanie": "marka"}))
-    # zepsuty linki.py (brak pliku): pobierz_link znika, schemat i skarbiec zostają
-    monkeypatch.setattr(pl, "_HERE", tmp_path)
-    monkeypatch.delitem(sys.modules, "jarvo_linki", raising=False)
-    nazwy = [s["name"] for s in j.get_tool_schemas()]
-    assert nazwy[:4] == ["wiedza_szukaj", "wiedza_czytaj", "wiedza_zapisz", "wiedza_orzeczenie"]
-    assert nazwy[4:] == ["schemat"]
-    assert "niedostępne" in json.loads(j.handle_tool_call("pobierz_link", {"linki": ["https://example.com"]}))["error"]
     assert "error" in json.loads(j.handle_tool_call("schemat", {"svg": "<svg/>", "tytul": "x"}))
     assert "wyniki" in json.loads(j.handle_tool_call("wiedza_szukaj", {"zapytanie": "marka"}))
     # nieudany import nie zostaje w sys.modules jako pusty moduł
