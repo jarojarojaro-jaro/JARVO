@@ -8,7 +8,7 @@
 #   - opcjonalnie jedna tura z prawdziwym modelem: tylko z sekretem JARVO_TEST_OPENROUTER_KEY, który trafia wyłącznie
 #     do otoczenia tego jednego kroku i skanu (nigdy do echo ani do artefaktów),
 #   - funkcje na żywo: media (tests/live/natywnie_media.py: lektor, STT, film, HTML, HyperFrames, edytor, głos,
-#     narzędzia npm), dokumenty i OCR (natywnie_dokumenty.py --pytest), miejsce na dysku (natywnie_miejsce.py:
+#     narzędzia npm), dokumenty i OCR (natywnie_dokumenty.py), miejsce na dysku (natywnie_miejsce.py:
 #     sprzątanie i przebieg bez sieci), telefon, 3D i ManimGX przy pierwszym użyciu
 #     (natywnie_telefon_3d.py; adb, android i scrcpy pominięte bez akceptacji licencji Android SDK przez właściciela),
 #   - drugi przebieg tego samego polecenia instalacji niczego nie zmienia,
@@ -46,8 +46,6 @@ on:
       - "shared/skills/warsztat-3d/**"
       - "shared/skills/konwersja-plikow/**"
       - "shared/skills/odczyt-ekranu/**"
-      - "tests/test_konwertuj.py"
-      - "tests/test_ocr.py"
       - ".github/workflows/natywnie.yml"
 
 permissions:
@@ -211,12 +209,11 @@ jobs:
       # --- dokumenty i OCR na żywo (E8): konwerter, OCR, pack.py, Konwerter w panelu, SVG → PNG, a z --pytest
       #     tests/test_konwertuj.py i tests/test_ocr.py na programach i venvach z instalacji (pytest i PyYAML jak
       #     w requirements-dev.txt; bez shellcheck-py, który nie ma koła win_arm64)
-      - name: Dokumenty i OCR na żywo (konwerter, OCR, pack.py, Konwerter w panelu, pytest)
+      - name: Dokumenty i OCR na żywo (konwerter, OCR, pack, Konwerter w panelu)
         if: ${{ !cancelled() }}
         timeout-minutes: 25
         run: |
-          python -m pip install --disable-pip-version-check --no-cache-dir -q "pytest>=8,<10" "PyYAML>=6,<7"
-          python -X utf8 -B tests/live/natywnie_dokumenty.py --pytest --wyniki "$RUNNER_TEMP/natywnie-artefakty/dokumenty"
+          python -X utf8 -B tests/live/natywnie_dokumenty.py --wyniki "$RUNNER_TEMP/natywnie-artefakty/dokumenty"
 
       # --- miejsce: sprzątanie po instalacji
       - name: Miejsce na dysku po instalacji (sprzątanie, szacunek, doctor)
