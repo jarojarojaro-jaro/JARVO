@@ -1258,10 +1258,6 @@ pub fn build_plugin(app: &Path, env: &Env, out: &Path, fleet: &Fleet) -> Wynik<P
     )?;
     util::kopiuj_plik(&app.join("scripts").join("share_keys.py"), &dash.join("share_keys.py"))?;
     util::kopiuj_plik(
-        &app.join("komputer").join("zgoda_karty.py"),
-        &dash.join("zgoda_karty.py"),
-    )?;
-    util::kopiuj_plik(
         &app.join("profiles")
             .join("jarvo-wideo")
             .join("scripts")

@@ -1463,7 +1463,6 @@ fn przebieg(
         )?;
     }
     util::kopiuj_drzewo(&app.join("zgody").join("plugin"), &zp, &ignoruj_copy, false)?;
-    util::kopiuj_plik(&app.join("komputer").join("zgoda_karty.py"), &zp.join("zgoda_karty.py"))?;
     util::kopiuj_plik(
         &app.join("infra").join("komputer").join("zasady.py"),
         &zp.join("zasady.py"),
