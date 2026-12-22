@@ -48,6 +48,7 @@ Krótszy adres po wgraniu strony: `curl -fsSL https://jarvo.pl/install.sh | bash
     nowej wersji, `jarvo doctor`, powrót przy błędzie; nie używa HOST_VERSION (zawsze instalator nowej wersji);
     w `<program>/hermes` sprząta tylko starsze wersje kodu i ich pozostałości. Katalogi `installs` (środowiska
     i stan menedżera Hermesa), `cache` oraz `logs` zostają także przy aktualizacji zatrzymanego Jarva;
+    na Windows `jarvo.cmd` przekazuje kod zakończenia aktualizacji także przy powrocie do wersji Python;
     flota widzi wersję przez stałe ścieżki `<program>/app/current` i `<program>/venvs/narzedzia` (dowiązanie, na
     Windows junction), przełączane razem z current.json i cofane przy powrocie, więc prompty i skille się nie zmieniają;
     zmienne JARVO_UPDATE_TIMEOUT (3600 s), JARVO_UPDATE_ROZGRZEWKA (120 s), JARVO_UPDATE_CHECK (3600 s, pomocnik);
