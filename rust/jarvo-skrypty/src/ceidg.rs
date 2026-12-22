@@ -251,8 +251,7 @@ impl rdzen::Kontekst for Kontekst {
     }
 }
 
-/// Uruchamia `ceidg.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
-pub fn uruchom(argv: &[String]) -> i32 {
+fn uruchom_main_cli(argv: &[String]) -> i32 {
     let kontekst = Kontekst::nowy();
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     match rdzen::main_cli(argv, "ceidg.py", &Proces, &kontekst, &mut przerwanie) {
@@ -273,5 +272,100 @@ pub fn uruchom(argv: &[String]) -> i32 {
             wypisz_strumien(true, &format!("✗ {blad}\n"));
             1
         }
+    }
+}
+
+fn top_usage() -> String {
+    let pelna = rdzen::POMOC_TOP.replace("{prog}", "ceidg.py");
+    match pelna.split_once("\n\n") {
+        Some((usage, _)) => usage.to_owned(),
+        None => pelna,
+    }
+}
+
+fn blad_top(komunikat: &str) -> i32 {
+    wypisz_strumien(true, &format!("{}\nceidg.py: error: {komunikat}\n", top_usage()));
+    2
+}
+
+fn czy_pomoc_top(token: &str) -> bool {
+    token == "-h"
+        || token == "--help"
+        || (token.starts_with("--") && token.len() >= 3 && "--help".starts_with(token))
+        || (token.starts_with("-h") && !token.starts_with("-h="))
+}
+
+fn uruchom_z_opcjami(argv: &[String]) -> i32 {
+    let mut extras: Vec<String> = Vec::new();
+    let mut po_kresce = false;
+    let mut indeks = 0usize;
+    let mut polecenie: Option<(String, usize)> = None;
+    while indeks < argv.len() {
+        let token = &argv[indeks];
+        if !po_kresce {
+            if token == "--" {
+                po_kresce = true;
+                indeks += 1;
+                continue;
+            }
+            if czy_pomoc_top(token) {
+                return uruchom_main_cli(&["--help".to_owned()]);
+            }
+            if let Some(wartosc) = token
+                .strip_prefix("--help=")
+                .or_else(|| token.strip_prefix("-h="))
+            {
+                return blad_top(&format!(
+                    "argument -h/--help: ignored explicit argument {}",
+                    jarvo_rdzen::system::repr_napisu(wartosc)
+                ));
+            }
+            if token.starts_with('-') && token != "-" {
+                extras.push(token.clone());
+                indeks += 1;
+                continue;
+            }
+        }
+        polecenie = Some((token.clone(), indeks + 1));
+        break;
+    }
+    let Some((polecenie, dalej)) = polecenie else {
+        return uruchom_main_cli(&[]);
+    };
+    if !matches!(polecenie.as_str(), "szukaj" | "firma" | "sprawdz") {
+        return uruchom_main_cli(&[polecenie]);
+    }
+    let reszta = &argv[dalej..];
+    if extras.is_empty() {
+        let mut pelne = Vec::with_capacity(1 + reszta.len());
+        pelne.push(polecenie);
+        pelne.extend_from_slice(reszta);
+        return uruchom_main_cli(&pelne);
+    }
+    let mut po_kresce_sub = false;
+    for token in reszta {
+        if !po_kresce_sub && token == "--" {
+            po_kresce_sub = true;
+            continue;
+        }
+        if !po_kresce_sub && czy_pomoc_top(token) {
+            return uruchom_main_cli(&[polecenie, "--help".to_owned()]);
+        }
+    }
+    blad_top(&format!("unrecognized arguments: {}", extras.join(" ")))
+}
+
+/// Uruchamia `ceidg.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+pub fn uruchom(argv: &[String]) -> i32 {
+    match argv.first() {
+        Some(pierwszy)
+            if pierwszy.starts_with('-')
+                && pierwszy != "-"
+                && pierwszy != "-h"
+                && pierwszy != "--help" =>
+        {
+            uruchom_z_opcjami(argv)
+        }
+        _ => uruchom_main_cli(argv),
     }
 }
