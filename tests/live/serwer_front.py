@@ -633,14 +633,11 @@ def _scenariusze(pg, root: Path, wynik: Path, meta: dict, token: str) -> dict:
     # 1. wiadomość + strumień + pierwszy krok odpowiedzi
     nowy_watek()
     t0 = wyslij("Test wiadomości [wolno:2]")
-    pierwszy = None
-    koniec = time.monotonic() + 60
-    while time.monotonic() < koniec:
-        if pg.locator(".j-msg-ag").count():
-            pierwszy = (time.perf_counter() - t0) * 1000
-            break
-        pg.wait_for_timeout(50)
-    musi(pierwszy is not None, "brak pierwszego kroku odpowiedzi")
+    try:
+        pg.wait_for_selector(".j-msg-ag", state="attached", timeout=60000)
+    except Exception as e:  # noqa: BLE001
+        raise RuntimeError(f"brak pierwszego kroku odpowiedzi: {e}") from e
+    pierwszy = (time.perf_counter() - t0) * 1000
     czekaj_tekst("Atrapa (atrapa): Test wiadomości", 60)
     out["wiadomosc"] = {"pierwszy_krok_ms": round(pierwszy, 1),
                         "ekran": _normalizuj_tekst(pg.locator("body").inner_text())[:6000]}

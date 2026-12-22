@@ -1056,8 +1056,8 @@ fn tryb_e2e() -> bool {
     hq_agenci::e2e_z_wartosci(std::env::var("JARVO_E2E").ok().as_deref())
 }
 
-fn baza_stanu(stan: &Stan) -> Result<Rozmowy<BazaSqlite>, BladSqlite> {
-    crate::rozmowy::baza(stan.rej.home())
+fn baza_stanu(stan: &Stan) -> Result<Arc<Rozmowy<BazaSqlite>>, BladSqlite> {
+    stan.rej.db()
 }
 
 fn agenci_z(stan: &Stan) -> Agenci {
