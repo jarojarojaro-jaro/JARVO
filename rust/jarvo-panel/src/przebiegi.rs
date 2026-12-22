@@ -5,12 +5,11 @@
 //! tempo, zapis nowego wpisu dopisku i odpowiedź.
 
 use crate::aplikacja::{CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL};
-use crate::platnosci::{DECYZJA_EN, DECYZJA_PL};
+use crate::platnosci::{DECYZJA_EN, DECYZJA_PL, parsuj_json_python};
 use crate::zapisy::{
     BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, BladAkcji, SILNIK_EN, SILNIK_PL, TEMPO_WIADOMIEN, TempoRez, TempoStan,
     W_KOSZU_EN, W_KOSZU_PL, blad_pole, watek_krotki,
 };
-use std::fmt;
 use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -26,8 +25,6 @@ use jarvo_fundament::json::{parsuj, prawdziwa, tekst_pythona, wartosc_cyfry};
 use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_rozmowy::{BazaSqlite, Kontekst, Rozmowy};
 use percent_encoding::percent_decode_str;
-use serde::Deserialize;
-use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -191,125 +188,6 @@ struct DopiszBody {
     klucz: Option<String>,
 }
 
-/// JSON bez powtórzonych kluczy w dowolnym obiekcie (odpowiednik `object_pairs_hook=jednoznaczny_obiekt`).
-struct Unikalny(Value);
-
-impl<'de> Deserialize<'de> for Unikalny {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: serde::Deserializer<'de>,
-    {
-        struct Odwiedzajacy;
-
-        impl<'de> Visitor<'de> for Odwiedzajacy {
-            type Value = Unikalny;
-
-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                f.write_str("JSON")
-            }
-
-            fn visit_bool<E>(self, v: bool) -> Result<Self::Value, E>
-            where
-                E: de::Error,
-            {
-                Ok(Unikalny(Value::Bool(v)))
-            }
-
-            fn visit_i64<E>(self, v: i64) -> Result<Self::Value, E>
-            where
-                E: de::Error,
-            {
-                Ok(Unikalny(Value::Number(v.into())))
-            }
-
-            fn visit_u64<E>(self, v: u64) -> Result<Self::Value, E>
-            where
-                E: de::Error,
-            {
-                Ok(Unikalny(Value::Number(v.into())))
-            }
-
-            fn visit_f64<E>(self, v: f64) -> Result<Self::Value, E>
-            where
-                E: de::Error,
-            {
-                Ok(Unikalny(
-                    serde_json::Number::from_f64(v)
-                        .map(Value::Number)
-                        .unwrap_or(Value::Null),
-                ))
-            }
-
-            fn visit_str<E>(self, v: &str) -> Result<Self::Value, E>
-            where
-                E: de::Error,
-            {
-                Ok(Unikalny(Value::String(v.to_owned())))
-            }
-
-            fn visit_string<E>(self, v: String) -> Result<Self::Value, E>
-            where
-                E: de::Error,
-            {
-                Ok(Unikalny(Value::String(v)))
-            }
-
-            fn visit_unit<E>(self) -> Result<Self::Value, E>
-            where
-                E: de::Error,
-            {
-                Ok(Unikalny(Value::Null))
-            }
-
-            fn visit_none<E>(self) -> Result<Self::Value, E>
-            where
-                E: de::Error,
-            {
-                Ok(Unikalny(Value::Null))
-            }
-
-            fn visit_some<D>(self, deserializer: D) -> Result<Self::Value, D::Error>
-            where
-                D: serde::Deserializer<'de>,
-            {
-                Unikalny::deserialize(deserializer)
-            }
-
-            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
-            where
-                A: SeqAccess<'de>,
-            {
-                let mut lista = Vec::new();
-                while let Some(Unikalny(v)) = seq.next_element()? {
-                    lista.push(v);
-                }
-                Ok(Unikalny(Value::Array(lista)))
-            }
-
-            fn visit_map<M>(self, mut map: M) -> Result<Self::Value, M::Error>
-            where
-                M: MapAccess<'de>,
-            {
-                let mut wynik = Map::new();
-                while let Some(klucz) = map.next_key::<String>()? {
-                    if wynik.contains_key(&klucz) {
-                        return Err(de::Error::custom("powtórzone pole"));
-                    }
-                    let Unikalny(v) = map.next_value()?;
-                    wynik.insert(klucz, v);
-                }
-                Ok(Unikalny(Value::Object(wynik)))
-            }
-        }
-
-        deserializer.deserialize_any(Odwiedzajacy)
-    }
-}
-
-fn parsuj_bez_duplikatow(dane: &[u8]) -> Result<Value, ()> {
-    serde_json::from_slice::<Unikalny>(dane).map(|u| u.0).map_err(|_| ())
-}
-
 fn waliduj_zgode(v: &Value) -> Result<ZgodaBody, Response> {
     let Some(mapa) = v.as_object() else {
         return Err(blad_pole(""));
@@ -333,7 +211,7 @@ async fn czytaj_zgoda(naglowki: &HeaderMap, cialo: Body) -> Result<ZgodaBody, Re
     if dane.is_empty() {
         return Err(blad_decyzja());
     }
-    let wartosc = parsuj_bez_duplikatow(&dane).map_err(|_| blad_decyzja())?;
+    let wartosc = parsuj_json_python(&dane).ok_or_else(blad_decyzja)?;
     waliduj_zgode(&wartosc)
 }
 

@@ -363,6 +363,16 @@ impl<'de> Deserialize<'de> for Unikalny {
                         return Err(de::Error::custom("powtórzone pole"));
                     }
                     let Unikalny(v) = map.next_value()?;
+                    // `arbitrary_precision` podaje każdą liczbę jako obiekt z tym jednym kluczem i zapisem liczby
+                    if klucz == "$serde_json::private::Number"
+                        && wynik.is_empty()
+                        && let Value::String(zapis) = &v
+                    {
+                        return zapis
+                            .parse::<serde_json::Number>()
+                            .map(|n| Unikalny(Value::Number(n)))
+                            .map_err(de::Error::custom);
+                    }
                     wynik.insert(klucz, v);
                 }
                 Ok(Unikalny(Value::Object(wynik)))
@@ -375,7 +385,7 @@ impl<'de> Deserialize<'de> for Unikalny {
 
 /// `json.loads` Pythona: akceptuje `NaN`, `Infinity` i `-Infinity` poza napisami (zamienia je na `null`,
 /// bo każdy walidator i tak odrzuca taką wartość jak złą liczbę) i odrzuca powtórzone klucze.
-fn parsuj_json_python(bajty: &[u8]) -> Option<Value> {
+pub(crate) fn parsuj_json_python(bajty: &[u8]) -> Option<Value> {
     if let Ok(u) = serde_json::from_slice::<Unikalny>(bajty) {
         return Some(u.0);
     }
@@ -2435,4 +2445,18 @@ async fn odmowa_platnosci(State(stan): State<Stan>, request: Request) -> Respons
 
 async fn zgoda_platnosci(State(stan): State<Stan>, request: Request) -> Response {
     decyzja_platnosci(stan, request, false).await
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn json_decyzji_zachowuje_liczby_i_odrzuca_powtorzone_pola() {
+        let v =
+            parsuj_json_python(br#"{"wersja":1,"zgody":[{"utworzona":1797974279.63992,"uzyta_at":null}]}"#).unwrap();
+        assert_eq!(v["wersja"].as_i64(), Some(1));
+        assert_eq!(liczba_f64(&v["zgody"][0]["utworzona"]), Some(1797974279.63992));
+        assert!(parsuj_json_python(br#"{"a":{"b":1,"b":2}}"#).is_none());
+    }
 }

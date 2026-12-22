@@ -76,6 +76,19 @@ def stan_cli(pid):
     return p.sprawdz(30.0) if hasattr(p, 'sprawdz') else p.fetch_models(timeout=30.0)
 
 
+# operacje czytające sekrety poza własnym zakresem profilu
+Z_SEKRETAMI = {'mozg_narzedzia', 'mozg_sprawdz_cli', 'mozg_status', 'status', 'dostawca', 'plan', 'model_info'}
+
+
+def zakres(operacja, dane):
+    """Zakres sekretów profilu (bez profilu: korzenia danych). Pierwsze wejście w inny profil przełącza Hermesa na wiele
+    profili w procesie, a potem każdy odczyt klucza bez zakresu kończy się UnscopedSecretError."""
+    if operacja not in Z_SEKRETAMI:
+        return contextlib.nullcontext()
+    from hermes_cli.web_server_profiles import _config_profile_scope
+    return _config_profile_scope(katalog_profilu(dane['profil']).name if dane.get('profil') else None)
+
+
 def wywolaj(operacja, dane):
     dostawca = dane.get('dostawca', '')
     if operacja == 'mozg_katalog':
@@ -94,8 +107,6 @@ def wywolaj(operacja, dane):
             nazwy.update(getattr(p, 'env_vars', ()) or ())
         return {'nazwy': sorted(nazwy - blokada), 'zablokowane': sorted(wykluczone)}
     if operacja in ('status', 'mozg_status', 'dostawca'):
-        if operacja != 'mozg_status':
-            os.environ['HERMES_HOME'] = str(katalog_profilu(dane['profil']))
         from hermes_cli import auth
         wpis = auth._registry_lookup(dostawca)
         typ = getattr(wpis, 'auth_type', '') or ''
@@ -187,14 +198,9 @@ def _obsluz(tekst):
     try:
         with contextlib.redirect_stdout(sys.stderr):
             zadanie = json.loads(tekst)
-            stary = os.environ.get('HERMES_HOME')
-            try:
-                wynik = wywolaj(zadanie['operacja'], zadanie['dane'])
-            finally:
-                if stary is None:
-                    os.environ.pop('HERMES_HOME', None)
-                else:
-                    os.environ['HERMES_HOME'] = stary
+            operacja, dane = zadanie['operacja'], zadanie['dane']
+            with zakres(operacja, dane):
+                wynik = wywolaj(operacja, dane)
             return json.dumps({'wynik': wynik}, allow_nan=False)
     except Exception as blad:
         return json.dumps({'blad': type(blad).__name__})
