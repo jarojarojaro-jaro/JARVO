@@ -240,15 +240,10 @@ def test_historia_platnosci_przetrwa_kolejny_zapis_i_restart(tmp_path):
         inne.zapisz_platnosc("a.pl", "Plan")
 
 
-def test_awaria_utrwalenia_proby_nie_pozwala_na_ponowienie_po_restarcie(tmp_path, monkeypatch):
-    def awaria(plik):
-        raise OSError("Nie potwierdzono zapisu katalogu")
-
+def test_awaria_utrwalenia_proby_nie_pozwala_na_ponowienie_po_restarcie(tmp_path):
     wej = wejscie_natywne.WejscieNatywne(tmp_path, "test")
-    with monkeypatch.context() as m:
-        m.setattr(wejscie_natywne.zgoda_karty, "utrwal_katalog", awaria)
-        with pytest.raises(OSError, match="zapisu katalogu"):
-            wej.zapisz_platnosc("sklep.test", "Plan")
+    with pytest.raises(OSError, match="zapisu katalogu"):
+        wej.zapisz_platnosc("sklep.test", "Plan", awaria_utrwal=True)
     po = wejscie_natywne.WejscieNatywne(tmp_path, "test")
     with pytest.raises(ValueError, match="Istnieje już"):
         po.zapisz_platnosc("sklep.test", "Ponownie")
@@ -1158,16 +1153,7 @@ def test_on_i_off_przy_nadzorcy_bez_drugiej_uslugi():
     chrome.write_bytes(b"x")
     env = {k: v for k, v in os.environ.items() if not k.startswith("JARVO_KOMPUTER_CHROME")}
     us = nadzorca.usluga_komputera(u, env, app)
-    us = nadzorca.Usluga(
-        us.nazwa,
-        [sys.executable, "-c", ATRAPA_USLUGI.replace("@@REPO@@", repr(str(REPO))), *us.argv[1:]],
-        cwd=us.cwd,
-        env=us.env,
-        gotowa=us.gotowa,
-        kolejnosc=us.kolejnosc,
-        limit_stopu=us.limit_stopu,
-        wlaczona=us.wlaczona,
-    )
+    us.argv = [sys.executable, "-c", ATRAPA_USLUGI.replace("@@REPO@@", repr(str(REPO))), *us.argv[1:]]
     n = nadzorca.Nadzorca(u, [us], env, takt=0.02, co_ile_wlaczona=0.05,
                           co_ile_gotowosc=0.05, przerwa_min=0.1, przerwa_restartu=0.2, limit_stopu=10)
     ot = instalator.Otoczenie(env={**env, "JARVO_KOMPUTER_CHROME_PROBA": str(chrome)},

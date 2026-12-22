@@ -325,9 +325,6 @@ class _ModulZgody:
     def blokada_sejfu(self, dane, adres, *, teraz=None):
         return bool(_most().zadanie("blokada_sejfu", dane=str(dane), adres=adres, teraz=teraz))
 
-    def utrwal_katalog(self, plik):
-        return _most().zadanie("zgoda_utrwal_katalog", plik=str(plik))
-
     def __getattr__(self, name: str):
         if name in ("WAZNOSC_PLATNOSCI_S", "DOKONCZENIE_PLATNOSCI_S"):
             return _stale()[name]
@@ -335,15 +332,6 @@ class _ModulZgody:
             return re.compile(r"[A-Za-z0-9_-]{1,64}")
         raise AttributeError(name)
 
-    def __setattr__(self, name: str, value: object) -> None:
-        if name == "utrwal_katalog":
-            nazwa = getattr(value, "__name__", "")
-            object.__setattr__(self, "_awaria_utrwal", nazwa != "utrwal_katalog")
-            try:
-                _most().zadanie("zgoda_awaria_utrwal", awaria=nazwa != "utrwal_katalog")
-            except Exception:
-                pass
-        object.__setattr__(self, name, value)
 
 
 zgoda_karty = _ModulZgody()
@@ -664,7 +652,7 @@ class WejscieNatywne:
         )
 
     def zapisz_platnosc(self, strona, tytul, karta="", z_sejfu=False, zadanie="", zgoda=None,
-                        polecenie=None) -> None:
+                        polecenie=None, *, awaria_utrwal=False) -> None:
         _most().zadanie(
             "wejscie_zapisz_platnosc",
             wejscie_id=self._id,
@@ -675,7 +663,7 @@ class WejscieNatywne:
             zadanie=zadanie,
             zgoda=zgoda,
             polecenie=polecenie,
-            awaria_utrwal=bool(getattr(zgoda_karty, "_awaria_utrwal", False)),
+            awaria_utrwal=awaria_utrwal,
         )
 
     def zgoda_platnosci(self, strona=None):
