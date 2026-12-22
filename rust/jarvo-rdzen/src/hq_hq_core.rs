@@ -625,7 +625,7 @@ impl PolaczenieRo {
         sql_z_ponowieniem(
             || {
                 let mut stmt = conn.prepare(sql)?;
-                let kolumny: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
+                let kolumny: Vec<String> = stmt.column_names().map(str::to_owned).collect();
                 let mut wynik = Vec::new();
                 match &parametry {
                     ParametrySql::Nazwane(pary) => {

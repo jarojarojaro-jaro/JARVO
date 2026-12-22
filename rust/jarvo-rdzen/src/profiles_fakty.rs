@@ -1636,7 +1636,10 @@ fn parsuj_argumenty(prog: &str, argv: &[String]) -> Parsowanie {
                     prog,
                     None,
                     &uzycie_glowne(prog),
-                    &format!("argument cmd: invalid choice: '{}' (choose from 'szablon', 'sprawdz')", arg),
+                    &format!(
+                        "argument cmd: invalid choice: '{}' (choose from 'szablon', 'sprawdz')",
+                        arg
+                    ),
                 ));
             }
             break;

@@ -178,8 +178,12 @@ static NIP_RE: LazyLock<Regex> = LazyLock::new(|| regex(r"NIP[:\s]*([\d\s-]{10,1
 static EXT_RE: LazyLock<Regex> = LazyLock::new(|| regex(r"\.(pdf|jpe?g|png|zip|docx?)$"));
 static SPACJE: LazyLock<Regex> = LazyLock::new(|| regex(r"\s+"));
 static CYFRY: LazyLock<Regex> = LazyLock::new(|| regex(r"\d+"));
-static SOCIAL_RE: LazyLock<Wzory> =
-    LazyLock::new(|| SOCIAL.iter().map(|(n, w)| (*n, regex(&w.to_ascii_lowercase()))).collect());
+static SOCIAL_RE: LazyLock<Wzory> = LazyLock::new(|| {
+    SOCIAL
+        .iter()
+        .map(|(n, w)| (*n, regex(&w.to_ascii_lowercase())))
+        .collect()
+});
 static TECH_RE: LazyLock<Wzory> =
     LazyLock::new(|| TECH.iter().map(|(n, w)| (*n, regex(&w.to_ascii_lowercase()))).collect());
 
@@ -2297,10 +2301,7 @@ pub fn kontakt(
         for (href, atekst) in &c.linki {
             let cel = urljoin(&url, href);
             let cel = cel.split('#').next().unwrap_or("").to_owned();
-            if lowca.domena(&cel)? != dom
-                || !cel.starts_with("http")
-                || EXT_RE.is_match(&cel.to_ascii_lowercase())
-            {
+            if lowca.domena(&cel)? != dom || !cel.starts_with("http") || EXT_RE.is_match(&cel.to_ascii_lowercase()) {
                 continue;
             }
             let czesci = urlsplit(&cel);

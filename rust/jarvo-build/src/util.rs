@@ -100,12 +100,7 @@ pub fn kopiuj_plik(src: &Path, dst: &Path) -> Wynik<()> {
 }
 
 /// `shutil.copytree`: kopia drzewa z pomijaniem nazw wg `pomin`.
-pub fn kopiuj_drzewo(
-    src: &Path,
-    dst: &Path,
-    pomin: &dyn Fn(&str) -> bool,
-    dirs_exist_ok: bool,
-) -> Wynik<()> {
+pub fn kopiuj_drzewo(src: &Path, dst: &Path, pomin: &dyn Fn(&str) -> bool, dirs_exist_ok: bool) -> Wynik<()> {
     if dst.exists() && !dirs_exist_ok {
         let e = std::io::Error::from_raw_os_error(17);
         return Err(BladBudowy::Rdzen(Blad::systemu(e, dst)));
@@ -144,10 +139,7 @@ pub fn usun_drzewo(p: &Path) -> Result<(), Blad> {
 
 /// `build.py: remove_tree(path)`: usuwa stary wynik budowy, a przy braku praw (pliki innego użytkownika)
 /// odkłada katalog na bok i próbuje dosprzątać starsze `.nazwa.old-*`.
-pub fn remove_tree(
-    path: &Path,
-    log: &mut dyn FnMut(&str) -> Result<(), Blad>,
-) -> Result<(), Blad> {
+pub fn remove_tree(path: &Path, log: &mut dyn FnMut(&str) -> Result<(), Blad>) -> Result<(), Blad> {
     if !path.exists() {
         return Ok(());
     }
@@ -270,9 +262,7 @@ pub fn rowne_py(a: &Value, b: &Value) -> bool {
         (Value::String(x), Value::String(y)) => x == y,
         (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| rowne_py(p, q)),
         (Value::Object(x), Value::Object(y)) => {
-            x.len() == y.len()
-                && x.iter()
-                    .all(|(k, v)| y.get(k).is_some_and(|w| rowne_py(v, w)))
+            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| rowne_py(v, w)))
         }
         _ => false,
     }
@@ -425,12 +415,7 @@ impl Env {
 }
 
 /// `subprocess.run` bez powłoki z przechwyceniem wyjścia i środowiskiem `env`.
-pub fn uruchom_program(
-    program: &str,
-    argumenty: &[String],
-    cwd: Option<&Path>,
-    env: &Env,
-) -> Result<Output, Blad> {
+pub fn uruchom_program(program: &str, argumenty: &[String], cwd: Option<&Path>, env: &Env) -> Result<Output, Blad> {
     let mut cmd = Command::new(program);
     cmd.args(argumenty);
     if let Some(cwd) = cwd {
@@ -451,9 +436,7 @@ pub fn git(argumenty: &[String], cwd: Option<&Path>, env: &Env) -> Result<Output
 
 /// `gzip.compress(dane, compresslevel=poziom, mtime=0)`.
 pub fn gzip_dane(dane: &[u8], poziom: u32) -> Result<Vec<u8>, Blad> {
-    let mut enc = GzBuilder::new()
-        .mtime(0)
-        .write(Vec::new(), Compression::new(poziom));
+    let mut enc = GzBuilder::new().mtime(0).write(Vec::new(), Compression::new(poziom));
     enc.write_all(dane).map_err(Blad::bez_sciezki)?;
     enc.finish().map_err(Blad::bez_sciezki)
 }
@@ -543,6 +526,9 @@ pub fn strip(s: &str) -> &str {
 
 /// `" ".join(str(x).split())`.
 pub fn jednolinijkowy(v: &Value) -> String {
-    jako_tekst(v).split(system::py_isspace).filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" ")
+    jako_tekst(v)
+        .split(system::py_isspace)
+        .filter(|x| !x.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
-

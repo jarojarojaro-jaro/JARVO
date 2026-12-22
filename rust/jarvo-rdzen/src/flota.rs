@@ -215,6 +215,7 @@ pub trait ZaleznosciFloty<E: From<Blad>> {
         )
     }
     /// Wykonuje instalację floty (`argv_instalacji`) w `<dane>`; domyślnie proces Pythona z wiązania PyO3.
+    #[allow(clippy::too_many_arguments)]
     fn wykonaj_instalacje(
         &mut self,
         u: &Uklad,

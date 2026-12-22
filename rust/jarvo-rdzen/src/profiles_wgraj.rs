@@ -820,9 +820,7 @@ fn uruchom_proces(
         cmd.stdin(Stdio::null());
         _guard = None;
     }
-    let mut sen = |s: f64| -> Result<(), Blad> {
-        proces::spij(if limit == Duration::MAX { s.min(0.001) } else { s })
-    };
+    let mut sen = |s: f64| -> Result<(), Blad> { proces::spij(if limit == Duration::MAX { s.min(0.001) } else { s }) };
     let wynik = proces::wynik::<Blad>(
         cmd,
         limit,

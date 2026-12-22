@@ -827,7 +827,12 @@ mod testy {
             bufor.extend_from_slice(format!("{}  {rel}\n", suma(dane)).as_bytes());
         }
         assert_eq!(skrot(app).unwrap(), suma(&bufor));
-        assert!(sprawdz_sciezke_zrodla("rust/.env").unwrap_err().tekst().contains("poświadczeń"));
+        assert!(
+            sprawdz_sciezke_zrodla("rust/.env")
+                .unwrap_err()
+                .tekst()
+                .contains("poświadczeń")
+        );
         #[cfg(unix)]
         {
             let cel = t.0.join("sekret");

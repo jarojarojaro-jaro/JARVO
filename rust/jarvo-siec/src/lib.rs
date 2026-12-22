@@ -152,10 +152,7 @@ fn ogranicz_waznosc(tekst: &str) -> Result<i64, Blad> {
     if cyfry.is_empty() || !cyfry.bytes().all(|b| b.is_ascii_digit()) {
         return Err(Blad::komunikat(
             Rodzaj::ZlaWartosc,
-            format!(
-                "invalid literal for int() with base 10: {}",
-                system::repr_napisu(tekst)
-            ),
+            format!("invalid literal for int() with base 10: {}", system::repr_napisu(tekst)),
         ));
     }
     let bez_zer = cyfry.trim_start_matches('0');
@@ -188,9 +185,7 @@ fn losowe_bajty(ile: usize) -> Result<Vec<u8>, Blad> {
     }
     #[cfg(not(any(unix, windows)))]
     {
-        return Err(Blad::bez_sciezki(std::io::Error::other(
-            "brak źródła losowych bajtów",
-        )));
+        return Err(Blad::bez_sciezki(std::io::Error::other("brak źródła losowych bajtów")));
     }
     Ok(bajty)
 }
@@ -255,10 +250,7 @@ fn sprzataj_klucze(katalog: &Path, teraz: f64) -> Result<(), Blad> {
         let wygasa = match d.get("wygasa") {
             None => Some(0i128),
             Some(Value::Bool(b)) => Some(if *b { 1 } else { 0 }),
-            Some(Value::Number(n)) => n
-                .as_i64()
-                .map(i128::from)
-                .or_else(|| n.as_u64().map(i128::from)),
+            Some(Value::Number(n)) => n.as_i64().map(i128::from).or_else(|| n.as_u64().map(i128::from)),
             Some(_) => None,
         };
         let zuzyty = wpis.file_name().to_string_lossy().ends_with(".zuzyty");
@@ -315,13 +307,7 @@ impl rdzen::Http<Blad> for Adapter<'_> {
         Ok(wynik.map(|(kod, tresc)| (kod, tresc.unwrap_or(Value::Null))))
     }
 
-    fn adresy(
-        &mut self,
-        ust: &Value,
-        port: i64,
-        sciezka: &str,
-        bezposrednie: bool,
-    ) -> Result<Vec<String>, Blad> {
+    fn adresy(&mut self, ust: &Value, port: i64, sciezka: &str, bezposrednie: bool) -> Result<Vec<String>, Blad> {
         Ok(rdzen::adresy(ust, port, sciezka, bezposrednie))
     }
 }
@@ -340,9 +326,7 @@ impl rdzen::Procesy<Blad> for Adapter<'_> {
 
     fn program_tailscale(&mut self) -> Result<Option<String>, Blad> {
         if let Some(path) = self.env.get("PATH") {
-            if let Some(znaleziony) =
-                system::ktory(OsStr::new("tailscale"), Some(OsStr::new(path.as_str())))
-            {
+            if let Some(znaleziony) = system::ktory(OsStr::new("tailscale"), Some(OsStr::new(path.as_str()))) {
                 return Ok(Some(znaleziony.to_string_lossy().into_owned()));
             }
         } else if let Some(znaleziony) = rdzen::program_tailscale() {
@@ -350,9 +334,7 @@ impl rdzen::Procesy<Blad> for Adapter<'_> {
         }
         let mut kandydaci: Vec<PathBuf> = Vec::new();
         if MACOS {
-            kandydaci.push(PathBuf::from(
-                "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
-            ));
+            kandydaci.push(PathBuf::from("/Applications/Tailscale.app/Contents/MacOS/Tailscale"));
         }
         if WINDOWS {
             let program_files = self
@@ -411,12 +393,10 @@ impl rdzen::Operacje<Blad> for Adapter<'_> {
     }
 
     fn formatuj_czas(&mut self, epoch: i64) -> Result<String, Blad> {
-        let czas = Local.timestamp_opt(epoch, 0).single().ok_or_else(|| {
-            Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                format!("timestamp out of range: {epoch}"),
-            )
-        })?;
+        let czas = Local
+            .timestamp_opt(epoch, 0)
+            .single()
+            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, format!("timestamp out of range: {epoch}")))?;
         Ok(czas.format("%Y-%m-%d %H:%M").to_string())
     }
 
@@ -452,10 +432,7 @@ impl rdzen::Operacje<Blad> for Adapter<'_> {
         mapa.insert("adres".to_owned(), Value::String(adres));
         mapa.insert("nazwa".to_owned(), Value::String(nazwa));
         mapa.insert("https".to_owned(), Value::Bool(https));
-        mapa.insert(
-            "kiedy".to_owned(),
-            d.get("kiedy").cloned().unwrap_or(Value::Null),
-        );
+        mapa.insert("kiedy".to_owned(), d.get("kiedy").cloned().unwrap_or(Value::Null));
         Ok(Value::Object(mapa))
     }
 
@@ -605,9 +582,6 @@ pub fn polecenie(u: &Uklad, env: &HashMap<String, String>, pola: &Value) -> Resu
             Rodzaj::ZlaWartosc,
             format!("nieznane polecenie panel: {inne}"),
         )),
-        None => Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            "brak polecenia panel siec/klucz",
-        )),
+        None => Err(Blad::komunikat(Rodzaj::ZlaWartosc, "brak polecenia panel siec/klucz")),
     }
 }

@@ -18,16 +18,14 @@ use jarvo_rdzen::system;
 
 use crate::fleet::{self, Agent, Fleet, UkladBudowy};
 use crate::util::{self, BladBudowy, Env, Wynik, czytaj_tekst, prawda, zapisz};
-use crate::zrodla::{pliki_md, COPY_IGNORE};
+use crate::zrodla::{COPY_IGNORE, pliki_md};
 
 const SKRYPT_EXT: [&str; 5] = [".py", ".sh", ".js", ".mjs", ".cjs"];
 
 static RE_MENTION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"`([a-z][a-z0-9-]{2,40})`").expect("wzorzec wzmianki"));
-static RE_SEKCJA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?m)^## (.+)$").expect("wzorzec sekcji"));
-static RE_DATA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}$").expect("wzorzec daty"));
+static RE_SEKCJA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^## (.+)$").expect("wzorzec sekcji"));
+static RE_DATA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}$").expect("wzorzec daty"));
 
 fn puste_linie(tekst: &str) -> String {
     tekst
@@ -79,10 +77,7 @@ pub fn punkty_listy(tresc: &str) -> Vec<String> {
         if let Some(reszta) = ln.strip_prefix("- ") {
             punkty.push(reszta.to_owned());
             otwarty = true;
-        } else if otwarty
-            && matches!(ln.chars().next(), Some(' ' | '\t'))
-            && !system::py_strip(ln).is_empty()
-        {
+        } else if otwarty && matches!(ln.chars().next(), Some(' ' | '\t')) && !system::py_strip(ln).is_empty() {
             if let Some(last) = punkty.last_mut() {
                 last.push(' ');
                 last.push_str(system::py_strip(ln));
@@ -148,12 +143,7 @@ pub fn skrypty_skilla(katalog: &Path) -> Vec<String> {
     out
 }
 
-pub fn opis_skilla(
-    app: &Path,
-    env: &Env,
-    path: &Path,
-    skrypty: &HashSet<String>,
-) -> Wynik<Value> {
+pub fn opis_skilla(app: &Path, env: &Env, path: &Path, skrypty: &HashSet<String>) -> Wynik<Value> {
     let (fm, body) = fleet::read_skill(path)?;
     let meta = fm
         .get("metadata")
@@ -166,11 +156,7 @@ pub fn opis_skilla(
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
-    let description = puste_linie(&tekst_z_default(
-        &Value::Object(fm.clone()),
-        "description",
-        "",
-    ));
+    let description = puste_linie(&tekst_z_default(&Value::Object(fm.clone()), "description", ""));
     let version = tekst_lub_pusto(fm.get("version"));
     let reviewed = meta
         .get("jarvo")
@@ -201,9 +187,7 @@ pub fn opis_skilla(
         if let Ok(re) = Regex::new(&wzor) {
             for m in re.find_iter(&body) {
                 let przed = body[..m.start()].chars().next_back();
-                let zabroniony = przed.is_some_and(|c| {
-                    c.is_alphanumeric() || c == '_' || c == '.' || c == '-'
-                });
+                let zabroniony = przed.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.' || c == '-');
                 if !zabroniony {
                     scripts.insert(s.clone());
                     break;
@@ -263,8 +247,7 @@ pub fn serwery_mcp(config: &Path) -> Wynik<Vec<Value>> {
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    let mut pary: Vec<(String, Value)> =
-        serwery.into_iter().map(|(k, v)| (k, v)).collect();
+    let mut pary: Vec<(String, Value)> = serwery.into_iter().map(|(k, v)| (k, v)).collect();
     pary.sort_by(|a, b| a.0.cmp(&b.0));
     let mut out = Vec::new();
     for (n, s) in pary {
@@ -312,10 +295,7 @@ pub fn zmienne_srodowiska(agent_dir: &Path) -> Wynik<Vec<String>> {
             }
         }
     }
-    if let Some(Value::Array(passthrough)) = cfg
-        .get("terminal")
-        .and_then(|t| t.get("env_passthrough"))
-    {
+    if let Some(Value::Array(passthrough)) = cfg.get("terminal").and_then(|t| t.get("env_passthrough")) {
         for n in passthrough {
             nazwy.push(util::jako_tekst(n));
         }
@@ -345,10 +325,7 @@ pub fn evale_agenta(agent: &Agent) -> Wynik<Vec<Value>> {
             if let Some(id) = obj.get("id").filter(|v| prawda(v)) {
                 let mut wpis = Map::new();
                 wpis.insert("id".to_owned(), Value::String(util::jako_tekst(id)));
-                let typ = obj
-                    .get("type")
-                    .map(util::jako_tekst)
-                    .unwrap_or_default();
+                let typ = obj.get("type").map(util::jako_tekst).unwrap_or_default();
                 wpis.insert("type".to_owned(), Value::String(typ));
                 out.push(Value::Object(wpis));
             }
@@ -384,8 +361,7 @@ pub fn zrodla_zewnetrzne(app: &Path) -> Wynik<Vec<Value>> {
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    let mut pary: Vec<(String, Value)> =
-        zrodla.into_iter().map(|(k, v)| (k, v)).collect();
+    let mut pary: Vec<(String, Value)> = zrodla.into_iter().map(|(k, v)| (k, v)).collect();
     pary.sort_by(|a, b| a.0.cmp(&b.0));
     let mut out = Vec::new();
     for (n, z) in pary {
@@ -404,20 +380,13 @@ pub fn zrodla_zewnetrzne(app: &Path) -> Wynik<Vec<Value>> {
     Ok(out)
 }
 
-fn kopiuj_do_skarbca(
-    out: &Path,
-    pliki: &mut i64,
-    src: &Path,
-    rel: &str,
-    tekst: Option<String>,
-) -> Wynik<()> {
+fn kopiuj_do_skarbca(out: &Path, pliki: &mut i64, src: &Path, rel: &str, tekst: Option<String>) -> Wynik<()> {
     if tekst.is_none() && !src.is_file() {
         return Ok(());
     }
     let cel = out.join(rel);
     if let Some(rodzic) = cel.parent() {
-        fs::create_dir_all(rodzic)
-            .map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, rodzic)))?;
+        fs::create_dir_all(rodzic).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, rodzic)))?;
     }
     let tresc = match tekst {
         Some(t) => t,
@@ -436,13 +405,7 @@ fn rodzic_posix(path: &str) -> String {
     }
 }
 
-pub fn repo_do_skarbca(
-    app: &Path,
-    env: &Env,
-    fleet: &Fleet,
-    out: &Path,
-    dane: &Value,
-) -> Wynik<i64> {
+pub fn repo_do_skarbca(app: &Path, env: &Env, fleet: &Fleet, out: &Path, dane: &Value) -> Wynik<i64> {
     if out.exists() {
         util::usun_drzewo(out).map_err(BladBudowy::Rdzen)?;
     }
@@ -457,23 +420,11 @@ pub fn repo_do_skarbca(
                 let tekst = fleet::render_tokens(&tekst, &wlasciciel)
                     .replace(&format!("{}\n\n", fleet::PROTOCOL_MARKER), "")
                     .replace(fleet::PROTOCOL_MARKER, "");
-                kopiuj_do_skarbca(
-                    out,
-                    &mut pliki,
-                    &plik,
-                    &format!("{baza}/{nazwa}"),
-                    Some(tekst),
-                )?;
+                kopiuj_do_skarbca(out, &mut pliki, &plik, &format!("{baza}/{nazwa}"), Some(tekst))?;
             }
         }
         for rel in ["README.md", "CHANGELOG.md", "quality/rubric.md"] {
-            kopiuj_do_skarbca(
-                out,
-                &mut pliki,
-                &a.dir().join(rel),
-                &format!("{baza}/{rel}"),
-                None,
-            )?;
+            kopiuj_do_skarbca(out, &mut pliki, &a.dir().join(rel), &format!("{baza}/{rel}"), None)?;
         }
     }
     if let Some(Value::Array(agenci)) = dane.get("agents") {
@@ -510,7 +461,8 @@ pub fn repo_do_skarbca(
     let mut wiersze: Vec<String> = vec![
         "# Źródła zewnętrzne (vendor/zrodla.yaml)".to_owned(),
         String::new(),
-        "Każde repo, z którego Jarvo bierze kod, skille albo wzorce, i te, które obserwujemy. Licencje i co dokładnie".to_owned(),
+        "Każde repo, z którego Jarvo bierze kod, skille albo wzorce, i te, które obserwujemy. Licencje i co dokładnie"
+            .to_owned(),
         "wzięte: `SOURCES.md`. Status: uzywane, do-wdrozenia, czeka (na decyzję właściciela), odlozone.".to_owned(),
         String::new(),
         "| Źródło | Status | Przejrzane | Notatka |".to_owned(),
@@ -523,9 +475,7 @@ pub fn repo_do_skarbca(
             let status = tekst_z_default(z, "status", "");
             let przejrzane = tekst_z_default(z, "przejrzane", "");
             let notatka = tekst_z_default(z, "notatka", "").replace('|', "/");
-            wiersze.push(format!(
-                "| [{name}]({repo}) | {status} | `{przejrzane}` | {notatka} |"
-            ));
+            wiersze.push(format!("| [{name}]({repo}) | {status} | `{przejrzane}` | {notatka} |"));
         }
     }
     kopiuj_do_skarbca(
@@ -601,13 +551,7 @@ fn usun_koniec_z_tekstu(tekst: &str, koniec: &str) -> String {
     format!("{}\n", bez.trim_end_matches(system::py_isspace))
 }
 
-fn tozsamosc_agenta(
-    env: &Env,
-    fleet: &Fleet,
-    a: &Agent,
-    out: &Path,
-    tokens: &[(String, String)],
-) -> Wynik<i64> {
+fn tozsamosc_agenta(env: &Env, fleet: &Fleet, a: &Agent, out: &Path, tokens: &[(String, String)]) -> Wynik<i64> {
     fs::create_dir_all(out).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, out)))?;
     let soul_p = a.dir().join("SOUL.md");
     let zasady_p = a.dir().join(fleet::ZASADY_FILE);
@@ -679,11 +623,7 @@ fn tozsamosc_agenta(
         (
             "MAPA-nakladka.md".to_owned(),
             match nakladka {
-                Some(n) if a.root.is_none() => Some(
-                    n.join("profiles")
-                        .join(&a.name)
-                        .join(fleet::MAPA_FILE),
-                ),
+                Some(n) if a.root.is_none() => Some(n.join("profiles").join(&a.name).join(fleet::MAPA_FILE)),
                 _ => None,
             },
         ),
@@ -724,19 +664,10 @@ fn tozsamosc_agenta(
 }
 
 fn zapisz_w_skarbcu(out: &Path, nazwa: &str, tekst: &str) -> Wynik<()> {
-    zapisz(
-        &out.join(nazwa),
-        &format!("{}\n", system::py_strip(tekst)),
-    )
+    zapisz(&out.join(nazwa), &format!("{}\n", system::py_strip(tekst)))
 }
 
-pub fn tozsamosc_do_skarbca(
-    env: &Env,
-    fleet: &Fleet,
-    out: &Path,
-    uklad: &UkladBudowy,
-    env_plik: &Env,
-) -> Wynik<i64> {
+pub fn tozsamosc_do_skarbca(env: &Env, fleet: &Fleet, out: &Path, uklad: &UkladBudowy, env_plik: &Env) -> Wynik<i64> {
     if out.exists() {
         util::usun_drzewo(out).map_err(BladBudowy::Rdzen)?;
     }
@@ -754,12 +685,7 @@ pub fn tozsamosc_do_skarbca(
     Ok(suma)
 }
 
-pub fn wiedza_fleet(
-    app: &Path,
-    env: &Env,
-    fleet: &Fleet,
-    profiles_out: &Path,
-) -> Wynik<Value> {
+pub fn wiedza_fleet(app: &Path, env: &Env, fleet: &Fleet, profiles_out: &Path) -> Wynik<Value> {
     let mut skrypty_repo: BTreeSet<String> = BTreeSet::new();
     if let Ok(wpisy) = fs::read_dir(app.join("scripts")) {
         for w in wpisy.flatten() {
@@ -787,10 +713,7 @@ pub fn wiedza_fleet(
                 for w in wpisy.flatten() {
                     let p = w.path();
                     let nazwa = w.file_name().to_string_lossy().into_owned();
-                    if p.is_file()
-                        && !nazwa.starts_with('_')
-                        && !nazwa.ends_with("_lib.py")
-                    {
+                    if p.is_file() && !nazwa.starts_with('_') && !nazwa.ends_with("_lib.py") {
                         skrypty.push(nazwa);
                     }
                 }
@@ -820,10 +743,7 @@ pub fn wiedza_fleet(
                     .map(|n| n.to_string_lossy().into_owned())
             })
             .collect();
-        let mut obce: Vec<String> = wszystkie
-            .into_iter()
-            .filter(|n| !wlasne_nazwy.contains(n))
-            .collect();
+        let mut obce: Vec<String> = wszystkie.into_iter().filter(|n| !wlasne_nazwy.contains(n)).collect();
         obce.sort();
         let shared_root = app.join("shared").join("skills");
         let wspolne: Vec<String> = obce
@@ -870,10 +790,7 @@ pub fn wiedza_fleet(
                 a.hq_label.clone()
             }),
         );
-        wpis.insert(
-            "autonomy_max".to_owned(),
-            Value::String(a.autonomy_max.clone()),
-        );
+        wpis.insert("autonomy_max".to_owned(), Value::String(a.autonomy_max.clone()));
         wpis.insert("komputer".to_owned(), Value::Bool(a.komputer));
         wpis.insert("wlasny".to_owned(), Value::Bool(a.wlasny));
         wpis.insert("marka".to_owned(), Value::String(a.marka.clone()));
@@ -890,21 +807,11 @@ pub fn wiedza_fleet(
         );
         wpis.insert(
             "env".to_owned(),
-            Value::Array(
-                zmienne_srodowiska(&a.dir())?
-                    .into_iter()
-                    .map(Value::String)
-                    .collect(),
-            ),
+            Value::Array(zmienne_srodowiska(&a.dir())?.into_iter().map(Value::String).collect()),
         );
         wpis.insert(
             "tools".to_owned(),
-            Value::Array(
-                narzedzia_agenta(&a.dir())?
-                    .into_iter()
-                    .map(Value::String)
-                    .collect(),
-            ),
+            Value::Array(narzedzia_agenta(&a.dir())?.into_iter().map(Value::String).collect()),
         );
         wpis.insert("evals".to_owned(), Value::Array(evale_agenta(&a)?));
         wpis.insert("changes_section".to_owned(), Value::String(sekcja));
@@ -915,10 +822,7 @@ pub fn wiedza_fleet(
         agenci_out.push(Value::Object(wpis));
     }
     let mut out = Map::new();
-    out.insert(
-        "orchestrator".to_owned(),
-        Value::String(fleet.orchestrator()),
-    );
+    out.insert("orchestrator".to_owned(), Value::String(fleet.orchestrator()));
     out.insert("agents".to_owned(), Value::Array(agenci_out));
     out.insert(
         "repo_scripts".to_owned(),
@@ -928,11 +832,7 @@ pub fn wiedza_fleet(
     Ok(Value::Object(out))
 }
 
-pub fn build_wiedza_plugin(
-    app: &Path,
-    out: &Path,
-    log: &mut dyn FnMut(&str) -> Result<(), Blad>,
-) -> Wynik<PathBuf> {
+pub fn build_wiedza_plugin(app: &Path, out: &Path, log: &mut dyn FnMut(&str) -> Result<(), Blad>) -> Wynik<PathBuf> {
     if out.exists() {
         util::remove_tree(out, log)?;
     }
@@ -940,10 +840,7 @@ pub fn build_wiedza_plugin(
     let ignoruj = |nazwa: &str| wzorce.iter().any(|w| util::fnmatchcase(nazwa, w));
     util::kopiuj_drzewo(&app.join("wiedza").join("plugin"), out, &ignoruj, false)?;
     util::kopiuj_plik(&app.join("wiedza").join("wiedza.py"), &out.join("wiedza.py"))?;
-    util::kopiuj_plik(
-        &app.join("wiedza").join("kompilacja.py"),
-        &out.join("kompilacja.py"),
-    )?;
+    util::kopiuj_plik(&app.join("wiedza").join("kompilacja.py"), &out.join("kompilacja.py"))?;
     let dash = out.join("dashboard");
     fs::create_dir_all(&dash).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &dash)))?;
     util::kopiuj_plik(

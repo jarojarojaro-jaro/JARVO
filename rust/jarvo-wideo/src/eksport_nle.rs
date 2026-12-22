@@ -5275,6 +5275,7 @@ mod testy {
   </library>
 </fcpxml>
 "#;
+        let oczekiwany = oczekiwany.replace("file:///tmp/a.mp4", &pelny_uri(Path::new("/tmp/a.mp4")).unwrap());
         assert_eq!(fcpxml(&o).unwrap(), oczekiwany);
     }
 

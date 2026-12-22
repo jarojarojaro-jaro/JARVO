@@ -36,14 +36,8 @@ const STYL_PLUGIN: &str = "jarvo-styl";
 const TOOLSET_PULPIT: &str = "pulpit";
 const TRYB_ZGOD_CZATU: &str = "manual";
 const CZAS_ZADANIA_WIEDZY: i64 = 600;
-const WZORCE_SPECJALISTY: [&str; 2] = [
-    "script execution via -e/-c flag",
-    "script execution via heredoc",
-];
-const LIMITY_PAMIECI: [(&str, i64); 2] = [
-    ("memory_char_limit", 6000),
-    ("user_char_limit", 3000),
-];
+const WZORCE_SPECJALISTY: [&str; 2] = ["script execution via -e/-c flag", "script execution via heredoc"];
+const LIMITY_PAMIECI: [(&str, i64); 2] = [("memory_char_limit", 6000), ("user_char_limit", 3000)];
 const UKLADY: [&str; 1] = ["natywny"];
 const SYSTEMY: [&str; 3] = ["windows", "macos", "linux"];
 
@@ -104,10 +98,7 @@ fn pisz(log: &mut dyn FnMut(&str) -> Result<(), Blad>, tekst: &str) -> Wynik<()>
     log(tekst).map_err(BladBudowy::Rdzen)
 }
 
-fn wypisz_linie(
-    log: &mut dyn FnMut(&str) -> Result<(), Blad>,
-    tekst: &str,
-) -> Result<(), Blad> {
+fn wypisz_linie(log: &mut dyn FnMut(&str) -> Result<(), Blad>, tekst: &str) -> Result<(), Blad> {
     for linia in tekst.split('\n') {
         log(linia)?;
     }
@@ -147,22 +138,14 @@ fn wyglada_na_opcje(s: &str) -> bool {
 }
 
 fn blad_choice(opcja: &str, wartosc: &str, wybory: &[&str]) -> String {
-    let lista = wybory
-        .iter()
-        .map(|w| format!("'{}'", w))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let lista = wybory.iter().map(|w| format!("'{}'", w)).collect::<Vec<_>>().join(", ");
     format!(
         "argument {opcja}: invalid choice: {} (choose from {lista})",
         system::repr_napisu(wartosc)
     )
 }
 
-fn parsuj_argumenty(
-    argv: &[String],
-    domyslny_out: &str,
-    domyslny_hermes: Option<String>,
-) -> WynikArgow {
+fn parsuj_argumenty(argv: &[String], domyslny_out: &str, domyslny_hermes: Option<String>) -> WynikArgow {
     let mut args = Argumenty {
         out: domyslny_out.to_owned(),
         hermes_src: domyslny_hermes,
@@ -232,9 +215,7 @@ fn parsuj_argumenty(
             Some(v) => v,
             None => {
                 if i >= argv.len() || wyglada_na_opcje(&argv[i]) {
-                    return WynikArgow::Blad(format!(
-                        "argument {opcja}: expected one argument"
-                    ));
+                    return WynikArgow::Blad(format!("argument {opcja}: expected one argument"));
                 }
                 let v = argv[i].clone();
                 i += 1;
@@ -274,10 +255,7 @@ fn parsuj_argumenty(
         }
     }
     if !unrecognized.is_empty() {
-        return WynikArgow::Blad(format!(
-            "unrecognized arguments: {}",
-            unrecognized.join(" ")
-        ));
+        return WynikArgow::Blad(format!("unrecognized arguments: {}", unrecognized.join(" ")));
     }
     WynikArgow::Argumenty(args)
 }
@@ -334,10 +312,7 @@ fn pure_posix_as_posix(tekst: &str) -> (bool, String) {
         return (false, String::new());
     }
     let podwojny = tekst.starts_with("//") && !tekst.starts_with("///");
-    let czesci: Vec<&str> = tekst
-        .split('/')
-        .filter(|c| !c.is_empty() && *c != ".")
-        .collect();
+    let czesci: Vec<&str> = tekst.split('/').filter(|c| !c.is_empty() && *c != ".").collect();
     if czesci.is_empty() {
         return (true, if podwojny { "//".to_owned() } else { "/".to_owned() });
     }
@@ -348,27 +323,17 @@ fn pure_posix_as_posix(tekst: &str) -> (bool, String) {
 fn pure_windows_as_posix(tekst: &str) -> (bool, String) {
     let s = tekst.replace('\\', "/");
     if s.starts_with("//") {
-        let czesci: Vec<&str> = s[2..]
-            .split('/')
-            .filter(|c| !c.is_empty() && *c != ".")
-            .collect();
+        let czesci: Vec<&str> = s[2..].split('/').filter(|c| !c.is_empty() && *c != ".").collect();
         if czesci.len() >= 2 {
             return (true, format!("//{}", czesci.join("/")));
         }
         return (false, String::new());
     }
     let znaki: Vec<char> = s.chars().collect();
-    if znaki.len() >= 3
-        && znaki[0].is_ascii_alphabetic()
-        && znaki[1] == ':'
-        && znaki[2] == '/'
-    {
+    if znaki.len() >= 3 && znaki[0].is_ascii_alphabetic() && znaki[1] == ':' && znaki[2] == '/' {
         let drive = format!("{}:", znaki[0]);
         let reszta: String = znaki[3..].iter().collect();
-        let czesci: Vec<&str> = reszta
-            .split('/')
-            .filter(|c| !c.is_empty() && *c != ".")
-            .collect();
+        let czesci: Vec<&str> = reszta.split('/').filter(|c| !c.is_empty() && *c != ".").collect();
         let out = if czesci.is_empty() {
             format!("{drive}/")
         } else {
@@ -386,8 +351,7 @@ fn sciezka_ukladu(wartosc: &str, system: &str, opcja: &str) -> Wynik<String> {
     let na_tym = system == this_system;
     if na_tym {
         let rozwin = system::rozwin_dom_os(OsStr::new(&tekst));
-        let abs = system::abspath(&rozwin)
-            .map_err(|e| BladBudowy::Rdzen(Blad::bez_sciezki(e)))?;
+        let abs = system::abspath(&rozwin).map_err(|e| BladBudowy::Rdzen(Blad::bez_sciezki(e)))?;
         tekst = abs.to_string_lossy().into_owned();
     }
     let (absolutna, posix) = if system == "windows" {
@@ -419,16 +383,9 @@ fn sciezka_ukladu(wartosc: &str, system: &str, opcja: &str) -> Wynik<String> {
     Ok(tekst)
 }
 
-fn uklad_z_argumentow(
-    args: &Argumenty,
-    app: &Path,
-    env: &Env,
-) -> Wynik<UkladBudowy> {
+fn uklad_z_argumentow(args: &Argumenty, app: &Path, env: &Env) -> Wynik<UkladBudowy> {
     let this_system = fleet::system_tego_komputera();
-    let system = args
-        .system
-        .clone()
-        .unwrap_or_else(|| this_system.to_owned());
+    let system = args.system.clone().unwrap_or_else(|| this_system.to_owned());
     let dane;
     if let Some(d) = args.dane.as_deref().filter(|s| !s.is_empty()) {
         dane = sciezka_ukladu(d, &system, "dane")?;
@@ -445,9 +402,7 @@ fn uklad_z_argumentow(
             Err(inne) => return Err(BladBudowy::Rdzen(inne)),
         }
     } else {
-        return wyjscie(
-            "--dane jest wymagane przy budowie dla innego systemu niż ten komputer",
-        );
+        return wyjscie("--dane jest wymagane przy budowie dla innego systemu niż ten komputer");
     }
     let program = match dane.rsplit_once('/') {
         Some((a, _)) => format!("{a}/program"),
@@ -502,13 +457,7 @@ fn uklad_z_argumentow(
         .as_deref()
         .filter(|s| !s.is_empty())
         .map(str::to_owned)
-        .or_else(|| {
-            if !node_env.is_empty() {
-                Some(node_env)
-            } else {
-                None
-            }
-        })
+        .or_else(|| if !node_env.is_empty() { Some(node_env) } else { None })
         .unwrap_or_else(|| format!("{program}/node-floty/node_modules"));
     let chrome_raw = args
         .chrome
@@ -517,9 +466,7 @@ fn uklad_z_argumentow(
         .map(str::to_owned)
         .or_else(|| {
             if na_tym {
-                env.get("CHROME_PATH")
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
+                env.get("CHROME_PATH").filter(|s| !s.is_empty()).map(str::to_owned)
             } else {
                 None
             }
@@ -586,9 +533,7 @@ fn read_env_file(path: Option<&Path>, env_process: &Env) -> Wynik<Env> {
                     continue;
                 };
                 let key = system::py_strip(key);
-                let value = system::py_strip(value)
-                    .trim_matches('"')
-                    .trim_matches('\'');
+                let value = system::py_strip(value).trim_matches('"').trim_matches('\'');
                 env.ustaw(key, value);
             }
         }
@@ -614,10 +559,7 @@ fn glos_floty(app: &Path) -> Wynik<Option<Value>> {
     Ok(cfg.get("tts").cloned().filter(|v| prawda(v)))
 }
 
-fn obiekt_mut<'a>(
-    mapa: &'a mut Map<String, Value>,
-    klucz: &str,
-) -> &'a mut Map<String, Value> {
+fn obiekt_mut<'a>(mapa: &'a mut Map<String, Value>, klucz: &str) -> &'a mut Map<String, Value> {
     if !matches!(mapa.get(klucz), Some(Value::Object(_))) {
         mapa.insert(klucz.to_owned(), Value::Object(Map::new()));
     }
@@ -636,11 +578,7 @@ fn usun_plik_jesli_jest(p: &Path) -> Wynik<()> {
 }
 
 fn git_head(dir: &Path, env: &Env, domyslnie: &str) -> String {
-    match util::git(
-        &["rev-parse".to_owned(), "HEAD".to_owned()],
-        Some(dir),
-        env,
-    ) {
+    match util::git(&["rev-parse".to_owned(), "HEAD".to_owned()], Some(dir), env) {
         Ok(out) if out.status.success() => {
             let tekst = String::from_utf8_lossy(&out.stdout);
             system::py_strip(&przenosne::nowe_linie(&tekst)).to_owned()
@@ -697,10 +635,7 @@ fn build_host(
     cfg.insert("timezone".to_owned(), timezone);
     let mut model = Map::new();
     model.insert("provider".to_owned(), Value::String(fleet.provider()));
-    model.insert(
-        "default".to_owned(),
-        Value::String(fleet.model_for("fast")?),
-    );
+    model.insert("default".to_owned(), Value::String(fleet.model_for("fast")?));
     cfg.insert("model".to_owned(), Value::Object(model));
     {
         let wtyczki = obiekt_mut(&mut cfg, "plugins");
@@ -778,8 +713,7 @@ fn build_agent(
     util::kopiuj_drzewo(&src, &dest, &ignoruj, false)?;
     if agent.wlasny {
         let szablon_dir = app.join(fleet::WLASNY_SZABLON);
-        let wpisy = fs::read_dir(&szablon_dir)
-            .map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &szablon_dir)))?;
+        let wpisy = fs::read_dir(&szablon_dir).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &szablon_dir)))?;
         for w in wpisy {
             let w = w.map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &szablon_dir)))?;
             let nazwa = w.file_name();
@@ -789,8 +723,7 @@ fn build_agent(
             }
         }
         let skills = dest.join("skills");
-        fs::create_dir_all(&skills)
-            .map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &skills)))?;
+        fs::create_dir_all(&skills).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &skills)))?;
         let soul_wlasny = dest.join("SOUL.md");
         if !fleet::soul_zrodlo(&dest)?.contains(fleet::PROTOCOL_MARKER) {
             let tekst = czytaj_tekst(&soul_wlasny)?;
@@ -843,11 +776,7 @@ fn build_agent(
         ));
     }
     let (_, model_agenta) = fleet.model_agenta(agent)?;
-    let calibration = fleet::calibration_section(
-        app,
-        &model_agenta,
-        agent.name == fleet.orchestrator(),
-    )?;
+    let calibration = fleet::calibration_section(app, &model_agenta, agent.name == fleet.orchestrator())?;
     let prot = fleet::protocol_for(protocol, agent.name == fleet.orchestrator());
     let mut soul = soul.replace(
         fleet::PROTOCOL_MARKER,
@@ -881,10 +810,7 @@ fn build_agent(
                 .to_owned(),
         ),
     );
-    zapisz(
-        &dest.join("profile.yaml"),
-        &util::dump_yaml(&Value::Object(profile)),
-    )?;
+    zapisz(&dest.join("profile.yaml"), &util::dump_yaml(&Value::Object(profile)))?;
     for rel in ["config.yaml", "toolbox.yaml", "distribution.yaml"] {
         let p = dest.join(rel);
         if p.exists() {
@@ -938,10 +864,7 @@ fn build_agent(
             );
         }
         let pamiec = obiekt_mut(&mut cfg, "memory");
-        pamiec.insert(
-            "provider".to_owned(),
-            Value::String(WIEDZA_PLUGIN.to_owned()),
-        );
+        pamiec.insert("provider".to_owned(), Value::String(WIEDZA_PLUGIN.to_owned()));
         for (klucz, znakow) in LIMITY_PAMIECI {
             if !pamiec.contains_key(klucz) {
                 pamiec.insert(klucz.to_owned(), Value::Number(znakow.into()));
@@ -965,12 +888,7 @@ fn build_agent(
                 .and_then(Value::as_array)
                 .map(|a| a.iter().map(util::jako_tekst).collect())
                 .unwrap_or_default();
-            let mut nowe: Vec<&str> = vec![
-                WIEDZA_PLUGIN,
-                PRZEGLADARKA_PLUGIN,
-                ZGODY_PLUGIN,
-                SESJE_PLUGIN,
-            ];
+            let mut nowe: Vec<&str> = vec![WIEDZA_PLUGIN, PRZEGLADARKA_PLUGIN, ZGODY_PLUGIN, SESJE_PLUGIN];
             if agent.komputer {
                 nowe.push(KOMPUTER_PLUGIN);
             }
@@ -992,10 +910,7 @@ fn build_agent(
                 for (plat, ts) in platform_toolsets.iter_mut() {
                     if plat.as_str() != "cron" {
                         if let Value::Array(lista) = ts {
-                            if !lista
-                                .iter()
-                                .any(|v| v.as_str() == Some(TOOLSET_PULPIT))
-                            {
+                            if !lista.iter().any(|v| v.as_str() == Some(TOOLSET_PULPIT)) {
                                 lista.push(Value::String(TOOLSET_PULPIT.to_owned()));
                             }
                         }
@@ -1009,10 +924,7 @@ fn build_agent(
             let auxiliary = obiekt_mut(&mut cfg, "auxiliary");
             let mut jw = Map::new();
             jw.insert("model".to_owned(), Value::String(frontier.clone()));
-            jw.insert(
-                "timeout".to_owned(),
-                Value::Number(CZAS_ZADANIA_WIEDZY.into()),
-            );
+            jw.insert("timeout".to_owned(), Value::Number(CZAS_ZADANIA_WIEDZY.into()));
             auxiliary.insert("jarvo_wiedza".to_owned(), Value::Object(jw));
             let mut comp = Map::new();
             comp.insert("provider".to_owned(), Value::String(provider.clone()));
@@ -1034,10 +946,7 @@ fn build_agent(
             if let Some(Value::Object(delegacja)) = cfg.get_mut("delegation") {
                 if delegacja.get("provider").is_some_and(prawda) {
                     let zapasowe = fleet.zapasowe(agent)?;
-                    delegacja.insert(
-                        "fallback_providers".to_owned(),
-                        Value::Array(zapasowe),
-                    );
+                    delegacja.insert("fallback_providers".to_owned(), Value::Array(zapasowe));
                 }
             }
             let widzi = fleet
@@ -1053,14 +962,8 @@ fn build_agent(
                     auxiliary.insert("vision".to_owned(), Value::Object(Map::new()));
                 }
                 if let Some(Value::Object(vision)) = auxiliary.get_mut("vision") {
-                    vision.insert(
-                        "provider".to_owned(),
-                        Value::String(fleet.provider()),
-                    );
-                    vision.insert(
-                        "model".to_owned(),
-                        Value::String(fleet.model_for(&agent.model_tier)?),
-                    );
+                    vision.insert("provider".to_owned(), Value::String(fleet.provider()));
+                    vision.insert("model".to_owned(), Value::String(fleet.model_for(&agent.model_tier)?));
                 }
             }
         }
@@ -1093,13 +996,7 @@ fn build_agent(
             "# Wygenerowane przez scripts/build.py (tokeny, wspólne zakazy floty, skarbiec wiedzy, głos floty).\n# Układ natywny ({}): katalog danych {}.",
             uklad.system, uklad.dane
         );
-        fleet::ustaw_natywnie(
-            &mut cfg,
-            fleet,
-            uklad,
-            agent.name == fleet.orchestrator(),
-            &agent.name,
-        );
+        fleet::ustaw_natywnie(&mut cfg, fleet, uklad, agent.name == fleet.orchestrator(), &agent.name);
         if agent.name == fleet.orchestrator() {
             let klucze = hermes::klucze_wzorcow(env_process, hermes_src)?;
             let z_gory = wzorce_z_gory(&klucze);
@@ -1160,17 +1057,9 @@ fn build_agent(
     if !zapasowe.is_empty() && config_path.exists() {
         let mut tekst = String::from("\nfallback_providers:\n");
         for fb in &zapasowe {
-            let prov = fb
-                .get("provider")
-                .map(util::jako_tekst)
-                .unwrap_or_default();
-            let model = fb
-                .get("model")
-                .map(util::jako_tekst)
-                .unwrap_or_default();
-            tekst.push_str(&format!(
-                "  - provider: \"{prov}\"\n    model: \"{model}\"\n"
-            ));
+            let prov = fb.get("provider").map(util::jako_tekst).unwrap_or_default();
+            let model = fb.get("model").map(util::jako_tekst).unwrap_or_default();
+            tekst.push_str(&format!("  - provider: \"{prov}\"\n    model: \"{model}\"\n"));
         }
         let mut plik = OpenOptions::new()
             .append(true)
@@ -1200,22 +1089,14 @@ fn build_agent(
     for md in zrodla::pliki_md(&dest.join("skills")) {
         let mut tekst = czytaj_tekst(&md)?;
         if tekst.contains(fleet::ODDAJ_MARKER) {
-            tekst = tekst.replace(
-                fleet::ODDAJ_MARKER,
-                &fleet::render_handoff_table(fleet, agent),
-            );
+            tekst = tekst.replace(fleet::ODDAJ_MARKER, &fleet::render_handoff_table(fleet, agent));
         }
         zapisz(&md, &fleet::render_tokens(&tekst, &tokens))?;
     }
     if agent.name == fleet.orchestrator() {
-        let roster = dest
-            .join("skills")
-            .join("fleet")
-            .join("roster")
-            .join("SKILL.md");
+        let roster = dest.join("skills").join("fleet").join("roster").join("SKILL.md");
         if let Some(parent) = roster.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, parent)))?;
+            fs::create_dir_all(parent).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, parent)))?;
         }
         zapisz(
             &roster,
@@ -1240,8 +1121,7 @@ fn build_agent(
     let n_jobs = cron::zbuduj_cron(env_process, &agent.dir(), &dest, &tokens, hermes_src)?;
     let leftover = dest.join("cron").join("jobs.yaml");
     if leftover.exists() {
-        fs::remove_file(&leftover)
-            .map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &leftover)))?;
+        fs::remove_file(&leftover).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &leftover)))?;
     }
     Ok(n_jobs)
 }
@@ -1273,34 +1153,22 @@ fn przebieg(
         local_src.push((name.to_owned(), resolve_sciezka(path)?));
     }
     let mut env_plik = read_env_file(
-        args.env_file
-            .as_deref()
-            .filter(|s| !s.is_empty())
-            .map(Path::new),
+        args.env_file.as_deref().filter(|s| !s.is_empty()).map(Path::new),
         env_process,
     )?
     .bez_prefiksu("TELEGRAM_");
-    let provider_env = env_plik
-        .get("JARVO_MODEL_PROVIDER")
-        .unwrap_or("")
-        .trim()
-        .to_owned();
+    let provider_env = env_plik.get("JARVO_MODEL_PROVIDER").unwrap_or("").trim().to_owned();
     let mut wybor: Option<Value> = None;
     if let Some(w) = args.wybor_modelu.as_deref().filter(|s| !s.is_empty()) {
         let p = Path::new(w);
         if p.is_file() {
             let wynik = czytaj_tekst(p).and_then(|t| {
-                serde_json::from_str::<Value>(&t).map_err(|e| {
-                    Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string())
-                })
+                serde_json::from_str::<Value>(&t).map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()))
             });
             match wynik {
                 Ok(v) => wybor = Some(v),
                 Err(_) => {
-                    pisz(
-                        log,
-                        &format!("! wybór modelu z aplikacji nieczytelny ({w}): pomijam"),
-                    )?;
+                    pisz(log, &format!("! wybór modelu z aplikacji nieczytelny ({w}): pomijam"))?;
                 }
             }
         }
@@ -1322,10 +1190,7 @@ fn przebieg(
         .map(|(t, m)| format!("{t}={}", util::jako_tekst(m)))
         .collect::<Vec<_>>()
         .join(", ");
-    pisz(
-        log,
-        &format!("Modele: {} · {tier_text}", fleet.provider()),
-    )?;
+    pisz(log, &format!("Modele: {} · {tier_text}", fleet.provider()))?;
     let sciezki_tokenow = fleet::sciezki_floty(&fleet, &uklad)?;
     let jarvo_dir = sciezki_tokenow
         .iter()
@@ -1377,8 +1242,7 @@ fn przebieg(
     if profiles_out.exists() {
         util::remove_tree(&profiles_out, &mut *log)?;
     }
-    fs::create_dir_all(&profiles_out)
-        .map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &profiles_out)))?;
+    fs::create_dir_all(&profiles_out).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &profiles_out)))?;
     let znane_zrodla: HashSet<String> = lock
         .get("sources")
         .and_then(Value::as_object)
@@ -1413,10 +1277,7 @@ fn przebieg(
         pomin.sort();
         pisz(
             log,
-            &format!(
-                "Bez źródeł skilli (lekka instalacja): {}",
-                pomin.join(", ")
-            ),
+            &format!("Bez źródeł skilli (lekka instalacja): {}", pomin.join(", ")),
         )?;
     }
     let mut report: Vec<Value> = Vec::new();
@@ -1449,32 +1310,21 @@ fn przebieg(
             &uklad,
             &mut *log,
         )?;
-        let n_skills = fleet::iter_skill_files(
-            &profiles_out.join(&agent.name).join("skills"),
-        )
-        .len();
+        let n_skills = fleet::iter_skill_files(&profiles_out.join(&agent.name).join("skills")).len();
         let mut wpis = Map::new();
         wpis.insert("agent".to_owned(), Value::String(agent.name.clone()));
-        wpis.insert(
-            "skills".to_owned(),
-            Value::Number((n_skills as u64).into()),
-        );
+        wpis.insert("skills".to_owned(), Value::Number((n_skills as u64).into()));
         wpis.insert("cron_jobs".to_owned(), Value::Number(n_jobs.into()));
         summary.push(Value::Object(wpis));
         pisz(
             log,
-            &format!(
-                "✓ {}: {} skilli, {} rutyn cron",
-                agent.name, n_skills, n_jobs
-            ),
+            &format!("✓ {}: {} skilli, {} rutyn cron", agent.name, n_skills, n_jobs),
         )?;
     }
     for stary in resolver.sprzataj()? {
         pisz(
             log,
-            &format!(
-                "  usunięty klon źródła spoza locka albo pominiętego (--bez-zrodla): {stary}"
-            ),
+            &format!("  usunięty klon źródła spoza locka albo pominiętego (--bez-zrodla): {stary}"),
         )?;
     }
     if let Some(blad) = straznik.blad() {
@@ -1483,18 +1333,9 @@ fn przebieg(
     let skan = straznik.raport();
     let skilli = skan.get("skilli").and_then(Value::as_u64).unwrap_or(0);
     let ustalen = skan.get("ustalen").and_then(Value::as_u64).unwrap_or(0);
-    let wyjatkow_uzytych = skan
-        .get("wyjatkow_uzytych")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let ostrzezen = skan
-        .get("ostrzezen")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
-    let hermes_guard = skan
-        .get("hermes_guard")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let wyjatkow_uzytych = skan.get("wyjatkow_uzytych").and_then(Value::as_u64).unwrap_or(0);
+    let ostrzezen = skan.get("ostrzezen").and_then(Value::as_u64).unwrap_or(0);
+    let hermes_guard = skan.get("hermes_guard").and_then(Value::as_bool).unwrap_or(false);
     let mut linia_skanu = format!(
         "✓ skan skilli: {skilli} skilli, {ustalen} ustaleń ({wyjatkow_uzytych} znanych wyjątków, {ostrzezen} ostrzeżeń)"
     );
@@ -1508,24 +1349,12 @@ fn przebieg(
             &format!("! wyjątek skanu niczego nie przykrył (usuń albo popraw rev): {w}"),
         )?;
     }
-    let hq_dir = hqbuild::build_plugin(
-        app,
-        env_process,
-        &out.join("plugins").join("jarvo-hq"),
-        &fleet,
-    )?;
-    let hq_rel = util::wzgledna_posix(&hq_dir, &out)
-        .unwrap_or_else(|| util::as_posix(&hq_dir));
+    let hq_dir = hqbuild::build_plugin(app, env_process, &out.join("plugins").join("jarvo-hq"), &fleet)?;
+    let hq_rel = util::wzgledna_posix(&hq_dir, &out).unwrap_or_else(|| util::as_posix(&hq_dir));
     pisz(log, &format!("✓ Jarvo HQ: {hq_rel}"))?;
     let dane_wiedzy = wiedza::wiedza_fleet(app, env_process, &fleet, &profiles_out)?;
     util::write_json(&out.join("wiedza").join("fleet.json"), &dane_wiedzy)?;
-    let n_repo = wiedza::repo_do_skarbca(
-        app,
-        env_process,
-        &fleet,
-        &out.join("wiedza").join("repo"),
-        &dane_wiedzy,
-    )?;
+    let n_repo = wiedza::repo_do_skarbca(app, env_process, &fleet, &out.join("wiedza").join("repo"), &dane_wiedzy)?;
     let n_toz = wiedza::tozsamosc_do_skarbca(
         env_process,
         &fleet,
@@ -1533,11 +1362,7 @@ fn przebieg(
         &uklad,
         &env_plik,
     )?;
-    wiedza::build_wiedza_plugin(
-        app,
-        &out.join("plugins").join(WIEDZA_PLUGIN),
-        &mut *log,
-    )?;
+    wiedza::build_wiedza_plugin(app, &out.join("plugins").join(WIEDZA_PLUGIN), &mut *log)?;
     pisz(
         log,
         &format!(
@@ -1550,12 +1375,7 @@ fn przebieg(
     if kp.exists() {
         util::remove_tree(&kp, &mut *log)?;
     }
-    util::kopiuj_drzewo(
-        &app.join("komputer").join("plugin"),
-        &kp,
-        &ignoruj_copy,
-        false,
-    )?;
+    util::kopiuj_drzewo(&app.join("komputer").join("plugin"), &kp, &ignoruj_copy, false)?;
     let pr = out.join("plugins").join(PRZEGLADARKA_PLUGIN);
     if pr.exists() {
         util::remove_tree(&pr, &mut *log)?;
@@ -1587,17 +1407,10 @@ fn przebieg(
     if dp.exists() {
         util::remove_tree(&dp, &mut *log)?;
     }
-    util::kopiuj_drzewo(
-        &app.join("dostawcy").join("plugin"),
-        &dp,
-        &ignoruj_copy,
-        false,
-    )?;
+    util::kopiuj_drzewo(&app.join("dostawcy").join("plugin"), &dp, &ignoruj_copy, false)?;
     pisz(
         log,
-        &format!(
-            "✓ plugins/{DOSTAWCY_PLUGIN}: dostawcy agy-acp i omp-acp (program z subskrypcją przez ACP)"
-        ),
+        &format!("✓ plugins/{DOSTAWCY_PLUGIN}: dostawcy agy-acp i omp-acp (program z subskrypcją przez ACP)"),
     )?;
     let zp = out.join("plugins").join(ZGODY_PLUGIN);
     let sp = out.join("plugins").join(SESJE_PLUGIN);
@@ -1616,17 +1429,9 @@ fn przebieg(
     if stp.exists() {
         util::remove_tree(&stp, &mut *log)?;
     }
-    util::kopiuj_drzewo(
-        &app.join("styl").join("plugin"),
-        &stp,
-        &ignoruj_copy,
-        false,
-    )?;
+    util::kopiuj_drzewo(&app.join("styl").join("plugin"), &stp, &ignoruj_copy, false)?;
     for plik in ["styl.py", "czuwanie.py"] {
-        util::kopiuj_plik(
-            &app.join("wiedza").join("plugin").join(plik),
-            &stp.join(plik),
-        )?;
+        util::kopiuj_plik(&app.join("wiedza").join("plugin").join(plik), &stp.join(plik))?;
     }
     wtyczki.push(STYL_PLUGIN.to_owned());
     let pp = out.join("plugins").join(PULPIT_PLUGIN);
@@ -1634,12 +1439,7 @@ fn przebieg(
         util::remove_tree(&pp, &mut *log)?;
     }
     if uklad.system == "linux" {
-        util::kopiuj_drzewo(
-            &app.join("pulpit").join("plugin"),
-            &pp,
-            &ignoruj_copy,
-            false,
-        )?;
+        util::kopiuj_drzewo(&app.join("pulpit").join("plugin"), &pp, &ignoruj_copy, false)?;
         util::kopiuj_plik(
             &app.join("infra").join("komputer").join("zasady.py"),
             &pp.join("zasady.py"),
@@ -1663,16 +1463,8 @@ fn przebieg(
             ),
         )?;
     }
-    util::kopiuj_drzewo(
-        &app.join("zgody").join("plugin"),
-        &zp,
-        &ignoruj_copy,
-        false,
-    )?;
-    util::kopiuj_plik(
-        &app.join("komputer").join("zgoda_karty.py"),
-        &zp.join("zgoda_karty.py"),
-    )?;
+    util::kopiuj_drzewo(&app.join("zgody").join("plugin"), &zp, &ignoruj_copy, false)?;
+    util::kopiuj_plik(&app.join("komputer").join("zgoda_karty.py"), &zp.join("zgoda_karty.py"))?;
     util::kopiuj_plik(
         &app.join("infra").join("komputer").join("zasady.py"),
         &zp.join("zasady.py"),
@@ -1702,41 +1494,21 @@ fn przebieg(
             }
         ),
     )?;
-    util::kopiuj_drzewo(
-        &app.join("sesje").join("plugin"),
-        &sp,
-        &ignoruj_copy,
-        false,
-    )?;
+    util::kopiuj_drzewo(&app.join("sesje").join("plugin"), &sp, &ignoruj_copy, false)?;
     wtyczki.push(SESJE_PLUGIN.to_owned());
     pisz(
         log,
-        &format!(
-            "✓ plugins/{SESJE_PLUGIN}: skrzynki sesji zewnętrznych w hoście i w każdym profilu"
-        ),
+        &format!("✓ plugins/{SESJE_PLUGIN}: skrzynki sesji zewnętrznych w hoście i w każdym profilu"),
     )?;
-    let notes = build_host(
-        app,
-        env_process,
-        &fleet,
-        &out.join("host"),
-        &env_plik,
-        &uklad,
-    )?;
+    let notes = build_host(app, env_process, &fleet, &out.join("host"), &env_plik, &uklad)?;
     for note in &notes {
         pisz(log, &format!("! {note}"))?;
     }
     let repo_rev = git_head(app, env_process, "unknown");
     let nakladka = stan_nakladki(fleet.nakladka.as_deref(), env_process)?;
     if let Some(Value::Object(n)) = &nakladka {
-        let sciezka = n
-            .get("sciezka")
-            .map(util::jako_tekst)
-            .unwrap_or_default();
-        let commit = n
-            .get("commit")
-            .map(util::jako_tekst)
-            .unwrap_or_default();
+        let sciezka = n.get("sciezka").map(util::jako_tekst).unwrap_or_default();
+        let commit = n.get("commit").map(util::jako_tekst).unwrap_or_default();
         let agenci: Vec<String> = fleet
             .aktywni()
             .into_iter()
@@ -1759,15 +1531,11 @@ fn przebieg(
     let mut klucze_dostawcow = Map::new();
     let mut dostepni: Vec<String> = fleet.dostepni.iter().cloned().collect();
     dostepni.sort();
-    let mapa_dostawcow: HashMap<String, Map<String, Value>> =
-        fleet.dostawcy().into_iter().collect();
+    let mapa_dostawcow: HashMap<String, Map<String, Value>> = fleet.dostawcy().into_iter().collect();
     for n in dostepni {
         let d = mapa_dostawcow.get(&n).cloned().unwrap_or_default();
         let mut wpis = Map::new();
-        wpis.insert(
-            "key_env".to_owned(),
-            d.get("key_env").cloned().unwrap_or(Value::Null),
-        );
+        wpis.insert("key_env".to_owned(), d.get("key_env").cloned().unwrap_or(Value::Null));
         wpis.insert(
             "plik_klucza".to_owned(),
             d.get("plik_klucza").cloned().unwrap_or(Value::Null),
@@ -1777,27 +1545,17 @@ fn przebieg(
     let mut manifest = Map::new();
     manifest.insert(
         "built_at".to_owned(),
-        Value::String(
-            chrono::Utc::now()
-                .format("%Y-%m-%dT%H:%M:%S+00:00")
-                .to_string(),
-        ),
+        Value::String(chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S+00:00").to_string()),
     );
     manifest.insert("repo_rev".to_owned(), Value::String(repo_rev));
     manifest.insert("agents".to_owned(), Value::Array(summary));
     manifest.insert("nakladka".to_owned(), nakladka.unwrap_or(Value::Null));
     let mut modele = Map::new();
     modele.insert("env".to_owned(), Value::String(provider_env));
-    modele.insert(
-        "dostawca".to_owned(),
-        Value::String(fleet.provider()),
-    );
+    modele.insert("dostawca".to_owned(), Value::String(fleet.provider()));
     modele.insert("z_aplikacji".to_owned(), Value::Bool(z_aplikacji));
     manifest.insert("modele".to_owned(), Value::Object(modele));
-    manifest.insert(
-        "klucze_dostawcow".to_owned(),
-        Value::Object(klucze_dostawcow),
-    );
+    manifest.insert("klucze_dostawcow".to_owned(), Value::Object(klucze_dostawcow));
     manifest.insert(
         "plugins".to_owned(),
         Value::Array(wtyczki.into_iter().map(Value::String).collect()),
@@ -1824,10 +1582,7 @@ fn przebieg(
     uklad_map.insert("nazwa".to_owned(), Value::String("natywny".to_owned()));
     uklad_map.insert("system".to_owned(), Value::String(uklad.system.clone()));
     uklad_map.insert("sciezki".to_owned(), Value::Object(sciezki_map));
-    uklad_map.insert(
-        "node_modules".to_owned(),
-        Value::String(uklad.node_modules.clone()),
-    );
+    uklad_map.insert("node_modules".to_owned(), Value::String(uklad.node_modules.clone()));
     uklad_map.insert("chrome".to_owned(), Value::String(uklad.chrome.clone()));
     manifest.insert("uklad".to_owned(), Value::Object(uklad_map));
     util::write_json(&out.join("BUILD.json"), &Value::Object(manifest))?;

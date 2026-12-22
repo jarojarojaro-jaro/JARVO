@@ -110,10 +110,7 @@ struct TlumaczWspolny(Arc<Mutex<TlumaczRpc>>);
 
 impl jedna_tura::Tlumacz for TlumaczWspolny {
     fn zdarzenie(&mut self, e: &Value) -> Option<Vec<Value>> {
-        self.0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .zdarzenie(e)
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).zdarzenie(e)
     }
     fn model(&mut self) -> String {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).model()
@@ -161,11 +158,7 @@ fn arg_wartosc(arg: &Arg<Obiekt>) -> Value {
 
 fn arg_tekst(arg: &Arg<Obiekt>) -> String {
     let v = arg_wartosc(arg);
-    if v.is_null() {
-        String::new()
-    } else {
-        tekst_pythona(&v)
-    }
+    if v.is_null() { String::new() } else { tekst_pythona(&v) }
 }
 
 fn arg_f64(arg: &Arg<Obiekt>) -> f64 {
@@ -205,35 +198,17 @@ fn prawda_arg(arg: &Arg<Obiekt>) -> bool {
     }
 }
 
-fn dobij_grupe(
-    sw: &SwiatNatywny,
-    w: &Obiekt,
-    pid: Option<u32>,
-    nazwa: &str,
-    dlaczego: &str,
-) -> Result<(), Blad> {
+fn dobij_grupe(sw: &SwiatNatywny, w: &Obiekt, pid: Option<u32>, nazwa: &str, dlaczego: &str) -> Result<(), Blad> {
     let wpis = sw.wg_wpisu(w)?;
     let mut log = |tekst: &str| -> Result<(), Blad> {
         let wg = wpis.lock().unwrap_or_else(|e| e.into_inner());
         hq_omp_sesje::log(&wg, tekst)
     };
-    jedna_tura::dobij_grupe::<Blad>(
-        pid,
-        jedna_tura::NOWA_GRUPA,
-        nazwa,
-        dlaczego,
-        &mut log,
-        &mut || Ok(()),
-    )
+    jedna_tura::dobij_grupe::<Blad>(pid, jedna_tura::NOWA_GRUPA, nazwa, dlaczego, &mut log, &mut || Ok(()))
 }
 
 impl SilnikRpc {
-    pub(crate) fn nowy(
-        sw: &SwiatNatywny,
-        w: Obiekt,
-        nazwa: &str,
-        wznow: String,
-    ) -> Result<Self, Blad> {
+    pub(crate) fn nowy(sw: &SwiatNatywny, w: Obiekt, nazwa: &str, wznow: String) -> Result<Self, Blad> {
         let wpis_arc = sw.wg_wpisu(&w)?;
         let (skrzynka, cfg, program, dom, etykieta, model_wpisu) = {
             let wg = wpis_arc.lock().unwrap_or_else(|e| e.into_inner());
@@ -265,10 +240,7 @@ impl SilnikRpc {
                     (skrzynka, cfg2, u.program, None, "Antigravity".to_owned(), u.model_wpisu)
                 }
                 _ => {
-                    return Err(Blad::komunikat(
-                        Rodzaj::ZlaWartosc,
-                        format!("nieznany silnik: {nazwa}"),
-                    ));
+                    return Err(Blad::komunikat(Rodzaj::ZlaWartosc, format!("nieznany silnik: {nazwa}")));
                 }
             }
         };
@@ -311,11 +283,7 @@ impl SilnikRpc {
     }
 
     fn sygnal(&self, sig: i32, kto: &str, dlaczego: &str) -> Result<(), Blad> {
-        let pid = self
-            .stan
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .pid;
+        let pid = self.stan.lock().unwrap_or_else(|e| e.into_inner()).pid;
         let zywy = self
             .proces
             .lock()
@@ -340,12 +308,7 @@ impl SilnikRpc {
     fn start_process(&self, id: &str, tresc: &str) -> Result<(), Blad> {
         let przygotowane = (|| -> Result<(Vec<String>, Vec<(OsString, OsString)>, std::path::PathBuf), Blad> {
             if self.nazwa == "agy" {
-                let blokada = self
-                    .sw
-                    .home()?
-                    .join(".jarvo")
-                    .join("silniki")
-                    .join("agy.lock");
+                let blokada = self.sw.home()?.join(".jarvo").join("silniki").join("agy.lock");
                 match agy::zajmij_blokade(&blokada, agy::CZEKAJ_BLOKADY_S, &mut || Ok(())) {
                     Ok(Some(b)) => *self.blokada.lock().unwrap_or_else(|e| e.into_inner()) = Some(b),
                     Ok(None) => {}
@@ -409,29 +372,13 @@ impl SilnikRpc {
             let argv: Vec<String> = match self.nazwa.as_str() {
                 "grok" => {
                     jedna_tura::zapisz_prompt(&self.stan.lock().unwrap_or_else(|e| e.into_inner()).plik, tresc)?;
-                    let plik = self
-                        .stan
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .plik
-                        .clone();
+                    let plik = self.stan.lock().unwrap_or_else(|e| e.into_inner()).plik.clone();
                     grok::polecenie(&self.program, &plik, &self.model_wpisu, &self.wznow)
                 }
                 "agy" => {
-                    let plik = self
-                        .stan
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .plik
-                        .clone();
+                    let plik = self.stan.lock().unwrap_or_else(|e| e.into_inner()).plik.clone();
                     let plik_txt = plik.to_string_lossy().into_owned();
-                    let p = agy::przygotuj(
-                        &self.program,
-                        &self.model_wpisu,
-                        &self.wznow,
-                        &plik_txt,
-                        tresc,
-                    );
+                    let p = agy::przygotuj(&self.program, &self.model_wpisu, &self.wznow, &plik_txt, tresc);
                     if p.do_pliku {
                         jedna_tura::zapisz_prompt(&plik, &p.tresc)?;
                     }
@@ -446,13 +393,7 @@ impl SilnikRpc {
             Ok(v) => v,
             Err(e) => {
                 self.po_procesie();
-                let _ = jedna_tura::usun_prompt(
-                    &self
-                        .stan
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .plik,
-                );
+                let _ = jedna_tura::usun_prompt(&self.stan.lock().unwrap_or_else(|e| e.into_inner()).plik);
                 let odmowa = match &e {
                     Blad::Komunikat {
                         rodzaj: Rodzaj::ZlaWartosc,
@@ -467,8 +408,7 @@ impl SilnikRpc {
                 };
                 let mut reszta = Map::new();
                 reszta.insert("error".into(), Value::String(blad));
-                self.kolejka
-                    .wstaw(jedna_tura::odpowiedz(id, "prompt", false, reszta));
+                self.kolejka.wstaw(jedna_tura::odpowiedz(id, "prompt", false, reszta));
                 self.kolejka.wstaw(jedna_tura::zdarzenie_koniec_procesu());
                 return Ok(());
             }
@@ -480,18 +420,11 @@ impl SilnikRpc {
             Ok(v) => v,
             Err(e) => {
                 self.po_procesie();
-                let _ = jedna_tura::usun_prompt(
-                    &self
-                        .stan
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .plik,
-                );
+                let _ = jedna_tura::usun_prompt(&self.stan.lock().unwrap_or_else(|e| e.into_inner()).plik);
                 let blad = jedna_tura::komunikat_startu(&self.nazwa, false, &e.to_string());
                 let mut reszta = Map::new();
                 reszta.insert("error".into(), Value::String(blad));
-                self.kolejka
-                    .wstaw(jedna_tura::odpowiedz(id, "prompt", false, reszta));
+                self.kolejka.wstaw(jedna_tura::odpowiedz(id, "prompt", false, reszta));
                 self.kolejka.wstaw(jedna_tura::zdarzenie_koniec_procesu());
                 return Ok(());
             }
@@ -512,13 +445,7 @@ impl SilnikRpc {
             thread::spawn(move || {
                 let czytnik = jedna_tura::CzytnikLinii::nowy(stdout);
                 let mut wspolny = TlumaczWspolny(tl);
-                let _ = jedna_tura::czytaj_stdout(
-                    czytnik,
-                    &stan,
-                    &kolejka,
-                    &mut wspolny,
-                    &mut || Ok(()),
-                );
+                let _ = jedna_tura::czytaj_stdout(czytnik, &stan, &kolejka, &mut wspolny, &mut || Ok(()));
             });
         }
         {
@@ -579,11 +506,7 @@ impl SilnikRpc {
     }
 
     fn bledy(&self) -> Result<String, Blad> {
-        let proces = self
-            .proces
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let proces = self.proces.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(p) = proces {
             if p.poll().is_some() {
                 let _ = jedna_tura::czekaj_na_watek(
@@ -597,18 +520,11 @@ impl SilnikRpc {
     }
 
     fn kod(&self) -> Result<i32, Blad> {
-        let proces = self
-            .proces
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let proces = self.proces.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let Some(p) = proces else {
             return Ok(127);
         };
-        if let Some(k) = p.czekaj(
-            Some(Duration::from_secs_f64(jedna_tura::CZAS_KOD_S)),
-            &mut || Ok(()),
-        )? {
+        if let Some(k) = p.czekaj(Some(Duration::from_secs_f64(jedna_tura::CZAS_KOD_S)), &mut || Ok(()))? {
             return Ok(k);
         }
         self.sygnal(
@@ -620,11 +536,7 @@ impl SilnikRpc {
     }
 
     fn zamknij(&self, szybko: bool, dlaczego: &str) -> Result<(), Blad> {
-        let proces = self
-            .proces
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let proces = self.proces.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(p) = proces {
             let mut powod = dlaczego.to_owned();
             if p.poll().is_none() && !szybko {
@@ -639,11 +551,8 @@ impl SilnikRpc {
             }
             if p.poll().is_none() {
                 self.sygnal(jedna_tura::SIGTERM, "silniki.JednaTura.zamknij", &powod)?;
-                if p.czekaj(
-                    Some(Duration::from_secs_f64(jedna_tura::CZAS_TERM_S)),
-                    &mut || Ok(()),
-                )?
-                .is_none()
+                if p.czekaj(Some(Duration::from_secs_f64(jedna_tura::CZAS_TERM_S)), &mut || Ok(()))?
+                    .is_none()
                 {
                     let drugi = format!("{powod}; SIGTERM bez skutku przez 10 s");
                     self.sygnal(jedna_tura::SIGKILL, "silniki.JednaTura.zamknij", &drugi)?;
@@ -654,23 +563,13 @@ impl SilnikRpc {
             }
         }
         self.po_procesie();
-        let plik = self
-            .stan
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .plik
-            .clone();
+        let plik = self.stan.lock().unwrap_or_else(|e| e.into_inner()).plik.clone();
         let _ = jedna_tura::usun_prompt(&plik);
         Ok(())
     }
 
     fn linia_modelu(&self) -> String {
-        let model = self
-            .stan
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .model
-            .clone();
+        let model = self.stan.lock().unwrap_or_else(|e| e.into_inner()).model.clone();
         jedna_tura::linia_modelu(&self.etykieta, &model)
     }
 
@@ -689,12 +588,7 @@ impl SilnikRpc {
                 let tl = self.tl.lock().unwrap_or_else(|e| e.into_inner());
                 Value::String(tl.sesja())
             }
-            "myslenie" => Value::String(
-                self.myslenie
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .clone(),
-            ),
+            "myslenie" => Value::String(self.myslenie.lock().unwrap_or_else(|e| e.into_inner()).clone()),
             "fast" => self
                 .fast
                 .lock()
@@ -766,4 +660,3 @@ impl SilnikRpc {
         }
     }
 }
-

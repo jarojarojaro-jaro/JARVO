@@ -581,10 +581,7 @@ mod testy {
             "hash": "tekst # komentarz",
         });
         let tekst = dump(&dane);
-        let linia = tekst
-            .lines()
-            .find(|l| l.trim_start().starts_with("replace:"))
-            .unwrap();
+        let linia = tekst.lines().find(|l| l.trim_start().starts_with("replace:")).unwrap();
         assert!(linia.trim_start().starts_with("replace: '"), "{linia}");
         assert!(
             tekst.contains("wielowiersz: \"Pierwsza linia: wartość\\nDruga linia: wartość\""),
@@ -621,8 +618,7 @@ mod testy {
                 .unwrap_or_else(|| panic!("{}: pusty dokument", plik.display()));
             assert!(dane.is_object(), "{}: oczekiwano mapy", plik.display());
             let tekst = dump(&dane);
-            let ponownie =
-                wczytaj(&tekst).unwrap_or_else(|e| panic!("{}: {e}\n{tekst}", plik.display()));
+            let ponownie = wczytaj(&tekst).unwrap_or_else(|e| panic!("{}: {e}\n{tekst}", plik.display()));
             assert_eq!(ponownie, dane, "{}", plik.display());
             if plik.parent().unwrap().file_name().unwrap() == "jarvo" {
                 let replace = dane
@@ -630,10 +626,7 @@ mod testy {
                     .and_then(Value::as_str)
                     .expect("profil jarvo: platform_hints.api_server.replace");
                 assert!(replace.contains("Markdown się renderuje: nagłówki, pogrubienie, kursywa"));
-                let linia = tekst
-                    .lines()
-                    .find(|l| l.trim_start().starts_with("replace:"))
-                    .unwrap();
+                let linia = tekst.lines().find(|l| l.trim_start().starts_with("replace:")).unwrap();
                 assert!(linia.trim_start().starts_with("replace: '"), "{linia}");
                 assert!(!linia.trim_start().starts_with("replace: Rozmawiam"), "{linia}");
             }

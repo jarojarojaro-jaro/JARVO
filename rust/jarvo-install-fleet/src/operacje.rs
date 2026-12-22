@@ -410,8 +410,7 @@ pub fn profile_model(action: &str, prof: &Path, app: &Path) -> Result<Vec<String
             .as_ref()
             .is_some_and(|fm| json_rowne(before.as_ref().expect("before"), fm))
     {
-        if let (Some(cfg_map), Some(before_map)) =
-            (cfg_val.as_object_mut(), before.as_ref().and_then(Value::as_object))
+        if let (Some(cfg_map), Some(before_map)) = (cfg_val.as_object_mut(), before.as_ref().and_then(Value::as_object))
         {
             if !matches!(cfg_map.get("model"), Some(Value::Object(_))) {
                 cfg_map.insert("model".to_owned(), Value::Object(Map::new()));

@@ -84,7 +84,9 @@ pub struct SwiatNatywny {
 
 impl std::fmt::Debug for SwiatNatywny {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("SwiatNatywny").field("u", &self.u).finish_non_exhaustive()
+        f.debug_struct("SwiatNatywny")
+            .field("u", &self.u)
+            .finish_non_exhaustive()
     }
 }
 
@@ -181,11 +183,7 @@ impl hq_omp_sesje::Wywolania for Zaleznosci {
     fn ostatni_ruch_s(&self, w: &hq_omp_sesje::Wpis) -> Result<f64, Blad> {
         hq_omp_sesje::ostatni_ruch_s(w, self)
     }
-    fn terminal_w_tle(
-        &self,
-        pid: &Value,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<bool, Blad> {
+    fn terminal_w_tle(&self, pid: &Value, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<bool, Blad> {
         hq_omp_sesje::terminal_w_tle(pid, przerwanie)
     }
     fn dzierzawa(
@@ -419,7 +417,11 @@ impl Swiat for SwiatNatywny {
             Zrodlo::Silniki => match funkcja {
                 "wybierz" => {
                     let w = arg_obiekt(&argumenty[0])?;
-                    let nazwa = if argumenty.len() > 1 { arg_tekst(&argumenty[1])? } else { String::new() };
+                    let nazwa = if argumenty.len() > 1 {
+                        arg_tekst(&argumenty[1])?
+                    } else {
+                        String::new()
+                    };
                     let nazwa = if nazwa.is_empty() {
                         let wpis = self.wg_wpisu(&w)?;
                         let wpis = wpis.lock().unwrap_or_else(|e| e.into_inner());
@@ -463,7 +465,11 @@ impl Swiat for SwiatNatywny {
             }
             (Zrodlo::Silniki, "wybierz") => {
                 let w = arg_obiekt(&argumenty[0])?;
-                let nazwa = if argumenty.len() > 1 { arg_tekst(&argumenty[1])? } else { String::new() };
+                let nazwa = if argumenty.len() > 1 {
+                    arg_tekst(&argumenty[1])?
+                } else {
+                    String::new()
+                };
                 let nazwa = if nazwa.is_empty() {
                     let wpis = self.wg_wpisu(&w)?;
                     let wpis = wpis.lock().unwrap_or_else(|e| e.into_inner());
@@ -493,9 +499,7 @@ impl Swiat for SwiatNatywny {
                 Ok(wpis_pole(&w, nazwa))
             }
             Obiekt::Rpc(r) => match nazwa {
-                "argumenty" => Ok(Value::Array(
-                    r.argumenty().into_iter().map(Value::String).collect(),
-                )),
+                "argumenty" => Ok(Value::Array(r.argumenty().into_iter().map(Value::String).collect())),
                 "odcisk" => Ok(r.odcisk()),
                 "sekrety" => Ok(r.sekrety()),
                 "myslenie" => Ok(Value::String(r.myslenie())),
@@ -614,7 +618,11 @@ impl Swiat for SwiatNatywny {
                     "odpowiedz" => st.odpowiedz = arg_tekst(&wartosc)?,
                     "limit_do" => {
                         let v = arg_wartosc(&wartosc)?;
-                        st.limit_do = if v.is_null() { None } else { Some(arg_f64(&Arg::<Obiekt>::Value(v))?) };
+                        st.limit_do = if v.is_null() {
+                            None
+                        } else {
+                            Some(arg_f64(&Arg::<Obiekt>::Value(v))?)
+                        };
                     }
                     _ => return Err(Blad::komunikat(Rodzaj::BrakAtrybutu, nazwa)),
                 }
@@ -922,14 +930,7 @@ impl Swiat for SwiatNatywny {
             }
         };
         let mut sen = |s: f64| proces::spij::<Blad>(s);
-        let wynik = proces::wynik::<Blad>(
-            &mut cmd,
-            limit,
-            false,
-            None,
-            &mut przerwanie,
-            &mut sen,
-        )?;
+        let wynik = proces::wynik::<Blad>(&mut cmd, limit, false, None, &mut przerwanie, &mut sen)?;
         match wynik {
             Ok(Some(output)) => Ok(WynikPolecenia {
                 kod: proces::kod(output.status),
@@ -938,18 +939,17 @@ impl Swiat for SwiatNatywny {
             }),
             Ok(None) => Err(Blad::komunikat(
                 Rodzaj::Timeout,
-                format!("Command '{}' timed out after {} seconds", argv.join(" "), timeout.unwrap_or(0.0)),
+                format!(
+                    "Command '{}' timed out after {} seconds",
+                    argv.join(" "),
+                    timeout.unwrap_or(0.0)
+                ),
             )),
             Err(e) => Err(Blad::systemu(e, Path::new(program.as_str()))),
         }
     }
 
-    fn popen_terminal(
-        &self,
-        argv: &[String],
-        cwd: &Path,
-        dodatki: &[(String, String)],
-    ) -> Result<Self::Obiekt, Blad> {
+    fn popen_terminal(&self, argv: &[String], cwd: &Path, dodatki: &[(String, String)]) -> Result<Self::Obiekt, Blad> {
         let Some(program) = argv.first() else {
             return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "brak programu"));
         };
@@ -961,9 +961,7 @@ impl Swiat for SwiatNatywny {
         for (k, v) in dodatki {
             cmd.env(k, v);
         }
-        let child = cmd
-            .spawn()
-            .map_err(|e| Blad::systemu(e, Path::new(program.as_str())))?;
+        let child = cmd.spawn().map_err(|e| Blad::systemu(e, Path::new(program.as_str())))?;
         Ok(Obiekt::Proces(Arc::new(Mutex::new(child))))
     }
 
@@ -1035,8 +1033,7 @@ impl Swiat for SwiatNatywny {
                 });
             }
         }
-        cmd.spawn()
-            .map_err(|e| Blad::systemu(e, Path::new(program.as_str())))?;
+        cmd.spawn().map_err(|e| Blad::systemu(e, Path::new(program.as_str())))?;
         Ok(())
     }
 
@@ -1166,19 +1163,10 @@ impl Swiat for SwiatNatywny {
             let _ = hq_omp_sesje::sygnal(&wg, &Value::from(pid), sig, "sesje_omp.straz", &powod, false);
             Ok(())
         };
-        straz_omp::zamknij(
-            pidy,
-            straz_omp::ZAMKNIJ_S,
-            &mut wyslij,
-            &mut || Ok::<(), Blad>(()),
-        )
+        straz_omp::zamknij(pidy, straz_omp::ZAMKNIJ_S, &mut wyslij, &mut || Ok::<(), Blad>(()))
     }
 
-    fn straz_zamknij_restart(
-        &self,
-        pidy: &[i64],
-        wpisy_pidu: &[(i64, Self::Obiekt)],
-    ) -> Result<Vec<i64>, Self::Blad> {
+    fn straz_zamknij_restart(&self, pidy: &[i64], wpisy_pidu: &[(i64, Self::Obiekt)]) -> Result<Vec<i64>, Self::Blad> {
         let mapa: HashMap<i64, Obiekt> = wpisy_pidu.iter().cloned().collect();
         let mut wyslij = |pid: i64, sygnal: straz_omp::Sygnal| -> Result<(), Blad> {
             let sig = match sygnal {
@@ -1206,12 +1194,7 @@ impl Swiat for SwiatNatywny {
             }
             Ok(())
         };
-        straz_omp::zamknij(
-            pidy,
-            straz_omp::ZAMKNIJ_S,
-            &mut wyslij,
-            &mut || Ok::<(), Blad>(()),
-        )
+        straz_omp::zamknij(pidy, straz_omp::ZAMKNIJ_S, &mut wyslij, &mut || Ok::<(), Blad>(()))
     }
 
     fn teraz(&self) -> f64 {
@@ -1268,9 +1251,7 @@ impl Swiat for SwiatNatywny {
         match blad {
             Blad::System { .. } => KategoriaBledu::OSError,
             Blad::Komunikat { rodzaj, .. } => match rodzaj {
-                Rodzaj::System | Rodzaj::BrakPliku | Rodzaj::PlikIstnieje | Rodzaj::Zajety => {
-                    KategoriaBledu::OSError
-                }
+                Rodzaj::System | Rodzaj::BrakPliku | Rodzaj::PlikIstnieje | Rodzaj::Zajety => KategoriaBledu::OSError,
                 Rodzaj::Timeout => KategoriaBledu::Timeout,
                 _ => KategoriaBledu::Inne,
             },
@@ -1296,12 +1277,7 @@ fn t_atrybut(t: &Arc<TuraRdzen<SwiatNatywny>>, nazwa: &str) -> Result<Value, Bla
         "partia" => Value::Array(
             st.partia
                 .iter()
-                .map(|(p, m)| {
-                    Value::Array(vec![
-                        Value::String(p.to_string_lossy().into_owned()),
-                        m.clone(),
-                    ])
-                })
+                .map(|(p, m)| Value::Array(vec![Value::String(p.to_string_lossy().into_owned()), m.clone()]))
                 .collect(),
         ),
         "dopiski" => {
@@ -1395,12 +1371,7 @@ impl SwiatNatywny {
                 Ok(Value::Array(
                     lista
                         .into_iter()
-                        .map(|(p, m)| {
-                            Value::Array(vec![
-                                Value::String(p.to_string_lossy().into_owned()),
-                                m,
-                            ])
-                        })
+                        .map(|(p, m)| Value::Array(vec![Value::String(p.to_string_lossy().into_owned()), m]))
                         .collect(),
                 ))
             }
@@ -1528,7 +1499,11 @@ impl SwiatNatywny {
             "nowa_tura" => Ok(Value::String(hq_omp_sesje::nowa_tura())),
             "nazwa_komendy" => {
                 let v = arg_wartosc(&argumenty[0])?;
-                let nazwa = if prawdziwa(&v) { tekst_pythona(&v) } else { String::new() };
+                let nazwa = if prawdziwa(&v) {
+                    tekst_pythona(&v)
+                } else {
+                    String::new()
+                };
                 Ok(Value::String(hq_omp_sesje::nazwa_komendy(&nazwa, None)?))
             }
             "licznik" => {
@@ -1543,10 +1518,10 @@ impl SwiatNatywny {
                 let sig = arg_liczba(&argumenty[2])?;
                 let kto = arg_tekst(&argumenty[3])?;
                 let dlaczego = arg_tekst(&argumenty[4])?;
-                let grupa = kwargs
-                    .and_then(|k| k.get("grupa"))
-                    .is_some_and(prawdziwa);
-                Ok(Value::Bool(hq_omp_sesje::sygnal(&w, &pid, sig, &kto, &dlaczego, grupa)?))
+                let grupa = kwargs.and_then(|k| k.get("grupa")).is_some_and(prawdziwa);
+                Ok(Value::Bool(hq_omp_sesje::sygnal(
+                    &w, &pid, sig, &kto, &dlaczego, grupa,
+                )?))
             }
             "sygnal_konca" => {
                 let kod = arg_liczba(&argumenty[0])?;
@@ -1568,12 +1543,9 @@ impl SwiatNatywny {
                 let w = w.lock().unwrap_or_else(|e| e.into_inner());
                 let pid = arg_wartosc(&argumenty[1])?;
                 let silnik = arg_tekst(&argumenty[2])?;
-                Ok(Value::Bool(hq_omp_sesje::proces_tury(
-                    &w,
-                    &pid,
-                    &silnik,
-                    &mut || Ok(()),
-                )?))
+                Ok(Value::Bool(hq_omp_sesje::proces_tury(&w, &pid, &silnik, &mut || {
+                    Ok(())
+                })?))
             }
             "dzierzawa" => {
                 let w = self.wg_wpisu(&arg_obiekt(&argumenty[0])?)?;
@@ -1667,25 +1639,14 @@ impl SwiatNatywny {
                     Ok(Value::Array(a)) => Some(a),
                     _ => None,
                 });
-                let zapisz = kwargs
-                    .and_then(|k| k.get("zapisz"))
-                    .map_or(true, prawdziwa);
-                let rejestruj = kwargs
-                    .and_then(|k| k.get("rejestruj"))
-                    .map_or(true, prawdziwa);
+                let zapisz = kwargs.and_then(|k| k.get("zapisz")).map_or(true, prawdziwa);
+                let rejestruj = kwargs.and_then(|k| k.get("rejestruj")).map_or(true, prawdziwa);
                 let opcje = OpcjePrzypomnienia {
                     zapisz,
                     rejestruj,
                     wektory_stan: None,
                 };
-                let r = mozg_sesji::przypomnienie(
-                    &wiedza,
-                    &cfg,
-                    &wiadomosci,
-                    linki.as_deref(),
-                    opcje,
-                    &mut || Ok(()),
-                )?;
+                let r = mozg_sesji::przypomnienie(&wiedza, &cfg, &wiadomosci, linki.as_deref(), opcje, &mut || Ok(()))?;
                 Ok(Value::String(r))
             }
             "stan" => {
@@ -1753,17 +1714,9 @@ impl SwiatNatywny {
                     if let Value::Array(a) = wszystkie_v {
                         for p in a {
                             let mapa = p.as_object();
-                            let pid = mapa
-                                .and_then(|m| m.get("pid"))
-                                .and_then(Value::as_i64)
-                                .unwrap_or(0);
-                            let start = mapa
-                                .and_then(|m| m.get("start"))
-                                .and_then(Value::as_i64)
-                                .unwrap_or(0);
-                            let stary = mapa
-                                .and_then(|m| m.get("stary"))
-                                .is_some_and(prawdziwa);
+                            let pid = mapa.and_then(|m| m.get("pid")).and_then(Value::as_i64).unwrap_or(0);
+                            let start = mapa.and_then(|m| m.get("start")).and_then(Value::as_i64).unwrap_or(0);
+                            let stary = mapa.and_then(|m| m.get("stary")).is_some_and(prawdziwa);
                             let sesja_p = mapa
                                 .and_then(|m| m.get("sesja"))
                                 .filter(|v| prawdziwa(v))
@@ -1819,11 +1772,7 @@ impl SwiatNatywny {
     }
 
     fn terminale_strazy(&self) -> Result<PathBuf, Blad> {
-        let p = self
-            .home()?
-            .join(".omp")
-            .join("agent")
-            .join("terminal-sessions");
+        let p = self.home()?.join(".omp").join("agent").join("terminal-sessions");
         Ok(system::pathlib(p.as_os_str()))
     }
 
@@ -1975,7 +1924,9 @@ impl Sasiad for SwiatNatywny {
     fn w_cwd(&self, w: &Self::Obiekt) -> Result<PathBuf, Self::Blad> {
         let w = self.wg_wpisu(w)?;
         let w = w.lock().unwrap_or_else(|e| e.into_inner());
-        Ok(w.cwd.clone().unwrap_or_else(|| self.home().unwrap_or_else(|_| PathBuf::from("/"))))
+        Ok(w.cwd
+            .clone()
+            .unwrap_or_else(|| self.home().unwrap_or_else(|_| PathBuf::from("/"))))
     }
 
     fn blad_opis(&self, blad: &Self::Blad) -> (String, String) {

@@ -866,7 +866,9 @@ fn eksport<'py>(
 #[pyfunction]
 fn link_hq(py: Python<'_>, sciezka: &Bound<'_, PyAny>) -> PyResult<String> {
     let sciezka = system::pathlib(sciezka_z(sciezka)?.as_os_str());
-    z_zaleznosciami(py, move |z, przerwanie| rdzen::Zaleznosci::link_hq(z, &sciezka, przerwanie))
+    z_zaleznosciami(py, move |z, przerwanie| {
+        rdzen::Zaleznosci::link_hq(z, &sciezka, przerwanie)
+    })
 }
 
 #[pyfunction]

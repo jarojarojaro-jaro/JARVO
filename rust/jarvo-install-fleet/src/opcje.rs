@@ -219,4 +219,3 @@ pub fn parsuj(app: &Path, env: &[(String, String)], argv: &[String]) -> Parsowan
     }
     Parsowanie::Opcje(opcje)
 }
-

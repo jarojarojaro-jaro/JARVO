@@ -211,12 +211,8 @@ impl Cechy for Zaleznosci {
     }
 
     fn python_jarva(&self, u: &Uklad) -> Result<PathBuf, Blad> {
-        jarvo_rdzen::wywolania::python_instalacji(u).ok_or_else(|| {
-            Blad::komunikat(
-                Rodzaj::BrakPliku,
-                "brak Pythona instalacji (python313 albo Hermes)",
-            )
-        })
+        jarvo_rdzen::wywolania::python_instalacji(u)
+            .ok_or_else(|| Blad::komunikat(Rodzaj::BrakPliku, "brak Pythona instalacji (python313 albo Hermes)"))
     }
 
     fn zegar(&self) -> f64 {

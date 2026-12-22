@@ -294,10 +294,7 @@ impl<'a> Flota<'a> {
             pierwsza: opcje.pierwsza,
             wznow: opcje.wznow_rutyny,
             czekaj_skarbiec: opcje.czekaj_skarbiec,
-            plik_ustawien: opcje
-                .ustawienia_profili
-                .as_ref()
-                .map(|s| PathBuf::from(s.as_str())),
+            plik_ustawien: opcje.ustawienia_profili.as_ref().map(|s| PathBuf::from(s.as_str())),
             ustawienia_cache: None,
             log,
             env,

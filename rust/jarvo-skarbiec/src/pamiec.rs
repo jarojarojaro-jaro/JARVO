@@ -819,12 +819,7 @@ fn lista_ma(mapa: &Map<String, Value>, klucz: &str, szukany: &str) -> bool {
         .is_some_and(|a| a.iter().any(|v| v.as_str() == Some(szukany)))
 }
 
-pub fn synchronizuj_pamiec(
-    sk: &Skarbiec,
-    profil: &Path,
-    agent: &str,
-    marka: &str,
-) -> Result<Map<String, Value>, Blad> {
+pub fn synchronizuj_pamiec(sk: &Skarbiec, profil: &Path, agent: &str, marka: &str) -> Result<Map<String, Value>, Blad> {
     let mut wynik = Map::new();
     wynik.insert("zmienione".to_owned(), Value::Array(Vec::new()));
     wynik.insert("wpisow".to_owned(), Value::from(0i64));

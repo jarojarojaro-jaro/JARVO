@@ -745,8 +745,7 @@ impl jarvo_rdzen::cli::Zaplecze for Zaplecze {
     }
 
     fn python_jarva(&self, u: &Uklad) -> Result<PathBuf, Blad> {
-        let sw = SwiatNatywny::nowy(self.app.clone())
-            .z_pythonem_biezacym(python::hermes_python_dla_app(&self.app));
+        let sw = SwiatNatywny::nowy(self.app.clone()).z_pythonem_biezacym(python::hermes_python_dla_app(&self.app));
         instalator::python_jarva(u, true, WINDOWS, &sw).map_err(blad_z_blad_i)
     }
 

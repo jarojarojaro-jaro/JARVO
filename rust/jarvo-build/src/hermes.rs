@@ -174,24 +174,14 @@ mod testy {
 
     fn katalog_tymczasowy() -> KatalogTymczasowy {
         let n = LICZNIK_TMP.fetch_add(1, Ordering::Relaxed);
-        let katalog = std::env::temp_dir().join(format!(
-            "jarvo-build-hermes-{}-{n}",
-            std::process::id()
-        ));
+        let katalog = std::env::temp_dir().join(format!("jarvo-build-hermes-{}-{n}", std::process::id()));
         fs::create_dir(&katalog).expect("katalog tymczasowy testu");
         KatalogTymczasowy(katalog)
     }
 
     fn zmienne_polecenia(cmd: &Command) -> HashMap<String, String> {
         cmd.get_envs()
-            .filter_map(|(k, v)| {
-                v.map(|v| {
-                    (
-                        k.to_string_lossy().into_owned(),
-                        v.to_string_lossy().into_owned(),
-                    )
-                })
-            })
+            .filter_map(|(k, v)| v.map(|v| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned())))
             .collect()
     }
 
@@ -214,10 +204,7 @@ mod testy {
         assert_eq!(wybrany, python);
         let cmd = polecenie_hermesa(&env, &hermes_src, &wybrany, "print(1)");
         assert_eq!(cmd.get_program(), python.as_os_str());
-        let argumenty: Vec<String> = cmd
-            .get_args()
-            .map(|a| a.to_string_lossy().into_owned())
-            .collect();
+        let argumenty: Vec<String> = cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect();
         assert_eq!(
             argumenty,
             vec![
@@ -231,10 +218,7 @@ mod testy {
         let zmienne = zmienne_polecenia(&cmd);
         assert_eq!(zmienne.len(), 4);
         let separator = if cfg!(windows) { ';' } else { ':' };
-        let oczekiwany_pythonpath = format!(
-            "{}{separator}/obcy/pythonpath",
-            hermes_src.to_string_lossy()
-        );
+        let oczekiwany_pythonpath = format!("{}{separator}/obcy/pythonpath", hermes_src.to_string_lossy());
         assert_eq!(
             zmienne.get("PYTHONPATH").map(String::as_str),
             Some(oczekiwany_pythonpath.as_str())
@@ -247,10 +231,7 @@ mod testy {
         assert_eq!(zmienne.get("INNA").map(String::as_str), Some("wartosc"));
         assert!(!zmienne.contains_key("PYTHONHOME"));
 
-        let bez_pythonpath = Env::z_par(&[(
-            "JARVO_HERMES_PYTHON".to_owned(),
-            python_tekst.clone(),
-        )]);
+        let bez_pythonpath = Env::z_par(&[("JARVO_HERMES_PYTHON".to_owned(), python_tekst.clone())]);
         let cmd = polecenie_hermesa(&bez_pythonpath, &hermes_src, &wybrany, "kod");
         let zmienne = zmienne_polecenia(&cmd);
         let tylko_hermes = format!("{}{separator}", hermes_src.to_string_lossy());
@@ -277,10 +258,7 @@ mod testy {
         for sciezka in zle {
             let env = Env::z_par(&[("JARVO_HERMES_PYTHON".to_owned(), sciezka.clone())]);
             let wynik = wybierz_python_hermesa(&env, &hermes_src, "test");
-            assert!(
-                matches!(&wynik, Err(BladBudowy::SystemExit(_))),
-                "{sciezka}: {wynik:?}"
-            );
+            assert!(matches!(&wynik, Err(BladBudowy::SystemExit(_))), "{sciezka}: {wynik:?}");
         }
     }
 
@@ -341,11 +319,7 @@ mod testy {
         let dane = json!({"dangerous_patterns": ["recursive delete"]});
         assert_eq!(
             klucze_z_metadanych(&dane),
-            vec![
-                "recursive delete",
-                "shell command via -c/-lc flag",
-                "execute_code",
-            ]
+            vec!["recursive delete", "shell command via -c/-lc flag", "execute_code",]
         );
     }
 }

@@ -292,12 +292,7 @@ fn pierwszy_klucz_listy(lista: &Value) -> String {
     }
 }
 
-fn zapisz_local_ai(
-    u: &Uklad,
-    ust: &Value,
-    lista: Option<&Value>,
-    domyslny: bool,
-) -> Result<Value, BladL> {
+fn zapisz_local_ai(u: &Uklad, ust: &Value, lista: Option<&Value>, domyslny: bool) -> Result<Value, BladL> {
     let mut d = match ust {
         Value::Object(mapa) => mapa.clone(),
         inne => {

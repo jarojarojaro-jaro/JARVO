@@ -185,9 +185,7 @@ fn zapytaj(u: &Uklad, mut polecenie: Value, czas: f64, wlasciciel: bool, z: &dyn
 
 /// Stan usługi z kanału (None, gdy nie działa).
 pub fn dziala(u: &Uklad, z: &dyn Zaleznosci) -> Option<Value> {
-    if z.kanal_pid_uslugi(u).is_none() {
-        return None;
-    }
+    z.kanal_pid_uslugi(u)?;
     let odp = zapytaj(u, serde_json::json!({"polecenie": "stan"}), 5.0, false, z).ok()?;
     if odp.get("ok").is_some_and(prawdziwa) {
         Some(odp)
@@ -843,7 +841,7 @@ fn wpisy_z_pliku(u: &Uklad, n: i64) -> Vec<Value> {
     let start = wszystkie.len().saturating_sub(n.max(0) as usize);
     let mut wpisy = Vec::new();
     for linia in &wszystkie[start..] {
-        if let Ok(wartosc) = serde_json::from_str::<Value>(*linia) {
+        if let Ok(wartosc) = serde_json::from_str::<Value>(linia) {
             wpisy.push(wartosc);
         }
     }
@@ -981,7 +979,7 @@ fn luhn(cyfry: &str) -> bool {
         }
         suma += d;
     }
-    suma % 10 == 0
+    suma.is_multiple_of(10)
 }
 
 fn znak_zakazany(znak: char) -> bool {
@@ -1029,11 +1027,8 @@ fn znajdz_waznosc(tekst: &str) -> Option<(usize, usize, u32, String)> {
         let przed_ok = tekst[..m.start()]
             .chars()
             .next_back()
-            .map_or(true, |znak| !znak_zakazany(znak));
-        let po_ok = tekst[m.end()..]
-            .chars()
-            .next()
-            .map_or(true, |znak| !znak_zakazany(znak));
+            .is_none_or(|znak| !znak_zakazany(znak));
+        let po_ok = tekst[m.end()..].chars().next().is_none_or(|znak| !znak_zakazany(znak));
         if przed_ok && po_ok {
             let miesiac = liczba_z_cyfr(caps.get(1)?.as_str())?;
             let rok = caps.get(2)?.as_str();
@@ -1147,10 +1142,7 @@ pub fn karta_z_sejfu_tekstu(tekst: &str) -> (Option<Value>, String) {
     let mut numery: Vec<(String, Vec<String>)> = Vec::new();
     for (klucz, wartosc) in &pary {
         for ciag in ciagi_cyfr(wartosc) {
-            let grupy: Vec<&str> = ciag
-                .split(|znak| znak == ' ' || znak == '-')
-                .filter(|s| !s.is_empty())
-                .collect();
+            let grupy: Vec<&str> = ciag.split([' ', '-']).filter(|s| !s.is_empty()).collect();
             let mut dobre: HashMap<usize, String> = HashMap::new();
             let mut sklejone = String::new();
             for grupa in &grupy {
@@ -1257,10 +1249,10 @@ pub fn karta_z_sejfu_tekstu(tekst: &str) -> (Option<Value>, String) {
             .filter(|wpis| KLUCZ_ROKU.is_match(&wpis.0) && ROK_RE.is_match(system::py_strip(&wpis.1)))
             .map(|wpis| system::py_strip(&wpis.1).to_owned())
             .collect();
-        if let (Some(miesiac), Some(rok)) = (jeden_rozny(&mies), jeden_rozny(&rok)) {
-            if let Some(miesiac) = liczba_z_cyfr(&miesiac) {
-                waznosc = Some((miesiac, ostatnie(&rok, 2)));
-            }
+        if let (Some(miesiac), Some(rok)) = (jeden_rozny(&mies), jeden_rozny(&rok))
+            && let Some(miesiac) = liczba_z_cyfr(&miesiac)
+        {
+            waznosc = Some((miesiac, ostatnie(&rok, 2)));
         }
     }
     if cvc.is_none() {
@@ -1511,9 +1503,7 @@ fn hostname_z_url(tekst: &str) -> Option<String> {
         return None;
     }
     let reszta = url[dwukropek + 1..].strip_prefix("//")?;
-    let koniec = reszta
-        .find(|znak| matches!(znak, '/' | '?' | '#'))
-        .unwrap_or(reszta.len());
+    let koniec = reszta.find(['/', '?', '#']).unwrap_or(reszta.len());
     let netloc = &reszta[..koniec];
     if netloc.is_empty() {
         return None;

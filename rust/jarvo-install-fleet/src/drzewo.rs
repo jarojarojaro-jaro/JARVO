@@ -8,8 +8,8 @@ use std::thread;
 use std::time::Duration;
 
 use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::{Prawa, usun_drzewo};
 use jarvo_rdzen::fundament::skrot::{hex, sha256_pliku};
+use jarvo_rdzen::fundament::{Prawa, usun_drzewo};
 use jarvo_rdzen::przenosne;
 use jarvo_rdzen::sciezki::WINDOWS;
 use jarvo_rdzen::system;
