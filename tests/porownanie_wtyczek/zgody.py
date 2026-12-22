@@ -62,6 +62,8 @@ def srodowisko(kat, tryb):
     env = dict(PATH=str(kat / 'bin'), HOME=str(kat / 'dom'), HERMES_HOME=str(home), TERMINAL_CWD=str(projekt),
                PYTHONHASHSEED='0', PYTHONDONTWRITEBYTECODE='1', PYTHONUTF8='1', TZ='UTC', JARVO_ROOT=str(kat),
                JARVO_TRYB_ZGOD=tryb if tryb in ('projekt', 'pytaj', 'auto') else 'projekt')
+    if 'LD_PRELOAD' in os.environ:
+        env['LD_PRELOAD'] = os.environ['LD_PRELOAD']
     if tryb == 'kanban':
         env.update(HERMES_KANBAN_TASK='t_12345678', HERMES_KANBAN_WORKSPACE=str(projekt))
     elif tryb != env['JARVO_TRYB_ZGOD']:
