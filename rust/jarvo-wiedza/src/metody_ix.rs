@@ -307,7 +307,14 @@ fn skarbiec_z_wartosci(v: &Value) -> Result<Skarbiec, Blad> {
             ));
         }
     };
-    Skarbiec::nowy(Path::new(root), &stan)
+    let pomin = match mapa.get("pomin") {
+        Some(Value::Array(lista)) => lista
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    Skarbiec::nowy_z_pominem(Path::new(root), &stan, pomin)
 }
 
 fn skarbiec_dla(mapa: &Map<String, Value>, ix: &Indeks) -> Result<Skarbiec, Blad> {

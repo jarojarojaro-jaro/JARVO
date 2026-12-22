@@ -162,12 +162,13 @@ class Notatka:
 
 
 class Skarbiec:
-    def __init__(self, root, stan=None):
+    def __init__(self, root, stan=None, pomin=()):
         sk = _sk('Skarbiec', root=root, stan=stan)
         self.root, self.stan = Path(sk['root']), Path(sk['stan'])
+        self.pomin = tuple(pomin)
 
     def __jarvo_json__(self):
-        return {'root': str(self.root), 'stan': str(self.stan)}
+        return {'root': str(self.root), 'stan': str(self.stan), 'pomin': list(self.pomin)}
 
     def plik(self, rel):
         return Path(_sk('plik', sk=self, rel=rel))

@@ -24,7 +24,7 @@ pub const OPIS: &str = "Mózg sesji omp: ten sam obieg wiedzy co u Jarva (docs/W
 static KONFIG: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 static SKARBIEC_FN: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 
-const ZRODLO_SKARBIEC: &str = "def zrob(lib, pomin, katalog, stan):\n    class SkarbiecSesji(lib.Skarbiec):\n        def pliki_ze_stanem(self):\n            return {r: v for r, v in super().pliki_ze_stanem().items()\n                    if r not in pomin and r.split(\"/\", 1)[0] not in pomin}\n    return SkarbiecSesji(katalog, stan)\n";
+const ZRODLO_SKARBIEC: &str = "def zrob(lib, pomin, katalog, stan):\n    return lib.Skarbiec(katalog, stan, pomin=tuple(pomin))\n";
 
 /// Klasa `Konfig` (dataclass) z polami i domyślnymi jak w Pythonie.
 #[pyclass(module = "jarvo.mozg_sesji", name = "_KonfigRdzen", subclass)]

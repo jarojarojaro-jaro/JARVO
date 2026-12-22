@@ -193,7 +193,14 @@ fn skarbiec_z_obiektu(sk_val: &Value) -> Result<Skarbiec, Blad> {
             ));
         }
     };
-    Skarbiec::nowy(&root, &stan)
+    let pomin = match sk_map.get("pomin") {
+        Some(Value::Array(lista)) => lista
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_owned))
+            .collect::<Vec<_>>(),
+        _ => Vec::new(),
+    };
+    Skarbiec::nowy_z_pominem(&root, &stan, pomin)
 }
 
 fn skarbiec_z_obj(obj: &Map<String, Value>) -> Result<Skarbiec, Blad> {
