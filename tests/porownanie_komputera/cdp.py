@@ -13,8 +13,6 @@ import os
 import re
 import subprocess
 import threading
-import time
-import types
 from pathlib import Path
 from typing import Any, Callable
 
@@ -523,7 +521,6 @@ class Sterownik:
         self.marka = marka
         self._log_cb = log or (lambda _t: None)
         _most().ustaw_log(self._log_cb)
-        self._wpisane_hasla: set[str] = set()
         self._okna_cache: dict[int, Okno] = {}
         self._odczyt_args: tuple[dict, dict] | None = None
         odp = _most().zadanie(
@@ -599,9 +596,10 @@ class Sterownik:
         return _most().zadanie("sterownik_po_celu", id=self._id)
 
     def _bez_maski_aktywny(self) -> bool:
-        nadpisane = self.__dict__.get("_bez_karty")
-        if nadpisane is not None and getattr(nadpisane, "__func__", None) is not Sterownik._bez_karty:
-            return True
+        for nazwa in ("_bez_karty", "_bez_hasla"):
+            nadpisane = self.__dict__.get(nazwa)
+            if nadpisane is not None and getattr(nadpisane, "__func__", None) is not getattr(Sterownik, nazwa):
+                return True
         return bez_numeru_karty is not _ORYGINALNY_BEZ_NUMERU
 
     def _wywolaj_sterownik(self, nazwa: str, args: dict, konfig: dict,
@@ -959,13 +957,13 @@ class SesjaNatywna:
             if self._zamknieta:
                 return
             self._zamknieta = True
-        try:
-            _most().zadanie("sesja_zamknij", sesja_id=self._id)
-        except Exception:  # noqa: BLE001
-            pass
         _most().wyrejestruj_sesje(self._id)
         try:
             self._wej.sesje.discard(self)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            _most().zadanie("sesja_zamknij", sesja_id=self._id)
         except Exception:  # noqa: BLE001
             pass
         try:
