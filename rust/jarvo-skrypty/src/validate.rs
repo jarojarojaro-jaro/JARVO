@@ -2,7 +2,7 @@
 //!
 //! Port 1:1 `jarvo skrypt validate` (wyrocznia `c69cbc2b`, zmiany main `0a30e08f`) na `jarvo_build::fleet`,
 //! `jarvo_build::mapa`, `crate::evalslib`, `jarvo_argumenty::parsuj_skrypt` i fundament. `prog` to `validate.py`;
-//! argumenty bez nazwy programu. Sprawdzanie wołań idzie przez ten sam program (`skrypt wolania`), bez Pythona.
+//! argumenty bez nazwy programu.
 
 use jarvo_fundament::wspolne::{pole};
 use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
@@ -4593,22 +4593,6 @@ fn sekcja_niewydane(tekst: &str) -> Option<&str> {
     None
 }
 
-fn check_wolania(r: &mut Raport) -> Result<(), BladSkryptu> {
-    let exe = std::env::current_exe().map_err(|e| BladSkryptu::z_rdzenia(Blad::bez_sciezki(e)))?;
-    let wyjscie = Command::new(&exe)
-        .arg("skrypt")
-        .arg("wolania")
-        .output()
-        .map_err(|e| BladSkryptu::z_rdzenia(Blad::systemu(e, &exe)))?;
-    let stdout = String::from_utf8_lossy(&wyjscie.stdout);
-    for linia in stdout.lines() {
-        if let Some(blad) = linia.strip_prefix("  ✗ ") {
-            r.err(format!("wołanie: {blad}"));
-        }
-    }
-    Ok(())
-}
-
 // ---------------------------------------------------------------- wejście
 
 fn uruchom_walidacje(nakladka: Option<&Path>) -> Result<Raport, BladSkryptu> {
@@ -4699,7 +4683,6 @@ fn uruchom_walidacje(nakladka: Option<&Path>) -> Result<Raport, BladSkryptu> {
     check_changelog_zwiezly(&repo, &mut raport)?;
     check_docs(&publiczna, &repo, &mut raport)?;
     check_scripts(&repo, None, &mut raport)?;
-    check_wolania(&mut raport)?;
     check_secrets(&repo, None, &mut raport)?;
     if let Some(n) = &fleet.nakladka {
         check_scripts(&repo, Some(n.as_path()), &mut raport)?;

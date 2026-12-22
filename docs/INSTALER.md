@@ -188,7 +188,7 @@ głównym przekierowują do bootstrapu.
 | Polecenie użytkownika | `jarvo` (`rust/jarvo-logika-instalacji/src/cli.rs`) | `up`, `down`, `status`, `logs`, `update`, `chat`, `panel`, `autostart`, `doctor`, `wiedza`, `rutyny`, `komputer`, `android`, `uninstall`, `version`, `help` |
 | Instalacja natywna | `jarvo/bootstrap/install.sh`, `jarvo/bootstrap/install.ps1`, `rust/jarvo-logika-instalacji/src/instalator.rs` | instalacja na Linux, macOS i Windows bez Dockera |
 | Autostart | `rust/jarvo-logika-instalacji/src/autostart.rs` | Linux: `systemd --user` (`jarvo.service`), macOS: LaunchAgent (`pl.jarvo.nadzorca`), Windows: Harmonogram zadań (`Jarvo-<SID>`) |
-| Testy | [`tests/test_installer.py`](../tests/test_installer.py), [`.github/workflows/installer.yml`](../.github/workflows/installer.yml), [`.github/workflows/natywnie.yml`](../.github/workflows/natywnie.yml) | testy składni i próby na sucho `install.sh` oraz testy instalacji natywnej na Linux, macOS i Windows |
+| Testy | [`.github/workflows/installer.yml`](../.github/workflows/installer.yml), [`.github/workflows/natywnie.yml`](../.github/workflows/natywnie.yml) | testy składni i próby na sucho `install.sh` oraz testy instalacji natywnej na Linux, macOS i Windows |
 
 Polecenia instalacji natywnej: `curl -fsSL …/install.sh | bash` (Linux, macOS) oraz `irm …/install.ps1 | iex` (Windows).
 

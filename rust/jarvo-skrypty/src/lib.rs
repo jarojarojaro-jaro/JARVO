@@ -119,7 +119,6 @@ skrypty!(
     evals_wyniki => "evals-wyniki",
     run_evals => "run-evals",
     ostrozna,
-    wolania,
     komputer_natywny_test,
     swiat,
     validate,

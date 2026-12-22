@@ -69,7 +69,7 @@ i adresy).
 
 Silnik sprawdza je przed działaniem; odmowa nic nie robi.
 - Płatność: kliknięcie przycisku albo linku płatności (cel i przodkowie, wzorce z
-  [`rust/jarvo-logika-komputera/src/infra_zasady.rs`](../infra/komputer/zasady.py), `KATEGORIE = ("platnosc",)`), Enter w takim polu,
+  [`rust/jarvo-logika-komputera/src/infra_zasady.rs`](../rust/jarvo-logika-komputera/src/infra_zasady.rs), `KATEGORIE = ("platnosc",)`), Enter w takim polu,
   pisanie w pole karty, CVV, BLIK albo numeru karty (Luhn) wymagają przejścia do Komputera Jarva.
   Pulpit nie potwierdza sprzedawcy ani kwoty zamówienia. Klucz albo token w tekście: zawsze odmowa.
 - Bez terminali, okna uruchamiania poleceń (xfrun4, appfinder) i menedżera zadań: polecenia idą przez `terminal`
@@ -86,7 +86,7 @@ Silnik sprawdza je przed działaniem; odmowa nic nie robi.
 
 ## Instalacja
 
-- Build ([`jarvo skrypt build`](build.rs), tylko układ natywny na Linuksie) kopiuje `pulpit/plugin` do
+- Build ([`jarvo skrypt build`](../rust/jarvo-build/src/build.rs), tylko układ natywny na Linuksie) kopiuje `pulpit/plugin` do
   `plugins/jarvo-pulpit` razem z `zasady.py`, włącza wtyczkę i dokłada toolset `pulpit` na
   platformach rozmowy i zadań (bez cron) w profilach z `pulpit: true`; `jarvo skrypt validate` nie pozwala wpisać toolsetu
   ręcznie. `jarvo skrypt install_fleet` dowiązuje wtyczkę w tych profilach.

@@ -468,7 +468,7 @@ nie pokazuje. Też `trust: full` (bez `readOnlyHint`); `confirm=true` w `act` i 
 Instalacja bez Dockera i WSL ([NATYWNIE.md](NATYWNIE.md), etap E2; bootstrap `jarvo/bootstrap/`, domyślny od etapu E13).
 Źródło prawdy: [`vendor/natywne.yaml`](../vendor/natywne.yaml), czyli adres, SHA-256 i rozmiar pliku dla każdej
 platformy albo `brak:` z powodem. Z niego `jarvo skrypt natywne generuj` robi `vendor/natywne.lock.json`, który czyta
-instalator. Pliki pobiera u źródła [`rust/jarvo-logika-instalacji/src/pobieracz.rs`](../jarvo/pobieracz.py): sprawdza sumę przed rozpakowaniem
+instalator. Pliki pobiera u źródła [`rust/jarvo-logika-instalacji/src/pobieracz.rs`](../rust/jarvo-logika-instalacji/src/pobieracz.rs): sprawdza sumę przed rozpakowaniem
 i rozpakowuje do `<program>/narzedzia/<nazwa>/<wersja>`. Z tego nic nie hostujemy; licencje są w
 [SOURCES.md](SOURCES.md#instalacja-natywna). Dowiązania z archiwów:
 - na macOS i Linuksie zostają dowiązaniami w katalogu narzędzia (np. `lib/libqpdf.so.30` w qpdf), a cel poza nim to błąd;
