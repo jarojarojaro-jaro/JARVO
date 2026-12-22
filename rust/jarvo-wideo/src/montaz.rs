@@ -138,12 +138,15 @@ fn nowy_katalog_tmp(prefix: &str) -> Result<KatalogTymczasowy, BladSkryptu> {
             czas ^ n.wrapping_mul(0x9e37_79b9_7f4a_7c15)
         );
         let p = baza.join(nazwa);
-        let mut db = fs::DirBuilder::new();
+        #[cfg(not(unix))]
+        let db = fs::DirBuilder::new();
         #[cfg(unix)]
-        {
+        let db = {
             use std::os::unix::fs::DirBuilderExt;
+            let mut db = fs::DirBuilder::new();
             db.mode(0o700);
-        }
+            db
+        };
         match db.create(&p) {
             Ok(()) => return Ok(KatalogTymczasowy(p)),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,

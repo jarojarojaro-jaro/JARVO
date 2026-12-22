@@ -118,6 +118,7 @@ async fn main() {
 }
 
 async fn uruchom() -> Result<(), String> {
+    let wejscie_panelu = przejmij_wejscie().map_err(|e| format!("stdin: {e}"))?;
     let klucz = klucz_z_otoczenia()?;
     let home = home_z_otoczenia()?;
     let port = port_z_otoczenia()?;
@@ -151,7 +152,7 @@ async fn uruchom() -> Result<(), String> {
             if bez_stdin {
                 std::future::pending::<()>().await;
             } else {
-                czekaj_na_eof(hub, rejestr, obserwator).await;
+                czekaj_na_eof(wejscie_panelu, hub, rejestr, obserwator).await;
                 if let Some(siec) = siec {
                     siec.abort();
                 }
@@ -210,12 +211,58 @@ fn port_z_zmiennej(nazwa: &str, domyslny: u16) -> Result<u16, String> {
     }
 }
 
-async fn czekaj_na_eof(hub: strumien::Hub, rejestr: rejestr::Rejestr, obserwator: Option<obserwator::Obserwator>) {
-    let mut stdin = tokio::io::stdin();
-    let mut bufor = [0u8; 1024];
-    while let Ok(n) = stdin.read(&mut bufor).await {
-        if n == 0 {
-            break;
+/// Wejście panelu tylko dla panelu: w jego miejsce wchodzi puste, więc żaden uruchamiany program nie dziedziczy rury,
+/// na której panel czeka (na Windows blokowała start Pythona do końca panelu). `None`, gdy panel nie ma wejścia.
+fn przejmij_wejscie() -> std::io::Result<Option<std::fs::File>> {
+    #[cfg(unix)]
+    {
+        use std::os::fd::{AsRawFd, FromRawFd};
+        let puste = std::fs::File::open("/dev/null")?;
+        // SAFETY: deskryptor z F_DUPFD_CLOEXEC jest nowy i ma jednego właściciela.
+        let wlasne = unsafe {
+            let fd = libc::fcntl(libc::STDIN_FILENO, libc::F_DUPFD_CLOEXEC, 3);
+            (fd >= 0).then(|| std::fs::File::from_raw_fd(fd))
+        };
+        // SAFETY: oba deskryptory są otwarte; dup2 podmienia tylko wejście tego procesu.
+        if unsafe { libc::dup2(puste.as_raw_fd(), libc::STDIN_FILENO) } < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(wlasne)
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::{FromRawHandle, IntoRawHandle};
+        use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation};
+        use windows_sys::Win32::System::Console::{GetStdHandle, STD_INPUT_HANDLE, SetStdHandle};
+        let puste = std::fs::File::open("NUL")?;
+        // SAFETY: po SetStdHandle uchwyt wejścia ma jednego właściciela (zwracany plik), a uchwyt NUL zostaje do końca procesu.
+        unsafe {
+            let uchwyt = GetStdHandle(STD_INPUT_HANDLE);
+            if SetStdHandle(STD_INPUT_HANDLE, puste.into_raw_handle()) == 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            if uchwyt.is_null() || uchwyt == INVALID_HANDLE_VALUE {
+                return Ok(None);
+            }
+            SetHandleInformation(uchwyt, HANDLE_FLAG_INHERIT, 0);
+            Ok(Some(std::fs::File::from_raw_handle(uchwyt)))
+        }
+    }
+}
+
+async fn czekaj_na_eof(
+    wejscie_panelu: Option<std::fs::File>,
+    hub: strumien::Hub,
+    rejestr: rejestr::Rejestr,
+    obserwator: Option<obserwator::Obserwator>,
+) {
+    if let Some(plik) = wejscie_panelu {
+        let mut plik = tokio::fs::File::from_std(plik);
+        let mut bufor = [0u8; 1024];
+        while let Ok(n) = plik.read(&mut bufor).await {
+            if n == 0 {
+                break;
+            }
         }
     }
     if let Some(obs) = obserwator {

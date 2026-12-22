@@ -179,12 +179,15 @@ fn mkdtemp(prefix: &str, katalog: Option<&Path>) -> Result<PathBuf, Blad> {
             .map(|b| char::from(ZNAKI[(*b as usize) % ZNAKI.len()]))
             .collect();
         let p = baza.join(format!("{prefix}{nazwa}"));
-        let mut db = fs::DirBuilder::new();
+        #[cfg(not(unix))]
+        let db = fs::DirBuilder::new();
         #[cfg(unix)]
-        {
+        let db = {
             use std::os::unix::fs::DirBuilderExt;
+            let mut db = fs::DirBuilder::new();
             db.mode(0o700);
-        }
+            db
+        };
         match db.create(&p) {
             Ok(()) => return Ok(system::pathlib(p.as_os_str())),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -371,7 +374,7 @@ pub fn zablokuj(plik: &File, czekaj: bool) -> Result<bool, Blad> {
             let mut o = nakladka_blokady();
             let flagi = LOCKFILE_EXCLUSIVE_LOCK | (if czekaj { 0 } else { LOCKFILE_FAIL_IMMEDIATELY });
             // SAFETY: uchwyt otwartego pliku, struktura OVERLAPPED z przesunięciem na BAJT_BLOKADY.
-            let ok = unsafe { LockFileEx(plik.as_raw_handle() as *mut std::ffi::c_void, flagi, 0, 1, 0, &mut o) };
+            let ok = unsafe { LockFileEx(plik.as_raw_handle(), flagi, 0, 1, 0, &mut o) };
             if ok != 0 {
                 return Ok(true);
             }
@@ -407,7 +410,7 @@ pub fn odblokuj(plik: &File) -> Result<(), Blad> {
         use std::os::windows::io::AsRawHandle;
         let mut o = nakladka_blokady();
         // SAFETY: uchwyt otwartego pliku i ta sama struktura OVERLAPPED co przy blokadzie.
-        let ok = unsafe { UnlockFileEx(plik.as_raw_handle() as *mut std::ffi::c_void, 0, 1, 0, &mut o) };
+        let ok = unsafe { UnlockFileEx(plik.as_raw_handle(), 0, 1, 0, &mut o) };
         if ok == 0 {
             return Err(Blad::bez_sciezki(std::io::Error::last_os_error()));
         }
@@ -430,10 +433,10 @@ pub fn _uzytkownik() -> String {
     #[cfg(windows)]
     {
         for nazwa in ["LOGNAME", "USER", "LNAME", "USERNAME"] {
-            if let Ok(v) = std::env::var(nazwa) {
-                if !v.is_empty() {
-                    return v;
-                }
+            if let Ok(v) = std::env::var(nazwa)
+                && !v.is_empty()
+            {
+                return v;
             }
         }
         "uzytkownik".to_owned()
