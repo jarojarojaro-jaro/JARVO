@@ -476,7 +476,7 @@ fn mac(stan: &mut StanCzuwania) -> io::Result<()> {
         }
     } else if let Some(mut proc) = stan.proc.take()
         && matches!(proc.try_wait(), Ok(None))
-        && wyslij_sygterm(&proc).is_ok()
+        && wyslij_sygterm(&mut proc).is_ok()
         && !czekaj_na_proces(&mut proc, Duration::from_secs(2))
     {
         let _ = proc.kill();
@@ -508,7 +508,7 @@ unsafe extern "C" {
 }
 
 #[cfg(unix)]
-fn wyslij_sygterm(proc: &Child) -> io::Result<()> {
+fn wyslij_sygterm(proc: &mut Child) -> io::Result<()> {
     let pid = i32::try_from(proc.id()).map_err(|_| io::Error::from_raw_os_error(22))?;
     // SAFETY: kill wysyła sygnał SIGTERM do istniejącego procesu potomnego.
     let wynik = unsafe { kill(pid, 15) };
@@ -520,7 +520,7 @@ fn wyslij_sygterm(proc: &Child) -> io::Result<()> {
 }
 
 #[cfg(not(unix))]
-fn wyslij_sygterm(proc: &Child) -> io::Result<()> {
+fn wyslij_sygterm(proc: &mut Child) -> io::Result<()> {
     proc.kill()
 }
 

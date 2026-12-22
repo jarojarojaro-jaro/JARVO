@@ -445,7 +445,7 @@ fn dodaj_path(lista: &mut Vec<(String, String)>, p: &Path, opis: &str) {
 
 #[cfg(windows)]
 fn basename_py(s: &str) -> String {
-    match s.rfind(|c| c == '/' || c == '\\') {
+    match s.rfind(['/', '\\']) {
         Some(i) => s[i + 1..].to_string(),
         None => s.to_string(),
     }

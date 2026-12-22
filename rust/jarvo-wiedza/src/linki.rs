@@ -1022,6 +1022,7 @@ mod testy {
     use std::collections::HashMap;
     use std::ffi::{OsStr, OsString};
     use std::fs;
+    #[cfg(unix)]
     use std::io;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};

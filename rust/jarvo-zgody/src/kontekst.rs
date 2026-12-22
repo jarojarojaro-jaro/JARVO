@@ -461,6 +461,8 @@ fn nazwa_wyjatku_io(e: &io::Error) -> &'static str {
     }
 }
 
+// Windows: zdejmuje atrybut tylko do odczytu po kopii; gałąź unix ustawia tryb przez PermissionsExt.
+#[allow(clippy::permissions_set_readonly_false)]
 pub fn zapisz_tryb(home: &Path, tryb: &str) -> io::Result<PathBuf> {
     let p = sciezka_stanu(Some(home));
     if let Some(rodzic) = p.parent() {
