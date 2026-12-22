@@ -1018,6 +1018,7 @@ pub fn main_z_przerwaniem(
 
 #[cfg(test)]
 mod testy {
+    #[cfg(unix)]
     use std::time::Instant;
 
     use serde_json::json;
