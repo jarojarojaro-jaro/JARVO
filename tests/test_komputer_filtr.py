@@ -12,7 +12,7 @@ import pytest
 from conftest import REPO
 
 sys.path.insert(0, str(REPO))
-from komputer import filtr  # noqa: E402
+from porownanie_komputera import filtr  # noqa: E402
 
 
 def wolny_port() -> int:
