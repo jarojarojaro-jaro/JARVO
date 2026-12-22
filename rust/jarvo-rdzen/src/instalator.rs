@@ -315,7 +315,7 @@ pub fn nazwa_wyjatku_rdzenia(blad: &Blad) -> String {
         .to_owned(),
         Blad::Komunikat { rodzaj, .. } => rodzaj.nazwa().to_owned(),
         Blad::Utf8 { .. } => "UnicodeDecodeError".to_owned(),
-        Blad::Json { .. } => "JSONDecodeError".to_owned(),
+        Blad::Json { .. } => "json.decoder.JSONDecodeError".to_owned(),
     }
 }
 

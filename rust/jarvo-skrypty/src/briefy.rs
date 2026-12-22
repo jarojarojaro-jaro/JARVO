@@ -43,8 +43,13 @@ fn wypisz(blad: bool, tekst: &str) {
 
 /// Uruchamia `briefy.py` z argumentami bez nazwy skryptu (`sys.argv[1:]`).
 pub fn uruchom(argv: &[String]) -> i32 {
-    let domyslne = vec!["synchronizuj".to_owned()];
-    let argumenty = if argv.is_empty() { &domyslne[..] } else { argv };
+    let domyslne;
+    let argumenty = if argv.is_empty() {
+        domyslne = ["synchronizuj".to_owned()];
+        &domyslne[..]
+    } else {
+        argv
+    };
     let sciezki = Sciezki;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     match rdzen::main(argumenty, &sciezki, &mut przerwanie) {

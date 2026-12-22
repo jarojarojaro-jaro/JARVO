@@ -30,7 +30,7 @@ wygrała przetarg, rekrutuje, zmieniła stronę. Zbierasz je do `sygnaly.jsonl` 
    jarvo skrypt przetargi bzp --od <tydzień temu> --cpv 72 [--woj PL14] -o "$P/bzp.jsonl"          # zamawiający
    jarvo skrypt przetargi bzp --od <tydzień temu> --cpv 45 --wyniki -o "$P/wygrane.jsonl"          # zwycięzcy
    jarvo skrypt przetargi ted --od <miesiąc temu> --cpv 72 -o "$P/ted.jsonl"
-   @@PY@@ "$S/leady.py" dodaj "$P" "$P/nowe.jsonl" "$P/bzp.jsonl" …                                       # bez duplikatów
+   jarvo skrypt leady dodaj "$P" "$P/nowe.jsonl" "$P/bzp.jsonl" …                                       # bez duplikatów
    ```
    **Przetargi po frazie:** jedno polecenie z frazami po „|”, nie kilka naraz (wszystkie pytają ten sam serwer
    i czekają na siebie): `bzp --od <14 dni temu> --szukaj "sztuczna inteligencja|chatbot"` (przedmiot zamówienia,

@@ -713,7 +713,8 @@ pub fn biuletyn_stat<Z: Lowca>(
             let mut starsze: i64 = 0;
             while start < granica {
                 przerwanie()?;
-                let koniec = (start + krok).min(granica);
+                // Jak range w biuletynie: limit dotyczy początku partii, ostatnia też jest pełna.
+                let koniec = start.saturating_add(krok).min(numery.len());
                 let partia = przetworz_partie(
                     zrodlo,
                     &numery[start..koniec],

@@ -49,14 +49,14 @@ lemo-wake ma licencję CC BY-NC 4.0, czyli wolno go używać tylko niekomercyjni
 
 ## Start (każde polecenie)
 ```bash
-@@PY@@ "$HERMES_HOME/scripts/lemo_wake.py" sprawdz        # JSON: biblioteka, python, playwright, przeglądarka, modele, zgoda
-@@PY@@ "$HERMES_HOME/scripts/lemo_wake.py" instaluj       # raz (ok. 350 MB, ok. minuty); też gdy "biblioteka": false
-@@PY@@ "$HERMES_HOME/scripts/lemo_wake.py" uruchom -- <polecenie>   # KAŻDY program lemo-wake: zmienne tylko w tym poleceniu
+jarvo skrypt lemo_wake sprawdz        # JSON: biblioteka, python, playwright, przeglądarka, modele, zgoda
+jarvo skrypt lemo_wake instaluj       # raz (ok. 350 MB, ok. minuty); też gdy "biblioteka": false
+jarvo skrypt lemo_wake uruchom -- <polecenie>   # KAŻDY program lemo-wake: zmienne tylko w tym poleceniu
 ```
 `uruchom` ustawia zmienne lemo-wake (`LW`, `LW_WARSTWY`, `LW_PY`, `LEMO_WAKE_MODELS`, `LW_HISTORIA`, `CHROME`) tylko
 dla tego jednego polecenia, tak samo w każdej powłoce i na każdym systemie, bez `eval`. W argumentach piszesz je jako
 `{LW}`, `{LW_PY}`…, bo `$LW` powłoka rozwinie, zanim zmienna istnieje. Niżej `uruchom --` to skrót od
-`@@PY@@ "$HERMES_HOME/scripts/lemo_wake.py" uruchom --`. Pliki do czytania: `LW="@@TOOLS_DIR@@/lemo-wake/skills/wake"`,
+`jarvo skrypt lemo_wake uruchom --`. Pliki do czytania: `LW="@@TOOLS_DIR@@/lemo-wake/skills/wake"`,
 `LW_WARSTWY="@@TOOLS_DIR@@/lemo-wake/skills/layers"`, `LW_HISTORIA="@@TOOLS_DIR@@/lemo-wake-dane/history.jsonl"`
 (przypisanie na początku polecenia: zmienne nie przeżywają między poleceniami).
 

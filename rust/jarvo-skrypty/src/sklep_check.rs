@@ -46,15 +46,6 @@ pub(crate) fn katalog_profilu() -> PathBuf {
     system::pathlib(Path::new("profiles/jarvo-mobile/scripts").as_os_str())
 }
 
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
 fn wypisz_stderr(tekst: &str) {
     if tekst.is_empty() {
         return;

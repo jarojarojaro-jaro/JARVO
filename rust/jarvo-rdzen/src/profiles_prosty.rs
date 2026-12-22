@@ -703,7 +703,7 @@ fn liczba_ujemna(s: &str) -> bool {
 }
 
 fn wyglada_na_opcje(s: &str) -> bool {
-    s.len() > 1 && s.starts_with('-') && !liczba_ujemna(s)
+    s.len() > 1 && s.starts_with('-') && !s.contains(' ') && !liczba_ujemna(s)
 }
 
 fn parsuj_argumenty(argv: &[String]) -> Parsowanie {

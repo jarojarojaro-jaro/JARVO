@@ -16,10 +16,9 @@ use serde_json::{Map, Value};
 use jarvo_rdzen::fundament::json::{prawdziwa, repr_wartosci, tekst_pythona, typ_pythona};
 use jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_rdzen::profiles_aplikacja::{self as rdzen, BladAplikacji, WynikCli};
-use jarvo_rdzen::profiles_aplikacja::Zaleznosci as _;
 use jarvo_rdzen::profiles_mobile_lib;
 use jarvo_rdzen::profiles_paczki::{
-    self, Data as DataPaczki, Odpowiedz as OdpowiedzPaczki, WynikJson, WynikPobrania, WynikZewn,
+    Data as DataPaczki, Odpowiedz as OdpowiedzPaczki, WynikJson, WynikPobrania, WynikZewn,
 };
 use jarvo_rdzen::przenosne::{self, Kodowanie};
 use jarvo_rdzen::system;
@@ -68,7 +67,7 @@ fn katalog_skryptow() -> PathBuf {
     zrealizuj(Path::new("profiles/jarvo-mobile/scripts"))
 }
 
-struct ZaleznosciNatywne {
+pub(crate) struct ZaleznosciNatywne {
     tu: PathBuf,
     szablon: PathBuf,
     moduly: PathBuf,
@@ -77,7 +76,7 @@ struct ZaleznosciNatywne {
 }
 
 impl ZaleznosciNatywne {
-    fn nowe() -> Self {
+    pub(crate) fn nowe() -> Self {
         let tu = katalog_skryptow();
         let profil = tu
             .parent()
@@ -95,65 +94,6 @@ impl ZaleznosciNatywne {
             eas,
             doctor,
         }
-    }
-}
-
-fn blad_z_aplikacji(blad: BladAplikacji) -> Blad {
-    match blad {
-        BladAplikacji::Rdzen(blad) => blad,
-        BladAplikacji::Blad(tekst) => Blad::komunikat(Rodzaj::System, tekst),
-        BladAplikacji::Timeout { cmd, timeout } => {
-            Blad::komunikat(Rodzaj::System, format!("timeout {timeout} s: {}", cmd.join(" ")))
-        }
-        BladAplikacji::IndexError(tekst) => Blad::komunikat(Rodzaj::Indeks, tekst),
-    }
-}
-
-struct PaczkiZaleznosci<'a> {
-    z: &'a mut ZaleznosciNatywne,
-}
-
-impl profiles_paczki::Zaleznosci for PaczkiZaleznosci<'_> {
-    fn szablon(&mut self) -> Result<PathBuf, Blad> {
-        Ok(self.z.szablon())
-    }
-
-    fn czytaj_json(&mut self, p: &Path) -> Result<Value, Blad> {
-        self.z.paczki_czytaj_json(p).map_err(blad_z_aplikacji)
-    }
-
-    fn moduly_zgodnosci(&mut self) -> Result<Vec<String>, Blad> {
-        self.z.zgodnosc_moduly().map_err(blad_z_aplikacji)
-    }
-
-    fn dzis(&mut self) -> Result<DataPaczki, Blad> {
-        self.z.zgodnosc_dzis().map_err(blad_z_aplikacji)
-    }
-
-    fn json_z(
-        &mut self,
-        url: &str,
-        pamiec_h: f64,
-        naglowki: Option<&[(&str, &str)]>,
-    ) -> Result<WynikJson, Blad> {
-        self.z.paczki_json_z(url, pamiec_h, naglowki).map_err(blad_z_aplikacji)
-    }
-
-    fn pobierz(
-        &mut self,
-        url: &str,
-        pamiec_h: f64,
-        naglowki: Option<&[(&str, &str)]>,
-    ) -> Result<WynikPobrania, Blad> {
-        self.z.paczki_pobierz(url, pamiec_h, naglowki).map_err(blad_z_aplikacji)
-    }
-
-    fn rejestr(
-        &mut self,
-        nazwa: &str,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<Value, Blad> {
-        profiles_paczki::rejestr(nazwa, self, przerwanie)
     }
 }
 
@@ -213,11 +153,15 @@ impl rdzen::Zaleznosci for ZaleznosciNatywne {
         self.doctor.clone()
     }
 
-    fn sys_executable(&mut self) -> Result<String, BladAplikacji> {
-        Err(BladAplikacji::Blad(
-            "podgląd w HQ wymaga scripts/jarvo_link.py; natywne wejście aplikacji nie uruchamia Pythona"
-                .to_owned(),
-        ))
+    fn link_hq(
+        &mut self,
+        sciezka: &Path,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<String, BladAplikacji> {
+        przerwanie().map_err(Blad::bez_sciezki)?;
+        let teraz = chrono::Utc::now().timestamp_micros() as f64 / 1e6;
+        crate::jarvo_link::link(sciezka, teraz)
+            .map_err(|blad| BladAplikacji::Blad(format!("jarvo_link: ✗ {blad}")))
     }
 
     fn env_zmienna(&mut self, nazwa: &str) -> Result<Option<String>, BladAplikacji> {

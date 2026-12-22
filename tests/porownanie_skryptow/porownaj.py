@@ -61,6 +61,37 @@ def uruchom(kat, cmd, argv, pliki, stdin, env):
             kat.rename(tmp)
 
 
+def znormalizuj_traceback(stderr: bytes) -> bytes:
+    """Zostaw nagłówek i typ z treścią wyjątku, bez ramek stosu Pythona.
+
+    Ramki (ścieżki stdlib, numery linii, źródło skryptu) to wnętrze interpretera Pythona, którego w Ruście
+    nie ma; zachowanie to kod wyjścia, wyjście i typ z treścią wyjątku. Reszta stderr zostaje bez zmian.
+    """
+    tekst = stderr.decode('utf-8', 'surrogateescape')
+    znacznik = 'Traceback (most recent call last):'
+    if znacznik not in tekst:
+        return stderr
+    linie = tekst.splitlines()
+    wynik = []
+    i = 0
+    while i < len(linie):
+        if linie[i].startswith(znacznik):
+            wynik.append(znacznik)
+            i += 1
+            blok = []
+            while i < len(linie) and not linie[i].startswith(znacznik):
+                blok.append(linie[i])
+                i += 1
+            niepuste = [l for l in blok if l.strip()]
+            if niepuste:
+                ostatnia = next((l for l in niepuste if not l[0].isspace()), niepuste[-1])
+                wynik.append(ostatnia.lstrip())
+        else:
+            wynik.append(linie[i])
+            i += 1
+    return ('\n'.join(wynik) + '\n').encode('utf-8', 'surrogateescape')
+
+
 def porownaj(oryginal, jarvo, biblioteki):
     oryginal = Path(oryginal).resolve()
     jarvo = Path(jarvo).resolve()
@@ -87,6 +118,8 @@ def porownaj(oryginal, jarvo, biblioteki):
             rs = [jarvo, 'skrypt', nazwa]
             a, przed, pamiec_a = uruchom(kat, py, argv, pliki, stdin, env)
             b, po, pamiec_b = uruchom(kat, rs, argv, pliki, stdin, env)
+            a['stderr'] = znormalizuj_traceback(a['stderr'])
+            b['stderr'] = znormalizuj_traceback(b['stderr'])
             licznik[nazwa] += 1
             if po > przed:
                 wolniej[nazwa] += 1

@@ -9,6 +9,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import shlex
+import shutil
 import struct
 import zlib
 
@@ -356,6 +358,16 @@ def _git_commit(tree_sha: str, wiadomosc: str) -> tuple[str, bytes]:
     return _git_obj("commit", dane)
 
 
+def _git_wrapper() -> bytes:
+    """Prawdziwy git w izolowanym PATH próby; bez zapisu indeksu i bez konfiguracji użytkownika."""
+    git = shutil.which("git") or "/usr/bin/git"
+    return (
+        "#!/bin/sh\n"
+        "GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_OPTIONAL_LOCKS=0 "
+        f"exec {shlex.quote(git)} \"$@\"\n"
+    ).encode("utf-8")
+
+
 def _git_repo(pliki_wersji: dict[str, bytes], prefiks: str = "repo") -> tuple[dict[str, bytes], str]:
     """Repo z HEAD (main) na pustym drzewie i refem `wersja` na podanym drzewie; bez indeksu i plików roboczych."""
     obiekty: dict[str, bytes] = {}
@@ -381,6 +393,7 @@ def _git_repo(pliki_wersji: dict[str, bytes], prefiks: str = "repo") -> tuple[di
         b"\tbare = false\n"
         b"\tlogallrefupdates = true\n"
     )
+    pliki["bin/git"] = _git_wrapper()
     return pliki, tree_sha
 
 
@@ -444,7 +457,7 @@ def _wgraj_cases():
     yield (
         "wgraj: z_buildu_puste",
         ["--json", "z-buildu", "repo", "--build", "build"],
-        {"repo/.strona.json": json.dumps(_wgraj_konf()).encode("utf-8")},
+        {"repo/.strona.json": json.dumps(_wgraj_konf()).encode("utf-8"), "bin/git": _git_wrapper()},
         b"",
     )
 

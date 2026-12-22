@@ -7,12 +7,17 @@ use crate::blad::{Blad, Rodzaj};
 use crate::przenosne::{self, Kodowanie};
 use crate::system;
 
+/// Czy liczba z JSON jest zmiennoprzecinkowa (ma kropkę albo wykładnik); bez tego duży int zostaje intem.
+fn liczba_zmiennoprzecinkowa(n: &serde_json::Number) -> bool {
+    n.to_string().bytes().any(|b| matches!(b, b'.' | b'e' | b'E'))
+}
+
 /// Nazwa typu Pythona dla wartości z `json.loads`.
 pub fn typ_pythona(v: &Value) -> &'static str {
     match v {
         Value::Null => "NoneType",
         Value::Bool(_) => "bool",
-        Value::Number(n) if n.is_f64() => "float",
+        Value::Number(n) if liczba_zmiennoprzecinkowa(n) => "float",
         Value::Number(_) => "int",
         Value::String(_) => "str",
         Value::Array(_) => "list",
@@ -57,12 +62,19 @@ pub fn tekst_pythona(v: &Value) -> String {
     match v {
         Value::Null => "None".to_owned(),
         Value::Bool(b) => if *b { "True" } else { "False" }.to_owned(),
-        Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
-            (Some(i), _, _) => i.to_string(),
-            (_, Some(u), _) => u.to_string(),
-            (_, _, Some(f)) => repr_float(f),
-            _ => n.to_string(),
-        },
+        Value::Number(n) => {
+            let zapis = n.to_string();
+            if liczba_zmiennoprzecinkowa(n) {
+                match zapis.parse::<f64>() {
+                    Ok(f) => repr_float(f),
+                    Err(_) => zapis,
+                }
+            } else if zapis == "-0" {
+                "0".to_owned()
+            } else {
+                zapis
+            }
+        }
         Value::String(s) => s.clone(),
         Value::Array(a) => format!("[{}]", a.iter().map(repr_wartosci).collect::<Vec<_>>().join(", ")),
         Value::Object(o) => format!(

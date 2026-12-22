@@ -125,7 +125,7 @@ Ustalenie high/critical zatrzymuje build, chyba że ktoś je przeczytał i dopis
 [`vendor/skan-wyjatki.yaml`](../vendor/skan-wyjatki.yaml) (z powodem). Wyjątek jest przypięty do commitu źródła,
 więc po zmianie `rev` w locku nowa wersja cudzego skilla przechodzi przegląd od nowa. Skille z obrazu Hermesa
 tylko raportujemy (Hermes instaluje je jako wbudowane). Ręczny skan kandydata przed dodaniem do locka:
-`python3 scripts/skan_skilli.py <katalog> --hermes-src <checkout>`.
+`jarvo skrypt skan_skilli <katalog> --hermes-src <checkout>`.
 
 | Źródło | Commit | Licencja | Dla kogo |
 |---|---|---|---|

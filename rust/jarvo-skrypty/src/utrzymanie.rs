@@ -8,12 +8,10 @@ use std::path::{Path, PathBuf};
 
 use jarvo_rdzen::blad::{Blad, Rodzaj};
 use jarvo_rdzen::fundament::json::{prawdziwa as prawda, tekst_pythona};
-use jarvo_rdzen::fundament::sciezka::{rodzic_pathlib, zlacz_wiele};
 use jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_rdzen::profiles_aplikacja::{self, BladAplikacji};
 use jarvo_rdzen::profiles_audyt_mobilny::{self, BladMobilny, Mobilne};
 use jarvo_rdzen::profiles_mobile_lib;
-use jarvo_rdzen::profiles_paczki::{Data as DataPaczki, Odpowiedz, WynikJson, WynikPobrania, WynikZewn};
 use jarvo_rdzen::profiles_utrzymanie as rdzen;
 use jarvo_rdzen::profiles_wydanie::{self, BladWydania};
 use serde_json::Value;
@@ -304,201 +302,6 @@ impl profiles_wydanie::Zaleznosci<rdzen::BladUtrzymania> for WydanieAdapter {
     }
 }
 
-struct AplikacjaZaleznosci;
-
-impl profiles_aplikacja::Zaleznosci for AplikacjaZaleznosci {
-    fn tu(&self) -> PathBuf {
-        crate::sklep_check::katalog_profilu()
-    }
-
-    fn szablon(&self) -> PathBuf {
-        let tu = crate::sklep_check::katalog_profilu();
-        let rodzic = rodzic_pathlib(&tu);
-        zlacz_wiele(&rodzic, &["templates", "expo-jarvo"])
-    }
-
-    fn moduly(&self) -> PathBuf {
-        let tu = crate::sklep_check::katalog_profilu();
-        let rodzic = rodzic_pathlib(&tu);
-        zlacz_wiele(&rodzic, &["templates", "moduly"])
-    }
-
-    fn eas(&self) -> String {
-        profiles_mobile_lib::eas_cli()
-    }
-
-    fn doctor(&self) -> String {
-        std::env::var("JARVO_EXPO_DOCTOR").unwrap_or_else(|_| profiles_aplikacja::DOCTOR_DOMYSLNE.to_owned())
-    }
-
-    fn sys_executable(&mut self) -> Result<String, BladAplikacji> {
-        std::env::current_exe()
-            .map(|p| p.to_string_lossy().into_owned())
-            .map_err(|e| BladAplikacji::Rdzen(Blad::bez_sciezki(e)))
-    }
-
-    fn env_zmienna(&mut self, nazwa: &str) -> Result<Option<String>, BladAplikacji> {
-        Ok(std::env::var(nazwa).ok())
-    }
-
-    fn polecenie(&mut self, cmd: &[String]) -> Result<Vec<String>, BladAplikacji> {
-        polecenie_mobile(cmd).map_err(BladAplikacji::Rdzen)
-    }
-
-    fn env_procesu(&mut self) -> Result<Vec<(String, String)>, BladAplikacji> {
-        Ok(env_procesu())
-    }
-
-    fn zgodnosc_ocen(&mut self, zg: &Value) -> Result<Value, BladAplikacji> {
-        crate::sklep_check::zgodnosc::ocen(zg).map_err(BladAplikacji::Rdzen)
-    }
-
-    fn zgodnosc_wczytaj(&mut self, sciezka: &Path) -> Result<Value, BladAplikacji> {
-        crate::sklep_check::zgodnosc::wczytaj(sciezka).map_err(BladAplikacji::Rdzen)
-    }
-
-    fn zgodnosc_raport_md(&mut self, w: &Value) -> Result<String, BladAplikacji> {
-        crate::sklep_check::zgodnosc::raport_md(w).map_err(BladAplikacji::Rdzen)
-    }
-
-    fn wczytaj_yaml(&mut self, sciezka: &Path) -> Result<Value, BladAplikacji> {
-        self.zgodnosc_wczytaj(sciezka)
-    }
-
-    fn modul_do_klucza(&mut self) -> Result<Vec<(String, String)>, BladAplikacji> {
-        Ok(crate::sklep_check::zgodnosc::modul_do_klucza())
-    }
-
-    fn zgodnosc_moduly(&mut self) -> Result<Vec<String>, BladAplikacji> {
-        Ok(crate::sklep_check::zgodnosc::moduly())
-    }
-
-    fn zgodnosc_dzis(&mut self) -> Result<DataPaczki, BladAplikacji> {
-        let d = profiles_mobile_lib::dzis().map_err(BladAplikacji::Rdzen)?;
-        Ok(DataPaczki {
-            rok: d.rok,
-            miesiac: d.miesiac,
-            dzien: d.dzien,
-        })
-    }
-
-    fn paczki_czytaj_json(&mut self, p: &Path) -> Result<Value, BladAplikacji> {
-        Ok(profiles_mobile_lib::czytaj_json(p))
-    }
-
-    fn paczki_json_z(
-        &mut self,
-        url: &str,
-        pamiec_h: f64,
-        naglowki: Option<&[(&str, &str)]>,
-    ) -> Result<WynikJson, BladAplikacji> {
-        let opcje = profiles_mobile_lib::Opcje {
-            pamiec_h,
-            timeout: 25,
-            max_mb: 4,
-            naglowki: naglowki
-                .map(|p| {
-                    p.iter()
-                        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-                        .collect()
-                })
-                .unwrap_or_default(),
-            max_przekierowan: 5,
-            roboty: false,
-        };
-        let cache = profiles_mobile_lib::cache_path().map_err(BladAplikacji::Rdzen)?;
-        let pauza = profiles_mobile_lib::pauza_s().map_err(BladAplikacji::Rdzen)?;
-        let mut sygnal = || -> io::Result<()> { Ok(()) };
-        match profiles_mobile_lib::json_z(url, &opcje, &cache, pauza, &mut sygnal) {
-            Ok(v) => Ok(WynikZewn::Ok(v)),
-            Err(Blad::Komunikat {
-                rodzaj: Rodzaj::Polaczenie | Rodzaj::Blokada | Rodzaj::ZlaWartosc,
-                tekst,
-            }) => Ok(WynikZewn::Lapiety(tekst)),
-            Err(e) => Err(BladAplikacji::Rdzen(e)),
-        }
-    }
-
-    fn paczki_pobierz(
-        &mut self,
-        url: &str,
-        pamiec_h: f64,
-        naglowki: Option<&[(&str, &str)]>,
-    ) -> Result<WynikPobrania, BladAplikacji> {
-        let opcje = profiles_mobile_lib::Opcje {
-            pamiec_h,
-            timeout: 25,
-            max_mb: 4,
-            naglowki: naglowki
-                .map(|p| {
-                    p.iter()
-                        .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
-                        .collect()
-                })
-                .unwrap_or_default(),
-            max_przekierowan: 5,
-            roboty: false,
-        };
-        let cache = profiles_mobile_lib::cache_path().map_err(BladAplikacji::Rdzen)?;
-        let pauza = profiles_mobile_lib::pauza_s().map_err(BladAplikacji::Rdzen)?;
-        let mut sygnal = || -> io::Result<()> { Ok(()) };
-        match profiles_mobile_lib::pobierz(url, &opcje, &cache, pauza, &mut sygnal) {
-            Ok(o) => Ok(WynikZewn::Ok(Odpowiedz {
-                kod: o.kod,
-                tresc: o.tresc,
-            })),
-            Err(Blad::Komunikat {
-                rodzaj: Rodzaj::Polaczenie | Rodzaj::Blokada | Rodzaj::ZlaWartosc,
-                tekst,
-            }) => Ok(WynikZewn::Lapiety(tekst)),
-            Err(e) => Err(BladAplikacji::Rdzen(e)),
-        }
-    }
-
-    fn ikony(
-        &mut self,
-        kat: &Path,
-        a: &Value,
-        logo: Option<&Path>,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<Vec<String>, BladAplikacji> {
-        let tu = self.tu();
-        profiles_aplikacja::ikony(&tu, kat, a, logo, self, przerwanie)
-    }
-
-    fn ustaw(
-        &mut self,
-        kat: &Path,
-        a: &Value,
-        zg: &Value,
-        logo: Option<&Path>,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<Value, BladAplikacji> {
-        profiles_aplikacja::ustaw(kat, a, zg, logo, self, przerwanie)
-    }
-
-    fn nowa(
-        &mut self,
-        kat: &Path,
-        a: &Value,
-        zg: &Value,
-        logo: Option<&Path>,
-        instaluj: bool,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<Value, BladAplikacji> {
-        profiles_aplikacja::nowa(kat, a, zg, logo, instaluj, self, przerwanie)
-    }
-
-    fn sprawdz(
-        &mut self,
-        kat: &Path,
-        siec: bool,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<Value, BladAplikacji> {
-        profiles_aplikacja::sprawdz(kat, siec, self, przerwanie)
-    }
-}
-
 struct ZaleznosciNatywne;
 
 impl rdzen::Zaleznosci for ZaleznosciNatywne {
@@ -542,7 +345,7 @@ impl rdzen::Zaleznosci for ZaleznosciNatywne {
     }
 
     fn sprawdz_aplikacje(&mut self, kat: &Path, siec: bool) -> Result<Value, rdzen::BladUtrzymania> {
-        let mut z = AplikacjaZaleznosci;
+        let mut z = crate::aplikacja::ZaleznosciNatywne::nowe();
         let mut przerwanie = || -> io::Result<()> { Ok(()) };
         profiles_aplikacja::sprawdz(kat, siec, &mut z, &mut przerwanie)
             .map_err(blad_aplikacji_na_utrzymania)

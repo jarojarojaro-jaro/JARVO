@@ -75,7 +75,7 @@ Ryzyko: <co może się pogorszyć>
 
 ## Poczekalnia skilli (zapisy agentów czekają na zgodę)
 Specjaliści mają `skills.write_approval: true`: skill, który agent sam utworzy albo poprawi, nie wchodzi od razu do
-profilu, tylko czeka w poczekalni. Zbiera je `@@PY@@ "$HERMES_HOME/scripts/poczekalnia.py" lista` (skan tymi samymi wzorcami
+profilu, tylko czeka w poczekalni. Zbiera je `jarvo skrypt poczekalnia lista` (skan tymi samymi wzorcami
 co skille zewnętrzne, odcisk każdej wersji, wiek wpisu).
 1. Każdy wpis oceń jak propozycję: czy dubluje istniejący skill albo SOUL, czy jest sprawdzalny, czy nie rozszerza
    uprawnień agenta. `blokuje: true` (ustalenie high/critical) → zaproponuj odrzucenie, nigdy zatwierdzenie.

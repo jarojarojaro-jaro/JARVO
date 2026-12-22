@@ -2408,15 +2408,7 @@ fn parsuj_kontakt(prog: &str, reszta: &[String]) -> Result<Result<Polecenie, Str
                     brak_wartosci(prog, szablon, "kontakt", "--z-html")
                 })?);
             }
-            _ if arg.starts_with('-') && arg != "-" => {
-                let reszta: Vec<String> = std::iter::once(arg.clone()).chain(iterator.cloned()).collect();
-                return Err(blad_argumentu(
-                    POMOC_TOP,
-                    prog,
-                    None,
-                    &format!("unrecognized arguments: {}", reszta.join(" ")),
-                ));
-            }
+            _ if arg.starts_with('-') && arg != "-" => extra.push(arg.clone()),
             _ => {
                 if url.is_none() {
                     url = Some(arg.clone());
@@ -2470,15 +2462,7 @@ fn parsuj_zmiana(prog: &str, reszta: &[String]) -> Result<Result<Polecenie, Stri
                     brak_wartosci(prog, szablon, "zmiana", "--baza")
                 })?);
             }
-            _ if arg.starts_with('-') && arg != "-" => {
-                let reszta: Vec<String> = std::iter::once(arg.clone()).chain(iterator.cloned()).collect();
-                return Err(blad_argumentu(
-                    POMOC_TOP,
-                    prog,
-                    None,
-                    &format!("unrecognized arguments: {}", reszta.join(" ")),
-                ));
-            }
+            _ if arg.starts_with('-') && arg != "-" => extra.push(arg.clone()),
             _ => {
                 if url.is_none() {
                     url = Some(arg.clone());

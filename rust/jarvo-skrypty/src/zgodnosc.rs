@@ -226,7 +226,6 @@ konto_google: organizacja  # organizacja (numer D-U-N-S) | osobiste (test zamkni
 
 #[derive(Debug)]
 enum BladSkryptu {
-    SystemExit(String),
     Inny(String),
 }
 
@@ -1019,10 +1018,6 @@ pub fn uruchom(argv: &[String]) -> i32 {
     };
     match uruchom_pola(&pola) {
         Ok(kod) => kod,
-        Err(BladSkryptu::SystemExit(msg)) => {
-            wypisz_stderr(&format!("{msg}\n"));
-            1
-        }
         Err(BladSkryptu::Inny(msg)) => {
             wypisz_stderr(&msg);
             if !msg.ends_with('\n') {
