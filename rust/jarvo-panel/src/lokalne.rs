@@ -3,7 +3,8 @@
 //! i `POST /app/lokalne/uruchom`. Ścieżki bez prefiksu wtyczki; rodzic dokłada prefiks, klucz panelu i globalny
 //! CSRF zapisu. `home` to korzeń danych Hermesa (`HERMES_HOME`), katalog Jarva z `JARVO_DATA_DIR` albo `home/jarvo`.
 //! Wykrywanie serwerów i podpięcie działają bez Pythona; instalacja modelu idzie przez `jarvo local-ai zainstaluj`
-//! z PATH, a plan, Hugging Face i uruchomienie mają własną logikę w Ruście.
+//! z PATH, a plan, Hugging Face i uruchomienie mają własną logikę w Ruście. `router` zwraca też uchwyt
+//! `Lokalne` (Clone) z metodami serwerów, rozmiarów, trybu lekkiego i metryk; ten sam stan widzi `komendy.rs`.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -280,6 +281,7 @@ struct Stan {
     http: reqwest::Client,
     serwery_cache: Mutex<Option<(Instant, Vec<Value>)>>,
     serwery_zamek: tokio::sync::Mutex<()>,
+    rozmiary_cache: Mutex<Option<(Instant, Map<String, Value>)>>,
     plan_cache: Mutex<Option<(Instant, Value)>>,
     instalacja: Mutex<Value>,
     podlacz_zamek: tokio::sync::Mutex<()>,
@@ -316,10 +318,269 @@ impl Stan {
             http,
             serwery_cache: Mutex::new(None),
             serwery_zamek: tokio::sync::Mutex::new(()),
+            rozmiary_cache: Mutex::new(None),
             plan_cache: Mutex::new(None),
             instalacja: Mutex::new(stan_instalacji_poczatkowy()),
             podlacz_zamek: tokio::sync::Mutex::new(()),
         }
+    }
+}
+
+/// Uchwyt do wspólnego stanu modeli lokalnych: trasy `/app/lokalne` i komendy panelu (`komendy.rs`) widzą
+/// te same cache serwerów, rozmiarów i ustawień.
+#[derive(Clone)]
+pub(crate) struct Lokalne {
+    stan: Arc<Stan>,
+}
+
+impl Lokalne {
+    pub(crate) async fn serwery(&self, odswiez: bool) -> Vec<Value> {
+        serwery(&self.stan, odswiez).await
+    }
+
+    pub(crate) fn ustawienie(&self) -> Value {
+        ustawienie(&self.stan)
+    }
+
+    pub(crate) async fn sprawdz_adres(&self, adres: &str, czas: f64) -> bool {
+        sprawdz_http(self.stan.http.clone(), adres.to_owned(), String::new(), czas)
+            .await
+            .is_ok()
+    }
+
+    pub(crate) async fn sprawdz_podlaczony(&self) -> Map<String, Value> {
+        let d = self.ustawienie();
+        if !d.get("wlaczony").is_some_and(prawdziwa) {
+            return Map::new();
+        }
+        let adres = d
+            .get("adres")
+            .filter(|v| prawdziwa(v))
+            .map(tekst_pythona)
+            .unwrap_or_default();
+        let adres = system::py_strip(&adres).to_owned();
+        if adres.is_empty() {
+            return Map::new();
+        }
+        sprawdz_http(self.stan.http.clone(), adres, String::new(), 1.5)
+            .await
+            .unwrap_or_default()
+    }
+
+    fn stan_uslugi(&self) -> Value {
+        if !self.stan.dostepne {
+            return Value::Object(Map::new());
+        }
+        let Some(u) = uklad_instalacji() else {
+            return Value::Object(Map::new());
+        };
+        let stan = wczytaj_json(&u.stan.join(PLIK_USLUGI));
+        if stan.is_object() {
+            stan
+        } else {
+            Value::Object(Map::new())
+        }
+    }
+
+    pub(crate) async fn rozmiary_podlaczonego(&self, odswiez: bool) -> Map<String, Value> {
+        {
+            let cache = self
+                .stan
+                .rozmiary_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if !odswiez
+                && let Some((kiedy, mapa)) = cache.as_ref()
+                && kiedy.elapsed().as_secs_f64() < PAMIEC_S
+            {
+                return mapa.clone();
+            }
+        }
+        let d = self.ustawienie();
+        let mut adres = if d.get("wlaczony").is_some_and(prawdziwa) {
+            d.get("adres")
+                .filter(|v| prawdziwa(v))
+                .map(tekst_pythona)
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
+        adres = system::py_strip(&adres).to_owned();
+        let stan = self.stan_uslugi();
+        if adres.is_empty()
+            && let Some(port) = stan.get("port").and_then(int_pythona).filter(|p| *p > 0)
+        {
+            adres = format!("http://127.0.0.1:{port}/v1");
+        }
+        let wynik = if adres.is_empty() {
+            Map::new()
+        } else {
+            rozmiary(&self.stan.http, &adres, "", 1.5, Some(&stan))
+                .await
+                .unwrap_or_default()
+        };
+        {
+            let mut cache = self
+                .stan
+                .rozmiary_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            *cache = Some((Instant::now(), wynik.clone()));
+        }
+        wynik
+    }
+
+    pub(crate) async fn tryb_dla(&self, model: &str, dostawca: &str, wybor: &str) -> Value {
+        let dost = system::py_strip(dostawca).to_lowercase();
+        let dost = dost.strip_prefix("custom:").unwrap_or(dost.as_str()).to_owned();
+        let mut info: Option<Map<String, Value>> = None;
+        if dost == DOSTAWCA {
+            let mapa = self.rozmiary_podlaczonego(false).await;
+            let mut inf = mapa.get(model).and_then(Value::as_object).cloned();
+            if inf.is_none() && mapa.len() == 1 {
+                inf = mapa.values().next().and_then(Value::as_object).cloned();
+            }
+            if let Some(pp) = self.prefill_z_metryk(model).await {
+                let mut m = inf.unwrap_or_default();
+                m.insert("prefill_ts".to_owned(), Value::from(pp));
+                inf = Some(m);
+            }
+            info = inf;
+        }
+        tryb_dla_z_info(model, dostawca, wybor, info.as_ref())
+    }
+
+    async fn iter_metryki(&self, model: &str) -> Vec<Map<String, Value>> {
+        let d = self.ustawienie();
+        let adres = if d.get("wlaczony").is_some_and(prawdziwa) {
+            let a = d
+                .get("adres")
+                .filter(|v| prawdziwa(v))
+                .map(tekst_pythona)
+                .unwrap_or_default();
+            system::py_strip(&a).trim_end_matches('/').to_owned()
+        } else {
+            String::new()
+        };
+        if adres.is_empty() {
+            return Vec::new();
+        }
+        let baza = adres.strip_suffix("/v1").unwrap_or(&adres).to_owned();
+        let mut sciezki = Vec::new();
+        if !model.is_empty() {
+            sciezki.push(format!("/upstream/{}/metrics", quote_hf(model, false)));
+        }
+        sciezki.push("/metrics".to_owned());
+        let mut out = Vec::new();
+        let naglowki: [(&str, String); 0] = [];
+        for sciezka in sciezki {
+            let url = format!("{baza}{sciezka}");
+            let Ok((status, bajty)) = http_get(
+                &self.stan.http,
+                &url,
+                &naglowki,
+                Duration::from_secs_f64(1.0),
+                ODPOWIEDZ_MAKS,
+            )
+            .await
+            else {
+                continue;
+            };
+            if !(200..300).contains(&status) {
+                continue;
+            }
+            let tekst = String::from_utf8_lossy(&bajty);
+            let mut wartosci = Map::new();
+            for linia in ftekst::linie(tekst.as_ref()) {
+                if linia.starts_with('#') || !linia.contains(' ') {
+                    continue;
+                }
+                let Some((nazwa, liczba)) = linia.rsplit_once(' ') else {
+                    continue;
+                };
+                let Ok(v) = liczba.parse::<f64>() else {
+                    continue;
+                };
+                let klucz = nazwa
+                    .split('{')
+                    .next()
+                    .unwrap_or("")
+                    .rsplit(':')
+                    .next()
+                    .unwrap_or("")
+                    .to_owned();
+                wartosci.insert(klucz, Value::from(v));
+            }
+            if !wartosci.is_empty() {
+                out.push(wartosci);
+            }
+        }
+        out
+    }
+
+    pub(crate) async fn prefill_z_metryk(&self, model: &str) -> Option<f64> {
+        if model.is_empty() {
+            return None;
+        }
+        for wartosci in self.iter_metryki(model).await {
+            let tokeny = wartosci
+                .iter()
+                .find(|(k, _)| k.ends_with("prompt_tokens_total"))
+                .and_then(|(_, v)| v.as_f64())
+                .unwrap_or(0.0);
+            let sekundy = wartosci
+                .iter()
+                .find(|(k, _)| k.ends_with("prompt_seconds_total"))
+                .and_then(|(_, v)| v.as_f64())
+                .unwrap_or(0.0);
+            if tokeny >= PREFILL_METRYKI_MIN && sekundy > 0.0 {
+                return Some(zaokr(tokeny / sekundy, 1));
+            }
+        }
+        None
+    }
+
+    pub(crate) async fn metryki_generowania(&self, model: &str) -> Option<Map<String, Value>> {
+        for wartosci in self.iter_metryki(model).await {
+            let tokeny = pierwsza_metryka(&wartosci, &GEN_TOKENY_SUFIKSY);
+            let sekundy = pierwsza_metryka(&wartosci, &GEN_SEKUNDY_SUFIKSY);
+            let tempo = pierwsza_metryka(&wartosci, &GEN_TEMPO_SUFIKSY);
+            if tokeny.is_some() || tempo.is_some() {
+                let mut out = Map::new();
+                out.insert("tokeny".to_owned(), tokeny.map(Value::from).unwrap_or(Value::Null));
+                out.insert("sekundy".to_owned(), sekundy.map(Value::from).unwrap_or(Value::Null));
+                out.insert("tempo".to_owned(), tempo.map(Value::from).unwrap_or(Value::Null));
+                return Some(out);
+            }
+        }
+        None
+    }
+
+    pub(crate) async fn model_lokalny(&self, chciany: &str) -> Option<Map<String, Value>> {
+        let d = self.ustawienie();
+        if !d.get("wlaczony").is_some_and(prawdziwa) {
+            return None;
+        }
+        let modele = self.sprawdz_podlaczony().await;
+        if modele.is_empty() {
+            return None;
+        }
+        let wyb = d
+            .get("model")
+            .filter(|v| prawdziwa(v))
+            .map(tekst_pythona)
+            .unwrap_or_default();
+        let model = if !chciany.is_empty() && modele.contains_key(chciany) {
+            chciany.to_owned()
+        } else if modele.contains_key(&wyb) {
+            wyb
+        } else {
+            modele.keys().next().cloned().unwrap_or_default()
+        };
+        let mut out = Map::new();
+        out.insert("provider".to_owned(), Value::String(DOSTAWCA.to_owned()));
+        out.insert("model".to_owned(), Value::String(model));
+        Some(out)
     }
 }
 
@@ -961,6 +1222,1212 @@ async fn sprawdz_http(
         Ok(wynik) => wynik,
         Err(_) => Err(BladLokalnego::nowy("nie_openai", &adres)),
     }
+}
+
+const PROG_PARAMETROW_MLD: f64 = 8.0;
+const PROG_OKNA_LEKKI: i64 = 64_000;
+const PROG_PREFILL_PELNY: f64 = 800.0;
+const PREFILL_METRYKI_MIN: f64 = 2000.0;
+const GEN_TOKENY_SUFIKSY: [&str; 6] = [
+    "tokens_predicted_total",
+    "predicted_tokens_total",
+    "generation_tokens_total",
+    "completion_tokens_total",
+    "output_tokens_total",
+    "decode_tokens_total",
+];
+const GEN_SEKUNDY_SUFIKSY: [&str; 6] = [
+    "tokens_predicted_seconds_total",
+    "predicted_tokens_seconds_total",
+    "generation_seconds_total",
+    "completion_seconds_total",
+    "output_seconds_total",
+    "decode_seconds_total",
+];
+const GEN_TEMPO_SUFIKSY: [&str; 3] = [
+    "predicted_tokens_seconds",
+    "generation_tokens_per_second",
+    "decode_tokens_per_second",
+];
+const GGUF_POLA: [(&str, &str); 12] = [
+    ("block_count", "warstwy"),
+    ("embedding_length", "wymiar"),
+    ("attention.head_count", "glowy"),
+    ("attention.head_count_kv", "glowy_kv"),
+    ("attention.key_length", "wymiar_klucza"),
+    ("attention.value_length", "wymiar_wartosci"),
+    ("context_length", "okno_treningu"),
+    ("feed_forward_length", "ffn"),
+    ("expert_count", "eksperci"),
+    ("expert_used_count", "eksperci_aktywni"),
+    ("expert_feed_forward_length", "ffn_eksperta"),
+    ("expert_shared_feed_forward_length", "ffn_wspolny"),
+];
+
+fn pierwsza_metryka(wartosci: &Map<String, Value>, sufiksy: &[&str]) -> Option<f64> {
+    for suf in sufiksy {
+        for (k, v) in wartosci {
+            if k.ends_with(suf) {
+                return v.as_f64();
+            }
+        }
+    }
+    None
+}
+
+fn liczba_mld(tekst: &str) -> Option<f64> {
+    let v = tekst.replace(',', ".").trim().parse::<f64>().ok()?;
+    (0.05..=10000.0).contains(&v).then_some(v)
+}
+
+fn znak_przed(s: &str, start: usize) -> Option<char> {
+    s[..start].chars().next_back()
+}
+
+fn znak_po(s: &str, end: usize) -> Option<char> {
+    s[end..].chars().next()
+}
+
+fn granica_alnum(s: &str, start: usize, end: usize) -> bool {
+    !znak_przed(s, start).is_some_and(|c| c.is_ascii_alphanumeric())
+        && !znak_po(s, end).is_some_and(|c| c.is_ascii_alphanumeric())
+}
+
+fn granica_myslnika(s: &str, start: usize, end: usize) -> bool {
+    !znak_przed(s, start).is_some_and(|c| c.is_ascii_alphanumeric() || c == '.' || c == ',')
+        && !znak_po(s, end).is_some_and(|c| c.is_ascii_alphanumeric())
+}
+
+pub(crate) fn parsuj_parametry_z_nazwy(tekst: &str) -> (Option<f64>, Option<f64>) {
+    static MOE_NAZWA: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)(\d+(?:[.,]\d+)?)\s*b[-_ ]+a(\d+(?:[.,]\d+)?)\s*b").expect("wzór MoE")
+    });
+    static MOE_AKTYWNE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)a(\d+(?:[.,]\d+)?)\s*b").expect("wzór aktywnych"));
+    static MOE_RAZY: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)(\d+)\s*x\s*(\d+(?:[.,]\d+)?)\s*b").expect("wzór 8x7B"));
+    static MYSLNIK_B: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)(\d+)-(\d+)\s*b").expect("wzór myślnika"));
+    static ROZMIAR_B: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)(\d+(?:[.,]\d+)?)\s*b").expect("wzór rozmiaru B"));
+    static ROZMIAR_M: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)(\d+(?:[.,]\d+)?)\s*m").expect("wzór rozmiaru M"));
+    let s = tekst.trim();
+    if s.is_empty() {
+        return (None, None);
+    }
+    if let Some(caps) = MOE_NAZWA.captures_iter(s).find(|c| {
+        let m = c.get(0).expect("całe dopasowanie");
+        granica_alnum(s, m.start(), m.end())
+    }) {
+        let c = caps.get(1).and_then(|m| liczba_mld(m.as_str()));
+        let a = caps.get(2).and_then(|m| liczba_mld(m.as_str()));
+        if let (Some(c), Some(a)) = (c, a)
+            && a <= c
+        {
+            return (Some(c), Some(a));
+        }
+    }
+    if let Some(caps) = MOE_RAZY.captures_iter(s).find(|c| {
+        let m = c.get(0).expect("całe dopasowanie");
+        granica_alnum(s, m.start(), m.end())
+    }) {
+        let ile = caps.get(1).and_then(|m| m.as_str().parse::<i64>().ok());
+        let szt = caps.get(2).and_then(|m| liczba_mld(m.as_str()));
+        if let (Some(ile), Some(szt)) = (ile, szt)
+            && ile >= 2
+        {
+            let cal = zaokr(ile as f64 * szt, 2);
+            let akt = zaokr(cal.min(2.0 * szt), 2);
+            return (Some(cal), Some(akt));
+        }
+    }
+    let mut cal = None;
+    if let Some(caps) = MYSLNIK_B.captures_iter(s).find(|c| {
+        let m = c.get(0).expect("całe dopasowanie");
+        granica_myslnika(s, m.start(), m.end())
+    }) && let (Some(a), Some(b)) = (
+        caps.get(1).and_then(|m| m.as_str().parse::<i64>().ok()),
+        caps.get(2).and_then(|m| m.as_str().parse::<i64>().ok()),
+    ) {
+        cal = liczba_mld(&format!("{a}.{b}"));
+    }
+    if cal.is_none()
+        && let Some(caps) = ROZMIAR_B.captures_iter(s).find(|c| {
+            let m = c.get(0).expect("całe dopasowanie");
+            granica_alnum(s, m.start(), m.end())
+        })
+    {
+        cal = caps.get(1).and_then(|m| liczba_mld(m.as_str()));
+    }
+    if cal.is_none()
+        && let Some(caps) = ROZMIAR_M.captures_iter(s).find(|c| {
+            let m = c.get(0).expect("całe dopasowanie");
+            granica_alnum(s, m.start(), m.end())
+        })
+    {
+        if let Some(v) = caps.get(1).and_then(|m| liczba_mld(m.as_str()))
+            && v >= 50.0
+        {
+            cal = Some(zaokr(v / 1000.0, 3));
+        }
+    }
+    let Some(cal) = cal else {
+        return (None, None);
+    };
+    if let Some(caps) = MOE_AKTYWNE.captures_iter(s).find(|c| {
+        let m = c.get(0).expect("całe dopasowanie");
+        granica_alnum(s, m.start(), m.end())
+    }) && let Some(akt) = caps.get(1).and_then(|m| liczba_mld(m.as_str()))
+        && akt <= cal
+    {
+        return (Some(cal), Some(akt));
+    }
+    (Some(cal), Some(cal))
+}
+
+struct ArchParametry {
+    warstwy: i64,
+    wymiar: i64,
+    glowy: i64,
+    glowy_kv: i64,
+    wymiar_glowy: i64,
+    ffn: i64,
+    vocab: i64,
+    eksperci: i64,
+    eksperci_aktywni: i64,
+    ffn_eksperta: i64,
+    ffn_wspolny: i64,
+    tied: bool,
+}
+
+fn parametry_z_architektury(a: &ArchParametry) -> (Option<f64>, Option<f64>) {
+    if a.warstwy <= 0 || a.wymiar <= 0 {
+        return (None, None);
+    }
+    let hd = if a.wymiar_glowy > 0 {
+        a.wymiar_glowy
+    } else if a.glowy > 0 {
+        a.wymiar / a.glowy
+    } else {
+        0
+    };
+    let nh = if a.glowy > 0 {
+        a.glowy
+    } else if hd > 0 {
+        a.wymiar / hd
+    } else {
+        1
+    };
+    let nkv = if a.glowy_kv > 0 { a.glowy_kv } else { nh };
+    let attn = if hd > 0 {
+        a.wymiar * (nh * hd + 2 * nkv * hd + nh * hd)
+    } else {
+        4 * a.wymiar * a.wymiar
+    };
+    let (mlp_all, mlp_act) = if a.eksperci > 1 && a.eksperci_aktywni > 0 {
+        let ef = if a.ffn_eksperta > 0 { a.ffn_eksperta } else { a.ffn };
+        if ef <= 0 {
+            return (None, None);
+        }
+        let wspolny = if a.ffn_wspolny > 0 {
+            3 * a.wymiar * a.ffn_wspolny
+        } else {
+            0
+        };
+        let all = a.eksperci * 3 * a.wymiar * ef + wspolny;
+        let act = a.eksperci.min(a.eksperci_aktywni) * 3 * a.wymiar * ef + wspolny;
+        (all, act)
+    } else {
+        if a.ffn <= 0 {
+            return (None, None);
+        }
+        let mlp = 3 * a.wymiar * a.ffn;
+        (mlp, mlp)
+    };
+    let emb = (if a.tied { 1 } else { 2 }) * a.vocab.max(32_000) * a.wymiar;
+    let cal = (a.warstwy * (attn + mlp_all) + emb) as f64 / 1e9;
+    let akt = (a.warstwy * (attn + mlp_act) + emb) as f64 / 1e9;
+    (Some(zaokr(cal, 2)), Some(zaokr(akt, 2)))
+}
+
+fn int_dodatni_json(v: Option<&Value>) -> Option<i64> {
+    match v? {
+        Value::Number(n) => n
+            .as_i64()
+            .filter(|x| *x > 0)
+            .or_else(|| n.as_u64().and_then(|u| i64::try_from(u).ok()).filter(|x| *x > 0)),
+        _ => None,
+    }
+}
+
+fn int_z_map(m: &Map<String, Value>, klucz: &str) -> Option<i64> {
+    m.get(klucz).filter(|v| prawdziwa(v)).and_then(int_pythona)
+}
+
+fn int_txt_cfg(txt: &Map<String, Value>, cfg: &Map<String, Value>, klucz: &str) -> i64 {
+    int_z_map(txt, klucz)
+        .or_else(|| int_z_map(cfg, klucz))
+        .unwrap_or(0)
+}
+
+#[derive(Default)]
+struct ParametryPliku {
+    okno_treningowe: Option<i64>,
+    parametry_mld: Option<f64>,
+    aktywne_mld: Option<f64>,
+    zrodlo: Option<&'static str>,
+}
+
+impl ParametryPliku {
+    fn is_empty(&self) -> bool {
+        self.okno_treningowe.is_none() && self.parametry_mld.is_none()
+    }
+}
+
+fn parametry_z_configu_mlx(katalog: &Path) -> ParametryPliku {
+    let plik = katalog.join("config.json");
+    let Ok(tekst) = fs::read_to_string(&plik) else {
+        return ParametryPliku::default();
+    };
+    let Ok(cfg_val) = serde_json::from_str::<Value>(&tekst) else {
+        return ParametryPliku::default();
+    };
+    let Some(cfg) = cfg_val.as_object() else {
+        return ParametryPliku::default();
+    };
+    let txt = cfg
+        .get("text_config")
+        .and_then(Value::as_object)
+        .unwrap_or(cfg);
+    let mut out = ParametryPliku::default();
+    for zrodlo in [txt, cfg] {
+        let wybor = zrodlo
+            .get("max_position_embeddings")
+            .filter(|v| prawdziwa(v))
+            .or_else(|| zrodlo.get("max_sequence_length").filter(|v| prawdziwa(v)));
+        if let Some(n) = wybor.and_then(|v| int_dodatni_json(Some(v))) {
+            out.okno_treningowe = Some(n);
+            break;
+        }
+    }
+    let warstwy = int_txt_cfg(txt, cfg, "num_hidden_layers");
+    let wymiar = int_txt_cfg(txt, cfg, "hidden_size");
+    let glowy = int_txt_cfg(txt, cfg, "num_attention_heads");
+    let glowy_kv = int_z_map(txt, "num_key_value_heads")
+        .or_else(|| int_z_map(cfg, "num_key_value_heads"))
+        .unwrap_or(glowy);
+    let hd = int_txt_cfg(txt, cfg, "head_dim");
+    let ffn = int_txt_cfg(txt, cfg, "intermediate_size");
+    let eksperci = int_z_map(txt, "num_experts")
+        .or_else(|| int_z_map(txt, "num_local_experts"))
+        .or_else(|| int_z_map(cfg, "num_experts"))
+        .or_else(|| int_z_map(cfg, "num_local_experts"))
+        .unwrap_or(0);
+    let akt_e = int_txt_cfg(txt, cfg, "num_experts_per_tok");
+    let ffn_e = int_txt_cfg(txt, cfg, "moe_intermediate_size");
+    let ffn_w = int_txt_cfg(txt, cfg, "shared_expert_intermediate_size");
+    let vocab = int_z_map(txt, "vocab_size")
+        .or_else(|| int_z_map(cfg, "vocab_size"))
+        .unwrap_or(128_000);
+    let tied = if let Some(v) = txt.get("tie_word_embeddings") {
+        prawdziwa(v)
+    } else {
+        cfg.get("tie_word_embeddings").is_some_and(prawdziwa)
+    };
+    let (cal, akt) = parametry_z_architektury(&ArchParametry {
+        warstwy,
+        wymiar,
+        glowy,
+        glowy_kv,
+        wymiar_glowy: hd,
+        ffn,
+        vocab,
+        eksperci,
+        eksperci_aktywni: akt_e,
+        ffn_eksperta: ffn_e,
+        ffn_wspolny: ffn_w,
+        tied,
+    });
+    if cal.is_some() {
+        out.parametry_mld = cal;
+        out.aktywne_mld = akt;
+        out.zrodlo = Some("mlx");
+    }
+    out
+}
+
+#[derive(Default)]
+struct GgufMeta {
+    architektura: Option<String>,
+    rozmiar_etykieta: Option<String>,
+    warstwy: i64,
+    wymiar: i64,
+    glowy: i64,
+    glowy_kv: i64,
+    wymiar_klucza: i64,
+    wymiar_wartosci: i64,
+    okno_treningu: i64,
+    ffn: i64,
+    eksperci: i64,
+    eksperci_aktywni: i64,
+    ffn_eksperta: i64,
+    ffn_wspolny: i64,
+}
+
+impl GgufMeta {
+    fn is_empty(&self) -> bool {
+        self.architektura.is_none()
+            && self.rozmiar_etykieta.is_none()
+            && self.warstwy == 0
+            && self.wymiar == 0
+            && self.glowy == 0
+            && self.glowy_kv == 0
+            && self.wymiar_klucza == 0
+            && self.wymiar_wartosci == 0
+            && self.okno_treningu == 0
+            && self.ffn == 0
+            && self.eksperci == 0
+            && self.eksperci_aktywni == 0
+            && self.ffn_eksperta == 0
+            && self.ffn_wspolny == 0
+    }
+}
+
+fn ustaw_pole_gguf(w: &mut GgufMeta, pole: &str, v: i64) {
+    let slot = match pole {
+        "warstwy" => &mut w.warstwy,
+        "wymiar" => &mut w.wymiar,
+        "glowy" => &mut w.glowy,
+        "glowy_kv" => &mut w.glowy_kv,
+        "wymiar_klucza" => &mut w.wymiar_klucza,
+        "wymiar_wartosci" => &mut w.wymiar_wartosci,
+        "okno_treningu" => &mut w.okno_treningu,
+        "ffn" => &mut w.ffn,
+        "eksperci" => &mut w.eksperci,
+        "eksperci_aktywni" => &mut w.eksperci_aktywni,
+        "ffn_eksperta" => &mut w.ffn_eksperta,
+        "ffn_wspolny" => &mut w.ffn_wspolny,
+        _ => return,
+    };
+    if *slot == 0 {
+        *slot = v;
+    }
+}
+
+struct CzytnikGguf<R: Read + Seek> {
+    r: R,
+}
+
+impl<R: Read + Seek> CzytnikGguf<R> {
+    fn czytaj_buf(&mut self, buf: &mut [u8]) -> Result<(), ()> {
+        self.r.read_exact(buf).map_err(|_| ())
+    }
+
+    fn pomin(&mut self, n: u64) -> Result<(), ()> {
+        let n = i64::try_from(n).map_err(|_| ())?;
+        self.r.seek(SeekFrom::Current(n)).map_err(|_| ())?;
+        Ok(())
+    }
+
+    fn u8(&mut self) -> Result<u8, ()> {
+        let mut b = [0u8; 1];
+        self.czytaj_buf(&mut b)?;
+        Ok(b[0])
+    }
+
+    fn u16(&mut self) -> Result<u16, ()> {
+        let mut b = [0u8; 2];
+        self.czytaj_buf(&mut b)?;
+        Ok(u16::from_le_bytes(b))
+    }
+
+    fn u32(&mut self) -> Result<u32, ()> {
+        let mut b = [0u8; 4];
+        self.czytaj_buf(&mut b)?;
+        Ok(u32::from_le_bytes(b))
+    }
+
+    fn i32(&mut self) -> Result<i32, ()> {
+        Ok(self.u32()? as i32)
+    }
+
+    fn u64(&mut self) -> Result<u64, ()> {
+        let mut b = [0u8; 8];
+        self.czytaj_buf(&mut b)?;
+        Ok(u64::from_le_bytes(b))
+    }
+
+    fn i64(&mut self) -> Result<i64, ()> {
+        Ok(self.u64()? as i64)
+    }
+
+    fn napis(&mut self) -> Result<String, ()> {
+        let n = self.u64()?;
+        if n > (1 << 24) {
+            return Err(());
+        }
+        let mut b = vec![0u8; n as usize];
+        self.czytaj_buf(&mut b)?;
+        Ok(String::from_utf8_lossy(&b).into_owned())
+    }
+
+    fn wartosc(&mut self, typ: u32, glebokosc: usize) -> Result<WartoscGguf, ()> {
+        if glebokosc > 64 {
+            return Err(());
+        }
+        match typ {
+            0 => Ok(WartoscGguf::Int(self.u8()? as i64)),
+            1 => Ok(WartoscGguf::Int(self.u8()? as i8 as i64)),
+            2 => Ok(WartoscGguf::Int(self.u16()? as i64)),
+            3 => Ok(WartoscGguf::Int(self.u16()? as i16 as i64)),
+            4 => Ok(WartoscGguf::Int(self.u32()? as i64)),
+            5 => Ok(WartoscGguf::Int(self.i32()? as i64)),
+            6 => {
+                self.pomin(4)?;
+                Ok(WartoscGguf::Float)
+            }
+            7 => {
+                let _ = self.u8()?;
+                Ok(WartoscGguf::Bool)
+            }
+            8 => Ok(WartoscGguf::Str(self.napis()?)),
+            9 => {
+                let typ_el = self.u32()?;
+                let ile = self.u64()?;
+                if let Some(rozm) = wielkosc_skalara(typ_el) {
+                    let pierwsze = ile.min(256) as usize;
+                    let mut lista = Vec::with_capacity(pierwsze);
+                    for _ in 0..pierwsze {
+                        let w = self.wartosc(typ_el, glebokosc + 1)?;
+                        lista.push(match w {
+                            WartoscGguf::Int(v) => Some(v),
+                            _ => None,
+                        });
+                    }
+                    let pozostale = ile - pierwsze as u64;
+                    let bajty = pozostale.checked_mul(rozm).ok_or(())?;
+                    self.pomin(bajty)?;
+                    Ok(WartoscGguf::Lista(lista))
+                } else {
+                    for _ in 0..ile {
+                        let _ = self.wartosc(typ_el, glebokosc + 1)?;
+                    }
+                    Ok(WartoscGguf::Inne)
+                }
+            }
+            10 => {
+                let v = self.u64()?;
+                Ok(i64::try_from(v)
+                    .map(WartoscGguf::Int)
+                    .unwrap_or(WartoscGguf::Inne))
+            }
+            11 => Ok(WartoscGguf::Int(self.i64()?)),
+            12 => {
+                self.pomin(8)?;
+                Ok(WartoscGguf::Float)
+            }
+            _ => Err(()),
+        }
+    }
+}
+
+enum WartoscGguf {
+    Int(i64),
+    Bool,
+    Float,
+    Str(String),
+    Lista(Vec<Option<i64>>),
+    Inne,
+}
+
+fn wielkosc_skalara(typ: u32) -> Option<u64> {
+    match typ {
+        0 | 1 | 7 => Some(1),
+        2 | 3 => Some(2),
+        4 | 5 | 6 => Some(4),
+        10 | 11 | 12 => Some(8),
+        _ => None,
+    }
+}
+
+fn metadane_gguf(sciezka: &Path) -> GgufMeta {
+    let Ok(plik) = fs::File::open(sciezka) else {
+        return GgufMeta::default();
+    };
+    let mut r = CzytnikGguf { r: plik };
+    let czytaj_meta = |r: &mut CzytnikGguf<fs::File>| -> Result<GgufMeta, ()> {
+        let mut magic = [0u8; 4];
+        r.czytaj_buf(&mut magic)?;
+        if &magic != b"GGUF" {
+            return Err(());
+        }
+        let wersja = r.u32()?;
+        if wersja < 2 {
+            return Err(());
+        }
+        let _tensory = r.u64()?;
+        let ile = r.u64()?;
+        let mut wynik = GgufMeta::default();
+        static ARCH_RE: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"\A[\w.-]{1,40}\z").expect("wzór architektury"));
+        for _ in 0..ile.min(10_000) {
+            let klucz = r.napis()?;
+            let typ = r.u32()?;
+            let w = r.wartosc(typ, 0)?;
+            match (&klucz, &w) {
+                (k, WartoscGguf::Str(s))
+                    if k.as_str() == "general.architecture" && ARCH_RE.is_match(s) =>
+                {
+                    wynik.architektura = Some(s.to_owned());
+                }
+                (k, WartoscGguf::Str(s)) if k.as_str() == "general.size_label" => {
+                    let t = s.trim();
+                    if !t.is_empty() && t.chars().count() <= 40 {
+                        wynik.rozmiar_etykieta = Some(t.to_owned());
+                    }
+                }
+                _ => {}
+            }
+            let pole = GGUF_POLA.iter().find_map(|(k, pole)| {
+                if klucz_w_polu(&klucz, *k) {
+                    Some(*pole)
+                } else {
+                    None
+                }
+            });
+            let Some(pole) = pole else {
+                continue;
+            };
+            let wartosc = match w {
+                WartoscGguf::Int(v) if v > 0 => Some(v),
+                WartoscGguf::Lista(lista) => lista
+                    .into_iter()
+                    .flatten()
+                    .filter(|v| *v > 0)
+                    .max(),
+                _ => None,
+            };
+            if let Some(v) = wartosc {
+                ustaw_pole_gguf(&mut wynik, pole, v);
+            }
+        }
+        Ok(wynik)
+    };
+    czytaj_meta(&mut r).unwrap_or_default()
+}
+
+fn klucz_w_polu(klucz: &str, pole: &str) -> bool {
+    !klucz.starts_with("tokenizer.")
+        && !klucz.starts_with("general.")
+        && klucz.ends_with(&format!(".{pole}"))
+}
+
+fn parametry_z_gguf(sciezka: &Path) -> ParametryPliku {
+    if !sciezka.is_file() {
+        return ParametryPliku::default();
+    }
+    let meta = metadane_gguf(sciezka);
+    if meta.is_empty() {
+        return ParametryPliku::default();
+    }
+    let mut out = ParametryPliku::default();
+    if meta.okno_treningu > 0 {
+        out.okno_treningowe = Some(meta.okno_treningu);
+    }
+    let eksperci = meta.eksperci;
+    let akt_e = meta.eksperci_aktywni;
+    let mut cal = None;
+    let mut akt = None;
+    if let Some(etykieta) = meta.rozmiar_etykieta.as_deref() {
+        let (c, a) = parsuj_parametry_z_nazwy(etykieta);
+        cal = c;
+        akt = a;
+    }
+    if cal.is_none() {
+        let (c, a) = parametry_z_architektury(&ArchParametry {
+            warstwy: meta.warstwy,
+            wymiar: meta.wymiar,
+            glowy: meta.glowy,
+            glowy_kv: meta.glowy_kv,
+            wymiar_glowy: meta.wymiar_klucza,
+            ffn: meta.ffn,
+            vocab: 128_000,
+            eksperci,
+            eksperci_aktywni: akt_e,
+            ffn_eksperta: meta.ffn_eksperta,
+            ffn_wspolny: meta.ffn_wspolny,
+            tied: false,
+        });
+        cal = c;
+        akt = a;
+    } else if eksperci > 1 && akt_e > 0 && akt == cal {
+        let udzial = (0.12 + 0.88 * (akt_e as f64 / eksperci as f64)).min(1.0);
+        akt = cal.map(|c| zaokr(c * udzial, 2));
+    }
+    if let Some(c) = cal {
+        out.parametry_mld = Some(c);
+        out.aktywne_mld = akt;
+        out.zrodlo = Some("gguf");
+    }
+    out
+}
+
+fn fmt_mld(v: f64, pl: bool) -> String {
+    let mut s = format!("{v:.1}");
+    if s.contains('.') {
+        while s.ends_with('0') {
+            s.pop();
+        }
+        if s.ends_with('.') {
+            s.pop();
+        }
+    }
+    if pl {
+        format!("{} mld", s.replace('.', ","))
+    } else {
+        format!("{s}B")
+    }
+}
+
+fn fmt_okno(n: i64, pl: bool) -> String {
+    let znak = if n < 0 { "-" } else { "" };
+    let s = n.abs().to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push(if pl { ' ' } else { ',' });
+        }
+        out.push(c);
+    }
+    format!("{znak}{out}")
+}
+
+fn etykieta_rozmiaru(param: Option<f64>, akt: Option<f64>, szacunek: bool, pl: bool) -> String {
+    let Some(p) = param else {
+        return String::new();
+    };
+    let mut baza = if let Some(a) = akt {
+        if a < p - 0.05 {
+            if pl {
+                format!(
+                    "model {}, {} aktywnych",
+                    fmt_mld(p, true),
+                    fmt_mld(a, true)
+                )
+            } else {
+                format!(
+                    "{} model, {} active",
+                    fmt_mld(p, false),
+                    fmt_mld(a, false)
+                )
+            }
+        } else if pl {
+            format!("model {}", fmt_mld(p, true))
+        } else {
+            format!("{} model", fmt_mld(p, false))
+        }
+    } else if pl {
+        format!("model {}", fmt_mld(p, true))
+    } else {
+        format!("{} model", fmt_mld(p, false))
+    };
+    if szacunek {
+        baza.push_str(if pl { ", szacunek" } else { ", estimate" });
+    }
+    baza
+}
+
+fn liczba_z_info(v: Option<&Value>) -> Option<f64> {
+    match v? {
+        Value::Number(n) => n.as_f64(),
+        Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
+        Value::String(s) => system::py_strip(s).parse::<f64>().ok(),
+        _ => None,
+    }
+}
+
+fn prefill_z_info(v: Option<&Value>) -> Option<f64> {
+    let v = v?;
+    if !prawdziwa(v) {
+        return None;
+    }
+    let x = match v {
+        Value::Bool(b) => {
+            if *b {
+                1.0
+            } else {
+                0.0
+            }
+        }
+        Value::Number(n) => n.as_f64()?,
+        Value::String(s) => system::py_strip(s).parse::<f64>().ok()?,
+        _ => return None,
+    };
+    if x == 0.0 { None } else { Some(x) }
+}
+
+fn tryb_dla_z_info(
+    model: &str,
+    dostawca: &str,
+    wybor: &str,
+    info: Option<&Map<String, Value>>,
+) -> Value {
+    let dost_raw = system::py_strip(dostawca).to_lowercase();
+    let dost = dost_raw.strip_prefix("custom:").unwrap_or(dost_raw.as_str());
+    let mut wyb = system::py_strip(wybor).to_lowercase();
+    if !matches!(wyb.as_str(), "lekki" | "pelny") || dost != DOSTAWCA {
+        wyb.clear();
+    }
+    let mut inf = info.cloned().unwrap_or_default();
+    let mut param = liczba_z_info(inf.get("parametry_mld"));
+    let mut akt = liczba_z_info(inf.get("aktywne_mld"));
+    if param.is_none() && dost == DOSTAWCA && !model.is_empty() {
+        let (c, a) = parsuj_parametry_z_nazwy(model);
+        if let Some(c) = c {
+            param = Some(c);
+            akt = a;
+            inf.insert("szacunek".to_owned(), Value::Bool(true));
+            inf.insert("zrodlo".to_owned(), Value::String("szacunek".to_owned()));
+        }
+    }
+    let szac = inf.get("szacunek").is_some_and(prawdziwa);
+    let okno_ur = inf
+        .get("okno_uruchomione")
+        .and_then(|v| int_dodatni_json(Some(v)));
+    let okno_tr = inf
+        .get("okno_treningowe")
+        .and_then(|v| int_dodatni_json(Some(v)));
+    let okno = okno_ur.or(okno_tr);
+    let efektywne = akt.or(param);
+    let prefill = prefill_z_info(inf.get("prefill_ts"));
+    let rozm_pl = etykieta_rozmiaru(param, akt, szac, true);
+    let rozm_en = etykieta_rozmiaru(param, akt, szac, false);
+    let mut nieznany = false;
+    let (auto_tryb, auto_kod, auto_pl, auto_en) = if dost != DOSTAWCA {
+        (
+            "pelny",
+            "chmura",
+            "Pełny Jarvo".to_owned(),
+            "Full Jarvo".to_owned(),
+        )
+    } else if okno_ur.is_some_and(|o| o < PROG_OKNA_LEKKI)
+        || (okno_ur.is_none() && okno_tr.is_some_and(|o| o < PROG_OKNA_LEKKI))
+    {
+        let o = okno_ur.or(okno_tr).unwrap_or(0);
+        let kod = if okno_ur.is_some() {
+            "male_okno"
+        } else {
+            "male_okno_treningu"
+        };
+        (
+            "lekki",
+            kod,
+            format!(
+                "Tryb lekki: okno {} tokenów (poniżej 64 000)",
+                fmt_okno(o, true)
+            ),
+            format!(
+                "Light mode: window {} tokens (below 64,000)",
+                fmt_okno(o, false)
+            ),
+        )
+    } else if prefill.is_some_and(|p| p >= PROG_PREFILL_PELNY) {
+        let p = prefill.unwrap_or(0.0);
+        (
+            "pelny",
+            "szybki_prefill",
+            format!("Pełny Jarvo: model czyta {p:.0} tokenów na sekundę"),
+            format!("Full Jarvo: the model reads {p:.0} tokens per second"),
+        )
+    } else if prefill.is_some() {
+        let p = prefill.unwrap_or(0.0);
+        let min = 47000.0 / p / 60.0;
+        (
+            "lekki",
+            "wolny_prefill",
+            format!(
+                "Tryb lekki: model czyta {p:.0} tokenów na sekundę, pełna instrukcja (ok. 47 tys.) zajęłaby ok. {min:.0} min"
+            ),
+            format!(
+                "Light mode: the model reads {p:.0} tokens per second, the full prompt (about 47k) would take about {min:.0} min"
+            ),
+        )
+    } else if efektywne.is_some_and(|e| e < PROG_PARAMETROW_MLD) {
+        (
+            "lekki",
+            "maly_model",
+            format!("Tryb lekki: krótka instrukcja, bez narzędzi floty ({rozm_pl})"),
+            format!("Light mode: short prompt, no fleet tools ({rozm_en})"),
+        )
+    } else if efektywne.is_none() {
+        nieznany = true;
+        (
+            "pelny",
+            "nieznany_rozmiar",
+            "Nie znam rozmiaru modelu lokalnego, więc używam trybu pełnego. Możesz przełączyć przez /tryb lekki."
+                .to_owned(),
+            "Local model size is unknown, so full mode is used. You can switch with /tryb lekki.".to_owned(),
+        )
+    } else {
+        (
+            "pelny",
+            "duzy_model",
+            if rozm_pl.is_empty() {
+                "Pełny Jarvo".to_owned()
+            } else {
+                format!("Pełny Jarvo ({rozm_pl})")
+            },
+            if rozm_en.is_empty() {
+                "Full Jarvo".to_owned()
+            } else {
+                format!("Full Jarvo ({rozm_en})")
+            },
+        )
+    };
+    let mut ostrzezenie_pl = String::new();
+    let mut ostrzezenie_en = String::new();
+    let (tryb, zrodlo, kod, pl, en) = if wyb == "lekki" {
+        let dod_pl = if rozm_pl.is_empty() {
+            String::new()
+        } else {
+            format!(": {rozm_pl}")
+        };
+        let dod_en = if rozm_en.is_empty() {
+            String::new()
+        } else {
+            format!(": {rozm_en}")
+        };
+        nieznany = false;
+        (
+            "lekki",
+            "reczny",
+            "reczny_lekki",
+            format!("Tryb lekki (wybrany ręcznie{dod_pl})"),
+            format!("Light mode (manual{dod_en})"),
+        )
+    } else if wyb == "pelny" {
+        let dod_pl = if rozm_pl.is_empty() {
+            String::new()
+        } else {
+            format!(": {rozm_pl}")
+        };
+        let dod_en = if rozm_en.is_empty() {
+            String::new()
+        } else {
+            format!(": {rozm_en}")
+        };
+        nieznany = false;
+        if auto_tryb == "lekki" {
+            ostrzezenie_pl = "Uwaga: pełny Jarvo wysyła modelowi ok. 47 tys. tokenów instrukcji i narzędzi. Na małym modelu lokalnym czytanie może trwać kilka minut.".to_owned();
+            ostrzezenie_en = "Warning: full Jarvo sends about 47k tokens of instructions and tools. On a small local model reading the prompt may take several minutes.".to_owned();
+        }
+        (
+            "pelny",
+            "reczny",
+            "reczny_pelny",
+            format!("Pełny Jarvo (wybrany ręcznie{dod_pl})"),
+            format!("Full Jarvo (manual{dod_en})"),
+        )
+    } else {
+        (auto_tryb, "auto", auto_kod, auto_pl, auto_en)
+    };
+    let wybor_out = if wyb.is_empty() { "auto" } else { wyb.as_str() };
+    let zrodlo_rozmiaru = inf
+        .get("zrodlo")
+        .filter(|v| prawdziwa(v))
+        .map(tekst_pythona)
+        .unwrap_or_else(|| "nieznane".to_owned());
+    let mut out = Map::new();
+    out.insert("tryb".to_owned(), Value::String(tryb.to_owned()));
+    out.insert("wybor".to_owned(), Value::String(wybor_out.to_owned()));
+    out.insert("zrodlo".to_owned(), Value::String(zrodlo.to_owned()));
+    out.insert("powod_kod".to_owned(), Value::String(kod.to_owned()));
+    out.insert("powod".to_owned(), Value::String(pl));
+    out.insert("powod_en".to_owned(), Value::String(en));
+    out.insert("ostrzezenie".to_owned(), Value::String(ostrzezenie_pl));
+    out.insert("ostrzezenie_en".to_owned(), Value::String(ostrzezenie_en));
+    out.insert(
+        "parametry_mld".to_owned(),
+        param.map(Value::from).unwrap_or(Value::Null),
+    );
+    out.insert(
+        "aktywne_mld".to_owned(),
+        akt.or(param).map(Value::from).unwrap_or(Value::Null),
+    );
+    out.insert(
+        "okno".to_owned(),
+        okno.map(Value::from).unwrap_or(Value::Null),
+    );
+    out.insert(
+        "okno_uruchomione".to_owned(),
+        okno_ur.map(Value::from).unwrap_or(Value::Null),
+    );
+    out.insert(
+        "okno_treningowe".to_owned(),
+        okno_tr.map(Value::from).unwrap_or(Value::Null),
+    );
+    out.insert("szacunek".to_owned(), Value::Bool(szac));
+    out.insert("nieznany_rozmiar".to_owned(), Value::Bool(nieznany));
+    out.insert("zrodlo_rozmiaru".to_owned(), Value::String(zrodlo_rozmiaru));
+    out.insert(
+        "prefill_ts".to_owned(),
+        prefill.map(Value::from).unwrap_or(Value::Null),
+    );
+    out.insert("lokalny".to_owned(), Value::Bool(dost == DOSTAWCA));
+    Value::Object(out)
+}
+
+fn sciezka_modelu_ze_stanu(m: &Map<String, Value>) -> String {
+    if let Some(v) = m.get("model_plik").filter(|v| prawdziwa(v)) {
+        return tekst_pythona(v);
+    }
+    if let Some(Value::Array(argv)) = m.get("argv")
+        && argv.len() >= 2
+    {
+        for flaga in ["--model", "-m"] {
+            if let Some(pos) = argv[..argv.len() - 1]
+                .iter()
+                .position(|x| x.as_str() == Some(flaga))
+            {
+                return tekst_pythona(&argv[pos + 1]);
+            }
+        }
+    }
+    String::new()
+}
+
+fn alias_ze_stanu(m: &Map<String, Value>) -> String {
+    if let Some(Value::Array(argv)) = m.get("argv")
+        && argv.len() >= 2
+        && let Some(pos) = argv[..argv.len() - 1]
+            .iter()
+            .position(|x| x.as_str() == Some("--alias"))
+    {
+        return tekst_pythona(&argv[pos + 1]);
+    }
+    if let Some(v) = m.get("model_api_id").filter(|v| prawdziwa(v)) {
+        return tekst_pythona(v);
+    }
+    if let Some(v) = m.get("model_id").filter(|v| prawdziwa(v)) {
+        return tekst_pythona(v);
+    }
+    String::new()
+}
+
+fn parsuj_modele_raw(bajty: &[u8], adres: &str) -> Result<Vec<Value>, BladLokalnego> {
+    let ograniczone = if bajty.len() > ODPOWIEDZ_MAKS {
+        &bajty[..ODPOWIEDZ_MAKS]
+    } else {
+        bajty
+    };
+    let tekst = std::str::from_utf8(ograniczone).map_err(|_| BladLokalnego::nowy("nie_openai", adres))?;
+    let dane: Value = serde_json::from_str(tekst).map_err(|_| BladLokalnego::nowy("nie_openai", adres))?;
+    let Value::Object(mapa) = dane else {
+        return Err(BladLokalnego::nowy("nie_openai", adres));
+    };
+    let Some(Value::Array(lista)) = mapa.get("data") else {
+        return Err(BladLokalnego::nowy("nie_openai", adres));
+    };
+    Ok(lista.clone())
+}
+
+async fn modele_raw(
+    client: &reqwest::Client,
+    adres: &str,
+    klucz: &str,
+    czas: f64,
+) -> Result<Vec<Value>, BladLokalnego> {
+    let url = format!("{}/models", adres.trim_end_matches('/'));
+    let mut naglowki: Vec<(&str, String)> = vec![("Accept", "application/json".to_owned())];
+    if !klucz.is_empty() {
+        naglowki.push(("Authorization", format!("Bearer {klucz}")));
+    }
+    let wynik = http_get(
+        client,
+        &url,
+        &naglowki,
+        Duration::from_secs_f64(czas),
+        ODPOWIEDZ_MAKS + 1,
+    )
+    .await;
+    let (status, bajty) = match wynik {
+        Ok(v) => v,
+        Err(_) => return Err(BladLokalnego::nowy("brak_serwera", adres)),
+    };
+    if status == 401 || status == 403 {
+        return Err(BladLokalnego::nowy("klucz", adres));
+    }
+    if !(200..300).contains(&status) {
+        return Err(BladLokalnego::nowy("nie_openai", adres));
+    }
+    let adres_klon = adres.to_owned();
+    match tokio::task::spawn_blocking(move || parsuj_modele_raw(&bajty, &adres_klon)).await {
+        Ok(wynik) => wynik,
+        Err(_) => Err(BladLokalnego::nowy("nie_openai", adres)),
+    }
+}
+
+fn przetworz_rozmiary(dane: &[Value], stan_uslugi: &Value) -> Map<String, Value> {
+    let stan_obiekt = stan_uslugi.as_object();
+    let ma_stan = stan_obiekt.is_some_and(|m| !m.is_empty());
+    let sciezka_stanu = stan_obiekt
+        .map(sciezka_modelu_ze_stanu)
+        .unwrap_or_default();
+    let alias_stanu = stan_obiekt.map(alias_ze_stanu).unwrap_or_default();
+    let okno_stanu = stan_obiekt
+        .and_then(|m| m.get("kontekst"))
+        .and_then(|v| int_dodatni_json(Some(v)));
+    let ile = dane.len();
+    let mut out = Map::new();
+    for m in dane.iter().take(MODELE_MAKS) {
+        let Some(obiekt) = m.as_object() else {
+            continue;
+        };
+        let Some(Value::String(mid)) = obiekt.get("id") else {
+            continue;
+        };
+        if system::py_strip(mid).is_empty() {
+            continue;
+        }
+        let meta = obiekt
+            .get("meta")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        let mut okno_ur = int_dodatni_json(obiekt.get("context_length"))
+            .or_else(|| int_dodatni_json(obiekt.get("context_window")))
+            .or_else(|| int_dodatni_json(meta.get("n_ctx")));
+        let mut okno_tr = int_dodatni_json(meta.get("n_ctx_train"));
+        let pasuje_stan = ma_stan
+            && (mid == &alias_stanu
+                || mid == &sciezka_stanu
+                || (ile == 1 && !sciezka_stanu.is_empty()));
+        if okno_ur.is_none() && pasuje_stan && okno_stanu.is_some() {
+            okno_ur = okno_stanu;
+        }
+        let mut param: Option<f64> = None;
+        let mut akt: Option<f64> = None;
+        let mut zrodlo = "nieznane".to_owned();
+        let mut szacunek = false;
+        let n_params = meta
+            .get("n_params")
+            .filter(|v| prawdziwa(v))
+            .or_else(|| obiekt.get("n_params").filter(|v| prawdziwa(v)))
+            .or_else(|| obiekt.get("parameters").filter(|v| prawdziwa(v)));
+        if let Some(Value::Number(n)) = n_params
+            && let Some(f) = n.as_f64()
+            && f > 1e6
+        {
+            let p = zaokr(f / 1e9, 2);
+            param = Some(p);
+            akt = Some(p);
+            zrodlo = "serwer".to_owned();
+        }
+        let mut kandydaci = vec![mid.clone()];
+        if pasuje_stan && !sciezka_stanu.is_empty() && &sciezka_stanu != mid {
+            kandydaci.push(sciezka_stanu.clone());
+        }
+        for k in kandydaci {
+            if k.is_empty() || k.contains('\n') || k.contains('\0') {
+                continue;
+            }
+            let kp = Path::new(&k);
+            let inf = if kp.is_file()
+                && kp
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .is_some_and(|e| e.eq_ignore_ascii_case("gguf"))
+            {
+                parametry_z_gguf(kp)
+            } else if kp.is_dir() && kp.join("config.json").is_file() {
+                parametry_z_configu_mlx(kp)
+            } else {
+                ParametryPliku::default()
+            };
+            if inf.is_empty() {
+                continue;
+            }
+            if okno_tr.is_none() && inf.okno_treningowe.is_some() {
+                okno_tr = inf.okno_treningowe;
+            }
+            if let Some(p) = inf.parametry_mld
+                && (param.is_none() || inf.aktywne_mld != Some(p))
+            {
+                param = Some(p);
+                akt = inf.aktywne_mld.or(Some(p));
+                zrodlo = inf.zrodlo.unwrap_or("nieznane").to_owned();
+                szacunek = false;
+            }
+            break;
+        }
+        let (mut naz_cal, mut naz_akt) = parsuj_parametry_z_nazwy(mid);
+        if naz_cal.is_none()
+            && let Some(Value::String(nazwa)) = obiekt.get("name")
+        {
+            let (c, a) = parsuj_parametry_z_nazwy(nazwa);
+            naz_cal = c;
+            naz_akt = a;
+        }
+        if naz_cal.is_none() && pasuje_stan && !sciezka_stanu.is_empty() {
+            let nazwa = sciezka_stanu
+                .rsplit(['/', '\\'])
+                .next()
+                .unwrap_or("");
+            let (c, a) = parsuj_parametry_z_nazwy(nazwa);
+            naz_cal = c;
+            naz_akt = a;
+        }
+        if param.is_none() && naz_cal.is_some() {
+            param = naz_cal;
+            akt = naz_akt;
+            zrodlo = "szacunek".to_owned();
+            szacunek = true;
+        } else if param.is_some()
+            && akt == param
+            && naz_akt.is_some()
+            && naz_cal.is_some()
+            && naz_akt < naz_cal
+        {
+            akt = naz_akt;
+        }
+        let mut wpis = Map::new();
+        wpis.insert(
+            "okno_uruchomione".to_owned(),
+            okno_ur.map(Value::from).unwrap_or(Value::Null),
+        );
+        wpis.insert(
+            "okno_treningowe".to_owned(),
+            okno_tr.map(Value::from).unwrap_or(Value::Null),
+        );
+        wpis.insert(
+            "parametry_mld".to_owned(),
+            param.map(Value::from).unwrap_or(Value::Null),
+        );
+        wpis.insert(
+            "aktywne_mld".to_owned(),
+            akt.or(param).map(Value::from).unwrap_or(Value::Null),
+        );
+        wpis.insert("zrodlo".to_owned(), Value::String(zrodlo));
+        wpis.insert("szacunek".to_owned(), Value::Bool(szacunek));
+        out.insert(mid.clone(), Value::Object(wpis));
+    }
+    out
+}
+
+async fn rozmiary(
+    client: &reqwest::Client,
+    adres: &str,
+    klucz: &str,
+    czas: f64,
+    stan_uslugi: Option<&Value>,
+) -> Result<Map<String, Value>, BladLokalnego> {
+    let dane = modele_raw(client, adres, klucz, czas).await?;
+    let stan = stan_uslugi.cloned().unwrap_or(Value::Null);
+    let out = tokio::task::spawn_blocking(move || przetworz_rozmiary(&dane, &stan))
+        .await
+        .unwrap_or_default();
+    Ok(out)
 }
 
 fn porty_skanowania(dostepne: bool) -> Vec<(u16, String)> {
@@ -2068,6 +3535,8 @@ async fn podlacz(stan: Arc<Stan>, adres: String, klucz: String, domyslny: bool) 
     {
         let mut cache = stan.serwery_cache.lock().unwrap_or_else(|e| e.into_inner());
         *cache = None;
+        let mut rozmiary = stan.rozmiary_cache.lock().unwrap_or_else(|e| e.into_inner());
+        *rozmiary = None;
     }
     let mut wynik = Map::new();
     wynik.insert("adres".to_owned(), Value::String(adres));
@@ -5864,6 +7333,8 @@ fn zainstaluj_w_tle(stan: Arc<Stan>, domyslny: bool, model_id: String, hf: Strin
         {
             let mut cache = stan.serwery_cache.lock().unwrap_or_else(|e| e.into_inner());
             *cache = None;
+            let mut rozmiary = stan.rozmiary_cache.lock().unwrap_or_else(|e| e.into_inner());
+            *rozmiary = None;
             let mut plan = stan.plan_cache.lock().unwrap_or_else(|e| e.into_inner());
             *plan = None;
         }
@@ -6507,6 +7978,8 @@ async fn lokalne_uruchom(State(stan): State<Arc<Stan>>, req: Request) -> Respons
         Ok(v) => {
             let mut cache = stan.serwery_cache.lock().unwrap_or_else(|e| e.into_inner());
             *cache = None;
+            let mut rozmiary = stan.rozmiary_cache.lock().unwrap_or_else(|e| e.into_inner());
+            *rozmiary = None;
             let mut plan = stan.plan_cache.lock().unwrap_or_else(|e| e.into_inner());
             *plan = None;
             crate::odpowiedz_json(200, &v)
@@ -6515,13 +7988,15 @@ async fn lokalne_uruchom(State(stan): State<Arc<Stan>>, req: Request) -> Respons
     }
 }
 
-pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub) -> axum::Router {
+pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub) -> (axum::Router, Lokalne) {
     let stan = Arc::new(Stan::nowy(home, hub));
-    Router::new()
+    let lokalne = Lokalne { stan: stan.clone() };
+    let router = Router::new()
         .route("/app/lokalne", get(lokalne_stan).post(lokalne_podlacz))
         .route("/app/lokalne/plan", get(lokalne_plan))
         .route("/app/lokalne/hf", get(lokalne_hf))
         .route("/app/lokalne/zainstaluj", post(lokalne_zainstaluj))
         .route("/app/lokalne/uruchom", post(lokalne_uruchom))
-        .with_state(stan)
+        .with_state(stan);
+    (router, lokalne)
 }
