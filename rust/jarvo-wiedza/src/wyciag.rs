@@ -23,7 +23,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::UNIX_EPOCH;
 
 use chrono::{Datelike, FixedOffset, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
@@ -1357,6 +1357,10 @@ pub struct Wyciag {
     odcisk_pamieci: Option<Vec<Option<(i128, u64)>>>,
 }
 
+fn zajmij(stan: &Mutex<Wyciag>) -> MutexGuard<'_, Wyciag> {
+    stan.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 impl Wyciag {
     pub fn new() -> Self {
         Self::default()
@@ -1594,8 +1598,10 @@ impl Wyciag {
         wynik
     }
 
+    /// Wyciąg z tur po `od_tury`. Model odpowiada nawet minutami, więc stan jest zajęty tylko na odczyt czasów tur:
+    /// w tym czasie ta sama sesja dalej dostaje przypomnienia, narzędzia skarbca i zapisuje tury.
     fn wyciag_roboczy(
-        &mut self,
+        stan: &Mutex<Self>,
         p: &crate::przed::Profil,
         messages: &Value,
         sid: &str,
@@ -1610,7 +1616,7 @@ impl Wyciag {
             return Ok(None);
         }
         let czasy: Vec<Value> = if powod != "cisza" {
-            match self.bufor.iter().find(|(s, _)| s.as_str() == sid) {
+            match zajmij(stan).bufor.iter().find(|(s, _)| s.as_str() == sid) {
                 Some((_, b)) => {
                     let start = kraniec(b.tury.len(), b.wyciagnieto);
                     b.tury[start..].iter().map(|t| t.czas.clone()).collect()
@@ -1731,12 +1737,12 @@ impl Wyciag {
     }
 
     fn obieg_ciszy(
-        &mut self,
+        stan: &Mutex<Self>,
         p: &crate::przed::Profil,
         teraz: Option<f64>,
         hermes: &crate::Hermes<'_>,
     ) -> Result<(), Blad> {
-        let lista = self.sesje_po_ciszy(teraz);
+        let lista = zajmij(stan).sesje_po_ciszy(teraz);
         for (sid, b) in lista {
             let mut msgs: Vec<Value> = Vec::with_capacity(b.tury.len() * 2);
             for t in &b.tury {
@@ -1752,32 +1758,27 @@ impl Wyciag {
                 msgs.push(Value::Object(ma));
             }
             let messages_val = Value::Array(msgs);
-            let n = self.wyciag_roboczy(p, &messages_val, &sid, b.wyciagnieto, "cisza", hermes)?;
+            let n = Self::wyciag_roboczy(stan, p, &messages_val, &sid, b.wyciagnieto, "cisza", hermes)?;
             let len_snap = b.tury.len() as i64;
-            let mut istnieje = true;
-            {
-                if let Some((_, biezacy)) = self.bufor.iter_mut().find(|(s, _)| s.as_str() == sid) {
-                    if let Some(wynik) = n {
-                        biezacy.wyciagnieto = biezacy.wyciagnieto.max(wynik.wyciagnieto);
-                        biezacy.proby = None;
-                    } else {
-                        let (tur, ile) = biezacy.proby.unwrap_or((len_snap, 0));
-                        let nowe_ile = if tur == len_snap { ile + 1 } else { 1 };
-                        biezacy.proby = Some((len_snap, nowe_ile));
-                    }
-                } else {
-                    istnieje = false;
-                }
+            let mut stan = zajmij(stan);
+            let Some((_, biezacy)) = stan.bufor.iter_mut().find(|(s, _)| s.as_str() == sid) else {
+                continue;
+            };
+            if let Some(wynik) = n {
+                biezacy.wyciagnieto = biezacy.wyciagnieto.max(wynik.wyciagnieto);
+                biezacy.proby = None;
+            } else {
+                let (tur, ile) = biezacy.proby.unwrap_or((len_snap, 0));
+                let nowe_ile = if tur == len_snap { ile + 1 } else { 1 };
+                biezacy.proby = Some((len_snap, nowe_ile));
             }
-            if istnieje {
-                self.zapisz_bufor(p, &sid);
-            }
+            stan.zapisz_bufor(p, &sid);
         }
         Ok(())
     }
 
     fn on_session_end(
-        &mut self,
+        stan: &Mutex<Self>,
         p: &crate::przed::Profil,
         args: &Value,
         hermes: &crate::Hermes<'_>,
@@ -1787,28 +1788,26 @@ impl Wyciag {
         }
         let sid = p.sid.clone();
         let messages = arg(args, "messages").cloned().unwrap_or(Value::Null);
-        let od = self.od_tury(p, &sid, &messages);
+        let od = zajmij(stan).od_tury(p, &sid, &messages);
         let n = if let Some(od_val) = od {
-            self.wyciag_roboczy(p, &messages, &sid, od_val, "koniec sesji", hermes)?
+            Self::wyciag_roboczy(stan, p, &messages, &sid, od_val, "koniec sesji", hermes)?
         } else {
             None
         };
-        if let Some(wynik) = &n {
-            if wynik.wyciagnieto < wynik.tury {
-                self.oznacz_wyciag(p, &sid, wynik, od.unwrap_or(0));
-            } else {
-                self.bufor.retain(|(s, _)| s.as_str() != sid);
-                self.zapisz_bufor(p, &sid);
+        let mut stan = zajmij(stan);
+        match &n {
+            Some(wynik) if wynik.wyciagnieto < wynik.tury => stan.oznacz_wyciag(p, &sid, wynik, od.unwrap_or(0)),
+            None if od.is_some() => {}
+            _ => {
+                stan.bufor.retain(|(s, _)| s.as_str() != sid);
+                stan.zapisz_bufor(p, &sid);
             }
-        } else if od.is_none() {
-            self.bufor.retain(|(s, _)| s.as_str() != sid);
-            self.zapisz_bufor(p, &sid);
         }
         Ok(())
     }
 
     fn on_pre_compress(
-        &mut self,
+        stan: &Mutex<Self>,
         p: &crate::przed::Profil,
         args: &Value,
         hermes: &crate::Hermes<'_>,
@@ -1818,16 +1817,16 @@ impl Wyciag {
         }
         let sid = p.sid.clone();
         let messages = arg(args, "messages").cloned().unwrap_or(Value::Null);
-        let od = self.od_tury(p, &sid, &messages);
+        let od = zajmij(stan).od_tury(p, &sid, &messages);
         let n = if let Some(od_val) = od {
-            self.wyciag_roboczy(p, &messages, &sid, od_val, "kompresja", hermes)?
+            Self::wyciag_roboczy(stan, p, &messages, &sid, od_val, "kompresja", hermes)?
         } else {
             None
         };
         let Some(wynik) = n else {
             return Ok(String::new());
         };
-        self.oznacz_wyciag(p, &sid, &wynik, od.unwrap_or(0));
+        zajmij(stan).oznacz_wyciag(p, &sid, &wynik, od.unwrap_or(0));
         let na_czesc = 1500 / wynik.wyciagi.len();
         let ustalenia: Vec<String> = wynik
             .wyciagi
@@ -1842,58 +1841,57 @@ impl Wyciag {
     }
 
     pub fn hak(
-        &mut self,
-        p: &mut crate::przed::Profil,
+        stan: &Mutex<Self>,
+        p: &crate::przed::Profil,
         nazwa: &str,
         args: &Value,
         hermes: &crate::Hermes<'_>,
     ) -> Result<Value, Blad> {
         match nazwa {
             "initialize" | "inicjalizuj" => {
-                self.sprawdz_pamiec(p, false);
+                zajmij(stan).sprawdz_pamiec(p, false);
                 if p.kontekst == "primary" {
-                    let (_skarbiec, stan) = crate::czuwanie::sciezki(&p.home);
-                    sprzatnij_bufory(&stan);
+                    sprzatnij_bufory(&crate::czuwanie::sciezki(&p.home).1);
                     let sid = p.sid.clone();
-                    let _ = self.bufor_sesji(p, &sid, false);
+                    let _ = zajmij(stan).bufor_sesji(p, &sid, false);
                 }
                 Ok(Value::Null)
             }
             "sprawdz_pamiec" | "_sprawdz_pamiec" => {
                 let wymus = arg(args, "wymus").is_some_and(prawdziwa);
-                self.sprawdz_pamiec(p, wymus);
+                zajmij(stan).sprawdz_pamiec(p, wymus);
                 Ok(Value::Null)
             }
             "on_memory_write" => {
-                self.sprawdz_pamiec(p, true);
+                zajmij(stan).sprawdz_pamiec(p, true);
                 Ok(Value::Null)
             }
             "sync_turn" => {
-                self.sync_turn(p, args, hermes)?;
+                zajmij(stan).sync_turn(p, args, hermes)?;
                 Ok(Value::Null)
             }
             "on_session_end" => {
-                self.on_session_end(p, args, hermes)?;
+                Self::on_session_end(stan, p, args, hermes)?;
                 Ok(Value::Null)
             }
             "on_pre_compress" => {
-                let s = self.on_pre_compress(p, args, hermes)?;
+                let s = Self::on_pre_compress(stan, p, args, hermes)?;
                 Ok(Value::String(s))
             }
             "obieg_ciszy" | "_obieg_ciszy" => {
                 let teraz = arg_teraz(args);
-                self.obieg_ciszy(p, teraz, hermes)?;
+                Self::obieg_ciszy(stan, p, teraz, hermes)?;
                 Ok(Value::Null)
             }
             "petla_ciszy" | "_petla_ciszy" | "krok_ciszy" => {
-                self.sprawdz_pamiec(p, false);
+                zajmij(stan).sprawdz_pamiec(p, false);
                 let teraz = arg_teraz(args);
-                self.obieg_ciszy(p, teraz, hermes)?;
+                Self::obieg_ciszy(stan, p, teraz, hermes)?;
                 Ok(Value::Null)
             }
             "sesje_po_ciszy" | "_sesje_po_ciszy" => {
                 let teraz = arg_teraz(args);
-                let lista = self.sesje_po_ciszy(teraz);
+                let lista = zajmij(stan).sesje_po_ciszy(teraz);
                 Ok(Value::Array(
                     lista
                         .into_iter()
@@ -1906,7 +1904,7 @@ impl Wyciag {
                 if sid.is_empty() {
                     sid = arg_tekst_lub_puste(args, "session_id");
                 }
-                Ok(match self.plik_bufora(p, &sid) {
+                Ok(match zajmij(stan).plik_bufora(p, &sid) {
                     Some(path) => Value::String(tekst_sciezki(&path)),
                     None => Value::Null,
                 })
@@ -1917,7 +1915,7 @@ impl Wyciag {
                     sid = arg_tekst_lub_puste(args, "session_id");
                 }
                 let zaloz = arg(args, "zaloz").is_some_and(prawdziwa);
-                Ok(match self.bufor_sesji(p, &sid, zaloz) {
+                Ok(match zajmij(stan).bufor_sesji(p, &sid, zaloz) {
                     Some(b) => b.do_json(),
                     None => Value::Null,
                 })
@@ -1927,7 +1925,7 @@ impl Wyciag {
                 if sid.is_empty() {
                     sid = arg_tekst_lub_puste(args, "session_id");
                 }
-                self.zapisz_bufor(p, &sid);
+                zajmij(stan).zapisz_bufor(p, &sid);
                 Ok(Value::Null)
             }
             "od_tury" | "_od_tury" => {
@@ -1936,7 +1934,7 @@ impl Wyciag {
                     sid = arg_tekst_lub_puste(args, "session_id");
                 }
                 let messages = arg(args, "messages").cloned().unwrap_or(Value::Null);
-                Ok(match self.od_tury(p, &sid, &messages) {
+                Ok(match zajmij(stan).od_tury(p, &sid, &messages) {
                     Some(n) => Value::from(n),
                     None => Value::Null,
                 })
@@ -1954,7 +1952,7 @@ impl Wyciag {
                     Some(v) if prawdziwa(v) => int_python(v)?,
                     _ => 0,
                 };
-                self.oznacz_wyciag(p, &sid, &n, od);
+                zajmij(stan).oznacz_wyciag(p, &sid, &n, od);
                 Ok(Value::Null)
             }
             "wyciag" | "_wyciag" => {
@@ -1971,17 +1969,19 @@ impl Wyciag {
                     _ => 0,
                 };
                 let powod = arg_tekst_lub_puste(args, "powod");
-                Ok(match self.wyciag_roboczy(p, &messages, &sid, od, &powod, hermes)? {
-                    Some(w) => w.do_json(),
-                    None => Value::Null,
-                })
+                Ok(
+                    match Self::wyciag_roboczy(stan, p, &messages, &sid, od, &powod, hermes)? {
+                        Some(w) => w.do_json(),
+                        None => Value::Null,
+                    },
+                )
             }
             "sprzatnij_bufory" | "_sprzatnij_bufory" => {
-                let stan = match arg(args, "stan") {
+                let katalog = match arg(args, "stan") {
                     Some(Value::String(s)) if !s.is_empty() => PathBuf::from(s.as_str()),
                     _ => crate::czuwanie::sciezki(&p.home).1,
                 };
-                sprzatnij_bufory(&stan);
+                sprzatnij_bufory(&katalog);
                 Ok(Value::Null)
             }
             "_model" | "model" => self::hak(&p.home, "wywolaj_model", args, hermes),
