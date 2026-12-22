@@ -388,7 +388,7 @@ fn cmd_style(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
 }
 
 fn cmd_wzor(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
-    let id = pole_tekst(pola, "id").unwrap_or_default();
+    let id = pole_str(pola, "id").unwrap_or_default();
     styl(&id, &karty_dir())?;
     let eng = silnik()?;
     let eras = if id == "16_2026" { "eras.js" } else { "eras_gallery.js" };

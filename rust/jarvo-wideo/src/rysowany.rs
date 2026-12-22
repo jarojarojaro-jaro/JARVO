@@ -913,7 +913,7 @@ fn cmd_glos(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     if slowa_lektora.is_file() {
         let t = przenosne::czytaj_tekst(&slowa_lektora, Kodowanie::Utf8, 10).map_err(BladSkryptu::from)?;
         let lista = parsuj_json(&t).map_err(BladSkryptu::from)?;
-        let mut zbior: Vec<f64> = Vec::new();
+        let mut zbior: HashSet<i64> = HashSet::new();
         if let Some(arr) = lista.as_array() {
             for w in arr {
                 if w.is_object()
@@ -929,7 +929,7 @@ fn cmd_glos(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     let glos_dir = katalog.join("glos");
     fs::create_dir_all(&glos_dir).map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, &glos_dir)))?;
     let voice_path = glos_dir.join("voice.json");
-    let voice = voice_json(&zdania, &sciezka_posix(&plik), podzialy.as_deref());
+    let voice = voice_json(&zdania, &sciezka_posix(&plik), podzialy.as_ref());
     wl::write_json(&voice_path, &voice).map_err(BladSkryptu::from)?;
     let html = przenosne::czytaj_tekst(&index, Kodowanie::Utf8, 10).map_err(BladSkryptu::from)?;
     let nowy_html = GLOS_RE.replacen(&html, 1, r#"const GLOS = "glos/voice.json";"#);
