@@ -17,12 +17,10 @@ use serde_json::{Value, json};
 
 const OPIS_CLI: &str = r#"Build Jarvo HQ (pluginu dashboardu Hermesa).
 
-    jarvo skrypt hqbuild --out build/plugins/jarvo-hq     # plugin (wołane też przez scripts/build.py)
+    jarvo skrypt hqbuild --out build/plugins/jarvo-hq     # plugin (wołane też przez jarvo skrypt build)
 
-Plugin: <out>/dashboard/{manifest.json, plugin_api.py, hq_core.py, przenosne.py, sciezki.py, ochrona.py, edytor.py,
-animacja.py, rozmowy.py, czytnik.py, wzmianki.py, kontekst.py, agenci.py, brama.py, strumien.py, przebiegi.py, scalanie.py,
-budzenia.py, prace.py, obserwator.py, jarvo skrypt silnik, trasy_rozmow.py, komendy.py, jarvo skrypt aplikacja, podpowiedzi.py, glos.py, mozg.py,
-trasy_aplikacji.py, pomiar.py, fleet.json, logowanie.html, dzwieki/, dist/index.js, dist/zasoby/, dist/fonts/}. Pakiet
+Plugin: <out>/dashboard/{manifest.json, fleet.json, logowanie.html, dzwieki/, dist/index.js, dist/zasoby/,
+dist/fonts/}. Pakiet
 i loader mają końce linii „\n” także na Windows (te same bajty na każdym systemie).
 Pakiet aplikacji to sklejone hq/web/src/*.js (w kolejności nazw) w jednym IIFE, z htm (Apache-2.0) na początku; trafia do
 dist/zasoby/app-<sha256[:12]>.js (z bliźniakiem .gz), style do app-<h>.css, kroje aplikacji do zasoby/kroje/.

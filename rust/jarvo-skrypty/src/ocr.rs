@@ -574,7 +574,7 @@ fn jezyki_tesseracta(chce: &str) -> String {
 }
 
 #[cfg(unix)]
-fn wykonywalny(p: &Path) -> bool {
+pub(crate) fn wykonywalny(p: &Path) -> bool {
     if !p.is_file() {
         return false;
     }
@@ -585,70 +585,44 @@ fn wykonywalny(p: &Path) -> bool {
 }
 
 #[cfg(not(unix))]
-fn wykonywalny(p: &Path) -> bool {
+pub(crate) fn wykonywalny(p: &Path) -> bool {
     p.is_file()
 }
 
-fn znajdz_helper() -> Option<PathBuf> {
-    let mut kandydaci: Vec<PathBuf> = Vec::new();
-    if let Some(repo) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
-        kandydaci.push(
-            PathBuf::from(repo)
-                .join("shared")
-                .join("skills")
-                .join("odczyt-ekranu")
-                .join("scripts")
-                .join("ocr_model.py"),
-        );
+/// Styk bibliotek Pythona `<skill>/scripts/<plik>`: z kodu Jarva albo ze skilli profilu.
+pub(crate) fn znajdz_styk(skill: &str, plik: &str) -> Option<PathBuf> {
+    let zmienna = |nazwa: &str| std::env::var_os(nazwa).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let wspolne = Path::new("shared").join("skills");
+    let mut katalogi: Vec<PathBuf> = Vec::new();
+    if let Some(repo) = zmienna("JARVO_REPO") {
+        katalogi.push(repo.join(&wspolne));
     }
-    if let Some(home) = std::env::var_os("HERMES_HOME").filter(|v| !v.is_empty()) {
-        let h = PathBuf::from(home);
-        kandydaci.push(
-            h.join("skills")
-                .join("pliki")
-                .join("odczyt-ekranu")
-                .join("scripts")
-                .join("ocr_model.py"),
-        );
-        kandydaci.push(
-            h.join("skills")
-                .join("odczyt-ekranu")
-                .join("scripts")
-                .join("ocr_model.py"),
-        );
+    if let Some(home) = zmienna("HERMES_HOME") {
+        katalogi.push(home.join("skills").join("pliki"));
+        katalogi.push(home.join("skills"));
     }
     if let Ok(cwd) = std::env::current_dir() {
-        kandydaci.push(
-            cwd.join("shared")
-                .join("skills")
-                .join("odczyt-ekranu")
-                .join("scripts")
-                .join("ocr_model.py"),
-        );
+        katalogi.push(cwd.join(&wspolne));
     }
-    if let Ok(exe) = std::env::current_exe()
-        && let Some(katalog) = exe.parent()
-    {
-        kandydaci.push(
-            katalog
-                .join("shared")
-                .join("skills")
-                .join("odczyt-ekranu")
-                .join("scripts")
-                .join("ocr_model.py"),
-        );
-        if let Some(wyzej) = katalog.parent() {
-            kandydaci.push(
-                wyzej
-                    .join("shared")
-                    .join("skills")
-                    .join("odczyt-ekranu")
-                    .join("scripts")
-                    .join("ocr_model.py"),
-            );
-        }
+    if let Ok(exe) = std::env::current_exe() {
+        katalogi.extend(exe.ancestors().skip(1).take(2).map(|k| k.join(&wspolne)));
     }
-    kandydaci.into_iter().find(|p| p.is_file())
+    katalogi
+        .into_iter()
+        .map(|k| k.join(skill).join("scripts").join(plik))
+        .find(|p| p.is_file())
+}
+
+/// Python venvu z instalacji podany w zmiennej środowiska.
+pub(crate) fn python_ze_zmiennej(nazwa: &str) -> Option<PathBuf> {
+    std::env::var_os(nazwa)
+        .filter(|v| !v.is_empty())
+        .map(|v| system::pathlib(v.as_os_str()))
+        .filter(|p| wykonywalny(p))
+}
+
+fn znajdz_helper() -> Option<PathBuf> {
+    znajdz_styk("odczyt-ekranu", "ocr_model.py")
 }
 
 struct ModelStan {
@@ -669,10 +643,7 @@ fn model_stan() -> &'static ModelStan {
 
 fn oblicz_model_stan() -> ModelStan {
     let helper = znajdz_helper();
-    let python = std::env::var_os("JARVO_OCR_PYTHON")
-        .filter(|v| !v.is_empty())
-        .map(|v| system::pathlib(v.as_os_str()))
-        .filter(|p| wykonywalny(p));
+    let python = python_ze_zmiennej("JARVO_OCR_PYTHON");
     let mut wynik = ModelStan {
         helper: helper.clone(),
         python: python.clone(),
@@ -710,11 +681,7 @@ fn oblicz_model_stan() -> ModelStan {
 
 /// Python i styk bibliotek PDF z instalacji Jarva (venv OCR).
 fn styk() -> Option<(PathBuf, PathBuf)> {
-    let python = std::env::var_os("JARVO_OCR_PYTHON")
-        .filter(|v| !v.is_empty())
-        .map(|v| system::pathlib(v.as_os_str()))
-        .filter(|p| wykonywalny(p))?;
-    Some((python, znajdz_helper()?))
+    Some((python_ze_zmiennej("JARVO_OCR_PYTHON")?, znajdz_helper()?))
 }
 
 pub(crate) fn styk_pdf_gotowy() -> bool {

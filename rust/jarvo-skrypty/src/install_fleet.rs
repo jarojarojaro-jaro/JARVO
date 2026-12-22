@@ -74,7 +74,7 @@ fn schemat_argumentow() -> Value {
                     "build",
                     "str",
                     Value::Null,
-                    "wynik scripts/build.py (domyślnie układ natywny)"
+                    "wynik jarvo skrypt build (domyślnie układ natywny)"
                 ),
                 akcja_opcji(
                     &["--repo"],
@@ -143,7 +143,7 @@ fn schemat_argumentow() -> Value {
                     "ustawienia_profili",
                     "str",
                     Value::Null,
-                    "JSON z kluczami configu profili zależnymi od instalacji (natywnie: jarvo/flota.py)"
+                    "JSON z kluczami configu profili zależnymi od instalacji"
                 ),
             ]
         }]

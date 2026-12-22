@@ -1,4 +1,4 @@
-//! Silniki PDF: qpdf, pikepdf (przez qpdf), Ghostscript i PDFium (przez poppler-utils).
+//! Silniki PDF: qpdf, Ghostscript i PDFium (przez styk `ocr_model.py`).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -84,28 +84,6 @@ fn qpdf_opt(src: &Path, dst: &Path, jakosc: Option<i64>) -> Result<(), Blad> {
 }
 
 pub fn qpdf_zamien(
-    src: &Path,
-    dst: &Path,
-    _z: &str,
-    _na: &str,
-    opt: &Opcje,
-    _tmp: &Path,
-) -> Result<Vec<PathBuf>, Blad> {
-    qpdf_opt(src, dst, opt.jakosc)?;
-    Ok(vec![dst.to_path_buf()])
-}
-
-// --------------------------------------------------------------------------- pikepdf (przez qpdf)
-
-pub fn pikepdf_dostepny() -> bool {
-    qpdf_dostepny()
-}
-
-pub fn pikepdf_krawedzie() -> Vec<(String, String, f64)> {
-    vec![("pdf".to_owned(), "pdf".to_owned(), 1.0)]
-}
-
-pub fn pikepdf_zamien(
     src: &Path,
     dst: &Path,
     _z: &str,
@@ -346,7 +324,7 @@ fn zadanie_pdfium(z: &Map<String, Value>) -> Result<Value, Blad> {
     Ok(Value::Object(mapa))
 }
 
-pub fn wykonaj_pdfium(z: &Value) -> Value {
+fn wykonaj_pdfium(z: &Value) -> Value {
     let Some(mapa) = z.as_object() else {
         let mut out = Map::new();
         out.insert(
@@ -438,41 +416,3 @@ pub fn pdfium_zamien(
     }
     le_path_z_wpisow(pary, dst)
 }
-
-pub fn wykonaj_pikepdf(z: &Value) -> Value {
-    let Some(mapa) = z.as_object() else {
-        let mut out = Map::new();
-        out.insert(
-            "blad".to_owned(),
-            Value::String("pikepdf: TypeError: zadanie musi być obiektem JSON".to_owned()),
-        );
-        return Value::Object(out);
-    };
-    let pdf = mapa.get("pdf").and_then(Value::as_str).unwrap_or("");
-    let wyjscie = mapa.get("wyjscie").and_then(Value::as_str).unwrap_or("");
-    let jakosc = mapa.get("jakosc").and_then(Value::as_i64);
-    if !qpdf_dostepny() {
-        let mut out = Map::new();
-        out.insert(
-            "blad".to_owned(),
-            Value::String("pikepdf: nie zmniejszę tego PDF (brak qpdf)".to_owned()),
-        );
-        return Value::Object(out);
-    }
-    match qpdf_opt(Path::new(pdf), Path::new(wyjscie), jakosc) {
-        Ok(()) => {
-            let mut out = Map::new();
-            out.insert("obrazy".to_owned(), Value::from(0));
-            Value::Object(out)
-        }
-        Err(e) => {
-            let mut out = Map::new();
-            out.insert(
-                "blad".to_owned(),
-                Value::String(format!("pikepdf: nie zmniejszę tego PDF ({})", e.0)),
-            );
-            Value::Object(out)
-        }
-    }
-}
-

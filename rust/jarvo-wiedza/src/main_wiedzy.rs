@@ -28,7 +28,7 @@ use crate::narzedzia::WEKTORY_CZAS_NARZEDZIA_S;
 use crate::szukanie::{self, SILNIK, SILNIKI, Szukanie};
 use crate::zapisy::{self, KLUCZE_WATKI};
 
-const PROG: &str = "wiedza.py";
+const PROG: &str = "jarvo skrypt wiedza";
 const MAX_TOKENS_MODEL: u64 = 2000;
 
 use crate::kompilacja::SYSTEM_KLUCZE;
@@ -378,37 +378,37 @@ struct Opcje {
     watki: i64,
 }
 
-const UZYCIE_GLOWNE: &str = "wiedza.py [-h] [--skarbiec SKARBIEC] [--stan STAN] {zasiej,archiwizuj,przenies,streszczenie,napraw-huby,pamiec,indeksuj,szukaj,czytaj,zapisz,orzeczenie,lint,graf,cofnij,status,ocena,klucze} ...";
+const UZYCIE_GLOWNE: &str = "jarvo skrypt wiedza [-h] [--skarbiec SKARBIEC] [--stan STAN] {zasiej,archiwizuj,przenies,streszczenie,napraw-huby,pamiec,indeksuj,szukaj,czytaj,zapisz,orzeczenie,lint,graf,cofnij,status,ocena,klucze} ...";
 
 fn uzycie_polecenia(cmd: &str) -> &'static str {
     match cmd {
         "zasiej" => {
-            "wiedza.py zasiej [-h] [--fleet FLEET] [--docs DOCS] [--repo REPO] [--schema SCHEMA] [--bledy BLEDY] [--tozsamosc TOZSAMOSC] [--profile PROFILE]"
+            "jarvo skrypt wiedza zasiej [-h] [--fleet FLEET] [--docs DOCS] [--repo REPO] [--schema SCHEMA] [--bledy BLEDY] [--tozsamosc TOZSAMOSC] [--profile PROFILE]"
         }
         "archiwizuj" => {
-            "wiedza.py archiwizuj [-h] sciezki [sciezki ...] --powod POWOD [--zastapiona-przez ZASTAPIONA_PRZEZ]"
+            "jarvo skrypt wiedza archiwizuj [-h] sciezki [sciezki ...] --powod POWOD [--zastapiona-przez ZASTAPIONA_PRZEZ]"
         }
-        "przenies" => "wiedza.py przenies [-h] sciezka folder",
-        "streszczenie" => "wiedza.py streszczenie [-h] (--plik PLIK | --tekst TEKST) hub",
-        "napraw-huby" => "wiedza.py napraw-huby [-h]",
-        "pamiec" => "wiedza.py pamiec [-h] [--profil PROFIL] [--agent AGENT]",
-        "indeksuj" => "wiedza.py indeksuj [-h] [--pelny]",
+        "przenies" => "jarvo skrypt wiedza przenies [-h] sciezka folder",
+        "streszczenie" => "jarvo skrypt wiedza streszczenie [-h] (--plik PLIK | --tekst TEKST) hub",
+        "napraw-huby" => "jarvo skrypt wiedza napraw-huby [-h]",
+        "pamiec" => "jarvo skrypt wiedza pamiec [-h] [--profil PROFIL] [--agent AGENT]",
+        "indeksuj" => "jarvo skrypt wiedza indeksuj [-h] [--pelny]",
         "szukaj" => {
-            "wiedza.py szukaj [-h] [--limit LIMIT] [--folder FOLDER] [--agent AGENT] [--zrodla] [--silnik {wektory,hybryda,slowa}] [--json] zapytanie"
+            "jarvo skrypt wiedza szukaj [-h] [--limit LIMIT] [--folder FOLDER] [--agent AGENT] [--zrodla] [--silnik {wektory,hybryda,slowa}] [--json] zapytanie"
         }
-        "czytaj" => "wiedza.py czytaj [-h] [--json] sciezka",
+        "czytaj" => "jarvo skrypt wiedza czytaj [-h] [--json] sciezka",
         "zapisz" => {
-            "wiedza.py zapisz [-h] --typ TYP --tytul TYTUL [--tresc TRESC] --zrodlo ZRODLO [--agent AGENT] [--tagi TAGI] [--linki LINKI] [--skad SKAD] [--sygnatura SYGNATURA]"
+            "jarvo skrypt wiedza zapisz [-h] --typ TYP --tytul TYTUL [--tresc TRESC] --zrodlo ZRODLO [--agent AGENT] [--tagi TAGI] [--linki LINKI] [--skad SKAD] [--sygnatura SYGNATURA]"
         }
-        "orzeczenie" => "wiedza.py orzeczenie [-h] --kogo KOGO --tresc TRESC [--zrodlo ZRODLO]",
-        "lint" => "wiedza.py lint [-h] [--json] [--strict]",
-        "graf" => "wiedza.py graf [-h]",
-        "cofnij" => "wiedza.py cofnij [-h]",
-        "status" => "wiedza.py status [-h] [--json]",
+        "orzeczenie" => "jarvo skrypt wiedza orzeczenie [-h] --kogo KOGO --tresc TRESC [--zrodlo ZRODLO]",
+        "lint" => "jarvo skrypt wiedza lint [-h] [--json] [--strict]",
+        "graf" => "jarvo skrypt wiedza graf [-h]",
+        "cofnij" => "jarvo skrypt wiedza cofnij [-h]",
+        "status" => "jarvo skrypt wiedza status [-h] [--json]",
         "ocena" => {
-            "wiedza.py ocena [-h] [--limit LIMIT] [--silnik {wektory,hybryda,slowa}] [--pomin-tozsamosc] [--agent AGENT] [--json] plik"
+            "jarvo skrypt wiedza ocena [-h] [--limit LIMIT] [--silnik {wektory,hybryda,slowa}] [--pomin-tozsamosc] [--agent AGENT] [--json] plik"
         }
-        "klucze" => "wiedza.py klucze [-h] [--limit LIMIT] [--watki WATKI] [--profil PROFIL]",
+        "klucze" => "jarvo skrypt wiedza klucze [-h] [--limit LIMIT] [--watki WATKI] [--profil PROFIL]",
         _ => UZYCIE_GLOWNE,
     }
 }
@@ -427,7 +427,7 @@ fn blad_argumentow(cmd: Option<&str>, wiadomosc: &str) -> i32 {
 }
 
 fn pomoc_glowna() -> &'static str {
-    r#"usage: wiedza.py [-h] [--skarbiec SKARBIEC] [--stan STAN]
+    r#"usage: jarvo skrypt wiedza [-h] [--skarbiec SKARBIEC] [--stan STAN]
                  {zasiej,archiwizuj,przenies,streszczenie,napraw-huby,pamiec,indeksuj,szukaj,czytaj,zapisz,orzeczenie,lint,graf,cofnij,status,ocena,klucze}
                  ...
 
@@ -1543,7 +1543,7 @@ fn print_status(r: &Value) {
         let n = liczba_i64(kl.get("notatek"));
         let mut linia = format!("klucze: {z}/{n} notatek wyszukiwalnych");
         if z < n {
-            linia.push_str(" (brakujące: wiedza.py klucze)");
+            linia.push_str(" (brakujące: jarvo wiedza klucze)");
         }
         println!("{linia}");
     }

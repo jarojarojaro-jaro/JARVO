@@ -363,7 +363,7 @@ fn dopisz_skill_telefonu(lock: &Path, name: &str) -> Result<(), BladSkryptu> {
 fn config_biznesowy(name: &str, marka: &str) -> String {
     format!(
         r#"# {name}: agent biznesowy marki {marka} (docs/FLEET.md „Agenci biznesowi”). Tokeny @@...@@ podstawia
-# scripts/build.py. Telefon: serwer MCP phone z PHONEUSE_ONLY (jeden przydzielony telefon) dopisuje do
+# jarvo skrypt build. Telefon: serwer MCP phone z PHONEUSE_ONLY (jeden przydzielony telefon) dopisuje do
 # zainstalowanego configu dopiero `jarvo telefon przydziel {name} <telefon>`, nie ten plik.
 # Komputer Jarva (Mapy, przeglądarka na ekranie): `komputer: true` we fleet.yaml, `computer_use, komputer` tylko
 # w platform_toolsets.cli i command_allowlist `cua:*` (docs/KOMPUTER.md §6).
@@ -438,7 +438,7 @@ display:
 
 fn cron_biznesowy(name: &str, slug: &str, marka: &str) -> String {
     format!(
-        r#"# Rutyny {name} (marka {marka}). scripts/build.py zamienia ten plik na cron/jobs.json przez API crona Hermesa
+        r#"# Rutyny {name} (marka {marka}). jarvo skrypt build zamienia ten plik na cron/jobs.json przez API crona Hermesa
 # (stałe `id`). Rutyna instaluje się WSTRZYMANA (paused): włączasz ją sam, gdy agent ma źródła i telefon
 # (`hermes -p {name} cron resume {slug}-dzien`, docs/RUNBOOK.md). Ekran i telefon działają tylko na karcie albo
 # w rozmowie, nie w rutynie (docs/KOMPUTER.md §7). Wysyłki i publikacji rutyna nie robi nigdy.

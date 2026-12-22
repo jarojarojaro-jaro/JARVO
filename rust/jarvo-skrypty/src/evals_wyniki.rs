@@ -436,7 +436,7 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
             .any(|v| matches!(v, Value::Array(a) if !a.is_empty()));
         if !cos_jest {
             wypisz_stdout(&format!(
-                "Brak historii evals w {} (uruchom scripts/run-evals.py).\n",
+                "Brak historii evals w {} (uruchom jarvo skrypt run-evals).\n",
                 tekst_sciezki(&wyniki)
             ));
             return Ok(0);
