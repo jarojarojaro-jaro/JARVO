@@ -54,10 +54,10 @@ static JAK_NAGLOWEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n#").ex
 
 /// `_lista_fm(v)` z `wiedza.py`: lista napisów (lista albo jeden tekst), każdy po `str(x).strip()`, bez pustych.
 pub fn lista_fm(v: Option<&Value>) -> Vec<String> {
-    let lista: Vec<&Value> = match v {
-        Some(Value::Array(a)) => a.iter().collect(),
-        Some(v @ Value::String(_)) => vec![v],
-        _ => Vec::new(),
+    let lista = match v {
+        Some(Value::Array(a)) => a.as_slice(),
+        Some(v @ Value::String(_)) => std::slice::from_ref(v),
+        _ => return Vec::new(),
     };
     let mut out = Vec::new();
     for x in lista {
@@ -115,10 +115,8 @@ pub fn wzorzec_z_napisu(wzor: &str) -> Result<Wzorzec, fancy_regex::Error> {
 /// (po `norm_komunikatu`); `None` = pusta albo błędne wyrażenie.
 pub fn wzorzec_sygnatury(s: &str) -> Option<Wzorzec> {
     let s = system::py_strip(s);
-    let znaki: Vec<char> = s.chars().collect();
-    if znaki.len() > 2 && znaki.first() == Some(&'/') && znaki.last() == Some(&'/') {
-        let wnetrze: String = znaki[1..znaki.len() - 1].iter().collect();
-        return wzorzec_z_napisu(&wnetrze).ok();
+    if s.len() > 2 && s.starts_with('/') && s.ends_with('/') {
+        return wzorzec_z_napisu(&s[1..s.len() - 1]).ok();
     }
     let norm = norm_komunikatu(s);
     if norm.is_empty() {
