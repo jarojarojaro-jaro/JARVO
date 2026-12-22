@@ -1,4 +1,4 @@
-## rust/jarvo-instalacja/src/lib.rs
+## rust/jarvo-logika-instalacji/src/lib.rs
 pub mod local_ai;
 
 ## rust/jarvo-py/src/lib.rs
@@ -14,7 +14,7 @@ mod local_ai;
 
 ## rust/Cargo.toml
 
-## rust/jarvo-instalacja/Cargo.toml
+## rust/jarvo-logika-instalacji/Cargo.toml
 
 ## rust/jarvo-py/Cargo.toml
 

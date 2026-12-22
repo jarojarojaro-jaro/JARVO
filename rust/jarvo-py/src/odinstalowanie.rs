@@ -1,4 +1,4 @@
-//! Wiązanie `jarvo.odinstalowanie`: odinstalowanie Jarva natywnie (jarvo-instalacja `odinstalowanie`).
+//! Wiązanie `jarvo.odinstalowanie`: odinstalowanie Jarva natywnie (jarvo-logika-instalacji `odinstalowanie`).
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -12,8 +12,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use jarvo_fundament::sciezki::Uklad;
-use jarvo_instalacja::odinstalowanie as rdzen;
-use jarvo_instalacja::odinstalowanie::{
+use jarvo_logika_instalacji::odinstalowanie as rdzen;
+use jarvo_logika_instalacji::odinstalowanie::{
     BladOd, Opcje, Otoczenie as OtoczenieRdzen, Sasiedzi, Wywolanie, Zaplecze as ZapleczeRdzen,
 };
 use pyo3::exceptions::{
@@ -30,7 +30,7 @@ use crate::wspolne::{napis_py_do_rdzen, napis_rdzen_do_py, sciezka_py, sciezka_z
 
 pub const OPIS: &str = "Odinstalowanie Jarva natywnie: `jarvo uninstall [--all] [--yes] [--json]` (docs/NATYWNIE.md: \
                         N11, c4 „jarvo uninstall”, D08, T08, etap E13) i narzędzia wspólne z aktualizacją; logika w \
-                        jarvo-instalacja (rust/jarvo-instalacja/src/odinstalowanie.rs).";
+                        jarvo-logika-instalacji (rust/jarvo-logika-instalacji/src/odinstalowanie.rs).";
 
 pyo3::create_exception!(
     jarvo.odinstalowanie,

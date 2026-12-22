@@ -1,4 +1,4 @@
-//! Wiązanie `jarvo.nadzorca`: nadzorca procesów Jarva (jarvo-instalacja `nadzorca`).
+//! Wiązanie `jarvo.nadzorca`: nadzorca procesów Jarva (jarvo-logika-instalacji `nadzorca`).
 
 use std::any::Any;
 use std::io;
@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::sciezki::{Uklad, WINDOWS};
-use jarvo_instalacja::nadzorca as rdzen;
+use jarvo_logika_instalacji::nadzorca as rdzen;
 use pyo3::exceptions::{
     PyEOFError, PyOSError, PyPermissionError, PyRuntimeError, PySystemExit, PyTimeoutError, PyValueError,
 };
@@ -22,8 +22,8 @@ use crate::sciezki::uklad_z;
 use crate::wspolne::{sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Nadzorca procesów Jarva (docs/NATYWNIE.md: H04, H09, H22, c2, I10, N03): pętla usług, kanał \
-                        sterowania, znacznik zatrzymania, logi i usługa `jarvo serwis`; logika w jarvo-instalacja \
-                        (rust/jarvo-instalacja/src/nadzorca.rs).";
+                        sterowania, znacznik zatrzymania, logi i usługa `jarvo serwis`; logika w jarvo-logika-instalacji \
+                        (rust/jarvo-logika-instalacji/src/nadzorca.rs).";
 
 pyo3::create_exception!(
     jarvo.nadzorca,

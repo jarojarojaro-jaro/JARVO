@@ -1,4 +1,4 @@
-## rust/jarvo-instalacja/src/lib.rs
+## rust/jarvo-logika-instalacji/src/lib.rs
 pub mod lekki_profil;
 
 ## rust/jarvo-py/src/lib.rs
@@ -14,7 +14,7 @@ mod lekki_profil;
 
 ## rust/Cargo.toml
 
-## rust/jarvo-instalacja/Cargo.toml
+## rust/jarvo-logika-instalacji/Cargo.toml
 
 ## rust/jarvo-py/Cargo.toml
 

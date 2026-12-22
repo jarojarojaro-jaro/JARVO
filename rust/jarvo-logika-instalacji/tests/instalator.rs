@@ -11,7 +11,7 @@ use std::thread;
 
 use jarvo_fundament::json::tekst_pythona;
 use jarvo_fundament::sciezki::Uklad;
-use jarvo_instalacja::instalator::*;
+use jarvo_logika_instalacji::instalator::*;
 use serde_json::{Value, json};
 
 static LICZNIK: AtomicU32 = AtomicU32::new(0);

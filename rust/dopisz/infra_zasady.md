@@ -1,4 +1,4 @@
-## rust/jarvo-komputer/src/lib.rs
+## rust/jarvo-logika-komputera/src/lib.rs
 pub mod infra_zasady;
 
 ## rust/jarvo-py/src/lib.rs
@@ -14,7 +14,7 @@ mod infra_zasady;
 
 ## rust/Cargo.toml
 
-## rust/jarvo-komputer/Cargo.toml
+## rust/jarvo-logika-komputera/Cargo.toml
 
 ## rust/jarvo-py/Cargo.toml
 

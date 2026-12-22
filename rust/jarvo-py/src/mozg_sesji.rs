@@ -1,4 +1,4 @@
-//! Wiązanie `jarvo.mozg_sesji`: mózg sesji omp (jarvo-wiedza `mozg_sesji`).
+//! Wiązanie `jarvo.mozg_sesji`: mózg sesji omp (jarvo-logika-wiedzy `mozg_sesji`).
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -8,7 +8,7 @@ use jarvo_fundament::json::prawdziwa;
 use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezki;
 use jarvo_fundament::system;
-use jarvo_wiedza::mozg_sesji::{self as rdzen, Konfig, OpcjePrzypomnienia, Wiedza, WierszPliku};
+use jarvo_logika_wiedzy::mozg_sesji::{self as rdzen, Konfig, OpcjePrzypomnienia, Wiedza, WierszPliku};
 use pyo3::exceptions::PyAttributeError;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -19,7 +19,7 @@ use crate::wspolne::{
 };
 
 pub const OPIS: &str = "Mózg sesji omp: ten sam obieg wiedzy co u Jarva (docs/WIEDZA.md), podłączony do skrzynki \
-                        sesji (jarvo/sesje_omp.py); logika w jarvo-wiedza (rust/jarvo-wiedza/src/mozg_sesji.rs).";
+                        sesji (jarvo/sesje_omp.py); logika w jarvo-logika-wiedzy (rust/jarvo-logika-wiedzy/src/mozg_sesji.rs).";
 
 static KONFIG: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 static SKARBIEC_FN: PyOnceLock<Py<PyAny>> = PyOnceLock::new();

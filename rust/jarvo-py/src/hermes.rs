@@ -1,4 +1,4 @@
-//! Wiązanie `jarvo.hermes`: Hermes natywnie z przypięcia (jarvo-instalacja `hermes`).
+//! Wiązanie `jarvo.hermes`: Hermes natywnie z przypięcia (jarvo-logika-instalacji `hermes`).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -10,8 +10,8 @@ use jarvo_fundament::przenosne::{Blokada, Zamek};
 use jarvo_fundament::sciezki::WINDOWS;
 use jarvo_fundament::{Blad, system};
 use jarvo_fundament::{proces, tekst};
-use jarvo_instalacja::hermes::{self as rdzen, BladOperacji, EnvMap, Operacje, Przemilcz, Wynik};
-use jarvo_instalacja::srodowisko as srodowisko_rdzen;
+use jarvo_logika_instalacji::hermes::{self as rdzen, BladOperacji, EnvMap, Operacje, Przemilcz, Wynik};
+use jarvo_logika_instalacji::srodowisko as srodowisko_rdzen;
 use pyo3::exceptions::{PyOSError, PyRuntimeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBool, PyDict, PyList, PyModule, PyString, PyTuple};
@@ -22,8 +22,8 @@ use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, wartosc_py,
 
 pub const OPIS: &str = "Hermes natywnie z przypięcia (docs/NATYWNIE.md: H01, H02, H03, H13, H16, H23, H24, I13; \
                         c3 punkt 5, c4): instalacja i środowisko menedżerem pm, front dashboardu z pnpm i łatkami \
-                        Jarva, bezpieczna konfiguracja przez CLI; logika w jarvo-instalacja \
-                        (rust/jarvo-instalacja/src/hermes.rs).";
+                        Jarva, bezpieczna konfiguracja przez CLI; logika w jarvo-logika-instalacji \
+                        (rust/jarvo-logika-instalacji/src/hermes.rs).";
 
 pyo3::create_exception!(
     jarvo.hermes,

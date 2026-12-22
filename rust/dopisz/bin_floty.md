@@ -1,4 +1,4 @@
-## rust/jarvo-instalacja/src/lib.rs
+## rust/jarvo-logika-instalacji/src/lib.rs
 pub mod bin_floty;
 
 ## rust/jarvo-py/src/lib.rs
@@ -16,6 +16,6 @@ mod bin_floty;
 
 ## rust/Cargo.toml
 
-## rust/jarvo-instalacja/Cargo.toml
+## rust/jarvo-logika-instalacji/Cargo.toml
 
 ## rust/jarvo-py/Cargo.toml

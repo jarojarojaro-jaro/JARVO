@@ -1,5 +1,5 @@
 """Skarbiec i rutyny natywnie: `jarvo wiedza`, `jarvo rutyny` (docs/NATYWNIE.md, etap E7: K02, K03, K07, K08, H06,
-decyzja I36): re-eksport z modułu natywnego jarvo_rdzen. Logika: rust/jarvo-wiedza/src/wiedza_cli.rs, wiązanie z
+decyzja I36): re-eksport z modułu natywnego jarvo_rdzen. Logika: rust/jarvo-logika-wiedzy/src/wiedza_cli.rs, wiązanie z
 Pythonem: rust/jarvo-py/src/wiedza_cli.rs, budowa modułu: rust/README.md.
 """
 import os as _os

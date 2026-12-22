@@ -1,11 +1,11 @@
 //! Wiązanie `jarvo.pobieracz`: pobieranie narzędzi z sumą sha256, pasek postępu i bezpieczne archiwa
-//! (jarvo-instalacja `pobieracz`).
+//! (jarvo-logika-instalacji `pobieracz`).
 
 use std::io;
 use std::path::Path;
 
 use jarvo_fundament::Blad;
-use jarvo_instalacja::pobieracz as rdzen;
+use jarvo_logika_instalacji::pobieracz as rdzen;
 use pyo3::exceptions::{PyAttributeError, PyPermissionError, PyRuntimeError};
 use pyo3::prelude::*;
 
@@ -13,8 +13,8 @@ use crate::wspolne::{BladWywolania, przerwanie_py, py_wynik, sciezka_py, sciezka
 
 pub const OPIS: &str = "Pobieranie narzędzi z przypiętą sumą sha256 (docs/NATYWNIE.md, c3 i L03): pasek postępu, \
                         wznawianie, suma przed rozpakowaniem, bezpieczne archiwa zip i tar, kroki manifestu po \
-                        rozpakowaniu i instalacja narzędzi oraz modeli; logika w jarvo-instalacja \
-                        (rust/jarvo-instalacja/src/pobieracz.rs).";
+                        rozpakowaniu i instalacja narzędzi oraz modeli; logika w jarvo-logika-instalacji \
+                        (rust/jarvo-logika-instalacji/src/pobieracz.rs).";
 
 pyo3::create_exception!(
     jarvo.pobieracz,

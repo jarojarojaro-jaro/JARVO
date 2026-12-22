@@ -1,5 +1,5 @@
 """`jarvo flota os`: oś zadań floty z `<dane>/jarvo/state/os-floty.db` (docs/HQ.md „Oś floty”), tylko do odczytu,
-i `jarvo flota stop`. Re-eksport z modułu natywnego jarvo_rdzen; logika: rust/jarvo-instalacja/src/os_floty_cli.rs,
+i `jarvo flota stop`. Re-eksport z modułu natywnego jarvo_rdzen; logika: rust/jarvo-logika-instalacji/src/os_floty_cli.rs,
 wiązanie z Pythonem: rust/jarvo-py/src/os_floty_cli.rs, budowa modułu: rust/README.md.
 """
 from .sciezki import Uklad  # noqa: F401

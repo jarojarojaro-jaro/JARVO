@@ -1,8 +1,8 @@
-//! Wiązanie `jarvo.srodowisko`: środowisko procesów Jarva (jarvo-instalacja `srodowisko`).
+//! Wiązanie `jarvo.srodowisko`: środowisko procesów Jarva (jarvo-logika-instalacji `srodowisko`).
 
 use std::path::Path;
 
-use jarvo_instalacja::srodowisko as rdzen;
+use jarvo_logika_instalacji::srodowisko as rdzen;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 use serde_json::Value;
@@ -12,7 +12,7 @@ use crate::wspolne::{py_wynik, sciezka_py, sciezka_z, slownik_py, z_json};
 
 pub const OPIS: &str = "Środowisko procesów Jarva (docs/NATYWNIE.md, S11 i c1): zmienne z otoczenia właściciela bez \
                         obcych i sekretów, katalogi narzędzi, modele, stałe ścieżki, znaczniki procesów floty i \
-                        zapis srodowisko.json; logika w jarvo-instalacja (rust/jarvo-instalacja/src/srodowisko.rs).";
+                        zapis srodowisko.json; logika w jarvo-logika-instalacji (rust/jarvo-logika-instalacji/src/srodowisko.rs).";
 
 fn opcjonalny_slownik(obiekt: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Value>> {
     match obiekt {

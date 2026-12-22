@@ -1,4 +1,4 @@
-## rust/jarvo-instalacja/src/lib.rs
+## rust/jarvo-logika-instalacji/src/lib.rs
 pub mod odinstalowanie;
 
 ## rust/jarvo-py/src/lib.rs
@@ -14,7 +14,7 @@ mod odinstalowanie;
 
 ## rust/Cargo.toml
 
-## rust/jarvo-instalacja/Cargo.toml
+## rust/jarvo-logika-instalacji/Cargo.toml
 caseless = "0.2"
 
 ## rust/jarvo-py/Cargo.toml

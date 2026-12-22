@@ -1,6 +1,6 @@
 //! `jarvo version`: wersja kodu Jarva i przypięty Hermes, ten sam wiersz co `polecenie_wersja` z jarvo/cli.py.
 //! Odpowiedniki `srodowisko.wczytaj_json` i `biezace` oraz `instalator.katalog_aplikacji`, `wersja_aplikacji`
-//! i `head_gita` dla tego jednego polecenia; te moduły przejdą do jarvo-instalacja w częściach 3 i 4.
+//! i `head_gita` dla tego jednego polecenia; te moduły przejdą do jarvo-logika-instalacji w częściach 3 i 4.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use jarvo_fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
 use jarvo_fundament::przenosne::nowe_linie;
 use jarvo_fundament::{Blad, system};
-use jarvo_instalacja::manifest;
+use jarvo_logika_instalacji::manifest;
 use serde_json::Value;
 
 /// Wyjątek, który w Pythonie przerywał polecenie (`BŁĄD: <klasa>: <komunikat>`).
@@ -50,7 +50,7 @@ impl Awaria {
 
 /// Katalog aplikacji według bieżącej wersji albo kodu uruchomionego polecenia.
 pub fn katalog_aplikacji(program: &Path, kod: &Path) -> Result<PathBuf, Awaria> {
-    let biezace = jarvo_instalacja::srodowisko::biezace_programu(program);
+    let biezace = jarvo_logika_instalacji::srodowisko::biezace_programu(program);
     match biezace.get("app") {
         Some(Value::String(app)) if !app.is_empty() => {
             let app = system::pathlib(app.as_ref());

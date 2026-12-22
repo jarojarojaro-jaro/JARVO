@@ -1,5 +1,5 @@
 """Instalacja przy pierwszym użyciu (docs/NATYWNIE.md: c3 pkt 9, etap E11: E11, E13, M04, U05). Re-eksport z modułu
-natywnego jarvo_rdzen; logika: rust/jarvo-instalacja/src/przy_uzyciu.rs, wiązanie z Pythonem: rust/jarvo-py/src/przy_uzyciu.rs,
+natywnego jarvo_rdzen; logika: rust/jarvo-logika-instalacji/src/przy_uzyciu.rs, wiązanie z Pythonem: rust/jarvo-py/src/przy_uzyciu.rs,
 budowa modułu: rust/README.md.
 """
 from . import manifest, pobieracz, przenosne, sciezki, srodowisko, venvy  # noqa: F401

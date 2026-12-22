@@ -1,9 +1,9 @@
-//! Wiązanie `jarvo.panel_siec`: panel w sieci Tailscale (jarvo-instalacja `panel_siec`).
+//! Wiązanie `jarvo.panel_siec`: panel w sieci Tailscale (jarvo-logika-instalacji `panel_siec`).
 
 use jarvo_fundament::json::tekst_pythona;
 use jarvo_fundament::sciezka::rodzic_pathlib;
 use jarvo_fundament::{Blad, system};
-use jarvo_instalacja::panel_siec as rdzen;
+use jarvo_logika_instalacji::panel_siec as rdzen;
 use pyo3::exceptions::{PyAttributeError, PyKeyError, PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyDict, PyModule, PyTuple};
@@ -13,8 +13,8 @@ use crate::sciezki::uklad_z;
 use crate::wspolne::{py_wynik, sciezka_py, sciezka_z, slownik_py, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Panel w sieci Tailscale: `jarvo panel siec on|off|status|wyloguj` i `jarvo panel klucz` \
-                        (docs/HQ.md „Panel w sieci”, docs/NATYWNIE.md H10, I11 i N06); logika w jarvo-instalacja \
-                        (rust/jarvo-instalacja/src/panel_siec.rs).";
+                        (docs/HQ.md „Panel w sieci”, docs/NATYWNIE.md H10, I11 i N06); logika w jarvo-logika-instalacji \
+                        (rust/jarvo-logika-instalacji/src/panel_siec.rs).";
 
 pyo3::create_exception!(
     jarvo.panel_siec,

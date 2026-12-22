@@ -1,29 +1,17 @@
 [package]
-name = "jarvo-instalacja"
-description = "Instalacja, aktualizacja, środowisko i nadzór usług"
+name = "jarvo-logika-wiedzy"
+description = "Wiedza i pamięć sesji"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-bzip2.workspace = true
-caseless = "0.2"
-chrono.workspace = true
-flate2.workspace = true
 jarvo-fundament.workspace = true
-liblzma.workspace = true
+jarvo-logika-instalacji.workspace = true
 regex.workspace = true
 rusqlite.workspace = true
-rustls.workspace = true
-rustls-native-certs.workspace = true
 serde_json.workspace = true
-sha1.workspace = true
-sha2.workspace = true
-tar.workspace = true
-url.workspace = true
-webpki-roots.workspace = true
-zip.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

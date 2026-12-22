@@ -1,11 +1,11 @@
-//! Wiązanie `jarvo.przy_uzyciu`: instalacja narzędzi i venvów przy pierwszym użyciu (jarvo-instalacja `przy_uzyciu`).
+//! Wiązanie `jarvo.przy_uzyciu`: instalacja narzędzi i venvów przy pierwszym użyciu (jarvo-logika-instalacji `przy_uzyciu`).
 
 use std::io;
 use std::path::{Path, PathBuf};
 
 use jarvo_fundament::Blad;
 use jarvo_fundament::sciezki::Uklad;
-use jarvo_instalacja::przy_uzyciu as rdzen;
+use jarvo_logika_instalacji::przy_uzyciu as rdzen;
 use pyo3::exceptions::{PyAttributeError, PyKeyError, PyOSError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -19,7 +19,7 @@ use crate::wspolne::{
 
 pub const OPIS: &str = "Instalacja przy pierwszym użyciu (docs/NATYWNIE.md: c3 pkt 9, etap E11: E11, E13, M04, U05): \
                         narzędzia z manifestu i venvy z locków z sumami, wpis w narzedzia.json i srodowisko.json, \
-                        rozpoznawanie terminala; logika w jarvo-instalacja (rust/jarvo-instalacja/src/przy_uzyciu.rs).";
+                        rozpoznawanie terminala; logika w jarvo-logika-instalacji (rust/jarvo-logika-instalacji/src/przy_uzyciu.rs).";
 
 pyo3::create_exception!(
     jarvo.przy_uzyciu,
@@ -285,7 +285,7 @@ impl rdzen::Sasiedzi<BladPy> for SasiedziPy {
             });
             return wynik.map(|spis| (spis, false)).map_err(BladPy::Python);
         }
-        jarvo_instalacja::venvy::zainstaluj(u, app, nazwa, wpis, uv, python, log, przerwanie)
+        jarvo_logika_instalacji::venvy::zainstaluj(u, app, nazwa, wpis, uv, python, log, przerwanie)
     }
 }
 
@@ -293,7 +293,7 @@ struct WyjsciePy {
     obiekt: Py<PyAny>,
 }
 
-impl jarvo_instalacja::pobieracz::Wyjscie<BladPy> for WyjsciePy {
+impl jarvo_logika_instalacji::pobieracz::Wyjscie<BladPy> for WyjsciePy {
     fn isatty(&mut self) -> Result<bool, BladPy> {
         Python::attach(|py| {
             let o = self.obiekt.bind(py);

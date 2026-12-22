@@ -1,16 +1,16 @@
-//! Wiązanie `jarvo.jarvo_rdzen.infra_okna`: okna X11 pulpitu Komputera Jarva (jarvo-komputer `infra_okna`).
+//! Wiązanie `jarvo.jarvo_rdzen.infra_okna`: okna X11 pulpitu Komputera Jarva (jarvo-logika-komputera `infra_okna`).
 
 use std::io;
 
 use jarvo_fundament::Blad;
-use jarvo_komputer::infra_okna as rdzen;
+use jarvo_logika_komputera::infra_okna as rdzen;
 use pyo3::ffi;
 use pyo3::prelude::*;
 
 use crate::wspolne::{przerwanie_py, wyjatek};
 
 pub const OPIS: &str = "Okna X11 pulpitu Komputera Jarva (docs/KOMPUTER.md §6): gdzie naprawdę trafi kliknięcie w \
-                        punkt; logika w jarvo-komputer (rust/jarvo-komputer/src/infra_okna.rs).";
+                        punkt; logika w jarvo-logika-komputera (rust/jarvo-logika-komputera/src/infra_okna.rs).";
 
 /// Okna X11 pulpitu (DISPLAY i XAUTHORITY ze środowiska pulpitu). Bez libX11 albo serwera X: None.
 #[pyclass(module = "jarvo.jarvo_rdzen.infra_okna", name = "X11", frozen)]

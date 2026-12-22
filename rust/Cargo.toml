@@ -1,8 +1,8 @@
 [workspace]
 resolver = "3"
 members = [
-    "jarvo-fundament", "jarvo-instalacja", "jarvo-narzedzia", "jarvo-logika-panelu",
-    "jarvo-wiedza", "jarvo-komputer", "jarvo-py", "jarvo",
+    "jarvo-fundament", "jarvo-logika-instalacji", "jarvo-narzedzia", "jarvo-logika-panelu",
+    "jarvo-logika-wiedzy", "jarvo-logika-komputera", "jarvo-py", "jarvo",
 ]
 
 [workspace.package]
@@ -18,11 +18,11 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 flate2 = { version = "1", default-features = false, features = ["zlib"] }
 getrandom = "0.2"
 jarvo-fundament = { path = "jarvo-fundament" }
-jarvo-instalacja = { path = "jarvo-instalacja" }
-jarvo-komputer = { path = "jarvo-komputer" }
+jarvo-logika-instalacji = { path = "jarvo-logika-instalacji" }
+jarvo-logika-komputera = { path = "jarvo-logika-komputera" }
 jarvo-logika-panelu = { path = "jarvo-logika-panelu" }
 jarvo-narzedzia = { path = "jarvo-narzedzia" }
-jarvo-wiedza = { path = "jarvo-wiedza" }
+jarvo-logika-wiedzy = { path = "jarvo-logika-wiedzy" }
 libc = "0.2.192"
 liblzma = "0.4"
 pyo3 = { version = "0.30.1", features = ["abi3-py311"] }

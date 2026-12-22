@@ -1,6 +1,6 @@
-//! Wiązanie `jarvo.bin_floty`: programy floty w `<program>/bin-floty` (jarvo-instalacja `bin_floty`).
+//! Wiązanie `jarvo.bin_floty`: programy floty w `<program>/bin-floty` (jarvo-logika-instalacji `bin_floty`).
 
-use jarvo_instalacja::bin_floty as rdzen;
+use jarvo_logika_instalacji::bin_floty as rdzen;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyString, PyTuple};
 
@@ -8,7 +8,7 @@ use crate::sciezki::uklad_z;
 use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z};
 
 pub const OPIS: &str = "Programy floty w `<program>/bin-floty` (docs/NATYWNIE.md: S01, F12, V11, E05; kontrakt z \
-                        scripts/build.py); logika w jarvo-instalacja (rust/jarvo-instalacja/src/bin_floty.rs).";
+                        scripts/build.py); logika w jarvo-logika-instalacji (rust/jarvo-logika-instalacji/src/bin_floty.rs).";
 
 pyo3::create_exception!(
     jarvo.bin_floty,

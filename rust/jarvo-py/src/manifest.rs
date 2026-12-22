@@ -1,16 +1,16 @@
-//! Wiązanie `jarvo.manifest`: odczyt vendor/natywne.lock.json (jarvo-instalacja `manifest`).
+//! Wiązanie `jarvo.manifest`: odczyt vendor/natywne.lock.json (jarvo-logika-instalacji `manifest`).
 
 use std::path::Path;
 
 use jarvo_fundament::Blad;
-use jarvo_instalacja::manifest::{self as rdzen, BladPliku, Wartosc};
+use jarvo_logika_instalacji::manifest::{self as rdzen, BladPliku, Wartosc};
 use pyo3::exceptions::PyLookupError;
 use pyo3::prelude::*;
 
 use crate::wspolne::{py_wynik, sciezka_z, z_json};
 
 pub const OPIS: &str = "Manifest narzędzi z sumami (vendor/natywne.lock.json, generowany z vendor/natywne.yaml przez \
-                        scripts/natywne.py); logika w jarvo-instalacja (rust/jarvo-instalacja/src/manifest.rs).";
+                        scripts/natywne.py); logika w jarvo-logika-instalacji (rust/jarvo-logika-instalacji/src/manifest.rs).";
 
 pyo3::create_exception!(
     jarvo.manifest,

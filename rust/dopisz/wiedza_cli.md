@@ -1,4 +1,4 @@
-## rust/jarvo-wiedza/src/lib.rs
+## rust/jarvo-logika-wiedzy/src/lib.rs
 pub mod wiedza_cli;
 
 ## rust/jarvo-py/src/lib.rs
@@ -14,7 +14,7 @@ mod wiedza_cli;
 
 ## rust/Cargo.toml
 
-## rust/jarvo-wiedza/Cargo.toml
+## rust/jarvo-logika-wiedzy/Cargo.toml
 
 ## rust/jarvo-py/Cargo.toml
 

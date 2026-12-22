@@ -1,5 +1,5 @@
 """Pobieranie narzędzi z przypiętą sumą sha256 (docs/NATYWNIE.md, c3 i L03): re-eksport z modułu natywnego
-jarvo_rdzen. Logika i opis pól: rust/jarvo-instalacja/src/pobieracz.rs, wiązanie z Pythonem:
+jarvo_rdzen. Logika i opis pól: rust/jarvo-logika-instalacji/src/pobieracz.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/pobieracz.rs, budowa modułu: rust/README.md.
 """
 from .jarvo_rdzen.pobieracz import (AGENT, DOWIAZANIE_MAX, PORCJA, BladPobierania, _Pasek, _usun_drzewo,  # noqa: F401

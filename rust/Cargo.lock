@@ -547,7 +547,7 @@ name = "jarvo"
 version = "0.1.0"
 dependencies = [
  "jarvo-fundament",
- "jarvo-instalacja",
+ "jarvo-logika-instalacji",
  "serde_json",
 ]
 
@@ -570,7 +570,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "jarvo-instalacja"
+name = "jarvo-logika-instalacji"
 version = "0.1.0"
 dependencies = [
  "bzip2 0.6.1",
@@ -595,7 +595,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "jarvo-komputer"
+name = "jarvo-logika-komputera"
 version = "0.1.0"
 dependencies = [
  "jarvo-fundament",
@@ -641,22 +641,22 @@ name = "jarvo-py"
 version = "0.1.0"
 dependencies = [
  "jarvo-fundament",
- "jarvo-instalacja",
- "jarvo-komputer",
+ "jarvo-logika-instalacji",
+ "jarvo-logika-komputera",
  "jarvo-logika-panelu",
  "jarvo-narzedzia",
- "jarvo-wiedza",
+ "jarvo-logika-wiedzy",
  "pyo3",
  "pyo3-build-config",
  "serde_json",
 ]
 
 [[package]]
-name = "jarvo-wiedza"
+name = "jarvo-logika-wiedzy"
 version = "0.1.0"
 dependencies = [
  "jarvo-fundament",
- "jarvo-instalacja",
+ "jarvo-logika-instalacji",
  "libc",
  "regex",
  "rusqlite",

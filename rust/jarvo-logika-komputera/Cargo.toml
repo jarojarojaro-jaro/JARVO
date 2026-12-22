@@ -1,5 +1,5 @@
 [package]
-name = "jarvo-komputer"
+name = "jarvo-logika-komputera"
 description = "Komputer i okna"
 version.workspace = true
 edition.workspace = true

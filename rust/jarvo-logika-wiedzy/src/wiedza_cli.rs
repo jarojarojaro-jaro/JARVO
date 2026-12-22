@@ -372,7 +372,7 @@ pub fn instalator_rada() -> &'static str {
 }
 
 pub fn checkout(u: &Uklad) -> Option<PathBuf> {
-    let biez = jarvo_instalacja::srodowisko::biezace(u);
+    let biez = jarvo_logika_instalacji::srodowisko::biezace(u);
     match biez.get("hermes") {
         Some(Value::String(s)) if !s.is_empty() => Some(system::pathlib(OsStr::new(s))),
         Some(v) if prawdziwa(v) => Some(system::pathlib(OsStr::new(&tekst_pythona(v)))),
@@ -389,7 +389,7 @@ pub fn python_hermesa<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) ->
 }
 
 fn srodowisko_env(u: &Uklad, env: &Value) -> Result<Value, Blad> {
-    jarvo_instalacja::srodowisko::srodowisko(u, env, None, None, None)
+    jarvo_logika_instalacji::srodowisko::srodowisko(u, env, None, None, None)
 }
 
 pub fn archiwizuj_briefy<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<Vec<String>, E> {
@@ -421,7 +421,7 @@ pub fn szkice(u: &Uklad) -> usize {
 }
 
 pub fn zainstalowane(u: &Uklad) -> bool {
-    jarvo_instalacja::srodowisko::biezace(u)
+    jarvo_logika_instalacji::srodowisko::biezace(u)
         .get("app")
         .is_some_and(prawdziwa)
 }
@@ -2126,7 +2126,7 @@ pub fn sprawdz_wektory<E: BladOperacji, O: Operacje<E>>(
     przerwanie: &Przerwanie<'_, E>,
 ) -> Result<Value, E> {
     let nazwa = "wektory skarbca";
-    let narz = jarvo_instalacja::srodowisko::narzedzia(u);
+    let narz = jarvo_logika_instalacji::srodowisko::narzedzia(u);
     let pusty = Value::Object(Map::new());
     let model = match pobierz(&narz, "model-e5-small")? {
         Some(v) if prawdziwa(v) => v,
@@ -2593,7 +2593,7 @@ pub fn hermes_cron<E: BladOperacji, O: Operacje<E>>(
         akcja.to_owned(),
         ident.to_owned(),
     ];
-    let argv = jarvo_instalacja::hermes::argv_hermesa_z_python(&python, &argumenty);
+    let argv = jarvo_logika_instalacji::hermes::argv_hermesa_z_python(&python, &argumenty);
     let wynik = match uruchom {
         Some(f) => f(&argv, env, Some(checkout.as_path())),
         None => uruchom_hermesa(&argv, env, Some(checkout.as_path()), przerwanie),
@@ -2649,7 +2649,9 @@ pub fn przelacz_rutyny<E: BladOperacji, O: Operacje<E>>(
             akcja.to_owned(),
             ident.clone(),
         ];
-        argv_lista.push(jarvo_instalacja::hermes::argv_hermesa_z_python(&python, &argumenty));
+        argv_lista.push(jarvo_logika_instalacji::hermes::argv_hermesa_z_python(
+            &python, &argumenty,
+        ));
     }
     let anuluj = AtomicBool::new(false);
     let (nadawca, odbiorca) = mpsc::channel::<(usize, Result<(i32, String), E>)>();

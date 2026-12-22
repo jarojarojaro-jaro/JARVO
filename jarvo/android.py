@@ -1,5 +1,5 @@
 """Telefon testowy Twórcy aplikacji: `jarvo android status|on|off|ekran` (docs/NATYWNIE.md: N12, U04, U05, E13, F08).
-Re-eksport z modułu natywnego jarvo_rdzen; logika: rust/jarvo-instalacja/src/android.rs, wiązanie z Pythonem:
+Re-eksport z modułu natywnego jarvo_rdzen; logika: rust/jarvo-logika-instalacji/src/android.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/android.rs, budowa modułu: rust/README.md. Moduł działa też sam:
 `python -I -X utf8 jarvo/android.py status`.
 """

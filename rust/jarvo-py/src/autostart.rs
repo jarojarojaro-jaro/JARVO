@@ -1,11 +1,11 @@
-//! Wiązanie `jarvo.autostart`: autostart nadzorcy (jarvo-instalacja `autostart`).
+//! Wiązanie `jarvo.autostart`: autostart nadzorcy (jarvo-logika-instalacji `autostart`).
 
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io;
 
-use jarvo_instalacja::autostart as rdzen;
-use jarvo_instalacja::zmiany_hosta::Rejestr;
+use jarvo_logika_instalacji::autostart as rdzen;
+use jarvo_logika_instalacji::zmiany_hosta::Rejestr;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyString, PyTuple};
@@ -18,7 +18,7 @@ use crate::zmiany_hosta::{RejestrPy, domyslny_log, domyslny_rejestr, domyslny_wy
 
 pub const OPIS: &str = "Autostart nadzorcy Jarva (docs/NATYWNIE.md: H22, c2 „Autostart”, N08, D08): zadanie \
                         Harmonogramu na Windows, LaunchAgent na macOS, jednostka systemd --user na Linuksie; logika \
-                        w jarvo-instalacja (rust/jarvo-instalacja/src/autostart.rs).";
+                        w jarvo-logika-instalacji (rust/jarvo-logika-instalacji/src/autostart.rs).";
 
 pyo3::create_exception!(
     jarvo.autostart,

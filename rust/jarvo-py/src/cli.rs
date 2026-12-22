@@ -1,6 +1,6 @@
-//! Wiązanie `jarvo.cli`: polecenie `jarvo` natywnie (jarvo-instalacja `cli`).
+//! Wiązanie `jarvo.cli`: polecenie `jarvo` natywnie (jarvo-logika-instalacji `cli`).
 //!
-//! Cała logika poleceń, parsera, statusu i doctora jest w `jarvo-instalacja`; to wiązanie tłumaczy obiekty Pythona
+//! Cała logika poleceń, parsera, statusu i doctora jest w `jarvo-logika-instalacji`; to wiązanie tłumaczy obiekty Pythona
 //! (Namespace, Otoczenie, moduły rodzeństwa, strumienie, argparse) na interfejs zwrotny rdzenia.
 
 use std::any::Any;
@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::{Blad, Rodzaj};
-use jarvo_instalacja::cli as rdzen;
+use jarvo_logika_instalacji::cli as rdzen;
 use pyo3::exceptions::{
     PyAttributeError, PyImportError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PySystemExit, PyValueError,
 };
@@ -24,8 +24,8 @@ use crate::sciezki::uklad_z;
 use crate::wspolne::{sciezka_py, sciezka_z, slownik_py, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Polecenie `jarvo` natywnie (docs/NATYWNIE.md, N01-N17 i c4): jedno CLI na Windows, macOS i \
-                        Linuksie; parser, polecenia, status, logi i doctor; logika w jarvo-instalacja \
-                        (rust/jarvo-instalacja/src/cli.rs).";
+                        Linuksie; parser, polecenia, status, logi i doctor; logika w jarvo-logika-instalacji \
+                        (rust/jarvo-logika-instalacji/src/cli.rs).";
 
 /// Źródło klasy `_LogBledow`: dziedziczenie `io.TextIOBase` zostaje, a cała logika jest w `LogBledowRdzen`.
 const ZRODLO_LOG_BLEDOW: &str = concat!(

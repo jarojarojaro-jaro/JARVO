@@ -1,5 +1,5 @@
 //! Wiązanie `jarvo.lokalny_instalator`: instalacja lokalnego modelu jednym kliknięciem
-//! (jarvo-instalacja `lokalny_instalator`).
+//! (jarvo-logika-instalacji `lokalny_instalator`).
 #![allow(clippy::too_many_arguments)] // Funkcje PyO3 odtwarzają sygnatury Pythona.
 #![allow(clippy::type_complexity)] // Typy callbacków odpowiadają adnotacjom Callable z Pythona.
 #![allow(clippy::collapsible_if)] // Zagnieżdżone warunki odtwarzają kolejność sprawdzeń z Pythona.
@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use jarvo_fundament::sciezki::Uklad;
-use jarvo_instalacja::lokalny_instalator::{
+use jarvo_logika_instalacji::lokalny_instalator::{
     self as rdzen, BladHttp, BladInstalacji, BladL, BladUruchomienia, OpisProcesu, Proces, SpecHF, Sprzet, Swiat,
 };
 use pyo3::exceptions::{PyException, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyTypeError};
@@ -24,8 +24,8 @@ use crate::wspolne::{sciezka_py, sciezka_z, slownik_py, wartosc_py, wyjatek, z_j
 
 pub const OPIS: &str = "Instalacja lokalnego modelu jednym kliknięciem (`jarvo local-ai zainstaluj` i panel Jarva): \
                         wykrywanie sprzętu, dobór modelu i okna, plany GGUF i MLX z manifestu i Hugging Face, \
-                        usługa systemd/nadzorca, sprawdzenie odpowiedzi i samonaprawa; logika w jarvo-instalacja \
-                        (rust/jarvo-instalacja/src/lokalny_instalator.rs).";
+                        usługa systemd/nadzorca, sprawdzenie odpowiedzi i samonaprawa; logika w jarvo-logika-instalacji \
+                        (rust/jarvo-logika-instalacji/src/lokalny_instalator.rs).";
 
 static SPRZET_KLASA: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 static SPEC_KLASA: PyOnceLock<Py<PyType>> = PyOnceLock::new();

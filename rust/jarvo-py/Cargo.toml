@@ -15,11 +15,11 @@ doctest = false
 
 [dependencies]
 jarvo-fundament.workspace = true
-jarvo-instalacja.workspace = true
-jarvo-komputer.workspace = true
+jarvo-logika-instalacji.workspace = true
+jarvo-logika-komputera.workspace = true
 jarvo-logika-panelu.workspace = true
 jarvo-narzedzia.workspace = true
-jarvo-wiedza.workspace = true
+jarvo-logika-wiedzy.workspace = true
 pyo3.workspace = true
 serde_json.workspace = true
 

@@ -1,4 +1,4 @@
-"""Polecenie `jarvo` natywnie: re-eksport z modułu natywnego jarvo_rdzen. Logika i opis: rust/jarvo-instalacja/src/cli.rs,
+"""Polecenie `jarvo` natywnie: re-eksport z modułu natywnego jarvo_rdzen. Logika i opis: rust/jarvo-logika-instalacji/src/cli.rs,
 wiązanie z Pythonem: rust/jarvo-py/src/cli.rs, budowa modułu: rust/README.md.
 """
 from .jarvo_rdzen.cli import (_LogBledow, _bin, _parser, _po_polsku, _porty, _przygotuj_proces,  # noqa: F401

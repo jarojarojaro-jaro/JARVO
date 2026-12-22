@@ -6,11 +6,11 @@ samym re-eksportem z modułu natywnego (te same nazwy, sygnatury, typy zwracane 
 | skrzynia | co |
 |---|---|
 | [`jarvo-fundament`](jarvo-fundament) | ścieżki, otoczenie, pliki, zamki, procesy, sieć, SQLite, JSON, tekst, liczby i błędy |
-| [`jarvo-instalacja`](jarvo-instalacja) | instalacja, aktualizacja, konfiguracja, polecenia i nadzór usług |
+| [`jarvo-logika-instalacji`](jarvo-logika-instalacji) | instalacja, aktualizacja, konfiguracja, polecenia i nadzór usług |
 | [`jarvo-narzedzia`](jarvo-narzedzia) | narzędzia floty, skrypty i sprzątanie |
 | [`jarvo-logika-panelu`](jarvo-logika-panelu) | logika rozmów i panelu, niezależna od serwera HTTP |
-| [`jarvo-wiedza`](jarvo-wiedza) | pamięć sesji i polecenia wiedzy |
-| [`jarvo-komputer`](jarvo-komputer) | okna i zasady Komputera |
+| [`jarvo-logika-wiedzy`](jarvo-logika-wiedzy) | pamięć sesji i polecenia wiedzy |
+| [`jarvo-logika-komputera`](jarvo-logika-komputera) | okna i zasady Komputera |
 | [`jarvo-py`](jarvo-py) | moduł natywny `jarvo_rdzen` (PyO3, stabilne ABI od Pythona 3.11) w pakiecie jako `jarvo/jarvo_rdzen.abi3.so` (Windows `.pyd`); `jarvo/sciezki.py`, `przenosne.py`, `manifest.py`, `chrome.py`, `srodowisko.py`, `tesseract.py`, `pobieracz.py`, `mozg_sesji.py`, `straz_omp.py`, `manimgx.py`, `venvy.py`, `hermes.py` i `sprzatanie_kart.py` re-eksportują jego podmoduły |
 | [`jarvo`](jarvo) | binarka polecenia `jarvo`; na razie tylko `jarvo version` (ten sam wiersz co w Pythonie) |
 

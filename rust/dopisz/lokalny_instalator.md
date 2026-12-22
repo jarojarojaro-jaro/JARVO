@@ -1,4 +1,4 @@
-## rust/jarvo-instalacja/src/lib.rs
+## rust/jarvo-logika-instalacji/src/lib.rs
 pub mod lokalny_instalator;
 
 ## rust/jarvo-py/src/lib.rs
@@ -17,7 +17,7 @@ mod lokalny_instalator;
 ## rust/Cargo.toml
 sha1 = "0.10"
 
-## rust/jarvo-instalacja/Cargo.toml
+## rust/jarvo-logika-instalacji/Cargo.toml
 sha1.workspace = true
 
 ## rust/jarvo-py/Cargo.toml

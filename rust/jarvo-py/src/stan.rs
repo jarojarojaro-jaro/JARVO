@@ -1,11 +1,11 @@
-//! Wiązanie `jarvo.stan`: stan instalacji jednym poleceniem (jarvo-instalacja `stan`).
+//! Wiązanie `jarvo.stan`: stan instalacji jednym poleceniem (jarvo-logika-instalacji `stan`).
 
 use std::thread;
 use std::time::Duration;
 
 use jarvo_fundament::Blad;
 use jarvo_fundament::sciezki::Uklad;
-use jarvo_instalacja::stan::{self as rdzen, BladModulu, BladStan, OpisCzesci, ProgiWiedzy};
+use jarvo_logika_instalacji::stan::{self as rdzen, BladModulu, BladStan, OpisCzesci, ProgiWiedzy};
 use pyo3::exceptions::{PyIndexError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -15,7 +15,7 @@ use crate::sciezki::uklad_z;
 use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, wyjatek};
 
 pub const OPIS: &str = "`jarvo stan [temat…]`: stan tej instalacji jednym poleceniem, tylko odczyt i bez modelu \
-                        (docs/NATYWNIE.md c4); logika w jarvo-instalacja (rust/jarvo-instalacja/src/stan.rs).";
+                        (docs/NATYWNIE.md c4); logika w jarvo-logika-instalacji (rust/jarvo-logika-instalacji/src/stan.rs).";
 
 const MODULY: [&str; 3] = ["jarvo.stan", "jarvo.jarvo_rdzen.stan", "jarvo_rdzen.stan"];
 

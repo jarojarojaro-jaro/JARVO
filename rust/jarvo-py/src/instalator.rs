@@ -1,4 +1,4 @@
-//! Wiązanie `jarvo.instalator`: instalator Jarva natywnie (jarvo-instalacja `instalator`).
+//! Wiązanie `jarvo.instalator`: instalator Jarva natywnie (jarvo-logika-instalacji `instalator`).
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -8,8 +8,8 @@ use std::rc::Rc;
 
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
-use jarvo_instalacja::instalator as rdzen;
-use jarvo_instalacja::instalator::{BladI, Kategoria, Profil, Swiat, Wolumin, WynikAutostartu};
+use jarvo_logika_instalacji::instalator as rdzen;
+use jarvo_logika_instalacji::instalator::{BladI, Kategoria, Profil, Swiat, Wolumin, WynikAutostartu};
 use pyo3::exceptions::{
     PyAttributeError, PyImportError, PyKeyError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PySystemExit,
     PyTypeError, PyValueError,
@@ -23,8 +23,8 @@ use crate::sciezki::uklad_z;
 use crate::wspolne::{py_wynik, sciezka_py, sciezka_z, slownik_py, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Instalator Jarva natywnie: `jarvo instaluj` po bootstrapie (docs/NATYWNIE.md, c3, c1, c4, \
-                        N01, L01–L03, H05, S01, S11, F12; etapy E3 i E4); logika w jarvo-instalacja \
-                        (rust/jarvo-instalacja/src/instalator.rs).";
+                        N01, L01–L03, H05, S01, S11, F12; etapy E3 i E4); logika w jarvo-logika-instalacji \
+                        (rust/jarvo-logika-instalacji/src/instalator.rs).";
 
 pyo3::create_exception!(
     jarvo.instalator,

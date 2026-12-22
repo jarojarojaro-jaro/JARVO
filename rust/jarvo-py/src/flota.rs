@@ -1,4 +1,4 @@
-//! Wiązanie `jarvo.flota`: flota natywnie (jarvo-instalacja `flota`).
+//! Wiązanie `jarvo.flota`: flota natywnie (jarvo-logika-instalacji `flota`).
 
 use std::collections::HashSet;
 use std::io;
@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use jarvo_fundament::sciezki::{Uklad, WINDOWS};
 use jarvo_fundament::system as sys;
-use jarvo_instalacja::flota as rdzen;
-use jarvo_instalacja::flota::{ZaleznosciFloty, ZaleznosciProfili};
+use jarvo_logika_instalacji::flota as rdzen;
+use jarvo_logika_instalacji::flota::{ZaleznosciFloty, ZaleznosciProfili};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyString, PyTuple};
@@ -17,7 +17,7 @@ use crate::sciezki::uklad_z;
 use crate::wspolne::{BladWywolania, prawdziwy_napis, py_wynik, sciezka_py, sciezka_z, slownik_py, wartosc_py, z_json};
 
 pub const OPIS: &str = "Flota natywnie: build profili i instalacja floty w układzie instalacji (docs/NATYWNIE.md: \
-                        S05, S06, S07, E4); logika w jarvo-instalacja (rust/jarvo-instalacja/src/flota.rs).";
+                        S05, S06, S07, E4); logika w jarvo-logika-instalacji (rust/jarvo-logika-instalacji/src/flota.rs).";
 
 pyo3::create_exception!(
     jarvo.flota,

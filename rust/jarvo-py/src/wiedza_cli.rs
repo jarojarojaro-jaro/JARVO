@@ -1,11 +1,11 @@
-//! Wiązanie `jarvo.wiedza_cli`: skarbiec i rutyny (jarvo-wiedza `wiedza_cli`).
+//! Wiązanie `jarvo.wiedza_cli`: skarbiec i rutyny (jarvo-logika-wiedzy `wiedza_cli`).
 
 use std::path::{Path, PathBuf};
 
 use jarvo_fundament::json::wczytaj_json;
 use jarvo_fundament::sciezki::LINUX;
 use jarvo_fundament::system;
-use jarvo_wiedza::wiedza_cli as rdzen;
+use jarvo_logika_wiedzy::wiedza_cli as rdzen;
 use pyo3::exceptions::{
     PyAttributeError, PyImportError, PyIndexError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyValueError,
 };
@@ -19,7 +19,7 @@ use crate::wspolne::{
 };
 
 pub const OPIS: &str = "Skarbiec i rutyny natywnie: `jarvo wiedza`, `jarvo rutyny` (docs/NATYWNIE.md, etap E7: \
-                        K02, K03, K07, K08, H06, I36); logika w jarvo-wiedza (rust/jarvo-wiedza/src/wiedza_cli.rs).";
+                        K02, K03, K07, K08, H06, I36); logika w jarvo-logika-wiedzy (rust/jarvo-logika-wiedzy/src/wiedza_cli.rs).";
 
 #[pyclass(module = "jarvo.jarvo_rdzen.wiedza_cli", name = "_WynikProcesu")]
 #[derive(Debug)]
@@ -172,7 +172,7 @@ fn hermes_python_py(py: Python<'_>, checkout: &Path) -> PyResult<PathBuf> {
         let p = sciezka_z(&wynik)?;
         Ok(system::pathlib(p.as_os_str()))
     } else {
-        Ok(jarvo_instalacja::srodowisko::hermes_python(checkout))
+        Ok(jarvo_logika_instalacji::srodowisko::hermes_python(checkout))
     }
 }
 

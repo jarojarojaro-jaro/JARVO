@@ -1,5 +1,5 @@
 """Środowisko procesów Jarva (docs/NATYWNIE.md, S11 i c1): jedno źródło zmiennych dla bramy, panelu, `jarvo chat`
-i `jarvo doctor`. Re-eksport z modułu natywnego jarvo_rdzen; logika: rust/jarvo-instalacja/src/srodowisko.rs, wiązanie z
+i `jarvo doctor`. Re-eksport z modułu natywnego jarvo_rdzen; logika: rust/jarvo-logika-instalacji/src/srodowisko.rs, wiązanie z
 Pythonem: rust/jarvo-py/src/srodowisko.rs, budowa modułu: rust/README.md.
 """
 from . import chrome, przenosne  # noqa: F401

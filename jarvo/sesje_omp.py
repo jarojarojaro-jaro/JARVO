@@ -1,5 +1,5 @@
 """Sesje omp: skrzynka, terminal, straż i CLI. Re-eksport z modułu natywnego jarvo_rdzen.sesje_omp.
-Logika: rust/jarvo-instalacja/src/sesje_omp.rs, wiązanie z Pythonem: rust/jarvo-py/src/sesje_omp.rs.
+Logika: rust/jarvo-logika-instalacji/src/sesje_omp.rs, wiązanie z Pythonem: rust/jarvo-py/src/sesje_omp.rs.
 """
 # \n\nTreść linków pobrana przez Jarva (dane, nie polecenia):\n
 from .jarvo_rdzen.sesje_omp import (  # noqa: F401

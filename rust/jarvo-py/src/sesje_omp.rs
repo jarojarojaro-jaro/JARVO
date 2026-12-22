@@ -1,11 +1,11 @@
-//! Wiązanie `jarvo.sesje_omp`: wykonawca sesji omp z wpisu `sesje.json` (jarvo-instalacja `sesje_omp`).
+//! Wiązanie `jarvo.sesje_omp`: wykonawca sesji omp z wpisu `sesje.json` (jarvo-logika-instalacji `sesje_omp`).
 
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use jarvo_instalacja::sesje_omp::{self as rdzen, Arg, KategoriaBledu, Swiat, WynikPolecenia, Zrodlo};
+use jarvo_logika_instalacji::sesje_omp::{self as rdzen, Arg, KategoriaBledu, Swiat, WynikPolecenia, Zrodlo};
 use pyo3::exceptions::{
     PyAttributeError, PyBaseException, PyKeyboardInterrupt, PyOSError, PySystemExit, PyTypeError, PyValueError,
 };
@@ -19,7 +19,7 @@ use crate::sciezki::uklad_z;
 use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z, wartosc_py, z_json};
 
 pub const OPIS: &str = "Wykonawca sesji omp z wpisu `sesje.json`: stan, terminal z blokadą, skrzynka (rozmówca \
-panel), straż, naprawa i `jarvo przed-restartem`; logika w jarvo-instalacja (rust/jarvo-instalacja/src/sesje_omp.rs).";
+panel), straż, naprawa i `jarvo przed-restartem`; logika w jarvo-logika-instalacji (rust/jarvo-logika-instalacji/src/sesje_omp.rs).";
 
 fn z_json_krotka<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
     match v {

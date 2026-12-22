@@ -1,8 +1,8 @@
-//! Wiązanie `jarvo.zmiany_hosta`: dziennik zmian hosta (jarvo-instalacja `zmiany_hosta`).
+//! Wiązanie `jarvo.zmiany_hosta`: dziennik zmian hosta (jarvo-logika-instalacji `zmiany_hosta`).
 
 use std::io;
 
-use jarvo_instalacja::zmiany_hosta as rdzen;
+use jarvo_logika_instalacji::zmiany_hosta as rdzen;
 use pyo3::exceptions::{PyException, PyIndexError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyTuple};
@@ -14,8 +14,8 @@ use crate::wspolne::{
 };
 
 pub const OPIS: &str = "Dziennik zmian hosta (docs/NATYWNIE.md: D08, N08 i c4 \"jarvo uninstall\", krok 4): wpisy JSONL \
-                        w `<stan>/zmiany-hosta.jsonl`, cofanie od końca i PATH użytkownika; logika w jarvo-instalacja \
-                        (rust/jarvo-instalacja/src/zmiany_hosta.rs).";
+                        w `<stan>/zmiany-hosta.jsonl`, cofanie od końca i PATH użytkownika; logika w jarvo-logika-instalacji \
+                        (rust/jarvo-logika-instalacji/src/zmiany_hosta.rs).";
 
 /// Domyślny `log` (Pythonowe `print`).
 pub(crate) fn domyslny_log() -> Py<PyAny> {

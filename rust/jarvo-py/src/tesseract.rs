@@ -1,6 +1,6 @@
-//! Wiązanie `jarvo.tesseract`: Tesseract z conda-forge przez pixi (jarvo-instalacja `tesseract`).
+//! Wiązanie `jarvo.tesseract`: Tesseract z conda-forge przez pixi (jarvo-logika-instalacji `tesseract`).
 
-use jarvo_instalacja::tesseract as rdzen;
+use jarvo_logika_instalacji::tesseract as rdzen;
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyList, PyTuple};
@@ -9,7 +9,7 @@ use crate::sciezki::uklad_z;
 use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, z_json};
 
 pub const OPIS: &str = "Tesseract z conda-forge przez pixi (docs/NATYWNIE.md: E05, L04, I22, I23; \
-                        vendor/pixi/tesseract); logika w jarvo-instalacja (rust/jarvo-instalacja/src/tesseract.rs).";
+                        vendor/pixi/tesseract); logika w jarvo-logika-instalacji (rust/jarvo-logika-instalacji/src/tesseract.rs).";
 
 pyo3::create_exception!(
     jarvo.tesseract,
