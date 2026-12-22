@@ -189,7 +189,9 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value) -> Result<Value, Blad> {
             "POSREDNICY": zgoda::POSREDNICY,
         })),
         "polecenie_rozmowy" => Ok(json!(zgoda::polecenie_rozmowy(
-            wiadomosc["dane"].as_str().map(Path::new), wiadomosc["rozmowa"].as_str()))),
+            wiadomosc["dane"].as_str().map(Path::new),
+            wiadomosc["rozmowa"].as_str()
+        ))),
         "zgoda_z_tresci" => {
             let body = tekst_opcjonalny(wiadomosc, "body")?;
             let mut lista: Vec<String> = zgoda::zgoda_z_tresci(body).into_iter().collect();

@@ -3,13 +3,11 @@
 
 use serde_json::{json, Value};
 
-#[cfg(unix)]
 pub(crate) fn main() -> i32 {
     use std::io::{Read, Write};
-    use std::os::unix::io::FromRawFd;
-
-    let mut wejscie = unsafe { std::fs::File::from_raw_fd(3) };
-    let mut wyjscie = unsafe { std::fs::File::from_raw_fd(4) };
+    let Some((mut wejscie, mut wyjscie)) = crate::proby::profil::uchwyty_cdp() else {
+        return 1;
+    };
     let mut bufor: Vec<u8> = Vec::new();
     let mut kawalek = [0u8; 65536];
     loop {
@@ -71,7 +69,3 @@ pub(crate) fn main() -> i32 {
     0
 }
 
-#[cfg(not(unix))]
-pub(crate) fn main() -> i32 {
-    0
-}

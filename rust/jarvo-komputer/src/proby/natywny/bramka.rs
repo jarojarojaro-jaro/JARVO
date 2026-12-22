@@ -23,7 +23,7 @@ pub(crate) fn obsluz(
                     .unwrap_or(false)
             };
             let most_u = Arc::clone(&stan.most);
-            let mut uruchom = |root: &Path, _ust: &Value| -> bool {
+            let mut uruchom = |root: &Path, _ust: Value| -> bool {
                 most_u
                     .pytanie(
                         "bramka_uruchom",
@@ -54,7 +54,10 @@ pub(crate) fn obsluz(
                 }
             };
             let env_obj = w.get("env").and_then(Value::as_object);
-            let wynik = crate::wtyczka::proba_stan(&args, env_obj, &mut ster, &mut obudz);
+            let env = crate::wtyczka::ekran::Env::z_zadania(env_obj);
+            let root = env.get("JARVO_ROOT").is_some_and(|s| !s.is_empty());
+            let wynik = crate::wtyczka::obsluz::stan(Some(&args), root, |p, czas| Ok(ster(p, czas)), &mut obudz)
+                .map_err(|e| super::blad_typu(e.to_string()))?;
             Ok(wynik)
         }
         "przegladarka_flagi" => {
@@ -64,7 +67,10 @@ pub(crate) fn obsluz(
                 .and_then(Value::as_u64)
                 .and_then(|v| u16::try_from(v).ok());
             let okno = logiczna(w, "okno", false);
-            let opcje = crate::przegladarka::OpcjeFlag::nowe(Path::new(profil), port, okno);
+            let opcje = crate::przegladarka::OpcjeFlag {
+                profil: Path::new(profil), port_proxy: port, okno, ekran: crate::przegladarka::EKRAN,
+                bez_piaskownicy: false, jezyk: "pl", emulacja: false, program: None,
+            };
             let flagi = crate::przegladarka::flagi(&opcje);
             Ok(Value::Array(
                 flagi.into_iter().map(Value::String).collect(),

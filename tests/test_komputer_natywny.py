@@ -609,7 +609,7 @@ def test_jarvo_komputer_bez_uslugi(tmp_path):
 
 def test_nakladka_bramki_i_ustawienia(tmp_path):
     u = _uklad(tmp_path)
-    p = jk.nakladka_bramki(u, REPO, Path(sys.executable))
+    p = jk.nakladka_bramki(u, REPO)
     tresc = p.read_text(encoding="utf-8")
     assert str(REPO / "komputer" / "jarvo_cua.py") in tresc and str(sys.executable) in tresc
     if os.name == "nt":
@@ -1152,11 +1152,14 @@ def test_on_i_off_przy_nadzorcy_bez_drugiej_uslugi():
     from jarvo import instalator, nadzorca
     root = Path(tempfile.mkdtemp(prefix="jk"))         # krótka ścieżka: gniazdo unix ma limit ok. 100 bajtów
     u, app, chrome, plik = _uklad(root), root / "app", root / "chrome", root / "starty.jsonl"
-    (app / "komputer").mkdir(parents=True)
-    (app / "komputer" / "usluga.py").write_text(ATRAPA_USLUGI.replace("@@REPO@@", repr(str(REPO))), encoding="utf-8")
+    program = jk.program_komputera(app)
+    program.parent.mkdir(parents=True)
+    program.touch()
     chrome.write_bytes(b"x")
     env = {k: v for k, v in os.environ.items() if not k.startswith("JARVO_KOMPUTER_CHROME")}
-    n = nadzorca.Nadzorca(u, [nadzorca.usluga_komputera(u, env, app)], env, takt=0.02, co_ile_wlaczona=0.05,
+    us = nadzorca.usluga_komputera(u, env, app)
+    us.argv = [sys.executable, "-c", ATRAPA_USLUGI.replace("@@REPO@@", repr(str(REPO))), *us.argv[1:]]
+    n = nadzorca.Nadzorca(u, [us], env, takt=0.02, co_ile_wlaczona=0.05,
                           co_ile_gotowosc=0.05, przerwa_min=0.1, przerwa_restartu=0.2, limit_stopu=10)
     ot = instalator.Otoczenie(env={**env, "JARVO_KOMPUTER_CHROME_PROBA": str(chrome)},
                               uruchom_w_tle=lambda *a: pytest.fail("przy nadzorcy `on` nie uruchamia usługi sam"))

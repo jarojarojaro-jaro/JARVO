@@ -65,7 +65,6 @@ impl Serwer {
         })
     }
 
-
     /// Otwiera kanał i uruchamia wątek nasłuchu. Błąd otwarcia (zajęty potok, złe gniazdo) wraca jako `Blad`.
     pub(crate) fn start(self: &Arc<Self>) -> Result<(), Blad> {
         if self.watek.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
@@ -272,4 +271,3 @@ fn petla_windows(
         rdzen::zamknij_uchwyt(uchwyt);
     }
 }
-

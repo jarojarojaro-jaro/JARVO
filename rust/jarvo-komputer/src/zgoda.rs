@@ -845,20 +845,26 @@ pub(crate) fn blokada(dane: &Path) -> Result<Blokada, BladZgody> {
     zamek.zajmij(&mut przerwanie).map_err(BladZgody::from)
 }
 
+#[cfg(feature = "proby")]
+pub(crate) static AWARIA_UTRWAL_KATALOGU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Po podmianie pliku decyzji lub próby utrwal nowy wpis katalogu przed kliknięciem (POSIX).
-#[cfg(unix)]
 pub(crate) fn utrwal_katalog(plik: &Path) -> Result<(), BladZgody> {
+    #[cfg(feature = "proby")]
+    if AWARIA_UTRWAL_KATALOGU.load(std::sync::atomic::Ordering::SeqCst) {
+        return Err(BladZgody::Io("Nie potwierdzono zapisu katalogu".into()));
+    }
+    #[cfg(unix)]
+    {
     let katalog = plik
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
     let f = std::fs::File::open(katalog).map_err(|e| BladZgody::Io(e.to_string()))?;
     f.sync_all().map_err(|e| BladZgody::Io(e.to_string()))?;
-    Ok(())
-}
-
-#[cfg(not(unix))]
-pub(crate) fn utrwal_katalog(_plik: &Path) -> Result<(), BladZgody> {
+    }
+    #[cfg(not(unix))]
+    let _ = plik;
     Ok(())
 }
 

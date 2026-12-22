@@ -12,6 +12,24 @@ use super::sciezki;
 use super::stale::*;
 use super::strona;
 
+pub(crate) fn stan(
+    kontekst: Option<&Value>, ma_korzen: bool,
+    mut ster: impl FnMut(&Value, f64) -> Result<Value, BladW>,
+    obudz: impl FnOnce() -> String,
+) -> Result<Value, BladW> {
+    let pytanie = serde_json::json!({"polecenie": "stan", "rozmowa": rozmowa_sesji(wartosc_sesji(kontekst))});
+    let mut odp = ster(&pytanie, 5.0)?;
+    if ma_korzen && !odp.get("ok").is_some_and(prawda) {
+        let powod = obudz();
+        if powod.is_empty() {
+            odp = ster(&pytanie, 5.0)?;
+        } else {
+            odp["blad"] = Value::String(powod);
+        }
+    }
+    Ok(Value::Object(stan_odp(&odp)))
+}
+
 pub(crate) fn obsluz(
     args: &Value,
     kontekst: Option<&Value>,
@@ -80,25 +98,8 @@ pub(crate) fn obsluz(
         };
     }
     let wynik: Value = if akcja == "stan" {
-        let mut pytanie = Map::new();
-        pytanie.insert("polecenie".to_owned(), Value::String("stan".to_owned()));
-        pytanie.insert(
-            "rozmowa".to_owned(),
-            Value::String(rozmowa_sesji(wartosc_sesji(kontekst))),
-        );
-        let mut odp = kanal::ster(&Value::Object(pytanie.clone()), 5.0, env)?;
-        let root_ok = env.get("JARVO_ROOT").is_some_and(|r| !r.is_empty());
-        if !odp.get("ok").is_some_and(prawda) && root_ok {
-            let powod = kanal::obudz(env);
-            odp = if powod.is_empty() {
-                kanal::ster(&Value::Object(pytanie), 5.0, env)?
-            } else {
-                let mut mapa = odp.as_object().cloned().unwrap_or_default();
-                mapa.insert("blad".to_owned(), Value::String(powod));
-                Value::Object(mapa)
-            };
-        }
-        Value::Object(stan_odp(&odp))
+        stan(kontekst, env.get("JARVO_ROOT").is_some_and(|r| !r.is_empty()),
+            |p, czas| kanal::ster(p, czas, env), || kanal::obudz(env))?
     } else if akcja == "dziennik" {
         let n = match args.get("n") {
             None => 20,

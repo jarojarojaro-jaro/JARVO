@@ -295,7 +295,7 @@ fn wyslij_cdp(pisz: &mut fs::File, wiadomosc: &Value) -> bool {
 }
 
 #[cfg(unix)]
-fn uchwyty_cdp() -> Option<(fs::File, fs::File)> {
+pub(super) fn uchwyty_cdp() -> Option<(fs::File, fs::File)> {
     use std::os::unix::io::FromRawFd;
     // SAFETY: deskryptor 3 (polecenia od rodzica) ustawia Przegladarka::start w potoku CDP dziecka.
     let czyt = unsafe { fs::File::from_raw_fd(3) };
@@ -305,7 +305,7 @@ fn uchwyty_cdp() -> Option<(fs::File, fs::File)> {
 }
 
 #[cfg(windows)]
-fn uchwyty_cdp() -> Option<(fs::File, fs::File)> {
+pub(super) fn uchwyty_cdp() -> Option<(fs::File, fs::File)> {
     use std::os::windows::io::FromRawHandle;
     for argument in std::env::args().skip(1) {
         let Some(wartosc) = argument.strip_prefix("--remote-debugging-io-pipes=") else {
@@ -496,16 +496,24 @@ fn obsluz(op: &str, wiadomosc: &Value) -> Result<Value, Blad> {
             Ok(Value::String(przegladarka::bezpieczna_nazwa(nazwa, &katalog)))
         }
         "program" => obsluz_program(wiadomosc),
-        "brak_piaskownicy" => Ok(json!(przegladarka::brak_piaskownicy(Path::new(tekst(wiadomosc, "log")?)))),
-        "ogranicz_cpu" => Ok(json!(przegladarka::ogranicz_cpu(wiadomosc["pid"].as_i64().map(|n| n as i32)))),
+        "brak_piaskownicy" => Ok(json!(przegladarka::brak_piaskownicy(Path::new(tekst(
+            wiadomosc, "log"
+        )?)))),
+        "ogranicz_cpu" => Ok(json!(przegladarka::ogranicz_cpu(
+            wiadomosc["pid"].as_i64().map(|n| n as i32)
+        ))),
         "limit_cpu" => {
-            let env: Option<HashMap<String, String>> = serde_json::from_value(wiadomosc["env"].clone())
-                .map_err(|_| blad_typu("env ma być słownikiem"))?;
+            let env: Option<HashMap<String, String>> =
+                serde_json::from_value(wiadomosc["env"].clone()).map_err(|_| blad_typu("env ma być słownikiem"))?;
             let slownik = env.as_ref().map(Slownik);
             let brak = |_: &str| None;
             Ok(json!(przegladarka::limit_cpu(
                 slownik.as_ref().map(|s| s as &dyn jarvo_rdzen::otoczenie::Otoczenie),
-                if wiadomosc["bez_systemd"] == true {Some(&brak)} else {None}
+                if wiadomosc["bez_systemd"] == true {
+                    Some(&brak)
+                } else {
+                    None
+                }
             )))
         }
         "x64_w_emulacji" => {

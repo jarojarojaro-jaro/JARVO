@@ -141,7 +141,7 @@ fn zapisz_ustawienia(u: &Uklad, okno: bool) -> Result<Value, BladUslugi> {
 }
 
 #[derive(Debug, Clone)]
-enum BladUslugi {
+pub(crate) enum BladUslugi {
     Runtime(String),
     Os(String),
 }
@@ -169,7 +169,7 @@ struct Zadanie {
     wynik: Arc<(Mutex<Option<Value>>, Condvar)>,
 }
 
-struct Usluga {
+pub(crate) struct Usluga {
     u: Uklad,
     k: Katalogi,
     program: String,
@@ -181,15 +181,15 @@ struct Usluga {
     zadania: Mutex<Vec<Zadanie>>,
     proxy: Mutex<Option<Proxy>>,
     przegl: Mutex<Option<Arc<PrzegladarkaProcesu>>>,
-    sterownik: Mutex<Option<Arc<Sterownik>>>,
-    wejscie: Mutex<Option<Arc<Wejscie>>>,
+    pub(crate) sterownik: Mutex<Option<Arc<Sterownik>>>,
+    pub(crate) wejscie: Mutex<Option<Arc<Wejscie>>>,
     serwery: Mutex<Vec<Arc<kanaly::Serwer>>>,
     bez_piaskownicy: AtomicBool,
     bez_limitu_cpu: AtomicBool,
     samotest: Mutex<Value>,
     od: String,
     restarty: AtomicU64,
-    postoj: Mutex<Option<String>>,
+    pub(crate) postoj: Mutex<Option<String>>,
     wolny_od: Mutex<Option<f64>>,
     fokus_sprawdzony: Mutex<f64>,
     zastap: bool,
@@ -402,7 +402,7 @@ fn port_podgladu(dane: &Path, port_panelu: u16) -> Option<u16> {
 }
 
 impl Usluga {
-    fn nowy(
+    pub(crate) fn nowy(
         u: Uklad,
         program: String,
         okno: bool,
@@ -492,7 +492,12 @@ impl Usluga {
         env
     }
 
-    fn slad_raportow_awarii(&self) -> Result<(), BladUslugi> {
+    #[cfg(feature = "proby")]
+    pub(crate) fn env_przegladarki_mapa(&self) -> HashMap<String, String> {
+        self.env_przegladarki().do_mapy()
+    }
+
+    pub(crate) fn slad_raportow_awarii(&self) -> Result<(), BladUslugi> {
         if sciezki::MACOS {
             let dom = system::dom().map_err(|e| BladUslugi::Runtime(e.to_string()))?;
             let cel = dom
@@ -635,7 +640,7 @@ impl Usluga {
         *self.sterownik.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&st));
         let wej = self.wejscie.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(wej) = wej {
-            wej.ustaw_sterownik(Some(Arc::clone(&st)));
+            wej.ustaw_sterownik(Some(st.clone()));
         }
         let produkt = st.stan().produkt.clone();
         let pid_tekst = match b.pid() {
@@ -1091,7 +1096,7 @@ impl Usluga {
             });
         let wejscie = Wejscie::nowe(self.k.dane.clone(), token, polecenie_uslugi, Some(self.u.dane.clone()));
         let st = self.sterownik.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        wejscie.ustaw_sterownik(st);
+        wejscie.ustaw_sterownik(st.map(|s| s as Arc<dyn crate::wejscie::SterownikWejscia>));
         *self.wejscie.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&wejscie));
         let adres_ster = match kanal::adres(&self.u.root, "ster") {
             Ok(adres) => adres,
@@ -1207,7 +1212,7 @@ impl Usluga {
         0
     }
 
-    fn postoj(&self, teraz: f64) {
+    pub(crate) fn postoj(&self, teraz: f64) {
         let st = match self.sterownik.lock().unwrap_or_else(|e| e.into_inner()).clone() {
             Some(st) => st,
             None => return,

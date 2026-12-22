@@ -2,11 +2,11 @@
 //! Cienki styk Pythona (Hermes) rozmawia z programem prywatnym potokiem JSON Lines na stdin/stdout.
 
 mod autoryzacja;
-mod ekran;
+pub(crate) mod ekran;
 mod kanal;
 mod klient;
 mod migawka;
-mod obsluz;
+pub(crate) mod obsluz;
 mod protokol;
 mod sciezki;
 mod stale;

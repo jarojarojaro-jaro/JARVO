@@ -139,7 +139,6 @@ impl Proxy {
         Self::nowy(OpcjeProxy::default())
     }
 
-
     pub fn start(&mut self) -> Result<u16, String> {
         if self.watek.is_some() {
             self.zatrzymaj();

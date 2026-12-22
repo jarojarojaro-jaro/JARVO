@@ -214,8 +214,9 @@ def porownaj(klienci, strony, tryb):
         url = f'https://proba{i}.jarvo.test/{plik.name}'
         for odp in narzedzie('navigate', url=url):
             assert not odp['result']['isError'], 'odmowa nawigacji'
-        if plik.name == 'platnosc_3ds.html':
-            time.sleep(.5)
+        if plik.name in ('platnosc_3ds.html', '3ds_platnosc.html', 'checkout.html'):
+            # W tych dokumentach bank pojawia się po 300 ms, przyciski portfeli po 600 ms.
+            time.sleep(.7)
         wynik = stan()
         for odp in wynik:
             assert odp['result']['structuredContent']['url'].startswith(url), 'inna strona po przejściu'

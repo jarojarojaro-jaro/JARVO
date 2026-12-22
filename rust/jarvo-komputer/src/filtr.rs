@@ -452,7 +452,6 @@ pub struct Statystyki {
 }
 
 impl Statystyki {
-
     pub fn blokada(&self, cel: &str, powod: &str) {
         let mut stan = zablokuj(&self.stan);
         stan.zablokowane = stan.zablokowane.saturating_add(1);
@@ -467,7 +466,6 @@ impl Statystyki {
         let mut stan = zablokuj(&self.stan);
         stan.przepuszczone = stan.przepuszczone.saturating_add(1);
     }
-
 
     pub fn zablokowane(&self) -> u64 {
         zablokuj(&self.stan).zablokowane
