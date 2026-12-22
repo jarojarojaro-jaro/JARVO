@@ -41,9 +41,9 @@ pub const START_PRACOWNIKA_S: i64 = 120;
 /// Opis CLI: dokładnie dawny docstring modułu `jarvo skrypt liczby`, używany w `--help`.
 pub const OPIS_CLI: &str = r#"Liczby floty bez modelu (0 tokenów): jakość, eskalacje, awarie, cisza i tokeny z kanban.db i state.db.
 
-    jarvo skrypt liczby [--dni 7] [--dane /opt/data] [--json]
+    jarvo skrypt liczby [--dni 7] [--dane <katalog danych>] [--json]
 
-Jedna definicja dla przeglądu tygodnia (jarvo skrypt fleet_report) i Jarvo HQ (hqbuild kopiuje ten plik do pluginu):
+Jedna definicja dla przeglądu tygodnia (jarvo skrypt fleet_report) i Jarvo HQ:
 karta zakończona za 1. razem = zakończona bez żadnego `changes_requested` (zarówno nowa zamykana samodzielnie przez
 wykonawcę, jak i stara z historii recenzji); liczy się wykonawcy (`payload.implementer` z historii albo `assignee`),
 nie temu, kto ją akurat trzyma. Tokeny to suma sesji profilu

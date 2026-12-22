@@ -88,8 +88,18 @@ impl rdzen::Briefy for Briefy {
     }
 }
 
+const POMOC: &str = "Kopalnia pomysłów: dane do porannego briefu bez modelu (JSON): wiadomości właściciela i zmienione notatki
+skarbca z 48 h, własne skille floty, wcześniejsze pomysły z briefów z odpowiedziami.
+
+    jarvo skrypt kopalnia
+";
+
 /// Uruchamia `jarvo skrypt kopalnia` z argumentami bez nazwy skryptu (`sys.argv[1:]`).
-pub fn uruchom(_argv: &[String]) -> i32 {
+pub fn uruchom(argv: &[String]) -> i32 {
+    if argv.iter().any(|a| a == "-h" || a == "--help") {
+        wypisz(false, POMOC);
+        return 0;
+    }
     let sciezki = Sciezki;
     let briefy = Briefy;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
