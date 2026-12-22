@@ -1,0 +1,86 @@
+"""Przypadki porównania skryptów Wideografa na małych sztucznych plikach.
+
+Każdy przypadek to (nazwa skryptu, argv bez nazwy skryptu, pliki w bieżącym katalogu, stdin).
+Filmy i dźwięki powstają z ffmpeg (testsrc2, sine), najwyżej 5 s i 320x180, raz na bieg.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+from functools import lru_cache
+
+
+@lru_cache(maxsize=1)
+def _film() -> bytes:
+    r = subprocess.run(
+        [
+            "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+            "-i", "testsrc2=size=320x180:rate=30:duration=2", "-f", "lavfi", "-i",
+            "sine=frequency=440:sample_rate=48000:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-shortest", "-movflags", "+faststart", "-f", "mp4", "pipe:1",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return r.stdout
+
+
+@lru_cache(maxsize=1)
+def _wav() -> bytes:
+    r = subprocess.run(
+        [
+            "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+            "sine=frequency=440:sample_rate=48000:duration=2", "-c:a", "pcm_s16le", "-f", "wav", "pipe:1",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return r.stdout
+
+
+HTML = """<!doctype html><html><head><script>
+const tl = gsap.timeline({ paused: true });
+window.__timelines["main"] = tl;
+const TOTAL = 10.0;
+</script></head><body>
+<section data-start="0" data-duration="2" data-composition-id="x"></section>
+<section data-start="5" data-duration="3"></section>
+<audio data-duration="10.0"></audio>
+</body></html>
+"""
+
+KOTWICE = json.dumps({"kotwice": [[0, 0], [5, 4], [10, 10]], "koniec": 12.5}).encode()
+
+
+def przypadki():
+    yield ("retime", ["--help"], {}, b"")
+    yield ("retime", ["mapuj", "k.json", "1", "6", "-2"], {"k.json": KOTWICE}, b"")
+    yield (
+        "retime",
+        ["index.v1.html", "--kotwice", "k.json", "-o", "index.html"],
+        {"index.v1.html": HTML.encode(), "k.json": KOTWICE},
+        b"",
+    )
+    yield (
+        "retime",
+        ["index.v1.html", "--kotwice", "k.json", "-o", "index.html", "--tempo-animacji", "0.5", "--zakladka", "0.25"],
+        {"index.v1.html": HTML.encode(), "k.json": KOTWICE},
+        b"",
+    )
+    zle = json.dumps({"kotwice": [[0, 0], [2, 1], [2, 3]], "koniec": 5}).encode()
+    yield (
+        "retime",
+        ["index.v1.html", "--kotwice", "k.json", "-o", "index.html"],
+        {"index.v1.html": HTML.encode(), "k.json": zle},
+        b"",
+    )
+    yield ("retime", ["nie-ma.html", "--kotwice", "k.json", "-o", "x.html"], {"k.json": KOTWICE}, b"")
+    yield (
+        "retime",
+        ["index.html", "--kotwice", "k.json", "-o", "out.html"],
+        {"index.html": (HTML + "const ANCH = 1;").encode(), "k.json": KOTWICE},
+        b"",
+    )
+    yield ("retime", [], {}, b"")
+    yield ("retime", ["mapuj"], {}, b"")
+    yield ("retime", ["--kotwice"], {}, b"")

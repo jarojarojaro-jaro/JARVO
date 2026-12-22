@@ -15,6 +15,7 @@ jarvo-branding = { path = "../jarvo-branding" }
 jarvo-build = { path = "../jarvo-build" }
 jarvo-install-fleet = { path = "../jarvo-install-fleet" }
 jarvo-rdzen.workspace = true
+jarvo-wideo = { path = "../jarvo-wideo" }
 chrono.workspace = true
 regex.workspace = true
 rusqlite.workspace = true

@@ -1,0 +1,110 @@
+"""Porównanie skryptów Wideografa: oryginał (Python z archiwum) i `jarvo skrypt` w Ruście.
+
+Uruchamia oba procesy na tych samych plikach i środowisku (zegar i sieć przez LD_PRELOAD), porównuje
+kod wyjścia, stdout, stderr (po normalizacji ramek tracebacku) i pliki po biegu, mierzy czas i szczyt RSS.
+"""
+from __future__ import annotations
+
+import os
+import runpy
+import subprocess
+import sys
+import tempfile
+from collections import Counter
+from pathlib import Path
+
+TUTAJ = Path(__file__).resolve().parent
+BASE = runpy.run_path(str(TUTAJ.parent / "porownanie_skryptow" / "porownaj.py"))
+POMIAR = BASE["POMIAR"]
+uruchom = BASE["uruchom"]
+znormalizuj_traceback = BASE["znormalizuj_traceback"]
+
+
+def przypadki_wideo():
+    generuj = runpy.run_path(str(TUTAJ / "przypadki.py"))["przypadki"]
+    return generuj()
+
+
+def nazwy_archiwum(oryginal: Path) -> dict[str, Path]:
+    return {p.stem: p for p in sorted(oryginal.glob("profiles/jarvo-wideo/**/*.py"))}
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) < 3:
+        print("Użycie: porownaj.py <oryginal> <jarvo> <biblioteki> [nazwy…]", file=sys.stderr)
+        return 2
+    oryginal = Path(argv[0]).resolve()
+    jarvo = Path(argv[1]).resolve()
+    biblioteki = argv[2]
+    wybrane = set(argv[3:]) or set(os.environ.get("WIDEO_TYLKO", "").split())
+    skrypty = nazwy_archiwum(oryginal)
+    if not skrypty:
+        raise SystemExit(f"brak skryptów w {oryginal}/profiles/jarvo-wideo")
+    if wybrane:
+        brak = wybrane - skrypty.keys()
+        if brak:
+            raise SystemExit(f"nie ma w archiwum: {sorted(brak)}")
+        skrypty = {k: v for k, v in skrypty.items() if k in wybrane}
+    with tempfile.TemporaryDirectory() as katalog:
+        kat = Path(katalog) / "proba"
+        env = dict(
+            PATH=f"{kat / 'bin'}:/usr/bin:/bin",
+            HOME=str(kat / "home"),
+            TMPDIR=str(kat / "tmp"),
+            JARVO_ROOT=str(kat / "root"),
+            HERMES_HOME=str(kat / "dane"),
+            JARVO_REPO=str(oryginal),
+            JARVO_HERMES_PYTHON=sys.executable,
+            LC_ALL="C.UTF-8",
+            TZ="UTC",
+            COLUMNS="80",
+            PYTHONHASHSEED="0",
+            PYTHONDONTWRITEBYTECODE="1",
+        )
+        if biblioteki:
+            env["LD_PRELOAD"] = biblioteki
+        lista = subprocess.check_output([str(jarvo), "skrypt", "--help"], env=env, text=True)
+        nazwy_jarvo = {s.strip() for s in lista.splitlines() if s.startswith("  ")}
+        brak_jarvo = sorted(set(skrypty) - nazwy_jarvo)
+        if brak_jarvo:
+            print(f"BRAK W JARVO: {' '.join(brak_jarvo)}", flush=True)
+        przypadki = []
+        for nazwa in sorted(skrypty):
+            if nazwa in brak_jarvo:
+                continue
+            przypadki.append((nazwa, ["--help"], {}, b""))
+            zle = "ąęść'\"\\\u200b\U0001f642" * 2
+            przypadki.append((nazwa, ["--nieznane=" + zle], {}, b""))
+        for nazwa, args, pliki, stdin in przypadki_wideo():
+            if nazwa in skrypty and nazwa not in brak_jarvo:
+                przypadki.append((nazwa, args, pliki, stdin))
+        licznik = Counter()
+        bledy = Counter()
+        wolniej = Counter()
+        for nr, (nazwa, args, pliki, stdin) in enumerate(przypadki, 1):
+            py = [sys.executable, "-B", str(skrypty[nazwa])]
+            rs = [str(jarvo), "skrypt", nazwa]
+            a, przed, pamiec_a = uruchom(kat, py, args, pliki, stdin, env)
+            b, po, pamiec_b = uruchom(kat, rs, args, pliki, stdin, env)
+            a["stderr"] = znormalizuj_traceback(a["stderr"])
+            b["stderr"] = znormalizuj_traceback(b["stderr"])
+            licznik[nazwa] += 1
+            if po > przed:
+                wolniej[nazwa] += 1
+            print(
+                f"POMIAR {nr} {nazwa} {przed} {pamiec_a} {po} {pamiec_b} {args!r}",
+                flush=True,
+            )
+            if a != b:
+                bledy[nazwa] += 1
+                print(f"RÓŻNICA {nr} {nazwa}", *POMIAR["roznice"](a, b), sep="\n", flush=True)
+        for n in sorted(skrypty):
+            if n in brak_jarvo:
+                continue
+            print("WYNIK", n, licznik[n], bledy[n], wolniej[n])
+        print("RAZEM", len(licznik), licznik.total(), bledy.total(), wolniej.total())
+        return int(bool(bledy or wolniej or brak_jarvo))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

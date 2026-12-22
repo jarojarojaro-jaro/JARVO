@@ -872,6 +872,7 @@ dependencies = [
  "jarvo-build",
  "jarvo-install-fleet",
  "jarvo-rdzen",
+ "jarvo-wideo",
  "libc",
  "regex",
  "rusqlite",
