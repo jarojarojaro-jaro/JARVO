@@ -71,7 +71,7 @@ $I png out/iso/flota.html -o out/iso/flota.png --czas 7 --rozmiar 1200x1200 --po
 - `flota`: `-o plik.js` = sama figura (do strony z innymi figurami), `-o plik.html` = od razu strona (opcje jak
   w `zbuduj`, domyślnie paleta `city`); `--przyklad sherlock,web,studio` = kto pracuje w demo (domyślnie pierwszych
   trzech z rejestru); demo trwa ~6,5 s, więc PNG z `--czas 7`, film `--dlugosc 8`.
-- `wideo` woła `html_wideo.py` Wideografa (`--preset jarvo`, render klatka po klatce w kilku przeglądarkach).
+- `wideo` woła `jarvo skrypt html_wideo` Wideografa (`--preset jarvo`, render klatka po klatce w kilku przeglądarkach).
   Inny agent zleca film Wideografowi kartą (WEJŚCIA: strona .html, id figury, długość, format).
 
 ## Na stronie klienta (Web)

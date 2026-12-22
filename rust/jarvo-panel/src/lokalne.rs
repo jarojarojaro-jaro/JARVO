@@ -66,11 +66,6 @@ const NAZWA: &str = "Local AI";
 const KONTEKST_MIN: i64 = 65536;
 const PROFIL_LEKKI: &str = "jarvo-lekki";
 const WTYCZKA_STYLU: &str = "jarvo-styl";
-const TYPY_KV_MLX: [(&str, f64, &[&str]); 3] = [
-    ("q4_0", 0.25, &["--kv-bits", "4"]),
-    ("q8_0", 0.5, &["--kv-bits", "8"]),
-    ("f16", 1.0, &[]),
-];
 const SOUL: &str = "# Jarvo (tryb lekki)\n\n\
 Jesteś Jarvo, osobistym asystentem właściciela w aplikacji Jarvo.\n\
 Odpowiadasz po polsku (albo w języku wiadomości właściciela), krótko, rzeczowo i naturalnie.\n\
@@ -82,25 +77,6 @@ const WSKAZOWKA_PLATFORMY: &str = "Rozmawiasz z właścicielem w aplikacji Jarvo
 const KLUCZ_API_RE: &str = r"^API_SERVER_KEY=.{16,}";
 const LOCAL_KEY_RE: &str = r"^LOCAL_AI_API_KEY=(.+)$";
 const PROSTY_KLUCZ_RE: &str = r"^[A-Za-z0-9_.-]+$";
-const HF_MLX_POMIN_NAZWY: [&str; 8] = [
-    "readme.md",
-    "license",
-    "license.txt",
-    "license.md",
-    "notice",
-    ".gitattributes",
-    ".gitignore",
-    "",
-];
-const HF_NIE_MODEL: [&str; 7] = [
-    "datasets",
-    "spaces",
-    "models",
-    "docs",
-    "settings",
-    "organizations",
-    "api",
-];
 const NEVER_SHARED: [&str; 3] = [
     "API_SERVER_KEY",
     "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD",
