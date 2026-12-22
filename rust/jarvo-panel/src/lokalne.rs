@@ -6330,7 +6330,10 @@ fn pierwsze_okno_mlx(meta: &MetaModel, rozmiar_wag_bajty: i64, sprzet: &Sprzet) 
             }
         }
     }
-    OknoMlx { miesci_sie: false, z_zapasem: false }
+    OknoMlx {
+        miesci_sie: false,
+        z_zapasem: false,
+    }
 }
 
 fn wybor_kwantyzacji_indeks(lista: &[WariantHF], indeksy: &[usize]) -> Option<usize> {

@@ -96,7 +96,7 @@ struct BlokKontekstu<'a> {
     teraz: f64,
     rola: &'a str,
     agent: &'a str,
-    }
+}
 
 impl Rejestr {
     pub(super) fn model_z_profilu(&self, agent: &str) -> (String, String) {
@@ -908,39 +908,39 @@ impl Rejestr {
             if let Some(tok) = tok {
                 if let Some(b) = baza {
                     if tok < b.1 {
-                    nowa_baza = Some((teraz, tok, sec));
-                    nowy_ost = Some((teraz, tok, sec));
-                } else {
-                    wygenerowane = (tok - b.1).round_ties_even() as i64;
-                    let prev = ost_m.unwrap_or(b);
-                    let dtok = tok - prev.1;
-                    let dt = teraz - prev.0;
-                    let dsec = match (sec, prev.2) {
-                        (Some(a), Some(b)) => a - b,
-                        _ => 0.0,
-                    };
-                    if dtok > 0.0 && dsec > 0.05 {
-                        tps = zaokr1(dtok / dsec);
-                    } else if dtok > 0.0 && dt > 0.2 {
-                        tps = zaokr1(dtok / dt);
-                    } else if wygenerowane > 0 {
-                        let b_sec = match (sec, b.2) {
-                            (Some(a), Some(c)) => a - c,
+                        nowa_baza = Some((teraz, tok, sec));
+                        nowy_ost = Some((teraz, tok, sec));
+                    } else {
+                        wygenerowane = (tok - b.1).round_ties_even() as i64;
+                        let prev = ost_m.unwrap_or(b);
+                        let dtok = tok - prev.1;
+                        let dt = teraz - prev.0;
+                        let dsec = match (sec, prev.2) {
+                            (Some(a), Some(b)) => a - b,
                             _ => 0.0,
                         };
-                        let b_dt = teraz - b.0;
-                        if b_sec > 0.05 {
-                            tps = zaokr1(wygenerowane as f64 / b_sec);
-                        } else if b_dt > 0.2 {
-                            tps = zaokr1(wygenerowane as f64 / b_dt);
-                        } else if let Some(tempo) = m.get("tempo").and_then(Value::as_f64).filter(|v| *v > 0.0) {
-                            tps = zaokr1(tempo);
+                        if dtok > 0.0 && dsec > 0.05 {
+                            tps = zaokr1(dtok / dsec);
+                        } else if dtok > 0.0 && dt > 0.2 {
+                            tps = zaokr1(dtok / dt);
+                        } else if wygenerowane > 0 {
+                            let b_sec = match (sec, b.2) {
+                                (Some(a), Some(c)) => a - c,
+                                _ => 0.0,
+                            };
+                            let b_dt = teraz - b.0;
+                            if b_sec > 0.05 {
+                                tps = zaokr1(wygenerowane as f64 / b_sec);
+                            } else if b_dt > 0.2 {
+                                tps = zaokr1(wygenerowane as f64 / b_dt);
+                            } else if let Some(tempo) = m.get("tempo").and_then(Value::as_f64).filter(|v| *v > 0.0) {
+                                tps = zaokr1(tempo);
+                            }
+                        }
+                        if dtok > 0.0 {
+                            nowy_ost = Some((teraz, tok, sec));
                         }
                     }
-                    if dtok > 0.0 {
-                        nowy_ost = Some((teraz, tok, sec));
-                    }
-                }
                 } else {
                     nowa_baza = Some((teraz, tok, sec));
                     nowy_ost = Some((teraz, tok, sec));

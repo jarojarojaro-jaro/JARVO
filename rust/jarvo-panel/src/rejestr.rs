@@ -1355,7 +1355,13 @@ impl Rejestr {
         st: &mut StanWewnetrzny,
         zmiana: PrzejsciePoZmianie<'_>,
     ) -> Map<String, Value> {
-        let PrzejsciePoZmianie { pid, biezacy, stary, powod, zm } = zmiana;
+        let PrzejsciePoZmianie {
+            pid,
+            biezacy,
+            stary,
+            powod,
+            zm,
+        } = zmiana;
         let nowy = match z_k(|k| db.zmien_przebieg(k, pid, zm)) {
             Ok(Some(n)) => n,
             Ok(None) => return biezacy.clone(),
