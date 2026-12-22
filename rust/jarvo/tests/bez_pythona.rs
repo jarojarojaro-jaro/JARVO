@@ -1,28 +1,32 @@
 //! Strażnik źródeł: nie przepuszcza nowego uruchomienia własnego skryptu Pythona ani sprawdzania
-//! istnienia zastąpionego pliku `.py` poza jawną listą wyjątków z powodem.
+//! istnienia pliku `.py`, którego w repo nie ma, poza jawną listą wyjątków z powodem.
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 const POMIJANE_SKRZYNIE: &[&str] = &[];
 
-const ZASTAPIONE_SKRYPTY: &[&str] = &[
-    "kolor.py",
-    "projekt.py",
-    "html_wideo.py",
-    "film.py",
-    "edytor.py",
-    "wiedza.py",
-    "wiedza_cli.py",
-    "agenci.py",
-    "local_ai.py",
-    "przy_uzyciu.py",
-    "kanal.py",
-    "aplikacja.py",
-    "urzadzenie.py",
-    "node_floty.py",
-];
+/// Pliki bibliotek i Hermesa, których obecność program sprawdza w obcych katalogach.
+const OBCE_PLIKI: &[&str] = &["skills_guard.py", "sync_api.py", "camoufox.py", "sfx.py"];
+
+/// Nazwy plików `.py`, które są w repo poza testami.
+static PLIKI_REPO: LazyLock<BTreeSet<String>> = LazyLock::new(|| {
+    fn zbierz(katalog: &Path, wynik: &mut BTreeSet<String>) {
+        for p in fs::read_dir(katalog).into_iter().flatten().flatten().map(|w| w.path()) {
+            let nazwa = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            if p.is_dir() && !["tests", "target", "node_modules", ".git"].contains(&nazwa.as_str()) {
+                zbierz(&p, wynik);
+            } else if nazwa.ends_with(".py") {
+                wynik.insert(nazwa);
+            }
+        }
+    }
+    let mut wynik = BTreeSet::new();
+    zbierz(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."), &mut wynik);
+    wynik
+});
 
 /// Jawna lista wyjątków: `(ścieżka względem rust/, fragment linii, powód)`.
 const WYJATKI: &[(&str, &str, &str)] = &[
@@ -95,11 +99,6 @@ const WYJATKI: &[(&str, &str, &str)] = &[
         "jarvo-nadzorca/src/wiedza.rs",
         "python_hermesa(",
         "kompilacja skarbca w tle wymaga modelu LLM ze środowiska Hermesa (kom_cli)",
-    ),
-    (
-        "jarvo-narzedzia-inne/src/manimgx.rs",
-        "\"jarvo\", \"przy_uzyciu.py\"",
-        "program manimgx importuje ten moduł z aktywnej wersji",
     ),
     (
         "jarvo-narzedzia-profili-1/src/profiles_raport_strona.rs",
@@ -212,10 +211,13 @@ fn podejrzane_sprawdzenie_py(linia: &str) -> bool {
     if !(linia.contains(".is_file()") || linia.contains(".exists()")) {
         return false;
     }
-    ZASTAPIONE_SKRYPTY.iter().any(|s| {
-        let cudz = format!("\"{s}\"");
-        linia.contains(&cudz)
-    })
+    linia
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .filter(|napis| napis.ends_with(".py") && !napis.contains(' '))
+        .filter_map(|napis| napis.rsplit('/').next())
+        .any(|plik| !PLIKI_REPO.contains(plik) && !OBCE_PLIKI.contains(&plik))
 }
 
 fn podejrzana_linia(linia: &str) -> bool {

@@ -333,7 +333,7 @@ Wspólny skill (`shared/skills/warsztat-3d/`): model 3D z kodu Pythona (build123
 skryptu. `jarvo skrypt cad zbuduj` daje STEP (CAD, wycena), STL i 3MF (druk 3D; zestaw: osobny STL każdej części), GLB
 (strona, aplikacja, scena Three.js) i raport JSON (wymiary, objętość, masa w materiale, poprawność, części);
 `jarvo skrypt cad podglad` robi PNG, a `jarvo skrypt cad obrot` film MP4 z obracającym się modelem. Budowa idzie w osobnym venvie
-bez sieci (`cad_model.py` blokuje gniazda i `export_to_pcbway`); podgląd to strona z Three.js w Chromium z obrazu
+bez sieci (`cad_model_biblioteka.py` blokuje gniazda i `export_to_pcbway`); podgląd to strona z Three.js w Chromium z obrazu
 (`cad_render.cjs`, WebGL na CPU, każdy adres poza stroną odrzucony). Blender: na razie nie (decyzja właściciela,
 może później jako dodatek obrazu).
 
@@ -427,7 +427,7 @@ Zasady doboru i przypięć (`make pins` sprawdza piny):
   narzędzi), `uv pip install --no-config --no-deps --require-hashes --only-binary :all: --compile-bytecode`: dokładnie lista
   z pliku, bez sympy, mpmath, jedi i parso (build123d ich nie używa; −0,1 GB). Kod bajtowy z obrazu: start silnika ~3 s.
   Przegląd 2026-10-13 (decyzja właściciela): licencje, brak telemetrii, sieć tylko w jawnym `export_to_pcbway` i pobieraniu
-  tekstur, zablokowane w `cad_model.py`,
+  tekstur, zablokowane w `cad_model_biblioteka.py`,
 - rozpoznawanie mowy: `/opt/jarvo/bin/jarvo-stt` (Hermes: `HERMES_LOCAL_STT_COMMAND`, `stt.provider: local_command`),
 - głos floty (narzędzie `text_to_speech`): `jarvo-tts --plik` jako
   komenda TTS Hermesa (`tts.providers.matcha` w `profiles/_host/config.yaml`, `jarvo skrypt build` wstawia ją każdemu profilowi),

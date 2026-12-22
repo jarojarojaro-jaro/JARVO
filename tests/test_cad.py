@@ -1,4 +1,4 @@
-"""Warsztat 3D (shared/skills/warsztat-3d): cad.py, cad_model.py, cad_render.cjs, przypięcie silnika w obrazie
+"""Warsztat 3D (shared/skills/warsztat-3d): styk build123d, cad_render.cjs, przypięcie silnika w obrazie
 i instalacja natywna (venv cad przy pierwszym użyciu, Three.js i playwright-core z narzędzi npm floty: wpis
 node-floty w narzedzia.json, docs/NATYWNIE.md E11, P02), sonda Node z katalogu skryptu (`cad_render.cjs --sprawdz`).
 
@@ -19,29 +19,11 @@ import yaml
 from conftest import REPO, load_script
 
 SKILL = REPO / "shared" / "skills" / "warsztat-3d"
-model = load_script("shared/skills/warsztat-3d/scripts/cad_model.py")
-
-
-def test_uwagi_i_nazwy_czesci():
-    ok = {"poprawny": True, "bryly": 1, "objetosc_mm3": 100.0, "wymiary_mm": [10, 10, 10]}
-    assert model.uwagi(ok) == ([], [])
-    b, o = model.uwagi(ok | {"poprawny": False, "bryly": 2})
-    assert any("niepoprawny" in t for t in b) and any("2 osobne bryły" in t for t in o)
-    assert model.uwagi(ok | {"bryly": 2, "czesci": [{}, {}]})[1] == []       # zestaw części: bez ostrzeżenia
-    assert any("brak bryły" in t for t in model.uwagi(ok | {"bryly": 0, "wymiary_mm": [0, 0, 0]})[0])
-    assert model.uwagi(ok | {"bryly": 0, "wymiary_mm": [0, 0, 0]})[1] == []  # puste: bez uwagi o milimetrach
-    assert any("milimetrach" in t for t in model.uwagi(ok | {"wymiary_mm": [0.06, 0.04, 0.03]})[1])
-    assert any("> 5 m" in t for t in model.uwagi(ok | {"wymiary_mm": [6000, 10, 10]})[1])
-
-    class C:
-        def __init__(self, label=""):
-            self.label = label
-    assert model.nazwy_czesci([C("dno"), C("Pokrywa górna"), C()]) == ["dno", "Pokrywa-g-rna", "czesc3"]
-    assert model.nazwy_czesci([C("noga"), C("noga")]) == ["noga-1", "noga-2"]
+model = load_script("shared/skills/warsztat-3d/scripts/cad_model_biblioteka.py")
 
 
 def test_cad_model_blokuje_siec():
-    kod = (f"import sys; sys.path.insert(0, {str(SKILL / 'scripts')!r}); import cad_model, socket\n"
+    kod = (f"import sys; sys.path.insert(0, {str(SKILL / 'scripts')!r}); import cad_model_biblioteka as cad_model, socket\n"
            "cad_model.zablokuj_siec()\n"
            "for f in (lambda: socket.create_connection(('example.com', 443)), lambda: socket.getaddrinfo('example.com', 80),\n"
            "          lambda: socket.socket().connect(('127.0.0.1', 9))):\n"
