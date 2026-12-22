@@ -46,6 +46,8 @@ Krótszy adres po wgraniu strony: `curl -fsSL https://jarvo.pl/install.sh | bash
   docs/MOBILE.md), `jarvo version`, `jarvo help` oraz:
   - `jarvo update` (`--sprawdz`, `--ref REF`, `--json`): nowa wersja obok starej w `<program>/app/<sha12>`, instalator
     nowej wersji, `jarvo doctor`, powrót przy błędzie; nie używa HOST_VERSION (zawsze instalator nowej wersji);
+    w `<program>/hermes` sprząta tylko starsze wersje kodu i ich pozostałości. Katalogi `installs` (środowiska
+    i stan menedżera Hermesa), `cache` oraz `logs` zostają także przy aktualizacji zatrzymanego Jarva;
     flota widzi wersję przez stałe ścieżki `<program>/app/current` i `<program>/venvs/narzedzia` (dowiązanie, na
     Windows junction), przełączane razem z current.json i cofane przy powrocie, więc prompty i skille się nie zmieniają;
     zmienne JARVO_UPDATE_TIMEOUT (3600 s), JARVO_UPDATE_ROZGRZEWKA (120 s), JARVO_UPDATE_CHECK (3600 s, pomocnik);
@@ -128,7 +130,7 @@ Dawne kopie Chrome for Testing (`narzedzia/chrome-headless-shell` 283 MB, `chrom
 | `program/app/<sha>` | 44 MB na wersję (tu 3 wersje: 133 MB) | bootstrap, `jarvo update` | polecenie jarvo, nadzorca, flota | rdzeń |
 | `program/web-dist` | 3 MB | krok „Front panelu” | panel HQ | rdzeń |
 | `narzedzia/node` | 230 MB (w tym include 67) | `node` | budowa frontu panelu (npm), narzędzia npm floty, MCP z Node | rdzeń |
-| `narzedzia/python313` | 112 MB | `python313` (bootstrap) | polecenie jarvo, nadzorca, Hermes (.venv), `manimgx` | rdzeń |
+| `narzedzia/python313` | 112 MB | `python313` (bootstrap) | menedżer Hermesa, `manimgx`, instalator wersji Python przy powrocie | rdzeń |
 | `narzedzia/uv` | 37 MB | `uv` (bootstrap) | instalator (Hermes, venvy) | rdzeń |
 | `narzedzia/ripgrep`, `narzedzia/jq` | 6 MB, 2 MB | `ripgrep`, `jq` | search_files Hermesa, skille (Łowca, Mobile, Wideograf), HQ | rdzeń |
 | `narzedzia/python312` | 111 MB | `python312` | Python venvów `narzedzia`, `ocr`, `claude-seo` | dodatek |
