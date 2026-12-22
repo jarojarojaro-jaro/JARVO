@@ -33,7 +33,7 @@ use tokio::io::AsyncWriteExt;
 use tokio::sync::Semaphore;
 use unicode_normalization::UnicodeNormalization;
 
-mod edytor;
+pub(crate) mod edytor;
 mod pomiar;
 pub(crate) mod proces;
 mod py;

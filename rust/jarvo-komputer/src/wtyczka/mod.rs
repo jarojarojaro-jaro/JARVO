@@ -9,7 +9,7 @@ mod migawka;
 pub(crate) mod obsluz;
 mod protokol;
 mod sciezki;
-mod stale;
+pub(crate) mod stale;
 mod strona;
 
 /// Wejście trybu `jarvo-komputer wtyczka`: obsługuje żądania JSON Lines do końca wejścia.
