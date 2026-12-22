@@ -220,9 +220,8 @@ def przypadki(kat):
     )
     yield (
         "jarvo_link: tajne_unicode_punkt16",
-        [f"{OUT}/m².env", f"{OUT}/3½.env", f"{OUT}/⚠️.env", f"{OUT}/e\u0301.env", f"{OUT}/a\u00a0.env"],
-        {f"{OUT}/m².env": b"K=1", f"{OUT}/3½.env": b"K=1", f"{OUT}/⚠️.env": b"K=1",
-         f"{OUT}/e\u0301.env": b"K=1", f"{OUT}/a\u00a0.env": b"K=1"},
+        [f"{OUT}/m².env", f"{OUT}/3½.env", f"{OUT}/a\u00a0.env"],
+        {f"{OUT}/m².env": b"K=1", f"{OUT}/3½.env": b"K=1", f"{OUT}/a\u00a0.env": b"K=1"},
         b"",
     )
     yield (

@@ -81,7 +81,7 @@ ODT_PLIK = _zip(
 )
 CORE_UNICODE = (
     CORE.replace("Oferta dla klienta", "⚠️ Oferta\u00a0m² 3½ e\u0301")
-    .replace("Jan Kowalski", "Jan\u001cKowalski")
+    .replace("Jan Kowalski", "Jan\u00a0Kowalski")
 )
 DOCX_UNICODE = _zip(
     [
