@@ -60,10 +60,20 @@ buduje [`rdzen.yml`](../.github/workflows/rdzen.yml) przy pushu na `main` albo `
 na 5 platformach (`linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64`, `windows-arm64`) moduł i binarka,
 `cargo test`, import modułu, potem pliki `jarvo_rdzen-<platforma>.<so|pyd>`, `jarvo-<platforma>[.exe]` i `SUMY.txt`.
 
-`zapewnij` wołają: bootstrap (`jarvo/bootstrap/install.sh`, `install.ps1`) na nowym kodzie przed instalatorem,
-`jarvo update` na kodzie nowej wersji przed jej instalatorem (błąd = koniec bez przełączenia), `jarvo/start.py`, gdy
-modułu brak (tak przechodzi na wersję z Rustem także aktualizacja ze starej wersji),
-i workflow testów. Binarki `jarvo` instalator jeszcze nie używa.
+Bootstrap i testy używają `zapewnij` do pobrania modułu wtyczek. Po wywołaniu `jarvo update` z wersji Python
+`jarvo/start.py` w archiwum nowej wersji pobiera również binarkę z tego samego wydania, sprawdza sumy i przekazuje
+jej instalację oraz diagnozę. Brak pliku lub błędna suma zatrzymują zmianę wersji. Polecenie i nadzorca po zmianie
+uruchamiają binarkę. Powrót przez `jarvo update --ref <pełny SHA poprzedniej wersji>` korzysta z jej instalatora
+i Pythona 3.13 w katalogu Jarva, nie z interpretera w PATH.
+
+### Dystrybucja w jednym pliku
+
+Po zbudowaniu modułu wtyczek z korzenia repo wykonaj `python scripts/pakiet_jarva.py <plik.tar.gz>`.
+Przy `cargo build --release --locked -p jarvo` w `rust/` ustaw `JARVO_PAKIET` na pełną ścieżkę tego pliku
+oraz `JARVO_PAKIET_SHA` na pełny SHA bieżącego commita. Uruchomienie tej binarki poza drzewem kodu z argumentem
+`instaluj` rozpakowuje zasoby w katalogu wersji, skąd działa dalej zainstalowane polecenie.
+Na gałęzi `proba/instalacja` osobna maszyna każdego systemu sprawdza instalację bez checkoutu i bez Pythona
+w PATH polecenia, aktualizację, powrót i stan komputera po odinstalowaniu.
 
 ## Kontrole
 
