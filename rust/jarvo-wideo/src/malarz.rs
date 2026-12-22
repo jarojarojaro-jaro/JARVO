@@ -23,17 +23,15 @@ use crate::png;
 use crate::wideo_lib as wl;
 use crate::wzor_py::wzor_py;
 
-static SCHEMAT: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("schematy/malarz.json")).expect("schemat malarz.json")
-});
+static SCHEMAT: LazyLock<Value> =
+    LazyLock::new(|| serde_json::from_str(include_str!("schematy/malarz.json")).expect("schemat malarz.json"));
 static TYTUL: LazyLock<Regex> = LazyLock::new(|| {
     RegexBuilder::new(&wzor_py(r"^# (.+?) \(`(\d{2}_[a-z0-9_]+)`\)\s*$"))
         .multi_line(true)
         .build()
         .expect("regex tytulu karty")
 });
-static ID_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\d{2}_[a-z0-9_]+$").expect("regex id stylu"));
+static ID_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{2}_[a-z0-9_]+$").expect("regex id stylu"));
 static ERA_RE: LazyLock<Regex> = LazyLock::new(|| {
     RegexBuilder::new(&wzor_py(r"\{\s*id:\s*'(\d{2}_[a-z0-9_]+)'(.*)$"))
         .multi_line(true)
@@ -204,7 +202,9 @@ fn karta(plik: &Path) -> Result<Option<Value>, BladSkryptu> {
         "karta".to_owned(),
         Value::String(format!(
             "references/style/{}",
-            plik.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+            plik.file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default()
         )),
     );
     Ok(Some(Value::Object(mapa)))
@@ -336,7 +336,7 @@ fn html_wideo_json(argv: &[String]) -> Result<Value, BladSkryptu> {
     }
     let stdout = String::from_utf8_lossy(&wyjscie.stdout).into_owned();
     let ostatnia = stdout.trim().lines().last().unwrap_or("");
-    Ok(jarvo_rdzen::profiles_eksperyment::parsuj_json(ostatnia).map_err(BladSkryptu::from)?)
+    jarvo_rdzen::profiles_eksperyment::parsuj_json(ostatnia).map_err(BladSkryptu::from)
 }
 
 fn pole_str(pola: &Map<String, Value>, klucz: &str) -> Option<String> {
@@ -398,9 +398,7 @@ fn cmd_wzor(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         .iter()
         .any(|o| o.get("id").and_then(Value::as_str) == Some(id.as_str()))
     {
-        return Err(BladSkryptu::SystemExit(format!(
-            "✗ {id} nie ma w {eras} silnika"
-        )));
+        return Err(BladSkryptu::SystemExit(format!("✗ {id} nie ma w {eras} silnika")));
     }
     let arkusz = pole_str(pola, "arkusz").unwrap_or_else(|| format!("out/wideo/wzor-{id}.jpg"));
     let czasy = pole_str(pola, "czasy").unwrap_or_else(|| CZASY_WZORU.to_owned());
@@ -503,7 +501,10 @@ fn wytnij(pliki: &[PathBuf], out: &Path, soft: f64, hard: f64, pad: i64) -> Resu
             let start = (y * w + x0 as usize) * 4;
             crop.extend_from_slice(&rgba[start..start + ww * 4]);
         }
-        let stem = f.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let stem = f
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let dest = out.join(format!("{stem}.png"));
         png::zapisz_pil(&dest, ww, hh, 4, &crop)?;
         let mut m = Map::new();
@@ -667,11 +668,9 @@ fn arkusz_galerii(
                 break;
             }
         }
-        if ok {
-            if let Some(wynik) = pil::zapisz_jpeg(&img, out, 86) {
-                wynik.map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, out)))?;
-                return Ok(out.to_path_buf());
-            }
+        if ok && let Some(wynik) = pil::zapisz_jpeg(&img, out, 86) {
+            wynik.map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, out)))?;
+            return Ok(out.to_path_buf());
         }
     }
     let tmp = krytyka::KatalogTymczasowyGuard::nowy("jarvo-malarz-")?;
@@ -703,12 +702,13 @@ fn cmd_galeria(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             nazwy.insert(id.to_owned(), nazwa.to_owned());
         }
     }
-    let czasy: Vec<String> = (0..ids.len())
-        .map(|i| format!("{:.3}", i as f64 + t / 10.0))
-        .collect();
+    let czasy: Vec<String> = (0..ids.len()).map(|i| format!("{:.3}", i as f64 + t / 10.0)).collect();
     let out = PathBuf::from(pole_str(pola, "o").unwrap_or_else(|| "out/wideo/galeria-stylow.jpg".to_owned()));
     let katalog_klatek = {
-        let nazwa = out.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let nazwa = out
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let rodzic = out.parent().unwrap_or_else(|| Path::new("."));
         rodzic.join(format!("klatki-{nazwa}"))
     };
@@ -770,7 +770,9 @@ fn cmd_galeria(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
 }
 
 fn nazwa_sciezki(p: &Path) -> String {
-    p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
+    p.file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 fn cmd_nowy(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
@@ -793,7 +795,8 @@ fn cmd_nowy(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         karty.push(styl(i, &karty_dir_)?);
     }
     let eng = silnik()?;
-    let eras_tekst = przenosne::czytaj_tekst(&eng.join("eras_gallery.js"), Kodowanie::Utf8, 10).map_err(BladSkryptu::from)?;
+    let eras_tekst =
+        przenosne::czytaj_tekst(&eng.join("eras_gallery.js"), Kodowanie::Utf8, 10).map_err(BladSkryptu::from)?;
     let mut podpisy: HashMap<String, Value> = HashMap::new();
     for o in odcinki(&eras_tekst) {
         if let Some(id) = o.get("id").and_then(Value::as_str) {
@@ -818,8 +821,7 @@ fn cmd_nowy(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         )));
     }
     let katalog_scen = kat.join("sceny");
-    fs::create_dir_all(&katalog_scen)
-        .map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, &katalog_scen)))?;
+    fs::create_dir_all(&katalog_scen).map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, &katalog_scen)))?;
     let osemki = pola.get("osemki").and_then(Value::as_i64).unwrap_or(8);
     let bpm = pola.get("bpm").and_then(Value::as_f64).unwrap_or(128.0);
     let mut wiersze = Vec::new();
@@ -827,12 +829,12 @@ fn cmd_nowy(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         let mut e = Map::new();
         e.insert("id".to_owned(), Value::String(i.clone()));
         e.insert("eighths".to_owned(), Value::from(osemki));
-        if n > 0 {
-            if let Some(tr) = podpisy.get(i) {
-                let puste = matches!(tr, Value::Null) || matches!(tr, Value::Object(o) if o.is_empty());
-                if !puste {
-                    e.insert("transition".to_owned(), tr.clone());
-                }
+        if n > 0
+            && let Some(tr) = podpisy.get(i)
+        {
+            let puste = matches!(tr, Value::Null) || matches!(tr, Value::Object(o) if o.is_empty());
+            if !puste {
+                e.insert("transition".to_owned(), tr.clone());
             }
         }
         let tekst = fjson::dumps(&Value::Object(e), false, false, None).replace('"', "'");
@@ -843,15 +845,13 @@ fn cmd_nowy(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         .replace("__BPM__", &py_g(bpm))
         .replace("__PUNCH__", if ids.len() > 1 { "0.03" } else { "0" })
         .replace("__ODCINKI__", &wiersze.join("\n"));
-    fs::write(&eras_plik, eras_html)
-        .map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, &eras_plik)))?;
+    fs::write(&eras_plik, eras_html).map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, &eras_plik)))?;
     let index_plik = kat.join("index.html");
     let index_html = STRONA_FILMU
         .replace("__TYTUL__", &nazwa_sciezki(&kat))
         .replace("__STYLE__", &ids.join(", "))
         .replace("__BIBLIOTEKI__", &biblioteki());
-    fs::write(&index_plik, index_html)
-        .map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, &index_plik)))?;
+    fs::write(&index_plik, index_html).map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, &index_plik)))?;
     for (i, k) in ids.iter().zip(karty.iter()) {
         let kod_p = eng.join("scenes").join(format!("{i}.js"));
         let kod = przenosne::czytaj_tekst(&kod_p, Kodowanie::Utf8, 10).map_err(BladSkryptu::from)?;

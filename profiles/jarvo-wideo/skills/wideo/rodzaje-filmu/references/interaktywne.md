@@ -11,9 +11,9 @@ Jeśli karta chce obu: `jarvo-web` buduje grę, Wideograf dostaje link albo plik
 ## Silnik
 | Materiał | Silnik |
 |---|---|
-| gra w HTML (nasza albo od `jarvo-web`) | kontrakt HTML w trybie demo (`kontrakt-html.md`) + `html_wideo.py --preset jarvo` |
+| gra w HTML (nasza albo od `jarvo-web`) | kontrakt HTML w trybie demo (`kontrakt-html.md`) + `jarvo skrypt html_wideo --preset jarvo` |
 | gra bez kontraktu (cudza strona, nagranie od użytkownika) | nagranie użytkownika → `nagranie` (cięcia, kadr 9:16, napisy) |
-| plansze, tytuł, CTA trailera | `typografia.md` (HyperFrames, własny HTML) i `film.py` do składania |
+| plansze, tytuł, CTA trailera | `typografia.md` (HyperFrames, własny HTML) i `jarvo skrypt film` do składania |
 
 ## Struktura (trailer 30 s)
 | 30 s | Scena |
@@ -44,4 +44,4 @@ Tryb demo (bot / sekwencja wejść / ziarno):                  Formaty, długoś
 - Każda mechanika czytelna bez dźwięku; CTA i link poprawne.
 
 ## Inspiracje
-`@@PY@@ "$HERMES_HOME/scripts/"inspiracje.py interaktywne --ile 3` (albo `--tag playable`).
+`jarvo skrypt inspiracje interaktywne --ile 3` (albo `--tag playable`).

@@ -32,17 +32,17 @@ Kod-wzór: `$HUASHU/scripts/engine/reference_films/spacex/` (MIT; migawka kodu f
 - **Pozycja i ruch po planszy.** Klatki kluczowe `cast(id, [{t, pose, fr, x, y, s, flip, walk, glide}])` w czasie lokalnym odcinka; `walk` = przejście z poprzedniej pozycji (`MO.sineInOut`), `glide` = przesunięcie i skalowanie bez chodu (`MO.cubicInOut`: przy dużym obrazie postać chowa się w róg, potem wraca). Domyślnie x = 300, y = 908, s = 0,66.
 - **Liczby.** Liczba staje w chwili, gdy lektor ją czyta. W trakcie liczenia bez „ponad”, „+” i podobnych twierdzeń; kółko wyróżnienia dopiero po zatrzymaniu liczby. Pauzę po kulminacji planuj już w scenariuszu i w nagraniu lektora.
 - **Jedno źródło czasu.** Pasek u góry (oś lat w `hud`, rok z `yearAt`), napisy i tytuł sekcji czytają ten sam czas. Pasek wchodzi w 0,5 s, schodzi w 0,4 s.
-- **Słowa lektora jako kotwice.** We wzorze `TM.cue(odcinek, 'fragment tekstu')` i `cueN(id, słowo, n)` (n-te wystąpienie słowa, od 0); mowę `speakingAt` liczy z czasów każdego znaku w `timing.js`. U nas kotwice z osi lektora (`os_czasu.json` z `film.py narracja`, `O.bit()` z `/_lib/jarvo/os_czasu.js`), a czas mowy ze słów w `lektor.slowa.json`; żadnych sekund wpisanych w kod.
+- **Słowa lektora jako kotwice.** We wzorze `TM.cue(odcinek, 'fragment tekstu')` i `cueN(id, słowo, n)` (n-te wystąpienie słowa, od 0); mowę `speakingAt` liczy z czasów każdego znaku w `timing.js`. U nas kotwice z osi lektora (`os_czasu.json` z `jarvo skrypt film narracja`, `O.bit()` z `/_lib/jarvo/os_czasu.js`), a czas mowy ze słów w `lektor.slowa.json`; żadnych sekund wpisanych w kod.
 
 ## Jak zbudować (zamiast spec)
-1. Scenariusz i lektor najpierw: `film.py narracja` → `lektor.wav`, `lektor.slowa.json`, `os_czasu.json`. Pauzy po kulminacjach zapisz już w tekście (pusty wiersz = koniec akapitu).
+1. Scenariusz i lektor najpierw: `jarvo skrypt film narracja` → `lektor.wav`, `lektor.slowa.json`, `os_czasu.json`. Pauzy po kulminacjach zapisz już w tekście (pusty wiersz = koniec akapitu).
 2. Scenopis: dla każdego akapitu układ i plan z listy wyżej; sprawdź, że się zmieniają.
 3. Postać: co najmniej dwa plany – cała postać i popiersie; siedzenie i opieranie się tylko wtedy, gdy masz prawdziwe klatki tych póz. Do każdej pozy klatki mowy (zamknięte/otwarte usta), do chodu pełny cykl kroku. Wytnij tło i zmierz kotwicę stóp i wzrost (`tools/prep_presenter.py` pokazuje: arkusz klatek na zielonym tle → wycięcie → środek stóp i wzrost → `p_<poza>_<i>.png` i `presenter_meta.js`; wymaga `numpy` i `Pillow`). Metadane generuj skryptem, nie edytuj ręcznie.
 4. Strona filmu (kontrakt jarvo): biblioteki z `/_lib/huashu/lib/*.js`, nakładka `/_lib/jarvo/huashu_pl.js`; z `spacex_lin/common.js` przenieś to, czego potrzebujesz: `cast`, `presenterFrame`, `drawFigure`, `popK`, `hud`, `yearAt` (oraz `kw`, `marker`, `arrow`, `ring`, `card` do planszy).
 5. Każdy odcinek: **pierwsza klatka kluczowa `cast` z jawnym `x` i `s`** (bez tego dziedziczy pozycję i wielkość z poprzedniego odcinka i wracają stare błędy).
 6. Rysowanie zagnieżdżone: przezroczystość mnóż (`globalAlpha *= …`), nie nadpisuj, żeby zostało zewnętrzne wygaszanie.
 7. Najazdy kamerą sceny (`CAM`, wektorowo), nie powiększaniem całej klatki jako bitmapy (wzór robi to funkcją `push`, co łatwo ucina postać i tekst).
-8. Pierwsza wersja od razu przez kontrolę kadrowania tekstu: arkusz klatek i `html_wideo.py pomiar` (tekst poza kadrem i pod UI platformy), potem skill `kontrola-wideo`. Pas napisów sprawdź także na jasnej planszy bez napisów.
+8. Pierwsza wersja od razu przez kontrolę kadrowania tekstu: arkusz klatek i `jarvo skrypt html_wideo pomiar` (tekst poza kadrem i pod UI platformy), potem skill `kontrola-wideo`. Pas napisów sprawdź także na jasnej planszy bez napisów.
 
 ## Pułapki
 - **Postać zasłania tekst albo najazd ją ucina.** Automaty tego nie łapią: oglądaj klatki.

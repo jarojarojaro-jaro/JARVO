@@ -20,9 +20,8 @@ use crate::narzedzia;
 use crate::wideo_lib as wl;
 use crate::wzor_py::wzor_py;
 
-static SCHEMAT: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("schematy/gramatyka.json")).expect("schemat gramatyka.json")
-});
+static SCHEMAT: LazyLock<Value> =
+    LazyLock::new(|| serde_json::from_str(include_str!("schematy/gramatyka.json")).expect("schemat gramatyka.json"));
 static SZABLONY: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("schematy/gramatyka-szablony.json")).expect("szablony gramatyki")
 });
@@ -298,11 +297,7 @@ fn chwila(wartosc: Option<&Value>, os_: Option<&Value>, co: &str, bledy: &mut Ve
 
 fn slowa_frazy(fraza: &str) -> Vec<String> {
     let biale = |c: char| c.is_whitespace() || ('\x1c'..='\x1f').contains(&c);
-    fraza
-        .split(biale)
-        .filter(|s| !s.is_empty())
-        .map(norm)
-        .collect()
+    fraza.split(biale).filter(|s| !s.is_empty()).map(norm).collect()
 }
 
 fn znajdz_slowo(slowa: &[Value], fraza: &str, nth: i64, od: f64, do_: Option<f64>) -> Option<f64> {
@@ -425,17 +420,10 @@ fn liczby_danych(spec: &Map<String, Value>) -> Vec<String> {
             }
         }
     }
-    out.into_iter()
-        .map(|v| f_g(v).replace('.', ","))
-        .collect()
+    out.into_iter().map(|v| f_g(v).replace('.', ",")).collect()
 }
 
-fn rozwiaz(
-    spec: &Value,
-    plik: &Path,
-    os_cli: Option<&str>,
-    fakty_cli: Option<&str>,
-) -> Result<Value, BladSkryptu> {
+fn rozwiaz(spec: &Value, plik: &Path, os_cli: Option<&str>, fakty_cli: Option<&str>) -> Result<Value, BladSkryptu> {
     let spec_obj = spec.as_object().expect("spec to obiekt");
     let mut bledy: Vec<String> = Vec::new();
     let mut ostrz: Vec<String> = Vec::new();
@@ -454,16 +442,8 @@ fn rozwiaz(
         ));
     }
     let (kinds, dur_kinds, id_v): (&[&str], &[&str], Value) = match nazwa.and_then(info) {
-        Some(info) => (
-            info.kinds,
-            info.dur,
-            Value::String(info.id.to_owned()),
-        ),
-        None => (
-            &[],
-            &[],
-            grammar_v.cloned().unwrap_or(Value::Null),
-        ),
+        Some(info) => (info.kinds, info.dur, Value::String(info.id.to_owned())),
+        None => (&[], &[], grammar_v.cloned().unwrap_or(Value::Null)),
     };
     out.insert("grammar".to_owned(), id_v);
     let os_path = znajdz_os(spec_obj, plik, os_cli);
@@ -577,10 +557,7 @@ fn rozwiaz(
                         } else {
                             0.0
                         };
-                        q2.insert(
-                            "at".to_owned(),
-                            f64_value(edytor::zaokraglij(t + off - od, 3)),
-                        );
+                        q2.insert("at".to_owned(), f64_value(edytor::zaokraglij(t + off - od, 3)));
                     }
                 }
             }
@@ -642,9 +619,7 @@ fn rozwiaz(
                     let rodzic_res = edytor::resolve_sciezki(plik.parent().unwrap_or(Path::new("")));
                     let p_res = edytor::resolve_sciezki(&p);
                     if !p_res.ancestors().skip(1).any(|a| a == rodzic_res) {
-                        bledy.push(format!(
-                            "{etyk}: obraz {img} spoza katalogu spec: skopiuj go obok spec"
-                        ));
+                        bledy.push(format!("{etyk}: obraz {img} spoza katalogu spec: skopiuj go obok spec"));
                     }
                 }
             }
@@ -684,9 +659,7 @@ fn rozwiaz(
     }
     if nazwa == Some("wykresy") {
         if data_obj.get("upDown").and_then(Value::as_str) == Some("cn") {
-            ostrz.push(
-                "wykresy: upDown „cn” (czerwony = wzrost); u nas zielony = wzrost (`us`)".to_owned(),
-            );
+            ostrz.push("wykresy: upDown „cn” (czerwony = wzrost); u nas zielony = wzrost (`us`)".to_owned());
         }
         if let Some(Value::Object(m)) = out.get_mut("data")
             && !m.contains_key("upDown")
@@ -698,17 +671,12 @@ fn rozwiaz(
             .filter(|q| q.get("kind").and_then(Value::as_str) == Some("highlight"))
             .count();
         if hl > 1 {
-            ostrz.push(
-                "wykresy: liczy się tylko pierwszy `highlight`; dwa wnioski = dwa klipy".to_owned(),
-            );
+            ostrz.push("wykresy: liczy się tylko pierwszy `highlight`; dwa wnioski = dwa klipy".to_owned());
         }
     }
     if nazwa == Some("historyjka") {
         for q in &nowe {
-            let hit = q
-                .get("data")
-                .and_then(Value::as_object)
-                .and_then(|d| d.get("hit"));
+            let hit = q.get("data").and_then(Value::as_object).and_then(|d| d.get("hit"));
             if let Some(h) = liczba_z_bool(hit)
                 && let Some(d) = dur
                 && !(0.0..=d).contains(&h)
@@ -749,10 +717,7 @@ fn rozwiaz(
     }
     for t in &teksty {
         if CJK.is_match(t) {
-            bledy.push(format!(
-                "chiński znak w tekście „{}”: wszystko po polsku",
-                skroc(t, 40)
-            ));
+            bledy.push(format!("chiński znak w tekście „{}”: wszystko po polsku", skroc(t, 40)));
         } else if t.chars().count() > 90 {
             ostrz.push(format!(
                 "długi tekst w kadrze ({} znaków): „{}…”; jedno krótkie zdanie, reszta mówi lektor",
@@ -886,8 +851,8 @@ fn obwiednia_lektora(
     let plik_s = edytor::tekst_sciezki(&p);
     let wyjscie = Command::new(&ffmpeg)
         .args([
-            "-nostdin", "-v", "error", "-ss", &ss, "-t", &tt, "-i", &plik_s, "-vn", "-ac", "1", "-ar",
-            "8000", "-f", "s16le", "-",
+            "-nostdin", "-v", "error", "-ss", &ss, "-t", &tt, "-i", &plik_s, "-vn", "-ac", "1", "-ar", "8000", "-f",
+            "s16le", "-",
         ])
         .output()
         .map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, Path::new(&ffmpeg))))?;
@@ -937,25 +902,18 @@ fn js(v: &Value) -> String {
 }
 
 fn strona(plik: &Path, r: &mut Map<String, Value>, alfa: bool) -> Result<PathBuf, BladSkryptu> {
-    let mut spec = r
-        .get("spec")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
+    let mut spec = r.get("spec").and_then(Value::as_object).cloned().unwrap_or_default();
     if alfa {
         spec.insert("alpha".to_owned(), Value::Bool(true));
     }
     let mut dodatki = String::new();
     let oryginal = wczytaj(plik)?;
     if let Some(postac) = oryginal.get("postac").and_then(Value::as_object) {
-        dodatki.push_str(&format!(
-            "window.POSTAC = {};\n",
-            js(&Value::Object(postac.clone()))
-        ));
+        dodatki.push_str(&format!("window.POSTAC = {};\n", js(&Value::Object(postac.clone()))));
     }
     let gramatyka_n = r
         .get("gramatyka")
-        .map(|v| fjson::tekst_pythona(v))
+        .map(fjson::tekst_pythona)
         .unwrap_or_else(|| "None".to_owned());
     let os_dane = r.get("os_dane").filter(|v| prawda(Some(*v))).cloned();
     let os_str = r.get("os").and_then(Value::as_str).map(str::to_owned);
@@ -975,13 +933,16 @@ fn strona(plik: &Path, r: &mut Map<String, Value>, alfa: bool) -> Result<PathBuf
     let tytul = format!(
         "{} · {}",
         gramatyka_n,
-        plik
-            .parent()
+        plik.parent()
             .and_then(|p| p.file_name())
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default()
     );
-    let tlo = if prawda(spec.get("alpha")) { "transparent" } else { "#000" };
+    let tlo = if prawda(spec.get("alpha")) {
+        "transparent"
+    } else {
+        "#000"
+    };
     let w_v = spec.get("width").cloned().unwrap_or_else(|| json!(1920));
     let h_v = spec.get("height").cloned().unwrap_or_else(|| json!(1080));
     let w = str_py(Some(&w_v));
@@ -1016,8 +977,7 @@ fn html_wideo(args: &[String]) -> i32 {
 fn wymagaj_silnika() -> Result<(), BladSkryptu> {
     if !narzedzia::huashu_gotowe()? {
         return Err(BladSkryptu::SystemExit(
-            "✗ brak silnika huashu-art-motion: python3 $HERMES_HOME/scripts/narzedzia.py instaluj huashu"
-                .to_owned(),
+            "✗ brak silnika huashu-art-motion: python3 $HERMES_HOME/scripts/narzedzia.py instaluj huashu".to_owned(),
         ));
     }
     Ok(())
@@ -1025,13 +985,8 @@ fn wymagaj_silnika() -> Result<(), BladSkryptu> {
 
 fn raport_sprawdzenia(plik: &Path, r: &Map<String, Value>) -> Value {
     let s = r.get("spec").and_then(Value::as_object).cloned().unwrap_or_default();
-    let ok = r
-        .get("bledy")
-        .and_then(Value::as_array)
-        .is_some_and(Vec::is_empty);
-    let pole_lub = |m: &Map<String, Value>, k: &str, dom: Value| -> Value {
-        m.get(k).cloned().unwrap_or(dom)
-    };
+    let ok = r.get("bledy").and_then(Value::as_array).is_some_and(Vec::is_empty);
+    let pole_lub = |m: &Map<String, Value>, k: &str, dom: Value| -> Value { m.get(k).cloned().unwrap_or(dom) };
     let mut rep = Map::new();
     rep.insert("ok".to_owned(), Value::Bool(ok));
     rep.insert("spec".to_owned(), Value::String(edytor::as_posix(plik)));
@@ -1064,7 +1019,10 @@ fn przygotuj(pola: &Map<String, Value>) -> Result<(PathBuf, Map<String, Value>),
     let r = r.as_object().cloned().unwrap_or_default();
     let bledy = r.get("bledy").and_then(Value::as_array).cloned().unwrap_or_default();
     if !bledy.is_empty() {
-        println!("{}", fjson::dumps(&raport_sprawdzenia(&plik, &r), false, false, Some(1)));
+        println!(
+            "{}",
+            fjson::dumps(&raport_sprawdzenia(&plik, &r), false, false, Some(1))
+        );
         return Err(BladSkryptu::SystemExitKod(1));
     }
     if let Some(ostrz) = r.get("ostrzezenia").and_then(Value::as_array) {
@@ -1099,10 +1057,7 @@ fn cmd_lista(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         let mut calosc = Map::new();
         calosc.insert("gramatyki".to_owned(), Value::Object(gram));
         calosc.insert("prowadzacy".to_owned(), Value::Object(prow));
-        println!(
-            "{}",
-            fjson::dumps(&Value::Object(calosc), false, false, Some(1))
-        );
+        println!("{}", fjson::dumps(&Value::Object(calosc), false, false, Some(1)));
         return Ok(0);
     }
     for g in &GRAMATYKI {
@@ -1124,18 +1079,12 @@ fn formaty(fmt: &str) -> (i64, i64, Map<String, Value>) {
         "9:16" => {
             let mut s = Map::new();
             s.insert("top".to_owned(), json!(140));
-            s.insert(
-                "bottom".to_owned(),
-                json!(wl::margines_napisow(1080, 1920)),
-            );
+            s.insert("bottom".to_owned(), json!(wl::margines_napisow(1080, 1920)));
             (1080, 1920, s)
         }
         _ => {
             let mut s = Map::new();
-            s.insert(
-                "bottom".to_owned(),
-                json!(wl::margines_napisow(1920, 1080)),
-            );
+            s.insert("bottom".to_owned(), json!(wl::margines_napisow(1920, 1080)));
             (1920, 1080, s)
         }
     }
@@ -1198,10 +1147,7 @@ fn cmd_szablon(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             format!("gramatyka.py render {out_s} --klatki 0.5,2,4"),
         ]),
     );
-    println!(
-        "{}",
-        fjson::dumps(&Value::Object(odp), false, false, Some(1))
-    );
+    println!("{}", fjson::dumps(&Value::Object(odp), false, false, Some(1)));
     Ok(0)
 }
 
@@ -1212,24 +1158,18 @@ fn cmd_sprawdz(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     let fakty_cli = pola.get("fakty").and_then(Value::as_str);
     let r = rozwiaz(&wczytaj(&plik)?, &plik, os_cli, fakty_cli)?;
     let r = r.as_object().cloned().unwrap_or_default();
-    println!("{}", fjson::dumps(&raport_sprawdzenia(&plik, &r), false, false, Some(1)));
-    let ok = r
-        .get("bledy")
-        .and_then(Value::as_array)
-        .is_some_and(Vec::is_empty);
+    println!(
+        "{}",
+        fjson::dumps(&raport_sprawdzenia(&plik, &r), false, false, Some(1))
+    );
+    let ok = r.get("bledy").and_then(Value::as_array).is_some_and(Vec::is_empty);
     Ok(if ok { 0 } else { 1 })
 }
 
 fn rozmiar(r: &Map<String, Value>) -> String {
     let s = r.get("spec").and_then(Value::as_object);
-    let w = s
-        .and_then(|m| m.get("width"))
-        .cloned()
-        .unwrap_or_else(|| json!(1920));
-    let h = s
-        .and_then(|m| m.get("height"))
-        .cloned()
-        .unwrap_or_else(|| json!(1080));
+    let w = s.and_then(|m| m.get("width")).cloned().unwrap_or_else(|| json!(1920));
+    let h = s.and_then(|m| m.get("height")).cloned().unwrap_or_else(|| json!(1080));
     format!("{}x{}", fjson::tekst_pythona(&w), fjson::tekst_pythona(&h))
 }
 
@@ -1255,8 +1195,7 @@ fn cmd_render(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     let o = pola.get("o").and_then(Value::as_str).map(str::to_owned);
     if alfa
         && klatki.is_none()
-        && (o.is_none()
-            || edytor::sufiks_sciezki(Path::new(o.as_deref().unwrap_or(""))).to_lowercase() == ".mp4")
+        && (o.is_none() || edytor::sufiks_sciezki(Path::new(o.as_deref().unwrap_or(""))).to_lowercase() == ".mp4")
     {
         return Err(BladSkryptu::SystemExit(
             "✗ --alfa: MP4 nie ma przezroczystości; -o klip.mov (ProRes 4444) albo .webm".to_owned(),
@@ -1299,10 +1238,7 @@ fn cmd_render(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         ));
     };
     let dur = s.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
-    let fps = s
-        .get("fps")
-        .cloned()
-        .unwrap_or_else(|| json!(30));
+    let fps = s.get("fps").cloned().unwrap_or_else(|| json!(30));
     let fps_f = liczba(Some(&fps)).unwrap_or(30.0);
     let mut args: Vec<String> = vec![
         "wideo".to_owned(),
@@ -1393,15 +1329,9 @@ fn cmd_wzor(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         Some(a) => a.to_owned(),
         None => format!("out/wideo/wzor-{nazwa}.jpg"),
     };
-    let czasy = pola
-        .get("czasy")
-        .and_then(Value::as_str)
-        .unwrap_or("1,2.5,4,5.5,7");
+    let czasy = pola.get("czasy").and_then(Value::as_str).unwrap_or("1,2.5,4,5.5,7");
     let id = info(nazwa).map(|g| g.id).unwrap_or("");
-    let strona_eng = narzedzia::HUASHU
-        .join("scripts")
-        .join("engine")
-        .join("index.html");
+    let strona_eng = narzedzia::HUASHU.join("scripts").join("engine").join("index.html");
     let args: Vec<String> = vec![
         "klatki".to_owned(),
         edytor::tekst_sciezki(&strona_eng),

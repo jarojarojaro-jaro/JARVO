@@ -8,16 +8,16 @@ zasady i liczby z rozpisu, nie nuty oryginału. Mechanizm obrazu: `metoda.md`.
 
 | Zadanie | Polecenie |
 |---|---|
-| Rozpis filmu-wzoru: klatki co 1/fps s, cięcia, rytm muzyki, starty przejść i ich siatka (krok, tempo, odstające, `przypadek`), mapa ruchu, klatki kluczowe (`wzor.json`) | `@@PY@@ "$HERMES_HOME/scripts/kadry.py" wzor film-wzor.mp4 --fps 2 -o out/wideo/wzor` |
-| Tempo, pierwszy bit (faza), bity, takty, perkusja w trzech pasmach | `@@PY@@ "$HERMES_HOME/scripts/rytm.py" muzyka.mp3 --json out/wideo/src/rytm.json` |
-| Po renderze: cięcia filmu kontra bity (błąd w klatkach: do 1,5 idealnie, do 3 dobrze) | `@@PY@@ "$HERMES_HOME/scripts/rytm.py" sprawdz out/wideo/film.mp4 --ciecia 1.2,3.4` |
-| Muzyka pisana kodem pod obraz, efekty w chwilach z cues.json | `@@PY@@ "$HERMES_HOME/scripts/muzyka.py" zrob out/wideo/film.mp4 -o out/wideo/final.mp4 --cues cues.json --tempo 128` |
-| Głośność, szczyt, pasma, najdłuższa cisza | `@@PY@@ "$HERMES_HOME/scripts/muzyka.py" sprawdz muzyka.wav --lufs -14` |
+| Rozpis filmu-wzoru: klatki co 1/fps s, cięcia, rytm muzyki, starty przejść i ich siatka (krok, tempo, odstające, `przypadek`), mapa ruchu, klatki kluczowe (`wzor.json`) | `jarvo skrypt kadry wzor film-wzor.mp4 --fps 2 -o out/wideo/wzor` |
+| Tempo, pierwszy bit (faza), bity, takty, perkusja w trzech pasmach | `jarvo skrypt rytm muzyka.mp3 --json out/wideo/src/rytm.json` |
+| Po renderze: cięcia filmu kontra bity (błąd w klatkach: do 1,5 idealnie, do 3 dobrze) | `jarvo skrypt rytm sprawdz out/wideo/film.mp4 --ciecia 1.2,3.4` |
+| Muzyka pisana kodem pod obraz, efekty w chwilach z cues.json | `jarvo skrypt muzyka zrob out/wideo/film.mp4 -o out/wideo/final.mp4 --cues cues.json --tempo 128` |
+| Głośność, szczyt, pasma, najdłuższa cisza | `jarvo skrypt muzyka sprawdz muzyka.wav --lufs -14` |
 
-`muzyka.py` gra jednym tempem i układa formę z przepisu (`muzyka.py przepisy`): wstęp → narastanie → kulminacja
+`jarvo skrypt muzyka` gra jednym tempem i układa formę z przepisu (`jarvo skrypt muzyka przepisy`): wstęp → narastanie → kulminacja
 (`--kulminacja T`) → koniec (`--koniec T`, końcowy akord do ostatniej klatki); mastering do −14 LUFS i szczytu
 prawdziwego ≤ −1 dBTP. Motywu zmieniającego instrument w każdym odcinku (zasada 3) sam nie napisze: to wzorzec do
-własnej ścieżki na silniku mgaudio (`narzedzia.py uruchom mgaudio -- {MGAUDIO_PY} <skrypt>`, katalog biblioteki
+własnej ścieżki na silniku mgaudio (`jarvo skrypt narzedzia uruchom mgaudio -- {MGAUDIO_PY} <skrypt>`, katalog biblioteki
 w zmiennej `MGAUDIO`). Skrypt źródła
 `$HUASHU/scripts/audio/synth_艺术史速通.py` (oryginalny przykład, D-moll, Dm–B♭–F–C) czytasz jako wzór budowy
 instrumentów i łańcucha miksu; nie uruchamiamy go przez ich `uv`.
@@ -56,11 +56,11 @@ instrumentów i łańcucha miksu; nie uruchamiamy go przez ich `uv`.
    - Domknięcie: jedno albo dwa ciche „pyk” ok. 90 Hz przy podpisie, na końcu niski szarpany dźwięk na tonice albo
      dominancie.
 
-   W `cues.json` dla `muzyka.py` najbliżej: `{"mg": "ding", "t": …}` (dzyń), `{"sfx": "fall", "t": …, "dur": 0.35}`
+   W `cues.json` dla `jarvo skrypt muzyka` najbliżej: `{"mg": "ding", "t": …}` (dzyń), `{"sfx": "fall", "t": …, "dur": 0.35}`
    (gwizdek w dół = `slide_whistle`), `{"mg": "impact", "t": …, "opcje": {"kind": "thud"}}` z
    `{"mg": "drums.crash", "t": …}` (uderzenie), `{"sfx": "pop", "t": …}` (pyk); końcowy akord daje `--koniec`.
    Gotowego głosu zwierzęcia mgaudio nie ma: reakcję daj własnym dźwiękiem albo efektem z rodziny „kreskówka”
-   (`muzyka.py efekty`).
+   (`jarvo skrypt muzyka efekty`).
 6. **Głośność wyrównuj względnie.** Najpierw zmierz wzór całościowo (zintegrowane LUFS, LRA, szczyt prawdziwy;
    wzór: −14,3 LUFS, LRA 0,9 LU, szczyt −2,4 dBTP; „średnio −16,6 dB” to średnia RMS, inna miara). Potem po
    odcinkach głośność K-ważoną i różnice pasm 2–6 kHz, > 6 kHz i 40–220 Hz względem głośności odcinka. Po syntezie:
@@ -93,7 +93,7 @@ instrumentów i łańcucha miksu; nie uruchamiamy go przez ich `uv`.
 - Barwę najpewniej ocenia się z amplitud harmonicznych 20–220 ms po wejściu i wygaszania wąskopasmowej obwiedni.
 - Dopasowanie siatki: największy krok, przy którym ≥ 80% punktów to punkty wewnętrzne (najmniejsza suma błędów
   wybiera za mały krok i dopasowuje wszystko na siłę). W teście z 16 wykrytych punktów wyszło 14,1 klatki (ósemka
-  przy 128 BPM), 3 fałszywe punkty oznaczone jako odstające. Nasz `rytm.py` sprawdza siatkę na prawdziwych
+  przy 128 BPM), 3 fałszywe punkty oznaczone jako odstające. Nasz `jarvo skrypt rytm` sprawdza siatkę na prawdziwych
   uderzeniach (0,5×, 1× i 2× tempa).
 - Przykładowa synteza: 48 kHz stereo, 15,06 s, −14,0 LUFS, szczyt −1,5 dBTP.
 
@@ -119,17 +119,17 @@ brzmi wtedy dużo spójniej.
 - Ruchy puenty (trzecie trącenie filiżanki, upadek) zgodne z wejściem dźwięku, błąd do 3 klatek.
 - Bez filmu-wzoru: najpierw tabela odcinków (ile ósemek każdy), z niej jednocześnie oś obrazu i muzyka; zmiana
   rytmu potem tylko w `eighths`.
-- Po renderze: `rytm.py sprawdz` z chwilami granic odcinków (`--ciecia`); wszystkie cięcia przesunięte o tyle samo
+- Po renderze: `jarvo skrypt rytm sprawdz` z chwilami granic odcinków (`--ciecia`); wszystkie cięcia przesunięte o tyle samo
   to przesunięcie dźwięku przy kodowaniu AAC: poprawiasz jednym przesunięciem całej ścieżki.
 - Długi zwój (`dlugi-zwoj.md`): tempo per odcinek 86–104 BPM, cała liczba taktów na odcinek, granice na pierwszej
   mierze (największy błąd 11,7 ms na 24 granicach; jedno tempo dla wszystkich dawało w najlepszym razie 112 ms).
-  `muzyka.py` gra jednym tempem: przy zmiennym tempie licz je sam (BPM odcinka = 60 × liczba bitów / długość
-  odcinka w s) i sprawdź granice przez `rytm.py sprawdz --ciecia`.
+  `jarvo skrypt muzyka` gra jednym tempem: przy zmiennym tempie licz je sam (BPM odcinka = 60 × liczba bitów / długość
+  odcinka w s) i sprawdź granice przez `jarvo skrypt rytm sprawdz --ciecia`.
 
 ## Kontrola
-- Czy każde cięcie, wejście i efekt leży na siatce (`rytm.py sprawdz`: ≤ 1,5 klatki idealnie, ≤ 3 dobrze)?
+- Czy każde cięcie, wejście i efekt leży na siatce (`jarvo skrypt rytm sprawdz`: ≤ 1,5 klatki idealnie, ≤ 3 dobrze)?
 - Czy przyspieszenie robią krótsze odcinki, a tempo stoi?
 - Czy granice odcinków mają twarde wejście bez przenikania i bez dokładanych świstów?
 - Czy efekty końca idą w kolejności stop → zawieszenie → uderzenie → reakcja → domknięcie i trafiają w klatki
   zdarzeń (≤ 3 klatki)?
-- Czy głośność całości to ok. −14 LUFS, a szczyt prawdziwy ≤ −1 dBTP (`muzyka.py sprawdz`)?
+- Czy głośność całości to ok. −14 LUFS, a szczyt prawdziwy ≤ −1 dBTP (`jarvo skrypt muzyka sprawdz`)?

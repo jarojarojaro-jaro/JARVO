@@ -18,7 +18,7 @@ metadata:
 
 Film pokazujący stronę albo aplikację w działaniu: kursor płynnie jedzie do przycisku, tekst wpisuje się
 znak po znaku, pauzy są dla człowieka, a na dole jest napis kroku. Skrypt:
-`"$HERMES_HOME/scripts/demo_strony.py"` (Playwright z narzędzi Wideografa). Kolejność jest stała:
+`jarvo skrypt demo_strony` (Playwright z narzędzi Wideografa). Kolejność jest stała:
 **rozpoznanie → próba → nagranie**, nigdy od razu nagranie (zły selektor po cichu psuje film).
 
 ## Kiedy użyć
@@ -31,10 +31,9 @@ do landingu albo onboardingu. Strona to nasz podgląd (`jarvo-web`, `localhost`)
 
 ## Kroki
 ```bash
-D="$HERMES_HOME/scripts/demo_strony.py"
-@@PY@@ "$D" rozpoznaj <url> [<url podstrony>…] -o out/wideo/demo/elementy.json
-@@PY@@ "$D" proba out/wideo/demo/demo.json                  # kod 1 = popraw selektory
-@@PY@@ "$D" nagraj out/wideo/demo/demo.json -o out/wideo/demo/demo.mp4
+jarvo skrypt demo_strony rozpoznaj <url> [<url podstrony>…] -o out/wideo/demo/elementy.json
+jarvo skrypt demo_strony proba out/wideo/demo/demo.json                  # kod 1 = popraw selektory
+jarvo skrypt demo_strony nagraj out/wideo/demo/demo.json -o out/wideo/demo/demo.mp4
 ```
 1. **Historia** (przed skryptem): wejście → rozejrzenie się → główna akcja → dodatkowa funkcja → wynik. Jedno
    przesłanie; 30–90 s. Hook: pierwszy napis mówi, co widz zobaczy („Zamówienie w 20 sekund”), nie „Krok 1”.
@@ -50,10 +49,10 @@ D="$HERMES_HOME/scripts/demo_strony.py"
    (strona 1280×720), pion Reels → `[1080, 1920]` + `skala: 1.5` (strona 720×1280 w układzie telefonu, tak jak zobaczy
    ją widz). Wynik: MP4 30 kl./s + `demo.srt` (napisy kroków) + `demo.kroki.json` (oś zdarzeń). Okno modalne
    nie zasłania kursora ani napisu (skrypt przenosi nakładki do otwartego okna).
-6. **Obróbka w HQ** (film to zwykły MP4, „✎ Edytuj”): lektor albo muzyka → `projekt.py dodaj-audio`
+6. **Obróbka w HQ** (film to zwykły MP4, „✎ Edytuj”): lektor albo muzyka → `jarvo skrypt projekt dodaj-audio`
    (`lektor-i-dzwiek`), napisy edytowalne zamiast paska w obrazie → nagranie z `--bez-paska` i
-   `projekt.py napisy <film> --srt demo.srt`, przycięcie końca → edytor.
-7. **Kontrola:** `qa_wideo.py <film>` + 2–3 klatki (`vision_analyze`): kursor widoczny, napis czytelny, nic nie ucięte,
+   `jarvo skrypt projekt napisy <film> --srt demo.srt`, przycięcie końca → edytor.
+7. **Kontrola:** `jarvo skrypt qa_wideo <film>` + 2–3 klatki (`vision_analyze`): kursor widoczny, napis czytelny, nic nie ucięte,
    brak danych osobowych i kluczy na ekranie. Cisza bez audio i zamrożony obraz na końcu to uwagi do obróbki (krok 6).
 
 ## Zasady
@@ -67,5 +66,5 @@ D="$HERMES_HOME/scripts/demo_strony.py"
 ## Definition of Done
 - [ ] próba bez błędów przed nagraniem, scenariusz i lista elementów w `out/wideo/demo/`,
 - [ ] historia z hookiem w pierwszym napisie, kroki w kolejności z karty, 30–90 s (albo długość z karty),
-- [ ] `qa_wideo.py` bez błędów, kursor i napisy widoczne na klatkach, zero danych osobowych i sekretów w kadrze,
+- [ ] `jarvo skrypt qa_wideo` bez błędów, kursor i napisy widoczne na klatkach, zero danych osobowych i sekretów w kadrze,
 - [ ] format z karty (`rozmiar` 16:9 albo 9:16), dźwięk dodany albo świadomie pominięty (w RAPORT.md).

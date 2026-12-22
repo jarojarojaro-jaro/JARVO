@@ -72,7 +72,7 @@ Cała treść leży na jednym dużym płótnie, a kamera jedzie od skupiska do s
 - Klucz kamery `[t, x, y, zoom, obrót]` co 0,6…3 s, a postój to dwa klucze blisko siebie, minimalnie różne, żeby kamera dalej lekko dryfowała.
 - Najazd na bohatera: zoom około 0,5 → 0,9 → 1,2, gdy zdanie dochodzi do słowa kluczowego.
 - Odjazd pokazujący związek albo miejsce: zoom 0,2…0,35.
-- Szybki przerzut między skupiskami trwa 0,8…1,2 s, ze smugą (`smuga` z `ruch.js`) zamiast motion bluru i z whooshem w środku (`projekt.py efekt <film> whoosh --na <środek>`).
+- Szybki przerzut między skupiskami trwa 0,8…1,2 s, ze smugą (`smuga` z `ruch.js`) zamiast motion bluru i z whooshem w środku (`jarvo skrypt projekt efekt <film> whoosh --na <środek>`).
 - Obrót kamery pochyla się o 1…2° i zmienia między kluczami.
 - Kamera ląduje na bohaterze około 0,3 s po jego pojawieniu się, więc wygląda, jakby go zauważyła.
 - Skupiska dzielisz odstępem szerokości jednego elementu, a ostatni odjazd jest kompozycją, w której wszystko widoczne czyta się jak jedna zaprojektowana tablica.
@@ -99,7 +99,7 @@ przygasza się w stronę szarości, nie czerni.
 const przygaszenie = (d, r, sila) => sila * clamp((d / r - 0.7) / (2.4 - 0.7));
 ```
 
-**Przegląd ruchu:** stopklatka na każde zdanie i arkusz każdego przejazdu (`html_wideo.py klatki … --czasy … --arkusz`):
+**Przegląd ruchu:** stopklatka na każde zdanie i arkusz każdego przejazdu (`jarvo skrypt html_wideo klatki … --czasy … --arkusz`):
 bohater oświetlony i czytelny, nic ważnego nie ucięte krawędzią, żaden ciemny tekst na ciemnym, etykiety się nie
 zderzają, reflektor idzie za kamerą, żadna klatka w środku przejazdu nie jest pusta.
 
@@ -119,7 +119,7 @@ osadzonym w stronie jako `<video>` przewijane w `__seek`.
 - Szybki zoom na słowie uderzenia trwa około 0,25 s, a odjazd wypada tam, gdzie myśl skręca.
 
 ## 6. Belka z nazwiskiem
-Za motion-skills `lower-thirds` (MIT), jako strona z przezroczystością albo tekst w projekcie (`projekt.py dodaj-tekst`).
+Za motion-skills `lower-thirds` (MIT), jako strona z przezroczystością albo tekst w projekcie (`jarvo skrypt projekt dodaj-tekst`).
 - Tekst stoi na własnym podkładzie (panel, pas, mocny cień), bo grafika nie wie, co jest pod nią.
 - Każdy piksel leży co najmniej 5% od krawędzi kadru (zapas 6%), belka w dolnej trzeciej części, środek kadru zostaje pusty dla mówcy.
 - Belka jest mała: nazwisko około 50…80 px wysokości w 1080p, rola około połowy tego.

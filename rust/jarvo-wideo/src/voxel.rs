@@ -15,9 +15,8 @@ use crate::bledy::{BladSkryptu, wypisz_blad};
 use crate::edytor::py_g;
 use crate::narzedzia as nz;
 
-static SCHEMAT: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("schematy/voxel.json")).expect("schemat voxel.json")
-});
+static SCHEMAT: LazyLock<Value> =
+    LazyLock::new(|| serde_json::from_str(include_str!("schematy/voxel.json")).expect("schemat voxel.json"));
 
 const KROJ_SILNIKA: &str = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf";
 const WATKI: i64 = 2;
@@ -166,7 +165,11 @@ fn sceny(voxel: &Path) -> Result<Vec<Value>, BladSkryptu> {
         let mut mapa = Map::new();
         mapa.insert(
             "scena".to_owned(),
-            Value::String(p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()),
+            Value::String(
+                p.file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+            ),
         );
         mapa.insert(
             "warianty".to_owned(),
@@ -284,13 +287,13 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     } else {
         scena_arg.clone()
     };
-    let surowy: String;
-    if cmd == "film" && tekst(&pola, "surowy").is_some() {
+
+    let surowy: String = if cmd == "film" && tekst(&pola, "surowy").is_some() {
         let s = tekst(&pola, "surowy").unwrap();
         if !Path::new(&s).is_file() {
             return Err(BladSkryptu::SystemExit(format!("✗ brak {s}")));
         }
-        surowy = s;
+        s
     } else {
         let font = kroj();
         let Some(font) = font else {
@@ -310,11 +313,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         match cmd.as_str() {
             "podglad" => {
                 opcje.push("--preview".to_owned());
-                let t = pola
-                    .get("t")
-                    .and_then(Value::as_str)
-                    .unwrap_or("8")
-                    .to_owned();
+                let t = pola.get("t").and_then(Value::as_str).unwrap_or("8").to_owned();
                 for x in t.split(',').map(str::trim).filter(|x| !x.is_empty()) {
                     opcje.push(x.to_owned());
                 }
@@ -355,21 +354,16 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             println!("{}", fjson::dumps(&Value::Object(odp), false, false, None));
             return Ok(0);
         }
-        surowy = format!(
+        format!(
             "{}/{}{}.mp4",
             out.trim_end_matches('/'),
             stem(&scena_arg),
             wariant.as_ref().map(|w| format!("-{w}")).unwrap_or_default()
-        );
-    }
+        )
+    };
     let o = tekst(&pola, "o").unwrap_or_default();
     let projekt_py = crate::util::here().join("projekt.py");
-    let mut cmd_proj: Vec<String> = vec![
-        "z-kodu".to_owned(),
-        o.clone(),
-        "--obraz".to_owned(),
-        surowy.clone(),
-    ];
+    let mut cmd_proj: Vec<String> = vec!["z-kodu".to_owned(), o.clone(), "--obraz".to_owned(), surowy.clone()];
     cmd_proj.extend(z_kodu.iter().cloned());
     cmd_proj.push("--render".to_owned());
     let mut pokaz: Vec<String> = vec![normalizuj_sciezke(&projekt_py.to_string_lossy())];
@@ -391,7 +385,8 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
 
 fn zmien_rozszerzenie(sciezka: &str, nowe: &str) -> String {
     let p = Path::new(sciezka);
-    let bez = match p.file_stem() {
+
+    match p.file_stem() {
         Some(s) => {
             let rodzic = p.parent().map(|r| r.to_string_lossy().into_owned()).unwrap_or_default();
             let nazwa = format!("{}{}", s.to_string_lossy(), nowe);
@@ -402,8 +397,7 @@ fn zmien_rozszerzenie(sciezka: &str, nowe: &str) -> String {
             }
         }
         None => format!("{sciezka}{nowe}"),
-    };
-    bez
+    }
 }
 
 pub fn uruchom(argv: &[String]) -> i32 {

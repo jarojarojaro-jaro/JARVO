@@ -7,9 +7,9 @@ słowo w słowo: bierzesz ruch, liczby i kolejność, a przedmioty, kolory i tek
 
 ## Czas
 - **Klatki → sekundy:** `f(n) = n / 60` z `tokeny.js`. „over 18 f” = `f(18)` = 0,3 s, „f24–66” = od `f(24)` do `f(66)`.
-  Liczby zostają jak w przepisie, niezależnie od fps renderu (`html_wideo.py --fps`).
+  Liczby zostają jak w przepisie, niezależnie od fps renderu (`jarvo skrypt html_wideo --fps`).
 - `fd(frame)` (stan dyskretny: liczba znaków, licznik) → `fd(t * 60) / 60` albo `Math.round(t * fps)` w klatkach renderu.
-- `b(bar, beat)` (siatka taktów) → czasy taktów z `rytm.py muzyka.mp3` (BPM, takty, drop); bez muzyki: 120 BPM,
+- `b(bar, beat)` (siatka taktów) → czasy taktów z `jarvo skrypt rytm muzyka.mp3` (BPM, takty, drop); bez muzyki: 120 BPM,
   takt = 2 s, bit = 0,5 s.
 - `<Sequence from={a}>` i `<Loop durationInFrames={P}>` → `t - a` i `t % P` w funkcji sceny.
 
@@ -40,14 +40,14 @@ import { E, SPR, f, prog, tw, mix, lmix, spr, hitPulse, squash, arrive, depart, 
 | W przepisie | U nas |
 |---|---|
 | `camera(lc(A, B, t))`, `Shot`, `toScreen` (kamera nad światem) | jedna transformacja świata: `strona.js` `kamera`/`najazd` albo `ujecia.js` `paralaksa`, `dollyZoom`; zoom przez `lmix` |
-| `Words`, `Chain`, `MaskRise` (słowa i fragmenty) | `typografia.py` (bloki z rytmem czytania) albo własne słowa na `E.outSoft` + `arrive`; zasady w `typografia-edit` |
+| `Words`, `Chain`, `MaskRise` (słowa i fragmenty) | `jarvo skrypt typografia` (bloki z rytmem czytania) albo własne słowa na `E.outSoft` + `arrive`; zasady w `typografia-edit` |
 | `TypeOn`, `typeOn` (pisanie) | `ujecia.js` `pisanie` |
 | `Roll`, `countSteps` (licznik) | `ujecia.js` `licznikBebnowy` |
 | `Cursor`, `cursorArc`, `pressAt` (kursor i klik) | `ujecia.js` `klik`, `strona.js` `wycieczka` |
 | `Morph` (kształt w kształt) | `morph.js` `przemiana` |
 | `Iris`, maski i wycięcia | `clip-path` / maska SVG po `prog` |
 | `RackFocus` (ostrość) | `filter: blur()` po `blurIn` / `blurOut` (gotowe przed 60% ruchu) |
-| zrzut UI, `safeBox` | `assety.py` (zrzut 2×, wycinki, `layout.json`) |
+| zrzut UI, `safeBox` | `jarvo skrypt assety` (zrzut 2×, wycinki, `layout.json`) |
 
 ## Dźwięk z przepisu
 Przepis często mówi, gdzie dźwięk („tick on each step”, „whoosh at the apex”). Szczyt prędkości ruchu = miejsce
@@ -57,4 +57,4 @@ nie z przepisu.
 ## Czego nie bierzemy
 - Motion bluru i podklatek (`--subklatki` zostaje na 1): smugi zamiast.
 - Zakazów stylu biblioteki (szeryfy, kursywa, pomarańcz, fiolet, gradienty, poświata): decyduje marka.
-- Lintów i kontroli z Remotion: u nas pomiar `html_wideo.py`, `qa_wideo.py`, `krytyka.py`.
+- Lintów i kontroli z Remotion: u nas pomiar `jarvo skrypt html_wideo`, `jarvo skrypt qa_wideo`, `jarvo skrypt krytyka`.

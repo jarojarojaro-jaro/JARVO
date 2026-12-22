@@ -1,9 +1,9 @@
 # Tablica rysowana ręcznie, typ RSA (`tablica`, w kodzie `y3_whiteboard`)
 
-Lektor mówi zdanie, a ręka z markerem pisze je i rysuje obok na jednej dużej białej tablicy; kamera idzie za argumentem, a na końcu oddala się i cały wywód widać jako jedną mapę. Wzór: `@@PY@@ "$HERMES_HOME/scripts/gramatyka.py" wzor tablica --arkusz out/wideo/wzor-tablica.jpg`; start: `@@PY@@ "$HERMES_HOME/scripts/gramatyka.py" szablon tablica [--format 9:16] -o out/wideo/src/klip-tablica/spec.json`.
+Lektor mówi zdanie, a ręka z markerem pisze je i rysuje obok na jednej dużej białej tablicy; kamera idzie za argumentem, a na końcu oddala się i cały wywód widać jako jedną mapę. Wzór: `jarvo skrypt gramatyka wzor tablica --arkusz out/wideo/wzor-tablica.jpg`; start: `jarvo skrypt gramatyka szablon tablica [--format 9:16] -o out/wideo/src/klip-tablica/spec.json`.
 
 Kod: klip `$HUASHU/scripts/engine/clips/y3_whiteboard.js`, przykład `$HUASHU/scripts/engine/examples/y3_whiteboard.json` (tytuł, trzy punkty z ikonami `stack`, `network`, `chat`, `highlight`), film pokazowy `$HUASHU/scripts/engine/demos/y3_whiteboard/` (MIT). Film pokazowy ma 8 s, 3 bloki (ok. 2,5 razy gęściej niż prawdziwy film), a pióro jedzie 2 razy szybciej niż w RSA: bierz technikę, nie tempo.
-Potok: `szablon` → polskie teksty i `slowo` → `gramatyka.py sprawdz` → `gramatyka.py render … --klatki 0.5,2,4` → pełny `render`.
+Potok: `szablon` → polskie teksty i `slowo` → `jarvo skrypt gramatyka sprawdz` → `jarvo skrypt gramatyka render … --klatki 0.5,2,4` → pełny `render`.
 
 **Najpierw wybierz jeden typ i ich nie mieszaj.** Typ RSA: jedna wielka tablica, kamera jeździ po niej, 5,3 ruchu na minutę. Typ Minute Physics: jedna kartka na stronę, twarde cięcia na nową kartkę, 8,1 na minutę, kamera stoi. Klip i ta karta to typ RSA.
 
@@ -56,7 +56,7 @@ Potok: `szablon` → polskie teksty i `slowo` → `gramatyka.py sprawdz` → `gr
 | `highlight` | `data.index` (od 0; bez `target` liczy `point`), `data.target`: `"title"` / `"draw"` / `"image"`, `data.style: "underline"` | Pomarańczowe kółko wokół wpisu albo podkreślenie. Bez `index`: ostatnio napisany wpis (z `target` – ostatni tego rodzaju). Brak wpisu → ostrzeżenie. | `{"at":5,"kind":"highlight","data":{"index":0,"style":"underline"}}` |
 
 ## Minimalny spec (po polsku)
-Drugi cue jest przypięty do słowa „pilnują” w narracji z `offset` 0,5 s, bo pisanie startuje ok. 0,5 s po początku frazy. `gramatyka.py` liczy `at` z `os_czasu.json` (`film.py narracja`); `nth` (od 1) wybiera wystąpienie.
+Drugi cue jest przypięty do słowa „pilnują” w narracji z `offset` 0,5 s, bo pisanie startuje ok. 0,5 s po początku frazy. `jarvo skrypt gramatyka` liczy `at` z `os_czasu.json` (`jarvo skrypt film narracja`); `nth` (od 1) wybiera wystąpienie.
 
 ```json
 {"grammar":"y3_whiteboard","duration":8,"cues":[

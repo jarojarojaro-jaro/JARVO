@@ -2,20 +2,20 @@
 
 ## Blokujące (poprawki obowiązkowe)
 - Treść zastępcza w wyniku („[TU WPISZ…]”, lorem ipsum, „Moja Firma”, puste miejsca na zdjęcia), chyba że właściciel dosłownie poprosił o szablon; wynik, którego właściciel nie pokazałby klientowi.
-- `qa_wideo.py` zgłasza błąd (kodek/pix_fmt, rozdzielczość albo proporcje niezgodne z formatem, czarny początek, głośność poza −20…−10 LUFS, za długi dla platformy).
+- `jarvo skrypt qa_wideo` zgłasza błąd (kodek/pix_fmt, rozdzielczość albo proporcje niezgodne z formatem, czarny początek, głośność poza −20…−10 LUFS, za długi dla platformy).
 - Brak werdyktu `out/wideo/<film>/kontrola.json` albo wynik < 85 bez nazwanych powodów i decyzji w `decisions_needed`.
 - Hook dłuższy niż 2 s do pierwszej treści (plansza tytułowa, logo, cisza na starcie).
-- Przestój: ≥ 2 s bez mowy i bez nowej rzeczy na ekranie albo pod mową > 6 s bez nowej rzeczy (`krytyka.py tempo` z błędem).
+- Przestój: ≥ 2 s bez mowy i bez nowej rzeczy na ekranie albo pod mową > 6 s bez nowej rzeczy (`jarvo skrypt krytyka tempo` z błędem).
 - Napisy z błędami (nazwy własne, liczby, polskie znaki), nieczytelne na telefonie albo w strefie interfejsu 9:16.
 - Ujęcie ze znakiem wodnym, obcym logo, cudzym tekstem na ekranie albo rozpoznawalną osobą bez podstawy.
 - Brak źródła i licencji ujęcia stock albo muzyki w `film.json`/RAPORT; muzyka bez prawa użycia; deepfake, klon głosu realnej osoby.
 - Jakakolwiek publikacja, wgranie na konto albo planowanie posta bez zgody użytkownika.
 - Obietnice, liczby i „fakty” w scenariuszu bez źródła (research → `jarvo-sherlock`).
-- Film z kodu bez projektu edytora albo nie będący jego renderem (`qa_wideo.py --z-kodu` z błędem); napisy lektora
+- Film z kodu bez projektu edytora albo nie będący jego renderem (`jarvo skrypt qa_wideo --z-kodu` z błędem); napisy lektora
   wypalone w obraz zamiast tekstu w projekcie; jeden wypalony miks, gdy silnik dawał warstwy osobno.
 
 ## Ważne
-- Pod mową nowa rzecz rzadziej niż co 4 s (ostrzeżenie `krytyka.py tempo`), powtarzalne elementy rysowane po jednym
+- Pod mową nowa rzecz rzadziej niż co 4 s (ostrzeżenie `jarvo skrypt krytyka tempo`), powtarzalne elementy rysowane po jednym
   zamiast 2–3 naraz, rytm niezgodny z tonem.
 - Lektor za szybki (> 3 słowa/s) albo za wolny (< 2), muzyka zagłusza głos, true peak > −1 dBTP.
 - Brak wariantów, gdy karta ich wymaga; brak miniatury; brak `.srt` dla platform z napisami „miękkimi”.
@@ -27,7 +27,7 @@
 
 ## Rolki z długiego nagrania (clipmaker)
 - Blokujące: rolka zmienia sens wypowiedzi (wycięte zaprzeczenie, cudzy pogląd jako teza, sklejone wątki);
-  brak KANDYDACI.md z ocenami albo plan.json; `klipy.py sprawdz` z błędami; rolka bez projektu `.edycja.json`
+  brak KANDYDACI.md z ocenami albo plan.json; `jarvo skrypt klipy sprawdz` z błędami; rolka bez projektu `.edycja.json`
   (człowiek nie może jej poprawić w HQ); twarz mówcy poza kadrem.
 - Ważne: hook później niż w 3 s, rolka urwana w pół zdania, dwie rolki o tym samym temacie, oceny < 7 bez wyjaśnienia,
   nazwy własne i liczby w napisach niepoprawione, rolka zmieniona przez człowieka nadpisana przez `zbuduj`,
@@ -48,5 +48,5 @@
   bez prośby, uderzenie poza ostrością bez uzasadnienia, kamera albo ruch ustawione przez właściciela w HQ zmienione.
 - Efekty wow (blok z `efekt`): blokujące: efekt bez sylwetek osoby (tył napisu po twarzy, `efekt-bez-sylwetek`),
   pierścień za szybki albo ze słowem dłuższym niż przód koła, przejście za szybkie (`sprawdz`); ważne: więcej niż
-  2 efekty na rolkę, efekt na długim zdaniu albo liście, miejsce ustawione ręcznie zamiast z maski (`typografia.py efekt`),
+  2 efekty na rolkę, efekt na długim zdaniu albo liście, miejsce ustawione ręcznie zamiast z maski (`jarvo skrypt typografia efekt`),
   efekt obok osoby bez uzasadnienia, efekt ustawiony przez właściciela w HQ zmieniony.

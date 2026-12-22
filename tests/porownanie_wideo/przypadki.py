@@ -99,6 +99,13 @@ PLAN_KLIPY = json.dumps({
 SLOWA_EDL = [
     [0.2, 0.5, "Dzień"], [0.5, 0.9, "dobry"], [1.0, 1.4, "To"], [1.4, 1.7, "krótki"], [1.7, 2.0, "film"],
 ]
+CUES = json.dumps({
+    "cues": [
+        {"sfx": "pop", "t": 1.0},
+        {"sfx": "thump", "t": 3.0, "vol": 0.5},
+        {"sfx": "chime", "t": 4.0},
+    ],
+}, ensure_ascii=False).encode()
 PROJEKT_TYPO = json.dumps({
     "version": 1, "format": "orig", "canvas": {"w": 320, "h": 180, "fps": 30},
     "clips": [{"id": "c1", "src": "film.mp4", "kind": "video", "in": 0, "out": 2, "speed": 1,
@@ -259,53 +266,81 @@ RYSO_SLOWA = json.dumps([
 ], ensure_ascii=False).encode()
 
 
+def _png_rgb(w, h, px):
+    import struct
+    import zlib
+
+    rows = b"".join(b"\x00" + b"".join(bytes(px(x, y)) for x in range(w)) for y in range(h))
+
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(rows, 6))
+        + chunk(b"IEND", b"")
+    )
+
+
+def _zielony_png():
+    def px(x, y):
+        if 20 <= x < 60 and 15 <= y < 45:
+            return (200, 30, 30)
+        if 80 <= x < 110 and 30 <= y < 70:
+            return (30, 30, 200)
+        if 60 <= x < 65 and 20 <= y < 25:
+            return (90, 200, 90)
+        return (0, 255, 0)
+
+    return _png_rgb(120, 80, px)
+
+
+def _bialy_png():
+    def px(x, y):
+        if 15 <= x < 45 and 10 <= y < 50:
+            return (20, 20, 20)
+        if 70 <= x < 100 and 15 <= y < 60:
+            return (80, 40, 160)
+        return (255, 255, 255)
+
+    return _png_rgb(120, 70, px)
+
+
+TTS_STUB = b'''#!/usr/bin/python3
+import json, math, struct, sys, wave
+plan = json.load(open(sys.argv[2], encoding="utf-8"))
+out = []
+for job in plan:
+    with wave.open(job["wyjscie"], "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000)
+        n = int(24000 * 0.6)
+        w.writeframes(b"".join(struct.pack("<h", int(6000 * math.sin(2 * math.pi * 440 * i / 24000))) for i in range(n)))
+    out.append({"zdania": [[0.0, 0.6, job["tekst"]]]})
+print(json.dumps(out, ensure_ascii=False))
+'''
+
+STT_STUB = b'''#!/usr/bin/python3
+import sys
+srt = sys.argv[sys.argv.index("--srt") + 1]
+nl = chr(10)
+open(srt, "w", encoding="utf-8").write(
+    "1" + nl + "00:00:00,000 --> 00:00:00,300" + nl + "Dzie" + chr(324) + "n" + nl + nl +
+    "2" + nl + "00:00:00,300 --> 00:00:00,600" + nl + "dobry" + nl + nl)
+'''
+
+POMIAR_ZLY = json.dumps({
+    "odcisk": "zly",
+    "ustawienia": {"dlugosc": 1},
+    "pokrycie": {"pelne": False, "tryb": "szybki", "hz": 4},
+    "werdykt": {"ok": False, "bledy": 2},
+}, ensure_ascii=False).encode()
+
+
 def _digest(url):
     import hashlib
     return hashlib.sha256((json.dumps(url, sort_keys=True, ensure_ascii=False) + "\0").encode()).hexdigest()[:20]
 
-
-def _png_rgb(w, h, piksel):
-    import struct
-    import zlib
-    raw = b"".join(b"\x00" + bytes(v for x in range(w) for v in piksel(x, y)) for y in range(h))
-
-    def chunk(t, d):
-        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
-
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
-
-
-def _mal_green(x, y):
-    if 4 <= x <= 6 and 3 <= y <= 5:
-        return (200, 50, 60)
-    if (x, y) in ((3, 3), (7, 4), (5, 6)):
-        return (100, 140, 100)
-    return (0, 255, 0)
-
-
-MAL_GREEN = _png_rgb(12, 10, _mal_green)
-MAL_GREEN2 = _png_rgb(6, 4, lambda x, y: (0, 255, 0))
-
-
-def _mal_sheet(x, y):
-    if 5 <= x <= 50 and 5 <= y <= 25:
-        return (180, 60, 70)
-    if 70 <= x <= 115 and 8 <= y <= 22:
-        return (60, 90, 180)
-    return (0, 250, 0)
-
-
-MAL_SHEET = _png_rgb(120, 30, _mal_sheet)
-
-
-def _mal_white(x, y):
-    if 10 <= x <= 55 and 4 <= y <= 20:
-        return (20, 20, 20)
-    return (250, 250, 250)
-
-
-MAL_WHITE = _png_rgb(90, 24, _mal_white)
 
 STOCK_OV_URL = ("https://api.openverse.org/v1/audio/?q=whoosh&license=cc0,pdm&source=freesound"
                 "&mature=false&page_size=20&page=1")
@@ -532,6 +567,26 @@ def przypadki():
     yield ("kadry", ["arkusz", "film.mp4", "-o", "arkusz.jpg"], {"film.mp4": film}, b"")
     yield ("kadry", ["wzor", "film.mp4", "--bez-ruchu", "-o", "wzor"], {"film.mp4": film}, b"")
     yield ("kadry", ["obejrzyj", "film.mp4", "--bez-mowy", "--bez-qa", "-o", "obejrzyj"], {"film.mp4": film}, b"")
+    yield ("muzyka", ["przepisy"], {}, b"")
+    yield ("muzyka", ["efekty"], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5"], {}, b"")
+    yield ("muzyka", ["zrob", "film.mp4", "-o", "x.wav", "--dlugosc", "2"], {"film.mp4": film}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.mp4", "--dlugosc", "5"], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav"], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--styl", "nie-ma"], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--przepis", "polka"], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--kulminacja", "7"], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--kulminacja", "2", "--koniec", "1.5"], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--cues", "cues.json"], {"cues.json": CUES}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--cues", "zly.json"], {"zly.json": b"{"}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--cues", "lista.json"], {"lista.json": b"[1]"}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--cues", "wpis.json"], {"wpis.json": b'[{"sfx": "pop"}]'}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--opcje", "zle"], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--opcje", '{"keys": "rhodes"}'], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--lektor", "nie-ma.wav"], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--lektor", "lektor.wav"], {"lektor.wav": _wav()}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "0", "--lektor", "lektor.wav"], {"lektor.wav": _wav()}, b"")
+    yield ("muzyka", ["sprawdz", "x.wav"], {}, b"")
     yield ("inspiracje", ["--rodzaje"], {}, b"")
     yield ("inspiracje", ["explainer"], INSP_CACHE, b"")
     yield ("inspiracje", ["explainer", "--ile", "5"], INSP_CACHE, b"")
@@ -613,6 +668,78 @@ def przypadki():
     yield ("rysowany", ["film", "brak", "-o", "x.mp4"], {}, b"")
     yield ("rysowany", ["wzor", "nie-ma"], {}, b"")
     yield ("rysowany", ["nowy", "x", "--styl", "chalk", "--"], {}, b"")
+
+    # malarz
+    yield ("malarz", ["style"], {}, b"")
+    yield ("malarz", ["style", "--json"], {}, b"")
+    yield ("malarz", ["style", "--szukaj", "noc"], {}, b"")
+    yield ("malarz", ["style", "--szukaj", "nie-ma-takiego"], {}, b"")
+    yield ("malarz", ["wzor", "nie-ma"], {}, b"")
+    yield ("malarz", ["wzor", "09_postimp"], {}, b"")
+    yield ("malarz", ["galeria", "--t", "5"], {}, b"")
+    yield ("malarz", ["nowy", "out/film", "--styl", "09_postimp"], {}, b"")
+    yield ("malarz", ["nowy", "out/film", "--styl", "09_postimp,09_postimp"], {}, b"")
+    yield ("malarz", ["nowy", "out/film", "--styl", "nie-ma"], {}, b"")
+    yield ("malarz", ["nowy", "out/film", "--styl", "09_postimp", "--osemki", "0"], {}, b"")
+    yield ("malarz", ["wytnij", "brak.png", "-o", "out"], {}, b"")
+    yield ("malarz", ["potnij", "brak.png", "-o", "x"], {}, b"")
+    yield ("malarz", ["wytnij", "arkusz.png", "-o", "sprites"], {"arkusz.png": _zielony_png()}, b"")
+    yield ("malarz", ["wytnij", "arkusz.png", "-o", "sprites", "--soft", "20", "--hard", "90", "--pad", "2"],
+           {"arkusz.png": _zielony_png()}, b"")
+    yield ("malarz", ["potnij", "arkusz.png", "-o", "klatki/chod"], {"arkusz.png": _zielony_png()}, b"")
+    yield ("malarz", ["potnij", "arkusz.png", "-o", "klatki/chod", "--pick", "1"], {"arkusz.png": _zielony_png()}, b"")
+    yield ("malarz", ["potnij", "papier.png", "-o", "klatki/poza", "--white"], {"papier.png": _bialy_png()}, b"")
+
+    # stock (bez kluczy API: sprawdzenie komunikatów, bez sieci)
+    yield ("stock", ["szukaj", "coffee beans"], {}, b"")
+    yield ("stock", ["szukaj", "coffee", "--typ", "zdjecie", "--format", "1:1", "--json"], {}, b"")
+    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--rodzaj", "tlo", "--licencja", "by"], {}, b"")
+    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--ile", "3", "--json"], {}, b"")
+    yield ("stock", ["pobierz", "zly:1"], {}, b"")
+    yield ("stock", ["pobierz", "pexels:123"], {}, b"")
+    yield ("stock", ["pobierz", "openverse:zly!"], {}, b"")
+    yield ("stock", ["pobierz", "openverse:abc123", "--typ", "dzwiek"], {}, b"")
+
+    # assety (bez przeglądarki: walidacja przed startem)
+    yield ("assety", ["http://127.0.0.1:1/", "--wycinki", "cta=.btn"], {}, b"")
+    yield ("assety", ["http://127.0.0.1:1/", "--wycinki", "zły wycinek=.x"], {}, b"")
+    yield ("assety", ["http://127.0.0.1:1/", "--wycinki", "zły wycinek=.x", "--film"], {}, b"")
+    yield ("assety", ["http://127.0.0.1:1/"], {}, b"")
+    yield ("assety", ["http://127.0.0.1:1/", "--film"], {}, b"")
+
+    # html_wideo (ścieżki bez przeglądarki: aktualny i błędy przed startem)
+    yield ("html_wideo", ["aktualny", "index.html", "--raport", "pomiar.json"],
+           {"index.html": HTML.encode()}, b"")
+    yield ("html_wideo", ["aktualny", "index.html", "--raport", "pomiar.json"],
+           {"index.html": HTML.encode(), "pomiar.json": POMIAR_ZLY}, b"")
+    yield ("html_wideo", ["klatki", "index.html", "--czasy", "0,1", "--out", "k"],
+           {"index.html": HTML.encode()}, b"")
+    yield ("html_wideo", ["klatki", "index.html", "--czasy", "zle", "--out", "k"],
+           {"index.html": HTML.encode()}, b"")
+    yield ("html_wideo", ["wideo", "index.html", "--dlugosc", "1", "-o", "x.mp4"],
+           {"index.html": HTML.encode()}, b"")
+    yield ("html_wideo", ["pomiar", "index.html", "--dlugosc", "1"], {"index.html": HTML.encode()}, b"")
+    yield ("html_wideo", ["pomiar", "http://127.0.0.1:1/", "--dlugosc", "1"], {}, b"")
+    yield ("html_wideo", ["lottie", "brak.json"], {}, b"")
+
+    # lektor_linie (atrapa jarvo-tts; bez jarvo-stt nie ma cache z czasem pliku)
+    LINIE = json.dumps([
+        {"id": "l01", "text": "Dzień dobry", "speed": 0.95},
+        {"id": "l02", "text": "Krótki film", "glos": "pl-PL-Matcha-Damski"},
+    ], ensure_ascii=False).encode()
+    lektor_pliki = {"lines.json": LINIE, "bin/jarvo-tts": TTS_STUB}
+    yield ("lektor_linie", ["lines.json", "voices"], lektor_pliki, b"")
+    yield ("lektor_linie", ["lines.json", "voices", "--glos", "pl-PL-Matcha-Damski", "--tempo", "+5%"], lektor_pliki, b"")
+    yield ("lektor_linie", ["brak.json", "voices"], {"bin/jarvo-tts": TTS_STUB}, b"")
+    yield ("lektor_linie", ["lines.json", "voices"], {"lines.json": b"["}, b"")
+    yield ("lektor_linie", ["lines.json", "voices"], {"lines.json": LINIE}, b"")
+    yield ("lektor_linie", ["lines.json", "voices", "--sprawdz"], lektor_pliki, b"")
+
+    # flota-jarva
+    yield ("flota-jarva", ["wynik.json"], {}, b"")
+    yield ("flota-jarva", [], {}, b"")
+
+    # stock z cache (bez sieci): filtrowanie, sortowanie, JSON, dostawa z cache
     yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek"], STOCK_CACHE, b"")
     yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--json"], STOCK_CACHE, b"")
     yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--ile", "1"], STOCK_CACHE, b"")
@@ -620,36 +747,19 @@ def przypadki():
     yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--rodzaj", "muzyka", "--ile", "10"], STOCK_CACHE, b"")
     yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--licencja", "by"], STOCK_CACHE, b"")
     yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--arkusz", "fale.png"], STOCK_CACHE, b"")
-    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek"], {}, b"")
-    yield ("stock", ["szukaj", "kawa"], {}, b"")
-    yield ("stock", ["pobierz", "pexels:123"], {}, b"")
     yield ("stock", ["pobierz", "pixabay:1"], {}, b"")
-    yield ("stock", ["pobierz", "openverse:zly!"], {}, b"")
     yield ("stock", ["pobierz", "openverse:999", "--do", "out"], STOCK_CACHE, b"")
     yield ("stock", ["pobierz", "openverse:998"], STOCK_CACHE, b"")
-    yield ("malarz", ["style"], {}, b"")
-    yield ("malarz", ["style", "--json"], {}, b"")
-    yield ("malarz", ["style", "--szukaj", "noc"], {}, b"")
-    yield ("malarz", ["style", "--szukaj", "nie-ma"], {}, b"")
+
+    # malarz: dodatkowe ścieżki
     yield ("malarz", ["wzor", "zly"], {}, b"")
     yield ("malarz", ["wzor", "99_nie_ma"], {}, b"")
-    yield ("malarz", ["nowy", "out/film", "--styl", "09_postimp,17_ink"], {}, b"")
-    yield ("malarz", ["nowy", "out/film2", "--styl", "09_postimp", "--osemki", "4", "--bpm", "100"], {}, b"")
-    yield ("malarz", ["nowy", "out/zle", "--styl", "nie-ma"], {}, b"")
-    yield ("malarz", ["nowy", "out/dup", "--styl", "09_postimp,09_postimp"], {}, b"")
-    yield ("malarz", ["nowy", "out/bad", "--styl", "09_postimp", "--osemki", "0"], {}, b"")
+    yield ("malarz", ["nowy", "out/pion", "--styl", "09_postimp,17_ink", "--osemki", "4", "--bpm", "100"], {}, b"")
     yield ("malarz", ["nowy", "jest", "--styl", "09_postimp"], {"jest/index.html": b"{}"}, b"")
     yield ("malarz", ["nowy", "jest", "--styl", "09_postimp", "--nadpisz"], {"jest/index.html": b"{}"}, b"")
-    yield ("malarz", ["wytnij", "a.png", "-o", "out"], {"a.png": MAL_GREEN}, b"")
-    yield ("malarz", ["wytnij", "a.png", "b.png", "-o", "out"], {"a.png": MAL_GREEN, "b.png": MAL_GREEN2}, b"")
-    yield ("malarz", ["wytnij", "a.png", "-o", "out", "--soft", "40", "--hard", "80", "--pad", "2"],
-           {"a.png": MAL_GREEN}, b"")
+    yield ("malarz", ["wytnij", "a.png", "b.png", "-o", "out"],
+           {"a.png": _zielony_png(), "b.png": _png_rgb(6, 4, lambda x, y: (0, 255, 0))}, b"")
     yield ("malarz", ["wytnij", "a.png", "-o", "out"],
-           {"a.png": MAL_GREEN, "out/sprites.json": b'{"stary": {"x": 1}}'}, b"")
-    yield ("malarz", ["wytnij", "brak.png", "-o", "out"], {}, b"")
-    yield ("malarz", ["potnij", "sheet.png", "-o", "out/chod"], {"sheet.png": MAL_SHEET}, b"")
-    yield ("malarz", ["potnij", "sheet.png", "-o", "out/chod", "--pick", "1"], {"sheet.png": MAL_SHEET}, b"")
-    yield ("malarz", ["potnij", "sheet.png", "-o", "out/chod", "--white"], {"sheet.png": MAL_WHITE}, b"")
-    yield ("malarz", ["potnij", "brak.png", "-o", "out/chod"], {}, b"")
-    yield ("malarz", ["potnij", "sheet.png", "-o", "out/chod"], {"sheet.png": MAL_GREEN2}, b"")
-    yield ("malarz", ["galeria", "--t", "1.5"], {}, b"")
+           {"a.png": _zielony_png(), "out/sprites.json": b'{"stary": {"x": 1}}'}, b"")
+    yield ("malarz", ["potnij", "pusty.png", "-o", "out/chod"],
+           {"pusty.png": _png_rgb(6, 4, lambda x, y: (0, 255, 0))}, b"")

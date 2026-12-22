@@ -17,9 +17,8 @@ use crate::edytor::{self, py_g, zaokraglij};
 use crate::narzedzia as nz;
 use crate::przegladarka::{OpcjeStrony, Przegladarka};
 
-static SCHEMAT: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("schematy/pracownia.json")).expect("schemat pracownia.json")
-});
+static SCHEMAT: LazyLock<Value> =
+    LazyLock::new(|| serde_json::from_str(include_str!("schematy/pracownia.json")).expect("schemat pracownia.json"));
 
 const SR_SZELESTU: u32 = 44100;
 const HZ_RUCHU: i64 = 240;
@@ -141,15 +140,17 @@ fn przygotuj(obraz: &Path, a: &Argumenty) -> Result<PathBuf, BladSkryptu> {
         .parent()
         .map(|p| p.join("pracownia.html"))
         .unwrap_or_else(|| PathBuf::from("pracownia.html"));
-    let plik = obraz.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let plik = obraz
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
     fs::write(&html, strona(a.czas, a.koniec, a.uklad.as_deref(), &plik))
         .map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, &html)))?;
     Ok(html)
 }
 
 fn html_wideo(argv: &[String]) -> Result<String, BladSkryptu> {
-    let exe = std::env::current_exe()
-        .map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::bez_sciezki(e)))?;
+    let exe = std::env::current_exe().map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::bez_sciezki(e)))?;
     let wyjscie = Command::new(exe)
         .arg("skrypt")
         .arg("html_wideo")
@@ -184,7 +185,10 @@ fn w_stronie(html: &Path, js: &str, arg: Value) -> Result<Value, BladSkryptu> {
         skala: 1.0,
         timeout_ms: crate::html_wideo::TIMEOUT_MS,
     })?;
-    let nazwa = html.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let nazwa = html
+        .file_name()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let url = format!("http://127.0.0.1:{}/{nazwa}?render=1", serwer.port());
     if let Some(msg) = page.goto(&url, "load", None)? {
         return Err(traceback("playwright._impl._errors.Error", msg));
@@ -235,10 +239,7 @@ fn cmd_film(a: &Argumenty, z_kodu: &[String]) -> Result<i32, BladSkryptu> {
     nz::wymagaj_playwright("", "JARVO_PRACOWNIA_REEXEC", "brak playwright w Pythonie", "")?;
     let html = przygotuj(Path::new(&a.obraz), a)?;
     let dl = czas_filmu(&html)?;
-    let obraz_mp4 = html
-        .parent()
-        .unwrap_or_else(|| Path::new("."))
-        .join("pracownia.mp4");
+    let obraz_mp4 = html.parent().unwrap_or_else(|| Path::new(".")).join("pracownia.mp4");
     eprintln!("▶ pracownia: {:.1} s", dl);
     let mut argv: Vec<String> = vec![
         "wideo".to_owned(),
@@ -267,10 +268,7 @@ fn cmd_film(a: &Argumenty, z_kodu: &[String]) -> Result<i32, BladSkryptu> {
     if a.dzwiek {
         let probki = w_stronie(&html, SZELEST_JS, Value::Number(Number::from(HZ_RUCHU)))?;
         let b64 = probki.as_str().unwrap_or("").to_owned();
-        let szelest = html
-            .parent()
-            .unwrap_or_else(|| Path::new("."))
-            .join("szelest.wav");
+        let szelest = html.parent().unwrap_or_else(|| Path::new(".")).join("szelest.wav");
         let szelest = zapisz_szelest(&b64, &szelest)?;
         cmd.push("--efekty".to_owned());
         cmd.push(szelest.to_string_lossy().into_owned());

@@ -1,9 +1,9 @@
 # Wykresy finansowe (`wykresy`, w kodzie `t3_finance_chart`)
 
-Najpierw układ współrzędnych, potem dane „rosną”, na końcu jedno oznaczenie; jeden kolor dla bohatera, reszta szara; wartości zawsze uczciwe (słupki od 0, jednostka i źródło na wykresie), a animacja decyduje tylko o tym, jak dane się pojawiają, nigdy o tym, ile wynoszą. Wzór: `@@PY@@ "$HERMES_HOME/scripts/gramatyka.py" wzor wykresy --arkusz out/wideo/wzor-wykresy.jpg`; start: `@@PY@@ "$HERMES_HOME/scripts/gramatyka.py" szablon wykresy [--format 9:16] -o out/wideo/src/klip-wykresy/spec.json`.
+Najpierw układ współrzędnych, potem dane „rosną”, na końcu jedno oznaczenie; jeden kolor dla bohatera, reszta szara; wartości zawsze uczciwe (słupki od 0, jednostka i źródło na wykresie), a animacja decyduje tylko o tym, jak dane się pojawiają, nigdy o tym, ile wynoszą. Wzór: `jarvo skrypt gramatyka wzor wykresy --arkusz out/wideo/wzor-wykresy.jpg`; start: `jarvo skrypt gramatyka szablon wykresy [--format 9:16] -o out/wideo/src/klip-wykresy/spec.json`.
 
 Kod: klip `$HUASHU/scripts/engine/clips/t3_finance_chart.js`, przykład `$HUASHU/scripts/engine/examples/t3_finance_chart.json` (przychody NVIDIA z pięciu lat obrotowych według raportów 10-K, prawdziwe dane, bez znaczka), film pokazowy `$HUASHU/scripts/engine/demos/t3_finance_chart/` (MIT; dane zmyślone, w każdym ujęciu znaczek). Film pokazowy ma 8 s i 3 ujęcia (2,8/2,7/2,5 s) – to wersja ściśnięta; w filmie jeden wykres to 1–2 zdania lektora. Bierz technikę, nie tempo.
-Potok: liczby z `out/wideo/src/fakty.json` (brief Sherlocka) → `szablon` → polskie teksty i `slowo` → `gramatyka.py sprawdz` → `gramatyka.py render … --klatki 0.5,2,4` → pełny `render`.
+Potok: liczby z `out/wideo/src/fakty.json` (brief Sherlocka) → `szablon` → polskie teksty i `slowo` → `jarvo skrypt gramatyka sprawdz` → `jarvo skrypt gramatyka render … --klatki 0.5,2,4` → pełny `render`.
 
 ## Kiedy
 - Wzrost przychodów, zysku, liczby użytkowników; kurs akcji; udziały w rynku i zmiany w rankingu; porównanie regionów; punkt zwrotny przed i po wydarzeniu.
@@ -49,7 +49,7 @@ Potok: liczby z `out/wideo/src/fakty.json` (brief Sherlocka) → `szablon` → p
 - `title`, `unit` (podtytuł: wskaźnik i jednostka; za długi – najpierw trochę mniejszy, potem 2 linie), `source` (lewy dół; jak wyżej i omija znaczek), `badge` (rysowany tylko, gdy podany: prawy dolny róg, np. `"dane przykładowe"`; przy prawdziwych danych go nie pisz);
 - `chart`: `"bar"|"line"|"candle"`; `series`: `[{label, value, color?}]` albo świece `[{label, o, h, l, c}]` (`color` = kolor tego słupka, żeby zgadzał się z tym samym wskaźnikiem w innych miejscach filmu);
 - `decimals` (etykiety słupków i punktów, domyślnie 1), `prefix`, `suffix`; `highlight`: `{index, text, sub}`; `colors`: `{main, accent, dim}` (domyślnie słupki `#006BA2`, linia `#E3120B`, `dim` `#C6D2D8`);
-- `upDown`: `"cn"` (czerwony = wzrost; domyślny w kodzie) albo `"us"` (**u nas zawsze**; `gramatyka.py` wstawia go sam, gdy go nie ma, a `cn` ostrzega); `xAxis`: `"category"|"time"` (słupki domyślnie kategorie, każdy ma nazwę; linia i świece domyślnie czas, etykiety przerzedzone).
+- `upDown`: `"cn"` (czerwony = wzrost; domyślny w kodzie) albo `"us"` (**u nas zawsze**; `jarvo skrypt gramatyka` wstawia go sam, gdy go nie ma, a `cn` ostrzega); `xAxis`: `"category"|"time"` (słupki domyślnie kategorie, każdy ma nazwę; linia i świece domyślnie czas, etykiety przerzedzone).
 
 Każdy cue ma `at` (s, klatka, w której element pierwszy raz widać) albo nasze `slowo` (+ `nth`, `offset`); reszta w `kontrakt-spec.md`. Treść tylko między `safe.top` a H − `safe.bottom` (wiersz źródła stoi nad pasem napisów). W pionie małe teksty są o 20% większe. Przy `--alfa` czarny tekst dostaje białą poświatę (czytelny na ciemnym tle).
 

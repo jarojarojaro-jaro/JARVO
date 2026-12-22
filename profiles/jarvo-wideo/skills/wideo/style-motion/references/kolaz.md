@@ -87,7 +87,7 @@ L397–409 (kamera stołu), L652–729 (rozdarcie i zwinięcie strony), L742–7
 ## Kontrola
 - Pasek klatek co 1/30 s przez 0,5 s: pozy zmieniają się co 2–3 klatki (3:2), nigdy co klatkę.
 - Klatka kontaktu „klap”: skala 0,972 i najmniejszy cień; krok wcześniej cień duży i przesunięty.
-- `html_wideo.py klatki out/wideo/src/index.html --preset jarvo --czasy 0.4,2,5.5,6,6.1,7,9.5
+- `jarvo skrypt html_wideo klatki out/wideo/src/index.html --preset jarvo --czasy 0.4,2,5.5,6,6.1,7,9.5
   --arkusz out/wideo/arkusz.jpg`: ≥ 30% wolnego tła, krawędź widoczna przy 360 px szerokości.
-- Raster: kropki jednej wielkości (6–6,5 px) na wszystkich wycinkach. `html_wideo.py pomiar out/wideo/src/index.html
+- Raster: kropki jednej wielkości (6–6,5 px) na wszystkich wycinkach. `jarvo skrypt html_wideo pomiar out/wideo/src/index.html
   --preset jarvo --dlugosc 15` bez błędów; ostatni kadr z logo stoi ≥ 0,8 s.

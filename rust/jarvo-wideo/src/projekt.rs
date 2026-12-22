@@ -3542,14 +3542,14 @@ fn przerwy_w_tle(tlo: &[f64]) -> (f64, Vec<(f64, f64)>) {
 }
 
 #[derive(Clone, Debug)]
-struct Zdarzenie {
-    id: Option<String>,
-    nazwa: Option<String>,
-    start: f64,
-    env: Vec<f64>,
-    glosnosc: Option<f64>,
-    rola: Vec<String>,
-    src: Option<String>,
+pub(crate) struct Zdarzenie {
+    pub(crate) id: Option<String>,
+    pub(crate) nazwa: Option<String>,
+    pub(crate) start: f64,
+    pub(crate) env: Vec<f64>,
+    pub(crate) glosnosc: Option<f64>,
+    pub(crate) rola: Vec<String>,
+    pub(crate) src: Option<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -3631,6 +3631,10 @@ impl Raport {
             ),
         ])
     }
+}
+
+pub(crate) fn ocena_slyszalnosci_json(zdarzenia: &[Zdarzenie], tlo: &[f64], dur: f64) -> Value {
+    edytor::json_z_dane(&ocena_slyszalnosci(zdarzenia, tlo, dur).jako_dane())
 }
 
 fn ocena_slyszalnosci(zdarzenia: &[Zdarzenie], tlo: &[f64], dur: f64) -> Raport {

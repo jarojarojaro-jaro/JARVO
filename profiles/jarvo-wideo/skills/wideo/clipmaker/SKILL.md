@@ -30,10 +30,9 @@ człowiek otwiera rolkę w HQ („✎ Edytuj”) i poprawia cięcia, kadr, napis
 
 ## Kroki
 ```bash
-K="$HERMES_HOME/scripts/klipy.py"
-@@PY@@ "$K" przygotuj <nagranie> -o out/wideo/klipy        # mowa (Parakeet), cięcia ujęć, arkusze klatek, transkrypcja.txt z oknami ~90 s
-@@PY@@ "$K" sprawdz out/wideo/klipy/plan.json              # po napisaniu planu
-@@PY@@ "$K" zbuduj out/wideo/klipy/plan.json -o out/wideo/klipy
+jarvo skrypt klipy przygotuj <nagranie> -o out/wideo/klipy        # mowa (Parakeet), cięcia ujęć, arkusze klatek, transkrypcja.txt z oknami ~90 s
+jarvo skrypt klipy sprawdz out/wideo/klipy/plan.json              # po napisaniu planu
+jarvo skrypt klipy zbuduj out/wideo/klipy/plan.json -o out/wideo/klipy
 ```
 1. **Przygotuj.** Do rolek potrzebny jest **plik wideo** (`transkrypcja-filmu` pobiera tylko dźwięk). Jest tylko
    link → `kanban_block(needs_input)` z prośbą o plik (YouTube z serwera bywa blokowany).
@@ -44,7 +43,7 @@ K="$HERMES_HOME/scripts/klipy.py"
    (test 2 sekund, cała skala), potem kandydaci z najlepszych okien całego nagrania: 2–3× więcej niż rolek, każdy z czasem w źródle, hookiem
    w trzech warstwach (zdanie, tytuł na ekran, pierwsza klatka) i taktyką (skill `hooki`), puentą, ocenami 6 osi
    i jednym zdaniem „dlaczego” (albo „dlaczego odpada”).
-4. **Kadr:** segment **bez** `fx`/`fy` `zbuduj` kadruje sam na twarz (`twarze.py`, YuNet, 2 próbki na sekundę):
+4. **Kadr:** segment **bez** `fx`/`fy` `zbuduj` kadruje sam na twarz (`jarvo skrypt twarze`, YuNet, 2 próbki na sekundę):
    twarz na środku, oczy na ~1/3 wysokości, kadr trzyma się twarzy i nie skacze przy małym ruchu; nowa twarz albo
    duże przesunięcie (potwierdzone przez ~1,5 s) daje nowe ujęcie z cięciem w przerwie między słowami. **Kilka osób
    w kadrze** (podcast, wywiad w planie ogólnym): kadr idzie za tą, która mówi (ruch ust 8 klatek/s w czasie słów,
@@ -53,12 +52,12 @@ K="$HERMES_HOME/scripts/klipy.py"
    wpisujesz tylko, gdy kadr ma pokazać coś innego niż twarz (plansza, rzecz w ręku, ekran); wtedy auto nie działa.
    `zbuduj` wypisuje przy rolce `kadr: mowiacy | twarz | plan | srodek` (`srodek` = bez twarzy w segmencie albo bez
    modelu). Po budowie obejrzyj klatkę z każdego ujęcia: zły mówca → `fx` w segmencie albo podział segmentu.
-5. **Plan** → `out/wideo/klipy/plan.json` według [`references/plan.md`](references/plan.md). `klipy.py sprawdz`:
+5. **Plan** → `out/wideo/klipy/plan.json` według [`references/plan.md`](references/plan.md). `jarvo skrypt klipy sprawdz`:
    błędy poprawiasz zawsze; uwagi („tnie słowo” z miejscem, dokąd `zbuduj` dosunie granicę, „zaczyna się od „no i””,
    długość, „rolki dzielą N% materiału”, „wszystkie rolki z jednej połowy”) poprawiasz albo w KANDYDACI.md piszesz,
    dlaczego zostają.
 6. **Zbuduj** (render po kolei, ~0,5–1× długości rolki każda). Głośność rolki `zbuduj` ustawia sam z pomiaru źródła
-   (−14 LUFS, głośność klipów najwyżej ×2); bardzo ciche nagranie zostaje poniżej celu i `qa_wideo.py` to pokaże.
+   (−14 LUFS, głośność klipów najwyżej ×2); bardzo ciche nagranie zostaje poniżej celu i `jarvo skrypt qa_wideo` to pokaże.
    Czysty głos też sam: poziom z tła nagrania (`▶ czysty głos: sredni (tło nagrania −47 dB)`), głośność mierzona
    już po czyszczeniu; inny poziom `--glos lekki|sredni|mocny`, bez czyszczenia `--glos brak` (np. muzyka w tle,
    którą słychać celowo).
@@ -68,11 +67,11 @@ K="$HERMES_HOME/scripts/klipy.py"
    początek najwyżej 0,25 s w ciszę przed pierwszym słowem; nie ma dobrej → „⚠ pierwsza klatka” (zmień `od` segmentu).
    Okładka `klip-N-<slug>-okladka.jpg` to klatka rolki z dużą, ostrą twarzą do kamery z otwartymi oczami, w kadrze
    rolki, bez napisów (tekst na okładkę to zlecenie dla Studia przez Jarva).
-7. **Kontrola każdej rolki:** `@@PY@@ "$HERMES_HOME/scripts/qa_wideo.py" <rolka>.mp4` + 2–3 klatki (`vision_analyze`):
-   twarz w kadrze, napisy czytelne i poza strefą UI, tytuł nie zasłania twarzy. Cięcia: `krytyka.py ciecia <rolka>.mp4`
+7. **Kontrola każdej rolki:** `jarvo skrypt qa_wideo <rolka>.mp4` + 2–3 klatki (`vision_analyze`):
+   twarz w kadrze, napisy czytelne i poza strefą UI, tytuł nie zasłania twarzy. Cięcia: `jarvo skrypt krytyka ciecia <rolka>.mp4`
    (projekt leży obok, słowa z analizy mowy nagrania) i każdy obraz cięcia przez `vision_analyze`; słowo przecięte
    albo trzask = poprawka (`kontrola-wideo`, krok 1c). Poprawka jednej rolki: zmień plan
-   i `zbuduj --tylko <slug>`; rolka **zmieniona w HQ przez człowieka** → tylko `projekt.py` (`kadr`, `usun`,
+   i `zbuduj --tylko <slug>`; rolka **zmieniona w HQ przez człowieka** → tylko `jarvo skrypt projekt` (`kadr`, `usun`,
    `napisy --karaoke`, `render`), bo `zbuduj` odmówi nadpisania jego pracy.
 8. **Oddanie:** `KLIPY.md` (tworzy `zbuduj`: tabela, czasy w źródle, opisy, hashtagi) + MP4 + projekty.
    W podsumowaniu: każdą rolkę można poprawić w HQ („✎ Edytuj”), a publikacja to osobna decyzja (A2).
@@ -94,6 +93,6 @@ K="$HERMES_HOME/scripts/klipy.py"
 - [ ] tytuł-hook nie powtarza zdania mówionego; rolki mają ≥ 3 różne taktyki hooka (gdy rolek ≥ 3),
 - [ ] każde okno ocenione 0–100 w KANDYDACI.md, oceny rolek (średnia ≥ 7, hook ≥ 7), rolki o różnych tematach
       i puentach, tytuł nazywa konkret tej rolki, czasy w źródle w KLIPY.md,
-- [ ] `klipy.py sprawdz` bez błędów, `qa_wideo.py` i `krytyka.py ciecia` bez błędów dla każdej rolki, twarz mówcy w kadrze,
+- [ ] `jarvo skrypt klipy sprawdz` bez błędów, `jarvo skrypt qa_wideo` i `jarvo skrypt krytyka ciecia` bez błędów dla każdej rolki, twarz mówcy w kadrze,
 - [ ] napisy poprawione (nazwy własne, liczby), projekty otwierają się w edytorze HQ,
 - [ ] okładka każdej rolki obejrzana (`vision_analyze`), żadna „⚠ pierwsza klatka” nie została bez decyzji.

@@ -62,7 +62,8 @@ pub fn zapisz_pil(path: &Path, w: usize, h: usize, channels: usize, dane: &[u8])
                     _ => x.wrapping_sub(paeth(a, b, c)),
                 };
                 out[i] = v;
-                suma += u64::from(if v < 128 { v } else { 256 - v });
+                let vb = u64::from(v);
+                suma += if vb < 128 { vb } else { 256 - vb };
             }
             if najlepszy.as_ref().is_none_or(|(s, _, _)| suma < *s) {
                 najlepszy = Some((suma, ft, out));

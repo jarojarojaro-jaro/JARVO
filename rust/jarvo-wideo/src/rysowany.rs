@@ -23,9 +23,8 @@ use crate::przegladarka::{OpcjeStrony, Przegladarka};
 use crate::wideo_lib as wl;
 use crate::wzor_py::wzor_py;
 
-static SCHEMAT: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("schematy/rysowany.json")).expect("schemat rysowany.json")
-});
+static SCHEMAT: LazyLock<Value> =
+    LazyLock::new(|| serde_json::from_str(include_str!("schematy/rysowany.json")).expect("schemat rysowany.json"));
 static KONIEC_ZDANIA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"[.!?…]+["'”»)]*$"#).expect("regex konca zdania"));
 static GLOS_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -217,6 +216,10 @@ fn sciezka_posix(p: &Path) -> String {
     czysc_sciezke(&p.to_string_lossy())
 }
 
+fn klucz_czasu(x: f64) -> i64 {
+    (zaokraglij(x, 3) * 1000.0).round() as i64
+}
+
 fn f64_z(v: &Value) -> Result<f64, BladSkryptu> {
     match v {
         Value::Number(n) => n
@@ -251,7 +254,9 @@ fn typ_py(v: &Value) -> &'static str {
 }
 
 fn pole_str(v: &Value, klucz: &str) -> Result<String, BladSkryptu> {
-    let x = v.get(klucz).ok_or_else(|| traceback("KeyError", system::repr_napisu(klucz)))?;
+    let x = v
+        .get(klucz)
+        .ok_or_else(|| traceback("KeyError", system::repr_napisu(klucz)))?;
     match x {
         Value::String(s) => Ok(s.clone()),
         inne => Ok(fjson::tekst_pythona(inne)),
@@ -259,7 +264,9 @@ fn pole_str(v: &Value, klucz: &str) -> Result<String, BladSkryptu> {
 }
 
 fn pole_f64(v: &Value, klucz: &str) -> Result<f64, BladSkryptu> {
-    let x = v.get(klucz).ok_or_else(|| traceback("KeyError", system::repr_napisu(klucz)))?;
+    let x = v
+        .get(klucz)
+        .ok_or_else(|| traceback("KeyError", system::repr_napisu(klucz)))?;
     f64_z(x)
 }
 
@@ -357,9 +364,7 @@ fn zdania_ze_slow(slowa: &[Value]) -> Result<Vec<Zdanie>, BladSkryptu> {
         }
         let koniec_v = match w.get("end") {
             Some(v) => v,
-            None => w
-                .get("koniec")
-                .ok_or_else(|| traceback("KeyError", "'koniec'"))?,
+            None => w.get("koniec").ok_or_else(|| traceback("KeyError", "'koniec'"))?,
         };
         let slowo = Slowo {
             tekst,
@@ -369,19 +374,14 @@ fn zdania_ze_slow(slowa: &[Value]) -> Result<Vec<Zdanie>, BladSkryptu> {
         out.last_mut().unwrap().slowa.push(slowo);
     }
     for z in &mut out {
-        z.tekst = z
-            .slowa
-            .iter()
-            .map(|w| w.tekst.clone())
-            .collect::<Vec<_>>()
-            .join(" ");
+        z.tekst = z.slowa.iter().map(|w| w.tekst.clone()).collect::<Vec<_>>().join(" ");
         z.start = z.slowa.first().map(|w| w.start).unwrap_or(0.0);
         z.koniec = z.slowa.last().map(|w| w.koniec).unwrap_or(0.0);
     }
     Ok(out)
 }
 
-fn voice_json(zdania: &[Zdanie], lektor: &str, podzialy: Option<&[f64]>) -> Value {
+fn voice_json(zdania: &[Zdanie], lektor: &str, podzialy: Option<&HashSet<i64>>) -> Value {
     let mut beats = Vec::new();
     let mut meta = Vec::new();
     for (i, z) in zdania.iter().enumerate() {
@@ -394,7 +394,7 @@ fn voice_json(zdania: &[Zdanie], lektor: &str, podzialy: Option<&[f64]>) -> Valu
             m.insert("s".to_owned(), num(zaokraglij((w.start - st).max(0.0), 3)));
             m.insert("e".to_owned(), num(zaokraglij((w.koniec - st).max(0.0), 3)));
             if let Some(p) = podzialy
-                && p.iter().any(|&v| v == zaokraglij(w.start, 3))
+                && p.contains(&klucz_czasu(w.start))
             {
                 m.insert("p".to_owned(), Value::Bool(true));
             }
@@ -436,7 +436,23 @@ fn strona(import_sceny: &str, glos: Option<&str>, tytul: &str) -> String {
 fn scena(styl: &str, pion: bool, tytul: &str) -> String {
     let (w, h, rw, rh, cx, ty, ts, ux0, ux1, uy, x0, y0, dx, dy, bw, bh, na_tablicy, strefa) = if pion {
         (
-            720, 1280, 1080, 1920, 338, 250, 60, 120, 556, 275, 168, 330, 0, 180, 340, 150, 3,
+            720,
+            1280,
+            1080,
+            1920,
+            338,
+            250,
+            60,
+            120,
+            556,
+            275,
+            168,
+            330,
+            0,
+            180,
+            340,
+            150,
+            3,
             ", strefa bezpieczna rolki x 36 do 640, y 150 do 900",
         )
     } else {
@@ -480,11 +496,7 @@ fn silnik() -> Result<PathBuf, BladSkryptu> {
 }
 
 fn style(sj: &Path) -> Result<Vec<Value>, BladSkryptu> {
-    let plik = sj
-        .join("examples")
-        .join("scenes")
-        .join("styles")
-        .join("index.js");
+    let plik = sj.join("examples").join("scenes").join("styles").join("index.js");
     let tekst = przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 10).map_err(BladSkryptu::from)?;
     let mut out = Vec::new();
     for m in STYLE_RE.captures_iter(&tekst) {
@@ -538,7 +550,14 @@ fn czytaj_pcm(plik: &Path) -> Result<Vec<i16>, BladSkryptu> {
         .map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::bez_sciezki(e)))?;
     if !wyjscie.status.success() {
         let stderr = String::from_utf8_lossy(&wyjscie.stderr).into_owned();
-        let ogon: String = stderr.chars().rev().take(300).collect::<Vec<_>>().into_iter().rev().collect();
+        let ogon: String = stderr
+            .chars()
+            .rev()
+            .take(300)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
         return Err(BladSkryptu::SystemExit(format!(
             "✗ ffmpeg nie odczytał {}: {ogon}",
             plik.display()
@@ -546,7 +565,9 @@ fn czytaj_pcm(plik: &Path) -> Result<Vec<i16>, BladSkryptu> {
     }
     let bajty = &wyjscie.stdout[..wyjscie.stdout.len() / 2 * 2];
     Ok(bajty
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|b| i16::from_le_bytes([b[0], b[1]]))
         .collect())
 }
@@ -560,7 +581,11 @@ fn uloz_lektor(pcm: &[i16], glos: &Value, os_: &Value) -> (Vec<i16>, Vec<Value>)
             start_silnika.insert(id, start);
         }
     }
-    let zdania = glos.get("zdania").and_then(Value::as_array).cloned().unwrap_or_default();
+    let zdania = glos
+        .get("zdania")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
     let beats = glos.get("beats").and_then(Value::as_array).cloned().unwrap_or_default();
     let dlugosc = os_.get("dlugosc").and_then(Value::as_f64).unwrap_or(0.0);
     let n = zaokraglij_do_int(dlugosc * SR as f64).max(0) as usize;
@@ -683,16 +708,16 @@ fn ciecia(os_: &Value, glos: Option<&Value>) -> Vec<f64> {
                 kandydaci.push(s);
             }
         }
-        let min = kandydaci
-            .into_iter()
-            .reduce(f64::min)
-            .unwrap_or(t);
+        let min = kandydaci.into_iter().reduce(f64::min).unwrap_or(t);
         out.push(zaokraglij(min, 3));
     }
     out
 }
 
-fn w_przegladarce(strona_html: &Path, zadania: &[(String, Option<Value>)]) -> Result<(Vec<Value>, Vec<String>), BladSkryptu> {
+fn w_przegladarce(
+    strona_html: &Path,
+    zadania: &[(String, Option<Value>)],
+) -> Result<(Vec<Value>, Vec<String>), BladSkryptu> {
     let rodzic = edytor::resolve_sciezki(strona_html.parent().unwrap_or_else(|| Path::new(".")));
     let serwer = crate::html_wideo::serve(rodzic, true, Vec::new())?;
     let mut page = Przegladarka::start()?;
@@ -883,7 +908,7 @@ fn cmd_glos(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             "✗ nie znajduję nagrania lektora ({repr}): podaj --lektor plik"
         )));
     };
-    let mut podzialy: Option<Vec<f64>> = None;
+    let mut podzialy: Option<HashSet<i64>> = None;
     let slowa_lektora = plik.with_extension("slowa.json");
     if slowa_lektora.is_file() {
         let t = przenosne::czytaj_tekst(&slowa_lektora, Kodowanie::Utf8, 10).map_err(BladSkryptu::from)?;
@@ -891,10 +916,11 @@ fn cmd_glos(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         let mut zbior: Vec<f64> = Vec::new();
         if let Some(arr) = lista.as_array() {
             for w in arr {
-                if w.is_object() && prawda(w.get("podzial")) {
-                    if let Some(s) = w.get("start") {
-                        zbior.push(zaokraglij(f64_z(s)?, 3));
-                    }
+                if w.is_object()
+                    && prawda(w.get("podzial"))
+                    && let Some(s) = w.get("start")
+                {
+                    zbior.insert(klucz_czasu(f64_z(s)?));
                 }
             }
         }
@@ -906,12 +932,8 @@ fn cmd_glos(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     let voice = voice_json(&zdania, &sciezka_posix(&plik), podzialy.as_deref());
     wl::write_json(&voice_path, &voice).map_err(BladSkryptu::from)?;
     let html = przenosne::czytaj_tekst(&index, Kodowanie::Utf8, 10).map_err(BladSkryptu::from)?;
-    let nowy_html = GLOS_RE.replacen(
-        &html,
-        1,
-        r#"const GLOS = "glos/voice.json";"#,
-    );
-    fs::write(&index, nowy_html.as_bytes()).map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, &index)))?;
+    let nowy_html = GLOS_RE.replacen(&html, 1, r#"const GLOS = "glos/voice.json";"#);
+    fs::write(&index, nowy_html.as_ref()).map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, &index)))?;
     let liczba_slow: usize = zdania.iter().map(|z| z.slowa.len()).sum();
     let mut odp = Map::new();
     odp.insert("glos".to_owned(), Value::String(sciezka_posix(&voice_path)));
@@ -920,9 +942,7 @@ fn cmd_glos(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     odp.insert("lektor".to_owned(), Value::String(sciezka_posix(&plik)));
     odp.insert(
         "uzycie".to_owned(),
-        Value::String(
-            "scena.js: sb.say(glos.beat(N), () => { … cue: 'słowo' … })".to_owned(),
-        ),
+        Value::String("scena.js: sb.say(glos.beat(N), () => { … cue: 'słowo' … })".to_owned()),
     );
     println!("{}", fjson::dumps(&Value::Object(odp), false, false, None));
     Ok(0)
@@ -1065,10 +1085,7 @@ fn cmd_film(pola: &Map<String, Value>, z_kodu: &[String]) -> Result<i32, BladSkr
             sciezka_posix(&strona_html)
         )));
     }
-    let (wyniki, bledy) = w_przegladarce(
-        &strona_html,
-        &[("() => window.__os()".to_owned(), None)],
-    )?;
+    let (wyniki, bledy) = w_przegladarce(&strona_html, &[("() => window.__os()".to_owned(), None)])?;
     if !bledy.is_empty() {
         let mut unikalne: Vec<String> = Vec::new();
         for b in &bledy {
@@ -1167,10 +1184,7 @@ fn cmd_film(pola: &Map<String, Value>, z_kodu: &[String]) -> Result<i32, BladSkr
         "dlugosc_s".to_owned(),
         zaokraglij_wartosc(os_.get("dlugosc").unwrap_or(&Value::Null), 2),
     );
-    wynik.insert(
-        "ciecia".to_owned(),
-        Value::Array(tn.iter().map(|t| num(*t)).collect()),
-    );
+    wynik.insert("ciecia".to_owned(), Value::Array(tn.iter().map(|t| num(*t)).collect()));
     wynik.insert("lektor".to_owned(), Value::Bool(glos.is_some()));
     let mut wszystkie_int = true;
     let mut suma = 0.0;

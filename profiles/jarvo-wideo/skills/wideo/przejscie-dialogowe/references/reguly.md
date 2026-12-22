@@ -1,7 +1,7 @@
 # Przejście dialogowe: przypadki trudniejsze
 
 Źródło: za Forward-Future/scarlet `skills/dialogue-pass/SKILL.md` (MIT, © 2026 Matthew Berman and Scarlet
-contributors, commit `80c117b`), przepisane po polsku pod `ciecie.py` i zakładkę „Mowa” edytora HQ, bez narzędzi Scarlet.
+contributors, commit `80c117b`), przepisane po polsku pod `jarvo skrypt ciecie` i zakładkę „Mowa” edytora HQ, bez narzędzi Scarlet.
 
 ## Duble i restarty
 - Podejście, które czyta się jak skończone zdanie, też bywa dublem: „Startujemy wiosną. Startujemy… startujemy w maju” zostawia tylko ostatnie zdanie.

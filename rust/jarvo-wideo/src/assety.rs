@@ -19,7 +19,7 @@ use jarvo_rdzen::system;
 
 use crate::bledy::{BladSkryptu, traceback, wypisz_blad};
 use crate::edytor;
-use crate::html_wideo::{self, urlsplit_py, urljoin_py};
+use crate::html_wideo::{self, urljoin_py, urlsplit_py};
 use crate::przegladarka::{OpcjeStrony, OpcjeZrzutu, Przegladarka};
 
 const KAFEL_MAX_PX: f64 = 12000.0;
@@ -221,9 +221,8 @@ const SERIF: [&str; 18] = [
     "noto serif",
 ];
 
-static RE_RGB: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?").expect("wzorzec rgb")
-});
+static RE_RGB: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?").expect("wzorzec rgb"));
 static RE_PX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A\s*([\d.]+)px").expect("wzorzec px"));
 
 /// Pythonowe `\w` (litera, cyfra, podkreślnik) dla znaków spoza ASCII: `\w` w Ruście różni się od Pythona.
@@ -238,12 +237,40 @@ struct Widok {
 }
 
 const WIDOKI: [(&str, Widok); 2] = [
-    ("desktop", Widok { w: 1440, h: 900, skala: 1.0 }),
-    ("telefon", Widok { w: 390, h: 844, skala: 3.0 }),
+    (
+        "desktop",
+        Widok {
+            w: 1440,
+            h: 900,
+            skala: 1.0,
+        },
+    ),
+    (
+        "telefon",
+        Widok {
+            w: 390,
+            h: 844,
+            skala: 3.0,
+        },
+    ),
 ];
 const WIDOKI_FILMU: [(&str, Widok); 2] = [
-    ("desktop", Widok { w: 1920, h: 1080, skala: 2.0 }),
-    ("telefon", Widok { w: 390, h: 844, skala: 3.0 }),
+    (
+        "desktop",
+        Widok {
+            w: 1920,
+            h: 1080,
+            skala: 2.0,
+        },
+    ),
+    (
+        "telefon",
+        Widok {
+            w: 390,
+            h: 844,
+            skala: 3.0,
+        },
+    ),
 ];
 
 fn float_z_json(v: Option<&Value>) -> f64 {
@@ -300,7 +327,13 @@ fn kanaly(hx: &str) -> (f64, f64, f64) {
 
 fn luminancja(hx: &str) -> f64 {
     let (r, g, b) = kanaly(hx);
-    let lin = |c: f64| if c <= 0.03928 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+    let lin = |c: f64| {
+        if c <= 0.03928 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
     0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
 }
 
@@ -320,11 +353,7 @@ fn nasycenie(hx: &str) -> f64 {
     if minc == maxc {
         return 0.0;
     }
-    if l <= 0.5 {
-        rangec / sumc
-    } else {
-        rangec / (2.0 - sumc)
-    }
+    if l <= 0.5 { rangec / sumc } else { rangec / (2.0 - sumc) }
 }
 
 fn miks(a: &str, b: &str, u: f64) -> String {
@@ -454,11 +483,7 @@ fn role_kolorow(s: &Value) -> Value {
         .into_iter()
         .filter(|hb| kontrast(hb, &strona) >= 1.4)
         .collect();
-    let nasycone: Vec<String> = kandydaci
-        .iter()
-        .filter(|hb| nasycenie(hb) >= 0.25)
-        .cloned()
-        .collect();
+    let nasycone: Vec<String> = kandydaci.iter().filter(|hb| nasycenie(hb) >= 0.25).cloned().collect();
     let linki: Vec<String> = hexy(s.get("linki"))
         .into_iter()
         .map(|(hx, _)| hx)
@@ -477,20 +502,14 @@ fn role_kolorow(s: &Value) -> Value {
         zgadniete.push("akcent".to_owned());
     }
     let puste_teksty: IndexMap<String, f64> = IndexMap::new();
-    let na_akcencie = przyciski
-        .get(&akcent)
-        .map(|p| &p.1)
-        .unwrap_or(&puste_teksty);
+    let na_akcencie = przyciski.get(&akcent).map(|p| &p.1).unwrap_or(&puste_teksty);
     let mut klucze_t: Vec<String> = na_akcencie.keys().cloned().collect();
     klucze_t.sort_by(|a, b| {
         let na = na_akcencie.get(a).copied().unwrap_or(0.0);
         let nb = na_akcencie.get(b).copied().unwrap_or(0.0);
         nb.partial_cmp(&na).unwrap_or(std::cmp::Ordering::Equal)
     });
-    let dobre: Vec<String> = klucze_t
-        .into_iter()
-        .filter(|ht| kontrast(ht, &akcent) >= 3.0)
-        .collect();
+    let dobre: Vec<String> = klucze_t.into_iter().filter(|ht| kontrast(ht, &akcent) >= 3.0).collect();
     let akcent_tekst = if let Some(x) = dobre.first() {
         x.clone()
     } else {
@@ -498,7 +517,7 @@ fn role_kolorow(s: &Value) -> Value {
         let mut najlepszy = kandydaci_kolorow[0].to_owned();
         let mut najlepszy_k = kontrast(&najlepszy, &akcent);
         for c in kandydaci_kolorow.iter().skip(1) {
-            let k = kontrast(*c, &akcent);
+            let k = kontrast(c, &akcent);
             if k > najlepszy_k {
                 najlepszy = (*c).to_owned();
                 najlepszy_k = k;
@@ -577,10 +596,7 @@ fn promienie(s: &Value) -> Value {
 }
 
 fn podpowiedz_charakteru(kolory: &Value, kroj: &Value, prom: &Value) -> Value {
-    let akcent = kolory
-        .get("akcent")
-        .and_then(Value::as_str)
-        .unwrap_or("#000000");
+    let akcent = kolory.get("akcent").and_then(Value::as_str).unwrap_or("#000000");
     let nas = nasycenie(akcent);
     let h = kroj
         .get("h1")
@@ -588,11 +604,7 @@ fn podpowiedz_charakteru(kolory: &Value, kroj: &Value, prom: &Value) -> Value {
         .or_else(|| kroj.get("h2").filter(|v| fjson::prawdziwa(v)))
         .cloned()
         .unwrap_or_else(|| Value::Object(Map::new()));
-    let font = h
-        .get("font")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_lowercase();
+    let font = h.get("font").and_then(Value::as_str).unwrap_or("").to_lowercase();
     let szeryf = SERIF.iter().any(|x| font.contains(*x)) && !font.contains("sans");
     let waga_val = match h.get("waga") {
         Some(v) if fjson::prawdziwa(v) => v.clone(),
@@ -619,7 +631,9 @@ fn podpowiedz_charakteru(kolory: &Value, kroj: &Value, prom: &Value) -> Value {
         ),
         format!(
             "nagłówek {} {}",
-            h.get("font").map(fjson::tekst_pythona).unwrap_or_else(|| "?".to_owned()),
+            h.get("font")
+                .map(fjson::tekst_pythona)
+                .unwrap_or_else(|| "?".to_owned()),
             fjson::tekst_pythona(&waga_val)
         ),
     ];
@@ -717,8 +731,14 @@ fn marka_css(m: &Value) -> String {
             let font = f.get("font").map(fjson::tekst_pythona).unwrap_or_default();
             linie.push(format!("  --marka-font-{nazwa}: \"{font}\";"));
         }
-        let px_v = f.get("px").map(fjson::tekst_pythona).unwrap_or_else(|| "None".to_owned());
-        let waga = f.get("waga").map(fjson::tekst_pythona).unwrap_or_else(|| "None".to_owned());
+        let px_v = f
+            .get("px")
+            .map(fjson::tekst_pythona)
+            .unwrap_or_else(|| "None".to_owned());
+        let waga = f
+            .get("waga")
+            .map(fjson::tekst_pythona)
+            .unwrap_or_else(|| "None".to_owned());
         linie.push(format!("  --marka-{rola}-px: {px_v}px;"));
         linie.push(format!("  --marka-{rola}-waga: {waga};"));
     }
@@ -772,10 +792,9 @@ fn wybierz_wycinki(cele: &[Value], limity: Option<&Value>) -> Vec<String> {
         ("formularz", 2),
     ];
     let limity_map: HashMap<String, i64> = match limity {
-        Some(Value::Object(m)) if !m.is_empty() => m
-            .iter()
-            .map(|(k, v)| (k.clone(), v.as_i64().unwrap_or(0)))
-            .collect(),
+        Some(Value::Object(m)) if !m.is_empty() => {
+            m.iter().map(|(k, v)| (k.clone(), v.as_i64().unwrap_or(0))).collect()
+        }
         _ => domyslne.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect(),
     };
     let mut licz: HashMap<String, i64> = HashMap::new();
@@ -853,13 +872,25 @@ fn podsumowanie_filmu(uklad: &Value) -> Map<String, Value> {
                 m.insert("uciete".to_owned(), Value::Bool(wys_pelna > wys));
                 m.insert(
                     "kafle".to_owned(),
-                    Value::from(w_obj.get("kafle").and_then(Value::as_array).map(|a| a.len() as i64).unwrap_or(0)),
+                    Value::from(
+                        w_obj
+                            .get("kafle")
+                            .and_then(Value::as_array)
+                            .map(|a| a.len() as i64)
+                            .unwrap_or(0),
+                    ),
                 );
                 m.insert("cele".to_owned(), Value::from(cele.len() as i64));
                 m.insert("wycinki".to_owned(), Value::from(wycinki as i64));
                 m.insert(
                     "pusta".to_owned(),
-                    Value::from(w_obj.get("pusta").and_then(Value::as_array).map(|a| a.len() as i64).unwrap_or(0)),
+                    Value::from(
+                        w_obj
+                            .get("pusta")
+                            .and_then(Value::as_array)
+                            .map(|a| a.len() as i64)
+                            .unwrap_or(0),
+                    ),
                 );
                 m.insert(
                     "przygotowanie".to_owned(),
@@ -885,7 +916,7 @@ fn przygotuj(page: &mut Przegladarka, wys_max: i64) -> Result<Value, BladSkryptu
             .as_f64()
             .unwrap_or(0.0);
         let limit = scroll.min(wys_max as f64);
-        if !((y as f64) < limit) {
+        if !matches!((y as f64).partial_cmp(&limit), Some(std::cmp::Ordering::Less)) {
             break;
         }
         y += (h as f64 * 0.8) as i64;
@@ -918,21 +949,14 @@ fn zrzut_filmu(
     let dpr = dpr_val.as_f64().unwrap_or(1.0);
     let info = przygotuj(page, wys_max)?;
     let mapa = page.evaluate(CELE_JS, Value::from(wys_max))?;
-    let mut cele = mapa
-        .get("cele")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
+    let mut cele = mapa.get("cele").and_then(Value::as_array).cloned().unwrap_or_default();
     for (nazwa, sel) in wlasne {
         let element = page.element_info(sel)?;
         match element {
             Some(el) if el.box_.is_some() => {
                 let (bx, by, bw, bh) = el.box_.unwrap_or((0.0, 0.0, 0.0, 0.0));
                 page.set_attr(sel, "data-jarvo-cel", nazwa)?;
-                let sy = page
-                    .evaluate("scrollY", Value::Null)?
-                    .as_f64()
-                    .unwrap_or(0.0);
+                let sy = page.evaluate("scrollY", Value::Null)?.as_f64().unwrap_or(0.0);
                 let tekst = {
                     let surowy = if el.tekst.is_empty() {
                         String::new()
@@ -990,10 +1014,9 @@ fn zrzut_filmu(
     }
     let mut do_wyciecia = wybierz_wycinki(&cele, None);
     for n in wlasne.keys() {
-        if cele
-            .iter()
-            .any(|c| c.get("id").and_then(Value::as_str) == Some(n.as_str()) && !c.get("brak").is_some_and(fjson::prawdziwa))
-        {
+        if cele.iter().any(|c| {
+            c.get("id").and_then(Value::as_str) == Some(n.as_str()) && !c.get("brak").is_some_and(fjson::prawdziwa)
+        }) {
             do_wyciecia.push(n.clone());
         }
     }
@@ -1021,7 +1044,10 @@ fn zrzut_filmu(
             }
             Some(err) => {
                 if let Some(m) = c.as_object_mut() {
-                    m.insert("wycinek_blad".to_owned(), Value::String(err.chars().take(160).collect()));
+                    m.insert(
+                        "wycinek_blad".to_owned(),
+                        Value::String(err.chars().take(160).collect()),
+                    );
                 }
             }
         }
@@ -1092,11 +1118,7 @@ fn slug_strony(sciezka: &str) -> String {
             po_separatorze = true;
         }
     }
-    if wynik.is_empty() {
-        "start".to_owned()
-    } else {
-        wynik
-    }
+    if wynik.is_empty() { "start".to_owned() } else { wynik }
 }
 
 fn film(
@@ -1116,7 +1138,9 @@ fn film(
     let mut strony = Map::new();
     let mut page = Przegladarka::start()?;
     let puste: IndexMap<String, String> = IndexMap::new();
-    let wszystkie: Vec<&str> = std::iter::once("").chain(podstrony.iter().map(String::as_str)).collect();
+    let wszystkie: Vec<&str> = std::iter::once("")
+        .chain(podstrony.iter().map(String::as_str))
+        .collect();
     for (i, sciezka) in wszystkie.iter().enumerate() {
         let adres = if sciezka.is_empty() {
             url.to_owned()
@@ -1145,10 +1169,7 @@ fn film(
                     )));
                 }
                 let mut m = Map::new();
-                m.insert(
-                    "brak".to_owned(),
-                    Value::String(msg.chars().take(160).collect()),
-                );
+                m.insert("brak".to_owned(), Value::String(msg.chars().take(160).collect()));
                 if let Some(Value::Object(s)) = strony.get_mut(&slug) {
                     s.insert((*nazwa).to_owned(), Value::Object(m));
                 }
@@ -1209,7 +1230,9 @@ fn zbierz(url: &str, out: &Path, podstrony: &[String]) -> Result<Value, BladSkry
     let mut page = Przegladarka::start()?;
     let mut info: Option<Value> = None;
     let mut surowe: Option<Value> = None;
-    let wszystkie: Vec<&str> = std::iter::once("").chain(podstrony.iter().map(String::as_str)).collect();
+    let wszystkie: Vec<&str> = std::iter::once("")
+        .chain(podstrony.iter().map(String::as_str))
+        .collect();
     for (i, sciezka) in wszystkie.iter().enumerate() {
         let adres = if sciezka.is_empty() {
             url.to_owned()
@@ -1257,8 +1280,18 @@ fn zbierz(url: &str, out: &Path, podstrony: &[String]) -> Result<Value, BladSkry
         }
     }
     page.zamknij();
-    let info = info.ok_or_else(|| traceback("UnboundLocalError", "local variable 'info' referenced before assignment"))?;
-    let surowe = surowe.ok_or_else(|| traceback("UnboundLocalError", "local variable 'surowe' referenced before assignment"))?;
+    let info = info.ok_or_else(|| {
+        traceback(
+            "UnboundLocalError",
+            "local variable 'info' referenced before assignment",
+        )
+    })?;
+    let surowe = surowe.ok_or_else(|| {
+        traceback(
+            "UnboundLocalError",
+            "local variable 'surowe' referenced before assignment",
+        )
+    })?;
     let mut paleta: Vec<Value> = Vec::new();
     if let Some(Value::Array(kolory)) = info.get("kolory") {
         for item in kolory {
@@ -1328,24 +1361,18 @@ fn zbierz(url: &str, out: &Path, podstrony: &[String]) -> Result<Value, BladSkry
             }
         }
     }
-    if let Some(og) = info.get("og_image").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-        if let Some(f) = pobierz(og, &out.join("og.png")) {
-            wynik.insert("og".to_owned(), Value::String(f));
-        }
+    if let Some(og) = info.get("og_image").and_then(Value::as_str).filter(|s| !s.is_empty())
+        && let Some(f) = pobierz(og, &out.join("og.png"))
+    {
+        wynik.insert("og".to_owned(), Value::String(f));
     }
     let m = marka(&surowe);
     let marka_json = out.join("marka.json");
     let marka_css_path = out.join("marka.css");
     crate::html_wideo::zapisz_json_public(&marka_json, &m, Some(2))?;
     crate::html_wideo::zapisz_tekst_public(&marka_css_path, &marka_css(&m))?;
-    wynik.insert(
-        "tytul".to_owned(),
-        info.get("tytul").cloned().unwrap_or(Value::Null),
-    );
-    wynik.insert(
-        "opis".to_owned(),
-        info.get("opis").cloned().unwrap_or(Value::Null),
-    );
+    wynik.insert("tytul".to_owned(), info.get("tytul").cloned().unwrap_or(Value::Null));
+    wynik.insert("opis".to_owned(), info.get("opis").cloned().unwrap_or(Value::Null));
     wynik.insert(
         "paleta".to_owned(),
         Value::Array(paleta.iter().take(10).cloned().collect()),
@@ -1377,10 +1404,7 @@ fn zbierz(url: &str, out: &Path, podstrony: &[String]) -> Result<Value, BladSkry
     let mut marka_m = Map::new();
     marka_m.insert("plik".to_owned(), Value::String(edytor::as_posix(&marka_json)));
     marka_m.insert("css".to_owned(), Value::String(edytor::as_posix(&marka_css_path)));
-    marka_m.insert(
-        "kolory".to_owned(),
-        m.get("kolory").cloned().unwrap_or(Value::Null),
-    );
+    marka_m.insert("kolory".to_owned(), m.get("kolory").cloned().unwrap_or(Value::Null));
     marka_m.insert(
         "charakter".to_owned(),
         m.get("charakter").cloned().unwrap_or(Value::Null),
@@ -1535,17 +1559,9 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         .and_then(Value::as_str)
         .unwrap_or("out/wideo/src/assets")
         .to_owned();
-    let podstrony = pola
-        .get("podstrony")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
+    let podstrony = pola.get("podstrony").and_then(Value::as_str).unwrap_or("").to_owned();
     let film_flag = pola.get("film").is_some_and(fjson::prawdziwa);
-    let wycinki = pola
-        .get("wycinki")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
+    let wycinki = pola.get("wycinki").and_then(Value::as_str).unwrap_or("").to_owned();
     let wysokosc_max = pola.get("wysokosc_max").and_then(Value::as_i64).unwrap_or(WYSOKOSC_MAX);
     let wlasne = wlasne_wycinki(&wycinki)?;
     if !wlasne.is_empty() && !film_flag {
@@ -1567,13 +1583,24 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     }
     let marka_w = w.get("marka").cloned().unwrap_or(Value::Null);
     let mut marka_m = Map::new();
-    marka_m.insert("kolory".to_owned(), marka_w.get("kolory").cloned().unwrap_or(Value::Null));
-    marka_m.insert("charakter".to_owned(), marka_w.get("charakter").cloned().unwrap_or(Value::Null));
+    marka_m.insert(
+        "kolory".to_owned(),
+        marka_w.get("kolory").cloned().unwrap_or(Value::Null),
+    );
+    marka_m.insert(
+        "charakter".to_owned(),
+        marka_w.get("charakter").cloned().unwrap_or(Value::Null),
+    );
     marka_m.insert("css".to_owned(), marka_w.get("css").cloned().unwrap_or(Value::Null));
     wynik.insert("marka".to_owned(), Value::Object(marka_m));
     wynik.insert(
         "zrzutow".to_owned(),
-        Value::from(w.get("zrzuty").and_then(Value::as_array).map(|a| a.len() as i64).unwrap_or(0)),
+        Value::from(
+            w.get("zrzuty")
+                .and_then(Value::as_array)
+                .map(|a| a.len() as i64)
+                .unwrap_or(0),
+        ),
     );
     wynik.insert(
         "plik".to_owned(),

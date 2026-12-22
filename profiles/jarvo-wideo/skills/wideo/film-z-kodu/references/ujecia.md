@@ -1,6 +1,6 @@
 # Ujęcia z kart shotcraft w naszym HTML (`/_lib/jarvo/ujecia.js`)
 
-Czytasz, gdy karta z `inspiracje.py ujecia` ma znak „u nas: ujecia.js …”: zamiast stawiać projekt Remotion,
+Czytasz, gdy karta z `jarvo skrypt inspiracje ujecia` ma znak „u nas: ujecia.js …”: zamiast stawiać projekt Remotion,
 robisz to ujęcie w animacji HTML (`rodzaje-filmu/references/kontrakt-html.md`). Skąd: karty i dema video-shotcraft
 (Vincent Wei, Apache-2.0). Z nich są czasy w klatkach, krzywe, przestrzelenia i limity; kod jest nasz, bez Reacta.
 

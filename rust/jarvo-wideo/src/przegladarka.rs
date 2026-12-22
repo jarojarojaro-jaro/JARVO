@@ -282,7 +282,10 @@ impl Przegladarka {
             bledy: Vec::new(),
             zasoby: Vec::new(),
         };
-        let args: Vec<Value> = ARGS_PRZEGLADARKI.iter().map(|a| Value::String((*a).to_owned())).collect();
+        let args: Vec<Value> = ARGS_PRZEGLADARKI
+            .iter()
+            .map(|a| Value::String((*a).to_owned()))
+            .collect();
         let init = serde_json::json!({
             "op": "init",
             "exe": exe,
@@ -316,11 +319,7 @@ impl Przegladarka {
                 if let Some(h) = self.czytnik_stderr.take() {
                     let _ = h.join();
                 }
-                let err = self
-                    .stderr
-                    .lock()
-                    .map(|s| (*s).clone())
-                    .unwrap_or_default();
+                let err = self.stderr.lock().map(|s| (*s).clone()).unwrap_or_default();
                 let err = err.trim();
                 return Err(blad_przegladarki(if err.is_empty() {
                     "przeglądarka zakończyła proces".to_owned()
@@ -575,11 +574,7 @@ impl Przegladarka {
             }
             _ => None,
         };
-        let tekst = odp
-            .get("tekst")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let tekst = odp.get("tekst").and_then(Value::as_str).unwrap_or("").to_owned();
         Ok(Some(ElementInfo { box_, tekst }))
     }
 

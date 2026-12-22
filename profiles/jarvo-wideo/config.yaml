@@ -1,4 +1,4 @@
-# jarvo-wideo: wideograf. Tokeny @@...@@ podstawia scripts/build.py.
+# jarvo-wideo: wideograf. Tokeny @@...@@ podstawia jarvo skrypt build.
 model:
   provider: "@@PROVIDER@@"
   default: "@@MODEL@@"
@@ -16,7 +16,7 @@ memory:
 
 skills:
   creation_nudge_interval: 20
-  write_approval: true          # nowy albo zmieniony skill czeka na zgodę właściciela (docs/RSI.md §R1, poczekalnia.py)
+  write_approval: true          # nowy albo zmieniony skill czeka na zgodę właściciela (docs/RSI.md §R1, jarvo skrypt poczekalnia)
 
 image_gen:
   provider: openrouter          # domyślny łańcuch modeli wtyczki (jakość → fallback)
@@ -24,8 +24,8 @@ image_gen:
 video_gen:
   provider: openrouter          # katalog modeli pobierany na żywo z OpenRouter
 
-# Narzędzie text_to_speech: głos floty z profiles/_host/config.yaml (Matcha przez jarvo-tts, wstawia scripts/build.py).
-# Filmy: scripts/film.py (domyślnie lokalny polski lektor Matcha przez jarvo-tts z obrazu; Edge do wyboru i jako zapas).
+# Narzędzie text_to_speech: głos floty z profiles/_host/config.yaml (Matcha przez jarvo-tts, wstawia jarvo skrypt build).
+# Filmy: jarvo skrypt film (domyślnie lokalny polski lektor Matcha przez jarvo-tts z obrazu; Edge do wyboru i jako zapas).
 
 platform_toolsets:
   cli: [terminal, file, web, browser, vision, image_gen, video_gen, tts, delegation, memory, skills, todo, session_search]

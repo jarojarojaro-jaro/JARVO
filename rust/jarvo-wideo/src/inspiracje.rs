@@ -24,9 +24,8 @@ use crate::narzedzia;
 use crate::wideo_lib as wl;
 use crate::wzor_py::{wzor_py, wzor_py_granice};
 
-static SCHEMAT: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("schematy/inspiracje.json")).expect("schemat inspiracje.json")
-});
+static SCHEMAT: LazyLock<Value> =
+    LazyLock::new(|| serde_json::from_str(include_str!("schematy/inspiracje.json")).expect("schemat inspiracje.json"));
 
 const REPO: &str = "https://github.com/yihui-dev/awesome-opus5-5-videos";
 const REV: &str = "6cdcea6c01a8bb6af836746017983cff32f465cb";
@@ -135,31 +134,75 @@ const KATEGORIE: [(&str, &str); 10] = [
 ];
 const ENERGIE: [(&str, f64, f64); 3] = [("niska", 0.0, 2.5), ("srednia", 2.5, 3.5), ("wysoka", 3.5, 9.0)];
 const NASZE: [(&str, &str); 16] = [
-    ("crash-zoom-punch", "strona.js uderzenie() (crash zoom w cel strony; najwyżej 2 na film)"),
-    ("smear-multiples", "ruch.js smuga(), duchy(), rozciagniecie() (szybki ruch bez motion bluru)"),
-    ("marker-underline-title", "strona.js zakreslacz() (pas pod tekstem w 0,4–0,8 s)"),
+    (
+        "crash-zoom-punch",
+        "strona.js uderzenie() (crash zoom w cel strony; najwyżej 2 na film)",
+    ),
+    (
+        "smear-multiples",
+        "ruch.js smuga(), duchy(), rozciagniecie() (szybki ruch bez motion bluru)",
+    ),
+    (
+        "marker-underline-title",
+        "strona.js zakreslacz() (pas pod tekstem w 0,4–0,8 s)",
+    ),
     (
         "shot-transitions",
         "rodzaje-filmu/references/ruch-i-kompozycja.md §5 (słownik przejść) + projekt.py przejscie",
     ),
-    ("transition-hidden-cut", "rodzaje-filmu/references/ruch-i-kompozycja.md §5 (ukryte cięcia)"),
-    ("deck-deal-flyin", "ujecia.js rozdanie(), startRozdania(), zapowiedzRozdania() (karty z talii do siatki)"),
-    ("list-stack-press", "ujecia.js stos(), docisk(), podswietlenie(), licznikZdarzen() (stos z dociskiem)"),
-    ("row-embed", "ujecia.js wiersz() (wiersz wpada w swoje miejsce w zrzucie, szew akcentu)"),
-    ("type-and-filter", "ujecia.js pisanie(), filtr(), doSlotu(), klik() (wyszukiwarka i wynik)"),
-    ("paper-title-card", "ujecia.js tytulPapier() (słowa wciskane w papier, jedno słowo-akcent)"),
-    ("odometer-digit-roll", "ujecia.js licznikBebnowy() (cyfry jak w liczniku, najwyżej 6)"),
-    ("beat-cut-moves", "ujecia.js przyspieszenie(), flesz() (cięcia na bit; raz na film)"),
-    ("speed-ramp-freeze", "ujecia.js przemapuj(), sprawdzTempo(), kolko() (zwolnienie i stop-klatka)"),
-    ("depth-layer-moves", "ujecia.js paralaksa(), dollyZoom() (warstwy głębi; dolly raz na film)"),
-    ("outro-group-photo-launch", "ujecia.js grupaElement(), grupaLitera(), grupaKamera() (finał: zdjęcie grupowe)"),
-    ("spotlight-hero-card", "ujecia.js reflektor(), kartaBohatera() (reflektor na bohaterze, wolno)"),
+    (
+        "transition-hidden-cut",
+        "rodzaje-filmu/references/ruch-i-kompozycja.md §5 (ukryte cięcia)",
+    ),
+    (
+        "deck-deal-flyin",
+        "ujecia.js rozdanie(), startRozdania(), zapowiedzRozdania() (karty z talii do siatki)",
+    ),
+    (
+        "list-stack-press",
+        "ujecia.js stos(), docisk(), podswietlenie(), licznikZdarzen() (stos z dociskiem)",
+    ),
+    (
+        "row-embed",
+        "ujecia.js wiersz() (wiersz wpada w swoje miejsce w zrzucie, szew akcentu)",
+    ),
+    (
+        "type-and-filter",
+        "ujecia.js pisanie(), filtr(), doSlotu(), klik() (wyszukiwarka i wynik)",
+    ),
+    (
+        "paper-title-card",
+        "ujecia.js tytulPapier() (słowa wciskane w papier, jedno słowo-akcent)",
+    ),
+    (
+        "odometer-digit-roll",
+        "ujecia.js licznikBebnowy() (cyfry jak w liczniku, najwyżej 6)",
+    ),
+    (
+        "beat-cut-moves",
+        "ujecia.js przyspieszenie(), flesz() (cięcia na bit; raz na film)",
+    ),
+    (
+        "speed-ramp-freeze",
+        "ujecia.js przemapuj(), sprawdzTempo(), kolko() (zwolnienie i stop-klatka)",
+    ),
+    (
+        "depth-layer-moves",
+        "ujecia.js paralaksa(), dollyZoom() (warstwy głębi; dolly raz na film)",
+    ),
+    (
+        "outro-group-photo-launch",
+        "ujecia.js grupaElement(), grupaLitera(), grupaKamera() (finał: zdjęcie grupowe)",
+    ),
+    (
+        "spotlight-hero-card",
+        "ujecia.js reflektor(), kartaBohatera() (reflektor na bohaterze, wolno)",
+    ),
 ];
 
 static RE_AB: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"^[AB]\s+")).expect("regex AB"));
-static RE_DEMO: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&wzor_py(r"##\s*参考实现\s*\n+\s*`?(demos/[^\s`（(]+)")).expect("regex demo")
-});
+static RE_DEMO: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&wzor_py(r"##\s*参考实现\s*\n+\s*`?(demos/[^\s`（(]+)")).expect("regex demo"));
 static RE_ORYGINAL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&wzor_py(r"原片出处[:：]\s*(.+)")).expect("regex oryginal"));
 static RE_ODWROTNY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"`([a-z0-9-]+)`").expect("regex obce"));
@@ -205,10 +248,6 @@ fn prawda(v: Option<&Value>) -> bool {
         Some(Value::Array(a)) => !a.is_empty(),
         Some(Value::Object(m)) => !m.is_empty(),
     }
-}
-
-fn pole<'a>(m: &'a Map<String, Value>, klucz: &str) -> Option<&'a Value> {
-    m.get(klucz)
 }
 
 fn tekst_lub(v: Option<&Value>, domyslny: &str) -> String {
@@ -286,9 +325,9 @@ fn splitlines_py(tekst: &str) -> Vec<&str> {
 
 fn frontmatter(md: &str) -> Map<String, Value> {
     let mut out = Map::new();
-    let blok = md.strip_prefix("---\n").and_then(|rest| {
-        rest.find("\n---").map(|pos| &rest[..pos])
-    });
+    let blok = md
+        .strip_prefix("---\n")
+        .and_then(|rest| rest.find("\n---").map(|pos| &rest[..pos]));
     if let Some(blok) = blok {
         for linia in splitlines_py(blok) {
             let (k, v) = match linia.find(':') {
@@ -313,10 +352,7 @@ fn zrodla_obce(root: &Path) -> HashMap<String, String> {
         Ok(t) => t,
         Err(_) => return out,
     };
-    let sekcja = tekst
-        .split_once("逐卡来源映射")
-        .map(|(_, po)| po)
-        .unwrap_or("");
+    let sekcja = tekst.split_once("逐卡来源映射").map(|(_, po)| po).unwrap_or("");
     for wiersz in splitlines_py(sekcja) {
         let kom: Vec<String> = wiersz
             .trim()
@@ -398,7 +434,9 @@ fn katalog_ujec() -> Result<Vec<Map<String, Value>>, BladSkryptu> {
             if prawda(Some(&v)) {
                 v
             } else {
-                fm.get("一句话").cloned().unwrap_or_else(|| Value::String(String::new()))
+                fm.get("一句话")
+                    .cloned()
+                    .unwrap_or_else(|| Value::String(String::new()))
             }
         };
         let kiedy = {
@@ -409,13 +447,21 @@ fn katalog_ujec() -> Result<Vec<Map<String, Value>>, BladSkryptu> {
                 fm.get("适用").cloned().unwrap_or_else(|| Value::String(String::new()))
             }
         };
-        let zamiar = c.get("intention").cloned().unwrap_or_else(|| Value::String(String::new()));
+        let zamiar = c
+            .get("intention")
+            .cloned()
+            .unwrap_or_else(|| Value::String(String::new()));
         let style: Vec<Value> = c
             .get("styles")
             .and_then(Value::as_array)
             .map(|a| {
                 a.iter()
-                    .map(|st| st.as_object().and_then(|m| m.get("key")).cloned().unwrap_or(Value::Null))
+                    .map(|st| {
+                        st.as_object()
+                            .and_then(|m| m.get("key"))
+                            .cloned()
+                            .unwrap_or(Value::Null)
+                    })
                     .collect()
             })
             .unwrap_or_default();
@@ -443,10 +489,7 @@ fn katalog_ujec() -> Result<Vec<Map<String, Value>>, BladSkryptu> {
         k.insert("kiedy".to_owned(), kiedy);
         k.insert("zamiar".to_owned(), zamiar);
         k.insert("karta".to_owned(), Value::String(plik.to_string_lossy().into_owned()));
-        k.insert(
-            "demo".to_owned(),
-            demo.map(Value::String).unwrap_or(Value::Null),
-        );
+        k.insert("demo".to_owned(), demo.map(Value::String).unwrap_or(Value::Null));
         k.insert("style".to_owned(), Value::Array(style));
         k.insert("tylko_technika".to_owned(), tylko);
         k.insert("u_nas".to_owned(), u_nas);
@@ -585,7 +628,10 @@ fn pokaz_ujecie(k: &Map<String, Value>, pelna: bool) -> String {
 fn cmd_ujecia(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     let karty = katalog_ujec()?;
     if let Some(karta) = pola.get("karta").and_then(Value::as_str) {
-        if let Some(k) = karty.iter().find(|x| x.get("nazwa").and_then(Value::as_str) == Some(karta)) {
+        if let Some(k) = karty
+            .iter()
+            .find(|x| x.get("nazwa").and_then(Value::as_str) == Some(karta))
+        {
             println!("{}", pokaz_ujecie(k, true));
             return Ok(0);
         }
@@ -782,8 +828,7 @@ fn fetch(
     let katalog = wl::cache_dir(&["inspiracje"]).map_err(BladSkryptu::from)?;
     let path = katalog.join(name);
     let teraz = edytor::czas_teraz();
-    let fresh = path.exists()
-        && mtime_s(&path).is_some_and(|m| teraz - m < CACHE_DAYS * 86400.0);
+    let fresh = path.exists() && mtime_s(&path).is_some_and(|m| teraz - m < CACHE_DAYS * 86400.0);
     if refresh || !fresh {
         let wynik = (|| -> Result<(), String> {
             let dane = pobierz(url)?;
@@ -817,12 +862,10 @@ fn from_aim(raw: &str) -> Result<Vec<Value>, BladSkryptu> {
     let mut out = Vec::new();
     for c in cases {
         let Some(c) = c.as_object() else { continue };
-        let id = c
-            .get("id")
-            .ok_or_else(|| BladSkryptu::Traceback {
-                typ: "KeyError".to_owned(),
-                tekst: "'id'".to_owned(),
-            })?;
+        let id = c.get("id").ok_or_else(|| BladSkryptu::Traceback {
+            typ: "KeyError".to_owned(),
+            tekst: "'id'".to_owned(),
+        })?;
         let id_s = str_py(id);
         let pr = c.get("prompt").and_then(Value::as_object);
         let author = c
@@ -885,7 +928,12 @@ fn load(refresh: bool) -> Result<Vec<Value>, BladSkryptu> {
         }
     }
     let aim_url = format!("{AIM_REPO}/{AIM_REV}/data/cases.json");
-    let aim = fetch(&aim_url, &format!("aim-{}.json", &AIM_REV[..12]), refresh, &sprawdz_json)?;
+    let aim = fetch(
+        &aim_url,
+        &format!("aim-{}.json", &AIM_REV[..12]),
+        refresh,
+        &sprawdz_json,
+    )?;
     if let Some(aim) = aim.filter(|r| !r.is_empty()) {
         items.extend(from_aim(&aim)?);
     }
@@ -951,7 +999,12 @@ fn parsuj_csv(raw: &str) -> (Vec<String>, Vec<Vec<Option<String>>>) {
 
 fn drogi(refresh: bool, ile: i64) -> Result<String, BladSkryptu> {
     let url = format!("{ATH_REPO}/{ATH_REV}/data/cases.csv");
-    let raw = fetch(&url, &format!("athemeroy-{}.csv", &ATH_REV[..12]), refresh, &sprawdz_source_url)?;
+    let raw = fetch(
+        &url,
+        &format!("athemeroy-{}.csv", &ATH_REV[..12]),
+        refresh,
+        &sprawdz_source_url,
+    )?;
     let Some(raw) = raw.filter(|r| !r.is_empty()) else {
         return Ok("brak danych o drogach produkcji (sieć); to tylko dodatek".to_owned());
     };
@@ -962,7 +1015,9 @@ fn drogi(refresh: bool, ile: i64) -> Result<String, BladSkryptu> {
     };
     let mut by: Vec<(String, Vec<Vec<Option<String>>>)> = Vec::new();
     for r in wiersze {
-        let klucz = wartosc(&r, "primary_path").filter(|s| !s.is_empty()).unwrap_or_else(|| "?".to_owned());
+        let klucz = wartosc(&r, "primary_path")
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| "?".to_owned());
         match by.iter_mut().find(|(k, _)| *k == klucz) {
             Some((_, lista)) => lista.push(r),
             None => by.push((klucz, vec![r])),
@@ -1053,14 +1108,7 @@ fn rodzaje_lista() -> Vec<&'static str> {
 }
 
 fn rodzaje_json() -> Value {
-    let wz = |k: &str| -> Value {
-        Value::Array(
-            wzorce(k)
-                .iter()
-                .map(|s| Value::String((*s).to_owned()))
-                .collect(),
-        )
-    };
+    let wz = |k: &str| -> Value { Value::Array(wzorce(k).iter().map(|s| Value::String((*s).to_owned())).collect()) };
     let kat = |k: &str| -> Value {
         Value::Array(
             kategorie_rodzaju(k)
@@ -1113,7 +1161,11 @@ fn relevance(item: &Map<String, Value>, rodzaj: &str) -> i64 {
     };
     czesci.push(tekst_lub_pusty("prompt"));
     czesci.push(tekst_lub_pusty("opis"));
-    if let Some(tagi) = item.get("tech_tags").filter(|v| prawda(Some(*v))).and_then(Value::as_array) {
+    if let Some(tagi) = item
+        .get("tech_tags")
+        .filter(|v| prawda(Some(*v)))
+        .and_then(Value::as_array)
+    {
         for t in tagi {
             czesci.push(match t {
                 Value::String(s) => s.clone(),
@@ -1151,11 +1203,7 @@ fn pick(
         if prawda(m.get("prompt_partial")) {
             continue;
         }
-        let text = m
-            .get("prompt")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_lowercase();
+        let text = m.get("prompt").and_then(Value::as_str).unwrap_or("").to_lowercase();
         let rel = relevance(m, rodzaj);
         if rel == 0 {
             continue;
@@ -1181,24 +1229,18 @@ fn pick(
         scored.push((rel.min(4), score(m), m.clone()));
     }
     scored.sort_by(|a, b| {
-        b.0.cmp(&a.0)
-            .then_with(|| b.1.total_cmp(&a.1))
-            .then_with(|| {
-                let sa = a.2.get("slug").and_then(Value::as_str).unwrap_or("");
-                let sb = b.2.get("slug").and_then(Value::as_str).unwrap_or("");
-                sa.cmp(sb)
-            })
+        b.0.cmp(&a.0).then_with(|| b.1.total_cmp(&a.1)).then_with(|| {
+            let sa = a.2.get("slug").and_then(Value::as_str).unwrap_or("");
+            let sb = b.2.get("slug").and_then(Value::as_str).unwrap_or("");
+            sa.cmp(sb)
+        })
     });
     let limit = if ile < 0 {
         (scored.len() as i64 + ile).max(0) as usize
     } else {
         ile as usize
     };
-    Ok(scored
-        .into_iter()
-        .take(limit)
-        .map(|(_, _, m)| m)
-        .collect())
+    Ok(scored.into_iter().take(limit).map(|(_, _, m)| m).collect())
 }
 
 fn show(it: &Map<String, Value>, limit: Option<usize>) -> String {
@@ -1235,9 +1277,7 @@ fn show(it: &Map<String, Value>, limit: Option<usize>) -> String {
     let category = tekst_lub(it.get("category"), "None");
     let post_url = tekst_lub(it.get("post_url"), "");
     let zrodlo = tekst_lub(it.get("zrodlo"), REPO);
-    format!(
-        "## {slug}  ·  @{author}  ·  {category}  ·  {tags}\npost: {post_url} · lista: {zrodlo}\n\n{body}\n"
-    )
+    format!("## {slug}  ·  @{author}  ·  {category}  ·  {tags}\npost: {post_url} · lista: {zrodlo}\n\n{body}\n")
 }
 
 fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
@@ -1286,7 +1326,10 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         }
     }
     let Some(rodzaj) = rodzaj else {
-        return Ok(jarvo_argumenty::blad_argumentow_skryptu(&SCHEMAT, "podaj rodzaj albo --pelny <slug>"));
+        return Ok(jarvo_argumenty::blad_argumentow_skryptu(
+            &SCHEMAT,
+            "podaj rodzaj albo --pelny <slug>",
+        ));
     };
     let found = pick(
         &items,

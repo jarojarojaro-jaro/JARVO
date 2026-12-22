@@ -828,8 +828,16 @@ pub fn od_nowa<P: AsRef<Path>>(python: P, skrypt: &str) -> Result<(), BladSkrypt
     }
 }
 
-pub fn wymagaj_playwright(_skrypt: &str, _flaga: &str, _komunikat: &str, _dopisek: &str) -> Result<(), BladSkryptu> {
-    // W Ruście nie importujemy Pythona: realnym warunkiem jest obecność przeglądarki (ten sam komunikat instalacji).
+pub fn wymagaj_playwright(_skrypt: &str, _flaga: &str, komunikat: &str, dopisek: &str) -> Result<(), BladSkryptu> {
+    // W Ruście nie importujemy Pythona: warunkiem jest node z playwright w ROOT/node (to instaluje `instaluj html`),
+    // a bez niego ten sam komunikat co `narzedzia.py wymagaj_playwright`.
+    let node_ok = system::ktory(OsStr::new("node"), None).is_some();
+    let playwright_ok = NODE.join("node_modules").join("playwright").exists();
+    if !node_ok || !playwright_ok {
+        return Err(BladSkryptu::SystemExit(format!(
+            "{komunikat}: python3 $HERMES_HOME/scripts/narzedzia.py instaluj html{dopisek}"
+        )));
+    }
     wymagaj_przegladarki().map(|_| ())
 }
 
