@@ -1019,7 +1019,11 @@ fn settle(page: &mut Przegladarka, o: &Opcje) -> Result<(), BladSkryptu> {
     Ok(())
 }
 
-pub(crate) fn czekaj_gotowe(page: &mut Przegladarka, warunek: &str, blad_startu: Option<&str>) -> Result<(), BladSkryptu> {
+pub(crate) fn czekaj_gotowe(
+    page: &mut Przegladarka,
+    warunek: &str,
+    blad_startu: Option<&str>,
+) -> Result<(), BladSkryptu> {
     let krokow = TIMEOUT_MS / KROK_GOTOWOSCI_MS;
     let po_bledzie = PO_BLEDZIE_JS_MS / KROK_GOTOWOSCI_MS;
     let mut blad_w: Option<i64> = None;
@@ -1608,7 +1612,7 @@ pub(crate) fn wczytaj_rgb(path: &Path) -> Result<(usize, usize, Vec<u8>), BladSk
     if dane.len() >= 8 && &dane[..8] == b"\x89PNG\r\n\x1a\n" {
         let o = dekoduj_png_rgba(&dane)?;
         let mut rgb = Vec::with_capacity(o.w * o.h * 3);
-        for px in o.px.chunks_exact(4) {
+        for px in o.px.as_chunks::<4>().0 {
             rgb.extend_from_slice(&px[..3]);
         }
         return Ok((o.w, o.h, rgb));

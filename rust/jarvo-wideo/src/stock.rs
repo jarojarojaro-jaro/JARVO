@@ -21,9 +21,8 @@ use crate::edytor::{self, py_float_str, zaokraglij};
 use crate::inspiracje::blad_transportu_urllib;
 use crate::wideo_lib as wl;
 
-static SCHEMAT: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("schematy/stock.json")).expect("schemat stock.json")
-});
+static SCHEMAT: LazyLock<Value> =
+    LazyLock::new(|| serde_json::from_str(include_str!("schematy/stock.json")).expect("schemat stock.json"));
 
 const UA: &str = "Jarvo-Wideograf/1.0 (+https://github.com/)";
 const LICENSES: [(&str, &str); 2] = [
@@ -48,10 +47,7 @@ const OV_NA_STRONIE: [(&str, &str); 3] = [
     ("by", "creativecommons.org/licenses/by/{wersja}"),
 ];
 const OV_NAZWY: [(&str, &str); 3] = [
-    (
-        "cc0",
-        "CC0 1.0 (domena publiczna): bez podpisu, także komercyjnie",
-    ),
+    ("cc0", "CC0 1.0 (domena publiczna): bez podpisu, także komercyjnie"),
     (
         "pdm",
         "Public Domain Mark (domena publiczna): bez podpisu, także komercyjnie",
@@ -455,7 +451,10 @@ fn ov_nazwa(kod: &str) -> &'static str {
 }
 
 fn ov_naglowki() -> Wynik<Vec<(String, String)>> {
-    let cid = std::env::var("OPENVERSE_CLIENT_ID").unwrap_or_default().trim().to_owned();
+    let cid = std::env::var("OPENVERSE_CLIENT_ID")
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
     let sec = std::env::var("OPENVERSE_CLIENT_SECRET")
         .unwrap_or_default()
         .trim()
@@ -471,10 +470,11 @@ fn ov_naglowki() -> Wynik<Vec<(String, String)>> {
     {
         let id = t.get("id").and_then(Value::as_str).unwrap_or("");
         let do_czas = t.get("do").and_then(Value::as_f64).unwrap_or(0.0);
-        if id == cid.as_str() && do_czas > teraz + 60.0 {
-            if let Some(token) = t.get("token").and_then(Value::as_str) {
-                return Ok(vec![("Authorization".to_owned(), format!("Bearer {token}"))]);
-            }
+        if id == cid.as_str()
+            && do_czas > teraz + 60.0
+            && let Some(token) = t.get("token").and_then(Value::as_str)
+        {
+            return Ok(vec![("Authorization".to_owned(), format!("Bearer {token}"))]);
         }
     }
     let dane = format!(
@@ -504,7 +504,11 @@ fn ov_naglowki() -> Wynik<Vec<(String, String)>> {
                     return Ok(Vec::new());
                 }
             };
-            let token = json.get("access_token").and_then(Value::as_str).unwrap_or("").to_owned();
+            let token = json
+                .get("access_token")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_owned();
             let wygasa = json.get("expires_in").and_then(Value::as_f64).unwrap_or(3600.0);
             let mut m = Map::new();
             m.insert("id".to_owned(), Value::String(cid));
@@ -649,9 +653,7 @@ fn sprawdz_strone(it: &Value) -> Wynik<()> {
 }
 
 fn szczyt(path: &Path) -> Option<f64> {
-    if system::ktory(std::ffi::OsStr::new("ffmpeg"), None).is_none() {
-        return None;
-    }
+    system::ktory(std::ffi::OsStr::new("ffmpeg"), None)?;
     let args: Vec<String> = vec![
         "-nostdin".to_owned(),
         "-hide_banner".to_owned(),
@@ -673,7 +675,9 @@ fn szczyt(path: &Path) -> Option<f64> {
     }
     let bajty = &wyjscie.stdout[..wyjscie.stdout.len() / 2 * 2];
     let a: Vec<i16> = bajty
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|b| i16::from_le_bytes([b[0], b[1]]))
         .collect();
     let okno = 80usize;
@@ -682,11 +686,7 @@ fn szczyt(path: &Path) -> Option<f64> {
     let mut i = 0usize;
     while i < a.len() {
         let koniec = (i + okno).min(a.len());
-        let m = a[i..koniec]
-            .iter()
-            .map(|x| (*x as i32).abs())
-            .max()
-            .unwrap_or(0);
+        let m = a[i..koniec].iter().map(|x| (*x as i32).abs()).max().unwrap_or(0);
         if m > best {
             best = m;
             gdzie = i;
@@ -710,10 +710,8 @@ fn deliver(path: &Path, meta: &Value, dest: Option<&Path>) -> Wynik<(PathBuf, Va
         fs::create_dir_all(dest)?;
         let nazwa = path.file_name().map(|s| s.to_os_string()).unwrap_or_default();
         let target = dest.join(nazwa);
-        if !target.exists() {
-            if fs::hard_link(path, &target).is_err() {
-                fs::copy(path, &target)?;
-            }
+        if !target.exists() && fs::hard_link(path, &target).is_err() {
+            fs::copy(path, &target)?;
         }
         wl::write_json(&target.with_extension("json"), meta)?;
         return Ok((target, meta.clone()));
@@ -772,14 +770,15 @@ fn download_audio(item_id: &str, dest: Option<&Path>) -> Wynik<(PathBuf, Value)>
     }
     meta.insert(
         "plik".to_owned(),
-        Value::String(path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()),
+        Value::String(
+            path.file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        ),
     );
     meta.insert("licencja".to_owned(), Value::String(licencja_audio(&it)));
     meta.insert("podpis_wymagany".to_owned(), Value::Bool(kod == "by"));
-    meta.insert(
-        "szczyt".to_owned(),
-        szczyt(&path).map(num).unwrap_or(Value::Null),
-    );
+    meta.insert("szczyt".to_owned(), szczyt(&path).map(num).unwrap_or(Value::Null));
     meta.insert("sprawdzono".to_owned(), Value::String(dzis_iso()));
     let meta_v = Value::Object(meta);
     wl::write_json(&meta_p, &meta_v)?;
@@ -830,7 +829,11 @@ fn fale_arkusz(items: &[Value], out: &Path, cols: usize) -> Wynik<Option<PathBuf
             fs::write(&src, &dane)?;
             let cell = tmp.join(format!("cell{:02}.png", cells.len()));
             let sek = it.get("sek").and_then(Value::as_f64).unwrap_or(0.0);
-            let kod = it.get("licencja_kod").and_then(Value::as_str).unwrap_or("").to_uppercase();
+            let kod = it
+                .get("licencja_kod")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_uppercase();
             let opis = format!("{nr}  {} s  {kod}", py_float_str(sek));
             let fala = "color=c=0x15171C:s=560x150[t];[0:a]showwavespic=s=560x150:split_channels=0:scale=sqrt:\
                         colors=0x4FD1C5[f];[t][f]overlay=format=auto,pad=580:190:10:34:color=0x15171C";
@@ -861,10 +864,7 @@ fn fale_arkusz(items: &[Value], out: &Path, cols: usize) -> Wynik<Option<PathBuf
                 "-i".to_owned(),
                 tmp.join("cell%02d.png").to_string_lossy().into_owned(),
                 "-vf".to_owned(),
-                format!(
-                    "tile={}x{rows}:padding=4:color=0x0B0D12",
-                    cols.min(cells.len())
-                ),
+                format!("tile={}x{rows}:padding=4:color=0x0B0D12", cols.min(cells.len())),
                 "-frames:v".to_owned(),
                 "1".to_owned(),
                 out.to_string_lossy().into_owned(),
@@ -956,9 +956,11 @@ fn pick_file(item: &Value, fmt: &str) -> Wynik<Value> {
     let ok: Vec<&Value> = files
         .iter()
         .filter(|f| {
-            f.get("szer").and_then(Value::as_f64).unwrap_or(0.0).min(
-                f.get("wys").and_then(Value::as_f64).unwrap_or(0.0),
-            ) >= need
+            f.get("szer")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0)
+                .min(f.get("wys").and_then(Value::as_f64).unwrap_or(0.0))
+                >= need
         })
         .collect();
     if !ok.is_empty() {
@@ -1003,10 +1005,7 @@ fn lookup(item_id: &str, kind: &str) -> Wynik<Value> {
     let ks = keys();
     let key = ks.iter().find(|(p, _)| p.as_str() == prov).map(|(_, k)| k.clone());
     let Some(key) = key else {
-        return Err(stock(format!(
-            "{item_id}: brak klucza {}_API_KEY",
-            prov.to_uppercase()
-        )));
+        return Err(stock(format!("{item_id}: brak klucza {}_API_KEY", prov.to_uppercase())));
     };
     if prov == "pexels" {
         let url = if kind == "wideo" {
@@ -1116,7 +1115,11 @@ fn download(item: &Value, fmt: &str, kind: &str, dest: Option<&Path>) -> Wynik<(
     let video: HashSet<&str> = wl::VIDEO_EXT.iter().copied().collect();
     let image: HashSet<&str> = wl::IMAGE_EXT.iter().copied().collect();
     if !video.contains(&ext.as_str()) && !image.contains(&ext.as_str()) {
-        ext = if typ == "wideo" { ".mp4".to_owned() } else { ".jpg".to_owned() };
+        ext = if typ == "wideo" {
+            ".mp4".to_owned()
+        } else {
+            ".jpg".to_owned()
+        };
     }
     let katalog = wl::cache_dir(&["stock", "pliki"])?;
     let id = py_str(item.get("id").unwrap_or(&Value::Null)).replace(':', "-");
@@ -1135,7 +1138,11 @@ fn download(item: &Value, fmt: &str, kind: &str, dest: Option<&Path>) -> Wynik<(
         .unwrap_or("");
     meta.insert(
         "plik".to_owned(),
-        Value::String(path.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()),
+        Value::String(
+            path.file_name()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        ),
     );
     meta.insert("szer".to_owned(), wart(&f, "szer"));
     meta.insert("wys".to_owned(), wart(&f, "wys"));
@@ -1204,7 +1211,8 @@ fn contact_sheet(items: &[Value], out: &Path, cols: usize) -> Wynik<Option<PathB
             };
             fs::write(&src, &dane)?;
             let cell = tmp.join(format!("cell{:02}.png", cells.len()));
-            let base = "scale=360:360:force_original_aspect_ratio=decrease,pad=380:400:(ow-iw)/2:(oh-ih)/2+14:color=0x15171C";
+            let base =
+                "scale=360:360:force_original_aspect_ratio=decrease,pad=380:400:(ow-iw)/2:(oh-ih)/2+14:color=0x15171C";
             let z_etykieta = format!(
                 "{base},drawtext=text='{nr}'{}:x=10:y=4:fontsize=26:fontcolor=white:box=1:boxcolor=0xD62D20:boxborderw=6",
                 wl::drawtext_kroj()
@@ -1232,10 +1240,7 @@ fn contact_sheet(items: &[Value], out: &Path, cols: usize) -> Wynik<Option<PathB
                 "-i".to_owned(),
                 tmp.join("cell%02d.png").to_string_lossy().into_owned(),
                 "-vf".to_owned(),
-                format!(
-                    "tile={}x{rows}:padding=4:color=0x0B0D12",
-                    cols.min(cells.len())
-                ),
+                format!("tile={}x{rows}:padding=4:color=0x0B0D12", cols.min(cells.len())),
                 "-frames:v".to_owned(),
                 "1".to_owned(),
                 "-q:v".to_owned(),
@@ -1345,7 +1350,10 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                     println!("{nr:>2}. {id:<48} {sek:>6.2} s  {kod:<4} {tytul}  ({autor})");
                 }
                 if let Some(s) = &sheet {
-                    println!("Arkusz fal: {}  (numery = kolejność powyżej)", czysc_sciezke(&s.to_string_lossy()));
+                    println!(
+                        "Arkusz fal: {}  (numery = kolejność powyżej)",
+                        czysc_sciezke(&s.to_string_lossy())
+                    );
                 }
                 if items.is_empty() {
                     println!(
@@ -1389,7 +1397,10 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                     println!("{nr:>2}. {id:<18} {szer}×{wys}{dur}  {autor}  {strona}");
                 }
                 if let Some(s) = &sheet {
-                    println!("Arkusz: {}  (numery = kolejność powyżej)", czysc_sciezke(&s.to_string_lossy()));
+                    println!(
+                        "Arkusz: {}  (numery = kolejność powyżej)",
+                        czysc_sciezke(&s.to_string_lossy())
+                    );
                 }
                 if items.is_empty() {
                     println!("Brak wyników: spróbuj prostszego zapytania po angielsku (np. 'coffee beans').");
@@ -1429,12 +1440,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             let (path, meta) = download_any(&item_id, &format, &typ, do_dir.as_deref())?;
             let autor = meta.get("autor").and_then(Value::as_str).unwrap_or("?");
             let zrodlo = meta.get("zrodlo").and_then(Value::as_str).unwrap_or("");
-            println!(
-                "{}  ({}, {})",
-                czysc_sciezke(&path.to_string_lossy()),
-                autor,
-                zrodlo
-            );
+            println!("{}  ({}, {})", czysc_sciezke(&path.to_string_lossy()), autor, zrodlo);
         }
         Ok(0)
     })();

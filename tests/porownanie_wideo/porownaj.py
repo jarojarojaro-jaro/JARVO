@@ -134,11 +134,13 @@ def main(argv: list[str]) -> int:
                 if nazwa in ("twarze", "klipy", "montaz"):
                     ep["JARVO_TOOLS_PYTHON"] = os.environ["PROBA_WIDEO_PYTHON"]
                     er["JARVO_TOOLS_PYTHON"] = os.environ["PROBA_WIDEO_PYTHON"]
-                # Pythona 3.13 na flota-02 nie ma Pillow (krytyka.py w ciecie.py sprawdz, kadry.py); pyort to 3.12
-                # z PIL i numpy. Dla ciecie/kadry argparse daje identyczne wyjście co 3.13; krytyka --help/błąd
-                # uruchamiamy 3.13 (jak resztę), bo 3.12 inaczej zawija listę podkomend w użyciu, a Pillow
-                # potrzebuje tylko `ciecia`.
-                if nazwa in ("ciecie", "kadry") or (nazwa == "krytyka" and args[:1] == ["ciecia"]):
+                # Pythona 3.13 na flota-02 nie ma Pillow (krytyka.py w ciecie.py sprawdz, kadry.py, malarz.py,
+                # dwa_ekrany.py, maskotka.py); pyort to 3.12 z PIL i numpy. Dla ciecie/kadry/malarz/dwa_ekrany/
+                # maskotki argparse daje identyczne wyjście co 3.13; krytyka --help/błąd uruchamiamy 3.13 (jak
+                # resztę), bo 3.12 inaczej zawija listę podkomend w użyciu, a Pillow potrzebuje tylko `ciecia`.
+                if nazwa in ("ciecie", "kadry", "malarz", "dwa_ekrany", "maskotka") or (
+                    nazwa == "krytyka" and args[:1] == ["ciecia"]
+                ):
                     py_exe = os.environ["PROBA_WIDEO_PYTHON"]
             py = [py_exe, "-B", "-c", PROBA_LOSOWANIA, str(skrypty[nazwa])]
             rs = [str(jarvo), "skrypt", nazwa]

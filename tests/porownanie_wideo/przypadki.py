@@ -266,6 +266,77 @@ RYSO_SLOWA = json.dumps([
 ], ensure_ascii=False).encode()
 
 
+def _png_rgb(w, h, px):
+    import struct
+    import zlib
+
+    rows = b"".join(b"\x00" + b"".join(bytes(px(x, y)) for x in range(w)) for y in range(h))
+
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(rows, 6))
+        + chunk(b"IEND", b"")
+    )
+
+
+def _zielony_png():
+    def px(x, y):
+        if 20 <= x < 60 and 15 <= y < 45:
+            return (200, 30, 30)
+        if 80 <= x < 110 and 30 <= y < 70:
+            return (30, 30, 200)
+        if 60 <= x < 65 and 20 <= y < 25:
+            return (90, 200, 90)
+        return (0, 255, 0)
+
+    return _png_rgb(120, 80, px)
+
+
+def _bialy_png():
+    def px(x, y):
+        if 15 <= x < 45 and 10 <= y < 50:
+            return (20, 20, 20)
+        if 70 <= x < 100 and 15 <= y < 60:
+            return (80, 40, 160)
+        return (255, 255, 255)
+
+    return _png_rgb(120, 70, px)
+
+
+TTS_STUB = b'''#!/usr/bin/python3
+import json, math, struct, sys, wave
+plan = json.load(open(sys.argv[2], encoding="utf-8"))
+out = []
+for job in plan:
+    with wave.open(job["wyjscie"], "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(24000)
+        n = int(24000 * 0.6)
+        w.writeframes(b"".join(struct.pack("<h", int(6000 * math.sin(2 * math.pi * 440 * i / 24000))) for i in range(n)))
+    out.append({"zdania": [[0.0, 0.6, job["tekst"]]]})
+print(json.dumps(out, ensure_ascii=False))
+'''
+
+STT_STUB = b'''#!/usr/bin/python3
+import sys
+srt = sys.argv[sys.argv.index("--srt") + 1]
+nl = chr(10)
+open(srt, "w", encoding="utf-8").write(
+    "1" + nl + "00:00:00,000 --> 00:00:00,300" + nl + "Dzie" + chr(324) + "n" + nl + nl +
+    "2" + nl + "00:00:00,300 --> 00:00:00,600" + nl + "dobry" + nl + nl)
+'''
+
+POMIAR_ZLY = json.dumps({
+    "odcisk": "zly",
+    "ustawienia": {"dlugosc": 1},
+    "pokrycie": {"pelne": False, "tryb": "szybki", "hz": 4},
+    "werdykt": {"ok": False, "bledy": 2},
+}, ensure_ascii=False).encode()
+
+
 def przypadki():
     yield ("narzedzia", [], {}, b"")
     yield ("narzedzia", ["sprawdz"], {}, b"")
@@ -534,3 +605,73 @@ def przypadki():
     yield ("rysowany", ["film", "brak", "-o", "x.mp4"], {}, b"")
     yield ("rysowany", ["wzor", "nie-ma"], {}, b"")
     yield ("rysowany", ["nowy", "x", "--styl", "chalk", "--"], {}, b"")
+
+    # malarz
+    yield ("malarz", ["style"], {}, b"")
+    yield ("malarz", ["style", "--json"], {}, b"")
+    yield ("malarz", ["style", "--szukaj", "noc"], {}, b"")
+    yield ("malarz", ["style", "--szukaj", "nie-ma-takiego"], {}, b"")
+    yield ("malarz", ["wzor", "nie-ma"], {}, b"")
+    yield ("malarz", ["wzor", "09_postimp"], {}, b"")
+    yield ("malarz", ["galeria", "--t", "5"], {}, b"")
+    yield ("malarz", ["nowy", "out/film", "--styl", "09_postimp"], {}, b"")
+    yield ("malarz", ["nowy", "out/film", "--styl", "09_postimp,09_postimp"], {}, b"")
+    yield ("malarz", ["nowy", "out/film", "--styl", "nie-ma"], {}, b"")
+    yield ("malarz", ["nowy", "out/film", "--styl", "09_postimp", "--osemki", "0"], {}, b"")
+    yield ("malarz", ["wytnij", "brak.png", "-o", "out"], {}, b"")
+    yield ("malarz", ["potnij", "brak.png", "-o", "x"], {}, b"")
+    yield ("malarz", ["wytnij", "arkusz.png", "-o", "sprites"], {"arkusz.png": _zielony_png()}, b"")
+    yield ("malarz", ["wytnij", "arkusz.png", "-o", "sprites", "--soft", "20", "--hard", "90", "--pad", "2"],
+           {"arkusz.png": _zielony_png()}, b"")
+    yield ("malarz", ["potnij", "arkusz.png", "-o", "klatki/chod"], {"arkusz.png": _zielony_png()}, b"")
+    yield ("malarz", ["potnij", "arkusz.png", "-o", "klatki/chod", "--pick", "1"], {"arkusz.png": _zielony_png()}, b"")
+    yield ("malarz", ["potnij", "papier.png", "-o", "klatki/poza", "--white"], {"papier.png": _bialy_png()}, b"")
+
+    # stock (bez kluczy API: sprawdzenie komunikatów, bez sieci)
+    yield ("stock", ["szukaj", "coffee beans"], {}, b"")
+    yield ("stock", ["szukaj", "coffee", "--typ", "zdjecie", "--format", "1:1", "--json"], {}, b"")
+    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--rodzaj", "tlo", "--licencja", "by"], {}, b"")
+    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--ile", "3", "--json"], {}, b"")
+    yield ("stock", ["pobierz", "zly:1"], {}, b"")
+    yield ("stock", ["pobierz", "pexels:123"], {}, b"")
+    yield ("stock", ["pobierz", "openverse:zly!"], {}, b"")
+    yield ("stock", ["pobierz", "openverse:abc123", "--typ", "dzwiek"], {}, b"")
+
+    # assety (bez przeglądarki: walidacja przed startem)
+    yield ("assety", ["http://127.0.0.1:1/", "--wycinki", "cta=.btn"], {}, b"")
+    yield ("assety", ["http://127.0.0.1:1/", "--wycinki", "zły wycinek=.x"], {}, b"")
+    yield ("assety", ["http://127.0.0.1:1/", "--wycinki", "zły wycinek=.x", "--film"], {}, b"")
+    yield ("assety", ["http://127.0.0.1:1/"], {}, b"")
+    yield ("assety", ["http://127.0.0.1:1/", "--film"], {}, b"")
+
+    # html_wideo (ścieżki bez przeglądarki: aktualny i błędy przed startem)
+    yield ("html_wideo", ["aktualny", "index.html", "--raport", "pomiar.json"],
+           {"index.html": HTML.encode()}, b"")
+    yield ("html_wideo", ["aktualny", "index.html", "--raport", "pomiar.json"],
+           {"index.html": HTML.encode(), "pomiar.json": POMIAR_ZLY}, b"")
+    yield ("html_wideo", ["klatki", "index.html", "--czasy", "0,1", "--out", "k"],
+           {"index.html": HTML.encode()}, b"")
+    yield ("html_wideo", ["klatki", "index.html", "--czasy", "zle", "--out", "k"],
+           {"index.html": HTML.encode()}, b"")
+    yield ("html_wideo", ["wideo", "index.html", "--dlugosc", "1", "-o", "x.mp4"],
+           {"index.html": HTML.encode()}, b"")
+    yield ("html_wideo", ["pomiar", "index.html", "--dlugosc", "1"], {"index.html": HTML.encode()}, b"")
+    yield ("html_wideo", ["pomiar", "http://127.0.0.1:1/", "--dlugosc", "1"], {}, b"")
+    yield ("html_wideo", ["lottie", "brak.json"], {}, b"")
+
+    # lektor_linie (atrapa jarvo-tts; bez jarvo-stt nie ma cache z czasem pliku)
+    LINIE = json.dumps([
+        {"id": "l01", "text": "Dzień dobry", "speed": 0.95},
+        {"id": "l02", "text": "Krótki film", "glos": "pl-PL-Matcha-Damski"},
+    ], ensure_ascii=False).encode()
+    lektor_pliki = {"lines.json": LINIE, "bin/jarvo-tts": TTS_STUB}
+    yield ("lektor_linie", ["lines.json", "voices"], lektor_pliki, b"")
+    yield ("lektor_linie", ["lines.json", "voices", "--glos", "pl-PL-Matcha-Damski", "--tempo", "+5%"], lektor_pliki, b"")
+    yield ("lektor_linie", ["brak.json", "voices"], {"bin/jarvo-tts": TTS_STUB}, b"")
+    yield ("lektor_linie", ["lines.json", "voices"], {"lines.json": b"["}, b"")
+    yield ("lektor_linie", ["lines.json", "voices"], {"lines.json": LINIE}, b"")
+    yield ("lektor_linie", ["lines.json", "voices", "--sprawdz"], lektor_pliki, b"")
+
+    # flota-jarva
+    yield ("flota-jarva", ["wynik.json"], {}, b"")
+    yield ("flota-jarva", [], {}, b"")

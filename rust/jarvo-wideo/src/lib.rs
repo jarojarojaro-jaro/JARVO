@@ -11,6 +11,7 @@ pub mod ciecie;
 pub mod edytor;
 pub mod eksport_nle;
 pub mod film;
+pub mod flota_jarva;
 pub mod gramatyka;
 pub mod html_wideo;
 pub mod inspiracje;
@@ -19,6 +20,7 @@ pub mod klipy;
 pub mod kolor;
 pub mod kolor_math;
 pub mod krytyka;
+pub mod lektor_linie;
 pub mod malarz;
 pub mod maska;
 pub mod montaz;
@@ -38,6 +40,7 @@ pub mod retime;
 pub mod ruchy;
 pub mod rysowany;
 pub mod rytm;
+pub mod stock;
 mod tor;
 pub mod twarze;
 pub mod typografia;
@@ -71,6 +74,7 @@ pub const NAZWY: &[&str] = &[
     "assety",
     "ciecie",
     "film",
+    "flota-jarva",
     "gramatyka",
     "html_wideo",
     "inspiracje",
@@ -78,6 +82,7 @@ pub const NAZWY: &[&str] = &[
     "klipy",
     "kolor",
     "krytyka",
+    "lektor_linie",
     "malarz",
     "maska",
     "montaz",
@@ -91,6 +96,7 @@ pub const NAZWY: &[&str] = &[
     "ruchy",
     "rysowany",
     "rytm",
+    "stock",
     "twarze",
     "typografia",
     "voxel",
@@ -103,6 +109,7 @@ pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
         "assety" => Some(assety::uruchom(argv)),
         "ciecie" => Some(ciecie::uruchom(argv)),
         "film" => Some(film::uruchom(argv)),
+        "flota-jarva" => Some(flota_jarva::uruchom(argv)),
         "gramatyka" => Some(gramatyka::uruchom(argv)),
         "html_wideo" => Some(html_wideo::uruchom(argv)),
         "inspiracje" => Some(inspiracje::uruchom(argv)),
@@ -110,6 +117,7 @@ pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
         "klipy" => Some(klipy::uruchom(argv)),
         "kolor" => Some(kolor::uruchom(argv)),
         "krytyka" => Some(krytyka::uruchom(argv)),
+        "lektor_linie" => Some(lektor_linie::uruchom(argv)),
         "malarz" => Some(malarz::uruchom(argv)),
         "maska" => Some(maska::uruchom(argv)),
         "montaz" => Some(montaz::uruchom(argv)),
@@ -123,6 +131,7 @@ pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
         "ruchy" => Some(ruchy::uruchom(argv)),
         "rysowany" => Some(rysowany::uruchom(argv)),
         "rytm" => Some(rytm::uruchom(argv)),
+        "stock" => Some(stock::uruchom(argv)),
         "twarze" => Some(twarze::uruchom(argv)),
         "typografia" => Some(typografia::uruchom(argv)),
         "voxel" => Some(voxel::uruchom(argv)),
