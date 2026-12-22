@@ -61,7 +61,7 @@ REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-from jarvo import hermes, sciezki, srodowisko  # noqa: E402
+import natywnie_wspolne as nw  # noqa: E402
 
 GLOS_CICHO = json.dumps({"glos": "meski", "tempo": "normalnie", "cisza": True})
 STRUMIEN = re.compile(r"/api/plugins/jarvo-hq/strumien\?")
@@ -105,29 +105,29 @@ def _argumenty(argv=None) -> argparse.Namespace:
     ap.add_argument("--folder", action="store_true",
                     help="punkt 6 klika też „Pokaż w folderze” (otwiera prawdziwe okno menedżera plików)")
     ap.add_argument("--restart-panelu", action="store_true",
-                    help="punkt 7: restart panelu przez nadzorcę i samodzielne przeładowanie karty (nowy token)")
+                    help="punkt 7: restart Jarva: otwarta karta działa dalej")
     ap.add_argument("--punkty", default="", help="np. 1,5: tylko te punkty (zrzuty 5 potrzebują wątku z punktu 4)")
     return ap.parse_args(argv)
 
 
 # ----------------------------------------------------------------------------------------------- instalacja
 
-def uklad(a) -> sciezki.Uklad:
+def uklad(a) -> nw.Uklad:
     env = dict(os.environ)
     if a.korzen:
         env["JARVO_ROOT"] = a.korzen
-    return sciezki.uklad(env)
+    return nw.uklad(env)
 
 
-def port_panelu(u: sciezki.Uklad) -> int:
-    tekst = os.environ.get("JARVO_PANEL_PORT") or srodowisko.wczytaj_json(u.stan / "ustawienia.json").get(
+def port_panelu(u: nw.Uklad) -> int:
+    tekst = os.environ.get("JARVO_PANEL_PORT") or nw.wczytaj_json(u.stan / "ustawienia.json").get(
         "JARVO_PANEL_PORT") or "9119"
     return int(str(tekst).strip())
 
 
-def przegladarka_instalacji(u: sciezki.Uklad) -> str | None:
+def przegladarka_instalacji(u: nw.Uklad) -> str | None:
     """CHROME_PATH z `<stan>/narzedzia.json` (chrome-headless-shell z manifestu, env narzędzia)."""
-    for wpis in srodowisko.narzedzia(u).values():
+    for wpis in nw.narzedzia(u).values():
         sciezka = ((wpis or {}).get("env") or {}).get("CHROME_PATH") if isinstance(wpis, dict) else None
         if sciezka and Path(sciezka).is_file():
             return sciezka
@@ -163,7 +163,7 @@ class Stan:
     """Pliki, które test zmienia: kopia przed testem i powrót po nim (USER.md, config.yaml profilu jarvo,
     state/pierwsza-sesja.json; nawyki.db przez API kopii SQLite, bo panel trzyma ją otwartą)."""
 
-    def __init__(self, u: sciezki.Uklad, katalog: Path):
+    def __init__(self, u: nw.Uklad, katalog: Path):
         jd = u.jarvo_dane
         self.pliki = {"user_md": jd / "knowledge" / "user" / "USER.md",
                       "config_jarvo": u.dane / "profiles" / "jarvo" / "config.yaml",
@@ -254,14 +254,13 @@ class Atrapa:
             self.proc.wait(timeout=10)
 
 
-def mozg_z_atrapy(u: sciezki.Uklad, atrapa: Atrapa) -> None:
+def mozg_z_atrapy(u: nw.Uklad, atrapa: Atrapa) -> None:
     """Profil jarvo na atrapie: `hermes -p jarvo config set` (to samo CLI, którym instalator ustawia profile)."""
-    checkout = Path(srodowisko.biezace(u).get("hermes") or "")
-    musi(srodowisko.hermes_python(checkout).is_file(), f"brak Pythona Hermesa w {checkout}")
-    env = srodowisko.srodowisko(u)
+    musi(nw.hermes_python(u).is_file(), f"brak Pythona Hermesa: {nw.hermes_python(u)}")
+    env = nw.srodowisko(u)
     for klucz, wartosc in (("model.provider", "custom"), ("model.base_url", atrapa.adres("jarvo")),
                            ("model.default", "atrapa")):
-        r = subprocess.run(hermes.argv_hermesa(checkout, "-p", "jarvo", "config", "set", klucz, wartosc), env=env,
+        r = subprocess.run(nw.argv_hermesa(u, "-p", "jarvo", "config", "set", klucz, wartosc), env=env,
                            cwd=str(u.dane), capture_output=True, text=True, encoding="utf-8", errors="replace",
                            timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0)
         musi(r.returncode == 0, f"hermes -p jarvo config set {klucz}: kod {r.returncode} {r.stderr[-300:]}")
@@ -575,27 +574,23 @@ def punkt_pliki(ctx, strona, base: str, u, wyniki: Path, zrzuty: list, sprzatani
 
 
 def punkt_restart(strona, base: str, u) -> dict:
-    """Restart panelu (nowy token sesji): otwarta karta dostaje 401, przeładowuje się sama raz i działa dalej (W11)."""
-    from jarvo import nadzorca
-    przed = strona.evaluate("() => window.__HERMES_SESSION_TOKEN__")
+    """Restart panelu przez nadzorcę: otwarta karta działa dalej bez przeładowania (token sesji zostaje ten sam)."""
     strona.goto(base + "/jarvo#/")
     strona.wait_for_selector("[data-jarvo-korzen]", timeout=30000)
-    nadzorca.polacz(u).restart("panel")
-    koniec, nowy = time.monotonic() + 180, None
-    while time.monotonic() < koniec:             # przeładowanie niszczy kontekst strony: pytamy w pętli
-        try:
-            nowy = strona.evaluate("() => window.__HERMES_SESSION_TOKEN__ || null")
-        except Exception:                          # noqa: BLE001 - strona właśnie się przeładowuje
-            nowy = None
-        if nowy and nowy != przed:
-            break
+    strona.evaluate("() => { window.__probaRestartu = true; }")
+    token = strona.evaluate("() => window.__HERMES_SESSION_TOKEN__")
+    for polecenie in ("down", "up"):
+        r = subprocess.run(nw.argv_jarva(u, polecenie), capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", timeout=400, creationflags=nw.NO_WINDOW)
+        musi(r.returncode == 0, f"jarvo {polecenie}: kod {r.returncode} {(r.stderr or r.stdout)[-300:]}")
+    koniec, kod = time.monotonic() + 120, 0
+    while time.monotonic() < koniec and kod != 200:
+        kod = strona.evaluate("""async t => { try { return (await fetch('/api/plugins/jarvo-hq/me',
+            {headers: {'X-Hermes-Session-Token': t}})).status; } catch (e) { return 0; } }""", token)
         time.sleep(1)
-    musi(nowy and nowy != przed, "po restarcie panelu karta nie przeładowała się sama z nowym tokenem")
-    strona.wait_for_selector("[data-jarvo-korzen]", timeout=60000)
-    strona.wait_for_timeout(3000)
-    po = strona.evaluate("() => ({hash: location.hash, sciezka: location.pathname})")
-    musi(po["sciezka"] == "/jarvo", f"po restarcie panelu: {po}")
-    return {"nowy_token": True, **po}
+    musi(kod == 200, f"po restarcie panelu stara karta dostaje kod {kod}")
+    musi(strona.evaluate("() => window.__probaRestartu === true"), "karta przeładowała się po restarcie panelu")
+    return {"karta": "działa dalej"}
 
 
 def punkt_zrzuty(browser, ctx, base: str, watek: str | None, wyniki: Path, zrzuty: list,

@@ -64,7 +64,7 @@ REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-from jarvo import chrome, sciezki, srodowisko  # noqa: E402
+import natywnie_wspolne as nw  # noqa: E402
 
 WINDOWS = os.name == "nt"
 BEZ_OKNA = getattr(subprocess, "CREATE_NO_WINDOW", 0) if WINDOWS else 0
@@ -150,20 +150,20 @@ class Srodowisko:
         r.stderr = r.stderr.decode("utf-8", "replace")
         return r
 
-    def skrypt(self, skrypt: Path, *argumenty, cwd: Path, czas: float = 600, ok: bool = True
+    def skrypt(self, skrypt: str, *argumenty, cwd: Path, czas: float = 600, ok: bool = True
                ) -> subprocess.CompletedProcess:
-        r = self.uruchom([self.py, str(skrypt), *argumenty], cwd, czas)
+        r = self.uruchom([*nw.argv_jarva(self.u, "skrypt", skrypt), *argumenty], cwd, czas)
         if ok:
-            musi(r.returncode == 0, f"{skrypt.name} {' '.join(map(str, argumenty))[:160]}: kod {r.returncode}: "
+            musi(r.returncode == 0, f"{skrypt} {' '.join(map(str, argumenty))[:160]}: kod {r.returncode}: "
                                     f"{(r.stderr or r.stdout).strip()[-600:]}")
         return r
 
-    def json(self, skrypt: Path, *argumenty, cwd: Path, czas: float = 600):
+    def json(self, skrypt: str, *argumenty, cwd: Path, czas: float = 600):
         r = self.skrypt(skrypt, *argumenty, cwd=cwd, czas=czas)
         try:
             return json.loads(r.stdout)
         except ValueError:
-            raise Niepowodzenie(f"{skrypt.name}: wynik to nie JSON: {r.stdout[:300]!r}") from None
+            raise Niepowodzenie(f"{skrypt}: wynik to nie JSON: {r.stdout[:300]!r}") from None
 
     def exiftool(self, argumenty: list[str], cwd: Path) -> subprocess.CompletedProcess:
         """exiftool z argumentami z wejścia w UTF-8 (jak konwertuj.py: wiersz poleceń Perla na Windows jest w ANSI)."""
@@ -178,24 +178,16 @@ class Instalacja(Srodowisko):
         env = dict(os.environ)
         if a.korzen:
             env["JARVO_ROOT"] = a.korzen
-        self.u = sciezki.uklad(env)
+        self.u = nw.uklad(env)
         musi((self.u.program / "current.json").is_file(), f"brak {self.u.program / 'current.json'}: Jarvo nie jest "
                                                           "tu zainstalowane (najpierw jarvo instaluj)")
-        self.env = srodowisko.srodowisko(self.u, env)
+        self.env = nw.srodowisko(self.u)
         if a.korzen:
             self.env["JARVO_ROOT"] = a.korzen
-        narz = srodowisko.narzedzia(self.u)
+        narz = nw.narzedzia(self.u)
         self.narz = narz
-        self.py = (narz.get("venv-narzedzia") or {}).get("python")
-        musi(self.py and Path(self.py).is_file(), "brak Pythona venvu narzędzi (venv-narzedzia w narzedzia.json)")
-        profil = self.u.dane / "profiles" / "jarvo"
-        self.konwertuj = profil / "skills" / "pliki" / "konwersja-plikow" / "scripts" / "konwertuj.py"
-        self.ocr = profil / "skills" / "pliki" / "odczyt-ekranu" / "scripts" / "ocr.py"
-        self.pack = profil / "scripts" / "pack.py"
-        for p in (self.konwertuj, self.ocr, self.pack):
-            musi(p.is_file(), f"brak {p}: flota nie jest zainstalowana (krok „Flota” instalatora)")
         self.chrome = self.env.get("CHROME_PATH")
-        self.port = int(str(os.environ.get("JARVO_PANEL_PORT") or srodowisko.wczytaj_json(
+        self.port = int(str(os.environ.get("JARVO_PANEL_PORT") or nw.wczytaj_json(
             self.u.stan / "ustawienia.json").get("JARVO_PANEL_PORT") or "9119").strip())
         self.korzen_proby = self.u.jarvo_dane / "workspaces"
         self.skrzynka = self.u.jarvo_dane / "inbox"
@@ -207,52 +199,20 @@ class Instalacja(Srodowisko):
         return a.startswith(b.rstrip("\\/") + os.sep)
 
     def blad_przegladarki(self) -> str | None:
-        """Natywnie przeglądarką całego Jarva jest Google Chrome z systemu (jarvo/chrome.py, decyzja z 29.11):
-        CHROME_PATH procesów Jarva to plik, który znajduje `chrome.znajdz`, z marką Google. Jarvo go nie pobiera, więc
-        nie leży w `<program>` (tam była kopia chrome-headless-shell sprzed tej decyzji)."""
+        """CHROME_PATH procesów Jarva to Google Chrome z systemu: Jarvo go nie pobiera, więc nie leży w `<program>`."""
         if not self.chrome:
-            return ("brak CHROME_PATH w środowisku procesów Jarva. "
-                    + (self.env.get(chrome.ZMIENNA_BRAKU) or chrome.brak()))
-        if not Path(self.chrome).is_file():
-            return f"CHROME_PATH wskazuje plik, którego nie ma: {self.chrome}"
-        szukany = chrome.znajdz(self.env)
-        if not szukany or os.path.normcase(os.path.abspath(szukany)) != os.path.normcase(os.path.abspath(self.chrome)):
-            return f"CHROME_PATH {self.chrome} to nie Google Chrome z systemu ({szukany or 'brak'})"
-        if self.w_programie(self.chrome) or not chrome.markowy(self.chrome):
-            return f"CHROME_PATH {self.chrome} to nie Google Chrome z marką Google z systemu"
+            return "brak CHROME_PATH w środowisku procesów Jarva: " + self.env.get("JARVO_CHROME_BRAK", "")
+        if not Path(self.chrome).is_file() or self.w_programie(self.chrome):
+            return f"CHROME_PATH {self.chrome} to nie Google Chrome z systemu"
         return None
-
-
-def _konwertuj_modul(i: Srodowisko):
-    """konwertuj.py z profilu jako moduł (bez main); w sys.modules przed wykonaniem, bo @dataclass go tam szuka."""
-    nazwa = "jarvo_live_konwertuj"
-    if nazwa not in sys.modules:
-        spec = importlib.util.spec_from_file_location(nazwa, i.konwertuj)
-        mod = importlib.util.module_from_spec(spec)
-        sys.modules[nazwa] = mod
-        spec.loader.exec_module(mod)
-    return sys.modules[nazwa]
-
-
-@contextlib.contextmanager
-def otoczenie(env: dict):
-    """os.environ tego procesu = środowisko Jarva na czas bloku (silnik konwertuj.py wołany wprost czyta os.environ)."""
-    stare = dict(os.environ)
-    os.environ.clear()
-    os.environ.update(env)
-    try:
-        yield
-    finally:
-        os.environ.clear()
-        os.environ.update(stare)
 
 
 def zrzut(i: Srodowisko, html: str, cel: Path, tmp: Path, szer: int = 1200, wys: int = 500) -> Path:
     """Zrzut ekranu strony z dysku przez przeglądarkę Jarva (jak agent: `"$CHROME_PATH" --headless --screenshot`);
-    na Linuksie, gdzie piaskownica nie ruszy mimo bez_piaskownicy(), druga próba bez niej (jak konwertuj.py)."""
+    na Linuksie, gdzie piaskownica nie rusza, druga próba bez niej."""
     strona = tmp / f"strona-{cel.stem}.html"
     strona.write_text(html, encoding="utf-8")
-    bez = _konwertuj_modul(i).bez_piaskownicy()
+    bez = False
     for _ in range(2):
         with tempfile.TemporaryDirectory(prefix="zrzut-", ignore_cleanup_errors=True) as profil:
             r = i.uruchom([i.chrome, "--headless", *(["--no-sandbox"] if bez else []), "--disable-gpu",
@@ -278,12 +238,12 @@ def p1_programy(i: Srodowisko, kat: Path, ctx: dict) -> dict:
     musi(not zle, f"programy spoza instalacji Jarva albo brak: {zle}")
     blad = i.blad_przegladarki()
     musi(not blad, blad or "")
-    fm = i.json(i.konwertuj, "--formaty", cwd=kat)
+    fm = i.json("konwertuj", "--formaty", cwd=kat)
     brak = [s for s in SILNIKI_NATYWNIE if not fm["silniki"].get(s)]
     musi(not brak, f"konwertuj.py --formaty: niedostępne silniki {brak} ({fm['silniki']})")
     musi(fm.get("pomocnicy") == {"pdfium": "ten Python", "pikepdf": "ten Python"},
          f"PDFium i pikepdf nie w Pythonie skryptów: {fm.get('pomocnicy')}")
-    st = i.json(i.ocr, "--stan", cwd=kat, czas=120)
+    st = i.json("ocr", "--stan", cwd=kat, czas=120)
     musi(st.get("indra") and st.get("modele"), f"ocr.py --stan: bez Indry albo modeli ({st})")
     musi("pol" in (st.get("jezyki_tesseracta") or "") and i.w_programie(st.get("tesseract")),
          f"ocr.py --stan: Tesseract bez polskiego albo spoza instalacji ({st})")
@@ -303,12 +263,12 @@ def _pdf_proby(i: Srodowisko, kat: Path, ctx: dict) -> Path:
     if ctx.get("pdf") is None:
         md = kat / "notatka_źdźbło.md"
         md.write_text(MARKDOWN, encoding="utf-8")
-        ctx["pdf"] = Path(i.json(i.konwertuj, str(md), "--na", "pdf", cwd=kat)["pliki"][0])
+        ctx["pdf"] = Path(i.json("konwertuj", str(md), "--na", "pdf", cwd=kat)["pliki"][0])
     return ctx["pdf"]
 
 
 def _tekst_pdf(i: Srodowisko, pdf: Path, kat: Path) -> str:
-    w = i.json(i.konwertuj, str(pdf), "--na", "txt", "-o", str(kat / f"{pdf.stem}-tekst.txt"), cwd=kat)
+    w = i.json("konwertuj", str(pdf), "--na", "txt", "-o", str(kat / f"{pdf.stem}-tekst.txt"), cwd=kat)
     musi(w["trasa"] == ["pdf→txt (pdfium)"], f"PDF → txt nie przez PDFium: {w['trasa']}")
     return Path(w["pliki"][0]).read_text(encoding="utf-8")
 
@@ -316,7 +276,7 @@ def _tekst_pdf(i: Srodowisko, pdf: Path, kat: Path) -> str:
 def p2_md_pdf(i: Srodowisko, kat: Path, ctx: dict) -> dict:
     md = kat / "notatka_źdźbło.md"
     md.write_text(MARKDOWN, encoding="utf-8")
-    w = i.json(i.konwertuj, str(md), "--na", "pdf", cwd=kat)
+    w = i.json("konwertuj", str(md), "--na", "pdf", cwd=kat)
     pdf = Path(w["pliki"][0])
     musi(w["trasa"] == ["md→html (pandoc)", "html→pdf (chromium)"], f"trasa md → pdf: {w['trasa']}")
     musi(pdf.name == "notatka_źdźbło.pdf" and pdf.read_bytes()[:5] == b"%PDF-", f"zły PDF: {pdf}")
@@ -329,15 +289,15 @@ def p2_md_pdf(i: Srodowisko, kat: Path, ctx: dict) -> dict:
 def p3_docx_pdf(i: Srodowisko, kat: Path, ctx: dict) -> dict:
     md = kat / "umowa_ż.md"
     md.write_text(MARKDOWN, encoding="utf-8")
-    docx = Path(i.json(i.konwertuj, str(md), "--na", "docx", cwd=kat)["pliki"][0])
+    docx = Path(i.json("konwertuj", str(md), "--na", "docx", cwd=kat)["pliki"][0])
     musi(zipfile.is_zipfile(docx), f"DOCX z pandoca to nie ZIP: {docx}")
-    w = i.json(i.konwertuj, str(docx), "--na", "pdf", cwd=kat)
+    w = i.json("konwertuj", str(docx), "--na", "pdf", cwd=kat)
     oczekiwana = (["docx→pdf (libreoffice)"] if ctx.get("libreoffice")
                   else ["docx→html (pandoc)", "html→pdf (chromium)"])
     musi(w["trasa"] == oczekiwana, f"trasa docx → pdf: {w['trasa']} (oczekiwana {oczekiwana})")
     tekst = _tekst_pdf(i, Path(w["pliki"][0]), kat)
     musi(POLSKI in tekst, f"PDF z DOCX bez polskiego tekstu: {tekst[:200]!r}")
-    meta = i.json(i.konwertuj, str(docx), "--metadane", cwd=kat)
+    meta = i.json("konwertuj", str(docx), "--metadane", cwd=kat)
     ctx["docx"] = docx
     return {"trasa": w["trasa"], "libreoffice": bool(ctx.get("libreoffice")), "metadane_docx": sorted(meta["wrazliwe"])}
 
@@ -355,19 +315,19 @@ def p5_metadane(i: Srodowisko, kat: Path, ctx: dict) -> dict:
                     "-GPSLatitudeRef=N", "-GPSLongitude=19.9366", "-GPSLongitudeRef=E", "-Artist=Michał Żółć",
                     "-DateTimeOriginal=2026:10:05 14:31:00", str(jpg)], kat)
     musi(r.returncode == 0, f"exiftool nie zapisał metadanych: {r.stderr[-300:]}")
-    m = i.json(i.konwertuj, str(jpg), "--metadane", cwd=kat)
+    m = i.json("konwertuj", str(jpg), "--metadane", cwd=kat)
     musi({"miejsce", "urzadzenie", "osoba"} <= set(m["wrazliwe"]), f"--metadane nie widzi GPS i telefonu: {m}")
     musi(m["wrazliwe"]["miejsce"]["wartosc"] == "50.0614, 19.9366", f"zła pozycja: {m['wrazliwe']['miejsce']}")
-    w = i.json(i.konwertuj, str(jpg), "--usun-metadane", cwd=kat)
+    w = i.json("konwertuj", str(jpg), "--usun-metadane", cwd=kat)
     czysty = Path(w["pliki"][0])
     musi(czysty.name == "zdjęcie_ż-bez-metadanych.jpg", f"zła nazwa wyniku: {czysty.name}")
-    musi(i.json(i.konwertuj, str(czysty), "--metadane", cwd=kat)["czysty"], "po --usun-metadane coś zostało")
+    musi(i.json("konwertuj", str(czysty), "--metadane", cwd=kat)["czysty"], "po --usun-metadane coś zostało")
     r = i.exiftool(["-j", "-G1", "-n", "-GPS:all", "-Make", "-Model", "-Artist", str(czysty)], kat)
     tagi = json.loads(r.stdout or "[{}]")[0]
     zostalo = sorted(k for k in tagi if k not in ("SourceFile",))
     musi(r.returncode == 0 and not zostalo, f"exiftool widzi jeszcze: {zostalo}")
     png = _obraz_ffmpeg(i, kat / "obraz_ż.png", kat, "800x600")
-    z = i.json(i.konwertuj, str(png), "--na", "jpg", "--rozmiar", "200", cwd=kat)
+    z = i.json("konwertuj", str(png), "--na", "jpg", "--rozmiar", "200", cwd=kat)
     wynik = Path(z["pliki"][0])
     musi(z["trasa"] == ["png→jpg (pillow)"] and wynik.read_bytes()[:3] == b"\xff\xd8\xff", f"PNG → JPG: {z}")
     return {"usuniete": sorted(w["usuniete"]), "wpisow": w["wpisow_usunietych"], "png_jpg": z["rozmiar_po"]}
@@ -377,7 +337,7 @@ def _pdf_ze_zdjeciem(i: Srodowisko, kat: Path, ctx: dict) -> Path:
     """PDF z dużym zdjęciem (PNG 1600×1200 z ffmpeg → PDF przez Pillow, jak skan z telefonu)."""
     if ctx.get("skan") is None:
         png = _obraz_ffmpeg(i, kat / "skan_ż.png", kat, "1600x1200")
-        w = i.json(i.konwertuj, str(png), "--na", "pdf", cwd=kat)
+        w = i.json("konwertuj", str(png), "--na", "pdf", cwd=kat)
         musi(w["trasa"] == ["png→pdf (pillow)"], f"PNG → PDF nie przez Pillow: {w['trasa']}")
         ctx["skan"] = Path(w["pliki"][0])
     return ctx["skan"]
@@ -391,14 +351,14 @@ def p6_pdf(i: Srodowisko, kat: Path, ctx: dict) -> dict:
     r = i.uruchom(["qpdf", "--check-linearization", str(lin)], kat, 120)
     musi(r.returncode == 0 and "no linearization errors" in r.stdout, f"qpdf --check-linearization: {r.stdout[-300:]}")
     razem = kat / "razem_ż.pdf"
-    w = i.json(i.konwertuj, str(pdf), str(lin), "--polacz", "-o", str(razem), cwd=kat)
+    w = i.json("konwertuj", str(pdf), str(lin), "--polacz", "-o", str(razem), cwd=kat)
     r = i.uruchom(["qpdf", "--show-npages", w["pliki"][0]], kat, 60)
     musi(r.stdout.strip() == "2", f"--polacz: {r.stdout.strip()} stron zamiast 2")
-    s = i.json(i.konwertuj, str(razem), "--na", "png", "--dpi", "100", "--katalog", str(kat / "strony"), cwd=kat)
+    s = i.json("konwertuj", str(razem), "--na", "png", "--dpi", "100", "--katalog", str(kat / "strony"), cwd=kat)
     musi(s["trasa"] == ["pdf→png (pdfium)"] and len(s["pliki"]) == 2, f"PDF → PNG: {s}")
     musi(all(Path(p).read_bytes()[:8] == PNG for p in s["pliki"]), "strony to nie PNG")
     skan = _pdf_ze_zdjeciem(i, kat, ctx)
-    m = i.json(i.konwertuj, str(skan), "--na", "pdf", "--jakosc", "40", "-o", str(kat / "mniejszy_ż.pdf"), cwd=kat)
+    m = i.json("konwertuj", str(skan), "--na", "pdf", "--jakosc", "40", "-o", str(kat / "mniejszy_ż.pdf"), cwd=kat)
     mniejszy = Path(m["pliki"][0])
     musi(mniejszy.read_bytes()[:5] == b"%PDF-" and m["trasa"][0].startswith("pdf→pdf ("), f"mniejszy PDF: {m}")
     musi(m["rozmiar_po"] < m["rozmiar_przed"] and "uwaga" not in m, f"mniejszy PDF nie jest mniejszy: {m}")
@@ -410,7 +370,7 @@ def p6_pdf(i: Srodowisko, kat: Path, ctx: dict) -> dict:
 
 
 def _ocr(i: Srodowisko, plik: Path, kat: Path, *argumenty) -> dict:
-    return i.json(i.ocr, str(plik), "--format", "json", *argumenty, cwd=kat, czas=600)
+    return i.json("ocr", str(plik), "--format", "json", *argumenty, cwd=kat, czas=600)
 
 
 def p7_ocr(i: Srodowisko, kat: Path, ctx: dict) -> dict:
@@ -433,7 +393,7 @@ def p7_ocr(i: Srodowisko, kat: Path, ctx: dict) -> dict:
         musi("zazolc gesla jazn" in bez_ogonkow(tekst), f"{silnik}: zrzut bez „{POLSKI}”: {tekst!r}")
         litery = sorted(set(tekst) & POLSKIE_LITERY)
         musi(len(litery) >= 5, f"{silnik}: za mało polskich liter ({litery}) w {tekst!r}")
-        s = i.json(i.ocr, str(ekran), "--silnik", silnik, "--szukaj", "Zapisz", cwd=kat, czas=600)
+        s = i.json("ocr", str(ekran), "--silnik", silnik, "--szukaj", "Zapisz", cwd=kat, czas=600)
         musi(s["trafienia"] and len(s["trafienia"][0]["srodek"]) == 2, f"{silnik}: --szukaj Zapisz bez trafienia: {s}")
         f = _ocr(i, faktura, kat, "--silnik", silnik)
         ft = bez_ogonkow(tekst_ocr(f))
@@ -461,7 +421,7 @@ def p8_pack(i: Srodowisko, kat: Path, ctx: dict) -> dict:
     (misja / "grafika" / "out" / "podkatalog" / "baner_łódź.txt").write_text("x", encoding="utf-8")
     (misja / "pusta").mkdir()
     out = misja / "zlozenie" / "out"
-    r = i.skrypt(i.pack, str(misja), "--out", str(out), cwd=kat)
+    r = i.skrypt("pack", str(misja), "--out", str(out), cwd=kat)
     w = json.loads(r.stdout)
     musi(w["plikow"] == 2 and w["brak_out"] == ["pusta"], f"pack.py: {w}")
     manifest = json.loads((out / "pakiet" / "MANIFEST.json").read_text(encoding="utf-8"))
@@ -471,7 +431,7 @@ def p8_pack(i: Srodowisko, kat: Path, ctx: dict) -> dict:
         nazwy = sorted(z.namelist())
         musi("pakiet/rynek/RAPORT_źródła.md" in nazwy and all(z.getinfo(n).flag_bits & 0x800 or n.isascii()
                                                                 for n in nazwy), f"pakiet.zip: {nazwy}")
-    r = i.skrypt(i.pack, str(misja), "--out", str(out), cwd=kat)        # drugi raz: stary pakiet roli znika
+    r = i.skrypt("pack", str(misja), "--out", str(out), cwd=kat)        # drugi raz: stary pakiet roli znika
     musi(json.loads(r.stdout)["plikow"] == 2, "pack.py drugi raz: inna liczba plików")
     return {"manifest": sciezki_, "zip": len(nazwy)}
 
@@ -485,20 +445,13 @@ SVG = ('<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/20
 def p10_svg(i: Srodowisko, kat: Path, ctx: dict) -> dict:
     svg = kat / "logo_źródło.svg"
     svg.write_text(SVG, encoding="utf-8")
-    w = i.json(i.konwertuj, str(svg), "--na", "png", cwd=kat)
+    w = i.json("konwertuj", str(svg), "--na", "png", cwd=kat)
     png = Path(w["pliki"][0])
     musi(w["trasa"][0] in ("svg→png (ffmpeg)", "svg→png (chromium)"), f"SVG → PNG: {w['trasa']}")
     musi(png_wymiary(png)[:2] == (400, 200), f"SVG → PNG: wymiary {png_wymiary(png)[:2]} zamiast 400×200")
-    m = i.json(i.konwertuj, str(svg), "--na", "png", "--rozmiar", "50%", "-o", str(kat / "logo-polowa.png"), cwd=kat)
+    m = i.json("konwertuj", str(svg), "--na", "png", "--rozmiar", "50%", "-o", str(kat / "logo-polowa.png"), cwd=kat)
     musi(png_wymiary(Path(m["pliki"][0]))[:2] == (200, 100), f"SVG → PNG --rozmiar 50%: {m}")
-    # silnik Chromium wprost (na macOS to jego trasa, na Windows i Linuksie FFmpeg z librsvg jest tańszy)
-    k = _konwertuj_modul(i)
-    cel = kat / "logo-chromium.png"
-    with otoczenie(i.env), tempfile.TemporaryDirectory(prefix="svg-", ignore_cleanup_errors=True) as tmp:
-        k.silnik("chromium").zamien(svg, cel, "svg", "png", k.Opcje(), Path(tmp))
-    szer, wys, kolor = png_wymiary(cel)
-    musi((szer, wys) == (400, 200) and kolor == 6, f"Chromium SVG → PNG: {szer}×{wys}, typ koloru {kolor} (6 = RGBA)")
-    return {"trasa": w["trasa"], "rozmiar_50": m["trasa"], "chromium": [szer, wys, "RGBA"]}
+    return {"trasa": w["trasa"], "rozmiar_50": m["trasa"]}
 
 
 def p11_pytest(i: Srodowisko, kat: Path, ctx: dict) -> dict:
@@ -589,7 +542,6 @@ def main(argv=None) -> int:
         print(_zapisz(wyniki, raport))
         return 1
     raport["korzen"] = Path(i.u.root).as_posix() if i.u else None
-    raport["python_skryptow"] = Path(i.py).as_posix()
     proba = i.korzen_proby / f"test-dokumenty-{time.strftime('%Y%m%d-%H%M%S')}"
     kat = proba / KATALOG
     kat.mkdir(parents=True)

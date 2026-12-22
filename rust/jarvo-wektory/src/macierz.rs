@@ -59,7 +59,7 @@ impl Macierz {
                     let liczby = bajty
                         .chunks_exact(4)
                         .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-                    Ok((r.get(0)?, liczby.collect()))
+                    Ok((r.get(0)?, liczby.collect::<Vec<f32>>()))
                 })?
                 .filter(|w| !matches!(w, Ok((_, v)) if v.len() != self.wymiar))
                 .collect::<rusqlite::Result<Vec<_>>>()?;

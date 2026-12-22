@@ -180,7 +180,7 @@ fn ustaw_opis(wartosc: &mut Value, sciezka: &[&str], opis: String) {
 // ------------------------------------------------------------------------------------------------ schematy narzędzi
 
 /// `get_tool_schemas` z `__init__.py`: narzędzia skarbca i (dla Jarva) `schemat` oraz `pobierz_link`.
-pub fn schemas(p: &Profil, hermes: &Hermes<'_>) -> Result<Value, Blad> {
+pub fn schemas(p: &Profil) -> Result<Value, Blad> {
     let marka = p.moja_marka()?;
     let agent = p.agent.clone();
     let typy: Vec<Value> = TYPY_SZKICU.iter().map(|t| Value::String((*t).to_owned())).collect();

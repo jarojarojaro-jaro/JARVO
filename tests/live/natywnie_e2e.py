@@ -74,9 +74,7 @@ from typing import Any, Callable, Iterable
 REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
-from jarvo import hermes as jhermes  # noqa: E402  (pakiet jarvo: sama biblioteka standardowa)
-from jarvo import instalator, sciezki, srodowisko  # noqa: E402
-from jarvo.sciezki import Uklad  # noqa: E402
+import natywnie_wspolne as nw  # noqa: E402
 
 WINDOWS = os.name == "nt"
 MACOS = sys.platform == "darwin"
@@ -99,7 +97,7 @@ BEZ_CZLOWIEKA = re.compile(r"runs without a user present")
 # generator tytułów po prostu pominie)
 PRACA_KANBAN = re.compile(r"\bwork kanban task ([A-Za-z0-9_.-]+)")
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07]*\x07")
-SEKRET_NAZWA = srodowisko.SEKRET       # TOKEN|KEY|SECRET|PASS|HASLO|KLUCZ|AUTH|COOKIE
+SEKRET_NAZWA = nw.SEKRET       # TOKEN|KEY|SECRET|PASS|HASLO|KLUCZ|AUTH|COOKIE
 ZMIENNE_SEKRETOW = ("JARVO_TEST_OPENROUTER_KEY", "GITHUB_TOKEN", "JARVO_TOKEN", "ACTIONS_RUNTIME_TOKEN",
                     "ACTIONS_ID_TOKEN_REQUEST_TOKEN")
 MODEL_OPENROUTER = "anthropic/claude-haiku-4.5"     # gdy fleet.yaml nie poda zestawu openrouter (tier fast)
@@ -119,7 +117,7 @@ WZORY_SEKRETOW: list[tuple[str, re.Pattern]] = [
     ("token bota Telegram", re.compile(r"\b\d{8,10}:[A-Za-z0-9_-]{35}\b")),
     ("klucz prywatny", re.compile(r"-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----")),
     ("nagłówek Authorization", re.compile(r"(?i)\bBearer\s+([A-Za-z0-9_\-.=+/]{20,})")),
-    # wiersz z pliku .env albo `export` (np. API_SERVER_KEY=…): nazwa wielkimi literami jak SEKRET w srodowisko.py
+    # wiersz z pliku .env albo `export` (np. API_SERVER_KEY=…): nazwa wielkimi literami jak SEKRET w natywnie_wspolne.py
     ("zmienna z sekretem", re.compile(r"^\s*(?:export\s+)?[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|HASLO"
                                       r"|KLUCZ)[A-Z0-9_]*\s*=\s*[\"']?([A-Za-z0-9_\-./+=~]{12,})", re.M)),
     ("przypisanie sekretu", re.compile(r"(?i)\b[A-Z0-9_]*(?:API[_-]?KEY|SECRET|TOKEN|PASSWORD|PASSWD|HASLO|KLUCZ)"
@@ -131,7 +129,7 @@ KANDYDAT_SEKRETU = (re.compile(r"[A-Za-z0-9_\-]{16,}"), re.compile(r"[A-Za-z0-9_
 # pusty (wpis dodany jako pusty katalog), zmieniony. Klucz to `<miejsce>:<ścieżka względna>` z migawki. Katalog
 # z zawartością („d”) wyjaśniają też wyjaśnione zmiany w jego środku (roznica: W_SRODKU), więc wyjątek wskazuje sam
 # plik albo najgłębszy katalog, a nie całe ~/.local.
-CHROME_SYSTEMU = ("Google Chrome z systemu (program właściciela, jarvo/chrome.py: Jarvo go nie pobiera, nie przypina "
+CHROME_SYSTEMU = ("Google Chrome z systemu (program właściciela, Jarvo go nie pobiera, nie przypina "
                   "i nie usuwa) na runnerze startuje pierwszy raz i zakłada swoje pliki poza profilem, który daje mu "
                   "Jarvo (--user-data-dir): ")
 WYJATKI: list[tuple[str, str, str]] = [
@@ -373,7 +371,7 @@ def uruchom(argv: list, *, czas: float = 120, env: dict | None = None, cwd: str 
 
 
 def systemowy(nazwa: str) -> str | None:
-    return instalator.systemowy(nazwa)
+    return nw.systemowy(nazwa)
 
 
 def json_z_wyjscia(tekst: str) -> Any:
@@ -398,26 +396,14 @@ def _ta_sama(a: str | Path, b: str | Path) -> bool:
         return False
 
 
-def polecenie_jarvo(u: Uklad, jawne: str | None = None) -> Path | None:
-    """Polecenie `jarvo` tej instalacji: Windows <root>\\bin\\jarvo.cmd, POSIX <root>/bin/jarvo (próby z --bez-path)
-    albo ~/.local/bin/jarvo, jeśli to nasze polecenie dla tego korzenia."""
+def polecenie_jarvo(u: nw.Uklad, jawne: str | None = None) -> Path | None:
+    """Polecenie `jarvo` tej instalacji: <root>/bin/jarvo (Windows jarvo.cmd) albo ~/.local/bin/jarvo tego korzenia."""
     if jawne:
         return Path(jawne)
-    if WINDOWS:
-        p = u.root / "bin" / "jarvo.cmd"
-        return p if p.is_file() else None
-    p = u.root / "bin" / "jarvo"
+    p = u.root / "bin" / ("jarvo.cmd" if WINDOWS else "jarvo")
     if p.is_file():
         return p
-    dom = Path.home() / ".local" / "bin" / "jarvo"
-    if dom.is_file():
-        tekst = dom.read_text(encoding="utf-8", errors="replace")
-        if instalator.ZNACZNIK in tekst:
-            k = instalator.korzen_polecenia(tekst)
-            domyslny = sciezki.uklad({k2: v for k2, v in os.environ.items() if k2 != "JARVO_ROOT"}).root
-            if _ta_sama(k or domyslny, u.root):
-                return dom
-    return None
+    return None if WINDOWS else nw.polecenie_wlasciciela(u)
 
 
 class Instalacja:
@@ -428,15 +414,12 @@ class Instalacja:
         if korzen:
             env["JARVO_ROOT"] = os.path.abspath(os.path.expanduser(korzen))
             os.environ["JARVO_ROOT"] = env["JARVO_ROOT"]   # jarvo, Hermes i srodowisko() biorą korzeń z otoczenia
-        try:
-            self.u = sciezki.uklad(env)
-        except sciezki.BladUkladu as e:
-            raise BladE2E(str(e)) from None
+        self.u = nw.uklad(env)
         self.jarvo = polecenie_jarvo(self.u, jarvo)
 
     @property
     def biez(self) -> dict:
-        return srodowisko.biezace(self.u)
+        return nw.biezace(self.u)
 
     @property
     def checkout(self) -> Path | None:
@@ -463,20 +446,20 @@ class Instalacja:
         return uruchom([self.jarvo, *argumenty], czas=czas, env=self.env_terminala(), cwd=cwd)
 
     def env_jarva(self) -> dict:
-        env = srodowisko.srodowisko(self.u)
+        env = nw.srodowisko(self.u)
         env["NO_PROXY"] = "127.0.0.1,localhost"
         return env
 
     def hermes_python(self) -> Path:
         if self.checkout is None:
             raise BladE2E(f"brak Hermesa w {self.u.program / 'current.json'} (instalacja niepełna)")
-        return srodowisko.hermes_python(self.checkout)
+        return nw.hermes_python(self.u)
 
     def hermes(self, *argumenty: str, czas: float = 300, wejscie: str | None = None) -> Wynik:
         """`hermes -p default <argumenty>` Pythonem venvu Hermesa w środowisku Jarva (HERMES_HOME = <dane>)."""
         if self.checkout is None:
             return Wynik(-2, "", "brak Hermesa w current.json", 0.0)
-        argv = jhermes.argv_hermesa(self.checkout, "-p", "default", *argumenty)
+        argv = nw.argv_hermesa(self.u, "-p", "default", *argumenty)
         return uruchom(argv, czas=czas, env=self.env_jarva(), cwd=self.u.dane, wejscie=wejscie, bez_okna=True)
 
     def scal_config(self, plik: Path, zmiany: dict, zastap: Iterable[str] = ()) -> None:
@@ -522,13 +505,13 @@ class Instalacja:
     def env_ustawien(self) -> dict:
         """Otoczenie z ustawieniami instalacji (<stan>/ustawienia.json, np. JARVO_PANEL_PORT), jak polecenie jarvo."""
         env = dict(os.environ)
-        for klucz, wartosc in instalator.ustawienia(self.u).items():
+        for klucz, wartosc in nw.ustawienia(self.u).items():
             if not str(env.get(klucz) or "").strip():
                 env[klucz] = wartosc
         return env
 
     def port_panelu(self) -> int:
-        return instalator.port_panelu(self.env_ustawien())
+        return nw.port_panelu(self.env_ustawien())
 
 
 def czytaj_env(p: Path) -> dict[str, str]:
@@ -572,7 +555,7 @@ def http(metoda: str, url: str, *, klucz: str | None = None, dane: Any = None, c
 
 
 def port_slucha(port: int) -> bool:
-    return instalator.port_zajety(port, 0.5)
+    return nw.port_zajety(port)
 
 
 # ---------------------------------------------------------------- migawka komputera (tylko odczyt)
@@ -786,7 +769,7 @@ def _autostart_systemu() -> dict[str, str]:
     return wynik
 
 
-def migawka(env: dict | None = None, *, u: Uklad | None = None) -> dict:
+def migawka(env: dict | None = None, *, u: nw.Uklad | None = None) -> dict:
     """Migawka stanu komputera poza Jarvem (tylko odczyt): {"czas", "system", "wpisy": {klucz: wartość}}."""
     env = dict(os.environ if env is None else env)
     wpisy: dict[str, str] = {}
@@ -808,14 +791,14 @@ def migawka(env: dict | None = None, *, u: Uklad | None = None) -> dict:
     wpisy.update(_autostart_systemu())
     if u is None:
         try:
-            u = sciezki.uklad(env)
+            u = nw.uklad(env)
         except sciezki.BladUkladu:
             u = None
     if u is not None:
         for nazwa, k in (("korzen", u.root), ("logi", u.logi), ("cache", u.cache)):
             if k.exists():
                 wpisy[f"jarvo-{nazwa}:{k}"] = "jest"
-    return {"czas": teraz(), "system": sciezki.platforma(), "wpisy": dict(sorted(wpisy.items()))}
+    return {"czas": teraz(), "system": nw.platforma(), "wpisy": dict(sorted(wpisy.items()))}
 
 
 def _pasuje(klucz: str, wzor: str) -> bool:
@@ -918,7 +901,7 @@ def ocen_doctora(d: Any, dopusc: list[tuple[str, set[str], str]]) -> tuple[bool,
 
 def adres_panelu(inst: "Instalacja", status: Any) -> str:
     adres = status.get("panel") if isinstance(status, dict) else None
-    return str(adres or instalator.adres_panelu(inst.env_ustawien()))
+    return str(adres or nw.adres_panelu(inst.env_ustawien()))
 
 
 def sprawdz_panel(inst: Instalacja, adres: str, rap: Raport) -> None:
@@ -1203,7 +1186,7 @@ def log_pracownika(inst: Instalacja, ident: str) -> Path | None:
 def polecenie_migawka(a) -> int:
     inst_u = None
     with contextlib.suppress(sciezki.BladUkladu):
-        inst_u = sciezki.uklad(dict(os.environ, **({"JARVO_ROOT": a.korzen} if a.korzen else {})))
+        inst_u = nw.uklad(dict(os.environ, **({"JARVO_ROOT": a.korzen} if a.korzen else {})))
     m = migawka(u=inst_u)
     zapisz_json(Path(a.wyjscie), m)
     print(f"Migawka: {len(m['wpisy'])} wpisów → {a.wyjscie}")
@@ -1327,7 +1310,7 @@ def _test_czatu_i_floty(inst: Instalacja, rap: Raport, art: Path, czas_karty: fl
     projekt = Path(tempfile.mkdtemp(prefix="jarvo-e2e-projekt-"))
     klucz_czat, klucz_spec, klucz_przegl = secrets.token_hex(32), secrets.token_hex(32), secrets.token_hex(32)
     chrome = os.environ.get("JARVO_E2E_CHROME") or next(
-        (str(x) for x in [((w or {}).get("env") or {}).get("CHROME_PATH") for w in srodowisko.narzedzia(inst.u).values()
+        (str(x) for x in [((w or {}).get("env") or {}).get("CHROME_PATH") for w in nw.narzedzia(inst.u).values()
                           if isinstance(w, dict)] if x and Path(str(x)).is_file()), "")
     zgody_dir = inst.u.jarvo_dane / "workspaces" / "test-e2e"
     brama = Brama(inst.port_api())
@@ -1596,7 +1579,7 @@ def polecenie_prawdziwy_model(a) -> int:
 
 def python_narzedzia(inst: Instalacja, wpis: str) -> Path:
     """Python z `<stan>/narzedzia.json`: `venv-narzedzia` (Playwright 1.62 dla testu panelu) albo `python313`."""
-    w = srodowisko.narzedzia(inst.u).get(wpis) or {}
+    w = nw.narzedzia(inst.u).get(wpis) or {}
     if w.get("python"):
         return Path(str(w["python"]))
     katalog = Path(str(w.get("katalog") or ""))
@@ -1646,7 +1629,7 @@ def polecenie_komputer(a) -> int:
         rap.punkt("komputer", nazwa, False, str(e))
         return 1
     env = inst.env_terminala()
-    # skrypt wymaga JARVO_ROOT; równy domyślnemu korzeniowi niczego nie przenosi (jarvo/sciezki.py), więc logi
+    # skrypt wymaga JARVO_ROOT; równy domyślnemu korzeniowi niczego nie przenosi, więc logi
     # i cache Komputera zostają tam, gdzie w każdej instalacji
     env["JARVO_ROOT"] = str(inst.u.root)
     r = uruchom([python, "-I", "-X", "utf8", REPO / "scripts" / "komputer_natywny_test.py", "--uruchom"],
@@ -1660,7 +1643,7 @@ def polecenie_komputer(a) -> int:
     return 0 if ok else 1
 
 
-def sekrety_instalacji(u: Uklad) -> dict[str, str]:
+def sekrety_instalacji(u: nw.Uklad) -> dict[str, str]:
     """Wartości sekretów z plików .env instalacji ({wartość: nazwa}): <dane>/.env, profile i <dane>/jarvo/konfig."""
     pliki = [u.dane / ".env", *sorted((u.dane / "profiles").glob("*/.env")),
              *sorted((u.jarvo_dane / "konfig").glob("*.env"))]
@@ -1722,7 +1705,7 @@ def polecenie_zbierz_logi(a) -> int:
     return 1 if trafienia else 0
 
 
-def procesy_jarva(u: Uklad) -> list[str]:
+def procesy_jarva(u: nw.Uklad) -> list[str]:
     """Procesy, których program albo wiersz polecenia leży w korzeniu Jarva (oprócz tego procesu)."""
     korzen = str(u.root).lower()
     wynik = []

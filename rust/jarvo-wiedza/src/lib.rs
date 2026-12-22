@@ -219,7 +219,7 @@ fn profil_metoda(mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value
             let session_id = tekst_opcjonalny(args_metody, "session_id");
             Ok(Value::String(profil.prefetch(query, session_id.as_str(), hermes)?))
         }
-        "get_tool_schemas" => narzedzia::schemas(&*profil, hermes),
+        "get_tool_schemas" => narzedzia::schemas(&*profil),
         "handle_tool_call" => {
             let tool_name = tekst_wymagany(args_metody, "tool_name")?;
             let tool_args = pod_wartosc(args_metody, "args")?;
@@ -388,7 +388,7 @@ pub fn dyspozytor(nazwa: &str, args: &Value, hermes: &Hermes<'_>) -> Result<Valu
         "schemas" => {
             let home = Path::new(tekst_wymagany(mapa, "home")?);
             let profil = przed::Profil::nowy(home, "", "primary", "")?;
-            narzedzia::schemas(&profil, hermes)
+            narzedzia::schemas(&profil)
         }
         "stan" => {
             let home = Path::new(tekst_wymagany(mapa, "home")?);

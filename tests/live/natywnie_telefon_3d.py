@@ -55,7 +55,7 @@ from typing import Callable
 REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
-from jarvo import sciezki, srodowisko  # noqa: E402
+import natywnie_wspolne as nw  # noqa: E402
 
 WINDOWS = os.name == "nt"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -282,39 +282,26 @@ class Proba:
         korzen = a.korzen or os.environ.get("JARVO_ROOT")
         if korzen:
             baza["JARVO_ROOT"] = korzen
-        self.u = sciezki.uklad(baza)
-        biez = srodowisko.biezace(self.u)
+        self.u = nw.uklad(baza)
+        biez = nw.biezace(self.u)
         if not biez.get("app"):
             raise SystemExit(f"brak instalacji natywnej w {self.u.root} (program/current.json)")
         self.app = Path(biez["app"])
-        self.narz = srodowisko.narzedzia(self.u)
+        self.narz = nw.narzedzia(self.u)
         self.baza = {**baza, "JARVO_ROOT": str(self.u.root), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"}
-        self.env = srodowisko.srodowisko(self.u, self.baza)          # jak procesy floty (brama, terminal agenta)
+        self.env = nw.srodowisko(self.u)          # jak procesy floty (brama, terminal agenta)
         self.wyniki = Path(a.wyniki).resolve()
         self.wyniki.mkdir(parents=True, exist_ok=True)
-        self.platforma = sciezki.platforma()
+        self.platforma = nw.platforma()
         self.dopusc = _dopuszczenia(a.dopusc)
         self.licencja = bool(a.akceptuje_licencje_sdk)
         self.punkty: list[dict] = []
-        self.py313 = self._python("python313")
         self.start = time.monotonic()
         self.limit = float(a.limit or 0)
 
     def pozostalo(self) -> float | None:
         """Sekundy do końca --limit (None = bez limitu)."""
         return None if not self.limit else self.limit - (time.monotonic() - self.start)
-
-    def _python(self, nazwa: str) -> Path:
-        k = Path(str((self.narz.get(nazwa) or {}).get("katalog") or ""))
-        p = k / ("python.exe" if WINDOWS else "bin/python3")
-        return p if p.is_file() else Path(sys.executable)
-
-    def py_floty(self) -> Path:
-        """@@PY@@ skilli: Python venvu narzędzi z instalacji."""
-        p = Path(str((srodowisko.narzedzia(self.u).get("venv-narzedzia") or {}).get("python") or ""))
-        if not p.is_file():
-            raise Niepowodzenie("brak venvu narzędzi w instalacji (narzedzia.json: venv-narzedzia)")
-        return p
 
     def uruchom(self, nazwa: str, argv: list, *, env: dict | None = None, czas: float = 600,
                 cwd: Path | None = None) -> tuple[int, str]:
@@ -342,8 +329,7 @@ class Proba:
             return kod, f.read().decode("utf-8", errors="replace").replace("\r\n", "\n")
 
     def android(self, *argv: str, czas: float = 300) -> tuple[int, str]:
-        return self.uruchom("android", [self.py313, "-I", "-X", "utf8", self.app / "jarvo" / "android.py", *argv],
-                            env={**self.baza}, czas=czas)
+        return self.uruchom("android", nw.argv_jarva(self.u, "android", *argv), env={**self.baza}, czas=czas)
 
     def punkt(self, nazwa: str, f: Callable[[], str]) -> None:
         t0 = time.monotonic()
@@ -384,7 +370,7 @@ class Proba:
         kod, out = self.android("on", "--akceptuje-licencje")
         musi(kod == 0, f"jarvo android on: kod {kod}: {out[-400:]}")
         musi("włączony" in out, f"on bez potwierdzenia: {out[-300:]}")
-        w = srodowisko.narzedzia(self.u).get("platform-tools") or {}
+        w = nw.narzedzia(self.u).get("platform-tools") or {}
         if not w and self.platforma == "linux-arm64":
             adb = shutil.which("adb")
         else:
@@ -402,11 +388,6 @@ class Proba:
         musi(kod == 0, f"jarvo android status: kod {kod}: {out[-300:]}")
         return json_z(out)
 
-    def urzadzenie_py(self) -> Path:
-        """urzadzenie.py floty (kopia w profilu Twórcy aplikacji), a bez floty z kodu instalacji."""
-        urz = self.u.dane / "profiles" / "jarvo-mobile" / "scripts" / "urzadzenie.py"
-        return urz if urz.is_file() else self.app / "profiles" / "jarvo-mobile" / "scripts" / "urzadzenie.py"
-
     def android_punkt(self) -> str:
         if not (self.u.stan / "android.json").is_file():
             raise Pominiete("brak <stan>/android.json (punkt adb pominięty albo nieudany)")
@@ -416,7 +397,7 @@ class Proba:
         kod, out = self.android("off")
         musi(kod == 0, f"jarvo android off: kod {kod}: {out[-300:]}")
         musi(not self.stan_androida()["wlaczony"], "po off telefon dalej włączony")
-        kod, out = self.uruchom("urzadzenie", [self.py_floty(), "-X", "utf8", self.urzadzenie_py(), "status"], czas=120)
+        kod, out = self.uruchom("urzadzenie", nw.argv_jarva(self.u, "skrypt", "urzadzenie", "status"), czas=120)
         musi(kod == 3 and "jarvo android on" in out, f"urzadzenie.py przy wyłączonym telefonie: kod {kod}: {out[-300:]}")
         return f"on → włączony ({len(urzadzenia)} urządzeń), off → wyłączony, urzadzenie.py: kod 3 z radą"
 
@@ -424,13 +405,12 @@ class Proba:
         if powod := self.brak_platformy("scrcpy"):
             raise Pominiete(f"scrcpy na {self.platforma}: {powod}")
         self.bez_licencji()
-        from jarvo import przy_uzyciu                     # pakiet z tego repo, manifest z kodu instalacji (app)
-        w = przy_uzyciu.narzedzie(self.u, "scrcpy", app=self.app, log=lambda t: print(t, file=sys.stderr))
-        program = przy_uzyciu.program_narzedzia(w, "scrcpy")
-        musi(program is not None, f"brak programu scrcpy w {w.get('katalog')}")
-        kod, out = self.uruchom("scrcpy", [program, "--version"], czas=60)
+        w = nw.narzedzia(self.u).get("scrcpy") or {}
+        if not w:
+            raise Pominiete("scrcpy nie jest pobrane (instaluje je `jarvo android ekran` z urządzeniem)")
+        kod, out = self.uruchom("scrcpy", [Path(w["katalog"]) / f"scrcpy{nw.EXE}", "--version"], czas=60)
         musi(kod == 0 and "scrcpy 5.1 " in out, f"scrcpy --version: kod {kod}: {out[-300:]}")
-        opis = f"scrcpy 5.1 ({program})"
+        opis = f"scrcpy 5.1 ({w['katalog']})"
         if (self.u.stan / "android.json").is_file():
             kod, out = self.android("on", "--akceptuje-licencje")
             s = self.stan_androida()
@@ -453,7 +433,7 @@ class Proba:
         musi(not dziennik.exists(), f"{dziennik} przed testem: zaległe przywrócenia z innej próby")
         env = {**self.env, "JARVO_ADB": str(adb), "JARVO_ANDROID_ADB": TELEFON["serial"], "ATRAPA_TELEFON": str(stan),
                "ATRAPA_LOG": str(katalog / "adb.jsonl"), "JARVO_ANDROID_CZEKAJ": "0"}
-        urz = [self.py_floty(), "-X", "utf8", self.urzadzenie_py()]
+        urz = nw.argv_jarva(self.u, "skrypt", "urzadzenie")
 
         stan.write_text(json.dumps(TELEFON), encoding="utf-8")
         kod, out = self.uruchom("przywracanie", [*urz, "wrogie", TELEFON["pakiet"], katalog / "wrogie"], env=env,
@@ -491,15 +471,15 @@ class Proba:
                 "i plików; zerwane połączenie: kod 4 i 2 wpisy w dzienniku, przywroc po podłączeniu: telefon jak przed")
 
     def cad(self) -> str:
-        cad = self.cad_py()
-        kod, out = self.uruchom("cad", [self.py_floty(), "-X", "utf8", cad, "zainstaluj", "--json"], czas=1800)
+        cad = nw.argv_jarva(self.u, "skrypt", "cad")
+        kod, out = self.uruchom("cad", [*cad, "zainstaluj", "--json"], czas=1800)
         musi(kod == 0, f"cad.py zainstaluj: kod {kod}: {out[-600:]}")
         stan = json_z(out)["stan"]
         musi((stan.get("silnik") or {}).get("build123d") == "0.13.0", f"silnik: {stan.get('silnik')}")
         katalog = self.wyniki / "cad"
         katalog.mkdir(exist_ok=True)
         (katalog / "kostka.py").write_text(KOSTKA, encoding="utf-8")
-        kod, out = self.uruchom("cad", [self.py_floty(), "-X", "utf8", cad, "zbuduj", katalog / "kostka.py", "-o",
+        kod, out = self.uruchom("cad", [*cad, "zbuduj", katalog / "kostka.py", "-o",
                                         katalog, "--formaty", "step,stl,glb", "--podglad", "--json"], czas=900,
                                 cwd=katalog)
         musi(kod == 0, f"cad.py zbuduj: kod {kod}: {out[-600:]}")
@@ -518,24 +498,16 @@ class Proba:
         if not glb.is_file():
             raise Pominiete("brak kostka.glb z punktu cad")
         mp4 = self.wyniki / "cad" / "obrot.mp4"
-        kod, out = self.uruchom("cad", [self.py_floty(), "-X", "utf8", self.cad_py(), "obrot", glb, "-o", mp4,
+        kod, out = self.uruchom("cad", [*nw.argv_jarva(self.u, "skrypt", "cad"), "obrot", glb, "-o", mp4,
                                         "--sekundy", "1", "--fps", "12", "--rozmiar", "360x360", "--json"], czas=900)
         musi(kod == 0 and mp4.is_file() and mp4.stat().st_size > 1000, f"cad.py obrot: kod {kod}: {out[-400:]}")
         r = json_z(out)
         return f"{r['klatek']} klatek w {r['render_s']} s, {mp4.stat().st_size // 1024} KB"
 
-    def cad_py(self) -> Path:
-        """cad.py z floty (skill zainstalowany w profilu Twórcy aplikacji), a bez floty z kodu instalacji."""
-        flota = self.u.dane / "profiles" / "jarvo-mobile" / "skills" / "design" / "warsztat-3d" / "scripts" / "cad.py"
-        return flota if flota.is_file() else self.app / "shared" / "skills" / "warsztat-3d" / "scripts" / "cad.py"
-
     def manimgx(self) -> str:
         program = self.u.bin_floty / ("manimgx.exe" if WINDOWS else "manimgx")
-        if program.is_file():
-            argv, skad = [program], "bin-floty"
-        else:
-            argv, skad = [self.py313, "-I", "-S", "-X", "utf8", self.app / "jarvo" / "manimgx.py"], \
-                "jarvo/manimgx.py (bin-floty bez programu manimgx)"
+        musi(program.is_file(), f"brak {program}")
+        argv = [program]
         kod, out = self.uruchom("manimgx", [*argv, "--jarvo-stan"], czas=120)
         musi(kod == 0, f"manimgx --jarvo-stan: kod {kod}: {out[-400:]}")
         przed = json_z(out)
@@ -562,18 +534,15 @@ class Proba:
         cache = self.u.jarvo_dane / "cache" / "manimgx"
         musi(cache.is_dir(), f"brak MANIMGX_CACHE_DIR {cache}")
         czas = re.search(r"rendered in ([\d.]+) s", out)
-        return (f"ManimGX 0.1.1 ({skad}{pytanie}), scena 1 s 640 × 360 w {czas.group(1) if czas else '?'} s, "
+        return (f"ManimGX 0.1.1 (bin-floty{pytanie}), scena 1 s 640 × 360 w {czas.group(1) if czas else '?'} s, "
                 f"cache w {cache}")
 
     def doctor(self) -> str:
-        kod, out = self.uruchom("doctor", [self.py313, "-I", "-X", "utf8", "-c",
-                                           "import json, sys; sys.path.insert(0, sys.argv[1]); from jarvo import android, "
-                                           "przy_uzyciu; print(json.dumps(android.sprawdzenia(przy_uzyciu.uklad()), "
-                                           "ensure_ascii=False))", self.app], env={**self.baza}, czas=120)
-        musi(kod == 0, f"android.sprawdzenia: kod {kod}: {out[-300:]}")
-        wyniki = json.loads(out[out.index("["):])
-        zle = [w for w in wyniki if w["stan"] == "blad"]
-        musi(not zle and {w["nazwa"] for w in wyniki} == {"telefon (adb)", "ekran telefonu"}, f"doctor: {wyniki}")
+        kod, out = self.uruchom("doctor", nw.argv_jarva(self.u, "doctor", "--json"), env={**self.baza}, czas=300)
+        nazwy = {"telefon (adb)", "ekran telefonu"}
+        wyniki = [w for w in json_z(out)["wyniki"] if w["nazwa"] in nazwy]
+        musi({w["nazwa"] for w in wyniki} == nazwy and all(w["stan"] != "blad" for w in wyniki),
+             f"doctor (kod {kod}): {wyniki}")
         return "; ".join(f"{w['nazwa']}: {w['stan']} ({w['opis']})" for w in wyniki)
 
 

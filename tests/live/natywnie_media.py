@@ -71,7 +71,7 @@ REPO = Path(__file__).resolve().parents[2]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-from jarvo import sciezki, srodowisko  # noqa: E402
+import natywnie_wspolne as nw  # noqa: E402
 
 WINDOWS = os.name == "nt"
 BEZ_OKNA = getattr(subprocess, "CREATE_NO_WINDOW", 0) if WINDOWS else 0
@@ -109,13 +109,12 @@ class Proba:
         env = dict(os.environ)
         if a.korzen:
             env["JARVO_ROOT"] = a.korzen
-        self.u = sciezki.uklad(env)
+        self.u = nw.uklad(env)
         musi((self.u.program / "current.json").is_file(), f"brak instalacji Jarva w {self.u.root} (current.json)")
-        self.env = srodowisko.srodowisko(self.u, baza=env)
-        self.narz = srodowisko.narzedzia(self.u)
+        self.env = nw.srodowisko(self.u)
+        self.narz = nw.narzedzia(self.u)
         self.kat = self.u.jarvo_dane / "workspaces" / KATALOG_PROBY
-        self.skrypty = self.u.dane / "profiles" / "jarvo-wideo" / "scripts"
-        self.port = int(str(env.get("JARVO_PANEL_PORT") or srodowisko.wczytaj_json(self.u.stan / "ustawienia.json")
+        self.port = int(str(env.get("JARVO_PANEL_PORT") or nw.wczytaj_json(self.u.stan / "ustawienia.json")
                             .get("JARVO_PANEL_PORT") or "9119").strip())
 
     def program(self, nazwa: str) -> str:
@@ -222,7 +221,7 @@ def render_planu(p: Proba, kat: Path, plan: dict) -> tuple[dict, Path, dict]:
     """film.py render planu w szkicu: (wynik film-szkic.json, MP4 9:16, ffprobe); obraz, dźwięk i długość z planu."""
     kat.mkdir(parents=True, exist_ok=True)
     (kat / "plan.json").write_text(json.dumps(plan, ensure_ascii=False), encoding="utf-8")
-    p.uruchom([p.program("python3"), p.skrypty / "film.py", "render", "plan.json", "--szkic"], cwd=kat, timeout=900)
+    p.uruchom([*nw.argv_jarva(p.u, "skrypt", "film"), "render", "plan.json", "--szkic"], cwd=kat, timeout=900)
     wynik = json.loads((kat / "out" / "wideo" / plan["slug"] / "film-szkic.json").read_text(encoding="utf-8"))
     mp4 = kat / "out" / "wideo" / plan["slug"] / f"{plan['slug']}-9x16-szkic.mp4"
     info = p.ffprobe(mp4)
@@ -289,7 +288,7 @@ def punkt_html(p: Proba) -> dict:
     kat.mkdir(parents=True, exist_ok=True)
     (kat / "anim.html").write_text(ANIMACJA, encoding="utf-8")
     start = time.monotonic()
-    r = p.uruchom([p.program("python3"), p.skrypty / "html_wideo.py", "wideo", "anim.html", "--dlugosc", "2", "--fps", "30",
+    r = p.uruchom([*nw.argv_jarva(p.u, "skrypt", "html_wideo"), "wideo", "anim.html", "--dlugosc", "2", "--fps", "30",
                    "--rozmiar", "640x360", "--rownolegle", "2", "--seek", "t => window.__t(t)", "--gotowe",
                    "window.__ready === true", "-o", "anim.mp4"], cwd=kat, timeout=600)
     s = round(time.monotonic() - start, 1)
@@ -433,14 +432,13 @@ def punkt_npm_floty(p: Proba) -> dict:
     plik = Path(json.loads(r.stdout)["outputs"][0]["file"])
     musi(wymiary_png(plik) == (800, 600), f"grafika Studia {wymiary_png(plik)} zamiast 800 × 600")
     wynik["studio"] = {"png": plik.name, "s": round(time.monotonic() - start, 1)}
-    cad = p.u.dane / "profiles" / "jarvo-wideo" / "skills" / "design" / "warsztat-3d" / "scripts" / "cad.py"
-    musi(cad.is_file(), f"brak {cad} (warsztat-3d u Wideografa)")
-    stan = json.loads(p.uruchom([p.program("python3"), cad, "stan", "--json"], cwd=kat, timeout=300).stdout)
+    cad = nw.argv_jarva(p.u, "skrypt", "cad")
+    stan = json.loads(p.uruchom([*cad, "stan", "--json"], cwd=kat, timeout=300).stdout)
     podglad = stan.get("podglad") or {}
     musi(podglad.get("sposob") == "node" and podglad.get("gotowy"), f"podgląd 3D nie przez Node: {podglad}")
     (kat / "kostka.glb").write_bytes(glb_szescianu())
     start = time.monotonic()
-    r = p.uruchom([p.program("python3"), cad, "podglad", kat / "kostka.glb", "-o", kat / "kostka.png", "--rozmiar",
+    r = p.uruchom([*cad, "podglad", kat / "kostka.glb", "-o", kat / "kostka.png", "--rozmiar",
                    "480x360", "--json"], cwd=kat, timeout=600)
     w = json.loads(r.stdout)
     musi(not w.get("bledy") and wymiary_png(kat / "kostka.png") == (480, 360) and (kat / "kostka.png").stat().st_size
@@ -615,7 +613,7 @@ print(json.dumps({"stt": stt, "stt_s": round(t1 - t0, 1), "tts_kod": r.returncod
 
 
 def punkt_glos_bramy(p: Proba) -> dict:
-    biez = srodowisko.biezace(p.u)
+    biez = nw.biezace(p.u)
     musi(biez.get("hermes"), "current.json bez checkoutu Hermesa")
     checkout = Path(biez["hermes"])
     musi(p.env.get("HERMES_LOCAL_STT_COMMAND"), "brak HERMES_LOCAL_STT_COMMAND w środowisku bramy (build floty)")
@@ -626,7 +624,7 @@ def punkt_glos_bramy(p: Proba) -> dict:
     kat.mkdir(parents=True, exist_ok=True)
     glosowka = kat / "głosówka_październik.wav"
     shutil.copy2(zrodlo, glosowka)
-    r = p.uruchom([srodowisko.hermes_python(checkout), "-c", GLOS_BRAMY, glosowka, kat], cwd=checkout, timeout=900)
+    r = p.uruchom([nw.hermes_python(p.u), "-c", GLOS_BRAMY, glosowka, kat], cwd=checkout, timeout=900)
     wynik = json.loads(r.stdout.strip().splitlines()[-1])
     stt = wynik["stt"]
     musi(stt.get("success") and "dzień" in str(stt.get("transcript", "")).lower(),

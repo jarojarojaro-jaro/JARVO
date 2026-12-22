@@ -6,7 +6,7 @@ natywnej (po drugim przebiegu instalacji) i do prób na komputerze z instalacją
 standardowa i pakiet jarvo/ tego repo; punkty raportu, uruchamianie i polecenie jarvo bierze z natywnie_e2e.py.
 
 Nowsze wersje to kopie bieżącego kodu instalacji z innym `.jarvo-wersja` (SHA testowy), podane przez JARVO_FAKE_KOD
-(jarvo/aktualizacja.py): `jarvo update` widzi je jak nowe wydanie na GitHubie, ale bez sieci i bez pushowania.
+(JARVO_FAKE_KOD): `jarvo update` widzi je jak nowe wydanie na GitHubie, ale bez sieci i bez pushowania.
 Pomocnik aktualizacji pod nadzorcą dostaje JARVO_FAKE_KOD z otoczenia nadzorcy: test zatrzymuje serwis (`jarvo down`)
 i uruchamia `jarvo serwis --wznow` w tle z tą zmienną (autostart by jej nie przekazał); katalog kopii jest stały,
 a nową wersję test podkłada, zmieniając jego treść. Na końcu serwis wraca bez tej zmiennej (`jarvo down`, `jarvo up`).
@@ -70,13 +70,10 @@ TU = Path(__file__).resolve().parent
 if str(TU) not in sys.path:
     sys.path.insert(0, str(TU))
 import natywnie_e2e as e2e  # noqa: E402  (dodaje też katalog repo do sys.path)
-from jarvo import aktualizacja, instalator, odinstalowanie, przenosne, srodowisko  # noqa: E402
+import natywnie_wspolne as nw  # noqa: E402
 
 WINDOWS = os.name == "nt"
 POMIN_KOPII = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", ".pytest_cache", "node_modules")
-ZEPSUTY_NADZORCA = ('\n\ndef main(argv=None):  # wersja testowa natywnie_update.py: nadzorca nie wstaje\n'
-                    '    print("natywnie_update: ten nadzorca celowo nie startuje", file=sys.stderr)\n'
-                    '    return 1\n')
 SLAD = re.compile(r"jarvo|hermes", re.I)
 TOKEN = re.compile(r'window\.__HERMES_SESSION_TOKEN__="([^"]+)"')
 API_UPDATE = "/api/plugins/jarvo-hq/update"
@@ -109,35 +106,28 @@ def sha_testowy(nazwa: str) -> str:
     return hashlib.sha1(f"jarvo-natywnie-update-{nazwa}-{time.time_ns()}".encode()).hexdigest()
 
 
-def kopia_kodu(app: Path, cel: Path, sha: str, *, zepsuj_nadzorce: bool = False) -> Path:
-    """Kopia kodu Jarva z innym `.jarvo-wersja`; z `zepsuj_nadzorce` `jarvo serwis` tej wersji od razu kończy się
-    kodem 1 (instalator nie doczeka się panelu, więc `jarvo update` ma wrócić do poprzedniej wersji)."""
+def kopia_kodu(app: Path, cel: Path, sha: str, *, zepsuj_panel: bool = False) -> Path:
+    """Kopia kodu Jarva z innym `.jarvo-wersja`; z `zepsuj_panel` panel tej wersji nie
+    wstaje (instalator się go nie doczeka, więc `jarvo update` ma wrócić do poprzedniej wersji)."""
     if cel.exists():
-        odinstalowanie.usun_drzewo(cel)
+        nw.usun_drzewo(cel)
     shutil.copytree(app, cel, ignore=POMIN_KOPII, symlinks=not WINDOWS)
     (cel / ".jarvo-wersja").write_text(sha + "\n", encoding="utf-8")
-    if zepsuj_nadzorce:
-        with open(cel / "jarvo" / "nadzorca.py", "a", encoding="utf-8") as f:
-            f.write(ZEPSUTY_NADZORCA)
+    if zepsuj_panel:
+        (cel / "bin" / f"jarvo-panel{nw.EXE}").write_bytes(b"natywnie_update: ten panel celowo nie startuje")
     return cel
 
 
 def wolanie(inst: e2e.Instalacja) -> list[str]:
-    """Jak uruchomić polecenie jarvo tej instalacji. Zwykle jej polecenie (jarvo.cmd, ~/.local/bin/jarvo). Windows,
-    kod spoza `<program>/app` (instalacja z kopii repo): aktualizacja przepisze jarvo.cmd na ścieżkę innej długości,
-    a cmd.exe czyta plik wsadowy dalej od starego miejsca, więc wtedy wprost Pythonem Jarva."""
-    app = inst.app
-    if inst.jarvo is not None and (not WINDOWS or odinstalowanie.w_katalogu(str(app), inst.u.program / "app")):
-        return [str(inst.jarvo)]
-    return [str(instalator.python_jarva(inst.u)), "-I", "-X", "utf8", str(app / "jarvo" / "start.py"),
-            *instalator.argumenty_korzenia(inst.u)]
+    """Polecenie jarvo tej instalacji; na Windows program wprost (aktualizacja podmienia jarvo.cmd w trakcie biegu)."""
+    return nw.argv_jarva(inst.u) if WINDOWS or inst.jarvo is None else [str(inst.jarvo)]
 
 
 def jarvo(inst: e2e.Instalacja, *argumenty: str, fake: Path | None = None, czas: float = 600) -> e2e.Wynik:
     env = inst.env_terminala()
-    env.pop(aktualizacja.FAKE, None)
+    env.pop(nw.FAKE, None)
     if fake is not None:
-        env[aktualizacja.FAKE] = str(fake)
+        env[nw.FAKE] = str(fake)
     return e2e.uruchom([*wolanie(inst), *argumenty], czas=czas, env=env)
 
 
@@ -177,29 +167,29 @@ def dziala(s: dict) -> bool:
 
 
 def usluga(s: dict, nazwa: str) -> dict:
-    return instalator.usluga_nadzorcy((s.get("serwis") or {}).get("stan"), nazwa)
+    return nw.usluga(s, nazwa)
 
 
 def front_jest(u) -> bool:
     """Front panelu z current.json (`web_dist`) jest na dysku: sprzątanie nie może go zabrać (panel odpowiada na
     /api/status także bez niego, więc sam status tego nie pokaże)."""
-    w = srodowisko.biezace(u).get("web_dist")
+    w = nw.biezace(u).get("web_dist")
     return not w or (Path(str(w)) / "index.html").is_file()
 
 
 def wersje_kodu(u, obecna: Path) -> tuple[list[str], str | None]:
     """(wpisy w `<program>/app` poza stałą ścieżką, błąd stałej ścieżki albo None). `<program>/app/current`
-    (srodowisko.STALY_KOD: dowiązanie, na Windows junction) nie jest wersją kodu: flota ma ją w promptach i skillach
+    (dowiązanie, na Windows junction) nie jest wersją kodu: flota ma ją w promptach i skillach
     zamiast katalogu ze skrótem wersji, sprzątanie jej nie usuwa, a po każdej aktualizacji ma wskazywać wersję
     z current.json. Zwykły plik albo katalog o tej nazwie zostaje na liście (to nie stała ścieżka)."""
-    app, link = u.program / "app", u.program / srodowisko.STALY_KOD
+    app, link = u.program / "app", u.program / "app" / "current"
     if not app.is_dir():
         return [], None
-    wpisy = sorted(p.name for p in app.iterdir() if not (p.name == link.name and przenosne.jest_dowiazaniem(p)))
-    if not przenosne.jest_dowiazaniem(link):
+    wpisy = sorted(p.name for p in app.iterdir() if not (p.name == link.name and nw.jest_dowiazaniem(p)))
+    if not nw.jest_dowiazaniem(link):
         return wpisy, None                   # system plików bez dowiązań: ścieżki zostają z wersją (uzgodnij_stale)
-    cel = przenosne.cel_dowiazania(link)
-    if cel is None or not instalator.ten_sam_katalog(cel, obecna):
+    cel = nw.cel_dowiazania(link)
+    if cel is None or not nw.ten_sam_katalog(cel, obecna):
         return wpisy, f"stała ścieżka {link} wskazuje {cel or 'katalog, którego nie ma'}, a nie {obecna}"
     return wpisy, None
 
@@ -255,43 +245,46 @@ def panel(inst: e2e.Instalacja, metoda: str, sciezka: str, cialo: Any = None, cz
 def serwis_z_otoczeniem(inst: e2e.Instalacja, art: Path, dodatki: dict[str, str], nazwa: str,
                         czas: float = CZAS_SERWISU) -> tuple[bool, dict, str]:
     """Serwis od nowa z dodatkowymi zmiennymi (JARVO_FAKE_KOD dla pomocnika pod nadzorcą): `jarvo down`, potem `jarvo
-    serwis --wznow` w tle (jak instalator.uruchom_serwis bez autostartu: otoczenie bez sekretów, wyjście w
-    <logi>/serwis-start.log). (gotowe, status, opis): serwis i panel działają, a usługa `aktualizacje` też."""
+    serwis --wznow` w tle (otoczenie bez sekretów, wyjście w <logi>/serwis-start.log). (gotowe, status, opis): serwis i panel działają, a usługa `aktualizacje` też."""
     u = inst.u
     w = jarvo(inst, "down", czas=300)
     zapisz_log(art, f"{nazwa}-down", w)
-    env = instalator.env_floty(inst.env_terminala())
-    env.pop(aktualizacja.FAKE, None)
+    env = {k: v for k, v in inst.env_terminala().items() if not nw.SEKRET.search(k)}
+    env.pop(nw.FAKE, None)
     env.update(dodatki)
-    argv = instalator.polecenie_jarva(u, "serwis", "--wznow", okno=False, env=env)
-    pid = instalator.uruchom_w_tle(argv, env, u.logi / instalator.LOG_STARTU)
+    argv = nw.argv_jarva(u, "serwis", "--wznow")
+    pid = nw.uruchom_w_tle(argv, env, u.logi / "serwis-start.log")
     s = czekaj(lambda: (lambda x: x if dziala(x) and usluga(x, "aktualizacje").get("stan") == "dziala" else None)(
         status(inst)), czas, 5) or status(inst)
     gotowe = dziala(s) and usluga(s, "aktualizacje").get("stan") == "dziala"
     return gotowe, s, f"jarvo down: kod {w.kod}; jarvo serwis --wznow w tle (PID {pid})"
 
 
+def stan_panelu(u) -> dict:
+    """Stan przycisku aktualizacji w panelu."""
+    return nw.wczytaj_json(u.jarvo_dane / "state" / "update.json")
+
+
 def czekaj_na_koniec(u, od: float, czas: float) -> dict:
-    """update.json „done” albo „failed” z finished_at po `od` i bez trwającej aktualizacji (blokada wolna). Czytamy
+    """update.json „done” albo „failed” z finished_at po `od`. Czytamy
     plik, nie panel: panel startuje od nowa razem z serwisem w trakcie aktualizacji."""
     def gotowe():
-        s = aktualizacja.stan_panelu(u)
-        if s.get("state") in ("done", "failed") and float(s.get("finished_at") or 0) >= od \
-                and not aktualizacja.trwa(u):
+        s = stan_panelu(u)
+        if s.get("state") in ("done", "failed") and float(s.get("finished_at") or 0) >= od:
             return s
         return None
-    return czekaj(gotowe, czas, 3) or aktualizacja.stan_panelu(u)
+    return czekaj(gotowe, czas, 3) or stan_panelu(u)
 
 
 def kod_z_aktualizacji(u) -> str:
-    return (aktualizacja.wersja_kodu(srodowisko.biezace(u).get("app")) or "")[:12]
+    return (nw.wersja_kodu(nw.biezace(u).get("app")) or "")[:12]
 
 
 def _krok_pomocnika(inst: e2e.Instalacja, rap: e2e.Raport, art: Path, z_panelu: Path, sha: str, nazwa: str,
                     szczegoly: dict, budzet: Budzet) -> bool:
     """Serwis z JARVO_FAKE_KOD i pomocnik online w panelu, potem „Sprawdź” z panelu: update.json z `latest` = sha."""
     t0 = time.monotonic()
-    gotowe, s, opis = serwis_z_otoczeniem(inst, art, {aktualizacja.FAKE: str(z_panelu)}, nazwa,
+    gotowe, s, opis = serwis_z_otoczeniem(inst, art, {nw.FAKE: str(z_panelu)}, nazwa,
                                           budzet.czas(CZAS_SERWISU))
     us = usluga(s, "aktualizacje")
     stan_panelu = czekaj(lambda: (lambda x: x if isinstance(x[1], dict) and x[1].get("online") else None)(
@@ -300,7 +293,7 @@ def _krok_pomocnika(inst: e2e.Instalacja, rap: e2e.Raport, art: Path, z_panelu: 
     od = time.time()
     kod_post, odp = panel(inst, "POST", API_UPDATE, {"action": "check"})
     sprawdzone = czekaj(lambda: (lambda x: x if x.get("latest") == sha[:7] and float(x.get("checked_at") or 0) >= od
-                                 else None)(aktualizacja.stan_panelu(u=inst.u)), 120, 2) or {}
+                                 else None)(stan_panelu(inst.u)), 120, 2) or {}
     ok = gotowe and online and kod_post == 202 and sprawdzone.get("behind") == 1
     szczegoly["kroki"][nazwa] = {"czas_s": round(time.monotonic() - t0, 1), "serwis": opis,
                                  "aktualizacje": us, "panel": stan_panelu[1] if isinstance(stan_panelu[1], dict)
@@ -328,7 +321,7 @@ def _aktualizacja_z_panelu(inst: e2e.Instalacja, rap: e2e.Raport, art: Path, sha
     biez = kod_z_aktualizacji(u)
     ok = (kod_post == 202 and (cialo.get("gdy") != "wolne" or bool(po_pracy)) and koniec.get("state") == "done"
           and koniec.get("current") == sha[:7] and biez == sha[:12] and dziala(s) and front_jest(u))
-    log_panelu = u.logi / aktualizacja.LOG_PANELU
+    log_panelu = u.logi / "aktualizacja-panel.log"
     if log_panelu.is_file():
         (art / f"{ident}-w-tle.log").write_text(e2e.bez_sekretow(e2e.czytaj_tekst(log_panelu)), encoding="utf-8")
     szczegoly["kroki"][ident] = {"czas_s": round(time.monotonic() - t0, 1), "post": [kod_post, odp],
@@ -358,7 +351,7 @@ def _panel(inst: e2e.Instalacja, rap: e2e.Raport, art: Path, zrodla: Path, szcze
                 rap.punkt(ident, opis_punktu, None, "pominięte: skończył się limit czasu (--limit)")
                 continue
             sha = sha_testowy(nazwa)
-            kopia_kodu(Path(str(srodowisko.biezace(inst.u).get("app"))), z_panelu, sha)
+            kopia_kodu(Path(str(nw.biezace(inst.u).get("app"))), z_panelu, sha)
             if _krok_pomocnika(inst, rap, art, z_panelu, sha, nazwa, szczegoly, budzet):
                 _aktualizacja_z_panelu(inst, rap, art, sha, ident, opis_punktu, cialo, szczegoly, budzet)
             else:
@@ -400,9 +393,9 @@ def polecenie_aktualizacja(a) -> int:
     try:
         # 1. ta sama wersja: nic
         if krok("ta-sama"):
-            biezaca = aktualizacja.wersja_kodu(stare_app) or sha_testowy("biezaca")
+            biezaca = nw.wersja_kodu(stare_app) or sha_testowy("biezaca")
             ta_sama = kopia_kodu(stare_app, zrodla / "ta-sama", biezaca)
-            if aktualizacja.wersja_kodu(stare_app) is None:
+            if nw.wersja_kodu(stare_app) is None:
                 (stare_app / ".jarvo-wersja").write_text(biezaca + "\n", encoding="utf-8")
             przed = migawka_programu(u)
             w, r = update_json(inst, fake=ta_sama, art=art, nazwa="ta-sama", czas=budzet.czas(900))
@@ -432,11 +425,11 @@ def polecenie_aktualizacja(a) -> int:
             sha2 = sha_testowy("v2")
             v2 = kopia_kodu(stare_app, zrodla / "v2", sha2)
             w, r = update_json(inst, fake=v2, art=art, nazwa="nowa", czas=budzet.czas(CZAS_UPDATE))
-            biez = srodowisko.biezace(u)
+            biez = nw.biezace(u)
             app2 = u.program / "app" / sha2[:12]
             s = status(inst)
             ok = (w.kod == 0 and r.get("wynik") == "zaktualizowano"
-                  and odinstalowanie.w_katalogu(str(biez.get("app")), app2)
+                  and nw.w_katalogu(str(biez.get("app")), app2)
                   and not r.get("regresje") and dziala(s) == serwis_przed and front_jest(u))
             szczegoly["kroki"]["nowa"] = {"kod": w.kod, "raport": r, "status": s, "czas_s": round(w.sekundy, 1)}
             rap.punkt("update-nowa", "jarvo update do nowszej wersji: obok starej, instalator, doctor", ok,
@@ -454,12 +447,12 @@ def polecenie_aktualizacja(a) -> int:
                       "pominięte (--bez-wycofania albo serwis nie działał przed testem)")
         elif krok("wycofanie"):
             sha3 = sha_testowy("zly")
-            przed_app = Path(str(srodowisko.biezace(u).get("app")))         # wersja, do której ma wrócić
-            v3 = kopia_kodu(przed_app, zrodla / "zly", sha3, zepsuj_nadzorce=True)
+            przed_app = Path(str(nw.biezace(u).get("app")))         # wersja, do której ma wrócić
+            v3 = kopia_kodu(przed_app, zrodla / "zly", sha3, zepsuj_panel=True)
             w, r = update_json(inst, fake=v3, art=art, nazwa="wycofanie", czas=budzet.czas(CZAS_UPDATE))
-            biez = srodowisko.biezace(u)
+            biez = nw.biezace(u)
             s = status(inst)
-            ok = (w.kod == 1 and r.get("wynik") == "wycofano" and instalator.ten_sam_katalog(str(biez.get("app")),
+            ok = (w.kod == 1 and r.get("wynik") == "wycofano" and nw.ten_sam_katalog(str(biez.get("app")),
                                                                                            przed_app)
                   and dziala(s) and front_jest(u))
             szczegoly["kroki"]["wycofanie"] = {"kod": w.kod, "raport": r, "status": s, "czas_s": round(w.sekundy, 1)}
@@ -479,13 +472,13 @@ def polecenie_aktualizacja(a) -> int:
         # 8. sprzątanie: ta sama wersja usuwa stare wersje kodu, z których nic nie korzysta (najpierw czekamy, aż
         # skończą się procesy starych wersji, np. `jarvo update` z panelu: blokadę zwalnia tuż przed końcem procesu)
         if krok("sprzatanie"):
-            biez = srodowisko.biezace(u)
+            biez = nw.biezace(u)
             obecna = Path(str(biez.get("app")))
             czekaj_na_stare_wersje(u, obecna)
             w, r = update_json(inst, fake=_zrodlo_biezacej(u, zrodla), art=art, nazwa="sprzatanie",
                                czas=budzet.czas(900))
             zostaly, blad_stalej = wersje_kodu(u, obecna)
-            oczekiwane = [obecna.name] if odinstalowanie.w_katalogu(str(obecna), u.program / "app") else []
+            oczekiwane = [obecna.name] if nw.w_katalogu(str(obecna), u.program / "app") else []
             sp = r.get("sprzatanie") or {}
             szczegoly["kroki"]["sprzatanie"] = {"kod": w.kod, "raport": r, "app": zostaly, "stala": blad_stalej,
                                                 "czas_s": round(w.sekundy, 1)}
@@ -502,7 +495,7 @@ def polecenie_aktualizacja(a) -> int:
         szczegoly["czas_s"] = round(time.monotonic() - budzet.t0, 1)
         e2e.zapisz_json(art / "raport-update.json", szczegoly)
         if not a.zostaw_zrodla:
-            odinstalowanie.usun_drzewo(zrodla)
+            nw.usun_drzewo(zrodla)
     return 1 if rap.bledy else 0
 
 
@@ -511,21 +504,20 @@ def czekaj_na_stare_wersje(u, obecna: Path, czas: float = 180) -> None:
     ścieżka `app/current` to dowiązanie do bieżącej wersji, nie stara wersja: z nią czekalibyśmy zawsze pełny czas,
     bo usługi Jarva działają właśnie z bieżącej."""
     stare = [p for p in (u.program / "app").iterdir()
-             if p.is_dir() and p.name != obecna.name and not przenosne.jest_dowiazaniem(p)] \
+             if p.is_dir() and p.name != obecna.name and not nw.jest_dowiazaniem(p)] \
         if (u.program / "app").is_dir() else []
     koniec = time.monotonic() + czas
     while stare and time.monotonic() < koniec:
-        lista = odinstalowanie.procesy()
-        pomin = {os.getpid(), *odinstalowanie.przodkowie(os.getpid(), lista)}
-        if not any(odinstalowanie.uzywaja(p, lista, pomin) for p in stare):
+        lista = nw.procesy()
+        if not any(nw.uzywaja(p, lista) for p in stare):
             return
         time.sleep(2)
 
 
 def _zrodlo_biezacej(u, zrodla: Path) -> Path:
     """Kopia bieżącej wersji (ta sama wersja dla `jarvo update`)."""
-    app = Path(str(srodowisko.biezace(u).get("app")))
-    return kopia_kodu(app, zrodla / "biezaca", aktualizacja.wersja_kodu(app) or sha_testowy("biezaca"))
+    app = Path(str(nw.biezace(u).get("app")))
+    return kopia_kodu(app, zrodla / "biezaca", nw.wersja_kodu(app) or sha_testowy("biezaca"))
 
 
 # ---------------------------------------------------------------- odinstalowanie
@@ -545,21 +537,14 @@ def migawka_sladow(inst: e2e.Instalacja) -> dict[str, Any]:
                 path = str(winreg.QueryValueEx(k, "Path")[0])
         except OSError:
             path = ""
-        wynik["path"] = [c for c in path.split(";") if c.strip() and odinstalowanie.zawiera_sciezke(c, u.root)]
-        wynik["aplikacje"] = odinstalowanie._wpis_aplikacji(odinstalowanie.NAZWA_APLIKACJI) is not None
+        wynik["path"] = [c for c in path.split(";") if c.strip() and nw.zawiera_sciezke(c, u.root)]
+        wynik["aplikacje"] = nw.wpis_aplikacji()
     else:
         dom = Path.home()
         wynik["rc"] = sorted(n for n in (".profile", ".bash_profile", ".zprofile", ".bashrc", ".zshrc")
                              if (dom / n).is_file() and "# >>> jarvo >>>" in (dom / n).read_text("utf-8", "replace"))
-        polecenie = dom / ".local" / "bin" / "jarvo"
-        wynik["polecenie_w_domu"] = bool(polecenie.is_file() and instalator.ZNACZNIK in polecenie.read_text(
-            "utf-8", "replace") and odinstalowanie._plik_polecenia_posix(u) is not None)
-    try:
-        from jarvo import autostart
-        st = autostart.stan(u)
-        wynik["autostart"] = bool(st.get("mechanizm") and st.get("nasz"))
-    except Exception as e:                    # noqa: BLE001 - brak narzędzia systemu: zapis do raportu
-        wynik["autostart"] = f"nie sprawdzony ({type(e).__name__})"
+        wynik["polecenie_w_domu"] = nw.polecenie_wlasciciela(u) is not None
+    wynik["autostart"] = nw.autostart(u)
     wynik["procesy"] = [p.opis() for p in procesy_w_korzeniu(u)]
     return wynik
 
@@ -574,9 +559,7 @@ def uruchomienie_testu(tekst: str) -> bool:
 def procesy_w_korzeniu(u) -> list:
     """Procesy z korzeniem w programie albo w wierszu polecenia, bez tego testu, jego przodków i procesów, które go
     uruchomiły (terminal, w którym go uruchomiono, ma korzeń w argumentach --korzen)."""
-    lista = odinstalowanie.procesy()
-    pomin = {os.getpid(), *odinstalowanie.przodkowie(os.getpid(), lista)}
-    return [p for p in odinstalowanie.uzywaja(u.root, lista, pomin) if not uruchomienie_testu(p.polecenie)]
+    return [p for p in nw.uzywaja(u.root, nw.procesy()) if not uruchomienie_testu(p.polecenie)]
 
 
 def polecenie_odinstalowanie(a) -> int:
@@ -586,7 +569,7 @@ def polecenie_odinstalowanie(a) -> int:
     u = inst.u
     t0 = time.monotonic()
     przed = migawka_sladow(inst)
-    uruchamiajace = {p.pid for p in odinstalowanie.procesy() if uruchomienie_testu(p.polecenie)} - {os.getpid()}
+    uruchamiajace = {p.pid for p in nw.procesy() if uruchomienie_testu(p.polecenie)} - {os.getpid()}
     w = jarvo(inst, "uninstall", "--all", "--yes", "--json", czas=900)
     zapisz_log(art, "odinstalowanie", w)
     raport = e2e.json_z_wyjscia(w.out)
