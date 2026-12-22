@@ -535,6 +535,7 @@ mod testy {
         }
 
         drop(pierwsza);
-        assert!(zajmij_blokade(&p, 0.0, &mut bez_przerwania).unwrap().is_some());
+        // proces utworzony właśnie przez inny test trzyma jeszcze przez chwilę odziedziczony deskryptor
+        assert!(zajmij_blokade(&p, 10.0, &mut bez_przerwania).unwrap().is_some());
     }
 }
