@@ -6,9 +6,9 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::fundament::json::{dumps, tekst_pythona};
-use jarvo_rdzen::przenosne::{self, Kodowanie};
-use jarvo_rdzen::system;
+use jarvo_fundament::json::{dumps, tekst_pythona};
+use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::system;
 use serde_json::{Map, Value};
 
 use super::edytor::{normalize, project_path};
@@ -181,7 +181,7 @@ fn shlex_quote(s: &str) -> String {
 }
 
 fn zapisz_atomowo(cel: &Path, tekst: &str) -> Result<(), String> {
-    let nazwa = jarvo_rdzen::fundament::sciezka::nazwa_path(cel);
+    let nazwa = jarvo_fundament::sciezka::nazwa_path(cel);
     let tmp = cel.with_file_name(format!(".{nazwa}.{}.{}.part", std::process::id(), losowy_hex(4)));
     let wynik = fs::write(&tmp, tekst.as_bytes())
         .map_err(|e| e.to_string())
@@ -646,7 +646,7 @@ fn wstaw_ujecie(
             "ujęcie {clip_id} trwa {dl:.3} s, a {} {jest:.3} s: zrób plik tej samej długości \
              (render tego zakresu strony: projekt.py popraw-ujecie); inną długość ujęcia ustawiasz \
              w edytorze albo `tnij`/`wytnij`, potem podmiana",
-            jarvo_rdzen::fundament::sciezka::nazwa_path(plik)
+            jarvo_fundament::sciezka::nazwa_path(plik)
         ));
     }
     let rowne = |a: Option<&Value>, b: Option<&Value>| -> bool {
@@ -659,7 +659,7 @@ fn wstaw_ujecie(
     if !rowne(nowy.get("w"), stary.get("w")) || !rowne(nowy.get("h"), stary.get("h")) {
         return Err(format!(
             "{} ma {}×{}, ujęcie {}×{}: ten sam rozmiar kadru (np. ten sam --preset i --rozmiar co pierwszy render)",
-            jarvo_rdzen::fundament::sciezka::nazwa_path(plik),
+            jarvo_fundament::sciezka::nazwa_path(plik),
             str_py(nowy.get("w")),
             str_py(nowy.get("h")),
             str_py(stary.get("w")),

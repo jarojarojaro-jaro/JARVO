@@ -1,7 +1,7 @@
-//! Wiązanie `jarvo.infra_zasady`: twarde zasady Komputera Jarva (jarvo-rdzen `infra_zasady`).
+//! Wiązanie `jarvo.infra_zasady`: twarde zasady Komputera Jarva (jarvo-logika-komputera `infra_zasady`).
 
-use jarvo_rdzen::Blad;
-use jarvo_rdzen::infra_zasady as rdzen;
+use jarvo_fundament::Blad;
+use jarvo_logika_komputera::infra_zasady as rdzen;
 use pyo3::exceptions::{PyAttributeError, PyException, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -12,7 +12,7 @@ use crate::wspolne::{py_wynik, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Twarde zasady Komputera Jarva (etap K2, docs/KOMPUTER.md §6): decyzje dla narzędzi \
                         sterownika ekranu, zgody właściciela, ukrywanie sekretów i numerów kart, formularze i \
-                        klawisze; logika w jarvo-rdzen (rust/jarvo-rdzen/src/infra_zasady.rs).";
+                        klawisze; logika w jarvo-logika-komputera (rust/jarvo-logika-komputera/src/infra_zasady.rs).";
 
 static MASKA: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 

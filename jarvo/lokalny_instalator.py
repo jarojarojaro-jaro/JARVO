@@ -1,5 +1,5 @@
 """Instalacja lokalnego modelu jednym kliknięciem (jarvo local-ai zainstaluj, panel Jarva): re-eksport z modułu
-natywnego jarvo_rdzen. Logika: rust/jarvo-rdzen/src/lokalny_instalator.rs, wiązanie z Pythonem:
+natywnego jarvo_rdzen. Logika: rust/jarvo-logika-instalacji/src/lokalny_instalator.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/lokalny_instalator.rs, budowa modułu: rust/README.md.
 """
 from __future__ import annotations

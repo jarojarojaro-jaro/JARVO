@@ -103,14 +103,14 @@ pub fn parse_silences(log: &str, duration: Option<f64>) -> Vec<Vec<f64>> {
     for line in log.lines() {
         if let Some(c) = SILENCE_START_RE.captures(line)
             && let Some(m) = c.get(1)
-            && let Some(v) = jarvo_rdzen::fundament::json::parsuj::<f64>(m.as_str())
+            && let Some(v) = jarvo_fundament::json::parsuj::<f64>(m.as_str())
         {
             start = Some(v.max(0.0));
             continue;
         }
         if let Some(c) = SILENCE_END_RE.captures(line)
             && let Some(m) = c.get(1)
-            && let Some(v) = jarvo_rdzen::fundament::json::parsuj::<f64>(m.as_str())
+            && let Some(v) = jarvo_fundament::json::parsuj::<f64>(m.as_str())
             && let Some(st) = start
         {
             out.push(vec![py_round(st, 3), py_round(v, 3)]);

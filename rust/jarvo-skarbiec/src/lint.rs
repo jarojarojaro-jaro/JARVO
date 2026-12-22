@@ -10,12 +10,12 @@ use regex::Regex;
 use serde_json::{Map, Value};
 use unicode_normalization::UnicodeNormalization;
 
-use jarvo_rdzen::blad::Blad;
-use jarvo_rdzen::fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona};
-use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
-use jarvo_rdzen::przenosne::{self, Kodowanie};
-use jarvo_rdzen::system;
-use jarvo_rdzen::zmiany_hosta::casefold;
+use jarvo_fundament::blad::Blad;
+use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona};
+use jarvo_fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::system;
+use jarvo_logika_instalacji::zmiany_hosta::casefold;
 
 use crate::indeks::Indeks;
 use crate::skarbiec::{

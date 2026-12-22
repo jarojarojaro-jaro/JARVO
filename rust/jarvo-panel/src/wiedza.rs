@@ -15,7 +15,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use serde_json::{Map, Value, json};
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
+use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec::Skarbiec;
 use jarvo_wiedza::panel;
@@ -55,7 +55,7 @@ fn env_sciezka(nazwa: &str) -> Option<PathBuf> {
 
 /// `Path.resolve()` Pythona: istniejące części przez `realpath`, brakujące składane bez błędu.
 fn rozwiaz(p: &Path) -> PathBuf {
-    if let Ok(istniejaca) = jarvo_rdzen::system::realpath(p.as_os_str()) {
+    if let Ok(istniejaca) = jarvo_fundament::system::realpath(p.as_os_str()) {
         return istniejaca;
     }
     if p.is_absolute() {

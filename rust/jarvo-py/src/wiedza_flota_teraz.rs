@@ -1,0 +1,146 @@
+//! Wiązanie `jarvo.jarvo_rdzen.wiedza_flota_teraz`: blok „Teraz we flocie” (jarvo-logika-wiedzy `wiedza_flota_teraz`).
+
+use std::collections::HashSet;
+use std::io;
+use std::path::PathBuf;
+
+use jarvo_fundament::Blad;
+use jarvo_logika_wiedzy::wiedza_flota_teraz as rdzen;
+use pyo3::prelude::*;
+use pyo3::types::{PyBytes, PyDict, PyList, PyString};
+
+use crate::wspolne::{przerwanie_py, py_wynik, sciezka_z, wyjatek};
+
+pub const OPIS: &str = "Blok „Teraz we flocie” przed turą agenta (hak pre_llm_call wtyczki jarvo-wiedza, \
+                        docs/HQ.md „Oś floty”): inne zadania w toku i zajęte urządzenia z osi floty; logika w \
+                        jarvo-logika-wiedzy (rust/jarvo-logika-wiedzy/src/wiedza_flota_teraz.rs).";
+
+/// Wywołanie rdzenia bez GIL; czekanie na zablokowaną bazę sprawdza sygnały Pythona (Ctrl+C daje KeyboardInterrupt).
+fn z_przerwaniem<T: Send>(
+    py: Python<'_>,
+    f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, Blad> + Send,
+) -> PyResult<T> {
+    let mut przerwanie: Option<PyErr> = None;
+    let wynik = py.detach(|| f(&mut przerwanie_py(&mut przerwanie)));
+    match (wynik, przerwanie) {
+        (Ok(wynik), _) => Ok(wynik),
+        (Err(_), Some(blad)) => Err(blad),
+        (Err(blad), None) => Err(wyjatek(py, blad)),
+    }
+}
+
+/// Zbiór kluczy z iterowalnego argumentu; elementy spoza napisów nie pasują do kluczy z bazy.
+fn zbior_kluczy(obiekt: &Bound<'_, PyAny>) -> PyResult<HashSet<String>> {
+    let mut wynik = HashSet::new();
+    for element in obiekt.try_iter()? {
+        let element = element?;
+        if let Ok(napis) = element.cast::<PyString>() {
+            wynik.insert(napis.to_string_lossy().into_owned());
+        }
+    }
+    Ok(wynik)
+}
+
+/// Wartość kolumny SQLite jako obiekt Pythona.
+fn wartosc_py<'py>(py: Python<'py>, wartosc: &rdzen::WartoscSql) -> PyResult<Bound<'py, PyAny>> {
+    Ok(match wartosc {
+        rdzen::WartoscSql::Null => py.None().into_bound(py),
+        rdzen::WartoscSql::Integer(i) => (*i).into_pyobject(py)?.into_any(),
+        rdzen::WartoscSql::Real(f) => (*f).into_pyobject(py)?.into_any(),
+        rdzen::WartoscSql::Text(s) => PyString::new(py, s).into_any(),
+        rdzen::WartoscSql::Blob(b) => PyBytes::new(py, b).into_any(),
+    })
+}
+
+/// Wiersz `zadania` jako słownik z kolumnami w kolejności zapytania.
+fn wiersz_py<'py>(py: Python<'py>, wiersz: &rdzen::Wiersz) -> PyResult<Bound<'py, PyDict>> {
+    let dykt = PyDict::new(py);
+    dykt.set_item("id", wartosc_py(py, &wiersz.id)?)?;
+    dykt.set_item("agent", wartosc_py(py, &wiersz.agent)?)?;
+    dykt.set_item("tytul", wartosc_py(py, &wiersz.tytul)?)?;
+    dykt.set_item("stan", wartosc_py(py, &wiersz.stan)?)?;
+    dykt.set_item("start_at", wartosc_py(py, &wiersz.start_at)?)?;
+    dykt.set_item("zasoby", wartosc_py(py, &wiersz.zasoby)?)?;
+    dykt.set_item("klucz", wartosc_py(py, &wiersz.klucz)?)?;
+    Ok(dykt)
+}
+
+/// `w_toku(baza, wlasne, teraz)`: wpisy w toku i z pytaniem poza zadaniami o kluczach `wlasne`.
+#[pyfunction]
+fn w_toku<'py>(
+    py: Python<'py>,
+    baza: &Bound<'py, PyAny>,
+    wlasne: &Bound<'py, PyAny>,
+    teraz: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyList>> {
+    let baza: PathBuf = sciezka_z(baza)?;
+    let wlasne = zbior_kluczy(wlasne)?;
+    let teraz: f64 = teraz.extract()?;
+    let wiersze = z_przerwaniem(py, |przerwanie| rdzen::w_toku(&baza, &wlasne, teraz, przerwanie))?;
+    let lista = wiersze
+        .iter()
+        .map(|w| wiersz_py(py, w).map(|d| d.into_any()))
+        .collect::<PyResult<Vec<_>>>()?;
+    PyList::new(py, lista)
+}
+
+/// `zajete(telefony, wlasne, teraz)`: urządzenie → (klucz zadania, czas ostatniego kroku).
+#[pyfunction]
+fn zajete<'py>(
+    py: Python<'py>,
+    telefony: &Bound<'py, PyAny>,
+    wlasne: &Bound<'py, PyAny>,
+    teraz: &Bound<'py, PyAny>,
+) -> PyResult<Bound<'py, PyDict>> {
+    let telefony: PathBuf = sciezka_z(telefony)?;
+    let wlasne = zbior_kluczy(wlasne)?;
+    let teraz: f64 = teraz.extract()?;
+    let wynik = py_wynik(py, rdzen::zajete(&telefony, &wlasne, teraz))?;
+    let dykt = PyDict::new(py);
+    for (urzadzenie, (klucz, t)) in wynik {
+        dykt.set_item(urzadzenie, (klucz, t))?;
+    }
+    Ok(dykt)
+}
+
+/// `blok(baza, telefony, profil, wlasne, teraz=None)`: tekst bloku albo pusty napis.
+#[pyfunction]
+#[pyo3(signature = (baza, telefony, profil, wlasne, teraz=None))]
+fn blok(
+    py: Python<'_>,
+    baza: &Bound<'_, PyAny>,
+    telefony: &Bound<'_, PyAny>,
+    profil: &str,
+    wlasne: &Bound<'_, PyAny>,
+    teraz: Option<&Bound<'_, PyAny>>,
+) -> PyResult<String> {
+    let baza: PathBuf = sciezka_z(baza)?;
+    let telefony: PathBuf = sciezka_z(telefony)?;
+    let wlasne = zbior_kluczy(wlasne)?;
+    let teraz = match teraz {
+        Some(wartosc) if !wartosc.is_none() => wartosc.extract::<f64>()?,
+        _ => py.import("time")?.call_method0("time")?.extract::<f64>()?,
+    };
+    z_przerwaniem(py, |przerwanie| {
+        rdzen::blok(&baza, &telefony, profil, &wlasne, teraz, przerwanie)
+    })
+}
+
+/// Wypełnia podmoduł `wiedza_flota_teraz`.
+pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    let py = m.py();
+    m.add("MAKS_LINII", rdzen::MAKS_LINII)?;
+    m.add("TYTUL_MAKS", rdzen::TYTUL_MAKS)?;
+    m.add("OKNO_S", rdzen::OKNO_S)?;
+    m.add("ZAJETY_S", rdzen::ZAJETY_S)?;
+    m.add("NAGLOWEK", rdzen::NAGLOWEK)?;
+    let twoje = PyDict::new(py);
+    for (klucz, wartosc) in rdzen::TWOJE {
+        twoje.set_item(klucz, wartosc)?;
+    }
+    m.add("TWOJE", twoje)?;
+    m.add_function(wrap_pyfunction!(w_toku, m)?)?;
+    m.add_function(wrap_pyfunction!(zajete, m)?)?;
+    m.add_function(wrap_pyfunction!(blok, m)?)?;
+    Ok(())
+}

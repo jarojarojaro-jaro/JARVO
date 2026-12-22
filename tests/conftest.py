@@ -134,6 +134,42 @@ def uruchom_bash(*argv: str, **kw) -> subprocess.CompletedProcess:
     return subprocess.run([b, *argv], **kw)
 
 
+@pytest.fixture
+def lokalne_http(monkeypatch):
+    """Odpowiedzi HTTP profili na porcie testu, bez połączenia z usługą zewnętrzną."""
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Event, Thread
+
+    koniec = Event()
+    odpowiedzi, zapytania = {}, []
+
+    class Serwer(BaseHTTPRequestHandler):
+        def do_GET(self):
+            zapytania.append((self.path, self.headers.get("User-Agent")))
+            odpowiedz = odpowiedzi.get(self.path, (404, ""))
+            if odpowiedz is None:
+                koniec.wait(10)
+                return
+            kod, tresc = odpowiedz
+            self.send_response(kod)
+            if kod == 302:
+                self.send_header("Location", tresc)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(tresc if isinstance(tresc, bytes) else tresc.encode())
+
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    with ThreadingHTTPServer(("127.0.0.1", 0), Serwer) as serwer:
+        watek = Thread(target=serwer.serve_forever, args=(0.02,))
+        watek.start()
+        try:
+            yield f"http://127.0.0.1:{serwer.server_port}", odpowiedzi, zapytania
+        finally:
+            koniec.set()
+            serwer.shutdown()
+            watek.join()
+
+
 def load_script(rel: str, name: str | None = None):
     """Importuje skrypt (np. profiles/jarvo/scripts/patrol.py) jako moduł, bez uruchamiania main()."""
     path = REPO / rel

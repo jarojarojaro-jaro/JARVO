@@ -9,9 +9,9 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use jarvo_rdzen::otoczenie::{Otoczenie, Proces};
-use jarvo_rdzen::sciezki::{self, Uklad};
-use jarvo_rdzen::{Blad, Rodzaj, system};
+use jarvo_fundament::otoczenie::{Otoczenie, Proces};
+use jarvo_fundament::sciezki::{self, Uklad};
+use jarvo_fundament::{Blad, Rodzaj, system};
 
 use crate::wersja::Awaria;
 

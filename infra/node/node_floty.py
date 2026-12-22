@@ -1,5 +1,5 @@
 """Narzędzia npm floty natywnie (docs/NATYWNIE.md P02, M02, I32): infra/node → `<program>/node-floty/<skrót locka>`.
-Re-eksport z modułu natywnego jarvo_rdzen; logika: rust/jarvo-rdzen/src/infra_node_floty.rs, wiązanie z Pythonem:
+Re-eksport z modułu natywnego jarvo_rdzen; logika: rust/jarvo-narzedzia/src/infra_node_floty.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/infra_node_floty.rs, budowa modułu: rust/README.md.
 """
 import os as _os, sys as _sys

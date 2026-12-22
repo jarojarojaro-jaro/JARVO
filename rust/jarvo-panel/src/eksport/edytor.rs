@@ -9,8 +9,8 @@ use std::sync::{LazyLock, Mutex};
 
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
-use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona};
-use jarvo_rdzen::system;
+use jarvo_fundament::json::{prawdziwa, tekst_pythona};
+use jarvo_fundament::system;
 use regex::Regex;
 use serde_json::{Map, Value};
 
@@ -640,7 +640,7 @@ pub fn normalize(project: &Value, resolve: &mut dyn FnMut(&str) -> Option<PathBu
         if b - a < MIN_CLIP {
             return Err(projekt(format!(
                 "Klip krótszy niż klatka: {}",
-                jarvo_rdzen::fundament::sciezka::nazwa_path(&path)
+                jarvo_fundament::sciezka::nazwa_path(&path)
             )));
         }
         let speed = if kind == "image" {
@@ -2278,7 +2278,7 @@ pub fn zapisz_eksport(katalog: &Path, czesc: &Path, pid: Option<i64>) -> Result<
         Value::from(pid.unwrap_or_else(|| std::process::id() as i64)),
     );
     m.insert("czesc".to_owned(), Value::String(tekst_sciezki(czesc)));
-    let tekst = jarvo_rdzen::fundament::json::dumps(&Value::Object(m), false, false, None);
+    let tekst = jarvo_fundament::json::dumps(&Value::Object(m), false, false, None);
     fs::write(katalog.join("eksport.json"), tekst.as_bytes()).map_err(|e| wewn(e.to_string()))?;
     Ok(())
 }
@@ -2314,7 +2314,7 @@ pub fn sprzataj_porzucone_eksporty(baza: &Path, pid: Option<i64>) -> Vec<PathBuf
             continue;
         }
         let czesc = PathBuf::from(str_or_empty(obj.get("czesc")));
-        let nazwa = jarvo_rdzen::fundament::sciezka::nazwa_path(&czesc);
+        let nazwa = jarvo_fundament::sciezka::nazwa_path(&czesc);
         if nazwa.starts_with('.') && nazwa.ends_with(".part.mp4") && czesc.is_file() {
             if fs::remove_file(&czesc).is_err() {
                 continue;

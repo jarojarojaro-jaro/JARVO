@@ -1,4 +1,4 @@
-## rust/jarvo-rdzen/src/lib.rs
+## rust/jarvo-logika-instalacji/src/lib.rs
 pub mod nadzorca;
 
 ## rust/jarvo-py/src/lib.rs
@@ -8,7 +8,7 @@ mod nadzorca;
 ## rust/README.md
 * `jarvo/nadzorca.py`: `jarvo.jarvo_rdzen.nadzorca`.
 
-## rust/jarvo-rdzen/src/blad.rs
+## rust/jarvo-fundament/src/blad.rs
     Nadzorca,
     NadzorcaJuzDziala,
     NadzorcaNieDziala,
@@ -22,6 +22,6 @@ mod nadzorca;
 
 ## rust/Cargo.toml
 
-## rust/jarvo-rdzen/Cargo.toml
+## rust/jarvo-logika-instalacji/Cargo.toml
 
 ## rust/jarvo-py/Cargo.toml

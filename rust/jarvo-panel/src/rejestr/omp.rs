@@ -1,5 +1,5 @@
 //! Zaplecze omp w silniku przebiegów (`hq/plugin/przebiegi.py`): skrzynka sesji, pętle przebiegów i tur,
-//! zdarzenia huba, stop/dopisz, rozmówcy omp i podagenci. Korzysta z `jarvo_rdzen::hq_omp_sesje`,
+//! zdarzenia huba, stop/dopisz, rozmówcy omp i podagenci. Korzysta z `jarvo_logika_panelu::hq_omp_sesje`,
 //! `hq_rozmowcy` i `hq_podagenci_omp`; bez Pythona i bez atrap.
 
 use std::io;
@@ -8,19 +8,19 @@ use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, UNIX_EPOCH};
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona};
-use jarvo_rdzen::hq_agenci::{self, Agenci};
-use jarvo_rdzen::hq_czytnik_omp::Czytnik;
-use jarvo_rdzen::hq_hq_core;
-use jarvo_rdzen::hq_omp_sesje::{self, BrakZaleznosci, Wpis};
-use jarvo_rdzen::hq_podagenci_omp::{
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{prawdziwa, tekst_pythona};
+use jarvo_logika_panelu::hq_agenci::{self, Agenci};
+use jarvo_logika_panelu::hq_czytnik_omp::Czytnik;
+use jarvo_logika_panelu::hq_hq_core;
+use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci, Wpis};
+use jarvo_logika_panelu::hq_podagenci_omp::{
     BladOtoczenia as BladCzujnika, Czujnik, OtoczenieCzujnika, SygKatalogu, Zdarzenie,
 };
-use jarvo_rdzen::hq_rozmowcy::{
+use jarvo_logika_panelu::hq_rozmowcy::{
     self, BladOtoczenia as BladRozmowcow, RaportDoDodania, Stat, SygnaturaWpisu, Zaleznosci,
 };
-use jarvo_rdzen::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy};
+use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy};
 use serde_json::{Map, Value};
 use tokio::runtime::Handle;
 

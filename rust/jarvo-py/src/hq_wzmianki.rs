@@ -1,15 +1,15 @@
-//! Wiązanie `jarvo.jarvo_rdzen.hq_wzmianki`: parser wzmianek `@uchwyt` w rozmowie (jarvo-rdzen `hq_wzmianki`).
+//! Wiązanie `jarvo.jarvo_rdzen.hq_wzmianki`: parser wzmianek `@uchwyt` w rozmowie (jarvo-logika-panelu `hq_wzmianki`).
 
 use std::collections::HashMap;
 
-use jarvo_rdzen::hq_wzmianki as rdzen;
+use jarvo_logika_panelu::hq_wzmianki as rdzen;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
 use pyo3::types::{PyDict, PyList, PyModule, PyString, PyTuple, PyType};
 
 pub const OPIS: &str = "Wzmianki w rozmowie aplikacji Jarvo: `@uchwyt` na początku wiadomości wysyła ją wprost do \
-                        agenta; logika w jarvo-rdzen (rust/jarvo-rdzen/src/hq_wzmianki.rs).";
+                        agenta; logika w jarvo-logika-panelu (rust/jarvo-logika-panelu/src/hq_wzmianki.rs).";
 
 /// Klasa `Wynik` (frozen dataclass jak w oryginale), utworzona w `wypelnij`.
 static WYNIK: PyOnceLock<Py<PyAny>> = PyOnceLock::new();

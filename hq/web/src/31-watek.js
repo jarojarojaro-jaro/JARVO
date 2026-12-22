@@ -214,7 +214,9 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
   // ctx stały między renderami (ElementOsi jest memo): nowy tylko przy zmianie wątku, ustawień albo języka; liczony
   // przed wczesnym returnem błędu (inaczej błąd ładowania wątku zmienia liczbę hooków i React gasi cały panel)
   const pl = isPL();
-  const ctx = useMemo(() => ({ watek: id, k: id, koordynator, szczegoly, panel, pl, rozmowca, karta }), [id, koordynator, szczegoly, panel, pl, rozmowca, karta]);
+  // `jawne`: teksty między narzędziami widoczne w wiadomości (agenci Hermesa); rozmowca `s:…` to sesja omp
+  const ctx = useMemo(() => ({ watek: id, k: id, koordynator, szczegoly, panel, pl, rozmowca, karta, jawne: !String(rozmowca || "").startsWith("s:") }),
+    [id, koordynator, szczegoly, panel, pl, rozmowca, karta]);
   if (blad) {
     return html`<${Pusto} ikona="alert" tytul=${blad.status === 404 ? T("watek.brak") : blad.tekst ? blad.tekst() : String(blad)}>
       <a class="j-link" href="#/">${T("watek.do_startu")}</a></${Pusto}>`;

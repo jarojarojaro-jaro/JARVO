@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 
 from conftest import load_script
@@ -95,7 +96,7 @@ def _zapisz(plik, obj):
     plik.write_text(json.dumps(obj), encoding="utf-8")
 
 
-TERAZ = report.dt.datetime(2026, 11, 15, 7, 50)
+TERAZ = dt.datetime(2026, 11, 15, 7, 50)
 
 
 def test_agenci_biznesowi_pelne_dane(tmp_path, monkeypatch):

@@ -10,10 +10,10 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use jarvo_rdzen::fundament::limit_czasu;
-use jarvo_rdzen::fundament::proces as fundament_proces;
-use jarvo_rdzen::przenosne;
-use jarvo_rdzen::system;
+use jarvo_fundament::limit_czasu;
+use jarvo_fundament::proces as fundament_proces;
+use jarvo_fundament::przenosne;
+use jarvo_fundament::system;
 
 // SAFETY: `killpg` jest funkcją libc na każdym systemie POSIX (SIGKILL ma numer 9).
 #[cfg(unix)]

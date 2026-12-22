@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
-use jarvo_rdzen::fundament::json::{parsuj, prawdziwa, repr_wartosci, tekst_pythona};
-pub use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
-use jarvo_rdzen::fundament::sciezka::{nazwa_path, rodzic_pathlib, z_nazwa};
-use jarvo_rdzen::hq_hq_core::with_suffix;
+use jarvo_fundament::json::{parsuj, prawdziwa, repr_wartosci, tekst_pythona};
+pub use jarvo_fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, z_nazwa};
+use jarvo_logika_panelu::hq_hq_core::with_suffix;
 use serde_json::{Number, Value};
 
 pub fn fnum(x: f64) -> Value {
@@ -100,7 +100,7 @@ pub fn repr_py(v: &Value) -> String {
 }
 
 pub fn repr_str_py(s: &str) -> String {
-    jarvo_rdzen::system::repr_napisu(s)
+    jarvo_fundament::system::repr_napisu(s)
 }
 
 /// `f"{x:.4f}".rstrip("0").rstrip(".") or "0"` (edytor._f).
@@ -197,7 +197,7 @@ pub fn py_capitalize(s: &str) -> String {
 }
 
 pub fn py_strip(s: &str) -> &str {
-    jarvo_rdzen::system::py_strip(s)
+    jarvo_fundament::system::py_strip(s)
 }
 
 pub fn py_eq(a: &Value, b: &Value) -> bool {
@@ -346,7 +346,7 @@ pub fn zamien(zrodlo: &Path, cel: &Path) -> std::io::Result<()> {
     let proby = if cfg!(windows) { 40 } else { 1 };
     let mut ostatni = None;
     for i in 0..proby {
-        match jarvo_rdzen::przenosne::zamien(zrodlo, cel) {
+        match jarvo_fundament::przenosne::zamien(zrodlo, cel) {
             Ok(()) => return Ok(()),
             Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied && i + 1 < proby => {
                 ostatni = Some(e);
@@ -379,7 +379,7 @@ pub fn usun_katalog(p: &Path) {
 pub fn tempdir() -> PathBuf {
     for zmienna in ["TMPDIR", "TEMP", "TMP"] {
         if let Some(v) = std::env::var_os(zmienna).filter(|v| !v.is_empty()) {
-            let p = jarvo_rdzen::system::pathlib(v.as_os_str());
+            let p = jarvo_fundament::system::pathlib(v.as_os_str());
             if p.is_dir() {
                 return p;
             }
@@ -398,7 +398,7 @@ pub fn tempdir() -> PathBuf {
     #[cfg(windows)]
     {
         if let Ok(p) = std::env::current_dir() {
-            return jarvo_rdzen::system::pathlib(p.as_os_str());
+            return jarvo_fundament::system::pathlib(p.as_os_str());
         }
         PathBuf::from(".")
     }

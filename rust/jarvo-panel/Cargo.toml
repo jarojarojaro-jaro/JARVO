@@ -21,7 +21,10 @@ getrandom.workspace = true
 hmac.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
-jarvo-rdzen.workspace = true
+jarvo-fundament.workspace = true
+jarvo-logika-instalacji.workspace = true
+jarvo-logika-komputera.workspace = true
+jarvo-logika-panelu.workspace = true
 jarvo-skarbiec = { path = "../jarvo-skarbiec" }
 jarvo-wiedza = { path = "../jarvo-wiedza" }
 libc.workspace = true

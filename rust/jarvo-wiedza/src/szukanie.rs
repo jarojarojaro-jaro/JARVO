@@ -13,9 +13,9 @@ use regex::Regex;
 use rusqlite::{OptionalExtension, params, params_from_iter};
 use serde_json::{Map, Value};
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{parsuj, prawdziwa, repr_float, tekst_pythona, zaokraglij};
-use jarvo_rdzen::system::{py_isspace, py_split, py_strip};
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{parsuj, prawdziwa, repr_float, tekst_pythona, zaokraglij};
+use jarvo_fundament::system::{py_isspace, py_split, py_strip};
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec::{
     ARCHIWUM, DATA_RE, INDEKS_SWIEZY_S, KOLEJNOSC_TOZSAMOSCI, NOTATKI_PAMIECI, POZA_WYSZUKIWANIEM, PROFIL_TOZSAMOSCI,

@@ -8,11 +8,11 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{dumps, tekst_pythona};
-use jarvo_rdzen::przenosne;
-use jarvo_rdzen::sciezki::WINDOWS;
-use jarvo_rdzen::system;
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{dumps, tekst_pythona};
+use jarvo_fundament::przenosne;
+use jarvo_fundament::sciezki::WINDOWS;
+use jarvo_fundament::system;
 
 use crate::skarbiec::{
     ARCHIWUM_PAMIECI, DATA_RE, HUB_AGENTA_RE, LIMITY_PAMIECI, NOTATKI_PAMIECI, NOTATKI_PAMIECI_AGENTA,
@@ -85,7 +85,7 @@ pub fn czytaj_pamiec(plik: &Path) -> Result<Map<String, Value>, Blad> {
             wpisy.push(w);
         }
     }
-    let wersja = jarvo_rdzen::fundament::skrot::sha256_hex(&dane);
+    let wersja = jarvo_fundament::skrot::sha256_hex(&dane);
     let uzyte = wpisy.join(SEPARATOR_PAMIECI).chars().count() as i64;
     let mut m = Map::new();
     m.insert(
@@ -99,7 +99,7 @@ pub fn czytaj_pamiec(plik: &Path) -> Result<Map<String, Value>, Blad> {
 }
 
 pub fn skrot_wpisu(w: &str) -> String {
-    jarvo_rdzen::fundament::skrot::sha256_hex(w.as_bytes())
+    jarvo_fundament::skrot::sha256_hex(w.as_bytes())
 }
 
 pub fn formatuj_wpis_listy(w: &str) -> String {
@@ -267,7 +267,7 @@ pub fn nazwy_agenta(agent: &str, meta: Option<&Map<String, Value>>) -> (String, 
     let k = hub.rsplit_once("/_hub-").map_or(hub.as_str(), |(_, k)| k).to_owned();
     let s = m
         .and_then(|m| m.get("short"))
-        .filter(|v| jarvo_rdzen::fundament::json::prawdziwa(v))
+        .filter(|v| jarvo_fundament::json::prawdziwa(v))
         .map(tekst_pythona)
         .unwrap_or_else(|| {
             let mut znaki = k.chars();
@@ -285,7 +285,7 @@ pub fn nazwy_agenta(agent: &str, meta: Option<&Map<String, Value>>) -> (String, 
 }
 
 fn wartosc_z(v: &Value) -> String {
-    if jarvo_rdzen::fundament::json::prawdziwa(v) {
+    if jarvo_fundament::json::prawdziwa(v) {
         tekst_pythona(v)
     } else {
         String::new()

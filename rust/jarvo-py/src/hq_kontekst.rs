@@ -1,10 +1,10 @@
 //! Wiązanie `jarvo.jarvo_rdzen.hq_kontekst`: blok kontekstu rozmowy, prośba właściciela i zlecenie od Jarva
-//! (jarvo-rdzen `hq_kontekst`).
+//! (jarvo-logika-panelu `hq_kontekst`).
 
 use std::path::PathBuf;
 
-use jarvo_rdzen::hq_kontekst as rdzen;
-use jarvo_rdzen::hq_kontekst::{Obiekty, Utajnij};
+use jarvo_logika_panelu::hq_kontekst as rdzen;
+use jarvo_logika_panelu::hq_kontekst::{Obiekty, Utajnij};
 use pyo3::exceptions::PyKeyError;
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBool, PyDict, PyInt, PyList, PyModule, PyString, PyTuple};
@@ -12,8 +12,8 @@ use pyo3::types::{PyAny, PyBool, PyDict, PyInt, PyList, PyModule, PyString, PyTu
 use crate::wspolne::{modul_sasiada, py_wynik, sciezka_z};
 
 pub const OPIS: &str = "Przekazanie kontekstu rozmowy agentowi (docs/HQ.md „Rozmowy”): blok tego, co agent \
-                        przegapił w wątku, prośba właściciela i zlecenie od Jarva; logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/hq_kontekst.rs).";
+                        przegapił w wątku, prośba właściciela i zlecenie od Jarva; logika w jarvo-logika-panelu \
+                        (rust/jarvo-logika-panelu/src/hq_kontekst.rs).";
 
 const NASZ_MODUL: &str = "jarvo.jarvo_rdzen.hq_kontekst";
 

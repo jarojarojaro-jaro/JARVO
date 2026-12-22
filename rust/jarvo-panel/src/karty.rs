@@ -12,11 +12,11 @@ use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use jarvo_rdzen::blad::Blad;
-use jarvo_rdzen::hq_agenci::{self, Agenci};
-use jarvo_rdzen::hq_hq_core;
-use jarvo_rdzen::hq_karty::{self, PrzebiegZrodla, StanZrodla};
-use jarvo_rdzen::system;
+use jarvo_fundament::blad::Blad;
+use jarvo_fundament::system;
+use jarvo_logika_panelu::hq_agenci::{self, Agenci};
+use jarvo_logika_panelu::hq_hq_core;
+use jarvo_logika_panelu::hq_karty::{self, PrzebiegZrodla, StanZrodla};
 use serde_json::{Map, Value};
 
 const SILNIK_PL: &str = "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";

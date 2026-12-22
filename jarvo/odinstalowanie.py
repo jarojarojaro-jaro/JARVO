@@ -1,6 +1,6 @@
 """Odinstalowanie Jarva natywnie: `jarvo uninstall [--all] [--yes] [--json]` (docs/NATYWNIE.md: N11, c4
 „jarvo uninstall”, D08, T08, etap E13) i narzędzia wspólne z aktualizacją. Re-eksport z modułu natywnego jarvo_rdzen;
-logika: rust/jarvo-rdzen/src/odinstalowanie.rs, wiązanie z Pythonem: rust/jarvo-py/src/odinstalowanie.rs, budowa
+logika: rust/jarvo-logika-instalacji/src/odinstalowanie.rs, wiązanie z Pythonem: rust/jarvo-py/src/odinstalowanie.rs, budowa
 modułu: rust/README.md.
 """
 from __future__ import annotations

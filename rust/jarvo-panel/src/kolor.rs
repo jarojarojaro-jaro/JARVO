@@ -14,14 +14,14 @@ use axum::http::{HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use futures_util::StreamExt;
-use jarvo_rdzen::fundament::json::dumps;
-use jarvo_rdzen::fundament::sciezka::{rodzic_pathlib, wzgledna, zlacz, zlacz_wiele};
-use jarvo_rdzen::fundament::skrot::hex;
-use jarvo_rdzen::hq_hq_core;
-use jarvo_rdzen::hq_sciezki;
-use jarvo_rdzen::otoczenie::Proces;
-use jarvo_rdzen::przenosne;
-use jarvo_rdzen::system;
+use jarvo_fundament::json::dumps;
+use jarvo_fundament::otoczenie::Proces;
+use jarvo_fundament::przenosne;
+use jarvo_fundament::sciezka::{rodzic_pathlib, wzgledna, zlacz, zlacz_wiele};
+use jarvo_fundament::skrot::hex;
+use jarvo_fundament::system;
+use jarvo_logika_panelu::hq_hq_core;
+use jarvo_logika_panelu::hq_sciezki;
 use regex::Regex;
 use rusqlite::OptionalExtension;
 use serde_json::{Map, Value};
@@ -594,7 +594,7 @@ async fn edit_wyodrebnij(State(stan): State<Stan>, request: Request) -> Response
         Ok(v) => v,
         Err(r) => return r,
     };
-    let ma_audio = info.get("audio").is_some_and(jarvo_rdzen::fundament::json::prawdziwa);
+    let ma_audio = info.get("audio").is_some_and(jarvo_fundament::json::prawdziwa);
     if !ma_audio {
         return detail(400, "Ten film nie ma dźwięku");
     }
@@ -1167,7 +1167,7 @@ async fn edit_kolor_pomiar(State(stan): State<Stan>, request: Request) -> Respon
         Err(r) => return r,
     }
     if let Some(sas) = zad_val.get("sasiad")
-        && jarvo_rdzen::fundament::json::prawdziwa(sas)
+        && jarvo_fundament::json::prawdziwa(sas)
     {
         match mtime_src(sas) {
             Ok(t) => tab.push(Value::from(t)),
@@ -1304,7 +1304,7 @@ async fn edit_kolor_dopasuj(State(stan): State<Stan>, request: Request) -> Respo
     };
     let uj_wynik: Vec<Value> = match wmap.get("ujecia") {
         Some(Value::Array(a)) => a.clone(),
-        Some(v) if jarvo_rdzen::fundament::json::prawdziwa(v) => return blad_wewnetrzny(),
+        Some(v) if jarvo_fundament::json::prawdziwa(v) => return blad_wewnetrzny(),
         _ => Vec::new(),
     };
     let mut uj_out = Vec::new();
@@ -1326,7 +1326,7 @@ async fn edit_kolor_dopasuj(State(stan): State<Stan>, request: Request) -> Respo
         wpis.insert(
             "kroki".to_owned(),
             match umap.get("kroki") {
-                Some(v) if jarvo_rdzen::fundament::json::prawdziwa(v) => v.clone(),
+                Some(v) if jarvo_fundament::json::prawdziwa(v) => v.clone(),
                 _ => Value::Array(Vec::new()),
             },
         );
@@ -1729,7 +1729,7 @@ fn int_pj_mod(v: &PJ, m: i64) -> Result<i64, py::BladFloat> {
             if c == '_' {
                 if !ostatnia_cyfra
                     || i + 1 >= znaki.len()
-                    || jarvo_rdzen::fundament::json::wartosc_cyfry(znaki[i + 1]).is_none()
+                    || jarvo_fundament::json::wartosc_cyfry(znaki[i + 1]).is_none()
                 {
                     return None;
                 }
@@ -1737,7 +1737,7 @@ fn int_pj_mod(v: &PJ, m: i64) -> Result<i64, py::BladFloat> {
                 i += 1;
                 continue;
             }
-            let cyfra = jarvo_rdzen::fundament::json::wartosc_cyfry(c)? as i64;
+            let cyfra = jarvo_fundament::json::wartosc_cyfry(c)? as i64;
             wartosc = (wartosc * 10 + cyfra) % m;
             ostatnia_cyfra = true;
             jakakolwiek = true;

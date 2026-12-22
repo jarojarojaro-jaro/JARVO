@@ -1,12 +1,12 @@
-//! Wiązanie `jarvo.sprzatanie_kart`: sprzątanie po kartach kanbana (jarvo-rdzen `sprzatanie_kart`).
+//! Wiązanie `jarvo.sprzatanie_kart`: sprzątanie po kartach kanbana (jarvo-narzedzia `sprzatanie_kart`).
 
 use std::ffi::OsString;
 use std::path::Path;
 use std::time::Duration;
 
-use jarvo_rdzen::fundament::proces;
-use jarvo_rdzen::sprzatanie_kart as rdzen;
-use jarvo_rdzen::sprzatanie_kart::{BladUruchomienia, Uruchom, WynikUruchomienia};
+use jarvo_fundament::proces;
+use jarvo_narzedzia::sprzatanie_kart as rdzen;
+use jarvo_narzedzia::sprzatanie_kart::{BladUruchomienia, Uruchom, WynikUruchomienia};
 use pyo3::exceptions::PyOSError;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PyTuple};
@@ -14,8 +14,8 @@ use pyo3::types::{PyDict, PyList, PyTuple};
 use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z, z_json};
 
 pub const OPIS: &str = "Sprzątanie po kartach kanbana (Linux): scope'y pracowników kart, zakończone przebiegi, \
-                        odwołane zadania i ich zatrzymywanie; logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/sprzatanie_kart.rs).";
+                        odwołane zadania i ich zatrzymywanie; logika w jarvo-narzedzia \
+                        (rust/jarvo-narzedzia/src/sprzatanie_kart.rs).";
 
 fn domyslna_spij() -> Py<PyAny> {
     Python::attach(|py| match py.import("time").and_then(|m| m.getattr("sleep")) {

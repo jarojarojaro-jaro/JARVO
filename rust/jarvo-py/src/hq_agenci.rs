@@ -1,11 +1,11 @@
-//! Wiązanie `jarvo.jarvo_rdzen.hq_agenci`: lista agentów aplikacji Jarvo (jarvo-rdzen `hq_agenci`).
+//! Wiązanie `jarvo.jarvo_rdzen.hq_agenci`: lista agentów aplikacji Jarvo (jarvo-logika-panelu `hq_agenci`).
 
 use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 
-use jarvo_rdzen::hq_agenci as rdzen;
-use jarvo_rdzen::system;
+use jarvo_fundament::system;
+use jarvo_logika_panelu::hq_agenci as rdzen;
 use pyo3::exceptions::{PyNameError, PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -15,7 +15,7 @@ use serde_json::Value;
 use crate::wspolne::{modul_sasiada, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Lista agentów aplikacji Jarvo: flota z fleet.json wtyczki i agenci testowi z agenci.json \
-                        przy JARVO_E2E=1; logika w jarvo-rdzen (rust/jarvo-rdzen/src/hq_agenci.rs).";
+                        przy JARVO_E2E=1; logika w jarvo-logika-panelu (rust/jarvo-logika-panelu/src/hq_agenci.rs).";
 
 static BRAK_ARGUMENTU: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 static E2E_FN: PyOnceLock<Py<PyAny>> = PyOnceLock::new();

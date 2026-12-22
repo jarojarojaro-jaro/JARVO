@@ -5,8 +5,8 @@ use std::cmp::Ordering;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::fundament::json::{dumps, prawdziwa};
-use jarvo_rdzen::system;
+use jarvo_fundament::json::{dumps, prawdziwa};
+use jarvo_fundament::system;
 use serde_json::{Map, Value};
 
 use super::py::{self, max_f64, min_f64, round_f64, round_int};

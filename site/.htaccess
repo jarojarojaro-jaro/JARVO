@@ -10,6 +10,13 @@
   <FilesMatch "\.(woff2|png|svg|ico)$">
     Header set Cache-Control "public, max-age=2592000"
   </FilesMatch>
+  # strona, style i skrypt zawsze sprawdzane na serwerze: nowa wersja nie miesza się ze starą z pamięci przeglądarki
+  <FilesMatch "\.(html|css|js|webp)$">
+    Header set Cache-Control "no-cache"
+  </FilesMatch>
+  <If "%{REQUEST_URI} == '/'">
+    Header set Cache-Control "no-cache"
+  </If>
 </IfModule>
 
 # HTTPS i bez www

@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use jarvo_rdzen::fundament::proces;
+use jarvo_fundament::proces;
 use serde_json::{Map, Value};
 
 const SKRYPT: &str = include_str!("../hermes.py");

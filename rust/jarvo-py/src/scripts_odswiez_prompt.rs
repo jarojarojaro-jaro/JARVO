@@ -1,17 +1,17 @@
 //! Wiązanie `jarvo.scripts_odswiez_prompt`: czyszczenie zapisanego system promptu trwających rozmów profilu
-//! Hermesa (jarvo-rdzen `scripts_odswiez_prompt`).
+//! Hermesa (jarvo-narzedzia `scripts_odswiez_prompt`).
 
 use std::path::Path;
 
-use jarvo_rdzen::scripts_odswiez_prompt as rdzen;
+use jarvo_narzedzia::scripts_odswiez_prompt as rdzen;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 
 use crate::wspolne::{przerwanie_py, sciezka_z, wyjatek};
 
 pub const OPIS: &str = "Czyści zapisany system prompt trwających rozmów jednego profilu Hermesa, żeby następna tura \
-                        zbudowała go od nowa; logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/scripts_odswiez_prompt.rs).";
+                        zbudowała go od nowa; logika w jarvo-narzedzia \
+                        (rust/jarvo-narzedzia/src/scripts_odswiez_prompt.rs).";
 
 fn wywolaj_odswiez(py: Python<'_>, baza: &Path) -> PyResult<i64> {
     let mut przerwanie: Option<PyErr> = None;

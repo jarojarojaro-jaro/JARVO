@@ -13,9 +13,9 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value, json};
 
-use jarvo_rdzen::blad::Blad;
-use jarvo_rdzen::fundament::json::dumps;
-use jarvo_rdzen::przenosne;
+use jarvo_fundament::blad::Blad;
+use jarvo_fundament::json::dumps;
+use jarvo_fundament::przenosne;
 
 use super::Indeks;
 use crate::skarbiec::{LUSTRO_REPO, Notatka, PLIK_KLUCZY, SUROWE, Skarbiec, WERSJA_INDEKSU, sklej};

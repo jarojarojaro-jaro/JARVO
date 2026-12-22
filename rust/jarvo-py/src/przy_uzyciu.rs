@@ -1,11 +1,11 @@
-//! Wiązanie `jarvo.przy_uzyciu`: instalacja narzędzi i venvów przy pierwszym użyciu (jarvo-rdzen `przy_uzyciu`).
+//! Wiązanie `jarvo.przy_uzyciu`: instalacja narzędzi i venvów przy pierwszym użyciu (jarvo-logika-instalacji `przy_uzyciu`).
 
 use std::io;
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::Blad;
-use jarvo_rdzen::przy_uzyciu as rdzen;
-use jarvo_rdzen::sciezki::Uklad;
+use jarvo_fundament::Blad;
+use jarvo_fundament::sciezki::Uklad;
+use jarvo_logika_instalacji::przy_uzyciu as rdzen;
 use pyo3::exceptions::{PyAttributeError, PyKeyError, PyOSError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -19,7 +19,7 @@ use crate::wspolne::{
 
 pub const OPIS: &str = "Instalacja przy pierwszym użyciu (docs/NATYWNIE.md: c3 pkt 9, etap E11: E11, E13, M04, U05): \
                         narzędzia z manifestu i venvy z locków z sumami, wpis w narzedzia.json i srodowisko.json, \
-                        rozpoznawanie terminala; logika w jarvo-rdzen (rust/jarvo-rdzen/src/przy_uzyciu.rs).";
+                        rozpoznawanie terminala; logika w jarvo-logika-instalacji (rust/jarvo-logika-instalacji/src/przy_uzyciu.rs).";
 
 pyo3::create_exception!(
     jarvo.przy_uzyciu,
@@ -207,16 +207,16 @@ fn app_py(py: Python<'_>) -> PyResult<PathBuf> {
             continue;
         };
         let p = system_abspath(&p)?;
-        let rodzic = jarvo_rdzen::system::dirname(p.as_os_str());
-        let korzen = jarvo_rdzen::system::dirname(rodzic.as_os_str());
-        return Ok(jarvo_rdzen::system::pathlib(korzen.as_os_str()));
+        let rodzic = jarvo_fundament::system::dirname(p.as_os_str());
+        let korzen = jarvo_fundament::system::dirname(rodzic.as_os_str());
+        return Ok(jarvo_fundament::system::pathlib(korzen.as_os_str()));
     }
     let cwd = std::env::current_dir().map_err(|e| PyOSError::new_err(e.to_string()))?;
-    Ok(jarvo_rdzen::system::pathlib(cwd.as_os_str()))
+    Ok(jarvo_fundament::system::pathlib(cwd.as_os_str()))
 }
 
 fn system_abspath(p: &Path) -> PyResult<PathBuf> {
-    jarvo_rdzen::system::abspath(p.as_os_str()).map_err(|e| PyOSError::new_err(e.to_string()))
+    jarvo_fundament::system::abspath(p.as_os_str()).map_err(|e| PyOSError::new_err(e.to_string()))
 }
 
 struct SasiedziPy {
@@ -233,7 +233,7 @@ impl rdzen::Sasiedzi<BladPy> for SasiedziPy {
                 f.bind(py).call1((p, tekst)).map(|_| ()).map_err(BladPy::Python)
             })
         } else {
-            jarvo_rdzen::przenosne::zapisz_atomowo(cel, tekst.as_bytes(), None, 20).map_err(BladPy::Rdzen)
+            jarvo_fundament::przenosne::zapisz_atomowo(cel, tekst.as_bytes(), None, 20).map_err(BladPy::Rdzen)
         }
     }
 
@@ -285,7 +285,7 @@ impl rdzen::Sasiedzi<BladPy> for SasiedziPy {
             });
             return wynik.map(|spis| (spis, false)).map_err(BladPy::Python);
         }
-        jarvo_rdzen::venvy::zainstaluj(u, app, nazwa, wpis, uv, python, log, przerwanie)
+        jarvo_logika_instalacji::venvy::zainstaluj(u, app, nazwa, wpis, uv, python, log, przerwanie)
     }
 }
 
@@ -293,7 +293,7 @@ struct WyjsciePy {
     obiekt: Py<PyAny>,
 }
 
-impl jarvo_rdzen::pobieracz::Wyjscie<BladPy> for WyjsciePy {
+impl jarvo_logika_instalacji::pobieracz::Wyjscie<BladPy> for WyjsciePy {
     fn isatty(&mut self) -> Result<bool, BladPy> {
         Python::attach(|py| {
             let o = self.obiekt.bind(py);
@@ -329,7 +329,7 @@ impl jarvo_rdzen::pobieracz::Wyjscie<BladPy> for WyjsciePy {
 #[pyfunction]
 #[pyo3(signature = (env=None))]
 fn uklad<'py>(py: Python<'py>, env: Option<&Bound<'py, PyAny>>) -> PyResult<Bound<'py, PyAny>> {
-    let env = otoczenie(py, env, &jarvo_rdzen::sciezki::ZMIENNE_UKLADU, true)?;
+    let env = otoczenie(py, env, &jarvo_fundament::sciezki::ZMIENNE_UKLADU, true)?;
     let u = py_wynik(py, rdzen::uklad(&env))?;
     uklad_py(py, &u)
 }
@@ -394,7 +394,7 @@ fn terminal(py: Python<'_>, strumien: &Bound<'_, PyAny>) -> PyResult<bool> {
     let Some(fd_obj) = fd_obj else {
         return Ok(rdzen::terminal(rdzen::StanStrumienia::Terminal, false, |_| false));
     };
-    if !jarvo_rdzen::sciezki::WINDOWS {
+    if !jarvo_fundament::sciezki::WINDOWS {
         return Ok(rdzen::terminal(rdzen::StanStrumienia::Deskryptor(0), false, |_| false));
     }
     let fd = fd_obj.extract::<i64>()?;

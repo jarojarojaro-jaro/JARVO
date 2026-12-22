@@ -78,6 +78,7 @@ LPWSTR
 Limits
 Listener
 LoadLibrary
+LocalFree
 Lock
 Mesher
 MethodType
@@ -209,6 +210,7 @@ as_pil_image
 as_uri
 asarray
 ascontiguousarray
+asin
 astimezone
 astype
 at_eof
@@ -304,6 +306,7 @@ effect_noise
 einsum
 element_handle
 ellipse
+empty
 enable_padding
 enable_truncation
 encode_batch
@@ -389,6 +392,7 @@ get_class_instance_name
 get_close_matches
 get_component_iface
 get_config_var
+get_content_charset
 get_current_value
 get_data_path
 get_default
@@ -445,6 +449,7 @@ getpgid
 getpid
 getppid
 getpwuid
+getresponse
 getroot
 getsampwidth
 getsignal
@@ -553,6 +558,7 @@ makedirs
 makefile
 maketrans
 median
+merge
 meshgrid
 mkfifo
 mkstemp
@@ -634,6 +640,7 @@ readuntil
 receive_text
 recognize
 rectangle
+recv
 recvfrom
 redact_registered_vault_values
 redirect_stderr
@@ -682,6 +689,7 @@ send_response
 send_response_only
 send_signal
 send_text
+sendall
 serve_forever
 server_close
 setFormatter
@@ -712,6 +720,7 @@ setnchannels
 setparams
 setsampwidth
 setsockopt
+settimeout
 sha1
 shield
 shuffle
@@ -780,6 +789,7 @@ unparse
 unravel_index
 unroute
 update_system_prompt
+upper
 urandom
 urlparse
 urlsafe_b64decode
@@ -810,5 +820,6 @@ writerows
 writestr
 wstring_at
 x11_get_server_time
+z_linku
 zeros
 zeros_like

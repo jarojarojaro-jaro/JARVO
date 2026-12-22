@@ -1,11 +1,11 @@
-//! Wiązanie `jarvo.scripts_atrapa_modelu`: atrapa modelu do testów (jarvo-rdzen `scripts_atrapa_modelu`).
+//! Wiązanie `jarvo.scripts_atrapa_modelu`: atrapa modelu do testów (jarvo-narzedzia `scripts_atrapa_modelu`).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use jarvo_rdzen::Blad;
-use jarvo_rdzen::fundament::json::{float_json, prawdziwa, tekst_pythona};
-use jarvo_rdzen::scripts_atrapa_modelu as rdzen;
+use jarvo_fundament::Blad;
+use jarvo_fundament::json::{float_json, prawdziwa, tekst_pythona};
+use jarvo_narzedzia::scripts_atrapa_modelu as rdzen;
 use pyo3::exceptions::{PyAttributeError, PyOverflowError, PyRuntimeError, PySystemExit, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyCFunction, PyDict, PyInt, PyModule, PyString, PyTuple, PyType, PyWeakrefReference};
@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 use crate::wspolne::{przerwanie_py, py_wynik, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Atrapa modelu: serwer zgodny z OpenAI Chat Completions do testów aplikacji Jarvo bez klucza \
-                        dostawcy; logika w jarvo-rdzen (rust/jarvo-rdzen/src/scripts_atrapa_modelu.rs).";
+                        dostawcy; logika w jarvo-narzedzia (rust/jarvo-narzedzia/src/scripts_atrapa_modelu.rs).";
 
 /// Skąd stan modułu czyta bieżące `GOTOWE` i `odpowiedz` (słabe referencje, bez cykli).
 enum Zrodlo {
@@ -180,7 +180,7 @@ fn odpowiedz_cb(stan: Arc<Stan>) -> Arc<rdzen::Odpowiadacz> {
             Err(e) => {
                 Python::attach(move |py| e.print(py));
                 Err(Blad::komunikat(
-                    jarvo_rdzen::Rodzaj::ZlaWartosc,
+                    jarvo_fundament::Rodzaj::ZlaWartosc,
                     "błąd odpowiedzi atrapy",
                 ))
             }

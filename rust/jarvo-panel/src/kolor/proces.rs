@@ -4,11 +4,11 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use jarvo_rdzen::fundament::limit_czasu;
-use jarvo_rdzen::fundament::proces;
-use jarvo_rdzen::fundament::sciezka::{rodzic_pathlib, zlacz, zlacz_wiele};
-use jarvo_rdzen::przenosne;
-use jarvo_rdzen::system;
+use jarvo_fundament::limit_czasu;
+use jarvo_fundament::proces;
+use jarvo_fundament::przenosne;
+use jarvo_fundament::sciezka::{rodzic_pathlib, zlacz, zlacz_wiele};
+use jarvo_fundament::system;
 
 #[derive(Debug)]
 pub(super) enum BladProcesu {

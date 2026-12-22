@@ -1,0 +1,31 @@
+//! Instalacja, aktualizacja, środowisko i nadzór usług.
+
+pub mod agenci;
+pub mod aktualizacja;
+pub mod android;
+pub mod autostart;
+pub mod bin_floty;
+pub mod chrome;
+pub mod cli;
+pub mod dodatki;
+pub mod flota;
+pub mod hermes;
+pub mod instalator;
+pub mod lekki_profil;
+pub mod local_ai;
+pub mod lokalny_instalator;
+pub mod manifest;
+pub mod modele;
+pub mod nadzorca;
+pub mod odinstalowanie;
+pub mod os_floty_cli;
+pub mod paczka;
+pub mod panel_siec;
+pub mod pobieracz;
+pub mod przy_uzyciu;
+pub mod sesje_omp;
+pub mod srodowisko;
+pub mod stan;
+pub mod tesseract;
+pub mod venvy;
+pub mod zmiany_hosta;

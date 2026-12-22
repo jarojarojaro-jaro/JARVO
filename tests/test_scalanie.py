@@ -137,6 +137,37 @@ def test_kopia_prosby_po_kompresji_w_trakcie_tury_jest_nasza():
         ("Wchodzę.", "p_1", True), ("Gra wystartowała.", "p_1", True)]
 
 
+def test_wiadomosc_z_obrazem_z_hermesa_1_0_8_jest_nasza():
+    """21.12: Hermes 1.0.8 dopisuje przy obrazie `[Image attached at: …]` przed `[screenshot]`; wiadomość właściciela
+    z obrazem stała w rozmowie Jarva drugi raz jako dymek „z Telegrama”."""
+    tekst = "zobacz to\n\nZałączniki (pliki na dysku floty):\n📎 /dane/inbox/a.jpg"
+    w1 = wpis(1, tekst="zobacz to", ts=100.9)
+    sha = hashlib.sha256((tekst + "\n[screenshot]").encode()).hexdigest()
+    p1 = przebieg("p_1", stan="pracuje", aktywny=True, payload_sha=sha, wyslany_at=101.0, user_msg_id=None,
+                  wpis_id=w1["id"])
+    hermes = tekst + "\n\n[Image attached at: /cache/api_1.jpg]\n[screenshot]"
+    linia = [{"sesja_id": "s1", "stan": "ok", "wiersze": [wiersz(1, "user", hermes, ts=101.0),
+                                                         wiersz(2, "assistant", "Widzę.")]}]
+    wynik = sc.os_watku(Baza([w1], [p1], {"web": ["s1"]}), Czytnik({"web": linia}), WID, budzenia=bz)
+    assert [p["rodzaj"] for p in wynik["pozycje"]].count("wlasciciel") == 1
+
+
+def test_dopisek_w_znaczniku_bez_rodzaju_steer_nie_jest_obca_wiadomoscia():
+    """21.12: Hermes 1.0.8 zapisał dopiski właściciela dostarczone między turami jako zwykły wiersz `user` w znaczniku
+    OUT-OF-BAND (bez display_kind `steer`); panel pokazywał je drugi raz jako obcą wiadomość „z Telegrama”."""
+    w1 = wpis(1, tekst="@web zrób stopkę", ts=100.9, tryb="bezposrednio")
+    p1 = przebieg("p_1", payload_sha=hashlib.sha256(BLOK.encode()).hexdigest(), wyslany_at=101.0, wpis_id=w1["id"])
+    p2 = przebieg("p_2", dopisany_do="p_1", payload={"prosba": "i jeszcze logo"}, wyslany_at=None, user_msg_id=None)
+    linia = [{"sesja_id": "s1", "stan": "ok", "wiersze": [
+        wiersz(1, "user", BLOK, ts=100.5),
+        wiersz(2, "assistant", "Robię."),
+        wiersz(3, "user", STEER.format("i jeszcze logo")),          # nasz dopisek bez rodzaju: ukryty
+        wiersz(4, "user", STEER.format("obcy dopisek")),            # cudzy: dopisano, bez znacznika
+    ]}]
+    wynik = sc.os_watku(Baza([w1], [p1, p2], {"web": ["s1"]}), Czytnik({"web": linia}), WID, budzenia=bz)
+    assert [(p["rodzaj"], p.get("tekst")) for p in wynik["pozycje"]][2:] == [("dopisano", "obcy dopisek")]
+
+
 def test_rodzaje_pozycji_i_ukrywanie_naszych():
     w1 = wpis(1, tekst="@web zrób stopkę", ts=100.9, tryb="bezposrednio")
     p1 = przebieg("p_1", payload_sha=hashlib.sha256(BLOK.encode()).hexdigest(), wyslany_at=101.0, wpis_id=w1["id"],
@@ -300,6 +331,22 @@ def test_raport_rutyny_w_sesji_tematu_to_wiadomosc_agenta():
 
 
 # ----------------------------------------------------------------------------------------------- szczegóły kroku
+
+@pytest.mark.parametrize("jako_tekst", [True, False])
+def test_argumenty_kroku_jak_json_pythona(jako_tekst):
+    raw = (r'{"command":"echo \ud83d","liczba":12345678901234567890123456789012345678901234567890,'
+           r'"wyniki":[-123456789012345678901,1e400,NaN,Infinity,-Infinity,-0,-0.0],'
+           r'"\udcff":"\\ud83d","para":"\ud83d\ude00","doslownie":"NaN"}')
+    dane = json.loads(raw)
+    wywolanie = {"id": "q", "function": {"name": "terminal", "arguments": raw if jako_tekst else dane}}
+    linia = [{"wiersze": [wiersz(1, "assistant", "", tool_calls=[wywolanie])]}]
+    krok = sc.krok_hermesa(linia, "q")
+    assert json.dumps(krok["argumenty"]) == json.dumps(dane)
+    widok = sc.widok_kroku(krok, utajnij=str)
+    assert {p["klucz"]: p["wartosc"] for p in widok["argumenty"]} == {
+        k: v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, indent=2) for k, v in dane.items()
+    }
+
 
 def test_krok_hermesa_z_adresem_mysla_i_wynikiem():
     """Krok osi niesie adres `ref`; szczegóły z linii członka: argumenty, myśl (reasoning + tekst wiersza), wynik

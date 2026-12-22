@@ -8,7 +8,7 @@ pub mod zapisy;
 /// Minimalna część `kompilacja::pomoc`, z której korzysta `zapisy.rs` (nazwa wyjątku modelu).
 pub(crate) mod kompilacja {
     pub(crate) mod pomoc {
-        use jarvo_rdzen::blad::{Blad, Rodzaj};
+        use jarvo_fundament::blad::{Blad, Rodzaj};
 
         pub(crate) fn nazwa_wyjatku_modelu(e: &Blad) -> String {
             if let Blad::Komunikat {
@@ -32,7 +32,7 @@ pub(crate) mod kompilacja {
                     }
                 }
             }
-            jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia(e)
+            jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia(e)
         }
     }
 }

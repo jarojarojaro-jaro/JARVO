@@ -5,14 +5,15 @@ use std::ffi::{CString, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::{Blad, Rodzaj, system};
+use jarvo_fundament::json;
+use jarvo_fundament::{Blad, Rodzaj, system};
 use pyo3::exceptions::{
     PyAssertionError, PyAttributeError, PyBlockingIOError, PyFileExistsError, PyFileNotFoundError, PyKeyError,
     PyOSError, PyRuntimeError, PyTypeError, PyUnicodeDecodeError, PyValueError,
 };
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyDict, PyList, PyString, PyTuple};
-use serde_json::{Map, Number, Value};
+use pyo3::types::{PyBool, PyBytes, PyDict, PyInt, PyList, PyString, PyTuple};
+use serde_json::{Map, Value};
 
 /// Podmoduł `<moduł>.<nazwa>` (np. `jarvo.jarvo_rdzen.sciezki`), zapisany w `sys.modules`, żeby
 /// `from .jarvo_rdzen.sciezki import ...` działało jak import zwykłego modułu.
@@ -61,6 +62,18 @@ pub fn wyjatek(py: Python<'_>, blad: Blad) -> PyErr {
             sciezka2,
         } => wyjatek_systemu(zrodlo, sciezka, sciezka2),
         Blad::Komunikat { rodzaj, tekst } => match rodzaj {
+            Rodzaj::Kanalu => crate::komputer_kanal::BladKanalu::new_err(tekst),
+            Rodzaj::Przepelnienie => pyo3::exceptions::PyOverflowError::new_err(tekst),
+            Rodzaj::ZeroDzielenie => pyo3::exceptions::PyZeroDivisionError::new_err(tekst),
+            Rodzaj::Przekroczenie => pyo3::exceptions::PyOverflowError::new_err(tekst),
+            Rodzaj::Odmowa => crate::profiles_wgraj::Odmowa::new_err(tekst),
+            Rodzaj::Nagraj => crate::profiles_nagraj::Blad::new_err(tekst),
+            Rodzaj::Lista => crate::profiles_lista::Blad::new_err(tekst),
+            Rodzaj::LowcaBlokada => crate::profiles_lowca_lib::Blokada::new_err(tekst),
+            Rodzaj::Polaczenie => pyo3::exceptions::PyConnectionError::new_err(tekst),
+            Rodzaj::Blokada => crate::profiles_mobile_lib::Blokada::new_err(tekst),
+            Rodzaj::Kodowanie => pyo3::exceptions::PyLookupError::new_err(tekst),
+            Rodzaj::Pakiet => crate::profiles_pakiet::Blad::new_err(tekst),
             Rodzaj::SqliteZajety => wyjatek_biblioteki(py, "sqlite3", "OperationalError", tekst),
             Rodzaj::SqliteDane => wyjatek_biblioteki(py, "sqlite3", "DataError", tekst),
             Rodzaj::SqliteWewnetrzny => wyjatek_biblioteki(py, "sqlite3", "InternalError", tekst),
@@ -269,6 +282,28 @@ pub fn slownik_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     }
 }
 
+pub fn napis_py_do_rdzen(obj: &Bound<'_, PyAny>) -> PyResult<String> {
+    let s = obj.str()?;
+    if let Ok(tekst) = s.to_cow() {
+        if tekst.contains('\u{fffe}') {
+            return Ok(tekst.replace('\u{fffe}', "\u{fffe}f"));
+        }
+        return Ok(tekst.into_owned());
+    }
+    Ok(json::napis_z_wtf8(
+        s.call_method1("encode", ("utf-8", "surrogatepass"))?
+            .cast::<PyBytes>()?
+            .as_bytes(),
+    ))
+}
+
+pub fn napis_rdzen_do_py<'py>(py: Python<'py>, s: &str) -> PyResult<Bound<'py, PyAny>> {
+    if !s.contains('\u{fffe}') {
+        return Ok(PyString::new(py, s).into_any());
+    }
+    PyBytes::new(py, &json::wtf8_z_napisu(s)).call_method1("decode", ("utf-8", "surrogatepass"))
+}
+
 /// Wartość Pythona jako wartość JSON: napisy, liczby, logiczne, None, listy, krotki i słowniki; inne obiekty (np.
 /// `pathlib.Path`) jako `str(obiekt)`.
 pub fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
@@ -278,18 +313,13 @@ pub fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     if obj.cast::<PyBool>().is_ok() {
         return Ok(Value::Bool(obj.extract::<bool>()?));
     }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(s.to_string_lossy().into_owned()));
+    if obj.is_instance_of::<PyString>() {
+        return napis_py_do_rdzen(obj).map(Value::String);
     }
     if let Ok(d) = obj.cast::<PyDict>() {
-        let mut mapa = Map::new();
+        let mut mapa = Map::with_capacity(d.len());
         for (k, v) in d.iter() {
-            let klucz = if let Ok(s) = k.cast::<PyString>() {
-                s.to_string_lossy().into_owned()
-            } else {
-                k.str()?.to_string_lossy().into_owned()
-            };
-            mapa.insert(klucz, wartosc_py(&v)?);
+            mapa.insert(napis_py_do_rdzen(&k)?, wartosc_py(&v)?);
         }
         return Ok(Value::Object(mapa));
     }
@@ -306,11 +336,18 @@ pub fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     if let Ok(u) = obj.extract::<u64>() {
         return Ok(Value::Number(u.into()));
     }
-    if let Ok(f) = obj.extract::<f64>() {
-        return Ok(Number::from_f64(f).map_or(Value::Null, Value::Number));
+    if obj.is_instance_of::<PyInt>() {
+        let s = obj.call_method0("__index__")?.str()?;
+        return s
+            .to_cow()?
+            .parse()
+            .map(Value::Number)
+            .map_err(|e: serde_json::Error| PyValueError::new_err(e.to_string()));
     }
-    let tekst = obj.str()?.to_string_lossy().into_owned();
-    Ok(Value::String(tekst))
+    if let Ok(f) = obj.extract::<f64>() {
+        return Ok(json::zmiennoprzecinkowa(f));
+    }
+    napis_py_do_rdzen(obj).map(Value::String)
 }
 
 /// Obiekt Pythona z wartości JSON, jak z `json.loads`.
@@ -318,20 +355,25 @@ pub fn z_json<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
     Ok(match v {
         Value::Null => py.None().into_bound(py),
         Value::Bool(b) => PyBool::new(py, *b).to_owned().into_any(),
-        Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
-            (Some(i), _, _) => i.into_pyobject(py)?.into_any(),
-            (_, Some(u), _) => u.into_pyobject(py)?.into_any(),
-            (_, _, Some(f)) => f.into_pyobject(py)?.into_any(),
-            _ => py.None().into_bound(py),
-        },
-        Value::String(s) => PyString::new(py, s).into_any(),
+        Value::Number(n) => {
+            if let Some(f) = json::jako_float(n) {
+                f.into_pyobject(py)?.into_any()
+            } else if let Some(i) = n.as_i64() {
+                i.into_pyobject(py)?.into_any()
+            } else if let Some(u) = n.as_u64() {
+                u.into_pyobject(py)?.into_any()
+            } else {
+                py.get_type::<PyInt>().call1((n.as_str(),))?
+            }
+        }
+        Value::String(s) => napis_rdzen_do_py(py, s)?,
         Value::Array(lista) => {
             PyList::new(py, lista.iter().map(|x| z_json(py, x)).collect::<PyResult<Vec<_>>>()?)?.into_any()
         }
         Value::Object(mapa) => {
             let slownik = PyDict::new(py);
             for (k, x) in mapa {
-                slownik.set_item(k, z_json(py, x)?)?;
+                slownik.set_item(napis_rdzen_do_py(py, k)?, z_json(py, x)?)?;
             }
             slownik.into_any()
         }

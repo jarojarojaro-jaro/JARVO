@@ -4,9 +4,9 @@
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use jarvo_rdzen::fundament::json::{parsuj, repr_float};
-use jarvo_rdzen::fundament::sciezka::{nazwa_path, rodzic_pathlib, zlacz};
-use jarvo_rdzen::system;
+use jarvo_fundament::json::{parsuj, repr_float};
+use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, zlacz};
+use jarvo_fundament::system;
 use serde_json::{Map, Value};
 
 /// Liczba z Pythona: `int` i `float` są w JSON różne (`0` i `0.0`).
@@ -207,7 +207,7 @@ pub(super) fn py_f(x: f64) -> String {
 
 /// `str.splitlines()` z Pythona.
 pub(super) fn linie_py(tekst: &str) -> Vec<&str> {
-    jarvo_rdzen::fundament::tekst::linie(tekst)
+    jarvo_fundament::tekst::linie(tekst)
 }
 
 /// `(tekst.strip().splitlines() or [domyslna])[-1][:limit]`.

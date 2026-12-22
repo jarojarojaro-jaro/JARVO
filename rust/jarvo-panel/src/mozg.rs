@@ -21,18 +21,18 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use chrono::Local;
-use jarvo_rdzen::fundament::json as fjson;
-use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona};
-use jarvo_rdzen::fundament::proces;
-use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
-use jarvo_rdzen::fundament::skrot;
-use jarvo_rdzen::fundament::tekst as ftekst;
-use jarvo_rdzen::hq_hq_core;
-use jarvo_rdzen::otoczenie::Proces;
-use jarvo_rdzen::przenosne::{self, Kodowanie};
-use jarvo_rdzen::sciezki;
-use jarvo_rdzen::srodowisko;
-use jarvo_rdzen::system;
+use jarvo_fundament::json as fjson;
+use jarvo_fundament::json::{prawdziwa, tekst_pythona};
+use jarvo_fundament::otoczenie::Proces;
+use jarvo_fundament::proces;
+use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::sciezki;
+use jarvo_fundament::skrot;
+use jarvo_fundament::system;
+use jarvo_fundament::tekst as ftekst;
+use jarvo_logika_instalacji::srodowisko;
+use jarvo_logika_panelu::hq_hq_core;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use serde_yaml::Value as Yaml;
@@ -2087,7 +2087,7 @@ fn zdrowie_bramy(api_base: &str) -> bool {
     match url.scheme() {
         "http" => http_status_200(&url, Duration::from_millis(1500)),
         "https" => {
-            let Ok(klient) = jarvo_rdzen::fundament::siec::Klient::z_limitem(Duration::from_millis(1500)) else {
+            let Ok(klient) = jarvo_fundament::siec::Klient::z_limitem(Duration::from_millis(1500)) else {
                 return false;
             };
             match klient.odpowiedz(&adres, "jarvo-panel", &[], 0) {
@@ -2423,7 +2423,7 @@ fn przelacz_rutyny(u: &sciezki::Uklad, app: &Path) -> Result<Option<Value>, ()> 
         let uchwyty: Vec<_> = ids
             .iter()
             .map(|id| {
-                let argv = jarvo_rdzen::hermes::argv_hermesa(
+                let argv = jarvo_logika_instalacji::hermes::argv_hermesa(
                     checkout.as_path(),
                     &[
                         "-p".to_owned(),

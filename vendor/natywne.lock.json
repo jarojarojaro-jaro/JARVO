@@ -18,7 +18,7 @@
  },
  "narzedzia": {
   "camoufox": {
-   "wersja": "159.0-beta.49",
+   "wersja": "159.0-beta.51",
    "kiedy": "przy-uzyciu",
    "licencja": "MPL-2.0 (Camoufox, Firefox) + fonty z paczki (OFL-1.1, Apache-2.0, CC-BY-4.0, GPL z wyjątkiem fontów, Adobe, Apple, Microsoft) + DLL Microsoftu",
    "zrodlo": "camoufox",
@@ -28,36 +28,36 @@
       "JARVO_CAMOUFOX": "{katalog}/camoucat.exe"
      },
      "format": "zip",
-     "rozmiar": 1354292817,
-     "sha256": "f6e368269c4b940960109161cf26b839aabfeeeee51b0b8fb91e694bb12df6cd",
-     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.49/camoucat-159.0-beta.49-win.x86_64.zip"
+     "rozmiar": 1354279255,
+     "sha256": "2955b2c860a4fccf04df9ba052c3c666ce69fec2657e6577aa89a5ff5b7a292f",
+     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.51/camoucat-159.0-beta.51-win.x86_64.zip"
     },
     "windows-arm64": {
      "env": {
       "JARVO_CAMOUFOX": "{katalog}/camoucat.exe"
      },
      "format": "zip",
-     "rozmiar": 1354292817,
-     "sha256": "f6e368269c4b940960109161cf26b839aabfeeeee51b0b8fb91e694bb12df6cd",
-     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.49/camoucat-159.0-beta.49-win.x86_64.zip"
+     "rozmiar": 1354279255,
+     "sha256": "2955b2c860a4fccf04df9ba052c3c666ce69fec2657e6577aa89a5ff5b7a292f",
+     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.51/camoucat-159.0-beta.51-win.x86_64.zip"
     },
     "macos-arm64": {
      "env": {
       "JARVO_CAMOUFOX": "{katalog}/Camoucat.app/Contents/MacOS/camoucat"
      },
      "format": "zip",
-     "rozmiar": 1329454307,
-     "sha256": "4ab79e177a6c9d55d42e3118ba311bc030935b7a00f8faf697eb2905f33eb5bf",
-     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.49/camoucat-159.0-beta.49-mac.arm64.zip"
+     "rozmiar": 1329462007,
+     "sha256": "35bd1b02b0b474c9f687f7cb0d5dc53685304d8765bf08335e16864229d39ac9",
+     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.51/camoucat-159.0-beta.51-mac.arm64.zip"
     },
     "linux-x64": {
      "env": {
       "JARVO_CAMOUFOX": "{katalog}/camoucat-bin"
      },
      "format": "zip",
-     "rozmiar": 1339306925,
-     "sha256": "ea9c23558b425ef4cd23f46c26f54edd39740366bb54080bdd27d01492725e90",
-     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.49/camoucat-159.0-beta.49-lin.x86_64.zip",
+     "rozmiar": 1339294262,
+     "sha256": "7076c29f16d28f913f2d1822b85a79f5fae45074319764dc65c6274a5050db22",
+     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.51/camoucat-159.0-beta.51-lin.x86_64.zip",
      "usun": [
       "fonts/M",
       "fonts/MW",
@@ -69,9 +69,9 @@
       "JARVO_CAMOUFOX": "{katalog}/camoucat-bin"
      },
      "format": "zip",
-     "rozmiar": 1331766596,
-     "sha256": "d0ad4789ec19a7ad7d73d213eca96148112340c33698363049f6999492aaed7c",
-     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.49/camoucat-159.0-beta.49-lin.arm64.zip",
+     "rozmiar": 1331774407,
+     "sha256": "bfde823c028d2d8452b0e64ed58abe0e61530903ec0b9185428dc7e1c7326808",
+     "url": "https://github.com/daijro/camoucat/releases/download/v159.0-beta.51/camoucat-159.0-beta.51-lin.arm64.zip",
      "usun": [
       "fonts/M",
       "fonts/MW",
@@ -1238,7 +1238,7 @@
    }
   },
   "qpdf": {
-   "wersja": "12.4.3",
+   "wersja": "12.4.4",
    "kiedy": "instalacja",
    "licencja": "Apache-2.0 (Windows statycznie zlib, libjpeg-turbo, OpenSSL; Linux z bibliotekami gnutls, nettle, libidn2, libunistring, libtasn1 na LGPL i p11-kit, libffi)",
    "zrodlo": "qpdf",
@@ -1248,9 +1248,9 @@
       "bin"
      ],
      "format": "zip",
-     "rozmiar": 28114690,
-     "sha256": "ca71e0cf021ba87613d791ac4c5ce735c10b6e21aee3ed1dae40a87f48cb7e30",
-     "url": "https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-msvc64.zip",
+     "rozmiar": 18505209,
+     "sha256": "1923ff288877af3ed67dcf3cfa2ef17eebb7e7b230f6775beeb2aa85dbd6cdad",
+     "url": "https://github.com/qpdf/qpdf/releases/download/v12.4.4/qpdf-12.4.4-msvc64.zip",
      "usun_poziom": 1
     },
     "windows-arm64": {
@@ -1258,9 +1258,9 @@
       "bin"
      ],
      "format": "zip",
-     "rozmiar": 29308453,
-     "sha256": "b3dbb3a1e478b3cecdb9d0b35fefc5477e06eb3aeeede91443998c6885dc39b6",
-     "url": "https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-msvc-arm64.zip",
+     "rozmiar": 19696950,
+     "sha256": "8352ba7b6769ffdeadb8750b32d7e4a40003a92f4d88df995a4d8aaf92937ca0",
+     "url": "https://github.com/qpdf/qpdf/releases/download/v12.4.4/qpdf-12.4.4-msvc-arm64.zip",
      "usun_poziom": 1
     },
     "macos-arm64": {
@@ -1268,27 +1268,27 @@
       "bin"
      ],
      "format": "zip",
-     "rozmiar": 3230004,
-     "sha256": "037bd95c5ebce1fea87ee4da7e4c03a0fa1dd3aba048965e0fd666280154f7bb",
-     "url": "https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-bin-macos-arm64.zip"
+     "rozmiar": 3238609,
+     "sha256": "135c637c7219a18d246360b31c4fde0d6bafb618efab39a19e9fa205bdfad1eb",
+     "url": "https://github.com/qpdf/qpdf/releases/download/v12.4.4/qpdf-12.4.4-bin-macos-arm64.zip"
     },
     "linux-x64": {
      "bin": [
       "bin"
      ],
      "format": "zip",
-     "rozmiar": 4045728,
-     "sha256": "03de273657212297dd27d1c7d827e30b181a96dac7f0ce8466f20b38455c1781",
-     "url": "https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-bin-linux-x86_64.zip"
+     "rozmiar": 4050369,
+     "sha256": "97a6a97d983827e9e89694b02936c41bd832af0646a7dd0058825cb4f6da4f04",
+     "url": "https://github.com/qpdf/qpdf/releases/download/v12.4.4/qpdf-12.4.4-bin-linux-x86_64.zip"
     },
     "linux-arm64": {
      "bin": [
       "bin"
      ],
      "format": "zip",
-     "rozmiar": 3875582,
-     "sha256": "6141a6ab3e94f48de878748981c3a14601f56d504fca972fea642dc17595d67d",
-     "url": "https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-bin-linux-aarch64.zip"
+     "rozmiar": 3881532,
+     "sha256": "4c727247c38776f1ba154322542e6c5f6b083a3dbfcbf61863d7fd3b570e328c",
+     "url": "https://github.com/qpdf/qpdf/releases/download/v12.4.4/qpdf-12.4.4-bin-linux-aarch64.zip"
     }
    }
   },

@@ -4,8 +4,12 @@ bez skryptów i sieci, tytuły kart escapowane; zapis w workspaces/jarvo/raporty
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
+import sys
+from pathlib import Path
 
-from conftest import load_script
+from conftest import REPO, load_script
 
 rs = load_script("profiles/jarvo/scripts/raport_strona.py", "jarvo_raport_strona_test")
 report = load_script("profiles/jarvo/scripts/fleet_report.py", "jarvo_fleet_report_strona_test")
@@ -41,8 +45,20 @@ def test_strona_pustych_danych():
 
 
 def test_zapisz_bez_serwera_podgladu(tmp_path, monkeypatch):
-    monkeypatch.setattr(rs, "_jarvo_link", lambda: None)
-    w = rs.zapisz(DANE, NOW, tmp_path / "raporty")
+    # Kopia w profilu bez scripts/jarvo_link.py, z pakietem programu na ścieżce.
+    skrypty = tmp_path / "profiles" / "jarvo" / "scripts"
+    skrypty.mkdir(parents=True)
+    for nazwa in ("raport_strona.py", "_sciezki.py"):
+        shutil.copyfile(Path(rs.__file__).with_name(nazwa), skrypty / nazwa)
+    monkeypatch.delenv("JARVO_REPO", raising=False)
+    monkeypatch.setenv("JARVO_RAPORTY_DIR", str(tmp_path / "raporty"))
+    kod = """import json, sys
+sys.path[:0] = sys.argv[1:3]
+import raport_strona
+print(json.dumps(raport_strona.zapisz(json.load(sys.stdin), float(sys.argv[3]))))
+"""
+    w = json.loads(subprocess.check_output([sys.executable, "-IBc", kod, str(skrypty), str(REPO), str(NOW)],
+                                           input=json.dumps(DANE).encode(), cwd=tmp_path))
     assert w["link"] is None and w["plik"].endswith(".html") and "Tydzień floty" in open(w["plik"], encoding="utf-8").read()
 
 

@@ -818,8 +818,14 @@ test("Md: budżet czasu (≤ 50 ms na 100 KB, z zapasem na wolną maszynę CI) i
     if (ms < 250) continue;
     // zajęta maszyna (runner CI, serwer pod obciążeniem: 13.12 do 465 ms przy 36 ms na wolnej): o kwadratowym parserze
     // mówi wzrost czasu z rozmiarem, nie sam czas; 4× dłuższe wejście liniowo to ok. 4× dłużej, kwadratowo 16×
-    const cwierc = najlepszy(w.slice(0, w.length >> 2), 5);
-    ms = Math.min(ms, najlepszy(w, 3));
+    // pomiary parami w kilku rundach: chwilowy skok obciążenia trafia zwykle w jeden z pary (21.12: 302 ms na
+    // InstaBoxie z 12 biegami naraz), a kwadratowy parser przekracza 8× w każdej rundzie
+    let cwierc = 0;
+    for (let runda = 0; runda < 4; runda++) {
+      cwierc = najlepszy(w.slice(0, w.length >> 2), 5);
+      ms = Math.min(ms, najlepszy(w, 3));
+      if (ms < Math.max(250, 8 * cwierc)) break;
+    }
     assert.ok(ms < Math.max(250, 8 * cwierc), `${JSON.stringify(w.slice(0, 12))}…: ${ms.toFixed(1)} ms (¼ wejścia: ${cwierc.toFixed(1)} ms)`);
   }
   const duzy = "a".repeat(Md.MAKS + 10);
@@ -1826,6 +1832,24 @@ test("Os.widok: po limicie wcześniejsze kroki nie zasłaniają wznowionej pracy
     assert.strictEqual(Os.wiodacy(lista).id, "p2");
     assert.strictEqual(Os.pracaPrzed(lista, poprzedni).krok.narzedzie, "read");
   }
+});
+
+test("Os.czesciTury: tekst agenta napisany między narzędziami widać w wiadomości, zwinięta jest tylko praca (21.12)", () => {
+  // właściciel: „daje mi niby odpowiedź, ale nie odpisuje jej w chacie, a tylko w kroku”
+  const v = Os.widok([{ id: "w1", rodzaj: "wlasciciel", ts: 0 },
+    { id: "k1", rodzaj: "kroki", ts: 5, agent: "jarvo", przebieg_id: "p1", kroki: [{ ts: 5, narzedzie: "terminal" }, { ts: 6, komentarz: "myślę", mysl: true }] },
+    { id: "a1", rodzaj: "agent", ts: 10, agent: "jarvo", przebieg_id: "p1", tekst: "Drugie konto ma już Pass." },
+    { id: "k2", rodzaj: "kroki", ts: 11, agent: "jarvo", przebieg_id: "p1", kroki: [{ ts: 11, narzedzie: "n1" }, { ts: 12, narzedzie: "n2" }] },
+    { id: "a2", rodzaj: "agent", ts: 20, agent: "jarvo", przebieg_id: "p1", tekst: "Gotowe." }], []);
+  const odp = v.find((x) => x.id === "a2");
+  const uklad = (kroki) => Os.czesciTury(kroki).map((c) => (c.kroki ? c.kroki.map((k) => k.narzedzie || "myśl") : c.tekst));
+  eq(uklad(odp.kroki), [["terminal", "myśl"], "Drugie konto ma już Pass.", ["n1", "n2"]]);
+  eq(Os.czesciTury(odp.kroki)[1].ts, 10);
+  // dymek w trakcie tury układa to samo, także pierwszy tekst po dopisku właściciela; pusty komentarz nie robi dziury
+  const d = Os.podzialDymka("Drugie konto ma już Pass.\n\nDal", [{ ts: 11, narzedzie: "n1" }], [[25, 11]]);
+  eq(uklad(d.kroki), ["Drugie konto ma już Pass.", ["n1"]]);
+  eq(uklad([{ ts: 1, narzedzie: "a" }, { ts: 2, komentarz: " " }, { ts: 3, narzedzie: "b" }]), [["a", "b"]]);
+  eq(Os.czesciTury([]), []);
 });
 
 test("Os.podzialDymka: dymek w trakcie tury układa się jak odpowiedź na osi po końcu (bez przeskoku, 28.11)", () => {

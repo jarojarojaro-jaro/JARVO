@@ -11,10 +11,10 @@ use std::ptr;
 use std::sync::LazyLock;
 use std::time::Duration;
 
-use jarvo_rdzen::fundament::json::wczytaj_json;
-use jarvo_rdzen::fundament::siec::{BladHttp, Klient};
-use jarvo_rdzen::otoczenie::Proces;
-use jarvo_rdzen::{przenosne, sciezki, system};
+use jarvo_fundament::json::wczytaj_json;
+use jarvo_fundament::otoczenie::Proces;
+use jarvo_fundament::siec::{BladHttp, Klient};
+use jarvo_fundament::{przenosne, sciezki, system};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -551,7 +551,7 @@ fn kandydaci_bibliotek() -> Vec<(PathBuf, Vec<PathBuf>)> {
         }
     }
     if let Ok(u) = sciezki::uklad(&Proces) {
-        let narz = jarvo_rdzen::srodowisko::narzedzia_stanu(&u.stan);
+        let narz = jarvo_logika_instalacji::srodowisko::narzedzia_stanu(&u.stan);
         dodaj_venvy_z_narzedzia(&narz, &mut venvy);
         if let Ok(rd) = std::fs::read_dir(u.program.join("venvs")) {
             for e in rd.flatten() {
@@ -735,7 +735,7 @@ fn sha256_hex(p: &Path) -> Result<String, BladDetektora> {
         }
         h.update(&bufor[..n]);
     }
-    Ok(jarvo_rdzen::fundament::skrot::hex(&h.finalize()))
+    Ok(jarvo_fundament::skrot::hex(&h.finalize()))
 }
 
 fn model() -> Result<PathBuf, BladDetektora> {

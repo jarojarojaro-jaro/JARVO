@@ -18,18 +18,18 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use chrono::{DateTime, Local, LocalResult, TimeZone};
-use jarvo_rdzen::fundament::json as fjson;
-use jarvo_rdzen::fundament::proces;
-use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
-use jarvo_rdzen::fundament::skrot;
-use jarvo_rdzen::fundament::tekst as ftekst;
-use jarvo_rdzen::hq_hq_core;
-use jarvo_rdzen::hq_prace;
-use jarvo_rdzen::hq_rozmowy;
-use jarvo_rdzen::otoczenie::Proces;
-use jarvo_rdzen::przenosne::{self, Kodowanie};
-use jarvo_rdzen::sciezki::{self, Uklad};
-use jarvo_rdzen::system;
+use jarvo_fundament::json as fjson;
+use jarvo_fundament::otoczenie::Proces;
+use jarvo_fundament::proces;
+use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::sciezki::{self, Uklad};
+use jarvo_fundament::skrot;
+use jarvo_fundament::system;
+use jarvo_fundament::tekst as ftekst;
+use jarvo_logika_panelu::hq_hq_core;
+use jarvo_logika_panelu::hq_prace;
+use jarvo_logika_panelu::hq_rozmowy;
 use serde_json::{Map, Value, json};
 
 const CIALO_MAKS: usize = 64_000;
@@ -1254,7 +1254,7 @@ fn lista_agenci(u: &Uklad) -> Result<Vec<Map<String, Value>>, ()> {
 }
 
 fn zloz_wartosc(v: &Value) -> String {
-    jarvo_rdzen::fundament::tekst::zloz(&fjson::tekst_pythona(v))
+    jarvo_fundament::tekst::zloz(&fjson::tekst_pythona(v))
 }
 
 fn zajete(u: &Uklad) -> Result<HashSet<String>, ()> {
@@ -1299,7 +1299,7 @@ fn zajete(u: &Uklad) -> Result<HashSet<String>, ()> {
 }
 
 fn slug(nazwa: &str) -> String {
-    let zlozone = jarvo_rdzen::fundament::tekst::zloz(nazwa);
+    let zlozone = jarvo_fundament::tekst::zloz(nazwa);
     let mut wynik = String::new();
     let mut myslnik = false;
     for c in zlozone.chars() {
@@ -1418,7 +1418,7 @@ fn nowy_agenta(u: &Uklad, nazwa: &str, rola: &str, instrukcja: &str) -> Result<M
     let imie = format!("jarvo-{s}");
     let uchwyt: String = s.replace('-', "").chars().take(20).collect();
     let zajete_slowa = zajete(u).map_err(|_| BladNowegoAgenta::Wewnetrzny)?;
-    let zloz_nazwy = jarvo_rdzen::fundament::tekst::zloz(&nazwa);
+    let zloz_nazwy = jarvo_fundament::tekst::zloz(&nazwa);
     if zajete_slowa.contains(imie.as_str())
         || zajete_slowa.contains(s.as_str())
         || zajete_slowa.contains(uchwyt.as_str())

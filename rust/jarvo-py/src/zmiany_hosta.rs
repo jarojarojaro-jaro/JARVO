@@ -1,19 +1,21 @@
-//! Wiązanie `jarvo.zmiany_hosta`: dziennik zmian hosta (jarvo-rdzen `zmiany_hosta`).
+//! Wiązanie `jarvo.zmiany_hosta`: dziennik zmian hosta (jarvo-logika-instalacji `zmiany_hosta`).
 
 use std::io;
 
-use jarvo_rdzen::zmiany_hosta as rdzen;
-use pyo3::exceptions::{PyException, PyIndexError, PyTypeError, PyValueError};
+use jarvo_logika_instalacji::zmiany_hosta as rdzen;
+use pyo3::exceptions::{PyException, PyIndexError, PyTypeError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyString, PyTuple};
+use pyo3::types::{PyBytes, PyDict, PyList, PyString, PyTuple};
 use serde_json::{Map, Value};
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, z_json};
+use crate::wspolne::{
+    BladWywolania, napis_py_do_rdzen, napis_rdzen_do_py, py_wynik, sciezka_py, sciezka_z, wartosc_py, z_json,
+};
 
 pub const OPIS: &str = "Dziennik zmian hosta (docs/NATYWNIE.md: D08, N08 i c4 \"jarvo uninstall\", krok 4): wpisy JSONL \
-                        w `<stan>/zmiany-hosta.jsonl`, cofanie od końca i PATH użytkownika; logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/zmiany_hosta.rs).";
+                        w `<stan>/zmiany-hosta.jsonl`, cofanie od końca i PATH użytkownika; logika w jarvo-logika-instalacji \
+                        (rust/jarvo-logika-instalacji/src/zmiany_hosta.rs).";
 
 /// Domyślny `log` (Pythonowe `print`).
 pub(crate) fn domyslny_log() -> Py<PyAny> {
@@ -33,27 +35,6 @@ pub(crate) fn domyslny_wykonaj() -> Py<PyAny> {
     })
 }
 
-/// Pythonowy napis do postaci rdzenia (z samotnymi surrogatami).
-pub(crate) fn napis_py_do_rdzen(obj: &Bound<'_, PyAny>) -> PyResult<String> {
-    let s = obj.str()?;
-    if let Ok(cow) = s.to_cow() {
-        return Ok(cow.into_owned());
-    }
-    Ok(rdzen::napis_z_wtf8(
-        s.call_method1("encode", ("utf-8", "surrogatepass"))?
-            .cast::<PyBytes>()?
-            .as_bytes(),
-    ))
-}
-
-/// Napis rdzenia do Pythona (samotne surrogaty wracają).
-pub(crate) fn napis_rdzen_do_py<'py>(py: Python<'py>, s: &str) -> PyResult<Bound<'py, PyAny>> {
-    if !s.contains('\u{fffe}') {
-        return Ok(PyString::new(py, s).into_any());
-    }
-    PyBytes::new(py, &rdzen::wtf8_z_napisu(s)).call_method1("decode", ("utf-8", "surrogatepass"))
-}
-
 pub(crate) fn bajty_arg(obj: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
     obj.cast::<PyBytes>()
         .map(|b| b.as_bytes().to_vec())
@@ -68,50 +49,7 @@ pub(crate) fn tresc_bajty(obj: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
     bajty_arg(obj)
 }
 
-/// JSON z wartości rdzenia do Pythona, z samotnymi surrogatami.
-pub(crate) fn z_json_zmiany<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
-    match v {
-        Value::String(s) => napis_rdzen_do_py(py, s),
-        Value::Array(lista) => {
-            let elementy = lista
-                .iter()
-                .map(|x| z_json_zmiany(py, x))
-                .collect::<PyResult<Vec<_>>>()?;
-            Ok(PyList::new(py, elementy)?.into_any())
-        }
-        Value::Object(mapa) => {
-            let slownik = PyDict::new(py);
-            for (k, x) in mapa {
-                slownik.set_item(napis_rdzen_do_py(py, k)?, z_json_zmiany(py, x)?)?;
-            }
-            Ok(slownik.into_any())
-        }
-        _ => z_json(py, v),
-    }
-}
-
-/// Wartość Pythona jako JSON dla szczegółów wpisu (str, liczby, bool, None, listy, krotki, słowniki, Path -> str).
-pub(crate) fn py_do_json(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(napis_py_do_rdzen(s.as_any())?));
-    }
-    if obj.cast::<PyBool>().is_ok() {
-        return Ok(Value::Bool(obj.extract::<bool>()?));
-    }
-    if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::Number(i.into()));
-    }
-    if let Ok(u) = obj.extract::<u64>() {
-        return Ok(Value::Number(u.into()));
-    }
-    if let Ok(f) = obj.extract::<f64>() {
-        return serde_json::Number::from_f64(f)
-            .map(Value::Number)
-            .ok_or_else(|| PyValueError::new_err("Out of range float values are not JSON compliant"));
-    }
+fn py_do_json(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     if let Ok(d) = obj.cast::<PyDict>() {
         let mut mapa = Map::new();
         for (k, v) in d.iter() {
@@ -126,8 +64,13 @@ pub(crate) fn py_do_json(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
         }
         return Ok(Value::Array(lista));
     }
-    if obj.hasattr("__fspath__")? {
-        return Ok(Value::String(napis_py_do_rdzen(obj.str()?.as_any())?));
+    if obj.is_none()
+        || obj.is_instance_of::<PyString>()
+        || obj.is_instance_of::<pyo3::types::PyInt>()
+        || obj.is_instance_of::<pyo3::types::PyFloat>()
+        || obj.hasattr("__fspath__")?
+    {
+        return wartosc_py(obj);
     }
     let nazwa = obj.get_type().name()?.to_string_lossy().into_owned();
     Err(PyTypeError::new_err(format!(
@@ -304,10 +247,7 @@ fn sha(dane: &Bound<'_, PyAny>) -> PyResult<String> {
 fn wpisy<'py>(py: Python<'py>, u: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyList>> {
     let u = uklad_z(u)?;
     let lista = py_wynik(py, rdzen::wpisy(&u))?;
-    let elementy: Vec<Bound<'py, PyAny>> = lista
-        .iter()
-        .map(|w| z_json_zmiany(py, w))
-        .collect::<PyResult<Vec<_>>>()?;
+    let elementy: Vec<Bound<'py, PyAny>> = lista.iter().map(|w| z_json(py, w)).collect::<PyResult<Vec<_>>>()?;
     PyList::new(py, elementy)
 }
 
@@ -327,7 +267,7 @@ fn dopisz<'py>(
         None => Value::Object(Map::new()),
     };
     let wynik = z_przerwaniem!(py, |cb| rdzen::dopisz::<BladWywolania>(&u, &rodzaj, szczegoly, cb))?;
-    z_json_zmiany(py, &wynik)
+    z_json(py, &wynik)
 }
 
 /// Usuwa z dziennika wpisy tego rodzaju o tych szczegółach, bez cofania zmiany.
@@ -364,7 +304,7 @@ fn cofnij<'py>(
         .filter(|r| !r.is_none())
         .map(|r| -> PyResult<_> { r.try_iter()?.map(|x| napis_py_do_rdzen(&x?)).collect() })
         .transpose()?;
-    let rejestr_py = rejestr_z(py, rejestr, jarvo_rdzen::sciezki::WINDOWS)?.map(|obiekt| RejestrPy { obiekt });
+    let rejestr_py = rejestr_z(py, rejestr, jarvo_fundament::sciezki::WINDOWS)?.map(|obiekt| RejestrPy { obiekt });
     let log_on = !log.is_none(py) && log.bind(py).is_truthy()?;
     let mut log_cb = |tekst: &str| -> Result<(), BladWywolania> {
         Python::attach(|py| {
@@ -399,7 +339,7 @@ fn cofnij<'py>(
         &mut na_opis,
         cb,
     ))?;
-    let elementy: Vec<Bound<'py, PyAny>> = wynik.iter().map(|w| z_json_zmiany(py, w)).collect::<PyResult<_>>()?;
+    let elementy: Vec<Bound<'py, PyAny>> = wynik.iter().map(|w| z_json(py, w)).collect::<PyResult<_>>()?;
     PyList::new(py, elementy)
 }
 

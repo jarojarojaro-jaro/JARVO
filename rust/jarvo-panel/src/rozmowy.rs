@@ -16,15 +16,15 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::hq_agenci::{self, Agenci};
-use jarvo_rdzen::hq_hq_core;
-use jarvo_rdzen::hq_omp_sesje::{self, BrakZaleznosci};
-use jarvo_rdzen::hq_rozmowcy;
-use jarvo_rdzen::hq_rozmowcy::Zaleznosci as _;
-use jarvo_rdzen::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy};
-use jarvo_rdzen::przenosne;
-use jarvo_rdzen::system;
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::przenosne;
+use jarvo_fundament::system;
+use jarvo_logika_panelu::hq_agenci::{self, Agenci};
+use jarvo_logika_panelu::hq_hq_core;
+use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci};
+use jarvo_logika_panelu::hq_rozmowcy;
+use jarvo_logika_panelu::hq_rozmowcy::Zaleznosci as _;
+use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy};
 use percent_encoding::percent_decode_str;
 use serde_json::{Map, Value, json};
 
@@ -148,7 +148,7 @@ pub(crate) fn baza(home: &Path) -> Result<Rozmowy<BazaSqlite>, BladSqlite> {
 fn baza_odczytu(home: &Path) -> Result<Rozmowy<BazaSqlite>, BladSqlite> {
     let sciezka = sciezka_bazy(home);
     if !sciezka.is_file() {
-        drop(jarvo_rdzen::fundament::sqlite::otworz_ro(&sciezka, Duration::ZERO)?);
+        drop(jarvo_fundament::sqlite::otworz_ro(&sciezka, Duration::ZERO)?);
     }
     otworz_rozmowy(sciezka, false)
 }
@@ -269,7 +269,7 @@ fn parsuj_kursor(przed: &str) -> Option<hq_rozmowy::KursorListy> {
     if id.contains(':') {
         return None;
     }
-    let ts = jarvo_rdzen::fundament::json::parsuj::<f64>(ts)?;
+    let ts = jarvo_fundament::json::parsuj::<f64>(ts)?;
     hq_rozmowy::kursor_zweryfikuj(ts, id.to_owned(), strefa).ok()
 }
 

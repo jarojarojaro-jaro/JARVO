@@ -1,5 +1,5 @@
 """`jarvo stan [temat…]`: stan tej instalacji jednym poleceniem, tylko odczyt i bez modelu (docs/NATYWNIE.md c4).
-Re-eksport z modułu natywnego jarvo_rdzen. Logika i opis: rust/jarvo-rdzen/src/stan.rs, wiązanie z Pythonem:
+Re-eksport z modułu natywnego jarvo_rdzen. Logika i opis: rust/jarvo-logika-instalacji/src/stan.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/stan.rs, budowa modułu: rust/README.md.
 """
 from .sciezki import Uklad  # noqa: F401

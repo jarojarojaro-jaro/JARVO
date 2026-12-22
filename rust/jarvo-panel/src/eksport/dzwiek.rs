@@ -90,7 +90,7 @@ pub fn szum_cmd(src: &Path, ffmpeg: &str, a: f64, d: f64) -> Vec<String> {
         "-t".to_owned(),
         f_liczba(SZUM_MAX.min(d.max(0.5))),
         "-i".to_owned(),
-        jarvo_rdzen::fundament::sciezka::tekst_sciezki(src),
+        jarvo_fundament::sciezka::tekst_sciezki(src),
         "-vn".to_owned(),
         "-map".to_owned(),
         "0:a:0".to_owned(),
@@ -124,7 +124,7 @@ pub fn szum_z_logu(log: &str) -> Option<f64> {
 pub fn szum_zakresy(p: &Projekt) -> Vec<(PathBuf, String, f64, f64)> {
     let mut zak: Vec<(String, PathBuf, [f64; 2])> = Vec::new();
     let mut dodaj = |src: &Path, in_: f64, out: f64| {
-        let klucz = jarvo_rdzen::fundament::sciezka::tekst_sciezki(src);
+        let klucz = jarvo_fundament::sciezka::tekst_sciezki(src);
         if let Some(i) = zak.iter().position(|(k, _, _)| k == &klucz) {
             zak[i].2[0] = zak[i].2[0].min(in_);
             zak[i].2[1] = zak[i].2[1].max(out);
@@ -174,7 +174,7 @@ fn rola_z_nazwy(m: &Value, path: &Path) -> Option<&'static str> {
         Some(v) if super::util::prawda(v) => str_py(Some(v)),
         _ => String::new(),
     };
-    let nazwa = jarvo_rdzen::system::py_strip(&format!("{label} {}", super::util::stem_py(path))).to_owned();
+    let nazwa = jarvo_fundament::system::py_strip(&format!("{label} {}", super::util::stem_py(path))).to_owned();
     if ROLA_EFEKT.is_match(&nazwa) {
         return Some("efekt");
     }

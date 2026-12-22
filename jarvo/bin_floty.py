@@ -1,5 +1,5 @@
 """Programy floty w `<program>/bin-floty` (docs/NATYWNIE.md: S01, F12, V11, E05; kontrakt z scripts/build.py):
-re-eksport z modułu natywnego jarvo_rdzen. Logika i opis: rust/jarvo-rdzen/src/bin_floty.rs, wiązanie z Pythonem:
+re-eksport z modułu natywnego jarvo_rdzen. Logika i opis: rust/jarvo-logika-instalacji/src/bin_floty.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/bin_floty.rs, budowa modułu: rust/README.md.
 """
 from . import przenosne, srodowisko  # noqa: F401

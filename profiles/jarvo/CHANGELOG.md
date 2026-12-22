@@ -1,6 +1,16 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Sprzątanie starych wersji po `jarvo update` nigdy nie usuwa działającego środowiska Hermesa.
+- W rozmowie o karcie graficznej słowo „karta” zostaje kartą.
+- Komputer Jarva czeka na wczytanie ramki płatności, a niewczytaną oznacza i nie klika w nią.
+- Nowe wersje: qpdf 12.4.4 (poprawki bezpieczeństwa), Camoufox 159.0-beta.51, HyperFrames 0.10.58, html-validate 11.30.0 i three.js 0.188.0.
+- Tekst, który Jarvo i agenci floty piszą właścicielowi w trakcie pracy, stoi w rozmowie panelu widoczny ze swoją godziną, a zwinięte są tylko kroki między tekstami.
+- Odinstalowanie Jarva usuwa też usługę `jarvo-llama.service` modelu lokalnego na Linuksie.
+- Dopisek właściciela wysłany w trakcie pracy agenta nie pokazuje się w panelu drugi raz z podpisem "z Telegrama".
+- Licznik kontekstu pod rozmową pokazuje prawdziwą liczbę tokenów ostatniego wywołania modelu (instrukcje, narzędzia, obrazy i historia), a szacunek tylko przed pierwszym wywołaniem.
+- Wiadomość z obrazem nie pokazuje się w panelu drugi raz z podpisem „z Telegrama”, a rozmowa na modelu wybranym automatycznie nie dostaje fałszywego komunikatu o streszczaniu historii.
+- Na Windows ARM64 budowa OpenSSL przez vcpkg nie zapisuje archiwów paczek, więc odinstalowanie nie zostawia ich w `%LOCALAPPDATA%\vcpkg`, a `jarvo update` do tej samej wersji niczego nie zmienia.
 - Jarvo działa wyłącznie jako instalacja natywna bez obrazów Dockera, `docker-compose.yml`, kontenerowej części Komputera, skryptów VPS, `bin/jarvo` i gałęzi kontenerowych w rdzeniu panelu oraz `manimgx`.
 - Konwersje do PDF w skillu dokumenty wykonuje wspólny skrypt konwertuj.py.
 - Wtyczka `jarvo-wiedza` udostępnia po stronie serwera wyłącznie trasy używane przez widok Mózg w panelu HQ (`note`, `graph`, `search`, `remark`, `pamiec`).

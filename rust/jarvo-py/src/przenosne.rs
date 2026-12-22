@@ -1,10 +1,10 @@
-//! Wiązanie `jarvo.przenosne`: przenośne prymitywy plików (jarvo-rdzen `przenosne`).
+//! Wiązanie `jarvo.przenosne`: przenośne prymitywy plików (jarvo-fundament `przenosne`).
 
 use std::ffi::{CString, OsString};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-use jarvo_rdzen::przenosne::{self as rdzen, Blokada};
+use jarvo_fundament::przenosne::{self as rdzen, Blokada};
 use pyo3::buffer::PyBuffer;
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
@@ -14,8 +14,8 @@ use crate::wspolne::{py_wynik, sciezka_py, sciezka_z, wyjatek};
 
 pub const OPIS: &str = "Przenośne prymitywy dla Windows, macOS i Linuksa (docs/NATYWNIE.md, sekcja e, punkt 3): \
                         zapis atomowy, odczyt z ponawianiem, zamek między procesami, ochrona dostępu, szukanie \
-                        programu, flagi procesu w tle i stałe ścieżki; logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/przenosne.rs).";
+                        programu, flagi procesu w tle i stałe ścieżki; logika w jarvo-fundament \
+                        (rust/jarvo-fundament/src/przenosne.rs).";
 
 /// Bajty treści jak w Pythonie: napis w UTF-8, inaczej obiekt z protokołem bufora (bytes, bytearray, memoryview).
 fn bajty_tresci(tresc: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {

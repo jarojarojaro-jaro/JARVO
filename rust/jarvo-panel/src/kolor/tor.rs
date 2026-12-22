@@ -6,11 +6,11 @@ use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona};
-use jarvo_rdzen::fundament::sciezka::{rodzic_pathlib, zlacz, zlacz_wiele};
-use jarvo_rdzen::fundament::skrot::hex;
-use jarvo_rdzen::przenosne;
-use jarvo_rdzen::system;
+use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona};
+use jarvo_fundament::przenosne;
+use jarvo_fundament::sciezka::{rodzic_pathlib, zlacz, zlacz_wiele};
+use jarvo_fundament::skrot::hex;
+use jarvo_fundament::system;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 

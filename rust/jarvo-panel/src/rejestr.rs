@@ -21,13 +21,13 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use base64::Engine as _;
 use futures_util::StreamExt;
-use jarvo_rdzen::fundament::json::prawdziwa;
-use jarvo_rdzen::fundament::skrot::sha256_hex;
-use jarvo_rdzen::fundament::sqlite;
-use jarvo_rdzen::hq_agenci;
-use jarvo_rdzen::hq_hq_core;
-use jarvo_rdzen::hq_kontekst;
-use jarvo_rdzen::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy};
+use jarvo_fundament::json::prawdziwa;
+use jarvo_fundament::skrot::sha256_hex;
+use jarvo_fundament::sqlite;
+use jarvo_logika_panelu::hq_agenci;
+use jarvo_logika_panelu::hq_hq_core;
+use jarvo_logika_panelu::hq_kontekst;
+use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy};
 use regex::Regex;
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, params_from_iter};
@@ -3216,7 +3216,7 @@ fn bez_kontekstu_tury(tekst: &str) -> &str {
 }
 
 fn hq_rdzen_strip(s: &str) -> &str {
-    jarvo_rdzen::system::py_strip(s)
+    jarvo_fundament::system::py_strip(s)
 }
 
 impl Rejestr {

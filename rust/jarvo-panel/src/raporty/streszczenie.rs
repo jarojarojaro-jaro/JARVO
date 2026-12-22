@@ -3,9 +3,9 @@
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
-use jarvo_rdzen::fundament::json::{dumps, parsuj};
-use jarvo_rdzen::fundament::tekst::linie as linie_py;
-use jarvo_rdzen::system::{py_isspace, py_split, py_strip};
+use jarvo_fundament::json::{dumps, parsuj};
+use jarvo_fundament::system::{py_isspace, py_split, py_strip};
+use jarvo_fundament::tekst::linie as linie_py;
 use regex::Regex;
 use serde_json::{Map, Value};
 

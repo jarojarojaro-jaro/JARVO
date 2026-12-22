@@ -15,8 +15,8 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use axum::routing::{get, post};
-use jarvo_rdzen::fundament::json::{parsuj, tekst_pythona};
-use jarvo_rdzen::system::py_strip;
+use jarvo_fundament::json::{parsuj, tekst_pythona};
+use jarvo_fundament::system::py_strip;
 use serde_json::{Map, Number, Value};
 use tokio::sync::Notify;
 use tokio::time::timeout;
@@ -1023,13 +1023,13 @@ fn poprawny_int(s: &str) -> bool {
                 || znaki
                     .peek()
                     .copied()
-                    .and_then(jarvo_rdzen::fundament::json::wartosc_cyfry)
+                    .and_then(jarvo_fundament::json::wartosc_cyfry)
                     .is_none()
             {
                 return false;
             }
             ostatnia_cyfra = false;
-        } else if jarvo_rdzen::fundament::json::wartosc_cyfry(c).is_some() {
+        } else if jarvo_fundament::json::wartosc_cyfry(c).is_some() {
             ostatnia_cyfra = true;
             jakakolwiek = true;
         } else {

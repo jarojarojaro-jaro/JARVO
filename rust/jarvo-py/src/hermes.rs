@@ -1,4 +1,4 @@
-//! Wiązanie `jarvo.hermes`: Hermes natywnie z przypięcia (jarvo-rdzen `hermes`).
+//! Wiązanie `jarvo.hermes`: Hermes natywnie z przypięcia (jarvo-logika-instalacji `hermes`).
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -6,24 +6,24 @@ use std::sync::Mutex;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use jarvo_rdzen::fundament::{proces, tekst};
-use jarvo_rdzen::hermes::{self as rdzen, BladOperacji, EnvMap, Operacje, Przemilcz, Wynik};
-use jarvo_rdzen::przenosne::{Blokada, Zamek};
-use jarvo_rdzen::sciezki::WINDOWS;
-use jarvo_rdzen::srodowisko as srodowisko_rdzen;
-use jarvo_rdzen::{Blad, system};
+use jarvo_fundament::przenosne::{Blokada, Zamek};
+use jarvo_fundament::sciezki::WINDOWS;
+use jarvo_fundament::{Blad, system};
+use jarvo_fundament::{proces, tekst};
+use jarvo_logika_instalacji::hermes::{self as rdzen, BladOperacji, EnvMap, Operacje, Przemilcz, Wynik};
+use jarvo_logika_instalacji::srodowisko as srodowisko_rdzen;
 use pyo3::exceptions::{PyOSError, PyRuntimeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBool, PyDict, PyList, PyModule, PyString, PyTuple};
 use serde_json::{Map, Value};
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, wyjatek, z_json};
+use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Hermes natywnie z przypięcia (docs/NATYWNIE.md: H01, H02, H03, H13, H16, H23, H24, I13; \
                         c3 punkt 5, c4): instalacja i środowisko menedżerem pm, front dashboardu z pnpm i łatkami \
-                        Jarva, bezpieczna konfiguracja przez CLI; logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/hermes.rs).";
+                        Jarva, bezpieczna konfiguracja przez CLI; logika w jarvo-logika-instalacji \
+                        (rust/jarvo-logika-instalacji/src/hermes.rs).";
 
 pyo3::create_exception!(
     jarvo.hermes,
@@ -109,42 +109,6 @@ fn wartosc_tekst_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(obj.str()?.to_string_lossy().into_owned())
 }
 
-fn wartosc_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    if obj.cast::<PyBool>().is_ok() {
-        return Ok(Value::Bool(obj.extract::<bool>()?));
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(s.to_string_lossy().into_owned()));
-    }
-    if let Ok(d) = obj.cast::<PyDict>() {
-        let mut mapa = Map::new();
-        for (k, v) in d.iter() {
-            mapa.insert(klucz_tekst(&k)?, wartosc_z_py(&v)?);
-        }
-        return Ok(Value::Object(mapa));
-    }
-    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
-        let mut lista = Vec::new();
-        for element in obj.try_iter()? {
-            lista.push(wartosc_z_py(&element?)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::Number(i.into()));
-    }
-    if let Ok(u) = obj.extract::<u64>() {
-        return Ok(Value::Number(u.into()));
-    }
-    if let Ok(f) = obj.extract::<f64>() {
-        return Ok(serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number));
-    }
-    Ok(Value::String(napis_z_obj(obj)?))
-}
-
 fn slownik_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Map<String, Value>> {
     let py = obj.py();
     let d = if let Ok(d) = obj.cast::<PyDict>() {
@@ -155,7 +119,7 @@ fn slownik_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Map<String, Value>> {
     };
     let mut mapa = Map::new();
     for (k, v) in d.iter() {
-        mapa.insert(klucz_tekst(&k)?, wartosc_z_py(&v)?);
+        mapa.insert(klucz_tekst(&k)?, wartosc_py(&v)?);
     }
     Ok(mapa)
 }
@@ -493,7 +457,7 @@ impl Operacje<BladWywolania> for OperacjePy<'_> {
 
     fn dist_jarva(
         &mut self,
-        u: &jarvo_rdzen::sciezki::Uklad,
+        u: &jarvo_fundament::sciezki::Uklad,
         dist: &Path,
         brand: Option<&Path>,
         _log: &mut dyn FnMut(&str) -> Result<(), BladWywolania>,
@@ -602,7 +566,7 @@ impl Operacje<BladWywolania> for OperacjePy<'_> {
         });
         match wynik {
             Ok(b) => Ok(Some(b)),
-            Err(e) if jarvo_rdzen::przenosne::zajety(&e) => Ok(None),
+            Err(e) if jarvo_fundament::przenosne::zajety(&e) => Ok(None),
             Err(e) => Err(BladWywolania(wyjatek(py, e))),
         }
     }

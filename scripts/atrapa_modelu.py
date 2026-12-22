@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Atrapa modelu: serwer zgodny z OpenAI Chat Completions do testów aplikacji Jarvo bez klucza dostawcy:
-re-eksport z modułu natywnego jarvo_rdzen.scripts_atrapa_modelu. Logika: rust/jarvo-rdzen/src/scripts_atrapa_modelu.rs,
+re-eksport z modułu natywnego jarvo_rdzen.scripts_atrapa_modelu. Logika: rust/jarvo-narzedzia/src/scripts_atrapa_modelu.rs,
 wiązanie z Pythonem: rust/jarvo-py/src/scripts_atrapa_modelu.rs, budowa modułu: rust/README.md.
 """
 import os as _os, sys as _sys

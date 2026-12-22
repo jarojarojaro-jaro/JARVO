@@ -22,17 +22,17 @@ use axum::extract::{RawQuery, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use jarvo_rdzen::fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, wczytaj_json, zaokraglij};
-use jarvo_rdzen::fundament::proces;
-use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
-use jarvo_rdzen::fundament::tekst as ftekst;
-use jarvo_rdzen::hq_hq_core;
-use jarvo_rdzen::hq_prace;
-use jarvo_rdzen::manifest;
-use jarvo_rdzen::otoczenie::Proces;
-use jarvo_rdzen::przenosne::{self, Kodowanie};
-use jarvo_rdzen::sciezki::{self, Uklad};
-use jarvo_rdzen::system;
+use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, wczytaj_json, zaokraglij};
+use jarvo_fundament::otoczenie::Proces;
+use jarvo_fundament::proces;
+use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::sciezki::{self, Uklad};
+use jarvo_fundament::system;
+use jarvo_fundament::tekst as ftekst;
+use jarvo_logika_instalacji::manifest;
+use jarvo_logika_panelu::hq_hq_core;
+use jarvo_logika_panelu::hq_prace;
 use percent_encoding::percent_decode_str;
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -2685,7 +2685,7 @@ fn czy_dzielony(klucz: &str) -> bool {
 }
 
 fn skrot_klucza(wartosc: &str) -> String {
-    let skrot = jarvo_rdzen::fundament::skrot::sha256_hex(wartosc.as_bytes());
+    let skrot = jarvo_fundament::skrot::sha256_hex(wartosc.as_bytes());
     skrot.chars().take(16).collect()
 }
 
@@ -3238,7 +3238,7 @@ fn zapisz_jesli_inny(plik: &Path, tresc: &str, tryb: Option<u32>) -> Result<bool
     if let Some(tryb) = tryb {
         if tryb == 0o600 {
             let _ = przenosne::chron(plik, Some(false));
-        } else if !jarvo_rdzen::sciezki::WINDOWS {
+        } else if !jarvo_fundament::sciezki::WINDOWS {
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -3695,7 +3695,7 @@ fn brama_gotowa(dane: &Path) -> bool {
 fn zrestartuj_brame(u: &Uklad) -> String {
     let klucz = u.stan.join("nadzorca.klucz");
     let gniazdo = u.stan.join("nadzorca.sock");
-    let ma_nadzorce = klucz.is_file() && (gniazdo.exists() || jarvo_rdzen::sciezki::WINDOWS);
+    let ma_nadzorce = klucz.is_file() && (gniazdo.exists() || jarvo_fundament::sciezki::WINDOWS);
     if ma_nadzorce {
         let mut cmd = Command::new("jarvo");
         cmd.args(["serwis", "--restart", "brama"]);
@@ -3801,7 +3801,7 @@ fn zdrowie_bramy(api_base: &str) -> bool {
     match url.scheme() {
         "http" => http_status_200(&url, Duration::from_millis(1500)),
         "https" => {
-            let Ok(klient) = jarvo_rdzen::fundament::siec::Klient::z_limitem(Duration::from_millis(1500)) else {
+            let Ok(klient) = jarvo_fundament::siec::Klient::z_limitem(Duration::from_millis(1500)) else {
                 return false;
             };
             match klient.odpowiedz(&adres, "jarvo-panel", &[], 0) {
@@ -3989,7 +3989,7 @@ fn yaml_str_or_empty(v: &Yaml) -> String {
             } else if let Some(u) = n.as_u64() {
                 u.to_string()
             } else if let Some(f) = n.as_f64() {
-                jarvo_rdzen::fundament::json::repr_float(f)
+                jarvo_fundament::json::repr_float(f)
             } else {
                 String::new()
             }
@@ -5188,23 +5188,23 @@ fn dobierz_model(sprzet: &Sprzet, wymuszony: &str) -> Result<Option<String>, Str
     Ok(None)
 }
 
-fn typ_bledu_rdzenia(blad: &jarvo_rdzen::Blad) -> String {
+fn typ_bledu_rdzenia(blad: &jarvo_fundament::Blad) -> String {
     match blad {
-        jarvo_rdzen::Blad::System { zrodlo, .. } => match zrodlo.kind() {
+        jarvo_fundament::Blad::System { zrodlo, .. } => match zrodlo.kind() {
             std::io::ErrorKind::NotFound => "FileNotFoundError".to_owned(),
             std::io::ErrorKind::PermissionDenied => "PermissionError".to_owned(),
             _ => "OSError".to_owned(),
         },
-        jarvo_rdzen::Blad::Komunikat { rodzaj, .. } => match rodzaj {
-            jarvo_rdzen::Rodzaj::BrakNarzedzia => "BrakNarzedzia".to_owned(),
-            jarvo_rdzen::Rodzaj::BrakKlucza => "KeyError".to_owned(),
-            jarvo_rdzen::Rodzaj::ZlaWartosc => "ValueError".to_owned(),
-            jarvo_rdzen::Rodzaj::ZlyTyp => "TypeError".to_owned(),
-            jarvo_rdzen::Rodzaj::BrakAtrybutu => "AttributeError".to_owned(),
+        jarvo_fundament::Blad::Komunikat { rodzaj, .. } => match rodzaj {
+            jarvo_fundament::Rodzaj::BrakNarzedzia => "BrakNarzedzia".to_owned(),
+            jarvo_fundament::Rodzaj::BrakKlucza => "KeyError".to_owned(),
+            jarvo_fundament::Rodzaj::ZlaWartosc => "ValueError".to_owned(),
+            jarvo_fundament::Rodzaj::ZlyTyp => "TypeError".to_owned(),
+            jarvo_fundament::Rodzaj::BrakAtrybutu => "AttributeError".to_owned(),
             _ => "RuntimeError".to_owned(),
         },
-        jarvo_rdzen::Blad::Utf8 { .. } => "UnicodeDecodeError".to_owned(),
-        jarvo_rdzen::Blad::Json { .. } => "JSONDecodeError".to_owned(),
+        jarvo_fundament::Blad::Utf8 { .. } => "UnicodeDecodeError".to_owned(),
+        jarvo_fundament::Blad::Json { .. } => "JSONDecodeError".to_owned(),
     }
 }
 
@@ -5295,7 +5295,7 @@ fn znajdz_binarke_w(katalog: &Path) -> Option<PathBuf> {
     if !katalog.is_dir() {
         return None;
     }
-    let nazwy = if jarvo_rdzen::sciezki::WINDOWS {
+    let nazwy = if jarvo_fundament::sciezki::WINDOWS {
         ["llama-server.exe", "llama-server"]
     } else {
         ["llama-server", "llama-server.exe"]

@@ -1,6 +1,10 @@
 [workspace]
 resolver = "3"
-members = ["jarvo-rdzen", "jarvo-py", "jarvo", "jarvo-panel", "jarvo-skarbiec", "jarvo-wiedza"]
+members = [
+    "jarvo-fundament", "jarvo-logika-instalacji", "jarvo-narzedzia", "jarvo-logika-panelu",
+    "jarvo-logika-wiedzy", "jarvo-logika-komputera", "jarvo-argumenty", "jarvo-py", "jarvo",
+    "jarvo-panel", "jarvo-skarbiec", "jarvo-wiedza",
+]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +16,10 @@ publish = false
 async-stream = "0.3"
 axum = "0.8"
 base64 = "0.22"
+fancy-regex = "0.21"
+htmlize = { version = "1.1", features = ["unescape"] }
+markup5ever = "0.40"
+entities = "1.0.1"
 bzip2 = "0.6"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 crc32fast = "1"
@@ -22,7 +30,13 @@ getrandom = "0.2"
 hmac = "0.12"
 hyper = { version = "1", features = ["client", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio"] }
-jarvo-rdzen = { path = "jarvo-rdzen" }
+jarvo-fundament = { path = "jarvo-fundament" }
+jarvo-logika-instalacji = { path = "jarvo-logika-instalacji" }
+jarvo-logika-komputera = { path = "jarvo-logika-komputera" }
+jarvo-logika-panelu = { path = "jarvo-logika-panelu" }
+jarvo-narzedzia = { path = "jarvo-narzedzia" }
+jarvo-logika-wiedzy = { path = "jarvo-logika-wiedzy" }
+jarvo-argumenty = { path = "jarvo-argumenty" }
 libc = "0.2.192"
 liblzma = "0.4"
 percent-encoding = "2"
@@ -35,8 +49,8 @@ rusqlite = { version = "0.32", features = ["bundled", "functions"] }
 serde = { version = "1", features = ["derive"] }
 serde_yaml = "0.9"
 # preserve_order: kolejność kluczy jak w dict z json.loads (instalator idzie po narzędziach w kolejności manifestu);
-# float_roundtrip: liczby zmiennoprzecinkowe odczytane dokładnie jak w Pythonie
-serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
+# arbitrary_precision: także int spoza i64/u64 dociera do fundament::json bez zaokrąglenia.
+serde_json = { version = "1.0.157", features = ["preserve_order", "arbitrary_precision", "float_roundtrip"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-native-certs = "0.8"
 sha1 = "0.10"

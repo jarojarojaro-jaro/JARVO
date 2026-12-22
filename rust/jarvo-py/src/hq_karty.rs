@@ -1,10 +1,10 @@
-//! Wiązanie `jarvo.jarvo_rdzen.hq_karty`: karty pracy w wątku (jarvo-rdzen `hq_karty`).
+//! Wiązanie `jarvo.jarvo_rdzen.hq_karty`: karty pracy w wątku (jarvo-logika-panelu `hq_karty`).
 
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::Blad;
-use jarvo_rdzen::hq_karty as rdzen;
-use jarvo_rdzen::hq_karty::BladKarty;
+use jarvo_fundament::Blad;
+use jarvo_logika_panelu::hq_karty as rdzen;
+use jarvo_logika_panelu::hq_karty::BladKarty;
 use pyo3::exceptions::PyAttributeError;
 use pyo3::prelude::*;
 use pyo3::types::{PyModule, PyString};
@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 use crate::wspolne::{przerwanie_py, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Karty pracy w wątku (docs/HQ.md „Rozmowy”, „Karty pracy”): stan przekazań Jarva na żywo z \
-                        tablicy kanbana i z sesji pracowników; logika w jarvo-rdzen (rust/jarvo-rdzen/src/hq_karty.rs).";
+                        tablicy kanbana i z sesji pracowników; logika w jarvo-logika-panelu (rust/jarvo-logika-panelu/src/hq_karty.rs).";
 
 /// Domyślny `utajnij` (Pythonowe `str`).
 fn domyslny_utajnij() -> Py<PyAny> {

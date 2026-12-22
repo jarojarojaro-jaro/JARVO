@@ -24,9 +24,9 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use base64::Engine as _;
-use jarvo_rdzen::fundament::json::dumps;
-use jarvo_rdzen::hq_hq_core;
-use jarvo_rdzen::przenosne::Kodowanie;
+use jarvo_fundament::json::dumps;
+use jarvo_fundament::przenosne::Kodowanie;
+use jarvo_logika_panelu::hq_hq_core;
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 use tokio::task::spawn_blocking;
@@ -1215,11 +1215,11 @@ async fn edit_ujecie(State(stan): State<Arc<Stan>>, request: Request) -> Respons
             return odpowiedz_detail(400, "Strona nie ma parametry.json");
         }
         let par2 = par.clone();
-        let tekst = match spawn_blocking(move || jarvo_rdzen::przenosne::czytaj_tekst(&par2, Kodowanie::Utf8, 10)).await
-        {
-            Ok(Ok(t)) => t,
-            _ => return blad_500(),
-        };
+        let tekst =
+            match spawn_blocking(move || jarvo_fundament::przenosne::czytaj_tekst(&par2, Kodowanie::Utf8, 10)).await {
+                Ok(Ok(t)) => t,
+                _ => return blad_500(),
+            };
         stare = Some(tekst);
         let strona_c = strona.clone();
         let wart_c = wartosci_val.clone();
@@ -1323,7 +1323,7 @@ async fn run_speech(job: Job, src: PathBuf, jarvo_dir: PathBuf) {
                 None => {
                     return Err(format!(
                         "'{}' object has no attribute 'get'",
-                        jarvo_rdzen::fundament::json::typ_pythona(&v)
+                        jarvo_fundament::json::typ_pythona(&v)
                     ));
                 }
             }
@@ -1563,7 +1563,7 @@ async fn run_ujecie(
     if stan_koncowy.as_deref() != Some("done")
         && let (Some(par), Some(stary)) = (parametry, stare)
     {
-        let nazwa = jarvo_rdzen::fundament::sciezka::nazwa_path(&par);
+        let nazwa = jarvo_fundament::sciezka::nazwa_path(&par);
         let tmp = with_name_py(&par, &format!(".{nazwa}.part"));
         if fs::write(&tmp, stary.as_bytes()).is_ok() {
             let _ = anim::zastap(&tmp, &par);

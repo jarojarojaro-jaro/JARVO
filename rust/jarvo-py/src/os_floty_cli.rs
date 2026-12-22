@@ -1,13 +1,13 @@
-//! Wiązanie `jarvo.os_floty_cli`: oś zadań floty i odwołanie zadania (jarvo-rdzen `os_floty_cli`).
+//! Wiązanie `jarvo.os_floty_cli`: oś zadań floty i odwołanie zadania (jarvo-logika-instalacji `os_floty_cli`).
 
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::fundament::sciezka::rodzic_pathlib;
-use jarvo_rdzen::os_floty_cli as rdzen;
-use jarvo_rdzen::os_floty_cli::{
+use jarvo_fundament::sciezka::rodzic_pathlib;
+use jarvo_fundament::system;
+use jarvo_logika_instalacji::os_floty_cli as rdzen;
+use jarvo_logika_instalacji::os_floty_cli::{
     ArgumentyFlota, ArgumentyStop, TrybFloty, Wyjscie, ZaleznosciFlota, ZaleznosciOdwolania, ZaleznosciStop, Zegar,
 };
-use jarvo_rdzen::system;
 use pyo3::exceptions::{PyAttributeError, PyOSError, PyRuntimeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
@@ -16,8 +16,8 @@ use serde_json::Value;
 use crate::wspolne::{BladWywolania, sciezka_py, sciezka_z, wartosc_py, z_json};
 
 pub const OPIS: &str = "`jarvo flota os`: oś zadań floty z `<dane>/jarvo/state/os-floty.db` (docs/HQ.md „Oś floty”), \
-                        tylko do odczytu, i `jarvo flota stop`; logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/os_floty_cli.rs).";
+                        tylko do odczytu, i `jarvo flota stop`; logika w jarvo-logika-instalacji \
+                        (rust/jarvo-logika-instalacji/src/os_floty_cli.rs).";
 
 fn domyslny_uruchom() -> Py<PyAny> {
     Python::attach(|py| match py.import("subprocess").and_then(|m| m.getattr("run")) {

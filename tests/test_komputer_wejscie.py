@@ -57,6 +57,8 @@ STEROWNIK = textwrap.dedent('''
             pisz({"jsonrpc": "2.0", "id": i, "error": {"code": 1, "message": "zły klucz " + KLUCZ}})
         elif metoda == "tools/call":
             nazwa, a = m["params"]["name"], m["params"].get("arguments") or {}
+            if nazwa == "get_window_state" and os.path.exists(sys.argv[1] + ".wolno"):
+                time.sleep(1)    # wywołanie trwa: następne z tym samym id przychodzi, gdy pierwsze jest w toku
             sc = STAN if nazwa == "get_window_state" else {"ok": True}
             if nazwa == "get_window_state" and a.get("include_screenshot") is False:   # świeża migawka wejścia
                 if os.path.exists(sys.argv[1] + ".cisza"):
@@ -446,6 +448,8 @@ def test_protokol_tylko_pojedyncze_znane_wiadomosci(komputer):
 def test_powtorzone_id_odrzucone(komputer):
     k = Klient(komputer.cua)
     k.rpc("initialize")
+    # 21.12: pod obciążeniem pierwsze wywołanie kończyło się, zanim wejście przeczytało drugie, i oba przechodziły
+    open(os.path.join(komputer.sciezka, "wywolania.jsonl.wolno"), "w").close()
     msg = {"jsonrpc": "2.0", "id": 99, "method": "tools/call", "params": {
         "name": "get_window_state", "arguments": {"pid": 7, "window_id": 3}}}
     drugie = {**msg, "params": {"name": "click", "arguments": {"element_token": "s1:2"}}}
@@ -609,7 +613,9 @@ def test_wtyczka_jarva_przez_ster(komputer, monkeypatch):
     pl = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pl)
     monkeypatch.setenv("JARVO_ROOT", str(komputer.sciezka))
-    monkeypatch.setattr(pl, "adres_natywny", lambda _root: komputer.ster)
+    adres = pl.adres_natywny(komputer.sciezka)
+    os.makedirs(os.path.dirname(adres), exist_ok=True)
+    os.symlink(komputer.ster, adres)
     monkeypatch.setattr(komputer.wejscie, "jako_wlasciciel", False)         # agent we flocie, nie właściciel
     narzedzia = []
 
@@ -646,7 +652,7 @@ def test_wtyczka_jarva_przez_ster(komputer, monkeypatch):
     monkeypatch.setattr(komputer.wejscie, "jako_wlasciciel", False)
     odp = json.loads(obsluz({"akcja": "oddaj", "prosba": "kliknij Zapłać w oknie Komputera"}))
     assert odp["kto_wstrzymal"] == "właściciel" and odp["dalej"].startswith("Właściciel już wstrzymał")
-    monkeypatch.setattr(pl, "adres_natywny", lambda _root: os.path.join(komputer.sciezka, "brak.sock"))
+    os.unlink(adres)
     wyl = json.loads(obsluz({"akcja": "stan"}))
     assert wyl["ok"] is False and wyl["dziala"] is False and "jarvo komputer on" in wyl["blad"]
 

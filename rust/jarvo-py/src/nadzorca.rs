@@ -1,4 +1,4 @@
-//! Wiązanie `jarvo.nadzorca`: nadzorca procesów Jarva (jarvo-rdzen `nadzorca`).
+//! Wiązanie `jarvo.nadzorca`: nadzorca procesów Jarva (jarvo-logika-instalacji `nadzorca`).
 
 use std::any::Any;
 use std::io;
@@ -8,9 +8,9 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::nadzorca as rdzen;
-use jarvo_rdzen::sciezki::{Uklad, WINDOWS};
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::sciezki::{Uklad, WINDOWS};
+use jarvo_logika_instalacji::nadzorca as rdzen;
 use pyo3::exceptions::{
     PyEOFError, PyOSError, PyPermissionError, PyRuntimeError, PySystemExit, PyTimeoutError, PyValueError,
 };
@@ -19,11 +19,11 @@ use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyModule, PyString, PyTuple};
 use serde_json::{Map, Value};
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{sciezka_py, sciezka_z, wyjatek, z_json};
+use crate::wspolne::{sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Nadzorca procesów Jarva (docs/NATYWNIE.md: H04, H09, H22, c2, I10, N03): pętla usług, kanał \
-                        sterowania, znacznik zatrzymania, logi i usługa `jarvo serwis`; logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/nadzorca.rs).";
+                        sterowania, znacznik zatrzymania, logi i usługa `jarvo serwis`; logika w jarvo-logika-instalacji \
+                        (rust/jarvo-logika-instalacji/src/nadzorca.rs).";
 
 pyo3::create_exception!(
     jarvo.nadzorca,
@@ -79,45 +79,6 @@ fn err_strerror(py: Python<'_>, e: &PyErr) -> String {
         return s.to_string_lossy().into_owned();
     }
     err_str(py, e)
-}
-
-fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    if obj.cast::<PyBool>().is_ok() {
-        return Ok(Value::Bool(obj.extract::<bool>()?));
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(s.to_string_lossy().into_owned()));
-    }
-    if let Ok(d) = obj.cast::<PyDict>() {
-        let mut mapa = Map::new();
-        for (k, v) in d.iter() {
-            mapa.insert(k.str()?.to_string_lossy().into_owned(), wartosc_py(&v)?);
-        }
-        return Ok(Value::Object(mapa));
-    }
-    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
-        let mut lista = Vec::new();
-        for element in obj.try_iter()? {
-            lista.push(wartosc_py(&element?)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::Number(i.into()));
-    }
-    if let Ok(u) = obj.extract::<u64>() {
-        return Ok(Value::Number(u.into()));
-    }
-    if let Ok(f) = obj.extract::<f64>() {
-        return Ok(Value::Number(
-            serde_json::Number::from_f64(f).unwrap_or(serde_json::Number::from(0)),
-        ));
-    }
-    let tekst = obj.str()?.to_string_lossy().into_owned();
-    Ok(Value::String(tekst))
 }
 
 fn pary_z_obj(obj: &Bound<'_, PyAny>) -> PyResult<Vec<(String, String)>> {
@@ -2002,7 +1963,7 @@ impl UslugaObj {
         let r = self.r.lock().unwrap_or_else(|e| e.into_inner());
         format!(
             "Usluga(nazwa={}, argv={:?}, kolejnosc={})",
-            jarvo_rdzen::system::repr_napisu(&r.nazwa),
+            jarvo_fundament::system::repr_napisu(&r.nazwa),
             r.argv,
             r.kolejnosc
         )

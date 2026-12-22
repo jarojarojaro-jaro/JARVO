@@ -21,18 +21,18 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{patch, post};
 use base64::Engine as _;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
-use jarvo_rdzen::blad::{Blad as RdzBlad, Rodzaj};
-use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona};
-use jarvo_rdzen::hq_agenci::{self, Agenci};
-use jarvo_rdzen::hq_hq_core;
-use jarvo_rdzen::hq_kontekst;
-use jarvo_rdzen::hq_omp_sesje::{self, BrakZaleznosci};
-use jarvo_rdzen::hq_rozmowcy;
-use jarvo_rdzen::hq_rozmowcy::Zaleznosci as _;
-use jarvo_rdzen::hq_rozmowy::{self, BazaSqlite, BladSqlite, Kontekst, Rozmowy};
-use jarvo_rdzen::hq_sciezki;
-use jarvo_rdzen::hq_wzmianki;
-use jarvo_rdzen::system;
+use jarvo_fundament::blad::{Blad as RdzBlad, Rodzaj};
+use jarvo_fundament::json::{prawdziwa, tekst_pythona};
+use jarvo_fundament::system;
+use jarvo_logika_panelu::hq_agenci::{self, Agenci};
+use jarvo_logika_panelu::hq_hq_core;
+use jarvo_logika_panelu::hq_kontekst;
+use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci};
+use jarvo_logika_panelu::hq_rozmowcy;
+use jarvo_logika_panelu::hq_rozmowcy::Zaleznosci as _;
+use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Kontekst, Rozmowy};
+use jarvo_logika_panelu::hq_sciezki;
+use jarvo_logika_panelu::hq_wzmianki;
 use percent_encoding::percent_decode_str;
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -347,13 +347,13 @@ fn poprawny_int(s: &str) -> bool {
                 || znaki
                     .peek()
                     .copied()
-                    .and_then(jarvo_rdzen::fundament::json::wartosc_cyfry)
+                    .and_then(jarvo_fundament::json::wartosc_cyfry)
                     .is_none()
             {
                 return false;
             }
             ostatnia_cyfra = false;
-        } else if jarvo_rdzen::fundament::json::wartosc_cyfry(c).is_some() {
+        } else if jarvo_fundament::json::wartosc_cyfry(c).is_some() {
             ostatnia_cyfra = true;
             jakakolwiek = true;
         } else {
@@ -370,7 +370,7 @@ fn dlugosc_ciala(naglowek: Option<&str>) -> i64 {
     if s.is_empty() {
         return 0;
     }
-    match jarvo_rdzen::fundament::json::parsuj::<i128>(s) {
+    match jarvo_fundament::json::parsuj::<i128>(s) {
         Some(n) => n.clamp(i64::MIN as i128, i64::MAX as i128) as i64,
         None if poprawny_int(s) => {
             if system::py_strip(s).starts_with('-') {
@@ -1131,7 +1131,7 @@ fn as_posix(p: &Path) -> String {
 
 fn path_stem(nazwa: &str) -> String {
     let pb = system::pathlib(OsStr::new(nazwa));
-    let nazwa_pliku = jarvo_rdzen::fundament::sciezka::nazwa_path(&pb);
+    let nazwa_pliku = jarvo_fundament::sciezka::nazwa_path(&pb);
     let znaki: Vec<char> = nazwa_pliku.chars().collect();
     let mut dlugosc = znaki.len();
     if let Some(kropka) = znaki.iter().rposition(|&c| c == '.')

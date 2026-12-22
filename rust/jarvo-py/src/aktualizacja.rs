@@ -1,4 +1,4 @@
-//! Wiązanie `jarvo.aktualizacja`: aktualizacja Jarva natywnie i pomocnik panelu (jarvo-rdzen `aktualizacja`).
+//! Wiązanie `jarvo.aktualizacja`: aktualizacja Jarva natywnie i pomocnik panelu (jarvo-logika-instalacji `aktualizacja`).
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -7,14 +7,14 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use jarvo_rdzen::Blad;
-use jarvo_rdzen::aktualizacja as rdzen;
-use jarvo_rdzen::aktualizacja::{
+use jarvo_fundament::Blad;
+use jarvo_fundament::sciezki::Uklad;
+use jarvo_fundament::{json::dumps, limit_czasu, proces};
+use jarvo_logika_instalacji::aktualizacja as rdzen;
+use jarvo_logika_instalacji::aktualizacja::{
     BladAkt, BladHttp, Kontekst, LogBox, MagazynBox, MagazynFn, OpcjePrzebiegu, Otoczenie, WspolneRef, Wywolanie,
     ZadanieHttp, Zaleznosci, Zaplecze,
 };
-use jarvo_rdzen::fundament::{json::dumps, limit_czasu, proces};
-use jarvo_rdzen::sciezki::Uklad;
 use pyo3::exceptions::{PyAttributeError, PyEOFError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -26,7 +26,7 @@ use crate::wspolne::{prawdziwa_sciezka, sciezka_py, sciezka_z, wartosc_py, wyjat
 
 pub const OPIS: &str = "Aktualizacja Jarva natywnie: `jarvo update` i pomocnik aktualizacji dla panelu \
                         (docs/NATYWNIE.md: N09, c4 „jarvo update”, S09, H16, D07, N15, I30, I40 „wersje obok \
-                        siebie”); logika w jarvo-rdzen (rust/jarvo-rdzen/src/aktualizacja.rs).";
+                        siebie”); logika w jarvo-logika-instalacji (rust/jarvo-logika-instalacji/src/aktualizacja.rs).";
 
 pyo3::create_exception!(
     jarvo.aktualizacja,

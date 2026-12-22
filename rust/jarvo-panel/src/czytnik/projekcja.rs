@@ -10,8 +10,8 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona};
-use jarvo_rdzen::system;
+use jarvo_fundament::json::{prawdziwa, tekst_pythona};
+use jarvo_fundament::system;
 use regex::Regex;
 use serde_json::{Map, Value};
 

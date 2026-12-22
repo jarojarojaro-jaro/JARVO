@@ -16,6 +16,7 @@ import zlib
 from pathlib import Path
 
 import pytest
+import atrapy
 
 ROOT = Path(__file__).resolve().parent.parent
 PROFIL = ROOT / "profiles" / "jarvo-mobile"
@@ -199,9 +200,15 @@ def app(tmp_path, monkeypatch):
         {"trasa": "/"}, {"trasa": "/rezerwacja"}, {"trasa": "/karta"}]}))
     ml.zapisz(kat / "out" / "jakosc" / "sprawdz.json", json.dumps({"kontrole": [
         {"id": "WERSJE", "ok": True, "opis": ""}, {"id": "DOCTOR", "ok": True, "opis": ""}]}))
-    monkeypatch.setattr(sk, "_http", lambda url, ctx: ADRESY.get(url, (404, "", url)) + (url,) if url in ADRESY
-                        else (404, "", url))
-    monkeypatch.setattr(sk, "_ocr", lambda p: "Salon Ola Umów wizytę")
+    _http_ok(monkeypatch)
+    ocr = atrapy.program(tmp_path / "bin", "tesseract", (
+        "import os, sys\n"
+        "assert sys.argv[2:] == ['-', '-l', 'pol+eng']\n"
+        "print(os.environ['TEKST_OCR'])\n"
+    ))
+    monkeypatch.setenv("PATH", atrapy.sciezka(ocr.parent))
+    monkeypatch.setenv("TEKST_OCR", "Salon Ola Umów wizytę")
+    monkeypatch.setenv("PYTHONIOENCODING", "utf-8")
     monkeypatch.setattr(ml, "json_z", lambda url, **kw: {"results": []})
     monkeypatch.setenv("JARVO_MOBILE_PRACE", str(tmp_path / "brak"))
     monkeypatch.setenv("JARVO_DEMO_HASLO", "haslo-z-env-profilu")
@@ -210,7 +217,7 @@ def app(tmp_path, monkeypatch):
 
 def _http_ok(monkeypatch, adresy=None):
     adresy = adresy or ADRESY
-    monkeypatch.setattr(sk, "_http", lambda url, ctx: (*adresy[url], url) if url in adresy else (404, "", url))
+    monkeypatch.setattr(ml, "pobierz", lambda url, **kw: ml.Odpowiedz(*adresy.get(url, (404, "")), url))
 
 
 def kontekst(kat: Path, **kw) -> sk.Kontekst:
@@ -286,8 +293,7 @@ def test_szablon_ma_znaczniki_blokujace(tmp_path, monkeypatch):
     """Świeży szablon nie przejdzie: ekran startowy i usuwanie konta mają JARVO-TODO, dane firmy są przykładowe."""
     kat = tmp_path / "app"
     shutil.copytree(PROFIL / "templates" / "expo-jarvo", kat)
-    monkeypatch.setattr(sk, "_http", lambda url, ctx: (None, "", ""))
-    w = wyniki(kat)
+    w = wyniki(kat, siec=False)
     assert w[26]["stan"] == "blad" and "JARVO-TODO" in w[26]["dowod"] and "szablonu" in w[26]["dowod"]
     assert w[4]["stan"] == "blad" and "pl.mojafirma.app" in w[4]["dowod"]
 
@@ -331,7 +337,7 @@ def test_grafiki_i_zrzuty_z_alfa_i_zle_wymiary(app, monkeypatch):
 
 def test_zrzuty_ios_z_obca_platforma_i_logowaniem(app, monkeypatch):
     _http_ok(monkeypatch)
-    monkeypatch.setattr(sk, "_ocr", lambda p: "Pobierz z Google Play")
+    monkeypatch.setenv("TEKST_OCR", "Pobierz z Google Play")
     ml.zapisz(app / "out" / "sklep" / "zrzuty.json", json.dumps({"zrodlo": "web", "kadry": [{"trasa": "/logowanie"}, {"trasa": "/"}]}))
     w = wyniki(app)[37]
     assert w["stan"] == "blad" and "Google Play" in w["dowod"] and "logowanie" in w["dowod"]

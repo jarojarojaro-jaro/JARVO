@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use jarvo_rdzen::przenosne;
+use jarvo_fundament::przenosne;
 
 use super::{PROBY_ZAMIANY, Skarbiec, ZAJETY_PLIK, zajety_plik_z, zamien_plik_z, zapisz_atomowo_z};
 
@@ -24,7 +24,7 @@ impl Katalog {
         let numer = NUMER.fetch_add(1, Ordering::Relaxed);
         let sciezka = std::env::temp_dir().join(format!("jarvo-skarbiec-zamiana-{}-{numer}", std::process::id()));
         fs::create_dir_all(&sciezka).expect("katalog testu");
-        let sciezka = jarvo_rdzen::system::realpath(sciezka.as_os_str()).expect("realpath katalogu testu");
+        let sciezka = jarvo_fundament::system::realpath(sciezka.as_os_str()).expect("realpath katalogu testu");
         Self(sciezka)
     }
 

@@ -1,5 +1,5 @@
 """Wiersze budzenia kanbana w sesji członka wątku (docs/HQ.md „Rozmowy”): re-eksport z modułu natywnego
-jarvo_rdzen. Logika: rust/jarvo-rdzen/src/hq_budzenia.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_budzenia.rs,
+jarvo_rdzen. Logika: rust/jarvo-logika-panelu/src/hq_budzenia.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_budzenia.rs,
 budowa modułu: rust/README.md.
 """
 import os as _os, sys as _sys

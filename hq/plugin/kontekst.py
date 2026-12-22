@@ -1,5 +1,5 @@
 """Przekazanie kontekstu rozmowy agentowi (docs/HQ.md „Rozmowy”): re-eksport z modułu natywnego
-jarvo.jarvo_rdzen.hq_kontekst. Logika: rust/jarvo-rdzen/src/hq_kontekst.rs, wiązanie z Pythonem:
+jarvo.jarvo_rdzen.hq_kontekst. Logika: rust/jarvo-logika-panelu/src/hq_kontekst.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/hq_kontekst.rs, budowa modułu: rust/README.md.
 
 Znaczniki bloku: `[Jarvo · kontekst rozmowy {kod_bloku}]`, `[koniec kontekstu {kod_bloku}]`,

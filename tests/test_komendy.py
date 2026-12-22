@@ -392,6 +392,25 @@ def test_licznik_w_trybie_lekkim_liczy_sesje_lekkiego_i_okno_serwera(swiat, monk
     assert d["procent"] == round(100 * d["kontekst"] / 65536, 1) and d["tryb"]["tryb"] == "lekki"
 
 
+def test_licznik_kontekstu_bierze_prawdziwe_tokeny_ostatniego_wywolania(swiat, monkeypatch):
+    """21.12: licznik pokazywał 356 tys. (znaki/4, bez instrukcji, narzędzi i obrazów), a Hermes wysyłał 695 tys.;
+    prawdziwe tokeny wejścia ostatniego wywołania z agent.log wygrywają, szacunek zostaje tylko bez wywołania."""
+    wid, _ = _watek_po_turze(swiat)
+    sid = swiat.sil.db.czlonek(wid, "jarvo")["sesja_tip"]
+    monkeypatch.setattr(swiat.sil, "tryb_watku", lambda w, a="jarvo": {"tryb": "pelny"})
+    swiat.wyk._okna.clear()
+    szac = swiat.k.get(f"{P}/rozmowy/{wid}/licznik").json()["licznik"]
+    assert szac["szacunek"] is True
+    log = swiat.home / "profiles" / "jarvo" / "logs" / "agent.log"
+    log.parent.mkdir(parents=True, exist_ok=True)
+    log.write_text(f"2026-12-21 17:11:22,501 INFO [{sid}] agent.conversation_loop: API call #155: model=m "
+                   f"provider=p in=695313 out=500 total=695813 latency=168.7s\n"
+                   f"2026-12-21 17:11:23,000 INFO [inna_sesja] agent.conversation_loop: API call #9: model=m "
+                   f"provider=p in=12 out=1 total=13 latency=1.0s\n", encoding="utf-8")
+    d = swiat.k.get(f"{P}/rozmowy/{wid}/licznik").json()["licznik"]
+    assert (d["kontekst"], d["szacunek"]) == (695313, False)
+
+
 def test_licznik_po_zmianie_trybu_sumuje_koszt_i_zuzycie_obu_rodowodow(swiat, monkeypatch):
     """Zmiana trybu pełny <-> lekki bierze kontekst z aktywnego profilu, ale sumuje koszt i tokeny z obu
     rodowodów (jarvo i jarvo-lekki), więc licznik nie traci kosztu i nie cofa zużycia."""
@@ -852,6 +871,9 @@ def test_okno_wybranego_modelu_lokalnego_z_adresem_dostawcy(monkeypatch):
         get_model_info=lambda profile: {"model": "deepseek/deepseek-v4.1-flash", "provider": "commandcode",
                                         "effective_context_length": 1048576}))
     assert K.okno_modelu("jarvo", {"model": "qwen4-sc117", "provider": "local-ai"})["okno"] == 450560
+    assert wolania == ["http://127.0.0.1:18080/v1"]
+    # 21.12: wybór „auto” (pusta nazwa modelu) to model profilu z jego oknem, nie domyślne 256 000 Hermesa
+    assert K.okno_modelu("jarvo", {"model": "", "provider": "commandcode"})["okno"] == 1048576
     assert wolania == ["http://127.0.0.1:18080/v1"]
 
 

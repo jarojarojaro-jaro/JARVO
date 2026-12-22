@@ -1,4 +1,4 @@
-//! Wiązanie `jarvo.instalator`: instalator Jarva natywnie (jarvo-rdzen `instalator`).
+//! Wiązanie `jarvo.instalator`: instalator Jarva natywnie (jarvo-logika-instalacji `instalator`).
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -6,25 +6,25 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use jarvo_rdzen::instalator as rdzen;
-use jarvo_rdzen::instalator::{BladI, Kategoria, Profil, Swiat, Wolumin, WynikAutostartu};
-use jarvo_rdzen::sciezki::Uklad;
-use jarvo_rdzen::system;
+use jarvo_fundament::sciezki::Uklad;
+use jarvo_fundament::system;
+use jarvo_logika_instalacji::instalator as rdzen;
+use jarvo_logika_instalacji::instalator::{BladI, Kategoria, Profil, Swiat, Wolumin, WynikAutostartu};
 use pyo3::exceptions::{
     PyAttributeError, PyImportError, PyKeyError, PyKeyboardInterrupt, PyOSError, PyRuntimeError, PySystemExit,
     PyTypeError, PyValueError,
 };
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyModule, PyString, PyTuple, PyType};
+use pyo3::types::{PyBytes, PyDict, PyList, PyModule, PyString, PyTuple, PyType};
 use serde_json::{Map, Value};
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{py_wynik, sciezka_py, sciezka_z, wyjatek, z_json};
+use crate::wspolne::{py_wynik, sciezka_py, sciezka_z, slownik_py, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Instalator Jarva natywnie: `jarvo instaluj` po bootstrapie (docs/NATYWNIE.md, c3, c1, c4, \
-                        N01, L01–L03, H05, S01, S11, F12; etapy E3 i E4); logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/instalator.rs).";
+                        N01, L01–L03, H05, S01, S11, F12; etapy E3 i E4); logika w jarvo-logika-instalacji \
+                        (rust/jarvo-logika-instalacji/src/instalator.rs).";
 
 pyo3::create_exception!(
     jarvo.instalator,
@@ -60,54 +60,6 @@ fn klucz_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     } else {
         Ok(obj.str()?.to_string_lossy().into_owned())
     }
-}
-
-fn slownik_z_dict(d: &Bound<'_, PyDict>) -> PyResult<Value> {
-    let mut mapa = Map::new();
-    for (k, v) in d.iter() {
-        mapa.insert(klucz_py(&k)?, wartosc_py(&v)?);
-    }
-    Ok(Value::Object(mapa))
-}
-
-fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    if obj.cast::<PyBool>().is_ok() {
-        return Ok(Value::Bool(obj.extract::<bool>()?));
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(s.to_string_lossy().into_owned()));
-    }
-    if let Ok(d) = obj.cast::<PyDict>() {
-        return slownik_z_dict(d);
-    }
-    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
-        let mut lista = Vec::new();
-        for element in obj.try_iter()? {
-            lista.push(wartosc_py(&element?)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::Number(i.into()));
-    }
-    if let Ok(f) = obj.extract::<f64>() {
-        return Ok(serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number));
-    }
-    let tekst = obj.str()?.to_string_lossy().into_owned();
-    Ok(Value::String(tekst))
-}
-
-fn slownik_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if let Ok(d) = obj.cast::<PyDict>() {
-        return slownik_z_dict(d);
-    }
-    let py = obj.py();
-    let d = py.get_type::<PyDict>().call1((obj.clone(),))?;
-    let d = d.cast::<PyDict>()?;
-    slownik_z_dict(d)
 }
 
 fn opcjonalny_slownik(obiekt: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Value>> {
@@ -577,7 +529,7 @@ impl<'py> Adapter<'py> {
             return Err(if e.kind() == io::ErrorKind::Interrupted {
                 BladI::Obcy
             } else {
-                BladI::from(jarvo_rdzen::Blad::bez_sciezki(e))
+                BladI::from(jarvo_fundament::Blad::bez_sciezki(e))
             });
         }
         let f = self.ot.getattr("zapytaj_http").map_err(|e| self.zapisz(e))?;
@@ -605,7 +557,7 @@ impl<'py> Adapter<'py> {
             return Err(if e.kind() == io::ErrorKind::Interrupted {
                 BladI::Obcy
             } else {
-                BladI::from(jarvo_rdzen::Blad::bez_sciezki(e))
+                BladI::from(jarvo_fundament::Blad::bez_sciezki(e))
             });
         }
         let f = self.ot.getattr("sluchacz").map_err(|e| self.zapisz(e))?;
@@ -1013,12 +965,7 @@ impl<'py> Swiat for Adapter<'py> {
         } else {
             PyDict::new(self.py).into_any()
         };
-        let d = self
-            .py
-            .get_type::<PyDict>()
-            .call1((baza,))
-            .map_err(|e| self.zapisz(e))?;
-        slownik_z_dict(d.cast::<PyDict>().map_err(|e| self.zapisz(e.into()))?).map_err(|e| self.zapisz(e))
+        slownik_py(&baza).map_err(|e| self.zapisz(e))
     }
     fn autostart_wlacz(
         &self,
@@ -1048,7 +995,7 @@ impl<'py> Swiat for Adapter<'py> {
         match wywolaj_py(self.py, &f, &args, Some(&kw)) {
             Ok(wynik) => {
                 let wartosc = if let Ok(d) = wynik.cast::<PyDict>() {
-                    slownik_z_dict(d).map_err(|e| self.zapisz(e))?
+                    wartosc_py(d.as_any()).map_err(|e| self.zapisz(e))?
                 } else {
                     Value::Object(Map::new())
                 };
@@ -1738,7 +1685,7 @@ fn modul<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Bound<'py, PyAny>> {
 
 #[pyfunction]
 fn _program_systemowy(nazwa: &str) -> Option<String> {
-    jarvo_rdzen::przenosne::program(std::ffi::OsStr::new(nazwa), None).map(|p| p.to_string_lossy().into_owned())
+    jarvo_fundament::przenosne::program(std::ffi::OsStr::new(nazwa), None).map(|p| p.to_string_lossy().into_owned())
 }
 
 #[pyfunction]
@@ -3483,7 +3430,7 @@ fn _inst_inicjuj(
     platforma: Option<&str>,
 ) -> PyResult<()> {
     let app = sciezka_z(app)?;
-    let app = system::abspath(app.as_os_str()).map_err(|e| wyjatek(py, jarvo_rdzen::Blad::bez_sciezki(e)))?;
+    let app = system::abspath(app.as_os_str()).map_err(|e| wyjatek(py, jarvo_fundament::Blad::bez_sciezki(e)))?;
     let app = system::pathlib(app.as_os_str());
     let app_py = sciezka_py(py, &app)?;
     slf.setattr("u", Bound::clone(u))?;

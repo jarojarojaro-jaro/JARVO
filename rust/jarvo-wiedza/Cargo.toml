@@ -8,7 +8,8 @@ publish.workspace = true
 
 [dependencies]
 chrono.workspace = true
-jarvo-rdzen.workspace = true
+jarvo-fundament.workspace = true
+jarvo-logika-instalacji.workspace = true
 jarvo-skarbiec = { path = "../jarvo-skarbiec" }
 regex.workspace = true
 rusqlite.workspace = true

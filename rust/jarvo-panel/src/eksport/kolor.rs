@@ -7,9 +7,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, OnceLock};
 
-use jarvo_rdzen::fundament::json::dumps;
-use jarvo_rdzen::fundament::skrot::sha256_hex;
-use jarvo_rdzen::system;
+use jarvo_fundament::json::dumps;
+use jarvo_fundament::skrot::sha256_hex;
+use jarvo_fundament::system;
 use regex::Regex;
 use serde_json::{Map, Value};
 
@@ -252,7 +252,7 @@ pub fn kolor_norm(raw: &Value) -> Option<Value> {
     if let Some(lk) = raw.get("look").and_then(Value::as_object)
         && let Some(Value::String(nazwa)) = lk.get("nazwa")
     {
-        let nazwa = jarvo_rdzen::system::py_strip(nazwa);
+        let nazwa = jarvo_fundament::system::py_strip(nazwa);
         if !nazwa.is_empty() {
             let s = py_round(num_val(lk.get("sila"), 0.0, 1.0, KOLOR_LOOK_SILA), 3);
             if s > 0.0 {
@@ -1076,7 +1076,7 @@ fn sciezka_filtra(p: &Path) -> Result<String, String> {
     let s = if cfg!(windows) {
         super::util::as_posix(p)
     } else {
-        jarvo_rdzen::fundament::sciezka::tekst_sciezki(p)
+        jarvo_fundament::sciezka::tekst_sciezki(p)
     };
     if s.contains('\'') {
         return Err(format!("apostrof w ścieżce: {s}"));

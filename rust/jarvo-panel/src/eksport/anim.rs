@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use jarvo_rdzen::fundament::json::dumps;
+use jarvo_fundament::json::dumps;
 use regex::Regex;
 use serde_json::{Map, Value};
 
@@ -300,7 +300,7 @@ pub fn zapisz(anim: &Path, wartosci: &Value) -> Result<Vec<Map<String, Value>>, 
             }
         }
     }
-    let nazwa = jarvo_rdzen::fundament::sciezka::nazwa_path(&f);
+    let nazwa = jarvo_fundament::sciezka::nazwa_path(&f);
     let tmp = rodzic.join(format!(".{nazwa}.part"));
     let tresc = format!("{}\n", dumps(&data, false, false, Some(1)));
     fs::write(&tmp, tresc.as_bytes()).map_err(|_| wewn())?;

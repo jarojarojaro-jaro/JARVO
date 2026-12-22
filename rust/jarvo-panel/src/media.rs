@@ -19,16 +19,16 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use chrono::Local;
-use jarvo_rdzen::Blad as RdzBlad;
-use jarvo_rdzen::fundament::json::{dumps, float_json, parsuj, prawdziwa, tekst_pythona, typ_pythona, zaokraglij};
-use jarvo_rdzen::fundament::proces;
-use jarvo_rdzen::fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki};
-use jarvo_rdzen::fundament::tekst;
-use jarvo_rdzen::hq_hq_core::{self, PolaczenieRo};
-use jarvo_rdzen::hq_sciezki;
-use jarvo_rdzen::otoczenie::Proces;
-use jarvo_rdzen::przenosne::{self, Blokada, Zamek};
-use jarvo_rdzen::system;
+use jarvo_fundament::Blad as RdzBlad;
+use jarvo_fundament::json::{dumps, float_json, parsuj, prawdziwa, tekst_pythona, typ_pythona, zaokraglij};
+use jarvo_fundament::otoczenie::Proces;
+use jarvo_fundament::proces;
+use jarvo_fundament::przenosne::{self, Blokada, Zamek};
+use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki};
+use jarvo_fundament::system;
+use jarvo_fundament::tekst;
+use jarvo_logika_panelu::hq_hq_core::{self, PolaczenieRo};
+use jarvo_logika_panelu::hq_sciezki;
 use regex::Regex;
 use serde_json::{Map, Number, Value, json};
 use unicode_normalization::UnicodeNormalization;
@@ -2765,7 +2765,7 @@ fn haslo_w_tekscie(tekst: &str) -> bool {
             }
             liczba += 1;
             if c.is_ascii_digit()
-                || jarvo_rdzen::fundament::json::wartosc_cyfry(c).is_some()
+                || jarvo_fundament::json::wartosc_cyfry(c).is_some()
                 || (!jest_word(c) && !system::py_isspace(c))
             {
                 znak_specjalny = true;

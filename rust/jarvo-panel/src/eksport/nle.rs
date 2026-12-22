@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use jarvo_rdzen::fundament::json::dumps;
+use jarvo_fundament::json::dumps;
 use regex::Regex;
 use serde_json::{Map, Value};
 
@@ -434,7 +434,7 @@ fn zrodlo_nle(
         _ => None,
     };
     let hdr = i.get("hdr").cloned().unwrap_or(Value::Null);
-    let nazwa_z = jarvo_rdzen::fundament::sciezka::nazwa_path(src);
+    let nazwa_z = jarvo_fundament::sciezka::nazwa_path(src);
     zrodla.push(Zrodlo {
         src: src.to_path_buf(),
         kind,
@@ -784,7 +784,7 @@ pub fn os_nle(
                 _ => 0.0,
             };
             let t = t_val.clamp(0.0, p.duration);
-            let tekst = jarvo_rdzen::system::py_split(&str_py(u.get("text")))
+            let tekst = jarvo_fundament::system::py_split(&str_py(u.get("text")))
                 .collect::<Vec<_>>()
                 .join(" ");
             uwagi.push(Uwaga {
@@ -1026,7 +1026,7 @@ fn slowa_z_napisow(o: &Os) -> Vec<SlowoOs> {
             }
             continue;
         }
-        let tok: Vec<String> = jarvo_rdzen::system::py_split(&n.tekst).map(str::to_owned).collect();
+        let tok: Vec<String> = jarvo_fundament::system::py_split(&n.tekst).map(str::to_owned).collect();
         let krok = (b - a) / tok.len().max(1) as f64;
         for (i, t) in tok.into_iter().enumerate() {
             let s = a + i as f64 * krok;
@@ -2341,7 +2341,7 @@ pub fn zapisz(o: &Os, fmt: &str, cel: &Path) -> Result<PathBuf, BladEdycji> {
         fs::create_dir_all(rodzic).map_err(|e| BladEdycji::Wewnetrzny(e.to_string()))?;
     }
     let tekst = tresc(o, fmt)?;
-    let nazwa = jarvo_rdzen::fundament::sciezka::nazwa_path(cel);
+    let nazwa = jarvo_fundament::sciezka::nazwa_path(cel);
     let tmp = super::util::with_name_py(cel, &format!(".{nazwa}.{}.{}.part", std::process::id(), losowy_hex(4)));
     fs::write(&tmp, tekst.as_bytes()).map_err(|e| {
         let _ = fs::remove_file(&tmp);

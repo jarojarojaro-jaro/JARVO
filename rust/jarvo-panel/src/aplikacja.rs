@@ -22,20 +22,20 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use chrono::{Local, TimeZone};
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json as fjson;
-use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona};
-use jarvo_rdzen::fundament::sciezka::{rodzic_pathlib, tekst_sciezki};
-use jarvo_rdzen::fundament::tekst as ftekst;
-use jarvo_rdzen::hq_agenci::{self, Agenci};
-use jarvo_rdzen::hq_hq_core;
-use jarvo_rdzen::hq_omp_sesje::{self, BrakZaleznosci};
-use jarvo_rdzen::hq_podpowiedzi::{self, BladPodpowiedzi, Nawyki};
-use jarvo_rdzen::hq_rozmowcy;
-use jarvo_rdzen::hq_rozmowy::{BazaSqlite, Kontekst, Rozmowy};
-use jarvo_rdzen::hq_sciezki;
-use jarvo_rdzen::przenosne::{self, Kodowanie};
-use jarvo_rdzen::system;
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json as fjson;
+use jarvo_fundament::json::{prawdziwa, tekst_pythona};
+use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki};
+use jarvo_fundament::system;
+use jarvo_fundament::tekst as ftekst;
+use jarvo_logika_panelu::hq_agenci::{self, Agenci};
+use jarvo_logika_panelu::hq_hq_core;
+use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci};
+use jarvo_logika_panelu::hq_podpowiedzi::{self, BladPodpowiedzi, Nawyki};
+use jarvo_logika_panelu::hq_rozmowcy;
+use jarvo_logika_panelu::hq_rozmowy::{BazaSqlite, Kontekst, Rozmowy};
+use jarvo_logika_panelu::hq_sciezki;
 use percent_encoding::percent_decode_str;
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -982,7 +982,10 @@ fn wynik_pierwszej(watek_id: String, nowa: bool) -> Value {
     Value::Object(m)
 }
 
-fn istniejacy_watek(db: &Rozmowy<BazaSqlite>, wid: &str) -> Result<String, jarvo_rdzen::hq_rozmowy::BladSqlite> {
+fn istniejacy_watek(
+    db: &Rozmowy<BazaSqlite>,
+    wid: &str,
+) -> Result<String, jarvo_logika_panelu::hq_rozmowy::BladSqlite> {
     let w = db.watek(db.polaczenie(), wid)?;
     match w {
         Some(w) if !w.get("usuniety_at").is_some_and(prawdziwa) => Ok(wid.to_owned()),
@@ -995,7 +998,7 @@ fn status_watku(
     k: &mut Kontekst<'_, crate::rozmowy::System>,
     hub: &crate::strumien::Hub,
     wid: &str,
-) -> Result<(), jarvo_rdzen::hq_rozmowy::BladSqlite> {
+) -> Result<(), jarvo_logika_panelu::hq_rozmowy::BladSqlite> {
     let Some(w) = db.watek(db.polaczenie(), wid)? else {
         return Ok(());
     };
@@ -2210,7 +2213,7 @@ fn zdrowie_bramy(api_base: &str) -> bool {
     match url.scheme() {
         "http" => http_status_200(&url, Duration::from_millis(1500)),
         "https" => {
-            let Ok(klient) = jarvo_rdzen::fundament::siec::Klient::z_limitem(Duration::from_millis(1500)) else {
+            let Ok(klient) = jarvo_fundament::siec::Klient::z_limitem(Duration::from_millis(1500)) else {
                 return false;
             };
             match klient.odpowiedz(&adres, "jarvo-panel", &[], 0) {

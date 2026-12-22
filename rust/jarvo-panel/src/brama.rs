@@ -574,7 +574,8 @@ fn sprawdz_przebieg(run_id: &str) -> Result<(), BladBramy> {
 }
 
 fn losowy_sufiks() -> Result<String, BladBramy> {
-    jarvo_rdzen::hq_kontekst::kod().map_err(|e| BladBramy::nowy("odrzucone", format!("brak losowego sufiksu: {e}")))
+    jarvo_logika_panelu::hq_kontekst::kod()
+        .map_err(|e| BladBramy::nowy("odrzucone", format!("brak losowego sufiksu: {e}")))
 }
 
 /// Ciało `POST /v1/runs`. `instructions` tylko w zwykłej rozmowie; `model` i `provider` tylko z wyboru `/model`

@@ -1,14 +1,14 @@
-//! Wiązanie `jarvo.jarvo_rdzen.hq_prace`: praca floty widziana z aplikacji Jarvo (jarvo-rdzen `hq_prace`).
+//! Wiązanie `jarvo.jarvo_rdzen.hq_prace`: praca floty widziana z aplikacji Jarvo (jarvo-logika-panelu `hq_prace`).
 
-use jarvo_rdzen::hq_prace as rdzen;
+use jarvo_logika_panelu::hq_prace as rdzen;
 use pyo3::prelude::*;
 use serde_json::{Map, Value};
 
 use crate::wspolne::{przerwanie_py, sciezka_z, slownik_py, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Praca floty widziana z aplikacji Jarvo (docs/HQ.md „Rozmowy”): karty kanbana w toku, \
-                        stan pracy do praca.json i zapis atomowy; logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/hq_prace.rs).";
+                        stan pracy do praca.json i zapis atomowy; logika w jarvo-logika-panelu \
+                        (rust/jarvo-logika-panelu/src/hq_prace.rs).";
 
 fn pole(obj: &Bound<'_, PyAny>, klucz: &str) -> PyResult<Value> {
     wartosc_py(&obj.get_item(klucz)?)

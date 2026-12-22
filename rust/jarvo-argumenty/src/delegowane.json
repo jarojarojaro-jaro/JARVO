@@ -1,0 +1,763 @@
+{
+  "serwis": {
+    "prog": "jarvo serwis",
+    "opis": "Nadzorca procesów Jarva: brama i panel Hermesa, włączony Komputer Jarva, restart po awarii, logi i stan dla `jarvo status`.",
+    "skroty": true,
+    "wykluczenia": [
+      {
+        "wymagane": false,
+        "flagi": [
+          "--status",
+          "--restart",
+          "--stop",
+          "--wznow"
+        ]
+      }
+    ],
+    "grupy": [
+      {
+        "tytul": "opcje",
+        "akcje": [
+          {
+            "flagi": [
+              "-h",
+              "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "pokaż tę pomoc i zakończ",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+          },
+          {
+            "flagi": [
+              "--status"
+            ],
+            "dest": "status",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "stan działającego nadzorcy (JSON)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+          },
+          {
+            "flagi": [
+              "--restart"
+            ],
+            "dest": "restart",
+            "nargs": null,
+            "metavar": "USLUGA",
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "uruchom usługę ponownie (brama, panel, komputer, aktualizacje, wektory)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+          },
+          {
+            "flagi": [
+              "--stop"
+            ],
+            "dest": "stop",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "zatrzymaj nadzorcę i usługi; autostart nie uruchomi ich, aż do `jarvo up`",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+          },
+          {
+            "flagi": [
+              "--wznow"
+            ],
+            "dest": "wznow",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "zdejmij znacznik zatrzymania (po `jarvo down`) i uruchom nadzorcę",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+          }
+        ]
+      }
+    ]
+  },
+  "komputer": {
+    "prog": "jarvo komputer",
+    "opis": "Komputer Jarva: przeglądarka Jarva (osobny profil, filtr ruchu, twarde zasady).",
+    "skroty": true,
+    "wykluczenia": [],
+    "grupy": [
+      {
+        "tytul": "opcje",
+        "akcje": [
+          {
+            "flagi": [
+              "-h",
+              "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "pokaż tę pomoc i zakończ",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+          }
+        ]
+      },
+      {
+        "tytul": "akcje",
+        "akcje": [
+          {
+            "flagi": [],
+            "dest": "akcja",
+            "nargs": "A...",
+            "metavar": "akcja",
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [
+              {
+                "nazwa": "on",
+                "aliasy": [],
+                "pomoc": "włącz (Google Chrome z systemu, własny profil)",
+                "parser": {
+                  "prog": "jarvo komputer on",
+                  "opis": null,
+                  "skroty": true,
+                  "wykluczenia": [
+                    {
+                      "wymagane": false,
+                      "flagi": [
+                        "--okno",
+                        "--w-tle"
+                      ]
+                    }
+                  ],
+                  "grupy": [
+                    {
+                      "tytul": "opcje",
+                      "akcje": [
+                        {
+                          "flagi": [
+                            "-h",
+                            "--help"
+                          ],
+                          "dest": "help",
+                          "nargs": "0",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": "pokaż tę pomoc i zakończ",
+                          "dzieci": [],
+                          "akcja": "_HelpAction",
+                          "typ": "str",
+                          "domyslna": "==SUPPRESS=="
+                        },
+                        {
+                          "flagi": [
+                            "--okno"
+                          ],
+                          "dest": "okno",
+                          "nargs": "0",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": "okno na pulpicie",
+                          "dzieci": [],
+                          "akcja": "_StoreTrueAction",
+                          "typ": "str",
+                          "domyslna": null
+                        },
+                        {
+                          "flagi": [
+                            "--w-tle"
+                          ],
+                          "dest": "okno",
+                          "nargs": "0",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": "w tle (--headless=new)",
+                          "dzieci": [],
+                          "akcja": "_StoreFalseAction",
+                          "typ": "str",
+                          "domyslna": true
+                        },
+                        {
+                          "flagi": [
+                            "--strona-testowa"
+                          ],
+                          "dest": "strona_testowa",
+                          "nargs": null,
+                          "metavar": "KATALOG",
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": "==SUPPRESS==",
+                          "dzieci": [],
+                          "akcja": "_StoreAction",
+                          "typ": "str",
+                          "domyslna": null
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "nazwa": "off",
+                "aliasy": [],
+                "pomoc": "zatrzymaj (profil i pobrane zostają)",
+                "parser": {
+                  "prog": "jarvo komputer off",
+                  "opis": null,
+                  "skroty": true,
+                  "wykluczenia": [],
+                  "grupy": [
+                    {
+                      "tytul": "opcje",
+                      "akcje": [
+                        {
+                          "flagi": [
+                            "-h",
+                            "--help"
+                          ],
+                          "dest": "help",
+                          "nargs": "0",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": "pokaż tę pomoc i zakończ",
+                          "dzieci": [],
+                          "akcja": "_HelpAction",
+                          "typ": "str",
+                          "domyslna": "==SUPPRESS=="
+                        },
+                        {
+                          "flagi": [
+                            "--uspij"
+                          ],
+                          "dest": "uspij",
+                          "nargs": "0",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": "do pierwszego użycia przez agenta (bramka włącza go sama)",
+                          "dzieci": [],
+                          "akcja": "_StoreTrueAction",
+                          "typ": "str",
+                          "domyslna": false
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "nazwa": "status",
+                "aliasy": [],
+                "pomoc": "stan Komputera",
+                "parser": {
+                  "prog": "jarvo komputer status",
+                  "opis": null,
+                  "skroty": true,
+                  "wykluczenia": [],
+                  "grupy": [
+                    {
+                      "tytul": "opcje",
+                      "akcje": [
+                        {
+                          "flagi": [
+                            "-h",
+                            "--help"
+                          ],
+                          "dest": "help",
+                          "nargs": "0",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": "pokaż tę pomoc i zakończ",
+                          "dzieci": [],
+                          "akcja": "_HelpAction",
+                          "typ": "str",
+                          "domyslna": "==SUPPRESS=="
+                        },
+                        {
+                          "flagi": [
+                            "--json"
+                          ],
+                          "dest": "json",
+                          "nargs": "0",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": null,
+                          "dzieci": [],
+                          "akcja": "_StoreTrueAction",
+                          "typ": "str",
+                          "domyslna": false
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "nazwa": "okno",
+                "aliasy": [],
+                "pomoc": "okno przeglądarki na pulpicie (on) albo w tle (off)",
+                "parser": {
+                  "prog": "jarvo komputer okno",
+                  "opis": null,
+                  "skroty": true,
+                  "wykluczenia": [],
+                  "grupy": [
+                    {
+                      "tytul": "argumenty",
+                      "akcje": [
+                        {
+                          "flagi": [],
+                          "dest": "stan",
+                          "nargs": null,
+                          "metavar": "on|off",
+                          "wybory": [
+                            "on",
+                            "off"
+                          ],
+                          "wymagane": true,
+                          "pomoc": null,
+                          "dzieci": [],
+                          "akcja": "_StoreAction",
+                          "typ": "str",
+                          "domyslna": null
+                        }
+                      ]
+                    },
+                    {
+                      "tytul": "opcje",
+                      "akcje": [
+                        {
+                          "flagi": [
+                            "-h",
+                            "--help"
+                          ],
+                          "dest": "help",
+                          "nargs": "0",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": "pokaż tę pomoc i zakończ",
+                          "dzieci": [],
+                          "akcja": "_HelpAction",
+                          "typ": "str",
+                          "domyslna": "==SUPPRESS=="
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "nazwa": "pauza",
+                "aliasy": [],
+                "pomoc": "wstrzymaj Jarva od razu",
+                "parser": {
+                  "prog": "jarvo komputer pauza",
+                  "opis": null,
+                  "skroty": true,
+                  "wykluczenia": [],
+                  "grupy": [
+                    {
+                      "tytul": "argumenty",
+                      "akcje": [
+                        {
+                          "flagi": [],
+                          "dest": "powod",
+                          "nargs": "*",
+                          "metavar": "powód",
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": null,
+                          "dzieci": [],
+                          "akcja": "_StoreAction",
+                          "typ": "str",
+                          "domyslna": null
+                        }
+                      ]
+                    },
+                    {
+                      "tytul": "opcje",
+                      "akcje": [
+                        {
+                          "flagi": [
+                            "-h",
+                            "--help"
+                          ],
+                          "dest": "help",
+                          "nargs": "0",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": "pokaż tę pomoc i zakończ",
+                          "dzieci": [],
+                          "akcja": "_HelpAction",
+                          "typ": "str",
+                          "domyslna": "==SUPPRESS=="
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "nazwa": "wznow",
+                "aliasy": [],
+                "pomoc": "zdejmij pauzę (tylko właściciel)",
+                "parser": {
+                  "prog": "jarvo komputer wznow",
+                  "opis": null,
+                  "skroty": true,
+                  "wykluczenia": [],
+                  "grupy": [
+                    {
+                      "tytul": "opcje",
+                      "akcje": [
+                        {
+                          "flagi": [
+                            "-h",
+                            "--help"
+                          ],
+                          "dest": "help",
+                          "nargs": "0",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": "pokaż tę pomoc i zakończ",
+                          "dzieci": [],
+                          "akcja": "_HelpAction",
+                          "typ": "str",
+                          "domyslna": "==SUPPRESS=="
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "nazwa": "dziennik",
+                "aliasy": [],
+                "pomoc": "ostatnie decyzje twardych zasad",
+                "parser": {
+                  "prog": "jarvo komputer dziennik",
+                  "opis": null,
+                  "skroty": true,
+                  "wykluczenia": [],
+                  "grupy": [
+                    {
+                      "tytul": "argumenty",
+                      "akcje": [
+                        {
+                          "flagi": [],
+                          "dest": "n",
+                          "nargs": "?",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": null,
+                          "dzieci": [],
+                          "akcja": "_StoreAction",
+                          "typ": "int",
+                          "domyslna": 30
+                        }
+                      ]
+                    },
+                    {
+                      "tytul": "opcje",
+                      "akcje": [
+                        {
+                          "flagi": [
+                            "-h",
+                            "--help"
+                          ],
+                          "dest": "help",
+                          "nargs": "0",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": "pokaż tę pomoc i zakończ",
+                          "dzieci": [],
+                          "akcja": "_HelpAction",
+                          "typ": "str",
+                          "domyslna": "==SUPPRESS=="
+                        },
+                        {
+                          "flagi": [
+                            "--json"
+                          ],
+                          "dest": "json",
+                          "nargs": "0",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": null,
+                          "dzieci": [],
+                          "akcja": "_StoreTrueAction",
+                          "typ": "str",
+                          "domyslna": false
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "nazwa": "wyczysc",
+                "aliasy": [],
+                "pomoc": "skasuj profil przeglądarki, pobrane pliki i pliki do wysłania",
+                "parser": {
+                  "prog": "jarvo komputer wyczysc",
+                  "opis": null,
+                  "skroty": true,
+                  "wykluczenia": [],
+                  "grupy": [
+                    {
+                      "tytul": "opcje",
+                      "akcje": [
+                        {
+                          "flagi": [
+                            "-h",
+                            "--help"
+                          ],
+                          "dest": "help",
+                          "nargs": "0",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": "pokaż tę pomoc i zakończ",
+                          "dzieci": [],
+                          "akcja": "_HelpAction",
+                          "typ": "str",
+                          "domyslna": "==SUPPRESS=="
+                        },
+                        {
+                          "flagi": [
+                            "--tak"
+                          ],
+                          "dest": "tak",
+                          "nargs": "0",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": "bez pytania",
+                          "dzieci": [],
+                          "akcja": "_StoreTrueAction",
+                          "typ": "str",
+                          "domyslna": false
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "nazwa": "karta",
+                "aliasy": [],
+                "pomoc": "karta płatnicza w sejfie konfiguracji (Komputer wpisuje ją sam, agent nie widzi)",
+                "parser": {
+                  "prog": "jarvo komputer karta",
+                  "opis": null,
+                  "skroty": true,
+                  "wykluczenia": [
+                    {
+                      "wymagane": false,
+                      "flagi": [
+                        "--bez-zgody",
+                        "--z-klikiem"
+                      ]
+                    }
+                  ],
+                  "grupy": [
+                    {
+                      "tytul": "argumenty",
+                      "akcje": [
+                        {
+                          "flagi": [],
+                          "dest": "nazwa",
+                          "nargs": null,
+                          "metavar": "NAZWA",
+                          "wybory": null,
+                          "wymagane": true,
+                          "pomoc": null,
+                          "dzieci": [],
+                          "akcja": "_StoreAction",
+                          "typ": "str",
+                          "domyslna": null
+                        }
+                      ]
+                    },
+                    {
+                      "tytul": "opcje",
+                      "akcje": [
+                        {
+                          "flagi": [
+                            "-h",
+                            "--help"
+                          ],
+                          "dest": "help",
+                          "nargs": "0",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": "pokaż tę pomoc i zakończ",
+                          "dzieci": [],
+                          "akcja": "_HelpAction",
+                          "typ": "str",
+                          "domyslna": "==SUPPRESS=="
+                        },
+                        {
+                          "flagi": [
+                            "--usun"
+                          ],
+                          "dest": "usun",
+                          "nargs": "0",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": "usuń wpis z sejfu",
+                          "dzieci": [],
+                          "akcja": "_StoreTrueAction",
+                          "typ": "str",
+                          "domyslna": false
+                        },
+                        {
+                          "flagi": [
+                            "--z-pliku"
+                          ],
+                          "dest": "z_pliku",
+                          "nargs": null,
+                          "metavar": "PLIK",
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": "dane karty z pliku sejfu konfiguracji (KLUCZ=wartość albo JSON); wartości nie są wypisywane",
+                          "dzieci": [],
+                          "akcja": "_StoreAction",
+                          "typ": "str",
+                          "domyslna": null
+                        },
+                        {
+                          "flagi": [
+                            "--bez-zgody"
+                          ],
+                          "dest": "bez_zgody",
+                          "nargs": "0",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": "istniejący wpis: Komputer wpisuje kartę na polecenie właściciela bez kliknięcia (tak jest domyślnie przy zapisie, decyzja JARO 12.12)",
+                          "dzieci": [],
+                          "akcja": "_StoreTrueAction",
+                          "typ": "str",
+                          "domyslna": false
+                        },
+                        {
+                          "flagi": [
+                            "--z-klikiem"
+                          ],
+                          "dest": "z_klikiem",
+                          "nargs": "0",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": "karta tylko po kliknięciu właściciela pod prośbą o płatność (przy zapisie albo dla istniejącego wpisu)",
+                          "dzieci": [],
+                          "akcja": "_StoreTrueAction",
+                          "typ": "str",
+                          "domyslna": false
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "nazwa": "hasla",
+                "aliasy": [],
+                "pomoc": "hasła kont, które Jarvo założył w Komputerze (lista albo jedna domena)",
+                "parser": {
+                  "prog": "jarvo komputer hasla",
+                  "opis": null,
+                  "skroty": true,
+                  "wykluczenia": [],
+                  "grupy": [
+                    {
+                      "tytul": "argumenty",
+                      "akcje": [
+                        {
+                          "flagi": [],
+                          "dest": "domena",
+                          "nargs": "?",
+                          "metavar": "DOMENA",
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": null,
+                          "dzieci": [],
+                          "akcja": "_StoreAction",
+                          "typ": "str",
+                          "domyslna": null
+                        }
+                      ]
+                    },
+                    {
+                      "tytul": "opcje",
+                      "akcje": [
+                        {
+                          "flagi": [
+                            "-h",
+                            "--help"
+                          ],
+                          "dest": "help",
+                          "nargs": "0",
+                          "metavar": null,
+                          "wybory": null,
+                          "wymagane": false,
+                          "pomoc": "pokaż tę pomoc i zakończ",
+                          "dzieci": [],
+                          "akcja": "_HelpAction",
+                          "typ": "str",
+                          "domyslna": "==SUPPRESS=="
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "akcja": "_SubParsersAction",
+            "typ": "str",
+            "domyslna": null
+          }
+        ]
+      }
+    ]
+  }
+}

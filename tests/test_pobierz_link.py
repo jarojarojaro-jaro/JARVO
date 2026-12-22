@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import shutil
 import sys
 import types
 import urllib.error
@@ -399,12 +400,18 @@ def test_narzedzie_mowi_ze_link_juz_byl(tmp_path, monkeypatch):
 def test_narzedzie_walidacja_i_awarie(tmp_path, monkeypatch):
     assert "co najmniej jeden" in json.loads(L.obsluz({"linki": []}))["error"]
     assert "Najwyżej 5" in json.loads(L.obsluz({"linki": [f"https://e.pl/{i}" for i in range(6)]}))["error"]
-    monkeypatch.setattr(L, "skrypt", lambda h: None)
-    assert "Brak skryptu" in json.loads(L.obsluz({"linki": ["https://e.pl"]}, hermes_home=str(tmp_path)))["error"]
-    zly = tmp_path / "zly.py"
+    # Kopia instalacyjna bez zapasowego skryptu z checkoutu.
+    plugin = tmp_path / "plugins" / "jarvo-wiedza"
+    plugin.mkdir(parents=True)
+    shutil.copyfile(REPO / "wiedza/plugin/linki.py", plugin / "linki.py")
+    monkeypatch.delenv("JARVO_REPO", raising=False)
+    monkeypatch.delenv("JARVO_TOOLS_PYTHON", raising=False)
+    lokalny = load_script(str(plugin / "linki.py"), "jarvo_linki_bez_repo")
+    assert "Brak skryptu" in json.loads(lokalny.obsluz({"linki": ["https://e.pl"]}, hermes_home=str(tmp_path)))["error"]
+    zly = tmp_path / "scripts" / "pobierz_link.py"
+    zly.parent.mkdir()
     zly.write_text("import sys; sys.stderr.write('Traceback: boom\\n'); sys.exit(3)", encoding="utf-8")
-    monkeypatch.setattr(L, "skrypt", lambda h: zly)
-    assert "kod 3" in json.loads(L.obsluz({"linki": ["https://e.pl"]}, hermes_home=str(tmp_path)))["error"]
+    assert "kod 3" in json.loads(lokalny.obsluz({"linki": ["https://e.pl"]}, hermes_home=str(tmp_path)))["error"]
 
 
 def test_narzedzie_znajduje_skrypt_w_repo(monkeypatch):

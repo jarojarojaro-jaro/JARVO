@@ -174,11 +174,11 @@ fn home_z_otoczenia() -> Result<PathBuf, String> {
         .filter(|v| !v.as_os_str().is_empty())
         .ok_or_else(|| "HERMES_HOME musi być ustawiony jawnie".to_owned())?;
     let os_name = if cfg!(windows) { "nt" } else { "posix" };
-    jarvo_rdzen::hq_sciezki::korzen_danych(
+    jarvo_logika_panelu::hq_sciezki::korzen_danych(
         Some(raw.as_os_str()),
-        &jarvo_rdzen::otoczenie::Proces,
+        &jarvo_fundament::otoczenie::Proces,
         os_name,
-        jarvo_rdzen::system::SYS_PLATFORM,
+        jarvo_fundament::system::SYS_PLATFORM,
     )
     .map_err(|e| format!("HERMES_HOME: {e}"))
 }
@@ -387,7 +387,7 @@ fn odpowiedz_csrf() -> Response {
 /// `same-origin`/`none` = 403 `csrf`; brak i pusta wartość przechodzą).
 pub(crate) fn odmowa_odczytu(naglowki: &HeaderMap) -> Option<Response> {
     let skad_h = naglowek(naglowki, "sec-fetch-site");
-    let skad = jarvo_rdzen::system::py_strip(skad_h.as_deref().unwrap_or(""));
+    let skad = jarvo_fundament::system::py_strip(skad_h.as_deref().unwrap_or(""));
     if !skad.is_empty() && !skad.eq_ignore_ascii_case("same-origin") && !skad.eq_ignore_ascii_case("none") {
         return Some(blad(403, "csrf", CSRF_ODCZYT_PL, CSRF_ODCZYT_EN));
     }
@@ -415,7 +415,7 @@ impl serde_json::ser::Formatter for FormatterPythona {
     where
         W: ?Sized + std::io::Write,
     {
-        writer.write_all(jarvo_rdzen::fundament::json::repr_float(value).as_bytes())
+        writer.write_all(jarvo_fundament::json::repr_float(value).as_bytes())
     }
 }
 

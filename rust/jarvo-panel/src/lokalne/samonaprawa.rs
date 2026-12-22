@@ -243,7 +243,7 @@ fn rozmiar_modelu_z_argv(argv: &[String]) -> (Option<PathBuf>, i64) {
     };
     let model = PathBuf::from(wartosc);
     let mut rozmiar: i64 = 0;
-    let katalog = jarvo_rdzen::fundament::sciezka::rodzic_pathlib(&model);
+    let katalog = jarvo_fundament::sciezka::rodzic_pathlib(&model);
     let mut blad_metadanych = false;
     if let Ok(rd) = fs::read_dir(&katalog) {
         for wpis in rd.flatten() {
@@ -683,7 +683,7 @@ fn samonapraw_serwer(u: &Uklad, powod: &str) -> Option<Value> {
     );
     let katalog = match stan.get("katalog").filter(|v| prawdziwa(v)) {
         Some(v) => PathBuf::from(tekst_pythona(v)),
-        None => jarvo_rdzen::fundament::sciezka::rodzic_pathlib(&binarka),
+        None => jarvo_fundament::sciezka::rodzic_pathlib(&binarka),
     };
     let nazwa = stan
         .get("nazwa")
@@ -752,7 +752,7 @@ fn resolve_py(p: &Path) -> PathBuf {
 
 fn nazwa_jednostki_systemd(u: &Uklad) -> String {
     let proces = Proces;
-    let bez = jarvo_rdzen::otoczenie::Bez {
+    let bez = jarvo_fundament::otoczenie::Bez {
         otoczenie: &proces,
         nazwa: "JARVO_ROOT",
     };
@@ -768,7 +768,7 @@ fn nazwa_jednostki_systemd(u: &Uklad) -> String {
         return "jarvo-llama.service".to_owned();
     }
     let root = resolve_py(&u.root);
-    let skrot: String = jarvo_rdzen::fundament::skrot::sha256_hex(tekst_sciezki(&root).as_bytes())
+    let skrot: String = jarvo_fundament::skrot::sha256_hex(tekst_sciezki(&root).as_bytes())
         .chars()
         .take(8)
         .collect();
@@ -777,7 +777,7 @@ fn nazwa_jednostki_systemd(u: &Uklad) -> String {
 
 fn zmiany_hosta_zapisz_plik(u: &Uklad, sciezka: &Path, tresc: &str) -> Result<bool, ()> {
     let dane = tresc.as_bytes();
-    let sha = jarvo_rdzen::fundament::skrot::sha256_hex(dane);
+    let sha = jarvo_fundament::skrot::sha256_hex(dane);
     zmiany_hosta_dopisz_plik(u, sciezka, &sha)?;
     if sciezka.is_file() {
         let stare = fs::read(sciezka).map_err(|_| ())?;
@@ -1429,7 +1429,7 @@ fn adres_kanalu(u: &Uklad) -> (String, bool) {
     let skrot = {
         let root = resolve_py(&u.root);
         let norm = system::normcase(root.as_os_str());
-        jarvo_rdzen::fundament::skrot::sha256_hex(norm.as_encoded_bytes())
+        jarvo_fundament::skrot::sha256_hex(norm.as_encoded_bytes())
             .chars()
             .take(16)
             .collect::<String>()

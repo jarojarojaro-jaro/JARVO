@@ -1,6 +1,6 @@
 """Lista agentów aplikacji Jarvo: re-eksport z modułu natywnego jarvo_rdzen.hq_agenci.
 
-Logika: rust/jarvo-rdzen/src/hq_agenci.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_agenci.rs,
+Logika: rust/jarvo-logika-panelu/src/hq_agenci.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_agenci.rs,
 budowa modułu: rust/README.md.
 """
 import os as _os, sys as _sys

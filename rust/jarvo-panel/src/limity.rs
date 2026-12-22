@@ -18,10 +18,10 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use chrono::{DateTime, Datelike, Duration as ChronoDuration, Local, LocalResult, NaiveDate, NaiveDateTime, TimeZone};
-use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona, wartosc_cyfry, zaokraglij};
-use jarvo_rdzen::fundament::sciezka::rodzic_pathlib;
-use jarvo_rdzen::fundament::{limit_czasu, proces, tekst};
-use jarvo_rdzen::system;
+use jarvo_fundament::json::{prawdziwa, tekst_pythona, wartosc_cyfry, zaokraglij};
+use jarvo_fundament::sciezka::rodzic_pathlib;
+use jarvo_fundament::system;
+use jarvo_fundament::{limit_czasu, proces, tekst};
 use regex::Regex;
 use serde_json::{Map, Value};
 
@@ -1042,7 +1042,7 @@ fn nowy_uuid() -> Option<String> {
     let mut bajty = [0u8; 16];
     let mut wypelnione = 0usize;
     while wypelnione < bajty.len() {
-        let kod = jarvo_rdzen::hq_kontekst::kod().ok()?;
+        let kod = jarvo_logika_panelu::hq_kontekst::kod().ok()?;
         let b = kod.as_bytes();
         let mut i = 0;
         while i + 1 < b.len() && wypelnione < bajty.len() {

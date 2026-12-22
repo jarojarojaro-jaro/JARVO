@@ -1328,8 +1328,8 @@ innych kanałów etap 6.
   nazwa, czas, Markdown, karty plików, pod nią **Kopiuj** i **Odpowiedz: <agent>** (po najechaniu i przy fokusie, na
   dotyku zawsze); znacznik „bezpośrednio” przy wiadomości z pominięciem koordynatora. Trwająca praca to jeden żywy
   dymek na agenta, zawsze na samym dole wątku: tekst z delt (po przeładowaniu z `tekst_dotad` migawki, bez rwania),
-  kropki pisania i kroki, w układzie odpowiedzi z osi (tekst sprzed narzędzi to komentarze w krokach według `granice`
-  przebiegu, w treści tekst po ostatnim narzędziu, akcje od początku), więc odpowiedź staje na miejscu dymka bez
+  kropki pisania i kroki, w układzie odpowiedzi z osi (tekst sprzed narzędzi widoczny między zwiniętymi grupami kroków
+  według `granice` przebiegu, w treści tekst po ostatnim narzędziu, akcje od początku), więc odpowiedź staje na miejscu dymka bez
   przeskoku. Czerwony sygnał pracy (kropka na osi i krawędź treści, `is-zywy`) ma tylko dymek trwającej tury; dymek
   skończonej tury, który czeka na odpowiedź z osi, wygląda jak odpowiedź. Oś dostaje szkielety przebiegów
   (`Os.szkielety`: bez tekstu i kroków, które zmienia każda delta), a dymek czyta swój przebieg ze sklepu po id, więc
@@ -1502,8 +1502,9 @@ innych kanałów etap 6.
   dokłada wiadomość, `przebieg.*` buduje przebieg (delty i kroki tylko po kursorze migawki). Widok: w trybie
   Prosty kolejne grupy kroków jednego agenta sklejone, a jedna tura agenta (kolejne jego wiadomości tego samego
   przebiegu, gdzie Hermes zapisuje każdy komentarz między narzędziami osobno) to jedna
-  wiadomość: tekst = ostatnia odpowiedź, wcześniejsze komentarze („Sprawdzam…”) stoją w rozwijanej linii kroków
-  między narzędziami (`{ts, komentarz}`, nie liczą się jako kroki), czas nagłówka = początek tury (`zlozTury`;
+  wiadomość: tekst = ostatnia odpowiedź, wcześniejsze teksty (`{ts, komentarz}`, nie liczą się jako kroki) stoją
+  widoczne ze swoją godziną między zwiniętymi grupami kroków (`czesciTury`, `PracaTury`), a w rozmowach sesji omp
+  (`s:…`) zostają w krokach; czas nagłówka = pierwszy widoczny tekst (`zlozTury`;
   Szczegóły pokazują wiadomości osobno); trwająca praca agenta jest jednym żywym dymkiem na samym dole wątku (przebiegi
   bez treści, które czekają, bez dymka: `Os.czekaWiadomosc`), a pozycje tury `w_toku` są schowane; skończony dymek
   stoi pod ostatnią wiadomością właściciela sprzed końca (`zakonczony_at`, tam stanie odpowiedź osi) i znika, gdy oś

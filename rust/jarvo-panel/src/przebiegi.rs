@@ -17,9 +17,9 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
-use jarvo_rdzen::fundament::json::{parsuj, prawdziwa, tekst_pythona, wartosc_cyfry};
-use jarvo_rdzen::hq_rozmowy::{BazaSqlite, BladSqlite, Kontekst, Rozmowy};
-use jarvo_rdzen::system;
+use jarvo_fundament::json::{parsuj, prawdziwa, tekst_pythona, wartosc_cyfry};
+use jarvo_fundament::system;
+use jarvo_logika_panelu::hq_rozmowy::{BazaSqlite, BladSqlite, Kontekst, Rozmowy};
 use percent_encoding::percent_decode_str;
 use serde::Deserialize;
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
@@ -431,7 +431,7 @@ fn odcisk_dopisz(b: &DopiszBody) -> String {
             None => Value::Null,
         },
     );
-    let tekst = jarvo_rdzen::hq_rozmowy::json_wartosc(&Value::Object(mapa)).unwrap_or_default();
+    let tekst = jarvo_logika_panelu::hq_rozmowy::json_wartosc(&Value::Object(mapa)).unwrap_or_default();
     sha256_hex(tekst.as_bytes())
 }
 

@@ -27,13 +27,13 @@ use axum::routing::get;
 use futures_util::SinkExt;
 use futures_util::StreamExt;
 use futures_util::future::poll_fn;
-use jarvo_rdzen::fundament::json::{dumps, parsuj, prawdziwa, repr_float, tekst_pythona, wczytaj_json};
-use jarvo_rdzen::fundament::proces;
-use jarvo_rdzen::fundament::sciezka::{tekst_sciezki, zlacz};
-use jarvo_rdzen::fundament::skrot::sha256_hex;
-use jarvo_rdzen::otoczenie::{Otoczenie, Proces};
-use jarvo_rdzen::sciezki::{self, Uklad};
-use jarvo_rdzen::system;
+use jarvo_fundament::json::{dumps, parsuj, prawdziwa, repr_float, tekst_pythona, wczytaj_json};
+use jarvo_fundament::otoczenie::{Otoczenie, Proces};
+use jarvo_fundament::proces;
+use jarvo_fundament::sciezka::{tekst_sciezki, zlacz};
+use jarvo_fundament::sciezki::{self, Uklad};
+use jarvo_fundament::skrot::sha256_hex;
+use jarvo_fundament::system;
 use regex::Regex;
 use serde::Serialize;
 use serde_json::{Map, Number, Value};
@@ -1371,10 +1371,10 @@ impl Pulpit {
     }
 
     fn ffmpeg(&self) -> Option<PathBuf> {
-        if let Some(p) = jarvo_rdzen::przenosne::program(OsStr::new("ffmpeg"), None) {
+        if let Some(p) = jarvo_fundament::przenosne::program(OsStr::new("ffmpeg"), None) {
             return Some(PathBuf::from(p));
         }
-        let narz = jarvo_rdzen::srodowisko::narzedzia_stanu(&self.root.join("stan"));
+        let narz = jarvo_logika_instalacji::srodowisko::narzedzia_stanu(&self.root.join("stan"));
         let mapa = narz.as_object()?;
         let nazwa = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
         for wpis in mapa.values() {
@@ -2723,8 +2723,8 @@ fn uklad_natywny() -> Result<Uklad, String> {
         && system::isabs(OsStr::new(s))
     {
         let p = system::pathlib(OsStr::new(s));
-        if jarvo_rdzen::fundament::sciezka::nazwa_path(&p) == "uv" {
-            let cache = jarvo_rdzen::fundament::sciezka::rodzic_pathlib(&p);
+        if jarvo_fundament::sciezka::nazwa_path(&p) == "uv" {
+            let cache = jarvo_fundament::sciezka::rodzic_pathlib(&p);
             let a = system::abspath(cache.as_os_str()).map_err(|e| e.to_string())?;
             let b = system::abspath(u.cache.as_os_str()).map_err(|e| e.to_string())?;
             if system::normcase(a.as_os_str()) != system::normcase(b.as_os_str()) {
@@ -2736,25 +2736,25 @@ fn uklad_natywny() -> Result<Uklad, String> {
 }
 
 fn manifest_plik(app: &Path, nazwa: &str) -> Result<(String, Value), String> {
-    let lock = jarvo_rdzen::manifest::sciezka_locka(app);
-    let narz = jarvo_rdzen::manifest::wczytaj(app).map_err(|e| {
+    let lock = jarvo_logika_instalacji::manifest::sciezka_locka(app);
+    let narz = jarvo_logika_instalacji::manifest::wczytaj(app).map_err(|e| {
         format!(
             "manifest narzędzi {} jest nieczytelny ({e}): uruchom instalację Jarva jeszcze raz",
             tekst_sciezki(&lock)
         )
     })?;
     let platforma = sciezki::platforma(None, None).map_err(|e| format!("{nazwa}: {e}"))?;
-    let plik = match jarvo_rdzen::manifest::plik(&narz, nazwa, &platforma) {
+    let plik = match jarvo_logika_instalacji::manifest::plik(&narz, nazwa, &platforma) {
         Ok(v) => v,
-        Err(jarvo_rdzen::manifest::BladPliku::BrakNarzedzia(k)) => return Err(k),
-        Err(jarvo_rdzen::manifest::BladPliku::Wartosc(e)) => {
+        Err(jarvo_logika_instalacji::manifest::BladPliku::BrakNarzedzia(k)) => return Err(k),
+        Err(jarvo_logika_instalacji::manifest::BladPliku::Wartosc(e)) => {
             return Err(format!(
                 "{nazwa}: wpis w manifeście {} jest niepełny ({e}): uruchom instalację Jarva jeszcze raz",
                 tekst_sciezki(&lock)
             ));
         }
     };
-    let wersja = jarvo_rdzen::manifest::wersja(&narz, nazwa).map_err(|e| {
+    let wersja = jarvo_logika_instalacji::manifest::wersja(&narz, nazwa).map_err(|e| {
         format!(
             "{nazwa}: wpis w manifeście {} jest niepełny ({e}): uruchom instalację Jarva jeszcze raz",
             tekst_sciezki(&lock)
@@ -2809,16 +2809,16 @@ fn spis_narzedzia(wersja: &str, plik: &Value, katalog: &Path) -> Result<Value, S
 }
 
 fn wpis_narzedzia(u: &Uklad, klucz: &str) -> Option<Value> {
-    match jarvo_rdzen::srodowisko::narzedzia(u) {
+    match jarvo_logika_instalacji::srodowisko::narzedzia(u) {
         Value::Object(mut mapa) => mapa.remove(klucz).filter(|v| v.is_object()),
         _ => None,
     }
 }
 
 fn zapisz_wpis(u: &Uklad, klucz: &str, nowy: &Value) -> Result<bool, String> {
-    let zamek = jarvo_rdzen::przenosne::Zamek::new(&u.stan.join("narzedzia.lock"), true);
+    let zamek = jarvo_fundament::przenosne::Zamek::new(&u.stan.join("narzedzia.lock"), true);
     let _blokada = zamek.zajmij(&mut || Ok(())).map_err(|e| e.to_string())?;
-    let mut dane = match jarvo_rdzen::srodowisko::narzedzia(u) {
+    let mut dane = match jarvo_logika_instalacji::srodowisko::narzedzia(u) {
         Value::Object(m) => m,
         _ => Map::new(),
     };
@@ -2827,7 +2827,7 @@ fn zapisz_wpis(u: &Uklad, klucz: &str, nowy: &Value) -> Result<bool, String> {
     }
     dane.insert(klucz.to_owned(), nowy.clone());
     let tekst = format!("{}\n", dumps(&Value::Object(dane), false, true, Some(2)));
-    jarvo_rdzen::przenosne::zapisz_atomowo(&u.stan.join("narzedzia.json"), tekst.as_bytes(), None, 20)
+    jarvo_fundament::przenosne::zapisz_atomowo(&u.stan.join("narzedzia.json"), tekst.as_bytes(), None, 20)
         .map_err(|e| e.to_string())?;
     let cel = u.stan.join("srodowisko.json");
     if cel.is_file() {
@@ -2843,15 +2843,15 @@ fn zapisz_wpis(u: &Uklad, klucz: &str, nowy: &Value) -> Result<bool, String> {
                 }
             }
         }
-        let narz = jarvo_rdzen::srodowisko::narzedzia(u);
-        let env = jarvo_rdzen::srodowisko::srodowisko(u, &Value::Object(baza), None, Some(&narz), None)
+        let narz = jarvo_logika_instalacji::srodowisko::narzedzia(u);
+        let env = jarvo_logika_instalacji::srodowisko::srodowisko(u, &Value::Object(baza), None, Some(&narz), None)
             .map_err(|e| e.to_string())?;
-        jarvo_rdzen::srodowisko::zapisz(u, &env, Some(&narz), None).map_err(|e| e.to_string())?;
+        jarvo_logika_instalacji::srodowisko::zapisz(u, &env, Some(&narz), None).map_err(|e| e.to_string())?;
     }
     Ok(true)
 }
 
-fn wpis_pliku(plik: &Value) -> Result<jarvo_rdzen::pobieracz::WpisPliku, String> {
+fn wpis_pliku(plik: &Value) -> Result<jarvo_logika_instalacji::pobieracz::WpisPliku, String> {
     let mapa = plik
         .as_object()
         .ok_or_else(|| "wpis pliku nie jest słownikiem".to_owned())?;
@@ -2887,7 +2887,7 @@ fn wpis_pliku(plik: &Value) -> Result<jarvo_rdzen::pobieracz::WpisPliku, String>
             }
         }
     }
-    Ok(jarvo_rdzen::pobieracz::WpisPliku {
+    Ok(jarvo_logika_instalacji::pobieracz::WpisPliku {
         url: tekst("url")?,
         sha256: tekst("sha256")?,
         rozmiar: mapa
@@ -2909,7 +2909,7 @@ fn narzedzia_natywne(app: &Path) -> Result<(String, PathBuf), String> {
                 .program
                 .join("narzedzia")
                 .join("platform-tools")
-                .join(jarvo_rdzen::pobieracz::katalog_wersji(&wersja));
+                .join(jarvo_logika_instalacji::pobieracz::katalog_wersji(&wersja));
             if gotowy_katalog(&katalog, &plik) {
                 Some(katalog)
             } else {
@@ -2935,23 +2935,23 @@ fn narzedzia_natywne(app: &Path) -> Result<(String, PathBuf), String> {
         .program
         .join("narzedzia")
         .join(NARZEDZIE_SERWERA)
-        .join(jarvo_rdzen::pobieracz::katalog_wersji(&wersja));
+        .join(jarvo_logika_instalacji::pobieracz::katalog_wersji(&wersja));
     let spis = spis_narzedzia(&wersja, &plik, &katalog).map_err(|e| format!("Nie pobrałem scrcpy-server: {e}"))?;
     if !gotowy_katalog(&katalog, &plik) {
-        let zamek = jarvo_rdzen::przenosne::Zamek::new(&u.stan.join("przy-uzyciu.lock"), true);
+        let zamek = jarvo_fundament::przenosne::Zamek::new(&u.stan.join("przy-uzyciu.lock"), true);
         let _blokada = zamek
             .zajmij(&mut || Ok(()))
             .map_err(|e| format!("Nie pobrałem scrcpy-server: {e}"))?;
         if !gotowy_katalog(&katalog, &plik) {
             let wpis = wpis_pliku(&plik).map_err(|e| format!("Nie pobrałem scrcpy-server: {e}"))?;
-            let mut wyjscie = jarvo_rdzen::pobieracz::Stderr;
-            let mut opcje = jarvo_rdzen::pobieracz::OpcjeInstalacji::<jarvo_rdzen::blad::Blad> {
+            let mut wyjscie = jarvo_logika_instalacji::pobieracz::Stderr;
+            let mut opcje = jarvo_logika_instalacji::pobieracz::OpcjeInstalacji::<jarvo_fundament::blad::Blad> {
                 pasek: false,
                 wyjscie: &mut wyjscie,
                 usun_archiwum: true,
                 postep: None,
             };
-            jarvo_rdzen::pobieracz::zainstaluj::<jarvo_rdzen::blad::Blad>(
+            jarvo_logika_instalacji::pobieracz::zainstaluj::<jarvo_fundament::blad::Blad>(
                 NARZEDZIE_SERWERA,
                 &wersja,
                 &wpis,

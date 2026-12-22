@@ -17,13 +17,13 @@ use regex::{Captures, Regex};
 use serde_json::{Map, Value};
 use unicode_normalization::UnicodeNormalization;
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{float_json, parsuj, prawdziwa, tekst_pythona, zaokraglij};
-use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
-use jarvo_rdzen::fundament::tekst::{linie, zloz};
-use jarvo_rdzen::przenosne::{self, Kodowanie};
-use jarvo_rdzen::sciezki::{MACOS, WINDOWS};
-use jarvo_rdzen::system;
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{float_json, parsuj, prawdziwa, tekst_pythona, zaokraglij};
+use jarvo_fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::tekst::{linie, zloz};
+use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::sciezki::{MACOS, WINDOWS};
+use jarvo_fundament::system;
 
 #[cfg(test)]
 #[path = "zamiana_testy.rs"]

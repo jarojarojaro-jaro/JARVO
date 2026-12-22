@@ -1,7 +1,7 @@
 //! Wiązanie `jarvo.scripts_prune_skills`: usuwanie z profilu skilli zarządzanych przez repo, których nie ma już
-//! w buildzie (jarvo-rdzen `scripts_prune_skills`).
+//! w buildzie (jarvo-narzedzia `scripts_prune_skills`).
 
-use jarvo_rdzen::scripts_prune_skills as rdzen;
+use jarvo_narzedzia::scripts_prune_skills as rdzen;
 use pyo3::exceptions::PyIndexError;
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
@@ -9,8 +9,8 @@ use pyo3::types::PyDict;
 use crate::wspolne::{BladWywolania, py_wynik, sciezka_z};
 
 pub const OPIS: &str = "Usuwa z profilu skille zarządzane przez repo, których nie ma już w buildzie (skill z \
-                        `.vendored.json` albo `metadata.jarvo` we frontmatterze); logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/scripts_prune_skills.rs).";
+                        `.vendored.json` albo `metadata.jarvo` we frontmatterze); logika w jarvo-narzedzia \
+                        (rust/jarvo-narzedzia/src/scripts_prune_skills.rs).";
 
 fn wypisz(py: Python<'_>, tekst: &str, blad: bool) -> PyResult<()> {
     let print = py.import("builtins")?.getattr("print")?;

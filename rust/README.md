@@ -5,7 +5,13 @@ samym re-eksportem z modułu natywnego (te same nazwy, sygnatury, typy zwracane 
 
 | skrzynia | co |
 |---|---|
-| [`jarvo-rdzen`](jarvo-rdzen) | logika bez Pythona: `sciezki`, `przenosne`, `manifest`, `chrome`, `srodowisko`, `tesseract`, `pobieracz`, `mozg_sesji`, `straz_omp`, `manimgx`, `venvy`, `hermes`, `sprzatanie_kart` (jak pliki w `jarvo/`) i `system` (zachowanie biblioteki standardowej Pythona: ścieżki, katalog domowy, `shutil.which`) |
+| [`jarvo-fundament`](jarvo-fundament) | ścieżki, otoczenie, pliki, zamki, procesy, sieć, SQLite, JSON, tekst, liczby i błędy |
+| [`jarvo-logika-instalacji`](jarvo-logika-instalacji) | instalacja, aktualizacja, konfiguracja, polecenia i nadzór usług |
+| [`jarvo-narzedzia`](jarvo-narzedzia) | narzędzia floty, skrypty i sprzątanie |
+| [`jarvo-logika-panelu`](jarvo-logika-panelu) | logika rozmów i panelu, niezależna od serwera HTTP |
+| [`jarvo-logika-wiedzy`](jarvo-logika-wiedzy) | pamięć sesji i polecenia wiedzy |
+| [`jarvo-logika-komputera`](jarvo-logika-komputera) | okna i zasady Komputera |
+| [`jarvo-argumenty`](jarvo-argumenty) | parser i pomoc argumentów polecenia `jarvo` oraz skryptów agentów (zgodność z argparse) |
 | [`jarvo-py`](jarvo-py) | moduł natywny `jarvo_rdzen` (PyO3, stabilne ABI od Pythona 3.11) w pakiecie jako `jarvo/jarvo_rdzen.abi3.so` (Windows `.pyd`); `jarvo/sciezki.py`, `przenosne.py`, `manifest.py`, `chrome.py`, `srodowisko.py`, `tesseract.py`, `pobieracz.py`, `mozg_sesji.py`, `straz_omp.py`, `manimgx.py`, `venvy.py`, `hermes.py` i `sprzatanie_kart.py` re-eksportują jego podmoduły |
 | [`jarvo`](jarvo) | binarka polecenia `jarvo`; na razie tylko `jarvo version` (ten sam wiersz co w Pythonie) |
 | [`jarvo-panel`](jarvo-panel) | osobny serwer HTTP panelu z Axum, bez ładowania interpretera Pythona |
@@ -57,20 +63,20 @@ LD_PRELOAD="$tmp/zegar.so" python tests/porownanie_panelu/dostep.py "$tmp" "$tmp
 
 ## Fundament dla modułów, CLI i panelu
 
-Dla modułów, CLI i przyszłego serwera panelu używaj biblioteki `jarvo-rdzen`, bez PyO3 w logice.
+Program i serwer korzystają bezpośrednio ze skrzyń obszarów, bez PyO3 w logice. Wspólne operacje importuj z `jarvo_fundament`.
 
 * `sciezki::uklad` wyznacza katalogi instalacji z `otoczenie::Proces` lub przekazanego słownika.
-* `fundament::sciezka` łączy ścieżki i wyznacza rodzica, nazwę oraz ścieżkę względną, a `system` obsługuje różnice systemów.
-* `fundament::usun_drzewo` sprawdza przerwanie przy każdym wpisie. Dowiązania i junction usuwa bez wchodzenia do celu. Tylko przy sprzątaniu archiwum na Windows może zdjąć atrybut tylko do odczytu ze zwykłego pliku.
+* `jarvo_fundament::sciezka` łączy ścieżki i wyznacza rodzica, nazwę oraz ścieżkę względną, a `system` obsługuje różnice systemów.
+* `jarvo_fundament::usun_drzewo` sprawdza przerwanie przy każdym wpisie. Dowiązania i junction usuwa bez wchodzenia do celu. Tylko przy sprzątaniu archiwum na Windows może zdjąć atrybut tylko do odczytu ze zwykłego pliku.
 * `przenosne::zapisz_atomowo` zapisuje prywatny plik z synchronizacją, `zapisz_tekst` zachowuje podany tryb, a `zapisz_program` obsługuje zajęty plik wykonywalny.
 * `przenosne::Zamek` blokuje plik do zwolnienia lub końca życia blokady, `zajety` rozpoznaje konflikt, a `chron` ustawia dostęp właściciela.
-* `fundament::proces::wynik` uruchamia polecenie z limitem i przerwaniem całego drzewa, a `strumien` przekazuje oczyszczone wiersze do logu.
-* `Blad` przenosi rodzaj błędu i ścieżki, `fundament::sprawdz_przerwanie` przekazuje przerwanie IO, a `wspolne::przerwanie_py` w wiązaniu zachowuje wyjątek Ctrl+C.
-* `fundament::sqlite::otworz_ro` otwiera bazę tylko do odczytu z limitem zajętości, a `odczyt` pozwala przerwać czekanie.
-* `fundament::json::wczytaj_json` czyta słownik stanu, `dumps` zapisuje JSON w kolejności wstawienia lub jawnie posortowany, a `repr_float` formatuje liczby.
-* `fundament::tekst::zloz` normalizuje nazwy do porównań, `sekret` rozpoznaje nazwy zmiennych, a `bez_sekretow` maskuje dane logowania w URL.
-* `fundament::skrot::plik_hex` liczy SHA-256 porcjami, a `skrot_srodowiska` wyznacza wspólny identyfikator środowiska.
-* `fundament::siec::Klient` pobiera przez HTTPS z kontrolą celu i przekierowań, a wyjątek dla lokalnego HTTP służy wyłącznie instalatorowi.
+* `jarvo_fundament::proces::wynik` uruchamia polecenie z limitem i przerwaniem całego drzewa, a `strumien` przekazuje oczyszczone wiersze do logu.
+* `Blad` przenosi rodzaj błędu i ścieżki, `jarvo_fundament::sprawdz_przerwanie` przekazuje przerwanie IO, a `wspolne::przerwanie_py` w wiązaniu zachowuje wyjątek Ctrl+C.
+* `jarvo_fundament::sqlite::otworz_ro` otwiera bazę tylko do odczytu z limitem zajętości, a `odczyt` pozwala przerwać czekanie.
+* `jarvo_fundament::json::loads` i `z_bajtow` zachowują dowolnie duże liczby całkowite, `NaN`, nieskończoność i samotne surogaty. `wczytaj_json` czyta słownik stanu. Do zapisu służą `dumps` i `kompakt`, do odczytu liczby zmiennoprzecinkowej `jako_float`.
+* `jarvo_fundament::tekst::zloz` normalizuje nazwy do porównań, `sekret` rozpoznaje nazwy zmiennych, a `bez_sekretow` maskuje dane logowania w URL.
+* `jarvo_fundament::skrot::plik_hex` liczy SHA-256 porcjami, a `skrot_srodowiska` wyznacza wspólny identyfikator środowiska.
+* `jarvo_fundament::siec::Klient` pobiera przez HTTPS z kontrolą celu i przekierowań, a wyjątek dla lokalnego HTTP służy wyłącznie instalatorowi.
 
 `venvy.py` i `hermes.py` zachowują funkcję `zainstaluj` widoczną dla `inspect.getsource`.
 `manimgx.py` jest też punktem wejścia programu w `bin-floty`: ładuje moduł natywny obok programu przy `-I -S`
@@ -111,6 +117,50 @@ cargo fmt --check
 ```
 
 Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
+
+## Skrypty agentów
+* `profiles/jarvo-studio/scripts/check_media.py`: `jarvo.jarvo_rdzen.profiles_check_media`.
+* `profiles/jarvo/scripts/briefy.py`: `jarvo.jarvo_rdzen.profiles_briefy`.
+* `profiles/jarvo/scripts/liczby.py`: `jarvo.jarvo_rdzen.profiles_liczby`.
+* `profiles/jarvo/scripts/swiezosc.py`: `jarvo.jarvo_rdzen.profiles_swiezosc`.
+* `profiles/jarvo-lowca/scripts/ceidg.py`: `jarvo.jarvo_rdzen.profiles_ceidg`.
+* `profiles/jarvo-lowca/scripts/krs.py`: `jarvo.jarvo_rdzen.profiles_krs`.
+* `profiles/jarvo-mobile/scripts/paczki.py`: `jarvo.jarvo_rdzen.profiles_paczki`.
+* `profiles/jarvo-mobile/scripts/ze_strony.py`: `jarvo.jarvo_rdzen.profiles_ze_strony`.
+* `profiles/jarvo/scripts/kopalnia.py`: `jarvo.jarvo_rdzen.profiles_kopalnia`.
+* `profiles/jarvo-mobile/scripts/bramka.py`: `jarvo.jarvo_rdzen.profiles_bramka`.
+* `profiles/jarvo/scripts/brief_daily.py`: `jarvo.jarvo_rdzen.profiles_brief_daily`.
+* `profiles/jarvo/scripts/review_weekly.py`: `jarvo.jarvo_rdzen.profiles_review_weekly`.
+* `profiles/jarvo-mobile/scripts/utrzymanie.py`: `jarvo.jarvo_rdzen.profiles_utrzymanie`.
+* `profiles/jarvo/scripts/_sciezki.py`: `jarvo.jarvo_rdzen.profiles__sciezki`.
+* `profiles/jarvo/scripts/pack.py`: `jarvo.jarvo_rdzen.profiles_pack`.
+* `profiles/jarvo/skills/ekran/praca-na-ekranie/scripts/nagraj.py`: `jarvo.jarvo_rdzen.profiles_nagraj`.
+* `profiles/jarvo/skills/warsztat/lista-wyboru/scripts/lista.py`: `jarvo.jarvo_rdzen.profiles_lista`.
+* `profiles/jarvo-ads/scripts/eksport.py`: `jarvo.jarvo_rdzen.profiles_eksport`.
+* `profiles/jarvo-ads/scripts/paczka.py`: `jarvo.jarvo_rdzen.profiles_paczka`.
+* `profiles/jarvo-lowca/scripts/lowca_lib.py`: `jarvo.jarvo_rdzen.profiles_lowca_lib`.
+* `profiles/jarvo-mobile/scripts/ios_ci.py`: `jarvo.jarvo_rdzen.profiles_ios_ci`.
+* `profiles/jarvo-mobile/scripts/mobile_lib.py`: `jarvo.jarvo_rdzen.profiles_mobile_lib`.
+* `profiles/jarvo-mobile/scripts/urzadzenie.py`: `jarvo.jarvo_rdzen.profiles_urzadzenie`.
+* `profiles/jarvo-sherlock/scripts/fakty.py`: `jarvo.jarvo_rdzen.profiles_fakty`.
+* `profiles/jarvo-web/scripts/seo_check.py`: `jarvo.jarvo_rdzen.profiles_seo_check`.
+* `profiles/jarvo/scripts/raport_strona.py`: `jarvo.jarvo_rdzen.profiles_raport_strona`.
+* `profiles/jarvo-lowca/scripts/strona.py`: `jarvo.jarvo_rdzen.profiles_strona`.
+* `profiles/jarvo-mobile/scripts/audyt_mobilny.py`: `jarvo.jarvo_rdzen.profiles_audyt_mobilny`.
+* `profiles/jarvo/scripts/prosty.py`: `jarvo.jarvo_rdzen.profiles_prosty`.
+* `profiles/jarvo-mobile/scripts/aplikacja.py`: `jarvo.jarvo_rdzen.profiles_aplikacja`.
+* `profiles/jarvo-mobile/scripts/pakiet.py`: `jarvo.jarvo_rdzen.profiles_pakiet`.
+* `profiles/jarvo-ads/scripts/planer.py`: `jarvo.jarvo_rdzen.profiles_planer`.
+* `profiles/jarvo-web/scripts/indexnow.py`: `jarvo.jarvo_rdzen.profiles_indexnow`.
+* `profiles/jarvo/scripts/lekcje.py`: `jarvo.jarvo_rdzen.profiles_lekcje`.
+* `profiles/jarvo/scripts/wgraj.py`: `jarvo.jarvo_rdzen.profiles_wgraj`.
+* `profiles/jarvo-lowca/scripts/przetargi.py`: `jarvo.jarvo_rdzen.profiles_przetargi`.
+* `profiles/jarvo-lowca/scripts/zrodlo.py`: `jarvo.jarvo_rdzen.profiles_zrodlo`.
+* `profiles/jarvo-mobile/scripts/sklep_check.py`: `jarvo.jarvo_rdzen.profiles_sklep_check`.
+* `profiles/jarvo-ads/scripts/eksperyment.py`: `jarvo.jarvo_rdzen.profiles_eksperyment`.
+* `profiles/jarvo/scripts/patrol.py`: `jarvo.jarvo_rdzen.profiles_patrol`.
+* `profiles/jarvo/scripts/fleet_report.py`: `jarvo.jarvo_rdzen.profiles_fleet_report`.
+* `profiles/jarvo-mobile/scripts/wydanie.py`: `jarvo.jarvo_rdzen.profiles_wydanie`.
 
 ## Narzędzia i skrypty
 * `infra/bin/jarvo_tts_pl.py`: `jarvo.jarvo_rdzen.infra_jarvo_tts_pl`.
@@ -165,3 +215,11 @@ Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
 * `hq/plugin/kontekst.py`: `jarvo.jarvo_rdzen.hq_kontekst`.
 * `hq/plugin/rozmowy.py`: `jarvo.jarvo_rdzen.hq_rozmowy`.
 * `hq/plugin/scalanie.py`: `jarvo.jarvo_rdzen.hq_scalanie`.
+
+* `komputer/cdp.py`: `jarvo.jarvo_rdzen.komputer_cdp`.
+* `komputer/kanal.py`: `jarvo.jarvo_rdzen.komputer_kanal`.
+* `komputer/plugin/sciezki.py`: `jarvo.jarvo_rdzen.komputer_sciezki`.
+* `wiedza/plugin/flota_teraz.py`: `jarvo.jarvo_rdzen.wiedza_flota_teraz`.
+* `wiedza/plugin/ksiega_bledow.py`: `jarvo.jarvo_rdzen.wiedza_ksiega_bledow`.
+* `wiedza/plugin/linki.py`: `jarvo.jarvo_rdzen.wiedza_linki`.
+* `wiedza/plugin/styl.py`: `jarvo.jarvo_rdzen.wiedza_styl`.

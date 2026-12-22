@@ -6,9 +6,9 @@
 use super::*;
 use std::ffi::OsStr;
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::hq_scalanie;
-use jarvo_rdzen::hq_sciezki;
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_logika_panelu::hq_scalanie;
+use jarvo_logika_panelu::hq_sciezki;
 
 const LOG_OGON: usize = 200_000;
 pub(super) const PROG_STRESZCZANIA: f64 = 0.8;

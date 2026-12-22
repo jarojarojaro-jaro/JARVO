@@ -274,7 +274,9 @@ class Silnik:
             if okno_mod is None:
                 return None
             znaki = int(self.czytnik.zuzycie(agent, rodowod).get("znaki") or 0)
-            return {"kontekst": (znaki + 3) // 4, "okno": int(okno_mod(agent, wybrany).get("okno") or 0),
+            prompt = getattr(self.czytnik, "prompt_z_logu", None)
+            prawdziwy = int(prompt(agent, rodowod[-1]) or 0) if prompt and rodowod else 0
+            return {"kontekst": prawdziwy or (znaki + 3) // 4, "okno": int(okno_mod(agent, wybrany).get("okno") or 0),
                     "streszcza": streszczanie_w_logu(self.home / "profiles" / agent / "logs" / "agent.log", rodowod)}
 
         self.rejestr = m.przebiegi.Rejestr(

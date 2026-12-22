@@ -1,7 +1,7 @@
 //! Oś zadań floty (`hq/plugin/os_floty.py`): zbieracz wpisów do `<dane>/jarvo/state/os-floty.db`.
 //! Zbiera przebiegi panelu (`rozmowy.db`), karty (`kanban.db`), rutyny (`raporty.db`), sesje omp
 //! (skrzynka i `sesje.json`) oraz zasoby z `telefon-zadania.json`; zmienione wpisy nadaje zdarzeniem
-//! `flota.os`. Logika w Ruście na `rusqlite`, `jarvo_rdzen::fundament`, `hq_omp_sesje`, `os_floty::normuj`
+//! `flota.os`. Logika w Ruście na `rusqlite`, `jarvo_fundament`, `hq_omp_sesje`, `os_floty::normuj`
 //! i `czytnik::odpowiedz_tury`, bez Pythona.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -12,14 +12,14 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, UNIX_EPOCH};
 
 use chrono::{DateTime, Local, LocalResult, NaiveDate, NaiveDateTime, TimeZone};
-use jarvo_rdzen::fundament::json::{dumps, parsuj, prawdziwa, repr_float, tekst_pythona};
-use jarvo_rdzen::fundament::sciezka::rodzic_pathlib;
-use jarvo_rdzen::fundament::sqlite;
-use jarvo_rdzen::fundament::tekst::linie;
-use jarvo_rdzen::hq_hq_core;
-use jarvo_rdzen::hq_omp_sesje::{self, BrakZaleznosci, Wpis};
-use jarvo_rdzen::przenosne::{self, Kodowanie};
-use jarvo_rdzen::system;
+use jarvo_fundament::json::{dumps, parsuj, prawdziwa, repr_float, tekst_pythona};
+use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::sciezka::rodzic_pathlib;
+use jarvo_fundament::sqlite;
+use jarvo_fundament::system;
+use jarvo_fundament::tekst::linie;
+use jarvo_logika_panelu::hq_hq_core;
+use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci, Wpis};
 use rusqlite::functions::FunctionFlags;
 use rusqlite::types::{Type, Value as SqlValue, ValueRef};
 use rusqlite::{Connection, params, params_from_iter};

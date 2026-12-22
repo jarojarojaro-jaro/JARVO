@@ -1,9 +1,9 @@
-//! Wiązanie `scripts.odcisk`: odcisk wersji plików pod zgodę A2 (jarvo-rdzen `scripts_odcisk`).
+//! Wiązanie `scripts.odcisk`: odcisk wersji plików pod zgodę A2 (jarvo-narzedzia `scripts_odcisk`).
 
 use std::io;
 use std::path::PathBuf;
 
-use jarvo_rdzen::scripts_odcisk as rdzen;
+use jarvo_narzedzia::scripts_odcisk as rdzen;
 use pyo3::exceptions::{PySystemExit, PyUnicodeEncodeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyList, PySet, PyTuple};
@@ -11,7 +11,7 @@ use pyo3::types::{PyDict, PyList, PySet, PyTuple};
 use crate::wspolne::{przerwanie_py, sciezka_py, sciezka_z, wyjatek};
 
 pub const OPIS: &str = "Odcisk wersji plików, do której przypinamy zgodę A2 (publikacja, wdrożenie, wysyłka, \
-                        wydatek); logika w jarvo-rdzen (rust/jarvo-rdzen/src/scripts_odcisk.rs).";
+                        wydatek); logika w jarvo-narzedzia (rust/jarvo-narzedzia/src/scripts_odcisk.rs).";
 
 fn sciezki_argumentu(obiekt: &Bound<'_, PyAny>) -> PyResult<Vec<PathBuf>> {
     let mut wynik = Vec::new();

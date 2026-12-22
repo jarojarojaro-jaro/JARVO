@@ -1,0 +1,27 @@
+[package]
+name = "jarvo-logika-wiedzy"
+description = "Wiedza i pamięć sesji"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+fancy-regex.workspace = true
+jarvo-fundament.workspace = true
+jarvo-logika-instalacji.workspace = true
+regex.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+jarvo-fundament = { workspace = true, features = ["testowe"] }
+
+[lints]
+workspace = true

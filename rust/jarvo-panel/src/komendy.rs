@@ -23,14 +23,14 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{dumps as json_dumps, parsuj as parsuj_fund, prawdziwa, tekst_pythona, zaokraglij};
-use jarvo_rdzen::hq_agenci::{self, Agenci};
-use jarvo_rdzen::hq_hq_core;
-use jarvo_rdzen::hq_omp_sesje::{self, BrakZaleznosci, Wpis};
-use jarvo_rdzen::hq_rozmowy::{self, BazaSqlite, BladSqlite, Kontekst as KontekstDb, Rozmowy};
-use jarvo_rdzen::hq_wzmianki;
-use jarvo_rdzen::system;
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{dumps as json_dumps, parsuj as parsuj_fund, prawdziwa, tekst_pythona, zaokraglij};
+use jarvo_fundament::system;
+use jarvo_logika_panelu::hq_agenci::{self, Agenci};
+use jarvo_logika_panelu::hq_hq_core;
+use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci, Wpis};
+use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Kontekst as KontekstDb, Rozmowy};
+use jarvo_logika_panelu::hq_wzmianki;
 use percent_encoding::percent_decode_str;
 use regex::Regex;
 use rusqlite::params_from_iter;
@@ -557,13 +557,13 @@ fn poprawny_int(s: &str) -> bool {
                 || znaki
                     .peek()
                     .copied()
-                    .and_then(jarvo_rdzen::fundament::json::wartosc_cyfry)
+                    .and_then(jarvo_fundament::json::wartosc_cyfry)
                     .is_none()
             {
                 return false;
             }
             ostatnia_cyfra = false;
-        } else if jarvo_rdzen::fundament::json::wartosc_cyfry(c).is_some() {
+        } else if jarvo_fundament::json::wartosc_cyfry(c).is_some() {
             ostatnia_cyfra = true;
             jakakolwiek = true;
         } else {
@@ -1355,7 +1355,7 @@ fn odswiez_dostawcow_omp(program: Option<&str>, env: Option<&[(String, String)]>
                 cmd.env(nazwa.as_str(), wartosc.as_str());
             }
         }
-        let _ = jarvo_rdzen::fundament::proces::proba(&mut cmd, Duration::from_secs(30));
+        let _ = jarvo_fundament::proces::proba(&mut cmd, Duration::from_secs(30));
         let mut g = zablokuj(&ODSWIEZONE_OMP);
         g.insert(k, Instant::now());
     }
@@ -1370,12 +1370,11 @@ fn modele_omp(program: Option<&str>, env: Option<&[(String, String)]>) -> Result
             cmd.env(nazwa.as_str(), wartosc.as_str());
         }
     }
-    let wyjscie =
-        jarvo_rdzen::fundament::proces::proba(&mut cmd, Duration::from_secs(60)).map_err(|e| e.to_string())?;
+    let wyjscie = jarvo_fundament::proces::proba(&mut cmd, Duration::from_secs(60)).map_err(|e| e.to_string())?;
     let Some(wyjscie) = wyjscie else {
         return Err("Command timed out after 60 seconds".to_owned());
     };
-    if jarvo_rdzen::fundament::proces::kod(wyjscie.status) != 0 {
+    if jarvo_fundament::proces::kod(wyjscie.status) != 0 {
         let stderr = String::from_utf8_lossy(&wyjscie.stderr);
         let mut tekst = system::py_strip(&stderr).to_owned();
         if tekst.is_empty() {
@@ -1717,7 +1716,7 @@ fn zuzycie(home: &Path, profil: &str, sesje: &[String]) -> Zuzycie {
             return wynik.clone();
         }
     }
-    let Ok(conn) = jarvo_rdzen::fundament::sqlite::otworz_ro(&sciezka, Duration::from_secs(5)) else {
+    let Ok(conn) = jarvo_fundament::sqlite::otworz_ro(&sciezka, Duration::from_secs(5)) else {
         return Zuzycie::default();
     };
     let placeholders = vec!["?"; sesje.len()].join(", ");
@@ -2420,7 +2419,7 @@ fn zbierz_do_podgrzania(home: &Path) -> Podgrzanie {
         .join("state")
         .join("rozmowy.db");
     if sciezka.is_file()
-        && let Ok(conn) = jarvo_rdzen::fundament::sqlite::otworz_ro(&sciezka, Duration::from_secs(1))
+        && let Ok(conn) = jarvo_fundament::sqlite::otworz_ro(&sciezka, Duration::from_secs(1))
         && let Ok(mut stmt) = conn.prepare("SELECT klucz, wartosc FROM meta WHERE klucz LIKE 'model:%'")
         && let Ok(wiersze) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
     {

@@ -222,8 +222,9 @@ def test_postoj_po_kodzie_78_z_powodem_bez_sekretow(u, tmp_path):
         assert len(starty(plik)) == 1 and s["ostatni_kod"] == 78 and s["pid"] is None
         assert "kod 78" in s["powod"] and "inny profil" in s["powod"] and "AAHdq" not in s["powod"]
         n.restart("a")                                    # właściciel poprawił konfigurację
-        czekaj(lambda: len(starty(plik)) == 2 and usluga(n, "a").get("stan") == "postoj", opis="restart z postoju")
-        assert usluga(n, "a")["restarty"] == 1
+        # drugi start zapisuje plik, zanim nadzorca opublikuje migawkę, więc postój i licznik z tej samej migawki
+        czekaj(lambda: len(starty(plik)) == 2 and (x := usluga(n, "a")).get("restarty") == 1
+               and x.get("stan") == "postoj", opis="restart z postoju")
     plik_stanu = json.loads((u.stan / "nadzorca.json").read_text(encoding="utf-8"))
     assert plik_stanu["uslugi"]["a"]["stan"] == "postoj"
 

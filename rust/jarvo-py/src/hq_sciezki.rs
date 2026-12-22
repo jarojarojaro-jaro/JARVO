@@ -1,9 +1,9 @@
-//! Wiązanie `jarvo.jarvo_rdzen.hq_sciezki`: ścieżki danych floty w HQ (jarvo-rdzen `hq_sciezki`).
+//! Wiązanie `jarvo.jarvo_rdzen.hq_sciezki`: ścieżki danych floty w HQ (jarvo-logika-panelu `hq_sciezki`).
 
 use std::ffi::OsString;
 
-use jarvo_rdzen::hq_sciezki as rdzen;
-use jarvo_rdzen::system;
+use jarvo_fundament::system;
+use jarvo_logika_panelu::hq_sciezki as rdzen;
 use pyo3::prelude::*;
 use pyo3::types::PyString;
 
@@ -11,7 +11,7 @@ use crate::wspolne::{otoczenie, prawdziwy_napis, py_wynik, sciezka_py, sciezka_z
 
 pub const OPIS: &str = "Ścieżki danych floty w HQ (docs/NATYWNIE.md W05, W12; bliźniak przeglądarki: \
                         hq/web/src/07-sciezki.js): alias /opt/data, korzeń natywny, wzorzec ścieżek w tekście; \
-                        logika w jarvo-rdzen (rust/jarvo-rdzen/src/hq_sciezki.rs).";
+                        logika w jarvo-logika-panelu (rust/jarvo-logika-panelu/src/hq_sciezki.rs).";
 
 /// Napis Pythona z `OsString` bez straty bajtów (kodek ścieżek Pythona, surrogateescape na Unixie).
 fn napis<'py>(py: Python<'py>, tekst: OsString) -> PyResult<Bound<'py, PyString>> {

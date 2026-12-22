@@ -5,8 +5,8 @@
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
-use jarvo_rdzen::fundament::json::wartosc_cyfry;
-use jarvo_rdzen::infra_zasady;
+use jarvo_fundament::json::wartosc_cyfry;
+use jarvo_logika_komputera::infra_zasady;
 use regex::{Captures, Regex};
 
 const UKRYTE: &str = "[ukryte]";
