@@ -17,6 +17,7 @@ use super::stale::*;
 enum OdpSter {
     Obiekt(Value),
     NieObiekt,
+    #[cfg(unix)]
     Brak,
     Wyjatek(String),
 }
@@ -73,6 +74,7 @@ pub(crate) fn ster(polecenie: &Value, czas: f64, env: &Env) -> Result<Value, Bla
     match odp {
         OdpSter::Obiekt(v) => Ok(v),
         OdpSter::NieObiekt => Ok(blad_ster_odpowiedz()),
+        #[cfg(unix)]
         OdpSter::Brak => Ok(blad_wylaczony()),
         OdpSter::Wyjatek(nazwa) => Ok(blad_ster_wyjatek(&nazwa)),
     }

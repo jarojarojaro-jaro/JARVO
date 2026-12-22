@@ -223,10 +223,10 @@ impl Sygnaly {
         {
             // SAFETY: `obsluz_ctrl` tylko ustawia atomową flagę stopu i zwraca TRUE.
             let ok = unsafe { windows_sys::Win32::System::Console::SetConsoleCtrlHandler(Some(obsluz_ctrl), 1) };
-            return Sygnaly {
+            Sygnaly {
                 _stop: stop,
                 zainstalowane: ok != 0,
-            };
+            }
         }
         #[cfg(not(any(unix, windows)))]
         {

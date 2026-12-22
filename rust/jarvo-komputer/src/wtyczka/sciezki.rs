@@ -21,10 +21,10 @@ fn dom_z_env(env: &Env) -> Result<PathBuf, jarvo_rdzen::Blad> {
         return Ok(PathBuf::from(home));
     }
     #[cfg(windows)]
-    if let Some(up) = env.get("USERPROFILE") {
-        if !up.is_empty() {
-            return Ok(PathBuf::from(up));
-        }
+    if let Some(up) = env.get("USERPROFILE")
+        && !up.is_empty()
+    {
+        return Ok(PathBuf::from(up));
     }
     jarvo_rdzen::system::dom()
 }

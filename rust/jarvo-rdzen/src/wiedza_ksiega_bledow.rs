@@ -1033,7 +1033,10 @@ mod testy {
         let brak = stan.join("nie-ma").join("bledy-licznik.json");
         assert_eq!(policz(&mut srodowisko2, &stan, &brak, "bledy/a").unwrap(), Some(0));
         assert_eq!(srodowisko2.logi.len(), 1);
+        #[cfg(not(windows))]
         assert!(srodowisko2.logi[0].contains("No such file or directory"));
+        #[cfg(windows)]
+        assert!(srodowisko2.logi[0].contains("os error"));
         let mut srodowisko3 = SrodowiskoTest::nowy(json!({}));
         srodowisko3.zamien = Box::new(|_tmp: &Path, _plik: &Path| {
             Err(BladPolicz::Inny(Blad::komunikat(Rodzaj::ZlaWartosc, "inny blad")))

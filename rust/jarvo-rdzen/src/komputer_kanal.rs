@@ -1703,6 +1703,7 @@ mod testy {
     use super::*;
     use crate::testowe::Katalog;
 
+    #[cfg(unix)]
     fn bez_przerwania() -> io::Result<()> {
         Ok(())
     }
@@ -1755,10 +1756,18 @@ mod testy {
             assert_eq!(cua, format!(r"\\.\pipe\jarvo-komputer-cua-{skrot1}"));
             assert!(ster.ends_with(&format!("jarvo-komputer-ster-{skrot1}")));
         } else {
-            assert_eq!(
-                cua,
-                root.join("stan").join("komputer").join("cua.sock").to_string_lossy()
-            );
+            let zwykly = katalog_stanu(&root).join("cua.sock");
+            if dlugosc_bajtow_sciezki(&zwykly) <= MAKS_GNIAZDA {
+                assert_eq!(cua, tekst_sciezki(&zwykly));
+            } else {
+                let uid = uid_uzytkownika();
+                let nazwa_katalogu = format!("jarvo-{uid}-{skrot1}-k");
+                let mut oczekiwany = katalog_tymczasowy().join(&nazwa_katalogu).join("cua.sock");
+                if dlugosc_bajtow_sciezki(&oczekiwany) > MAKS_GNIAZDA {
+                    oczekiwany = PathBuf::from("/tmp").join(&nazwa_katalogu).join("cua.sock");
+                }
+                assert_eq!(cua, tekst_sciezki(&oczekiwany));
+            }
         }
         let blad = adres(&root, "inny").unwrap_err();
         assert_eq!(blad.to_string(), "inny");

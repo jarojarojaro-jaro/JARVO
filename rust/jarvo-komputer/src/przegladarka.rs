@@ -8,7 +8,9 @@ use std::io::{self, Read};
 use std::path::Path;
 use std::process::Command;
 use std::sync::LazyLock;
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+#[cfg(unix)]
+use std::time::Instant;
 
 use jarvo_rdzen::chrome;
 use jarvo_rdzen::fundament::json::{dumps, prawdziwa, tekst_pythona};
@@ -422,11 +424,11 @@ pub fn brak_piaskownicy(log: &Path) -> bool {
 
 /// PID-y procesów z `--user-data-dir=<profil>` w argumentach (Linux: /proc, macOS: ps; Windows: brak).
 pub fn procesy_profilu(profil: &Path) -> Vec<i32> {
-    let wlasny = std::process::id() as i32;
-    let mut pidy: Vec<i32> = Vec::new();
     #[cfg(target_os = "linux")]
     {
         use std::os::unix::ffi::OsStrExt;
+        let wlasny = std::process::id() as i32;
+        let mut pidy: Vec<i32> = Vec::new();
         let mut znak = b"--user-data-dir=".to_vec();
         znak.extend_from_slice(profil.as_os_str().as_bytes());
         if let Ok(wpisy) = fs::read_dir("/proc") {
@@ -450,9 +452,12 @@ pub fn procesy_profilu(profil: &Path) -> Vec<i32> {
                 }
             }
         }
+        pidy
     }
     #[cfg(target_os = "macos")]
     {
+        let wlasny = std::process::id() as i32;
+        let mut pidy: Vec<i32> = Vec::new();
         let znak = format!("--user-data-dir={}", profil.to_string_lossy());
         let mut cmd = Command::new("ps");
         cmd.args(["-axww", "-o", "pid=,command="]);
@@ -481,8 +486,13 @@ pub fn procesy_profilu(profil: &Path) -> Vec<i32> {
                 }
             }
         }
+        pidy
     }
-    pidy
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    {
+        let _ = profil;
+        Vec::new()
+    }
 }
 
 /// Resztki przeglądarki Jarva na tym profilu (usługa zabita bez sprzątania, proces po fork bez exec): SIGTERM,
@@ -521,30 +531,24 @@ pub fn sprzatnij_osierocone(profil: &Path, log: Option<&dyn Fn(&str)>) -> Vec<i3
     pidy
 }
 
+#[cfg(unix)]
 fn zyje(pid: i32) -> bool {
-    #[cfg(unix)]
+    // SAFETY: kill(pid, 0) tylko sprawdza istnienie procesu.
+    let istnieje = unsafe { libc::kill(pid, 0) } == 0;
+    #[cfg(target_os = "linux")]
     {
-        // SAFETY: kill(pid, 0) tylko sprawdza istnienie procesu.
-        if unsafe { libc::kill(pid, 0) } != 0 {
+        if !istnieje {
             return false;
         }
-        #[cfg(target_os = "linux")]
-        {
-            let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
-                return false;
-            };
-            let po = stat.rsplit(')').next().unwrap_or("");
-            po.split_whitespace().next() != Some("Z")
-        }
-        #[cfg(not(target_os = "linux"))]
-        {
-            true
-        }
+        let Ok(stat) = fs::read_to_string(format!("/proc/{pid}/stat")) else {
+            return false;
+        };
+        let po = stat.rsplit(')').next().unwrap_or("");
+        po.split_whitespace().next() != Some("Z")
     }
-    #[cfg(not(unix))]
+    #[cfg(not(target_os = "linux"))]
     {
-        let _ = pid;
-        false
+        istnieje
     }
 }
 

@@ -617,6 +617,7 @@ fn polacz<'py>(
 fn pid_klienta(py: Python<'_>, strumien: &Bound<'_, PyAny>) -> PyResult<Option<i32>> {
     #[cfg(windows)]
     {
+        let _ = py;
         if let Ok(s) = strumien.cast::<Strumien>() {
             return Ok(s.get().rdzen.pid_drugiej_strony(false));
         }
