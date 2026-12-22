@@ -1346,11 +1346,11 @@ def test_write_file_i_patch_nie_oprozniaja_chronionych_plikow(sr, monkeypatch, t
     assert w is None or "masowe kasowanie" not in w["message"]
 
 
-def test_blokada_kasowania_w_dzienniku(sr, monkeypatch, capfd):
+def test_blokada_kasowania_w_dzienniku(sr, monkeypatch, caplog):
     drzewo(sr)
     tryb_pracy(sr, monkeypatch, "yolo")
     assert akcja(hak("terminal", command="rm -rf ~/dev")) == "block"
-    blad = capfd.readouterr().err
+    blad = caplog.text
     assert "zablokowane kasowanie" in blad and "YOLO" in blad
 
 
@@ -1528,11 +1528,11 @@ def test_pracownik_karty_rozpoznany_w_prawdziwych_procesach(sr, monkeypatch):
             p.wait()
 
 
-def test_blokada_zabicia_w_dzienniku(sr, monkeypatch, procesy, capfd):
+def test_blokada_zabicia_w_dzienniku(sr, monkeypatch, procesy, caplog):
     P = procesy["pracownik"].pid if procesy else os.getpid()
     tryb_pracy(sr, monkeypatch, "yolo")
     assert akcja(hak("terminal", command=f"kill -9 {P}")) == "block"
-    blad = capfd.readouterr().err
+    blad = caplog.text
     assert "zablokowane zabicie pracownika karty" in blad
 
 

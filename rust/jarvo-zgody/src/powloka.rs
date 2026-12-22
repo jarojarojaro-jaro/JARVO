@@ -2689,7 +2689,8 @@ pub fn analizuj_terminal(
                 let argumenty_celu = argumenty(cel, &zmienne, dom);
                 if let Some(k) = kasowania.as_mut() {
                     for x in &argumenty_celu {
-                        kasowanie::dodaj_cel(k, x, cwd.as_deref(), dom, &forma, "oproznij", false, false, pusto);
+                        kasowanie::dodaj_cel(k, x, cwd.as_deref(), dom, &forma, "oproznij",
+                            kasowanie::FlagiCelu::nowe(false, false, pusto));
                     }
                 }
             }

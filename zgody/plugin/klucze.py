@@ -1,6 +1,8 @@
 """Styki redakcji wyników narzędzi Hermesa."""
 from __future__ import annotations
 
+import logging
+
 from jarvo.wtyczki import wywolaj
 
 
@@ -20,7 +22,7 @@ def _home():
     return str(get_hermes_home())
 
 
-_HERMES = {"redaguj": _redaguj, "hermes_home": _home}
+_HERMES = {"redaguj": _redaguj, "hermes_home": _home, "warning": logging.getLogger(__name__).warning}
 
 
 def hak_wyniku(tool_name="", result=None, **_kw):
