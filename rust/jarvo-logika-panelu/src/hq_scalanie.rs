@@ -2015,10 +2015,10 @@ fn czlonek_wewnatrz<C: Kontekst>(
                     out.push(pozycja(pola));
                     grupa_idx = Some(out.len() - 1);
                 }
-                let zapisane: Vec<Value> = match biezacy.and_then(|b| pole(&przebiegi[b], "kroki")) {
-                    Some(Value::Array(v)) if !v.is_empty() => v.clone(),
-                    _ => Vec::new(),
-                };
+                let zapisane = biezacy
+                    .and_then(|b| pole(&przebiegi[b], "kroki"))
+                    .and_then(Value::as_array)
+                    .map_or(&[][..], Vec::as_slice);
                 let tool_calls: Vec<Value> = match pole(m, "tool_calls") {
                     Some(Value::Array(v)) => v.clone(),
                     _ => Vec::new(),
@@ -2257,6 +2257,27 @@ fn te_same(a: &Arc<Vec<Value>>, b: &Arc<Vec<Value>>) -> bool {
     Arc::ptr_eq(a, b) || a == b
 }
 
+/// Przebiegi, przy których pozycje sprzed granicy wznowienia zostają takie same: różnić się mogą tylko kroki
+/// przebiegu policzone już za granicą.
+fn te_same_przed_granica(stare: &[Value], nowe: &[Value], granica: &Wznow) -> bool {
+    let bez_krokow = |p: &Value, q: &Value| -> bool {
+        let (Value::Object(p), Value::Object(q)) = (p, q) else {
+            return false;
+        };
+        p.len() == q.len() && p.iter().all(|(k, v)| k == "kroki" || q.get(k) == Some(v))
+    };
+    stare.len() == nowe.len()
+        && stare.iter().zip(nowe).all(|(p, q)| {
+            p == q
+                || bez_krokow(p, q) && {
+                    let id = pole(q, "id").map(tekst_lub_pusty_val).unwrap_or_default();
+                    let ile = granica.licznik.get(&id).map_or(0, |n| *n as usize);
+                    let (stare, nowe) = (tablica(pole(p, "kroki")), tablica(pole(q, "kroki")));
+                    (0..ile).all(|n| stare.get(n) == nowe.get(n))
+                }
+        })
+}
+
 fn ta_sama_sesje<K: PartialEq>(stara: &[SesjaCache<K>], nowe: &[SesjaLinii<K>]) -> bool {
     if stara.len() != nowe.len() {
         return false;
@@ -2274,7 +2295,7 @@ fn ta_sama_linia<K: PartialEq>(stara: &[SesjaCache<K>], linia: &Linia<K>) -> boo
     ta_sama_sesje(stara, &linia.sesje)
 }
 
-/// `_tylko_dopisek(stara, linia)`: te same sesje, a ostatnia ma stare wiersze na początku i nowe na końcu.
+/// `_tylko_dopisek(stara, linia)`: te same sesje, a ostatnia ma stare wiersze na początku i najwyżej nowe na końcu.
 fn tylko_dopisek<K: PartialEq>(stara: &[SesjaCache<K>], linia: &Linia<K>) -> bool {
     if linia.sesje.is_empty() || stara.len() != linia.sesje.len() {
         return false;
@@ -2292,7 +2313,7 @@ fn tylko_dopisek<K: PartialEq>(stara: &[SesjaCache<K>], linia: &Linia<K>) -> boo
     if !matches!(&old.stan, Value::String(st) if st == "ok") || !matches!(&s.stan, Value::String(st) if st == "ok") {
         return false;
     }
-    if s.wiersze.len() <= old.wiersze_id.len() {
+    if s.wiersze.len() < old.wiersze_id.len() {
         return false;
     }
     old.wiersze_id.iter().zip(s.wiersze_id.iter()).all(|(a, b)| a == b)
@@ -2333,7 +2354,7 @@ fn ogon<C: Kontekst>(
         && stary.is_some_and(|j| {
             j.obiekty.as_slice() == obiekty.as_slice()
                 && j.wartosci.as_slice() == wartosci.as_slice()
-                && te_same(&j.przebiegi, przebiegi)
+                && w.is_some_and(|w| te_same_przed_granica(&j.przebiegi, przebiegi, w))
                 && te_same(&j.wpisy, wpisy_lista)
                 && tylko_dopisek(&j.linia, linia)
         });

@@ -3419,7 +3419,31 @@ pub fn przesun_kursor_baza<B: Baza>(baza: &B, meta: &str, klucz: &str, numer: i6
     zapisz_meta_baza(baza, meta, &json)
 }
 
-/// `_sql_przebiegow_osi(kolumny)`: SELECT przebiegów wątku z `payload` tylko w dopiskach.
+/// Kolumny przebiegu, z których powstaje oś rozmowy; reszta (podglądy kroków, znaki życia) zmienia się co chwilę.
+const POLA_OSI: [&str; 19] = [
+    "id",
+    "watek_id",
+    "wpis_id",
+    "agent",
+    "rola",
+    "zrodlo",
+    "lancuch_id",
+    "sesja_id",
+    "stan",
+    "dopisany_do",
+    "user_msg_id",
+    "payload",
+    "payload_sha",
+    "kroki",
+    "utworzony_at",
+    "wyslany_at",
+    "przyjety_at",
+    "zakonczony_at",
+    "uzycie",
+];
+
+/// `_sql_przebiegow_osi(kolumny)`: SELECT przebiegów wątku z polami osi, `payload` tylko w dopiskach, a z kroków
+/// tylko narzędzie i czas.
 pub fn sql_przebiegow_osi(kolumny: &[String]) -> Option<String> {
     let wymagane = ["id", "watek_id", "utworzony_at", "dopisany_do", "payload"];
     if !wymagane.iter().all(|w| kolumny.iter().any(|k| k == w)) {
@@ -3427,12 +3451,14 @@ pub fn sql_przebiegow_osi(kolumny: &[String]) -> Option<String> {
     }
     let pola: Vec<String> = kolumny
         .iter()
-        .map(|k| {
-            if k == "payload" {
-                "CASE WHEN dopisany_do IS NOT NULL THEN payload ELSE '{}' END AS payload".to_owned()
-            } else {
-                format!("\"{k}\"")
-            }
+        .filter(|k| POLA_OSI.contains(&k.as_str()))
+        .map(|k| match k.as_str() {
+            "payload" => "CASE WHEN dopisany_do IS NOT NULL THEN payload ELSE '{}' END AS payload".to_owned(),
+            "kroki" => "CASE WHEN json_valid(kroki) THEN (SELECT json_group_array(CASE type WHEN 'object' THEN \
+                        json_object('narzedzie', json_extract(value, '$.narzedzie'), \
+                        'czas_ms', json_extract(value, '$.czas_ms')) END) FROM json_each(kroki)) ELSE kroki END AS kroki"
+                .to_owned(),
+            _ => format!("\"{k}\""),
         })
         .collect();
     Some(format!(
@@ -4579,6 +4605,30 @@ mod testy {
                 .contains("CASE WHEN dopisany_do IS NOT NULL THEN payload ELSE '{}' END AS payload")
         );
         assert!(sql_przebiegow_osi(&["id".into(), "watek_id".into()]).is_none());
+        assert!(os1[0].get("ostatnie_zdarzenie").is_none());
+        let sql = |kroki: &str| {
+            let zapytanie = format!(
+                "WITH przebiegi(id, watek_id, utworzony_at, dopisany_do, payload, kroki) AS (SELECT 'p', 'w', 1.0, NULL, \
+                 '{{}}', {kroki}) {}",
+                sql_przebiegow_osi(
+                    &["id", "watek_id", "utworzony_at", "dopisany_do", "payload", "kroki"].map(String::from)
+                )
+                .unwrap()
+            );
+            let wynik = db
+                .polaczenie()
+                .zapytanie(&zapytanie, &[Wartosc::Text("w".into())])
+                .unwrap();
+            wiersz_z_wyniku("przebiegi", &wynik, 0)["kroki"].clone()
+        };
+        assert_eq!(
+            sql(
+                r#"'[{"narzedzie":"terminal","podglad":"długi","czas_ms":12},{"narzedzie":"x","czas_ms":null},"zły"]'"#
+            ),
+            json!([{"narzedzie": "terminal", "czas_ms": 12}, {"narzedzie": "x", "czas_ms": null}, null])
+        );
+        assert_eq!(sql("NULL"), Value::Null);
+        assert_eq!(sql("'[]'"), json!([]));
         z_ot!(&mut ot, |k| db.zamknij(k)).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
