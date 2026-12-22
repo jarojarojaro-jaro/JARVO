@@ -3189,7 +3189,7 @@ impl<B: Baza> Rozmowy<B> {
         };
         let wynik = baza.zapytanie(&sql, &[Wartosc::Text(wid.to_owned())])?;
         let mut kroki = self.kroki_osi(baza, &wynik, stary.as_ref())?;
-        let zbuduj = || -> Wiersze {
+        let mut zbuduj = || -> Wiersze {
             Arc::new(
                 (0..wynik.wiersze.len())
                     .map(|i| {

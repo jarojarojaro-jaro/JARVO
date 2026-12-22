@@ -1,6 +1,6 @@
 //! Planer: czy test albo kampania przy danym budżecie coś rozstrzygnie i co przyniesie.
 //!
-//! Logika bez Pythona dla `profiles/jarvo-ads/scripts/jarvo skrypt planer`: liczebność testu dwóch proporcji i dwóch
+//! Logika bez Pythona dla `jarvo skrypt planer`: liczebność testu dwóch proporcji i dwóch
 //! częstości Poissona (alfa 0,05 dwustronnie, moc 80%), prognoza wyświetleń, kliknięć, konwersji i kosztów oraz
 //! raporty i kody wyjścia CLI (parser argparse buduje tymczasowe wiązanie PyO3).
 

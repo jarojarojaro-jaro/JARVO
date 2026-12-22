@@ -1649,13 +1649,13 @@ mod testy {
         let domyslny = t.sciezka().join("domyslny");
         assert_eq!(katalog_kodu(&u, &domyslny).unwrap(), domyslny);
         let app = t.sciezka().join("app");
-        pisz(&app.join("scripts").join("build.py"), "# build\n");
+        pisz(&app.join("vendor").join("natywne.lock.json"), "{}");
         pisz(
             &u.program.join("current.json"),
             &json!({"app": app.to_string_lossy()}).to_string(),
         );
         assert_eq!(katalog_kodu(&u, &domyslny).unwrap(), app);
-        fs::remove_file(app.join("scripts").join("build.py")).unwrap();
+        fs::remove_file(app.join("vendor").join("natywne.lock.json")).unwrap();
         assert_eq!(katalog_kodu(&u, &domyslny).unwrap(), domyslny);
         pisz(&u.program.join("current.json"), "{}");
         assert_eq!(katalog_kodu(&u, &domyslny).unwrap(), domyslny);
@@ -2316,7 +2316,7 @@ mod testy {
             "#!/bin/sh\n\
              skrypt=\"$2\"\n\
              case \"$skrypt\" in\n\
-               *jarvo skrypt build)\n\
+               *build.py)\n\
                  if [ \"$3\" = \"--help\" ]; then\n\
                    printf 'usage: jarvo skrypt build [-h]\\n\\noptions:\\n  -h, --help\\n  --out OUT\\n  --hermes-src HERMES_SRC\\n  --cache CACHE\\n  --env-file ENV_FILE\\n  --wybor-modelu WYBOR_MODELU\\n  --runtime-build-dir RUNTIME_BUILD_DIR\\n  --uklad {kontener,natywny}\\n  --system {windows,macos,linux}\\n  --dane DANE\\n  --repo-dir REPO_DIR\\n  --tools-dir TOOLS_DIR\\n  --bin-dir BIN_DIR\\n  --py PY\\n'\n\
                    if [ \"${ATRAPA_BEZ:-0}\" = \"1\" ]; then printf '  --bez-zrodla ZRODLO\\n'; fi\n\
@@ -2335,7 +2335,7 @@ mod testy {
                  echo \"Build gotowy\"\n\
                  exit \"${ATRAPA_KOD_BUILDU:-0}\"\n\
                  ;;\n\
-               *jarvo skrypt install_fleet)\n\
+               *install_fleet.py)\n\
                  podsumowanie=\"\"\n\
                  poprzedni=\"\"\n\
                  for a in \"$@\"; do\n\

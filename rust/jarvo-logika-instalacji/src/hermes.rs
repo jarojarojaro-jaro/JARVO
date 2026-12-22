@@ -2203,7 +2203,7 @@ pub fn dist_jarva_core<E: BladOperacji>(
         None => dolacz(&system::pathlib(app.as_os_str()), "branding"),
     };
     let natywnie = op.branding_natywny();
-    let latka = dolacz(&brand, "jarvo skrypt patch_dashboard");
+    let latka = dolacz(&brand, "patch_dashboard.py");
     if (!natywnie && !latka.is_file()) || (natywnie && !brand.is_dir()) {
         log(&format!(
             "Hermes: UWAGA: nie ma {}, więc panel dostaje front Hermesa bez brandingu Jarva.",
