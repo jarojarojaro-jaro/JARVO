@@ -162,7 +162,7 @@ const errText = (e) => {
       } else if (cmd.op === 'new_context') {
         if (ctx) { try { await ctx.close(); } catch (e) {} ctx = null; }
         const opts = { viewport: { width: cmd.width, height: cmd.height }, deviceScaleFactor: cmd.scale };
-        if (cmd.video_dir) { opts.recordVideoDir = cmd.video_dir; opts.recordVideoSize = { width: cmd.vw, height: cmd.vh }; }
+        if (cmd.video_dir) { opts.recordVideo = { dir: cmd.video_dir, size: { width: cmd.vw, height: cmd.vh } }; }
         ctx = await browser.newContext(opts);
         page = await ctx.newPage();
         page.on('pageerror', (e) => send({ op: 'event', name: 'pageerror', text: (e && e.message) ? e.message : String(e) }));
