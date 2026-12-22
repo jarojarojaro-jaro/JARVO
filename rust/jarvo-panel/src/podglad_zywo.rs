@@ -97,11 +97,9 @@ const PORT_CIALA: u16 = 18888;
 const MAKS_GNIAZDA: usize = 100;
 const USTAWIENIA: [&str; 4] = ["JARVO_PANEL_PORT", "JARVO_API_PORT", "JARVO_LEKKA", "JARVO_DODATKI"];
 
-static NAZWA_TELEFONU: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\A[A-Za-z0-9][A-Za-z0-9_-]{0,63}\n?\z").expect("wzór nazwy telefonu")
-});
-static WYMIARY_FFMPEG: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(\d+)x(\d+)").expect("wzór wymiarów"));
+static NAZWA_TELEFONU: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9][A-Za-z0-9_-]{0,63}\n?\z").expect("wzór nazwy telefonu"));
+static WYMIARY_FFMPEG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d+)x(\d+)").expect("wzór wymiarów"));
 static NASTEPNY_WIDZ: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Debug, Clone)]
@@ -212,7 +210,7 @@ fn base64_dekoduj(s: &str) -> Result<Vec<u8>, String> {
         if bity >= 8 {
             bity -= 8;
             wynik.push((bufor >> bity) as u8);
-            bufor = bufor & ((1 << bity) - 1);
+            bufor &= (1 << bity) - 1;
         }
     }
     if padding > 2 || bity >= 6 {
@@ -235,9 +233,8 @@ fn int_z_wartosci(v: &Value) -> Result<i64, String> {
                 Err("zła liczba".to_owned())
             }
         }
-        Value::String(s) => parsuj::<i64>(system::py_strip(s)).ok_or_else(|| {
-            format!("invalid literal for int() with base 10: {}", system::repr_napisu(s))
-        }),
+        Value::String(s) => parsuj::<i64>(system::py_strip(s))
+            .ok_or_else(|| format!("invalid literal for int() with base 10: {}", system::repr_napisu(s))),
         Value::Null | Value::Array(_) | Value::Object(_) => {
             Err("int() argument must be a string or a number".to_owned())
         }
@@ -422,7 +419,11 @@ impl Widz {
                 stan.bajty += wiad.rozmiar();
                 stan.kolejka.push_back(wiad);
             }
-            if stan.kolejka.is_empty() { None } else { stan.waker.take() }
+            if stan.kolejka.is_empty() {
+                None
+            } else {
+                stan.waker.take()
+            }
         };
         if let Some(waker) = waker {
             waker.wake();
@@ -725,8 +726,19 @@ impl Strumien {
                     widz.daj_tekst(opis.clone());
                 }
             }
-            Zdarzenie::Pakiet { konfig, klucz, pts, dane } => {
-                let typ = if konfig { KONFIG } else if klucz { KLUCZ } else { DELTA };
+            Zdarzenie::Pakiet {
+                konfig,
+                klucz,
+                pts,
+                dane,
+            } => {
+                let typ = if konfig {
+                    KONFIG
+                } else if klucz {
+                    KLUCZ
+                } else {
+                    DELTA
+                };
                 let r = ramka(typ, czas_epoch() * 1000.0, pts as i64, &dane);
                 let (config, widzowie) = {
                     let mut s = zablokuj(&self.stan);
@@ -897,8 +909,7 @@ impl ParserScrcpy {
                         poz += 12;
                         continue;
                     }
-                    let rozmiar =
-                        u32::from_be_bytes(self.bufor[poz + 8..poz + 12].try_into().unwrap()) as usize;
+                    let rozmiar = u32::from_be_bytes(self.bufor[poz + 8..poz + 12].try_into().unwrap()) as usize;
                     if rozmiar > MAKS_PAKIET {
                         return Err(format!("pakiet {rozmiar} B"));
                     }
@@ -909,7 +920,12 @@ impl ParserScrcpy {
                     let konfig = pierwsze & FLAGA_KONFIG != 0;
                     let klucz = pierwsze & FLAGA_KLUCZ != 0;
                     let pts = if konfig { 0 } else { pierwsze & MASKA_PTS };
-                    wynik.push(ZdarzenieScrcpy::Pakiet { konfig, klucz, pts, dane: dane_p });
+                    wynik.push(ZdarzenieScrcpy::Pakiet {
+                        konfig,
+                        klucz,
+                        pts,
+                        dane: dane_p,
+                    });
                     poz += 12 + rozmiar;
                 }
             }
@@ -945,13 +961,15 @@ struct KonfigTelefonu {
     token: Option<String>,
 }
 
+type MapaTelefonow = Vec<(String, TelefonInfo)>;
+
 struct Telefony {
     phoneuse: PathBuf,
     stan_phoneuse: PathBuf,
     przydzialy: Map<String, Value>,
     adresy: Map<String, Value>,
     http: Option<reqwest::Client>,
-    mapa: tokio::sync::Mutex<Option<(Instant, Vec<(String, TelefonInfo)>)>>,
+    mapa: tokio::sync::Mutex<Option<(Instant, MapaTelefonow)>>,
 }
 
 impl Telefony {
@@ -959,9 +977,7 @@ impl Telefony {
         let tekst = std::fs::read_to_string(stan.join("telefon.json")).ok()?;
         let dane: Value = serde_json::from_str(&tekst).ok()?;
         let mapa = dane.as_object()?;
-        if !mapa.get("wlaczony").is_some_and(prawdziwa)
-            || !mapa.get("serwer").is_some_and(prawdziwa)
-        {
+        if !mapa.get("wlaczony").is_some_and(prawdziwa) || !mapa.get("serwer").is_some_and(prawdziwa) {
             return None;
         }
         let dom = mapa
@@ -991,11 +1007,7 @@ impl Telefony {
             Some(Value::Object(m)) => m.clone(),
             _ => Map::new(),
         };
-        let http = reqwest::Client::builder()
-            .use_rustls_tls()
-            .no_proxy()
-            .build()
-            .ok();
+        let http = reqwest::Client::builder().use_rustls_tls().no_proxy().build().ok();
         Some(Self {
             phoneuse,
             stan_phoneuse,
@@ -1093,10 +1105,7 @@ impl Telefony {
             if konfig.host.is_none()
                 && !klucz.contains("token")
                 && (klucz.contains("host")
-                    || klucz_zawiera(
-                        &klucz,
-                        &["url", "ip", "adres", "address", "addr", "server", "serwer"],
-                    ))
+                    || klucz_zawiera(&klucz, &["url", "ip", "adres", "address", "addr", "server", "serwer"]))
             {
                 ustaw_host(&mut konfig, wartosc);
             }
@@ -1141,21 +1150,13 @@ impl Telefony {
         if token.is_empty() { None } else { Some(token) }
     }
 
-    async fn get_phoneuse(
-        &self,
-        nazwa: &str,
-        sciezka: &str,
-        czas: Duration,
-    ) -> Result<(u16, Vec<u8>), String> {
+    async fn get_phoneuse(&self, nazwa: &str, sciezka: &str, czas: Duration) -> Result<(u16, Vec<u8>), String> {
         let konfig = self.konfig(nazwa);
         let host = konfig
             .host
             .ok_or_else(|| format!("PhoneUse nie zna telefonu {nazwa}: brak adresu"))?;
         let token = konfig.token.or_else(|| self.token_globalny());
-        let klient = self
-            .http
-            .as_ref()
-            .ok_or_else(|| "brak klienta HTTP".to_owned())?;
+        let klient = self.http.as_ref().ok_or_else(|| "brak klienta HTTP".to_owned())?;
         let url = format!("http://{host}:{}{sciezka}", konfig.port);
         for proba in 0..=2 {
             let mut zadanie = klient.get(url.as_str()).timeout(czas);
@@ -1181,10 +1182,7 @@ impl Telefony {
     }
 
     async fn ping_ekran(&self, nazwa: &str) -> Option<EkranInfo> {
-        let (_, dane) = self
-            .get_phoneuse(nazwa, "/ping", Duration::from_secs(4))
-            .await
-            .ok()?;
+        let (_, dane) = self.get_phoneuse(nazwa, "/ping", Duration::from_secs(4)).await.ok()?;
         let dane: Value = serde_json::from_slice(&dane).ok()?;
         let mapa = dane.as_object()?;
         let wlaczony = mapa.get("screen_on").cloned().unwrap_or(Value::Null);
@@ -1236,10 +1234,10 @@ impl Telefony {
 
     async fn mapa(&self) -> Result<Vec<(String, TelefonInfo)>, BladZrodla> {
         let mut cache = self.mapa.lock().await;
-        if let Some((kiedy, dane)) = cache.as_ref() {
-            if kiedy.elapsed().as_secs_f64() <= CZAS_MAPY {
-                return Ok(dane.clone());
-            }
+        if let Some((kiedy, dane)) = cache.as_ref()
+            && kiedy.elapsed().as_secs_f64() <= CZAS_MAPY
+        {
+            return Ok(dane.clone());
         }
         let dane = self.zapytaj(None).await?;
         *cache = Some((Instant::now(), dane.clone()));
@@ -1299,16 +1297,17 @@ fn ustaw_host(konfig: &mut KonfigTelefonu, wartosc: &str) {
         v = reszta;
     }
     let v = v.split('/').next().unwrap_or(v);
-    if let Some((host, port)) = v.rsplit_once(':') {
-        if !host.is_empty() && port.chars().all(|c| c.is_ascii_digit()) {
-            if let Ok(port) = port.parse::<u16>()
-                && port != 0
-            {
-                konfig.port = port;
-            }
-            konfig.host = Some(host.to_owned());
-            return;
+    if let Some((host, port)) = v.rsplit_once(':')
+        && !host.is_empty()
+        && port.chars().all(|c| c.is_ascii_digit())
+    {
+        if let Ok(port) = port.parse::<u16>()
+            && port != 0
+        {
+            konfig.port = port;
         }
+        konfig.host = Some(host.to_owned());
+        return;
     }
     if !v.is_empty() {
         konfig.host = Some(v.to_owned());
@@ -1485,12 +1484,7 @@ impl Komputer {
         Ok(system::py_strip(&tekst).to_owned())
     }
 
-    async fn zapytaj(
-        &self,
-        polecenie: &Value,
-        czas: Duration,
-        maks: usize,
-    ) -> Result<Value, BladZrodla> {
+    async fn zapytaj(&self, polecenie: &Value, czas: Duration, maks: usize) -> Result<Value, BladZrodla> {
         if self.pid_uslugi().is_none() {
             return Err(BladZrodla::Niedostepny(
                 "Komputer Jarva jest wyłączony (jarvo komputer on).".to_owned(),
@@ -1544,9 +1538,7 @@ async fn kanal_polacz(adres: &str) -> Result<tokio::net::UnixStream, BladZrodla>
 }
 
 #[cfg(windows)]
-async fn kanal_polacz(
-    adres: &str,
-) -> Result<tokio::net::windows::named_pipe::NamedPipeClient, BladZrodla> {
+async fn kanal_polacz(adres: &str) -> Result<tokio::net::windows::named_pipe::NamedPipeClient, BladZrodla> {
     tokio::net::windows::named_pipe::ClientOptions::new()
         .open(adres)
         .map_err(|e| {
@@ -1558,12 +1550,7 @@ async fn kanal_polacz(
         })
 }
 
-async fn kanal_wyslij(
-    adres: &str,
-    dane: &[u8],
-    czas: Duration,
-    maks: usize,
-) -> Result<Vec<u8>, BladZrodla> {
+async fn kanal_wyslij(adres: &str, dane: &[u8], czas: Duration, maks: usize) -> Result<Vec<u8>, BladZrodla> {
     let wynik = tokio::time::timeout(czas, async {
         let mut strumien = kanal_polacz(adres).await?;
         strumien
@@ -1712,9 +1699,7 @@ async fn uruchom(program: &str, args: &[&str], czas: Duration) -> Result<String,
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
-    let dziecko = cmd
-        .spawn()
-        .map_err(|e| BladZrodla::Blad(blad_os_z(&e, program)))?;
+    let dziecko = cmd.spawn().map_err(|e| BladZrodla::Blad(blad_os_z(&e, program)))?;
     let wynik = tokio::time::timeout(czas, dziecko.wait_with_output()).await;
     let out = match wynik {
         Ok(Ok(out)) => out,
@@ -1784,7 +1769,7 @@ impl ForwardGuard {
                 )
                 .await;
             };
-            let _ = handle.spawn(zadanie);
+            handle.spawn(zadanie);
         } else {
             let _ = std::process::Command::new(&self.adb)
                 .args(["-s", self.serial.as_str(), "forward", "--remove", adres.as_str()])
@@ -1843,8 +1828,18 @@ async fn czytaj_strumien(
                 ZdarzenieScrcpy::Sesja(w, h) => {
                     let _ = tx.send(Ok(Zdarzenie::Sesja(w, h)));
                 }
-                ZdarzenieScrcpy::Pakiet { konfig, klucz, pts, dane } => {
-                    let _ = tx.send(Ok(Zdarzenie::Pakiet { konfig, klucz, pts, dane }));
+                ZdarzenieScrcpy::Pakiet {
+                    konfig,
+                    klucz,
+                    pts,
+                    dane,
+                } => {
+                    let _ = tx.send(Ok(Zdarzenie::Pakiet {
+                        konfig,
+                        klucz,
+                        pts,
+                        dane,
+                    }));
                 }
             }
         }
@@ -1894,9 +1889,7 @@ async fn scrcpy_glowna(
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
-        let mut dziecko = cmd
-            .spawn()
-            .map_err(|e| BladZrodla::Blad(blad_os_z(&e, adb)))?;
+        let mut dziecko = cmd.spawn().map_err(|e| BladZrodla::Blad(blad_os_z(&e, adb)))?;
         let stdout = dziecko.stdout.take().unwrap();
         let stderr = dziecko.stderr.take().unwrap();
         let ogon = Arc::new(Mutex::new(VecDeque::<String>::new()));
@@ -1909,8 +1902,7 @@ async fn scrcpy_glowna(
                 break;
             }
             let polaczenie = tokio::time::timeout(Duration::from_secs(3), async {
-                let mut c =
-                    TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], port))).await?;
+                let mut c = TcpStream::connect(SocketAddr::from(([127, 0, 0, 1], port))).await?;
                 let mut b = [0u8; 1];
                 c.read_exact(&mut b).await?;
                 Ok::<TcpStream, io::Error>(c)
@@ -2001,15 +1993,11 @@ async fn zrodlo_zrzutow_telefonu(
                 .get_phoneuse(nazwa, &sciezka, Duration::from_secs(15))
                 .await
                 .map_err(|e| ("Error".to_owned(), e))?;
-            let d: Value = serde_json::from_slice(&dane)
-                .map_err(|e| ("ValueError".to_owned(), e.to_string()))?;
-            let mapa = d.as_object().ok_or_else(|| {
-                ("AttributeError".to_owned(), "odpowiedź nie jest słownikiem".to_owned())
-            })?;
-            let jpeg_b64 = mapa
-                .get("jpeg_b64")
-                .and_then(Value::as_str)
-                .filter(|s| !s.is_empty());
+            let d: Value = serde_json::from_slice(&dane).map_err(|e| ("ValueError".to_owned(), e.to_string()))?;
+            let mapa = d
+                .as_object()
+                .ok_or_else(|| ("AttributeError".to_owned(), "odpowiedź nie jest słownikiem".to_owned()))?;
+            let jpeg_b64 = mapa.get("jpeg_b64").and_then(Value::as_str).filter(|s| !s.is_empty());
             let Some(jpeg_b64) = jpeg_b64 else {
                 let powod = mapa
                     .get("error")
@@ -2019,10 +2007,8 @@ async fn zrodlo_zrzutow_telefonu(
                 return Err(("RuntimeError".to_owned(), przyciete(&powod, 150)));
             };
             let jpg = base64_dekoduj(jpeg_b64).map_err(|e| ("Error".to_owned(), e))?;
-            let src_w =
-                int_albo_zero(mapa.get("src_w")).map_err(|e| ("ValueError".to_owned(), e))?;
-            let src_h =
-                int_albo_zero(mapa.get("src_h")).map_err(|e| ("ValueError".to_owned(), e))?;
+            let src_w = int_albo_zero(mapa.get("src_w")).map_err(|e| ("ValueError".to_owned(), e))?;
+            let src_h = int_albo_zero(mapa.get("src_h")).map_err(|e| ("ValueError".to_owned(), e))?;
             Ok::<(Vec<u8>, i64, i64), (String, String)>((jpg, src_w, src_h))
         }
         .await;
@@ -2063,8 +2049,7 @@ async fn zrodlo_zrzutow_telefonu(
             }
         }
         let elapsed = start.elapsed().as_secs_f64();
-        tokio::time::sleep(Duration::from_secs_f64((CO_ILE_ZRZUT_TELEFONU - elapsed).max(0.0)))
-            .await;
+        tokio::time::sleep(Duration::from_secs_f64((CO_ILE_ZRZUT_TELEFONU - elapsed).max(0.0))).await;
     }
 }
 
@@ -2115,9 +2100,9 @@ async fn zrodlo_pulpitu(
     tx: &UnboundedSender<Result<Zdarzenie, BladZrodla>>,
 ) -> Result<(), BladZrodla> {
     let _ = tx.send(Ok(Zdarzenie::Stan("laczy".to_owned(), String::new())));
-    let program = pulpit.ffmpeg().ok_or_else(|| {
-        BladZrodla::Niedostepny("Brak ffmpeg do podglądu pulpitu.".to_owned())
-    })?;
+    let program = pulpit
+        .ffmpeg()
+        .ok_or_else(|| BladZrodla::Niedostepny("Brak ffmpeg do podglądu pulpitu.".to_owned()))?;
     let q = (100u32.saturating_sub(JAKOSC_PULPITU) * 31 / 100).max(2);
     let filtr = format!("scale=w='min({MAKS_PULPITU},iw)':h=-2:flags=bilinear");
     let fps = liczba_g(KLATKI_PULPITU);
@@ -2183,8 +2168,7 @@ async fn zrodlo_pulpitu(
                     && linia.contains("Video:")
                     && !linia.contains("mjpeg")
                     && let Some(kaps) = WYMIARY_FFMPEG.captures(&linia)
-                    && let (Ok(szer), Ok(wys)) =
-                        (kaps[1].parse::<u32>(), kaps[2].parse::<u32>())
+                    && let (Ok(szer), Ok(wys)) = (kaps[1].parse::<u32>(), kaps[2].parse::<u32>())
                 {
                     *w = Some((szer, wys));
                 }
@@ -2283,10 +2267,7 @@ async fn zrodlo_pulpitu(
             opis.insert("h_css".to_owned(), Value::from(u64::from(h)));
             opis.insert(
                 "tytul".to_owned(),
-                pulpit
-                    .zajety(czas_epoch())
-                    .map(Value::String)
-                    .unwrap_or(Value::Null),
+                pulpit.zajety(czas_epoch()).map(Value::String).unwrap_or(Value::Null),
             );
             let _ = tx.send(Ok(Zdarzenie::Jpeg { dane: jpeg, opis }));
         }
@@ -2324,9 +2305,7 @@ impl Podglad {
 
     fn z_otoczenia(_home: PathBuf) -> Self {
         let env = Proces;
-        let (Some(root_raw), Some(app_raw)) =
-            (env.zmienna("JARVO_ROOT"), env.zmienna("JARVO_REPO"))
-        else {
+        let (Some(root_raw), Some(app_raw)) = (env.zmienna("JARVO_ROOT"), env.zmienna("JARVO_REPO")) else {
             return Self::pusty();
         };
         let root = PathBuf::from(root_raw);
@@ -2399,12 +2378,7 @@ impl Podglad {
                     let fut: CzujnikFuture = Box::pin(async move {
                         loop {
                             if let Ok(Some(ekran)) = telefony.ekran(&strumien.uid).await {
-                                strumien.ustaw_ekran(
-                                    ekran.wlaczony,
-                                    ekran.zablokowany,
-                                    ekran.szer,
-                                    ekran.wys,
-                                );
+                                strumien.ustaw_ekran(ekran.wlaczony, ekran.zablokowany, ekran.szer, ekran.wys);
                             }
                             tokio::time::sleep(Duration::from_secs_f64(CO_ILE_EKRAN)).await;
                         }
@@ -2416,12 +2390,7 @@ impl Podglad {
         } else {
             None
         };
-        let strumien = Arc::new(Strumien::nowy(
-            uid.to_owned(),
-            zrodlo,
-            czujnik,
-            self.wygaszenie,
-        ));
+        let strumien = Arc::new(Strumien::nowy(uid.to_owned(), zrodlo, czujnik, self.wygaszenie));
         mapa.insert(uid.to_owned(), Arc::clone(&strumien));
         strumien
     }
@@ -2455,9 +2424,7 @@ impl Podglad {
         };
         let mapa = telefony.mapa().await?;
         let Some((_, info)) = mapa.iter().find(|(n, _)| n.as_str() == uid) else {
-            return Err(BladZrodla::Niedostepny(format!(
-                "PhoneUse nie zna telefonu {uid}."
-            )));
+            return Err(BladZrodla::Niedostepny(format!("PhoneUse nie zna telefonu {uid}.")));
         };
         let mut dlaczego = String::new();
         if info.rodzaj.as_deref() == Some("ios") {
@@ -2477,6 +2444,10 @@ impl Podglad {
                 Err(blad) => dlaczego = blad,
             }
         }
+        eprintln!(
+            "podgląd: {uid} zrzutami co {CO_ILE_ZRZUT_TELEFONU} s ({})",
+            crate::utajnij(&dlaczego)
+        );
         zrodlo_zrzutow_telefonu(telefony, uid, &tx).await
     }
 
@@ -2504,10 +2475,7 @@ impl Podglad {
         mapa.insert("pulpit".to_owned(), Value::Bool(self.pulpit.is_some()));
         mapa.insert(
             "agent".to_owned(),
-            zablokuj(&self.agent)
-                .clone()
-                .map(Value::String)
-                .unwrap_or(Value::Null),
+            zablokuj(&self.agent).clone().map(Value::String).unwrap_or(Value::Null),
         );
         let przydzialy = self
             .telefony
@@ -2553,10 +2521,7 @@ impl Podglad {
                 "wznow"
             };
             let mut p = Map::new();
-            p.insert(
-                "polecenie".to_owned(),
-                Value::String(co_polecenia.to_owned()),
-            );
+            p.insert("polecenie".to_owned(), Value::String(co_polecenia.to_owned()));
             Value::Object(p)
         };
         let odp = match komputer
@@ -2584,10 +2549,7 @@ impl Podglad {
         };
         let ok = mapa.get("ok").map(prawdziwa).unwrap_or(true);
         out.insert("ok".to_owned(), Value::Bool(ok));
-        out.insert(
-            "blad".to_owned(),
-            mapa.get("blad").cloned().unwrap_or(Value::Null),
-        );
+        out.insert("blad".to_owned(), mapa.get("blad").cloned().unwrap_or(Value::Null));
         if co.as_str() != Some("wejscie") {
             let przejete = if ok {
                 mapa.get("przejete").is_some_and(prawdziwa)
@@ -2617,10 +2579,7 @@ async fn sledz_agenta(podglad: Arc<Podglad>) {
         };
         if zmiana {
             let wiad = tekst_agenta(agent);
-            let widzowie: Vec<Arc<Widz>> = zablokuj(&podglad.polaczenia)
-                .values()
-                .cloned()
-                .collect();
+            let widzowie: Vec<Arc<Widz>> = zablokuj(&podglad.polaczenia).values().cloned().collect();
             for widz in widzowie {
                 widz.daj_tekst(wiad.clone());
             }
@@ -2753,9 +2712,7 @@ async fn podglad_ws(ws: WebSocketUpgrade, State(podglad): State<Arc<Podglad>>) -
 
 pub(crate) fn router(home: PathBuf) -> Router {
     let podglad = Arc::new(Podglad::z_otoczenia(home));
-    Router::new()
-        .route("/podglad/ws", get(podglad_ws))
-        .with_state(podglad)
+    Router::new().route("/podglad/ws", get(podglad_ws)).with_state(podglad)
 }
 
 fn uklad_natywny() -> Result<Uklad, String> {
@@ -2802,14 +2759,9 @@ fn manifest_plik(app: &Path, nazwa: &str) -> Result<(String, Value), String> {
             tekst_sciezki(&lock)
         )
     })?;
-    let ma_sume = plik
-        .as_object()
-        .and_then(|m| m.get("sha256"))
-        .is_some_and(prawdziwa);
+    let ma_sume = plik.as_object().and_then(|m| m.get("sha256")).is_some_and(prawdziwa);
     if !ma_sume {
-        return Err(format!(
-            "{nazwa}: wpis w manifeście bez pliku z sumą dla tej platformy"
-        ));
+        return Err(format!("{nazwa}: wpis w manifeście bez pliku z sumą dla tej platformy"));
     }
     Ok((wersja, plik))
 }
@@ -2874,13 +2826,8 @@ fn zapisz_wpis(u: &Uklad, klucz: &str, nowy: &Value) -> Result<bool, String> {
     }
     dane.insert(klucz.to_owned(), nowy.clone());
     let tekst = format!("{}\n", dumps(&Value::Object(dane), false, true, Some(2)));
-    jarvo_rdzen::przenosne::zapisz_atomowo(
-        &u.stan.join("narzedzia.json"),
-        tekst.as_bytes(),
-        None,
-        20,
-    )
-    .map_err(|e| e.to_string())?;
+    jarvo_rdzen::przenosne::zapisz_atomowo(&u.stan.join("narzedzia.json"), tekst.as_bytes(), None, 20)
+        .map_err(|e| e.to_string())?;
     let cel = u.stan.join("srodowisko.json");
     if cel.is_file() {
         let ust = wczytaj_json(&u.stan.join("ustawienia.json"));
@@ -2896,14 +2843,8 @@ fn zapisz_wpis(u: &Uklad, klucz: &str, nowy: &Value) -> Result<bool, String> {
             }
         }
         let narz = jarvo_rdzen::srodowisko::narzedzia(u);
-        let env = jarvo_rdzen::srodowisko::srodowisko(
-            u,
-            &Value::Object(baza),
-            None,
-            Some(&narz),
-            None,
-        )
-        .map_err(|e| e.to_string())?;
+        let env = jarvo_rdzen::srodowisko::srodowisko(u, &Value::Object(baza), None, Some(&narz), None)
+            .map_err(|e| e.to_string())?;
         jarvo_rdzen::srodowisko::zapisz(u, &env, Some(&narz), None).map_err(|e| e.to_string())?;
     }
     Ok(true)
@@ -2921,13 +2862,8 @@ fn wpis_pliku(plik: &Value) -> Result<jarvo_rdzen::pobieracz::WpisPliku, String>
         }
     };
     let opcjonalny_tekst = |klucz: &str| -> Option<String> {
-        mapa.get(klucz).and_then(|v| {
-            if prawdziwa(v) {
-                Some(tekst_pythona(v))
-            } else {
-                None
-            }
-        })
+        mapa.get(klucz)
+            .and_then(|v| if prawdziwa(v) { Some(tekst_pythona(v)) } else { None })
     };
     let liczba = |klucz: &str| -> i64 {
         mapa.get(klucz)
@@ -2953,13 +2889,9 @@ fn wpis_pliku(plik: &Value) -> Result<jarvo_rdzen::pobieracz::WpisPliku, String>
     Ok(jarvo_rdzen::pobieracz::WpisPliku {
         url: tekst("url")?,
         sha256: tekst("sha256")?,
-        rozmiar: mapa.get("rozmiar").and_then(|v| {
-            if prawdziwa(v) {
-                int_z_wartosci(v).ok()
-            } else {
-                None
-            }
-        }),
+        rozmiar: mapa
+            .get("rozmiar")
+            .and_then(|v| if prawdziwa(v) { int_z_wartosci(v).ok() } else { None }),
         format: opcjonalny_tekst("format"),
         usun_poziom: liczba("usun_poziom"),
         nazwa_pliku: opcjonalny_tekst("nazwa_pliku"),
@@ -2986,9 +2918,7 @@ fn narzedzia_natywne(app: &Path) -> Result<(String, PathBuf), String> {
         Err(_) => None,
     };
     let Some(katalog_pt) = katalog_pt else {
-        return Err(
-            "Brak adb Jarva. Zainstaluje go polecenie jarvo android (z licencją Google).".to_owned(),
-        );
+        return Err("Brak adb Jarva. Zainstaluje go polecenie jarvo android (z licencją Google).".to_owned());
     };
     let adb = katalog_pt.join(if cfg!(windows) { "adb.exe" } else { "adb" });
     let adb_tekst = tekst_sciezki(&adb);
@@ -2998,23 +2928,21 @@ fn narzedzia_natywne(app: &Path) -> Result<(String, PathBuf), String> {
             tekst_sciezki(&u.root)
         ));
     }
-    let (wersja, plik) = manifest_plik(app, NARZEDZIE_SERWERA)
-        .map_err(|e| format!("Nie pobrałem scrcpy-server: {e}"))?;
+    let (wersja, plik) =
+        manifest_plik(app, NARZEDZIE_SERWERA).map_err(|e| format!("Nie pobrałem scrcpy-server: {e}"))?;
     let katalog = u
         .program
         .join("narzedzia")
         .join(NARZEDZIE_SERWERA)
         .join(jarvo_rdzen::pobieracz::katalog_wersji(&wersja));
-    let spis = spis_narzedzia(&wersja, &plik, &katalog)
-        .map_err(|e| format!("Nie pobrałem scrcpy-server: {e}"))?;
+    let spis = spis_narzedzia(&wersja, &plik, &katalog).map_err(|e| format!("Nie pobrałem scrcpy-server: {e}"))?;
     if !gotowy_katalog(&katalog, &plik) {
         let zamek = jarvo_rdzen::przenosne::Zamek::new(&u.stan.join("przy-uzyciu.lock"), true);
         let _blokada = zamek
             .zajmij(&mut || Ok(()))
             .map_err(|e| format!("Nie pobrałem scrcpy-server: {e}"))?;
         if !gotowy_katalog(&katalog, &plik) {
-            let wpis = wpis_pliku(&plik)
-                .map_err(|e| format!("Nie pobrałem scrcpy-server: {e}"))?;
+            let wpis = wpis_pliku(&plik).map_err(|e| format!("Nie pobrałem scrcpy-server: {e}"))?;
             let mut wyjscie = jarvo_rdzen::pobieracz::Stderr;
             let mut opcje = jarvo_rdzen::pobieracz::OpcjeInstalacji::<jarvo_rdzen::blad::Blad> {
                 pasek: false,

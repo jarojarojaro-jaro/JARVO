@@ -141,7 +141,11 @@ static NAZWA_SIECI_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\A[a-z0-9]([a-z0-9-]{0,62})(\.[a-z0-9]([a-z0-9-]{0,62}))*\z").expect("wzór nazwy MagicDNS")
 });
 static PORT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A:\d+\z").expect("wzór portu w autorytecie"));
-static GZIP_PAMIEC: LazyLock<Mutex<Vec<(KluczGzip, Vec<u8>)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
+type PamiecGzip = Mutex<Vec<(KluczGzip, Vec<u8>)>>;
+static GZIP_PAMIEC: LazyLock<PamiecGzip> = LazyLock::new(|| Mutex::new(Vec::new()));
+
+#[cfg(test)]
+mod testy;
 
 const B64: GeneralPurpose = GeneralPurpose::new(
     &base64::alphabet::URL_SAFE,

@@ -999,9 +999,7 @@ fn aktywne_zgody(zgody: &[Map<String, Value>], teraz: f64) -> Vec<Map<String, Va
         if !(zlecenie && adresat && uzyta_none && w_terminie) {
             continue;
         }
-        let poddomena = sklep
-            .match_indices('.')
-            .any(|(i, _)| nowsze.contains(&sklep[i + 1..]));
+        let poddomena = sklep.match_indices('.').any(|(i, _)| nowsze.contains(&sklep[i + 1..]));
         if !posrednik(Some(sklep.as_str())) && !poddomena {
             do_przekazania.push(z.clone());
         }

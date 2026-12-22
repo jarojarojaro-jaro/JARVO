@@ -23,10 +23,7 @@ struct Zapis {
     ma_proxy: bool,
 }
 
-async fn lokalny_handler(
-    State(zapisy): State<Arc<Mutex<Vec<Zapis>>>>,
-    req: Request,
-) -> Response {
+async fn lokalny_handler(State(zapisy): State<Arc<Mutex<Vec<Zapis>>>>, req: Request) -> Response {
     let naglowek = |nazwa: &str| {
         req.headers()
             .get(nazwa)
@@ -85,16 +82,10 @@ fn brama_test(
     fs::write(&sc.sekret, format!("{sekret}\n")).ok()?;
     fs::create_dir_all(&sc.klucze).ok()?;
     for (kod, wygasa) in klucze {
-        fs::write(
-            sc.klucze.join(skrot(kod)),
-            format!("{{\"wygasa\":{wygasa}}}"),
-        )
-        .ok()?;
+        fs::write(sc.klucze.join(skrot(kod)), format!("{{\"wygasa\":{wygasa}}}")).ok()?;
     }
     let zapisy = Arc::new(Mutex::new(Vec::new()));
-    let lokalny = Router::new()
-        .fallback(lokalny_handler)
-        .with_state(zapisy.clone());
+    let lokalny = Router::new().fallback(lokalny_handler).with_state(zapisy.clone());
     let stan = Arc::new(BramkaStan {
         lokalny,
         klucz: Arc::new("klucz-sesji-testowy".to_owned()),
@@ -128,11 +119,7 @@ fn zapisz_sekret(sc: &Sciezki, sekret: &str) {
 
 fn zapisz_klucz(sc: &Sciezki, kod: &str, wygasa: i64) {
     fs::create_dir_all(&sc.klucze).expect("katalog kluczy");
-    fs::write(
-        sc.klucze.join(skrot(kod)),
-        format!("{{\"wygasa\":{wygasa}}}"),
-    )
-    .expect("plik klucza");
+    fs::write(sc.klucze.join(skrot(kod)), format!("{{\"wygasa\":{wygasa}}}")).expect("plik klucza");
 }
 
 fn teraz_za(sekundy: i64) -> i64 {
@@ -159,9 +146,7 @@ async fn zapytaj(
             HeaderValue::from_str(wartosc).expect("wartość nagłówka"),
         );
     }
-    let mut req = budowniczy
-        .body(Body::from(cialo.to_vec()))
-        .expect("żądanie testowe");
+    let mut req = budowniczy.body(Body::from(cialo.to_vec())).expect("żądanie testowe");
     let ip: IpAddr = klient.parse().expect("adres klienta");
     req.extensions_mut().insert(ConnectInfo(SocketAddr::new(ip, 51000)));
     let odp = app.clone().oneshot(req).await.expect("odpowiedź");
@@ -250,10 +235,7 @@ async fn logowanie_sukces_ciastka_i_klucz_jednorazowy() {
         assert!(ciastko.contains("SameSite=lax"));
     }
     let wiek_at = max_age(at_ciastko);
-    assert!(
-        (CZAS_DOSTEPU - 5..=CZAS_DOSTEPU).contains(&wiek_at),
-        "{wiek_at}"
-    );
+    assert!((CZAS_DOSTEPU - 5..=CZAS_DOSTEPU).contains(&wiek_at), "{wiek_at}");
     assert_eq!(max_age(rt_ciastko), CZAS_ODSWIEZENIA);
     assert_eq!(max_age(dostawca), CZAS_ODSWIEZENIA);
     let at = ciastko_wartosc(&ciasteczka, CIASTKO_AT);
@@ -263,12 +245,7 @@ async fn logowanie_sukces_ciastka_i_klucz_jednorazowy() {
     assert!(!sesje.sprawdz(rt));
     assert!(sesje.odswiez(rt).is_some());
     assert!(!stan.sc.klucze.join(skrot(KOD)).exists());
-    assert_eq!(
-        fs::read_dir(&stan.sc.klucze)
-            .expect("katalog kluczy")
-            .count(),
-        0
-    );
+    assert_eq!(fs::read_dir(&stan.sc.klucze).expect("katalog kluczy").count(), 0);
     assert!(zablokuj(&stan.zapisy).is_empty());
 
     let powtorka = json!({"password": KOD}).to_string();
@@ -457,10 +434,7 @@ async fn sesja_dostep_odswiezenie_ciastka_i_wylogowanie() {
         .await;
         assert_eq!(status, StatusCode::FOUND, "{metoda}");
         assert!(tresc.is_empty());
-        assert_eq!(
-            wartosci_naglowka(&naglowki, "location"),
-            vec!["/login"]
-        );
+        assert_eq!(wartosci_naglowka(&naglowki, "location"), vec!["/login"]);
         let skasowane = wartosci_naglowka(&naglowki, "set-cookie");
         assert_eq!(skasowane.len(), 9);
         for v in &skasowane {
@@ -499,29 +473,13 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
         } else {
             vec![("host", zly)]
         };
-        let (status, _, tresc) = zapytaj(
-            &stan.app,
-            "GET",
-            "/api/sessions",
-            &naglowki,
-            b"",
-            "192.0.2.10",
-        )
-        .await;
+        let (status, _, tresc) = zapytaj(&stan.app, "GET", "/api/sessions", &naglowki, b"", "192.0.2.10").await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{zly}");
         let tekst = String::from_utf8(tresc).expect("treść");
         assert!(tekst.contains("Invalid Host header"), "{zly}: {tekst}");
         let mut naglowki_ws = naglowki;
         naglowki_ws.push(("upgrade", "websocket"));
-        let (status, _, tresc) = zapytaj(
-            &stan.app,
-            "GET",
-            "/api/ws",
-            &naglowki_ws,
-            b"",
-            "192.0.2.10",
-        )
-        .await;
+        let (status, _, tresc) = zapytaj(&stan.app, "GET", "/api/ws", &naglowki_ws, b"", "192.0.2.10").await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{zly}");
         assert!(tresc.is_empty());
     }
@@ -562,20 +520,10 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
             wartosci_naglowka(&naglowki, "location"),
             vec!["/login?next=%2Fjarvo%3Ftab%3Dczat"]
         );
-        let (status, naglowki, _) = zapytaj(
-            &stan.app,
-            "GET",
-            "/",
-            &[("host", dobry.as_str())],
-            b"",
-            "192.0.2.10",
-        )
-        .await;
+        let (status, naglowki, _) =
+            zapytaj(&stan.app, "GET", "/", &[("host", dobry.as_str())], b"", "192.0.2.10").await;
         assert_eq!(status, StatusCode::FOUND);
-        assert_eq!(
-            wartosci_naglowka(&naglowki, "location"),
-            vec!["/login?next=%2F"]
-        );
+        assert_eq!(wartosci_naglowka(&naglowki, "location"), vec!["/login?next=%2F"]);
         let (status, _, _) = zapytaj(
             &stan.app,
             "POST",
@@ -622,11 +570,7 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
             &stan.app,
             "POST",
             "/api/x",
-            &[
-                ("host", host.as_str()),
-                ("cookie", cookie.as_str()),
-                ("origin", zly),
-            ],
+            &[("host", host.as_str()), ("cookie", cookie.as_str()), ("origin", zly)],
             b"",
             "192.0.2.10",
         )
@@ -906,8 +850,8 @@ async fn porcja_dostepu_roznicowy() {
 }
 
 fn wczytaj_plik(sciezka: &Path) -> Vec<(usize, Value)> {
-    let tekst = fs::read_to_string(sciezka)
-        .unwrap_or_else(|_| panic!("nie można odczytać pliku z JARVO_PORCJA_DOSTEPU"));
+    let tekst =
+        fs::read_to_string(sciezka).unwrap_or_else(|_| panic!("nie można odczytać pliku z JARVO_PORCJA_DOSTEPU"));
     let mut przypadki = Vec::new();
     for (indeks, linia) in tekst.lines().enumerate() {
         if linia.trim().is_empty() {
@@ -1086,15 +1030,21 @@ async fn porownaj_bramke(dane: &Value, oczekiwane: &Value) -> bool {
     let Some(stan) = brama_test(sekret, &klucze, &hosty, lokalny, https) else {
         return false;
     };
-    for (zad, oczekiwana) in zadania.iter().zip(oczek.iter()) {
+    let mut zgodne = true;
+    for (i, (zad, oczekiwana)) in zadania.iter().zip(oczek.iter()).enumerate() {
         let Some(wynik) = wykonaj_zadanie(&stan, zad).await else {
             return false;
         };
         if !rowne_json(&wynik, oczekiwana) {
-            return false;
+            for pole in ["status", "naglowki", "cialo"] {
+                if wynik[pole] != oczekiwana[pole] {
+                    eprintln!("bramka: żądanie {i}, różnica: {pole}");
+                }
+            }
+            zgodne = false;
         }
     }
-    true
+    zgodne
 }
 
 async fn wykonaj_zadanie(stan: &BramaTest, zad: &Value) -> Option<Value> {
@@ -1124,17 +1074,13 @@ async fn wykonaj_zadanie(stan: &BramaTest, zad: &Value) -> Option<Value> {
     let ws = zad.get("ws").and_then(Value::as_bool).unwrap_or(false);
     if ws
         && !pary.iter().any(|(nazwa, wartosc)| {
-            nazwa.eq_ignore_ascii_case("upgrade")
-                && wartosc.to_ascii_lowercase().contains("websocket")
+            nazwa.eq_ignore_ascii_case("upgrade") && wartosc.to_ascii_lowercase().contains("websocket")
         })
     {
         pary.push(("upgrade".to_owned(), "websocket".to_owned()));
     }
     let cialo = zad.get("cialo").and_then(Value::as_str).unwrap_or("");
-    let klient = zad
-        .get("klient")
-        .and_then(Value::as_str)
-        .unwrap_or("192.0.2.10");
+    let klient = zad.get("klient").and_then(Value::as_str).unwrap_or("192.0.2.10");
     let mut budowniczy = Request::builder().method(metoda).uri(uri.as_str());
     for (nazwa, wartosc) in &pary {
         budowniczy = budowniczy.header(
@@ -1142,12 +1088,9 @@ async fn wykonaj_zadanie(stan: &BramaTest, zad: &Value) -> Option<Value> {
             HeaderValue::from_str(wartosc.as_str()).ok()?,
         );
     }
-    let mut req = budowniczy
-        .body(Body::from(cialo.as_bytes().to_vec()))
-        .ok()?;
+    let mut req = budowniczy.body(Body::from(cialo.as_bytes().to_vec())).ok()?;
     let ip: IpAddr = klient.parse().ok()?;
-    req.extensions_mut()
-        .insert(ConnectInfo(SocketAddr::new(ip, 51000)));
+    req.extensions_mut().insert(ConnectInfo(SocketAddr::new(ip, 51000)));
     let odp = stan.app.clone().oneshot(req).await.ok()?;
     znormalizuj_odpowiedz(odp).await
 }
@@ -1185,21 +1128,9 @@ fn przypadki_wbudowane() -> Vec<(usize, Value)> {
         "\"login_url\": \"/login\", \"jarvo\": \"panel-siec\"}"
     );
     let lista = vec![
-        przypadek(
-            "nazwa_hosta",
-            json!("192.0.2.9:9119"),
-            json!("192.0.2.9"),
-        ),
-        przypadek(
-            "nazwa_hosta",
-            json!("http://192.0.2.9"),
-            json!(""),
-        ),
-        przypadek(
-            "nazwa_hosta",
-            json!("[2001:db8::9]:9119"),
-            json!("2001:db8::9"),
-        ),
+        przypadek("nazwa_hosta", json!("192.0.2.9:9119"), json!("192.0.2.9")),
+        przypadek("nazwa_hosta", json!("http://192.0.2.9"), json!("")),
+        przypadek("nazwa_hosta", json!("[2001:db8::9]:9119"), json!("2001:db8::9")),
         przypadek(
             "origin_dobry",
             json!({"origin": "http://192.0.2.9:9119", "hosty": [ADRES, NAZWA]}),
@@ -1221,11 +1152,7 @@ fn przypadki_wbudowane() -> Vec<(usize, Value)> {
             json!(""),
         ),
         przypadek("rozbij_next", json!("https://zly.example/"), json!(["", ""])),
-        przypadek(
-            "rozbij_next",
-            json!("/jarvo?tab=czat#x"),
-            json!(["/jarvo", "tab=czat"]),
-        ),
+        przypadek("rozbij_next", json!("/jarvo?tab=czat#x"), json!(["/jarvo", "tab=czat"])),
         przypadek("publiczna", json!("/assets/app.js"), json!(true)),
         przypadek("publiczna", json!("/api/x"), json!(false)),
         przypadek(

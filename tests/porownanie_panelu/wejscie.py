@@ -1,5 +1,7 @@
 """Próba wejścia do panelu wobec prywatnego serwera HTTP/WS na pętli zwrotnej."""
 import socket
+import subprocess
+import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -44,21 +46,36 @@ class Dashboard(BaseHTTPRequestHandler):
         self.wfile.write(dane)
 
 
-def websocket(port, token):
+def websocket(port, token, podglad=False):
+    sciezka = '/api/plugins/jarvo-hq/podglad/ws' if podglad else '/api/chat/ws'
     with socket.create_connection(('127.0.0.1', port), timeout=5) as s, s.makefile('rb') as f:
-        s.sendall((f'GET /api/chat/ws?token={token} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n'
+        s.sendall((f'GET {sciezka}?token={token} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n'
                    'Upgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\n'
                    'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n').encode())
         status = int(f.readline().split()[1])
         if status == 101:
             while (linia := f.readline()) != b'\r\n':
                 assert linia
+            if podglad:
+                def ramka():
+                    typ, n = f.read(2)
+                    assert typ == 0x81 and n <= 126
+                    if n == 126:
+                        n = int.from_bytes(f.read(2), 'big')
+                    return f.read(n)
+
+                pierwsza = ramka()
+                maska = b'\x01\x02\x03\x04'
+                for dane in (b'{', b'[]', b'{"typ":"ping","t":17}'):
+                    s.sendall(bytes([0x81, 0x80 | len(dane)]) + maska +
+                              bytes(b ^ maska[i % 4] for i, b in enumerate(dane)))
+                return pierwsza + b'\n' + ramka()
             s.sendall(b'\x81\x82\x01\x02\x03\x04ni')
             assert f.read(8) == b'\x81\x02ok\x88\x02\x03\xe8'
         return status
 
 
-def sprawdz(serwer, panel, env, katalog):
+def sprawdz(serwer, panel, env, katalog, archiwum):
     with ThreadingHTTPServer(('127.0.0.1', 0), Dashboard) as hermes:
         hermes.zadania = []
         threading.Thread(target=hermes.serve_forever, daemon=True).start()
@@ -76,6 +93,14 @@ def sprawdz(serwer, panel, env, katalog):
             assert c.get(url).status_code == 200
             assert c.get('/api/plugins/jarvo-hq/nieznana').status_code == 404
             assert websocket(port, 'zly') == 403
+            assert websocket(port, 'zly', True) == 403
+            wzor = subprocess.check_output([sys.executable, '-c', '''
+import asyncio, time, podglad_zywo as p
+stan = asyncio.run(p.Podglad.z_otoczenia().urzadzenia())
+print(p.tekst(typ="witaj", czas=time.time()*1000, **stan))
+print(p.tekst(typ="pong", t=17, s=time.time()*1000), end="")
+'''], env=env, cwd=archiwum / 'hq/plugin')
+            assert websocket(port, env['JARVO_PANEL_KEY'], True) == wzor
             assert not hermes.zadania
             r = c.get('/jarvo')
             assert env['JARVO_PANEL_KEY'] in r.text and 'window.__HERMES_SESSION_TOKEN__' in r.text

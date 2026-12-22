@@ -8,12 +8,12 @@ publish.workspace = true
 
 [dependencies]
 async-stream.workspace = true
-axum.workspace = true
+axum = { workspace = true, features = ["ws"] }
 base64.workspace = true
 chrono.workspace = true
 crc32fast.workspace = true
 flate2 = { workspace = true, features = ["zlib"] }
-futures-util.workspace = true
+futures-util = { workspace = true, features = ["sink"] }
 getrandom.workspace = true
 hmac.workspace = true
 hyper.workspace = true

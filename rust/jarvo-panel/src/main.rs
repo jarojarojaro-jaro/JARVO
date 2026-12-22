@@ -24,6 +24,7 @@ mod os_floty;
 mod os_rozmowy;
 mod platnosci;
 mod pliki;
+mod podglad_zywo;
 #[cfg(test)]
 mod porownanie;
 mod przebiegi;
@@ -90,7 +91,7 @@ async fn uruchom() -> Result<(), String> {
     let hub = strumien::Hub::default();
     let klucz = Arc::new(klucz);
     let (aplikacja, rejestr, obserwator) =
-        aplikacja(home, klucz.clone(), hub.clone(), hermes_port, adres.port(), proba);
+        aplikacja(home, klucz.clone(), hub.clone(), hermes_port, adres.port(), proba)?;
     let siec = dostep::uruchom(rejestr.home(), adres.port(), aplikacja.clone(), klucz).await?;
     {
         let mut wyjscie = std::io::stdout().lock();
@@ -180,10 +181,11 @@ fn aplikacja(
     hermes_port: u16,
     port: u16,
     proba: bool,
-) -> (Router, rejestr::Rejestr, Option<obserwator::Obserwator>) {
+) -> Result<(Router, rejestr::Rejestr, Option<obserwator::Obserwator>), String> {
     let brama = brama::Brama::z_profilami(home.clone());
     let rej = rejestr::Rejestr::nowy(home.clone(), hub.clone(), brama);
     let obserwator = if std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1") {
+        platnosci::odzyskaj_zgody(&rej)?;
         rej.start();
         zbieracz::uruchom(home.clone(), hub.clone());
         Some(obserwator::uruchom(rej.clone()))
@@ -208,13 +210,14 @@ fn aplikacja(
         .merge(aplikacje::router(home.clone()))
         .merge(aplikacja::router(home.clone(), hub.clone()))
         .merge(pliki::router(home.clone()))
+        .merge(podglad_zywo::router(home.clone()))
         .merge(linki::router(home.clone()))
         .merge(mozg_zrodla::router(home))
         .merge(strumien::router(hub));
     let trasy = Router::new()
         .nest(PREFIX_WTYCZKI, hq)
         .route_layer(middleware::from_fn(wymagaj_csrf));
-    (wejscie::router(trasy, hermes_port, port, klucz, proba), rej, obserwator)
+    Ok((wejscie::router(trasy, hermes_port, port, klucz, proba), rej, obserwator))
 }
 
 async fn wymagaj_csrf(OriginalUri(uri): OriginalUri, req: Request, next: Next) -> Response {
@@ -536,6 +539,7 @@ mod testy {
             9119,
             false,
         )
+        .expect("uruchomienie panelu")
         .0
     }
 

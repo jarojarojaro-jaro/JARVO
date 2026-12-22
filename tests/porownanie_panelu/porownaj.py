@@ -262,7 +262,7 @@ def proba(archiwum, panel, zegar, katalog):
         assert a == b, (n, a, b)
     assert po_rust == pliki(home)
     print(f'SSE i wznowienia: {len(rust)-1} żądań, różnice HTTP/proces i plików: 0')
-    wejscie.sprawdz(serwer, panel, env, katalog)
+    wejscie.sprawdz(serwer, panel, env, katalog, archiwum)
     walidacja_rozmow(archiwum, panel, oryginal, env, katalog)
     if bledy_http:
         raise SystemExit(1)
