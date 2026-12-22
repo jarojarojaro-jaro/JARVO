@@ -66,6 +66,16 @@ SLOWA = json.dumps([
     {"start": 0.8, "end": 1.2, "text": "dobry"},
     {"start": 1.3, "end": 2.0, "text": "film"},
 ]).encode()
+PROJEKT = json.dumps({
+    "version": 1, "format": "orig", "canvas": {"w": 320, "h": 180, "fps": 30},
+    "clips": [
+        {"id": "c1", "src": "film.mp4", "kind": "video", "in": 0, "out": 2, "speed": 1,
+         "volume": 1, "muted": False, "fit": "contain"},
+        {"id": "c2", "src": "film.mp4", "kind": "video", "in": 0, "out": 2, "speed": 1,
+         "volume": 1, "muted": False, "fit": "contain"},
+    ],
+    "texts": [], "audio": [],
+}).encode()
 
 
 def przypadki():
@@ -94,6 +104,20 @@ def przypadki():
     yield ("napisy", ["film.mp4", "--slowa", "slowa.json"], {"film.mp4": film, "slowa.json": SLOWA}, b"")
     yield ("napisy", ["sprawdz", "in.srt"], {"in.srt": SRT}, b"")
     yield ("napisy", ["tlumaczenie", "in.srt", "tlum.txt"], {"in.srt": SRT, "tlum.txt": b"Good morning everyone\n\nIt is a short film\n"}, b"")
+    proj = {"film.mp4": film, "film.edycja.json": PROJEKT}
+    yield ("projekt", ["pokaz", "film.mp4"], proj, b"")
+    yield ("projekt", ["sprawdz", "film.mp4"], proj, b"")
+    yield ("projekt", ["kadr", "film.mp4", "c1", "--wypelnij", "--fx", "0.4", "--fy", "0.35", "--zoom", "1.15"], proj, b"")
+    yield ("projekt", ["kolor", "film.mp4", "c1", "--look", "analog", "--sila", "0.5"], proj, b"")
+    yield ("projekt", ["przejscie", "film.mp4", "c1", "--typ", "fade", "--dlugosc", "0.5"], proj, b"")
+    yield ("projekt", ["usun", "film.mp4", "c2"], proj, b"")
+    yield ("projekt", ["eksport-nle", "film.mp4", "--format", "fcpxml", "-o", "out.fcpxml"], proj, b"")
+    yield ("projekt", ["render", "film.mp4", "--out", "out.mp4"], {"film.mp4": film, "film.edycja.json": json.dumps({
+        "version": 1, "format": "orig", "canvas": {"w": 320, "h": 180, "fps": 30},
+        "clips": [{"id": "c1", "src": "film.mp4", "kind": "video", "in": 0, "out": 2, "speed": 1,
+                   "volume": 1, "muted": False, "fit": "contain"}],
+        "texts": [], "audio": [],
+    }).encode()}, b"")
     yield ("retime", ["--help"], {}, b"")
     yield ("retime", ["mapuj", "k.json", "1", "6", "-2"], {"k.json": KOTWICE}, b"")
     yield (
