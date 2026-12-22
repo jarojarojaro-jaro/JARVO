@@ -1792,7 +1792,7 @@ fn obejrzyj(
         .and_then(Value::as_i64)
         .ok_or_else(|| traceback("KeyError", "'height'"))?;
     let sdr = v.get("sdr").and_then(Value::as_str).unwrap_or("").to_owned();
-    let (ciecia, z_projektu, skad) = ciecia_filmu(film, prog, dur)?;
+    let (ciecia, z_projektu, ciecia_z) = ciecia_filmu(film, prog, dur)?;
     let krok = match co {
         Some(c) if c != 0.0 => c,
         _ => krok_obejrzenia(dur),
@@ -1907,7 +1907,7 @@ fn obejrzyj(
         "ciecia".to_owned(),
         Value::Array(ciecia.iter().map(|&t| f64_value(t)).collect()),
     );
-    res.insert("ciecia_z".to_owned(), Value::String(skad.clone()));
+    res.insert("ciecia_z".to_owned(), Value::String(ciecia_z));
     res.insert("arkusze".to_owned(), Value::Array(arkusze));
     res.insert(
         "klatki".to_owned(),
