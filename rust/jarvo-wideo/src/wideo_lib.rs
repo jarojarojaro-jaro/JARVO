@@ -21,9 +21,9 @@ use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 use jarvo_rdzen::blad::{Blad, Rodzaj};
 use jarvo_rdzen::fundament::{json as fjson, proces, skrot, tekst as ftekst};
-use jarvo_rdzen::przenosne::{self, Kodowanie};
 use jarvo_rdzen::profiles_eksperyment;
 use jarvo_rdzen::profiles_fakty;
+use jarvo_rdzen::przenosne::{self, Kodowanie};
 use jarvo_rdzen::system;
 
 use crate::edytor::{self, Dane, ZasadyNapisy};
@@ -69,11 +69,11 @@ pub const EDGE_FALLBACK: [(&str, &str); 2] = [
 ];
 
 pub fn bez_klamer(text: &str) -> String {
-    text.replace('{', "").replace('}', "")
+    text.replace(['{', '}'], "")
 }
 
 pub fn parse_format(fmt: &str) -> Result<(i64, i64), Blad> {
-    let f = system::py_strip(fmt).replace('x', ":").replace('/', ":");
+    let f = system::py_strip(fmt).replace(['x', '/'], ":");
     for (nazwa, rozmiar) in FORMATS {
         if nazwa == f {
             return Ok(rozmiar);
@@ -115,13 +115,13 @@ pub fn even(n: f64) -> i64 {
 /// Wspólny cache Wideografa (pobrane ujęcia, lektor, znormalizowane sceny).
 pub fn cache_dir(parts: &[&str]) -> Result<PathBuf, Blad> {
     let mut baza: Option<OsString> = std::env::var_os("JARVO_WIDEO_CACHE").filter(|v| !v.is_empty());
-    if baza.is_none() {
-        if let Some(dane) = std::env::var_os("JARVO_DATA_DIR").filter(|v| !v.is_empty()) {
-            let mut p = PathBuf::from(dane);
-            p.push("cache");
-            p.push("wideo");
-            baza = Some(p.into_os_string());
-        }
+    if baza.is_none()
+        && let Some(dane) = std::env::var_os("JARVO_DATA_DIR").filter(|v| !v.is_empty())
+    {
+        let mut p = PathBuf::from(dane);
+        p.push("cache");
+        p.push("wideo");
+        baza = Some(p.into_os_string());
     }
     let base = match baza {
         Some(v) => PathBuf::from(v),
@@ -259,21 +259,16 @@ pub fn _pamiec_windows() -> Option<(f64, f64)> {
 pub fn wolna_pamiec() -> (f64, f64) {
     if let Ok(limit_s) = fs::read_to_string("/sys/fs/cgroup/memory.max") {
         let limit_s = system::py_strip(&limit_s);
-        if !limit_s.is_empty() && limit_s.chars().all(|c| c.is_ascii_digit()) {
-            if let Ok(limit) = limit_s.parse::<u64>() {
-                if limit > 0 {
-                    if let Ok(cur_s) = fs::read_to_string("/sys/fs/cgroup/memory.current") {
-                        if let Ok(cur) = system::py_strip(&cur_s).parse::<u64>() {
-                            let wolne = limit as i128 - cur as i128;
-                            let wolne_f = wolne as f64;
-                            return (
-                                100.0 * wolne_f / limit as f64,
-                                wolne_f / 1_073_741_824.0,
-                            );
-                        }
-                    }
-                }
-            }
+        if !limit_s.is_empty()
+            && limit_s.chars().all(|c| c.is_ascii_digit())
+            && let Ok(limit) = limit_s.parse::<u64>()
+            && limit > 0
+            && let Ok(cur_s) = fs::read_to_string("/sys/fs/cgroup/memory.current")
+            && let Ok(cur) = system::py_strip(&cur_s).parse::<u64>()
+        {
+            let wolne = limit as i128 - cur as i128;
+            let wolne_f = wolne as f64;
+            return (100.0 * wolne_f / limit as f64, wolne_f / 1_073_741_824.0);
         }
     }
     if let Ok(info) = fs::read_to_string("/proc/meminfo") {
@@ -292,10 +287,10 @@ pub fn wolna_pamiec() -> (f64, f64) {
                 }
             }
         }
-        if let (Some(a), Some(t)) = (avail, total) {
-            if t > 0 {
-                return (100.0 * a as f64 / t as f64, a as f64 / 1_048_576.0);
-            }
+        if let (Some(a), Some(t)) = (avail, total)
+            && t > 0
+        {
+            return (100.0 * a as f64 / t as f64, a as f64 / 1_048_576.0);
         }
     }
     if let Some(wynik) = _pamiec_windows() {
@@ -374,19 +369,9 @@ pub fn zablokuj(plik: &File, czekaj: bool) -> Result<bool, Blad> {
         const LOCKFILE_EXCLUSIVE_LOCK: u32 = 0x0000_0002;
         loop {
             let mut o = nakladka_blokady();
-            let flagi =
-                LOCKFILE_EXCLUSIVE_LOCK | (if czekaj { 0 } else { LOCKFILE_FAIL_IMMEDIATELY });
+            let flagi = LOCKFILE_EXCLUSIVE_LOCK | (if czekaj { 0 } else { LOCKFILE_FAIL_IMMEDIATELY });
             // SAFETY: uchwyt otwartego pliku, struktura OVERLAPPED z przesunięciem na BAJT_BLOKADY.
-            let ok = unsafe {
-                LockFileEx(
-                    plik.as_raw_handle() as *mut std::ffi::c_void,
-                    flagi,
-                    0,
-                    1,
-                    0,
-                    &mut o,
-                )
-            };
+            let ok = unsafe { LockFileEx(plik.as_raw_handle() as *mut std::ffi::c_void, flagi, 0, 1, 0, &mut o) };
             if ok != 0 {
                 return Ok(true);
             }
@@ -422,15 +407,7 @@ pub fn odblokuj(plik: &File) -> Result<(), Blad> {
         use std::os::windows::io::AsRawHandle;
         let mut o = nakladka_blokady();
         // SAFETY: uchwyt otwartego pliku i ta sama struktura OVERLAPPED co przy blokadzie.
-        let ok = unsafe {
-            UnlockFileEx(
-                plik.as_raw_handle() as *mut std::ffi::c_void,
-                0,
-                1,
-                0,
-                &mut o,
-            )
-        };
+        let ok = unsafe { UnlockFileEx(plik.as_raw_handle() as *mut std::ffi::c_void, 0, 1, 0, &mut o) };
         if ok == 0 {
             return Err(Blad::bez_sciezki(std::io::Error::last_os_error()));
         }
@@ -497,9 +474,7 @@ fn otworz_miejsce(path: &Path) -> Result<File, Blad> {
 }
 
 fn zajmij_miejsce(co: &str, czekaj_s: f64) -> Result<StrazMiejsca, Blad> {
-    if std::env::var_os("JARVO_RENDER_ZAJETE")
-        .is_some_and(|v| v.as_os_str() == OsStr::new("1"))
-    {
+    if std::env::var_os("JARVO_RENDER_ZAJETE").is_some_and(|v| v.as_os_str() == OsStr::new("1")) {
         return Ok(StrazMiejsca {
             plik: None,
             stare_zajete: None,
@@ -520,9 +495,7 @@ fn zajmij_miejsce(co: &str, czekaj_s: f64) -> Result<StrazMiejsca, Blad> {
     let katalog = std::env::var_os("JARVO_RENDER_KATALOG")
         .filter(|v| !v.is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            std::env::temp_dir().join(format!("jarvo-render-{}", _uzytkownik()))
-        });
+        .unwrap_or_else(|| std::env::temp_dir().join(format!("jarvo-render-{}", _uzytkownik())));
     fs::create_dir_all(&katalog).map_err(|e| Blad::systemu(e, &katalog))?;
     let start = Instant::now();
     let mut nastepny_komunikat = 0.0f64;
@@ -546,10 +519,7 @@ fn zajmij_miejsce(co: &str, czekaj_s: f64) -> Result<StrazMiejsca, Blad> {
             break match moje {
                 Some(p) => p,
                 None => {
-                    return Err(Blad::komunikat(
-                        Rodzaj::Runtime,
-                        "brak miejsca renderu",
-                    ));
+                    return Err(Blad::komunikat(Rodzaj::Runtime, "brak miejsca renderu"));
                 }
             };
         }
@@ -560,10 +530,7 @@ fn zajmij_miejsce(co: &str, czekaj_s: f64) -> Result<StrazMiejsca, Blad> {
         let czekam = start.elapsed().as_secs_f64();
         if czekam >= nastepny_komunikat {
             let powod = if mam_miejsce {
-                format!(
-                    "wolna pamięć < {}% przy trwającym renderze",
-                    edytor::py_g(prog)
-                )
+                format!("wolna pamięć < {}% przy trwającym renderze", edytor::py_g(prog))
             } else {
                 "wszystkie miejsca zajęte".to_owned()
             };
@@ -661,8 +628,7 @@ pub fn slugify(text: &str, limit: usize) -> String {
     }
 }
 
-static RE_NIE_ALNUM: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[^a-z0-9]+").expect("wzorzec slugify"));
+static RE_NIE_ALNUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^a-z0-9]+").expect("wzorzec slugify"));
 
 // ------------------------------------------------------------------ FFmpeg
 
@@ -692,12 +658,8 @@ fn json_parse(tekst: &str) -> Result<Value, Blad> {
 }
 
 fn float_tekstu(s: &str) -> Result<f64, Blad> {
-    fjson::parsuj::<f64>(s).ok_or_else(|| {
-        blad_wartosc(format!(
-            "could not convert string to float: {}",
-            system::repr_napisu(s)
-        ))
-    })
+    fjson::parsuj::<f64>(s)
+        .ok_or_else(|| blad_wartosc(format!("could not convert string to float: {}", system::repr_napisu(s))))
 }
 
 fn int_tekstu(s: &str) -> Result<i64, Blad> {
@@ -737,12 +699,7 @@ fn liczba_f64_value(x: f64) -> Value {
 
 fn env_biezace() -> HashMap<String, String> {
     std::env::vars_os()
-        .map(|(k, v)| {
-            (
-                k.to_string_lossy().into_owned(),
-                v.to_string_lossy().into_owned(),
-            )
-        })
+        .map(|(k, v)| (k.to_string_lossy().into_owned(), v.to_string_lossy().into_owned()))
         .collect()
 }
 
@@ -781,11 +738,7 @@ pub fn need(tool: &str) -> Result<String, Blad> {
 }
 
 /// Uruchom FFmpeg/ffprobe; przy błędzie zwraca `Rodzaj::Runtime` z ogonem stderr (pierwsze i ostatnie 6 linii).
-pub fn run<S: AsRef<str>>(
-    cmd: &[S],
-    cwd: Option<&Path>,
-    quiet: bool,
-) -> Result<Wynik, Blad> {
+pub fn run<S: AsRef<str>>(cmd: &[S], cwd: Option<&Path>, quiet: bool) -> Result<Wynik, Blad> {
     let mut argv: Vec<String> = cmd.iter().map(|x| x.as_ref().to_owned()).collect();
     if argv.is_empty() {
         return Err(Blad::komunikat(Rodzaj::Indeks, "list index out of range"));
@@ -809,9 +762,7 @@ pub fn run<S: AsRef<str>>(
     if let Some(v) = env.get("FONTCONFIG_FILE") {
         command.env("FONTCONFIG_FILE", v.as_str());
     }
-    let wyjscie = command
-        .output()
-        .map_err(|e| Blad::systemu(e, Path::new(&argv[0])))?;
+    let wyjscie = command.output().map_err(|e| Blad::systemu(e, Path::new(&argv[0])))?;
     let returncode = proces::kod(wyjscie.status);
     let stdout = proces::tekst(&wyjscie.stdout);
     let stderr = proces::tekst(&wyjscie.stderr);
@@ -819,10 +770,7 @@ pub fn run<S: AsRef<str>>(
         let tail = ogon_bledu(&stderr, &stdout);
         return Err(Blad::komunikat(
             Rodzaj::Runtime,
-            format!(
-                "{} zakończył się błędem ({}):\n{}",
-                argv[0], returncode, tail
-            ),
+            format!("{} zakończył się błędem ({}):\n{}", argv[0], returncode, tail),
         ));
     }
     Ok(Wynik {
@@ -875,35 +823,27 @@ pub fn probe(path: &Path) -> Result<Value, Blad> {
         .iter()
         .find(|s| s.get("codec_type").and_then(Value::as_str) == Some("audio"));
     let mut fps = 0.0f64;
-    if let Some(v) = v {
-        if let Some(r) = v
+    if let Some(v) = v
+        && let Some(r) = v
             .get("r_frame_rate")
-            .filter(|x| fjson::prawdziwa(*x))
+            .filter(|x| fjson::prawdziwa(x))
             .and_then(Value::as_str)
-        {
-            if r.contains('/') {
-                let czesci: Vec<&str> = r.split('/').collect();
-                if czesci.len() != 2 {
-                    return Err(blad_wartosc("too many values to unpack (expected 2)"));
-                }
-                let n = float_tekstu(czesci[0])?;
-                let d = float_tekstu(czesci[1])?;
-                fps = if d != 0.0 { n / d } else { 0.0 };
-            }
+        && r.contains('/')
+    {
+        let czesci: Vec<&str> = r.split('/').collect();
+        if czesci.len() != 2 {
+            return Err(blad_wartosc("too many values to unpack (expected 2)"));
         }
+        let n = float_tekstu(czesci[0])?;
+        let d = float_tekstu(czesci[1])?;
+        fps = if d != 0.0 { n / d } else { 0.0 };
     }
     let fmt = data.get("format").and_then(Value::as_object);
-    let duration = match fmt
-        .and_then(|m| m.get("duration"))
-        .filter(|x| fjson::prawdziwa(*x))
-    {
+    let duration = match fmt.and_then(|m| m.get("duration")).filter(|x| fjson::prawdziwa(x)) {
         Some(x) => fjson::float_json(x)?,
         None => 0.0,
     };
-    let size = match fmt
-        .and_then(|m| m.get("size"))
-        .filter(|x| fjson::prawdziwa(*x))
-    {
+    let size = match fmt.and_then(|m| m.get("size")).filter(|x| fjson::prawdziwa(x)) {
         Some(x) => int_z_json(x)?,
         None => 0,
     };
@@ -915,10 +855,7 @@ pub fn probe(path: &Path) -> Result<Value, Blad> {
     let video = match v {
         Some(v) => {
             let mut vo = Map::new();
-            vo.insert(
-                "codec".to_owned(),
-                v.get("codec_name").cloned().unwrap_or(Value::Null),
-            );
+            vo.insert("codec".to_owned(), v.get("codec_name").cloned().unwrap_or(Value::Null));
             let obrocone = matches!(obrot(v), 90 | 270);
             let (wv, hv) = if obrocone {
                 (
@@ -934,10 +871,7 @@ pub fn probe(path: &Path) -> Result<Value, Blad> {
             vo.insert("width".to_owned(), wv);
             vo.insert("height".to_owned(), hv);
             vo.insert("fps".to_owned(), liczba_f64_value(edytor::zaokraglij(fps, 3)));
-            vo.insert(
-                "pix_fmt".to_owned(),
-                v.get("pix_fmt").cloned().unwrap_or(Value::Null),
-            );
+            vo.insert("pix_fmt".to_owned(), v.get("pix_fmt").cloned().unwrap_or(Value::Null));
             let hd = if is_image(path) {
                 None
             } else {
@@ -963,20 +897,14 @@ pub fn probe(path: &Path) -> Result<Value, Blad> {
     };
     let audio = match a {
         Some(a) => {
-            let sr = match a.get("sample_rate").filter(|x| fjson::prawdziwa(*x)) {
+            let sr = match a.get("sample_rate").filter(|x| fjson::prawdziwa(x)) {
                 Some(x) => int_z_json(x)?,
                 None => 0,
             };
             let mut ao = Map::new();
-            ao.insert(
-                "codec".to_owned(),
-                a.get("codec_name").cloned().unwrap_or(Value::Null),
-            );
+            ao.insert("codec".to_owned(), a.get("codec_name").cloned().unwrap_or(Value::Null));
             ao.insert("sample_rate".to_owned(), Value::Number(sr.into()));
-            ao.insert(
-                "channels".to_owned(),
-                a.get("channels").cloned().unwrap_or(Value::Null),
-            );
+            ao.insert("channels".to_owned(), a.get("channels").cloned().unwrap_or(Value::Null));
             Value::Object(ao)
         }
         None => Value::Null,
@@ -1001,12 +929,12 @@ pub fn sdr(path: &Path) -> Result<String, Blad> {
     let v = p.get("video").and_then(Value::as_object);
     let hdr = v
         .and_then(|m| m.get("hdr"))
-        .filter(|x| fjson::prawdziwa(*x))
+        .filter(|x| fjson::prawdziwa(x))
         .and_then(Value::as_str);
     if let Some(h) = hdr {
         let uwaga = v
             .and_then(|m| m.get("hdr_uwaga"))
-            .filter(|x| fjson::prawdziwa(*x))
+            .filter(|x| fjson::prawdziwa(x))
             .and_then(Value::as_str);
         let mut tekst = format!(
             "HDR ({h}): {} przeliczam na zwykły obraz (SDR)",
@@ -1017,10 +945,7 @@ pub fn sdr(path: &Path) -> Result<String, Blad> {
         }
         eprintln!("{tekst}");
     }
-    let lancuch = v
-        .and_then(|m| m.get("sdr"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let lancuch = v.and_then(|m| m.get("sdr")).and_then(Value::as_str).unwrap_or("");
     Ok(lancuch.to_owned())
 }
 
@@ -1093,9 +1018,7 @@ pub fn opcja_fontsdir(katalog: Option<&Path>) -> String {
 }
 
 fn xml_escape(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 fn sciezka_fonts(p: &Path) -> String {
@@ -1143,10 +1066,10 @@ pub fn plik_fonts_conf() -> Result<Option<String>, Blad> {
             return Ok(w.clone());
         }
     }
-    let wynik;
+
     let katalogi = katalogi_krojow();
-    if katalogi.is_empty() {
-        wynik = None;
+    let wynik = if katalogi.is_empty() {
+        None
     } else {
         let katalog = cache_dir(&["fontconfig"])?;
         let cel = katalog.join("fonts.conf");
@@ -1165,7 +1088,7 @@ pub fn plik_fonts_conf() -> Result<Option<String>, Blad> {
             }
             Ok(())
         })();
-        wynik = match zapis {
+        match zapis {
             Ok(()) => Some(edytor::tekst_sciezki(&cel)),
             Err(e @ Blad::Utf8 { .. }) => return Err(e),
             Err(_) => {
@@ -1175,8 +1098,8 @@ pub fn plik_fonts_conf() -> Result<Option<String>, Blad> {
                     None
                 }
             }
-        };
-    }
+        }
+    };
     let mut lista = _FONTS_CONF.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(w) = lista.first() {
         return Ok(w.clone());
@@ -1190,18 +1113,17 @@ pub fn env_krojow(env: Option<&HashMap<String, String>>) -> Result<HashMap<Strin
         Some(e) => e.clone(),
         None => env_biezace(),
     };
-    if out.get("FONTCONFIG_FILE").map_or(true, |v| v.is_empty()) {
-        if let Some(p) = plik_fonts_conf()? {
-            out.insert("FONTCONFIG_FILE".to_owned(), p);
-        }
+    if out.get("FONTCONFIG_FILE").is_none_or(|v| v.is_empty())
+        && let Some(p) = plik_fonts_conf()?
+    {
+        out.insert("FONTCONFIG_FILE".to_owned(), p);
     }
     Ok(out)
 }
 
 pub const GNIAZDO_MAX: usize = 107;
 pub const _GNIAZDO_CHROME: &str = "/com.google.Chrome.XXXXXX/SingletonSocket";
-pub static _KATALOG_PRZEGLADARKI: LazyLock<Mutex<Vec<String>>> =
-    LazyLock::new(|| Mutex::new(Vec::new()));
+pub static _KATALOG_PRZEGLADARKI: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
 fn zmienna_env(env: Option<&HashMap<String, String>>, nazwa: &str) -> Option<String> {
     match env {
@@ -1245,9 +1167,7 @@ fn zarejestruj_sprzatanie_przegladarki() {
 }
 
 /// Krótki katalog tymczasowy Chrome, jeden na proces, usuwany przy wyjściu; poza POSIX None.
-pub fn katalog_przegladarki(
-    env: Option<&HashMap<String, String>>,
-) -> Result<Option<String>, Blad> {
+pub fn katalog_przegladarki(env: Option<&HashMap<String, String>>) -> Result<Option<String>, Blad> {
     if !cfg!(unix) {
         return Ok(None);
     }
@@ -1267,8 +1187,7 @@ pub fn katalog_przegladarki(
             continue;
         }
         let kandydat = bp.join("jarvo-chrome-XXXXXXXX");
-        let dlugosc = edytor::tekst_sciezki(&kandydat).chars().count()
-            + _GNIAZDO_CHROME.chars().count();
+        let dlugosc = edytor::tekst_sciezki(&kandydat).chars().count() + _GNIAZDO_CHROME.chars().count();
         if dlugosc > GNIAZDO_MAX {
             continue;
         }
@@ -1285,9 +1204,7 @@ pub fn katalog_przegladarki(
     Ok(None)
 }
 
-pub fn env_przegladarki(
-    env: Option<&HashMap<String, String>>,
-) -> Result<HashMap<String, String>, Blad> {
+pub fn env_przegladarki(env: Option<&HashMap<String, String>>) -> Result<HashMap<String, String>, Blad> {
     let mut out = match env {
         Some(e) => e.clone(),
         None => env_biezace(),
@@ -1303,11 +1220,7 @@ pub fn pliki_krojow(gruby: bool) -> Vec<PathBuf> {
     if let Some(jarva) = std::env::var_os("JARVO_FONTY_DEJAVU").filter(|v| !v.is_empty()) {
         let baza = system::pathlib(jarva.as_os_str());
         if baza.is_dir() {
-            out.push(baza.join(if gruby {
-                "DejaVuSans-Bold.ttf"
-            } else {
-                "DejaVuSans.ttf"
-            }));
+            out.push(baza.join(if gruby { "DejaVuSans-Bold.ttf" } else { "DejaVuSans.ttf" }));
         }
     }
     out.extend(_kroje_systemu(gruby));
@@ -1340,16 +1253,14 @@ pub fn _kroje_systemu(gruby: bool) -> Vec<PathBuf> {
         out.push(fonts.join("arial.ttf"));
         out
     } else {
-        ["/usr/share/fonts/truetype/dejavu", "/usr/share/fonts/TTF", "/usr/share/fonts/dejavu"]
-            .iter()
-            .map(|d| {
-                Path::new(*d).join(if gruby {
-                    "DejaVuSans-Bold.ttf"
-                } else {
-                    "DejaVuSans.ttf"
-                })
-            })
-            .collect()
+        [
+            "/usr/share/fonts/truetype/dejavu",
+            "/usr/share/fonts/TTF",
+            "/usr/share/fonts/dejavu",
+        ]
+        .iter()
+        .map(|d| Path::new(*d).join(if gruby { "DejaVuSans-Bold.ttf" } else { "DejaVuSans.ttf" }))
+        .collect()
     }
 }
 
@@ -1371,8 +1282,7 @@ pub fn czcionka(_rozmiar: i32, gruby: bool) -> Result<PathBuf, Blad> {
 }
 
 pub fn drawtext_kroj() -> String {
-    if system::SYS_PLATFORM.starts_with("linux")
-        && std::env::var_os("JARVO_FONTY_DEJAVU").is_none_or(|v| v.is_empty())
+    if system::SYS_PLATFORM.starts_with("linux") && std::env::var_os("JARVO_FONTY_DEJAVU").is_none_or(|v| v.is_empty())
     {
         return String::new();
     }
@@ -1396,17 +1306,12 @@ pub fn z_sdr(chain: &str, sdr_vf: &str) -> String {
 
 /// Filtr: stały klatkaż `fps` bez gubienia końca filmu o zmiennym klatkażu (VFR).
 pub fn stala_klatka(fps: i64, sek: f64) -> String {
-    format!(
-        "fps={fps},tpad=stop_mode=clone:stop_duration={:.3}",
-        sek.max(1.0)
-    )
+    format!("fps={fps},tpad=stop_mode=clone:stop_duration={:.3}", sek.max(1.0))
 }
 
 pub const IMAGE_EXT: [&str; 6] = [".jpg", ".jpeg", ".png", ".webp", ".avif", ".bmp"];
 pub const VIDEO_EXT: [&str; 7] = [".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".gif"];
-pub const AUDIO_EXT: [&str; 7] = [
-    ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus",
-];
+pub const AUDIO_EXT: [&str; 7] = [".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus"];
 
 pub fn is_image(path: &Path) -> bool {
     let s = edytor::sufiks_sciezki(path).to_lowercase();
@@ -1475,9 +1380,8 @@ pub fn _synth(
     Err(edge_brak())
 }
 
-static RE_PROCENT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\A\s*([+-]?\d+(?:\.\d+)?)\s*%\s*\z").expect("wzorzec procentów")
-});
+static RE_PROCENT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\A\s*([+-]?\d+(?:\.\d+)?)\s*%\s*\z").expect("wzorzec procentów"));
 
 /// Tempo Edge („+10%”) → szybkość lokalnego lektora (1.1), w granicach 0.5–2.0.
 pub fn _speed(rate: &str) -> f64 {
@@ -1563,9 +1467,9 @@ fn najdluzszy_wspolny(
     let mut bestj = blo;
     let mut bestsize = 0usize;
     let mut j2len: HashMap<usize, usize> = HashMap::new();
-    for i in alo..ahi {
+    for (i, element) in a.iter().enumerate().take(ahi).skip(alo) {
         let mut newj2len: HashMap<usize, usize> = HashMap::new();
-        if let Some(indeksy) = b2j.get(&a[i]) {
+        if let Some(indeksy) = b2j.get(element) {
             for &j in indeksy {
                 if j < blo {
                     continue;
@@ -1594,21 +1498,14 @@ fn najdluzszy_wspolny(
         bestj -= 1;
         bestsize += 1;
     }
-    while besti + bestsize < ahi
-        && bestj + bestsize < bhi
-        && a[besti + bestsize] == b[bestj + bestsize]
-    {
+    while besti + bestsize < ahi && bestj + bestsize < bhi && a[besti + bestsize] == b[bestj + bestsize] {
         bestsize += 1;
     }
     (besti, bestj, bestsize)
 }
 
 /// Słowa tekstu lektora z czasem: dopasowanie do słów Parakeeta, luki proporcjonalnie.
-pub fn time_script_words(
-    text: &str,
-    heard: &[Word],
-    sentences: &[(f64, f64, String)],
-) -> Vec<Word> {
+pub fn time_script_words(text: &str, heard: &[Word], sentences: &[(f64, f64, String)]) -> Vec<Word> {
     let toks: Vec<String> = system::py_split(text).map(str::to_owned).collect();
     let mut base = words_from_lines(sentences);
     if base.len() != toks.len() {
@@ -1667,8 +1564,8 @@ pub fn time_script_words(
             a
         };
         if b - a < 0.08 * ((j - i) as f64) {
-            for k in i..j {
-                times[k] = if !base.is_empty() {
+            for (k, slot) in times.iter_mut().enumerate().take(j).skip(i) {
+                *slot = if !base.is_empty() {
                     base.get(k).map(|w| (w.start, w.end)).or(Some((a, a)))
                 } else {
                     Some((a, a))
@@ -1677,7 +1574,7 @@ pub fn time_script_words(
         } else {
             let tekst = toks[i..j].join(" ");
             let run = words_from_lines(&[(a, b, tekst)]);
-            for (k, w) in (i..j).zip(run.into_iter()) {
+            for (k, w) in (i..j).zip(run) {
                 times[k] = Some((w.start, w.end));
             }
         }
@@ -1713,36 +1610,25 @@ fn czytaj_wav(p: &Path) -> Result<(WavParametry, Vec<u8>, f64), Blad> {
     let mut data: Option<&[u8]> = None;
     while pos + 8 <= dane.len() {
         let id = &dane[pos..pos + 4];
-        let size = u32::from_le_bytes([
-            dane[pos + 4],
-            dane[pos + 5],
-            dane[pos + 6],
-            dane[pos + 7],
-        ]) as usize;
+        let size = u32::from_le_bytes([dane[pos + 4], dane[pos + 5], dane[pos + 6], dane[pos + 7]]) as usize;
         let start = pos + 8;
         let koniec = start.saturating_add(size).min(dane.len());
         if id == b"fmt " && koniec >= start + 16 {
             let mut format = u16::from_le_bytes([dane[start], dane[start + 1]]);
             let kanaly = u16::from_le_bytes([dane[start + 2], dane[start + 3]]);
-            let rate = u32::from_le_bytes([
-                dane[start + 4],
-                dane[start + 5],
-                dane[start + 6],
-                dane[start + 7],
-            ]);
+            let rate = u32::from_le_bytes([dane[start + 4], dane[start + 5], dane[start + 6], dane[start + 7]]);
             let bits = u16::from_le_bytes([dane[start + 14], dane[start + 15]]);
             if format == 0xFFFE && koniec >= start + 26 {
                 format = u16::from_le_bytes([dane[start + 24], dane[start + 25]]);
             }
-            let szer = ((bits as u32 + 7) / 8) as u16;
+            let szer = (bits as u32).div_ceil(8) as u16;
             fmt = Some((format, kanaly, rate, szer));
         } else if id == b"data" && data.is_none() {
             data = Some(&dane[start..koniec]);
         }
         pos = start.saturating_add(size + (size & 1));
     }
-    let (format, kanaly, czestosc, szerokosc) =
-        fmt.ok_or_else(|| blad_wartosc("WAV: brak nagłówka fmt"))?;
+    let (format, kanaly, czestosc, szerokosc) = fmt.ok_or_else(|| blad_wartosc("WAV: brak nagłówka fmt"))?;
     if format != 1 {
         return Err(blad_wartosc("WAV: nieobsługiwany format (tylko PCM)"));
     }
@@ -1761,11 +1647,7 @@ fn czytaj_wav(p: &Path) -> Result<(WavParametry, Vec<u8>, f64), Blad> {
         szerokosc,
         czestosc,
     };
-    Ok((
-        parametry,
-        data[..nframes * ramka].to_vec(),
-        dlugosc,
-    ))
+    Ok((parametry, data[..nframes * ramka].to_vec(), dlugosc))
 }
 
 fn zapisz_wav(p: &Path, params: &WavParametry, dane: &[u8]) -> Result<(), Blad> {
@@ -1992,12 +1874,8 @@ pub fn _speak_local(todo: &[LokalneZadanie]) -> Result<Vec<(usize, Speech)>, Bla
             edytor::tekst_sciezki(&tmp_mp3),
         ];
         run(&args, None, true)?;
-        przenosne::zamien(&tmp_mp3, &it.mp3)
-            .map_err(|e| Blad::systemu2(e, &tmp_mp3, &it.mp3))?;
-        let zdania_bez: Vec<(f64, f64, String)> = zdania
-            .into_iter()
-            .map(|(a, b, z)| (a, b, bez_klamer(&z)))
-            .collect();
+        przenosne::zamien(&tmp_mp3, &it.mp3).map_err(|e| Blad::systemu2(e, &tmp_mp3, &it.mp3))?;
+        let zdania_bez: Vec<(f64, f64, String)> = zdania.into_iter().map(|(a, b, z)| (a, b, bez_klamer(&z))).collect();
         let words = time_script_words(&bez_klamer(&it.tekst), &h, &zdania_bez);
         let dur = duration(&it.mp3)?;
         let mut meta = Map::new();
@@ -2010,9 +1888,7 @@ pub fn _speak_local(todo: &[LokalneZadanie]) -> Result<Vec<(usize, Speech)>, Bla
         meta.insert("voice".to_owned(), Value::String(it.glos.clone()));
         meta.insert(
             "czasy".to_owned(),
-            Value::String(
-                (if h.is_empty() { "zdania" } else { "parakeet" }).to_owned(),
-            ),
+            Value::String((if h.is_empty() { "zdania" } else { "parakeet" }).to_owned()),
         );
         let meta_tekst = fjson::dumps(&Value::Object(meta), false, false, None);
         zapisz_tekst_platformowo(&it.meta, &meta_tekst)?;
@@ -2029,9 +1905,7 @@ pub fn _speak_local(todo: &[LokalneZadanie]) -> Result<Vec<(usize, Speech)>, Bla
 }
 
 fn cache_ok(mp3: &Path, meta: &Path) -> bool {
-    mp3.exists()
-        && meta.exists()
-        && fs::metadata(mp3).map(|m| m.len() > 0).unwrap_or(false)
+    mp3.exists() && meta.exists() && fs::metadata(mp3).map(|m| m.len() > 0).unwrap_or(false)
 }
 
 fn speech_z_meta(mp3: &Path, meta: &Path) -> Result<Speech, Blad> {
@@ -2095,7 +1969,6 @@ struct PozycjaLektora {
     indeks: usize,
     tekst_json: Value,
     tekst: String,
-    glos_json: Value,
     glos: String,
     rate_json: Value,
     volume_json: Value,
@@ -2106,13 +1979,7 @@ struct PozycjaLektora {
     meta: PathBuf,
 }
 
-fn klucz_tts(
-    tekst: &Value,
-    glos: &Value,
-    rate: &Value,
-    volume: &Value,
-    pitch: &Value,
-) -> String {
+fn klucz_tts(tekst: &Value, glos: &Value, rate: &Value, volume: &Value, pitch: &Value) -> String {
     digest(&[
         Value::String("tts-v1".to_owned()),
         tekst.clone(),
@@ -2179,7 +2046,6 @@ pub fn speak_many(items: &[Value], _concurrency: usize) -> Result<Vec<Speech>, B
                 indeks: i,
                 tekst_json,
                 tekst,
-                glos_json,
                 glos,
                 rate_json,
                 volume_json,
@@ -2261,13 +2127,7 @@ pub fn speak_many(items: &[Value], _concurrency: usize) -> Result<Vec<Speech>, B
                         .map(|(_, v)| (*v).to_owned())
                         .unwrap_or_default();
                     let glos_json = Value::String(zapas_glos.clone());
-                    let key = klucz_tts(
-                        &p.tekst_json,
-                        &glos_json,
-                        &p.rate_json,
-                        &p.volume_json,
-                        &p.pitch_json,
-                    );
+                    let key = klucz_tts(&p.tekst_json, &glos_json, &p.rate_json, &p.volume_json, &p.pitch_json);
                     let lektor = cache_dir(&["lektor"])?;
                     let mp3 = lektor.join(format!("{key}.mp3"));
                     let meta = mp3.with_extension("json");
@@ -2294,35 +2154,27 @@ pub fn speak_many(items: &[Value], _concurrency: usize) -> Result<Vec<Speech>, B
 
 // ------------------------------------------------------------------ napisy
 
-static RE_KONIEC_ALIGN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"[.!?…]["'”»)\]]*$"#).expect("wzorzec końca zdania")
-});
+static RE_KONIEC_ALIGN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"[.!?…]["'”»)\]]*$"#).expect("wzorzec końca zdania"));
 
 /// Słowa z lektora → słowa do napisów w pisowni oryginału (z ? i !, bez przecinków i kropek, bez {klamer}).
 pub fn align_display(words: &[Word], text: &str) -> Vec<Word> {
-    let toks: Vec<String> = system::py_split(&bez_klamer(text))
-        .map(str::to_owned)
-        .collect();
+    let toks: Vec<String> = system::py_split(&bez_klamer(text)).map(str::to_owned).collect();
     let mut j = 0usize;
     let mut out = Vec::with_capacity(words.len());
     for w in words {
         let n = _norm(&w.text);
         let mut disp = w.text.clone();
         let koniec = (j + 4).min(toks.len());
-        for k in j..koniec {
-            if !n.is_empty() && _norm(&toks[k]) == n {
-                disp = toks[k].clone();
+        for (k, tok) in toks.iter().enumerate().take(koniec).skip(j) {
+            if !n.is_empty() && _norm(tok) == n {
+                disp = tok.clone();
                 j = k + 1;
                 break;
             }
         }
         let zdanie = RE_KONIEC_ALIGN.is_match(&disp)
-            && (j >= toks.len()
-                || !toks[j]
-                    .chars()
-                    .next()
-                    .map(|c| c.is_lowercase())
-                    .unwrap_or(false));
+            && (j >= toks.len() || !toks[j].chars().next().map(|c| c.is_lowercase()).unwrap_or(false));
         let disp: String = disp
             .trim_matches(|c: char| "\"'„”«»()[]".contains(c))
             .trim_end_matches(|c: char| ",.;:…".contains(c))
@@ -2431,8 +2283,11 @@ impl SubStyle {
     }
 }
 
+/// Prostokąt kadru `(x0, y0, x1, y1)` jako ułamki kadru.
+pub type Prostokat = (f64, f64, f64, f64);
+
 /// Strefy interfejsu w kadrze 9:16: (góra, dół, lewo, prawo) jako ułamki kadru.
-pub const STREFY_UI: [(&str, (f64, f64, f64, f64)); 3] = [
+pub const STREFY_UI: [(&str, Prostokat); 3] = [
     ("tiktok", (0.068, 0.252, 0.041, 0.13)),
     ("reels", (0.14, 0.35, 0.06, 0.06)),
     ("shorts", (0.094, 0.203, 0.056, 0.111)),
@@ -2464,11 +2319,7 @@ fn strefa_platformy(platforma: Option<&str>) -> String {
 }
 
 /// Prostokąty (nazwa, (x0, y0, x1, y1)) zasłaniane przez interfejs platformy; tylko kadr pionowy.
-pub fn strefy_ui(
-    w: i64,
-    h: i64,
-    platforma: Option<&str>,
-) -> Vec<(String, (f64, f64, f64, f64))> {
+pub fn strefy_ui(w: i64, h: i64, platforma: Option<&str>) -> Vec<(String, Prostokat)> {
     if w as f64 / h as f64 > 0.65 {
         return Vec::new();
     }
@@ -2479,19 +2330,10 @@ pub fn strefy_ui(
     let y0 = hf * t;
     let y1 = hf * (1.0 - b);
     vec![
-        (
-            "góra (zakładki, nazwa konta)".to_owned(),
-            (0.0, 0.0, wf, y0),
-        ),
-        (
-            "dół (opis, konto, dźwięk)".to_owned(),
-            (0.0, y1, wf, hf),
-        ),
+        ("góra (zakładki, nazwa konta)".to_owned(), (0.0, 0.0, wf, y0)),
+        ("dół (opis, konto, dźwięk)".to_owned(), (0.0, y1, wf, hf)),
         ("lewy margines".to_owned(), (0.0, y0, wf * l, y1)),
-        (
-            "prawy pasek przycisków".to_owned(),
-            (wf * (1.0 - r), y0, wf, y1),
-        ),
+        ("prawy pasek przycisków".to_owned(), (wf * (1.0 - r), y0, wf, y1)),
     ]
 }
 
@@ -2499,12 +2341,7 @@ pub const NAPIS_ODSTEP: f64 = 0.01;
 pub const NAPIS_ZAPAS_BOK: f64 = 0.02;
 
 /// Napisy lektora w kadrze pionowym 9:16 nad strefą interfejsu; w innym kadrze pusty obiekt.
-pub fn napisy_w_pionie(
-    w: i64,
-    h: i64,
-    platforma: Option<&str>,
-    kroj: f64,
-) -> Value {
+pub fn napisy_w_pionie(w: i64, h: i64, platforma: Option<&str>, kroj: f64) -> Value {
     if strefy_ui(w, h, platforma).is_empty() {
         return Value::Object(Map::new());
     }
@@ -2518,10 +2355,7 @@ pub fn napisy_w_pionie(
     let dol = (granica - h as f64 * NAPIS_ODSTEP) as i64;
     let pol = 1.28 * kroj * (w.min(h) as f64) / 1080.0;
     let y = (((dol as f64 - pol) / h as f64 * 100.0) as i64) as f64 / 100.0;
-    let max_lr = zestaw
-        .iter()
-        .map(|z| z.2.max(z.3))
-        .fold(f64::NEG_INFINITY, f64::max);
+    let max_lr = zestaw.iter().map(|z| z.2.max(z.3)).fold(f64::NEG_INFINITY, f64::max);
     let maxw = edytor::zaokraglij(1.0 - 2.0 * (max_lr + NAPIS_ZAPAS_BOK), 2);
     let mut m = Map::new();
     m.insert(
@@ -2576,31 +2410,20 @@ pub fn safe_margins(w: i64, h: i64) -> Value {
 }
 
 /// Pas napisów lektora: część kadru, którą zakryją napisy.
-pub const PAS_NAPISOW: [(&str, (f64, f64, f64, f64)); 2] = [
-    (
-        "pion",
-        (0.075, 1220.0 / 1920.0, 0.875, 1440.0 / 1920.0),
-    ),
-    (
-        "poziom",
-        (0.055, 830.0 / 1080.0, 0.945, 1005.0 / 1080.0),
-    ),
+pub const PAS_NAPISOW: [(&str, Prostokat); 2] = [
+    ("pion", (0.075, 1220.0 / 1920.0, 0.875, 1440.0 / 1920.0)),
+    ("poziom", (0.055, 830.0 / 1080.0, 0.945, 1005.0 / 1080.0)),
 ];
 
 /// Prostokąt pasa napisów lektora w px kadru w×h.
-pub fn pas_napisow(w: i64, h: i64) -> (f64, f64, f64, f64) {
+pub fn pas_napisow(w: i64, h: i64) -> Prostokat {
     let klucz = if h > w { "pion" } else { "poziom" };
     let (x0, y0, x1, y1) = PAS_NAPISOW
         .iter()
         .find(|(k, _)| *k == klucz)
         .map(|(_, z)| *z)
         .unwrap_or(PAS_NAPISOW[0].1);
-    (
-        w as f64 * x0,
-        h as f64 * y0,
-        w as f64 * x1,
-        h as f64 * y1,
-    )
+    (w as f64 * x0, h as f64 * y0, w as f64 * x1, h as f64 * y1)
 }
 
 /// Dolny margines treści (`safe.bottom` gramatyk), przy którym nic nie wchodzi w pas napisów.
@@ -2613,13 +2436,7 @@ fn dane_f64(v: &Dane) -> f64 {
     match v {
         Dane::Float(f) => *f,
         Dane::Int(i) => *i as f64,
-        Dane::Bool(b) => {
-            if *b {
-                1.0
-            } else {
-                0.0
-            }
-        }
+        Dane::Bool(b) if *b => 1.0,
         _ => 0.0,
     }
 }
@@ -2766,11 +2583,7 @@ pub fn build_ass(
                 continue;
             };
             for wi in 0..ws.len() {
-                let off_start = ws[wi]
-                    .as_lista()
-                    .and_then(|l| l.first())
-                    .map(dane_f64)
-                    .unwrap_or(0.0);
+                let off_start = ws[wi].as_lista().and_then(|l| l.first()).map(dane_f64).unwrap_or(0.0);
                 let a = end.min(start + (if wi == 0 { 0.0 } else { off_start }));
                 let b = if wi + 1 < ws.len() {
                     let next = ws[wi + 1]
@@ -2787,11 +2600,7 @@ pub fn build_ass(
                 }
                 let mut czesci = Vec::with_capacity(ws.len());
                 for (k, x) in ws.iter().enumerate() {
-                    let tekst = x
-                        .as_lista()
-                        .and_then(|l| l.get(2))
-                        .map(Dane::tekst)
-                        .unwrap_or_default();
+                    let tekst = x.as_lista().and_then(|l| l.get(2)).map(Dane::tekst).unwrap_or_default();
                     if k == wi {
                         czesci.push(format!(
                             "{{\\c{acc}\\fscx108\\fscy108}}{}{{\\c{prim}\\fscx100\\fscy100}}",
@@ -2837,7 +2646,7 @@ pub fn build_srt(words: &[Word], fps: f64, ciecia: &[f64]) -> String {
     edytor::to_srt(&linie)
 }
 
-fn podziel_na<'a>(s: &'a str, sep: char, ile: usize) -> Result<Vec<&'a str>, Blad> {
+fn podziel_na(s: &str, sep: char, ile: usize) -> Result<Vec<&str>, Blad> {
     let czesci: Vec<&str> = s.split(sep).collect();
     if czesci.len() < ile {
         return Err(blad_wartosc(format!(
@@ -2846,9 +2655,7 @@ fn podziel_na<'a>(s: &'a str, sep: char, ile: usize) -> Result<Vec<&'a str>, Bla
         )));
     }
     if czesci.len() > ile {
-        return Err(blad_wartosc(format!(
-            "too many values to unpack (expected {ile})"
-        )));
+        return Err(blad_wartosc(format!("too many values to unpack (expected {ile})")));
     }
     Ok(czesci)
 }
@@ -2877,8 +2684,7 @@ fn czas_srt(s: &str) -> Result<f64, Blad> {
     Ok(sek as f64 + ms as f64 / 1000.0)
 }
 
-static RE_BLOK_SRT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\n\s*\n").expect("wzorzec bloku SRT"));
+static RE_BLOK_SRT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n\s*\n").expect("wzorzec bloku SRT"));
 
 /// SRT → `[(start, end, tekst)]`.
 pub fn parse_srt(text: &str) -> Result<Vec<(f64, f64, String)>, Blad> {
@@ -2888,7 +2694,7 @@ pub fn parse_srt(text: &str) -> Result<Vec<(f64, f64, String)>, Blad> {
         let blok = system::py_strip(blok);
         let rows: Vec<&str> = ftekst::linie(blok)
             .into_iter()
-            .filter(|r| !system::py_strip(*r).is_empty())
+            .filter(|r| !system::py_strip(r).is_empty())
             .collect();
         if rows.len() >= 2 && rows[1].contains("-->") {
             let (a, b) = podziel_dwie(rows[1], "-->")?;
@@ -2940,8 +2746,10 @@ pub fn transcribe_words(media: &Path) -> Result<Vec<Word>, Blad> {
     let Some(stt) = znajdz_bin("JARVO_STT_BIN", "jarvo-stt") else {
         return Err(blad_wyjscie("Brak jarvo-stt (<program>/bin-floty)."));
     };
-    let tmp = cache_dir(&["transkrypcje"])?
-        .join(format!("{}.srt", digest(&[Value::String("stt-v1".to_owned()), file_key(media)?])));
+    let tmp = cache_dir(&["transkrypcje"])?.join(format!(
+        "{}.srt",
+        digest(&[Value::String("stt-v1".to_owned()), file_key(media)?])
+    ));
     if !tmp.exists() {
         let part = tmp.with_extension("part.srt");
         let wyjscie = Command::new(&stt)
@@ -2978,10 +2786,10 @@ pub fn transcribe_words(media: &Path) -> Result<Vec<Word>, Blad> {
 
 /// Zapis JSON z wcięciem 1 (jak `json.dumps(..., ensure_ascii=False, indent=1, default=str)`).
 pub fn write_json(path: &Path, data: &Value) -> Result<(), Blad> {
-    if let Some(parent) = path.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).map_err(|e| Blad::systemu(e, parent))?;
-        }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        fs::create_dir_all(parent).map_err(|e| Blad::systemu(e, parent))?;
     }
     let tekst = fjson::dumps(data, false, false, Some(1));
     zapisz_tekst_platformowo(path, &tekst)
@@ -3014,8 +2822,7 @@ pub fn tylko_dla_wlasciciela(plik: &Path) -> Result<(), Blad> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(plik, fs::Permissions::from_mode(0o600))
-            .map_err(|e| Blad::systemu(e, plik))
+        fs::set_permissions(plik, fs::Permissions::from_mode(0o600)).map_err(|e| Blad::systemu(e, plik))
     }
     #[cfg(windows)]
     {
@@ -3027,9 +2834,7 @@ pub fn tylko_dla_wlasciciela(plik: &Path) -> Result<(), Blad> {
                 let root = std::env::var_os("SystemRoot")
                     .filter(|v| !v.is_empty())
                     .unwrap_or_else(|| OsString::from("C:/Windows"));
-                edytor::tekst_sciezki(
-                    &PathBuf::from(root).join("System32").join("icacls.exe"),
-                )
+                edytor::tekst_sciezki(&PathBuf::from(root).join("System32").join("icacls.exe"))
             });
         let _ = Command::new(&icacls)
             .arg(plik)
@@ -3138,38 +2943,24 @@ pub fn liczby_faktow(fakty: &Value) -> (Vec<f64>, Vec<f64>) {
         Some(v) if fjson::prawdziwa(v) => v.clone(),
         _ => Value::Array(Vec::new()),
     };
-    let niepewne = unikalne(
-        zbierz(&zrodlo)
-            .into_iter()
-            .filter(|v| !pewne.contains(v))
-            .collect(),
-    );
+    let niepewne = unikalne(zbierz(&zrodlo).into_iter().filter(|v| !pewne.contains(v)).collect());
     (pewne, niepewne)
 }
 
 /// Liczby z tekstu bez pokrycia w faktach: `[(zapis, 'brak' | 'niepewna')]`; 0–3 pomijamy.
-pub fn sprawdz_liczby(
-    tekst: &str,
-    pewne: &[f64],
-    niepewne: &[f64],
-) -> Vec<(String, String)> {
+pub fn sprawdz_liczby(tekst: &str, pewne: &[f64], niepewne: &[f64]) -> Vec<(String, String)> {
     let mut out = Vec::new();
     for (zapis, vs) in liczby_w_tekscie(tekst) {
-        if vs
-            .iter()
-            .any(|v| LICZBY_STRUKTURALNE.iter().any(|s| *v == *s))
-        {
+        if vs.iter().any(|v| LICZBY_STRUKTURALNE.contains(v)) {
             continue;
         }
-        let pokryta = vs.iter().any(|v| {
-            pewne
-                .iter()
-                .any(|p| (*v - *p).abs() <= 1e-9 * 1.0f64.max(p.abs()))
-        });
+        let pokryta = vs
+            .iter()
+            .any(|v| pewne.iter().any(|p| (*v - *p).abs() <= 1e-9 * 1.0f64.max(p.abs())));
         if pokryta {
             continue;
         }
-        let rodzaj = if vs.iter().any(|v| niepewne.iter().any(|n| *v == *n)) {
+        let rodzaj = if vs.iter().any(|v| niepewne.contains(v)) {
             "niepewna"
         } else {
             "brak"
