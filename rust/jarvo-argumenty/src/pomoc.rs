@@ -1,7 +1,7 @@
 //! Formatowanie pomocy, użycia i błędów drzewa parsera `jarvo` bez Pythona.
 //!
 //! Odwzorowanie `argparse.HelpFormatter` z Pythona 3.13 (oryginał `rust/jarvo-logika-instalacji/src/cli.rs` z `c69cbc2b`):
-//! dynamiczna szerokość z `COLUMNS`, zawijanie jak `textwrap` (z dzieleniem wyrazów po łącznikach),
+//! dynamiczna szerokość z `COLUMNS` albo terminala, zawijanie jak `textwrap` (z dzieleniem wyrazów po łącznikach),
 //! opisy, grupy, aliasy poleceń i ukryte akcje (`==SUPPRESS==`). Polskie tytuły, opisy i napisy
 //! akcji przychodzą w JSON; tu tłumaczone są tylko napisy generowane przez argparse (użycie i błąd).
 
@@ -1252,53 +1252,7 @@ fn zakoncz_pomoc(tekst: &str) -> String {
 }
 
 fn kolumny_terminala() -> i64 {
-    std::env::var("COLUMNS")
-        .ok()
-        .and_then(|tekst| parsuj_int_python(&tekst))
-        .filter(|&kolumny| kolumny > 0)
-        .unwrap_or(80)
-}
-
-fn parsuj_int_python(tekst: &str) -> Option<i64> {
-    let oczyszczony = py_strip(tekst);
-    let znaki: Vec<char> = oczyszczony.chars().collect();
-    if znaki.is_empty() {
-        return None;
-    }
-    let mut i = 0usize;
-    let mut znak: i64 = 1;
-    if znaki[0] == '+' || znaki[0] == '-' {
-        if znaki[0] == '-' {
-            znak = -1;
-        }
-        i = 1;
-    }
-    if i >= znaki.len() {
-        return None;
-    }
-    let mut wartosc: i64 = 0;
-    let mut poprzednia_cyfra = false;
-    let mut jakakolwiek = false;
-    for &ch in &znaki[i..] {
-        if ch == '_' {
-            if !poprzednia_cyfra {
-                return None;
-            }
-            poprzednia_cyfra = false;
-            continue;
-        }
-        let cyfra = ch.to_digit(10)?;
-        jakakolwiek = true;
-        poprzednia_cyfra = true;
-        wartosc = wartosc
-            .saturating_mul(10)
-            .saturating_add(i64::from(cyfra))
-            .min(LIMIT_KOLUMN);
-    }
-    if !jakakolwiek || !poprzednia_cyfra {
-        return None;
-    }
-    Some(znak * wartosc)
+    i64::try_from(jarvo_fundament::system::kolumny_terminala()).map_or(LIMIT_KOLUMN, |k| k.min(LIMIT_KOLUMN))
 }
 
 // ---------------------------------------------------------------- API publiczne

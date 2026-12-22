@@ -5260,11 +5260,7 @@ pub trait GlowneZaleznosci: Send + Sync {
     fn uruchom_serwis(&self, u: &Uklad, env: &[(String, String)], uslugi: Vec<Usluga>) -> Result<i32, Blad>;
 
     fn szerokosc_terminala(&self) -> usize {
-        std::env::var("COLUMNS")
-            .ok()
-            .and_then(|s| s.trim().parse().ok())
-            .filter(|&n| n > 0)
-            .unwrap_or(80)
+        jarvo_fundament::system::kolumny_terminala()
     }
 
     /// Tłumaczenie komunikatów argparse (w CLI `jarvo` podmienia `argparse._` na polskie napisy).
