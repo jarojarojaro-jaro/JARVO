@@ -372,7 +372,7 @@ fn lista_repr(items: &[String]) -> String {
 fn pola_zbedne(klucze: &[String], dozwolone: &[&str]) -> Vec<String> {
     let mut obce: Vec<String> = klucze
         .iter()
-        .filter(|k| !dozwolone.iter().any(|d| d == k.as_str()))
+        .filter(|k| !dozwolone.iter().any(|d| *d == k.as_str()))
         .cloned()
         .collect();
     obce.sort();
