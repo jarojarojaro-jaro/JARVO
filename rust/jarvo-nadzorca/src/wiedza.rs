@@ -175,8 +175,7 @@ pub(crate) fn polecenie_kompilacji(u: &Uklad, env: &[(String, String)]) -> Resul
         &wiedza_cli::skarbiec(u),
         &wiedza_cli::stan_skarbca(u),
         &argumenty,
-    )
-    .argv();
+    );
     let env_val = wiedza_cli::srodowisko_z_modelem(u, &crate::env_value_z_par(env))?;
     let env_pary = crate::pary_z_value(&env_val);
     let cwd = wiedza_cli::checkout(u).filter(|c| c.is_dir());

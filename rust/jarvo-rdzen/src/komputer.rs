@@ -508,8 +508,7 @@ fn polecenie_on(u: &Uklad, pola: &Value, z: &dyn Zaleznosci) -> Wynik<i32> {
                 strona_testowa: strona.as_deref(),
                 ..Default::default()
             },
-        )
-        .argv();
+        );
         let env_pary = srodowisko_uslugi(u, z)?;
         let pid = z.uruchom_w_tle(&argv, &env_pary, &k.log)?;
         (czekaj_na_start(u, pid, CZAS_STARTU, z)?, String::new())

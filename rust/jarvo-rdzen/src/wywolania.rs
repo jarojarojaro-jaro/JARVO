@@ -11,66 +11,19 @@ use serde_json::Value;
 use crate::fundament::sciezka::{tekst_sciezki, zlacz_wiele};
 use crate::sciezki::Uklad;
 
-/// Rodzaj procesu wywoływanego przez wspólny styk.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Rodzaj {
-    KomputerUsluga,
-    KomputerBramka,
-    Kompilacja,
-    Wiedza,
-    Wektory,
-    Mlx,
-}
-
-impl Rodzaj {
-    /// Wektory i MLX zawsze zostają modelami w Pythonie (decyzja Operatora, punkt 3).
-    pub fn zawsze_python(self) -> bool {
-        matches!(self, Self::Wektory | Self::Mlx)
-    }
-}
-
-/// Polecenie procesu: program (`argv[0]`) i argumenty.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Polecenie {
-    pub program: String,
-    pub argumenty: Vec<String>,
-}
-
-impl Polecenie {
-    /// Pełne `argv` z programem na początku.
-    pub fn argv(&self) -> Vec<String> {
-        let mut wynik = Vec::with_capacity(self.argumenty.len() + 1);
-        wynik.push(self.program.clone());
-        wynik.extend(self.argumenty.iter().cloned());
-        wynik
-    }
-}
-
-/// Wybiera program dla rodzaju. Dziś wszystkie te procesy idą przez podany Python; po przeniesieniu Komputera
-/// i kompilacji do Rusta (zadania 34, 35) zmienia się tylko ta funkcja i budowniczowie argumentów w tym module.
-pub fn program(rodzaj: Rodzaj, python: &Path) -> PathBuf {
-    match rodzaj {
-        Rodzaj::KomputerUsluga
-        | Rodzaj::KomputerBramka
-        | Rodzaj::Kompilacja
-        | Rodzaj::Wiedza
-        | Rodzaj::Wektory
-        | Rodzaj::Mlx => python.to_path_buf(),
-    }
-}
-
 /// Flagi izolowanego Pythona z UTF-8, wspólne dla skryptów Jarva.
 const FLAGI_PYTHONA: [&str; 3] = ["-I", "-X", "utf8"];
 
-fn poczatek_pythona(program: &Path, skrypt: &Path) -> (String, Vec<String>) {
-    let mut argumenty = Vec::with_capacity(FLAGI_PYTHONA.len() + 1);
-    argumenty.extend(FLAGI_PYTHONA.iter().map(|a| (*a).to_owned()));
-    argumenty.push(tekst_sciezki(skrypt));
-    (tekst_sciezki(program), argumenty)
+fn poczatek_pythona(program: &Path, skrypt: &Path) -> Vec<String> {
+    let mut argv = Vec::with_capacity(FLAGI_PYTHONA.len() + 2);
+    argv.push(tekst_sciezki(program));
+    argv.extend(FLAGI_PYTHONA.iter().map(|a| (*a).to_owned()));
+    argv.push(tekst_sciezki(skrypt));
+    argv
 }
 
 /// Ścieżka skryptu usługi Komputera: `<app>/komputer/usluga.py`.
-pub fn skrypt_uslugi_komputera(app: &Path) -> PathBuf {
+fn skrypt_uslugi_komputera(app: &Path) -> PathBuf {
     zlacz_wiele(app, &["komputer", "usluga.py"])
 }
 
@@ -80,8 +33,13 @@ pub fn komputer_usluga_dostepna(app: &Path) -> bool {
 }
 
 /// Ścieżka bramki Komputera: `<app>/komputer/jarvo_cua.py`.
-pub fn skrypt_bramki_komputera(app: &Path) -> PathBuf {
+fn skrypt_bramki_komputera(app: &Path) -> PathBuf {
     zlacz_wiele(app, &["komputer", "jarvo_cua.py"])
+}
+
+/// Czy jest bramka Komputera (`<app>/komputer/jarvo_cua.py`).
+pub fn komputer_bramka_dostepna(app: &Path) -> bool {
+    skrypt_bramki_komputera(app).is_file()
 }
 
 /// Opcje usługi Komputera (`komputer/usluga.py`).
@@ -96,81 +54,47 @@ pub struct UslugaKomputera<'a> {
 
 /// `python -I -X utf8 <app>/komputer/usluga.py [--korzen R] [--zastap] [--okno|--w-tle] [--przegladarka P]
 /// [--strona-testowa S]`.
-pub fn komputer_usluga(python: &Path, app: &Path, opcje: &UslugaKomputera<'_>) -> Polecenie {
-    let program = program(Rodzaj::KomputerUsluga, python);
-    let (program, mut argumenty) = poczatek_pythona(&program, &skrypt_uslugi_komputera(app));
+pub fn komputer_usluga(python: &Path, app: &Path, opcje: &UslugaKomputera<'_>) -> Vec<String> {
+    let mut argv = poczatek_pythona(python, &skrypt_uslugi_komputera(app));
     if let Some(korzen) = opcje.korzen {
-        argumenty.push("--korzen".to_owned());
-        argumenty.push(tekst_sciezki(korzen));
+        argv.push("--korzen".to_owned());
+        argv.push(tekst_sciezki(korzen));
     }
     if opcje.zastap {
-        argumenty.push("--zastap".to_owned());
+        argv.push("--zastap".to_owned());
     }
     if let Some(okno) = opcje.okno {
-        argumenty.push(if okno { "--okno" } else { "--w-tle" }.to_owned());
+        argv.push(if okno { "--okno" } else { "--w-tle" }.to_owned());
     }
     if let Some(przegladarka) = opcje.przegladarka {
-        argumenty.push("--przegladarka".to_owned());
-        argumenty.push(przegladarka.to_owned());
+        argv.push("--przegladarka".to_owned());
+        argv.push(przegladarka.to_owned());
     }
     if let Some(strona) = opcje.strona_testowa {
-        argumenty.push("--strona-testowa".to_owned());
-        argumenty.push(strona.to_owned());
+        argv.push("--strona-testowa".to_owned());
+        argv.push(strona.to_owned());
     }
-    Polecenie { program, argumenty }
-}
-
-/// `python -I -X utf8 <app>/komputer/jarvo_cua.py <argumenty>` (bramka MCP Hermesa).
-pub fn komputer_bramka(python: &Path, app: &Path, argumenty_bramki: &[String]) -> Polecenie {
-    let program = program(Rodzaj::KomputerBramka, python);
-    let (program, mut argumenty) = poczatek_pythona(&program, &skrypt_bramki_komputera(app));
-    argumenty.extend(argumenty_bramki.iter().cloned());
-    Polecenie { program, argumenty }
+    argv
 }
 
 /// Treść nakładki `jarvo-cua(.cmd)`: wybrane polecenie bramki z przekazaniem argumentów Hermesa.
 pub fn komputer_bramka_nakladka(python: &Path, app: &Path, windows: bool) -> String {
-    let polecenie = komputer_bramka(python, app, &[]);
-    let argv = polecenie.argv();
-    let program = &argv[0];
-    let reszta = &argv[1..];
-    let (skrypt, flagi) = match reszta.split_last() {
-        Some((skrypt, flagi)) => (skrypt.as_str(), flagi.join(" ")),
-        None => ("", String::new()),
-    };
+    let program = tekst_sciezki(python);
+    let bramka = tekst_sciezki(&skrypt_bramki_komputera(app));
     if windows {
-        let wywolanie = if flagi.is_empty() {
-            format!("\"{program}\" \"{skrypt}\"")
-        } else {
-            format!("\"{program}\" {flagi} \"{skrypt}\"")
-        };
         format!(
-            "@echo off\r\nrem Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD), zapis: jarvo komputer on\r\n{wywolanie} %*\r\n"
+            "@echo off\r\nrem Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD), zapis: jarvo komputer on\r\n\"{program}\" -I -X utf8 \"{bramka}\" %*\r\n"
         )
     } else {
-        let wywolanie = if flagi.is_empty() {
-            format!("'{program}' '{skrypt}'")
-        } else {
-            format!("'{program}' {flagi} '{skrypt}'")
-        };
         format!(
-            "#!/bin/sh\n# Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD); tworzy ją `jarvo komputer on`.\nexec {wywolanie} \"$@\"\n"
+            "#!/bin/sh\n# Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD); tworzy ją `jarvo komputer on`.\nexec '{program}' -I -X utf8 '{bramka}' \"$@\"\n"
         )
     }
 }
 
 /// Ścieżka skryptu skarbca wiedzy: `<app>/wiedza/<skrypt>`.
-pub fn skrypt_wiedzy(app: &Path, skrypt: &str) -> PathBuf {
+fn skrypt_wiedzy(app: &Path, skrypt: &str) -> PathBuf {
     zlacz_wiele(app, &["wiedza", skrypt])
-}
-
-/// Rodzaj wywołania skryptu wiedzy z modelem: `wiedza.py` to `Wiedza`, pozostałe to `Kompilacja`.
-pub fn rodzaj_skryptu(skrypt: &str) -> Rodzaj {
-    if skrypt == "wiedza.py" {
-        Rodzaj::Wiedza
-    } else {
-        Rodzaj::Kompilacja
-    }
 }
 
 /// `python -I -X utf8 <app>/wiedza/<skrypt> --skarbiec K --stan S <argumenty>` (kompilacja, `wiedza.py klucze`).
@@ -181,38 +105,28 @@ pub fn wiedza_z_modelem(
     skarbiec: &Path,
     stan: &Path,
     argumenty: &[String],
-) -> Polecenie {
-    let program = program(rodzaj_skryptu(skrypt), python);
-    let (program, mut wynik) = poczatek_pythona(&program, &skrypt_wiedzy(app, skrypt));
-    wynik.push("--skarbiec".to_owned());
-    wynik.push(tekst_sciezki(skarbiec));
-    wynik.push("--stan".to_owned());
-    wynik.push(tekst_sciezki(stan));
-    wynik.extend(argumenty.iter().cloned());
-    Polecenie {
-        program,
-        argumenty: wynik,
-    }
+) -> Vec<String> {
+    let mut argv = poczatek_pythona(python, &skrypt_wiedzy(app, skrypt));
+    argv.push("--skarbiec".to_owned());
+    argv.push(tekst_sciezki(skarbiec));
+    argv.push("--stan".to_owned());
+    argv.push(tekst_sciezki(stan));
+    argv.extend(argumenty.iter().cloned());
+    argv
 }
 
 /// `kompilacja.py --profil jarvo ...` — skrót dla nadzorcy i `jarvo wiedza kompiluj`.
-pub fn kompilacja(
-    python: &Path,
-    app: &Path,
-    skarbiec: &Path,
-    stan: &Path,
-    argumenty: &[String],
-) -> Polecenie {
+pub fn kompilacja(python: &Path, app: &Path, skarbiec: &Path, stan: &Path, argumenty: &[String]) -> Vec<String> {
     wiedza_z_modelem(python, app, "kompilacja.py", skarbiec, stan, argumenty)
 }
 
 /// Ścieżka skryptu usługi wektorów: `<app>/wiedza/wektory.py`.
-pub fn skrypt_wektorow(app: &Path) -> PathBuf {
+fn skrypt_wektorow(app: &Path) -> PathBuf {
     zlacz_wiele(app, &["wiedza", "wektory.py"])
 }
 
 /// Python usługi wektorów z wpisu `narzedzia.json` (`venv-narzedzia.python`), gdy plik istnieje.
-pub fn python_wektorow_z_narzedzi(narz: &Value) -> Option<PathBuf> {
+fn python_wektorow_z_narzedzi(narz: &Value) -> Option<PathBuf> {
     let python = narz
         .get("venv-narzedzia")
         .and_then(|v| v.get("python"))
@@ -225,37 +139,42 @@ pub fn python_wektorow_z_narzedzi(narz: &Value) -> Option<PathBuf> {
     p.is_file().then_some(p)
 }
 
-/// Python usługi wektorów z `<stan>/narzedzia.json` (`venv-narzedzia.python`), gdy plik istnieje.
-pub fn python_wektorow(u: &Uklad) -> Option<PathBuf> {
-    python_wektorow_z_narzedzi(&crate::srodowisko::narzedzia(u))
+/// `python -I -X utf8 <app>/wiedza/wektory.py serwuj --model M --stan S --skarbiec K --watki W`.
+pub fn wektory(python: &Path, app: &Path, model: &str, stan: &Path, skarbiec: &Path, watki: &str) -> Vec<String> {
+    let mut argv = Vec::with_capacity(FLAGI_PYTHONA.len() + 10);
+    argv.push(python.to_string_lossy().into_owned());
+    argv.extend(FLAGI_PYTHONA.iter().map(|a| (*a).to_owned()));
+    argv.push(tekst_sciezki(&skrypt_wektorow(app)));
+    argv.push("serwuj".to_owned());
+    argv.push("--model".to_owned());
+    argv.push(model.to_owned());
+    argv.push("--stan".to_owned());
+    argv.push(tekst_sciezki(stan));
+    argv.push("--skarbiec".to_owned());
+    argv.push(tekst_sciezki(skarbiec));
+    argv.push("--watki".to_owned());
+    argv.push(watki.to_owned());
+    argv
 }
 
-/// `python -I -X utf8 <app>/wiedza/wektory.py serwuj --model M --stan S --skarbiec K --watki W`.
-pub fn wektory(
-    python: &Path,
-    app: &Path,
-    model: &str,
-    stan: &Path,
-    skarbiec: &Path,
-    watki: &str,
-) -> Polecenie {
-    let program = program(Rodzaj::Wektory, python);
-    let mut argumenty = Vec::with_capacity(FLAGI_PYTHONA.len() + 9);
-    argumenty.extend(FLAGI_PYTHONA.iter().map(|a| (*a).to_owned()));
-    argumenty.push(tekst_sciezki(&skrypt_wektorow(app)));
-    argumenty.push("serwuj".to_owned());
-    argumenty.push("--model".to_owned());
-    argumenty.push(model.to_owned());
-    argumenty.push("--stan".to_owned());
-    argumenty.push(tekst_sciezki(stan));
-    argumenty.push("--skarbiec".to_owned());
-    argumenty.push(tekst_sciezki(skarbiec));
-    argumenty.push("--watki".to_owned());
-    argumenty.push(watki.to_owned());
-    Polecenie {
-        program: program.to_string_lossy().into_owned(),
-        argumenty,
+/// Wybór Pythona venvu narzędzi, skryptu i modelu z `narzedzia.json` oraz gotowe argv usługi wektorów.
+pub fn wektory_usluga(u: &Uklad, app: &Path, model_klucz: &str, watki: &str) -> Option<Vec<String>> {
+    if !skrypt_wektorow(app).is_file() {
+        return None;
     }
+    let narz = crate::srodowisko::narzedzia(u);
+    let python = python_wektorow_z_narzedzi(&narz)?;
+    let model = narz
+        .get(format!("model-{model_klucz}"))
+        .and_then(|v| v.get("katalog"))
+        .and_then(Value::as_str)
+        .unwrap_or("");
+    if model.is_empty() || !Path::new(model).is_dir() {
+        return None;
+    }
+    let stan = u.jarvo_dane().join("state");
+    let skarbiec = u.jarvo_dane().join("knowledge");
+    Some(wektory(&python, app, model, &stan, &skarbiec, watki))
 }
 
 /// Python instalacji dla procesów natywnych: `python313` z narzędzi, a bez niego Python Hermesa albo venvu
@@ -279,11 +198,7 @@ pub fn python_instalacji(u: &Uklad) -> Option<PathBuf> {
         }
     }
     let biez = crate::srodowisko::biezace(u);
-    if let Some(hermes) = biez
-        .get("hermes")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-    {
+    if let Some(hermes) = biez.get("hermes").and_then(Value::as_str).filter(|s| !s.is_empty()) {
         let p = crate::srodowisko::hermes_python(Path::new(hermes));
         if p.is_file() {
             return Some(p);
@@ -306,11 +221,7 @@ pub fn python_instalacji(u: &Uklad) -> Option<PathBuf> {
 /// Domyślny skrypt serwera MLX: `<app>/jarvo/mlx_serwer.py` z `current.json`, gdy jest, inaczej `mlx_serwer.py`.
 pub fn domyslna_sciezka_mlx(u: &Uklad) -> PathBuf {
     let biez = crate::srodowisko::biezace(u);
-    if let Some(app) = biez
-        .get("app")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-    {
+    if let Some(app) = biez.get("app").and_then(Value::as_str).filter(|s| !s.is_empty()) {
         let p = zlacz_wiele(Path::new(app), &["jarvo", "mlx_serwer.py"]);
         if p.is_file() {
             return p;
@@ -331,16 +242,13 @@ pub fn skrypt_serwera_mlx(app: Option<&Path>, domyslny: impl FnOnce() -> PathBuf
 }
 
 /// `python -u <skrypt> <reszta>` — program serwera MLX zawsze Python.
-pub fn mlx_serwer_z_argumentami(python_mlx: &str, skrypt: &Path, reszta: &[String]) -> Polecenie {
-    let program = program(Rodzaj::Mlx, Path::new(python_mlx));
-    let mut argumenty = Vec::with_capacity(reszta.len() + 2);
-    argumenty.push("-u".to_owned());
-    argumenty.push(skrypt.to_string_lossy().into_owned());
-    argumenty.extend(reszta.iter().cloned());
-    Polecenie {
-        program: program.to_string_lossy().into_owned(),
-        argumenty,
-    }
+pub fn mlx_serwer_z_argumentami(python_mlx: &str, skrypt: &Path, reszta: &[String]) -> Vec<String> {
+    let mut argv = Vec::with_capacity(reszta.len() + 3);
+    argv.push(python_mlx.to_owned());
+    argv.push("-u".to_owned());
+    argv.push(tekst_sciezki(skrypt));
+    argv.extend(reszta.iter().cloned());
+    argv
 }
 
 /// `python -u <app>/jarvo/mlx_serwer.py --model M --host H --port P [parametry]`.
@@ -351,7 +259,7 @@ pub fn mlx_serwer(
     parametry: Option<&[String]>,
     host: &str,
     port: u16,
-) -> Polecenie {
+) -> Vec<String> {
     let mut reszta = vec![
         "--model".to_owned(),
         katalog_modelu.to_owned(),
@@ -393,233 +301,197 @@ mod testy {
         fs::write(p, tekst).unwrap();
     }
 
-    #[test]
-    fn program_i_rodzaje_modeli() {
-        let py = Path::new("/opt/zażółć gęślą jaźń/python3");
-        for rodzaj in [
-            Rodzaj::KomputerUsluga,
-            Rodzaj::KomputerBramka,
-            Rodzaj::Kompilacja,
-            Rodzaj::Wiedza,
-            Rodzaj::Wektory,
-            Rodzaj::Mlx,
-        ] {
-            assert_eq!(program(rodzaj, py), py.to_path_buf());
+    fn sciezka(czesci: &[&str]) -> PathBuf {
+        let mut p = PathBuf::new();
+        for czesc in czesci {
+            p.push(*czesc);
         }
-        assert!(Rodzaj::Wektory.zawsze_python());
-        assert!(Rodzaj::Mlx.zawsze_python());
-        assert!(!Rodzaj::Kompilacja.zawsze_python());
-        assert!(!Rodzaj::Wiedza.zawsze_python());
-        assert!(!Rodzaj::KomputerUsluga.zawsze_python());
-        assert!(!Rodzaj::KomputerBramka.zawsze_python());
-        assert_eq!(rodzaj_skryptu("kompilacja.py"), Rodzaj::Kompilacja);
-        assert_eq!(rodzaj_skryptu("wiedza.py"), Rodzaj::Wiedza);
-        assert_eq!(rodzaj_skryptu("inny.py"), Rodzaj::Kompilacja);
+        p
     }
 
     #[test]
     fn komputer_usluga_argv_nadzorcy_i_on() {
-        let py = Path::new("/opt/Python 3/bin/python3");
-        let app = Path::new("/program/zażółć/app");
-        let root = Path::new("/dane/zażółć gęślą jaźń");
+        let py = sciezka(&["opt", "Python 3", "bin", "python3"]);
+        let app = sciezka(&["program", "zażółć", "app"]);
+        let root = sciezka(&["dane", "zażółć gęślą jaźń"]);
         let nadzorca = komputer_usluga(
-            py,
-            app,
+            &py,
+            &app,
             &UslugaKomputera {
-                korzen: Some(root),
+                korzen: Some(&root),
                 zastap: true,
                 ..Default::default()
             },
         );
-        let argv = nadzorca.argv();
-        assert_eq!(argv[0], tekst_sciezki(py));
         assert_eq!(
-            argv[1..].to_vec(),
+            nadzorca,
             vec![
+                tekst_sciezki(&py),
                 "-I".to_owned(),
                 "-X".to_owned(),
                 "utf8".to_owned(),
-                tekst_sciezki(&skrypt_uslugi_komputera(app)),
+                tekst_sciezki(&skrypt_uslugi_komputera(&app)),
                 "--korzen".to_owned(),
-                tekst_sciezki(root),
+                tekst_sciezki(&root),
                 "--zastap".to_owned(),
             ]
         );
+        let chrome = tekst_sciezki(&sciezka(&["opt", "Chrome z spację", "chrome"]));
+        let strona = tekst_sciezki(&sciezka(&["tmp", "zażółć"]));
         let on = komputer_usluga(
-            py,
-            app,
+            &py,
+            &app,
             &UslugaKomputera {
-                korzen: Some(root),
+                korzen: Some(&root),
                 okno: Some(false),
-                przegladarka: Some("/opt/Chrome z spację/chrome"),
-                strona_testowa: Some("/tmp/zażółć/"),
+                przegladarka: Some(&chrome),
+                strona_testowa: Some(&strona),
                 ..Default::default()
             },
         );
-        let argv = on.argv();
         assert_eq!(
-            argv[1..].to_vec(),
+            on[1..].to_vec(),
             vec![
                 "-I".to_owned(),
                 "-X".to_owned(),
                 "utf8".to_owned(),
-                tekst_sciezki(&skrypt_uslugi_komputera(app)),
+                tekst_sciezki(&skrypt_uslugi_komputera(&app)),
                 "--korzen".to_owned(),
-                tekst_sciezki(root),
+                tekst_sciezki(&root),
                 "--w-tle".to_owned(),
                 "--przegladarka".to_owned(),
-                "/opt/Chrome z spację/chrome".to_owned(),
+                chrome,
                 "--strona-testowa".to_owned(),
-                "/tmp/zażółć/".to_owned(),
+                strona,
             ]
         );
         let okno = komputer_usluga(
-            py,
-            app,
+            &py,
+            &app,
             &UslugaKomputera {
                 okno: Some(true),
                 ..Default::default()
             },
         );
-        let argv = okno.argv();
-        assert!(argv.iter().any(|a| a == "--okno"));
-        assert!(!argv.iter().any(|a| a == "--w-tle"));
-        assert!(!argv.iter().any(|a| a == "--zastap"));
-        assert!(!argv.iter().any(|a| a == "--korzen"));
+        assert!(okno.iter().any(|a| a == "--okno"));
+        assert!(!okno.iter().any(|a| a == "--w-tle"));
+        assert!(!okno.iter().any(|a| a == "--zastap"));
+        assert!(!okno.iter().any(|a| a == "--korzen"));
     }
 
     #[test]
-    fn komputer_bramka_i_nakladka() {
-        let py = Path::new("/opt/Python 3/bin/python3");
-        let app = Path::new("/program/zażółć/app");
-        let bramka = komputer_bramka(py, app, &["mcp".to_owned(), "--no-overlay".to_owned()]);
-        let argv = bramka.argv();
-        assert_eq!(
-            argv,
-            vec![
-                tekst_sciezki(py),
-                "-I".to_owned(),
-                "-X".to_owned(),
-                "utf8".to_owned(),
-                tekst_sciezki(&skrypt_bramki_komputera(app)),
-                "mcp".to_owned(),
-                "--no-overlay".to_owned(),
-            ]
-        );
-        let posix = komputer_bramka_nakladka(py, app, false);
+    fn komputer_bramka_nakladka_i_dostepnosc() {
+        let py = sciezka(&["opt", "Python 3", "bin", "python3"]);
+        let app = sciezka(&["program", "zażółć", "app"]);
+        let bramka = tekst_sciezki(&skrypt_bramki_komputera(&app));
+        let posix = komputer_bramka_nakladka(&py, &app, false);
         assert_eq!(
             posix,
             format!(
                 "#!/bin/sh\n# Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD); tworzy ją `jarvo komputer on`.\nexec '{}' -I -X utf8 '{}' \"$@\"\n",
-                tekst_sciezki(py),
-                tekst_sciezki(&skrypt_bramki_komputera(app))
+                tekst_sciezki(&py),
+                bramka
             )
         );
-        let windows = komputer_bramka_nakladka(py, app, true);
+        let windows = komputer_bramka_nakladka(&py, &app, true);
         assert_eq!(
             windows,
             format!(
                 "@echo off\r\nrem Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD), zapis: jarvo komputer on\r\n\"{}\" -I -X utf8 \"{}\" %*\r\n",
-                tekst_sciezki(py),
-                tekst_sciezki(&skrypt_bramki_komputera(app))
+                tekst_sciezki(&py),
+                bramka
             )
         );
         let t = Katalog::nowy();
         let katalog = t.sciezka().join("app");
         assert!(!komputer_usluga_dostepna(&katalog));
+        assert!(!komputer_bramka_dostepna(&katalog));
         napisz(&skrypt_uslugi_komputera(&katalog), "");
+        napisz(&skrypt_bramki_komputera(&katalog), "");
         assert!(komputer_usluga_dostepna(&katalog));
+        assert!(komputer_bramka_dostepna(&katalog));
     }
 
     #[test]
     fn kompilacja_i_wiedza_z_modelem() {
-        let py = Path::new("/opt/Python Hermes/bin/python");
-        let app = Path::new("/program/zażółć/app");
-        let skarbiec = Path::new("/dane/jarvo/knowledge");
-        let stan = Path::new("/dane/jarvo/state");
+        let py = sciezka(&["opt", "Python Hermes", "bin", "python"]);
+        let app = sciezka(&["program", "zażółć", "app"]);
+        let skarbiec = sciezka(&["dane", "jarvo", "knowledge"]);
+        let stan = sciezka(&["dane", "jarvo", "state"]);
         let argumenty = vec![
             "--profil".to_owned(),
             "jarvo".to_owned(),
             "--limit".to_owned(),
             "7".to_owned(),
         ];
-        let polecenie = kompilacja(py, app, skarbiec, stan, &argumenty);
+        let polecenie = kompilacja(&py, &app, &skarbiec, &stan, &argumenty);
         assert_eq!(
-            polecenie.argv(),
+            polecenie,
             vec![
-                tekst_sciezki(py),
+                tekst_sciezki(&py),
                 "-I".to_owned(),
                 "-X".to_owned(),
                 "utf8".to_owned(),
-                tekst_sciezki(&skrypt_wiedzy(app, "kompilacja.py")),
+                tekst_sciezki(&skrypt_wiedzy(&app, "kompilacja.py")),
                 "--skarbiec".to_owned(),
-                tekst_sciezki(skarbiec),
+                tekst_sciezki(&skarbiec),
                 "--stan".to_owned(),
-                tekst_sciezki(stan),
+                tekst_sciezki(&stan),
                 "--profil".to_owned(),
                 "jarvo".to_owned(),
                 "--limit".to_owned(),
                 "7".to_owned(),
             ]
         );
-        let klucze = wiedza_z_modelem(
-            py,
-            app,
-            "wiedza.py",
-            skarbiec,
-            stan,
-            &["klucze".to_owned()],
-        );
-        let argv = klucze.argv();
-        assert_eq!(argv[4], tekst_sciezki(&skrypt_wiedzy(app, "wiedza.py")));
-        assert_eq!(argv.last().map(String::as_str), Some("klucze"));
+        let klucze = wiedza_z_modelem(&py, &app, "wiedza.py", &skarbiec, &stan, &["klucze".to_owned()]);
+        assert_eq!(klucze[4], tekst_sciezki(&skrypt_wiedzy(&app, "wiedza.py")));
+        assert_eq!(klucze.last().map(String::as_str), Some("klucze"));
     }
 
     #[test]
-    fn wektory_i_mlx_zawsze_python() {
-        let app = Path::new("/program/zażółć/app");
-        let stan = Path::new("/dane/jarvo/state");
-        let skarbiec = Path::new("/dane/jarvo/knowledge");
-        let python = Path::new("/venv/zażółć/bin/python");
-        let wek = wektory(python, app, "/modele/e5-small", stan, skarbiec, "2");
+    fn wektory_i_mlx() {
+        let app = sciezka(&["program", "zażółć", "app"]);
+        let stan = sciezka(&["dane", "jarvo", "state"]);
+        let skarbiec = sciezka(&["dane", "jarvo", "knowledge"]);
+        let python = sciezka(&["venv", "zażółć", "python"]);
+        let wek = wektory(&python, &app, "modele", &stan, &skarbiec, "2");
         assert_eq!(
-            wek.argv(),
+            wek,
             vec![
                 python.to_string_lossy().into_owned(),
                 "-I".to_owned(),
                 "-X".to_owned(),
                 "utf8".to_owned(),
-                tekst_sciezki(&skrypt_wektorow(app)),
+                tekst_sciezki(&skrypt_wektorow(&app)),
                 "serwuj".to_owned(),
                 "--model".to_owned(),
-                "/modele/e5-small".to_owned(),
+                "modele".to_owned(),
                 "--stan".to_owned(),
-                tekst_sciezki(stan),
+                tekst_sciezki(&stan),
                 "--skarbiec".to_owned(),
-                tekst_sciezki(skarbiec),
+                tekst_sciezki(&skarbiec),
                 "--watki".to_owned(),
                 "2".to_owned(),
             ]
         );
-        let skrypt = Path::new("/program/app/jarvo/mlx_serwer.py");
+        let skrypt = sciezka(&["program", "app", "jarvo", "mlx_serwer.py"]);
+        let python_mlx = tekst_sciezki(&sciezka(&["venv", "mlx", "zażółć", "python"]));
         let mlx = mlx_serwer(
-            "/venv/mlx/zażółć/python",
-            skrypt,
-            "/modele/mlx",
+            &python_mlx,
+            &skrypt,
+            "modele",
             Some(&["--kv-bits".to_owned(), "4".to_owned()]),
             "127.0.0.1",
             8091,
         );
         assert_eq!(
-            mlx.argv(),
+            mlx,
             vec![
-                Path::new("/venv/mlx/zażółć/python")
-                    .to_string_lossy()
-                    .into_owned(),
+                python_mlx.clone(),
                 "-u".to_owned(),
-                skrypt.to_string_lossy().into_owned(),
+                tekst_sciezki(&skrypt),
                 "--model".to_owned(),
-                "/modele/mlx".to_owned(),
+                "modele".to_owned(),
                 "--host".to_owned(),
                 "127.0.0.1".to_owned(),
                 "--port".to_owned(),
@@ -628,14 +500,14 @@ mod testy {
                 "4".to_owned(),
             ]
         );
-        let bez_parametrow = mlx_serwer("/venv/mlx/python", skrypt, "/modele/mlx", None, "127.0.0.1", 8091);
-        assert!(!bez_parametrow.argv().iter().any(|a| a == "--kv-bits"));
+        let bez_parametrow = mlx_serwer(&python_mlx, &skrypt, "modele", None, "127.0.0.1", 8091);
+        assert!(!bez_parametrow.iter().any(|a| a == "--kv-bits"));
         assert_eq!(
-            mlx_serwer_z_argumentami("/venv/mlx/python", skrypt, &["--model".to_owned()]).argv(),
+            mlx_serwer_z_argumentami(&python_mlx, &skrypt, &["--model".to_owned()]),
             vec![
-                Path::new("/venv/mlx/python").to_string_lossy().into_owned(),
+                python_mlx,
                 "-u".to_owned(),
-                skrypt.to_string_lossy().into_owned(),
+                tekst_sciezki(&skrypt),
                 "--model".to_owned(),
             ]
         );
@@ -652,10 +524,7 @@ mod testy {
             &u.program.join("current.json"),
             &json!({"app": app.to_string_lossy().into_owned()}).to_string(),
         );
-        assert_eq!(
-            domyslna_sciezka_mlx(&u),
-            app.join("jarvo").join("mlx_serwer.py")
-        );
+        assert_eq!(domyslna_sciezka_mlx(&u), app.join("jarvo").join("mlx_serwer.py"));
         assert_eq!(
             skrypt_serwera_mlx(Some(&app), || panic!("skrypt jest w app")),
             app.join("jarvo").join("mlx_serwer.py")
@@ -665,10 +534,7 @@ mod testy {
             skrypt_serwera_mlx(Some(&inny), || PathBuf::from("mlx_serwer.py")),
             PathBuf::from("mlx_serwer.py")
         );
-        assert_eq!(
-            skrypt_serwera_mlx(None, || PathBuf::from("dom")),
-            PathBuf::from("dom")
-        );
+        assert_eq!(skrypt_serwera_mlx(None, || PathBuf::from("dom")), PathBuf::from("dom"));
 
         assert_eq!(python_instalacji(&u), None);
         let venv_py = t.sciezka().join("venv").join("python");
@@ -710,21 +576,29 @@ mod testy {
     }
 
     #[test]
-    fn python_wektorow_z_narzedzi() {
+    fn wektory_usluga_wybor_pythona_i_modelu() {
         let t = Katalog::nowy();
         let u = uklad_t(&t);
-        assert_eq!(python_wektorow(&u), None);
+        let app = t.sciezka().join("app");
+        napisz(&app.join("wiedza").join("wektory.py"), "#\n");
+        assert_eq!(wektory_usluga(&u, &app, "e5-small", "2"), None);
         let py = t.sciezka().join("venv").join("python");
         napisz(&py, "");
+        let model = t.sciezka().join("models").join("e5-small");
+        fs::create_dir_all(&model).unwrap();
         napisz(
             &u.stan.join("narzedzia.json"),
-            &json!({"venv-narzedzia": {"python": py.to_string_lossy().into_owned()}}).to_string(),
+            &json!({
+                "venv-narzedzia": {"python": py.to_string_lossy().into_owned()},
+                "model-e5-small": {"katalog": model.to_string_lossy().into_owned()},
+            })
+            .to_string(),
         );
-        assert_eq!(python_wektorow(&u), Some(py));
-        napisz(
-            &u.stan.join("narzedzia.json"),
-            &json!({"venv-narzedzia": {"python": t.sciezka().join("brak").to_string_lossy().into_owned()}}).to_string(),
-        );
-        assert_eq!(python_wektorow(&u), None);
+        let argv = wektory_usluga(&u, &app, "e5-small", "2").unwrap();
+        assert_eq!(argv[0], py.to_string_lossy().into_owned());
+        assert!(argv.contains(&tekst_sciezki(&skrypt_wektorow(&app))));
+        assert_eq!(argv.last().map(String::as_str), Some("2"));
+        fs::remove_dir_all(&model).unwrap();
+        assert_eq!(wektory_usluga(&u, &app, "e5-small", "2"), None);
     }
 }

@@ -53,7 +53,7 @@ fn blad_z_blad_i(blad: BladI) -> Blad {
 fn katalog_z_kodem(katalog: &Path) -> bool {
     katalog.join("jarvo").join("start.py").is_file()
         || katalog.join("vendor").join("natywne.lock.json").is_file()
-        || jarvo_rdzen::wywolania::skrypt_bramki_komputera(katalog).is_file()
+        || jarvo_rdzen::wywolania::komputer_bramka_dostepna(katalog)
 }
 
 fn katalog_kodu() -> PathBuf {

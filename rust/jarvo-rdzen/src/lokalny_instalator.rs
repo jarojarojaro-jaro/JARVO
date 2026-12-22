@@ -4058,7 +4058,7 @@ pub fn polecenie_serwera_mlx<S: Swiat>(
     app: Option<&Path>,
 ) -> Vec<String> {
     let skrypt = sciezka_serwera_mlx(swiat, app);
-    crate::wywolania::mlx_serwer(python_mlx, &skrypt, katalog_modelu, parametry, host, port).argv()
+    crate::wywolania::mlx_serwer(python_mlx, &skrypt, katalog_modelu, parametry, host, port)
 }
 
 pub fn port_wolny_rdzen(host: &str, port: u16) -> bool {
@@ -6745,7 +6745,7 @@ pub fn podmien_uruchamiacz_mlx<S: Swiat>(swiat: &mut S, argv: &[String], app: Op
         reszta.push(argv[i].clone());
         i += 1;
     }
-    crate::wywolania::mlx_serwer_z_argumentami(&argv[0], &skrypt, &reszta).argv()
+    crate::wywolania::mlx_serwer_z_argumentami(&argv[0], &skrypt, &reszta)
 }
 
 pub fn zachowac_dobrane_mlx(d: &Value, argv: &[String]) -> bool {

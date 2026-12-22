@@ -466,15 +466,7 @@ pub fn proces_z_modelem<E: BladOperacji, O: Operacje<E>>(
         Some(p) => p,
         None => PathBuf::from(op.python_wykonywalny()?),
     };
-    let argv = crate::wywolania::wiedza_z_modelem(
-        &python,
-        &app,
-        skrypt,
-        &skarbiec(u),
-        &stan_skarbca(u),
-        argumenty,
-    )
-    .argv();
+    let argv = crate::wywolania::wiedza_z_modelem(&python, &app, skrypt, &skarbiec(u), &stan_skarbca(u), argumenty);
     let e = srodowisko_z_modelem(u, env)?;
     let cwd = checkout(u).filter(|c| c.is_dir());
     Ok((argv, e, cwd))
