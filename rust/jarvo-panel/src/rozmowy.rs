@@ -625,13 +625,11 @@ fn lista_rozmowcow_sync(db: &Rozmowy<BazaSqlite>, home: &Path) -> Result<Vec<Val
 pub(crate) fn lista_rozmowcow_panelu(
     rej: &crate::rejestr::Rejestr,
     db: &Rozmowy<BazaSqlite>,
-) -> Result<Vec<Value>, BladZ> {
+) -> Result<Vec<Value>, ()> {
     if rej.dziala() {
-        return rej
-            .lista_rozmowcow_silnika()
-            .map_err(|e| BladZ(Blad::komunikat(Rodzaj::ZlaWartosc, e)));
+        return rej.lista_rozmowcow_silnika().map_err(|_| ());
     }
-    lista_rozmowcow_sync(db, rej.home())
+    lista_rozmowcow_sync(db, rej.home()).map_err(|_| ())
 }
 
 #[derive(Debug)]
