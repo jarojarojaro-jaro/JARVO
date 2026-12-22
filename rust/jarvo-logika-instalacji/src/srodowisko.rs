@@ -1269,7 +1269,8 @@ mod testy {
         let czesci: Vec<&str> = path_s.split(sep).collect();
         let bin_s = tekst_sciezki(&bin_floty(&u));
         let venv_s = tekst_sciezki(&venv_bin);
-        assert_eq!(czesci[..2], [bin_s.as_str(), venv_s.as_str()]);
+        let app_s = tekst_sciezki(&Path::new("A").join("bin"));
+        assert_eq!(czesci[..3], [bin_s.as_str(), app_s.as_str(), venv_s.as_str()]);
         assert!(!path_s.contains("zly"));
         assert!(!m.contains_key("JARVO_HERMES_BIN"));
         let hermes_bin = checkout
