@@ -1798,7 +1798,9 @@ def test_gmail_przed_wpisaniem_karty(przegl, wejscie, monkeypatch, tmp_path):
     strona.write_text('<title>Inbox - test@example.org - Gmail</title><div role="main">Inbox</div>', encoding="utf-8")
     nr = otworz(st, "https://sklep.jarvo.test/checkout.html")
     monkeypatch.setattr(st, "strona_testowa", tmp_path)
-    k = Mcp(wejscie)
+    wt, root, serwer, grupa = _wtyczka_przez_kanal(monkeypatch, wejscie, prefiks="jkg")
+    rozmowa = wt.rozmowa_sesji("s1")
+    k = Mcp(wejscie, {"grupa": grupa, "rozmowa": rozmowa})
     try:
         args = {"window_id": nr, "steps": [{"fill_card": {"card": "test"}}]}
         w = k.narzedzie("run_steps", args)
@@ -1812,33 +1814,39 @@ def test_gmail_przed_wpisaniem_karty(przegl, wejscie, monkeypatch, tmp_path):
         assert st.wywolaj("wait_for", {"window_id": nr, "text": "Select an authentication mode"}, {})["structuredContent"]["ok"]
         sc = k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False})["structuredContent"]
         assert sc["gmail_3ds"] == poczta.nr
-        from types import SimpleNamespace
-        wt = _wtyczka()
-        c = SimpleNamespace(poczta_3ds=None, nagranie=[])
-        monkeypatch.setitem(wt._KLIENCI, "s1", c)
-        wt._zapamietaj_migawke(c, sc)
+        # prawdziwa wtyczka po kanale: patrz na okno banku zapisuje parę Gmail/bank w kliencie sesji s1
+        opis = wt.obsluz({"akcja": "patrz", "okno": nr}, session_id="s1")
+        assert "Gmail: okno" in opis, opis
         gmail = {"cmd": "open", "args": {"package": "com.google.android.gm"}}
         for tool, args in (("mcp__phone__act", gmail), ("mcp__phone__ping", {"phone": "second"})):
             rada = wt._poczta_zamiast_telefonu(tool, args, session_id="s1")
             assert rada["action"] == "block" and f"okno={poczta.nr}" in rada["message"]
             assert wt._poczta_zamiast_telefonu(tool, args, session_id="s2") is None
-        termin = c.poczta_3ds[2]
-        wt._zapamietaj_migawke(c, sc)
-        assert c.poczta_3ds[2] == termin
+        # ponowne patrz na ten sam bank i Gmail nie przesuwa terminu 3DS (120 s)
+        opis = wt.obsluz({"akcja": "patrz", "okno": nr}, session_id="s1")
+        assert "Gmail: okno" in opis, opis
+        po_zapisie = time.monotonic()
         for akcja in ({"action": "capture"}, {"action": "list_windows"},
                       {"action": "click", "window_id": nr, "coordinate": [30, 30]}):
             assert wt._poczta_zamiast_telefonu("computer_use", akcja, session_id="s1")["action"] == "block"
         assert wt._poczta_zamiast_telefonu("computer_use", {"action": "capture", "window_id": -1},
                                            session_id="s1") is None
-        c.poczta_3ds = (poczta.nr, nr, time.monotonic() - 1)
+        # po 120 s 3DS wygasa; gdyby ponowne patrz przesuwało termin, nadal by blokowało
+        time.sleep(max(0.0, po_zapisie + 121.0 - time.monotonic()))
+        opis = wt.obsluz({"akcja": "patrz", "okno": nr}, session_id="s1")
+        assert "Gmail: okno" in opis, opis
         assert wt._poczta_zamiast_telefonu("computer_use", {"action": "capture"}, session_id="s1") is None
-        wt._zapamietaj_migawke(c, {"window_id": nr, "snapshot_id": "po"})
+        # migawka okna banku bez gmail_3ds (powrót do checkout) czyści stan
+        assert not k.narzedzie("navigate", {"window_id": nr, "url": "https://sklep.jarvo.test/checkout.html"})["isError"]
+        opis = wt.obsluz({"akcja": "patrz", "okno": nr}, session_id="s1")
+        assert "Gmail: okno" not in opis, opis
         assert wt._poczta_zamiast_telefonu("mcp__phone__ping", {}, session_id="s1") is None
         js(st, poczta.nr, "document.querySelector('div').remove()")
         assert not st._gmail_gotowy(poczta, "test@example.org")
         assert not wejscie._platnosci()
     finally:
         k.zamknij()
+        _zamknij_wtyczke(wt, root, serwer)
 
 
 def test_autoryzacja_jedna_runda_bez_starej_wiadomosci(przegl, wejscie, monkeypatch, tmp_path):
