@@ -1177,7 +1177,6 @@ pub fn bez_czlowieka() -> Option<String> {
 struct PamiecZgod {
     stale: HashMap<&'static str, Value>,
     tekstowe: HashMap<&'static str, HashMap<String, Value>>,
-    ast: Vec<(Value, Value)>,
 }
 
 fn klucz_staly(nazwa: &str) -> Option<&'static str> {
@@ -1222,14 +1221,8 @@ fn z_pamieci_zgod(pamiec: &mut PamiecZgod, nazwa: &str, argumenty: Value) -> Val
         mapa.insert(klucz, wynik.clone());
         return wynik;
     }
-    if nazwa == "ast" {
-        if let Some((_, wynik)) = pamiec.ast.iter().find(|(wejscie, _)| wejscie == &argumenty) {
-            return wynik.clone();
-        }
-        let wynik = crate::wywolaj(nazwa, argumenty.clone());
-        pamiec.ast.push((argumenty, wynik.clone()));
-        return wynik;
-    }
+    // `ast` idzie zawsze do Pythona: CPython przy każdym `ast.parse` wypisuje SyntaxWarning
+    // dla złych sekwencji ucieczki, a wyrocznia parsuje ten sam kod dwa razy (klucze i kasowanie).
     crate::wywolaj(nazwa, argumenty)
 }
 
