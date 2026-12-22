@@ -160,14 +160,13 @@ fn regex_ds(wzor: &str) -> Regex {
         .expect("poprawny wzór")
 }
 
-static PODSTRONY: LazyLock<Regex> = LazyLock::new(|| regex_ci(WZOR_PODSTRONY));
-static KARIERA: LazyLock<Regex> = LazyLock::new(|| regex_ci(WZOR_KARIERA));
-static FORM_OTW: LazyLock<Regex> = LazyLock::new(|| regex_ds(r"<form\b[^>]*>"));
-static FORM_SLOWO: LazyLock<Regex> = LazyLock::new(|| regex_ci(r"e-?mail|wiadomo|message|telefon"));
-static FORM_ZAMKNIECIE: LazyLock<Regex> = LazyLock::new(|| regex_ci(r"</form>"));
+static PODSTRONY: LazyLock<Regex> = LazyLock::new(|| regex(&WZOR_PODSTRONY.to_lowercase()));
+static KARIERA: LazyLock<Regex> = LazyLock::new(|| regex(&WZOR_KARIERA.to_lowercase()));
+static FORM_OTW: LazyLock<Regex> = LazyLock::new(|| regex(r"<form\b[^>]*>"));
+static FORM_SLOWO: LazyLock<Regex> = LazyLock::new(|| regex(r"e-?mail|wiadomo|message|telefon"));
+static FORM_ZAMKNIECIE: LazyLock<Regex> = LazyLock::new(|| regex(r"</form>"));
 static SKRYPT: LazyLock<Regex> = LazyLock::new(|| regex_ds(WZOR_SKRYPT));
 static RSC: LazyLock<Regex> = LazyLock::new(|| regex(WZOR_RSC));
-static LDJSON: LazyLock<Regex> = LazyLock::new(|| regex_ci(r"application/ld\+json"));
 static NEXT_ID: LazyLock<Regex> = LazyLock::new(|| regex(r#"id=["']?__NEXT_DATA__"#));
 static NUXT_ID: LazyLock<Regex> = LazyLock::new(|| regex(r#"id=["']?__NUXT_DATA__"#));
 static NUXT_WIN: LazyLock<Regex> = LazyLock::new(|| regex(r"^window\.__NUXT__\s*="));
@@ -176,11 +175,17 @@ static K_TEKST: LazyLock<Regex> = LazyLock::new(|| regex_ci(WZOR_K_TEKST));
 static TEL_UKRYTY: LazyLock<Regex> = LazyLock::new(|| regex(r"tel:([+\d\s().-]{9,20})"));
 static IDENTYFIKATORY: LazyLock<Regex> = LazyLock::new(|| regex_ci(WZOR_IDENTYFIKATORY));
 static NIP_RE: LazyLock<Regex> = LazyLock::new(|| regex(r"NIP[:\s]*([\d\s-]{10,16})"));
-static EXT_RE: LazyLock<Regex> = LazyLock::new(|| regex(r"(?i)\.(pdf|jpe?g|png|zip|docx?)$"));
+static EXT_RE: LazyLock<Regex> = LazyLock::new(|| regex(r"\.(pdf|jpe?g|png|zip|docx?)$"));
 static SPACJE: LazyLock<Regex> = LazyLock::new(|| regex(r"\s+"));
 static CYFRY: LazyLock<Regex> = LazyLock::new(|| regex(r"\d+"));
-static SOCIAL_RE: LazyLock<Wzory> = LazyLock::new(|| SOCIAL.iter().map(|(n, w)| (*n, regex_ci(w))).collect());
-static TECH_RE: LazyLock<Wzory> = LazyLock::new(|| TECH.iter().map(|(n, w)| (*n, regex_ci(w))).collect());
+static SOCIAL_RE: LazyLock<Wzory> = LazyLock::new(|| {
+    SOCIAL
+        .iter()
+        .map(|(n, w)| (*n, regex(&w.to_ascii_lowercase())))
+        .collect()
+});
+static TECH_RE: LazyLock<Wzory> =
+    LazyLock::new(|| TECH.iter().map(|(n, w)| (*n, regex(&w.to_ascii_lowercase()))).collect());
 
 /// Błąd wywołania zależności `lowca_lib` z rozróżnieniem wyjątków Pythona.
 #[derive(Debug)]
@@ -1618,7 +1623,7 @@ pub fn ladunki(surowy: &str) -> Vec<(String, Value)> {
             }
             continue;
         }
-        let skad = if LDJSON.is_match(atr) {
+        let skad = if atr.to_ascii_lowercase().contains("application/ld+json") {
             "json-ld"
         } else if NEXT_ID.is_match(atr) {
             "next-data"
@@ -1699,12 +1704,14 @@ impl Zbieracz<'_> {
     }
 
     fn social(&mut self, tekst: &str) -> Result<(), BladStrony> {
+        let tekst_lower = tekst.to_ascii_lowercase();
         for (nazwa, wz) in SOCIAL_RE.iter() {
             if self.z.social.iter().any(|(n, _)| n == nazwa) {
                 continue;
             }
-            if let Some(m) = wz.find(tekst) {
-                let link = format!("https://{}", m.as_str().trim_end_matches(['/', '\\']));
+            if let Some(m) = wz.find(&tekst_lower) {
+                let dopasowany = &tekst[m.start()..m.end()];
+                let link = format!("https://{}", dopasowany.trim_end_matches(['/', '\\']));
                 self.z.social.push(((*nazwa).to_owned(), link));
             }
         }
@@ -2050,10 +2057,12 @@ pub fn robots(
 }
 
 fn formularz_w_htm(surowy: &str) -> bool {
-    for otw in FORM_OTW.find_iter(surowy) {
+    let surowy_lower = surowy.to_ascii_lowercase();
+    for otw in FORM_OTW.find_iter(&surowy_lower) {
         let ogon = &surowy[otw.end()..];
-        let zamkniecie = FORM_ZAMKNIECIE.find(ogon).map_or(ogon.len(), |m| m.start());
-        for m in FORM_SLOWO.find_iter(ogon) {
+        let ogon_lower = ogon.to_ascii_lowercase();
+        let zamkniecie = FORM_ZAMKNIECIE.find(&ogon_lower).map_or(ogon.len(), |m| m.start());
+        for m in FORM_SLOWO.find_iter(&ogon_lower) {
             if m.start() >= zamkniecie {
                 break;
             }
@@ -2239,12 +2248,13 @@ pub fn kontakt(
         if formularz_pusty && formularz_w_htm(&surowy) {
             wstaw_wartosc(&mut wynik, "formularz", Value::String(url.clone()));
         }
+        let surowy_lower = surowy.to_ascii_lowercase();
         for (nazwa, wz) in TECH_RE.iter() {
             let istnieje = wynik
                 .get("technologie")
                 .and_then(Value::as_array)
                 .is_some_and(|a| a.iter().any(|x| x.as_str() == Some(*nazwa)));
-            if !istnieje && wz.is_match(&surowy) {
+            if !istnieje && wz.is_match(&surowy_lower) {
                 wynik
                     .get_mut("technologie")
                     .and_then(Value::as_array_mut)
@@ -2274,8 +2284,9 @@ pub fn kontakt(
                 .get("social")
                 .and_then(Value::as_object)
                 .is_some_and(|m| m.contains_key(*nazwa));
-            if !istnieje && let Some(m) = wz.find(&surowy) {
-                let link = format!("https://{}", m.as_str().trim_end_matches(['/', '\\']));
+            if !istnieje && let Some(m) = wz.find(&surowy_lower) {
+                let dopasowany = &surowy[m.start()..m.end()];
+                let link = format!("https://{}", dopasowany.trim_end_matches(['/', '\\']));
                 wynik
                     .get_mut("social")
                     .and_then(Value::as_object_mut)
@@ -2290,11 +2301,11 @@ pub fn kontakt(
         for (href, atekst) in &c.linki {
             let cel = urljoin(&url, href);
             let cel = cel.split('#').next().unwrap_or("").to_owned();
-            if lowca.domena(&cel)? != dom || !cel.starts_with("http") || EXT_RE.is_match(&cel) {
+            if lowca.domena(&cel)? != dom || !cel.starts_with("http") || EXT_RE.is_match(&cel.to_ascii_lowercase()) {
                 continue;
             }
             let czesci = urlsplit(&cel);
-            let znacznik = format!("{} {}", czesci.path, atekst);
+            let znacznik = format!("{} {}", czesci.path, atekst).to_lowercase();
             let kariera_pusta = wynik.get("kariera").is_none_or(|v| !prawdziwa(v));
             if KARIERA.is_match(&znacznik) && kariera_pusta {
                 wstaw_wartosc(&mut wynik, "kariera", Value::String(cel.clone()));
@@ -2408,15 +2419,7 @@ fn parsuj_kontakt(prog: &str, reszta: &[String]) -> Result<Result<Polecenie, Str
                     brak_wartosci(prog, szablon, "kontakt", "--z-html")
                 })?);
             }
-            _ if arg.starts_with('-') && arg != "-" => {
-                let reszta: Vec<String> = std::iter::once(arg.clone()).chain(iterator.cloned()).collect();
-                return Err(blad_argumentu(
-                    POMOC_TOP,
-                    prog,
-                    None,
-                    &format!("unrecognized arguments: {}", reszta.join(" ")),
-                ));
-            }
+            _ if arg.starts_with('-') && arg != "-" => extra.push(arg.clone()),
             _ => {
                 if url.is_none() {
                     url = Some(arg.clone());
@@ -2470,15 +2473,7 @@ fn parsuj_zmiana(prog: &str, reszta: &[String]) -> Result<Result<Polecenie, Stri
                     brak_wartosci(prog, szablon, "zmiana", "--baza")
                 })?);
             }
-            _ if arg.starts_with('-') && arg != "-" => {
-                let reszta: Vec<String> = std::iter::once(arg.clone()).chain(iterator.cloned()).collect();
-                return Err(blad_argumentu(
-                    POMOC_TOP,
-                    prog,
-                    None,
-                    &format!("unrecognized arguments: {}", reszta.join(" ")),
-                ));
-            }
+            _ if arg.starts_with('-') && arg != "-" => extra.push(arg.clone()),
             _ => {
                 if url.is_none() {
                     url = Some(arg.clone());
@@ -2547,7 +2542,7 @@ fn parsuj_argv(argv: &[String], prog: &str) -> Result<Result<Polecenie, String>,
                 prog,
                 None,
                 &format!(
-                    "argument cmd: invalid choice: {} (choose from kontakt, zmiana)",
+                    "argument cmd: invalid choice: {} (choose from 'kontakt', 'zmiana')",
                     jarvo_fundament::system::repr_napisu(pierwszy)
                 ),
             ))

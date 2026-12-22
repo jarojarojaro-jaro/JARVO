@@ -1519,16 +1519,16 @@ fn blad_argumentu(prog: &str, komunikat: &str) -> WynikMain {
     }
 }
 
-fn dopasuj_dluga(nazwa: &str) -> Result<&'static str, String> {
+fn dopasuj_dluga(nazwa: &str) -> Result<Option<&'static str>, String> {
     const DLUGIE: [&str; 4] = ["--help", "--wyjscie", "--sprawdz", "--limit"];
     let pelna = format!("--{nazwa}");
     if let Some(dokladna) = DLUGIE.iter().find(|x| **x == pelna) {
-        return Ok(dokladna);
+        return Ok(Some(dokladna));
     }
     let dopasowania: Vec<&str> = DLUGIE.iter().copied().filter(|x| x.starts_with(&pelna)).collect();
     match dopasowania.len() {
-        1 => Ok(dopasowania[0]),
-        0 => Err(format!("unrecognized arguments: {pelna}")),
+        1 => Ok(Some(dopasowania[0])),
+        0 => Ok(None),
         _ => Err(format!(
             "ambiguous option: {pelna} could match {}",
             dopasowania.join(", ")
@@ -1569,7 +1569,11 @@ fn parsuj_argumenty(argv: &[String], prog: &str) -> Result<Argumenty, WynikMain>
                 None => (dlugie, None),
             };
             let nazwa_pelna = match dopasuj_dluga(nazwa) {
-                Ok(n) => n,
+                Ok(Some(n)) => n,
+                Ok(None) => {
+                    nadmiarowe.push(arg.clone());
+                    continue;
+                }
                 Err(k) => return Err(blad_argumentu(prog, &k)),
             };
             match nazwa_pelna {

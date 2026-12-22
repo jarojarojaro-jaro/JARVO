@@ -383,11 +383,16 @@ impl rdzen::Zaleznosci for ZaleznosciPy {
         self.konfig.doctor.clone()
     }
 
-    fn sys_executable(&mut self) -> Result<String, rdzen::BladAplikacji> {
-        self.z_python(|py| {
+    fn link_hq(
+        &mut self,
+        sciezka: &Path,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<String, rdzen::BladAplikacji> {
+        let program = self.z_python(|py| {
             let sys = py.import("sys")?;
             napis_z_obj(&sys.getattr("executable")?)
-        })
+        })?;
+        rdzen::link_z_procesu(sciezka, program, self, przerwanie)
     }
 
     fn env_zmienna(&mut self, nazwa: &str) -> Result<Option<String>, rdzen::BladAplikacji> {
@@ -861,7 +866,9 @@ fn eksport<'py>(
 #[pyfunction]
 fn link_hq(py: Python<'_>, sciezka: &Bound<'_, PyAny>) -> PyResult<String> {
     let sciezka = system::pathlib(sciezka_z(sciezka)?.as_os_str());
-    z_zaleznosciami(py, move |z, przerwanie| rdzen::link_hq(&sciezka, z, przerwanie))
+    z_zaleznosciami(py, move |z, przerwanie| {
+        rdzen::Zaleznosci::link_hq(z, &sciezka, przerwanie)
+    })
 }
 
 #[pyfunction]

@@ -2586,7 +2586,7 @@ Agenci rozmawiają po polsku niezależnie od języka panelu (SOUL).
 | czat: „Gateway odrzucił klucz” | klucz w `.env` profilu zmieniony bez restartu gatewaya: `hermes gateway restart` |
 | czat: „No LLM provider configured” | profil nie ma `OPENROUTER_API_KEY` w `.env` profilu ani hosta |
 | pokój „Pracuje”, ale dymek „cisza…” | pracownik nie wysłał sygnału od 3 min; szczegóły w panelu, patrol zgłosi problem sam |
-| agent podaje `localhost:8000` albo inny port lokalny | taki adres nie działa w przeglądarce z innego hosta. Link do wyniku daje `python3 <app>/scripts/jarvo_link.py <plik>` (serwer podglądu :9120, 7 dni) |
+| agent podaje `localhost:8000` albo inny port lokalny | taki adres nie działa w przeglądarce z innego hosta. Link do wyniku daje `jarvo skrypt jarvo_link <plik>` (serwer podglądu :9120, 7 dni) |
 | „▶ Odpal” otwiera pustą kartę / „nie można połączyć” | serwer podglądu na porcie 9120 nie działa: sprawdź `jarvo status` i zrestartuj `jarvo serwis --restart panel` |
 | brak przycisku „📱 Ekran telefonu” | telefon testowy wyłączony: `jarvo android status`, włączenie `jarvo android on` (docs/MOBILE.md §5) |
 | brak „Pokaż w folderze”, jest „Kopiuj ścieżkę” | usługa pomocnicza panelu nie działa: sprawdź `jarvo status` i uruchom `jarvo serwis --restart aktualizacje` |

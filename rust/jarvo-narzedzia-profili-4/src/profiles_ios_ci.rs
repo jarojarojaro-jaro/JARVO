@@ -1488,7 +1488,7 @@ fn parsuj_polecenie(prog: &str, polecenie: &str, reszta: &[String]) -> WynikPars
                                 prog,
                                 polecenie,
                                 &format!(
-                                    "argument --tryb: invalid choice: {} (choose from expo-go, build)",
+                                    "argument --tryb: invalid choice: {} (choose from 'expo-go', 'build')",
                                     system::repr_napisu(&w)
                                 ),
                             );
@@ -1619,7 +1619,7 @@ pub fn parsuj(argv: &[String], prog: &str) -> WynikParsowania {
         _ => blad_glowny(
             prog,
             &format!(
-                "argument cmd: invalid choice: {} (choose from przygotuj, wypchnij, uruchom, wynik)",
+                "argument cmd: invalid choice: {} (choose from 'przygotuj', 'wypchnij', 'uruchom', 'wynik')",
                 system::repr_napisu(cmd)
             ),
         ),
@@ -2163,7 +2163,7 @@ mod testy {
             "ios_ci.py",
         );
         assert!(
-            matches!(blad, WynikParsowania::Blad(t) if t.contains("invalid choice: 'zly' (choose from expo-go, build)"))
+            matches!(blad, WynikParsowania::Blad(t) if t.contains("invalid choice: 'zly' (choose from 'expo-go', 'build')"))
         );
         let ok = parsuj(
             &[

@@ -53,7 +53,7 @@ ZGODA WŁAŚCICIELA: <konto|wysylka|publikacja|usuniecie_konta|wszystko> — „
 Karta to kontrakt, nie streszczenie rozmowy: historia rozmowy i warianty, które rozważałeś, idą do `MISSION.md`
 (wykonawca czyta kartę w każdej turze, więc każde zbędne zdanie płaci wielokrotnie; próba M-261116-koszt-kontekstu-kart,
 paper „Agency”: czytanie kontekstu do 73% kosztu). Znane braki wykonawcy wpisujesz, żeby nie powtórzył ich w rundzie 1
-(2/11 kart za 1. razem w tygodniu do 16.11); bierzesz je z `@@PY@@ "$HERMES_HOME/scripts/liczby.py" --json` (klucz `braki`).
+(2/11 kart za 1. razem w tygodniu do 16.11); bierzesz je z `jarvo skrypt liczby --json` (klucz `braki`).
 Linia `ZGODA WŁAŚCICIELA`, gdy właściciel kazał założyć konto (`konto`), wysłać, opublikować albo usunąć
 konto: cytujesz jego słowa. Czyta ją kod (Komputer Jarva, bramka telefonu), nie model; bez niej taki klik na karcie
 oddajesz właścicielowi (`oddaj-ekran`). Płatności linia nie daje: o zgodę na nią prosisz właściciela w rozmowie

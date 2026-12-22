@@ -171,7 +171,11 @@ pub trait Zaleznosci {
     fn moduly(&self) -> PathBuf;
     fn eas(&self) -> String;
     fn doctor(&self) -> String;
-    fn sys_executable(&mut self) -> Result<String, BladAplikacji>;
+    fn link_hq(
+        &mut self,
+        sciezka: &Path,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<String, BladAplikacji>;
     fn env_zmienna(&mut self, nazwa: &str) -> Result<Option<String>, BladAplikacji>;
     fn polecenie(&mut self, cmd: &[String]) -> Result<Vec<String>, BladAplikacji>;
     fn env_procesu(&mut self) -> Result<Vec<(String, String)>, BladAplikacji>;
@@ -1740,7 +1744,7 @@ pub fn eksport(
     Ok(dist)
 }
 
-fn jarvo_link(z: &mut dyn Zaleznosci) -> Result<Vec<String>, BladAplikacji> {
+fn jarvo_link(z: &mut dyn Zaleznosci, program: String) -> Result<Vec<String>, BladAplikacji> {
     let mut kandydaci: Vec<String> = Vec::new();
     if let Some(repo) = z.env_zmienna("JARVO_REPO")?
         && !repo.is_empty()
@@ -1754,18 +1758,19 @@ fn jarvo_link(z: &mut dyn Zaleznosci) -> Result<Vec<String>, BladAplikacji> {
     for kandydat in kandydaci {
         let p = zlacz_wiele(Path::new(&kandydat), &["scripts", "jarvo_link.py"]);
         if p.exists() {
-            return Ok(vec![z.sys_executable()?, sciezka_str(&p)]);
+            return Ok(vec![program, sciezka_str(&p)]);
         }
     }
     Err(blad("nie znaleziono scripts/jarvo_link.py (repo floty)"))
 }
 
-pub fn link_hq(
+pub fn link_z_procesu(
     sciezka: &Path,
+    program: String,
     z: &mut dyn Zaleznosci,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<String, BladAplikacji> {
-    let mut argv = jarvo_link(z)?;
+    let mut argv = jarvo_link(z, program)?;
     argv.push(sciezka_str(sciezka));
     let r = uruchom_bez_zaleznosci(&argv, 60, przerwanie)?;
     if r.returncode != 0 {
@@ -2067,12 +2072,12 @@ pub fn podglad(
     if !index.exists() {
         zapisz_tekst(&index, "<!doctype html><meta charset=utf-8><title>…</title>")?;
     }
-    let url = link_hq(&dist, z, przerwanie)?;
+    let url = z.link_hq(&dist, przerwanie)?;
     let token = token_z_linku(&url);
     if z_eksportem {
         eksport(kat, Some(&format!("/{token}")), z, przerwanie)?;
     }
-    let url = link_aplikacji(&link_hq(&dist, z, przerwanie)?);
+    let url = link_aplikacji(&z.link_hq(&dist, przerwanie)?);
     let mut serwer = SerwerSpa::nowy(&dist, &format!("/{token}"), przerwanie)?;
     let port = serwer.port();
     let wynik_zrzutow = zrzuty(
@@ -2440,7 +2445,7 @@ pub fn expo_go(
         &qr,
         przerwanie,
     )?;
-    let link = link_hq(&strona, z, przerwanie)?;
+    let link = z.link_hq(&strona, przerwanie)?;
     let mut m = Map::new();
     m.insert("projekt".to_owned(), Value::String(projekt));
     m.insert("grupa".to_owned(), Value::String(grupa));
@@ -2641,9 +2646,9 @@ fn parsuj_argumenty(prog: &str, argv: &[String]) -> ParsowanieTop {
                         None,
                         &uzycie_glowne(prog),
                         &format!(
-                            "argument cmd: invalid choice: '{}' (choose from {})",
-                            nastepny,
-                            WYBORY.replace(',', ", ")
+                            "argument cmd: invalid choice: {} (choose from '{}')",
+                            system::repr_napisu(nastepny),
+                            WYBORY.replace(',', "', '")
                         ),
                     ));
                 }
@@ -2680,9 +2685,9 @@ fn parsuj_argumenty(prog: &str, argv: &[String]) -> ParsowanieTop {
                     None,
                     &uzycie_glowne(prog),
                     &format!(
-                        "argument cmd: invalid choice: '{}' (choose from {})",
-                        arg,
-                        WYBORY.replace(',', ", ")
+                        "argument cmd: invalid choice: {} (choose from '{}')",
+                        system::repr_napisu(arg),
+                        WYBORY.replace(',', "', '")
                     ),
                 ));
             }
@@ -3451,8 +3456,12 @@ mod testy {
             DOCTOR_DOMYSLNE.to_owned()
         }
 
-        fn sys_executable(&mut self) -> Result<String, BladAplikacji> {
-            Ok("python".to_owned())
+        fn link_hq(
+            &mut self,
+            sciezka: &Path,
+            przerwanie: &mut dyn FnMut() -> io::Result<()>,
+        ) -> Result<String, BladAplikacji> {
+            link_z_procesu(sciezka, "python".to_owned(), self, przerwanie)
         }
 
         fn env_zmienna(&mut self, nazwa: &str) -> Result<Option<String>, BladAplikacji> {

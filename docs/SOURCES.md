@@ -5,7 +5,7 @@ Jarvo jest zbudowany na cudzej, otwartej pracy. Ten plik mówi, **co** wzięliś
 są opisane osobno w [TOOLBOX.md](TOOLBOX.md), razem z polityką licencji.
 
 Każde repo z tego pliku (i każde źródło z `skills.lock.yaml`) ma wpis w spisie [`vendor/zrodla.yaml`](../vendor/zrodla.yaml):
-status i ostatni przejrzany commit. `python3 scripts/zrodla.py sprawdz` pokazuje, co w nich doszło od przeglądu
+status i ostatni przejrzany commit. `jarvo skrypt zrodla sprawdz` pokazuje, co w nich doszło od przeglądu
 (commity, nowe katalogi i skille, zmiana licencji). Spis trzyma też repo przejrzane, ale jeszcze niewdrożone
 (`czeka`, `odlozone`). Nowej wersji nie bierzemy sama z siebie: aktualizacja przypięcia to decyzja właściciela.
 
@@ -125,7 +125,7 @@ Ustalenie high/critical zatrzymuje build, chyba że ktoś je przeczytał i dopis
 [`vendor/skan-wyjatki.yaml`](../vendor/skan-wyjatki.yaml) (z powodem). Wyjątek jest przypięty do commitu źródła,
 więc po zmianie `rev` w locku nowa wersja cudzego skilla przechodzi przegląd od nowa. Skille z obrazu Hermesa
 tylko raportujemy (Hermes instaluje je jako wbudowane). Ręczny skan kandydata przed dodaniem do locka:
-`python3 scripts/skan_skilli.py <katalog> --hermes-src <checkout>`.
+`jarvo skrypt skan_skilli <katalog> --hermes-src <checkout>`.
 
 | Źródło | Commit | Licencja | Dla kogo |
 |---|---|---|---|

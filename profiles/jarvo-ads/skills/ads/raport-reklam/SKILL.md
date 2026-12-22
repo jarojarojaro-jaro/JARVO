@@ -18,12 +18,12 @@ metadata:
 
 ## Źródła danych
 - eksport CSV z Ads Managera (Raporty → Eksportuj) albo Google Ads (Raporty → Pobierz CSV) →
-  `@@PY@@ "$HERMES_HOME/scripts/eksport.py" plik.csv` (tabela) / `--json` (dla `eksperyment.py`).
+  `jarvo skrypt eksport plik.csv` (tabela) / `--json` (dla `jarvo skrypt eksperyment`).
 
 ## Rodzaje
 - **krótki** (rozmowa w panelu, ≤ 8 linii): wydane / koperta, wynik i CPA vs cel, co się zmieniło, decyzja do podjęcia,
 - **tygodniowy**: jak krótki + trend dzień po dniu (wykres PNG), najlepsze i najsłabsze reklamy, testy, wnioski, plan,
-- **końcowy testu/kampanii**: pytanie → wynik z `eksperyment.py` (P, przedziały) → co to znaczy → wniosek → następny test.
+- **końcowy testu/kampanii**: pytanie → wynik z `jarvo skrypt eksperyment` (P, przedziały) → co to znaczy → wniosek → następny test.
 
 ## Zasady
 - zawsze zakres dat i źródło danych; waluta i liczby w formacie polskim (1 234,56 zł),
@@ -45,5 +45,5 @@ Więcej pieniędzy, dłuższy termin albo nowa kampania to nowa prośba o zgodę
 
 ## Definition of Done
 - [ ] daty, źródło, waluta w każdym raporcie,
-- [ ] werdykty testów z `eksperyment.py`, remis nazwany remisem,
+- [ ] werdykty testów z `jarvo skrypt eksperyment`, remis nazwany remisem,
 - [ ] jedna konkretna rekomendacja na końcu (przy CSV: zmiany do wyklikania z miejscem i powodem).

@@ -19,7 +19,7 @@ metadata:
 Odpowiedź na „zobacz, co się dzieje na moim koncie” albo pierwszy krok po podłączeniu.
 
 ## Wejścia
-Eksport CSV (`eksport.py`), cel biznesowy, docelowe CPA/ROAS jeśli znane.
+Eksport CSV (`jarvo skrypt eksport`), cel biznesowy, docelowe CPA/ROAS jeśli znane.
 
 ## Kroki (lista kontrolna)
 1. **Śledzenie:** czy są konwersje, czy liczą się sensownie (skoki, zera, podwójne zliczanie), piksel + CAPI / tag Google.

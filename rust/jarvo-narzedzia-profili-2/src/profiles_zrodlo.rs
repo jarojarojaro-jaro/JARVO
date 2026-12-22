@@ -2833,7 +2833,7 @@ fn parsuj_argv(argv: &[String], prog: &str) -> Result<Result<Polecenie, String>,
             prog,
             None,
             &format!(
-                "argument cmd: invalid choice: {} (choose from nagraj, har, roznice, schemat)",
+                "argument cmd: invalid choice: {} (choose from 'nagraj', 'har', 'roznice', 'schemat')",
                 system::repr_napisu(&cmd)
             ),
         )),

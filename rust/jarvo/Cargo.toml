@@ -25,6 +25,7 @@ jarvo-odinstalowanie = { path = "../jarvo-odinstalowanie" }
 jarvo-os = { path = "../jarvo-os" }
 jarvo-sesje = { path = "../jarvo-sesje" }
 jarvo-siec = { path = "../jarvo-siec" }
+jarvo-skrypty = { path = "../jarvo-skrypty" }
 jarvo-stan = { path = "../jarvo-stan" }
 jarvo-telefon = { path = "../jarvo-telefon" }
 jarvo-wiedza-cli = { path = "../jarvo-wiedza-cli" }

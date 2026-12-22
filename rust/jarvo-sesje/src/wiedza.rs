@@ -396,16 +396,13 @@ fn szukaj(
         Some(s) if matches!(s, "wektory" | "hybryda" | "slowa") => s,
         _ => "hybryda",
     };
-    let wek = if silnik != "slowa" {
+    let wek = if let Some(wektory) = wektory.filter(|_| silnik != "slowa") {
         let n = if silnik == "hybryda" {
             WEKTOROW_HYBRYDY
         } else {
             WEKTOROW_W_RANKINGU
         };
-        match wektory {
-            Some(klient) => szukaj_wektorami(ix, klient, q, n)?,
-            None => None,
-        }
+        szukaj_wektorami(ix, wektory, q, n)?
     } else {
         None
     };

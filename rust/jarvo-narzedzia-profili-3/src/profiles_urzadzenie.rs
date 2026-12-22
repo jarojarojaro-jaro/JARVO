@@ -2467,7 +2467,7 @@ pub fn parsuj(argv: &[String], prog: &str) -> WynikParsowania {
         _ => blad_glowny(
             prog,
             &format!(
-                "argument cmd: invalid choice: {} (choose from status, zainstaluj, otworz, zrzut, logi, wrogie, przywroc)",
+                "argument cmd: invalid choice: {} (choose from 'status', 'zainstaluj', 'otworz', 'zrzut', 'logi', 'wrogie', 'przywroc')",
                 system::repr_napisu(cmd)
             ),
         ),

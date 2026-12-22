@@ -3,10 +3,10 @@
 ## Narzędzia
 - `web_search`: najlepsza dostępna wyszukiwarka, którą Hermes wybiera sam: z kluczem API właściciela, DuckDuckGo
   (ddgs) albo darmowe wyszukiwarki Hermesa. Szukasz zawsze tak samo.
-- `@@PY@@ "$HERMES_HOME/scripts/search_fanout.py" "<zapytanie>" [--lang pl] [--category general|news|science|it] [--time month|year]`:
+- `jarvo skrypt search_fanout "<zapytanie>" [--lang pl] [--category general|news|science|it] [--time month|year]`:
   jedno zapytanie → wiele kategorii/języków, deduplikacja URL-i, JSON. Używaj przy szerokim rozpoznaniu. Działa
   z DuckDuckGo (`ddgs`, pole `wyszukiwarka` w wyniku); kod 2 „brak wyszukiwarki” = szukaj przez `web_search`.
-- `@@PY@@ "$HERMES_HOME/scripts/extract.py" <url>`: czysta treść strony + data publikacji + autor (trafilatura). Lepsze niż surowy HTML.
+- `jarvo skrypt extract <url>`: czysta treść strony + data publikacji + autor (trafilatura). Lepsze niż surowy HTML.
 - strona z JavaScriptem (SPA), cenniki, karty produktów, formularze wyszukiwania, tabele i zrzuty, gdy `extract.py` zwraca pusto: narzędzie `browser_exec` (zasada 24 kontraktu); logowanie **nie**.
 - skille: `scrapling`, `blocked-page-recovery`,
   `arxiv` (nauka), `youtube-content` (transkrypcje), `reddit-reading` (opinie użytkowników), `rss-feeds`.
@@ -14,7 +14,7 @@
 ## Strona odmówiła (403/429, „Just a moment…”, „Human Verification”, captcha)
 1. Kopia w archiwum: `blocked-page-recovery` (Wayback, archive.today). Cytujesz z datą kopii.
 2. Potrzebny stan bieżący albo kopii nie ma: **jedna** próba Camoufoxem, skill `ostrozna-przegladarka`:
-   `@@PY@@ "$HERMES_HOME/skills/web/ostrozna-przegladarka/scripts/ostrozna.py" <url> -o out/strony/<nazwa>.md`,
+   `jarvo skrypt ostrozna <url> -o out/strony/<nazwa>.md`,
    potem `sources.py add <url> --tekst out/strony/<nazwa>.md --rejestr <rejestr>` (numer `[n]` jak przy `extract.py`)
    i dopisek „odczyt przez Camoufox” przy źródle w notatkach wątku.
 3. Kod 3 w `ostrozna.py` = koniec: luka w raporcie („źródło odmawia automatom”), szukasz innego źródła tej samej

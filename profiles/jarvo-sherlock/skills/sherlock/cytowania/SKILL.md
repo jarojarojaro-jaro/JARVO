@@ -30,15 +30,15 @@ z kolumną źródeł i odpowiedzi w czacie, które podają fakty.
 
 | Co | Polecenie |
 |---|---|
-| Czysty rejestr na nowe zlecenie | `@@PY@@ "$S/sources.py" reset` |
-| Przeczytaj stronę, zarejestruj ją i zapisz jej tekst | `@@PY@@ "$S/extract.py" <url> --tier A --type pierwotne` (wypisze `[n]`) |
-| Źródło przeczytane inaczej (PDF, transkrypcja, rejestr) | `@@PY@@ "$S/sources.py" add <url> --tekst plik.txt --tier B --type wtorne` |
-| Ocena albo data dla już zapisanego źródła | `@@PY@@ "$S/sources.py" add <url> --tier C --type opinia --date 2026-05-02` |
-| Kopia strony na wypadek zmiany | `@@PY@@ "$S/sources.py" add <url> --archive` |
-| Cytat-dowód (dosłowne słowa ze strony) | `@@PY@@ "$S/sources.py" quote <n> --text "dokładne słowa"` |
-| Podgląd rejestru | `@@PY@@ "$S/sources.py" list [--min-tier B]` |
-| Blok „Źródła” w raporcie | `@@PY@@ "$S/sources.py" render --replace-in out/RAPORT.md [--styl dowody]` |
-| Sprawdzenie raportu | `@@PY@@ "$S/sources.py" verify out/RAPORT.md --min-coverage 0.5 [--dowody]` |
+| Czysty rejestr na nowe zlecenie | `jarvo skrypt sources reset` |
+| Przeczytaj stronę, zarejestruj ją i zapisz jej tekst | `jarvo skrypt extract <url> --tier A --type pierwotne` (wypisze `[n]`) |
+| Źródło przeczytane inaczej (PDF, transkrypcja, rejestr) | `jarvo skrypt sources add <url> --tekst plik.txt --tier B --type wtorne` |
+| Ocena albo data dla już zapisanego źródła | `jarvo skrypt sources add <url> --tier C --type opinia --date 2026-05-02` |
+| Kopia strony na wypadek zmiany | `jarvo skrypt sources add <url> --archive` |
+| Cytat-dowód (dosłowne słowa ze strony) | `jarvo skrypt sources quote <n> --text "dokładne słowa"` |
+| Podgląd rejestru | `jarvo skrypt sources list [--min-tier B]` |
+| Blok „Źródła” w raporcie | `jarvo skrypt sources render --replace-in out/RAPORT.md [--styl dowody]` |
+| Sprawdzenie raportu | `jarvo skrypt sources verify out/RAPORT.md --min-coverage 0.5 [--dowody]` |
 
 Rejestr leży w `out/zrodla.json` w katalogu karty, teksty stron w `out/strony/<n>.txt`. Ocenę A–D i typ
 źródła bierzesz ze skali w `weryfikacja-faktow`.

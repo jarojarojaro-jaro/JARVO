@@ -691,6 +691,19 @@ pub fn zapisz_z_przerwaniem(
     plik_skryptu: &Path,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<Value, BladStrony> {
+    zapisz_z_linkiem(dane, now, katalog, env, |plik| {
+        link_z_procesu(plik, python, env, plik_skryptu, przerwanie)
+    })
+}
+
+/// Wspólny zapis raportu, z podglądem dostarczonym przez program wywołujący.
+pub fn zapisz_z_linkiem(
+    dane: &Value,
+    now: f64,
+    katalog: Option<&Path>,
+    env: &impl Otoczenie,
+    podglad: impl FnOnce(&Path) -> Result<Option<String>, BladStrony>,
+) -> Result<Value, BladStrony> {
     let katalog = match katalog {
         Some(k) => system::pathlib(k.as_os_str()),
         None => katalog_raportow(env)?,
@@ -701,6 +714,17 @@ pub fn zapisz_z_przerwaniem(
     let plik = zlacz(&katalog, &format!("tydzien-{do_}.html"));
     let html = strona(dane, &od, &do_)?;
     zapisz_jak_write_text(&plik, &html)?;
+    let link = podglad(&plik)?;
+    Ok(serde_json::json!({"plik": as_posix(&plik), "link": link}))
+}
+
+fn link_z_procesu(
+    plik: &Path,
+    python: Option<&Path>,
+    env: &impl Otoczenie,
+    plik_skryptu: &Path,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Option<String>, BladStrony> {
     let mut link: Option<String> = None;
     if let Some(skrypt) = znajdz_jarvo_link(env, plik_skryptu)? {
         przerwanie().map_err(BladStrony::Przerwanie)?;
@@ -711,7 +735,7 @@ pub fn zapisz_z_przerwaniem(
             )
         })?;
         let mut cmd = Command::new(python);
-        cmd.arg(&skrypt).arg(&plik);
+        cmd.arg(&skrypt).arg(plik);
         let mut przerwanie_wyniku = || przerwanie().map_err(BladStrony::Przerwanie);
         let mut sen = proces::spij::<BladStrony>;
         let wynik = proces::wynik::<BladStrony>(
@@ -730,16 +754,7 @@ pub fn zapisz_z_przerwaniem(
             link = linie(oczyszczony).last().map(|linia| (*linia).to_owned());
         }
     }
-    let mut wynik = Map::new();
-    wynik.insert("plik".to_owned(), Value::String(as_posix(&plik)));
-    wynik.insert(
-        "link".to_owned(),
-        match link {
-            Some(l) => Value::String(l),
-            None => Value::Null,
-        },
-    );
-    Ok(Value::Object(wynik))
+    Ok(link)
 }
 
 fn teraz_epoch() -> f64 {
@@ -1158,6 +1173,16 @@ pub fn main_z_przerwaniem(
     python: Option<&Path>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<WynikMain, BladStrony> {
+    main_z_zapisem(argv, prog, |dane, now| {
+        zapisz_z_przerwaniem(dane, now, None, python, env, plik_skryptu, przerwanie)
+    })
+}
+
+pub fn main_z_zapisem(
+    argv: &[String],
+    prog: &str,
+    zapisz: impl FnOnce(&Value, f64) -> Result<Value, BladStrony>,
+) -> Result<WynikMain, BladStrony> {
     let argumenty = match parsuj_argumenty(argv, prog) {
         Ok(a) => a,
         Err(wynik) => return Ok(wynik),
@@ -1178,7 +1203,7 @@ pub fn main_z_przerwaniem(
             stderr: String::new(),
         })
     } else {
-        let zapis = zapisz_z_przerwaniem(&dane, now, None, python, env, plik_skryptu, przerwanie)?;
+        let zapis = zapisz(&dane, now)?;
         let tekst = dumps(&zapis, false, false, None);
         Ok(WynikMain::Wynik {
             kod: 0,

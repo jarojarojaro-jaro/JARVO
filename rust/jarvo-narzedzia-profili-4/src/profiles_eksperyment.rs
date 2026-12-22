@@ -922,6 +922,34 @@ pub fn wczytaj_plik(plik: &str, przerwanie: &mut dyn FnMut() -> io::Result<()>) 
     parsuj_json_bajtow(&bajty)
 }
 
+/// Dekoduje wejście tekstowe jak `sys.stdin` w Pythonie (`surrogateescape`): każdy zły bajt to jeden znak
+/// zastępczy, więc pozycje znaków w błędzie JSON się zgadzają. W Rust nie ma surogatów w `String`.
+fn dekoduj_strumien(bajty: &[u8]) -> String {
+    let mut wynik = String::new();
+    let mut i = 0usize;
+    while i < bajty.len() {
+        match std::str::from_utf8(&bajty[i..]) {
+            Ok(tekst) => {
+                wynik.push_str(tekst);
+                break;
+            }
+            Err(blad) => {
+                let dobre = blad.valid_up_to();
+                if dobre > 0 {
+                    wynik.push_str(std::str::from_utf8(&bajty[i..i + dobre]).expect("poprawny prefiks UTF-8"));
+                    i += dobre;
+                }
+                let ile = blad.error_len().unwrap_or(bajty.len() - i);
+                for _ in 0..ile {
+                    wynik.push('\u{FFFD}');
+                }
+                i += ile;
+            }
+        }
+    }
+    wynik
+}
+
 /// JSON z tekstu wejścia (stdin) jak `json.load(sys.stdin)`: czyta porcjami, przerwanie między nimi.
 pub fn wczytaj_strumien(czytnik: &mut dyn Read, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, Blad> {
     let mut bajty = Vec::new();
@@ -937,7 +965,9 @@ pub fn wczytaj_strumien(czytnik: &mut dyn Read, przerwanie: &mut dyn FnMut() -> 
             Err(e) => return Err(Blad::bez_sciezki(e)),
         }
     }
-    parsuj_json_bajtow(&bajty)
+    let dekodowane = dekoduj_strumien(&bajty);
+    let tekst = przenosne::nowe_linie(&dekodowane);
+    parsuj_json(&tekst)
 }
 
 #[cfg(test)]

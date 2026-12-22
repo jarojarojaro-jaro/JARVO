@@ -858,9 +858,9 @@ fn parsuj_argumenty(argv: &[String], prog: &str, szerokosc: usize) -> Result<Arg
                                     prog,
                                     szerokosc,
                                     &format!(
-                                        "argument --grupuj: invalid choice: {} (choose from {})",
+                                        "argument --grupuj: invalid choice: {} (choose from '{}')",
                                         system::repr_napisu(&wartosc),
-                                        GRUPUJ.join(", ")
+                                        GRUPUJ.join("', '")
                                     ),
                                 ));
                             }
@@ -872,9 +872,9 @@ fn parsuj_argumenty(argv: &[String], prog: &str, szerokosc: usize) -> Result<Arg
                                     prog,
                                     szerokosc,
                                     &format!(
-                                        "argument --metryka: invalid choice: {} (choose from {})",
+                                        "argument --metryka: invalid choice: {} (choose from '{}')",
                                         system::repr_napisu(&wartosc),
-                                        METRYKA.join(", ")
+                                        METRYKA.join("', '")
                                     ),
                                 ));
                             }
@@ -1192,7 +1192,7 @@ mod testy {
             WynikMain::Wyjscie { kod, stderr, .. } => {
                 assert_eq!(kod, 2);
                 assert!(stderr.ends_with(
-                    "eksport.py: error: argument --grupuj: invalid choice: 'zle' (choose from kampania, zestaw, reklama)\n"
+                    "eksport.py: error: argument --grupuj: invalid choice: 'zle' (choose from 'kampania', 'zestaw', 'reklama')\n"
                 ));
             }
             inne => panic!("zły wynik: {inne:?}"),

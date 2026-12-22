@@ -58,7 +58,7 @@ narzędzie `pobierz_link` (skrypt `pobierz_link.py`).
      pomiaru (liczniki tokenów, venvy): tokeny = znaki / 4.
    - **Wybierz najwyżej 1–2 poprawki:** największy zysk przy najmniejszej zmianie. Dla każdej ustal **hipotezę** (co
      się poprawi i o ile), **próbę** (najmniejsza zmiana, która to sprawdzi), **miarę przed i po** (liczba z naszych
-     danych: tokeny na kartę i awarie z `@@PY@@ "$HERMES_HOME/scripts/liczby.py" --dni 7`, czas, CPU; „przed”
+     danych: tokeny na kartę i awarie z `jarvo skrypt liczby --dni 7`, czas, CPU; „przed”
      mierzysz teraz) i **wykonawcę** (Ty, agent floty kartą albo inżynier floty zleceniem, jeśli mapa go wymienia).
    - **Odwracalne i u Ciebie startujesz od razu, w tej turze:** pomiar „przed”, misja próby (`mission-ledger`:
      hipoteza, miara przed, data porównania), sposób pisania Twoich kart, szkic notatki albo rubryki w skarbcu, wpis

@@ -29,7 +29,7 @@ bo jego polecenie jest zgodą. Do recenzji wysyła właściciel jednym kliknięc
 - sama poprawka JS bez zmiany funkcji → EAS Update na kanale production, bez recenzji (`utrzymanie-aplikacji`).
 
 ## Kroki
-1. **Plan:** `@@PY@@ "$HERMES_HOME/scripts/wydanie.py" plan <app>` → `out/wydanie/PLAN.md`: bramki i jednorazowe
+1. **Plan:** `jarvo skrypt wydanie plan <app>` → `out/wydanie/PLAN.md`: bramki i jednorazowe
    przygotowanie kont właściciela (`references/konta.md`). Pokaż właścicielowi listę braków jego słowami.
 2. **Build:** wykonaj polecenie właściciela i cytuj jego słowa dosłownie: `wydanie.py build <app> --zgoda "<jego słowa>"`.
    O „tak” pytasz tylko wtedy, gdy krok wymaga płatności (np. dokupienia buildów EAS).

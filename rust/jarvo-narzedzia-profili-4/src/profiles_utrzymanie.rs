@@ -1486,9 +1486,9 @@ fn parsuj_cli(prog: &str, argv: &[String]) -> WynikParsowania {
                         None,
                         &uzycie_top(prog),
                         &format!(
-                            "argument cmd: invalid choice: {} (choose from {})",
+                            "argument cmd: invalid choice: {} (choose from '{}')",
                             system::repr_napisu(nastepny),
-                            WYBORY.replace(',', ", ")
+                            WYBORY.replace(',', "', '")
                         ),
                     ));
                 }
@@ -1522,9 +1522,9 @@ fn parsuj_cli(prog: &str, argv: &[String]) -> WynikParsowania {
                     None,
                     &uzycie_top(prog),
                     &format!(
-                        "argument cmd: invalid choice: {} (choose from {})",
+                        "argument cmd: invalid choice: {} (choose from '{}')",
                         system::repr_napisu(arg),
-                        WYBORY.replace(',', ", ")
+                        WYBORY.replace(',', "', '")
                     ),
                 ));
             }

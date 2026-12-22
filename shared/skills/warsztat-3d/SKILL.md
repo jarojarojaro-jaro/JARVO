@@ -68,7 +68,7 @@ suma) zgłaszasz właścicielowi, nie obchodzisz go.
    właściciela: wymiary, masa w wybranym materiale (przy 100% wypełnienia; realny wydruk 15–20% wypełnienia waży
    mniej), które pliki do slicera (3MF albo STL; zestaw: osobny STL każdej części).
 6. **Oddaj:** PNG i (na prośbę albo do filmu) MP4 liniami `MEDIA:<ścieżka>`; pliki CAD (STEP, STL, 3MF, GLB) też
-   `MEDIA:`, a przy wielu plikach link do katalogu `@@PY@@ "@@REPO_DIR@@/scripts/jarvo_link.py" <katalog>`.
+   `MEDIA:`, a przy wielu plikach link do katalogu `jarvo skrypt jarvo_link <katalog>`.
    W odpowiedzi: co to jest, wymiary, masa, co przyjąłeś bez danych od właściciela, jak zmienić (parametr w skrypcie).
 
 ## Opcje

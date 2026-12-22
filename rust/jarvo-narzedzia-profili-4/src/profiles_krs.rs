@@ -713,7 +713,8 @@ pub fn biuletyn_stat<Z: Lowca>(
             let mut starsze: i64 = 0;
             while start < granica {
                 przerwanie()?;
-                let koniec = (start + krok).min(granica);
+                // Jak range w biuletynie: limit dotyczy początku partii, ostatnia też jest pełna.
+                let koniec = start.saturating_add(krok).min(numery.len());
                 let partia = przetworz_partie(
                     zrodlo,
                     &numery[start..koniec],
@@ -1268,7 +1269,7 @@ fn parsuj(argv: &[String], prog: &str) -> WynikParsowania {
                 prog,
                 &usage_top,
                 &format!(
-                    "argument cmd: invalid choice: {} (choose from odpis, biuletyn)",
+                    "argument cmd: invalid choice: {} (choose from 'odpis', 'biuletyn')",
                     system::repr_napisu(arg)
                 ),
             );
@@ -2050,7 +2051,7 @@ mod testy {
         assert!(matches!(wynik, Err(BladMain::SystemExit(2))));
         assert_eq!(
             *atrapa.bledy.lock().unwrap(),
-            "usage: krs.py [-h] {odpis,biuletyn} ...\nkrs.py: error: argument cmd: invalid choice: 'zle' (choose from odpis, biuletyn)\n"
+            "usage: krs.py [-h] {odpis,biuletyn} ...\nkrs.py: error: argument cmd: invalid choice: 'zle' (choose from 'odpis', 'biuletyn')\n"
         );
 
         let atrapa = Atrapa::nowa();

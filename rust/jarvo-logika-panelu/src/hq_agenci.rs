@@ -93,6 +93,10 @@ pub fn czytaj_json(sciezka: &Path) -> Option<Value> {
     jarvo_fundament::json::loads(&tekst).ok()
 }
 
+fn rozmiar_sciezki(p: &Path) -> u64 {
+    fs::metadata(p).map(|m| m.len()).unwrap_or(0)
+}
+
 pub fn mtime_sciezki(p: &Path) -> i64 {
     let Ok(meta) = fs::metadata(p) else {
         return -1;
@@ -361,6 +365,7 @@ pub struct Agenci {
     pub agenci_json: PathBuf,
     pub klucz: Option<Klucz>,
     pub lista: Vec<Value>,
+    odcisk: Option<(u64, Option<u64>)>,
 }
 
 impl Agenci {
@@ -370,6 +375,7 @@ impl Agenci {
             agenci_json,
             klucz: None,
             lista: Vec::new(),
+            odcisk: None,
         }
     }
 
@@ -383,7 +389,11 @@ impl Agenci {
             agenci: tryb.then(|| mtime_sciezki(&self.agenci_json)),
             tryb,
         };
-        if self.klucz.as_ref() != Some(&klucz) {
+        let odcisk = (
+            rozmiar_sciezki(&self.fleet_json),
+            tryb.then(|| rozmiar_sciezki(&self.agenci_json)),
+        );
+        if self.klucz.as_ref() != Some(&klucz) || self.odcisk != Some(odcisk) {
             let dane_floty = czytaj_json(&self.fleet_json).unwrap_or(Value::Null);
             let flota = z_floty(&dane_floty)?;
             let mut zajete = HashSet::new();
@@ -417,6 +427,7 @@ impl Agenci {
             nowa.extend(testowi_lista);
             self.lista = nowa;
             self.klucz = Some(klucz);
+            self.odcisk = Some(odcisk);
         }
         Ok(self.lista.clone())
     }

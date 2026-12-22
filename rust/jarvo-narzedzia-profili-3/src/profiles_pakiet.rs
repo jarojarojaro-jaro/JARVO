@@ -1884,7 +1884,7 @@ fn parsuj(prog: &str, argv: &[String]) -> Parsowanie {
         return Parsowanie::Blad(blad_top(
             prog,
             &format!(
-                "argument cmd: invalid choice: {} (choose from szkic, grafiki, zrzuty)",
+                "argument cmd: invalid choice: {} (choose from 'szkic', 'grafiki', 'zrzuty')",
                 system::repr_napisu(cmd)
             ),
         ));
@@ -2036,7 +2036,7 @@ fn parsuj(prog: &str, argv: &[String]) -> Parsowanie {
                                 prog,
                                 cmd,
                                 &format!(
-                                    "argument --zrodlo: invalid choice: {} (choose from web, android, ios)",
+                                    "argument --zrodlo: invalid choice: {} (choose from 'web', 'android', 'ios')",
                                     system::repr_napisu(&wartosc)
                                 ),
                             ));
@@ -2796,7 +2796,7 @@ mod testy {
         assert!(
             z.pisz[0]
                 .0
-                .contains("argument --zrodlo: invalid choice: 'zle' (choose from web, android, ios)")
+                .contains("argument --zrodlo: invalid choice: 'zle' (choose from 'web', 'android', 'ios')")
         );
         let kat = t.sciezka().join("app");
         aplikacja(&kat, "");
@@ -2816,7 +2816,7 @@ mod testy {
         assert!(
             z.pisz[0]
                 .0
-                .contains("invalid choice: 'x' (choose from szkic, grafiki, zrzuty)")
+                .contains("invalid choice: 'x' (choose from 'szkic', 'grafiki', 'zrzuty')")
         );
     }
 }

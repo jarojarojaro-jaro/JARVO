@@ -3010,7 +3010,7 @@ fn parsuj_argv(argv: &[String], prog: &str) -> Result<Result<Polecenie, String>,
                 &usage_top(prog),
                 prog,
                 &format!(
-                    "argument cmd: invalid choice: {} (choose from analizuj)",
+                    "argument cmd: invalid choice: {} (choose from 'analizuj')",
                     system::repr_napisu(arg)
                 ),
             ));

@@ -39,16 +39,16 @@ klikasz strony przy każdym przebiegu i nie piszesz 800 linii automatyzacji prze
 2. **Dwa nagrania różniące się JEDNĄ rzeczą** (strona 2 zamiast 1, inna fraza, jeden filtr):
    ```bash
    S="$HERMES_HOME/scripts"; Z="@@WORKSPACES_DIR@@/jarvo-lowca/zrodla/<nazwa>"
-   @@PY@@ "$S/zrodlo.py" nagraj "<url z frazą/stroną 1>" -o "$Z/a.har" [--przewin]
-   @@PY@@ "$S/zrodlo.py" nagraj "<ten sam url, strona 2>" -o "$Z/b.har"
-   @@PY@@ "$S/zrodlo.py" har "$Z/a.har"            # żądania z danymi, parametry, kształt odpowiedzi, ETag, zależności
-   @@PY@@ "$S/zrodlo.py" roznice "$Z/a.har" "$Z/b.har"
+   jarvo skrypt zrodlo nagraj "<url z frazą/stroną 1>" -o "$Z/a.har" [--przewin]
+   jarvo skrypt zrodlo nagraj "<ten sam url, strona 2>" -o "$Z/b.har"
+   jarvo skrypt zrodlo har "$Z/a.har"            # żądania z danymi, parametry, kształt odpowiedzi, ETag, zależności
+   jarvo skrypt zrodlo roznice "$Z/a.har" "$Z/b.har"
    ```
    Powtarzasz dla wyszukiwania, filtra i stronicowania osobno. Z różnic składasz **model zapytań**: który parametr
    to fraza, który filtr, jak działa stronicowanie (numer strony, offset, kursor z poprzedniej odpowiedzi), które
    wywołanie musi być pierwsze (token, identyfikator; `zrodlo.py har` pokazuje to jako „zależność”).
 3. **Schemat z 20–30 RÓŻNYCH odpowiedzi** (inne frazy, filtry, typy rekordów, dalsze strony), zapisanych w `"$Z/odp/"`
-   albo jako kolejne nagrania: `@@PY@@ "$S/zrodlo.py" schemat "$Z/odp" "$Z"/*.har --zadanie <ścieżka z har>` (bez
+   albo jako kolejne nagrania: `jarvo skrypt zrodlo schemat "$Z/odp" "$Z"/*.har --zadanie <ścieżka z har>` (bez
    `--zadanie` dostajesz listę żądań do wyboru; schemat liczy się dla jednego). Pola opcjonalne, `null`, niespójne
    typy (id raz liczbą, raz tekstem) idą do `ZRODLO.md`: skrypt zbudowany na pierwszych 100 rekordach po cichu gubi
    pola, które pojawiają się dalej.

@@ -1727,11 +1727,16 @@ mod testy {
                                 }
                             }
                             let tekst = String::from_utf8_lossy(&zadanie);
-                            let sciezka = tekst
+                            let surowa = tekst
                                 .lines()
                                 .next()
                                 .and_then(|l| l.split_whitespace().nth(1))
-                                .unwrap_or("/")
+                                .unwrap_or("/");
+                            let sciezka = surowa
+                                .strip_prefix("http://")
+                                .or_else(|| surowa.strip_prefix("https://"))
+                                .map(|r| r.find('/').map_or("/", |i| &r[i..]))
+                                .unwrap_or(surowa)
                                 .to_owned();
                             z2.fetch_add(1, Ordering::Relaxed);
                             let cialo = p2.lock().unwrap().get(&sciezka).cloned();

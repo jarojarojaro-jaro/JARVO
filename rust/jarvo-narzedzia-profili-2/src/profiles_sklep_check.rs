@@ -12,7 +12,7 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::LazyLock;
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime};
 
 use crate::profiles_audyt_mobilny::{self, BladMobilny, Mobilne};
 use crate::profiles_mobile_lib;
@@ -5521,7 +5521,7 @@ pub fn uruchom<Z: Zaleznosci, W: Wyjscie<Z::Blad>>(
         ))?;
         return Ok(2);
     }
-    let t0 = Instant::now();
+    let t0 = SystemTime::now();
     let budowa = (|| -> Result<Kontekst, Z::Blad> {
         let aab = opcje.aab.as_deref().filter(|s| !s.is_empty()).map(Path::new);
         let ipa = opcje.ipa.as_deref().filter(|s| !s.is_empty()).map(Path::new);
@@ -5540,7 +5540,11 @@ pub fn uruchom<Z: Zaleznosci, W: Wyjscie<Z::Blad>>(
         Err(e) => return Err(e),
     };
     let mut r = sprawdz(&ctx, z, przerwanie)?;
-    let czas = json::zaokraglij(t0.elapsed().as_secs_f64(), 1);
+    let sekundy = match t0.elapsed() {
+        Ok(d) => d.as_secs_f64(),
+        Err(e) => -e.duration().as_secs_f64(),
+    };
+    let czas = json::zaokraglij(sekundy, 1);
     if let Some(m) = r.as_object_mut() {
         m.insert(
             "czas_s".to_owned(),

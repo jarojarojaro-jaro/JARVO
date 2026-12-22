@@ -783,7 +783,7 @@ fn parsuj_argumenty(prog: &str, argv: &[String]) -> ParsowanieTop {
                             None,
                             &uzycie_glowne(prog),
                             &format!(
-                                "argument cmd: invalid choice: '{}' (choose from sprawdz, zaleznosci)",
+                                "argument cmd: invalid choice: '{}' (choose from 'sprawdz', 'zaleznosci')",
                                 nastepny
                             ),
                         ),
@@ -822,7 +822,7 @@ fn parsuj_argumenty(prog: &str, argv: &[String]) -> ParsowanieTop {
                         None,
                         &uzycie_glowne(prog),
                         &format!(
-                            "argument cmd: invalid choice: '{}' (choose from sprawdz, zaleznosci)",
+                            "argument cmd: invalid choice: '{}' (choose from 'sprawdz', 'zaleznosci')",
                             arg
                         ),
                     ),

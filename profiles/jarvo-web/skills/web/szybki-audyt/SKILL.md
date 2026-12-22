@@ -23,7 +23,7 @@ Wynik skryptu **jest** audytem. Ty dokładasz najwyżej 2 uwagi wizualne i jedn�
 Budżet: ok. 6 wywołań narzędzi i 10 minut.
 
 ## Kroki
-1. `@@PY@@ "$HERMES_HOME/scripts/szybki_audyt.py" <katalog strony> --out out/`: klon repo strony
+1. `jarvo skrypt szybki_audyt <katalog strony> --out out/`: klon repo strony
    (`public_html` z `.strona.json`, z niego domena) albo `dist/` projektu. Ok. 3–10 s; tworzy `out/raport.md`,
    `out/audyt.json`, `out/zrzuty/` i `out/zrzuty.jpg` (telefon 390 px i komputer 1440 px obok siebie, razem 1600 px).
 2. **Jedno** wywołanie wzroku na `out/zrzuty.jpg`. Coś wyraźnie zepsute (nakładające się elementy, ucięty

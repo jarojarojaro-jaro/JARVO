@@ -10,7 +10,9 @@ use jarvo_fundament::json::{prawdziwa, typ_pythona};
 use jarvo_fundament::sciezka::{tekst, tekst_sciezki, zlacz_wiele};
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
-use jarvo_logika_instalacji::flota::{self, OpcjeFloty, WynikBuildu, ZaleznosciFloty, ZaleznosciProfili};
+use jarvo_logika_instalacji::flota::{
+    self, MiejsceInstalacji, OpcjeFloty, WynikBuildu, ZaleznosciFloty, ZaleznosciProfili,
+};
 use jarvo_logika_instalacji::lekki_profil;
 use jarvo_logika_instalacji::local_ai::{self, ListaArg, PlanWynik};
 use jarvo_logika_instalacji::srodowisko;
@@ -240,17 +242,22 @@ impl ZaleznosciFloty<Blad> for Floty {
 
     fn wykonaj_instalacje(
         &mut self,
-        _u: &Uklad,
-        app: &Path,
+        miejsce: MiejsceInstalacji<'_>,
         argv: &[String],
         env: &[(String, String)],
         log: &mut dyn FnMut(&str) -> Result<(), Blad>,
         _czas: f64,
         _przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<(i32, Vec<String>), Blad> {
-        wykonaj_natywnie(app, argv, env, log, "  ", "install_fleet.py", |app, argv, env, log| {
-            jarvo_install_fleet::wykonaj(app, argv, env, log)
-        })
+        wykonaj_natywnie(
+            miejsce.app,
+            argv,
+            env,
+            log,
+            "  ",
+            "install_fleet.py",
+            |app, argv, env, log| jarvo_install_fleet::wykonaj(app, argv, env, log),
+        )
     }
 
     fn przygotuj_powloki(&mut self, u: &Uklad, agenci: &[String]) -> Result<(), Blad> {

@@ -2429,7 +2429,7 @@ fn sprawdz_srodowisko(prog: &str, szablon: &str, komenda: &str, wartosc: &str) -
             prog,
             Some(komenda),
             &format!(
-                "argument --srodowisko: invalid choice: {} (choose from produkcja, test)",
+                "argument --srodowisko: invalid choice: {} (choose from 'produkcja', 'test')",
                 system::repr_napisu(wartosc)
             ),
         ))
@@ -2667,7 +2667,7 @@ fn parsuj_argv(argv: &[String], prog: &str) -> Result<Result<Polecenie, String>,
             prog,
             None,
             &format!(
-                "argument cmd: invalid choice: {} (choose from szukaj, firma, sprawdz)",
+                "argument cmd: invalid choice: {} (choose from 'szukaj', 'firma', 'sprawdz')",
                 system::repr_napisu(pierwszy)
             ),
         )),
@@ -3039,7 +3039,7 @@ mod testy {
         .unwrap();
         match zle {
             WynikMain::BladArgumentow(t) => {
-                assert!(t.contains("invalid choice: 'zle' (choose from produkcja, test)"));
+                assert!(t.contains("invalid choice: 'zle' (choose from 'produkcja', 'test')"));
             }
             inne => panic!("{inne:?}"),
         }

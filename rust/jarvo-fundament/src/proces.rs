@@ -205,7 +205,7 @@ fn zbierz<E>(
         if start.elapsed() >= limit {
             return Ok(Ok(None));
         }
-        sen(0.01)?;
+        sen(0.001)?;
     }
 }
 
