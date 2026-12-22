@@ -13,7 +13,7 @@ use std::hash::{Hash, Hasher};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
 
 use axum::Router;
 use axum::body::Body;
@@ -24,7 +24,7 @@ use axum::routing::get;
 use chrono::{Datelike, TimeZone, Timelike};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, wartosc_cyfry};
-use jarvo_fundament::sqlite::czy_blad_sqlite;
+use jarvo_fundament::sqlite::{self, czy_blad_sqlite};
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::zloz;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
@@ -80,7 +80,7 @@ fn sygnatura_osi(home: &Path, wid: &str) -> Option<Vec<(String, String)>> {
     let mut out = Vec::new();
     let rozmowy = home.join("jarvo").join("state").join("rozmowy.db");
     if rozmowy.is_file() {
-        let conn = rusqlite::Connection::open_with_flags(&rozmowy, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+        let conn = sqlite::otworz_ro(&rozmowy, Duration::from_secs(5)).ok()?;
         let wpisy: String = conn
             .query_row(
                 "SELECT printf('%d:%d', COUNT(*), COALESCE(SUM(seq), 0)) FROM wpisy WHERE watek_id = ?",
@@ -117,8 +117,7 @@ fn sygnatura_osi(home: &Path, wid: &str) -> Option<Vec<(String, String)>> {
             if !plik.is_file() {
                 continue;
             }
-            let Ok(conn) = rusqlite::Connection::open_with_flags(&plik, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
-            else {
+            let Ok(conn) = sqlite::otworz_ro(&plik, Duration::from_secs(5)) else {
                 return None;
             };
             let stan: String = conn
