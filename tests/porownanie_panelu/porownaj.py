@@ -208,7 +208,7 @@ def serwer(program, env, katalog, skutki=None, home=None):
                     zmienione = sorted(p for p in ostatni.keys() | nowy.keys() if ostatni.get(p) != nowy.get(p))
                     skutki.append((r.request.method, r.request.url.raw_path, zmienione))
                     ostatni = nowy
-            with httpx.Client(base_url='http://' + adres.decode().strip(), trust_env=False,
+            with httpx.Client(base_url='http://' + adres.decode().strip(), trust_env=False, timeout=30.0,
                               headers={'X-Hermes-Session-Token': env['JARVO_PANEL_KEY'], 'X-Jarvo-Request': '1'},
                               event_hooks={'request': [przed], 'response': [nagraj]}) as klient:
                 klient.pid_serwera = proces.pid
