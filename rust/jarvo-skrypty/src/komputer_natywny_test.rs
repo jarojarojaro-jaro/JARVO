@@ -1993,9 +1993,8 @@ fn formularz(k: &mut Klient, pid: &Value, root: &Path) -> Wynik<()> {
         &tekst_wyniku(&w)?,
     );
     let koniec = Instant::now() + Duration::from_secs(45);
-    let mut karta: Option<Value> = None;
-    loop {
-        karta = el.values().find_map(|e| {
+    let karta = loop {
+        let karta = el.values().find_map(|e| {
             let rola = pole(e, "role").ok().flatten()?;
             if rowne_py(rola, &Value::String("entry".to_owned()))
                 && pole_jest(e, "label", &Value::String("Numer karty".to_owned())).unwrap_or(false)
@@ -2006,11 +2005,11 @@ fn formularz(k: &mut Klient, pid: &Value, root: &Path) -> Wynik<()> {
             }
         });
         if karta.is_some() || Instant::now() >= koniec {
-            break;
+            break karta;
         }
         std::thread::sleep(Duration::from_secs(1));
         el = migawka(k, pid, &wid)?;
-    }
+    };
     if sprawdz(
         karta.is_some(),
         "formularz: pole karty z ramki płatności (inna witryna) jest w migawce",

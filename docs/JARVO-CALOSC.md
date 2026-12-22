@@ -449,7 +449,7 @@ SOURCES (licencje).
 - **Dokumentacja zawsze zgodna z kodem:** zmiana w kodzie aktualizuje w tym samym commicie każdy dokument, który ją
   opisuje (README, `docs/*.md` z tym plikiem włącznie, README i CHANGELOG profilu): nazwy, liczby, ścieżki, komendy, statusy.
   `validate.py` pilnuje linków i kotwic, pełnej listy floty w dokumentach przeglądowych i liczb skilli/evals w tabelach.
-- Przed commitem: `python -m pytest -q` i `python scripts/validate.py` bez błędów (na Windows i macOS z
+- Przed commitem: `python -m pytest -q` i `jarvo skrypt validate` bez błędów (na Windows i macOS z
   `PYTHONUTF8=1`). Na czystej maszynie najpierw `make dev-deps` (pytest, pyyaml i shellcheck z `requirements-dev.txt`).
 - **Instalacja natywna jednym poleceniem** (od etapu E13): nowa zależność do manifestu `vendor/natywne.yaml` (sumy na
   pięć platform, lock z `scripts/natywne.py generuj`), zmiany na komputerze tylko przez `jarvo/zmiany_hosta.py`, Hermes

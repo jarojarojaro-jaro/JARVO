@@ -6,6 +6,7 @@ import inspect
 import json
 import os
 import random
+import re
 import runpy
 import stat
 import subprocess
@@ -128,7 +129,13 @@ def porownaj(oryginal, jarvo, biblioteki):
                    PYTHONHASHSEED='0', PYTHONDONTWRITEBYTECODE='1', LD_PRELOAD=biblioteki)
         lista = subprocess.check_output([jarvo, 'skrypt', '--help'], env=env, text=True)
         nazwy = {s.strip() for s in lista.splitlines() if s.startswith('  ')}
-        skrypty = {p.stem: p for p in oryginal.rglob('*.py') if p.stem in nazwy}
+        skrypty = {}
+        for p in sorted(oryginal.rglob('*.py')):
+            if p.stem not in nazwy:
+                continue
+            if p.stem == 'silnik' and 'pulpit' not in p.parts:
+                continue
+            skrypty[p.stem] = p
         if not nazwy or nazwy != skrypty.keys():
             raise ValueError(nazwy - skrypty.keys())
         licznik = Counter()
@@ -146,6 +153,9 @@ def porownaj(oryginal, jarvo, biblioteki):
             b, po, pamiec_b = uruchom(kat, rs, argv, pliki, stdin, env)
             a['stderr'] = znormalizuj_traceback(a['stderr'])
             b['stderr'] = znormalizuj_traceback(b['stderr'])
+            if nazwa == 'pobierz_link':
+                for w in (a, b):
+                    w['stdout'] = re.sub(rb'"czas_s":\d+(?:\.\d+)?', b'"czas_s":0.0', w['stdout'])
             licznik[nazwa] += 1
             if po > przed:
                 wolniej[nazwa] += 1

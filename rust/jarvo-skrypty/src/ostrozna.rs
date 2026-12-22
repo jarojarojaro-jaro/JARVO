@@ -235,9 +235,6 @@ fn przerwany_odczyt(e: &io::Error) -> bool {
 struct UrlCzesci {
     scheme: String,
     netloc: String,
-    path: String,
-    query: Option<String>,
-    fragment: Option<String>,
 }
 
 fn urlsplit(url: &str) -> Result<UrlCzesci, String> {
@@ -273,23 +270,7 @@ fn urlsplit(url: &str) -> Result<UrlCzesci, String> {
             sprawdz_netloc_nawias(&netloc)?;
         }
     }
-    let mut fragment = None;
-    if let Some((przed, po)) = reszta.split_once('#') {
-        fragment = Some(po.to_owned());
-        reszta = przed;
-    }
-    let mut query = None;
-    if let Some((przed, po)) = reszta.split_once('?') {
-        query = Some(po.to_owned());
-        reszta = przed;
-    }
-    Ok(UrlCzesci {
-        scheme,
-        netloc,
-        path: reszta.to_owned(),
-        query,
-        fragment,
-    })
+    Ok(UrlCzesci { scheme, netloc })
 }
 
 fn sprawdz_netloc_nawias(netloc: &str) -> Result<(), String> {
@@ -1140,7 +1121,16 @@ fn ma_camoufox_w_python(python: &Path) -> bool {
 }
 
 fn ma_camoufox() -> bool {
-    if let Ok(dom) = system::dom() {
+    let mut python_env = false;
+    for zmienna in ["JARVO_HERMES_PYTHON", "JARVO_TOOLS_PYTHON"] {
+        if let Some(py) = std::env::var_os(zmienna).filter(|v| !v.is_empty()) {
+            python_env = true;
+            if ma_camoufox_w_python(&system::pathlib(&py)) {
+                return true;
+            }
+        }
+    }
+    if !python_env && let Ok(dom) = system::dom() {
         #[cfg(unix)]
         {
             if ma_camoufox_w_lib(&zlacz_wiele(&dom, &[".local", "lib"])) {
@@ -1158,13 +1148,6 @@ fn ma_camoufox() -> bool {
                     }
                 }
             }
-        }
-    }
-    for zmienna in ["JARVO_HERMES_PYTHON", "JARVO_TOOLS_PYTHON"] {
-        if let Some(py) = std::env::var_os(zmienna).filter(|v| !v.is_empty())
-            && ma_camoufox_w_python(&system::pathlib(&py))
-        {
-            return true;
         }
     }
     if let Some(root) = std::env::var_os("JARVO_ROOT").filter(|v| !v.is_empty()) {
@@ -1214,7 +1197,16 @@ fn ma_sync_w_python(python: &Path) -> bool {
 }
 
 fn ma_sync_api() -> bool {
-    if let Ok(dom) = system::dom() {
+    let mut python_env = false;
+    for zmienna in ["JARVO_HERMES_PYTHON", "JARVO_TOOLS_PYTHON"] {
+        if let Some(py) = std::env::var_os(zmienna).filter(|v| !v.is_empty()) {
+            python_env = true;
+            if ma_sync_w_python(&system::pathlib(&py)) {
+                return true;
+            }
+        }
+    }
+    if !python_env && let Ok(dom) = system::dom() {
         #[cfg(unix)]
         {
             if ma_sync_api_w_lib(&zlacz_wiele(&dom, &[".local", "lib"])) {
@@ -1233,13 +1225,6 @@ fn ma_sync_api() -> bool {
                     }
                 }
             }
-        }
-    }
-    for zmienna in ["JARVO_HERMES_PYTHON", "JARVO_TOOLS_PYTHON"] {
-        if let Some(py) = std::env::var_os(zmienna).filter(|v| !v.is_empty())
-            && ma_sync_w_python(&system::pathlib(&py))
-        {
-            return true;
         }
     }
     if let Some(root) = std::env::var_os("JARVO_ROOT").filter(|v| !v.is_empty()) {
@@ -1967,14 +1952,11 @@ impl Przegladarka {
                 return Ok(());
             }
             let krok = (do_kiedy - teraz).min(Duration::from_millis(50));
-            match self.ws.czytaj_wiadomosc(Some(Instant::now() + krok))? {
-                Some(tekst) => {
-                    let v: Value = serde_json::from_str(&tekst).map_err(|e| e.to_string())?;
-                    if v.get("method").is_some() {
-                        self.obsluz(&v);
-                    }
+            if let Some(tekst) = self.ws.czytaj_wiadomosc(Some(Instant::now() + krok))? {
+                let v: Value = serde_json::from_str(&tekst).map_err(|e| e.to_string())?;
+                if v.get("method").is_some() {
+                    self.obsluz(&v);
                 }
-                None => {}
             }
         }
     }
@@ -2410,9 +2392,7 @@ fn schemat_argumentow() -> Value {
 
 fn uzycie_blad_podaj() -> i32 {
     wypisz_stderr(
-        "usage: ostrozna.py [-h] [--markdown | --html | --zrzut PLIK.png] [-o PLIK]\n\
-                   [--json] [--max-znakow MAX_ZNAKOW] [--sprawdz]\n\
-                   [url]\nostrozna.py: error: podaj adres strony albo --sprawdz\n",
+        "usage: ostrozna.py [-h] [--markdown | --html | --zrzut PLIK.png] [-o PLIK]\n                   [--json] [--max-znakow MAX_ZNAKOW] [--sprawdz]\n                   [url]\nostrozna.py: error: podaj adres strony albo --sprawdz\n",
     );
     2
 }

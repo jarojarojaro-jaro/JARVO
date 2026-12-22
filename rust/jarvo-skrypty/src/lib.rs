@@ -120,6 +120,8 @@ skrypty!(
     wolania,
     komputer_natywny_test,
     swiat,
+    validate,
+    silnik,
 );
 
 /// Po nazwie skryptu nie interpretujemy już żadnych opcji globalnych Jarva.

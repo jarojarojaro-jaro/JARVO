@@ -612,7 +612,7 @@ fn split(r: &Px) -> (Px, Px, Px) {
             bare.dot(x, y, k("m0"));
             let c = bare.get(inn, y);
             let suma = u32::from(c.0[0]) + u32::from(c.0[1]) + u32::from(c.0[2]);
-            if c.0[3] == 0 || suma > 600 || suma < 120 {
+            if c.0[3] == 0 || !(120..=600).contains(&suma) {
                 bare.dot(inn, y, k("c3"));
             }
         }
@@ -684,7 +684,7 @@ fn latarnia() -> (Px, BTreeMap<(i32, i32), &'static str>) {
     let mut mat: BTreeMap<(i32, i32), &'static str> = BTreeMap::new();
 
     fn put(t: &mut Px, mat: &mut BTreeMap<(i32, i32), &'static str>, x: i32, y: i32, c: Kolor, m: &'static str) {
-        if x >= 0 && x < LW && y >= 0 && y < LH {
+        if (0..LW).contains(&x) && (0..LH).contains(&y) {
             t.dot(x, y, c);
             mat.insert((x, y), m);
         }
@@ -2436,10 +2436,16 @@ impl Most {
                 Ok(mut most) => match most.ping() {
                     Ok(()) => return Ok(most),
                     Err(e) => {
-                        ostatni = Some(e);
+                        if ostatni.is_none() {
+                            ostatni = Some(e);
+                        }
                     }
                 },
-                Err(e) => ostatni = Some(e),
+                Err(e) => {
+                    if ostatni.is_none() {
+                        ostatni = Some(e);
+                    }
+                }
             }
         }
         Err(ostatni.unwrap_or_else(|| {

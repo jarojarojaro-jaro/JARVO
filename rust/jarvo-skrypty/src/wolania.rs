@@ -154,7 +154,7 @@ fn pliki_pythona(korzen: &Path) -> Vec<PathBuf> {
             }
         }
     }
-    pliki.sort_by(|a, b| klucz_sciezki(a, &korzen).cmp(&klucz_sciezki(b, &korzen)));
+    pliki.sort_by_key(|a| klucz_sciezki(a, &korzen));
     let infra_bin = korzen.join("infra").join("bin");
     for katalog in [zlacz(&korzen, &infra_bin), zlacz(&korzen, Path::new("bin"))] {
         if !katalog.is_dir() {
@@ -168,7 +168,7 @@ fn pliki_pythona(korzen: &Path) -> Vec<PathBuf> {
                 .collect(),
             Err(_) => continue,
         };
-        wpisy.sort_by(|a, b| klucz_sciezki(a, &katalog).cmp(&klucz_sciezki(b, &katalog)));
+        wpisy.sort_by_key(|a| klucz_sciezki(a, &katalog));
         pliki.extend(wpisy);
     }
     pliki
@@ -540,6 +540,12 @@ impl Tokenizer {
                 let n = self.z[self.i];
                 if n == '\n' {
                     self.linia += 1;
+                    lit.push(n);
+                    self.i += 1;
+                    continue;
+                }
+                if n == '{' || n == '}' {
+                    continue;
                 }
                 lit.push(n);
                 self.i += 1;
@@ -1959,7 +1965,7 @@ impl Parser {
         const AUG: [&str; 13] = [
             "+=", "-=", "*=", "/=", "//=", "%=", "**=", ">>=", "<<=", "&=", "|=", "^=", "@=",
         ];
-        if AUG.iter().any(|op| self.jest_op(*op)) {
+        if AUG.iter().any(|op| self.jest_op(op)) {
             self.naprzod();
             przekonwertuj_ctx(&mut lewa, Ctx::Store);
             let wartosc = self.parsuj_testlist()?;
@@ -2249,10 +2255,8 @@ impl Parser {
             dzieci.push(v);
         }
         dzieci.extend(kwonly);
-        for d in kw_defaults {
-            if let Some(d) = d {
-                dzieci.push(d);
-            }
+        for d in kw_defaults.into_iter().flatten() {
+            dzieci.push(d);
         }
         if let Some(k) = kwarg {
             dzieci.push(k);
@@ -2336,7 +2340,7 @@ impl Parser {
     {
         let mut lewa = nastepny(self)?;
         loop {
-            if !ops.iter().any(|op| self.jest_op(*op)) {
+            if !ops.iter().any(|op| self.jest_op(op)) {
                 break;
             }
             self.naprzod();
@@ -2777,14 +2781,8 @@ impl Parser {
         let mut ma_f = false;
         let mut ma_b = false;
         let mut ma_s = false;
-        loop {
-            let lit = match self.szczyt().tok.clone() {
-                Tok::Str(l) => {
-                    self.naprzod();
-                    l
-                }
-                _ => break,
-            };
+        while let Tok::Str(lit) = self.szczyt().tok.clone() {
+            self.naprzod();
             if lit.bytes {
                 ma_b = true;
                 if ma_s || ma_f {
@@ -3090,11 +3088,10 @@ fn analizuj(drzewo: &Wezel) -> DanePliku {
         }
         Rodzaj::Call => {
             if let Some(f) = w.dzieci.first() {
-                if f.rodzaj == Rodzaj::Attribute {
-                    if let Some(attr) = &f.tekst {
+                if f.rodzaj == Rodzaj::Attribute
+                    && let Some(attr) = &f.tekst {
                         d.wolane.push((attr.clone(), w.linia));
                     }
-                }
                 if f.rodzaj == Rodzaj::Name
                     && let Some(id) = &f.tekst
                     && (id == "globals" || id == "setattr")
@@ -3260,13 +3257,11 @@ fn sprawdz_moduly(korzen: &Path, pliki: &[PathBuf], cache: &mut Cache) -> Vec<St
         }
         let mut lokalne: HashMap<String, PathBuf> = HashMap::new();
         for (nazwa, cele_jednej) in cele {
-            if cele_jednej.len() == 1 && !d.przesloniete.contains(&nazwa) {
-                if let Some(Some(cel)) = cele_jednej.into_iter().next() {
-                    if cel != *plik {
+            if cele_jednej.len() == 1 && !d.przesloniete.contains(&nazwa)
+                && let Some(Some(cel)) = cele_jednej.into_iter().next()
+                    && cel != *plik {
                         lokalne.insert(nazwa, cel);
                     }
-                }
-            }
         }
         if lokalne.is_empty() {
             continue;
