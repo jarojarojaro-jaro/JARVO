@@ -1462,9 +1462,11 @@ fn chmod_do_usuniecia(sciezka: &Path, katalog: bool) -> io::Result<()> {
 fn usun_wpis(
     operacja: OperacjaUsun,
     sciezka: &Path,
+    meta: &fs::Metadata,
     bledy: &mut Vec<String>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<bool, BladOd> {
+    let link = meta_jest_linkiem(meta);
     for proba in 0..3 {
         let wynik = match operacja {
             // Jak `os.unlink`: na Windows dowiązanie do katalogu i junction (także zerwany) usuwa
@@ -1477,8 +1479,9 @@ fn usun_wpis(
             Ok(()) => return Ok(true),
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(true),
             Err(e) => {
-                if proba == 0 {
-                    let _ = chmod_do_usuniecia(sciezka, sciezka.is_dir());
+                // Chmod na ścieżce dowiązania zmieniłby prawa celu, więc linków nie odblokowujemy.
+                if proba == 0 && !link {
+                    let _ = chmod_do_usuniecia(sciezka, meta.is_dir());
                     continue;
                 }
                 if proba == 2 || !WINDOWS {
@@ -1519,23 +1522,17 @@ fn usun_drzewo_wew(
             return Ok(false);
         }
     };
-    let link = meta_jest_linkiem(&meta);
-    if link {
-        let operacja = if WINDOWS && sciezka.is_dir() {
-            OperacjaUsun::Rmdir
-        } else {
-            OperacjaUsun::Unlink
-        };
-        return usun_wpis(operacja, sciezka, bledy, przerwanie);
+    if meta_jest_linkiem(&meta) {
+        return usun_wpis(OperacjaUsun::Unlink, sciezka, &meta, bledy, przerwanie);
     }
     if !meta.is_dir() {
-        return usun_wpis(OperacjaUsun::Unlink, sciezka, bledy, przerwanie);
+        return usun_wpis(OperacjaUsun::Unlink, sciezka, &meta, bledy, przerwanie);
     }
     let wpisy = match czytaj_katalog(sciezka) {
         Ok(w) => w,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(true),
         Err(e) => {
-            if !usun_wpis(OperacjaUsun::ChmodKatalog, sciezka, bledy, przerwanie)? {
+            if !usun_wpis(OperacjaUsun::ChmodKatalog, sciezka, &meta, bledy, przerwanie)? {
                 let opis = opis_oserror(&e);
                 bledy.push(format!("{}: {opis}", krotka(&tekst_sciezki(sciezka))));
                 return Ok(false);
@@ -1555,7 +1552,7 @@ fn usun_drzewo_wew(
         wszystko = usun_drzewo_wew(&wpis, bledy, zostaw, przerwanie)? && wszystko;
     }
     if wszystko {
-        usun_wpis(OperacjaUsun::Rmdir, sciezka, bledy, przerwanie)
+        usun_wpis(OperacjaUsun::Rmdir, sciezka, &meta, bledy, przerwanie)
     } else {
         Ok(false)
     }
@@ -3993,19 +3990,6 @@ mod testy {
     #[cfg(windows)]
     #[test]
     fn usun_drzewo_z_prawdziwym_junction_na_windows() {
-        fn mklink_junction(link: &Path, cel: &Path) {
-            let polecenie = format!("mklink /J \"{}\" \"{}\"", link.display(), cel.display());
-            let wynik = Command::new("cmd")
-                .args(["/D", "/C", polecenie.as_str()])
-                .output()
-                .unwrap();
-            assert!(
-                wynik.status.success(),
-                "mklink /J nie wyszedł: {}{}",
-                String::from_utf8_lossy(&wynik.stdout),
-                String::from_utf8_lossy(&wynik.stderr)
-            );
-        }
         let k = Katalog::nowy();
         let cel = k.sciezka().join("cel");
         fs::create_dir_all(&cel).unwrap();
@@ -4016,8 +4000,8 @@ mod testy {
         fs::create_dir(&drzewo).unwrap();
         let link = drzewo.join("link");
         let zerwany = drzewo.join("zerwany");
-        mklink_junction(&link, &cel);
-        mklink_junction(&zerwany, &cel_zerwany);
+        system::windows::utworz_junction(&cel, &link).unwrap();
+        system::windows::utworz_junction(&cel_zerwany, &zerwany).unwrap();
         fs::remove_dir(&cel_zerwany).unwrap();
         let mut bledy = Vec::new();
         let wynik = usun_drzewo_z(&drzewo, &mut bledy, &[], &mut noop()).unwrap();
