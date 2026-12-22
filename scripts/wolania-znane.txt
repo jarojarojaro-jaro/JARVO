@@ -668,6 +668,7 @@ send_bytes
 send_error
 send_header
 send_response
+send_response_only
 send_signal
 send_text
 serialize
