@@ -1551,20 +1551,14 @@ fn mapa_stalych() -> Map<String, Value> {
         "LISTA_RE".to_owned(),
         Value::String(r"<!-- Jarvo:GEN lista -->.*?<!-- /Jarvo:GEN lista -->".to_owned()),
     );
-    m.insert(
-        "LINK_RE".to_owned(),
-        Value::String(skb::LINK_RE.as_str().to_owned()),
-    );
+    m.insert("LINK_RE".to_owned(), Value::String(skb::LINK_RE.as_str().to_owned()));
     let mut zakazane: Vec<char> = skb::ZAKAZANE_W_NAZWIE.chars().collect();
     zakazane.sort();
     m.insert(
         "ZAKAZANE_W_NAZWIE".to_owned(),
         Value::Array(zakazane.into_iter().map(|c| Value::String(c.to_string())).collect()),
     );
-    m.insert(
-        "DATA_RE".to_owned(),
-        Value::String(skb::DATA_RE.as_str().to_owned()),
-    );
+    m.insert("DATA_RE".to_owned(), Value::String(skb::DATA_RE.as_str().to_owned()));
     let mut stopslowa: Vec<String> = skb::STOPSLOWA.iter().map(|s| (*s).to_owned()).collect();
     stopslowa.sort();
     m.insert(

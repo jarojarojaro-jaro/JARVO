@@ -1,33 +1,25 @@
-//! Testy wewnętrznych funkcji `wyciag.rs` przeniesione 1:1 z `tests/test_wiedza_plugin.py`
-//! (wyrocznia `c69cbc2b`): `_zapis_rozmowy`, `_nadawca` i `_dosc_tresci`.
-//!
-//! Plik jest dołączany na końcu `wyciag.rs` przez:
-//!
-//! ```rust
-//! #[cfg(test)]
-//! #[path = "wyciag_testy.rs"]
-//! mod testy;
-//! ```
-
+//! Podział rozmowy i rozpoznawanie nadawcy przy produkcyjnych progach.
 use serde_json::json;
 
 use super::{dosc_tresci, nadawca, zapis_rozmowy};
 
 #[test]
 fn skrocony_zapis_zachowuje_autora_urwanej_wypowiedzi() {
-    let dlugi = format!("{}blokada bywa wyborem.", "Moim zdaniem ".repeat(2000));
-    let historia = json!([
-        {"role": "user", "content": "Co sądzisz?"},
-        {"role": "assistant", "content": dlugi},
-        {"role": "user", "content": "Nie zgadzam się."}
-    ]);
+    // Jedna wypowiedź ma osobny limit 4000 znaków. Cała tura przekracza 24000.
+    let mut wiadomosci = vec![json!({"role": "user", "content": "Co sądzisz?"})];
+    for _ in 0..6 {
+        wiadomosci.push(json!({"role": "assistant", "content": "Moim zdaniem ".repeat(310)}));
+    }
+    wiadomosci.push(json!({"role": "assistant", "content": "blokada bywa wyborem."}));
+    wiadomosci.push(json!({"role": "user", "content": "Nie zgadzam się."}));
+    let historia = serde_json::Value::Array(wiadomosci);
     let (czesci, tury, nowe) = zapis_rozmowy(&historia, "jarvo-web", 0, &[]).expect("zapis rozmowy");
     assert_eq!(czesci.len(), 2);
     let dluga = &czesci[0];
     let krotka = &czesci[1];
-    let linie: Vec<&str> = dluga.zapis.splitlines().collect();
-    assert_eq!(linie[0], "[…początek pominięty…]");
-    assert!(linie[1].starts_with("AGENT jarvo-web: …"));
+    let mut linie = dluga.zapis.lines();
+    assert_eq!(linie.next(), Some("[…początek pominięty…]"));
+    assert!(linie.next().unwrap().starts_with("AGENT jarvo-web: …"));
     assert!(dluga.zapis.ends_with("blokada bywa wyborem."));
     assert_eq!(krotka.zapis, "WŁAŚCICIEL: Nie zgadzam się.");
     assert_eq!((dluga.od, dluga.do_, krotka.od, krotka.do_, tury), (1, 1, 2, 2, 2));
@@ -50,7 +42,10 @@ fn etykieta_nadawcy_w_kanale_wlasciciela() {
         ("(Operator) sprawdź konto Qogita", "OPERATOR"),
         ("Od Operatora: przenieś karty do archiwum", "OPERATOR"),
         ("Zlecenie od JARO: lista hackathonów na grudzień", "OPERATOR"),
-        ("Polecenie właściciela (przez Operatora): publikuj tylko za zgodą", "OPERATOR"),
+        (
+            "Polecenie właściciela (przez Operatora): publikuj tylko za zgodą",
+            "OPERATOR",
+        ),
         ("[jaro] nie pisz do mnie w nocy", "WŁAŚCICIEL"),
         ("Operatorka z banku dzwoniła starszy", "WŁAŚCICIEL"),
         ("Pamiętaj: raport zawsze w piątek", "WŁAŚCICIEL"),

@@ -137,6 +137,8 @@ _SQL_CZATU = (
 
 
 def _rozmowy_db(stan) -> Optional[sqlite3.Connection]:
+    if stan is None:
+        stan = wiedza({}, "stan", home=str(_hermes_home()))
     baza = Path(stan) / "rozmowy.db"
     if not baza.is_file():
         return None
@@ -344,6 +346,8 @@ class SkarbiecProvider(MemoryProvider):
         return self._metoda("prefetch", query=query, session_id=session_id)
 
     def get_tool_schemas(self):
+        if self._id is None:
+            return wiedza(_HERMES, "schemas", home=str(_hermes_home()))
         return self._metoda("get_tool_schemas")
 
     def handle_tool_call(self, tool_name, args, **kwargs):

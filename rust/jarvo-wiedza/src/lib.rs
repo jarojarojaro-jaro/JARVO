@@ -220,7 +220,9 @@ fn profil_metoda(mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value
     let Instancja { profil, wyciag } = &mut *straz;
     match nazwa {
         "system_prompt_block" => Ok(Value::String(profil.system_prompt_block()?)),
-        "tekst_zapytania" => Ok(serde_json::json!(profil.tekst_zapytania(tekst_wymagany(args_metody, "query")?, hermes)?)),
+        "tekst_zapytania" => Ok(serde_json::json!(
+            profil.tekst_zapytania(tekst_wymagany(args_metody, "query")?, hermes)?
+        )),
         "prefetch" => {
             let query = tekst_wymagany(args_metody, "query")?;
             let session_id = tekst_opcjonalny(args_metody, "session_id");
@@ -380,6 +382,15 @@ pub fn dyspozytor(nazwa: &str, args: &Value, hermes: &Hermes<'_>) -> Result<Valu
     };
     match operacja {
         op if op.starts_with("mapa.") => mapa::wywolaj(op, args),
+        "schemas" => {
+            let home = Path::new(tekst_wymagany(mapa, "home")?);
+            let profil = przed::Profil::nowy(home, "", "primary", "")?;
+            narzedzia::schemas(&profil, hermes)
+        }
+        "stan" => {
+            let home = Path::new(tekst_wymagany(mapa, "home")?);
+            Ok(Value::String(tekst_sciezki(&czuwanie::sciezki(home).1)))
+        }
         "stale_hakow" => Ok(serde_json::json!({
             "MIN_TUR": wyciag::MIN_TUR, "MIN_ZNAKOW_TURY": wyciag::MIN_ZNAKOW_TURY,
             "CISZA_S": wyciag::CISZA_S, "PROBY_CISZY": wyciag::PROBY_CISZY,
@@ -390,10 +401,13 @@ pub fn dyspozytor(nazwa: &str, args: &Value, hermes: &Hermes<'_>) -> Result<Valu
         "prompt_rutyny" => Ok(Value::String(przed::prompt_rutyny(tekst_wymagany(mapa, "tekst")?))),
         "orzeczenia_obowiazujace" => {
             let sk = skarbiec_z_mapy(mapa)?;
-            let pliki: Vec<(String,usize)> = serde_json::from_value(args["pliki"].clone())
+            let pliki: Vec<(String, usize)> = serde_json::from_value(args["pliki"].clone())
                 .map_err(|_| Blad::komunikat(Rodzaj::ZlyTyp, "oczekiwano par ścieżka, limit"))?;
             let (linie, uchylenia) = przed::orzeczenia_obowiazujace(&sk, &pliki)?;
-            Ok(serde_json::json!([linie, uchylenia.into_iter().collect::<HashMap<_,_>>()]))
+            Ok(serde_json::json!([
+                linie,
+                uchylenia.into_iter().collect::<HashMap<_, _>>()
+            ]))
         }
         op if op.starts_with("sk.") => metody_sk::wywolaj(&op[3..], args, hermes),
         op if op.starts_with("ix.") => metody_ix::wywolaj(&op[3..], args, hermes),

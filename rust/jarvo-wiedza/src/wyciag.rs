@@ -23,6 +23,10 @@
 //! Pamięć profilu idzie przez `jarvo_skarbiec::pamiec::synchronizuj_pamiec`, zapisy skarbca przez
 //! `crate::zapisy::zapisz_szkic`, a znacznik ekranu i cisza tablicy przez `crate::czuwanie`.
 
+#[cfg(test)]
+#[path = "wyciag_testy.rs"]
+mod testy;
+
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::fs;

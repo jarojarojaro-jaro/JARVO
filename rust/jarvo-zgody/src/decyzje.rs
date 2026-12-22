@@ -2,10 +2,8 @@
 //! Port `zgody/plugin/__init__.py` (c69cbc2b), wiersze 3170-3217 (oprócz `_blok`), 3577-3758, 3844-4036,
 //! 4744-4865 oraz potrzebne stałe.
 
-use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
-use std::rc::Rc;
 use std::sync::LazyLock;
 
 use fancy_regex::Regex as FancyRegex;
@@ -1063,7 +1061,11 @@ pub fn decyzja(tool_name: &str, args: &Value, task_id: &str) -> Option<Value> {
             return Some(crate::blok(&tekst));
         }
         if m.tryb == "auto" {
-            return if yolo { None } else { bez_czekania(tool_name, &tekst_nagrywania, &m) };
+            return if yolo {
+                None
+            } else {
+                bez_czekania(tool_name, &tekst_nagrywania, &m)
+            };
         }
         if crate::kontekst::hermes_pyta_o_kod() && !yolo {
             return None;
@@ -1170,73 +1172,41 @@ fn klucz_tekstowy(nazwa: &str) -> Option<&'static str> {
     }
 }
 
-fn z_pamieci_zgod(pamiec: &RefCell<PamiecZgod>, nazwa: &str, argumenty: Value) -> Result<Value, String> {
-    if let Some(klucz) = klucz_staly(nazwa)
-        && argumenty.as_array().is_some_and(|a| a.is_empty())
-    {
-        let gotowe = {
-            let p = pamiec.borrow();
-            p.stale.get(klucz).cloned()
-        };
-        if let Some(wynik) = gotowe {
-            return Ok(wynik);
-        }
-        let wynik = crate::wywolaj(nazwa, argumenty);
-        pamiec.borrow_mut().stale.insert(klucz, wynik.clone());
-        return Ok(wynik);
+fn z_pamieci_zgod(pamiec: &mut PamiecZgod, nazwa: &str, argumenty: Value) -> Value {
+    if let Some(klucz) = klucz_staly(nazwa) {
+        return pamiec
+            .stale
+            .entry(klucz)
+            .or_insert_with(|| crate::wywolaj(nazwa, argumenty))
+            .clone();
     }
-    if let Some(grupa) = klucz_tekstowy(nazwa) {
-        let klucz = {
-            let klucz_tekst = argumenty
-                .as_array()
-                .filter(|a| a.len() == 1)
-                .and_then(|a| a.first())
-                .and_then(Value::as_str);
-            if let Some(tekst) = klucz_tekst {
-                let gotowe = {
-                    let p = pamiec.borrow();
-                    p.tekstowe.get(grupa).and_then(|m| m.get(tekst)).cloned()
-                };
-                if let Some(wynik) = gotowe {
-                    return Ok(wynik);
-                }
-            }
-            klucz_tekst.map(str::to_owned)
-        };
-        let wynik = crate::wywolaj(nazwa, argumenty);
-        if let Some(klucz) = klucz {
-            pamiec
-                .borrow_mut()
-                .tekstowe
-                .entry(grupa)
-                .or_default()
-                .insert(klucz, wynik.clone());
+    if let Some(grupa) = klucz_tekstowy(nazwa)
+        && let Some(tekst) = argumenty.get(0).and_then(Value::as_str)
+    {
+        let mapa = pamiec.tekstowe.entry(grupa).or_default();
+        if let Some(wynik) = mapa.get(tekst) {
+            return wynik.clone();
         }
-        return Ok(wynik);
+        let klucz = tekst.to_owned();
+        let wynik = crate::wywolaj(nazwa, argumenty);
+        mapa.insert(klucz, wynik.clone());
+        return wynik;
     }
     if nazwa == "ast" {
-        let gotowe = {
-            let p = pamiec.borrow();
-            p.ast
-                .iter()
-                .find(|(zapytanie, _)| zapytanie == &argumenty)
-                .map(|(_, wynik)| wynik.clone())
-        };
-        if let Some(wynik) = gotowe {
-            return Ok(wynik);
+        if let Some((_, wynik)) = pamiec.ast.iter().find(|(wejscie, _)| wejscie == &argumenty) {
+            return wynik.clone();
         }
-        let zapytanie = argumenty.clone();
-        let wynik = crate::wywolaj(nazwa, argumenty);
-        pamiec.borrow_mut().ast.push((zapytanie, wynik.clone()));
-        return Ok(wynik);
+        let wynik = crate::wywolaj(nazwa, argumenty.clone());
+        pamiec.ast.push((argumenty, wynik.clone()));
+        return wynik;
     }
-    Ok(crate::wywolaj(nazwa, argumenty))
+    crate::wywolaj(nazwa, argumenty)
 }
 
 pub fn straznik_zgod(tool_name: &str, args: &Value, task_id: &str, session_id: &str) -> Option<Value> {
-    let pamiec_zgod = Rc::new(RefCell::new(PamiecZgod::default()));
-    let _pamiec_zgod = crate::ustaw_zwrotny(Box::new(move |nazwa: &str, argumenty: Value| -> Result<Value, String> {
-        z_pamieci_zgod(pamiec_zgod.as_ref(), nazwa, argumenty)
+    let mut pamiec = PamiecZgod::default();
+    let _kontekst = crate::ustaw_zwrotny(Box::new(move |nazwa, argumenty| {
+        Ok(z_pamieci_zgod(&mut pamiec, nazwa, argumenty))
     }));
     let puste = Value::Object(Map::new());
     let args = if args.is_object() { args } else { &puste };

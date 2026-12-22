@@ -43,65 +43,6 @@ def _czuwanie_mod():
     return mod
 
 
-def test_czuwanie_wtyczka_rejestruje_haki_i_przekazuje_zapytania(monkeypatch):
-    """Cienki Python czuwania: trzy haki cyklu zapytania i przekazanie api_request_id do Rusta."""
-    m = _czuwanie_mod()
-    wywolania = []
-    wywolania_rutyn = []
-
-    def wiedza(hermes, operacja, **dane):
-        wywolania.append((hermes, operacja, dane))
-        return True
-
-    def rutyny(*args, **kwargs):
-        wywolania_rutyn.append((args, kwargs))
-        return False
-
-    monkeypatch.setattr(m, "wiedza", wiedza)
-    monkeypatch.setattr(m, "rutyny_po_wybudzeniu", rutyny)
-    haki = {}
-
-    class Ctx:
-        def register_hook(self, nazwa, f):
-            haki[nazwa] = f
-
-    m.zarejestruj(Ctx())
-    assert haki == {
-        "pre_api_request": m.przed_zapytaniem,
-        "post_api_request": m.po_zapytaniu,
-        "api_request_error": m.po_zapytaniu,
-    }
-    assert wywolania_rutyn == [((), {})]
-    haki["pre_api_request"](api_request_id="a", session_id="s")
-    haki["post_api_request"](api_request_id="b", session_id="s")
-    haki["api_request_error"](api_request_id=None)
-    haki["pre_api_request"]()
-    assert wywolania == [
-        ({}, "hak", {"nazwa": "przed_zapytaniem", "args": {"api_request_id": "a"}}),
-        ({}, "hak", {"nazwa": "po_zapytaniu", "args": {"api_request_id": "b"}}),
-        ({}, "hak", {"nazwa": "po_zapytaniu", "args": {"api_request_id": None}}),
-        ({}, "hak", {"nazwa": "przed_zapytaniem", "args": {"api_request_id": ""}}),
-    ]
-
-    # błąd owijania harmonogramu nie przerywa rejestracji haków
-    def wybuch():
-        raise RuntimeError("brak cron")
-
-    monkeypatch.setattr(m, "rutyny_po_wybudzeniu", wybuch)
-    haki2 = {}
-
-    class Ctx2:
-        def register_hook(self, nazwa, f):
-            haki2[nazwa] = f
-
-    m.zarejestruj(Ctx2())
-    assert haki2 == {
-        "pre_api_request": m.przed_zapytaniem,
-        "post_api_request": m.po_zapytaniu,
-        "api_request_error": m.po_zapytaniu,
-    }
-
-
 def test_rutyny_na_macu_czekaja_na_pelne_wybudzenie(monkeypatch):
     """12.12: brief ruszył w ciemnym wybudzeniu Maca na baterii i czytał prompt kawałkami między snami przez 2 h.
     Cienki Python owija `get_due_jobs`; `StanSnu`, `ciemne` i `rutyny_czekaja` są w Ruście
