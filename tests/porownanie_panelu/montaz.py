@@ -64,6 +64,17 @@ def seria(c, p, home):
         f.parent.mkdir(parents=True)
         f.touch()
     assert c.get(url + 'info', params={'path': src}).json()['earshot']
+    projekt = {'canvas': {'w': 640, 'h': 360, 'fps': 30}, 'clips': [
+        {'id': 'c1', 'src': src, 'in': 0.013, 'out': 0.52},
+        {'id': 'c2', 'src': src, 'in': 0.51, 'out': 1.0, 'muted': True}],
+        'texts': [], 'audio': []}
+    assert c.post(url + 'nle', json={'path': src, 'format': 'otio'}).status_code == 404
+    assert c.post(url + 'nle', json={'path': src, 'format': 'nieznany'}).status_code == 400
+    for fmt in ('fcpxml', 'otio', 'srt', 'vtt', 'rozdzialy', 'folder'):
+        odp = c.post(url + 'nle', json={'path': src, 'project': projekt, 'format': fmt, 'kopie': True})
+        assert odp.status_code == 200, (fmt, odp.text[:300])
+        cel = Path(odp.json()['path'])
+        assert cel.parent == film.parent and (cel.is_dir() if fmt == 'folder' else cel.is_file())
     obcy = str(home / 'plik-poza-flota.mp4')
     for trasa in ('info', 'maska', 'media', 'dzwieki', 'dzwiek-plik', 'muzyka', 'kolor-looki', 'klucz', 'rola',
                   'zmiana', 'stamp', 'nazywo', 'srt', 'speech', 'proxy-file', 'job/brak'):
