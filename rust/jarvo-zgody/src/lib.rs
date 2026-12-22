@@ -228,20 +228,3 @@ pub fn dyspozytor(nazwa: &str, argumenty: &[Value]) -> Result<Value, String> {
         _ => Err(format!("nieznana operacja: {nazwa}")),
     }
 }
-
-/// Parsuje żądanie `[nazwa, lista_argumentów]` i zwraca goły JSON wyniku; błąd zwraca jako `Err`.
-pub fn hak_z_json(wejscie: &str) -> Result<String, String> {
-    let zadanie: Value = serde_json::from_str(wejscie).map_err(|_| "zły JSON wejścia".to_owned())?;
-    let tablica = zadanie.as_array().ok_or_else(|| "żądanie musi być listą".to_owned())?;
-    if tablica.len() != 2 {
-        return Err("żądanie musi mieć nazwę i listę argumentów".to_owned());
-    }
-    let nazwa = tablica[0]
-        .as_str()
-        .ok_or_else(|| "nazwa operacji musi być tekstem".to_owned())?;
-    let argumenty = tablica[1]
-        .as_array()
-        .ok_or_else(|| "argumenty muszą być listą".to_owned())?;
-    let wynik = dyspozytor(nazwa, argumenty)?;
-    serde_json::to_string(&wynik).map_err(|_| "nie udało się zapisać wyniku".to_owned())
-}

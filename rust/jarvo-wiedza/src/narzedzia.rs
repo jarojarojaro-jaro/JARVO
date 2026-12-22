@@ -459,7 +459,7 @@ fn szukaj_w_indeksie(
     };
     let q = str_or_default(args, "zapytanie", "");
     let klient = KlientWektorow::nowy(&sk.stan, Some(WEKTORY_CZAS_NARZEDZIA_S));
-    let wektory = if klient.dostepny() { Some(&klient) } else { None };
+    let wektory: Option<&dyn jarvo_skarbiec::wektory::Osadzacz> = if klient.dostepny() { Some(&klient) } else { None };
     let opcje = Szukanie {
         limit,
         folder,

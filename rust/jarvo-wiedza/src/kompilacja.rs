@@ -9,7 +9,7 @@
 mod model;
 mod notatka;
 mod pomoc;
-mod tekst;
+pub(crate) mod tekst;
 
 use std::collections::HashSet;
 use std::fs;
@@ -164,6 +164,20 @@ struct Kompilacja<'a, 'h> {
 pub fn kompiluj(sk: &Skarbiec, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let mut k: Kompilacja<'_, '_> = Kompilacja::nowa(sk, args, hermes)?;
     k.uruchom()
+}
+
+pub(crate) fn metoda(sk: &Skarbiec, op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
+    let k = Kompilacja::nowa(sk, args, hermes)?;
+    match op {
+        "kompilacja.szkice" => Ok(serde_json::json!(k.szkice()?)),
+        "kompilacja.sprzatnij_zrobione" => Ok(Value::from(k.sprzatnij_zrobione()?)),
+        "kompilacja.cel_kompilacji" => Ok(Value::Bool(k.cel_kompilacji(args["rel"].as_str().unwrap_or_default()))),
+        "kompilacja.wlasny_format" => Ok(Value::Bool(k.wlasny_format(args["rel"].as_str().unwrap_or_default())?)),
+        "kompilacja.bliska_notatka" => Ok(Value::from(
+            k.bliska_notatka(args["sciezka"].as_str().unwrap_or_default())?,
+        )),
+        _ => Err(Blad::komunikat(Rodzaj::ZlaWartosc, "nieznana metoda kompilacji")),
+    }
 }
 
 fn pole_args<'v>(mapa: Option<&'v Map<String, Value>>, klucz: &str) -> Option<&'v Value> {

@@ -46,8 +46,7 @@ struct Macierz {
 }
 
 static NASTEPNY_ID: AtomicU64 = AtomicU64::new(1);
-static MACIERZE: LazyLock<Mutex<HashMap<u64, Arc<Mutex<Macierz>>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static MACIERZE: LazyLock<Mutex<HashMap<u64, Arc<Mutex<Macierz>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn obiekt(args: &Value) -> Result<&Map<String, Value>, Blad> {
     args.as_object().ok_or_else(|| {
@@ -65,10 +64,7 @@ fn tekst_wymagany<'a>(obj: &'a Map<String, Value>, klucz: &str) -> Result<&'a st
             Rodzaj::ZlyTyp,
             format!("argument {klucz} musi być tekstem, jest {}", typ_pythona(v)),
         )),
-        None => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("brak argumentu: {klucz}"),
-        )),
+        None => Err(Blad::komunikat(Rodzaj::ZlyTyp, format!("brak argumentu: {klucz}"))),
     }
 }
 
@@ -78,14 +74,9 @@ fn id_arg(obj: &Map<String, Value>) -> Result<u64, Blad> {
             if let Some(u) = n.as_u64() {
                 Ok(u)
             } else if let Some(i) = n.as_i64() {
-                u64::try_from(i).map_err(|_| {
-                    Blad::komunikat(Rodzaj::ZlaWartosc, "id musi być liczbą nieujemną")
-                })
+                u64::try_from(i).map_err(|_| Blad::komunikat(Rodzaj::ZlaWartosc, "id musi być liczbą nieujemną"))
             } else {
-                Err(Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    "id musi być liczbą całkowitą",
-                ))
+                Err(Blad::komunikat(Rodzaj::ZlaWartosc, "id musi być liczbą całkowitą"))
             }
         }
         Some(v) => Err(Blad::komunikat(
@@ -159,8 +150,7 @@ fn aktualne(obj: &Map<String, Value>) -> Result<Value, Blad> {
             return Ok(Value::Null);
         }
         let odcisk: Odcisk = {
-            let mut stmt =
-                db.prepare("SELECT sciezka, hash FROM wektory WHERE model = ? ORDER BY sciezka")?;
+            let mut stmt = db.prepare("SELECT sciezka, hash FROM wektory WHERE model = ? ORDER BY sciezka")?;
             let wiersze = stmt.query_map(params![m.model.as_str()], |r| {
                 Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
             })?;
@@ -170,9 +160,8 @@ fn aktualne(obj: &Map<String, Value>) -> Result<Value, Blad> {
             (wersja, None, None)
         } else {
             let wiersze: Vec<(String, Option<String>, Vec<u8>)> = {
-                let mut stmt = db.prepare(
-                    "SELECT sciezka, hash, wektor FROM wektory WHERE model = ? ORDER BY sciezka",
-                )?;
+                let mut stmt =
+                    db.prepare("SELECT sciezka, hash, wektor FROM wektory WHERE model = ? ORDER BY sciezka")?;
                 let wiersze = stmt.query_map(params![m.model.as_str()], |r| {
                     Ok((
                         r.get::<_, String>(0)?,
@@ -186,10 +175,7 @@ fn aktualne(obj: &Map<String, Value>) -> Result<Value, Blad> {
             let mut lista_wierszy = Vec::with_capacity(wiersze.len());
             for (s, h, b) in wiersze {
                 odcisk_nowy.push((s.clone(), h));
-                lista_wierszy.push(Value::Array(vec![
-                    Value::String(s),
-                    Value::String(base64(&b)),
-                ]));
+                lista_wierszy.push(Value::Array(vec![Value::String(s), Value::String(base64(&b))]));
             }
             (wersja, Some(odcisk_nowy), Some(lista_wierszy))
         }

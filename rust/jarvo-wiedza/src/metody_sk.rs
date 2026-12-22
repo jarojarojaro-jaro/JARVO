@@ -32,13 +32,11 @@ use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec as skb;
 use jarvo_skarbiec::skarbiec::{FOLDERY_SKARBCA, Notatka, Skarbiec};
 
-use crate::{porzadki, zapisy, zasiew, szukanie};
+use crate::{porzadki, szukanie, zapisy, zasiew};
 
-static NAGLOWEK_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(#{1,5}) ").expect("NAGLOWEK_RE"));
-static ELEMENT_LISTY_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"\s*("(?:[^"\\]|\\.)*"|'[^']*'|[^,]*)\s*(?:,|$)"#).expect("ELEMENT_LISTY_RE")
-});
+static NAGLOWEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(#{1,5}) ").expect("NAGLOWEK_RE"));
+static ELEMENT_LISTY_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"\s*("(?:[^"\\]|\\.)*"|'[^']*'|[^,]*)\s*(?:,|$)"#).expect("ELEMENT_LISTY_RE"));
 
 const ZNAKI_BRAKU_KREDYTOW: [&str; 7] = [
     "insufficient credits",
@@ -127,15 +125,11 @@ fn liczba_f64_opc(obj: &Map<String, Value>, klucz: &str, domyslna: f64) -> Resul
     match obj.get(klucz) {
         None | Some(Value::Null) => Ok(domyslna),
         Some(Value::Bool(b)) => Ok(if *b { 1.0 } else { 0.0 }),
-        Some(Value::Number(n)) => n.as_f64().ok_or_else(|| {
-            Blad::komunikat(Rodzaj::ZlaWartosc, format!("nieprawidłowa liczba: {n}"))
-        }),
-        Some(Value::String(s)) => parsuj::<f64>(s).ok_or_else(|| {
-            Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                format!("could not convert string to float: {s}"),
-            )
-        }),
+        Some(Value::Number(n)) => n
+            .as_f64()
+            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, format!("nieprawidłowa liczba: {n}"))),
+        Some(Value::String(s)) => parsuj::<f64>(s)
+            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, format!("could not convert string to float: {s}"))),
         Some(v) => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
             format!(
@@ -297,10 +291,7 @@ fn notatka_z_value(v: &Value) -> Result<Notatka, Blad> {
 }
 
 fn blad_zly_notatka(pole: &str) -> Blad {
-    Blad::komunikat(
-        Rodzaj::ZlyTyp,
-        format!("pole Notatki {pole} ma zły kształt"),
-    )
+    Blad::komunikat(Rodzaj::ZlyTyp, format!("pole Notatki {pole} ma zły kształt"))
 }
 
 fn notatka_do_value(n: &Notatka) -> Value {
@@ -429,10 +420,7 @@ fn triplety_agentow(v: &Value) -> Result<Vec<(String, String, String)>, Blad> {
             ));
         };
         if t.len() < 3 {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                "element agenci musi mieć 3 pola",
-            ));
+            return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "element agenci musi mieć 3 pola"));
         }
         let tekst = |v: &Value| match v {
             Value::String(s) => s.clone(),
@@ -461,9 +449,7 @@ fn status_kod_bledu(v: Option<&Value>) -> Option<i64> {
             if let Some(i) = n.as_i64() {
                 Some(i)
             } else {
-                n.as_f64()
-                    .filter(|f| f.fract() == 0.0)
-                    .map(|f| f as i64)
+                n.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64)
             }
         }
         _ => None,
@@ -473,10 +459,7 @@ fn status_kod_bledu(v: Option<&Value>) -> Option<i64> {
 fn tekst_bledu(v: &Value) -> String {
     match v {
         Value::String(s) => s.clone(),
-        Value::Object(m) => m
-            .get("blad")
-            .map(tekst_pythona)
-            .unwrap_or_else(|| tekst_pythona(v)),
+        Value::Object(m) => m.get("blad").map(tekst_pythona).unwrap_or_else(|| tekst_pythona(v)),
         other => tekst_pythona(other),
     }
 }
@@ -512,10 +495,7 @@ fn wywolaj_call_llm(
     }
 }
 
-fn zadanie_z_zapasem_impl(
-    task: &str,
-    hermes: &crate::Hermes<'_>,
-) -> Result<bool, Blad> {
+fn zadanie_z_zapasem_impl(task: &str, hermes: &crate::Hermes<'_>) -> Result<bool, Blad> {
     let pierwszy = wywolaj_call_llm(hermes, task, None, None)?;
     let Some(blad) = pierwszy else {
         return Ok(true);
@@ -579,10 +559,7 @@ fn zadanie_z_zapasem_impl(
     Ok(false)
 }
 
-fn z_indeksem<T>(
-    sk: &Skarbiec,
-    f: impl FnOnce(&mut Indeks) -> Result<T, Blad>,
-) -> Result<T, Blad> {
+fn z_indeksem<T>(sk: &Skarbiec, f: impl FnOnce(&mut Indeks) -> Result<T, Blad>) -> Result<T, Blad> {
     let mut ix = Indeks::nowy(sk.clone())?;
     let r = f(&mut ix);
     ix.zamknij();
@@ -693,9 +670,7 @@ fn linki_z_tresci(tresc: &str) -> Vec<(String, String, bool)> {
         if cel.ends_with(".md") {
             cel.truncate(cel.len() - 3);
         }
-        let automat = auto
-            .iter()
-            .any(|(a, b)| *a <= cale.start() && cale.start() < *b);
+        let automat = auto.iter().any(|(a, b)| *a <= cale.start() && cale.start() < *b);
         let etykieta = caps
             .get(3)
             .map(|m| m.as_str())
@@ -735,15 +710,12 @@ fn wytnij_sekcje_sk(n: &Notatka, sekcja: &str) -> Option<Notatka> {
             let raw = fragment.trim().to_owned();
             let nazwa = naglowek.trim().to_owned();
             let tytul = format!("{}: {}", n.tytul, nazwa);
-            let streszczenie: String = skb::streszczenie_tresci(&raw, 0)
-                .chars()
-                .take(240)
-                .collect();
+            let streszczenie: String = skb::streszczenie_tresci(&raw, 0).chars().take(240).collect();
             let linki = n
                 .linki
                 .iter()
                 .filter(|link| {
-                    let cel = &(**link).0;
+                    let cel = &link.0;
                     raw.contains(&format!("[[{cel}"))
                 })
                 .cloned()
@@ -787,14 +759,11 @@ fn wiersze_tabeli_py(tresc: &str, ile: usize) -> String {
             .split('|')
             .map(|k| skb::bez_markdown(k.trim()))
             .collect();
-        if naglowek.is_none() {
+        let Some(nag) = &naglowek else {
             naglowek = Some(komorki);
-        } else if !komorki
-            .iter()
-            .filter(|k| !k.is_empty())
-            .all(|k| separator_tabeli(k))
-        {
-            let nag = naglowek.as_ref().expect("naglowek");
+            continue;
+        };
+        if !komorki.iter().filter(|k| !k.is_empty()).all(|k| separator_tabeli(k)) {
             let mut czesci = Vec::new();
             for (i, k) in komorki.iter().enumerate() {
                 if k.is_empty() {
@@ -950,29 +919,17 @@ fn wpisy_ksiegi_impl(sk: &Skarbiec) -> Result<Vec<Value>, Blad> {
         }
         let jak = {
             let j = zapisy::jak_poprawnie(&n.tresc);
-            if j.is_empty() {
-                n.streszczenie.clone()
-            } else {
-                j
-            }
+            if j.is_empty() { n.streszczenie.clone() } else { j }
         };
         let mut m = Map::new();
         m.insert("sciezka".to_owned(), Value::String(rel));
         m.insert("tytul".to_owned(), Value::String(n.tytul.clone()));
         m.insert("jak".to_owned(), Value::String(jak));
-        m.insert(
-            "wystapienia".to_owned(),
-            Value::from(wystapienia_fm(&n.fm)),
-        );
+        m.insert("wystapienia".to_owned(), Value::from(wystapienia_fm(&n.fm)));
         m.insert("wzorce".to_owned(), Value::Array(wzorce));
         m.insert(
             "narzedzia".to_owned(),
-            Value::Array(
-                lista_fm(n.fm.get("narzedzia"))
-                    .into_iter()
-                    .map(Value::String)
-                    .collect(),
-            ),
+            Value::Array(lista_fm(n.fm.get("narzedzia")).into_iter().map(Value::String).collect()),
         );
         out.push(Value::Object(m));
     }
@@ -1042,10 +999,7 @@ fn nazwy_nieprzenosne_impl_katalog(sk: &Skarbiec, katalog: &Path, out: &mut Vec<
     let rel_kat = if katalog == sk.root.as_path() {
         String::new()
     } else {
-        katalog
-            .strip_prefix(&sk.root)
-            .map(skb::as_posix)
-            .unwrap_or_default()
+        katalog.strip_prefix(&sk.root).map(skb::as_posix).unwrap_or_default()
     };
     let mut wszystkie: Vec<String> = katalogi.clone();
     wszystkie.extend(pliki.clone());
@@ -1082,10 +1036,7 @@ fn nazwy_nieprzenosne_impl_katalog(sk: &Skarbiec, katalog: &Path, out: &mut Vec<
         if rels.len() > 1 {
             out.push(format!(
                 "nazwy różnią się tylko wielkością liter (Windows i macOS widzą jeden plik): {}",
-                rels.iter()
-                    .map(|r| format!("`{r}`"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                rels.iter().map(|r| format!("`{r}`")).collect::<Vec<_>>().join(", ")
             ));
         }
     }
@@ -1189,7 +1140,7 @@ fn hub_agenta_impl(a: &Map<String, Value>) -> Result<(String, String), Blad> {
         .get("name")
         .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "name"))?;
     let name = tekst_pythona(name_val);
-    let baza = match a.get("short").filter(|v| prawdziwa(*v)) {
+    let baza = match a.get("short").filter(|v| prawdziwa(v)) {
         Some(Value::String(s)) => s.clone(),
         Some(v) => {
             return Err(Blad::komunikat(
@@ -1200,11 +1151,7 @@ fn hub_agenta_impl(a: &Map<String, Value>) -> Result<(String, String), Blad> {
         None => match name_val {
             Value::String(name_s) => {
                 let po = name_s.replace("jarvo-", "");
-                if po.is_empty() {
-                    name_s.clone()
-                } else {
-                    po
-                }
+                if po.is_empty() { name_s.clone() } else { po }
             }
             _ => {
                 return Err(Blad::komunikat(
@@ -1232,10 +1179,7 @@ fn tytul_huba_agenta_impl(a: &Map<String, Value>) -> Result<String, Blad> {
             other => {
                 return Err(Blad::komunikat(
                     Rodzaj::ZlyTyp,
-                    format!(
-                        "sequence item 0: expected str instance, {} found",
-                        typ_pythona(other)
-                    ),
+                    format!("sequence item 0: expected str instance, {} found", typ_pythona(other)),
                 ));
             }
         }
@@ -1251,10 +1195,7 @@ fn tytul_huba_agenta_impl(a: &Map<String, Value>) -> Result<String, Blad> {
             other => {
                 return Err(Blad::komunikat(
                     Rodzaj::ZlyTyp,
-                    format!(
-                        "sequence item 1: expected str instance, {} found",
-                        typ_pythona(other)
-                    ),
+                    format!("sequence item 1: expected str instance, {} found", typ_pythona(other)),
                 ));
             }
         }
@@ -1329,7 +1270,6 @@ fn stan_kluczy_impl(ix: &mut Indeks) -> Result<Value, Blad> {
     Ok(Value::Object(m))
 }
 
-
 fn wykonaj_operacje_porzadkowa(
     sk: &Skarbiec,
     nazwa: &str,
@@ -1353,10 +1293,7 @@ fn wykonaj_operacje_porzadkowa(
             let rel = porzadki::streszczenie(sk, &hub, &tekst)?;
             let mut pola = Map::new();
             pola.insert("hub".to_owned(), Value::String(rel));
-            Ok(porzadki::WynikPorzadkow {
-                pola,
-                mapa: Vec::new(),
-            })
+            Ok(porzadki::WynikPorzadkow { pola, mapa: Vec::new() })
         }
         "napraw_huby" => porzadki::napraw_huby(sk),
         _ => Err(Blad::komunikat(
@@ -1418,10 +1355,7 @@ fn mapa_stalych() -> Map<String, Value> {
         if !f.hub.is_empty() {
             huby.insert(
                 f.nazwa.to_owned(),
-                Value::Array(vec![
-                    Value::String(f.hub.to_owned()),
-                    Value::String(f.tytul.to_owned()),
-                ]),
+                Value::Array(vec![Value::String(f.hub.to_owned()), Value::String(f.tytul.to_owned())]),
             );
         }
         if f.kompilator {
@@ -1452,27 +1386,18 @@ fn mapa_stalych() -> Map<String, Value> {
         Value::Array(foldery_notatek.into_iter().map(Value::String).collect()),
     );
     m.insert("SUROWE".to_owned(), tablica_str(skb::SUROWE));
-    m.insert(
-        "POZA_WYSZUKIWANIEM".to_owned(),
-        tablica_str(skb::POZA_WYSZUKIWANIEM),
-    );
+    m.insert("POZA_WYSZUKIWANIEM".to_owned(), tablica_str(skb::POZA_WYSZUKIWANIEM));
     m.insert(
         "LUSTRO_KATALOGI".to_owned(),
         tablica_str(["profiles", "shared", "vendor"]),
     );
-    let mut pliki_specjalne: Vec<String> = skb::PLIKI_SPECJALNE
-        .iter()
-        .map(|s| (*s).to_owned())
-        .collect();
+    let mut pliki_specjalne: Vec<String> = skb::PLIKI_SPECJALNE.iter().map(|s| (*s).to_owned()).collect();
     pliki_specjalne.sort();
     m.insert(
         "PLIKI_SPECJALNE".to_owned(),
         Value::Array(pliki_specjalne.into_iter().map(Value::String).collect()),
     );
-    m.insert(
-        "BEZ_FRONTMATTERU".to_owned(),
-        tablica_str(skb::BEZ_FRONTMATTERU),
-    );
+    m.insert("BEZ_FRONTMATTERU".to_owned(), tablica_str(skb::BEZ_FRONTMATTERU));
     let mut typy: Vec<String> = skb::TYPY.iter().map(|s| (*s).to_owned()).collect();
     typy.sort();
     m.insert(
@@ -1493,7 +1418,7 @@ fn mapa_stalych() -> Map<String, Value> {
     m.insert("O_FLOCIE".to_owned(), tablica_str(skb::O_FLOCIE));
     m.insert(
         "SKRYPT_RE".to_owned(),
-        Value::String((&*skb::SKRYPT_RE).as_str().to_owned()),
+        Value::String(skb::SKRYPT_RE.as_str().to_owned()),
     );
     let mut max_slow = Map::new();
     max_slow.insert("hub".to_owned(), Value::from(400));
@@ -1525,10 +1450,7 @@ fn mapa_stalych() -> Map<String, Value> {
             Value::String("Najważniejsze zasady na samym końcu promptu Jarva (ostatni blok `<critical>` z `profiles/jarvo/ZASADY.md`), powtórka zasad z początku, żeby model ich nie zgubił".to_owned()),
         ]),
     ];
-    m.insert(
-        "NOTATKI_TOZSAMOSCI".to_owned(),
-        Value::Array(notatki_tozsamosc),
-    );
+    m.insert("NOTATKI_TOZSAMOSCI".to_owned(), Value::Array(notatki_tozsamosc));
     let mut pliki_pamieci = Map::new();
     for &(klucz, nazwa) in skb::PLIKI_PAMIECI.iter() {
         pliki_pamieci.insert(klucz.to_owned(), Value::String(nazwa.to_owned()));
@@ -1605,26 +1527,14 @@ fn mapa_stalych() -> Map<String, Value> {
     limity_pamieci.insert("memory".to_owned(), Value::from(skb::LIMITY_PAMIECI.0));
     limity_pamieci.insert("user".to_owned(), Value::from(skb::LIMITY_PAMIECI.1));
     m.insert("LIMITY_PAMIECI".to_owned(), Value::Object(limity_pamieci));
-    m.insert(
-        "PAMIEC_WOLNE_MIN".to_owned(),
-        Value::from(skb::PAMIEC_WOLNE_MIN),
-    );
-    m.insert(
-        "PAMIEC_WOLNE_PO".to_owned(),
-        Value::from(skb::PAMIEC_WOLNE_PO),
-    );
-    m.insert(
-        "STAN_PAMIECI".to_owned(),
-        Value::String(skb::STAN_PAMIECI.to_owned()),
-    );
+    m.insert("PAMIEC_WOLNE_MIN".to_owned(), Value::from(skb::PAMIEC_WOLNE_MIN));
+    m.insert("PAMIEC_WOLNE_PO".to_owned(), Value::from(skb::PAMIEC_WOLNE_PO));
+    m.insert("STAN_PAMIECI".to_owned(), Value::String(skb::STAN_PAMIECI.to_owned()));
     m.insert(
         "ARCHIWUM_PAMIECI".to_owned(),
         Value::String(skb::ARCHIWUM_PAMIECI.to_owned()),
     );
-    m.insert(
-        "ZAMEK_PAMIECI".to_owned(),
-        Value::String(skb::ZAMEK_PAMIECI.to_owned()),
-    );
+    m.insert("ZAMEK_PAMIECI".to_owned(), Value::String(skb::ZAMEK_PAMIECI.to_owned()));
     m.insert(
         "MAX_STRESZCZENIA_HUBA".to_owned(),
         Value::from(skb::MAX_STRESZCZENIA_HUBA as i64),
@@ -1643,7 +1553,7 @@ fn mapa_stalych() -> Map<String, Value> {
     );
     m.insert(
         "LINK_RE".to_owned(),
-        Value::String((&*skb::LINK_RE).as_str().to_owned()),
+        Value::String(skb::LINK_RE.as_str().to_owned()),
     );
     let mut zakazane: Vec<char> = skb::ZAKAZANE_W_NAZWIE.chars().collect();
     zakazane.sort();
@@ -1653,7 +1563,7 @@ fn mapa_stalych() -> Map<String, Value> {
     );
     m.insert(
         "DATA_RE".to_owned(),
-        Value::String((&*skb::DATA_RE).as_str().to_owned()),
+        Value::String(skb::DATA_RE.as_str().to_owned()),
     );
     let mut stopslowa: Vec<String> = skb::STOPSLOWA.iter().map(|s| (*s).to_owned()).collect();
     stopslowa.sort();
@@ -1661,8 +1571,14 @@ fn mapa_stalych() -> Map<String, Value> {
         "STOPSLOWA".to_owned(),
         Value::Array(stopslowa.into_iter().map(Value::String).collect()),
     );
-    m.insert("MAX_SLOW_ZAPYTANIA".to_owned(), Value::from(szukanie::MAX_SLOW_ZAPYTANIA as i64));
-    m.insert("MAX_SLOW_OCENIANYCH".to_owned(), Value::from(szukanie::MAX_SLOW_OCENIANYCH as i64));
+    m.insert(
+        "MAX_SLOW_ZAPYTANIA".to_owned(),
+        Value::from(szukanie::MAX_SLOW_ZAPYTANIA as i64),
+    );
+    m.insert(
+        "MAX_SLOW_OCENIANYCH".to_owned(),
+        Value::from(szukanie::MAX_SLOW_OCENIANYCH as i64),
+    );
     m.insert("WEKTORY_STAN".to_owned(), Value::String("wektory.json".to_owned()));
     m.insert("WEKTORY_CZAS_S".to_owned(), Value::from(0.3f64));
     m.insert("WEKTORY_CZAS_NARZEDZIA_S".to_owned(), Value::from(2.0f64));
@@ -1671,41 +1587,62 @@ fn mapa_stalych() -> Map<String, Value> {
         Value::from(skb::WEKTORY_CZAS_ZAPISU_S),
     );
     m.insert("WEKTORY_PACZKA".to_owned(), Value::from(skb::WEKTORY_PACZKA as i64));
-    m.insert("MAX_ZNAKOW_WEKTORA".to_owned(), Value::from(skb::MAX_ZNAKOW_WEKTORA as i64));
-    m.insert("DLUGIE_ZAPYTANIE".to_owned(), Value::from(szukanie::DLUGIE_ZAPYTANIE as i64));
-    m.insert("MAX_ZDAN".to_owned(), Value::from(szukanie::MAX_ZDAN as i64));
-    m.insert("MIN_SLOW_ZDANIA".to_owned(), Value::from(szukanie::MIN_SLOW_ZDANIA as i64));
-    m.insert("WEKTOROW_W_RANKINGU".to_owned(), Value::from(szukanie::WEKTOROW_W_RANKINGU as i64));
-    m.insert("RRF_K".to_owned(), Value::from(szukanie::RRF_K as i64));
-    m.insert("WEKTOROW_HYBRYDY".to_owned(), Value::from(szukanie::WEKTOROW_HYBRYDY as i64));
-    m.insert("RRF_K_HYBRYDY".to_owned(), Value::from(szukanie::RRF_K_HYBRYDY as i64));
     m.insert(
-        "SILNIKI".to_owned(),
-        tablica_str(szukanie::SILNIKI.iter().copied()),
+        "MAX_ZNAKOW_WEKTORA".to_owned(),
+        Value::from(skb::MAX_ZNAKOW_WEKTORA as i64),
     );
+    m.insert(
+        "DLUGIE_ZAPYTANIE".to_owned(),
+        Value::from(szukanie::DLUGIE_ZAPYTANIE as i64),
+    );
+    m.insert("MAX_ZDAN".to_owned(), Value::from(szukanie::MAX_ZDAN as i64));
+    m.insert(
+        "MIN_SLOW_ZDANIA".to_owned(),
+        Value::from(szukanie::MIN_SLOW_ZDANIA as i64),
+    );
+    m.insert(
+        "WEKTOROW_W_RANKINGU".to_owned(),
+        Value::from(szukanie::WEKTOROW_W_RANKINGU as i64),
+    );
+    m.insert("RRF_K".to_owned(), Value::from(szukanie::RRF_K as i64));
+    m.insert(
+        "WEKTOROW_HYBRYDY".to_owned(),
+        Value::from(szukanie::WEKTOROW_HYBRYDY as i64),
+    );
+    m.insert("RRF_K_HYBRYDY".to_owned(), Value::from(szukanie::RRF_K_HYBRYDY as i64));
+    m.insert("SILNIKI".to_owned(), tablica_str(szukanie::SILNIKI.iter().copied()));
     m.insert("SILNIK".to_owned(), Value::String(szukanie::SILNIK.to_owned()));
     m.insert("MAX_ALIASOW".to_owned(), Value::from(skb::MAX_ALIASOW as i64));
-    m.insert("MAX_DOPISKOW_ALIASOW".to_owned(), Value::from(szukanie::MAX_DOPISKOW_ALIASOW as i64));
-    m.insert("MAX_NOTATEK_ALIASU".to_owned(), Value::from(szukanie::MAX_NOTATEK_ALIASU as i64));
+    m.insert(
+        "MAX_DOPISKOW_ALIASOW".to_owned(),
+        Value::from(szukanie::MAX_DOPISKOW_ALIASOW as i64),
+    );
+    m.insert(
+        "MAX_NOTATEK_ALIASU".to_owned(),
+        Value::from(szukanie::MAX_NOTATEK_ALIASU as i64),
+    );
     m.insert("PLIK_KLUCZY".to_owned(), Value::String(skb::PLIK_KLUCZY.to_owned()));
     m.insert("MAX_PYTAN_KLUCZY".to_owned(), Value::from(skb::MAX_PYTAN_KLUCZY as i64));
-    m.insert("MAX_ZNAKOW_PYTANIA".to_owned(), Value::from(skb::MAX_ZNAKOW_PYTANIA as i64));
+    m.insert(
+        "MAX_ZNAKOW_PYTANIA".to_owned(),
+        Value::from(skb::MAX_ZNAKOW_PYTANIA as i64),
+    );
     m.insert("MAX_SLOW_KLUCZY".to_owned(), Value::from(skb::MAX_SLOW_KLUCZY as i64));
     m.insert("MAX_ZNAKOW_SLOWA".to_owned(), Value::from(skb::MAX_ZNAKOW_SLOWA as i64));
     m.insert("WAGA_KLUCZY".to_owned(), Value::from(szukanie::WAGA_KLUCZY));
-    m.insert(
-        "BEZ_KLUCZY".to_owned(),
-        tablica_str(skb::BEZ_KLUCZY),
-    );
+    m.insert("BEZ_KLUCZY".to_owned(), tablica_str(skb::BEZ_KLUCZY));
     m.insert("KLUCZE_TRESC".to_owned(), Value::from(zapisy::KLUCZE_TRESC as i64));
     m.insert("KLUCZE_WATKI".to_owned(), Value::from(zapisy::KLUCZE_WATKI as i64));
     m.insert("KLUCZE_PACZKA".to_owned(), Value::from(zapisy::KLUCZE_PACZKA as i64));
     m.insert("KLUCZE_CZEKAJ_S".to_owned(), Value::from(zapisy::KLUCZE_CZEKAJ_S));
-    m.insert("WERSJA_INDEKSU".to_owned(), Value::String(skb::WERSJA_INDEKSU.to_owned()));
+    m.insert(
+        "WERSJA_INDEKSU".to_owned(),
+        Value::String(skb::WERSJA_INDEKSU.to_owned()),
+    );
     m.insert("INDEKS_SWIEZY_S".to_owned(), Value::from(skb::INDEKS_SWIEZY_S));
     m.insert(
         "HUB_AGENTA_RE".to_owned(),
-        Value::String((&*skb::HUB_AGENTA_RE).as_str().to_owned()),
+        Value::String(skb::HUB_AGENTA_RE.as_str().to_owned()),
     );
     let sekrety = vec![
         ("klucz Stripe", r"\bsk_(live|test)_[A-Za-z0-9]{8,}"),
@@ -1714,7 +1651,10 @@ fn mapa_stalych() -> Map<String, Value> {
         ("token GitHub", r"\bgh[pousr]_[A-Za-z0-9]{30,}"),
         ("token Slack", r"\bxox[baprs]-[A-Za-z0-9-]{10,}"),
         ("klucz Google", r"\bAIza[0-9A-Za-z_-]{30,}"),
-        ("JWT", r"\beyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}"),
+        (
+            "JWT",
+            r"\beyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}",
+        ),
         ("klucz prywatny", r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
         (
             "hasło w tekście",
@@ -1792,17 +1732,14 @@ fn mapa_stalych() -> Map<String, Value> {
         Value::Array(zarezerwowane.into_iter().map(Value::String).collect()),
     );
     m.insert("MAX_SCIEZKI".to_owned(), Value::from(skb::MAX_SCIEZKI as i64));
-    m.insert("ZNACZNIK_BLOKADY".to_owned(), Value::String(skb::ZNACZNIK_BLOKADY.to_owned()));
+    m.insert(
+        "ZNACZNIK_BLOKADY".to_owned(),
+        Value::String(skb::ZNACZNIK_BLOKADY.to_owned()),
+    );
     m.insert("PLIK_ZAMKA".to_owned(), Value::String(skb::PLIK_ZAMKA.to_owned()));
-    m.insert(
-        "BLOKADA_STARA_S".to_owned(),
-        Value::from(skb::BLOKADA_STARA_S as i64),
-    );
+    m.insert("BLOKADA_STARA_S".to_owned(), Value::from(skb::BLOKADA_STARA_S as i64));
     m.insert("LINT_JSON".to_owned(), Value::String("wiedza-lint.json".to_owned()));
-    m.insert(
-        "WSPOLNE_DLA_MAREK".to_owned(),
-        tablica_str(szukanie::WSPOLNE_DLA_MAREK),
-    );
+    m.insert("WSPOLNE_DLA_MAREK".to_owned(), tablica_str(szukanie::WSPOLNE_DLA_MAREK));
     m.insert("MARKA_RE".to_owned(), Value::String(r"[a-z0-9][a-z0-9-]*".to_owned()));
     m.insert("KSIEGA".to_owned(), Value::String(skb::KSIEGA.to_owned()));
     m.insert(
@@ -1820,12 +1757,11 @@ fn mapa_stalych() -> Map<String, Value> {
     );
     m.insert(
         "JAK_POPRAWNIE_RE".to_owned(),
-        Value::String(r"^\W*jak poprawnie\W*?:\**[ \t]*(.+?)\s*(?=\n\s*\n|\n\W*(?:objaw|przyczyna)\W*?:|\n#|\Z)".to_owned()),
+        Value::String(
+            r"^\W*jak poprawnie\W*?:\**[ \t]*(.+?)\s*(?=\n\s*\n|\n\W*(?:objaw|przyczyna)\W*?:|\n#|\Z)".to_owned(),
+        ),
     );
-    m.insert(
-        "ZNAKI_BRAKU_KREDYTOW".to_owned(),
-        tablica_str(ZNAKI_BRAKU_KREDYTOW),
-    );
+    m.insert("ZNAKI_BRAKU_KREDYTOW".to_owned(), tablica_str(ZNAKI_BRAKU_KREDYTOW));
     m.insert("SZKIC_SPOKOJ_S".to_owned(), Value::from(skb::SZKIC_SPOKOJ_S));
     m.insert("SZKIC_NAJSTARSZY_S".to_owned(), Value::from(skb::SZKIC_NAJSTARSZY_S));
     m.insert(
@@ -1834,7 +1770,10 @@ fn mapa_stalych() -> Map<String, Value> {
     );
     m.insert(
         "KOMPILACJA_NOC".to_owned(),
-        Value::Array(vec![Value::from(skb::KOMPILACJA_NOC.0), Value::from(skb::KOMPILACJA_NOC.1)]),
+        Value::Array(vec![
+            Value::from(skb::KOMPILACJA_NOC.0),
+            Value::from(skb::KOMPILACJA_NOC.1),
+        ]),
     );
     m.insert(
         "STAN_KOMPILACJI".to_owned(),
@@ -1845,10 +1784,7 @@ fn mapa_stalych() -> Map<String, Value> {
         Value::from(skb::MIN_SLOW_SEKCJI_NOTATKI),
     );
     m.insert("MIN_SEKCJI".to_owned(), Value::from(skb::MIN_SEKCJI as i64));
-    m.insert(
-        "BEZ_SEKCJI".to_owned(),
-        tablica_str(skb::BEZ_SEKCJI.iter().copied()),
-    );
+    m.insert("BEZ_SEKCJI".to_owned(), tablica_str(skb::BEZ_SEKCJI.iter().copied()));
     m.insert(
         "TABELA_FTS".to_owned(),
         Value::String("CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(sciezka UNINDEXED, tytul, streszczenie, tresc, tagi, klucze, tokenize='unicode61 remove_diacritics 2')".to_owned()),
@@ -1880,10 +1816,7 @@ fn mapa_stalych() -> Map<String, Value> {
         "_PUNKT_LISTY_RE".to_owned(),
         Value::String(r"^- \d{4}-\d{2}-\d{2} · ([^:\n]+): (.*)$".to_owned()),
     );
-    m.insert(
-        "_NAGLOWEK_RE".to_owned(),
-        Value::String(r"^(#{1,5}) ".to_owned()),
-    );
+    m.insert("_NAGLOWEK_RE".to_owned(), Value::String(r"^(#{1,5}) ".to_owned()));
     m.insert(
         "_ELEMENT_LISTY_RE".to_owned(),
         Value::String(r#"\s*("(?:[^"\\]|\\.)*"|'[^']*'|[^,]*)\s*(?:,|$)"#.to_owned()),
@@ -1896,10 +1829,7 @@ fn mapa_stalych() -> Map<String, Value> {
         "HUB_LINIA_RE".to_owned(),
         Value::String(r"^(- hub: )\[\[([^\]\|#]+)(#[^\]\|]*)?(?:\|([^\]]*))?\]\][ \t]*$".to_owned()),
     );
-    m.insert(
-        "MAX_ORZECZEN".to_owned(),
-        Value::from(zapisy::MAX_ORZECZEN as i64),
-    );
+    m.insert("MAX_ORZECZEN".to_owned(), Value::from(zapisy::MAX_ORZECZEN as i64));
     m.insert(
         "MAX_ORZECZEN_MARKI".to_owned(),
         Value::from(zapisy::MAX_ORZECZEN_MARKI as i64),
@@ -1925,10 +1855,7 @@ fn mapa_stalych() -> Map<String, Value> {
         "_ZAPIS_ORZECZENIA".to_owned(),
         Value::String(r"; zapis=(\d+)\)$".to_owned()),
     );
-    m.insert(
-        "POWTORZENIA_RE".to_owned(),
-        Value::String(r"\s*\(×(\d+)\)$".to_owned()),
-    );
+    m.insert("POWTORZENIA_RE".to_owned(), Value::String(r"\s*\(×(\d+)\)$".to_owned()));
     m
 }
 
@@ -1936,11 +1863,7 @@ fn stale_odpowiedz(obj: &Map<String, Value>) -> Value {
     let mut mapa = mapa_stalych();
     if let Some(v) = obj.get("nazwy") {
         let wybrane: Option<HashSet<String>> = match v {
-            Value::Array(a) => Some(
-                a.iter()
-                    .filter_map(|x| x.as_str().map(str::to_owned))
-                    .collect(),
-            ),
+            Value::Array(a) => Some(a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()),
             Value::String(s) => Some(std::iter::once(s.clone()).collect()),
             _ => None,
         };
@@ -1954,11 +1877,7 @@ fn stale_odpowiedz(obj: &Map<String, Value>) -> Value {
 // ------------------------------------------------------------------------------------------------ wejście
 
 /// Wywołanie funkcji albo metody `Skarbiec` z `wiedza/wiedza.py` po nazwie operacji i obiekcie nazwanych argumentów.
-pub fn wywolaj(
-    op: &str,
-    args: &Value,
-    hermes: &crate::Hermes<'_>,
-) -> Result<Value, Blad> {
+pub fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let operacja = op.strip_prefix("wiedza.").unwrap_or(op);
     let pusty = Map::new();
     let obj = match args {
@@ -1974,11 +1893,7 @@ pub fn wywolaj(
     wywolaj_obiekt(operacja, obj, hermes)
 }
 
-fn wywolaj_obiekt(
-    op: &str,
-    obj: &Map<String, Value>,
-    hermes: &crate::Hermes<'_>,
-) -> Result<Value, Blad> {
+fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     match op {
         "stale" => Ok(stale_odpowiedz(obj)),
 
@@ -2020,10 +1935,7 @@ fn wywolaj_obiekt(
         "_elementy_listy" => {
             let wnetrze = tekst_wymagany(obj, "wnetrze")?;
             Ok(Value::Array(
-                elementy_listy_py(wnetrze)
-                    .into_iter()
-                    .map(Value::String)
-                    .collect(),
+                elementy_listy_py(wnetrze).into_iter().map(Value::String).collect(),
             ))
         }
         "_wartosc" => {
@@ -2063,11 +1975,7 @@ fn wywolaj_obiekt(
         }
         "_nfc" => {
             let rel = tekst_wymagany(obj, "rel")?;
-            Ok(Value::String(if MACOS {
-                rel.nfc().collect()
-            } else {
-                rel.to_owned()
-            }))
+            Ok(Value::String(if MACOS { rel.nfc().collect() } else { rel.to_owned() }))
         }
         "_zwykly_cel" => {
             let cel = tekst_wymagany(obj, "cel")?;
@@ -2076,9 +1984,9 @@ fn wywolaj_obiekt(
                 && !cel.ends_with(".md")
                 && !cel.contains('\\')
                 && !skb::PLIKI_SPECJALNE.contains(&z_md.as_str())
-                && cel.split('/').all(|c| {
-                    !c.is_empty() && c != "." && c != ".." && !c.starts_with('.') && c != "_szablon"
-                });
+                && cel
+                    .split('/')
+                    .all(|c| !c.is_empty() && c != "." && c != ".." && !c.starts_with('.') && c != "_szablon");
             Ok(Value::Bool(zwykly))
         }
         "nazwa_pliku" => {
@@ -2101,10 +2009,7 @@ fn wywolaj_obiekt(
             let n = liczba_i64_opc(obj, "n", 40)?;
             if n < 0 {
                 let bez = skb::bez_ogonkow(tytul).to_lowercase();
-                if !bez
-                    .chars()
-                    .any(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
-                {
+                if !bez.chars().any(|c| c.is_ascii_lowercase() || c.is_ascii_digit()) {
                     return Ok(Value::String("szkic".to_owned()));
                 }
                 let pelny = zapisy::slug_ascii(tytul, usize::MAX);
@@ -2112,11 +2017,7 @@ fn wywolaj_obiekt(
                 let zostaje = dl.saturating_add(n).max(0) as usize;
                 let przyciety: String = pelny.chars().take(zostaje).collect();
                 let przyciety = przyciety.trim_end_matches('-');
-                let wynik = if przyciety.is_empty() {
-                    "szkic"
-                } else {
-                    przyciety
-                };
+                let wynik = if przyciety.is_empty() { "szkic" } else { przyciety };
                 Ok(Value::String(wynik.to_owned()))
             } else {
                 let n = usize::try_from(n).unwrap_or(usize::MAX);
@@ -2155,19 +2056,11 @@ fn wywolaj_obiekt(
             let od = liczba_i64_opc(obj, "od", 0)?;
             let byte_od = if od >= 0 {
                 let idx = usize::try_from(od).unwrap_or(usize::MAX);
-                tresc
-                    .char_indices()
-                    .nth(idx)
-                    .map(|(i, _)| i)
-                    .unwrap_or(tresc.len())
+                tresc.char_indices().nth(idx).map(|(i, _)| i).unwrap_or(tresc.len())
             } else {
                 let total = tresc.chars().count() as i64;
                 let idx = (total + od).max(0) as usize;
-                tresc
-                    .char_indices()
-                    .nth(idx)
-                    .map(|(i, _)| i)
-                    .unwrap_or(tresc.len())
+                tresc.char_indices().nth(idx).map(|(i, _)| i).unwrap_or(tresc.len())
             };
             let wynik = if od != 0 && byte_od == 0 {
                 let z_podkladka = format!("x{tresc}");
@@ -2180,7 +2073,11 @@ fn wywolaj_obiekt(
         "wiersze_tabeli" => {
             let tresc = tekst_wymagany(obj, "tresc")?;
             let ile = liczba_i64_opc(obj, "ile", 2)?;
-            let ile = if ile < 0 { 0 } else { usize::try_from(ile).unwrap_or(usize::MAX) };
+            let ile = if ile < 0 {
+                0
+            } else {
+                usize::try_from(ile).unwrap_or(usize::MAX)
+            };
             Ok(Value::String(wiersze_tabeli_py(tresc, ile)))
         }
         "sekcje_notatki" => {
@@ -2189,9 +2086,7 @@ fn wywolaj_obiekt(
             Ok(Value::Array(
                 wynik
                     .into_iter()
-                    .map(|(a, b)| {
-                        Value::Array(vec![Value::String(a), Value::String(b)])
-                    })
+                    .map(|(a, b)| Value::Array(vec![Value::String(a), Value::String(b)]))
                     .collect(),
             ))
         }
@@ -2281,9 +2176,7 @@ fn wywolaj_obiekt(
                 ));
             };
             let odrzucone = zapisy::zapisz_klucze(&sk, zmiany)?;
-            Ok(Value::Array(
-                odrzucone.into_iter().map(Value::String).collect(),
-            ))
+            Ok(Value::Array(odrzucone.into_iter().map(Value::String).collect()))
         }
         "klucze_z_odpowiedzi" => {
             let v = wymagany(obj, "tekst")?;
@@ -2321,9 +2214,7 @@ fn wywolaj_obiekt(
         }
         "_lista_fm" => {
             let v = wymagany(obj, "v")?;
-            Ok(Value::Array(
-                lista_fm(Some(v)).into_iter().map(Value::String).collect(),
-            ))
+            Ok(Value::Array(lista_fm(Some(v)).into_iter().map(Value::String).collect()))
         }
         "sygnatury" => {
             let fm_val = wymagany(obj, "fm")?;
@@ -2417,17 +2308,11 @@ fn wywolaj_obiekt(
             };
             let sciezka = tekst_wymagany(r, "sciezka")?;
             let tytul = tekst_wymagany(r, "tytul")?;
-            let n = sk
-                .wczytaj(sciezka)
-                .map(|n| wystapienia_fm(&n.fm))
-                .unwrap_or(0);
+            let n = sk.wczytaj(sciezka).map(|n| wystapienia_fm(&n.fm)).unwrap_or(0);
             let lic = licznik.get(sciezka).and_then(Value::as_object);
             let przyp = match lic {
                 Some(l) if l.get("przypomnien").is_some_and(prawdziwa) => {
-                    let ostatnio = l
-                        .get("ostatnio")
-                        .map(tekst_pythona)
-                        .unwrap_or_else(|| "?".to_owned());
+                    let ostatnio = l.get("ostatnio").map(tekst_pythona).unwrap_or_else(|| "?".to_owned());
                     let ile = l
                         .get("przypomnien")
                         .map(tekst_pythona)
@@ -2478,10 +2363,7 @@ fn wywolaj_obiekt(
                 ));
             };
             let (rel, krotki) = hub_agenta_impl(a)?;
-            Ok(Value::Array(vec![
-                Value::String(rel),
-                Value::String(krotki),
-            ]))
+            Ok(Value::Array(vec![Value::String(rel), Value::String(krotki)]))
         }
         "lustro" => {
             let rel_repo = tekst_wymagany(obj, "rel_repo")?;
@@ -2515,8 +2397,7 @@ fn wywolaj_obiekt(
                     format!("argument skille musi być obiektem, jest {}", typ_pythona(skille_val)),
                 ));
             };
-            let mut skille: BTreeMap<String, (Map<String, Value>, Vec<(String, String, String)>)> =
-                BTreeMap::new();
+            let mut skille = BTreeMap::new();
             for (k, v) in skille_obj {
                 let Value::Array(pair) = v else {
                     return Err(Blad::komunikat(
@@ -2530,9 +2411,9 @@ fn wywolaj_obiekt(
                         format!("pierwszy element skille[{k}] musi być obiektem"),
                     ));
                 };
-                let agenci_val = pair.get(1).ok_or_else(|| {
-                    Blad::komunikat(Rodzaj::ZlaWartosc, format!("brak agentów skilla {k}"))
-                })?;
+                let agenci_val = pair
+                    .get(1)
+                    .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, format!("brak agentów skilla {k}")))?;
                 let agenci = triplety_agentow(agenci_val)?;
                 skille.insert(k.clone(), (s_obj.clone(), agenci));
             }
@@ -2614,12 +2495,8 @@ fn wywolaj_obiekt(
             let katalog = sciezka_opc(obj, "katalog")?;
             let profile = sciezka_opc(obj, "profile")?;
             let agenci_meta = obiekt_opcjonalny(obj, "agenci_meta")?;
-            let wynik = zasiew::zasiej_tozsamosc_agentow(
-                &sk,
-                katalog.as_deref(),
-                profile.as_deref(),
-                agenci_meta.as_ref(),
-            )?;
+            let wynik =
+                zasiew::zasiej_tozsamosc_agentow(&sk, katalog.as_deref(), profile.as_deref(), agenci_meta.as_ref())?;
             Ok(Value::Array(wynik.into_iter().map(Value::String).collect()))
         }
         "odswiez_hub_jarva" => {
@@ -2664,10 +2541,7 @@ fn wywolaj_obiekt(
                     ));
                 }
             };
-            Ok(Value::Array(vec![
-                Value::String(wynik),
-                Value::from(ile as i64),
-            ]))
+            Ok(Value::Array(vec![Value::String(wynik), Value::from(ile as i64)]))
         }
         "hub_notatki" => {
             let sk = skarbiec_z_obj(obj)?;
@@ -2684,14 +2558,7 @@ fn wywolaj_obiekt(
             let znane = mapa_tekstow_opc(obj, "znane")?;
             let zbior = zbior_tekstow_opc(obj, "zbior")?;
             let stary_hub = tekst_opcjonalny(obj, "stary_hub", "")?;
-            let wynik = porzadki::popraw_hub(
-                &sk,
-                rel,
-                tekst,
-                znane.as_ref(),
-                zbior.as_ref(),
-                &stary_hub,
-            )?;
+            let wynik = porzadki::popraw_hub(&sk, rel, tekst, znane.as_ref(), zbior.as_ref(), &stary_hub)?;
             Ok(Value::String(wynik))
         }
         "napraw_huby" => {
@@ -2740,13 +2607,7 @@ fn wywolaj_obiekt(
             };
             let przekieruj = mapa_tekstow_opc(obj, "przekieruj")?;
             let pliki = mapa_tekstow_opc(obj, "pliki")?;
-            let w = porzadki::przenies_notatki(
-                &sk,
-                &mapa,
-                fm_dodaj.as_ref(),
-                przekieruj.as_ref(),
-                pliki.as_ref(),
-            )?;
+            let w = porzadki::przenies_notatki(&sk, &mapa, fm_dodaj.as_ref(), przekieruj.as_ref(), pliki.as_ref())?;
             Ok(wynik_porzadkow(&w, true))
         }
         "_chronione" => {
@@ -2826,10 +2687,7 @@ fn wywolaj_obiekt(
                         None | Some(Value::Null) => {
                             let mut a = Map::new();
                             for (k, v) in obj {
-                                if matches!(
-                                    k.as_str(),
-                                    "sk" | "rodzaj" | "opis" | "operacja" | "czekaj_s"
-                                ) {
+                                if matches!(k.as_str(), "sk" | "rodzaj" | "opis" | "operacja" | "czekaj_s") {
                                     continue;
                                 }
                                 a.insert(k.clone(), v.clone());
@@ -2928,13 +2786,7 @@ fn wywolaj_obiekt(
                         .or_else(|| n.as_u64().map(|u| u.min(i64::MAX as u64) as i64))
                         .unwrap_or(0),
                     Value::String(s) => parsuj::<i64>(s).unwrap_or(0),
-                    Value::Bool(b) => {
-                        if *b {
-                            1
-                        } else {
-                            0
-                        }
-                    }
+                    Value::Bool(b) => i64::from(*b),
                     _ => 0,
                 };
                 let limit = if limit < 0 { 0 } else { limit as usize };
@@ -2947,19 +2799,14 @@ fn wywolaj_obiekt(
             let sk = skarbiec_z_obj(obj)?;
             let kogo = tekst_wymagany(obj, "kogo")?;
             let (rel, etykieta) = zapisy::adresat_orzeczenia(&sk, kogo)?;
-            Ok(Value::Array(vec![
-                Value::String(rel),
-                Value::String(etykieta),
-            ]))
+            Ok(Value::Array(vec![Value::String(rel), Value::String(etykieta)]))
         }
         "dodaj_orzeczenie" => {
             let sk = skarbiec_z_obj(obj)?;
             let kogo = tekst_wymagany(obj, "kogo")?;
             let tresc = tekst_wymagany(obj, "tresc")?;
             let zrodlo = tekst_wymagany(obj, "zrodlo")?;
-            Ok(Value::String(zapisy::dodaj_orzeczenie(
-                &sk, kogo, tresc, zrodlo,
-            )?))
+            Ok(Value::String(zapisy::dodaj_orzeczenie(&sk, kogo, tresc, zrodlo)?))
         }
         "dodaj_orzeczenie_raz" => {
             let sk = skarbiec_z_obj(obj)?;
@@ -2967,10 +2814,7 @@ fn wywolaj_obiekt(
             let tresc = tekst_wymagany(obj, "tresc")?;
             let zrodlo = tekst_wymagany(obj, "zrodlo")?;
             let (linia, ile) = zapisy::dodaj_orzeczenie_raz(&sk, kogo, tresc, zrodlo)?;
-            Ok(Value::Array(vec![
-                Value::String(linia),
-                Value::from(ile),
-            ]))
+            Ok(Value::Array(vec![Value::String(linia), Value::from(ile)]))
         }
 
         // ---- lint, status, wektory
@@ -2994,6 +2838,14 @@ fn wywolaj_obiekt(
             m.insert("stan".to_owned(), Value::String(tekst_sciezki(&sk.stan)));
             Ok(Value::Object(m))
         }
+        "folder" | "typ" | "hub" => {
+            let n = notatka_z_value(wymagany(obj, "n")?)?;
+            Ok(match op {
+                "folder" => Value::String(n.folder()),
+                "typ" => Value::String(n.typ()),
+                _ => Value::Bool(n.hub()),
+            })
+        }
         "Notatka" => {
             let v = Value::Object(obj.clone());
             let n = notatka_z_value(&v)?;
@@ -3014,10 +2866,7 @@ fn wywolaj_obiekt(
             let sk = skarbiec_z_obj(obj)?;
             let mut m = Map::new();
             for (rel, (mtime, rozmiar)) in sk.pliki_ze_stanem() {
-                m.insert(
-                    rel,
-                    Value::Array(vec![Value::from(mtime), Value::from(rozmiar)]),
-                );
+                m.insert(rel, Value::Array(vec![Value::from(mtime), Value::from(rozmiar)]));
             }
             Ok(Value::Object(m))
         }
@@ -3052,11 +2901,7 @@ fn wywolaj_obiekt(
                 linki
                     .into_iter()
                     .map(|(cel, etykieta, auto)| {
-                        Value::Array(vec![
-                            Value::String(cel),
-                            Value::String(etykieta),
-                            Value::Bool(auto),
-                        ])
+                        Value::Array(vec![Value::String(cel), Value::String(etykieta), Value::Bool(auto)])
                     })
                     .collect(),
             ))
@@ -3138,10 +2983,7 @@ fn wywolaj_obiekt(
                         "args".to_owned(),
                         Value::Array(git_args.into_iter().map(Value::String).collect()),
                     );
-                    m.insert(
-                        "returncode".to_owned(),
-                        Value::from(o.status.code().unwrap_or(-1)),
-                    );
+                    m.insert("returncode".to_owned(), Value::from(o.status.code().unwrap_or(-1)));
                     m.insert(
                         "stdout".to_owned(),
                         Value::String(String::from_utf8_lossy(&o.stdout).into_owned()),
@@ -3174,10 +3016,7 @@ fn wywolaj_obiekt(
                 } else {
                     String::new()
                 };
-                let brak: Vec<&str> = lista
-                    .into_iter()
-                    .filter(|w| !stary.lines().any(|l| l == *w))
-                    .collect();
+                let brak: Vec<&str> = lista.into_iter().filter(|w| !stary.lines().any(|l| l == *w)).collect();
                 if !brak.is_empty() {
                     let mut nowy = stary;
                     if !nowy.is_empty() && !nowy.ends_with('\n') {
@@ -3207,10 +3046,7 @@ fn wywolaj_obiekt(
     }
 }
 
-fn obiekt_opcjonalny(
-    obj: &Map<String, Value>,
-    klucz: &str,
-) -> Result<Option<Map<String, Value>>, Blad> {
+fn obiekt_opcjonalny(obj: &Map<String, Value>, klucz: &str) -> Result<Option<Map<String, Value>>, Blad> {
     match obj.get(klucz) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Object(m)) => Ok(Some(m.clone())),
@@ -3248,11 +3084,7 @@ fn wpisz_liste_impl(sk: &Skarbiec, rel: &str, wiersze: &[String]) -> Result<i64,
     Ok(0)
 }
 
-fn nadrob_klucze_impl(
-    sk: &Skarbiec,
-    obj: &Map<String, Value>,
-    hermes: &crate::Hermes<'_>,
-) -> Result<Value, Blad> {
+fn nadrob_klucze_impl(sk: &Skarbiec, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let system = tekst_wymagany(obj, "system")?.to_owned();
     let limit_i = liczba_i64_opc(obj, "limit", 0)?;
     let limit = if limit_i <= 0 {
@@ -3266,10 +3098,7 @@ fn nadrob_klucze_impl(
     } else {
         usize::try_from(watki_i).unwrap_or(usize::MAX)
     };
-    let cicho = matches!(
-        obj.get("wypisz"),
-        Some(Value::Bool(false)) | Some(Value::Null)
-    );
+    let cicho = matches!(obj.get("wypisz"), Some(Value::Bool(false)) | Some(Value::Null));
     let sk_roboczy = sk.clone();
     let system_roboczy = system;
     let (req_tx, req_rx) = mpsc::channel::<(String, String)>();
@@ -3280,10 +3109,7 @@ fn nadrob_klucze_impl(
             let model = |system_tekst: &str, user: &str| -> Result<String, Blad> {
                 let guard = kanal.lock().unwrap_or_else(|e| e.into_inner());
                 let (tx, rx) = &*guard;
-                if tx
-                    .send((system_tekst.to_owned(), user.to_owned()))
-                    .is_err()
-                {
+                if tx.send((system_tekst.to_owned(), user.to_owned())).is_err() {
                     return Err(Blad::komunikat(Rodzaj::System, "brak odbiorcy modelu"));
                 }
                 match rx.recv() {
@@ -3297,31 +3123,15 @@ fn nadrob_klucze_impl(
                     let _ = io::stdout().flush();
                 }
             };
-            zapisy::nadrob_klucze(
-                &sk_roboczy,
-                &model,
-                &system_roboczy,
-                limit,
-                watki,
-                &mut wypisz,
-            )
+            zapisy::nadrob_klucze(&sk_roboczy, &model, &system_roboczy, limit, watki, &mut wypisz)
         });
-        loop {
-            match req_rx.recv() {
-                Ok((system_tekst, user)) => {
-                    let odp = hermes("model", json!([system_tekst, user, 2000u64]))
-                        .and_then(model_z_hermesa);
-                    let _ = resp_tx.send(odp);
-                }
-                Err(_) => break,
-            }
+        while let Ok((system_tekst, user)) = req_rx.recv() {
+            let odp = hermes("model", json!([system_tekst, user, 2000u64])).and_then(model_z_hermesa);
+            let _ = resp_tx.send(odp);
         }
         match handle.join() {
             Ok(wynik) => wynik,
-            Err(_) => Err(Blad::komunikat(
-                Rodzaj::Runtime,
-                "wątek kluczy zakończył się paniką",
-            )),
+            Err(_) => Err(Blad::komunikat(Rodzaj::Runtime, "wątek kluczy zakończył się paniką")),
         }
     })
 }

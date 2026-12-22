@@ -80,7 +80,7 @@ pub(super) fn prop_sciezki(wynik: &Map<String, Value>) -> String {
 }
 
 /// `bez_ramy(t)` z `kompilacja.py`: bez nagłówka `# …`, pogrubionego streszczenia i sekcji „Powiązane”.
-pub(super) fn bez_ramy(t: &str) -> String {
+pub(crate) fn bez_ramy(t: &str) -> String {
     let t = RE_H1.replace(t, "");
     let t = RE_BOLD.replace(&t, "");
     let czesc: &str = match RE_POWIAZANE.find(&t) {
@@ -96,7 +96,7 @@ pub(super) fn znajdz_powiazane(t: &str) -> Option<usize> {
 }
 
 /// `_wpisy_lustra(tresc)`: wpisy ze szkicu lustra pamięci (punkt `- …` z wciętymi liniami kontynuacji).
-pub(super) fn wpisy_lustra(tresc: &str) -> Vec<String> {
+pub(crate) fn wpisy_lustra(tresc: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for linia in linie(tresc) {
         if linia.starts_with("- ") {
@@ -113,7 +113,7 @@ pub(super) fn wpisy_lustra(tresc: &str) -> Vec<String> {
 }
 
 /// `_partie_lustra(tresc, limit)`: treść lustra pamięci w partiach do `limit` znaków, dzielona po całych wpisach.
-pub(super) fn partie_lustra(tresc: &str, limit: usize) -> Vec<String> {
+pub(crate) fn partie_lustra(tresc: &str, limit: usize) -> Vec<String> {
     let mut bloki: Vec<String> = Vec::new();
     for linia in linie(tresc) {
         if linia.starts_with("- ") || bloki.is_empty() {
@@ -150,7 +150,7 @@ pub(super) fn partie_lustra(tresc: &str, limit: usize) -> Vec<String> {
 }
 
 /// `_json_z_odpowiedzi(text)`: słownik z `wyniki` (albo pojedynczy wynik z `decyzja`) z odpowiedzi modelu.
-pub(super) fn json_z_odpowiedzi(text: &str) -> Option<Map<String, Value>> {
+pub(crate) fn json_z_odpowiedzi(text: &str) -> Option<Map<String, Value>> {
     if text.is_empty() {
         return None;
     }
@@ -210,7 +210,7 @@ fn int_python_tekst(s: &str) -> Option<i64> {
 }
 
 /// `_liczba(x)`: licznik z frontmatteru szkicu; zły zapis to zero.
-pub(super) fn liczba(v: Option<&Value>) -> i64 {
+pub(crate) fn liczba(v: Option<&Value>) -> i64 {
     let Some(x) = v else {
         return 0;
     };

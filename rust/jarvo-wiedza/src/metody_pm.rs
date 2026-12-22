@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 use jarvo_rdzen::blad::{Blad, Rodzaj};
 use jarvo_rdzen::fundament::json::{dumps, float_json, prawdziwa, tekst_pythona, typ_pythona};
@@ -33,11 +33,10 @@ use jarvo_rdzen::sciezki::WINDOWS;
 use jarvo_rdzen::system::py_strip;
 
 use jarvo_skarbiec::pamiec::{
-    ZamekPamieci, ZamekPliku, czytaj_pamiec, dopisz_szkic_pamieci, formatuj_wpis_listy, liczba,
-    limity_pamieci, limity_z_configu, nazwa_pliku_pamieci, nazwy_agenta, notatka_pamieci,
-    obecne_wpisy_listy, odchudz_pamiec, plik_pamieci, progi_pamieci, skrot_wpisu, synchronizuj_pamiec,
-    wpisy_z_pamieci, zapisz_jak_hermes, zapisz_notatke_pamieci, zapisz_tozsamosc, zamek_pamieci,
-    zamek_pliku, zapewnij_hub,
+    ZamekPamieci, ZamekPliku, czytaj_pamiec, dopisz_szkic_pamieci, formatuj_wpis_listy, liczba, limity_pamieci,
+    limity_z_configu, nazwa_pliku_pamieci, nazwy_agenta, notatka_pamieci, obecne_wpisy_listy, odchudz_pamiec,
+    plik_pamieci, progi_pamieci, skrot_wpisu, synchronizuj_pamiec, wpisy_z_pamieci, zamek_pamieci, zamek_pliku,
+    zapewnij_hub, zapisz_jak_hermes, zapisz_notatke_pamieci, zapisz_tozsamosc,
 };
 use jarvo_skarbiec::skarbiec::{
     ARCHIWUM_PAMIECI, Blokada, KOMPILACJA_NOC, KOMPILACJA_PO_AWARII_S, LIMITY_PAMIECI, PAMIEC_WOLNE_MIN,
@@ -58,12 +57,7 @@ pub struct BladPamieci {
 }
 
 impl BladPamieci {
-    pub fn nowy(
-        kod: impl Into<String>,
-        opis: impl Into<String>,
-        status: i64,
-        dane: Map<String, Value>,
-    ) -> Self {
+    pub fn nowy(kod: impl Into<String>, opis: impl Into<String>, status: i64, dane: Map<String, Value>) -> Self {
         Self {
             kod: kod.into(),
             opis: opis.into(),
@@ -106,7 +100,7 @@ impl std::fmt::Display for BladPamieci {
 impl std::error::Error for BladPamieci {}
 
 enum BladPm {
-    Pamieci(BladPamieci),
+    Pamieci(Box<BladPamieci>),
     Zwykly(Blad),
 }
 
@@ -118,7 +112,7 @@ impl From<Blad> for BladPm {
 
 impl From<BladPamieci> for BladPm {
     fn from(blad: BladPamieci) -> Self {
-        BladPm::Pamieci(blad)
+        BladPm::Pamieci(Box::new(blad))
     }
 }
 
@@ -206,9 +200,7 @@ fn int_arg(obj: &Map<String, Value>, klucz: &str) -> Result<i64, Blad> {
 
 fn float_wartosc(v: &Value, nazwa: &str) -> Result<f64, Blad> {
     match v {
-        Value::Number(n) => n
-            .as_f64()
-            .ok_or_else(|| zly_typ(nazwa, "liczbą", v)),
+        Value::Number(n) => n.as_f64().ok_or_else(|| zly_typ(nazwa, "liczbą", v)),
         Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
         _ => Err(zly_typ(nazwa, "liczbą", v)),
     }
@@ -237,8 +229,7 @@ fn id_arg(obj: &Map<String, Value>) -> Result<u64, Blad> {
             if let Some(u) = n.as_u64() {
                 Ok(u)
             } else if let Some(i) = n.as_i64() {
-                u64::try_from(i)
-                    .map_err(|_| Blad::komunikat(Rodzaj::ZlaWartosc, "id musi być liczbą nieujemną"))
+                u64::try_from(i).map_err(|_| Blad::komunikat(Rodzaj::ZlaWartosc, "id musi być liczbą nieujemną"))
             } else {
                 Err(zly_typ("id", "liczbą całkowitą", v))
             }
@@ -287,8 +278,7 @@ fn stan_domyslny(root: &Path) -> PathBuf {
     if let Some(v) = std::env::var_os("JARVO_STATE_DIR").filter(|v| !v.is_empty()) {
         return PathBuf::from(v);
     }
-    let root_abs =
-        jarvo_rdzen::system::realpath(root.as_os_str()).unwrap_or_else(|_| root.to_path_buf());
+    let root_abs = jarvo_rdzen::system::realpath(root.as_os_str()).unwrap_or_else(|_| root.to_path_buf());
     root_abs
         .parent()
         .map_or_else(|| PathBuf::from("state"), |p| p.join("state"))
@@ -335,7 +325,7 @@ fn sprawdz_wpisy_inner(
     hermes: &crate::Hermes<'_>,
 ) -> Result<Vec<String>, BladPm> {
     let Value::Array(lista) = wpisy else {
-        return Err(BladPm::Pamieci(BladPamieci::nowy(
+        return Err(BladPm::from(BladPamieci::nowy(
             "zly_wpis",
             "`wpisy` to lista tekstów",
             400,
@@ -345,7 +335,7 @@ fn sprawdz_wpisy_inner(
     let mut czyste: Vec<String> = Vec::new();
     for (i, w_val) in lista.iter().enumerate() {
         let Value::String(surowy) = w_val else {
-            return Err(BladPm::Pamieci(BladPamieci::nowy(
+            return Err(BladPm::from(BladPamieci::nowy(
                 "zly_wpis",
                 format!("wpis {} nie jest tekstem", i + 1),
                 400,
@@ -354,7 +344,7 @@ fn sprawdz_wpisy_inner(
         };
         let w = py_strip(&surowy.replace("\r\n", "\n")).to_owned();
         if w.is_empty() {
-            return Err(BladPm::Pamieci(BladPamieci::nowy(
+            return Err(BladPm::from(BladPamieci::nowy(
                 "pusty_wpis",
                 format!("wpis {} jest pusty (usuń go albo wpisz treść)", i + 1),
                 400,
@@ -363,18 +353,15 @@ fn sprawdz_wpisy_inner(
         }
         let proba = format!("a{SEPARATOR_PAMIECI}{w}{SEPARATOR_PAMIECI}b");
         if wpisy_z_pamieci(&proba) != vec!["a".to_owned(), w.clone(), "b".to_owned()] {
-            return Err(BladPm::Pamieci(BladPamieci::nowy(
+            return Err(BladPm::from(BladPamieci::nowy(
                 "zly_wpis",
-                format!(
-                    "wpis {} ma znak „§” w osobnej linii (to separator wpisów)",
-                    i + 1
-                ),
+                format!("wpis {} ma znak „§” w osobnej linii (to separator wpisów)", i + 1),
                 400,
                 dane_indeksu(i),
             )));
         }
         if let Some(pos) = czyste.iter().position(|x| x == &w) {
-            return Err(BladPm::Pamieci(BladPamieci::nowy(
+            return Err(BladPm::from(BladPamieci::nowy(
                 "zly_wpis",
                 format!("wpis {} powtarza wpis {}", i + 1, pos + 1),
                 400,
@@ -382,7 +369,7 @@ fn sprawdz_wpisy_inner(
             )));
         }
         if let Some(sekret) = zawiera_sekret(&w) {
-            return Err(BladPm::Pamieci(BladPamieci::nowy(
+            return Err(BladPm::from(BladPamieci::nowy(
                 "zly_wpis",
                 format!("wpis {} zawiera sekret ({sekret}); sekrety tylko w sejfie", i + 1),
                 400,
@@ -393,7 +380,7 @@ fn sprawdz_wpisy_inner(
             let wynik = hermes("first_threat_message", json!([w.as_str(), "strict"]))?;
             if prawdziwa(&wynik) {
                 let powod = tekst_pythona(&wynik);
-                return Err(BladPm::Pamieci(BladPamieci::nowy(
+                return Err(BladPm::from(BladPamieci::nowy(
                     "zly_wpis",
                     format!("wpis {}: {powod}", i + 1),
                     400,
@@ -408,7 +395,7 @@ fn sprawdz_wpisy_inner(
         let mut dane = Map::new();
         dane.insert("limit".to_owned(), Value::from(limit));
         dane.insert("uzyte".to_owned(), Value::from(uzyte));
-        return Err(BladPm::Pamieci(BladPamieci::nowy(
+        return Err(BladPm::from(BladPamieci::nowy(
             "limit",
             format!("{uzyte} znaków z {limit}: skróć albo usuń wpisy"),
             400,
@@ -418,11 +405,7 @@ fn sprawdz_wpisy_inner(
     Ok(czyste)
 }
 
-fn stan_pamieci_value(
-    profil: &Path,
-    cel: &str,
-    meta: Option<&Map<String, Value>>,
-) -> Result<Value, Blad> {
+fn stan_pamieci_value(profil: &Path, cel: &str, meta: Option<&Map<String, Value>>) -> Result<Value, Blad> {
     let p = czytaj_pamiec(&plik_pamieci(profil, cel)?)?;
     let (m, u) = limity_pamieci(profil);
     let limit = if cel == "memory" { m } else { u };
@@ -433,18 +416,13 @@ fn stan_pamieci_value(
     out.insert("limit".to_owned(), Value::from(limit));
     out.insert(
         "plik".to_owned(),
-        Value::String(format!(
-            "profiles/{nazwa_profilu}/memories/{nazwa_pliku}"
-        )),
+        Value::String(format!("profiles/{nazwa_profilu}/memories/{nazwa_pliku}")),
     );
     out.insert("notatka".to_owned(), Value::String(notatka));
     Ok(Value::Object(out))
 }
 
-fn op_zapisz_pamiec(
-    obj: &Map<String, Value>,
-    hermes: &crate::Hermes<'_>,
-) -> Result<Value, BladPm> {
+fn op_zapisz_pamiec(obj: &Map<String, Value>, hermes: &crate::Hermes<'_>) -> Result<Value, BladPm> {
     let profil = sciezka(obj, "profil")?;
     let cel = tekst_wymagany(obj, "cel")?;
     let plik = plik_pamieci(&profil, cel)?;
@@ -458,16 +436,12 @@ fn op_zapisz_pamiec(
     let zamek = zamek_pamieci(&plik, 10.0, false).ok_or_else(|| blad_zajeta(&plik))?;
     let teraz = czytaj_pamiec(&plik)?;
     let wersja = tekst_lub_pusty(obj, "wersja")?;
-    let teraz_wersja = teraz
-        .get("wersja")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
+    let teraz_wersja = teraz.get("wersja").and_then(Value::as_str).unwrap_or("").to_owned();
     if wersja != teraz_wersja {
         let aktualna = stan_pamieci_value(&profil, cel, meta.as_ref())?;
         let mut dane = Map::new();
         dane.insert("aktualna".to_owned(), aktualna);
-        return Err(BladPm::Pamieci(BladPamieci::nowy(
+        return Err(BladPm::from(BladPamieci::nowy(
             "zmieniona",
             "pamięć zmieniła się w międzyczasie (agent albo inne okno); wczytaj ponownie",
             409,
@@ -476,10 +450,7 @@ fn op_zapisz_pamiec(
     }
     let tresc = czyste.join(SEPARATOR_PAMIECI);
     let ochrona = plik.with_extension("mozg.json");
-    let skroty: Vec<Value> = czyste
-        .iter()
-        .map(|w| Value::String(skrot_wpisu(w)))
-        .collect();
+    let skroty: Vec<Value> = czyste.iter().map(|w| Value::String(skrot_wpisu(w))).collect();
     let teraz_wpisy: Vec<String> = teraz
         .get("wpisy")
         .and_then(Value::as_array)
@@ -508,18 +479,13 @@ fn op_zapisz_pamiec(
     Ok(stan_pamieci_value(&profil, cel, meta.as_ref())?)
 }
 
-fn op_sprawdz_wpisy(
-    obj: &Map<String, Value>,
-    hermes: &crate::Hermes<'_>,
-) -> Result<Value, BladPm> {
+fn op_sprawdz_wpisy(obj: &Map<String, Value>, hermes: &crate::Hermes<'_>) -> Result<Value, BladPm> {
     let puste = Value::Null;
     let wpisy = obj.get("wpisy").unwrap_or(&puste);
     let limit = int_arg(obj, "limit")?;
     let skaner = obj.get("skaner").is_some_and(prawdziwa);
     let czyste = sprawdz_wpisy_inner(wpisy, limit, skaner, hermes)?;
-    Ok(Value::Array(
-        czyste.into_iter().map(Value::String).collect(),
-    ))
+    Ok(Value::Array(czyste.into_iter().map(Value::String).collect()))
 }
 
 // ------------------------------------------------------------------------------------------------ pamięć: operacje
@@ -534,10 +500,7 @@ fn op_plik_pamieci(obj: &Map<String, Value>) -> Result<Value, Blad> {
 fn op_wpisy_z_pamieci(obj: &Map<String, Value>) -> Result<Value, Blad> {
     let surowy = tekst_wymagany(obj, "surowy")?;
     Ok(Value::Array(
-        wpisy_z_pamieci(surowy)
-            .into_iter()
-            .map(Value::String)
-            .collect(),
+        wpisy_z_pamieci(surowy).into_iter().map(Value::String).collect(),
     ))
 }
 
@@ -615,8 +578,7 @@ fn op_zapisz_jak_hermes(obj: &Map<String, Value>) -> Result<Value, Blad> {
 
 fn op_liczba(obj: &Map<String, Value>) -> Result<Value, Blad> {
     let n = int_arg(obj, "n")?;
-    let n = usize::try_from(n)
-        .map_err(|_| Blad::komunikat(Rodzaj::ZlaWartosc, "n musi być liczbą nieujemną"))?;
+    let n = usize::try_from(n).map_err(|_| Blad::komunikat(Rodzaj::ZlaWartosc, "n musi być liczbą nieujemną"))?;
     let jeden = tekst_wymagany(obj, "jeden")?;
     let kilka = tekst_wymagany(obj, "kilka")?;
     let wiele = tekst_wymagany(obj, "wiele")?;
@@ -633,9 +595,7 @@ fn op_zapisz_tozsamosc(obj: &Map<String, Value>) -> Result<Value, Blad> {
     let pamiec = tekst_lub_pusty(obj, "pamiec")?;
     let sekcje = bool_arg(obj, "sekcje", false);
     let profil = tekst_lub_pusty(obj, "profil")?;
-    let wynik = zapisz_tozsamosc(
-        &sk, rel, body, zmieniono, plik, edycja, &pamiec, sekcje, &profil,
-    )?;
+    let wynik = zapisz_tozsamosc(&sk, rel, body, zmieniono, plik, edycja, &pamiec, sekcje, &profil)?;
     Ok(Value::Bool(wynik))
 }
 
@@ -675,9 +635,7 @@ fn op_obecne_wpisy_listy(obj: &Map<String, Value>) -> Result<Value, Blad> {
     let etykieta = tekst_wymagany(obj, "etykieta")?;
     let mut lista: Vec<String> = obecne_wpisy_listy(&plik, etykieta).into_iter().collect();
     lista.sort();
-    Ok(Value::Array(
-        lista.into_iter().map(Value::String).collect(),
-    ))
+    Ok(Value::Array(lista.into_iter().map(Value::String).collect()))
 }
 
 fn op_dopisz_szkic_pamieci(obj: &Map<String, Value>) -> Result<Value, Blad> {
@@ -696,9 +654,7 @@ fn op_odchudz_pamiec(obj: &Map<String, Value>, pelny: bool) -> Result<Value, Bla
     let w_skarbcu = lista_tekstow(obj, "w_skarbcu")?;
     let (zdjete, po, nieudane) = odchudz_pamiec(&profil, cel, &w_skarbcu);
     if !pelny {
-        return Ok(Value::Array(
-            zdjete.into_iter().map(Value::String).collect(),
-        ));
+        return Ok(Value::Array(zdjete.into_iter().map(Value::String).collect()));
     }
     let po_val = match po {
         Some(mapa) => Value::Object(mapa),
@@ -749,10 +705,7 @@ fn op_zamek_pliku(obj: &Map<String, Value>) -> Result<Value, Blad> {
 
 fn op_zwolnij_zamek_pliku(obj: &Map<String, Value>) -> Result<Value, Blad> {
     let id = id_arg(obj)?;
-    let usuniety = ZAMKI_PLIKOW
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(&id);
+    let usuniety = ZAMKI_PLIKOW.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     drop(usuniety);
     Ok(Value::Null)
 }
@@ -772,10 +725,7 @@ fn op_zamek_pamieci(obj: &Map<String, Value>) -> Result<Value, BladPm> {
 
 fn op_zwolnij_zamek_pamieci(obj: &Map<String, Value>) -> Result<Value, Blad> {
     let id = id_arg(obj)?;
-    let usuniety = ZAMKI_PAMIECI
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(&id);
+    let usuniety = ZAMKI_PAMIECI.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     drop(usuniety);
     Ok(Value::Null)
 }
@@ -823,10 +773,7 @@ fn op_blokada_powod(obj: &Map<String, Value>) -> Result<Value, Blad> {
 
 fn op_blokada_usun(obj: &Map<String, Value>) -> Result<Value, Blad> {
     let id = id_arg(obj)?;
-    let usuniety = BLOKADY
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .remove(&id);
+    let usuniety = BLOKADY.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
     drop(usuniety);
     Ok(Value::Null)
 }
@@ -919,10 +866,7 @@ fn stan_kompilacji_oblicz(stan: &Path) -> (f64, bool) {
 fn op_stan_kompilacji(obj: &Map<String, Value>) -> Result<Value, Blad> {
     let stan = sciezka(obj, "stan")?;
     let (ostatnia, przerwana) = stan_kompilacji_oblicz(&stan);
-    Ok(Value::Array(vec![
-        Value::from(ostatnia),
-        Value::Bool(przerwana),
-    ]))
+    Ok(Value::Array(vec![Value::from(ostatnia), Value::Bool(przerwana)]))
 }
 
 fn op_pora_kompilacji(obj: &Map<String, Value>) -> Result<Value, Blad> {
@@ -930,10 +874,6 @@ fn op_pora_kompilacji(obj: &Map<String, Value>) -> Result<Value, Blad> {
     let stan = sciezka(obj, "stan")?;
     let teraz = float_arg(obj, "teraz")?;
     Ok(Value::Bool(pora_kompilacji(&skarbiec, &stan, teraz)?))
-}
-
-fn op_utf8_wyjscie() -> Result<Value, Blad> {
-    Ok(Value::Null)
 }
 
 fn op_plik_pamieci_const() -> Value {
@@ -954,11 +894,7 @@ fn op_limity_pamieci_const() -> Value {
 // ------------------------------------------------------------------------------------------------ dyspozytor
 
 /// Wywołanie funkcji z `wiedza/wiedza.py` po nazwie (`op`) i obiekcie nazwanych parametrów (`args`).
-pub fn wywolaj(
-    op: &str,
-    args: &Value,
-    hermes: &crate::Hermes<'_>,
-) -> Result<Value, Blad> {
+pub fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let operacja = op.strip_prefix("wiedza.").unwrap_or(op);
     let obj = obiekt(args)?;
     let z = |r: Result<Value, Blad>| r.map_err(BladPm::Zwykly);
@@ -998,11 +934,8 @@ pub fn wywolaj(
         "ostatnia_noc" => z(op_ostatnia_noc(obj)),
         "stan_kompilacji" => z(op_stan_kompilacji(obj)),
         "pora_kompilacji" => z(op_pora_kompilacji(obj)),
-        "utf8_wyjscie" => z(op_utf8_wyjscie()),
         "Blokada" | "blokada" => z(op_blokada(obj)),
-        "Blokada.wez" | "Blokada.__enter__" | "blokada_wez" | "blokada_enter" | "wez" => {
-            z(op_blokada_wez(obj))
-        }
+        "Blokada.wez" | "Blokada.__enter__" | "blokada_wez" | "blokada_enter" | "wez" => z(op_blokada_wez(obj)),
         "Blokada.zwolnij" | "Blokada.__exit__" | "blokada_zwolnij" | "blokada_exit" | "zwolnij" => {
             z(op_blokada_zwolnij(obj))
         }

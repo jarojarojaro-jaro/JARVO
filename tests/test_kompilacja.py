@@ -1,7 +1,6 @@
 """Kompilacja skarbca (wiedza/kompilacja.py) z podstawionym modelem: nowa notatka, aktualizacja, sprzeczność, odrzucenie,
 błędny JSON (ponowienie, licznik prób), linki tylko do istniejących ścieżek (hub, sąsiad, inny folder), limity, blokada,
 LOG, punkt zapisu git, na sucho, kolejność szkiców (mtime, potem nazwa)."""
-import inspect
 import itertools
 import json
 import os
@@ -137,15 +136,7 @@ def _w_szukaj_pierwsza(sk, zapytanie):
 
 def kompilacja(sk, model=None, *, rownolegle=1, **kw):
     """Kompilacja z równoległością przekazywaną wprost do Rusta (domyślnie 1: atrapy odpowiadają po kolei)."""
-    parametry = inspect.signature(k.Kompilacja).parameters
-    if "rownolegle" in parametry:
-        return k.Kompilacja(sk, model, rownolegle=rownolegle, **kw)
-    if "ROWNOLEGLE" in parametry:
-        return k.Kompilacja(sk, model, ROWNOLEGLE=rownolegle, **kw)
-    if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parametry.values()):
-        return k.Kompilacja(sk, model, rownolegle=rownolegle, **kw)
-    k.ROWNOLEGLE = rownolegle
-    return k.Kompilacja(sk, model, **kw)
+    return k.Kompilacja(sk, model, rownolegle=rownolegle, **kw)
 
 
 def _zablokuj_zapis_notatki(sk, sekret):

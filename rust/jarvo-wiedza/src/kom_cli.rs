@@ -50,10 +50,7 @@ const AKCJE_OPCYJNE: [(&str, &str); 7] = [
 /// `home_profilu(profil, env=None)` z `wiedza/kompilacja.py`: `HERMES_HOME` z modelem zadania `jarvo_wiedza`
 /// to profil `profil`, gdy `HERMES_HOME` wskazuje katalog danych i profil jest zainstalowany; `None` oznacza
 /// brak zmiany (Hermes weźmie model hosta).
-pub fn home_profilu(
-    profil: &str,
-    env: Option<&Map<String, Value>>,
-) -> Result<Option<String>, Blad> {
+pub fn home_profilu(profil: &str, env: Option<&Map<String, Value>>) -> Result<Option<String>, Blad> {
     let home = match env {
         Some(mapa) => match mapa.get("HERMES_HOME") {
             None | Some(Value::Null) => String::new(),
@@ -89,43 +86,11 @@ pub fn home_profilu(
     }
 }
 
-// ------------------------------------------------------------------------------------------------ pomocnicze tekstowe
-
-/// `bez_ramy(t)` z `wiedza/kompilacja.py`: treść bez nagłówka `# ...`, pogrubionego streszczenia i sekcji „Powiązane”.
-pub fn bez_ramy(t: &str) -> String {
-    crate::kompilacja::bez_ramy(t)
-}
-
-/// `_json_z_odpowiedzi(text)` z `wiedza/kompilacja.py`: słownik z `wyniki` albo pojedynczy wynik z `decyzja`.
-pub fn json_z_odpowiedzi(text: &str) -> Option<Map<String, Value>> {
-    crate::kompilacja::json_z_odpowiedzi(text)
-}
-
-/// `_wpisy_lustra(tresc)` z `wiedza/kompilacja.py`: wpisy szkicu lustra pamięci.
-pub fn wpisy_lustra(tresc: &str) -> Vec<String> {
-    crate::kompilacja::wpisy_lustra(tresc)
-}
-
-/// `_partie_lustra(tresc, limit)` z `wiedza/kompilacja.py`: treść lustra pamięci w partiach do `limit` znaków.
-pub fn partie_lustra(tresc: &str, limit: usize) -> Vec<String> {
-    crate::kompilacja::partie_lustra(tresc, limit)
-}
-
-/// `_liczba(x)` z `wiedza/kompilacja.py`: licznik z frontmatteru szkicu, zły zapis to zero.
-pub fn liczba(v: Option<&Value>) -> i64 {
-    crate::kompilacja::liczba(v)
-}
-
-// ------------------------------------------------------------------------------------------------ model
+use crate::kompilacja::tekst::{bez_ramy, json_z_odpowiedzi, liczba, partie_lustra, wpisy_lustra};
 
 /// Wywołanie modelu przez styk Hermesa `hermes("model", [system, user, max_tokens])`, ten sam co w
 /// `kompilacja.rs`. Wynik niebędący napisem (poza `null`/falsy) jest błędem jak `str.strip` w Pythonie.
-pub fn wywolaj_model(
-    system: &str,
-    user: &str,
-    max_tokens: i64,
-    hermes: &crate::Hermes<'_>,
-) -> Result<String, Blad> {
+pub fn wywolaj_model(system: &str, user: &str, max_tokens: i64, hermes: &crate::Hermes<'_>) -> Result<String, Blad> {
     let wynik = hermes("model", json!([system, user, max_tokens]))?;
     match wynik {
         Value::String(s) => Ok(s),
@@ -182,10 +147,7 @@ where
 }
 
 /// `model_hermes(max_tokens=2000)` z `wiedza/kompilacja.py`: model przez styk Hermesa.
-pub fn model_hermes<'a, 'h>(
-    max_tokens: i64,
-    hermes: &'h crate::Hermes<'a>,
-) -> ModelHermes<'a, 'h>
+pub fn model_hermes<'a, 'h>(max_tokens: i64, hermes: &'h crate::Hermes<'a>) -> ModelHermes<'a, 'h>
 where
     'a: 'h,
 {
@@ -243,11 +205,7 @@ fn dopasuj_dluga(nazwa: &str) -> Dopasowanie {
     if let Some(dokladna) = OPCJE_DLUGIE.iter().copied().find(|o| *o == nazwa) {
         return Dopasowanie::Jedno(dokladna);
     }
-    let pasujace: Vec<&'static str> = OPCJE_DLUGIE
-        .iter()
-        .copied()
-        .filter(|o| o.starts_with(nazwa))
-        .collect();
+    let pasujace: Vec<&'static str> = OPCJE_DLUGIE.iter().copied().filter(|o| o.starts_with(nazwa)).collect();
     match pasujace.len() {
         0 => Dopasowanie::Brak,
         1 => Dopasowanie::Jedno(pasujace[0]),
@@ -269,11 +227,7 @@ fn jest_liczba_ujemna(s: &str) -> bool {
     }
     match reszta.split_once('.') {
         None => wszystkie_cyfry(reszta),
-        Some((przed, po)) => {
-            !po.contains('.')
-                && wszystkie_cyfry(po)
-                && (przed.is_empty() || wszystkie_cyfry(przed))
-        }
+        Some((przed, po)) => !po.contains('.') && wszystkie_cyfry(po) && (przed.is_empty() || wszystkie_cyfry(przed)),
     }
 }
 
@@ -333,15 +287,11 @@ fn parsuj_int_pythona(tekst: &str) -> Option<Value> {
                 return None;
             }
             let nastepny = iter.peek().copied()?;
-            if wartosc_cyfry(nastepny).is_none() {
-                return None;
-            }
+            wartosc_cyfry(nastepny)?;
             ostatnia_cyfra = false;
-        } else if let Some(n) = wartosc_cyfry(c) {
-            cyfry.push(char::from_digit(n, 10)?);
-            ostatnia_cyfra = true;
         } else {
-            return None;
+            cyfry.push(char::from_digit(wartosc_cyfry(c)?, 10)?);
+            ostatnia_cyfra = true;
         }
     }
     if !ostatnia_cyfra {
@@ -356,7 +306,9 @@ fn parsuj_int_pythona(tekst: &str) -> Option<Value> {
     };
     let wartosc = if let Ok(i) = znak_str.parse::<i64>() {
         Value::from(i)
-    } else if znak > 0 && let Ok(u) = cyfry.parse::<u64>() {
+    } else if znak > 0
+        && let Ok(u) = cyfry.parse::<u64>()
+    {
         Value::from(u)
     } else if let Ok(f) = znak_str.parse::<f64>() {
         if let Some(n) = serde_json::Number::from_f64(f) {
@@ -390,12 +342,7 @@ fn domyslne_opcje() -> Opcje {
     }
 }
 
-fn wartosc_opcji(
-    argv: &[String],
-    i: &mut usize,
-    jawna: Option<&str>,
-    nazwa: &str,
-) -> Result<String, String> {
+fn wartosc_opcji(argv: &[String], i: &mut usize, jawna: Option<&str>, nazwa: &str) -> Result<String, String> {
     if let Some(w) = jawna {
         return Ok(w.to_owned());
     }
@@ -457,10 +404,7 @@ fn parsuj_argumenty(argv: &[String]) -> WynikParsowania {
                     continue;
                 }
                 Dopasowanie::Niejednoznaczne(pasujace) => {
-                    return WynikParsowania::Blad(format!(
-                        "ambiguous option: {a} could match {}",
-                        pasujace.join(", ")
-                    ));
+                    return WynikParsowania::Blad(format!("ambiguous option: {a} could match {}", pasujace.join(", ")));
                 }
                 Dopasowanie::Jedno(k) => k,
             };
@@ -728,11 +672,7 @@ pub fn main(argv: &[String], hermes: &crate::Hermes<'_>) -> Result<i32, Blad> {
 }
 
 /// `main` z jawnie podaną nazwą programu w komunikatach argparse (`prog` jak `os.path.basename(sys.argv[0])`).
-pub fn uruchom(
-    argv: &[String],
-    prog: &str,
-    hermes: &crate::Hermes<'_>,
-) -> Result<i32, Blad> {
+pub fn uruchom(argv: &[String], prog: &str, hermes: &crate::Hermes<'_>) -> Result<i32, Blad> {
     let szerokosc = szerokosc_pomocy();
     let opcje = match parsuj_argumenty(argv) {
         WynikParsowania::Pomoc => {
@@ -761,9 +701,30 @@ pub fn uruchom(
         return Ok(2);
     }
     if !opcje.na_sucho {
-        // Model w Pythonie przygotowuje `model_profilu` (HERMES_HOME profilu, import Hermesa). W Ruście
-        // model idzie przez przekazany styk `hermes`; `home_profilu` zostaje rozwiązany dla zgodności.
-        let _ = home_profilu(&opcje.profil, None)?;
+        let blad = hermes("model_profilu", json!([opcje.profil]))?;
+        if let Some(e) = blad.as_str() {
+            if std::env::var_os("JARVO_KOMPILACJA_PRZEKAZANA").is_none_or(|v| v.is_empty())
+                && let Some(program) = system::ktory(std::ffi::OsStr::new("jarvo"), None)
+            {
+                eprintln!("… model Hermesa niedostępny w tym Pythonie ({e}); przekazuję do `jarvo wiedza kompiluj`");
+                let mut cmd = std::process::Command::new(program);
+                cmd.args(["wiedza", "kompiluj", "--skarbiec"])
+                    .arg(&sk.root)
+                    .arg("--limit")
+                    .arg(tekst_pythona(&opcje.limit))
+                    .env_remove("HERMES_HOME")
+                    .env_remove("HERMES_SRC")
+                    .env("JARVO_KOMPILACJA_PRZEKAZANA", "1");
+                if opcje.json {
+                    cmd.arg("--json");
+                }
+                return Ok(cmd.status().map_err(Blad::bez_sciezki)?.code().unwrap_or(1));
+            }
+            eprintln!(
+                "✗ brak dostępu do modelu Hermesa ({e}); uruchom `jarvo wiedza kompiluj` (Python z venvu Hermesa, HERMES_HOME profilu jarvo) albo użyj --na-sucho"
+            );
+            return Ok(2);
+        }
     }
     let mut args_kompilacji = Map::new();
     args_kompilacji.insert("limit_szkicow".to_owned(), opcje.limit);
@@ -822,10 +783,7 @@ fn obiekt(args: &Value) -> Result<&Map<String, Value>, Blad> {
     args.as_object().ok_or_else(|| {
         Blad::komunikat(
             Rodzaj::ZlyTyp,
-            format!(
-                "argumenty muszą być obiektem, jest {}",
-                typ_pythona(args)
-            ),
+            format!("argumenty muszą być obiektem, jest {}", typ_pythona(args)),
         )
     })
 }
@@ -833,10 +791,7 @@ fn obiekt(args: &Value) -> Result<&Map<String, Value>, Blad> {
 fn zly_typ(klucz: &str, oczekiwany: &str, v: &Value) -> Blad {
     Blad::komunikat(
         Rodzaj::ZlyTyp,
-        format!(
-            "argument {klucz} musi być {oczekiwany}, jest {}",
-            typ_pythona(v)
-        ),
+        format!("argument {klucz} musi być {oczekiwany}, jest {}", typ_pythona(v)),
     )
 }
 
@@ -844,10 +799,7 @@ fn tekst_wymagany<'a>(obj: &'a Map<String, Value>, klucz: &str) -> Result<&'a st
     match obj.get(klucz) {
         Some(Value::String(s)) => Ok(s.as_str()),
         Some(v) => Err(zly_typ(klucz, "tekstem", v)),
-        None => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("brak argumentu: {klucz}"),
-        )),
+        None => Err(Blad::komunikat(Rodzaj::ZlyTyp, format!("brak argumentu: {klucz}"))),
     }
 }
 
@@ -884,17 +836,12 @@ fn int_arg(obj: &Map<String, Value>, klucz: &str, domysl: i64) -> Result<i64, Bl
                 )
             }),
         Some(Value::Bool(b)) => Ok(if *b { 1 } else { 0 }),
-        Some(Value::String(s)) => parsuj_int_pythona(s)
-            .map(|v| wartosc_na_i64(&v))
-            .ok_or_else(|| {
-                Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    format!(
-                        "invalid literal for int() with base 10: {}",
-                        repr_napisu(s)
-                    ),
-                )
-            }),
+        Some(Value::String(s)) => parsuj_int_pythona(s).map(|v| wartosc_na_i64(&v)).ok_or_else(|| {
+            Blad::komunikat(
+                Rodzaj::ZlaWartosc,
+                format!("invalid literal for int() with base 10: {}", repr_napisu(s)),
+            )
+        }),
         Some(v) => Err(zly_typ(klucz, "liczbą całkowitą", v)),
     }
 }
@@ -913,10 +860,7 @@ fn argv_z_args(obj: &Map<String, Value>) -> Result<Vec<String>, Blad> {
                     inne => {
                         return Err(Blad::komunikat(
                             Rodzaj::ZlyTyp,
-                            format!(
-                                "argument argv musi być listą napisów, ma {}",
-                                typ_pythona(inne)
-                            ),
+                            format!("argument argv musi być listą napisów, ma {}", typ_pythona(inne)),
                         ));
                     }
                 }
@@ -983,12 +927,7 @@ pub fn wywolaj(
             if operacja == "model" || operacja == "wywolaj_model" || ma_prompt {
                 let system = tekst_arg_lub_pusty(obj, "system");
                 let user = tekst_arg_lub_pusty(obj, "user");
-                Ok(Value::String(wywolaj_model(
-                    &system,
-                    &user,
-                    max_tokens,
-                    hermes,
-                )?))
+                Ok(Value::String(wywolaj_model(&system, &user, max_tokens, hermes)?))
             } else {
                 Err(Blad::komunikat(
                     Rodzaj::ZlaWartosc,
@@ -1012,40 +951,27 @@ pub fn wywolaj(
         "_wpisy_lustra" | "wpisy_lustra" => {
             let tresc = tekst_wymagany(obj, "tresc")?;
             Ok(Value::Array(
-                wpisy_lustra(tresc)
-                    .into_iter()
-                    .map(Value::String)
-                    .collect(),
+                wpisy_lustra(tresc).into_iter().map(Value::String).collect(),
             ))
         }
         "_partie_lustra" | "partie_lustra" => {
             let tresc = tekst_wymagany(obj, "tresc")?;
-            let limit = int_arg(
-                obj,
-                "limit",
-                i64::try_from(LIMIT_TRESCI).unwrap_or(i64::MAX),
-            )?;
+            let limit = int_arg(obj, "limit", i64::try_from(LIMIT_TRESCI).unwrap_or(i64::MAX))?;
             if limit == 0 {
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    "range() arg 3 must not be zero",
-                ));
+                return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "range() arg 3 must not be zero"));
             }
             if limit < 0 {
                 return Ok(Value::Array(Vec::new()));
             }
             let limit = usize::try_from(limit).unwrap_or(usize::MAX);
             Ok(Value::Array(
-                partie_lustra(tresc, limit)
-                    .into_iter()
-                    .map(Value::String)
-                    .collect(),
+                partie_lustra(tresc, limit).into_iter().map(Value::String).collect(),
             ))
         }
         "_liczba" | "liczba" => {
-            let x = obj.get("x").ok_or_else(|| {
-                Blad::komunikat(Rodzaj::ZlyTyp, "brak argumentu: x")
-            })?;
+            let x = obj
+                .get("x")
+                .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "brak argumentu: x"))?;
             Ok(Value::from(liczba(Some(x))))
         }
         _ => Err(Blad::komunikat(

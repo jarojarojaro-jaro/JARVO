@@ -134,7 +134,10 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 let opcje = Szukanie {
                     limit: 2,
                     zakres: &zakres,
-                    wektory: self.wektory.as_ref(),
+                    wektory: self
+                        .wektory
+                        .as_ref()
+                        .map(|k| k as &dyn jarvo_skarbiec::wektory::Osadzacz),
                     ..Szukanie::default()
                 };
                 for r in szukanie::szukaj(ix, w, opcje)? {
@@ -150,7 +153,10 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         let opcje = Szukanie {
             limit: KANDYDATOW,
             zakres: &zakres,
-            wektory: self.wektory.as_ref(),
+            wektory: self
+                .wektory
+                .as_ref()
+                .map(|k| k as &dyn jarvo_skarbiec::wektory::Osadzacz),
             ..Szukanie::default()
         };
         let mut out: Vec<Value> = Vec::new();
@@ -165,7 +171,10 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     limit: KANDYDATOW_FOLDERU,
                     folder: Some(folder),
                     zakres: &zakres,
-                    wektory: self.wektory.as_ref(),
+                    wektory: self
+                        .wektory
+                        .as_ref()
+                        .map(|k| k as &dyn jarvo_skarbiec::wektory::Osadzacz),
                     ..Szukanie::default()
                 };
                 for r in szukanie::szukaj(ix, &zap, opcje2)? {

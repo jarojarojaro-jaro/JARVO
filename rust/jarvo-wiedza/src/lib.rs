@@ -4,9 +4,14 @@
 //! Wszystkie operacje `wiedza.NAZWA` przyjmują jeden obiekt JSON nazwanych argumentów.
 
 pub mod czuwanie;
+pub mod kom_cli;
 pub mod kompilacja;
+pub mod macierz;
 pub mod main_wiedzy;
 pub mod mapa;
+pub mod metody_ix;
+pub mod metody_pm;
+pub mod metody_sk;
 pub mod narzedzia;
 pub mod panel;
 pub mod porzadki;
@@ -215,6 +220,7 @@ fn profil_metoda(mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value
     let Instancja { profil, wyciag } = &mut *straz;
     match nazwa {
         "system_prompt_block" => Ok(Value::String(profil.system_prompt_block()?)),
+        "tekst_zapytania" => Ok(serde_json::json!(profil.tekst_zapytania(tekst_wymagany(args_metody, "query")?, hermes)?)),
         "prefetch" => {
             let query = tekst_wymagany(args_metody, "query")?;
             let session_id = tekst_opcjonalny(args_metody, "session_id");
@@ -374,6 +380,41 @@ pub fn dyspozytor(nazwa: &str, args: &Value, hermes: &Hermes<'_>) -> Result<Valu
     };
     match operacja {
         op if op.starts_with("mapa.") => mapa::wywolaj(op, args),
+        "stale_hakow" => Ok(serde_json::json!({
+            "MIN_TUR": wyciag::MIN_TUR, "MIN_ZNAKOW_TURY": wyciag::MIN_ZNAKOW_TURY,
+            "CISZA_S": wyciag::CISZA_S, "PROBY_CISZY": wyciag::PROBY_CISZY,
+            "MAX_ZNAKOW_ROZMOWY": wyciag::MAX_ZNAKOW_ROZMOWY, "POMINIETY_EKRAN": wyciag::POMINIETY_EKRAN,
+            "MAX_ARSENAL": przed::MAX_ARSENAL, "MAX_PRZYPOMNIENIA": przed::MAX_PRZYPOMNIENIA,
+            "BUDZET_RESEARCHU_W_ROZMOWIE": czuwanie::BUDZET_RESEARCHU_W_ROZMOWIE
+        })),
+        "prompt_rutyny" => Ok(Value::String(przed::prompt_rutyny(tekst_wymagany(mapa, "tekst")?))),
+        "orzeczenia_obowiazujace" => {
+            let sk = skarbiec_z_mapy(mapa)?;
+            let pliki: Vec<(String,usize)> = serde_json::from_value(args["pliki"].clone())
+                .map_err(|_| Blad::komunikat(Rodzaj::ZlyTyp, "oczekiwano par ścieżka, limit"))?;
+            let (linie, uchylenia) = przed::orzeczenia_obowiazujace(&sk, &pliki)?;
+            Ok(serde_json::json!([linie, uchylenia.into_iter().collect::<HashMap<_,_>>()]))
+        }
+        op if op.starts_with("sk.") => metody_sk::wywolaj(&op[3..], args, hermes),
+        op if op.starts_with("ix.") => metody_ix::wywolaj(&op[3..], args, hermes),
+        op if op.starts_with("pm.") => metody_pm::wywolaj(&op[3..], args, hermes),
+        op if op.starts_with("macierz.") => macierz::wywolaj(&op[8..], args),
+        "kompilacja.stale" => Ok(serde_json::json!({
+            "LIMIT_SZKICOW": kompilacja::LIMIT_SZKICOW,
+            "LIMIT_NOTATEK": kompilacja::LIMIT_NOTATEK,
+            "LIMIT_TRESCI": kompilacja::LIMIT_TRESCI,
+            "LIMIT_AWARII": kompilacja::LIMIT_AWARII,
+            "LIMIT_PROB": kompilacja::LIMIT_PROB,
+            "ROWNOLEGLE": kompilacja::ROWNOLEGLE,
+            "SYSTEM": kompilacja::SYSTEM,
+            "SYSTEM_KLUCZE": kompilacja::SYSTEM_KLUCZE
+        })),
+        "kompilacja.szkice"
+        | "kompilacja.sprzatnij_zrobione"
+        | "kompilacja.cel_kompilacji"
+        | "kompilacja.wlasny_format"
+        | "kompilacja.bliska_notatka" => kompilacja::metoda(&skarbiec_z_mapy(mapa)?, operacja, args, hermes),
+        op if op.starts_with("kompilacja.") => kom_cli::wywolaj(op, args, hermes),
         "schemat.schema" => Ok(serde_json::json!([schemat::schemat_narzedzia(), schemat::MAX_ZNAKOW])),
         "schemat.rozmiar" => Ok(serde_json::json!(schemat::rozmiar(tekst_wymagany(mapa, "svg")?)?)),
         "schemat.wymiary" => Ok(serde_json::json!(schemat::wymiary(tekst_wymagany(mapa, "svg")?)?)),

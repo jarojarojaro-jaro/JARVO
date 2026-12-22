@@ -340,14 +340,16 @@ pub fn maskuj(tekst: &str) -> String {
             format!("{}***", c.get(1).map(|m| m.as_str()).unwrap_or(""))
         })
         .into_owned();
-    t = MASKA_3
-        .replace_all(&t, |c: &Captures<'_>| {
-            let g1 = c.get(1).map(|m| m.as_str()).unwrap_or("");
-            let g2 = c.get(2).map(|m| m.as_str()).unwrap_or("");
-            let g3 = c.get(3).map(|m| m.as_str()).unwrap_or("");
-            format!("{g1}{g2}{g3}***{g3}")
-        })
-        .into_owned();
+    if t.contains(['=', ':']) {
+        t = MASKA_3
+            .replace_all(&t, |c: &Captures<'_>| {
+                let g1 = c.get(1).map(|m| m.as_str()).unwrap_or("");
+                let g2 = c.get(2).map(|m| m.as_str()).unwrap_or("");
+                let g3 = c.get(3).map(|m| m.as_str()).unwrap_or("");
+                format!("{g1}{g2}{g3}***{g3}")
+            })
+            .into_owned();
+    }
     t = MASKA_4
         .replace_all(&t, |c: &Captures<'_>| {
             format!("{}***", c.get(1).map(|m| m.as_str()).unwrap_or(""))

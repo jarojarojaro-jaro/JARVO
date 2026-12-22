@@ -610,6 +610,10 @@ impl Czuwanie {
     }
 }
 
+#[cfg(test)]
+#[path = "czuwanie_testy.rs"]
+mod testy;
+
 pub static CZUWANIE: LazyLock<Czuwanie> = LazyLock::new(|| Czuwanie::nowy(system::SYS_PLATFORM));
 
 fn przytnij(stan: &mut StanCzuwania, teraz: f64) {
@@ -1023,7 +1027,7 @@ pub fn powod_needs_input(
     task_id: &str,
 ) -> Result<Option<String>, Blad> {
     let zdarzenie = hermes("zdarzenie_blokady", json!([tablica, task_id]))?;
-    let Some(dane) = zdarzenie.as_str().and_then(parsuj::<Value>) else {
+    let Some(dane) = zdarzenie.as_str().and_then(|s| serde_json::from_str::<Value>(s).ok()) else {
         return Ok(None);
     };
     Ok((dane.get("kind").and_then(Value::as_str) == Some("needs_input"))

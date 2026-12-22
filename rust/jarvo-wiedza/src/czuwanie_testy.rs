@@ -10,9 +10,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::{
-    Czuwanie, ES_CONTINUOUS, ES_SYSTEM_REQUIRED, NAJDLUZEJ_S, STAN_SNU_S, StanSnu, ciemne, rutyny_czekaja,
-};
+use super::{Czuwanie, ES_CONTINUOUS, ES_SYSTEM_REQUIRED, NAJDLUZEJ_S, STAN_SNU_S, StanSnu, ciemne, rutyny_czekaja};
 
 struct Zegar {
     czas: Arc<Mutex<f64>>,

@@ -1096,7 +1096,8 @@ impl Profil {
             szukanie::odswiez_przed_tura(&mut ix)?;
             let klient = KlientWektorow::nowy(&sk.stan, None);
             let zakres = self.zakres();
-            let wektory = if klient.dostepny() { Some(&klient) } else { None };
+            let wektory: Option<&dyn jarvo_skarbiec::wektory::Osadzacz> =
+                if klient.dostepny() { Some(&klient) } else { None };
             let notatki = szukanie::notatki_przypomnienia(
                 &mut ix,
                 query,

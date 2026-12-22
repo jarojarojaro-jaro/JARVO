@@ -18,8 +18,8 @@ use jarvo_rdzen::fundament::json::{parsuj, prawdziwa, repr_float, tekst_pythona,
 use jarvo_rdzen::system::{py_isspace, py_split, py_strip};
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec::{
-    ARCHIWUM, DATA_RE, INDEKS_SWIEZY_S, KOLEJNOSC_TOZSAMOSCI, NOTATKI_PAMIECI, POZA_WYSZUKIWANIEM,
-    PROFIL_TOZSAMOSCI, STOPSLOWA, Skarbiec, bez_ogonkow, czas_epoch, czytaj_tekst_zastepczo, podsumowanie_huba,
+    ARCHIWUM, DATA_RE, INDEKS_SWIEZY_S, KOLEJNOSC_TOZSAMOSCI, NOTATKI_PAMIECI, POZA_WYSZUKIWANIEM, PROFIL_TOZSAMOSCI,
+    STOPSLOWA, Skarbiec, bez_ogonkow, czas_epoch, czytaj_tekst_zastepczo, podsumowanie_huba,
 };
 use jarvo_skarbiec::wektory::Osadzacz;
 

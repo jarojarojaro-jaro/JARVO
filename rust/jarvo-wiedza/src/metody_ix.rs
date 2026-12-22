@@ -11,8 +11,8 @@
 //! - `wektory_model []` -> model (gdy deskryptor nie ma `model`),
 //! - `wektory_osadz [teksty, czas_s]` -> lista wektorów albo `null`,
 //! - `wektory_najblizsze [teksty, n, zakres, czas_s]` -> lista par `[ścieżka, kosinus]` albo `null`.
-//! Sztuczny klient jest lokalnym [`Osadzacz`] z callbackiem `hermes`; nie tworzy serwera ani
-//! katalogu stanu.
+//!
+//! Lokalny [`Osadzacz`] woła model w procesie usługi wektorów.
 //!
 //! Baza `wiedza.db` jest otwierana wyłącznie przez `jarvo_skarbiec::indeks::Indeks` (rusqlite);
 //! moduł nie wykonuje SQL przekazanego z zewnątrz i nie otwiera baz Hermesa.
@@ -34,12 +34,12 @@ use jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_skarbiec::indeks::{self, Indeks};
 use jarvo_skarbiec::lint;
 use jarvo_skarbiec::skarbiec::{
-    ARCHIWUM, BEZ_KLUCZY, INDEKS_SWIEZY_S, KSIEGA, LUSTRO_REPO, MAX_ALIASOW, MAX_PYTAN_KLUCZY,
-    MAX_SLOW_KLUCZY, MAX_STRESZCZENIA_HUBA, MAX_ZNAKOW_PYTANIA, MAX_ZNAKOW_SLOWA, MAX_ZNAKOW_WEKTORA,
-    Notatka, PLIK_KLUCZY, POZA_WYSZUKIWANIEM, PROFIL_TOZSAMOSCI, SUROWE, Skarbiec, TOZSAMOSC,
-    WEKTORY_CZAS_ZAPISU_S, WEKTORY_PACZKA, WERSJA_INDEKSU, aliasy_notatki,
+    ARCHIWUM, BEZ_KLUCZY, INDEKS_SWIEZY_S, KSIEGA, LUSTRO_REPO, MAX_ALIASOW, MAX_PYTAN_KLUCZY, MAX_SLOW_KLUCZY,
+    MAX_STRESZCZENIA_HUBA, MAX_ZNAKOW_PYTANIA, MAX_ZNAKOW_SLOWA, MAX_ZNAKOW_WEKTORA, Notatka, PLIK_KLUCZY,
+    POZA_WYSZUKIWANIEM, PROFIL_TOZSAMOSCI, SUROWE, Skarbiec, TOZSAMOSC, WEKTORY_CZAS_ZAPISU_S, WEKTORY_PACZKA,
+    WERSJA_INDEKSU, aliasy_notatki,
 };
-use jarvo_skarbiec::wektory::{dekoduj_base64, KlientWektorow, Osadzacz};
+use jarvo_skarbiec::wektory::{KlientWektorow, Osadzacz, dekoduj_base64};
 
 use crate::szukanie::{self, MAX_SLOW_ZAPYTANIA, SILNIK, SILNIKI, Szukanie};
 
@@ -58,8 +58,7 @@ macro_rules! szukanie_opcje {
 }
 
 static NASTEPNY_ID: AtomicU64 = AtomicU64::new(1);
-static INDEKSY: LazyLock<Mutex<HashMap<u64, Arc<Mutex<Indeks>>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static INDEKSY: LazyLock<Mutex<HashMap<u64, Arc<Mutex<Indeks>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 static KLIENCI: LazyLock<Mutex<HashMap<u64, Arc<Mutex<KlientWektorow>>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -83,20 +82,14 @@ fn z_klient_arc(id: u64) -> Result<Arc<Mutex<KlientWektorow>>, Blad> {
         .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, format!("nieznany klient: {id}")))
 }
 
-fn z_indeksem<T>(
-    mapa: &Map<String, Value>,
-    f: impl FnOnce(&mut Indeks) -> Result<T, Blad>,
-) -> Result<T, Blad> {
+fn z_indeksem<T>(mapa: &Map<String, Value>, f: impl FnOnce(&mut Indeks) -> Result<T, Blad>) -> Result<T, Blad> {
     let id = ix_id(mapa)?;
     let arc = z_indeks_arc(id)?;
     let mut ix = arc.lock().unwrap_or_else(|e| e.into_inner());
     f(&mut ix)
 }
 
-fn z_klientem<T>(
-    mapa: &Map<String, Value>,
-    f: impl FnOnce(&mut KlientWektorow) -> Result<T, Blad>,
-) -> Result<T, Blad> {
+fn z_klientem<T>(mapa: &Map<String, Value>, f: impl FnOnce(&mut KlientWektorow) -> Result<T, Blad>) -> Result<T, Blad> {
     let id = klient_id(mapa)?;
     let arc = z_klient_arc(id)?;
     let mut klient = arc.lock().unwrap_or_else(|e| e.into_inner());
@@ -106,12 +99,8 @@ fn z_klientem<T>(
 // ------------------------------------------------------------------------------------------------ argumenty
 
 fn mapa_argumentow(args: &Value) -> Result<&Map<String, Value>, Blad> {
-    args.as_object().ok_or_else(|| {
-        Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            "argumenty operacji muszą być obiektem",
-        )
-    })
+    args.as_object()
+        .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "argumenty operacji muszą być obiektem"))
 }
 
 fn tekst_wymagany<'a>(mapa: &'a Map<String, Value>, klucz: &str) -> Result<&'a str, Blad> {
@@ -121,10 +110,7 @@ fn tekst_wymagany<'a>(mapa: &'a Map<String, Value>, klucz: &str) -> Result<&'a s
             Rodzaj::ZlyTyp,
             format!("argument {klucz} musi być tekstem, jest {}", typ_pythona(v)),
         )),
-        None => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("brak argumentu: {klucz}"),
-        )),
+        None => Err(Blad::komunikat(Rodzaj::ZlyTyp, format!("brak argumentu: {klucz}"))),
     }
 }
 
@@ -145,9 +131,8 @@ fn wartosc_u64(v: &Value, nazwa: &str) -> Result<u64, Blad> {
             if let Some(u) = n.as_u64() {
                 Ok(u)
             } else if let Some(i) = n.as_i64() {
-                u64::try_from(i).map_err(|_| {
-                    Blad::komunikat(Rodzaj::ZlaWartosc, format!("{nazwa} musi być liczbą nieujemną"))
-                })
+                u64::try_from(i)
+                    .map_err(|_| Blad::komunikat(Rodzaj::ZlaWartosc, format!("{nazwa} musi być liczbą nieujemną")))
             } else {
                 Err(Blad::komunikat(
                     Rodzaj::ZlaWartosc,
@@ -155,18 +140,13 @@ fn wartosc_u64(v: &Value, nazwa: &str) -> Result<u64, Blad> {
                 ))
             }
         }
-        Value::String(s) => s.trim().parse::<u64>().map_err(|_| {
-            Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                format!("argument {nazwa} musi być liczbą"),
-            )
-        }),
+        Value::String(s) => s
+            .trim()
+            .parse::<u64>()
+            .map_err(|_| Blad::komunikat(Rodzaj::ZlyTyp, format!("argument {nazwa} musi być liczbą"))),
         inne => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
-            format!(
-                "argument {nazwa} musi być liczbą, jest {}",
-                typ_pythona(inne)
-            ),
+            format!("argument {nazwa} musi być liczbą, jest {}", typ_pythona(inne)),
         )),
     }
 }
@@ -200,9 +180,7 @@ fn liczba_i64_arg(mapa: &Map<String, Value>, klucz: &str, domyslna: i64) -> Resu
             if let Some(i) = n.as_i64() {
                 Ok(i)
             } else if let Some(u) = n.as_u64() {
-                i64::try_from(u).map_err(|_| {
-                    Blad::komunikat(Rodzaj::ZlaWartosc, format!("{klucz} poza zakresem"))
-                })
+                i64::try_from(u).map_err(|_| Blad::komunikat(Rodzaj::ZlaWartosc, format!("{klucz} poza zakresem")))
             } else if let Some(f) = n.as_f64() {
                 Ok(f.trunc() as i64)
             } else {
@@ -212,12 +190,10 @@ fn liczba_i64_arg(mapa: &Map<String, Value>, klucz: &str, domyslna: i64) -> Resu
                 ))
             }
         }
-        Some(Value::String(s)) => s.trim().parse::<i64>().map_err(|_| {
-            Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                format!("argument {klucz} musi być liczbą całkowitą"),
-            )
-        }),
+        Some(Value::String(s)) => s
+            .trim()
+            .parse::<i64>()
+            .map_err(|_| Blad::komunikat(Rodzaj::ZlyTyp, format!("argument {klucz} musi być liczbą całkowitą"))),
         Some(v) => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
             format!("argument {klucz} musi być liczbą, jest {}", typ_pythona(v)),
@@ -225,26 +201,19 @@ fn liczba_i64_arg(mapa: &Map<String, Value>, klucz: &str, domyslna: i64) -> Resu
     }
 }
 
-fn liczba_f64_arg(
-    mapa: &Map<String, Value>,
-    klucz: &str,
-    domyslna: Option<f64>,
-) -> Result<Option<f64>, Blad> {
+fn liczba_f64_arg(mapa: &Map<String, Value>, klucz: &str, domyslna: Option<f64>) -> Result<Option<f64>, Blad> {
     match mapa.get(klucz) {
         None | Some(Value::Null) => Ok(domyslna),
-        Some(Value::Number(n)) => n.as_f64().map(Some).ok_or_else(|| {
-            Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                format!("{klucz} musi być liczbą"),
-            )
-        }),
+        Some(Value::Number(n)) => n
+            .as_f64()
+            .map(Some)
+            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, format!("{klucz} musi być liczbą"))),
         Some(Value::Bool(b)) => Ok(Some(if *b { 1.0 } else { 0.0 })),
-        Some(Value::String(s)) => s.trim().parse::<f64>().map(Some).map_err(|_| {
-            Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                format!("argument {klucz} musi być liczbą"),
-            )
-        }),
+        Some(Value::String(s)) => s
+            .trim()
+            .parse::<f64>()
+            .map(Some)
+            .map_err(|_| Blad::komunikat(Rodzaj::ZlyTyp, format!("argument {klucz} musi być liczbą"))),
         Some(v) => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
             format!("argument {klucz} musi być liczbą, jest {}", typ_pythona(v)),
@@ -252,15 +221,9 @@ fn liczba_f64_arg(
     }
 }
 
-fn lista_tekstow_wymagana(
-    mapa: &Map<String, Value>,
-    klucz: &str,
-) -> Result<Vec<String>, Blad> {
+fn lista_tekstow_wymagana(mapa: &Map<String, Value>, klucz: &str) -> Result<Vec<String>, Blad> {
     match mapa.get(klucz) {
-        None => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("brak argumentu: {klucz}"),
-        )),
+        None => Err(Blad::komunikat(Rodzaj::ZlyTyp, format!("brak argumentu: {klucz}"))),
         Some(Value::Array(_)) => lista_tekstow_arg(mapa, klucz),
         Some(v) => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
@@ -271,10 +234,7 @@ fn lista_tekstow_wymagana(
 
 fn liczba_i64_wymagana(mapa: &Map<String, Value>, klucz: &str) -> Result<i64, Blad> {
     match mapa.get(klucz) {
-        None | Some(Value::Null) => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("brak argumentu: {klucz}"),
-        )),
+        None | Some(Value::Null) => Err(Blad::komunikat(Rodzaj::ZlyTyp, format!("brak argumentu: {klucz}"))),
         Some(_) => liczba_i64_arg(mapa, klucz, 0),
     }
 }
@@ -323,8 +283,7 @@ fn stan_domyslny(root: &Path) -> PathBuf {
     if let Some(v) = std::env::var_os("JARVO_STATE_DIR").filter(|v| !v.is_empty()) {
         return PathBuf::from(v);
     }
-    let root_abs =
-        jarvo_rdzen::system::realpath(root.as_os_str()).unwrap_or_else(|_| root.to_path_buf());
+    let root_abs = jarvo_rdzen::system::realpath(root.as_os_str()).unwrap_or_else(|_| root.to_path_buf());
     root_abs
         .parent()
         .map_or_else(|| PathBuf::from("state"), |p| p.join("state"))
@@ -375,14 +334,8 @@ fn skarbiec_z_args(mapa: &Map<String, Value>) -> Result<Skarbiec, Blad> {
 
 fn sk_do_value(sk: &Skarbiec) -> Value {
     let mut m = Map::new();
-    m.insert(
-        "root".to_owned(),
-        Value::String(tekst_sciezki(&sk.root)),
-    );
-    m.insert(
-        "stan".to_owned(),
-        Value::String(tekst_sciezki(&sk.stan)),
-    );
+    m.insert("root".to_owned(), Value::String(tekst_sciezki(&sk.root)));
+    m.insert("stan".to_owned(), Value::String(tekst_sciezki(&sk.stan)));
     Value::Object(m)
 }
 
@@ -455,9 +408,7 @@ fn wektory_do_value(wynik: Option<Vec<Vec<f32>>>) -> Value {
         Some(lista) => Value::Array(
             lista
                 .into_iter()
-                .map(|v| {
-                    Value::Array(v.into_iter().map(|x| Value::from(f64::from(x))).collect())
-                })
+                .map(|v| Value::Array(v.into_iter().map(|x| Value::from(f64::from(x))).collect()))
                 .collect(),
         ),
     }
@@ -496,17 +447,16 @@ fn bajty_z_wartosci(v: &Value) -> Result<Vec<u8>, Blad> {
         Value::Array(lista) => {
             let mut out = Vec::with_capacity(lista.len());
             for x in lista {
-                let n = x.as_u64().ok_or_else(|| {
-                    Blad::komunikat(Rodzaj::ZlyTyp, "bajt musi być liczbą 0..255")
-                })?;
-                out.push(u8::try_from(n).map_err(|_| {
-                    Blad::komunikat(Rodzaj::ZlyTyp, "bajt musi być liczbą 0..255")
-                })?);
+                let n = x
+                    .as_u64()
+                    .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "bajt musi być liczbą 0..255"))?;
+                out.push(u8::try_from(n).map_err(|_| Blad::komunikat(Rodzaj::ZlyTyp, "bajt musi być liczbą 0..255"))?);
             }
             Ok(out)
         }
-        Value::String(s) => dekoduj_base64(s)
-            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "zły zapis base64 bajtów")),
+        Value::String(s) => {
+            dekoduj_base64(s).ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "zły zapis base64 bajtów"))
+        }
         inne => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
             format!("bajty muszą być listą liczb albo base64, jest {}", typ_pythona(inne)),
@@ -544,8 +494,8 @@ fn rodzaj_wektorow(v: Option<&Value>) -> Result<RodzajWektorow, Blad> {
             stan: None,
         }),
         Some(Value::Object(m)) => {
-            let jest_hermes = m.get("hermes").is_some_and(prawdziwa)
-                || (m.contains_key("model") && !m.contains_key("stan"));
+            let jest_hermes =
+                m.get("hermes").is_some_and(prawdziwa) || (m.contains_key("model") && !m.contains_key("stan"));
             if jest_hermes {
                 let model = match m.get("model") {
                     None | Some(Value::Null) => None,
@@ -553,10 +503,7 @@ fn rodzaj_wektorow(v: Option<&Value>) -> Result<RodzajWektorow, Blad> {
                     Some(inne) => {
                         return Err(Blad::komunikat(
                             Rodzaj::ZlyTyp,
-                            format!(
-                                "argument model musi być tekstem, jest {}",
-                                typ_pythona(inne)
-                            ),
+                            format!("argument model musi być tekstem, jest {}", typ_pythona(inne)),
                         ));
                     }
                 };
@@ -567,10 +514,7 @@ fn rodzaj_wektorow(v: Option<&Value>) -> Result<RodzajWektorow, Blad> {
                     Some(inne) => {
                         return Err(Blad::komunikat(
                             Rodzaj::ZlyTyp,
-                            format!(
-                                "argument stan musi być tekstem, jest {}",
-                                typ_pythona(inne)
-                            ),
+                            format!("argument stan musi być tekstem, jest {}", typ_pythona(inne)),
                         ));
                     }
                 };
@@ -585,10 +529,7 @@ fn rodzaj_wektorow(v: Option<&Value>) -> Result<RodzajWektorow, Blad> {
                     Some(inne) => {
                         return Err(Blad::komunikat(
                             Rodzaj::ZlyTyp,
-                            format!(
-                                "argument stan musi być tekstem, jest {}",
-                                typ_pythona(inne)
-                            ),
+                            format!("argument stan musi być tekstem, jest {}", typ_pythona(inne)),
                         ));
                     }
                     None => {
@@ -600,9 +541,10 @@ fn rodzaj_wektorow(v: Option<&Value>) -> Result<RodzajWektorow, Blad> {
                 };
                 let czas_s = match m.get("czas_s") {
                     None | Some(Value::Null) => None,
-                    Some(x) => x.as_f64().map(Some).ok_or_else(|| {
-                        Blad::komunikat(Rodzaj::ZlyTyp, "argument czas_s musi być liczbą")
-                    })?,
+                    Some(x) => x
+                        .as_f64()
+                        .map(Some)
+                        .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "argument czas_s musi być liczbą"))?,
                 };
                 Ok(RodzajWektorow::Nowy {
                     stan: PathBuf::from(stan),
@@ -612,10 +554,7 @@ fn rodzaj_wektorow(v: Option<&Value>) -> Result<RodzajWektorow, Blad> {
         }
         Some(inne) => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
-            format!(
-                "argument wektory ma zły typ: {}",
-                typ_pythona(inne)
-            ),
+            format!("argument wektory ma zły typ: {}", typ_pythona(inne)),
         )),
     }
 }
@@ -750,11 +689,7 @@ fn szukaj_wynik(ix: &mut Indeks, q: &str, opcje: Szukanie<'_>) -> Result<Value, 
     Ok(Value::Array(szukanie::szukaj(ix, q, opcje)?))
 }
 
-fn szukaj_op(
-    mapa: &Map<String, Value>,
-    ix: &mut Indeks,
-    hermes: &crate::Hermes<'_>,
-) -> Result<Value, Blad> {
+fn szukaj_op(mapa: &Map<String, Value>, ix: &mut Indeks, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let q = tekst_wymagany(mapa, "q")?;
     let limit = usize::try_from(liczba_i64_arg(mapa, "limit", 5)?.max(0)).unwrap_or(usize::MAX);
     let folder = tekst_opcjonalny(mapa, "folder")?;
@@ -836,15 +771,8 @@ fn szukaj_op(
     }
 }
 
-fn notatki_przypomnienia_wynik(
-    ix: &mut Indeks,
-    q: &str,
-    opcje: Szukanie<'_>,
-    pomin: &str,
-) -> Result<Value, Blad> {
-    Ok(Value::Array(szukanie::notatki_przypomnienia(
-        ix, q, opcje, pomin,
-    )?))
+fn notatki_przypomnienia_wynik(ix: &mut Indeks, q: &str, opcje: Szukanie<'_>, pomin: &str) -> Result<Value, Blad> {
+    Ok(Value::Array(szukanie::notatki_przypomnienia(ix, q, opcje, pomin)?))
 }
 
 fn notatki_przypomnienia_op(
@@ -872,15 +800,7 @@ fn notatki_przypomnienia_op(
             notatki_przypomnienia_wynik(
                 ix,
                 q,
-                szukanie_opcje!(
-                    limit,
-                    None,
-                    None,
-                    false,
-                    &zakres,
-                    Some(osadzacz),
-                    silnik.as_deref()
-                ),
+                szukanie_opcje!(limit, None, None, false, &zakres, Some(osadzacz), silnik.as_deref()),
                 &pomin,
             )
         }
@@ -890,15 +810,7 @@ fn notatki_przypomnienia_op(
             notatki_przypomnienia_wynik(
                 ix,
                 q,
-                szukanie_opcje!(
-                    limit,
-                    None,
-                    None,
-                    false,
-                    &zakres,
-                    Some(osadzacz),
-                    silnik.as_deref()
-                ),
+                szukanie_opcje!(limit, None, None, false, &zakres, Some(osadzacz), silnik.as_deref()),
                 &pomin,
             )
         }
@@ -912,35 +824,18 @@ fn notatki_przypomnienia_op(
             notatki_przypomnienia_wynik(
                 ix,
                 q,
-                szukanie_opcje!(
-                    limit,
-                    None,
-                    None,
-                    false,
-                    &zakres,
-                    Some(osadzacz),
-                    silnik.as_deref()
-                ),
+                szukanie_opcje!(limit, None, None, false, &zakres, Some(osadzacz), silnik.as_deref()),
                 &pomin,
             )
         }
     }
 }
 
-fn ocena_wynik(
-    ix: &mut Indeks,
-    zestaw: &[Value],
-    opcje: Szukanie<'_>,
-    pomin: &str,
-) -> Result<Value, Blad> {
+fn ocena_wynik(ix: &mut Indeks, zestaw: &[Value], opcje: Szukanie<'_>, pomin: &str) -> Result<Value, Blad> {
     szukanie::ocena(ix, zestaw, opcje, pomin)
 }
 
-fn ocena_op(
-    mapa: &Map<String, Value>,
-    ix: &mut Indeks,
-    hermes: &crate::Hermes<'_>,
-) -> Result<Value, Blad> {
+fn ocena_op(mapa: &Map<String, Value>, ix: &mut Indeks, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let Some(zestaw_val) = mapa.get("zestaw") else {
         return Err(szukanie::blad_zestawu());
     };
@@ -967,15 +862,7 @@ fn ocena_op(
             ocena_wynik(
                 ix,
                 zestaw,
-                szukanie_opcje!(
-                    limit,
-                    None,
-                    None,
-                    false,
-                    &zakres,
-                    Some(osadzacz),
-                    silnik.as_deref()
-                ),
+                szukanie_opcje!(limit, None, None, false, &zakres, Some(osadzacz), silnik.as_deref()),
                 &pomin,
             )
         }
@@ -985,15 +872,7 @@ fn ocena_op(
             ocena_wynik(
                 ix,
                 zestaw,
-                szukanie_opcje!(
-                    limit,
-                    None,
-                    None,
-                    false,
-                    &zakres,
-                    Some(osadzacz),
-                    silnik.as_deref()
-                ),
+                szukanie_opcje!(limit, None, None, false, &zakres, Some(osadzacz), silnik.as_deref()),
                 &pomin,
             )
         }
@@ -1007,26 +886,14 @@ fn ocena_op(
             ocena_wynik(
                 ix,
                 zestaw,
-                szukanie_opcje!(
-                    limit,
-                    None,
-                    None,
-                    false,
-                    &zakres,
-                    Some(osadzacz),
-                    silnik.as_deref()
-                ),
+                szukanie_opcje!(limit, None, None, false, &zakres, Some(osadzacz), silnik.as_deref()),
                 &pomin,
             )
         }
     }
 }
 
-fn szukaj_wektorami_op(
-    mapa: &Map<String, Value>,
-    ix: &Indeks,
-    hermes: &crate::Hermes<'_>,
-) -> Result<Value, Blad> {
+fn szukaj_wektorami_op(mapa: &Map<String, Value>, ix: &Indeks, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let q = tekst_wymagany(mapa, "q")?;
     let n = usize::try_from(liczba_i64_arg(mapa, "n", 30)?.max(0)).unwrap_or(usize::MAX);
     let zakres = lista_tekstow_arg(mapa, "zakres")?;
@@ -1071,11 +938,7 @@ fn brak_wektorow() -> Value {
     })
 }
 
-fn odswiez_wektory_op(
-    mapa: &Map<String, Value>,
-    ix: &mut Indeks,
-    hermes: &crate::Hermes<'_>,
-) -> Result<Value, Blad> {
+fn odswiez_wektory_op(mapa: &Map<String, Value>, ix: &mut Indeks, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let czas_s = liczba_f64_arg(mapa, "czas_s", None)?;
     let przerwa_s = liczba_f64_arg(mapa, "przerwa_s", Some(0.0))?.unwrap_or(0.0);
     if !mapa.contains_key("osadzacz") {
@@ -1116,28 +979,19 @@ fn tekst_wektora_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
     let tytul = tekst_wymagany(mapa, "tytul")?;
     let streszczenie = tekst_opcjonalny(mapa, "streszczenie")?.unwrap_or_default();
     let tresc = tekst_opcjonalny(mapa, "tresc")?.unwrap_or_default();
-    Ok(Value::String(szukanie::tekst_wektora(
-        tytul,
-        &streszczenie,
-        &tresc,
-    )))
+    Ok(Value::String(szukanie::tekst_wektora(tytul, &streszczenie, &tresc)))
 }
 
 fn wektor_do_bajtow_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
     let Some(Value::Array(lista)) = mapa.get("v") else {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            "argument v musi być listą liczb",
-        ));
+        return Err(Blad::komunikat(Rodzaj::ZlyTyp, "argument v musi być listą liczb"));
     };
     let mut wektor = Vec::with_capacity(lista.len());
     for x in lista {
         wektor.push(float_json(x)? as f32);
     }
     let bajty = szukanie::wektor_do_bajtow(&wektor);
-    Ok(Value::Array(
-        bajty.into_iter().map(|b| Value::from(b as i64)).collect(),
-    ))
+    Ok(Value::Array(bajty.into_iter().map(|b| Value::from(b as i64)).collect()))
 }
 
 fn wektor_z_bajtow_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
@@ -1147,33 +1001,21 @@ fn wektor_z_bajtow_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
     let bajty = bajty_z_wartosci(b_val)?;
     let wektor = szukanie::wektor_z_bajtow(&bajty);
     Ok(Value::Array(
-        wektor
-            .into_iter()
-            .map(|x| Value::from(f64::from(x)))
-            .collect(),
+        wektor.into_iter().map(|x| Value::from(f64::from(x))).collect(),
     ))
 }
 
 fn najblizsze_wektory_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
     let Some(Value::Array(wiersze_val)) = mapa.get("wiersze") else {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            "argument wiersze musi być listą par",
-        ));
+        return Err(Blad::komunikat(Rodzaj::ZlyTyp, "argument wiersze musi być listą par"));
     };
     let mut wiersze: Vec<(String, Vec<u8>)> = Vec::with_capacity(wiersze_val.len());
     for w in wiersze_val {
         let Value::Array(pola) = w else {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                "wiersz musi być parą [ścieżka, bajty]",
-            ));
+            return Err(Blad::komunikat(Rodzaj::ZlyTyp, "wiersz musi być parą [ścieżka, bajty]"));
         };
         if pola.len() != 2 {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                "wiersz musi być parą [ścieżka, bajty]",
-            ));
+            return Err(Blad::komunikat(Rodzaj::ZlyTyp, "wiersz musi być parą [ścieżka, bajty]"));
         }
         let s = tekst_pythona(&pola[0]);
         let b = bajty_z_wartosci(&pola[1])?;
@@ -1202,10 +1044,7 @@ fn aliasy_notatki_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
         .get("n")
         .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "brak argumentu: n"))?;
     let Some(obj) = n_val.as_object() else {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            "argument n musi być obiektem notatki",
-        ));
+        return Err(Blad::komunikat(Rodzaj::ZlyTyp, "argument n musi być obiektem notatki"));
     };
     let tekst = |klucz: &str| -> Result<String, Blad> {
         match obj.get(klucz) {
@@ -1267,10 +1106,7 @@ fn aliasy_notatki_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
 
 fn stale_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
     let mut m = Map::new();
-    m.insert(
-        "MAX_SLOW_ZAPYTANIA".to_owned(),
-        Value::from(MAX_SLOW_ZAPYTANIA as i64),
-    );
+    m.insert("MAX_SLOW_ZAPYTANIA".to_owned(), Value::from(MAX_SLOW_ZAPYTANIA as i64));
     m.insert(
         "MAX_SLOW_OCENIANYCH".to_owned(),
         Value::from(szukanie::MAX_SLOW_OCENIANYCH as i64),
@@ -1279,10 +1115,7 @@ fn stale_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
         "DLUGIE_ZAPYTANIE".to_owned(),
         Value::from(szukanie::DLUGIE_ZAPYTANIE as i64),
     );
-    m.insert(
-        "MAX_ZDAN".to_owned(),
-        Value::from(szukanie::MAX_ZDAN as i64),
-    );
+    m.insert("MAX_ZDAN".to_owned(), Value::from(szukanie::MAX_ZDAN as i64));
     m.insert(
         "MIN_SLOW_ZDANIA".to_owned(),
         Value::from(szukanie::MIN_SLOW_ZDANIA as i64),
@@ -1291,26 +1124,15 @@ fn stale_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
         "WEKTOROW_W_RANKINGU".to_owned(),
         Value::from(szukanie::WEKTOROW_W_RANKINGU as i64),
     );
-    m.insert(
-        "RRF_K".to_owned(),
-        Value::from(szukanie::RRF_K as i64),
-    );
+    m.insert("RRF_K".to_owned(), Value::from(szukanie::RRF_K as i64));
     m.insert(
         "WEKTOROW_HYBRYDY".to_owned(),
         Value::from(szukanie::WEKTOROW_HYBRYDY as i64),
     );
-    m.insert(
-        "RRF_K_HYBRYDY".to_owned(),
-        Value::from(szukanie::RRF_K_HYBRYDY as i64),
-    );
+    m.insert("RRF_K_HYBRYDY".to_owned(), Value::from(szukanie::RRF_K_HYBRYDY as i64));
     m.insert(
         "SILNIKI".to_owned(),
-        Value::Array(
-            SILNIKI
-                .iter()
-                .map(|s| Value::String((*s).to_owned()))
-                .collect(),
-        ),
+        Value::Array(SILNIKI.iter().map(|s| Value::String((*s).to_owned())).collect()),
     );
     m.insert("SILNIK".to_owned(), Value::String(SILNIK.to_owned()));
     m.insert(
@@ -1321,38 +1143,17 @@ fn stale_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
         "MAX_NOTATEK_ALIASU".to_owned(),
         Value::from(szukanie::MAX_NOTATEK_ALIASU as i64),
     );
-    m.insert(
-        "WAGA_KLUCZY".to_owned(),
-        Value::from(szukanie::WAGA_KLUCZY),
-    );
-    m.insert(
-        "MAX_ALIASOW".to_owned(),
-        Value::from(MAX_ALIASOW as i64),
-    );
-    m.insert(
-        "WERSJA_INDEKSU".to_owned(),
-        Value::String(WERSJA_INDEKSU.to_owned()),
-    );
-    m.insert(
-        "INDEKS_SWIEZY_S".to_owned(),
-        Value::from(INDEKS_SWIEZY_S),
-    );
-    m.insert(
-        "WEKTORY_CZAS_ZAPISU_S".to_owned(),
-        Value::from(WEKTORY_CZAS_ZAPISU_S),
-    );
+    m.insert("WAGA_KLUCZY".to_owned(), Value::from(szukanie::WAGA_KLUCZY));
+    m.insert("MAX_ALIASOW".to_owned(), Value::from(MAX_ALIASOW as i64));
+    m.insert("WERSJA_INDEKSU".to_owned(), Value::String(WERSJA_INDEKSU.to_owned()));
+    m.insert("INDEKS_SWIEZY_S".to_owned(), Value::from(INDEKS_SWIEZY_S));
+    m.insert("WEKTORY_CZAS_ZAPISU_S".to_owned(), Value::from(WEKTORY_CZAS_ZAPISU_S));
     m.insert(
         "WEKTORY_CZAS_NARZEDZIA_S".to_owned(),
         Value::from(crate::narzedzia::WEKTORY_CZAS_NARZEDZIA_S),
     );
-    m.insert(
-        "WEKTORY_PACZKA".to_owned(),
-        Value::from(WEKTORY_PACZKA as i64),
-    );
-    m.insert(
-        "MAX_ZNAKOW_WEKTORA".to_owned(),
-        Value::from(MAX_ZNAKOW_WEKTORA as i64),
-    );
+    m.insert("WEKTORY_PACZKA".to_owned(), Value::from(WEKTORY_PACZKA as i64));
+    m.insert("MAX_ZNAKOW_WEKTORA".to_owned(), Value::from(MAX_ZNAKOW_WEKTORA as i64));
     m.insert(
         "POZA_WYSZUKIWANIEM".to_owned(),
         Value::Array(
@@ -1362,35 +1163,15 @@ fn stale_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
                 .collect(),
         ),
     );
-    m.insert(
-        "PLIK_KLUCZY".to_owned(),
-        Value::String(PLIK_KLUCZY.to_owned()),
-    );
+    m.insert("PLIK_KLUCZY".to_owned(), Value::String(PLIK_KLUCZY.to_owned()));
     m.insert(
         "BEZ_KLUCZY".to_owned(),
-        Value::Array(
-            BEZ_KLUCZY
-                .iter()
-                .map(|s| Value::String((*s).to_owned()))
-                .collect(),
-        ),
+        Value::Array(BEZ_KLUCZY.iter().map(|s| Value::String((*s).to_owned())).collect()),
     );
-    m.insert(
-        "MAX_PYTAN_KLUCZY".to_owned(),
-        Value::from(MAX_PYTAN_KLUCZY as i64),
-    );
-    m.insert(
-        "MAX_ZNAKOW_PYTANIA".to_owned(),
-        Value::from(MAX_ZNAKOW_PYTANIA as i64),
-    );
-    m.insert(
-        "MAX_SLOW_KLUCZY".to_owned(),
-        Value::from(MAX_SLOW_KLUCZY as i64),
-    );
-    m.insert(
-        "MAX_ZNAKOW_SLOWA".to_owned(),
-        Value::from(MAX_ZNAKOW_SLOWA as i64),
-    );
+    m.insert("MAX_PYTAN_KLUCZY".to_owned(), Value::from(MAX_PYTAN_KLUCZY as i64));
+    m.insert("MAX_ZNAKOW_PYTANIA".to_owned(), Value::from(MAX_ZNAKOW_PYTANIA as i64));
+    m.insert("MAX_SLOW_KLUCZY".to_owned(), Value::from(MAX_SLOW_KLUCZY as i64));
+    m.insert("MAX_ZNAKOW_SLOWA".to_owned(), Value::from(MAX_ZNAKOW_SLOWA as i64));
     m.insert("ARCHIWUM".to_owned(), Value::String(ARCHIWUM.to_owned()));
     m.insert("TOZSAMOSC".to_owned(), Value::String(TOZSAMOSC.to_owned()));
     m.insert(
@@ -1398,18 +1179,10 @@ fn stale_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
         Value::String(PROFIL_TOZSAMOSCI.to_owned()),
     );
     m.insert("KSIEGA".to_owned(), Value::String(KSIEGA.to_owned()));
-    m.insert(
-        "LUSTRO_REPO".to_owned(),
-        Value::String(LUSTRO_REPO.to_owned()),
-    );
+    m.insert("LUSTRO_REPO".to_owned(), Value::String(LUSTRO_REPO.to_owned()));
     m.insert(
         "SUROWE".to_owned(),
-        Value::Array(
-            SUROWE
-                .iter()
-                .map(|s| Value::String((*s).to_owned()))
-                .collect(),
-        ),
+        Value::Array(SUROWE.iter().map(|s| Value::String((*s).to_owned())).collect()),
     );
     m.insert(
         "MAX_STRESZCZENIA_HUBA".to_owned(),
@@ -1450,10 +1223,7 @@ fn klient_wywolaj(metoda: &str, mapa: &Map<String, Value>) -> Result<Value, Blad
         }
         "zamknij" | "usun" => {
             let id = klient_id(mapa)?;
-            let _ = KLIENCI
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&id);
+            let _ = KLIENCI.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
             Ok(Value::Null)
         }
         "zdrowie" => z_klientem(mapa, |klient| {
@@ -1470,9 +1240,7 @@ fn klient_wywolaj(metoda: &str, mapa: &Map<String, Value>) -> Result<Value, Blad
             let n = usize::try_from(liczba_i64_wymagana(mapa, "n")?.max(0)).unwrap_or(usize::MAX);
             let zakres = lista_tekstow_arg(mapa, "zakres")?;
             let czas_s = liczba_f64_arg(mapa, "czas_s", None)?;
-            Ok(pary_do_value(klient.najblizsze(
-                &teksty, n, &zakres, czas_s,
-            )))
+            Ok(pary_do_value(klient.najblizsze(&teksty, n, &zakres, czas_s)))
         }),
         "_zapytaj" | "zapytaj" => z_klientem(mapa, |klient| {
             let metoda_http = tekst_wymagany(mapa, "metoda")?;
@@ -1489,9 +1257,7 @@ fn klient_wywolaj(metoda: &str, mapa: &Map<String, Value>) -> Result<Value, Blad
         "dostepny" => z_klientem(mapa, |klient| Ok(Value::Bool(klient.dostepny()))),
         "model" => z_klientem(mapa, |klient| Ok(Value::String(klient.model()))),
         "blad" => z_klientem(mapa, |klient| Ok(Value::String(klient.blad()))),
-        "stan" => z_klientem(mapa, |klient| {
-            Ok(Value::String(tekst_sciezki(klient.stan())))
-        }),
+        "stan" => z_klientem(mapa, |klient| Ok(Value::String(tekst_sciezki(klient.stan())))),
         "ustaw_model" => z_klientem(mapa, |klient| {
             let model = tekst_wymagany(mapa, "model")?;
             klient.ustaw_model(model.to_owned());
@@ -1527,11 +1293,7 @@ fn czy_blad_sqlite_bladu(e: &Blad) -> bool {
 
 /// Wywołanie operacji modułu. `op` to nazwa metody lub funkcji z `wiedza/wiedza.py`
 /// (dla `KlientWektorow` z prefiksem `klient.`), `args` to obiekt nazwanych parametrów.
-pub fn wywolaj(
-    op: &str,
-    args: &Value,
-    hermes: &crate::Hermes<'_>,
-) -> Result<Value, Blad> {
+pub fn wywolaj(op: &str, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let mapa = mapa_argumentow(args)?;
     if let Some(metoda) = op.strip_prefix("klient.") {
         return klient_wywolaj(metoda, mapa);
@@ -1552,10 +1314,7 @@ pub fn wywolaj(
         }
         "zamknij" => {
             let id = ix_id(mapa)?;
-            let arc = INDEKSY
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .remove(&id);
+            let arc = INDEKSY.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
             if let Some(arc) = arc {
                 let mut ix = arc.lock().unwrap_or_else(|e| e.into_inner());
                 ix.zamknij();
@@ -1569,9 +1328,7 @@ pub fn wywolaj(
             let mut ostrzezenia = |tekst: &str| eprintln!("{tekst}");
             ix.odswiez(pelny, &mut ostrzezenia)
         }),
-        "odswiez_przed_tura" => z_indeksem(mapa, |ix| {
-            Ok(szukanie::odswiez_przed_tura(ix)?.unwrap_or(Value::Null))
-        }),
+        "odswiez_przed_tura" => z_indeksem(mapa, |ix| Ok(szukanie::odswiez_przed_tura(ix)?.unwrap_or(Value::Null))),
         "porzadkuj_fts" => z_indeksem(mapa, |ix| match ix.porzadkuj_fts() {
             Ok(()) => Ok(Value::Bool(true)),
             Err(e) if czy_blad_sqlite_bladu(&e) => {
@@ -1587,10 +1344,7 @@ pub fn wywolaj(
         "slowa" => {
             let q = tekst_wymagany(mapa, "q")?;
             Ok(Value::Array(
-                szukanie::slowa(q)
-                    .into_iter()
-                    .map(Value::String)
-                    .collect(),
+                szukanie::slowa(q).into_iter().map(Value::String).collect(),
             ))
         }
         "zapytanie" => {
@@ -1607,10 +1361,7 @@ pub fn wywolaj(
                             inne => {
                                 return Err(Blad::komunikat(
                                     Rodzaj::ZlyTyp,
-                                    format!(
-                                        "argument q musi być listą tekstów, jest element {}",
-                                        typ_pythona(inne)
-                                    ),
+                                    format!("argument q musi być listą tekstów, jest element {}", typ_pythona(inne)),
                                 ));
                             }
                         }
@@ -1619,17 +1370,13 @@ pub fn wywolaj(
                 }
                 inne => Err(Blad::komunikat(
                     Rodzaj::ZlyTyp,
-                    format!(
-                        "argument q musi być tekstem albo listą, jest {}",
-                        typ_pythona(inne)
-                    ),
+                    format!("argument q musi być tekstem albo listą, jest {}", typ_pythona(inne)),
                 )),
             }
         }
         "slowa_informacyjne" => z_indeksem(mapa, |ix| {
             let q = tekst_wymagany(mapa, "q")?;
-            let n = usize::try_from(liczba_i64_arg(mapa, "n", MAX_SLOW_ZAPYTANIA as i64)?.max(0))
-                .unwrap_or(usize::MAX);
+            let n = usize::try_from(liczba_i64_arg(mapa, "n", MAX_SLOW_ZAPYTANIA as i64)?.max(0)).unwrap_or(usize::MAX);
             let lista = szukanie::slowa_informacyjne(ix, q, n)?;
             Ok(Value::Array(lista.into_iter().map(Value::String).collect()))
         }),
@@ -1642,10 +1389,7 @@ pub fn wywolaj(
         "szukaj" => z_indeksem(mapa, |ix| szukaj_op(mapa, ix, hermes)),
         "terminy_notatek" => z_indeksem(mapa, |ix| {
             let Some(Value::Array(wyniki)) = mapa.get("wyniki") else {
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlyTyp,
-                    "argument wyniki musi być listą",
-                ));
+                return Err(Blad::komunikat(Rodzaj::ZlyTyp, "argument wyniki musi być listą"));
             };
             let wynik = szukanie::terminy_notatek(ix, wyniki)?;
             Ok(Value::Object(wynik))
@@ -1653,12 +1397,8 @@ pub fn wywolaj(
         "odswiez_wektory" => z_indeksem(mapa, |ix| odswiez_wektory_op(mapa, ix, hermes)),
         "notatki" => z_indeksem(mapa, |ix| wiersze_notatek(ix)),
         "linki" => z_indeksem(mapa, |ix| wiersze_linkow(ix)),
-        "graf" => z_indeksem(mapa, |ix| {
-            crate::panel::panel(ix, None, "graph", &Value::Null, hermes)
-        }),
-        "notatki_przypomnienia" => {
-            z_indeksem(mapa, |ix| notatki_przypomnienia_op(mapa, ix, hermes))
-        }
+        "graf" => z_indeksem(mapa, |ix| crate::panel::panel(ix, None, "graph", &Value::Null, hermes)),
+        "notatki_przypomnienia" => z_indeksem(mapa, |ix| notatki_przypomnienia_op(mapa, ix, hermes)),
         "ocena" => z_indeksem(mapa, |ix| ocena_op(mapa, ix, hermes)),
         "trafia" => {
             let sciezka = tekst_wymagany(mapa, "sciezka")?;
@@ -1668,10 +1408,7 @@ pub fn wywolaj(
         "zdania_zapytania" => {
             let q = tekst_wymagany(mapa, "q")?;
             Ok(Value::Array(
-                szukanie::zdania_zapytania(q)
-                    .into_iter()
-                    .map(Value::String)
-                    .collect(),
+                szukanie::zdania_zapytania(q).into_iter().map(Value::String).collect(),
             ))
         }
         "tekst_wektora" => tekst_wektora_op(mapa),
@@ -1681,10 +1418,7 @@ pub fn wywolaj(
         "slowa_lista" | "_slowa_lista" => {
             let s = tekst_wymagany(mapa, "s")?;
             Ok(Value::Array(
-                szukanie::slowa_lista(s)
-                    .into_iter()
-                    .map(Value::String)
-                    .collect(),
+                szukanie::slowa_lista(s).into_iter().map(Value::String).collect(),
             ))
         }
         "ma_fraze" | "_ma_fraze" => {
@@ -1700,35 +1434,24 @@ pub fn wywolaj(
         }
         "hub_agenta_nazwany" => {
             let sciezka = tekst_wymagany(mapa, "sciezka")?;
-            let slowa: HashSet<String> = lista_tekstow_wymagana(mapa, "slowa_pytania")?
-                .into_iter()
-                .collect();
+            let slowa: HashSet<String> = lista_tekstow_wymagana(mapa, "slowa_pytania")?.into_iter().collect();
             Ok(Value::Bool(szukanie::hub_agenta_nazwany(sciezka, &slowa)))
         }
         "tozsamosc_w_prompcie" => {
             let sciezka = tekst_wymagany(mapa, "sciezka")?;
             let agent = tekst_wymagany(mapa, "agent")?;
-            Ok(Value::Bool(szukanie::tozsamosc_w_prompcie(
-                sciezka, agent,
-            )))
+            Ok(Value::Bool(szukanie::tozsamosc_w_prompcie(sciezka, agent)))
         }
         "tozsamosc_obca" => {
             let sciezka = tekst_wymagany(mapa, "sciezka")?;
             let agent = tekst_wymagany(mapa, "agent")?;
-            let slowa: HashSet<String> = lista_tekstow_wymagana(mapa, "slowa_pytania")?
-                .into_iter()
-                .collect();
-            Ok(Value::Bool(szukanie::tozsamosc_obca(
-                sciezka, agent, &slowa,
-            )))
+            let slowa: HashSet<String> = lista_tekstow_wymagana(mapa, "slowa_pytania")?.into_iter().collect();
+            Ok(Value::Bool(szukanie::tozsamosc_obca(sciezka, agent, &slowa)))
         }
         "ustaw_przypomnienia" | "_ustaw_przypomnienia" => z_indeksem(mapa, |ix| {
             let q = tekst_wymagany(mapa, "q")?;
             let Some(Value::Array(wyniki_val)) = mapa.get("wyniki") else {
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlyTyp,
-                    "argument wyniki musi być listą",
-                ));
+                return Err(Blad::komunikat(Rodzaj::ZlyTyp, "argument wyniki musi być listą"));
             };
             let mut wyniki = wyniki_val.clone();
             szukanie::ustaw_przypomnienia(ix, q, &mut wyniki)?;
@@ -1789,10 +1512,7 @@ pub fn wywolaj(
                     Value::Object(m) => match m.get("ix").or_else(|| m.get("id")) {
                         Some(v) => wartosc_u64(v, "db.ix")?,
                         None => {
-                            return Err(Blad::komunikat(
-                                Rodzaj::ZlyTyp,
-                                "argument db musi mieć ix",
-                            ));
+                            return Err(Blad::komunikat(Rodzaj::ZlyTyp, "argument db musi mieć ix"));
                         }
                     },
                     inne => {
@@ -1809,10 +1529,7 @@ pub fn wywolaj(
             let arc = z_indeks_arc(id)?;
             let ix = arc.lock().unwrap_or_else(|e| e.into_inner());
             let (aktualne, razem) = indeks::pokrycie_wektorow(ix.baza()?, model)?;
-            Ok(Value::Array(vec![
-                Value::from(aktualne),
-                Value::from(razem),
-            ]))
+            Ok(Value::Array(vec![Value::from(aktualne), Value::from(razem)]))
         }
         "opis_wektorow" => {
             let Some(w) = mapa.get("w") else {
@@ -1832,9 +1549,6 @@ pub fn wywolaj(
             indeks::stan_wektorow(&sk, ix.baza()?)
         }),
         "stale" => stale_op(mapa),
-        _ => Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            format!("nieznana operacja: {op}"),
-        )),
+        _ => Err(Blad::komunikat(Rodzaj::ZlaWartosc, format!("nieznana operacja: {op}"))),
     }
 }

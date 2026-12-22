@@ -1666,7 +1666,7 @@ fn cmd_ocena(sk: &Skarbiec, ix: &mut Indeks, o: &Opcje) -> Result<i32, Blad> {
         };
         let opcje = Szukanie {
             limit: limit_usize(o.limit),
-            wektory: wektory.as_ref(),
+            wektory: wektory.as_ref().map(|k| k as &dyn jarvo_skarbiec::wektory::Osadzacz),
             silnik: Some(o.silnik.as_str()),
             zakres: &zakres,
             ..Default::default()

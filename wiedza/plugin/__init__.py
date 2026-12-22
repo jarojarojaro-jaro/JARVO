@@ -246,6 +246,33 @@ def _hak(nazwa, **args):
     return wiedza(_HERMES, "hak", home=str(_hermes_home()), nazwa=nazwa, args=args)
 
 
+globals().update(wiedza({}, "stale_hakow"))
+
+
+def prompt_rutyny(tekst):
+    return wiedza({}, "prompt_rutyny", tekst=tekst)
+
+
+def orzeczenia_obowiazujace(sk, pliki):
+    return tuple(wiedza({}, "orzeczenia_obowiazujace", skarbiec=sk.root, stan=sk.stan, pliki=pliki))
+
+
+def _dosc_tresci(teksty):
+    return _hak("dosc_tresci", teksty=teksty)
+
+
+def _zapis_rozmowy(messages, agent, od_tury=0, czasy=None):
+    return tuple(_hak("zapis_rozmowy", messages=messages, agent=agent, od_tury=od_tury, czasy=czasy))
+
+
+def _nadawca(tekst):
+    return _hak("nadawca", tekst=tekst)
+
+
+def _kontrola_zasad(wyciag, wiadomosci):
+    return _hak("kontrola_zasad", wyciag=wyciag, wiadomosci=wiadomosci)
+
+
 class SkarbiecProvider(MemoryProvider):
     def __init__(self):
         self._id = None
@@ -288,6 +315,19 @@ class SkarbiecProvider(MemoryProvider):
 
     def _metoda(self, nazwa, **args):
         return wiedza(_HERMES, "profil", id=self._id, nazwa=nazwa, args=args)
+
+    def _tekst_zapytania(self, query):
+        return tuple(self._metoda("tekst_zapytania", query=query))
+
+    def _obieg_ciszy(self, teraz=None):
+        self._metoda("obieg_ciszy", teraz=teraz)
+
+    def _sesje_po_ciszy(self, teraz=None):
+        return self._metoda("sesje_po_ciszy", teraz=teraz)
+
+    def _plik_bufora(self, sid):
+        plik = self._metoda("plik_bufora", sid=sid)
+        return Path(plik) if plik else None
 
     def on_session_switch(self, new_session_id, **kwargs):
         self._metoda("on_session_switch", new_session_id=new_session_id)
