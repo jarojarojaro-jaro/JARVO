@@ -283,7 +283,7 @@ fn licencja(k: &Kroj) -> String {
 }
 
 fn css() -> String {
-    let head = "/* Kroje OFL do napisów i typografii (Fontsource, wersje w scripts/kroje.py). Plik generowany:\n   jarvo skrypt kroje css. Polskie znaki: podzbiór latin-ext. */\n";
+    let head = "/* Kroje OFL do napisów i typografii (Fontsource, wersje w rust/jarvo-skrypty/src/kroje.rs). Plik generowany:\n   jarvo skrypt kroje css. Polskie znaki: podzbiór latin-ext. */\n";
     let mut out = String::from(head);
     for (i, p) in pliki().iter().enumerate() {
         if i > 0 {
