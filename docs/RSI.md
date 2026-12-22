@@ -112,10 +112,10 @@ wymienia spadki i alarmy, a spadek to sygnał do `fleet-improvement`, nie wyrok.
 
 **Komendy:**
 ```bash
-python3 scripts/run-evals.py --agent jarvo-web --powtorzenia 3 --ustaw-odniesienie   # pierwszy pomiar
-python3 scripts/run-evals.py --agent jarvo-web --powtorzenia 3                       # po zmianie: porównanie
-python3 scripts/evals-wyniki.py --wyniki <dane>/eval-results trend
-python3 scripts/evals-wyniki.py --wyniki … porownaj odniesienie <przebieg> --agent jarvo-web
+jarvo skrypt run-evals --agent jarvo-web --powtorzenia 3 --ustaw-odniesienie   # pierwszy pomiar
+jarvo skrypt run-evals --agent jarvo-web --powtorzenia 3                       # po zmianie: porównanie
+jarvo skrypt evals-wyniki --wyniki <dane>/eval-results trend
+jarvo skrypt evals-wyniki --wyniki … porownaj odniesienie <przebieg> --agent jarvo-web
 ```
 
 **Naprawione przy okazji (2026-10-13):**

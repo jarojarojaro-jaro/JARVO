@@ -299,7 +299,7 @@ fn eq_int_one(v: &Value) -> bool {
 fn w_zbiorze_str(v: &Value, zbior: &[&str]) -> Wynik<bool> {
     match v {
         Value::Array(_) | Value::Object(_) => Err(unhashable(v)),
-        Value::String(s) => Ok(zbior.iter().any(|x| *x == s.as_str())),
+        Value::String(s) => Ok(zbior.contains(&s.as_str())),
         _ => Ok(false),
     }
 }
@@ -372,7 +372,7 @@ fn lista_repr(items: &[String]) -> String {
 fn pola_zbedne(klucze: &[String], dozwolone: &[&str]) -> Vec<String> {
     let mut obce: Vec<String> = klucze
         .iter()
-        .filter(|k| !dozwolone.iter().any(|d| *d == k.as_str()))
+        .filter(|k| !dozwolone.contains(&k.as_str()))
         .cloned()
         .collect();
     obce.sort();
@@ -563,7 +563,7 @@ fn bledy(dane: &Value, zrodla: Option<&Value>, repo: &Path) -> Wynik<Vec<String>
                 if !RE_SHA.is_match(&or_tekst(p.get("sha256"))) {
                     wynik.push(format!("{gp}: sha256 musi mieć 64 znaki hex"));
                 }
-                let rozmiar = p.get("rozmiar").filter(|v| is_int_py(*v));
+                let rozmiar = p.get("rozmiar").filter(|v| is_int_py(v));
                 if rozmiar.is_none() || !int_gt_zero(rozmiar.unwrap()) {
                     wynik.push(format!("{gp}: rozmiar w bajtach (liczba)"));
                 }
@@ -573,7 +573,7 @@ fn bledy(dane: &Value, zrodla: Option<&Value>, repo: &Path) -> Wynik<Vec<String>
                     } else {
                         let prog = p
                             .get("rozmiar")
-                            .filter(|v| is_int_py(*v))
+                            .filter(|v| is_int_py(v))
                             .cloned()
                             .unwrap_or(Value::Number(1.into()));
                         int_lt(rozp, &prog)
@@ -630,8 +630,8 @@ fn bledy(dane: &Value, zrodla: Option<&Value>, repo: &Path) -> Wynik<Vec<String>
                     .cloned()
                     .unwrap_or_else(|| Value::Array(Vec::new()));
                 let mut usun_zle = !is_list(&usun);
-                if !usun_zle {
-                    if let Value::Array(lista) = &usun {
+                if !usun_zle
+                    && let Value::Array(lista) = &usun {
                         usun_zle = !lista.iter().all(|x| matches!(x, Value::String(_)) && wzgledna(Some(x)));
                         if !usun_zle {
                             let mut widziane = HashSet::new();
@@ -645,7 +645,6 @@ fn bledy(dane: &Value, zrodla: Option<&Value>, repo: &Path) -> Wynik<Vec<String>
                             }
                         }
                     }
-                }
                 if usun_zle {
                     wynik.push(format!(
                         "{gp}: usun to lista różnych ścieżek względnych w katalogu narzędzia"
@@ -699,7 +698,7 @@ fn bledy(dane: &Value, zrodla: Option<&Value>, repo: &Path) -> Wynik<Vec<String>
             }
             if let Value::Object(pliki_map) = &pliki {
                 for platforma in pliki_map.keys() {
-                    if !PLATFORMY.iter().any(|p| *p == platforma.as_str()) {
+                    if !PLATFORMY.contains(&platforma.as_str()) {
                         wynik.push(format!("{gdzie}: nieznana platforma {platforma}"));
                     }
                 }
@@ -769,7 +768,7 @@ fn bledy(dane: &Value, zrodla: Option<&Value>, repo: &Path) -> Wynik<Vec<String>
             }
             let url = or_tekst(get_pole(&p_base, "url")?);
             let rewizja_val = get_pole(m, "rewizja")?;
-            let rewizja_tekst = rewizja_val.filter(|v| prawdziwa(*v)).map(tekst_pythona);
+            let rewizja_tekst = rewizja_val.filter(|v| prawdziwa(v)).map(tekst_pythona);
             if !url.starts_with("https://")
                 || (rewizja_tekst
                     .as_deref()
@@ -781,7 +780,7 @@ fn bledy(dane: &Value, zrodla: Option<&Value>, repo: &Path) -> Wynik<Vec<String>
             if !RE_SHA.is_match(&or_tekst(get_pole(&p_base, "sha256")?)) {
                 wynik.push(format!("{gp}: sha256 musi mieć 64 znaki hex"));
             }
-            let rozmiar = get_pole(&p_base, "rozmiar")?.filter(|v| is_int_py(*v));
+            let rozmiar = get_pole(&p_base, "rozmiar")?.filter(|v| is_int_py(v));
             if rozmiar.is_none() || !int_gt_zero(rozmiar.unwrap()) {
                 wynik.push(format!("{gp}: rozmiar w bajtach (liczba)"));
             }
@@ -868,8 +867,8 @@ fn bledy_lekkiej(dane: &Value, repo: &Path) -> Wynik<Vec<String>> {
     let zrodla_val = if skills_lock.is_file() {
         let loaded = fleet::load_yaml(&skills_lock).map_err(BladSkryptu::z_budowy)?;
         let baza = or_value(Some(&loaded), Value::Object(Map::new()));
-        let zrodla = or_value(get_pole(&baza, "sources")?, Value::Object(Map::new()));
-        zrodla
+        
+        or_value(get_pole(&baza, "sources")?, Value::Object(Map::new()))
     } else {
         Value::Object(Map::new())
     };

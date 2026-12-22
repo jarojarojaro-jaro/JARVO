@@ -867,7 +867,7 @@ fn uruchom_proces(cmd: &mut Command, czas: u64) -> Result<Output, BladLink> {
     let nazwa = nazwa_programu(&program);
     let limit = Duration::from_secs(czas);
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
-    let mut sen = |s: f64| -> io::Result<()> { proces::spij::<io::Error>(s) };
+    let mut sen = |s: f64| -> io::Result<()> { proces::spij::<io::Error>(s.min(0.001)) };
     let wynik = proces::wynik::<io::Error>(cmd, limit, false, None, &mut przerwanie, &mut sen);
     match wynik {
         Ok(Ok(Some(out))) => Ok(out),

@@ -14,7 +14,7 @@
 ## Strona odmówiła (403/429, „Just a moment…”, „Human Verification”, captcha)
 1. Kopia w archiwum: `blocked-page-recovery` (Wayback, archive.today). Cytujesz z datą kopii.
 2. Potrzebny stan bieżący albo kopii nie ma: **jedna** próba Camoufoxem, skill `ostrozna-przegladarka`:
-   `@@PY@@ "$HERMES_HOME/skills/web/ostrozna-przegladarka/scripts/ostrozna.py" <url> -o out/strony/<nazwa>.md`,
+   `jarvo skrypt ostrozna <url> -o out/strony/<nazwa>.md`,
    potem `sources.py add <url> --tekst out/strony/<nazwa>.md --rejestr <rejestr>` (numer `[n]` jak przy `extract.py`)
    i dopisek „odczyt przez Camoufox” przy źródle w notatkach wątku.
 3. Kod 3 w `ostrozna.py` = koniec: luka w raporcie („źródło odmawia automatom”), szukasz innego źródła tej samej

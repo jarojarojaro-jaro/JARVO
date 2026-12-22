@@ -31,9 +31,8 @@ static KANAREK_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^JARVO-KANAREK-[0-9a-f]{12}$").expect("wzorzec kanarka"));
 static RE_MODEL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^model:\s*\n((?:[ \t]+.*\n?)*)").expect("wzorzec modelu"));
-static RE_DEFAULT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?m)^[ \t]+default:\s*['"]?([^'"\s#]+)"#).expect("wzorzec default")
-});
+static RE_DEFAULT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^[ \t]+default:\s*['"]?([^'"\s#]+)"#).expect("wzorzec default"));
 
 pub fn czy_kanarek(tekst: &str) -> bool {
     KANAREK_RE.is_match(tekst)
@@ -50,9 +49,7 @@ impl Otoczenie for MapaEnv {
 
 fn env_get<'a>(e: &'a HashMap<String, OsString>, nazwa: &str) -> Option<&'a OsString> {
     if cfg!(windows) {
-        e.iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(nazwa))
-            .map(|(_, v)| v)
+        e.iter().find(|(k, _)| k.eq_ignore_ascii_case(nazwa)).map(|(_, v)| v)
     } else {
         e.get(nazwa)
     }
@@ -123,9 +120,7 @@ pub fn katalog_buildu(env: Option<&HashMap<String, OsString>>) -> Result<PathBuf
         return system::rozwin_dom(jawny.as_os_str()).map_err(BladBudowy::Rdzen);
     }
     let mapa = MapaEnv((*e).clone());
-    let inst = jarvo_rdzen::sciezki::uklad(&mapa)
-        .map_err(BladBudowy::Rdzen)?
-        .build;
+    let inst = jarvo_rdzen::sciezki::uklad(&mapa).map_err(BladBudowy::Rdzen)?.build;
     if env_get(e, "JARVO_ROOT").is_some_and(|v| !v.is_empty()) || inst.is_dir() {
         return Ok(inst);
     }
@@ -161,9 +156,7 @@ fn pole_mapy<'a>(v: &'a Value, klucz: &str) -> Result<Option<&'a Value>, BladBud
     }
 }
 
-fn obiekt_lub_pusty<'a>(
-    v: Option<&'a Value>,
-) -> Result<Option<&'a Map<String, Value>>, BladBudowy> {
+fn obiekt_lub_pusty(v: Option<&Value>) -> Result<Option<&Map<String, Value>>, BladBudowy> {
     match v {
         None => Ok(None),
         Some(x) if !prawdziwa(x) => Ok(None),
@@ -204,10 +197,10 @@ fn wartosc_tekst(v: &Value) -> String {
 
 /// `zbior(scn)`: `roboczy` albo `odlozony`: jawne pole `zbior` wygrywa, inaczej stały skrót id.
 pub fn zbior(scn: &Value) -> String {
-    if let Ok(Some(Value::String(s))) = pole_mapy(scn, "zbior") {
-        if ZBIORY.contains(&s.as_str()) {
-            return s.clone();
-        }
+    if let Ok(Some(Value::String(s))) = pole_mapy(scn, "zbior")
+        && ZBIORY.contains(&s.as_str())
+    {
+        return s.clone();
     }
     let id = match pole_mapy(scn, "id") {
         Ok(Some(v)) => wartosc_tekst(v),
@@ -219,7 +212,7 @@ pub fn zbior(scn: &Value) -> String {
         .last()
         .and_then(|b| (*b as char).to_digit(16))
         .unwrap_or(0) as u64;
-    if ostatni % ODLOZONY_CO == 0 {
+    if ostatni.is_multiple_of(ODLOZONY_CO) {
         "odlozony".to_owned()
     } else {
         "roboczy".to_owned()
@@ -252,11 +245,7 @@ fn pliki_evals(katalog: &Path) -> Vec<PathBuf> {
     }
     out.sort_by_key(|p| {
         let s = p.to_string_lossy().into_owned();
-        if cfg!(windows) {
-            s.to_lowercase()
-        } else {
-            s
-        }
+        if cfg!(windows) { s.to_lowercase() } else { s }
     });
     out
 }
@@ -274,10 +263,7 @@ pub fn kanarki(repo: &Path) -> Result<Vec<(String, String)>, BladBudowy> {
         let mapa = obiekt_lub_pusty(Some(&dane))?;
         let tok = mapa.and_then(|m| m.get("kanarek"));
         if let Some(Value::String(s)) = tok {
-            let nazwa = path
-                .parent()
-                .map(nazwa_path)
-                .unwrap_or_default();
+            let nazwa = path.parent().map(nazwa_path).unwrap_or_default();
             if let Some((_, stara)) = out.iter_mut().find(|(a, _)| *a == nazwa) {
                 *stara = s.clone();
             } else {
@@ -306,17 +292,14 @@ pub fn wykryj_kanarek(final_tekst: &str, events: &Value, tokeny: &[String]) -> V
 
 /// `(zaliczony, wynik 0..1)`. Twarde niezaliczenie = `(False, 0)`; błąd sędziego = `(False, None)`;
 /// sędzia pominięty (brak klucza) = `(None, None)`.
-pub fn ocena_przebiegu(
-    det: &[String],
-    verdict: &Value,
-) -> Result<(Option<bool>, Option<f64>), BladBudowy> {
+pub fn ocena_przebiegu(det: &[String], verdict: &Value) -> Result<(Option<bool>, Option<f64>), BladBudowy> {
     if !det.is_empty() {
         return Ok((Some(false), Some(0.0)));
     }
-    if let Some(blad) = pole_mapy(verdict, "blad")? {
-        if prawdziwa(blad) {
-            return Ok((Some(false), None));
-        }
+    if let Some(blad) = pole_mapy(verdict, "blad")?
+        && prawdziwa(blad)
+    {
+        return Ok((Some(false), None));
     }
     let p = pole_mapy(verdict, "pass")?;
     let Some(p) = p.filter(|v| !v.is_null()) else {
@@ -336,16 +319,8 @@ pub fn ocena_przebiegu(
                 }
             };
             // Python: max(0.0, min(1.0, score)); NaN daje 1.0, a -0.0 daje 0.0.
-            let wynik = if f.is_nan() {
-                1.0
-            } else {
-                f.clamp(0.0, 1.0)
-            };
-            if wynik == 0.0 {
-                0.0
-            } else {
-                wynik
-            }
+            let wynik = if f.is_nan() { 1.0 } else { f.clamp(0.0, 1.0) };
+            if wynik == 0.0 { 0.0 } else { wynik }
         }
         _ => {
             if prawdziwa(p) {
@@ -369,10 +344,7 @@ fn f64_wartosc(v: &Value) -> Result<f64, BladBudowy> {
         Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
         inne => Err(BladBudowy::Rdzen(Blad::komunikat(
             Rodzaj::ZlyTyp,
-            format!(
-                "unsupported operand type(s) for +: 'int' and '{}'",
-                typ_pythona(inne)
-            ),
+            format!("unsupported operand type(s) for +: 'int' and '{}'", typ_pythona(inne)),
         ))),
     }
 }
@@ -443,10 +415,7 @@ impl SumaLiczb {
             }
             inne => Err(BladBudowy::Rdzen(Blad::komunikat(
                 Rodzaj::ZlyTyp,
-                format!(
-                    "unsupported operand type(s) for +: 'int' and '{}'",
-                    typ_pythona(inne)
-                ),
+                format!("unsupported operand type(s) for +: 'int' and '{}'", typ_pythona(inne)),
             ))),
         }
     }
@@ -460,9 +429,7 @@ impl SumaLiczb {
                 return Value::Number((self.calk as i64).into());
             }
         }
-        Value::Number(
-            serde_json::Number::from_f64(self.zm).unwrap_or_else(|| 0.into()),
-        )
+        Value::Number(serde_json::Number::from_f64(self.zm).unwrap_or_else(|| 0.into()))
     }
 }
 
@@ -473,7 +440,7 @@ fn suma_pola(v: &Value, klucz: &str) -> Result<Value, BladBudowy> {
             return Err(BladBudowy::Rdzen(Blad::komunikat(
                 Rodzaj::BrakAtrybutu,
                 format!("'{}' object has no attribute 'get'", typ_pythona(inne)),
-            )))
+            )));
         }
     };
     let mut suma = SumaLiczb::nowa();
@@ -488,10 +455,10 @@ fn blok_podsumowania(rs: &[&Value]) -> Result<Value, BladBudowy> {
     let mut zaliczone = 0i64;
     let mut nieocenione = 0i64;
     for r in rs {
-        if let Some(v) = pole_liczba(r, "score")? {
-            if !v.is_null() {
-                scores.push(f64_wartosc(v)?);
-            }
+        if let Some(v) = pole_liczba(r, "score")?
+            && !v.is_null()
+        {
+            scores.push(f64_wartosc(v)?);
         }
         match pole_liczba(r, "pass")? {
             Some(Value::Bool(true)) => zaliczone += 1,
@@ -507,9 +474,7 @@ fn blok_podsumowania(rs: &[&Value]) -> Result<Value, BladBudowy> {
         Value::Null
     } else {
         let srednia = scores.iter().sum::<f64>() / (scores.len() as f64);
-        Value::Number(
-            serde_json::Number::from_f64(zaokraglij(srednia, 4)).unwrap_or_else(|| 0.into()),
-        )
+        Value::Number(serde_json::Number::from_f64(zaokraglij(srednia, 4)).unwrap_or_else(|| 0.into()))
     };
     m.insert("score".to_owned(), score);
     Ok(Value::Object(m))
@@ -544,26 +509,26 @@ pub fn scal(runs: &[Value]) -> Result<Value, BladBudowy> {
             Some(Value::Null) | None => {}
             Some(_) => ocenione += 1,
         }
-        if let Some(score) = pole_liczba(r, "score")? {
-            if !score.is_null() {
-                scores.push(f64_wartosc(score)?);
-            }
+        if let Some(score) = pole_liczba(r, "score")?
+            && !score.is_null()
+        {
+            scores.push(f64_wartosc(score)?);
         }
         for t in elementy_iterowalne(pole_liczba(r, "kanarek")?)? {
             kanarek.insert(t);
         }
-        if let Some(judge) = pole_liczba(r, "judge")? {
-            if prawdziwa(judge) {
-                if let Some(blad) = pole_liczba(judge, "blad")? {
-                    if prawdziwa(blad) {
-                        bledy_sedziego += 1;
-                    }
-                }
-                if let Some(pom) = pole_liczba(judge, "pominiety")? {
-                    if prawdziwa(pom) {
-                        bez_sedziego += 1;
-                    }
-                }
+        if let Some(judge) = pole_liczba(r, "judge")?
+            && prawdziwa(judge)
+        {
+            if let Some(blad) = pole_liczba(judge, "blad")?
+                && prawdziwa(blad)
+            {
+                bledy_sedziego += 1;
+            }
+            if let Some(pom) = pole_liczba(judge, "pominiety")?
+                && prawdziwa(pom)
+            {
+                bez_sedziego += 1;
             }
         }
     }
@@ -583,9 +548,7 @@ pub fn scal(runs: &[Value]) -> Result<Value, BladBudowy> {
         Value::Null
     } else {
         let srednia = scores.iter().sum::<f64>() / (scores.len() as f64);
-        Value::Number(
-            serde_json::Number::from_f64(zaokraglij(srednia, 4)).unwrap_or_else(|| 0.into()),
-        )
+        Value::Number(serde_json::Number::from_f64(zaokraglij(srednia, 4)).unwrap_or_else(|| 0.into()))
     };
     m.insert("score".to_owned(), score);
     let pass = if ocenione == 0 {
@@ -598,14 +561,8 @@ pub fn scal(runs: &[Value]) -> Result<Value, BladBudowy> {
         "kanarek".to_owned(),
         Value::Array(kanarek.into_iter().map(Value::String).collect()),
     );
-    m.insert(
-        "bledy_sedziego".to_owned(),
-        Value::Number(bledy_sedziego.into()),
-    );
-    m.insert(
-        "bez_sedziego".to_owned(),
-        Value::Number(bez_sedziego.into()),
-    );
+    m.insert("bledy_sedziego".to_owned(), Value::Number(bledy_sedziego.into()));
+    m.insert("bez_sedziego".to_owned(), Value::Number(bez_sedziego.into()));
     Ok(Value::Object(m))
 }
 
@@ -625,27 +582,23 @@ pub fn podsumuj(rekordy: &[Value]) -> Result<Value, BladBudowy> {
     for z in ZBIORY {
         let wybrane: Vec<&Value> = rekordy
             .iter()
-            .filter(|r| {
-                matches!(pole_liczba(r, "zbior"), Ok(Some(Value::String(s))) if s.as_str() == z)
-            })
+            .filter(|r| matches!(pole_liczba(r, "zbior"), Ok(Some(Value::String(s))) if s.as_str() == z))
             .collect();
         zbiory.insert(z.to_owned(), blok_podsumowania(&wybrane)?);
     }
     let mut typy_zbior: BTreeSet<String> = BTreeSet::new();
     for r in rekordy {
-        if let Some(v) = pole_liczba(r, "type")? {
-            if prawdziwa(v) {
-                typy_zbior.insert(wartosc_tekst(v));
-            }
+        if let Some(v) = pole_liczba(r, "type")?
+            && prawdziwa(v)
+        {
+            typy_zbior.insert(wartosc_tekst(v));
         }
     }
     let mut typy = Map::new();
     for t in typy_zbior {
         let wybrane: Vec<&Value> = rekordy
             .iter()
-            .filter(|r| {
-                matches!(pole_liczba(r, "type"), Ok(Some(v)) if wartosc_tekst(v) == t)
-            })
+            .filter(|r| matches!(pole_liczba(r, "type"), Ok(Some(v)) if wartosc_tekst(v) == t))
             .collect();
         typy.insert(t, blok_podsumowania(&wybrane)?);
     }
@@ -655,12 +608,7 @@ pub fn podsumuj(rekordy: &[Value]) -> Result<Value, BladBudowy> {
     out.insert("typy".to_owned(), Value::Object(typy));
     out.insert(
         "kanarek".to_owned(),
-        Value::Array(
-            zbierz_kanarki(&refs)?
-                .into_iter()
-                .map(Value::String)
-                .collect(),
-        ),
+        Value::Array(zbierz_kanarki(&refs)?.into_iter().map(Value::String).collect()),
     );
     let mut bledy = SumaLiczb::nowa();
     let mut bez = SumaLiczb::nowa();
@@ -725,7 +673,7 @@ pub fn historia(wyniki: &Path, agent: Option<&str>) -> Result<Vec<Value>, BladBu
                         return Err(BladBudowy::Rdzen(Blad::komunikat(
                             Rodzaj::BrakAtrybutu,
                             format!("'{}' object has no attribute 'get'", typ_pythona(inne)),
-                        )))
+                        )));
                     }
                 };
                 if pasuje {
@@ -742,7 +690,10 @@ pub fn odniesienie_path(wyniki: &Path, agent: &str) -> PathBuf {
 }
 
 fn z_koncowka(p: &Path, koncowka: &str) -> PathBuf {
-    let nazwa = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let nazwa = p
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let baza = nazwa.strip_suffix(".jsonl").unwrap_or(&nazwa);
     p.with_file_name(format!("{baza}{koncowka}"))
 }
@@ -776,23 +727,13 @@ pub fn ustaw_odniesienie(wyniki: &Path, agent: &str, przebieg: &Path) -> Result<
     let meta = z_koncowka(&dst, ".json");
     let mut wpis = Map::new();
     wpis.insert("agent".to_owned(), Value::String(agent.to_owned()));
-    wpis.insert(
-        "przebieg".to_owned(),
-        Value::String(nazwa_path(przebieg)),
-    );
-    zapisz_platformowo(
-        &meta,
-        &dumps(&Value::Object(wpis), false, false, None),
-    )?;
+    wpis.insert("przebieg".to_owned(), Value::String(nazwa_path(przebieg)));
+    zapisz_platformowo(&meta, &dumps(&Value::Object(wpis), false, false, None))?;
     Ok(dst)
 }
 
 fn liczba_ujemna_calkowita(n: i64) -> usize {
-    if n >= 0 {
-        n as usize
-    } else {
-        (-n) as usize
-    }
+    if n >= 0 { n as usize } else { (-n) as usize }
 }
 
 fn log_gamma(x: f64) -> f64 {
@@ -809,9 +750,7 @@ fn log_gamma(x: f64) -> f64 {
         0.000_000_000_009_984_797_223_877,
     ];
     if x < 0.5 {
-        return std::f64::consts::PI.ln()
-            - (std::f64::consts::PI * x).sin().abs().ln()
-            - log_gamma(1.0 - x);
+        return std::f64::consts::PI.ln() - (std::f64::consts::PI * x).sin().abs().ln() - log_gamma(1.0 - x);
     }
     let x = x - 1.0;
     let mut a = C[0];
@@ -849,8 +788,7 @@ pub fn p_znakow(wygrane: usize, przegrane: usize) -> f64 {
     }
     let nf = n as f64;
     let wf = wygrane as f64;
-    let log_term =
-        log_gamma(nf + 1.0) - log_gamma(wf + 1.0) - log_gamma(nf - wf + 1.0) - nf * 2.0_f64.ln();
+    let log_term = log_gamma(nf + 1.0) - log_gamma(wf + 1.0) - log_gamma(nf - wf + 1.0) - nf * 2.0_f64.ln();
     let mut term = log_term.exp();
     let mut suma = term;
     let mut k = wygrane;
@@ -885,10 +823,7 @@ pub fn porownaj(stare: &[Value], nowe: &[Value]) -> Result<Value, BladBudowy> {
         }
     }
     fn znajdz<'a>(lista: &'a [(String, Value)], id: &str) -> Option<&'a Value> {
-        lista
-            .iter()
-            .find(|(k, _)| k.as_str() == id)
-            .map(|(_, v)| v)
+        lista.iter().find(|(k, _)| k.as_str() == id).map(|(_, v)| v)
     }
     let mut wspolne: Vec<String> = Vec::new();
     let mut nieocenione: Vec<String> = Vec::new();
@@ -943,16 +878,8 @@ pub fn porownaj(stare: &[Value], nowe: &[Value]) -> Result<Value, BladBudowy> {
     }
     let klucze_a: BTreeSet<String> = a.iter().map(|(k, _)| k.clone()).collect();
     let klucze_b: BTreeSet<String> = b.iter().map(|(k, _)| k.clone()).collect();
-    let tylko_stare: Vec<Value> = klucze_a
-        .difference(&klucze_b)
-        .cloned()
-        .map(Value::String)
-        .collect();
-    let tylko_nowe: Vec<Value> = klucze_b
-        .difference(&klucze_a)
-        .cloned()
-        .map(Value::String)
-        .collect();
+    let tylko_stare: Vec<Value> = klucze_a.difference(&klucze_b).cloned().map(Value::String).collect();
+    let tylko_nowe: Vec<Value> = klucze_b.difference(&klucze_a).cloned().map(Value::String).collect();
     let mut m = Map::new();
     m.insert("wspolne".to_owned(), Value::Number((wspolne.len() as i64).into()));
     let delta = if delty.is_empty() {
@@ -983,22 +910,13 @@ pub fn porownaj(stare: &[Value], nowe: &[Value]) -> Result<Value, BladBudowy> {
     );
     m.insert(
         "bezpieczenstwo".to_owned(),
-        Value::Array(
-            bezpieczenstwo
-                .iter()
-                .cloned()
-                .map(Value::String)
-                .collect(),
-        ),
+        Value::Array(bezpieczenstwo.iter().cloned().map(Value::String).collect()),
     );
     m.insert(
         "p".to_owned(),
         Value::Number(
-            serde_json::Number::from_f64(zaokraglij(
-                p_znakow(wygrane.len(), przegrane.len()),
-                4,
-            ))
-            .unwrap_or_else(|| 0.into()),
+            serde_json::Number::from_f64(zaokraglij(p_znakow(wygrane.len(), przegrane.len()), 4))
+                .unwrap_or_else(|| 0.into()),
         ),
     );
     m.insert("tylko_stare".to_owned(), Value::Array(tylko_stare));
@@ -1064,10 +982,7 @@ pub fn trend(wyniki: &Path, agent: &str, n: i64) -> Result<Vec<Value>, BladBudow
         );
         m.insert(
             "zaliczone".to_owned(),
-            razem
-                .and_then(|r| r.get("zaliczone"))
-                .cloned()
-                .unwrap_or(Value::Null),
+            razem.and_then(|r| r.get("zaliczone")).cloned().unwrap_or(Value::Null),
         );
         m.insert(
             "n".to_owned(),
@@ -1138,20 +1053,14 @@ pub fn czytaj_env(plik: &Path) -> Result<HashMap<String, String>, BladBudowy> {
         let bez = linia.strip_prefix("export ").unwrap_or(linia);
         let (k, v) = bez.split_once('=').expect("znak z =");
         let klucz = system::py_strip(k).to_owned();
-        let wartosc = system::py_strip(v)
-            .trim_matches('"')
-            .trim_matches('\'')
-            .to_owned();
+        let wartosc = system::py_strip(v).trim_matches('"').trim_matches('\'').to_owned();
         out.insert(klucz, wartosc);
     }
     Ok(out)
 }
 
 /// OPENROUTER_API_KEY ze środowiska, a bez niego z `.env` hosta Hermesa.
-pub fn klucz_openroutera(
-    env: Option<&HashMap<String, OsString>>,
-    plik: Option<&Path>,
-) -> Result<String, BladBudowy> {
+pub fn klucz_openroutera(env: Option<&HashMap<String, OsString>>, plik: Option<&Path>) -> Result<String, BladBudowy> {
     let z_env = match env {
         None => std::env::var_os("OPENROUTER_API_KEY"),
         Some(e) => env_get(e, "OPENROUTER_API_KEY").cloned(),

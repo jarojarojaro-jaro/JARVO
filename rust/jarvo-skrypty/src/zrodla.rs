@@ -45,10 +45,7 @@ static RE_SHA256: LazyLock<Regex> =
 static RE_LICENCJA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\A(LICEN[CS]E|COPYING|NOTICE)(\.[A-Za-z]+)?\n?\z").expect("wzorzec licencji")
 });
-static RE_SPLIT_LOCKA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[\s=<>!~;@\[]").expect("wzorzec podziału wymagania"));
-static RE_CIAG_DALSZY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\\\r?\n").expect("wzorzec kontynuacji linii locka"));
+type Drzewo = (HashSet<String>, HashSet<String>, HashMap<String, String>);
 
 #[derive(Debug)]
 enum BladSkryptu {
@@ -336,7 +333,7 @@ fn drzewo(
     repo: &Path,
     sha: &str,
     env: &Env,
-) -> Wynik<(HashSet<String>, HashSet<String>, HashMap<String, String>)> {
+) -> Wynik<Drzewo> {
     let args = argumenty(&["ls-tree", "-r", "-d", "--name-only", sha]);
     let out = git(&args, Some(repo), 300, env)?;
     let katalogi: HashSet<String> = linie(&out)
@@ -765,7 +762,7 @@ fn pliki_paczki(dane: &[u8]) -> Wynik<Map<String, Value>> {
             .strip_prefix(&out_real)
             .map_err(|e| BladSkryptu::z_io(io::Error::other(e.to_string()), &p))?;
         let nazwa = as_posix(rel).replace('\\', "/");
-        let przycieta = nazwa.trim_start_matches(|c| c == '.' || c == '/');
+        let przycieta = nazwa.trim_start_matches(['.', '/']);
         let Some((_pierwszy, reszta)) = przycieta.split_once('/') else {
             continue;
         };

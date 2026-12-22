@@ -37,7 +37,7 @@ tools:
     install: {method: binary, spec: "vendor/natywne.yaml (camoufox, przy pierwszym użyciu: Windows, macOS, Linux; JARVO_CAMOUFOX); camoufox==0.5.6 + playwright==1.62.0 w venvie narzędzi"}
     integration: skill-script
     used_by_skills: [ostrozna-przegladarka, metoda-sherlocka]
-    healthcheck: "python3 @@REPO_DIR@@/shared/skills/ostrozna-przegladarka/scripts/ostrozna.py --sprawdz"
+    healthcheck: "jarvo skrypt ostrozna --sprawdz"
     autonomy: A1
     notes: "Zapasowa przeglądarka tylko po odmowie zwykłej (extract.py albo browser_exec z 403/429, „Just a moment…”, captcha; archiwum z blocked-page-recovery nie wystarcza): `ostrozna.py <url>`. Jedna naraz, ~0,8 GB RAM, 20 s odstępu i 30 stron domeny na dobę, robots.txt, bez klikania captchy i logowania; jej odmowa = blokada. Serwisy za Cloudflare zwykle odmawiają dalej."
   - name: exiftool

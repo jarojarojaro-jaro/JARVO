@@ -242,7 +242,7 @@ fn indeksuj_mapy<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, BladSkryptu
     }
 }
 
-fn indeksuj_liste<'a>(v: &'a Value, indeks: usize) -> Result<&'a Value, BladSkryptu> {
+fn indeksuj_liste(v: &Value, indeks: usize) -> Result<&Value, BladSkryptu> {
     match v {
         Value::Array(a) => a
             .get(indeks)
@@ -261,9 +261,9 @@ fn wartosc_str_py(v: &Value) -> String {
     }
 }
 
-fn obiekt_lub_pusty<'a>(
-    v: Option<&'a Value>,
-) -> Result<Option<&'a Map<String, Value>>, BladSkryptu> {
+fn obiekt_lub_pusty(
+    v: Option<&Value>,
+) -> Result<Option<&Map<String, Value>>, BladSkryptu> {
     match v {
         None => Ok(None),
         Some(x) if !prawdziwa(x) => Ok(None),
@@ -1062,11 +1062,10 @@ fn koszt(agent: &str, powtorzenia: i64, przebiegi: i64, repo: &Path) -> Result<V
 }
 
 fn proponujacy(fleet: &fleet::Fleet) -> Result<String, BladSkryptu> {
-    if let Ok(v) = std::env::var("JARVO_KUZNIA_MODEL") {
-        if !v.is_empty() {
+    if let Ok(v) = std::env::var("JARVO_KUZNIA_MODEL")
+        && !v.is_empty() {
             return Ok(v);
         }
-    }
     let evals_val = fleet.raw.get("evals");
     let puste = Value::Object(Map::new());
     let evals: &Value = match evals_val {
@@ -1128,7 +1127,7 @@ fn sedzia(agent: &str, repo: &Path) -> Result<Value, BladSkryptu> {
         .iter()
         .map(wartosc_str_py)
         .collect();
-    let s = ev::wybierz_sedziego(&judges, &model_agenta, None, &[prop.clone()])
+    let s = ev::wybierz_sedziego(&judges, &model_agenta, None, std::slice::from_ref(&prop))
         .map_err(BladSkryptu::z_budowy)?;
     let rozne = ev::rodzina(&s) != ev::rodzina(&prop)
         && ev::rodzina(&s) != ev::rodzina(&model_agenta);
@@ -1435,8 +1434,8 @@ fn raport(agent: &str, skill: &str, wynik: &Value, limity: &Value, meta: &Value)
         linie.push(format!("Uwagi: {}", join_elementow(Some(uwagi), "; ")?));
     }
     let cmp_val = pole_mapy(wynik, "porownanie")?;
-    if let Some(cmp) = obiekt_lub_pusty(cmp_val)? {
-        if !cmp.is_empty() {
+    if let Some(cmp) = obiekt_lub_pusty(cmp_val)?
+        && !cmp.is_empty() {
             let lepsze = dlugosc_pola(&Value::Object(cmp.clone()), "wygrane")?;
             let gorsze = dlugosc_pola(&Value::Object(cmp.clone()), "przegrane")?;
             let remisy = match cmp.get("remisy") {
@@ -1452,7 +1451,6 @@ fn raport(agent: &str, skill: &str, wynik: &Value, limity: &Value, meta: &Value)
                 "Scenariusze: lepsze {lepsze}, gorsze {gorsze}, remisy {remisy}; nowo zaliczone: {poprawy_show}; regresje: {regresje_show}"
             ));
         }
-    }
     let patch = wartosc_str_py(indeksuj_mapy(limity, "patch")?);
     linie.push(String::new());
     linie.push("## Zmiana".to_owned());
@@ -1527,6 +1525,8 @@ fn format_range_unified(start: usize, stop: usize) -> String {
     }
     format!("{beginning},{length}")
 }
+
+type Opcode = (&'static str, usize, usize, usize, usize);
 
 struct SeqMatcher<'a> {
     a: &'a [String],
@@ -1646,7 +1646,7 @@ impl<'a> SeqMatcher<'a> {
         non_adjacent
     }
 
-    fn get_opcodes(&self) -> Vec<(&'static str, usize, usize, usize, usize)> {
+    fn get_opcodes(&self) -> Vec<Opcode> {
         let mut i = 0usize;
         let mut j = 0usize;
         let mut answer = Vec::new();
@@ -1672,7 +1672,7 @@ impl<'a> SeqMatcher<'a> {
         answer
     }
 
-    fn get_grouped_opcodes(&self, n: usize) -> Vec<Vec<(&'static str, usize, usize, usize, usize)>> {
+    fn get_grouped_opcodes(&self, n: usize) -> Vec<Vec<Opcode>> {
         let mut codes = self.get_opcodes();
         if codes.is_empty() {
             codes.push(("equal", 0, 1, 0, 1));
@@ -1979,15 +1979,14 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
             &mut wywolanie,
         )?;
         let ok = pole_mapy(&w, "ok")?.and_then(Value::as_bool).unwrap_or(false);
-        if ok {
-            if let Some(mapa) = w.as_object_mut() {
+        if ok
+            && let Some(mapa) = w.as_object_mut() {
                 let tekst = mapa
                     .remove("tekst")
                     .and_then(|v| v.as_str().map(str::to_owned))
                     .unwrap_or_default();
                 zapisz_lf(&out, &tekst)?;
             }
-        }
         wypisz_stdout(&format!("{}\n", dumps(&w, false, false, None)));
         return Ok(if ok { 0 } else { 1 });
     }
