@@ -2575,8 +2575,11 @@ impl Drop for Most {
 }
 
 fn python_kandydaci() -> Vec<OsString> {
+    if let Some(v) = std::env::var_os("JARVO_HERMES_PYTHON").filter(|v| !v.is_empty()) {
+        return vec![v];
+    }
     let mut wynik = Vec::new();
-    for nazwa in ["JARVO_HERMES_PYTHON", "JARVO_TOOLS_PYTHON"] {
+    for nazwa in ["JARVO_TOOLS_PYTHON"] {
         if let Some(v) = std::env::var_os(nazwa).filter(|v| !v.is_empty())
             && !wynik.iter().any(|x: &OsString| x == &v)
         {
