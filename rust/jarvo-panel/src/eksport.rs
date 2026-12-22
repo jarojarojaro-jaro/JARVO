@@ -1227,7 +1227,7 @@ async fn edit_ujecie(State(stan): State<Arc<Stan>>, request: Request) -> Respons
         match wynik {
             Ok(Ok(_)) => {}
             Ok(Err(anim::BladAnim::Param(m))) => return odpowiedz_detail(400, &m),
-            Ok(Err(anim::BladAnim::Wewnetrzny(_))) | Err(_) => return blad_500(),
+            Ok(Err(anim::BladAnim::Wewnetrzny)) | Err(_) => return blad_500(),
         }
         parametry = Some(par);
     }

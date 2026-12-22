@@ -23,15 +23,15 @@ static KLUCZ_RE: LazyLock<Regex> =
 #[derive(Debug, Clone)]
 pub enum BladAnim {
     Param(String),
-    Wewnetrzny(String),
+    Wewnetrzny,
 }
 
 fn param(msg: String) -> BladAnim {
     BladAnim::Param(msg)
 }
 
-fn wewn(msg: String) -> BladAnim {
-    BladAnim::Wewnetrzny(msg)
+fn wewn() -> BladAnim {
+    BladAnim::Wewnetrzny
 }
 
 fn obetnij(s: &str, n: usize) -> String {
@@ -55,7 +55,7 @@ fn pole(p: &Value, i: usize) -> Result<Map<String, Value>, BladAnim> {
     }
     let typ_val = p.get("typ").cloned().unwrap_or(Value::Null);
     if matches!(&typ_val, Value::Array(_) | Value::Object(_)) {
-        return Err(wewn("unhashable type".to_owned()));
+        return Err(wewn());
     }
     let typ_ok = match &typ_val {
         Value::String(s) => TYPY.contains(&s.as_str()),
@@ -83,17 +83,17 @@ fn pole(p: &Value, i: usize) -> Result<Map<String, Value>, BladAnim> {
     if typ == "liczba" {
         let lo = match p.get("min") {
             None => 0.0,
-            Some(v) => float_py(v).ok_or_else(|| wewn("float()".to_owned()))?,
+            Some(v) => float_py(v).ok_or_else(wewn)?,
         };
         let hi = match p.get("max") {
             None => 1.0,
-            Some(v) => float_py(v).ok_or_else(|| wewn("float()".to_owned()))?,
+            Some(v) => float_py(v).ok_or_else(wewn)?,
         };
         if lo.partial_cmp(&hi) != Some(std::cmp::Ordering::Less) {
             return Err(param(format!("pole {klucz}: min < max")));
         }
         let krok = match p.get("krok") {
-            Some(v) if super::util::prawda(v) => float_py(v).ok_or_else(|| wewn("float()".to_owned()))?,
+            Some(v) if super::util::prawda(v) => float_py(v).ok_or_else(wewn)?,
             _ => (hi - lo) / 100.0,
         };
         out.insert("min".to_owned(), fnum(lo));
@@ -106,7 +106,7 @@ fn pole(p: &Value, i: usize) -> Result<Map<String, Value>, BladAnim> {
                 Value::Array(a) => a.clone(),
                 Value::String(s) => s.chars().map(|c| Value::String(c.to_string())).collect(),
                 Value::Object(o) => o.keys().map(|k| Value::String(k.clone())).collect(),
-                _ => return Err(wewn("'int' object is not iterable".to_owned())),
+                _ => return Err(wewn()),
             },
             _ => Vec::new(),
         };
@@ -259,8 +259,8 @@ pub fn wartosc(pole: &Map<String, Value>, v: &Value) -> Result<Value, BladAnim> 
 pub fn zapisz(anim: &Path, wartosci: &Value) -> Result<Vec<Map<String, Value>>, BladAnim> {
     let rodzic = anim.parent().unwrap_or_else(|| Path::new("."));
     let f = rodzic.join(PARAMETRY);
-    let tekst = fs::read_to_string(&f).map_err(|e| wewn(e.to_string()))?;
-    let mut data: Value = serde_json::from_str(&tekst).map_err(|e| wewn(e.to_string()))?;
+    let tekst = fs::read_to_string(&f).map_err(|_| wewn())?;
+    let mut data: Value = serde_json::from_str(&tekst).map_err(|_| wewn())?;
     let pola = schemat(&data)?;
     let Some(w_obj) = wartosci.as_object() else {
         return Err(param("brak wartości do zapisania".to_owned()));
@@ -303,10 +303,10 @@ pub fn zapisz(anim: &Path, wartosci: &Value) -> Result<Vec<Map<String, Value>>, 
     let nazwa = jarvo_rdzen::fundament::sciezka::nazwa_path(&f);
     let tmp = rodzic.join(format!(".{nazwa}.part"));
     let tresc = format!("{}\n", dumps(&data, false, false, Some(1)));
-    fs::write(&tmp, tresc.as_bytes()).map_err(|e| wewn(e.to_string()))?;
-    super::util::zamien(&tmp, &f).map_err(|e| {
+    fs::write(&tmp, tresc.as_bytes()).map_err(|_| wewn())?;
+    super::util::zamien(&tmp, &f).map_err(|_| {
         let _ = fs::remove_file(&tmp);
-        wewn(e.to_string())
+        wewn()
     })?;
     schemat(&data)
 }

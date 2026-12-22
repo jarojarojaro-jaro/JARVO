@@ -23,8 +23,6 @@ unsafe extern "C" {
 
 #[cfg(windows)]
 type Zadanie = Option<std::os::windows::io::OwnedHandle>;
-#[cfg(not(windows))]
-type Zadanie = ();
 
 /// Błąd uruchomienia jak w `przenosne.uruchom`: limit czasu ma pusty komunikat (`asyncio.TimeoutError`), a `_proc`
 /// zamienia go na `"Przekroczony czas"` (patrz `uruchom_capture`).
@@ -46,6 +44,7 @@ impl std::fmt::Display for BladProcesu {
 struct Stan {
     dziecko: Option<Child>,
     pid: u32,
+    #[cfg(windows)]
     zadanie: Zadanie,
     zakonczone: bool,
 }
@@ -241,13 +240,16 @@ pub fn uruchom_z_env(
     let stdout = dziecko.stdout.take();
     let stderr = dziecko.stderr.take();
     #[cfg(windows)]
-    let zadanie: Zadanie = Some(zadanie_uchwyt);
-    #[cfg(not(windows))]
-    let zadanie: Zadanie = ();
     let stan = Arc::new(Mutex::new(Stan {
         dziecko: Some(dziecko),
         pid,
-        zadanie,
+        zadanie: Some(zadanie_uchwyt),
+        zakonczone: false,
+    }));
+    #[cfg(not(windows))]
+    let stan = Arc::new(Mutex::new(Stan {
+        dziecko: Some(dziecko),
+        pid,
         zakonczone: false,
     }));
     let proces = Arc::new(Proces { stan: stan.clone() });

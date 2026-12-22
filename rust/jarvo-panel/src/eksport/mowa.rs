@@ -32,7 +32,6 @@ const ZAPAS_MAX: f64 = 0.2;
 const FRAZA: f64 = 0.25;
 const DUBEL_SLOWA: usize = 20;
 const DUBEL_ODSTEP: f64 = 6.0;
-const W_SLOWIE: f64 = 0.01;
 
 static FILLER_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\A(y+|e+|ee+m*|m+|h?m+|ym+|em+|uh+m*|um+|eh+m*|ah+|yhm+|mhm+)\z").expect("wzorzec wtrąceń")

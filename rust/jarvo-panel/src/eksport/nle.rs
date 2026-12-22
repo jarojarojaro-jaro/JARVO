@@ -219,7 +219,6 @@ pub struct Zrodlo {
 
 #[derive(Clone, Debug)]
 pub struct PrzejscieOs {
-    pub typ: String,
     pub kl: i64,
 }
 
@@ -241,25 +240,21 @@ pub struct ObrazEl {
     pub fy: f64,
     pub zoom: f64,
     pub kolor: Option<Value>,
-    pub glos: Option<String>,
     pub nazwa: String,
     pub przejscie: Option<PrzejscieOs>,
 }
 
 #[derive(Clone, Debug)]
 pub struct DzwiekEl {
-    pub nr: String,
     pub id: Value,
     pub zrodlo_idx: usize,
     pub od: i64,
     pub do_: i64,
     pub in_: f64,
-    pub out: f64,
     pub glosnosc: f64,
     pub fi: f64,
     pub fo: f64,
     pub nazwa: String,
-    pub przypiete: bool,
     pub warstwa: usize,
 }
 
@@ -498,10 +493,7 @@ pub fn os_nle(
             continue;
         }
         let tr = p.przejscia.get(n).and_then(|x| x.as_ref());
-        let przejscie = tr.map(|t| PrzejscieOs {
-            typ: t.typ.clone(),
-            kl: kl(t.d),
-        });
+        let przejscie = tr.map(|t| PrzejscieOs { kl: kl(t.d) });
         if let Some(t) = tr
             && t.typ != "fade"
         {
@@ -558,7 +550,6 @@ pub fn os_nle(
             fy: c.fy,
             zoom: c.zoom,
             kolor: c.color.clone(),
-            glos: c.voice.clone(),
             nazwa: nazwa_el,
             przejscie,
         });
@@ -619,18 +610,15 @@ pub fn os_nle(
             ));
         }
         dzwiek.push(DzwiekEl {
-            nr,
             id: id_val,
             zrodlo_idx: z_idx,
             od,
             do_,
             in_: m.in_,
-            out: m.out,
             glosnosc: m.volume,
             fi: m.fade_in,
             fo: m.fade_out,
             nazwa: nazwa_baza,
-            przypiete: r.and_then(|x| x.get("linked")).is_some_and(super::util::prawda),
             warstwa: 0,
         });
     }

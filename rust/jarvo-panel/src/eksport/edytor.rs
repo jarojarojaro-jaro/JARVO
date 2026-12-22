@@ -35,122 +35,12 @@ const FPS_ALLOWED: [i64; 5] = [24, 25, 30, 50, 60];
 const MAX_KROTSZY: f64 = 1080.0;
 const PRZEJSCIE_D: f64 = 0.5;
 const ROZMYCIE_PRZEJSCIA: f64 = 40.0;
-const SZUM_MAX: f64 = 600.0;
 
-const TYPO_MOTYWY: [&str; 14] = [
-    "czysty",
-    "kino",
-    "ulica",
-    "energia",
-    "elegancki",
-    "podcast",
-    "vlog",
-    "komiks",
-    "magazyn",
-    "tech",
-    "nowoczesny",
-    "retro",
-    "neon",
-    "show",
-];
-const TYPO_UKLADY: [&str; 7] = ["kolumna", "schodki", "srodek", "skos", "3d", "za", "rozrzut"];
-const TYPO_WEJSCIA: [&str; 7] = ["ciecie", "pop", "kontur", "maska", "pisanie", "zjazd", "skok"];
-const TYPO_WYJSCIA: [&str; 3] = ["ciecie", "zanik", "smuga"];
-const TYPO_STYLE: [&str; 7] = ["wypelnij", "kontur", "3d", "blask", "tlo", "obrys", "show"];
-const TYPO_KROJE: [&str; 83] = [
-    "bricolage",
-    "bricolageL",
-    "montserrat",
-    "montserratI",
-    "montserratL",
-    "unbounded",
-    "unboundedL",
-    "poppins",
-    "poppinsL",
-    "inter",
-    "interL",
-    "archivo",
-    "rubik",
-    "spartan",
-    "kanit",
-    "kanitI",
-    "outfit",
-    "syne",
-    "raleway",
-    "anton",
-    "bebas",
-    "barlow",
-    "barlowI",
-    "barlowL",
-    "oswald",
-    "teko",
-    "fjalla",
-    "staatliches",
-    "shoulders",
-    "saira",
-    "titan",
-    "baloo",
-    "balooL",
-    "nunito",
-    "paytone",
-    "dynapuff",
-    "coiny",
-    "grandstander",
-    "playfair",
-    "playfairI",
-    "instrument",
-    "instrumentI",
-    "abril",
-    "dmserif",
-    "dmserifI",
-    "lora",
-    "bodoni",
-    "cormorant",
-    "cormorantI",
-    "fraunces",
-    "alfaslab",
-    "yeseva",
-    "caveat",
-    "pacifico",
-    "dancing",
-    "lobster",
-    "kaushan",
-    "greatvibes",
-    "amatic",
-    "brush",
-    "patrick",
-    "graffiti",
-    "shrikhand",
-    "bangers",
-    "neon",
-    "grunge",
-    "righteous",
-    "bungee",
-    "monoton",
-    "pixel",
-    "glitch",
-    "bubbles",
-    "russo",
-    "blackops",
-    "sigmar",
-    "rammetto",
-    "space",
-    "spaceL",
-    "mono",
-    "audiowide",
-    "chakra",
-    "spaceMono",
-    "majorMono",
-];
 const TYPO_KAMERY: [&str; 3] = ["brak", "spokojna", "dynamiczna"];
 const TYPO_RUCHY: [&str; 4] = ["najazd", "odjazd", "przesuniecie", "brak"];
 const TYPO_KIERUNKI: [&str; 4] = ["lewo", "prawo", "gora", "dol"];
 const TYPO_KRZYWE: [&str; 2] = ["plynnie", "uderzenie"];
-const TYPO_OSTROSC: [&str; 2] = ["napis", "osoba"];
 const TYPO_EFEKTY: [&str; 2] = ["pierscien", "przejscie"];
-const EFEKT_KIERUNKI: [&str; 2] = ["lewo", "prawo"];
-const EFEKT_KOLEJNOSC: [&str; 2] = ["za-przod", "przod-za"];
-const EFEKT_SLEDZ: usize = 40;
 const KAMERA_Z_PRZOD: f64 = 0.8;
 const KAMERA_Z_TYL: f64 = 1.3;
 const KAMERA_ZMAX: f64 = 0.25;
@@ -185,10 +75,6 @@ const KARTA_DOMYSLNA: &str = "/dev/dri/renderD128";
 const KODER_ENV: &str = "JARVO_WIDEO_KODER";
 const LIMITER_EKSPORTU: &str = "aresample=192000,alimiter=limit=0.79:level=false,aresample=48000";
 
-static ROBOCZE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^(qa|arkusz|klatk[ai]|kandydaci|porownanie|galeria|wzor)\b|[-_](qa|arkusz|telefon|pasek)\b")
-        .expect("wzorzec plików roboczych")
-});
 static NAZYWO_ID_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\At_[0-9a-f]{4,32}\z").expect("wzorzec zadania"));
 static EDYCJA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"-edycja(?:-\d+)?\z").expect("wzorzec nazwy eksportu"));
@@ -212,10 +98,6 @@ impl BladEdycji {
 
 fn projekt(msg: impl Into<String>) -> BladEdycji {
     BladEdycji::Projekt(msg.into())
-}
-
-fn wartosc(msg: impl Into<String>) -> BladEdycji {
-    BladEdycji::Wartosc(msg.into())
 }
 
 fn wewn(msg: impl Into<String>) -> BladEdycji {
@@ -285,8 +167,6 @@ pub struct Przejscie {
 #[derive(Clone, Debug)]
 pub struct KameraPlan {
     pub styl: String,
-    pub przyslona: f64,
-    pub ostrosc: String,
 }
 
 #[derive(Clone, Debug)]
@@ -301,48 +181,23 @@ pub struct KameraRuch {
 #[derive(Clone, Debug)]
 pub struct Efekt {
     pub rodzaj: String,
-    pub kierunek: String,
-    pub predkosc: Option<f64>,
-    pub nachylenie: Option<f64>,
-    pub powtorz: Option<bool>,
-    pub kolejnosc: Option<String>,
-    pub sledz: Option<Vec<[f64; 3]>>,
 }
 
 #[derive(Clone, Debug)]
 pub struct Slowo {
     pub t: f64,
-    pub k: f64,
-    pub tekst: String,
     pub waga: i64,
-    pub linia: i64,
-    pub glebia: Option<i64>,
-    pub kolor: Option<String>,
-    pub kroj: Option<String>,
-    pub styl: Option<String>,
-    pub plyta: Option<bool>,
-    pub wejscie: Option<String>,
-    pub wielkie: Option<bool>,
-    pub skala: Option<f64>,
     pub z: Option<f64>,
 }
 
 #[derive(Clone, Debug)]
 pub struct Blok {
-    pub id: String,
     pub start: f64,
     pub end: f64,
-    pub uklad: String,
     pub x: f64,
     pub y: f64,
-    pub w: f64,
-    pub rot: f64,
-    pub tilt: f64,
-    pub rozmiar: f64,
     pub warstwa: String,
     pub slowa: Vec<Slowo>,
-    pub wejscie: Option<String>,
-    pub wyjscie: Option<String>,
     pub z: Option<f64>,
     pub kamera: Option<KameraRuch>,
     pub efekt: Option<Efekt>,
@@ -350,10 +205,6 @@ pub struct Blok {
 
 #[derive(Clone, Debug)]
 pub struct Typo {
-    pub motyw: String,
-    pub akcent: Option<String>,
-    pub paleta: Option<Vec<String>>,
-    pub odstep: Option<String>,
     pub kamera: Option<KameraPlan>,
     pub bloki: Vec<Blok>,
 }
@@ -390,10 +241,6 @@ pub fn auto_srt_path(src: &Path) -> PathBuf {
 
 pub fn czy_nazywo_id(s: &str) -> bool {
     NAZYWO_ID_RE.is_match(s)
-}
-
-pub fn plik_roboczy(p: &Path) -> bool {
-    ROBOCZE_RE.is_match(&super::util::stem_py(p))
 }
 
 fn even(n: f64) -> i64 {
@@ -456,13 +303,6 @@ pub fn afade(fi: f64, fo: f64, st: f64, d: f64) -> String {
     out.join(",")
 }
 
-fn bez_bool(v: Option<&Value>) -> Option<&Value> {
-    match v {
-        Some(Value::Bool(_)) => None,
-        inne => inne,
-    }
-}
-
 fn kamera_ruch_norm(raw: Option<&Value>, n_slow: usize) -> Option<KameraRuch> {
     let raw = raw?.as_object()?;
     let ruch = match raw.get("ruch") {
@@ -517,100 +357,16 @@ fn efekt_norm(raw: Option<&Value>) -> Option<Efekt> {
         Some(Value::String(s)) if TYPO_EFEKTY.contains(&s.as_str()) => s.clone(),
         _ => return None,
     };
-    let pier = rodzaj == "pierscien";
-    let kierunek = match raw.get("kierunek") {
-        Some(Value::String(s)) if EFEKT_KIERUNKI.contains(&s.as_str()) => s.clone(),
-        _ => if pier { "lewo" } else { "prawo" }.to_owned(),
-    };
-    let mut e = Efekt {
-        rodzaj,
-        kierunek,
-        predkosc: None,
-        nachylenie: None,
-        powtorz: None,
-        kolejnosc: None,
-        sledz: None,
-    };
-    if pier {
-        e.predkosc = Some(py_round(num_val(bez_bool(raw.get("predkosc")), 5.0, 180.0, 40.0), 2));
-        e.nachylenie = Some(py_round(num_val(bez_bool(raw.get("nachylenie")), -40.0, 40.0, 14.0), 2));
-        if matches!(raw.get("powtorz"), Some(Value::Bool(false))) {
-            e.powtorz = Some(false);
-        }
-    } else {
-        e.kolejnosc = Some(match raw.get("kolejnosc") {
-            Some(Value::String(s)) if EFEKT_KOLEJNOSC.contains(&s.as_str()) => s.clone(),
-            _ => "za-przod".to_owned(),
-        });
-    }
-    let mut sledz: Vec<[f64; 3]> = Vec::new();
-    if let Some(arr) = raw.get("sledz").and_then(Value::as_array) {
-        for q in arr {
-            let Some(q) = q.as_array() else {
-                continue;
-            };
-            if q.len() != 3 {
-                continue;
-            }
-            let liczba = |v: &Value| matches!(v, Value::Number(n) if n.as_f64().is_some_and(f64::is_finite));
-            if !q.iter().all(liczba) {
-                continue;
-            }
-            sledz.push([
-                py_round(num_val(Some(&q[0]), 0.0, MAX_DURATION, 0.0), 3),
-                py_round(num_val(Some(&q[1]), -1.0, 1.0, 0.0), 4),
-                py_round(num_val(Some(&q[2]), -1.0, 1.0, 0.0), 4),
-            ]);
-        }
-    }
-    if !sledz.is_empty() {
-        sledz.sort_by(|a, b| a[0].partial_cmp(&b[0]).unwrap_or(std::cmp::Ordering::Equal));
-        sledz.truncate(EFEKT_SLEDZ);
-        e.sledz = Some(sledz);
-    }
-    Some(e)
+    Some(Efekt { rodzaj })
 }
 
 pub fn normalize_typo(raw: Option<&Value>, total: f64) -> Typo {
     let pusta = Map::new();
     let raw = raw.and_then(Value::as_object).unwrap_or(&pusta);
-    let motyw = match raw.get("motyw") {
-        Some(Value::String(s)) if TYPO_MOTYWY.contains(&s.as_str()) => s.clone(),
-        _ => "czysty".to_owned(),
-    };
-    let akcent = match raw.get("akcent") {
-        Some(Value::String(s)) if super::kolor::hex_match(s) => Some(s.clone()),
-        _ => None,
-    };
-    let paleta = raw.get("paleta").and_then(Value::as_array).map(|a| {
-        let mut out: Vec<String> = Vec::new();
-        for x in a {
-            if let Value::String(s) = x
-                && super::kolor::hex_match(s)
-            {
-                out.push(s.to_uppercase());
-                if out.len() == 4 {
-                    break;
-                }
-            }
-        }
-        out
-    });
-    let paleta = paleta.filter(|v| !v.is_empty());
-    let odstep = if matches!(raw.get("odstep"), Some(Value::String(s)) if s == "tusz") {
-        Some("tusz".to_owned())
-    } else {
-        None
-    };
     let kamera = raw.get("kamera").and_then(Value::as_object).map(|k| KameraPlan {
         styl: match k.get("styl") {
             Some(Value::String(s)) if TYPO_KAMERY.contains(&s.as_str()) => s.clone(),
             _ => "brak".to_owned(),
-        },
-        przyslona: py_round(num_val(k.get("przyslona"), 0.0, 1.0, 0.5), 3),
-        ostrosc: match k.get("ostrosc") {
-            Some(Value::String(s)) if TYPO_OSTROSC.contains(&s.as_str()) => s.clone(),
-            _ => "napis".to_owned(),
         },
     });
     let mut bloki: Vec<Blok> = Vec::new();
@@ -632,106 +388,37 @@ pub fn normalize_typo(raw: Option<&Value>, total: f64) -> Typo {
                 let Some(w) = w.as_object() else {
                     continue;
                 };
-                let tekst = py_strip(&str_or_empty(w.get("tekst"))).to_owned();
-                if tekst.is_empty() {
+                let tekst = str_or_empty(w.get("tekst"));
+                if py_strip(&tekst).is_empty() {
                     continue;
                 }
                 let t = num_val(w.get("t"), 0.0, e - s, 0.0);
-                let k_val = num_val(w.get("k"), t, e - s, t);
                 let waga = num_val(w.get("waga"), 0.0, 3.0, 1.0).trunc() as i64;
-                let linia = num_val(w.get("linia"), 0.0, MAX_TYPO_WORDS as f64, slowa.len() as f64).trunc() as i64;
-                let glebia = match w.get("glebia") {
-                    Some(v) if py_eq(v, &Value::from(1)) => Some(1),
-                    Some(v) if py_eq(v, &Value::from(-1)) => Some(-1),
-                    _ => None,
-                };
-                let kolor = match w.get("kolor") {
-                    Some(Value::String(s)) if super::kolor::hex_match(s) => Some(s.clone()),
-                    _ => None,
-                };
-                let kroj = match w.get("kroj") {
-                    Some(Value::String(s)) if TYPO_KROJE.contains(&s.as_str()) => Some(s.clone()),
-                    _ => None,
-                };
-                let styl = match w.get("styl") {
-                    Some(Value::String(s)) if TYPO_STYLE.contains(&s.as_str()) => Some(s.clone()),
-                    _ => None,
-                };
-                let plyta = if matches!(w.get("plyta"), Some(Value::Bool(true))) {
-                    Some(true)
-                } else {
-                    None
-                };
-                let wejscie = match w.get("wejscie") {
-                    Some(Value::String(s)) if TYPO_WEJSCIA.contains(&s.as_str()) => Some(s.clone()),
-                    _ => None,
-                };
-                let wielkie = match w.get("wielkie") {
-                    Some(Value::Bool(b)) => Some(*b),
-                    _ => None,
-                };
-                let skala = match w.get("skala") {
-                    Some(v) if !v.is_null() => Some(py_round(num_val(Some(v), 0.3, 3.0, 1.0), 3)),
-                    _ => None,
-                };
                 let z = match w.get("z") {
                     Some(v) if !v.is_null() => Some(py_round(num_val(Some(v), 0.3, 3.0, 1.0), 3)),
                     _ => None,
                 };
                 slowa.push(Slowo {
                     t: py_round(t, 3),
-                    k: py_round(k_val, 3),
-                    tekst: tekst.chars().take(40).collect(),
                     waga,
-                    linia,
-                    glebia,
-                    kolor,
-                    kroj,
-                    styl,
-                    plyta,
-                    wejscie,
-                    wielkie,
-                    skala,
                     z,
                 });
             }
             if slowa.is_empty() {
                 continue;
             }
-            let id = if prawda_opt(b.get("id")) {
-                str_py(b.get("id"))
-            } else {
-                format!("b{}", bloki.len())
-            };
             let kamera_bloku = kamera_ruch_norm(b.get("kamera"), slowa.len());
             let nb = Blok {
-                id: id.chars().take(32).collect(),
                 start: py_round(s, 3),
                 end: py_round(e, 3),
-                uklad: match b.get("uklad") {
-                    Some(Value::String(s)) if TYPO_UKLADY.contains(&s.as_str()) => s.clone(),
-                    _ => "kolumna".to_owned(),
-                },
                 x: py_round(num_val(b.get("x"), 0.0, 1.0, 0.5), 4),
                 y: py_round(num_val(b.get("y"), 0.0, 1.0, 0.3), 4),
-                w: py_round(num_val(b.get("w"), 0.15, 1.0, 0.62), 4),
-                rot: py_round(num_val(b.get("rot"), -45.0, 45.0, 0.0), 2),
-                tilt: py_round(num_val(b.get("tilt"), -45.0, 45.0, 0.0), 2),
-                rozmiar: py_round(num_val(b.get("rozmiar"), 0.3, 3.0, 1.0), 3),
                 warstwa: if matches!(b.get("warstwa"), Some(Value::String(s)) if s == "tyl") {
                     "tyl".to_owned()
                 } else {
                     "przod".to_owned()
                 },
                 slowa,
-                wejscie: match b.get("wejscie") {
-                    Some(Value::String(s)) if TYPO_WEJSCIA.contains(&s.as_str()) => Some(s.clone()),
-                    _ => None,
-                },
-                wyjscie: match b.get("wyjscie") {
-                    Some(Value::String(s)) if TYPO_WYJSCIA.contains(&s.as_str()) => Some(s.clone()),
-                    _ => None,
-                },
                 z: match b.get("z") {
                     Some(v) if !v.is_null() => Some(py_round(num_val(Some(v), 0.3, 3.0, 1.0), 3)),
                     _ => None,
@@ -743,14 +430,7 @@ pub fn normalize_typo(raw: Option<&Value>, total: f64) -> Typo {
         }
     }
     bloki.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap_or(std::cmp::Ordering::Equal));
-    Typo {
-        motyw,
-        akcent,
-        paleta,
-        odstep,
-        kamera,
-        bloki,
-    }
+    Typo { kamera, bloki }
 }
 
 fn karaoke_words(t: &Map<String, Value>) -> Option<Vec<String>> {
@@ -1749,7 +1429,6 @@ fn kamera_filter(typo: &Typo, f: f64) -> String {
 
 #[derive(Clone, Debug)]
 pub struct Koder {
-    pub rodzaj: &'static str,
     pub wejscie: Vec<String>,
     pub wyjscie: Vec<String>,
     pub koniec: &'static str,
@@ -1890,7 +1569,6 @@ pub fn koder_wideo(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64, i6
     };
     if let Some(karta) = karta {
         return Ok(Koder {
-            rodzaj: "vaapi",
             wejscie: vec!["-vaapi_device".to_owned(), karta],
             wyjscie: vaapi_wyjscie(crf, preset, limity, wymiar),
             koniec: VAAPI_KONIEC,
@@ -1930,7 +1608,6 @@ pub fn koder_wideo(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64, i6
         ]);
     }
     Ok(Koder {
-        rodzaj: "cpu",
         wejscie: Vec::new(),
         wyjscie,
         koniec: "",
@@ -2490,10 +2167,6 @@ pub struct Narzedzia {
     pub ffmpeg: Option<String>,
     pub ffprobe: Option<String>,
     pub stt: Option<String>,
-}
-
-pub fn stt_bin() -> Option<String> {
-    super::proces::stt_bin()
 }
 
 pub fn tools() -> Narzedzia {

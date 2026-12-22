@@ -163,34 +163,11 @@ const KOLOR_WYKONCZENIE: [(&str, f64, f64); 5] = [
     ("ziarno", 0.0, 1.0),
 ];
 
-fn st_val(v: StVal) -> Value {
-    match v {
-        SI(i) => Value::from(i),
-        SF(f) => fnum(f),
-    }
-}
-
 fn st_f64(v: StVal) -> f64 {
     match v {
         SI(i) => i as f64,
         SF(f) => f,
     }
-}
-
-fn kolor_domyslne_map(look: &str) -> Map<String, Value> {
-    let mut out = Map::new();
-    if let Some(st) = styl(look) {
-        for (k, v) in st {
-            if KOLOR_SUWAKI.contains(k) {
-                out.insert((*k).to_owned(), st_val(*v));
-            }
-        }
-    }
-    out
-}
-
-pub fn kolor_domyslne(look: &str) -> Value {
-    Value::Object(kolor_domyslne_map(look))
 }
 
 fn krzywa_norm(raw: Option<&Value>) -> Option<Vec<(f64, f64)>> {
@@ -540,44 +517,6 @@ pub fn kolor_look_plik(nazwa: &str) -> Option<PathBuf> {
         }
     }
     None
-}
-
-pub fn kolor_look_domyslne(nazwa: &str) -> Value {
-    let p = kolor_look_plik(nazwa);
-    let mut rec: Map<String, Value> = Map::new();
-    if let Some(p) = &p
-        && super::util::sufiks_py(p).to_lowercase() == ".json"
-        && let Ok(tekst) = fs::read_to_string(p)
-        && let Ok(Value::Object(m)) = serde_json::from_str::<Value>(&tekst)
-    {
-        rec = m;
-    }
-    let wyk = match kolor_norm(&Value::Object({
-        let mut m = Map::new();
-        m.insert(
-            "wykonczenie".to_owned(),
-            rec.get("wykonczenie").cloned().unwrap_or(Value::Null),
-        );
-        m
-    })) {
-        Some(v) => v
-            .get("wykonczenie")
-            .cloned()
-            .unwrap_or_else(|| Value::Object(Map::new())),
-        None => Value::Object(Map::new()),
-    };
-    let wyk = if super::util::prawda(&wyk) {
-        wyk
-    } else {
-        Value::Object(Map::new())
-    };
-    let mut out = Map::new();
-    out.insert(
-        "sila".to_owned(),
-        fnum(py_round(num_val(rec.get("sila"), 0.0, 1.0, KOLOR_LOOK_SILA), 3)),
-    );
-    out.insert("wykonczenie".to_owned(), wyk);
-    Value::Object(out)
 }
 
 type LutKoloru = Vec<(f64, f64, f64)>;
@@ -1038,13 +977,11 @@ pub fn kolor_lut_plik(raw: &Value, katalog: Option<&Path>) -> Option<PathBuf> {
 
 #[derive(Clone, Debug)]
 pub struct HdrOpis {
-    pub rodzaj: String,
     pub tonemap: bool,
     pub trc: String,
     pub prim: String,
     pub mat: String,
     pub range: String,
-    pub uwaga: Option<String>,
 }
 
 pub fn sdr_filter(h: Option<&HdrOpis>) -> String {
@@ -1078,22 +1015,18 @@ pub fn kolor_wejscie(raw: &Value, sdr: &str) -> String {
     match wej.as_deref() {
         Some("rec709") | Some("log") => String::new(),
         Some("hlg") if sdr.is_empty() => sdr_filter(Some(&HdrOpis {
-            rodzaj: "hlg".to_owned(),
             tonemap: true,
             trc: "arib-std-b67".to_owned(),
             prim: "bt2020".to_owned(),
             mat: "bt2020nc".to_owned(),
             range: "tv".to_owned(),
-            uwaga: None,
         })),
         Some("pq") if sdr.is_empty() => sdr_filter(Some(&HdrOpis {
-            rodzaj: "pq".to_owned(),
             tonemap: true,
             trc: "smpte2084".to_owned(),
             prim: "bt2020".to_owned(),
             mat: "bt2020nc".to_owned(),
             range: "tv".to_owned(),
-            uwaga: None,
         })),
         _ => sdr.to_owned(),
     }
@@ -1114,7 +1047,10 @@ pub fn kolor_wykonczenie(wyk: Option<&Value>, etykieta: &str, bok: i64) -> Strin
     let winieta = liczba("winieta");
     if winieta != 0.0 {
         let k = WINIETA_ROG * winieta;
-        let d = "hypot(2*(X+0.5)/W-1,((Y+0.5)/H-0.42)/0.58)/sqrt(2)";
+        let d = format!(
+            "hypot(2*(X+0.5)/W-1,((Y+0.5)/H-{WINIETA_Y0})/{})/sqrt(2)",
+            1.0 - WINIETA_Y0
+        );
         let m = format!("65535*(1-{}*pow(min(1,{d}),2.5))", f_liczba(k));
         let n = WINIETA_MASKA;
         out.push(format!(

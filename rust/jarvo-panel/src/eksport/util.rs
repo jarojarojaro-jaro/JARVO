@@ -9,25 +9,10 @@ use jarvo_rdzen::fundament::json::{parsuj, prawdziwa, repr_wartosci, tekst_pytho
 pub use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
 use jarvo_rdzen::fundament::sciezka::{nazwa_path, rodzic_pathlib, z_nazwa};
 use jarvo_rdzen::hq_hq_core::with_suffix;
-use serde_json::{Map, Number, Value};
+use serde_json::{Number, Value};
 
 pub fn fnum(x: f64) -> Value {
     Number::from_f64(x).map_or(Value::Null, Value::Number)
-}
-
-pub fn liczba_val(v: Option<&Value>) -> f64 {
-    match v {
-        Some(Value::Bool(b)) => {
-            if *b {
-                1.0
-            } else {
-                0.0
-            }
-        }
-        Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0),
-        Some(Value::String(s)) => parsuj::<f64>(s).unwrap_or(0.0),
-        _ => 0.0,
-    }
 }
 
 /// `float(v)` z Pythona: `None`, gdy konwersja się nie udaje.
@@ -66,10 +51,6 @@ pub fn int_py(v: &Value) -> Option<i128> {
         }
         Value::String(s) => parsuj::<i128>(s),
     }
-}
-
-pub fn int_py_opt(v: Option<&Value>) -> Option<i128> {
-    v.and_then(int_py)
 }
 
 /// `_num(v, lo, hi, default)` z edytora.
@@ -410,8 +391,4 @@ pub fn tempdir() -> PathBuf {
         }
         PathBuf::from(".")
     }
-}
-
-pub fn mapa() -> Map<String, Value> {
-    Map::new()
 }

@@ -46,15 +46,6 @@ pub fn glos_opoznienie(poziom: Option<&str>) -> f64 {
     }
 }
 
-pub fn glos_auto(tlo: Option<f64>) -> &'static str {
-    match tlo {
-        None => "sredni",
-        Some(t) if t <= -60.0 => "lekki",
-        Some(t) if t > -42.0 => "mocny",
-        _ => "sredni",
-    }
-}
-
 pub fn glos_filter(poziom: Option<&str>, tlo: Option<f64>) -> String {
     let Some(poziom) = poziom else {
         return String::new();
@@ -221,16 +212,6 @@ pub fn rola_audio(m: &Value, path: &Path, d: f64) -> String {
     } else {
         "efekt".to_owned()
     }
-}
-
-pub fn rola_niepewna(m: &Value, path: &Path, d: f64) -> bool {
-    let ma_role = matches!(m.get("rola"), Some(Value::String(r)) if ROLE_AUDIO.contains(&r.as_str()));
-    let ma_voice = m.get("voice").is_some_and(super::util::prawda);
-    !ma_role
-        && !ma_voice
-        && rola_z_nazwy(m, path).is_none()
-        && crate::media::media_kind(path) != Some("video")
-        && d >= MUZYKA_MIN
 }
 
 pub fn sciszanie_norm(raw: Option<&Value>) -> Option<f64> {
