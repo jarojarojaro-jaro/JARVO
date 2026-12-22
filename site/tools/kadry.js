@@ -14,14 +14,14 @@ const cmd = (method, params = {}) => new Promise((r) => { wait.set(++id, r); ws.
 const ev = async (expression) => (await cmd("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result.value;
 await cmd("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
 await cmd("Page.navigate", { url }); await sleep(2000);
-// miejsce przewinięcia, w którym platforma stoi na podłodze kolejnych pięter (piksel rysunku = 3 px)
-const at = await ev(`[...document.querySelectorAll("[data-pietro]")].map((e, i) => i ? e.getBoundingClientRect().bottom + scrollY - innerHeight + (i === 5 ? 0 : 84) : 0)`);
+// miejsce przewinięcia, w którym platforma stoi na podłodze kolejnych pięter
+const at = await ev(`[...document.querySelectorAll("[data-pietro]")].map((e, i) => i ? e.getBoundingClientRect().bottom + scrollY - innerHeight : 0)`);
 const go = async (u, ms) => { const i = Math.min(4, Math.floor(u)); await ev(`scrollTo(0, ${at[i] + (at[i + 1] - at[i]) * (u - i)})`); await sleep(ms); };
 for (const [name, u, ms] of [["dach", 0, 2000], ["terminal", 1, 2000], ["plan", 1.97, 2500], ["build", 2.68, 230], ["review", 3.5, 2000], ["morze", 5, 6300]]) {
   if (name === "build") await go(2.6, 2500);
   await go(u, ms);
   const data = await ev(`(() => { const s = document.querySelector("#scena"), wide = ${name === "morze"}, c = document.createElement("canvas");
-    c.width = wide ? 480 : 200; c.height = 192; c.getContext("2d").drawImage(s, wide ? 0 : -(317 - 100), -(s.height - 44 - 186)); return c.toDataURL("image/webp", 1); })()`);
+    c.width = wide ? 480 : 200; c.height = 192; c.getContext("2d").drawImage(s, wide ? 0 : -(317 - 100), -(s.height - (wide ? 44 : 16) - 186)); return c.toDataURL("image/webp", 1); })()`);
   fs.writeFileSync(`${out}/kadr-${name}.webp`, Buffer.from(data.split(",")[1], "base64"));
   console.log(name, fs.statSync(`${out}/kadr-${name}.webp`).size);
 }

@@ -15,10 +15,10 @@ i stronę, `index.html` na końcu, bez `tools/` i README. Nie kasuje starych pli
   światła) to jeden canvas przyklejony do ekranu, rysowany w `app.js`. Gwiazdy to dwa małe canvasy, które omijają napisy.
 - **Ostre piksele:** jednostką świata jest `--p` (tyle pikseli CSS ma jeden piksel rysunku). `app.js` dobiera ją tak,
   żeby wypadała całkowita liczba pikseli ekranu; w `style.css` są wartości na wypadek braku JS.
-- **Piętro mieści się w oknie:** wysokość pięter idzie za wysokością okna (z minimum i maksimum w `style.css`), tak że gdy
-  winda stoi na podłodze, widać napis, robota, rzeczy na dole i podłogę naraz. Praca na piętrze (stałe `INK`, `BUILD`,
-  `REVIEW`, `LAMP` w `app.js`) kończy się przed podłogą. Na niskim oknie obcinana jest góra tła, dlatego w `tools/swiat.py`
-  wszystko, co ważne, stoi do 170 pikseli rysunku nad podłogą.
+- **Piętro na jeden ekran:** piętro wypełnia okno i stoi w nim całe, gdy winda jest na podłodze; na wysokim oknie rośnie
+  wolniej niż okno (`style.css`). Praca na piętrze (stałe `INK`, `BUILD`, `REVIEW`, `LAMP` w `app.js`) kończy się przed
+  podłogą. Na niskim oknie obcinana jest góra tła, dlatego w `tools/swiat.py` wszystko, co ważne, stoi do 200 pikseli
+  rysunku nad podłogą.
 - **Dwa układy:** szeroki (treść po lewej, winda po prawej) i wąski (napis piętra na stropie, pod nim sala). Warunek
   jest w `style.css` i jako `WIDE` w `app.js`; muszą być takie same.
 - **Bez JS i przy `prefers-reduced-motion`:** zamiast canvasa stoją gotowe kadry (`assets/kadr-*.webp`). Bez JS polecenia

@@ -137,10 +137,10 @@ def dach():
     return a
 
 
-# Piętra mają 232 piksele z podłogą (16). Okno pokazuje je w całości: na niskim oknie strona obcina górę tła,
-# więc wszystko, co ważne, stoi do 170 pikseli nad podłogą. Pod napisem po lewej (x do ok. 265) rzeczy mają do 72,
+# Piętra mają do 300 pikseli z podłogą (16). Okno pokazuje je w całości: na niskim oknie strona obcina górę tła,
+# więc wszystko, co ważne, stoi do 200 pikseli nad podłogą. Pod napisem po lewej (x do ok. 265) rzeczy mają do 66,
 # wyższe stoją przy szybie (x 270-315) i po prawej.
-PH = 232
+PH = 300
 
 
 # ---------------------------------------------------------------- poddasze: terminal
@@ -149,7 +149,7 @@ def term():
     f = PH - 16
     for x in range(0, W, 40):
         a.rect(x, 0, 1, f, "m1"); a.rect(x + 1, 0, 1, f, "1C2331")
-    for y in (36, 116):
+    for y in (f - 100, f - 180, f - 260):
         a.rect(0, y, W, 1, "m1"); a.rect(0, y + 1, W, 1, "1C2331")
     shaft(a, 0, f, "m1", "m4", "m6", "m0")
     # kable z terminala do szafy
@@ -222,22 +222,18 @@ def cien():
 
 # ---------------------------------------------------------------- PLAN: papierowa pracownia
 def mini(a, x, y, k):
-    """Szkic latarni w miniaturze: trzy podejścia do tego samego pomysłu."""
+    """Szkic latarni w miniaturze: 1 sama kreska, 2 z kolorem."""
     c = "m3"
-    if k == 0:
-        a.rect(x + 5, y, 2, 3, c); a.box(x + 2, y + 3, 8, 6, "w0", c); a.box(x + 3, y + 8, 6, 14, "w0", c); a.rect(x, y + 22, 12, 1, c)
-    elif k == 1:
-        for j in range(4):
-            a.rect(x + 5 - j, y + j, 2 + j * 2, 1, "c4")
-        a.box(x + 2, y + 4, 8, 6, "w0", c); a.line(x + 3, y + 10, x + 1, y + 22, c); a.line(x + 8, y + 10, x + 10, y + 22, c); a.rect(x - 1, y + 22, 14, 1, c)
+    for j in range(4):
+        a.rect(x + 5 - j, y + j, 2 + j * 2, 1, "c4")
+    a.box(x + 2, y + 4, 8, 6, "w0" if k == 1 else "l3", c)
+    if k == 1:
+        a.line(x + 3, y + 10, x + 1, y + 22, c); a.line(x + 8, y + 10, x + 10, y + 22, c)
     else:
-        for j in range(4):
-            a.rect(x + 5 - j, y + j, 2 + j * 2, 1, "c4")
-        a.box(x + 2, y + 4, 8, 6, "l3", c)
         for j in range(12):
             w = 6 + j // 3
             a.rect(x + 6 - w // 2, y + 10 + j, w, 1, "c4" if j // 3 % 2 else "w2")
-        a.rect(x - 1, y + 22, 14, 1, c)
+    a.rect(x - 1, y + 22, 14, 1, c)
 
 
 def plan():
@@ -277,22 +273,19 @@ def plan():
         a.rect(198 - j, t - 34 + j, 8 + j * 2, 1, "c4" if j < 7 else "c3")
     a.rect(194, t - 25, 16, 2, "l3")
     # rulony w koszu
-    for k, (x, h, c) in enumerate(((236, 46, "w0"), (244, 58, "w2"), (252, 42, "w0"), (260, 52, "c4"))):
+    for k, (x, h, c) in enumerate(((271, 46, "w0"), (279, 58, "w2"), (287, 42, "w0"), (295, 52, "c4"))):
         a.box(x, f - h, 9, h, c, "m3"); a.rect(x + 3, f - h + 2, 3, 2, "m3")
-    a.box(232, f - 28, 41, 28, "m4", "m1", "m6", "m2")
-    for x in range(237, 271, 6):
+    a.box(267, f - 28, 41, 28, "m4", "m1", "m6", "m2")
+    for x in range(272, 306, 6):
         a.rect(x, f - 24, 2, 20, "m3")
-    # trzy szkice tego samego pomysłu przy szybie
-    for k, (x, y) in enumerate(((279, 164), (275, 124), (280, 84))):
+    # dwa podejścia do tego samego pomysłu przy szybie
+    for k, (x, y) in ((1, (268, 172)), (2, (278, 124))):
         a.rect(x + 2, f - y + 2, 32, 34, "w3"); a.box(x, f - y, 32, 34, "w0", "m4"); a.rect(x + 15, f - y - 1, 3, 3, "c4")
         mini(a, x + 10, f - y + 6, k)
-    a.line(291, f - 128, 291, f - 126, "c4"); a.line(291, f - 88, 291, f - 86, "c4")
-    a.box(284, f - 36, 24, 36, "m3", "m1", "m5", "m2"); a.rect(288, f - 28, 16, 1, "m1"); a.rect(293, f - 24, 6, 2, "m6")       # szafka przy szybie
-    a.box(290, f - 46, 12, 11, "w1", "m1", "w0", "w3"); a.rect(292, f - 54, 2, 9, "c4"); a.rect(296, f - 57, 2, 12, "l2"); a.rect(299, f - 52, 1, 7, "m2")
     # szkice przypięte po prawej: strona, wideo, dokument, badania
     def pin(x, y, w, h, c="w0"):
         a.rect(x + 2, y + 2, w, h, "w3"); a.box(x, y, w, h, c, "m4"); a.rect(x + w // 2 - 1, y - 1, 3, 3, "c4")
-    y = f - 164
+    y = f - 172
     pin(492, y, 40, 34)
     a.rect(495, y + 7, 34, 1, "m5"); a.rect(497, y + 4, 2, 1, "c4"); a.rect(500, y + 4, 2, 1, "m6"); a.rect(497, y + 11, 18, 3, "m4"); a.rect(497, y + 16, 14, 1, "m6"); a.rect(497, y + 19, 14, 1, "m6"); a.rect(497, y + 24, 9, 5, "l2"); a.rect(517, y + 11, 10, 18, "w2")
     pin(540, y + 6, 32, 40)
@@ -305,11 +298,7 @@ def plan():
     a.box(490, f - 60, 104, 60, "w3", "m3", "w0", "w4")
     for j in range(4):
         a.box(494, f - 56 + j * 14, 96, 13, "w2", "w4", "w0"); a.rect(530, f - 51 + j * 14, 16, 2, "m4")
-    # ekierka i globus na szafce
-    for j in range(24):
-        a.rect(498, f - 61 - j, max(1, 24 - j), 1, "c4")
-    for j in range(5, 14):
-        a.rect(502, f - 61 - j, max(0, 15 - j), 1, "w1")
+    # globus na szafce
     a.disc(546, f - 78, 13, "m3"); a.disc(546, f - 78, 11.6, "m6")
     for (x, yy, w, h) in ((538, 86, 7, 4), (541, 82, 6, 5), (548, 78, 7, 6), (545, 72, 5, 4), (552, 84, 3, 3)):
         a.rect(x, f - yy, w, h, "l2")
@@ -357,14 +346,14 @@ def build():
     # rury
     for x, c, hi in ((560, "m4", "m6"), (576, "m3", "m5")):
         a.rect(x, 0, 9, f - 90, c); a.rect(x + 1, 0, 2, f - 90, hi); a.rect(x + 8, 0, 1, f - 90, "m0")
-        for y in range(f - 160, f - 100, 44):
+        for y in range(f - 250, f - 100, 60):
             a.box(x - 2, y, 13, 6, c, "m0", hi)
     # hak suwnicy
-    y = f - 170
+    y = f - 196
     a.rect(484, y, 116, 7, "m3"); a.rect(484, y, 116, 1, "m6"); a.rect(484, y + 6, 116, 1, "m0")
-    a.box(510, y + 4, 18, 11, "l3", "m0", "l4", "l2"); a.rect(518, y + 15, 2, 22, "m0")
-    a.box(513, y + 36, 12, 10, "l3", "m0", "l4", "l2"); a.rect(518, y + 46, 2, 5, "m6")
-    for (x, yy, w, h) in ((522, 50, 3, 8), (516, 57, 8, 3), (514, 53, 3, 5)):
+    a.box(510, y + 4, 18, 11, "l3", "m0", "l4", "l2"); a.rect(518, y + 15, 2, 40, "m0")
+    a.box(513, y + 54, 12, 10, "l3", "m0", "l4", "l2"); a.rect(518, y + 64, 2, 5, "m6")
+    for (x, yy, w, h) in ((522, 68, 3, 8), (516, 75, 8, 3), (514, 71, 3, 5)):
         a.rect(x, y + yy, w, h, "m6")
     # piec
     h = 92
@@ -385,22 +374,19 @@ def build():
         a.disc(x + .5, t + 5.5, 3.6, "m1"); a.disc(x + .5, t + 5.5, 2, "m6")
     for x in (146, 246):
         a.rect(x, t + 11, 6, 13, "m3"); a.rect(x, t + 11, 1, 13, "m5")
-    for x, k in ((140, "r"), (162, "w"), (180, "l"), (204, "r"), (226, "w"), (246, "r")):
+    for x, k in ((146, "r"), (178, "w"), (206, "l"), (238, "r")):
         s = 11 if k == "l" else 15
         cube(a, x, t - s, s, k)
-    cube(a, 143, t - 26, 11, "l"); cube(a, 208, t - 26, 11, "w")
-    # tablica z narzędziami i skrzynie przy szybie
-    a.box(270, f - 156, 44, 88, "c1", "m0", "c3")
+    cube(a, 148, t - 26, 11, "w")
+    # tablica z narzędziami przy szybie
+    a.box(270, f - 168, 44, 88, "c1", "m0", "c3")
     for x in range(274, 312, 6):
-        for y in range(f - 152, f - 72, 6):
+        for y in range(f - 164, f - 84, 6):
             a.dot(x, y, "c2")
-    a.rect(281, f - 146, 3, 30, "m6"); a.rect(276, f - 149, 13, 7, "m7"); a.rect(276, f - 149, 13, 1, "w1")              # młotek
-    a.rect(300, f - 142, 4, 26, "m6"); a.disc(302, f - 143, 4.8, "m6"); a.rect(301, f - 149, 3, 6, "c1")                  # klucz
-    a.rect(276, f - 98, 5, 18, "l3"); a.rect(277, f - 110, 3, 12, "m7")                                                  # śrubokręt
-    a.rect(290, f - 106, 18, 3, "m7"); a.rect(290, f - 103, 18, 3, "m5"); a.rect(298, f - 100, 7, 16, "c4"); a.rect(300, f - 97, 3, 10, "c5")   # szpachla
-    for x, y, s, k in ((272, 20, 20, "w"), (293, 20, 20, "r"), (281, 40, 20, "l")):
-        cube(a, x, f - y, s, k)
-        a.rect(x + 7, f - y + 7, 6, 6, CUBE[k][2])
+    a.rect(281, f - 158, 3, 30, "m6"); a.rect(276, f - 161, 13, 7, "m7"); a.rect(276, f - 161, 13, 1, "w1")              # młotek
+    a.rect(300, f - 154, 4, 26, "m6"); a.disc(302, f - 155, 4.8, "m6"); a.rect(301, f - 161, 3, 6, "c1")                  # klucz
+    a.rect(276, f - 110, 5, 18, "l3"); a.rect(277, f - 122, 3, 12, "m7")                                                  # śrubokręt
+    a.rect(290, f - 118, 18, 3, "m7"); a.rect(290, f - 115, 18, 3, "m5"); a.rect(298, f - 112, 7, 16, "c4"); a.rect(300, f - 109, 3, 10, "c5")   # szpachla
     b = belka("m3", "m5", "m1")
     for x in range(-16, W, 16):                   # pas ostrzegawczy
         for j in range(8):
@@ -427,7 +413,7 @@ def review():
         for y in range(2, f, 4):
             a.rect(x + 2, y, 5 if (y - 2) % 40 == 0 else 3 if (y - 2) % 20 == 0 else 1, 1, "l3")
     # tablica okulistyczna
-    top = f - 166
+    top = f - 172
     a.box(490, top, 76, 68, "w1", "m1", "w0", "w3")
     for k, s in enumerate((13, 9, 6, 4)):
         y = top + 8 + (0, 19, 34, 46)[k]
@@ -460,7 +446,7 @@ def review():
                 if math.hypot(i, j - r + r // 2) < r * .55 and i + j < r * .3 and (i + j) % 2:
                     a.dot(x + i, cy - r + j + 3, "w0")
         a.rect(x - 1, cy + r - 1, 4, 5 + r // 4, "c4"); a.rect(x - 1, cy + r - 1, 1, 5 + r // 4, "c6")
-    for x, w, h in ((52, 30, 26), (84, 22, 18), (108, 34, 20), (144, 20, 14), (168, 30, 18), (252, 20, 14)):
+    for x, w, h in ((104, 34, 22), (144, 22, 15)):
         a.box(x, f - h, w, h, "w2", "m1", "w0", "w3"); a.rect(x + w // 2 - 2, f - h + 1, 5, h - 2, "c4")
     # miara przy szybie: do niej przykłada się gotowe rzeczy
     a.box(291, f - 104, 16, 104, "w1", "m1", "w0", "w3")

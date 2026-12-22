@@ -92,14 +92,15 @@
   // kiedy w podróży dzieje się praca (część całkowita: piętro, ułamek: droga windy przez nie). Kończy się przed podłogą,
   // żeby gotowy wynik było widać, gdy całe piętro stoi w oknie
   const INK = [1.3, 1.8], BUILD = [2.2, 2.78], REVIEW = [3.28, 3.76], LAMP = 3.8;
-  const DECK = 44;                       // platforma: tyle pikseli nad dolną krawędzią ekranu
+  // platforma nad dolną krawędzią okna: tyle, co strop, więc na podłodze piętro wypełnia okno; nad morzem wyżej, bo skała
+  const FLOOR = 16, ROCK = 44;
   const hex = (h, a = 255) => (a << 24 | parseInt(h.slice(4, 6), 16) << 16 | parseInt(h.slice(2, 4), 16) << 8 | parseInt(h.slice(0, 2), 16)) >>> 0;
   const K = Object.fromEntries(Object.entries({ m0: "0A0D14", m1: "0E121A", m2: "171D29", m3: "232B3B", m4: "343D50", m5: "525C72", m6: "747D90", m7: "A7AEBE",
     w0: "FFFDF4", w1: "F2F1E8", w2: "DEDBCD", w3: "C2BDAC", c1: "3D0D19", c2: "6A1024", c3: "98162C", c4: "D4213D", c5: "EE4457", c6: "FF7E6B",
     l1: "5C8518", l2: "8FCB26", l3: "B8FF3D", l4: "E2FF9E" }).map(([k, v]) => [k, hex(v)]));
   const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + .5) / 16);
 
-  let ideaTop = 0, P = 3, W = 0, H = 0, cx = 0, gy = 0, buf = null, image = null, stops = [], tops = [], warp = [], spr = null;
+  let ideaTop = 0, P = 3, W = 0, H = 0, cx = 0, gy = 0, buf = null, image = null, deck = FLOOR, stops = [], scrolls = [], tops = [], warp = [], spr = null;
 
   // miejsce, w którym platforma stoi na podłodze kolejnych pięter, w pikselach dokumentu
   function measure() {
@@ -117,7 +118,7 @@
       const bok = parseFloat(getComputedStyle($(".nav")).left);
       root.style.setProperty("--cell", clamp(Math.floor((cx - 92 - bok / P) / 47), 2, 4) * P + "px");
     }
-    W = Math.ceil(vw / P); H = Math.ceil(sh / P); gy = H - DECK;
+    W = Math.ceil(vw / P); H = Math.ceil(sh / P); gy = H - deck;
     canvas.width = W; canvas.height = H;
     canvas.style.width = W * P + "px"; canvas.style.height = H * P + "px";
     image = ctx.createImageData(W, H); buf = new Uint32Array(image.data.buffer);
@@ -131,9 +132,9 @@
     stars();
     stops = floors.map((f, i) => {
       const end = tops[i] + f.offsetHeight;
-      return i === 0 || i === floors.length - 1 ? end - DECK * P : end - 16 * P;
+      return i === 0 || i === floors.length - 1 ? end - ROCK * P : end - FLOOR * P;
     });
-    stops[0] = Math.min(stops[0], sh - DECK * P);
+    scrolls = stops.map((y, i) => y + (i === floors.length - 1 ? ROCK : FLOOR) * P - sh);
     // na wąskim ekranie napis piętra zasłania windę: praca (pomysł, rysunek, budowa, poprawki) zaczyna się, gdy ją widać
     warp = [0, 0, INK[0] - 1, BUILD[0] - 2, REVIEW[0] - 3].map((s, i) => [s, s && !WIDE.matches ? clamp((floors[i].querySelector(".tabl").offsetHeight + 56 * P) / (stops[i] - stops[i - 1]), s, .8) : s]);
   }
@@ -158,12 +159,14 @@
       }
     }
   }
-  const deckY = () => clamp(scrollY, 0, root.scrollHeight) + winda.clientHeight - DECK * P;     // platforma w świecie
+  const deckY = () => clamp(scrollY, 0, root.scrollHeight) + winda.clientHeight - deck * P;       // platforma w świecie
   function progress() {
-    const y = deckY();
+    const y = clamp(scrollY, 0, root.scrollHeight), end = scrolls.length - 1;
     let i = 1;
-    while (i < stops.length - 1 && y > stops[i]) i++;
-    let f = clamp((y - stops[i - 1]) / (stops[i] - stops[i - 1]));
+    while (i < end && y > scrolls[i]) i++;
+    let f = clamp((y - scrolls[i - 1]) / (scrolls[i] - scrolls[i - 1]));
+    const d = i < end ? FLOOR : Math.round(FLOOR + (ROCK - FLOOR) * ease(span(f, .3, .95)));
+    if (d !== deck) { deck = d; gy = H - deck; root.style.setProperty("--deck", deck); }
     const [s, at] = warp[i] || [0, 0];
     if (at > s) f = f < at ? f * s / at : s + (f - at) * (1 - s) / (1 - at);
     return i - 1 + f;
