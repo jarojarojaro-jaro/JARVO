@@ -3,13 +3,13 @@
 use std::ffi::OsString;
 use std::process::Command;
 
-pub struct Wynik {
-    pub kod: i32,
-    pub out: Vec<u8>,
-    pub err: Vec<u8>,
+pub(crate) struct Wynik {
+    pub(crate) kod: i32,
+    pub(crate) out: Vec<u8>,
+    pub(crate) err: Vec<u8>,
 }
 
-pub fn uruchom_sync(args: Vec<OsString>, _limit: f64) -> Result<Wynik, String> {
+pub(crate) fn uruchom_sync(args: Vec<OsString>, _limit: f64) -> Result<Wynik, String> {
     if args.is_empty() {
         return Err("puste polecenie".to_owned());
     }
@@ -24,16 +24,6 @@ pub fn uruchom_sync(args: Vec<OsString>, _limit: f64) -> Result<Wynik, String> {
     })
 }
 
-pub fn stderr_tekst(dane: &[u8]) -> String {
+pub(crate) fn stderr_tekst(dane: &[u8]) -> String {
     String::from_utf8_lossy(dane).into_owned()
-}
-
-pub struct Narzedzia {
-    pub ffmpeg: Option<OsString>,
-}
-
-pub fn tools() -> Narzedzia {
-    Narzedzia {
-        ffmpeg: Some(OsString::from(crate::util::ffmpeg())),
-    }
 }
