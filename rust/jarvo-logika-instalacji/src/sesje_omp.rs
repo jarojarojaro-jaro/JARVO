@@ -36,8 +36,19 @@ pub const WYJSCIE_S: f64 = 0.3;
 pub const ZATRZYMAJ_S: f64 = 5.0;
 pub const ZATRZYMAJ_FORCE_S: f64 = 8.0;
 pub const PRZERWANIA_PONOW: i64 = 1;
+/// Zdarzenia sesji omp, które czyta skrzynka (`obsluz` i `zdarzenie`).
+const ZDARZENIA_OMP: [&str; 8] = [
+    "agent_start",
+    "auto_compaction_end",
+    "message_end",
+    "message_update",
+    "model_changed",
+    "tool_execution_end",
+    "tool_execution_start",
+    "tool_execution_update",
+];
 pub const PONOWIENIE: &str = "(System: poprzednia tura z tą wiadomością została przerwana w trakcie pracy: proces omp \
-skończył się sygnałem. Sprawdź w rozmowie i plikach, co już zrobiłeś, i dokończ, zamiast zaczynać od nowa.)";
+skończył się przed odpowiedzią. Sprawdź w rozmowie i plikach, co już zrobiłeś, i dokończ, zamiast zaczynać od nowa.)";
 pub const OBRAZ_MAKS: i64 = 700_000;
 pub const MIME: [(&str, &str); 4] = [
     (".jpg", "image/jpeg"),
@@ -2088,7 +2099,8 @@ struct RpcInner {
 pub struct RpcRdzen<W: Swiat> {
     w: W::Obiekt,
     inner: Mutex<RpcInner>,
-    zdarzenia: Arc<Mutex<mpsc::Receiver<Value>>>,
+    zdarzenia: Arc<Mutex<mpsc::Receiver<Zdarzenie>>>,
+    wyjscia: Wyjscia,
     stderr: Arc<Mutex<VecDeque<String>>>,
     stderr_done: Arc<Mutex<Option<mpsc::Receiver<()>>>>,
 }
@@ -2099,7 +2111,40 @@ impl<W: Swiat> std::fmt::Debug for RpcRdzen<W> {
     }
 }
 
-fn czytaj_stdout<R: Read>(reader: R, tx: mpsc::Sender<Value>) {
+/// Zdarzenie z wyjścia omp. omp przy każdej nowej linii narzędzia wysyła CAŁE jego dotychczasowe wyjście (0,6 MB
+/// tekstu to 137 MB zdarzeń w 20 s), więc w kolejce stoi samo id, a w `Wyjscia` tylko najnowszy stan.
+enum Zdarzenie {
+    Gotowe(Value),
+    Wyjscie(String),
+}
+
+type Wyjscia = Arc<Mutex<HashMap<String, Vec<u8>>>>;
+
+/// Id narzędzia, gdy ramka to `tool_execution_update`; bez czytania całego JSON-a.
+fn id_wyjscia(ramka: &[u8]) -> Option<String> {
+    let reszta = ramka.strip_prefix(br#"{"type":"tool_execution_update","toolCallId":""#)?;
+    let koniec = reszta.iter().position(|b| *b == b'"' || *b == b'\\')?;
+    (reszta[koniec] == b'"').then(|| String::from_utf8_lossy(&reszta[..koniec]).into_owned())
+}
+
+fn odloz_wyjscie(ramka: Vec<u8>, id: String, wyjscia: &Wyjscia, tx: &mpsc::Sender<Zdarzenie>) {
+    let mut w = wyjscia.lock().unwrap_or_else(|e| e.into_inner());
+    if w.insert(id.clone(), ramka).is_none() {
+        let _ = tx.send(Zdarzenie::Wyjscie(id));
+    }
+}
+
+fn odbierz_zdarzenie(z: Zdarzenie, wyjscia: &Wyjscia) -> Option<Value> {
+    match z {
+        Zdarzenie::Gotowe(v) => Some(v),
+        Zdarzenie::Wyjscie(id) => {
+            let ramka = wyjscia.lock().unwrap_or_else(|e| e.into_inner()).remove(&id)?;
+            jarvo_fundament::json::z_bajtow(&ramka).ok()
+        }
+    }
+}
+
+fn czytaj_stdout<R: Read>(reader: R, tx: mpsc::Sender<Zdarzenie>, wyjscia: Wyjscia) {
     let mut bufor = BufReader::new(reader);
     let mut linia = Vec::new();
     let mut kawalki: Vec<Vec<u8>> = Vec::new();
@@ -2108,6 +2153,11 @@ fn czytaj_stdout<R: Read>(reader: R, tx: mpsc::Sender<Value>) {
         match bufor.read_until(b'\n', &mut linia) {
             Ok(0) | Err(_) => break,
             Ok(_) => {}
+        }
+        if let Some(id) = id_wyjscia(&linia) {
+            kawalki.clear();
+            odloz_wyjscie(std::mem::take(&mut linia), id, &wyjscia, &tx);
+            continue;
         }
         let tekst = String::from_utf8_lossy(&linia);
         let mut e: Value = match jarvo_fundament::json::loads(&tekst) {
@@ -2137,8 +2187,12 @@ fn czytaj_stdout<R: Read>(reader: R, tx: mpsc::Sender<Value>) {
                     if (kawalki.len() as i64) < count {
                         continue;
                     }
-                    let calosc: Vec<u8> = kawalki.iter().flat_map(|x| x.iter().copied()).collect();
+                    let calosc = kawalki.concat();
                     kawalki.clear();
+                    if let Some(id) = id_wyjscia(&calosc) {
+                        odloz_wyjscie(calosc, id, &wyjscia, &tx);
+                        continue;
+                    }
                     match jarvo_fundament::json::z_bajtow(&calosc) {
                         Ok(v) => e = v,
                         Err(_) => continue,
@@ -2151,10 +2205,13 @@ fn czytaj_stdout<R: Read>(reader: R, tx: mpsc::Sender<Value>) {
             }
         }
         if e.is_object() {
-            let _ = tx.send(e);
+            let _ = tx.send(Zdarzenie::Gotowe(e));
         }
     }
-    let _ = tx.send(obj(vec![("type", Value::String("koniec_procesu".into()))]));
+    let _ = tx.send(Zdarzenie::Gotowe(obj(vec![(
+        "type",
+        Value::String("koniec_procesu".into()),
+    )])));
 }
 
 fn czytaj_stderr<R: Read>(reader: R, deque: Arc<Mutex<VecDeque<String>>>, done: mpsc::Sender<()>) {
@@ -2233,10 +2290,23 @@ impl<W: Swiat> RpcRdzen<W> {
             ("protocolVersion", Value::from(2)),
         ]);
         ramka_stdin(&mut stdin, &negotiate);
+        // tylko czytane zdarzenia i same przyrosty tekstu: pełne wiadomości przy każdym kawałku i zdarzenia, których
+        // nikt nie czyta, zapełniły bufor omp (128 MB) i omp skończył się w środku tury
+        ramka_stdin(
+            &mut stdin,
+            &obj(vec![
+                ("id", Value::String("j00".into())),
+                ("type", Value::String("set_event_filter".into())),
+                ("events", Value::from(ZDARZENIA_OMP.to_vec())),
+                ("messageUpdates", Value::String("delta".into())),
+            ]),
+        );
         let (tx, rx) = mpsc::channel();
+        let wyjscia = Wyjscia::default();
         if let Some(out) = stdout {
             let tx2 = tx.clone();
-            thread::spawn(move || czytaj_stdout(out, tx2));
+            let w2 = wyjscia.clone();
+            thread::spawn(move || czytaj_stdout(out, tx2, w2));
         }
         let deque = Arc::new(Mutex::new(VecDeque::new()));
         let (tx_done, rx_done) = mpsc::channel();
@@ -2260,6 +2330,7 @@ impl<W: Swiat> RpcRdzen<W> {
                 stderr_joined: false,
             }),
             zdarzenia: Arc::new(Mutex::new(rx)),
+            wyjscia,
             stderr: deque,
             stderr_done: Arc::new(Mutex::new(Some(rx_done))),
         })
@@ -2295,18 +2366,18 @@ impl<W: Swiat> RpcRdzen<W> {
         let rx_arc = self.zdarzenia.clone();
         let rx = rx_arc.lock().unwrap_or_else(|e| e.into_inner());
         if czas <= 0.0 {
-            return Ok(rx.try_recv().ok());
+            return Ok(rx.try_recv().ok().and_then(|z| odbierz_zdarzenie(z, &self.wyjscia)));
         }
         let deadline = Instant::now() + Duration::from_secs_f64(czas);
         loop {
             przerwanie().map_err(|e| W::Blad::from(Blad::bez_sciezki(e)))?;
             let pozostalo = deadline.saturating_duration_since(Instant::now());
             if pozostalo.is_zero() {
-                return Ok(rx.try_recv().ok());
+                return Ok(rx.try_recv().ok().and_then(|z| odbierz_zdarzenie(z, &self.wyjscia)));
             }
             let kawalek = pozostalo.min(Duration::from_millis(50));
             match rx.recv_timeout(kawalek) {
-                Ok(v) => return Ok(Some(v)),
+                Ok(z) => return Ok(odbierz_zdarzenie(z, &self.wyjscia)),
                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(None),
             }
@@ -3825,6 +3896,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                 if let Some(t) = self.tura_klon() {
                     let koniec = val_bool(&sw.atrybut(&t, "koniec")?);
                     if !koniec {
+                        let przerwanie = przerwanie.or_else(|| Some("omp skończył się sam".to_owned()));
                         sw.wywolaj_metode(
                             &t,
                             "padl",
@@ -6609,13 +6681,50 @@ mod testy {
             json!({"type": "rpc_chunk", "index": 0, "count": 1, "data": b64_encode(br#"{"type":"po"}"#)}).to_string(),
         ];
         let (tx, rx) = mpsc::channel();
-        czytaj_stdout(Cursor::new(linie.join("\n") + "\n"), tx);
-        let zdarzenia: Vec<Value> = rx.try_iter().collect();
+        let wyjscia = super::Wyjscia::default();
+        czytaj_stdout(Cursor::new(linie.join("\n") + "\n"), tx, wyjscia.clone());
+        let zdarzenia: Vec<Value> = rx.try_iter().filter_map(|z| odbierz_zdarzenie(z, &wyjscia)).collect();
         assert_eq!(zdarzenia.len(), 4);
         assert_eq!(zdarzenia[0]["type"], "message");
         assert_eq!(zdarzenia[1]["type"], "response");
         assert_eq!(zdarzenia[2]["type"], "po");
         assert_eq!(zdarzenia[3]["type"], "koniec_procesu");
+    }
+
+    #[test]
+    fn czytaj_stdout_trzyma_tylko_najnowsze_wyjscie_narzedzia() {
+        use std::io::Cursor;
+        use std::sync::mpsc;
+        let ramka = |id: &str, tekst: &str| {
+            format!(r#"{{"type":"tool_execution_update","toolCallId":"{id}","partialResult":"{tekst}"}}"#)
+        };
+        let duza = ramka("b", "koniec b");
+        let linie = [
+            ramka("a", "1"),
+            ramka("b", "1"),
+            ramka("a", "1 2"),
+            ramka("a", "1 2 3"),
+            json!({"type": "rpc_chunk", "index": 0, "count": 1, "data": b64_encode(duza.as_bytes())}).to_string(),
+            r#"{"type":"tool_execution_end","toolCallId":"a"}"#.to_owned(),
+        ];
+        let (tx, rx) = mpsc::channel();
+        let wyjscia = super::Wyjscia::default();
+        czytaj_stdout(Cursor::new(linie.join("\n") + "\n"), tx, wyjscia.clone());
+        let zdarzenia: Vec<Value> = rx.try_iter().filter_map(|z| odbierz_zdarzenie(z, &wyjscia)).collect();
+        let opis: Vec<_> = zdarzenia
+            .iter()
+            .map(|z| (z["type"].as_str().unwrap(), z["partialResult"].as_str().unwrap_or("")))
+            .collect();
+        assert_eq!(
+            opis,
+            [
+                ("tool_execution_update", "1 2 3"),
+                ("tool_execution_update", "koniec b"),
+                ("tool_execution_end", ""),
+                ("koniec_procesu", ""),
+            ]
+        );
+        assert!(wyjscia.lock().unwrap().is_empty());
     }
 
     #[test]
