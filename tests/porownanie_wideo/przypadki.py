@@ -84,6 +84,18 @@ PLAN_KLIPY = json.dumps({
     "zrodlo": "film.mp4",
     "rolki": [{"slug": "test", "tytul": "Krótki film", "segmenty": [{"od": 0.0, "do": 2.0}]}],
 }, ensure_ascii=False).encode()
+SLOWA_EDL = [
+    [0.2, 0.5, "Dzień"], [0.5, 0.9, "dobry"], [1.0, 1.4, "To"], [1.4, 1.7, "krótki"], [1.7, 2.0, "film"],
+]
+EDL = json.dumps({
+    "v": 1, "zrodlo": "film.mp4", "dlugosc": 2.0, "fps": 30,
+    "ustawienia": {"cisza": 0.5, "prog_db": -35.0, "zapas": [0.03, 0.2], "fade": 0.03, "duble": True, "wypelniacze": False},
+    "slowa": SLOWA_EDL,
+    "cisze": [[0.0, 0.2], [0.9, 1.0]],
+    "decyzje": [{"id": 1, "rodzaj": "reczne", "slowa": [2, 2], "od": 0.9, "do": 1.0, "sek": 0.1,
+                 "tekst": "To", "powod": "test", "aktywna": True}],
+    "segmenty": [[0.0, 0.9], [1.0, 2.0]],
+}, ensure_ascii=False).encode()
 PROJEKT = json.dumps({
     "version": 1, "format": "orig", "canvas": {"w": 320, "h": 180, "fps": 30},
     "clips": [
@@ -155,6 +167,23 @@ def przypadki():
     yield ("klipy", ["sprawdz", "plan.json"], {"plan.json": PLAN_KLIPY, "film.mp4": film, "film.mowa.json": MOWA}, b"")
     yield ("klipy", ["sprawdz", "zly.json"], {"zly.json": b"{"}, b"")
     yield ("klipy", ["sprawdz", "nie-ma.json"], {}, b"")
+    yield ("montaz", ["wytnij", "film.mp4", "-o", "out.mp4", "--zakresy", "0-1"], {"film.mp4": film}, b"")
+    yield ("montaz", ["kadr", "film.mp4", "-o", "out.mp4", "--format", "9:16", "--x", "0.5"], {"film.mp4": film}, b"")
+    yield ("montaz", ["cisza", "film.mp4", "-o", "out.mp4"], {"film.mp4": film}, b"")
+    yield ("montaz", ["glosnosc", "film.mp4", "-o", "out.mp4", "--lufs", "-14"], {"film.mp4": film}, b"")
+    yield ("montaz", ["glos", "film.mp4", "-o", "out.mp4", "--poziom", "lekki"], {"film.mp4": film}, b"")
+    yield ("montaz", ["napraw", "film.mp4", "-o", "out.mp4", "--fps", "30"], {"film.mp4": film}, b"")
+    yield ("montaz", ["zmniejsz", "film.mp4", "-o", "out.mp4", "--mbps", "0.5"], {"film.mp4": film}, b"")
+    yield ("montaz", ["wytnij", "film.mp4", "-o", "out.mp4", "--zakresy", "1-0"], {"film.mp4": film}, b"")
+    yield ("montaz", ["kadr", "nie-ma.mp4", "-o", "out.mp4"], {}, b"")
+    yield ("ciecie", ["plan", "film.mp4", "--slowa", "slowa.json", "-o", "edl.json"],
+           {"film.mp4": film, "slowa.json": json.dumps(SLOWA_EDL, ensure_ascii=False).encode()}, b"")
+    yield ("ciecie", ["tekst", "edl.json"], {"edl.json": EDL}, b"")
+    yield ("ciecie", ["usun", "edl.json", "--slowa", "2-3", "--powod", "test"], {"edl.json": EDL}, b"")
+    yield ("ciecie", ["przywroc", "edl.json", "--decyzja", "1"], {"edl.json": EDL}, b"")
+    yield ("ciecie", ["zloz", "edl.json", "-o", "out.mp4"], {"edl.json": EDL, "film.mp4": film}, b"")
+    yield ("ciecie", ["projekt", "edl.json", "--film", "film.mp4"], {"edl.json": EDL, "film.mp4": film}, b"")
+    yield ("ciecie", ["sprawdz", "edl.json", "--film", "film.mp4"], {"edl.json": EDL, "film.mp4": film}, b"")
     if os.environ.get("PROBA_WIDEO_MODEL"):
         yield ("twarze", ["model"], {}, b"")
         yield ("twarze", ["wykryj", "film.mp4", "--odcinki", "0-2"], {"film.mp4": film}, b"")
