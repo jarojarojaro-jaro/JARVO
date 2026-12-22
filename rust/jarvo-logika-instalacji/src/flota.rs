@@ -141,7 +141,7 @@ pub trait ZaleznosciProfili<E> {
 }
 
 /// Zależności `zainstaluj_flote`: funkcje modułu wołane przez wiązanie Pythona (monkeypatch działa jak w Pythonie).
-pub trait ZaleznosciFloty<E> {
+pub trait ZaleznosciFloty<E: From<Blad>> {
     fn katalog_kodu(&mut self, u: &Uklad) -> Result<PathBuf, E>;
     fn python_hermesa(&mut self, u: &Uklad) -> Result<(PathBuf, PathBuf), E>;
     fn python_floty(&mut self, u: &Uklad, hermes_py: &Path) -> Result<PathBuf, E>;
@@ -176,6 +176,70 @@ pub trait ZaleznosciFloty<E> {
     fn przygotuj_powloki(&mut self, u: &Uklad, agenci: &[String]) -> Result<(), E>;
     fn wartosci_tokenow(&mut self, u: &Uklad, app: &Path, py: &Path) -> Result<Value, E>;
     fn lekki_profil_zapewnij(&mut self, u: &Uklad) -> Result<Value, E>;
+    /// Brak kodu floty w `app`: domyślnie skrypty `scripts/build.py` i `scripts/install_fleet.py`; natywnie kod jest
+    /// w skrzyniach, więc wystarczy katalog.
+    fn brak_kodu(&mut self, app: &Path) -> Result<Option<String>, E> {
+        let build_py = zlacz_wiele(app, &["scripts", "build.py"]);
+        let install_py = zlacz_wiele(app, &["scripts", "install_fleet.py"]);
+        if build_py.is_file() && install_py.is_file() {
+            Ok(None)
+        } else {
+            Ok(Some(format!(
+                "{} nie ma scripts/build.py i scripts/install_fleet.py: to nie jest kod Jarva.",
+                tekst(app)
+            )))
+        }
+    }
+    /// Wykonuje build floty (`argv_buildu`) w `app`; domyślnie proces Pythona z wiązania PyO3.
+    fn wykonaj_build(
+        &mut self,
+        app: &Path,
+        argv: &[String],
+        env: &[(String, String)],
+        log: &mut dyn FnMut(&str) -> Result<(), E>,
+        czas: f64,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<(i32, Vec<String>), E> {
+        _strumien(
+            argv,
+            app,
+            env,
+            log,
+            czas,
+            StylStrumienia {
+                wciecie: "    ",
+                opis_ciszy: "pierwszy build pobiera źródła skilli, ok. 0,1 GB",
+                cisza: CISZA,
+            },
+            przerwanie,
+        )
+    }
+    /// Wykonuje instalację floty (`argv_instalacji`) w `<dane>`; domyślnie proces Pythona z wiązania PyO3.
+    #[allow(clippy::too_many_arguments)] // sygnatura odwzorowuje wywołania Pythona: wejście, środowisko, log, czas i przerwanie
+    fn wykonaj_instalacje(
+        &mut self,
+        u: &Uklad,
+        _app: &Path,
+        argv: &[String],
+        env: &[(String, String)],
+        log: &mut dyn FnMut(&str) -> Result<(), E>,
+        czas: f64,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<(i32, Vec<String>), E> {
+        _strumien(
+            argv,
+            &u.dane,
+            env,
+            log,
+            czas,
+            StylStrumienia {
+                wciecie: "  ",
+                opis_ciszy: "",
+                cisza: CISZA,
+            },
+            przerwanie,
+        )
+    }
     fn czas_buildu(&mut self) -> f64 {
         CZAS_BUILDU
     }
@@ -1127,18 +1191,11 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
         ustaw_env(&mut e, AGENCI_ENV, &tekst(&agenci_dir));
     }
     let py_floty = z.python_floty(u, &python)?;
-    let build_py = zlacz_wiele(&app, &["scripts", "build.py"]);
-    let install_py = zlacz_wiele(&app, &["scripts", "install_fleet.py"]);
-    if !build_py.is_file() || !install_py.is_file() {
-        return Err(E::from(Blad::komunikat(
-            Rodzaj::Flota,
-            format!(
-                "{} nie ma scripts/build.py i scripts/install_fleet.py: to nie jest kod Jarva.",
-                tekst(&app)
-            ),
-        )));
+    if let Some(blad) = z.brak_kodu(&app)? {
+        return Err(E::from(Blad::komunikat(Rodzaj::Flota, blad)));
     }
     log(&format!("Build floty: {}", tekst(&u.build)))?;
+    let build_py = zlacz_wiele(&app, &["scripts", "build.py"]);
     let znane = z.opcje_buildu(&python, &build_py, &e, &app)?;
     let (mut argv, uzyte, brak) = z.argv_buildu(u, &app, &checkout, &python, &py_floty, &znane)?;
     if !brak.is_empty() {
@@ -1160,19 +1217,7 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     }
     let start = Instant::now();
     let czas_buildu_limit = z.czas_buildu();
-    let (kod_buildu, ogon) = _strumien(
-        &argv,
-        &app,
-        &e,
-        log,
-        czas_buildu_limit,
-        StylStrumienia {
-            wciecie: "    ",
-            opis_ciszy: "pierwszy build pobiera źródła skilli, ok. 0,1 GB",
-            cisza: CISZA,
-        },
-        przerwanie,
-    )?;
+    let (kod_buildu, ogon) = z.wykonaj_build(&app, &argv, &e, log, czas_buildu_limit, przerwanie)?;
     let czas_buildu = zaokraglij(start.elapsed().as_secs_f64(), 1);
     if kod_buildu != 0 || !zlacz(&u.build, "BUILD.json").is_file() {
         return Err(E::from(Blad::komunikat(
@@ -1212,19 +1257,8 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     let start_instalacji = Instant::now();
     let argv_instalacji = z.argv_instalacji(u, &app, &python, pierwsza, opcje.wznow_rutyny, Some(&ustawienia))?;
     let czas_instalacji_limit = z.czas_instalacji();
-    let (kod_instalacji, ogon_instalacji) = _strumien(
-        &argv_instalacji,
-        &u.dane,
-        &e,
-        log,
-        czas_instalacji_limit,
-        StylStrumienia {
-            wciecie: "  ",
-            opis_ciszy: "",
-            cisza: CISZA,
-        },
-        przerwanie,
-    )?;
+    let (kod_instalacji, ogon_instalacji) =
+        z.wykonaj_instalacje(u, &app, &argv_instalacji, &e, log, czas_instalacji_limit, przerwanie)?;
     let wynik = wczytaj_json(&podsumowanie);
     let pusty = match &wynik {
         Value::Object(mapa) => mapa.is_empty(),

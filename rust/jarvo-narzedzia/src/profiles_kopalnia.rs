@@ -17,7 +17,7 @@ use std::time::SystemTime;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use regex::Regex;
-use rusqlite::types::{ToSqlOutput, Value as SqlValue, ValueRef};
+use rusqlite::types::{Assign, ValueRef};
 use rusqlite::{Connection, ErrorCode, ToSql, params_from_iter};
 use serde_json::{Map, Number, Value};
 
@@ -103,10 +103,10 @@ pub enum Parametr {
 }
 
 impl ToSql for Parametr {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+    fn to_sql(&self, a: Assign) -> rusqlite::Result<()> {
         match self {
-            Parametr::Null => Ok(ToSqlOutput::Owned(SqlValue::Null)),
-            Parametr::Tekst(s) => Ok(ToSqlOutput::Borrowed(ValueRef::Text(s.as_bytes()))),
+            Parametr::Null => a.assign_null(),
+            Parametr::Tekst(s) => a.assign_transient_text(s.as_str()),
         }
     }
 }

@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use rusqlite::types::ValueRef;
+use rusqlite::types::{Assign, ValueRef};
 use rusqlite::{Connection, ErrorCode, ToSql, params_from_iter};
 use serde_json::{Map, Number, Value};
 
@@ -64,13 +64,13 @@ pub enum Parametr {
 }
 
 impl ToSql for Parametr {
-    fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
+    fn to_sql(&self, a: Assign) -> rusqlite::Result<()> {
         match self {
-            Parametr::Null => Ok(rusqlite::types::ToSqlOutput::Owned(rusqlite::types::Value::Null)),
-            Parametr::Tekst(s) => ToSql::to_sql(s),
-            Parametr::Liczba(f) => ToSql::to_sql(f),
-            Parametr::Calkowita(i) => ToSql::to_sql(i),
-            Parametr::Bajty(b) => Ok(rusqlite::types::ToSqlOutput::Borrowed(ValueRef::Blob(b.as_slice()))),
+            Parametr::Null => a.assign_null(),
+            Parametr::Tekst(s) => a.assign_transient_text(s.as_str()),
+            Parametr::Liczba(f) => a.assign_real(*f),
+            Parametr::Calkowita(i) => a.assign_int(*i),
+            Parametr::Bajty(b) => a.assign_transient_blob(b.as_slice()),
         }
     }
 }
@@ -140,7 +140,7 @@ fn klucz_sortowania(p: &Path) -> Vec<OsString> {
 /// Wynik zapytania SQL jako obiekty `kolumna -> wartość` w kolejności kolumn.
 fn zapytanie_rusqlite(conn: &Connection, sql: &str, parametry: &[Parametr]) -> rusqlite::Result<Vec<Value>> {
     let mut stmt = conn.prepare(sql)?;
-    let kolumny: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
+    let kolumny: Vec<String> = stmt.column_names().map(str::to_owned).collect();
     let mut wiersze = stmt.query(params_from_iter(parametry.iter()))?;
     let mut wynik = Vec::new();
     while let Some(wiersz) = wiersze.next()? {
@@ -281,7 +281,7 @@ impl PolaczenieRo {
         z_ponowieniem(
             || {
                 let mut stmt = conn.prepare(sql)?;
-                let kolumny: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
+                let kolumny: Vec<String> = stmt.column_names().map(str::to_owned).collect();
                 let mut wiersze = Vec::new();
                 match parametry {
                     Parametry::Pozycyjne(pozycyjne) => {

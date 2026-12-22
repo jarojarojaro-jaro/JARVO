@@ -1,0 +1,19 @@
+[package]
+name = "jarvo-instalacja"
+description = "Natywny adapter Instalatora Jarva (jarvo_rdzen instalator, Swiat, NodeFloty)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+jarvo-bin-floty = { path = "../jarvo-bin-floty" }
+jarvo-fundament.workspace = true
+jarvo-logika-instalacji.workspace = true
+jarvo-narzedzia.workspace = true
+jarvo-kanal = { path = "../jarvo-kanal" }
+jarvo-flota = { path = "../jarvo-flota" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,29 @@
+[package]
+name = "jarvo-wiedza-cli"
+description = "Polecenia `jarvo wiedza status|doctor` i `jarvo rutyny status` natywnie (jarvo-logika-wiedzy wiedza_cli)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+jarvo-flota = { path = "../jarvo-flota" }
+jarvo-kanal = { path = "../jarvo-kanal" }
+jarvo-fundament.workspace = true
+jarvo-logika-instalacji.workspace = true
+jarvo-logika-wiedzy.workspace = true
+jarvo-skarbiec = { path = "../jarvo-skarbiec" }
+regex.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+unicode-normalization.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Threading"] }
+
+[lints]
+workspace = true

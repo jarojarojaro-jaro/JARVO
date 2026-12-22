@@ -450,6 +450,53 @@ fn git_wersja_tekst_pliku() {
     assert_eq!(tekst_pliku(&t.p().join("nie-ma")).unwrap(), "");
 }
 
+#[cfg(windows)]
+#[test]
+fn natywne_jarvo_cmd_przetrwa_podmiane_i_zwraca_kod() {
+    const LAUNCHER: &str = "jarvo.cmd";
+    let exe = std::env::current_exe().unwrap();
+    // Dziecko: ten sam plik testowy wywołany przez launcher podmienia go na dłuższy i kończy się zadanym kodem.
+    if let Ok(kod) = std::env::var("JARVO_TEST_CMD_KOD") {
+        assert_eq!(
+            fs::read(LAUNCHER).unwrap(),
+            tresc_jarvo_bin_cmd(&exe, &[]).unwrap(),
+            "launcher dziecka nie ma treści generatora dla tego exe"
+        );
+        let dluzsza = format!(
+            "@echo off\r\nrem podmieniony launcher przez test (dluzszy)\r\n{}exit /b 123\r\n",
+            "rem x\r\n".repeat(500)
+        );
+        jarvo_fundament::przenosne::zapisz_atomowo(Path::new(LAUNCHER), dluzsza.as_bytes(), None, 20).unwrap();
+        std::process::exit(kod.parse().unwrap());
+    }
+
+    let tresc = tresc_jarvo_bin_cmd(&exe, &[]).unwrap();
+    let t = Temp::nowy();
+    let launcher = t.p().join(LAUNCHER);
+    let wzgledny = format!(".\\{LAUNCHER}");
+    let nazwa = "natywne_jarvo_cmd_przetrwa_podmiane_i_zwraca_kod";
+    for kod in [0, 1, 37] {
+        fs::write(&launcher, &tresc).unwrap();
+        let wynik = std::process::Command::new("cmd.exe")
+            .args(["/d", "/c", wzgledny.as_str(), nazwa, "--exact"])
+            .current_dir(t.p())
+            .env("JARVO_TEST_CMD_KOD", kod.to_string())
+            .output()
+            .unwrap();
+        assert_eq!(
+            wynik.status.code(),
+            Some(kod),
+            "kod {kod}: stdout={} stderr={}",
+            String::from_utf8_lossy(&wynik.stdout),
+            String::from_utf8_lossy(&wynik.stderr)
+        );
+        assert!(
+            fs::read(&launcher).unwrap().len() > tresc.len(),
+            "launcher nie został podmieniony na dłuższy"
+        );
+    }
+}
+
 #[test]
 fn polecenia_i_sciezki_startowe() {
     let py = Path::new("/home/a/py");

@@ -337,6 +337,7 @@ fetchall
 fetchone
 fft2
 fftfreq
+file_digest
 fileno
 filter_by
 filterwarnings
@@ -389,6 +390,7 @@ get_data_path
 get_default
 get_default_root_window
 get_errno
+get_exec_path
 get_geometry
 get_has_alpha
 get_header
@@ -483,6 +485,7 @@ is_dir
 is_disabled
 is_file
 is_integer
+is_junction
 is_minimized
 is_relative_to
 is_set
@@ -545,6 +548,7 @@ makefile
 maketrans
 median
 merge
+memfd_create
 meshgrid
 mkfifo
 mkstemp
@@ -581,6 +585,7 @@ partition
 pdf_page
 percentile
 perf_counter
+perf_counter_ns
 phonemize
 pipe
 pixbuf_get_from_window
@@ -670,6 +675,7 @@ send_response
 send_signal
 send_text
 sendall
+serialize
 serve_forever
 server_close
 setFormatter
@@ -778,6 +784,7 @@ utime
 uuid4
 valid_signals
 virtual_memory
+wait4
 wait_closed
 wait_for_element_state
 wait_for_selector

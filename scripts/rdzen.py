@@ -220,16 +220,10 @@ def poloz(app: Path, dane: bytes, skrot_rust: str, plat: str) -> None:
                           "katalogu) albo katalog jest tylko do odczytu") from None
 
 
-def pobierz(app: Path, skrot_rust: str | None = None, env: Mapping[str, str] = os.environ,
-            log: Callable[[str], None] = print, plat: str | None = None) -> None:
-    """Moduł platformy `plat` (domyślnie tego Pythona) z wydania rdzen-<skrót12>; suma pliku musi się zgadzać
-    z SUMY.txt, inaczej stary plik zostaje bez zmian."""
-    skrot_rust = skrot_rust or skrot(app)
-    plat, wydanie = plat or platforma(), nazwa_wydania(skrot_rust)
-    paczka = nazwa_paczki(plat)
+def _z_wydania(wydanie: str, paczka: str, plat: str, env: Mapping[str, str], log: Callable[[str], None]) -> bytes:
     try:
         adresy, accept, klucz = _adresy(wydanie, [SUMY, paczka], env)
-        log(f"moduł jarvo_rdzen: pobieram {paczka} z wydania {wydanie}")
+        log(f"pobieram {paczka} z wydania {wydanie}")
         sumy_wydania = {}
         for wiersz in _pobierz(adresy[SUMY], f"{SUMY} wydania {wydanie}", accept=accept,
                                klucz=klucz).decode("utf-8").splitlines():
@@ -244,6 +238,40 @@ def pobierz(app: Path, skrot_rust: str | None = None, env: Mapping[str, str] = o
     if suma(dane) != sumy_wydania[paczka]:
         raise BladRdzenia(f"suma {paczka} z wydania {wydanie} się nie zgadza (plik {suma(dane)[:16]}…, {SUMY} "
                           f"{sumy_wydania[paczka][:16]}…): moduł zostaje bez zmian. Spróbuj jeszcze raz.")
+    return dane
+
+
+def program(app: Path, env: Mapping[str, str] = os.environ) -> Path:
+    """Wejście dla aktualizacji ze starszego Jarva: publikujemy binarkę dopiero po weryfikacji obu plików."""
+    plat = platforma()
+    rozszerzenie = ".exe" if plat.startswith("windows") else ""
+    katalog = app / "bin"
+    cel = katalog / f"jarvo{rozszerzenie}"
+    if katalog.is_symlink() or (hasattr(katalog, "is_junction") and katalog.is_junction()) or cel.is_symlink():
+        raise BladRdzenia(f"odmawiam instalacji przez dowiązanie: {cel}")
+    skrot_rust = skrot(app)
+    zgodny = aktualny(app, skrot_rust, plat)
+    if cel.is_file() and zgodny:
+        return cel
+
+    def log(tekst: str) -> None:
+        print(tekst, file=sys.stderr, flush=True)
+
+    dane = _z_wydania(nazwa_wydania(skrot_rust), f"jarvo-{plat}{rozszerzenie}", plat, env, log)
+    if not zgodny:
+        pobierz(app, skrot_rust, env, log, plat)
+    katalog.mkdir(exist_ok=True)
+    _zapisz_atomowo(cel, dane, 0o755)
+    return cel
+
+
+def pobierz(app: Path, skrot_rust: str | None = None, env: Mapping[str, str] = os.environ,
+            log: Callable[[str], None] = print, plat: str | None = None) -> None:
+    """Moduł platformy `plat` (domyślnie tego Pythona) z wydania rdzen-<skrót12>; suma pliku musi się zgadzać
+    z SUMY.txt, inaczej stary plik zostaje bez zmian."""
+    skrot_rust = skrot_rust or skrot(app)
+    plat = plat or platforma()
+    dane = _z_wydania(nazwa_wydania(skrot_rust), nazwa_paczki(plat), plat, env, log)
     poloz(app, dane, skrot_rust, plat)
     log(f"moduł jarvo_rdzen: {plik_modulu(app, plat.startswith('windows'))} ({len(dane)} B, {plat}, suma zgodna)")
 

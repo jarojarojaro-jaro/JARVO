@@ -458,6 +458,11 @@ pub trait Swiat {
     fn app_domyslne(&self) -> Result<PathBuf, BladI>;
     fn python_biezacy(&self) -> Result<PathBuf, BladI>;
     fn python_wersja(&self) -> Result<String, BladI>;
+    /// Ścieżka natywnej binarki `jarvo` do poleceń, autostartu i usługi, gdy instalator działa bez Pythona i
+    /// `jarvo/start.py`; `None` w wiązaniu PyO3 (wtedy jak w oryginale).
+    fn binarka(&self) -> Result<Option<PathBuf>, BladI> {
+        Ok(None)
+    }
     fn systemowy(&self, nazwa: &str) -> Result<Option<String>, BladI>;
     fn env(&self) -> Result<Vec<(String, String)>, BladI>;
     fn czas_znacznik(&self) -> Result<String, BladI>;
@@ -3416,6 +3421,53 @@ pub fn tresc_jarvo_cmd(python: &Path, start: &Path, korzen: &[String]) -> Result
     Ok(tekst.into_bytes())
 }
 
+/// `tresc_jarvo_cmd` dla natywnej binarki `jarvo` (bez Pythona i `start.py`).
+pub fn tresc_jarvo_bin_cmd(exe: &Path, korzen: &[String]) -> Result<Vec<u8>, BladI> {
+    let dodatki: String = korzen
+        .iter()
+        .map(|a| {
+            if a == "--korzen" {
+                " --korzen".to_owned()
+            } else {
+                format!(" \"{a}\"")
+            }
+        })
+        .collect();
+    let exe_tekst = tekst_sciezki(exe);
+    // Wywołanie i wyjście w jednej linii: cmd.exe czyta całą linię przed uruchomieniem exe, więc gdy
+    // aktualizacja podmieni jarvo.cmd na dłuższy, nie odczyta już kolejnej linii od starego offsetu (błąd 123).
+    // `call exit /b %%errorlevel%%` rozwija kod dziecka dopiero po jego wyjściu: pierwszy przebieg zostawia
+    // `%errorlevel%`, a drugi przebieg `call` rozwija go już po exe. Bez `!` i bez `call` na linii z `%*`.
+    // `setlocal DisableDelayedExpansion` chroni argumenty z `!`, a wyczyszczenie zmiennej `ERRORLEVEL`
+    // pozwala użyć wbudowanego kodu wyjścia. Krótki komentarz trzyma plik mniejszym niż offset starego,
+    // dłuższego launchera Pythona po jego linii wywołania.
+    let tekst = format!(
+        "@echo off\r\nrem {ZNACZNIK}\r\nsetlocal DisableDelayedExpansion\r\nset \"ERRORLEVEL=\"\r\n\
+         \"{exe_tekst}\"{dodatki} %* & call exit /b %%errorlevel%%\r\n"
+    );
+    let ma_procent = korzen.iter().any(|k| k.contains('%'));
+    if !tekst.is_ascii() || ma_procent {
+        return Err(BladI::Instalator(format!(
+            "ścieżka {exe_tekst} albo {} ma znaki spoza ASCII albo %, a cmd.exe ich nie odczyta. Ustaw \
+             JARVO_ROOT na katalog z samymi literami ASCII (np. C:\\Jarvo) i zainstaluj ponownie.",
+            korzen.join(" ")
+        )));
+    }
+    Ok(tekst.into_bytes())
+}
+
+/// `tresc_jarvo_sh` dla natywnej binarki `jarvo` (bez Pythona i `start.py`).
+fn tresc_jarvo_bin_sh(exe: &Path, korzen: &[String]) -> String {
+    let argv = std::iter::once(exe.to_string_lossy().into_owned())
+        .chain(korzen.iter().cloned())
+        .map(|a| shlex_quote(&a))
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(
+        "#!/bin/sh\n# {ZNACZNIK}: polecenie jarvo. Instalator nadpisuje ten plik przy każdej wersji.\nexec {argv} \"$@\"\n"
+    )
+}
+
 /// `tresc_jarvo_sh(python, start, korzen)`.
 pub fn tresc_jarvo_sh(python: &Path, start: &Path, korzen: &[String]) -> String {
     let argv = [
@@ -3904,7 +3956,9 @@ pub fn katalog_aplikacji_z(u: &Uklad, swiat: &dyn Swiat) -> Result<PathBuf, Blad
         && !app.is_empty()
     {
         let p = system::pathlib(OsStr::new(app));
-        if p.join("jarvo").join("start.py").is_file() {
+        let ma_start = p.join("jarvo").join("start.py").is_file();
+        let ma_manifest = p.join("vendor").join("natywne.lock.json").is_file();
+        if ma_start || (ma_manifest && swiat.binarka()?.is_some()) {
             return Ok(p);
         }
     }
@@ -4620,6 +4674,12 @@ pub fn polecenie_jarva(
     env: Option<&HashMap<String, String>>,
     swiat: &dyn Swiat,
 ) -> Result<Vec<String>, BladI> {
+    if let Some(binarka) = swiat.binarka()? {
+        let mut wynik = vec![tekst_sciezki(&binarka)];
+        wynik.extend(argumenty_korzenia(u, env)?);
+        wynik.extend(argumenty.iter().cloned());
+        return Ok(wynik);
+    }
     let start = katalog_aplikacji_z(u, swiat)?.join("jarvo").join("start.py");
     let mut wynik = vec![
         tekst_sciezki(&python_jarva(u, okno, swiat.windows(), swiat)?),
@@ -6354,10 +6414,12 @@ impl Stan {
 
     pub fn wersja_jarva(
         &mut self,
-        _swiat: &dyn Swiat,
+        swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
     ) -> Result<(), BladI> {
-        if !self.app.join("jarvo").join("start.py").is_file() {
+        let wyglada = self.app.join("jarvo").join("start.py").is_file()
+            || (self.app.join("vendor").join("natywne.lock.json").is_file() && swiat.binarka()?.is_some());
+        if !wyglada {
             return Err(BladI::Instalator(format!(
                 "{} nie wygląda na kod Jarva (brak jarvo/start.py)",
                 tekst_sciezki(&self.app)
@@ -6483,6 +6545,13 @@ impl Stan {
         let checkout = swiat.hermes_zainstaluj(&self.u, &pin, &git, &python)?;
         self.checkout = Some(checkout.clone());
         ustaw_w_objekcie(&mut self.nowe, "hermes", Value::String(tekst_sciezki(&checkout)));
+        if swiat.binarka()?.is_some() {
+            ustaw_w_objekcie(
+                &mut self.nowe,
+                "hermes_python",
+                Value::String(tekst_sciezki(&srodowisko::hermes_python(&checkout))),
+            );
+        }
         Ok(())
     }
 
@@ -6774,7 +6843,9 @@ impl Stan {
 
     pub fn manimgx(&self, swiat: &dyn Swiat) -> Result<Vec<String>, BladI> {
         let zrodlo = self.app.join("jarvo").join("manimgx.py");
-        if !zrodlo.is_file() || !obiekt(&self.narz).is_some_and(|m| m.contains_key("python313")) {
+        if !obiekt(&self.narz).is_some_and(|m| m.contains_key("python313"))
+            || (swiat.binarka()?.is_none() && !zrodlo.is_file())
+        {
             return Ok(Vec::new());
         }
         let python = self.bin_narzedzia("python313", swiat.windows())?;
@@ -6842,19 +6913,32 @@ impl Stan {
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
     ) -> Result<(), BladI> {
         let windows = swiat.windows();
-        let python = python_jarva(&self.u, true, windows, swiat)?;
-        let start = self.app.join("jarvo").join("start.py");
         let env = swiat.env()?;
         let env_map = mapa_z_par(&env);
         let korzen = argumenty_korzenia(&self.u, Some(&env_map))?;
-        if windows {
-            let krotki_py = sciezki::krotka_sciezka(&python).unwrap_or_else(|| python.clone());
-            let krotki_start = sciezki::krotka_sciezka(&start).unwrap_or_else(|| start.clone());
-            let katalog = self.u.root.join("bin");
-            self.polecenie_windows(&katalog, &krotki_py, &krotki_start, &korzen, swiat, log)
+        if let Some(binarka) = swiat.binarka()? {
+            if windows {
+                let krotki = sciezki::krotka_sciezka(&binarka).unwrap_or(binarka);
+                let tresc = tresc_jarvo_bin_cmd(&krotki, &korzen)?;
+                let katalog = self.u.root.join("bin");
+                self.polecenie_windows_z_tresca(&katalog, tresc, swiat, log)
+            } else {
+                let tresc = tresc_jarvo_bin_sh(&binarka, &korzen);
+                let dom = swiat.dom()?;
+                self.polecenie_posix_z_tresca(&dom, tresc.as_bytes(), swiat, log)
+            }
         } else {
-            let dom = swiat.dom()?;
-            self.polecenie_posix(&dom, &python, &start, &korzen, swiat, log)
+            let python = python_jarva(&self.u, true, windows, swiat)?;
+            let start = self.app.join("jarvo").join("start.py");
+            if windows {
+                let krotki_py = sciezki::krotka_sciezka(&python).unwrap_or_else(|| python.clone());
+                let krotki_start = sciezki::krotka_sciezka(&start).unwrap_or_else(|| start.clone());
+                let katalog = self.u.root.join("bin");
+                self.polecenie_windows(&katalog, &krotki_py, &krotki_start, &korzen, swiat, log)
+            } else {
+                let dom = swiat.dom()?;
+                self.polecenie_posix(&dom, &python, &start, &korzen, swiat, log)
+            }
         }
     }
 
@@ -6867,9 +6951,19 @@ impl Stan {
         swiat: &dyn Swiat,
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
     ) -> Result<(), BladI> {
+        let tresc = tresc_jarvo_cmd(python, start, korzen)?;
+        self.polecenie_windows_z_tresca(katalog, tresc, swiat, log)
+    }
+
+    fn polecenie_windows_z_tresca(
+        &mut self,
+        katalog: &Path,
+        tresc: Vec<u8>,
+        swiat: &dyn Swiat,
+        log: &mut dyn FnMut(&str) -> Result<(), BladI>,
+    ) -> Result<(), BladI> {
         let cel = katalog.join("jarvo.cmd");
         self.cel_polecenia = Some(cel.clone());
-        let tresc = tresc_jarvo_cmd(python, start, korzen)?;
         if swiat.zmiany_zapisz_plik(&self.u, &cel, &tresc, None)? {
             self.zmiany.push(tekst_sciezki(&cel));
         }
@@ -6940,6 +7034,16 @@ impl Stan {
         log: &mut dyn FnMut(&str) -> Result<(), BladI>,
     ) -> Result<(), BladI> {
         let tresc = tresc_jarvo_sh(python, start, korzen);
+        self.polecenie_posix_z_tresca(dom, tresc.as_bytes(), swiat, log)
+    }
+
+    fn polecenie_posix_z_tresca(
+        &mut self,
+        dom: &Path,
+        tresc: &[u8],
+        swiat: &dyn Swiat,
+        log: &mut dyn FnMut(&str) -> Result<(), BladI>,
+    ) -> Result<(), BladI> {
         let env = swiat.env()?;
         let env_map = mapa_z_par(&env);
         let mut cel = zlacz_wiele(dom, &[".local", "bin", "jarvo"]);
@@ -6977,7 +7081,7 @@ impl Stan {
             cel = self.u.root.join("bin").join("jarvo");
         }
         self.cel_polecenia = Some(cel.clone());
-        if swiat.zmiany_zapisz_plik(&self.u, &cel, tresc.as_bytes(), Some(0o755))? {
+        if swiat.zmiany_zapisz_plik(&self.u, &cel, tresc, Some(0o755))? {
             self.zmiany.push(tekst_sciezki(&cel));
         }
         self.podlog(&format!("polecenie: {}", tekst_sciezki(&cel)), log)?;

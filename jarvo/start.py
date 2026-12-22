@@ -9,33 +9,43 @@ dopisujemy więc sami, na początek. -X utf8: wejście, wyjście i pliki w UTF-8
 Jarva w `<program>` ma ścieżkę ASCII (c1). Na Windows od pierwszej instrukcji NoDefaultCurrentDirectoryInExePath=1:
 shutil.which i cmd.exe nie szukają programów w katalogu bieżącym (dziedziczą to procesy potomne).
 
-Przed pierwszym importem pakietu moduł natywny jarvo_rdzen (rust/README.md): drzewo wersji z archiwum GitHuba go nie
-ma, a jarvo.sciezki bez niego się nie importuje. Gdy pliku brak, `scripts/rdzen.py zapewnij` tego drzewa pobiera go
-(albo buduje); tak przechodzi na wersję z Rustem także aktualizacja ze starej wersji, która uruchamia
-`<nowa>/jarvo/start.py instaluj` bez wiedzy o module. Błąd = kod 1 przed importem, nic się nie przełącza.
+W archiwum wydania (.jarvo-wersja) ten plik jest wejściem dla starszego `jarvo update`: sprawdza sumy binarki
+i modułu wtyczek Hermesa, a instalację i diagnozę wykonuje binarka. W drzewie deweloperskim bez znacznika wersji
+przed importem pakietu przygotowujemy moduł natywny jarvo_rdzen (rust/README.md).
 """
 import os
 import sys
 
 
-def _rdzen(app: str) -> int:
-    modul = "jarvo_rdzen.pyd" if os.name == "nt" else "jarvo_rdzen.abi3.so"
-    if os.path.isfile(os.path.join(app, "jarvo", modul)):
-        return 0
+def _dostawa(app: str):
     import importlib.util
     spec = importlib.util.spec_from_file_location("jarvo_rdzen_dostawa", os.path.join(app, "scripts", "rdzen.py"))
     rdzen = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(rdzen)
-    return rdzen.main(["zapewnij", "--app", app])
+    return rdzen
 
 
 def _uruchom() -> int:
     if os.name == "nt":
         os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
     app = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    kod = _rdzen(app)
-    if kod:
-        return kod
+    if os.path.isfile(os.path.join(app, ".jarvo-wersja")):
+        from pathlib import Path
+        rdzen = _dostawa(app)
+        try:
+            exe = str(rdzen.program(Path(app)))
+            if os.name == "nt":
+                import subprocess
+                return subprocess.call([exe, *sys.argv[1:]])
+            os.execv(exe, [exe, *sys.argv[1:]])
+        except (OSError, rdzen.BladRdzenia) as e:
+            print(f"BŁĄD: {e}", file=sys.stderr)
+            return 1
+    modul = "jarvo_rdzen.pyd" if os.name == "nt" else "jarvo_rdzen.abi3.so"
+    if not os.path.isfile(os.path.join(app, "jarvo", modul)):
+        kod = _dostawa(app).main(["zapewnij", "--app", app])
+        if kod:
+            return kod
     if app not in sys.path:
         sys.path.insert(0, app)
     from jarvo.cli import main
