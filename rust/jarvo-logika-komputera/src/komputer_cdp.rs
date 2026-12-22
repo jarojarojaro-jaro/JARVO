@@ -1825,7 +1825,7 @@ while True:
         if m["method"] == "Test.cisza":
             continue
         if m["method"] == "Test.wisi":
-            time.sleep(300)
+            time.sleep(10)
             continue
         if m["method"] == "Test.odlacz":
             wyslij({"method": "Target.detachedFromTarget", "params": {"sessionId": m["params"]["sesja"]}})
@@ -2005,9 +2005,10 @@ while True:
         let innej = p
             .nadaj("Test.cisza", json!({}), Some(json!("S2")), &mut przerwanie)
             .unwrap();
-        let start = Instant::now();
-        p.wyslij("Test.odlacz", json!({"sesja": "S1"}), None, Some(5.0), &mut przerwanie)
+        // pierwsza odpowiedź czeka na start Pythona atrapy; pomiar dopiero po niej
+        p.wyslij("Test.odlacz", json!({"sesja": "S1"}), None, Some(60.0), &mut przerwanie)
             .unwrap();
+        let start = Instant::now();
         match tej.wynik(5.0, &mut przerwanie) {
             Err(BladCdp::KoniecCelu { metoda, tekst }) => {
                 assert_eq!(metoda, "Test.cisza");
