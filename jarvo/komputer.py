@@ -2,7 +2,7 @@
 
   on [--okno|--w-tle]   przeglądarka Jarva (Google Chrome z systemu, jarvo/chrome.py; bez niego jedno zdanie
                         z poleceniem instalacji), nakładka bramki `jarvo-cua` dla Hermesa (HERMES_CUA_DRIVER_CMD),
-                        `wlaczony: true` w ustawieniach, start usługi (komputer/usluga.py: proxy filtrujące
+                        `wlaczony: true` w ustawieniach, start usługi (jarvo-komputer usluga: proxy filtrujące
                         z samotestem, przeglądarka, wejście z twardymi zasadami) i czekanie, aż odpowie
   off                   `wlaczony: false` i zatrzymanie usługi (profil, pobrane pliki, dziennik i pauza zostają)
   status [--json]       działa czy nie, okno albo w tle, pauza (kto, dlaczego), sesje Jarva, filtr ruchu
@@ -33,7 +33,7 @@ ustawienia mówią `wlaczony: true` i Google Chrome jest w systemie (do_startu),
 komputera i po `jarvo update`, a po `off` zatrzymuje. `on` zapisuje wtedy ustawienia i czeka, aż usługa nadzorcy
 odpowie (usługę, która stoi po awarii, rusza od razu restartem z kanału nadzorcy); sam niczego nie uruchamia, więc
 nie ma drugiej usługi. Bez działającego nadzorcy (albo z nadzorcą starszej wersji, bez tej usługi) `on` uruchamia
-usługę sam, w tle; nadzorca, który wstanie później, zastępuje ją swoją (`usluga.py --zastap`).
+usługę sam, w tle; nadzorca, który wstanie później, zastępuje ją swoją (`jarvo-komputer usluga --zastap`).
 """
 from __future__ import annotations
 
@@ -42,6 +42,7 @@ import json
 import os
 import re
 import shutil
+import shlex
 import sys
 import time
 from pathlib import Path
@@ -49,7 +50,7 @@ from pathlib import Path
 from . import chrome, instalator, przenosne, sciezki, srodowisko
 from .sciezki import WINDOWS, Uklad
 
-APP = Path(__file__).resolve().parent.parent
+ZMIENNA_PROBY = "JARVO_KOMPUTER_CHROME_PROBA"
 CZAS_STARTU = 120.0                 # pierwszy start: profil, samotest proxy i przeglądarki
 CZAS_STOPU = 40.0
 LOG = "komputer.log"
@@ -58,17 +59,12 @@ PIN_CFT = {"chrome": None, "wersja": None, "sha256": None}      # ustawienia sta
 
 
 def _kanal():
-    if str(APP) not in sys.path:
-        sys.path.insert(0, str(APP))
-    from komputer import kanal
-    return kanal
+    from .jarvo_rdzen import komputer_kanal
+    return komputer_kanal
 
 
-def _przegladarka():
-    if str(APP) not in sys.path:
-        sys.path.insert(0, str(APP))
-    from komputer import przegladarka
-    return przegladarka
+def program_komputera(app: Path) -> Path:
+    return app / "jarvo" / ("jarvo-komputer.exe" if WINDOWS else "jarvo-komputer")
 
 
 def katalogi(u: Uklad) -> dict[str, Path]:
@@ -127,7 +123,7 @@ class BrakChrome(RuntimeError):
 def program_przegladarki(u: Uklad, env: dict) -> str | None:
     """Przeglądarka Jarva (zmienna próby, próba z ustawień, Google Chrome z systemu: ta sama kolejność co w usłudze)
     albo None."""
-    p = _przegladarka().program(env, ustawienia(u))
+    p = str(env.get(ZMIENNA_PROBY) or "").strip() or str(ustawienia(u).get("proba") or "").strip() or chrome.znajdz(env)
     return p if p and Path(p).is_file() else None
 
 
@@ -155,11 +151,10 @@ def usluga_nadzorcy(u: Uklad, ot: instalator.Otoczenie):
 def przegladarka_do_startu(env: dict) -> str:
     """Program przeglądarki dla usługi (J01): zmienna próby JARVO_KOMPUTER_CHROME_PROBA wygrywa (próby i testy),
     inaczej Google Chrome z systemu. BrakChrome z jednym zdaniem dla właściciela, gdy go nie ma."""
-    przegl = _przegladarka()
-    proba = str(env.get(przegl.ZMIENNA_PROBY) or "").strip()
+    proba = str(env.get(ZMIENNA_PROBY) or "").strip()
     if proba:
         if not Path(proba).is_file():
-            raise BrakChrome(f"{przegl.ZMIENNA_PROBY}: nie ma pliku {proba}")
+            raise BrakChrome(f"{ZMIENNA_PROBY}: nie ma pliku {proba}")
         return proba
     program = chrome.znajdz(env)
     if program is None:
@@ -167,22 +162,22 @@ def przegladarka_do_startu(env: dict) -> str:
     return program
 
 
-def nakladka_bramki(u: Uklad, app: Path, python: Path) -> Path:
-    """`<program>/bin-floty/jarvo-cua(.cmd)`: bramka komputer/jarvo_cua.py Pythonem Jarva. Na nią wskazuje
+def nakladka_bramki(u: Uklad, app: Path) -> Path:
+    """`<program>/bin-floty/jarvo-cua(.cmd)`: natywna bramka jarvo-komputer. Na nią wskazuje
     HERMES_CUA_DRIVER_CMD procesów floty (jarvo/srodowisko.py). Ścieżka prowadzi do kodu jednej wersji, a `jarvo
     update` usuwa stare wersje, więc nakładkę zapisują: `on` (także przy działającej usłudze) i nadzorca przy każdym
     starcie (usluga_komputera); bez tego po drugiej aktualizacji bramka wskazywała nieistniejący plik."""
-    bramka = app / "komputer" / "jarvo_cua.py"
+    bramka = program_komputera(app)
     if WINDOWS:
         # cmd.exe czyta plik w stronie kodowej OEM: same znaki ASCII (ścieżki <program> są ASCII, c1)
         cel = u.bin_floty / "jarvo-cua.cmd"
         tresc = ("@echo off\r\nrem Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD), zapis: jarvo komputer on"
-                 f"\r\n\"{python}\" -I -X utf8 \"{bramka}\" %*\r\n")
+                 f"\r\n\"{bramka}\" %*\r\n")
         przenosne.zapisz_atomowo(cel, tresc)
     else:
         cel = u.bin_floty / "jarvo-cua"
         tresc = ("#!/bin/sh\n# Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD); tworzy ją "
-                 f"`jarvo komputer on`.\nexec '{python}' -I -X utf8 '{bramka}' \"$@\"\n")
+                 f"`jarvo komputer on`.\nexec {shlex.quote(str(bramka))} \"$@\"\n")
         przenosne.zapisz_atomowo(cel, tresc, tryb=0o755)
     return cel
 
@@ -291,7 +286,7 @@ def polecenie_on(u: Uklad, a, ot: instalator.Otoczenie) -> int:
     okno = a.okno if a.okno is not None else (bool(ust_okno) if ust_okno is not None else ma_pulpit(ot.env))
     ekran = _ekran(ot.env) if okno else {}
     if stan:
-        nakladka_bramki(u, app, instalator.python_jarva(u))
+        nakladka_bramki(u, app)
         zapisz_ustawienia(u, wlaczony=True, okno=okno, **ekran, **PIN_CFT)
         uslugi = stan.get("usluga") or {}
         if bool(uslugi.get("okno")) != okno:
@@ -303,19 +298,18 @@ def polecenie_on(u: Uklad, a, ot: instalator.Otoczenie) -> int:
     except BrakChrome as e:
         print(f"BŁĄD: {e}", file=sys.stderr)
         return 1
-    python = instalator.python_jarva(u)
-    nakladka = nakladka_bramki(u, app, python)
+    nakladka = nakladka_bramki(u, app)
     for nazwa in ("dane", "profil", "pobrane", "wysylane"):
         katalogi(u)[nazwa].mkdir(parents=True, exist_ok=True)
     # wszystko, czego usługa potrzebuje do startu, jest w ustawieniach: pod nadzorcą czyta je przy każdym starcie
-    proba = program if str(ot.env.get(_przegladarka().ZMIENNA_PROBY) or "").strip() else None
+    proba = program if str(ot.env.get(ZMIENNA_PROBY) or "").strip() else None
     strona = str(Path(a.strona_testowa).resolve()) if a.strona_testowa else None
     zapisz_ustawienia(u, wlaczony=True, uspiony=None, okno=okno, proba=proba, strona_testowa=strona, **ekran, **PIN_CFT)
     print(f"Startuję Komputer Jarva (przeglądarka {'w oknie' if okno else 'w tle'}, filtr ruchu z samotestem)…")
     if usluga_nadzorcy(u, ot) is not None:
         stan, powod = _czekaj_na_nadzorce(u, ot, CZAS_STARTU)
     else:
-        argv = [str(python), "-I", "-X", "utf8", str(app / "komputer" / "usluga.py"), "--korzen", str(u.root),
+        argv = [str(program_komputera(app)), "usluga", "--korzen", str(u.root),
                 "--okno" if okno else "--w-tle", "--przegladarka", str(program)]
         if strona:
             argv += ["--strona-testowa", strona]
