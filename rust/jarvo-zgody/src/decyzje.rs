@@ -184,11 +184,9 @@ fn pole_sciezek_kart(tool_name: &str) -> Option<&'static str> {
 
 /// Losowy składnik klucza reguły, jak `os.urandom(8).hex()`.
 pub fn losowy_hex() -> String {
-    let mut buf = [0u8; 8];
-    match getrandom::getrandom(&mut buf) {
-        Ok(()) => jarvo_rdzen::fundament::skrot::hex(&buf),
-        Err(_) => std::panic::resume_unwind(Box::new(())),
-    }
+    let los = crate::wywolaj("urandom", serde_json::json!([8]));
+    let buf: [u8; 8] = serde_json::from_value(los).unwrap_or_else(|_| std::panic::resume_unwind(Box::new(())));
+    jarvo_rdzen::fundament::skrot::hex(&buf)
 }
 
 pub fn klucz_reguly(narzedzie: &str, m: &Miejsca, tresc: &str) -> String {

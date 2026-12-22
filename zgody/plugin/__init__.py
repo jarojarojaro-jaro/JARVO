@@ -354,7 +354,7 @@ _rozbior = _wczytaj_obok("rozbior")
 _HERMES = {
     "hermes_home": lambda: str(_hermes_home()), "here": lambda: str(_HERE),
     "warning": logger.warning, "ast": _rozbior.rozbierz, "zgoda_karty": _zgoda_karty_kanbana,
-    "redaguj": _redaguj,
+    "redaguj": _redaguj, "urandom": lambda n: list(os.urandom(n)),
 }
 _API = ("env_sesji", "podagent", "ktos_odpowie", "yolo", "hermes_niebezpieczne",
         "hermes_dozwolone_na_stale", "hermes_pyta_o_instrukcje", "hermes_odmowi_zapisu",

@@ -29,7 +29,9 @@ pub fn nagrywanie_ekranu(narzedzie: &str, tekst: &str) -> Option<Value> {
     }
     crate::wywolaj(
         "warning",
-        serde_json::json!([format!("jarvo-zgody: zablokowane surowe nagrywanie ekranu ({narzedzie})")]),
+        serde_json::json!([format!(
+            "jarvo-zgody: zablokowane surowe nagrywanie ekranu ({narzedzie})"
+        )]),
     );
     let tresc = format!(
         "surowe nagrywanie ekranu ({narzedzie}: ffmpeg x11grab, gdigrab, avfoundation albo inny program nagrywający) jest wyłączone w każdym trybie: nagrywa pulpit bez końca, także pętlę nieudanych kroków. Nagrywaj tylko przez `python3 \"{NAGRAJ}\"` (skill praca-na-ekranie): `start \"<krok>\"` przed krokiem, który ma się udać, `stop` po jego potwierdzeniu, `film` na końcu. Skrypt nagrywa krótkie odcinki, sam kończy przy odmowie Komputera albo bez ruchu na ekranie, a film skleja tylko z udanych kroków. Przy pierwszej blokadzie przestań nagrywać."
@@ -652,7 +654,9 @@ pub fn adb_niszczace(tool_name: &str, args: &Value) -> Option<Value> {
     }
     crate::wywolaj(
         "warning",
-        serde_json::json!([format!("jarvo-zgody: zablokowane niszczące polecenie adb ({tool_name})")]),
+        serde_json::json!([format!(
+            "jarvo-zgody: zablokowane niszczące polecenie adb ({tool_name})"
+        )]),
     );
     Some(crate::blok(
         "Czyszczenie danych, odinstalowanie, wyłączenie aplikacji i kasowanie plików na telefonie floty albo to, co odcina telefon od sieci, tylko na wyraźne polecenie JARO: zapytaj go jednym zdaniem.",

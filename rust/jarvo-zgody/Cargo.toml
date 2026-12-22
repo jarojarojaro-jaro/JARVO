@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 chrono.workspace = true
 fancy-regex = "0.16"
-getrandom.workspace = true
 jarvo-rdzen.workspace = true
 libc.workspace = true
 regex.workspace = true

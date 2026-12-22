@@ -101,13 +101,25 @@ def stan(katalog):
     return wynik
 
 
-def uruchom(plugin, ziarno, ile, plik, nagranie):
+def uruchom(plugin, ziarno, ile, plik, nagranie, lokalizacja):
     import resource
     sys.path.insert(0, str(plugin.parents[1]))
     spec = importlib.util.spec_from_file_location('jarvo_zgody_plugin', plugin / '__init__.py')
     z = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = z
+    # Ścieżka instalacji jest częścią polityki. Obie implementacje mają tę
+    # samą lokalizację jak w nagraniu, kod i podmoduły ładuje własny loader.
+    z.__file__ = str(lokalizacja / '__init__.py')
     spec.loader.exec_module(z)
+    if nagranie:
+        # Dwa odtworzenia dostają te same świeże bajty z systemu przez stdin.
+        # Jednorazowe klucze reguł też podlegają porównaniu, bez normalizacji.
+        def losuj_bajty(n):
+            dane = sys.stdin.buffer.read(n)
+            if len(dane) != n:
+                raise EOFError('Brak wejścia dla jednorazowego klucza reguły')
+            return dane
+        os.urandom = losuj_bajty
     z._zamroz()
     czas = 0
     liczby = Counter()
@@ -142,12 +154,14 @@ def porownaj(oryginal, kandydat, ile, ziarno, nagranie):
             seed = ziarno + nr
             kat = tmp / 'instalacja'
             wyniki = []
+            bajty = os.urandom(8 * n) if nagranie else None
             for k, plugin in enumerate((oryginal, kandydat)):
                 env = srodowisko(kat, tryb)
                 plik = tmp / str(k)
                 proc = subprocess.run([sys.executable, str(Path(__file__).resolve()), str(plugin.resolve()),
-                                       '--zapis', str(plik), '--ile', str(n), '--ziarno', str(seed), *opcje],
-                                      cwd=kat / 'projekt', env=env, capture_output=True)
+                                       '--lokalizacja', str(oryginal.resolve()), '--zapis', str(plik),
+                                       '--ile', str(n), '--ziarno', str(seed), *opcje],
+                                      cwd=kat / 'projekt', env=env, input=bajty, capture_output=True)
                 if proc.returncode:
                     raise RuntimeError(f'{tryb} kod={proc.returncode}: {proc.stderr[-1500:]!r}')
                 czas, pamiec, liczby = json.loads(plik.with_suffix('.pomiar').read_text())
@@ -159,6 +173,10 @@ def porownaj(oryginal, kandydat, ile, ziarno, nagranie):
             if wyniki[0] != wyniki[1]:
                 print('Różnice poza decyzją:', tryb, [nazwa for nazwa, a, b in zip(
                     ('kod', 'stdout', 'stderr', 'pliki'), *wyniki) if a != b])
+                for j, (przed, po) in enumerate(zip_longest(wyniki[0][2].splitlines(), wyniki[1][2].splitlines())):
+                    if przed != po:
+                        print('Pierwsza różnica stderr:', j, (przed or b'')[:240], (po or b'')[:240])
+                        break
                 rozne += 1
             with (tmp / '0').open() as a, (tmp / '1').open() as b:
                 for i, (przed, po) in enumerate(zip_longest(a, b)):
@@ -176,11 +194,12 @@ if __name__ == '__main__':
     p.add_argument('kandydat', type=Path, nargs='?')
     p.add_argument('--zapis', type=Path)
     p.add_argument('--nagranie', type=Path)
+    p.add_argument('--lokalizacja', type=Path)
     p.add_argument('--ile', type=int, default=200000)
     p.add_argument('--ziarno', type=int, default=22122026)
     a = p.parse_args()
     if a.zapis:
-        uruchom(a.oryginal, a.ziarno, a.ile, a.zapis, a.nagranie)
+        uruchom(a.oryginal, a.ziarno, a.ile, a.zapis, a.nagranie, a.lokalizacja)
     elif a.kandydat and a.ile >= len(TRYBY):
         sys.exit(porownaj(a.oryginal, a.kandydat, a.ile, a.ziarno, a.nagranie))
     else:
