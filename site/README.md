@@ -5,20 +5,32 @@ Statyczna strona (bez buildu, bez CDN): `index.html`, `style.css`, `app.js`, `as
 (pilnuje `tests/test_site.py`). `tools/` to generatory grafiki, nie idą na serwer.
 Podgląd: `python3 -m http.server -d site 8080` → http://localhost:8080.
 Wdrożenie: `JARVO_FTP_PASS='…' bash scripts/deploy-site.sh` (FTPS na jarvo.pl; zmienne `JARVO_FTP_HOST`,
-`JARVO_FTP_USER`, `JARVO_FTP_DIR`, serwer bez FTPS: `JARVO_FTP_PLAIN=1`). Wysyła stronę, pliki SEO/bezpieczeństwa
-i `assets/` (bez `*.json`), bez `tools/` i README.
+`JARVO_FTP_USER`, `JARVO_FTP_DIR`, serwer bez FTPS: `JARVO_FTP_PLAIN=1`). Wysyła `assets/`, pliki SEO/bezpieczeństwa
+i stronę, `index.html` na końcu, bez `tools/` i README. Nie kasuje starych plików z serwera.
 
-- **Układ 1:1 z makietą** `JARVO-landing-page-koncepcja.png` (1536×1024): na desktopie plansza skaluje się do
-  szerokości okna, zawsze mieści się na jednym ekranie (szerokość i wysokość). Telefon (≤ 820 px): też jeden ekran, zamiast sceny przy biurku robot z karty postaci (`tools/robot.mjs`: poza FRONT bez tła). Stoi spokojnie i mruga, nad nim dymek z powitaniem „Hi, I'm JARVO”; tapnięcie = krótki podskok i kolejny tekst. Czysty kontur (krawędź wycinka zjedzona do konturu, równy obrys w CSS).
-- **Robot się rusza:** oczy idą za kursorem i mrugają, dłonie stukają, gdy terminal pisze, panele pływają
-  z paralaksą, antena i ekran laptopa świecą, z kubka leci para, po panelach przewijają się dane, a czerwonymi kablami płynie energia. Przy `prefers-reduced-motion` wszystko stoi.
-- **Warstwy ilustracji** generuje `tools/art.mjs` z grafiki z pakietu marki (tło bez ruchomych elementów
-  i osobne sprite'y). Pozycje w `style.css` muszą zgadzać się z `assets/art.json` (pilnuje test).
-  Nagłówek „FROM IDEA TO REALITY.” to wektor obrysowany z tej samej grafiki.
+- **Pomysł:** hasło „FROM IDEA TO REALITY.” dzieje się naprawdę. Pomysł to jeden świecący piksel nad dachem. Jarvo
+  zjeżdża z nim windą: piksel jest kursorem terminala, w PLAN rysuje latarnię, w BUILD robot składa ją z pikseli,
+  w REVIEW poprawia usterki pod lupą i wkłada ten piksel jako lampę, a na dole latarnia świeci obok „Start building”.
+- **Budowa:** tła i stropy pięter to zwykły CSS i przewijają się natywnie. Winda (robot, latarnia, piksel, snop
+  światła) to jeden canvas przyklejony do ekranu, rysowany w `app.js`. Gwiazdy to dwa małe canvasy, które omijają napisy.
+- **Ostre piksele:** jednostką świata jest `--p` (tyle pikseli CSS ma jeden piksel rysunku). `app.js` dobiera ją tak,
+  żeby wypadała całkowita liczba pikseli ekranu; w `style.css` są wartości na wypadek braku JS.
+- **Piętro na jeden ekran:** piętro wypełnia okno i stoi w nim całe, gdy winda jest na podłodze; na wysokim oknie rośnie
+  wolniej niż okno (`style.css`). Praca na piętrze (stałe `INK`, `BUILD`, `REVIEW`, `LAMP` w `app.js`) kończy się przed
+  podłogą. Na niskim oknie obcinana jest góra tła, dlatego w `tools/swiat.py` wszystko, co ważne, stoi do 200 pikseli
+  rysunku nad podłogą.
+- **Dwa układy:** szeroki (treść po lewej, winda po prawej) i wąski (napis piętra na stropie, pod nim sala). Warunek
+  jest w `style.css` i jako `WIDE` w `app.js`; muszą być takie same.
+- **Bez JS i przy `prefers-reduced-motion`:** zamiast canvasa stoją gotowe kadry (`assets/kadr-*.webp`). Bez JS polecenia
+  i kroki instalacji są wypisane w `<noscript>`; muszą zgadzać się z `OS` w `app.js` (pilnuje test).
 - **Kontakt:** stała `CONTACT` na górze `app.js` (e-mail albo adres strony; pusto = zgłoszenia na GitHubie).
 - **„Start building”** pyta o system (macOS / Linux / Windows, wykrywa go sam) i daje polecenie:
   `curl … | bash` (macOS, Linux) albo `irm … | iex` (PowerShell), instalacja natywna bez Dockera i WSL. Instalatory
   to `jarvo/bootstrap/install.sh` i `install.ps1` w repo. Adres instalatorów to `BASE` na górze `app.js`
   (`https://jarvo.pl`); `.htaccess` przekierowuje `install.sh` i `install.ps1` na bootstrap z publicznego repo (gałąź `main`),
   więc `scripts/deploy-site.sh` ich nie wysyła i po zmianie instalatora nic nie trzeba wgrywać.
-- Czcionki: DM Sans i JetBrains Mono (SIL OFL 1.1), serwowane lokalnie.
+- **Grafika:** `python3 site/tools/swiat.py` (Pillow) rysuje tła, stropy, napisy pięter i atlas postaci; robot powstaje
+  z `tools/robot-front.png` (grafika marki). Potem `bun site/tools/kadry.js` (Chrome) odświeża kadry i `og.png`
+  (układ w `tools/og.html`).
+- Czcionki: DM Sans i JetBrains Mono (SIL OFL 1.1, licencje obok plików), serwowane lokalnie. Bloki `@font-face`
+  ze `style.css` i `assets/logo.svg` czyta też `scripts/hqbuild.py` (strona logowania panelu).

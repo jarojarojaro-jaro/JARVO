@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<!-- Obraz do udostępniania (assets/og.png, 1200x630): dach ze strony, bez canvasa. Zdejmuje go tools/kadry.js. -->
+<meta charset="utf-8">
+<title>og.png</title>
+<link rel="stylesheet" href="../style.css">
+<style>
+  :root { --p: 3px; --cxp: 966px; }
+  body { width: 1200px; height: 630px; overflow: hidden; }
+  .dach { height: 714px; min-height: 0; }                 /* dolne 84 px muru zostają poza kadrem */
+  .logo { position: absolute; left: 60px; top: 28px; height: 56px; width: auto; }
+  .haslo { position: absolute; left: 58px; top: 100px; width: 600px; margin: 0; }
+  .sub { position: absolute; left: 60px; top: 298px; margin: 0; font-size: 42px; }
+</style>
+<div class="pietro dach">
+  <img class="logo" src="../assets/logo.svg" width="1030" height="260" alt="">
+  <img class="haslo" src="../assets/title.svg" width="715" height="220" alt="">
+  <p class="sub">Your digital right hand.</p>
+  <img class="kadr" src="../assets/kadr-dach.webp" width="200" height="192" alt="">
+  <div class="strop"></div>
+</div>

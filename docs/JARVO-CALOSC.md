@@ -390,7 +390,8 @@ Widok **Mózg** w panelu pokazuje graf skarbca, notatki i wyszukiwarkę ([WIEDZA
 
 ## 7. Landing jarvo.pl (`site/`)
 
-Statyczna strona wgrywana na FTP. Ma: `.htaccess` (HSTS, CSP `frame-ancestors 'none'`, XFO DENY,
+Statyczna strona wgrywana na FTP: pikselowy świat, przez który Jarvo zjeżdża windą od pomysłu do gotowej latarni
+(PLAN, BUILD, REVIEW; opis w `site/README.md`). Ma: `.htaccess` (HSTS, CSP `frame-ancestors 'none'`, XFO DENY,
 nosniff, Referrer/Permissions-Policy, redirecty HTTPS i non-www, 404 dla dotfiles), `robots.txt`,
 `sitemap.xml`, `llms.txt`, `site.webmanifest`, favicon; `index.html` z canonical, JSON-LD, opisem
 130 znaków, width/height na obrazach; `app.js` bez innerHTML (DOM/DOMParser).
