@@ -9,7 +9,8 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use crate::kasowanie::{
-    Kasowanie, PY_POWLOKA, dodaj_cel, kasowanie_nierozebrane, tymczasowe, zabijanie_pid, zagniezdzone_polecenie,
+    FlagiCelu, Kasowanie, PY_POWLOKA, dodaj_cel, kasowanie_nierozebrane, tymczasowe, zabijanie_pid,
+    zagniezdzone_polecenie,
 };
 use crate::klucze::Miejsca;
 use crate::odczyty::{
@@ -240,7 +241,7 @@ pub fn kasowania_pythona(kod: &str, cwd: Option<&str>, dom: &str, wynik: &mut Ve
                 pokaz: pokaz.clone(),
             };
             let forma = format!("{ostatnia} (Python)");
-            dodaj_cel(wynik, &arg, cwd, dom, &forma, "usun", true, true, false);
+            dodaj_cel(wynik, &arg, cwd, dom, &forma, "usun", FlagiCelu::nowe(true, true, false));
         } else if matches!(pelna, "os.remove" | "os.unlink" | "remove" | "unlink") {
             if let Some(sciezka) = call.delete.as_deref().filter(|s| !s.is_empty()) {
                 let arg = Arg {
@@ -248,7 +249,7 @@ pub fn kasowania_pythona(kod: &str, cwd: Option<&str>, dom: &str, wynik: &mut Ve
                     pokaz: pokaz.clone(),
                 };
                 let forma = format!("{pelna} (Python)");
-                dodaj_cel(wynik, &arg, cwd, dom, &forma, "plik", false, false, false);
+                dodaj_cel(wynik, &arg, cwd, dom, &forma, "plik", FlagiCelu::nowe(false, false, false));
             }
         } else if call.attr && ostatnia == "unlink" {
             if let Some(sciezka) = call.receiver.as_deref().filter(|s| !s.is_empty()) {
@@ -263,9 +264,7 @@ pub fn kasowania_pythona(kod: &str, cwd: Option<&str>, dom: &str, wynik: &mut Ve
                     dom,
                     "Path.unlink (Python)",
                     "plik",
-                    false,
-                    false,
-                    false,
+                    FlagiCelu::nowe(false, false, false),
                 );
             }
         } else if matches!(pelna, "os.kill" | "os.killpg" | "kill" | "killpg") && call.has_delete {

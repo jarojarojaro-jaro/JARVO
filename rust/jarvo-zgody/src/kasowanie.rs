@@ -855,6 +855,19 @@ fn lacze(plaski: &str, cwd: Option<&str>, dom: &str) -> Option<String> {
 
 // ------------------------------------------------------------------------------------------------ cele kasowania
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FlagiCelu {
+    pub rekurencyjne: bool,
+    pub wymuszone: bool,
+    pub pusto: bool,
+}
+
+impl FlagiCelu {
+    pub const fn nowe(rekurencyjne: bool, wymuszone: bool, pusto: bool) -> Self {
+        Self { rekurencyjne, wymuszone, pusto }
+    }
+}
+
 pub fn dodaj_cel(
     wynik: &mut Vec<Kasowanie>,
     arg: &Arg,
@@ -862,10 +875,9 @@ pub fn dodaj_cel(
     dom: &str,
     forma: &str,
     rodzaj: &str,
-    rek: bool,
-    wym: bool,
-    pusto: bool,
+    flagi: FlagiCelu,
 ) {
+    let FlagiCelu { rekurencyjne: rek, wymuszone: wym, pusto } = flagi;
     let t = match &arg.tekst {
         None => {
             wynik.push(nowe_kasowanie(forma, rodzaj, None, &arg.pokaz, rek, wym, pusto));
@@ -1183,17 +1195,18 @@ fn rm(argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
     let mut cele: Vec<&Arg> = Vec::new();
     for a in argi {
         let t = a.plaski();
-        let ts = t.as_deref();
-        if ts.is_none() || po_kreskach || ts == Some("-") || !ts.unwrap_or("").starts_with('-') {
+        let Some(s) = t.as_deref() else {
             cele.push(a);
-        } else if ts == Some("--") {
+            continue;
+        };
+        if po_kreskach || s == "-" || !s.starts_with('-') {
+            cele.push(a);
+        } else if s == "--" {
             po_kreskach = true;
-        } else if ts.unwrap().starts_with("--") {
-            let s = ts.unwrap();
+        } else if s.starts_with("--") {
             rek = rek || s == "--recursive";
             wym = wym || s == "--force";
         } else {
-            let s = ts.unwrap();
             rek = rek || s.contains('r') || s.contains('R');
             wym = wym || s.contains('f');
         }
@@ -1211,9 +1224,7 @@ fn rm(argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
             dom,
             &forma,
             if rek { "usun" } else { "plik" },
-            rek,
-            wym,
-            false,
+            FlagiCelu::nowe(rek, wym, false),
         );
     }
 }
@@ -1336,10 +1347,10 @@ fn find_cmd(argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowani
             tekst: Some(".".to_string()),
             pokaz: ".".to_string(),
         };
-        dodaj_cel(wynik, &domyslny, cwd, dom, forma, rodzaj, true, true, false);
+        dodaj_cel(wynik, &domyslny, cwd, dom, forma, rodzaj, FlagiCelu::nowe(true, true, false));
     } else {
         for a in starty {
-            dodaj_cel(wynik, a, cwd, dom, forma, rodzaj, true, true, false);
+            dodaj_cel(wynik, a, cwd, dom, forma, rodzaj, FlagiCelu::nowe(true, true, false));
         }
     }
 }
@@ -1382,25 +1393,24 @@ fn rsync(argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>)
     }
     for z in zrodla {
         let zt = z.plaski();
-        let efekt = if cel.tekst.is_none()
-            || zt.is_none()
-            || zt
-                .as_deref()
-                .is_some_and(|s| s.ends_with('/') || s.ends_with('\\') || s.ends_with("/.") || s == ".")
-        {
-            Arg {
+        let efekt = match (cel.tekst.as_ref(), zt.as_deref()) {
+            (Some(ct), Some(zs))
+                if !(zs.ends_with('/')
+                    || zs.ends_with('\\')
+                    || zs.ends_with("/.")
+                    || zs == ".") =>
+            {
+                let zt_trim = zs.trim_end_matches(['/', '\\']);
+                let ostatni = zt_trim.rsplit(['/', '\\', ':']).next().unwrap_or("");
+                Arg {
+                    tekst: Some(format!("{}/{}", ct.trim_end_matches(['/', '\\']), ostatni)),
+                    pokaz: cel.pokaz.clone(),
+                }
+            }
+            _ => Arg {
                 tekst: cel.tekst.clone(),
                 pokaz: cel.pokaz.clone(),
-            }
-        } else {
-            let ct = cel.tekst.as_ref().unwrap();
-            let zs = zt.as_ref().unwrap();
-            let zt_trim = zs.trim_end_matches(['/', '\\']);
-            let ostatni = zt_trim.rsplit(['/', '\\', ':']).next().unwrap_or("");
-            Arg {
-                tekst: Some(format!("{}/{}", ct.trim_end_matches(['/', '\\']), ostatni)),
-                pokaz: cel.pokaz.clone(),
-            }
+            },
         };
         dodaj_cel(
             wynik,
@@ -1409,9 +1419,7 @@ fn rsync(argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>)
             dom,
             "rsync --delete",
             "zawartosc",
-            true,
-            true,
-            false,
+            FlagiCelu::nowe(true, true, false),
         );
     }
 }
@@ -1580,7 +1588,7 @@ pub fn kasowania_polecenia(
     } else if prog == "unlink" {
         for a in &argi {
             if !a.plaski().unwrap_or_default().starts_with('-') {
-                dodaj_cel(wynik, a, cwd.as_deref(), dom, "unlink", "plik", false, false, false);
+                dodaj_cel(wynik, a, cwd.as_deref(), dom, "unlink", "plik", FlagiCelu::nowe(false, false, false));
             }
         }
     } else if prog == "shred" {
@@ -1598,7 +1606,7 @@ pub fn kasowania_polecenia(
                     false,
                 ));
             } else {
-                dodaj_cel(wynik, a, cwd.as_deref(), dom, "shred", "oproznij", false, false, true);
+                dodaj_cel(wynik, a, cwd.as_deref(), dom, "shred", "oproznij", FlagiCelu::nowe(false, false, true));
             }
         }
     } else if prog == "find" {
@@ -1633,9 +1641,7 @@ pub fn kasowania_polecenia(
                 dom,
                 "truncate",
                 "oproznij",
-                false,
-                false,
-                pusto,
+                FlagiCelu::nowe(false, false, pusto),
             );
         }
     } else if prog == "dd" {
@@ -1673,9 +1679,7 @@ pub fn kasowania_polecenia(
                         dom,
                         "dd of=",
                         "oproznij",
-                        false,
-                        false,
-                        false,
+                        FlagiCelu::nowe(false, false, false),
                     );
                 }
             }
@@ -1691,7 +1695,7 @@ pub fn kasowania_polecenia(
         if !append {
             for a in &argi {
                 if !a.plaski().unwrap_or_default().starts_with('-') {
-                    dodaj_cel(wynik, a, cwd.as_deref(), dom, "tee", "oproznij", false, false, false);
+                    dodaj_cel(wynik, a, cwd.as_deref(), dom, "tee", "oproznij", FlagiCelu::nowe(false, false, false));
                 }
             }
         }
@@ -1724,9 +1728,7 @@ pub fn kasowania_polecenia(
                         dom,
                         "cp /dev/null",
                         "oproznij",
-                        false,
-                        false,
-                        true,
+                        FlagiCelu::nowe(false, false, true),
                     );
                 }
             } else {
@@ -1738,9 +1740,7 @@ pub fn kasowania_polecenia(
                     dom,
                     "cp /dev/null",
                     "oproznij",
-                    false,
-                    false,
-                    true,
+                    FlagiCelu::nowe(false, false, true),
                 );
             }
         }
@@ -1859,7 +1859,7 @@ fn kasowania_obcego_kodu(kod: &str, prog: &str, cwd: Option<&str>, dom: &str, wy
         let prefiks = calkowite.split('(').next().unwrap_or("").trim();
         let forma = format!("{prog}: {prefiks}");
         let arg = Arg { tekst: sciezka, pokaz };
-        dodaj_cel(wynik, &arg, cwd, dom, &forma, "usun", true, true, false);
+        dodaj_cel(wynik, &arg, cwd, dom, &forma, "usun", FlagiCelu::nowe(true, true, false));
     }
 }
 
@@ -2159,35 +2159,36 @@ fn bez_sygnalu(sygnal: &str) -> bool {
 fn kill_cmd(argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
     let mut sygnal = String::new();
     let mut i = 0usize;
-    while i < argi.len() {
+    if i < argi.len() {
         let t_opt = argi[i].plaski();
-        let t = match t_opt.as_deref() {
-            Some(t) if t.starts_with('-') && t != "-" => t,
-            _ => break,
-        };
-        i += 1;
-        if t == "--" {
-            break;
-        }
-        if matches!(t, "-l" | "-L" | "--list" | "--table") {
-            return;
-        }
-        if matches!(t, "-s" | "-n" | "--signal") {
-            sygnal = if i < argi.len() {
-                argi[i]
-                    .plaski()
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| "?".to_string())
-            } else {
-                String::new()
-            };
+        if let Some(t) = t_opt.as_deref()
+            && t.starts_with('-')
+            && t != "-"
+        {
             i += 1;
-        } else if let Some(rest) = t.strip_prefix("--signal=") {
-            sygnal = rest.to_string();
-        } else {
-            sygnal = t[1..].to_string();
+            match t {
+                "--" => {}
+                "-l" | "-L" | "--list" | "--table" => return,
+                "-s" | "-n" | "--signal" => {
+                    sygnal = if i < argi.len() {
+                        argi[i]
+                            .plaski()
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or_else(|| "?".to_string())
+                    } else {
+                        String::new()
+                    };
+                    i += 1;
+                }
+                _ => {
+                    if let Some(rest) = t.strip_prefix("--signal=") {
+                        sygnal = rest.to_string();
+                    } else {
+                        sygnal = t[1..].to_string();
+                    }
+                }
+            }
         }
-        break;
     }
     if bez_sygnalu(&sygnal) {
         return;
