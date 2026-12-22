@@ -48,7 +48,7 @@ impl IdKlucz {
                     IdKlucz::Str(n.to_string())
                 }
             }
-            other => IdKlucz::Str(jarvo_fundament::json::dumps_zwiezly(other)),
+            other => IdKlucz::Str(jarvo_fundament::json::kompakt(other)),
         }
     }
 }

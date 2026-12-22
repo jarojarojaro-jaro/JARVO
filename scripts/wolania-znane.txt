@@ -445,6 +445,7 @@ gethostname
 getinfo
 getloadavg
 getmembers
+getnames
 getnchannels
 getnframes
 getparams
@@ -610,6 +611,7 @@ pointer
 popitem
 popleft
 posix_spawn
+press
 press_sequentially
 print_help
 print_stats

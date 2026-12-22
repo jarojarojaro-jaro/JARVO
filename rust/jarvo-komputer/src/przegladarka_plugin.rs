@@ -10,7 +10,7 @@
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
 use std::sync::LazyLock;
 
-use jarvo_fundament::json::{dumps, dumps_zwiezly, parsuj, prawdziwa, tekst_pythona, typ_pythona, wartosc_cyfry};
+use jarvo_fundament::json::{dumps, kompakt, parsuj, prawdziwa, tekst_pythona, typ_pythona, wartosc_cyfry};
 use jarvo_fundament::system::{py_strip, repr_napisu};
 use regex::Regex;
 use serde_json::{Map, Value, json};
@@ -241,7 +241,7 @@ impl Protokol {
     }
 
     fn wyslij(&mut self, wartosc: &Value) -> Result<(), Blad> {
-        let tekst = dumps_zwiezly(wartosc);
+        let tekst = kompakt(wartosc);
         self.wyjscie
             .write_all(tekst.as_bytes())
             .and_then(|()| self.wyjscie.write_all(b"\n"))
