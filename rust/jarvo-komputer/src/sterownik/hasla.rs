@@ -10,7 +10,7 @@ use jarvo_rdzen::przenosne::{chron, czytaj_tekst, zapisz_atomowo, Kodowanie, Zam
 use jarvo_rdzen::system::{py_split, py_strip};
 use jarvo_rdzen::zmiany_hosta::casefold;
 
-use super::sejf::{losowe_bajty, losowe_z_zakresu, losowy_indeks};
+use super::sejf::{losowe_z_zakresu, losowy_indeks, token_hex};
 
 static CZWORKA_IP: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\d+(?:\.\d+){3}$").expect("wzór adresu IP"));
@@ -128,52 +128,6 @@ fn rozwin_sciezke(p: &Path) -> PathBuf {
         }
     }
     biezacy
-}
-
-fn token_hex(ile: usize) -> Wynik<String> {
-    let bajty = losowe_bajty(ile).ok_or_else(|| Blad::nowy("los", "brak losowości"))?;
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut wynik = String::with_capacity(ile * 2);
-    for b in bajty {
-        wynik.push(HEX[(b >> 4) as usize] as char);
-        wynik.push(HEX[(b & 0x0f) as usize] as char);
-    }
-    Ok(wynik)
-}
-
-/// `_klawisz(okno, "Backspace", [])` z Pythona: rawKeyDown i keyUp, bez modyfikatorów.
-fn klawisz_backspace(sterownik: &Sterownik, okno: &Okno) -> Wynik<()> {
-    sterownik.wejscie(
-        okno,
-        "Input.dispatchKeyEvent",
-        json!({
-            "type": "rawKeyDown",
-            "key": "Backspace",
-            "code": "Backspace",
-            "windowsVirtualKeyCode": 8,
-            "modifiers": 0
-        }),
-        None,
-    )?;
-    let dialog = {
-        let d = okno.stan();
-        d.dialog.as_ref().map(prawda).unwrap_or(false)
-    };
-    if !dialog {
-        sterownik.wejscie(
-            okno,
-            "Input.dispatchKeyEvent",
-            json!({
-                "type": "keyUp",
-                "key": "Backspace",
-                "code": "Backspace",
-                "windowsVirtualKeyCode": 8,
-                "modifiers": 0
-            }),
-            None,
-        )?;
-    }
-    Ok(())
 }
 
 impl Sterownik {
@@ -823,10 +777,7 @@ impl Sterownik {
         let (dlugosc, grupy) = self.wymagania_hasla(&okno, &pola)?;
         let (haslo, nowe, domena_sejfu) =
             self.haslo_z_sejfu(&domena, args.get("login"), dlugosc, &grupy)?;
-        {
-            let mut wpisane = zamek(&self.wpisane_hasla);
-            wpisane.insert(haslo.clone());
-        }
+        zamek(&self.maski).dodaj(&haslo, UKRYTE_HASLO);
         {
             let mut d = okno.stan();
             d.pasek = None;
@@ -847,7 +798,7 @@ impl Sterownik {
                     &[],
                     true,
                 )?;
-                klawisz_backspace(self, &okno)
+                self.klawisz(&okno, "Backspace", &[])
             })();
             let _ = operacja;
             for znak in haslo.chars() {

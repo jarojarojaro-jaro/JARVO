@@ -9,7 +9,7 @@ use jarvo_rdzen::fundament::json::parsuj;
 use jarvo_rdzen::system::{py_isspace, py_split, py_strip};
 use jarvo_rdzen::zmiany_hosta::casefold;
 
-use super::sejf::{bez_formatu_karty, losowe_z_zakresu, zakoduj_procentowo};
+use super::sejf::{losowe_z_zakresu, zakoduj_procentowo};
 
 static WAZNOSC_KARTY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(\d{1,2}) ?/ ?(\d{2}|\d{4})$").expect("wzór ważności karty")
@@ -495,9 +495,7 @@ impl Sterownik {
             })();
             let _ = operacja;
             if rodzaj != "imie" {
-                let klucz = bez_formatu_karty(wartosc);
-                let mut wpisane_karty = zamek(&self.wpisane_karty);
-                wpisane_karty.insert(klucz);
+                zamek(&self.maski).dodaj(wartosc, UKRYTA_KARTA);
             }
             for znak in wartosc.chars() {
                 self.wejscie(

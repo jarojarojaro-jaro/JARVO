@@ -15,7 +15,7 @@ fn na_f64(v: &Value) -> Option<f64> {
     }
 }
 
-fn warianty_karty(wartosc: &str) -> Vec<String> {
+pub(super) fn warianty_karty(wartosc: &str) -> Vec<String> {
     let mut wynik = vec![wartosc.to_string()];
     let znaki: Vec<char> = wartosc.chars().collect();
     let n = znaki.len();
@@ -58,42 +58,14 @@ fn warianty_karty(wartosc: &str) -> Vec<String> {
     wynik
 }
 
-fn token_hex(ile: usize) -> Wynik<String> {
-    let mut bajty = vec![0u8; ile];
-    getrandom::getrandom(&mut bajty)
-        .map_err(|e| Blad::nowy("los", format!("brak losowości: {}", e.to_string())))?;
-    let mut wynik = String::with_capacity(ile * 2);
-    for b in bajty {
-        wynik.push_str(&format!("{b:02x}"));
-    }
-    Ok(wynik)
-}
-
 impl Sterownik {
     pub(crate) fn pola_z_jawnym_haslem(
         &self,
         okno: &Okno,
     ) -> (Vec<(f64, f64, f64, f64)>, bool) {
-        let hasla: Vec<String> = {
-            let guard = zamek(&self.wpisane_hasla);
-            guard.iter().cloned().collect()
-        };
-        let karty: Vec<String> = {
-            let guard = zamek(&self.wpisane_karty);
-            guard.iter().cloned().collect()
-        };
-        if hasla.is_empty() && karty.is_empty() {
+        let Some(hasla_json) = zamek(&self.maski).dla_obrazu() else {
             return (Vec::new(), false);
-        }
-        let mut tajne = hasla;
-        for karta in karty {
-            tajne.extend(warianty_karty(&karta));
-        }
-        tajne.retain(|s| !s.is_empty());
-        tajne.sort();
-        tajne.dedup();
-        let hasla_val = Value::Array(tajne.into_iter().map(Value::String).collect());
-        let hasla_json = dumps(&hasla_val, true, false, None);
+        };
         let wyrazenie = format!("({JS_JAWNE_HASLA})({hasla_json})");
         let ramki = self.ramki_okna(okno);
         if ramki.is_empty() {
@@ -361,7 +333,7 @@ impl Sterownik {
         elementy: &mut [Value],
         mapa: Mapa,
     ) -> Wynik<String> {
-        let sid = format!("s{}", token_hex(6)?);
+        let sid = format!("s{}", sejf::token_hex(6)?);
         for el in elementy.iter_mut() {
             if let Some(obj) = el.as_object_mut() {
                 let indeks = obj

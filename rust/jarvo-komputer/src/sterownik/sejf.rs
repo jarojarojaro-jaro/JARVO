@@ -74,117 +74,112 @@ pub(crate) fn losowe_z_zakresu(a: f64, b: f64) -> f64 {
     a + (b - a) * losowe_f64()
 }
 
-impl Sterownik {
-    /// Tekst bez haseł wpisanych z sejfu i ich postaci URL-encoded (dłuższe hasła maskowane jako pierwsze).
-    pub(crate) fn bez_hasla(&self, tekst: &str) -> String {
-        let hasla: Vec<String> = {
-            let wpisane = zamek(&self.wpisane_hasla);
-            wpisane.iter().cloned().collect()
+pub(super) fn token_hex(ile: usize) -> Wynik<String> {
+    let bajty = losowe_bajty(ile).ok_or_else(|| Blad::nowy("los", "brak losowości"))?;
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut wynik = String::with_capacity(ile * 2);
+    for b in bajty {
+        wynik.push(HEX[(b >> 4) as usize] as char);
+        wynik.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    Ok(wynik)
+}
+
+/// Warianty kodowania powstają raz przed wpisaniem, nie przy każdym napisie drzewa AX.
+#[derive(Default)]
+pub(super) struct Maski {
+    wzory: Vec<(String, &'static str)>,
+}
+
+impl std::fmt::Debug for Maski {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Maski").finish_non_exhaustive()
+    }
+}
+
+impl Maski {
+    pub(super) fn dodaj(&mut self, tekst: &str, maska: &'static str) {
+        if tekst.is_empty() || self.wzory.iter().any(|(s, _)| s == tekst) {
+            return;
+        }
+        let mut nowe = if maska == UKRYTA_KARTA {
+            super::stan::warianty_karty(&bez_formatu_karty(tekst))
+        } else {
+            Vec::new()
         };
-        if hasla.is_empty() || tekst.is_empty() {
-            return tekst.to_owned();
-        }
-        let mut warianty: HashSet<String> = HashSet::new();
-        for haslo in &hasla {
-            if haslo.is_empty() {
-                continue;
-            }
-            warianty.insert(haslo.clone());
-            for zakod in [
-                zakoduj_procentowo(haslo, "", false),
-                zakoduj_procentowo(haslo, "-_.!~*'()", false),
-                zakoduj_procentowo(haslo, "", true),
-            ] {
-                if !zakod.is_empty() && zakod != *haslo {
-                    warianty.insert(zakod);
-                }
+        nowe.extend([
+            tekst.to_owned(),
+            zakoduj_procentowo(tekst, "", false),
+            zakoduj_procentowo(tekst, "-_.!~*'()", false),
+            zakoduj_procentowo(tekst, "", true),
+        ]);
+        for wzor in nowe {
+            if !wzor.is_empty() && !self.wzory.iter().any(|(s, _)| s == &wzor) {
+                self.wzory.push((wzor, maska));
             }
         }
-        let mut lista: Vec<String> = warianty.into_iter().collect();
-        lista.sort_by(|a, b| b.chars().count().cmp(&a.chars().count()));
-        let mut wynik = tekst.to_owned();
-        for wzor in lista {
-            if wynik.contains(wzor.as_str()) {
-                wynik = wynik.replace(wzor.as_str(), UKRYTE_HASLO);
-            }
-        }
-        wynik
+        self.wzory.sort_by_key(|(s, _)| std::cmp::Reverse(s.len()));
     }
 
-    /// Rekurencyjnie maskuje hasła z sejfu we wszystkich napisach struktury odpowiedzi.
-    pub(crate) fn bez_hasla_w_strukturze(&self, wartosc: Value) -> Value {
-        let puste = {
-            let wpisane = zamek(&self.wpisane_hasla);
-            wpisane.is_empty()
-        };
-        if puste {
-            return wartosc;
+    pub(super) fn dla_obrazu(&self) -> Option<String> {
+        if self.wzory.is_empty() {
+            return None;
         }
-        match wartosc {
-            Value::String(tekst) => Value::String(self.bez_hasla(&tekst)),
-            Value::Array(lista) => Value::Array(
-                lista
-                    .into_iter()
-                    .map(|x| self.bez_hasla_w_strukturze(x))
-                    .collect(),
-            ),
-            Value::Object(mapa) => {
-                let mut wynik = Map::new();
-                for (k, v) in mapa {
-                    wynik.insert(k, self.bez_hasla_w_strukturze(v));
-                }
-                Value::Object(wynik)
+        let dane: Vec<_> = self.wzory.iter().map(|(s, _)| s).collect();
+        Some(serde_json::to_string(&dane).expect("napisy JSON"))
+    }
+
+    fn ukryj(&self, tekst: &mut String) {
+        for (wzor, maska) in &self.wzory {
+            if tekst.contains(wzor) {
+                *tekst = tekst.replace(wzor, maska);
             }
-            inne => inne,
         }
     }
 
-    /// Końcowe maskowanie haseł z sejfu w odpowiedzi narzędzia (części tekstowe `content` i `structuredContent`).
-    pub(crate) fn bez_hasla_w_odpowiedzi(&self, odp: Value) -> Value {
-        let puste = {
-            let wpisane = zamek(&self.wpisane_hasla);
-            wpisane.is_empty()
-        };
-        if puste {
-            return odp;
-        }
-        let mut obj = match odp {
-            Value::Object(m) => m,
-            inne => return inne,
-        };
-        if let Some(Value::Array(content)) = obj.get_mut("content") {
-            for c in content.iter_mut() {
-                if let Value::Object(element) = c {
-                    let typ_tekst =
-                        element.get("type").and_then(Value::as_str) == Some("text");
-                    if typ_tekst {
-                        let tekst = match element.get("text") {
-                            Some(Value::String(s)) => s.clone(),
-                            _ => continue,
-                        };
-                        let nowy = self.bez_hasla(&tekst);
-                        element.insert("text".to_owned(), Value::String(nowy));
+    fn ukryj_w(&self, v: &mut Value) {
+        match v {
+            Value::String(s) => self.ukryj(s),
+            Value::Array(a) => a.iter_mut().for_each(|x| self.ukryj_w(x)),
+            Value::Object(o) => {
+                for (klucz, x) in o {
+                    if !matches!(klucz.as_str(), "snapshot_id" | "element_token") {
+                        self.ukryj_w(x);
                     }
                 }
             }
+            _ => {}
         }
-        if let Some(v) = obj.get("structuredContent").cloned() {
-            let nowy = self.bez_hasla_w_strukturze(v);
-            obj.insert("structuredContent".to_owned(), nowy);
-        }
-        Value::Object(obj)
+    }
+}
+
+impl Sterownik {
+    pub(crate) fn bez_hasla(&self, tekst: &str) -> String {
+        let mut wynik = tekst.to_owned();
+        zamek(&self.maski).ukryj(&mut wynik);
+        wynik
     }
 
-    /// Wartość pola w migawce: numer, ważność i CVC wpisane z sejfu, każdy numer karty i hasła z sejfu ukryte.
-    pub(crate) fn bez_karty(&self, wartosc: &str) -> String {
-        let klucz = bez_formatu_karty(wartosc);
-        let ukryta = {
-            let wpisane = zamek(&self.wpisane_karty);
-            !wpisane.is_empty() && wpisane.contains(&klucz)
-        };
-        if ukryta {
-            return UKRYTA_KARTA.to_owned();
+    pub(crate) fn bez_hasla_w_odpowiedzi(&self, mut odp: Value) -> Value {
+        let maski = zamek(&self.maski);
+        if !maski.wzory.is_empty() {
+            if let Some(content) = odp.get_mut("content").and_then(Value::as_array_mut) {
+                for czesc in content {
+                    if czesc["type"] == "text" && let Some(Value::String(s)) = czesc.get_mut("text") {
+                        maski.ukryj(s);
+                    }
+                }
+            }
+            if let Some(sc) = odp.get_mut("structuredContent") {
+                maski.ukryj_w(sc);
+            }
         }
-        self.bez_hasla(&bez_numeru_karty(wartosc))
+        odp
+    }
+
+    pub(crate) fn bez_karty(&self, wartosc: &str) -> String {
+        let mut wynik = bez_numeru_karty(wartosc);
+        zamek(&self.maski).ukryj(&mut wynik);
+        wynik
     }
 }

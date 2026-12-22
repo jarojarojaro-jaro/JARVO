@@ -621,17 +621,6 @@ pub(crate) fn napis(tekst: &str) -> String {
     py_split(tekst).collect::<Vec<_>>().join(" ")
 }
 
-fn luhn(cyfry: &str) -> bool {
-    let mut suma: i64 = 0;
-    for (i, c) in cyfry.chars().rev().enumerate() {
-        let Some(cyfra) = wartosc_cyfry(c) else {
-            return false;
-        };
-        let d = i64::from(cyfra) * if i % 2 == 0 { 1 } else { 2 };
-        suma += if d > 9 { d - 9 } else { d };
-    }
-    suma % 10 == 0
-}
 
 /// Tekst bez numerów kart (13 do 19 cyfr z sumą Luhna, także w grupach).
 pub(crate) fn bez_numeru_karty(tekst: &str) -> String {
@@ -653,7 +642,7 @@ pub(crate) fn bez_numeru_karty(tekst: &str) -> String {
             .chars()
             .filter(|c| wartosc_cyfry(*c).is_some())
             .collect();
-        if luhn(&cyfry) {
+        if jarvo_rdzen::infra_zasady::luhn(&cyfry).unwrap_or(true) {
             wynik.push_str(UKRYTA_KARTA);
         } else {
             wynik.push_str(fragment);
