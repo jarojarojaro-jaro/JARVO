@@ -30,7 +30,7 @@ use jarvo_fundament::sqlite;
 use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_agenci;
 use jarvo_logika_panelu::hq_hq_core;
-use jarvo_logika_panelu::hq_scalanie::{SesjaLinii, Wiersz};
+use jarvo_logika_panelu::hq_scalanie::{SesjaLinii, Wiersze};
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde_json::{Map, Number, Value};
@@ -149,7 +149,7 @@ fn wersja_bazy(sciezka: &Path) -> Option<WersjaBazy> {
 pub(crate) struct SesjaCzytnika {
     sesja_id: String,
     stan: &'static str,
-    pub(crate) wiersze: Arc<Vec<Wiersz>>,
+    pub(crate) wiersze: Arc<Wiersze>,
     skroty: Arc<Vec<usize>>,
 }
 
@@ -174,7 +174,7 @@ impl SesjaCzytnika {
             haszuj_wartosc(w, &mut h);
             h.finish() as usize
         }));
-        Arc::make_mut(&mut self.wiersze).extend(nowe.iter().map(Wiersz::from));
+        Arc::make_mut(&mut self.wiersze).dopisz(&nowe);
     }
 
     pub(crate) fn do_osi<K>(&self, klucz: impl Fn(u64) -> K) -> SesjaLinii<K> {

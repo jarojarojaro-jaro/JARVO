@@ -1342,6 +1342,7 @@ dependencies = [
  "indexmap",
  "jarvo-fundament",
  "libc",
+ "memchr",
  "regex",
  "rusqlite",
  "serde",

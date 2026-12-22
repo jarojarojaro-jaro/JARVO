@@ -273,26 +273,117 @@ pub enum BladCzytnika<E> {
     Inny(E),
 }
 
-/// Wiersz sesji w pamięci jako zwarty JSON; długa rozmowa ma ich dziesiątki tysięcy, a potrzebny jest zwykle tylko ogon.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Wiersz(Arc<[u8]>);
+/// Ile wierszy trzyma jedna paczka historii.
+const PACZKA_WIERSZY: usize = 256;
 
-impl From<&Value> for Wiersz {
-    fn from(w: &Value) -> Self {
-        Wiersz(serde_json::to_vec(w).expect("wartość JSON zawsze się zapisuje").into())
+#[derive(Debug, PartialEq, Eq)]
+struct Paczka {
+    json: Box<[u8]>,
+    konce: Box<[u32]>,
+}
+
+/// Wiersze sesji w pamięci jako zwarty JSON: starsze w dużych paczkach, ostatnie osobno. Długa rozmowa ma ich
+/// dziesiątki tysięcy, a do osi po kroku agenta potrzebny jest sam ogon.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Wiersze {
+    paczki: Vec<Arc<Paczka>>,
+    ogon: Vec<Arc<[u8]>>,
+}
+
+impl Wiersze {
+    pub fn dopisz<'a>(&mut self, nowe: impl IntoIterator<Item = &'a Value>) {
+        for w in nowe {
+            let json = serde_json::to_vec(w).expect("wartość JSON zawsze się zapisuje");
+            self.ogon.push(json.into());
+            if self.ogon.len() == 2 * PACZKA_WIERSZY {
+                let stare: Vec<Arc<[u8]>> = self.ogon.drain(..PACZKA_WIERSZY).collect();
+                let konce = stare.iter().scan(0, |koniec, w| {
+                    *koniec += w.len() as u32;
+                    Some(*koniec)
+                });
+                self.paczki.push(Arc::new(Paczka {
+                    konce: konce.collect(),
+                    json: stare.concat().into(),
+                }));
+            }
+        }
+    }
+
+    pub fn len(&self) -> usize {
+        self.paczki.len() * PACZKA_WIERSZY + self.ogon.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    fn surowe(&self, od: usize) -> impl Iterator<Item = &[u8]> {
+        let (paczka, w_paczce) = (od / PACZKA_WIERSZY, od % PACZKA_WIERSZY);
+        let z_paczek = self.paczki.iter().skip(paczka).enumerate().flat_map(move |(i, p)| {
+            let pierwszy = if i == 0 { w_paczce } else { 0 };
+            (pierwszy..PACZKA_WIERSZY).map(move |n| {
+                let poczatek = if n == 0 { 0 } else { p.konce[n - 1] };
+                &p.json[poczatek as usize..p.konce[n] as usize]
+            })
+        });
+        let w_ogonie = od.saturating_sub(self.paczki.len() * PACZKA_WIERSZY);
+        z_paczek.chain(self.ogon.iter().skip(w_ogonie).map(AsRef::as_ref))
+    }
+
+    /// Wiersze od numeru `od`.
+    pub fn od(&self, od: usize) -> impl Iterator<Item = Value> {
+        self.surowe(od).map(z_jsona)
+    }
+
+    /// Wiersze, w których stoi id wywołania narzędzia (treść rozstrzyga odbiorca).
+    pub fn z_wywolaniem(&self, id: &str) -> impl Iterator<Item = Value> {
+        let zwykly = !id.is_empty() && id.bytes().all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\');
+        let szukane = memchr::memmem::Finder::new(id.as_bytes()).into_owned();
+        self.surowe(0)
+            .filter(move |w| !zwykly || szukane.find(w).is_some())
+            .map(z_jsona)
     }
 }
 
-impl Wiersz {
-    pub fn wartosc(&self) -> Value {
-        serde_json::from_slice(&self.0).expect("własny zapis JSON")
+fn z_jsona(json: &[u8]) -> Value {
+    serde_json::from_slice(json).expect("własny zapis JSON")
+}
+
+/// Gotowa pozycja osi w pamięci: czas i numer do układania, a reszta jako zwarty JSON rozpakowywany dla strony.
+#[derive(Debug, Clone)]
+pub struct Zwarta {
+    ts: Option<f64>,
+    nr: Option<i64>,
+    pliki_krotka: bool,
+    json: Arc<[u8]>,
+}
+
+impl From<&Pozycja> for Zwarta {
+    fn from(p: &Pozycja) -> Self {
+        Zwarta {
+            ts: p.pole("ts").and_then(Value::as_f64),
+            nr: p.pole("_i").and_then(|v| jako_i64(v).ok()),
+            pliki_krotka: p.pliki_krotka,
+            json: serde_json::to_vec(p.pola())
+                .expect("wartość JSON zawsze się zapisuje")
+                .into(),
+        }
+    }
+}
+
+impl Zwarta {
+    pub fn rozpakuj(&self) -> Pozycja {
+        let pola = serde_json::from_slice(&self.json).expect("własny zapis JSON");
+        Pozycja::z_mapy(pola, self.pliki_krotka)
     }
 
-    /// Czy wiersz może dotyczyć wywołania narzędzia; fałsz jest pewny, prawdę rozstrzyga treść.
-    pub fn moze_wywolanie(&self, id: &str) -> bool {
-        let zwykly = !id.is_empty() && id.bytes().all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\');
-        !zwykly || self.0.windows(id.len()).any(|okno| okno == id.as_bytes())
+    fn numer(&self) -> Result<i64, Blad> {
+        self.nr.ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "_i"))
     }
+}
+
+fn zwarte(pozycje: &[Pozycja]) -> Vec<Zwarta> {
+    pozycje.iter().map(Zwarta::from).collect()
 }
 
 /// Sesja czytnika z tożsamością listy wierszy i tożsamościami samych wierszy.
@@ -300,7 +391,7 @@ impl Wiersz {
 pub struct SesjaLinii<K> {
     pub sesja_id: Value,
     pub stan: Value,
-    pub wiersze: Arc<Vec<Wiersz>>,
+    pub wiersze: Arc<Wiersze>,
     pub id_wierszy: Option<K>,
     pub wiersze_id: Arc<Vec<usize>>,
 }
@@ -427,7 +518,7 @@ pub struct WpisCache<K> {
     pub przebiegi: Arc<Vec<Value>>,
     pub wpisy: Arc<Vec<Value>>,
     pub linia: Vec<SesjaCache<K>>,
-    pub pozycje: Vec<Pozycja>,
+    pub pozycje: Vec<Zwarta>,
     pub inf: Value,
     pub wznow: Option<Wznow>,
 }
@@ -494,7 +585,7 @@ pub struct Pamieci<K: Clone + Eq + Hash> {
     wpisy: Mutex<Vec<PozycjeWpisow<K>>>,
 }
 
-type PozycjeWpisow<K> = ([K; 4], Arc<Vec<Value>>, Vec<Pozycja>);
+type PozycjeWpisow<K> = ([K; 4], Arc<Vec<Value>>, Vec<Zwarta>);
 
 impl<K: Clone + Eq + Hash> Pamieci<K> {
     pub fn nowe() -> Self {
@@ -1346,7 +1437,7 @@ impl<E: From<Blad>> From<Blad> for BladCzlonka<E> {
 }
 
 type WynikCzlonka<E> = Result<(Vec<Pozycja>, Value, Option<Wznow>), BladCzlonka<E>>;
-type WynikOgon<E> = Result<(Vec<Pozycja>, Value, Option<Wznow>), E>;
+type WynikOgon<E> = Result<(Vec<Zwarta>, Value, Option<Wznow>), E>;
 
 /// Stan przed wierszem, od którego można wznowić liczenie od ogona.
 #[derive(Debug, Clone)]
@@ -1496,8 +1587,8 @@ fn czlonek_wewnatrz<C: Kontekst>(
             Some(w) if si == w.si => w.j,
             _ => 0,
         };
-        for (j, wiersz) in s.wiersze.iter().enumerate().skip(start_j) {
-            let m = &wiersz.wartosc();
+        for (j, m) in s.wiersze.od(start_j).enumerate() {
+            let (j, m) = (start_j + j, &m);
             if grupa_idx.is_none() {
                 punkt = Some(Punkt {
                     si,
@@ -2250,7 +2341,7 @@ fn ogon<C: Kontekst>(
                 let pref = w.out.min(stara_pozycje.len());
                 let mut wynik = Vec::with_capacity(pref + ogon.len());
                 wynik.extend_from_slice(&stara_pozycje[..pref]);
-                wynik.extend(ogon);
+                wynik.extend(zwarte(&ogon));
                 return Ok((wynik, inf, slad));
             }
             Err(BladCzlonka::BezWznowienia) => {}
@@ -2275,7 +2366,7 @@ fn ogon<C: Kontekst>(
         }
     };
     apply_nadpisz(&mut pozycje, nadpisz);
-    Ok((pozycje, inf, slad))
+    Ok((zwarte(&pozycje), inf, slad))
 }
 
 /// `_wydanie(agent, rola, ...)`: wynik `_czlonek` z pamięci procesu, gdy dane wejściowe są te same.
@@ -2293,7 +2384,7 @@ pub fn wydanie<C: Kontekst>(
     nadpisz: Option<&Value>,
     import_: bool,
     zrodlo_obcej: Option<&str>,
-) -> Result<(Vec<Pozycja>, Value), C::Blad> {
+) -> Result<(Vec<Zwarta>, Value), C::Blad> {
     if !c.linie_niezmienne() {
         let wejscie = CzlonekWejscie {
             agent,
@@ -2307,7 +2398,7 @@ pub fn wydanie<C: Kontekst>(
         };
         let (mut pozycje, inf) = czlonek(c, wejscie)?;
         apply_nadpisz(&mut pozycje, nadpisz);
-        return Ok((pozycje, inf));
+        return Ok((zwarte(&pozycje), inf));
     }
     let slot = (wid.to_owned(), agent.to_owned(), rola.to_owned());
     let obiekty = c.id_obiekty()?;
@@ -2621,31 +2712,20 @@ pub fn pozycje_omp<C: Kontekst>(
 }
 
 /// `_scal(zr)`: scalanie k-drożne źródeł po czasie następnej pozycji.
-pub fn scal_listy(zr: &[(String, Vec<Pozycja>)]) -> Result<Vec<(String, Pozycja)>, Blad> {
+pub fn scal_listy(zr: &[(String, Vec<Zwarta>)]) -> Result<Vec<(&str, &Zwarta)>, Blad> {
     let mut idx = vec![0usize; zr.len()];
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(zr.iter().map(|(_, pozycje)| pozycje.len()).sum());
     loop {
         let mut wybrany: Option<(usize, f64)> = None;
         for (s, (_, pozycje)) in zr.iter().enumerate() {
-            let i = idx[s];
-            if i >= pozycje.len() {
-                continue;
-            }
-            let ts = pozycje[i]
-                .pole("ts")
-                .and_then(Value::as_f64)
-                .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "ts"))?;
-            match wybrany {
-                None => wybrany = Some((s, ts)),
-                Some((_, best)) if ts < best => wybrany = Some((s, ts)),
-                _ => {}
+            let Some(p) = pozycje.get(idx[s]) else { continue };
+            let ts = p.ts.ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "ts"))?;
+            if wybrany.is_none_or(|(_, najwczesniej)| ts < najwczesniej) {
+                wybrany = Some((s, ts));
             }
         }
-        let Some((s, _)) = wybrany else {
-            break;
-        };
-        let i = idx[s];
-        out.push((zr[s].0.clone(), zr[s].1[i].clone()));
+        let Some((s, _)) = wybrany else { break };
+        out.push((zr[s].0.as_str(), &zr[s].1[idx[s]]));
         idx[s] += 1;
     }
     Ok(out)
@@ -2655,11 +2735,12 @@ pub fn scal_listy(zr: &[(String, Vec<Pozycja>)]) -> Result<Vec<(String, Pozycja)
 pub fn gotowa_strona<C: Kontekst>(
     c: &mut C,
     pamieci: &Pamieci<C::Klucz>,
-    strona: &[(String, Pozycja)],
+    strona: &[(&str, &Zwarta)],
     plik: PlikArg,
 ) -> Result<Vec<Value>, C::Blad> {
     let mut out = Vec::with_capacity(strona.len());
     for (_, p) in strona {
+        let p = p.rozpakuj();
         let mut poz = Map::new();
         for (k, v) in p.pola() {
             if k == "kroki" {
@@ -2718,7 +2799,7 @@ fn aktywny(p: &Value) -> bool {
 /// Wynik `zrodla` (słowniki `zrodla` i `info`, pokolenie `g`, błędy członków).
 #[derive(Debug)]
 pub struct ZrodlaWynik {
-    pub zrodla: Vec<(String, Vec<Pozycja>)>,
+    pub zrodla: Vec<(String, Vec<Zwarta>)>,
     pub info: Vec<(String, Value)>,
     pub g: i64,
     pub bledy: Vec<Value>,
@@ -2754,7 +2835,7 @@ pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) ->
         return Err(Blad::komunikat(Rodzaj::BrakKlucza, "stan").into());
     }
     let wpisy_id = WpisyId::nowy(&wpisy_lista)?;
-    let mut out_zrodla: Vec<(String, Vec<Pozycja>)> = vec![("w".to_owned(), pozycje_wpisow(c, pamieci, &wpisy_lista)?)];
+    let mut out_zrodla: Vec<(String, Vec<Zwarta>)> = vec![("w".to_owned(), pozycje_wpisow(c, pamieci, &wpisy_lista)?)];
     let mut out_info: Vec<(String, Value)> = vec![(
         "w".to_owned(),
         wartosc_z_par(vec![
@@ -2889,7 +2970,7 @@ pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) ->
             } else {
                 None
             };
-            out_zrodla.push(("omp".to_owned(), pozycje_omp_wynik));
+            out_zrodla.push(("omp".to_owned(), zwarte(&pozycje_omp_wynik)));
             out_info.push((
                 "omp".to_owned(),
                 wartosc_z_par(vec![
@@ -3061,12 +3142,6 @@ fn nowe_ustaw(nowe: &mut Vec<(String, [i64; 2])>, klucz: &str, wartosc: [i64; 2]
     }
 }
 
-fn indeks_pozycji(p: &Pozycja) -> Result<i64, Blad> {
-    p.pole("_i")
-        .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "_i"))
-        .and_then(jako_i64)
-}
-
 /// `os_watku(db, czytnik, wid, ...)`: strona osi czasu.
 pub fn os_watku<C: Kontekst>(
     c: &mut C,
@@ -3082,18 +3157,18 @@ pub fn os_watku<C: Kontekst>(
     let dane = zrodla(c, pamieci, wid)?;
     let scalone = scal_listy(&dane.zrodla)?;
     let pelny = k.as_ref().is_some_and(|k| k.g != dane.g);
-    let strona: Vec<(String, Pozycja)>;
+    let strona: Vec<(&str, &Zwarta)>;
     let mut nowe: Vec<(String, [i64; 2])>;
     if let Some(k) = &k
         && !pelny
         && przed.is_some()
     {
-        let mut wybrane: Vec<(String, Pozycja)> = Vec::new();
-        for (s, p) in &scalone {
+        let mut wybrane: Vec<(&str, &Zwarta)> = Vec::new();
+        for &(s, p) in &scalone {
             if let Some((_, v)) = k.z.iter().find(|(ks, _)| ks == s) {
-                let idx = indeks_pozycji(p)?;
+                let idx = p.numer()?;
                 if idx < v[0] {
-                    wybrane.push((s.clone(), p.clone()));
+                    wybrane.push((s, p));
                 }
             }
         }
@@ -3106,12 +3181,11 @@ pub fn os_watku<C: Kontekst>(
         && !pelny
         && po.is_some()
     {
-        let mut wybrane: Vec<(String, Pozycja)> = Vec::new();
-        for (s, p) in &scalone {
+        let mut wybrane: Vec<(&str, &Zwarta)> = Vec::new();
+        for &(s, p) in &scalone {
             let prog = k.z.iter().find(|(ks, _)| ks == s).map(|(_, v)| v[1]).unwrap_or(0);
-            let idx = indeks_pozycji(p)?;
-            if idx >= prog {
-                wybrane.push((s.clone(), p.clone()));
+            if p.numer()? >= prog {
+                wybrane.push((s, p));
                 if wybrane.len() >= limit {
                     break;
                 }
@@ -3131,8 +3205,8 @@ pub fn os_watku<C: Kontekst>(
             nowe.push((s.clone(), [koniec, koniec]));
         }
     }
-    for (s, p) in &strona {
-        let idx = indeks_pozycji(p)?;
+    for &(s, p) in &strona {
+        let idx = p.numer()?;
         let [a, b] = nowe_pobierz(&nowe, s).unwrap_or([idx, idx + 1]);
         nowe_ustaw(&mut nowe, s, [a.min(idx), b.max(idx + 1)]);
     }
@@ -3144,9 +3218,9 @@ pub fn os_watku<C: Kontekst>(
         }
     }
     let mut ma_starsze = false;
-    for (s, p) in &scalone {
+    for &(s, p) in &scalone {
         let pierwszy = nowe_pobierz(&nowe, s).unwrap_or([0, 0])[0];
-        if indeks_pozycji(p)? < pierwszy {
+        if p.numer()? < pierwszy {
             ma_starsze = true;
             break;
         }
@@ -3215,6 +3289,7 @@ pub fn pozycje_kontekstu<C: Kontekst>(
     let scalone = scal_listy(&dane.zrodla)?;
     let mut out = Vec::new();
     for (_, p) in &scalone {
+        let p = p.rozpakuj();
         let rodzaj = p
             .pole("rodzaj")
             .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "rodzaj"))?;
@@ -3596,9 +3671,9 @@ fn pozycje_wpisow<C: Kontekst>(
     c: &mut C,
     pamieci: &Pamieci<C::Klucz>,
     lista: &Arc<Vec<Value>>,
-) -> Result<Vec<Pozycja>, C::Blad> {
+) -> Result<Vec<Zwarta>, C::Blad> {
     if !c.linie_niezmienne() {
-        return wpisy(c, lista);
+        return Ok(zwarte(&wpisy(c, lista)?));
     }
     let obiekty = c.id_obiekty()?;
     let znane = zablokuj(&pamieci.wpisy, c)?
@@ -3608,7 +3683,7 @@ fn pozycje_wpisow<C: Kontekst>(
     if let Some(pozycje) = znane {
         return Ok(pozycje);
     }
-    let pozycje = wpisy(c, lista)?;
+    let pozycje = zwarte(&wpisy(c, lista)?);
     let id_watku = |l: &[Value]| l.first().and_then(|w| pole(w, "watek_id")).cloned();
     let watek = id_watku(lista);
     let mut pamiec = zablokuj(&pamieci.wpisy, c)?;
@@ -3899,7 +3974,8 @@ mod testy {
             ("_wynik", Value::String("sekret w wyniku".to_owned())),
         ]);
         p.ustaw("kroki", Value::Array(vec![krok]));
-        let strona = vec![("w".to_owned(), p)];
+        let zwarta = Zwarta::from(&p);
+        let strona = vec![("w", &zwarta)];
         let wynik = gotowa_strona(&mut c, &pamieci, &strona, PlikArg::Funkcja).unwrap();
         let poz = wynik[0].as_object().unwrap();
         let klucze: Vec<&str> = poz.keys().map(String::as_str).collect();
@@ -3926,6 +4002,25 @@ mod testy {
         let drugi = gotowa_strona(&mut c, &pamieci, &strona, PlikArg::Funkcja).unwrap();
         assert_eq!(drugi, wynik);
         assert_eq!(c.utajnij_wolania, 1);
+    }
+
+    #[test]
+    fn wiersze_w_paczkach_oddaja_to_samo_od_kazdego_numeru() {
+        let wszystkie: Vec<Value> = (0..1300)
+            .map(|i| json!({"id": i, "tool_call_id": format!("call_{i}"), "ts": 1797957216.0664907 + f64::from(i)}))
+            .collect();
+        let mut w = Wiersze::default();
+        for (i, porcja) in wszystkie.chunks(7).enumerate() {
+            w.dopisz(porcja);
+            assert_eq!(w.len(), wszystkie.len().min((i + 1) * 7));
+        }
+        for od in [0, 1, 255, 256, 257, 511, 512, 1023, 1024, 1025, 1299, 1300, 5000] {
+            assert_eq!(w.od(od).collect::<Vec<_>>(), wszystkie[od.min(1300)..], "od {od}");
+        }
+        assert_eq!(w.z_wywolaniem("call_1299").collect::<Vec<_>>(), wszystkie[1299..]);
+        assert_eq!(w.z_wywolaniem("call_300").collect::<Vec<_>>(), wszystkie[300..301]);
+        assert_eq!(w.z_wywolaniem("").count(), 1300);
+        assert_eq!(w.z_wywolaniem("z \"cudzysłowem\"").count(), 1300);
     }
 
     #[test]
@@ -3975,11 +4070,13 @@ mod testy {
             wiersz(3, "tool", "Error: brak", 102.0, vec![("tool_call_id", json!("c1"))]),
             wiersz(4, "assistant", "Gotowe", 103.0, vec![]),
         ];
+        let mut spakowane = Wiersze::default();
+        spakowane.dopisz(&wiersze);
         let linia = Linia {
             sesje: vec![SesjaLinii {
                 sesja_id: json!("s1"),
                 stan: json!("ok"),
-                wiersze: Arc::new(wiersze.iter().map(Wiersz::from).collect()),
+                wiersze: Arc::new(spakowane),
                 id_wierszy: Some(7),
                 wiersze_id: Arc::new(vec![1, 2, 3, 4]),
             }],
