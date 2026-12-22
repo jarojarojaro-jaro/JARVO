@@ -931,6 +931,11 @@ pub fn koder_wideo(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64, i6
 /// Łańcuch HDR → zwykły obraz albo "" (zwykły film, zdjęcie, brak obrazu).
 pub fn sdr(path: &Path) -> Result<String, Blad> {
     let p = probe(path)?;
+    sdr_z_probe(path, &p)
+}
+
+/// Jak `sdr`, na już odczytanym `probe` (bez drugiego ffprobe).
+pub fn sdr_z_probe(path: &Path, p: &Value) -> Result<String, Blad> {
     let v = p.get("video").and_then(Value::as_object);
     let hdr = v
         .and_then(|m| m.get("hdr"))

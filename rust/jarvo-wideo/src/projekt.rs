@@ -3973,7 +3973,7 @@ fn zdarzenia_cues(cues: &Path, sound: &Path) -> Result<Vec<Zdarzenie>, BladSkryp
     let js = format!(
         "import {{ mix }} from {uri_json}; import fs from 'node:fs';const cues = JSON.parse(fs.readFileSync(process.env.CUES, 'utf8'));cues.forEach((c, i) => {{ const [L, R] = mix([{{ ...c, t: 0 }}], (c.dur || 1.5) + 0.6);const m = new Float32Array(L.length); for (let k = 0; k < L.length; k++) m[k] = (L[k] + R[k]) / 2;fs.writeFileSync(`${{process.env.OUT}}/c${{i}}.f32`, Buffer.from(m.buffer)); }});"
     );
-    let out = Command::new("node")
+    let out = Command::new(narzedzia::node_program())
         .arg("--input-type=module")
         .arg("-e")
         .arg(&js)
@@ -4545,7 +4545,7 @@ fn cmd_sprawdz(film: &Path, _pola: &Map<String, Value>) -> Result<i32, BladSkryp
 // ------------------------------------------------------------------ render (ten sam silnik co „Eksportuj”)
 
 pub(crate) fn ensure_playwright_komunikat(komunikat: &str) -> Result<String, BladSkryptu> {
-    let node_ok = system::ktory(OsStr::new("node"), None).is_some();
+    let node_ok = narzedzia::node_dostepny();
     let playwright_ok = narzedzia::NODE.join("node_modules").join("playwright").exists();
     if !node_ok || !playwright_ok {
         return Err(BladSkryptu::SystemExit(format!(
@@ -4709,9 +4709,7 @@ pub(crate) fn strona(plany: Option<&[Dane]>) -> Result<Strona, BladSkryptu> {
         Some(list) => Value::Array(list.iter().map(edytor::json_z_dane).collect()),
         None => Value::Null,
     };
-    let node = system::ktory(OsStr::new("node"), None)
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "node".to_owned());
+    let node = narzedzia::node_program();
     let node_modules = narzedzia::NODE.join("node_modules");
     let mut dziecko = Command::new(node.as_str())
         .arg("-e")

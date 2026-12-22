@@ -263,7 +263,16 @@ fn f64_value(x: f64) -> Value {
 }
 
 pub(crate) fn blad_przegladarki(tekst: impl Into<String>) -> BladSkryptu {
-    traceback("playwright._impl._errors.Error", tekst)
+    let mut t = tekst.into();
+    if let Some(reszta) = t.strip_prefix("browserType.launch:") {
+        t = format!("BrowserType.launch:{reszta}");
+    }
+    let typ = if t.contains("Target page, context or browser has been closed") {
+        "playwright._impl._errors.TargetClosedError"
+    } else {
+        "playwright._impl._errors.Error"
+    };
+    traceback(typ, t)
 }
 
 #[derive(Clone, Debug)]
@@ -316,9 +325,7 @@ impl Przegladarka {
         for (k, v) in env_map {
             env_val.insert(k, Value::String(v));
         }
-        let node = system::ktory(OsStr::new("node"), None)
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "node".to_owned());
+        let node = narzedzia::node_program();
         let node_modules = narzedzia::NODE.join("node_modules");
         let mut dziecko = Command::new(node.as_str())
             .arg("-e")

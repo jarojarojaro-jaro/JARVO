@@ -43,6 +43,60 @@ def _wav() -> bytes:
     return r.stdout
 
 
+@lru_cache(maxsize=1)
+def _mp3() -> bytes:
+    r = subprocess.run(
+        [
+            "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+            "sine=frequency=440:sample_rate=24000:duration=0.4", "-ac", "1", "-c:a", "libmp3lame",
+            "-b:a", "128k", "-f", "mp3", "pipe:1",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return r.stdout
+
+
+@lru_cache(maxsize=1)
+def _png(kolor: str) -> bytes:
+    r = subprocess.run(
+        [
+            "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+            f"color=c={kolor}:s=64x64:d=1", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return r.stdout
+
+
+def _tts_key(text: str, voice: str, rate: str = "+0%", volume: str = "+0%", pitch: str = "+0Hz") -> str:
+    import hashlib
+    h = hashlib.sha256()
+    for it in ("tts-v1", text, voice, rate, volume, pitch):
+        h.update(json.dumps(it, sort_keys=True, ensure_ascii=False, default=str).encode())
+        h.update(b"\0")
+    return h.hexdigest()[:20]
+
+
+def _tts_cache(text: str, voice: str, rate: str = "+0%") -> dict[str, bytes]:
+    key = _tts_key(text, voice, rate)
+    meta = json.dumps({
+        "duration": 0.4,
+        "words": [
+            {"start": 0.0, "end": 0.2, "text": "Cześć,", "podzial": False},
+            {"start": 0.2, "end": 0.4, "text": "żółć!", "podzial": True},
+        ],
+        "text": text,
+        "voice": voice,
+        "czasy": "zdania",
+    }, ensure_ascii=False).encode("utf-8")
+    return {
+        f"home/.cache/jarvo-wideo/lektor/{key}.mp3": _mp3(),
+        f"home/.cache/jarvo-wideo/lektor/{key}.json": meta,
+    }
+
+
 HTML = """<!doctype html><html><head><script>
 const tl = gsap.timeline({ paused: true });
 window.__timelines["main"] = tl;
@@ -335,6 +389,69 @@ POMIAR_ZLY = json.dumps({
     "pokrycie": {"pelne": False, "tryb": "szybki", "hz": 4},
     "werdykt": {"ok": False, "bledy": 2},
 }, ensure_ascii=False).encode()
+
+
+def _digest(url):
+    import hashlib
+    return hashlib.sha256((json.dumps(url, sort_keys=True, ensure_ascii=False) + "\0").encode()).hexdigest()[:20]
+
+
+STOCK_OV_URL = ("https://api.openverse.org/v1/audio/?q=whoosh&license=cc0,pdm&source=freesound"
+                "&mature=false&page_size=20&page=1")
+STOCK_OV_BY_URL = ("https://api.openverse.org/v1/audio/?q=whoosh&license=cc0,pdm,by&source=freesound"
+                   "&mature=false&page_size=20&page=1")
+STOCK_OV = json.dumps({"results": [
+    {"id": "12345", "title": "Whoosh 1", "duration": 1200, "license": "cc0", "license_version": "1.0",
+     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/", "attribution": "Whoosh by Alice",
+     "creator": "Alice", "creator_url": "https://freesound.org/people/Alice/",
+     "foreign_landing_url": "https://freesound.org/people/Alice/sounds/12345/", "source": "freesound",
+     "url": "https://cdn.freesound.org/previews/123/12345_1-hq.mp3",
+     "tags": [{"name": "whoosh"}, {"name": "swoosh"}]},
+    {"id": "67890", "title": "Long by", "duration": 2500, "license": "by", "license_version": "4.0",
+     "license_url": "https://creativecommons.org/licenses/by/4.0/", "attribution": "Long by Bob",
+     "creator": "Bob", "creator_url": "https://freesound.org/people/Bob/",
+     "foreign_landing_url": "https://freesound.org/people/Bob/sounds/67890/", "source": "freesound",
+     "url": "https://cdn.freesound.org/previews/678/67890_1-hq.mp3", "tags": []},
+    {"id": "33333", "title": "Ambient", "duration": 30000, "license": "cc0", "license_version": "1.0",
+     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/", "attribution": "Ambient by Cy",
+     "creator": "Cy", "creator_url": "https://freesound.org/people/Cy/",
+     "foreign_landing_url": "https://freesound.org/people/Cy/sounds/33333/", "source": "freesound",
+     "url": "https://cdn.freesound.org/previews/333/33333_1-hq.mp3", "tags": [{"name": "ambient"}]},
+    {"id": "44444", "title": "Pdm", "duration": 5000, "license": "pdm", "license_version": "",
+     "license_url": "https://creativecommons.org/publicdomain/mark/1.0/", "attribution": "Pdm by Dee",
+     "creator": "Dee", "creator_url": "https://freesound.org/people/Dee/",
+     "foreign_landing_url": "https://freesound.org/people/Dee/sounds/44444/", "source": "freesound",
+     "url": "https://cdn.freesound.org/previews/444/44444_1-hq.mp3", "tags": []},
+    {"id": "55555", "title": "NC", "duration": 1500, "license": "by-nc", "license_version": "4.0",
+     "license_url": "", "attribution": "", "creator": "Eve", "creator_url": "",
+     "foreign_landing_url": "https://freesound.org/people/Eve/sounds/55555/", "source": "freesound",
+     "url": "https://cdn.freesound.org/previews/555/55555_1-hq.mp3", "tags": []},
+], "page_count": 1}, ensure_ascii=False).encode()
+STOCK_META = json.dumps({
+    "id": "openverse:999", "zrodlo": "openverse", "typ": "dzwiek", "tytul": "Whoosh 1", "sek": 1.2,
+    "autor": "Alice", "autor_url": "https://freesound.org/people/Alice/",
+    "strona": "https://freesound.org/people/Alice/sounds/999/", "serwis": "freesound",
+    "licencja_url": "https://creativecommons.org/publicdomain/zero/1.0/", "atrybucja": "Whoosh by Alice",
+    "plik": "openverse-999.mp3", "licencja": "CC0 1.0 (domena publiczna): bez podpisu, także komercyjnie",
+    "podpis_wymagany": False, "szczyt": 0.5, "sprawdzono": "2026-12-21",
+}, ensure_ascii=False, indent=1).encode()
+STOCK_META_BY = json.dumps({
+    "id": "openverse:998", "zrodlo": "openverse", "typ": "dzwiek", "tytul": "Long by", "sek": 2.5,
+    "autor": "Bob", "autor_url": "https://freesound.org/people/Bob/",
+    "strona": "https://freesound.org/people/Bob/sounds/998/", "serwis": "freesound",
+    "licencja_url": "https://creativecommons.org/licenses/by/4.0/", "atrybucja": "Long by Bob",
+    "plik": "openverse-998.mp3",
+    "licencja": "CC BY 4.0: także komercyjnie, podpis autora obowiązkowy (opis posta albo RAPORT/napisy końcowe)",
+    "podpis_wymagany": True, "szczyt": None, "sprawdzono": "2026-12-21",
+}, ensure_ascii=False, indent=1).encode()
+STOCK_CACHE = {
+    f"home/.cache/jarvo-wideo/stock/zapytania/{_digest(STOCK_OV_URL)}.json": STOCK_OV,
+    f"home/.cache/jarvo-wideo/stock/zapytania/{_digest(STOCK_OV_BY_URL)}.json": STOCK_OV,
+    "home/.cache/jarvo-wideo/stock/pliki/openverse-999.mp3": b"ID3fake-mp3-bytes",
+    "home/.cache/jarvo-wideo/stock/pliki/openverse-999.json": STOCK_META,
+    "home/.cache/jarvo-wideo/stock/pliki/openverse-998.mp3": b"ID3fake-mp3-bytes-2",
+    "home/.cache/jarvo-wideo/stock/pliki/openverse-998.json": STOCK_META_BY,
+}
 
 
 def przypadki():
@@ -677,46 +794,125 @@ def przypadki():
     yield ("flota-jarva", ["wynik.json"], {}, b"")
     yield ("flota-jarva", [], {}, b"")
 
-    # dwa_ekrany
-    zdj = _bialy_png()
-    yield ("dwa_ekrany", ["film.mp4", "zdj.png", "-o", "out.mp4", "--podpisy", "A", "B", "--bez-testu"],
-           {"film.mp4": film, "zdj.png": zdj}, b"")
-    yield ("dwa_ekrany", ["film.mp4", "zdj.png", "-o", "out.mp4", "--uklad", "obok", "--format", "16:9", "--sek", "1", "--bez-testu"],
-           {"film.mp4": film, "zdj.png": zdj}, b"")
-    yield ("dwa_ekrany", ["film.mp4", "film.mp4", "-o", "out.mp4", "--uklad", "przed-po", "--sek", "2",
-                          "--podpisy", "Przed", "Po", "--kreska", "0=0,2=1", "--bez-testu"],
-           {"film.mp4": film}, b"")
-    yield ("dwa_ekrany", ["film.mp4", "zdj.png", "-o", "out.mp4", "--uklad", "telefony", "--format", "9:16",
-                          "--sek", "1", "--podpisy", "Telefon A", "Telefon B", "--bez-testu"],
-           {"film.mp4": film, "zdj.png": zdj}, b"")
-    yield ("dwa_ekrany", ["zdj.png", "zdj.png", "-o", "out.mp4", "--uklad", "obok", "--format", "16:9", "--sek", "2"],
-           {"zdj.png": zdj}, b"")
-    yield ("dwa_ekrany", ["film.mp4", "zdj.png", "-o", "out.mp4", "--bez-testu", "--dzwiek", "brak"],
-           {"film.mp4": film, "zdj.png": zdj}, b"")
-    yield ("dwa_ekrany", ["brak.mp4", "zdj.png", "-o", "out.mp4"], {"zdj.png": zdj}, b"")
-    yield ("dwa_ekrany", ["film.mp4", "zdj.png", "-o", "out.mp4", "--format", "5:4"],
-           {"film.mp4": film, "zdj.png": zdj}, b"")
-    yield ("dwa_ekrany", ["film.mp4", "zdj.png", "-o", "out.mp4", "--uklad", "przed-po", "--kreska", "dwa=pół", "--sek", "1"],
-           {"film.mp4": film, "zdj.png": zdj}, b"")
-    yield ("dwa_ekrany", ["film.mp4", "zdj.png", "-o", "out.mp4", "--uklad", "telefony", "--kolor", "czerwony", "--bez-testu"],
-           {"film.mp4": film, "zdj.png": zdj}, b"")
-    yield ("dwa_ekrany", ["film.mp4", "zdj.png", "-o", "out.mp4", "--kadr-a", "0.5"],
-           {"film.mp4": film, "zdj.png": zdj}, b"")
+    # stock z cache (bez sieci): filtrowanie, sortowanie, JSON, dostawa z cache
+    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek"], STOCK_CACHE, b"")
+    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--json"], STOCK_CACHE, b"")
+    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--ile", "1"], STOCK_CACHE, b"")
+    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--rodzaj", "tlo"], STOCK_CACHE, b"")
+    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--rodzaj", "muzyka", "--ile", "10"], STOCK_CACHE, b"")
+    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--licencja", "by"], STOCK_CACHE, b"")
+    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--arkusz", "fale.png"], STOCK_CACHE, b"")
+    yield ("stock", ["pobierz", "pixabay:1"], {}, b"")
+    yield ("stock", ["pobierz", "openverse:999", "--do", "out"], STOCK_CACHE, b"")
+    yield ("stock", ["pobierz", "openverse:998"], STOCK_CACHE, b"")
 
-    # demo_strony (bez przeglądarki na flota-02: ścieżki przed startem Chrome)
-    DEMO_OK = json.dumps({"url": "http://127.0.0.1:4321/", "kroki": [{"napis": "Test"}]}).encode()
+    # malarz: dodatkowe ścieżki
+    yield ("malarz", ["wzor", "zly"], {}, b"")
+    yield ("malarz", ["wzor", "99_nie_ma"], {}, b"")
+    yield ("malarz", ["nowy", "out/pion", "--styl", "09_postimp,17_ink", "--osemki", "4", "--bpm", "100"], {}, b"")
+    yield ("malarz", ["nowy", "jest", "--styl", "09_postimp"], {"jest/index.html": b"{}"}, b"")
+    yield ("malarz", ["nowy", "jest", "--styl", "09_postimp", "--nadpisz"], {"jest/index.html": b"{}"}, b"")
+    yield ("malarz", ["wytnij", "a.png", "b.png", "-o", "out"],
+           {"a.png": _zielony_png(), "b.png": _png_rgb(6, 4, lambda x, y: (0, 255, 0))}, b"")
+    yield ("malarz", ["wytnij", "a.png", "-o", "out"],
+           {"a.png": _zielony_png(), "out/sprites.json": b'{"stary": {"x": 1}}'}, b"")
+    yield ("malarz", ["potnij", "pusty.png", "-o", "out/chod"],
+           {"pusty.png": _png_rgb(6, 4, lambda x, y: (0, 255, 0))}, b"")
+
+    # ---- dwa_ekrany ----
+    png_a = _png("#224488")
+    png_b = _png("#884422")
+    de_pliki = {"a.mp4": film, "b.mp4": film, "a.png": png_a, "b.png": png_b}
+    yield ("dwa_ekrany", ["brak.mp4", "b.mp4", "-o", "out.mp4"], {"b.mp4": film}, b"")
+    yield ("dwa_ekrany", ["a.mp4", "brak.mp4", "-o", "out.mp4"], {"a.mp4": film}, b"")
+    yield ("dwa_ekrany", ["audio.wav", "b.mp4", "-o", "out.mp4"], {"audio.wav": _wav(), "b.mp4": film}, b"")
+    yield ("dwa_ekrany", ["a.mp4", "b.mp4", "-o", "out.mp4", "--uklad", "zly"], de_pliki, b"")
+    yield ("dwa_ekrany", ["a.mp4", "b.mp4", "-o", "out.mp4", "--dzwiek", "zly"], de_pliki, b"")
+    yield ("dwa_ekrany", ["a.mp4", "b.mp4", "-o", "out.mp4", "--kadr-a", "zle"], de_pliki, b"")
+    yield ("dwa_ekrany", ["a.mp4", "b.mp4", "-o", "out.mp4", "--kadr-b", "0.5,abc"], de_pliki, b"")
+    yield ("dwa_ekrany", ["a.mp4", "b.mp4", "-o", "out.mp4", "--uklad", "przed-po", "--kreska", "zle"], de_pliki, b"")
+    yield ("dwa_ekrany", ["a.mp4", "b.mp4", "-o", "out.mp4", "--tlo", "nie-hex"], de_pliki, b"")
+    yield ("dwa_ekrany", ["a.mp4", "b.mp4", "-o", "out.mp4", "--kolor", "#123"], de_pliki, b"")
+    yield ("dwa_ekrany", ["a.mp4", "b.mp4", "-o", "out.mp4", "--format", "zly"], de_pliki, b"")
+    yield ("dwa_ekrany", ["a.mp4", "b.mp4", "-o", "out.mp4", "--bez-testu", "--sek", "0.2"], de_pliki, b"")
+    yield ("dwa_ekrany", ["a.mp4", "b.mp4", "-o", "out.mp4", "--uklad", "obok", "--format", "16:9",
+                          "--podpisy", "Przed żółć", "Po ąęść", "--dzwiek", "oba", "--sek", "0.2",
+                          "--kadr-a", "0.2,0.8", "--kadr-b", "0.8,0.2", "--kolor", "#ff0055", "--bez-testu"],
+           de_pliki, b"")
+    yield ("dwa_ekrany", ["a.mp4", "b.mp4", "-o", "out.mp4", "--uklad", "gora-dol", "--dzwiek", "b",
+                          "--sek", "0.2", "--bez-testu"], de_pliki, b"")
+    yield ("dwa_ekrany", ["a.mp4", "b.mp4", "-o", "out.mp4", "--uklad", "przed-po",
+                          "--kreska", "0=0,0.1=0.5,0.2=1", "--dzwiek", "a", "--sek", "0.2", "--bez-testu"],
+           de_pliki, b"")
+    yield ("dwa_ekrany", ["a.png", "b.png", "-o", "out.mp4", "--uklad", "telefony", "--tlo", "#101820",
+                          "--podpisy", "A", "B", "--dzwiek", "brak", "--sek", "0.2", "--bez-testu"],
+           de_pliki, b"")
+    yield ("dwa_ekrany", ["a.mp4", "b.mp4", "-o", "out.mp4", "--bez-testu", "--sek", "0.2"],
+           {**de_pliki, "bin/ffmpeg": b"#!/bin/sh\necho atrapa ffmpeg >&2\nexit 1\n"}, b"")
+    yield ("dwa_ekrany", ["a.png", "b.png", "-o", "out.mp4", "--uklad", "obok", "--sek", "1.6",
+                          "--dzwiek", "brak"], de_pliki, b"")
+
+    # ---- demo_strony ----
+    ds_brak_url = json.dumps({"kroki": [{"napis": "Start"}]}, ensure_ascii=False).encode("utf-8")
+    ds_zle_kroki = json.dumps({
+        "url": "https://example.com/",
+        "rozmiar": [100, 100],
+        "tempo": 5.0,
+        "skala": 4.0,
+        "domeny": ["example.com"],
+        "kroki": [
+            {"nieznany": 1},
+            {"klik": "  "},
+            {"wpisz": "#haslo", "tekst": "sekret"},
+            {"wpisz": "#a", "tekst": "x", "tekst_env": "BRAK"},
+            {"wpisz": "#b", "tekst_env": "NIE_MA_TAKIEJ_ZMIENNEJ"},
+            {"wybierz": "select#plan"},
+            {"idz": "https://obca.domena.test/"},
+            {"czekaj": 99},
+        ],
+    }, ensure_ascii=False).encode("utf-8")
+    ds_poza_domena = json.dumps({
+        "url": "http://127.0.0.1:4321/",
+        "domeny": ["nova.pl"],
+        "kroki": [{"napis": "Witaj żółć ąęść"}, {"idz": "https://zla.example/"}],
+    }, ensure_ascii=False).encode("utf-8")
+    ds_ok_html = b"<!doctype html><html><head><title>Strona</title></head><body><button id='go'>Start</button></body></html>"
     yield ("demo_strony", ["proba", "brak.json"], {}, b"")
-    yield ("demo_strony", ["proba", "zly.json"], {"zly.json": b"{"}, b"")
-    yield ("demo_strony", ["proba", "demo.json"], {"demo.json": DEMO_OK}, b"")
-    yield ("demo_strony", ["nagraj", "demo.json", "-o", "out.mp4"], {"demo.json": DEMO_OK}, b"")
-    yield ("demo_strony", ["rozpoznaj", "http://127.0.0.1:1/"], {}, b"")
+    yield ("demo_strony", ["proba", "zly.json"], {"zly.json": b"{nie json"}, b"")
+    yield ("demo_strony", ["proba", "demo.json"], {"demo.json": ds_brak_url}, b"")
+    yield ("demo_strony", ["proba", "demo.json"], {"demo.json": ds_zle_kroki}, b"")
+    yield ("demo_strony", ["proba", "demo.json"], {"demo.json": ds_poza_domena}, b"")
+    yield ("demo_strony", ["nagraj", "brak.json", "-o", "demo.mp4"], {}, b"")
+    yield ("demo_strony", ["nagraj", "zly.json", "-o", "demo.mp4"], {"zly.json": b"{nie json"}, b"")
+    yield ("demo_strony", ["nagraj", "demo.json", "-o", "demo.mp4", "--bez-paska"], {"demo.json": ds_zle_kroki}, b"")
+    yield ("demo_strony", ["nagraj", "demo.json", "-o", "demo.mp4"], {"demo.json": ds_brak_url}, b"")
+    yield ("demo_strony", ["rozpoznaj", "file:///nie-ma-takiego.html"], {}, b"")
+    yield ("demo_strony", ["rozpoznaj", "--help"], {}, b"")
+    yield ("demo_strony", ["proba", "--help"], {}, b"")
+    yield ("demo_strony", ["nagraj", "--help"], {}, b"")
+    yield ("demo_strony", ["proba", "demo.json"], {"demo.json": json.dumps(
+        {"url": "file:///x.html", "kroki": [{"napis": "x"}]}, ensure_ascii=False
+    ).encode("utf-8"), "x.html": ds_ok_html}, b"")
 
-    # maskotka (atrapa jarvo-tts; z napisami renderuje projekt w tym samym procesie)
-    mask_pliki = {"bin/jarvo-tts": TTS_STUB}
-    yield ("maskotka", ["Dzień dobry", "-o", "out.mp4", "--format", "1x1", "--ogon", "0.1", "--bez-napisow"], mask_pliki, b"")
-    yield ("maskotka", ["--plik", "tekst.txt", "-o", "out.mp4", "--format", "1x1", "--ogon", "0.1", "--bez-napisow",
-                        "--tlo", "#102030", "--akcent", "#ff0000"],
-           {**mask_pliki, "tekst.txt": b"  Krotki film\n"}, b"")
-    yield ("maskotka", ["", "-o", "out.mp4"], mask_pliki, b"")
-    yield ("maskotka", ["--plik", "brak.txt", "-o", "out.mp4"], {}, b"")
-    yield ("maskotka", ["Dzień dobry", "-o", "out.mp4", "--format", "1x1", "--ogon", "0.1"], mask_pliki, b"")
+    # ---- maskotka ----
+    tekst_pl = "Cześć, żółć ąęść!"
+    m_cache = _tts_cache(tekst_pl, "pl-PL-Matcha-Meski", "+0%")
+    m_cache_tempo = _tts_cache(tekst_pl, "pl-PL-Matcha-Meski", "+10%")
+    yield ("maskotka", ["-o", "m.mp4"], {}, b"")
+    yield ("maskotka", ["   ", "-o", "m.mp4"], {}, b"")
+    yield ("maskotka", ["--plik", "pusty.txt", "-o", "m.mp4"], {"pusty.txt": b"  \n"}, b"")
+    yield ("maskotka", ["--plik", "brak.txt", "-o", "m.mp4"], {}, b"")
+    yield ("maskotka", [tekst_pl, "-o", "m.mp4", "--format", "zly"], m_cache, b"")
+    yield ("maskotka", [tekst_pl, "-o", "m.mp4", "--tlo", "zly", "--bez-napisow"], m_cache, b"")
+    yield ("maskotka", [tekst_pl, "-o", "m.mp4", "--akcent", "zly", "--bez-napisow"], m_cache, b"")
+    yield ("maskotka", [tekst_pl, "-o", "m.mp4", "--format", "9x16", "--fps", "10", "--ogon", "0.0",
+                        "--bez-napisow"], m_cache, b"")
+    yield ("maskotka", [tekst_pl, "-o", "m.mp4", "--format", "1x1", "--fps", "10", "--ogon", "0.0",
+                        "--tlo", "#112233", "--akcent", "#ff5500", "--bez-napisow"], m_cache, b"")
+    yield ("maskotka", ["--plik", "tekst.txt", "-o", "m.mp4", "--format", "16x9", "--tempo", "+10%",
+                        "--fps", "10", "--ogon", "0.0", "--bez-napisow"],
+           {**m_cache_tempo, "tekst.txt": tekst_pl.encode("utf-8")}, b"")
+    yield ("maskotka", [tekst_pl, "-o", "m.mp4", "--fps", "10", "--ogon", "0.0", "--bez-napisow"],
+           {**m_cache, "bin/ffmpeg": b"#!/bin/sh\necho atrapa ffmpeg >&2\nexit 1\n"}, b"")
+    yield ("maskotka", [tekst_pl, "-o", "m.mp4", "--format", "1x1", "--fps", "10", "--ogon", "0.0"],
+           m_cache, b"")

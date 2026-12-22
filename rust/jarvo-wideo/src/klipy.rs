@@ -3036,7 +3036,7 @@ fn edytowana_recznie(film: &Path) -> Result<bool, BladSkryptu> {
 }
 
 fn ensure_render_env() -> Result<(), BladSkryptu> {
-    let node_ok = system::ktory(OsStr::new("node"), None).is_some();
+    let node_ok = narzedzia::node_dostepny();
     let playwright_ok = narzedzia::NODE.join("node_modules").join("playwright").exists();
     if !node_ok || !playwright_ok {
         return Err(BladSkryptu::SystemExit(

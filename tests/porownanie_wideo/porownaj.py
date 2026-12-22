@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import random
+import re
 import runpy
 import subprocess
 import sys
@@ -41,6 +42,11 @@ sys.argv.pop(0)
 sys.path[0] = os.path.dirname(os.path.abspath(sys.argv[0]))
 runpy.run_path(sys.argv[0], run_name="__main__")
 '''
+
+
+def znormalizuj(stderr: bytes) -> bytes:
+    # Adresy w logach ffmpeg (`@ 0x55c2...`) zależą od ASLR — maskujemy, żeby porównanie było deterministyczne.
+    return re.sub(rb"(@ )0x[0-9a-fA-F]+", rb"\1<addr>", znormalizuj_traceback(stderr))
 
 
 def przypadki_wideo():
@@ -169,8 +175,8 @@ def main(argv: list[str]) -> int:
             rs = [str(jarvo), "skrypt", nazwa]
             a, przed, pamiec_a = uruchom(kat, py, args, pliki, stdin, ep)
             b, po, pamiec_b = uruchom(kat, rs, args, pliki, stdin, er)
-            a["stderr"] = znormalizuj_traceback(a["stderr"])
-            b["stderr"] = znormalizuj_traceback(b["stderr"])
+            a["stderr"] = znormalizuj(a["stderr"])
+            b["stderr"] = znormalizuj(b["stderr"])
             licznik[nazwa] += 1
             if po > przed:
                 wolniej[nazwa] += 1

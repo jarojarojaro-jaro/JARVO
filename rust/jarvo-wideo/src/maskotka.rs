@@ -275,8 +275,6 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     let here = narzedzia::katalog_skryptow_wideo().join("maskotka");
     let baza = Obraz::z_png(&here.join("robot-front.png"))?.na_rgba();
     let oczy = Obraz::z_png(&here.join("robot-eyes.png"))?.na_rgba();
-    let tlo = kolor_pil(&tlo_s)?;
-    let akcent = kolor_pil(&akcent_s)?;
     let surowy = if bez_napisow {
         out.clone()
     } else {
@@ -329,6 +327,16 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             .stdin
             .take()
             .ok_or_else(|| traceback("AttributeError", "'NoneType' object has no attribute 'write'"))?;
+        // Kolory sprawdzane przy pierwszej klatce (jak Pillow w klatka()): błąd zostawia niedokończony film z ffmpeg.
+        let kolory = kolor_pil(&tlo_s).and_then(|t| kolor_pil(&akcent_s).map(|a| (t, a)));
+        let (tlo, akcent) = match kolory {
+            Ok(v) => v,
+            Err(e) => {
+                drop(stdin);
+                let _ = dziecko.wait();
+                return Err(e);
+            }
+        };
         let klatek = (dur * fps as f64) as i64;
         for i in 0..klatek {
             let t = i as f64 / fps as f64;

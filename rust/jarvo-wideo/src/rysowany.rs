@@ -913,7 +913,7 @@ fn cmd_glos(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     if slowa_lektora.is_file() {
         let t = przenosne::czytaj_tekst(&slowa_lektora, Kodowanie::Utf8, 10).map_err(BladSkryptu::from)?;
         let lista = parsuj_json(&t).map_err(BladSkryptu::from)?;
-        let mut zbior = HashSet::new();
+        let mut zbior: HashSet<i64> = HashSet::new();
         if let Some(arr) = lista.as_array() {
             for w in arr {
                 if w.is_object()

@@ -46,6 +46,7 @@ pub fn nazwa_wyjatku(blad: &Blad) -> String {
             io::ErrorKind::WouldBlock => "BlockingIOError",
             io::ErrorKind::IsADirectory => "IsADirectoryError",
             io::ErrorKind::NotADirectory => "NotADirectoryError",
+            io::ErrorKind::BrokenPipe => "BrokenPipeError",
             _ => "OSError",
         }
         .to_owned(),

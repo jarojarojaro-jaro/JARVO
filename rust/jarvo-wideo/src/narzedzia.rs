@@ -828,17 +828,36 @@ pub fn od_nowa<P: AsRef<Path>>(python: P, skrypt: &str) -> Result<(), BladSkrypt
     }
 }
 
+/// Program `node`: z PATH, a gdy próba ma zawężony PATH, znane ścieżki systemowe (także `node` z instalacji).
+pub fn node_program() -> String {
+    if let Some(p) = system::ktory(OsStr::new("node"), None) {
+        return p.to_string_lossy().into_owned();
+    }
+    for k in ["/usr/local/bin/node", "/usr/bin/node"] {
+        if Path::new(k).is_file() {
+            return k.to_owned();
+        }
+    }
+    "node".to_owned()
+}
+
+pub fn node_dostepny() -> bool {
+    let p = node_program();
+    p == "node" || Path::new(&p).is_file()
+}
+
 pub fn wymagaj_playwright(_skrypt: &str, _flaga: &str, komunikat: &str, dopisek: &str) -> Result<(), BladSkryptu> {
     // W Ruście nie importujemy Pythona: warunkiem jest node z playwright w ROOT/node (to instaluje `instaluj html`),
-    // a bez niego ten sam komunikat co `narzedzia.py wymagaj_playwright`.
-    let node_ok = system::ktory(OsStr::new("node"), None).is_some();
+    // a bez niego ten sam komunikat co `narzedzia.py wymagaj_playwright`. Chrome sprawdza dopiero start przeglądarki
+    // (`wymagaj_przegladarki`), tak jak Python (import playwright przechodzi bez Chrome).
+    let node_ok = node_dostepny();
     let playwright_ok = NODE.join("node_modules").join("playwright").exists();
     if !node_ok || !playwright_ok {
         return Err(BladSkryptu::SystemExit(format!(
             "{komunikat}: python3 $HERMES_HOME/scripts/narzedzia.py instaluj html{dopisek}"
         )));
     }
-    wymagaj_przegladarki().map(|_| ())
+    Ok(())
 }
 
 pub fn wymagaj_modulow(_skrypt: &str, _flaga: &str, _moduly: &[&str]) -> bool {
