@@ -724,6 +724,7 @@ pub fn wywolaj(op: &str, args: &Value, _hermes: &crate::Hermes<'_>) -> Result<Va
 
 #[cfg(test)]
 mod testy {
+    use jarvo_fundament::sciezka::zlacz_wiele;
     use std::collections::HashMap;
     use std::ffi::{OsStr, OsString};
     use std::fs;

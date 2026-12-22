@@ -964,11 +964,15 @@ pub fn slownik_md_z_pliku(plik: &Path) -> PathBuf {
 
 #[cfg(test)]
 mod testy {
+    use crate::profiles_kopalnia::CZAS_NA_BAZE;
+    use jarvo_fundament::sqlite;
     use std::collections::HashMap;
     use std::ffi::{OsStr, OsString};
     use std::fs;
     use std::sync::mpsc;
     use std::thread;
+    use std::time::Duration;
+    use std::time::Instant;
 
     use rusqlite::Connection;
 

@@ -291,6 +291,8 @@ pub fn obsluz(wejscie: &Wejscie<'_>, przerwanie: &mut dyn FnMut() -> io::Result<
 
 #[cfg(test)]
 mod testy {
+    use jarvo_fundament::sciezka::zlacz_wiele;
+    use std::ffi::OsStr;
     use std::fs;
     #[cfg(unix)]
     use std::time::Instant;

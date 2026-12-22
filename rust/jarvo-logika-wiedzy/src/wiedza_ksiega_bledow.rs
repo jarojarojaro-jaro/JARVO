@@ -285,7 +285,10 @@ where
 
 #[cfg(test)]
 mod testy {
+    use jarvo_fundament::blad::Rodzaj;
     use std::cell::RefCell;
+    use std::collections::HashSet;
+    use std::collections::VecDeque;
     use std::fs;
     use std::rc::Rc;
 

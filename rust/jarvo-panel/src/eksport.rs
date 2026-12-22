@@ -8,9 +8,9 @@ mod edytor;
 mod kolor;
 mod mowa;
 mod nle;
-mod proces;
+pub(crate) mod proces;
 mod ujecie;
-mod util;
+pub(crate) mod util;
 
 use crate::lokalne::parametry_zapytania;
 use std::collections::HashMap;

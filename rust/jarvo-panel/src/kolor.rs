@@ -35,9 +35,9 @@ use unicode_normalization::UnicodeNormalization;
 
 mod edytor;
 mod pomiar;
-mod proces;
+pub(crate) mod proces;
 mod py;
-mod tor;
+pub(crate) mod tor;
 
 use py::{Liczba, PJ};
 

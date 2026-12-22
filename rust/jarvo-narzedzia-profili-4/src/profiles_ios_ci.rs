@@ -1697,6 +1697,7 @@ pub fn main(
 
 #[cfg(test)]
 mod testy {
+    use jarvo_fundament::wspolne::proxy_z_listy;
     use std::collections::VecDeque;
 
     use serde_json::json;
