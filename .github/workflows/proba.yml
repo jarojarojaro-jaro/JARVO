@@ -361,7 +361,7 @@ jobs:
           if [ -d "$RUNNER_TEMP/front-aktualny/dashboard/dzwieki" ]; then
             cp -a "$RUNNER_TEMP/front-aktualny/dashboard/dzwieki/." "$DASH/dzwieki/"
           fi
-          PY=$(ls "$RUNNER_TEMP"/root-python/venvs/narzedzia-*/bin/python | head -1)
+          PY=$(find "$JARVO_ROOT" -path '*/venvs/narzedzia-*/bin/python' 2>/dev/null | head -1)
           test -x "$PY"
           "$PY" tests/live/serwer_front.py front --korzen "$JARVO_ROOT" --etykieta python \
             --wyniki "$RUNNER_TEMP/front-python" --dane "$RUNNER_TEMP/dane-szablon"
@@ -375,7 +375,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/start/jarvo"
           export JARVO_ROOT="$RUNNER_TEMP/root-rust"
           "$RUNNER_TEMP/start/jarvo" instaluj --bez-autostartu
-          PY=$(ls "$RUNNER_TEMP"/root-rust/venvs/narzedzia-*/bin/python | head -1)
+          PY=$(find "$JARVO_ROOT" -path '*/venvs/narzedzia-*/bin/python' 2>/dev/null | head -1)
           test -x "$PY"
           echo "PY=$PY" >> "$GITHUB_ENV"
           "$PY" tests/live/serwer_front.py front --korzen "$JARVO_ROOT" --etykieta rust \
