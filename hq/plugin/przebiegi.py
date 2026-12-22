@@ -569,6 +569,11 @@ def przyczyna(powod: str | None) -> str:
     return PRZYCZYNY.get(str(powod or ""), "Nieznana przyczyna")
 
 
+def _numer_prosby(ev: Mapping) -> str:
+    """Numer prośby o zgodę: Hermes 1.0.8 podaje go jako `prompt_id`, starsze ścieżki jako `request_id`."""
+    return str(ev.get("request_id") or ev.get("prompt_id") or "")
+
+
 def ryzyko(zgoda: Mapping) -> str:
     tekst = " ".join(str(zgoda.get(k) or "") for k in ("pattern_key", "description"))
     tekst += " " + " ".join(str(k) for k in zgoda.get("pattern_keys") or [])
@@ -2090,10 +2095,13 @@ class Rejestr:
             self._nadaj(p, "przebieg.podagent", {"faza": typ.split(".", 1)[1], "opis": opis})
         elif typ == "approval.request":
             self._prosba_o_zgode(p, ev, dz.komentarz)
-        elif typ == "approval.responded":
-            rid = str(ev.get("request_id") or "")
+        elif typ in ("approval.responded", "approval.settled"):
+            rid = _numer_prosby(ev)
             if p["stan"] == "czeka_na_zgode" and (not rid or rid == (p.get("zgoda") or {}).get("request_id")):
-                self._przejdz(p, "pracuje", zgoda=None)
+                if typ == "approval.settled":           # także po czasie bramy: wtedy to wygaśnięcie, nie odpowiedź
+                    self._po_zgodzie(p)
+                else:
+                    self._przejdz(p, "pracuje", zgoda=None)
         elif typ == "run.petla":                      # strażnik pętli jarvo-sesje przerwał turę: widoczny krok z próbką
             p = self._do_pracy(p)
             self._zamknij_mysl(p, dz)
@@ -2259,7 +2267,7 @@ class Rejestr:
 
     # =========================================================================================== zgoda
     def _prosba_o_zgode(self, p: dict, ev: Mapping, komentarz: str = "") -> dict:
-        rid = str(ev.get("request_id") or "")
+        rid = _numer_prosby(ev)
         if rid and rid in self._wygasle:
             return p
         od = float(ev.get("timestamp") or self.zegar())
@@ -3168,8 +3176,9 @@ class Rejestr:
     def _ze_statusu(self, p: dict, st: Mapping) -> None:
         s = str(st.get("status") or "")
         if s == "waiting_for_approval":
-            a = st.get("approval") or {}
-            rid = str(a.get("request_id") or "")
+            a = st.get("approval") or next(
+                (x for x in st.get("pending_controls") or () if x.get("kind") == "approval"), {})
+            rid = _numer_prosby(a)
             if rid and rid not in self._wygasle and (p.get("zgoda") or {}).get("request_id") != rid:
                 self._prosba_o_zgode(p, a, self.dziennik(p["id"]).komentarz)
         elif s == "running":

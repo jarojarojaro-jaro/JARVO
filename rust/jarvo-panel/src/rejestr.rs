@@ -321,6 +321,15 @@ fn jako_tekst(v: Option<&Value>) -> String {
     }
 }
 
+/// Numer prośby o zgodę: Hermes 1.0.8 podaje go jako `prompt_id`, starsze ścieżki jako `request_id`.
+fn numer_prosby(v: &Value) -> String {
+    ["request_id", "prompt_id"]
+        .iter()
+        .find_map(|k| v.get(*k).filter(|n| prawdziwa(n)))
+        .map(hq_rozmowy::tekst_z_value)
+        .unwrap_or_default()
+}
+
 fn jako_prawda(v: Option<&Value>) -> bool {
     v.is_some_and(prawdziwa)
 }
@@ -2394,8 +2403,8 @@ impl Rejestr {
         } else if typ == "approval.request" {
             let komentarz = st.dzienniki.get(pid).map(|d| d.komentarz.clone()).unwrap_or_default();
             let _ = self.prosba_o_zgode_wew(st, &p, ev, &komentarz);
-        } else if typ == "approval.responded" {
-            let rid = jako_tekst(ev.get("request_id"));
+        } else if matches!(typ.as_str(), "approval.responded" | "approval.settled") {
+            let rid = numer_prosby(ev);
             let biezacy_rid = p
                 .get("zgoda")
                 .and_then(Value::as_object)
@@ -2403,8 +2412,12 @@ impl Rejestr {
                 .map(hq_rozmowy::tekst_z_value)
                 .unwrap_or_default();
             if jako_tekst(p.get("stan")) == "czeka_na_zgode" && (rid.is_empty() || rid == biezacy_rid) {
-                let pola = mapa_z_pol(vec![("zgoda", Value::Null)]);
-                let _ = self.przejdz_wew(st, &p, "pracuje", None, false, pola);
+                // `settled` przychodzi też po czasie bramy: wtedy to wygaśnięcie, nie odpowiedź.
+                let _ = if typ == "approval.settled" {
+                    self.po_zgodzie_wew(st, &p)
+                } else {
+                    self.przejdz_wew(st, &p, "pracuje", None, false, mapa_z_pol(vec![("zgoda", Value::Null)]))
+                };
             }
         } else if typ == "run.petla" {
             p = self.do_pracy_wew(st, &p);
@@ -2512,7 +2525,7 @@ impl Rejestr {
         ev: &Value,
         komentarz: &str,
     ) -> Map<String, Value> {
-        let rid = jako_tekst(ev.get("request_id"));
+        let rid = numer_prosby(ev);
         if !rid.is_empty() && st.wygasle.contains_key(&rid) {
             return (*p).clone();
         }
@@ -4168,12 +4181,14 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
     fn ze_statusu(&self, p: &Map<String, Value>, st_map: &Value) {
         let s = st_txt(st_map, "status");
         if s == "waiting_for_approval" {
+            let oczekujaca = |v: &&Value| v.get("kind").and_then(Value::as_str) == Some("approval");
             let a = st_map
                 .get("approval")
                 .filter(|v| v.is_object())
+                .or_else(|| st_map.get("pending_controls")?.as_array()?.iter().find(oczekujaca))
                 .cloned()
                 .unwrap_or_else(|| Value::Object(Map::new()));
-            let rid = st_txt(&a, "request_id");
+            let rid = numer_prosby(&a);
             let wygasle = {
                 let st = self.stan_lock();
                 st.wygasle.contains_key(&rid)
