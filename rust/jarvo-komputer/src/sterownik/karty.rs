@@ -27,7 +27,7 @@ fn ostatnie_znaki(tekst: &str, ile: usize) -> String {
     if znaki.len() <= ile {
         tekst.to_owned()
     } else {
-        znaki[znaki.len() - ile..].iter().collect()
+        znaki[znaki.len() - ile..].iter().copied().collect()
     }
 }
 

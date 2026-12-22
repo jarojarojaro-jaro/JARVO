@@ -21,6 +21,12 @@ static NIEDRUKOWALNY: LazyLock<Regex> =
 static IPV_FUTURE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^v[0-9a-fA-F]+\..+$").expect("wzór IPvFuture"));
 
+/// Wnętrze nawiasów hosta jak `_check_bracketed_host` z Pythona: IPv6 albo IPvFuture.
+fn poprawny_host_w_nawiasach(wnetrze: &str) -> bool {
+    (wnetrze.starts_with('v') && IPV_FUTURE.is_match(wnetrze))
+        || wnetrze.parse::<std::net::Ipv6Addr>().is_ok()
+}
+
 /// `str.isprintable()` z Pythona: wszystkie znaki poza kategoriami C i Z, z wyjątkiem spacji ASCII.
 fn czy_drukowalny(znak: char) -> bool {
     if znak == ' ' {
@@ -214,28 +220,40 @@ impl Sterownik {
         if ma_lewy != ma_prawy {
             return None;
         }
-        let hostinfo = match netloc.rfind('@') {
-            Some(i) => &netloc[i + 1..],
-            None => netloc,
-        };
-        let host = if let Some(lewy) = hostinfo.find('[') {
-            let Some(prawy) = hostinfo[lewy + 1..].find(']').map(|p| lewy + 1 + p) else {
+        if ma_lewy && ma_prawy {
+            let lewy = netloc.find('[').unwrap_or(0);
+            let prawy = netloc.find(']').unwrap_or(0);
+            if prawy < lewy || !poprawny_host_w_nawiasach(&netloc[lewy + 1..prawy]) {
+                return None;
+            }
+        }
+        let host = if let Some(reszta) = netloc.strip_prefix('[') {
+            let Some(prawy) = reszta.find(']') else {
                 return None;
             };
-            let wnetrze = &hostinfo[lewy + 1..prawy];
-            let poprawny = (wnetrze.starts_with('v') && IPV_FUTURE.is_match(wnetrze))
-                || wnetrze.parse::<std::net::Ipv6Addr>().is_ok();
-            if !poprawny {
-                return None;
-            }
-            wnetrze
+            &reszta[..prawy]
         } else {
-            if hostinfo.contains(']') {
-                return None;
-            }
-            match hostinfo.find(':') {
-                Some(i) => &hostinfo[..i],
-                None => hostinfo,
+            let hostinfo = match netloc.rfind('@') {
+                Some(i) => &netloc[i + 1..],
+                None => netloc,
+            };
+            if let Some(lewy) = hostinfo.find('[') {
+                let Some(prawy) = hostinfo[lewy + 1..].find(']').map(|p| lewy + 1 + p) else {
+                    return None;
+                };
+                let wnetrze = &hostinfo[lewy + 1..prawy];
+                if !poprawny_host_w_nawiasach(wnetrze) {
+                    return None;
+                }
+                wnetrze
+            } else {
+                if hostinfo.contains(']') {
+                    return None;
+                }
+                match hostinfo.find(':') {
+                    Some(i) => &hostinfo[..i],
+                    None => hostinfo,
+                }
             }
         };
         let mut domena = host.to_lowercase();
@@ -436,8 +454,9 @@ impl Sterownik {
                 if dowiazanie {
                     return Err(Blad::nowy("haslo", "wpis sejfu nie może być dowiązaniem"));
                 }
-                let Some(dane) = Self::czytaj_wpis_hasla(&p, &host)? else {
-                    continue;
+                let dane = match Self::czytaj_wpis_hasla(&p, &host)? {
+                    Some(dane) => dane,
+                    None => continue,
                 };
                 let domena_wpisu = dane
                     .get("domena")

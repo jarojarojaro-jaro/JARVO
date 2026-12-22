@@ -104,8 +104,8 @@ impl Sterownik {
         lista.sort_by(|a, b| b.chars().count().cmp(&a.chars().count()));
         let mut wynik = tekst.to_owned();
         for wzor in lista {
-            if wynik.contains(&wzor) {
-                wynik = wynik.replace(&wzor, UKRYTE_HASLO);
+            if wynik.contains(wzor.as_str()) {
+                wynik = wynik.replace(wzor.as_str(), UKRYTE_HASLO);
             }
         }
         wynik
