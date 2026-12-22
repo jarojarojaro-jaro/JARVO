@@ -1014,7 +1014,7 @@ fn opis_koloru(k: Option<&Dane>) -> String {
     let Some(kd) = k.jako_dict() else {
         return String::new();
     };
-    let nazwa_suwaka = |x: &str| -> &str {
+    fn nazwa_suwaka(x: &str) -> &str {
         match x {
             "brightness" => "jasnosc",
             "contrast" => "kontrast",
@@ -1022,7 +1022,7 @@ fn opis_koloru(k: Option<&Dane>) -> String {
             "temperature" => "temperatura",
             _ => x,
         }
-    };
+    }
     let suw: Vec<String> = edytor::KOLOR_SUWAKI
         .iter()
         .filter_map(|x| {
@@ -2187,7 +2187,7 @@ fn kadr_z_arg(pola: &Map<String, Value>) -> Vec<(&'static str, f64)> {
     let mut out = Vec::new();
     for k in ["fx", "fy", "zoom"] {
         if let Some(v) = arg_f64(pola, k) {
-            let (lo, hi) = if k == "zoom" { (1.0, 3.0) } else { (0.0, 1.0) };
+            let (lo, hi): (f64, f64) = if k == "zoom" { (1.0, 3.0) } else { (0.0, 1.0) };
             out.push((k, hi.min(lo.max(v))));
         }
     }
@@ -2571,7 +2571,7 @@ fn cmd_tnij(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> 
     let (c, s, e) = lay[k].clone();
     let punkty: Vec<f64> = match arg_i64(pola, "czesci").filter(|n| *n != 0) {
         Some(n) => {
-            if n < 2 || (e - s) / n as f64 < MIN_CZESC {
+            if n < 2 || ((e - s) / n as f64) < MIN_CZESC {
                 return Err(BladSkryptu::SystemExit(format!(
                     "klip ma {:.2} s: części muszą mieć co najmniej {MIN_CZESC} s",
                     e - s
@@ -2612,7 +2612,8 @@ fn cmd_tnij(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> 
         x.set("out", granice[j + 1].clone());
         czesci.push(x);
     }
-    for x in czesci.iter_mut().take(czesci.len().saturating_sub(1)) {
+    let ostatni = czesci.len().saturating_sub(1);
+    for x in czesci.iter_mut().take(ostatni) {
         x.usun("transition");
     }
     let lay_czesci = edytor::layout_clips(&czesci);
@@ -2940,7 +2941,7 @@ fn efekt_kodem(
     dl_arg: Option<f64>,
     ziarno: i64,
 ) -> Result<EfektKodem, BladSkryptu> {
-    let Some((id_, dl_dom, srodek, _)) = EFEKTY_KODEM.iter().copied().find(|(n, _, _, _)| *n == rodzaj) else {
+    let Some((_, id_, dl_dom, srodek)) = EFEKTY_KODEM.iter().copied().find(|(n, _, _, _)| *n == rodzaj) else {
         let nazwy: Vec<&str> = EFEKTY_KODEM.iter().map(|(n, _, _, _)| *n).collect();
         return Err(BladSkryptu::SystemExit(format!(
             "nieznany efekt {}: {}",
@@ -3602,7 +3603,7 @@ impl Raport {
                 "rola",
                 Dane::List(w.rola.iter().map(|s| Dane::Str(s.clone())).collect()),
             );
-            efekty.push(Dane::Dict(m));
+            efekty.push(m);
         }
         let mut ile = Dane::pusty();
         ile.set("czysto", Dane::Int(self.czysto as i64));
@@ -6254,12 +6255,12 @@ fn projekt_z_kodu(film: &Path, pola: &Map<String, Value>, argv: &[String]) -> Re
             st.set("opcje", Dane::Str(opcje));
         }
         let mut ujecia = Dane::pusty();
-        ujecia.set(edytor::tekst_sciezki(&cel), Dane::Float(0.0));
+        ujecia.set(&edytor::tekst_sciezki(&cel), Dane::Float(0.0));
         zk.set("strona", st);
         zk.set("ujecia", ujecia);
         if let Some(wart) = wartosci_strony(&strona) {
             let mut param = Dane::pusty();
-            param.set(edytor::tekst_sciezki(&cel), wart);
+            param.set(&edytor::tekst_sciezki(&cel), wart);
             zk.set("parametry", param);
         }
     }
@@ -6493,9 +6494,8 @@ fn wstaw_ujecie(
     let kat = sciezki_dir(film);
     fs::create_dir_all(&kat).map_err(|e| BladSkryptu::from(Blad::systemu(e, &kat)))?;
     let mut k = 1;
-    let mut cel = kat.clone();
-    loop {
-        cel = zlacz(
+    let cel = loop {
+        let kandydat = zlacz(
             &kat,
             &format!(
                 "ujecie-{}-{k}{}",
@@ -6503,11 +6503,11 @@ fn wstaw_ujecie(
                 edytor::sufiks_sciezki(plik).to_lowercase()
             ),
         );
-        if !cel.exists() {
-            break;
+        if !kandydat.exists() {
+            break kandydat;
         }
         k += 1;
-    }
+    };
     let ff = ffmpeg_bin();
     let mut cmd: Vec<String> = vec![
         ff,
