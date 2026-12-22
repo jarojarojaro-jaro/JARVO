@@ -47,14 +47,19 @@ jobs:
             ~/.cargo/registry
             rust/target
           key: program-${{ matrix.os }}-${{ hashFiles('rust/Cargo.lock') }}
+      - name: Spójność zależności
+        run: |
+          cargo metadata --format-version 1 > /dev/null
+          git diff -- Cargo.lock
       - name: Budowa polecenia bez PyO3
-        run: cargo build --locked -p jarvo
+        id: budowa
+        run: cargo build --locked --keep-going -p jarvo
       - name: Testy programu i jego adapterów
         run: |
           cargo test --locked --no-fail-fast -p jarvo -p jarvo-argumenty -p jarvo-sesje -p jarvo-bin-floty -p jarvo-instalacja -p jarvo-os -p jarvo-build -p jarvo-install-fleet -p jarvo-aktualizacja -p jarvo-nadzorca -p jarvo-komputer -p jarvo-wiedza-cli -p jarvo-local-ai
           cargo test --locked -p jarvo-rdzen --lib -- sqlite cli::testy::test_sprawdz_python cli::testy::test_polecenie_doctor programy_floty::testy:: flota::testy::zainstaluj_flote
       - name: Wyrocznia CLI z c69cbc2b i próba bez Pythona w PATH
-        if: runner.os == 'Linux' && !cancelled()
+        if: runner.os == 'Linux' && !cancelled() && steps.budowa.outcome == 'success'
         working-directory: .
         run: |
           git fetch --no-tags --depth=1 origin c69cbc2b2a434521151e503b3b7ae0e2e17ae97a
@@ -69,6 +74,9 @@ jobs:
           tar -xzf py.tar.gz
           cd "$GITHUB_WORKSPACE"
           "$RUNNER_TEMP/python/bin/python3" -Bu rust/zgodnosc/porownaj.py "$RUNNER_TEMP/oryginal.tar.gz" rust/target/debug/jarvo --pomiar
+      - name: Brak zmian w Cargo.lock
+        if: ${{ !cancelled() }}
+        run: git diff --exit-code -- Cargo.lock
 
   kod:
     if: github.ref != 'refs/heads/proba/program' && github.ref != 'refs/heads/proba/instalacja'
