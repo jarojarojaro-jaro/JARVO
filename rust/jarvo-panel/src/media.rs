@@ -965,7 +965,6 @@ fn probe_cached(p: &Path) -> Result<Value, ()> {
 }
 
 /// `plugin_api._probe`: ffprobe raz na wersję pliku (ścieżka, mtime, rozmiar); wspólne dla tras edytora.
-#[allow(dead_code)]
 pub(crate) fn probe(p: &Path) -> Value {
     probe_cached(p).unwrap_or_else(|_| json!({"ok": false}))
 }

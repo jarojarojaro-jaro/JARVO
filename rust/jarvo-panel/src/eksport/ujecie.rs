@@ -2,7 +2,6 @@
 //! walidacja klipu, render `html_wideo.py` (program profilu Wideografa), podmiana źródła w `<film>-sciezki/`,
 //! zapis projektu i wpis recenzji zmiany.
 
-#![allow(dead_code)]
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -15,7 +14,7 @@ use serde_json::{Map, Value};
 
 use super::edytor::{normalize, project_path};
 use super::util::{
-    czas_teraz, float_py, fnum, int_py, losowy_hex, py_eq, py_g, py_round, py_strip, str_py,
+    czas_teraz, float_py, fnum, int_py, losowy_hex, prawda, py_eq, py_g, py_round, py_strip, str_py,
     sufiks_py, stem_py, tekst_sciezki, with_name_py,
 };
 
@@ -743,7 +742,7 @@ fn wstaw_ujecie(
     if code != 0 {
         let err_tekst = String::from_utf8_lossy(&err);
         let s = py_strip(&err_tekst);
-        let k: String = s.chars().rev().take(300).rev().collect();
+        let k = s.char_indices().rev().nth(299).map_or(s, |(od, _)| &s[od..]);
         return Err(format!("nie umiem skopiować ujęcia: {k}"));
     }
     {

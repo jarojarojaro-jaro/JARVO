@@ -275,7 +275,6 @@ impl From<BladInstalacji> for BladAkcji {
 
 struct Stan {
     home: PathBuf,
-    #[allow(dead_code)]
     _hub: crate::strumien::Hub,
     app: Option<PathBuf>,
     dostepne: bool,
@@ -5747,7 +5746,6 @@ fn czy_plik_wspierajacy_mlx(sciezka: &str) -> bool {
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 struct PlikHF {
     cel: String,
     rozmiar: i64,
@@ -5755,7 +5753,6 @@ struct PlikHF {
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 struct WariantHF {
     id: String,
     baza: String,
@@ -6304,7 +6301,6 @@ async fn grupuj_pliki_mlx(
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 struct OknoMlx {
     kontekst: i64,
     kv: String,

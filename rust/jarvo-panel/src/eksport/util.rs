@@ -1,7 +1,6 @@
 //! Wspólne pomocniki modułu eksportu: formatowanie liczb jak Python, konwersje `float()`/`int()`,
 //! ścieżki `Path` (stem, suffix, with_name), czas, losowy hex i sprzątanie katalogu.
 
-#![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};

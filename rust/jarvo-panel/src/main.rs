@@ -187,7 +187,7 @@ fn aplikacja(
 ) -> Result<(Router, rejestr::Rejestr, Option<obserwator::Obserwator>), String> {
     let brama = brama::Brama::z_profilami(home.clone());
     let (lokalne_router, lokalne) = lokalne::router(home.clone(), hub.clone());
-    let rej = rejestr::Rejestr::nowy(home.clone(), hub.clone(), brama);
+    let rej = rejestr::Rejestr::nowy(home.clone(), hub.clone(), brama, lokalne.clone());
     let obserwator = if std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1") {
         platnosci::odzyskaj_zgody(&rej)?;
         rej.start();

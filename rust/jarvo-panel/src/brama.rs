@@ -97,13 +97,14 @@ impl fmt::Display for BladBramy {
 
 impl std::error::Error for BladBramy {}
 
-type CzytajKlucz = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+type Klucze = std::collections::HashMap<String, (std::time::Instant, Option<String>)>;
 
-/// Wspólny klient HTTP i SSE bramy Hermesa. Klucz profilu pochodzi z callbacku po stronie Hermesa.
+/// Wspólny klient HTTP i SSE bramy Hermesa.
 #[derive(Clone)]
 pub(crate) struct Brama {
     api_base: String,
-    czytaj_klucz: CzytajKlucz,
+    home: Arc<std::path::PathBuf>,
+    klucze: Arc<std::sync::Mutex<Klucze>>,
     http: Arc<RwLock<Option<reqwest::Client>>>,
 }
 
@@ -136,39 +137,6 @@ impl Brama {
                 let port = std::env::var("API_SERVER_PORT").unwrap_or_else(|_| "8642".to_owned());
                 format!("http://127.0.0.1:{port}")
             });
-        let pamiec =
-            std::sync::Mutex::new(std::collections::HashMap::<String, (std::time::Instant, Option<String>)>::new());
-        Self::nowa(
-            api,
-            Arc::new(move |agent| {
-                let profil = match agent {
-                    "" | "default" => home.clone(),
-                    nazwa if PROFIL_RE.is_match(nazwa) => home.join("profiles").join(nazwa),
-                    _ => return None,
-                };
-                let mut klucze = pamiec.lock().ok()?;
-                if let Some((czas, klucz)) = klucze.get(agent)
-                    && czas.elapsed() < Duration::from_secs(60)
-                {
-                    return klucz.clone();
-                }
-                let klucz = std::fs::read_to_string(profil.join(".env"))
-                    .ok()
-                    .and_then(|tekst| {
-                        tekst.lines().rev().find_map(|linia| {
-                            let (k, v) = linia.split_once('=')?;
-                            let k = k.trim();
-                            (k.strip_prefix("export ").unwrap_or(k).trim() == "API_SERVER_KEY")
-                                .then(|| v.trim().trim_matches('"').trim_matches('\'').to_owned())
-                        })
-                    })
-                    .filter(|v| !v.is_empty());
-                klucze.insert(agent.to_owned(), (std::time::Instant::now(), klucz.clone()));
-                klucz
-            }),
-        )
-    }
-    pub(crate) fn nowa(api_base: String, czytaj_klucz: CzytajKlucz) -> Self {
         let http = reqwest::Client::builder()
             .use_rustls_tls()
             .no_proxy()
@@ -178,10 +146,42 @@ impl Brama {
             .build()
             .expect("budowa klienta HTTP bramy");
         Self {
-            api_base: api_base.trim_end_matches('/').to_owned(),
-            czytaj_klucz,
+            api_base: api.trim_end_matches('/').to_owned(),
+            home: Arc::new(home),
+            klucze: Arc::default(),
             http: Arc::new(RwLock::new(Some(http))),
         }
+    }
+
+    pub(crate) fn zapomnij_klucze(&self, agent: &str) {
+        self.klucze.lock().unwrap_or_else(|e| e.into_inner()).remove(agent);
+    }
+
+    fn czytaj_klucz(&self, agent: &str) -> Option<String> {
+        let mut klucze = self.klucze.lock().ok()?;
+        if let Some((czas, klucz)) = klucze.get(agent)
+            && czas.elapsed() < Duration::from_secs(60)
+        {
+            return klucz.clone();
+        }
+        let plik = match agent {
+            "" | "default" => self.home.join(".env"),
+            nazwa if PROFIL_RE.is_match(nazwa) => self.home.join("profiles").join(nazwa).join(".env"),
+            _ => return None,
+        };
+        let klucz = std::fs::read_to_string(plik)
+            .ok()
+            .and_then(|tekst| {
+                tekst.lines().rev().find_map(|linia| {
+                    let (k, v) = linia.split_once('=')?;
+                    let k = k.trim();
+                    (k.strip_prefix("export ").unwrap_or(k).trim() == "API_SERVER_KEY")
+                        .then(|| v.trim().trim_matches('"').trim_matches('\'').to_owned())
+                })
+            })
+            .filter(|v| !v.is_empty());
+        klucze.insert(agent.to_owned(), (std::time::Instant::now(), klucz.clone()));
+        klucz
     }
 
     fn klient(&self) -> Result<reqwest::Client, BladBramy> {
@@ -204,7 +204,7 @@ impl Brama {
             let nazwa = repr_py_str(agent);
             return Err(BladBramy::nowy("odrzucone", format!("zła nazwa profilu {nazwa}")));
         };
-        let klucz = match (self.czytaj_klucz)(agent) {
+        let klucz = match self.czytaj_klucz(agent) {
             Some(klucz) if !klucz.is_empty() => klucz,
             _ => {
                 return Err(BladBramy::nowy(
@@ -275,7 +275,7 @@ impl Brama {
 
     /// Nagłówek `Authorization: Bearer …` profilu; `None` = brak klucza. Wartość nie trafia do dziennika ani wyniku.
     pub(crate) fn autoryzacja(&self, agent: &str) -> Option<String> {
-        (self.czytaj_klucz)(agent)
+        self.czytaj_klucz(agent)
             .filter(|klucz| !klucz.is_empty())
             .map(|klucz| format!("Bearer {klucz}"))
     }

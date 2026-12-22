@@ -521,14 +521,8 @@ impl Rejestr {
                     );
                 }
             }
-            if let Ok(Some(np)) = z_k(|k| {
-                db.zmien_przebieg(
-                    k,
-                    pid,
-                    mapa_z_pol(vec![("payload", Value::Object(payload.clone()))]),
-                )
-            }) {
-                p = np;
+            if !matches!(z_k(|k| db.zmien_przebieg(k, pid, mapa_z_pol(vec![("payload", Value::Object(payload))]))), Ok(Some(_))) {
+                return false;
             }
         }
         if moze_lekki {

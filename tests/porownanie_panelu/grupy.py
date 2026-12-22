@@ -166,7 +166,8 @@ def rozmowy(c, p):
             c.post(sciezka, content=dane, headers={'content-type': 'application/json'})
     c.post(p + '/rozmowy', json={'koordynator': 'obcy'})
     c.patch(p + '/rozmowcy/zly', json={'kolejnosc': 18})
-    for url in (w + '/licznik', p + '/rozmowy/zly/licznik', p + '/rozmowy/zly/opcje'):
+    for url in (w + '/licznik', p + '/rozmowy/zly/licznik', p + '/rozmowy/zly/opcje', p + '/komendy',
+                p + '/komendy?watek=zly', p + '/opcje', w + '/opcje'):
         c.get(url)
         c.get(url, headers={'sec-fetch-site': 'cross-site'})
     for dane in ({}, {'tekst': 'x'}, {'tekst': '/model', 'klucz': 'x', 'watek_id': 'zly'}):

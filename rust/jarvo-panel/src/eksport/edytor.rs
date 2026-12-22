@@ -1,7 +1,6 @@
 //! Logika edytora filmów z `hq/plugin/edytor.py`: normalizacja projektu, typografia, przejścia, karaoke,
 //! maska sylwetek, koder H.264, polecenie eksportu ffmpeg, kopia podglądowa i eksport NLE.
 
-#![allow(dead_code)]
 
 use std::collections::{HashMap, HashSet};
 use std::fs;

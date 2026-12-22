@@ -2,7 +2,6 @@
 //! `GET/POST /edit/speech` do końca: proxy, export, job, cancel, nle, ujecie). Ścieżki bez prefiksu wtyczki;
 //! rodzic dokłada prefiks, klucz panelu i CSRF zapisu. Logika edytora i eksportu NLE jest w podmodułach.
 
-#![allow(dead_code)]
 
 mod anim;
 mod dzwiek;

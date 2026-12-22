@@ -7,8 +7,6 @@
 //! `limit()`, `ustaw_limit()`, `dziala()`, `dziala_flaga()`, `obudz()`, a `nowy(home, hub, brama, lokalne)` i `start()`
 //! uruchamiają pętle przez `tokio::spawn`.
 
-#![allow(dead_code)]
-#![allow(clippy::style, clippy::complexity, clippy::perf)]
 
 pub(crate) mod omp;
 mod start;

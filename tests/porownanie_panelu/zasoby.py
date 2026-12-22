@@ -42,6 +42,7 @@ def dolacz(archiwum, router, home, silnik, hub, m):
     funkcje = {'file', 'reveal', '_otworz_folder', 'host_info', '_przyjmij', 'upload', '_zasob', 'zasoby',
                '_port_podgladu', '_update_state', '_praca', '_po_pracy', 'update_status', '_blad_update', 'update_request'}
     funkcje.update({'_hello', '_wersja_paczki', '_log_hq'})
+    funkcje.update({'_cached', '_fleet', '_agent', 'chat_send'})
     funkcje.update({'_adres_podgladu', '_klasa_serwera', 'nasluch', '_preview_handler', '_zapisz_info_podgladu',
                     '_start_preview', 'site', 'anim_info'})
     for warunek in drzewo.body:
@@ -57,7 +58,7 @@ def dolacz(archiwum, router, home, silnik, hub, m):
                    or (isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') in stale)]
     zakres = dict(globals(), **locals(), core=hq_core, ROOTS=hq_core.Roots(), HOME=home, _HERE=plugin,
                   _silnik=lambda: silnik, _preview=SimpleNamespace(error=None), HUB=hub, roz=m,
-                  _WERSJA_E2E=[], _dziennik_hq=logging.getLogger('jarvo.hq'))
+                  _cache={}, FLEET_FILE=plugin / 'fleet.json', _WERSJA_E2E=[], _dziennik_hq=logging.getLogger('jarvo.hq'))
     exec(compile(drzewo, str(p), 'exec'), zakres)
     zakres['_start_preview']()
     mozg_zrodla.dolacz(router, konfig=home / 'jarvo/konfig/mozg.json')
@@ -133,19 +134,22 @@ def seria(c, p, home):
             c.get(p + '/file', params={'path': str(folder / nazwa), 'download': download})
     for zakres in ('bytes=0-4', 'bytes=-2', 'bytes=100-102', 'bytes=4-', 'bytes=zly'):
         c.get(p + '/file', params={'path': str(folder / 'wynik.txt')}, headers={'Range': zakres})
+    c.post(p + '/chat/nieznany/send', json={})
+    c.post(p + '/chat/jarvo/send', json={})
+    c.post(p + '/chat/jarvo/send', json={'attachments': ['nie-istnieje']})
+    for jezyk in ('pl', 'en', 'zly'):
+        c.post(p + '/app/pierwsza-sesja', json={'jezyk': jezyk})
     c.get(p + '/host')
     for url in ('/site', '/anim/info'):
         for nazwa in ('poza.txt', 'brak.html', 'wynik.html', 'podgląd #1.html'):
             odpowiedz = c.post(p + url, json={'path': str(folder / nazwa)})
             if nazwa == 'podgląd #1.html':
-                if odpowiedz.status_code == 200:
-                    dane = odpowiedz.json()
-                    cel = dane.get('podglad', dane)
-                    podglad = f"http://127.0.0.1:{cel['port']}"
-                    with c.stream('GET', podglad + cel['path'], headers={'X-Hermes-Session-Token': ''}) as r:
-                        r.raise_for_status()
-                else:
-                    odpowiedz.raise_for_status()
+                dane = odpowiedz.raise_for_status().json()
+                cel = dane.get('podglad', dane)
+                podglad = f"http://127.0.0.1:{cel['port']}"
+                r = c.build_request('GET', podglad + cel['path'])
+                del r.headers['X-Hermes-Session-Token']
+                c.send(r).raise_for_status()
     c.post(p + '/reveal', json={'path': str(folder / 'wynik.txt')})
     c.post(p + '/reveal', json={'path': str(folder / 'poza.txt')})
     for nazwa in ('plik.txt', 'plik.txt', 'gęślą.png', '../a.txt', 'pusty'):

@@ -53,7 +53,6 @@ macro_rules! nieprzezroczysty {
     ($($nazwa:ident),* $(,)?) => {
         $(
             #[repr(C)]
-            #[allow(dead_code)]
             struct $nazwa {
                 _private: [u8; 0],
             }
@@ -79,7 +78,6 @@ type OrtChar = u16;
 type OrtChar = c_char;
 
 #[repr(C)]
-#[allow(dead_code)]
 struct OrtApiBase {
     get_api: unsafe extern "system" fn(u32) -> *const OrtApi,
     get_version_string: unsafe extern "system" fn() -> *const c_char,
@@ -88,7 +86,6 @@ struct OrtApiBase {
 /// Pola `OrtApi` z `onnxruntime_c_api.h` (v1.23.2, API 23) w kolejności; używane funkcje mają pełne
 /// sygnatury C, pozostałe to placeholdery tej samej wielkości (wskaźnik).
 #[repr(C)]
-#[allow(dead_code)]
 struct OrtApi {
     _p0: [*const c_void; 2],
     get_error_message: unsafe extern "system" fn(*const OrtStatus) -> *const c_char,
@@ -1123,7 +1120,6 @@ fn kwant(v: f32) -> u8 {
 struct Detektor {
     api: Api,
     _sesja: Sesja,
-    #[allow(dead_code)]
     _env: Env,
     nazwy: Vec<CString>,
 }

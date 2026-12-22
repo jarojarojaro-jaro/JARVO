@@ -1,7 +1,6 @@
 //! Analiza mowy i napisy z `hq/plugin/edytor.py`: `parse_silences`, `speech_data`, `mowa_v2`,
 //! `lines_from_words` (zasady Netflix), duble, plan cięcia i krawędzie słów.
 
-#![allow(dead_code)]
 
 use std::collections::HashSet;
 use std::fs;
@@ -986,27 +985,3 @@ pub fn mowa_z_pliku(src: &Path) -> Option<Value> {
     if v.is_null() { None } else { Some(v) }
 }
 
-#[allow(dead_code)]
-fn _w_slowie(segs: &[(f64, f64)], words: &[SlowoMowy], dur: f64) -> Vec<Value> {
-    let mut out = Vec::new();
-    for (a, b) in segs {
-        for (e, strona) in [(*a, "początek kawałka"), (*b, "koniec kawałka")] {
-            if e > 0.0 && e < dur {
-                for w in words {
-                    if w.start + W_SLOWIE < e && e < w.end - W_SLOWIE {
-                        let mut m = Map::new();
-                        m.insert("krawedz".to_owned(), fnum(e));
-                        m.insert("strona".to_owned(), Value::String(strona.to_owned()));
-                        m.insert("slowo".to_owned(), Value::String(w.tekst.clone()));
-                        m.insert("zrodlo".to_owned(), Value::Array(vec![fnum(w.start), fnum(w.end)]));
-                        out.push(Value::Object(m));
-                    }
-                }
-            }
-        }
-    }
-    out
-}
-
-#[allow(dead_code)]
-const MAX_DURATION_REF: f64 = MAX_DURATION;

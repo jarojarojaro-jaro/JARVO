@@ -2,7 +2,6 @@
 //! stylów/suwaków, wypiek LUT `.cube`, funkcja punktowa (ekspozycja, balans, CDL, krzywe, odcienie, gęstość,
 //! vibrance, look, ochrona skóry) i łańcuch filtrów FFmpeg z wykończeniem.
 
-#![allow(dead_code)]
 
 use std::ffi::OsStr;
 use std::fs;

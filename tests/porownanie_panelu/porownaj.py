@@ -138,7 +138,8 @@ def serwer(program, env, katalog):
 def pomiar(klient, proces, nazwa):
     # To samo połączenie co w porównaniu. Odpowiedzi pomiaru także podlegają kontroli.
     for url in ('/karty', '/raporty', '/flota/os?dzien=2026-11-28', '/rozmowy',
-                '/rozmowy/w_' + '0' * 20 + '1/os', '/aplikacje', '/host', '/mozg/zrodla'):
+                '/rozmowy/w_' + '0' * 20 + '1/os', '/rozmowy/w_' + '0' * 20 + '1/licznik',
+                '/aplikacje', '/host', '/mozg/zrodla', '/edit/dzwieki', '/app'):
         czasy = []
         for _ in range(11):
             start = time.perf_counter_ns()
@@ -178,6 +179,28 @@ def walidacja_rozmow(archiwum, panel, oryginal, env, katalog):
     assert po_rust == pliki(dom)
     assert rust[-1][1][0] == 0
     print(f'Walidacja i cykl rozmowy: {len(rust)-1} żądań z pytest, różnice HTTP/proces i plików: 0')
+
+
+def rozruch(panel, env, katalog):
+    home = katalog / 'silnik'
+    instalacja(home)
+    osobne = dict(env, HERMES_HOME=str(home), JARVO_REPO=str(home), PATH=str(home / 'bin'),
+                  JARVO_E2E='0', JARVO_PANEL_OBSERWATOR='1', JARVO_PREVIEW_PORT='0')
+    with serwer([str(panel)], osobne, katalog) as (k, wyniki):
+        stan = k.get(P + '/health').raise_for_status().json()
+        assert stan['pid'] == k.pid_serwera and stan['silnik'] == 'ok'
+        assert stan['rozmowy']['db_ok'] and stan['rozmowy']['watki'] == 0
+        assert stan['rozmowy']['limit'] == 3 and stan['obserwator']['bledy'] == 0
+        assert k.post(P + '/e2e/limit', json={'limit': 1}).status_code == 404
+        assert k.get(P + '/rozmowy').raise_for_status().json()['watki'] == []
+        assert k.post(P + '/rozmowy', json={'tytul': 'Żółć'}).status_code == 201
+        assert k.get(P + '/health').raise_for_status().json()['rozmowy']['watki'] == 1
+    assert wyniki[-1][1][0] == 0 and b'panicked' not in wyniki[-1][1][2]
+    with serwer([str(panel)], osobne, katalog) as (k, wyniki):
+        watki = k.get(P + '/rozmowy').raise_for_status().json()['watki']
+        assert [w['tytul'] for w in watki] == ['Żółć']
+    assert wyniki[-1][1][0] == 0 and b'panicked' not in wyniki[-1][1][2]
+    print('Silnik i obserwator: rozruch, zapis pustej rozmowy, zamknięcie i odczyt po restarcie OK')
 
 
 def proba(archiwum, panel, zegar, katalog):
@@ -271,6 +294,7 @@ def proba(archiwum, panel, zegar, katalog):
     print(f'SSE i wznowienia: {len(rust)-1} żądań, różnice HTTP/proces i plików: 0')
     wejscie.sprawdz(serwer, panel, env, katalog, archiwum)
     walidacja_rozmow(archiwum, panel, oryginal, env, katalog)
+    rozruch(panel, env, katalog)
     if bledy_http:
         raise SystemExit(1)
 

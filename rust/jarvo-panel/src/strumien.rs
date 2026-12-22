@@ -651,7 +651,6 @@ impl Hub {
         *zablokuj(&self.wewn.hello) = Arc::new(hello);
     }
 
-    #[allow(dead_code)]
     pub(crate) fn ustaw_log<F>(&self, log: F)
     where
         F: Fn(&str) + Send + Sync + 'static,
@@ -662,9 +661,7 @@ impl Hub {
 
 struct StanPolaczenia {
     watki: HashSet<String>,
-    #[allow(dead_code)]
     panele: Vec<Value>,
-    #[allow(dead_code)]
     sesje: Vec<Value>,
     kolejka: VecDeque<Bytes>,
     reset: bool,

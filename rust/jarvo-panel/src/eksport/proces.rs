@@ -2,7 +2,6 @@
 //! wyjście linia po linii (`-progress`, `klatka`), uchwyt do przerwania z innej trasy, limit czasu i całe drzewo
 //! procesów (grupa procesów na POSIX, Job Object z KILL_ON_JOB_CLOSE na Windows).
 
-#![allow(dead_code)]
 
 use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read};

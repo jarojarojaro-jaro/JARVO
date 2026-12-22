@@ -981,8 +981,7 @@ fn uruchom_proces_w_tle(
 
 #[cfg(unix)]
 fn port_wolny(host: &str, port: u16) -> bool {
-    use std::ffi::CString;
-    let Ok(host_c) = CString::new(host) else {
+    let Ok(ip) = host.parse::<std::net::Ipv4Addr>() else {
         return false;
     };
     // SAFETY: gniazdo AF_INET z SO_REUSEADDR jak w Pythonie; struktury lokalne i zamykane po próbie bind.
@@ -1006,15 +1005,7 @@ fn port_wolny(host: &str, port: u16) -> bool {
         }
         addr.sin_family = libc::AF_INET as libc::sa_family_t;
         addr.sin_port = port.to_be();
-        if libc::inet_pton(
-            libc::AF_INET,
-            host_c.as_ptr(),
-            (&mut addr.sin_addr as *mut libc::in_addr).cast::<libc::c_void>(),
-        ) != 1
-        {
-            libc::close(fd);
-            return false;
-        }
+        addr.sin_addr.s_addr = u32::from_ne_bytes(ip.octets());
         let ok = libc::bind(
             fd,
             (&addr as *const libc::sockaddr_in).cast::<libc::sockaddr>(),
