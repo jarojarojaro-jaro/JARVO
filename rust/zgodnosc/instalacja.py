@@ -1,4 +1,5 @@
 """Pełny cykl instalacji w osobnym zadaniu GitHub Actions, bez checkoutu i bez sekretów."""
+import hashlib
 import json
 import os
 import shutil
@@ -11,6 +12,7 @@ from pathlib import Path
 
 WINDOWS = os.name == 'nt'
 EXE = 'jarvo.exe' if WINDOWS else 'jarvo'
+STARA = 'c69cbc2b2a434521151e503b3b7ae0e2e17ae97a'
 
 
 def sprawdz(warunek, powod):
@@ -35,6 +37,27 @@ def sciezka_bez_pythona(katalog):
     for nazwa in ('python', 'python3'):
         sprawdz(not shutil.which(nazwa, path=sciezka), f'{nazwa} jest w PATH')
     return sciezka
+
+
+def przygotuj_wydanie(paczka, temp, sha):
+    """Lokalny katalog wydania z prawdziwymi plikami z tego samego biegu, bez publikacji."""
+    nowa = temp / 'nowa'
+    with tarfile.open(paczka / 'nowa.tar.gz') as tar:
+        tar.extractall(nowa, filter='data')
+    (nowa / '.jarvo-wersja').write_text(sha + '\n', encoding='ascii')
+    skrot, plat = (paczka / 'jarvo_rdzen.skrot').read_text(encoding='ascii').split()
+    wydanie = temp / 'wydania' / f'rdzen-{skrot[:12]}'
+    wydanie.mkdir(parents=True)
+    modul = 'jarvo_rdzen.pyd' if WINDOWS else 'jarvo_rdzen.abi3.so'
+    pliki = {EXE: f'jarvo-{plat}{Path(EXE).suffix}', modul: f'jarvo_rdzen-{plat}{Path(modul).suffix}'}
+    sumy = []
+    for plik, nazwa in pliki.items():
+        cel = wydanie / nazwa
+        shutil.copyfile(paczka / plik, cel)
+        with cel.open('rb') as f:
+            sumy.append(f'{hashlib.file_digest(f, "sha256").hexdigest()}  {nazwa}\n')
+    (wydanie / 'SUMY.txt').write_text(''.join(sumy), encoding='ascii')
+    return nowa, wydanie.parent.as_uri()
 
 
 def proba():
@@ -74,9 +97,9 @@ def proba():
         if raport:
             return json.loads(wynik.stdout)
 
-    def status(dziala):
+    def status(dziala, wersja=sha):
         s = uruchom(cli, 'status', '--json', kod=0 if dziala else 1, raport=True)
-        sprawdz(s['zainstalowane'] and s['serwis']['dziala'] is dziala and s['wersja'] == sha[:12],
+        sprawdz(s['zainstalowane'] and s['serwis']['dziala'] is dziala and s['wersja'] == wersja[:12],
                 f'Nieprawidłowy stan usługi lub wersja: {s["wersja"]}, {s["serwis"]["dziala"]}')
         print('Wersja', s['wersja'], 'serwis działa:', dziala, flush=True)
 
@@ -90,8 +113,37 @@ def proba():
         sprawdz('3.55.0 w ' in pola['SQLite']['opis'], 'Doctor nie pochodzi z binarki')
 
     opcje = ['--bez-autostartu'] if sys.platform == 'linux' else []
+    def migracja():
+        nowa, wydania = przygotuj_wydanie(paczka, temp, sha)
+        stara = root / 'program/app' / STARA[:12]
+        with tarfile.open(paczka / 'kontrola.tar.gz') as tar:
+            tar.extractall(stara, filter='data')
+        for app in (stara, kontrola):
+            (app / '.jarvo-wersja').write_text(STARA + '\n', encoding='ascii')
+        uruchom(Path(sys.executable), '-I', '-X', 'utf8', stara / 'jarvo/start.py', 'instaluj', *opcje)
+        env['PATH'] = str(cli.parent) + os.pathsep + env['PATH']
+        status(True, STARA)
+        dane = root / 'dane/próba-migracji.txt'
+        dane.write_text('Żółć', encoding='utf-8')
+        env['JARVO_RDZEN_WYDANIA'] = wydania
+        for cel, katalog in ((sha, nowa), (STARA, kontrola)):
+            env['JARVO_FAKE_KOD'] = str(katalog)
+            wynik = uruchom(cli, 'update', '--ref', cel, '--json', raport=True)
+            sprawdz(wynik['wynik'] == 'zaktualizowano', wynik['wynik'])
+            status(True, cel)
+            sprawdz(dane.read_text(encoding='utf-8') == 'Żółć', 'Zmienione dane właściciela')
+            if cel == sha:
+                doctor()
+            else:
+                d = uruchom(cli, 'doctor', '--json', raport=True)
+                sqlite = next(w for w in d['wyniki'] if w['nazwa'] == 'SQLite')
+                sprawdz(' w ' not in sqlite['opis'] and not d['bledy'], 'Nie wróciła diagnoza oryginału')
+        uruchom(cli, 'down')
+
     migawka(przed)
     try:
+        if sys.argv[1:] == ['migracja']:
+            return migracja()
         uruchom(instalator, 'instaluj', *opcje)
         instalator.unlink()
         env['PATH'] = str(cli.parent) + os.pathsep + env['PATH']

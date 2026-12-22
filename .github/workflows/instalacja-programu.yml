@@ -51,7 +51,15 @@ jobs:
           if [ "$RUNNER_OS" = Windows ]; then exe=jarvo.exe; fi
           cp "rust/target/release/$exe" rust/zgodnosc/instalacja.py dostawa/
           git fetch --no-tags --depth=1 origin c69cbc2b2a434521151e503b3b7ae0e2e17ae97a
-          git archive --format=tar.gz -o dostawa/kontrola.tar.gz c69cbc2b jarvo tests/live/natywnie_e2e.py
+          zasoby=(README.md fleet.yaml branding docs dostawcy evals hq infra jarvo knowledge komputer profiles pulpit scripts sesje shared styl vendor wiedza zgody)
+          pomin=(':(exclude)**/*.env' ':(exclude)**/*.token' ':(exclude)**/auth.json' ':(exclude)**/state.db' ':(exclude)**/*keystore*')
+          git archive --format=tar.gz -o dostawa/kontrola.tar.gz c69cbc2b -- "${zasoby[@]}" tests/live/natywnie_e2e.py "${pomin[@]}"
+          git archive --format=tar.gz -o dostawa/nowa.tar.gz HEAD -- "${zasoby[@]}" rust "${pomin[@]}"
+          cp jarvo/jarvo_rdzen.* dostawa/
+      - name: Testy dostawy, aktualizacji i wywołania przez dotychczasowe polecenie
+        run: |
+          python -m pip install -r requirements-dev.txt
+          python -m pytest -q -rfE -p no:cacheprovider tests/test_rdzen.py tests/test_natywne_cli.py tests/test_natywne_update.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: jarvo-${{ inputs.system }}
@@ -62,6 +70,10 @@ jobs:
   instalacja:
     needs: budowa
     if: github.ref == 'refs/heads/proba/instalacja'
+    strategy:
+      fail-fast: false
+      matrix:
+        tryb: [instalacja, migracja]
     runs-on: ${{ inputs.system }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
@@ -71,4 +83,4 @@ jobs:
         with:
           python-version: '3.13'
       - name: Instalacja, kontrola stanu, uruchomienie, zatrzymanie, aktualizacja i usunięcie
-        run: python -IBu instalacja.py
+        run: python -IBu instalacja.py ${{ matrix.tryb }}
