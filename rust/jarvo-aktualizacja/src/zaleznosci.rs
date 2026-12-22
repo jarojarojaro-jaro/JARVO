@@ -194,41 +194,137 @@ fn binarka_biezaca() -> PathBuf {
     bez_prefixu_nt(system::pathlib(exe.as_os_str()))
 }
 
-/// Binarka `jarvo` danej wersji obok jej kodu (`<app>/jarvo/jarvo`, `<app>/bin/jarvo` albo `<app>/jarvo`);
-/// bez niej bieżąca binarka.
-fn binarka_wersji(app: &Path) -> PathBuf {
-    let nazwa = if cfg!(windows) { "jarvo.exe" } else { "jarvo" };
-    let kandydaci = [
-        app.join("jarvo").join(nazwa),
-        app.join("bin").join(nazwa),
-        app.join(nazwa),
-    ];
-    for kandydat in kandydaci {
-        if kandydat.is_file() {
-            return system::pathlib(kandydat.as_os_str());
-        }
-    }
-    binarka_biezaca()
+/// Nazwa binarki natywnej wersji (`jarvo` na POSIX, `jarvo.exe` na Windows).
+fn nazwa_binarki() -> &'static str {
+    if cfg!(windows) { "jarvo.exe" } else { "jarvo" }
 }
 
-fn binarka_aktywna(u: &Uklad) -> PathBuf {
-    let biez = srodowisko::biezace(u);
-    if let Some(Value::String(app)) = biez.get("app")
-        && !app.is_empty()
-    {
-        return binarka_wersji(&system::pathlib(OsStr::new(app)));
-    }
-    binarka_biezaca()
+/// Czy katalog ma kod Jarva (`jarvo/start.py` albo `vendor/natywne.lock.json`).
+fn ma_kod(katalog: &Path) -> bool {
+    katalog.join("jarvo").join("start.py").is_file() || katalog.join("vendor").join("natywne.lock.json").is_file()
 }
 
+/// Czy `app` to archiwum kodu Rust bez binarki (`rust/jarvo/Cargo.toml`).
+fn archiwum_rust(app: &Path) -> bool {
+    app.join("rust").join("jarvo").join("Cargo.toml").is_file()
+}
+
+/// Czy `app` to wersja Pythona (`jarvo/start.py` bez `rust/jarvo/Cargo.toml`).
+fn wersja_python(app: &Path) -> bool {
+    !archiwum_rust(app) && app.join("jarvo").join("start.py").is_file()
+}
+
+/// Czy katalog wygląda na wersję Jarva: kod, archiwum Rust albo binarka natywna w `bin/`.
+fn wyglada_na_wersje(app: &Path) -> bool {
+    ma_kod(app) || archiwum_rust(app) || app.join("bin").join(nazwa_binarki()).is_file()
+}
+
+/// Binarka natywnej wersji `app`: wymaga `vendor/natywne.lock.json` i `bin/jarvo(.exe)` (lokalizacja obowiązująca).
+fn binarka_natywna(app: &Path) -> Option<PathBuf> {
+    if !app.join("vendor").join("natywne.lock.json").is_file() {
+        return None;
+    }
+    let bin = app.join("bin").join(nazwa_binarki());
+    if bin.is_file() {
+        Some(system::pathlib(bin.as_os_str()))
+    } else {
+        None
+    }
+}
+
+/// Błąd braku plików wersji jako `FileNotFoundError`: rdzeń obsługuje go jak błąd uruchomienia instalatora (kod 126).
+fn brak_pliku_wersji(tekst: String) -> BladAkt {
+    BladAkt::Blad(Blad::komunikat(Rodzaj::BrakPliku, tekst))
+}
+
+/// Ścieżka instalacyjnego Pythona 3.13 (`<stan>/narzedzia.json`, wpis `python313`), bez szukania w PATH.
+fn python313_instalacji(u: &Uklad) -> Result<PathBuf, BladAkt> {
+    let narz = srodowisko::narzedzia(u);
+    let katalog = narz
+        .get("python313")
+        .and_then(|v| v.get("katalog"))
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    let Some(katalog) = katalog else {
+        return Err(brak_pliku_wersji(format!(
+            "brak instalacyjnego Pythona 3.13 (wpis python313 w {})",
+            tekst_sciezki(&u.stan.join("narzedzia.json"))
+        )));
+    };
+    let k = system::pathlib(OsStr::new(katalog));
+    let p = if cfg!(windows) {
+        k.join("python.exe")
+    } else {
+        k.join("bin").join("python3")
+    };
+    let p = system::pathlib(p.as_os_str());
+    if !p.is_file() {
+        return Err(brak_pliku_wersji(format!(
+            "brak instalacyjnego Pythona 3.13: {} (wpis python313 w {})",
+            tekst_sciezki(&p),
+            tekst_sciezki(&u.stan.join("narzedzia.json"))
+        )));
+    }
+    Ok(p)
+}
+
+/// Odmowa, gdy w katalogu wersji nie ma instalatora, którego można uruchomić bez bieżącej binarki.
+fn brak_instalatora(app: &Path) -> BladAkt {
+    let powod = if archiwum_rust(app) {
+        format!(
+            "w katalogu wersji {} jest kod Rust bez binarki: brak {} (binarkę z wydania pobiera crate::wydanie::zapewnij)",
+            tekst_sciezki(app),
+            tekst_sciezki(&app.join("bin").join(nazwa_binarki()))
+        )
+    } else if app.join("vendor").join("natywne.lock.json").is_file() {
+        format!(
+            "w katalogu wersji {} brak binarki {} (wersja natywna ma vendor/natywne.lock.json i bin/jarvo)",
+            tekst_sciezki(app),
+            tekst_sciezki(&app.join("bin").join(nazwa_binarki()))
+        )
+    } else {
+        format!(
+            "w katalogu wersji {} brak instalatora (potrzebne bin/jarvo z manifestem albo jarvo/start.py wersji Pythona)",
+            tekst_sciezki(app)
+        )
+    };
+    brak_pliku_wersji(powod)
+}
+
+/// Katalog kodu bieżącej binarki: najbliższy katalog nad argv[0] (bez rozwijania dowiązań) albo nad
+/// `current_exe()`, z `jarvo/start.py`, `vendor/natywne.lock.json` lub `rust/jarvo/Cargo.toml`.
 fn katalog_kodu_biezacego() -> PathBuf {
-    let exe = binarka_biezaca();
-    for k in exe.ancestors().skip(1) {
-        if k.join("jarvo").join("start.py").is_file() || k.join("vendor").join("natywne.lock.json").is_file() {
+    let argv0 = std::env::args_os().next().unwrap_or_default();
+    let z_argv = if Path::new(&argv0).components().count() > 1 {
+        Some(argv0)
+    } else {
+        system::ktory(&argv0, None)
+    };
+    let program = z_argv
+        .and_then(|p| system::abspath(&p).ok())
+        .map(|p| bez_prefixu_nt(system::pathlib(p.as_os_str())))
+        .or_else(|| {
+            std::env::current_exe()
+                .ok()
+                .map(|p| bez_prefixu_nt(system::pathlib(p.as_os_str())))
+        })
+        .unwrap_or_default();
+    if let Some(k) = program.ancestors().skip(1).find(|k| wyglada_na_wersje(k)) {
+        return k.to_path_buf();
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        let exe = bez_prefixu_nt(system::pathlib(exe.as_os_str()));
+        if let Some(k) = exe.ancestors().skip(1).find(|k| wyglada_na_wersje(k)) {
             return k.to_path_buf();
         }
     }
-    exe.parent().map(Path::to_path_buf).unwrap_or_default()
+    program.parent().map(Path::to_path_buf).unwrap_or_default()
+}
+
+/// Czy `app` to katalog kodu, z którego działa ta binarka (ta sama wersja, nie „inna wersja”).
+fn czy_kod_biezacy(app: &Path) -> bool {
+    let biez = katalog_kodu_biezacego();
+    biez == app || instalator::ten_sam_katalog(&biez, app).unwrap_or(false)
 }
 
 fn katalog_aplikacji_natywny(u: &Uklad) -> PathBuf {
@@ -237,7 +333,7 @@ fn katalog_aplikacji_natywny(u: &Uklad) -> PathBuf {
         && !app.is_empty()
     {
         let p = system::pathlib(OsStr::new(app));
-        if p.join("jarvo").join("start.py").is_file() || p.join("vendor").join("natywne.lock.json").is_file() {
+        if ma_kod(&p) || archiwum_rust(&p) {
             return p;
         }
     }
@@ -451,11 +547,61 @@ fn http_natywne(
 #[derive(Debug)]
 pub(crate) struct ZaleznosciNatywne {
     start: Instant,
+    bin_wydania: Option<(PathBuf, PathBuf)>,
 }
 
 impl ZaleznosciNatywne {
     pub(crate) fn nowy() -> Self {
-        ZaleznosciNatywne { start: Instant::now() }
+        ZaleznosciNatywne {
+            start: Instant::now(),
+            bin_wydania: None,
+        }
+    }
+
+    fn binarka_z_wydania(&self, app: &Path) -> Option<PathBuf> {
+        let (katalog, bin) = self.bin_wydania.as_ref()?;
+        if katalog == app || instalator::ten_sam_katalog(katalog, app).unwrap_or(false) {
+            Some(bin.clone())
+        } else {
+            None
+        }
+    }
+
+    fn argv_wersji(
+        &mut self,
+        u: &Uklad,
+        app: &Path,
+        argumenty: &[String],
+        env: &Map<String, Value>,
+    ) -> Result<Vec<String>, BladAkt> {
+        if let Some(bin) = binarka_natywna(app).or_else(|| self.binarka_z_wydania(app)) {
+            let mut argv = vec![tekst_sciezki(&bin)];
+            argv.extend(self.argumenty_korzenia(u, env)?);
+            argv.extend(argumenty.iter().cloned());
+            return Ok(argv);
+        }
+        if wersja_python(app) {
+            let python = python313_instalacji(u)?;
+            let start = app.join("jarvo").join("start.py");
+            let mut argv = vec![
+                tekst_sciezki(&python),
+                "-I".to_owned(),
+                "-u".to_owned(),
+                "-X".to_owned(),
+                "utf8".to_owned(),
+                tekst_sciezki(&start),
+            ];
+            argv.extend(self.argumenty_korzenia(u, env)?);
+            argv.extend(argumenty.iter().cloned());
+            return Ok(argv);
+        }
+        if czy_kod_biezacy(app) {
+            let mut argv = vec![tekst_sciezki(&binarka_biezaca())];
+            argv.extend(self.argumenty_korzenia(u, env)?);
+            argv.extend(argumenty.iter().cloned());
+            return Ok(argv);
+        }
+        Err(brak_instalatora(app))
     }
 }
 
@@ -560,7 +706,7 @@ impl Zaleznosci for ZaleznosciNatywne {
     }
 
     fn python_jarva(&mut self, u: &Uklad) -> Result<PathBuf, BladAkt> {
-        Ok(binarka_aktywna(u))
+        python313_instalacji(u)
     }
 
     fn argumenty_korzenia(&mut self, u: &Uklad, env: &Map<String, Value>) -> Result<Vec<String>, BladAkt> {
@@ -574,7 +720,16 @@ impl Zaleznosci for ZaleznosciNatywne {
         argumenty: &[String],
         env: &Map<String, Value>,
     ) -> Result<Vec<String>, BladAkt> {
-        let mut argv = vec![tekst_sciezki(&binarka_aktywna(u))];
+        let biez = srodowisko::biezace(u);
+        if let Some(Value::String(app)) = biez.get("app")
+            && !app.is_empty()
+        {
+            let p = system::pathlib(OsStr::new(app));
+            if wyglada_na_wersje(&p) {
+                return self.argv_wersji(u, &p, argumenty, env);
+            }
+        }
+        let mut argv = vec![tekst_sciezki(&binarka_biezaca())];
         argv.extend(self.argumenty_korzenia(u, env)?);
         argv.extend(argumenty.iter().cloned());
         Ok(argv)
@@ -961,25 +1116,34 @@ impl Zaleznosci for ZaleznosciNatywne {
         argumenty: &[String],
         env: &Map<String, Value>,
     ) -> Result<Vec<String>, BladAkt> {
-        let mut argv = vec![tekst_sciezki(&binarka_wersji(app))];
-        argv.extend(self.argumenty_korzenia(u, env)?);
-        argv.extend(argumenty.iter().cloned());
-        Ok(argv)
+        self.argv_wersji(u, app, argumenty, env)
     }
 
-    fn zainstaluj_wersje(&mut self, u: &Uklad, app: &Path, opcje: &[String]) -> Result<Option<i32>, BladAkt> {
-        let autostart = !opcje.iter().any(|o| o == "--bez-autostartu");
-        let web_lokalnie = opcje.iter().any(|o| o == "--web-lokalnie");
-        let start = !opcje.iter().any(|o| o == "--bez-startu");
-        let bez_path = opcje.iter().any(|o| o == "--bez-path");
-        match jarvo_instalacja::instaluj(u, app, autostart, web_lokalnie, start, bez_path) {
-            Ok(kod) => Ok(Some(kod)),
-            Err(Blad::Komunikat {
-                rodzaj: Rodzaj::SystemExit,
-                tekst,
-            }) if tekst == "przerwano" => Err(BladAkt::Przerwanie),
-            Err(e) => Err(BladAkt::Blad(e)),
+    fn zainstaluj_wersje(&mut self, u: &Uklad, app: &Path, _opcje: &[String]) -> Result<Option<i32>, BladAkt> {
+        if binarka_natywna(app).is_some() || self.binarka_z_wydania(app).is_some() {
+            return Ok(None);
         }
+        if archiwum_rust(app) {
+            if czy_kod_biezacy(app) {
+                return Ok(None);
+            }
+            let bin = crate::wydanie::zapewnij(app)?;
+            let bin = system::pathlib(bin.as_os_str());
+            if !bin.is_file() {
+                return Err(brak_pliku_wersji(format!(
+                    "wydanie wersji {} nie dało binarki {}",
+                    tekst_sciezki(app),
+                    tekst_sciezki(&bin)
+                )));
+            }
+            self.bin_wydania = Some((app.to_path_buf(), bin));
+            return Ok(None);
+        }
+        if wersja_python(app) {
+            python313_instalacji(u)?;
+            return Ok(None);
+        }
+        Err(brak_instalatora(app))
     }
 
     fn rdzen_python(&mut self) -> bool {
@@ -987,6 +1151,346 @@ impl Zaleznosci for ZaleznosciNatywne {
     }
 
     fn kod_wersji_ok(&mut self, katalog: &Path) -> bool {
-        katalog.join("jarvo").join("start.py").is_file() || katalog.join("vendor").join("natywne.lock.json").is_file()
+        ma_kod(katalog) || archiwum_rust(katalog)
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::time::Instant;
+
+    use serde_json::{Map, json};
+
+    static LICZNIK: AtomicU32 = AtomicU32::new(0);
+
+    struct Katalog(PathBuf);
+
+    impl Katalog {
+        fn nowy() -> Self {
+            let numer = LICZNIK.fetch_add(1, Ordering::Relaxed);
+            let p = std::env::temp_dir().join(format!("jarvo-aktualizacja-test-{}-{numer}", std::process::id()));
+            fs::create_dir_all(&p).unwrap();
+            let p = system::realpath(p.as_os_str()).unwrap_or(p);
+            Katalog(p)
+        }
+
+        fn sciezka(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Katalog {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn uklad(root: &Path) -> Uklad {
+        let root = root.to_path_buf();
+        let u = Uklad::z_pol([
+            root.clone(),
+            root.join("program"),
+            root.join("dane"),
+            root.join("stan"),
+            root.join("logi"),
+            root.join("cache"),
+            root.join("build"),
+        ]);
+        for p in u.katalogi() {
+            fs::create_dir_all(p).unwrap();
+        }
+        u
+    }
+
+    fn zapisz(p: &Path, tekst: &str) {
+        if let Some(r) = p.parent() {
+            fs::create_dir_all(r).unwrap();
+        }
+        fs::write(p, tekst).unwrap();
+    }
+
+    fn wersja_natywna(app: &Path) -> PathBuf {
+        zapisz(&app.join("vendor").join("natywne.lock.json"), "{}\n");
+        let bin = app.join("bin").join(nazwa_binarki());
+        zapisz(&bin, "#!/bin/sh\n");
+        bin
+    }
+
+    fn wersja_python(app: &Path) {
+        zapisz(&app.join("jarvo").join("start.py"), "# start\n");
+    }
+
+    fn python313(u: &Uklad) -> PathBuf {
+        let katalog = u.program.join("narzedzia").join("python313").join("3.13.17");
+        let python = if cfg!(windows) {
+            katalog.join("python.exe")
+        } else {
+            katalog.join("bin").join("python3")
+        };
+        zapisz(&python, "");
+        zapisz(
+            &u.stan.join("narzedzia.json"),
+            &json!({"python313": {"wersja": "3.13.17+20261021", "katalog": tekst_sciezki(&katalog)}}).to_string(),
+        );
+        python
+    }
+
+    #[test]
+    fn polecenie_wersji_natywna_bierze_bin_j_i_zachowuje_korzen_z_opcjami() {
+        let t = Katalog::nowy();
+        let u = uklad(&t.sciezka().join("root"));
+        let app = u.program.join("app").join("wersja");
+        let bin = wersja_natywna(&app);
+        let mut d = ZaleznosciNatywne::nowy();
+        let argumenty = vec!["instaluj".to_owned(), "--bez-startu".to_owned()];
+        let argv = d.polecenie_wersji(&u, &app, &argumenty, &Map::new()).unwrap();
+        assert_eq!(
+            argv,
+            vec![
+                tekst_sciezki(&bin),
+                "--korzen".to_owned(),
+                tekst_sciezki(&u.root),
+                "instaluj".to_owned(),
+                "--bez-startu".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn polecenie_wersji_python_bierze_python313_z_instalacji_i_start_py() {
+        let t = Katalog::nowy();
+        let u = uklad(&t.sciezka().join("root"));
+        let app = u.program.join("app").join("c69cbc2b");
+        wersja_python(&app);
+        let python = python313(&u);
+        let mut d = ZaleznosciNatywne::nowy();
+        let argv = d
+            .polecenie_wersji(&u, &app, &["doctor".to_owned(), "--json".to_owned()], &Map::new())
+            .unwrap();
+        assert_eq!(
+            argv,
+            vec![
+                tekst_sciezki(&python),
+                "-I".to_owned(),
+                "-u".to_owned(),
+                "-X".to_owned(),
+                "utf8".to_owned(),
+                tekst_sciezki(&app.join("jarvo").join("start.py")),
+                "--korzen".to_owned(),
+                tekst_sciezki(&u.root),
+                "doctor".to_owned(),
+                "--json".to_owned(),
+            ]
+        );
+        assert_ne!(argv[0], tekst_sciezki(&binarka_biezaca()));
+    }
+
+    #[test]
+    fn wersja_python_bez_python313_odmawia_zamiast_biezacej_binarki() {
+        let t = Katalog::nowy();
+        let u = uklad(&t.sciezka().join("root"));
+        let app = u.program.join("app").join("c69cbc2b");
+        wersja_python(&app);
+        let mut d = ZaleznosciNatywne::nowy();
+        let blad = d
+            .polecenie_wersji(&u, &app, &["instaluj".to_owned()], &Map::new())
+            .unwrap_err();
+        assert_eq!(blad.typ(), "FileNotFoundError");
+        assert!(blad.tekst().contains("python313"), "{}", blad.tekst());
+    }
+
+    #[test]
+    fn brak_plikow_wersji_to_bezpieczna_odmowa_nie_biezaca_binarka() {
+        let t = Katalog::nowy();
+        let u = uklad(&t.sciezka().join("root"));
+        let app = u.program.join("app").join("pusty");
+        fs::create_dir_all(&app).unwrap();
+        let mut d = ZaleznosciNatywne::nowy();
+        let blad = d
+            .polecenie_wersji(&u, &app, &["instaluj".to_owned()], &Map::new())
+            .unwrap_err();
+        assert_eq!(blad.typ(), "FileNotFoundError");
+        assert!(blad.tekst().contains("brak instalatora"), "{}", blad.tekst());
+    }
+
+    #[test]
+    fn wersja_natywna_wymaga_manifestu_i_binarki_w_bin() {
+        let t = Katalog::nowy();
+        let u = uklad(&t.sciezka().join("root"));
+        let mut d = ZaleznosciNatywne::nowy();
+
+        let tylko_bin = u.program.join("app").join("tylko-bin");
+        zapisz(&tylko_bin.join("bin").join(nazwa_binarki()), "");
+        let blad = d
+            .polecenie_wersji(&u, &tylko_bin, &["instaluj".to_owned()], &Map::new())
+            .unwrap_err();
+        assert_eq!(blad.typ(), "FileNotFoundError");
+
+        let tylko_manifest = u.program.join("app").join("tylko-manifest");
+        zapisz(&tylko_manifest.join("vendor").join("natywne.lock.json"), "{}\n");
+        let blad = d
+            .polecenie_wersji(&u, &tylko_manifest, &["instaluj".to_owned()], &Map::new())
+            .unwrap_err();
+        assert_eq!(blad.typ(), "FileNotFoundError");
+
+        let stare_miejsce = u.program.join("app").join("stare-miejsce");
+        zapisz(&stare_miejsce.join("vendor").join("natywne.lock.json"), "{}\n");
+        zapisz(&stare_miejsce.join("jarvo").join(nazwa_binarki()), "");
+        let blad = d
+            .polecenie_wersji(&u, &stare_miejsce, &["instaluj".to_owned()], &Map::new())
+            .unwrap_err();
+        assert_eq!(blad.typ(), "FileNotFoundError");
+    }
+
+    #[test]
+    fn archiwum_rust_bez_binarki_nie_uruchamia_start_py_ani_biezacej_binarki() {
+        let t = Katalog::nowy();
+        let u = uklad(&t.sciezka().join("root"));
+        let app = u.program.join("app").join("nowa-rust");
+        zapisz(&app.join("rust").join("jarvo").join("Cargo.toml"), "[package]\n");
+        zapisz(&app.join("vendor").join("natywne.lock.json"), "{}\n");
+        wersja_python(&app);
+        let _ = python313(&u);
+        let mut d = ZaleznosciNatywne::nowy();
+        assert!(archiwum_rust(&app));
+        assert!(!wersja_python(&app));
+        let blad = d
+            .polecenie_wersji(&u, &app, &["instaluj".to_owned()], &Map::new())
+            .unwrap_err();
+        assert_eq!(blad.typ(), "FileNotFoundError");
+        assert!(blad.tekst().contains("Rust bez binarki"), "{}", blad.tekst());
+    }
+
+    #[test]
+    fn archiwum_rust_z_wydania_bierze_pobrana_binarke() {
+        let t = Katalog::nowy();
+        let u = uklad(&t.sciezka().join("root"));
+        let app = u.program.join("app").join("nowa-rust");
+        zapisz(&app.join("rust").join("jarvo").join("Cargo.toml"), "[package]\n");
+        let bin = t.sciezka().join("wydanie").join(nazwa_binarki());
+        zapisz(&bin, "");
+        let mut d = ZaleznosciNatywne {
+            start: Instant::now(),
+            bin_wydania: Some((app.clone(), system::pathlib(bin.as_os_str()))),
+        };
+        let argv = d
+            .polecenie_wersji(&u, &app, &["instaluj".to_owned()], &Map::new())
+            .unwrap();
+        assert_eq!(
+            argv,
+            vec![
+                tekst_sciezki(&bin),
+                "--korzen".to_owned(),
+                tekst_sciezki(&u.root),
+                "instaluj".to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn zainstaluj_wersje_oddaje_prawdziwy_proces_rdzeniowi_i_odmawia_braku_plikow() {
+        let t = Katalog::nowy();
+        let u = uklad(&t.sciezka().join("root"));
+        let mut d = ZaleznosciNatywne::nowy();
+        let natywna_app = u.program.join("app").join("natywna");
+        wersja_natywna(&natywna_app);
+        assert!(
+            d.zainstaluj_wersje(&u, &natywna_app, &["--bez-startu".to_owned()])
+                .unwrap()
+                .is_none()
+        );
+        let python_app = u.program.join("app").join("python");
+        wersja_python(&python_app);
+        python313(&u);
+        assert!(d.zainstaluj_wersje(&u, &python_app, &[]).unwrap().is_none());
+        let pusty = u.program.join("app").join("pusty");
+        fs::create_dir_all(&pusty).unwrap();
+        let blad = d.zainstaluj_wersje(&u, &pusty, &[]).unwrap_err();
+        assert_eq!(blad.typ(), "FileNotFoundError");
+        assert!(blad.tekst().contains("brak instalatora"), "{}", blad.tekst());
+    }
+
+    #[test]
+    fn polecenie_jarva_bierze_wersje_z_current_json_a_bez_niej_biezaca_binarke() {
+        let t = Katalog::nowy();
+        let u = uklad(&t.sciezka().join("root"));
+        let app = u.program.join("app").join("python");
+        wersja_python(&app);
+        let python = python313(&u);
+        zapisz(
+            &u.program.join("current.json"),
+            &json!({"app": tekst_sciezki(&app)}).to_string(),
+        );
+        let mut d = ZaleznosciNatywne::nowy();
+        let argv = d.polecenie_jarva(&u, &["serwis".to_owned()], &Map::new()).unwrap();
+        assert_eq!(
+            argv,
+            vec![
+                tekst_sciezki(&python),
+                "-I".to_owned(),
+                "-u".to_owned(),
+                "-X".to_owned(),
+                "utf8".to_owned(),
+                tekst_sciezki(&app.join("jarvo").join("start.py")),
+                "--korzen".to_owned(),
+                tekst_sciezki(&u.root),
+                "serwis".to_owned(),
+            ]
+        );
+
+        let natywna_app = u.program.join("app").join("natywna");
+        let bin = wersja_natywna(&natywna_app);
+        zapisz(
+            &u.program.join("current.json"),
+            &json!({"app": tekst_sciezki(&natywna_app)}).to_string(),
+        );
+        let argv = d.polecenie_jarva(&u, &["update".to_owned()], &Map::new()).unwrap();
+        assert_eq!(
+            argv,
+            vec![
+                tekst_sciezki(&bin),
+                "--korzen".to_owned(),
+                tekst_sciezki(&u.root),
+                "update".to_owned(),
+            ]
+        );
+
+        zapisz(&u.program.join("current.json"), "{\"app\": \"brak\"}");
+        let argv = d.polecenie_jarva(&u, &["update".to_owned()], &Map::new()).unwrap();
+        assert_eq!(argv[0], tekst_sciezki(&binarka_biezaca()));
+    }
+
+    #[test]
+    fn python_jarva_to_python313_z_narzedzia_nie_binarka() {
+        let t = Katalog::nowy();
+        let u = uklad(&t.sciezka().join("root"));
+        let mut d = ZaleznosciNatywne::nowy();
+        let blad = d.python_jarva(&u).unwrap_err();
+        assert_eq!(blad.typ(), "FileNotFoundError");
+        let python = python313(&u);
+        assert_eq!(tekst_sciezki(&d.python_jarva(&u).unwrap()), tekst_sciezki(&python));
+    }
+
+    #[test]
+    fn kod_wersji_ok_rozpoznaje_pythona_manifest_i_rust() {
+        let t = Katalog::nowy();
+        let mut d = ZaleznosciNatywne::nowy();
+        let pusty = t.sciezka().join("pusty");
+        fs::create_dir_all(&pusty).unwrap();
+        assert!(!d.kod_wersji_ok(&pusty));
+
+        let python_app = t.sciezka().join("python");
+        wersja_python(&python_app);
+        assert!(d.kod_wersji_ok(&python_app));
+
+        let manifest_app = t.sciezka().join("manifest");
+        zapisz(&manifest_app.join("vendor").join("natywne.lock.json"), "{}\n");
+        assert!(d.kod_wersji_ok(&manifest_app));
+
+        let rust_app = t.sciezka().join("rust");
+        zapisz(&rust_app.join("rust").join("jarvo").join("Cargo.toml"), "[package]\n");
+        assert!(d.kod_wersji_ok(&rust_app));
     }
 }

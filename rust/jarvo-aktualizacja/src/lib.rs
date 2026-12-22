@@ -2,11 +2,13 @@
 //!
 //! Logika przebiegu, blokad, pobierania, instalatora, diagnozy i sprzątania jest w `jarvo_rdzen::aktualizacja`;
 //! ta skrzynia wykonuje jej cechy (`Otoczenie`, `Zaplecze`, `Zaleznosci`) na systemie, procesach, sieci,
-//! kanale nadzorcy (`jarvo-kanal`) i instalatorze (`jarvo_instalacja::instaluj`). Zamiast `jarvo/start.py`
-//! polecenia Jarva idą binarką `jarvo` (dla podanej wersji z katalogu jej kodu obok).
+//! kanale nadzorcy (`jarvo-kanal`) i instalatorze wersji uruchamianym jako prawdziwy proces (`bin/jarvo` wersji
+//! natywnej albo `python313 -I -u -X utf8 start.py` wersji Pythona). Nową wersję Rust z archiwum bez binarki
+//! obsługuje `wydanie::zapewnij`.
 
 mod otoczenie;
 mod sygnaly;
+mod wydanie;
 mod zaleznosci;
 
 use std::collections::HashMap;
