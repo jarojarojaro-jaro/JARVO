@@ -302,15 +302,32 @@ fn tekst_z(v: Option<&Value>) -> String {
     }
 }
 
-fn iteruj_wartosci(v: &Value) -> Result<Vec<String>, BladSkryptu> {
+fn iteruj_wartosci(v: &Value, filtruj: bool) -> Result<Vec<String>, BladSkryptu> {
     match v {
-        Value::Array(a) => Ok(a
-            .iter()
-            .filter(|x| prawdziwa(x))
-            .map(tekst_pythona)
-            .collect()),
-        Value::String(s) => Ok(s.chars().map(|c| c.to_string()).collect()),
-        Value::Object(m) => Ok(m.keys().cloned().collect()),
+        Value::Array(a) => Ok(if filtruj {
+            a.iter()
+                .filter(|x| prawdziwa(x))
+                .map(tekst_pythona)
+                .collect()
+        } else {
+            a.iter().map(tekst_pythona).collect()
+        }),
+        Value::String(s) => Ok(if filtruj {
+            s.chars()
+                .filter(|c| !c.is_empty())
+                .map(|c| c.to_string())
+                .collect()
+        } else {
+            s.chars().map(|c| c.to_string()).collect()
+        }),
+        Value::Object(m) => Ok(if filtruj {
+            m.keys()
+                .filter(|k| !k.is_empty())
+                .cloned()
+                .collect()
+        } else {
+            m.keys().cloned().collect()
+        }),
         inne => Err(blad_inny(format!(
             "Traceback (most recent call last):\n  TypeError: '{}' object is not iterable\n",
             jarvo_rdzen::fundament::json::typ_pythona(inne)
@@ -318,9 +335,9 @@ fn iteruj_wartosci(v: &Value) -> Result<Vec<String>, BladSkryptu> {
     }
 }
 
-fn lista_wartosci(v: Option<&Value>) -> Result<Vec<String>, BladSkryptu> {
+fn lista_wartosci(v: Option<&Value>, filtruj: bool) -> Result<Vec<String>, BladSkryptu> {
     match v {
-        Some(x) if prawdziwa(x) => iteruj_wartosci(x),
+        Some(x) if prawdziwa(x) => iteruj_wartosci(x, filtruj),
         _ => Ok(Vec::new()),
     }
 }
@@ -360,8 +377,8 @@ fn ocen(p: &Value) -> Result<Value, BladSkryptu> {
         })?,
         _ => &pusta_fun,
     };
-    let musi = lista_wartosci(fun.get("musi"))?;
-    let fajnie = lista_wartosci(fun.get("fajnie"))?;
+    let musi = lista_wartosci(fun.get("musi"), true)?;
+    let fajnie = lista_wartosci(fun.get("fajnie"), true)?;
     let znane: BTreeSet<&str> = FUNKCJE.iter().map(|f| f.klucz).collect();
     let nieznane: Vec<String> = musi
         .iter()
@@ -393,7 +410,7 @@ fn ocen(p: &Value) -> Result<Value, BladSkryptu> {
         None => "miesiac".to_owned(),
     };
     let czest = czestotliwosc(&czest_tekst);
-    let ma: BTreeSet<String> = lista_wartosci(mapa.get("juz_ma"))?
+    let ma: BTreeSet<String> = lista_wartosci(mapa.get("juz_ma"), false)?
         .into_iter()
         .map(|x| x.to_lowercase())
         .collect();
