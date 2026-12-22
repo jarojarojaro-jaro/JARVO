@@ -583,6 +583,20 @@ const Os = (() => {
     razem.sort((a, b) => (a[0].ts || 0) - (b[0].ts || 0) || (b[0].komentarz != null) - (a[0].komentarz != null) || a[1] - b[1]);
     return { tekst: t.slice(poz), kroki: razem.map((x) => x[0]), oddane };
   }
+  // Tura agenta Hermesa po kolei: teksty do właściciela napisane między narzędziami (`komentarz` bez `mysl`) stoją
+  // w wiadomości widoczne, a praca między nimi to zwinięte grupy kroków → [{ kroki } | { tekst, ts }]. 21.12 właściciel:
+  // „daje mi niby odpowiedź, ale nie odpisuje jej w chacie, a tylko w kroku”. Myśli zostają w krokach.
+  function czesciTury(kroki) {
+    const out = [];
+    for (const k of kroki || []) {
+      if (k.komentarz != null && !k.mysl) {
+        if (String(k.komentarz).trim()) out.push({ tekst: k.komentarz, ts: k.ts });
+      } else if (out.length && out[out.length - 1].kroki) out[out.length - 1].kroki.push(k);
+      else out.push({ kroki: [k] });
+    }
+    return out;
+  }
+  const pierwszyTekst = (kroki) => czesciTury(kroki).find((c) => c.tekst != null) || null;
   const ZNACZNIK_ODDAJ = "[[oddaj]]";
   // prośba agenta o zgodę na płatność (komputer/zgoda_karty.py PROSBA_PLATNOSCI): [[zgoda-platnosc: kwota | domena]]
   const PROSBA_PLATNOSCI = /\[\[zgoda-platnosc:\s*([^|\]\n]{1,120}?)\s*\|\s*([^|\]\s]{4,253})\s*\]\]/;
@@ -849,7 +863,7 @@ const Os = (() => {
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
     noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,
-    podzialDymka, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
+    podzialDymka, czesciTury, pierwszyTekst, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
     prosbaPlatnosci, PROSBA_PLATNOSCI_G };
 })();
 

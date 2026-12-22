@@ -206,6 +206,7 @@ as_pil_image
 as_uri
 asarray
 ascontiguousarray
+asin
 astimezone
 astype
 at_eof

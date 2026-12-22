@@ -1539,6 +1539,14 @@ fn hex12(s: &str) -> bool {
     s.len() == 12 && s.chars().all(|z| z.is_ascii_digit() || ('a'..='f').contains(&z))
 }
 
+/// Obok checkoutów menedżer Hermesa przechowuje aktywne środowisko w `installs`.
+fn checkout_hermesa(nazwa: &str) -> bool {
+    match nazwa.split_once('.') {
+        None => hex12(nazwa),
+        Some((baza, reszta)) => hex12(baza) && !reszta.contains('.') && resztka(nazwa),
+    }
+}
+
 fn hex8(s: &str) -> bool {
     s.len() == 8 && s.chars().all(|z| z.is_ascii_digit() || ('a'..='f').contains(&z))
 }
@@ -1566,8 +1574,9 @@ pub fn do_sprzatniecia(u: &Uklad) -> Vec<PathBuf> {
     ];
     poziomy.extend(katalogi_w(&sciezka_join(&u.program, "narzedzia")));
     for poziom in poziomy {
+        let tylko_checkouty = nazwa_path(&poziom) == "hermes";
         for k in katalogi_w(&poziom) {
-            if !w_uzyciu(&k, &zostaja) {
+            if (!tylko_checkouty || checkout_hermesa(&nazwa_path(&k))) && !w_uzyciu(&k, &zostaja) {
                 kandydaci.push(k);
             }
         }
