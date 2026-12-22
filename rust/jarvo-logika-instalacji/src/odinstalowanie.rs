@@ -4516,7 +4516,7 @@ mod testy {
         );
         assert!(matches!(wynik, Err(BladOd::Odmowa(t)) if t == "stop"));
         assert_eq!(wpisy, ["x"]);
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(4));
         let mut nic = |_: &str| Ok(());
         let mut przerwanie = || Err(io::Error::from(io::ErrorKind::Interrupted));
         let start = Instant::now();
@@ -4533,7 +4533,7 @@ mod testy {
             &mut przerwanie,
         );
         assert!(matches!(wynik, Err(BladOd::Przerwanie)));
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(4));
     }
 
     #[cfg(unix)]

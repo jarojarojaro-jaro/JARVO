@@ -201,24 +201,7 @@ Panel działa pod adresem `/jarvo` ([HQ.md §2c](HQ.md#2c-powłoka-jarvo-osadzan
 Polecenie `jarvo` działa bezpośrednio w systemie operacyjnym (Linux i macOS: `~/.local/bin/jarvo`, Windows:
 `<root>\bin\jarvo.cmd` w PATH użytkownika).
 
-## 2. Diagnoza: co przeszkadza na każdym systemie
-
-| | Linux | macOS | Windows |
-|---|---|---|---|
-| Docker | trzeba mieć; instalator nie instaluje | trzeba mieć Docker Desktop (klikanie, licencja w firmach >250 osób) | trzeba mieć Docker Desktop + WSL2 |
-| git, python3, openssl | zwykle są; brak = koniec | brak `git` bez Xcode CLT (`xcode-select --install` otwiera okno) | w WSL Ubuntu są |
-| bash | ok | 3.2 z 2007 r.; instalator już radzi sobie przez Homebrew | w WSL ok |
-| `sudo chown 10000` (dane kontenera) | ok (pyta o hasło) | działa, ale mapowanie uid w VM zależy od runtime'u (Docker Desktop mapuje, Colima nie zawsze) | ok w WSL |
-| Restart komputera | nie | nie | **tak**, po włączeniu WSL (nie do ominięcia) |
-| Autostart floty po restarcie | brak | brak | brak (WSL nie wstaje sam) |
-| Aktualizacja | `install.sh` ponownie albo przycisk w dashboardzie | jw. | jw. |
-| Odinstalowanie | brak | brak | brak |
-
-Wniosek: **najtrudniejszy jest Windows** (restart w środku instalacji, WSL, autostart),
-**macOS** ma jeden twardy próg (Homebrew i VM Dockera wymagają hasła administratora i pierwszego
-uruchomienia), **Linux** jest prosty.
-
-## 3. Projekt: jak wygląda „jedna komenda” docelowo
+## 2. Jak wygląda „jedna komenda”
 
 Zasada: instalator sam instaluje wszystko, czego brakuje, zatrzymuje się tylko tam, gdzie system
 wymaga człowieka (hasło `sudo`, restart Windowsa), i po powrocie **kontynuuje sam**.
@@ -243,97 +226,18 @@ Instalator klonuje gałąź `main`, `JARVO_BRANCH=…` wybiera inną; przy prywa
 3. Nadzorca `jarvo serwis` uruchamia bramę i panel. Autostart: usługa `systemd --user` (`jarvo.service`,
    `jarvo autostart on|off|status`).
 
-### macOS (zbudowane, §4b)
-1. Homebrew, gdy brak (oficjalny skrypt w trybie `NONINTERACTIVE=1`, pobranie ponawiane do 3 razy; sam instaluje narzędzia Xcode bez okna;
-   jedno hasło `sudo`), potem `brew install bash git python openssl@3` i `brew shellenv` w `~/.zprofile` oraz
-   w `~/.bash_profile`, gdy już jest (inaczej w `~/.profile`: nowy `.bash_profile` ukryłby czyjś `.profile`).
-   macOS starszy niż 12 kończy się komunikatem (Homebrew i Colima go nie wspierają); instalacja jako root odmawia.
-   Mac z Intelem i macOS 12–14 dostają ostrzeżenie: od 09.2026 Homebrew ma gotowe paczki tylko dla Apple Silicon
-   z macOS 15+ (Tier 1), reszta kompiluje się na miejscu (dłużej; na Intelu krócej z Docker Desktop albo OrbStack).
-2. Runtime Dockera: **jeśli `docker info` już działa** (Docker Desktop, OrbStack, Colima), używamy go; jest
-   OrbStack albo Docker Desktop, ale wyłączony → `open -a OrbStack` / `open -a Docker`. Inaczej **Colima**
-   (`brew install colima docker docker-compose docker-buildx`; polecenie `docker` z Docker Desktop zostaje,
-   a gdy jego dowiązania blokują Homebrew, `brew link --overwrite`;
-   `colima start --cpu N --memory M --disk 60 --vm-type vz --mount-type virtiofs`; macOS 12: `qemu`):
-   darmowa, bez klikania, bez licencji. Rozmiar VM z maszyny: procesory połowa (2–6), RAM 8 GB przy ≥16 GB,
-   6 GB przy ≥12 GB, inaczej 5 GB. Wtyczki `docker compose` i `docker buildx` z Homebrew dopisane do
-   `~/.docker/config.json` (`cliPluginsExtraDirs`); działający Docker bez którejś z nich dostaje ją z Homebrew.
-   Po odinstalowanym Docker Desktop znika z tego pliku `credsStore: desktop` (bez jego programu `docker pull` pada).
-   Instalator zapisuje znacznik `~/jarvo-local/.colima`, gdy to on zainstalował Colimę: `jarvo uninstall --all`
-   usuwa wtedy jej maszynę wirtualną (pamięć i dysk do 60 GB), chyba że są w niej inne kontenery lub wolumeny.
-3. Dane floty w **nazwanych wolumenach Dockera** (`jarvo-hermes-data`, `jarvo-valkey-data`, `jarvo-build`) zamiast
-   katalogów `~/jarvo-local/data` (decyzja I1): znika problem uid 10000 między macOS a VM. Ten sam
-   `docker-compose.yml` (`${JARVO_VOL_HERMES:-…}`); wybór przy pierwszym `jarvo up` (`JARVO_VOLUMES=1`, na macOS
-   domyślnie). Wyniki agentów: dashboard albo `jarvo pliki` (`docker cp` do `~/Jarvo`).
-4. Autostart: LaunchAgent `~/Library/LaunchAgents/pl.jarvo.updater.plist` (`jarvo autostart on|off|status`):
-   przy logowaniu `jarvo updater` stawia Dockera (Colima / OrbStack / Docker Desktop) i pomocnika aktualizacji;
-   kontenery wstają z Dockerem same. Pomocnik działa jako zadanie w tle (`ProcessType Background`,
-   `LowPriorityIO`): niższy priorytet procesora i dysku niż programy, których używasz. PATH agenta ma Homebrew,
-   katalog polecenia `docker` (OrbStack, Docker Desktop) i `~/.orbstack/bin`.
-5. bash: macOS ma basha 3.2. `bin/jarvo` przechodzi na basha z Homebrew (raz; stary bash pod `/usr/local/bin`
-   nie zapętla exec) i stawia jego katalog w PATH, gdy pierwszy `bash` w PATH jest stary, więc `local-up.sh`,
-   `deploy.sh` i pomocnik aktualizacji też dostają 4+. `deploy.sh` działa także pod 3.2 (puste tablice przy
-   `set -u`; sprawdzone w kontenerze `bash:3.2`, a testy `deploy.sh` przyjmują `JARVO_TEST_BASH`).
-6. Pierwsze `jarvo up` nadaje plikom z kluczami grupę kontenera (`sudo`): instalator sprawdza hasło tuż przed nim,
-   a nie w połowie budowy (macOS pamięta je kilka minut); bez `sudo` `local-up.sh` mówi, co poprawić ręcznie.
-
-### Windows (zbudowane, §4c)
-1. `install.ps1` jako zwykły użytkownik: Windows 10 2004+ (kompilacja 19041) albo 11, x64 lub ARM64, RAM i dysk.
-   Brak WSL → `wsl --install --no-distribution` (jedno okno UAC; starszy Windows 10: DISM), przy 8–15 GB RAM
-   `~/.wslconfig` z `memory=RAM−3GB` (domyślna połowa to za mało), wpis `RunOnce` z kopią instalatora
-   w `%LOCALAPPDATA%\Jarvo` (z BOM dla PowerShella 5.1; klucz dostępu zaszyfrowany DPAPI), restart, a po
-   zalogowaniu **instalator rusza sam**. WSL dalej nie działa po restarcie → `wsl --update`, potem jasny komunikat.
-2. Własna dystrybucja `Jarvo` zamiast Ubuntu ze Store: oficjalny obraz Canonical
-   (`cloud-images.ubuntu.com/wsl/releases/24.04/current`, suma z `SHA256SUMS`), `wsl --import`, użytkownik `jarvo`
-   z sudo bez hasła (Windows i tak wchodzi do WSL jako root, a hasła Linuksa ludzie zapominają), `/etc/wsl.conf`
-   z `systemd=true` i `default=jarvo`. Wyłączona wirtualizacja (`0x80370102`) → komunikat, co włączyć w BIOS.
-   Inne dystrybucje użytkownika zostają nietknięte. Poprzednią instalację instalator najpierw rozpoznaje po `Jarvo.vbs` w Autostarcie
-   (`wsl.exe -d <dystrybucja>`), bez pytania samej dystrybucji: po `wsl --update` Ubuntu z flotą potrafi wstawać
-   kilka minut, a wcześniej nieodpowiadająca dystrybucja była pomijana i powstawała druga instalacja w `Jarvo`, która
-   padała na zajętym porcie 9119. Dopiero bez autostartu pyta dystrybucje (każdą najwyżej 3 minuty). Po „WSL: jest” instalator mówi, co robi, i nie wisi bez końca:
-   `wsl --update` ma limit 3 minut (potem idzie dalej), sprawdzanie każdej innej dystrybucji 1 minutę (zawieszona
-   jest pomijana). Przy 20–30 GB wolnego miejsca tylko informacja, że wystarczy: Jarvo zajmie ok. 15 GB
-   (obraz z magazynem containerd 9,8 GB, Komputer Jarva 1,6 GB, Linux), a 30 GB to zapas na projekty i filmy.
-   Aktualizacja (jest już `%LOCALAPPDATA%\Jarvo\wsl\ext4.vhdx` albo `Jarvo.vbs` w Autostarcie): Linux i obraz są
-   już na dysku, więc próg to 5 GB (nowa wersja obrazu), poniżej 10 GB tylko ostrzeżenie; wcześniej aktualizacja
-   przy 17 GB wolnego kończyła się „Za mało miejsca”.
-3. **Docker Engine wewnątrz WSL** zamiast Docker Desktop (decyzja I2): `install.sh` jak na Linuksie,
-   zero klikania, zero licencji. Jarvo zainstalowane już w innej dystrybucji (np. Ubuntu z Docker Desktop):
-   aktualizacja tam, z tymczasowym sudo bez hasła (`/etc/sudoers.d/zz-jarvo-install`, usuwane na końcu).
-4. Zmienne (`JARVO_TOKEN`, `JARVO_PROVIDER`, `JARVO_KEY`, `JARVO_YES`, `JARVO_BRANCH`, `JARVO_FORCE`) przechodzą
-   do Linuksa przez `WSLENV`, nie przez wiersz poleceń. Dashboard pod `http://localhost:9119` (WSL przekazuje porty).
-5. Autostart: `Jarvo.vbs` w folderze Autostart uruchamia ukryty `wsl.exe -d Jarvo -u root -e sleep infinity`,
-   który trzyma dystrybucję przy życiu; systemd w niej stawia Dockera, kontenery i pomocnika aktualizacji.
-6. Polecenie `jarvo` w PowerShellu i cmd (zakładane przed instalacją w Linuksie, więc jest też po jej błędzie;
-   to samo robi `install.sh` na WSL przy każdym `jarvo update`):
-   `%LOCALAPPDATA%\Jarvo\bin\jarvo.cmd` (dopisany do PATH użytkownika
-   i od razu do bieżącego okna) przekazuje wszystko do `jarvo` w Linuksie:
-   `wsl.exe -d <dystrybucja> -u <użytkownik> --cd ~ -e bash -c "…; exec jarvo \"$@\"" jarvo %*`. Więc `jarvo update`,
-   `jarvo open`, `jarvo status`, `jarvo haslo` działają wprost z PowerShella, bez `wsl -d Jarvo`. PATH czytany
-   z rejestru bez rozwijania (`%USERPROFILE%` w cudzych wpisach zostaje), drugi raz nie dopisuje.
-7. `JARVO_UNINSTALL=1` usuwa dystrybucję `Jarvo`, autostart, `%LOCALAPPDATA%\Jarvo` i wpis w PATH; `JARVO_DRY_RUN=1`
-   pokazuje kroki.
-8. PowerShell 5.1: plik bez BOM (BOM psuje `irm | iex`), w kodzie tylko ASCII (PowerShell czyta „ ” jak cudzysłów),
-   programy (`wsl.exe`, `curl.exe`) z `ErrorActionPreference=Continue` (stderr nie przerywa), błąd przy `irm | iex`
-   nie zamyka okna, a ustawienia sesji wracają po instalacji.
+### macOS i Windows
+Ten sam przebieg co na Linuksie, bez hasła administratora: macOS bierze `jarvo/bootstrap/install.sh` i zakłada LaunchAgent
+(`pl.jarvo.nadzorca`), Windows bierze `jarvo/bootstrap/install.ps1` i zakłada zadanie w Harmonogramie (`Jarvo-<SID>`).
 
 ### Wspólne (każdy system)
 - **Tryb bez pytań:** `JARVO_PROVIDER=openrouter JARVO_KEY=… JARVO_YES=1` dla skryptów i testów;
   domyślnie pytania jak dziś (dostawca modeli, klucz), czytane z `/dev/tty`, nie z potoku `curl | bash`.
-- **Polecenie `jarvo`** (`~/jarvo/bin/jarvo` na PATH): `up`, `down`, `status`, `logs`, `update`, `chat`,
-  `pliki`, `uninstall` (kontenery, obraz, `~/jarvo-local`, autostart; repo i klucze pyta osobno).
 - **Prywatna nakładka** (agenci biznesowi, [FLEET.md](FLEET.md#agenci-biznesowi)): `<root>/nakladka`, gdy istnieje
   (Linux `~/.local/share/jarvo/nakladka`, macOS `~/.jarvo/nakladka`, Windows `%LOCALAPPDATA%\Jarvo\nakladka`), albo
   katalog z `JARVO_NAKLADKA`; instalacja i `jarvo update` robią najpierw `git pull --ff-only` nakładki (błąd tylko w logu),
   `BUILD.json` ma pole `nakladka`, a `jarvo status` linię `nakładka: <ścieżka> <commit>` albo `nakładka: brak`.
 - **Idempotencja:** ponowne wklejenie tego samego polecenia = aktualizacja, nigdy druga instalacja.
-- **Test dymny na końcu:** healthchecki z `deploy.sh`, otwarcie dashboardu w przeglądarce
-  (`xdg-open` / `open` / `Start-Process`), hasło wypisane raz i zapisane w `~/jarvo-local/compose/.env`.
-- **Onboarding po instalacji** (pomysł z [PLAN.md](PLAN.md#6-roadmapa), „Pomysły do zbadania”): pierwsze wejście do dashboardu
-  prowadzi przez klucz modelu i wywiad `onboarding-interview`.
-- **Obraz gotowy do pobrania** (decyzja I3): GitHub Actions buduje `jarvo-hermes` dla `amd64` i `arm64`
-  i publikuje w GHCR; instalator pobiera obraz zamiast budować (kilkanaście minut → 2–3 minuty,
-  bez 8 GB RAM potrzebnych do budowy). Lokalna budowa zostaje jako `JARVO_BUILD_IMAGE=1`.
 - **Moduł natywny `jarvo_rdzen`** (część Jarva w Ruście, [rust/README.md](../rust/README.md)): pakiet `jarvo` bez
   niego się nie importuje, a archiwum kodu z GitHuba go nie ma. `python scripts/rdzen.py zapewnij` kładzie go w
   `<app>/jarvo/` z wydania GitHuba `rdzen-<skrót12>` (skrót treści `rust/`) po sprawdzeniu sumy z `SUMY.txt`;
@@ -346,121 +250,7 @@ Instalator klonuje gałąź `main`, `JARVO_BRANCH=…` wybiera inną; przy prywa
   nowej wersji. Pobranie binarek wymaga wydania `rdzen-<skrót12>` i zgodnych sum. Przy błędzie pobierania
   dotychczasowa wersja pozostaje aktywna. Powrót: `jarvo update --ref <pełny SHA poprzedniej wersji>`.
 
-## 4. Etapy
-
-| Etap | Zakres | Test | Nakład |
-|---|---|---|---|
-| 1. Linux ✅ | auto-instalacja pakietów i Docker Engine, `sg docker`, tryb bez pytań, `jarvo` CLI, autostart systemd, `uninstall` | automatyczny: `scripts/install-test.sh` (świeży `ubuntu:24.04` z własnym `dockerd`, w piaskownicy Claude Code) i `tests/test_installer.py`; do zrobienia ręcznie: świeży VPS z systemd (autostart, linger) | zrobione 2026-09-30 |
-| 2. Obraz w GHCR ✅ | workflow `obraz.yml` (amd64 i arm64 na natywnych runnerach, tag `src-<klucz>` z plików obrazu), `deploy.sh` pobiera przez `scripts/obraz.sh`, buduje tylko bez obrazu; Hermes przypięty w `infra/Dockerfile` | CI buduje; `install.sh` pobiera | zrobione 2026-10-09 |
-| 3. macOS 🟡 | Homebrew (z narzędziami Xcode), Colima albo istniejący runtime, wolumeny zamiast katalogów, LaunchAgent, klucz dostępu, `jarvo update` przez instalator | `tests/test_installer.py` (próby na sucho na udawanym macOS: Apple Silicon, 8 GB i macOS 12 → qemu, macOS 11 odmowa, działający Docker zostaje); do zrobienia: **ręczny na prawdziwym Macu** (Intel i M-series), bo runnery GitHuba na macOS nie mają zagnieżdżonej wirtualizacji | kod 2026-10-09; czeka na Maca |
-| 4. Windows 🟡 | `install.ps1`: WSL bez dystrybucji, RunOnce po restarcie, własna dystrybucja `Jarvo` z obrazu Ubuntu, Docker Engine w WSL, autostart, aktualizacja istniejącej instalacji, odinstalowanie | `tests/test_install_ps1.py` (PowerShell 7 z `make dev-pwsh`: składnia, PSScriptAnalyzer, próby na sucho na udawanym Windowsie, `irm \| iex`); do zrobienia: **ręczny na prawdziwym Windowsie 11** (świeży i z istniejącą instalacją w Ubuntu) | kod 2026-10-09; czeka na Windowsa |
-| 5. Wykończenie | strona `jarvo.pl/install`, onboarding w dashboardzie, `RUNBOOK.md` i `README.md` z jedną sekcją „Instalacja” dla trzech systemów | protokół testu ręcznego (checklista w tym pliku, §6) | 1–2 dni |
-
-Razem: **około dwóch tygodni pracy**, z czego Linux i obraz w GHCR da się zrobić i przetestować
-w całości z tej sesji, a macOS i Windows wymagają Twoich maszyn do testów (ja przygotuję skrypty
-i checklistę, Ty wklejasz polecenie i przysyłasz log).
-
-### 4a. Etap 1 (Linux): co zbudowano i jak sprawdzono
-
-Zbudowane 2026-09-30 (pliki w §1):
-- `install.sh` od nowa: całość w `main()` (bash wykonuje dopiero po pobraniu w całości), wykrywanie systemu,
-  procesora i dystrybucji, sprawdzenie RAM (minimum 4 GB, polecane 8; `MemTotal` zaokrąglony, bo „4 GB” to ok. 3,8 GB) i dysku
-  (minimum 20 GB, polecane 30; `JARVO_FORCE=1` wymusza; przy aktualizacji istniejącej floty tylko ostrzeżenie), doinstalowanie brakujących programów, Docker Engine + start demona (systemd,
-  `service`, w ostateczności `dockerd` w tle; WSL bez systemd dostaje `iptables-legacy`), grupa `docker`,
-  wolne porty 9119, 9120 i 9122, Docker bez roota (rootless, userns-remap) odrzucony od razu z wyjaśnieniem, klon albo aktualizacja repo (`fetch` + `checkout` + `merge --ff-only`; lokalne zmiany
-  zatrzymują), `/usr/local/bin/jarvo` (albo `~/.local/bin`), log `~/jarvo-local/install.log` bez kluczy i bez hasła do HQ (hasło tylko na ekran i w `jarvo haslo`),
-  proxy z środowiska przekazywane pod `sudo`; wejście przepięte na terminal (`curl | bash` daje potok, więc hasło
-  `sudo` i odpowiedzi muszą iść z `/dev/tty`), hasło `sudo` raz na początku (`sudo -v`), Docker działający już
-  jako użytkownik (Docker Desktop w WSL) nie wymaga ani `sudo`, ani grupy. Zmienne: `JARVO_PROVIDER`, `JARVO_KEY`, `JARVO_YES=1`,
-  `JARVO_SETUP_ONLY=1`, `JARVO_NO_AUTOSTART=1`, `JARVO_FORCE=1`, `JARVO_DRY_RUN=1`, `JARVO_DIR`, `JARVO_LOCAL`,
-  `JARVO_REPO`, `JARVO_BRANCH`.
-- `bin/jarvo` (lista poleceń w §1); `uninstall` usuwa kontenery, obraz, usługę i polecenie (także dowiązanie
-  w katalogu Homebrew, na Apple Silicon `/opt/homebrew/bin/jarvo`), o dane, klucze i repo pyta osobno (`--all`
-  usuwa też je i maszynę wirtualną Colimy postawionej przez instalator; samo `--yes` ich nie rusza).
-- `scripts/local-up.sh`: dostawca i klucz z env, `--prepare`, `JARVO_NO_BUILD=1`, `JARVO_RESUME_CRON=1` (rutyny Jarva), bez `sudo` u roota,
-  restart usługi `jarvo-updater` zamiast procesu w tle, gdy usługa jest włączona.
-- macOS bez regresji: te same sprawdzenia co wcześniej (git, Docker, bash 4+), `bin/jarvo` sam przechodzi
-  na basha z Homebrew.
-
-Sprawdzone:
-- `tests/test_installer.py`: składnia, shellcheck bez ostrzeżeń, próby na sucho na udawanych
-  dystrybucjach (Ubuntu, Fedora, Arch, nieznana), obecny Docker pomijany, za mało RAM, `JARVO_SETUP_ONLY`,
-  klucz nigdy w wyjściu, `jarvo help/version/autostart print`, katalog z `.jarvo-local`,
-  `local-up.sh --prepare` bez pytań (env, sekrety 640/gid 10000, dane uid 10000).
-- `scripts/install-test.sh ubuntu:24.04` w piaskownicy: świeży kontener bez gita, curla, Pythona, Dockera;
-  użytkownik bez roota z sudo; `cat install.sh | bash` → pakiety, Docker Engine z `get.docker.com`, grupa
-  `docker`, repo, `jarvo`; obrazy wczytane `docker load` (compose nie widzi proxy piaskownicy); `jarvo up`
-  bez pytań przez `sg docker`; dashboard odpowiada; ponowne `install.sh` = aktualizacja; `jarvo status`,
-  `down`, `uninstall --yes` (dane zostają), `uninstall --all`.
-
-Czego etap 1 nie obejmuje (świadomie): autostart bez systemd (WSL bez `systemd=true`, kontenery testowe),
-instalacja Dockera na macOS (etap 3), WSL i restart Windowsa (etap 4), obraz z rejestru (etap 2).
-
-### 4b. Etapy 2–3 (obraz, macOS, klucz, aktualizacja): co zbudowano i jak sprawdzono
-
-Zbudowane 2026-10-09:
-- **Gotowy obraz** (§1): `obraz.yml` buduje `jarvo-hermes` na natywnych runnerach amd64 i arm64 i łączy je w jeden
-  tag `src-<klucz>`; `deploy.sh` pobiera go przez `scripts/obraz.sh pobierz`, a przy prywatnym pakiecie loguje się
-  do GHCR kluczem z instalatora. Hermes przypięty w `infra/Dockerfile` (tag + digest), żeby CI i budowa na miejscu
-  dawały ten sam obraz.
-- **macOS** (§3): `install.sh` z gałęzią macOS (Homebrew, Colima, rozmiar VM, wtyczka compose), `local-up.sh` z trybem
-  wolumenów (`JARVO_VOLUMES`), `deploy.sh` nadaje wolumenom właściciela 10000 jednorazowym kontenerem,
-  `bin/jarvo` z LaunchAgentem, `pliki` przez `docker cp`, `uninstall --all` usuwa też wolumeny.
-- **Prywatne repo** (dziś repo jest publiczne; zostaje dla prywatnych kopii): `JARVO_TOKEN` (albo pytanie z terminala, ukryte, gdy anonimowy klon się nie uda); klucz trafia
-  tylko do nagłówka git w `.git/config` repo (0600) i do `docker login ghcr.io`, nigdy do logu ani na ekran.
-- **Aktualizacja:** `jarvo update` = `git fetch origin <gałąź>` + `git merge --ff-only FETCH_HEAD` (bez `git pull`, który zależy od configu gałęzi) + `exec bash install.sh` (nowa wersja instalatora, bez
-  banera i bez otwierania przeglądarki); `sudo` tylko, gdy trzeba coś doinstalować. `install.sh` zapisuje
-  `HOST_VERSION` w `compose/.host-version`; starsza wersja → `deploy.sh` prosi o `jarvo update`.
-  `JARVO_REPO` w `compose/.env` musi wskazywać repo, z którego idzie wdrożenie (kontener czyta z niego build
-  i `install-fleet.sh`): przy instalacji lokalnej `deploy.sh` sam poprawia starą ścieżkę (np. `~/TARS` sprzed zmiany
-  nazwy, wtedy panel zostawał na starej wtyczce sprzed aplikacji Jarvo), na serwerze zatrzymuje się z komunikatem.
-
-Sprawdzone: `tests/test_installer.py` (Homebrew przed Colimą, `sudo -v` przed Homebrew, mała maszyna i macOS 12 → qemu
-i 5 GB, macOS 11 → odmowa, działający Docker zostaje, klucz nigdy w wyjściu i użyty do gita, `local-up.sh --prepare`
-w trybie wolumenów, `docker compose config` dla katalogów i wolumenów), shellcheck, pełny pytest.
-Czego nie sprawdzono: instalacji na prawdziwym Macu (protokół §6).
-
-### 4c. Etap 4 (Windows): co zbudowano i jak sprawdzono
-
-Zbudowane 2026-10-09 (zastąpione 2026-10-25 instalacją natywną; narzędzia lintu PowerShella i testy tej wersji
-usunięte w etapie E13): `install.ps1` od nowa (§3 Windows), instalatory na jarvo.pl (`scripts/deploy-site.sh`, typ
-`text/plain; charset=utf-8` i `no-cache` w `site/.htaccess`).
-
-Sprawdzone (PowerShell 7 na Linuksie, Windows udawany zmiennymi `JARVO_FAKE_*`): składnia, PSScriptAnalyzer bez
-uwag, świeży Windows (WSL z UAC, `.wslconfig` przy 8 GB, RunOnce, restart), gotowy WSL (pobranie i import
-dystrybucji amd64 / arm64, konfiguracja, `install.sh` jako `jarvo`, autostart, dashboard), istniejąca instalacja
-w Ubuntu (aktualizacja z tymczasowym sudo), własna dystrybucja już jest, odmowy (stary Windows, mało RAM, mało
-dysku, procesor x86), klucz nigdy na ekranie, odinstalowanie, `irm | iex` nie zamyka sesji.
-Czego nie sprawdzono: prawdziwego `wsl.exe`, UAC, restartu i Windows PowerShell 5.1 (protokół §6).
-
-## 5. Czy to jest ciężkie? (uczciwa ocena)
-
-- **Linux: łatwe.** Wszystko jest skryptowalne, Docker Engine instaluje się jednym poleceniem.
-- **macOS: średnie.** Nie ma Dockera bez maszyny wirtualnej. Colima załatwia to bez klikania, ale
-  Homebrew i VM wymagają hasła administratora (raz). Ryzyka: mapowanie uid (rozwiązane wolumenem),
-  Apple Silicon nigdy nie testowany (obrazy bazowe są arm64, więc raczej zadziała), Gatekeeper przy
-  pierwszym `colima`. Najwięcej czasu zajmą testy na prawdziwym Macu, nie kod.
-- **Windows: najtrudniejsze.** Twarde ograniczenia: restart po włączeniu WSL (systemowy, nie do ominięcia)
-  i to, że WSL nie startuje sam po restarcie (Harmonogram zadań). Do tego dwie różne powłoki
-  (PowerShell + bash), UAC i antywirusy, które lubią blokować `wsl --install`. Ścieżka bez Docker Desktop
-  usuwa najgorszy krok (ręczne włączanie integracji WSL w ustawieniach Dockera).
-- **Czego jedna komenda nie usunie nigdzie:** hasła administratora (Docker musi mieć uprawnienia),
-  restartu na Windowsie, wpisania klucza do modelu (albo logowania do ChatGPT w dashboardzie).
-  Wszystko inne da się zautomatyzować.
-
-Wymagania sprzętowe pozostają: 8 GB RAM (kontener ma limit 5 GB), 30 GB dysku (obraz floty 2,5 GB do pobrania,
-7,3 GB po rozpakowaniu, a z magazynem obrazów containerd, domyślnym od Dockera 29, 9,8 GB; Komputer Jarva 1,6 GB; dane),
-procesor x86_64 albo arm64. Na słabszej maszynie instalator ma to powiedzieć na starcie, nie po
-20 minutach. Sufit CPU kontenerów (`HERMES_CPUS`, `ANDROID_CPUS`) `deploy.sh` obniża do liczby procesorów,
-które widzi Docker (laptop z 2 rdzeniami, mały VPS, Colima z 2 CPU), bo większego Docker nie uruchomi.
-Sufit pamięci dobiera `scripts/limity.py` (przy każdym wdrożeniu i po `jarvo komputer|android on|off`): suma limitów
-włączonych kontenerów (Hermes 5 GB, Komputer 2 GB, telefon testowy 2–4 GB) mieści się w pamięci Dockera minus zapas
-na system i małe usługi; inaczej przy pełnej pracy brak pamięci kładzie całą maszynę wirtualną (dockerd i flotę),
-a nie jeden kontener. Mac z 8 GB (Colima 5 GB) z Komputerem: Hermes 2,6 GB i Komputer 1 GB; Mac z 16 GB (Colima
-8 GB): 4,7 GB i 1,9 GB. Dobrane wartości są w `compose/.env` i `compose/.limity-auto`; po zmianie pamięci Dockera
-albo wyłączeniu Komputera liczą się od nowa. Limit wpisany ręcznie (inny niż domyślny) zostaje, z ostrzeżeniem.
-
-## 6. Protokół testu ręcznego (macOS, Windows)
+## 3. Protokół testu ręcznego (macOS, Windows)
 
 Na świeżym koncie użytkownika (albo maszynie wirtualnej):
 1. Wklej polecenie ze strony. Zapisz, czy pojawiły się pytania lub błędy.
@@ -470,18 +260,7 @@ Na świeżym koncie użytkownika (albo maszynie wirtualnej):
 5. `jarvo uninstall` → brak programu i autostartu (dane zostają do użycia `--all`).
 6. Logi usługi (`jarvo logs`) dołącz do zgłoszenia.
 
-## 7. Decyzje do podjęcia
-
-| # | Pytanie | Rekomendacja |
-|---|---|---|
-| I1 | Dane na macOS: katalog `~/jarvo-local/data` (jak dziś) czy wolumen Dockera? | **Wolumen** (bez problemów z uid), wyniki przez dashboard i `jarvo pliki` |
-| I2 | Windows: Docker Desktop czy Docker Engine w WSL? | **Engine w WSL**; istniejący Docker Desktop wykrywany i używany |
-| I3 | Obraz: budować lokalnie czy pobierać z GHCR? | **GHCR** (etap 2); repo jest publiczne, więc pakiet `jarvo-hermes` w GHCR też ma być publiczny (bez tego instalator buduje obraz na miejscu, kilkanaście minut) |
-| I4 | Autostart po restarcie domyślnie włączony? | **Tak** (flota to usługa, jak na VPS); `jarvo autostart off` wyłącza |
-| I5 | Nazwa polecenia w terminalu | `jarvo` |
-| I6 | Kolejność | Linux → GHCR → macOS → Windows (od najpewniejszego do najtrudniejszego; Windows testujemy na Twoim komputerze) |
-
-## 8. Pliki
+## 4. Pliki
 
 | Plik | Rola | Stan |
 |---|---|---|

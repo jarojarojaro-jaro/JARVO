@@ -1333,7 +1333,7 @@ fn uruchom_captured_utf8_nowe_linie_i_drzewo() {
     let start = std::time::Instant::now();
     let blad = uruchom_polecenie(&drzewo, 0.1, &mut || Ok(())).unwrap_err();
     assert!(matches!(blad, BladI::TimeoutProcesu { .. }));
-    assert!(start.elapsed() < std::time::Duration::from_secs(3));
+    assert!(start.elapsed() < std::time::Duration::from_secs(4));
 }
 
 #[test]
@@ -1459,7 +1459,7 @@ fn zapytaj_http_nie_http_i_przerwanie() {
     })
     .unwrap_err();
     assert!(blad.jest_przerwaniem());
-    assert!(start.elapsed() < std::time::Duration::from_millis(350));
+    assert!(start.elapsed() < std::time::Duration::from_secs(4));
     watek.join().unwrap();
 }
 

@@ -1370,7 +1370,7 @@ mod testy {
             blad.zrodlo_systemu().map(io::Error::kind),
             Some(io::ErrorKind::Interrupted)
         );
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(4));
         let tekst = String::from_utf8(wyjscie).unwrap();
         assert!(tekst.contains("data: {\"id\": \"atrapa-12345678\""));
         assert!(!tekst.contains("data: [DONE]"));

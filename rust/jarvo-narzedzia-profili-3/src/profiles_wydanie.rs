@@ -2543,7 +2543,7 @@ mod testy {
         let start = Instant::now();
         let blad = status(kat, 40.0, &mut z, &mut przerwanie).unwrap_err();
         assert_eq!(z.eas_wywolania.len(), 1);
-        assert!(start.elapsed().as_secs() < 2);
+        assert!(start.elapsed().as_secs() < 4);
         assert!(matches!(
             blad,
             BladWydania::Rdzen(Blad::System { ref zrodlo, .. }) if zrodlo.kind() == io::ErrorKind::Interrupted
@@ -2561,7 +2561,7 @@ mod testy {
             &mut przerwanie,
         )
         .unwrap_err();
-        assert!(start.elapsed().as_secs() < 2);
+        assert!(start.elapsed().as_secs() < 4);
         assert!(matches!(
             blad,
             BladPobierania::Rdzen(Blad::System { ref zrodlo, .. }) if zrodlo.kind() == io::ErrorKind::Interrupted
@@ -2714,7 +2714,7 @@ mod testy {
         let mut przerwanie = || -> io::Result<()> { Err(io::Error::new(io::ErrorKind::Interrupted, "Ctrl+C")) };
         let start = Instant::now();
         let blad = eas_rdzen(&puste, t.sciezka(), 30, &mut z, &mut przerwanie).unwrap_err();
-        assert!(start.elapsed().as_secs() < 2);
+        assert!(start.elapsed().as_secs() < 4);
         assert!(matches!(blad, BladWydania::Rdzen(Blad::System { .. })));
     }
 

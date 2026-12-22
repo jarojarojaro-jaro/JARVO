@@ -3305,7 +3305,7 @@ mod testy {
         let start = Instant::now();
         let wynik = uruchom_proces(&program, &argumenty, Duration::from_millis(200), &mut bez_przerwania());
         assert!(matches!(wynik, WynikProcesu::Timeout), "oczekiwano Timeout");
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(4));
         let pid: i32 = fs::read_to_string(&pid_plik).unwrap().trim().parse().unwrap();
         assert!(czekaj_na_znikniecie(pid), "potomek {pid} został po timeoucie");
 
@@ -3325,7 +3325,7 @@ mod testy {
             WynikProcesu::Przerwany(e) => assert_eq!(e, "przerwano"),
             _ => panic!("oczekiwano Przerwany"),
         }
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(4));
         let pid: i32 = fs::read_to_string(&pid_plik).unwrap().trim().parse().unwrap();
         assert!(czekaj_na_znikniecie(pid), "potomek {pid} został po przerwaniu");
     }

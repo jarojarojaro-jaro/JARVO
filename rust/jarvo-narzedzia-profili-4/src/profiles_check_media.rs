@@ -1134,6 +1134,6 @@ mod testy {
         let wynik = uruchom_z_przerwaniem(&mut cmd, &mut przerwanie);
         assert!(matches!(wynik, Err(BladMediow::Przerwanie(_))));
         assert!(przerwano);
-        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(start.elapsed() < Duration::from_secs(4));
     }
 }

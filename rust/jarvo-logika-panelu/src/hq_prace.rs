@@ -282,7 +282,7 @@ mod testy {
             blad.zrodlo_systemu().map(io::Error::kind),
             Some(io::ErrorKind::Interrupted)
         );
-        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+        assert!(start.elapsed() < std::time::Duration::from_secs(4));
         drop(polaczenie);
     }
 

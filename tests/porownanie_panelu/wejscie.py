@@ -102,7 +102,8 @@ stan = asyncio.run(p.Podglad.z_otoczenia().urzadzenia())
 print(p.tekst(typ="witaj", czas=time.time()*1000, **stan))
 print(p.tekst(typ="pong", t=17, s=time.time()*1000), end="")
 '''], env=env, cwd=archiwum / 'hq/plugin')
-            assert websocket(port, env['JARVO_PANEL_KEY'], True) == wzor
+            wynik = websocket(port, env['JARVO_PANEL_KEY'], True)
+            assert wynik == wzor, (wynik, wzor)
             assert not hermes.zadania
             r = c.get('/jarvo')
             assert env['JARVO_PANEL_KEY'] in r.text and 'window.__HERMES_SESSION_TOKEN__' in r.text

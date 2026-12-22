@@ -250,12 +250,12 @@ def test_docs_must_list_whole_fleet(repo_copy):
 
 
 def test_docs_broken_link_and_anchor(repo_copy):
-    (repo_copy / "docs/NOWY.md").write_text("[a](PLAN.md#nie-ma-takiej) [b](BRAK.md) [c](PLAN.md#6-roadmapa)\n",
+    (repo_copy / "docs/NOWY.md").write_text("[a](INSTALER.md#nie-ma-takiej) [b](BRAK.md) [c](INSTALER.md#4-pliki)\n",
                                             encoding="utf-8")
     report = validate.run()
-    assert errors_matching(report, r"docs/NOWY.md: kotwica #nie-ma-takiej nie istnieje w PLAN.md")
+    assert errors_matching(report, r"docs/NOWY.md: kotwica #nie-ma-takiej nie istnieje w INSTALER.md")
     assert errors_matching(report, r"docs/NOWY.md: link do nieistniejącego BRAK.md")
-    assert not errors_matching(report, r"6-roadmapa")
+    assert not errors_matching(report, r"4-pliki")
 
 
 # ---------------------------------------------------------------- routing: nowy agent nie może być „niewidzialny”

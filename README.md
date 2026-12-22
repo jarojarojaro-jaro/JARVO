@@ -100,7 +100,7 @@ Ty (aplikacja, terminal)
 | [TOOLBOX.md](docs/TOOLBOX.md) | narzędzia agentów |
 | [KLIPY.md](docs/KLIPY.md), [EDYTOR-PLAN.md](docs/EDYTOR-PLAN.md) | klipy z nagrań i edytor filmów |
 | [MOBILE.md](docs/MOBILE.md), [ADS.md](docs/ADS.md), [LEADY.md](docs/LEADY.md) | specjaliści od aplikacji, reklam i leadów |
-| [RSI.md](docs/RSI.md), [ROZWOJ-FLOTY.md](docs/ROZWOJ-FLOTY.md), [PLAN.md](docs/PLAN.md) | rozwój zespołu, plan i decyzje |
+| [RSI.md](docs/RSI.md), [ROZWOJ-FLOTY.md](docs/ROZWOJ-FLOTY.md) | rozwój zespołu |
 | [JARVO-CALOSC.md](docs/JARVO-CALOSC.md) | całość w jednym pliku |
 | [SOURCES.md](docs/SOURCES.md) | źródła, autorzy i licencje |
 

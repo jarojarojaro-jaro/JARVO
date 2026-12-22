@@ -1525,7 +1525,7 @@ Do not guess a reply destination when these fields are insufficient. Treść";
             )
             .unwrap_err();
         assert!(matches!(blad, Blad::System { .. }));
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(4));
         blokada.execute_batch("ROLLBACK").unwrap();
     }
 

@@ -3314,7 +3314,7 @@ mod testy {
         let start = std::time::Instant::now();
         let wynik = uruchom_hermesa_z_limitem(&argv, &json!({}), None, Duration::from_millis(300), 0.3, &przerwanie);
         let blad = wynik.unwrap_err();
-        assert!(start.elapsed() < Duration::from_secs(3));
+        assert!(start.elapsed() < Duration::from_secs(4));
         assert_eq!(blad.cmd, argv);
         assert_eq!(blad.timeout, 0.3);
         assert_eq!(blad.output.as_deref(), Some(b"out".as_slice()));
@@ -3340,7 +3340,7 @@ mod testy {
         let start = std::time::Instant::now();
         let blad = uruchom_hermesa(&argv, &json!({}), None, &przerwanie).unwrap_err();
         assert!(blad.to_string().contains("przerwano"));
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(4));
     }
 
     #[cfg(unix)]

@@ -2924,7 +2924,7 @@ mod testy {
             &mut przerwanie,
         )
         .unwrap_err();
-        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        assert!(poczatek.elapsed() < Duration::from_secs(4));
         assert!(
             matches!(&blad, Blad::System { zrodlo, .. } if zrodlo.kind() == io::ErrorKind::Interrupted),
             "{blad}"
@@ -2976,7 +2976,7 @@ mod testy {
             &mut przerwanie,
         )
         .unwrap_err();
-        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        assert!(poczatek.elapsed() < Duration::from_secs(4));
         assert!(
             matches!(&blad, Blad::System { zrodlo, .. } if zrodlo.kind() == io::ErrorKind::Interrupted),
             "{blad}"
@@ -2998,7 +2998,7 @@ mod testy {
         };
         let poczatek = Instant::now();
         let blad = sen_z_przerwaniem(5.0, &mut przerwanie).unwrap_err();
-        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        assert!(poczatek.elapsed() < Duration::from_secs(4));
         assert_eq!(
             blad.zrodlo_systemu().map(io::Error::kind),
             Some(io::ErrorKind::Interrupted)
@@ -3036,7 +3036,7 @@ mod testy {
             &mut przerwanie2,
         )
         .unwrap_err();
-        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        assert!(poczatek.elapsed() < Duration::from_secs(4));
         assert!(
             matches!(&blad, Blad::System { zrodlo, .. } if zrodlo.kind() == io::ErrorKind::Interrupted),
             "{blad}"

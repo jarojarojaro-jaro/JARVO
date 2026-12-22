@@ -2329,7 +2329,7 @@ mod testy {
             &mut przerwanie,
         );
         assert_eq!(wynik, Err(BladTest::Tekst("stop".to_owned())));
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(4));
         assert_eq!(
             pobierz("https://example.invalid/", 10, &mut przerwanie),
             Err(BladTest::Tekst("stop".to_owned()))

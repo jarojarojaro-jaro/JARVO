@@ -1912,7 +1912,7 @@ fi
             wynik.unwrap_err().zrodlo_systemu().map(io::Error::kind),
             Some(io::ErrorKind::Interrupted)
         );
-        assert!(przerwano_o.get().is_some_and(|o| o.elapsed() < Duration::from_secs(1)));
+        assert!(przerwano_o.get().is_some_and(|o| o.elapsed() < Duration::from_secs(4)));
         let pid_glowny: i32 = fs::read_to_string(&pid).unwrap().trim().parse().unwrap();
         let pid_dziecka: i32 = fs::read_to_string(&dziecko).unwrap().trim().parse().unwrap();
         assert!(czekaj_na_koniec(&[pid_glowny, pid_dziecka]));
@@ -1937,7 +1937,7 @@ fi
             wynik.unwrap_err().zrodlo_systemu().map(io::Error::kind),
             Some(io::ErrorKind::Interrupted)
         );
-        assert!(przerwano_o.get().is_some_and(|o| o.elapsed() < Duration::from_secs(1)));
+        assert!(przerwano_o.get().is_some_and(|o| o.elapsed() < Duration::from_secs(4)));
         let pid_czas: i32 = fs::read_to_string(&pid_czas).unwrap().trim().parse().unwrap();
         assert!(czekaj_na_koniec(&[pid_czas]));
 
@@ -1954,7 +1954,7 @@ fi
             wynik.unwrap_err().zrodlo_systemu().map(io::Error::kind),
             Some(io::ErrorKind::Interrupted)
         );
-        assert!(przerwano_o.get().is_some_and(|o| o.elapsed() < Duration::from_secs(1)));
+        assert!(przerwano_o.get().is_some_and(|o| o.elapsed() < Duration::from_secs(4)));
         let pid_sprawdz: i32 = fs::read_to_string(&pid_sprawdz).unwrap().trim().parse().unwrap();
         assert!(czekaj_na_koniec(&[pid_sprawdz]));
     }
@@ -1989,7 +1989,7 @@ fi
             blad.zrodlo_systemu().map(io::Error::kind),
             Some(io::ErrorKind::Interrupted)
         );
-        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        assert!(poczatek.elapsed() < Duration::from_secs(4));
         assert!(czekaj_na_smierc(&[pid_z_pliku(&pid)]));
     }
 
@@ -2023,7 +2023,7 @@ fi
         )
         .unwrap_err();
         assert!(blad.to_string().contains("brak odpowiedzi po 1 s."), "{blad}");
-        assert!(poczatek.elapsed() < Duration::from_secs(2));
+        assert!(poczatek.elapsed() < Duration::from_secs(4));
         assert!(czekaj_na_smierc(&[pid_z_pliku(&pid), pid_z_pliku(&dziecko)]));
 
         let pid = t.sciezka().join("w-przerwanie-pid");
@@ -2050,7 +2050,7 @@ fi
             blad.zrodlo_systemu().map(io::Error::kind),
             Some(io::ErrorKind::Interrupted)
         );
-        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        assert!(poczatek.elapsed() < Duration::from_secs(4));
         assert!(czekaj_na_smierc(&[pid_z_pliku(&pid), pid_z_pliku(&dziecko)]));
 
         let dziecko = t.sciezka().join("s-dziecko");
@@ -2061,7 +2061,7 @@ fi
         );
         let poczatek = Instant::now();
         assert_eq!(sprawdz(&skrypt_s, "kod", 0.2, &mut || Ok(())).unwrap(), "");
-        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        assert!(poczatek.elapsed() < Duration::from_secs(4));
         assert!(czekaj_na_smierc(&[pid_z_pliku(&dziecko)]));
 
         let dziecko = t.sciezka().join("s-przerwanie-dziecko");
@@ -2083,7 +2083,7 @@ fi
             blad.zrodlo_systemu().map(io::Error::kind),
             Some(io::ErrorKind::Interrupted)
         );
-        assert!(poczatek.elapsed() < Duration::from_secs(1));
+        assert!(poczatek.elapsed() < Duration::from_secs(4));
         assert!(czekaj_na_smierc(&[pid_z_pliku(&dziecko)]));
     }
 

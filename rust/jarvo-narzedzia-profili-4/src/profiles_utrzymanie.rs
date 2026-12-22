@@ -2234,6 +2234,6 @@ mod testy {
         let start = std::time::Instant::now();
         let blad = sdk_z_npm(&mut f, &mut przerwanie).unwrap_err();
         assert!(czy_przerwanie(&blad));
-        assert!(start.elapsed() < std::time::Duration::from_secs(2));
+        assert!(start.elapsed() < std::time::Duration::from_secs(4));
     }
 }

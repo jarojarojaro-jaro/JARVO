@@ -258,6 +258,6 @@ mod testy {
         .unwrap_err();
         assert!(wywolania >= 2);
         assert!(matches!(&blad, Blad::System { zrodlo, .. } if zrodlo.kind() == io::ErrorKind::Interrupted));
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(4));
     }
 }

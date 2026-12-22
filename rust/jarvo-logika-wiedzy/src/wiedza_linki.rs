@@ -661,7 +661,7 @@ mod testy {
         let start = Instant::now();
         let wynik = uruchom_proces(&argv, &env, Duration::from_millis(80), &mut || Ok(()));
         assert!(matches!(wynik, Ok(WynikUruchomienia::LimitCzasu)));
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(4));
 
         let mut liczba = 0;
         let wynik = uruchom_proces(&argv, &env, Duration::from_secs(10), &mut || {

@@ -750,7 +750,7 @@ korzystała. Wiedzę floty pokazuje Mózg w panelu.
 | W6 | GUI | widok Mózg w panelu HQ | graf i notatki skarbca |
 | W7 | Obsidian | skarbiec żyje tam, gdzie stoi Jarvo; Mózg pokazuje notatki, Obsidian to opcjonalne okno na ten sam folder, bez synchronizacji chmurowej | jeden system zapisu; Obsidian nie jest wymagany, żeby całość działała |
 | W8 | Nazwy | foldery i klucze po polsku; `brands/`, `user/`, `fleet/` zostają | reszta repo i agentów jest po polsku; zmiana istniejących ścieżek ruszyłaby 5 skilli bez korzyści |
-| W9 | `claude-obsidian` | **nie** jako rdzeń (zmiana wobec [PLAN.md §6](PLAN.md#6-roadmapa)); bierzemy pomysły (jeden piszący, transakcje, rejestr źródeł) | 15 skilli + własny rdzeń w Pythonie z własnymi ścieżkami i trybami pracy, dubluje pamięć, cron i skille Hermesa; nasza wtyczka to ~1/5 tej ilości kodu i siedzi w hakach Hermesa |
+| W9 | `claude-obsidian` | **nie** jako rdzeń; bierzemy pomysły (jeden piszący, transakcje, rejestr źródeł) | 15 skilli + własny rdzeń w Pythonie z własnymi ścieżkami i trybami pracy, dubluje pamięć, cron i skille Hermesa; nasza wtyczka to ~1/5 tej ilości kodu i siedzi w hakach Hermesa |
 | W10 | Czego nie zapisujemy | sekrety, loginy, hasła (lint + deny), listy leadów (zostają w projekcie Łowcy), surowe transkrypcje rozmów w całości (tylko wyciąg) | bezpieczeństwo i RODO; skarbiec ma być czytelny, nie kompletny |
 
 **Odpowiedzi użytkownika (2026-09-30):** W2 i W3 tak (każdy agent ma wtyczkę); Obsidian bez jednej reguły (Jarvo stoi

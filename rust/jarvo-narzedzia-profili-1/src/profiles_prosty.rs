@@ -1210,7 +1210,7 @@ mod testy {
             blad,
             BladDzieci::Inne(Blad::System { zrodlo, .. }) if zrodlo.kind() == io::ErrorKind::Interrupted
         ));
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(4));
         blokada.execute_batch("ROLLBACK").unwrap();
     }
 

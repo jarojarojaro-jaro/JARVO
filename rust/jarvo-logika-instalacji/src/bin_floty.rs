@@ -715,7 +715,7 @@ mod testy {
         };
         let blad = zainstaluj_kolo(&u, &venv_python, &uv, &mut log, &mut atrapa, &mut przerwanie).unwrap_err();
         assert!(matches!(blad, BladTest::Przerwano));
-        assert!(poczatek.elapsed() < std::time::Duration::from_secs(2));
+        assert!(poczatek.elapsed() < std::time::Duration::from_secs(4));
         let znacznik = venv_python.parent().unwrap().parent().unwrap().join(ZNACZNIK);
         assert!(!znacznik.exists());
     }

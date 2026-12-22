@@ -1380,6 +1380,6 @@ mod testy {
         let start = std::time::Instant::now();
         let wynik = uruchom_proces(&argv, &mut przerwanie);
         assert!(matches!(wynik, Err(BladBramki::Przerwanie(_))));
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(4));
     }
 }

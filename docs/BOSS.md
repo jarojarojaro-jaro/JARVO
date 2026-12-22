@@ -325,7 +325,7 @@ albo robi zadanie sam (szybkie i przekrojowe) z adnotacją „poza snajperami”
 
 ## 10. Co jest weryfikowane w fazie 0
 
-Stan według [PLAN.md §6](PLAN.md#6-roadmapa): ✅ sprawdzone lokalnie · 🟡 zakodowane, czeka na test na żywo
+Stan: ✅ sprawdzone lokalnie · 🟡 zakodowane, czeka na test na żywo
 z prawdziwymi modelami.
 
 - 🟡 snajper → samokontrola DoD + strażnik wtyczki → `kanban_complete` → Jarvo odbiera wynik,

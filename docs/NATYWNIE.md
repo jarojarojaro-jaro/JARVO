@@ -7,7 +7,7 @@ commit `f97608f178d1ffeca59860195ab7da295f7c8e5f`.
 bez WSL i bez kontenera na drodze użytkownika, z każdą funkcją, którą ma dziś. Ten dokument to mapa „co dziś robi
 kontener → czym to zastępujemy”, architektura, etapy, ryzyka i decyzje. **Od etapu E13 (2026-10-25) README i
 INSTALER.md podają instalację natywną** (`jarvo/bootstrap/install.ps1`, `install.sh`). Kod w `jarvo/`.
-Stan etapów prowadzimy w sekcji (g) i w roadmapie [PLAN.md](PLAN.md); dzisiejszą instalację opisuje [INSTALER.md](INSTALER.md).
+Stan etapów prowadzimy w sekcji (g); dzisiejszą instalację opisuje [INSTALER.md](INSTALER.md).
 
 **Skąd to jest.** Rozpoznanie z 2026-10-24 objęło 14 przeglądów: obraz, paczki, usługi, instalator, Hermes (CLI i usługi),
 panel, skarbiec, flotę, Komputer, testy, dokumenty i dystrybucję narzędzi. Do tego krytyk luk i 8 uzupełnień, próby

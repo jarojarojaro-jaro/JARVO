@@ -400,7 +400,8 @@ def proba(archiwum, panel, zegar, katalog):
                PYTHONPATH=pythonpath, ZEGAR_PROBY='1', JARVO_HERMES_PYTHON=sys.executable,
                JARVO_HQ_API_BASE='http://127.0.0.1:1', JARVO_HQ_MAX_PRZEBIEGOW='3',
                JARVO_NARZEDZIA=str(home / 'jarvo/narzedzia'), JARVO_PREVIEW_PORT=str(port_podgladu),
-               JARVO_REACTOR_URL='http://127.0.0.1:1/json', JARVO_TOOLS_PYTHON=str(home / 'bin/python-numpy'),
+               JARVO_REACTOR_URL='http://127.0.0.1:1/json',
+               JARVO_TOOLS_PYTHON=sys.executable if os.name == 'nt' else str(home / 'bin/python-numpy'),
                PI_CODING_AGENT_DIR=str(home / 'omp'), DISPLAY=':0', POROWNANIE_EPOKA='123456',
                POROWNANIE_LOS='aaaaaaaa,bbbbbbbb,cccccccc,dddddddd,eeeeeeee,ffffffff,11111111,22222222')
     if zegar:

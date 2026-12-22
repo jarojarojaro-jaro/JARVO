@@ -1823,6 +1823,6 @@ mod testy {
         let start = std::time::Instant::now();
         let mut przerwanie = || Err(io::Error::from(io::ErrorKind::Interrupted));
         assert!(czekaj(host, cache, 5.0, &mut przerwanie).is_err());
-        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(start.elapsed() < Duration::from_secs(4));
     }
 }

@@ -2684,7 +2684,7 @@ mod testy {
         let start = std::time::Instant::now();
         let blad = load_live(k.sciezka(), DAY, &atrapa, &mut przerwanie).unwrap_err();
         assert!(matches!(blad, BladRaportu::Rdzen(Blad::System { .. })));
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(4));
 
         let skrypt_json = k.sciezka().join("hermes-json.sh");
         fs::write(

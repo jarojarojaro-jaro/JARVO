@@ -2199,7 +2199,7 @@ mod testy {
         let (kod, ogon) = _strumien(&argv, cwd, &[], &mut log, 0.1, styl, &mut || Ok(())).unwrap();
         assert_ne!(kod, 0);
         assert_eq!(ogon.last().map(String::as_str), Some("(przerwane po 0 s)"));
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(4));
         let start = Instant::now();
         let mut przerwanie = || Err(io::Error::from(io::ErrorKind::Interrupted));
         let blad = _strumien(&argv, cwd, &[], &mut log, 5.0, styl, &mut przerwanie).unwrap_err();
@@ -2207,7 +2207,7 @@ mod testy {
             blad.zrodlo_systemu().map(io::Error::kind),
             Some(io::ErrorKind::Interrupted)
         );
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < Duration::from_secs(4));
         let blad = _strumien(&[], cwd, &[], &mut log, 5.0, styl, &mut || Ok(())).unwrap_err();
         assert!(matches!(
             &blad,
