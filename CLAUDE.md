@@ -41,12 +41,14 @@
   komputerze użytkownika poza katalogiem Jarva (PATH, autostart, pliki) tylko przez `rust/jarvo-logika-instalacji/src/zmiany_hosta.rs` (dziennik
   cofany przy `jarvo uninstall`). Wersja Hermesa tylko w `vendor/natywne.yaml` (sekcja `hermes`).
   Opis zmian instalacji w `docs/INSTALER.md`.
-- Przed commitem: `python -m pytest -q` i `JARVO_REPO=$PWD jarvo skrypt validate` bez błędów (na Windows i macOS z
+- Przed commitem raz: testy zmienionych części (`python -m pytest -q tests/<plik>`, `cargo test -p <skrzynia>`)
+  i `JARVO_REPO=$PWD jarvo skrypt validate`; po czerwonym wyniku tylko to, co padło. Pełny zestaw idzie raz, na
+  końcowym kodzie przed wdrożeniem, na maszynie bez działającej floty (na Windows i macOS z
   `PYTHONUTF8=1`; na Windows `python`, nie `python3`). Na czystej maszynie najpierw `make dev-deps` (pytest, pyyaml,
   shellcheck z `requirements-dev.txt`) — nie doinstalowujemy narzędzi ręcznie, wszystko jest przypięte w repo.
 - Push pilnuje hak `scripts/hooks/pre-push` (włączenie w klonie: `git config core.hooksPath scripts/hooks`): przed
   każdym pushem idzie `jarvo skrypt validate`.
-- **Po każdym dodaniu test na działającej instalacji natywnej**, nie tylko pytest: instalacja próbna w osobnym
+- **Przed wdrożeniem test na działającej instalacji natywnej**, raz, na komplecie zmian: instalacja próbna w osobnym
   katalogu (`JARVO_ROOT=<katalog>` i bootstrap z `JARVO_REF=<commit>` albo `jarvo --korzen <katalog> instaluj` z kodu
   repo), potem `jarvo doctor`,
   `jarvo status`, nowa funkcja użyta naprawdę (`jarvo chat --profil <p>`, polecenie, skrypt agenta z jego

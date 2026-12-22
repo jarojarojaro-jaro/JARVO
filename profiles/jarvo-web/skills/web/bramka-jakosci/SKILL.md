@@ -50,7 +50,7 @@ u seniora product designu (klasa Linear / Stripe / Supabase). **Technicznie czys
 5. **Werdykt** w formacie z `references/werdykt.md`: liczba 0–100, `PASS` / `REVISE` / `BLOCK`, lista różnic.
    Zapisz do `out/jakosc/werdykt-runda-N.json`.
 6. **Pętla.** Poniżej 90 → wprowadź zmiany z listy różnic, zrób nowe zrzuty (runda N+1) i oceń od nowa.
-   Ponowna ocena tych samych zrzutów to nie runda. Najwyżej 3 rundy; potem oddajesz z ostatnim werdyktem i listą
+   Ponowna ocena tych samych zrzutów to nie runda. Najwyżej 2 rundy poprawek; potem oddajesz z ostatnim werdyktem i listą
    niezamkniętych różnic w `metadata.risks` (nie udajesz `PASS`).
 7. **„Na nagrodę”** (tylko gdy karta o to prosi): dodatkowo `references/poziom-nagrody.md`.
 

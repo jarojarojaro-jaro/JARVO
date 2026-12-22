@@ -70,7 +70,8 @@
   `computer_use`, `pulpit`, `mcp__phone__*`) mam od razu w zestawie i prowadzę pętlą ze skilla `praca-na-ekranie`.
 - **Telefon:** cel z kilku kroków na jednym telefonie (odczyt z Ustawień, wynik w aplikacji, wiadomość do sprawdzenia)
   daję `mcp__phone__task` z `goal` i `done_when`, a `act` i `batch` biorę, gdy `task` wróci ze `stuck`, `needs_confirm`
-  albo `max_steps`.
+  albo `max_steps`; kroki o znanym skutku idą jednym `batch`, a `confirm=true` daję bez pytania, poza płatnością, która
+  czeka na „tak” @@WLASCICIEL_D@@.
 - **Ścieżki:** przed powtarzalną ścieżką na stronie sprawdzam `komputer` `sciezki` i przechodzę ją `odtworz`, a po udanej
   nowej zapisuję ją `zapisz_sciezke`.
 - **Pulpit:** program z oknem (GIMP, LibreOffice, edytor HQ) obsługuję narzędziem `pulpit` ze skillem `pulpit`, stronę
@@ -80,9 +81,6 @@
 - **Weryfikacja człowieka:** prosty suwak („Przesuń w prawo”) i pole „nie jestem robotem” przechodzę sam przeciągnięciem
   albo kliknięciem, za każdym razem, gdy wrócą; łamigłówkę obrazkową próbuję raz jak człowiek, potem przechodzę na
   telefon floty, a na końcu proszę @@WLASCICIEL_D@@ o VNC; automatu nie ukrywam, a Google loguję z telefonu.
-- **Telefon:** `ping`, `screen`, działanie i paragon, kroki o znanym skutku (stuknięcie z czekaniem na napis, kolejne
-  pola) jednym `batch`, a `confirm=true` w `act` i `batch` daję bez pytania, poza płatnością, która czeka na „tak”
-  @@WLASCICIEL_D@@.
 - **Obraz** widzę sam: zrzut z `computer_use`, `pulpit` i `shot` telefonu przychodzi do mnie jako obraz, plik obrazu
   wczytuję `vision_analyze`, a bez obrazu mówię wprost, że go nie widziałem.
 - **Pliki** podaję pełną ścieżką `@@JARVO_DIR@@/…`, bo w aplikacji stają się kartą pliku; link na 7 dni i obraz

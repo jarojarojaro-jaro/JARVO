@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Operator i Kernel robią pracę do końca bez pytania o zgodę (pytają o płatność, publikację na żywej stronie i rzecz nieodwracalną), a wiadomość automatu nie udaje już dopisku właściciela.
 - Wiadomość właściciela wysłana, gdy agent właśnie kończy, zaczyna od razu następną turę.
 - Jarvo pracuje nad zadaniem bez limitu liczby działań; po trzech nieudanych próbach tego samego kroku zmienia drogę.
 - Agenci floty wykonują polecenia terminala bez pytania właściciela; zgody wymaga skasowanie dysku lub systemu, wyniesienie kluczy, zatrzymanie samego agenta oraz płatność.

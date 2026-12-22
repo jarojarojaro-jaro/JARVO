@@ -115,7 +115,7 @@ Dwie części: technika mierzona skryptem (musi być czysta) i ocena redakcyjna 
      nie działają → wracasz do materiału albo możliwości silnika, nie łatasz trzeci raz.
    - **Własną kontrolę też sprawdzasz:** bramkę albo skrypt sprawdzający, który napisałeś do filmu, raz celowo
      zepsuj (usuń scenę, brakujący znak) i zobacz, że świeci na czerwono.
-   `jarvo skrypt krytyka ocena kontrola.json` = 0 dopiero, gdy **każda oś ≥ 8**. Maks. 3 rundy; potem oddajesz
+   `jarvo skrypt krytyka ocena kontrola.json` = 0 dopiero, gdy **każda oś ≥ 8**. Najwyżej 2 rundy poprawek; potem oddajesz
    z uczciwie nazwanymi brakami. Historia rund (osie + problemy) w `out/wideo/<film>/krytyka.md`.
 5. **Poprawki:** REVISE → popraw plan/pliki wg `roznice`, render, nowa runda (`runda` + 1). Najwyżej 2 rundy poprawek;
    potem oddaję z wynikiem i nazwanymi brakami w `metadata.risks` (bez podbijania wyniku). Film z kodu poprawiasz
@@ -140,5 +140,5 @@ Dwie części: technika mierzona skryptem (musi być czysta) i ocena redakcyjna 
 - [ ] film rysowany: `jarvo skrypt rysowany sprawdz` = 0 (lint bez błędów, uwagi poprawione albo z powodem, audyt bez skoków),
 - [ ] `kontrola.json` z wynikiem ≥ 85 i PASS albo nazwane braki po 2 rundach,
 - [ ] każda różnica ma najmniejszą poprawkę; wynik nie jest zawyżany,
-- [ ] film z kodu / animacja: `jarvo skrypt krytyka ocena` = 0 (7 osi ≥ 8) albo nazwane braki po 3 rundach, zero chwytów z `zakazane.md` bez uzasadnienia,
+- [ ] film z kodu / animacja: `jarvo skrypt krytyka ocena` = 0 (7 osi ≥ 8) albo nazwane braki po 2 rundach, zero chwytów z `zakazane.md` bez uzasadnienia,
 - [ ] problemy krytyki z ID z `tanie-chwyty.md`, gdy pasują do chwytu (powtórki tego samego ID widać w `krytyka.md`).
