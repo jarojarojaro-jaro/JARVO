@@ -112,17 +112,10 @@ pub fn here() -> PathBuf {
 /// Kroje OFL z polskimi znakami (kopia `hq/web/fonts/kroje` albo `kroje` obok skryptów).
 pub fn kroje_dir() -> Option<PathBuf> {
     let h = here();
-    let r = h
-        .ancestors()
-        .nth(3)
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| h.clone());
-    [
-        h.join("kroje"),
-        r.join("hq").join("web").join("fonts").join("kroje"),
-    ]
-    .into_iter()
-    .find(|p| p.join("kroje.css").exists())
+    let r = h.ancestors().nth(3).map(Path::to_path_buf).unwrap_or_else(|| h.clone());
+    [h.join("kroje"), r.join("hq").join("web").join("fonts").join("kroje")]
+        .into_iter()
+        .find(|p| p.join("kroje.css").exists())
 }
 
 /// Krój z polskimi znakami do podpisów (bez PIL: pierwszy istniejący plik TTF/OTF z `wideo_lib::pliki_krojow`).

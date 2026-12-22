@@ -186,24 +186,12 @@ fn kolejnosci(rodzaj: &str) -> &'static [&'static str] {
     }
 }
 
-fn kat_lib(pl: &str) -> Option<&'static str> {
-    KATEGORIE.iter().find(|(k, _)| *k == pl).map(|(_, v)| *v)
-}
-
 fn kat_pl(lib: &str) -> Option<&'static str> {
     KATEGORIE.iter().find(|(_, v)| *v == lib).map(|(k, _)| *k)
 }
 
-fn rodz_lib(pl: &str) -> Option<&'static str> {
-    RODZAJE.iter().find(|(k, _)| *k == pl).map(|(_, v)| *v)
-}
-
 fn rodz_pl(lib: &str) -> Option<&'static str> {
     RODZAJE.iter().find(|(_, v)| *v == lib).map(|(k, _)| *k)
-}
-
-fn en_lib(pl: &str) -> Option<&'static str> {
-    ENERGIE.iter().find(|(k, _)| *k == pl).map(|(_, v)| *v)
 }
 
 fn en_pl(lib: &str) -> Option<&'static str> {
@@ -346,7 +334,10 @@ fn wczytaj(sciezka: &Path) -> Result<Vec<Value>, BladRuchy> {
     let bledy = sprawdz(&techniki);
     if !bledy.is_empty() {
         return Err(BladRuchy::nowy(
-            format!("zepsuta biblioteka:\n  {}", bledy.iter().take(20).cloned().collect::<Vec<_>>().join("\n  ")),
+            format!(
+                "zepsuta biblioteka:\n  {}",
+                bledy.iter().take(20).cloned().collect::<Vec<_>>().join("\n  ")
+            ),
             2,
         ));
     }
@@ -448,19 +439,13 @@ fn sprawdz(techniki: &Value) -> Vec<String> {
 
 fn waga(t: &Value, energia: Option<&str>) -> f64 {
     let obj = t.as_object();
-    let rola = obj
-        .and_then(|m| m.get("role"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let rola = obj.and_then(|m| m.get("role")).and_then(Value::as_str).unwrap_or("");
     let ev = match obj.and_then(|m| m.get("evidence")) {
         Some(v) if prawdziwa(v) => v.as_f64().unwrap_or(0.0),
         _ => 0.0,
     };
     let mut w = rola_waga(rola).unwrap_or(1.0) * 3.0_f64.min(1.0 + ev / 4.0);
-    let en_t = obj
-        .and_then(|m| m.get("energy"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let en_t = obj.and_then(|m| m.get("energy")).and_then(Value::as_str).unwrap_or("");
     if energia == Some("calm") && en_t == "high" {
         return 0.0;
     }
@@ -485,9 +470,7 @@ fn pasuje(t: &Value, rodzaj: Option<&str>) -> bool {
     let Some(fm) = t.as_object().and_then(|m| m.get("formats")).and_then(Value::as_array) else {
         return false;
     };
-    fm.iter()
-        .filter_map(Value::as_str)
-        .any(|x| x == "any" || x == r)
+    fm.iter().filter_map(Value::as_str).any(|x| x == "any" || x == r)
 }
 
 fn ile_ruchow(rodzaj: &str, sekundy: f64, energia: Option<&str>) -> i64 {
@@ -581,6 +564,7 @@ fn _losuj(
     wybrane
 }
 
+#[allow(clippy::too_many_arguments)]
 fn losuj(
     techniki: &[Value],
     rodzaj: &str,
@@ -611,12 +595,7 @@ fn losuj(
         let podpula: Vec<&Value> = pula
             .iter()
             .copied()
-            .filter(|t| {
-                t.as_object()
-                    .and_then(|m| m.get("category"))
-                    .and_then(Value::as_str)
-                    == Some(kat)
-            })
+            .filter(|t| t.as_object().and_then(|m| m.get("category")).and_then(Value::as_str) == Some(kat))
             .collect();
         let mut podpisy = ile;
         wybrane = _losuj(&podpula, ile, &mut rng, energia, &mut zajete, &mut podpisy);
@@ -651,12 +630,7 @@ fn losuj(
             let podpula: Vec<&Value> = pula
                 .iter()
                 .copied()
-                .filter(|t| {
-                    t.as_object()
-                        .and_then(|m| m.get("category"))
-                        .and_then(Value::as_str)
-                        == Some(kat.as_str())
-                })
+                .filter(|t| t.as_object().and_then(|m| m.get("category")).and_then(Value::as_str) == Some(kat.as_str()))
                 .collect();
             let mut got = _losuj(&podpula, n, &mut rng, energia, &mut zajete, &mut podpisy);
             wyb.append(&mut got);
@@ -673,12 +647,7 @@ fn losuj(
             let podpula: Vec<&Value> = pula
                 .iter()
                 .copied()
-                .filter(|t| {
-                    t.as_object()
-                        .and_then(|m| m.get("category"))
-                        .and_then(Value::as_str)
-                        == Some(kat)
-                })
+                .filter(|t| t.as_object().and_then(|m| m.get("category")).and_then(Value::as_str) == Some(kat))
                 .collect();
             let mut got = _losuj(&podpula, 1, &mut rng, energia, &mut zajete, &mut podpisy);
             wyb.append(&mut got);
@@ -793,7 +762,10 @@ fn plan_md(plan: &Value) -> String {
     if ruchy.len() > 1 {
         for t in &ruchy {
             let obj = t.as_object();
-            let kat = obj.and_then(|m| m.get("category")).and_then(Value::as_str).unwrap_or("");
+            let kat = obj
+                .and_then(|m| m.get("category"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
             let rola = obj.and_then(|m| m.get("role")).and_then(Value::as_str).unwrap_or("");
             out.push(format!(
                 "- {}: {} (`{}`, {})",
@@ -828,8 +800,14 @@ fn plan_json(plan: &Value) -> Value {
                 .map(|t| {
                     let o = t.as_object();
                     let mut r = Map::new();
-                    r.insert("id".to_owned(), o.and_then(|m| m.get("id")).cloned().unwrap_or(Value::Null));
-                    r.insert("nazwa".to_owned(), o.and_then(|m| m.get("name")).cloned().unwrap_or(Value::Null));
+                    r.insert(
+                        "id".to_owned(),
+                        o.and_then(|m| m.get("id")).cloned().unwrap_or(Value::Null),
+                    );
+                    r.insert(
+                        "nazwa".to_owned(),
+                        o.and_then(|m| m.get("name")).cloned().unwrap_or(Value::Null),
+                    );
                     let kat = o.and_then(|m| m.get("category")).and_then(Value::as_str).unwrap_or("");
                     r.insert(
                         "kategoria".to_owned(),
@@ -876,7 +854,8 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         .and_then(Value::as_str)
         .ok_or_else(|| traceback("KeyError", "'cmd'"))?
         .to_owned();
-    let wynik = (|| -> Result<i32, BladSkryptu> {
+
+    (|| -> Result<i32, BladSkryptu> {
         let sciezka = biblioteka();
         let techniki = match wczytaj(&sciezka) {
             Ok(t) => t,
@@ -906,12 +885,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                 for (pl, en) in KATEGORIE {
                     let n = techniki
                         .iter()
-                        .filter(|t| {
-                            t.as_object()
-                                .and_then(|m| m.get("category"))
-                                .and_then(Value::as_str)
-                                == Some(en)
-                        })
+                        .filter(|t| t.as_object().and_then(|m| m.get("category")).and_then(Value::as_str) == Some(en))
                         .count();
                     println!("{pl:<17} {n:>3}");
                 }
@@ -928,16 +902,17 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                         Ok(0)
                     }
                     None => z_blad(BladRuchy::nowy(
-                        format!(
-                            "nie ma techniki {} (ruchy.py lista)",
-                            system::repr_napisu(&id)
-                        ),
+                        format!("nie ma techniki {} (ruchy.py lista)", system::repr_napisu(&id)),
                         1,
                     )),
                 }
             }
             "lista" => {
-                let kat = match wybor(&KATEGORIE, pola.get("kategoria").and_then(Value::as_str), "nieznana kategoria") {
+                let kat = match wybor(
+                    &KATEGORIE,
+                    pola.get("kategoria").and_then(Value::as_str),
+                    "nieznana kategoria",
+                ) {
                     Ok(k) => k,
                     Err(e) => return z_blad(e),
                 };
@@ -945,19 +920,22 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                     Ok(r) => r,
                     Err(e) => return z_blad(e),
                 };
-                let en = match wybor(&ENERGIE, pola.get("energia").and_then(Value::as_str), "nieznana energia") {
+                let en = match wybor(
+                    &ENERGIE,
+                    pola.get("energia").and_then(Value::as_str),
+                    "nieznana energia",
+                ) {
                     Ok(e) => e,
                     Err(e) => return z_blad(e),
                 };
-                let fraza = pola
-                    .get("szukaj")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_lowercase();
+                let fraza = pola.get("szukaj").and_then(Value::as_str).unwrap_or("").to_lowercase();
                 let mut n = 0usize;
                 for t in &techniki {
                     let obj = t.as_object();
-                    let t_kat = obj.and_then(|m| m.get("category")).and_then(Value::as_str).unwrap_or("");
+                    let t_kat = obj
+                        .and_then(|m| m.get("category"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
                     if kat.is_some_and(|k| t_kat != k) || !pasuje(t, rodz) {
                         continue;
                     }
@@ -1035,9 +1013,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                     for r in arr {
                         let Some(o) = r.as_object() else {
                             return z_blad(BladRuchy::nowy(
-                                format!(
-                                    "--unikaj {plik}: string indices must be integers, not 'str'"
-                                ),
+                                format!("--unikaj {plik}: string indices must be integers, not 'str'"),
                                 2,
                             ));
                         };
@@ -1049,10 +1025,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                                 mut_bez.insert(py_str(Some(inne)));
                             }
                             None => {
-                                return z_blad(BladRuchy::nowy(
-                                    format!("--unikaj {plik}: 'id'"),
-                                    2,
-                                ));
+                                return z_blad(BladRuchy::nowy(format!("--unikaj {plik}: 'id'"), 2));
                             }
                         }
                     }
@@ -1061,11 +1034,19 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                     Ok(r) => r.unwrap_or("launch"),
                     Err(e) => return z_blad(e),
                 };
-                let en = match wybor(&ENERGIE, pola.get("energia").and_then(Value::as_str), "nieznana energia") {
+                let en = match wybor(
+                    &ENERGIE,
+                    pola.get("energia").and_then(Value::as_str),
+                    "nieznana energia",
+                ) {
                     Ok(e) => e,
                     Err(e) => return z_blad(e),
                 };
-                let kat = match wybor(&KATEGORIE, pola.get("kategoria").and_then(Value::as_str), "nieznana kategoria") {
+                let kat = match wybor(
+                    &KATEGORIE,
+                    pola.get("kategoria").and_then(Value::as_str),
+                    "nieznana kategoria",
+                ) {
                     Ok(k) => k,
                     Err(e) => return z_blad(e),
                 };
@@ -1098,8 +1079,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             }
             _ => Err(traceback("KeyError", format!("'{cmd}'"))),
         }
-    })();
-    wynik
+    })()
 }
 
 pub fn uruchom(argv: &[String]) -> i32 {
