@@ -132,7 +132,10 @@ def uruchom(plugin, ziarno, ile, plik, nagranie, lokalizacja):
             wynik = z.straznik_zgod(tool_name=nazwa, args=args, task_id=zadanie, session_id=sesja)
             czas += time.perf_counter_ns() - start
             liczby[wynik['action'] if wynik is not None else 'dalej'] += 1
-            f.write(json.dumps(wynik, sort_keys=True) + '\n')
+            # `/proc/self` rozwiązuje się na PID bieżącego procesu (inny u wyroczni i kandydata): zamieniamy tylko
+            # własny PID, żeby nierozwiązane `/proc/self` nadal dawało różnicę.
+            linia = json.dumps(wynik, sort_keys=True).replace(f"/proc/{os.getpid()}/", "/proc/<PID>/")
+            f.write(linia + '\n')
     plik.with_suffix('.pomiar').write_text(json.dumps([czas, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, liczby]))
 
 
