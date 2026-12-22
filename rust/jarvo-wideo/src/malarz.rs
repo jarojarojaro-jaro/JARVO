@@ -817,8 +817,9 @@ fn cmd_nowy(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             zajete.join(", ")
         )));
     }
-    fs::create_dir_all(kat.join("sceny"))
-        .map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, kat.join("sceny"))))?;
+    let katalog_scen = kat.join("sceny");
+    fs::create_dir_all(&katalog_scen)
+        .map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, &katalog_scen)))?;
     let osemki = pola.get("osemki").and_then(Value::as_i64).unwrap_or(8);
     let bpm = pola.get("bpm").and_then(Value::as_f64).unwrap_or(128.0);
     let mut wiersze = Vec::new();
