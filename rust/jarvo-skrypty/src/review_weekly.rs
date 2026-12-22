@@ -5,5 +5,5 @@
 /// Uruchamia `review_weekly.py` z argumentami bez nazwy skryptu (`sys.argv[1:]`).
 pub fn uruchom(argv: &[String]) -> i32 {
     let argumenty = jarvo_narzedzia::profiles_review_weekly::argumenty(argv);
-    crate::fleet_report::z_programem("review_weekly.py", &argumenty)
+    crate::fleet_report::z_programem("jarvo skrypt review_weekly", &argumenty)
 }

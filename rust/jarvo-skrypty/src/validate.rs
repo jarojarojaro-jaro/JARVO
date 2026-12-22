@@ -4695,7 +4695,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": false,
-        "prog": "validate.py",
+        "prog": "jarvo skrypt validate",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],

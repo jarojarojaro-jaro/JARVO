@@ -2065,7 +2065,7 @@ while True:
         assert!(kod.is_some());
         assert_ne!(kod, Some(0));
         czekaj_az(|| p.koniec(), "koniec przeglądarki po zabiciu");
-        match o.wynik(0.0, &mut przerwanie) {
+        match o.wynik(5.0, &mut przerwanie) {
             Err(BladCdp::KoniecPrzegladarki { tekst, .. }) => {
                 assert_eq!(tekst, "przeglądarka zakończyła pracę");
             }

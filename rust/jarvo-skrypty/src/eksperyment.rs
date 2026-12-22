@@ -30,7 +30,7 @@ fn blad_lapany(blad: &Blad) -> bool {
 
 /// Uruchamia `eksperyment.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
-    let pola = match parsuj_skrypt(&rdzen::schemat_argumentow("eksperyment.py"), argv) {
+    let pola = match parsuj_skrypt(&rdzen::schemat_argumentow("jarvo skrypt eksperyment"), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,
         Ok(WynikSkryptu::Wyjscie(kod)) => return kod,
         Err(blad) => {

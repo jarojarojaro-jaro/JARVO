@@ -29,10 +29,10 @@ pub const METRYKI: [(&str, (&str, &str, &str)); 4] = [
 /// Minimalny mianownik w wariancie w kolejności `METRYKI`.
 pub const MIN_MIANOWNIK: [(&str, i64); 4] = [("hook", 1000), ("ctr", 1000), ("cvr", 100), ("cpa", 0)];
 
-/// Opis CLI: dokładnie docstring `eksperyment.py`, używany w `--help`.
+/// Opis CLI: dokładnie docstring `jarvo skrypt eksperyment`, używany w `--help`.
 pub const OPIS_CLI: &str = r#"Werdykt testu reklam (A/B/C/...): P(najlepszy), oczekiwana strata, przedział, decyzja.
 
-Wejście: JSON (plik albo stdin), np. wynik `eksport.py --json`:
+Wejście: JSON (plik albo stdin), np. wynik `jarvo skrypt eksport --json`:
   {"metryka": "ctr", "dni": 5, "min_dni": 4,
    "warianty": [{"nazwa": "A", "wyswietlenia": 3100, "klikniecia": 40, "obejrzenia3s": 900,
                  "konwersje": 3, "wydatek": 62.0}, ...]}
@@ -45,8 +45,8 @@ Model: Beta(1,1)-dwumianowy dla wskaźników, Gamma(1, 0)-Poisson dla wyników n
 ziarnem (powtarzalny raport). Reguły: zwycięzca przy P(najlepszy) >= 0.95 i stracie < 2% po minimum dni i wolumenu;
 przegrany (do wyłączenia) przy P < 0.05 po minimum albo wydatku 2x cel CPA bez konwersji; inaczej „remis” / „za wcześnie”.
 
-  eksperyment.py dane.json            # raport czytelny
-  eksperyment.py dane.json --json     # JSON (dla raportów i optymalizacji)
+  jarvo skrypt eksperyment dane.json            # raport czytelny
+  jarvo skrypt eksperyment dane.json --json     # JSON (dla raportów i optymalizacji)
 Kod wyjścia: 0 = policzone, 2 = złe dane.
 "#;
 

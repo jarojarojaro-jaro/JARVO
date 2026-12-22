@@ -969,7 +969,7 @@ fn repo_z_pola(pola: &Map<String, Value>) -> PathBuf {
 fn schemat() -> Value {
     json!({
         "skrypt": true,
-        "prog": "nowe_wersje.py",
+        "prog": "jarvo skrypt nowe_wersje",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],

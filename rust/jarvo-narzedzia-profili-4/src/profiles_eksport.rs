@@ -29,9 +29,9 @@ Rozpoznaje nagłówki PL i EN (np. „Nazwa reklamy”/„Ad name”, „Wydana 
 „Wyświetlenia”/„Impressions”/„Impr.”, „Kliknięcia linku”/„Link clicks”/„Clicks”, „Wyniki”/„Results”/„Conversions”,
 „3-sekundowe odtworzenia filmu”/„3-second video plays”). Liczby z przecinkiem dziesiętnym, spacjami i „--” też.
 
-  eksport.py raport.csv                          # tabela: wydatek, CTR, CPC, CPA, hook rate
-  eksport.py raport.csv --json --metryka ctr     # wejście dla eksperyment.py (warianty = wiersze)
-  eksport.py raport.csv --grupuj kampania        # suma po kampanii / zestawie / reklamie
+  jarvo skrypt eksport raport.csv                          # tabela: wydatek, CTR, CPC, CPA, hook rate
+  jarvo skrypt eksport raport.csv --json --metryka ctr     # wejście dla jarvo skrypt eksperyment (warianty = wiersze)
+  jarvo skrypt eksport raport.csv --grupuj kampania        # suma po kampanii / zestawie / reklamie
 Kod wyjścia: 0 = ok, 2 = nie rozpoznano kolumn.
 "#;
 

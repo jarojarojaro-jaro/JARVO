@@ -37,7 +37,7 @@ impl rdzen::Sciezki for SciezkiNatywne {
 pub fn uruchom(argv: &[String]) -> i32 {
     let sciezki = SciezkiNatywne;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
-    match rdzen::main_cli(argv, "swiezosc.py", &sciezki, &mut przerwanie) {
+    match rdzen::main_cli(argv, "jarvo skrypt swiezosc", &sciezki, &mut przerwanie) {
         Ok(rdzen::WynikCli::Zakonczony { kod, wyjscie }) => {
             wypisz_stdout(&wyjscie);
             kod

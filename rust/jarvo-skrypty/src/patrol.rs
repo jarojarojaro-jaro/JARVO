@@ -61,7 +61,7 @@ pub fn uruchom(argv: &[String]) -> i32 {
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     match rdzen::main_cli(
         argv,
-        "patrol.py",
+        "jarvo skrypt patrol",
         &state_domyslny,
         &misje,
         hermes.as_os_str(),
