@@ -577,7 +577,7 @@ mod zgodnosc {
             bledy.push(format!("branza: nieznana {}", repr_wartosci(&branza)));
         }
         let mut powody: HashMap<String, String> = HashMap::new();
-        if let Some(v) = pobierz(p, "powody")?.filter(|v| prawdziwa(*v)) {
+        if let Some(v) = pobierz(p, "powody")?.filter(|v| prawdziwa(v)) {
             match v {
                 Value::Object(mapa) => {
                     for (k, v) in mapa {
@@ -964,7 +964,7 @@ mod zgodnosc {
         }
     }
 
-    fn lista<'a>(v: &'a Value) -> Result<&'a [Value], Blad> {
+    fn lista(v: &Value) -> Result<&[Value], Blad> {
         match v {
             Value::Array(lista) => Ok(lista),
             inne => Err(Blad::komunikat(
@@ -1326,11 +1326,10 @@ mod yaml {
         if let Some(n) = parsuj_int(s) {
             return Value::Number(n);
         }
-        if let Some(f) = parsuj_float(s) {
-            if let Some(n) = Number::from_f64(f) {
+        if let Some(f) = parsuj_float(s)
+            && let Some(n) = Number::from_f64(f) {
                 return Value::Number(n);
             }
-        }
         Value::String(s.to_owned())
     }
 
@@ -1610,13 +1609,11 @@ mod yaml {
                 if *idx < linie.len()
                     && linie[*idx].wciecie == child_indent
                     && !czy_sekwencja(&linie[*idx].tekst)
-                {
-                    if let Value::Object(dodatkowe) = parsuj_mape(linie, idx, child_indent)? {
+                    && let Value::Object(dodatkowe) = parsuj_mape(linie, idx, child_indent)? {
                         for (k, v) in dodatkowe {
                             mapa.insert(k, v);
                         }
                     }
-                }
                 lista.push(Value::Object(mapa));
             } else {
                 lista.push(parsuj_wartosc_inline(&reszta)?);

@@ -201,15 +201,13 @@ fn parsuj_json(tekst: &str) -> Result<Value, BladL> {
 
 fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
     let mut pozycja = 0usize;
-    let mut biezacy = 1usize;
-    for linia in tekst.split_inclusive('\n') {
+    for (biezacy, linia) in (1usize..).zip(tekst.split_inclusive('\n')) {
         if biezacy == wiersz {
             let bez_konca = linia.trim_end_matches(['\n', '\r']);
             let kol = kolumna.saturating_sub(1);
             return pozycja + bez_konca.chars().take(kol).map(char::len_utf8).sum::<usize>().min(bez_konca.len());
         }
         pozycja += linia.len();
-        biezacy += 1;
     }
     tekst.len()
 }
@@ -228,7 +226,7 @@ fn py_str(v: &Value) -> String {
     tekst_pythona(v)
 }
 
-fn wymagaj_str<'a>(v: &'a Value) -> Result<&'a str, BladL> {
+fn wymagaj_str(v: &Value) -> Result<&str, BladL> {
     match v {
         Value::String(s) => Ok(s),
         inne => Err(BladL::nowy(
@@ -330,11 +328,10 @@ fn int_ze_str(s: &str) -> Option<String> {
                 return None;
             }
             poprzednia_cyfra = false;
-        } else if let Some(d) = wartosc_cyfry(c) {
+        } else {
+            let d = wartosc_cyfry(c)?;
             cyfry.push(char::from_digit(d, 10)?);
             poprzednia_cyfra = true;
-        } else {
-            return None;
         }
         i += 1;
     }

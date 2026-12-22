@@ -203,14 +203,13 @@ fn powloka() -> &'static [(&'static str, &'static str)] {
 }
 
 fn przegladarka() -> Option<String> {
-    if let Some(p) = std::env::var_os("CHROME_PATH") {
-        if !p.is_empty() {
+    if let Some(p) = std::env::var_os("CHROME_PATH")
+        && !p.is_empty() {
             let s = p.to_string_lossy().into_owned();
             if Path::new(&s).is_file() {
                 return Some(s);
             }
         }
-    }
     let env_base = std::env::var_os("PLAYWRIGHT_BROWSERS_PATH")?;
     if env_base.is_empty() {
         return None;
@@ -239,7 +238,7 @@ fn przegladarka() -> Option<String> {
         };
         wpisy.push((klucz, system::pathlib(wpis.path().as_os_str())));
     }
-    wpisy.sort_by(|a, b| b.0.cmp(&a.0));
+    wpisy.sort_by_key(|a| std::cmp::Reverse(a.0));
     for (_, d) in wpisy {
         for (katalog, plik) in powloka() {
             let exe = zlacz_wiele(&d, &[katalog, plik]);
@@ -407,11 +406,11 @@ fn program(nazwa: &str, path: Option<&OsStr>) -> Result<String, BladLemo> {
 }
 
 fn bez_wsadu(argv: &[String]) -> Result<(), BladLemo> {
-    if cfg!(windows) {
-        if let Some(pierwszy) = argv.first() {
+    if cfg!(windows)
+        && let Some(pierwszy) = argv.first() {
             let maly = pierwszy.to_lowercase();
-            if maly.ends_with(".cmd") || maly.ends_with(".bat") {
-                if let Some(zle) = argv[1..]
+            if (maly.ends_with(".cmd") || maly.ends_with(".bat"))
+                && let Some(zle) = argv[1..]
                     .iter()
                     .find(|a| a.chars().any(|c| ZNAKI_CMD.contains(c)))
                 {
@@ -422,9 +421,7 @@ fn bez_wsadu(argv: &[String]) -> Result<(), BladLemo> {
                         system::repr_napisu(&skrocone)
                     )));
                 }
-            }
         }
-    }
     Ok(())
 }
 

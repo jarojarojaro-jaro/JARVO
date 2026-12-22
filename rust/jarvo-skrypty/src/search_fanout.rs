@@ -43,7 +43,7 @@ fn akcja_opcji(
     domyslna: Value,
     pomoc: Option<&str>,
 ) -> Value {
-    let nargs = if akcja == "_StoreTrueAction" {
+    let nargs = if matches!(akcja, "_StoreTrueAction" | "_HelpAction") {
         Value::String("0".to_owned())
     } else {
         Value::Null

@@ -422,12 +422,11 @@ pub fn uruchom(argv: &[String]) -> i32 {
     }
     let szablon = zlacz_wiele(&skarbiec, &["brands", "_szablon", "BRAND.md"]);
     let cel_brand = zlacz(&kit, "BRAND.md");
-    if marka && !cel_brand.is_file() && szablon.is_file() {
-        if let Err(b) = kopiuj_plik(&szablon, &cel_brand) {
+    if marka && !cel_brand.is_file() && szablon.is_file()
+        && let Err(b) = kopiuj_plik(&szablon, &cel_brand) {
             wypisz_traceback(&b);
             return 1;
         }
-    }
     let mut wynik = Map::new();
     wynik.insert("kit".to_owned(), Value::String(jako_posix(&kit)));
     wynik.insert(

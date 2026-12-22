@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 base64 = "0.22"
 getrandom.workspace = true
+libc.workspace = true
 jarvo-argumenty.workspace = true
 jarvo-build = { path = "../jarvo-build" }
 jarvo-rdzen.workspace = true

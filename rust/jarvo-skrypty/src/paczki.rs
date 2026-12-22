@@ -55,15 +55,12 @@ fn wypisz_blad(blad: &Blad) {
 }
 
 fn szablon_w(kat: &Path) -> Option<PathBuf> {
-    for kandydat in [
+    [
         zlacz_wiele(kat, &["profiles", "jarvo-mobile", "templates", "expo-jarvo"]),
         zlacz_wiele(kat, &["templates", "expo-jarvo"]),
-    ] {
-        if zlacz(&kandydat, "package.json").is_file() {
-            return Some(kandydat);
-        }
-    }
-    None
+    ]
+    .into_iter()
+    .find(|kandydat| zlacz(kandydat, "package.json").is_file())
 }
 
 fn szukaj_szablonu(kat: &Path) -> Option<PathBuf> {

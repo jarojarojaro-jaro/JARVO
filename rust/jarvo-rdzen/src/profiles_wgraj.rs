@@ -482,40 +482,8 @@ pub struct Konfiguracja {
     pub wartosc: Value,
 }
 
-fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
-    let poczatek_wiersza: usize = tekst
-        .split_inclusive('\n')
-        .take(wiersz.saturating_sub(1))
-        .map(str::len)
-        .sum::<usize>()
-        .min(tekst.len());
-    let mut bajt = (poczatek_wiersza + kolumna.saturating_sub(1)).min(tekst.len());
-    while !tekst.is_char_boundary(bajt) {
-        bajt -= 1;
-    }
-    tekst[..bajt].chars().count()
-}
-
 fn parsuj_json(tekst: &str) -> Result<Value, Blad> {
-    serde_json::from_str::<Value>(tekst).map_err(|e| {
-        let pelny = e.to_string();
-        let koncowka = format!(" at line {} column {}", e.line(), e.column());
-        let surowy = pelny.strip_suffix(&koncowka).unwrap_or(&pelny);
-        let komunikat = match surowy {
-            "EOF while parsing a value" | "expected value" => "Expecting value",
-            "key must be a string" | "EOF while parsing an object" => {
-                "Expecting property name enclosed in double quotes"
-            }
-            "trailing characters" => "Extra data",
-            "EOF while parsing a string" => "Unterminated string starting at",
-            inne => inne,
-        };
-        Blad::Json {
-            komunikat: komunikat.to_owned(),
-            pozycja: pozycja_bledu(tekst, e.line(), e.column()),
-            dokument: tekst.to_owned(),
-        }
-    })
+    crate::profiles_eksperyment::parsuj_json(tekst)
 }
 
 fn zgodny_typ(v: &Value, typ: &str) -> bool {

@@ -119,7 +119,7 @@ fn znajdz_skille(root: &Path) -> Vec<PathBuf> {
     if root.is_dir() {
         zbierz_skill_md(root, &mut out);
     }
-    out.sort_by(|a, b| system::normcase(a.as_os_str()).cmp(&system::normcase(b.as_os_str())));
+    out.sort_by_key(|a| system::normcase(a.as_os_str()));
     out.dedup();
     out
 }

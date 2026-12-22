@@ -333,7 +333,7 @@ fn parsuj_yaml(tekst: &str) -> Result<Value, Blad> {
     let mut linie: Vec<LiniaYaml> = Vec::new();
     for surowa in tekst.split('\n') {
         let bez_komentarza = usun_komentarz_yaml(surowa);
-        let przycieta = bez_komentarza.trim_end_matches(|c| c == ' ' || c == '\t');
+        let przycieta = bez_komentarza.trim_end_matches([' ', '\t']);
         if przycieta.trim().is_empty() {
             continue;
         }
@@ -491,7 +491,7 @@ impl ParserYaml {
             }
             let po_kresce = &tresc_l[1..];
             let spacje = po_kresce.chars().take_while(|&c| c == ' ' || c == '\t').count();
-            let reszta = po_kresce.trim_start_matches(|c| c == ' ' || c == '\t');
+            let reszta = po_kresce.trim_start_matches([' ', '\t']);
             if reszta.is_empty() {
                 self.i += 1;
                 let nastepna_wciecie = self.linie.get(self.i).map(|linia| linia.wciecie);

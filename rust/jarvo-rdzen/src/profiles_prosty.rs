@@ -208,6 +208,7 @@ impl Wpis {
         })
     }
 
+    #[cfg(test)]
     fn czy_pasuje(&self, tekst: &str) -> bool {
         match &self.matcher {
             MatcherWpisu::Regex(regex) => regex.is_match(tekst),

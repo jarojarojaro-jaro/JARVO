@@ -568,9 +568,9 @@ fn ocen(p: &Value) -> Result<Value, BladSkryptu> {
     };
     let mut ranking = kolejnosc.clone();
     ranking.sort_by(|a, b| {
-        odpada_z(*a)
-            .cmp(&odpada_z(*b))
-            .then_with(|| punkty_z(*b).cmp(&punkty_z(*a)))
+        odpada_z(a)
+            .cmp(&odpada_z(b))
+            .then_with(|| punkty_z(b).cmp(&punkty_z(a)))
     });
     let pierwsza = *ranking.first().unwrap_or(&"strona");
     let mut uzupelnienie = Value::Null;

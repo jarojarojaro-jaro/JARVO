@@ -712,8 +712,8 @@ fn analizuj(tekst: &str, platforma_arg: &str) -> Value {
                         matches!(p.as_i64(), Some(25 | 26 | 27 | 33))
                     })
                 });
-            if poprawka && pasuje {
-                if let Some(obj) = z.as_object_mut() {
+            if poprawka && pasuje
+                && let Some(obj) = z.as_object_mut() {
                     obj.insert(
                         "klasa".to_owned(),
                         Value::String("wyjaśnienie".to_owned()),
@@ -726,7 +726,6 @@ fn analizuj(tekst: &str, platforma_arg: &str) -> Value {
                         ),
                     );
                 }
-            }
         }
     }
     let podejrzane: Vec<Value> = PODEJRZANE
@@ -743,7 +742,7 @@ fn analizuj(tekst: &str, platforma_arg: &str) -> Value {
             }
         }
     }
-    let punkty: Vec<Value> = punkty.into_iter().map(|p| Value::from(p)).collect();
+    let punkty: Vec<Value> = punkty.into_iter().map(Value::from).collect();
     let mut wynik = Map::new();
     wynik.insert("platforma".to_owned(), Value::String(platforma));
     wynik.insert("wytyczne".to_owned(), Value::Array(znalezione));
@@ -976,14 +975,13 @@ fn python_regex_syntax_error(wzorzec: &str) -> Option<String> {
                     return Some(format!("nothing to repeat at position {i}"));
                 }
             }
-            '?' => {
-                if !(i > 0 && znaki[i - 1] == '(') {
+            '?'
+                if !(i > 0 && znaki[i - 1] == '(') => {
                     let poprz = if i == 0 { None } else { Some(znaki[i - 1]) };
                     if matches!(poprz, None | Some('(') | Some('|')) {
                         return Some(format!("nothing to repeat at position {i}"));
                     }
                 }
-            }
             _ => {}
         }
         i += 1;
@@ -1042,8 +1040,8 @@ fn naucz(
             "opis i poprawka: konkretnie, co najmniej 10 znaków".to_owned(),
         ));
     }
-    if !wzorzec.is_empty() {
-        if let Err(e) = sprawdz_wzorzec(wzorzec) {
+    if !wzorzec.is_empty()
+        && let Err(e) = sprawdz_wzorzec(wzorzec) {
             if e.as_str() == "wzorzec pasuje do pustego tekstu (zablokowałby każdą aplikację)" {
                 return Err(BladSkryptu::SystemExit(e));
             }
@@ -1051,7 +1049,6 @@ fn naucz(
                 "wzorzec nie jest poprawnym wyrażeniem: {e}"
             )));
         }
-    }
     let p = plik_nauki();
     if let Some(rodzic) = p.parent() {
         std::fs::create_dir_all(rodzic).map_err(|e| blad_inny(e.to_string()))?;

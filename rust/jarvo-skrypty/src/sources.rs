@@ -707,9 +707,9 @@ fn id_wpisu(s: &Map<String, Value>) -> Option<i64> {
 fn render_sources(sources: &[Map<String, Value>], styl: &str, only: Option<&BTreeSet<i64>>) -> String {
     let mut picked: Vec<&Map<String, Value>> = sources
         .iter()
-        .filter(|s| only.is_none_or(|zbior| id_wpisu(*s).is_some_and(|id| zbior.contains(&id))))
+        .filter(|s| only.is_none_or(|zbior| id_wpisu(s).is_some_and(|id| zbior.contains(&id))))
         .collect();
-    picked.sort_by_key(|s| id_wpisu(*s).unwrap_or(0));
+    picked.sort_by_key(|s| id_wpisu(s).unwrap_or(0));
     if picked.is_empty() {
         return String::new();
     }
@@ -845,7 +845,7 @@ fn zdania(prose: &str) -> Vec<String> {
             continue;
         }
         if let Some(rest) = stripped.strip_prefix('>') {
-            stripped = system::py_strip(rest.trim_start_matches(|c| c == '>' || c == ' '));
+            stripped = system::py_strip(rest.trim_start_matches(['>', ' ']));
         }
         for part in podziel_na_zdania(stripped) {
             let part = system::py_strip(&part);
@@ -1060,9 +1060,7 @@ fn weryfikuj_szkic(
             hostname_z_url(entry.get("url").and_then(Value::as_str).unwrap_or_default())
         })
         .collect();
-    let code = if !errors.is_empty() {
-        1
-    } else if strict && !warnings.is_empty() {
+    let code = if !errors.is_empty() || (strict && !warnings.is_empty()) {
         1
     } else {
         0
@@ -1510,7 +1508,7 @@ fn akcja_opcji(
     domyslna: Value,
     pomoc: Option<&str>,
 ) -> Value {
-    let nargs = if akcja == "_StoreTrueAction" {
+    let nargs = if matches!(akcja, "_StoreTrueAction" | "_HelpAction") {
         Value::String("0".to_owned())
     } else {
         Value::Null

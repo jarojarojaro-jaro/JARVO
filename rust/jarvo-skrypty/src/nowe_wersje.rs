@@ -155,7 +155,7 @@ fn py_str(v: &Value) -> String {
     tekst_pythona(v)
 }
 
-fn jako_str_regex<'a>(v: &'a Value) -> Result<&'a str, BladNw> {
+fn jako_str_regex(v: &Value) -> Result<&str, BladNw> {
     match v {
         Value::String(s) => Ok(s),
         inne => Err(BladNw::nowy(
@@ -565,7 +565,7 @@ fn najnowsza(
                 let w = wersja(t_tekst);
                 if biezacy
                     .as_ref()
-                    .map_or(true, |b| porownaj_wersje(&w, b) == Ordering::Greater)
+                    .is_none_or(|b| porownaj_wersje(&w, b) == Ordering::Greater)
                 {
                     biezacy = Some(w);
                 }
@@ -833,10 +833,7 @@ fn sprawdz(
         Kodowanie::Utf8,
         10,
     ) {
-        Ok(tekst) => match parsuj_json(&tekst) {
-            Ok(v) => Some(v),
-            Err(_) => None,
-        },
+        Ok(tekst) => parsuj_json(&tekst).ok(),
         Err(_) => None,
     };
     let stan = match stan_val {

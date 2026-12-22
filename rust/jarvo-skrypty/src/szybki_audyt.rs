@@ -664,7 +664,7 @@ fn ocen_obrazy(katalog: &Path, udostepniane: &BTreeSet<String>) -> Result<Value,
         let meta = fs::metadata(&pelna).map_err(|e| Blad::systemu(e, &pelna))?;
         pliki.push((rel, meta.len() as i64, e));
     }
-    pliki.sort_by(|a, b| b.1.cmp(&a.1));
+    pliki.sort_by_key(|p| std::cmp::Reverse(p.1));
     let liczba = pliki.len() as i64;
     let bajty: i64 = pliki.iter().map(|x| x.1).sum();
     let ponad: Vec<Value> = pliki
@@ -751,7 +751,7 @@ fn strona_glowna(katalog: &Path, parsery: &Parsery) -> Result<Option<String>, Bl
                 let baza = if cel.starts_with('/') {
                     cel.trim_start_matches('/').to_owned()
                 } else {
-                    cel.trim_start_matches(|c: char| c == '.' || c == '/').to_owned()
+                    cel.trim_start_matches(['.', '/']).to_owned()
                 };
                 let rel = posix_normpath(&baza);
                 let rel = rel.trim_start_matches('/');
@@ -1844,7 +1844,7 @@ fn wiersze_i_poprawki(a: &Map<String, Value>) -> (Vec<Value>, Vec<Value>) {
         );
     }
 
-    p.sort_by(|a, b| b.0.cmp(&a.0));
+    p.sort_by_key(|x| std::cmp::Reverse(x.0));
     let poprawki: Vec<Value> = p
         .into_iter()
         .take(POPRAWEK)

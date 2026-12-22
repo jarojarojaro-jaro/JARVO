@@ -8,7 +8,9 @@ use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read};
-use std::net::{IpAddr, ToSocketAddrs};
+use std::net::IpAddr;
+#[cfg(not(unix))]
+use std::net::ToSocketAddrs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::LazyLock;
@@ -570,6 +572,7 @@ fn ip_global(ip: IpAddr) -> bool {
     }
 }
 
+#[cfg(not(unix))]
 fn opis_dns(e: &io::Error) -> String {
     let s = e.to_string();
     if let Some((_, reszta)) = s.split_once(": ") {
@@ -583,16 +586,64 @@ fn opis_dns(e: &io::Error) -> String {
     s
 }
 
-fn adres_publiczny(host: &str) -> Result<(), BladLink> {
-    let iter = match (host, 0u16).to_socket_addrs() {
-        Ok(it) => it,
-        Err(e) => {
-            return Err(BladLink::zwykly(format!(
-                "nie znam adresu {host} (DNS: {})",
-                opis_dns(&e)
-            )));
+#[cfg(unix)]
+fn adresy_hosta(host: &str) -> Result<Vec<String>, BladLink> {
+    use std::ffi::{CStr, CString};
+    use std::os::raw::c_char;
+    let c_host = CString::new(host)
+        .map_err(|_| BladLink::zwykly(format!("nie znam adresu {host} (DNS: [Errno -2] Name or service not known)")))?;
+    let mut hints: libc::addrinfo = unsafe { std::mem::zeroed() };
+    hints.ai_family = libc::AF_UNSPEC;
+    hints.ai_socktype = libc::SOCK_STREAM;
+    let mut res: *mut libc::addrinfo = std::ptr::null_mut();
+    let kod = unsafe { libc::getaddrinfo(c_host.as_ptr(), std::ptr::null(), &hints, &mut res) };
+    if kod != 0 {
+        let opis = match kod {
+            libc::EAI_NONAME => "[Errno -2] Name or service not known".to_owned(),
+            libc::EAI_AGAIN => "[Errno -3] Temporary failure in name resolution".to_owned(),
+            libc::EAI_SYSTEM => io::Error::last_os_error().to_string(),
+            _ => {
+                let tekst = unsafe { CStr::from_ptr(libc::gai_strerror(kod)) };
+                format!("[Errno {kod}] {}", tekst.to_string_lossy())
+            }
+        };
+        return Err(BladLink::zwykly(format!("nie znam adresu {host} (DNS: {opis})")));
+    }
+    let mut wynik = Vec::new();
+    let mut p = res;
+    while !p.is_null() {
+        let ai = unsafe { &*p };
+        let mut buf = [0u8; 256];
+        let n = unsafe {
+            libc::getnameinfo(
+                ai.ai_addr,
+                ai.ai_addrlen,
+                buf.as_mut_ptr() as *mut c_char,
+                buf.len() as libc::socklen_t,
+                std::ptr::null_mut(),
+                0,
+                libc::NI_NUMERICHOST,
+            )
+        };
+        if n == 0 {
+            let s = unsafe { CStr::from_ptr(buf.as_ptr() as *const c_char) }
+                .to_string_lossy()
+                .into_owned();
+            if !wynik.contains(&s) {
+                wynik.push(s);
+            }
         }
-    };
+        p = ai.ai_next;
+    }
+    unsafe { libc::freeaddrinfo(res) };
+    Ok(wynik)
+}
+
+#[cfg(not(unix))]
+fn adresy_hosta(host: &str) -> Result<Vec<String>, BladLink> {
+    let iter = (host, 0u16)
+        .to_socket_addrs()
+        .map_err(|e| BladLink::zwykly(format!("nie znam adresu {host} (DNS: {})", opis_dns(&e))))?;
     let mut widziane = HashSet::new();
     let mut adresy = Vec::new();
     for a in iter {
@@ -601,6 +652,11 @@ fn adres_publiczny(host: &str) -> Result<(), BladLink> {
             adresy.push(s);
         }
     }
+    Ok(adresy)
+}
+
+fn adres_publiczny(host: &str) -> Result<(), BladLink> {
+    let adresy = adresy_hosta(host)?;
     for a in adresy {
         let bez = a.split('%').next().unwrap_or(a.as_str());
         let ip: IpAddr = match bez.parse() {
@@ -809,11 +865,10 @@ fn blad_ytdlp(stderr: &str) -> BladLink {
 
 fn sufiks_pathlib(p: &Path) -> String {
     let nazwa = system::nazwa(p).to_string_lossy();
-    if let Some(i) = nazwa.rfind('.') {
-        if i > 0 && i + 1 < nazwa.len() {
+    if let Some(i) = nazwa.rfind('.')
+        && i > 0 && i + 1 < nazwa.len() {
             return nazwa[i..].to_owned();
         }
-    }
     String::new()
 }
 
@@ -1196,12 +1251,12 @@ fn _wpis(t: &Map<String, Value>) -> Result<Map<String, Value>, BladLink> {
     };
     let imie = autor
         .get("name")
-        .filter(|v| prawdziwa(*v))
+        .filter(|v| prawdziwa(v))
         .map(tekst_pythona)
         .unwrap_or_default();
     let konto = autor
         .get("screen_name")
-        .filter(|v| prawdziwa(*v))
+        .filter(|v| prawdziwa(v))
         .map(tekst_pythona)
         .unwrap_or_else(|| "?".to_owned());
     let autor_tekst = system::py_strip(&format!("{imie} (@{konto})")).to_owned();
@@ -1277,19 +1332,19 @@ fn _wpis(t: &Map<String, Value>) -> Result<Map<String, Value>, BladLink> {
                 obiekt.get("url").cloned().unwrap_or(Value::Null),
             );
         }
-        if let Some(v) = obiekt.get("duration").filter(|v| prawdziwa(*v)) {
+        if let Some(v) = obiekt.get("duration").filter(|v| prawdziwa(v)) {
             let d = float_py(v)?;
             e.insert("dlugosc_s".to_owned(), Value::from(zaokraglij(d, 1)));
         }
-        let szerokosc = obiekt.get("width").filter(|v| prawdziwa(*v));
-        let wysokosc = obiekt.get("height").filter(|v| prawdziwa(*v));
+        let szerokosc = obiekt.get("width").filter(|v| prawdziwa(v));
+        let wysokosc = obiekt.get("height").filter(|v| prawdziwa(v));
         if let (Some(sz), Some(wy)) = (szerokosc, wysokosc) {
             e.insert(
                 "wymiary".to_owned(),
                 Value::String(format!("{}x{}", tekst_pythona(sz), tekst_pythona(wy))),
             );
         }
-        if let Some(v) = obiekt.get("altText").filter(|v| prawdziwa(*v)) {
+        if let Some(v) = obiekt.get("altText").filter(|v| prawdziwa(v)) {
             e.insert("opis".to_owned(), v.clone());
         }
         media.push(Value::Object(e));
@@ -1297,13 +1352,13 @@ fn _wpis(t: &Map<String, Value>) -> Result<Map<String, Value>, BladLink> {
     if !media.is_empty() {
         w.insert("media".to_owned(), Value::Array(media));
     }
-    if let Some(v) = t.get("replying_to").filter(|v| prawdziwa(*v)) {
+    if let Some(v) = t.get("replying_to").filter(|v| prawdziwa(v)) {
         w.insert(
             "odpowiedz_na".to_owned(),
             Value::String(format!("@{}", tekst_pythona(v))),
         );
     }
-    if let Some(v) = t.get("community_note").filter(|v| prawdziwa(*v)) {
+    if let Some(v) = t.get("community_note").filter(|v| prawdziwa(v)) {
         let uwaga = match v {
             Value::Object(m) => m.get("text").cloned().unwrap_or(Value::Null),
             inne => Value::String(tekst_pythona(inne)),
@@ -1356,7 +1411,7 @@ fn parsuj_fxtwitter(dane: &Value) -> Result<Map<String, Value>, BladLink> {
                 "wpis jest prywatny (konto chronione): bez logowania go nie zobaczę",
             ));
         }
-        let wiadomosc = mapa.get("message").filter(|v| prawdziwa(*v));
+        let wiadomosc = mapa.get("message").filter(|v| prawdziwa(v));
         let wybor = wiadomosc.unwrap_or(&kod);
         return Err(BladLink::zwykly(format!(
             "fxtwitter nie oddał wpisu: {}",
@@ -1372,11 +1427,10 @@ fn parsuj_fxtwitter(dane: &Value) -> Result<Map<String, Value>, BladLink> {
         let q_wpis = _wpis(q)?;
         let mut cytowany = Map::new();
         for klucz in ["autor", "data", "tekst", "url", "media"] {
-            if let Some(v) = q_wpis.get(klucz) {
-                if prawdziwa(v) {
+            if let Some(v) = q_wpis.get(klucz)
+                && prawdziwa(v) {
                     cytowany.insert(klucz.to_owned(), v.clone());
                 }
-            }
         }
         w.insert("cytowany".to_owned(), Value::Object(cytowany));
     }
@@ -1489,7 +1543,7 @@ fn parsuj_ytdlp(d: &Map<String, Value>) -> Result<Map<String, Value>, BladLink> 
         }
     }
     w.insert("metryki".to_owned(), Value::Object(metryki));
-    if let Some(v) = d.get("tags").filter(|v| prawdziwa(*v)) {
+    if let Some(v) = d.get("tags").filter(|v| prawdziwa(v)) {
         let lista: Vec<Value> = match v {
             Value::Array(a) => a.iter().take(12).cloned().collect(),
             Value::String(s) => s.chars().take(12).map(|c| Value::String(c.to_string())).collect(),
@@ -1503,7 +1557,7 @@ fn parsuj_ytdlp(d: &Map<String, Value>) -> Result<Map<String, Value>, BladLink> 
         };
         w.insert("tagi".to_owned(), Value::Array(lista));
     }
-    if let Some(v) = d.get("chapters").filter(|v| prawdziwa(*v)) {
+    if let Some(v) = d.get("chapters").filter(|v| prawdziwa(v)) {
         let lista = match v {
             Value::Array(a) => a.clone(),
             inne => {
@@ -1516,7 +1570,7 @@ fn parsuj_ytdlp(d: &Map<String, Value>) -> Result<Map<String, Value>, BladLink> 
         let mut rozdzialy: Vec<Value> = Vec::new();
         for c in lista.into_iter().take(30) {
             let obj = jako_obiekt(&c)?;
-            let start = match obj.get("start_time").filter(|v| prawdziwa(*v)) {
+            let start = match obj.get("start_time").filter(|v| prawdziwa(v)) {
                 Some(v) => int_py(v)?,
                 None => 0,
             };
@@ -1563,7 +1617,7 @@ fn parsuj_ytdlp(d: &Map<String, Value>) -> Result<Map<String, Value>, BladLink> 
             Value::Array(napisy.into_iter().take(10).map(Value::String).collect()),
         );
     }
-    if let Some(v) = d.get("is_live").filter(|v| prawdziwa(*v)) {
+    if let Some(v) = d.get("is_live").filter(|v| prawdziwa(v)) {
         let _ = v;
         w.insert("na_zywo".to_owned(), Value::Bool(true));
     }
@@ -1693,8 +1747,8 @@ fn znaki(surowe: &[u8], typ: &str) -> String {
         .map(|m| m.as_str().to_owned());
     if kod.is_none() {
         let koniec = surowe.len().min(4000);
-        if let Some(c) = RE_META.captures(&surowe[..koniec]) {
-            if let Some(m) = c.get(1) {
+        if let Some(c) = RE_META.captures(&surowe[..koniec])
+            && let Some(m) = c.get(1) {
                 kod = Some(
                     m.as_bytes()
                         .iter()
@@ -1702,7 +1756,6 @@ fn znaki(surowe: &[u8], typ: &str) -> String {
                         .collect(),
                 );
             }
-        }
     }
     let kod = kod.unwrap_or_else(|| "utf-8".to_owned());
     profiles_seo_check::odpowiedz_tekst(surowe, &format!("charset={kod}"))
@@ -2069,7 +2122,7 @@ pub fn uruchom(argv: &[String]) -> i32 {
             "blad".to_owned(),
             Value::String("podaj co najmniej jeden link".to_owned()),
         );
-        println!("{}", json_zwiezly(&Value::Object(w)));
+        println!("{}", dumps(&Value::Object(w), false, false, None));
         return 2;
     }
     let katalog = match pola.get("katalog").and_then(Value::as_str) {

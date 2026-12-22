@@ -197,8 +197,8 @@ fn urlsplit_hostname(url: &str) -> Option<String> {
         .filter(|c| !matches!(c, '\t' | '\r' | '\n'))
         .collect();
     let mut reszta = tekst.as_str();
-    if let Some(i) = reszta.find(':') {
-        if i > 0 {
+    if let Some(i) = reszta.find(':')
+        && i > 0 {
             let kandydat = &reszta[..i];
             if kandydat.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
                 && kandydat
@@ -208,10 +208,7 @@ fn urlsplit_hostname(url: &str) -> Option<String> {
                 reszta = &reszta[i + 1..];
             }
         }
-    }
-    let Some(po) = reszta.strip_prefix("//") else {
-        return None;
-    };
+    let po = reszta.strip_prefix("//")?;
     let koniec = po.find(['/', '?', '#']).unwrap_or(po.len());
     let netloc = &po[..koniec];
     let hostinfo = netloc.rsplit_once('@').map_or(netloc, |(_, h)| h);
@@ -773,11 +770,11 @@ fn podsumowanie(out: &Path) -> Result<serde_json::Value, Blad> {
             }
             let mut examples = Vec::new();
             for b in broken.iter().take(10) {
-                let url = pole(*b, "url")
+                let url = pole(b, "url")
                     .map_err(|e| e.to_string())?
                     .map(tekst_pythona)
                     .unwrap_or_else(|| "None".to_owned());
-                let status = pole(*b, "status")
+                let status = pole(b, "status")
                     .map_err(|e| e.to_string())?
                     .map(tekst_pythona)
                     .unwrap_or_else(|| "None".to_owned());
@@ -802,7 +799,7 @@ fn podsumowanie(out: &Path) -> Result<serde_json::Value, Blad> {
                 let mut przyklady = Vec::new();
                 for n in niesprawdzone.iter().take(5) {
                     przyklady.push(
-                        pole(*n, "url")
+                        pole(n, "url")
                             .map_err(|e| e.to_string())?
                             .cloned()
                             .unwrap_or(Value::Null),
