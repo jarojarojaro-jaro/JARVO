@@ -367,7 +367,7 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value, stan: &Stan, most: &Arc<Most>) ->
         "stale" => Ok(stale_json()),
         "rola_zasad" => {
             let rola = tekst_opcjonalny(wiadomosc, "rola");
-            let typ = tekst_opcjonalny(wiadomosc, "typ");
+            let typ = tekst_opcjonalny(wiadomosc, "typ_pola");
             Ok(Value::String(rola_zasad(&rola, &typ)))
         }
         "adres_z_paska" => {

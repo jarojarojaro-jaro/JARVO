@@ -123,7 +123,7 @@ class _Most:
             self._nastepne_id += 1
             oczekiwanie = {"zdarzenie": threading.Event(), "wynik": None, "blad": None}
             self._oczekujace[ident] = oczekiwanie
-        wiadomosc = {"typ": "zadanie", "id": ident, "op": op, **argumenty}
+        wiadomosc = {"typ": "zadanie", "zadanie_id": ident, "op": op, **argumenty}
         if not self._wyslij(wiadomosc):
             with self._stan:
                 self._oczekujace.pop(ident, None)

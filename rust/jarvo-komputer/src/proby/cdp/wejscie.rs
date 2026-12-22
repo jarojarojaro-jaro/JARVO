@@ -186,7 +186,7 @@ pub(crate) fn sesja_nowa(probe: &Probe, msg: &Value) -> Result<Value, BladProby>
                     Ok(dane) if dane.is_empty() => break,
                     Ok(dane) => {
                         let b64 = base64::engine::general_purpose::STANDARD.encode(&dane);
-                        most.zdarzenie("sesja_wyjscie", json!({"sesja_id": numer, "dane": b64}));
+                        most.zdarzenie("sesja_wyjscie", json!({"sesja_id": id, "dane": b64}));
                     }
                     Err(_) => {
                         if stop_p.load(Ordering::SeqCst) {
@@ -198,9 +198,9 @@ pub(crate) fn sesja_nowa(probe: &Probe, msg: &Value) -> Result<Value, BladProby>
             }
         });
     let wpis = Arc::new(SesjaProby { sesja, klient, stop });
-    w.sesje.lock().unwrap_or_else(|e| e.into_inner()).insert(numer, wpis);
+    w.sesje.lock().unwrap_or_else(|e| e.into_inner()).insert(id, wpis);
     Ok(json!({
-        "sesja_id": numer,
+        "sesja_id": id,
         "numer": numer,
         "klucz_ekranu": klucz,
     }))

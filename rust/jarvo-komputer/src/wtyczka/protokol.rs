@@ -61,6 +61,19 @@ fn obsluz_linie(dane: &[u8]) -> Value {
     let mut env = Env::z_zadania(obj.get("env").and_then(Value::as_object));
     let mut zmiany = EnvZmiany::default();
     let wynik: Result<(Value, EnvZmiany), BladW> = match op.as_str() {
+        #[cfg(feature = "proby")]
+        "proba_wygas_3ds" | "proba_nagranie" => {
+            let sid = obj.get("session_id").and_then(Value::as_str).unwrap_or("");
+            let c = klient::znajdz(sid).expect("brak klienta próby");
+            let mut stan = c.dane.lock().unwrap_or_else(|e| e.into_inner());
+            if op == "proba_wygas_3ds" {
+                let (_, _, termin) = stan.poczta_3ds.as_mut().expect("brak aktywnej pary 3DS");
+                *termin = std::time::Instant::now();
+                Ok((Value::Null, zmiany))
+            } else {
+                Ok((Value::Array(stan.nagranie.clone()), zmiany))
+            }
+        }
         "grupa_ekranu" => ekran::zapewnij_grupe(pid, &mut env).map(|zm| {
             let klucz = env.get(GRUPA_ENV).unwrap_or("").to_owned();
             (Value::String(klucz), zm)

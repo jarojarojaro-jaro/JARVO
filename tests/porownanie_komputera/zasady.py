@@ -398,7 +398,7 @@ class _ModulSterownika:
     Sterownik = _Sterownik
 
     def rola_zasad(self, rola_cdp: str, typ: str = "") -> str:
-        return str(_most().zadanie("rola_zasad", rola=rola_cdp, typ=typ))
+        return str(_most().zadanie("rola_zasad", rola=rola_cdp, typ_pola=typ))
 
     def adres_z_paska(self, tekst: str) -> str | None:
         return _most().zadanie("adres_z_paska", tekst=tekst)

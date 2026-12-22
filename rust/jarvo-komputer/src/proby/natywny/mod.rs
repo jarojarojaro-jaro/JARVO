@@ -308,7 +308,7 @@ pub(crate) fn main() -> i32 {
         match typ.as_str() {
             "odpowiedz" => most.przyjmij_odpowiedz(&wiadomosc),
             "zadanie" => {
-                let id = wiadomosc.get("id").and_then(Value::as_u64).unwrap_or(0);
+                let id = wiadomosc.get("zadanie_id").and_then(Value::as_u64).unwrap_or(0);
                 let op = wiadomosc.get("op").and_then(Value::as_str).unwrap_or("").to_owned();
                 if op == "koniec" {
                     most.zamknij_pytania();

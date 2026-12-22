@@ -915,7 +915,7 @@ class SesjaNatywna:
     @property
     def klucz_ekranu(self):
         try:
-            return _most().zadanie("sesja_klucz", sesja_id=self._id)
+            return _most().zadanie("sesja_klucz", wejscie_id=self._wej._id, sesja_id=self._id)
         except Exception:  # noqa: sesja mogła się już zamknąć
             return self._klucz
 
@@ -930,8 +930,8 @@ class SesjaNatywna:
             linia = linia.encode("utf-8")
         if self._zamknieta:
             return
-        _most().zadanie("sesja_dane", sesja_id=self._id,
-                        dane=base64.b64encode(bytes(linia)).decode("ascii"))
+        _most().zadanie("sesja_dane", wejscie_id=self._wej._id, sesja_id=self._id,
+                        dane=base64.b64encode(bytes(linia) + b"\n").decode("ascii"))
 
     def obsluz(self) -> None:
         try:
@@ -944,11 +944,8 @@ class SesjaNatywna:
                     break
                 if isinstance(dane, str):
                     dane = dane.encode("utf-8")
-                try:
-                    _most().zadanie("sesja_dane", sesja_id=self._id,
-                                    dane=base64.b64encode(bytes(dane)).decode("ascii"))
-                except Exception:  # noqa: BLE001
-                    break
+                _most().zadanie("sesja_dane", wejscie_id=self._wej._id, sesja_id=self._id,
+                                dane=base64.b64encode(dane).decode("ascii"))
         finally:
             self.zamknij()
 
@@ -963,7 +960,7 @@ class SesjaNatywna:
         except Exception:  # noqa: BLE001
             pass
         try:
-            _most().zadanie("sesja_zamknij", sesja_id=self._id)
+            _most().zadanie("sesja_zamknij", wejscie_id=self._wej._id, sesja_id=self._id)
         except Exception:  # noqa: BLE001
             pass
         try:

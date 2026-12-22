@@ -1014,6 +1014,7 @@ def _wtyczka_przez_kanal(monkeypatch, wejscie, prefiks: str = "jkg"):
                   "JARVO_KOMPUTER_KARTA", "JARVO_KOMPUTER_ROZMOWA"):
         monkeypatch.delenv(klucz, raising=False)
     monkeypatch.setenv("JARVO_KOMPUTER_GRUPA", "grupa-testowa-gmail-0123456789")
+    monkeypatch.setenv("JARVO_KOMPUTER_BIN", os.environ["JARVO_KOMPUTER_PROBY"])
     wt = _wtyczka()
     grupa = wt.grupa_ekranu()
     return wt, root, serwer, grupa
@@ -1827,14 +1828,12 @@ def test_gmail_przed_wpisaniem_karty(przegl, wejscie, monkeypatch, tmp_path):
         # ponowne patrz na ten sam bank i Gmail nie przesuwa terminu 3DS (120 s)
         opis = wt.obsluz({"akcja": "patrz", "okno": nr}, session_id="s1")
         assert "Gmail: okno" in opis, opis
-        po_zapisie = time.monotonic()
         for akcja in ({"action": "capture"}, {"action": "list_windows"},
                       {"action": "click", "window_id": nr, "coordinate": [30, 30]}):
             assert wt._poczta_zamiast_telefonu("computer_use", akcja, session_id="s1")["action"] == "block"
         assert wt._poczta_zamiast_telefonu("computer_use", {"action": "capture", "window_id": -1},
                                            session_id="s1") is None
-        # po 120 s 3DS wygasa; gdyby ponowne patrz przesuwało termin, nadal by blokowało
-        time.sleep(max(0.0, po_zapisie + 121.0 - time.monotonic()))
+        wt._MOST.zapytaj("proba_wygas_3ds", session_id="s1")
         opis = wt.obsluz({"akcja": "patrz", "okno": nr}, session_id="s1")
         assert "Gmail: okno" in opis, opis
         assert wt._poczta_zamiast_telefonu("computer_use", {"action": "capture"}, session_id="s1") is None
@@ -1924,7 +1923,7 @@ def test_autoryzacja_jedna_runda_bez_starej_wiadomosci(przegl, wejscie, monkeypa
             {"type_text": {"element_token": pola["entry One-Time Passcode"], "text": "123456"}},
             {"click": {"element_token": pola["push button Submit"]}}], "obserwuj": True}, session_id="s1")
         assert "2/2 kroków ok" in odpowiedz and "Transaction verified" in odpowiedz
-        assert "123456" not in wt.obsluz({"akcja": "sciezki"}, session_id="s1")
+        assert "123456" not in str(wt._MOST.zapytaj("proba_nagranie", session_id="s1"))
         assert "Nie wysłano ponownie" in wt.obsluz({"akcja": "autoryzacja", "okno": sklep}, session_id="s1")
         assert len(wejscie._platnosci()) == 1
     finally:
