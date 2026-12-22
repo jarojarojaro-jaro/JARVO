@@ -38,7 +38,7 @@ Wersję Rusta przypina [`rust-toolchain.toml`](rust-toolchain.toml) (rustup pobi
 ## Panel
 
 Nadzorca programu `jarvo` uruchamia go na porcie panelu (`JARVO_PANEL_PORT`, domyślnie 9119).
-Dashboard Hermesa stoi za panelem na prywatnym porcie (`JARVO_HERMES_PORT`, domyślnie 9121, a gdy panel ma 9121, to 9122),
+Dashboard Hermesa stoi za panelem na prywatnym porcie (`JARVO_HERMES_PORT`, domyślnie pierwszy wolny od 9121),
 jako ukryta usługa `hermes-panel`: ma `HERMES_DASHBOARD_SESSION_TOKEN` równy losowemu `JARVO_PANEL_KEY`
 (co najmniej 32 bajty), `JARVO_HQ_SILNIK=0` i `JARVO_HQ_SIEC=0`, a jego stan trafia do
 `<stan>/nadzorca-ukryte.json`, nie do `nadzorca.json`, więc `jarvo status` i `doctor` widzą tylko panel.

@@ -213,14 +213,6 @@ impl GlowneZaleznosci for Zaleznosci {
         }
     }
 
-    fn szerokosc_terminala(&self) -> usize {
-        std::env::var("COLUMNS")
-            .ok()
-            .and_then(|s| s.trim().parse::<usize>().ok())
-            .filter(|n| *n > 0)
-            .unwrap_or(80)
-    }
-
     fn tlumacz(&self, tekst: &str) -> String {
         tlumacz_argparse(tekst)
     }

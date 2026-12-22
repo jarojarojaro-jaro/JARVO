@@ -68,7 +68,8 @@ pub fn przygotuj(
             zmiany.push(plik_nazwa);
         }
     }
-    for nazwa in WSZYSTKIE {
+    // jarvo-klucz: program sprzed klucza z `jarvo panel klucz`, po aktualizacji zostawał z dawnej wersji
+    for nazwa in WSZYSTKIE.into_iter().chain(["jarvo-klucz"]) {
         let plik_nazwa = nazwa_pliku(nazwa);
         let p = system::pathlib(bin_dir.join(&plik_nazwa).as_os_str());
         if !chce.contains(&nazwa) && istnieje(&p)? {

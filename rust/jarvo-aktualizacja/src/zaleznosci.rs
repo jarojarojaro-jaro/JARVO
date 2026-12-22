@@ -1043,7 +1043,13 @@ impl Zaleznosci for ZaleznosciNatywne {
         self.argv_wersji(u, app, argumenty, env, &["-I", "-u", "-X", "utf8"])
     }
 
-    fn zainstaluj_wersje(&mut self, u: &Uklad, app: &Path, _opcje: &[String]) -> Result<Option<i32>, BladAkt> {
+    fn zainstaluj_wersje(
+        &mut self,
+        u: &Uklad,
+        app: &Path,
+        _opcje: &[String],
+        klucz: Option<&str>,
+    ) -> Result<Option<i32>, BladAkt> {
         if binarka_natywna(app).is_some() {
             return Ok(None);
         }
@@ -1051,7 +1057,7 @@ impl Zaleznosci for ZaleznosciNatywne {
             if czy_kod_biezacy(app) {
                 return Ok(None);
             }
-            let bin = crate::wydanie::zapewnij(app)?;
+            let bin = crate::wydanie::zapewnij(app, klucz)?;
             let bin = system::pathlib(bin.as_os_str());
             if !bin.is_file() {
                 return Err(brak_pliku_wersji(format!(
@@ -1225,7 +1231,7 @@ mod testy {
             .unwrap_err();
         assert_eq!(blad.typ(), "FileNotFoundError");
         assert!(blad.tekst().contains("python313"), "{}", blad.tekst());
-        let blad = d.zainstaluj_wersje(&u, &app, &[]).unwrap_err();
+        let blad = d.zainstaluj_wersje(&u, &app, &[], None).unwrap_err();
         assert_eq!(blad.typ(), "FileNotFoundError");
         assert!(blad.tekst().contains("python313"), "{}", blad.tekst());
         let blad = d.python_jarva(&u).unwrap_err();
@@ -1244,7 +1250,7 @@ mod testy {
             .unwrap_err();
         assert_eq!(blad.typ(), "FileNotFoundError");
         assert!(blad.tekst().contains("brak instalatora"), "{}", blad.tekst());
-        let blad = d.zainstaluj_wersje(&u, &app, &[]).unwrap_err();
+        let blad = d.zainstaluj_wersje(&u, &app, &[], None).unwrap_err();
         assert_eq!(blad.typ(), "FileNotFoundError");
         assert!(blad.tekst().contains("brak instalatora"), "{}", blad.tekst());
     }
@@ -1274,7 +1280,7 @@ mod testy {
         wersja_python(&app);
         let bin = wersja_natywna(&app);
         let mut d = ZaleznosciNatywne::nowy();
-        assert!(d.zainstaluj_wersje(&u, &app, &[]).unwrap().is_none());
+        assert!(d.zainstaluj_wersje(&u, &app, &[], None).unwrap().is_none());
         let argv = d
             .polecenie_wersji(&u, &app, &["doctor".to_owned(), "--json".to_owned()], &Map::new())
             .unwrap();
@@ -1298,17 +1304,17 @@ mod testy {
         let natywna = u.program.join("app").join("natywna");
         wersja_natywna(&natywna);
         assert!(
-            d.zainstaluj_wersje(&u, &natywna, &["--bez-startu".to_owned()])
+            d.zainstaluj_wersje(&u, &natywna, &["--bez-startu".to_owned()], None)
                 .unwrap()
                 .is_none()
         );
         let python_app = u.program.join("app").join("python");
         wersja_python(&python_app);
         python313(&u);
-        assert!(d.zainstaluj_wersje(&u, &python_app, &[]).unwrap().is_none());
+        assert!(d.zainstaluj_wersje(&u, &python_app, &[], None).unwrap().is_none());
         let pusty = u.program.join("app").join("pusty");
         fs::create_dir_all(&pusty).unwrap();
-        let blad = d.zainstaluj_wersje(&u, &pusty, &[]).unwrap_err();
+        let blad = d.zainstaluj_wersje(&u, &pusty, &[], None).unwrap_err();
         assert_eq!(blad.typ(), "FileNotFoundError");
         assert!(blad.tekst().contains("brak instalatora"), "{}", blad.tekst());
     }
