@@ -58,6 +58,7 @@ GetExtendedTcpTable
 GetLogicalDrives
 GetOEMCP
 GetOverlappedResult
+GetProcessMemoryInfo
 GetSecurityInfo
 GetSidSubAuthority
 GetSidSubAuthorityCount
@@ -82,6 +83,7 @@ Lock
 Mesher
 MethodType
 MockTransport
+Module
 ModuleType
 NamedTemporaryFile
 OpenKey
@@ -99,6 +101,7 @@ RLock
 Random
 ReadFile
 RobotFileParser
+Runner
 SHGetFolderPathW
 STARTUPINFO
 S_IMODE
@@ -161,6 +164,7 @@ __setattr__
 __setitem__
 _current_frames
 _read_all
+_registry_lookup
 _replace
 abort
 accumulate
@@ -223,6 +227,7 @@ bisect_right
 boot_time
 bounding_box
 browser_vault_fill
+build_request
 bus_get_sync
 byref
 byteswap
@@ -276,6 +281,7 @@ cumsum
 current_task
 current_thread
 cvtColor
+date_time_string
 decode
 decompress
 dedent
@@ -305,6 +311,7 @@ enable_padding
 enable_truncation
 encode_batch
 end_headers
+endheaders
 endswith
 ensure_future
 enter_context
@@ -384,6 +391,7 @@ get_class_group_name
 get_class_instance_name
 get_close_matches
 get_component_iface
+get_config_var
 get_content_charset
 get_current_value
 get_data_path
@@ -400,12 +408,14 @@ get_inheritable
 get_inputs
 get_last_error
 get_library_path
+get_list
 get_matching_blocks
 get_messages
 get_meta
 get_nowait
 get_osfhandle
 get_outputs
+get_path
 get_pid
 get_pixels
 get_platform
@@ -428,6 +438,7 @@ getcwd
 getdata
 getexif
 getframerate
+getheaders
 gethostname
 getinfo
 getloadavg
@@ -516,10 +527,12 @@ isspace
 issym
 isupper
 iter
+iter_raw
 iteration
 iterdir
 itertext
 ix_
+joinpath
 lexists
 lifespan_class
 limit_denominator
@@ -561,6 +574,7 @@ module_from_spec
 monotonic_ns
 most_common
 move_to_end
+multi_items
 namelist
 ndim
 new_context
@@ -603,10 +617,13 @@ ptp
 put
 put_along_axis
 put_nowait
+putheader
+putrequest
 qsize
 quantize
 query_selector
 radians
+raise_for_status
 raise_signal
 raises
 randbytes
@@ -672,6 +689,7 @@ send_bytes
 send_error
 send_header
 send_response
+send_response_only
 send_signal
 send_text
 sendall

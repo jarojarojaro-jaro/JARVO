@@ -2,6 +2,7 @@
 //! sprawdzenie `/zdrowie` po HTTP na 127.0.0.1 z tokenem w nagłówku `Authorization`.
 
 use std::cell::{Cell, RefCell};
+use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
@@ -9,15 +10,46 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
+use jarvo_fundament::blad::Blad;
 use jarvo_fundament::json::{float_json, prawdziwa, tekst_pythona};
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::system;
 
-use crate::skarbiec::pid_zyje;
+use crate::skarbiec::{MAX_ZNAKOW_WEKTORA, pid_zyje};
 
 const WEKTORY_STAN: &str = "wektory.json";
 const WEKTORY_CZAS_S: f64 = 0.3;
 const MAX_ODPOWIEDZI: usize = 32 << 20;
+
+/// Wspólny styk osadzacza wektorów: `KlientWektorow` i klient z `hermes` w `jarvo-wiedza`.
+pub trait Osadzacz: fmt::Debug {
+    /// Identyfikator modelu; pusty oznacza brak wektorów.
+    fn model(&self) -> String;
+
+    /// Znormalizowane wektory tekstów albo `None`.
+    fn osadz(&self, teksty: &[String], czas_s: Option<f64>) -> Result<Option<Vec<Vec<f32>>>, Blad>;
+
+    /// Czy osadzacz ma ranking po stronie usługi (`najblizsze` w Pythonie).
+    fn ma_najblizsze(&self) -> bool {
+        false
+    }
+
+    /// Katalog stanu, z którego osadzacz czyta wektory (`stan` w Pythonie).
+    fn stan(&self) -> Option<&Path> {
+        None
+    }
+
+    /// Ranking notatek po stronie usługi (`najblizsze` w Pythonie).
+    fn najblizsze(
+        &self,
+        _teksty: &[String],
+        _n: usize,
+        _zakres: &[String],
+        _czas_s: Option<f64>,
+    ) -> Result<Option<Vec<(String, f64)>>, Blad> {
+        Ok(None)
+    }
+}
 
 /// Klient usługi wektorów (pola zmieniane przy błędzie przez `Cell`/`RefCell`, jak w Pythonie).
 #[derive(Debug)]
@@ -118,6 +150,16 @@ impl KlientWektorow {
         self.model.clone()
     }
 
+    /// Ustawienie modelu w testach (`k.model = ...` w Pythonie).
+    pub fn ustaw_model(&mut self, model: String) {
+        self.model = model;
+    }
+
+    /// Ustawienie tokenu w testach (`k.token = ...` w Pythonie).
+    pub fn ustaw_token(&mut self, token: String) {
+        self.token = token;
+    }
+
     fn zapisz_blad_io(&self, e: &io::Error) {
         let nazwa = match e.kind() {
             io::ErrorKind::ConnectionRefused => "ConnectionRefusedError",
@@ -140,7 +182,7 @@ impl KlientWektorow {
         *self.blad.borrow_mut() = format!("usługa wektorów: {nazwa}");
     }
 
-    fn zapytaj(&self, metoda: &str, sciezka: &str, cialo: Option<&Value>, czas_s: Option<f64>) -> Option<Value> {
+    pub fn zapytaj(&self, metoda: &str, sciezka: &str, cialo: Option<&Value>, czas_s: Option<f64>) -> Option<Value> {
         if !self.dostepny() {
             return None;
         }
@@ -343,7 +385,51 @@ impl KlientWektorow {
     }
 }
 
-fn wektor_z_bajtow(b: &[u8]) -> Vec<f32> {
+impl Osadzacz for KlientWektorow {
+    fn model(&self) -> String {
+        KlientWektorow::model(self)
+    }
+
+    fn osadz(&self, teksty: &[String], czas_s: Option<f64>) -> Result<Option<Vec<Vec<f32>>>, Blad> {
+        Ok(KlientWektorow::osadz(self, teksty, czas_s))
+    }
+
+    fn ma_najblizsze(&self) -> bool {
+        true
+    }
+
+    fn stan(&self) -> Option<&Path> {
+        Some(KlientWektorow::stan(self))
+    }
+
+    fn najblizsze(
+        &self,
+        teksty: &[String],
+        n: usize,
+        zakres: &[String],
+        czas_s: Option<f64>,
+    ) -> Result<Option<Vec<(String, f64)>>, Blad> {
+        Ok(KlientWektorow::najblizsze(self, teksty, n, zakres, czas_s))
+    }
+}
+
+/// `tekst_wektora(tytul, streszczenie, tresc)`: tekst notatki dla modelu e5.
+pub fn tekst_wektora(tytul: &str, streszczenie: &str, tresc: &str) -> String {
+    let poczatek: String = tresc.chars().take(MAX_ZNAKOW_WEKTORA).collect();
+    format!("passage: {tytul}. {streszczenie} {poczatek}")
+}
+
+/// `wektor_do_bajtow(v)`: float32 little-endian.
+pub fn wektor_do_bajtow(v: &[f32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(v.len() * 4);
+    for x in v {
+        out.extend_from_slice(&x.to_le_bytes());
+    }
+    out
+}
+
+/// `wektor_z_bajtow(b)`: float32 little-endian z bajtów, bez reszty niepełnego float-a.
+pub fn wektor_z_bajtow(b: &[u8]) -> Vec<f32> {
     let dl = b.len() - b.len() % 4;
     b[..dl]
         .as_chunks::<4>()
@@ -353,7 +439,8 @@ fn wektor_z_bajtow(b: &[u8]) -> Vec<f32> {
         .collect()
 }
 
-fn dekoduj_base64(s: &str) -> Option<Vec<u8>> {
+/// Dekodowanie standardowego base64 (jak `base64.b64decode`) z pominięciem białych znaków.
+pub fn dekoduj_base64(s: &str) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     let mut buf: u32 = 0;
     let mut bits: u32 = 0;

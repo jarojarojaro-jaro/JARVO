@@ -11,7 +11,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::LazyLock;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use regex::{Captures, Regex};
 use serde_json::{Map, Value};
@@ -19,11 +19,15 @@ use unicode_normalization::UnicodeNormalization;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{float_json, parsuj, prawdziwa, tekst_pythona, zaokraglij};
-use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::tekst::{linie, zloz};
+use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezki::{MACOS, WINDOWS};
 use jarvo_fundament::system;
-use jarvo_fundament::tekst::{linie, zloz};
+
+#[cfg(test)]
+#[path = "zamiana_testy.rs"]
+mod zamiana_testy;
 
 /// Maksymalna długość ścieżki notatki (Windows bez LongPathsEnabled).
 pub const MAX_SCIEZKI: usize = 240;
@@ -47,6 +51,12 @@ pub const ZNACZNIK_BLOKADY: &str = "wiedza.lock";
 pub const PLIK_ZAMKA: &str = "wiedza.zamek";
 /// Starszy znacznik blokady to resztka po awarii.
 pub const BLOKADA_STARA_S: f64 = 2.0 * 3600.0;
+/// WinError, przy których `os.replace` na Windows bywa chwilowo zablokowany (5, 32, 33).
+const ZAJETY_PLIK: [i32; 3] = [5, 32, 33];
+/// Liczba prób zamiany pliku (Python `PROBY_ZAMIANY`).
+const PROBY_ZAMIANY: i32 = 10;
+/// Odstęp po nieudanej próbie rośnie o 50 ms (Python `0.05 * (proba + 1)`).
+const KROK_ZAMIANY_MS: u64 = 50;
 
 /// Opis folderu skarbca (`FOLDERY_SKARBCA` z `wiedza.py`).
 #[derive(Debug, Clone, Copy)]
@@ -570,7 +580,7 @@ pub fn nazwa_pliku(tytul: &str) -> String {
             poprzednia_spacja = false;
         }
     }
-    let s = sklejone.trim_matches([' ', '.', '-']);
+    let s = sklejone.trim_matches(|c| c == ' ' || c == '.' || c == '-');
     let s: String = s.chars().take(70).collect();
     let s = s.trim_end_matches([' ', '.', '-']);
     let s = if s.is_empty() { "notatka" } else { s };
@@ -636,9 +646,99 @@ pub fn wstaw_streszczenie(tresc: &str, streszczenie: &str) -> String {
     }
 }
 
+/// WinError błędu (`None` poza Windows, jak brak atrybutu `winerror` w Pythonie).
+fn winerror_z(e: &io::Error, windows: bool) -> Option<i32> {
+    if windows { e.raw_os_error() } else { None }
+}
+
+fn zajety_plik_z(e: &io::Error, windows: bool) -> bool {
+    winerror_z(e, windows).is_some_and(|kod| ZAJETY_PLIK.contains(&kod))
+}
+
+/// Pętla `zamien_plik` z wstrzykiwaną podmianą i snem (testy bez prawdziwego czekania).
+fn zamien_plik_z(
+    zrodlo: &Path,
+    cel: &Path,
+    windows: bool,
+    podmien: &mut dyn FnMut(&Path, &Path) -> io::Result<()>,
+    spij: &mut dyn FnMut(Duration),
+) -> Result<(), Blad> {
+    for proba in 0..PROBY_ZAMIANY {
+        match podmien(zrodlo, cel) {
+            Ok(()) => {
+                ustaw_czas_proby(cel);
+                return Ok(());
+            }
+            Err(e) if zajety_plik_z(&e, windows) && proba < PROBY_ZAMIANY - 1 => {
+                spij(Duration::from_millis(KROK_ZAMIANY_MS * (proba as u64 + 1)));
+            }
+            Err(e) => return Err(Blad::systemu2(e, zrodlo, cel)),
+        }
+    }
+    Ok(())
+}
+
+/// W próbie porównawczej (`ZEGAR_PROBY`) pliki zapisane przez skarbiec dostają czas próby,
+/// jak w `tests/porownanie_panelu/zegar/sitecustomize.py`; dzięki temu `mtime` notatek w `wiedza.db`
+/// i `zmieniono` pamięci nie zależą od tempa procesów.
+pub fn ustaw_czas_proby(p: &Path) {
+    if std::env::var_os("ZEGAR_PROBY").is_none() {
+        return;
+    }
+    let Ok(plik) = fs::OpenOptions::new().write(true).open(p) else {
+        return;
+    };
+    let czas = std::time::UNIX_EPOCH + Duration::from_secs(1_795_856_400);
+    let _ = plik.set_times(fs::FileTimes::new().set_accessed(czas).set_modified(czas));
+}
+
 /// `zamien_plik` z `wiedza.py`: `os.replace` z ponowieniami na Windows.
 pub fn zamien_plik(zrodlo: &Path, cel: &Path) -> Result<(), Blad> {
-    przenosne::zamien(zrodlo, cel).map_err(|e| Blad::systemu2(e, zrodlo, cel))
+    let mut podmien = |z: &Path, na: &Path| przenosne::zamien(z, na);
+    let mut spij = |czas: Duration| std::thread::sleep(czas);
+    zamien_plik_z(zrodlo, cel, WINDOWS, &mut podmien, &mut spij)
+}
+
+#[cfg(unix)]
+fn ident_watku() -> usize {
+    // SAFETY: pthread_self nie przyjmuje argumentów. Na macOS pthread_t jest wskaźnikiem.
+    unsafe { libc::pthread_self() as usize }
+}
+
+#[cfg(windows)]
+fn ident_watku() -> u64 {
+    // SAFETY: `GetCurrentThreadId()` nie przyjmuje argumentów i zwraca identyfikator bieżącego wątku.
+    let ident = unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() };
+    ident as u64
+}
+
+fn sciezka_tymczasowa(p: &Path, z_watkiem: bool) -> PathBuf {
+    let mut nazwa = p.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    if z_watkiem {
+        nazwa.push(format!(".{}-{}.tmp", std::process::id(), ident_watku()));
+    } else {
+        nazwa.push(format!(".{}.tmp", std::process::id()));
+    }
+    p.with_file_name(nazwa)
+}
+
+/// `zapisz_atomowo` z `wiedza.py`: plik tymczasowy i `zamien_plik` (z ponowieniami).
+fn zapisz_atomowo_z(
+    p: &Path,
+    tekst: &str,
+    z_watkiem: bool,
+    windows: bool,
+    podmien: &mut dyn FnMut(&Path, &Path) -> io::Result<()>,
+    spij: &mut dyn FnMut(Duration),
+) -> Result<(), Blad> {
+    let rodzic = p
+        .parent()
+        .filter(|r| !r.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(rodzic).map_err(|e| Blad::systemu(e, rodzic))?;
+    let tmp = sciezka_tymczasowa(p, z_watkiem);
+    fs::write(&tmp, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &tmp))?;
+    zamien_plik_z(&tmp, p, windows, podmien, spij)
 }
 
 pub fn urzadzenie_windows(nazwa: &str) -> bool {
@@ -1265,7 +1365,7 @@ impl Skarbiec {
         }
     }
 
-    fn przekierowanie(&self, rel: &str) -> Result<Option<String>, Blad> {
+    pub fn przekierowanie(&self, rel: &str) -> Result<Option<String>, Blad> {
         let bez_md = rel.trim().trim_matches('/');
         let bez_md = bez_md.strip_suffix(".md").unwrap_or(bez_md);
         if bez_md.is_empty() || bez_md.starts_with("archiwum/") {
@@ -1411,8 +1511,22 @@ impl Skarbiec {
 
     /// `Skarbiec.zapisz_plik(rel, text)`.
     pub fn zapisz_plik(&self, rel: &str, text: &str) -> Result<PathBuf, Blad> {
+        let mut podmien = |z: &Path, na: &Path| przenosne::zamien(z, na);
+        let mut spij = |czas: Duration| std::thread::sleep(czas);
+        self.zapisz_plik_z(rel, text, WINDOWS, &mut podmien, &mut spij)
+    }
+
+    /// Wnętrze `zapisz_plik` z wstrzykiwaną podmianą i snem (testy bez prawdziwego czekania).
+    fn zapisz_plik_z(
+        &self,
+        rel: &str,
+        text: &str,
+        windows: bool,
+        podmien: &mut dyn FnMut(&Path, &Path) -> io::Result<()>,
+        spij: &mut dyn FnMut(Duration),
+    ) -> Result<PathBuf, Blad> {
         let p = self.plik(rel)?;
-        przenosne::zapisz_tekst(&p, text, None)?;
+        zapisz_atomowo_z(&p, text, true, windows, podmien, spij)?;
         Ok(p)
     }
 
@@ -1708,7 +1822,10 @@ impl Blokada {
         }
         let tresc = format!("{} {}\n", std::process::id(), czas_epoch() as i64);
         let p = self.stan.join(ZNACZNIK_BLOKADY);
-        if let Err(e) = przenosne::zapisz_atomowo(&p, tresc.as_bytes(), None, 20) {
+        let mut podmien = |z: &Path, na: &Path| przenosne::zamien(z, na);
+        let mut spij = |czas: Duration| std::thread::sleep(czas);
+        if let Err(e) = zapisz_atomowo_z(&p, &tresc, false, WINDOWS, &mut podmien, &mut spij) {
+            let _ = fs::remove_file(sciezka_tymczasowa(&p, false));
             self.zamek = None;
             self.powod = format!("nie zapiszę znacznika {} ({e})", tekst_sciezki(&p));
             return Ok(false);

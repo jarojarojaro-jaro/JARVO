@@ -14,8 +14,8 @@ Zgodność poleceń sprawdzamy względem wersji `c69cbc2b`, łącznie z kodami w
 | [`jarvo-logika-komputera`](jarvo-logika-komputera) | okna i zasady Komputera |
 | [`jarvo-argumenty`](jarvo-argumenty) | parser i pomoc argumentów polecenia `jarvo` oraz skryptów agentów (zgodność z argparse) |
 | [`jarvo-py`](jarvo-py) | moduł natywny `jarvo_rdzen` (PyO3, stabilne ABI od Pythona 3.11) w pakiecie jako `jarvo/jarvo_rdzen.abi3.so` (Windows `.pyd`); `jarvo/sciezki.py`, `przenosne.py`, `manifest.py`, `chrome.py`, `srodowisko.py`, `tesseract.py`, `pobieracz.py`, `mozg_sesji.py`, `straz_omp.py`, `manimgx.py`, `venvy.py`, `hermes.py` i `sprzatanie_kart.py` re-eksportują jego podmoduły |
-| [`jarvo-argumenty`](jarvo-argumenty) | parser opcji i polska pomoc z definicji poleceń, bez interpretera |
 | [`jarvo`](jarvo) | binarka CLI: wersja i pomoc, diagnoza i logi, serwis, instalacja, flota, sesje i urządzenia |
+| [`jarvo-panel`](jarvo-panel) | osobny serwer HTTP panelu z Axum, bez ładowania interpretera Pythona |
 | [`jarvo-kanal`](jarvo-kanal), [`jarvo-nadzorca`](jarvo-nadzorca), [`jarvo-siec`](jarvo-siec) | kanał sterowania, procesy usług i panel w sieci |
 | [`jarvo-stan`](jarvo-stan), [`jarvo-os`](jarvo-os), [`jarvo-wiedza-cli`](jarvo-wiedza-cli), [`jarvo-skarbiec`](jarvo-skarbiec) | raporty, oś floty, skarbiec i rutyny |
 | [`jarvo-instalacja`](jarvo-instalacja), [`jarvo-aktualizacja`](jarvo-aktualizacja), [`jarvo-odinstalowanie`](jarvo-odinstalowanie), [`jarvo-dodatki`](jarvo-dodatki) | instalacja i utrzymanie programu |
@@ -23,6 +23,49 @@ Zgodność poleceń sprawdzamy względem wersji `c69cbc2b`, łącznie z kodami w
 | [`jarvo-agenci`](jarvo-agenci), [`jarvo-sesje`](jarvo-sesje), [`jarvo-local-ai`](jarvo-local-ai), [`jarvo-telefon`](jarvo-telefon), [`jarvo-komputer`](jarvo-komputer) | agenci, silniki sesji, modele lokalne, telefon i Komputer |
 
 Wersję Rusta przypina [`rust-toolchain.toml`](rust-toolchain.toml) (rustup pobiera ją sam), zależności `Cargo.lock`.
+
+## Osobny serwer panelu
+
+`jarvo-panel` jest osobnym procesem Axum, nie wymaga modułu Pythona. Budowa: `cargo build -p jarvo-panel`.
+To próba poza działającym dashboardem. Samo zbudowanie nie przełącza żadnej trasy. Nadzorca podaje
+`HERMES_HOME`, token sesji dashboardu `JARVO_PANEL_KEY` (co najmniej 32 bajty) i opcjonalnie `JARVO_PANEL_PORT`
+(domyślnie 9119, 0 wybiera wolny port). Proces wypisuje adres `127.0.0.1:port` i kończy pracę po zamknięciu stdin.
+Hermes słucha lokalnie za panelem (`JARVO_HERMES_PORT`, domyślnie 9121). Klient używa
+`X-Hermes-Session-Token` jak w dashboardzie. Tylko podczas porównania `JARVO_PANEL_PROBA=1` przekazuje
+nieprzeniesione trasy wtyczek Jarva do Hermesa i zlicza je. Bez tej opcji brak trasy Jarva daje 404.
+Przy `JARVO_E2E=1` nagłówek `X-Jarvo-Silnik: 0` symuluje niedostępny silnik rozmów bez przekazywania tras.
+
+`JARVO_PANEL_OBSERWATOR=1` uruchamia obsługę kolejki rozmów, obserwatora i zbieranie osi floty.
+Włączaj tę opcję tylko na oddzielnej instalacji, bez drugiego procesu prowadzącego te same rozmowy.
+Podgląd plików działa pod osobnym adresem `127.0.0.1:9120`. Ustawienie `JARVO_PREVIEW_PORT=0`
+wyłącza go. Konfiguracja dostępu sieciowego pozostaje w `jarvo/konfig/panel-siec.json`.
+`JARVO_HQ_API_BASE` wskazuje bramę profili Hermesa, domyślnie na `127.0.0.1:8642`.
+`JARVO_HERMES_PYTHON` wskazuje interpreter Hermesa dla wywołań jego prywatnych funkcji oraz skryptów
+aplikacji agentów. Odczyty zadań, raportów, osi i rozmów oraz strumień nie potrzebują tego pomocnika.
+
+Porównanie po HTTP na Linuksie (z korzenia repo, po budowie, w środowisku testów z `requirements-dev.txt`,
+Python 3.11 lub nowszy z dynamiczną biblioteką SQLite). Skrypt buduje do próby tę samą wersję SQLite,
+której używa Rust. Dzięki temu porównuje nawet numer wersji w nagłówkach plików baz.
+
+```sh
+tmp=$(mktemp -d)
+git archive c69cbc2b hq/plugin/'*.py' komputer/zgoda_karty.py tests/test_silnik_rozmow.py tests/test_raporty.py tests/test_os_floty.py tests/test_os_floty_odwolaj.py tests/test_aplikacje_agentow.py tests/test_mozg_zrodla.py | tar x -C "$tmp"
+bash tests/porownanie_panelu/http.sh "$tmp" rust/target/debug/jarvo-panel
+```
+
+Test zgodności z przypiętą wersją Hermesa porównuje redakcję, ścieżki i projekcję historii.
+W środowisku testowym Hermesa uruchom `python tests/porownanie_panelu/hermes.py "$tmp" "$hermes" "$tmp/porcja.jsonl"`
+(`hermes` to katalog jego źródeł z wersji w `vendor/natywne.yaml`), potem z katalogu `rust`
+`JARVO_PORCJA_HERMESA="$tmp/porcja.jsonl" cargo test -p jarvo-panel porownanie`.
+
+Bramkę sieciową porównasz bez udostępniania panelu w sieci. Użyj tego samego zegara dla obu procesów
+(z korzenia repo, `tmp` to katalog z rozpakowanym archiwum jak wyżej):
+
+```sh
+cc -O2 -Wall -shared -fPIC tests/porownanie_panelu/zegar.c -o "$tmp/zegar.so"
+LD_PRELOAD="$tmp/zegar.so" python tests/porownanie_panelu/dostep.py "$tmp" "$tmp/siec.jsonl"
+(cd rust && JARVO_PORCJA_DOSTEPU="$tmp/siec.jsonl" LD_PRELOAD="$tmp/zegar.so" cargo test -p jarvo-panel porcja_dostepu_roznicowy)
+```
 
 ## Fundament dla modułów, CLI i panelu
 

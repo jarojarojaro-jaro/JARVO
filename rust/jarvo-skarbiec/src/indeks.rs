@@ -16,28 +16,26 @@ use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
-use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::tekst::zloz;
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
+use jarvo_fundament::przenosne::{self, Kodowanie};
 
 use crate::skarbiec::{
     ARCHIWUM, BEZ_KLUCZY, FOLDERY_SKARBCA, INDEKS_SWIEZY_S, KOLEJNOSC_TOZSAMOSCI, KSIEGA, MAX_PYTAN_KLUCZY,
-    MAX_SLOW_KLUCZY, MAX_ZNAKOW_PYTANIA, MAX_ZNAKOW_SLOWA, MAX_ZNAKOW_WEKTORA, PLIK_KLUCZY, PLIKI_SPECJALNE,
-    POZA_WYSZUKIWANIEM, SKILLE, Skarbiec, WEKTORY_PACZKA, WERSJA_INDEKSU, aliasy_notatki, bez_listy_gen, czas_epoch,
-    dzis, folder_info, podziel, sekcje_notatki, sklej, streszczenie_tresci, wartosc_str_or_empty, zastap_blok,
+    MAX_SLOW_KLUCZY, MAX_ZNAKOW_PYTANIA, MAX_ZNAKOW_SLOWA, PLIK_KLUCZY, PLIKI_SPECJALNE, POZA_WYSZUKIWANIEM, SKILLE,
+    Skarbiec, WEKTORY_PACZKA, WERSJA_INDEKSU, aliasy_notatki, bez_listy_gen, czas_epoch, dzis, folder_info, podziel,
+    sekcje_notatki, sklej, streszczenie_tresci, wartosc_str_or_empty, zastap_blok,
 };
-use crate::wektory::KlientWektorow;
+use crate::wektory::{KlientWektorow, Osadzacz, tekst_wektora, wektor_do_bajtow};
 
 static LOG_WPIS_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^## \[(\d{4}-\d{2}-\d{2})\] (\w+)").expect("LOG_WPIS_RE"));
 const TABELA_FTS: &str = "CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(sciezka UNINDEXED, tytul, streszczenie, tresc, tagi, klucze, tokenize='unicode61 remove_diacritics 2')";
-const SCHEMA: &str = r#"
-CREATE TABLE IF NOT EXISTS pliki(sciezka TEXT PRIMARY KEY, mtime REAL, rozmiar INTEGER, tytul TEXT, streszczenie TEXT,
-    typ TEXT, status TEXT, agent TEXT, folder TEXT, zmieniono TEXT, wazne_do TEXT, hub INTEGER, slowa INTEGER);
-CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(sciezka UNINDEXED, tytul, streszczenie, tresc, tagi, klucze,
-    tokenize='unicode61 remove_diacritics 2');
+const SCHEMA: &str = r#"CREATE TABLE IF NOT EXISTS pliki(sciezka TEXT PRIMARY KEY, mtime REAL, rozmiar INTEGER, tytul TEXT, streszczenie TEXT,
+                typ TEXT, status TEXT, agent TEXT, folder TEXT, zmieniono TEXT, wazne_do TEXT, hub INTEGER, slowa INTEGER);
+CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(sciezka UNINDEXED, tytul, streszczenie, tresc, tagi, klucze, tokenize='unicode61 remove_diacritics 2');
 CREATE TABLE IF NOT EXISTS klucze(sciezka TEXT PRIMARY KEY, odcisk TEXT);
 CREATE TABLE IF NOT EXISTS linki(z TEXT, do_ TEXT, etykieta TEXT, auto INTEGER, rozwiazany INTEGER);
 CREATE INDEX IF NOT EXISTS linki_do ON linki(do_);
@@ -45,13 +43,13 @@ CREATE TABLE IF NOT EXISTS meta(klucz TEXT PRIMARY KEY, wartosc TEXT);
 CREATE TABLE IF NOT EXISTS aliasy(sciezka TEXT, alias TEXT, tytul TEXT);
 CREATE INDEX IF NOT EXISTS aliasy_sciezka ON aliasy(sciezka);
 CREATE TABLE IF NOT EXISTS wektory(sciezka TEXT PRIMARY KEY, hash TEXT, model TEXT, wektor BLOB, mtime REAL,
-    rozmiar INTEGER);
+                rozmiar INTEGER);
 CREATE TABLE IF NOT EXISTS sekcje(sciezka TEXT PRIMARY KEY, rodzic TEXT, mtime REAL, rozmiar INTEGER, tytul TEXT,
-    streszczenie TEXT, typ TEXT, status TEXT, agent TEXT, folder TEXT, zmieniono TEXT);
+                streszczenie TEXT, typ TEXT, status TEXT, agent TEXT, folder TEXT, zmieniono TEXT);
 CREATE INDEX IF NOT EXISTS sekcje_rodzic ON sekcje(rodzic);
 CREATE VIEW IF NOT EXISTS wpisy AS
-    SELECT sciezka, mtime, rozmiar, tytul, streszczenie, typ, status, agent, folder, zmieniono FROM pliki
-    UNION ALL SELECT sciezka, mtime, rozmiar, tytul, streszczenie, typ, status, agent, folder, zmieniono FROM sekcje;
+                SELECT sciezka, mtime, rozmiar, tytul, streszczenie, typ, status, agent, folder, zmieniono FROM pliki
+                UNION ALL SELECT sciezka, mtime, rozmiar, tytul, streszczenie, typ, status, agent, folder, zmieniono FROM sekcje;
 "#;
 
 fn blad_sqlite(e: rusqlite::Error) -> Blad {
@@ -133,8 +131,29 @@ impl fmt::Debug for Indeks {
 
 impl Indeks {
     pub fn nowy(sk: Skarbiec) -> Result<Self, Blad> {
-        fs::create_dir_all(&sk.stan).map_err(|e| Blad::systemu(e, &sk.stan))?;
-        let db = Connection::open(sk.stan.join("wiedza.db")).map_err(blad_sqlite)?;
+        let mut indeks = Self::bez_bazy(sk);
+        indeks.otworz_baze()?;
+        Ok(indeks)
+    }
+
+    /// Indeks z samym skarbcem, bez otwierania `wiedza.db` (panel otwiera bazę dopiero przy odświeżeniu,
+    /// jak Python `Panel`: odczyt pamięci i uwaga do notatki nie zakładają indeksu).
+    pub fn bez_bazy(sk: Skarbiec) -> Self {
+        Self {
+            sk,
+            db: None,
+            przebuduj: false,
+            klucze_cache: None,
+            silnik: "slowa".to_owned(),
+        }
+    }
+
+    fn otworz_baze(&mut self) -> Result<(), Blad> {
+        if self.db.is_some() {
+            return Ok(());
+        }
+        fs::create_dir_all(&self.sk.stan).map_err(|e| Blad::systemu(e, &self.sk.stan))?;
+        let db = Connection::open(self.sk.stan.join("wiedza.db")).map_err(blad_sqlite)?;
         db.busy_timeout(Duration::from_secs(10)).map_err(blad_sqlite)?;
         db.execute_batch(SCHEMA).map_err(blad_sqlite)?;
         let wersja: Option<String> = db
@@ -144,14 +163,9 @@ impl Indeks {
             .optional()
             .map_err(blad_sqlite)?
             .flatten();
-        let przebuduj = wersja.as_deref() != Some(WERSJA_INDEKSU);
-        Ok(Self {
-            sk,
-            db: Some(db),
-            przebuduj,
-            klucze_cache: None,
-            silnik: "slowa".to_owned(),
-        })
+        self.przebuduj = wersja.as_deref() != Some(WERSJA_INDEKSU);
+        self.db = Some(db);
+        Ok(())
     }
 
     pub fn zamknij(&mut self) {
@@ -204,16 +218,27 @@ impl Indeks {
     }
 
     pub fn odswiez(&mut self, pelny: bool, ostrzezenia: &mut dyn FnMut(&str)) -> Result<Value, Blad> {
+        self.otworz_baze()?;
         let db = self
             .db
             .take()
             .ok_or_else(|| Blad::komunikat(Rodzaj::Sqlite, "baza indeksu jest zamknięta"))?;
-        let wynik = self.odswiez_z(&db, pelny, ostrzezenia);
+        let sk = self.sk.clone();
+        let wynik = self.odswiez_z(&db, pelny, ostrzezenia, |rel| sk.wczytaj(rel));
         self.db = Some(db);
         wynik
     }
 
-    fn odswiez_z(&mut self, db: &Connection, pelny: bool, ostrzezenia: &mut dyn FnMut(&str)) -> Result<Value, Blad> {
+    fn odswiez_z<F>(
+        &mut self,
+        db: &Connection,
+        pelny: bool,
+        ostrzezenia: &mut dyn FnMut(&str),
+        mut wczytaj: F,
+    ) -> Result<Value, Blad>
+    where
+        F: FnMut(&str) -> Result<crate::skarbiec::Notatka, Blad>,
+    {
         let sk = self.sk.clone();
         let przebuduj = self.przebuduj;
         let pelny = pelny || przebuduj;
@@ -253,17 +278,6 @@ impl Indeks {
             .optional()
             .map_err(blad_sqlite)?
             .flatten();
-        let trzeba_kluczy = pelny
-            || pliki.iter().any(|rel| match stare_map.get(rel) {
-                Some(stary) => stan_plikow.get(rel).is_some_and(|v| v != stary),
-                None => true,
-            })
-            || podpis_indeksu.as_deref() != Some(podpis.as_str());
-        let klucze_teksty = if trzeba_kluczy {
-            self.teksty_kluczy(&sk, &podpis, ostrzezenia)?.clone()
-        } else {
-            HashMap::new()
-        };
         let poprzednie = self.odswiezono(db);
         let mut nowe: i64 = 0;
         let mut zmienione: i64 = 0;
@@ -285,7 +299,7 @@ impl Indeks {
                 {
                     continue;
                 }
-                let n = match sk.wczytaj(&rel) {
+                let n = match wczytaj(&rel) {
                     Ok(n) => n,
                     Err(e) if jest_brak_pliku(&e) => {
                         pliki.retain(|x| x != &rel);
@@ -312,7 +326,11 @@ impl Indeks {
                     db.execute("DELETE FROM sekcje WHERE rodzic = ?", params![rel])
                         .map_err(blad_sqlite)?;
                 }
-                let klucze = klucze_teksty.get(&rel).cloned().unwrap_or_default();
+                let klucze = self
+                    .teksty_kluczy(&sk, &podpis, &mut *ostrzezenia)?
+                    .get(&rel)
+                    .cloned()
+                    .unwrap_or_default();
                 dodaj_sekcje(db, &n, &klucze)?;
                 let tagi = wartosc_tagow(&n.fm)?;
                 let tresc_fts = bez_listy_gen(&n.tresc);
@@ -363,7 +381,8 @@ impl Indeks {
             }
             if pelny || podpis_indeksu.as_deref() != Some(podpis.as_str()) {
                 if !pelny {
-                    odswiez_klucze(db, &pliki, &klucze_teksty)?;
+                    let klucze_teksty = self.teksty_kluczy(&sk, &podpis, &mut *ostrzezenia)?;
+                    odswiez_klucze(db, &pliki, klucze_teksty)?;
                 }
                 db.execute(
                     "INSERT OR REPLACE INTO meta (klucz, wartosc) VALUES ('klucze', ?)",
@@ -390,7 +409,7 @@ impl Indeks {
                     if notatki.contains_key(&rel) {
                         continue;
                     }
-                    match sk.wczytaj(&rel) {
+                    match wczytaj(&rel) {
                         Ok(n) if n.sciezka == rel => {
                             notatki.insert(rel, n);
                         }
@@ -538,7 +557,7 @@ impl Indeks {
     /// `Indeks.odswiez_wektory(osadzacz, czas_s, przerwa_s)`.
     pub fn odswiez_wektory(
         &mut self,
-        klient: &KlientWektorow,
+        osadzacz: &dyn Osadzacz,
         czas_s: Option<f64>,
         przerwa_s: f64,
     ) -> Result<Value, Blad> {
@@ -546,18 +565,18 @@ impl Indeks {
             .db
             .take()
             .ok_or_else(|| Blad::komunikat(Rodzaj::Sqlite, "baza indeksu jest zamknięta"))?;
-        let wynik = Self::odswiez_wektory_z(&db, klient, czas_s, przerwa_s);
+        let wynik = Self::odswiez_wektory_z(&db, osadzacz, czas_s, przerwa_s);
         self.db = Some(db);
         wynik
     }
 
     fn odswiez_wektory_z(
         db: &Connection,
-        klient: &KlientWektorow,
+        osadzacz: &dyn Osadzacz,
         czas_s: Option<f64>,
         przerwa_s: f64,
     ) -> Result<Value, Blad> {
-        let model = klient.model();
+        let model = osadzacz.model();
         let mut wynik = Map::new();
         wynik.insert("model".to_owned(), Value::String(model.clone()));
         wynik.insert("nowe".to_owned(), Value::from(0i64));
@@ -681,8 +700,7 @@ impl Indeks {
                 std::thread::sleep(std::time::Duration::from_secs_f64(przerwa_s));
             }
             let teksty: Vec<String> = paczka.iter().map(|x| x.4.clone()).collect();
-            let wektory = klient.osadz(&teksty, czas_s);
-            let Some(wektory) = wektory else {
+            let Some(wektory) = osadzacz.osadz(&teksty, czas_s)? else {
                 przerwane = true;
                 break;
             };
@@ -1018,7 +1036,7 @@ fn notatka_do_kluczy(rel: &str) -> bool {
     !rel.rsplit('/').next().unwrap_or(rel).starts_with("_hub-")
 }
 
-fn stan_kluczy(db: &Connection) -> Result<Value, Blad> {
+pub fn stan_kluczy(db: &Connection) -> Result<Value, Blad> {
     let z_kluczami: HashSet<String> = {
         let mut stmt = db.prepare("SELECT sciezka FROM klucze").map_err(blad_sqlite)?;
         let wiersze = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(blad_sqlite)?;
@@ -1047,7 +1065,7 @@ fn stan_kluczy(db: &Connection) -> Result<Value, Blad> {
     Ok(Value::Object(m))
 }
 
-fn pokrycie_wektorow(db: &Connection, model: &str) -> Result<(i64, i64), Blad> {
+pub fn pokrycie_wektorow(db: &Connection, model: &str) -> Result<(i64, i64), Blad> {
     let mut stmt = db
         .prepare(
             "SELECT w.sciezka, v.sciezka IS NOT NULL FROM wpisy w LEFT JOIN wektory v \
@@ -1075,7 +1093,7 @@ fn pokrycie_wektorow(db: &Connection, model: &str) -> Result<(i64, i64), Blad> {
     Ok((aktualne, razem))
 }
 
-fn stan_wektorow(sk: &Skarbiec, db: &Connection) -> Result<Value, Blad> {
+pub fn stan_wektorow(sk: &Skarbiec, db: &Connection) -> Result<Value, Blad> {
     let klient = KlientWektorow::nowy(&sk.stan, None);
     let mut modele = Map::new();
     {
@@ -1424,19 +1442,6 @@ pub fn status(sk: &Skarbiec, ix: &mut Indeks, ostrzezenia: &mut dyn FnMut(&str))
     Ok(Value::Object(m))
 }
 
-fn tekst_wektora(tytul: &str, streszczenie: &str, tresc: &str) -> String {
-    let poczatek: String = tresc.chars().take(MAX_ZNAKOW_WEKTORA).collect();
-    format!("passage: {tytul}. {streszczenie} {poczatek}")
-}
-
-fn wektor_do_bajtow(v: &[f32]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(v.len() * 4);
-    for x in v {
-        out.extend_from_slice(&x.to_le_bytes());
-    }
-    out
-}
-
 /// `opis_wektorow(w)` z `wiedza.py`.
 pub fn opis_wektorow(w: &Value) -> String {
     let model = w
@@ -1462,3 +1467,7 @@ pub fn opis_wektorow(w: &Value) -> String {
         }
     )
 }
+
+#[cfg(test)]
+#[path = "indeks_testy.rs"]
+mod testy;

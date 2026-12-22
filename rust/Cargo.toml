@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "jarvo-fundament", "jarvo-logika-instalacji", "jarvo-narzedzia", "jarvo-logika-panelu",
     "jarvo-logika-wiedzy", "jarvo-logika-komputera", "jarvo-argumenty", "jarvo-py", "jarvo",
+    "jarvo-panel", "jarvo-wiedza",
     "jarvo-agenci", "jarvo-aktualizacja", "jarvo-bin-floty", "jarvo-branding", "jarvo-build",
     "jarvo-dodatki", "jarvo-flota", "jarvo-instalacja", "jarvo-install-fleet", "jarvo-kanal",
     "jarvo-komputer", "jarvo-local-ai", "jarvo-nadzorca", "jarvo-odinstalowanie", "jarvo-os",
@@ -17,15 +18,23 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
+async-stream = "0.3"
+axum = "0.8"
+base64 = "0.22"
 fancy-regex = "0.21"
 htmlize = { version = "1.1", features = ["unescape"] }
 markup5ever = "0.40"
 entities = "1.0.1"
 bzip2 = "0.6"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+crc32fast = "1"
 # Koło programów floty musi być identyczne bajtowo z zipfile Pythona.
 flate2 = { version = "1", default-features = false, features = ["zlib"] }
+futures-util = "0.3"
 getrandom = "0.2"
+hmac = "0.12"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 jarvo-fundament = { path = "jarvo-fundament" }
 jarvo-logika-instalacji = { path = "jarvo-logika-instalacji" }
 jarvo-logika-komputera = { path = "jarvo-logika-komputera" }
@@ -35,11 +44,15 @@ jarvo-logika-wiedzy = { path = "jarvo-logika-wiedzy" }
 jarvo-argumenty = { path = "jarvo-argumenty" }
 libc = "0.2.192"
 liblzma = "0.4"
+percent-encoding = "2"
 pyo3 = { version = "0.30.1", features = ["abi3-py311"] }
 pyo3-build-config = "0.30.1"
 # wzory z hermes.py (dopasowania sieci, znaczników, numeru wersji)
 regex = "1"
-rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled", "functions"] }
+serde = { version = "1", features = ["derive"] }
+serde_yaml = "0.9"
 # preserve_order: kolejność kluczy jak w dict z json.loads (instalator idzie po narzędziach w kolejności manifestu);
 # arbitrary_precision: także int spoza i64/u64 dociera do fundament::json bez zaokrąglenia.
 serde_json = { version = "1.0.157", features = ["preserve_order", "arbitrary_precision", "float_roundtrip"] }
@@ -48,6 +61,10 @@ rustls-native-certs = "0.8"
 sha1 = "0.10"
 sha2 = "0.10"
 tar = { version = "0.4", default-features = false }
+tempfile = "3"
+tokio-util = { version = "0.7", features = ["io"] }
+tokio = { version = "1", features = ["io-std", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tower = { version = "0.5", features = ["util"] }
 unicode-normalization = "0.1.26"
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 url = "2.5"

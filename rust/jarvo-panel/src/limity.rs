@@ -1,0 +1,1902 @@
+//! Limity planów modeli (`hq/plugin/limity.py`): `GET /limity` bez prefiksu, rodzic dokłada prefiks i ochronę.
+//! Konta floty (Command Code z API, inni przez pomocnika Hermesa `plan`), konta omp z `omp usage --json`,
+//! opcjonalnie Grok Build (`grok models`, `grok usage --json`, ekran `/usage` w pseudoterminalu) i Gemini przez
+//! `agy-konta stan`. Odczyt tylko z panelu (`crate::odmowa_odczytu`), źródła opcjonalne w tle, wynik w pamięci.
+
+use std::collections::{HashMap, HashSet};
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+use axum::Router;
+use axum::extract::{Request, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use chrono::{DateTime, Datelike, Duration as ChronoDuration, Local, LocalResult, NaiveDate, NaiveDateTime, TimeZone};
+use jarvo_fundament::json::{prawdziwa, tekst_pythona, wartosc_cyfry, zaokraglij};
+use jarvo_fundament::sciezka::rodzic_pathlib;
+use jarvo_fundament::system;
+use jarvo_fundament::{limit_czasu, proces, tekst};
+use regex::Regex;
+use serde_json::{Map, Value};
+
+const CZAS_S: f64 = 300.0;
+const SWIEZE_S: f64 = 5.0;
+const LIMIT_S: f64 = 45.0;
+const PROGRAM_S: f64 = 60.0;
+const OPCJA_CZEKAJ_S: f64 = 3.0;
+const OKNA: [&str; 2] = ["5h", "7d"];
+const CC_API: &str = "https://api.commandcode.ai";
+const CC_DOSTAWCY: [&str; 2] = ["commandcode", "commandcode-anthropic"];
+const CC_OKNA: [(&str, &str); 2] = [("fiveHour", "5h"), ("weekly", "7d")];
+const SIEC_S: f64 = 20.0;
+#[cfg(unix)]
+const EKRAN_S: f64 = 25.0;
+const EKRAN_PAMIEC_S: f64 = 600.0;
+const EKRAN_WYMUS_S: f64 = 60.0;
+#[cfg(unix)]
+const MIESIACE: [&str; 12] = [
+    "january",
+    "february",
+    "march",
+    "april",
+    "may",
+    "june",
+    "july",
+    "august",
+    "september",
+    "october",
+    "november",
+    "december",
+];
+
+static GROK_ZALOGOWANY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?im)^\s*you are logged in\b").unwrap());
+static GROK_MODEL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?im)^\s*default model:\s*(\S+)").unwrap());
+static GROK_OKNO_7D: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"week|7\s*d|tydz").unwrap());
+static GROK_OKNO_5H: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"5\s*h|five|hour|session").unwrap());
+#[cfg(unix)]
+static ANSI_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\x1b\[[0-9;?<>=]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[()][0-9A-Za-z]|\x1b[=>78DEHM]")
+        .unwrap()
+});
+#[cfg(unix)]
+static GROK_OKNO_7D_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\bW\w{0,2}e?\w{0,2}k\w{0,2}y\b|\bweekly\b").unwrap());
+#[cfg(unix)]
+static GROK_OKNO_5H_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b5\s*-?\s*h(?:our|r)?s?\b|\bDa?i?ly\b").unwrap());
+#[cfg(unix)]
+static GROK_RESET_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"R\w{0,3}s\w{0,3}t?s?\s*:?\s*([A-Za-z]{2,10})\.?\s+(\d{1,2}),?\s+(\d{1,2}):(\d{2})").unwrap()
+});
+#[cfg(unix)]
+static GROK_PROCENT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d{1,3}(?:[.,]\d+)?)\s*%").unwrap());
+#[cfg(unix)]
+static GROK_PLAN_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A\s*\w{0,8}\s*\(([^()]{2,40})\)").unwrap());
+static AGY_OKNO_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\b(5h|tydzien)\s+(\d{1,3})%(?:\s*\(reset\s+(\d{1,2})\.(\d{1,2})\s+(\d{1,2}):(\d{2})\))?").unwrap()
+});
+static AGY_KONTO_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A([^\s:][^:]*):\s*\z").unwrap());
+static AGY_BLAD_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\A([^\s:][^:]*):\s*nie odpowiada(?:\s*\((.*)\))?\s*\z").unwrap());
+static AGY_OKNO_LINIA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A\s+([^:]+):\s*(.*)\z").unwrap());
+static UUID_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\A[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\z").unwrap());
+
+// ----------------------------------------------------------------------------------------------- wspólne
+
+fn liczba(v: &Value) -> Option<f64> {
+    match v {
+        Value::Bool(b) => Some(if *b { 1.0 } else { 0.0 }),
+        Value::Number(n) => n.as_f64(),
+        _ => None,
+    }
+}
+
+fn liczba_json(x: f64) -> Value {
+    serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
+}
+
+/// `max(0.0, min(1.0, x))` z `-0.0` zamienionym na `0.0` (jak `max` w Pythonie).
+fn ogranicz(x: f64, lo: f64, hi: f64) -> f64 {
+    let w = if x < lo {
+        lo
+    } else if x > hi {
+        hi
+    } else {
+        x
+    };
+    if w == 0.0 { 0.0 } else { w }
+}
+
+fn str_or_empty(v: Option<&Value>) -> String {
+    match v {
+        Some(w) if prawdziwa(w) => tekst_pythona(w),
+        _ => String::new(),
+    }
+}
+
+fn nazwa_dostawcy(id: &str) -> &str {
+    match id {
+        "anthropic" => "Claude",
+        "commandcode" => "Command Code",
+        "openai-codex" => "ChatGPT",
+        "google-antigravity" => "Antigravity",
+        "openrouter" => "OpenRouter",
+        "openai" => "OpenAI",
+        "deepseek" => "DeepSeek",
+        "xai" => "Grok",
+        "gemini" => "Gemini",
+        "nous" => "Nous Portal",
+        _ => id,
+    }
+}
+
+fn bez_adresu_tekstu(tekst: &str) -> Option<String> {
+    let t = system::py_strip(tekst);
+    if let Some((nazwa, domena)) = t.split_once('@') {
+        let pierwsze: String = nazwa.chars().take(2).collect();
+        return Some(format!("{pierwsze}…@{domena}"));
+    }
+    let skrot: String = t.chars().take(40).collect();
+    if skrot.is_empty() { None } else { Some(skrot) }
+}
+
+fn bez_adresu(v: Option<&Value>) -> Option<String> {
+    let tekst = str_or_empty(v);
+    bez_adresu_tekstu(&tekst)
+}
+
+fn bez_adresu_value(tekst: &str) -> Value {
+    bez_adresu_tekstu(tekst).map_or(Value::Null, Value::String)
+}
+
+fn procent(amount: &Value) -> Option<f64> {
+    let mapa = amount.as_object()?;
+    if let Some(f) = mapa.get("usedFraction").and_then(liczba) {
+        return Some(zaokraglij(ogranicz(f, 0.0, 1.0) * 100.0, 1));
+    }
+    let uzyte = mapa.get("used").and_then(liczba);
+    let limit = mapa.get("limit").and_then(liczba);
+    match (uzyte, limit) {
+        (Some(u), Some(l)) if l > 0.0 => Some(zaokraglij(ogranicz(u / l, 0.0, 1.0) * 100.0, 1)),
+        _ => None,
+    }
+}
+
+fn procent_used_limit(used: Option<&Value>, limit: Option<&Value>) -> Option<f64> {
+    let mut mapa = Map::new();
+    mapa.insert("used".to_owned(), used.cloned().unwrap_or(Value::Null));
+    mapa.insert("limit".to_owned(), limit.cloned().unwrap_or(Value::Null));
+    procent(&Value::Object(mapa))
+}
+
+// ----------------------------------------------------------------------------------------------- omp i flota
+
+fn z_raportow(dane: &Value, wszystkie: bool) -> Vec<Value> {
+    let mut dostawcy = Vec::new();
+    let Some(raporty) = dane
+        .as_object()
+        .and_then(|m| m.get("reports"))
+        .and_then(Value::as_array)
+    else {
+        return dostawcy;
+    };
+    for raport in raporty {
+        let Some(rmapa) = raport.as_object() else {
+            continue;
+        };
+        let mut okna: HashMap<String, Value> = HashMap::new();
+        if let Some(limity) = rmapa.get("limits").and_then(Value::as_array) {
+            for lim in limity {
+                let Some(lmapa) = lim.as_object() else {
+                    continue;
+                };
+                let okno = lmapa.get("window").and_then(Value::as_object);
+                let zakres = lmapa.get("scope").and_then(Value::as_object);
+                let Some(oid) = okno.and_then(|m| m.get("id")).and_then(Value::as_str) else {
+                    continue;
+                };
+                if !OKNA.contains(&oid) {
+                    continue;
+                }
+                if zakres.and_then(|m| m.get("tier")).is_some_and(prawdziwa) {
+                    continue;
+                }
+                if okna.contains_key(oid) {
+                    continue;
+                }
+                let amount = lmapa.get("amount").cloned().unwrap_or(Value::Null);
+                let Some(proc_w) = procent(&amount) else {
+                    continue;
+                };
+                let reset = okno
+                    .and_then(|m| m.get("resetsAt"))
+                    .and_then(liczba)
+                    .map_or(Value::Null, |r| liczba_json(r / 1000.0));
+                let mut w = Map::new();
+                w.insert("id".to_owned(), Value::String(oid.to_owned()));
+                w.insert("procent".to_owned(), liczba_json(proc_w));
+                w.insert("reset".to_owned(), reset);
+                okna.insert(oid.to_owned(), Value::Object(w));
+            }
+        }
+        if okna.is_empty() && !wszystkie {
+            continue;
+        }
+        let pid = str_or_empty(rmapa.get("provider"));
+        let meta = rmapa.get("metadata").and_then(Value::as_object);
+        let plan = match meta.and_then(|m| m.get("subscriptionPlan")) {
+            Some(Value::String(s)) => Value::String(s.clone()),
+            _ => Value::Null,
+        };
+        let lista: Vec<Value> = OKNA.iter().filter_map(|k| okna.get(*k).cloned()).collect();
+        let mut konto = Map::new();
+        konto.insert("id".to_owned(), Value::String(pid.clone()));
+        konto.insert("nazwa".to_owned(), Value::String(nazwa_dostawcy(&pid).to_owned()));
+        konto.insert("plan".to_owned(), plan);
+        konto.insert("okna".to_owned(), Value::Array(lista));
+        if let Some(k) = bez_adresu(meta.and_then(|m| m.get("email"))) {
+            konto.insert("konto".to_owned(), Value::String(k));
+        }
+        dostawcy.push(Value::Object(konto));
+    }
+    dostawcy
+}
+
+fn wartosc_zmiennej(profil: &Path, nazwa: &str) -> Option<String> {
+    let zawartosc = match std::fs::read(profil.join(".env")) {
+        Ok(b) => String::from_utf8_lossy(&b).into_owned(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(_) => return None,
+    };
+    let wzor = Regex::new(&format!(r"\A\s*(?:export\s+)?{}\s*=\s*(.*)\z", regex::escape(nazwa))).ok();
+    if let Some(wzor) = wzor {
+        for linia in tekst::linie(&zawartosc) {
+            if let Some(c) = wzor.captures(linia) {
+                let surowa = c.get(1).map_or("", |m| m.as_str());
+                let w = system::py_strip(system::py_strip(surowa).trim_matches(|z| z == '\'' || z == '"'));
+                if !w.is_empty() {
+                    return Some(w.to_owned());
+                }
+            }
+        }
+    }
+    let z_env = std::env::var_os(nazwa)
+        .map(|v| v.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let z_env = system::py_strip(&z_env);
+    if z_env.is_empty() { None } else { Some(z_env.to_owned()) }
+}
+
+enum BladCc {
+    Http(u16),
+    Api,
+}
+
+/// `GET` do API Command Code; klucz idzie tylko w nagłówku `Authorization`, nigdy do błędu ani dziennika.
+fn cc_get(sciezka: &str, klucz: &str) -> Result<Value, BladCc> {
+    let limit = limit_czasu(SIEC_S);
+    let klient = reqwest::blocking::Client::builder()
+        .timeout(limit)
+        .connect_timeout(limit)
+        .build()
+        .map_err(|_| BladCc::Api)?;
+    let odp = klient
+        .get(format!("{CC_API}{sciezka}"))
+        .header("Authorization", format!("Bearer {klucz}"))
+        .header("Accept", "application/json")
+        .header("User-Agent", "jarvo-hq/limity")
+        .send()
+        .map_err(|_| BladCc::Api)?;
+    let kod = odp.status().as_u16();
+    if !(200..300).contains(&kod) {
+        return Err(BladCc::Http(kod));
+    }
+    let bajty = odp.bytes().map_err(|_| BladCc::Api)?;
+    let bajty = &bajty[..];
+    let bajty = bajty.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bajty);
+    serde_json::from_slice::<Value>(bajty).map_err(|_| BladCc::Api)
+}
+
+fn z_commandcode(kredyty: &Value, subskrypcja: Option<&Value>) -> Option<Value> {
+    let mut okna = Vec::new();
+    let wl = kredyty
+        .as_object()
+        .and_then(|m| m.get("windowLimits"))
+        .and_then(Value::as_object);
+    for (klucz, oid) in CC_OKNA {
+        let o = wl.and_then(|m| m.get(klucz)).and_then(Value::as_object);
+        let proc_w = procent_used_limit(o.and_then(|m| m.get("used")), o.and_then(|m| m.get("cap")));
+        if let Some(p) = proc_w {
+            let reset = o
+                .and_then(|m| m.get("resetAt"))
+                .and_then(liczba)
+                .map_or(Value::Null, |r| liczba_json(r / 1000.0));
+            let mut okno = Map::new();
+            okno.insert("id".to_owned(), Value::String(oid.to_owned()));
+            okno.insert("procent".to_owned(), liczba_json(p));
+            okno.insert("reset".to_owned(), reset);
+            okna.push(Value::Object(okno));
+        }
+    }
+    let plan_id = subskrypcja
+        .and_then(Value::as_object)
+        .and_then(|m| m.get("data"))
+        .and_then(Value::as_object)
+        .and_then(|m| m.get("planId"))
+        .map_or_else(String::new, |v| str_or_empty(Some(v)));
+    let ostatni = plan_id.rsplit('-').next().unwrap_or("");
+    let plan = ostatni.to_uppercase();
+    if okna.is_empty() && plan.is_empty() {
+        return None;
+    }
+    let mut konto = Map::new();
+    konto.insert("id".to_owned(), Value::String("commandcode".to_owned()));
+    konto.insert("nazwa".to_owned(), Value::String("Command Code".to_owned()));
+    konto.insert(
+        "plan".to_owned(),
+        if plan.is_empty() {
+            Value::Null
+        } else {
+            Value::String(plan)
+        },
+    );
+    konto.insert("okna".to_owned(), Value::Array(okna));
+    Some(Value::Object(konto))
+}
+
+fn oid_hermesa(label: &str) -> Option<&'static str> {
+    match label.to_lowercase().as_str() {
+        "session" => Some("5h"),
+        "weekly" => Some("7d"),
+        _ => None,
+    }
+}
+
+fn z_hermesa(dostawca_id: &str) -> Vec<Value> {
+    let Ok(odp) = crate::hermes::wywolaj("plan", serde_json::json!({"dostawca": dostawca_id})) else {
+        return Vec::new();
+    };
+    let Some(mapa) = odp.as_object() else {
+        return Vec::new();
+    };
+    let mut okna: Vec<(u8, Value)> = Vec::new();
+    if let Some(windows) = mapa.get("windows").and_then(Value::as_array) {
+        for w in windows {
+            let Some(wm) = w.as_object() else {
+                continue;
+            };
+            let label = wm.get("label").and_then(Value::as_str).unwrap_or("");
+            let Some((oid, kolejnosc)) = oid_hermesa(label).map(|o| (o, if o == "5h" { 0u8 } else { 1u8 })) else {
+                continue;
+            };
+            let Some(proc_w) = wm.get("used_percent").and_then(liczba) else {
+                continue;
+            };
+            let reset = wm.get("reset_at").and_then(liczba).map_or(Value::Null, liczba_json);
+            let mut okno = Map::new();
+            okno.insert("id".to_owned(), Value::String(oid.to_owned()));
+            okno.insert(
+                "procent".to_owned(),
+                liczba_json(zaokraglij(ogranicz(proc_w, 0.0, 100.0), 1)),
+            );
+            okno.insert("reset".to_owned(), reset);
+            okna.push((kolejnosc, Value::Object(okno)));
+        }
+    }
+    if okna.is_empty() {
+        return Vec::new();
+    }
+    okna.sort_by_key(|(k, _)| *k);
+    let plan = mapa
+        .get("plan")
+        .filter(|v| prawdziwa(v))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let mut konto = Map::new();
+    konto.insert("id".to_owned(), Value::String(dostawca_id.to_owned()));
+    konto.insert(
+        "nazwa".to_owned(),
+        Value::String(nazwa_dostawcy(dostawca_id).to_owned()),
+    );
+    konto.insert("plan".to_owned(), plan);
+    konto.insert(
+        "okna".to_owned(),
+        Value::Array(okna.into_iter().map(|(_, v)| v).collect()),
+    );
+    vec![Value::Object(konto)]
+}
+
+fn bez_liczb_jedno(id: &str) -> Value {
+    let mut konto = Map::new();
+    konto.insert("id".to_owned(), Value::String(id.to_owned()));
+    konto.insert("nazwa".to_owned(), Value::String(nazwa_dostawcy(id).to_owned()));
+    konto.insert("plan".to_owned(), Value::Null);
+    konto.insert("okna".to_owned(), Value::Array(Vec::new()));
+    Value::Object(konto)
+}
+
+fn yaml_get<'a>(mapa: &'a serde_yaml::Mapping, klucz: &str) -> Option<&'a serde_yaml::Value> {
+    mapa.iter().find(|(k, _)| k.as_str() == Some(klucz)).map(|(_, v)| v)
+}
+
+fn yaml_na_str(v: &serde_yaml::Value) -> String {
+    match v {
+        serde_yaml::Value::Null => String::new(),
+        serde_yaml::Value::Bool(b) => {
+            if *b {
+                "True".to_owned()
+            } else {
+                String::new()
+            }
+        }
+        serde_yaml::Value::Number(n) => {
+            if n.as_f64() == Some(0.0) {
+                String::new()
+            } else {
+                n.to_string()
+            }
+        }
+        serde_yaml::Value::String(s) => s.clone(),
+        serde_yaml::Value::Sequence(seq) if seq.is_empty() => String::new(),
+        serde_yaml::Value::Mapping(m) if m.is_empty() => String::new(),
+        other => format!("{other:?}"),
+    }
+}
+
+fn dostawca_floty(profil: &Path) -> String {
+    let Ok(tekst_cfg) = std::fs::read_to_string(profil.join("config.yaml")) else {
+        return String::new();
+    };
+    let Ok(dane) = serde_yaml::from_str::<serde_yaml::Value>(&tekst_cfg) else {
+        return String::new();
+    };
+    let Some(mapa) = dane.as_mapping() else {
+        return String::new();
+    };
+    let Some(model) = yaml_get(mapa, "model").and_then(serde_yaml::Value::as_mapping) else {
+        return String::new();
+    };
+    let Some(provider) = yaml_get(model, "provider") else {
+        return String::new();
+    };
+    let tekst = yaml_na_str(provider);
+    let oczyszczony = system::py_strip(&tekst);
+    if oczyszczony.is_empty() {
+        String::new()
+    } else {
+        oczyszczony.to_lowercase()
+    }
+}
+
+fn z_floty(profil: &Path) -> Vec<Value> {
+    let dostawca_id = dostawca_floty(profil);
+    let chatgpt = if dostawca_id != "openai-codex" {
+        z_hermesa("openai-codex")
+    } else {
+        Vec::new()
+    };
+    if !CC_DOSTAWCY.contains(&dostawca_id.as_str()) {
+        let mut wynik = if !dostawca_id.is_empty() {
+            let z_h = z_hermesa(&dostawca_id);
+            if z_h.is_empty() {
+                vec![bez_liczb_jedno(&dostawca_id)]
+            } else {
+                z_h
+            }
+        } else {
+            Vec::new()
+        };
+        wynik.extend(chatgpt);
+        return wynik;
+    }
+    let Some(klucz) = wartosc_zmiennej(profil, "COMMANDCODE_API_KEY") else {
+        return chatgpt;
+    };
+    let mut problem: Option<String> = None;
+    let kredyty = match cc_get("/alpha/billing/credits", &klucz) {
+        Ok(v) => v,
+        Err(BladCc::Http(kod)) => {
+            problem = Some(format!("HTTP {kod}"));
+            Value::Object(Map::new())
+        }
+        Err(BladCc::Api) => {
+            problem = Some("API".to_owned());
+            Value::Object(Map::new())
+        }
+    };
+    let subskrypcja = cc_get("/alpha/billing/subscriptions", &klucz).ok();
+    let mut cc = z_commandcode(&kredyty, subskrypcja.as_ref()).unwrap_or_else(|| bez_liczb_jedno("commandcode"));
+    if let Some(p) = problem
+        && let Value::Object(m) = &mut cc
+    {
+        m.insert("blad_odczytu".to_owned(), Value::String(p));
+    }
+    let mut wynik = vec![cc];
+    wynik.extend(chatgpt);
+    wynik
+}
+
+// ----------------------------------------------------------------------------------------------- programy
+
+fn program_z_zapasem(nazwa: &str, zapas: &[&str]) -> Option<String> {
+    if let Some(p) = system::ktory(OsStr::new(nazwa), None) {
+        return Some(p.to_string_lossy().into_owned());
+    }
+    let mut sciezka = system::dom().ok()?;
+    for czesc in zapas {
+        sciezka.push(czesc);
+    }
+    if sciezka.is_file() {
+        Some(sciezka.to_string_lossy().into_owned())
+    } else {
+        None
+    }
+}
+
+fn program_omp() -> Option<String> {
+    if let Some(v) = std::env::var_os("JARVO_OMP")
+        && !v.is_empty()
+    {
+        return Some(v.to_string_lossy().into_owned());
+    }
+    program_z_zapasem("omp", &[".local", "bin", "omp"])
+}
+
+fn program_groka() -> Option<String> {
+    program_z_zapasem("grok", &[".grok", "bin", "grok"])
+}
+
+fn program_agy_kont() -> Option<String> {
+    program_z_zapasem("agy-konta", &[".local", "bin", "agy-konta"])
+}
+
+fn wyjscie(argv: &[String], env: Option<&HashMap<OsString, OsString>>) -> Option<String> {
+    let program = argv.first()?;
+    let mut cmd = Command::new(program);
+    cmd.args(&argv[1..]);
+    cmd.stdin(Stdio::null());
+    if let Some(env) = env {
+        cmd.env_clear();
+        cmd.envs(env);
+    }
+    let out = proces::proba(&mut cmd, limit_czasu(PROGRAM_S)).ok()??;
+    if proces::kod(out.status) != 0 {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+// ----------------------------------------------------------------------------------------------- Grok
+
+fn grok_model(tekst: &str) -> Option<String> {
+    if !GROK_ZALOGOWANY.is_match(tekst) {
+        return None;
+    }
+    match GROK_MODEL_RE.captures(tekst) {
+        Some(c) => Some(c.get(1).map_or(String::new(), |m| m.as_str().to_owned())),
+        None => Some(String::new()),
+    }
+}
+
+fn okno_grok(etykieta: &str) -> Option<&'static str> {
+    let e = etykieta.to_lowercase();
+    if GROK_OKNO_7D.is_match(&e) {
+        return Some("7d");
+    }
+    if GROK_OKNO_5H.is_match(&e) { Some("5h") } else { None }
+}
+
+fn epoch_datetime<Tz: TimeZone>(dt: &DateTime<Tz>) -> f64 {
+    let sek = dt.timestamp() as i128;
+    let mikro = (dt.timestamp_subsec_nanos() / 1000) as i128;
+    sek as f64 + mikro as f64 / 1_000_000.0
+}
+
+fn lokalny_epoch_f64(naive: NaiveDateTime) -> f64 {
+    match Local.from_local_datetime(&naive) {
+        LocalResult::Single(dt) | LocalResult::Ambiguous(dt, _) => epoch_datetime(&dt),
+        LocalResult::None => {
+            let utc = naive.and_utc();
+            for godz in 1..=48 {
+                let wczesniej = naive - ChronoDuration::hours(godz);
+                let offset = match Local.offset_from_local_datetime(&wczesniej) {
+                    LocalResult::Single(offset) | LocalResult::Ambiguous(offset, _) => Some(offset),
+                    LocalResult::None => None,
+                };
+                if let Some(offset) = offset {
+                    let sek = utc.timestamp() as i128 - offset.local_minus_utc() as i128;
+                    return sek as f64;
+                }
+            }
+            epoch_datetime(&utc)
+        }
+    }
+}
+
+fn iso_epoch(tekst: &str) -> Option<f64> {
+    if let Ok(dt) = DateTime::parse_from_rfc3339(tekst) {
+        return Some(epoch_datetime(&dt));
+    }
+    for fmt in [
+        "%Y-%m-%dT%H:%M:%S%.f%:z",
+        "%Y-%m-%dT%H:%M:%S%:z",
+        "%Y-%m-%dT%H:%M%:z",
+        "%Y-%m-%dT%H:%M:%S%.f%z",
+        "%Y-%m-%dT%H:%M:%S%z",
+        "%Y-%m-%dT%H:%M%z",
+        "%Y-%m-%dT%H:%M:%S%.f%#z",
+        "%Y-%m-%dT%H:%M:%S%#z",
+        "%Y-%m-%dT%H:%M%#z",
+        "%Y-%m-%d %H:%M:%S%.f%:z",
+        "%Y-%m-%d %H:%M:%S%:z",
+        "%Y-%m-%d %H:%M%:z",
+        "%Y-%m-%d %H:%M:%S%.f%z",
+        "%Y-%m-%d %H:%M:%S%z",
+        "%Y-%m-%d %H:%M%z",
+        "%Y-%m-%d %H:%M:%S%.f%#z",
+        "%Y-%m-%d %H:%M:%S%#z",
+        "%Y-%m-%d %H:%M%#z",
+    ] {
+        if let Ok(dt) = DateTime::parse_from_str(tekst, fmt) {
+            return Some(epoch_datetime(&dt));
+        }
+    }
+    for fmt in [
+        "%Y-%m-%dT%H:%M:%S%.f",
+        "%Y-%m-%dT%H:%M:%S",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d %H:%M:%S%.f",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%d %H:%M",
+    ] {
+        if let Ok(ndt) = NaiveDateTime::parse_from_str(tekst, fmt) {
+            return Some(lokalny_epoch_f64(ndt));
+        }
+    }
+    if let Ok(data) = NaiveDate::parse_from_str(tekst, "%Y-%m-%d") {
+        let ndt = data.and_hms_opt(0, 0, 0)?;
+        return Some(lokalny_epoch_f64(ndt));
+    }
+    None
+}
+
+fn czas_resetu(v: Option<&Value>) -> Option<f64> {
+    if let Some(x) = v.and_then(liczba)
+        && x > 0.0
+    {
+        return Some(if x > 1e11 { x / 1000.0 } else { x });
+    }
+    let Some(Value::String(s)) = v else {
+        return None;
+    };
+    let s = system::py_strip(s);
+    if s.is_empty() {
+        return None;
+    }
+    iso_epoch(&s.replace('Z', "+00:00"))
+}
+
+fn parsuj_u32(s: &str) -> Option<u32> {
+    let mut tekst_ascii = String::with_capacity(s.len());
+    for z in s.chars() {
+        let cyfra = if z.is_ascii_digit() {
+            z.to_digit(10)?
+        } else {
+            wartosc_cyfry(z)?
+        };
+        tekst_ascii.push(char::from_digit(cyfra, 10)?);
+    }
+    if tekst_ascii.is_empty() {
+        return None;
+    }
+    tekst_ascii.parse::<u32>().ok()
+}
+
+#[cfg(unix)]
+fn parsuj_float(s: &str) -> Option<f64> {
+    let mut tekst_ascii = String::with_capacity(s.len());
+    for z in s.chars() {
+        if z.is_ascii() {
+            tekst_ascii.push(z);
+        } else {
+            let cyfra = wartosc_cyfry(z)?;
+            tekst_ascii.push(char::from_digit(cyfra, 10)?);
+        }
+    }
+    tekst_ascii.parse::<f64>().ok()
+}
+
+fn grok_okna(dane: &Value) -> (Option<String>, Vec<Value>) {
+    fn idz(o: &Value, sciezka: &str, plan: &mut Option<String>, okna: &mut HashMap<String, Value>) {
+        match o {
+            Value::Array(lista) => {
+                for x in lista {
+                    idz(x, sciezka, plan, okna);
+                }
+            }
+            Value::Object(mapa) => {
+                if plan.is_none() {
+                    for k in ["plan", "planName", "subscriptionPlan", "tier"] {
+                        if let Some(Value::String(s)) = mapa.get(k)
+                            && !system::py_strip(s).is_empty()
+                        {
+                            *plan = Some(system::py_strip(s).chars().take(40).collect());
+                            break;
+                        }
+                    }
+                }
+                let mut czesci = vec![sciezka.to_owned()];
+                for k in ["id", "label", "name", "window", "period"] {
+                    czesci.push(str_or_empty(mapa.get(k)));
+                }
+                let etykieta = czesci.join(" ");
+                let mut proc_w = None;
+                for k in ["usedPercent", "used_percent", "percentUsed", "percent_used"] {
+                    if let Some(x) = mapa.get(k).and_then(liczba) {
+                        proc_w = Some(x);
+                        break;
+                    }
+                }
+                if proc_w.is_none() {
+                    proc_w = procent(o);
+                }
+                let oid = okno_grok(&etykieta);
+                if let (Some(p), Some(oid)) = (proc_w, oid)
+                    && !okna.contains_key(oid)
+                {
+                    let mut reset_val = None;
+                    for k in ["resetsAt", "resetAt", "resets_at", "reset_at"] {
+                        if let Some(v) = mapa.get(k)
+                            && prawdziwa(v)
+                        {
+                            reset_val = Some(v);
+                            break;
+                        }
+                    }
+                    let reset = czas_resetu(reset_val).map_or(Value::Null, liczba_json);
+                    let mut w = Map::new();
+                    w.insert("id".to_owned(), Value::String(oid.to_owned()));
+                    w.insert(
+                        "procent".to_owned(),
+                        liczba_json(zaokraglij(ogranicz(p, 0.0, 100.0), 1)),
+                    );
+                    w.insert("reset".to_owned(), reset);
+                    okna.insert(oid.to_owned(), Value::Object(w));
+                }
+                for (k, v) in mapa {
+                    if v.is_object() || v.is_array() {
+                        idz(v, &format!("{sciezka} {k}"), plan, okna);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut plan = None;
+    let mut okna = HashMap::new();
+    idz(dane, "", &mut plan, &mut okna);
+    let lista = OKNA.iter().filter_map(|k| okna.get(*k).cloned()).collect();
+    (plan, lista)
+}
+
+#[cfg(unix)]
+fn bez_ansi(dane: &[u8]) -> String {
+    let tekst_bez = String::from_utf8_lossy(dane);
+    let bez = ANSI_RE.replace_all(tekst_bez.as_ref(), " ");
+    system::py_split(bez.as_ref()).collect::<Vec<_>>().join(" ")
+}
+
+// ---- dopasowanie nazwy miesiąca jak difflib.get_close_matches(cutoff=0.6) ----
+
+#[cfg(unix)]
+fn najdluzszy_blok(
+    a: &[char],
+    b: &[char],
+    b2j: &HashMap<char, Vec<usize>>,
+    alo: usize,
+    ahi: usize,
+    blo: usize,
+    bhi: usize,
+) -> (usize, usize, usize) {
+    let mut besti = alo;
+    let mut bestj = blo;
+    let mut bestsize = 0usize;
+    let mut j2len: HashMap<usize, usize> = HashMap::new();
+    for (i, znak) in a.iter().enumerate().take(ahi).skip(alo) {
+        let mut nowe: HashMap<usize, usize> = HashMap::new();
+        if let Some(js) = b2j.get(znak) {
+            for &j in js {
+                if j < blo {
+                    continue;
+                }
+                if j >= bhi {
+                    break;
+                }
+                let k = j2len.get(&j.wrapping_sub(1)).copied().unwrap_or(0) + 1;
+                nowe.insert(j, k);
+                if k > bestsize {
+                    besti = i + 1 - k;
+                    bestj = j + 1 - k;
+                    bestsize = k;
+                }
+            }
+        }
+        j2len = nowe;
+    }
+    while besti > alo && bestj > blo && a[besti - 1] == b[bestj - 1] {
+        besti -= 1;
+        bestj -= 1;
+        bestsize += 1;
+    }
+    while besti + bestsize < ahi && bestj + bestsize < bhi && a[besti + bestsize] == b[bestj + bestsize] {
+        bestsize += 1;
+    }
+    (besti, bestj, bestsize)
+}
+
+#[cfg(unix)]
+fn wspolne_znaki(a: &[char], b: &[char]) -> usize {
+    let mut b2j: HashMap<char, Vec<usize>> = HashMap::new();
+    for (j, &z) in b.iter().enumerate() {
+        b2j.entry(z).or_default().push(j);
+    }
+    let mut kolejka = vec![(0usize, a.len(), 0usize, b.len())];
+    let mut bloki: Vec<(usize, usize, usize)> = Vec::new();
+    while let Some((alo, ahi, blo, bhi)) = kolejka.pop() {
+        let (i, j, k) = najdluzszy_blok(a, b, &b2j, alo, ahi, blo, bhi);
+        if k > 0 {
+            bloki.push((i, j, k));
+            if alo < i && blo < j {
+                kolejka.push((alo, i, blo, j));
+            }
+            if i + k < ahi && j + k < bhi {
+                kolejka.push((i + k, ahi, j + k, bhi));
+            }
+        }
+    }
+    bloki.sort_unstable();
+    let mut suma = 0usize;
+    let mut i1 = 0usize;
+    let mut j1 = 0usize;
+    let mut k1 = 0usize;
+    for (i2, j2, k2) in bloki {
+        if i1 + k1 == i2 && j1 + k1 == j2 {
+            k1 += k2;
+        } else {
+            suma += k1;
+            i1 = i2;
+            j1 = j2;
+            k1 = k2;
+        }
+    }
+    suma += k1;
+    suma
+}
+
+#[cfg(unix)]
+fn stosunek(a: &[char], b: &[char]) -> f64 {
+    let dlugosc = a.len() + b.len();
+    if dlugosc == 0 {
+        return 1.0;
+    }
+    2.0 * wspolne_znaki(a, b) as f64 / dlugosc as f64
+}
+
+#[cfg(unix)]
+fn miesiac(slowo: &str) -> Option<u32> {
+    let s = slowo.to_lowercase();
+    let pref: String = s.chars().take(3).collect();
+    for (i, m) in MIESIACE.iter().enumerate() {
+        if m.starts_with(&pref) {
+            return Some(i as u32 + 1);
+        }
+    }
+    let s_znaki: Vec<char> = s.chars().collect();
+    let mut kandydaci: Vec<(f64, &str, usize)> = Vec::new();
+    for (i, m) in MIESIACE.iter().enumerate() {
+        let m_znaki: Vec<char> = m.chars().collect();
+        let r = stosunek(&m_znaki, &s_znaki);
+        if r >= 0.6 {
+            kandydaci.push((r, m, i));
+        }
+    }
+    kandydaci.sort_by(|a, b| {
+        a.0.partial_cmp(&b.0)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| a.1.cmp(b.1))
+    });
+    kandydaci.last().map(|(_, _, i)| *i as u32 + 1)
+}
+
+fn rok_lokalny(teraz: f64) -> i32 {
+    let sekundy = teraz.floor() as i64;
+    match Local.timestamp_opt(sekundy, 0) {
+        LocalResult::Single(dt) | LocalResult::Ambiguous(dt, _) => dt.year(),
+        LocalResult::None => 1970,
+    }
+}
+
+/// `time.mktime((rok, miesiac, dzien, godz, minuta, 0, 0, 0, -1))`: normalizuje pola jak C mktime.
+fn lokalny_czas(rok: i32, miesiac: u32, dzien: u32, godz: u32, minuta: u32) -> Option<f64> {
+    let total = i64::from(rok) * 12 + (i64::from(miesiac) - 1);
+    let r = total.div_euclid(12);
+    let m = (total.rem_euclid(12) + 1) as u32;
+    let r32 = i32::try_from(r).ok()?;
+    let baza = NaiveDate::from_ymd_opt(r32, m, 1)?;
+    let dni = i64::from(dzien) - 1;
+    let data = baza.checked_add_signed(ChronoDuration::days(dni))?;
+    let naiwny = data.and_hms_opt(0, 0, 0)?;
+    let sekundy = i64::from(godz).checked_mul(3600)?.checked_add(i64::from(minuta) * 60)?;
+    let naiwny = naiwny.checked_add_signed(ChronoDuration::seconds(sekundy))?;
+    Some(lokalny_epoch_f64(naiwny))
+}
+
+#[cfg(unix)]
+fn reset_grok(m: &regex::Captures<'_>, teraz: f64) -> Option<f64> {
+    let mies = miesiac(m.get(1)?.as_str())?;
+    let dzien = parsuj_u32(m.get(2)?.as_str())?;
+    let godz = parsuj_u32(m.get(3)?.as_str())?;
+    let minuta = parsuj_u32(m.get(4)?.as_str())?;
+    let rok = rok_lokalny(teraz);
+    for r in [rok, rok + 1] {
+        let Some(t) = lokalny_czas(r, mies, dzien, godz, minuta) else {
+            continue;
+        };
+        if t >= teraz - 3600.0 {
+            return Some(t);
+        }
+    }
+    None
+}
+
+#[cfg(unix)]
+fn grok_ekran(tekst: &str, teraz: f64) -> (Option<String>, Vec<Value>) {
+    let mut trafienia: Vec<(usize, usize, &'static str)> = Vec::new();
+    for m in GROK_OKNO_7D_RE.find_iter(tekst) {
+        trafienia.push((m.start(), m.end(), "7d"));
+    }
+    for m in GROK_OKNO_5H_RE.find_iter(tekst) {
+        trafienia.push((m.start(), m.end(), "5h"));
+    }
+    trafienia.sort_unstable();
+    let mut plan: Option<String> = None;
+    let mut okna: HashMap<String, Value> = HashMap::new();
+    for (i, &(_p, koniec, oid)) in trafienia.iter().enumerate() {
+        let nastepny = trafienia.get(i + 1).map_or(tekst.len(), |t| t.0);
+        let odcinek = &tekst[koniec..nastepny];
+        if okna.contains_key(oid) {
+            continue;
+        }
+        let r = GROK_RESET_RE.captures(odcinek);
+        let przed = match &r {
+            Some(c) => c.get(0).map_or(odcinek, |m| &odcinek[..m.start()]),
+            None => odcinek,
+        };
+        let Some(p) = GROK_PROCENT_RE.captures(przed) else {
+            continue;
+        };
+        let plan_prawdziwy = plan.as_deref().is_some_and(|s| !s.is_empty());
+        if !plan_prawdziwy {
+            plan = GROK_PLAN_RE
+                .captures(odcinek)
+                .map(|c| system::py_strip(c.get(1).map_or("", |m| m.as_str())).to_owned());
+        }
+        let tekst_proc = p.get(1).map_or("", |m| m.as_str()).replace(',', ".");
+        let Some(proc_w) = parsuj_float(&tekst_proc) else {
+            continue;
+        };
+        let reset = match &r {
+            Some(c) => reset_grok(c, teraz).map_or(Value::Null, liczba_json),
+            None => Value::Null,
+        };
+        let mut w = Map::new();
+        w.insert("id".to_owned(), Value::String(oid.to_owned()));
+        w.insert(
+            "procent".to_owned(),
+            liczba_json(zaokraglij(ogranicz(proc_w, 0.0, 100.0), 1)),
+        );
+        w.insert("reset".to_owned(), reset);
+        okna.insert(oid.to_owned(), Value::Object(w));
+    }
+    let lista = OKNA.iter().filter_map(|k| okna.get(*k).cloned()).collect();
+    (plan, lista)
+}
+
+fn teraz_epoch() -> f64 {
+    crate::teraz()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0)
+}
+
+fn katalog_groka() -> PathBuf {
+    let baza = if let Some(v) = std::env::var_os("JARVO_DATA_DIR").filter(|v| !v.is_empty()) {
+        system::pathlib(&v)
+    } else if let Some(v) = std::env::var_os("HERMES_HOME").filter(|v| !v.is_empty()) {
+        let h = system::pathlib(&v);
+        let rodzic = rodzic_pathlib(&h);
+        if rodzic.file_name() == Some(OsStr::new("profiles")) {
+            rodzic_pathlib(&rodzic).join("jarvo")
+        } else {
+            h.join("jarvo")
+        }
+    } else {
+        system::dom()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join(".cache")
+            .join("jarvo")
+    };
+    let k = system::pathlib(baza.join("cache").join("grok-usage").as_os_str());
+    let _ = std::fs::create_dir_all(&k);
+    k
+}
+
+fn nowy_uuid() -> Option<String> {
+    let mut bajty = [0u8; 16];
+    let mut wypelnione = 0usize;
+    while wypelnione < bajty.len() {
+        let kod = jarvo_logika_panelu::hq_kontekst::kod().ok()?;
+        let b = kod.as_bytes();
+        let mut i = 0;
+        while i + 1 < b.len() && wypelnione < bajty.len() {
+            let para = std::str::from_utf8(&b[i..i + 2]).ok()?;
+            bajty[wypelnione] = u8::from_str_radix(para, 16).ok()?;
+            wypelnione += 1;
+            i += 2;
+        }
+    }
+    bajty[6] = (bajty[6] & 0x0f) | 0x40;
+    bajty[8] = (bajty[8] & 0x3f) | 0x80;
+    use std::fmt::Write as _;
+    let mut wynik = String::with_capacity(36);
+    for (i, b) in bajty.iter().enumerate() {
+        if matches!(i, 4 | 6 | 8 | 10) {
+            wynik.push('-');
+        }
+        let _ = write!(&mut wynik, "{b:02x}");
+    }
+    Some(wynik)
+}
+
+#[cfg(unix)]
+fn czekaj_na_fd(fd: libc::c_int, sekundy: f64) -> bool {
+    let koniec = Instant::now() + limit_czasu(sekundy);
+    loop {
+        let pozostalo = koniec.saturating_duration_since(Instant::now());
+        // SAFETY: fd_set to struktura C z liczb; zera są jej poprawną wartością przed wypełnieniem.
+        let mut zbior: libc::fd_set = unsafe { std::mem::zeroed() };
+        // SAFETY: fd_set jest wyzerowanym zbiorem, a fd poprawnym deskryptorem.
+        unsafe {
+            libc::FD_ZERO(&mut zbior);
+            libc::FD_SET(fd, &mut zbior);
+        }
+        let mut tv = libc::timeval {
+            tv_sec: pozostalo.as_secs() as libc::time_t,
+            tv_usec: pozostalo.subsec_micros() as libc::suseconds_t,
+        };
+        // SAFETY: select czyta i zapisuje podane struktury, wskaźniki są poprawne.
+        let n = unsafe { libc::select(fd + 1, &mut zbior, std::ptr::null_mut(), std::ptr::null_mut(), &mut tv) };
+        if n > 0 {
+            return true;
+        }
+        if n == 0 {
+            return false;
+        }
+        if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+            return false;
+        }
+        if Instant::now() >= koniec {
+            return false;
+        }
+    }
+}
+
+#[cfg(unix)]
+fn zapisz_fd(fd: libc::c_int, dane: &[u8]) -> bool {
+    loop {
+        // SAFETY: write czyta dane o podanej długości pod poprawnym wskaźnikiem.
+        let n = unsafe { libc::write(fd, dane.as_ptr().cast(), dane.len()) };
+        if n < 0 {
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return false;
+        }
+        return true;
+    }
+}
+
+#[cfg(unix)]
+fn czekaj_na_wyjscie(proces: &mut std::process::Child, sekundy: f64) -> bool {
+    let koniec = Instant::now() + limit_czasu(sekundy);
+    loop {
+        match proces.try_wait() {
+            Ok(Some(_)) => return true,
+            Ok(None) => {
+                if Instant::now() >= koniec {
+                    return false;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(_) => return false,
+        }
+    }
+}
+
+#[cfg(unix)]
+fn zakoncz(proces: &mut std::process::Child, fd: libc::c_int) {
+    let _ = zapisz_fd(fd, b"\x03\x03");
+    // SAFETY: pid należy do naszego dziecka w nowej sesji i grupie procesów.
+    unsafe {
+        libc::killpg(proces.id() as libc::pid_t, libc::SIGTERM);
+    }
+    let mut zakonczony = czekaj_na_wyjscie(proces, 2.0);
+    if !zakonczony {
+        // SAFETY: pid należy do naszego dziecka w nowej sesji i grupie procesów.
+        unsafe {
+            libc::killpg(proces.id() as libc::pid_t, libc::SIGKILL);
+        }
+        zakonczony = czekaj_na_wyjscie(proces, 2.0);
+    }
+    // SAFETY: zabijamy pozostałe dzieci w grupie procesów dziecka.
+    unsafe {
+        libc::killpg(proces.id() as libc::pid_t, libc::SIGKILL);
+    }
+    if !zakonczony {
+        let _ = proces.wait();
+    }
+    // SAFETY: fd to nasz deskryptor terminala, zamykany raz.
+    unsafe {
+        libc::close(fd);
+    }
+}
+
+#[cfg(unix)]
+fn ekran_groka(
+    argv: &[String],
+    env: &HashMap<OsString, OsString>,
+    katalog: &Path,
+) -> Option<(Option<String>, Vec<Value>)> {
+    use std::os::fd::{FromRawFd, OwnedFd};
+    use std::os::unix::process::CommandExt;
+
+    if argv.is_empty() {
+        return Some((None, Vec::new()));
+    }
+    let mut master: libc::c_int = -1;
+    let mut slave: libc::c_int = -1;
+    // SAFETY: openpty wypełnia dwa deskryptory; wskaźniki są poprawne.
+    let rc = unsafe {
+        libc::openpty(
+            &mut master,
+            &mut slave,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        )
+    };
+    if rc != 0 {
+        return Some((None, Vec::new()));
+    }
+    // SAFETY: fcntl na otwartych deskryptorach; CLOEXEC nie przejdzie do dziecka.
+    unsafe {
+        libc::fcntl(master, libc::F_SETFD, libc::FD_CLOEXEC);
+        libc::fcntl(slave, libc::F_SETFD, libc::FD_CLOEXEC);
+    }
+    let ws = libc::winsize {
+        ws_row: 40,
+        ws_col: 120,
+        ws_xpixel: 0,
+        ws_ypixel: 0,
+    };
+    // SAFETY: ioctl TIOCSWINSZ na otwartym deskryptorze terminala ze wskaźnikiem na winsize.
+    unsafe {
+        libc::ioctl(slave, libc::TIOCSWINSZ, &ws as *const libc::winsize);
+    }
+    let dup = |fd: libc::c_int| -> Option<OwnedFd> {
+        // SAFETY: dup zwraca nowy deskryptor albo -1.
+        let n = unsafe { libc::dup(fd) };
+        if n < 0 {
+            return None;
+        }
+        // SAFETY: fcntl na nowym deskryptorze; CLOEXEC nie przejdzie do innych dzieci.
+        unsafe {
+            libc::fcntl(n, libc::F_SETFD, libc::FD_CLOEXEC);
+        }
+        // SAFETY: nowy deskryptor należy wyłącznie do zwróconego OwnedFd.
+        Some(unsafe { OwnedFd::from_raw_fd(n) })
+    };
+    let (sin, sout, serr) = (dup(slave), dup(slave), dup(slave));
+    let (Some(sin), Some(sout), Some(serr)) = (sin, sout, serr) else {
+        // SAFETY: zamykamy nasze deskryptory przy błędzie alokacji.
+        unsafe {
+            libc::close(slave);
+            libc::close(master);
+        }
+        return Some((None, Vec::new()));
+    };
+    let mut cmd = Command::new(&argv[0]);
+    cmd.args(&argv[1..]);
+    cmd.current_dir(katalog);
+    cmd.env_clear();
+    cmd.envs(env);
+    cmd.stdin(Stdio::from(sin));
+    cmd.stdout(Stdio::from(sout));
+    cmd.stderr(Stdio::from(serr));
+    // SAFETY: w procesie potomnym przed exec wywołujemy tylko setsid (async-signal-safe).
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setsid() == -1 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let uruchomiony = cmd.spawn();
+    drop(cmd);
+    // SAFETY: zamykamy kopię terminala rodzica po spawnie.
+    unsafe {
+        libc::close(slave);
+    }
+    let mut proces = match uruchomiony {
+        Ok(p) => p,
+        Err(_) => {
+            // SAFETY: zamykamy master, skoro dziecko nie powstało.
+            unsafe {
+                libc::close(master);
+            }
+            return Some((None, Vec::new()));
+        }
+    };
+    let start = Instant::now();
+    let mut ostatnio = start;
+    let mut bufor: Vec<u8> = Vec::new();
+    let mut wyslane: Option<Instant> = None;
+    let mut wynik: (Option<String>, Vec<Value>) = (None, Vec::new());
+    let mut kawalek = vec![0u8; 65536];
+    while start.elapsed().as_secs_f64() < EKRAN_S {
+        let gotowe = czekaj_na_fd(master, 0.2);
+        if gotowe {
+            let n = loop {
+                // SAFETY: read do bufora o długości kawalek.len().
+                let n = unsafe { libc::read(master, kawalek.as_mut_ptr().cast(), kawalek.len()) };
+                if n < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                break n;
+            };
+            if n > 0 {
+                bufor.extend_from_slice(&kawalek[..n as usize]);
+                ostatnio = Instant::now();
+            } else {
+                break;
+            }
+        }
+        let teraz = Instant::now();
+        if wyslane.is_none()
+            && teraz.duration_since(start).as_secs_f64() >= 3.0
+            && (teraz.duration_since(ostatnio).as_secs_f64() >= 1.5
+                || teraz.duration_since(start).as_secs_f64() >= 10.0)
+        {
+            bufor.clear();
+            wyslane = Some(teraz);
+            if !zapisz_fd(master, b"/usage") {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(300));
+            if !zapisz_fd(master, b"\r") {
+                break;
+            }
+        } else if wyslane.is_some() && gotowe {
+            wynik = grok_ekran(&bez_ansi(&bufor), teraz_epoch());
+            let ma_reset = wynik
+                .1
+                .iter()
+                .any(|o| o.get("reset").and_then(Value::as_f64).is_some_and(|r| r != 0.0));
+            if ma_reset {
+                break;
+            }
+        }
+    }
+    if wyslane.is_some() {
+        wynik = grok_ekran(&bez_ansi(&bufor), teraz_epoch());
+    }
+    zakoncz(&mut proces, master);
+    Some(wynik)
+}
+
+#[cfg(not(unix))]
+fn ekran_groka(
+    _argv: &[String],
+    _env: &HashMap<OsString, OsString>,
+    _katalog: &Path,
+) -> Option<(Option<String>, Vec<Value>)> {
+    None
+}
+
+fn ekran_groka_w_sesji(argv: &[String], env: &HashMap<OsString, OsString>) -> Option<(Option<String>, Vec<Value>)> {
+    let katalog = katalog_groka();
+    let plik = rodzic_pathlib(&katalog).join("grok-usage-sesja");
+    let sid = std::fs::read_to_string(&plik)
+        .map(|s| system::py_strip(&s).to_owned())
+        .unwrap_or_default();
+    let znana = UUID_RE.is_match(&sid);
+    let sid = if znana { sid } else { nowy_uuid()? };
+    let mut pelne = argv.to_vec();
+    pelne.push("--no-memory".to_owned());
+    pelne.push(if znana {
+        "--resume".to_owned()
+    } else {
+        "--session-id".to_owned()
+    });
+    pelne.push(sid.clone());
+    let mut env2 = env.clone();
+    env2.insert(OsString::from("TERM"), OsString::from("xterm-256color"));
+    env2.insert(OsString::from("COLUMNS"), OsString::from("120"));
+    env2.insert(OsString::from("LINES"), OsString::from("40"));
+    let wynik = ekran_groka(&pelne, &env2, &katalog);
+    let ma_okna = wynik.as_ref().is_some_and(|(_, okna)| !okna.is_empty());
+    if ma_okna {
+        let _ = std::fs::write(&plik, &sid);
+    } else if znana {
+        let _ = std::fs::remove_file(&plik);
+    }
+    wynik
+}
+
+struct StanEkranu {
+    watek: Option<JoinHandle<()>>,
+    kiedy: Option<Instant>,
+}
+
+type WynikEkranu = Arc<Mutex<Option<(Option<String>, Vec<Value>)>>>;
+
+struct EkranGroka {
+    stan: Mutex<StanEkranu>,
+    wynik: WynikEkranu,
+}
+
+impl EkranGroka {
+    fn nowy() -> Self {
+        Self {
+            stan: Mutex::new(StanEkranu {
+                watek: None,
+                kiedy: None,
+            }),
+            wynik: Arc::new(Mutex::new(None)),
+        }
+    }
+
+    fn daj(
+        &self,
+        argv: &[String],
+        env: &HashMap<OsString, OsString>,
+        swieze: bool,
+    ) -> Option<(Option<String>, Vec<Value>)> {
+        let mut stan = self.stan.lock().unwrap_or_else(|e| e.into_inner());
+        let wiek = stan.kiedy.map_or(f64::INFINITY, |k| k.elapsed().as_secs_f64());
+        let wolny = stan.watek.as_ref().is_none_or(|w| w.is_finished());
+        if wolny && (wiek >= EKRAN_PAMIEC_S || (swieze && wiek >= EKRAN_WYMUS_S)) {
+            stan.kiedy = Some(Instant::now());
+            let argv_k = argv.to_vec();
+            let env_k = env.clone();
+            let wynik = self.wynik.clone();
+            let uchwyt = std::thread::Builder::new()
+                .name("jarvo-grok-usage".to_owned())
+                .spawn(move || {
+                    if let Some(w) = ekran_groka_w_sesji(&argv_k, &env_k)
+                        && !w.1.is_empty()
+                    {
+                        *wynik.lock().unwrap_or_else(|e| e.into_inner()) = Some(w);
+                    }
+                });
+            stan.watek = uchwyt.ok();
+        }
+        drop(stan);
+        self.wynik.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+static EKRAN_GROKA: LazyLock<EkranGroka> = LazyLock::new(EkranGroka::nowy);
+
+fn z_groka(swieze: bool) -> Vec<Value> {
+    let Some(grok) = program_groka() else {
+        return Vec::new();
+    };
+    let mut env: HashMap<OsString, OsString> = std::env::vars_os().collect();
+    let ma_home = env.get(OsStr::new("GROK_HOME")).is_some_and(|v| !v.is_empty());
+    if !ma_home && let Ok(dom) = system::dom() {
+        let katalog = dom.join(".grok");
+        if katalog.is_dir() {
+            env.insert(OsString::from("GROK_HOME"), katalog.into_os_string());
+        }
+    }
+    let models = wyjscie(&[grok.clone(), "models".to_owned()], Some(&env)).unwrap_or_default();
+    let Some(model) = grok_model(&models) else {
+        return Vec::new();
+    };
+    let mut plan: Option<String> = None;
+    let mut okna: Vec<Value> = Vec::new();
+    if let Some(tekst_usage) = wyjscie(&[grok.clone(), "usage".to_owned(), "--json".to_owned()], Some(&env))
+        && !tekst_usage.is_empty()
+        && let Ok(dane) = serde_json::from_str::<Value>(&tekst_usage)
+    {
+        let (p, o) = grok_okna(&dane);
+        plan = p;
+        okna = o;
+    }
+    if okna.is_empty()
+        && let Some((p, o)) = EKRAN_GROKA.daj(&[grok], &env, swieze)
+    {
+        plan = p;
+        okna = o;
+    }
+    let mut konto = Map::new();
+    konto.insert("id".to_owned(), Value::String("grok".to_owned()));
+    konto.insert("nazwa".to_owned(), Value::String("Grok".to_owned()));
+    konto.insert("plan".to_owned(), plan.map_or(Value::Null, Value::String));
+    let bez_okien = okna.is_empty();
+    konto.insert("okna".to_owned(), Value::Array(okna));
+    if bez_okien && !model.is_empty() {
+        konto.insert("model".to_owned(), Value::String(model));
+    }
+    vec![Value::Object(konto)]
+}
+
+// ----------------------------------------------------------------------------------------------- agy
+
+fn reset_agy(dzien: u32, mies: u32, godz: u32, minuta: u32, teraz: f64) -> Option<f64> {
+    let rok = rok_lokalny(teraz);
+    let mut najblizsza: Option<f64> = None;
+    for r in [rok - 1, rok, rok + 1] {
+        let Some(t) = lokalny_czas(r, mies, dzien, godz, minuta) else {
+            continue;
+        };
+        if najblizsza.is_none_or(|n| (t - teraz).abs() < (n - teraz).abs()) {
+            najblizsza = Some(t);
+        }
+    }
+    let n = najblizsza?;
+    if teraz - 86400.0 <= n && n <= teraz + 8.0 * 86400.0 {
+        Some(n)
+    } else {
+        None
+    }
+}
+
+fn z_agy_tekstu(tekst_agy: &str, teraz: f64) -> Vec<Value> {
+    let mut konta: Vec<Value> = Vec::new();
+    let mut biezace: Option<String> = None;
+    for linia in tekst::linie(tekst_agy) {
+        let pierwszy = linia.chars().next();
+        let top = pierwszy.is_some_and(|z| !system::py_isspace(z));
+        if top {
+            if let Some(m) = AGY_KONTO_RE.captures(linia) {
+                biezace = Some(system::py_strip(m.get(1).map_or("", |x| x.as_str())).to_owned());
+            } else {
+                biezace = None;
+            }
+            if let Some(m) = AGY_BLAD_RE.captures(linia) {
+                let konto_txt = system::py_strip(m.get(1).map_or("", |x| x.as_str()));
+                let powod = m.get(2).map_or("", |x| x.as_str());
+                let powod = system::py_strip(powod);
+                let skrot: String = powod.chars().take(120).collect();
+                let blad = if skrot.is_empty() {
+                    "konto nie odpowiada".to_owned()
+                } else {
+                    skrot
+                };
+                let mut konto = Map::new();
+                konto.insert("id".to_owned(), Value::String("agy".to_owned()));
+                konto.insert("nazwa".to_owned(), Value::String("Gemini".to_owned()));
+                konto.insert("plan".to_owned(), Value::Null);
+                konto.insert("okna".to_owned(), Value::Array(Vec::new()));
+                konto.insert("konto".to_owned(), bez_adresu_value(konto_txt));
+                konto.insert("blad".to_owned(), Value::String(blad));
+                konta.push(Value::Object(konto));
+            }
+            continue;
+        }
+        let Some(m) = AGY_OKNO_LINIA_RE.captures(linia) else {
+            continue;
+        };
+        let Some(b) = biezace.as_deref() else {
+            continue;
+        };
+        let grupa = m.get(1).map_or("", |x| x.as_str());
+        if !grupa.to_lowercase().contains("gemini") {
+            continue;
+        }
+        let reszta = m.get(2).map_or("", |x| x.as_str());
+        let mut okna: HashMap<String, Value> = HashMap::new();
+        for c in AGY_OKNO_RE.captures_iter(reszta) {
+            let nazwa_okna = c.get(1).map_or("", |x| x.as_str());
+            let oid = if nazwa_okna == "5h" { "5h" } else { "7d" };
+            if okna.contains_key(oid) {
+                continue;
+            }
+            let zostalo = c.get(2).and_then(|x| parsuj_u32(x.as_str())).unwrap_or(0);
+            let wartosc = (100i64 - i64::from(zostalo)).clamp(0, 100) as f64;
+            let reset = match c.get(3) {
+                Some(d) if !d.as_str().is_empty() => {
+                    let dzien = parsuj_u32(d.as_str()).unwrap_or(0);
+                    let mies = c.get(4).and_then(|x| parsuj_u32(x.as_str())).unwrap_or(0);
+                    let godz = c.get(5).and_then(|x| parsuj_u32(x.as_str())).unwrap_or(0);
+                    let minuta = c.get(6).and_then(|x| parsuj_u32(x.as_str())).unwrap_or(0);
+                    reset_agy(dzien, mies, godz, minuta, teraz).map_or(Value::Null, liczba_json)
+                }
+                _ => Value::Null,
+            };
+            let mut w = Map::new();
+            w.insert("id".to_owned(), Value::String(oid.to_owned()));
+            w.insert("procent".to_owned(), liczba_json(wartosc));
+            w.insert("reset".to_owned(), reset);
+            okna.insert(oid.to_owned(), Value::Object(w));
+        }
+        if !okna.is_empty() {
+            let lista: Vec<Value> = OKNA.iter().filter_map(|k| okna.get(*k).cloned()).collect();
+            let mut konto = Map::new();
+            konto.insert("id".to_owned(), Value::String("agy".to_owned()));
+            konto.insert("nazwa".to_owned(), Value::String("Gemini".to_owned()));
+            konto.insert("plan".to_owned(), Value::Null);
+            konto.insert("okna".to_owned(), Value::Array(lista));
+            konto.insert("konto".to_owned(), bez_adresu_value(b));
+            konta.push(Value::Object(konto));
+        }
+    }
+    konta
+}
+
+fn z_agy(_swieze: bool) -> Vec<Value> {
+    let Some(agy) = program_agy_kont() else {
+        return Vec::new();
+    };
+    let tekst_agy = wyjscie(&[agy, "stan".to_owned()], None).unwrap_or_default();
+    z_agy_tekstu(&tekst_agy, teraz_epoch())
+}
+
+// ----------------------------------------------------------------------------------------------- tło i cache
+
+struct WTle {
+    fn_: Arc<dyn Fn(bool) -> Vec<Value> + Send + Sync>,
+    watek: Mutex<Option<JoinHandle<()>>>,
+    wynik: Arc<Mutex<Vec<Value>>>,
+}
+
+impl WTle {
+    fn nowy(f: impl Fn(bool) -> Vec<Value> + Send + Sync + 'static) -> Self {
+        Self {
+            fn_: Arc::new(f),
+            watek: Mutex::new(None),
+            wynik: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    fn uruchom(&self, swieze: bool) {
+        let mut watek = self.watek.lock().unwrap_or_else(|e| e.into_inner());
+        let wolny = watek.as_ref().is_none_or(|h| h.is_finished());
+        if !wolny {
+            return;
+        }
+        let f = self.fn_.clone();
+        let wynik = self.wynik.clone();
+        let uchwyt = std::thread::Builder::new()
+            .name("jarvo-limity".to_owned())
+            .spawn(move || {
+                let lista = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(swieze))).unwrap_or_default();
+                *wynik.lock().unwrap_or_else(|e| e.into_inner()) = lista;
+            });
+        *watek = uchwyt.ok();
+    }
+
+    fn wynik(&self, do_: Instant) -> Vec<Value> {
+        loop {
+            let zakonczony = {
+                let w = self.watek.lock().unwrap_or_else(|e| e.into_inner());
+                w.as_ref().is_none_or(|h| h.is_finished())
+            };
+            if zakonczony {
+                break;
+            }
+            let teraz = Instant::now();
+            if teraz >= do_ {
+                break;
+            }
+            let pozostalo = do_.saturating_duration_since(teraz);
+            std::thread::sleep(pozostalo.min(Duration::from_millis(10)));
+        }
+        self.wynik.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+}
+
+fn te_same_okna(a: &[Value], b: &[Value]) -> bool {
+    if a.is_empty() {
+        return false;
+    }
+    let id_z = |o: &Value| -> String { o.get("id").and_then(Value::as_str).unwrap_or("").to_owned() };
+    let zbior_a: HashSet<String> = a.iter().map(id_z).collect();
+    let zbior_b: HashSet<String> = b.iter().map(id_z).collect();
+    if zbior_a != zbior_b {
+        return false;
+    }
+    let mut drugie: HashMap<String, &Value> = HashMap::new();
+    for o in b {
+        drugie.insert(id_z(o), o);
+    }
+    for o in a {
+        let id = id_z(o);
+        let Some(p) = drugie.get(&id) else {
+            return false;
+        };
+        let proc_a = float_prawdziwy(o.get("procent"));
+        let proc_b = float_prawdziwy(p.get("procent"));
+        if (proc_a - proc_b).abs() > 1.0 {
+            return false;
+        }
+        match (reset_opcja(o.get("reset")), reset_opcja(p.get("reset"))) {
+            (None, None) => {}
+            (Some(x), Some(y)) if (x - y).abs() <= 120.0 => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn float_prawdziwy(v: Option<&Value>) -> f64 {
+    match v {
+        Some(w) if prawdziwa(w) => match w {
+            Value::Number(n) => n.as_f64().unwrap_or(0.0),
+            Value::Bool(b) => {
+                if *b {
+                    1.0
+                } else {
+                    0.0
+                }
+            }
+            Value::String(s) => system::py_strip(s).parse::<f64>().unwrap_or(0.0),
+            _ => 0.0,
+        },
+        _ => 0.0,
+    }
+}
+
+fn reset_opcja(v: Option<&Value>) -> Option<f64> {
+    match v {
+        Some(Value::Null) | None => None,
+        Some(w) => liczba(w),
+    }
+}
+
+fn ma_okna(d: &Value) -> bool {
+    d.get("okna").is_some_and(prawdziwa)
+}
+
+fn mapa_planow(lista: &[Value]) -> Value {
+    let mut mapa = Map::new();
+    for d in lista {
+        let plan = d.get("plan");
+        if plan.is_some_and(prawdziwa) {
+            let id = d.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
+            mapa.insert(id, plan.cloned().unwrap_or(Value::Null));
+        }
+    }
+    Value::Object(mapa)
+}
+
+struct StanLimity {
+    wynik: Option<Value>,
+    odczyt: Option<u64>,
+    kiedy: f64,
+}
+
+struct Limity {
+    home: PathBuf,
+    zmiana: AtomicU64,
+    stan: Mutex<StanLimity>,
+    opcjonalne: Vec<WTle>,
+}
+
+impl Limity {
+    fn nowa(home: PathBuf) -> Self {
+        Self {
+            home,
+            zmiana: AtomicU64::new(0),
+            stan: Mutex::new(StanLimity {
+                wynik: None,
+                odczyt: None,
+                kiedy: 0.0,
+            }),
+            opcjonalne: vec![WTle::nowy(z_groka), WTle::nowy(z_agy)],
+        }
+    }
+
+    fn po_zapisie(&self) {
+        self.zmiana.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn omp(&self) -> Vec<Value> {
+        let Some(omp) = program_omp() else {
+            return Vec::new();
+        };
+        let mut cmd = Command::new(&omp);
+        cmd.args(["usage", "--json"]);
+        cmd.stdin(Stdio::null());
+        let Ok(Some(out)) = proces::proba(&mut cmd, limit_czasu(LIMIT_S)) else {
+            return Vec::new();
+        };
+        if proces::kod(out.status) != 0 {
+            return Vec::new();
+        }
+        let bajty = if out.stdout.is_empty() {
+            b"{}".to_vec()
+        } else {
+            out.stdout
+        };
+        let bajty = &bajty[..];
+        let bajty = bajty.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bajty);
+        let Ok(dane) = serde_json::from_slice::<Value>(bajty) else {
+            return Vec::new();
+        };
+        z_raportow(&dane, true)
+    }
+
+    fn zapytaj(&self) -> (Vec<Value>, Vec<Value>, Value, Value) {
+        let profil = self.home.join("profiles").join("jarvo");
+        let flota = z_floty(&profil);
+        let ids: HashSet<String> = flota
+            .iter()
+            .filter_map(|d| d.get("id").and_then(Value::as_str).map(str::to_owned))
+            .collect();
+        let mut konta = flota.clone();
+        let mut dostawcy: Vec<Value> = flota.iter().filter(|d| ma_okna(d)).cloned().collect();
+        let omp = self.omp();
+        for d in &omp {
+            let id = d.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
+            if !ids.contains(&id) {
+                konta.push(d.clone());
+                if ma_okna(d) {
+                    dostawcy.push(d.clone());
+                }
+            } else if ma_okna(d) {
+                let Some(i) = flota
+                    .iter()
+                    .position(|k| k.get("id").and_then(Value::as_str).unwrap_or("") == id.as_str())
+                else {
+                    continue;
+                };
+                let okna_floty = flota[i]
+                    .get("okna")
+                    .and_then(Value::as_array)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                let okna_omp = d
+                    .get("okna")
+                    .and_then(Value::as_array)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                if te_same_okna(okna_floty, okna_omp) {
+                    let mut nowe = d.as_object().cloned().unwrap_or_default();
+                    if let Some(fm) = flota[i].as_object() {
+                        for (k, v) in fm {
+                            if !v.is_null() {
+                                if let Some(slot) = nowe.get_mut(k) {
+                                    *slot = v.clone();
+                                } else {
+                                    nowe.insert(k.clone(), v.clone());
+                                }
+                            }
+                        }
+                    }
+                    konta[i] = Value::Object(nowe);
+                    continue;
+                }
+                let mut hermes = flota[i].as_object().cloned().unwrap_or_default();
+                let nazwa_h = format!("{} (Hermes)", hermes.get("nazwa").and_then(Value::as_str).unwrap_or(""));
+                hermes.insert("nazwa".to_owned(), Value::String(nazwa_h));
+                konta[i] = Value::Object(hermes);
+                let mut omp_konto = d.as_object().cloned().unwrap_or_default();
+                let nazwa_o = format!("{} (omp)", omp_konto.get("nazwa").and_then(Value::as_str).unwrap_or(""));
+                omp_konto.insert("nazwa".to_owned(), Value::String(nazwa_o));
+                konta.push(Value::Object(omp_konto));
+            }
+        }
+        let mut plany = Map::new();
+        plany.insert("hermes".to_owned(), mapa_planow(&flota));
+        plany.insert("omp".to_owned(), mapa_planow(&omp));
+        let mut paski = Map::new();
+        paski.insert(
+            "hermes".to_owned(),
+            Value::Array(flota.iter().filter(|d| ma_okna(d)).cloned().collect()),
+        );
+        paski.insert(
+            "omp".to_owned(),
+            Value::Array(omp.iter().filter(|d| ma_okna(d)).cloned().collect()),
+        );
+        (dostawcy, konta, Value::Object(plany), Value::Object(paski))
+    }
+
+    fn pobierz(&self, swieze: bool) -> Value {
+        let mut stan = self.stan.lock().unwrap_or_else(|e| e.into_inner());
+        let teraz = teraz_epoch();
+        let zmiana = self.zmiana.load(Ordering::SeqCst);
+        let ttl = if swieze { CZAS_S.min(SWIEZE_S) } else { CZAS_S };
+        let trzeba = stan.wynik.is_none() || stan.odczyt != Some(zmiana) || teraz - stan.kiedy >= ttl;
+        if trzeba {
+            let do_ = Instant::now() + limit_czasu(OPCJA_CZEKAJ_S);
+            for z in &self.opcjonalne {
+                z.uruchom(swieze);
+            }
+            let (dostawcy, mut konta, plany, paski) = self.zapytaj();
+            for z in &self.opcjonalne {
+                konta.extend(z.wynik(do_));
+            }
+            let mut wynik = Map::new();
+            wynik.insert("dostawcy".to_owned(), Value::Array(dostawcy));
+            wynik.insert("konta".to_owned(), Value::Array(konta));
+            wynik.insert("plany".to_owned(), plany);
+            wynik.insert("paski".to_owned(), paski);
+            wynik.insert("czas".to_owned(), liczba_json(teraz));
+            stan.wynik = Some(Value::Object(wynik));
+            stan.odczyt = Some(zmiana);
+            stan.kiedy = teraz;
+        }
+        stan.wynik.clone().unwrap_or(Value::Null)
+    }
+}
+
+type StanInstancji = Mutex<Option<(PathBuf, Arc<Limity>)>>;
+
+static INSTANCJA: LazyLock<StanInstancji> = LazyLock::new(|| Mutex::new(None));
+
+fn instancja(home: &Path) -> Arc<Limity> {
+    let mut global = INSTANCJA.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((h, l)) = global.as_ref()
+        && h.as_path() == home
+    {
+        return l.clone();
+    }
+    let limity = Arc::new(Limity::nowa(home.to_path_buf()));
+    *global = Some((home.to_path_buf(), limity.clone()));
+    limity
+}
+
+/// Czyści pamięć odczytów po zapisie klucza lub zmiany dostawcy (nie czeka na sieć).
+pub(crate) fn po_zapisie() {
+    let global = INSTANCJA.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((_, limity)) = global.as_ref() {
+        limity.po_zapisie();
+    }
+}
+
+fn swieze_z_zapytania(query: Option<&str>) -> bool {
+    for (nazwa, wartosc) in url::form_urlencoded::parse(query.unwrap_or("").as_bytes()) {
+        if nazwa.as_ref() == "swieze" {
+            return wartosc.as_ref() == "1";
+        }
+    }
+    false
+}
+
+async fn limity_planow(State(limity): State<Arc<Limity>>, request: Request) -> Response {
+    if let Some(odmowa) = crate::odmowa_odczytu(request.headers()) {
+        return odmowa;
+    }
+    let swieze = swieze_z_zapytania(request.uri().query());
+    let wynik = tokio::task::spawn_blocking(move || limity.pobierz(swieze)).await;
+    match wynik {
+        Ok(wartosc) => crate::odpowiedz_json(200, &wartosc),
+        Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response(),
+    }
+}
+
+pub(crate) fn router(home: PathBuf) -> Router {
+    let limity = instancja(&home);
+    Router::new().route("/limity", get(limity_planow)).with_state(limity)
+}
