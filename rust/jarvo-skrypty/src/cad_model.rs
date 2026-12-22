@@ -687,8 +687,9 @@ fn uruchom_zadanie(argv: &[String]) -> Result<i32, BladP> {
     }
     let _ = child.wait();
     let _ = koniec_ok;
+    let kod = if raport.get("bledy").map(prawdziwa).unwrap_or(false) { 1 } else { 0 };
     wypisz_wynik(&stdout_capture, &Value::Object(raport));
-    Ok(if raport.get("bledy").map(prawdziwa).unwrap_or(false) { 1 } else { 0 })
+    Ok(kod)
 }
 
 /// Uruchamia `cad_model.py` z argumentami bez nazwy programu (argv[0] to plik zadania JSON).

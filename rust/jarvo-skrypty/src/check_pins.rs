@@ -18,7 +18,7 @@ use serde_json::{Map, Value, json};
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_rdzen::Blad;
 use jarvo_rdzen::fundament::json::{
-    prawdziwa, repr_napisu, repr_wartosci, tekst_pythona, typ_pythona, wartosc_cyfry,
+    prawdziwa, repr_wartosci, tekst_pythona, typ_pythona, wartosc_cyfry,
 };
 use jarvo_rdzen::fundament::sciezka::{nazwa_path, zlacz_wiele};
 use jarvo_rdzen::fundament::siec::Klient;
@@ -355,7 +355,7 @@ fn parsuj_cyfry(caps: &Captures<'_>, grupa: usize) -> Result<Liczba, BladSkryptu
     parsuj_int_py(tekst).ok_or_else(|| {
         BladSkryptu::wyjatek(
             "ValueError",
-            format!("invalid literal for int() with base 10: {}", repr_napisu(tekst)),
+            format!("invalid literal for int() with base 10: {}", system::repr_napisu(tekst)),
         )
     })
 }
@@ -372,7 +372,7 @@ fn node_satisfies(spec: Option<&str>, node: &str) -> Result<bool, BladSkryptu> {
         let liczba = parsuj_int_py(czesc).ok_or_else(|| {
             BladSkryptu::wyjatek(
                 "ValueError",
-                format!("invalid literal for int() with base 10: {}", repr_napisu(czesc)),
+                format!("invalid literal for int() with base 10: {}", system::repr_napisu(czesc)),
             )
         })?;
         have.push(liczba);
@@ -470,7 +470,7 @@ fn parse_ts(ts: &str) -> Result<DateTime<Utc>, BladSkryptu> {
     }
     Err(BladSkryptu::wyjatek(
         "ValueError",
-        format!("Invalid isoformat string: {}", repr_napisu(&s)),
+        format!("Invalid isoformat string: {}", system::repr_napisu(&s)),
     ))
 }
 

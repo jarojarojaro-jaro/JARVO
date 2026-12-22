@@ -1298,7 +1298,7 @@ fn szukaj(strony: &[Value], fraza: &str) -> Result<Vec<Value>, String> {
             let (n, mapa) = norm_tekst(&tekst);
             let mut start_opt = znajdz_znaki(&n, &cel, 0);
             while let Some(start) = start_opt {
-                if start + cel_len - 1 >= mapa.len() {
+                if start + cel_len > mapa.len() {
                     break;
                 }
                 let a = mapa[start];

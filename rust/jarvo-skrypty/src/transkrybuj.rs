@@ -217,7 +217,7 @@ fn narzedzie(nazwa: &str) -> Result<String, String> {
 }
 
 /// `subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")`.
-fn uruchom(cmd: &[String]) -> Result<WynikProcesu, String> {
+fn uruchom_proces(cmd: &[String]) -> Result<WynikProcesu, String> {
     let Some((program, reszta)) = cmd.split_first() else {
         return Err("pusta lista polecenia".to_owned());
     };
@@ -353,7 +353,7 @@ fn vtt_srt_na_segmenty(tekst: &str) -> Vec<Value> {
 
 fn metadane(url: &str) -> Result<Map<String, Value>, String> {
     let yt_dlp = narzedzie("yt-dlp")?;
-    let r = uruchom(&[
+    let r = uruchom_proces(&[
         yt_dlp,
         "--dump-single-json".to_owned(),
         "--no-playlist".to_owned(),
@@ -420,7 +420,7 @@ fn czytaj_tekst_zastepczo(p: &Path) -> Result<String, String> {
 
 fn napisy(url: &str, tmp: &Path) -> Result<(Vec<Value>, Option<String>), String> {
     let yt_dlp = narzedzie("yt-dlp")?;
-    let _ = uruchom(&[
+    let _ = uruchom_proces(&[
         yt_dlp,
         "--no-playlist".to_owned(),
         "--skip-download".to_owned(),
@@ -463,7 +463,7 @@ fn napisy(url: &str, tmp: &Path) -> Result<(Vec<Value>, Option<String>), String>
 fn pobierz_dzwiek(url: &str, tmp: &Path) -> Result<PathBuf, String> {
     let yt_dlp = narzedzie("yt-dlp")?;
     let szablon = tekst_sciezki(&system::pathlib(tmp.join("dzwiek.%(ext)s").as_os_str()));
-    let r = uruchom(&[
+    let r = uruchom_proces(&[
         yt_dlp,
         "--no-playlist".to_owned(),
         "-f".to_owned(),
@@ -486,7 +486,7 @@ fn pobierz_dzwiek(url: &str, tmp: &Path) -> Result<PathBuf, String> {
 fn mowa(plik: &Path, tmp: &Path) -> Result<Vec<Value>, String> {
     let stt = narzedzie("jarvo-stt")?;
     let srt = system::pathlib(tmp.join("mowa.srt").as_os_str());
-    let r = uruchom(&[
+    let r = uruchom_proces(&[
         stt,
         tekst_sciezki(plik),
         "--srt".to_owned(),

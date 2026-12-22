@@ -14,9 +14,10 @@ use super::formaty::{
     format_info, format_pliku, norm, rdzen, sufiks, wolna_sciezka, AUDIO, FF_BEZ_METADANYCH, WIDEO,
 };
 use super::narzedzia::{
-    abspath, as_posix, dolacz, mkdir_p, program, przenies, py_round2, py_strip, rodzic, run,
+    abspath, as_posix, dolacz, mkdir_p, program, przenies, py_round2, rodzic, run,
     usun_plik, zamien_plik, zapisz_dane, TempDir, Blad,
 };
+use jarvo_rdzen::system::py_strip;
 use super::zip::{parsuj_xml, zbuduj_zip, ArchiwumZip, Element, WpisDoZapisu};
 
 const FOTO_META: &[&str] = &["jpg", "png", "webp", "heic", "avif", "tiff", "gif"];

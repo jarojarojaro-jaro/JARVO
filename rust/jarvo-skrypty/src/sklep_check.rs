@@ -4,7 +4,6 @@
 //! Tutaj są natywne implementacje traitów zależności (profil zgodności, wyuczone kontrole, galeria pakietu),
 //! wspólny moduł zgodności z YAML-em oraz wypisanie wyjścia i kodów wyjścia jak w oryginale.
 
-use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -12,7 +11,7 @@ use std::sync::LazyLock;
 use chrono::Local;
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{prawdziwa as prawda, repr_wartosci, tekst_pythona, typ_pythona};
+use jarvo_rdzen::fundament::json::{prawdziwa as prawda, tekst_pythona, typ_pythona};
 use jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_rdzen::profiles_aplikacja::{self, BladAplikacji};
 use jarvo_rdzen::profiles_mobile_lib;
