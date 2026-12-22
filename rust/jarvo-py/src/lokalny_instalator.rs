@@ -1237,24 +1237,6 @@ impl Swiat for SwiatPy {
         wynik.map_err(|e| self.blad_py(e))
     }
 
-    fn zmiany_hosta_dopisz(&mut self, rodzaj: &str, sciezka: &str, opis: &str) -> Result<(), BladL> {
-        let wynik = Python::attach(|py| -> PyResult<()> {
-            let u_py = self.u_py(py)?;
-            let m = py.import("jarvo.zmiany_hosta")?;
-            match m.call_method1("dopisz", (u_py, rodzaj, sciezka, opis)) {
-                Ok(_) => Ok(()),
-                Err(e) => {
-                    if jest_exception(py, &e) {
-                        Ok(())
-                    } else {
-                        Err(e)
-                    }
-                }
-            }
-        });
-        wynik.map_err(|e| self.blad_py(e))
-    }
-
     fn venvy_katalog_dla(&mut self, nazwa: &str, wpis: &Value, python: &Path) -> Result<PathBuf, BladL> {
         let wynik = Python::attach(|py| -> PyResult<PathBuf> {
             let u_py = self.u_py(py)?;

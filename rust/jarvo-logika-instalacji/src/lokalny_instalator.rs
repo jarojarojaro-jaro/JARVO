@@ -387,7 +387,6 @@ pub trait Swiat {
     fn nadzorca_restart(&mut self) -> Result<(), BladL>;
     fn przy_uzyciu_natywnie(&mut self) -> Result<bool, BladL>;
     fn przy_uzyciu_zapisz_wpis(&mut self, klucz: &str, wpis: &Value) -> Result<bool, BladL>;
-    fn zmiany_hosta_dopisz(&mut self, rodzaj: &str, sciezka: &str, opis: &str) -> Result<(), BladL>;
 
     fn venvy_katalog_dla(&mut self, nazwa: &str, wpis: &Value, python: &Path) -> Result<PathBuf, BladL>;
     fn venvy_gotowy(&mut self, kat: &Path, wpis: &Value, python: &Path) -> Result<bool, BladL>;
@@ -4300,9 +4299,13 @@ pub fn uruchom_systemd<S: Swiat>(
     nazwa_modelu: &str,
     przerwanie: &mut dyn FnMut() -> Result<(), BladL>,
 ) -> Result<(bool, String), BladL> {
-    if swiat.sys_platform() != "linux" || swiat.which("systemctl")?.is_none() {
+    if swiat.sys_platform() != "linux" {
         return Ok((false, "brak systemctl".into()));
     }
+    let Some(systemctl) = swiat.which("systemctl")? else {
+        return Ok((false, "brak systemctl".into()));
+    };
+    let systemctl = sciezka_str(&systemctl);
     let xdg = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty());
     let baza = match xdg {
         Some(x) => PathBuf::from(x),
@@ -4313,23 +4316,24 @@ pub fn uruchom_systemd<S: Swiat>(
     let nazwa = nazwa_jednostki_systemd(u)?;
     let plik = zlacz(&katalog_u, &nazwa);
     let tresc = tresc_jednostki_systemd(argv, katalog, nazwa_modelu);
-    przenosne::zapisz_atomowo(&plik, tresc.as_bytes(), None, 20)?;
-    match swiat.zmiany_hosta_dopisz(
-        "plik",
-        &sciezka_str(&plik),
-        "usługa systemd --user dla llama-server (jarvo local-ai)",
-    ) {
-        Ok(()) => {}
-        Err(BladL::Przerwane) => return Err(BladL::Przerwane),
-        Err(_) => {}
+    let mut przerwano = None;
+    let zapis = crate::zmiany_hosta::zapisz_plik::<BladL>(u, &plik, tresc.as_bytes(), None, &mut || {
+        przerwanie().map_err(|blad| {
+            przerwano = Some(blad);
+            std::io::Error::from(std::io::ErrorKind::Interrupted)
+        })
+    });
+    if let Some(blad) = przerwano {
+        return Err(blad);
     }
-    let daemon = vec!["systemctl".to_owned(), "--user".into(), "daemon-reload".into()];
+    zapis?;
+    let daemon = vec![systemctl.clone(), "--user".into(), "daemon-reload".into()];
     let (kod1, _) = wykonaj_cicho(&daemon, 10.0, przerwanie)?;
     if kod1 != 0 {
         return Ok((false, "brak user busa systemd".into()));
     }
     let enable = vec![
-        "systemctl".to_owned(),
+        systemctl.clone(),
         "--user".into(),
         "enable".into(),
         "--now".into(),
@@ -4346,7 +4350,7 @@ pub fn uruchom_systemd<S: Swiat>(
             },
         ));
     }
-    let restart = vec!["systemctl".to_owned(), "--user".into(), "restart".into(), nazwa.clone()];
+    let restart = vec![systemctl, "--user".into(), "restart".into(), nazwa.clone()];
     let (kod3, _) = wykonaj_cicho(&restart, 15.0, przerwanie)?;
     Ok((kod3 == 0, format!("systemd --user ({nazwa})")))
 }
@@ -8074,10 +8078,6 @@ mod testy {
 
         fn przy_uzyciu_zapisz_wpis(&mut self, _klucz: &str, _wpis: &Value) -> Result<bool, BladL> {
             Ok(true)
-        }
-
-        fn zmiany_hosta_dopisz(&mut self, _rodzaj: &str, _sciezka: &str, _opis: &str) -> Result<(), BladL> {
-            Ok(())
         }
 
         fn venvy_katalog_dla(&mut self, _nazwa: &str, _wpis: &Value, _python: &Path) -> Result<PathBuf, BladL> {

@@ -1040,6 +1040,7 @@ pub fn sklep_pm(u: &Uklad) -> PathBuf {
 pub fn env_pm(checkout: &Path, env: &EnvMap) -> EnvMap {
     let mut wynik = bez(&baza(env), &["UV_", "HERMES_", "NPM_", "PNPM_", "PYTHON"], &UV_ZOSTAJE);
     ustaw(&mut wynik, "HERMES_HOME", &tekst_sciezki(&dom_pm(checkout)));
+    ustaw(&mut wynik, "VCPKG_BINARY_SOURCES", "clear");
     ustaw(&mut wynik, "PYTHONUTF8", "1");
     ustaw(&mut wynik, "PYTHONIOENCODING", "utf-8");
     wynik

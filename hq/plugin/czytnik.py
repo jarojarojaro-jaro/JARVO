@@ -810,6 +810,7 @@ class Czytnik:
         self.odczyty: dict[str, int] = {}                             # ile odczytów: bez_zmian, przyrost, pelny, brak
         self._root_r = self.root.resolve()
         self._sciezki: dict[str, tuple[tuple, Path]] = {}             # profil → (syg lstat, rozwiązana ścieżka state.db)
+        self._prompty: dict[tuple, tuple] = {}                        # (profil, sesja) → (syg agent.log, tokeny wejścia)
 
     def _z_pamieci(self, sciezka: Path, klucz: tuple, fn: Callable[[], Any]) -> Any:
         """Wynik `fn` z pamięci, dopóki state.db profilu nie ma nowego zapisu (`_Wersje`): oś długiej rozmowy czytana
@@ -863,6 +864,29 @@ class Czytnik:
         with self._pamiec_blokada:
             self._sciezki[profil] = (syg, sciezka)
         return sciezka
+
+    def prompt_z_logu(self, profil: str, sesja: str) -> int:
+        """Prawdziwa liczba tokenów wejścia ostatniego wywołania modelu w sesji (wiersz `API call #N … in=` z
+        agent.log profilu): instrukcje, narzędzia, obrazy i historia tak, jak policzył je dostawca. 0, gdy w końcówce
+        logu nie ma jeszcze wywołania tej sesji (np. zaraz po kompresji)."""
+        if not sesja:
+            return 0
+        self.state_db(profil)                 # sprawdza nazwę profilu wobec floty, zanim powstanie ścieżka logu
+        sciezka = self.root / profil / "logs" / "agent.log"
+        try:
+            st = sciezka.stat()
+        except OSError:
+            return 0
+        # licznik pyta co 2 s w trakcie pracy: log czytany ponownie tylko po jego zmianie
+        klucz = (profil, sesja, st.st_mtime_ns, st.st_size)
+        with self._pamiec_blokada:
+            jest = self._prompty.get((profil, sesja))
+        if jest is not None and jest[0] == klucz:
+            return jest[1]
+        wynik = prompt_z_logu(sciezka, sesja)
+        with self._pamiec_blokada:
+            self._prompty[(profil, sesja)] = (klucz, wynik)
+        return wynik
 
     def schemat(self, profil: str) -> list[str]:
         """Brakujące kolumny state.db profilu (sprawdzane raz na profil)."""
@@ -1131,6 +1155,28 @@ def stan_sesji(state_db: Path | str, sesje: list[str]) -> dict:
 
 
 ZUZYCIE_ZERO = {"wejscie": 0, "wyjscie": 0, "cache_odczyt": 0, "cache_zapis": 0, "koszt": 0.0, "znaki": 0}
+
+
+LOG_PROMPT_OGON = 400_000                    # bajty końca agent.log czytane przy liczniku kontekstu
+API_CALL_IN = re.compile(r"API call #\d+: .*?\bin=(\d+)")
+
+
+def prompt_z_logu(sciezka: Path | str, sesja: str) -> int:
+    """Tokeny wejścia ostatniego wiersza `API call #N … in=` sesji `[sesja]` w końcówce agent.log, 0 gdy brak."""
+    try:
+        with open(sciezka, "rb") as f:
+            f.seek(0, 2)
+            f.seek(max(0, f.tell() - LOG_PROMPT_OGON))
+            wiersze = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return 0
+    znak = f"[{sesja}]"
+    for w in reversed(wiersze):
+        if znak in w and "API call #" in w:
+            m = API_CALL_IN.search(w)
+            if m:
+                return int(m.group(1))
+    return 0
 
 
 def zuzycie(state_db: Path | str, sesje: list[str]) -> dict:
