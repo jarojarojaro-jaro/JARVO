@@ -311,6 +311,17 @@ pub fn mtime_f64(meta: &std::fs::Metadata) -> f64 {
 
 static LOSOWY_LICZNIK: AtomicU64 = AtomicU64::new(1);
 
+/// Identyfikator zadania edytora w próbie porównawczej (`ZEGAR_PROBY`) — ten sam ciąg co w Pythonie
+/// (`uuid.uuid4().hex[:12]` dla czterech tras zadań w `tests/porownanie_panelu/fastapi_hq.py`).
+pub fn jid_proby() -> String {
+    if std::env::var_os("ZEGAR_PROBY").is_some() {
+        static LICZNIK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = LICZNIK.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        return format!("{n:012x}");
+    }
+    losowy_hex(6)
+}
+
 pub fn losowy_hex(bajtow: usize) -> String {
     let mut b = vec![0u8; bajtow];
     if getrandom::getrandom(&mut b).is_err() {

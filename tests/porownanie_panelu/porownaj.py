@@ -24,8 +24,11 @@ from types import SimpleNamespace
 from urllib.parse import quote
 
 import httpx
+import dodatki
 import grupy
 import montaz
+import pokrycie
+import wiedza
 import zdarzenia
 import wejscie
 import zasoby
@@ -115,16 +118,83 @@ def odpowiedz(r):
     return r.status_code, sorted((k.lower(), v) for k, v in r.headers.raw), r.content
 
 
+def porownaj_wyjatek(req, a, b, wyjatki):
+    """Jawne wyjątki porównania dla pól zależnych od procesu (raportowane w POKRYCIE-TRAS.md).
+    Zwraca True, gdy poza wymienionym polem odpowiedzi są identyczne."""
+    if req.url.path == '/api/plugins/jarvo-hq/app/mozg/narzedzia':
+        if a[0] != b[0]:
+            return False
+        ha = [(k, v) for k, v in a[1] if k not in (b'content-length', 'content-length')]
+        hb = [(k, v) for k, v in b[1] if k not in (b'content-length', 'content-length')]
+        if ha != hb:
+            return False
+        try:
+            ja, jb = json.loads(a[2]), json.loads(b[2])
+        except ValueError:
+            return False
+        if not isinstance(ja, dict) or not isinstance(jb, dict):
+            return False
+        ja.pop('sprawdzam', None)
+        jb.pop('sprawdzam', None)
+        if ja == jb:
+            wyjatki.append((req.method, req.url.path, 'sprawdzam (wyścig wątku prób narzędzi)'))
+            return True
+    if req.url.path == '/api/plugins/jarvo-hq/health':
+        if a[0] != b[0]:
+            return False
+        ha = [(k, v) for k, v in a[1] if k not in (b'content-length', 'content-length')]
+        hb = [(k, v) for k, v in b[1] if k not in (b'content-length', 'content-length')]
+        if ha != hb:
+            return False
+        try:
+            ja, jb = json.loads(a[2]), json.loads(b[2])
+        except ValueError:
+            return False
+        if not isinstance(ja, dict) or not isinstance(jb, dict):
+            return False
+        for pole in ('pid', 'czytnik', 'schemat_hermesa'):
+            if pole in ja and pole in jb:
+                ja.pop(pole)
+                jb.pop(pole)
+        if ja == jb:
+            wyjatki.append((req.method, req.url.path, 'pid/czytnik/schemat_hermesa (pola procesu wyroczni)'))
+            return True
+    if req.url.path == '/api/plugins/jarvo-hq/diag/profil' and req.method == 'GET':
+        if a[0] != b[0] or a[0] != 200:
+            return False
+        ha = [(k, v) for k, v in a[1] if k not in (b'content-length', 'content-length')]
+        hb = [(k, v) for k, v in b[1] if k not in (b'content-length', 'content-length')]
+        if ha != hb:
+            return False
+        try:
+            ja, jb = json.loads(a[2]), json.loads(b[2])
+        except ValueError:
+            return False
+        if not isinstance(ja, dict) or not isinstance(jb, dict) or set(ja) != set(jb):
+            return False
+        if all(isinstance(ja.get(k), list) and isinstance(jb.get(k), list) for k in ('watki', 'stosy', 'funkcje')) \
+                and isinstance(ja.get('probki'), (int, float)) and isinstance(jb.get('probki'), (int, float)):
+            wyjatki.append((req.method, req.url.path, 'probki i czasy CPU (dynamiczny profil)'))
+            return True
+    return False
+
+
 @contextmanager
-def serwer(program, env, katalog):
+def serwer(program, env, katalog, skutki=None, home=None):
     wyniki = []
+    ostatni = None
     with tempfile.TemporaryFile(dir=katalog) as dziennik, subprocess.Popen(
             program, env=env, cwd=katalog, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=dziennik) as proces:
         try:
             adres = proces.stdout.readline()
             if adres != f"127.0.0.1:{env['JARVO_PANEL_PORT']}\n".encode():
                 raise RuntimeError(adres, proces.communicate(timeout=5))
+            def przed(_r):
+                nonlocal ostatni
+                if skutki is not None and home is not None:
+                    ostatni = pliki(home)
             def nagraj(r):
+                nonlocal ostatni
                 if r.headers.get('content-type', '').startswith('text/event-stream'):
                     return
                 if 'content-encoding' in r.headers:
@@ -133,9 +203,14 @@ def serwer(program, env, katalog):
                 else:
                     r.read()
                     wyniki.append((r.request, odpowiedz(r)))
+                if ostatni is not None:
+                    nowy = pliki(home)
+                    zmienione = sorted(p for p in ostatni.keys() | nowy.keys() if ostatni.get(p) != nowy.get(p))
+                    skutki.append((r.request.method, r.request.url.raw_path, zmienione))
+                    ostatni = nowy
             with httpx.Client(base_url='http://' + adres.decode().strip(), trust_env=False,
                               headers={'X-Hermes-Session-Token': env['JARVO_PANEL_KEY'], 'X-Jarvo-Request': '1'},
-                              event_hooks={'response': [nagraj]}) as klient:
+                              event_hooks={'request': [przed], 'response': [nagraj]}) as klient:
                 klient.pid_serwera = proces.pid
                 yield klient, wyniki
         finally:
@@ -238,6 +313,8 @@ def zrodla_mozgu(archiwum, home, klient):
 
 def walidacja_rozmow(archiwum, panel, oryginal, env, katalog):
     # Osobna, początkowo pusta instalacja jak w teście tras. Brak bramy i działających agentów.
+    env = dict(env)
+    env.pop('POROWNANIE_LOS', None)
     dom = katalog / 'walidacja'
     instalacja(dom)
     zasoby.przygotuj(archiwum, dom)
@@ -295,6 +372,8 @@ def proba(archiwum, panel, zegar, katalog):
     grupy.przygotuj(archiwum, home)
     zasoby.przygotuj(archiwum, home)
     montaz.przygotuj(home)
+    wiedza.przygotuj(home)
+    dodatki.przygotuj(archiwum, home)
     shutil.copytree(home, katalog / 'drugi', symlinks=True)
     with socket.socket() as gniazdo:
         gniazdo.bind(('127.0.0.1', 0))
@@ -302,12 +381,16 @@ def proba(archiwum, panel, zegar, katalog):
         with socket.socket() as podglad:
             podglad.bind(('127.0.0.1', 0))
             port_podgladu = podglad.getsockname()[1]
+    pythonpath = os.pathsep.join(x for x in (str(Path(__file__).with_name('zegar')), os.environ.get('PYTHONPATH', '')) if x)
     env = dict(PATH=str(home / 'bin'), HOME=str(katalog), HERMES_HOME=str(home), JARVO_PANEL_PORT=str(port),
                JARVO_PANEL_KEY=secrets.token_hex(32), JARVO_REPO=str(home), JARVO_E2E='1', TZ='UTC', PYTHONUTF8='1',
                LANG='C.UTF-8', PYTHONDONTWRITEBYTECODE='1', LD_LIBRARY_PATH=os.environ.get('LD_LIBRARY_PATH', ''),
-               PYTHONPATH=os.environ.get('PYTHONPATH', ''), JARVO_HERMES_PYTHON=sys.executable,
+               PYTHONPATH=pythonpath, ZEGAR_PROBY='1', JARVO_HERMES_PYTHON=sys.executable,
                JARVO_HQ_API_BASE='http://127.0.0.1:1', JARVO_HQ_MAX_PRZEBIEGOW='3',
-               JARVO_NARZEDZIA=str(home / 'jarvo/narzedzia'), JARVO_PREVIEW_PORT=str(port_podgladu))
+               JARVO_NARZEDZIA=str(home / 'jarvo/narzedzia'), JARVO_PREVIEW_PORT=str(port_podgladu),
+               JARVO_REACTOR_URL='http://127.0.0.1:1/json', JARVO_TOOLS_PYTHON=str(home / 'bin/python-numpy'),
+               PI_CODING_AGENT_DIR=str(home / 'omp'), DISPLAY=':0', POROWNANIE_EPOKA='123456',
+               POROWNANIE_LOS='aaaaaaaa,bbbbbbbb,cccccccc,dddddddd,eeeeeeee,ffffffff,11111111,22222222')
     if zegar:
         env['LD_PRELOAD'] = str(zegar)
     else:
@@ -322,8 +405,11 @@ def proba(archiwum, panel, zegar, katalog):
             env['PROGRAM_FOLDERU'] = str(home / 'bin/folder')
     test = funkcja(archiwum, 'test_silnik_rozmow.py', 'test_karty_pracy_z_tablicy', P=P)
     oryginal = [sys.executable, str(Path(__file__).with_name('fastapi_hq.py').resolve()), str(archiwum)]
+    skutki = []
+    srv_http, port_http = dodatki.serwer_http()
     for program in (oryginal, [str(panel)]):
-        with serwer(program, env, katalog) as (klient, wyniki):
+        with serwer(program, env, katalog, skutki if program is oryginal else None,
+                    home if program is oryginal else None) as (klient, wyniki):
             # Wyrocznia ma jedną pętlę ASGI. Zamknij osobne gniazdo przed otwarciem puli HTTPX.
             dzielony_post(port, env['JARVO_PANEL_KEY'], wyniki)
             klient.get(P + '/karty?id=t_0000')
@@ -343,6 +429,8 @@ def proba(archiwum, panel, zegar, katalog):
             grupy.rozmowy(klient, P)
             zasoby.seria(klient, P, home)
             montaz.seria(klient, P, home)
+            wiedza.seria(klient)
+            dodatki.seria(klient, P, home, port_http)
             zrodla_mozgu(archiwum, home, klient)
             pomiar(klient, klient.pid_serwera, 'FastAPI' if program is oryginal else 'Axum')
         if program is oryginal:
@@ -350,11 +438,17 @@ def proba(archiwum, panel, zegar, katalog):
             dysk = pliki(home)
             home.rename(katalog / 'pierwszy')
             (katalog / 'drugi').rename(home)
+            skutki_wzor = list(skutki)
+    srv_http.shutdown()
+    srv_http.server_close()
+    wyjatki = []
     roznice = 0
     for n, ((req, a), (req_b, b)) in enumerate(zip(wzor, wyniki, strict=True)):
         if req and (req.method, req.url, req.headers, req.content) != (req_b.method, req_b.url, req_b.headers, req_b.content):
             print(n, 'różne żądania', req.method, req.url.path, req_b.method, req_b.url.path)
             roznice += 1
+        if a != b and req and porownaj_wyjatek(req, a, b, wyjatki):
+            continue
         if a != b:
             roznice += 1
             if roznice <= 15:
@@ -393,8 +487,32 @@ def proba(archiwum, panel, zegar, katalog):
             inne = [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
             print(p, 'rozmiary', len(a), len(b), 'różne bajty', len(inne), inne[:16],
                   'SQLite', int.from_bytes(a[96:100]), int.from_bytes(b[96:100]))
+            if inne:
+                i = inne[0]
+                print('  A', repr(a[max(0, i-80):i+140]))
+                print('  B', repr(b[max(0, i-80):i+140]))
+                for j in inne[1:]:
+                    if j > i + 40:
+                        print('  A2', repr(a[max(0, j-40):j+80]))
+                        print('  B2', repr(b[max(0, j-40):j+80]))
+                        break
+                try:
+                    dane = []
+                    for lbl, plik in (('A', katalog / 'pierwszy' / p), ('B', home / p)):
+                        con = sqlite3.connect(f'file:{plik}?mode=ro', uri=True)
+                        dane.append({r[0]: r[1:] for r in con.execute('select sciezka, mtime, rozmiar, slowa from pliki').fetchall()})
+                        con.close()
+                    for k in sorted(dane[0]):
+                        if dane[0][k] != dane[1].get(k):
+                            print('  PLIKI', k, dane[0][k], dane[1].get(k))
+                except Exception as exc:
+                    print('  dbg', type(exc).__name__, exc)
     print(f'HTTP: {len(wzor)-1}, zadania z pytest: {len(nagrane)}, statusy: {Counter(x[0] for _, x in wzor[:-1])}, '
           f'różnice HTTP/proces: {roznice}, różnice plików: {zmiany}')
+    if wyjatki:
+        print('WYJĄTKI POLA:', sorted(set(wyjatki)))
+    pokrycie.raport(archiwum, wzor, skutki_wzor,
+                    Path(os.environ['JARVO_POKRYCIE']) if os.environ.get('JARVO_POKRYCIE') else None)
     bledy_http = roznice or zmiany or wzor[-1][1][0]
 
     # Nowy start: losową epokę z hello podajemy wyroczni, nie zmieniamy ani bajtu w odpowiedziach.

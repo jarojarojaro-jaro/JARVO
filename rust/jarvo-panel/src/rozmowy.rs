@@ -63,6 +63,16 @@ impl hq_rozmowy::Otoczenie for System {
     }
 
     fn nowe_id(&mut self, prefiks: &str, teraz: f64) -> Result<String, BladSqlite> {
+        if let Ok(losy) = std::env::var("POROWNANIE_LOS") {
+            static INDEKS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            let indeks = INDEKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if let Some(los_hex) = losy.split(',').nth(indeks) {
+                let los_hex = los_hex.trim();
+                if los_hex.len() == 8 && los_hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Ok(hq_rozmowy::nowe_id(prefiks, teraz, los_hex));
+                }
+            }
+        }
         let mut los = [0u8; 4];
         getrandom::getrandom(&mut los).map_err(|e| Blad::bez_sciezki(io::Error::other(e.to_string())))?;
         let [a, b, c, d] = los;

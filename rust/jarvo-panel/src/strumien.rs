@@ -207,15 +207,20 @@ impl Default for Hub {
 
 impl Hub {
     fn z_ustawieniami(pojemnosc: usize, wiek_s: f64, zycie_s: f64, ping_s: f64) -> Self {
-        let mut bajty = [0u8; 3];
-        if getrandom::getrandom(&mut bajty).is_err() {
-            let czas = crate::teraz()
-                .duration_since(UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0);
-            bajty.copy_from_slice(&czas.to_le_bytes()[..3]);
-        }
-        let epoka = format!("{:02x}{:02x}{:02x}", bajty[0], bajty[1], bajty[2]);
+        let epoka = match std::env::var("POROWNANIE_EPOKA") {
+            Ok(e) if e.len() == 6 && e.bytes().all(|b| b.is_ascii_hexdigit()) => e,
+            _ => {
+                let mut bajty = [0u8; 3];
+                if getrandom::getrandom(&mut bajty).is_err() {
+                    let czas = crate::teraz()
+                        .duration_since(UNIX_EPOCH)
+                        .map(|d| d.as_nanos())
+                        .unwrap_or(0);
+                    bajty.copy_from_slice(&czas.to_le_bytes()[..3]);
+                }
+                format!("{:02x}{:02x}{:02x}", bajty[0], bajty[1], bajty[2])
+            }
+        };
         let hello: FabrykaHello = Arc::new(|_| Value::Object(Map::new()));
         let log: FunkcjaLogu = Arc::new(|_| {});
         Hub {

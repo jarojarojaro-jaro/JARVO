@@ -2102,7 +2102,10 @@ fn zapisz_i_zastap(tmp: &Path, cel: &Path, dane: &[u8]) -> io::Result<()> {
     }
     for proba in 0..40 {
         match przenosne::zamien(tmp, cel) {
-            Ok(()) => return Ok(()),
+            Ok(()) => {
+                crate::media::ustaw_czas_proby(cel);
+                return Ok(());
+            }
             Err(e) if przenosne::WINDOWS && e.kind() == io::ErrorKind::PermissionDenied && proba < 39 => {
                 std::thread::sleep(Duration::from_millis(50));
             }

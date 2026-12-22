@@ -170,6 +170,12 @@ def wywolaj(operacja, dane):
         from hermes_cli.web_routers.profiles import _write_profile_model
         _write_profile_model(katalog_profilu(dane['profil']), dostawca, dane['model'])
         return True
+    if operacja == 'first_threat_message':
+        try:
+            from tools.threat_patterns import first_threat_message
+        except Exception:
+            return None
+        return first_threat_message(str(dane.get('tekst') or ''), scope=str(dane.get('scope') or 'strict'))
     raise ValueError('Nieznana operacja')
 
 

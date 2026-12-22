@@ -2,12 +2,17 @@
 import ast
 import asyncio
 import gzip
+import importlib.util
 import json
+from collections.abc import Callable, Iterable, Mapping
+from typing import Any
 import logging
 import os
 import re
 import sys
 import time
+
+import httpx
 from pathlib import Path
 from types import SimpleNamespace
 from urllib.parse import quote
@@ -36,12 +41,14 @@ def dolacz(archiwum, router, home, silnik, hub, m):
     import sciezki
     import trasy_rozmow
     from fastapi import HTTPException, Request
-    from fastapi.responses import FileResponse, JSONResponse
+    from fastapi.responses import FileResponse, JSONResponse, Response
     plugin = home / 'plugins/jarvo-hq/dashboard'
     p = archiwum / 'hq/plugin/plugin_api.py'
     drzewo = ast.parse(p.read_text(), str(p))
     funkcje = {'file', 'reveal', '_otworz_folder', 'host_info', '_przyjmij', 'upload', '_zasob', 'zasoby',
-               '_port_podgladu', '_update_state', '_praca', '_po_pracy', 'update_status', '_blad_update', 'update_request'}
+               '_port_podgladu', '_update_state', '_praca', '_po_pracy', 'update_status', '_blad_update', 'update_request',
+               'reactor', 'health', 'diag_profil', '_api_target', '_zdrowie_rozmow', '_read_env', '_sessions',
+               '_save_sessions', '_api_error', 'session_id_from', '_pisanie_mlx'}
     funkcje.update({'_hello', '_wersja_paczki', '_log_hq'})
     funkcje.update({'_cached', '_fleet', '_agent', 'chat_send'})
     funkcje.update({'_adres_podgladu', '_klasa_serwera', 'nasluch', '_preview_handler', '_zapisz_info_podgladu',
@@ -57,9 +64,17 @@ def dolacz(archiwum, router, home, silnik, hub, m):
     stale.update({'PREVIEW_BIND', 'PREVIEW_CSP'})
     drzewo.body = [n for n in drzewo.body if (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in funkcje)
                    or (isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') in stale)]
+    spec = importlib.util.spec_from_file_location('jarvo_hq_profil_porownanie', archiwum / 'hq/plugin/profil.py')
+    profil_mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(profil_mod)
     zakres = dict(globals(), **locals(), core=hq_core, ROOTS=hq_core.Roots(), HOME=home, _HERE=plugin,
                   _silnik=lambda: silnik, _preview=SimpleNamespace(error=None), HUB=hub, roz=m,
-                  _cache={}, FLEET_FILE=plugin / 'fleet.json', _WERSJA_E2E=[], _dziennik_hq=logging.getLogger('jarvo.hq'))
+                  _cache={}, FLEET_FILE=plugin / 'fleet.json', _WERSJA_E2E=[], _dziennik_hq=logging.getLogger('jarvo.hq'),
+                  API_BASE=os.environ['JARVO_HQ_API_BASE'], AGENCI=silnik.agenci,
+                  SESSIONS_FILE=home / 'jarvo/state/hq-sessions.json',
+                  REACTOR_URL=os.environ.get('JARVO_REACTOR_URL', 'http://127.0.0.1:18797/json'),
+                  REAKTOR_LOKALNY=SimpleNamespace(odczyt=lambda: {'ok': False}),
+                  profil=profil_mod, _profil_lock=asyncio.Lock())
     exec(compile(drzewo, str(p), 'exec'), zakres)
     if os.environ.get('PROGRAM_FOLDERU'):
         # Finder zapisuje własne .DS_Store asynchronicznie, już po odpowiedzi.
@@ -87,7 +102,9 @@ def dolacz(archiwum, router, home, silnik, hub, m):
                            glos=glos.Glos(stan / 'glos'), rutyny=rutyny, agenci_wlasni=aplikacja.AgenciWlasni(),
                            raporty=licznik.licznik, dostep=lambda: siec.dostep(siec.Sciezki(home / 'jarvo')),
                            aplikacje=aplikacje.lista, lokalne=lokalne.Lokalne(), mozg={'home': home,
-                           'flota': lambda: json.loads((plugin / 'fleet.json').read_text())})
+                           'flota': lambda: json.loads((plugin / 'fleet.json').read_text()),
+                           'stan': stan, 'build_json': None, 'rozdaj': None,
+                           'status': lambda _home, _pid: {'polaczony': False}})
     limity.dolacz(router, limity=limity.Limity(flota=lambda: limity.z_floty(home / 'profiles/jarvo', aplikacja.dostawca)))
 
 

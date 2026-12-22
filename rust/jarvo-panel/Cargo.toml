@@ -22,6 +22,8 @@ hmac.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 jarvo-rdzen.workspace = true
+jarvo-skarbiec = { path = "../jarvo-skarbiec" }
+jarvo-wiedza = { path = "../jarvo-wiedza" }
 libc.workspace = true
 percent-encoding.workspace = true
 regex.workspace = true

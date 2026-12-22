@@ -88,6 +88,7 @@ jobs:
             hq/plugin
             komputer
             tests
+            wiedza
       - name: Porównanie FastAPI i Axum
         if: ${{ !cancelled() }}
         working-directory: .

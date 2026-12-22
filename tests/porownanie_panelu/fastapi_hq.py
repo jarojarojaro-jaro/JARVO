@@ -46,6 +46,26 @@ moduly.czytnik = czytnik
 hub = strumien.Hub()
 if len(sys.argv) > 2:
     hub.epoka = sys.argv[2]  # Dokładnie ten sam losowy identyfikator startu co w drugiej instalacji.
+elif os.environ.get('POROWNANIE_EPOKA'):
+    hub.epoka = os.environ['POROWNANIE_EPOKA']
+if os.environ.get('ZEGAR_PROBY'):
+    import uuid as _uuid
+    _uuid4_oryginal = _uuid.uuid4
+    _jid_n = [0]
+    _login_n = [0]
+    def _uuid4_proby():
+        f = sys._getframe(1)
+        plik = f.f_code.co_filename.replace('\\', '/')
+        if plik.endswith('/hq/plugin/plugin_api.py') and f.f_lineno in (1262, 1314, 1511, 1663):
+            n = _jid_n[0]
+            _jid_n[0] += 1
+            return SimpleNamespace(hex=f'{n:012x}' + '0' * 20)
+        if plik.endswith('/hq/plugin/klucze_omp.py') and f.f_lineno == 366:
+            n = _login_n[0]
+            _login_n[0] += 1
+            return SimpleNamespace(hex=f'{n:016x}' + '0' * 16)
+        return _uuid4_oryginal()
+    _uuid.uuid4 = _uuid4_proby
 if los := os.environ.get('POROWNANIE_LOS'):
     # Zgodna losowość dla rozmowy utworzonej po HTTP. Algorytm i zegar pozostają z wyroczni.
     losy = iter(los.split(','))
@@ -79,6 +99,13 @@ zasoby.dolacz(Path(sys.argv[1]), router, home, sil, hub, moduly)
 montaz.dolacz(Path(sys.argv[1]), router, home)
 app = FastAPI()
 app.include_router(router, prefix='/api/plugins/jarvo-hq')
+import importlib.util
+_spec = importlib.util.spec_from_file_location(
+    'jarvo_wiedza_dashboard_api', str(Path(sys.argv[1]) / 'wiedza/plugin/dashboard/plugin_api.py'))
+_wiedza_api = importlib.util.module_from_spec(_spec)
+sys.modules['jarvo_wiedza_dashboard_api'] = _wiedza_api
+_spec.loader.exec_module(_wiedza_api)
+app.include_router(_wiedza_api.router, prefix='/api/plugins/jarvo-wiedza')
 
 
 class HTTP(BaseHTTPRequestHandler):

@@ -1,0 +1,292 @@
+//! Trasy wtyczki `jarvo-wiedza` (Mózg): `GET /note`, `/graph`, `/search`, `/pamiec`,
+//! `POST /remark` i `PUT /pamiec/{cel}`. Logika w `jarvo_wiedza::panel` (port `panel.py`),
+//! indeks w `jarvo_skarbiec::indeks::Indeks` (osobny proces, `rusqlite`), pamięć w plikach Hermesa.
+//! CSRF zapisu dokłada globalna warstwa `wymagaj_csrf` w `main.rs` (jak `ochrona.Trasa`).
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use axum::Router;
+use axum::body::{Body, to_bytes};
+use axum::extract::{Path as AxumPath, Request, State};
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
+use serde_json::{Map, Value, json};
+
+use jarvo_rdzen::blad::{Blad, Rodzaj};
+use jarvo_skarbiec::indeks::Indeks;
+use jarvo_skarbiec::skarbiec::Skarbiec;
+use jarvo_wiedza::panel;
+
+const MSG_MISSING: &str = "Field required";
+const MSG_INT: &str = "Input should be a valid integer, unable to parse string as an integer";
+
+#[derive(Debug, Clone)]
+struct Stan {
+    dane: PathBuf,
+    skarbiec: Skarbiec,
+}
+
+pub(crate) fn router(home: PathBuf) -> Router {
+    let jarvo_dir = env_sciezka("JARVO_DATA_DIR").unwrap_or_else(|| home.join("jarvo"));
+    let knowledge = env_sciezka("JARVO_KNOWLEDGE_DIR").unwrap_or_else(|| jarvo_dir.join("knowledge"));
+    let state = env_sciezka("JARVO_STATE_DIR").unwrap_or_else(|| jarvo_dir.join("state"));
+    let skarbiec = Skarbiec {
+        root: rozwiaz(&knowledge),
+        stan: rozwiaz(&state),
+        pomin: Vec::new(),
+    };
+    let stan = Arc::new(Stan { dane: home, skarbiec });
+    Router::new()
+        .route("/note", get(note))
+        .route("/graph", get(graph))
+        .route("/search", get(search))
+        .route("/remark", post(remark))
+        .route("/pamiec", get(pamiec))
+        .route("/pamiec/{cel}", put(zapis_pamiec))
+        .with_state(stan)
+}
+
+fn env_sciezka(nazwa: &str) -> Option<PathBuf> {
+    std::env::var_os(nazwa).filter(|v| !v.is_empty()).map(PathBuf::from)
+}
+
+/// `Path.resolve()` Pythona: istniejące części przez `realpath`, brakujące składane bez błędu.
+fn rozwiaz(p: &Path) -> PathBuf {
+    if let Ok(istniejaca) = jarvo_rdzen::system::realpath(p.as_os_str()) {
+        return istniejaca;
+    }
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        std::env::current_dir().map_or_else(|_| p.to_path_buf(), |k| k.join(p))
+    }
+}
+
+fn pary_zapytania(query: Option<&str>) -> Vec<(String, String)> {
+    match query {
+        Some(q) => url::form_urlencoded::parse(q.as_bytes())
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect(),
+        None => Vec::new(),
+    }
+}
+
+fn parametr<'a>(pary: &'a [(String, String)], nazwa: &str) -> Option<&'a str> {
+    pary.iter()
+        .rev()
+        .find(|(k, _)| k.as_str() == nazwa)
+        .map(|(_, v)| v.as_str())
+}
+
+fn blad_pola(bledy: &mut Vec<Value>, typ: &str, pole: &str, msg: &str, input: Value) {
+    let mut m = Map::new();
+    m.insert("type".to_owned(), Value::String(typ.to_owned()));
+    m.insert(
+        "loc".to_owned(),
+        Value::Array(vec![Value::String("query".to_owned()), Value::String(pole.to_owned())]),
+    );
+    m.insert("msg".to_owned(), Value::String(msg.to_owned()));
+    m.insert("input".to_owned(), input);
+    bledy.push(Value::Object(m));
+}
+
+fn odpowiedz_walidacji(bledy: Vec<Value>) -> Response {
+    let mut m = Map::new();
+    m.insert("detail".to_owned(), Value::Array(bledy));
+    crate::odpowiedz_json(422, &Value::Object(m))
+}
+
+fn brak_pola(pole: &str) -> Response {
+    let mut bledy = Vec::new();
+    blad_pola(&mut bledy, "missing", pole, MSG_MISSING, Value::Null);
+    odpowiedz_walidacji(bledy)
+}
+
+fn blad_wewnetrzny() -> Response {
+    (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
+}
+
+/// `_blad` z `wiedza/plugin/dashboard/plugin_api.py`: ValueError/FileNotFoundError → 400/404 z `detail`,
+/// reszta → 500 `błąd skarbca: …`.
+fn odpowiedz_blad(blad: Blad) -> Response {
+    let status = match &blad {
+        Blad::System { zrodlo, .. } if zrodlo.kind() == io::ErrorKind::NotFound => 404,
+        Blad::Komunikat {
+            rodzaj: Rodzaj::BrakPliku,
+            ..
+        } => 404,
+        Blad::Komunikat {
+            rodzaj: Rodzaj::ZlaWartosc,
+            ..
+        }
+        | Blad::Utf8 { .. }
+        | Blad::Json { .. } => 400,
+        _ => 500,
+    };
+    let detail = if status == 500 {
+        format!("błąd skarbca: {blad}")
+    } else {
+        blad.to_string()
+    };
+    crate::odpowiedz_json(status, &json!({"detail": detail}))
+}
+
+fn odpowiedz_wyniku(wynik: Result<Result<Value, Blad>, tokio::task::JoinError>) -> Response {
+    match wynik {
+        Ok(Ok(Value::Object(m))) if m.contains_key("status") && m.contains_key("kod") && m.contains_key("dane") => {
+            let status = m.get("status").and_then(Value::as_i64).unwrap_or(500).clamp(100, 599) as u16;
+            let kod = m.get("kod").and_then(Value::as_str).unwrap_or("").to_owned();
+            let opis = m.get("blad").and_then(Value::as_str).unwrap_or("").to_owned();
+            let dane = m.get("dane").and_then(Value::as_object).cloned().unwrap_or_default();
+            let mut blad = Map::new();
+            blad.insert("kod".to_owned(), Value::String(kod));
+            blad.insert("opis".to_owned(), Value::String(opis));
+            for (k, v) in dane {
+                blad.insert(k, v);
+            }
+            crate::odpowiedz_json(status, &json!({"blad": Value::Object(blad)}))
+        }
+        Ok(Ok(v)) => crate::odpowiedz_json(200, &v),
+        Ok(Err(b)) => odpowiedz_blad(b),
+        Err(_) => blad_wewnetrzny(),
+    }
+}
+
+fn skaner(operacja: &str, args: Value) -> Result<Value, Blad> {
+    if operacja != "first_threat_message" {
+        return Ok(Value::Null);
+    }
+    let tekst = args.get(0).and_then(Value::as_str).unwrap_or("").to_owned();
+    let scope = args.get(1).and_then(Value::as_str).unwrap_or("strict").to_owned();
+    match crate::hermes::wywolaj("first_threat_message", json!({"tekst": tekst, "scope": scope})) {
+        Ok(v) => Ok(v),
+        Err(_) => Ok(Value::Null),
+    }
+}
+
+fn uruchom(stan: &Stan, operacja: &str, args: &Value) -> Result<Value, Blad> {
+    let mut ix = Indeks::bez_bazy(stan.skarbiec.clone());
+    let skaner_fn = |op: &str, args: Value| skaner(op, args);
+    let wynik = panel::panel(&mut ix, Some(&stan.dane), operacja, args, &skaner_fn);
+    ix.zamknij();
+    wynik
+}
+
+async fn note(State(stan): State<Arc<Stan>>, request: Request) -> Response {
+    let pary = pary_zapytania(request.uri().query());
+    let Some(path) = parametr(&pary, "path") else {
+        return brak_pola("path");
+    };
+    let path = path.to_owned();
+    let wynik = tokio::task::spawn_blocking(move || uruchom(&stan, "note", &json!({"path": path}))).await;
+    odpowiedz_wyniku(wynik)
+}
+
+async fn graph(State(stan): State<Arc<Stan>>) -> Response {
+    let wynik = tokio::task::spawn_blocking(move || uruchom(&stan, "graph", &json!({}))).await;
+    odpowiedz_wyniku(wynik)
+}
+
+async fn search(State(stan): State<Arc<Stan>>, request: Request) -> Response {
+    let pary = pary_zapytania(request.uri().query());
+    let mut bledy = Vec::new();
+    let q = match parametr(&pary, "q") {
+        Some(v) => v.to_owned(),
+        None => {
+            blad_pola(&mut bledy, "missing", "q", MSG_MISSING, Value::Null);
+            String::new()
+        }
+    };
+    let limit = match parametr(&pary, "limit") {
+        None => 12,
+        Some(s) => match crate::parsuj_int_pydantic(s) {
+            Ok(v) => v,
+            Err(blad) => {
+                if blad == crate::BladInt::Size {
+                    blad_pola(
+                        &mut bledy,
+                        blad.typ(),
+                        "limit",
+                        "Unable to parse input string as an integer, exceeded maximum size",
+                        Value::String(s.to_owned()),
+                    );
+                } else {
+                    blad_pola(&mut bledy, blad.typ(), "limit", MSG_INT, Value::String(s.to_owned()));
+                }
+                12
+            }
+        },
+    };
+    if !bledy.is_empty() {
+        return odpowiedz_walidacji(bledy);
+    }
+    let folder = parametr(&pary, "folder").unwrap_or("").to_owned();
+    let wynik = tokio::task::spawn_blocking(move || {
+        uruchom(&stan, "search", &json!({"q": q, "folder": folder, "limit": limit}))
+    })
+    .await;
+    match wynik {
+        Ok(Ok(v)) => crate::odpowiedz_json(200, &json!({"wyniki": v})),
+        Ok(Err(b)) => odpowiedz_blad(b),
+        Err(_) => blad_wewnetrzny(),
+    }
+}
+
+async fn czytaj_json(body: Body) -> Result<Value, ()> {
+    let bajty = to_bytes(body, 32 * 1024 * 1024).await.map_err(|_| ())?;
+    serde_json::from_slice(&bajty).map_err(|_| ())
+}
+
+async fn remark(State(stan): State<Arc<Stan>>, request: Request) -> Response {
+    let body = match czytaj_json(request.into_body()).await {
+        Ok(v) => v,
+        Err(_) => return blad_wewnetrzny(),
+    };
+    let Value::Object(mapa) = body else {
+        return blad_wewnetrzny();
+    };
+    let path = mapa.get("path").cloned().unwrap_or(Value::Null);
+    let uwaga = mapa.get("uwaga").cloned().unwrap_or(Value::Null);
+    let wynik =
+        tokio::task::spawn_blocking(move || uruchom(&stan, "add_remark", &json!({"path": path, "uwaga": uwaga}))).await;
+    odpowiedz_wyniku(wynik)
+}
+
+async fn pamiec(State(stan): State<Arc<Stan>>, request: Request) -> Response {
+    let pary = pary_zapytania(request.uri().query());
+    let profil = parametr(&pary, "profil").unwrap_or("").to_owned();
+    let wynik = tokio::task::spawn_blocking(move || uruchom(&stan, "pamiec", &json!({"profil": profil}))).await;
+    odpowiedz_wyniku(wynik)
+}
+
+async fn zapis_pamiec(State(stan): State<Arc<Stan>>, AxumPath(cel): AxumPath<String>, request: Request) -> Response {
+    let pary = pary_zapytania(request.uri().query());
+    let profil = parametr(&pary, "profil").unwrap_or("").to_owned();
+    let body = czytaj_json(request.into_body()).await;
+    let dane = match body {
+        Ok(Value::Object(m)) => m,
+        _ => {
+            let mut blad = Map::new();
+            blad.insert("kod".to_owned(), Value::String("zly_wpis".to_owned()));
+            blad.insert(
+                "opis".to_owned(),
+                Value::String("ciało to JSON {\"wpisy\": [...], \"wersja\": \"...\"}".to_owned()),
+            );
+            return crate::odpowiedz_json(400, &json!({"blad": Value::Object(blad)}));
+        }
+    };
+    let wpisy = dane.get("wpisy").cloned().unwrap_or(Value::Null);
+    let wersja = dane.get("wersja").cloned().unwrap_or(Value::Null);
+    let wynik = tokio::task::spawn_blocking(move || {
+        uruchom(
+            &stan,
+            "zapisz_pamiec",
+            &json!({"cel": cel, "wpisy": wpisy, "wersja": wersja, "profil": profil}),
+        )
+    })
+    .await;
+    odpowiedz_wyniku(wynik)
+}

@@ -44,8 +44,8 @@ use nle::{
 };
 use proces::Proces;
 use util::{
-    as_posix, czas_teraz, float_py, fnum, int_py, losowy_hex, mtime_f64, mtime_ns, prawda, prawda_opt, py_eq,
-    py_round_int, py_strip, stem_py, str_or_empty, str_py, sufiks_py, tekst_sciezki, usun_katalog, with_name_py,
+    as_posix, czas_teraz, float_py, fnum, int_py, jid_proby, losowy_hex, mtime_f64, mtime_ns, prawda, prawda_opt,
+    py_eq, py_round_int, py_strip, stem_py, str_or_empty, str_py, sufiks_py, tekst_sciezki, usun_katalog, with_name_py,
     with_suffix_py, zamien,
 };
 
@@ -669,7 +669,7 @@ async fn edit_speech_post(State(stan): State<Arc<Stan>>, request: Request) -> Re
     if let Err(r) = do_zapisu(&stan, &src) {
         return r;
     }
-    let jid = losowy_hex(6);
+    let jid = jid_proby();
     let force = body.get("force").is_some_and(prawda);
     let mut cached = if !force { read_speech(&src) } else { None };
     if let Some(data) = cached.clone() {
@@ -730,7 +730,7 @@ async fn edit_proxy(State(stan): State<Arc<Stan>>, request: Request) -> Response
         Ok(p) => p,
         Err(b) => return blad_edycji(b),
     };
-    let jid = losowy_hex(6);
+    let jid = jid_proby();
     if out.is_file() {
         let mut m = Map::new();
         m.insert("id".to_owned(), Value::String(jid));
@@ -1013,7 +1013,7 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
         }
     };
     cleanup_old_jobs();
-    let jid = losowy_hex(6);
+    let jid = jid_proby();
     let mut m = Map::new();
     m.insert("id".to_owned(), Value::String(jid));
     m.insert("state".to_owned(), Value::String("running".to_owned()));
@@ -1251,7 +1251,7 @@ async fn edit_ujecie(State(stan): State<Arc<Stan>>, request: Request) -> Respons
         return blad_500();
     };
     let klatek = (py_round_int((zakres_dlugosc(&zakres)) * fps) + 1).max(1);
-    let jid = losowy_hex(6);
+    let jid = jid_proby();
     let mut m = Map::new();
     m.insert("id".to_owned(), Value::String(jid));
     m.insert("kind".to_owned(), Value::String("ujecie".to_owned()));

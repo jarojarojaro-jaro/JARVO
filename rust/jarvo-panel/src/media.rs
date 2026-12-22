@@ -465,6 +465,7 @@ fn zapisz_atomowo_edytor(cel: &Path, tekst: &str) -> Result<(), String> {
     let wynik = (|| -> Result<(), String> {
         fs::write(&tmp, tekst.as_bytes()).map_err(|e| RdzBlad::systemu(e, &tmp).to_string())?;
         przenosne::zamien(&tmp, cel).map_err(|e| RdzBlad::systemu(e, cel).to_string())?;
+        ustaw_czas_proby(cel);
         Ok(())
     })();
     if tmp.exists() {
@@ -483,7 +484,22 @@ fn zapisz_atomowo_wiedza(cel: &Path, tekst: &str) -> Result<(), String> {
     let nr = LICZNIK_TMP.fetch_add(1, Ordering::Relaxed);
     let tmp = z_nazwa_p(cel, &format!("{}.{pid}-{nr}.tmp", nazwa_path(cel)));
     fs::write(&tmp, tekst.as_bytes()).map_err(|e| RdzBlad::systemu(e, &tmp).to_string())?;
-    zamien_z_ponowieniem(&tmp, cel).map_err(|e| RdzBlad::systemu(e, cel).to_string())
+    zamien_z_ponowieniem(&tmp, cel).map_err(|e| RdzBlad::systemu(e, cel).to_string())?;
+    ustaw_czas_proby(cel);
+    Ok(())
+}
+
+/// W próbie porównawczej (`ZEGAR_PROBY`) pliki zapisane przez edytor dostają czas próby,
+/// jak w `tests/porownanie_panelu/zegar/sitecustomize.py`; dzięki temu `mtime` projektu jest ten sam.
+pub(crate) fn ustaw_czas_proby(p: &Path) {
+    if std::env::var_os("ZEGAR_PROBY").is_none() {
+        return;
+    }
+    let Ok(plik) = fs::OpenOptions::new().write(true).open(p) else {
+        return;
+    };
+    let czas = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_795_856_400);
+    let _ = plik.set_times(fs::FileTimes::new().set_accessed(czas).set_modified(czas));
 }
 
 // ------------------------------------------------------------------------------------------- narzędzia i ffprobe

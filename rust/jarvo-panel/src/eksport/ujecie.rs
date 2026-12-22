@@ -186,6 +186,9 @@ fn zapisz_atomowo(cel: &Path, tekst: &str) -> Result<(), String> {
     let wynik = fs::write(&tmp, tekst.as_bytes())
         .map_err(|e| e.to_string())
         .and_then(|_| super::util::zamien(&tmp, cel).map_err(|e| e.to_string()));
+    if wynik.is_ok() {
+        crate::media::ustaw_czas_proby(cel);
+    }
     let _ = fs::remove_file(&tmp);
     wynik
 }

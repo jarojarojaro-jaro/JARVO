@@ -19,6 +19,7 @@ def dolacz(archiwum, router, home):
     import edytor as ed
     import eksport_nle as nle
     import hq_core as core
+    import przenosne
     from fastapi import HTTPException, Request
     from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
     p = archiwum / 'hq/plugin/plugin_api.py'
@@ -36,12 +37,44 @@ def przygotuj(home):
     film.parent.mkdir(parents=True)
     film.write_bytes(b'\0')
     os.utime(film, (1795852000, 1795852000))
-    projekt = home / 'profiles/jarvo-wideo/scripts/projekt.py'
-    projekt.parent.mkdir(parents=True)
-    projekt.write_text('raise RuntimeError("Próba nie uruchamia montażu")')
+    skrypty = home / 'profiles/jarvo-wideo/scripts'
+    skrypty.mkdir(parents=True)
+    projekt = skrypty / 'projekt.py'
+    projekt.write_text(f'''#!{sys.executable}
+import json, os, sys
+from pathlib import Path
+args = sys.argv[1:]
+if args and args[0] == 'efekt':
+    film, rodzaj = Path(args[1]), args[2]
+    ziarno = int(args[args.index('--ziarno') + 1]) if '--ziarno' in args else 1
+    dest = film.parent / 'dzwieki' / f'efekt-{{rodzaj}}-{{ziarno}}.wav'
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(b'RIFF' + bytes(60) + b'WAVEfmt ')
+    os.utime(dest, (1795853000, 1795853000))
+    print(json.dumps({{'plik': str(dest), 'szczyt': 0.25}}))
+    sys.exit(0)
+if args and args[0] == 'popraw-ujecie':
+    sys.exit(0)
+sys.exit(0)
+''')
+    projekt.chmod(0o700)
+    film_skrypt = skrypty / 'film.py'
+    film_skrypt.write_text(f'''#!{sys.executable}
+import os, sys
+from pathlib import Path
+args = sys.argv[1:]
+if args and args[0] == 'lektor':
+    dest = Path(args[args.index('-o') + 1])
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(b'RIFF' + bytes(60) + b'WAVEfmt ')
+    os.utime(dest, (1795853100, 1795853100))
+    sys.exit(0)
+sys.exit(0)
+''')
+    film_skrypt.chmod(0o700)
     program = home / 'bin/ffprobe'
     program.write_text('''#!/bin/sh
-printf '%s\\n' '{"format":{"duration":"1.0"},"streams":[{"codec_type":"video","width":640,"height":360,"codec_name":"h264","r_frame_rate":"30/1"}]}'
+printf '%s\\n' '{"format":{"duration":"1.0"},"streams":[{"codec_type":"video","width":640,"height":360,"codec_name":"h264","r_frame_rate":"30/1"},{"codec_type":"audio","codec_name":"aac"}]}'
 ''')
     program.chmod(0o700)
     if os.name == 'nt':

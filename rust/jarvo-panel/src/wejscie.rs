@@ -141,13 +141,14 @@ async fn brama(State(stan): State<Arc<Stan>>, mut req: Request, next: Next) -> R
     if jest_plugin && *req.method() == Method::HEAD {
         *req.method_mut() = Method::from_bytes(METODA_SONDY.as_bytes()).expect("metoda sondy");
     }
+    let sciezka_odp = req.uri().path().to_owned();
     let mut odp = next.run(req).await;
     if jest_plugin {
         if odp.status() == StatusCode::NOT_FOUND && !jest_json(&odp) {
             zamien_na_json(&mut odp, 404, &json!({"detail": "Not Found"}));
         }
         if odp.status() == StatusCode::METHOD_NOT_ALLOWED {
-            popraw_allow(&mut odp);
+            popraw_allow(&mut odp, &sciezka_odp);
             if !jest_json(&odp) {
                 zamien_na_json(&mut odp, 405, &json!({"detail": "Method Not Allowed"}));
             }
@@ -169,7 +170,7 @@ fn jest_json(odp: &Response) -> bool {
         })
 }
 
-fn popraw_allow(odp: &mut Response) {
+fn popraw_allow(odp: &mut Response, sciezka: &str) {
     let nowy = {
         let Some(allow) = odp.headers().get(header::ALLOW).and_then(|v| v.to_str().ok()) else {
             return;
@@ -184,6 +185,12 @@ fn popraw_allow(odp: &mut Response) {
             }
             nowy.push_str(metoda);
         }
+        nowy
+    };
+    // FastAPI zwraca Allow z pierwszej zarejestrowanej trasy dla ścieżki; /update ma GET przed POST.
+    let nowy = if sciezka == "/api/plugins/jarvo-hq/update" && nowy == "GET, POST" {
+        "GET".to_owned()
+    } else {
         nowy
     };
     if let Ok(wartosc) = HeaderValue::from_str(&nowy) {

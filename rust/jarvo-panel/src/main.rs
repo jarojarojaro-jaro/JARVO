@@ -48,6 +48,7 @@ mod rozmowy;
 mod strumien;
 mod ustawienia;
 mod wejscie;
+mod wiedza;
 mod zapisy;
 mod zbieracz;
 
@@ -96,6 +97,7 @@ use tokio::net::TcpListener;
 
 static ODMOWY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 const PREFIX_WTYCZKI: &str = "/api/plugins/jarvo-hq";
+const PREFIX_WIEDZA: &str = "/api/plugins/jarvo-wiedza";
 const PORT_DOMYSLNY: u16 = 9119;
 const PORT_HERMESA_DOMYSLNY: u16 = 9121;
 const KLUCZ_MIN: usize = 32;
@@ -236,6 +238,7 @@ fn aplikacja(
     } else {
         None
     };
+    let wiedza = wiedza::router(home.clone());
     let hq = karty::router(home.clone())
         .merge(raporty::router(home.clone(), hub.clone()))
         .merge(os_floty::router(home.clone()))
@@ -263,6 +266,7 @@ fn aplikacja(
         .merge(strumien::router(hub));
     let trasy = Router::new()
         .nest(PREFIX_WTYCZKI, hq)
+        .nest(PREFIX_WIEDZA, wiedza)
         .route_layer(middleware::from_fn(wymagaj_csrf));
     Ok((wejscie::router(trasy, hermes_port, port, klucz, proba), rej, obserwator))
 }
