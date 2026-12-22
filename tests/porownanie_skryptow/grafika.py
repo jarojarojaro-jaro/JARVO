@@ -51,7 +51,7 @@ FIG_SKRYPT = """FIGS.push({ id: 'z', x: '</script>' });
 
 FIG_BRAK = b"const a = 1;\n"
 
-FIG_UNICODE = """FIGS.push({ id: 'u', name: 'U', aria: 'a', demo() {},
+FIG_UNICODE = """FIGS.push({ id:\u00a0'u', name: 'U', aria: 'a', demo() {},
   mount(stage, api) {
     ⚠️eval(1); m²fetch('/x'); 3½setTimeout(() => {}, 1); e\u0301localStorage.setItem('a', 'b');
   } });

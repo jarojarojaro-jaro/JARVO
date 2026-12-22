@@ -68,7 +68,7 @@ def przypadki():
             "bin/git": _git(REV_LOCK),
             "klon/README.md": "- **[dialog](https://example.com/dialog)**: Dialog opis\n".encode("utf-8"),
             "klon/skills/modern-web-guidance/guides/ui/dialog.md": (
-                "# Dialog\n\n- \x1cLista\u00a0element\n\n1.\u00a0Numer\n\nPierwsze zdanie.\n"
+                "# Dialog\n\n- \x1cLista\u00a0element ⚠️ m² 3½ e\u0301\n\n1.\u00a0Numer\n\nPierwsze zdanie.\n"
             ).encode("utf-8"),
         },
         b"",

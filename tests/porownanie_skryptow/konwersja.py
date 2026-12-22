@@ -246,7 +246,7 @@ exit 1
 SVG_LOGO = b'<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20"/></svg>\n'
 SVG_UNICODE = (
     '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="40\u00a0" height="20">'
-    '<rect \u26a0\ufe0fwidth="40" m\u00b2height="20"/></svg>\n'
+    '<rect \u26a0\ufe0fwidth="40" m\u00b2height="20" data-x="3\u00bd e\u0301"/></svg>\n'
 ).encode("utf-8")
 
 

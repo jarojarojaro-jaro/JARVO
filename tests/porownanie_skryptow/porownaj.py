@@ -26,6 +26,7 @@ def przypadki(skrypty, kat):
         yield nazwa, ['--help'], {}, b''
         zle = ''.join(rng.choices(['ąęść', 'G\u0301', '⚠️', '²', '½', '\u00a0', '\u200b', "'", '"', '\\', str(2**90)], k=4))
         yield nazwa, ['--nieznane=' + zle], {}, b''
+        yield nazwa, ['--nieznane=⚠️²½e\u0301\u00a0'], {}, b''
     for plik in sorted(TUTAJ.glob('*.py')):
         if plik.name != 'porownaj.py':
             generuj = runpy.run_path(str(plik))['przypadki']

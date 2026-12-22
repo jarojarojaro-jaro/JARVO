@@ -173,7 +173,7 @@ if "--write-subs" in args or "--write-auto-subs" in args:
             "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nEnglish line\n", encoding="utf-8")
     elif "unicode" in url:
         Path(prefiks + ".pl.vtt").write_text(
-            "WEBVTT\n\n00:00:00.000\u001c-->\u001c00:00:01.000\n⚠️ m² 3½ e\u0301\n\n"
+            "WEBVTT\n\n00:00:00.000\u001c-->\u001c00:00:01.000\n⚠️ m² 3½ e\u0301\u00a0\n\n"
             "00:00:01.000 --> 00:00:02.000\nkoniec\n",
             encoding="utf-8",
         )
