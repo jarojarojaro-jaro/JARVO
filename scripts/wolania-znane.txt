@@ -259,6 +259,7 @@ chdir
 check_all_command_guards
 check_output
 chord_at
+cleanup
 clear
 clear_messages
 clock_gettime
@@ -609,8 +610,8 @@ ndim
 new_context
 new_event_loop
 nonzero
-normcase
 normalize_punct
+normcase
 notify_all
 ntohs
 nullcontext
@@ -849,7 +850,6 @@ wait_for_selector
 wait_for_url
 waitpid
 waitstatus_to_exitcode
-_getframe
 websocket_connect
 wheel
 with_name
