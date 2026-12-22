@@ -946,7 +946,7 @@ fn rozpakuj_zip(dane: &[u8], out: &Path, przerwanie: &mut dyn FnMut() -> io::Res
     for i in 0..archiwum.len() {
         przerwanie().map_err(BladIos::Przerwanie)?;
         let mut wpis = archiwum.by_index(i).map_err(blad_zip_wpisu)?;
-        let nazwa = wpis.name().to_owned();
+        let nazwa = wpis.name().map_err(blad_zip_wpisu)?.into_owned();
         let katalog = wpis.is_dir() || nazwa.ends_with('/');
         let wzgledna = oczysc_nazwe_zipa(&nazwa);
         if wzgledna.as_os_str().is_empty() {

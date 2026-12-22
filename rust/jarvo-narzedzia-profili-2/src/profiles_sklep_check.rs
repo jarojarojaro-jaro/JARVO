@@ -1976,7 +1976,10 @@ pub fn czytaj_build(p: &Path) -> Result<Build, Blad> {
     let rodzaj = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
     let plik = File::open(p).map_err(|e| Blad::systemu(e, p))?;
     let mut z = zip::ZipArchive::new(plik).map_err(badzip)?;
-    let nazwy: Vec<String> = z.file_names().map(|s| s.to_owned()).collect();
+    let nazwy: Vec<String> = z
+        .file_names()
+        .map(|n| n.map(|n| n.into_owned()).map_err(badzip))
+        .collect::<Result<_, _>>()?;
     let mut b = Build::nowy(rodzaj.clone(), p.to_path_buf());
     if rodzaj == "aab" {
         let dane = odczytaj_plik_zip(&mut z, "base/manifest/AndroidManifest.xml")?;
@@ -1986,7 +1989,7 @@ pub fn czytaj_build(p: &Path) -> Result<Build, Blad> {
         for i in 0..z.len() {
             let (filename, compression, header_start) = {
                 let f = z.by_index(i).map_err(badzip)?;
-                (f.name().to_owned(), f.compression(), f.header_start())
+                (f.name().map_err(badzip)?.into_owned(), f.compression(), f.header_start())
             };
             if !filename.ends_with(".so") || !format!("/{filename}").contains("/lib/") {
                 continue;

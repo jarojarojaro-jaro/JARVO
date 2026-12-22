@@ -816,7 +816,7 @@ fn rozpakuj_zip(
     for i in 0..archiwum_zip.len() {
         sprawdz_przerwanie(przerwanie)?;
         let mut info = archiwum_zip.by_index(i).map_err(blad_zip)?;
-        let nazwa_oryginalna = info.name().to_owned();
+        let nazwa_oryginalna = info.name().map_err(blad_zip)?.into_owned();
         let Some(rel) = przytnij(&nazwa_oryginalna, usun_poziom) else {
             continue;
         };
