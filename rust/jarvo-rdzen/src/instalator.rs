@@ -3434,12 +3434,16 @@ pub fn tresc_jarvo_bin_cmd(exe: &Path, korzen: &[String]) -> Result<Vec<u8>, Bla
         })
         .collect();
     let exe_tekst = tekst_sciezki(exe);
-    // Wywołanie i `exit /b` w jednej linii: cmd.exe czyta całą linię przed uruchomieniem exe, więc gdy
+    // Wywołanie i wyjście w jednej linii: cmd.exe czyta całą linię przed uruchomieniem exe, więc gdy
     // aktualizacja podmieni jarvo.cmd na dłuższy, nie odczyta już kolejnej linii od starego offsetu (błąd 123).
-    // `exit /b` bez argumentu zwraca kod exe; `%ERRORLEVEL%` w tej samej linii rozwinąłby się przed jego startem.
+    // `call exit /b %%errorlevel%%` rozwija kod dziecka dopiero po jego wyjściu: pierwszy przebieg zostawia
+    // `%errorlevel%`, a drugi przebieg `call` rozwija go już po exe. Bez `!` i bez `call` na linii z `%*`.
+    // `setlocal DisableDelayedExpansion` chroni argumenty z `!`, a wyczyszczenie zmiennej `ERRORLEVEL`
+    // pozwala użyć wbudowanego kodu wyjścia. Krótki komentarz trzyma plik mniejszym niż offset starego,
+    // dłuższego launchera Pythona po jego linii wywołania.
     let tekst = format!(
-        "@echo off\r\nrem {ZNACZNIK}: polecenie jarvo. Instalator nadpisuje ten plik przy kazdej wersji.\r\n\
-         \"{exe_tekst}\"{dodatki} %* & exit /b\r\n"
+        "@echo off\r\nrem {ZNACZNIK}\r\nsetlocal DisableDelayedExpansion\r\nset \"ERRORLEVEL=\"\r\n\
+         \"{exe_tekst}\"{dodatki} %* & call exit /b %%errorlevel%%\r\n"
     );
     let ma_procent = korzen.iter().any(|k| k.contains('%'));
     if !tekst.is_ascii() || ma_procent {
