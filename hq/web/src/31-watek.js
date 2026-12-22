@@ -261,24 +261,15 @@ function BanerRozmowcy({ klucz }) {
     <b><${LiniaStanu} r=${r} podglad=${false}/></b><span>${tekst}</span></div>`;
 }
 
-// pasek nad kompozytorem, gdy rozmowa idzie w trybie lekkim, rozmiar modelu lokalnego jest nieznany
-// albo włączono ręczny tryb pełny na małym modelu lokalnym
+// pasek nad kompozytorem, gdy rozmowa idzie w trybie lekkim (bez narzędzi floty)
 function BanerTrybu({ watek }) {
   const info = useSklep((s) => (s.tryby || {})[watek] || null);
-  if (!info || !info.lokalny) return null;
-  const pokaz = info.tryb === "lekki" || info.nieznany_rozmiar || !!info.ostrzezenie;
-  if (!pokaz) return null;
-  const lekki = info.tryb === "lekki";
-  const tekst = info.ostrzezenie
-    ? (isPL() ? info.ostrzezenie : info.ostrzezenie_en || info.ostrzezenie)
-    : (isPL() ? info.powod : info.powod_en || info.powod);
-  const cel = lekki ? "pelny" : "lekki";
-  const etykieta = lekki ? T("tryb.przelacz_pelny") : T("tryb.przelacz_lekki");
-  const przelacz = () => Komendy.wykonaj({ watek, tekst: `/tryb ${cel}` }).catch((e) => akcje._blad(e));
-  return html`<div class=${cx("j-baner-rozm j-baner-tryb", lekki ? "is-lekki" : "is-uwaga")} role="status">
-    <span>${tekst}</span>
+  if (!info || !info.lokalny || info.tryb !== "lekki") return null;
+  const przelacz = () => Komendy.wykonaj({ watek, tekst: "/tryb pelny" }).catch((e) => akcje._blad(e));
+  return html`<div class="j-baner-rozm j-baner-tryb is-lekki" role="status">
+    <span>${isPL() ? info.powod : info.powod_en || info.powod}</span>
     <span class="j-rozpych"></span>
-    <button type="button" class="j-link" onClick=${przelacz}>${etykieta}</button></div>`;
+    <button type="button" class="j-link" onClick=${przelacz}>${T("tryb.przelacz_pelny")}</button></div>`;
 }
 
 // nagłówek rozmowy z rozmówcą: znak agenta ze stanem, nazwa w kroju nagłówków, opis, z prawej sygnał stanu (kwadrat

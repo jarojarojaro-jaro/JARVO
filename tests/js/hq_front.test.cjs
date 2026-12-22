@@ -2947,7 +2947,7 @@ test("tryb lekki: klucze i18n PL/EN oraz reduktor zTrybem i TrybWybor w stopce",
     Date, Math, JSON, Number, String, Object, Array, RegExp, Map, Set, setTimeout, clearTimeout,
   });
   vm.runInContext(zrodlo + "\n;globalThis.ST = { zTrybem, TrybWybor };", ctx, { filename: "33-stopka.js" });
-  const info = { tryb: "lekki", wybor: "auto", powod: "Tryb lekki: krótka instrukcja (model 1,7 mld)", ostrzezenie: "" };
+  const info = { tryb: "lekki", wybor: "auto", powod: "Tryb lekki: krótka instrukcja (model 1,7 mld)" };
   const s1 = ctx.ST.zTrybem({}, "w1", info);
   assert.deepStrictEqual(s1.tryby.w1, info);
   assert.strictEqual(ctx.ST.zTrybem(s1, "w1", info), s1, "ta sama wartość nie zmienia referencji sklepu");
@@ -2983,7 +2983,7 @@ test("Wątek: przewija po wysłaniu, nie po potwierdzeniu ani powrocie do rozmow
 test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
   // 1. BanerTrybu wymaga info.lokalny === true (nigdy nie pokazuje się na modelu chmurowym)
   const watekSrc = fs.readFileSync(path.join(SRC, "31-watek.js"), "utf8");
-  let stanSklepu = { tryby: { w1: { tryb: "lekki", lokalny: false, powod: "stary powod", ostrzezenie: "uwaga" } } };
+  let stanSklepu = { tryby: { w1: { tryb: "lekki", lokalny: false, powod: "stary powod" } } };
   const ctxW = vm.createContext({
     React: { useLayoutEffect: () => {}, Fragment: "F" },
     Zasoby: { daj() {} }, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
@@ -2994,7 +2994,7 @@ test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
   });
   vm.runInContext(watekSrc + "\n;globalThis.WT = { BanerTrybu };", ctxW, { filename: "31-watek.js" });
   assert.strictEqual(ctxW.WT.BanerTrybu({ watek: "w1" }), null, "baner trybu ukryty gdy lokalny=false");
-  stanSklepu = { tryby: { w1: { tryb: "lekki", lokalny: true, powod: "Tryb lekki", ostrzezenie: "" } } };
+  stanSklepu = { tryby: { w1: { tryb: "lekki", lokalny: true, powod: "Tryb lekki" } } };
   assert.ok(ctxW.WT.BanerTrybu({ watek: "w1" }) !== null, "baner trybu widoczny dla lokalnego modelu");
 
   // 2. ModelStartu renderuje pigułkę gdy wybrano model lokalny, nawet bez domyślnego o.model

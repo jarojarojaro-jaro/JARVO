@@ -2859,12 +2859,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-pig.is-fast .j-i path { fill: currentColor; stroke: none; }
 .j-pig.is-fast.is-wyc .j-i path { fill: none; stroke: currentColor; }
 .j-pig-tryb.is-lekki { color: var(--j-akcent-na); background: var(--j-link); box-shadow: none; }
-.j-pig-tryb.is-uwaga { color: var(--j-uwaga); }
 .j-baner-tryb { align-items: center; }
-.j-baner-tryb.is-uwaga { box-shadow: inset 2px 0 0 var(--j-uwaga); }
 .j-wys.is-tryb { width: min(320px, calc(100vw - 16px)); padding-bottom: 12px; }
-.j-tryb-powod, .j-tryb-ostrz, .j-tryb-nota { margin: 8px 14px 0; font-size: 12.5px; line-height: 1.45; color: var(--j-tekst-2); }
-.j-tryb-ostrz { color: var(--j-uwaga); }
+.j-tryb-powod, .j-tryb-nota { margin: 8px 14px 0; font-size: 12.5px; line-height: 1.45; color: var(--j-tekst-2); }
 .j-tryb-lista { display: grid; gap: 4px; margin: 10px 10px 0; }
 .j-tryb-opcja { display: grid; gap: 2px; text-align: left; padding: 8px 10px; border: 1px solid var(--j-linia); background: var(--j-tlo-2); color: var(--j-tekst); cursor: pointer; font: inherit; }
 .j-tryb-opcja:hover, .j-tryb-opcja:focus-visible { border-color: var(--j-link); }

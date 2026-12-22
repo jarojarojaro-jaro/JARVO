@@ -1757,8 +1757,6 @@ fn tryb_dla_z_info(model: &str, dostawca: &str, wybor: &str, info: Option<&Map<S
             },
         )
     };
-    let mut ostrzezenie_pl = String::new();
-    let mut ostrzezenie_en = String::new();
     let (tryb, zrodlo, kod, pl, en) = if wyb == "lekki" {
         let dod_pl = if rozm_pl.is_empty() {
             String::new()
@@ -1790,10 +1788,6 @@ fn tryb_dla_z_info(model: &str, dostawca: &str, wybor: &str, info: Option<&Map<S
             format!(": {rozm_en}")
         };
         nieznany = false;
-        if auto_tryb == "lekki" {
-            ostrzezenie_pl = "Uwaga: pełny Jarvo wysyła modelowi ok. 47 tys. tokenów instrukcji i narzędzi. Na małym modelu lokalnym czytanie może trwać kilka minut.".to_owned();
-            ostrzezenie_en = "Warning: full Jarvo sends about 47k tokens of instructions and tools. On a small local model reading the prompt may take several minutes.".to_owned();
-        }
         (
             "pelny",
             "reczny",
@@ -1817,8 +1811,6 @@ fn tryb_dla_z_info(model: &str, dostawca: &str, wybor: &str, info: Option<&Map<S
     out.insert("powod_kod".to_owned(), Value::String(kod.to_owned()));
     out.insert("powod".to_owned(), Value::String(pl));
     out.insert("powod_en".to_owned(), Value::String(en));
-    out.insert("ostrzezenie".to_owned(), Value::String(ostrzezenie_pl));
-    out.insert("ostrzezenie_en".to_owned(), Value::String(ostrzezenie_en));
     out.insert(
         "parametry_mld".to_owned(),
         param.map(Value::from).unwrap_or(Value::Null),

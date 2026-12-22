@@ -476,7 +476,6 @@ function zTrybem(s, watek, tryb) {
 
 function TrybWybor({ info, onWybierz }) {
   const powod = (isPL() ? info.powod : info.powod_en || info.powod) || "";
-  const ostrz = (isPL() ? info.ostrzezenie : info.ostrzezenie_en || info.ostrzezenie) || "";
   const wybor = info.wybor || "auto";
   const opcje = [
     ["auto", T("tryb.auto"), T("tryb.opis_auto")],
@@ -486,7 +485,6 @@ function TrybWybor({ info, onWybierz }) {
   return html`<div class="j-wys-g"><span class="j-wys-t">${T("tryb.tytul")}</span>
       <span class="j-wys-teraz">${info.tryb === "lekki" ? T("tryb.lekki") : T("tryb.pelny")}</span></div>
     ${powod && html`<p class="j-tryb-powod">${powod}</p>`}
-    ${ostrz && html`<p class="j-tryb-ostrz">${ostrz}</p>`}
     <div class="j-tryb-lista">${opcje.map(([k, naz, opis]) => html`<button key=${k} type="button"
       class=${cx("j-tryb-opcja", wybor === k && "is-akt")} onClick=${() => onWybierz(k)}>
       <b>${naz}</b><span>${opis}</span></button>`)}</div>
@@ -602,7 +600,7 @@ function Stopka({ watek }) {
   const wczytuje = (tytul, teraz) => html`<div class="j-wys-g"><span class="j-wys-t">${tytul}</span><span class="j-wys-teraz">${teraz}</span></div>
     <p class="j-wm-pusto" role="status">${L("Wczytuję…", "Loading…")}</p>`;
   const trybPowod = dTryb ? ((isPL() ? dTryb.powod : dTryb.powod_en || dTryb.powod) || "") : "";
-  const trybKlasa = dTryb && (dTryb.tryb === "lekki" ? "is-lekki" : (dTryb.ostrzezenie || dTryb.nieznany_rozmiar) ? "is-uwaga" : "");
+  const trybKlasa = dTryb && dTryb.tryb === "lekki" ? "is-lekki" : "";
   return html`<span class="j-pig-w">
       ${pig("model", krotkiModel(d.model), `${d.model}: ${L("kliknij, żeby zmienić model", "click to change the model")}`)}
       ${dTryb && dTryb.lokalny && pig("tryb", dTryb.tryb === "lekki" ? T("tryb.lekki") : T("tryb.pelny"),

@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Wybór modelu lokalnego w trybie pełnym nie pokazuje żadnego ostrzeżenia.
 - W rozmowie z Operatorem i Kernelem każdy ich tekst stoi widoczny jako wiadomość ze swoją godziną, a zwinięte są tylko kroki.
 - Rozmowy prowadzi jeden silnik: panel w Ruście; brama Hermesa nie ładuje już wtyczek panelu.
 - Jarvo steruje Makiem właściciela bez pytania o zgodę na AppleScript, a jedno takie polecenie trwa najwyżej 30 s.

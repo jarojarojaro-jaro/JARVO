@@ -2210,12 +2210,11 @@ samą multipleksowaną bramę Hermesa pod `/p/jarvo-lekki/…`. Specjaliści, ka
 w trybie pełnym.
 
 Reguła wyboru trybu (`hq/plugin/lokalne.py: tryb_dla`, decyzja zapisana w `payload["tryb"]` przed `cialo_sha`):
-- ręczny wybór wątku (`/tryb lekki` albo `/tryb pelny`) zawsze wygrywa (ręczny `pelny` na małym modelu lokalnym
-  wyświetla ostrzeżenie o długim czytaniu instrukcji);
+- ręczny wybór wątku (`/tryb lekki` albo `/tryb pelny`) zawsze wygrywa;
 - dostawca inny niż `local-ai` -> `pelny`;
 - model lokalny poniżej 8 mld parametrów (dla MoE liczy się liczba aktywnych parametrów na token, np.
   `MiniCPM5-15B-A2.5B` = 2,5 mld aktywnych) albo okno poniżej 64 000 tokenów -> `lekki`;
-- rozmiar nieznany (i okno co najmniej 64 000) -> `pelny` ze zdaniem w panelu i szybkim przyciskiem do trybu lekkiego.
+- rozmiar nieznany (i okno co najmniej 64 000) -> `pelny`.
 
 Ciągłość rozmowy w jednym wątku zapewniają dwie sesje Hermesa (pełna i `…-lekki-v1`) scalane razem na osi czasu
 (`scalanie.py`) oraz sekcja „Rozmowa do tej pory” (`kontekst.rozmowa_do_tej_pory`, do ok. 1 200 tokenów przy wejściu

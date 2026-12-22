@@ -2018,8 +2018,6 @@ fn nie_jarvo_tryb() -> Value {
     m.insert("powod_kod".to_owned(), Value::String("nie_jarvo".to_owned()));
     m.insert("powod".to_owned(), Value::String("Pełny Jarvo".to_owned()));
     m.insert("powod_en".to_owned(), Value::String("Full Jarvo".to_owned()));
-    m.insert("ostrzezenie".to_owned(), Value::String(String::new()));
-    m.insert("ostrzezenie_en".to_owned(), Value::String(String::new()));
     m.insert("parametry_mld".to_owned(), Value::Null);
     m.insert("aktywne_mld".to_owned(), Value::Null);
     m.insert("okno".to_owned(), Value::Null);
@@ -3553,7 +3551,7 @@ async fn tryb_cmd(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Respon
             let x = vstr(inf.get("powod_en"));
             if x.is_empty() { "Full Jarvo".to_owned() } else { x }
         };
-        let mut w = Wynik::nowy().linia(
+        return Ok(Wynik::nowy().linia(
             &format!(
                 "{pl}. Zmień: {}, {} albo {}.",
                 kod("/tryb lekki"),
@@ -3566,16 +3564,7 @@ async fn tryb_cmd(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Respon
                 kod("/tryb pelny"),
                 kod("/tryb auto")
             ),
-        );
-        if prawda(inf.get("ostrzezenie")) {
-            let oz = vstr(inf.get("ostrzezenie"));
-            let oz_en = {
-                let x = vstr(inf.get("ostrzezenie_en"));
-                if x.is_empty() { oz.clone() } else { x }
-            };
-            w.dodaj(&oz, &oz_en);
-        }
-        return Ok(w);
+        ));
     }
     let nowy = if matches!(a.as_str(), "lekki" | "light") {
         "lekki"
@@ -3610,19 +3599,10 @@ async fn tryb_cmd(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Respon
         ));
     }
     if nowy == "pelny" {
-        let mut w = Wynik::nowy().linia(
+        return Ok(Wynik::nowy().linia(
             "Pełny Jarvo włączony od następnej wiadomości.",
             "Full Jarvo enabled from the next message.",
-        );
-        if prawda(inf.get("ostrzezenie")) {
-            let oz = vstr(inf.get("ostrzezenie"));
-            let oz_en = {
-                let x = vstr(inf.get("ostrzezenie_en"));
-                if x.is_empty() { oz.clone() } else { x }
-            };
-            w.dodaj(&oz, &oz_en);
-        }
-        return Ok(w);
+        ));
     }
     let pl = {
         let x = vstr(inf.get("powod"));
