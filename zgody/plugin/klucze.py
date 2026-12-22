@@ -7,11 +7,13 @@ from jarvo.wtyczki import wywolaj
 
 
 def _redaguj(tekst):
+    """Wynik narzędzia to często kod: bez `code_file` agent widziałby `***` zamiast `api_key = "test"` i zapisał
+    gwiazdki z powrotem do pliku, a bez `redact_url_credentials` zostawałby `?token=…` w adresie."""
     try:
         from agent.redact import redact_sensitive_text
     except ImportError:
         return tekst
-    return redact_sensitive_text(tekst, force=True)
+    return redact_sensitive_text(tekst, force=True, code_file=True, redact_url_credentials=True)
 
 
 def _home():
@@ -37,10 +39,23 @@ def hak_terminala(command="", output=None, **_kw):
     return None
 
 
+def _po_napisach(x):
+    if isinstance(x, str):
+        return wywolaj(_HERMES, "maskuj_wynik", x)
+    if isinstance(x, dict):
+        return {k: _po_napisach(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_po_napisach(v) for v in x]
+    return x
+
+
 def maskuj_wynik(wynik):
-    if isinstance(wynik, (str, list, dict)):
+    if not isinstance(wynik, (str, list, dict)):
+        return wynik
+    try:
         return wywolaj(_HERMES, "maskuj_wynik", wynik)
-    return wynik
+    except Exception:  # noqa: BLE001 - bajty, NaN albo za głęboka struktura nie przejdą przez JSON: napis po napisie
+        return _po_napisach(wynik)
 
 
 def middleware(*, tool_name="", args=None, next_call, **_kw):
