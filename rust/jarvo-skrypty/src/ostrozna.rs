@@ -1,29 +1,26 @@
 //! Natywne wejście `jarvo skrypt ostrozna` (skill `ostrozna-przegladarka`): jedna publiczna strona przez przeglądarkę,
 //! gdy zwykła droga dostała odmowę.
 //!
-//! Argumenty, pomoc, wyjście, kody i pliki stanu są jak w oryginale (`prog` = `jarvo skrypt ostrozna`). Silnikiem
-//! przeglądarki jest Chrome z systemu (`CHROME_PATH` albo PATH), uruchamiany w tle z czystym profilem i
-//! sterowany przez CDP po lokalnym porcie; pakiet Camoufox i jego pliki są sprawdzane jak w oryginale
-//! (`--sprawdz`, `zapewnij_paczke`), a bez Pythona i bez PyO3.
+//! Argumenty, pomoc, wyjście, kody i pliki stanu są jak w oryginale (`prog` = `jarvo skrypt ostrozna`). Przeglądarką
+//! jest Camoufox z manifestu instalacji: steruje nim jego biblioteka Pythona przez styk `ostrozna_model.py`.
 
 use crate::cad::{Kontekst};
 use crate::evals_wyniki::{akcja_pomocy};
+use crate::ocr::{python_ze_zmiennej, znajdz_styk};
 use crate::sources::{TAG_RE};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::{OsStr, OsString};
 use std::fs;
 #[cfg(unix)]
 use std::fs::{File, OpenOptions};
-use std::io::{self, Read, Write};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpStream};
+use std::io::{self, BufRead, BufReader, Write};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD as BASE64;
 use regex::Regex;
 
 use jarvo_fundament::wzor_py::wzor_py;
@@ -35,7 +32,6 @@ use jarvo_fundament::proces;
 use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, zlacz, zlacz_wiele};
 use jarvo_fundament::tekst::linie;
 use jarvo_logika_instalacji::instalator;
-use jarvo_fundament::otoczenie::Proces;
 use jarvo_logika_instalacji::pobieracz;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_logika_instalacji::przy_uzyciu::{self, BladOperacji, Sasiedzi};
@@ -224,13 +220,6 @@ fn pierwsze_znaki(s: &str, n: usize) -> &str {
 
 fn py_rstrip(s: &str) -> &str {
     s.trim_end_matches(system::py_isspace)
-}
-
-fn przerwany_odczyt(e: &io::Error) -> bool {
-    matches!(
-        e.kind(),
-        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted
-    )
 }
 
 // ------------------------------------------------------------------ adres i robots.txt
@@ -719,7 +708,7 @@ fn usun_skrypty_markdown(html: &str) -> String {
     wynik
 }
 
-fn na_markdown(html: &str, _url: &str) -> String {
+fn prosty_tekst(html: &str) -> String {
     let body = usun_skrypty_markdown(html);
     let bez_tagow = TAG_RE.replace_all(&body, " ");
     let tekst = html_unescape(&bez_tagow);
@@ -1087,159 +1076,24 @@ fn os_access_x(p: &Path) -> bool {
     }
 }
 
-fn ma_pakiet_w_site_packages(sp: &Path) -> bool {
-    sp.join("camoufox").is_dir() || sp.join("camoufox.py").is_file()
+/// Python z pakietem camoufox: venv narzędzi floty albo Python Hermesa.
+fn python_camoufox() -> Option<PathBuf> {
+    ["JARVO_TOOLS_PYTHON", "JARVO_HERMES_PYTHON"]
+        .into_iter()
+        .filter_map(python_ze_zmiennej)
+        .find(|p| ma_camoufox(p))
 }
 
-fn ma_camoufox_w_lib(lib: &Path) -> bool {
-    let Ok(rd) = fs::read_dir(lib) else {
-        return false;
-    };
-    for wpis in rd.flatten() {
-        let nazwa = wpis.file_name().to_string_lossy().into_owned();
-        if !nazwa.starts_with("python") {
-            continue;
-        }
-        for sp in ["site-packages", "dist-packages"] {
-            if ma_pakiet_w_site_packages(&zlacz(&wpis.path(), sp)) {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-fn ma_camoufox_w_python(python: &Path) -> bool {
+fn ma_camoufox(python: &Path) -> bool {
     let venv = rodzic_pathlib(&rodzic_pathlib(python));
-    if ma_camoufox_w_lib(&zlacz(&venv, "lib")) {
+    if zlacz_wiele(&venv, &["Lib", "site-packages", "camoufox"]).is_dir() {
         return true;
     }
-    ma_pakiet_w_site_packages(&zlacz_wiele(&venv, &["Lib", "site-packages"]))
-}
-
-fn ma_camoufox() -> bool {
-    let mut python_env = false;
-    for zmienna in ["JARVO_HERMES_PYTHON", "JARVO_TOOLS_PYTHON"] {
-        if let Some(py) = std::env::var_os(zmienna).filter(|v| !v.is_empty()) {
-            python_env = true;
-            if ma_camoufox_w_python(&system::pathlib(&py)) {
-                return true;
-            }
-        }
-    }
-    if !python_env && let Ok(_dom) = system::dom() {
-        #[cfg(unix)]
-        {
-            if ma_camoufox_w_lib(&zlacz_wiele(&_dom, &[".local", "lib"])) {
-                return true;
-            }
-        }
-        #[cfg(windows)]
-        {
-            if let Some(appdata) = std::env::var_os("APPDATA").filter(|v| !v.is_empty())
-                && let Ok(rd) = fs::read_dir(zlacz(&PathBuf::from(appdata), "Python"))
-            {
-                for wpis in rd.flatten() {
-                    if ma_pakiet_w_site_packages(&zlacz(&wpis.path(), "site-packages")) {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    if let Some(root) = std::env::var_os("JARVO_ROOT").filter(|v| !v.is_empty()) {
-        let r = system::pathlib(&root);
-        for baza in [
-            zlacz(&r, "venvs"),
-            zlacz_wiele(&r, &["program", "venvs"]),
-        ] {
-            if let Ok(rd) = fs::read_dir(&baza) {
-                for wpis in rd.flatten() {
-                    if ma_camoufox_w_lib(&zlacz(&wpis.path(), "lib")) {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    false
-}
-
-fn ma_sync_api_w_lib(lib: &Path) -> bool {
-    let Ok(rd) = fs::read_dir(lib) else {
-        return false;
-    };
-    for wpis in rd.flatten() {
-        let nazwa = wpis.file_name().to_string_lossy().into_owned();
-        if !nazwa.starts_with("python") {
-            continue;
-        }
-        for sp in ["site-packages", "dist-packages"] {
-            let pkg = zlacz_wiele(&wpis.path(), &[sp, "camoufox"]);
-            if pkg.join("sync_api.py").is_file() || pkg.join("sync_api").is_dir() {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-fn ma_sync_w_python(python: &Path) -> bool {
-    let venv = rodzic_pathlib(&rodzic_pathlib(python));
-    if ma_sync_api_w_lib(&zlacz(&venv, "lib")) {
-        return true;
-    }
-    let pkg = zlacz_wiele(&venv, &["Lib", "site-packages", "camoufox"]);
-    pkg.join("sync_api.py").is_file() || pkg.join("sync_api").is_dir()
-}
-
-fn ma_sync_api() -> bool {
-    let mut python_env = false;
-    for zmienna in ["JARVO_HERMES_PYTHON", "JARVO_TOOLS_PYTHON"] {
-        if let Some(py) = std::env::var_os(zmienna).filter(|v| !v.is_empty()) {
-            python_env = true;
-            if ma_sync_w_python(&system::pathlib(&py)) {
-                return true;
-            }
-        }
-    }
-    if !python_env && let Ok(_dom) = system::dom() {
-        #[cfg(unix)]
-        {
-            if ma_sync_api_w_lib(&zlacz_wiele(&_dom, &[".local", "lib"])) {
-                return true;
-            }
-        }
-        #[cfg(windows)]
-        {
-            if let Some(appdata) = std::env::var_os("APPDATA").filter(|v| !v.is_empty())
-                && let Ok(rd) = fs::read_dir(zlacz(&PathBuf::from(appdata), "Python"))
-            {
-                for wpis in rd.flatten() {
-                    let pkg = zlacz(&wpis.path(), "site-packages").join("camoufox");
-                    if pkg.join("sync_api.py").is_file() || pkg.join("sync_api").is_dir() {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    if let Some(root) = std::env::var_os("JARVO_ROOT").filter(|v| !v.is_empty()) {
-        let r = system::pathlib(&root);
-        for baza in [
-            zlacz(&r, "venvs"),
-            zlacz_wiele(&r, &["program", "venvs"]),
-        ] {
-            if let Ok(rd) = fs::read_dir(&baza) {
-                for wpis in rd.flatten() {
-                    if ma_sync_api_w_lib(&zlacz(&wpis.path(), "lib")) {
-                        return true;
-                    }
-                }
-            }
-        }
-    }
-    false
+    fs::read_dir(zlacz(&venv, "lib")).is_ok_and(|wpisy| {
+        wpisy
+            .flatten()
+            .any(|w| zlacz_wiele(&w.path(), &["site-packages", "camoufox"]).is_dir())
+    })
 }
 
 fn srodowisko_przegladarki(dom: &Path) -> Result<Vec<(String, String)>, BladOst> {
@@ -1321,7 +1175,7 @@ impl StanGlowny {
 
     fn sprawdz(&mut self) -> Result<i32, BladOst> {
         self.zapewnij_paczke(false)?;
-        let ma = ma_camoufox();
+        let ma = python_camoufox().is_some();
         if !self.jest_paczka() && ma && przy_uzyciu_kontekst()?.is_some() {
             wypisz_stdout(
                 "✓ Camoufox jeszcze niepobrany: pobierze się sam przy pierwszej stronie (ok. 1,3 GB, z sumą z manifestu)\n",
@@ -1356,22 +1210,6 @@ impl StanGlowny {
         Ok(0)
     }
 
-    fn znajdz_chrome(&self) -> Option<String> {
-        if let Some(p) = crate::audit::chrome_path()
-            && Path::new(&p).is_file()
-        {
-            return Some(p);
-        }
-        let mut ktory = |nazwa: &str, path: Option<&OsStr>| -> Result<Option<OsString>, Blad> {
-            Ok(system::ktory(OsStr::new(nazwa), path))
-        };
-        let mut istnieje = |p: &OsStr| -> Result<bool, Blad> { Ok(Path::new(p).is_file()) };
-        match jarvo_logika_instalacji::chrome::znajdz(&Proces, None, &mut ktory, &mut istnieje, None) {
-            Ok(Some(p)) => Some(p.to_string_lossy().into_owned()),
-            _ => None,
-        }
-    }
-
     fn otworz(&mut self, zrzut: bool) -> Result<Przegladarka, BladOst> {
         self.zapewnij_paczke(true)?;
         if !self.jest_paczka() {
@@ -1379,769 +1217,131 @@ impl StanGlowny {
         }
         let dom = zlacz(&self.stan, "dom");
         fs::create_dir_all(&dom).map_err(|e| inny_os(e, &dom))?;
-        if !ma_camoufox() || !ma_sync_api() {
+        let (Some(python), Some(styk)) = (
+            python_camoufox(),
+            znajdz_styk("ostrozna-przegladarka", "ostrozna_model.py"),
+        ) else {
             return Err(BladOst::ImportError);
-        }
-        let env = srodowisko_przegladarki(&dom)?;
-        let _wersja = wersja_firefoksa(None, &self.exe)?;
-        let chrome = self
-            .znajdz_chrome()
-            .ok_or_else(|| BladOst::Inny(crate::audit::brak_chrome()))?;
-        Przegladarka::uruchom(&chrome, &dom, &env, zrzut).map_err(BladOst::Inny)
-    }
-}
-
-// ------------------------------------------------------------------ CDP przez WebSocket
-
-struct Ws {
-    strumien: TcpStream,
-    bufor: Vec<u8>,
-    fragmenty: Vec<u8>,
-    frag_opcode: u8,
-}
-
-impl Ws {
-    fn polacz(host: &str, port: u16, sciezka: &str) -> Result<Ws, String> {
-        let mut s = TcpStream::connect((host, port)).map_err(|e| format!("nie połączę z przeglądarką: {e}"))?;
-        let _ = s.set_nodelay(true);
-        s.set_read_timeout(Some(Duration::from_millis(50)))
-            .map_err(|e| e.to_string())?;
-        s.set_write_timeout(Some(Duration::from_secs(10)))
-            .map_err(|e| e.to_string())?;
-        let mut losowe = [0u8; 16];
-        let _ = getrandom::getrandom(&mut losowe);
-        let klucz = BASE64.encode(losowe);
-        let zapytanie = format!(
-            "GET {sciezka} HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
-Sec-WebSocket-Key: {klucz}\r\nSec-WebSocket-Version: 13\r\n\r\n"
-        );
-        s.write_all(zapytanie.as_bytes()).map_err(|e| e.to_string())?;
-        let mut naglowki = Vec::new();
-        let mut tmp = [0u8; 1024];
-        let deadline = Instant::now() + Duration::from_secs(10);
-        while !naglowki.windows(4).any(|w| w == b"\r\n\r\n") {
-            if Instant::now() >= deadline {
-                return Err("przeglądarka nie odpowiedziała na WebSocket".to_owned());
-            }
-            match s.read(&mut tmp) {
-                Ok(0) => return Err("przeglądarka zamknęła połączenie WebSocket".to_owned()),
-                Ok(n) => naglowki.extend_from_slice(&tmp[..n]),
-                Err(e) if przerwany_odczyt(&e) => continue,
-                Err(e) => return Err(e.to_string()),
-            }
-            if naglowki.len() > 64 * 1024 {
-                return Err("za duża odpowiedź WebSocket".to_owned());
-            }
-        }
-        let pozycja = naglowki.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(0);
-        let koniec = pozycja + 4;
-        let naglowek = String::from_utf8_lossy(&naglowki[..pozycja]);
-        let pierwsza = naglowek.lines().next().unwrap_or("");
-        if !pierwsza.contains(" 101") {
-            return Err(format!("przeglądarka odrzuciła WebSocket: {pierwsza}"));
-        }
-        Ok(Ws {
-            strumien: s,
-            bufor: naglowki[koniec..].to_vec(),
-            fragmenty: Vec::new(),
-            frag_opcode: 0,
-        })
-    }
-
-    fn wyslij_ramke(&mut self, opcode: u8, dane: &[u8]) -> Result<(), String> {
-        let mut ramka = Vec::with_capacity(dane.len() + 14);
-        ramka.push(0x80 | (opcode & 0x0f));
-        let dl = dane.len();
-        if dl < 126 {
-            ramka.push(0x80 | dl as u8);
-        } else if dl <= 0xffff {
-            ramka.push(0x80 | 126);
-            ramka.extend_from_slice(&(dl as u16).to_be_bytes());
-        } else {
-            ramka.push(0x80 | 127);
-            ramka.extend_from_slice(&(dl as u64).to_be_bytes());
-        }
-        let mut maska = [0u8; 4];
-        let _ = getrandom::getrandom(&mut maska);
-        ramka.extend_from_slice(&maska);
-        for (i, b) in dane.iter().enumerate() {
-            ramka.push(b ^ maska[i % 4]);
-        }
-        self.strumien.write_all(&ramka).map_err(|e| e.to_string())
-    }
-
-    fn wyslij_tekst(&mut self, tekst: &str) -> Result<(), String> {
-        self.wyslij_ramke(0x1, tekst.as_bytes())
-    }
-
-    fn sprobuj_ramke(&mut self) -> Result<Option<(bool, u8, Vec<u8>)>, String> {
-        if self.bufor.len() < 2 {
-            return Ok(None);
-        }
-        let fin = self.bufor[0] & 0x80 != 0;
-        let opcode = self.bufor[0] & 0x0f;
-        let maskowana = self.bufor[1] & 0x80 != 0;
-        let mut len = (self.bufor[1] & 0x7f) as usize;
-        let mut poz = 2usize;
-        if len == 126 {
-            if self.bufor.len() < 4 {
-                return Ok(None);
-            }
-            len = u16::from_be_bytes([self.bufor[2], self.bufor[3]]) as usize;
-            poz = 4;
-        } else if len == 127 {
-            if self.bufor.len() < 10 {
-                return Ok(None);
-            }
-            let mut arr = [0u8; 8];
-            arr.copy_from_slice(&self.bufor[2..10]);
-            let l64 = u64::from_be_bytes(arr);
-            if l64 > 64 * 1024 * 1024 {
-                return Err("za duża ramka WebSocket".to_owned());
-            }
-            len = l64 as usize;
-            poz = 10;
-        }
-        let klucz = if maskowana {
-            if self.bufor.len() < poz + 4 {
-                return Ok(None);
-            }
-            let mut k = [0u8; 4];
-            k.copy_from_slice(&self.bufor[poz..poz + 4]);
-            poz += 4;
-            Some(k)
-        } else {
-            None
         };
-        if self.bufor.len() < poz + len {
-            return Ok(None);
-        }
-        let mut dane = self.bufor[poz..poz + len].to_vec();
-        if let Some(k) = klucz {
-            for (i, x) in dane.iter_mut().enumerate() {
-                *x ^= k[i % 4];
-            }
-        }
-        self.bufor.drain(..(poz + len));
-        Ok(Some((fin, opcode, dane)))
-    }
-
-    fn czytaj_wiadomosc(&mut self, deadline: Option<Instant>) -> Result<Option<String>, String> {
-        loop {
-            if let Some((fin, opcode, dane)) = self.sprobuj_ramke()? {
-                match opcode {
-                    0x9 => {
-                        self.wyslij_ramke(0xA, &dane)?;
-                        continue;
-                    }
-                    0xA => continue,
-                    0x8 => return Err("przeglądarka zamknęła połączenie".to_owned()),
-                    0x1 | 0x2 => {
-                        if fin {
-                            return Ok(Some(String::from_utf8_lossy(&dane).into_owned()));
-                        }
-                        self.fragmenty = dane;
-                        self.frag_opcode = opcode;
-                        continue;
-                    }
-                    0x0 => {
-                        if self.frag_opcode == 0 {
-                            return Err("nieoczekiwana ramka kontynuacji".to_owned());
-                        }
-                        self.fragmenty.extend_from_slice(&dane);
-                        if fin {
-                            let tekst = String::from_utf8_lossy(&self.fragmenty).into_owned();
-                            self.fragmenty.clear();
-                            self.frag_opcode = 0;
-                            return Ok(Some(tekst));
-                        }
-                        continue;
-                    }
-                    _ => continue,
-                }
-            }
-            let limit = match deadline {
-                Some(d) => {
-                    let teraz = Instant::now();
-                    if teraz >= d {
-                        return Ok(None);
-                    }
-                    (d - teraz).min(Duration::from_millis(50))
-                }
-                None => Duration::from_millis(50),
-            };
-            self.strumien.set_read_timeout(Some(limit)).map_err(|e| e.to_string())?;
-            let mut tmp = [0u8; 8192];
-            match self.strumien.read(&mut tmp) {
-                Ok(0) => return Err("przeglądarka zamknęła połączenie".to_owned()),
-                Ok(n) => self.bufor.extend_from_slice(&tmp[..n]),
-                Err(e) if przerwany_odczyt(&e) => {
-                    if let Some(d) = deadline
-                        && Instant::now() >= d
-                    {
-                        return Ok(None);
-                    }
-                }
-                Err(e) => return Err(e.to_string()),
-            }
-        }
+        let env: Map<String, Value> = srodowisko_przegladarki(&dom)?
+            .into_iter()
+            .map(|(k, v)| (k, Value::String(v)))
+            .collect();
+        let ustawienia = json!({
+            "env": env,
+            "program": self.exe,
+            "wersja": wersja_firefoksa(None, &self.exe)?,
+            "system": SYSTEM,
+            "zrzut": zrzut,
+        });
+        Przegladarka::uruchom(&python, &styk, &ustawienia).map_err(BladOst::Inny)
     }
 }
 
-fn http_lokalne(port: u16, metoda: &str, sciezka: &str) -> Result<String, String> {
-    let mut s = TcpStream::connect(("127.0.0.1", port)).map_err(|e| e.to_string())?;
-    s.set_read_timeout(Some(Duration::from_secs(10))).map_err(|e| e.to_string())?;
-    s.set_write_timeout(Some(Duration::from_secs(10))).map_err(|e| e.to_string())?;
-    let zap = format!("{metoda} {sciezka} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\r\n");
-    s.write_all(zap.as_bytes()).map_err(|e| e.to_string())?;
-    let mut dane = Vec::new();
-    let mut tmp = [0u8; 4096];
-    loop {
-        match s.read(&mut tmp) {
-            Ok(0) => break,
-            Ok(n) => {
-                dane.extend_from_slice(&tmp[..n]);
-                if dane.len() > 32 * 1024 * 1024 {
-                    return Err("za duża odpowiedź HTTP".to_owned());
-                }
-            }
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => break,
-            Err(e) => return Err(e.to_string()),
-        }
-    }
-    let Some(pos) = dane.windows(4).position(|w| w == b"\r\n\r\n") else {
-        return Err("niepełna odpowiedź HTTP".to_owned());
-    };
-    let naglowek = String::from_utf8_lossy(&dane[..pos]);
-    let pierwsza = naglowek.lines().next().unwrap_or("");
-    if !pierwsza.contains(" 200") {
-        return Err(format!("HTTP przeglądarki: {pierwsza}"));
-    }
-    Ok(String::from_utf8_lossy(&dane[pos + 4..]).into_owned())
+// ------------------------------------------------------------------ przeglądarka (styk Camoufoksa)
+
+struct StanStrony {
+    kod: Option<i64>,
+    url: String,
+    tytul: String,
+    tekst: String,
+    html: String,
+    logowanie: bool,
 }
 
+/// Camoufox sterowany przez `ostrozna_model.py`: wiersz JSON z poleceniem, wiersz JSON z odpowiedzią.
 struct Przegladarka {
     dziecko: Child,
-    profil: PathBuf,
-    ws: Ws,
-    next_id: u64,
-    main_frame: String,
-    kod: Option<i64>,
-    request_id: Option<String>,
-    url: String,
-    zaladowano: bool,
-    aktywne: HashSet<String>,
-    zmiana_nawigacji: bool,
+    polecenia: Option<ChildStdin>,
+    odpowiedzi: BufReader<ChildStdout>,
 }
 
 impl Drop for Przegladarka {
     fn drop(&mut self) {
-        #[cfg(unix)]
-        {
-            let pid = self.dziecko.id() as libc::pid_t;
-            // SAFETY: proces potomny jest liderem własnej grupy procesów (process_group(0)).
-            unsafe {
-                libc::killpg(pid, libc::SIGKILL);
+        // koniec wejścia: styk sam zamyka przeglądarkę i jej czysty profil
+        drop(self.polecenia.take());
+        let koniec = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < koniec {
+            if !matches!(self.dziecko.try_wait(), Ok(None)) {
+                return;
             }
+            thread::sleep(Duration::from_millis(50));
         }
         let _ = self.dziecko.kill();
         let _ = self.dziecko.wait();
-        for _ in 0..5 {
-            if fs::remove_dir_all(&self.profil).is_ok() {
-                break;
-            }
-            let _ = proces::spij::<()>(0.02);
-        }
     }
 }
 
 impl Przegladarka {
-    fn uruchom(chrome: &str, dom: &Path, env: &[(String, String)], zrzut: bool) -> Result<Przegladarka, String> {
-        static LICZNIK: AtomicU64 = AtomicU64::new(0);
-        let nr = LICZNIK.fetch_add(1, Ordering::Relaxed);
-        let czas = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
-        let profil = zlacz(
-            dom,
-            &format!("chrome-{}-{}-{nr}", std::process::id(), czas),
-        );
-        fs::create_dir(&profil).map_err(|e| Blad::systemu(e, &profil).to_string())?;
-        let mut cmd = Command::new(chrome);
-        cmd.arg("--headless=new")
-            .arg(format!("--user-data-dir={}", tekst_sciezki(&profil)))
-            .arg("--remote-debugging-port=0")
-            .arg("--no-first-run")
-            .arg("--no-default-browser-check")
-            .arg("--disable-extensions")
-            .arg("--disable-background-networking")
-            .arg("--disable-component-update")
-            .arg("--disable-sync")
-            .arg("--disable-default-apps")
-            .arg("--disable-features=Translate,MediaRouter,OptimizationHints")
-            .arg("--disable-blink-features=AutomationControlled")
-            .arg("--disable-gpu")
-            .arg("--lang=pl-PL")
-            .arg("--accept-lang=pl-PL");
-        if !zrzut {
-            cmd.arg("--blink-settings=imagesEnabled=false");
-        }
-        if crate::audit::bez_piaskownicy(None) {
-            cmd.arg("--no-sandbox");
-        }
-        cmd.arg("about:blank");
-        cmd.env_clear();
-        for (k, v) in env {
-            cmd.env(k, v);
-        }
-        cmd.stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        #[cfg(unix)]
+    fn uruchom(python: &Path, styk: &Path, ustawienia: &Value) -> Result<Przegladarka, String> {
+        let mut cmd = Command::new(python);
+        cmd.args(["-I", "-X", "utf8"])
+            .arg(styk)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        #[cfg(windows)]
         {
-            use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
         }
-        let mut dziecko = match cmd.spawn() {
-            Ok(d) => d,
-            Err(e) => {
-                let _ = fs::remove_dir_all(&profil);
-                return Err(Blad::systemu(e, Path::new(chrome)).to_string());
-            }
-        };
-        let plik_portu = zlacz(&profil, "DevToolsActivePort");
-        let start = Instant::now();
-        let limit = Duration::from_secs(30);
-        let mut port: Option<u16> = None;
-        loop {
-            if port.is_some() {
-                break;
-            }
-            match dziecko.try_wait() {
-                Ok(Some(_)) => break,
-                Ok(None) => {}
-                Err(e) => {
-                    let _ = dziecko.kill();
-                    let _ = dziecko.wait();
-                    let _ = fs::remove_dir_all(&profil);
-                    return Err(Blad::systemu(e, Path::new(chrome)).to_string());
-                }
-            }
-            if start.elapsed() >= limit {
-                break;
-            }
-            if let Ok(tekst) = fs::read_to_string(&plik_portu)
-                && let Some(pierwsza) = tekst.lines().next()
-            {
-                let p = system::py_strip(pierwsza);
-                if !p.is_empty()
-                    && p.chars().all(|c| c.is_ascii_digit())
-                    && let Ok(n) = p.parse::<u16>()
-                {
-                    port = Some(n);
-                }
-            }
-            if port.is_none() {
-                let _ = proces::spij::<()>(0.005);
-            }
-        }
-        let Some(port) = port else {
-            let _ = dziecko.kill();
-            let _ = dziecko.wait();
-            let _ = fs::remove_dir_all(&profil);
-            return Err(format!("Google Chrome ({chrome}) nie otworzył portu DevTools w 30 s"));
-        };
-        let start_http = Instant::now();
-        let lista = loop {
-            match http_lokalne(port, "GET", "/json/list") {
-                Ok(t) => break t,
-                Err(e) => {
-                    if start_http.elapsed() >= Duration::from_secs(2) {
-                        let _ = dziecko.kill();
-                        let _ = dziecko.wait();
-                        let _ = fs::remove_dir_all(&profil);
-                        return Err(e);
-                    }
-                    let _ = proces::spij::<()>(0.01);
-                }
-            }
-        };
-        let wartosc: Value = match serde_json::from_str(&lista) {
-            Ok(v) => v,
-            Err(e) => {
-                let _ = dziecko.kill();
-                let _ = dziecko.wait();
-                let _ = fs::remove_dir_all(&profil);
-                return Err(format!("zły JSON z przeglądarki: {e}"));
-            }
-        };
-        let target = wartosc.as_array().and_then(|a| {
-            a.iter()
-                .find(|x| x.get("type").and_then(Value::as_str) == Some("page"))
-                .or_else(|| a.first())
-        });
-        let Some(ws_url) = target
-            .and_then(|t| t.get("webSocketDebuggerUrl"))
-            .and_then(Value::as_str)
-        else {
-            let _ = dziecko.kill();
-            let _ = dziecko.wait();
-            let _ = fs::remove_dir_all(&profil);
-            return Err("przeglądarka nie podała adresu WebSocket".to_owned());
-        };
-        let Some(reszta) = ws_url.strip_prefix("ws://") else {
-            let _ = dziecko.kill();
-            let _ = dziecko.wait();
-            let _ = fs::remove_dir_all(&profil);
-            return Err(format!("nieznany adres WebSocket: {ws_url}"));
-        };
-        let (hostport, sciezka) = match reszta.find('/') {
-            Some(i) => (&reszta[..i], &reszta[i..]),
-            None => (reszta, "/"),
-        };
-        let (ws_host, ws_port) = match hostport.rsplit_once(':') {
-            Some((h, p)) => match p.parse::<u16>() {
-                Ok(n) => (h, n),
-                Err(_) => {
-                    let _ = dziecko.kill();
-                    let _ = dziecko.wait();
-                    let _ = fs::remove_dir_all(&profil);
-                    return Err(format!("zły port WebSocket: {ws_url}"));
-                }
-            },
-            None => (hostport, port),
-        };
-        let ws = match Ws::polacz(ws_host, ws_port, sciezka) {
-            Ok(w) => w,
-            Err(e) => {
-                let _ = dziecko.kill();
-                let _ = dziecko.wait();
-                let _ = fs::remove_dir_all(&profil);
-                return Err(e);
-            }
+        let mut dziecko = cmd.spawn().map_err(|e| Blad::systemu(e, python).to_string())?;
+        let (Some(polecenia), Some(wyjscie)) = (dziecko.stdin.take(), dziecko.stdout.take()) else {
+            return Err("przeglądarka bez wejścia i wyjścia".to_owned());
         };
         let mut p = Przegladarka {
             dziecko,
-            profil,
-            ws,
-            next_id: 1,
-            main_frame: String::new(),
-            kod: None,
-            request_id: None,
-            url: String::new(),
-            zaladowano: false,
-            aktywne: HashSet::new(),
-            zmiana_nawigacji: false,
+            polecenia: Some(polecenia),
+            odpowiedzi: BufReader::new(wyjscie),
         };
-        p.wyslij_do("Page.enable", json!({}), 10_000)?;
-        p.wyslij_do("Network.enable", json!({}), 10_000)?;
-        p.wyslij_do("Runtime.enable", json!({}), 10_000)?;
-        if let Ok(tree) = p.wyslij_do("Page.getFrameTree", json!({}), 10_000)
-            && let Some(id) = tree
-                .get("frameTree")
-                .and_then(|x| x.get("frame"))
-                .and_then(|x| x.get("id"))
-                .and_then(Value::as_str)
-        {
-            p.main_frame = id.to_owned();
-        }
+        p.wyslij(ustawienia)?;
         Ok(p)
     }
 
-    fn obsluz(&mut self, v: &Value) {
-        let Some(metoda) = v.get("method").and_then(Value::as_str) else {
-            return;
-        };
-        let params = v.get("params").cloned().unwrap_or(Value::Null);
-        match metoda {
-            "Network.responseReceived" => {
-                let typ = params.get("type").and_then(Value::as_str);
-                let frame = params.get("frameId").and_then(Value::as_str);
-                if typ == Some("Document")
-                    && (self.main_frame.is_empty() || frame == Some(self.main_frame.as_str()))
-                {
-                    if let Some(kod) = params
-                        .get("response")
-                        .and_then(|r| r.get("status"))
-                        .and_then(Value::as_i64)
-                    {
-                        self.kod = Some(kod);
-                        self.zmiana_nawigacji = true;
-                    }
-                    if let Some(rid) = params.get("requestId").and_then(Value::as_str) {
-                        self.request_id = Some(rid.to_owned());
-                    }
-                    if let Some(url) = params
-                        .get("response")
-                        .and_then(|r| r.get("url"))
-                        .and_then(Value::as_str)
-                    {
-                        self.url = url.to_owned();
-                    }
-                }
-            }
-            "Network.requestWillBeSent" => {
-                if let Some(rid) = params.get("requestId").and_then(Value::as_str) {
-                    self.aktywne.insert(rid.to_owned());
-                }
-            }
-            "Network.loadingFinished" | "Network.loadingFailed" => {
-                if let Some(rid) = params.get("requestId").and_then(Value::as_str) {
-                    self.aktywne.remove(rid);
-                }
-            }
-            "Page.loadEventFired" => {
-                self.zaladowano = true;
-            }
-            "Page.frameNavigated" => {
-                if let Some(frame) = params.get("frame")
-                    && frame.get("parentId").is_none_or(Value::is_null)
-                {
-                    if self.main_frame.is_empty()
-                        && let Some(id) = frame.get("id").and_then(Value::as_str)
-                    {
-                        self.main_frame = id.to_owned();
-                    }
-                    if let Some(url) = frame.get("url").and_then(Value::as_str) {
-                        self.url = url.to_owned();
-                    }
-                    self.zmiana_nawigacji = true;
-                }
-            }
-            _ => {}
+    fn wyslij(&mut self, polecenie: &Value) -> Result<Value, String> {
+        let zamknieta = || "przeglądarka zakończyła pracę".to_owned();
+        let wejscie = self.polecenia.as_mut().ok_or_else(zamknieta)?;
+        writeln!(wejscie, "{polecenie}")
+            .and_then(|()| wejscie.flush())
+            .map_err(|_| zamknieta())?;
+        let mut wiersz = String::new();
+        if self.odpowiedzi.read_line(&mut wiersz).map_err(|e| e.to_string())? == 0 {
+            return Err(zamknieta());
+        }
+        let odp: Value = serde_json::from_str(&wiersz).map_err(|e| e.to_string())?;
+        match odp.get("blad").and_then(Value::as_str) {
+            Some(blad) => Err(blad.to_owned()),
+            None => Ok(odp),
         }
     }
 
-    fn wyslij_do(&mut self, metoda: &str, params: Value, timeout_ms: u64) -> Result<Value, String> {
-        let id = self.next_id;
-        self.next_id += 1;
-        let wiadomosc = json!({"id": id, "method": metoda, "params": params});
-        self.ws.wyslij_tekst(&dumps(&wiadomosc, false, false, None))?;
-        let deadline = Instant::now() + Duration::from_millis(timeout_ms.max(1));
-        loop {
-            let Some(tekst) = self.ws.czytaj_wiadomosc(Some(deadline))? else {
-                return Err(format!("page: Timeout {timeout_ms}ms exceeded."));
-            };
-            let v: Value = serde_json::from_str(&tekst).map_err(|e| format!("zły JSON CDP: {e}"))?;
-            if v.get("id").and_then(Value::as_u64) == Some(id) {
-                if let Some(err) = v.get("error") {
-                    let msg = err
-                        .get("message")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| err.to_string());
-                    return Err(msg);
-                }
-                return Ok(v.get("result").cloned().unwrap_or(Value::Null));
-            }
-            if v.get("method").is_some() {
-                self.obsluz(&v);
-            }
-        }
+    /// Kod odpowiedzi i, gdy `tresc`, jej treść (robots.txt).
+    fn idz(&mut self, url: &str, tresc: bool) -> Result<(Option<i64>, String), String> {
+        let odp = self.wyslij(&json!({"polecenie": "idz", "url": url, "limit_ms": TIMEOUT_MS, "tresc": tresc}))?;
+        Ok((odp.get("kod").and_then(Value::as_i64), napis(&odp, "tresc")))
     }
 
-    fn pompa(&mut self, do_kiedy: Instant) -> Result<(), String> {
-        loop {
-            let teraz = Instant::now();
-            if teraz >= do_kiedy {
-                return Ok(());
-            }
-            let krok = (do_kiedy - teraz).min(Duration::from_millis(50));
-            if let Some(tekst) = self.ws.czytaj_wiadomosc(Some(Instant::now() + krok))? {
-                let v: Value = serde_json::from_str(&tekst).map_err(|e| e.to_string())?;
-                if v.get("method").is_some() {
-                    self.obsluz(&v);
-                }
-            }
-        }
+    fn stan_strony(&mut self) -> Result<StanStrony, String> {
+        let odp = self.wyslij(&json!({"polecenie": "stan"}))?;
+        Ok(StanStrony {
+            kod: odp.get("kod").and_then(Value::as_i64),
+            url: napis(&odp, "url"),
+            tytul: napis(&odp, "tytul"),
+            tekst: napis(&odp, "tekst"),
+            html: napis(&odp, "html"),
+            logowanie: odp.get("logowanie").and_then(Value::as_bool).unwrap_or(false),
+        })
     }
 
-    fn goto(&mut self, url: &str, timeout_ms: u64) -> Result<Option<i64>, String> {
-        self.kod = None;
-        self.request_id = None;
-        self.zaladowano = false;
-        self.aktywne.clear();
-        self.zmiana_nawigacji = false;
-        self.url = url.to_owned();
-        let wynik = self.wyslij_do("Page.navigate", json!({"url": url}), timeout_ms)?;
-        if let Some(err) = wynik
-            .get("errorText")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        {
-            return Err(format!("page.goto: {err} at {url}"));
-        }
-        if self.main_frame.is_empty()
-            && let Some(f) = wynik.get("frameId").and_then(Value::as_str)
-        {
-            self.main_frame = f.to_owned();
-        }
-        let deadline = Instant::now() + Duration::from_millis(timeout_ms.max(1));
-        while !self.zaladowano {
-            if Instant::now() >= deadline {
-                return Err(format!("page.goto: Timeout {timeout_ms}ms exceeded."));
-            }
-            self.pompa((Instant::now() + Duration::from_millis(5)).min(deadline))?;
-        }
-        Ok(self.kod)
+    /// Główna treść jako Markdown (trafilatura); bez niej prosty tekst strony.
+    fn markdown(&mut self, html: &str) -> Result<String, String> {
+        let md = napis(&self.wyslij(&json!({"polecenie": "markdown", "html": html}))?, "markdown");
+        let md = system::py_strip(&md);
+        Ok(if md.is_empty() { prosty_tekst(html) } else { format!("{md}\n") })
     }
+}
 
-    fn pobierz_tekst(&mut self) -> Result<String, String> {
-        let Some(rid) = self.request_id.clone() else {
-            return Ok(String::new());
-        };
-        let wynik = self.wyslij_do("Network.getResponseBody", json!({"requestId": rid}), TIMEOUT_MS)?;
-        let body = wynik.get("body").and_then(Value::as_str).unwrap_or("").to_owned();
-        let b64 = wynik
-            .get("base64Encoded")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-        if b64 {
-            let dane = BASE64.decode(body.as_bytes()).map_err(|e| e.to_string())?;
-            Ok(String::from_utf8_lossy(&dane).into_owned())
-        } else {
-            Ok(body)
-        }
-    }
-
-    fn poczekaj_networkidle(&mut self, timeout_ms: u64) {
-        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
-        loop {
-            if self.zaladowano && self.aktywne.is_empty() {
-                return;
-            }
-            if Instant::now() >= deadline {
-                return;
-            }
-            if self
-                .pompa((Instant::now() + Duration::from_millis(20)).min(deadline))
-                .is_err()
-            {
-                return;
-            }
-        }
-    }
-
-    fn ocen(&mut self, wyrazenie: &str, timeout_ms: u64) -> Result<Value, String> {
-        let wynik = self.wyslij_do(
-            "Runtime.evaluate",
-            json!({"expression": wyrazenie, "returnByValue": true, "awaitPromise": true}),
-            timeout_ms,
-        )?;
-        if let Some(exc) = wynik.get("exceptionDetails") {
-            let tekst = exc
-                .get("exception")
-                .and_then(|e| e.get("description"))
-                .and_then(Value::as_str)
-                .unwrap_or("błąd JavaScript");
-            return Err(tekst.to_owned());
-        }
-        Ok(wynik
-            .get("result")
-            .and_then(|r| r.get("value"))
-            .cloned()
-            .unwrap_or(Value::Null))
-    }
-
-    fn tytul(&mut self) -> Result<String, String> {
-        let v = self.ocen(r#"document.title || """#, TIMEOUT_MS)?;
-        Ok(v.as_str().unwrap_or("").to_owned())
-    }
-
-    fn zawartosc(&mut self) -> Result<String, String> {
-        let v = self.ocen(
-            "document.documentElement ? document.documentElement.outerHTML : \"\"",
-            TIMEOUT_MS,
-        )?;
-        Ok(v.as_str().unwrap_or("").to_owned())
-    }
-
-    fn tekst_widoczny(&mut self) -> String {
-        self.ocen("document.body ? document.body.innerText : \"\"", 5_000)
-            .ok()
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .unwrap_or_default()
-    }
-
-    fn stan_strony(&mut self) -> Result<(String, String, String), String> {
-        let tytul = self.tytul()?;
-        let html = self.zawartosc()?;
-        let tekst = self.tekst_widoczny();
-        Ok((tytul, tekst, html))
-    }
-
-    fn ma_logowanie(&mut self) -> bool {
-        let js = "(function(){var e=document.querySelectorAll('input[type=password]');for(var i=0;i<e.length;i++){\
-var r=e[i].getBoundingClientRect();var s=getComputedStyle(e[i]);if(r.width>0&&r.height>0&&s.visibility!=='hidden'&&s.display!=='none')return true;}return false;})()";
-        self.ocen(js, TIMEOUT_MS)
-            .ok()
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
-    }
-
-    fn url_koncowy(&mut self) -> String {
-        self.ocen("location.href", TIMEOUT_MS)
-            .ok()
-            .and_then(|v| v.as_str().map(str::to_owned))
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| self.url.clone())
-    }
-
-    fn czekaj_ms(&mut self, ms: u64) -> Result<(), String> {
-        if ms == 0 {
-            return Ok(());
-        }
-        let deadline = Instant::now() + Duration::from_millis(ms);
-        self.zmiana_nawigacji = false;
-        while Instant::now() < deadline {
-            let krok = (deadline - Instant::now()).min(Duration::from_millis(50));
-            if let Some(tekst) = self.ws.czytaj_wiadomosc(Some(Instant::now() + krok))? {
-                let v: Value = serde_json::from_str(&tekst).map_err(|e| e.to_string())?;
-                if v.get("method").is_some() {
-                    self.obsluz(&v);
-                }
-                if self.zmiana_nawigacji {
-                    break;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    fn zrzut(&mut self, sciezka: &str, pelna: bool) -> Result<(), BladOst> {
-        let mut params = json!({"format": "png", "captureBeyondViewport": true});
-        if pelna
-            && let Ok(m) = self.wyslij_do("Page.getLayoutMetrics", json!({}), TIMEOUT_MS)
-            && let Some(rozmiar) = m.get("cssContentSize")
-            && let (Some(w), Some(h)) = (
-                rozmiar.get("width").and_then(Value::as_f64),
-                rozmiar.get("height").and_then(Value::as_f64),
-            )
-            && w > 0.0
-            && h > 0.0
-        {
-            params = json!({
-                "format": "png",
-                "captureBeyondViewport": true,
-                "clip": {"x": 0.0, "y": 0.0, "width": w, "height": h, "scale": 1.0}
-            });
-        }
-        let wynik = self
-            .wyslij_do("Page.captureScreenshot", params, TIMEOUT_MS)
-            .map_err(BladOst::Inny)?;
-        let data = wynik
-            .get("data")
-            .and_then(Value::as_str)
-            .ok_or_else(|| BladOst::Inny("przeglądarka nie zwróciła zrzutu".to_owned()))?;
-        let bajty = BASE64
-            .decode(data.as_bytes())
-            .map_err(|e| BladOst::Inny(e.to_string()))?;
-        let p = system::pathlib(OsStr::new(sciezka));
-        fs::write(&p, &bajty).map_err(|e| inny_os(e, &p))?;
-        Ok(())
-    }
+fn napis(v: &Value, klucz: &str) -> String {
+    v.get(klucz).and_then(Value::as_str).unwrap_or("").to_owned()
 }
 
 // ------------------------------------------------------------------ treść strony (czytaj)
@@ -2153,90 +1353,60 @@ fn czytaj(
     zrzut: Option<&str>,
     czekaj_s: f64,
 ) -> Result<Map<String, Value>, BladOst> {
-    let mut page = stan.otworz(zrzut.is_some_and(|s| !s.is_empty()))?;
-    let r_url = robots_url(url)?;
-    let status_robots = match page.goto(&r_url, TIMEOUT_MS) {
-        Ok(k) => k,
-        Err(e) => {
-            return Err(BladOst::Polaczenie(format!(
-                "robots.txt: {}",
-                pierwsza_linia(&e, 200)
-            )));
-        }
-    };
-    let tresc_robots = if status_robots.is_some() {
-        match page.pobierz_tekst() {
-            Ok(t) => t,
-            Err(e) => {
-                return Err(BladOst::Polaczenie(format!(
-                    "robots.txt: {}",
-                    pierwsza_linia(&e, 200)
-                )));
-            }
-        }
-    } else {
-        String::new()
-    };
-    ocen_robots(status_robots, &tresc_robots, url)?;
-    let status_strony = match page.goto(url, TIMEOUT_MS) {
-        Ok(k) => k,
-        Err(e) => {
-            return Err(BladOst::Polaczenie(pierwsza_linia(&e, 200)));
-        }
-    };
-    let kod_poczatkowy = status_strony;
-    page.kod = status_strony;
-    page.poczekaj_networkidle(8000);
-    let (mut tytul, mut tekst, mut html) = page.stan_strony().map_err(BladOst::Inny)?;
-    let mut powod = oznaka_blokady(page.kod, &tytul, &tekst, &html);
+    let zrzut = zrzut.filter(|s| !s.is_empty());
+    let mut page = stan.otworz(zrzut.is_some())?;
+    let (kod_robots, robots) = page
+        .idz(&robots_url(url)?, true)
+        .map_err(|e| BladOst::Polaczenie(format!("robots.txt: {}", pierwsza_linia(&e, 200))))?;
+    ocen_robots(kod_robots, &robots, url)?;
+    let (kod_poczatkowy, _) = page
+        .idz(url, false)
+        .map_err(|e| BladOst::Polaczenie(pierwsza_linia(&e, 200)))?;
+    page.wyslij(&json!({"polecenie": "spokoj", "limit_ms": 8000}))
+        .map_err(BladOst::Inny)?;
+    let mut strona = page.stan_strony().map_err(BladOst::Inny)?;
+    let mut powod = oznaka_blokady(strona.kod, &strona.tytul, &strona.tekst, &strona.html);
     if powod.is_some() && !matches!(kod_poczatkowy, Some(401) | Some(407) | Some(429)) {
         let koniec = Instant::now() + Duration::from_secs_f64(czekaj_s.max(0.0));
         while powod.is_some() && Instant::now() < koniec {
-            page.czekaj_ms(1000).map_err(BladOst::Inny)?;
-            let (t, k, h) = page.stan_strony().map_err(BladOst::Inny)?;
-            tytul = t;
-            tekst = k;
-            html = h;
-            powod = oznaka_blokady(page.kod, &tytul, &tekst, &html);
+            page.wyslij(&json!({"polecenie": "czekaj", "ms": 1000}))
+                .map_err(BladOst::Inny)?;
+            strona = page.stan_strony().map_err(BladOst::Inny)?;
+            powod = oznaka_blokady(strona.kod, &strona.tytul, &strona.tekst, &strona.html);
         }
     }
-    let kod = page.kod.or(kod_poczatkowy);
     if let Some(p) = powod {
         return Err(BladOst::Blokada(p));
     }
-    if page.ma_logowanie() && system::py_strip(&tekst).chars().count() < KROTKA_STRONA {
+    if strona.logowanie && system::py_strip(&strona.tekst).chars().count() < KROTKA_STRONA {
         return Err(BladOst::Blokada(
             "strona pokazuje tylko formularz logowania; nie logujemy się (zasada 16)".to_owned(),
         ));
     }
-    if let Some(k) = kod
-        && k >= 400
-    {
+    if let Some(k) = strona.kod.filter(|k| *k >= 400) {
         return Err(BladOst::Polaczenie(format!("kod HTTP {k}")));
     }
-    let url_koncowy = page.url_koncowy();
     let mut wynik = Map::new();
     wynik.insert("url".to_owned(), Value::String(url.to_owned()));
-    wynik.insert("url_koncowy".to_owned(), Value::String(url_koncowy.clone()));
+    wynik.insert("url_koncowy".to_owned(), Value::String(strona.url));
+    wynik.insert("kod".to_owned(), json!(strona.kod));
     wynik.insert(
-        "kod".to_owned(),
-        kod.map(|k| Value::Number(k.into())).unwrap_or(Value::Null),
+        "tytul".to_owned(),
+        Value::String(system::py_strip(&strona.tytul).to_owned()),
     );
-    wynik.insert("tytul".to_owned(), Value::String(system::py_strip(&tytul).to_owned()));
     wynik.insert("tryb".to_owned(), Value::String(tryb.to_owned()));
-    if let Some(z) = zrzut.filter(|s| !s.is_empty()) {
+    if let Some(z) = zrzut {
         let p = system::pathlib(OsStr::new(z));
         let par = rodzic_pathlib(&p);
         fs::create_dir_all(&par).map_err(|e| inny_os(e, &par))?;
-        page.zrzut(z, true)?;
+        page.wyslij(&json!({"polecenie": "zrzut", "plik": tekst_sciezki(&p)}))
+            .map_err(BladOst::Inny)?;
         wynik.insert("zrzut".to_owned(), Value::String(z.to_owned()));
     }
-    let tresc = if tryb == "html" {
-        html
-    } else if tryb == "markdown" {
-        na_markdown(&html, &url_koncowy)
-    } else {
-        String::new()
+    let tresc = match tryb {
+        "html" => strona.html,
+        "markdown" => page.markdown(&strona.html).map_err(BladOst::Inny)?,
+        _ => String::new(),
     };
     wynik.insert("tresc".to_owned(), Value::String(tresc));
     Ok(wynik)
