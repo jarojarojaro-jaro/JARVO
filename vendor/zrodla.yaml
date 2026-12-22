@@ -208,7 +208,7 @@ zrodla:
     repo: https://github.com/gumyr/build123d
     status: uzywane
     przejrzane: 38effd343e1508964673faf59300a5cc68fbedc1
-    notatka: "build123d 0.13.0 (tag v0.13.0): silnik wspólnego skilla warsztat-3d, venv /opt/jarvo/venvs/cad (Python 3.12), koła przypięte sha256 w infra/python/requirements-cad.txt (--no-deps, bez sympy, mpmath, jedi, parso). Przegląd 2026-10-13 (decyzja właściciela): Apache-2.0, zależności MIT/BSD/Apache; bez telemetrii; sieć tylko w jawnym export_to_pcbway i pobieraniu tekstur threejs_materials, zablokowane w cad_model.py; budowa i eksport sprawdzone bez sieci. Natywnie (2026-10-24): requirements-cad.txt bez zmian jest kompletnym lockiem dla 4 platform; compile z --excludes sympy, mpmath, jedi, parso odtwarza go co do sumy, bez ręcznego usuwania bloków. Próba na Windows 11 x64: STEP, STL, GLB i 3MF w 6 s. cadquery-ocp-novtk i lib3mf nie mają kół win_arm64 (I27)"
+    notatka: "build123d 0.13.0 (tag v0.13.0): silnik wspólnego skilla warsztat-3d, venv /opt/jarvo/venvs/cad (Python 3.12), koła przypięte sha256 w infra/python/requirements-cad.txt (--no-deps, bez sympy, mpmath, jedi, parso). Przegląd 2026-10-13 (decyzja właściciela): Apache-2.0, zależności MIT/BSD/Apache; bez telemetrii; sieć tylko w jawnym export_to_pcbway i pobieraniu tekstur threejs_materials, zablokowane w cad_model_biblioteka.py; budowa i eksport sprawdzone bez sieci. Natywnie (2026-10-24): requirements-cad.txt bez zmian jest kompletnym lockiem dla 4 platform; compile z --excludes sympy, mpmath, jedi, parso odtwarza go co do sumy, bez ręcznego usuwania bloków. Próba na Windows 11 x64: STEP, STL, GLB i 3MF w 6 s. cadquery-ocp-novtk i lib3mf nie mają kół win_arm64 (I27)"
   indra:
     repo: https://github.com/datalab-to/indra
     status: uzywane

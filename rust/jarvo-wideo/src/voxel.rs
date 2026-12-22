@@ -364,11 +364,10 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         )
     };
     let o = tekst(&pola, "o").unwrap_or_default();
-    let projekt_py = crate::util::here().join("projekt.py");
     let mut cmd_proj: Vec<String> = vec!["z-kodu".to_owned(), o.clone(), "--obraz".to_owned(), surowy.clone()];
     cmd_proj.extend(z_kodu.iter().cloned());
     cmd_proj.push("--render".to_owned());
-    let mut pokaz: Vec<String> = vec![normalizuj_sciezke(&projekt_py.to_string_lossy())];
+    let mut pokaz: Vec<String> = vec!["jarvo skrypt projekt".to_owned()];
     pokaz.extend(cmd_proj.iter().cloned());
     eprintln!("▶ projekt edytora: {}", pokaz.join(" "));
     if crate::projekt::uruchom(&cmd_proj) != 0 {

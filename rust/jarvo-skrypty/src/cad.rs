@@ -63,7 +63,7 @@ const OPIS_CLI: &str = r##"Warsztat 3D floty: model z kodu build123d → STEP, S
 Silnik: build123d (Apache-2.0) na OpenCascade (cadquery-ocp, LGPL-2.1) w osobnym venvie: w obrazie /opt/jarvo/venvs/cad,
 w instalacji natywnej venv `cad` z manifestu (vendor/natywne.yaml, `kiedy: przy-uzyciu`: pierwsze `zbuduj` instaluje
 go z locka z sumami, ok. 215 MB pobrania), albo JARVO_CAD_PYTHON. Skrypt modelu przypisuje
-gotowy kształt do zmiennej `wynik`, wymiary w milimetrach. Budowa idzie bez sieci (cad_model.py blokuje gniazda).
+gotowy kształt do zmiennej `wynik`, wymiary w milimetrach. Budowa idzie bez sieci (styk build123d blokuje gniazda).
 Podgląd i film: Three.js (MIT) na stronie cad_podglad.html, WebGL na CPU przez SwiftShader, film sklejany ffmpeg.
 Paczki three i playwright-core to narzędzia npm floty z infra/node/package-lock.json: w obrazie /opt/jarvo/node,
 natywnie `<program>/node-floty/<skrót locka>` z instalacji (NODE_PATH, wpis `node-floty` w narzedzia.json). Podgląd
@@ -1162,7 +1162,7 @@ fn zbuduj(zadanie: &Value, limit: i64, python: Option<&str>) -> Result<Value, Bl
             let zrodlo = if !stderr.is_empty() { &stderr } else { &stdout };
             let ogon = ostatnie_znaki(system::py_strip(zrodlo), 800);
             let tekst = if ogon.is_empty() {
-                "cad_model.py: brak raportu".to_owned()
+                "model CAD: brak raportu".to_owned()
             } else {
                 ogon
             };

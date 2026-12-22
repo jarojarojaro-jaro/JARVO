@@ -275,8 +275,7 @@ fn cmd_film(a: &Argumenty, z_kodu: &[String]) -> Result<i32, BladSkryptu> {
     }
     cmd.extend(z_kodu.iter().cloned());
     cmd.push("--render".to_owned());
-    let projekt_py = crate::util::here().join("projekt.py");
-    let mut pokaz = vec![projekt_py.to_string_lossy().replace('\\', "/")];
+    let mut pokaz = vec!["jarvo skrypt projekt".to_owned()];
     pokaz.extend(cmd.iter().cloned());
     eprintln!("▶ projekt edytora: {}", pokaz.join(" "));
     if crate::projekt::uruchom(&cmd) != 0 {
