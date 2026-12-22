@@ -6,6 +6,7 @@
 //! - budzenia kanbana z `kanban.db` (subskrypcje `api_server`, kursor w `rozmowy.db`),
 //! - podagentów w tle (`manifest.json` + `task-<n>.log`, budzenie po końcu albo po restarcie bramy),
 //! - przypinanie sesji co minutę i dobowe sprzątanie (osobne zadanie), `aktualizacja_po_pracy` po 30 s ciszy.
+//!
 //! Bez Pythona; czyta `rozmowy.db` przez `Rejestr::db`, `state.db` tylko do odczytu, a zdarzenia nadaje przez `Hub`.
 
 use std::collections::{HashMap, HashSet};
@@ -1004,7 +1005,7 @@ fn praca_z_pliku(jarvo_dir: &Path, now: f64) -> Value {
         },
         _ => 0.0,
     };
-    if !(now - at < PRACA_STALE_S) {
+    if (now - at).partial_cmp(&PRACA_STALE_S) != Some(std::cmp::Ordering::Less) {
         return domyslne();
     }
     let aktywne = match d.get("aktywne") {
@@ -1307,6 +1308,16 @@ impl fmt::Debug for Obserwator {
             .field("home", &self.wewn.home)
             .finish_non_exhaustive()
     }
+}
+
+struct DaneCzlonka<'a> {
+    db: &'a Arc<Rozmowy<BazaSqlite>>,
+    agent: &'a str,
+    wid: &'a str,
+    rola: &'a str,
+    rodowod: &'a [String],
+    st: StanSesji,
+    conn: Option<&'a Connection>,
 }
 
 impl Obserwator {
@@ -1739,7 +1750,16 @@ impl Obserwator {
                 |c| stan_sesji_conn(c, &rodowod2),
                 StanSesji::default(),
             );
-            if let Err(e) = self.czlonk(db, agent, wid, rola, &rodowod2, st, polaczenie.as_ref()) {
+            let dane = DaneCzlonka {
+                db,
+                agent,
+                wid,
+                rola,
+                rodowod: &rodowod2,
+                st,
+                conn: polaczenie.as_ref(),
+            };
+            if let Err(e) = self.czlonk(dane) {
                 self.blad_czlonka(agent, wid, &e);
             }
         }
@@ -1778,16 +1798,16 @@ impl Obserwator {
         Ok(rodowod)
     }
 
-    fn czlonk(
-        &self,
-        db: &Arc<Rozmowy<BazaSqlite>>,
-        agent: &str,
-        wid: &str,
-        rola: &str,
-        rodowod: &[String],
-        st: StanSesji,
-        conn: Option<&Connection>,
-    ) -> Result<(), BladObs> {
+    fn czlonk(&self, dane: DaneCzlonka<'_>) -> Result<(), BladObs> {
+        let DaneCzlonka {
+            db,
+            agent,
+            wid,
+            rola,
+            rodowod,
+            st,
+            conn,
+        } = dane;
         let klucz = (wid.to_owned(), agent.to_owned(), rola.to_owned());
         let poprzedni = {
             let mut stan = self.zablokuj_stan();

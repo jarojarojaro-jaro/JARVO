@@ -676,11 +676,7 @@ fn poprawna_zgoda(z: &Map<String, Value>) -> bool {
         Some(Value::String(s)) => s.as_str(),
         _ => return false,
     };
-    let zlecenie_ok = match z.get("zlecenie") {
-        None => true,
-        Some(Value::Bool(_)) => true,
-        _ => false,
-    };
+    let zlecenie_ok = matches!(z.get("zlecenie"), None | Some(Value::Bool(_)));
     if !zlecenie_ok {
         return false;
     }
