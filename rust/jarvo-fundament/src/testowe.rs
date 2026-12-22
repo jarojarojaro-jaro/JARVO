@@ -1,9 +1,14 @@
 //! Pomocnicze rzeczy testów: katalog tymczasowy usuwany po teście.
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 static LICZNIK: AtomicU32 = AtomicU32::new(0);
+
+/// Zamek testów, które otwierają gniazdo na porcie efemerycznym: bez niego test sprawdzający
+/// zamknięcie portu może trafić na gniazdo otwarte równolegle przez inny test.
+pub static ZAMEK_GNIAZDA: Mutex<()> = Mutex::new(());
 
 /// Własny katalog testu w katalogu tymczasowym systemu; znika razem z obiektem.
 #[derive(Debug)]

@@ -3865,6 +3865,9 @@ mod testy {
 
     #[test]
     fn serwer_spa_i_pobieranie_url_lokalnie() {
+        let _zamek = jarvo_fundament::testowe::ZAMEK_GNIAZDA
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let t = Katalog::nowy();
         let katalog = t.sciezka().join("dist");
         fs::create_dir_all(&katalog).unwrap();
