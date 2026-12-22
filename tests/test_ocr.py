@@ -200,7 +200,7 @@ def test_skill_u_kazdego_agenta_z_narzedziem_i_wpisem():
         assert "odczyt-ekranu" in (REPO / "profiles" / agent / "CHANGELOG.md").read_text(encoding="utf-8")
     meta = yaml.safe_load((SKILL / "SKILL.md").read_text(encoding="utf-8").split("---")[1])
     assert meta["name"] == "odczyt-ekranu" and len(meta["description"]) <= 60
-    assert "$HERMES_HOME/skills/pliki/odczyt-ekranu/scripts/ocr.py" in (SKILL / "SKILL.md").read_text(encoding="utf-8")
+    assert "jarvo skrypt ocr" in (SKILL / "SKILL.md").read_text(encoding="utf-8")
     zr = yaml.safe_load((REPO / "vendor" / "zrodla.yaml").read_text(encoding="utf-8"))["zrodla"]
     assert zr["indra"]["status"] == "uzywane" and "OpenRAIL" in zr["indra-ocr-modele"]["notatka"]
 
