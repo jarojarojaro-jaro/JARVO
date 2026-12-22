@@ -13,8 +13,10 @@ pub mod film;
 pub mod klipy;
 pub mod kolor;
 pub mod kolor_math;
+pub mod maska;
 pub mod montaz;
 pub mod napisy;
+pub mod typografia;
 pub mod narzedzia;
 mod proces;
 pub mod projekt;
@@ -50,12 +52,14 @@ pub const NAZWY: &[&str] = &[
     "film",
     "klipy",
     "kolor",
+    "maska",
     "montaz",
     "napisy",
     "narzedzia",
     "projekt",
     "retime",
     "twarze",
+    "typografia",
 ];
 
 /// Uruchamia skrypt o podanej nazwie; `None` = nazwa spoza tej skrzyni.
@@ -65,12 +69,14 @@ pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
         "film" => Some(film::uruchom(argv)),
         "klipy" => Some(klipy::uruchom(argv)),
         "kolor" => Some(kolor::uruchom(argv)),
+        "maska" => Some(maska::uruchom(argv)),
         "montaz" => Some(montaz::uruchom(argv)),
         "napisy" => Some(napisy::uruchom(argv)),
         "narzedzia" => Some(narzedzia::uruchom(argv)),
         "projekt" => Some(projekt::uruchom(argv)),
         "retime" => Some(retime::uruchom(argv)),
         "twarze" => Some(twarze::uruchom(argv)),
+        "typografia" => Some(typografia::uruchom(argv)),
         _ => None,
     }
 }

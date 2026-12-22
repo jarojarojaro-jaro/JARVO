@@ -173,17 +173,15 @@ const readline = require('readline');
 let chromium;
 try { ({ chromium } = require('playwright')); } catch (e) { console.error(String(e && e.stack ? e.stack : e)); process.exit(1); }
 (async () => {
-  let browser = null, page = null;
+  let browser = null, page = null, cbId = 0;
+  const pending = new Map();
   const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
   const send = (o) => { process.stdout.write(JSON.stringify(o) + '\n'); };
   const runEval = async (js, arg) => page.evaluate(({ js, arg }) => {
     const fn = (0, eval)('(' + js + ')');
     return typeof fn === 'function' ? fn(arg) : fn;
   }, { js, arg });
-  for await (const line of rl) {
-    if (!line.trim()) continue;
-    let cmd;
-    try { cmd = JSON.parse(line); } catch (e) { send({ ok: false, error: String(e) }); continue; }
+  const handle = async (cmd) => {
     try {
       if (cmd.op === 'init') {
         const opts = {};
@@ -203,6 +201,22 @@ try { ({ chromium } = require('playwright')); } catch (e) { console.error(String
       } else if (cmd.op === 'style') {
         if (cmd.css) await page.addStyleTag({ content: cmd.css });
         send({ ok: true });
+      } else if (cmd.op === 'expose') {
+        const name = cmd.name;
+        await page.exposeFunction(name, async (...args) => {
+          const id = ++cbId;
+          const p = new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+          send({ op: 'callback', id, name, args });
+          return await p;
+        });
+        send({ ok: true });
+      } else if (cmd.op === 'callback_result') {
+        const p = pending.get(cmd.id);
+        if (p) {
+          pending.delete(cmd.id);
+          if (cmd.ok) p.resolve(cmd.result === undefined ? null : cmd.result);
+          else p.reject(new Error(cmd.error || 'błąd funkcji strony'));
+        }
       } else if (cmd.op === 'eval') {
         const r = await runEval(cmd.js, cmd.arg);
         send({ ok: true, result: r === undefined ? null : r });
@@ -218,8 +232,14 @@ try { ({ chromium } = require('playwright')); } catch (e) { console.error(String
     } catch (e) {
       send({ ok: false, error: String(e && e.stack ? e.stack : e) });
     }
-  }
-  if (browser) await browser.close();
+  };
+  rl.on('line', (line) => {
+    if (!line.trim()) return;
+    let cmd;
+    try { cmd = JSON.parse(line); } catch (e) { send({ ok: false, error: String(e) }); return; }
+    handle(cmd);
+  });
+  rl.on('close', async () => { if (browser) await browser.close(); });
 })();
 "##;
 
@@ -4517,23 +4537,28 @@ fn cmd_sprawdz(film: &Path, _pola: &Map<String, Value>) -> Result<i32, BladSkryp
 
 // ------------------------------------------------------------------ render (ten sam silnik co „Eksportuj”)
 
-fn ensure_playwright() -> Result<String, BladSkryptu> {
+pub(crate) fn ensure_playwright_komunikat(komunikat: &str) -> Result<String, BladSkryptu> {
     let node_ok = system::ktory(OsStr::new("node"), None).is_some();
     let playwright_ok = narzedzia::NODE.join("node_modules").join("playwright").exists();
     if !node_ok || !playwright_ok {
-        return Err(BladSkryptu::SystemExit(
-            "napisy renderuje przeglądarka: python3 $HERMES_HOME/scripts/narzedzia.py instaluj html".to_owned(),
-        ));
+        return Err(BladSkryptu::SystemExit(format!(
+            "{komunikat}: python3 $HERMES_HOME/scripts/narzedzia.py instaluj html"
+        )));
     }
     narzedzia::wymagaj_przegladarki()
 }
 
-struct Strona {
+pub(crate) fn ensure_playwright() -> Result<String, BladSkryptu> {
+    ensure_playwright_komunikat("napisy renderuje przeglądarka")
+}
+
+pub(crate) struct Strona {
     dziecko: Child,
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
     stderr: Option<ChildStderr>,
     zamknieta: bool,
+    callbacki: HashMap<String, Box<dyn FnMut(Value) -> Value + Send>>,
 }
 
 impl Strona {
@@ -4548,47 +4573,86 @@ impl Strona {
         self.stdin
             .flush()
             .map_err(|e| traceback("BrokenPipeError", e.to_string()))?;
-        let mut linia = String::new();
-        let n = self
-            .stdout
-            .read_line(&mut linia)
-            .map_err(|e| traceback("OSError", e.to_string()))?;
-        if n == 0 {
-            let _ = self.dziecko.kill();
-            let _ = self.dziecko.wait();
-            let mut err = String::new();
-            if let Some(mut e) = self.stderr.take() {
-                let _ = e.read_to_string(&mut err);
+        loop {
+            let mut linia = String::new();
+            let n = self
+                .stdout
+                .read_line(&mut linia)
+                .map_err(|e| traceback("OSError", e.to_string()))?;
+            if n == 0 {
+                let _ = self.dziecko.kill();
+                let _ = self.dziecko.wait();
+                let mut err = String::new();
+                if let Some(mut e) = self.stderr.take() {
+                    let _ = e.read_to_string(&mut err);
+                }
+                return Err(traceback(
+                    "Error",
+                    if err.is_empty() {
+                        "przeglądarka zakończyła proces".to_owned()
+                    } else {
+                        err
+                    },
+                ));
             }
-            return Err(traceback(
-                "Error",
-                if err.is_empty() {
-                    "przeglądarka zakończyła proces".to_owned()
-                } else {
-                    err
-                },
-            ));
-        }
-        let v: Value = serde_json::from_str(linia.trim())
-            .map_err(|e| traceback("Error", format!("zły JSON od przeglądarki: {e}")))?;
-        if v.get("ok").and_then(Value::as_bool) == Some(true) {
-            Ok(v)
-        } else {
+            let v: Value = serde_json::from_str(linia.trim())
+                .map_err(|e| traceback("Error", format!("zły JSON od przeglądarki: {e}")))?;
+            if v.get("op").and_then(Value::as_str) == Some("callback") {
+                self.obsluz_callback(&v)?;
+                continue;
+            }
+            if v.get("ok").and_then(Value::as_bool) == Some(true) {
+                return Ok(v);
+            }
             let err = v
                 .get("error")
                 .and_then(Value::as_str)
                 .unwrap_or("błąd przeglądarki")
                 .to_owned();
-            Err(traceback("Error", err))
+            return Err(traceback("Error", err));
         }
     }
 
-    fn evaluate(&mut self, js: &str, arg: Value) -> Result<Value, BladSkryptu> {
+    fn obsluz_callback(&mut self, v: &Value) -> Result<(), BladSkryptu> {
+        let id = v.get("id").cloned().unwrap_or(Value::Null);
+        let name = v.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
+        let args = v.get("args").cloned().unwrap_or(Value::Array(Vec::new()));
+        let wynik = match self.callbacki.get_mut(&name) {
+            Some(f) => Ok((*f)(args)),
+            None => Err(format!("brak funkcji strony: {name}")),
+        };
+        let odp = match wynik {
+            Ok(result) => json!({"op": "callback_result", "id": id, "ok": true, "result": result}),
+            Err(error) => json!({"op": "callback_result", "id": id, "ok": false, "error": error}),
+        };
+        let tekst = serde_json::to_string(&odp).map_err(|e| traceback("TypeError", e.to_string()))?;
+        self.stdin
+            .write_all(tekst.as_bytes())
+            .map_err(|e| traceback("BrokenPipeError", e.to_string()))?;
+        self.stdin
+            .write_all(b"\n")
+            .map_err(|e| traceback("BrokenPipeError", e.to_string()))?;
+        self.stdin
+            .flush()
+            .map_err(|e| traceback("BrokenPipeError", e.to_string()))?;
+        Ok(())
+    }
+
+    pub(crate) fn expose_function<F>(&mut self, name: &str, f: F) -> Result<(), BladSkryptu>
+    where
+        F: FnMut(Value) -> Value + Send + 'static,
+    {
+        self.callbacki.insert(name.to_owned(), Box::new(f));
+        self.wyslij(&json!({"op": "expose", "name": name}))?;
+        Ok(())
+    }
+
+    pub(crate) fn evaluate(&mut self, js: &str, arg: Value) -> Result<Value, BladSkryptu> {
         let odp = self.wyslij(&json!({"op": "eval", "js": js, "arg": arg}))?;
         Ok(odp.get("result").cloned().unwrap_or(Value::Null))
     }
 
-    fn zamknij(&mut self) {
+    pub(crate) fn zamknij(&mut self) {
         if self.zamknieta {
             return;
         }
@@ -4620,7 +4684,7 @@ impl Drop for Strona {
     }
 }
 
-fn strona(plany: Option<&[Dane]>) -> Result<Strona, BladSkryptu> {
+pub(crate) fn strona(plany: Option<&[Dane]>) -> Result<Strona, BladSkryptu> {
     let napisy_path = napisy_js()
         .ok_or_else(|| BladSkryptu::SystemExit("brak edytor_napisy.js obok skryptu (przebuduj profil)".to_owned()))?;
     let exe = ensure_playwright()?;
@@ -4666,6 +4730,7 @@ fn strona(plany: Option<&[Dane]>) -> Result<Strona, BladSkryptu> {
         stdout: BufReader::new(stdout),
         stderr,
         zamknieta: false,
+        callbacki: HashMap::new(),
     };
     let init = json!({
         "op": "init",
@@ -4906,8 +4971,7 @@ fn kadr_osi(proj: &Dane, t: f64, w: i64, h: i64, dest: &Path) -> Result<PathBuf,
     Ok(dest.to_path_buf())
 }
 
-#[allow(dead_code)]
-fn arkusz_typografii(
+pub(crate) fn arkusz_typografii(
     proj: &Dane,
     plan: &Dane,
     chwile: &[f64],
