@@ -1158,7 +1158,16 @@ def test_on_i_off_przy_nadzorcy_bez_drugiej_uslugi():
     chrome.write_bytes(b"x")
     env = {k: v for k, v in os.environ.items() if not k.startswith("JARVO_KOMPUTER_CHROME")}
     us = nadzorca.usluga_komputera(u, env, app)
-    us.argv = [sys.executable, "-c", ATRAPA_USLUGI.replace("@@REPO@@", repr(str(REPO))), *us.argv[1:]]
+    us = nadzorca.Usluga(
+        us.nazwa,
+        [sys.executable, "-c", ATRAPA_USLUGI.replace("@@REPO@@", repr(str(REPO))), *us.argv[1:]],
+        cwd=us.cwd,
+        env=us.env,
+        gotowa=us.gotowa,
+        kolejnosc=us.kolejnosc,
+        limit_stopu=us.limit_stopu,
+        wlaczona=us.wlaczona,
+    )
     n = nadzorca.Nadzorca(u, [us], env, takt=0.02, co_ile_wlaczona=0.05,
                           co_ile_gotowosc=0.05, przerwa_min=0.1, przerwa_restartu=0.2, limit_stopu=10)
     ot = instalator.Otoczenie(env={**env, "JARVO_KOMPUTER_CHROME_PROBA": str(chrome)},
