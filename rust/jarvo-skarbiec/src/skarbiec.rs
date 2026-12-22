@@ -390,6 +390,10 @@ const ZAREZERWOWANE: [&str; 24] = [
 
 /// `time.time()`.
 pub fn czas_epoch() -> f64 {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("ZEGAR_PROBY").is_some() {
+        return 1_795_856_400.0;
+    }
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
