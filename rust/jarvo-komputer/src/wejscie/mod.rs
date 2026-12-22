@@ -16,16 +16,65 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 
 pub(crate) use crate::sterownik::{
-    Blad, CUDZE_OKNO, NAZWA_KARTY, OKNOWE, Sterownik, czas, czas_epoch, jako_i64_val, jako_nr, pid_rowny, prawda,
-    przyciety, tekst_py, zamek,
+    Blad, CUDZE_OKNO, NAZWA_KARTY, OKNOWE, Okno, Sterownik, Wynik, czas, czas_epoch, jako_i64_val, jako_nr, pid_rowny,
+    prawda, przyciety, tekst_py, zamek,
 };
 pub(crate) use jarvo_rdzen::infra_zasady::Werdykt;
+
+/// Sterownik CDP widziany przez wejście Komputera: prawdziwy `crate::sterownik::Sterownik` w produkcji,
+/// atrapa testowa w `proby/natywny`. Prawdziwa implementacja nie ukrywa niepewności: błąd CDP albo brak
+/// odpowiedzi wraca jako `false`, `None` albo `Err`, nigdy jako fałszywy sukces.
+pub(crate) trait SterownikWejscia: Send + Sync {
+    fn obsluz_mcp(
+        &self,
+        msg: &Value,
+        konfig: &mut Value,
+        wykonaj: Option<&mut dyn FnMut(&str, Value) -> Value>,
+        wl: Option<&str>,
+    ) -> Option<Value>;
+
+    fn wywolaj(
+        &self,
+        nazwa: &str,
+        args: &Value,
+        konfig: &mut Value,
+        wykonaj: Option<&mut dyn FnMut(&str, Value) -> Value>,
+        wl: Option<&str>,
+    ) -> Value;
+
+    fn bez_hasla(&self, tekst: &str) -> String;
+    fn bez_hasla_w_strukturze(&self, wartosc: Value) -> Value;
+    fn bez_hasla_w_odpowiedzi(&self, odp: Value) -> Value;
+    fn okno(&self, nr: u64) -> Option<Okno>;
+    fn okno_dla(&self, wl: &str) -> Wynik<u64>;
+    fn nalezy(&self, nr: u64, wl: &str) -> bool;
+    fn aktywne_okno(&self, wl: Option<&str>) -> Option<u64>;
+    fn zwolnij_okna(&self, wl: &str);
+    fn karta_w_sejfie(&self, nazwa: &str) -> bool;
+    fn karta_floty(&self, nazwa: &str) -> bool;
+    fn pid(&self) -> Option<i32>;
+    fn podglad(
+        &self,
+        po: Option<u64>,
+        czekaj: f64,
+        jakosc: Option<i64>,
+        maks: Option<i64>,
+        klatki: Option<i64>,
+    ) -> Wynik<Value>;
+    fn wejscie_wlasciciela(&self, z: &Value) -> Wynik<Value>;
+    fn opis_elementu(&self, sid: &str, indeks: i64) -> Option<Value>;
+    fn opis_w_punkcie(&self, nr: u64, x: f64, y: f64) -> Option<Value>;
+    fn fokus(&self, nr: u64) -> Value;
+    fn jest_wzorzec(&self, nr: u64, wzorzec: &str) -> bool;
+    fn dziala(&self) -> bool;
+}
 
 mod dziennik;
 mod ekran;
 mod kontekst;
 mod powtorki;
 mod sesja;
+mod sterownik;
 mod wejscie;
 
 pub(crate) use ekran::EkranNatywny;
