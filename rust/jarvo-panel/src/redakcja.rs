@@ -11,11 +11,7 @@ use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
 use jarvo_logika_komputera::infra_zasady;
 use regex::{Captures, Regex};
 
-fn zamien_fancy(
-    re: &FancyRegex,
-    tekst: &str,
-    mut zamiana: impl FnMut(&fancy_regex::Captures<'_>) -> String,
-) -> String {
+fn zamien_fancy(re: &FancyRegex, tekst: &str, mut zamiana: impl FnMut(&fancy_regex::Captures<'_>) -> String) -> String {
     let mut out = String::with_capacity(tekst.len());
     let mut ostatni = 0usize;
     for caps in re.captures_iter(tekst) {
@@ -215,8 +211,9 @@ fn ssh_po_re() -> &'static Regex {
 }
 
 fn ssh_wykluczenie_re() -> &'static FancyRegex {
-    static RE: LazyLock<FancyRegex> =
-        LazyLock::new(|| FancyRegex::new(&wzor_py_granice(r"^(?:config\b|[\w.-]+\.pub\b)")).expect("wzorzec wykluczenia .ssh"));
+    static RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+        FancyRegex::new(&wzor_py_granice(r"^(?:config\b|[\w.-]+\.pub\b)")).expect("wzorzec wykluczenia .ssh")
+    });
     &RE
 }
 
@@ -3410,10 +3407,7 @@ fn redact_json_field_escaped(text: &str) -> String {
 
 fn json_any_key_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(&wzor_py(
-            r#"("([A-Za-z0-9_.\-]{1,128})")\s*:\s*"((?:[^"\\\n]|\\.)+)""#,
-        ))
-        .expect("json any key")
+        Regex::new(&wzor_py(r#"("([A-Za-z0-9_.\-]{1,128})")\s*:\s*"((?:[^"\\\n]|\\.)+)""#)).expect("json any key")
     });
     &RE
 }
@@ -3972,8 +3966,7 @@ fn ref_template_arm_re() -> &'static Regex {
 }
 
 fn ref_angle_arm_re() -> &'static Regex {
-    static RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(&wzor_py(r"<[A-Za-z][\w.-]*>")).expect("ref angle arm"));
+    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"<[A-Za-z][\w.-]*>")).expect("ref angle arm"));
     &RE
 }
 

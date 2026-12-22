@@ -79,8 +79,7 @@ pub const WYNIK: &str = r"^Result: (.*)$";
 pub const UWAGI: &str = r"^Review feedback: (.*)$";
 pub const RUTYNA: &str = r"^\[Cron delivery: ([^\]\n]{1,200})\]\n?";
 
-static WZOR_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!("(?s){}", wzor_py(WZOR))).unwrap());
+static WZOR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?s){}", wzor_py(WZOR))).unwrap());
 static RUTYNA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(RUTYNA).unwrap());
 
 pub const STATUS_ZMIANA: (&str, (&str, &str), &str) = ("status changed", ("zmiana statusu", "info"), "status changed");

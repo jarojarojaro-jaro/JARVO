@@ -999,9 +999,7 @@ fn wzorce() -> &'static Wzorce {
             .iter()
             .map(|name| {
                 let esc = regex::escape(name);
-                let wzor = wzor_py_granice(&format!(
-                    "<{TOOL_TAG_PREFIX}{esc}\\b[^>]*>.*?</{TOOL_TAG_PREFIX}{esc}>"
-                ));
+                let wzor = wzor_py_granice(&format!("<{TOOL_TAG_PREFIX}{esc}\\b[^>]*>.*?</{TOOL_TAG_PREFIX}{esc}>"));
                 FancyRegexBuilder::new(&wzor)
                     .case_insensitive(true)
                     .dot_matches_new_line(true)
@@ -1019,8 +1017,10 @@ fn wzorce() -> &'static Wzorce {
         };
         let orphan_reasoning = Regex::new(&wzor_py(&format!("(?i)</?(?:{think_alt})>\\s*")))
             .expect("wzorzec sierocych znacznikow rozumowania");
-        let stray_tool_closer = Regex::new(&wzor_py(&format!("(?i)</{TOOL_TAG_PREFIX}(?:{tool_alt}|function)>\\s*")))
-            .expect("wzorzec sierocych zamkniec narzedzi");
+        let stray_tool_closer = Regex::new(&wzor_py(&format!(
+            "(?i)</{TOOL_TAG_PREFIX}(?:{tool_alt}|function)>\\s*"
+        )))
+        .expect("wzorzec sierocych zamkniec narzedzi");
         let unterminated_tool_a = {
             let wzor = wzor_py_granice(&format!("^[ \\t]*<{TOOL_TAG_PREFIX}(?:{tool_alt})\\b[^>]*>.*"));
             FancyRegexBuilder::new(&wzor)
@@ -1029,12 +1029,11 @@ fn wzorce() -> &'static Wzorce {
                 .build()
                 .expect("wzorzec niezakonczonego narzedzia a")
         };
-        let unterminated_tool_b = FancyRegexBuilder::new(&wzor_py_granice(
-            "^[ \\t]*[\\w.:-]*</?arg_(?:key|value)\\b[^\\n]*",
-        ))
-        .case_insensitive(true)
-        .build()
-        .expect("wzorzec niezakonczonego narzedzia b");
+        let unterminated_tool_b =
+            FancyRegexBuilder::new(&wzor_py_granice("^[ \\t]*[\\w.:-]*</?arg_(?:key|value)\\b[^\\n]*"))
+                .case_insensitive(true)
+                .build()
+                .expect("wzorzec niezakonczonego narzedzia b");
         let unterminated_tool_c =
             Regex::new("(?i)^[^\\n<]*</arg_(?:key|value)>[ \\t\\r]*").expect("wzorzec niezakonczonego narzedzia c");
         let name_eq = FancyRegexBuilder::new(&wzor_py_granice("\\bname\\s*="))

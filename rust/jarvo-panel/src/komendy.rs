@@ -95,7 +95,10 @@ const KATALOG_CODEX: [&str; 8] = [
 const LOG_PROMPT_OGON: u64 = 400_000;
 
 static KOMENDA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&wzor_py(r"(?s)\A/([A-Za-z][A-Za-z0-9_-]{0,31})(?:@[\w.-]+)?(?:\s+(.*))?\z")).expect("wzór komendy")
+    Regex::new(&wzor_py(
+        r"(?s)\A/([A-Za-z][A-Za-z0-9_-]{0,31})(?:@[\w.-]+)?(?:\s+(.*))?\z",
+    ))
+    .expect("wzór komendy")
 });
 static WATEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\Aw_[0-9a-f]{21}\z").expect("wzór wątku"));
 static KLUCZ_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9_-]{1,64}\z").expect("wzór klucza"));
@@ -2945,14 +2948,7 @@ async fn kontekst(
 }
 
 async fn hermes_rejestr(stan: &Stan, profil: &str) -> Vec<Map<String, Value>> {
-    let Some(Value::Array(items)) = wynik_pomocnika(
-        stan,
-        RodzajPomocnika::Rejestr,
-        "rejestr",
-        profil,
-        json!({}),
-    )
-    .await
+    let Some(Value::Array(items)) = wynik_pomocnika(stan, RodzajPomocnika::Rejestr, "rejestr", profil, json!({})).await
     else {
         return Vec::new();
     };

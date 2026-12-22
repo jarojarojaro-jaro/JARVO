@@ -122,8 +122,9 @@ const B64: GeneralPurpose = GeneralPurpose::new(
 
 static STERUJACE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]").expect("wzór znaków sterujących"));
-static KOMENDA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&wzor_py(r"(?s)^/[A-Za-z][A-Za-z0-9_-]{0,31}(?:@[\w.-]+)?(?:\s+.*)?$")).expect("wzór komendy"));
+static KOMENDA_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r"(?s)^/[A-Za-z][A-Za-z0-9_-]{0,31}(?:@[\w.-]+)?(?:\s+.*)?$")).expect("wzór komendy")
+});
 use crate::redakcja::poufny_krok;
 
 #[derive(Clone)]

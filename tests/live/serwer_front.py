@@ -498,6 +498,10 @@ def _zbierz_ekran(pg, root: Path, wynik: Path, meta: dict, chrome: str) -> dict:
         for proba in range(3):
             try:
                 pg.goto(PANEL + "/jarvo#/", timeout=60000)
+                pg.wait_for_selector(".j-uklad, .j-poz-pomin", timeout=30000)
+                pomin = pg.locator(".j-poz .j-poz-pomin")
+                if pomin.count():
+                    pomin.first.click()
                 pg.wait_for_selector(".j-uklad", timeout=30000)
                 ostatni = None
                 break

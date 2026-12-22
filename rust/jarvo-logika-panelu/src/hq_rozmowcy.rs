@@ -21,9 +21,9 @@ const WZOR_DECYZJA_RDZEN: &str = concat!(
     r"^[\s\x1c-\x1f>*_-]*(?:do decyzji|decision needed)[*_]*",
     r"[\s\x1c-\x1f]*:[*_]*[\s\x1c-\x1f]*(.+?)[\s\x1c-\x1f]*$"
 );
-const WZOR_BLAD_KLASA: &str = r"^[\s\x1c-\x1f]*(?:[\w.]+(?:Error|Exception|Timeout|Interrupt)):[\s\x1c-\x1f]*";
+const WZOR_BLAD_KLASA: &str = r"^[\s]*(?:[\w.]+(?:Error|Exception|Timeout|Interrupt)):[\s]*";
 const WZOR_MODEL_MILCZY: &str = r"unresponsive|no response|timed? ?out|stale";
-const WZOR_SLAD_LINIA: &str = r#"^(?:Traceback\b|File[\s\x1c-\x1f]+")"#;
+const WZOR_SLAD_LINIA: &str = r#"^(?:Traceback\b|File\s+")"#;
 const WZOR_MYSLNIK: &str = r"[\s\x1c-\x1f]*[—–][\s\x1c-\x1f]*";
 fn wzor(wzór: &str, i: bool, m: bool) -> Regex {
     RegexBuilder::new(wzór)

@@ -141,12 +141,10 @@ static CZYTNIK_OMP: LazyLock<Mutex<CzytnikOmp>> = LazyLock::new(|| Mutex::new(Cz
 
 static DELEGACJA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(DELEGACJA_WZOR).expect("wzór delegacji"));
 
-static RE_LINIA_PODAGENTA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&wzor_py(r"^\d{2}:\d{2}:\d{2} (\w+)\s*\| ?(.*)$")).expect("wzór linii podagenta")
-});
-static RE_WYWOLANIE_PODAGENTA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&wzor_py(r"(?s)^->\s*([\w.:-]+)\((.*)\)\s*$")).expect("wzór wywołania podagenta")
-});
+static RE_LINIA_PODAGENTA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&wzor_py(r"^\d{2}:\d{2}:\d{2} (\w+)\s*\| ?(.*)$")).expect("wzór linii podagenta"));
+static RE_WYWOLANIE_PODAGENTA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&wzor_py(r"(?s)^->\s*([\w.:-]+)\((.*)\)\s*$")).expect("wzór wywołania podagenta"));
 static RE_BLAD_PODAGENTA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\S+ ERROR\b").expect("wzór błędu podagenta"));
 static RE_CZAS_PODAGENTA: LazyLock<Regex> =

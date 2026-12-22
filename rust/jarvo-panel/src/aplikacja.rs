@@ -33,7 +33,6 @@ use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_podpowiedzi::{self, BladPodpowiedzi, Nawyki};
-use jarvo_logika_panelu::hq_rozmowcy;
 use jarvo_logika_panelu::hq_rozmowy::{BazaSqlite, Kontekst, Rozmowy};
 use jarvo_logika_panelu::hq_sciezki;
 use percent_encoding::percent_decode_str;
@@ -1247,14 +1246,6 @@ fn lista_rozmowcow(rej: &crate::rejestr::Rejestr, db: Option<&Rozmowy<BazaSqlite
             _ => None,
         })
         .collect()
-}
-
-fn przebiegi_aktywne(przebiegi: &[Map<String, Value>]) -> bool {
-    przebiegi.iter().any(|p| {
-        p.get("stan")
-            .and_then(Value::as_str)
-            .is_some_and(|s| hq_rozmowcy::AKTYWNE.contains(&s))
-    })
 }
 
 fn agenci_wlasni_dostepni() -> bool {
