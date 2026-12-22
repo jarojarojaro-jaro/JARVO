@@ -34,7 +34,7 @@ const PROXY: &str = r#"const ANCH = __ANCH__;
         to: (t, v, p) => _tl.to(t, _fx(v), p === undefined ? p : M(p)),
         from: (t, v, p) => _tl.from(t, _fx(v), p === undefined ? p : M(p)),
         fromTo: (t, f, v, p) => _tl.fromTo(t, f, _fx(v), p === undefined ? p : M(p)),
-        set: (t, v, p) => _tl.set(t, _fx(v), p === undefined ? p : M(p)),
+        set: (t, v, p) => _tl.set(t, v, p === undefined ? p : M(p)),
       };"#;
 
 static TL_RE: LazyLock<Regex> =
