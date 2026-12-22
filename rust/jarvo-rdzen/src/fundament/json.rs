@@ -90,21 +90,25 @@ pub fn wczytaj_json(p: &Path) -> Value {
 
 fn napis(s: &str, ascii: bool, out: &mut String) {
     out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{08}' => out.push_str("\\b"),
-            '\u{0c}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c < ' ' || (ascii && !c.is_ascii()) => {
-                for u in c.encode_utf16(&mut [0; 2]) {
-                    write!(out, "\\u{u:04x}").unwrap();
+    if s.is_ascii() && !s.bytes().any(|b| b < 0x20 || b == b'"' || b == b'\\') {
+        out.push_str(s);
+    } else {
+        for c in s.chars() {
+            match c {
+                '"' => out.push_str("\\\""),
+                '\\' => out.push_str("\\\\"),
+                '\u{08}' => out.push_str("\\b"),
+                '\u{0c}' => out.push_str("\\f"),
+                '\n' => out.push_str("\\n"),
+                '\r' => out.push_str("\\r"),
+                '\t' => out.push_str("\\t"),
+                c if c < ' ' || (ascii && !c.is_ascii()) => {
+                    for u in c.encode_utf16(&mut [0; 2]) {
+                        write!(out, "\\u{u:04x}").unwrap();
+                    }
                 }
+                c => out.push(c),
             }
-            c => out.push(c),
         }
     }
     out.push('"');
