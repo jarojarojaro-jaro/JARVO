@@ -1010,7 +1010,7 @@ fn settle(page: &mut Przegladarka, o: &Opcje) -> Result<(), BladSkryptu> {
     Ok(())
 }
 
-fn czekaj_gotowe(page: &mut Przegladarka, warunek: &str, blad_startu: Option<&str>) -> Result<(), BladSkryptu> {
+pub(crate) fn czekaj_gotowe(page: &mut Przegladarka, warunek: &str, blad_startu: Option<&str>) -> Result<(), BladSkryptu> {
     let krokow = TIMEOUT_MS / KROK_GOTOWOSCI_MS;
     let po_bledzie = PO_BLEDZIE_JS_MS / KROK_GOTOWOSCI_MS;
     let mut blad_w: Option<i64> = None;

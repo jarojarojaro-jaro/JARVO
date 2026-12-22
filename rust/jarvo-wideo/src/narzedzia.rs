@@ -781,7 +781,7 @@ pub fn py() -> String {
     tekst_sciezki(&venv_python(VENV.as_path()))
 }
 
-fn sys_executable() -> String {
+pub fn sys_executable() -> String {
     // W Ruście nie ma `sys.executable`; w instalacji i porównaniu daje go JARVO_HERMES_PYTHON,
     // a bez niego bierzemy python3 (POSIX) albo python (Windows).
     if let Some(py) = zmienna_niepusta("JARVO_HERMES_PYTHON") {
