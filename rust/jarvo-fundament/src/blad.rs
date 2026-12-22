@@ -12,6 +12,16 @@ use crate::system;
 pub enum Rodzaj {
     Kanalu,
     Przepelnienie,
+    ZeroDzielenie,
+    Przekroczenie,
+    Odmowa,
+    Nagraj,
+    Lista,
+    LowcaBlokada,
+    Polaczenie,
+    Blokada,
+    Kodowanie,
+    Pakiet,
     SqliteZajety,
     SqliteDane,
     SqliteWewnetrzny,
@@ -82,6 +92,13 @@ impl Rodzaj {
     /// Nazwa wyjątku w komunikatach diagnostycznych polecenia Jarva.
     pub fn nazwa(self) -> &'static str {
         match self {
+            Self::ZeroDzielenie => "ZeroDivisionError",
+            Self::Przekroczenie => "OverflowError",
+            Self::Odmowa => "Odmowa",
+            Self::Nagraj | Self::Lista | Self::Pakiet => "Blad",
+            Self::LowcaBlokada | Self::Blokada => "Blokada",
+            Self::Polaczenie => "ConnectionError",
+            Self::Kodowanie => "LookupError",
             Self::SqliteDane => "DataError",
             Self::SqliteWewnetrzny => "InternalError",
             Self::SqliteInterfejs => "InterfaceError",

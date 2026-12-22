@@ -232,9 +232,13 @@ impl Klient {
     }
 
     pub fn instalator() -> Result<Self, Blad> {
+        Self::instalator_z_limitem(Duration::from_secs(60))
+    }
+
+    pub fn instalator_z_limitem(limit: Duration) -> Result<Self, Blad> {
         Ok(Self {
             lokalny_instalator: true,
-            ..Self::nowy()?
+            ..Self::z_limitem(limit)?
         })
     }
 

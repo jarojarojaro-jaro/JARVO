@@ -12,6 +12,8 @@ from pathlib import Path
 import pytest
 import yaml
 
+import atrapy
+
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "profiles" / "jarvo-mobile" / "scripts"))
 
@@ -238,9 +240,14 @@ def test_sdk_plan_podniesienia(app, monkeypatch):
     assert not ut.sdk(app)["do_podniesienia"]
 
 
-def test_sdk_z_npm_czyta_tagi(monkeypatch):
+def test_sdk_z_npm_czyta_tagi(monkeypatch, tmp_path):
     tagi = {"latest": "57.0.26", "next": "58.0.2", "sdk-56": "56.0.9", "sdk-57": "57.0.26", "canary": "x"}
-    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(tagi), ""))
+    npm = atrapy.program(tmp_path / "bin", "npm", (
+        "import sys\n"
+        "assert sys.argv[1:] == ['view', 'expo', 'dist-tags', '--json']\n"
+        f"print({json.dumps(tagi)!r})\n"
+    ))
+    monkeypatch.setenv("PATH", str(npm.parent))
     assert ut.sdk_z_npm() == {"latest": "57.0.26", "next": "58.0.2", "sdk": [56, 57]}
 
 

@@ -129,7 +129,6 @@ class FakeAdb(ur.Adb):
 
 def test_android_wrogie_ok_i_przywraca_ustawienia(tmp_path, monkeypatch):
     monkeypatch.setattr(ur, "CZEKAJ_S", 0)
-    monkeypatch.setattr(ur.time, "sleep", lambda s: None)
     adb = FakeAdb()
     r = ur.wrogie(adb, "pl.salonola.app", tmp_path)
     st = {w["id"]: w["status"] for w in r["wyniki"]}
@@ -151,7 +150,6 @@ def test_android_wrogie_ok_i_przywraca_ustawienia(tmp_path, monkeypatch):
 
 def test_android_awaria_i_siec_ktorej_nie_da_sie_odciac(tmp_path, monkeypatch):
     monkeypatch.setattr(ur, "CZEKAJ_S", 0)
-    monkeypatch.setattr(ur.time, "sleep", lambda s: None)
     adb = FakeAdb(crash="E/AndroidRuntime( 123): FATAL EXCEPTION: main\n", siec=True)
     r = ur.wrogie(adb, "pl.salonola.app", tmp_path, ["start", "offline"])
     st = {w["id"]: w for w in r["wyniki"]}
@@ -161,7 +159,6 @@ def test_android_awaria_i_siec_ktorej_nie_da_sie_odciac(tmp_path, monkeypatch):
 
 def test_android_expo_go_pomija_testy_buildu(tmp_path, monkeypatch):
     monkeypatch.setattr(ur, "CZEKAJ_S", 0)
-    monkeypatch.setattr(ur.time, "sleep", lambda s: None)
     adb = FakeAdb()
     r = ur.wrogie(adb, "exp://u.expo.dev/p/group/g", tmp_path, ["uprawnienia", "swieza-instalacja", "start"])
     st = {w["id"]: w["status"] for w in r["wyniki"]}
@@ -186,7 +183,6 @@ def test_ios_bez_tokenu(monkeypatch):
 
 def test_ios_przebieg_i_artefakt(tmp_path, monkeypatch):
     monkeypatch.setenv("GITHUB_TOKEN", "x")
-    monkeypatch.setattr(ios_ci.time, "sleep", lambda s: None)
     bufor = io.BytesIO()
     with zipfile.ZipFile(bufor, "w") as z:
         z.writestr("jasny-start.png", b"\x89PNG" + b"x" * 20000)
@@ -215,7 +211,6 @@ def test_ios_przebieg_i_artefakt(tmp_path, monkeypatch):
 
 def test_ios_stare_api_bez_id(monkeypatch):
     monkeypatch.setenv("GITHUB_TOKEN", "x")
-    monkeypatch.setattr(ios_ci.time, "sleep", lambda s: None)
     monkeypatch.setattr(ios_ci, "api", lambda m, s, d=None, surowe=False: {} if s.endswith("/dispatches")
                         else {"workflow_runs": [{"id": 91}]})
     assert ios_ci.uruchom("o/r", "build", ["/"]) == 91

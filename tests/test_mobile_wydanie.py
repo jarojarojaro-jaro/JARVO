@@ -4,12 +4,11 @@
 from __future__ import annotations
 
 import json
-import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+import atrapy
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "profiles" / "jarvo-mobile" / "scripts"))
@@ -19,7 +18,7 @@ import odrzucenie as od  # noqa: E402
 import sklep_check as sk  # noqa: E402
 import wydanie as wy  # noqa: E402
 
-from test_mobile_sklep import ADRESY, app, png  # noqa: E402,F401  (fixture aplikacji wzorcowej)
+from test_mobile_sklep import ADRESY, aab, app, ipa  # noqa: E402,F401  (fixture aplikacji wzorcowej)
 
 APPLE = """Guideline 2.1 - Performance - App Completeness
 
@@ -46,7 +45,6 @@ Your Data safety form does not disclose collection of Device or other IDs.
 @pytest.fixture
 def gotowa(app, monkeypatch):
     """Aplikacja po bramce (PASS), z listą kontrolną bez błędów i projektem EAS."""
-    monkeypatch.setattr(sk, "_http", lambda url, ctx: (*ADRESY[url], url) if url in ADRESY else (404, "", url))
     dane = json.loads((app / "jarvo.app.json").read_text(encoding="utf-8"))
     dane["expo_project_id"] = "11111111-2222-3333-4444-555555555555"
     (app / "jarvo.app.json").write_text(json.dumps(dane, ensure_ascii=False), encoding="utf-8")
@@ -57,34 +55,40 @@ def gotowa(app, monkeypatch):
     return app
 
 
-class AtrapaEAS:
-    def __init__(self, monkeypatch, tmp_path):
-        self.wywolania: list[list[str]] = []
-        self.tmp = tmp_path
-        self.store_w_trakcie = None
-        monkeypatch.setattr(wy, "_eas", self)
-        monkeypatch.setattr(wy, "_pobierz", self.pobierz)
+@pytest.fixture
+def eas(monkeypatch, tmp_path, lokalne_http):
+    adres, odpowiedzi, _ = lokalne_http
+    odpowiedzi["/b-ios.ipa"] = 200, ipa(tmp_path / "ios.ipa").read_bytes()
+    odpowiedzi["/b-and.aab"] = 200, aab(tmp_path / "android.aab").read_bytes()
+    program = atrapy.program(tmp_path / "bin", "npx", f"adres = {adres!r}\n" + r"""
+import json, sys
+from pathlib import Path
+assert sys.argv[1] == "--yes" and sys.argv[2].startswith("eas-cli")
+args = sys.argv[3:]
+with Path(__file__).with_name("eas.jsonl").open("a", encoding="utf-8") as f:
+    print(json.dumps(args), file=f)
+if args[0] == "build":
+    print(json.dumps([{"id": "b-ios", "platform": "IOS", "status": "NEW"},
+                      {"id": "b-and", "platform": "ANDROID", "status": "NEW"}]))
+elif args[0] == "build:view":
+    ext = "ipa" if args[1] == "b-ios" else "aab"
+    print("Build details:")
+    print(json.dumps({"id": args[1], "status": "FINISHED", "appBuildVersion": "7",
+                      "artifacts": {"buildUrl": f"{adres}/{args[1]}.{ext}"}}))
+elif args[0] == "metadata:push":
+    obecne = "haslo-z-env-profilu" in Path("store.config.json").read_text(encoding="utf-8")
+    Path(__file__).with_name("sprawdzone").write_text(str(obecne), encoding="utf-8")
+    print("Store configuration uploaded")
+else:
+    assert args[0] == "submit"
+    print("Submitted")
+""")
+    monkeypatch.setenv("PATH", str(program.parent))
 
-    def __call__(self, args, kat, timeout=1800):
-        self.wywolania.append(args)
-        if args[0] == "build":
-            out = json.dumps([{"id": "b-ios", "platform": "IOS", "status": "NEW"}, {"id": "b-and", "platform": "ANDROID", "status": "NEW"}])
-        elif args[0] == "build:view":
-            ios = args[1] == "b-ios"
-            out = "Build details:\n" + json.dumps({"id": args[1], "status": "FINISHED", "appBuildVersion": "7",
-                                                   "artifacts": {"buildUrl": f"https://expo.dev/artifacts/{args[1]}.{'ipa' if ios else 'aab'}"}})
-        elif args[0] == "metadata:push":
-            self.store_w_trakcie = (kat / "store.config.json").read_text(encoding="utf-8")
-            out = "Store configuration uploaded"
-        else:
-            out = "Submitted"
-        return subprocess.CompletedProcess(args, 0, out, "")
+    def wywolania():
+        return [json.loads(w) for w in program.with_name("eas.jsonl").read_text(encoding="utf-8").splitlines()]
 
-    def pobierz(self, url, cel):
-        cel.parent.mkdir(parents=True, exist_ok=True)
-        import test_mobile_sklep as t
-        (t.ipa if url.endswith(".ipa") else t.aab)(cel)
-        return cel
+    return wywolania
 
 
 def test_bramki_przed_buildem(app, monkeypatch):
@@ -94,8 +98,7 @@ def test_bramki_przed_buildem(app, monkeypatch):
     assert any("EXPO_TOKEN" in b for b in braki) and any("brak listy kontrolnej" in b for b in braki)
 
 
-def test_build_wymaga_zgody_i_bramek(gotowa, monkeypatch, tmp_path):
-    eas = AtrapaEAS(monkeypatch, tmp_path)
+def test_build_wymaga_zgody_i_bramek(gotowa, eas):
     with pytest.raises(wy.Blad, match="słowa polecenia"):
         wy.build(gotowa, "all", "tak")
     (gotowa / "src" / "lib" / "nowe.ts").write_text("// JARVO-TODO: dokończyć\n", encoding="utf-8")
@@ -104,13 +107,12 @@ def test_build_wymaga_zgody_i_bramek(gotowa, monkeypatch, tmp_path):
     (gotowa / "src" / "lib" / "nowe.ts").unlink()
     r = wy.build(gotowa, "all", "tak, zbuduj wersję 1.0.0 na oba sklepy")
     assert [b["id"] for b in r["buildy"]] == ["b-ios", "b-and"]
-    assert eas.wywolania[0][:7] == ["build", "--platform", "all", "--profile", "production", "--non-interactive", "--no-wait"]
+    assert eas()[0][:7] == ["build", "--platform", "all", "--profile", "production", "--non-interactive", "--no-wait"]
     zgody = json.loads((gotowa / "out" / "wydanie" / "zgody.json").read_text(encoding="utf-8"))["zgody"]
     assert zgody[0]["krok"] == "build" and zgody[0]["zgoda"].startswith("tak, zbuduj")
 
 
-def test_status_pobiera_buildy_i_sprawdza_liste(gotowa, monkeypatch, tmp_path):
-    eas = AtrapaEAS(monkeypatch, tmp_path)
+def test_status_pobiera_buildy_i_sprawdza_liste(gotowa, eas):
     wy.build(gotowa, "all", "tak, zbuduj wersję 1.0.0 na oba sklepy")
     r = wy.status(gotowa)
     pliki = sorted(b["plik"] for b in r["buildy"])
@@ -118,34 +120,32 @@ def test_status_pobiera_buildy_i_sprawdza_liste(gotowa, monkeypatch, tmp_path):
     assert r["lista_kod"] == 0 and "✓" in r["lista"]
     check = json.loads((gotowa / "out" / "sklep" / "check.json").read_text(encoding="utf-8"))
     assert set(check["buildy"]) == {"aab", "ipa"}
-    assert sum(1 for c in eas.wywolania if c[0] == "build:view") == 2
+    assert sum(1 for c in eas() if c[0] == "build:view") == 2
     wy.status(gotowa)                                                 # pobrane już nie są pytane ponownie
-    assert sum(1 for c in eas.wywolania if c[0] == "build:view") == 2
+    assert sum(1 for c in eas() if c[0] == "build:view") == 2
 
 
-def test_testy_po_buildzie(gotowa, monkeypatch, tmp_path):
-    eas = AtrapaEAS(monkeypatch, tmp_path)
+def test_testy_po_buildzie(gotowa, eas):
     with pytest.raises(wy.Blad, match="brak gotowego buildu"):
         wy.testy(gotowa, "all", "tak, wgraj do testów")
     wy.build(gotowa, "all", "tak, zbuduj wersję 1.0.0 na oba sklepy")
     wy.status(gotowa)
     r = wy.testy(gotowa, "all", "tak, wgraj do TestFlight i testów wewnętrznych")
     assert r["ios"]["ok"] and r["android"]["ok"]
-    sub = [c for c in eas.wywolania if c[0] == "submit"]
+    sub = [c for c in eas() if c[0] == "submit"]
     assert ["submit", "--platform", "ios", "--profile", "production", "--id", "b-ios", "--non-interactive", "--wait"] in sub
 
 
-def test_karta_wstawia_haslo_tylko_na_czas_wysylki(gotowa, monkeypatch, tmp_path):
-    eas = AtrapaEAS(monkeypatch, tmp_path)
+def test_karta_wstawia_haslo_tylko_na_czas_wysylki(gotowa, eas, tmp_path):
     przed = (gotowa / "store.config.json").read_text(encoding="utf-8")
     r = wy.karta(gotowa, "tak, wyślij kartę do App Store")
-    assert "haslo-z-env-profilu" in eas.store_w_trakcie                     # EAS dostał hasło
+    assert eas()[0][0] == "metadata:push"
+    assert (tmp_path / "bin" / "sprawdzone").read_text(encoding="utf-8") == "True"
     assert (gotowa / "store.config.json").read_text(encoding="utf-8") == przed  # w repo go nie ma
     assert "Salon Ola" in (gotowa / "out" / "wydanie" / "GOOGLE.md").read_text(encoding="utf-8") and "google" in r
 
 
-def test_plan_recenzja_wersja(gotowa, monkeypatch, tmp_path):
-    AtrapaEAS(monkeypatch, tmp_path)
+def test_plan_recenzja_wersja(gotowa, eas):
     p = wy.plan(gotowa)
     assert p["braki_przed_buildem"] == []
     plan = (gotowa / "out" / "wydanie" / "PLAN.md").read_text(encoding="utf-8")
@@ -206,7 +206,6 @@ def test_analiza_pliku_i_odpowiedz(app, tmp_path):
 
 
 def test_nauka_trafia_do_listy_kontrolnej(app, monkeypatch, tmp_path):
-    monkeypatch.setattr(sk, "_http", lambda url, ctx: (*ADRESY[url], url) if url in ADRESY else (404, "", url))
     monkeypatch.setenv("JARVO_MOBILE_PRACE", str(tmp_path / "prace"))
     with pytest.raises(SystemExit):
         od.naucz("2.3.10", "wzorzec pasujący do wszystkiego", "nie dotyczy", wzorzec=".*")

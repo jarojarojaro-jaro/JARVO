@@ -49,6 +49,48 @@ mod os_floty_cli;
 mod paczka;
 mod panel_siec;
 mod pobieracz;
+mod profiles__sciezki;
+mod profiles_aplikacja;
+mod profiles_audyt_mobilny;
+mod profiles_bramka;
+mod profiles_brief_daily;
+mod profiles_briefy;
+mod profiles_ceidg;
+mod profiles_check_media;
+mod profiles_eksperyment;
+mod profiles_eksport;
+mod profiles_fakty;
+mod profiles_fleet_report;
+mod profiles_indexnow;
+mod profiles_ios_ci;
+mod profiles_kopalnia;
+mod profiles_krs;
+mod profiles_lekcje;
+mod profiles_liczby;
+mod profiles_lista;
+mod profiles_lowca_lib;
+mod profiles_mobile_lib;
+mod profiles_nagraj;
+mod profiles_pack;
+mod profiles_paczka;
+mod profiles_paczki;
+mod profiles_pakiet;
+mod profiles_patrol;
+mod profiles_planer;
+mod profiles_prosty;
+mod profiles_przetargi;
+mod profiles_raport_strona;
+mod profiles_review_weekly;
+mod profiles_seo_check;
+mod profiles_sklep_check;
+mod profiles_strona;
+mod profiles_swiezosc;
+mod profiles_urzadzenie;
+mod profiles_utrzymanie;
+mod profiles_wgraj;
+mod profiles_wydanie;
+mod profiles_ze_strony;
+mod profiles_zrodlo;
 mod przenosne;
 mod przy_uzyciu;
 mod sciezki;
@@ -89,6 +131,54 @@ fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     wspolne::podmodul(m, "venvy", venvy::OPIS, venvy::wypelnij)?;
     wspolne::podmodul(m, "hermes", hermes::OPIS, hermes::wypelnij)?;
     wspolne::podmodul(m, "sprzatanie_kart", sprzatanie_kart::OPIS, sprzatanie_kart::wypelnij)?;
+    wspolne::podmodul(
+        m,
+        "profiles_check_media",
+        profiles_check_media::OPIS,
+        profiles_check_media::wypelnij,
+    )?;
+    wspolne::podmodul(m, "profiles_briefy", profiles_briefy::OPIS, profiles_briefy::wypelnij)?;
+    wspolne::podmodul(m, "profiles_liczby", profiles_liczby::OPIS, profiles_liczby::wypelnij)?;
+    wspolne::podmodul(
+        m,
+        "profiles_swiezosc",
+        profiles_swiezosc::OPIS,
+        profiles_swiezosc::wypelnij,
+    )?;
+    wspolne::podmodul(m, "profiles_ceidg", profiles_ceidg::OPIS, profiles_ceidg::wypelnij)?;
+    wspolne::podmodul(m, "profiles_krs", profiles_krs::OPIS, profiles_krs::wypelnij)?;
+    wspolne::podmodul(m, "profiles_paczki", profiles_paczki::OPIS, profiles_paczki::wypelnij)?;
+    wspolne::podmodul(
+        m,
+        "profiles_ze_strony",
+        profiles_ze_strony::OPIS,
+        profiles_ze_strony::wypelnij,
+    )?;
+    wspolne::podmodul(
+        m,
+        "profiles_kopalnia",
+        profiles_kopalnia::OPIS,
+        profiles_kopalnia::wypelnij,
+    )?;
+    wspolne::podmodul(m, "profiles_bramka", profiles_bramka::OPIS, profiles_bramka::wypelnij)?;
+    wspolne::podmodul(
+        m,
+        "profiles_brief_daily",
+        profiles_brief_daily::OPIS,
+        profiles_brief_daily::wypelnij,
+    )?;
+    wspolne::podmodul(
+        m,
+        "profiles_review_weekly",
+        profiles_review_weekly::OPIS,
+        profiles_review_weekly::wypelnij,
+    )?;
+    wspolne::podmodul(
+        m,
+        "profiles_utrzymanie",
+        profiles_utrzymanie::OPIS,
+        profiles_utrzymanie::wypelnij,
+    )?;
     wspolne::podmodul(
         m,
         "infra_jarvo_tts_pl",
@@ -204,5 +294,109 @@ fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?;
     wspolne::podmodul(m, "wiedza_linki", wiedza_linki::OPIS, wiedza_linki::wypelnij)?;
     wspolne::podmodul(m, "wiedza_styl", wiedza_styl::OPIS, wiedza_styl::wypelnij)?;
+    wspolne::podmodul(
+        m,
+        "profiles__sciezki",
+        profiles__sciezki::OPIS,
+        profiles__sciezki::wypelnij,
+    )?;
+    wspolne::podmodul(m, "profiles_pack", profiles_pack::OPIS, profiles_pack::wypelnij)?;
+    wspolne::podmodul(m, "profiles_nagraj", profiles_nagraj::OPIS, profiles_nagraj::wypelnij)?;
+    wspolne::podmodul(m, "profiles_lista", profiles_lista::OPIS, profiles_lista::wypelnij)?;
+    wspolne::podmodul(
+        m,
+        "profiles_eksport",
+        profiles_eksport::OPIS,
+        profiles_eksport::wypelnij,
+    )?;
+    wspolne::podmodul(m, "profiles_paczka", profiles_paczka::OPIS, profiles_paczka::wypelnij)?;
+    wspolne::podmodul(
+        m,
+        "profiles_lowca_lib",
+        profiles_lowca_lib::OPIS,
+        profiles_lowca_lib::wypelnij,
+    )?;
+    wspolne::podmodul(m, "profiles_ios_ci", profiles_ios_ci::OPIS, profiles_ios_ci::wypelnij)?;
+    wspolne::podmodul(
+        m,
+        "profiles_mobile_lib",
+        profiles_mobile_lib::OPIS,
+        profiles_mobile_lib::wypelnij,
+    )?;
+    wspolne::podmodul(
+        m,
+        "profiles_urzadzenie",
+        profiles_urzadzenie::OPIS,
+        profiles_urzadzenie::wypelnij,
+    )?;
+    wspolne::podmodul(m, "profiles_fakty", profiles_fakty::OPIS, profiles_fakty::wypelnij)?;
+    wspolne::podmodul(
+        m,
+        "profiles_seo_check",
+        profiles_seo_check::OPIS,
+        profiles_seo_check::wypelnij,
+    )?;
+    wspolne::podmodul(
+        m,
+        "profiles_raport_strona",
+        profiles_raport_strona::OPIS,
+        profiles_raport_strona::wypelnij,
+    )?;
+    wspolne::podmodul(m, "profiles_strona", profiles_strona::OPIS, profiles_strona::wypelnij)?;
+    wspolne::podmodul(
+        m,
+        "profiles_audyt_mobilny",
+        profiles_audyt_mobilny::OPIS,
+        profiles_audyt_mobilny::wypelnij,
+    )?;
+    wspolne::podmodul(m, "profiles_prosty", profiles_prosty::OPIS, profiles_prosty::wypelnij)?;
+    wspolne::podmodul(
+        m,
+        "profiles_aplikacja",
+        profiles_aplikacja::OPIS,
+        profiles_aplikacja::wypelnij,
+    )?;
+    wspolne::podmodul(m, "profiles_pakiet", profiles_pakiet::OPIS, profiles_pakiet::wypelnij)?;
+    wspolne::podmodul(m, "profiles_planer", profiles_planer::OPIS, profiles_planer::wypelnij)?;
+    wspolne::podmodul(
+        m,
+        "profiles_indexnow",
+        profiles_indexnow::OPIS,
+        profiles_indexnow::wypelnij,
+    )?;
+    wspolne::podmodul(m, "profiles_lekcje", profiles_lekcje::OPIS, profiles_lekcje::wypelnij)?;
+    wspolne::podmodul(m, "profiles_wgraj", profiles_wgraj::OPIS, profiles_wgraj::wypelnij)?;
+    wspolne::podmodul(
+        m,
+        "profiles_przetargi",
+        profiles_przetargi::OPIS,
+        profiles_przetargi::wypelnij,
+    )?;
+    wspolne::podmodul(m, "profiles_zrodlo", profiles_zrodlo::OPIS, profiles_zrodlo::wypelnij)?;
+    wspolne::podmodul(
+        m,
+        "profiles_sklep_check",
+        profiles_sklep_check::OPIS,
+        profiles_sklep_check::wypelnij,
+    )?;
+    wspolne::podmodul(
+        m,
+        "profiles_eksperyment",
+        profiles_eksperyment::OPIS,
+        profiles_eksperyment::wypelnij,
+    )?;
+    wspolne::podmodul(m, "profiles_patrol", profiles_patrol::OPIS, profiles_patrol::wypelnij)?;
+    wspolne::podmodul(
+        m,
+        "profiles_fleet_report",
+        profiles_fleet_report::OPIS,
+        profiles_fleet_report::wypelnij,
+    )?;
+    wspolne::podmodul(
+        m,
+        "profiles_wydanie",
+        profiles_wydanie::OPIS,
+        profiles_wydanie::wypelnij,
+    )?;
     Ok(())
 }
