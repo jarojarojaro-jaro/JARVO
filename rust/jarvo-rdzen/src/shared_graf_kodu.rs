@@ -1088,7 +1088,7 @@ fn parsuj_zwykle(prog: &str, pod: &str, reszta: &[String], szerokosc: usize, nie
                                 Some(pod),
                                 szerokosc,
                                 &format!(
-                                    "argument --glebokosc: invalid choice: {} (choose from 1, 2, 3, 4, 5)",
+                                    "argument --glebokosc: invalid choice: {} (choose from '1', '2', '3', '4', '5')",
                                     system::repr_napisu(&wartosc)
                                 ),
                             );
@@ -1390,7 +1390,9 @@ mod testy {
         let WynikParsowania::Blad(tekst) = parsuj_argumenty("gk", &args, szerokosc) else {
             panic!("oczekiwano błędu");
         };
-        assert!(tekst.contains("invalid choice: '6' (choose from 1, 2, 3, 4, 5)"));
+        assert!(tekst.contains(
+            "invalid choice: '6' (choose from '1', '2', '3', '4', '5')"
+        ));
         let args = vec!["indeks".to_owned()];
         let WynikParsowania::Blad(tekst) = parsuj_argumenty("gk", &args, szerokosc) else {
             panic!("oczekiwano błędu");
