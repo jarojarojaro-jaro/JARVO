@@ -7,16 +7,16 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use jarvo_rdzen::fundament::json::prawdziwa as prawda;
-use jarvo_rdzen::infra_zasady::{self, Werdykt};
+use jarvo_rdzen::infra_zasady::Werdykt;
 use serde_json::{Map, Value, json};
 
 use super::dziennik::DziennikProb;
 use super::ekran::EkranProb;
 use super::kontekst::KontekstProb;
 use super::most::Most;
-use super::pomoc::{przyciety, tekst_py};
+use crate::sterownik::{przyciety, tekst_py};
 use crate::wejscie::{
-    CZAS_MIGAWKI, GRUPA, LIMIT_DZIALAN, METODY, WEWNETRZNE, WZOR_GRUPY, WZOR_KARTY, KluczEkranu, KontekstCDP,
+    CZAS_MIGAWKI, GRUPA, KluczEkranu, KontekstCDP, LIMIT_DZIALAN, METODY, WEWNETRZNE, WZOR_GRUPY, WZOR_KARTY,
     jako_i64_val, log, zamek,
 };
 
@@ -160,10 +160,9 @@ impl SesjaProb {
     }
 
     fn do_sterownika_callback(&self, msg: Value) {
-        let _ = self.most.pytanie(
-            "sesja_do_sterownika",
-            json!({"sesja_id": self.id, "msg": msg}),
-        );
+        let _ = self
+            .most
+            .pytanie("sesja_do_sterownika", json!({"sesja_id": self.id, "msg": msg}));
     }
 
     pub(crate) fn od_agenta(&self, linia: &[u8]) {
@@ -247,10 +246,7 @@ impl SesjaProb {
             kolejka.push(msg);
             return;
         }
-        let metoda_tekst = metoda
-            .as_ref()
-            .map(|v| tekst_py(Some(v)))
-            .unwrap_or_default();
+        let metoda_tekst = metoda.as_ref().map(|v| tekst_py(Some(v))).unwrap_or_default();
         let metoda_str = metoda.as_ref().and_then(Value::as_str).unwrap_or("");
         if !METODY.contains(&metoda_str) {
             self.blad_rpc(
@@ -463,10 +459,7 @@ impl SesjaProb {
                 d.and_then(Value::as_object)
                     .map(|mapa| {
                         mapa.get("element_token").map(prawda).unwrap_or(false)
-                            || mapa
-                                .get("element_index")
-                                .map(|v| !v.is_null())
-                                .unwrap_or(false)
+                            || mapa.get("element_index").map(|v| !v.is_null()).unwrap_or(false)
                     })
                     .unwrap_or(false)
             };
@@ -565,9 +558,7 @@ impl SesjaProb {
                 }
                 if mapa.get("snapshot_id").map(prawda).unwrap_or(false) {
                     mapa.insert("snapshot_id".to_owned(), Value::String(sid.to_owned()));
-                    if przeniesiony.is_some()
-                        && mapa.get("element_index").map(|v| !v.is_null()).unwrap_or(false)
-                    {
+                    if przeniesiony.is_some() && mapa.get("element_index").map(|v| !v.is_null()).unwrap_or(false) {
                         if let Some(pi) = przeniesiony {
                             mapa.insert("element_index".to_owned(), json!(pi));
                         }
@@ -777,4 +768,3 @@ impl SesjaProb {
         }
     }
 }
-

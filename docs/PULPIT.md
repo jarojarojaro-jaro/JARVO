@@ -87,7 +87,7 @@ Silnik sprawdza je przed działaniem; odmowa nic nie robi.
 ## Instalacja
 
 - Build ([`scripts/build.py`](../scripts/build.py), tylko układ natywny na Linuksie) kopiuje `pulpit/plugin` do
-  `plugins/jarvo-pulpit` razem z `zasady.py` i `zgoda_karty.py`, włącza wtyczkę i dokłada toolset `pulpit` na
+  `plugins/jarvo-pulpit` razem z `zasady.py`, włącza wtyczkę i dokłada toolset `pulpit` na
   platformach rozmowy i zadań (bez cron) w profilach z `pulpit: true`; `validate.py` nie pozwala wpisać toolsetu
   ręcznie. `install_fleet.py` dowiązuje wtyczkę w tych profilach.
 - Wymagania pulpitu: Linux z X11 i rozszerzeniem XTEST, `/usr/bin/python3` z `python3-gi`, `gir1.2-atspi-2.0`,

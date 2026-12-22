@@ -15,13 +15,7 @@ pub(crate) struct EkranProb {
 impl EkranProb {
     pub(crate) fn nowy(plik_pauzy: PathBuf, zajete_s: f64, limit_dzialan: usize, czytaj_pauze: bool) -> Self {
         let sterownik: Arc<Mutex<Option<Arc<dyn SterownikWejscia>>>> = Arc::new(Mutex::new(None));
-        let ekran = EkranNatywny::nowy_z_ustawieniami(
-            sterownik,
-            plik_pauzy,
-            zajete_s,
-            limit_dzialan,
-            czytaj_pauze,
-        );
+        let ekran = EkranNatywny::nowy_z_ustawieniami(sterownik, plik_pauzy, zajete_s, limit_dzialan, czytaj_pauze);
         Self {
             inner: Mutex::new(ekran),
         }

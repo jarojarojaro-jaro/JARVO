@@ -40,10 +40,7 @@ pub(crate) fn liczba_i64(wiadomosc: &Value, klucz: &str) -> Result<i64, Blad> {
 }
 
 pub(crate) fn liczba_f64(wiadomosc: &Value, klucz: &str, domyslna: f64) -> f64 {
-    wiadomosc
-        .get(klucz)
-        .and_then(Value::as_f64)
-        .unwrap_or(domyslna)
+    wiadomosc.get(klucz).and_then(Value::as_f64).unwrap_or(domyslna)
 }
 
 pub(crate) fn liczba_u64_opcjonalna(wiadomosc: &Value, klucz: &str) -> Option<u64> {
@@ -55,10 +52,7 @@ pub(crate) fn liczba_i64_opcjonalna(wiadomosc: &Value, klucz: &str) -> Option<i6
 }
 
 pub(crate) fn logiczna(wiadomosc: &Value, klucz: &str, domyslna: bool) -> bool {
-    wiadomosc
-        .get(klucz)
-        .and_then(Value::as_bool)
-        .unwrap_or(domyslna)
+    wiadomosc.get(klucz).and_then(Value::as_bool).unwrap_or(domyslna)
 }
 
 /// `isinstance(v, int)` dla wartości JSON (bez bool i bez float).

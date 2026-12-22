@@ -140,9 +140,7 @@ impl DostepnoscProb {
 
     fn pid(&self, obj: u64) -> Result<i64, String> {
         match self.pyt_obj("acc_pid", obj, Map::new()) {
-            Some(Value::Number(n)) => n
-                .as_i64()
-                .ok_or_else(|| "zły pid".to_owned()),
+            Some(Value::Number(n)) => n.as_i64().ok_or_else(|| "zły pid".to_owned()),
             None => Err("brak odpowiedzi acc_pid".to_owned()),
             _ => Err("zły pid".to_owned()),
         }
@@ -153,9 +151,7 @@ impl DostepnoscProb {
             Some(Value::Array(lista)) if lista.len() >= 4 => {
                 let mut wynik = [0.0; 4];
                 for (i, v) in lista.iter().take(4).enumerate() {
-                    wynik[i] = v
-                        .as_f64()
-                        .ok_or_else(|| "zła ramka".to_owned())?;
+                    wynik[i] = v.as_f64().ok_or_else(|| "zła ramka".to_owned())?;
                 }
                 Ok(wynik)
             }
@@ -299,10 +295,8 @@ impl DostepnoscProb {
         mapa.insert("atrybuty".to_owned(), Value::Object(wybrane));
         mapa.insert("zrodlo".to_owned(), Value::String("atspi".to_owned()));
         if let Some(stany) = self.stany(obj) {
-            let mut wybrane_stany: Vec<String> = stany
-                .into_iter()
-                .filter(|s| STANY_POLA.contains(&s.as_str()))
-                .collect();
+            let mut wybrane_stany: Vec<String> =
+                stany.into_iter().filter(|s| STANY_POLA.contains(&s.as_str())).collect();
             wybrane_stany.sort();
             mapa.insert(
                 "stany".to_owned(),
@@ -324,12 +318,7 @@ impl DostepnoscProb {
         Ok(Value::Object(mapa))
     }
 
-    fn przyciski(
-        &self,
-        forma: u64,
-        maks_formularz: usize,
-        maks_dzieci: usize,
-    ) -> Result<Option<Vec<Value>>, String> {
+    fn przyciski(&self, forma: u64, maks_formularz: usize, maks_dzieci: usize) -> Result<Option<Vec<Value>>, String> {
         if let Some(ids) = self.collection(forma) {
             let mut wynik = Vec::with_capacity(ids.len());
             for id in ids {
@@ -416,9 +405,9 @@ impl DostepnoscProb {
                 return Ok(None);
             }
             let formularz = self.formularz(acc, maks_przodkow, maks_formularz, maks_dzieci)?;
-            Ok(Some(formularz.unwrap_or_else(|| {
-                json!({"formularz": [], "formularz_nieznany": true})
-            })))
+            Ok(Some(formularz.unwrap_or_else(
+                || json!({"formularz": [], "formularz_nieznany": true}),
+            )))
         });
         match wynik {
             Err(()) => Ok(Some(jarvo_rdzen::infra_zasady::nieznany())),
@@ -445,10 +434,7 @@ impl DostepnoscProb {
         };
         if detail1 != 1 {
             let mut mapa = zamek(&self.fokus);
-            let usun = mapa
-                .get(&pid)
-                .map(|(_, acc)| *acc == source)
-                .unwrap_or(false);
+            let usun = mapa.get(&pid).map(|(_, acc)| *acc == source).unwrap_or(false);
             if usun {
                 mapa.remove(&pid);
             }
@@ -475,9 +461,7 @@ impl DostepnoscProb {
         maks_dzieci: usize,
     ) -> Option<Value> {
         let wynik = self.wykonaj_glib(3.0, || -> Result<Option<Value>, String> {
-            let pulpit = self
-                .desktop()?
-                .ok_or_else(|| "brak pulpitu".to_owned())?;
+            let pulpit = self.desktop()?.ok_or_else(|| "brak pulpitu".to_owned())?;
             let liczba_app = self.dzieci_count(pulpit)?;
             let mut pasujace: Vec<u64> = Vec::new();
             for i in 0..liczba_app {
@@ -524,9 +508,7 @@ impl DostepnoscProb {
             let mut opis = self.opis(acc)?;
             if formularz {
                 let f = self.formularz(acc, maks_przodkow, maks_formularz, maks_dzieci)?;
-                let fval = f.unwrap_or_else(|| {
-                    json!({"formularz": [], "formularz_nieznany": true})
-                });
+                let fval = f.unwrap_or_else(|| json!({"formularz": [], "formularz_nieznany": true}));
                 if let (Some(mapa), Some(dodatkowe)) = (opis.as_object_mut(), fval.as_object()) {
                     for (k, v) in dodatkowe {
                         mapa.insert(k.clone(), v.clone());

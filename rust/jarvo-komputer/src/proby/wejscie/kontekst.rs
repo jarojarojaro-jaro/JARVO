@@ -14,9 +14,7 @@ use super::ekran::EkranProb;
 use super::most::Most;
 use super::pomoc::{blad_ctx, indeks_klucza, int_json, int_py, label_lub_pusty, pole_sc_lub_args};
 use super::x11;
-use crate::wejscie::{
-    MAKS_PRZODKOWIE, float_py, pole_z_domyslna, rpartition, tekst_py, zamek,
-};
+use crate::wejscie::{MAKS_PRZODKOWIE, float_py, pole_z_domyslna, rpartition, tekst_py, zamek};
 
 const PISANIE: &[&str] = &["type_text", "set_value", "press_key", "hotkey"];
 const PROBY_TRAFIENIA: usize = 3;
@@ -63,10 +61,7 @@ impl KontekstProb {
 
     fn ctx_metoda(&self, metoda: &str, args: Vec<Value>) -> Option<Value> {
         let py_id = self.py_id?;
-        let odp = self.pyt(
-            "ctx_metoda",
-            json!({"ctx_id": py_id, "metoda": metoda, "args": args}),
-        )?;
+        let odp = self.pyt("ctx_metoda", json!({"ctx_id": py_id, "metoda": metoda, "args": args}))?;
         if odp.get("nadpisane").map(prawda).unwrap_or(false) {
             Some(odp.get("wynik").cloned().unwrap_or(Value::Null))
         } else {
@@ -85,11 +80,8 @@ impl KontekstProb {
 
     fn ekran_x11(&self, metoda: &str, args: Vec<Value>) -> Option<Value> {
         let token = self.ekran_token?;
-        self.pyt(
-            "ekran_x11",
-            json!({"ekran": token, "metoda": metoda, "args": args}),
-        )
-        .and_then(|v| if v.is_null() { None } else { Some(v) })
+        self.pyt("ekran_x11", json!({"ekran": token, "metoda": metoda, "args": args}))
+            .and_then(|v| if v.is_null() { None } else { Some(v) })
     }
 
     fn ekran_dostepnosc_fokus(&self, pid: Option<i64>) -> Option<Value> {
@@ -321,10 +313,7 @@ impl KontekstProb {
             return None;
         }
         let mut wynik = Map::new();
-        wynik.insert(
-            "rola".to_owned(),
-            el.get("role").cloned().unwrap_or(Value::Null),
-        );
+        wynik.insert("rola".to_owned(), el.get("role").cloned().unwrap_or(Value::Null));
         wynik.insert("nazwa".to_owned(), label_lub_pusty(el));
         wynik.insert("atrybuty".to_owned(), Value::Object(Map::new()));
         wynik.insert("zrodlo".to_owned(), Value::String("migawka".to_owned()));
@@ -422,9 +411,7 @@ impl KontekstProb {
 
     fn w_punkcie_teraz(&self, nazwa: &str, args: &Value, x: &Value, y: &Value) -> Value {
         let nieznany = jarvo_rdzen::infra_zasady::nieznany;
-        if !self.ekran_dostepnosc_dziala()
-            || args.get("scope").and_then(Value::as_str) == Some("desktop")
-        {
+        if !self.ekran_dostepnosc_dziala() || args.get("scope").and_then(Value::as_str) == Some("desktop") {
             return nieznany();
         }
         let Some(pid) = args.get("pid").and_then(int_json) else {
@@ -467,9 +454,7 @@ impl KontekstProb {
         if !(g[0] <= sx && sx < g[0] + g[2] && g[1] <= sy && sy < g[1] + g[3]) {
             return nieznany();
         }
-        if self.ekran_x11("na_wierzchu", vec![json!(sx), json!(sy), json!(okno)])
-            != Some(Value::Bool(true))
-        {
+        if self.ekran_x11("na_wierzchu", vec![json!(sx), json!(sy), json!(okno)]) != Some(Value::Bool(true)) {
             return nieznany();
         }
         let tytul = self.tytul_teraz(okno);
@@ -525,10 +510,7 @@ fn przyciski_formularza(elementy: &HashMap<i64, Value>, form_val: &Value) -> Vec
         }
         let pasuje = match &rodzic {
             Some(v) if v == form_val => true,
-            Some(v) => {
-                form_idx.is_some()
-                    && indeks_klucza(v) == form_idx
-            }
+            Some(v) => form_idx.is_some() && indeks_klucza(v) == form_idx,
             None => false,
         };
         if pasuje {

@@ -31,8 +31,8 @@ use ekran::EkranProb;
 use kontekst::KontekstProb;
 use most::Most;
 use pomoc::{
-    Blad, klucz_json, klucz_z_value, liczba_f64, liczba_i64, liczba_i64_opcjonalna, liczba_u64,
-    liczba_u64_opcjonalna, logiczna, mapa_elementow, tekst, tekst_opcjonalny, werdykt_json, werdykt_z_json,
+    Blad, klucz_json, klucz_z_value, liczba_f64, liczba_i64, liczba_i64_opcjonalna, liczba_u64, liczba_u64_opcjonalna,
+    logiczna, mapa_elementow, tekst, tekst_opcjonalny, werdykt_json, werdykt_z_json,
 };
 use sesja::SesjaProb;
 
@@ -375,16 +375,8 @@ fn obsluz_zadanie(op: &str, msg: &Value, stan: &Arc<Stan>, most: &Arc<Most>) -> 
             };
             let ekran_token = liczba_u64_opcjonalna(msg, "ekran_token");
             let id = stan.next_id();
-            let ctx = Arc::new(KontekstProb::nowy(
-                Arc::clone(most),
-                Some(id),
-                ekran,
-                ekran_token,
-            ));
-            stan.konteksty
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(id, ctx);
+            let ctx = Arc::new(KontekstProb::nowy(Arc::clone(most), Some(id), ekran, ekran_token));
+            stan.konteksty.lock().unwrap_or_else(|e| e.into_inner()).insert(id, ctx);
             Ok(json!(id))
         }
         "kontekst_zapamietaj" => {
@@ -465,10 +457,7 @@ fn obsluz_zadanie(op: &str, msg: &Value, stan: &Arc<Stan>, most: &Arc<Most>) -> 
         "dostepnosc_nowy" => {
             let id = stan.next_id();
             let d = Arc::new(DostepnoscProb::nowy(Arc::clone(most), id));
-            stan.dostepnosci
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(id, d);
+            stan.dostepnosci.lock().unwrap_or_else(|e| e.into_inner()).insert(id, d);
             Ok(json!(id))
         }
         "dostepnosc_ustaw_fokus" => {
@@ -541,9 +530,10 @@ fn obsluz_zadanie(op: &str, msg: &Value, stan: &Arc<Stan>, most: &Arc<Most>) -> 
             let pid = liczba_i64(msg, "pid")?;
             let x = liczba_f64(msg, "x", 0.0);
             let y = liczba_f64(msg, "y", 0.0);
-            let ramka_v = msg.get("ramka").and_then(Value::as_array).ok_or_else(|| {
-                ("TypeError".to_owned(), "brak ramki".to_owned())
-            })?;
+            let ramka_v = msg
+                .get("ramka")
+                .and_then(Value::as_array)
+                .ok_or_else(|| ("TypeError".to_owned(), "brak ramki".to_owned()))?;
             if ramka_v.len() < 4 {
                 return Err(("ValueError".to_owned(), "zła ramka".to_owned()));
             }
@@ -582,18 +572,8 @@ fn obsluz_zadanie(op: &str, msg: &Value, stan: &Arc<Stan>, most: &Arc<Most>) -> 
             };
             let id = stan.next_id();
             let nr = stan.next_sesja.fetch_add(1, Ordering::SeqCst) + 1;
-            let sesja = Arc::new(SesjaProb::nowy(
-                id,
-                nr,
-                Arc::clone(most),
-                ctx,
-                ekran,
-                dziennik,
-            ));
-            stan.sesje
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(id, sesja);
+            let sesja = Arc::new(SesjaProb::nowy(id, nr, Arc::clone(most), ctx, ekran, dziennik));
+            stan.sesje.lock().unwrap_or_else(|e| e.into_inner()).insert(id, sesja);
             Ok(json!({"sesja_id": id, "nr": nr}))
         }
         "sesja_od_agenta" => {
@@ -608,9 +588,10 @@ fn obsluz_zadanie(op: &str, msg: &Value, stan: &Arc<Stan>, most: &Arc<Most>) -> 
             let id = liczba_u64(msg, "sesja_id")?;
             let s = stan.sesja(id)?;
             ustaw_stale_sesji(&s, msg);
-            let linie_v = msg.get("linie").and_then(Value::as_array).ok_or_else(|| {
-                ("TypeError".to_owned(), "brak linii".to_owned())
-            })?;
+            let linie_v = msg
+                .get("linie")
+                .and_then(Value::as_array)
+                .ok_or_else(|| ("TypeError".to_owned(), "brak linii".to_owned()))?;
             let mut linie = Vec::with_capacity(linie_v.len());
             for l in linie_v {
                 let tekst_l = l
@@ -669,14 +650,7 @@ fn obsluz_zadanie(op: &str, msg: &Value, stan: &Arc<Stan>, most: &Arc<Most>) -> 
                 None => {
                     let ctx_id = liczba_u64(msg, "ctx_id")?;
                     let ctx = stan.kontekst(ctx_id)?;
-                    let s = Arc::new(SesjaProb::nowy(
-                        0,
-                        0,
-                        Arc::clone(most),
-                        ctx,
-                        None,
-                        None,
-                    ));
+                    let s = Arc::new(SesjaProb::nowy(0, 0, Arc::clone(most), ctx, None, None));
                     s.ustaw_stale(None, None, Some(czas));
                     s
                 }

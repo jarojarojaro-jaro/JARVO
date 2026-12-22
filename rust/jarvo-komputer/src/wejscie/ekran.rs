@@ -63,11 +63,7 @@ impl EkranNatywny {
         limit_dzialan: usize,
         czytaj_pauze: bool,
     ) -> Self {
-        let pauza = if czytaj_pauze {
-            Self::wczytaj(&plik_pauzy)
-        } else {
-            None
-        };
+        let pauza = if czytaj_pauze { Self::wczytaj(&plik_pauzy) } else { None };
         Self {
             dostepnosc: DostepnoscNatywna::nowa(sterownik),
             plik_pauzy,
@@ -326,7 +322,13 @@ impl EkranNatywny {
         match self.zajmij(klucz, opis, widok) {
             None => None,
             Some(WynikZajecia::Zmieniony(opis)) => Some(json!({"zmieniony": opis})),
-            Some(WynikZajecia::Zajete { przez, temu, za, kolejka, wolny }) => Some(json!({
+            Some(WynikZajecia::Zajete {
+                przez,
+                temu,
+                za,
+                kolejka,
+                wolny,
+            }) => Some(json!({
                 "przez": przez,
                 "temu": temu,
                 "za": za,

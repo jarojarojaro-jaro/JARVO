@@ -497,7 +497,9 @@ impl Usluga {
 
     #[cfg(feature = "proby")]
     pub(crate) fn env_przegladarki_mapa(&self, env: Option<&Map<String, Value>>) -> HashMap<String, String> {
-        let Some(env) = env else { return self.env_przegladarki().do_mapy() };
+        let Some(env) = env else {
+            return self.env_przegladarki().do_mapy();
+        };
         let pary = env.iter().filter_map(|(k, v)| Some((k.into(), v.as_str()?.into())));
         self.przygotuj_env(Env::z_par(pary)).do_mapy()
     }
@@ -509,8 +511,11 @@ impl Usluga {
         )
     }
 
-    pub(crate) fn slad_raportow_w(&self, dom: impl FnOnce() -> Result<PathBuf, BladUslugi>,
-                                    lokalny: impl FnOnce() -> Option<PathBuf>) -> Result<(), BladUslugi> {
+    pub(crate) fn slad_raportow_w(
+        &self,
+        dom: impl FnOnce() -> Result<PathBuf, BladUslugi>,
+        lokalny: impl FnOnce() -> Option<PathBuf>,
+    ) -> Result<(), BladUslugi> {
         if sciezki::MACOS {
             let dom = dom()?;
             let cel = dom

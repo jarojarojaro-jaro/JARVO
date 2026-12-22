@@ -341,7 +341,7 @@ Widok **Mózg** w panelu pokazuje graf skarbca, notatki i wyszukiwarkę ([WIEDZA
   `computer_use` i klucze `cua:*` tylko agentowi z `komputer: true` i zabrania `approvals.mode: off`.
   Komputer Jarva działa natywnie (`rust/jarvo-komputer/src/sterownik`, `jarvo komputer on|off|status|wyczysc|odswiez`
   i `pauza|wznow|dziennik`): własna przeglądarka sterowana po CDP przez proxy filtrujące (internet tak, sieć lokalna,
-  metadane chmury, adresy hosta i port 25 nie). Wejście sterownika (`infra/komputer/wejscie.py`, `zasady.py`,
+  metadane chmury, adresy hosta i port 25 nie). Wejście sterownika (`rust/jarvo-komputer/src/wejscie`,
   `rust/jarvo-komputer/src/zasady.rs`) sprawdza każde wywołanie przed wysłaniem: płatności, zakupy, logowanie, wysyłkę,
   publikację, Enter w takim formularzu i wpisywanie haseł, kart, BLIK i kodów zostawia właścicielowi, sekretów nie
   wpisuje i ukrywa je w odpowiedziach, wyłącza schowek i DevTools. Pauzę zdejmie tylko właściciel; każde zadanie ma
@@ -422,7 +422,7 @@ nagłówki `curl -sI https://jarvo.pl | grep -i -E "strict-transport|content-sec
 | `hq/` | aplikacja Jarvo, HQ (backend, frontend, demo) |
 | `infra/` | skrypty i dane wspólne instalacji natywnej: `infra/bin/`, `infra/node/`, `infra/komputer/` (rdzeń zasad i wejścia Komputera), `infra/python/` (locki venvów z wejściami i opisem odtworzenia) |
 | `knowledge/` | szablon brand kitu (`brands/_szablon`); szablon USER.md jest w skillu `onboarding-interview` Jarva |
-| `komputer/` | computer use: bramka sterownika ekranu `jarvo_cua.py` (`HERMES_CUA_DRIVER_CMD`), wtyczka Jarva `plugin/` (narzędzie `komputer`); projekt i etapy w [KOMPUTER.md](KOMPUTER.md) |
+| `komputer/` | Wtyczki Hermesa do przeglądarki i narzędzia `komputer`. Program `jarvo-komputer` obsługuje bramkę (`HERMES_CUA_DRIVER_CMD`) i sterownik ekranu. [Opis](KOMPUTER.md) |
 | `pulpit/` | pulpit serwera dla agentów: wtyczka `plugin/` (narzędzie `pulpit`, zamek pulpitu) i silnik `plugin/silnik.py` w Pythonie systemu (AT-SPI, Wnck, Gdk, XTEST); projekt w [PULPIT.md](PULPIT.md) |
 | `wiedza/` | skarbiec wiedzy (drugi mózg): `wiedza.py` (zasiew, indeks FTS5, szukanie, szkice, orzeczenia, lint, graf, git), `SCHEMA.md`, zasiew księgi błędów `bledy/` i wtyczka (`plugin/`, w niej hak księgi błędów `ksiega_bledow.py`); projekt w [WIEDZA.md](WIEDZA.md) |
 | `branding/` | skórka Jarvo (banner, logo, motyw i tłumaczenie dashboardu), łatka powłoki `/jarvo` (`powloka.json`, `powloka.js`) |

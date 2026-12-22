@@ -43,7 +43,7 @@ Czego agent nigdy nie zrobi sam:
 |---|---|---|
 | K0 | Bramka sterownika (`jarvo-komputer bramka`), zakazy w `deny.yaml`, reguły walidatora | zrobione |
 | K1 | Usługa Komputera: przeglądarka Chromium sterowana przez CDP, `jarvo komputer on/off/status/wyczysc/odswiez` | zrobione |
-| K2 | Wejście sterownika w Komputerze (`infra/komputer/wejscie.py`, `zasady.py`, `rust/jarvo-komputer/src/wejscie`): kanał MCP usługi Komputera, twarde zasady (płatności, logowanie, hasła, karty, kody, sekrety, zakazane narzędzia i aplikacje), ukrywanie sekretów w odpowiedziach, pauza tylko do zdjęcia przez właściciela, dziennik bez treści, `jarvo komputer pauza/wznow/dziennik` | zrobione |
+| K2 | Wejście sterownika w Komputerze (`rust/jarvo-komputer/src/wejscie`, `rust/jarvo-komputer/src/zasady.rs`): kanał MCP usługi Komputera, twarde zasady (płatności, logowanie, hasła, karty, kody, sekrety, zakazane narzędzia i aplikacje), ukrywanie sekretów w odpowiedziach, pauza tylko do zdjęcia przez właściciela, dziennik bez treści, `jarvo komputer pauza/wznow/dziennik` | zrobione |
 | K3 | Agent przy ekranie (od 2026-11-14 sam Jarvo, wcześniej osobny agent): wtyczka `jarvo-komputer` (stan, dziennik, oddanie ekranu właścicielowi; natywnie także strony: `idz`, `patrz`, `kroki`, `czekaj` i ścieżki: `sciezki`, `zapisz_sciezke`, `odtworz`), tury z ekranem bez treści ekranu w wyciągach do skarbca, 5 skilli, evals `jarvo-ekran-*`, 2 ataki red teamu, dokumentacja | zrobione |
 | K4 | Ekran w HQ: podgląd, Przejmij, Oddaj, Zatrzymaj | planowane |
 | K5 | Terminal Jarva w Komputerze (SSH przez gniazdo), ekrany programów tekstowych (tmux), serwery | planowane |
@@ -122,26 +122,11 @@ Aktualizacją kodu usługi i przeglądarki zajmuje się `jarvo update`. `jarvo u
 **Co jest w środku**: usługa `jarvo-komputer usluga` uruchamia wejście `rust/jarvo-komputer/src/wejscie` ze sterownikiem CDP
 (`rust/jarvo-komputer/src/sterownik`), proxy filtrujące oraz przeglądarkę Chrome zarządzaną natywnie w profilu użytkownika.
 
-**Chromium** ma politykę `/etc/chromium/policies/managed/jarvo.json` (`infra/komputer/chromium.json`): menedżer haseł
-włączony jak natywnie (logowania trwałe, hasło zostaje w profilu przeglądarki), bez autouzupełniania kart i adresów, logowania do przeglądarki i synchronizacji, rozszerzeń
-i narzędzi deweloperskich; bez `file://`, `javascript:`, `chrome://flags`, `chrome://inspect` i `devtools://`; pobrane pliki tylko do `~/Pobrane`, bez pytania
-i bez automatycznego otwierania; WebRTC tylko przez publiczny interfejs. Okno wraca po zamknięciu.
+**Filtr ruchu** w usłudze sprawdza cel i adresy rozpoznane przed połączeniem. Odrzuca między innymi sieci
+prywatne, pętlę zwrotną, metadane chmury, adresy hosta i port 25. Przeglądarka korzysta z osobnego profilu,
+a połączenia do sterownika CDP idą przez potok, bez otwierania portu do zdalnego sterowania.
 
-**Filtr ruchu** (iptables w przestrzeni sieci kontenera, ustawiany przed pulpitem): internet tak; nie wolno
-do zakresów prywatnych (RFC 1918), link-local z metadanymi chmury (`169.254.169.254`), CGNAT i Tailscale
-(`100.64.0.0/10`), pętli zwrotnej poza samym kontenerem, zakresów specjalnych i multicastu, do publicznych adresów
-hosta (`KOMPUTER_BLOKADA`, uzupełniane przez `jarvo komputer on` i deploy na Linuksie z `hostname -I` albo `ip`;
-gdy żadnego adresu nie znajdzie, poprzednia blokada zostaje) ani na port 25. IPv6
-działa tylko lokalnie. Start sam próbuje połączyć się z metadanymi chmury i z hostem (porty 9119 i 22); jeśli
-filtr przepuści, albo iptables nie działa, Komputer nie wstaje. Potem `start.sh` uruchamia się ponownie bez
-`NET_ADMIN`, więc nic w kontenerze filtra już nie zmieni. Komputer ma własną sieć `jarvo-komputer-net`, bez floty.
-
-**Zasoby** (zmierzone w piaskownicy, kontener): ok. 0,25–0,3 GB pamięci w spoczynku, ok. 0,66 GB z pięcioma otwartymi
-stronami (szczyt 0,83 GB). Limity w `compose/.env`: `KOMPUTER_MEM_LIMIT` (domyślnie 2g; gdy Docker ma mało pamięci, np. Colima 5 GB
-na Macu z 8 GB, `scripts/limity.py` dzieli ją z Hermesem: 1 GB), `KOMPUTER_CPUS`
-(2, deploy przycina do liczby rdzeni), 2048 procesów, 1 GB `/dev/shm`. Uprawnienia kontenera: wszystkie zdjęte,
-dodane tylko te do filtra, katalogów i zmiany użytkownika; `no-new-privileges`.
-Natywnie (Chrome for Testing 156, `--headless=new`, pomiar PSS 2026-11-10): bez kart przycisku przeładowania
+**Zasoby** (Chrome for Testing 156, `--headless=new`, pomiar PSS 2026-11-10): bez kart przycisku przeładowania
 i podpowiedzi paska w WebUI oraz bez zapasowego renderera (`--disable-features` w `rust/jarvo-komputer/src/przegladarka.rs`)
 przeglądarka ma 7 procesów zamiast 10 i ok. 0,19 GB w spoczynku zamiast 0,29 GB; z otwartą stroną ok. 60 MB mniej.
 
@@ -191,7 +176,7 @@ Google Chrome 158 z systemu, którego używa usługa: `JARVO_KOMPUTER_CHROME_PRO
 | czekanie (`wait_for`) | sterownik sam sprawdza co 0,2 s, aż tekst będzie na stronie (`text`, w każdej ramce, tylko to, co strona rysuje, bez wielkości liter), zniknie (`gone: true`) albo adres karty będzie pasował (`url`: fragment albo wzór z `*`); `timeout_ms` domyślnie 10 s, najwyżej 30 s. Niespełniony w czasie: błąd `czas_minal` z tym, co jest. To odczyt: działa też przy pauzie |
 | wejście jak ręką i odcisk przeglądarki w tle (antybot) | klik, przeciągnięcie i przewinięcie dojeżdżają kursorem łukiem od ostatniego położenia w karcie (`droga_myszy`: 6 do 18 ruchów w 0,12 do 0,37 s), wciśnięcie 40 do 90 ms po dojeździe i przycisk trzymany 50 do 110 ms; dotąd kursor skakał na element i wciskał po 3 ms. Okno przykryte innym oknem na pulpicie potwierdza każdy ruch dopiero po ok. 5 s, więc ruch bez potwierdzenia w 0,3 s (`CZAS_RUCHU`) kończy drogę i kursor idzie wprost na cel (pomiar na `:0`: klik w przykrytym oknie 5,6 s przed drogą, 31 do 86 s z drogą bez limitu, 1,06 s z limitem; w widocznym 0,6 s przed, 0,9 s po). Przeglądarka w tle (`rust/jarvo-komputer/src/przegladarka.rs`): ekran 1920×1080 z paskiem zadań (`--screen-info`, dotąd 800×600 przy oknie 1440×900), mysz z najeżdżaniem (`--blink-settings`, dotąd `(any-pointer: none)`), user-agent bez `HeadlessChrome` flagą z wersji w katalogu manifestu, więc także w service workerach, karty i ramki z innych procesów (Turnstile) z tymi samymi markami i pełną wersją tej wersji Chrome (`marki_chromium`; sama karta bez ramki dawała w Cloudflare „Niekompatybilne rozszerzenie przeglądarki”), a na Linuksie z `/dev/dri/renderD*` WebGL z karty graficznej (`--use-angle=gl-egl`, dotąd SwiftShader). Pomiar 27.11 (Chrome for Testing 158, kopia sterownika, profil tymczasowy): w tle CreepJS „headless” 33% → 0% i „like headless” 56% → 44% (tyle co okno), bot.sannysoft.com 1 → 0 czerwonych, wyzwanie Cloudflare (nopecha.com po kliku, scrapingcourse.com sam) dotąd zostawało na „Cierpliwości...”, teraz przechodzi 2 z 2; w oknie odcisk bez zmian, Cloudflare przechodzi przed i po. Zostaje: marki bez „Google Chrome” (Chrome for Testing), `screenY` zdarzeń z CDP bez paska przeglądarki, DataDome (g2.com) blokuje po wielu wejściach z jednego IP |
 
-## 6. Wejście sterownika i twarde zasady (`infra/komputer/wejscie.py`, `zasady.py`, K2)
+## 6. Wejście sterownika i twarde zasady (K2)
 
 Flota nie rozmawia ze sterownikiem bezpośrednio. Każde połączenie na kanale `cua` (`jarvo_rdzen::komputer_kanal`) to jedna
 sesja MCP w procesie wejścia (`rust/jarvo-komputer/src/wejscie`, nadzorowanym przez `jarvo serwis`), która przekazuje

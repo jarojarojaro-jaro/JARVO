@@ -83,8 +83,8 @@ impl Most {
             mapa.remove(&id)
         };
         if let Some(nadawca) = nadawca {
-            let jest_blad = wiadomosc.get("typ").and_then(Value::as_str) == Some("blad")
-                || wiadomosc.get("blad").is_some();
+            let jest_blad =
+                wiadomosc.get("typ").and_then(Value::as_str) == Some("blad") || wiadomosc.get("blad").is_some();
             if jest_blad {
                 let _ = nadawca.send(None);
             } else {
