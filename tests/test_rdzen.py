@@ -144,6 +144,33 @@ def test_inna_platforma_tylko_z_wydania(tmp_path, wydania):
     assert rdzen.aktualny(app, plat=inna) and rdzen.zapewnij(app, env=env, log=lambda _t: None, plat=inna) == "aktualny"
 
 
+@pytest.mark.parametrize("uszkodzony", ["program", "modul", None])
+def test_program_z_wydania_wymaga_obu_sum_przed_przelaczeniem(tmp_path, wydania, uszkodzony):
+    katalog, env = wydania
+    app = _drzewo(tmp_path / "app")
+    skrot = rdzen.skrot(app)
+    w = katalog / rdzen.nazwa_wydania(skrot)
+    w.mkdir()
+    modul = rdzen.nazwa_paczki(PLAT)
+    (w / modul).write_bytes(b"modul")
+    sufiks = ".exe" if os.name == "nt" else ""
+    program = f"jarvo-{PLAT}{sufiks}"
+    (w / program).write_bytes(b"program")
+    suma = "0" * 64 if uszkodzony == "program" else rdzen.suma(b"program")
+    suma_modulu = "0" * 64 if uszkodzony == "modul" else rdzen.suma(b"modul")
+    (w / rdzen.SUMY).write_text(f"{suma_modulu}  {modul}\n{suma}  {program}\n", encoding="utf-8")
+    cel = app / "bin" / f"jarvo{sufiks}"
+    if uszkodzony:
+        with pytest.raises(rdzen.BladRdzenia, match="suma .* się nie zgadza"):
+            rdzen.program(app, env)
+        assert not cel.exists() and not rdzen.plik_modulu(app).exists()
+    else:
+        assert rdzen.program(app, env) == cel
+        assert cel.read_bytes() == b"program" and os.access(cel, os.X_OK)
+        assert rdzen.plik_modulu(app).read_bytes() == b"modul" and rdzen.aktualny(app)
+        assert rdzen.program(app, {"JARVO_RDZEN_WYDANIA": "http://127.0.0.1:9"}) == cel
+
+
 def _aplikacja_ze_startem(app: Path) -> Path:
     """Drzewo z prawdziwym jarvo/start.py i scripts/rdzen.py, a pakiet jarvo to atrapa polecenia."""
     _drzewo(app)

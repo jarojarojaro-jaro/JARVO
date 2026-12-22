@@ -231,7 +231,7 @@ impl Klient {
         })
     }
 
-    pub(crate) fn instalator() -> Result<Self, Blad> {
+    pub fn instalator() -> Result<Self, Blad> {
         Self::instalator_z_limitem(Duration::from_secs(60))
     }
 

@@ -362,6 +362,46 @@ pub trait Zaleznosci {
         magazyn: &mut MagazynFn<'_>,
         przerwanie: &mut Przerwanie<'_>,
     ) -> Result<Value, BladAkt>;
+
+    /// Polecenie `jarvo` wersji z katalogu `app` (doctor, instalator): domyślnie interpreter i `app/jarvo/start.py`,
+    /// natywnie binarka `jarvo` wersji obok.
+    fn polecenie_wersji(
+        &mut self,
+        u: &Uklad,
+        app: &Path,
+        argumenty: &[String],
+        env: &Map<String, Value>,
+    ) -> Result<Vec<String>, BladAkt> {
+        let python = self.python_jarva(u)?;
+        let korzen = self.argumenty_korzenia(u, env)?;
+        let start = sciezka_wiele(app, &["jarvo", "start.py"]);
+        let mut argv = vec![
+            tekst_sciezki(&python),
+            "-I".to_owned(),
+            "-u".to_owned(),
+            "-X".to_owned(),
+            "utf8".to_owned(),
+            tekst_sciezki(&start),
+        ];
+        argv.extend(korzen);
+        argv.extend(argumenty.iter().cloned());
+        Ok(argv)
+    }
+
+    /// Wykonanie instalatora wersji `app` natywnie; `None` = uruchom polecenie z `polecenie_wersji`.
+    fn zainstaluj_wersje(&mut self, _u: &Uklad, _app: &Path, _opcje: &[String]) -> Result<Option<i32>, BladAkt> {
+        Ok(None)
+    }
+
+    /// Czy przed instalatorem uruchomić `scripts/rdzen.py zapewnij` (PyO3 tak, natywnie bez Pythona).
+    fn rdzen_python(&mut self) -> bool {
+        true
+    }
+
+    /// Czy katalog kodu wersji ma komplet plików (domyślnie `jarvo/start.py`).
+    fn kod_wersji_ok(&mut self, katalog: &Path) -> bool {
+        katalog.join("jarvo").join("start.py").is_file()
+    }
 }
 
 /// Dane wycofania przy nieudanej aktualizacji.
@@ -409,7 +449,7 @@ fn dobry_sha(s: &str) -> bool {
     s.len() == 40 && s.chars().all(|z| z.is_ascii_digit() || ('a'..='f').contains(&z))
 }
 
-fn klucz_dobry(k: Option<&str>) -> Option<String> {
+pub fn klucz_dobry(k: Option<&str>) -> Option<String> {
     let k = system::py_strip(k.unwrap_or(""));
     let dlugosc = k.chars().count();
     if (8..=512).contains(&dlugosc) && k.is_ascii() && k.chars().all(|z| !z.is_control()) && !k.contains(' ') {
@@ -795,7 +835,7 @@ fn z_d<T>(
 }
 
 /// `_magazyn_windows`: menedzer poswiadczen Windows (CredReadW); poza Windows None.
-fn magazyn_windows() -> Option<String> {
+pub fn magazyn_windows() -> Option<String> {
     #[cfg(windows)]
     {
         use windows_sys::Win32::Security::Credentials::{CRED_TYPE_GENERIC, CredFree, CredReadW};
@@ -966,8 +1006,8 @@ pub fn zdalna_wersja(
     if let Some(fake) = env_tekst(env, FAKE) {
         let fake_path = system::pathlib(std::ffi::OsStr::new(&fake));
         let sha = wersja_kodu(ctx, Some(&fake_path))?;
-        let start = sciezka_wiele(&fake_path, &["jarvo", "start.py"]);
-        if sha.is_none() || !start.is_file() {
+        let ma_kod = ctx.d.kod_wersji_ok(&fake_path);
+        if sha.is_none() || !ma_kod {
             return Err(BladAkt::akt(format!(
                 "{FAKE}={fake}: to nie katalog kodu Jarva z wersją (.jarvo-wersja albo git)."
             )));
@@ -1332,8 +1372,8 @@ pub fn pobierz_kod(
     log: &mut LogFn<'_>,
 ) -> Result<PathBuf, BladAkt> {
     let cel = sciezka_wiele(&u.program, &["app", &skroc_znaki(sha, 12)]);
-    let start = sciezka_wiele(&cel, &["jarvo", "start.py"]);
-    if start.is_file() && wersja_kodu(ctx, Some(&cel))?.as_deref() == Some(sha) {
+    let ma_kod = ctx.d.kod_wersji_ok(&cel);
+    if ma_kod && wersja_kodu(ctx, Some(&cel))?.as_deref() == Some(sha) {
         log(&format!(
             "kod {}: już jest ({})",
             skroc_znaki(sha, 12),
@@ -1394,7 +1434,7 @@ pub fn pobierz_kod(
                 }
             }
         }
-        if !sciezka_wiele(&nowy, &["jarvo", "start.py"]).is_file() {
+        if !ctx.d.kod_wersji_ok(&nowy) {
             return Err(BladAkt::akt(format!(
                 "w kodzie wersji {} nie ma jarvo/start.py (zły ref?).",
                 skroc_znaki(sha, 12)
@@ -1504,11 +1544,31 @@ fn hex12(s: &str) -> bool {
     s.len() == 12 && s.chars().all(|z| z.is_ascii_digit() || ('a'..='f').contains(&z))
 }
 
+/// Nazwa wpisu w `<program>/hermes`, który jest checkoutem Hermesa albo resztką po nim:
+/// `<sha12>`, `<sha12>.new`, `<sha12>.stary-<czas>` albo `<sha12>.usun-<czas>`.
+fn checkout_hermesa(nazwa: &str) -> bool {
+    if hex12(nazwa) {
+        return true;
+    }
+    if !resztka(nazwa) {
+        return false;
+    }
+    if let Some(baza) = nazwa.strip_suffix(".new") {
+        return hex12(baza);
+    }
+    [".stary-", ".usun-"]
+        .into_iter()
+        .filter_map(|p| nazwa.rfind(p))
+        .max()
+        .is_some_and(|i| hex12(&nazwa[..i]))
+}
+
 fn hex8(s: &str) -> bool {
     s.len() == 8 && s.chars().all(|z| z.is_ascii_digit() || ('a'..='f').contains(&z))
 }
 
-/// `do_sprzatniecia`: katalogi wersji, ktorych nie uzywa biezaca instalacja.
+/// `do_sprzatniecia`: katalogi wersji, ktorych nie uzywa biezaca instalacja. Z `<program>/hermes` tylko
+/// checkouty Hermesa i resztki po nich (`checkout_hermesa`), nie katalogi menedżera pm ani obce wpisy.
 pub fn do_sprzatniecia(u: &Uklad) -> Vec<PathBuf> {
     let mut zostaja = sciezki_w(&srodowisko::biezace(u));
     if let Value::Object(mapa) = srodowisko::narzedzia(u) {
@@ -1523,15 +1583,20 @@ pub fn do_sprzatniecia(u: &Uklad) -> Vec<PathBuf> {
         zostaja.extend(sciezki_w(&llama));
     }
     let mut kandydaci = Vec::new();
+    let hermes = sciezka_join(&u.program, "hermes");
     let mut poziomy = vec![
         sciezka_join(&u.program, "app"),
-        sciezka_join(&u.program, "hermes"),
+        hermes.clone(),
         sciezka_join(&u.program, "venvs"),
         sciezka_join(&u.program, "web-dist"),
     ];
     poziomy.extend(katalogi_w(&sciezka_join(&u.program, "narzedzia")));
     for poziom in poziomy {
+        let tylko_checkouty = poziom == hermes;
         for k in katalogi_w(&poziom) {
+            if tylko_checkouty && !checkout_hermesa(&nazwa_path(&k)) {
+                continue;
+            }
             if !w_uzyciu(&k, &zostaja) {
                 kandydaci.push(k);
             }
@@ -3164,21 +3229,9 @@ pub fn przebieg_argv(
     argumenty: &[String],
 ) -> Result<Vec<String>, BladAkt> {
     let u = p.u.clone();
-    let python = z_d(ctx, |d, _| d.python_jarva(&u))?;
     let env = ot.env()?;
-    let korzen = z_d(ctx, |d, _| d.argumenty_korzenia(&u, &env))?;
-    let start = sciezka_wiele(app, &["jarvo", "start.py"]);
-    let mut argv = vec![
-        tekst_sciezki(&python),
-        "-I".to_owned(),
-        "-u".to_owned(),
-        "-X".to_owned(),
-        "utf8".to_owned(),
-        tekst_sciezki(&start),
-    ];
-    argv.extend(korzen);
-    argv.extend(argumenty.iter().cloned());
-    Ok(argv)
+    let d = &mut *ctx.d;
+    d.polecenie_wersji(&u, app, argumenty, &env)
 }
 
 fn klucz_github_przebiegu(
@@ -3412,6 +3465,18 @@ pub fn przebieg_instalator(
     opcje: &[String],
 ) -> Result<i32, BladAkt> {
     let env = ot.env()?;
+    match ctx.d.zainstaluj_wersje(&p.u, app, opcje) {
+        Ok(Some(kod)) => return Ok(kod),
+        Ok(None) => {}
+        Err(e) if czy_oserror(&e) => {
+            podlog_przebiegu(
+                &p.wspolne,
+                &format!("BŁĄD: instalator się nie uruchomił ({})", e.tekst()),
+            )?;
+            return Ok(126);
+        }
+        Err(e) => return Err(e),
+    }
     let czas = env_float(&env, "JARVO_UPDATE_TIMEOUT", CZAS_INSTALATORA)?;
     let mut argumenty = vec!["instaluj".to_owned()];
     argumenty.extend(opcje.iter().cloned());
@@ -3677,7 +3742,7 @@ pub fn przebieg_kroki(
         }
     }
     let skrypt_rdzen = sciezka_wiele(&nowa, &["scripts", "rdzen.py"]);
-    if skrypt_rdzen.is_file() {
+    if skrypt_rdzen.is_file() && ctx.d.rdzen_python() {
         przebieg_log(p, &format!("[Moduł natywny wersji {}]", skroc_znaki(zdalna, 12)))?;
         let kod = przebieg_rdzen(p, ctx, ot, z, &nowa, &skrypt_rdzen)?;
         if kod != 0 {
@@ -5879,6 +5944,135 @@ mod testy {
             linie_pliku(&mut ctx, &plik, false).unwrap(),
             vec!["pierwsza".to_owned(), String::new(), "druga".to_owned()]
         );
+    }
+
+    #[test]
+    fn test_sprzatanie_hermes_filtruje_checkouty() {
+        let (_k, u) = nowy_uklad();
+        let app = u.program.join("app");
+        let hermes = u.program.join("hermes");
+        let biezacy = hermes.join(&sha('4')[..12]);
+        let stary = hermes.join(&sha('3')[..12]);
+        let resztki = [
+            hermes.join(format!("{}.new", &sha('3')[..12])),
+            hermes.join(format!("{}.stary-1700000000", &sha('3')[..12])),
+            hermes.join(format!("{}.usun-1700000000", &sha('3')[..12])),
+        ];
+        zapisz(&biezacy.join("plik"), "biezacy");
+        for k in [&stary, &resztki[0], &resztki[1], &resztki[2]] {
+            zapisz(&k.join("plik"), "stary");
+        }
+        let venv = hermes
+            .join("installs")
+            .join("klucz")
+            .join("environments")
+            .join("00000000-0000-0000-0000-000000000001")
+            .join("venv");
+        zapisz(&venv.join("bin").join("python"), "");
+        zapisz(&hermes.join("cache").join("pobrane").join("a.bin"), "cache");
+        zapisz(&hermes.join("logs").join("pm.log"), "log");
+        let obce = [
+            hermes.join("installs"),
+            hermes.join("cache"),
+            hermes.join("logs"),
+            hermes.join("stary0000000"),
+            hermes.join("cudzy.new"),
+            hermes.join("cache.stary-1700000000"),
+            hermes.join("abc.usun-1700000000"),
+        ];
+        for k in &obce {
+            zapisz(&k.join("plik"), "obcy");
+        }
+        zapisz(
+            &u.program.join("current.json"),
+            &json!({"app": tekst_sciezki(&app), "hermes": tekst_sciezki(&biezacy)}).to_string(),
+        );
+
+        let kandydaci = do_sprzatniecia(&u);
+        let mut nazwy: Vec<String> = kandydaci.iter().map(|k| nazwa_path(k)).collect();
+        nazwy.sort();
+        let mut oczekiwane = vec![
+            sha('3')[..12].to_owned(),
+            format!("{}.new", &sha('3')[..12]),
+            format!("{}.stary-1700000000", &sha('3')[..12]),
+            format!("{}.usun-1700000000", &sha('3')[..12]),
+        ];
+        oczekiwane.sort();
+        assert_eq!(nazwy, oczekiwane, "{kandydaci:?}");
+
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut log = |_t: &str| -> Result<(), BladAkt> { Ok(()) };
+        let mut z = TestZ::nowe();
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let wynik = sprzataj(&mut ctx, &u, &mut z, &mut log, Some(&app), None).unwrap();
+        assert!(!stary.exists(), "stary checkout nie został usunięty");
+        for k in &resztki {
+            assert!(!k.exists(), "resztka nie została usunięta: {}", tekst_sciezki(k));
+        }
+        assert!(biezacy.join("plik").is_file(), "usunięto bieżący checkout");
+        assert!(
+            venv.join("bin").join("python").is_file(),
+            "usunięto aktywne środowisko pm"
+        );
+        for k in &obce {
+            assert!(k.join("plik").is_file(), "usunięto obcy {}", tekst_sciezki(k));
+        }
+        assert_eq!(wynik["bledy"], json!([]));
+        assert_eq!(wynik["usuniete"].as_array().unwrap().len(), 4, "{wynik}");
+    }
+
+    #[test]
+    fn test_sprzatanie_hermes_stary_uklad_chroni_pm() {
+        let (_k, u) = nowy_uklad();
+        let app = u.program.join("app");
+        let hermes = u.program.join("hermes");
+        let biezacy = hermes.join(&sha('a')[..12]);
+        let stary = hermes.join(&sha('b')[..12]);
+        zapisz(&biezacy.join("plik"), "biezacy");
+        zapisz(&stary.join("plik"), "stary");
+        let pm = hermes.join("installs").join("klucz");
+        let venv = pm
+            .join("environments")
+            .join("00000000-0000-0000-0000-000000000001")
+            .join("venv");
+        let python = venv.join("bin").join("python");
+        zapisz(&python, "");
+        zapisz(&hermes.join("cache").join("pobrane").join("a.bin"), "cache");
+        zapisz(&hermes.join("logs").join("pm.log"), "log");
+        // Stary układ current.json: jest checkout Hermesa, bez pól hermes_python i hermes_pm.
+        zapisz(
+            &u.program.join("current.json"),
+            &json!({"app": tekst_sciezki(&app), "hermes": tekst_sciezki(&biezacy)}).to_string(),
+        );
+        let current = wczytaj_json(&u.program.join("current.json"));
+        assert!(current.get("hermes_python").is_none());
+        assert!(current.get("hermes_pm").is_none());
+        let kandydaci = do_sprzatniecia(&u);
+        assert_eq!(
+            kandydaci,
+            vec![stary.clone()],
+            "do sprzątania trafiło coś poza starym checkoutem: {kandydaci:?}"
+        );
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut log = |_t: &str| -> Result<(), BladAkt> { Ok(()) };
+        let mut z = TestZ::nowe();
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let wynik = sprzataj(&mut ctx, &u, &mut z, &mut log, Some(&app), None).unwrap();
+        assert!(!stary.exists(), "stary checkout nie został usunięty");
+        assert!(biezacy.join("plik").is_file(), "bieżący checkout zniknął");
+        assert!(python.is_file(), "aktywne środowisko pm zniknęło");
+        assert!(hermes.join("cache").join("pobrane").join("a.bin").is_file());
+        assert!(hermes.join("logs").join("pm.log").is_file());
+        assert_eq!(wynik["bledy"], json!([]));
+        assert_eq!(wynik["usuniete"], json!([tekst_sciezki(&stary)]));
     }
 
     #[test]

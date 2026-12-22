@@ -1462,12 +1462,16 @@ fn chmod_do_usuniecia(sciezka: &Path, katalog: bool) -> io::Result<()> {
 fn usun_wpis(
     operacja: OperacjaUsun,
     sciezka: &Path,
+    meta: &fs::Metadata,
     bledy: &mut Vec<String>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<bool, BladOd> {
+    let link = meta_jest_linkiem(meta);
     for proba in 0..3 {
         let wynik = match operacja {
-            OperacjaUsun::Unlink => fs::remove_file(sciezka),
+            // Jak `os.unlink`: na Windows dowiązanie do katalogu i junction (także zerwany) usuwa
+            // `RemoveDirectoryW`, więc wybór `Unlink` przy zerwanym junction nie kończy się odmową dostępu.
+            OperacjaUsun::Unlink => crate::przenosne::usun_plik(sciezka),
             OperacjaUsun::Rmdir => fs::remove_dir(sciezka),
             OperacjaUsun::ChmodKatalog => chmod_do_usuniecia(sciezka, true),
         };
@@ -1475,8 +1479,9 @@ fn usun_wpis(
             Ok(()) => return Ok(true),
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(true),
             Err(e) => {
-                if proba == 0 {
-                    let _ = chmod_do_usuniecia(sciezka, sciezka.is_dir());
+                // Chmod na ścieżce dowiązania zmieniłby prawa celu, więc linków nie odblokowujemy.
+                if proba == 0 && !link {
+                    let _ = chmod_do_usuniecia(sciezka, meta.is_dir());
                     continue;
                 }
                 if proba == 2 || !WINDOWS {
@@ -1517,23 +1522,17 @@ fn usun_drzewo_wew(
             return Ok(false);
         }
     };
-    let link = meta_jest_linkiem(&meta);
-    if link {
-        let operacja = if WINDOWS && sciezka.is_dir() {
-            OperacjaUsun::Rmdir
-        } else {
-            OperacjaUsun::Unlink
-        };
-        return usun_wpis(operacja, sciezka, bledy, przerwanie);
+    if meta_jest_linkiem(&meta) {
+        return usun_wpis(OperacjaUsun::Unlink, sciezka, &meta, bledy, przerwanie);
     }
     if !meta.is_dir() {
-        return usun_wpis(OperacjaUsun::Unlink, sciezka, bledy, przerwanie);
+        return usun_wpis(OperacjaUsun::Unlink, sciezka, &meta, bledy, przerwanie);
     }
     let wpisy = match czytaj_katalog(sciezka) {
         Ok(w) => w,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(true),
         Err(e) => {
-            if !usun_wpis(OperacjaUsun::ChmodKatalog, sciezka, bledy, przerwanie)? {
+            if !usun_wpis(OperacjaUsun::ChmodKatalog, sciezka, &meta, bledy, przerwanie)? {
                 let opis = opis_oserror(&e);
                 bledy.push(format!("{}: {opis}", krotka(&tekst_sciezki(sciezka))));
                 return Ok(false);
@@ -1553,7 +1552,7 @@ fn usun_drzewo_wew(
         wszystko = usun_drzewo_wew(&wpis, bledy, zostaw, przerwanie)? && wszystko;
     }
     if wszystko {
-        usun_wpis(OperacjaUsun::Rmdir, sciezka, bledy, przerwanie)
+        usun_wpis(OperacjaUsun::Rmdir, sciezka, &meta, bledy, przerwanie)
     } else {
         Ok(false)
     }
@@ -3986,6 +3985,30 @@ mod testy {
         assert!(wynik && bledy.is_empty());
         assert!(!drzewo.exists());
         assert!(usun_drzewo_z(&k.sciezka().join("nie-ma"), &mut bledy, &[], &mut noop()).unwrap());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn usun_drzewo_z_prawdziwym_junction_na_windows() {
+        let k = Katalog::nowy();
+        let cel = k.sciezka().join("cel");
+        fs::create_dir_all(&cel).unwrap();
+        fs::write(cel.join("cudzy.txt"), "zostaje").unwrap();
+        let cel_zerwany = k.sciezka().join("cel-zerwany");
+        fs::create_dir(&cel_zerwany).unwrap();
+        let drzewo = k.sciezka().join("drzewo");
+        fs::create_dir(&drzewo).unwrap();
+        let link = drzewo.join("link");
+        let zerwany = drzewo.join("zerwany");
+        system::windows::utworz_junction(&cel, &link).unwrap();
+        system::windows::utworz_junction(&cel_zerwany, &zerwany).unwrap();
+        fs::remove_dir(&cel_zerwany).unwrap();
+        let mut bledy = Vec::new();
+        let wynik = usun_drzewo_z(&drzewo, &mut bledy, &[], &mut noop()).unwrap();
+        assert!(wynik, "bledy: {bledy:?}");
+        assert!(bledy.is_empty());
+        assert!(!drzewo.exists());
+        assert_eq!(fs::read(cel.join("cudzy.txt")).unwrap(), b"zostaje");
     }
 
     #[cfg(unix)]

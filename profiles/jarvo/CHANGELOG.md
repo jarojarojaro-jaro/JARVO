@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Polecenie `jarvo` i nadzorca działają jako program w Ruście, `doctor` sprawdza jego SQLite oraz Pythona i SQLite Hermesa, a `jarvo update` obsługuje przejście z wersji Python i powrót.
+- `jarvo update` zachowuje środowisko Hermesa także po `jarvo down`, a profile z wielowierszowymi ustawieniami można odczytać po powrocie do wersji Python.
 - Jarvo działa wyłącznie jako instalacja natywna bez obrazów Dockera, `docker-compose.yml`, kontenerowej części Komputera, skryptów VPS, `bin/jarvo` i gałęzi kontenerowych w rdzeniu panelu oraz `manimgx`.
 - Konwersje do PDF w skillu dokumenty wykonuje wspólny skrypt konwertuj.py.
 - Wtyczka `jarvo-wiedza` udostępnia po stronie serwera wyłącznie trasy używane przez widok Mózg w panelu HQ (`note`, `graph`, `search`, `remark`, `pamiec`).

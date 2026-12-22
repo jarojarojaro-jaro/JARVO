@@ -10,7 +10,7 @@ pub(crate) fn klasa_sqlite(blad: &rusqlite::Error) -> (Rodzaj, &'static str) {
     let rusqlite::Error::SqliteFailure(err, _) = blad else {
         return (Rodzaj::SqliteBaza, "DatabaseError");
     };
-    match err.extended_code & 0xff {
+    match err.extended_code.get() & 0xff {
         2 | 12 => (Rodzaj::SqliteWewnetrzny, "InternalError"),
         5 => (Rodzaj::SqliteZajety, "OperationalError"),
         7 => (Rodzaj::SqlitePamiec, "MemoryError"),

@@ -392,6 +392,23 @@ fn srodowisko_env(u: &Uklad, env: &Value) -> Result<Value, Blad> {
     crate::srodowisko::srodowisko(u, env, None, None, None)
 }
 
+/// Środowisko procesu wiedzy z modelem (`kompilacja.py`, `wiedza.py klucze`): środowisko Jarva bez
+/// `HERMES_YOLO_MODE`, z `HERMES_HOME` profilu, `HERMES_SRC`, UTF-8 i profilem zadania.
+pub fn srodowisko_z_modelem(u: &Uklad, env: &Value) -> Result<Value, Blad> {
+    let mut e = srodowisko_env(u, env)?;
+    usun_z_env(&mut e, "HERMES_YOLO_MODE");
+    if profil(u).is_dir() {
+        ustaw_w_env(&mut e, "HERMES_HOME", &tekst_sciezki(&profil(u)));
+    }
+    if let Some(c) = checkout(u) {
+        ustaw_w_env(&mut e, "HERMES_SRC", &tekst_sciezki(&c));
+    }
+    ustaw_w_env(&mut e, "PYTHONUTF8", "1");
+    ustaw_w_env(&mut e, "PYTHONIOENCODING", "utf-8");
+    ustaw_w_env(&mut e, "JARVO_WIEDZA_PROFIL", PROFIL);
+    Ok(e)
+}
+
 pub fn archiwizuj_briefy<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -> Result<Vec<String>, E> {
     let plik = zlacz_wiele(&profil(u), &["scripts", "briefy.py"]);
     if !(plik.is_file() && skarbiec(u).is_dir()) {
@@ -449,32 +466,9 @@ pub fn proces_z_modelem<E: BladOperacji, O: Operacje<E>>(
         Some(p) => p,
         None => PathBuf::from(op.python_wykonywalny()?),
     };
-    let plik_skryptu = zlacz(&zlacz(&app, "wiedza"), skrypt);
-    let mut argv = vec![
-        tekst_sciezki(&python),
-        "-I".to_owned(),
-        "-X".to_owned(),
-        "utf8".to_owned(),
-        tekst_sciezki(&plik_skryptu),
-        "--skarbiec".to_owned(),
-        tekst_sciezki(&skarbiec(u)),
-        "--stan".to_owned(),
-        tekst_sciezki(&stan_skarbca(u)),
-    ];
-    argv.extend(argumenty.iter().cloned());
-    let mut e = srodowisko_env(u, env)?;
-    usun_z_env(&mut e, "HERMES_YOLO_MODE");
-    if profil(u).is_dir() {
-        ustaw_w_env(&mut e, "HERMES_HOME", &tekst_sciezki(&profil(u)));
-    }
-    let checkout = checkout(u);
-    if let Some(c) = &checkout {
-        ustaw_w_env(&mut e, "HERMES_SRC", &tekst_sciezki(c));
-    }
-    ustaw_w_env(&mut e, "PYTHONUTF8", "1");
-    ustaw_w_env(&mut e, "PYTHONIOENCODING", "utf-8");
-    ustaw_w_env(&mut e, "JARVO_WIEDZA_PROFIL", PROFIL);
-    let cwd = checkout.filter(|c| c.is_dir());
+    let argv = crate::wywolania::wiedza_z_modelem(&python, &app, skrypt, &skarbiec(u), &stan_skarbca(u), argumenty);
+    let e = srodowisko_z_modelem(u, env)?;
+    let cwd = checkout(u).filter(|c| c.is_dir());
     Ok((argv, e, cwd))
 }
 

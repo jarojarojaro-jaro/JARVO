@@ -218,6 +218,14 @@ pub trait Operacje<E: BladOperacji> {
         brand: Option<&Path>,
         log: &mut dyn FnMut(&str) -> Result<(), E>,
     ) -> Result<PathBuf, E>;
+    /// `dist_jarva`: czy łatkę dashboardu robi wbudowany `jarvo_branding::patch` (bez `patch_dashboard.py` i Pythona).
+    fn branding_natywny(&self) -> bool {
+        false
+    }
+    /// `dist_jarva`: natywna łatka dashboardu (`jarvo_branding::patch`), gdy `branding_natywny()`.
+    fn zalataj_dashboard(&mut self, _app: &Path, _dist: &Path, _brand: &Path) -> Result<(), E> {
+        Err(Blad::komunikat(Rodzaj::Hermes, "brak natywnej łatki dashboardu").into())
+    }
     /// `_ma_konsole`: czy proces ma konsolę (Windows).
     fn ma_konsole(&mut self) -> Result<bool, E>;
     /// `PRZERWA_GIT_S` z modułu.
@@ -1036,6 +1044,8 @@ pub fn sklep_pm(u: &Uklad) -> PathBuf {
 pub fn env_pm(checkout: &Path, env: &EnvMap) -> EnvMap {
     let mut wynik = bez(&baza(env), &["UV_", "HERMES_", "NPM_", "PNPM_", "PYTHON"], &UV_ZOSTAJE);
     ustaw(&mut wynik, "HERMES_HOME", &tekst_sciezki(&dom_pm(checkout)));
+    // Windows ARM64: pm buduje OpenSSL przez vcpkg; bez cache archiwów vcpkg nie zapisuje nic poza drzewem instalacji.
+    ustaw(&mut wynik, "VCPKG_BINARY_SOURCES", "clear");
     ustaw(&mut wynik, "PYTHONUTF8", "1");
     ustaw(&mut wynik, "PYTHONIOENCODING", "utf-8");
     wynik
@@ -2195,8 +2205,9 @@ pub fn dist_jarva_core<E: BladOperacji>(
         Some(b) => system::pathlib(b.as_os_str()),
         None => dolacz(&system::pathlib(app.as_os_str()), "branding"),
     };
+    let natywnie = op.branding_natywny();
     let latka = dolacz(&brand, "patch_dashboard.py");
-    if !latka.is_file() {
+    if (!natywnie && !latka.is_file()) || (natywnie && !brand.is_dir()) {
         log(&format!(
             "Hermes: UWAGA: nie ma {}, więc panel dostaje front Hermesa bez brandingu Jarva.",
             tekst_sciezki(&latka)
@@ -2230,26 +2241,39 @@ pub fn dist_jarva_core<E: BladOperacji>(
         fs::create_dir_all(&katalog).map_err(|e| Blad::systemu(e, &katalog))?;
         kopiuj_drzewo(&dist, &nowy, &mut *przerwanie)?;
         log("Hermes: łatki Jarva we froncie panelu (powłoka /jarvo, marka, polski, bez „Update Hermes”)…")?;
-        let python = op.python()?;
-        let argv = vec![
-            python,
-            "-I".to_owned(),
-            "-X".to_owned(),
-            "utf8".to_owned(),
-            tekst_sciezki(&latka),
-            tekst_sciezki(&brand),
-            "--web".to_owned(),
-            tekst_sciezki(&nowy),
-            "--natywnie".to_owned(),
-        ];
-        let env = baza(&op.env_procesu()?);
-        let (kod, ogon) = match op.strumien(&argv, &brand, &env, log, Some(Przemilcz::Latki)) {
-            Ok(w) => w,
-            Err(e) => {
-                let Some(tekst) = e.hermes() else {
-                    return Err(e);
-                };
-                (-1, vec![tekst])
+        let (kod, ogon) = if natywnie {
+            match op.zalataj_dashboard(app, &nowy, &brand) {
+                Ok(()) => (0, Vec::new()),
+                Err(e) => {
+                    let tekst = e
+                        .hermes()
+                        .or_else(|| e.oserror())
+                        .unwrap_or_else(|| "nieznany błąd łatki dashboardu".to_owned());
+                    (1, vec![tekst])
+                }
+            }
+        } else {
+            let python = op.python()?;
+            let argv = vec![
+                python,
+                "-I".to_owned(),
+                "-X".to_owned(),
+                "utf8".to_owned(),
+                tekst_sciezki(&latka),
+                tekst_sciezki(&brand),
+                "--web".to_owned(),
+                tekst_sciezki(&nowy),
+                "--natywnie".to_owned(),
+            ];
+            let env = baza(&op.env_procesu()?);
+            match op.strumien(&argv, &brand, &env, log, Some(Przemilcz::Latki)) {
+                Ok(w) => w,
+                Err(e) => {
+                    let Some(tekst) = e.hermes() else {
+                        return Err(e);
+                    };
+                    (-1, vec![tekst])
+                }
             }
         };
         if kod != 0 {
@@ -3580,6 +3604,7 @@ mod testy {
             ("HERMES_HOME", "/prywatny"),
             ("NPM_CONFIG_REGISTRY", "https://zly"),
             ("PYTHONPATH", "/obce"),
+            ("VCPKG_BINARY_SOURCES", "files,/cudzy"),
         ]);
         let eg = env_git(checkout.parent().unwrap(), &env);
         assert!(!eg.contains_key("GIT_DIR"));
@@ -3597,6 +3622,7 @@ mod testy {
             ep.get("HERMES_HOME").and_then(Value::as_str),
             Some(tekst_sciezki(checkout.parent().unwrap()).as_str())
         );
+        assert_eq!(ep.get("VCPKG_BINARY_SOURCES").and_then(Value::as_str), Some("clear"));
         assert_eq!(ep.get("PYTHONUTF8").and_then(Value::as_str), Some("1"));
         assert_eq!(ep.get("PYTHONIOENCODING").and_then(Value::as_str), Some("utf-8"));
         assert_eq!(ep.get("UV_NATIVE_TLS").and_then(Value::as_str), Some("1"));

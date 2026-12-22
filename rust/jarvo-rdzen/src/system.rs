@@ -8,6 +8,9 @@ use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+use regex::Regex;
 
 use crate::blad::{Blad, Rodzaj};
 
@@ -101,7 +104,20 @@ pub fn py_split(s: &str) -> impl Iterator<Item = &str> {
     s.split(py_isspace).filter(|c| !c.is_empty())
 }
 
-/// `repr(napis)` jak w Pythonie: cudzysłów pojedynczy, chyba że napis ma `'` bez `"`, znaki sterujące jako ucieczki.
+// `str.isprintable()` z Pythona: znaki z kategorii Unicode C i Z poza spacją ASCII.
+static RE_NIEDRUKOWALNY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\A[\p{C}\p{Z}]\z").expect("wzorzec znaku niedrukowalnego"));
+
+fn czy_niedrukowalny_python(znak: char) -> bool {
+    if znak.is_ascii() {
+        return znak.is_control();
+    }
+    let mut bufor = [0u8; 4];
+    let tekst: &str = znak.encode_utf8(&mut bufor);
+    RE_NIEDRUKOWALNY.is_match(tekst)
+}
+
+/// `repr(napis)` jak w Pythonie: cudzysłów pojedynczy, chyba że napis ma `'` bez `"`, znaki niedrukowalne jako ucieczki.
 pub fn repr_napisu(s: &str) -> String {
     let cudzyslow = if s.contains('\'') && !s.contains('"') {
         '"'
@@ -120,11 +136,7 @@ pub fn repr_napisu(s: &str) -> String {
                 wynik.push('\\');
                 wynik.push(z);
             }
-            z if z.is_control()
-                || z == '\u{2028}'
-                || z == '\u{2029}'
-                || (z != ' ' && py_isspace(z) && !z.is_ascii()) =>
-            {
+            z if czy_niedrukowalny_python(z) => {
                 let k = u32::from(z);
                 if k < 0x100 {
                     wynik.push_str(&format!("\\x{k:02x}"));
@@ -625,6 +637,7 @@ mod testy {
         assert_eq!(repr_napisu("a'b\""), "'a\\'b\"'");
         assert_eq!(repr_napisu("C:\\x\n"), "'C:\\\\x\\n'");
         assert_eq!(repr_napisu("zażółć\u{7}"), "'zażółć\\x07'");
+        assert_eq!(repr_napisu("a\u{200b}b"), "'a\\u200bb'");
     }
 
     #[cfg(unix)]

@@ -2,14 +2,16 @@
 //! Odpowiedniki `srodowisko.wczytaj_json` i `biezace` oraz `instalator.katalog_aplikacji`, `wersja_aplikacji`
 //! i `head_gita` dla tego jednego polecenia; te moduły przejdą do jarvo-rdzen w częściach 3 i 4.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_rdzen::fundament::json::{tekst_pythona, typ_pythona};
 use jarvo_rdzen::manifest;
-use jarvo_rdzen::przenosne::nowe_linie;
+use jarvo_rdzen::przenosne::{self, Kodowanie, nowe_linie};
 use jarvo_rdzen::{Blad, system};
 use serde_json::Value;
+use serde_json::value::RawValue;
 
 /// Wyjątek, który w Pythonie przerywał polecenie (`BŁĄD: <klasa>: <komunikat>`).
 #[derive(Debug, PartialEq, Eq)]
@@ -50,25 +52,61 @@ impl Awaria {
 
 /// Katalog aplikacji według bieżącej wersji albo kodu uruchomionego polecenia.
 pub fn katalog_aplikacji(program: &Path, kod: &Path) -> Result<PathBuf, Awaria> {
-    let biezace = jarvo_rdzen::srodowisko::biezace_programu(program);
-    match biezace.get("app") {
-        Some(Value::String(app)) if !app.is_empty() => {
-            let app = system::pathlib(app.as_ref());
-            Ok(if app.join("jarvo").join("start.py").is_file() {
-                app
-            } else {
-                kod.to_path_buf()
-            })
+    let Ok(tekst) = przenosne::czytaj_tekst(&program.join("current.json"), Kodowanie::Utf8Sig, 10) else {
+        return Ok(kod.to_path_buf());
+    };
+    let Ok(pola) = serde_json::from_str::<HashMap<String, &RawValue>>(&tekst) else {
+        return Ok(kod.to_path_buf());
+    };
+    let Some(raw) = pola.get("app") else {
+        return Ok(kod.to_path_buf());
+    };
+    let zapis = raw.get();
+    let typ = match zapis.as_bytes()[0] {
+        b'"' => {
+            let Ok(app) = serde_json::from_str::<String>(zapis) else {
+                return Ok(kod.to_path_buf());
+            };
+            if !app.is_empty() {
+                let app = system::pathlib(app.as_ref());
+                if app.join("jarvo").join("start.py").is_file() {
+                    return Ok(app);
+                }
+            }
+            return Ok(kod.to_path_buf());
         }
-        Some(inne) if prawdziwa(inne) => Err(Awaria {
-            klasa: "TypeError",
-            komunikat: format!(
-                "argument should be a str or an os.PathLike object where __fspath__ returns a str, not '{}'",
-                typ_pythona(inne)
-            ),
-        }),
-        _ => Ok(kod.to_path_buf()),
-    }
+        b'[' | b'{' => {
+            if zapis[1..zapis.len() - 1].trim().is_empty() {
+                return Ok(kod.to_path_buf());
+            }
+            if zapis.as_bytes()[0] == b'[' { "list" } else { "dict" }
+        }
+        b't' | b'f' | b'n' => {
+            if zapis != "true" {
+                return Ok(kod.to_path_buf());
+            }
+            "bool"
+        }
+        _ => {
+            let Ok(liczba) = zapis.parse::<f64>() else {
+                return Ok(kod.to_path_buf());
+            };
+            if liczba == 0.0 {
+                return Ok(kod.to_path_buf());
+            }
+            if zapis.bytes().any(|b| matches!(b, b'.' | b'e' | b'E')) {
+                "float"
+            } else {
+                "int"
+            }
+        }
+    };
+    Err(Awaria {
+        klasa: "TypeError",
+        komunikat: format!(
+            "argument should be a str or an os.PathLike object where __fspath__ returns a str, not '{typ}'"
+        ),
+    })
 }
 
 /// Cały plik jako tekst UTF-8 jak `Path.read_text(encoding="utf-8")` (bez ponawiania).
@@ -273,6 +311,20 @@ mod testy {
         assert_eq!(katalog_aplikacji(&program, &kod).unwrap(), app);
         fs::write(program.join("current.json"), "{\"app\": 5}").unwrap();
         assert_eq!(katalog_aplikacji(&program, &kod).unwrap_err().klasa, "TypeError");
+        fs::write(program.join("current.json"), "{\"app\": 1180591620717411303424}").unwrap();
+        let blad = katalog_aplikacji(&program, &kod).unwrap_err();
+        assert_eq!(blad.klasa, "TypeError");
+        assert!(blad.komunikat.ends_with("not 'int'"), "{}", blad.komunikat);
+        fs::write(program.join("current.json"), "{\"app\": 1.5}").unwrap();
+        assert!(katalog_aplikacji(&program, &kod).unwrap_err().komunikat.ends_with("not 'float'"));
+        fs::write(program.join("current.json"), "{\"app\": 1e3}").unwrap();
+        assert!(katalog_aplikacji(&program, &kod).unwrap_err().komunikat.ends_with("not 'float'"));
+        fs::write(
+            program.join("current.json"),
+            "{\"x\":{\"app\":1.5},\"\\u0061pp\":1180591620717411303424}",
+        )
+        .unwrap();
+        assert!(katalog_aplikacji(&program, &kod).unwrap_err().komunikat.ends_with("not 'int'"));
         fs::write(program.join("current.json"), "[1]").unwrap();
         assert_eq!(katalog_aplikacji(&program, &kod).unwrap(), kod);
     }
