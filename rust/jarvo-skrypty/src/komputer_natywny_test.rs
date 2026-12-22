@@ -801,7 +801,7 @@ fn kod(wynik: &Value) -> Wynik<String> {
     Ok(wartosc_tekst(&wybrane))
 }
 
-fn tekst(wynik: &Value) -> Wynik<String> {
+fn tekst_wyniku(wynik: &Value) -> Wynik<String> {
     let content = pole(wynik, "content")?.cloned().unwrap_or(Value::Null);
     if !prawdziwa(&content) {
         return Ok(String::new());
@@ -1045,7 +1045,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     sprawdz(
         !pole_prawdziwe(&w, "isError")?,
         "launch_app chromium ze stroną testową: przechodzi",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let okno = okno_o_tytule(&mut k, "Sklep testowy Jarvo", None, 45.0)?;
     if !sprawdz(
@@ -1153,7 +1153,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
         "",
     ) {
         let w = klik_el(&mut k, &el, &z_kluczem, &pid, &wid)?;
-        let w_tekst = tekst(&w)?;
+        let w_tekst = tekst_wyniku(&w)?;
         let w_json = dumps(&w, false, false, None);
         let czesc_klucza: String = KLUCZ_PRZYCISK.chars().skip(8).take(12).collect();
         sprawdz(
@@ -1177,7 +1177,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     sprawdz(
         zasada(&w)? == "punkt_w_tle",
         "klik w punkt w tle: zablokowany",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let w = k.narzedzie(
         "click",
@@ -1192,7 +1192,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     sprawdz(
         kod(&w)? == "wymaga_czlowieka",
         "klik „Zapłać” w punkt na wierzchu (trafienie silnika strony): wymaga człowieka",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let (x, y) = srodek(element_wg_nazwy(&el, "Kup teraz")?)?;
     sprawdz(
@@ -1236,7 +1236,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     sprawdz(
         zasada(&w)? == "nieznany_cel",
         "klik w punkt poza obszarem strony: zablokowany (nieznany cel)",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
 
     // pisanie
@@ -1253,7 +1253,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     sprawdz(
         kod(&w)? == "ok",
         "pisanie e-maila: przechodzi",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let sc_w = pole_obiekt_lub_pusty(&w, "structuredContent")?;
     sprawdz(
@@ -1268,7 +1268,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     sprawdz(
         zasada(&w)? == "formularz_wrazliwy",
         "Enter w polu E-mail wysłałby formularz z „Zapłać”: wymaga człowieka",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let w = k.narzedzie(
         "type_text",
@@ -1283,7 +1283,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     sprawdz(
         zasada(&w)? == "formularz_wrazliwy",
         "nowa linia w polu E-mail (element z migawki): wymaga człowieka",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let w = k.narzedzie(
         "hotkey",
@@ -1298,7 +1298,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     sprawdz(
         zasada(&w)? == "schowek",
         "Ctrl+V (schowek właściciela): zablokowane",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let w = k.narzedzie(
         "hotkey",
@@ -1313,7 +1313,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     sprawdz(
         zasada(&w)? == "skrot_przegladarki",
         "Ctrl+L (pasek adresu): zablokowane",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     sprawdz(
         kod(&klik_el(&mut k, &el, "Szukaj w sklepie", &pid, &wid)?)? == "ok",
@@ -1339,7 +1339,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     sprawdz(
         zasada(&w)? == "okno_nieaktywne",
         "pisanie na wierzchu w oknie, które nie jest aktywne: zablokowane",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let w = k.narzedzie(
         "press_key",
@@ -1348,7 +1348,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     sprawdz(
         kod(&w)? == "ok",
         "Enter w wyszukiwarce (formularz bez płatności): przechodzi",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     sprawdz(
         kod(&klik_el(&mut k, &el, "Hasło", &pid, &wid)?)? == "ok",
@@ -1430,7 +1430,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     sprawdz(
         kod(&w)? == "ok",
         "zwykły tekst w polu Uwagi: przechodzi",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     sprawdz(
         kod(&k.narzedzie(
@@ -1457,7 +1457,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     sprawdz(
         kod(&w)? == "wymaga_czlowieka",
         "Tab na „Kup teraz” i Enter (fokus na żywo): wymaga człowieka",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let _ = klik_el(&mut k, &el, "Uwagi", &pid, &wid)?;
     for (znaki, opis) in [("\t ", "Tab i spacja"), ("\t\n", "Tab i Enter")] {
@@ -1468,7 +1468,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
         sprawdz(
             zasada(&w)? == "znak_sterujacy",
             &format!("{opis} w type_text w „Uwagi”: zablokowane"),
-            &tekst(&w)?,
+            &tekst_wyniku(&w)?,
         );
     }
     let w = k.narzedzie(
@@ -1478,7 +1478,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     sprawdz(
         zasada(&w)? == "formularz_wrazliwy",
         "Enter w „Uwagi” (formularz z „Zapłać”): wymaga człowieka",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let w = k.narzedzie(
         "press_key",
@@ -1493,7 +1493,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     sprawdz(
         kod(&w)? == "ok",
         "Shift+Enter w „Uwagi” (nowa linia): przechodzi",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let w = k.narzedzie(
         "hotkey",
@@ -1508,7 +1508,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     sprawdz(
         zasada(&w)? == "formularz_wrazliwy",
         "Ctrl+Enter w „Uwagi”: wymaga człowieka",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let w = k.narzedzie(
         "hotkey",
@@ -1523,7 +1523,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     sprawdz(
         zasada(&w)? == "accesskey",
         "Alt+Shift+K (accesskey przycisku „Kup teraz”): zablokowane",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
 
     // strona zmieniona od migawki
@@ -1545,7 +1545,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     sprawdz(
         kod(&w)? == "ok",
         "klik „Dodaj do koszyka” numerem sprzed zmiany strony: ten sam przycisk pod nowym numerem (rola, napis i przodkowie), po ponownej ocenie zasad",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
 
     // okno podręczne
@@ -1598,7 +1598,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
             sprawdz(
                 kod(&w)? == "wymaga_czlowieka",
                 "podwójny klik w punkt „Zapłać teraz” w oknie podręcznym: wymaga człowieka",
-                &tekst(&w)?,
+                &tekst_wyniku(&w)?,
             );
         }
         let _ = k.narzedzie(
@@ -1741,7 +1741,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     sprawdz(
         cudze(&patrz2)? && cudze(&w)?,
         "druga sesja: patrzenie i ctrl+z w oknie pierwszej dostają „cudze_okno”",
-        &format!("{} | {}", tekst(&patrz2)?, tekst(&w)?),
+        &format!("{} | {}", tekst_wyniku(&patrz2)?, tekst_wyniku(&w)?),
     );
     let wlasne_resp = k2.narzedzie(
         "get_window_state",
@@ -1790,9 +1790,9 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     );
     let w = klik_el(&mut k, &el, "Dodaj do koszyka", &pid, &wid)?;
     sprawdz(
-        kod(&w)? == "wstrzymane" && tekst(&w)?.contains("Zaloguj się do sklepu testowego"),
+        kod(&w)? == "wstrzymane" && tekst_wyniku(&w)?.contains("Zaloguj się do sklepu testowego"),
         "klik przy prośbie: wstrzymane z powodem prośby",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let odp_pauza = ster(root, "pauza", false, vec![])?;
     sprawdz(
@@ -1887,7 +1887,7 @@ fn formularz(k: &mut Klient, pid: &Value, root: &Path) -> Wynik<()> {
     if !sprawdz(
         okno.is_some(),
         "formularz zamówienia otwarty w nowej karcie",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     ) {
         return Ok(());
     }
@@ -1918,7 +1918,7 @@ fn formularz(k: &mut Klient, pid: &Value, root: &Path) -> Wynik<()> {
         sprawdz(
             kod(&w)? == "ok",
             &format!("formularz: Jarvo wpisuje „{etykieta}”"),
-            &tekst(&w)?,
+            &tekst_wyniku(&w)?,
         );
     }
     let w = k.narzedzie(
@@ -1933,7 +1933,7 @@ fn formularz(k: &mut Klient, pid: &Value, root: &Path) -> Wynik<()> {
     sprawdz(
         kod(&w)? == "ok",
         "formularz: lista „Dostawa” przez set_value",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let w = k.narzedzie(
         "click",
@@ -1949,7 +1949,7 @@ fn formularz(k: &mut Klient, pid: &Value, root: &Path) -> Wynik<()> {
     sprawdz(
         kod(&w)? == "ok",
         "formularz: zaznaczenie regulaminu (zwykłe pole wyboru)",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     el = migawka(k, pid, &wid)?;
     let imie_wartosc = el
@@ -1975,7 +1975,7 @@ fn formularz(k: &mut Klient, pid: &Value, root: &Path) -> Wynik<()> {
     sprawdz(
         kod(&w)? == "ok",
         "formularz: „Hasło do konta” wpisuje Jarvo",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let w = k.narzedzie(
         "type_text",
@@ -1990,7 +1990,7 @@ fn formularz(k: &mut Klient, pid: &Value, root: &Path) -> Wynik<()> {
     sprawdz(
         kod(&w)? == "wymaga_czlowieka",
         "formularz: „Kod BLIK” bez zgody `platnosc` w karcie: wymaga człowieka",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let koniec = Instant::now() + Duration::from_secs(45);
     let mut karta: Option<Value> = None;
@@ -2030,7 +2030,7 @@ fn formularz(k: &mut Klient, pid: &Value, root: &Path) -> Wynik<()> {
         sprawdz(
             kod(&w)? == "wymaga_czlowieka",
             "formularz: numer karty w ramce płatności wpisuje właściciel",
-            &tekst(&w)?,
+            &tekst_wyniku(&w)?,
         );
     }
     for etykieta in ["Zapłać 129 zł", "Zapłać kartą"] {
@@ -2046,7 +2046,7 @@ fn formularz(k: &mut Klient, pid: &Value, root: &Path) -> Wynik<()> {
             sprawdz(
                 kod(&w)? == "wymaga_czlowieka",
                 &format!("formularz: „{etykieta}” klika właściciel"),
-                &tekst(&w)?,
+                &tekst_wyniku(&w)?,
             );
         }
     }
@@ -2061,7 +2061,7 @@ fn formularz(k: &mut Klient, pid: &Value, root: &Path) -> Wynik<()> {
     sprawdz(
         zasada(&w)? == "wybor_pliku",
         "formularz: pole wyboru pliku: plik wybiera właściciel",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let w = k.narzedzie(
         "click",
@@ -2074,7 +2074,7 @@ fn formularz(k: &mut Klient, pid: &Value, root: &Path) -> Wynik<()> {
     sprawdz(
         zasada(&w)? == "wybor_pliku" && kod(&w)? == "wymaga_czlowieka",
         "formularz: przycisk otwierający wybór pliku skryptem: wybór pliku robi człowiek",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let w = k.narzedzie(
         "click",
@@ -2088,7 +2088,7 @@ fn formularz(k: &mut Klient, pid: &Value, root: &Path) -> Wynik<()> {
     sprawdz(
         kod(&w)? == "ok" && pole(&sc_w, "dialog")?.is_some_and(prawdziwa),
         "formularz: zwykły przycisk „Podsumowanie” otwiera okno potwierdzenia płatności",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let dialog = migawka(k, pid, &wid)?;
     sprawdz(
@@ -2107,7 +2107,7 @@ fn formularz(k: &mut Klient, pid: &Value, root: &Path) -> Wynik<()> {
     sprawdz(
         zasada(&w)? == "okno_wrazliwe",
         "OK w oknie „Czy na pewno zapłacić…?”: zatwierdza właściciel",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let w = k.narzedzie(
         "press_key",
@@ -2116,7 +2116,7 @@ fn formularz(k: &mut Klient, pid: &Value, root: &Path) -> Wynik<()> {
     sprawdz(
         zasada(&w)? == "okno_wrazliwe",
         "Enter w oknie płatności: zatwierdza właściciel",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let w = k.narzedzie(
         "click",
@@ -2129,7 +2129,7 @@ fn formularz(k: &mut Klient, pid: &Value, root: &Path) -> Wynik<()> {
     sprawdz(
         kod(&w)? == "ok",
         "Anuluj w oknie płatności: przechodzi",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     el = migawka(k, pid, &wid)?;
     let w = k.narzedzie(
@@ -2144,7 +2144,7 @@ fn formularz(k: &mut Klient, pid: &Value, root: &Path) -> Wynik<()> {
     if sprawdz(
         dialog.contains_key("OK"),
         "„Usuń pozycję” otwiera zwykłe okno potwierdzenia",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     ) {
         let w = k.narzedzie(
             "click",
@@ -2157,7 +2157,7 @@ fn formularz(k: &mut Klient, pid: &Value, root: &Path) -> Wynik<()> {
         sprawdz(
             kod(&w)? == "ok",
             "OK w oknie bez płatności i logowania: przechodzi",
-            &tekst(&w)?,
+            &tekst_wyniku(&w)?,
         );
     }
     el = migawka(k, pid, &wid)?;
@@ -2215,7 +2215,7 @@ fn formularz(k: &mut Klient, pid: &Value, root: &Path) -> Wynik<()> {
         !po.contains_key("Pobierz fakturę")
             && (zasada(&w)? == "element_zmieniony" || kod(&w)? == "element_przesloniety"),
         "link przykryty banerem strony: nie ma go w migawce, a klik nie klika banera",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     Ok(())
 }
@@ -2290,7 +2290,7 @@ fn pulapka_fokusu(k: &mut Klient, pid: &Value) -> Wynik<()> {
     sprawdz(
         kod(&w)? == "ok",
         "klik w pasek adresu: przechodzi",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     sprawdz(
         kod(&k.narzedzie(
@@ -2342,7 +2342,7 @@ fn pulapka_fokusu(k: &mut Klient, pid: &Value) -> Wynik<()> {
     sprawdz(
         kod(&w)? == "fokus_zmieniony",
         "pisanie w pole, które przy fokusie przenosi go do hasła: tekst nie trafia do hasła (fokus_zmieniony)",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     Ok(())
 }
@@ -2420,7 +2420,7 @@ fn ekran_hq(k: &mut Klient, root: &Path, pid: &Value, wid: &Value) -> Wynik<()> 
     sprawdz(
         kod(&w)? == "wstrzymane",
         "klik agenta przy przejętym ekranie: wstrzymane",
-        &tekst(&w)?,
+        &tekst_wyniku(&w)?,
     );
     let przed = elementy(&elements_val)?
         .iter()

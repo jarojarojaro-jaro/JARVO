@@ -826,7 +826,6 @@ impl Tokenizer {
                         self.i += 1;
                     }
                     if !kropka && self.i < self.z.len() && self.z[self.i] == '.' {
-                        kropka = true;
                         self.i += 1;
                         while self.i < self.z.len()
                             && (self.z[self.i].is_ascii_digit() || self.z[self.i] == '_')

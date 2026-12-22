@@ -925,9 +925,7 @@ fn cloud(a: &mut Px, x: i32, y: i32, w: i32, c: Kolor, hi: Option<Kolor>, rng: &
     for kk in 0..n {
         let q = x + py_round(f64::from(kk) * f64::from(w) / f64::from(n));
         let r = 3
-            + py_round(
-                (5.0 * (((f64::from(kk) + 0.6) / f64::from(n)) * std::f64::consts::PI).sin()),
-            )
+            + py_round(5.0 * (((f64::from(kk) + 0.6) / f64::from(n)) * std::f64::consts::PI).sin())
             + rng.randint(0, 2);
         for j in 0..r {
             let t = f64::from(j) / f64::from(r);
@@ -1319,7 +1317,7 @@ fn term(rng: &mut PyRandom) -> (Px, Px) {
     }
     let mut pl = Px::new(60, 40, None);
     for (ang, ln, c, hi) in [
-        (-2.75, 19, "l1", "l2"),
+        (-2.75_f64, 19, "l1", "l2"),
         (-0.4, 19, "l1", "l2"),
         (-2.25, 23, "l2", "l3"),
         (-0.9, 23, "l2", "l3"),
@@ -1575,7 +1573,7 @@ fn plan() -> (Px, Px) {
     a.rect(517, y + 11, 10, 18, k("w2"));
     pin(&mut a, 540, y + 6, 32, 40, k("w0"));
     for kk in 0..6 {
-        a.rect(545, y + 14 + kk * 5, [22, 16, 22, 19, 22, 11][kk], 1, k("m5"));
+        a.rect(545, y + 14 + kk * 5, [22, 16, 22, 19, 22, 11][kk as usize], 1, k("m5"));
     }
     pin(&mut a, 498, y + 42, 32, 28, k("m2"));
     for kk in 0..7 {
@@ -1743,7 +1741,7 @@ fn build(rng: &mut PyRandom) -> (Px, Px) {
         None,
     );
     for kk in 0..3 {
-        a.rect(499 + kk * 7, f - h + 10, 4, 4, k(["l3", "l3", "c4"][kk]));
+        a.rect(499 + kk * 7, f - h + 10, 4, 4, k(["l3", "l3", "c4"][kk as usize]));
     }
     a.rect(526, f - h + 10, 24, 4, k("m1"));
     a.rect(526, f - h + 10, 15, 4, k("l3"));
