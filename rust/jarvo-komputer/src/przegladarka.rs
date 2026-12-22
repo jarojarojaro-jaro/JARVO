@@ -8,9 +8,9 @@ use std::io::{self, Read};
 use std::path::Path;
 use std::process::Command;
 use std::sync::LazyLock;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
 #[cfg(unix)]
 use std::time::Instant;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use jarvo_rdzen::chrome;
 use jarvo_rdzen::fundament::json::{dumps, prawdziwa, tekst_pythona};
