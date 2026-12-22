@@ -27,6 +27,7 @@ use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, wartosc_cyfry};
 use jarvo_fundament::sqlite::{self, czy_blad_sqlite};
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::zloz;
+use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
 use jarvo_logika_panelu::hq_budzenia;
 use jarvo_logika_panelu::hq_czytnik_omp::{self, Czytnik as CzytnikOmp};
@@ -51,7 +52,7 @@ const ZLY_KURSOR_PL: &str = "Zły kursor osi czasu.";
 const ZLY_KURSOR_EN: &str = "Bad timeline cursor.";
 const PUSTO_PL: &str = "Wybierz rozmowy do eksportu.";
 const PUSTO_EN: &str = "Select conversations to export.";
-const WZOR_SCIEZKI: &str = r#"[^\s,;"'<>()\[\]{}`]+"#;
+const WZOR_SCIEZKI: &str = r#"[^\s\x1c-\x1f,;"'<>()\[\]{}`]+"#;
 const PODAGENCI_OKNO_S: f64 = 86400.0;
 const DELEGACJA_WZOR: &str = r"deleg_[0-9a-f]{6,32}";
 use crate::redakcja::{poufny_krok, utajnij_krok};
@@ -140,10 +141,12 @@ static CZYTNIK_OMP: LazyLock<Mutex<CzytnikOmp>> = LazyLock::new(|| Mutex::new(Cz
 
 static DELEGACJA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(DELEGACJA_WZOR).expect("wzór delegacji"));
 
-static RE_LINIA_PODAGENTA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\d{2}:\d{2}:\d{2} (\w+)\s*\| ?(.*)$").expect("wzór linii podagenta"));
-static RE_WYWOLANIE_PODAGENTA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?s)^->\s*([\w.:-]+)\((.*)\)\s*$").expect("wzór wywołania podagenta"));
+static RE_LINIA_PODAGENTA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r"^\d{2}:\d{2}:\d{2} (\w+)\s*\| ?(.*)$")).expect("wzór linii podagenta")
+});
+static RE_WYWOLANIE_PODAGENTA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r"(?s)^->\s*([\w.:-]+)\((.*)\)\s*$")).expect("wzór wywołania podagenta")
+});
 static RE_BLAD_PODAGENTA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\S+ ERROR\b").expect("wzór błędu podagenta"));
 static RE_CZAS_PODAGENTA: LazyLock<Regex> =

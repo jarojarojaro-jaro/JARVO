@@ -6,6 +6,7 @@ use std::fs;
 use std::path::Path;
 use std::sync::LazyLock;
 
+use jarvo_fundament::wzor_py::wzor_py;
 use regex::Regex;
 use serde_json::{Map, Value};
 
@@ -36,7 +37,7 @@ const DUBEL_ODSTEP: f64 = 6.0;
 static FILLER_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\A(y+|e+|ee+m*|m+|h?m+|ym+|em+|uh+m*|um+|eh+m*|ah+|yhm+|mhm+)\z").expect("wzorzec wtrąceń")
 });
-static NONWORD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\W").expect("wzorzec \\W"));
+static NONWORD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"\W")).expect("wzorzec \\W"));
 static KONIEC_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?…](?:\n)?\z").expect("wzorzec końca zdania"));
 static PRZECINEK_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"[,;:–—]["'”»)\]]*(?:\n)?\z"#).expect("wzorzec przecinka"));

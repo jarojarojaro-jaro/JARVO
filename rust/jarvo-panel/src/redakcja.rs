@@ -5,9 +5,32 @@
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
+use fancy_regex::{Regex as FancyRegex, RegexBuilder as FancyRegexBuilder};
 use jarvo_fundament::json::wartosc_cyfry;
+use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
 use jarvo_logika_komputera::infra_zasady;
 use regex::{Captures, Regex};
+
+fn zamien_fancy(
+    re: &FancyRegex,
+    tekst: &str,
+    mut zamiana: impl FnMut(&fancy_regex::Captures<'_>) -> String,
+) -> String {
+    let mut out = String::with_capacity(tekst.len());
+    let mut ostatni = 0usize;
+    for caps in re.captures_iter(tekst) {
+        let caps = caps.expect("redakcja: błąd wzorca");
+        let Some(m) = caps.get(0) else { continue };
+        if m.start() < ostatni {
+            continue;
+        }
+        out.push_str(&tekst[ostatni..m.start()]);
+        out.push_str(&zamiana(&caps));
+        ostatni = m.end();
+    }
+    out.push_str(&tekst[ostatni..]);
+    out
+}
 
 const UKRYTE: &str = "[ukryte]";
 const REDACTED_KEY: &str = "[REDACTED PRIVATE KEY]";
@@ -42,52 +65,51 @@ pub(crate) fn poufny_krok(tekst: &str) -> bool {
 pub(crate) fn utajnij_krok(tekst: &str) -> String {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut t = utajnij(tekst);
-        t = bearer_re()
-            .replace_all(&t, |caps: &Captures| {
-                format!(
-                    "{}{}{UKRYTE}",
-                    caps.get(1).map(|m| m.as_str()).unwrap_or(""),
-                    caps.get(2).map(|m| m.as_str()).unwrap_or("")
-                )
-            })
-            .into_owned();
-        t = przypisanie_re()
-            .replace_all(&t, |caps: &Captures| {
-                let calosc = caps.get(0).map(|m| m.as_str()).unwrap_or("");
-                let prefiks = caps.get(1).map(|m| m.as_str()).unwrap_or("");
-                let wartosc = caps.get(2).map(|m| m.as_str()).unwrap_or("");
-                if wartosc.chars().any(|c| c.is_ascii_alphabetic()) {
-                    format!("{prefiks}{UKRYTE}")
-                } else {
-                    calosc.to_owned()
-                }
-            })
-            .into_owned();
-        t = haslo_w_adresie_re()
-            .replace_all(&t, |caps: &Captures| {
-                format!(
-                    "{}{UKRYTE}{}",
-                    caps.get(1).map(|m| m.as_str()).unwrap_or(""),
-                    caps.get(2).map(|m| m.as_str()).unwrap_or("")
-                )
-            })
-            .into_owned();
+        t = zamien_fancy(bearer_re(), &t, |caps| {
+            format!(
+                "{}{}{UKRYTE}",
+                caps.get(1).map(|m| m.as_str()).unwrap_or(""),
+                caps.get(2).map(|m| m.as_str()).unwrap_or("")
+            )
+        });
+        t = zamien_fancy(przypisanie_re(), &t, |caps| {
+            let calosc = caps.get(0).map(|m| m.as_str()).unwrap_or("");
+            let prefiks = caps.get(1).map(|m| m.as_str()).unwrap_or("");
+            let wartosc = caps.get(2).map(|m| m.as_str()).unwrap_or("");
+            if wartosc.chars().any(|c| c.is_ascii_alphabetic()) {
+                format!("{prefiks}{UKRYTE}")
+            } else {
+                calosc.to_owned()
+            }
+        });
+        t = zamien_fancy(haslo_w_adresie_re(), &t, |caps| {
+            format!(
+                "{}{UKRYTE}{}",
+                caps.get(1).map(|m| m.as_str()).unwrap_or(""),
+                caps.get(2).map(|m| m.as_str()).unwrap_or("")
+            )
+        });
         t
     }))
     .unwrap_or_else(|_| REDACTION_UNAVAILABLE.to_owned())
 }
 
 fn utajnij_wzorce_ochrony(tekst: &str) -> String {
-    let mut wynik = sekrety_re()
-        .replace_all(tekst, |caps: &Captures| {
-            let m = caps.get(0).map(|m| m.as_str()).unwrap_or("");
-            if m.ends_with('\n') {
-                format!("{UKRYTE}\n")
-            } else {
-                UKRYTE.to_owned()
-            }
-        })
-        .into_owned();
+    let mut wynik = String::with_capacity(tekst.len());
+    let mut ostatni = 0usize;
+    for m in sekrety_re().find_iter(tekst) {
+        let m = m.expect("redakcja: błąd wzorca SEKRETY");
+        if m.start() < ostatni {
+            continue;
+        }
+        wynik.push_str(&tekst[ostatni..m.start()]);
+        wynik.push_str(UKRYTE);
+        if m.as_str().ends_with('\n') {
+            wynik.push('\n');
+        }
+        ostatni = m.end();
+    }
+    wynik.push_str(&tekst[ostatni..]);
     for numer in karta_matches(&wynik) {
         let cyfry: String = numer.chars().filter(|c| wartosc_cyfry(*c).is_some()).collect();
         let dlugosc = cyfry.chars().count();
@@ -99,35 +121,53 @@ fn utajnij_wzorce_ochrony(tekst: &str) -> String {
     wynik
 }
 
-fn sekrety_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
+fn sekrety_re() -> &'static FancyRegex {
+    static RE: LazyLock<FancyRegex> = LazyLock::new(|| {
         let wzor = infra_zasady::WZORY_SEKRETOW
+            .iter()
+            .map(|w| {
+                if w.contains(r"[\s\S]") {
+                    (*w).to_owned()
+                } else {
+                    wzor_py_granice(w)
+                }
+            })
+            .collect::<Vec<_>>()
             .join("|")
             .replacen("|$)", r"|(?:\n?\z))", 1);
-        Regex::new(&wzor).expect("wzorzec SEKRETY")
+        FancyRegex::new(&wzor).expect("wzorzec SEKRETY")
     });
     &RE
 }
 
-fn bearer_re() -> &'static Regex {
-    static RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)\b(bearer|basic)(\s+)[A-Za-z0-9._~+/-]{8,}=*").expect("wzorzec bearer"));
+fn bearer_re() -> &'static FancyRegex {
+    static RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+        FancyRegexBuilder::new(&wzor_py_granice(r"\b(bearer|basic)(\s+)[A-Za-z0-9._~+/-]{8,}=*"))
+            .case_insensitive(true)
+            .build()
+            .expect("wzorzec bearer")
+    });
     &RE
 }
 
-fn przypisanie_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
-            r#"(?i)(\b[A-Za-z0-9_.-]*(?:api[_-]?key|secret|token|passw(?:or)?d|pwd|credential|private[_-]?key|access[_-]?key)[A-Za-z0-9_.-]*["']?\s*[:=]\s*["']?)([^\s"',;}]{4,})"#,
-        )
+fn przypisanie_re() -> &'static FancyRegex {
+    static RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+        FancyRegexBuilder::new(&wzor_py_granice(
+            r#"(\b[A-Za-z0-9_.-]*(?:api[_-]?key|secret|token|passw(?:or)?d|pwd|credential|private[_-]?key|access[_-]?key)[A-Za-z0-9_.-]*["']?\s*[:=]\s*["']?)([^\s"',;}]{4,})"#,
+        ))
+        .case_insensitive(true)
+        .build()
         .expect("wzorzec przypisania")
     });
     &RE
 }
 
-fn haslo_w_adresie_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)(\b[a-z][a-z0-9+.-]*://[^:/\s@]+:)[^@/\s]+(@)").expect("wzorzec hasla w adresie")
+fn haslo_w_adresie_re() -> &'static FancyRegex {
+    static RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+        FancyRegexBuilder::new(&wzor_py_granice(r"(\b[a-z][a-z0-9+.-]*://[^:/\s@]+:)[^@/\s]+(@)"))
+            .case_insensitive(true)
+            .build()
+            .expect("wzorzec hasla w adresie")
     });
     &RE
 }
@@ -135,15 +175,15 @@ fn haslo_w_adresie_re() -> &'static Regex {
 fn poufny_krok_wewn(tekst: &str) -> bool {
     plik_poswiadczen_alt1_re().is_match(tekst)
         || plik_poswiadczen_alt2_re().is_match(tekst)
-        || plik_poswiadczen_alt3_re().is_match(tekst)
+        || plik_poswiadczen_alt3_re().is_match(tekst).unwrap_or(true)
         || ma_ssh_bez_wykluczenia(tekst)
 }
 
 fn plik_poswiadczen_alt1_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
+        Regex::new(&wzor_py(
             r#"(?:^|[\s/"'=:(<])(?:[\w.-]*\.env|\.env(?:\.[\w-]+)?|\.envrc|auth\.json|[\w.-]+\.token|body_token|adbkey|state\.db(?:-wal|-shm)?|[\w.-]+\.(?:keystore|jks|p12|pfx|sekret|klucz)|[\w.-]+-token|id_(?:rsa|ed25519|ecdsa|dsa))(?:\z|[\s"';|)&>,])"#,
-        )
+        ))
         .expect("wzorzec plikow poswiadczen 1")
     });
     &RE
@@ -151,19 +191,19 @@ fn plik_poswiadczen_alt1_re() -> &'static Regex {
 
 fn plik_poswiadczen_alt2_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
+        Regex::new(&wzor_py(
             r#"/(?:[\w.-]+\.(?:pem|key)|(?:[\w.-]*[._-])?credentials(?:\.\w+)?|\.netrc|\.git-credentials|\.pypirc|Cookies|Login Data(?: For Account)?|Web Data|Local State)(?:\z|[\s"';|)&>,])"#,
-        )
+        ))
         .expect("wzorzec plikow poswiadczen 2")
     });
     &RE
 }
 
-fn plik_poswiadczen_alt3_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
+fn plik_poswiadczen_alt3_re() -> &'static FancyRegex {
+    static RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+        FancyRegex::new(&wzor_py_granice(
             r"\.secrets/|\.config/gh/|deploy3/|\.vnc/|\.agy-konta/|\.local/share/keyrings/|\.gnupg/|/proc/[^/\s]+/environ\b",
-        )
+        ))
         .expect("wzorzec plikow poswiadczen 3")
     });
     &RE
@@ -174,16 +214,16 @@ fn ssh_po_re() -> &'static Regex {
     &RE
 }
 
-fn ssh_wykluczenie_re() -> &'static Regex {
-    static RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^(?:config\b|[\w.-]+\.pub\b)").expect("wzorzec wykluczenia .ssh"));
+fn ssh_wykluczenie_re() -> &'static FancyRegex {
+    static RE: LazyLock<FancyRegex> =
+        LazyLock::new(|| FancyRegex::new(&wzor_py_granice(r"^(?:config\b|[\w.-]+\.pub\b)")).expect("wzorzec wykluczenia .ssh"));
     &RE
 }
 
 fn ma_ssh_bez_wykluczenia(tekst: &str) -> bool {
     for m in ssh_po_re().find_iter(tekst) {
         let reszta = &tekst[m.end()..];
-        if !ssh_wykluczenie_re().is_match(reszta) {
+        if !ssh_wykluczenie_re().is_match(reszta).unwrap_or(false) {
             return true;
         }
     }
@@ -375,8 +415,9 @@ fn shell_var_ref_pattern() -> &'static str {
 }
 
 fn shell_var_ref_full_re() -> &'static Regex {
-    static RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(&format!(r"\A(?:{})\z", shell_var_ref_pattern())).expect("shell var ref"));
+    static RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(&wzor_py(&format!(r"\A(?:{})\z", shell_var_ref_pattern()))).expect("shell var ref")
+    });
     &RE
 }
 
@@ -467,11 +508,11 @@ fn config_placeholder_re() -> &'static Regex {
 
 fn path_or_var_value_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(&format!(
+        Regex::new(&wzor_py(&format!(
             r"\A(?:{}|\$\(|~|/)(?:[\w./:-]|{})(?:\n)?\z",
             shell_var_ref_pattern(),
             shell_var_ref_pattern()
-        ))
+        )))
         .expect("path or var value")
     });
     &RE
@@ -698,8 +739,9 @@ fn json_key_names() -> &'static str {
 }
 
 fn json_key_names_full_re() -> &'static Regex {
-    static RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(&format!(r"(?i)\A(?:{})\z", json_key_names())).expect("json key names full"));
+    static RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(&wzor_py(&format!(r"(?i)\A(?:{})\z", json_key_names()))).expect("json key names full")
+    });
     &RE
 }
 
@@ -747,8 +789,10 @@ fn is_redaction_marker(full: &str, value_end: usize, value: &str) -> bool {
 
 fn redaction_marker_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\A(?:\*{3}|«redacted(?::[^»\s]*|-secret)»|\[REDACTED(?: PRIVATE KEY\])?)\z")
-            .expect("redaction marker")
+        Regex::new(&wzor_py(
+            r"\A(?:\*{3}|«redacted(?::[^»\s]*|-secret)»|\[REDACTED(?: PRIVATE KEY\])?)\z",
+        ))
+        .expect("redaction marker")
     });
     &RE
 }
@@ -2400,8 +2444,10 @@ fn parse_env_value(s: &str, pos: usize) -> Option<(usize, String, String)> {
 
 fn env_assign_prefix_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"([A-Z0-9_]{0,50}(?:API_?KEY|KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASS|PW|CREDENTIAL|AUTH)[A-Z0-9_]{0,50})\s*=\s*")
-            .expect("env assign prefix")
+        Regex::new(&wzor_py(
+            r"([A-Z0-9_]{0,50}(?:API_?KEY|KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASS|PW|CREDENTIAL|AUTH)[A-Z0-9_]{0,50})\s*=\s*",
+        ))
+        .expect("env assign prefix")
     });
     &RE
 }
@@ -2854,8 +2900,9 @@ fn key_names_secret(name: &str, dotted: bool) -> bool {
 }
 
 fn identifier_path_re() -> &'static Regex {
-    static RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\A[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\z").expect("identifier path"));
+    static RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(&wzor_py(r"\A[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\z")).expect("identifier path")
+    });
     &RE
 }
 
@@ -3165,14 +3212,20 @@ fn redact_json_unterminated_value(caps: &Captures<'_>) -> String {
 fn secret_header_json_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
         let names = secret_header_names();
-        Regex::new(&format!(r#"(?i)("{names}"\s*:\s*")((?:\\[^\r\n]|[^"\\\r\n])+)(")"#)).expect("secret header json")
+        Regex::new(&wzor_py(&format!(
+            r#"(?i)("{names}"\s*:\s*")((?:\\[^\r\n]|[^"\\\r\n])+)(")"#
+        )))
+        .expect("secret header json")
     });
     &RE
 }
 
 fn cookie_header_json_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?i)("(?:Set-)?Cookie"\s*:\s*")((?:\\[^\r\n]|[^"\\\r\n])*)(")"#).expect("cookie header json")
+        Regex::new(&wzor_py(
+            r#"(?i)("(?:Set-)?Cookie"\s*:\s*")((?:\\[^\r\n]|[^"\\\r\n])*)(")"#,
+        ))
+        .expect("cookie header json")
     });
     &RE
 }
@@ -3180,16 +3233,20 @@ fn cookie_header_json_re() -> &'static Regex {
 fn secret_header_json_un_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
         let names = secret_header_names();
-        Regex::new(&format!(r#"(?i)("{names}"\s*:\s*")((?:\\[^\r\n]|[^"\\\r\n])*(?:\\)?)"#))
-            .expect("secret header json unterm")
+        Regex::new(&wzor_py(&format!(
+            r#"(?i)("{names}"\s*:\s*")((?:\\[^\r\n]|[^"\\\r\n])*(?:\\)?)"#
+        )))
+        .expect("secret header json unterm")
     });
     &RE
 }
 
 fn cookie_header_json_un_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?i)("(?:Set-)?Cookie"\s*:\s*")((?:\\[^\r\n]|[^"\\\r\n])*(?:\\)?)"#)
-            .expect("cookie header json unterm")
+        Regex::new(&wzor_py(
+            r#"(?i)("(?:Set-)?Cookie"\s*:\s*")((?:\\[^\r\n]|[^"\\\r\n])*(?:\\)?)"#,
+        ))
+        .expect("cookie header json unterm")
     });
     &RE
 }
@@ -3238,7 +3295,7 @@ fn redact_unterminated_json_pattern(text: &str, re: &Regex) -> String {
 fn json_field_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
         let wzor = format!(r#"(?i)("(?:{})")\s*:\s*"([^"]+)""#, json_key_names());
-        Regex::new(&wzor).expect("json field")
+        Regex::new(&wzor_py(&wzor)).expect("json field")
     });
     &RE
 }
@@ -3353,7 +3410,10 @@ fn redact_json_field_escaped(text: &str) -> String {
 
 fn json_any_key_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"("([A-Za-z0-9_.\-]{1,128})")\s*:\s*"((?:[^"\\\n]|\\.)+)""#).expect("json any key")
+        Regex::new(&wzor_py(
+            r#"("([A-Za-z0-9_.\-]{1,128})")\s*:\s*"((?:[^"\\\n]|\\.)+)""#,
+        ))
+        .expect("json any key")
     });
     &RE
 }
@@ -3475,9 +3535,9 @@ fn redact_json_any_key_escaped(text: &str) -> String {
 
 fn python_repr_field_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
+        Regex::new(&wzor_py(
             r#"'(?P<key>[A-Za-z_][A-Za-z0-9_]*)'(?P<sep>\s*:\s*)(?:(?P<single_prefix>[bB]?)'(?P<single_value>(?:\\.|[^'\\])+)'|(?P<double_prefix>[bB]?)"(?P<double_value>(?:\\.|[^"\\])+)")"#,
-        )
+        ))
         .expect("python repr field")
     });
     &RE
@@ -3630,7 +3690,7 @@ fn yaml_assign_re() -> &'static Regex {
         wzor.push_str(
             r#"[A-Za-z0-9_.\-]*)(:[ \t]*)(\"(?:\\[^\r\n]|[^\"\\\r\n])*\"|'(?:''|[^'\r\n])*'|['\"][^\r\n]*|[^\s&]+)"#,
         );
-        Regex::new(&wzor).expect("yaml assign")
+        Regex::new(&wzor_py(&wzor)).expect("yaml assign")
     });
     &RE
 }
@@ -3893,9 +3953,9 @@ fn redact_labelled_fields(text: &str) -> String {
 
 fn ref_name_arm_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
+        Regex::new(&wzor_py(
             r#"(?:\\?\$\{(?:env:)?[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\}|\$[A-Z_][A-Z0-9_]*|\$env:[A-Za-z_]\w*|\{[A-Za-z_][\w.]*\}|%(?:\([A-Za-z_]\w*\))?s|%[A-Z_][A-Z0-9_]*%|(?:\$env|process\.env|import\.meta\.env)\.[A-Za-z_]\w*)"#,
-        )
+        ))
         .expect("ref name arm")
     });
     &RE
@@ -3903,16 +3963,17 @@ fn ref_name_arm_re() -> &'static Regex {
 
 fn ref_template_arm_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
+        Regex::new(&wzor_py(
             r#"\{\{(?:\s*\.?[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*(?:\[\s*(?:'[\w.-]+'|"[\w.-]+"|\d+)\s*\])*(?:\s*\|\s*[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)*\s*\}\}|\.?(?:[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)?)"#,
-        )
+        ))
         .expect("ref template arm")
     });
     &RE
 }
 
 fn ref_angle_arm_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[A-Za-z][\w.-]*>").expect("ref angle arm"));
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(&wzor_py(r"<[A-Za-z][\w.-]*>")).expect("ref angle arm"));
     &RE
 }
 
@@ -4206,9 +4267,9 @@ enum FlagKind {
 
 fn flag_placeholder_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
+        Regex::new(&wzor_py(
             r#"\A(?:(?:[A-Z][A-Z_]*|[a-z]{1,8}|[a-z]{1,8}_[a-z]{1,8}|[a-z]{1,8}[A-Z][a-z]{1,8})[\]).,:;]*|[-\[(<].*|[a-z][\w-]*=.*|\S*(?:xxx|XXX|\.\.\.))\z"#,
-        )
+        ))
         .expect("flag placeholder")
     });
     &RE
@@ -4279,9 +4340,13 @@ fn cli_flag_gate_re() -> &'static Regex {
     &RE
 }
 
-fn cli_login_gate_re() -> &'static Regex {
-    static RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)(?:docker|podman|nerdctl)\s+login\b").expect("cli login gate"));
+fn cli_login_gate_re() -> &'static FancyRegex {
+    static RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+        FancyRegexBuilder::new(&wzor_py_granice(r"(?:docker|podman|nerdctl)\s+login\b"))
+            .case_insensitive(true)
+            .build()
+            .expect("cli login gate")
+    });
     &RE
 }
 
@@ -4919,7 +4984,7 @@ fn redact_cli_secrets(text: &str, _file_read: bool) -> String {
         if cli_flag_gate_re().is_match(&text) {
             text = replace_scanning(&text, try_cli_flag_at);
         }
-        if cli_login_gate_re().is_match(&text) {
+        if cli_login_gate_re().is_match(&text).unwrap_or(true) {
             text = redact_cli_login_p(&text);
         }
     }
@@ -5236,7 +5301,10 @@ fn header_continue_re() -> &'static Regex {
 
 fn masked_value_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"^(?:\*{3}|«redacted(?::[^»\s]*|-secret)»|\[REDACTED\])(?:\s|$)").expect("masked value")
+        Regex::new(&wzor_py(
+            r"^(?:\*{3}|«redacted(?::[^»\s]*|-secret)»|\[REDACTED\])(?:\s|$)",
+        ))
+        .expect("masked value")
     });
     &RE
 }
@@ -6053,9 +6121,9 @@ fn webhook_branch_res() -> &'static [Regex] {
         vec![
             Regex::new(&p1).expect("webhook 1"),
             Regex::new(&p2).expect("webhook 2"),
-            Regex::new(&p3).expect("webhook 3"),
-            Regex::new(&p4).expect("webhook 4"),
-            Regex::new(&p5).expect("webhook 5"),
+            Regex::new(&wzor_py(&p3)).expect("webhook 3"),
+            Regex::new(&wzor_py(&p4)).expect("webhook 4"),
+            Regex::new(&wzor_py(&p5)).expect("webhook 5"),
         ]
     });
     RE.as_slice()
@@ -6103,13 +6171,17 @@ fn redact_db_url_query_passwords(text: &str) -> String {
 
 fn url_bare_token_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r#"(?i)((?:https?|wss?|git|ssh|ftp|ftps|sftp)://)([^\s:@/"]{8,})(@[^\s]+)"#).expect("url bare token")
+        Regex::new(&wzor_py(
+            r#"(?i)((?:https?|wss?|git|ssh|ftp|ftps|sftp)://)([^\s:@/"]{8,})(@[^\s]+)"#,
+        ))
+        .expect("url bare token")
     });
     &RE
 }
 
 fn url_userinfo_pair_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(//)([^/\s?#@"]+)@"#).expect("url userinfo pair"));
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(&wzor_py(r#"(//)([^/\s?#@"]+)@"#)).expect("url userinfo pair"));
     &RE
 }
 
@@ -6147,8 +6219,9 @@ fn redact_url_credentials(text: &str, _code_file: bool, _file_read: bool) -> Str
 }
 
 fn network_path_userinfo_re() -> &'static Regex {
-    static RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r#"(//)([^/\s?#@:"]+):([^/\s?#@"]{8,})@"#).expect("network path userinfo"));
+    static RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(&wzor_py(r#"(//)([^/\s?#@:"]+):([^/\s?#@"]{8,})@"#)).expect("network path userinfo")
+    });
     &RE
 }
 
@@ -6280,7 +6353,10 @@ fn redact_webapp_links(text: &str) -> String {
 
 fn form_body_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\A[A-Za-z_][A-Za-z0-9_.-]*=[^&\s]*(?:&[A-Za-z_][A-Za-z0-9_.-]*=[^&\s]*)+\z").expect("form body")
+        Regex::new(&wzor_py(
+            r"\A[A-Za-z_][A-Za-z0-9_.-]*=[^&\s]*(?:&[A-Za-z_][A-Za-z0-9_.-]*=[^&\s]*)+\z",
+        ))
+        .expect("form body")
     });
     &RE
 }
@@ -6401,15 +6477,16 @@ fn redact_phone_numbers(text: &str) -> String {
 }
 
 fn kv_connstr_gate_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(?:password|pwd)\s*=").expect("kv connstr gate"));
+    static RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(&wzor_py(r"(?i)(?:password|pwd)\s*=")).expect("kv connstr gate"));
     &RE
 }
 
 fn kv_connstr_companion_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
+        Regex::new(&wzor_py(
             r#"(?i)(?:^|[\s;"'])(?:host|server|data\s+source|address|addr|network\s+address|user\s*id|uid|user(?:name)?|database|dbname|hostaddr|initial\s+catalog|port)[ \t]*="#,
-        )
+        ))
         .expect("kv companion")
     });
     &RE
@@ -6417,9 +6494,9 @@ fn kv_connstr_companion_re() -> &'static Regex {
 
 fn kv_semicolon_field_re() -> &'static Regex {
     static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
+        Regex::new(&wzor_py(
             r"(?i);[ \t]*(?:host|server|data\s+source|address|addr|network\s+address|user\s*id|uid|user(?:name)?|database|dbname|hostaddr|initial\s+catalog|port|password|pwd|driver|encrypt|pooling|integrated\s+security|trusted_connection|trustservercertificate|sslmode|ssl\s+mode|timeout|connect(?:ion)?\s+timeout|application\s+name|search\s+path)[ \t]*=",
-        )
+        ))
         .expect("kv semicolon")
     });
     &RE

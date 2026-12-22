@@ -9,6 +9,7 @@ use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezka::{rodzic_pathlib, zlacz, zlacz_wiele};
 use jarvo_fundament::skrot::hex;
 use jarvo_fundament::system;
+use jarvo_fundament::wzor_py::wzor_py;
 use regex::Regex;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -47,7 +48,7 @@ pub(super) const ROLA_VAD_MOWA: f64 = 0.5;
 static RMS_LOG_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"lavfi\.astats\.Overall\.RMS_level=(-?\d+(?:\.\d+)?)").expect("wzorzec RMS_level"));
 static RMS_WYJSCIE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"RMS_level=(\S+)").expect("wzorzec wyjścia klucza"));
+    LazyLock::new(|| Regex::new(&wzor_py(r"RMS_level=(\S+)")).expect("wzorzec wyjścia klucza"));
 
 pub(super) enum BladDzwiek {
     Projekt(String),

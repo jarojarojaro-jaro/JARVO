@@ -18,6 +18,7 @@ use serde_json::{Map, Value};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_fundament::system;
+use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_fundament::{sen_z_przerwaniem, sqlite};
 
 pub const ZDARZENIA: [(&str, &str, &str, &str, &str); 8] = [
@@ -78,10 +79,8 @@ pub const WYNIK: &str = r"^Result: (.*)$";
 pub const UWAGI: &str = r"^Review feedback: (.*)$";
 pub const RUTYNA: &str = r"^\[Cron delivery: ([^\]\n]{1,200})\]\n?";
 
-static WZOR_RE: LazyLock<Regex> = LazyLock::new(|| {
-    let wzor = WZOR.replace(r"\S", r"[^\s\x{1c}-\x{1f}]");
-    Regex::new(&format!("(?s){wzor}")).unwrap()
-});
+static WZOR_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!("(?s){}", wzor_py(WZOR))).unwrap());
 static RUTYNA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(RUTYNA).unwrap());
 
 pub const STATUS_ZMIANA: (&str, (&str, &str), &str) = ("status changed", ("zmiana statusu", "info"), "status changed");

@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use jarvo_fundament::system;
+use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
 
 pub const STANY: [&str; 8] = [
     "pracuje", "czeka", "wolny", "w_tle", "terminal", "kolejka", "offline", "limit",
@@ -32,9 +33,14 @@ fn wzor(wzór: &str, i: bool, m: bool) -> Regex {
         .expect("wzór")
 }
 static DECYZJA: LazyLock<Regex> = LazyLock::new(|| wzor(WZOR_DECYZJA_RDZEN, true, true));
-static BLAD_KLASA: LazyLock<Regex> = LazyLock::new(|| wzor(WZOR_BLAD_KLASA, false, false));
+static BLAD_KLASA: LazyLock<Regex> = LazyLock::new(|| wzor(&wzor_py(WZOR_BLAD_KLASA), false, false));
 static MODEL_MILCZY: LazyLock<Regex> = LazyLock::new(|| wzor(WZOR_MODEL_MILCZY, true, false));
-static SLAD_LINIA: LazyLock<Regex> = LazyLock::new(|| wzor(WZOR_SLAD_LINIA, true, false));
+static SLAD_LINIA: LazyLock<fancy_regex::Regex> = LazyLock::new(|| {
+    fancy_regex::RegexBuilder::new(&wzor_py_granice(WZOR_SLAD_LINIA))
+        .case_insensitive(true)
+        .build()
+        .expect("wzór")
+});
 static MYSLNIK: LazyLock<Regex> = LazyLock::new(|| wzor(WZOR_MYSLNIK, false, false));
 static LINIE: LazyLock<Regex> =
     LazyLock::new(|| wzor(r"\r\n|[\n\r\x0b\x0c\x1c-\x1e\x85\x{2028}\x{2029}]", false, false));
@@ -321,7 +327,7 @@ pub fn zdanie_bledu(tekst: &str, nazwa: &str) -> String {
             .unwrap_or(linie.len() - 1);
         BLAD_KLASA.replace(&linie[i..].join(" "), "").into_owned()
     };
-    ostatnia = if SLAD_LINIA.is_match(&ostatnia) {
+    ostatnia = if SLAD_LINIA.is_match(&ostatnia).unwrap_or(true) {
         String::new()
     } else {
         ostatnia

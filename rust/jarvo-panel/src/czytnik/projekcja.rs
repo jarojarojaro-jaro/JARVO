@@ -10,8 +10,10 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
+use fancy_regex::{Regex as FancyRegex, RegexBuilder as FancyRegexBuilder};
 use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_fundament::system;
+use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
 use regex::Regex;
 use serde_json::{Map, Value};
 
@@ -964,14 +966,14 @@ fn visible_commentary(text: &str) -> String {
 
 struct Wzorce {
     reasoning_pairs: Vec<Regex>,
-    tool_call_pairs: Vec<Regex>,
-    unterminated_reasoning: Regex,
+    tool_call_pairs: Vec<FancyRegex>,
+    unterminated_reasoning: FancyRegex,
     orphan_reasoning: Regex,
     stray_tool_closer: Regex,
-    unterminated_tool_a: Regex,
-    unterminated_tool_b: Regex,
+    unterminated_tool_a: FancyRegex,
+    unterminated_tool_b: FancyRegex,
     unterminated_tool_c: Regex,
-    name_eq: Regex,
+    name_eq: FancyRegex,
 }
 
 fn wzorce() -> &'static Wzorce {
@@ -997,25 +999,48 @@ fn wzorce() -> &'static Wzorce {
             .iter()
             .map(|name| {
                 let esc = regex::escape(name);
-                Regex::new(&format!(
-                    "(?is)<{TOOL_TAG_PREFIX}{esc}\\b[^>]*>.*?</{TOOL_TAG_PREFIX}{esc}>"
-                ))
-                .expect("wzorzec bloku narzędzia")
+                let wzor = wzor_py_granice(&format!(
+                    "<{TOOL_TAG_PREFIX}{esc}\\b[^>]*>.*?</{TOOL_TAG_PREFIX}{esc}>"
+                ));
+                FancyRegexBuilder::new(&wzor)
+                    .case_insensitive(true)
+                    .dot_matches_new_line(true)
+                    .build()
+                    .expect("wzorzec bloku narzędzia")
             })
             .collect();
-        let unterminated_reasoning = Regex::new(&format!("(?is)(?:^|\\n)[ \\t]*<(?:{think_alt})\\b[^>]*>.*"))
-            .expect("wzorzec niezakonczonego rozumowania");
-        let orphan_reasoning =
-            Regex::new(&format!("(?i)</?(?:{think_alt})>\\s*")).expect("wzorzec sierocych znacznikow rozumowania");
-        let stray_tool_closer = Regex::new(&format!("(?i)</{TOOL_TAG_PREFIX}(?:{tool_alt}|function)>\\s*"))
+        let unterminated_reasoning = {
+            let wzor = wzor_py_granice(&format!("(?:^|\\n)[ \\t]*<(?:{think_alt})\\b[^>]*>.*"));
+            FancyRegexBuilder::new(&wzor)
+                .case_insensitive(true)
+                .dot_matches_new_line(true)
+                .build()
+                .expect("wzorzec niezakonczonego rozumowania")
+        };
+        let orphan_reasoning = Regex::new(&wzor_py(&format!("(?i)</?(?:{think_alt})>\\s*")))
+            .expect("wzorzec sierocych znacznikow rozumowania");
+        let stray_tool_closer = Regex::new(&wzor_py(&format!("(?i)</{TOOL_TAG_PREFIX}(?:{tool_alt}|function)>\\s*")))
             .expect("wzorzec sierocych zamkniec narzedzi");
-        let unterminated_tool_a = Regex::new(&format!("(?is)^[ \\t]*<{TOOL_TAG_PREFIX}(?:{tool_alt})\\b[^>]*>.*"))
-            .expect("wzorzec niezakonczonego narzedzia a");
-        let unterminated_tool_b = Regex::new("(?i)^[ \\t]*[\\w.:-]*</?arg_(?:key|value)\\b[^\\n]*")
-            .expect("wzorzec niezakonczonego narzedzia b");
+        let unterminated_tool_a = {
+            let wzor = wzor_py_granice(&format!("^[ \\t]*<{TOOL_TAG_PREFIX}(?:{tool_alt})\\b[^>]*>.*"));
+            FancyRegexBuilder::new(&wzor)
+                .case_insensitive(true)
+                .dot_matches_new_line(true)
+                .build()
+                .expect("wzorzec niezakonczonego narzedzia a")
+        };
+        let unterminated_tool_b = FancyRegexBuilder::new(&wzor_py_granice(
+            "^[ \\t]*[\\w.:-]*</?arg_(?:key|value)\\b[^\\n]*",
+        ))
+        .case_insensitive(true)
+        .build()
+        .expect("wzorzec niezakonczonego narzedzia b");
         let unterminated_tool_c =
             Regex::new("(?i)^[^\\n<]*</arg_(?:key|value)>[ \\t\\r]*").expect("wzorzec niezakonczonego narzedzia c");
-        let name_eq = Regex::new("(?i)\\bname\\s*=").expect("wzorzec name=");
+        let name_eq = FancyRegexBuilder::new(&wzor_py_granice("\\bname\\s*="))
+            .case_insensitive(true)
+            .build()
+            .expect("wzorzec name=");
         Wzorce {
             reasoning_pairs,
             tool_call_pairs,
@@ -1080,7 +1105,7 @@ fn usun_nazwane_funkcje(tekst: &str) -> String {
         };
         let gt = po_nazwie + rel_gt;
         let otwarcie = &tekst[pos..=gt];
-        if !wz.name_eq.is_match(otwarcie) {
+        if !wz.name_eq.is_match(otwarcie).unwrap_or(false) {
             szukaj = pos + 1;
             continue;
         }
@@ -1127,7 +1152,7 @@ fn usun_niezakonczone_narzedzia(tekst: &str) -> String {
         if pos == 0 || tekst.as_bytes()[pos] == b'\n' {
             let start = if pos == 0 { pos } else { pos + 1 };
             let slice = &tekst[start..];
-            if let Some(m) = wz.unterminated_tool_a.find(slice)
+            if let Ok(Some(m)) = wz.unterminated_tool_a.find(slice)
                 && m.start() == 0
             {
                 out.push_str(&tekst[last..pos]);
@@ -1135,7 +1160,7 @@ fn usun_niezakonczone_narzedzia(tekst: &str) -> String {
                 pos = last;
                 continue;
             }
-            if let Some(m) = wz.unterminated_tool_b.find(slice)
+            if let Ok(Some(m)) = wz.unterminated_tool_b.find(slice)
                 && m.start() == 0
             {
                 out.push_str(&tekst[last..pos]);

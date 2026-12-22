@@ -446,7 +446,7 @@ impl hq_rozmowcy::Zaleznosci for ZaleznosciRust<'_> {
     }
 
     fn ma(&self, co: &str) -> bool {
-        matches!(co, "omp" | "podagenci")
+        matches!(co, "omp")
     }
 
     fn omp_rozmowcy(&mut self, dane: &Path) -> Result<Vec<Value>, BladZ> {
@@ -620,21 +620,19 @@ fn lista_rozmowcow_sync(db: &Rozmowy<BazaSqlite>, home: &Path) -> Result<Vec<Val
         start: Instant::now(),
     };
     let mut stan: hq_rozmowcy::Stan<Wpisy> = hq_rozmowcy::Stan::nowy(home.to_path_buf());
-    let konfiguracja = hq_rozmowcy::konfiguracja(&mut stan, &mut z)?;
-    stan.lista = konfiguracja;
-    let wpisy = hq_rozmowcy::wpisy_omp(&mut stan, &mut z)?;
-    let rozmowcy = z.db_rozmowcy()?;
-    for r in &rozmowcy {
-        let zaplecze = r.get("zaplecze").and_then(Value::as_str).unwrap_or("");
-        let st = if zaplecze == "omp" {
-            hq_rozmowcy::stan_omp(&mut stan, &mut z, r, &wpisy)?
-        } else {
-            hq_rozmowcy::stan_hermes(&mut z, r)?
-        };
-        let klucz = r.get("klucz").and_then(Value::as_str).unwrap_or("").to_owned();
-        stan.stany.insert(klucz, st);
-    }
     hq_rozmowcy::lista(&mut stan, &mut z)
+}
+
+pub(crate) fn lista_rozmowcow_panelu(
+    rej: &crate::rejestr::Rejestr,
+    db: &Rozmowy<BazaSqlite>,
+) -> Result<Vec<Value>, BladZ> {
+    if rej.dziala() {
+        return rej
+            .lista_rozmowcow_silnika()
+            .map_err(|e| BladZ(Blad::komunikat(Rodzaj::ZlaWartosc, e)));
+    }
+    lista_rozmowcow_sync(db, rej.home())
 }
 
 #[derive(Debug)]
@@ -797,7 +795,7 @@ async fn lista_rozmowcow(State(stan): State<Stan>, request: Request) -> Response
     }
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladWewnetrzny> {
         let db = stan.wspolna_baza().map_err(|_| BladWewnetrzny)?;
-        let lista = lista_rozmowcow_sync(db.as_ref(), stan.rej.home()).map_err(|_| BladWewnetrzny)?;
+        let lista = lista_rozmowcow_panelu(&stan.rej, db.as_ref()).map_err(|_| BladWewnetrzny)?;
         let mut out = Map::new();
         out.insert("rozmowcy".to_owned(), Value::Array(lista));
         Ok(Value::Object(out))

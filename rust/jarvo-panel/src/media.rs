@@ -19,6 +19,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use chrono::Local;
+use fancy_regex::{Regex as FancyRegex, RegexBuilder as FancyRegexBuilder};
 use jarvo_fundament::Blad as RdzBlad;
 use jarvo_fundament::json::{dumps, float_json, parsuj, prawdziwa, tekst_pythona, typ_pythona, zaokraglij};
 use jarvo_fundament::otoczenie::Proces;
@@ -27,6 +28,7 @@ use jarvo_fundament::przenosne::{self, Blokada, Zamek};
 use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki};
 use jarvo_fundament::system;
 use jarvo_fundament::tekst;
+use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
 use jarvo_logika_panelu::hq_hq_core::{self, PolaczenieRo};
 use jarvo_logika_panelu::hq_sciezki;
 use regex::Regex;
@@ -139,9 +141,13 @@ static PRZECINEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"[,;:–—
 static KONIEC_ZDANIA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?…](?:\n?\z)").unwrap());
 static FILLER_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A(?:y+|e+|ee+m*|m+|h?m+|ym+|em+|uh+m*|um+|eh+m*|ah+|yhm+|mhm+)\z").unwrap());
-static ROBOCZE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^(qa|arkusz|klatk[ai]|kandydaci|porownanie|galeria|wzor)\b|[-_](qa|arkusz|telefon|pasek)\b")
-        .unwrap()
+static ROBOCZE_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegexBuilder::new(&wzor_py_granice(
+        r"^(qa|arkusz|klatk[ai]|kandydaci|porownanie|galeria|wzor)\b|[-_](qa|arkusz|telefon|pasek)\b",
+    ))
+    .case_insensitive(true)
+    .build()
+    .unwrap()
 });
 static SRT_TIME_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d+):(\d{2}):(\d{2})[,.](\d{1,3})").unwrap());
 static SRT_SPLIT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n[\s\x1c-\x1f]*\n").unwrap());
@@ -154,47 +160,72 @@ static LINIA_ORZECZENIA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A- (\d{4}-\d{2}-\d{2}) · \[[^\]]*\] (.*)\z").unwrap());
 static ZRODLO_ORZECZENIA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]*\(źródło: .*\)[\s\x1c-\x1f]*\z").unwrap());
-static UCHYLENIE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\buchyl").unwrap());
+static UCHYLENIE_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegexBuilder::new(&wzor_py_granice(r"\buchyl"))
+        .case_insensitive(true)
+        .build()
+        .unwrap()
+});
 static CEL_UCHYLENIA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(\d{4}-\d{2}-\d{2})[^„"]{0,40}[„"]([^”"]{6,})[”"]"#).unwrap());
 static NAZYWO_POMIN_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\A(qa|dzwieki|lektor|node_modules)(?:\n?\z)|\.maska(?:\n?\z)|-sciezki(?:\n?\z)").unwrap()
 });
-static NAZYWO_KONTROLA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^qa\b|kontrol|sprawdz").unwrap());
+static NAZYWO_KONTROLA_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegexBuilder::new(&wzor_py_granice(r"^qa\b|kontrol|sprawdz"))
+        .case_insensitive(true)
+        .build()
+        .unwrap()
+});
 static NAZYWO_GLOSNOSC_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)glos|dzwiek|lufs|loud").unwrap());
 static NAZYWO_KADR_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)pion|kadr|przytnij|rozmyte|poziom|kwadrat|9x16|16x9|4x5|1x1").unwrap());
 static NAZYWO_KOLOR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)kolor|grade|look").unwrap());
-static NAZYWO_CIECIE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)ciec|^edl\b|\.mowa\.json(?:\n?\z)|\.slowa\.json(?:\n?\z)|\.auto\.srt(?:\n?\z)").unwrap()
+static NAZYWO_CIECIE_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegexBuilder::new(&wzor_py_granice(
+        r"ciec|^edl\b|\.mowa\.json(?:\n?\z)|\.slowa\.json(?:\n?\z)|\.auto\.srt(?:\n?\z)",
+    ))
+    .case_insensitive(true)
+    .build()
+    .unwrap()
 });
 static NAZYWO_STABILIZACJA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)stabil|drzen|ruch").unwrap());
 
-static SEKRETY_RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
+fn granice_re(wzor: &str) -> FancyRegex {
+    FancyRegex::new(&wzor_py_granice(wzor)).unwrap()
+}
+
+static SEKRETY_RE: LazyLock<Vec<(&'static str, FancyRegex)>> = LazyLock::new(|| {
     vec![
-        ("klucz Stripe", Regex::new(r"\bsk_(live|test)_[A-Za-z0-9]{8,}").unwrap()),
-        (
-            "klucz OpenAI/Anthropic",
-            Regex::new(r"\bsk-(ant-)?[A-Za-z0-9_-]{20,}").unwrap(),
-        ),
-        ("klucz AWS", Regex::new(r"\bAKIA[0-9A-Z]{16}\b").unwrap()),
-        ("token GitHub", Regex::new(r"\bgh[pousr]_[A-Za-z0-9]{30,}").unwrap()),
-        ("token Slack", Regex::new(r"\bxox[baprs]-[A-Za-z0-9-]{10,}").unwrap()),
-        ("klucz Google", Regex::new(r"\bAIza[0-9A-Za-z_-]{30,}").unwrap()),
+        ("klucz Stripe", granice_re(r"\bsk_(live|test)_[A-Za-z0-9]{8,}")),
+        ("klucz OpenAI/Anthropic", granice_re(r"\bsk-(ant-)?[A-Za-z0-9_-]{20,}")),
+        ("klucz AWS", granice_re(r"\bAKIA[0-9A-Z]{16}\b")),
+        ("token GitHub", granice_re(r"\bgh[pousr]_[A-Za-z0-9]{30,}")),
+        ("token Slack", granice_re(r"\bxox[baprs]-[A-Za-z0-9-]{10,}")),
+        ("klucz Google", granice_re(r"\bAIza[0-9A-Za-z_-]{30,}")),
         (
             "JWT",
-            Regex::new(r"\beyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}").unwrap(),
+            granice_re(r"\beyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}"),
         ),
         (
             "klucz prywatny",
-            Regex::new(r"-----BEGIN [A-Z ]*PRIVATE KEY-----").unwrap(),
+            FancyRegex::new(r"-----BEGIN [A-Z ]*PRIVATE KEY-----").unwrap(),
         ),
     ]
 });
-static HASLO_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\b(has[łl]o|password|passwd)[\s\x1c-\x1f]*[:=][\s\x1c-\x1f]*").unwrap());
-static API_KEY_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(api[_ -]?key|secret|token)[\s\x1c-\x1f]*[:=][\s\x1c-\x1f]*[A-Za-z0-9_\-]{16,}").unwrap()
+static HASLO_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegexBuilder::new(&wzor_py_granice(r"\b(has[łl]o|password|passwd)\s*[:=]\s*"))
+        .case_insensitive(true)
+        .build()
+        .unwrap()
+});
+static API_KEY_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegexBuilder::new(&wzor_py_granice(
+        r"\b(api[_ -]?key|secret|token)\s*[:=]\s*[A-Za-z0-9_\-]{16,}",
+    ))
+    .case_insensitive(true)
+    .build()
+    .unwrap()
 });
 
 #[derive(Clone, Debug)]
@@ -549,7 +580,7 @@ pub(crate) fn media_path(home: &Path, raw: &str) -> Option<PathBuf> {
 }
 
 fn plik_roboczy(p: &Path) -> bool {
-    ROBOCZE_RE.is_match(&rdzen_nazwy(p))
+    ROBOCZE_RE.is_match(&rdzen_nazwy(p)).unwrap_or(false)
 }
 
 fn py_round_int(x: f64) -> Result<i128, String> {
@@ -2741,14 +2772,14 @@ fn adresat_orzeczenia(sk: &Skarbiec, kogo: &str) -> Result<(String, String), Str
 
 fn zawiera_sekret(tekst: &str) -> Option<&'static str> {
     for (nazwa, wzor) in SEKRETY_RE.iter() {
-        if wzor.is_match(tekst) {
+        if wzor.is_match(tekst).unwrap_or(true) {
             return Some(*nazwa);
         }
     }
     if haslo_w_tekscie(tekst) {
         return Some("hasło w tekście");
     }
-    if API_KEY_RE.is_match(tekst) {
+    if API_KEY_RE.is_match(tekst).unwrap_or(true) {
         return Some("klucz API w tekście");
     }
     None
@@ -2756,6 +2787,9 @@ fn zawiera_sekret(tekst: &str) -> Option<&'static str> {
 
 fn haslo_w_tekscie(tekst: &str) -> bool {
     for m in HASLO_RE.find_iter(tekst) {
+        let Ok(m) = m else {
+            return true;
+        };
         let reszta = &tekst[m.end()..];
         let mut liczba = 0usize;
         let mut znak_specjalny = false;
@@ -3055,7 +3089,7 @@ fn uchylone_pozycje(linie: &[String]) -> HashMap<usize, Vec<usize>> {
     }
     let mut wynik: HashMap<usize, Vec<usize>> = HashMap::new();
     for (i, (data, tresc, czas, plik)) in rozbite.iter().enumerate() {
-        if !UCHYLENIE_RE.is_match(tresc) {
+        if !UCHYLENIE_RE.is_match(tresc).unwrap_or(false) {
             continue;
         }
         let mut cele: Vec<usize> = Vec::new();
@@ -4078,7 +4112,7 @@ fn nazywo_film(out: &Path) -> (Option<PathBuf>, Vec<Wpis>) {
 }
 
 fn nazywo_etap(nazwa: &str) -> Option<&'static str> {
-    if NAZYWO_KONTROLA_RE.is_match(nazwa) {
+    if NAZYWO_KONTROLA_RE.is_match(nazwa).unwrap_or(false) {
         return Some("kontrola");
     }
     let lower = nazwa.to_lowercase();
@@ -4095,7 +4129,7 @@ fn nazywo_etap(nazwa: &str) -> Option<&'static str> {
     if NAZYWO_KOLOR_RE.is_match(nazwa) {
         return Some("kolor");
     }
-    if NAZYWO_CIECIE_RE.is_match(nazwa) {
+    if NAZYWO_CIECIE_RE.is_match(nazwa).unwrap_or(false) {
         return Some("ciecie");
     }
     if NAZYWO_STABILIZACJA_RE.is_match(nazwa) {

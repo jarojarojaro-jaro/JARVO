@@ -57,7 +57,7 @@ pub const TRYBY: [(&str, &str); 3] = [
     ("przekaz", "przekazane przez Jarva"),
 ];
 /// Wzór ścieżek floty w tekście (dalsza część dla `sciezki.wzorzec`).
-pub const WZOR_SCIEZKI: &str = r#"[^\s,;\"'<>()\[\]{}]+"#;
+pub const WZOR_SCIEZKI: &str = r#"[^\s\x1c-\x1f,;\"'<>()\[\]{}]+"#;
 
 /// Długość napisu jak `len(s)` w Pythonie (znaki Unicode, nie bajty).
 fn dlugosc(s: &str) -> usize {

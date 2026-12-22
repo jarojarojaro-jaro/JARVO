@@ -26,6 +26,7 @@ use axum::routing::get;
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps as json_dumps, parsuj as parsuj_fund, prawdziwa, tekst_pythona, zaokraglij};
 use jarvo_fundament::system;
+use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci, Wpis};
@@ -94,7 +95,7 @@ const KATALOG_CODEX: [&str; 8] = [
 const LOG_PROMPT_OGON: u64 = 400_000;
 
 static KOMENDA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?s)\A/([A-Za-z][A-Za-z0-9_-]{0,31})(?:@[\w.-]+)?(?:\s+(.*))?\z").expect("wzór komendy")
+    Regex::new(&wzor_py(r"(?s)\A/([A-Za-z][A-Za-z0-9_-]{0,31})(?:@[\w.-]+)?(?:\s+(.*))?\z")).expect("wzór komendy")
 });
 static WATEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\Aw_[0-9a-f]{21}\z").expect("wzór wątku"));
 static KLUCZ_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9_-]{1,64}\z").expect("wzór klucza"));
@@ -1056,6 +1057,131 @@ async fn hermes_wywolaj(operacja: &'static str, dane: Value) -> Result<Value, St
         Ok(v) => v,
         Err(_) => Err("RuntimeError".to_owned()),
     }
+}
+
+const POMOCNIK_TTL_S: f64 = 300.0;
+
+#[derive(Clone)]
+struct WpisPomocnika {
+    odcisk: String,
+    wynik: Value,
+    at: f64,
+    odswieza: bool,
+}
+
+#[derive(Clone, Copy)]
+enum RodzajPomocnika {
+    Opcje,
+    Rejestr,
+}
+
+#[derive(Default)]
+struct PamiecPomocnika {
+    opcje: HashMap<String, WpisPomocnika>,
+    rejestr: HashMap<String, WpisPomocnika>,
+}
+
+impl PamiecPomocnika {
+    fn mapa(&mut self, rodzaj: RodzajPomocnika) -> &mut HashMap<String, WpisPomocnika> {
+        match rodzaj {
+            RodzajPomocnika::Opcje => &mut self.opcje,
+            RodzajPomocnika::Rejestr => &mut self.rejestr,
+        }
+    }
+}
+
+fn odcisk_konfiguracji_hermesa(home: &Path, profil: &str) -> String {
+    let baza = home.join("profiles").join(profil);
+    [
+        home.join("config.yaml"),
+        baza.join("config.yaml"),
+        baza.join("auth.json"),
+    ]
+    .iter()
+    .map(|p| odcisk_pliku(Some(p.as_path())))
+    .collect::<Vec<_>>()
+    .join("|")
+}
+
+fn odswiez_pomocnika_w_tle(
+    stan: &Stan,
+    rodzaj: RodzajPomocnika,
+    operacja: &'static str,
+    profil: String,
+    odcisk: String,
+    dane: Value,
+) {
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        let mut g = zablokuj(&stan.pomocnik);
+        if let Some(w) = g.mapa(rodzaj).get_mut(&profil) {
+            w.odswieza = false;
+        }
+        return;
+    };
+    let stan2 = stan.clone();
+    handle.spawn(async move {
+        let wynik = hermes_wywolaj(operacja, dane).await.ok();
+        let mut g = zablokuj(&stan2.pomocnik);
+        if let Some(w) = g.mapa(rodzaj).get_mut(&profil) {
+            w.odswieza = false;
+            if w.odcisk == odcisk {
+                if let Some(v) = wynik {
+                    w.wynik = v;
+                    w.at = monotonic_s();
+                } else {
+                    w.at = monotonic_s() - POMOCNIK_TTL_S + 30.0;
+                }
+            }
+        }
+    });
+}
+
+/// Wynik pomocnika Hermesa pamiętany dla profilu i odcisku plików konfiguracji; po TTL odświeżany w tle.
+async fn wynik_pomocnika(
+    stan: &Stan,
+    rodzaj: RodzajPomocnika,
+    operacja: &'static str,
+    profil: &str,
+    dane: Value,
+) -> Option<Value> {
+    let odcisk = odcisk_konfiguracji_hermesa(stan.rej.home(), profil);
+    let teraz = monotonic_s();
+    let trafienie = {
+        let mut g = zablokuj(&stan.pomocnik);
+        match g.mapa(rodzaj).get_mut(profil) {
+            Some(w) if w.odcisk == odcisk => {
+                let wynik = w.wynik.clone();
+                let odswiez = teraz - w.at > POMOCNIK_TTL_S && !w.odswieza;
+                if odswiez {
+                    w.odswieza = true;
+                }
+                Some((wynik, odswiez))
+            }
+            _ => None,
+        }
+    };
+    if let Some((wynik, odswiez)) = trafienie {
+        if odswiez {
+            odswiez_pomocnika_w_tle(stan, rodzaj, operacja, profil.to_owned(), odcisk.clone(), dane);
+        }
+        return Some(wynik);
+    }
+    let wynik = hermes_wywolaj(operacja, dane).await.ok()?;
+    let mut g = zablokuj(&stan.pomocnik);
+    let mapa = g.mapa(rodzaj);
+    if mapa.len() >= 64 {
+        mapa.clear();
+    }
+    mapa.insert(
+        profil.to_owned(),
+        WpisPomocnika {
+            odcisk,
+            wynik: wynik.clone(),
+            at: monotonic_s(),
+            odswieza: false,
+        },
+    );
+    Some(wynik)
 }
 
 async fn katalog_dostawcy_hermesa(slug: &str) -> Vec<String> {
@@ -2579,6 +2705,7 @@ struct Stan {
     odswiezone: Arc<Mutex<HashMap<String, f64>>>,
     status_dostawcow: Arc<Mutex<StatusyDostawcow>>,
     model_info_trwa: Arc<Mutex<HashSet<String>>>,
+    pomocnik: Arc<Mutex<PamiecPomocnika>>,
     w_locie: Arc<TokioMutex<WLocieMap>>,
 }
 
@@ -2817,8 +2944,16 @@ async fn kontekst(
     }
 }
 
-async fn hermes_rejestr() -> Vec<Map<String, Value>> {
-    let Ok(Value::Array(items)) = hermes_wywolaj("rejestr", json!({})).await else {
+async fn hermes_rejestr(stan: &Stan, profil: &str) -> Vec<Map<String, Value>> {
+    let Some(Value::Array(items)) = wynik_pomocnika(
+        stan,
+        RodzajPomocnika::Rejestr,
+        "rejestr",
+        profil,
+        json!({}),
+    )
+    .await
+    else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -2844,9 +2979,11 @@ async fn hermes_rejestr() -> Vec<Map<String, Value>> {
 }
 
 async fn katalog(
+    stan: &Stan,
     zaplecze: &str,
     rejestr: Option<Vec<Map<String, Value>>>,
     omp: Vec<Map<String, Value>>,
+    profil: &str,
 ) -> Vec<Map<String, Value>> {
     let mut dzialaja = Vec::new();
     let mut nie = Vec::new();
@@ -2899,7 +3036,7 @@ async fn katalog(
     if zaplecze == "hermes" {
         let lista = match rejestr {
             Some(r) => r,
-            None => hermes_rejestr().await,
+            None => hermes_rejestr(stan, profil).await,
         };
         let mut znane: HashSet<String> = HashSet::new();
         for d in &PANEL {
@@ -3707,7 +3844,14 @@ async fn opcje_hermesa(stan: &Stan, k: &Kontekst, odswiez: bool, dostawca: &str)
     if z_bramy.is_some() && ma_dost {
         return z_bramy;
     }
-    let z_dysku = hermes_wywolaj("opcje", json!({"profil": k.agent.clone()})).await.ok();
+    let z_dysku = wynik_pomocnika(
+        stan,
+        RodzajPomocnika::Opcje,
+        "opcje",
+        &k.agent,
+        json!({"profil": k.agent.clone()}),
+    )
+    .await;
     if let Some(z) = z_dysku.as_ref() {
         let wiersze_d = dostawcy_bramy(z);
         if !wiersze_d.is_empty()
@@ -4811,14 +4955,14 @@ async fn silnik_cmd(k: &Kontekst, args: &str) -> Result<Wynik, Response> {
     }
 }
 
-async fn help_cmd(k: &Kontekst) -> Result<Wynik, Response> {
+async fn help_cmd(stan: &Stan, k: &Kontekst) -> Result<Wynik, Response> {
     let zap = if k.zaplecze == "omp" { "omp" } else { "Hermes" };
     let mut w = Wynik::nowy().linia(
         &format!("**Komendy w tej rozmowie** ({} · {zap})", k.nazwa),
         &format!("**Commands in this conversation** ({} · {zap})", k.nazwa),
     );
     let omp = komendy_omp(k).await;
-    let lista = katalog(k.zaplecze, Some(Vec::new()), omp).await;
+    let lista = katalog(stan, k.zaplecze, Some(Vec::new()), omp, &k.agent).await;
     for c in lista {
         let nazwa = {
             let mut czesci = vec![format!("/{}", vstr(c.get("nazwa")))];
@@ -5596,7 +5740,7 @@ async fn wykonaj(stan: &Stan, k: &Kontekst, nazwa: &str, args: &str) -> Result<W
             "fast" => fast(stan, k, args).await,
             "tryb" => tryb_cmd(stan, k, args).await,
             "silnik" => silnik_cmd(k, args).await,
-            "help" => help_cmd(k).await,
+            "help" => help_cmd(stan, k).await,
             _ => Err(blad_wewnetrzny()),
         };
     }
@@ -5607,7 +5751,7 @@ async fn wykonaj(stan: &Stan, k: &Kontekst, nazwa: &str, args: &str) -> Result<W
         }
     }
     if k.zaplecze == "hermes" {
-        let rej = hermes_rejestr().await;
+        let rej = hermes_rejestr(stan, &k.agent).await;
         let mut znane: HashSet<String> = HashSet::new();
         for c in rej {
             let n = vstr(c.get("nazwa"));
@@ -5908,7 +6052,7 @@ async fn lista_komend(State(stan): State<Stan>, request: Request) -> Response {
         Err(r) => return r,
     };
     let kom = komendy_omp(&k).await;
-    let lista = katalog(k.zaplecze, None, kom).await;
+    let lista = katalog(&stan, k.zaplecze, None, kom, &k.agent).await;
     let mut out = Map::new();
     out.insert("zaplecze".to_owned(), Value::String(k.zaplecze.to_owned()));
     out.insert("agent".to_owned(), Value::String(k.agent.clone()));
@@ -6125,6 +6269,7 @@ pub(crate) fn router(rej: crate::rejestr::Rejestr, lokalne: crate::lokalne::Loka
         odswiezone: Arc::new(Mutex::new(HashMap::new())),
         status_dostawcow: Arc::new(Mutex::new(HashMap::new())),
         model_info_trwa: Arc::new(Mutex::new(HashSet::new())),
+        pomocnik: Arc::new(Mutex::new(PamiecPomocnika::default())),
         w_locie: Arc::new(TokioMutex::new(HashMap::new())),
     };
     let dane = zbierz_do_podgrzania(&home);
