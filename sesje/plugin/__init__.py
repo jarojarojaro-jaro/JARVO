@@ -1,23 +1,29 @@
-"""Wtyczka jarvo-sesje: wsparcie panelu HQ w procesie bramy Hermesa.
+"""Wtyczka jarvo-sesje: cienki styk Hermesa z logiką w Ruście (`jarvo-sesje-wtyczka`).
 
-- Wczesny import `openai` przy starcie bramy (zapobiega zakleszczeniu importu w wątkach tur).
-- `wycisz_budzenia_panelu`: budzenia kanbana sesji panelu (`api_server`) obsługuje panel HQ, nie brama Hermesa.
-- `wlacz_strumien_panelu` i `wlacz_argumenty_na_zywo`: delty myślenia, kod pisany w argumentach narzędzi, tempo tury
-  i strażnik pętli powtórzeń w `/v1/runs/{id}/events`.
-- `zapisz_cele_delegacji`: pełne cele podagentów w `jarvo-cele.json`.
+W Pythonie zostaje tylko to, co musi żyć w procesie Hermesa:
+- wczesny import `openai` przy starcie bramy (zapobiega zakleszczeniu importu w wątkach tur),
+- podmiana funkcji Hermesa (`wycisz_budzenia_panelu`, `wlacz_strumien_panelu`, `wlacz_argumenty_na_zywo`),
+- wywołania obiektów Hermesa (`loop.call_soon_threadsafe`, `agent.interrupt`, `sqlite3` na `rozmowy.db`
+  zgodnie z zasadą jednego silnika SQLite w procesie, `live_transcript_root`, `is_runaway_repetition`),
+- `register`.
+
+Parser `ArgumentyNaZywo`, składanie i dzielenie delt, tempo tury, strażnik pętli powtórzeń, decyzja
+`sesja_panelu_kanbana` oraz treść i atomowy zapis `jarvo-cele.json` działają w Ruście pod uchwytem
+przebiegu zwalnianym zawsze w `finally` (także przy wyjątku i anulowaniu).
 """
 
 from __future__ import annotations
 
 import asyncio
+import ctypes as c
 import itertools
 import json
 import logging
 import os
-import re
+import struct
+import sys
 import threading
 import time
-from collections import deque
 from pathlib import Path
 from typing import Any, Optional
 
@@ -30,40 +36,71 @@ try:
 except Exception:  # noqa: BLE001 - bez biblioteki (inne środowisko) wtyczka działa jak dotąd
     pass
 
+_REPO = os.environ.get("JARVO_REPO") or str(Path(__file__).resolve().parents[2])
+if _REPO not in sys.path:
+    sys.path.append(_REPO)
+
+from jarvo.wtyczki import sesje as _sesje_hak, sesje_abi as _sesje_abi  # noqa: E402
+
+_ABI = _sesje_abi()
 logger = logging.getLogger(__name__)
 
-
-def _dane() -> Optional[Path]:
-    h = os.environ.get("HERMES_HOME")
-    if not h:
-        return None
-    p = Path(h)
-    return p.parent.parent if p.parent.name == "profiles" else p
-
-
-
 ZNACZNIK_BUDZEN = "_jarvo_panel_budzenia"
+ZNACZNIK_STRUMIEN = "_jarvo_panel_strumien"
+MYSL_KOALESCENCJA_S = 0.032
+ARGUMENTY_KOALESCENCJA_S = 0.032     # kod pisany narzędziem: najwyżej ok. 30 paczek na sekundę
+ARGUMENTY_MIN_ZWLOKA_S = 0.004       # paczka kodu nigdy przed `tool.generating` tego narzędzia (oba idą przez pętlę)
+TEMPO_ODSTEP_S = 1.0                 # `run.tempo` najwyżej raz na sekundę
+TEMPO_OKNO_S = 2.0                   # t/s liczone z kawałków ostatnich 2 s
+TEMPO_MIN_S = 0.25                   # t/s z okna co najmniej 0,25 s (dwa kawałki w jednym pakiecie dawały tysiące t/s)
+PETLA_OKNO = 8000
+PETLA_CO = 2000
+PETLA_ROZNE_LINIE = 0.2
+KLUCZE_KODU = ("content", "new_string", "patch", "code")
+KLUCZE_SCIEZKI = ("path", "file_path")
+PLIK_CELOW_DELEGACJI = "jarvo-cele.json"
+
+# Próg paczki delt trzymanych w cienkim styku podczas otwartego okna koalescencji.
+_BATCH_PROG_DELT = 32
+_BATCH_PROG_BAJTOW = 16384
+
+_PETLE_ZAMEK = threading.Lock()
+_PETLE_PRZEBIEGOW: dict[str, Any] = {}
+_WATEK_STRUMIENIA = threading.local()  # odbiorca kawałków argumentów w wątku, który czyta strumień modelu
+_NUMERY_AKUMULATOROW = itertools.count(1)
+
+_PACK_U32 = struct.Struct("<I").pack
+_PACK_MYSL = struct.Struct("<BddqI").pack
+_PACK_ARG = struct.Struct("<Bddq").pack
+_PACK_NAZWA = struct.Struct("<BddI").pack
+_PACK_CZAS = struct.Struct("<Bdd").pack
+_UNPACK_U32 = struct.Struct("<I").unpack_from
+_UNPACK_F64 = struct.Struct("<d").unpack_from
+_UNPACK_PETLA = struct.Struct("<BddQB").unpack_from
+_UNPACK_TEMPO = struct.Struct("<dqd").unpack_from
+_UNPACK_LEN = struct.Struct("<I").unpack_from
 
 
-def sesja_panelu_kanbana(platform: Any, sub: Any, dane: Optional[Path] = None) -> bool:
-    """Czy subskrypcja kanbana należy do rozmowy panelu HQ (api_server): takie budzenia prowadzi panel HQ jako swój
-    przebieg (wybrany model rozmowy, Stop, pierwszeństwo właściciela, Reactor), a nie brama Hermesa."""
-    if str(getattr(platform, "value", platform) or "").lower() != "api_server":
-        return False
-    if os.environ.get("JARVO_PANEL_BUDZENIA", "").strip().lower() in ("0", "false", "no", "off"):
-        return False
-    chat_id = str((sub or {}).get("chat_id") or "").strip() if isinstance(sub, dict) else ""
-    if not chat_id:
-        return False
-    if chat_id.startswith("jarvo_"):
-        return True
-    korzen = dane or _dane()
-    db = (korzen / "jarvo" / "state" / "rozmowy.db") if korzen else None
-    if not db or not db.is_file():
-        return False
+def _koduj(tekst: str) -> bytes:
+    try:
+        return tekst.encode("utf-8")
+    except UnicodeEncodeError:
+        return tekst.encode("utf-8", "surrogatepass")
+
+
+def _dekoduj(dane: bytes, ma_surogat: bool) -> str:
+    return dane.decode("utf-8", "surrogatepass") if ma_surogat else dane.decode("utf-8")
+
+
+def _pakuj_bajty(b: bytes) -> bytes:
+    return _PACK_U32(len(b)) + b
+
+
+def _sprawdz_rozmowy_db(db_path: str, chat_id: str) -> bool:
+    """Zapytanie SQLite do `rozmowy.db` zostaje po stronie Pythona (zasada jednego silnika SQLite w procesie)."""
     import sqlite3
     try:
-        conn = sqlite3.connect(db.resolve().as_uri() + "?mode=ro", uri=True, timeout=1.0)
+        conn = sqlite3.connect(Path(db_path).resolve().as_uri() + "?mode=ro", uri=True, timeout=1.0)
         try:
             return bool(conn.execute("SELECT 1 FROM sesje WHERE sesja_id = ? LIMIT 1", (chat_id,)).fetchone())
         finally:
@@ -72,10 +109,23 @@ def sesja_panelu_kanbana(platform: Any, sub: Any, dane: Optional[Path] = None) -
         return False
 
 
+def sesja_panelu_kanbana(platform: Any, sub: Any, dane: Optional[Path] = None) -> bool:
+    """Czy subskrypcja kanbana należy do rozmowy panelu HQ (api_server); decyzja w Ruście."""
+    plat_str = str(getattr(platform, "value", platform) or "")
+    chat_id = str((sub or {}).get("chat_id") or "") if isinstance(sub, dict) else ""
+    return bool(_sesje_hak(
+        {"sprawdz_db": _sprawdz_rozmowy_db},
+        "sesja_panelu_kanbana",
+        platform=plat_str,
+        chat_id=chat_id,
+        dane=None if dane is None else str(dane),
+        env_budzenia=os.environ.get("JARVO_PANEL_BUDZENIA", ""),
+        env_hermes_home=os.environ.get("HERMES_HOME"),
+    ))
+
+
 def wycisz_budzenia_panelu(modul: Any = None) -> bool:
-    """Instalacja natywna (checkout Hermesa bez łatek plików, S12): przy starcie bramy owija
-    `gateway.kanban_watchers_notifier._adapter_for_subscription`, żeby brama nie uruchamiała samodzielnych tur
-    api_server dla rozmów panelu (robi to panel HQ). Zwraca True, gdy nałożono owinięcie (idempotentne)."""
+    """Owija `gateway.kanban_watchers_notifier._adapter_for_subscription` (idempotentne)."""
     if modul is None:
         try:
             from gateway import kanban_watchers_notifier as modul
@@ -97,138 +147,81 @@ def wycisz_budzenia_panelu(modul: Any = None) -> bool:
     return True
 
 
-ZNACZNIK_STRUMIEN = "_jarvo_panel_strumien"
-MYSL_KOALESCENCJA_S = 0.032
-ARGUMENTY_KOALESCENCJA_S = 0.032     # kod pisany narzędziem: najwyżej ok. 30 paczek na sekundę
-ARGUMENTY_MIN_ZWLOKA_S = 0.004       # paczka kodu nigdy przed `tool.generating` tego narzędzia (oba idą przez pętlę)
-TEMPO_ODSTEP_S = 1.0                 # `run.tempo` najwyżej raz na sekundę
-TEMPO_OKNO_S = 2.0                   # t/s liczone z kawałków ostatnich 2 s
-TEMPO_MIN_S = 0.25                   # t/s z okna co najmniej 0,25 s (dwa kawałki w jednym pakiecie dawały tysiące t/s)
-_PETLE_ZAMEK = threading.Lock()
-_PETLE_PRZEBIEGOW: dict[str, Any] = {}
-_WATEK_STRUMIENIA = threading.local()  # odbiorca kawałków argumentów w wątku, który czyta strumień modelu
-_NUMERY_AKUMULATOROW = itertools.count(1)
-
-# Strażnik pętli (12.12, post o Qwen4: powtarzanie tych samych zdań i „Actually…” do końca okna). Hermes sprawdza
-# powtórzenia tylko przy ucięciu odpowiedzi (`finish_reason=length`) i przy przerwaniu, a serwer lokalny bez
-# `max_tokens` liczy do końca okna (450 tys. tokenów). Myśl i tekst odpowiedzi (nie kod narzędzi: ten bywa słusznie
-# powtarzalny) sprawdzane co PETLA_CO znaków na ostatnich PETLA_OKNO znakach tą samą miarą Hermesa
-# (`is_runaway_repetition`) i ostrzej: najwyżej PETLA_ROZNE_LINIE różnych linii. Trafienie przerywa turę.
-PETLA_OKNO = 8000
-PETLA_CO = 2000
-PETLA_ROZNE_LINIE = 0.2
-
-KLUCZE_KODU = ("content", "new_string", "patch", "code")   # write_file, patch (zamiana i V4A), execute_code
-KLUCZE_SCIEZKI = ("path", "file_path")
-_UCIECZKI = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f"}
-
-
 class ArgumentyNaZywo:
-    """Przyrostowy odczyt argumentów narzędzia, które model pisze jako tekst JSON w kawałkach dowolnej długości.
-    `karm(kawalek)` zwraca nowy fragment pierwszej treści z KLUCZE_KODU na najwyższym poziomie obiektu (po zdjęciu
-    ucieczek JSON, także par zastępczych \\uD83D\\uDE00 rozdzielonych między kawałki); `sciezka` to wartość klucza
-    z KLUCZE_SCIEZKI, gdy jest już domknięta. Bez parsowania całości od nowa: koszt liniowy w długości argumentów."""
+    """Przyrostowy odczyt argumentów narzędzia z niepełnego JSON-a (silnik w Ruście pod uchwytem)."""
 
-    __slots__ = ("glebokosc", "w_napisie", "czeka_klucz", "to_klucz", "bufor_klucza", "klucz", "cel", "ucieczka",
-                 "wysoki", "klucz_kodu", "bufor_sciezki", "sciezka")
+    __slots__ = ("_u", "_out_buf", "_out_ptr", "_meta", "_meta_ptr", "_karm_do", "_zwolnij_b")
+    _BUF_CAP = 4096
 
     def __init__(self) -> None:
-        self.glebokosc = 0
-        self.w_napisie = False
-        self.czeka_klucz = False
-        self.to_klucz = False
-        self.bufor_klucza: list[str] = []
-        self.klucz: str | None = None
-        self.cel: str | None = None          # "kod" | "sciezka" | None: dokąd idą znaki bieżącego napisu
-        self.ucieczka: str | None = None     # None, "" po odwrotnym ukośniku, "uXXXX" w trakcie \u
-        self.wysoki: int | None = None       # pierwsza połowa pary zastępczej
-        self.klucz_kodu: str | None = None
-        self.bufor_sciezki: list[str] = []
-        self.sciezka: str | None = None
-
-    def _znak(self, ch: str, out: list[str]) -> None:
-        if self.to_klucz:
-            self.bufor_klucza.append(ch)
-        elif self.cel == "kod":
-            out.append(ch)
-        elif self.cel == "sciezka" and len(self.bufor_sciezki) < 1000:
-            self.bufor_sciezki.append(ch)
+        u = _ABI.jarvo_sesje_arg_utworz()
+        if not u:
+            raise RuntimeError("nie utworzono uchwytu ArgumentyNaZywo")
+        self._u = int(u)
+        self._out_buf = (c.c_char * self._BUF_CAP)()
+        self._out_ptr = c.cast(self._out_buf, c.c_void_p).value
+        self._meta = (c.c_size_t * 2)()
+        self._meta_ptr = c.cast(self._meta, c.POINTER(c.c_size_t))
+        self._karm_do = _ABI.jarvo_sesje_arg_karm_do
+        self._zwolnij_b = _ABI.jarvo_sesje_bajty_zwolnij
 
     def karm(self, kawalek: str) -> str:
-        out: list[str] = []
-        for c in kawalek:
-            if self.w_napisie:
-                if self.ucieczka is not None:
-                    if self.ucieczka == "":
-                        if c == "u":
-                            self.ucieczka = "u"
-                            continue
-                        self.ucieczka = None
-                        self._para_bez_drugiej(out)
-                        self._znak(_UCIECZKI.get(c, c), out)
-                        continue
-                    self.ucieczka += c
-                    if len(self.ucieczka) < 5:
-                        continue
-                    try:
-                        kod = int(self.ucieczka[1:], 16)
-                    except ValueError:
-                        kod = 0xFFFD
-                    self.ucieczka = None
-                    if 0xD800 <= kod < 0xDC00:
-                        self._para_bez_drugiej(out)
-                        self.wysoki = kod
-                        continue
-                    if 0xDC00 <= kod < 0xE000:
-                        ch = chr(0x10000 + ((self.wysoki - 0xD800) << 10) + (kod - 0xDC00)) if self.wysoki else "\ufffd"
-                        self.wysoki = None
-                    else:
-                        self._para_bez_drugiej(out)
-                        ch = chr(kod)
-                    self._znak(ch, out)
-                    continue
-                if c == "\\":
-                    self.ucieczka = ""
-                    continue
-                self._para_bez_drugiej(out)
-                if c == '"':
-                    self.w_napisie = False
-                    if self.to_klucz:
-                        self.klucz = "".join(self.bufor_klucza)
-                        self.to_klucz = False
-                    elif self.cel == "sciezka":
-                        self.sciezka = "".join(self.bufor_sciezki)
-                    self.cel = None
-                    continue
-                self._znak(c, out)
-                continue
-            if c == '"':
-                self.w_napisie = True
-                self.to_klucz = self.glebokosc == 1 and self.czeka_klucz
-                if self.to_klucz:
-                    self.bufor_klucza = []
-                elif self.glebokosc == 1:
-                    if self.klucz in KLUCZE_KODU and self.klucz_kodu in (None, self.klucz):
-                        self.klucz_kodu = self.klucz
-                        self.cel = "kod"
-                    elif self.klucz in KLUCZE_SCIEZKI and self.sciezka is None:
-                        self.cel = "sciezka"
-                        self.bufor_sciezki = []
-            elif c in "{[":
-                self.glebokosc += 1
-                self.czeka_klucz = c == "{" and self.glebokosc == 1
-            elif c in "}]":
-                self.glebokosc -= 1
-            elif self.glebokosc == 1 and c == ":":
-                self.czeka_klucz = False
-            elif self.glebokosc == 1 and c == ",":
-                self.czeka_klucz = True
-        return "".join(out)
+        if not kawalek:
+            return ""
+        u = self._u
+        if not u:
+            raise RuntimeError("uchwyt ArgumentyNaZywo został już zwolniony")
+        dane = _koduj(kawalek)
+        meta = self._meta
+        ptr = self._karm_do(u, dane, len(dane), self._out_ptr, self._BUF_CAP, self._meta_ptr)
+        n = meta[0]
+        flags = meta[1]
+        if flags & 2:
+            raise RuntimeError("uchwyt ArgumentyNaZywo nie istnieje")
+        if n == 0:
+            return ""
+        if flags & 4:
+            try:
+                raw = c.string_at(ptr, n)
+                return _dekoduj(raw, bool(flags & 1))
+            finally:
+                if ptr:
+                    self._zwolnij_b(ptr, n)
+        return _dekoduj(self._out_buf.raw[:n], bool(flags & 1))
 
-    def _para_bez_drugiej(self, out: list[str]) -> None:
-        if self.wysoki is not None:              # pierwsza połowa pary bez drugiej: znak zastępczy zamiast połowy
-            self.wysoki = None
-            self._znak("\ufffd", out)
+    @property
+    def sciezka(self) -> str | None:
+        u = self._u
+        if not u:
+            return None
+        out_len = c.c_size_t(0)
+        out_flags = c.c_uint8(0)
+        ptr = _ABI.jarvo_sesje_arg_sciezka(u, c.byref(out_len), c.byref(out_flags))
+        try:
+            if not (out_flags.value & 2):
+                return None
+            if not ptr or out_len.value == 0:
+                return ""
+            raw = c.string_at(ptr, out_len.value)
+            return _dekoduj(raw, bool(out_flags.value & 1))
+        finally:
+            if ptr:
+                self._zwolnij_b(ptr, out_len.value)
+
+    def zamknij(self) -> None:
+        u = self._u
+        if u:
+            self._u = 0
+            _ABI.jarvo_sesje_arg_zwolnij(u)
+
+    def __del__(self) -> None:
+        u = getattr(self, "_u", 0)
+        if u:
+            self._u = 0
+            try:
+                _ABI.jarvo_sesje_arg_zwolnij(u)
+            except Exception:
+                pass
 
 
 def _miara_petli():
@@ -240,13 +233,17 @@ def _miara_petli():
 
 
 def petla_powtorzen(tekst: str, miara: Any = None) -> bool:
-    """Ogon myśli albo odpowiedzi to pętla: miara Hermesa (`is_runaway_repetition`: powtórzone okna 60 znaków pokrywają
-    połowę tekstu) i najwyżej PETLA_ROZNE_LINIE różnych linii, gdy linii jest co najmniej 10."""
+    """Ogon myśli albo odpowiedzi to pętla; logika i dzielenie linii po stronie Rusta."""
     miara = miara or _miara_petli()
-    if miara is None or len(tekst) < PETLA_OKNO or not miara(tekst):
+    if miara is None:
         return False
-    linie = [x.strip() for x in tekst.splitlines() if x.strip()]
-    return len(linie) < 10 or len(set(linie)) <= len(linie) * PETLA_ROZNE_LINIE
+    return bool(_sesje_hak(
+        {"miara_petli": lambda t: bool(miara(t))},
+        "petla_powtorzen",
+        tekst=tekst,
+        okno=PETLA_OKNO,
+        prog_roznych=PETLA_ROZNE_LINIE,
+    ))
 
 
 def _tokeny_sesji(agent: Any) -> int:
@@ -256,61 +253,129 @@ def _tokeny_sesji(agent: Any) -> int:
         return 0
 
 
+def _czytaj_wynik(buf: bytes, run_id: str):
+    """Rozpakowuje wynik binarny z `jarvo_sesje_karm` / `potwierdz_petle` / `zakoncz`."""
+    flags = buf[0]
+    pos = 1
+    zap_mysl = zap_arg = petla = None
+    if flags & 1:
+        (zap_mysl,) = _UNPACK_F64(buf, pos)
+        pos += 8
+    if flags & 2:
+        (zap_arg,) = _UNPACK_F64(buf, pos)
+        pos += 8
+    if flags & 4:
+        gdzie, mono, wall, zjedzone, ogon_sur = _UNPACK_PETLA(buf, pos)
+        pos += 26
+        (ogon_len,) = _UNPACK_LEN(buf, pos)
+        pos += 4
+        ogon_b = buf[pos:pos + ogon_len]
+        pos += ogon_len
+        petla = (gdzie, mono, wall, zjedzone, ogon_b, bool(ogon_sur))
+    (ile,) = _UNPACK_U32(buf, pos)
+    pos += 4
+    zdarzenia: list[dict[str, Any]] = []
+    for _ in range(ile):
+        typ = buf[pos]
+        pos += 1
+        if typ == 1:
+            (ts,) = _UNPACK_F64(buf, pos)
+            pos += 8
+            sur = bool(buf[pos])
+            pos += 1
+            (dl,) = _UNPACK_LEN(buf, pos)
+            pos += 4
+            zdarzenia.append({"event": "reasoning.delta", "run_id": run_id, "timestamp": ts,
+                              "delta": _dekoduj(buf[pos:pos + dl], sur)})
+            pos += dl
+        elif typ == 2:
+            (ts,) = _UNPACK_F64(buf, pos)
+            pos += 8
+            sur = bool(buf[pos])
+            pos += 1
+            (dl,) = _UNPACK_LEN(buf, pos)
+            pos += 4
+            zdarzenia.append({"event": "tool.generating", "run_id": run_id, "timestamp": ts,
+                              "tool": _dekoduj(buf[pos:pos + dl], sur)})
+            pos += dl
+        elif typ == 3:
+            (ts,) = _UNPACK_F64(buf, pos)
+            pos += 8
+            f = buf[pos]
+            pos += 1
+            (tl,) = _UNPACK_LEN(buf, pos)
+            pos += 4
+            tool = _dekoduj(buf[pos:pos + tl], bool(f & 1))
+            pos += tl
+            (sl,) = _UNPACK_LEN(buf, pos)
+            pos += 4
+            slot = _dekoduj(buf[pos:pos + sl], bool(f & 2))
+            pos += sl
+            (dl,) = _UNPACK_LEN(buf, pos)
+            pos += 4
+            delta = _dekoduj(buf[pos:pos + dl], bool(f & 4))
+            pos += dl
+            ev: dict[str, Any] = {"event": "tool.args", "run_id": run_id, "timestamp": ts,
+                                  "tool": tool, "slot": slot, "delta": delta}
+            if f & 8:
+                (pl,) = _UNPACK_LEN(buf, pos)
+                pos += 4
+                ev["path"] = _dekoduj(buf[pos:pos + pl], bool(f & 16))
+                pos += pl
+            zdarzenia.append(ev)
+        elif typ == 4:
+            ts, tokeny, tps = _UNPACK_TEMPO(buf, pos)
+            pos += 24
+            zdarzenia.append({"event": "run.tempo", "run_id": run_id, "timestamp": ts,
+                              "tokeny": tokeny, "tps": tps})
+        elif typ == 5:
+            (ts,) = _UNPACK_F64(buf, pos)
+            pos += 8
+            gdzie_b = buf[pos]
+            sur = bool(buf[pos + 1])
+            pos += 2
+            (dl,) = _UNPACK_LEN(buf, pos)
+            pos += 4
+            zdarzenia.append({"event": "run.petla", "run_id": run_id, "timestamp": ts,
+                              "gdzie": "mysl" if gdzie_b == 0 else "tekst",
+                              "probka": _dekoduj(buf[pos:pos + dl], sur)})
+            pos += dl
+    return zdarzenia, zap_mysl, zap_arg, petla, bool(flags & 8), bool(flags & 16)
+
+
+def _konfig_tablica() -> Any:
+    return (c.c_double * 9)(
+        float(MYSL_KOALESCENCJA_S),
+        float(ARGUMENTY_KOALESCENCJA_S),
+        float(ARGUMENTY_MIN_ZWLOKA_S),
+        float(TEMPO_ODSTEP_S),
+        float(TEMPO_OKNO_S),
+        float(TEMPO_MIN_S),
+        float(PETLA_OKNO),
+        float(PETLA_CO),
+        float(PETLA_ROZNE_LINIE),
+    )
+
+
 def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -> Any:
-    """Podpina `reasoning_callback` i `tool_gen_callback` na agencie `/v1/runs`, żeby kolejka SSE przebiegu
-    dostawała delty myślenia (`reasoning.delta`, łączone co MYSL_KOALESCENCJA_S), start generowania argumentów
-    narzędzia (`tool.generating`), kod pisany w argumentach (`tool.args`: tekst bez ucieczek JSON, łączony co
-    ARGUMENTY_KOALESCENCJA_S, z akumulatora z `wlacz_argumenty_na_zywo`) i tempo tej tury (`run.tempo`: tokeny
-    i t/s z własnego strumienia, nie z liczników serwera wspólnych dla wszystkich rozmów).
-    Zwraca funkcję `fluszuj` do wywołania w `finally`."""
+    """Podpina callbacki na agencie `/v1/runs`; stan przebiegu żyje w Ruście pod uchwytem, zwalnianym w `finally`."""
     run_id = getattr(run, "run_id", None)
     put = getattr(run, "put_event", None)
     if not run_id or not callable(put) or loop is None or agent is None:
         return lambda: None
 
-    zamek = threading.Lock()
-    bufor: list[str] = []
-    zaplanowane = [False]
-    ostatnie_t = [0.0]
-    arg_bufor: dict[str, dict[str, Any]] = {}       # slot -> {"tool", "kawalki", "path"}
-    arg_zaplanowane = [False]
-    arg_ostatnie_t = [0.0]
-    parsery: dict[str, ArgumentyNaZywo] = {}
-    baza_tokenow = _tokeny_sesji(agent)
-    tempo: dict[str, Any] = {"sesja": baza_tokenow, "wywolanie": 0, "okno": deque(), "wyslane": 0.0}
-    straz: dict[str, Any] = {"mysl": "", "tekst": "", "od_mysl": 0, "od_tekst": 0, "przerwana": False}
+    cfg = _konfig_tablica()
+    uchwyt = int(_ABI.jarvo_sesje_utworz(_tokeny_sesji(agent), cfg))
+    if not uchwyt:
+        raise RuntimeError("nie utworzono uchwytu przebiegu jarvo-sesje")
 
-    def _pilnuj_petli(gdzie: str, delta: str) -> None:
-        """Myśl albo tekst odpowiedzi: przy pętli powtórzeń jedno zdarzenie `run.petla` i przerwanie tury."""
-        with zamek:
-            if straz["przerwana"]:
-                return
-            ogon = (straz[gdzie] + delta)[-PETLA_OKNO:]
-            straz[gdzie] = ogon
-            straz[f"od_{gdzie}"] += len(delta)
-            if straz[f"od_{gdzie}"] < PETLA_CO:
-                return
-            straz[f"od_{gdzie}"] = 0
-        if not petla_powtorzen(ogon):
-            return
-        przerwij = getattr(agent, "interrupt", None)
-        if not callable(przerwij):
-            return
-        with zamek:
-            if straz["przerwana"]:
-                return
-            straz["przerwana"] = True
-        try:                                          # najpierw przerwanie, krok w panelu dopiero, gdy weszło
-            przerwij()
-        except Exception:
-            logger.debug("jarvo-sesje: przerwanie pętli nie weszło", exc_info=True)
-            with zamek:
-                straz["przerwana"] = False
-            return
-        logger.warning("jarvo-sesje: pętla powtórzeń w %s przebiegu %s, przerwana tura", gdzie, run_id)
-        _fluszuj()
-        _wyslij({"event": "run.petla", "run_id": run_id, "timestamp": time.time(), "gdzie": gdzie,
-                 "probka": ogon[-200:]})
+    zamek = threading.Lock()
+    kolejka: list[bytes] = []
+    kolejka_bajtow = [0]
+    zaplanowane_mysl = [False]
+    zaplanowane_arg = [False]
+    uchwyt_ref = [uchwyt]
+    out_len = c.c_size_t(0)
 
     def _wyslij(ev: dict[str, Any]) -> None:
         if run_id not in (getattr(adapter, "_run_streams", None) or ()):
@@ -320,85 +385,113 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
         except Exception:
             pass
 
-    def _fluszuj() -> None:
+    def _obsluguj_wynik(ptr: Any, dl: int, wpisy_reszta: list[bytes] | None = None) -> list[bytes]:
+        if not ptr or dl == 0:
+            return []
+        try:
+            raw = c.string_at(ptr, dl)
+        finally:
+            _ABI.jarvo_sesje_bajty_zwolnij(ptr, dl)
+        zdarzenia, zap_mysl, zap_arg, petla, mysl_akt, arg_akt = _czytaj_wynik(raw, run_id)
         with zamek:
-            zaplanowane[0] = False
-            if not bufor:
+            zaplanowane_mysl[0] = mysl_akt
+            zaplanowane_arg[0] = arg_akt
+        for ev in zdarzenia:
+            _wyslij(ev)
+        if zap_mysl is not None:
+            try:
+                loop.call_soon_threadsafe(loop.call_later, zap_mysl, _fluszuj)
+            except Exception:
+                _fluszuj()
+        if zap_arg is not None:
+            try:
+                loop.call_soon_threadsafe(loop.call_later, zap_arg, _fluszuj_argumenty)
+            except Exception:
+                _fluszuj_argumenty()
+        if petla is not None:
+            gdzie_b, mono, wall, zjedzone, ogon_b, ogon_sur = petla
+            ogon = _dekoduj(ogon_b, ogon_sur)
+            wykryto = False
+            if petla_powtorzen(ogon):
+                przerwij = getattr(agent, "interrupt", None)
+                if callable(przerwij):
+                    try:
+                        przerwij()
+                        wykryto = True
+                    except Exception:
+                        logger.debug("jarvo-sesje: przerwanie pętli nie weszło", exc_info=True)
+            if wykryto:
+                logger.warning("jarvo-sesje: pętla powtórzeń w %s przebiegu %s, przerwana tura",
+                               "mysl" if gdzie_b == 0 else "tekst", run_id)
+            u = uchwyt_ref[0]
+            if u:
+                p2 = _ABI.jarvo_sesje_potwierdz_petle(
+                    u, gdzie_b, mono, wall, ogon_b, len(ogon_b), 1 if wykryto else 0, c.byref(out_len),
+                )
+                if p2 and out_len.value:
+                    _obsluguj_wynik(p2, out_len.value)
+            if wpisy_reszta is not None:
+                return wpisy_reszta[zjedzone:]
+        return []
+
+    def _wyslij_paczke(dodatkowe: bytes | None = None, wymus: bool = False) -> None:
+        while True:
+            with zamek:
+                u = uchwyt_ref[0]
+                if not u:
+                    kolejka.clear()
+                    kolejka_bajtow[0] = 0
+                    return
+                if not wymus and not dodatkowe and len(kolejka) < _BATCH_PROG_DELT and kolejka_bajtow[0] < _BATCH_PROG_BAJTOW:
+                    return
+                wpisy = kolejka[:]
+                kolejka.clear()
+                kolejka_bajtow[0] = 0
+                if dodatkowe is not None:
+                    wpisy.append(dodatkowe)
+                    dodatkowe = None
+                if not wpisy:
+                    return
+                paczka = _PACK_U32(len(wpisy)) + b"".join(wpisy)
+                ptr = _ABI.jarvo_sesje_karm(u, paczka, len(paczka), c.byref(out_len))
+                dl = out_len.value
+            reszta = _obsluguj_wynik(ptr, dl, wpisy)
+            if not reszta:
                 return
-            tekst = "".join(bufor)
-            bufor.clear()
-            ostatnie_t[0] = time.monotonic()
-            _wyslij({"event": "reasoning.delta", "run_id": run_id, "timestamp": time.time(), "delta": tekst})
+            with zamek:
+                kolejka[0:0] = reszta
+                kolejka_bajtow[0] += sum(len(x) for x in reszta)
+            wymus = True
+
+    def _fluszuj() -> None:
+        mono, wall = time.monotonic(), time.time()
+        with zamek:
+            zaplanowane_mysl[0] = False
+        _wyslij_paczke(_PACK_CZAS(6, mono, wall), wymus=True)
 
     def _fluszuj_argumenty() -> None:
-        # wyjęcie z bufora i zakolejkowanie pod jednym zamkiem: woła i pętla (call_later), i wątek strumienia
-        # (przed tool.started), więc bez tego dwie paczki mogłyby dojść do panelu w odwrotnej kolejności
+        mono, wall = time.monotonic(), time.time()
         with zamek:
-            arg_zaplanowane[0] = False
-            if not arg_bufor:
-                return
-            paczki = list(arg_bufor.items())
-            arg_bufor.clear()
-            arg_ostatnie_t[0] = time.monotonic()
-            teraz = time.time()
-            for slot, b in paczki:
-                ev: dict[str, Any] = {"event": "tool.args", "run_id": run_id, "timestamp": teraz, "tool": b["tool"],
-                                      "slot": slot, "delta": "".join(b["kawalki"])}
-                if b.get("path"):
-                    ev["path"] = b["path"]
-                _wyslij(ev)
-
-    def _licz(ile: int = 1) -> None:
-        """Kawałek strumienia modelu (tekst, myśl albo argument): tokeny tej tury = tokeny zakończonych wywołań
-        (`session_completion_tokens` od startu tury) + kawałki bieżącego wywołania; t/s z ostatnich TEMPO_OKNO_S."""
-        teraz = time.monotonic()
-        sesja = _tokeny_sesji(agent)
-        wynik = None
-        with zamek:
-            if sesja != tempo["sesja"]:                 # skończyło się wywołanie modelu: nowe liczenie i strażnik
-                tempo["sesja"], tempo["wywolanie"] = sesja, 0
-                straz.update(mysl="", tekst="", od_mysl=0, od_tekst=0)
-            tempo["wywolanie"] += ile
-            okno = tempo["okno"]
-            okno.append(teraz)
-            while teraz - okno[0] > TEMPO_OKNO_S:
-                okno.popleft()
-            if teraz - tempo["wyslane"] >= TEMPO_ODSTEP_S and len(okno) >= 2 and okno[-1] - okno[0] >= TEMPO_MIN_S:
-                tempo["wyslane"] = teraz
-                wynik = {"tokeny": max(0, sesja - baza_tokenow) + tempo["wywolanie"],
-                         "tps": round((len(okno) - 1) / (okno[-1] - okno[0]), 1)}
-        if wynik is not None:
-            _wyslij({"event": "run.tempo", "run_id": run_id, "timestamp": time.time(), **wynik})
+            zaplanowane_arg[0] = False
+        _wyslij_paczke(_PACK_CZAS(7, mono, wall), wymus=True)
 
     def _na_argumenty(slot: str, narzedzie: str, kawalek: str) -> None:
-        """Kawałek argumentów narzędzia z akumulatora Hermesa (wątek strumienia modelu)."""
         if not isinstance(kawalek, str) or not kawalek:
             return
-        _licz()
+        mono, wall = time.monotonic(), time.time()
+        sesja = _tokeny_sesji(agent)
+        sb, nb, kb = _koduj(slot), _koduj(narzedzie), _koduj(kawalek)
+        wpis = _PACK_ARG(3, mono, wall, sesja) + _pakuj_bajty(sb) + _pakuj_bajty(nb) + _pakuj_bajty(kb)
         with zamek:
-            parser = parsery.get(slot)
-            if parser is None:
-                parser = parsery[slot] = ArgumentyNaZywo()
-            znana = parser.sciezka
-            kod = parser.karm(kawalek)
-            nowa_sciezka = parser.sciezka if parser.sciezka is not None and znana is None else None
-            if not kod and nowa_sciezka is None:
+            if not uchwyt_ref[0]:
                 return
-            b = arg_bufor.setdefault(slot, {"tool": "", "kawalki": [], "path": None})
-            if narzedzie:
-                b["tool"] = narzedzie
-            if kod:
-                b["kawalki"].append(kod)
-            if nowa_sciezka:
-                b["path"] = nowa_sciezka
-            if arg_zaplanowane[0]:
-                return
-            arg_zaplanowane[0] = True
-            zwloka = max(ARGUMENTY_KOALESCENCJA_S - (time.monotonic() - arg_ostatnie_t[0]), ARGUMENTY_MIN_ZWLOKA_S)
-        try:
-            loop.call_soon_threadsafe(loop.call_later, zwloka, _fluszuj_argumenty)
-        except Exception:
-            _fluszuj_argumenty()
+            kolejka.append(wpis)
+            kolejka_bajtow[0] += len(wpis)
+            natychmiast = not zaplanowane_arg[0]
+        if natychmiast:
+            _wyslij_paczke(wymus=True)
+        else:
+            _wyslij_paczke()
 
     orig_reasoning = getattr(agent, "reasoning_callback", None)
     orig_tool_gen = getattr(agent, "tool_gen_callback", None)
@@ -413,21 +506,20 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
                 pass
         if not isinstance(delta, str) or not delta:
             return
-        _licz()
-        _pilnuj_petli("mysl", delta)
+        mono, wall = time.monotonic(), time.time()
+        sesja = _tokeny_sesji(agent)
+        db = _koduj(delta)
+        wpis = _PACK_MYSL(1, mono, wall, sesja, len(db)) + db
         with zamek:
-            bufor.append(delta)
-            if zaplanowane[0]:
+            if not uchwyt_ref[0]:
                 return
-            pozostalo = MYSL_KOALESCENCJA_S - (time.monotonic() - ostatnie_t[0])
-            zaplanowane[0] = True
-        if pozostalo <= 0:
-            _fluszuj()
+            kolejka.append(wpis)
+            kolejka_bajtow[0] += len(wpis)
+            natychmiast = not zaplanowane_mysl[0]
+        if natychmiast:
+            _wyslij_paczke(wymus=True)
         else:
-            try:
-                loop.call_soon_threadsafe(loop.call_later, pozostalo, _fluszuj)
-            except Exception:
-                _fluszuj()
+            _wyslij_paczke()
 
     def _na_narzedzie(tool_name: Any) -> None:
         if callable(orig_tool_gen):
@@ -438,8 +530,9 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
         nazwa = str(tool_name or "").strip()
         if not nazwa:
             return
-        _fluszuj()
-        _wyslij({"event": "tool.generating", "run_id": run_id, "timestamp": time.time(), "tool": nazwa})
+        mono, wall = time.monotonic(), time.time()
+        nb = _koduj(nazwa)
+        _wyslij_paczke(_PACK_NAZWA(4, mono, wall, len(nb)) + nb, wymus=True)
 
     agent.reasoning_callback = _na_mysl
     agent.tool_gen_callback = _na_narzedzie
@@ -447,32 +540,48 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
     if callable(orig_stream):
         def _tekst_po_mysli(delta: Any) -> Any:
             if delta:
-                _licz()
-                _fluszuj()
-                if isinstance(delta, str):
-                    _pilnuj_petli("tekst", delta)
+                mono, wall = time.monotonic(), time.time()
+                sesja = _tokeny_sesji(agent)
+                db = _koduj(delta) if isinstance(delta, str) else b""
+                _wyslij_paczke(_PACK_MYSL(2, mono, wall, sesja, len(db)) + db, wymus=True)
             return orig_stream(delta)
         agent.stream_delta_callback = _tekst_po_mysli
     if callable(orig_progress):
         def _postep_po_mysli(*a: Any, **kw: Any) -> Any:
-            _fluszuj()
-            _fluszuj_argumenty()                # narzędzie rusza po pełnych argumentach: cały kod przed `tool.started`
+            mono, wall = time.monotonic(), time.time()
+            _wyslij_paczke(_PACK_CZAS(5, mono, wall), wymus=True)
             return orig_progress(*a, **kw)
         agent.tool_progress_callback = _postep_po_mysli
 
-    def _fluszuj_wszystko() -> None:
-        _fluszuj()
-        _fluszuj_argumenty()
-    return _fluszuj_wszystko
+    def _zakoncz() -> None:
+        try:
+            _wyslij_paczke(wymus=True)
+        finally:
+            mono, wall = time.monotonic(), time.time()
+            with zamek:
+                u = uchwyt_ref[0]
+                uchwyt_ref[0] = 0
+                kolejka.clear()
+                kolejka_bajtow[0] = 0
+                zaplanowane_mysl[0] = False
+                zaplanowane_arg[0] = False
+            if u:
+                ptr = _ABI.jarvo_sesje_zakoncz(u, mono, wall, c.byref(out_len))
+                try:
+                    if ptr and out_len.value:
+                        raw = c.string_at(ptr, out_len.value)
+                        zdarzenia, _, _, _, _, _ = _czytaj_wynik(raw, run_id)
+                        for ev in zdarzenia:
+                            _wyslij(ev)
+                finally:
+                    if ptr:
+                        _ABI.jarvo_sesje_bajty_zwolnij(ptr, out_len.value)
+
+    return _zakoncz
 
 
 def wlacz_argumenty_na_zywo(modul: Any = None) -> bool:
-    """Instalacja natywna: podmienia `_ToolCallAccumulator` głównej pętli strumienia czatu Hermesa
-    (`agent.chat_completion_helpers._StreamingCall._call_chat_completions` szuka tej nazwy w module przy każdym
-    wywołaniu) na podklasę, która każdy kawałek argumentów narzędzia oddaje odbiorcy agenta `/v1/runs`
-    (`agent._jarvo_argumenty`, ustawiany w `_podlacz_strumien_przebiegu`). Kopia odpowiedzi Relay ma własny,
-    oryginalny akumulator (import po nazwie), więc kawałek idzie do panelu raz. Inne kanały i agenci bez odbiorcy:
-    bez zmian. True = nałożono (idempotentne)."""
+    """Podmienia `_ToolCallAccumulator` głównej pętli strumienia czatu Hermesa (idempotentne)."""
     if modul is None:
         try:
             from agent import chat_completion_helpers as modul
@@ -523,10 +632,7 @@ def wlacz_argumenty_na_zywo(modul: Any = None) -> bool:
 
 
 def wlacz_strumien_panelu(modul: Any = None) -> bool:
-    """Instalacja natywna (checkout Hermesa bez łatek plików, S12): owija `_execute_run` i `_run_agent_sync` w
-    `gateway.platforms.api_server_runs`, żeby `/v1/runs/{id}/events` dostawało delty myślenia (`reasoning.delta`)
-    i start generowania argumentów narzędzia (`tool.generating`). Bez wpływu na CLI, cron i inne kanały.
-    Zwraca True, gdy nałożono owinięcie (idempotentne)."""
+    """Owija `_execute_run` i `_run_agent_sync` w `gateway.platforms.api_server_runs` (idempotentne)."""
     if modul is None:
         try:
             from gateway.platforms import api_server_runs as modul
@@ -556,11 +662,11 @@ def wlacz_strumien_panelu(modul: Any = None) -> bool:
         rid = getattr(run, "run_id", None)
         with _PETLE_ZAMEK:
             loop = _PETLE_PRZEBIEGOW.get(rid) if rid else None
-        fluszuj = _podlacz_strumien_przebiegu(self, run, agent, loop)
+        zakoncz = _podlacz_strumien_przebiegu(self, run, agent, loop)
         try:
             return oryg_sync(self, run, agent, *args, **kwargs)
         finally:
-            fluszuj()
+            zakoncz()
 
     setattr(_exec_owiniety, ZNACZNIK_STRUMIEN, True)
     setattr(_sync_owiniety, ZNACZNIK_STRUMIEN, True)
@@ -569,45 +675,22 @@ def wlacz_strumien_panelu(modul: Any = None) -> bool:
     return True
 
 
-PLIK_CELOW_DELEGACJI = "jarvo-cele.json"
-
-
-def _katalog_delegacji(did: str) -> Path | None:
-    if not re.fullmatch(r"deleg_[0-9a-f]{6,32}", did or ""):
-        return None
+def _live_root() -> str:
     try:
         from tools.delegation_live_log import live_transcript_root  # noqa: PLC0415
+        return str(live_transcript_root())
     except Exception:
-        return None
-    return Path(live_transcript_root()) / did
+        return ""
 
 
 def zapisz_cele_delegacji(args: Any, result: Any) -> Path | None:
-    """Pełne cele i konteksty podagentów w katalogu ich delegacji (`jarvo-cele.json`): manifest Hermesa ucina cel do
-    300 znaków, a 12.12 trzy cele Jarva różniły się dopiero dalej, więc panel pokazywał trzy takie same wiersze."""
+    """Pełne cele i konteksty podagentów w `jarvo-cele.json`; treść i zapis atomowy w Ruście."""
     try:
-        dane = json.loads(result) if isinstance(result, str) else result
-        args = json.loads(args) if isinstance(args, str) else args
-    except ValueError:
-        logger.debug("jarvo-sesje: delegate_task bez czytelnego wyniku albo argumentów")
-        return None
-    if not isinstance(dane, dict) or not isinstance(args, dict):
-        return None
-    katalog = _katalog_delegacji(str(dane.get("delegation_id") or ""))
-    zadania = args.get("tasks") if isinstance(args.get("tasks"), list) else [args]
-    cele = [{"cel": str(t.get("goal") or ""), "kontekst": str(t.get("context") or "")}
-            for t in zadania if isinstance(t, dict)]
-    if katalog is None or not katalog.is_dir() or not cele:
-        return None
-    plik = katalog / PLIK_CELOW_DELEGACJI
-    tmp = plik.with_suffix(".tmp")
-    try:
-        tmp.write_text(json.dumps({"zadania": cele}, ensure_ascii=False), encoding="utf-8")
-        os.replace(tmp, plik)
-    except OSError:
+        wynik = _sesje_hak({"live_root": _live_root}, "zapisz_cele_delegacji", args=args, result=result)
+    except Exception:
         logger.debug("jarvo-sesje: cele delegacji nie zapisane", exc_info=True)
         return None
-    return plik
+    return Path(wynik) if wynik else None
 
 
 def hak_po_narzedziu(tool_name: str = "", args: Any = None, result: Any = None, **_kw: Any) -> None:
@@ -624,7 +707,7 @@ def register(ctx) -> None:
         logger.info("jarvo-sesje: strumień myślenia i argumentów narzędzi w /v1/runs aktywny")
     if wlacz_argumenty_na_zywo():
         logger.info("jarvo-sesje: kod pisany w argumentach narzędzi płynie do panelu na żywo")
-    try:                                      # zakres menedżera wtyczek: host (<dane>) albo profil (ładowany przy 1. wiadomości)
+    try:
         from hermes_constants import get_hermes_home
         gdzie = Path(get_hermes_home()).name
     except Exception:

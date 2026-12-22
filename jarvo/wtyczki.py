@@ -86,7 +86,7 @@ def wywolaj(hermes: Mapping[str, Callable], nazwa: str, *args: Any) -> Any:
 
     adres = _hak(_json((nazwa, args), zamiana), funkcja)
     try:
-        if blad is not None and (not adres or not nazwa.startswith("wiedza.") or not isinstance(blad, Exception)):
+        if blad is not None and (not adres or not (nazwa.startswith("wiedza.") or nazwa.startswith("sesje.") or nazwa.startswith("pulpit.")) or not isinstance(blad, Exception)):
             raise blad
         if not adres:
             raise RuntimeError(f'Niepowodzenie haka {nazwa}')
@@ -96,8 +96,8 @@ def wywolaj(hermes: Mapping[str, Callable], nazwa: str, *args: Any) -> Any:
             _zwolnij(adres)
 
 
-def wiedza(hermes: Mapping[str, Callable], operacja: str, /, **dane):
-    ok, wynik = wywolaj(hermes, "wiedza." + operacja, dane)
+def _wywolaj_wtyczke(hermes: Mapping[str, Callable], prefiks: str, operacja: str, dane: dict) -> Any:
+    ok, wynik = wywolaj(hermes, prefiks + operacja, dane)
     if ok:
         return wynik
     rodzaj, opis = wynik
@@ -106,3 +106,51 @@ def wiedza(hermes: Mapping[str, Callable], operacja: str, /, **dane):
             "PermissionError": PermissionError, "OSError": OSError,
             "TimeoutError": TimeoutError}.get(rodzaj, RuntimeError)
     raise blad(opis)
+
+
+def wiedza(hermes: Mapping[str, Callable], operacja: str, /, **dane):
+    return _wywolaj_wtyczke(hermes, "wiedza.", operacja, dane)
+
+
+def sesje(hermes: Mapping[str, Callable], operacja: str, /, **dane):
+    return _wywolaj_wtyczke(hermes, "sesje.", operacja, dane)
+
+
+def pulpit(hermes: Mapping[str, Callable], operacja: str, /, **dane):
+    return _wywolaj_wtyczke(hermes, "pulpit.", operacja, dane)
+
+
+# Bezpośrednie C ABI dla gorącej ścieżki wtyczki `jarvo-sesje` (bez JSON i bez CFUNCTYPE).
+_modul.jarvo_sesje_bajty_zwolnij.argtypes = (c.c_void_p, c.c_size_t)
+_modul.jarvo_sesje_bajty_zwolnij.restype = None
+_modul.jarvo_sesje_arg_utworz.argtypes = ()
+_modul.jarvo_sesje_arg_utworz.restype = c.c_uint64
+_modul.jarvo_sesje_arg_karm.argtypes = (c.c_uint64, c.c_char_p, c.c_size_t, c.POINTER(c.c_size_t), c.POINTER(c.c_uint8))
+_modul.jarvo_sesje_arg_karm.restype = c.c_void_p
+_modul.jarvo_sesje_arg_karm_do.argtypes = (
+    c.c_uint64, c.c_char_p, c.c_size_t, c.c_void_p, c.c_size_t, c.POINTER(c.c_size_t),
+)
+_modul.jarvo_sesje_arg_karm_do.restype = c.c_void_p
+_modul.jarvo_sesje_arg_sciezka.argtypes = (c.c_uint64, c.POINTER(c.c_size_t), c.POINTER(c.c_uint8))
+_modul.jarvo_sesje_arg_sciezka.restype = c.c_void_p
+_modul.jarvo_sesje_arg_zwolnij.argtypes = (c.c_uint64,)
+_modul.jarvo_sesje_arg_zwolnij.restype = None
+_modul.jarvo_sesje_utworz.argtypes = (c.c_int64, c.POINTER(c.c_double))
+_modul.jarvo_sesje_utworz.restype = c.c_uint64
+_modul.jarvo_sesje_karm.argtypes = (c.c_uint64, c.c_char_p, c.c_size_t, c.POINTER(c.c_size_t))
+_modul.jarvo_sesje_karm.restype = c.c_void_p
+_modul.jarvo_sesje_potwierdz_petle.argtypes = (
+    c.c_uint64, c.c_uint8, c.c_double, c.c_double, c.c_char_p, c.c_size_t, c.c_uint8, c.POINTER(c.c_size_t),
+)
+_modul.jarvo_sesje_potwierdz_petle.restype = c.c_void_p
+_modul.jarvo_sesje_zakoncz.argtypes = (c.c_uint64, c.c_double, c.c_double, c.POINTER(c.c_size_t))
+_modul.jarvo_sesje_zakoncz.restype = c.c_void_p
+_modul.jarvo_sesje_zwolnij.argtypes = (c.c_uint64,)
+_modul.jarvo_sesje_zwolnij.restype = None
+_modul.jarvo_sesje_aktywne.argtypes = (c.POINTER(c.c_size_t), c.POINTER(c.c_size_t))
+_modul.jarvo_sesje_aktywne.restype = None
+
+
+def sesje_abi():
+    """Zwraca moduł C ABI z funkcjami `jarvo_sesje_*` dla cienkiego styku `sesje/plugin/__init__.py`."""
+    return _modul

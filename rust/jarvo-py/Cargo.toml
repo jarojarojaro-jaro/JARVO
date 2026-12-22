@@ -21,6 +21,8 @@ jarvo-logika-komputera.workspace = true
 jarvo-logika-panelu.workspace = true
 jarvo-narzedzia.workspace = true
 jarvo-logika-wiedzy.workspace = true
+jarvo-pulpit = { path = "../jarvo-pulpit" }
+jarvo-sesje-wtyczka = { path = "../jarvo-sesje-wtyczka" }
 jarvo-wiedza = { path = "../jarvo-wiedza" }
 jarvo-zgody = { path = "../jarvo-zgody" }
 pyo3.workspace = true
