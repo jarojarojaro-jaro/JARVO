@@ -627,16 +627,26 @@ def test_pamiec_put_przez_api_i_blokada(dane, monkeypatch):
     assert r.status_code == 400 and r.json()["blad"] == {"kod": "limit", "opis": "500 znaków z 200: skróć albo usuń wpisy",
                                                          "limit": 200, "uzyte": 500}
     assert c.put("/p/pamiec/user", content="zle", headers={**h, "Content-Type": "application/json"}).status_code == 400
-    monkeypatch.setattr(api.PANEL.lib, "zamek_pamieci", _zajety(api.PANEL.lib))
-    r = c.put("/p/pamiec/user", json={"wpisy": ["JARO"], "wersja": g["user"]["wersja"]}, headers=h)
-    assert r.status_code == 503 and r.json()["blad"]["kod"] == "zajeta"
-    monkeypatch.undo()
-
-
-def _zajety(lib):
-    def zamek(plik, czekaj_s=10.0):
-        raise lib.BladPamieci("zajeta", "zajęta", 503)
-    return zamek
+    lock = d / "profiles" / "jarvo" / "memories" / "USER.md.lock"
+    trzymaj = subprocess.Popen(
+        [sys.executable, "-I", "-c",
+         "import os, sys, time\n"
+         "f = open(sys.argv[1], 'a+')\n"
+         "if os.name == 'nt':\n"
+         "    import msvcrt; f.seek(0); f.write(' '); f.flush(); f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)\n"
+         "else:\n"
+         "    import fcntl; fcntl.flock(f, fcntl.LOCK_EX)\n"
+         "print('ok', flush=True)\n"
+         "time.sleep(60)\n", str(lock)],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    try:
+        assert trzymaj.stdout.readline().strip() == "ok"
+        r = c.put("/p/pamiec/user", json={"wpisy": ["JARO"], "wersja": g["user"]["wersja"]}, headers=h, timeout=20)
+        assert r.status_code == 503 and r.json()["blad"]["kod"] == "zajeta"
+    finally:
+        trzymaj.terminate()
+        trzymaj.wait(timeout=10)
+        monkeypatch.undo()
 
 
 def test_zapis_pamieci_zgodny_z_hermesem_co_do_bajtu(tmp_path):

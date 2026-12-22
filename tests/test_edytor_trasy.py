@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 
+import atrapy
 from conftest import load_script
 
 
@@ -51,12 +52,19 @@ def test_edit_efekt_bez_earshot_zwraca_503_i_info_earshot_false(tmp_path: Path, 
     a GET /edit/info zgłasza earshot=False (True dopiero gdy jest venv-earshot i sfx.py)."""
     narz = tmp_path / "narzedzia"
     monkeypatch.setenv("JARVO_NARZEDZIA", str(narz))
+    bin_ = tmp_path / "bin"
+    atrapy.program(bin_, "ffmpeg", "import sys; sys.exit(0)\n")
+    atrapy.program(bin_, "ffprobe", "import json; print(json.dumps({'format': {'duration': '1.0'}, "
+                                    "'streams': [{'codec_type': 'video', 'codec_name': 'h264', 'width': 320, "
+                                    "'height': 240, 'r_frame_rate': '25/1'}]}))\n")
+    monkeypatch.setenv("PATH", atrapy.sciezka(bin_))
+    projekt = tmp_path / "hermes" / "profiles" / "jarvo-wideo" / "scripts" / "projekt.py"
+    projekt.parent.mkdir(parents=True)
+    projekt.write_text("# atrapa skryptu Wideografa\n", encoding="utf-8")
     api, klient = _klient_edytora(tmp_path, monkeypatch)
     film = tmp_path / "workspaces" / "klip.mp4"
     film.parent.mkdir()
     film.write_bytes(b"\0")
-    monkeypatch.setattr(api.ed, "tools", lambda: {"ffmpeg": "/bin/ffmpeg", "ffprobe": "/bin/ffprobe", "stt": None})
-    monkeypatch.setattr(api, "_media_entry", lambda p: {"path": str(p), "name": p.name, "kind": "video", "duration": 1.0})
 
     info = klient.get("/api/plugins/jarvo-hq/edit/info", params={"path": str(film)})
     assert info.status_code == 200 and info.json()["earshot"] is False
