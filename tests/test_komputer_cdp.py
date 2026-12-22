@@ -995,6 +995,37 @@ def _wtyczka():
     return m
 
 
+def _wtyczka_przez_kanal(monkeypatch, wejscie, prefiks: str = "jkg"):
+    """Prawdziwa wtyczka `jarvo-komputer wtyczka` i bramka produkcyjna przez kanał `cua` do wejścia próby."""
+    from jarvo import komputer as jk
+    from jarvo import sciezki
+    root = Path(tempfile.mkdtemp(prefix=prefiks))         # krótka ścieżka: gniazdo unix ma limit ok. 100 bajtów
+    kanal.katalog_stanu(root).mkdir(parents=True)
+    (kanal.katalog_stanu(root) / "usluga.json").write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
+    serwer = kanal.Serwer(kanal.adres(root, "cua"), wejscie.obsluz_cua, "cua").start()
+    u = sciezki.Uklad(root=root, program=root / "program", dane=root / "dane", stan=root / "stan",
+                      logi=root / "logi", cache=root / "cache", build=root / "build")
+    u.bin_floty.mkdir(parents=True)
+    monkeypatch.setenv("HERMES_CUA_DRIVER_CMD", str(jk.nakladka_bramki(u, REPO)))
+    monkeypatch.setenv("JARVO_ROOT", str(root))
+    monkeypatch.setenv("HERMES_HOME", str(root / "profil"))
+    monkeypatch.delenv("JARVO_KOMPUTER_GNIAZDO", raising=False)
+    for klucz in ("HERMES_KANBAN_TASK", "HERMES_KANBAN_BOARD", "HERMES_KANBAN_DB", "HERMES_KANBAN_HOME",
+                  "JARVO_KOMPUTER_KARTA", "JARVO_KOMPUTER_ROZMOWA"):
+        monkeypatch.delenv(klucz, raising=False)
+    monkeypatch.setenv("JARVO_KOMPUTER_GRUPA", "grupa-testowa-gmail-0123456789")
+    wt = _wtyczka()
+    grupa = wt.grupa_ekranu()
+    return wt, root, serwer, grupa
+
+
+def _zamknij_wtyczke(wt, root: Path, serwer) -> None:
+    wt._zamknij_wszystkie()
+    wt._MOST.zamknij()
+    serwer.zamknij()
+    shutil.rmtree(root, ignore_errors=True)
+
+
 def test_wtyczka_jarva_idz_patrz_kroki_przez_bramke(przegl, monkeypatch):
     """Droga Jarva do stron: narzędzie `komputer` (wtyczka) przez bramkę floty i kanał `cua` do wejścia
     z zasadami: idz, patrz (okno zgody na górze), kroki z celem napisem i obserwacją (nowy tekst z `*`), czekaj;
@@ -1013,7 +1044,11 @@ def test_wtyczka_jarva_idz_patrz_kroki_przez_bramke(przegl, monkeypatch):
     u.bin_floty.mkdir(parents=True)
     monkeypatch.setenv("HERMES_CUA_DRIVER_CMD", str(jk.nakladka_bramki(u, REPO)))
     monkeypatch.setenv("JARVO_ROOT", str(root))
+    monkeypatch.setenv("HERMES_HOME", str(root / "profil"))
     monkeypatch.delenv("JARVO_KOMPUTER_GNIAZDO", raising=False)
+    for klucz in ("HERMES_KANBAN_TASK", "HERMES_KANBAN_BOARD", "HERMES_KANBAN_DB", "HERMES_KANBAN_HOME",
+                  "JARVO_KOMPUTER_KARTA", "JARVO_KOMPUTER_ROZMOWA"):
+        monkeypatch.delenv(klucz, raising=False)
     monkeypatch.setenv("JARVO_KOMPUTER_GRUPA", "grupa-testowa-wtyczki-0123456789")
     wt = _wtyczka()
     try:
@@ -1039,6 +1074,7 @@ def test_wtyczka_jarva_idz_patrz_kroki_przez_bramke(przegl, monkeypatch):
         assert odp.startswith("BŁĄD zablokowane") and "Dalej:" in odp, odp
     finally:
         wt._zamknij_wszystkie()
+        wt._MOST.zamknij()
         serwer.zamknij()
         shutil.rmtree(root, ignore_errors=True)
 
