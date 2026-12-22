@@ -351,21 +351,31 @@ pub fn adb_floty<E: BladOperacji>(op: &mut impl Operacje<E>) -> Result<Option<Pa
     op.adb()
 }
 
-/// PHONEUSE_TASK_URL, _MODEL i _KEY dla `task` z modelu profilu; dostawca spoza WYKONAWCA albo brak modelu: {}.
+/// Lista szybkich dostawców wykonawcy `task` względem `<dane>` (JSON, opis w PHONEUSE `tools/README.md`); klucze
+/// wskazuje polem `key_file`, więc wpis profilu ich nie zawiera.
+pub const DOSTAWCY_WYKONAWCY: [&str; 3] = ["jarvo", "konfig", "telefon-wykonawcy.json"];
+
+/// Zmienne modelu dla `task`: lista `DOSTAWCY_WYKONAWCY` (gdy plik jest) i dostawca głównego modelu profilu jako zapas
+/// (PHONEUSE_TASK_URL, _MODEL, _KEY; tylko dostawca z `WYKONAWCA`).
 pub fn wykonawca_env<E: BladOperacji>(op: &mut impl Operacje<E>, u: &Uklad, agent: &str) -> Result<Value, E> {
+    let mut mapa = Map::new();
+    let lista = DOSTAWCY_WYKONAWCY.iter().fold(u.dane.clone(), |p, c| p.join(c));
+    if lista.is_file() {
+        mapa.insert(
+            "PHONEUSE_TASK_PROVIDERS".to_owned(),
+            Value::String(format!("@{}", tekst_sciezki(&lista))),
+        );
+    }
     let cfg = config_profilu(u, agent);
     let dostawca = op.z_yaml(&cfg, "model", "provider")?;
     let model = op.z_yaml(&cfg, "model", "default")?;
-    let Some((_, url, klucz)) = WYKONAWCA.iter().find(|(nazwa, _, _)| *nazwa == dostawca) else {
-        return Ok(Value::Object(Map::new()));
-    };
-    if model.is_empty() {
-        return Ok(Value::Object(Map::new()));
+    if let Some((_, url, klucz)) = WYKONAWCA.iter().find(|(nazwa, _, _)| *nazwa == dostawca)
+        && !model.is_empty()
+    {
+        mapa.insert("PHONEUSE_TASK_URL".to_owned(), Value::String((*url).to_owned()));
+        mapa.insert("PHONEUSE_TASK_MODEL".to_owned(), Value::String(model));
+        mapa.insert("PHONEUSE_TASK_KEY".to_owned(), Value::String(format!("${{{klucz}}}")));
     }
-    let mut mapa = Map::new();
-    mapa.insert("PHONEUSE_TASK_URL".to_owned(), Value::String((*url).to_owned()));
-    mapa.insert("PHONEUSE_TASK_MODEL".to_owned(), Value::String(model));
-    mapa.insert("PHONEUSE_TASK_KEY".to_owned(), Value::String(format!("${{{klucz}}}")));
     Ok(Value::Object(mapa))
 }
 
