@@ -27,7 +27,7 @@ pobiera się w Komputerze, a nie u Ciebie, więc właściciel go zabiera albo Ty
 3. Drzewo puste (canvas, obrazek, PDF w podglądzie) → `capture` `mode: som` i odczyt z obrazu; liczby, które nie
    są pewne (kwota, NIP, numer konta), oznacz `?` i nie zgaduj.
 4. Strony i przewijanie: `scroll` (`delivery_mode: foreground`) albo przycisk „Następna”; po każdej stronie nowy `capture`. Zapisuj w trakcie
-   (`write_file` z dopisywaniem wierszy), żeby limit 60 działań nie zabrał wyniku.
+   (`write_file` z dopisywaniem wierszy), żeby przerwanie nie zabrało wyniku.
 5. Sprawdź liczbę wierszy z licznikiem na stronie („Wyniki: 134”) i napisz w raporcie, ile przepisane.
 
 ## Plik

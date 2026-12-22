@@ -156,7 +156,7 @@ Gdy właściciel prosi o nagranie wielokrokowego procesu w Komputerze Jarva z ci
    właścicielowi, potem `$N wyczysc --z-filmem`. `stan` pokazuje segmenty.
 
 ## Koniec
-Limit 60 działań na zadanie (krok paczki to działanie); 3 nieudane próby tego samego kroku = zmiana drogi albo
+3 nieudane próby tego samego kroku = zmiana drogi albo
 `oddaj`. Na karcie, gdy wynik jest wizualny albo zadanie chce dowodu, `computer_use` `capture` `som`
 i `out/RAPORT.md`: co zrobione, na jakiej stronie, co widać na ostatnim zrzucie (`screenshot_path`), co zostało
 dla właściciela. W rozmowie wynik w odpowiedzi, bez plików i zrzutu (chyba że właściciel prosi).

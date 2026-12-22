@@ -289,7 +289,7 @@ w czacie ani w karcie; CAPTCHA: jedna próba, potem właściciel przez VNC. Wysy
 tylko po zgodzie na płatność klikniętej przez właściciela w panelu (kwota i sklep z prośby agenta); inaczej przygotowuje ekran i oddaje go właścicielowi (`komputer` akcja `oddaj`:
 pauza z jednym zdaniem prośby, karta w `kanban_block`), a wznawia Komputer tylko właściciel. Haseł ani numerów kart
 z czatu nie przyjmuje. Stałe zgody Hermesa (`command_allowlist`) ma na działania w tle i na działania wejścia na
-wierzchu, nigdy na okno na wierzch (walidator odrzuca `bring_to_front`). Limit: 60 działań na kartę, po 3 nieudanych
+wierzchu, nigdy na okno na wierzch (walidator odrzuca `bring_to_front`). Po 3 nieudanych
 próbach zmienia drogę albo oddaje ekran. Natywnie każde zadanie (rozmowa albo karta) ma własne okno przeglądarki,
 a okno innego zadania to odmowa `cudze_okno`.
 zwraca `zajete` z czasem zwolnienia i miejscem w kolejce. Dłuższą pracę na ekranie (więcej niż kilka minut) Jarvo daje na kartę przypisaną do

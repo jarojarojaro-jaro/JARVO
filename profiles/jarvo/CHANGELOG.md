@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Jarvo pracuje nad zadaniem bez limitu liczby działań; po trzech nieudanych próbach tego samego kroku zmienia drogę.
 - Agenci floty wykonują polecenia terminala bez pytania właściciela; zgody wymaga skasowanie dysku lub systemu, wyniesienie kluczy, zatrzymanie samego agenta oraz płatność.
 - Dopisek właściciela w trakcie pracy przypomina agentowi zlecenie, nad którym pracuje, więc po odpowiedzi agent kończy je w tej samej turze.
 - Panel pokazuje krok agenta w długiej rozmowie w ok. 0,1 s i trzyma w pamięci tylko to, co widać na osi.
