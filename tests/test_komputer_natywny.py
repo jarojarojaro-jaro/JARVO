@@ -1,8 +1,8 @@
 """Komputer Jarva natywnie bez przeglądarki (docs/NATYWNIE.md J03, J04, J09, N13): wejście z twardymi zasadami
-(komputer/wejscie_natywne.py) na atrapie sterownika CDP, kanały usługi, bramka floty w trybie natywnym
-(komputer/jarvo_cua.py: potok albo gniazdo, PID usługi), wtyczka Jarva i polecenie `jarvo komputer`.
+(rust/jarvo-komputer/src/wejscie) na atrapie sterownika CDP, kanały usługi, bramka floty w trybie natywnym
+(rust/jarvo-komputer/src/bramka.rs: potok albo gniazdo, PID usługi), wtyczka Jarva i polecenie `jarvo komputer`.
 
-Bramka idzie osobnym procesem tą samą drogą co Hermes (`python -I jarvo_cua.py mcp`, JARVO_ROOT w otoczeniu).
+Bramka idzie osobnym procesem tą samą drogą co Hermes (`jarvo-komputer mcp`, JARVO_ROOT w otoczeniu).
 Kanały: potok nazwany z DACL właściciela na Windows, gniazdo 0600 na macOS i Linuksie, więc testy biegną wszędzie.
 """
 from __future__ import annotations
@@ -33,7 +33,6 @@ wejscie_natywne = natywny.wejscie_natywne
 zgoda_karty = natywny.zgoda_karty
 
 zasady = wejscie_natywne.zasady
-BRAMKA = REPO / "komputer" / "jarvo_cua.py"
 KLUCZ = "sk-proj-ABCDEFGHIJKLMNOPQRSTUVWX1234567890"
 PID = 4242
 
@@ -127,12 +126,11 @@ def _bramka(*args, root: Path) -> subprocess.CompletedProcess:
                           encoding="utf-8", env=env_natywny(root), timeout=30)
 
 
-def test_manifest_natywny_wola_pythona_z_bramka(tmp_path):
+def test_manifest_natywny_wskazuje_natywna_bramke(tmp_path):
     m = json.loads(_bramka("manifest", root=tmp_path).stdout)
     assert m["backend"] == "cdp" and m["binary_version"] == "0.21.0"
     wyw = m["mcp_invocation"]
-    assert Path(wyw["command"]).name.lower().startswith("python") and wyw["args"][-2:] == [str(BRAMKA), "mcp"]
-    assert wyw["args"][:3] == ["-I", "-X", "utf8"]
+    assert Path(wyw["command"]).samefile(natywny.binarka()) and wyw["args"] == ["mcp"]
 
 
 def test_bramka_natywna_bez_uslugi_mowi_jak_wlaczyc(tmp_path):
@@ -606,7 +604,7 @@ def test_nakladka_bramki_i_ustawienia(tmp_path):
     u = _uklad(tmp_path)
     p = jk.nakladka_bramki(u, REPO)
     tresc = p.read_text(encoding="utf-8")
-    assert str(REPO / "komputer" / "jarvo_cua.py") in tresc and str(sys.executable) in tresc
+    assert str(jk.program_komputera(REPO)) in tresc and "bramka" in tresc
     if os.name == "nt":
         assert p.name == "jarvo-cua.cmd" and tresc.isascii() == str(REPO).isascii() and "%*" in tresc
         wynik = subprocess.run([str(p), "--version"], capture_output=True, text=True, encoding="utf-8", timeout=30)
@@ -642,8 +640,8 @@ def test_on_startuje_usluge_w_tle_z_nakladka(tmp_path, monkeypatch):
     with redirect_stdout(io.StringIO()):
         assert jk.main(["on", "--okno"], u=_uklad(tmp_path), ot=ot) == 0
     argv, env, log = uruchomione[0]
-    assert argv[1:4] == ["-I", "-X", "utf8"] and argv[4].endswith(os.path.join("komputer", "usluga.py"))
-    assert argv[5:] == ["--korzen", str(tmp_path), "--okno", "--przegladarka", str(chrome)]
+    assert argv[0] == str(jk.program_komputera(REPO))
+    assert argv[1:] == ["usluga", "--korzen", str(tmp_path), "--okno", "--przegladarka", str(chrome)]
     assert env["JARVO_ROOT"] == str(tmp_path)
     assert log.name == "komputer.log" and not any(k.upper().endswith("_KEY") for k in env)
     assert jk.ustawienia(_uklad(tmp_path))["wlaczony"] is True

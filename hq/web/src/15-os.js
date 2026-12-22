@@ -584,7 +584,7 @@ const Os = (() => {
     return { tekst: t.slice(poz), kroki: razem.map((x) => x[0]), oddane };
   }
   const ZNACZNIK_ODDAJ = "[[oddaj]]";
-  // prośba agenta o zgodę na płatność (komputer/zgoda_karty.py PROSBA_PLATNOSCI): [[zgoda-platnosc: kwota | domena]]
+  // prośba agenta o zgodę na płatność (rust/jarvo-komputer/src/zgoda.rs PROSBA_PLATNOSCI): [[zgoda-platnosc: kwota | domena]]
   const PROSBA_PLATNOSCI = /\[\[zgoda-platnosc:\s*([^|\]\n]{1,120}?)\s*\|\s*([^|\]\s]{4,253})\s*\]\]/;
   const DOMENA = /^(?=.{4,253}$)[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
   function prosbaPlatnosci(tekst) {

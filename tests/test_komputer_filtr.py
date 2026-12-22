@@ -1,4 +1,4 @@
-"""Filtr ruchu przeglądarki Jarva natywnie (komputer/filtr.py, docs/NATYWNIE.md J06): decyzje o adresach, proxy
+"""Filtr ruchu przeglądarki Jarva natywnie (rust/jarvo-komputer/src/filtr.rs, docs/NATYWNIE.md J06): decyzje o adresach, proxy
 na prawdziwych gniazdach (CONNECT i zwykłe żądania), własne rozwiązywanie nazw i samotest. Wszystko na 127.0.0.1,
 porty z zakresu próby (19202–19209) albo wolne od systemu, gdy zajęte."""
 from __future__ import annotations

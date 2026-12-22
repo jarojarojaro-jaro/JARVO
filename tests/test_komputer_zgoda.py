@@ -1,5 +1,5 @@
-"""Zgoda właściciela z karty kanbana (komputer/zgoda_karty.py, docs/KOMPUTER.md §6) i jej powiadomienie z bramki
-(komputer/jarvo_cua.py)."""
+"""Zgoda właściciela z karty kanbana (rust/jarvo-komputer/src/zgoda.rs, docs/KOMPUTER.md §6) i jej powiadomienie z bramki
+(rust/jarvo-komputer/src/bramka.rs)."""
 from __future__ import annotations
 
 import json

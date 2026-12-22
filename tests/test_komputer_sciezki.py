@@ -1,4 +1,4 @@
-"""Ścieżki Komputera Jarva (komputer/plugin/sciezki.py, narzędzie `komputer`: sciezki, zapisz_sciezke, odtworz).
+"""Ścieżki Komputera Jarva (jarvo_rdzen::komputer_sciezki, narzędzie `komputer`: sciezki, zapisz_sciezke, odtworz).
 
 Bez przeglądarki: nagranie kroku (cel numerem → napis, hasło jako znacznik), parametry jako znaczniki, wzory adresu
 po kroku, plan paczek i odtworzenie na udawanym run_steps (krok, który nie pasuje, odmowa zasad, baner opcjonalny).

@@ -46,8 +46,8 @@ def test_manifest_spelnia_kontrakt_hermesa():
     wersja = tuple(int(x) for x in re.fullmatch(r"(\d+)\.(\d+)\.(\d+)", m["binary_version"]).groups())
     assert wersja >= (0, 20, 0)
     assert m["backend"] == "cdp"
-    assert m["mcp_invocation"]["args"] == ["-I", "-X", "utf8", str(BRAMKA), "mcp"]
-    assert m["mcp_invocation"]["command"] == sys.executable
+    assert m["mcp_invocation"]["args"] == ["mcp"]
+    assert Path(m["mcp_invocation"]["command"]).samefile(os.environ["JARVO_KOMPUTER_PROBY"])
     flagi = {c["name"]: {a["name"] for a in c["args"]} for c in m["subcommands"]}
     for czas, wymagane in {"mcp": {"--socket", "--grant"}, "serve": {"--socket", "--permission-mode",
                            "--capability-manifest", "--approve-capability-manifest", "--embedded"},

@@ -85,7 +85,7 @@ def korzen() -> Path:
 
 
 def dane_komputera() -> Path:
-    """`<dane>/jarvo/komputer`: dziennik decyzji i plik pauzy (komputer/usluga.py katalogi)."""
+    """`<dane>/jarvo/komputer`: dziennik decyzji i plik pauzy (rust/jarvo-komputer/src/usluga.rs katalogi)."""
     jd = os.environ.get("JARVO_DATA_DIR")
     return (Path(jd) if jd else korzen() / "dane" / "jarvo") / "komputer"
 

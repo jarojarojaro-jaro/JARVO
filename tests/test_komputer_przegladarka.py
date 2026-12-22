@@ -1,4 +1,4 @@
-"""Przeglądarka Jarva natywnie (komputer/przegladarka.py, docs/NATYWNIE.md J01, J06, J07, J11): flagi startu,
+"""Przeglądarka Jarva natywnie (rust/jarvo-komputer/src/przegladarka.rs, docs/NATYWNIE.md J01, J06, J07, J11): flagi startu,
 preferencje profilu, pobrane pliki (bez programów) i wybór programu przeglądarki. Bez przeglądarki: czyste funkcje."""
 from __future__ import annotations
 
