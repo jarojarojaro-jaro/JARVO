@@ -15,28 +15,6 @@ fn na_f64(v: &Value) -> Option<f64> {
     }
 }
 
-fn tekst_lub_pusty(v: Option<&Value>) -> String {
-    match v {
-        Some(v) if prawda_json(v) => match v {
-            Value::String(s) => s.clone(),
-            _ => tekst_pythona(v),
-        },
-        _ => String::new(),
-    }
-}
-
-fn str_pythona(v: Option<&Value>) -> String {
-    match v {
-        None | Some(Value::Null) => "None".to_string(),
-        Some(Value::String(s)) => s.clone(),
-        Some(v) => tekst_pythona(v),
-    }
-}
-
-fn przycij(tekst: &str, n: usize) -> String {
-    tekst.chars().take(n).collect()
-}
-
 fn warianty_karty(wartosc: &str) -> Vec<String> {
     let mut wynik = vec![wartosc.to_string()];
     let znaki: Vec<char> = wartosc.chars().collect();
@@ -78,28 +56,6 @@ fn warianty_karty(wartosc: &str) -> Vec<String> {
         }
     }
     wynik
-}
-
-fn znajdz_przesuniecie(
-    przes: &HashMap<String, (f64, f64)>,
-    sesja: &str,
-    ramka: &str,
-) -> Option<(f64, f64)> {
-    if let Some(p) = przes.get(&format!("{sesja}|{ramka}")) {
-        return Some(*p);
-    }
-    for separator in [':', '\0', '\u{1f}', '/', ',', '\t', '\n'] {
-        if let Some(p) = przes.get(&format!("{sesja}{separator}{ramka}")) {
-            return Some(*p);
-        }
-    }
-    if let Some(p) = przes.get(ramka) {
-        return Some(*p);
-    }
-    if let Some(p) = przes.get(&format!("{sesja}{ramka}")) {
-        return Some(*p);
-    }
-    None
 }
 
 fn token_hex(ile: usize) -> Wynik<String> {
@@ -217,7 +173,7 @@ impl Sterownik {
             } else {
                 let sesja = r.get("sesja").and_then(Value::as_str).unwrap_or("");
                 let ramka = r.get("ramka").and_then(Value::as_str).unwrap_or("");
-                let Some(p) = znajdz_przesuniecie(&przes, sesja, ramka) else {
+                let Some(&p) = przes.get(ramka) else {
                     return (Vec::new(), true);
                 };
                 let mut sx = 0.0;
@@ -438,7 +394,7 @@ impl Sterownik {
         };
         let d = dialog_val.as_ref().and_then(Value::as_object);
         let wiad_surowy = tekst_lub_pusty(d.and_then(|m| m.get("wiadomosc")));
-        let wiad = przycij(&self.bez_karty(&wiad_surowy), MAKS_NAPIS);
+        let wiad = przyciety(&self.bez_karty(&wiad_surowy), MAKS_NAPIS);
         let mut elementy = vec![json!({
             "element_index": 0,
             "depth": 0,
@@ -472,8 +428,8 @@ impl Sterownik {
                 Some(v) if !v.is_null() => Some(v),
                 _ => d.and_then(|m| m.get("domyslny")),
             };
-            let wart_surowy = str_pythona(wart_val);
-            let wart = przycij(&self.bez_karty(&wart_surowy), 200);
+            let wart_surowy = tekst_py(wart_val);
+            let wart = przyciety(&self.bez_karty(&wart_surowy), 200);
             let indeks = elementy.len();
             elementy.push(json!({
                 "element_index": indeks,
@@ -586,7 +542,7 @@ impl Sterownik {
                     Err(e) => {
                         zrzut_wlaczony = false;
                         let tekst = self.bez_karty(&e.tekst);
-                        let obciety = przycij(&tekst, 80);
+                        let obciety = przyciety(&tekst, 80);
                         sc.insert(
                             "screenshot_error".to_string(),
                             Value::String(format!("zrzut się nie udał ({obciety})")),

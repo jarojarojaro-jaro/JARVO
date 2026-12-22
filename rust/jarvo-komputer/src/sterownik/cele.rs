@@ -5,12 +5,6 @@ use base64::Engine as _;
 static WZOR_CHROME: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"Chrome/([\d.]+)").unwrap());
 
-static DOMENA_TESTOWA_RE: LazyLock<regex::Regex> = LazyLock::new(|| {
-    regex::Regex::new(
-        r"(?i)^https://(?:(?:[a-z0-9-]+\.)*jarvo\.test|jarvo-platnosci\.test|jarvo-bank\.test)(?::\d+)?/",
-    )
-    .unwrap()
-});
 
 fn tekst_bledu_cdp(e: &BladCdp) -> String {
     match e {
@@ -37,7 +31,7 @@ fn maszyna_arch() -> String {
 }
 
 fn bez_domeny_testowej(url: &str) -> &str {
-    match DOMENA_TESTOWA_RE.find(url) {
+    match DOMENA_TESTOWA.find(url) {
         Some(m) => &url[m.end()..],
         None => url,
     }
@@ -513,12 +507,8 @@ impl Sterownik {
             ile = d.padniecia.len();
         }
         if ile > PODNIESIENIA as usize {
-            let url = {
-                let d = okno.stan();
-                przyciety(&d.url, 120)
-            };
             self.log(format!(
-                "sterownik: karta {} padła {ile} razy w minutę, zostawiam ją (adres: {url})",
+                "sterownik: karta {} padła {ile} razy w minutę, zostawiam ją",
                 okno.nr
             ));
             return;
@@ -677,7 +667,7 @@ impl Sterownik {
             );
             return;
         }
-        if self.strona_testowa.is_some() && DOMENA_TESTOWA_RE.is_match(&url) {
+        if self.strona_testowa.is_some() && DOMENA_TESTOWA.is_match(&url) {
             if let Some((kod, naglowki, tresc)) = self.plik_testowy(&url) {
                 let mut naglowki_json: Vec<Value> = Vec::new();
                 for (k, v) in naglowki {

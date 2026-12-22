@@ -142,48 +142,6 @@ fn float_pythona(v: &Value) -> Option<f64> {
     }
 }
 
-// Moduł ma (f64, String, i64), a Python trzyma też frameId; pakujemy frameId
-// do Stringa po \u{1f} (identyfikatory sesji go nie zawierają).
-trait WpisTrafienia: Sized {
-    fn z_celu(czas: f64, cel: &Cel) -> Self;
-    fn czas(&self) -> f64;
-    fn pasuje(&self, teraz: &Option<Cel>) -> bool;
-}
-
-impl WpisTrafienia for (f64, String, i64) {
-    fn z_celu(czas: f64, cel: &Cel) -> Self {
-        let mut sesja = cel.0.clone();
-        if let Some(ramka) = cel.2.as_ref() {
-            sesja.push('\u{1f}');
-            sesja.push_str(ramka);
-        }
-        (czas, sesja, cel.1)
-    }
-
-    fn czas(&self) -> f64 {
-        self.0
-    }
-
-    fn pasuje(&self, teraz: &Option<Cel>) -> bool {
-        let Some(cel) = teraz.as_ref() else {
-            return false;
-        };
-        let (sesja, ramka) = match self.1.split_once('\u{1f}') {
-            Some((s, r)) => (s, Some(r)),
-            None => (self.1.as_str(), None),
-        };
-        cel.0.as_str() == sesja && cel.1 == self.2 && cel.2.as_deref() == ramka
-    }
-}
-
-fn zapisz_trafienie<T: WpisTrafienia>(
-    mapa: &mut HashMap<(i64, i64), T>,
-    klucz: (i64, i64),
-    teraz: f64,
-    cel: &Cel,
-) {
-    mapa.insert(klucz, T::z_celu(teraz, cel));
-}
 
 impl Sterownik {
     pub(crate) fn opis_w_punkcie(&self, nr: u64, x: f64, y: f64) -> Option<Value> {
@@ -202,18 +160,11 @@ impl Sterownik {
         }
         let cel = self.trafienie(&okno, cx, cy)?;
         let teraz = czas();
-        {
-            let mut dane = okno.stan();
-            dane.trafienia
-                .retain(|_, v| !(teraz - v.czas() > 10.0));
-            zapisz_trafienie(
-                &mut dane.trafienia,
-                (round_py(cx), round_py(cy)),
-                teraz,
-                &cel,
-            );
-        }
-        self.opis_wezla(&okno, &cel.0, cel.1, cel.2.as_deref())
+        let opis = self.opis_wezla(&okno, &cel.0, cel.1, cel.2.as_deref());
+        let mut dane = okno.stan();
+        dane.trafienia.retain(|_, (t, _)| teraz - *t <= CZAS_FOKUSU);
+        dane.trafienia.insert((round_py(cx), round_py(cy)), (teraz, cel));
+        opis
     }
 
     pub(crate) fn punkt_celu(
@@ -332,16 +283,14 @@ impl Sterownik {
             let mut dane = okno.stan();
             dane.trafienia.remove(&klucz)
         };
-        if let Some(t) = trafienie {
-            if czas() - t.czas() < 10.0 {
-                let teraz = self.trafienie(okno, cx, cy);
-                if !t.pasuje(&teraz) {
-                    return Err(Blad::nowy(
-                        "cel_zmieniony",
-                        "w tym punkcie leży już inny element niż przy sprawdzeniu; zrób get_window_state",
-                    ));
-                }
-            }
+        if let Some((t, cel)) = trafienie
+            && czas() - t < CZAS_FOKUSU
+            && self.trafienie(okno, cx, cy).as_ref() != Some(&cel)
+        {
+            return Err(Blad::nowy(
+                "cel_zmieniony",
+                "w tym punkcie leży już inny element niż przy sprawdzeniu; zrób get_window_state",
+            ));
         }
         Ok((cx, cy, None))
     }

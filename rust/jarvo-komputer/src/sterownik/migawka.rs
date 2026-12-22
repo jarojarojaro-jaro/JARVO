@@ -1,6 +1,6 @@
 use super::dom::{
-    bez_numeru_karty, bounds_f64, bounds_ok, casefold, obetnij, pole_tekst, prawda, pusty_adres,
-    rola_zasad, tablica, tekst_lub_pusty, wezel_snapshot, zaokraglij_py,
+    bounds_f64, bounds_ok, casefold, obetnij, pole_tekst, pusty_adres,
+    rola_zasad, tablica, wezel_snapshot, zaokraglij_py,
 };
 use super::*;
 

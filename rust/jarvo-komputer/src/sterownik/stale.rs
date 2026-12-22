@@ -1,5 +1,3 @@
-use super::*;
-
 use std::sync::LazyLock;
 
 use fancy_regex::Regex as FancyRegex;
@@ -644,7 +642,7 @@ pub(crate) fn bez_numeru_karty(tekst: &str) -> String {
     let mut ostatni = 0usize;
     for dopasowanie in CIAG_KARTY.find_iter(tekst) {
         let Ok(m) = dopasowanie else {
-            continue;
+            return UKRYTA_KARTA.to_owned();
         };
         if m.start() < ostatni {
             continue;

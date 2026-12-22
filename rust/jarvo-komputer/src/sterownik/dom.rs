@@ -1,5 +1,4 @@
 use super::*;
-use std::sync::LazyLock;
 
 /// Rola z drzewa dostępności Chromium w słowniku zasad; pole typu password to `password text`.
 pub(crate) fn rola_zasad(rola_cdp: &str, typ: &str) -> String {
@@ -15,9 +14,6 @@ pub(crate) fn rola_zasad(rola_cdp: &str, typ: &str) -> String {
     r
 }
 
-pub(crate) fn prawda(v: &Value) -> bool {
-    jarvo_rdzen::fundament::json::prawdziwa(v)
-}
 
 pub(crate) fn tablica<'a>(v: Option<&'a Value>) -> &'a [Value] {
     match v {
@@ -26,14 +22,6 @@ pub(crate) fn tablica<'a>(v: Option<&'a Value>) -> &'a [Value] {
     }
 }
 
-/// `str(v or "")` dla wartości z JSON.
-pub(crate) fn tekst_lub_pusty(v: Option<&Value>) -> String {
-    match v {
-        None | Some(Value::Null) => String::new(),
-        Some(x) if !prawda(x) => String::new(),
-        Some(x) => jarvo_rdzen::fundament::json::tekst_pythona(x),
-    }
-}
 
 pub(crate) fn liczba(v: Option<&Value>) -> f64 {
     match v {
@@ -131,52 +119,6 @@ pub(crate) fn pusty_adres(url: &str) -> bool {
     url.is_empty() || url == "about:blank"
 }
 
-static CIAG_KARTY: LazyLock<fancy_regex::Regex> = LazyLock::new(|| {
-    fancy_regex::Regex::new(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)").expect("wzór numeru karty")
-});
-
-fn luhn(cyfry: &str) -> bool {
-    let mut suma: i64 = 0;
-    for (i, c) in cyfry.chars().rev().enumerate() {
-        let Some(cyfra) = c.to_digit(10) else {
-            return false;
-        };
-        let mut d = i64::from(cyfra);
-        if i % 2 == 1 {
-            d *= 2;
-        }
-        if d > 9 {
-            d -= 9;
-        }
-        suma += d;
-    }
-    suma % 10 == 0
-}
-
-/// Tekst migawki bez numerów kart (13 do 19 cyfr z sumą Luhna, także w grupach).
-pub(crate) fn bez_numeru_karty(tekst: &str) -> String {
-    if tekst.chars().count() < 13 || !tekst.chars().any(|c| c.is_numeric()) {
-        return tekst.to_owned();
-    }
-    let mut wynik = String::with_capacity(tekst.len());
-    let mut ostatni = 0usize;
-    for dopasowanie in CIAG_KARTY.find_iter(tekst) {
-        let Ok(m) = dopasowanie else {
-            continue;
-        };
-        let fragment = &tekst[m.start()..m.end()];
-        let cyfry: String = fragment.chars().filter(|c| c.is_numeric()).collect();
-        if luhn(&cyfry) {
-            wynik.push_str(&tekst[ostatni..m.start()]);
-            wynik.push_str(UKRYTA_KARTA);
-        } else {
-            wynik.push_str(&tekst[ostatni..m.end()]);
-        }
-        ostatni = m.end();
-    }
-    wynik.push_str(&tekst[ostatni..]);
-    wynik
-}
 
 /// Węzeł snapshotu (`wezly` w `snapshot`) po `backendNodeId` (klucze w JSON są napisami).
 pub(crate) fn wezel_snapshot<'a>(

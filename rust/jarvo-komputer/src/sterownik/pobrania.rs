@@ -90,9 +90,7 @@ impl Sterownik {
                             let mut stan = self.stan();
                             zwieksz_statystyke_w(&mut stan, "pobrane");
                         }
-                        self.log(format!(
-                            "sterownik: pobrany plik zapisany ({cel_nazwa_str})"
-                        ));
+                        self.log("sterownik: pobrany plik zapisany");
                     }
                     Err(e) => {
                         self.log(format!(

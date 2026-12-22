@@ -1,13 +1,9 @@
 //! Sterownik ekranu przeglądarki Jarva przez CDP: rdzeń stanu, błędy, okna, cele i pobrania.
 //! Przekład 1:1 z `komputer/sterownik_cdp.py` (wyrocznia c69cbc2b).
 
-#[allow(unused_imports)]
 use std::collections::{HashMap, HashSet, VecDeque};
-#[allow(unused_imports)]
 use std::path::{Path, PathBuf};
-#[allow(unused_imports)]
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, OnceLock, Weak};
-#[allow(unused_imports)]
 use std::time::{Duration, Instant};
 
 use indexmap::IndexMap;
@@ -20,6 +16,28 @@ pub(crate) use stale::*;
 mod cele;
 mod okna;
 mod pobrania;
+mod dom;
+mod migawka;
+mod zaslony;
+mod obraz;
+mod stan;
+mod kontekst;
+mod trafienie;
+mod punkt;
+mod fokus;
+mod akcje;
+mod mysz;
+mod klawiatura;
+mod paragon;
+mod kroki;
+mod czekanie;
+mod mcp;
+mod narzedzia;
+mod sejf;
+mod hasla;
+mod karty;
+mod podglad;
+mod wlasciciel;
 
 pub(crate) type Wynik<T> = Result<T, Blad>;
 pub(crate) type Cel = (String, i64, Option<String>);
@@ -128,25 +146,10 @@ pub(crate) fn zamek<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub(crate) fn prawda(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().map(|x| x != 0.0).unwrap_or(false),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
-}
+pub(crate) use jarvo_rdzen::fundament::json::prawdziwa as prawda;
 
 pub(crate) fn tekst_py(v: Option<&Value>) -> String {
-    match v {
-        None | Some(Value::Null) => "None".to_owned(),
-        Some(Value::Bool(true)) => "True".to_owned(),
-        Some(Value::Bool(false)) => "False".to_owned(),
-        Some(Value::String(s)) => s.clone(),
-        Some(other) => other.to_string(),
-    }
+    jarvo_rdzen::fundament::json::tekst_pythona(v.unwrap_or(&Value::Null))
 }
 
 pub(crate) fn tekst_lub_pusty(v: Option<&Value>) -> String {
@@ -353,7 +356,7 @@ pub(crate) struct DaneOkna {
     pub(crate) zmierzone: bool,
     pub(crate) swiaty: HashMap<(String, String), i64>,
     pub(crate) utworzone: f64,
-    pub(crate) trafienia: HashMap<(i64, i64), (f64, String, i64)>,
+    pub(crate) trafienia: HashMap<(i64, i64), (f64, Cel)>,
     pub(crate) padniecia: Vec<f64>,
     pub(crate) laduje: f64,
     pub(crate) stan: Option<Value>,
@@ -568,7 +571,10 @@ impl Sterownik {
         }
     }
 
-    pub(crate) fn log(&self, _tekst: impl AsRef<str>) {}
+    pub(crate) fn log(&self, tekst: impl AsRef<str>) {
+        let tekst = self.bez_karty(tekst.as_ref());
+        eprintln!("{}", jarvo_rdzen::infra_zasady::ukryj_sekrety(&tekst).0);
+    }
 
     pub(crate) fn wyslij_w_tle(&self, metoda: &str, params: Value, sesja: Option<&str>) {
         if let Ok(oczekiwanie) = self
@@ -628,7 +634,7 @@ impl Sterownik {
     pub(crate) fn start(self: &Arc<Self>) -> Wynik<()> {
         std::fs::create_dir_all(&self.w_toku)
             .map_err(|e| Blad::nowy("system", e.to_string()))?;
-        let sluchacz: Arc<dyn Sluchacz> = Arc::new(SluchaczSterownika(self.clone()));
+        let sluchacz: Arc<dyn Sluchacz> = Arc::new(SluchaczSterownika(Arc::downgrade(self)));
         self.b.sluchaj(sluchacz, &mut || Ok(()))?;
         let wersja = self.cdp("", "Browser.getVersion", json!({}))?;
         {
@@ -694,132 +700,15 @@ impl Sterownik {
         stan.migawki.get(sid).cloned()
     }
 
-    pub(crate) fn klatka(&self, p: &Value, sesja: Option<&str>) {
-        let okno = self.okno_sesji(sesja);
-        let meta = p.get("metadata");
-        let mut ruch = false;
-        let teraz = czas();
-        let kiedy;
-        {
-            let mut podglad = zamek(&self.podglad);
-            if podglad.get("tryb").and_then(Value::as_str) == Some("zrzuty") {
-                return;
-            }
-            let okno_pasuje = match &okno {
-                Some(o) => {
-                    Some(o.sesja.as_str()) == sesja
-                        && podglad.get("okno").and_then(Value::as_u64) == Some(o.nr)
-                }
-                None => false,
-            };
-            let powiadom =
-                okno_pasuje && prawda(p.get("data").unwrap_or(&Value::Null));
-            if powiadom {
-                let nr = podglad.get("nr").and_then(Value::as_u64).unwrap_or(0) + 1;
-                let okno_nr = okno.as_ref().map(|o| o.nr).unwrap_or(0);
-                let szer_css = meta
-                    .and_then(|m| m.get("deviceWidth"))
-                    .cloned()
-                    .unwrap_or(Value::Null);
-                let wys_css = meta
-                    .and_then(|m| m.get("deviceHeight"))
-                    .cloned()
-                    .unwrap_or(Value::Null);
-                let klatka = json!({
-                    "nr": nr,
-                    "okno": okno_nr,
-                    "typ": "image/jpeg",
-                    "dane": p.get("data").cloned().unwrap_or(Value::Null),
-                    "szer_css": szer_css,
-                    "wys_css": wys_css,
-                    "czas": zaokraglij_3(czas_epoch())
-                });
-                let mut czasy: Vec<f64> = podglad
-                    .get("ruch")
-                    .and_then(Value::as_array)
-                    .map(|a| a.iter().filter_map(Value::as_f64).collect())
-                    .unwrap_or_default();
-                czasy.retain(|t| teraz - *t < PODGLAD_RUCH as f64);
-                czasy.push(teraz);
-                let klatki = podglad
-                    .get("klatki")
-                    .and_then(Value::as_f64)
-                    .unwrap_or(PODGLAD_KLATKI as f64);
-                if let Some(mapa) = podglad.as_object_mut() {
-                    mapa.insert("nr".to_owned(), json!(nr));
-                    mapa.insert("klatka".to_owned(), klatka);
-                    mapa.insert(
-                        "ruch".to_owned(),
-                        Value::Array(czasy.iter().map(|t| json!(t)).collect()),
-                    );
-                }
-                let tryb = podglad
-                    .get("tryb")
-                    .and_then(Value::as_str)
-                    .unwrap_or("screencast")
-                    .to_owned();
-                if tryb == "screencast" && czasy.len() as f64 >= prog_ruchu(klatki) {
-                    if let Some(mapa) = podglad.as_object_mut() {
-                        mapa.insert("tryb".to_owned(), json!("zrzuty"));
-                        mapa.insert("ruch".to_owned(), json!([]));
-                        mapa.insert("zrzut".to_owned(), Value::Null);
-                        mapa.insert("spokoj".to_owned(), json!(teraz));
-                        mapa.insert("zrzut_czas".to_owned(), json!(teraz));
-                    }
-                    ruch = true;
-                }
-                self.podglad_zmiana.notify_all();
-            }
-            let potwierdzenie = podglad
-                .get("potwierdzenie")
-                .and_then(Value::as_f64)
-                .unwrap_or(0.0);
-            let klatki = podglad
-                .get("klatki")
-                .and_then(Value::as_f64)
-                .unwrap_or(PODGLAD_KLATKI as f64);
-            kiedy = teraz.max(potwierdzenie + 1.0 / klatki);
-            if !ruch {
-                if let Some(mapa) = podglad.as_object_mut() {
-                    mapa.insert("potwierdzenie".to_owned(), json!(kiedy));
-                }
-            }
-        }
-        if ruch {
-            self.wyslij_w_tle("Page.stopScreencast", json!({}), sesja);
-            return;
-        }
-        if kiedy - teraz <= 0.005 {
-            self.potwierdz_klatke(p, sesja);
-        } else {
-            let p_ack = p.clone();
-            let sesja_ack = sesja.map(str::to_owned);
-            let opoznienie = (kiedy - teraz).max(0.0);
-            self.uruchom_w_tle(move |st| {
-                std::thread::sleep(Duration::from_secs_f64(opoznienie));
-                st.potwierdz_klatke(&p_ack, sesja_ack.as_deref());
-            });
-        }
-    }
-
-    pub(crate) fn potwierdz_klatke(&self, p: &Value, sesja: Option<&str>) {
-        let params = json!({
-            "sessionId": p.get("sessionId").cloned().unwrap_or(Value::Null)
-        });
-        self.wyslij_w_tle("Page.screencastFrameAck", params, sesja);
-    }
 }
 
-/// `PODGLAD_RUCH * klatki - 1` z Pythona (próg przejścia na zrzuty).
-fn prog_ruchu(klatki: f64) -> f64 {
-    PODGLAD_RUCH as f64 * klatki - 1.0
-}
-
-struct SluchaczSterownika(Arc<Sterownik>);
+struct SluchaczSterownika(Weak<Sterownik>);
 
 impl Sluchacz for SluchaczSterownika {
     fn zdarzenie(&self, metoda: &str, params: &Value, sesja: Option<&Value>) {
         let sesja = sesja.and_then(Value::as_str);
-        self.0.zdarzenie(metoda, params, sesja);
+        if let Some(sterownik) = self.0.upgrade() {
+            sterownik.zdarzenie(metoda, params, sesja);
+        }
     }
 }

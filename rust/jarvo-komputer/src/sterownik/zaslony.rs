@@ -1,4 +1,4 @@
-use super::dom::{prawda, przewiniecie_xy, tekst_lub_pusty, zaokraglij_py};
+use super::dom::{przewiniecie_xy, zaokraglij_py};
 use super::migawka::SurowyElement;
 use super::*;
 
