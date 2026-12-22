@@ -45,10 +45,7 @@ fn zmiany_json(zmiany: &EnvZmiany) -> Option<Value> {
 /// numerem bez limitu, więc ma ją także wiersz, którego nie da się rozebrać (NaN, za głębokie zagnieżdżenie).
 fn id_zadania(dane: &[u8]) -> Value {
     let liczba = dane.strip_prefix(b"{\"id\": ").unwrap_or_default();
-    let koniec = liczba
-        .iter()
-        .position(|b| !b.is_ascii_digit())
-        .unwrap_or(liczba.len());
+    let koniec = liczba.iter().position(|b| !b.is_ascii_digit()).unwrap_or(liczba.len());
     std::str::from_utf8(&liczba[..koniec])
         .ok()
         .and_then(|s| s.parse::<u64>().ok())
