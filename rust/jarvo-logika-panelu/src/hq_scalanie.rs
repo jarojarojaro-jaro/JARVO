@@ -2795,7 +2795,7 @@ pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) ->
             ]));
         } else {
             let mut tury: Vec<(f64, Option<f64>, String)> = Vec::new();
-            for p in &przebiegi {
+            for p in przebiegi.iter() {
                 let lancuch = pole(p, "lancuch_id").map(tekst_lub_pusty_val).unwrap_or_default();
                 let zrodlo = pole(p, "zrodlo") == Some(&Value::String("system".to_owned()));
                 let wpis_id_p = pole(p, "wpis_id").is_some_and(prawdziwa);
@@ -2823,7 +2823,7 @@ pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) ->
                 }
             }
             let mut dopisane: Vec<(String, String)> = Vec::new();
-            for p in &przebiegi {
+            for p in przebiegi.iter() {
                 let wpis_id_p = pole(p, "wpis_id").map(tekst_lub_pusty_val).unwrap_or_default();
                 let cel = wpisy_id
                     .pobierz(&wpis_id_p)
@@ -2864,7 +2864,7 @@ pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) ->
                 let cel_id = pole(cel, "id")
                     .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "id"))
                     .map(tekst_pythona)?;
-                for p in &przebiegi {
+                for p in przebiegi.iter() {
                     let wlaczony = pole(p, "stan") == Some(&Value::String("wlaczony".to_owned()));
                     let ten_agent = pole(p, "agent").filter(|v| !v.is_null()).cloned() == cel_agent;
                     let koniec_val = match pole(p, "zakonczony_at").filter(|v| prawdziwa(v)) {
@@ -3003,7 +3003,7 @@ pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) ->
         if let Some(linia_l) = linia_l {
             let zbior_l: HashSet<String> = sesje_l.iter().cloned().collect();
             let mut przeb_l = Vec::new();
-            for p in &przebiegi {
+            for p in przebiegi.iter() {
                 let agent_p = pole(p, "agent").ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "agent"))?;
                 if agent_p != &Value::String("jarvo".to_owned()) {
                     continue;
