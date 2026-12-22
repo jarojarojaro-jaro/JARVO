@@ -4855,7 +4855,7 @@ fn cmd_voices(_pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         };
         println!("{name:<28} {:<7} {note}{dom}", "");
     }
-    let glosy = wideo_lib::list_voices("pl-PL").map_err(BladSkryptu::from)?;
+    let glosy = wideo_lib::list_voices("pl-PL")?;
     for v in glosy {
         let o = match v.as_object() {
             Some(m) => m,

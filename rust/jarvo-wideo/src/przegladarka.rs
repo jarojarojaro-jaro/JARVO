@@ -206,10 +206,11 @@ const errText = (e) => {
         send({ ok: true, count: await page.locator(cmd.selector).count() });
       } else if (cmd.op === 'loc_visible') {
         send({ ok: true, visible: await page.locator(cmd.selector).nth(cmd.idx).isVisible() });
-      } else if (cmd.op === 'loc_scroll_box') {
-        const loc = page.locator(cmd.selector).nth(cmd.idx);
-        await loc.scrollIntoViewIfNeeded();
-        const box = await loc.boundingBox();
+      } else if (cmd.op === 'loc_scroll_if_needed') {
+        await page.locator(cmd.selector).nth(cmd.idx).scrollIntoViewIfNeeded();
+        send({ ok: true });
+      } else if (cmd.op === 'loc_box') {
+        const box = await page.locator(cmd.selector).nth(cmd.idx).boundingBox();
         send({ ok: true, box });
       } else if (cmd.op === 'loc_scroll_center') {
         await page.locator(cmd.selector).nth(cmd.idx).evaluate("el => el.scrollIntoView({behavior: 'smooth', block: 'center'})");
@@ -728,26 +729,26 @@ impl Przegladarka {
         Ok(odp.get("visible").and_then(Value::as_bool) == Some(true))
     }
 
-    pub(crate) fn loc_scroll_box(
-        &mut self,
-        selektor: &str,
-        idx: i64,
-    ) -> Result<Option<(f64, f64, f64, f64)>, BladSkryptu> {
-        let cmd = serde_json::json!({"op": "loc_scroll_box", "selector": selektor, "idx": idx});
+    fn box_z_odp(odp: &Value) -> Option<(f64, f64, f64, f64)> {
+        let m = odp.get("box")?.as_object()?;
+        Some((
+            m.get("x")?.as_f64()?,
+            m.get("y")?.as_f64()?,
+            m.get("width")?.as_f64()?,
+            m.get("height")?.as_f64()?,
+        ))
+    }
+
+    pub(crate) fn loc_scroll_if_needed(&mut self, selektor: &str, idx: i64) -> Result<(), BladSkryptu> {
+        let cmd = serde_json::json!({"op": "loc_scroll_if_needed", "selector": selektor, "idx": idx});
+        self.wyslij(&cmd)?;
+        Ok(())
+    }
+
+    pub(crate) fn loc_box(&mut self, selektor: &str, idx: i64) -> Result<Option<(f64, f64, f64, f64)>, BladSkryptu> {
+        let cmd = serde_json::json!({"op": "loc_box", "selector": selektor, "idx": idx});
         let odp = self.wyslij(&cmd)?;
-        match odp.get("box") {
-            Some(Value::Object(m)) => {
-                let x = m.get("x").and_then(Value::as_f64);
-                let y = m.get("y").and_then(Value::as_f64);
-                let w = m.get("width").and_then(Value::as_f64);
-                let h = m.get("height").and_then(Value::as_f64);
-                Ok(match (x, y, w, h) {
-                    (Some(x), Some(y), Some(w), Some(h)) => Some((x, y, w, h)),
-                    _ => None,
-                })
-            }
-            _ => Ok(None),
-        }
+        Ok(Self::box_z_odp(&odp))
     }
 
     pub(crate) fn loc_scroll_center(&mut self, selektor: &str, idx: i64) -> Result<(), BladSkryptu> {

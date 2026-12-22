@@ -1368,9 +1368,66 @@ pub fn _import_edge_tts() -> Result<(), Blad> {
 /// Bez znaczenia w Ruście (brak certifi/edge-tts).
 pub fn _ssl_bundle() {}
 
-/// Lista głosów Edge TTS; w Ruście zwraca błąd, bo Edge TTS nie jest przeniesiony.
-pub fn list_voices(_locale: &str) -> Result<Vec<Value>, Blad> {
-    Err(edge_brak())
+const EDGE_VOICES_BRIDGE: &str = r#"import asyncio, json, os, sys
+from pathlib import Path
+def _import():
+    try:
+        import edge_tts
+        return edge_tts
+    except ImportError:
+        pass
+    target = os.environ.get("HERMES_LAZY_INSTALL_TARGET")
+    if target and Path(target, "edge_tts").is_dir() and target not in sys.path:
+        sys.path.insert(0, target)
+        try:
+            import edge_tts
+            return edge_tts
+        except ImportError:
+            pass
+    raise SystemExit("Brak pakietu edge-tts. Użyj raz narzędzia text_to_speech (Hermes go doinstaluje) albo: pip install edge-tts==7.2.7")
+def _ssl():
+    bundle = os.environ.get("SSL_CERT_FILE") or os.environ.get("REQUESTS_CA_BUNDLE")
+    if bundle and Path(bundle).is_file():
+        try:
+            import certifi
+            certifi.where = lambda: bundle
+        except ImportError:
+            pass
+edge_tts = _import()
+_ssl()
+locale = sys.argv[1]
+voices = asyncio.run(edge_tts.list_voices())
+print(json.dumps([v for v in voices if v.get("Locale", "").lower().startswith(locale.lower())], ensure_ascii=False))
+"#;
+
+/// Lista głosów Edge TTS (filtr po `Locale`) przez cienki most do Pythona z pakietem `edge-tts`; bez pakietu
+/// ten sam komunikat co Python.
+pub fn list_voices(locale: &str) -> Result<Vec<Value>, crate::bledy::BladSkryptu> {
+    let python = crate::narzedzia::sys_executable();
+    let wyjscie = Command::new(&python)
+        .arg("-c")
+        .arg(EDGE_VOICES_BRIDGE)
+        .arg(locale)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|e| crate::bledy::BladSkryptu::from(Blad::systemu(e, Path::new(&python))))?;
+    if !wyjscie.status.success() {
+        let stderr = String::from_utf8_lossy(&wyjscie.stderr).into_owned();
+        let stderr = stderr.trim_end();
+        if stderr.contains("Traceback (most recent call last):")
+            && let Some(ostatnia) = stderr
+                .lines()
+                .rev()
+                .find(|l| !l.is_empty() && !l.starts_with([' ', '\t']))
+            && let Some((typ, tekst)) = ostatnia.split_once(": ")
+        {
+            return Err(crate::bledy::traceback(typ, tekst));
+        }
+        return Err(crate::bledy::BladSkryptu::SystemExit(stderr.to_owned()));
+    }
+    let tekst = String::from_utf8_lossy(&wyjscie.stdout);
+    let wartosc = profiles_eksperyment::parsuj_json(&tekst).map_err(crate::bledy::BladSkryptu::from)?;
+    Ok(wartosc.as_array().cloned().unwrap_or_default())
 }
 
 /// Synteza Edge TTS; w Ruście zwraca błąd, bo Edge TTS nie jest przeniesiony.

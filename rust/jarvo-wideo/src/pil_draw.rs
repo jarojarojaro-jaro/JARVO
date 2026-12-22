@@ -65,6 +65,12 @@ impl Obraz {
         if kanaly == 1 {
             let v = kolor[0];
             dane.fill(v);
+        } else if kolor.len() >= kanaly && w > 0 {
+            let wzor: Vec<u8> = kolor[..kanaly].iter().copied().cycle().take(w * kanaly).collect();
+            for y in 0..h {
+                let s = y * w * kanaly;
+                dane[s..s + w * kanaly].copy_from_slice(&wzor);
+            }
         } else {
             for px in dane.chunks_exact_mut(kanaly) {
                 for (c, slot) in px.iter_mut().enumerate() {
@@ -138,8 +144,21 @@ impl Obraz {
         }
         let xa = x0.min(x1).max(0);
         let xb = x0.max(x1).min(self.w as i64 - 1);
-        for x in xa..=xb {
-            self.ustaw(x, y, kolor);
+        if xa > xb {
+            return;
+        }
+        let start = (y as usize * self.w + xa as usize) * self.kanaly;
+        let len = (xb - xa + 1) as usize;
+        if self.kanaly == 1 {
+            let v = kolor.first().copied().unwrap_or(255);
+            self.dane[start..start + len].fill(v);
+        } else {
+            let seg = &mut self.dane[start..start + len * self.kanaly];
+            for px in seg.chunks_exact_mut(self.kanaly) {
+                for (c, slot) in px.iter_mut().enumerate() {
+                    *slot = kolor.get(c).copied().unwrap_or(255);
+                }
+            }
         }
     }
 
@@ -154,6 +173,7 @@ impl Obraz {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn prostokat(
         &mut self,
         x0: f64,
@@ -194,8 +214,25 @@ impl Obraz {
         Ok(())
     }
 
+    fn wypelnij_elipse(&mut self, x0: i64, y0: i64, w: i64, h: i64, third: i64, kolor: &[u8]) {
+        let mut skan = SkanElipsy::nowy(w, h, third);
+        for (a, b, c) in skan.spany() {
+            let xl = x0 + (w + a) / 2;
+            let y = y0 + (h + b) / 2;
+            let xr = x0 + (w + c) / 2;
+            if y < 0 || y >= self.h as i64 {
+                continue;
+            }
+            let xa = xl.max(0);
+            let xb = xr.min(self.w as i64 - 1);
+            if xa <= xb {
+                self.poziomo(y, xa, xb, kolor);
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
-    fn skanuj_elipse(
+    fn skanuj_elipse<F: Fn(i64, i64) -> bool>(
         &mut self,
         x0: i64,
         y0: i64,
@@ -203,7 +240,7 @@ impl Obraz {
         h: i64,
         third: i64,
         kolor: &[u8],
-        warunek: &dyn Fn(i64, i64) -> bool,
+        warunek: F,
     ) {
         let mut skan = SkanElipsy::nowy(w, h, third);
         for (a, b, c) in skan.spany() {
@@ -215,6 +252,9 @@ impl Obraz {
             }
             let xa = xl.max(0);
             let xb = xr.min(self.w as i64 - 1);
+            if xa > xb {
+                continue;
+            }
             for x in xa..=xb {
                 if warunek(x, y) {
                     self.ustaw(x, y, kolor);
@@ -235,7 +275,7 @@ impl Obraz {
         if third <= 0 {
             return;
         }
-        self.skanuj_elipse(x0i, y0i, w, h, third, kolor, &|_, _| true);
+        self.wypelnij_elipse(x0i, y0i, w, h, third, kolor);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -263,7 +303,11 @@ impl Obraz {
         }
         let roznica = end - start;
         if roznica.abs() >= 360.0 - 1e-9 {
-            self.skanuj_elipse(x0i, y0i, w, h, third, kolor, &|_, _| true);
+            if fill {
+                self.wypelnij_elipse(x0i, y0i, w, h, third, kolor);
+            } else {
+                self.skanuj_elipse(x0i, y0i, w, h, third, kolor, |_, _| true);
+            }
             return;
         }
         let norm = |a: f64| -> f64 {
@@ -282,7 +326,11 @@ impl Obraz {
             return;
         }
         if d >= 360.0 - 1e-9 {
-            self.skanuj_elipse(x0i, y0i, w, h, third, kolor, &|_, _| true);
+            if fill {
+                self.wypelnij_elipse(x0i, y0i, w, h, third, kolor);
+            } else {
+                self.skanuj_elipse(x0i, y0i, w, h, third, kolor, |_, _| true);
+            }
             return;
         }
         let c2x = x0i + x1i;
@@ -299,7 +347,7 @@ impl Obraz {
             let srodek = (a + 45.0 - s).rem_euclid(360.0);
             *cz = srodek <= d || d >= 360.0;
         }
-        self.skanuj_elipse(x0i, y0i, w, h, third, kolor, &|x, y| {
+        self.skanuj_elipse(x0i, y0i, w, h, third, kolor, |x, y| {
             (czesci[0] && prawa(x) && dol(y))
                 || (czesci[1] && lewa(x) && dol(y))
                 || (czesci[2] && lewa(x) && gora(y))
@@ -538,26 +586,29 @@ impl Obraz {
     pub(crate) fn gauss_blur_l(&self, radius: f64) -> Obraz {
         debug_assert_eq!(self.kanaly, 1);
         let rad = gauss_promien(radius, 3);
-        let mut cur = self.dane.clone();
         let w = self.w;
         let h = self.h;
+        let mut a = self.dane.clone();
+        let mut b = vec![0u8; w * h];
         for _ in 0..3 {
-            cur = box_blur_poziomo(&cur, w, h, rad);
+            box_blur_poziomo_do(&a, &mut b, w, h, rad);
+            std::mem::swap(&mut a, &mut b);
         }
         let mut t = vec![0u8; w * h];
         for y in 0..h {
-            for x in 0..w {
-                t[x * h + y] = cur[y * w + x];
+            let row = &a[y * w..(y + 1) * w];
+            for (x, &v) in row.iter().enumerate() {
+                t[x * h + y] = v;
             }
         }
-        let mut cur2 = t;
         for _ in 0..3 {
-            cur2 = box_blur_poziomo(&cur2, h, w, rad);
+            box_blur_poziomo_do(&t, &mut a, h, w, rad);
+            std::mem::swap(&mut t, &mut a);
         }
         let mut out = vec![0u8; w * h];
         for y in 0..h {
             for x in 0..w {
-                out[y * w + x] = cur2[x * h + y];
+                out[y * w + x] = t[x * h + y];
             }
         }
         Obraz {
@@ -571,6 +622,22 @@ impl Obraz {
     pub(crate) fn paste_kolor(&mut self, kolor: &[u8], maska: &Obraz) {
         let w = self.w.min(maska.w);
         let h = self.h.min(maska.h);
+        if self.kanaly == 3 && maska.kanaly == 1 && w == self.w && h == self.h {
+            let k0 = u32::from(kolor.first().copied().unwrap_or(255));
+            let k1 = u32::from(kolor.get(1).copied().unwrap_or(255));
+            let k2 = u32::from(kolor.get(2).copied().unwrap_or(255));
+            for (px, &m) in self.dane.as_chunks_mut::<3>().0.iter_mut().zip(maska.dane.iter()) {
+                if m == 0 {
+                    continue;
+                }
+                let m = u32::from(m);
+                let nm = 255 - m;
+                px[0] = ((m * k0 + nm * u32::from(px[0]) + 127) / 255) as u8;
+                px[1] = ((m * k1 + nm * u32::from(px[1]) + 127) / 255) as u8;
+                px[2] = ((m * k2 + nm * u32::from(px[2]) + 127) / 255) as u8;
+            }
+            return;
+        }
         for y in 0..h {
             for x in 0..w {
                 let m = u32::from(maska.dane[y * maska.w + x]);
@@ -639,29 +706,53 @@ fn gauss_promien(radius: f64, passes: i32) -> f64 {
     f32v(f32v(f32v(x0 * x1) / x2) + x3)
 }
 
-fn box_blur_poziomo(dane: &[u8], w: usize, h: usize, rad: f64) -> Vec<u8> {
+fn box_blur_poziomo_do(dane: &[u8], out: &mut [u8], w: usize, h: usize, rad: f64) {
     let r = rad.trunc() as i64;
     let wsum = f32v(f32v(2.0 * rad) + 1.0);
     let unit = (16777216.0 / wsum) as i64;
     let edge = (16777216 - (2 * r + 1) * unit) >> 1;
-    let mut out = vec![0u8; w * h];
+    if w == 0 || h == 0 {
+        return;
+    }
     let n = w as i64;
     let idx = |x: i64| -> usize { x.clamp(0, n - 1) as usize };
+    let start_int = (r + 1).min(n) as usize;
+    let end_int = (n - r - 1).max(0) as usize;
+    let wzorzec = |okno: i64, l: u8, p: u8| -> u8 {
+        let s = okno * unit + i64::from(l) * edge + i64::from(p) * edge;
+        ((s + (1 << 23)) >> 24).clamp(0, 255) as u8
+    };
     for y in 0..h {
         let row = &dane[y * w..(y + 1) * w];
+        let out_row = &mut out[y * w..(y + 1) * w];
         let mut okno: i64 = 0;
         for k in -r..=r {
             okno += i64::from(row[idx(k)]);
         }
-        for x in 0..w {
-            let xi = x as i64;
-            let s = okno * unit + i64::from(row[idx(xi - r - 1)]) * edge + i64::from(row[idx(xi + r + 1)]) * edge;
-            let v = (s + (1 << 23)) >> 24;
-            out[y * w + x] = v.clamp(0, 255) as u8;
-            okno += i64::from(row[idx(xi + 1 + r)]) - i64::from(row[idx(xi - r)]);
+        if start_int < end_int {
+            for (x, slot) in out_row[..start_int].iter_mut().enumerate() {
+                let xi = x as i64;
+                *slot = wzorzec(okno, row[idx(xi - r - 1)], row[idx(xi + r + 1)]);
+                okno += i64::from(row[idx(xi + 1 + r)]) - i64::from(row[idx(xi - r)]);
+            }
+            for (off, slot) in out_row[start_int..end_int].iter_mut().enumerate() {
+                let xi = (start_int + off) as i64;
+                *slot = wzorzec(okno, row[(xi - r - 1) as usize], row[(xi + r + 1) as usize]);
+                okno += i64::from(row[(xi + 1 + r) as usize]) - i64::from(row[(xi - r) as usize]);
+            }
+            for (off, slot) in out_row[end_int..w].iter_mut().enumerate() {
+                let xi = (end_int + off) as i64;
+                *slot = wzorzec(okno, row[idx(xi - r - 1)], row[idx(xi + r + 1)]);
+                okno += i64::from(row[idx(xi + 1 + r)]) - i64::from(row[idx(xi - r)]);
+            }
+        } else {
+            for (x, slot) in out_row.iter_mut().enumerate() {
+                let xi = x as i64;
+                *slot = wzorzec(okno, row[idx(xi - r - 1)], row[idx(xi + r + 1)]);
+                okno += i64::from(row[idx(xi + 1 + r)]) - i64::from(row[idx(xi - r)]);
+            }
         }
     }
-    out
 }
 
 // ---------------------------------------------------------------- elipsy (algorytm Pillow)
