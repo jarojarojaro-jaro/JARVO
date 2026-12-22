@@ -590,7 +590,7 @@ pub fn sid() -> Result<String, Blad> {
         unsafe {
             win::CloseHandle(token);
         }
-        return wynik;
+        wynik
     }
     #[cfg(not(windows))]
     {

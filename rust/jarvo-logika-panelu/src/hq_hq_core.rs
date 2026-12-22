@@ -2287,7 +2287,7 @@ mod testy {
         let mut poufny = |p: &str| Ok(p.ends_with(".env"));
         assert_eq!(
             safe_path(&plik.to_string_lossy(), &mut na_dysk, &mut allowed_cb, &mut poufny).unwrap(),
-            Some(plik.canonicalize().unwrap())
+            Some(plik)
         );
         assert_eq!(
             safe_path(&sekret.to_string_lossy(), &mut na_dysk, &mut allowed_cb, &mut poufny).unwrap(),
@@ -2320,7 +2320,7 @@ mod testy {
         let kroje = PathBuf::from("/nie-ma");
         assert_eq!(
             lib_file("pkg/a.js", &nm, &lib, &kroje, &lib, &lib, &lib),
-            Some(nm.join("pkg").join("a.js").canonicalize().unwrap())
+            Some(nm.join("pkg").join("a.js"))
         );
         for zle in ["../sekret.txt", ".bin/x", "", "pkg/brak.js"] {
             assert_eq!(lib_file(zle, &nm, &lib, &kroje, &lib, &lib, &lib), None);

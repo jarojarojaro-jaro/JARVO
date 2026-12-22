@@ -9,7 +9,7 @@ use regex::Regex;
 use regex::bytes::Regex as BytesRegex;
 use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::fs::{self, File};
+use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::sync::LazyLock;
@@ -72,23 +72,6 @@ fn is_word_char(c: char) -> bool {
 }
 fn klucz_pliku(plik: &Path) -> String {
     plik.to_string_lossy().into_owned()
-}
-fn ino_metadanych(meta: &fs::Metadata) -> u64 {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        meta.ino()
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        meta.file_index().unwrap_or(0)
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = meta;
-        0
-    }
 }
 fn czy_puste_bajty(b: &[u8]) -> bool {
     b.iter().all(|&x| x.is_ascii_whitespace() || (0x1c..=0x1f).contains(&x))
@@ -1037,9 +1020,7 @@ impl Czytnik {
     }
     /// Czyta dopisane linie pliku od zapamiętanego offsetu; stan zostaje w pamięci czytnika.
     fn czytaj(&mut self, plik: &Path) -> Result<(), Blad> {
-        let meta = fs::metadata(plik).map_err(|e| Blad::systemu(e, plik))?;
-        let ino = ino_metadanych(&meta);
-        let rozmiar = meta.len();
+        let (_, ino, rozmiar) = system::stat_pliku(plik).map_err(|e| Blad::systemu(e, plik))?;
         let klucz = klucz_pliku(plik);
         let nowy = self.pamiec.get(&klucz).is_none_or(|p| p.ino != ino || rozmiar < p.od);
         if nowy {

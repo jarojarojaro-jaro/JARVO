@@ -264,7 +264,7 @@ mod testy {
         assert_eq!(katalog_aplikacji(&program, &kod).unwrap(), kod);
         fs::write(
             program.join("current.json"),
-            format!("\u{feff}{{\"app\": \"{}/\"}}", app.display()),
+            format!("\u{feff}{}", serde_json::json!({"app": format!("{}/", app.display())})),
         )
         .unwrap();
         assert_eq!(katalog_aplikacji(&program, &kod).unwrap(), kod); // bez jarvo/start.py w app

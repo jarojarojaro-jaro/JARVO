@@ -3589,6 +3589,7 @@ mod testy {
         assert_eq!(
             fs::read_to_string(cfg3.stan.join(CZEKAJACE)).unwrap(),
             "{\n \"a\": {\n  \"url\": \"u\",\n  \"przypomnien\": 0\n }\n}\n"
+                .replace('\n', if cfg!(windows) { "\r\n" } else { "\n" })
         );
         fs::write(cfg3.stan.join(CZEKAJACE), "nie json").unwrap();
         assert_eq!(czekajace(&cfg3).len(), 0);

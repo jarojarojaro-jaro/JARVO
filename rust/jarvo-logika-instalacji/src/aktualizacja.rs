@@ -706,9 +706,17 @@ pub fn zapamietaj_ref(ctx: &mut Kontekst<'_>, u: &Uklad, r: &str) -> Result<(), 
 
 /// `czytaj_magazyn`: klucz GitHuba z magazynu systemu albo pliku 0600.
 pub fn czytaj_magazyn(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Option<String>, BladAkt> {
+    czytaj_magazyn_z(ctx, u, magazyn_windows)
+}
+
+fn czytaj_magazyn_z(
+    ctx: &mut Kontekst<'_>,
+    u: &Uklad,
+    odczyt_windows: impl FnOnce() -> Option<String>,
+) -> Result<Option<String>, BladAkt> {
     let wynik = (|| -> Result<Option<String>, BladAkt> {
         if cfg!(windows) {
-            return Ok(klucz_dobry(magazyn_windows().as_deref()));
+            return Ok(klucz_dobry(odczyt_windows().as_deref()));
         }
         if cfg!(target_os = "macos") {
             let argv = vec![
@@ -733,26 +741,16 @@ pub fn czytaj_magazyn(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Option<String
         }
         let plik = klucz_sciezka(u);
         if plik.is_file() {
-            let ok_prawa = if cfg!(windows) {
-                true
-            } else {
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    fs::metadata(&plik)
-                        .map(|m| m.permissions().mode() & 0o077 == 0)
-                        .unwrap_or(false)
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                if !fs::metadata(&plik).is_ok_and(|m| m.permissions().mode() & 0o077 == 0) {
+                    return Ok(None);
                 }
-                #[cfg(not(unix))]
-                {
-                    true
-                }
-            };
-            if ok_prawa {
-                let tekst = przenosne::czytaj_tekst(&plik, przenosne::Kodowanie::Utf8, 10)?;
-                let pierwsza = linie_pythona(&tekst).first().copied().unwrap_or("");
-                return Ok(klucz_dobry(Some(pierwsza)));
             }
+            let tekst = przenosne::czytaj_tekst(&plik, przenosne::Kodowanie::Utf8, 10)?;
+            let pierwsza = linie_pythona(&tekst).first().copied().unwrap_or("");
+            return Ok(klucz_dobry(Some(pierwsza)));
         }
         Ok(None)
     })();
@@ -800,65 +798,32 @@ fn z_d<T>(
 fn magazyn_windows() -> Option<String> {
     #[cfg(windows)]
     {
-        use std::ffi::OsString;
-        use std::os::windows::ffi::OsStringExt;
-        use std::ptr;
-        #[repr(C)]
-        struct FilTime {
-            low: u32,
-            high: u32,
-        }
-        #[repr(C)]
-        struct CredentialW {
-            flags: u32,
-            typ: u32,
-            target_name: *mut u16,
-            comment: *mut u16,
-            last_written: FilTime,
-            credential_blob_size: u32,
-            credential_blob: *mut u8,
-            persist: u32,
-            attribute_count: u32,
-            attributes: *mut u8,
-            target_alias: *mut u16,
-            user_name: *mut u16,
-        }
-        #[link(name = "advapi32")]
-        unsafe extern "system" {
-            fn CredReadW(target: *const u16, typ: u32, flags: u32, credential: *mut *mut CredentialW) -> i32;
-            fn CredFree(buffer: *mut u8);
-        }
-        let mut cel: Vec<u16> = OsString::from(MAGAZYN)
-            .encode_wide()
-            .chain(std::iter::once(0))
-            .collect();
-        let mut wsk: *mut CredentialW = ptr::null_mut();
-        // SAFETY: wskazuje na napis szeroki zakonczony zerem i na wskaznik wyniku.
-        let ok = unsafe { CredReadW(cel.as_mut_ptr(), 1, 0, &mut wsk) };
-        if ok == 0 || wsk.is_null() {
+        use windows_sys::Win32::Security::Credentials::{CRED_TYPE_GENERIC, CredFree, CredReadW};
+        let cel: Vec<u16> = MAGAZYN.encode_utf16().chain(Some(0)).collect();
+        let mut wsk = std::ptr::null_mut();
+        // SAFETY: cel jest zakończony zerem, wsk to lokalny wskaźnik wyniku.
+        if unsafe { CredReadW(cel.as_ptr(), CRED_TYPE_GENERIC, 0, &mut wsk) } == 0 {
             return None;
         }
-        let dane = {
-            // SAFETY: wsk nie jest null, pochodzi z CredReadW i zyje do CredFree.
-            let c = unsafe { &*wsk };
-            if c.credential_blob.is_null() || c.credential_blob_size == 0 {
-                Vec::new()
-            } else {
-                // SAFETY: blob ma podana dlugosc.
-                unsafe { std::slice::from_raw_parts(c.credential_blob, c.credential_blob_size as usize).to_vec() }
-            }
+        // SAFETY: po sukcesie CredReadW struktura i jej bufor są ważne do CredFree.
+        let c = unsafe { &*wsk };
+        let dane = if c.CredentialBlob.is_null() {
+            &[][..]
+        } else {
+            // SAFETY: rozmiar bufora w bajtach pochodzi z tej samej struktury.
+            unsafe { std::slice::from_raw_parts(c.CredentialBlob, c.CredentialBlobSize as usize) }
         };
-        // SAFETY: wsk pochodzi z CredReadW.
-        unsafe { CredFree(wsk.cast()) };
-        if dane.len() % 2 == 0 && dane.contains(&0) {
-            return Some(String::from_utf16_lossy(
-                &dane
-                    .chunks(2)
-                    .map(|p| u16::from_le_bytes([p[0], p[1]]))
-                    .collect::<Vec<_>>(),
-            ));
+        let tekst = if dane.len().is_multiple_of(2) && dane.contains(&0) {
+            char::decode_utf16(dane.as_chunks::<2>().0.iter().copied().map(u16::from_le_bytes))
+                .collect::<Result<String, _>>()
+                .ok()
+        } else {
+            None
         }
-        Some(String::from_utf8_lossy(&dane).into_owned())
+        .unwrap_or_else(|| String::from_utf8_lossy(dane).into_owned());
+        // SAFETY: wskaźnik zwrócony przez CredReadW zwalniamy raz po odczycie.
+        unsafe { CredFree(wsk.cast()) };
+        Some(tekst)
     }
     #[cfg(not(windows))]
     {
@@ -2824,6 +2789,7 @@ pub fn opcje_instalacji(
 
 /// Lokalny czas w formacie `strftime` (tylko znaczniki %Y %m %d %H %M %S).
 pub fn strftime_lokalny(format: &str) -> String {
+    #[cfg(not(windows))]
     let teraz = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64);
@@ -2849,19 +2815,16 @@ pub fn strftime_lokalny(format: &str) -> String {
     }
     #[cfg(windows)]
     {
+        let mut st = windows_sys::Win32::Foundation::SYSTEMTIME::default();
         // SAFETY: GetLocalTime wypelnia podana strukture.
-        let st = unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime() };
-        let (rok, mies, dzien, godz, min, sek) = (st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
-        format!(
-            "{}",
-            format
-                .replace("%Y", &format!("{rok:04}"))
-                .replace("%m", &format!("{mies:02}"))
-                .replace("%d", &format!("{dzien:02}"))
-                .replace("%H", &format!("{godz:02}"))
-                .replace("%M", &format!("{min:02}"))
-                .replace("%S", &format!("{sek:02}"))
-        )
+        unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut st) };
+        format
+            .replace("%Y", &format!("{:04}", st.wYear))
+            .replace("%m", &format!("{:02}", st.wMonth))
+            .replace("%d", &format!("{:02}", st.wDay))
+            .replace("%H", &format!("{:02}", st.wHour))
+            .replace("%M", &format!("{:02}", st.wMinute))
+            .replace("%S", &format!("{:02}", st.wSecond))
     }
     #[cfg(not(any(unix, windows)))]
     {
@@ -5546,24 +5509,40 @@ mod testy {
             .unwrap(),
             None
         );
-        let klucz_plik = u.jarvo_dane().join("konfig").join("github-token");
+        assert_eq!(bez_klucza("token abc", Some("abc")), "token <ukryty>");
+    }
+
+    #[test]
+    fn magazyn_systemowy_i_prawa_pliku() {
+        let (_k, u) = nowy_uklad();
+        let klucz_plik = klucz_sciezka(&u);
         zapisz(&klucz_plik, "ghp_abcdef1234567890\n");
-        #[cfg(unix)]
+        let mut d = TestD::nowy();
+        #[cfg(target_os = "macos")]
+        d.przechwyc_proces
+            .push_back(Ok((0, b"ghp_z_systemu1234567890\n".to_vec())));
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut || Ok(()),
+        };
+        #[cfg(any(windows, target_os = "macos"))]
+        assert_eq!(
+            czytaj_magazyn_z(&mut ctx, &u, || Some("ghp_z_systemu1234567890".into()))
+                .unwrap()
+                .as_deref(),
+            Some("ghp_z_systemu1234567890")
+        );
+        #[cfg(target_os = "linux")]
         {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&klucz_plik, fs::Permissions::from_mode(0o600)).unwrap();
-        }
-        assert_eq!(
-            czytaj_magazyn(&mut ctx, &u).unwrap(),
-            Some("ghp_abcdef1234567890".to_owned())
-        );
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                czytaj_magazyn(&mut ctx, &u).unwrap().as_deref(),
+                Some("ghp_abcdef1234567890")
+            );
             fs::set_permissions(&klucz_plik, fs::Permissions::from_mode(0o644)).unwrap();
         }
-        assert_eq!(czytaj_magazyn(&mut ctx, &u).unwrap(), None);
-        assert_eq!(bez_klucza("token abc", Some("abc")), "token <ukryty>");
+        assert_eq!(czytaj_magazyn_z(&mut ctx, &u, || None).unwrap(), None);
     }
 
     #[test]
@@ -5830,10 +5809,7 @@ mod testy {
         let (_k, u) = nowy_uklad();
         let stara = app_z_wersja(&u, "stara", &sha('2'));
         let nowa = app_z_wersja(&u, "nowa", &sha('3'));
-        zapisz(
-            &u.program.join("current.json"),
-            &format!("{{\"app\": \"{}\"}}\n", tekst_sciezki(&nowa)),
-        );
+        zapisz(&u.program.join("current.json"), &json!({"app": nowa}).to_string());
         let proces = Proces {
             pid: 7,
             rodzic: 1,
@@ -5860,10 +5836,7 @@ mod testy {
             &konfig.join("api-key.yaml"),
             &format!("klucz: {}\n", tekst_sciezki(&stara)),
         );
-        zapisz(
-            &konfig.join("sesje.json"),
-            &format!("{{\"sciezka\": \"{}\"}}\n", tekst_sciezki(&stara)),
-        );
+        zapisz(&konfig.join("sesje.json"), &json!({"sciezka": stara}).to_string());
         let dom = u.root.join("dom");
         fs::create_dir_all(&dom).unwrap();
         let mut d = TestD::nowy();
@@ -5923,7 +5896,7 @@ mod testy {
         let stara = app_z_wersja(&u, "stara", &sha('4'));
         zapisz(
             &u.program.join("current.json"),
-            &format!("{{\"app\": \"{}\", \"wersja\": \"stara\"}}\n", tekst_sciezki(&stara)),
+            &json!({"app": stara, "wersja": "stara"}).to_string(),
         );
         let source = app_z_wersja(&u, "zrodlo", &sha('5'));
         let env = mapa(&[(FAKE, json!(tekst_sciezki(&source)))]);
@@ -5962,7 +5935,7 @@ mod testy {
         };
         let kod = bezpiecznie(&mut p, &mut ctx, &mut ot, &mut z).unwrap();
         let raport = Value::Object(p.wynik.clone());
-        assert_eq!(kod, 0);
+        assert_eq!(kod, 0, "{raport}");
         assert_eq!(raport["wynik"], json!("zaktualizowano"));
         assert_eq!(raport["wersja_po"], json!(&sha('5')[..12]));
         assert!(nowa.join("jarvo").join("start.py").is_file());
@@ -5980,11 +5953,7 @@ mod testy {
         let nowa2 = app_z_wersja(&u2, "nowa", &sha('6'));
         zapisz(
             &u2.program.join("current.json"),
-            &format!(
-                "{{\"app\": \"{}\", \"wersja\": \"{}\"}}\n",
-                tekst_sciezki(&nowa2),
-                &sha('6')[..12]
-            ),
+            &json!({"app": nowa2, "wersja": &sha('6')[..12]}).to_string(),
         );
         zapisz_panel(
             &u2,
@@ -6023,7 +5992,7 @@ mod testy {
         let stara3 = app_z_wersja(&u3, "stara", &sha('7'));
         zapisz(
             &u3.program.join("current.json"),
-            &format!("{{\"app\": \"{}\", \"wersja\": \"stara\"}}\n", tekst_sciezki(&stara3)),
+            &json!({"app": stara3, "wersja": "stara"}).to_string(),
         );
         zapisz_panel(&u3, &mapa(&[("state", json!("failed"))]));
         let source3 = app_z_wersja(&u3, "zrodlo", &sha('8'));
@@ -6077,7 +6046,7 @@ mod testy {
         let stara = app_z_wersja(&u2, "stara", &sha('9'));
         zapisz(
             &u2.program.join("current.json"),
-            &format!("{{\"app\": \"{}\", \"wersja\": \"stara\"}}\n", tekst_sciezki(&stara)),
+            &json!({"app": stara, "wersja": "stara"}).to_string(),
         );
         let source = app_z_wersja(&u2, "zrodlo", &sha('a'));
         let mut d2 = TestD::nowy();
@@ -6113,10 +6082,7 @@ mod testy {
 
         let (_k3, u3) = nowy_uklad();
         let stara3 = app_z_wersja(&u3, "stara", &sha('b'));
-        zapisz(
-            &u3.program.join("current.json"),
-            &format!("{{\"app\": \"{}\"}}\n", tekst_sciezki(&stara3)),
-        );
+        zapisz(&u3.program.join("current.json"), &json!({"app": stara3}).to_string());
         let source3 = app_z_wersja(&u3, "zrodlo", &sha('c'));
         let _blokada = Zamek::new(&zamek_sciezka(&u3), false).zajmij(&mut || Ok(())).unwrap();
         let mut d3 = TestD::nowy();

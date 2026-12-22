@@ -457,6 +457,7 @@ mod testy {
     #[derive(Debug)]
     enum BladTest {
         Rdzen(Blad),
+        #[cfg(unix)]
         Przerwano,
     }
 
@@ -532,11 +533,9 @@ mod testy {
         }
     }
 
+    #[cfg(unix)]
     fn przygotuj_venv(u: &Uklad) -> PathBuf {
-        let venv = u.program.join("venvs").join("narzedzia-abc");
-        let python =
-            venv.join(if WINDOWS { "Scripts" } else { "bin" })
-                .join(if WINDOWS { "python.exe" } else { "python" });
+        let python = u.program.join("venvs").join("narzedzia-abc").join("bin").join("python");
         fs::create_dir_all(python.parent().unwrap()).unwrap();
         fs::write(&python, b"").unwrap();
         python

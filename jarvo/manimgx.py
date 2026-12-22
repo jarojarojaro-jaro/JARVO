@@ -12,23 +12,23 @@ import sys
 def _zladuj_rdzen():
     import importlib
     import os
-    katalog_pliku = os.path.dirname(os.path.abspath(__file__))
-    if os.path.isdir(katalog_pliku):
-        katalogi = [katalog_pliku]
-        if os.path.isfile(os.path.join(katalog_pliku, "__init__.py")):
-            katalogi.append(os.path.dirname(katalog_pliku))
-        for katalog in katalogi:
-            if katalog not in sys.path:
-                sys.path.insert(0, katalog)
-        try:
-            return importlib.import_module("jarvo.jarvo_rdzen.manimgx")
-        except ImportError:
-            pass
-    if sys.argv and sys.argv[0]:
-        katalog = os.path.dirname(os.path.abspath(sys.argv[0]))
-        if os.path.isdir(katalog) and katalog not in sys.path:
-            sys.path.insert(0, katalog)
-    return importlib.import_module("jarvo_rdzen.manimgx")
+    katalog = os.path.dirname(os.path.abspath(__file__))
+    if os.path.isfile(os.path.join(katalog, "__init__.py")):
+        # Na ścieżce ma być rodzic pakietu, nie jarvo/ (jarvo/komputer.py zasłoniłby pakiet komputer).
+        katalog = os.path.dirname(katalog)
+        modul = "jarvo.jarvo_rdzen.manimgx"
+    else:
+        # __main__.py w archiwum programu: moduł natywny jest obok archiwum.
+        if not os.path.isdir(katalog):
+            katalog = os.path.dirname(os.path.abspath(sys.argv[0]))
+        modul = "jarvo_rdzen.manimgx"
+    if katalog in sys.path:
+        return importlib.import_module(modul)
+    sys.path.insert(0, katalog)
+    try:
+        return importlib.import_module(modul)
+    finally:
+        sys.path.remove(katalog)
 
 
 _rdzen = _zladuj_rdzen()

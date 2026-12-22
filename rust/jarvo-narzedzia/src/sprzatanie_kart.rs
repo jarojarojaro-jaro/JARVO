@@ -965,6 +965,7 @@ mod testy {
         assert_eq!(
             tresc,
             "{\n \"t_aa\": {\n  \"t\": 1800000000.5,\n  \"powod\": \"Nie ponawiaj zakupu\"\n }\n}"
+                .replace('\n', if cfg!(windows) { "\r\n" } else { "\n" })
         );
         assert!(!plik.with_extension("tmp").exists());
         // teraz=None bierze czas z zegara, round do 3 miejsc

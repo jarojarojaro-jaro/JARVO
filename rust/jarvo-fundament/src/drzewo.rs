@@ -163,9 +163,7 @@ mod os {
                 return Err(e);
             }
             let plik = self.otworz(FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES)?;
-            let mut atrybuty = plik.metadata()?.permissions();
-            atrybuty.set_readonly(false);
-            plik.set_permissions(atrybuty)?;
+            crate::system::windows::zdejmij_tylko_odczyt(&plik)?;
             drop(plik);
             fs::remove_file(self.0)
         }

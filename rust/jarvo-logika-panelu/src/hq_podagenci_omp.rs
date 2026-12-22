@@ -45,15 +45,11 @@ pub const WZOR_NAZWY: &str = r"[A-Za-z][A-Za-z0-9_-]{0,63}";
 pub const POMIN: [&str; 1] = ["changes"];
 pub const KONIEC: [&str; 3] = ["gotowe", "przerwany", "blad"];
 
-const MODIFY: u32 = 0x2;
-const MOVED_FROM: u32 = 0x40;
-const MOVED_TO: u32 = 0x80;
-const CREATE: u32 = 0x100;
-const DELETE: u32 = 0x200;
-const DELETE_SELF: u32 = 0x400;
-const MOVE_SELF: u32 = 0x800;
-const Q_OVERFLOW: u32 = 0x4000;
-const IGNORED: u32 = 0x8000;
+#[cfg(target_os = "linux")]
+use libc::{
+    IN_CREATE, IN_DELETE, IN_DELETE_SELF, IN_IGNORED, IN_MODIFY, IN_MOVE_SELF, IN_MOVED_FROM, IN_MOVED_TO,
+    IN_Q_OVERFLOW,
+};
 
 /// `(i-węzeł, rozmiar, mtime_ns)` z `stat` transkryptu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -543,27 +539,15 @@ fn stat_plik(sciezka: &str) -> io::Result<InfoPliku> {
 
 #[cfg(windows)]
 fn stat_plik(sciezka: &str) -> io::Result<InfoPliku> {
-    use std::mem;
-    use std::os::windows::fs::MetadataExt;
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, GetFileInformationByHandle};
-    let meta = fs::metadata(sciezka)?;
-    let ft = meta.last_write_time() as i128;
-    let ns = (ft - 116_444_736_000_000_000i128) * 100;
-    let mtime_ns = ns as i64;
-    let plik = fs::File::open(sciezka)?;
-    // SAFETY: struktura z samych liczb, wypełniana przez system dla otwartego uchwytu.
-    let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { mem::zeroed() };
-    // SAFETY: uchwyt jest otwarty, a wskaźnik wskazuje na poprawną strukturę.
-    let ok = unsafe { GetFileInformationByHandle(plik.as_raw_handle(), &mut info) };
-    if ok == 0 {
-        return Err(io::Error::last_os_error());
-    }
-    let ino = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+    use system::windows::{informacje_pliku, zloz_u64};
+    let info = informacje_pliku(std::path::Path::new(sciezka), true)?;
+    let czas = info.ftLastWriteTime;
+    let ft = i128::from(zloz_u64(czas.dwHighDateTime, czas.dwLowDateTime));
+    let mtime_ns = ((ft - 116_444_736_000_000_000) * 100) as i64;
     Ok(InfoPliku {
         syg: Syg {
-            ino,
-            rozmiar: meta.file_size() as i64,
+            ino: zloz_u64(info.nFileIndexHigh, info.nFileIndexLow),
+            rozmiar: zloz_u64(info.nFileSizeHigh, info.nFileSizeLow) as i64,
             mtime_ns,
         },
         ruch: mtime_ns as f64 / 1e9,
@@ -792,7 +776,7 @@ impl Inotify {
             let kod = e.raw_os_error().unwrap_or(0);
             return Err(Blad::komunikat(Rodzaj::System, format!("[Errno {kod}] inotify_init1")));
         }
-        let maska = MODIFY | MOVED_FROM | MOVED_TO | CREATE | DELETE | DELETE_SELF | MOVE_SELF;
+        let maska = IN_MODIFY | IN_MOVED_FROM | IN_MOVED_TO | IN_CREATE | IN_DELETE | IN_DELETE_SELF | IN_MOVE_SELF;
         let sciezka = match std::ffi::CString::new(katalog) {
             Ok(s) => s,
             Err(_) => {
@@ -856,16 +840,16 @@ impl Inotify {
                     nazwa = &nazwa[..nazwa.len() - 1];
                 }
                 i = od.saturating_add(nlen as usize);
-                if maska & (DELETE_SELF | MOVE_SELF | IGNORED) != 0 {
+                if maska & (IN_DELETE_SELF | IN_MOVE_SELF | IN_IGNORED) != 0 {
                     tryb = "koniec".to_string();
-                } else if maska & Q_OVERFLOW != 0 && tryb.is_empty() {
+                } else if maska & IN_Q_OVERFLOW != 0 && tryb.is_empty() {
                     tryb = "przeglad".to_string();
                 } else if let Some(baza) = nazwa.strip_suffix(b".jsonl") {
                     let s = String::from_utf8_lossy(baza).into_owned();
-                    if maska & (DELETE | MOVED_FROM) != 0 {
+                    if maska & (IN_DELETE | IN_MOVED_FROM) != 0 {
                         usun.insert(s.clone());
                         nowe.remove(&s);
-                    } else if maska & (CREATE | MOVED_TO) != 0 {
+                    } else if maska & (IN_CREATE | IN_MOVED_TO) != 0 {
                         nowe.insert(s.clone());
                         usun.remove(&s);
                     } else {

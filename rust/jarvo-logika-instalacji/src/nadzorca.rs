@@ -496,8 +496,8 @@ pub mod potoki {
     use windows_sys::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW;
     use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, FILE_SHARE_DELETE, FILE_SHARE_READ,
-        FILE_SHARE_WRITE, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
+        CreateFileW, FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, OPEN_EXISTING, PIPE_ACCESS_DUPLEX, ReadFile,
+        WriteFile,
     };
     use windows_sys::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
     use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE, WaitForSingleObject};
@@ -571,8 +571,10 @@ pub mod potoki {
             }
             // SAFETY: h jest poprawnym uchwytem zdarzenia zwróconym przez CreateEventW.
             let event = unsafe { OwnedHandle::from_raw_handle(h) };
-            let mut ov = OVERLAPPED::default();
-            ov.hEvent = event.as_raw_handle();
+            let ov = OVERLAPPED {
+                hEvent: event.as_raw_handle(),
+                ..Default::default()
+            };
             Ok(Operacja { ov, _event: event })
         }
     }
@@ -634,66 +636,47 @@ pub mod potoki {
 
         pub fn recv_bytes(&self, maks: Option<usize>) -> Result<Vec<u8>, BladPol> {
             let handle = self.raw()?;
-            let pierwszy = maks.map_or(128usize, |m| m.min(128));
-            if pierwszy == 0 {
-                return Ok(Vec::new());
-            }
-            let mut bufor = vec![0u8; pierwszy];
-            let mut op = Operacja::nowa().map_err(|e| BladPol::Ose(e.to_string()))?;
-            let mut przeczytane = 0u32;
-            // SAFETY: uchwyt i bufor są poprawne, operacja ma własny OVERLAPPED.
-            let wynik = unsafe {
-                ReadFile(
-                    handle,
-                    bufor.as_mut_ptr(),
-                    bufor.len() as u32,
-                    &mut przeczytane,
-                    &mut op.ov,
-                )
-            };
-            let (bajty, kod) = czekaj_na_io(handle, &mut op.ov, wynik, przeczytane);
-            if kod == 0 {
-                bufor.truncate(bajty as usize);
-                return Ok(bufor);
-            }
-            if kod == ERROR_BROKEN_PIPE || kod == ERROR_NO_DATA {
-                return Err(BladPol::Eof);
-            }
-            if kod != ERROR_MORE_DATA {
-                return Err(blad_io(kod));
-            }
-            bufor.truncate(bajty as usize);
-            let mut dostepne = 0u32;
-            let mut zostalo = 0u32;
-            // SAFETY: pyta tylko o rozmiar pozostałej części komunikatu.
-            let ok = unsafe { PeekNamedPipe(handle, ptr::null_mut(), 0, ptr::null_mut(), &mut dostepne, &mut zostalo) };
-            if ok == 0 {
-                let kod = last_error();
-                if kod == ERROR_BROKEN_PIPE {
-                    return Err(BladPol::Eof);
+            // W trybie komunikatów interesuje nas rozmiar jednego komunikatu, nie całej kolejki.
+            let mut bufor = Vec::new();
+            loop {
+                let mut zostalo = 0;
+                // SAFETY: bez bufora danych, odczyt wyłącznie rozmiaru bieżącego komunikatu.
+                let ok = unsafe {
+                    PeekNamedPipe(
+                        handle,
+                        ptr::null_mut(),
+                        0,
+                        ptr::null_mut(),
+                        ptr::null_mut(),
+                        &mut zostalo,
+                    )
+                };
+                if ok == 0 {
+                    return Err(blad_io(last_error()));
                 }
-                return Err(blad_io(kod));
-            }
-            let left = if dostepne > 0 { dostepne } else { zostalo };
-            if let Some(m) = maks
-                && bufor.len() + left as usize > m
-            {
-                return Err(BladPol::Ose("bad message length".to_owned()));
-            }
-            if left > 0 {
-                let mut reszta = vec![0u8; left as usize];
-                let mut op2 = Operacja::nowa().map_err(|e| BladPol::Ose(e.to_string()))?;
-                let mut n2 = 0u32;
-                // SAFETY: uchwyt i bufor reszty są poprawne.
-                let w = unsafe { ReadFile(handle, reszta.as_mut_ptr(), left, &mut n2, &mut op2.ov) };
-                let (n2, kod2) = czekaj_na_io(handle, &mut op2.ov, w, n2);
-                if kod2 != 0 {
-                    return Err(blad_io(kod2));
+                let n = if zostalo == 0 { 128 } else { zostalo as usize };
+                let od = bufor.len();
+                if maks.is_some_and(|m| od + n > m) {
+                    return Err(BladPol::Ose("bad message length".to_owned()));
                 }
-                reszta.truncate(n2 as usize);
-                bufor.extend_from_slice(&reszta);
+                bufor.resize(od + n, 0u8);
+                let mut op = Operacja::nowa().map_err(|e| BladPol::Ose(e.to_string()))?;
+                let mut przeczytane = 0;
+                // SAFETY: bufor i OVERLAPPED żyją aż do zakończenia operacji.
+                let wynik =
+                    unsafe { ReadFile(handle, bufor[od..].as_mut_ptr(), n as u32, &mut przeczytane, &mut op.ov) };
+                let (bajty, kod) = czekaj_na_io(handle, &mut op.ov, wynik, przeczytane);
+                match kod {
+                    0 => {
+                        bufor.truncate(od + bajty as usize);
+                        return Ok(bufor);
+                    }
+                    // ReadFile z OVERLAPPED nie gwarantuje licznika w parametrze wyjściowym przy ERROR_MORE_DATA.
+                    ERROR_MORE_DATA => bufor.truncate(od + op.ov.InternalHigh),
+                    ERROR_BROKEN_PIPE | ERROR_NO_DATA => return Err(BladPol::Eof),
+                    _ => return Err(blad_io(kod)),
+                }
             }
-            Ok(bufor)
         }
 
         pub fn poll(&self, timeout: f64) -> Result<bool, BladPol> {
@@ -799,7 +782,7 @@ pub mod potoki {
 
         fn nowy_uchwyt(&self, pierwszy: bool) -> io::Result<OwnedHandle> {
             let sd = *self.sd.lock().unwrap_or_else(|e| e.into_inner());
-            let sa = (sd != 0).then(|| SECURITY_ATTRIBUTES {
+            let sa = (sd != 0).then_some(SECURITY_ATTRIBUTES {
                 nLength: mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
                 lpSecurityDescriptor: sd as *mut c_void,
                 bInheritHandle: 0,
@@ -884,6 +867,23 @@ pub mod potoki {
                 }
             }
         }
+    }
+
+    #[test]
+    fn potok_zachowuje_granice_komunikatow_statusu() {
+        let adres = format!(r"\\.\pipe\jarvo-test-{}", std::process::id());
+        let sluchacz = PotokWlasciciela::nowy(&adres).unwrap();
+        let serwer = std::thread::spawn(move || {
+            let p = sluchacz.accept().unwrap();
+            p.send_bytes(&[1; 512]).unwrap();
+            p.send_bytes(b"koniec").unwrap();
+        });
+        let p = polacz(&adres, 5.0, &super::BezPrzerwania).unwrap();
+        assert!(p.poll(5.0).unwrap());
+        assert_eq!(p.recv_bytes(Some(512)).unwrap(), [1; 512]);
+        assert!(p.poll(5.0).unwrap());
+        assert_eq!(p.recv_bytes(Some(6)).unwrap(), b"koniec");
+        serwer.join().unwrap();
     }
 
     /// Połączenie z potokiem nadzorcy z pełnym oczekiwaniem na wolną instancję i limitem czasu.
@@ -1877,7 +1877,6 @@ pub enum WynikOdcisk {
 #[cfg(windows)]
 mod win_proc {
     use std::ffi::c_void;
-    use std::os::windows::ffi::OsStringExt;
 
     pub type Handle = *mut c_void;
     pub const INVALID_HANDLE: Handle = usize::MAX as Handle;
@@ -1925,11 +1924,6 @@ mod win_proc {
     pub fn nazwa_z_szerokiej(s: &[u16]) -> String {
         let koniec = s.iter().position(|&z| z == 0).unwrap_or(s.len());
         String::from_utf16_lossy(&s[..koniec])
-    }
-
-    pub fn z_szerokiej_os(s: &[u16]) -> std::ffi::OsString {
-        let koniec = s.iter().position(|&z| z == 0).unwrap_or(s.len());
-        std::ffi::OsString::from_wide(&s[..koniec])
     }
 }
 
@@ -2026,36 +2020,33 @@ pub fn odcisk_procesu(pid: Option<i64>) -> Option<String> {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn info_bsd(pid: i64) -> Option<libc::proc_bsdinfo> {
+    let pid = i32::try_from(pid).ok()?;
+    // SAFETY: proc_bsdinfo zawiera wyłącznie liczby i tablice liczb.
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let rozmiar = std::mem::size_of_val(&info) as i32;
+    // SAFETY: PROC_PIDTBSDINFO zapisuje strukturę proc_bsdinfo do bufora podanego rozmiaru.
+    let n = unsafe { libc::proc_pidinfo(pid, 3, 0, std::ptr::from_mut(&mut info).cast(), rozmiar) };
+    (n == rozmiar && info.pbi_pid == pid as u32).then_some(info)
+}
+
 /// macOS: czas startu z jądra (libproc), niezależny od locale i strefy.
 pub fn odcisk_bsd(pid: i64) -> WynikOdcisk {
     #[cfg(target_os = "macos")]
     {
-        #[repr(C)]
-        struct InfoBsd {
-            pola: [u32; 12],
-            comm: [u8; 16],
-            name: [u8; 32],
-            reszta: [u32; 5],
-            nice: i32,
-            start_sec: u64,
-            start_usec: u64,
+        static DOSTEPNE: std::sync::LazyLock<bool> =
+            std::sync::LazyLock::new(|| info_bsd(i64::from(std::process::id())).is_some());
+        if !*DOSTEPNE {
+            return WynikOdcisk::Niedostepne;
         }
-        #[link(name = "System")]
-        unsafe extern "C" {
-            fn proc_pidinfo(pid: i32, flavor: i32, arg: u64, bufor: *mut std::ffi::c_void, rozmiar: i32) -> i32;
-        }
-        // SAFETY: zerowana struktura C ma poprawną wartość początkową.
-        let mut info: InfoBsd = unsafe { std::mem::zeroed() };
-        let rozmiar = std::mem::size_of::<InfoBsd>() as i32;
-        // SAFETY: wskaźnik na lokalną strukturę o podanym rozmiarze.
-        let n = unsafe { proc_pidinfo(pid as i32, 3, 0, (&mut info as *mut InfoBsd).cast(), rozmiar) };
-        if n != rozmiar || info.pola[2] != pid as u32 {
+        let Some(info) = info_bsd(pid) else {
+            return WynikOdcisk::Brak;
+        };
+        if info.pbi_status == 5 {
             return WynikOdcisk::Brak;
         }
-        if info.pola[1] == 5 {
-            return WynikOdcisk::Brak;
-        }
-        WynikOdcisk::Napis(format!("bsd:{}.{:06}", info.start_sec, info.start_usec))
+        WynikOdcisk::Napis(format!("bsd:{}.{:06}", info.pbi_start_tvsec, info.pbi_start_tvusec))
     }
     #[cfg(not(target_os = "macos"))]
     {
@@ -2113,37 +2104,16 @@ pub fn nazwa_procesu(pid: i64) -> Option<String> {
     if MACOS {
         #[cfg(target_os = "macos")]
         {
-            #[repr(C)]
-            struct InfoBsd {
-                pola: [u32; 12],
-                comm: [u8; 16],
-                name: [u8; 32],
-                reszta: [u32; 5],
-                nice: i32,
-                start_sec: u64,
-                start_usec: u64,
-            }
-            #[link(name = "System")]
-            unsafe extern "C" {
-                fn proc_pidinfo(pid: i32, flavor: i32, arg: u64, bufor: *mut std::ffi::c_void, rozmiar: i32) -> i32;
-            }
-            // SAFETY: zerowana struktura C ma poprawną wartość początkową.
-            let mut info: InfoBsd = unsafe { std::mem::zeroed() };
-            let rozmiar = std::mem::size_of::<InfoBsd>() as i32;
-            // SAFETY: wskaźnik na lokalną strukturę o podanym rozmiarze.
-            let n = unsafe { proc_pidinfo(pid as i32, 3, 0, (&mut info as *mut InfoBsd).cast(), rozmiar) };
-            if n != rozmiar || info.pola[2] != pid as u32 {
-                return None;
-            }
-            let koniec_name = info.name.iter().position(|&z| z == 0).unwrap_or(info.name.len());
-            let koniec_comm = info.comm.iter().position(|&z| z == 0).unwrap_or(info.comm.len());
-            let bajty = if koniec_name > 0 {
-                &info.name[..koniec_name]
+            let info = info_bsd(pid)?;
+            let nazwa: &[libc::c_char] = if info.pbi_name[0] != 0 {
+                &info.pbi_name
             } else {
-                &info.comm[..koniec_comm]
+                &info.pbi_comm
             };
-            let tekst = String::from_utf8_lossy(bajty).into_owned();
-            return (!tekst.is_empty()).then_some(tekst);
+            let koniec = nazwa.iter().position(|&z| z == 0).unwrap_or(nazwa.len());
+            // SAFETY: c_char ma rozmiar bajtu, odczyt tylko do końca tablicy.
+            let bajty = unsafe { std::slice::from_raw_parts(nazwa.as_ptr().cast(), koniec) };
+            return (!bajty.is_empty()).then(|| String::from_utf8_lossy(bajty).into_owned());
         }
         #[cfg(not(target_os = "macos"))]
         {
@@ -2301,6 +2271,62 @@ pub fn czy_launcher(usluga: &Usluga) -> bool {
             .unwrap_or(false)
 }
 
+#[cfg(windows)]
+fn pid_portu_windows(port: i64) -> Option<i64> {
+    use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, ERROR_SUCCESS};
+    use windows_sys::Win32::NetworkManagement::IpHelper::{GetExtendedTcpTable, TCP_TABLE_OWNER_PID_LISTENER};
+    use windows_sys::Win32::Networking::WinSock::AF_INET;
+
+    let mut rozmiar = 0;
+    let rodzina = u32::from(AF_INET);
+    // SAFETY: null z zerowym rozmiarem pyta o wymaganą liczbę bajtów.
+    unsafe {
+        GetExtendedTcpTable(
+            std::ptr::null_mut(),
+            &mut rozmiar,
+            0,
+            rodzina,
+            TCP_TABLE_OWNER_PID_LISTENER,
+            0,
+        )
+    };
+    let mut tabela = Vec::<u32>::new();
+    for _ in 0..4 {
+        // Zapewnij miejsce na porty otwarte od zapytania o rozmiar.
+        rozmiar = rozmiar.checked_add(4096)?;
+        tabela.resize((rozmiar as usize).div_ceil(4), 0);
+        // SAFETY: bufor wyrównany dla DWORD ma co najmniej rozmiar bajtów.
+        let kod = unsafe {
+            GetExtendedTcpTable(
+                tabela.as_mut_ptr().cast(),
+                &mut rozmiar,
+                0,
+                rodzina,
+                TCP_TABLE_OWNER_PID_LISTENER,
+                0,
+            )
+        };
+        if kod == ERROR_INSUFFICIENT_BUFFER {
+            continue;
+        }
+        if kod != ERROR_SUCCESS {
+            return None;
+        }
+        // MIB_TCPTABLE_OWNER_PID: licznik i po sześć DWORD na wiersz MIB_TCPROW_OWNER_PID.
+        let (&ile, wpisy) = tabela.split_first()?;
+        return wpisy
+            .as_chunks::<6>()
+            .0
+            .iter()
+            .take(ile as usize)
+            .filter(|w| i64::from(u16::from_be(w[2] as u16)) == port)
+            .map(|w| (!matches!(w[1], 0 | 0x0100007f), w[5]))
+            .min()
+            .map(|(_, pid)| i64::from(pid));
+    }
+    None
+}
+
 #[cfg(target_os = "linux")]
 fn pid_portu_linux(port: i64) -> Option<i64> {
     let port_hex = format!("{port:04X}");
@@ -2319,7 +2345,7 @@ fn pid_portu_linux(port: i64) -> Option<i64> {
             }
         }
     }
-    if gniazda_puste(&gniazda) {
+    if gniazda.is_empty() {
         return None;
     }
     let Ok(procesy) = fs::read_dir("/proc") else {
@@ -2336,7 +2362,7 @@ fn pid_portu_linux(port: i64) -> Option<i64> {
         };
         for fd in deskryptory.flatten() {
             if let Ok(cel) = fs::read_link(fd.path())
-                && gniazda.contains(&cel.to_string_lossy().into_owned())
+                && gniazda.contains(cel.to_string_lossy().as_ref())
                 && let Ok(pid) = nazwa.parse::<i64>()
             {
                 return Some(pid);
@@ -2344,10 +2370,6 @@ fn pid_portu_linux(port: i64) -> Option<i64> {
         }
     }
     None
-}
-
-fn gniazda_puste(gniazda: &std::collections::HashSet<String>) -> bool {
-    gniazda.is_empty()
 }
 
 fn pid_portu_macos(port: i64) -> (Option<i64>, Option<String>) {
@@ -2392,23 +2414,18 @@ pub fn wlasciciel_portu(port: i64) -> Option<(Option<i64>, Option<String>)> {
     let Ok(_polaczenie) = TcpStream::connect_timeout(&adres, Duration::from_secs(1)) else {
         return None;
     };
-    let mut pid = None;
-    let mut nazwa = None;
-    if LINUX {
+    let (pid, nazwa) = if MACOS {
+        pid_portu_macos(port)
+    } else {
         #[cfg(target_os = "linux")]
-        {
-            pid = pid_portu_linux(port);
-        }
-    } else if MACOS {
-        (pid, nazwa) = pid_portu_macos(port);
-    }
-    if pid.is_some()
-        && nazwa.is_none()
-        && let Some(p) = pid
-    {
-        nazwa = nazwa_procesu(p);
-    }
-    Some((pid, nazwa))
+        let pid = pid_portu_linux(port);
+        #[cfg(windows)]
+        let pid = pid_portu_windows(port);
+        #[cfg(not(any(windows, target_os = "linux")))]
+        let pid = None;
+        (pid, None)
+    };
+    Some((pid, nazwa.or_else(|| pid.and_then(nazwa_procesu))))
 }
 
 /// Opis właściciela portu do komunikatu kodu 75.
@@ -2608,6 +2625,7 @@ pub fn panel_gotowy(adres: &str, dane: &Path, limit: f64) -> bool {
     panel_gotowy_z(adres, dane, limit, &BezPrzerwania).unwrap_or(false)
 }
 
+#[cfg(unix)]
 fn gniazdo_bramy(dane: &Path) -> Option<PathBuf> {
     let bezposrednie = dane.join("gateway.sock");
     if bezposrednie.exists() {
@@ -6101,13 +6119,20 @@ mod testy {
         assert_eq!(s.len(), 16);
         assert_eq!(s, skrot_sciezki(t.sciezka()));
         assert!(potok_bramy(&u.dane).starts_with("\\\\.\\pipe\\hermes-gateway-"));
+        let mut u = u;
+        u.stan = PathBuf::from("/tmp/stan");
         let (adres, rodzina) = adres_kanalu(&u);
         if WINDOWS {
             assert_eq!(rodzina, "AF_PIPE");
             assert!(adres.starts_with("\\\\.\\pipe\\jarvo-nadzorca-"));
         } else {
             assert_eq!(rodzina, "AF_UNIX");
-            assert_eq!(adres, u.stan.join("nadzorca.sock").to_string_lossy());
+            assert_eq!(adres, "/tmp/stan/nadzorca.sock");
+            u.stan.push("x".repeat(MAKS_GNIAZDA));
+            let (krotki, rodzina) = adres_kanalu(&u);
+            assert_eq!(rodzina, "AF_UNIX");
+            assert!(krotki.len() <= MAKS_GNIAZDA);
+            assert!(krotki.ends_with(&format!("-{}/nadzorca.sock", skrot(&u.root))));
         }
     }
 
@@ -6293,7 +6318,7 @@ mod testy {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let kto = wlasciciel_portu(i64::from(port)).unwrap();
-        if LINUX {
+        if LINUX || WINDOWS {
             assert_eq!(kto.0, Some(i64::from(std::process::id())));
             assert!(kto.1.is_some());
         }

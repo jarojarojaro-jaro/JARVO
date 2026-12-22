@@ -635,7 +635,7 @@ pub fn katalog_adb() -> Option<PathBuf> {
         let dlugosc = bufor.iter().position(|&c| c == 0).unwrap_or(bufor.len());
         let dom = OsString::from_wide(&bufor[..dlugosc]);
         let p = system::pathlib(&dom);
-        return Some(zlacz(&p, ".android"));
+        Some(zlacz(&p, ".android"))
     }
     #[cfg(unix)]
     {

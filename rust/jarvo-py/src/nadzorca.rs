@@ -1271,7 +1271,7 @@ struct PolaczenieWinObj {
 }
 
 #[cfg(windows)]
-fn bladpol_do_py(py: Python<'_>, b: rdzen::BladPol) -> PyErr {
+fn bladpol_do_py(b: rdzen::BladPol) -> PyErr {
     match b {
         rdzen::BladPol::Timeout => PyTimeoutError::new_err("kanał nadzorcy: brak odpowiedzi w terminie"),
         rdzen::BladPol::Uwierzytelnienie => PyPermissionError::new_err("uwierzytelnienie kanału"),
@@ -1292,27 +1292,24 @@ impl PolaczenieWinObj {
             dane.extract::<Vec<u8>>()?
         };
         let p = self.p.clone();
-        py.detach(move || p.send_bytes(&bajty))
-            .map_err(|b| bladpol_do_py(py, b))
+        py.detach(move || p.send_bytes(&bajty)).map_err(bladpol_do_py)
     }
 
     #[pyo3(signature = (maks=None))]
     fn recv_bytes(&self, py: Python<'_>, maks: Option<usize>) -> PyResult<Py<PyAny>> {
         let p = self.p.clone();
-        let dane = py
-            .detach(move || p.recv_bytes(maks))
-            .map_err(|b| bladpol_do_py(py, b))?;
+        let dane = py.detach(move || p.recv_bytes(maks)).map_err(bladpol_do_py)?;
         Ok(PyBytes::new(py, &dane).into_any().unbind())
     }
 
     fn poll(&self, py: Python<'_>, timeout: f64) -> PyResult<bool> {
         let p = self.p.clone();
-        py.detach(move || p.poll(timeout)).map_err(|b| bladpol_do_py(py, b))
+        py.detach(move || p.poll(timeout)).map_err(bladpol_do_py)
     }
 
     fn close(&self, py: Python<'_>) -> PyResult<()> {
         let p = self.p.clone();
-        py.detach(move || p.close()).map_err(|b| bladpol_do_py(py, b))
+        py.detach(move || p.close()).map_err(bladpol_do_py)
     }
 }
 
@@ -1412,7 +1409,7 @@ impl SluchaczObj {
                 .clone()
                 .ok_or_else(|| PyRuntimeError::new_err("słuchacz kanału zamknięty"))?;
             let wynik = py.detach(move || potok.accept()).map_err(|b| wyjatek(py, b))?;
-            return Ok(Py::new(py, PolaczenieWinObj { p: wynik })?.into_any());
+            Ok(Py::new(py, PolaczenieWinObj { p: wynik })?.into_any())
         }
         #[cfg(not(windows))]
         {
@@ -3310,5 +3307,5 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
 #[cfg(windows)]
 #[pyfunction]
 fn _sid_uzytkownika(py: Python<'_>) -> Option<String> {
-    py.detach(|| rdzen::sid_uzytkownika())
+    py.detach(rdzen::sid_uzytkownika)
 }

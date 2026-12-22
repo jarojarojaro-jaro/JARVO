@@ -23,6 +23,25 @@ use nt as os_path;
 #[cfg(unix)]
 use posix as os_path;
 
+/// (st_dev, st_ino, st_size) z jednej migawki, również przy podmianie pliku sesji.
+pub fn stat_pliku(p: &Path) -> io::Result<(u64, u64, u64)> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let meta = std::fs::metadata(p)?;
+        Ok((meta.dev(), meta.ino(), meta.len()))
+    }
+    #[cfg(windows)]
+    {
+        let info = windows::informacje_pliku(p, true)?;
+        Ok((
+            u64::from(info.dwVolumeSerialNumber),
+            windows::zloz_u64(info.nFileIndexHigh, info.nFileIndexLow),
+            windows::zloz_u64(info.nFileSizeHigh, info.nFileSizeLow),
+        ))
+    }
+}
+
 /// `sys.platform` tego systemu.
 pub const SYS_PLATFORM: &str = if cfg!(windows) {
     "win32"

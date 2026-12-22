@@ -282,12 +282,21 @@ mod testy {
     #[test]
     fn nieznany_uzytkownik_i_krawedzie_nazw() {
         let env = slownik([("JARVO_ROOT", OsStr::new("~uzytkownik-ktorego-nie-ma-123"))]);
-        let blad = domyslne_dane(&env, "posix", "linux").unwrap_err();
-        assert!(matches!(
-            blad,
-            Blad::Komunikat { rodzaj: Rodzaj::BrakDomu, ref tekst }
-                if tekst == "Could not determine home directory."
-        ));
+        let dane = domyslne_dane(&env, "posix", "linux");
+        if cfg!(windows) {
+            // ntpath.expanduser tworzy ścieżkę obok bieżącego profilu bez sprawdzania konta.
+            let dom = system::dom().unwrap();
+            assert_eq!(
+                dane.unwrap(),
+                dom.with_file_name("uzytkownik-ktorego-nie-ma-123").join("dane")
+            );
+        } else {
+            assert!(matches!(
+                dane.unwrap_err(),
+                Blad::Komunikat { rodzaj: Rodzaj::BrakDomu, ref tekst }
+                    if tekst == "Could not determine home directory."
+            ));
+        }
         assert!(z_dyskiem(OsStr::new("C:\n")));
         assert!(!z_dyskiem(OsStr::new("C:\n\n")));
         assert_eq!(na_dysk(OsStr::new("/c\n"), OsStr::new("C:/x")), OsString::from("C:\n"));
