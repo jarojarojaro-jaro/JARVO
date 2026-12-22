@@ -4,7 +4,6 @@ pub mod evalslib;
 
 mod granice;
 #[rustfmt::skip]
-
 macro_rules! skrypty {
     ($($nazwa:ident $(=> $etykieta:literal)?),+ $(,)?) => {
         $(mod $nazwa;)+

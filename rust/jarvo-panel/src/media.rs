@@ -1063,7 +1063,7 @@ async fn edit_info(State(stan): State<Stan>, request: Request) -> Response {
     }
 }
 
-fn gather_info(home: &Path, p: &Path, t: &Narzedzia) -> Result<Value, ()> {
+fn gather_info(_home: &Path, p: &Path, t: &Narzedzia) -> Result<Value, ()> {
     let rodzic = rodzic_pathlib(p);
     let mut sib: Vec<(PathBuf, f64)> = Vec::new();
     for entry in fs::read_dir(&rodzic).map_err(|_| ())? {

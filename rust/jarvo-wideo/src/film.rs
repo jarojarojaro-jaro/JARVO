@@ -3077,8 +3077,7 @@ fn klatki_kodu(
             edytor::tekst_sciezki(katalog),
         ]
     } else {
-        let exe = std::env::current_exe()
-            .map_err(|e| BladSkryptu::from(Blad::bez_sciezki(e)))?;
+        let exe = std::env::current_exe().map_err(|e| BladSkryptu::from(Blad::bez_sciezki(e)))?;
         vec![
             edytor::tekst_sciezki(&exe),
             "skrypt".to_owned(),

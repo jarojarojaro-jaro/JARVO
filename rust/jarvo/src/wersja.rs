@@ -58,10 +58,11 @@ pub fn katalog_aplikacji(program: &Path, kod: &Path) -> Result<PathBuf, Awaria> 
                 if app.join("vendor").join("natywne.lock.json").is_file()
                     || app.join("jarvo").join("start.py").is_file()
                 {
-                app
-            } else {
-                kod.to_path_buf()
-            })
+                    app
+                } else {
+                    kod.to_path_buf()
+                },
+            )
         }
         Some(inne) if prawdziwa(inne) => Err(Awaria {
             klasa: "TypeError",

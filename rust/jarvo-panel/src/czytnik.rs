@@ -112,10 +112,11 @@ type KluczCzytnika = (PathBuf, Vec<String>);
 /// Ile odczytów linii zostaje w pamięci; najdawniej użyte wypadają.
 const PAMIEC_ODCZYTOW: usize = 16;
 
-static WERSJE: LazyLock<Mutex<HashMap<PathBuf, ((u64, u64), Connection)>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-static PAMIEC_CZYTNIKA: LazyLock<Mutex<Vec<(KluczCzytnika, WersjaBazy, Vec<Value>)>>> =
-    LazyLock::new(|| Mutex::new(Vec::new()));
+type WpisWersji = ((u64, u64), Connection);
+type WpisPamieci = (KluczCzytnika, WersjaBazy, Vec<Value>);
+
+static WERSJE: LazyLock<Mutex<HashMap<PathBuf, WpisWersji>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static PAMIEC_CZYTNIKA: LazyLock<Mutex<Vec<WpisPamieci>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 
 /// `_Wersje.wersja`: `data_version` liczy zapisy innych połączeń tylko względem tego samego połączenia, więc na plik
 /// jest jedno stałe; ta sama liczba = te same wiersze, także po zmianie wiersza w miejscu.

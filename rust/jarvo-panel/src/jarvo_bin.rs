@@ -45,10 +45,7 @@ pub(crate) fn jest_katalog_jarva(k: &Path) -> bool {
 
 /// Katalog `looki/` profilu Wideografa (dane), bez sprawdzania obecności `kolor.py`.
 pub(crate) fn katalog_lookow_wideografa(home: &Path, plugin_dir: &Path) -> Option<PathBuf> {
-    let mut kandydaci: Vec<PathBuf> = vec![zlacz_wiele(
-        home,
-        &["profiles", "jarvo-wideo", "scripts", "looki"],
-    )];
+    let mut kandydaci: Vec<PathBuf> = vec![zlacz_wiele(home, &["profiles", "jarvo-wideo", "scripts", "looki"])];
     if let Some(p1) = plugin_dir.parent()
         && let Some(p2) = p1.parent()
     {

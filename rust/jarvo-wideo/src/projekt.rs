@@ -6613,8 +6613,7 @@ fn cmd_popraw_ujecie(film: &Path, pola: &Map<String, Value>) -> Result<i32, Blad
     fs::create_dir_all(&kat).map_err(|e| BladSkryptu::from(Blad::systemu(e, &kat)))?;
     let tmp = zlacz(&kat, &format!(".render-{id}.mp4"));
     let html = shlex_split(&opcje)?;
-    let exe = std::env::current_exe()
-        .map_err(|e| BladSkryptu::from(Blad::bez_sciezki(e)))?;
+    let exe = std::env::current_exe().map_err(|e| BladSkryptu::from(Blad::bez_sciezki(e)))?;
     let mut cmd: Vec<String> = vec![
         edytor::tekst_sciezki(&exe),
         "skrypt".to_owned(),
