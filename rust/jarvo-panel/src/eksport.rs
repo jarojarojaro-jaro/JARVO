@@ -36,7 +36,7 @@ use url::form_urlencoded;
 
 use dzwiek::{szum_cmd, szum_z_logu, szum_zakresy};
 use edytor::{
-    BladEdycji, Projekt, TypoWarstwy, auto_srt_path, blank_png, build_command, czy_nazywo_id, export_name,
+    BladEdycji, Projekt, TypoWarstwy, WejscieEksportu, auto_srt_path, blank_png, build_command, czy_nazywo_id, export_name,
     karaoke_concat, maska_concat, normalize, parse_progress, project_path, proxy_command, proxy_key, speech_path,
     sprzataj_porzucone_eksporty, tools, typo_concat, zakres_strony, zapisz_eksport,
 };
@@ -73,12 +73,17 @@ struct ZadanieKanbana {
     status: String,
 }
 
+type KluczProbe = (String, i64, u64);
+type KluczTlo = (String, i64, u64, i64, i64);
+type WpisZadania = ((i64, i64), Option<ZadanieKanbana>);
+type MapaProbe = HashMap<KluczProbe, Value>;
+type MapaTlo = HashMap<KluczTlo, Option<f64>>;
+type MapaZadan = HashMap<String, WpisZadania>;
+
 static JOBS: LazyLock<Mutex<HashMap<String, Job>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-static PROBE_CACHE: LazyLock<Mutex<HashMap<(String, i64, u64), Value>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-static TLO_CACHE: LazyLock<Mutex<HashMap<(String, i64, u64, i64, i64), Option<f64>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-static ZADANIA_CACHE: LazyLock<Mutex<HashMap<String, ((i64, i64), Option<ZadanieKanbana>)>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static PROBE_CACHE: LazyLock<Mutex<MapaProbe>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static TLO_CACHE: LazyLock<Mutex<MapaTlo>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static ZADANIA_CACHE: LazyLock<Mutex<MapaZadan>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub(crate) fn router(home: PathBuf) -> axum::Router {
     let env_dir = std::env::var("JARVO_DATA_DIR").ok();
@@ -527,13 +532,16 @@ fn int_typo(v: &Value) -> Result<i64, BladEdycji> {
     }
 }
 
+type OdcinekTypo = (f64, Option<PathBuf>);
+type WarstwaTypo = (&'static str, Vec<OdcinekTypo>);
+
 fn typo_warstwy_browser(raw: Option<&Value>, proj: &Projekt, tmpdir: &Path) -> Result<TypoWarstwy, BladEdycji> {
     let Some(raw) = raw.and_then(Value::as_object) else {
         return Ok(TypoWarstwy { tyl: None, przod: None });
     };
     let fps = proj.canvas.fps as f64;
     let limit = (proj.duration * fps).ceil() as i64 + 2;
-    let mut listy: Vec<(&'static str, Vec<(f64, Option<PathBuf>)>)> = Vec::new();
+    let mut listy: Vec<WarstwaTypo> = Vec::new();
     for warstwa in ["tyl", "przod"] {
         let Some(segs_val) = raw.get(warstwa) else {
             continue;
@@ -551,7 +559,7 @@ fn typo_warstwy_browser(raw: Option<&Value>, proj: &Projekt, tmpdir: &Path) -> R
                 "Typografia: za dużo odcinków albo zły format.".to_owned(),
             ));
         }
-        let mut lista: Vec<(f64, Option<PathBuf>)> = Vec::new();
+        let mut lista: Vec<OdcinekTypo> = Vec::new();
         let mut prev = 0i64;
         for (k, seg) in segs.iter().enumerate() {
             let Some(seg) = seg.as_array() else {
@@ -986,15 +994,17 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
         };
         let cmd = build_command(
             proj_ref,
-            &has_audio,
-            &files,
-            &out,
-            t.ffmpeg.as_deref().unwrap_or("ffmpeg"),
-            layer.as_deref(),
-            typo_opt,
-            maska.as_deref(),
-            &sdr,
-            &szum,
+            &WejscieEksportu {
+                has_audio: &has_audio,
+                text_pngs: &files,
+                out: &out,
+                ffmpeg: t.ffmpeg.as_deref().unwrap_or("ffmpeg"),
+                karaoke: layer.as_deref(),
+                typo: typo_opt,
+                maska: maska.as_deref(),
+                sdr: &sdr,
+                szum: &szum,
+            },
         )?;
         Ok((cmd, out))
     }

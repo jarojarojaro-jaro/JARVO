@@ -48,7 +48,7 @@ pub fn obok_filmu(fmt: &str) -> &'static str {
 // ------------------------------------------------------------------ ułamki czasu
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-struct Frac {
+pub(super) struct Frac {
     num: i128,
     den: i128,
 }
@@ -89,7 +89,7 @@ impl Frac {
         self.num == 0
     }
 
-    fn to_f64(&self) -> f64 {
+    fn to_f64(self) -> f64 {
         self.num as f64 / self.den as f64
     }
 
@@ -449,6 +449,9 @@ fn zrodlo_nle(
     zrodla.len() - 1
 }
 
+type WpisMowy = (f64, f64, f64, String);
+type WpisyMowy = (Vec<WpisMowy>, Vec<f64>);
+
 pub fn os_nle(
     projekt: &Value,
     resolve: &mut dyn FnMut(&str) -> Option<PathBuf>,
@@ -709,7 +712,7 @@ pub fn os_nle(
     }
     uwagi.sort_by_key(|u| u.kl);
     let mut slowa: Vec<SlowoOs> = Vec::new();
-    let mut mowy: HashMap<String, (Vec<(f64, f64, f64, String)>, Vec<f64>)> = HashMap::new();
+    let mut mowy: HashMap<String, WpisyMowy> = HashMap::new();
     for (idx, t0, _t1) in &layout {
         let c = &p.clips[*idx];
         if c.kind != "video" {

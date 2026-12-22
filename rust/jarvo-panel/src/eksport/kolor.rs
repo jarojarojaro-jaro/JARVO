@@ -582,7 +582,9 @@ pub fn kolor_look_domyslne(nazwa: &str) -> Value {
     Value::Object(out)
 }
 
-fn kolor_cube_wczytaj(path: &Path) -> Result<(usize, Vec<(f64, f64, f64)>), String> {
+type LutKoloru = Vec<(f64, f64, f64)>;
+
+fn kolor_cube_wczytaj(path: &Path) -> Result<(usize, LutKoloru), String> {
     let tekst = fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut n = 0usize;
     let mut lut = Vec::new();

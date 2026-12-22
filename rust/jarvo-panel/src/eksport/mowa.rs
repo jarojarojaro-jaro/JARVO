@@ -575,17 +575,19 @@ fn podzial_linii(p: &[i64], kp: &[f64], i: usize, j: usize, max_chars: i64, max_
     best
 }
 
-pub fn lines_from_words(
-    words: &[SlowoMowy],
+#[derive(Clone, Copy)]
+pub(super) struct UstawieniaLinii {
     max_chars: i64,
     max_lines: i64,
     fps: f64,
-    ciecia: &[f64],
     max_gap: f64,
     max_dur: f64,
     cps: f64,
     min_dur: f64,
-) -> Vec<Value> {
+}
+
+pub fn lines_from_words(words: &[SlowoMowy], ciecia: &[f64], ustawienia: &UstawieniaLinii) -> Vec<Value> {
+    let UstawieniaLinii { max_chars, max_lines, fps, max_gap, max_dur, cps, min_dur } = *ustawienia;
     let ws: Vec<SlowoMowy> = words.iter().filter(|w| !is_filler(&w.tekst)).cloned().collect();
     let n = ws.len();
     if n == 0 {
@@ -910,14 +912,16 @@ pub fn speech_data(
         .collect();
     let lines = lines_from_words(
         &words,
-        NAPIS_ZNAKI,
-        NAPIS_LINIE,
-        fps,
         ciecia,
-        NAPIS_PAUZA,
-        NAPIS_MAX,
-        NAPIS_CPS,
-        NAPIS_MIN,
+        &UstawieniaLinii {
+            max_chars: NAPIS_ZNAKI,
+            max_lines: NAPIS_LINIE,
+            fps,
+            max_gap: NAPIS_PAUZA,
+            max_dur: NAPIS_MAX,
+            cps: NAPIS_CPS,
+            min_dur: NAPIS_MIN,
+        },
     );
     let plan = plan_decyzji(&words, dur, PLAN_CISZA, true, true);
     let mut out = Map::new();

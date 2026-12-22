@@ -1898,11 +1898,9 @@ pub fn koder_wideo(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64, i6
             koniec: VAAPI_KONIEC,
         });
     }
-    let szczyt = if wymiar.is_some() && preset != "ultrafast" {
-        let (w, h) = wymiar.unwrap();
-        przeplywnosc(w, h).1
-    } else {
-        0.0
+    let szczyt = match wymiar {
+        Some((w, h)) if preset != "ultrafast" => przeplywnosc(w, h).1,
+        _ => 0.0,
     };
     let mut wyjscie: Vec<String> = vec![
         "-c:v".to_owned(),
@@ -1941,18 +1939,21 @@ pub fn koder_wideo(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64, i6
     })
 }
 
-pub fn build_command(
-    p: &Projekt,
-    has_audio: &HashMap<String, bool>,
-    text_pngs: &[PathBuf],
-    out: &Path,
-    ffmpeg: &str,
-    karaoke: Option<&Path>,
-    typo: Option<&TypoWarstwy>,
-    maska: Option<&Path>,
-    sdr: &HashMap<String, String>,
-    szum: &HashMap<String, f64>,
-) -> Result<Vec<String>, BladEdycji> {
+#[derive(Clone, Copy)]
+pub struct WejscieEksportu<'a> {
+    pub has_audio: &'a HashMap<String, bool>,
+    pub text_pngs: &'a [PathBuf],
+    pub out: &'a Path,
+    pub ffmpeg: &'a str,
+    pub karaoke: Option<&'a Path>,
+    pub typo: Option<&'a TypoWarstwy>,
+    pub maska: Option<&'a Path>,
+    pub sdr: &'a HashMap<String, String>,
+    pub szum: &'a HashMap<String, f64>,
+}
+
+pub fn build_command(p: &Projekt, wejscie: &WejscieEksportu<'_>) -> Result<Vec<String>, BladEdycji> {
+    let WejscieEksportu { has_audio, text_pngs, out, ffmpeg, karaoke, typo, maska, sdr, szum } = *wejscie;
     let w = p.canvas.w;
     let h = p.canvas.h;
     let f = p.canvas.fps;

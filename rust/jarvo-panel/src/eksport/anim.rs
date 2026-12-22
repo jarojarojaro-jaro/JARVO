@@ -91,7 +91,7 @@ fn pole(p: &Value, i: usize) -> Result<Map<String, Value>, BladAnim> {
             None => 1.0,
             Some(v) => float_py(v).ok_or_else(|| wewn("float()".to_owned()))?,
         };
-        if !(lo < hi) {
+        if lo.partial_cmp(&hi) != Some(std::cmp::Ordering::Less) {
             return Err(param(format!("pole {klucz}: min < max")));
         }
         let krok = match p.get("krok") {
