@@ -1785,9 +1785,9 @@ fn dobierz_palete(an: &Analiza, marka: Option<&str>) -> Result<Vec<String>, Blad
     }
     let mut dom_i = 0usize;
     let mut dom_v = gladki[0];
-    for k in 1..36 {
-        if gladki[k] > dom_v {
-            dom_v = gladki[k];
+    for (k, &v) in gladki.iter().enumerate().skip(1) {
+        if v > dom_v {
+            dom_v = v;
             dom_i = k;
         }
     }
