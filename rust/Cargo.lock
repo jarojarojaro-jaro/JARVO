@@ -1233,14 +1233,10 @@ dependencies = [
 name = "jarvo-narzedzia-inne"
 version = "0.1.0"
 dependencies = [
- "entities",
  "flate2",
  "getrandom 0.2.17",
- "htmlize",
  "jarvo-fundament",
- "jarvo-logika-instalacji",
  "libc",
- "markup5ever",
  "regex",
  "rusqlite",
  "rustls",
@@ -1260,14 +1256,11 @@ dependencies = [
 name = "jarvo-narzedzia-profili-1"
 version = "0.1.0"
 dependencies = [
- "entities",
  "flate2",
  "getrandom 0.2.17",
- "htmlize",
  "jarvo-fundament",
  "jarvo-logika-instalacji",
  "libc",
- "markup5ever",
  "regex",
  "rusqlite",
  "rustls",
@@ -1290,9 +1283,7 @@ dependencies = [
  "entities",
  "flate2",
  "getrandom 0.2.17",
- "htmlize",
  "jarvo-fundament",
- "jarvo-logika-instalacji",
  "libc",
  "markup5ever",
  "regex",
@@ -1314,10 +1305,8 @@ dependencies = [
 name = "jarvo-narzedzia-profili-3"
 version = "0.1.0"
 dependencies = [
- "entities",
  "flate2",
  "getrandom 0.2.17",
- "htmlize",
  "jarvo-fundament",
  "jarvo-logika-instalacji",
  "libc",
@@ -1341,14 +1330,12 @@ dependencies = [
 name = "jarvo-narzedzia-profili-4"
 version = "0.1.0"
 dependencies = [
- "entities",
  "flate2",
  "getrandom 0.2.17",
  "htmlize",
  "jarvo-fundament",
  "jarvo-logika-instalacji",
  "libc",
- "markup5ever",
  "regex",
  "rusqlite",
  "rustls",

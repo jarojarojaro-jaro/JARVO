@@ -7,13 +7,10 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-entities.workspace = true
 flate2.workspace = true
 getrandom.workspace = true
-htmlize.workspace = true
 jarvo-fundament.workspace = true
 jarvo-logika-instalacji.workspace = true
-markup5ever.workspace = true
 regex.workspace = true
 rusqlite.workspace = true
 rustls.workspace = true
