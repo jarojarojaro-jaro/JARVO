@@ -6142,45 +6142,57 @@ fn try_db_url_query_at(s: &str, pos: usize) -> Option<(usize, String)> {
     Some((match_end, repl))
 }
 
+const KONIEC_HOSTA: &str = r"\.?(?::\d+)?/";
+
 fn webhook_branch_res() -> &'static [Regex] {
     static RE: LazyLock<Vec<Regex>> = LazyLock::new(|| {
-        let host_end = r"\.?(?::\d+)?/";
+        let host_end = KONIEC_HOSTA;
         let p1 = format!(
-            r#"(?i)(https?://hooks\.slack(?:-gov)?\.com{host_end}workflows/[A-Z0-9]+/[A-Z0-9]+/\d+/)([A-Za-z0-9]{{8,}})"#
+            r#"(?i)\A(https?://hooks\.slack(?:-gov)?\.com{host_end}workflows/[A-Z0-9]+/[A-Z0-9]+/\d+/)([A-Za-z0-9]{{8,}})"#
         );
         let p2 = format!(
-            r#"(?i)(https?://hooks\.slack(?:-gov)?\.com{host_end}(?:services|workflows|triggers)/[A-Z0-9]+/[A-Z0-9]+/)([A-Za-z0-9]{{8,}})"#
+            r#"(?i)\A(https?://hooks\.slack(?:-gov)?\.com{host_end}(?:services|workflows|triggers)/[A-Z0-9]+/[A-Z0-9]+/)([A-Za-z0-9]{{8,}})"#
         );
         let p3 = format!(
-            r#"(?i)(https?://(?:canary\.|ptb\.|www\.)?discord(?:app)?\.com{host_end}api/(?:v\d+/)?webhooks/\d+/)([\w-]{{8,}})"#
+            r#"(?i)\A(https?://(?:canary\.|ptb\.|www\.)?discord(?:app)?\.com{host_end}api/(?:v\d+/)?webhooks/\d+/)([\w-]{{8,}})"#
         );
         let p4 = format!(
-            r#"(?i)(https?://[A-Za-z0-9.-]*\.?(?:webhook\.office\.com{host_end}webhookb2|outlook\.office\.com{host_end}webhook)/)([\w@/%+=-]{{8,}})"#
-        );
-        let p5 = format!(
-            r#"(?i)(https?://[A-Za-z0-9.-]+\.(?:logic\.azure\.com|api\.powerplatform\.com){host_end}(?:[^\s?#"'<>/]{{1,128}}/){{0,8}}workflows/[^\s?#"'<>]{{1,512}}?\?(?:[^\s#"'<>]{{0,1024}}?&)?sig=)([A-Za-z0-9_%-]{{8,}})"#
+            r#"(?i)\A(https?://[A-Za-z0-9.-]*\.?(?:webhook\.office\.com{host_end}webhookb2|outlook\.office\.com{host_end}webhook)/)([\w@/%+=-]{{8,}})"#
         );
         vec![
             Regex::new(&p1).expect("webhook 1"),
             Regex::new(&p2).expect("webhook 2"),
             Regex::new(&wzor_py(&p3)).expect("webhook 3"),
             Regex::new(&wzor_py(&p4)).expect("webhook 4"),
-            Regex::new(&wzor_py(&p5)).expect("webhook 5"),
         ]
     });
     RE.as_slice()
+}
+
+/// Podpisany adres przepływu Azure. Wzorzec z wieloma długimi powtórzeniami zajmuje z pamięciami wątków kilkadziesiąt
+/// MB, więc powstaje dopiero dla takiego hosta.
+fn webhook_azure_re(adres: &str) -> Option<&'static Regex> {
+    static RE: LazyLock<Regex> = LazyLock::new(|| {
+        let host_end = KONIEC_HOSTA;
+        let wzor = format!(
+            r#"(?i)\A(https?://[A-Za-z0-9.-]+\.(?:logic\.azure\.com|api\.powerplatform\.com){host_end}(?:[^\s?#"'<>/]{{1,128}}/){{0,8}}workflows/[^\s?#"'<>]{{1,512}}?\?(?:[^\s#"'<>]{{0,1024}}?&)?sig=)([A-Za-z0-9_%-]{{8,}})"#
+        );
+        Regex::new(&wzor_py(&wzor)).expect("webhook azure")
+    });
+    let host = adres.split_once("://")?.1.split('/').next()?.to_ascii_lowercase();
+    (host.contains(".logic.azure.com") || host.contains(".api.powerplatform.com")).then(|| &*RE)
 }
 
 fn try_webhook_at(s: &str, pos: usize) -> Option<(usize, String)> {
     if !(starts_with_ignore_ascii_case(&s[pos..], "http://") || starts_with_ignore_ascii_case(&s[pos..], "https://")) {
         return None;
     }
-    for (idx, re) in webhook_branch_res().iter().enumerate() {
+    for (idx, re) in (webhook_branch_res().iter())
+        .chain(webhook_azure_re(&s[pos..]))
+        .enumerate()
+    {
         let Some(caps) = re.captures(&s[pos..]) else { continue };
         let m0 = caps.get(0)?;
-        if m0.start() != 0 {
-            continue;
-        }
         let prefix = caps.get(1)?.as_str();
         let secret = caps.get(2)?.as_str();
         if idx == 1 {
