@@ -80,6 +80,12 @@ impl From<jarvo_rdzen::Blad> for BladStock {
     }
 }
 
+impl From<std::io::Error> for BladStock {
+    fn from(e: std::io::Error) -> Self {
+        BladStock::Inny(BladSkryptu::from(jarvo_rdzen::Blad::bez_sciezki(e)))
+    }
+}
+
 fn stock(msg: impl Into<String>) -> BladStock {
     BladStock::Stock(msg.into())
 }
@@ -245,8 +251,6 @@ fn pixabay_orient(fmt: &str) -> Wynik<String> {
 
 fn search_pexels(key: &str, query: &str, kind: &str, fmt: &str, n: i64) -> Wynik<Vec<Value>> {
     let q = quote_py(query);
-    let auth = format!("Authorization: {}", key);
-    let _ = auth;
     let naglowki = [("Authorization", key)];
     if kind == "wideo" {
         let url = format!(
@@ -467,7 +471,7 @@ fn ov_naglowki() -> Wynik<Vec<(String, String)>> {
     {
         let id = t.get("id").and_then(Value::as_str).unwrap_or("");
         let do_czas = t.get("do").and_then(Value::as_f64).unwrap_or(0.0);
-        if id == cid && do_czas > teraz + 60.0 {
+        if id == cid.as_str() && do_czas > teraz + 60.0 {
             if let Some(token) = t.get("token").and_then(Value::as_str) {
                 return Ok(vec![("Authorization".to_owned(), format!("Bearer {token}"))]);
             }
@@ -582,7 +586,7 @@ fn search_audio(query: &str, rodzaj: &str, licencja: &str, n: i64) -> Wynik<Vec<
         .unwrap_or((0.05, 15.0));
     let q = quote_py(query);
     let mut out: Vec<Value> = Vec::new();
-    for strona in [1, 2] {
+    for strona in [1i64, 2] {
         let data = ov_json(&format!(
             "{OPENVERSE}/audio/?q={q}&license={}&source={OV_ZRODLA}&mature=false&page_size=20&page={strona}",
             ov_licencja(licencja)
@@ -648,24 +652,22 @@ fn szczyt(path: &Path) -> Option<f64> {
     if system::ktory(std::ffi::OsStr::new("ffmpeg"), None).is_none() {
         return None;
     }
-    let wyjscie = Command::new("ffmpeg")
-        .args([
-            "-nostdin",
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-i",
-            &path.to_string_lossy(),
-            "-ac",
-            "1",
-            "-ar",
-            "8000",
-            "-f",
-            "s16le",
-            "-",
-        ])
-        .output()
-        .ok()?;
+    let args: Vec<String> = vec![
+        "-nostdin".to_owned(),
+        "-hide_banner".to_owned(),
+        "-loglevel".to_owned(),
+        "error".to_owned(),
+        "-i".to_owned(),
+        path.to_string_lossy().into_owned(),
+        "-ac".to_owned(),
+        "1".to_owned(),
+        "-ar".to_owned(),
+        "8000".to_owned(),
+        "-f".to_owned(),
+        "s16le".to_owned(),
+        "-".to_owned(),
+    ];
+    let wyjscie = Command::new("ffmpeg").args(&args).output().ok()?;
     if !wyjscie_ok(&wyjscie.status) || wyjscie.stdout.is_empty() {
         return None;
     }
@@ -784,6 +786,34 @@ fn download_audio(item_id: &str, dest: Option<&Path>) -> Wynik<(PathBuf, Value)>
     deliver(&path, &meta_v, dest)
 }
 
+fn polecenie_komorki(src: &Path, filtr: &str, cell: &Path) -> Vec<String> {
+    vec![
+        "ffmpeg".to_owned(),
+        "-y".to_owned(),
+        "-i".to_owned(),
+        src.to_string_lossy().into_owned(),
+        "-filter_complex".to_owned(),
+        filtr.to_owned(),
+        "-frames:v".to_owned(),
+        "1".to_owned(),
+        cell.to_string_lossy().into_owned(),
+    ]
+}
+
+fn polecenie_komorki_vf(src: &Path, filtr: &str, cell: &Path) -> Vec<String> {
+    vec![
+        "ffmpeg".to_owned(),
+        "-y".to_owned(),
+        "-i".to_owned(),
+        src.to_string_lossy().into_owned(),
+        "-vf".to_owned(),
+        filtr.to_owned(),
+        "-frames:v".to_owned(),
+        "1".to_owned(),
+        cell.to_string_lossy().into_owned(),
+    ]
+}
+
 fn fale_arkusz(items: &[Value], out: &Path, cols: usize) -> Wynik<Option<PathBuf>> {
     let tmp = wl::katalog_roboczy("jarvo-fale-")?;
     let wynik = (|| -> Wynik<Option<PathBuf>> {
@@ -808,21 +838,8 @@ fn fale_arkusz(items: &[Value], out: &Path, cols: usize) -> Wynik<Option<PathBuf
                 "{fala},drawtext=text='{opis}'{}:x=10:y=6:fontsize=22:fontcolor=white",
                 wl::drawtext_kroj()
             );
-            let polecenie = |filtr: &str| -> Vec<String> {
-                vec![
-                    "ffmpeg".to_owned(),
-                    "-y".to_owned(),
-                    "-i".to_owned(),
-                    src.to_string_lossy().into_owned(),
-                    "-filter_complex".to_owned(),
-                    filtr.to_owned(),
-                    "-frames:v".to_owned(),
-                    "1".to_owned(),
-                    cell.to_string_lossy().into_owned(),
-                ]
-            };
-            if wl::run(&polecenie(&z_tekstem), None, true).is_err() {
-                wl::run(&polecenie(fala), None, true)?;
+            if wl::run(&polecenie_komorki(&src, &z_tekstem, &cell), None, true).is_err() {
+                wl::run(&polecenie_komorki(&src, fala, &cell), None, true)?;
             }
             cells.push(cell);
         }
@@ -984,7 +1001,7 @@ fn lookup(item_id: &str, kind: &str) -> Wynik<Value> {
         None => (item_id, ""),
     };
     let ks = keys();
-    let key = ks.iter().find(|(p, _)| p == prov).map(|(_, k)| k.clone());
+    let key = ks.iter().find(|(p, _)| p.as_str() == prov).map(|(_, k)| k.clone());
     let Some(key) = key else {
         return Err(stock(format!(
             "{item_id}: brak klucza {}_API_KEY",
@@ -1098,7 +1115,7 @@ fn download(item: &Value, fmt: &str, kind: &str, dest: Option<&Path>) -> Wynik<(
     let mut ext = url_suffix(url);
     let video: HashSet<&str> = wl::VIDEO_EXT.iter().copied().collect();
     let image: HashSet<&str> = wl::IMAGE_EXT.iter().copied().collect();
-    if !video.contains(ext.as_str()) && !image.contains(ext.as_str()) {
+    if !video.contains(&ext.as_str()) && !image.contains(&ext.as_str()) {
         ext = if typ == "wideo" { ".mp4".to_owned() } else { ".jpg".to_owned() };
     }
     let katalog = wl::cache_dir(&["stock", "pliki"])?;
@@ -1192,21 +1209,8 @@ fn contact_sheet(items: &[Value], out: &Path, cols: usize) -> Wynik<Option<PathB
                 "{base},drawtext=text='{nr}'{}:x=10:y=4:fontsize=26:fontcolor=white:box=1:boxcolor=0xD62D20:boxborderw=6",
                 wl::drawtext_kroj()
             );
-            let polecenie = |filtr: &str| -> Vec<String> {
-                vec![
-                    "ffmpeg".to_owned(),
-                    "-y".to_owned(),
-                    "-i".to_owned(),
-                    src.to_string_lossy().into_owned(),
-                    "-vf".to_owned(),
-                    filtr.to_owned(),
-                    "-frames:v".to_owned(),
-                    "1".to_owned(),
-                    cell.to_string_lossy().into_owned(),
-                ]
-            };
-            if wl::run(&polecenie(&z_etykieta), None, true).is_err() {
-                wl::run(&polecenie(base), None, true)?;
+            if wl::run(&polecenie_komorki_vf(&src, &z_etykieta, &cell), None, true).is_err() {
+                wl::run(&polecenie_komorki_vf(&src, base, &cell), None, true)?;
             }
             cells.push(cell);
         }
@@ -1374,19 +1378,15 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                 for (i, it) in items.iter().enumerate() {
                     let nr = i + 1;
                     let id = it.get("id").and_then(Value::as_str).unwrap_or("");
-                    let szer = wart(it, "szer");
-                    let wys = wart(it, "wys");
-                    let dur = match it.get("sek").filter(|v| prawda(Some(v))) {
+                    let szer = py_str(&wart(it, "szer"));
+                    let wys = py_str(&wart(it, "wys"));
+                    let dur = match it.get("sek").filter(|v| prawda(Some(*v))) {
                         Some(v) => format!(" {}s", py_str(v)),
                         None => String::new(),
                     };
                     let autor = it.get("autor").and_then(Value::as_str).unwrap_or("");
                     let strona = it.get("strona").and_then(Value::as_str).unwrap_or("");
-                    println!(
-                        "{nr:>2}. {id:<18} {}×{}{dur}  {autor}  {strona}",
-                        py_str(&szer),
-                        py_str(&wys)
-                    );
+                    println!("{nr:>2}. {id:<18} {szer}×{wys}{dur}  {autor}  {strona}");
                 }
                 if let Some(s) = &sheet {
                     println!("Arkusz: {}  (numery = kolejność powyżej)", czysc_sciezke(&s.to_string_lossy()));

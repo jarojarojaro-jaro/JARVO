@@ -160,7 +160,7 @@ fn sekcja(tekst: &str, naglowek: &str) -> Vec<String> {
     let szukany = format!("## {naglowek}");
     let mut start = None;
     for (i, l) in linie.iter().enumerate() {
-        if l.starts_with("## ") && l.trim_end() == szukany {
+        if l.starts_with("## ") && l.trim_end() == szukany.as_str() {
             start = Some(i + 1);
             break;
         }
@@ -426,13 +426,12 @@ fn cmd_wzor(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     wynik
 }
 
-fn klucz_zieleni(rgb: &[f32]) -> (Vec<u8>, Vec<f32>) {
+fn klucz_zieleni(rgb: &[f32], soft_f: f64, hard_f: f64) -> (Vec<u8>, Vec<f32>) {
     let n = rgb.len() / 3;
     let mut rgba = vec![0u8; n * 4];
     let mut alfa_out = vec![0f32; n];
-    let soft: f32 = 30.0;
-    let hard: f32 = 100.0;
-    let denom: f32 = if hard - soft > 1e-6 { hard - soft } else { 1e-6 };
+    let soft: f32 = soft_f as f32;
+    let denom: f32 = (hard_f - soft_f).max(1e-6) as f32;
     for i in 0..n {
         let r = rgb[i * 3];
         let g = rgb[i * 3 + 1];
@@ -460,7 +459,7 @@ fn rgb_f32(path: &Path) -> Result<(usize, usize, Vec<f32>), BladSkryptu> {
     Ok((w, h, rgb.into_iter().map(f32::from).collect()))
 }
 
-fn wytnij(pliki: &[PathBuf], out: &Path, _soft: f64, _hard: f64, pad: i64) -> Result<Value, BladSkryptu> {
+fn wytnij(pliki: &[PathBuf], out: &Path, soft: f64, hard: f64, pad: i64) -> Result<Value, BladSkryptu> {
     fs::create_dir_all(out).map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, out)))?;
     let meta_p = out.join("sprites.json");
     let mut meta: Map<String, Value> = if meta_p.exists() {
@@ -474,7 +473,7 @@ fn wytnij(pliki: &[PathBuf], out: &Path, _soft: f64, _hard: f64, pad: i64) -> Re
     };
     for f in pliki {
         let (w, h, rgb) = rgb_f32(f)?;
-        let (rgba, alfa) = klucz_zieleni(&rgb);
+        let (rgba, alfa) = klucz_zieleni(&rgb, soft, hard);
         let mut min_x = i64::MAX;
         let mut max_x = -1i64;
         let mut min_y = i64::MAX;
@@ -523,7 +522,7 @@ fn wytnij(pliki: &[PathBuf], out: &Path, _soft: f64, _hard: f64, pad: i64) -> Re
 
 fn potnij(plik: &Path, przedrostek: &Path, pick: Option<i64>, biale: bool) -> Result<Vec<Value>, BladSkryptu> {
     let (w, h, rgb) = rgb_f32(plik)?;
-    let obraz: Vec<u8>;
+    let mut obraz: Vec<u8>;
     let maska: Vec<bool>;
     if biale {
         obraz = vec![0u8; w * h * 3];
@@ -546,7 +545,7 @@ fn potnij(plik: &Path, przedrostek: &Path, pick: Option<i64>, biale: bool) -> Re
         }
         maska = alfa.into_iter().map(|a| a > 0.1).collect();
     } else {
-        let (rgba, alfa) = klucz_zieleni(&rgb);
+        let (rgba, alfa) = klucz_zieleni(&rgb, 30.0, 100.0);
         obraz = rgba;
         maska = alfa.into_iter().map(|a| a > 0.05).collect();
     }
@@ -596,11 +595,11 @@ fn potnij(plik: &Path, przedrostek: &Path, pick: Option<i64>, biale: bool) -> Re
             format!("{nazwa_bazowa}_{k}.png")
         };
         let dest = przedrostek.parent().unwrap_or_else(|| Path::new("")).join(&nazwa);
-        let ww = x1 - x0;
+        let ww = *x1 - *x0;
         let hh = y1 - y0;
         let mut crop = Vec::with_capacity(ww * hh * kanaly);
         for y in y0..y1 {
-            let start = (y * w + x0) * kanaly;
+            let start = (y * w + *x0) * kanaly;
             crop.extend_from_slice(&obraz[start..start + ww * kanaly]);
         }
         png::zapisz_pil(&dest, ww, hh, kanaly, &crop)?;
@@ -764,7 +763,7 @@ fn cmd_galeria(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         .map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, &json_p)))?;
     let mut odp = Map::new();
     odp.insert("arkusz".to_owned(), Value::String(posix(&out)));
-    odp.insert("stylow".to_owned(), Value::from(ids.len()));
+    odp.insert("stylow".to_owned(), Value::from(ids.len() as u64));
     odp.insert("klatki".to_owned(), Value::String(posix(&katalog_klatek)));
     println!("{}", fjson::dumps(&Value::Object(odp), false, false, None));
     Ok(0)
@@ -828,12 +827,11 @@ fn cmd_nowy(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         e.insert("id".to_owned(), Value::String(i.clone()));
         e.insert("eighths".to_owned(), Value::from(osemki));
         if n > 0 {
-            if let Some(tr) = podpisy.get(i).filter(|v| match v {
-                Value::Null => false,
-                Value::Object(o) => !o.is_empty(),
-                _ => true,
-            }) {
-                e.insert("transition".to_owned(), tr.clone());
+            if let Some(tr) = podpisy.get(i) {
+                let puste = matches!(tr, Value::Null) || matches!(tr, Value::Object(o) if o.is_empty());
+                if !puste {
+                    e.insert("transition".to_owned(), tr.clone());
+                }
             }
         }
         let tekst = fjson::dumps(&Value::Object(e), false, false, None).replace('"', "'");
@@ -861,7 +859,7 @@ fn cmd_nowy(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             .replace("__ID__", i)
             .replace("__REV__", &nz::HUASHU_REV[..7])
             .replace("__KARTA__", karta_rel);
-        let tresc = format!("{glowa}{}{kod}", if i == "16_2026" { UWAGA_2026 } else { "" });
+        let tresc = format!("{glowa}{}{kod}", if i.as_str() == "16_2026" { UWAGA_2026 } else { "" });
         let dest = kat.join("sceny").join(format!("{i}.js"));
         fs::write(&dest, tresc).map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, &dest)))?;
     }

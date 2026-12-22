@@ -209,7 +209,7 @@ fn cmd_klatki(a: &Argumenty) -> Result<i32, BladSkryptu> {
             let dl = czas_filmu(&html)?;
             [0.03, 0.12, 0.3, 0.55, 0.8, 0.99]
                 .iter()
-                .map(|f| format!("{:.2}", dl * f))
+                .map(|f| format!("{:.2}", dl * *f))
                 .collect::<Vec<_>>()
                 .join(",")
         }
@@ -294,7 +294,10 @@ fn cmd_film(a: &Argumenty, z_kodu: &[String]) -> Result<i32, BladSkryptu> {
         "obraz".to_owned(),
         Value::String(obraz_mp4.to_string_lossy().replace('\\', "/")),
     );
-    odp.insert("dlugosc_s".to_owned(), Value::Number(Number::from_f64(zaokraglij(dl, 2)).unwrap_or_else(|| Number::from(0))));
+    odp.insert(
+        "dlugosc_s".to_owned(),
+        Value::Number(Number::from_f64(zaokraglij(dl, 2)).unwrap_or_else(|| Number::from(0i64))),
+    );
     odp.insert("szelest".to_owned(), Value::Bool(a.dzwiek));
     if let Some(ark) = a.arkusz.as_ref().filter(|s| !s.is_empty()) {
         odp.insert("arkusz".to_owned(), Value::String(ark.clone()));

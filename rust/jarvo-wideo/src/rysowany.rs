@@ -517,21 +517,22 @@ fn sciezka_lektora(p: &str, bazy: &[PathBuf]) -> Option<PathBuf> {
 }
 
 fn czytaj_pcm(plik: &Path) -> Result<Vec<i16>, BladSkryptu> {
+    let args: Vec<String> = vec![
+        "-nostdin".to_owned(),
+        "-v".to_owned(),
+        "error".to_owned(),
+        "-i".to_owned(),
+        plik.to_string_lossy().into_owned(),
+        "-f".to_owned(),
+        "s16le".to_owned(),
+        "-ac".to_owned(),
+        "1".to_owned(),
+        "-ar".to_owned(),
+        SR.to_string(),
+        "-".to_owned(),
+    ];
     let wyjscie = Command::new("ffmpeg")
-        .args([
-            "-nostdin",
-            "-v",
-            "error",
-            "-i",
-            &plik.to_string_lossy(),
-            "-f",
-            "s16le",
-            "-ac",
-            "1",
-            "-ar",
-            &SR.to_string(),
-            "-",
-        ])
+        .args(&args)
         .stdin(Stdio::null())
         .output()
         .map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::bez_sciezki(e)))?;
@@ -589,11 +590,13 @@ fn uloz_lektor(pcm: &[i16], glos: &Value, os_: &Value) -> (Vec<i16>, Vec<Value>)
         let na = zaokraglij_do_int((t_start - przed) * SR as f64);
         let a_idx = a.max(0) as usize;
         let b_idx = b.max(0).min(pcm.len() as i64) as usize;
-        for (offset, v) in pcm[a_idx..b_idx].iter().enumerate() {
-            let k = na + offset as i64;
-            if k >= 0 && (k as usize) < out.len() {
-                let suma = out[k as usize] as i32 + *v as i32;
-                out[k as usize] = suma.clamp(-32768, 32767) as i16;
+        if a_idx < b_idx {
+            for (offset, v) in pcm[a_idx..b_idx].iter().enumerate() {
+                let k = na + offset as i64;
+                if k >= 0 && (k as usize) < out.len() {
+                    let suma = out[k as usize] as i32 + *v as i32;
+                    out[k as usize] = suma.clamp(-32768, 32767) as i16;
+                }
             }
         }
         if let Some(words) = beat.get("words").and_then(Value::as_array) {
@@ -845,7 +848,7 @@ fn cmd_glos(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     } else {
         let slowa: Vec<Value> = if let Some(arr) = d.as_array() {
             arr.clone()
-        } else if let Some(arr) = d.get("words").filter(|v| prawda(Some(v))).and_then(Value::as_array) {
+        } else if let Some(arr) = d.get("words").filter(|v| prawda(Some(*v))).and_then(Value::as_array) {
             arr.clone()
         } else {
             Vec::new()
@@ -859,7 +862,7 @@ fn cmd_glos(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             sciezka_posix(&zrodlo)
         )));
     }
-    let plik = match lektor.as_ref().filter(|v| prawda(Some(v))) {
+    let plik = match lektor.as_ref().filter(|v| prawda(Some(*v))) {
         Some(v) => {
             let p = str_wartosci(v);
             let rodzic = edytor::resolve_sciezki(&zrodlo)
@@ -912,7 +915,7 @@ fn cmd_glos(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     let liczba_slow: usize = zdania.iter().map(|z| z.slowa.len()).sum();
     let mut odp = Map::new();
     odp.insert("glos".to_owned(), Value::String(sciezka_posix(&voice_path)));
-    odp.insert("zdania".to_owned(), Value::from(zdania.len()));
+    odp.insert("zdania".to_owned(), Value::from(zdania.len() as u64));
     odp.insert("slowa".to_owned(), Value::from(liczba_slow));
     odp.insert("lektor".to_owned(), Value::String(sciezka_posix(&plik)));
     odp.insert(
@@ -977,10 +980,11 @@ fn cmd_sprawdz(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         let dlugosc = li.get("dlugosc_s").and_then(Value::as_f64).unwrap_or(0.0);
         let bledy = li.get("bledy").and_then(Value::as_array).cloned().unwrap_or_default();
         let uwagi = li.get("uwagi").and_then(Value::as_array).cloned().unwrap_or_default();
+        let dlugosc_tekst = fjson::tekst_pythona(&li.get("dlugosc_s").cloned().unwrap_or(Value::Null));
         println!(
             "lint: {} kroków, {} s, {} błędów, {} uwag",
             krokow,
-            py_g(dlugosc),
+            dlugosc_tekst,
             bledy.len(),
             uwagi.len()
         );
@@ -999,8 +1003,8 @@ fn cmd_sprawdz(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         }
         if let Some(au) = w.get("audyt") {
             let klatek = au.get("klatek").and_then(Value::as_i64).unwrap_or(0);
-            let p95 = au.get("p95_ms").and_then(Value::as_f64).unwrap_or(0.0);
-            let reka = au.get("reka_proc").and_then(Value::as_f64).unwrap_or(0.0);
+            let p95 = fjson::tekst_pythona(&au.get("p95_ms").cloned().unwrap_or(Value::Null));
+            let reka = fjson::tekst_pythona(&au.get("reka_proc").cloned().unwrap_or(Value::Null));
             let vmax = au.get("vmax").and_then(Value::as_f64).unwrap_or(0.0);
             let skoki: Vec<String> = au
                 .get("skoki")
@@ -1011,8 +1015,8 @@ fn cmd_sprawdz(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
                         .map(|s| {
                             format!(
                                 "{}s:{}px",
-                                py_g(s.get("t").and_then(Value::as_f64).unwrap_or(0.0)),
-                                s.get("px").and_then(Value::as_i64).unwrap_or(0)
+                                fjson::tekst_pythona(s.get("t").unwrap_or(&Value::Null)),
+                                fjson::tekst_pythona(s.get("px").unwrap_or(&Value::Null))
                             )
                         })
                         .collect()
@@ -1021,9 +1025,9 @@ fn cmd_sprawdz(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             println!(
                 "audyt: {} klatek, p95 {} ms (budżet {}), ręka {}%, vmax {} px/s{}",
                 klatek,
-                edytor::py_float_str(p95),
+                p95,
                 py_g(budzet),
-                edytor::py_float_str(reka),
+                reka,
                 py_g(zaokraglij(vmax, 0)),
                 if skoki.is_empty() {
                     ", bez skoków".to_owned()

@@ -1595,19 +1595,20 @@ pub(crate) fn wczytaj_rgb(path: &Path) -> Result<(usize, usize, Vec<u8>), BladSk
     if w == 0 || h == 0 {
         return Err(traceback("OSError", "cannot identify image file"));
     }
+    let args: Vec<String> = vec![
+        "-nostdin".to_owned(),
+        "-v".to_owned(),
+        "error".to_owned(),
+        "-i".to_owned(),
+        path.to_string_lossy().into_owned(),
+        "-f".to_owned(),
+        "rawvideo".to_owned(),
+        "-pix_fmt".to_owned(),
+        "rgb24".to_owned(),
+        "-".to_owned(),
+    ];
     let wyjscie = Command::new("ffmpeg")
-        .args([
-            "-nostdin",
-            "-v",
-            "error",
-            "-i",
-            &path.to_string_lossy(),
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgb24",
-            "-",
-        ])
+        .args(&args)
         .output()
         .map_err(|e| BladSkryptu::from(Blad::bez_sciezki(e)))?;
     if !wyjscie.status.success() || wyjscie.stdout.len() < w * h * 3 {
