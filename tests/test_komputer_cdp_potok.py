@@ -15,7 +15,7 @@ import pytest
 from conftest import REPO
 
 sys.path.insert(0, str(REPO))
-from komputer import cdp  # noqa: E402
+from jarvo.jarvo_rdzen import komputer_cdp as cdp  # noqa: E402
 
 ATRAPA = textwrap.dedent('''
     import json, os, sys

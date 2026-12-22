@@ -198,34 +198,6 @@ fn z_moze_awaria_zapisu<T>(
     }
 }
 
-/// `crate::zgoda::blokada_sejfu` nie ma parametru `teraz`; przy wstrzykniętym zegarze testu robimy tę samą
-/// ocenę na wyniku `crate::zgoda::zgody_platnosci` i `crate::zgoda::obejmuje`.
-fn blokada_sejfu_z_czasem(dane: &Path, adres: &str, teraz: Option<f64>) -> bool {
-    let Some(teraz) = teraz else {
-        return zgoda::blokada_sejfu(dane, adres);
-    };
-    let zgody = match zgoda::zgody_platnosci(dane) {
-        Ok(zgody) => zgody,
-        Err(_) => return true,
-    };
-    for z in zgody.iter().rev() {
-        let odbiorca = z.get("odbiorca").and_then(Value::as_str).unwrap_or("");
-        if zgoda::obejmuje(odbiorca, Some(adres)) {
-            let uzyta = !matches!(z.get("uzyta_at"), Some(Value::Null));
-            let utworzona = z
-                .get("utworzona")
-                .and_then(Value::as_f64)
-                .unwrap_or(f64::NAN);
-            let wazna_do = z
-                .get("wazna_do")
-                .and_then(Value::as_f64)
-                .unwrap_or(f64::NAN);
-            return uzyta || !(utworzona <= teraz && teraz < wazna_do);
-        }
-    }
-    false
-}
-
 fn obsluz_zadanie(op: &str, wiadomosc: &Value) -> Result<Value, Blad> {
     match op {
         "stale" => Ok(json!({
@@ -306,7 +278,10 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value) -> Result<Value, Blad> {
             let dane = Path::new(tekst(wiadomosc, "dane")?);
             let adres = tekst(wiadomosc, "adres")?;
             let teraz = liczba_f64_opcjonalna(wiadomosc, "teraz")?;
-            Ok(Value::Bool(blokada_sejfu_z_czasem(dane, adres, teraz)))
+            Ok(Value::Bool(match teraz {
+                Some(t) => zgoda::blokada_sejfu_o(dane, adres, t),
+                None => zgoda::blokada_sejfu(dane, adres),
+            }))
         }
         "zgody_do_przekazania" => {
             let dane = Path::new(tekst(wiadomosc, "dane")?);

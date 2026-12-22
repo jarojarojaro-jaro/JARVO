@@ -39,7 +39,7 @@ def wtyczka(tmp_path, monkeypatch):
 # ------------------------------------------------------------------------------------------------ zasady silnika
 
 def test_pulpit_nie_przenosi_zgody_z_innego_zamowienia(tmp_path, monkeypatch):
-    from komputer import zgoda_karty
+    from porownanie_komputera import zgoda as zgoda_karty
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     zgoda_karty.zapisz_zgode_platnosci(tmp_path, "129 zł", "a.pl", zrodlo="w:m")
     for cel in ({"rola": "push button", "nazwa": "Kup teraz za 129 zł", "przodkowie": []},

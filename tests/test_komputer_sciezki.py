@@ -30,7 +30,7 @@ def _modul(nazwa: str, plik: Path):
     return m
 
 
-S = _modul("jarvo_test_sciezki", REPO / "komputer" / "plugin" / "sciezki.py")
+from jarvo.jarvo_rdzen import komputer_sciezki as S  # noqa: E402
 
 
 # ---------------------------------------------------------------------- bez przeglądarki
@@ -220,7 +220,8 @@ def wtyczka(przegl, monkeypatch):
     w katalogu tymczasowym (plik ścieżek agenta)."""
     from jarvo import komputer as jk
     from jarvo import sciezki
-    from komputer import kanal, wejscie_natywne
+    from jarvo.jarvo_rdzen import komputer_kanal as kanal
+    from test_komputer_cdp import wejscie_natywne
     st, _, _ = przegl
     root = Path(tempfile.mkdtemp(prefix="jks"))
     kanal.katalog_stanu(root).mkdir(parents=True)
@@ -231,7 +232,7 @@ def wtyczka(przegl, monkeypatch):
     u = sciezki.Uklad(root=root, program=root / "program", dane=root / "dane", stan=root / "stan",
                       logi=root / "logi", cache=root / "cache", build=root / "build")
     u.bin_floty.mkdir(parents=True)
-    monkeypatch.setenv("HERMES_CUA_DRIVER_CMD", str(jk.nakladka_bramki(u, REPO, Path(sys.executable))))
+    monkeypatch.setenv("HERMES_CUA_DRIVER_CMD", str(jk.nakladka_bramki(u, REPO)))
     monkeypatch.setenv("JARVO_ROOT", str(root))
     monkeypatch.setenv("HERMES_HOME", str(root / "profil"))
     monkeypatch.delenv("JARVO_KOMPUTER_GNIAZDO", raising=False)

@@ -1568,6 +1568,10 @@ pub(crate) fn zgoda_platnosci(
 
 /// Sejf nie może przywrócić uprawnienia po odmowie, użyciu lub wygaśnięciu decyzji dla sklepu.
 pub(crate) fn blokada_sejfu(dane: &Path, adres: &str) -> bool {
+    blokada_sejfu_o(dane, adres, czas_systemowy())
+}
+
+pub(crate) fn blokada_sejfu_o(dane: &Path, adres: &str, teraz: f64) -> bool {
     let zgody = match zgody_platnosci(dane) {
         Ok(z) => z,
         Err(_) => return true,
@@ -1576,7 +1580,6 @@ pub(crate) fn blokada_sejfu(dane: &Path, adres: &str) -> bool {
         let odbiorca = z.get("odbiorca").and_then(Value::as_str).unwrap_or("");
         if obejmuje(odbiorca, Some(adres)) {
             let uzyta = !matches!(z.get("uzyta_at"), Some(Value::Null));
-            let teraz = czas_systemowy();
             let utworzona = z.get("utworzona").and_then(liczba_f64).unwrap_or(f64::NAN);
             let wazna_do = z.get("wazna_do").and_then(liczba_f64).unwrap_or(f64::NAN);
             return uzyta || !(utworzona <= teraz && teraz < wazna_do);
