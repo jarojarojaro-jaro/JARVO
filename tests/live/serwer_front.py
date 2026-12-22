@@ -393,8 +393,8 @@ def _normalizuj_tekst(t: str, root: Path | None = None) -> str:
     t = re.sub(r"root-(?:python|rust)", "root-<x>", t)
     t = re.sub(r"front(?:-scenariusz)?-\d+", "front-<t>", t)
     # Pasek „nowa wersja”, znacznik i stan aktualizacji zależą od wersji serwera, nie od frontu.
-    t = re.sub(r"(?:⬆ \d+ )?Jest nowa wersja: \d+ zmian[ay]?\.\s*", "", t)
-    t = re.sub(r"⬆ \d+\s*", "", t)
+    t = re.sub(r"(?:⬆\uFE0F?\s*\d+\s*)?Jest nowa wersja: \d+ zmian[ay]?\.\s*", "", t)
+    t = re.sub(r"⬆\uFE0F?\s*\d+\s*", "", t)
     t = re.sub(r"AKTUALIZACJA .*? KONTO", "AKTUALIZACJA <stan> KONTO", t)
     t = re.sub(r"(Wersja Jarva Przyda się, gdy zgłaszasz problem\. )\S+", r"\1<wersja>", t)
     t = re.sub(r"\b[0-9a-f]{21}\b", "<id>", t)
@@ -420,7 +420,10 @@ def _normalizuj_sciezke(p: str) -> str:
     p = re.sub(r"/strumien/[^/]+/subskrypcje", "/strumien/<klient>/subskrypcje", p)
     p = re.sub(r"/(?:w|p|k|r)_[0-9a-f]{21}", "/<id>", p)
     p = re.sub(r"/[0-9a-f]{12}(?=/|$)", "/<sha>", p)
-    p = re.sub(r"([?&])(od|klient|watki|p|plik|sciezka|path|po|przed|src)=[^&]*", r"\1\2=<x>", p)
+    p = re.sub(r"([?&])(?:od|po|przed)=[^&]*", r"\1", p)
+    p = re.sub(r"[?&]+$", "", p)
+    p = re.sub(r"&&+", "&", p).replace("?&", "?")
+    p = re.sub(r"([?&])(klient|watki|p|plik|sciezka|path|src)=[^&]*", r"\1\2=<x>", p)
     return p
 
 
@@ -566,12 +569,22 @@ def _zbierz_ekran(pg, root: Path, wynik: Path, meta: dict, chrome: str) -> dict:
 def _pomiar_dlugiej(pg, meta: dict) -> float:
     import statistics
     czasy = []
-    for _ in range(3):
+    przeczytane = []
+    def _przeczytane(r):
+        if r.request.method == "POST" and "/rozmowy/" in r.url and r.url.endswith("/przeczytane"):
+            przeczytane.append(r)
+    pg.on("response", _przeczytane)
+    for proba in range(3):
+        przeczytane.clear()
         pg.goto("about:blank")
         t0 = time.perf_counter()
         pg.goto(PANEL + "/jarvo#/r/" + meta["wid"], wait_until="domcontentloaded", timeout=60000)
         pg.wait_for_selector(".j-msg", timeout=120000)
         czasy.append((time.perf_counter() - t0) * 1000.0)
+        if proba == 0:
+            koniec = time.monotonic() + 3.0
+            while not przeczytane and time.monotonic() < koniec:
+                pg.wait_for_timeout(50)
     return round(statistics.median(czasy), 1)
 
 
