@@ -14,6 +14,7 @@ use std::sync::{LazyLock, Mutex, MutexGuard, TryLockError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use fancy_regex::{Regex as FancyRegex, RegexBuilder as FancyRegexBuilder};
 use regex::{Regex, RegexBuilder};
 use serde_json::{Map, Value};
 use unicode_normalization::UnicodeNormalization;
@@ -23,6 +24,7 @@ use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, typ_pythona
 use jarvo_fundament::przenosne::{Kodowanie, czytaj_tekst, zapisz_platformowo};
 use jarvo_fundament::sciezka::{nazwa_path, tekst_sciezki};
 use jarvo_fundament::system;
+use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
 
 pub const PLIK: &str = "sciezki-komputera.json";
 pub const WERSJA: i64 = 1;
@@ -65,23 +67,20 @@ pub const ALIASY: [(&str, &str); 6] = [
     ("goto", "navigate"),
 ];
 
-const WZOR_POLE_TAJNE_RDZEN: &str = r"hasł|hasl|password|passw|\bpass\b|\bpin\b|\bkod|code|otp|2fa|\bsms|cvv|cvc|blik|token|sekret|secret|weryfikac|verif";
-const WZOR_POLE_HASLA_RDZEN: &str = r"hasł|hasl|password|passw|\bpass\b";
 const WZOR_PARAMY_TAJNE_RDZEN: &str = r"token|sess|^sid\n?$|auth|key|^code\n?$|kod|sig|password|passwd|hasl|otp|ticket|nonce|csrf|jwt|secret|^state\n?$|access|refresh";
-const WZOR_BANER_RDZEN: &str = r"^(?:akceptuj\w*|zaakceptuj\w*|zgadzam\w*|zgoda|accept\w*|agree|allow\w*|zezwól\w*|ok, rozumiem|rozumiem|odrzuć\w*|odrzucam|reject\w*|decline|tylko niezbędne|only necessary|zamknij|close|nie teraz|później|not now|nie, dziękuję|no thanks|x|×|✕)";
 const WZOR_SEKRET_PROSTY: &str = r"sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[abpr]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{30,}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}|-----BEGIN [A-Z ]*PRIVATE KEY";
 
 static LOCK: Mutex<()> = Mutex::new(());
 
 static ZNACZNIK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(ZNACZNIK).unwrap());
-static POLE_TAJNE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    RegexBuilder::new(WZOR_POLE_TAJNE_RDZEN)
+static POLE_TAJNE_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegexBuilder::new(&wzor_py_granice(POLE_TAJNE))
         .case_insensitive(true)
         .build()
         .unwrap()
 });
-static POLE_HASLA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    RegexBuilder::new(WZOR_POLE_HASLA_RDZEN)
+static POLE_HASLA_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegexBuilder::new(&wzor_py_granice(POLE_HASLA))
         .case_insensitive(true)
         .build()
         .unwrap()
@@ -92,8 +91,8 @@ static PARAMY_TAJNE_RE: LazyLock<Regex> = LazyLock::new(|| {
         .build()
         .unwrap()
 });
-static BANER_RE: LazyLock<Regex> = LazyLock::new(|| {
-    RegexBuilder::new(WZOR_BANER_RDZEN)
+static BANER_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegexBuilder::new(&wzor_py_granice(BANER))
         .case_insensitive(true)
         .build()
         .unwrap()
@@ -113,7 +112,7 @@ static URL_ZASTAP_RE: LazyLock<Regex> = LazyLock::new(|| {
 static CYFRY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+").unwrap());
 static NAWIASY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\[\]?]").unwrap());
 static GWIAZDKI_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\*+").unwrap());
-static NAZWA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w][\w .,:/+()-]{1,59}\n?$").unwrap());
+static NAZWA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"^[\w][\w .,:/+()-]{1,59}\n?$")).unwrap());
 
 /// Błąd ścieżki: komunikat `BladSciezki`, brak parametru `BrakParametru` albo błąd systemowy rdzenia.
 #[derive(Debug)]
@@ -189,10 +188,6 @@ fn cel_pole<'a>(cel: Option<&'a Value>, klucz: &str) -> Option<&'a Value> {
     }
 }
 
-fn czy_znak_slowa(z: char) -> bool {
-    z.is_alphanumeric() || z == '_'
-}
-
 fn czy_cyfra(z: char) -> bool {
     let mut bufor = [0u8; 4];
     CYFRA_RE.is_match(z.encode_utf8(&mut bufor))
@@ -234,11 +229,11 @@ fn znacznik_re() -> &'static Regex {
 }
 
 fn pole_tajne(s: &str) -> bool {
-    POLE_TAJNE_RE.is_match(s)
+    POLE_TAJNE_RE.is_match(s).unwrap_or(true)
 }
 
 fn pole_hasla(s: &str) -> bool {
-    POLE_HASLA_RE.is_match(s)
+    POLE_HASLA_RE.is_match(s).unwrap_or(true)
 }
 
 fn param_tajny(s: &str) -> bool {
@@ -246,13 +241,7 @@ fn param_tajny(s: &str) -> bool {
 }
 
 fn baner_match(s: &str) -> bool {
-    match BANER_RE.find(s) {
-        Some(m) if m.start() == 0 => match s[m.end()..].chars().next() {
-            None => true,
-            Some(z) => !czy_znak_slowa(z),
-        },
-        _ => false,
-    }
+    BANER_RE.is_match(s).unwrap_or(false)
 }
 
 fn baner_slowa(s: &str) -> bool {

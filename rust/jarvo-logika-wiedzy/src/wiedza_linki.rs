@@ -29,6 +29,7 @@ use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, wzgled
 use jarvo_fundament::sciezki::WINDOWS;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
+use jarvo_fundament::wzor_py::wzor_py;
 
 /// Nazwa skryptu profilu uruchamianego w osobnym procesie.
 pub const SKRYPT: &str = "pobierz_link.py";
@@ -47,7 +48,7 @@ const ZNANE_UWAGA: &str = "Ten link już był. Zacznij odpowiedź od 1–2 zdań
 
 const WZOR_STATUSU: &str = r"\*?\*?status:?\*?\*?:?[\s\x{1c}-\x{1f}]*([^\n]+)";
 static STATUS: LazyLock<Regex> = LazyLock::new(|| {
-    RegexBuilder::new(WZOR_STATUSU)
+    RegexBuilder::new(&wzor_py(WZOR_STATUSU))
         .case_insensitive(true)
         .build()
         .expect("wzór statusu")

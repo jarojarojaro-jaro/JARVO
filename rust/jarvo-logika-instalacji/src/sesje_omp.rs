@@ -14,6 +14,7 @@ use std::sync::{Arc, LazyLock, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
+use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 use serde_json::{Map, Value};
 
@@ -23,6 +24,7 @@ use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, zaokraglij};
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
 use jarvo_fundament::system::py_strip as strip_py;
+use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
 
 pub const NA_RAZ: usize = 6;
 pub const BEZCZYNNA_S: f64 = 300.0;
@@ -86,9 +88,10 @@ pub const PLIK_MODELU: &str = "model.json";
 pub const SIGTERM: i32 = 15;
 pub const SIGKILL: i32 = 9;
 
-static LIMIT_RE_RX: LazyLock<Regex> = LazyLock::new(|| Regex::new(LIMIT_RE).expect("wzór limitu"));
+static LIMIT_RE_RX: LazyLock<FancyRegex> =
+    LazyLock::new(|| FancyRegex::new(&wzor_py_granice(LIMIT_RE)).expect("wzór limitu"));
 static PONOW_RE_RX: LazyLock<Regex> = LazyLock::new(|| Regex::new(PONOW_RE).expect("wzór retry-after"));
-static URL_RE_RX: LazyLock<Regex> = LazyLock::new(|| Regex::new(URL_WZOR).expect("wzór URL"));
+static URL_RE_RX: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(URL_WZOR)).expect("wzór URL"));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Zrodlo {
@@ -465,7 +468,7 @@ fn is_word_char(c: char) -> bool {
 }
 
 fn limit_re(s: &str) -> bool {
-    LIMIT_RE_RX.is_match(s)
+    LIMIT_RE_RX.is_match(s).unwrap_or(false)
 }
 
 fn ponow_re(s: &str) -> Option<i64> {

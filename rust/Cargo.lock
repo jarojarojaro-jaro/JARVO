@@ -1004,6 +1004,7 @@ dependencies = [
 name = "jarvo-fundament"
 version = "0.1.0"
 dependencies = [
+ "fancy-regex",
  "libc",
  "regex",
  "rusqlite",
@@ -1095,6 +1096,7 @@ dependencies = [
  "bzip2 0.6.1",
  "caseless",
  "chrono",
+ "fancy-regex",
  "flate2",
  "jarvo-fundament",
  "libc",
@@ -1117,6 +1119,7 @@ dependencies = [
 name = "jarvo-logika-komputera"
 version = "0.1.0"
 dependencies = [
+ "fancy-regex",
  "jarvo-fundament",
  "jarvo-logika-instalacji",
  "libc",

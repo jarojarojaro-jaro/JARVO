@@ -15,6 +15,7 @@ use std::sync::LazyLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use fancy_regex::{Regex as FancyRegex, RegexBuilder as FancyRegexBuilder};
 use regex::Regex;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -29,6 +30,7 @@ use jarvo_fundament::sciezki::{Uklad, WINDOWS};
 use jarvo_fundament::skrot::{hex as hex_bajtow, sha256_pliku};
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::{bez_sekretow, linie as podziel_linie};
+use jarvo_fundament::wzor_py::wzor_py_granice;
 
 /// Znacznik checkoutu Hermesa: commit, dodatki, Python uruchamiający pm i katalog środowiska.
 pub const ZNACZNIK: &str = srodowisko::ZNACZNIK_HERMESA;
@@ -105,8 +107,13 @@ pub const WZOR_WERSJA: &str = r"Hermes Agent v(\d[\w.+-]*)";
 pub const WZOR_PIECZEC: &str = r"\d+\.\d+\.\d+";
 
 static BEZ_WSPARCIA: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_BEZ_WSPARCIA).unwrap());
-static SIEC_PNPM: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_SIEC_PNPM).unwrap());
-static SIEC_GIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?i){WZOR_SIEC_GIT}")).unwrap());
+static SIEC_PNPM: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(&wzor_py_granice(WZOR_SIEC_PNPM)).unwrap());
+static SIEC_GIT: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegexBuilder::new(&wzor_py_granice(WZOR_SIEC_GIT))
+        .case_insensitive(true)
+        .build()
+        .unwrap()
+});
 static SHA_WZOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\A{WZOR_SHA}\z")).unwrap());
 static DODATEK_WZOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\A{WZOR_DODATEK}\z")).unwrap());
 static PROFIL_WZOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\A{WZOR_PROFIL}\z")).unwrap());
@@ -840,7 +847,7 @@ pub fn git_z_sieci<E: BladOperacji>(
     let mut przed_proba = przed_proba;
     for proba in 1..=PROBY_GIT {
         let (kod, ogon) = op.strumien(argv, cwd, env, log, None)?;
-        if kod == 0 || proba == PROBY_GIT || !ogon.iter().any(|x| SIEC_GIT.is_match(x)) {
+        if kod == 0 || proba == PROBY_GIT || !ogon.iter().any(|x| SIEC_GIT.is_match(x).unwrap_or(false)) {
             return Ok((kod, ogon));
         }
         let przerwa = op.przerwa_git_s()?;
@@ -1994,7 +2001,7 @@ pub fn web_dist<E: BladOperacji>(
                     tekst_sciezki(&dolacz(&dolacz(&u.cache, "pnpm"), "sklep")),
                 ];
                 let (k, o) = op.strumien(&argv, &checkout, &env, log, None)?;
-                if k == 0 || proba == PROBY_PNPM || !o.iter().any(|x| SIEC_PNPM.is_match(x)) {
+                if k == 0 || proba == PROBY_PNPM || !o.iter().any(|x| SIEC_PNPM.is_match(x).unwrap_or(false)) {
                     break (k, o);
                 }
                 let przerwa = op.przerwa_pnpm_s()?;

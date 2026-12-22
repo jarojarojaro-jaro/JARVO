@@ -12,6 +12,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use jarvo_fundament::system::{py_strip, repr_napisu};
+use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_logika_instalacji::cli::tlumacz_argparse;
 
 const SUPPRESS: &str = "==SUPPRESS==";
@@ -27,7 +28,7 @@ const LIMIT_KOLUMN: i64 = i64::MAX / 4;
 
 // Python `re` bez flagi ASCII: `\w` to alfanumeryczne Unicode (`L*`, `N*`) i `_`, a `\d` to `Nd`.
 // Klasa `[^\d\W]` z `textwrap` to zatem litery i `_` (bez cyfr dziesiętnych), z `Nl` i `No`.
-static RE_SLOWO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[\p{L}\p{N}_]\z").expect("wzorzec \\w"));
+static RE_SLOWO: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"\A\w\z")).expect("wzorzec \\w"));
 static RE_LITERA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[\p{L}\p{Nl}\p{No}_]\z").expect("wzorzec [^\\d\\W]"));
 

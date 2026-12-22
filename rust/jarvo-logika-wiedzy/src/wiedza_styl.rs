@@ -13,6 +13,7 @@
 use std::sync::LazyLock;
 
 use fancy_regex::{Captures, Regex, RegexBuilder};
+use jarvo_fundament::wzor_py::wzor_py_granice;
 
 /// Znaki myślnika, których szukamy w tekście odpowiedzi.
 const ZNAKI: [&str; 3] = ["—", "–", "--"];
@@ -54,7 +55,7 @@ const WZOR_KOMORKA: &str = r"(?<=\|)([ \t]*)(?:—|–|--)([ \t]*)(?=\|)";
 /// Wzór myślnika na końcu wiersza.
 const WZOR_KONIEC: &str = r"[ \t\u00a0]+(?:—|–)[ \t\u00a0]*$";
 /// Wzór myślnika między literami bez spacji.
-const WZOR_MIEDZY_SLOWAMI: &str = r"(?<=[^\W\d_])(?:—|–)(?=[^\W\d_])";
+const WZOR_MIEDZY_SLOWAMI: &str = r"(?<=[\p{L}\p{Nl}\p{No}])(?:—|–)(?=[\p{L}\p{Nl}\p{No}])";
 /// Wzór słów o płatności (saldo, doładowanie, sejf, numer karty, waluta).
 const WZOR_PLATNOSC: &str = concat!(
     r"\b(?:sald[oaue]|doładow\w*|sejf\w*|płatnoś\w*|numer\w*|visa|mastercard|solcard|revolut|przedpłacon\w*)\b",
@@ -70,25 +71,6 @@ const WZOR_ROZMOWA_O_PLATNOSCI: &str = concat!(
 /// Wzór frazy, która wprost mówi o zadaniu z listy zadań.
 const WZOR_FRAZA_O_ZADANIU: &str =
     r"\bt_?[0-9a-f]{4,}\b|\bocen\w*|\bw toku\b|\bkanban\w*|\bspecjalist\w*|\blist\w+ zadań\b";
-
-/// Zestaw znaków słowa w Pythonie (`\w`): litery, liczby i podkreślenie.
-const SLOWO_PY: &str = r"\p{L}\p{N}_";
-/// Zestaw znaków białych w Pythonie (`\s`): Unicode White_Space oraz U+001C..U+001F.
-const SPACJA_PY: &str = concat!(
-    r"\t\n\x{0b}\x{0c}\r ",
-    r"\x{1c}-\x{1f}\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}",
-    r"\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}"
-);
-/// Granica słowa jak `\b` w Pythonie (na podstawie pythonowego `\w`).
-const GRANICA_SLOWA_PY: &str = concat!(
-    r"(?:(?<=[\p{L}\p{N}_])(?![\p{L}\p{N}_])",
-    r"|(?<![\p{L}\p{N}_])(?=[\p{L}\p{N}_]))"
-);
-/// Brak granicy słowa jak `\B` w Pythonie.
-const BRAK_GRANICY_SLOWA_PY: &str = concat!(
-    r"(?:(?<=[\p{L}\p{N}_])(?=[\p{L}\p{N}_])",
-    r"|(?<![\p{L}\p{N}_])(?![\p{L}\p{N}_]))"
-);
 
 /// Błąd silnika wyrażeń regularnych (np. przekroczony limit cofania).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,86 +94,8 @@ impl std::fmt::Display for BladWzorca {
 
 impl std::error::Error for BladWzorca {}
 
-/// Zamienia klasy znaków Pythona w wyrażeniu na składnię silnika Rust o tej samej treści.
-fn przetlumacz_wzor(wzor: &str) -> String {
-    let znaki: Vec<char> = wzor.chars().collect();
-    let mut wynik = String::with_capacity(wzor.len() + 64);
-    let mut i = 0;
-    let mut w_klasie = false;
-    while i < znaki.len() {
-        if znaki[i] == '\\' && i + 1 < znaki.len() {
-            let nast = znaki[i + 1];
-            if w_klasie {
-                match nast {
-                    'w' => wynik.push_str(SLOWO_PY),
-                    'd' => wynik.push_str(r"\p{Nd}"),
-                    's' => wynik.push_str(SPACJA_PY),
-                    'W' => wynik.push_str(r"[^\p{L}\p{N}_]"),
-                    'D' => wynik.push_str(r"[^\p{Nd}]"),
-                    'S' => {
-                        wynik.push_str("[^");
-                        wynik.push_str(SPACJA_PY);
-                        wynik.push(']');
-                    }
-                    _ => {
-                        wynik.push('\\');
-                        wynik.push(nast);
-                    }
-                }
-            } else {
-                match nast {
-                    'w' => {
-                        wynik.push('[');
-                        wynik.push_str(SLOWO_PY);
-                        wynik.push(']');
-                    }
-                    'W' => {
-                        wynik.push_str("[^");
-                        wynik.push_str(SLOWO_PY);
-                        wynik.push(']');
-                    }
-                    'd' => wynik.push_str(r"\p{Nd}"),
-                    'D' => wynik.push_str(r"[^\p{Nd}]"),
-                    's' => {
-                        wynik.push('[');
-                        wynik.push_str(SPACJA_PY);
-                        wynik.push(']');
-                    }
-                    'S' => {
-                        wynik.push_str("[^");
-                        wynik.push_str(SPACJA_PY);
-                        wynik.push(']');
-                    }
-                    'b' => wynik.push_str(GRANICA_SLOWA_PY),
-                    'B' => wynik.push_str(BRAK_GRANICY_SLOWA_PY),
-                    _ => {
-                        wynik.push('\\');
-                        wynik.push(nast);
-                    }
-                }
-            }
-            i += 2;
-            continue;
-        }
-        if znaki[i] == '[' && !w_klasie {
-            let kawalek: String = znaki[i..].iter().take(8).collect();
-            if kawalek == r"[^\W\d_]" {
-                wynik.push_str(r"[\p{L}\p{Nl}\p{No}]");
-                i += 8;
-                continue;
-            }
-            w_klasie = true;
-        } else if znaki[i] == ']' && w_klasie {
-            w_klasie = false;
-        }
-        wynik.push(znaki[i]);
-        i += 1;
-    }
-    wynik
-}
-
 fn kompiluj(wzor: &str, nazwa: &str, bez_wielkosci: bool) -> Regex {
-    let przetlumaczony = przetlumacz_wzor(wzor);
+    let przetlumaczony = wzor_py_granice(wzor);
     let mut budowniczy = RegexBuilder::new(&przetlumaczony);
     if bez_wielkosci {
         budowniczy.case_insensitive(true);
@@ -514,7 +418,7 @@ pub fn powitanie_bez_imienia(tekst: &str, imie: &str) -> Result<String, BladWzor
         return Ok(tekst.to_string());
     }
     let wzor = format!(r"\A(\s*)Jestem,\s+({})\b", escape_re(imie));
-    let wzor = przetlumacz_wzor(&wzor);
+    let wzor = wzor_py_granice(&wzor);
     let re = RegexBuilder::new(&wzor)
         .case_insensitive(true)
         .build()

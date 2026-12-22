@@ -8,6 +8,7 @@ pub mod siec;
 pub mod skrot;
 pub mod sqlite;
 pub mod tekst;
+pub mod wzor_py;
 
 use std::io;
 use std::time::Duration;

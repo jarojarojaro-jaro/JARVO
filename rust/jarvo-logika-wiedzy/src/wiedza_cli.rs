@@ -29,6 +29,7 @@ use jarvo_fundament::sciezka::{tekst_sciezki, zlacz, zlacz_wiele};
 use jarvo_fundament::sciezki::{LINUX, Uklad, WINDOWS};
 use jarvo_fundament::sqlite;
 use jarvo_fundament::system;
+use jarvo_fundament::wzor_py::wzor_py;
 
 pub const PROFIL: &str = "jarvo";
 pub const RUTYNY: [&str; 4] = [
@@ -2436,7 +2437,8 @@ pub fn rutyny_ids(app: &Path) -> Result<Vec<String>, Blad> {
     let plik = zlacz_wiele(app, &["profiles", PROFIL, "cron", "jobs.yaml"]);
     let ids = match przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 10) {
         Ok(tekst) => {
-            static WZOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?m){WZOR_ID_RUTYNY}")).unwrap());
+            static WZOR: LazyLock<Regex> =
+                LazyLock::new(|| Regex::new(&format!("(?m){}", wzor_py(WZOR_ID_RUTYNY))).unwrap());
             let mut out = Vec::new();
             for cap in WZOR.captures_iter(&tekst) {
                 if let Some(m) = cap.get(1) {
