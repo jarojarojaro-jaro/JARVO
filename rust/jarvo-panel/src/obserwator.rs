@@ -622,18 +622,7 @@ struct StanSesji {
 }
 
 fn stan_sesji_conn(conn: &Connection, sesje: &[String]) -> Result<StanSesji, BladObs> {
-    if sesje.is_empty() {
-        return Ok(StanSesji::default());
-    }
-    let sql = format!(
-        "SELECT COALESCE(MAX(id), 0), COALESCE(SUM(compacted = 1), 0) FROM messages WHERE session_id IN ({})",
-        sesje_miejsca(sesje.len())
-    );
-    let (max_id, skompaktowane) = conn.query_row(&sql, params_from_iter(parametry_sesji(sesje)), |row| {
-        let max_id: i64 = row.get(0)?;
-        let skompaktowane: i64 = row.get(1)?;
-        Ok((max_id, skompaktowane))
-    })?;
+    let (max_id, skompaktowane) = crate::czytnik::stan_sesji(conn, sesje)?;
     Ok(StanSesji { max_id, skompaktowane })
 }
 

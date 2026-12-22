@@ -15,13 +15,52 @@ struct Stan {
     indeks: bool,
     max_id: i64,
     max_order: i64,
-    odcisk: Odcisk,
+    /// SHA-256 odcisków wszystkich wierszy do `max_id`; nowe wiersze dopisują się na końcu.
+    skrot: Sha256,
+    znak: Option<Znak>,
     /// Skróty tożsamości widocznych wierszy; tylko dla sesji bez pełnego indeksu.
     tozsamosci: HashSet<Odcisk>,
     /// Bez indeksu: wiadomość użytkownika ze streszczeniem kompresji ma tożsamość zależną od rozpakowanej treści.
     nosnik: bool,
     uids: HashSet<String>,
     sesja: SesjaCzytnika,
+}
+
+/// Tani znak wierszy sesji z samych indeksów i licznika zmian Hermesa (`transcript_revision`, który podbijają triggery
+/// przy każdej zmianie treści i metadanych): równy znak = te same wiersze, bez czytania ich z dysku.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Znak {
+    rewizja: i64,
+    wiersze: i64,
+    aktywne: i64,
+    widoczne: i64,
+    kolejnosc: i64,
+}
+
+const SQL_ZNAKU: &str = "SELECT s.transcript_revision, a.n, a.aktywne, w.n, w.kolejnosc FROM sessions s, \
+    (SELECT COUNT(*) AS n, COALESCE(SUM(active), 0) AS aktywne FROM messages \
+        INDEXED BY idx_messages_session_active WHERE session_id = ?1 AND id <= ?2) a, \
+    (SELECT COUNT(*) AS n, COALESCE(SUM(display_order), 0) AS kolejnosc FROM messages \
+        INDEXED BY idx_messages_display_page WHERE session_id = ?1 AND (active = 1 OR compacted = 1) AND id <= ?2) w \
+    WHERE s.id = ?1 AND 2 = (SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' \
+        AND name IN ('messages_transcript_revision_update', 'messages_display_revision_update'))";
+
+/// Znak wierszy o id ≤ `granica`; `None`: baza bez licznika zmian albo indeksów (starszy Hermes), decyduje odcisk.
+fn znak(conn: &Connection, sesja_id: &str, granica: i64) -> Result<Option<Znak>, Blad> {
+    let Ok(mut stmt) = conn.prepare(SQL_ZNAKU) else {
+        return Ok(None);
+    };
+    Ok(stmt
+        .query_row(rusqlite::params![sesja_id, granica], |r| {
+            Ok(Znak {
+                rewizja: r.get(0)?,
+                wiersze: r.get(1)?,
+                aktywne: r.get(2)?,
+                widoczne: r.get(3)?,
+                kolejnosc: r.get(4)?,
+            })
+        })
+        .optional()?)
 }
 
 /// Ile sesji pamięta stan odczytu: rodowód długiej rozmowy po kompresjach ma kilkanaście sesji.
@@ -85,29 +124,29 @@ fn sql_odcisku(kolumny: &HashSet<String>, ma_trigger: bool) -> String {
     } else {
         sql.push_str(&format!(" || {tresc}"));
     }
-    format!("SELECT id, {sql} FROM messages WHERE session_id = ? ORDER BY id")
+    format!("SELECT id, {sql} FROM messages WHERE session_id = ?1 AND id > ?2 AND id <= ?3 ORDER BY id")
 }
 
-/// `(odcisk wierszy o id ≤ granica, odcisk wszystkich, najwyższe id)` w jednym przejściu.
-fn odciski(conn: &Connection, sesja_id: &str, sql: &str, granica: i64) -> Result<(Odcisk, Odcisk, i64), Blad> {
+/// Dopisuje do skrótu odciski wierszy o id w `(od, granica]`; zwraca najwyższe id albo `None`, gdy takich nie ma.
+fn dopisz_odciski(
+    conn: &Connection,
+    sesja_id: &str,
+    sql: &str,
+    od: i64,
+    granica: i64,
+    skrot: &mut Sha256,
+) -> Result<Option<i64>, Blad> {
     let mut stmt = conn.prepare(sql)?;
-    let mut rows = stmt.query([sesja_id])?;
-    let mut skrot = Sha256::new();
-    let mut stary = None;
-    let mut max_id = 0;
+    let mut rows = stmt.query(rusqlite::params![sesja_id, od, granica])?;
+    let mut max_id = None;
     while let Some(row) = rows.next()? {
-        let id: i64 = row.get(0)?;
-        if id > granica && stary.is_none() {
-            stary = Some(skrot.clone().finalize().into());
-        }
+        max_id = Some(row.get(0)?);
         if let ValueRef::Text(t) | ValueRef::Blob(t) = row.get_ref(1)? {
             skrot.update(t);
         }
         skrot.update([0x1e]);
-        max_id = id;
     }
-    let caly: Odcisk = skrot.finalize().into();
-    Ok((stary.unwrap_or(caly), caly, max_id))
+    Ok(max_id)
 }
 
 fn skrot_tozsamosci(r: &Map<String, Value>) -> Odcisk {
@@ -210,13 +249,19 @@ fn doczytaj(
     if stary.kolumny != *kolumny || stary.ma_trigger != ma_trigger {
         return Ok(None);
     }
-    let (przed, caly, max_id) = odciski(conn, sesja_id, &sql_odcisku(kolumny, ma_trigger), stary.max_id)?;
-    if przed != stary.odcisk || max_id < stary.max_id {
-        return Ok(None);
+    let sql = sql_odcisku(kolumny, ma_trigger);
+    let teraz = znak(conn, sesja_id, stary.max_id)?;
+    if teraz.is_none() || teraz != stary.znak {
+        let mut skrot = Sha256::new();
+        dopisz_odciski(conn, sesja_id, &sql, i64::MIN, stary.max_id, &mut skrot)?;
+        if skrot.finalize() != stary.skrot.clone().finalize() {
+            return Ok(None);
+        }
+        stary.znak = teraz;
     }
-    if max_id == stary.max_id {
+    let Some(max_id) = dopisz_odciski(conn, sesja_id, &sql, stary.max_id, i64::MAX, &mut stary.skrot)? else {
         return Ok(Some(stary));
-    }
+    };
     let nowe = pobierz_wiersze(
         conn,
         "SELECT * FROM messages WHERE session_id = ? AND id > ? ORDER BY id ASC",
@@ -227,7 +272,7 @@ fn doczytaj(
     };
     stary.sesja.dopisz(pozycje(nowe, sesja_id, home)?);
     stary.max_id = max_id;
-    stary.odcisk = caly;
+    stary.znak = znak(conn, sesja_id, max_id)?;
     Ok(Some(stary))
 }
 
@@ -239,8 +284,12 @@ fn pelny(
     ma_trigger: bool,
 ) -> Result<Stan, Blad> {
     #[cfg(test)]
-    testy::PELNE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-    let (_, odcisk, max_id) = odciski(conn, sesja_id, &sql_odcisku(&kolumny, ma_trigger), i64::MAX)?;
+    if sesja_id == "s" {
+        testy::PELNE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+    let mut skrot = Sha256::new();
+    let sql = sql_odcisku(&kolumny, ma_trigger);
+    let max_id = dopisz_odciski(conn, sesja_id, &sql, i64::MIN, i64::MAX, &mut skrot)?.unwrap_or(0);
     let indeks = ma_pelny_indeks(conn, sesja_id, &kolumny)?;
     let wiersze = wiersze_widoku(conn, sesja_id)?;
     let mut max_order = 0;
@@ -274,7 +323,8 @@ fn pelny(
         indeks,
         max_id,
         max_order,
-        odcisk,
+        znak: znak(conn, sesja_id, max_id)?,
+        skrot,
         tozsamosci,
         nosnik,
         uids,
@@ -377,6 +427,76 @@ mod testy {
         });
         assert_eq!(PELNE.load(Ordering::SeqCst), 1);
         drop(zapis);
+        std::fs::remove_dir_all(&katalog).unwrap();
+    }
+
+    /// Tani znak zamiast czytania starych wierszy: po każdej zmianie wynik jak pełny odczyt, a dopisek nie czyta całości.
+    #[test]
+    fn znak_wykrywa_kazda_zmiane_starych_wierszy() {
+        let katalog = std::env::temp_dir().join(format!("jarvo-panel-znak-{}", std::process::id()));
+        std::fs::create_dir_all(&katalog).unwrap();
+        let plik = katalog.join("state.db");
+        let conn = Connection::open(&plik).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE sessions(id TEXT PRIMARY KEY, transcript_revision INTEGER NOT NULL DEFAULT 0);
+                 CREATE TABLE messages(id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT,
+                 timestamp REAL, active INT, compacted INT, tool_call_id TEXT, tool_calls TEXT, tool_name
+                 TEXT, effect_disposition TEXT, token_count INTEGER, finish_reason TEXT, reasoning TEXT,
+                 reasoning_content TEXT, reasoning_details TEXT, codex_reasoning_items TEXT,
+                 codex_message_items TEXT, platform_message_id TEXT, observed INTEGER, _compressed_summary
+                 INTEGER, api_content TEXT, display_kind TEXT, display_metadata TEXT, display_identity BLOB,
+                 display_order INTEGER, message_uid TEXT, absorbed_message_uids TEXT, tool_call_uids TEXT,
+                 tool_call_uid TEXT);
+                 CREATE INDEX idx_messages_session_active ON messages(session_id, active, timestamp);
+                 CREATE INDEX idx_messages_display_page ON messages(session_id, display_order, active DESC, id
+                 DESC) WHERE active = 1 OR compacted = 1;
+                 CREATE TRIGGER messages_transcript_revision_update AFTER UPDATE OF role, content, api_content,
+                 tool_calls, tool_call_id, tool_name, reasoning, reasoning_content, reasoning_details ON
+                 messages BEGIN UPDATE sessions SET transcript_revision = transcript_revision + 1 WHERE id =
+                 new.session_id; END;
+                 CREATE TRIGGER messages_display_revision_update AFTER UPDATE OF codex_reasoning_items,
+                 codex_message_items, display_kind, display_metadata ON messages BEGIN UPDATE sessions SET
+                 transcript_revision = transcript_revision + 1 WHERE id = new.session_id; END;
+                 CREATE TRIGGER messages_display_identity_update AFTER UPDATE OF role, content, timestamp,
+                 tool_call_id, tool_calls, tool_name, display_kind ON messages WHEN new.role IS NOT old.role OR
+                 new.content IS NOT old.content OR new.timestamp IS NOT old.timestamp OR new.tool_call_id IS NOT
+                 old.tool_call_id OR new.tool_calls IS NOT old.tool_calls OR new.tool_name IS NOT old.tool_name
+                 OR (new.display_kind IS NOT old.display_kind AND new.role = 'user') BEGIN UPDATE messages SET
+                 display_identity = NULL, display_order = NULL WHERE id = new.id OR ( session_id =
+                 old.session_id AND display_identity = old.display_identity AND (active = 1 OR compacted = 1) );
+                 END;
+                 INSERT INTO sessions(id) VALUES ('z');
+                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 40)
+                 INSERT INTO messages(id, session_id, role, content, timestamp, active, compacted, message_uid,
+                 display_identity, display_order)
+                 SELECT i, 'z', 'user', 'tekst ' || i, i, 1, 0, 'u' || i, CAST('t' || i AS BLOB), i FROM n;",
+        )
+        .unwrap();
+        assert!(znak(&conn, "z", i64::MAX).unwrap().is_some());
+        let zmiany = [
+            "SELECT 1",
+            "INSERT INTO messages(id, session_id, role, content, timestamp, active, compacted, message_uid,
+             display_identity, display_order) VALUES (41, 'z', 'assistant', 'nowa', 41, 1, 0, 'u41', x'41', 41)",
+            "UPDATE messages SET content = 'poprawiona' WHERE id = 7",
+            "UPDATE messages SET display_identity = x'07', display_order = 7 WHERE id = 7",
+            "UPDATE messages SET display_metadata = '{\"a\": 1}' WHERE id = 9",
+            "UPDATE messages SET api_content = 'x' WHERE id = 9",
+            "UPDATE messages SET active = 0, compacted = 1 WHERE id < 20",
+            "UPDATE messages SET compacted = 0 WHERE id = 3",
+            "UPDATE messages SET display_order = 100 WHERE id = 30",
+            "UPDATE messages SET active = 0 WHERE id = 35",
+            "DELETE FROM messages WHERE id = 41",
+            "DELETE FROM messages WHERE id = 25",
+            "INSERT INTO messages(id, session_id, role, content, timestamp, active, compacted, message_uid,
+             display_identity, display_order) VALUES (50, 'z', 'user', 'po usunięciu', 50, 1, 0, 'u50', x'50', 150)",
+        ];
+        for (i, zmiana) in zmiany.iter().enumerate() {
+            conn.execute_batch(zmiana).unwrap();
+            let przyrostowo = czytaj(&conn, &plik, "z", None).unwrap();
+            let calosc = czytaj(&conn, &katalog.join(format!("inny-{i}")), "z", None).unwrap();
+            assert_eq!(przyrostowo.wiersze, calosc.wiersze, "{zmiana}");
+        }
+        drop(conn);
         std::fs::remove_dir_all(&katalog).unwrap();
     }
 }

@@ -475,7 +475,8 @@ impl Sterownik {
                 return (
                     false,
                     ile,
-                    "strona odrzuciła dane logowania (zły login, hasło albo kod); sprawdź je i wpisz od nowa".to_owned(),
+                    "strona odrzuciła dane logowania (zły login, hasło albo kod); sprawdź je i wpisz od nowa"
+                        .to_owned(),
                 );
             }
             let zgubione = if !dialog && !po_limicie {

@@ -486,6 +486,26 @@ fn kolumny_tabeli(conn: &Connection, tabela: &str) -> Result<HashSet<String>, Bl
     Ok(kolumny)
 }
 
+/// (najwyższe id, ile wierszy po kompresji) dla sesji: z indeksów, a w bazie bez nich z wierszy.
+pub(crate) fn stan_sesji(conn: &Connection, sesje: &[String]) -> rusqlite::Result<(i64, i64)> {
+    if sesje.is_empty() {
+        return Ok((0, 0));
+    }
+    let miejsca = vec!["?"; sesje.len()].join(", ");
+    let max_id = conn.query_row(
+        &format!("SELECT COALESCE(MAX(id), 0) FROM messages WHERE session_id IN ({miejsca})"),
+        rusqlite::params_from_iter(sesje),
+        |r| r.get(0),
+    )?;
+    let z_indeksu = format!(
+        "SELECT COUNT(*) FROM messages INDEXED BY idx_messages_display_page \
+         WHERE session_id IN ({miejsca}) AND (active = 1 OR compacted = 1) AND active = 0"
+    );
+    let z_wierszy = format!("SELECT COALESCE(SUM(compacted = 1), 0) FROM messages WHERE session_id IN ({miejsca})");
+    let mut stmt = conn.prepare(&z_indeksu).or_else(|_| conn.prepare(&z_wierszy))?;
+    Ok((max_id, stmt.query_row(rusqlite::params_from_iter(sesje), |r| r.get(0))?))
+}
+
 fn czytaj_zapasowo(conn: &Connection, sesja_id: &str) -> Result<Option<Vec<Value>>, Blad> {
     let istnieje = conn
         .query_row(

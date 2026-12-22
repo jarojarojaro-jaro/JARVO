@@ -3437,22 +3437,7 @@ AND (active = 1 OR compacted = 1) ORDER BY id LIMIT ?"
         let Some(conn) = self.otworz_state(agent) else {
             return (0, 0);
         };
-        let miejsca = vec!["?"; sesje.len()].join(", ");
-        let sql = format!(
-            "SELECT COALESCE(MAX(id), 0), COALESCE(SUM(compacted = 1), 0) FROM messages \
-WHERE session_id IN ({miejsca})"
-        );
-        let args: Vec<SqlValue> = sesje.iter().map(|s| SqlValue::Text(s.clone())).collect();
-        let Ok(mut stmt) = conn.prepare(&sql) else {
-            return (0, 0);
-        };
-        let Ok(mut rows) = stmt.query(params_from_iter(args)) else {
-            return (0, 0);
-        };
-        match rows.next() {
-            Ok(Some(row)) => (row.get::<_, i64>(0).unwrap_or(0), row.get::<_, i64>(1).unwrap_or(0)),
-            _ => (0, 0),
-        }
+        crate::czytnik::stan_sesji(&conn, sesje).unwrap_or((0, 0))
     }
 
     fn steery_po(&self, agent: &str, sesje: &[String], od_ts: f64) -> Vec<String> {
