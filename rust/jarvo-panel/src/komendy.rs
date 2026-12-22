@@ -5,8 +5,8 @@
 //! `hq_rozmowy`, sesje omp w `hq_omp_sesje`, a rzeczy blokujące (SQLite, `state.db`, `omp`, pliki)
 //! idą w `spawn_blocking`. Wywołania Hermesa w procesie panelu idą przez `crate::hermes::wywolaj`
 //! (pomocnik w Pythonie), a okno modelu z lokalnego `config.yaml` profilu i cache; pomocnik `model_info`
-//! odświeża je tylko w tle, nigdy w gorącej ścieżce licznika. Tryb rozmowy, dostawcy lokalni i sekcja
-//! „Na tym komputerze” korzystają z uchwytu `crate::lokalne::Lokalne`.
+//! zasila cache przy starcie i zmianie/wyborze modelu, nigdy w gorącej ścieżce licznika. Tryb rozmowy,
+//! dostawcy lokalni i sekcja „Na tym komputerze” korzystają z uchwytu `crate::lokalne::Lokalne`.
 
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -109,12 +109,15 @@ static LOG_PROMPT_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"API call #\d+: .*?\bin=(\d+)").expect("wzór wywołania API"));
 
 type MapaWartosci = Map<String, Value>;
+type ParaMap = (MapaWartosci, MapaWartosci);
 type KluczZuzycia = (String, Vec<String>);
 type WartoscZuzycia = (Vec<String>, Zuzycie);
 type PamiecZuzycia = HashMap<KluczZuzycia, WartoscZuzycia>;
 type KluczPromptu = (String, String);
 type WartoscPromptu = (i128, u64, i64);
 type PamiecPromptow = HashMap<KluczPromptu, WartoscPromptu>;
+type StatusyDostawcow = HashMap<String, Option<MapaWartosci>>;
+type KandydatModelu = (String, String, String);
 
 static ODSWIEZONE_OMP: LazyLock<Mutex<HashMap<(String, String), Instant>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -729,7 +732,7 @@ fn nazwa_dostawcy(slug: &str) -> String {
     }
 }
 
-fn komunikat_braku_logowania(slug: &str, sposob: &str) -> (String, String) {
+pub(crate) fn komunikat_braku_logowania(slug: &str, sposob: &str) -> (String, String) {
     let nazwa = nazwa_dostawcy(slug);
     let s = bazowy_slug(slug);
     if sposob == "lokalny" || LOKALNI_DOSTAWCY.contains(&s.as_str()) || s.starts_with("local-ai@") {
@@ -960,6 +963,32 @@ fn znajdz_model(dostawcy: &[Dostawca], cel: &str, dostawca: &str) -> WynikZnajdz
     (None, kandydaci)
 }
 
+/// `model_startu` w `trasy_rozmow.py`: „klucz”/„oauth”, gdy wiersz dostawcy w opcjach bramy jest wylogowany.
+pub(crate) fn problem_dostawcy_w_opcjach(opcje: &Value, provider: &str) -> Option<String> {
+    let sl_w = system::py_strip(provider).to_lowercase();
+    let providers = opcje.as_object()?.get("providers")?.as_array()?;
+    let wiersz = providers
+        .iter()
+        .filter_map(Value::as_object)
+        .find(|w| system::py_strip(&vstr(w.get("slug"))).to_lowercase() == sl_w)?;
+    let niezal = matches!(wiersz.get("authenticated"), Some(Value::Bool(false)))
+        || (!wiersz.get("models").is_some_and(prawdziwa) && vstr(wiersz.get("source")) == "canonical");
+    if !niezal {
+        return None;
+    }
+    let sposob = if system::py_strip(&vstr(wiersz.get("auth_type"))).to_lowercase() == "api_key" {
+        "klucz"
+    } else {
+        "oauth"
+    };
+    Some(sposob.to_owned())
+}
+
+/// `znajdz_model(dostawcy_bramy(opcje), cel, dostawca).0` z `komendy.py`.
+pub(crate) fn znajdz_model_z_opcji(opcje: &Value, cel: &str, dostawca: &str) -> Option<Map<String, Value>> {
+    znajdz_model(&dostawcy_bramy(opcje), cel, dostawca).0
+}
+
 fn argumenty_modelu(args: &str) -> ArgModelu {
     let mut a = ArgModelu::default();
     let slowa: Vec<&str> = args.split_whitespace().collect();
@@ -1128,6 +1157,15 @@ async fn sprawdz_dostawce(
     out.insert("sposob".to_owned(), Value::String(sposob.to_owned()));
     out.insert("zewnetrzny".to_owned(), Value::Bool(zewn_wynik));
     Some(out)
+}
+
+/// `sprawdz_dostawce_hermesa(profil, slug, lokalne)`: czy dostawca działa (bez wiersza bramy).
+pub(crate) async fn sprawdz_dostawce_hermesa(
+    profil: &str,
+    slug: &str,
+    lokalne: &crate::lokalne::Lokalne,
+) -> Option<Map<String, Value>> {
+    sprawdz_dostawce(profil, slug, false, "", "", lokalne).await
 }
 
 // ------------------------------------------------------------------------------------------- omp: katalog modeli
@@ -1746,6 +1784,11 @@ fn zuzycie(home: &Path, profil: &str, sesje: &[String]) -> Zuzycie {
     wynik
 }
 
+/// `Czytnik.zuzycie(profil, sesje)["znaki"]`: rozmiar aktywnych wierszy najnowszej sesji.
+pub(crate) fn znaki_rozmowy(home: &Path, profil: &str, sesje: &[String]) -> i64 {
+    zuzycie(home, profil, sesje).znaki
+}
+
 fn linie_py(s: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut start = 0usize;
@@ -1774,7 +1817,7 @@ fn linie_py(s: &str) -> Vec<&str> {
     out
 }
 
-fn prompt_z_logu(home: &Path, profil: &str, sesja: &str) -> i64 {
+pub(crate) fn prompt_z_logu(home: &Path, profil: &str, sesja: &str) -> i64 {
     if sesja.is_empty() {
         return 0;
     }
@@ -1934,7 +1977,7 @@ fn wybor_czlonka(
     if d.is_empty() { Ok(None) } else { Ok(Some(d)) }
 }
 
-fn profil_model(home: &Path, agent: &str) -> (String, String) {
+pub(crate) fn profil_model(home: &Path, agent: &str) -> (String, String) {
     let plik = home.join("profiles").join(agent).join("config.yaml");
     let Ok(tekst) = std::fs::read_to_string(&plik) else {
         return (String::new(), String::new());
@@ -2016,14 +2059,18 @@ fn tryb_dane_sync(
     }))
 }
 
+fn status_potrzebny(stan: &Stan, dane: &TrybDane) -> bool {
+    !dane.dost.is_empty()
+        && dane.dost != LOKALNY
+        && !dane.mial_provider
+        && stan.lokalne.ustawienie().get("wlaczony").is_some_and(prawdziwa)
+}
+
 async fn tryb_z_danych(stan: &Stan, agent: &str, dane: &TrybDane) -> Value {
     let mut dost = dane.dost.clone();
     let mut model = dane.model.clone();
-    if !dost.is_empty()
-        && dost != LOKALNY
-        && !dane.mial_provider
-        && stan.lokalne.ustawienie().get("wlaczony").is_some_and(prawdziwa)
-        && let Some(st_d) = sprawdz_dostawce_cached(stan, agent, &dost).await
+    if status_potrzebny(stan, dane)
+        && let Some(st_d) = status_dostawcy(stan, agent, &dost)
         && matches!(st_d.get("dziala"), Some(Value::Bool(false)))
         && let Some(zast) = stan.lokalne.model_lokalny("").await
         && vstr(zast.get("provider")) == LOKALNY
@@ -2037,25 +2084,31 @@ async fn tryb_z_danych(stan: &Stan, agent: &str, dane: &TrybDane) -> Value {
     stan.lokalne.tryb_dla(&model, &dost, &dane.wybor).await
 }
 
-async fn sprawdz_dostawce_cached(stan: &Stan, agent: &str, slug: &str) -> Option<Map<String, Value>> {
-    let klucz = format!("{agent}\u{0}{slug}");
-    let teraz = monotonic_s();
-    {
-        let g = zablokuj(&stan.status_dostawcow);
-        if let Some((t, v)) = g.get(&klucz)
-            && teraz - *t < 60.0
-        {
-            return v.clone();
-        }
+fn status_dostawcy(stan: &Stan, agent: &str, slug: &str) -> Option<Map<String, Value>> {
+    let klucz = format!("{agent}\u{0}{}", bazowy_slug(slug));
+    let g = zablokuj(&stan.status_dostawcow);
+    g.get(&klucz).cloned().flatten()
+}
+
+fn zapisz_status_dostawcy(stan: &Stan, agent: &str, slug: &str, wynik: &Option<Map<String, Value>>) {
+    let klucz = format!("{agent}\u{0}{}", bazowy_slug(slug));
+    let mut g = zablokuj(&stan.status_dostawcow);
+    if g.len() > 128 {
+        g.clear();
     }
-    let wynik = sprawdz_dostawce(agent, slug, false, "", "", &stan.lokalne).await;
-    {
-        let mut g = zablokuj(&stan.status_dostawcow);
-        if g.len() > 128 {
-            g.clear();
-        }
-        g.insert(klucz, (teraz, wynik.clone()));
-    }
+    g.insert(klucz, wynik.clone());
+}
+
+async fn sprawdz_dostawce_z_cache(
+    stan: &Stan,
+    profil: &str,
+    slug: &str,
+    zewnetrzny: bool,
+    api_url: &str,
+    auth_type: &str,
+) -> Option<Map<String, Value>> {
+    let wynik = sprawdz_dostawce(profil, slug, zewnetrzny, api_url, auth_type, &stan.lokalne).await;
+    zapisz_status_dostawcy(stan, profil, slug, &wynik);
     wynik
 }
 
@@ -2139,7 +2192,7 @@ fn uzycie_hermes_sync(
     Ok(out)
 }
 
-type WynikZuzyciaHermesa = Result<(MapaWartosci, MapaWartosci), BladSqlite>;
+type WynikZuzyciaHermesa = Result<ParaMap, BladSqlite>;
 
 fn zuzycie_hermes_sync(
     home: &Path,
@@ -2233,7 +2286,7 @@ fn odczyt_kontekstu_z_configu(dane: &serde_yaml::Value, provider: &str, model: &
         .unwrap_or(0)
 }
 
-fn okno_modelu(home: &Path, profil: &str, wybrany: Option<&Map<String, Value>>) -> Map<String, Value> {
+pub(crate) fn okno_modelu(home: &Path, profil: &str, wybrany: Option<&Map<String, Value>>) -> Map<String, Value> {
     let plik = home.join("profiles").join(profil).join("config.yaml");
     let dane = std::fs::read_to_string(&plik)
         .ok()
@@ -2287,8 +2340,36 @@ fn model_supports_fast_mode(model: &str) -> bool {
         || m.starts_with("grok-")
 }
 
+async fn pobierz_model_info(agent: &str, model: &str, provider: &str) -> Option<Map<String, Value>> {
+    match hermes_wywolaj(
+        "model_info",
+        json!({"profil": agent, "model": model, "provider": provider}),
+    )
+    .await
+    {
+        Ok(Value::Object(m)) => Some(m),
+        _ => None,
+    }
+}
+
+fn zapisz_model_info(stan: &Stan, klucz: KluczOkna, m: &Map<String, Value>) {
+    let teraz = monotonic_s();
+    let mut g = zablokuj(&stan.okna);
+    let wpis = g.entry(klucz).or_insert_with(|| (teraz, Map::new()));
+    for k in ["model", "provider", "okno", "fast_dostepny"] {
+        if let Some(v) = m.get(k) {
+            wpis.1.insert(k.to_owned(), v.clone());
+        }
+    }
+    wpis.0 = teraz;
+}
+
+fn pomocnik_dostepny() -> bool {
+    std::env::var_os("JARVO_HERMES_PYTHON").is_some_and(|p| !p.is_empty())
+}
+
 fn odswiez_model_info_w_tle(stan: &Stan, agent: &str, model: &str, provider: &str, klucz_okna: KluczOkna) {
-    if model.is_empty() {
+    if !pomocnik_dostepny() {
         return;
     }
     let id = format!("{agent}\u{0}{model}\u{0}{provider}");
@@ -2298,29 +2379,174 @@ fn odswiez_model_info_w_tle(stan: &Stan, agent: &str, model: &str, provider: &st
             return;
         }
     }
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        zablokuj(&stan.model_info_trwa).remove(&id);
+        return;
+    };
     let stan2 = stan.clone();
     let agent_own = agent.to_owned();
     let model_own = model.to_owned();
     let provider_own = provider.to_owned();
-    tokio::spawn(async move {
-        if let Ok(Value::Object(m)) = hermes_wywolaj(
-            "model_info",
-            json!({"profil": agent_own, "model": model_own, "provider": provider_own}),
-        )
-        .await
-        {
-            let teraz = monotonic_s();
-            let mut g = zablokuj(&stan2.okna);
-            if let Some((t, mapa)) = g.get_mut(&klucz_okna) {
-                for k in ["model", "provider", "okno", "fast_dostepny"] {
-                    if let Some(v) = m.get(k) {
-                        mapa.insert(k.to_owned(), v.clone());
-                    }
-                }
-                *t = teraz;
-            }
+    handle.spawn(async move {
+        if let Some(m) = pobierz_model_info(&agent_own, &model_own, &provider_own).await {
+            zapisz_model_info(&stan2, klucz_okna, &m);
         }
         zablokuj(&stan2.model_info_trwa).remove(&id);
+    });
+}
+
+#[derive(Default)]
+struct Podgrzanie {
+    modele: Vec<KandydatModelu>,
+    dostawcy: Vec<(String, String)>,
+}
+
+fn zbierz_do_podgrzania(home: &Path) -> Podgrzanie {
+    let mut out = Podgrzanie::default();
+    let mut widziane = HashSet::new();
+    let mut widziani_dostawcy = HashSet::new();
+    let profiles = home.join("profiles");
+    if let Ok(entries) = std::fs::read_dir(&profiles) {
+        for entry in entries.flatten() {
+            let Some(agent) = entry.file_name().to_str().map(str::to_owned) else {
+                continue;
+            };
+            if !hq_agenci::profil_pasuje(&agent) {
+                continue;
+            }
+            let dir = entry.path();
+            if !dir.is_dir() || !dir.join("config.yaml").is_file() {
+                continue;
+            }
+            let (provider, model) = profil_model(home, &agent);
+            if provider.is_empty() && model.is_empty() {
+                continue;
+            }
+            if widziane.insert((agent.clone(), String::new(), String::new())) {
+                out.modele.push((agent.clone(), String::new(), String::new()));
+            }
+            if agent == "jarvo" {
+                let slug = system::py_strip(&provider).to_lowercase();
+                let slug = slug.strip_prefix("custom:").unwrap_or(slug.as_str()).to_owned();
+                if !slug.is_empty() && widziani_dostawcy.insert((agent.clone(), slug.clone())) {
+                    out.dostawcy.push((agent, slug));
+                }
+            }
+        }
+    }
+    let sciezka = hq_hq_core::jarvo_dir(home, std::env::var("JARVO_DATA_DIR").ok().as_deref())
+        .join("state")
+        .join("rozmowy.db");
+    if sciezka.is_file()
+        && let Ok(conn) = jarvo_rdzen::fundament::sqlite::otworz_ro(&sciezka, Duration::from_secs(1))
+        && let Ok(mut stmt) = conn.prepare("SELECT klucz, wartosc FROM meta WHERE klucz LIKE 'model:%'")
+        && let Ok(wiersze) = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+    {
+        for (klucz, wartosc) in wiersze.flatten() {
+            let Some((_, agent)) = klucz.rsplit_once(':') else {
+                continue;
+            };
+            if !hq_agenci::profil_pasuje(agent) {
+                continue;
+            }
+            let Ok(Value::Object(mapa)) = serde_json::from_str::<Value>(&wartosc) else {
+                continue;
+            };
+            let model = vstr(mapa.get("model"));
+            if model.is_empty() {
+                continue;
+            }
+            let provider = vstr(mapa.get("provider"));
+            if widziane.insert((agent.to_owned(), model.clone(), provider.clone())) {
+                out.modele.push((agent.to_owned(), model, provider.clone()));
+            }
+            if agent == "jarvo" {
+                let slug = system::py_strip(&provider).to_lowercase();
+                let slug = slug.strip_prefix("custom:").unwrap_or(slug.as_str()).to_owned();
+                if !slug.is_empty() && widziani_dostawcy.insert((agent.to_owned(), slug.clone())) {
+                    out.dostawcy.push((agent.to_owned(), slug));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn przygotuj_cache_startowy(stan: &Stan, dane: &Podgrzanie) {
+    let home = stan.rej.home();
+    let teraz = monotonic_s();
+    let mut wpisy: Vec<(KluczOkna, Map<String, Value>)> = Vec::new();
+    for (agent, model, provider) in &dane.modele {
+        let klucz = if model.is_empty() {
+            (agent.clone(), None, None)
+        } else {
+            (agent.clone(), Some(model.clone()), Some(provider.clone()))
+        };
+        let wybrany = if model.is_empty() {
+            None
+        } else {
+            let mut m = Map::new();
+            m.insert("model".to_owned(), Value::String(model.clone()));
+            m.insert("provider".to_owned(), Value::String(provider.clone()));
+            Some(m)
+        };
+        let mapa = okno_modelu(home, agent, wybrany.as_ref());
+        if model.is_empty() {
+            let rm = vstr(mapa.get("model"));
+            let rp = vstr(mapa.get("provider"));
+            if !rm.is_empty() {
+                wpisy.push(((agent.clone(), Some(rm), Some(rp)), mapa.clone()));
+            }
+        }
+        wpisy.push((klucz, mapa));
+    }
+    let mut g = zablokuj(&stan.okna);
+    for (klucz, mapa) in wpisy {
+        g.entry(klucz).or_insert((teraz, mapa));
+    }
+}
+
+async fn podgrzej_cache(stan: Stan, dane: Podgrzanie) {
+    let Podgrzanie { modele, dostawcy } = dane;
+    if pomocnik_dostepny() {
+        for (agent, model, provider) in modele {
+            let id = format!("{agent}\u{0}{model}\u{0}{provider}");
+            {
+                let mut g = zablokuj(&stan.model_info_trwa);
+                if !g.insert(id.clone()) {
+                    continue;
+                }
+            }
+            if let Some(m) = pobierz_model_info(&agent, &model, &provider).await {
+                if model.is_empty() {
+                    zapisz_model_info(&stan, (agent.clone(), None, None), &m);
+                    let rm = vstr(m.get("model"));
+                    let rp = vstr(m.get("provider"));
+                    if !rm.is_empty() {
+                        zapisz_model_info(&stan, (agent.clone(), Some(rm), Some(rp)), &m);
+                    }
+                } else {
+                    zapisz_model_info(&stan, (agent, Some(model), Some(provider)), &m);
+                }
+            }
+            zablokuj(&stan.model_info_trwa).remove(&id);
+        }
+    }
+    for (agent, slug) in dostawcy {
+        if slug.is_empty() || slug == "moa" || slug == LOKALNY {
+            continue;
+        }
+        let _ = sprawdz_dostawce_z_cache(&stan, &agent, &slug, false, "", "").await;
+    }
+}
+
+fn podgrzej_cache_w_tle(stan: &Stan, dane: Podgrzanie) {
+    let Ok(handle) = tokio::runtime::Handle::try_current() else {
+        return;
+    };
+    let stan2 = stan.clone();
+    handle.spawn(async move {
+        podgrzej_cache(stan2, dane).await;
     });
 }
 
@@ -2370,7 +2596,7 @@ struct Stan {
     omp_katalogi: Arc<Mutex<HashMap<String, KatalogOmp>>>,
     omp_trwa: Arc<Mutex<HashSet<(String, String)>>>,
     odswiezone: Arc<Mutex<HashMap<String, f64>>>,
-    status_dostawcow: Arc<Mutex<HashMap<String, (f64, Option<Map<String, Value>>)>>>,
+    status_dostawcow: Arc<Mutex<StatusyDostawcow>>,
     model_info_trwa: Arc<Mutex<HashSet<String>>>,
     w_locie: Arc<TokioMutex<WLocieMap>>,
 }
@@ -2379,6 +2605,8 @@ enum BladAkcji {
     Http(Response),
     Sqlite,
 }
+
+type WynikZuzyciaAkcji = Result<ParaMap, BladAkcji>;
 
 impl From<BladSqlite> for BladAkcji {
     fn from(_blad: BladSqlite) -> Self {
@@ -2905,7 +3133,7 @@ async fn licznik(stan: &Stan, k: &Kontekst) -> Map<String, Value> {
             w_tle(move || {
                 z_baza(
                     &home2,
-                    |db, _k| -> Result<(Map<String, Value>, Map<String, Value>), BladAkcji> {
+                    |db, _k| -> WynikZuzyciaAkcji {
                         Ok(zuzycie_hermes_sync(&home2, db, db.polaczenie(), &wid2, &agent2, lekki)?)
                     },
                 )
@@ -2948,9 +3176,6 @@ async fn licznik(stan: &Stan, k: &Kontekst) -> Map<String, Value> {
     };
     let model = vstr(okno_mapa.get("model"));
     let provider = vstr(okno_mapa.get("provider"));
-    if trzeba_okna && !model.is_empty() {
-        odswiez_model_info_w_tle(stan, &k.agent, &model, &provider, klucz_okna.clone());
-    }
     let mut okno = int_or_zero(okno_mapa.get("okno"));
     let fast_dostepny = prawda(okno_mapa.get("fast_dostepny"));
     if let Some(uruchomione) = tryb_info
@@ -3278,7 +3503,12 @@ async fn tryb_watku_async(stan: &Stan, wid: &str, agent: &str) -> Result<Value, 
     })
     .await;
     match wynik {
-        Ok(Some(dane)) => Ok(tryb_z_danych(stan, agent, &dane).await),
+        Ok(Some(dane)) => {
+            if status_potrzebny(stan, &dane) {
+                let _ = sprawdz_dostawce_z_cache(stan, agent, &dane.dost, false, "", "").await;
+            }
+            Ok(tryb_z_danych(stan, agent, &dane).await)
+        }
         Ok(None) => Ok(nie_jarvo_tryb()),
         Err(e) => Err(blad_z_akcji(e)),
     }
@@ -3420,20 +3650,20 @@ fn model_entry(
 }
 
 async fn odfiltruj_dostawcow(
+    stan: &Stan,
     profil: &str,
     surowi: Vec<Dostawca>,
-    lokalne: &crate::lokalne::Lokalne,
 ) -> (Vec<Dostawca>, Vec<Map<String, Value>>) {
     let mut dzialaja = Vec::new();
     let mut niezal = Vec::new();
     for mut dost in surowi {
-        let st = sprawdz_dostawce(
+        let st = sprawdz_dostawce_z_cache(
+            stan,
             profil,
             &dost.slug,
             dost.zewnetrzny,
             &dost.api_url,
             &dost.auth_type,
-            lokalne,
         )
         .await;
         if let Some(st) = st.as_ref()
@@ -3592,7 +3822,7 @@ async fn opcje(stan: &Stan, k: &Kontekst) -> Result<Map<String, Value>, Response
         let opcje_opt = opcje_hermesa(stan, k, false, &aktywny_slug).await;
         niepelne = opcje_opt.is_none();
         let surowi = opcje_opt.as_ref().map(dostawcy_bramy).unwrap_or_default();
-        let (dostawcy, odrzuceni) = odfiltruj_dostawcow(&k.agent, surowi, &stan.lokalne).await;
+        let (dostawcy, odrzuceni) = odfiltruj_dostawcow(stan, &k.agent, surowi).await;
         for dost in dostawcy.iter().take(DOSTAWCY_MAKS) {
             nazwy.insert(dost.slug.clone(), dost.nazwa.clone());
             if dost.zewnetrzny || czy_zewnetrzny(&dost.slug, None) {
@@ -3725,7 +3955,7 @@ async fn opcje(stan: &Stan, k: &Kontekst) -> Result<Map<String, Value>, Response
                 m.insert("dziala".to_owned(), Value::Bool(false));
                 Some(m)
             } else if !slug.is_empty() {
-                sprawdz_dostawce(&k.agent, &slug, czy_zewnetrzny(&slug, None), "", "", &stan.lokalne).await
+                sprawdz_dostawce_z_cache(stan, &k.agent, &slug, czy_zewnetrzny(&slug, None), "", "").await
             } else {
                 None
             };
@@ -3978,7 +4208,7 @@ async fn model_cmd(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Respo
     }
     let mut opcje_opt = opcje_hermesa(stan, k, a.odswiez, &a.dostawca).await;
     let surowi = opcje_opt.as_ref().map(dostawcy_bramy).unwrap_or_default();
-    let (mut dostawcy, odrzuceni) = odfiltruj_dostawcow(&k.agent, surowi, &stan.lokalne).await;
+    let (mut dostawcy, odrzuceni) = odfiltruj_dostawcow(stan, &k.agent, surowi).await;
     let mut niezal_mapa: HashMap<String, Map<String, Value>> = HashMap::new();
     for x in &odrzuceni {
         niezal_mapa.insert(vstr(x.get("slug")).to_lowercase(), x.clone());
@@ -3993,15 +4223,9 @@ async fn model_cmd(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Respo
         let mut st_a = niezal_mapa.get(&sl_a).cloned();
         if st_a.is_none()
             && !dostawcy.iter().any(|x| x.slug.to_lowercase() == sl_a)
-            && let Some(sp) = sprawdz_dostawce(
-                &k.agent,
-                &a.dostawca,
-                czy_zewnetrzny(&a.dostawca, None),
-                "",
-                "",
-                &stan.lokalne,
-            )
-            .await
+            && let Some(sp) =
+                sprawdz_dostawce_z_cache(stan, &k.agent, &a.dostawca, czy_zewnetrzny(&a.dostawca, None), "", "")
+                    .await
             && !prawda(sp.get("dziala"))
         {
             let mut m = Map::new();
@@ -4278,6 +4502,9 @@ async fn model_cmd(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Respo
                 return Err(blad_z_akcji(e));
             }
         }
+        let klucz = (k.agent.clone(), None, None);
+        zablokuj(&stan.okna).remove(&klucz);
+        odswiez_model_info_w_tle(stan, &k.agent, &model, &provider, klucz);
         return Ok(Wynik::nowy().linia(
             &format!(
                 "Domyślny model agenta {}: {}. Działa od następnej wiadomości we wszystkich rozmowach z nim.",
@@ -4323,6 +4550,17 @@ async fn model_cmd(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Respo
     if let Err(e) = r {
         return Err(blad_z_akcji(e));
     }
+    let cel_model = vstr(cel.get("model"));
+    let cel_provider = vstr(cel.get("provider"));
+    let klucz = if domyslny_wybor {
+        (k.agent.clone(), None, None)
+    } else {
+        (k.agent.clone(), Some(cel_model.clone()), Some(cel_provider.clone()))
+    };
+    if domyslny_wybor {
+        zablokuj(&stan.okna).remove(&klucz);
+    }
+    odswiez_model_info_w_tle(stan, &k.agent, &cel_model, &cel_provider, klucz);
     let na_stale = kod(&format!(
         "/model {} --provider {} --global",
         vstr(cel.get("model")),
@@ -5900,6 +6138,7 @@ async fn komenda_route(State(stan): State<Stan>, request: Request) -> Response {
 /// Trasy komend bez prefiksu wtyczki: `GET /komendy`, `POST /komendy`, `GET /rozmowy/{wid}/licznik`,
 /// `GET /rozmowy/{wid}/opcje` i `GET /opcje`.
 pub(crate) fn router(rej: crate::rejestr::Rejestr, lokalne: crate::lokalne::Lokalne) -> Router {
+    let home = rej.home().to_path_buf();
     let stan = Stan {
         rej: Arc::new(rej),
         lokalne,
@@ -5911,6 +6150,9 @@ pub(crate) fn router(rej: crate::rejestr::Rejestr, lokalne: crate::lokalne::Loka
         model_info_trwa: Arc::new(Mutex::new(HashSet::new())),
         w_locie: Arc::new(TokioMutex::new(HashMap::new())),
     };
+    let dane = zbierz_do_podgrzania(&home);
+    przygotuj_cache_startowy(&stan, &dane);
+    podgrzej_cache_w_tle(&stan, dane);
     Router::new()
         .route("/komendy", get(lista_komend).post(komenda_route))
         .route("/rozmowy/{wid}/licznik", get(licznik_route))
