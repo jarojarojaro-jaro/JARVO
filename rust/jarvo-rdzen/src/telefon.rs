@@ -2582,7 +2582,8 @@ mod testy {
                 Some(io::ErrorKind::Interrupted)
             ));
             let mut przerwanie = || Err(io::ErrorKind::Interrupted.into());
-            let blad = powloka("/bin/true", "a", "x", &mut przerwanie).unwrap_err();
+            let skrypt_str = skrypt.to_str().expect("ścieżka skryptu");
+            let blad = powloka(skrypt_str, "a", "x", &mut przerwanie).unwrap_err();
             assert!(matches!(
                 blad.zrodlo_systemu().map(io::Error::kind),
                 Some(io::ErrorKind::Interrupted)
