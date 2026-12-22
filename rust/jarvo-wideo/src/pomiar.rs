@@ -1767,7 +1767,7 @@ pub fn dekoduj_obraz(dane: &[u8]) -> Result<ObrazRgb, BladSkryptu> {
     Err(traceback("OSError", "nieznany format obrazu (PNG/JPEG)"))
 }
 
-fn cubic_filter(x: f64, a: f64) -> f64 {
+pub(crate) fn cubic_filter(x: f64, a: f64) -> f64 {
     let x = x.abs();
     if x < 1.0 {
         ((a + 2.0) * x - (a + 3.0)) * x * x + 1.0
@@ -1778,7 +1778,7 @@ fn cubic_filter(x: f64, a: f64) -> f64 {
     }
 }
 
-fn wspolczynniki(in_size: usize, out_size: usize) -> Vec<Vec<(usize, f64)>> {
+pub(crate) fn wspolczynniki(in_size: usize, out_size: usize) -> Vec<Vec<(usize, f64)>> {
     if in_size == 0 || out_size == 0 {
         return Vec::new();
     }
@@ -1815,7 +1815,7 @@ fn wspolczynniki(in_size: usize, out_size: usize) -> Vec<Vec<(usize, f64)>> {
     out
 }
 
-fn clip8(x: f64) -> u8 {
+pub(crate) fn clip8(x: f64) -> u8 {
     let v = (x + 0.5) as i64;
     if v < 0 {
         0
