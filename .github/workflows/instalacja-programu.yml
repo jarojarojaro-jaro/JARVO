@@ -70,7 +70,7 @@ jobs:
 
   instalacja:
     needs: budowa
-    if: github.ref == 'refs/heads/proba/instalacja'
+    if: github.ref == 'refs/heads/proba/instalacja' || github.ref == 'refs/heads/proba/serwer-front'
     strategy:
       fail-fast: false
       max-parallel: 1
