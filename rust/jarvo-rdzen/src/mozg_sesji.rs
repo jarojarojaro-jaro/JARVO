@@ -1337,7 +1337,7 @@ pub fn czekajace(cfg: &Konfig) -> Map<String, Value> {
     let Ok(tekst) = czytaj_tekst_utf8(&p) else {
         return Map::new();
     };
-    match serde_json::from_str::<Value>(&tekst) {
+    match crate::fundament::json::loads(&tekst) {
         Ok(Value::Object(mapa)) => mapa,
         _ => Map::new(),
     }
@@ -1635,7 +1635,7 @@ fn regex_tresci_linkow(tekst: &str) -> Vec<String> {
 /// także dla uciętego JSON.
 pub fn tresci_linkow(surowy: &Value) -> Vec<String> {
     if let Value::String(s) = surowy
-        && let Ok(dane) = serde_json::from_str::<Value>(s)
+        && let Ok(dane) = crate::fundament::json::loads(s)
         && let Value::Object(mapa) = dane
     {
         let linki = mapa.get("linki");
@@ -1729,7 +1729,7 @@ pub fn ostatnie(cfg: &Konfig) -> Result<HashSet<String>, Blad> {
     let wybrane = wycinek_od(&linie, -cfg.powtorka_tur);
     let mut out = HashSet::new();
     for l in wybrane {
-        let Ok(dane) = serde_json::from_str::<Value>(l) else {
+        let Ok(dane) = crate::fundament::json::loads(l) else {
             continue;
         };
         let notatki = pobierz(&dane, "notatki")?;
@@ -1964,7 +1964,7 @@ fn ranking_zewnetrzny_ogolne<E: From<Blad>>(
         Err(_) => return Ok(()),
     };
     let dokument = if tekst.is_empty() { "{}" } else { tekst };
-    let Ok(dane_json) = serde_json::from_str::<Value>(dokument) else {
+    let Ok(dane_json) = crate::fundament::json::loads(dokument) else {
         return Ok(());
     };
     let Value::Object(mapa) = dane_json else {
@@ -2665,7 +2665,7 @@ pub fn stan<W: Wiedza>(w: &W, cfg: &Konfig) -> Result<Value, W::Blad> {
     if let Some(tekst) = tekst {
         let linie: Vec<&str> = linie_pythona(&tekst);
         if let Some(ostatnia) = linie.last()
-            && let Ok(dane) = serde_json::from_str::<Value>(ostatnia)
+            && let Ok(dane) = crate::fundament::json::loads(ostatnia)
             && prawdziwa(&dane)
         {
             if !dane.is_object() {
@@ -3620,7 +3620,7 @@ mod testy {
         assert!(!sciezki.iter().any(|s| s == "log" || s == "decyzje/_hub"));
         let dziennik = fs::read_to_string(cfg.stan.join(DZIENNIK)).unwrap();
         let ostatni = dziennik.lines().last().unwrap();
-        let wpis: Value = serde_json::from_str(ostatni).unwrap();
+        let wpis: Value = crate::fundament::json::loads(ostatni).unwrap();
         assert_eq!(wpis["notatki"], serde_json::to_value(&sciezki).unwrap());
         assert_eq!(wpis["sesja"], "gpu");
         assert!(wpis["ms"].as_f64().unwrap() >= 0.0);
@@ -3849,7 +3849,8 @@ mod testy {
         let r = sprawdz_linki(&cfg, &[], "", &mut bez_przerwania()).unwrap();
         assert_eq!(r["gotowe"], json!(["status/2122702684985938356"]));
         assert!(!fs::read_to_string(&zrodla).unwrap().contains("?s=52 (Telegram"));
-        let czek: Value = serde_json::from_str(&fs::read_to_string(cfg.stan.join(CZEKAJACE)).unwrap()).unwrap();
+        let czek: Value =
+            crate::fundament::json::loads(&fs::read_to_string(cfg.stan.join(CZEKAJACE)).unwrap()).unwrap();
         assert_eq!(czek, json!({}));
     }
 
@@ -4089,7 +4090,7 @@ mod testy {
         assert_eq!(r["graf"], json!(true));
         let r2 = odswiez_po_turze(&silnik, &cfg, None, 30.0).unwrap();
         assert_eq!(r2["graf"], json!(false));
-        let g: Value = serde_json::from_str(&fs::read_to_string(&graf_path).unwrap()).unwrap();
+        let g: Value = crate::fundament::json::loads(&fs::read_to_string(&graf_path).unwrap()).unwrap();
         let wezly = g["wezly"].as_array().unwrap();
         let hub = wezly.iter().find(|w| w["id"].as_str() == Some("decyzje/_hub")).unwrap();
         assert_eq!(hub["hub"], json!(true));

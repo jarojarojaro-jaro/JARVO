@@ -16,7 +16,7 @@ use std::time::Duration;
 use serde_json::{Map, Value};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::fundament::json::{dumps, prawdziwa, typ_pythona};
+use crate::fundament::json::{dumps, kody_z_napisu, loads, napis_z_kodow, prawdziwa, typ_pythona};
 use crate::fundament::proces;
 use crate::fundament::sciezka::rodzic_pathlib as rodzic_path;
 use crate::fundament::skrot::sha256_hex;
@@ -59,99 +59,6 @@ pub const ENV: &str = "Environment";
 pub const REG_SZ: i64 = 1;
 /// Typ wartości tekstowej z rozwijaniem zmiennych w rejestrze Windows.
 pub const REG_EXPAND_SZ: i64 = 2;
-
-/// Znacznik samotnego surrogatu w napisie rdzenia (para z U+E000..U+E7FF).
-const ZNACZNIK_SURROGATU: char = '\u{fffe}';
-
-/// Kody znaków Pythona (także samotne surrogaty) do napisu rdzenia.
-pub fn napis_z_kodow(kody: &[u32]) -> String {
-    let mut wynik = String::new();
-    for &kod in kody {
-        if (0xd800..=0xdfff).contains(&kod) {
-            wynik.push(ZNACZNIK_SURROGATU);
-            if let Some(z) = char::from_u32(0xe000 + (kod - 0xd800)) {
-                wynik.push(z);
-            }
-        } else if let Some(z) = char::from_u32(kod) {
-            wynik.push(z);
-        }
-    }
-    wynik
-}
-
-/// Odwrotność `napis_z_kodow`.
-pub fn kody_z_napisu(s: &str) -> Vec<u32> {
-    let mut wynik = Vec::with_capacity(s.len());
-    let mut znaki = s.chars().peekable();
-    while let Some(z) = znaki.next() {
-        if z == ZNACZNIK_SURROGATU
-            && let Some(&d) = znaki.peek()
-            && ('\u{e000}'..='\u{e7ff}').contains(&d)
-        {
-            znaki.next();
-            wynik.push(0xd800 + (d as u32 - 0xe000));
-        } else {
-            wynik.push(z as u32);
-        }
-    }
-    wynik
-}
-
-/// WTF-8 (`encode("utf-8", "surrogatepass")`) do napisu rdzenia.
-pub fn napis_z_wtf8(bajty: &[u8]) -> String {
-    let mut kody = Vec::new();
-    let mut i = 0;
-    while i < bajty.len() {
-        if bajty[i] == 0xed
-            && i + 2 < bajty.len()
-            && (0xa0..=0xbf).contains(&bajty[i + 1])
-            && (0x80..=0xbf).contains(&bajty[i + 2])
-        {
-            kody.push(0xd800 + (((bajty[i + 1] as u32 - 0xa0) << 6) | (bajty[i + 2] as u32 - 0x80)));
-            i += 3;
-            continue;
-        }
-        let ok = match std::str::from_utf8(&bajty[i..]) {
-            Ok(s) => {
-                kody.extend(s.chars().map(|c| c as u32));
-                break;
-            }
-            Err(e) => e.valid_up_to(),
-        };
-        if ok == 0 {
-            kody.push(0xfffd);
-            i += 1;
-        } else {
-            let s = std::str::from_utf8(&bajty[i..i + ok]).unwrap_or("");
-            kody.extend(s.chars().map(|c| c as u32));
-            i += ok;
-        }
-    }
-    napis_z_kodow(&kody)
-}
-
-/// Napis rdzenia do WTF-8 (`decode("utf-8", "surrogatepass")` w wiązaniu).
-pub fn wtf8_z_napisu(s: &str) -> Vec<u8> {
-    let mut out = Vec::new();
-    for kod in kody_z_napisu(s) {
-        if kod <= 0x7f {
-            out.push(kod as u8);
-        } else if kod <= 0x7ff {
-            out.push(0xc0 | (kod >> 6) as u8);
-            out.push(0x80 | (kod & 0x3f) as u8);
-        } else if kod <= 0xffff {
-            out.push(0xe0 | (kod >> 12) as u8);
-            out.push(0x80 | ((kod >> 6) & 0x3f) as u8);
-            out.push(0x80 | (kod & 0x3f) as u8);
-        } else if kod <= 0x10ffff {
-            out.push(0xf0 | (kod >> 18) as u8);
-            out.push(0x80 | ((kod >> 12) & 0x3f) as u8);
-            out.push(0x80 | ((kod >> 6) & 0x3f) as u8);
-            out.push(0x80 | (kod & 0x3f) as u8);
-        }
-    }
-    out
-}
 
 fn napis_z_bajtow(bajty: &[u8]) -> String {
     let mut kody = Vec::new();
@@ -348,13 +255,7 @@ pub fn uruchom_domyslnie(
 }
 
 fn ma_znacznik_tekstu(s: &str) -> bool {
-    let mut znaki = s.chars().peekable();
-    while let Some(z) = znaki.next() {
-        if z == ZNACZNIK_SURROGATU && znaki.peek().is_some_and(|d| ('\u{e000}'..='\u{e7ff}').contains(d)) {
-            return true;
-        }
-    }
-    false
+    s.contains('\u{fffe}')
 }
 
 fn ma_znacznik(v: &Value) -> bool {
@@ -366,123 +267,9 @@ fn ma_znacznik(v: &Value) -> bool {
     }
 }
 
-fn hex4(b: &[u8]) -> Option<u32> {
-    if b.len() < 4 {
-        return None;
-    }
-    let mut n = 0u32;
-    for &c in &b[..4] {
-        let d = match c {
-            b'0'..=b'9' => u32::from(c - b'0'),
-            b'a'..=b'f' => u32::from(c - b'a') + 10,
-            b'A'..=b'F' => u32::from(c - b'A') + 10,
-            _ => return None,
-        };
-        n = n * 16 + d;
-    }
-    Some(n)
-}
-
-/// Samotny surrogat w wyjściu `dumps(..., ascii=true)` wraca jako `\udcXX` (jak `json.dumps(w)` w Pythonie).
-fn podmien_surrogaty_json(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = String::with_capacity(s.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'\\' && i + 1 < b.len() {
-            if b[i + 1] == b'\\' {
-                out.push_str("\\\\");
-                i += 2;
-                continue;
-            }
-            if b[i + 1] == b'u'
-                && hex4(&b[i + 2..]) == Some(0xfffe)
-                && b.get(i + 6) == Some(&b'\\')
-                && b.get(i + 7) == Some(&b'u')
-                && let Some(dolny) = hex4(&b[i + 8..])
-                && (0xe000..=0xe7ff).contains(&dolny)
-            {
-                let kod = 0xd800 + (dolny - 0xe000);
-                out.push_str(&format!("\\u{kod:04x}"));
-                i += 12;
-                continue;
-            }
-            out.push('\\');
-            i += 1;
-            continue;
-        }
-        let z = s[i..].chars().next().unwrap();
-        if z == '\u{7f}' {
-            out.push_str("\\u007f");
-        } else {
-            out.push(z);
-        }
-        i += z.len_utf8();
-    }
-    out
-}
-
-/// `json.dumps(w, ensure_ascii=False) + "\n"`, z ucieczkami przy samotnym surrogacie.
 pub fn wiersz_json(w: &Value) -> String {
-    let ascii = ma_znacznik(w);
-    let mut out = dumps(w, ascii, false, None);
-    if ascii {
-        out = podmien_surrogaty_json(&out);
-    }
+    let mut out = dumps(w, ma_znacznik(w), false, None);
     out.push('\n');
-    out
-}
-
-/// Samotne surrogaty z JSON (`\udcff`) do postaci rdzenia (serde_json ich nie przyjmuje).
-fn przygotuj_surrogaty(linia: &str) -> String {
-    if !linia.contains("\\u") {
-        return linia.to_owned();
-    }
-    let znaki: Vec<char> = linia.chars().collect();
-    let mut out = String::with_capacity(linia.len());
-    let mut i = 0;
-    while i < znaki.len() {
-        if znaki[i] == '\\' && i + 1 < znaki.len() {
-            if znaki[i + 1] == 'u' && i + 5 < znaki.len() {
-                let hex: String = znaki[i + 2..i + 6].iter().copied().collect();
-                if let Ok(kod) = u32::from_str_radix(&hex, 16) {
-                    if (0xd800..=0xdbff).contains(&kod)
-                        && i + 11 < znaki.len()
-                        && znaki[i + 6] == '\\'
-                        && znaki[i + 7] == 'u'
-                    {
-                        let hex2: String = znaki[i + 8..i + 12].iter().copied().collect();
-                        if let Ok(dolny) = u32::from_str_radix(&hex2, 16)
-                            && (0xdc00..=0xdfff).contains(&dolny)
-                        {
-                            let pelny = 0x10000 + ((kod - 0xd800) << 10) + (dolny - 0xdc00);
-                            if let Some(z) = char::from_u32(pelny) {
-                                out.push(z);
-                            }
-                            i += 12;
-                            continue;
-                        }
-                    }
-                    if (0xd800..=0xdfff).contains(&kod) {
-                        out.push(ZNACZNIK_SURROGATU);
-                        if let Some(z) = char::from_u32(0xe000 + (kod - 0xd800)) {
-                            out.push(z);
-                        }
-                        i += 6;
-                        continue;
-                    }
-                }
-            }
-            out.push(znaki[i]);
-            if i + 1 < znaki.len() {
-                out.push(znaki[i + 1]);
-            }
-            i += 2;
-            continue;
-        }
-        out.push(znaki[i]);
-        i += 1;
-    }
     out
 }
 
@@ -502,7 +289,7 @@ pub fn wpisy(u: &Uklad) -> Result<Vec<Value>, Blad> {
         if system::py_strip(linia).is_empty() {
             continue;
         }
-        let Ok(w) = serde_json::from_str::<Value>(&przygotuj_surrogaty(linia)) else {
+        let Ok(w) = loads(linia) else {
             continue;
         };
         if let Value::Object(mapa) = &w {

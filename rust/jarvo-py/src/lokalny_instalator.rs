@@ -151,7 +151,7 @@ _GGUF_POLA = {
 
 /// Tłumaczy zakodowany błąd `Rodzaj::LokalnyInstalator` na `BladInstalacjiLokalnej`.
 pub fn wyjatek_instalatora(py: Python<'_>, tekst: &str) -> PyErr {
-    let v: Value = serde_json::from_str(tekst).unwrap_or(Value::Null);
+    let v: Value = jarvo_rdzen::fundament::json::loads(tekst).unwrap_or(Value::Null);
     let kod = v.get("kod").and_then(|x| x.as_str()).unwrap_or("");
     let pl = v.get("pl").and_then(|x| x.as_str()).unwrap_or("");
     let en = v.get("en").and_then(|x| x.as_str()).unwrap_or("");

@@ -11,11 +11,10 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyString, PyTuple};
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{BladWywolania, prawdziwa_sciezka, py_wynik, sciezka_z, wyjatek};
-use crate::zmiany_hosta::{
-    RejestrPy, domyslny_log, domyslny_rejestr, domyslny_wykonaj, napis_py_do_rdzen, napis_rdzen_do_py, wykonaj_z_py,
-    z_json_zmiany,
+use crate::wspolne::{
+    BladWywolania, napis_py_do_rdzen, napis_rdzen_do_py, prawdziwa_sciezka, py_wynik, sciezka_z, wyjatek, z_json,
 };
+use crate::zmiany_hosta::{RejestrPy, domyslny_log, domyslny_rejestr, domyslny_wykonaj, wykonaj_z_py};
 
 pub const OPIS: &str = "Autostart nadzorcy Jarva (docs/NATYWNIE.md: H22, c2 „Autostart”, N08, D08): zadanie \
                         Harmonogramu na Windows, LaunchAgent na macOS, jednostka systemd --user na Linuksie; logika \
@@ -291,7 +290,7 @@ fn xml_zadania<'py>(
 #[pyfunction]
 fn czytaj_xml<'py>(py: Python<'py>, tekst: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let tekst = napis_py_do_rdzen(tekst.str()?.as_any())?;
-    z_json_zmiany(py, &rdzen::czytaj_xml(&tekst))
+    z_json(py, &rdzen::czytaj_xml(&tekst))
 }
 
 #[pyfunction]
@@ -400,7 +399,7 @@ fn wlacz<'py>(
         przerwa,
         p,
     ))?;
-    z_json_zmiany(py, &wynik)
+    z_json(py, &wynik)
 }
 
 #[pyfunction]
@@ -455,7 +454,7 @@ fn wylacz<'py>(
         uid,
     )
     .map_err(|e| e.0)?;
-    z_json_zmiany(py, &wynik)
+    z_json(py, &wynik)
 }
 
 #[pyfunction]
@@ -494,7 +493,7 @@ fn stan<'py>(
         uid,
     )
     .map_err(|e| e.0)?;
-    z_json_zmiany(py, &wynik)
+    z_json(py, &wynik)
 }
 
 /// Wypełnia podmoduł `autostart`.

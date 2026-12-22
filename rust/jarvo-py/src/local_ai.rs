@@ -7,66 +7,16 @@ use jarvo_rdzen::sciezki::Uklad;
 use jarvo_rdzen::system;
 use pyo3::exceptions::{PyAttributeError, PyOSError, PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
-use pyo3::types::{PyBool, PyBytes, PyDict, PyList, PyModule, PyString, PyTuple};
-use serde_json::{Map, Number, Value};
+use pyo3::types::{PyBytes, PyDict, PyModule, PyString};
+use serde_json::Value;
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, z_json};
+use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, wartosc_py, z_json};
 
 pub const OPIS: &str = "Własne modele właściciela (serwer zgodny z OpenAI, np. llama-swap na karcie GPU) jako \
                         dostawca Local AI w wyborze modelu Jarva i agentów: ustawienie local-ai.json, wpis \
                         providers.local-ai, lista zapasowych i instalacja; logika w jarvo-rdzen \
                         (rust/jarvo-rdzen/src/local_ai.rs).";
-
-fn klucz_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
-    if let Ok(s) = obj.cast::<PyString>() {
-        Ok(s.to_string_lossy().into_owned())
-    } else {
-        Ok(obj.str()?.to_string_lossy().into_owned())
-    }
-}
-
-fn slownik_z_dict(d: &Bound<'_, PyDict>) -> PyResult<Value> {
-    let mut mapa = Map::new();
-    for (k, v) in d.iter() {
-        mapa.insert(klucz_py(&k)?, wartosc_py(&v)?);
-    }
-    Ok(Value::Object(mapa))
-}
-
-/// Wartość Pythona jako wartość JSON: napisy, liczby, logiczne, None, listy, krotki i słowniki; inne obiekty
-/// jako `str(obiekt)`.
-fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    if obj.cast::<PyBool>().is_ok() {
-        return Ok(Value::Bool(obj.extract::<bool>()?));
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(s.to_string_lossy().into_owned()));
-    }
-    if let Ok(d) = obj.cast::<PyDict>() {
-        return slownik_z_dict(d);
-    }
-    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
-        let mut lista = Vec::new();
-        for element in obj.try_iter()? {
-            lista.push(wartosc_py(&element?)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::Number(i.into()));
-    }
-    if let Ok(u) = obj.extract::<u64>() {
-        return Ok(Value::Number(u.into()));
-    }
-    if let Ok(f) = obj.extract::<f64>() {
-        return Ok(Number::from_f64(f).map_or(Value::Null, Value::Number));
-    }
-    Ok(Value::String(obj.str()?.to_string_lossy().into_owned()))
-}
 
 fn opcjonalna_lista(obiekt: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Value>> {
     match obiekt {

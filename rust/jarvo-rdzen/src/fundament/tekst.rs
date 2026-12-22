@@ -16,6 +16,11 @@ pub fn bez_sekretow(tekst: &str) -> String {
     URL_Z_HASLEM.replace_all(tekst, "${1}***@").into_owned()
 }
 
+/// Pythonowe `str.isalnum()` nie obejmuje znaków łączących z właściwością Other_Alphabetic.
+pub fn alfanumeryczny(c: char) -> bool {
+    c.is_alphanumeric() && !is_combining_mark(c)
+}
+
 /// Klucz porównania nazw i wzmianek, nie tekst do wyświetlenia.
 pub fn zloz(s: &str) -> String {
     if s.is_ascii() {

@@ -173,7 +173,7 @@ pub fn odpowiedz(wiadomosci: &[Value], model: &str, gotowe: &[(String, String)])
     if let Some(m) = RE_NARZEDZIE.captures(&tekst) {
         let nazwa = m.get(1).map(|g| g.as_str().to_owned()).unwrap_or_default();
         let argumenty_tekst = m.get(2).map(|g| g.as_str()).filter(|s| !s.is_empty()).unwrap_or("{}");
-        let argumenty = serde_json::from_str::<Value>(argumenty_tekst).unwrap_or_else(|_| Value::Object(Map::new()));
+        let argumenty = crate::fundament::json::loads(argumenty_tekst).unwrap_or_else(|_| Value::Object(Map::new()));
         return Plan::Narzedzie { nazwa, argumenty };
     }
     if tekst.contains("[dlugo]") {
@@ -606,7 +606,7 @@ pub fn wczytaj_odpowiedzi(sciezka: &Path) -> Result<Vec<(String, String)>, Blad>
             pozycja: 0,
         });
     }
-    let dane: Value = serde_json::from_str(&tekst).map_err(|e| blad_json_pythona(e, &tekst))?;
+    let dane: Value = crate::fundament::json::loads(&tekst).map_err(|e| blad_json_pythona(e, &tekst))?;
     let mut wynik = Vec::new();
     if let Value::Object(mapa) = dane {
         for (klucz, wartosc) in mapa {
@@ -929,7 +929,7 @@ fn parsuj_cialo(cialo: &[u8]) -> Option<Value> {
         return Some(Value::Object(Map::new()));
     }
     let tekst = std::str::from_utf8(cialo).ok()?;
-    serde_json::from_str::<Value>(tekst).ok()
+    crate::fundament::json::loads(tekst).ok()
 }
 
 fn zajmij_zamek(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<std::sync::MutexGuard<'static, ()>, Blad> {

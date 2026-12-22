@@ -233,7 +233,7 @@ pub fn odwolane(dane: &Path) -> Map<String, Value> {
     let Ok(tekst) = std::str::from_utf8(&bajty) else {
         return Map::new();
     };
-    let Ok(Value::Object(mapa)) = serde_json::from_str::<Value>(tekst) else {
+    let Ok(Value::Object(mapa)) = crate::fundament::json::loads(tekst) else {
         return Map::new();
     };
     mapa.into_iter()

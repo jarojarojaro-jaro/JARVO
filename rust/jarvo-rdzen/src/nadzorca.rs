@@ -23,7 +23,7 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::blad::{Blad, Rodzaj};
-use crate::fundament::json::wczytaj_json;
+use crate::fundament::json::{prawdziwa, repr_wartosci, tekst_pythona, wczytaj_json};
 use crate::fundament::proces;
 use crate::przenosne::{self, Kodowanie, Zamek};
 use crate::sciezki::{LINUX, MACOS, Uklad, WINDOWS};
@@ -1645,7 +1645,8 @@ impl KanalCore {
             answer_challenge(&z, &klucz)?;
             let surowe = z.recv_bytes(Some(MAKS_WIADOMOSCI))?;
             let tekst = String::from_utf8(surowe).map_err(|_| BladPol::Wartosc("utf-8".to_owned()))?;
-            let zadanie: Value = serde_json::from_str(&tekst).map_err(|_| BladPol::Wartosc("json".to_owned()))?;
+            let zadanie: Value =
+                crate::fundament::json::loads(&tekst).map_err(|_| BladPol::Wartosc("json".to_owned()))?;
             let odp = if zadanie.is_object() {
                 match (self.obsluz)(zadanie) {
                     Ok(v) => v,
@@ -1797,7 +1798,7 @@ impl Klient {
             zlimit.send_bytes(&wyslane)?;
             let surowe = zlimit.recv_bytes(Some(MAKS_WIADOMOSCI))?;
             let tekst = String::from_utf8(surowe).map_err(|_| BladPol::Wartosc("utf-8".to_owned()))?;
-            serde_json::from_str(&tekst).map_err(|_| BladPol::Wartosc("json".to_owned()))
+            crate::fundament::json::loads(&tekst).map_err(|_| BladPol::Wartosc("json".to_owned()))
         })();
         zlimit.close();
         let odp = wynik.map_err(|b| self.nie_dziala_z(b))?;
@@ -2589,7 +2590,7 @@ pub fn panel_gotowy_z(adres: &str, dane: &Path, limit: f64, przerwanie: &dyn Prz
         return Ok(false);
     }
     let tekst = String::from_utf8_lossy(&cialo);
-    let Ok(tresc) = serde_json::from_str::<Value>(&tekst) else {
+    let Ok(tresc) = crate::fundament::json::loads(&tekst) else {
         return Ok(false);
     };
     let Some(mapa) = tresc.as_object() else {
@@ -2741,7 +2742,7 @@ pub fn zapytaj_brame_z(
         return Ok(None);
     };
     let tekst = String::from_utf8_lossy(&surowe);
-    let Ok(odp) = serde_json::from_str::<Value>(&tekst) else {
+    let Ok(odp) = crate::fundament::json::loads(&tekst) else {
         return Ok(None);
     };
     let wynik = odp
@@ -2805,48 +2806,11 @@ pub fn brama_gotowa(dane: &Path) -> bool {
 /// `_powod_bramy`: powód zatrzymania z gateway_state.json bez tokenów.
 pub fn powod_bramy(dane: &Path) -> Option<String> {
     let dane_json = wczytaj_json(&dane.join("gateway_state.json"));
-    let powod = dane_json.get("exit_reason").filter(|v| jest_prawdziwa(v));
+    let powod = dane_json.get("exit_reason").filter(|v| prawdziwa(v));
     powod.map(|v| {
         let tekst = bez_sekretow(&tekst_pythona(v));
         tekst.chars().take(300).collect()
     })
-}
-
-fn jest_prawdziwa(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(m) => !m.is_empty(),
-    }
-}
-
-/// `str(x)` dla wartości JSON (jak w Pythonie).
-pub fn tekst_pythona(v: &Value) -> String {
-    match v {
-        Value::Null => "None".to_owned(),
-        Value::Bool(true) => "True".to_owned(),
-        Value::Bool(false) => "False".to_owned(),
-        Value::String(s) => s.clone(),
-        Value::Number(n) => n.to_string(),
-        Value::Array(a) => format!("[{}]", a.iter().map(tekst_repr).collect::<Vec<_>>().join(", ")),
-        Value::Object(m) => format!(
-            "{{{}}}",
-            m.iter()
-                .map(|(k, v)| format!("{}: {}", system::repr_napisu(k), tekst_repr(v)))
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-    }
-}
-
-fn tekst_repr(v: &Value) -> String {
-    match v {
-        Value::String(s) => system::repr_napisu(s),
-        _ => tekst_pythona(v),
-    }
 }
 
 /// `_plik_zatrzymania(u)`.
@@ -2907,11 +2871,7 @@ pub fn komunikat_zatrzymany(u: &Uklad) -> String {
     let mapa = z.as_object();
     let opis: Vec<String> = ["powod", "kiedy"]
         .iter()
-        .filter_map(|k| {
-            mapa.and_then(|m| m.get(*k))
-                .filter(|v| jest_prawdziwa(v))
-                .map(tekst_pythona)
-        })
+        .filter_map(|k| mapa.and_then(|m| m.get(*k)).filter(|v| prawdziwa(v)).map(tekst_pythona))
         .collect();
     let opis = opis.join(", ");
     format!(
@@ -2943,7 +2903,7 @@ pub fn stan_z_pliku(u: &Uklad) -> Value {
     wynik.insert("dziala".to_owned(), Value::Bool(dziala));
     let zatrzymanie = if zatrzymany(u) {
         let z = wczytaj_json(&plik_zatrzymania(u));
-        if jest_prawdziwa(&z) {
+        if prawdziwa(&z) {
             z
         } else {
             let mut m = Map::new();
@@ -2961,7 +2921,7 @@ pub fn stan_z_pliku(u: &Uklad) -> Value {
 pub fn komunikat_juz_dziala(u: &Uklad) -> String {
     let dane = wczytaj_json(&u.stan.join("nadzorca.json"));
     let n = dane.get("nadzorca").and_then(Value::as_object);
-    let pid = n.and_then(|m| m.get("pid")).filter(|v| jest_prawdziwa(v));
+    let pid = n.and_then(|m| m.get("pid")).filter(|v| prawdziwa(v));
     let pid = pid.map(|v| format!(" (pid {})", tekst_pythona(v))).unwrap_or_default();
     format!(
         "Nadzorca Jarva już działa dla {}{pid}. Stan: `jarvo serwis --status`, zatrzymanie: `jarvo serwis --stop`.",
@@ -3470,7 +3430,7 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
     let biez = srodowisko::biezace(u);
     let hermes = biez
         .get("hermes")
-        .filter(|v| jest_prawdziwa(v))
+        .filter(|v| prawdziwa(v))
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty());
     let Some(hermes) = hermes else {
@@ -3498,10 +3458,7 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
     ustaw_zmienna(&mut env_bramy, "HERMES_SUPERVISED_CHILD", "1");
     let mut env_panelu = env.to_vec();
     ustaw_zmienna(&mut env_panelu, "HERMES_SUPERVISED_CHILD", "1");
-    if let Some(web) = biez
-        .get("web_dist")
-        .filter(|v| jest_prawdziwa(v))
-        .and_then(Value::as_str)
+    if let Some(web) = biez.get("web_dist").filter(|v| prawdziwa(v)).and_then(Value::as_str)
         && Path::new(web).join("index.html").is_file()
     {
         ustaw_zmienna(&mut env_panelu, "HERMES_WEB_DIST", web);
@@ -3564,7 +3521,7 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
         dane: dane.clone(),
     });
 
-    let app = biez.get("app").filter(|v| jest_prawdziwa(v)).and_then(Value::as_str);
+    let app = biez.get("app").filter(|v| prawdziwa(v)).and_then(Value::as_str);
     let app_path = app.filter(|s| !s.is_empty()).map(Path::new);
     let komputer = usluga_komputera(z, u, env, app_path)?;
     let pomocnik = usluga_pomocnika(z, u, env, app_path)?;
@@ -3941,7 +3898,7 @@ impl Nadzorca {
             }
             Some("stop") => {
                 let powod_val = zadanie.get("powod").cloned().unwrap_or(Value::Null);
-                let powod = if jest_prawdziwa(&powod_val) {
+                let powod = if prawdziwa(&powod_val) {
                     tekst_pythona(&powod_val)
                 } else {
                     "stop z kanału".to_owned()
@@ -3976,7 +3933,7 @@ impl Nadzorca {
                 let opis = if polecenie.is_null() {
                     "None".to_owned()
                 } else {
-                    tekst_repr(&polecenie)
+                    repr_wartosci(&polecenie)
                 };
                 Ok(serde_json::json!({
                     "ok": false,
@@ -4722,7 +4679,7 @@ impl Nadzorca {
             if odcisk_procesu(Some(pid)).as_deref() != Some(odcisk) {
                 continue;
             }
-            let launcher = wpis.get("launcher").is_some_and(jest_prawdziwa) && WINDOWS;
+            let launcher = wpis.get("launcher").is_some_and(prawdziwa) && WINDOWS;
             self.log(&format!(
                 "{nazwa}: proces {pid} po poprzednim nadzorcy dalej działa, zatrzymuję go"
             ));
@@ -5649,7 +5606,7 @@ fn stop_z_polecenia(u: &Uklad, z: &dyn GlowneZaleznosci, przerwanie: &dyn Przerw
         },
         None => None,
     };
-    let trwale = odp.as_ref().and_then(|o| o.get("trwale")).is_some_and(jest_prawdziwa);
+    let trwale = odp.as_ref().and_then(|o| o.get("trwale")).is_some_and(prawdziwa);
     if (odp.is_none() || !trwale)
         && let Err(e) = oznacz_zatrzymanie(u, powod)
     {
@@ -5819,7 +5776,7 @@ pub fn zrestartuj_brame_z(u: &Uklad, z: &dyn RestartZaleznosci) -> Result<String
         let brama = z.usluga_nadzorcy(&stan, "brama")?;
         let mapa = brama.as_object();
         let b_stan = mapa.and_then(|m| m.get("stan")).and_then(Value::as_str);
-        let ma_pid = mapa.and_then(|m| m.get("pid")).is_some_and(jest_prawdziwa);
+        let ma_pid = mapa.and_then(|m| m.get("pid")).is_some_and(prawdziwa);
         if (b_stan.is_none() || b_stan == Some("zatrzymana")) && !ma_pid {
             return Ok("nie_dziala".to_owned());
         }
@@ -6162,7 +6119,7 @@ mod testy {
         assert!(!zdejmij_zatrzymanie(&u, &BezPrzerwania).unwrap());
         oznacz_zatrzymanie(&u, "jarvo down, token 123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw").unwrap();
         assert!(zatrzymany(&u));
-        let z: Value = serde_json::from_slice(&fs::read(plik_zatrzymania(&u)).unwrap()).unwrap();
+        let z: Value = crate::fundament::json::z_bajtow(&fs::read(plik_zatrzymania(&u)).unwrap()).unwrap();
         let powod = z["powod"].as_str().unwrap();
         assert!(powod.starts_with("jarvo down") && !powod.contains("AAHdq"));
         assert!(z["kiedy"].as_str().is_some());
@@ -6625,7 +6582,7 @@ mod testy {
             let mut n = self.send_n.lock().unwrap();
             if *n == 3 {
                 let tekst = String::from_utf8_lossy(dane);
-                let v: Value = serde_json::from_str(&tekst).map_err(|_| BladPol::Wartosc("json".into()))?;
+                let v: Value = crate::fundament::json::loads(&tekst).map_err(|_| BladPol::Wartosc("json".into()))?;
                 *self.zadanie.lock().unwrap() = Some(v);
             }
             *n += 1;

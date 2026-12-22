@@ -482,7 +482,7 @@ fn wczytaj_tekst(p: &Path) -> Result<String, Blad> {
 
 fn wczytaj_json(p: &Path) -> Result<Option<Value>, Blad> {
     match wczytaj_tekst(p) {
-        Ok(tekst) => Ok(serde_json::from_str::<Value>(&tekst).ok()),
+        Ok(tekst) => Ok(crate::fundament::json::loads(&tekst).ok()),
         Err(_) => Ok(None),
     }
 }
@@ -1261,7 +1261,7 @@ pub fn dzierzawa(
             Ok(wynik_procesu) if wynik_procesu.kod == 0 => {
                 let stdout = String::from_utf8_lossy(&wynik_procesu.stdout);
                 let tekst = if stdout.is_empty() { "{}" } else { stdout.as_ref() };
-                match serde_json::from_str::<Value>(tekst) {
+                match crate::fundament::json::loads(tekst) {
                     Ok(Value::Object(mapa)) => match mapa.get("held") {
                         Some(Value::Array(held)) => {
                             let mut jest = false;
@@ -2119,7 +2119,7 @@ pub fn wpis_drzewa(s: &mut StanSesji, linia: &[u8]) -> Option<String> {
     let (i, rodzic) = if let Some((id, par)) = parsuj_glowe(linia) {
         (id, par)
     } else if linia.starts_with(b"{") && !linia.starts_with(br#"{"type":"message""#) {
-        let v: Value = serde_json::from_slice(linia).ok()?;
+        let v: Value = crate::fundament::json::z_bajtow(linia).ok()?;
         let mapa = v.as_object()?;
         let id = mapa.get("id").and_then(Value::as_str)?;
         let rodzic = mapa.get("parentId").and_then(Value::as_str).map(str::to_owned);
@@ -2133,7 +2133,7 @@ pub fn wpis_drzewa(s: &mut StanSesji, linia: &[u8]) -> Option<String> {
 }
 
 pub fn zmiana(s: &mut StanSesji, linia: &[u8]) {
-    let Ok(Value::Object(e)) = serde_json::from_slice::<Value>(linia) else {
+    let Ok(Value::Object(e)) = crate::fundament::json::z_bajtow(linia) else {
         return;
     };
     let typ = e.get("type").and_then(Value::as_str);
@@ -2256,7 +2256,7 @@ pub fn dolicz(s: &mut StanSesji, linia: &[u8]) {
         return;
     }
     if linia.starts_with(br#"{"type": "message""#) {
-        let Ok(Value::Object(e)) = serde_json::from_slice::<Value>(linia) else {
+        let Ok(Value::Object(e)) = crate::fundament::json::z_bajtow(linia) else {
             return;
         };
         let Some(Value::Object(m)) = e.get("message") else {
@@ -2515,7 +2515,7 @@ pub fn obce_tury(w: &Wpis) -> Result<Vec<Value>, Blad> {
     };
     let mut wynik = Vec::new();
     for linia in linie(&tekst) {
-        if let Ok(Value::Object(d)) = serde_json::from_str::<Value>(linia) {
+        if let Ok(Value::Object(d)) = crate::fundament::json::loads(linia) {
             wynik.push(Value::Object(d));
         }
     }
@@ -2940,7 +2940,7 @@ pub fn wycofaj(w: &Wpis, klucz: &str, z: &dyn Wywolania) -> Result<bool, Blad> {
         if plik.read_to_string(&mut tekst).is_err() {
             return Ok(false);
         }
-        let Ok(Value::Object(d)) = serde_json::from_str::<Value>(&tekst) else {
+        let Ok(Value::Object(d)) = crate::fundament::json::loads(&tekst) else {
             return Ok(false);
         };
         if d.get("wlaczony").is_some_and(prawdziwa) {
@@ -3120,7 +3120,7 @@ pub fn ogon(w: &Wpis, tura: &str, od: i64) -> Result<(Vec<Value>, i64), Blad> {
     let koniec = dane.iter().rposition(|&b| b == b'\n').map(|i| i + 1).unwrap_or(0);
     let mut zdarzenia = Vec::new();
     for linia in splitlines_bytes(&dane[..koniec]) {
-        let Ok(Value::Object(z)) = serde_json::from_slice::<Value>(linia) else {
+        let Ok(Value::Object(z)) = crate::fundament::json::z_bajtow(linia) else {
             continue;
         };
         let typ = z.get("typ").and_then(Value::as_str);
@@ -3517,7 +3517,7 @@ pub fn wynik_komendy(w: &Wpis, klucz: &str) -> Result<Value, Blad> {
             Err(_) => continue,
         };
         let d = match std::str::from_utf8(&dane) {
-            Ok(tekst) => match serde_json::from_str::<Value>(tekst) {
+            Ok(tekst) => match crate::fundament::json::loads(tekst) {
                 Ok(Value::Object(m)) => m,
                 _ => Map::new(),
             },
@@ -3574,7 +3574,7 @@ pub fn licznik(w: &Wpis, z: &dyn Wywolania) -> Value {
     let plik = skrzynka.join(PLIK_LICZNIKA);
     let (zapis, t_zapisu) = (|| -> Result<(Map<String, Value>, f64), ()> {
         let tekst = wczytaj_tekst(&plik).map_err(|_| ())?;
-        let v: Value = serde_json::from_str(&tekst).map_err(|_| ())?;
+        let v: Value = crate::fundament::json::loads(&tekst).map_err(|_| ())?;
         let meta = fs::metadata(&plik).map_err(|_| ())?;
         let t = mtime_float(&meta).unwrap_or(0.0);
         let mapa = match v {
@@ -4431,7 +4431,7 @@ mod testy {
         assert!(tekst.contains(&format!("{nowa_linia} \"a\": 1,")));
         assert!(tekst.contains("\"b\": \"ż\""));
         assert!(tekst.ends_with(nowa_linia));
-        let wczytane: Value = serde_json::from_str(&tekst).unwrap();
+        let wczytane: Value = crate::fundament::json::loads(&tekst).unwrap();
         assert_eq!(wczytane.get("a"), Some(&Value::from(1)));
     }
 
@@ -4832,13 +4832,13 @@ mod testy_drugie {
         assert_eq!(r2.get("nowy"), Some(&Value::Bool(false)));
         assert_eq!(r1.get("plik"), r2.get("plik"));
         let plik = skrzynka_path(&w).unwrap().join("nowe").join("panel-k1.json");
-        let d: Value = serde_json::from_str(&fs::read_to_string(&plik).unwrap()).unwrap();
+        let d: Value = crate::fundament::json::loads(&fs::read_to_string(&plik).unwrap()).unwrap();
         assert_eq!(d.get("zrodlo").and_then(Value::as_str), Some("panel"));
         assert_eq!(d.get("media"), Some(&json!(["/x/a.png"])));
         assert!(wyslij(&w, "x", "../zly", &[], &Map::new(), &BrakZaleznosci).is_err());
         let dop = dopisz(&w, "i jeszcze", "k2", &[], &BrakZaleznosci).unwrap();
         assert_eq!(dop.get("tryb").and_then(Value::as_str), Some("kolejka"));
-        let d2: Value = serde_json::from_str(
+        let d2: Value = crate::fundament::json::loads(
             &fs::read_to_string(skrzynka_path(&w).unwrap().join("nowe").join("panel-k2.json")).unwrap(),
         )
         .unwrap();
@@ -4966,7 +4966,7 @@ mod testy_drugie {
         let ok = zatrzymaj(&w, Some("k1"), None, &mut nic, &z).unwrap();
         assert!(ok);
         let plik = skrzynka_path(&w).unwrap().join(PLIK_ZATRZYMAJ);
-        let d: Value = serde_json::from_str(&fs::read_to_string(&plik).unwrap()).unwrap();
+        let d: Value = crate::fundament::json::loads(&fs::read_to_string(&plik).unwrap()).unwrap();
         assert_eq!(d.get("id").and_then(Value::as_str), Some("t"));
         assert_eq!(z.sygnaly.borrow().len(), 1);
         assert_eq!(z.sygnaly.borrow()[0].0, 15);
@@ -5017,7 +5017,7 @@ mod testy_drugie {
         let r = komenda(&w, "/compact", &json!("skup się"), "c1", &mut nic, &BrakZaleznosci).unwrap();
         assert_eq!(r.get("nowy"), Some(&Value::Bool(true)));
         let plik = skrzynka_path(&w).unwrap().join("komendy").join("c1.json");
-        let d: Value = serde_json::from_str(&fs::read_to_string(&plik).unwrap()).unwrap();
+        let d: Value = crate::fundament::json::loads(&fs::read_to_string(&plik).unwrap()).unwrap();
         assert_eq!(d.get("stan").and_then(Value::as_str), Some("kolejka"));
         assert_eq!(d.get("argumenty").and_then(Value::as_str), Some("skup się"));
         assert!(budzik.exists());

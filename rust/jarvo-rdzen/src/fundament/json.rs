@@ -1,18 +1,168 @@
 use std::fmt::Write;
 use std::path::Path;
 
-use serde_json::{Map, Value};
+use serde_json::{Map, Number, Value};
 
 use crate::blad::{Blad, Rodzaj};
 use crate::przenosne::{self, Kodowanie};
 use crate::system;
+
+mod unicode;
+pub use unicode::{dodaj_utf8, kody_z_napisu, napis_z_kodow, napis_z_wtf8, wtf8_z_napisu};
+
+/// `Number` z arbitrary_precision przechowuje leksykalną postać liczby. Python nie ma
+/// całkowitego ujemnego zera: na wejściu -0 zawsze przechodzi w 0. Tylko ten wolny
+/// zapis oznacza wewnętrznie NaN. Zmiennoprzecinkowe -0.0 pozostaje odrębne.
+const NAN: &str = "-0";
+const NIESKONCZONOSC: &str = "1e400";
+
+pub fn zmiennoprzecinkowa(x: f64) -> Value {
+    Value::Number(Number::from_f64(x).unwrap_or_else(|| {
+        let zapis = if x.is_nan() {
+            NAN
+        } else if x.is_sign_negative() {
+            "-1e400"
+        } else {
+            NIESKONCZONOSC
+        };
+        zapis.parse().unwrap()
+    }))
+}
+
+/// `None` oznacza int, niezależnie od liczby cyfr. `Number::as_f64` pomija nieskończoności.
+pub fn jako_float(n: &Number) -> Option<f64> {
+    let s = n.as_str();
+    if s == NAN {
+        Some(f64::NAN)
+    } else if s.contains(['.', 'e', 'E']) {
+        s.parse().ok()
+    } else {
+        None
+    }
+}
+
+fn jednostka(b: &[u8]) -> Option<u16> {
+    let cyfry = b.strip_prefix(b"\\u")?.get(..4)?;
+    cyfry
+        .iter()
+        .try_fold(0, |n, &c| Some(n * 16 + (c as char).to_digit(16)? as u16))
+}
+
+/// Rozszerzenia `json.loads`. Składnię, kolejność i powtórzone klucze nadal obsługuje
+/// serde_json. Kopia powstaje dopiero przy pierwszej zmianie; cytowane liczby, podwójne
+/// ukośniki i kompletne pary UTF-16 nie są zmieniane.
+pub fn loads(s: &str) -> serde_json::Result<Value> {
+    let b = s.as_bytes();
+    let mut napis = false;
+    let mut klucze = false;
+    let mut out = String::new();
+    let mut od = 0;
+    let mut i = 0;
+    while i < b.len() {
+        let t = &b[i..];
+        let (ile, zamiana) = match (napis, b[i]) {
+            (_, b'"') => {
+                napis = !napis;
+                i += 1;
+                // W trybie arbitrary_precision serde rozpoznaje specjalny pierwszy klucz
+                // słownika jako liczbę. Klucz właściciela, nawet zapisany przez \\u, to dane.
+                if napis
+                    && (b.get(i) == Some(&b'$') || jednostka(&b[i..]) == Some(36))
+                    && s[..i - 1].trim_end().ends_with('{')
+                {
+                    out.push_str(&s[od..i]);
+                    out.push('\u{fffe}');
+                    od = i;
+                    klucze = true;
+                }
+                continue;
+            }
+            (true, b'\\') => match jednostka(t) {
+                Some(0xd800..=0xdbff) if matches!(jednostka(&t[6..]), Some(0xdc00..=0xdfff)) => {
+                    i += 12;
+                    continue;
+                }
+                Some(k @ 0xd800..=0xdfff) => {
+                    out.push_str(&s[od..i]);
+                    out.push('\u{fffe}');
+                    out.push(char::from_u32(u32::from(k) + 0x800).unwrap());
+                    i += 6;
+                    od = i;
+                    continue;
+                }
+                Some(0xfffe) => (6, "\u{fffe}f"),
+                _ => {
+                    i += 2;
+                    continue;
+                }
+            },
+            (true, 0xef) if t.starts_with("\u{fffe}".as_bytes()) => (3, "\u{fffe}f"),
+            (false, b'-') if t.starts_with(b"-0") && granica(t.get(2)) && poczatek(&b[..i]) => (2, "0"),
+            (false, b'N') if t.starts_with(b"NaN") && granica(t.get(3)) && poczatek(&b[..i]) => (3, NAN),
+            (false, b'I') if t.starts_with(b"Infinity") && granica(t.get(8)) && poczatek(&b[..i]) => {
+                (8, NIESKONCZONOSC)
+            }
+            (false, b'-') if t.starts_with(b"-Infinity") && granica(t.get(9)) && poczatek(&b[..i]) => (9, "-1e400"),
+            _ => {
+                i += 1;
+                continue;
+            }
+        };
+        out.push_str(&s[od..i]);
+        out.push_str(zamiana);
+        i += ile;
+        od = i;
+    }
+    if od == 0 {
+        serde_json::from_str(s)
+    } else {
+        out.push_str(&s[od..]);
+        let mut wynik = serde_json::from_str(&out)?;
+        if klucze {
+            przywroc_klucze(&mut wynik);
+        }
+        Ok(wynik)
+    }
+}
+
+fn przywroc_klucze(v: &mut Value) {
+    match v {
+        Value::Array(a) => a.iter_mut().for_each(przywroc_klucze),
+        Value::Object(m) => {
+            if m.keys().next().is_some_and(|k| k.starts_with("\u{fffe}$")) {
+                let mut pola = std::mem::take(m).into_iter();
+                let (mut klucz, wartosc) = pola.next().unwrap();
+                klucz.remove(0);
+                m.insert(klucz, wartosc);
+                m.extend(pola);
+            }
+            m.values_mut().for_each(przywroc_klucze);
+        }
+        _ => {}
+    }
+}
+
+fn poczatek(b: &[u8]) -> bool {
+    matches!(b.last(), None | Some(b' ' | b'\t' | b'\n' | b'\r' | b',' | b'[' | b':'))
+}
+
+fn granica(b: Option<&u8>) -> bool {
+    matches!(b, None | Some(b' ' | b'\t' | b'\n' | b'\r' | b',' | b']' | b'}'))
+}
+
+pub fn z_bajtow(b: &[u8]) -> serde_json::Result<Value> {
+    match std::str::from_utf8(b) {
+        Ok(s) => loads(s),
+        Err(_) => serde_json::from_slice(b),
+    }
+}
 
 /// Nazwa typu Pythona dla wartości z `json.loads`.
 pub fn typ_pythona(v: &Value) -> &'static str {
     match v {
         Value::Null => "NoneType",
         Value::Bool(_) => "bool",
-        Value::Number(n) if n.is_f64() => "float",
+        Value::Number(n) if jako_float(n).is_some() => "float",
         Value::Number(_) => "int",
         Value::String(_) => "str",
         Value::Array(_) => "list",
@@ -25,7 +175,7 @@ pub fn prawdziwa(v: &Value) -> bool {
     match v {
         Value::Null => false,
         Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64() != Some(0.0),
+        Value::Number(n) => n.as_str() != "0" && jako_float(n) != Some(0.0),
         Value::String(s) => !s.is_empty(),
         Value::Array(a) => !a.is_empty(),
         Value::Object(o) => !o.is_empty(),
@@ -34,6 +184,9 @@ pub fn prawdziwa(v: &Value) -> bool {
 
 /// Zapis zmiennoprzecinkowy z jawnym znakiem i co najmniej dwiema cyframi wykładnika.
 pub fn repr_float(x: f64) -> String {
+    if x.is_nan() {
+        return "nan".to_owned();
+    }
     let zapis = format!("{x:?}");
     match zapis.split_once('e') {
         Some((m, e)) => format!("{m}e{:+03}", e.parse::<i32>().unwrap()),
@@ -57,12 +210,7 @@ pub fn tekst_pythona(v: &Value) -> String {
     match v {
         Value::Null => "None".to_owned(),
         Value::Bool(b) => if *b { "True" } else { "False" }.to_owned(),
-        Value::Number(n) => match (n.as_i64(), n.as_u64(), n.as_f64()) {
-            (Some(i), _, _) => i.to_string(),
-            (_, Some(u), _) => u.to_string(),
-            (_, _, Some(f)) => repr_float(f),
-            _ => n.to_string(),
-        },
+        Value::Number(n) => jako_float(n).map_or_else(|| n.to_string(), repr_float),
         Value::String(s) => s.clone(),
         Value::Array(a) => format!("[{}]", a.iter().map(repr_wartosci).collect::<Vec<_>>().join(", ")),
         Value::Object(o) => format!(
@@ -82,7 +230,7 @@ pub fn wczytaj_json(p: &Path) -> Value {
         Ok(tekst) => tekst,
         Err(_) => return Value::Object(Map::new()),
     };
-    match serde_json::from_str::<Value>(&tekst) {
+    match loads(&tekst) {
         Ok(Value::Object(mapa)) => Value::Object(mapa),
         _ => Value::Object(Map::new()),
     }
@@ -90,8 +238,14 @@ pub fn wczytaj_json(p: &Path) -> Value {
 
 fn napis(s: &str, ascii: bool, out: &mut String) {
     out.push('"');
-    for c in s.chars() {
+    let mut znaki = s.chars().peekable();
+    while let Some(c) = znaki.next() {
         match c {
+            '\u{fffe}' if znaki.next_if_eq(&'f').is_some() => out.push_str("\\ufffe"),
+            '\u{fffe}' if znaki.peek().is_some_and(|c| ('\u{e000}'..='\u{e7ff}').contains(c)) => {
+                let kod = znaki.next().unwrap() as u32 - 0x800;
+                write!(out, "\\u{kod:04x}").unwrap();
+            }
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
             '\u{08}' => out.push_str("\\b"),
@@ -99,7 +253,7 @@ fn napis(s: &str, ascii: bool, out: &mut String) {
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
-            c if c < ' ' || (ascii && !c.is_ascii()) => {
+            c if c < ' ' || (ascii && c > '~') => {
                 for u in c.encode_utf16(&mut [0; 2]) {
                     write!(out, "\\u{u:04x}").unwrap();
                 }
@@ -113,16 +267,22 @@ fn napis(s: &str, ascii: bool, out: &mut String) {
 /// JSON Jarva: separator ze spacją w JSONL, wcięcia w plikach, sortowanie tylko na żądanie.
 pub fn dumps(v: &Value, ascii: bool, sortuj: bool, wciecie: Option<usize>) -> String {
     let mut out = String::new();
-    pisz(v, ascii, sortuj, wciecie, 0, &mut out);
+    pisz(v, ascii, sortuj, wciecie, false, 0, &mut out);
     out
 }
 
-fn pisz(v: &Value, ascii: bool, sortuj: bool, wciecie: Option<usize>, poziom: usize, out: &mut String) {
+pub fn kompakt(v: &Value) -> String {
+    let mut out = String::new();
+    pisz(v, false, false, None, true, 0, &mut out);
+    out
+}
+
+fn pisz(v: &Value, ascii: bool, sortuj: bool, wciecie: Option<usize>, zwarty: bool, poziom: usize, out: &mut String) {
     let odstep = |out: &mut String, poziom: usize, kolejny: bool| {
         if let Some(n) = wciecie {
             out.push('\n');
             out.extend(std::iter::repeat_n(' ', n * poziom));
-        } else if kolejny {
+        } else if kolejny && !zwarty {
             out.push(' ');
         }
     };
@@ -133,14 +293,20 @@ fn pisz(v: &Value, ascii: bool, sortuj: bool, wciecie: Option<usize>, poziom: us
         odstep(out, poziom + 1, i != 0);
         if let Some(k) = klucz {
             napis(k, ascii, out);
-            out.push_str(": ");
+            out.push_str(if zwarty { ":" } else { ": " });
         }
-        pisz(x, ascii, sortuj, wciecie, poziom + 1, out);
+        pisz(x, ascii, sortuj, wciecie, zwarty, poziom + 1, out);
     };
     match v {
         Value::Null => out.push_str("null"),
         Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Number(_) => out.push_str(&tekst_pythona(v)),
+        Value::Number(n) => match jako_float(n) {
+            None => out.push_str(n.as_str()),
+            Some(x) if x.is_nan() => out.push_str("NaN"),
+            Some(f64::INFINITY) => out.push_str("Infinity"),
+            Some(f64::NEG_INFINITY) => out.push_str("-Infinity"),
+            Some(x) => out.push_str(&repr_float(x)),
+        },
         Value::String(s) => napis(s, ascii, out),
         Value::Array(a) => {
             out.push('[');
@@ -226,7 +392,7 @@ pub fn float_json(v: &Value) -> Result<f64, Blad> {
             ),
         )),
         Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
-        Value::Number(n) => n.as_f64().ok_or_else(|| {
+        Value::Number(n) => jako_float(n).or_else(|| n.as_f64()).ok_or_else(|| {
             Blad::komunikat(
                 Rodzaj::ZlyTyp,
                 "float() argument must be a string or a real number, not 'int'",
@@ -244,6 +410,25 @@ pub fn float_json(v: &Value) -> Result<f64, Blad> {
 #[cfg(test)]
 mod testy {
     use super::*;
+
+    #[test]
+    fn liczby_i_jednostki_utf16() {
+        let s = r#"[-0,-0.0,NaN,Infinity,-Infinity,1e400,123456789012345678901234567890,"\ud83d","\ud83d\ude00","\\ud83d","\ufffe\ue000","NaN"]"#;
+        let v = loads(s).unwrap();
+        assert_eq!(
+            dumps(&v, true, false, None),
+            r#"[0, -0.0, NaN, Infinity, -Infinity, Infinity, 123456789012345678901234567890, "\ud83d", "\ud83d\ude00", "\\ud83d", "\ufffe\ue000", "NaN"]"#
+        );
+        assert!(float_json(&v[2]).unwrap().is_nan());
+        assert_eq!(float_json(&v[5]).unwrap(), f64::INFINITY);
+        assert_eq!(typ_pythona(&v[6]), "int");
+        assert_eq!(loads(&kompakt(&v)).unwrap()[7], v[7]);
+        let d = loads(r#"{"\u0024serde_json::private::Number":"42","b":1}"#).unwrap();
+        assert_eq!(d["$serde_json::private::Number"], "42");
+        for zly in ["NaNx", "-NaN", "01", "1Infinity", "1eNaN", r#""\ud83d\uXYZ""#] {
+            assert!(loads(zly).is_err());
+        }
+    }
 
     #[test]
     fn liczby_z_tekstu() {

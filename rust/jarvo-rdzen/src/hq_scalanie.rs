@@ -624,14 +624,18 @@ pub fn sha_hex(tekst: &str) -> String {
 }
 
 /// Hermes 1.0.8 dodaje przed zrzutem ekranu ścieżki kopii, których nie było w prośbie panelu.
-fn sha_projekcji(tresc: &str) -> String {
+pub fn projekcja_wiersza(tresc: &str) -> std::borrow::Cow<'_, str> {
     const WZOR: &str = r"\n\n(?:\[Image attached at: [^\n]*\]\n)+\[screenshot\]";
     static OBRAZ: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR).unwrap());
     if tresc.contains("[Image attached at: ") {
-        sha_hex(&OBRAZ.replace_all(tresc, "\n[screenshot]"))
+        OBRAZ.replace_all(tresc, "\n[screenshot]")
     } else {
-        sha_hex(tresc)
+        tresc.into()
     }
+}
+
+fn sha_projekcji(tresc: &str) -> String {
+    sha_hex(&projekcja_wiersza(tresc))
 }
 
 fn dlugosc_znakow(s: &str) -> usize {
@@ -890,6 +894,19 @@ pub fn koduj_kursor(g: i64, z: &[(String, [i64; 2])]) -> String {
         .to_owned()
 }
 
+fn liczba_kursora(v: &Value) -> Option<i64> {
+    match v {
+        Value::Bool(b) => Some(i64::from(*b)),
+        Value::String(s) => crate::fundament::json::parsuj(s),
+        Value::Number(n) => match crate::fundament::json::jako_float(n) {
+            Some(f) if (i64::MIN as f64..-(i64::MIN as f64)).contains(&f) => Some(f as i64),
+            Some(_) => None,
+            None => n.as_i64(),
+        },
+        _ => None,
+    }
+}
+
 /// `dekoduj_kursor(tekst)`: kursor osi albo None; zły kursor to ValueError.
 pub fn dekoduj_kursor(tekst: Option<&str>) -> Result<Option<Kursor>, Blad> {
     let Some(tekst) = tekst else {
@@ -901,7 +918,7 @@ pub fn dekoduj_kursor(tekst: Option<&str>) -> Result<Option<Kursor>, Blad> {
     let zly = || Blad::komunikat(Rodzaj::ZlaWartosc, "zły kursor osi");
     let surowe = base64_urlsafe_decode(tekst);
     let tekst_surowy = String::from_utf8(surowe).map_err(|_| zly())?;
-    let d = serde_json::from_str::<Value>(&tekst_surowy).map_err(|_| zly())?;
+    let d = crate::fundament::json::loads(&tekst_surowy).map_err(|_| zly())?;
     let Value::Object(mapa) = d else {
         return Err(zly());
     };
@@ -919,13 +936,13 @@ pub fn dekoduj_kursor(tekst: Option<&str>) -> Result<Option<Kursor>, Blad> {
             if items.len() < 2 {
                 return Err(zly());
             }
-            let a = jako_i64(&items[0]).map_err(|_| zly())?;
-            let b = jako_i64(&items[1]).map_err(|_| zly())?;
+            let a = liczba_kursora(&items[0]).ok_or_else(zly)?;
+            let b = liczba_kursora(&items[1]).ok_or_else(zly)?;
             z.push((k.clone(), [a, b]));
         }
     }
     let g = match mapa.get("g") {
-        Some(v) if prawdziwa(v) => jako_i64(v).map_err(|_| zly())?,
+        Some(v) if prawdziwa(v) => liczba_kursora(v).ok_or_else(zly)?,
         _ => 0,
     };
     Ok(Some(Kursor { g, z }))
@@ -965,6 +982,7 @@ fn czas_z_iso(tekst: &str) -> Option<f64> {
         return Some(epoch_mikro(dt.timestamp() as i128, dt.timestamp_subsec_nanos()));
     }
     for fmt in [
+        "%Y%m%dT%H%M%S%.f%:z",
         "%Y-%m-%dT%H:%M:%S%.f%:z",
         "%Y-%m-%dT%H:%M:%S%.f%z",
         "%Y-%m-%d %H:%M:%S%.f%:z",
@@ -992,6 +1010,7 @@ fn czas_z_iso(tekst: &str) -> Option<f64> {
     .find_map(|fmt| NaiveDateTime::parse_from_str(&tekst, fmt).ok())
     .or_else(|| {
         NaiveDate::parse_from_str(&tekst, "%Y-%m-%d")
+            .or_else(|_| NaiveDate::parse_from_str(&tekst, "%G-W%V-%u"))
             .ok()
             .and_then(|d| d.and_hms_opt(0, 0, 0))
     })?;
@@ -1006,6 +1025,7 @@ pub fn czas(v: &Value) -> f64 {
             let f = n.as_f64().unwrap_or(0.0);
             if f > 1e11 { f / 1000.0 } else { f }
         }
+        Value::Bool(b) => f64::from(*b),
         Value::String(s) => czas_z_iso(s).unwrap_or(0.0),
         _ => 0.0,
     }
@@ -1074,7 +1094,7 @@ pub fn args(tc: &Value) -> Value {
         }
         if let Value::String(s) = r
             && !s.is_empty()
-            && let Ok(v) = serde_json::from_str::<Value>(s)
+            && let Ok(v) = crate::fundament::json::loads(s)
             && v.is_object()
         {
             return v;
@@ -1535,7 +1555,7 @@ fn czlonek_wewnatrz<C: Kontekst>(
                         krok.insert("_wynik".to_owned(), Value::String(podglad_tresci));
                     }
                     if let Some(&p_idx) = przekazania.get(&tcid)
-                        && let Ok(wynik_json) = serde_json::from_str::<Value>(&tresc)
+                        && let Ok(wynik_json) = crate::fundament::json::loads(&tresc)
                         && wynik_json.is_object()
                         && let Some(task_id) = pole(&wynik_json, "task_id")
                         && prawdziwa(task_id)
@@ -3378,7 +3398,7 @@ pub fn krok_hermesa(linia: &[Value], wywolanie: &str) -> Result<Option<Value>, B
                     out_ref.insert("blad".to_owned(), Value::Bool(blad_narzedzia(&tresc)));
                     out_ref.insert("wynik".to_owned(), Value::String(tresc.clone()));
                     if tresc.trim_start_matches(system::py_isspace).starts_with('{')
-                        && let Ok(d) = serde_json::from_str::<Value>(&tresc)
+                        && let Ok(d) = crate::fundament::json::loads(&tresc)
                         && d.is_object()
                         && let Some(Value::String(output)) = pole(&d, "output")
                     {
@@ -3807,7 +3827,9 @@ mod testy {
         assert_eq!(czas(&json!(1796035920)), 1796035920.0);
         assert_eq!(czas(&json!(1796035920000i64)), 1796035920.0);
         assert_eq!(czas(&json!("nie-data")), 0.0);
-        assert_eq!(czas(&json!(true)), 0.0);
+        assert_eq!(czas(&json!(true)), 1.0);
+        assert_eq!(czas(&json!("20261130T105200Z")), 1796035920.0);
+        assert_eq!(czas(&json!("2026-W51-1")), czas(&json!("2026-12-14")));
     }
 
     #[test]

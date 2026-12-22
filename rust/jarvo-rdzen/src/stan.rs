@@ -776,7 +776,7 @@ fn lista_plikow_profili(dane: &Path, reszta: &[&str]) -> Vec<(String, PathBuf)> 
 /// dekodowania albo JSON to `None`.
 fn wczytaj_wartosc_json(p: &Path) -> Option<Value> {
     let tekst = przenosne::czytaj_tekst(p, Kodowanie::Utf8, 10).ok()?;
-    serde_json::from_str(&tekst).ok()
+    crate::fundament::json::loads(&tekst).ok()
 }
 
 fn tekst_z_pliku(p: &str) -> String {
@@ -1040,7 +1040,7 @@ pub fn zegary_systemu<E: BladModulu>(wolaj: &mut Wolaj<'_, E>, teraz: f64) -> Re
         "--output=json",
     ]))?;
     let tekst = if surowa.is_empty() { "[]" } else { surowa.as_str() };
-    let lista: Value = match serde_json::from_str(tekst) {
+    let lista: Value = match crate::fundament::json::loads(tekst) {
         Ok(v) => v,
         Err(_) => return Ok(Vec::new()),
     };

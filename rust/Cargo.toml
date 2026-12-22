@@ -23,8 +23,8 @@ pyo3-build-config = "0.30.1"
 regex = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 # preserve_order: kolejność kluczy jak w dict z json.loads (instalator idzie po narzędziach w kolejności manifestu);
-# float_roundtrip: liczby zmiennoprzecinkowe odczytane dokładnie jak w Pythonie
-serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
+# arbitrary_precision: także int spoza i64/u64 dociera do fundament::json bez zaokrąglenia.
+serde_json = { version = "1.0.157", features = ["preserve_order", "arbitrary_precision", "float_roundtrip"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-native-certs = "0.8"
 sha1 = "0.10"

@@ -18,7 +18,7 @@ use pyo3::types::{PyAny, PyBool, PyDict, PyList, PyModule, PyString, PyTuple};
 use serde_json::{Map, Value};
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, wyjatek, z_json};
+use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Hermes natywnie z przypięcia (docs/NATYWNIE.md: H01, H02, H03, H13, H16, H23, H24, I13; \
                         c3 punkt 5, c4): instalacja i środowisko menedżerem pm, front dashboardu z pnpm i łatkami \
@@ -109,42 +109,6 @@ fn wartosc_tekst_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     Ok(obj.str()?.to_string_lossy().into_owned())
 }
 
-fn wartosc_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    if obj.cast::<PyBool>().is_ok() {
-        return Ok(Value::Bool(obj.extract::<bool>()?));
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(s.to_string_lossy().into_owned()));
-    }
-    if let Ok(d) = obj.cast::<PyDict>() {
-        let mut mapa = Map::new();
-        for (k, v) in d.iter() {
-            mapa.insert(klucz_tekst(&k)?, wartosc_z_py(&v)?);
-        }
-        return Ok(Value::Object(mapa));
-    }
-    if obj.cast::<PyList>().is_ok() || obj.cast::<PyTuple>().is_ok() {
-        let mut lista = Vec::new();
-        for element in obj.try_iter()? {
-            lista.push(wartosc_z_py(&element?)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::Number(i.into()));
-    }
-    if let Ok(u) = obj.extract::<u64>() {
-        return Ok(Value::Number(u.into()));
-    }
-    if let Ok(f) = obj.extract::<f64>() {
-        return Ok(serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number));
-    }
-    Ok(Value::String(napis_z_obj(obj)?))
-}
-
 fn slownik_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Map<String, Value>> {
     let py = obj.py();
     let d = if let Ok(d) = obj.cast::<PyDict>() {
@@ -155,7 +119,7 @@ fn slownik_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Map<String, Value>> {
     };
     let mut mapa = Map::new();
     for (k, v) in d.iter() {
-        mapa.insert(klucz_tekst(&k)?, wartosc_z_py(&v)?);
+        mapa.insert(klucz_tekst(&k)?, wartosc_py(&v)?);
     }
     Ok(mapa)
 }

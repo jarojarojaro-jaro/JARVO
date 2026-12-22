@@ -1771,7 +1771,7 @@ pub fn env_pnpm<E: BladOperacji>(u: &Uklad, checkout: &Path, op: &mut dyn Operac
     let env_pm_ = env_pm(&checkout, &op.env_procesu()?);
     let w = op.wywolaj(&argv, &env_pm_, &checkout, "pm env", CZAS_CLI)?;
     let zmienne: Option<Map<String, Value>> = if w.returncode == 0 {
-        match serde_json::from_str::<Value>(&w.stdout) {
+        match crate::fundament::json::loads(&w.stdout) {
             Ok(Value::Object(mapa)) => Some(mapa),
             _ => None,
         }
@@ -2487,7 +2487,7 @@ pub fn config_get<E: BladOperacji>(
             koncowka(&[&w.stdout], 8)
         ))));
     };
-    match serde_json::from_str::<Value>(ostatnia) {
+    match crate::fundament::json::loads(ostatnia) {
         Ok(v) => Ok((true, v)),
         Err(_) => Err(E::from(blad_hermes(format!(
             "hermes config get {klucz} --json: nie rozumiem odpowiedzi:\n{}",
@@ -3797,7 +3797,8 @@ mod testy {
                 .with_file_name(format!("{}.new", checkout.file_name().unwrap().to_string_lossy()))
                 .exists()
         );
-        let znacznik: Value = serde_json::from_str(&fs::read_to_string(checkout.join(ZNACZNIK)).unwrap()).unwrap();
+        let znacznik: Value =
+            crate::fundament::json::loads(&fs::read_to_string(checkout.join(ZNACZNIK)).unwrap()).unwrap();
         assert_eq!(znacznik["commit"], json!(COMMIT));
         assert_eq!(znacznik["dodatki"], json!(["all", "messaging"]));
         assert_eq!(znacznik["repo"], json!("https://example.invalid/hermes-agent"));
@@ -4124,7 +4125,8 @@ mod testy {
         let dist = web_dist(&u, &checkout, &mut log_cb, false, &mut przerwanie_nic(), &mut op).unwrap();
         assert_eq!(dist, checkout.join("hermes_cli").join("web_dist"));
         assert!(dist.join("index.html").is_file());
-        let marker: Value = serde_json::from_str(&fs::read_to_string(checkout.join(ZNACZNIK_WEB)).unwrap()).unwrap();
+        let marker: Value =
+            crate::fundament::json::loads(&fs::read_to_string(checkout.join(ZNACZNIK_WEB)).unwrap()).unwrap();
         assert_eq!(marker["commit"], json!(COMMIT));
         assert!(!checkout.join("node_modules").exists());
         assert!(logi.iter().any(|l| l.contains("built in 4.03s")), "{logi:?}");
@@ -4243,7 +4245,7 @@ mod testy {
                 .unwrap()
                 .contains("jarvo-powloka")
         );
-        let opis: Value = serde_json::from_str(
+        let opis: Value = crate::fundament::json::loads(
             &fs::read_to_string(
                 u.program
                     .join("web-dist")
@@ -4459,7 +4461,7 @@ mod testy {
                 let mut stan = Map::new();
                 let plik = self.plik(env, &profil);
                 if let Ok(tekst) = fs::read_to_string(&plik)
-                    && let Ok(Value::Object(m)) = serde_json::from_str::<Value>(&tekst)
+                    && let Ok(Value::Object(m)) = crate::fundament::json::loads(&tekst)
                 {
                     stan = m;
                 }
@@ -4490,7 +4492,7 @@ mod testy {
             let plik = self.plik(env, &profil);
             let mut stan = match fs::read_to_string(&plik)
                 .ok()
-                .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+                .and_then(|t| crate::fundament::json::loads(&t).ok())
             {
                 Some(Value::Object(m)) => m,
                 _ => Map::new(),
@@ -4524,7 +4526,7 @@ mod testy {
                         _ => Value::String(wartosc.clone()),
                     },
                     Some(Value::Array(_)) if wartosc.trim_start().starts_with('[') => {
-                        serde_json::from_str::<Value>(&wartosc).unwrap_or(Value::String(wartosc.clone()))
+                        crate::fundament::json::loads(&wartosc).unwrap_or(Value::String(wartosc.clone()))
                     }
                     _ => Value::String(wartosc.clone()),
                 };
@@ -4613,7 +4615,7 @@ mod testy {
         let mut log_cb = |l: &str| loguj(&mut logi, l);
         konfiguracja_bezpieczna(&u, &checkout, &env, &mut log_cb, &[], &mut op).unwrap();
         let config: Value =
-            serde_json::from_str(&fs::read_to_string(u.dane.join("atrapa-config.json")).unwrap()).unwrap();
+            crate::fundament::json::loads(&fs::read_to_string(u.dane.join("atrapa-config.json")).unwrap()).unwrap();
         assert_eq!(config["updates.check"], json!(false));
         assert_eq!(config["security.tirith_enabled"], json!(false));
         assert_eq!(config["terminal.home_mode"], json!("profile"));

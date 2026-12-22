@@ -286,7 +286,7 @@ pub fn lista(u: &Uklad) -> Vec<Value> {
         .filter(|x| !system::py_strip(x).starts_with('#'))
         .collect::<Vec<_>>()
         .join("\n");
-    let Ok(Value::Object(mapa)) = serde_json::from_str::<Value>(if tresc.is_empty() { "{}" } else { &tresc }) else {
+    let Ok(Value::Object(mapa)) = crate::fundament::json::loads(if tresc.is_empty() { "{}" } else { &tresc }) else {
         return Vec::new();
     };
     match mapa.get("agents") {
@@ -1058,7 +1058,7 @@ mod testy {
             Ok::<(), BladTest>(())
         };
         assert_eq!(polecenie_lista(&u, true, &mut wypisz).unwrap(), 0);
-        let dane: Value = serde_json::from_str(&linie[0]).unwrap();
+        let dane: Value = crate::fundament::json::loads(&linie[0]).unwrap();
         assert_eq!(
             dane.as_object().unwrap().keys().map(String::as_str).collect::<Vec<_>>(),
             ["agenci", "wdrozenie", "prosba"]

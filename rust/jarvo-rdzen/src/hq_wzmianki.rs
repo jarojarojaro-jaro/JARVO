@@ -47,7 +47,7 @@ pub struct Wynik {
 }
 
 fn znak_slowa(c: char) -> bool {
-    c == '_' || c == '-' || c.is_alphanumeric()
+    c == '_' || c == '-' || crate::fundament::tekst::alfanumeryczny(c)
 }
 
 fn slowo_pelne(s: &str) -> bool {

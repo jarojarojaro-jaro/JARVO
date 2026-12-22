@@ -39,7 +39,7 @@ pub fn json(raw: &str) -> Map<String, Value> {
     if raw.is_empty() {
         return Map::new();
     }
-    match serde_json::from_str::<Value>(raw) {
+    match crate::fundament::json::loads(raw) {
         Ok(Value::Object(m)) => m,
         _ => Map::new(),
     }
@@ -407,7 +407,7 @@ pub fn ostatni_krok_z_wiersza<E: From<Blad>>(
 ) -> Result<Option<Value>, E> {
     let wywolania: Vec<Value> = tool_calls
         .filter(|s| !s.is_empty())
-        .and_then(|s| serde_json::from_str::<Value>(s).ok())
+        .and_then(|s| crate::fundament::json::loads(s).ok())
         .and_then(|v| match v {
             Value::Array(lista) => Some(lista),
             _ => None,
@@ -694,7 +694,7 @@ mod testy {
         mapa.insert("verb_en".into(), json!(verb_en));
         let mut detail = String::new();
         let mapa_args = match args {
-            Some(Value::String(s)) => serde_json::from_str::<Value>(s).ok(),
+            Some(Value::String(s)) => crate::fundament::json::loads(s).ok(),
             Some(v) => Some(v.clone()),
             None => None,
         };
@@ -788,7 +788,7 @@ mod testy {
         assert!(json("[]").is_empty());
         assert!(json("zle").is_empty());
         assert!(json("").is_empty());
-        assert!(json("{\"a\": NaN}").is_empty());
+        assert!(float_json(&json("{\"a\": NaN}")["a"]).unwrap().is_nan());
     }
 
     #[test]

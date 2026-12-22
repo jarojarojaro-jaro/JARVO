@@ -2830,7 +2830,7 @@ pub fn mozg_podlaczony<E: BladOperacji, O: Operacje<E>>(
     let Some(ostatnia) = linie.last() else {
         return Ok(false);
     };
-    let Ok(parsed) = serde_json::from_str::<Value>(ostatnia) else {
+    let Ok(parsed) = crate::fundament::json::loads(ostatnia) else {
         return Ok(false);
     };
     let Value::Object(mapa) = parsed else {

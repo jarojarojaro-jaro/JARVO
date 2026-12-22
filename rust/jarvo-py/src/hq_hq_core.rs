@@ -11,7 +11,10 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyFrozenSet, PyList, PySet, PyString, PyTuple};
 use serde_json::{Map, Value};
 
-use crate::wspolne::{modul_sasiada, przerwanie_py, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
+use crate::wspolne::{
+    modul_sasiada, napis_py_do_rdzen, napis_rdzen_do_py, przerwanie_py, sciezka_py, sciezka_z, wartosc_py, wyjatek,
+    z_json,
+};
 
 pub const OPIS: &str = "Jarvo HQ: logika pluginu bez FastAPI i bez importów Hermesa (da się ją testować): tablica \
                         kanbana i sesje pracowników z SQLite, oś aktywności, decyzje, podgląd plików, załączniki \
@@ -36,7 +39,7 @@ fn wartosc_py_hq(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
     if let Ok(d) = obj.cast::<PyDict>() {
         let m = d
             .iter()
-            .map(|(k, v)| Ok((k.str()?.to_string_lossy().into_owned(), wartosc_py_hq(&v)?)))
+            .map(|(k, v)| Ok((napis_py_do_rdzen(&k)?, wartosc_py_hq(&v)?)))
             .collect::<PyResult<Map<_, _>>>()?;
         return Ok(Value::Object(m));
     }
@@ -62,7 +65,7 @@ fn z_wartosc<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
         Value::Object(m) => {
             let d = PyDict::new(py);
             for (k, x) in m {
-                d.set_item(k, z_wartosc(py, x)?)?;
+                d.set_item(napis_rdzen_do_py(py, k)?, z_wartosc(py, x)?)?;
             }
             Ok(d.into_any())
         }

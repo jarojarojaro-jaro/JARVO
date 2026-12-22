@@ -11,7 +11,9 @@ use pyo3::prelude::*;
 use pyo3::types::{PyAny, PyBool, PyDict, PyInt, PyList, PyModule, PyString, PyTuple};
 use serde_json::Value;
 
-use crate::wspolne::{BladWywolania, modul_sasiada, sciezka_z, wartosc_py, wyjatek, z_json};
+use crate::wspolne::{
+    BladWywolania, modul_sasiada, napis_py_do_rdzen, napis_rdzen_do_py, sciezka_z, wartosc_py, wyjatek, z_json,
+};
 
 pub const OPIS: &str = "Oś czasu wątku (docs/HQ.md „Rozmowy”): wpisy aplikacji scalone z wierszami sesji \
                         członków, reguły pozycji, kursor, szczegóły kroku, widok kroku i pamięć pozycji; logika w \
@@ -70,10 +72,6 @@ fn klucz_py(obj: &Bound<'_, PyAny>) -> PyResult<String> {
     }
 }
 
-fn tekst_obiektu(obj: &Bound<'_, PyAny>) -> PyResult<String> {
-    Ok(obj.str()?.to_string_lossy().into_owned())
-}
-
 fn int_py(py: Python<'_>, obj: &Bound<'_, PyAny>) -> PyResult<i64> {
     py.import("builtins")?.getattr("int")?.call1((obj,))?.extract()
 }
@@ -102,7 +100,7 @@ fn pary_napisow(obj: &Bound<'_, PyAny>) -> PyResult<Vec<(String, String)>> {
     let mut out = Vec::new();
     for el in obj.call_method0("items")?.try_iter()? {
         let el = el?;
-        out.push((klucz_py(&el.get_item(0)?)?, tekst_obiektu(&el.get_item(1)?)?));
+        out.push((klucz_py(&el.get_item(0)?)?, napis_py_do_rdzen(&el.get_item(1)?)?));
     }
     Ok(out)
 }
@@ -380,7 +378,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
         let wynik = re.bind(py).call_method1("findall", (tekst,))?;
         let mut out = Vec::new();
         for el in wynik.try_iter()? {
-            out.push(tekst_obiektu(&el?)?);
+            out.push(napis_py_do_rdzen(&el?)?);
         }
         Ok(out)
     }
@@ -401,8 +399,8 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
         let Some(f) = self.utajnij.as_ref().map(|o| o.clone_ref(self.py)) else {
             return Err(BladWywolania(PyTypeError::new_err("'NoneType' object is not callable")));
         };
-        let wynik = f.bind(self.py).call1((tekst,))?;
-        Ok(tekst_obiektu(&wynik)?)
+        let wynik = f.bind(self.py).call1((napis_rdzen_do_py(self.py, tekst)?,))?;
+        Ok(napis_py_do_rdzen(&wynik)?)
     }
 
     fn utajnij_klucz(&self) -> Option<Self::Klucz> {
@@ -417,7 +415,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
         let Some(f) = self.poufny.as_ref().map(|o| o.clone_ref(self.py)) else {
             return Ok(false);
         };
-        let wynik = f.bind(self.py).call1((tekst,))?;
+        let wynik = f.bind(self.py).call1((napis_rdzen_do_py(self.py, tekst)?,))?;
         Ok(wynik.is_truthy()?)
     }
 
@@ -472,7 +470,7 @@ impl<'py> rdzen::Kontekst for KontekstPy<'py> {
         let czytnik = self.czytnik_obj()?;
         let f = czytnik.bind(self.py).getattr("tekst_steera")?;
         let wynik = f.call1((tresc,))?;
-        Ok(tekst_obiektu(&wynik)?)
+        Ok(napis_py_do_rdzen(&wynik)?)
     }
 
     fn argumenty_urzadzenia(&mut self, nazwa: &str, args: &Value) -> Result<Option<Value>, Self::Blad> {
@@ -723,7 +721,7 @@ fn pozycje_omp<'py>(
         } else {
             Some(float_py(py, &koniec_obj)?)
         };
-        let id = tekst_obiektu(&t.get_item(2)?)?;
+        let id = napis_py_do_rdzen(&t.get_item(2)?)?;
         tury_d.push((start, koniec, id));
     }
     let mut dopisane_d = Vec::new();
@@ -755,7 +753,7 @@ fn ref_kroku(rodzaj: &Bound<'_, PyAny>, czesci: &Bound<'_, PyTuple>) -> PyResult
 #[pyfunction]
 fn czytaj_ref<'py>(py: Python<'py>, ref_: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let s = if ref_.is_truthy()? {
-        tekst_obiektu(ref_)?
+        napis_py_do_rdzen(ref_)?
     } else {
         String::new()
     };
@@ -854,7 +852,7 @@ fn zrodla<'py>(
     omp_os: Option<&Bound<'py, PyAny>>,
     _stan: Option<&Bound<'py, PyAny>>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let wid_s = tekst_obiektu(wid)?;
+    let wid_s = napis_py_do_rdzen(wid)?;
     let mut c = KontekstPy::nowy(py);
     c.ustaw_db(Some(db));
     c.ustaw_czytnik(Some(czytnik))?;
@@ -919,7 +917,7 @@ fn os_watku<'py>(
     limit: Py<PyAny>,
     kw: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let wid_s = tekst_obiektu(wid)?;
+    let wid_s = napis_py_do_rdzen(wid)?;
     let przed_s = opcjonalny_tekst(przed)?;
     let po_s = opcjonalny_tekst(po)?;
     let limit_i = if limit.bind(py).is_truthy()? {
@@ -955,7 +953,7 @@ fn os_watku<'py>(
 
 fn opcjonalny_tekst(obj: Option<&Bound<'_, PyAny>>) -> PyResult<Option<String>> {
     match obj {
-        Some(o) if !o.is_none() && o.is_truthy()? => Ok(Some(tekst_obiektu(o)?)),
+        Some(o) if !o.is_none() && o.is_truthy()? => Ok(Some(napis_py_do_rdzen(o)?)),
         _ => Ok(None),
     }
 }
@@ -970,7 +968,7 @@ fn pozycje_eksportu<'py>(
     limit: &Bound<'py, PyAny>,
     kw: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let wid_s = tekst_obiektu(wid)?;
+    let wid_s = napis_py_do_rdzen(wid)?;
     let limit_i = int_py(py, limit)?;
     let mut plik_obj: Option<Bound<'py, PyAny>> = None;
     wyciagnij_kw(
@@ -997,7 +995,7 @@ fn pozycje_kontekstu<'py>(
     wid: &Bound<'py, PyAny>,
     kw: Option<&Bound<'py, PyDict>>,
 ) -> PyResult<Bound<'py, PyAny>> {
-    let wid_s = tekst_obiektu(wid)?;
+    let wid_s = napis_py_do_rdzen(wid)?;
     let mut plik_obj: Option<Bound<'py, PyAny>> = None;
     wyciagnij_kw(
         kw,
@@ -1016,7 +1014,7 @@ fn ostatnia_praca<'py>(
     koordynator: &Bound<'py, PyAny>,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     let lista = lista_wartosci(pozycje)?;
-    let k = tekst_obiektu(koordynator)?;
+    let k = napis_py_do_rdzen(koordynator)?;
     match rdzen::ostatnia_praca(&lista, &k).map_err(|b| wyjatek(py, b))? {
         Some(v) => Ok(Some(z_json(py, &v)?)),
         None => Ok(None),

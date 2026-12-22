@@ -249,7 +249,7 @@ fn para_xy(v: Option<&Value>) -> (Option<Value>, Option<Value>) {
 /// `argumenty_urzadzenia(nazwa, args)`: bezpieczne pola kroku telefonu, Komputera albo pulpitu.
 pub fn argumenty_urzadzenia(nazwa: &str, args: &Value) -> Option<Value> {
     let z_tekstu: Option<Value> = match args {
-        Value::String(s) => serde_json::from_str(s).ok(),
+        Value::String(s) => crate::fundament::json::loads(s).ok(),
         _ => None,
     };
     let puste = Map::new();
@@ -1002,7 +1002,7 @@ fn linia(plik: &Path, od: u64) -> Result<Option<Value>, Blad> {
         Ok(s) => s,
         Err(_) => return Ok(None),
     };
-    match serde_json::from_str::<Value>(tekst) {
+    match crate::fundament::json::loads(tekst) {
         Ok(v @ Value::Object(_)) => Ok(Some(v)),
         _ => Ok(None),
     }
@@ -1087,7 +1087,7 @@ impl Czytnik {
                 Ok(s) => s,
                 Err(_) => continue,
             };
-            let e: Value = match serde_json::from_str(tekst_linii) {
+            let e: Value = match crate::fundament::json::loads(tekst_linii) {
                 Ok(v) => v,
                 Err(_) => continue,
             };

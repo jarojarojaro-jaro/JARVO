@@ -136,7 +136,7 @@ impl BladInstalacji {
         else {
             return None;
         };
-        let v: Value = serde_json::from_str(tekst).ok()?;
+        let v: Value = crate::fundament::json::loads(tekst).ok()?;
         Some(BladInstalacji {
             kod: v.get("kod")?.as_str()?.to_owned(),
             pl: v.get("pl")?.as_str()?.to_owned(),
@@ -1829,7 +1829,7 @@ pub fn pobierz_json_hf<'a, S: Swiat>(
             ));
         }
     };
-    serde_json::from_str::<Value>(tekst).map_err(|_| {
+    crate::fundament::json::loads(tekst).map_err(|_| {
         blad_i(
             "hf_blad_polaczenia",
             "Hugging Face zwrócił nieczytelne dane.",
@@ -4934,7 +4934,7 @@ pub fn sprawdz_odpowiedz_serwera<S: Swiat>(
                 if !blad_odp.is_empty() {
                     return Err(BladL::Instalacji(blad_za_malo_pamieci(&blad_odp)));
                 }
-                let dane: Value = match serde_json::from_str(&surowe_str) {
+                let dane: Value = match crate::fundament::json::loads(&surowe_str) {
                     Ok(v) => v,
                     Err(_) => {
                         return Err(blad_i(
@@ -5878,7 +5878,7 @@ pub fn zainstaluj_mlx<S: Swiat>(
     }
     let cfg_dysk = fs::read_to_string(&cfg_sciezka)
         .ok()
-        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|t| crate::fundament::json::loads(&t).ok())
         .unwrap_or_else(|| json!({}));
     let mut meta_dysk = metadane_mlx(&cfg_dysk);
     if !truthy(&meta_dysk) {
@@ -6817,7 +6817,7 @@ pub fn przelicz_okno_mlx<S: Swiat>(
     let kat = PathBuf::from(get_str(d, "katalog"));
     let (meta, rozm) = (|| -> Result<(Value, i64), ()> {
         let tekst = fs::read_to_string(zlacz(&kat, "config.json")).map_err(|_| ())?;
-        let cfg: Value = serde_json::from_str(&tekst).map_err(|_| ())?;
+        let cfg: Value = crate::fundament::json::loads(&tekst).map_err(|_| ())?;
         let meta = metadane_mlx(&cfg);
         let mut rozm = 0i64;
         let rd = fs::read_dir(&kat).map_err(|_| ())?;

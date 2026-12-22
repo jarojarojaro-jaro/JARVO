@@ -1202,7 +1202,7 @@ fn wczytaj_core<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Vec<(PathBuf, Value)>,
                 continue;
             }
         };
-        let wartosc: Value = match serde_json::from_str(&tekst) {
+        let wartosc: Value = match crate::fundament::json::loads(&tekst) {
             Ok(v) => v,
             Err(_) => {
                 let _ = przenies_do_bledow(s, w, &p);
@@ -1238,7 +1238,8 @@ fn prosba_stop_core<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Option<Value>, W::
         let blad = e.utf8_error();
         Blad::utf8(e.as_bytes(), blad)
     })?;
-    let v: Value = serde_json::from_str(&tekst).map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()))?;
+    let v: Value =
+        crate::fundament::json::loads(&tekst).map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string()))?;
     Ok(Some(v))
 }
 
@@ -1341,7 +1342,7 @@ fn odzyskaj_polkniete_core<W: Swiat>(s: &W, w: &W::Obiekt, nazwy: Vec<String>) -
             Ok(t) => t,
             Err(_) => continue,
         };
-        let m: Value = match serde_json::from_str(&tekst) {
+        let m: Value = match crate::fundament::json::loads(&tekst) {
             Ok(v) => v,
             Err(_) => continue,
         };
@@ -1476,7 +1477,7 @@ fn na_start_potrzebny_core<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<bool, W::Bl
     let mut ostatni = 0.0f64;
     if let Ok(dane) = fs::read(&plik)
         && let Ok(tekst) = String::from_utf8(dane)
-        && let Ok(v) = serde_json::from_str::<Value>(&tekst)
+        && let Ok(v) = crate::fundament::json::loads(&tekst)
         && let Some(czas) = get(&v, "czas").filter(|x| prawdziwa(x))
     {
         ostatni = val_f64(czas);
@@ -1696,7 +1697,7 @@ fn pamiec_uzycia_core<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<Value, W::Blad> 
     let Ok(tekst) = String::from_utf8(dane) else {
         return Ok(empty_obj());
     };
-    let Ok(v) = serde_json::from_str::<Value>(&tekst) else {
+    let Ok(v) = crate::fundament::json::loads(&tekst) else {
         return Ok(empty_obj());
     };
     if v.is_object() { Ok(v) } else { Ok(empty_obj()) }
@@ -1732,7 +1733,7 @@ fn odswiez_uzycie_core<W: Swiat>(s: &W, plik: &Path) -> Result<(), W::Blad> {
             KategoriaBledu::Inne => return Err(e),
         },
     };
-    let Ok(dane) = serde_json::from_str::<Value>(&r.stdout) else {
+    let Ok(dane) = crate::fundament::json::loads(&r.stdout) else {
         return Ok(());
     };
     let raporty = get(&dane, "reports")
@@ -2073,7 +2074,7 @@ fn czytaj_stdout<R: Read>(reader: R, tx: mpsc::Sender<Value>) {
             Ok(_) => {}
         }
         let tekst = String::from_utf8_lossy(&linia);
-        let mut e: Value = match serde_json::from_str(&tekst) {
+        let mut e: Value = match crate::fundament::json::loads(&tekst) {
             Ok(v) => v,
             Err(_) => {
                 kawalki.clear();
@@ -2102,7 +2103,7 @@ fn czytaj_stdout<R: Read>(reader: R, tx: mpsc::Sender<Value>) {
                     }
                     let calosc: Vec<u8> = kawalki.iter().flat_map(|x| x.iter().copied()).collect();
                     kawalki.clear();
-                    match serde_json::from_slice::<Value>(&calosc) {
+                    match crate::fundament::json::z_bajtow(&calosc) {
                         Ok(v) => e = v,
                         Err(_) => continue,
                     }
@@ -2825,7 +2826,7 @@ fn zbierz_dopiski_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, ja: &W::Obiekt)
         let Ok(tekst) = String::from_utf8(dane) else {
             continue;
         };
-        let Ok(m) = serde_json::from_str::<Value>(&tekst) else {
+        let Ok(m) = crate::fundament::json::loads(&tekst) else {
             continue;
         };
         if !m.is_object() {
@@ -4012,7 +4013,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             };
             let dane = match fs::read(&p) {
                 Ok(b) => match String::from_utf8(b) {
-                    Ok(t) => match serde_json::from_str::<Value>(&t) {
+                    Ok(t) => match crate::fundament::json::loads(&t) {
                         Ok(v) if v.is_object() => v,
                         _ => {
                             self.komenda_koniec(sw, &k, String::new(), Some("nieznana komenda".into()), None)?;
@@ -4776,7 +4777,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         let Ok(tekst) = String::from_utf8(dane) else {
             return Ok(String::new());
         };
-        let Ok(v) = serde_json::from_str::<Value>(&tekst) else {
+        let Ok(v) = crate::fundament::json::loads(&tekst) else {
             return Ok(String::new());
         };
         if v.is_object() {
@@ -6274,7 +6275,7 @@ pub fn polecenie_wiedzy<W: Swiat>(sw: &W, w: &W::Obiekt, reszta: &[String]) -> R
             let blad = e.utf8_error();
             W::Blad::from(Blad::utf8(e.as_bytes(), blad))
         })?;
-        let dane: Value = serde_json::from_str(&tekst)
+        let dane: Value = crate::fundament::json::loads(&tekst)
             .map_err(|e| W::Blad::from(Blad::komunikat(Rodzaj::ZlaWartosc, e.to_string())))?;
         let mut r = call_mozg(sw, "ocena", vec![arg_o(&cfg), arg_v(dane)], None)?;
         if !reszta.iter().any(|x| x == "--szczegoly")
@@ -6304,7 +6305,7 @@ pub fn polecenie_wiedzy<W: Swiat>(sw: &W, w: &W::Obiekt, reszta: &[String]) -> R
         } else {
             wejscie
         };
-        let d: Value = match serde_json::from_str::<Value>(&wejscie) {
+        let d: Value = match crate::fundament::json::loads(&wejscie) {
             Ok(v) if v.is_object() => v,
             _ => {
                 sw.pisz_bledy_linie("po-turze: na stdin JSON {\"wiadomosci\": [tekst…], \"odpowiedz\": tekst}")?;

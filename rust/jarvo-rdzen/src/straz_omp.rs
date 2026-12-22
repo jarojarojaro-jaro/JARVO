@@ -742,7 +742,7 @@ impl StanKonca {
             let przod = &linia[..linia.len().min(300)];
             const ZNACZNIK: &[u8] = b"\"customType\":\"session_exit\"";
             if przod.windows(ZNACZNIK.len()).any(|w| w == ZNACZNIK) {
-                let Ok(d) = serde_json::from_slice::<Value>(linia) else {
+                let Ok(d) = crate::fundament::json::z_bajtow(linia) else {
                     return Ok(());
                 };
                 let mapa = match &d {
@@ -1279,7 +1279,7 @@ mod testy {
         let po = fs::read(&p).unwrap();
         assert!(po.starts_with(&przed));
         let tekst = String::from_utf8(po).unwrap();
-        let ostatni: Value = serde_json::from_str(tekst.lines().last().unwrap()).unwrap();
+        let ostatni: Value = crate::fundament::json::loads(tekst.lines().last().unwrap()).unwrap();
         assert_eq!(ostatni["parentId"], json!("aaaaaaa5"));
         assert_eq!(ostatni["type"], json!("custom"));
         assert_eq!(ostatni["customType"], json!(TYP_NAPRAWY));

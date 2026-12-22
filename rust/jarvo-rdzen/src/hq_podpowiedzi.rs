@@ -305,7 +305,8 @@ fn otworz_zapis(sciezka: &Path) -> rusqlite::Result<Connection> {
 
 /// Waga wyniku reakcji po czasie `dt` sekund: `2^(-max(0, dt) / 30 dni)`.
 pub fn waga(dt: f64) -> f64 {
-    2.0_f64.powf(-0.0_f64.max(dt) / POLOWICZNY_S)
+    // CPython woła pow(2, x). Uproszczenie LLVM do exp2(x) potrafi zmienić ostatni bit wyniku.
+    std::hint::black_box(2.0_f64).powf(-0.0_f64.max(dt) / POLOWICZNY_S)
 }
 
 /// Średnia Beta `alfa / (alfa + beta)`, a przy zerowej sumie 0.0.

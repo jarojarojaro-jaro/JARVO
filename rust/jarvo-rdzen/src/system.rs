@@ -84,6 +84,8 @@ pub fn py_split(s: &str) -> impl Iterator<Item = &str> {
 
 /// `repr(napis)` jak w Pythonie: cudzysłów pojedynczy, chyba że napis ma `'` bez `"`, znaki sterujące jako ucieczki.
 pub fn repr_napisu(s: &str) -> String {
+    static NIEDRUKOWALNE: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"[\p{C}\p{Z}]").unwrap());
     let cudzyslow = if s.contains('\'') && !s.contains('"') {
         '"'
     } else {
@@ -101,11 +103,7 @@ pub fn repr_napisu(s: &str) -> String {
                 wynik.push('\\');
                 wynik.push(z);
             }
-            z if z.is_control()
-                || z == '\u{2028}'
-                || z == '\u{2029}'
-                || (z != ' ' && py_isspace(z) && !z.is_ascii()) =>
-            {
+            z if z.is_ascii_control() || (!z.is_ascii() && NIEDRUKOWALNE.is_match(z.encode_utf8(&mut [0; 4]))) => {
                 let k = u32::from(z);
                 if k < 0x100 {
                     wynik.push_str(&format!("\\x{k:02x}"));
@@ -606,6 +604,7 @@ mod testy {
         assert_eq!(repr_napisu("a'b\""), "'a\\'b\"'");
         assert_eq!(repr_napisu("C:\\x\n"), "'C:\\\\x\\n'");
         assert_eq!(repr_napisu("zażółć\u{7}"), "'zażółć\\x07'");
+        assert_eq!(repr_napisu("a \u{200d}\u{202e}\u{feff}"), "'a \\u200d\\u202e\\ufeff'");
     }
 
     #[cfg(unix)]

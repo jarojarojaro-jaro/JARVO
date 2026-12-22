@@ -8,7 +8,7 @@
 #![allow(clippy::too_many_arguments)]
 
 use std::collections::HashMap;
-use std::fmt::{self, Write as _};
+use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -570,11 +570,7 @@ pub fn parametr_z_value(v: &Value) -> Wartosc {
             }
         }
         Value::String(s) => Wartosc::Text(s.clone()),
-        Value::Array(_) | Value::Object(_) => {
-            let mut out = String::new();
-            json_kompakt_pisz(v, &mut out);
-            Wartosc::Text(out)
-        }
+        Value::Array(_) | Value::Object(_) => Wartosc::Text(crate::fundament::json::kompakt(v)),
     }
 }
 
@@ -587,76 +583,9 @@ pub fn nowe_id(prefiks: &str, teraz: f64, los_hex: &str) -> String {
     format!("{prefiks}_{ms:013x}{los_hex}")
 }
 
-fn json_kompakt_napis(s: &str, out: &mut String) {
-    out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{08}' => out.push_str("\\b"),
-            '\u{0c}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
-                write!(out, "\\u{:04x}", c as u32).unwrap();
-            }
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-}
-
-fn json_kompakt_pisz(v: &Value, out: &mut String) {
-    match v {
-        Value::Null => out.push_str("null"),
-        Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-        Value::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                out.push_str(&i.to_string());
-            } else if let Some(u) = n.as_u64() {
-                out.push_str(&u.to_string());
-            } else if let Some(f) = n.as_f64() {
-                out.push_str(&repr_float(f));
-            } else {
-                out.push_str(&n.to_string());
-            }
-        }
-        Value::String(s) => json_kompakt_napis(s, out),
-        Value::Array(a) => {
-            out.push('[');
-            for (i, x) in a.iter().enumerate() {
-                if i != 0 {
-                    out.push(',');
-                }
-                json_kompakt_pisz(x, out);
-            }
-            out.push(']');
-        }
-        Value::Object(m) => {
-            out.push('{');
-            for (i, (k, x)) in m.iter().enumerate() {
-                if i != 0 {
-                    out.push(',');
-                }
-                json_kompakt_napis(k, out);
-                out.push(':');
-                json_kompakt_pisz(x, out);
-            }
-            out.push('}');
-        }
-    }
-}
-
 /// `json.dumps(v, ensure_ascii=False, separators=(",", ":"))` albo `None` dla `None`.
 pub fn json_wartosc(v: &Value) -> Option<String> {
-    if v.is_null() {
-        None
-    } else {
-        let mut out = String::new();
-        json_kompakt_pisz(v, &mut out);
-        Some(out)
-    }
+    (!v.is_null()).then(|| crate::fundament::json::kompakt(v))
 }
 
 /// Wartość domyślna jako JSON.
@@ -682,7 +611,7 @@ pub fn z_json_wartosc(raw: Option<&Wartosc>, domyslna: DomyslnaJson) -> Value {
     if s == "{}" {
         return Value::Object(Map::new());
     }
-    serde_json::from_str::<Value>(s).unwrap_or_else(|_| domyslna_json(domyslna))
+    crate::fundament::json::loads(s).unwrap_or_else(|_| domyslna_json(domyslna))
 }
 
 /// `_z_json(raw, domyslna)` dla wartości JSON (np. z wiązania).
@@ -698,7 +627,7 @@ pub fn z_json_value(raw: Option<&Value>, domyslna: DomyslnaJson) -> Value {
             } else if s == "{}" {
                 Value::Object(Map::new())
             } else {
-                serde_json::from_str::<Value>(s).unwrap_or_else(|_| domyslna_json(domyslna))
+                crate::fundament::json::loads(s).unwrap_or_else(|_| domyslna_json(domyslna))
             }
         }
         _ => domyslna_json(domyslna),
@@ -3398,7 +3327,7 @@ impl<B: Baza> Rozmowy<B> {
             Some(s) if !s.is_empty() => s,
             _ => "null".to_owned(),
         };
-        let d: Value = match serde_json::from_str::<Value>(&surowy) {
+        let d: Value = match crate::fundament::json::loads(&surowy) {
             Ok(v) => v,
             Err(_) => return Ok(None),
         };
@@ -3481,7 +3410,7 @@ pub fn przesun_kursor_baza<B: Baza>(baza: &B, meta: &str, klucz: &str, numer: i6
             _ => "{}".to_owned(),
         }
     };
-    let wartosc: Value = serde_json::from_str(&surowy).map_err(|e| Blad::Json {
+    let wartosc: Value = crate::fundament::json::loads(&surowy).map_err(|e| Blad::Json {
         komunikat: e.to_string(),
         dokument: surowy.clone(),
         pozycja: 0,
@@ -3766,7 +3695,7 @@ pub fn agenci_z_fleet_json_path(sciezka: &Path) -> Result<Map<String, Value>, Bl
         Ok(t) => t,
         Err(_) => return Ok(Map::new()),
     };
-    let dane: Value = match serde_json::from_str(&tekst) {
+    let dane: Value = match crate::fundament::json::loads(&tekst) {
         Ok(v) => v,
         Err(_) => return Ok(Map::new()),
     };
@@ -3888,7 +3817,7 @@ where
         Ok(t) => t,
         Err(_) => return Ok(wynik),
     };
-    let dane: Value = match serde_json::from_str(&tekst) {
+    let dane: Value = match crate::fundament::json::loads(&tekst) {
         Ok(v) => v,
         Err(_) => return Ok(wynik),
     };

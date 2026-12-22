@@ -362,7 +362,7 @@ pub fn modele<I: Interfejs>(adres: &str, czas: f64, klucz: &str, i: &mut I) -> R
         Ok(tekst) => tekst,
         Err(_) => return Ok(Value::Object(Map::new())),
     };
-    let dane: Value = match serde_json::from_str(&tekst) {
+    let dane: Value = match crate::fundament::json::loads(&tekst) {
         Ok(dane) => dane,
         Err(_) => return Ok(Value::Object(Map::new())),
     };

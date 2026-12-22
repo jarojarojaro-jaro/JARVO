@@ -892,7 +892,7 @@ pub fn payload(raw: &Value) -> Value {
         let Ok(tekst) = std::str::from_utf8(&b) else {
             return serde_json::json!({"text": repr_bajtow(&b)});
         };
-        return match serde_json::from_str::<Value>(tekst) {
+        return match crate::fundament::json::loads(tekst) {
             Ok(v) if v.is_object() => v,
             Ok(v) => serde_json::json!({"value": v}),
             Err(_) => serde_json::json!({"text": repr_bajtow(&b)}),
@@ -904,7 +904,7 @@ pub fn payload(raw: &Value) -> Value {
     let val = if !prawdziwa_hq(raw) {
         Value::Object(Map::new())
     } else if let Value::String(s) = raw {
-        match serde_json::from_str::<Value>(s) {
+        match crate::fundament::json::loads(s) {
             Ok(v) => v,
             Err(_) => return serde_json::json!({"text": s}),
         }
@@ -940,7 +940,7 @@ pub fn load_fleet(path: &Path) -> Result<Vec<Value>, Blad> {
         Ok(t) => t,
         Err(_) => return Ok(Vec::new()),
     };
-    let dane: Value = match serde_json::from_str(&tekst) {
+    let dane: Value = match crate::fundament::json::loads(&tekst) {
         Ok(v) => v,
         Err(_) => return Ok(Vec::new()),
     };
@@ -1066,7 +1066,7 @@ pub fn activity_from_messages(messages: &[Value], limit: i64) -> Result<Vec<Valu
         if matches!(role, Some(Value::String(s)) if s == "assistant") {
             let mut calls_val = m.get("tool_calls").cloned().unwrap_or(Value::Null);
             if let Value::String(s) = &calls_val {
-                calls_val = match serde_json::from_str::<Value>(s) {
+                calls_val = match crate::fundament::json::loads(s) {
                     Ok(v) => v,
                     Err(_) => Value::Array(Vec::new()),
                 };
@@ -1589,7 +1589,7 @@ pub fn safe_upload_name(raw: &str) -> String {
     let mut oczyszczony = String::new();
     let mut w_serii = false;
     for c in stem.chars() {
-        let dozwolony = c == '_' || c == '.' || c == '-' || c.is_alphanumeric();
+        let dozwolony = matches!(c, '_' | '.' | '-') || crate::fundament::tekst::alfanumeryczny(c);
         if dozwolony {
             w_serii = false;
             oczyszczony.push(c);
@@ -1786,7 +1786,7 @@ pub fn links_load(path: &Path) -> Value {
         Ok(t) => t,
         Err(_) => return Value::Object(Map::new()),
     };
-    match serde_json::from_str::<Value>(&tekst) {
+    match crate::fundament::json::loads(&tekst) {
         Ok(v @ Value::Object(_)) => v,
         _ => Value::Object(Map::new()),
     }

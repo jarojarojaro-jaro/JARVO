@@ -440,7 +440,7 @@ fn int_z_sql(wartosc: ValueRef<'_>, kolumna: &str, domyslne_zero: bool) -> Resul
 }
 
 fn parsuj_payload(tekst: &str) -> Map<String, Value> {
-    match serde_json::from_str::<Value>(tekst) {
+    match crate::fundament::json::loads(tekst) {
         Ok(Value::Object(mapa)) => mapa,
         _ => Map::new(),
     }

@@ -301,6 +301,22 @@ def test_raport_rutyny_w_sesji_tematu_to_wiadomosc_agenta():
 
 # ----------------------------------------------------------------------------------------------- szczegóły kroku
 
+@pytest.mark.parametrize("jako_tekst", [True, False])
+def test_argumenty_kroku_jak_json_pythona(jako_tekst):
+    raw = (r'{"command":"echo \ud83d","liczba":12345678901234567890123456789012345678901234567890,'
+           r'"wyniki":[-123456789012345678901,1e400,NaN,Infinity,-Infinity,-0,-0.0],'
+           r'"\udcff":"\\ud83d","para":"\ud83d\ude00","doslownie":"NaN"}')
+    dane = json.loads(raw)
+    wywolanie = {"id": "q", "function": {"name": "terminal", "arguments": raw if jako_tekst else dane}}
+    linia = [{"wiersze": [wiersz(1, "assistant", "", tool_calls=[wywolanie])]}]
+    krok = sc.krok_hermesa(linia, "q")
+    assert json.dumps(krok["argumenty"]) == json.dumps(dane)
+    widok = sc.widok_kroku(krok, utajnij=str)
+    assert {p["klucz"]: p["wartosc"] for p in widok["argumenty"]} == {
+        k: v if isinstance(v, str) else json.dumps(v, ensure_ascii=False, indent=2) for k, v in dane.items()
+    }
+
+
 def test_krok_hermesa_z_adresem_mysla_i_wynikiem():
     """Krok osi niesie adres `ref`; szczegóły z linii członka: argumenty, myśl (reasoning + tekst wiersza), wynik
     terminala (output, kod wyjścia), czas między wywołaniem a wynikiem; sekret w wyniku ukryty."""

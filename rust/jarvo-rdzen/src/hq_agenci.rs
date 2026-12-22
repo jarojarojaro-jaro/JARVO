@@ -90,7 +90,7 @@ pub fn sciezki(plik: &Path, home: &Path, env_data_dir: Option<&Path>) -> Result<
 
 pub fn czytaj_json(sciezka: &Path) -> Option<Value> {
     let tekst = przenosne::czytaj_tekst(sciezka, Kodowanie::Utf8, 1).ok()?;
-    serde_json::from_str::<Value>(&tekst).ok()
+    crate::fundament::json::loads(&tekst).ok()
 }
 
 pub fn mtime_sciezki(p: &Path) -> i64 {
