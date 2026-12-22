@@ -10,7 +10,7 @@ use super::sciezki;
 use super::stale::*;
 
 fn pasuje_stan(s: &str) -> bool {
-    STANY.iter().any(|x| *x == s)
+    STANY.contains(&s)
 }
 
 pub(crate) fn drzewo_elementy(elementy: &[Value]) -> Result<Vec<String>, BladW> {
@@ -105,10 +105,10 @@ pub(crate) fn opis_migawki(sc: &Value) -> Result<Vec<String>, BladW> {
             tekst_py(m.get("covered_count"))
         ));
     }
-    if let Some(v) = m.get("new_count") {
-        if !v.is_null() {
-            druga.push_str(&format!(", nowe od stanu sprzed kroków (*): {}", tekst_py(Some(v))));
-        }
+    if let Some(v) = m.get("new_count")
+        && !v.is_null()
+    {
+        druga.push_str(&format!(", nowe od stanu sprzed kroków (*): {}", tekst_py(Some(v))));
     }
     linie.push(druga);
     if m.get("dialog").is_some_and(prawda) {
@@ -129,15 +129,17 @@ pub(crate) fn maks(args: &Value) -> i64 {
         return DOMYSLNIE_ELEMENTOW;
     };
     if let Some(Value::Number(n)) = m.get("maks") {
-        if let Some(i) = n.as_i64() {
-            if i > 0 && i <= MAKS_ELEMENTOW {
-                return i;
-            }
+        if let Some(i) = n.as_i64()
+            && i > 0
+            && i <= MAKS_ELEMENTOW
+        {
+            return i;
         }
-        if let Some(u) = n.as_u64() {
-            if u > 0 && u <= MAKS_ELEMENTOW as u64 {
-                return u as i64;
-            }
+        if let Some(u) = n.as_u64()
+            && u > 0
+            && u <= MAKS_ELEMENTOW as u64
+        {
+            return u as i64;
         }
     }
     DOMYSLNIE_ELEMENTOW
@@ -171,10 +173,10 @@ pub(crate) fn zapamietaj_migawke(c: &Klient, sc: &Value) -> Result<(), BladW> {
             }
         } else {
             let bank = d.poczta_3ds.as_ref().map(|(_, b, _)| b.clone());
-            if let Some(bank) = bank {
-                if window.as_ref().is_some_and(|w| rowne_py(w, &bank)) {
-                    d.poczta_3ds = None;
-                }
+            if let Some(bank) = bank
+                && window.as_ref().is_some_and(|w| rowne_py(w, &bank))
+            {
+                d.poczta_3ds = None;
             }
         }
         let mut nowe: HashMap<i64, Value> = HashMap::new();

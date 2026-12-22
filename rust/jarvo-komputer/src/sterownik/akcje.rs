@@ -54,11 +54,10 @@ fn int_ze_stringa(s: &str) -> Option<i128> {
                 return None;
             }
             poprz_cyfra = false;
-        } else if let Some(d) = wartosc_cyfry(c) {
+        } else {
+            let d = wartosc_cyfry(c)?;
             cyfry.push(char::from_digit(d, 10)?);
             poprz_cyfra = true;
-        } else {
-            return None;
         }
     }
     if cyfry.is_empty() || !poprz_cyfra {
@@ -221,10 +220,10 @@ fn podziel_schemat(url: &str) -> Option<(&str, &str)> {
 
 fn schemat_z_paska(t: &str) -> Option<(&str, &str)> {
     let (schemat, po) = podziel_schemat(t)?;
-    if let Some(c) = po.chars().next() {
-        if wartosc_cyfry(c).is_some() {
-            return None;
-        }
+    if let Some(c) = po.chars().next()
+        && wartosc_cyfry(c).is_some()
+    {
+        return None;
     }
     Some((schemat, po))
 }
@@ -263,7 +262,7 @@ pub(crate) fn adres_z_paska(tekst: &str) -> Option<String> {
 impl Sterownik {
     pub(crate) fn pisz_w_pasek(&self, okno: &Okno, tekst: &str, delivery: &str) -> Wynik<Value> {
         let enter = tekst.ends_with('\n') || tekst.ends_with('\r');
-        let dodatek = zamien_nowe_linie_na_spacje(tekst.trim_end_matches(|c| c == '\r' || c == '\n'));
+        let dodatek = zamien_nowe_linie_na_spacje(tekst.trim_end_matches(['\r', '\n']));
         {
             let mut d = okno.stan();
             let obecny = d.pasek.clone().unwrap_or_default();
@@ -304,7 +303,7 @@ impl Sterownik {
     pub(crate) fn klawisz_w_pasku(&self, okno: &Okno, klawisz: &str, mody: &[String], delivery: &str) -> Wynik<Value> {
         let k = py_strip(klawisz).to_lowercase();
         let skrot: Vec<String> = mody.iter().map(|m| py_strip(m).to_lowercase()).collect();
-        let ma = |grupa: &[&str]| skrot.iter().any(|m| grupa.iter().any(|g| *g == m.as_str()));
+        let ma = |grupa: &[&str]| skrot.iter().any(|m| grupa.contains(&m.as_str()));
         if matches!(k.as_str(), "return" | "enter" | "kp_enter" | "iso_enter") {
             return self.przejdz_z_paska(okno, delivery);
         }
@@ -539,7 +538,7 @@ impl Sterownik {
                 ));
             }
             let obecny = str_or_empty(d.get("tekst"));
-            let nowy = format!("{obecny}{}", tekst.trim_end_matches(|c| c == '\r' || c == '\n'));
+            let nowy = format!("{obecny}{}", tekst.trim_end_matches(['\r', '\n']));
             {
                 let mut dane = okno.stan();
                 if let Some(Value::Object(mapa)) = dane.dialog.as_mut() {
@@ -570,11 +569,13 @@ impl Sterownik {
             }
             let (x, y) = self.dojedz(&okno, el.as_ref(), x, y)?;
             self.mysz(&okno, x, y, "left", 1, 0, el.as_ref())?;
-            if !tekst.is_empty() && el.is_some() {
-                self.fokus_po_kliknieciu(&okno, el.as_ref().unwrap(), x, y)?;
-            } else if !tekst.is_empty() {
-                let trafienie = self.trafienie(&okno, x, y);
-                self.sprawdz_fokus_w(&okno, trafienie.as_ref())?;
+            if !tekst.is_empty() {
+                if let Some(el) = el.as_ref() {
+                    self.fokus_po_kliknieciu(&okno, el, x, y)?;
+                } else {
+                    let trafienie = self.trafienie(&okno, x, y);
+                    self.sprawdz_fokus_w(&okno, trafienie.as_ref())?;
+                }
             }
         } else {
             let pasek_brak = {
@@ -635,10 +636,10 @@ impl Sterownik {
                 if let Some(sc) = wynik.get_mut("structuredContent").and_then(Value::as_object_mut) {
                     sc.insert("message".to_owned(), Value::String(nowy.clone()));
                 }
-                if let Some(Value::Array(arr)) = wynik.get_mut("content") {
-                    if let Some(Value::Object(el)) = arr.get_mut(0) {
-                        el.insert("text".to_owned(), Value::String(nowy));
-                    }
+                if let Some(Value::Array(arr)) = wynik.get_mut("content")
+                    && let Some(Value::Object(el)) = arr.get_mut(0)
+                {
+                    el.insert("text".to_owned(), Value::String(nowy));
                 }
             }
             if let Some(sc) = wynik.get_mut("structuredContent").and_then(Value::as_object_mut) {

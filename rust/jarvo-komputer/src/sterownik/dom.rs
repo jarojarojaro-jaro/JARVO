@@ -14,7 +14,7 @@ pub(crate) fn rola_zasad(rola_cdp: &str, typ: &str) -> String {
     r
 }
 
-pub(crate) fn tablica<'a>(v: Option<&'a Value>) -> &'a [Value] {
+pub(crate) fn tablica(v: Option<&Value>) -> &[Value] {
     match v {
         Some(Value::Array(a)) => a.as_slice(),
         _ => &[],
@@ -24,13 +24,7 @@ pub(crate) fn tablica<'a>(v: Option<&'a Value>) -> &'a [Value] {
 pub(crate) fn liczba(v: Option<&Value>) -> f64 {
     match v {
         Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0),
-        Some(Value::Bool(b)) => {
-            if *b {
-                1.0
-            } else {
-                0.0
-            }
-        }
+        Some(Value::Bool(b)) if *b => 1.0,
         _ => 0.0,
     }
 }
@@ -198,16 +192,14 @@ impl Sterownik {
                 "DOM.resolveNode",
                 json!({"backendNodeId": wezel, "executionContextId": ctx}),
             );
-            if let Ok(odp) = odp {
-                if let Some(obj_id) = odp
+            if let Ok(odp) = odp
+                && let Some(obj_id) = odp
                     .get("object")
                     .and_then(|v| v.get("objectId"))
                     .and_then(Value::as_str)
-                {
-                    if !obj_id.is_empty() {
-                        return Ok(obj_id.to_owned());
-                    }
-                }
+                && !obj_id.is_empty()
+            {
+                return Ok(obj_id.to_owned());
             }
             {
                 let mut dane = okno.stan();
@@ -261,13 +253,10 @@ impl Sterownik {
         }
         let mut result = wynik
             .get_mut("result")
-            .map(|v| std::mem::take(v))
+            .map(std::mem::take)
             .ok_or_else(|| Blad::nowy("js", "błąd odczytu strony"))?;
         if wartosc {
-            Ok(result
-                .get_mut("value")
-                .map(|v| std::mem::take(v))
-                .unwrap_or(Value::Null))
+            Ok(result.get_mut("value").map(std::mem::take).unwrap_or(Value::Null))
         } else {
             Ok(result)
         }
@@ -316,12 +305,12 @@ impl Sterownik {
                 wynik.push(Value::Object(r));
             } else {
                 for r in wynik.iter_mut() {
-                    if r.get("ramka").and_then(Value::as_str) == Some(fid.as_str()) {
-                        if let Some(obj) = r.as_object_mut() {
-                            obj.insert("sesja".to_owned(), Value::String(sesja.clone()));
-                            obj.insert("korzen".to_owned(), Value::Bool(true));
-                            obj.insert("oopif".to_owned(), Value::Bool(true));
-                        }
+                    if r.get("ramka").and_then(Value::as_str) == Some(fid.as_str())
+                        && let Some(obj) = r.as_object_mut()
+                    {
+                        obj.insert("sesja".to_owned(), Value::String(sesja.clone()));
+                        obj.insert("korzen".to_owned(), Value::Bool(true));
+                        obj.insert("oopif".to_owned(), Value::Bool(true));
                     }
                 }
             }
@@ -379,14 +368,13 @@ impl Sterownik {
                 .and_then(Value::as_array)
             {
                 for idx_val in indexy {
-                    if let Some(i) = idx_val.as_i64() {
-                        if i >= 0 && (i as usize) < backend.len() {
-                            if let Some(bid) = backend[i as usize].as_i64() {
-                                if zaznaczone_set.insert(bid) {
-                                    zaznaczone.push(bid);
-                                }
-                            }
-                        }
+                    if let Some(i) = idx_val.as_i64()
+                        && i >= 0
+                        && (i as usize) < backend.len()
+                        && let Some(bid) = backend[i as usize].as_i64()
+                        && zaznaczone_set.insert(bid)
+                    {
+                        zaznaczone.push(bid);
                     }
                 }
             }
@@ -516,7 +504,7 @@ impl Sterownik {
         let mut wynik = Map::new();
         wynik.insert("wezly".to_owned(), Value::Object(wezly));
         wynik.insert("dokumenty".to_owned(), Value::Array(dokumenty));
-        let zaznaczone_val: Vec<Value> = zaznaczone.into_iter().map(|x| Value::from(x)).collect();
+        let zaznaczone_val: Vec<Value> = zaznaczone.into_iter().map(Value::from).collect();
         wynik.insert("zaznaczone".to_owned(), Value::Array(zaznaczone_val));
         Ok(Value::Object(wynik))
     }
@@ -592,10 +580,11 @@ impl Sterownik {
                 wynik.insert(dziecko, (px + bx + st0 + st2 - sx, py + by + st1 + st3 - sy));
             }
         }
-        for idx_r in 0..ramki.len() {
-            let oopif = ramki[idx_r].get("oopif").is_some_and(prawda);
-            let sesja_r = pole_tekst(&ramki[idx_r], "sesja");
-            let ramka_r = pole_tekst(&ramki[idx_r], "ramka");
+        let ramki_kopia = ramki.to_vec();
+        for (idx_r, r) in ramki_kopia.iter().enumerate() {
+            let oopif = r.get("oopif").is_some_and(prawda);
+            let sesja_r = pole_tekst(r, "sesja");
+            let ramka_r = pole_tekst(r, "ramka");
             if !oopif || !snapy.contains_key(sesja_r.as_str()) {
                 continue;
             }

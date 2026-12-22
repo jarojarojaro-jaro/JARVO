@@ -6,7 +6,7 @@ use jarvo_rdzen::fundament::json::{tekst_pythona, zaokraglij};
 use jarvo_rdzen::system::py_strip;
 
 thread_local! {
-    static LOS_STAN: Cell<u64> = Cell::new(0);
+    static LOS_STAN: Cell<u64> = const { Cell::new(0) };
 }
 
 fn los_u64() -> u64 {
@@ -272,6 +272,7 @@ impl Sterownik {
         ))
     }
 
+    #[allow(clippy::too_many_arguments)] // sygnatura odwzorowuje wywołania myszy z Pythona
     pub(crate) fn mysz(
         &self,
         okno: &Okno,
@@ -301,18 +302,19 @@ impl Sterownik {
                 los_uniform(0.05, 0.1)
             };
             sen(przerwa);
-            if n == 1 {
-                if let Some(c) = cel {
-                    if c.0.as_str() != "dialog" && c.0.as_str() != "pasek" && c.1 > 0 {
-                        let (nx, ny) = self.srodek(okno, &c.0, c.1, c.2.as_deref())?;
-                        if (nx - x).abs() >= 2.0 || (ny - y).abs() >= 2.0 {
-                            let (nowy_x, nowy_y) = self.dojedz(okno, Some(c), nx, ny)?;
-                            x = nowy_x;
-                            y = nowy_y;
-                            if ma_dialog(okno) {
-                                return Ok(());
-                            }
-                        }
+            if n == 1
+                && let Some(c) = cel
+                && c.0.as_str() != "dialog"
+                && c.0.as_str() != "pasek"
+                && c.1 > 0
+            {
+                let (nx, ny) = self.srodek(okno, &c.0, c.1, c.2.as_deref())?;
+                if (nx - x).abs() >= 2.0 || (ny - y).abs() >= 2.0 {
+                    let (nowy_x, nowy_y) = self.dojedz(okno, Some(c), nx, ny)?;
+                    x = nowy_x;
+                    y = nowy_y;
+                    if ma_dialog(okno) {
+                        return Ok(());
                     }
                 }
             }

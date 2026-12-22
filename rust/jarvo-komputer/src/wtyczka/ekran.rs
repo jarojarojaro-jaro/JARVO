@@ -132,6 +132,6 @@ pub(crate) fn klucz_kontekstu(kontekst: Option<&Value>) -> String {
     }
 }
 
-pub(crate) fn wartosc_sesji<'a>(kontekst: Option<&'a Value>) -> Option<&'a Value> {
+pub(crate) fn wartosc_sesji(kontekst: Option<&Value>) -> Option<&Value> {
     kontekst.and_then(Value::as_object).and_then(|m| m.get("session_id"))
 }

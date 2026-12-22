@@ -299,10 +299,11 @@ fn pid_uslugi_i64(root: &Path) -> Option<i64> {
 /// spoza `i64` jest nasycana (Python trzyma dowolnie duże, a port i tak musi zmieścić się w `u16`).
 fn int_py_i64(tekst: &str) -> Option<i64> {
     let t = system::py_strip(tekst);
-    if t.is_ascii() && !t.contains('_') {
-        if let Ok(n) = t.parse::<i128>() {
-            return Some(n.clamp(i64::MIN as i128, i64::MAX as i128) as i64);
-        }
+    if t.is_ascii()
+        && !t.contains('_')
+        && let Ok(n) = t.parse::<i128>()
+    {
+        return Some(n.clamp(i64::MIN as i128, i64::MAX as i128) as i64);
     }
     let mut iter = t.chars().peekable();
     let mut znak: i128 = 1;
@@ -330,11 +331,10 @@ fn int_py_i64(tekst: &str) -> Option<i64> {
                 return None;
             }
             poprz_cyfra = false;
-        } else if let Some(d) = jarvo_rdzen::fundament::json::wartosc_cyfry(c) {
+        } else {
+            let d = jarvo_rdzen::fundament::json::wartosc_cyfry(c)?;
             cyfry.push(char::from_digit(d, 10)?);
             poprz_cyfra = true;
-        } else {
-            return None;
         }
     }
     if cyfry.is_empty() || !poprz_cyfra {
@@ -481,12 +481,11 @@ impl Usluga {
                 let ust = ustawienia(&self.u);
                 if let Some(Value::Object(ekran)) = ust.get("ekran") {
                     for (k, v) in ekran {
-                        if ZMIENNE_EKRANU.contains(&k.as_str()) {
-                            if let Some(s) = v.as_str() {
-                                if !s.is_empty() {
-                                    env.setdefault(k, s.to_owned());
-                                }
-                            }
+                        if ZMIENNE_EKRANU.contains(&k.as_str())
+                            && let Some(s) = v.as_str()
+                            && !s.is_empty()
+                        {
+                            env.setdefault(k, s.to_owned());
                         }
                     }
                 }
@@ -524,11 +523,11 @@ impl Usluga {
                 .join("Google")
                 .join("Chrome");
             self.zapisz_slad(&cel, &["Crashpad".to_owned()]);
-        } else if sciezki::WINDOWS {
-            if let Some(lokalny) = lokalny().filter(|v| !v.as_os_str().is_empty()) {
-                let cel = lokalny.join("Google").join("Chrome");
-                self.zapisz_slad(&cel, &["User Data/Crashpad".to_owned()]);
-            }
+        } else if sciezki::WINDOWS
+            && let Some(lokalny) = lokalny().filter(|v| !v.as_os_str().is_empty())
+        {
+            let cel = lokalny.join("Google").join("Chrome");
+            self.zapisz_slad(&cel, &["User Data/Crashpad".to_owned()]);
         }
         Ok(())
     }
@@ -944,7 +943,7 @@ impl Usluga {
                 return KOD_BLAD;
             }
         };
-        let sprzatanie = Sprzatanie(&**self);
+        let sprzatanie = Sprzatanie(self);
         let wynik = self.uruchom_pod_blokada();
         drop(sprzatanie);
         let _ = blokada.zwolnij();
@@ -1198,27 +1197,28 @@ impl Usluga {
                 self.postoj(czas());
             }
             let przegl = self.przegl.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            if let Some(przegl) = przegl {
-                if !przegl.dziala() && !self.stop.load(Ordering::SeqCst) {
-                    proces::log(format!(
-                        "przeglądarka Jarva skończyła pracę; start od nowa za {} s",
-                        proces::format_g(przerwa)
-                    ));
-                    let powtorna = przerwa > 2.0;
-                    czekaj_stop(&self.stop, przerwa);
-                    przerwa = (przerwa * 2.0).min(60.0);
-                    let karty = self.zatrzymaj_przegladarke();
-                    match self.uruchom_przegladarke() {
-                        Ok(()) => {
-                            self.restarty.fetch_add(1, Ordering::SeqCst);
-                            if !powtorna {
-                                self.przywroc_karty(karty, "padnięcia przeglądarki");
-                            }
+            if let Some(przegl) = przegl
+                && !przegl.dziala()
+                && !self.stop.load(Ordering::SeqCst)
+            {
+                proces::log(format!(
+                    "przeglądarka Jarva skończyła pracę; start od nowa za {} s",
+                    proces::format_g(przerwa)
+                ));
+                let powtorna = przerwa > 2.0;
+                czekaj_stop(&self.stop, przerwa);
+                przerwa = (przerwa * 2.0).min(60.0);
+                let karty = self.zatrzymaj_przegladarke();
+                match self.uruchom_przegladarke() {
+                    Ok(()) => {
+                        self.restarty.fetch_add(1, Ordering::SeqCst);
+                        if !powtorna {
+                            self.przywroc_karty(karty, "padnięcia przeglądarki");
                         }
-                        Err(e) => proces::log(format!("przeglądarka nie wstała: {e}")),
                     }
-                    self.zapisz_stan();
+                    Err(e) => proces::log(format!("przeglądarka nie wstała: {e}")),
                 }
+                self.zapisz_stan();
             }
             if czas() - ostatni_zapis > 30.0 {
                 przerwa = 2.0_f64.max(przerwa / 2.0);
@@ -1536,7 +1536,7 @@ pub(crate) fn main(args: &[String]) -> i32 {
         Some(v) => match int_z_value(&v) {
             Some(n) => n,
             None => {
-                proces::log("BŁĄD: zły port panelu".to_owned());
+                proces::log("BŁĄD: zły port panelu");
                 return KOD_BLAD;
             }
         },
@@ -1555,7 +1555,7 @@ pub(crate) fn main(args: &[String]) -> i32 {
         match ust.get("strona_testowa") {
             Some(Value::String(s)) if !s.is_empty() => Some(PathBuf::from(s.as_str())),
             Some(v) if prawdziwa(v) => {
-                proces::log("BŁĄD: strona_testowa musi być ścieżką".to_owned());
+                proces::log("BŁĄD: strona_testowa musi być ścieżką");
                 return KOD_BLAD;
             }
             _ => None,

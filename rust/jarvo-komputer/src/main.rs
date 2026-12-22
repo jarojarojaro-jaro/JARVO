@@ -1,4 +1,5 @@
 //! Jeden program dla nadzorcy, Hermesa i prywatnych potoków wtyczek.
+#![allow(clippy::type_complexity)] // Typy złożone odwzorowują struktury i callbacki z Pythona.
 mod bramka;
 mod filtr;
 mod kanaly;

@@ -245,7 +245,7 @@ pub(crate) fn schemat_zakazany(url: &str) -> bool {
 }
 
 pub(crate) fn puste_adresy(url: &str) -> bool {
-    PUSTE_ADRESY.iter().any(|a| *a == url)
+    PUSTE_ADRESY.contains(&url)
 }
 
 pub(crate) fn sesja_wartosc(sesja: Option<&str>) -> Option<Value> {
@@ -293,7 +293,7 @@ pub(crate) fn marki_chromium(pelna: &str, marka: Option<&str>) -> (Vec<Value>, V
             (marka.to_owned(), glowna.to_string(), pelna.to_owned()),
         ];
         let mut kolej: Vec<Option<(String, String, String)>> = vec![None, None, None];
-        for (miejsce, wpis) in k.into_iter().zip(wpisy.into_iter()) {
+        for (miejsce, wpis) in k.into_iter().zip(wpisy) {
             kolej[miejsce] = Some(wpis);
         }
         kolej.into_iter().flatten().collect()
@@ -357,7 +357,7 @@ impl DaneOkna {
             pasek: None,
             ramki: IndexMap::new(),
             skala: 1.0,
-            rozmiar: (ekran.0 as f64, ekran.1 as f64),
+            rozmiar: (ekran.0, ekran.1),
             zmierzone: false,
             swiaty: HashMap::new(),
             trafienia: HashMap::new(),
@@ -572,11 +572,11 @@ impl Sterownik {
 
     pub(crate) fn blad_z_cdp(&self, e: BladCdp) -> Blad {
         let mut b = Blad::from(e);
-        if b.kod == "cdp" {
-            if let Some(tekst) = b.tekst.strip_prefix("przeglądarka: ").map(str::to_owned) {
-                let zamaskowany = self.bez_hasla(&tekst);
-                b.tekst = format!("przeglądarka: {}", przyciety(&zamaskowany, 200));
-            }
+        if b.kod == "cdp"
+            && let Some(tekst) = b.tekst.strip_prefix("przeglądarka: ").map(str::to_owned)
+        {
+            let zamaskowany = self.bez_hasla(&tekst);
+            b.tekst = format!("przeglądarka: {}", przyciety(&zamaskowany, 200));
         }
         b
     }

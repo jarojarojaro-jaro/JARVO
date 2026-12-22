@@ -135,17 +135,17 @@ impl Sterownik {
         let url = oczyszczony.trim_start_matches(|c: char| c <= ' ');
         let mut reszta = url;
         let mut scheme = "";
-        if let Some(i) = url.find(':') {
-            if i > 0 {
-                let kand = &url[..i];
-                if kand.chars().next().map(|c| c.is_ascii_alphabetic()).unwrap_or(false)
-                    && kand
-                        .chars()
-                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-                {
-                    scheme = kand;
-                    reszta = &url[i + 1..];
-                }
+        if let Some(i) = url.find(':')
+            && i > 0
+        {
+            let kand = &url[..i];
+            if kand.chars().next().map(|c| c.is_ascii_alphabetic()).unwrap_or(false)
+                && kand
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+            {
+                scheme = kand;
+                reszta = &url[i + 1..];
             }
         }
         if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
@@ -155,7 +155,7 @@ impl Sterownik {
             return None;
         }
         let po = &reszta[2..];
-        let koniec = po.find(|c| c == '/' || c == '?' || c == '#').unwrap_or(po.len());
+        let koniec = po.find(['/', '?', '#']).unwrap_or(po.len());
         let netloc = &po[..koniec];
         let ma_lewy = netloc.contains('[');
         let ma_prawy = netloc.contains(']');
@@ -170,9 +170,7 @@ impl Sterownik {
             }
         }
         let host = if let Some(reszta) = netloc.strip_prefix('[') {
-            let Some(prawy) = reszta.find(']') else {
-                return None;
-            };
+            let prawy = reszta.find(']')?;
             &reszta[..prawy]
         } else {
             let hostinfo = match netloc.rfind('@') {
@@ -180,9 +178,7 @@ impl Sterownik {
                 None => netloc,
             };
             if let Some(lewy) = hostinfo.find('[') {
-                let Some(prawy) = hostinfo[lewy + 1..].find(']').map(|p| lewy + 1 + p) else {
-                    return None;
-                };
+                let prawy = hostinfo[lewy + 1..].find(']').map(|p| lewy + 1 + p)?;
                 let wnetrze = &hostinfo[lewy + 1..prawy];
                 if !poprawny_host_w_nawiasach(wnetrze) {
                     return None;
@@ -474,11 +470,11 @@ impl Sterownik {
             let mut wylaczone_stanem = false;
             if let Some(Value::Array(stany)) = el.get("states") {
                 for stan in stany {
-                    if let Some(stan) = stan.as_str() {
-                        if stan == "disabled" || stan == "readonly" {
-                            wylaczone_stanem = true;
-                            break;
-                        }
+                    if let Some(stan) = stan.as_str()
+                        && (stan == "disabled" || stan == "readonly")
+                    {
+                        wylaczone_stanem = true;
+                        break;
                     }
                 }
             }
@@ -540,23 +536,23 @@ impl Sterownik {
         let mut min_dl_opcja: Option<i64> = None;
         let mut max_dl_opcja: Option<i64> = None;
         for (_, _, cechy) in pola {
-            if let Some(v) = cechy.get("minlength") {
-                if prawda(v) {
-                    let n = jako_i64_val(v).unwrap_or(0);
-                    min_dl_opcja = Some(match min_dl_opcja {
-                        Some(m) => m.max(n),
-                        None => n,
-                    });
-                }
+            if let Some(v) = cechy.get("minlength")
+                && prawda(v)
+            {
+                let n = jako_i64_val(v).unwrap_or(0);
+                min_dl_opcja = Some(match min_dl_opcja {
+                    Some(m) => m.max(n),
+                    None => n,
+                });
             }
-            if let Some(v) = cechy.get("maxlength") {
-                if prawda(v) {
-                    let n = jako_i64_val(v).unwrap_or(0);
-                    max_dl_opcja = Some(match max_dl_opcja {
-                        Some(m) => m.min(n),
-                        None => n,
-                    });
-                }
+            if let Some(v) = cechy.get("maxlength")
+                && prawda(v)
+            {
+                let n = jako_i64_val(v).unwrap_or(0);
+                max_dl_opcja = Some(match max_dl_opcja {
+                    Some(m) => m.min(n),
+                    None => n,
+                });
             }
         }
         let min_dl = min_dl_opcja.unwrap_or(0);
@@ -600,7 +596,7 @@ impl Sterownik {
             let probka: String = rozciagnieta.chars().take(dl).collect();
             let mut pasuje = true;
             for cel in &z_wzorcem {
-                let cel: &Cel = *cel;
+                let cel: &Cel = cel;
                 let wynik_js = (|| -> Wynik<Value> {
                     let obiekt = self.obiekt(okno, &cel.0, cel.1, cel.2.as_deref())?;
                     self.js(
@@ -611,14 +607,11 @@ impl Sterownik {
                         true,
                     )
                 })();
-                match wynik_js {
-                    Ok(v) => {
-                        if !prawda(&v) {
-                            pasuje = false;
-                            break;
-                        }
-                    }
-                    Err(_) => {}
+                if let Ok(v) = wynik_js
+                    && !prawda(&v)
+                {
+                    pasuje = false;
+                    break;
                 }
             }
             if pasuje {
@@ -781,12 +774,11 @@ impl Sterownik {
                     }
                     sc.insert("effect".to_owned(), Value::String("confirmed".to_owned()));
                 }
-                if ustaw_tekst {
-                    if let Some(Value::Array(content)) = obj.get_mut("content") {
-                        if let Some(Value::Object(pierwszy)) = content.get_mut(0) {
-                            pierwszy.insert("text".to_owned(), Value::String(nowy_tekst));
-                        }
-                    }
+                if ustaw_tekst
+                    && let Some(Value::Array(content)) = obj.get_mut("content")
+                    && let Some(Value::Object(pierwszy)) = content.get_mut(0)
+                {
+                    pierwszy.insert("text".to_owned(), Value::String(nowy_tekst));
                 }
             }
         }

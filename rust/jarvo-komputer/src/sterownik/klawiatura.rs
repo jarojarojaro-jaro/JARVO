@@ -216,7 +216,7 @@ impl Sterownik {
         });
         let drukowany = py_strip(&klawisz).chars().count() == 1 && !zakazany;
         let k_low = py_strip(&klawisz).to_lowercase();
-        let aktywujacy = AKTYWUJACE.iter().any(|a| *a == k_low.as_str()) || drukowany;
+        let aktywujacy = AKTYWUJACE.contains(&k_low.as_str()) || drukowany;
         let delivery = str_or_default(args.get("delivery_mode"), "background");
         let ma_element = args.get("element_token").map(prawda).unwrap_or(false)
             || args.get("element_index").map(|v| !v.is_null()).unwrap_or(false);

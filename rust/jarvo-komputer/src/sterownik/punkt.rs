@@ -18,12 +18,12 @@ impl Sterownik {
             let puste = Map::new();
             let v = met
                 .get("cssVisualViewport")
-                .filter(|x| prawda(*x))
-                .or_else(|| met.get("cssLayoutViewport").filter(|x| prawda(*x)))
+                .filter(|x| prawda(x))
+                .or_else(|| met.get("cssLayoutViewport").filter(|x| prawda(x)))
                 .and_then(Value::as_object)
                 .unwrap_or(&puste);
-            let szer = v.get("clientWidth").filter(|x| prawda(*x)).and_then(na_f64);
-            let wys = v.get("clientHeight").filter(|x| prawda(*x)).and_then(na_f64);
+            let szer = v.get("clientWidth").filter(|x| prawda(x)).and_then(na_f64);
+            let wys = v.get("clientHeight").filter(|x| prawda(x)).and_then(na_f64);
             if let (Some(szer), Some(wys)) = (szer, wys) {
                 let mut dane = okno.stan();
                 dane.rozmiar = (szer, wys);
@@ -41,7 +41,7 @@ impl Sterownik {
         let puste = Map::new();
         let v = met
             .get("cssLayoutViewport")
-            .filter(|x| prawda(*x))
+            .filter(|x| prawda(x))
             .and_then(Value::as_object)
             .unwrap_or(&puste);
         let px = float_lub_zero(v.get("pageX"));
@@ -85,17 +85,12 @@ impl Sterownik {
                 Ok(v) => v,
                 Err(_) => return None,
             };
-            let bid = match t.get("backendNodeId").and_then(jako_i64_val).filter(|b| *b != 0) {
-                Some(b) => b,
-                None => return None,
-            };
+            let bid = t.get("backendNodeId").and_then(jako_i64_val).filter(|b| *b != 0)?;
             let odp = match self.cdp_czas(&sesja, "DOM.describeNode", json!({"backendNodeId": bid}), 5.0) {
                 Ok(v) => v,
                 Err(_) => return None,
             };
-            let Some(opis) = odp.get("node") else {
-                return None;
-            };
+            let opis = odp.get("node")?;
             let jest_ramka = matches!(
                 opis.get("nodeName").and_then(Value::as_str),
                 Some("IFRAME") | Some("FRAME")
@@ -115,13 +110,10 @@ impl Sterownik {
                         Ok(v) => v,
                         Err(_) => return None,
                     };
-                    let Some(content) = pud
+                    let content = pud
                         .get("model")
                         .and_then(|m| m.get("content"))
-                        .and_then(Value::as_array)
-                    else {
-                        return None;
-                    };
+                        .and_then(Value::as_array)?;
                     let (Some(px), Some(py)) = (
                         content.first().and_then(Value::as_f64),
                         content.get(1).and_then(Value::as_f64),

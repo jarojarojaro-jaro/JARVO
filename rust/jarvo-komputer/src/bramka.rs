@@ -166,12 +166,11 @@ fn komputer_dostepny(root: Option<&str>) -> bool {
 
 /// Wyłączony Komputer albo działający bez odpowiadającego kanału sterownika.
 fn powod_braku() -> String {
-    if let Some(root) = env("JARVO_ROOT").filter(|r| !r.is_empty()) {
-        if let Some(pid) = pid_uslugi(Path::new(root.as_str())) {
-            if pid != 0 {
-                return BEZ_KANALU_NATYWNIE.to_owned();
-            }
-        }
+    if let Some(root) = env("JARVO_ROOT").filter(|r| !r.is_empty())
+        && let Some(pid) = pid_uslugi(Path::new(root.as_str()))
+        && pid != 0
+    {
+        return BEZ_KANALU_NATYWNIE.to_owned();
     }
     WYLACZONY.to_owned()
 }

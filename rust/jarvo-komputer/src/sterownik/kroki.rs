@@ -84,17 +84,17 @@ fn napis_z(v: Option<&Value>) -> String {
 }
 
 fn tekst_odpowiedzi(wynik: &Value, sc: &Map<String, Value>) -> String {
-    if let Some(v) = sc.get("message").filter(|v| prawda(*v)) {
+    if let Some(v) = sc.get("message").filter(|v| prawda(v)) {
         return tekst_py(Some(v));
     }
     let mut wart: Option<&Value> = None;
     if let Some(content) = wynik.get("content").and_then(Value::as_array) {
         for c in content {
-            if let Some(obj) = c.as_object() {
-                if obj.get("type").and_then(Value::as_str) == Some("text") {
-                    wart = obj.get("text").filter(|v| prawda(*v));
-                    break;
-                }
+            if let Some(obj) = c.as_object()
+                && obj.get("type").and_then(Value::as_str) == Some("text")
+            {
+                wart = obj.get("text").filter(|v| prawda(v));
+                break;
             }
         }
     }
@@ -135,17 +135,17 @@ fn podziel_url(url: &str) -> UrlCzesci {
     let mut scheme = String::new();
     let mut reszta = url;
     let mut znaki = url.char_indices();
-    if let Some((_, pierwszy)) = znaki.next() {
-        if pierwszy.is_ascii_alphabetic() {
-            for (i, z) in url.char_indices().skip(1) {
-                if z == ':' {
-                    scheme = url[..i].to_ascii_lowercase();
-                    reszta = &url[i + 1..];
-                    break;
-                }
-                if !(z.is_ascii_alphanumeric() || matches!(z, '+' | '.' | '-')) {
-                    break;
-                }
+    if let Some((_, pierwszy)) = znaki.next()
+        && pierwszy.is_ascii_alphabetic()
+    {
+        for (i, z) in url.char_indices().skip(1) {
+            if z == ':' {
+                scheme = url[..i].to_ascii_lowercase();
+                reszta = &url[i + 1..];
+                break;
+            }
+            if !(z.is_ascii_alphanumeric() || matches!(z, '+' | '.' | '-')) {
+                break;
             }
         }
     }
@@ -279,10 +279,10 @@ impl Sterownik {
         };
         let mut domyslne = Map::new();
         for k in ["pid", "window_id", "session"] {
-            if let Some(v) = args.get(k) {
-                if !v.is_null() {
-                    domyslne.insert(k.to_owned(), v.clone());
-                }
+            if let Some(v) = args.get(k)
+                && !v.is_null()
+            {
+                domyslne.insert(k.to_owned(), v.clone());
             }
         }
         let mut plan: Vec<KrokPlan> = Vec::new();
@@ -346,16 +346,16 @@ impl Sterownik {
                 czekaj = Some(a_val).filter(|v| !v.is_null());
                 a_val = Value::Object(Map::new());
             }
-            if let Some(n) = nazwa.as_deref() {
-                if !KROKI_PACZKI.contains(&n) {
-                    let mut posortowane: Vec<&str> = KROKI_PACZKI.to_vec();
-                    posortowane.sort();
-                    let lista = posortowane.join(", ");
-                    return Err(zly(format!(
-                        "{} nie może być krokiem paczki (działania: {} i wait_for; odczyt strony to `observe` na końcu paczki)",
-                        n, lista
-                    )));
-                }
+            if let Some(n) = nazwa.as_deref()
+                && !KROKI_PACZKI.contains(&n)
+            {
+                let mut posortowane: Vec<&str> = KROKI_PACZKI.to_vec();
+                posortowane.sort();
+                let lista = posortowane.join(", ");
+                return Err(zly(format!(
+                    "{} nie może być krokiem paczki (działania: {} i wait_for; odczyt strony to `observe` na końcu paczki)",
+                    n, lista
+                )));
             }
             let a_obj = match a_val {
                 Value::Object(m) => m,
@@ -380,22 +380,20 @@ impl Sterownik {
             }
             let n_str = nazwa.as_deref();
             if n_str != Some("navigate") && n_str.is_some() {
-                if let Some(dm) = args.get("delivery_mode").filter(|v| !v.is_null()) {
-                    if !a.contains_key("delivery_mode") {
-                        a.insert("delivery_mode".to_owned(), dm.clone());
-                    }
+                if let Some(dm) = args.get("delivery_mode").filter(|v| !v.is_null())
+                    && !a.contains_key("delivery_mode")
+                {
+                    a.insert("delivery_mode".to_owned(), dm.clone());
                 }
                 let ma_snapshot = args.get("snapshot_id").map(prawda).unwrap_or(false);
                 if ma_snapshot
                     && !a.get("element_token").map(prawda).unwrap_or(false)
                     && (a.get("element_index").is_some_and(|v| !v.is_null())
                         || a.get("from_element").is_some_and(|v| !v.is_null()))
+                    && !a.contains_key("snapshot_id")
+                    && let Some(sv) = args.get("snapshot_id")
                 {
-                    if !a.contains_key("snapshot_id") {
-                        if let Some(sv) = args.get("snapshot_id") {
-                            a.insert("snapshot_id".to_owned(), sv.clone());
-                        }
-                    }
+                    a.insert("snapshot_id".to_owned(), sv.clone());
                 }
             }
             let mut wzor: Option<Value> = a.remove("name").filter(|v| !v.is_null());
@@ -573,7 +571,7 @@ impl Sterownik {
                 let widoczne: Vec<&Value> = pas
                     .iter()
                     .copied()
-                    .filter(|e| !ma_stan_elementu(*e, "offscreen"))
+                    .filter(|e| !ma_stan_elementu(e, "offscreen"))
                     .collect();
                 pasujace = if widoczne.is_empty() { pas } else { widoczne };
                 if !pasujace.is_empty() {
@@ -1009,10 +1007,10 @@ impl Sterownik {
                 for el in elementy.iter_mut() {
                     if let Some(obj) = el.as_object_mut() {
                         let idx = obj.get("element_index").and_then(nr_indeksu);
-                        if let Some(idx) = idx {
-                            if nowe.contains(&idx) {
-                                obj.insert("new".to_owned(), Value::Bool(true));
-                            }
+                        if let Some(idx) = idx
+                            && nowe.contains(&idx)
+                        {
+                            obj.insert("new".to_owned(), Value::Bool(true));
                         }
                     }
                 }
@@ -1054,7 +1052,7 @@ impl Sterownik {
                 }
                 linie.push(linia);
                 linie.extend(self.linie_migawki(&tytul_obs, &elementy, &nowe));
-                if let Some(warn) = osc.get("warning").filter(|v| prawda(*v)) {
+                if let Some(warn) = osc.get("warning").filter(|v| prawda(v)) {
                     linie.push(tekst_py(Some(warn)));
                 }
                 obrazy = w
@@ -1096,16 +1094,16 @@ impl Sterownik {
         let mut surowe: HashMap<i64, (Value, Value)> = HashMap::new();
         if let Some(mig) = m.as_ref() {
             for el in mig.elementy.iter() {
-                if let Some(obj) = el.as_object() {
-                    if let Some(idx) = obj.get("element_index").and_then(nr_indeksu) {
-                        surowe.insert(
-                            idx,
-                            (
-                                obj.get("role").cloned().unwrap_or(Value::Null),
-                                obj.get("label").cloned().unwrap_or(Value::Null),
-                            ),
-                        );
-                    }
+                if let Some(obj) = el.as_object()
+                    && let Some(idx) = obj.get("element_index").and_then(nr_indeksu)
+                {
+                    surowe.insert(
+                        idx,
+                        (
+                            obj.get("role").cloned().unwrap_or(Value::Null),
+                            obj.get("label").cloned().unwrap_or(Value::Null),
+                        ),
+                    );
                 }
             }
         }
@@ -1199,7 +1197,7 @@ impl Sterownik {
         }
         self.przed(&okno);
         let wynik = self.cdp_czas(&okno.sesja, "Page.navigate", json!({"url": &url}), CZAS_NAWIGACJI)?;
-        if let Some(err_val) = wynik.get("errorText").filter(|v| prawda(*v)) {
+        if let Some(err_val) = wynik.get("errorText").filter(|v| prawda(v)) {
             let err_s = tekst_py(Some(err_val));
             let host = czesci.hostname.clone().unwrap_or_default();
             let url_teraz = { okno.stan().url.clone() };
@@ -1247,10 +1245,10 @@ impl Sterownik {
                     sc_map.insert("effect".to_owned(), Value::String("confirmed".to_owned()));
                     sc_map.insert("message".to_owned(), Value::String(nowy_tekst.clone()));
                 }
-                if let Some(Value::Array(content)) = root.get_mut("content") {
-                    if let Some(Value::Object(first)) = content.first_mut() {
-                        first.insert("text".to_owned(), Value::String(nowy_tekst));
-                    }
+                if let Some(Value::Array(content)) = root.get_mut("content")
+                    && let Some(Value::Object(first)) = content.first_mut()
+                {
+                    first.insert("text".to_owned(), Value::String(nowy_tekst));
                 }
             }
         }

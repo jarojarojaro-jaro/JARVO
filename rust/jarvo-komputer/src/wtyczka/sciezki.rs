@@ -118,10 +118,8 @@ pub(crate) fn dopisz_adres(c: &Klient, url: &str) {
     } else {
         bez != przed_bez
     };
-    if zmien {
-        if let Some(Value::Object(m)) = d.nagranie.get_mut(idx) {
-            m.insert("po_adres".to_owned(), Value::String(teraz));
-        }
+    if zmien && let Some(Value::Object(m)) = d.nagranie.get_mut(idx) {
+        m.insert("po_adres".to_owned(), Value::String(teraz));
     }
 }
 
@@ -131,13 +129,12 @@ fn nagraj(c: &Klient, wpis: Value) {
     let nadmiar = d.nagranie.len() as i64 - S::MAKS_NAGRANIE as i64;
     if nadmiar > 0 {
         let _ = d.nagranie.drain(0..nadmiar as usize);
-        if let Some(Value::Object(n)) = d.naprawa.as_mut() {
-            if !n.is_empty() {
-                if let Some(start) = n.get("start").and_then(int_python) {
-                    let nowy = (start - nadmiar).max(0);
-                    n.insert("start".to_owned(), Value::from(nowy));
-                }
-            }
+        if let Some(Value::Object(n)) = d.naprawa.as_mut()
+            && !n.is_empty()
+            && let Some(start) = n.get("start").and_then(int_python)
+        {
+            let nowy = (start - nadmiar).max(0);
+            n.insert("start".to_owned(), Value::from(nowy));
         }
     }
 }
@@ -252,7 +249,7 @@ pub(crate) fn lista(args: &Value, c: Option<&Klient>, env: &Env) -> Result<Strin
     );
     linie.push(pierwsza);
     for s in &wybrane {
-        linie.extend(S::opis_sciezki(*s, false));
+        linie.extend(S::opis_sciezki(s, false));
     }
     if !wybrane.is_empty() {
         linie.push("odtworz: {\"akcja\": \"odtworz\", \"nazwa\": …, \"parametry\": {…}}".to_owned());
@@ -303,17 +300,17 @@ pub(crate) fn zapisz_sciezke(args: &Value, c: Option<&Klient>, env: &Env) -> Res
             let mut a = Map::new();
             a.insert("include_screenshot".to_owned(), Value::Bool(false));
             a.insert("max_elements".to_owned(), Value::from(1));
-            if let Ok(w) = c.narzedzie("get_window_state", &Value::Object(a), CZAS_PATRZ) {
-                if !w.get("isError").is_some_and(prawda) {
-                    let url = w
-                        .get("structuredContent")
-                        .and_then(Value::as_object)
-                        .and_then(|m| m.get("url"))
-                        .filter(|v| prawda(v))
-                        .map(|v| tekst_py(Some(v)));
-                    if let Some(url) = url {
-                        dopisz_adres(c, &url);
-                    }
+            if let Ok(w) = c.narzedzie("get_window_state", &Value::Object(a), CZAS_PATRZ)
+                && !w.get("isError").is_some_and(prawda)
+            {
+                let url = w
+                    .get("structuredContent")
+                    .and_then(Value::as_object)
+                    .and_then(|m| m.get("url"))
+                    .filter(|v| prawda(v))
+                    .map(|v| tekst_py(Some(v)));
+                if let Some(url) = url {
+                    dopisz_adres(c, &url);
                 }
             }
         }
@@ -373,28 +370,28 @@ pub(crate) fn zapisz_sciezke(args: &Value, c: Option<&Klient>, env: &Env) -> Res
     };
     let mut tajne: HashSet<String> = HashSet::new();
     for w in &wpisy {
-        if let Some(v) = w.get("tajne") {
-            if prawda(v) {
-                match v {
-                    Value::Array(a) => {
-                        for t in a {
-                            if let Value::String(s) = t {
-                                tajne.insert(s.clone());
-                            }
+        if let Some(v) = w.get("tajne")
+            && prawda(v)
+        {
+            match v {
+                Value::Array(a) => {
+                    for t in a {
+                        if let Value::String(s) = t {
+                            tajne.insert(s.clone());
                         }
                     }
-                    Value::String(s) => {
-                        for c in s.chars() {
-                            tajne.insert(c.to_string());
-                        }
-                    }
-                    Value::Object(o) => {
-                        for k in o.keys() {
-                            tajne.insert(k.clone());
-                        }
-                    }
-                    _ => {}
                 }
+                Value::String(s) => {
+                    for c in s.chars() {
+                        tajne.insert(c.to_string());
+                    }
+                }
+                Value::Object(o) => {
+                    for k in o.keys() {
+                        tajne.insert(k.clone());
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -493,10 +490,10 @@ pub(crate) fn odtworz(args: &Value, c: &Klient, cel: &Map<String, Value>, env: &
     let mut tajne: HashSet<String> = HashSet::new();
     if let Some(Value::Object(param)) = sc.get("parametry").filter(|v| prawda(v)) {
         for (n, v) in param {
-            if let Some(m) = v.as_object() {
-                if m.get("tajny").is_some_and(prawda) {
-                    tajne.insert(n.clone());
-                }
+            if let Some(m) = v.as_object()
+                && m.get("tajny").is_some_and(prawda)
+            {
+                tajne.insert(n.clone());
             }
         }
     }
@@ -568,10 +565,10 @@ pub(crate) fn odtworz(args: &Value, c: &Klient, cel: &Map<String, Value>, env: &
         };
         wpis.insert("domena".to_owned(), domena);
         for pole in ["po", "opcjonalny", "uwaga"] {
-            if let Some(v) = k_obj.get(pole) {
-                if prawda(v) {
-                    wpis.insert(pole.to_owned(), v.clone());
-                }
+            if let Some(v) = k_obj.get(pole)
+                && prawda(v)
+            {
+                wpis.insert(pole.to_owned(), v.clone());
             }
         }
         nagraj(c, Value::Object(wpis));
@@ -593,15 +590,15 @@ pub(crate) fn odtworz(args: &Value, c: &Klient, cel: &Map<String, Value>, env: &
         .and_then(Value::as_object)
         .cloned();
     let mut widok: Vec<String> = Vec::new();
-    if let Some(obs) = obs_val {
-        if !obs.is_empty() {
-            let obs_v = Value::Object(obs.clone());
-            if obs.get("ok").is_some_and(prawda) && obs.get("snapshot_id").is_some_and(prawda) {
-                zapamietaj_migawke(c, &obs_v)?;
-                widok = opis_migawki(&obs_v)?;
-            } else {
-                widok = vec![format!("widok strony: BŁĄD {}", tekst_or_pusty(obs.get("message")))];
-            }
+    if let Some(obs) = obs_val
+        && !obs.is_empty()
+    {
+        let obs_v = Value::Object(obs.clone());
+        if obs.get("ok").is_some_and(prawda) && obs.get("snapshot_id").is_some_and(prawda) {
+            zapamietaj_migawke(c, &obs_v)?;
+            widok = opis_migawki(&obs_v)?;
+        } else {
+            widok = vec![format!("widok strony: BŁĄD {}", tekst_or_pusty(obs.get("message")))];
         }
     }
     let wykonane_len = wykonane.len();
@@ -656,62 +653,62 @@ pub(crate) fn odtworz(args: &Value, c: &Klient, cel: &Map<String, Value>, env: &
         let mut linie = vec![format!("ok: {naglowek}")];
         let wynik_zapisu: Result<(), BladW> = (|| -> Result<(), BladW> {
             let n_opt = c.dane.lock().unwrap_or_else(|e| e.into_inner()).naprawa.clone();
-            if let Some(n_val) = n_opt {
-                if let Some(n_obj) = n_val.as_object() {
-                    let pasuje = n_obj
-                        .get("nazwa")
-                        .is_some_and(|x| rowne_py(x, &Value::String(nazwa.clone())))
-                        && od > 1;
-                    if pasuje {
-                        let mut wart_n = n_obj
-                            .get("wartosci")
-                            .and_then(Value::as_object)
-                            .cloned()
-                            .unwrap_or_default();
-                        for (k, v) in &w_wartosci {
-                            wart_n.insert(k.clone(), v.clone());
-                        }
-                        let start = n_obj.get("start").and_then(int_python).unwrap_or(0);
-                        let nagranie = c.dane.lock().unwrap_or_else(|e| e.into_inner()).nagranie.clone();
-                        let (s, e) = zakres_py(nagranie.len(), start, Some(koniec_agenta as i64));
-                        let wycinek = nagranie[s..e].to_vec();
-                        let dol = S::kroki_sciezki(&wycinek, &wart_n, false)?;
-                        let mut nowe = n_obj
-                            .get("prefiks")
-                            .and_then(Value::as_array)
-                            .cloned()
-                            .unwrap_or_default();
-                        nowe.extend(dol);
-                        let idx_od = (od as usize) - 1;
-                        if idx_od <= kroki.len() {
-                            nowe.extend_from_slice(&kroki[idx_od..]);
-                        }
-                        let opis_sc = sc
-                            .get("opis")
-                            .filter(|v| prawda(v))
-                            .map(|v| tekst_py(Some(v)))
-                            .unwrap_or_default();
-                        let tajne_puste: HashSet<String> = HashSet::new();
-                        let stare_sc = Value::Object(sc.clone());
-                        let nowa = S::nowa_sciezka(&S::DaneNowejSciezki {
-                            nazwa: &nazwa,
-                            kroki: &nowe,
-                            parametry: &wart_n,
-                            opis: &opis_sc,
-                            sprawdz: "",
-                            tajne: &tajne_puste,
-                            stara: Some(&stare_sc),
-                            skrot: "",
-                        })?;
-                        sc = nowa;
-                        let napr = int_or_zero(sc.get("naprawy")) + 1;
-                        sc.insert("naprawy".to_owned(), Value::from(napr));
-                        linie.push(format!(
-                            "samonaprawa: ścieżka poprawiona i zapisana ({} kroków, naprawy: {})",
-                            nowe.len(),
-                            napr
-                        ));
+            if let Some(n_val) = n_opt
+                && let Some(n_obj) = n_val.as_object()
+            {
+                let pasuje = n_obj
+                    .get("nazwa")
+                    .is_some_and(|x| rowne_py(x, &Value::String(nazwa.clone())))
+                    && od > 1;
+                if pasuje {
+                    let mut wart_n = n_obj
+                        .get("wartosci")
+                        .and_then(Value::as_object)
+                        .cloned()
+                        .unwrap_or_default();
+                    for (k, v) in &w_wartosci {
+                        wart_n.insert(k.clone(), v.clone());
                     }
+                    let start = n_obj.get("start").and_then(int_python).unwrap_or(0);
+                    let nagranie = c.dane.lock().unwrap_or_else(|e| e.into_inner()).nagranie.clone();
+                    let (s, e) = zakres_py(nagranie.len(), start, Some(koniec_agenta as i64));
+                    let wycinek = nagranie[s..e].to_vec();
+                    let dol = S::kroki_sciezki(&wycinek, &wart_n, false)?;
+                    let mut nowe = n_obj
+                        .get("prefiks")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    nowe.extend(dol);
+                    let idx_od = (od as usize) - 1;
+                    if idx_od <= kroki.len() {
+                        nowe.extend_from_slice(&kroki[idx_od..]);
+                    }
+                    let opis_sc = sc
+                        .get("opis")
+                        .filter(|v| prawda(v))
+                        .map(|v| tekst_py(Some(v)))
+                        .unwrap_or_default();
+                    let tajne_puste: HashSet<String> = HashSet::new();
+                    let stare_sc = Value::Object(sc.clone());
+                    let nowa = S::nowa_sciezka(&S::DaneNowejSciezki {
+                        nazwa: &nazwa,
+                        kroki: &nowe,
+                        parametry: &wart_n,
+                        opis: &opis_sc,
+                        sprawdz: "",
+                        tajne: &tajne_puste,
+                        stara: Some(&stare_sc),
+                        skrot: "",
+                    })?;
+                    sc = nowa;
+                    let napr = int_or_zero(sc.get("naprawy")) + 1;
+                    sc.insert("naprawy".to_owned(), Value::from(napr));
+                    linie.push(format!(
+                        "samonaprawa: ścieżka poprawiona i zapisana ({} kroków, naprawy: {})",
+                        nowe.len(),
+                        napr
+                    ));
                 }
             }
             c.dane.lock().unwrap_or_else(|e| e.into_inner()).naprawa = None;

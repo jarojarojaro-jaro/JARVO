@@ -82,15 +82,14 @@ pub fn program(env: Option<&dyn Otoczenie>, ustawienia: Option<&Value>) -> Optio
             return Some(oczyszczony.to_owned());
         }
     }
-    if let Some(Value::Object(mapa)) = ustawienia {
-        if let Some(wartosc) = mapa.get("proba") {
-            if prawdziwa(wartosc) {
-                let tekst = tekst_pythona(wartosc);
-                let oczyszczony = system::py_strip(&tekst);
-                if !oczyszczony.is_empty() {
-                    return Some(oczyszczony.to_owned());
-                }
-            }
+    if let Some(Value::Object(mapa)) = ustawienia
+        && let Some(wartosc) = mapa.get("proba")
+        && prawdziwa(wartosc)
+    {
+        let tekst = tekst_pythona(wartosc);
+        let oczyszczony = system::py_strip(&tekst);
+        if !oczyszczony.is_empty() {
+            return Some(oczyszczony.to_owned());
         }
     }
     match env {
@@ -215,11 +214,11 @@ WebUIOmniboxAimPopup,SpareRendererForSitePerProcess,BackForwardCache"
             liczba_ekranu(opcje.ekran.1)
         ),
     ];
-    if let Some(port) = opcje.port_proxy {
-        if port != 0 {
-            f.push(format!("--proxy-server=http://127.0.0.1:{port}"));
-            f.push("--proxy-bypass-list=<-loopback>".to_owned());
-        }
+    if let Some(port) = opcje.port_proxy
+        && port != 0
+    {
+        f.push(format!("--proxy-server=http://127.0.0.1:{port}"));
+        f.push("--proxy-bypass-list=<-loopback>".to_owned());
     }
     if opcje.okno {
         f.push("--test-type".to_owned());
@@ -535,7 +534,7 @@ fn zyje(pid: i32) -> bool {
                 return false;
             };
             let po = stat.rsplit(')').next().unwrap_or("");
-            return po.split_whitespace().next() != Some("Z");
+            po.split_whitespace().next() != Some("Z")
         }
         #[cfg(not(target_os = "linux"))]
         {
@@ -658,7 +657,7 @@ pub fn rozszerzenie(nazwa: &str) -> String {
 
 /// Plik, którego Komputer nie zapisuje: rozszerzenie programu albo skryptu (także „faktura.pdf.exe”).
 pub fn wykonywalny(nazwa: &str) -> bool {
-    let oczyszczona = system::py_strip(nazwa).trim_end_matches(|c| c == '.' || c == ' ');
+    let oczyszczona = system::py_strip(nazwa).trim_end_matches(['.', ' ']);
     let rozsz = rozszerzenie(oczyszczona);
     WYKONYWALNE.contains(rozsz.as_str())
 }
@@ -724,7 +723,7 @@ pub fn czysta_nazwa(nazwa: &str) -> String {
         let rozsz: String = rozsz.chars().take(20).collect();
         let limit = 150usize.saturating_sub(rozsz.chars().count() + kropka.chars().count());
         let rdzen: String = rdzen.chars().take(limit).collect();
-        let rdzen_przyciety = rdzen.trim_end_matches(|c| c == '.' || c == ' ').to_owned();
+        let rdzen_przyciety = rdzen.trim_end_matches(['.', ' ']).to_owned();
         let rdzen = if rdzen_przyciety.is_empty() {
             "pobrany-plik".to_owned()
         } else {

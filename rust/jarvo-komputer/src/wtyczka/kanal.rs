@@ -232,24 +232,23 @@ pub(crate) fn wywolanie_bramki(env: &Env) -> Result<Vec<String>, BladW> {
     let Ok(Value::Object(mapa)) = serde_json::from_slice::<Value>(bajty) else {
         return Ok(fallback());
     };
-    if let Some(Value::Object(w)) = mapa.get("mcp_invocation") {
-        if let Some(Value::String(program)) = w.get("command") {
-            if let Some(Value::Array(args)) = w.get("args") {
-                let mut lista = Vec::with_capacity(args.len() + 1);
-                lista.push(program.clone());
-                let mut ok = true;
-                for a in args {
-                    if let Value::String(s) = a {
-                        lista.push(s.clone());
-                    } else {
-                        ok = false;
-                        break;
-                    }
-                }
-                if ok {
-                    return Ok(lista);
-                }
+    if let Some(Value::Object(w)) = mapa.get("mcp_invocation")
+        && let Some(Value::String(program)) = w.get("command")
+        && let Some(Value::Array(args)) = w.get("args")
+    {
+        let mut lista = Vec::with_capacity(args.len() + 1);
+        lista.push(program.clone());
+        let mut ok = true;
+        for a in args {
+            if let Value::String(s) = a {
+                lista.push(s.clone());
+            } else {
+                ok = false;
+                break;
             }
+        }
+        if ok {
+            return Ok(lista);
         }
     }
     Ok(fallback())

@@ -165,8 +165,8 @@ fn zamaz_prostokaty_png_kolor(
         let pas = piksel.repeat(x1 - x0);
         let od_b = x0 * bpp;
         let do_b = x1 * bpp;
-        for yy in y0..y1 {
-            wiersze[yy][od_b..do_b].copy_from_slice(&pas);
+        for wiersz in &mut wiersze[y0..y1] {
+            wiersz[od_b..do_b].copy_from_slice(&pas);
         }
     }
     let mut blok: Vec<u8> = Vec::with_capacity(oczekiwane);

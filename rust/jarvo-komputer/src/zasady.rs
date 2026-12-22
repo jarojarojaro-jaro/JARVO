@@ -195,7 +195,7 @@ fn tekst_pole_z_domyslna(mapa: &Map<String, Value>, klucz: &str) -> String {
 }
 
 fn lista_wartosci(v: Option<&Value>) -> Vec<Value> {
-    let Some(v) = v.filter(|v| prawdziwa(*v)) else {
+    let Some(v) = v.filter(|v| prawdziwa(v)) else {
         return Vec::new();
     };
     match v {
@@ -206,11 +206,12 @@ fn lista_wartosci(v: Option<&Value>) -> Vec<Value> {
     }
 }
 
-fn sprawdz_el_opcjonalnie<'a, K: KontekstNatywny>(el: Option<&'a Value>) -> Result<Option<&'a Value>, K::Blad> {
-    if let Some(v) = el {
-        if prawdziwa(v) && !v.is_object() {
-            return Err(blad_kontekstu::<K>("element nie jest słownikiem"));
-        }
+fn sprawdz_el_opcjonalnie<K: KontekstNatywny>(el: Option<&Value>) -> Result<Option<&Value>, K::Blad> {
+    if let Some(v) = el
+        && prawdziwa(v)
+        && !v.is_object()
+    {
+        return Err(blad_kontekstu::<K>("element nie jest słownikiem"));
     }
     Ok(el)
 }
@@ -219,7 +220,7 @@ fn czy_nieznany<K: KontekstNatywny>(el: &Value) -> Result<bool, K::Blad> {
     let mapa = el
         .as_object()
         .ok_or_else(|| blad_kontekstu::<K>("element nie jest słownikiem"))?;
-    Ok(mapa.get("nieznany").is_some_and(|v| prawdziwa(v)))
+    Ok(mapa.get("nieznany").is_some_and(prawdziwa))
 }
 
 fn jest_skrotem_w(sk: &[String], zbior: &[&[&str]]) -> bool {
@@ -258,8 +259,8 @@ pub(crate) fn weryfikacja_czlowieka(el: Option<&Value>) -> bool {
     };
     let kandydat = mapa
         .get("sciezka_przodkow")
-        .filter(|v| prawdziwa(*v))
-        .or_else(|| mapa.get("przodkowie").filter(|v| prawdziwa(*v)));
+        .filter(|v| prawdziwa(v))
+        .or_else(|| mapa.get("przodkowie").filter(|v| prawdziwa(v)));
     let ramki: &[Value] = match kandydat {
         None => &[],
         Some(Value::Array(lista)) => lista.as_slice(),
@@ -306,7 +307,7 @@ pub(crate) fn skrot(args: &Value, nazwa: &str) -> Vec<String> {
     } else {
         klawisze.extend(lista_wartosci(mapa.and_then(|m| m.get("keys"))));
     }
-    let teksty: Vec<String> = klawisze.iter().filter(|k| prawdziwa(*k)).map(tekst_pythona).collect();
+    let teksty: Vec<String> = klawisze.iter().filter(|k| prawdziwa(k)).map(tekst_pythona).collect();
     skrot_rdzenia(&teksty)
 }
 
@@ -344,7 +345,7 @@ pub(crate) fn okno_js<K: KontekstNatywny>(
     let Some(dialog) = dialog_v.as_object() else {
         return Err(blad_kontekstu::<K>("dialog nie jest słownikiem"));
     };
-    let akceptuje = dialog.get("akceptuje").is_some_and(|v| prawdziwa(v));
+    let akceptuje = dialog.get("akceptuje").is_some_and(prawdziwa);
     if !akceptuje {
         return Ok(None);
     }
@@ -377,8 +378,8 @@ pub(crate) fn plik<K: KontekstNatywny>(
     let Some(mapa) = el_val.as_object() else {
         return Err(blad_kontekstu::<K>("element nie jest słownikiem"));
     };
-    let ma_plik = mapa.get("plik").is_some_and(|v| prawdziwa(v));
-    let atrybuty = match mapa.get("atrybuty").filter(|v| prawdziwa(*v)) {
+    let ma_plik = mapa.get("plik").is_some_and(prawdziwa);
+    let atrybuty = match mapa.get("atrybuty").filter(|v| prawdziwa(v)) {
         None => None,
         Some(Value::Object(m)) => Some(m),
         Some(_) => return Err(blad_kontekstu::<K>("atrybuty nie są słownikiem")),
@@ -498,19 +499,19 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
     if matches!(nazwa, "click" | "double_click" | "drag" | "right_click") {
         let el_owned = if celowane_teraz { ctx.cel("click", args)? } else { None };
         let el = sprawdz_el_opcjonalnie::<K>(el_owned.as_ref())?;
-        if let Some(el_val) = el.filter(|e| prawdziwa(*e)) {
-            if !czy_nieznany::<K>(el_val)? {
-                if nazwa == "right_click" {
-                    return okno_js::<K>(Some(el_val), &mut *maska);
-                }
-                if let Some(w) = okno_js::<K>(Some(el_val), &mut *maska)? {
-                    return Ok(Some(w));
-                }
-                if let Some(w) = plik::<K>(Some(el_val), &mut *maska)? {
-                    return Ok(Some(w));
-                }
-                return weryfikacja(Some(el_val), args, ctx, &mut *maska);
+        if let Some(el_val) = el.filter(|e| prawdziwa(e))
+            && !czy_nieznany::<K>(el_val)?
+        {
+            if nazwa == "right_click" {
+                return okno_js::<K>(Some(el_val), &mut *maska);
             }
+            if let Some(w) = okno_js::<K>(Some(el_val), &mut *maska)? {
+                return Ok(Some(w));
+            }
+            if let Some(w) = plik::<K>(Some(el_val), &mut *maska)? {
+                return Ok(Some(w));
+            }
+            return weryfikacja(Some(el_val), args, ctx, &mut *maska);
         }
         return Ok(None);
     }
@@ -530,7 +531,7 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
                 let mapa = el_val
                     .as_object()
                     .ok_or_else(|| blad_kontekstu::<K>("element nie jest słownikiem"))?;
-                if mapa.get("nieznany").is_some_and(|v| prawdziwa(v)) {
+                if mapa.get("nieznany").is_some_and(prawdziwa) {
                     return Ok(Some(Werdykt::nowy(
                         ODMOWA,
                         "nieznany_cel",
@@ -572,18 +573,18 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
             ctx.fokus(args)?
         };
         let el = sprawdz_el_opcjonalnie::<K>(el_owned.as_ref())?;
-        if let Some(el_val) = el.filter(|e| prawdziwa(*e)) {
-            if !czy_nieznany::<K>(el_val)? {
-                if KLAWISZE_ENTER.contains(&ostatni.as_str()) {
-                    if let Some(zly) = okno_js::<K>(Some(el_val), &mut *maska)? {
-                        return Ok(Some(zly));
-                    }
-                }
-                if let Some(w) = plik::<K>(Some(el_val), &mut *maska)? {
-                    return Ok(Some(w));
-                }
-                return weryfikacja(Some(el_val), args, ctx, &mut *maska);
+        if let Some(el_val) = el.filter(|e| prawdziwa(e))
+            && !czy_nieznany::<K>(el_val)?
+        {
+            if KLAWISZE_ENTER.contains(&ostatni.as_str())
+                && let Some(zly) = okno_js::<K>(Some(el_val), &mut *maska)?
+            {
+                return Ok(Some(zly));
             }
+            if let Some(w) = plik::<K>(Some(el_val), &mut *maska)? {
+                return Ok(Some(w));
+            }
+            return weryfikacja(Some(el_val), args, ctx, &mut *maska);
         }
         return Ok(None);
     }
@@ -594,41 +595,39 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
             ctx.fokus(args)?
         };
         let el = sprawdz_el_opcjonalnie::<K>(el_owned.as_ref())?;
-        if let Some(el_val) = el.filter(|e| prawdziwa(*e)) {
-            if !czy_nieznany::<K>(el_val)? {
-                let mapa = el_val
-                    .as_object()
-                    .ok_or_else(|| blad_kontekstu::<K>("element nie jest słownikiem"))?;
-                let tekst = tekst_lub_pusty(args.as_object().and_then(|m| m.get("text")));
-                if ROLE_DZIALANIA.contains(&rola(el_val).as_str()) && przycisk_wrazliwy(Some(el_val)).is_some() {
-                    return Ok(Some(odmowa_skrotu_platnosci()));
-                }
-                if celowane_teraz {
-                    if let Some(przodkowie) = mapa.get("przodkowie").filter(|v| prawdziwa(*v)) {
-                        if let Value::Array(lista) = przodkowie {
-                            for p in lista.iter().take(4) {
-                                if ROLE_DZIALANIA.contains(&rola(p).as_str()) && przycisk_wrazliwy(Some(p)).is_some() {
-                                    return Ok(Some(odmowa_skrotu_platnosci()));
-                                }
-                            }
-                        } else {
-                            return Err(blad_kontekstu::<K>("przodkowie nie są listą"));
+        if let Some(el_val) = el.filter(|e| prawdziwa(e))
+            && !czy_nieznany::<K>(el_val)?
+        {
+            let mapa = el_val
+                .as_object()
+                .ok_or_else(|| blad_kontekstu::<K>("element nie jest słownikiem"))?;
+            let tekst = tekst_lub_pusty(args.as_object().and_then(|m| m.get("text")));
+            if ROLE_DZIALANIA.contains(&rola(el_val).as_str()) && przycisk_wrazliwy(Some(el_val)).is_some() {
+                return Ok(Some(odmowa_skrotu_platnosci()));
+            }
+            if celowane_teraz && let Some(przodkowie) = mapa.get("przodkowie").filter(|v| prawdziwa(v)) {
+                if let Value::Array(lista) = przodkowie {
+                    for p in lista.iter().take(4) {
+                        if ROLE_DZIALANIA.contains(&rola(p).as_str()) && przycisk_wrazliwy(Some(p)).is_some() {
+                            return Ok(Some(odmowa_skrotu_platnosci()));
                         }
                     }
+                } else {
+                    return Err(blad_kontekstu::<K>("przodkowie nie są listą"));
                 }
-                if mapa.get("dialog").is_some_and(prawdziwa) && (tekst.contains('\n') || tekst.contains('\r')) {
-                    let dialog_v = mapa.get("dialog").cloned().unwrap_or(Value::Null);
-                    let Some(dialog) = dialog_v.as_object() else {
-                        return Err(blad_kontekstu::<K>("dialog nie jest słownikiem"));
-                    };
-                    let mut nowy_dialog = dialog.clone();
-                    nowy_dialog.insert("akceptuje".to_owned(), Value::Bool(true));
-                    let mut nowy_el = mapa.clone();
-                    nowy_el.insert("dialog".to_owned(), Value::Object(nowy_dialog));
-                    let nowy_el_val = Value::Object(nowy_el);
-                    if let Some(zly) = okno_js::<K>(Some(&nowy_el_val), &mut *maska)? {
-                        return Ok(Some(zly));
-                    }
+            }
+            if mapa.get("dialog").is_some_and(prawdziwa) && (tekst.contains('\n') || tekst.contains('\r')) {
+                let dialog_v = mapa.get("dialog").cloned().unwrap_or(Value::Null);
+                let Some(dialog) = dialog_v.as_object() else {
+                    return Err(blad_kontekstu::<K>("dialog nie jest słownikiem"));
+                };
+                let mut nowy_dialog = dialog.clone();
+                nowy_dialog.insert("akceptuje".to_owned(), Value::Bool(true));
+                let mut nowy_el = mapa.clone();
+                nowy_el.insert("dialog".to_owned(), Value::Object(nowy_dialog));
+                let nowy_el_val = Value::Object(nowy_el);
+                if let Some(zly) = okno_js::<K>(Some(&nowy_el_val), &mut *maska)? {
+                    return Ok(Some(zly));
                 }
             }
         }
@@ -637,10 +636,10 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
     if nazwa == "set_value" {
         let el_owned = ctx.cel(nazwa, args)?;
         let el = sprawdz_el_opcjonalnie::<K>(el_owned.as_ref())?;
-        if let Some(el_val) = el.filter(|e| prawdziwa(*e)) {
-            if !czy_nieznany::<K>(el_val)? {
-                return plik::<K>(Some(el_val), &mut *maska);
-            }
+        if let Some(el_val) = el.filter(|e| prawdziwa(e))
+            && !czy_nieznany::<K>(el_val)?
+        {
+            return plik::<K>(Some(el_val), &mut *maska);
         }
         return Ok(None);
     }

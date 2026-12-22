@@ -196,18 +196,18 @@ impl<'a> Budowa<'a> {
             klucz.clear();
             let _ = write!(klucz, "{z}");
             let wz = wezly.and_then(|m| m.get(klucz.as_str()));
-            if let Some(dla_val) = dla {
-                if prawda(dla_val) {
-                    let doc_wz = wz.and_then(|n| n.get("doc"));
-                    let id_wz = wz
-                        .and_then(|n| n.get("atr"))
-                        .and_then(Value::as_object)
-                        .and_then(|m| m.get("id"));
-                    if doc_wz == doc_w && id_wz == Some(dla_val) {
-                        return true;
-                    }
-                    continue;
+            if let Some(dla_val) = dla
+                && prawda(dla_val)
+            {
+                let doc_wz = wz.and_then(|n| n.get("doc"));
+                let id_wz = wz
+                    .and_then(|n| n.get("atr"))
+                    .and_then(Value::as_object)
+                    .and_then(|m| m.get("id"));
+                if doc_wz == doc_w && id_wz == Some(dla_val) {
+                    return true;
                 }
+                continue;
             }
             let mut p = wz.and_then(|n| n.get("rodzic")).and_then(Value::as_i64);
             for _ in 0..64 {
@@ -403,10 +403,12 @@ impl<'a> Budowa<'a> {
                     }
                     fid = None;
                 }
-            } else if ramka != self.glowna.as_str() && INTERAKTYWNE.contains(&rola.as_str()) && prost.is_none() {
-                if let Some(b) = bid {
-                    self.niewczytane.insert((sesja.to_owned(), b));
-                }
+            } else if ramka != self.glowna.as_str()
+                && INTERAKTYWNE.contains(&rola.as_str())
+                && prost.is_none()
+                && let Some(b) = bid
+            {
+                self.niewczytane.insert((sesja.to_owned(), b));
             }
             if let Some((x, y, w, h)) = prost {
                 let k = {
@@ -422,16 +424,15 @@ impl<'a> Budowa<'a> {
                 el.insert("frame".to_owned(), frame);
             }
             let wartosc = wezel.get("value").and_then(|v| v.get("value"));
-            if let Some(w) = wartosc {
-                if !w.is_null()
-                    && w.as_str() != Some("")
-                    && rola != "password text"
-                    && INTERAKTYWNE.contains(&rola.as_str())
-                {
-                    let tekst = jarvo_rdzen::fundament::json::tekst_pythona(w);
-                    let maska = self.st.bez_karty(&tekst);
-                    el.insert("value".to_owned(), Value::String(obetnij(&maska, 200)));
-                }
+            if let Some(w) = wartosc
+                && !w.is_null()
+                && w.as_str() != Some("")
+                && rola != "password text"
+                && INTERAKTYWNE.contains(&rola.as_str())
+            {
+                let tekst = jarvo_rdzen::fundament::json::tekst_pythona(w);
+                let maska = self.st.bez_karty(&tekst);
+                el.insert("value".to_owned(), Value::String(obetnij(&maska, 200)));
             }
             let mut stany: Vec<Value> = Vec::new();
             for k in [
@@ -469,35 +470,34 @@ impl<'a> Budowa<'a> {
             });
             glebokosc += 1;
         }
-        if let Some(fid_val) = fid {
-            if !fid_val.is_empty() && !self.odwiedzone_ramki.contains(fid_val.as_str()) {
-                if let Some(wezly_dziecka) = wezly_drzewa(drzewa, fid_val.as_str()) {
-                    if !wezly_dziecka.is_empty() {
-                        self.odwiedzone_ramki.insert(fid_val.clone());
-                        let drzewo_dziecka = Drzewo::nowe(wezly_dziecka);
-                        if let Some(korzen) = drzewo_dziecka.korzen() {
-                            let sesja_dziecka = self
-                                .sesja_ramki
-                                .get(fid_val.as_str())
-                                .cloned()
-                                .unwrap_or_else(|| sesja.to_owned());
-                            self.przejdz(
-                                &sesja_dziecka,
-                                fid_val.as_str(),
-                                drzewa,
-                                &drzewo_dziecka,
-                                korzen,
-                                nr,
-                                glebokosc,
-                                &rola,
-                                "",
-                                nakladka,
-                            );
-                        }
-                        return;
-                    }
-                }
+        if let Some(fid_val) = fid
+            && !fid_val.is_empty()
+            && !self.odwiedzone_ramki.contains(fid_val.as_str())
+            && let Some(wezly_dziecka) = wezly_drzewa(drzewa, fid_val.as_str())
+            && !wezly_dziecka.is_empty()
+        {
+            self.odwiedzone_ramki.insert(fid_val.clone());
+            let drzewo_dziecka = Drzewo::nowe(wezly_dziecka);
+            if let Some(korzen) = drzewo_dziecka.korzen() {
+                let sesja_dziecka = self
+                    .sesja_ramki
+                    .get(fid_val.as_str())
+                    .cloned()
+                    .unwrap_or_else(|| sesja.to_owned());
+                self.przejdz(
+                    &sesja_dziecka,
+                    fid_val.as_str(),
+                    drzewa,
+                    &drzewo_dziecka,
+                    korzen,
+                    nr,
+                    glebokosc,
+                    &rola,
+                    "",
+                    nakladka,
+                );
             }
+            return;
         }
         for cid_val in tablica(wezel.get("childIds")) {
             let Some(cid) = cid_val.as_str() else {
@@ -582,7 +582,7 @@ impl Sterownik {
                 Ok(mut v) => v
                     .get_mut("nodes")
                     .and_then(Value::as_array_mut)
-                    .map(|nodes| std::mem::take(nodes))
+                    .map(std::mem::take)
                     .unwrap_or_default(),
                 Err(_) => Vec::new(),
             };
@@ -619,34 +619,33 @@ impl Sterownik {
             }
         }
         for r in &ramki {
-            if let Some(wl) = r.get("wlasciciel").and_then(Value::as_array) {
-                if wl.len() >= 2 {
-                    if let Some(s) = wl[0].as_str() {
-                        let bid = wl[1].as_i64();
-                        let fid = r.get("ramka").and_then(Value::as_str).unwrap_or("");
-                        wlasciciele.entry(s.to_owned()).or_default().insert(bid, fid.to_owned());
-                    }
-                }
+            if let Some(wl) = r.get("wlasciciel").and_then(Value::as_array)
+                && wl.len() >= 2
+                && let Some(s) = wl[0].as_str()
+            {
+                let bid = wl[1].as_i64();
+                let fid = r.get("ramka").and_then(Value::as_str).unwrap_or("");
+                wlasciciele.entry(s.to_owned()).or_default().insert(bid, fid.to_owned());
             }
         }
         let mut puste: HashSet<String> = HashSet::new();
         for s in snapy.values() {
             for d in tablica(s.get("dokumenty")) {
                 let url = d.get("url").and_then(Value::as_str);
-                if url.is_some_and(pusty_adres) {
-                    if let Some(fid) = d.get("ramka").and_then(Value::as_str) {
-                        puste.insert(fid.to_owned());
-                    }
+                if url.is_some_and(pusty_adres)
+                    && let Some(fid) = d.get("ramka").and_then(Value::as_str)
+                {
+                    puste.insert(fid.to_owned());
                 }
             }
         }
         let mut sesja_wlasciciela: HashMap<String, (String, Option<i64>)> = HashMap::new();
         for (sesja_rodzica, mapa) in &wlasciciele {
             for (wbid, fid) in mapa {
-                if let Some(sesja_fid) = sesja_ramki.get(fid.as_str()) {
-                    if sesja_fid.as_str() != sesja_rodzica.as_str() {
-                        sesja_wlasciciela.insert(sesja_fid.clone(), (sesja_rodzica.clone(), *wbid));
-                    }
+                if let Some(sesja_fid) = sesja_ramki.get(fid.as_str())
+                    && sesja_fid.as_str() != sesja_rodzica.as_str()
+                {
+                    sesja_wlasciciela.insert(sesja_fid.clone(), (sesja_rodzica.clone(), *wbid));
                 }
             }
         }
@@ -713,10 +712,10 @@ impl Sterownik {
             let rodzic = s.rodzic;
             if let Some(obj) = s.el.as_object_mut() {
                 obj.insert("element_index".to_owned(), Value::from(numer[i] as i64));
-                if let Some(p) = rodzic {
-                    if let Some(&num) = numer.get(p) {
-                        obj.insert("parent_index".to_owned(), Value::from(num as i64));
-                    }
+                if let Some(p) = rodzic
+                    && let Some(&num) = numer.get(p)
+                {
+                    obj.insert("parent_index".to_owned(), Value::from(num as i64));
                 }
             }
         }
@@ -766,13 +765,12 @@ impl Sterownik {
         for &i in warstwy.iter().chain(widok.iter()).chain(poza.iter()) {
             let s = &mut surowe[i];
             let mut cel = s.cel.clone();
-            if !niewczytane.is_empty() {
-                if let Some(bid) = cel.1 {
-                    if niewczytane.contains(&(cel.0.clone(), bid)) {
-                        dodaj_stan(&mut s.el, "unloaded");
-                        cel.1 = None;
-                    }
-                }
+            if !niewczytane.is_empty()
+                && let Some(bid) = cel.1
+                && niewczytane.contains(&(cel.0.clone(), bid))
+            {
+                dodaj_stan(&mut s.el, "unloaded");
+                cel.1 = None;
             }
             let element_index = s.el.get("element_index").and_then(Value::as_i64).unwrap_or(0);
             elementy.push(s.el.clone());

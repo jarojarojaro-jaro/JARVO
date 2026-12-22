@@ -10,7 +10,7 @@ struct Klasa {
 
 impl Klasa {
     fn pasuje(&self, c: char) -> bool {
-        let jest = self.znaki.iter().any(|x| *x == c) || self.zakresy.iter().any(|(a, b)| c >= *a && c <= *b);
+        let jest = self.znaki.contains(&c) || self.zakresy.iter().any(|(a, b)| c >= *a && c <= *b);
         if self.negacja { !jest } else { jest }
     }
 }
@@ -106,20 +106,20 @@ fn tokeny_wzorca(pat: &str) -> Vec<WzorToken> {
                             idx -= 1;
                             let prev_last = chunks[idx - 1].last().copied();
                             let cur_first = chunks[idx].first().copied();
-                            if let (Some(a), Some(b)) = (prev_last, cur_first) {
-                                if a > b {
-                                    let mut nowy = chunks[idx - 1][..chunks[idx - 1].len() - 1].to_vec();
-                                    nowy.extend_from_slice(&chunks[idx][1..]);
-                                    chunks[idx - 1] = nowy;
-                                    chunks.remove(idx);
-                                }
+                            if let (Some(a), Some(b)) = (prev_last, cur_first)
+                                && a > b
+                            {
+                                let mut nowy = chunks[idx - 1][..chunks[idx - 1].len() - 1].to_vec();
+                                nowy.extend_from_slice(&chunks[idx][1..]);
+                                chunks[idx - 1] = nowy;
+                                chunks.remove(idx);
                             }
                         }
-                        if let Some(first) = chunks.first_mut() {
-                            if first.first() == Some(&'!') {
-                                negacja = true;
-                                first.remove(0);
-                            }
+                        if let Some(first) = chunks.first_mut()
+                            && first.first() == Some(&'!')
+                        {
+                            negacja = true;
+                            first.remove(0);
                         }
                         let ile_ch = chunks.len();
                         for (ci, ch) in chunks.iter().enumerate() {
@@ -131,10 +131,10 @@ fn tokeny_wzorca(pat: &str) -> Vec<WzorToken> {
                                     znaki.push(x);
                                 }
                                 let start_ch = ch[ch.len() - 1];
-                                if let Some(end_ch) = chunks[ci + 1].first().copied() {
-                                    if start_ch <= end_ch {
-                                        zakresy.push((start_ch, end_ch));
-                                    }
+                                if let Some(end_ch) = chunks[ci + 1].first().copied()
+                                    && start_ch <= end_ch
+                                {
+                                    zakresy.push((start_ch, end_ch));
                                 }
                             } else if ci == 0 {
                                 znaki.extend_from_slice(ch);
@@ -285,11 +285,11 @@ impl Sterownik {
                 }
                 Err(_) => None,
             };
-            if let Some(w) = wynik {
-                if !w.get("exceptionDetails").map(prawda).unwrap_or(false) {
-                    let val = w.get("result").and_then(|r| r.get("value")).cloned();
-                    return val.filter(|v| !v.is_null());
-                }
+            if let Some(w) = wynik
+                && !w.get("exceptionDetails").map(prawda).unwrap_or(false)
+            {
+                let val = w.get("result").and_then(|r| r.get("value")).cloned();
+                return val.filter(|v| !v.is_null());
             }
             let sesja = okno.sesja.clone();
             {
@@ -353,18 +353,16 @@ impl Sterownik {
                 continue;
             }
             let c = self.cisza(okno, false);
-            if !siec {
-                if let Some(cv) = c.as_ref().filter(|v| prawda(*v)) {
-                    let stan_c = cv.get("stan").and_then(Value::as_str);
-                    let cisza_ms = cv.get("cisza").and_then(Value::as_f64).unwrap_or(0.0);
-                    let n = cv.get("n").map(prawda).unwrap_or(false);
-                    let nowy = cv.get("nowy").map(prawda).unwrap_or(false);
-                    if stan_c != Some("loading")
-                        && cisza_ms >= CISZA * 1000.0
-                        && (n || nowy || teraz - start >= CZEKANIE_BEZ_ZMIAN)
-                    {
-                        return;
-                    }
+            if !siec && let Some(cv) = c.as_ref().filter(|v| prawda(v)) {
+                let stan_c = cv.get("stan").and_then(Value::as_str);
+                let cisza_ms = cv.get("cisza").and_then(Value::as_f64).unwrap_or(0.0);
+                let n = cv.get("n").map(prawda).unwrap_or(false);
+                let nowy = cv.get("nowy").map(prawda).unwrap_or(false);
+                if stan_c != Some("loading")
+                    && cisza_ms >= CISZA * 1000.0
+                    && (n || nowy || teraz - start >= CZEKANIE_BEZ_ZMIAN)
+                {
+                    return;
                 }
             }
             std::thread::sleep(Duration::from_secs_f64(0.05));
@@ -376,7 +374,7 @@ impl Sterownik {
     /// JS_JEST_WZORZEC sprawdza wyrażenie zamiast tekstu (wtedy okno JavaScript pomija wołający: jest_wzorzec).
     pub(crate) fn jest_tekst(&self, okno: &Okno, tekst: &str, js: &str) -> Option<bool> {
         let dialog = { okno.stan().dialog.clone() };
-        if let Some(dv) = dialog.as_ref().filter(|v| prawda(*v)) {
+        if let Some(dv) = dialog.as_ref().filter(|v| prawda(v)) {
             let wiad = tekst_lub_pusty(dv.get("wiadomosc"));
             let szukany = napis(&tekst.to_lowercase());
             let w_wiad = napis(&wiad.to_lowercase());

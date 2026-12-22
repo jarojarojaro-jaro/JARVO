@@ -217,7 +217,7 @@ impl Sygnaly {
                 let poprzedni = unsafe { libc::signal(sygnal, obsluz_sygnal as *const () as libc::sighandler_t) };
                 stare.push((sygnal, poprzedni));
             }
-            return Sygnaly { _stop: stop, stare };
+            Sygnaly { _stop: stop, stare }
         }
         #[cfg(windows)]
         {

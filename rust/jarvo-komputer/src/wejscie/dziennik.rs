@@ -50,20 +50,20 @@ impl DziennikNatywny {
             }
         }
         let wynik = (|| -> std::io::Result<()> {
-            if let Ok(meta) = std::fs::metadata(&self.sciezka) {
-                if meta.len() > MAKS_DZIENNIK as u64 {
-                    let nazwa = self
-                        .sciezka
-                        .file_name()
-                        .map(|n| {
-                            let mut n = n.to_os_string();
-                            n.push(".1");
-                            n
-                        })
-                        .unwrap_or_else(|| std::ffi::OsString::from("dziennik.jsonl.1"));
-                    let nowa = self.sciezka.with_file_name(nazwa);
-                    let _ = jarvo_rdzen::przenosne::zamien(&self.sciezka, &nowa);
-                }
+            if let Ok(meta) = std::fs::metadata(&self.sciezka)
+                && meta.len() > MAKS_DZIENNIK as u64
+            {
+                let nazwa = self
+                    .sciezka
+                    .file_name()
+                    .map(|n| {
+                        let mut n = n.to_os_string();
+                        n.push(".1");
+                        n
+                    })
+                    .unwrap_or_else(|| std::ffi::OsString::from("dziennik.jsonl.1"));
+                let nowa = self.sciezka.with_file_name(nazwa);
+                let _ = jarvo_rdzen::przenosne::zamien(&self.sciezka, &nowa);
             }
             let json = jarvo_rdzen::fundament::json::dumps(&wpis, false, false, None);
             let linia = if cfg!(windows) {

@@ -103,10 +103,11 @@ impl Sterownik {
         for o in okna {
             let d = o.stan();
             let wl_o = d.wlasciciel.as_deref();
-            if wl_o.is_some() && wl_o != Some(wl) {
-                if let Some(w) = d.okno_przegl {
-                    wynik.insert(w);
-                }
+            if wl_o.is_some()
+                && wl_o != Some(wl)
+                && let Some(w) = d.okno_przegl
+            {
+                wynik.insert(w);
             }
         }
         wynik
@@ -165,7 +166,7 @@ impl Sterownik {
         let przed: HashSet<u64> = self.okna().into_iter().map(|o| o.nr).collect();
         let wynik = self.cdp("", "Target.createTarget", Value::Object(params))?;
         let cel = wynik.get("targetId").and_then(Value::as_str).map(str::to_owned);
-        let koniec = czas() + CZAS_NOWEJ_KARTY as f64;
+        let koniec = czas() + CZAS_NOWEJ_KARTY;
         let mut okno: Option<Okno> = None;
         let mut byla = false;
         while czas() < koniec {
@@ -242,9 +243,12 @@ impl Sterownik {
                 for o in &wolne {
                     let d = o.stan();
                     if d.byly.as_deref() == Some(wl) {
-                        match &najlepszy {
-                            Some((czas_naj, _)) if !(d.zwolniona > *czas_naj) => {}
-                            _ => najlepszy = Some((d.zwolniona, o.clone())),
+                        let lepszy = match &najlepszy {
+                            Some((czas_naj, _)) => d.zwolniona > *czas_naj,
+                            None => true,
+                        };
+                        if lepszy {
+                            najlepszy = Some((d.zwolniona, o.clone()));
                         }
                     }
                 }
@@ -325,7 +329,7 @@ impl Sterownik {
                 .unwrap_or(std::cmp::Ordering::Equal)
                 .then(a.1.cmp(&b.1))
         });
-        let bierz = po_zadaniach.len().saturating_sub(MAKS_WOLNYCH as usize);
+        let bierz = po_zadaniach.len().saturating_sub(MAKS_WOLNYCH);
         let maks_zamkniec = {
             let stan = self.stan();
             stan.okna.len().saturating_sub(1)
@@ -395,20 +399,20 @@ impl Sterownik {
 
     pub(crate) fn launch_app(&self, args: &Value, wl: Option<&str>) -> Wynik<Value> {
         let mut urls: Vec<String> = Vec::new();
-        if let Some(v) = args.get("urls") {
-            if prawda(v) {
-                if let Some(arr) = v.as_array() {
-                    for u in arr.iter().take(8) {
-                        urls.push(tekst_py(Some(u)));
-                    }
-                } else if let Some(s) = v.as_str() {
-                    for ch in s.chars().take(8) {
-                        urls.push(ch.to_string());
-                    }
-                } else if let Some(obj) = v.as_object() {
-                    for k in obj.keys().take(8) {
-                        urls.push(k.clone());
-                    }
+        if let Some(v) = args.get("urls")
+            && prawda(v)
+        {
+            if let Some(arr) = v.as_array() {
+                for u in arr.iter().take(8) {
+                    urls.push(tekst_py(Some(u)));
+                }
+            } else if let Some(s) = v.as_str() {
+                for ch in s.chars().take(8) {
+                    urls.push(ch.to_string());
+                }
+            } else if let Some(obj) = v.as_object() {
+                for k in obj.keys().take(8) {
+                    urls.push(k.clone());
                 }
             }
         }
@@ -425,7 +429,7 @@ impl Sterownik {
                 "Page.navigate",
                 json!({"url": &url}),
                 sesja_wartosc(Some(okno.sesja.as_str())),
-                Some(CZAS_NAWIGACJI as f64),
+                Some(CZAS_NAWIGACJI),
                 &mut || Ok(()),
             ) {
                 Ok(_) => {}
@@ -483,11 +487,7 @@ impl Sterownik {
             return Ok(blad("aplikacja", "kill_app tylko dla przeglądarki Jarva", json!({})));
         }
         let stare: Vec<Okno>;
-        if wl.is_none() {
-            stare = self.okna();
-            self.cdp("", "Target.createTarget", json!({"url": "about:blank"}))?;
-        } else {
-            let wl_s = wl.unwrap();
+        if let Some(wl_s) = wl {
             stare = self
                 .okna()
                 .into_iter()
@@ -500,6 +500,9 @@ impl Sterownik {
             if let Some(nowa) = nowa {
                 self.przypisz(&nowa, wl_s);
             }
+        } else {
+            stare = self.okna();
+            self.cdp("", "Target.createTarget", json!({"url": "about:blank"}))?;
         }
         for o in stare {
             let _ = self.cdp_czas("", "Target.closeTarget", json!({"targetId": &o.target_id}), 5.0);

@@ -72,19 +72,17 @@ pub(crate) fn autoryzacja(c: &Klient, okno: Option<&Value>, po_kliku: bool) -> R
         while !bank.is_empty() && Instant::now() < do_wyboru {
             let gmail_ok = bank.get("gmail_3ds").is_some_and(prawda);
             let mut przerwij = false;
-            if gmail_ok {
-                if let Some(Value::Array(elementy)) = bank.get("elements") {
-                    for e in elementy {
-                        let Some(em) = e.as_object() else {
-                            continue;
-                        };
-                        let rola = em.get("role").and_then(Value::as_str).unwrap_or("");
-                        if matches!(rola, "entry" | "password text" | "radio button" | "label")
-                            && em.get("element_index").is_some_and(prawda)
-                        {
-                            przerwij = true;
-                            break;
-                        }
+            if gmail_ok && let Some(Value::Array(elementy)) = bank.get("elements") {
+                for e in elementy {
+                    let Some(em) = e.as_object() else {
+                        continue;
+                    };
+                    let rola = em.get("role").and_then(Value::as_str).unwrap_or("");
+                    if matches!(rola, "entry" | "password text" | "radio button" | "label")
+                        && em.get("element_index").is_some_and(prawda)
+                    {
+                        przerwij = true;
+                        break;
                     }
                 }
             }
@@ -142,13 +140,12 @@ pub(crate) fn autoryzacja(c: &Klient, okno: Option<&Value>, po_kliku: bool) -> R
                 email.push(e.clone());
             }
         }
-        if matches!(rola, "link" | "push button") {
-            if em
+        if matches!(rola, "link" | "push button")
+            && em
                 .get("label")
                 .is_some_and(|v| rowne_py(v, &Value::String("Next".to_owned())))
-            {
-                dalej.push(e.clone());
-            }
+        {
+            dalej.push(e.clone());
         }
     }
     if email.len() != 1 || dalej.len() != 1 {

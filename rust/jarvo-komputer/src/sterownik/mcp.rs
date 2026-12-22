@@ -59,41 +59,41 @@ impl Sterownik {
         let args_poczatkowe: &Value = if args.is_object() { args } else { &puste };
         let mut args_zmienione: Option<Value> = None;
         let mut sprawdz_cudze = false;
-        if let Some(wl) = wl {
-            if OKNOWE.contains(&nazwa) {
-                if matches!(args_poczatkowe.get("window_id"), None | Some(Value::Null)) {
-                    let nr = self.okno_dla(wl)?;
-                    let mut mapa = match args_poczatkowe.as_object() {
-                        Some(m) => m.clone(),
-                        None => Map::new(),
-                    };
-                    mapa.insert("window_id".to_owned(), json!(nr));
-                    args_zmienione = Some(Value::Object(mapa));
-                } else {
-                    sprawdz_cudze = true;
-                }
+        if let Some(wl) = wl
+            && OKNOWE.contains(&nazwa)
+        {
+            if matches!(args_poczatkowe.get("window_id"), None | Some(Value::Null)) {
+                let nr = self.okno_dla(wl)?;
+                let mut mapa = match args_poczatkowe.as_object() {
+                    Some(m) => m.clone(),
+                    None => Map::new(),
+                };
+                mapa.insert("window_id".to_owned(), json!(nr));
+                args_zmienione = Some(Value::Object(mapa));
+            } else {
+                sprawdz_cudze = true;
             }
         }
         let args: &Value = match &args_zmienione {
             Some(v) => v,
             None => args_poczatkowe,
         };
-        if let Some(wl) = wl {
-            if OKNOWE.contains(&nazwa) {
-                if sprawdz_cudze {
-                    if let Some(nr) = args.get("window_id").and_then(jako_nr) {
-                        if self.okno(nr).is_some() && !self.nalezy(nr, wl) {
-                            return Ok(blad("cudze_okno", CUDZE_OKNO, json!({"next_step": "fresh_state"})));
-                        }
-                    }
-                }
-                let okno = args.get("window_id").and_then(jako_nr).and_then(|nr| self.okno(nr));
-                if let Some(okno) = okno {
-                    if DZIALANIA_AGENTA.contains(&nazwa) || nazwa == "bring_to_front" {
-                        let mut stan = self.stan();
-                        stan.aktywne = Some(okno.nr);
-                    }
-                }
+        if let Some(wl) = wl
+            && OKNOWE.contains(&nazwa)
+        {
+            if sprawdz_cudze
+                && let Some(nr) = args.get("window_id").and_then(jako_nr)
+                && self.okno(nr).is_some()
+                && !self.nalezy(nr, wl)
+            {
+                return Ok(blad("cudze_okno", CUDZE_OKNO, json!({"next_step": "fresh_state"})));
+            }
+            let okno = args.get("window_id").and_then(jako_nr).and_then(|nr| self.okno(nr));
+            if let Some(okno) = okno
+                && (DZIALANIA_AGENTA.contains(&nazwa) || nazwa == "bring_to_front")
+            {
+                let mut stan = self.stan();
+                stan.aktywne = Some(okno.nr);
             }
         }
         if DZIALANIA_AGENTA.contains(&nazwa) {
@@ -183,7 +183,7 @@ impl Sterownik {
                 }
                 None => {
                     let ekran = crate::przegladarka::EKRAN;
-                    (ekran.0 as f64, ekran.1 as f64)
+                    (ekran.0, ekran.1)
                 }
             };
             let szer = round_py(sz);

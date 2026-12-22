@@ -100,10 +100,10 @@ impl Sterownik {
             if obj.get("niepewne").is_some_and(prawda_json) {
                 niepewne = true;
             }
-            if let Some(prosty) = obj.get("prostokaty").and_then(Value::as_array) {
-                if !prosty.is_empty() {
-                    znalezione.push((idx, prosty.clone()));
-                }
+            if let Some(prosty) = obj.get("prostokaty").and_then(Value::as_array)
+                && !prosty.is_empty()
+            {
+                znalezione.push((idx, prosty.clone()));
             }
         }
         if niepewne {
@@ -154,13 +154,12 @@ impl Sterownik {
                 {
                     for d in dokumenty {
                         if d.get("ramka").and_then(Value::as_str) == Some(ramka) {
-                            if let Some(arr) = d.get("przewiniecie").and_then(Value::as_array) {
-                                if arr.len() >= 2 {
-                                    if let (Some(x), Some(y)) = (na_f64(&arr[0]), na_f64(&arr[1])) {
-                                        sx = x;
-                                        sy = y;
-                                    }
-                                }
+                            if let Some(arr) = d.get("przewiniecie").and_then(Value::as_array)
+                                && arr.len() >= 2
+                                && let (Some(x), Some(y)) = (na_f64(&arr[0]), na_f64(&arr[1]))
+                            {
+                                sx = x;
+                                sy = y;
                             }
                             break;
                         }
@@ -207,18 +206,18 @@ impl Sterownik {
         let puste = Map::new();
         let v = met
             .get("cssVisualViewport")
-            .filter(|x| prawda_json(*x))
-            .or_else(|| met.get("cssLayoutViewport").filter(|x| prawda_json(*x)))
+            .filter(|x| prawda_json(x))
+            .or_else(|| met.get("cssLayoutViewport").filter(|x| prawda_json(x)))
             .and_then(Value::as_object)
             .unwrap_or(&puste);
         let sz = v
             .get("clientWidth")
-            .filter(|x| prawda_json(*x))
+            .filter(|x| prawda_json(x))
             .and_then(na_f64)
             .unwrap_or(r_sz);
         let wy = v
             .get("clientHeight")
-            .filter(|x| prawda_json(*x))
+            .filter(|x| prawda_json(x))
             .and_then(na_f64)
             .unwrap_or(r_wy);
         {
@@ -240,12 +239,12 @@ impl Sterownik {
             let mut clip = Map::new();
             let px = v
                 .get("pageX")
-                .filter(|x| prawda_json(*x))
+                .filter(|x| prawda_json(x))
                 .and_then(na_f64)
                 .unwrap_or(0.0);
             let py = v
                 .get("pageY")
-                .filter(|x| prawda_json(*x))
+                .filter(|x| prawda_json(x))
                 .and_then(na_f64)
                 .unwrap_or(0.0);
             clip.insert("x".to_string(), json!(px));
@@ -417,7 +416,7 @@ impl Sterownik {
         let mut elementy: Vec<Value>;
         let mapa: Mapa;
         let mut dane: Option<String> = None;
-        if let Some(dval) = dialog_val.as_ref().filter(|v| prawda_json(*v)) {
+        if let Some(dval) = dialog_val.as_ref().filter(|v| prawda_json(v)) {
             elementy = self.migawka_dialogu(&okno);
             let mut m: Mapa = HashMap::new();
             for el in &elementy {
@@ -496,25 +495,25 @@ impl Sterownik {
                     let d = okno.stan();
                     d.gmail_3ds
                 };
-                if let Some(nr) = gmail_nr {
-                    if let Some(gmail) = self.okno(nr) {
-                        let (g_wl, g_url) = {
-                            let d = gmail.stan();
-                            (d.wlasciciel.clone(), d.url.clone())
-                        };
-                        let o_wl = {
-                            let d = okno.stan();
-                            d.wlasciciel.clone()
-                        };
-                        if g_wl == o_wl && g_url.starts_with(GMAIL) {
-                            sc.insert("gmail_3ds".to_string(), json!(gmail.nr));
-                            let dotychczas = sc.get("warning").and_then(Value::as_str).unwrap_or("").to_string();
-                            let dodatek = format!(
-                                " Gmail: okno {}. Przy wyborze metody użyj komputer akcja=autoryzacja okno={} raz. Po odczycie wróć do okna {}.",
-                                gmail.nr, okno.nr, okno.nr
-                            );
-                            sc.insert("warning".to_string(), Value::String(format!("{dotychczas}{dodatek}")));
-                        }
+                if let Some(nr) = gmail_nr
+                    && let Some(gmail) = self.okno(nr)
+                {
+                    let (g_wl, g_url) = {
+                        let d = gmail.stan();
+                        (d.wlasciciel.clone(), d.url.clone())
+                    };
+                    let o_wl = {
+                        let d = okno.stan();
+                        d.wlasciciel.clone()
+                    };
+                    if g_wl == o_wl && g_url.starts_with(GMAIL) {
+                        sc.insert("gmail_3ds".to_string(), json!(gmail.nr));
+                        let dotychczas = sc.get("warning").and_then(Value::as_str).unwrap_or("").to_string();
+                        let dodatek = format!(
+                            " Gmail: okno {}. Przy wyborze metody użyj komputer akcja=autoryzacja okno={} raz. Po odczycie wróć do okna {}.",
+                            gmail.nr, okno.nr, okno.nr
+                        );
+                        sc.insert("warning".to_string(), Value::String(format!("{dotychczas}{dodatek}")));
                     }
                 }
             } else if wszystkie.iter().any(|el| {
@@ -554,21 +553,20 @@ impl Sterownik {
             let d = okno.stan();
             d.wybor_wlasciciela.clone()
         };
-        if let Some(wybor_val) = wybor.as_ref().filter(|v| prawda_json(*v)) {
-            if let Some(t) = wybor_val.get("czas").and_then(na_f64) {
-                if czas() - t < 300.0 {
-                    let mut fc = Map::new();
-                    fc.insert(
-                        "mode".to_string(),
-                        wybor_val.get("tryb").cloned().unwrap_or(Value::Null),
-                    );
-                    fc.insert(
-                        "message".to_string(),
-                        Value::String("strona czeka na wybór pliku: robi go właściciel".to_string()),
-                    );
-                    sc.insert("file_chooser".to_string(), Value::Object(fc));
-                }
-            }
+        if let Some(wybor_val) = wybor.as_ref().filter(|v| prawda_json(v))
+            && let Some(t) = wybor_val.get("czas").and_then(na_f64)
+            && czas() - t < 300.0
+        {
+            let mut fc = Map::new();
+            fc.insert(
+                "mode".to_string(),
+                wybor_val.get("tryb").cloned().unwrap_or(Value::Null),
+            );
+            fc.insert(
+                "message".to_string(),
+                Value::String("strona czeka na wybór pliku: robi go właściciel".to_string()),
+            );
+            sc.insert("file_chooser".to_string(), Value::Object(fc));
         }
         let element_count = elementy.len();
         let sid = self.rejestruj(&okno, &mut elementy, mapa)?;
@@ -577,7 +575,7 @@ impl Sterownik {
         let mut linie = self.linie_migawki(&tytul, &elementy, &nowe);
         sc.insert("elements".to_string(), Value::Array(elementy));
         sc.insert("element_count".to_string(), json!(element_count));
-        if let Some(err) = sc.get("screenshot_error").filter(|v| prawda_json(*v)) {
+        if let Some(err) = sc.get("screenshot_error").filter(|v| prawda_json(v)) {
             let tekst = match err {
                 Value::String(s) => s.clone(),
                 inne => tekst_pythona(inne),
@@ -589,12 +587,13 @@ impl Sterownik {
             let d = okno.stan();
             d.dialog.as_ref().is_some_and(prawda_json)
         };
-        if zrzut_wlaczony && !aktualny_dialog {
-            if let Some(d) = dane.take() {
-                tresc.push(json!({"type": "image", "data": d, "mimeType": "image/png"}));
-            }
+        if zrzut_wlaczony
+            && !aktualny_dialog
+            && let Some(d) = dane.take()
+        {
+            tresc.push(json!({"type": "image", "data": d, "mimeType": "image/png"}));
         }
-        if let Some(w) = sc.get("warning").filter(|v| prawda_json(*v)) {
+        if let Some(w) = sc.get("warning").filter(|v| prawda_json(v)) {
             let tekst = match w {
                 Value::String(s) => s.clone(),
                 inne => tekst_pythona(inne),

@@ -21,10 +21,10 @@ fn tekst_cdp(e: &BladCdp) -> String {
 }
 
 fn tekst_bledu(b: &Blad) -> String {
-    if b.kod == "cdp" {
-        if let Some(t) = b.tekst.strip_prefix("przeglądarka: ") {
-            return t.to_owned();
-        }
+    if b.kod == "cdp"
+        && let Some(t) = b.tekst.strip_prefix("przeglądarka: ")
+    {
+        return t.to_owned();
     }
     b.tekst.clone()
 }
@@ -55,18 +55,17 @@ pub(crate) fn podziel_url(url: &str) -> (String, String) {
     }
     let mut scheme = String::new();
     let mut reszta = url;
-    if let Some(i) = koniec_schematu {
-        if i > 0 {
-            let kandydat = &url[..i];
-            let mut znaki = kandydat.chars();
-            if let Some(pierwszy) = znaki.next() {
-                if pierwszy.is_ascii_alphabetic()
-                    && znaki.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-                {
-                    scheme = kandydat.to_ascii_lowercase();
-                    reszta = &url[i + 1..];
-                }
-            }
+    if let Some(i) = koniec_schematu
+        && i > 0
+    {
+        let kandydat = &url[..i];
+        let mut znaki = kandydat.chars();
+        if let Some(pierwszy) = znaki.next()
+            && pierwszy.is_ascii_alphabetic()
+            && znaki.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+        {
+            scheme = kandydat.to_ascii_lowercase();
+            reszta = &url[i + 1..];
         }
     }
     let mut netloc = String::new();
@@ -88,61 +87,60 @@ impl Sterownik {
             }
             let teraz = czas();
             let mut ruch = false;
-            if let Some(o) = okno.as_ref() {
-                if sesja == Some(o.sesja.as_str())
-                    && p.get("data").map(prawda).unwrap_or(false)
-                    && podglad.get("okno").and_then(jako_nr) == Some(o.nr)
-                {
-                    let nr = podglad.get("nr").and_then(jako_i64_val).unwrap_or(0) + 1;
-                    let dane = p.get("data").cloned().unwrap_or(Value::Null);
-                    let mut klatka = Map::new();
-                    klatka.insert("nr".to_owned(), json!(nr));
-                    klatka.insert("okno".to_owned(), json!(o.nr));
-                    klatka.insert("typ".to_owned(), Value::String("image/jpeg".to_owned()));
-                    klatka.insert("dane".to_owned(), dane);
-                    klatka.insert(
-                        "szer_css".to_owned(),
-                        meta.and_then(|m| m.get("deviceWidth")).cloned().unwrap_or(Value::Null),
-                    );
-                    klatka.insert(
-                        "wys_css".to_owned(),
-                        meta.and_then(|m| m.get("deviceHeight")).cloned().unwrap_or(Value::Null),
-                    );
-                    klatka.insert("czas".to_owned(), json!(zaokraglij_3(czas_epoch())));
-                    let klatka = Value::Object(klatka);
-                    let mut czasy: Vec<f64> = Vec::new();
-                    if let Some(Value::Array(lista)) = podglad.get("ruch") {
-                        for t in lista {
-                            if let Some(tf) = t.as_f64() {
-                                if teraz - tf < PODGLAD_RUCH {
-                                    czasy.push(tf);
-                                }
-                            }
+            if let Some(o) = okno.as_ref()
+                && sesja == Some(o.sesja.as_str())
+                && p.get("data").map(prawda).unwrap_or(false)
+                && podglad.get("okno").and_then(jako_nr) == Some(o.nr)
+            {
+                let nr = podglad.get("nr").and_then(jako_i64_val).unwrap_or(0) + 1;
+                let dane = p.get("data").cloned().unwrap_or(Value::Null);
+                let mut klatka = Map::new();
+                klatka.insert("nr".to_owned(), json!(nr));
+                klatka.insert("okno".to_owned(), json!(o.nr));
+                klatka.insert("typ".to_owned(), Value::String("image/jpeg".to_owned()));
+                klatka.insert("dane".to_owned(), dane);
+                klatka.insert(
+                    "szer_css".to_owned(),
+                    meta.and_then(|m| m.get("deviceWidth")).cloned().unwrap_or(Value::Null),
+                );
+                klatka.insert(
+                    "wys_css".to_owned(),
+                    meta.and_then(|m| m.get("deviceHeight")).cloned().unwrap_or(Value::Null),
+                );
+                klatka.insert("czas".to_owned(), json!(zaokraglij_3(czas_epoch())));
+                let klatka = Value::Object(klatka);
+                let mut czasy: Vec<f64> = Vec::new();
+                if let Some(Value::Array(lista)) = podglad.get("ruch") {
+                    for t in lista {
+                        if let Some(tf) = t.as_f64()
+                            && teraz - tf < PODGLAD_RUCH
+                        {
+                            czasy.push(tf);
                         }
                     }
-                    czasy.push(teraz);
-                    let dlugosc = czasy.len();
-                    let klatki = podglad
-                        .get("klatki")
-                        .and_then(Value::as_f64)
-                        .unwrap_or(PODGLAD_KLATKI as f64);
-                    let tablica = Value::Array(czasy.iter().map(|t| json!(t)).collect());
-                    let tryb_screencast = podglad.get("tryb").and_then(Value::as_str) == Some("screencast");
-                    if let Some(obj) = podglad.as_object_mut() {
-                        obj.insert("nr".to_owned(), json!(nr));
-                        obj.insert("klatka".to_owned(), klatka);
-                        obj.insert("ruch".to_owned(), tablica);
-                        if tryb_screencast && (dlugosc as f64) >= PODGLAD_RUCH * klatki - 1.0 {
-                            obj.insert("tryb".to_owned(), Value::String("zrzuty".to_owned()));
-                            obj.insert("ruch".to_owned(), Value::Array(Vec::new()));
-                            obj.insert("zrzut".to_owned(), Value::Null);
-                            obj.insert("spokoj".to_owned(), json!(teraz));
-                            obj.insert("zrzut_czas".to_owned(), json!(teraz));
-                            ruch = true;
-                        }
-                    }
-                    self.podglad_zmiana.notify_all();
                 }
+                czasy.push(teraz);
+                let dlugosc = czasy.len();
+                let klatki = podglad
+                    .get("klatki")
+                    .and_then(Value::as_f64)
+                    .unwrap_or(PODGLAD_KLATKI as f64);
+                let tablica = Value::Array(czasy.iter().map(|t| json!(t)).collect());
+                let tryb_screencast = podglad.get("tryb").and_then(Value::as_str) == Some("screencast");
+                if let Some(obj) = podglad.as_object_mut() {
+                    obj.insert("nr".to_owned(), json!(nr));
+                    obj.insert("klatka".to_owned(), klatka);
+                    obj.insert("ruch".to_owned(), tablica);
+                    if tryb_screencast && (dlugosc as f64) >= PODGLAD_RUCH * klatki - 1.0 {
+                        obj.insert("tryb".to_owned(), Value::String("zrzuty".to_owned()));
+                        obj.insert("ruch".to_owned(), Value::Array(Vec::new()));
+                        obj.insert("zrzut".to_owned(), Value::Null);
+                        obj.insert("spokoj".to_owned(), json!(teraz));
+                        obj.insert("zrzut_czas".to_owned(), json!(teraz));
+                        ruch = true;
+                    }
+                }
+                self.podglad_zmiana.notify_all();
             }
             let potwierdzenie = podglad.get("potwierdzenie").and_then(Value::as_f64).unwrap_or(0.0);
             let klatki = podglad
@@ -154,10 +152,8 @@ impl Sterownik {
             } else {
                 max_py(teraz, potwierdzenie + 1.0 / klatki)
             };
-            if !ruch {
-                if let Some(obj) = podglad.as_object_mut() {
-                    obj.insert("potwierdzenie".to_owned(), json!(kiedy));
-                }
+            if !ruch && let Some(obj) = podglad.as_object_mut() {
+                obj.insert("potwierdzenie".to_owned(), json!(kiedy));
             }
             (teraz, kiedy, ruch)
         };
@@ -201,16 +197,16 @@ impl Sterownik {
             (stare_nr, jakosc, maks)
         };
         let poprzednie = stare_nr.and_then(|nr| self.okno(nr));
-        if let Some(poprzednie) = poprzednie {
-            if poprzednie.nr != okno.nr {
-                let _ = self.b.wyslij(
-                    "Page.stopScreencast",
-                    json!({}),
-                    Some(Value::String(poprzednie.sesja.clone())),
-                    Some(5.0),
-                    &mut || Ok(()),
-                );
-            }
+        if let Some(poprzednie) = poprzednie
+            && poprzednie.nr != okno.nr
+        {
+            let _ = self.b.wyslij(
+                "Page.stopScreencast",
+                json!({}),
+                Some(Value::String(poprzednie.sesja.clone())),
+                Some(5.0),
+                &mut || Ok(()),
+            );
         }
         let params = json!({
             "format": "jpeg",
@@ -385,15 +381,15 @@ impl Sterownik {
     pub(crate) fn zaparkuj(&self) -> usize {
         let mut ile = 0usize;
         for okno in self.strony() {
-            if ma_dialog(&okno) {
-                if let Err(e) = self.obsluz_dialog(&okno, false) {
-                    self.log(format!(
-                        "sterownik: karta {} nie przeszła na pustą stronę ({})",
-                        okno.nr,
-                        przyciety(&tekst_bledu(&e), 100)
-                    ));
-                    continue;
-                }
+            if ma_dialog(&okno)
+                && let Err(e) = self.obsluz_dialog(&okno, false)
+            {
+                self.log(format!(
+                    "sterownik: karta {} nie przeszła na pustą stronę ({})",
+                    okno.nr,
+                    przyciety(&tekst_bledu(&e), 100)
+                ));
+                continue;
             }
             let przejscie = match self.b.nadaj(
                 "Page.navigate",
@@ -424,11 +420,11 @@ impl Sterownik {
                 if gotowe || czas() >= koniec {
                     break;
                 }
-                if ma_dialog(&okno) {
-                    if let Err(e) = self.obsluz_dialog(&okno, true) {
-                        blad = Some(tekst_bledu(&e));
-                        break;
-                    }
+                if ma_dialog(&okno)
+                    && let Err(e) = self.obsluz_dialog(&okno, true)
+                {
+                    blad = Some(tekst_bledu(&e));
+                    break;
                 }
             }
             if let Some(tekst) = blad {
@@ -529,22 +525,21 @@ impl Sterownik {
         }
         if !adresy.is_empty() {
             let args = json!({"urls": &adresy});
-            if let Ok(odp) = self.launch_app(&args, None) {
-                if let Some(nowe) = odp
+            if let Ok(odp) = self.launch_app(&args, None)
+                && let Some(nowe) = odp
                     .get("structuredContent")
                     .and_then(|sc| sc.get("windows"))
                     .and_then(Value::as_array)
-                {
-                    ile += nowe
-                        .iter()
-                        .filter(|o| {
-                            o.get("url")
-                                .and_then(Value::as_str)
-                                .map(|u| adresy.iter().any(|a| a == u))
-                                .unwrap_or(false)
-                        })
-                        .count();
-                }
+            {
+                ile += nowe
+                    .iter()
+                    .filter(|o| {
+                        o.get("url")
+                            .and_then(Value::as_str)
+                            .map(|u| adresy.iter().any(|a| a == u))
+                            .unwrap_or(false)
+                    })
+                    .count();
             }
         }
         ile
@@ -588,13 +583,12 @@ impl Sterownik {
             let d = okno.stan();
             d.wybor_wlasciciela.clone()
         };
-        if let Some(w) = wybor.as_ref().filter(|v| prawda(v)) {
-            if let Some(czas_w) = w.get("czas").and_then(Value::as_f64) {
-                if czas() - czas_w < 300.0 {
-                    let tryb = w.get("tryb").cloned().unwrap_or(Value::Null);
-                    wynik.insert("wybor_pliku".to_owned(), json!({"tryb": tryb}));
-                }
-            }
+        if let Some(w) = wybor.as_ref().filter(|v| prawda(v))
+            && let Some(czas_w) = w.get("czas").and_then(Value::as_f64)
+            && czas() - czas_w < 300.0
+        {
+            let tryb = w.get("tryb").cloned().unwrap_or(Value::Null);
+            wynik.insert("wybor_pliku".to_owned(), json!({"tryb": tryb}));
         }
         Value::Object(wynik)
     }
@@ -615,32 +609,32 @@ impl Sterownik {
             let mut podglad = zamek(&self.podglad);
             let teraz = czas();
             let mut zmiana = false;
-            if let Some(j) = jakosc {
-                if (10..=95).contains(&j) {
-                    if podglad.get("jakosc").and_then(jako_i64_val) != Some(j) {
-                        zmiana = true;
-                    }
-                    if let Some(obj) = podglad.as_object_mut() {
-                        obj.insert("jakosc".to_owned(), json!(j));
-                    }
+            if let Some(j) = jakosc
+                && (10..=95).contains(&j)
+            {
+                if podglad.get("jakosc").and_then(jako_i64_val) != Some(j) {
+                    zmiana = true;
+                }
+                if let Some(obj) = podglad.as_object_mut() {
+                    obj.insert("jakosc".to_owned(), json!(j));
                 }
             }
-            if let Some(m) = maks {
-                if (200..=4096).contains(&m) {
-                    if podglad.get("maks").and_then(jako_i64_val) != Some(m) {
-                        zmiana = true;
-                    }
-                    if let Some(obj) = podglad.as_object_mut() {
-                        obj.insert("maks".to_owned(), json!(m));
-                    }
+            if let Some(m) = maks
+                && (200..=4096).contains(&m)
+            {
+                if podglad.get("maks").and_then(jako_i64_val) != Some(m) {
+                    zmiana = true;
+                }
+                if let Some(obj) = podglad.as_object_mut() {
+                    obj.insert("maks".to_owned(), json!(m));
                 }
             }
-            if let Some(k) = klatki {
-                if k >= 1 && k <= PODGLAD_KLATKI_MAKS as i64 {
-                    if let Some(obj) = podglad.as_object_mut() {
-                        obj.insert("klatki".to_owned(), json!(k));
-                    }
-                }
+            if let Some(k) = klatki
+                && k >= 1
+                && k <= PODGLAD_KLATKI_MAKS as i64
+                && let Some(obj) = podglad.as_object_mut()
+            {
+                obj.insert("klatki".to_owned(), json!(k));
             }
             if let Some(obj) = podglad.as_object_mut() {
                 obj.insert("pytanie".to_owned(), json!(teraz));
@@ -648,13 +642,13 @@ impl Sterownik {
             let biezace_nr = podglad.get("okno").and_then(jako_nr);
             (biezace_nr, zmiana)
         };
-        if biezace_nr != Some(okno.nr) || zmiana {
-            if let Err(e) = self.wlacz_podglad(&okno) {
-                self.log(format!(
-                    "sterownik: podgląd się nie włączył ({}); zrzut zamiast klatki",
-                    przyciety(&tekst_cdp(&e), 100)
-                ));
-            }
+        if (biezace_nr != Some(okno.nr) || zmiana)
+            && let Err(e) = self.wlacz_podglad(&okno)
+        {
+            self.log(format!(
+                "sterownik: podgląd się nie włączył ({}); zrzut zamiast klatki",
+                przyciety(&tekst_cdp(&e), 100)
+            ));
         }
         let czekaj = {
             let w = if czekaj == 0.0 { 0.0 } else { czekaj };
@@ -675,7 +669,7 @@ impl Sterownik {
                     };
                 let zostalo = koniec - czas();
                 let tryb_zrzuty = podglad.get("tryb").and_then(Value::as_str) == Some("zrzuty");
-                if nowa_teraz || !(zostalo > 0.0) || tryb_zrzuty {
+                if nowa_teraz || zostalo <= 0.0 || zostalo.is_nan() || tryb_zrzuty {
                     let k_opis = if nowa_teraz {
                         podglad.get("klatka").cloned()
                     } else {
@@ -704,10 +698,8 @@ impl Sterownik {
                 };
             k_opis = if nowa { klatka.cloned() } else { None };
         }
-        if nowa {
-            if let Some(k) = k_opis {
-                return Ok(self.opis_klatki(k, &okno));
-            }
+        if nowa && let Some(k) = k_opis {
+            return Ok(self.opis_klatki(k, &okno));
         }
         if k_ma_okno {
             let mut wynik = Map::new();

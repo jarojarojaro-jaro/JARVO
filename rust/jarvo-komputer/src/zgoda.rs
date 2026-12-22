@@ -907,10 +907,7 @@ pub(crate) fn poprawna_zgoda(z: &Map<String, Value>) -> bool {
         Some(Value::String(s)) => s.as_str(),
         _ => return false,
     };
-    let zlecenie_ok = match z.get("zlecenie") {
-        None | Some(Value::Bool(_)) => true,
-        _ => false,
-    };
+    let zlecenie_ok = matches!(z.get("zlecenie"), None | Some(Value::Bool(_)));
     if !zlecenie_ok {
         return false;
     }
@@ -1108,10 +1105,10 @@ pub(crate) fn zapisz_zgode_platnosci(
             }
         }
     }
-    if let Some(pa) = prosba_at {
-        if !(czas_f64(pa) && 0.0 <= teraz - pa && teraz - pa < WAZNOSC_PLATNOSCI_S) {
-            return Err(BladZgody::NieaktualnaProsba);
-        }
+    if let Some(pa) = prosba_at
+        && !(czas_f64(pa) && 0.0 <= teraz - pa && teraz - pa < WAZNOSC_PLATNOSCI_S)
+    {
+        return Err(BladZgody::NieaktualnaProsba);
     }
     if !odmowa
         && let Some(pa) = prosba_at
@@ -1217,16 +1214,17 @@ fn rozdziel_url(adres: &str) -> Option<CzesciUrl> {
     }
     let mut scheme = String::new();
     let mut reszta = url.as_str();
-    if let Some(i) = reszta.find(':') {
-        if i > 0 && reszta.as_bytes()[0].is_ascii_alphabetic() {
-            let kandydat = &reszta[..i];
-            if kandydat
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
-            {
-                scheme = kandydat.to_ascii_lowercase();
-                reszta = &reszta[i + 1..];
-            }
+    if let Some(i) = reszta.find(':')
+        && i > 0
+        && reszta.as_bytes()[0].is_ascii_alphabetic()
+    {
+        let kandydat = &reszta[..i];
+        if kandydat
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+        {
+            scheme = kandydat.to_ascii_lowercase();
+            reszta = &reszta[i + 1..];
         }
     }
     let netloc = if let Some(po_dwoch) = reszta.strip_prefix("//") {
@@ -1470,10 +1468,10 @@ pub(crate) fn zgoda_platnosci(dane: &Path, strona: Option<&str>, teraz: Option<f
     let zgody = zgody_platnosci(dane).ok()?;
     for z in zgody.iter().rev() {
         let odbiorca = z.get("odbiorca").and_then(Value::as_str).unwrap_or("");
-        if let Some(s) = strona {
-            if !obejmuje(odbiorca, Some(s)) {
-                continue;
-            }
+        if let Some(s) = strona
+            && !obejmuje(odbiorca, Some(s))
+        {
+            continue;
         }
         let utworzona = z.get("utworzona").and_then(liczba_f64)?;
         let wazna_do = z.get("wazna_do").and_then(liczba_f64)?;

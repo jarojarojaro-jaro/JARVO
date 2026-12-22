@@ -88,15 +88,13 @@ pub(crate) fn strona(akcja: &str, args: &Value, c: &Klient, env: &super::ekran::
             } else if args.get("adres").is_some_and(prawda) {
                 a.insert("url".to_owned(), Value::String(tekst_py(args.get("adres"))));
             }
-            if let Some(v) = args.get("sekundy") {
-                if !matches!(v, Value::Bool(_)) {
-                    if let Some(f) = v.as_f64() {
-                        if f >= 0.0 {
-                            let ms = (f.min(30.0) * 1000.0).trunc() as i64;
-                            a.insert("timeout_ms".to_owned(), Value::from(ms));
-                        }
-                    }
-                }
+            if let Some(v) = args.get("sekundy")
+                && !matches!(v, Value::Bool(_))
+                && let Some(f) = v.as_f64()
+                && f >= 0.0
+            {
+                let ms = (f.min(30.0) * 1000.0).trunc() as i64;
+                a.insert("timeout_ms".to_owned(), Value::from(ms));
             }
             let w = c.narzedzie("wait_for", &Value::Object(a.clone()), CZAS_CZEKAJ)?;
             if w.get("isError").is_some_and(prawda) {
@@ -129,10 +127,10 @@ pub(crate) fn strona(akcja: &str, args: &Value, c: &Klient, env: &super::ekran::
             let mut a = cel.clone();
             a.insert("steps".to_owned(), Value::Array(kroki.clone()));
             let migawka = c.dane.lock().unwrap_or_else(|e| e.into_inner()).migawka.clone();
-            if let Some(mig) = migawka {
-                if prawda(&mig) {
-                    a.insert("snapshot_id".to_owned(), mig);
-                }
+            if let Some(mig) = migawka
+                && prawda(&mig)
+            {
+                a.insert("snapshot_id".to_owned(), mig);
             }
             if matches!(args.get("obserwuj"), Some(Value::Bool(true))) {
                 let mut obs = Map::new();
@@ -186,29 +184,28 @@ pub(crate) fn strona(akcja: &str, args: &Value, c: &Klient, env: &super::ekran::
             let mut bank: Option<Value> = None;
             if let Some(Value::Array(steps)) = sc.get("steps") {
                 for r in steps {
-                    if let Some(rm) = r.as_object() {
-                        if let Some(v) = rm.get("bank_po_kliku") {
-                            if prawda(v) {
-                                bank = Some(v.clone());
-                                break;
-                            }
-                        }
+                    if let Some(rm) = r.as_object()
+                        && let Some(v) = rm.get("bank_po_kliku")
+                        && prawda(v)
+                    {
+                        bank = Some(v.clone());
+                        break;
                     }
                 }
             }
-            if let Some(bank_val) = bank {
-                if !w.get("isError").is_some_and(prawda) {
-                    match autoryzacja(c, Some(&bank_val), true) {
-                        Ok(s) => linie.push(s),
-                        Err(BladW::Klient(_)) => {
-                            c.zamknij();
-                            linie.push(
+            if let Some(bank_val) = bank
+                && !w.get("isError").is_some_and(prawda)
+            {
+                match autoryzacja(c, Some(&bank_val), true) {
+                    Ok(s) => linie.push(s),
+                    Err(BladW::Klient(_)) => {
+                        c.zamknij();
+                        linie.push(
                                 "Po próbie płatności utracono połączenie. Sprawdź stan zamówienia, nie ponawiaj kliknięcia."
                                     .to_owned(),
                             );
-                        }
-                        Err(e) => return Err(e),
                     }
+                    Err(e) => return Err(e),
                 }
             }
             Ok(linie.join("\n"))

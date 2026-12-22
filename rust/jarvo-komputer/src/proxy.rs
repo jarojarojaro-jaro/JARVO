@@ -100,10 +100,9 @@ impl Proxy {
             panel,
             podglad,
         } = opcje;
-        let filtr = filtr.unwrap_or_else(|| {
-            let mut f = Filtr::default();
-            f.wlasne = adresy_tego_komputera();
-            f
+        let filtr = filtr.unwrap_or_else(|| Filtr {
+            wlasne: adresy_tego_komputera(),
+            ..Filtr::default()
         });
         let log: Arc<dyn Fn(&str) + Send + Sync> = match log {
             Some(l) => l,
@@ -294,10 +293,10 @@ impl StanWspolny {
         if host.parse::<IpAddr>().is_ok() {
             return Ok(vec![host.to_owned()]);
         }
-        if let Some((adres, _)) = host.split_once('%') {
-            if matches!(adres.parse::<IpAddr>(), Ok(IpAddr::V6(_))) {
-                return Ok(vec![host.to_owned()]);
-            }
+        if let Some((adres, _)) = host.split_once('%')
+            && matches!(adres.parse::<IpAddr>(), Ok(IpAddr::V6(_)))
+        {
+            return Ok(vec![host.to_owned()]);
         }
         self.rozwiaz_dns(host, port)
     }
@@ -381,10 +380,11 @@ impl StanWspolny {
                 }
             }
         }
-        if let Some(powod) = powod {
-            if !powod.is_empty() && !ostatni_blad {
-                return Err(format!("!{powod}"));
-            }
+        if let Some(powod) = powod
+            && !powod.is_empty()
+            && !ostatni_blad
+        {
+            return Err(format!("!{powod}"));
         }
         Err("nie udało się połączyć".to_owned())
     }
@@ -482,7 +482,7 @@ impl StanWspolny {
         };
         let upgrade = linie.iter().skip(1).any(|l| l.to_lowercase().starts_with("upgrade:"));
         let host_lower = host.to_lowercase();
-        let host_panelu = PANEL_HOSTY.iter().any(|h| host_lower.as_str() == *h);
+        let host_panelu = PANEL_HOSTY.contains(&host_lower.as_str());
         let podglad = if host_panelu { self.podglad_port() } else { None };
         let preview =
             podglad.is_some_and(|p| port == p) && !upgrade && (metoda_upper == "GET" || metoda_upper == "HEAD");
@@ -697,22 +697,22 @@ fn podziel_url(cel: &str) -> Result<CzesciUrl, ()> {
         .collect();
     let mut url = bez_sterujacych.as_str();
     let mut scheme = String::new();
-    if let Some(i) = url.find(':') {
-        if i > 0 {
-            let pierwszy = url.as_bytes()[0];
-            if pierwszy.is_ascii_alphabetic()
-                && url[..i]
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
-            {
-                scheme = url[..i].to_lowercase();
-                url = &url[i + 1..];
-            }
+    if let Some(i) = url.find(':')
+        && i > 0
+    {
+        let pierwszy = url.as_bytes()[0];
+        if pierwszy.is_ascii_alphabetic()
+            && url[..i]
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+        {
+            scheme = url[..i].to_lowercase();
+            url = &url[i + 1..];
         }
     }
     let mut netloc: Option<&str> = None;
     if let Some(reszta) = url.strip_prefix("//") {
-        let koniec = reszta.find(|c| matches!(c, '/' | '?' | '#')).unwrap_or(reszta.len());
+        let koniec = reszta.find(['/', '?', '#']).unwrap_or(reszta.len());
         netloc = Some(&reszta[..koniec]);
         url = &reszta[koniec..];
     }
@@ -728,10 +728,7 @@ fn podziel_url(cel: &str) -> Result<CzesciUrl, ()> {
         sprawdz_netloc_unicode(netloc)?;
     }
     let przed_fragmentem = url.split_once('#').map(|(a, _)| a).unwrap_or(url);
-    let (sciezka, query) = przed_fragmentem
-        .split_once('?')
-        .map(|(a, b)| (a, b))
-        .unwrap_or((przed_fragmentem, ""));
+    let (sciezka, query) = przed_fragmentem.split_once('?').unwrap_or((przed_fragmentem, ""));
     let (hostname, port) = match netloc {
         Some(netloc) => hostinfo(netloc)?,
         None => (None, None),

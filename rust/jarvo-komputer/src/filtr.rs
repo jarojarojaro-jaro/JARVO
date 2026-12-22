@@ -309,31 +309,28 @@ pub(crate) fn zablokuj<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 /// także gdy są publiczne (serwer z publicznym adresem).
 pub fn adresy_tego_komputera() -> HashSet<String> {
     let mut wynik: HashSet<String> = HashSet::new();
-    if let Some(host) = nazwa_hosta() {
-        if let Ok(adresy) = (host.as_str(), 0u16).to_socket_addrs() {
-            for adres in adresy {
-                wynik.insert(adres.ip().to_string());
-            }
+    if let Some(host) = nazwa_hosta()
+        && let Ok(adresy) = (host.as_str(), 0u16).to_socket_addrs()
+    {
+        for adres in adresy {
+            wynik.insert(adres.ip().to_string());
         }
     }
-    if let Ok(s) = UdpSocket::bind(SocketAddr::from(([0u8, 0, 0, 0], 0))) {
-        if s.connect(SocketAddr::from(([192u8, 0, 2, 1], 9))).is_ok() {
-            if let Ok(adres) = s.local_addr() {
-                wynik.insert(adres.ip().to_string());
-            }
-        }
+    if let Ok(s) = UdpSocket::bind(SocketAddr::from(([0u8, 0, 0, 0], 0)))
+        && s.connect(SocketAddr::from(([192u8, 0, 2, 1], 9))).is_ok()
+        && let Ok(adres) = s.local_addr()
+    {
+        wynik.insert(adres.ip().to_string());
     }
-    if let Ok(s) = UdpSocket::bind(SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0)) {
-        if s.connect(SocketAddr::new(
+    if let Ok(s) = UdpSocket::bind(SocketAddr::new(IpAddr::V6(Ipv6Addr::UNSPECIFIED), 0))
+        && s.connect(SocketAddr::new(
             IpAddr::V6(Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1)),
             9,
         ))
         .is_ok()
-        {
-            if let Ok(adres) = s.local_addr() {
-                wynik.insert(adres.ip().to_string());
-            }
-        }
+        && let Ok(adres) = s.local_addr()
+    {
+        wynik.insert(adres.ip().to_string());
     }
     wynik
 }
@@ -429,21 +426,11 @@ fn czas_epoch() -> f64 {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 struct StanStatystyk {
     przepuszczone: u64,
     zablokowane: u64,
     ostatnie: VecDeque<(f64, String, String)>,
-}
-
-impl Default for StanStatystyk {
-    fn default() -> Self {
-        Self {
-            przepuszczone: 0,
-            zablokowane: 0,
-            ostatnie: VecDeque::new(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -500,10 +487,7 @@ pub fn host_port(tekst: &str, domyslny: u16) -> Result<(String, u16), &'static s
             Some((h, r)) => (h, r),
             None => (reszta, ""),
         };
-        let port = match po_nawiasie.strip_prefix(':') {
-            Some(p) => p,
-            None => "",
-        };
+        let port = po_nawiasie.strip_prefix(':').unwrap_or_default();
         (host.to_owned(), port.to_owned())
     } else if tekst.matches(':').count() == 1 {
         let (host, port) = tekst.split_once(':').unwrap_or((tekst, ""));
@@ -542,12 +526,13 @@ pub(crate) fn unquote(tekst: &str) -> String {
     let mut wynik = Vec::with_capacity(bajty.len());
     let mut i = 0;
     while i < bajty.len() {
-        if bajty[i] == b'%' && i + 2 < bajty.len() {
-            if let (Some(a), Some(b)) = (hex_val(bajty[i + 1]), hex_val(bajty[i + 2])) {
-                wynik.push((a << 4) | b);
-                i += 3;
-                continue;
-            }
+        if bajty[i] == b'%'
+            && i + 2 < bajty.len()
+            && let (Some(a), Some(b)) = (hex_val(bajty[i + 1]), hex_val(bajty[i + 2]))
+        {
+            wynik.push((a << 4) | b);
+            i += 3;
+            continue;
         }
         wynik.push(bajty[i]);
         i += 1;

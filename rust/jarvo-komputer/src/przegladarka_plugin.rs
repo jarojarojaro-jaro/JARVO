@@ -114,11 +114,11 @@ fn int_ze_stringa(s: &str) -> Result<i128, BladWywolania> {
     let t = py_strip(s);
     let mut iter = t.chars().peekable();
     let mut ujemna = false;
-    if let Some(&z) = iter.peek() {
-        if z == '+' || z == '-' {
-            ujemna = z == '-';
-            iter.next();
-        }
+    if let Some(&z) = iter.peek()
+        && (z == '+' || z == '-')
+    {
+        ujemna = z == '-';
+        iter.next();
     }
     let mut cyfry = 0usize;
     let mut poprzednia_cyfra = false;

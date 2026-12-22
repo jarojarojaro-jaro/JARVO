@@ -101,10 +101,10 @@ impl Sterownik {
             return Ok(());
         }
         let teraz = self.element_fokusu(okno);
-        if let Ok(Some(t)) = &teraz {
-            if self.zawiera(okno, cel, t, false) || self.zawiera(okno, t, cel, false) {
-                return Ok(());
-            }
+        if let Ok(Some(t)) = &teraz
+            && (self.zawiera(okno, cel, t, false) || self.zawiera(okno, t, cel, false))
+        {
+            return Ok(());
         }
         let gdzie = match &teraz {
             Err(_) => "nie udało się odczytać, które pole ma fokus".to_owned(),

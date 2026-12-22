@@ -112,10 +112,10 @@ fn lancuch(m: &HashMap<i64, Value>, indeks: i64) -> Vec<(Value, Value)> {
 }
 
 fn pole_sc_lub_args(sc: &Value, args: &Value, klucz: &str) -> Option<Value> {
-    if let Some(mapa) = sc.as_object() {
-        if let Some(v) = mapa.get(klucz) {
-            return Some(v.clone());
-        }
+    if let Some(mapa) = sc.as_object()
+        && let Some(v) = mapa.get(klucz)
+    {
+        return Some(v.clone());
     }
     args.get(klucz).cloned()
 }
@@ -216,10 +216,10 @@ impl KontekstCDP {
             } else {
                 args.get("capture_scope")
             };
-            if let Some(Value::String(z)) = zakres_val {
-                if z == "window" || z == "desktop" {
-                    *zamek(&self.zakres) = z.clone();
-                }
+            if let Some(Value::String(z)) = zakres_val
+                && (z == "window" || z == "desktop")
+            {
+                *zamek(&self.zakres) = z.clone();
             }
         }
         let sid = sc.get("snapshot_id");
@@ -229,10 +229,10 @@ impl KontekstCDP {
         };
         let mut po_indeksie: HashMap<i64, Value> = HashMap::new();
         for e in elementy {
-            if let Some(obj) = e.as_object() {
-                if let Some(idx) = obj.get("element_index").and_then(jako_i64_val) {
-                    po_indeksie.insert(idx, e.clone());
-                }
+            if let Some(obj) = e.as_object()
+                && let Some(idx) = obj.get("element_index").and_then(jako_i64_val)
+            {
+                po_indeksie.insert(idx, e.clone());
             }
         }
         let pid = pole_sc_lub_args(sc, args, "pid");
@@ -364,10 +364,9 @@ impl KontekstCDP {
                 nazwa_elementu(a)
             )
         } else {
-            let Some(av) = a else {
+            let (Some(av), Some(bv)) = (a, b) else {
                 return format!("pod numerem {indeks} jest teraz {}, a był nic", nazwa_elementu(b));
             };
-            let bv = b.unwrap();
             let parent_a = av
                 .as_object()
                 .and_then(|m| m.get("parent_index"))
@@ -421,14 +420,12 @@ impl KontekstCDP {
     }
 
     pub(crate) fn nr_okna(&self, args: &Value) -> Option<u64> {
-        if let Some(v) = args.get("window_id") {
-            if !v.is_null() {
-                return jako_nr(v);
-            }
+        if let Some(v) = args.get("window_id")
+            && !v.is_null()
+        {
+            return jako_nr(v);
         }
-        let Some(s) = self.wejscie.sterownik() else {
-            return None;
-        };
+        let s = self.wejscie.sterownik()?;
         let Some(zadanie) = self.zadanie() else {
             return s.aktywne_okno(None);
         };
@@ -457,10 +454,7 @@ impl KontekstCDP {
     }
 
     pub(crate) fn wstrzymane(&self) -> bool {
-        match self.wstrzymane_wynik() {
-            Ok(v) => v,
-            Err(_) => true,
-        }
+        self.wstrzymane_wynik().unwrap_or(true)
     }
 
     pub(crate) fn powod_pauzy_str(&self) -> String {
@@ -616,10 +610,10 @@ impl KontekstCDP {
             if args.get("scope").and_then(Value::as_str) == Some("desktop") {
                 return Some(jarvo_rdzen::infra_zasady::nieznany());
             }
-            if let Some(pid_v) = args.get("pid").filter(|v| !v.is_null()) {
-                if !pid_rowny(pid_v, s.pid()) {
-                    return Some(jarvo_rdzen::infra_zasady::nieznany());
-                }
+            if let Some(pid_v) = args.get("pid").filter(|v| !v.is_null())
+                && !pid_rowny(pid_v, s.pid())
+            {
+                return Some(jarvo_rdzen::infra_zasady::nieznany());
             }
             let nr = self.nr_okna(args);
             let opis = match (nr, x.and_then(float_py), y.and_then(float_py)) {

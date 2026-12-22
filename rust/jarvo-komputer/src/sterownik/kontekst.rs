@@ -50,17 +50,16 @@ impl Sterownik {
             }
             None => false,
         };
-        while !etykieta {
-            let Some(w) = wezel else {
-                break;
-            };
-            let ignored = w.get("ignored").map(prawda).unwrap_or(false);
-            let r = rola_ax(w).to_lowercase();
-            if !(ignored || POMIJANE.contains(&r.as_str())) {
-                break;
+        if !etykieta {
+            while let Some(w) = wezel {
+                let ignored = w.get("ignored").map(prawda).unwrap_or(false);
+                let r = rola_ax(w).to_lowercase();
+                if !(ignored || POMIJANE.contains(&r.as_str())) {
+                    break;
+                }
+                let rodzic_id = w.get("parentId").and_then(Value::as_str);
+                wezel = rodzic_id.and_then(|id| po_id.get(id).copied());
             }
-            let rodzic_id = w.get("parentId").and_then(Value::as_str);
-            wezel = rodzic_id.and_then(|id| po_id.get(id).copied());
         }
         let mut przodkowie: Vec<Value> = Vec::new();
         let mut p = wezel
@@ -116,10 +115,10 @@ impl Sterownik {
                 ("autocomplete", dom.get("autocomplete")),
                 ("placeholder-text", dom.get("placeholder")),
             ] {
-                if let Some(v) = wartosc {
-                    if prawda(v) {
-                        atrybuty.insert(klucz.to_owned(), v.clone());
-                    }
+                if let Some(v) = wartosc
+                    && prawda(v)
+                {
+                    atrybuty.insert(klucz.to_owned(), v.clone());
                 }
             }
             let przodkowie_val = Value::Array(przodkowie.clone());

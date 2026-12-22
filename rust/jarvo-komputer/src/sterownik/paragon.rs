@@ -94,10 +94,10 @@ pub(crate) fn klucz(el: &Value, po_nr: &HashMap<i64, &Value>) -> KluczParagonu {
     let mut stany: Vec<String> = Vec::new();
     if let Some(Value::Array(arr)) = el.get("states") {
         for s in arr {
-            if let Value::String(t) = s {
-                if STANY_PARAGONU.iter().any(|x| *x == t.as_str()) {
-                    stany.push(t.clone());
-                }
+            if let Value::String(t) = s
+                && STANY_PARAGONU.contains(&t.as_str())
+            {
+                stany.push(t.clone());
             }
         }
     }
@@ -425,7 +425,7 @@ impl Sterownik {
         };
         let v = odp
             .get("cssLayoutViewport")
-            .filter(|v| prawda(*v))
+            .filter(|v| prawda(v))
             .and_then(Value::as_object);
         let px = v
             .and_then(|m| m.get("pageX"))
@@ -436,10 +436,10 @@ impl Sterownik {
             .map(|x| float_lub_zero(Some(x)))
             .unwrap_or(0.0);
         let mut d = okno.stan();
-        if let Some(st) = d.stan.as_mut() {
-            if let Some(obj) = st.as_object_mut() {
-                obj.insert("przewiniecie".to_owned(), json!([px, py]));
-            }
+        if let Some(st) = d.stan.as_mut()
+            && let Some(obj) = st.as_object_mut()
+        {
+            obj.insert("przewiniecie".to_owned(), json!([px, py]));
         }
     }
 
@@ -478,11 +478,12 @@ impl Sterownik {
         }
         let stary_fokus = stan_fokus(&stary);
         let nowy_fokus = stan_fokus(&nowy);
-        if let Some(nf) = nowy_fokus.as_ref() {
-            if Some(nf) != stary_fokus.as_ref() && EDYTOWALNE.iter().any(|x| *x == nf.rola.as_str()) {
-                let bez = self.bez_hasla(&nf.napis);
-                czesci.push(format!("fokus: {} „{}”", nf.rola, przyciety(&bez, 60)));
-            }
+        if let Some(nf) = nowy_fokus.as_ref()
+            && Some(nf) != stary_fokus.as_ref()
+            && EDYTOWALNE.contains(&nf.rola.as_str())
+        {
+            let bez = self.bez_hasla(&nf.napis);
+            czesci.push(format!("fokus: {} „{}”", nf.rola, przyciety(&bez, 60)));
         }
         let okna_teraz = {
             let stan = self.stan();
@@ -530,7 +531,7 @@ impl Sterownik {
         nowe_vec.sort_by_key(|k| nowy_wiersze.get(k).map(czy_offscreen).unwrap_or(false));
         czesci.insert(0, format!("zmiana +{} -{}", a, r));
         if !nowe_vec.is_empty() {
-            let pierwsze: Vec<String> = nowe_vec.iter().take(PARAGON_WIERSZE).map(|k| opis(k)).collect();
+            let pierwsze: Vec<String> = nowe_vec.iter().take(PARAGON_WIERSZE).map(&opis).collect();
             let mut linia = format!("nowe: {}", pierwsze.join(", "));
             if nowe_vec.len() > PARAGON_WIERSZE {
                 linia.push_str(&format!(" (+{})", nowe_vec.len() - PARAGON_WIERSZE));
@@ -538,7 +539,7 @@ impl Sterownik {
             czesci.push(linia);
         }
         if !usuniete.is_empty() {
-            let pierwsze: Vec<String> = usuniete.keys().take(3).map(|k| opis(k)).collect();
+            let pierwsze: Vec<String> = usuniete.keys().take(3).map(opis).collect();
             let mut linia = format!("zniknęło: {}", pierwsze.join(", "));
             if usuniete.len() > 3 {
                 linia.push_str(&format!(" (+{})", usuniete.len() - 3));

@@ -305,7 +305,7 @@ impl Wejscie {
         if !stan.weryfikacje.contains_key(klucz) && stan.weryfikacje.len() >= 256 {
             stan.weryfikacje.shift_remove_index(0);
         }
-        let strony = stan.weryfikacje.entry(klucz.clone()).or_insert_with(HashMap::new);
+        let strony = stan.weryfikacje.entry(klucz.clone()).or_default();
         *strony.entry(strona.to_owned()).or_insert(0) += 1;
     }
 
@@ -342,10 +342,8 @@ impl Wejscie {
         if usunieta {
             log(&format!("sesja {}: koniec", sesja.numer()));
         }
-        if ostatnia {
-            if let Some(s) = self.sterownik() {
-                s.zwolnij_okna(&klucz.to_wl());
-            }
+        if ostatnia && let Some(s) = self.sterownik() {
+            s.zwolnij_okna(&klucz.to_wl());
         }
     }
 
@@ -488,27 +486,28 @@ impl Wejscie {
     pub(crate) fn polecenie(&self, p: &Value, pid: Option<i32>) -> io::Result<Value> {
         let co = p.get("polecenie").and_then(Value::as_str);
         let wlasciciel = self.wlasciciel(p);
-        if let Some(co) = co {
-            if TYLKO_WLASCICIEL.contains(&co) && !wlasciciel {
-                if co != "klatka" {
-                    self.dziennik.zapisz(json!({
-                        "narzedzie": "ster",
-                        "decyzja": "odmowa",
-                        "zasada": format!("{co}_bez_tokenu"),
-                        "pid": pid
-                    }));
-                }
-                let blad = if matches!(co, "klatka" | "przejmij" | "wejscie") {
-                    format!("{co}: tylko właściciel (Ekran w HQ po zalogowaniu)")
-                } else {
-                    format!("to polecenie wydaje tylko właściciel: jarvo komputer {co}")
-                };
-                return Ok(json!({
-                    "ok": false,
-                    "wstrzymane": self.ekran.wstrzymane(),
-                    "blad": blad
+        if let Some(co) = co
+            && TYLKO_WLASCICIEL.contains(&co)
+            && !wlasciciel
+        {
+            if co != "klatka" {
+                self.dziennik.zapisz(json!({
+                    "narzedzie": "ster",
+                    "decyzja": "odmowa",
+                    "zasada": format!("{co}_bez_tokenu"),
+                    "pid": pid
                 }));
             }
+            let blad = if matches!(co, "klatka" | "przejmij" | "wejscie") {
+                format!("{co}: tylko właściciel (Ekran w HQ po zalogowaniu)")
+            } else {
+                format!("to polecenie wydaje tylko właściciel: jarvo komputer {co}")
+            };
+            return Ok(json!({
+                "ok": false,
+                "wstrzymane": self.ekran.wstrzymane(),
+                "blad": blad
+            }));
         }
         if co == Some("pauza") {
             let kto = if wlasciciel { "wlasciciel" } else { "flota" };
@@ -593,24 +592,25 @@ impl Wejscie {
             let rozmowa_raw = p.get("rozmowa");
             self.wznow_po_wiadomosci(rozmowa_raw.and_then(Value::as_str))?;
             let mut odp = self.stan();
-            if zgoda::polecenie_rozmowy(self.kanban.as_deref(), rozmowa_raw.and_then(Value::as_str)).is_some() {
-                if let Value::Object(map) = &mut odp {
-                    map.insert("platnosci_na_polecenie".to_owned(), Value::Bool(true));
-                }
+            if zgoda::polecenie_rozmowy(self.kanban.as_deref(), rozmowa_raw.and_then(Value::as_str)).is_some()
+                && let Value::Object(map) = &mut odp
+            {
+                map.insert("platnosci_na_polecenie".to_owned(), Value::Bool(true));
             }
-            if !wlasciciel && !self.ekran.wstrzymane_dla_wartosc(rozmowa_raw) {
-                if let Value::Object(map) = &mut odp {
-                    map.insert("wstrzymane".to_owned(), Value::Bool(false));
-                    map.shift_remove("pauza");
-                    map.shift_remove("przejete");
-                }
+            if !wlasciciel
+                && !self.ekran.wstrzymane_dla_wartosc(rozmowa_raw)
+                && let Value::Object(map) = &mut odp
+            {
+                map.insert("wstrzymane".to_owned(), Value::Bool(false));
+                map.shift_remove("pauza");
+                map.shift_remove("przejete");
             }
             let wynik_uslugi =
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (self.polecenie_uslugi)("stan", p)));
-            if let Ok(v) = wynik_uslugi {
-                if let Value::Object(map) = &mut odp {
-                    map.insert("usluga".to_owned(), v);
-                }
+            if let Ok(v) = wynik_uslugi
+                && let Value::Object(map) = &mut odp
+            {
+                map.insert("usluga".to_owned(), v);
             }
             return Ok(odp);
         }
@@ -627,11 +627,11 @@ impl Wejscie {
                 "wpisy": ostatnie[start..].to_vec()
             }));
         }
-        if let Some(co) = co {
-            if matches!(co, "stop" | "okno" | "wyczysc" | "restart") {
-                self.dziennik.zapisz(json!({"narzedzie": "ster", "decyzja": co}));
-                return Ok((self.polecenie_uslugi)(co, p));
-            }
+        if let Some(co) = co
+            && matches!(co, "stop" | "okno" | "wyczysc" | "restart")
+        {
+            self.dziennik.zapisz(json!({"narzedzie": "ster", "decyzja": co}));
+            return Ok((self.polecenie_uslugi)(co, p));
         }
         Ok(json!({
             "ok": false,

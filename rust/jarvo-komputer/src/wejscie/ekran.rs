@@ -212,10 +212,10 @@ impl EkranNatywny {
             std::fs::write(&tmp, tekst.as_bytes())?;
             jarvo_rdzen::przenosne::zamien(&tmp, &self.plik_pauzy)?;
             // Po restarcie nie mamy już mapy właścicieli okien, więc zapisana pauza jest globalna.
-            if kto == "flota" {
-                if let Some(rozmowa) = rozmowa.filter(|s| !s.is_empty()) {
-                    stan.insert("rozmowa".to_owned(), Value::String(rozmowa.to_owned()));
-                }
+            if kto == "flota"
+                && let Some(rozmowa) = rozmowa.filter(|s| !s.is_empty())
+            {
+                stan.insert("rozmowa".to_owned(), Value::String(rozmowa.to_owned()));
             }
             *zamek(&self.pauza) = Some(stan);
         } else {
@@ -298,12 +298,12 @@ impl EkranNatywny {
             });
         }
         stan.kolejka.shift_remove(klucz);
-        if let Some(ostatni) = stan.ostatni.clone() {
-            if ostatni != *klucz {
-                stan.stracili.insert(ostatni, opis.to_owned());
-                while stan.stracili.len() > MAKS_STRACONYCH {
-                    stan.stracili.shift_remove_index(0);
-                }
+        if let Some(ostatni) = stan.ostatni.clone()
+            && ostatni != *klucz
+        {
+            stan.stracili.insert(ostatni, opis.to_owned());
+            while stan.stracili.len() > MAKS_STRACONYCH {
+                stan.stracili.shift_remove_index(0);
             }
         }
         stan.zajete = Some((klucz.clone(), teraz, opis.to_owned()));

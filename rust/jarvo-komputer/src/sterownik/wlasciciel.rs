@@ -36,11 +36,10 @@ fn int_ze_stringa(s: &str) -> Option<i128> {
                 return None;
             }
             poprz_cyfra = false;
-        } else if let Some(d) = wartosc_cyfry(c) {
+        } else {
+            let d = wartosc_cyfry(c)?;
             cyfry.push(char::from_digit(d, 10)?);
             poprz_cyfra = true;
-        } else {
-            return None;
         }
     }
     if cyfry.is_empty() || !poprz_cyfra {
@@ -112,7 +111,7 @@ fn lista_str(v: Option<&Value>) -> Vec<String> {
 }
 
 fn nazwa_pliku(s: &str) -> String {
-    for c in Path::new(s).components().rev() {
+    if let Some(c) = Path::new(s).components().next_back() {
         match c {
             std::path::Component::Normal(os) => return os.to_string_lossy().into_owned(),
             std::path::Component::ParentDir => return "..".to_owned(),
@@ -174,7 +173,7 @@ impl Sterownik {
         let blad = || Blad::nowy("wejscie", "x i y to ułamki klatki podglądu (0–1)");
         let fx = float_json(z.get("x").unwrap_or(&Value::Null)).map_err(|_| blad())?;
         let fy = float_json(z.get("y").unwrap_or(&Value::Null)).map_err(|_| blad())?;
-        if !(0.0 <= fx && fx <= 1.0 && 0.0 <= fy && fy <= 1.0) {
+        if !((0.0..=1.0).contains(&fx) && (0.0..=1.0).contains(&fy)) {
             return Err(blad());
         }
         let k = {

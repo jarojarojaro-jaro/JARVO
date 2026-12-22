@@ -67,7 +67,7 @@ fn int_pythona(v: &Value) -> Option<Option<i64>> {
                     None
                 } else {
                     let t = f.trunc();
-                    if t >= -9223372036854775808.0 && t < 9223372036854775808.0 {
+                    if (-9223372036854775808.0..9223372036854775808.0).contains(&t) {
                         Some(Some(t as i64))
                     } else {
                         Some(None)
@@ -177,7 +177,7 @@ impl Sterownik {
             let m = self
                 .migawka(&sid_tekst)
                 .ok_or_else(|| Blad::nowy("stale", "elementu nie ma w żadnej migawce; zrób get_window_state"))?;
-            let indeks = match indeks_wart.as_ref().and_then(|v| int_pythona(v)) {
+            let indeks = match indeks_wart.as_ref().and_then(int_pythona) {
                 Some(Some(i)) => i,
                 Some(None) => {
                     return Err(Blad::nowy(
@@ -474,10 +474,10 @@ impl Sterownik {
             let mut zaslona: Option<Cel> = None;
             for (i, (x, y)) in punkty[..ile].iter().enumerate() {
                 let trafienie = self.trafienie(okno, *x, *y);
-                if let Some(t) = trafienie.as_ref() {
-                    if self.zawiera(okno, cel, t, true) {
-                        return (Some((*x, *y)), true, None);
-                    }
+                if let Some(t) = trafienie.as_ref()
+                    && self.zawiera(okno, cel, t, true)
+                {
+                    return (Some((*x, *y)), true, None);
                 }
                 if i == 0 {
                     zaslona = trafienie;
@@ -500,7 +500,7 @@ impl Sterownik {
         let tramka = traf.2.as_deref();
         let m = {
             let stan = self.stan();
-            stan.migawki.values().filter(|m| m.nr == okno.nr).last().cloned()
+            stan.migawki.values().rfind(|m| m.nr == okno.nr).cloned()
         };
         let mut w_migawce: HashMap<i64, i64> = HashMap::new();
         if let Some(m) = m.as_ref() {

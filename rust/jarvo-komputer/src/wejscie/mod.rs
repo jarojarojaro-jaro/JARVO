@@ -75,6 +75,7 @@ mod kontekst;
 mod powtorki;
 mod sesja;
 mod sterownik;
+#[allow(clippy::module_inception)] // moduł odwzorowuje komputer/wejscie.py
 mod wejscie;
 
 pub(crate) use ekran::EkranNatywny;
@@ -211,7 +212,7 @@ fn is_printable_py(c: char) -> bool {
         return false;
     }
     let u = u32::from(c);
-    if matches!(
+    !matches!(
         u,
         0x00AD
             | 0x061C
@@ -237,10 +238,7 @@ fn is_printable_py(c: char) -> bool {
             | 0xE000..=0xF8FF
             | 0xF0000..=0xFFFFD
             | 0x100000..=0x10FFFD
-    ) {
-        return false;
-    }
-    true
+    )
 }
 
 /// Powód pauzy od agenta: jedna linia bez znaków sterujących, najwyżej `MAKS_POWOD` znaków, bez sekretów.
@@ -302,10 +300,10 @@ pub(crate) fn rpartition(tekst: &str, separator: char) -> (String, String) {
 
 /// `d.get(klucz, domyslna)` z Pythona: klucz obecny (także z `null`) wygrywa z domyślną.
 pub(crate) fn pole_z_domyslna<'a>(obj: &'a Value, klucz: &str, domyslna: Option<&'a Value>) -> Option<&'a Value> {
-    if let Some(mapa) = obj.as_object() {
-        if let Some(v) = mapa.get(klucz) {
-            return Some(v);
-        }
+    if let Some(mapa) = obj.as_object()
+        && let Some(v) = mapa.get(klucz)
+    {
+        return Some(v);
     }
     domyslna
 }

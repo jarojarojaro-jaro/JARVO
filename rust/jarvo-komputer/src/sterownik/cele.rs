@@ -36,7 +36,7 @@ fn bez_domeny_testowej(url: &str) -> &str {
 }
 
 fn bez_zapytania(url: &str) -> &str {
-    match url.find(|c| c == '?' || c == '#') {
+    match url.find(['?', '#']) {
         Some(i) => &url[..i],
         None => url,
     }
@@ -161,7 +161,7 @@ impl Sterownik {
                 Err(_) => return,
             }
         }
-        let koniec = czas() + CZAS_PRZYGOTOWANIA as f64;
+        let koniec = czas() + CZAS_PRZYGOTOWANIA;
         let mut bledy: Vec<String> = Vec::new();
         for o in oczekiwania {
             let zostalo = (koniec - czas()).max(0.0);
@@ -210,7 +210,7 @@ impl Sterownik {
             let s = p.get("sessionId").and_then(Value::as_str);
             self.odlaczony(s);
         } else if metoda == "Target.targetInfoChanged" {
-            let info = p.get("targetInfo").filter(|v| prawda(*v));
+            let info = p.get("targetInfo").filter(|v| prawda(v));
             let url = tekst_lub_pusty(info.and_then(|i| i.get("url")));
             let tytul = tekst_lub_pusty(info.and_then(|i| i.get("title")));
             let okno = {
@@ -226,11 +226,11 @@ impl Sterownik {
                 d.tytul = tytul;
                 d.url = url.clone();
             }
-            if let Some(okno) = okno {
-                if schemat_zakazany(&url) {
-                    let sesja_okna = okno.sesja.clone();
-                    self.uruchom_w_tle(move |st| st.zawroc(Some(&sesja_okna), &url));
-                }
+            if let Some(okno) = okno
+                && schemat_zakazany(&url)
+            {
+                let sesja_okna = okno.sesja.clone();
+                self.uruchom_w_tle(move |st| st.zawroc(Some(&sesja_okna), &url));
             }
         } else if metoda == "Page.javascriptDialogOpening" {
             if let Some(okno) = self.okno_sesji(sesja) {
@@ -313,11 +313,11 @@ impl Sterownik {
             let ramka = p.get("frameId").and_then(Value::as_str);
             self.ladowanie(sesja, ramka, metoda == "Page.frameStartedLoading");
         } else if metoda == "Runtime.executionContextsCleared" {
-            if let Some(okno) = self.okno_sesji(sesja) {
-                if let Some(s) = sesja {
-                    let mut d = okno.stan();
-                    d.swiaty.retain(|(sess, _), _| sess.as_str() != s);
-                }
+            if let Some(okno) = self.okno_sesji(sesja)
+                && let Some(s) = sesja
+            {
+                let mut d = okno.stan();
+                d.swiaty.retain(|(sess, _), _| sess.as_str() != s);
             }
         } else if metoda == "Fetch.requestPaused" {
             let p_kopia = p.clone();
@@ -329,18 +329,17 @@ impl Sterownik {
             if p.get("type")
                 .and_then(Value::as_str)
                 .is_some_and(|t| TYPY_SIECI.contains(&t))
+                && let Some(okno) = self.okno_sesji(sesja)
             {
-                if let Some(okno) = self.okno_sesji(sesja) {
-                    let mut d = okno.stan();
-                    if d.siec.len() > 500 {
-                        let mut klucze: Vec<(String, f64)> = d.siec.iter().map(|(k, v)| (k.clone(), *v)).collect();
-                        klucze.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
-                        for (k, _) in klucze.into_iter().take(250) {
-                            d.siec.remove(&k);
-                        }
+                let mut d = okno.stan();
+                if d.siec.len() > 500 {
+                    let mut klucze: Vec<(String, f64)> = d.siec.iter().map(|(k, v)| (k.clone(), *v)).collect();
+                    klucze.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
+                    for (k, _) in klucze.into_iter().take(250) {
+                        d.siec.remove(&k);
                     }
-                    d.siec.insert(tekst_py(p.get("requestId")), czas());
                 }
+                d.siec.insert(tekst_py(p.get("requestId")), czas());
             }
         } else if metoda == "Network.loadingFinished" || metoda == "Network.loadingFailed" {
             let id = tekst_py(p.get("requestId"));
@@ -372,16 +371,16 @@ impl Sterownik {
     }
 
     pub(crate) fn ladowanie(&self, sesja: Option<&str>, ramka: Option<&str>, start: bool) {
-        if let Some(okno) = self.okno_sesji(sesja) {
-            if ramka == Some(okno.target_id.as_str()) {
-                let mut d = okno.stan();
-                d.laduje = if start { czas() } else { 0.0 };
-            }
+        if let Some(okno) = self.okno_sesji(sesja)
+            && ramka == Some(okno.target_id.as_str())
+        {
+            let mut d = okno.stan();
+            d.laduje = if start { czas() } else { 0.0 };
         }
     }
 
     pub(crate) fn dolaczony(&self, p: &Value, rodzic: Option<&str>) {
-        let info = p.get("targetInfo").filter(|v| prawda(*v));
+        let info = p.get("targetInfo").filter(|v| prawda(v));
         let typ = info.and_then(|i| i.get("type")).and_then(Value::as_str);
         let sesja = match p.get("sessionId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
             Some(s) => s.to_owned(),
@@ -460,16 +459,16 @@ impl Sterownik {
         let ile;
         {
             let mut d = okno.stan();
-            if let Some(&ostatni) = d.padniecia.last() {
-                if teraz - ostatni < 2.0 {
-                    return;
-                }
+            if let Some(&ostatni) = d.padniecia.last()
+                && teraz - ostatni < 2.0
+            {
+                return;
             }
             d.padniecia.retain(|t| teraz - *t < 60.0);
             d.padniecia.push(teraz);
             ile = d.padniecia.len();
         }
-        if ile > PODNIESIENIA as usize {
+        if ile > PODNIESIENIA {
             let url = {
                 let d = okno.stan();
                 d.url.clone()

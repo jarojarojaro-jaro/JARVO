@@ -428,10 +428,10 @@ pub(crate) fn klient(klucz: &str, rozmowa: &str, env: &Env) -> Result<Arc<Klient
     sprzataj();
     let mut mapa = STAN.klienci.lock().unwrap_or_else(|e| e.into_inner());
     let istniejacy = mapa.get(klucz).cloned();
-    if let Some(c) = istniejacy {
-        if c.zyje() {
-            return Ok(c);
-        }
+    if let Some(c) = istniejacy
+        && c.zyje()
+    {
+        return Ok(c);
     }
     let polecenie = kanal::wywolanie_bramki(env)?;
     let nowy = Klient::nowy(&polecenie, rozmowa, env)?;
