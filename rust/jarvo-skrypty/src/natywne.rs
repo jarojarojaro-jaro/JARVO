@@ -1327,7 +1327,7 @@ fn glowny(argv: &[String]) -> Wynik<i32> {
         let modele = or_value(dane.get("modele"), Value::Object(Map::new()));
         let venvy = or_value(dane.get("venvy"), Value::Object(Map::new()));
         wypisz_stdout(&format!(
-            "✓ {względna}: {} narzędzi, {} modeli, {} venvów\n",
+            "✓ {wzgledna}: {} narzędzi, {} modeli, {} venvów\n",
             dlugosc_py(narzedzia)?,
             dlugosc_py(&modele)?,
             dlugosc_py(&venvy)?

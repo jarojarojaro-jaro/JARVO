@@ -31,6 +31,7 @@ pub mod hq_rozmowy;
 pub mod hq_scalanie;
 pub mod hq_sciezki;
 pub mod hq_wzmianki;
+pub mod infra_jarvo_tts_matcha;
 pub mod infra_jarvo_tts_pl;
 pub mod infra_node_floty;
 pub mod infra_okna;

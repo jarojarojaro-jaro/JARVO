@@ -13,6 +13,7 @@ use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_build::fleet;
 use jarvo_build::util::{self, BladBudowy, Env};
 use jarvo_rdzen::Blad;
+use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
 use jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_rdzen::otoczenie::Proces;
 use jarvo_rdzen::przenosne::{self, Kodowanie};
@@ -374,7 +375,7 @@ fn dopisz_skill_telefonu(lock: &Path, name: &str) -> Result<(), BladSkryptu> {
     {
         return Err(BladSkryptu::SystemExit(format!(
             "{}: agent {name} ma już wpis w locku skilli.",
-            system::tekst_sciezki(lock)
+            tekst_sciezki(lock)
         )));
     }
     let re_agents = regex::Regex::new(r"(?m)^agents:").expect("wzorzec agents");
@@ -634,7 +635,7 @@ fn dalej_biznesowy(name: &str, slug: &str, marka: &str, n: Option<&Path>) -> Str
             "  6. `make validate`; status → active (Definition of Ready, docs/PROFILE-SPEC.md).".to_owned(),
         ],
         Some(n) => {
-            let nd = system::tekst_sciezki(n);
+            let nd = tekst_sciezki(n);
             vec![
                 format!("  2. {nd}/fleet.yaml: description, rola + en (title, rola, description), oddaj_gdy, emoji, hq_room; komputer: true tylko, gdy agent pracuje na Komputerze Jarva."),
                 format!("  3. Wzorzec misji Jarva z `{name}` w {nd}/wzorce.md."),
@@ -852,7 +853,7 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
     if dest.exists() {
         return Err(BladSkryptu::SystemExit(format!(
             "{} już istnieje.",
-            system::tekst_sciezki(&dest)
+            tekst_sciezki(&dest)
         )));
     }
     if let Some(nak) = &n {
@@ -995,12 +996,12 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
     }
     zapisz_lf(&plik_floty, &fleet_text)?;
     let gdzie = match &n {
-        Some(nak) => format!("nakładka {}: ", system::tekst_sciezki(nak)),
+        Some(nak) => format!("nakładka {}: ", tekst_sciezki(nak)),
         None => String::new(),
     };
     wypisz_stdout(&format!(
         "✓ Szkielet: {}\n✓ {gdzie}evals/{name}/scenarios.yaml\n✓ wpis w {gdzie}fleet.yaml (status: planned)\n",
-        system::tekst_sciezki(&dest)
+        tekst_sciezki(&dest)
     ));
     if let Some(m) = &marka {
         let lock = match &n {

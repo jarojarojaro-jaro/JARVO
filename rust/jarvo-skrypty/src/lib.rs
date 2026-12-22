@@ -113,6 +113,7 @@ skrypty!(
     zrodla,
     new_agent => "new-agent",
     kuznia,
+    node_floty,
 );
 
 /// Po nazwie skryptu nie interpretujemy już żadnych opcji globalnych Jarva.
