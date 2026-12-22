@@ -55,7 +55,10 @@ def _wydanie(katalog: Path, skrot: str, dane: bytes, *, suma: str | None = None)
     w.mkdir(parents=True, exist_ok=True)
     paczka = rdzen.nazwa_paczki(PLAT)
     (w / paczka).write_bytes(dane)
-    (w / rdzen.SUMY).write_text(f"{suma or rdzen.suma(dane)}  {paczka}\n{'0' * 64}  jarvo-{PLAT}\n", encoding="utf-8")
+    program = rdzen.paczka_komputera(PLAT)
+    (w / program).write_bytes(b"komputer")
+    (w / rdzen.SUMY).write_text(f"{suma or rdzen.suma(dane)}  {paczka}\n{rdzen.suma(b'komputer')}  {program}\n"
+                               f"{'0' * 64}  jarvo-{PLAT}\n", encoding="utf-8")
 
 
 def _git(kat: Path, *argv: str) -> str:
@@ -111,7 +114,7 @@ def test_zapewnij_nic_przy_zgodnym_skrocie_pobiera_przy_innym(tmp_path, wydania,
     katalog, env = wydania
     app = _drzewo(tmp_path / "app")
     s = rdzen.skrot(app)
-    rdzen.poloz(app, b"zbudowany", s, PLAT)
+    rdzen.poloz(app, b"zbudowany", s, PLAT, b"komputer")
     assert rdzen.zapewnij(app, env=env, log=lambda _t: None) == "aktualny"       # serwer pusty: nic nie pobiera
     (app / "rust" / "jarvo-rdzen" / "src" / "lib.rs").write_text("fn c() {}\n", encoding="utf-8")
     nowy = rdzen.skrot(app)
@@ -138,7 +141,9 @@ def test_inna_platforma_tylko_z_wydania(tmp_path, wydania):
     w = katalog / rdzen.nazwa_wydania(s)
     w.mkdir()
     (w / rdzen.nazwa_paczki(inna)).write_bytes(b"linux")
-    (w / rdzen.SUMY).write_text(f"{rdzen.suma(b'linux')}  {rdzen.nazwa_paczki(inna)}\n", encoding="utf-8")
+    (w / rdzen.paczka_komputera(inna)).write_bytes(b"program")
+    (w / rdzen.SUMY).write_text(f"{rdzen.suma(b'linux')}  {rdzen.nazwa_paczki(inna)}\n"
+                               f"{rdzen.suma(b'program')}  {rdzen.paczka_komputera(inna)}\n", encoding="utf-8")
     assert rdzen.zapewnij(app, env=env, log=lambda _t: None, plat=inna) == "pobrany"
     assert rdzen.plik_modulu(app, windows=False).read_bytes() == b"linux" and rdzen.zapisany(app) == (s, inna)
     assert rdzen.aktualny(app, plat=inna) and rdzen.zapewnij(app, env=env, log=lambda _t: None, plat=inna) == "aktualny"
