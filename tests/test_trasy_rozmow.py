@@ -14,6 +14,7 @@ import os
 import re
 import secrets
 import sqlite3
+import subprocess
 import sys
 
 import pytest
@@ -447,8 +448,14 @@ def _klient(swiat):
 
 def _watki(swiat) -> list[str]:
     """Rozmowy założone przez właściciela; stały wątek rozmówcy (Jarvo) powstaje sam i się nie liczy."""
-    with sqlite3.connect(swiat.jarvo / "state" / "rozmowy.db") as c:
-        return [r[0] for r in c.execute("SELECT id FROM watki WHERE rozmowca IS NULL")]
+    # Niezależny od silnika odczyt SQL. W jednym procesie sqlite3 i rusqlite mają osobne
+    # rejestry blokad WAL: zamknięcie czytnika mogłoby usunąć plik shm obserwatora.
+    odczyt = """
+import json, sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as c:
+    print(json.dumps([r[0] for r in c.execute("SELECT id FROM watki WHERE rozmowca IS NULL")]))
+"""
+    return json.loads(subprocess.check_output([sys.executable, "-I", "-c", odczyt, swiat.jarvo / "state" / "rozmowy.db"]))
 
 
 @pytest.mark.parametrize("nowa", [True, False])

@@ -55,7 +55,6 @@ import secrets
 import socket
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -92,19 +91,14 @@ STANY = ("offscreen", "checked", "expanded", "selected", "disabled", "focused", 
 
 
 def adres_natywny(root: str) -> str:
-    """Kanał `ster` usługi Komputera dla korzenia `root` (ten sam przepis co komputer/kanal.py `adres`)."""
-    norm = os.path.normcase(str(Path(root).expanduser().resolve(strict=False)))
-    skrot = hashlib.sha256(norm.encode("utf-8")).hexdigest()[:16]
-    if os.name == "nt":
-        return rf"\\.\pipe\jarvo-komputer-ster-{skrot}"
-    p = Path(root) / "stan" / "komputer" / "ster.sock"
-    if len(os.fsencode(str(p))) <= 100:
-        return str(p)
-    for baza in (tempfile.gettempdir(), "/tmp"):
-        p = Path(baza) / f"jarvo-{os.getuid()}-{skrot}-k" / "ster.sock"
-        if len(os.fsencode(str(p))) <= 100:
-            break
-    return str(p)
+    """Kanał sterowania z tego samego rdzenia, którego używa serwer Komputera."""
+    app = os.environ.get("JARVO_REPO")
+    if not app and _TU.parts[-2:] == ("komputer", "plugin"):
+        app = str(_TU.parents[1])
+    if app and app not in sys.path:
+        sys.path.append(app)
+    from jarvo.jarvo_rdzen.komputer_kanal import adres
+    return adres(root, "ster")
 
 
 def _zapytaj_potok(adres: str, dane: bytes, czas: float) -> bytes:

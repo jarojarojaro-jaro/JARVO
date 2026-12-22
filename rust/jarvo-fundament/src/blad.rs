@@ -10,6 +10,8 @@ use crate::system;
 /// Rodzaj wyjątku z komunikatem modułu (nazwa klasy Pythona w opisie wariantu).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rodzaj {
+    Kanalu,
+    Przepelnienie,
     SqliteZajety,
     SqliteDane,
     SqliteWewnetrzny,
@@ -91,6 +93,8 @@ impl Rodzaj {
             Self::Sqlite | Self::SqliteZajety => "OperationalError",
             Self::SqliteBaza => "DatabaseError",
             Self::SqliteIntegralnosc => "IntegrityError",
+            Self::Kanalu => "BladKanalu",
+            Self::Przepelnienie => "OverflowError",
             Self::Timeout => "TimeoutExpired",
             Self::System => "OSError",
             Self::BrakPliku => "FileNotFoundError",

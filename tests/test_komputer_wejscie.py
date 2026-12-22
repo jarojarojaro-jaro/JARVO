@@ -609,7 +609,9 @@ def test_wtyczka_jarva_przez_ster(komputer, monkeypatch):
     pl = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pl)
     monkeypatch.setenv("JARVO_ROOT", str(komputer.sciezka))
-    monkeypatch.setattr(pl, "adres_natywny", lambda _root: komputer.ster)
+    adres = pl.adres_natywny(komputer.sciezka)
+    os.makedirs(os.path.dirname(adres), exist_ok=True)
+    os.symlink(komputer.ster, adres)
     monkeypatch.setattr(komputer.wejscie, "jako_wlasciciel", False)         # agent we flocie, nie właściciel
     narzedzia = []
 
@@ -646,7 +648,7 @@ def test_wtyczka_jarva_przez_ster(komputer, monkeypatch):
     monkeypatch.setattr(komputer.wejscie, "jako_wlasciciel", False)
     odp = json.loads(obsluz({"akcja": "oddaj", "prosba": "kliknij Zapłać w oknie Komputera"}))
     assert odp["kto_wstrzymal"] == "właściciel" and odp["dalej"].startswith("Właściciel już wstrzymał")
-    monkeypatch.setattr(pl, "adres_natywny", lambda _root: os.path.join(komputer.sciezka, "brak.sock"))
+    os.unlink(adres)
     wyl = json.loads(obsluz({"akcja": "stan"}))
     assert wyl["ok"] is False and wyl["dziala"] is False and "jarvo komputer on" in wyl["blad"]
 

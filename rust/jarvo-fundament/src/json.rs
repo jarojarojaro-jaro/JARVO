@@ -271,6 +271,7 @@ pub fn dumps(v: &Value, ascii: bool, sortuj: bool, wciecie: Option<usize>) -> St
     out
 }
 
+/// JSON narzędzia bez odstępów po przecinkach i dwukropkach, z zachowaniem kolejności pól.
 pub fn kompakt(v: &Value) -> String {
     let mut out = String::new();
     pisz(v, false, false, None, true, 0, &mut out);

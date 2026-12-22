@@ -10,10 +10,17 @@ publish.workspace = true
 jarvo-fundament.workspace = true
 regex.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 unicode-normalization.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[dev-dependencies]
+jarvo-fundament = { workspace = true, features = ["testowe"] }
 
 [lints]
 workspace = true

@@ -12,6 +12,7 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
+fancy-regex = "0.21"
 bzip2 = "0.6"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Koło programów floty musi być identyczne bajtowo z zipfile Pythona.

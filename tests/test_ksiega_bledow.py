@@ -40,8 +40,6 @@ def sk(tmp_path, monkeypatch):
     """Skarbiec po zasiewie jak przy instalacji: flota, SCHEMA i księga błędów z repo."""
     monkeypatch.setenv("WIEDZA_DZIS", "2026-11-17")
     monkeypatch.setattr(k, "ROWNOLEGLE", 1)
-    kb._ksiegi.clear()
-    kb._sesje.clear()
     fleet = tmp_path / "fleet.json"
     fleet.write_text(json.dumps(FLEET, ensure_ascii=False), encoding="utf-8")
     root, stan = tmp_path / "knowledge", tmp_path / "state"
@@ -50,7 +48,8 @@ def sk(tmp_path, monkeypatch):
 
 
 def dopisek(sk, narzedzie, wynik, status="ok", sesja="s1"):
-    return kb.dopisek(w, narzedzie, wynik, status, sesja, sk.root, sk.stan, zamek=_bez_zamka, zamien=os.replace)
+    return kb.dopisek(w, narzedzie, wynik, status, f"{sk.root}:{sesja}", sk.root, sk.stan,
+                      zamek=_bez_zamka, zamien=os.replace)
 
 
 # ------------------------------------------------------------------------------------------------ zasiew i lint
@@ -228,15 +227,14 @@ def test_wynik_json_z_ucieczkami_unicode(sk):
     assert "Google nie loguje w przeglądarce Komputera" in dopisek(sk, "komputer", wynik, status="error")
 
 
-def test_nowa_notatka_w_ksiedze_widoczna_bez_restartu(sk, monkeypatch):
-    monkeypatch.setattr(kb, "KONTROLA_S", 0.0)
+def test_nowa_notatka_w_ksiedze_widoczna_bez_restartu(sk):
     assert dopisek(sk, "browser_exec", "ERR_SSL_PROTOCOL_ERROR") == ""
     sk.zapisz_plik("bledy/certyfikat strony nieważny", w.sklej(
         {"typ": "blad", "tagi": ["x"], "utworzono": "2026-11-17", "zmieniono": "2026-11-17", "status": "aktualna",
          "zrodlo": "test", "sygnatury": ["ERR_SSL_PROTOCOL_ERROR"], "wystapienia": 1},
         "# Certyfikat strony nieważny\n\n**Strona bez ważnego certyfikatu.**\n\nObjaw: błąd SSL.\n\n"
         "Jak poprawnie: sprawdź adres http i zgłoś właścicielowi strony.\n"))
-    time.sleep(0.01)
+    time.sleep(kb.KONTROLA_S)
     assert "Certyfikat strony nieważny" in dopisek(sk, "browser_exec", "net::ERR_SSL_PROTOCOL_ERROR")
 
 
@@ -289,5 +287,4 @@ def test_kompilacja_kladzie_blad_w_ksiedze_i_liczy_wystapienia(sk):
     assert fm["wystapienia"] == "2" and fm["sygnatury"] == ["EINTEGRITY", "sha512 mismatch", "npm ERR! code EINTEGRITY"]
     assert fm["zrodlo"] == "karta t_1; karta t_2"
     # i od razu działa pod wynikiem narzędzia
-    kb._ksiegi.clear()
     assert "Npm EINTEGRITY" in dopisek(sk, "terminal", '{"error": "npm ERR! code EINTEGRITY"}', status="error", sesja="s5")
