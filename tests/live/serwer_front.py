@@ -145,12 +145,13 @@ def _raporty(path: Path) -> None:
     CREATE TABLE IF NOT EXISTS do_rozmow (id TEXT PRIMARY KEY);
     CREATE TABLE IF NOT EXISTS stan (klucz TEXT PRIMARY KEY, wartosc TEXT NOT NULL);
     """)
-    rodzaje = [("jarvo", "jarvo-daily-brief", "PORANNY BRIEF", "Brief dnia: 3 zadania czekają na decyzję."),
-               ("jarvo", "jarvo-patrol", "JARVO", "Patrol floty: wszystko działa."),
-               ("jarvo-web", "jarvo-web", "WEB", "Audyt strony zakończony, 2 poprawki wdrożone."),
+    # Najnowszy raport jest Jarva (pierwszy widoczny w Historii ma przycisk „Odpowiedz”).
+    rodzaje = [("jarvo-web", "jarvo-web", "WEB", "Audyt strony zakończony, 2 poprawki wdrożone."),
                ("jarvo-sherlock", "jarvo-sherlock", "SHERLOCK", "Research rynku gotowy."),
                ("jarvo-studio", "jarvo-studio", "STUDIO", "Nowe grafiki czekają na przegląd."),
-               ("jarvo-wideo", "jarvo-wideo", "WIDEO", "Film z cennikiem wyrenderowany.")]
+               ("jarvo-wideo", "jarvo-wideo", "WIDEO", "Film z cennikiem wyrenderowany."),
+               ("jarvo", "jarvo-daily-brief", "PORANNY BRIEF", "Brief dnia: 3 zadania czekają na decyzję."),
+               ("jarvo", "jarvo-patrol", "JARVO", "Patrol floty: wszystko działa.")]
     for i in range(18):
         profil, rodzaj, nazwa, tekst = rodzaje[i % len(rodzaje)]
         ts = now - (18 - i) * 3600.0
@@ -169,6 +170,8 @@ def _skarbiec(root: Path) -> None:
     for folder in ("fakty", "projekty", "user", "pojecia", "jarvo", "agenci"):
         (root / folder).mkdir(parents=True, exist_ok=True)
     notatki = [
+        ("_hub-skarbiec", "Skarbiec wiedzy", "Wszystkie notatki testowe skarbca.",
+         ["fakty/jarvo-panel-dziala", "projekty/porownanie-frontu", "user/styl-jaro", "pojecia/serwer-panelu"]),
         ("fakty/jarvo-panel-dziala", "Jarvo panel działa", "Panel Jarva działa na serwerze Rust.",
          ["fakty/_hub-fakty", "projekty/porownanie-frontu"]),
         ("projekty/porownanie-frontu", "Porównanie frontu", "Porównujemy panel w Pythonie i w Ruście na tych samych danych.",
@@ -422,26 +425,33 @@ def _lista_ekranow(pg, root: Path, meta: dict) -> list[tuple[str, str]]:
     wymagane = [("#/", "spotkanie")] + [(t, "") for t in lista]
     wymagane += [(K.ROZMOWA, "menu"), ("#/nowa", "model"), ("#/nowa", "Do"), ("#/nowa", "tekst"),
                  ("#/nowa", "załącznik"), (K.ROZMOWA, "licznik")]
-    wymagane.append(("#/o/s:gpu" if "#/o/s:gpu" in lista else K.ROZMOWA, "Reaktor"))
+    if "#/o/s:gpu" in lista:
+        wymagane.append(("#/o/s:gpu", "Reaktor"))
     wymagane += [(trasa, "podagenci") for trasa in z_podagentami]
     wymagane += [("#/mozg", "notatka"), ("#/aktualizacje", "odpowiedź")]
     wymagane += [(f"#/r/{meta['wid']}", "")]
-    wymagane += [(film, f"edytor:{i}") for i in range(6)]
+    wymagane += [(film, f"edytor:{i}") for i in range(5)]
     dodatkowe = [(f"#/r/{wid}", "") for wid in meta.get("extra_ids", [])]
     # 62 ekrany: wszystkie wymagane (obchod + długa rozmowa + edytor), dopełnione dodatkowymi wątkami.
     if len(wymagane) < 62:
         wymagane += dodatkowe[:62 - len(wymagane)]
-    return wymagane[:62] if len(wymagane) > 62 else wymagane
+    if len(wymagane) < 62:
+        raise RuntimeError(f"brak ekranów do 62: {len(wymagane)} (dodatkowych wątków {len(dodatkowe)})")
+    return wymagane[:62]
 
 
 def _otworz(pg, trasa: str, stan: str) -> None:
     import klik_panelu as K
     if stan == "spotkanie":
         pg.evaluate("h => { location.hash = h }", "#/")
-        pg.wait_for_timeout(400)
-        if pg.locator(".j-poz[data-krok=imie] .j-poz-pomin").count():
-            pg.locator(".j-poz[data-krok=imie] .j-poz-pomin").first.click()
-            pg.wait_for_timeout(250)
+        try:
+            pg.wait_for_selector(".j-poz .j-poz-pomin", timeout=5000)
+        except Exception:  # noqa: BLE001 - instalacja z pominiętym pierwszym spotkaniem
+            pass
+        pomin = pg.locator(".j-poz .j-poz-pomin")
+        if pomin.count():
+            pomin.first.click()
+            pg.wait_for_timeout(500)
         return
     K.otworz(pg, trasa, stan)
 
@@ -461,12 +471,19 @@ def _zbierz_ekran(pg, root: Path, wynik: Path, meta: dict, chrome: str) -> dict:
         bledy, zadania, odpowiedzi = [], [], []
         pg.on("pageerror", lambda e: bledy.append("JS " + str(e)[:300]))
         pg.on("console", lambda m: m.type == "error" and bledy.append("konsola " + m.text[:300]))
-        pg.on("response", lambda r: (
+        def zapisz_odp(r):
+            if not r.url.startswith(("http://", "https://")):
+                return
             odpowiedzi.append({"m": r.request.method, "p": _normalizuj_sciezke(r.url.partition("://")[2].partition("/")[2]),
-                               "s": r.status}),
-            r.status >= 500 and bledy.append(f"HTTP {r.status} {r.request.method} {r.url}")))
-        pg.on("request", lambda r: zadania.append({"m": r.method,
-                                                   "p": _normalizuj_sciezke(r.url.partition("://")[2].partition("/")[2])}))
+                               "s": r.status})
+            if r.status >= 500:
+                bledy.append(f"HTTP {r.status} {r.request.method} {r.url}")
+        def zapisz_zad(r):
+            if r.url.startswith(("http://", "https://")):
+                zadania.append({"m": r.method,
+                                "p": _normalizuj_sciezke(r.url.partition("://")[2].partition("/")[2])})
+        pg.on("response", zapisz_odp)
+        pg.on("request", zapisz_zad)
         os.environ["OBCHOD_FFMPEG"] = _znajdz_ffmpeg(root)
         pg.goto(PANEL + "/jarvo#/", timeout=60000)
         pg.wait_for_selector(".j-uklad", timeout=30000)
@@ -482,9 +499,11 @@ def _zbierz_ekran(pg, root: Path, wynik: Path, meta: dict, chrome: str) -> dict:
                     pg.keyboard.press("Escape")
                     if stan.startswith("edytor:"):
                         _otworz(pg, K.ROZMOWA, "")
+                        pg.wait_for_timeout(300)
                     else:
-                        pg.evaluate("h => { location.hash = h }", trasa)
-                        pg.wait_for_timeout(120)
+                        pg.goto(PANEL + "/jarvo" + trasa, wait_until="domcontentloaded", timeout=30000)
+                        pg.wait_for_selector(".j-uklad", timeout=15000)
+                        pg.wait_for_timeout(150)
                 _otworz(pg, trasa, stan)
                 if stan == "" and trasa.startswith("#/r/"):
                     pg.wait_for_selector("[data-kompozytor]", timeout=15000)

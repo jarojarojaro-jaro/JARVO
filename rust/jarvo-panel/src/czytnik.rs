@@ -12,7 +12,8 @@ mod projekcja;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
-use std::time::Duration;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, UNIX_EPOCH};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{float_json, parsuj, prawdziwa, repr_float, tekst_pythona, typ_pythona};
@@ -104,6 +105,30 @@ pub(crate) fn projektuj(wiersze: Vec<serde_json::Value>) -> Vec<serde_json::Valu
     projekcja::projektuj(wiersze, None)
 }
 
+/// Sygnatura pliku bazy i dziennika WAL: zmiana wiadomości unieważnia pamięć czytnika.
+fn sygnatura_bazy(sciezka: &Path) -> ((u64, u64), (u64, u64)) {
+    let opis = |p: &Path| {
+        let Ok(m) = std::fs::metadata(p) else {
+            return (0, 0);
+        };
+        let mtime = m
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos() as u64);
+        (mtime, m.len())
+    };
+    let mut wal = sciezka.as_os_str().to_os_string();
+    wal.push("-wal");
+    (opis(sciezka), opis(Path::new(&wal)))
+}
+
+type KluczCzytnika = (std::path::PathBuf, String, Vec<String>);
+type WpisCzytnika = (((u64, u64), (u64, u64)), Vec<Value>);
+
+static PAMIEC_CZYTNIKA: LazyLock<Mutex<HashMap<KluczCzytnika, WpisCzytnika>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
 /// `Czytnik.linia`: każda sesja rodowodu członka jako `{sesja_id, stan: ok|brak_sesji, wiersze}`.
 pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Vec<Value>, Blad> {
     if sesje.is_empty() {
@@ -112,6 +137,14 @@ pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Vec<Va
     let sciezka = state_db_dla_agenta(home, agent)?;
     if !sciezka.exists() {
         return Ok(sesje.iter().map(|sid| wpis_linii(sid, None)).collect());
+    }
+    let sygnatura = sygnatura_bazy(&sciezka);
+    let klucz = (sciezka.clone(), agent.to_owned(), sesje.to_vec());
+    if let Ok(pamiec) = PAMIEC_CZYTNIKA.lock()
+        && let Some((s, wiersze)) = pamiec.get(&klucz)
+        && *s == sygnatura
+    {
+        return Ok(wiersze.clone());
     }
     let conn = otworz_baze(&sciezka)?;
     let brak = sprawdz_schemat_conn(&conn)?;
@@ -129,6 +162,12 @@ pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Vec<Va
             Err(_) => czytaj_zapasowo(&conn, sid)?,
         };
         out.push(wpis_linii(sid, wiersze));
+    }
+    if let Ok(mut pamiec) = PAMIEC_CZYTNIKA.lock() {
+        if pamiec.len() >= 16 {
+            pamiec.clear();
+        }
+        pamiec.insert(klucz, (sygnatura, out.clone()));
     }
     Ok(out)
 }

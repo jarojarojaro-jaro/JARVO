@@ -357,6 +357,8 @@ jobs:
           python scripts/hqbuild.py --out "$RUNNER_TEMP/front-aktualny"
           DASH=$(find "$JARVO_ROOT/dane" -type d -path '*/plugins/jarvo-hq/dashboard' | head -1)
           test -n "$DASH"
+          # stary pakiet app-rdzen-*.js zawierałby wersję serwera różną od frontu i dawał pasek „nowa wersja”
+          find "$DASH/dist/zasoby" -maxdepth 1 -name 'app-rdzen-*.js' -delete
           cp -a "$RUNNER_TEMP/front-aktualny/dashboard/dist/." "$DASH/dist/"
           if [ -d "$RUNNER_TEMP/front-aktualny/dashboard/dzwieki" ]; then
             cp -a "$RUNNER_TEMP/front-aktualny/dashboard/dzwieki/." "$DASH/dzwieki/"
