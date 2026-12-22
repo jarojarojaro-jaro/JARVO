@@ -340,7 +340,7 @@ impl rdzen_telefon::Operacje<Blad> for Cli {
     fn modul_wpisy_w_profilach(&mut self, agenci: Option<Vec<String>>) -> Result<Value, Blad> {
         let agenci = match agenci {
             Some(a) => a,
-            None => rdzen_telefon::zainstalowane(&self.u)?,
+            None => rdzen_telefon::profile_z_telefonem(&rdzen_telefon::stan_telefonu(&self.u))?,
         };
         klucze::wpisy_mcp(&self.u.dane, &agenci, "phone")
     }
