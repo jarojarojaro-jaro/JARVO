@@ -5,11 +5,13 @@
 //! rejestruje `jarvo-skrypty` (`jarvo skrypt <nazwa>`).
 
 mod akcenty;
+pub mod assety;
 pub mod bledy;
 pub mod ciecie;
 pub mod edytor;
 pub mod eksport_nle;
 pub mod film;
+pub mod html_wideo;
 pub mod kadry;
 pub mod klipy;
 pub mod kolor;
@@ -21,6 +23,7 @@ pub mod napisy;
 pub mod narzedzia;
 pub mod pomiar;
 mod proces;
+mod przegladarka;
 pub mod projekt;
 mod py;
 pub mod qa_wideo;
@@ -31,6 +34,7 @@ pub mod twarze;
 pub mod typografia;
 pub mod util;
 pub mod wideo_lib;
+pub mod zywy_schemat;
 
 pub(crate) struct Stan {
     pub plugin_dir: std::path::PathBuf,
@@ -53,8 +57,10 @@ mod testowe;
 
 /// Nazwy skryptów gotowych do uruchomienia (`jarvo skrypt --help`).
 pub const NAZWY: &[&str] = &[
+    "assety",
     "ciecie",
     "film",
+    "html_wideo",
     "kadry",
     "klipy",
     "kolor",
@@ -69,13 +75,16 @@ pub const NAZWY: &[&str] = &[
     "rytm",
     "twarze",
     "typografia",
+    "zywy_schemat",
 ];
 
 /// Uruchamia skrypt o podanej nazwie; `None` = nazwa spoza tej skrzyni.
 pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
     match nazwa {
+        "assety" => Some(assety::uruchom(argv)),
         "ciecie" => Some(ciecie::uruchom(argv)),
         "film" => Some(film::uruchom(argv)),
+        "html_wideo" => Some(html_wideo::uruchom(argv)),
         "kadry" => Some(kadry::uruchom(argv)),
         "klipy" => Some(klipy::uruchom(argv)),
         "kolor" => Some(kolor::uruchom(argv)),
@@ -90,6 +99,7 @@ pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
         "rytm" => Some(rytm::uruchom(argv)),
         "twarze" => Some(twarze::uruchom(argv)),
         "typografia" => Some(typografia::uruchom(argv)),
+        "zywy_schemat" => Some(zywy_schemat::uruchom(argv)),
         _ => None,
     }
 }

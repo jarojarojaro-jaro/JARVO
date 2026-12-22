@@ -1749,6 +1749,86 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
     }
 }
 
+/// Dekoduje serię JPEG jednym procesem ffmpeg (`-f image2pipe -vcodec mjpeg`): setki miniatur pomiaru
+/// zamiast setek startów ffmpeg (kolejność i piksele te same co `dekoduj_obraz`).
+pub fn dekoduj_jpegi_wsadowo(lista: &[Vec<u8>]) -> Result<Vec<ObrazRgb>, BladSkryptu> {
+    if lista.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut wymiary: Vec<(usize, usize)> = Vec::with_capacity(lista.len());
+    let mut razem: usize = 0;
+    for dane in lista {
+        if dane.len() < 3 || dane[0] != 0xFF || dane[1] != 0xD8 {
+            return Err(traceback("OSError", "nieczytelny nagłówek JPEG"));
+        }
+        let (w, h) = wymiary_jpeg(dane).ok_or_else(|| traceback("OSError", "nieczytelny nagłówek JPEG"))?;
+        let rozmiar = w
+            .checked_mul(h)
+            .and_then(|x| x.checked_mul(3))
+            .ok_or_else(|| traceback("OSError", "obraz ma zbyt duże wymiary"))?;
+        razem = razem
+            .checked_add(rozmiar)
+            .ok_or_else(|| traceback("OSError", "obraz ma zbyt duże wymiary"))?;
+        wymiary.push((w, h));
+    }
+    let ffmpeg = wideo_lib::need("ffmpeg").map_err(BladSkryptu::from)?;
+    let mut child = Command::new(&ffmpeg)
+        .args([
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "image2pipe",
+            "-vcodec",
+            "mjpeg",
+            "-i",
+            "-",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "-",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| BladSkryptu::from(Blad::systemu(e, Path::new(&ffmpeg))))?;
+    let Some(mut stdin) = child.stdin.take() else {
+        return Err(traceback("OSError", "brak strumienia wejścia ffmpeg"));
+    };
+    let wyjscie = std::thread::scope(|s| {
+        let _ = s.spawn(move || {
+            for dane in lista {
+                if stdin.write_all(dane).is_err() {
+                    break;
+                }
+            }
+        });
+        child.wait_with_output()
+    })
+    .map_err(|e| BladSkryptu::from(Blad::systemu(e, Path::new(&ffmpeg))))?;
+    if !wyjscie_ok(&wyjscie) || wyjscie.stdout.len() < razem {
+        let err = String::from_utf8_lossy(&wyjscie.stderr);
+        return Err(traceback(
+            "OSError",
+            format!("ffmpeg nie zdekodował obrazu: {}", ostatnie_znaki(&err, 300)),
+        ));
+    }
+    let mut out = Vec::with_capacity(lista.len());
+    let mut off = 0usize;
+    for (w, h) in wymiary {
+        let n = w * h * 3;
+        out.push(ObrazRgb {
+            w,
+            h,
+            px: wyjscie.stdout[off..off + n].to_vec(),
+        });
+        off += n;
+    }
+    Ok(out)
+}
+
 /// Dekoduje PNG (natywnie, zlib z `flate2`) albo JPEG (ffmpeg `image2pipe`).
 pub fn dekoduj_obraz(dane: &[u8]) -> Result<ObrazRgb, BladSkryptu> {
     if dane.len() >= 8 && dane[..8] == b"\x89PNG\r\n\x1a\n"[..] {
@@ -1923,6 +2003,10 @@ fn rgb_do_l(r: u8, g: u8, b: u8) -> u8 {
 
 pub fn obiekt_glowny(jpg: &[u8]) -> Result<f64, BladSkryptu> {
     let img = dekoduj_obraz(jpg)?;
+    obiekt_glowny_obraz(&img)
+}
+
+pub fn obiekt_glowny_obraz(img: &ObrazRgb) -> Result<f64, BladSkryptu> {
     let min_side = img.w.min(img.h) as f64;
     if min_side <= 0.0 {
         return Ok(0.0);
@@ -1930,7 +2014,7 @@ pub fn obiekt_glowny(jpg: &[u8]) -> Result<f64, BladSkryptu> {
     let skala = 96.0 / min_side;
     let w = edytor::zaokraglij_do_int(img.w as f64 * skala).max(1) as usize;
     let h = edytor::zaokraglij_do_int(img.h as f64 * skala).max(1) as usize;
-    let px = resize_rgb(&img, w, h);
+    let px = resize_rgb(img, w, h);
     let mut ramka: Vec<[u8; 3]> = Vec::with_capacity(2 * w + 2 * h);
     let pix = |x: usize, y: usize| -> [u8; 3] {
         let i = (y * w + x) * 3;
@@ -2138,6 +2222,10 @@ pub fn ruch_kadru(miniatury: &[Vec<u8>]) -> Vec<Value> {
 
 pub fn tlo_wokol(jpg: &[u8], bbox: (f64, f64, f64, f64), skala: f64) -> Result<Option<(f64, f64, f64)>, BladSkryptu> {
     let img = dekoduj_obraz(jpg)?;
+    Ok(tlo_wokol_obraz(&img, bbox, skala))
+}
+
+pub fn tlo_wokol_obraz(img: &ObrazRgb, bbox: (f64, f64, f64, f64), skala: f64) -> Option<(f64, f64, f64)> {
     let x0 = edytor::zaokraglij_do_int(bbox.0 * skala);
     let y0 = edytor::zaokraglij_do_int(bbox.1 * skala);
     let x1 = edytor::zaokraglij_do_int(bbox.2 * skala);
@@ -2170,15 +2258,19 @@ pub fn tlo_wokol(jpg: &[u8], bbox: (f64, f64, f64, f64), skala: f64) -> Result<O
         }
     }
     if pr.is_empty() {
-        return Ok(None);
+        return None;
     }
-    Ok(Some((mediana_u8(pr), mediana_u8(pg), mediana_u8(pb))))
+    Some((mediana_u8(pr), mediana_u8(pg), mediana_u8(pb)))
 }
 
-type LumaZmiana = (f64, Option<f64>, Option<f64>, Vec<u8>);
+pub type LumaZmiana = (f64, Option<f64>, Option<f64>, Vec<u8>);
 
 pub fn luma_i_zmiana(jpg: &[u8], poprzednia: Option<&[u8]>) -> Result<LumaZmiana, BladSkryptu> {
     let img = dekoduj_obraz(jpg)?;
+    luma_i_zmiana_obraz(&img, poprzednia)
+}
+
+pub fn luma_i_zmiana_obraz(img: &ObrazRgb, poprzednia: Option<&[u8]>) -> Result<LumaZmiana, BladSkryptu> {
     if img.w == 0 || img.h == 0 {
         return Err(traceback("OSError", "pusty obraz"));
     }
