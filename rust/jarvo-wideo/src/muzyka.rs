@@ -762,15 +762,15 @@ fn koniec_z_cues(zd: &[ZdarzenieM], dlugosc: f64, kulminacja: Option<f64>) -> Op
         if z.rola != "blysk" {
             continue;
         }
-        if !(z.chwila >= 0.6 * dlugosc) {
+        if z.chwila < 0.6 * dlugosc || z.chwila.is_nan() {
             continue;
         }
         if let Some(k) = kulminacja
-            && !(z.chwila > k + 0.5)
+            && (z.chwila <= k + 0.5 || z.chwila.is_nan())
         {
             continue;
         }
-        if !(z.chwila < dlugosc - 0.3) {
+        if z.chwila >= dlugosc - 0.3 || z.chwila.is_nan() {
             continue;
         }
         match best {
@@ -845,7 +845,9 @@ struct PlanMuzyki {
     zrodla: Map<String, Value>,
 }
 
-fn wybierz_przepis(pola: &Map<String, Value>) -> Result<(String, Map<String, Value>, Option<String>), BladSkryptu> {
+type WyborPrzepisu = (String, Map<String, Value>, Option<String>);
+
+fn wybierz_przepis(pola: &Map<String, Value>) -> Result<WyborPrzepisu, BladSkryptu> {
     let opcje_val = match p_str(pola, "opcje").filter(|s| !s.is_empty()) {
         Some(s) => parsuj_json(s).map_err(BladSkryptu::from)?,
         None => Value::Object(Map::new()),
@@ -1242,10 +1244,9 @@ fn uruchom_most(venv_py: &Path, zad: &Value, tmp: &KatalogTymczasowyGuard) -> Re
         .lines()
         .rev()
         .find(|l| !l.trim().is_empty() && !l.starts_with(|c: char| c.is_whitespace()))
+        && let Some((typ, tekst)) = linia.split_once(':')
     {
-        if let Some((typ, tekst)) = linia.split_once(':') {
-            return Err(traceback(typ.trim(), tekst.trim_start().to_owned()));
-        }
+        return Err(traceback(typ.trim(), tekst.trim_start().to_owned()));
     }
     Err(traceback(
         "RuntimeError",
@@ -1376,15 +1377,12 @@ fn cmd_zrob(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             let tekst = czytaj_tekst(&p, Kodowanie::Utf8, 10).map_err(BladSkryptu::from)?;
             let dane = parsuj_json(&tekst).map_err(BladSkryptu::from)?;
             let lista = match dane {
-                Value::Object(m) => {
-                    let x = m
-                        .get("cues")
-                        .filter(|v| fjson::prawdziwa(v))
-                        .or_else(|| m.get("dzwiek").filter(|v| fjson::prawdziwa(v)))
-                        .cloned()
-                        .unwrap_or_else(|| json!([]));
-                    x
-                }
+                Value::Object(m) => m
+                    .get("cues")
+                    .filter(|v| fjson::prawdziwa(v))
+                    .or_else(|| m.get("dzwiek").filter(|v| fjson::prawdziwa(v)))
+                    .cloned()
+                    .unwrap_or_else(|| json!([])),
                 inne => inne,
             };
             let Value::Array(arr) = lista else {
@@ -1800,10 +1798,10 @@ fn wypisz_muzyke(p: &Map<String, Value>, plan_json: &Path) {
                 .join(", ")
         })
         .unwrap_or_default();
+    let takt_s = format!("{:.3}", p.get("takt_s").and_then(Value::as_f64).unwrap_or(0.0));
     println!(
-        "  akordy: {akordy} → {}; takty co {} s, pierwsze: {takty}",
-        fjson::tekst_pythona(p.get("akord_koncowy").unwrap_or(&Value::Null)),
-        format!("{:.3}", p.get("takt_s").and_then(Value::as_f64).unwrap_or(0.0))
+        "  akordy: {akordy} → {}; takty co {takt_s} s, pierwsze: {takty}",
+        fjson::tekst_pythona(p.get("akord_koncowy").unwrap_or(&Value::Null))
     );
     if let Some(sg) = p.get("siatka").and_then(Value::as_object) {
         let zdarzenia = sg.get("zdarzenia").and_then(Value::as_i64).unwrap_or(0);
@@ -1938,10 +1936,10 @@ fn cmd_sprawdz(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         .ok_or_else(|| traceback("RuntimeError", "most mgaudio nie zwrócił wyniku"))?;
     let res = odp.get("res").and_then(Value::as_object).cloned().unwrap_or_default();
     let (k, ok) = ocena(&res, lufs, None);
+    let czas = format!("{:.2}", res.get("duration").and_then(Value::as_f64).unwrap_or(0.0));
     println!(
-        "{}: {} s, {} LUFS, szczyt {} dBTP, korelacja L/P {}, najdłuższa cisza {} s",
+        "{}: {czas} s, {} LUFS, szczyt {} dBTP, korelacja L/P {}, najdłuższa cisza {} s",
         edytor::nazwa_sciezki(&wav),
-        format!("{:.2}", res.get("duration").and_then(Value::as_f64).unwrap_or(0.0)),
         fjson::tekst_pythona(k.get("lufs").unwrap_or(&Value::Null)),
         fjson::tekst_pythona(k.get("szczyt_dbtp").unwrap_or(&Value::Null)),
         fjson::tekst_pythona(k.get("korelacja_lp").unwrap_or(&Value::Null)),

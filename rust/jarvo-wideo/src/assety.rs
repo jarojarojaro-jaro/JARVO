@@ -916,7 +916,7 @@ fn przygotuj(page: &mut Przegladarka, wys_max: i64) -> Result<Value, BladSkryptu
             .as_f64()
             .unwrap_or(0.0);
         let limit = scroll.min(wys_max as f64);
-        if !((y as f64) < limit) {
+        if !matches!((y as f64).partial_cmp(&limit), Some(std::cmp::Ordering::Less)) {
             break;
         }
         y += (h as f64 * 0.8) as i64;

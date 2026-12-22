@@ -97,9 +97,22 @@ mod testy {
             assert!(!slowo.is_match(z), "{z:?}");
         }
         let bialy = Regex::new(&format!("^{}$", wzor_py(r"\s"))).unwrap();
-        assert!(["\x1c", "\x1d", "\x1e", "\x1f", " ", "\u{a0}", "\u{85}"].iter().all(|z| bialy.is_match(z)));
-        assert_eq!(wzor_py(r"[\w.-]+\\w\W[^]\w]"), r"[\p{L}\p{N}_.-]+\\w[^\p{L}\p{N}_][^\]\p{L}\p{N}_]");
-        assert_eq!(Regex::new(&wzor_py(r"\w+")).unwrap().find_iter("⚠️ karta m² 3½").count(), 3);
+        assert!(
+            ["\x1c", "\x1d", "\x1e", "\x1f", " ", "\u{a0}", "\u{85}"]
+                .iter()
+                .all(|z| bialy.is_match(z))
+        );
+        assert_eq!(
+            wzor_py(r"[\w.-]+\\w\W[^]\w]"),
+            r"[\p{L}\p{N}_.-]+\\w[^\p{L}\p{N}_][^\]\p{L}\p{N}_]"
+        );
+        assert_eq!(
+            Regex::new(&wzor_py(r"\w+"))
+                .unwrap()
+                .find_iter("⚠️ karta m² 3½")
+                .count(),
+            3
+        );
     }
 
     #[test]

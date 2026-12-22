@@ -2769,7 +2769,8 @@ fn raport_pomiaru(
             }
         }
     }
-    let mut grupy: BTreeMap<usize, Vec<(pm::IdTekstu, (f64, f64, f64, f64))>> = BTreeMap::new();
+    type GrupyChwil = BTreeMap<usize, Vec<(pm::IdTekstu, (f64, f64, f64, f64))>>;
+    let mut grupy: GrupyChwil = BTreeMap::new();
     for (tid, lista) in &chwile {
         let (i, x) = &lista[lista.len() / 2];
         let bbox = (
