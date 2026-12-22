@@ -4703,6 +4703,7 @@ impl Rejestr {
             Err(self.blad_bramy_wewnetrzny("rozmówca niedostępny"))
         } else {
             let cel = cel.as_ref().unwrap();
+            let tekst = crate::czytnik::z_przypomnieniem(&tekst, &jako_tekst(payload_get(cel, "prosba")));
             let run_id = jako_tekst(cel.get("run_id"));
             let profil = self.profil_bramy(cel);
             self.wewn.brama.dopisz(&profil, &run_id, &tekst).await
@@ -5161,6 +5162,7 @@ impl Rejestr {
         let wynik = if run_id.is_empty() || jako_tekst(cel.get("zaplecze")) == "omp" {
             Err(self.blad_bramy_wewnetrzny("brak przebiegu"))
         } else {
+            let tekst = crate::czytnik::z_przypomnieniem(&tekst, &jako_tekst(payload_get(&cel, "prosba")));
             self.wewn.brama.dopisz(&profil, &run_id, &tekst).await
         };
         let mut st = self.stan_lock();

@@ -288,6 +288,31 @@ pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Arc<Ve
     Ok(out)
 }
 
+/// Początek przypomnienia, które panel dokleja do dopisku; po nim wycina je z rozmowy.
+const PRZYPOMNIENIE: &str = "[Panel: dopisek w trakcie pracy.";
+
+/// Dopisek z przypomnieniem o zleceniu w toku: bez niego model odpowiada na dopisek i kończy turę, a zlecenie zostaje.
+pub(crate) fn z_przypomnieniem(tekst: &str, zlecenie: &str) -> String {
+    let zlecenie = zlecenie.split_whitespace().collect::<Vec<_>>().join(" ");
+    if zlecenie.is_empty() {
+        return tekst.to_owned();
+    }
+    let krotko: String = zlecenie.chars().take(300).collect();
+    format!(
+        "{tekst}\n\n{PRZYPOMNIENIE} Odpowiedz właścicielowi krótko i w tej samej turze pracuj dalej nad wcześniejszym \
+         zleceniem: „{krotko}”. Turę kończysz, gdy jest zrobione albo gdy właściciel je odwołał lub zmienił.]"
+    )
+}
+
+/// Treść dopisku bez przypomnień panelu.
+pub(crate) fn bez_przypomnienia(tekst: &str) -> String {
+    if !tekst.contains(PRZYPOMNIENIE) {
+        return tekst.to_owned();
+    }
+    let linie: Vec<&str> = tekst.split('\n').filter(|l| !l.starts_with(PRZYPOMNIENIE)).collect();
+    linie.join("\n").trim_matches('\n').to_owned()
+}
+
 /// Tekst dopisku z wiersza `steer` (bez znacznika Hermesa); wynik przechodzi przez `crate::utajnij`.
 pub(crate) fn tekst_steera(tresc: &str) -> String {
     crate::utajnij(&tekst_steera_surowy(tresc))
@@ -338,9 +363,9 @@ fn tekst_steera_surowy(tresc: &str) -> String {
         } else {
             ""
         };
-        return bez.trim_matches('\n').to_owned();
+        return bez_przypomnienia(bez.trim_matches('\n'));
     }
-    t.to_owned()
+    bez_przypomnienia(t)
 }
 
 fn znani_agenci(home: &Path) -> Result<HashSet<String>, Blad> {
@@ -1178,5 +1203,22 @@ mod testy_wersji {
         WERSJE.lock().unwrap().remove(&plik);
         drop(zapis);
         std::fs::remove_dir_all(&katalog).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod testy_dopisku {
+    use super::*;
+
+    #[test]
+    fn dopisek_niesie_zlecenie_w_toku_a_rozmowa_go_nie_pokazuje() {
+        let wyslany = z_przypomnieniem("gdzie jest raport", "bierz wszystkie\ndarmowe konta");
+        assert!(wyslany.contains("„bierz wszystkie darmowe konta”"));
+        let wiersz = format!("{STEER_OTWARCIE} — od właściciela]\n{wyslany}\n{STEER_ZAMKNIECIE}");
+        assert_eq!(tekst_steera(&wiersz), "gdzie jest raport");
+        assert!(dopisek_w_steerze(&wiersz, "gdzie jest raport"));
+        let dwa = format!("{wyslany}\n\n{}", z_przypomnieniem("i jeszcze to", "bierz"));
+        assert_eq!(bez_przypomnienia(&dwa).lines().filter(|l| !l.is_empty()).count(), 2);
+        assert_eq!(z_przypomnieniem("sam dopisek", " "), "sam dopisek");
     }
 }

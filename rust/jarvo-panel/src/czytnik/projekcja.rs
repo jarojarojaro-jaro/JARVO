@@ -732,7 +732,11 @@ fn steer_marker_text(text: &str) -> Option<String> {
     };
     let end = text[start..].find(STEER_MARKER_CLOSE)? + start;
     let s = system::py_strip(&text[start..end]);
-    if s.is_empty() { None } else { Some(s.to_owned()) }
+    if s.is_empty() {
+        None
+    } else {
+        Some(super::bez_przypomnienia(s))
+    }
 }
 
 fn steer_display_text(m: &Map<String, Value>) -> Option<String> {

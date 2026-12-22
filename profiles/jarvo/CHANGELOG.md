@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Dopisek właściciela w trakcie pracy przypomina agentowi zlecenie, nad którym pracuje, więc po odpowiedzi agent kończy je w tej samej turze.
 - Panel pokazuje krok agenta w długiej rozmowie w ok. 0,1 s i trzyma w pamięci tylko to, co widać na osi.
 - Odczyt tekstu z obrazu (Indra OCR), warsztat CAD i film z HTML działają na nowych programach, a PDF czyta dołączony PDFium bez systemowego popplera.
 - Programy w pomocy i komunikatach podają polecenie `jarvo skrypt <nazwa>`, które można od razu uruchomić.
