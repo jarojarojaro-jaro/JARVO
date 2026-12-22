@@ -405,7 +405,7 @@ fn glob_pliki(tmp: &Path, prefiks: &str, ogon: &str) -> Vec<PathBuf> {
     for wpis in odczyt.flatten() {
         let nazwa = wpis.file_name();
         let nazwa = nazwa.to_string_lossy();
-        if nazwa.starts_with(prefiks) && nazwa.ends_with(ogon) {
+        if nazwa.starts_with(prefiks) && (ogon.is_empty() || nazwa.ends_with(ogon)) {
             wynik.push(wpis.path());
         }
     }
@@ -435,9 +435,8 @@ fn napisy(url: &str, tmp: &Path) -> Result<(Vec<Value>, Option<String>), String>
         url.to_owned(),
     ])?;
     let mut pliki = glob_pliki(tmp, "napisy", ".vtt");
-    let srt = glob_pliki(tmp, "napisy", ".srt");
     pliki.sort_by(|a, b| tekst_sciezki(a).cmp(&tekst_sciezki(b)));
-    let mut srt = srt;
+    let mut srt = glob_pliki(tmp, "napisy", ".srt");
     srt.sort_by(|a, b| tekst_sciezki(a).cmp(&tekst_sciezki(b)));
     pliki.extend(srt);
     pliki.sort_by_key(|p| {
