@@ -1221,8 +1221,9 @@ impl SesjaNatywna {
         if let Some(s) = self.wejscie.sterownik()
             && let Some(obj) = wiadomosc.as_object_mut()
         {
-            if matches!(obj.get("result"), Some(Value::Object(_))) {
-                let stare = obj.get("result").cloned().unwrap_or(Value::Null);
+            if matches!(obj.get("result"), Some(Value::Object(_)))
+                && let Some(stare) = obj.remove("result")
+            {
                 obj.insert("result".to_owned(), s.bez_hasla_w_odpowiedzi(stare));
             }
             if let Some(Value::Object(blad)) = obj.get_mut("error") {
@@ -1314,17 +1315,17 @@ impl SesjaNatywna {
     }
 
     fn _po_wyniku_bazowy(&self, nazwa: Option<&str>, args: &Value, mut wynik: Value) -> Value {
-        let sc = wynik.get("structuredContent").cloned();
         let dost = nazwa.is_some_and(|n| dostepne().iter().any(|d| *d == n));
         if dost
             && !wynik.get("isError").map(prawda).unwrap_or(false)
             && let Some(n) = nazwa
         {
-            let sc_val = match &sc {
-                Some(v) if v.is_object() => v.clone(),
-                _ => json!({}),
-            };
-            self.ctx.zapamietaj(n, args, &sc_val);
+            let puste = json!({});
+            let sc_val = wynik
+                .get("structuredContent")
+                .filter(|v| v.is_object())
+                .unwrap_or(&puste);
+            self.ctx.zapamietaj(n, args, sc_val);
         }
         let mut ukryte: i64 = 0;
         if let Some(Value::Array(content)) = wynik.get_mut("content") {
@@ -1344,13 +1345,15 @@ impl SesjaNatywna {
                 }
             }
         }
-        if let Some(sc_val) = sc
-            && !sc_val.is_null()
+        if let Some(obj) = wynik.as_object_mut()
+            && let Some(sc_val) = obj.remove("structuredContent")
         {
-            let (nowy, n) = jarvo_rdzen::infra_zasady::ukryj_w_strukturze(&sc_val);
-            ukryte += n;
-            if let Some(obj) = wynik.as_object_mut() {
+            if !sc_val.is_null() {
+                let (nowy, n) = jarvo_rdzen::infra_zasady::ukryj_w_strukturze(&sc_val);
+                ukryte += n;
                 obj.insert("structuredContent".to_owned(), nowy);
+            } else {
+                obj.insert("structuredContent".to_owned(), sc_val);
             }
         }
         if ukryte > 0 {
@@ -1567,7 +1570,10 @@ impl SesjaNatywna {
                 wynik.insert("tools".to_owned(), Value::Array(przefiltrowane));
             }
         } else {
-            let wynik = msg.get("result").cloned().unwrap_or(Value::Null);
+            let wynik = msg
+                .as_object_mut()
+                .and_then(|obj| obj.remove("result"))
+                .unwrap_or(Value::Null);
             let nowy = self._po_wyniku(nazwa.as_deref(), &args, wynik);
             if let Some(obj) = msg.as_object_mut() {
                 obj.insert("result".to_owned(), nowy);
