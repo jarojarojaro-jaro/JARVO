@@ -172,6 +172,21 @@ def _czat_sesji(sid: str, stan: Optional[Path] = None) -> tuple:
     return True, any(czat_w(t) for t in json.loads(row[0] or "[]"))
 
 
+def _wiersz_czatu(sid: str, stan: Optional[Path] = None):
+    """Surowy wynik fetchone() z rozmowy.db (None, [None] albo [tekst]) dla wspólnego rozbioru pól w Ruście."""
+    try:
+        conn = _rozmowy_db(stan)
+        if conn is None:
+            return None
+        try:
+            row = conn.execute(_SQL_CZATU, (sid, sid)).fetchone()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return None
+    return None if row is None else list(row)
+
+
 def _sesje_czatu(stan: Optional[Path] = None) -> set:
     """Wszystkie sesje wątków zwykłej rozmowy (rodowód i sesje przebiegów); błąd = pusty zbiór."""
     try:
@@ -218,7 +233,7 @@ def _modele(argumenty):
 
 
 _HERMES = {
-    "karta_z_bazy": _karta_z_bazy, "czat_sesji": _czat_sesji,
+    "karta_z_bazy": _karta_z_bazy, "czat_sesji": _czat_sesji, "wiersz_czatu": _wiersz_czatu,
     "sesje_czatu": lambda stan: list(_sesje_czatu(stan)),
     "zdarzenie_blokady": lambda *a: _modul("jarvo_cisza_tablicy", "cisza_tablicy.py").zdarzenie(*a),
     "is_autonomous_silence_response": lambda t: _modul("jarvo_cisza_tablicy", "cisza_tablicy.py").cisza(t),
