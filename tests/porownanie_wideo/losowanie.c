@@ -1,20 +1,60 @@
-/* Wspólna próbka losowości dla uuid4 w porównaniu: każdy odczyt getrandom(32) daje kolejny blok z pliku.
+/* Wspólna próbka losowości dla uuid4 w porównaniu: wywołania syscall(SYS_getrandom, buf, 32, 0)
+   (tak getrandom 0.2 w Ruście woła libc::syscall) dostają kolejne 32-bajtowe bloki z pliku.
    Tylko dla procesu Rusta (zmienna PROBA_WIDEO_LOSOWANIE); Python dostaje tę samą próbkę w preambule. */
 #define _GNU_SOURCE
-#include <fcntl.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 
-ssize_t getrandom(void *buf, size_t len, unsigned int flags) {
-    if (len == 32 && flags == 0) {
+static long prawdziwy(long n, long a1, long a2, long a3, long a4, long a5, long a6) {
+#if defined(__x86_64__)
+    long ret;
+    register long r10 __asm__("r10") = a4;
+    register long r8 __asm__("r8") = a5;
+    register long r9 __asm__("r9") = a6;
+    __asm__ volatile("syscall"
+                     : "=a"(ret)
+                     : "a"(n), "D"(a1), "S"(a2), "d"(a3), "r"(r10), "r"(r8), "r"(r9)
+                     : "rcx", "r11", "memory");
+    return ret;
+#elif defined(__aarch64__)
+    register long x8 __asm__("x8") = n;
+    register long x0 __asm__("x0") = a1;
+    register long x1 __asm__("x1") = a2;
+    register long x2 __asm__("x2") = a3;
+    register long x3 __asm__("x3") = a4;
+    register long x4 __asm__("x4") = a5;
+    register long x5 __asm__("x5") = a6;
+    __asm__ volatile("svc 0"
+                     : "+r"(x0)
+                     : "r"(x8), "r"(x1), "r"(x2), "r"(x3), "r"(x4), "r"(x5)
+                     : "memory");
+    return x0;
+#else
+    (void)n, (void)a1, (void)a2, (void)a3, (void)a4, (void)a5, (void)a6;
+    return -1;
+#endif
+}
+
+long syscall(long number, ...) {
+    va_list ap;
+    va_start(ap, number);
+    long a1 = va_arg(ap, long);
+    long a2 = va_arg(ap, long);
+    long a3 = va_arg(ap, long);
+    long a4 = va_arg(ap, long);
+    long a5 = va_arg(ap, long);
+    long a6 = va_arg(ap, long);
+    va_end(ap);
+    if (number == SYS_getrandom && a2 == 32 && a3 == 0) {
         const char *sciezka = getenv("PROBA_WIDEO_LOSOWANIE");
         if (sciezka && *sciezka) {
             static int fd = -1;
             static off_t pozycja = 0;
-            if (fd < 0) fd = open(sciezka, O_RDONLY);
+            if (fd < 0) fd = (int)prawdziwy(SYS_openat, -100 /* AT_FDCWD */, (long)sciezka, 0 /* O_RDONLY */, 0, 0, 0);
             if (fd >= 0) {
-                ssize_t n = pread(fd, buf, 32, pozycja);
+                long n = prawdziwy(SYS_pread64, fd, a1, 32, pozycja, 0, 0);
                 if (n == 32) {
                     pozycja += 32;
                     return 32;
@@ -22,5 +62,5 @@ ssize_t getrandom(void *buf, size_t len, unsigned int flags) {
             }
         }
     }
-    return syscall(SYS_getrandom, buf, len, flags);
+    return prawdziwy(number, a1, a2, a3, a4, a5, a6);
 }
