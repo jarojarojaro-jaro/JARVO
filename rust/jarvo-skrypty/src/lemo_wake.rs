@@ -6,7 +6,7 @@
 
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{self, Write};
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
@@ -387,7 +387,7 @@ fn git_bash() -> Option<String> {
 }
 
 fn program(nazwa: &str, path: Option<&OsStr>) -> Result<String, BladLemo> {
-    if !cfg!(windows) || !system::dirname(OsStr::new(nazwa)).is_empty() {
+    if !cfg!(windows) || !system::dirname(OsStr::new(nazwa)).as_os_str().is_empty() {
         return Ok(nazwa.to_owned());
     }
     let maly = nazwa.to_lowercase();

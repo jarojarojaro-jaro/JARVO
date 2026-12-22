@@ -602,7 +602,7 @@ fn adres_publiczny(host: &str) -> Result<(), BladLink> {
         }
     }
     for a in adresy {
-        let bez = a.split('%').next().unwrap_or(&a);
+        let bez = a.split('%').next().unwrap_or(a.as_str());
         let ip: IpAddr = match bez.parse() {
             Ok(ip) => ip,
             Err(e) => return Err(BladLink::nieoczekiwany("ValueError", e.to_string())),
@@ -1898,7 +1898,7 @@ fn link_strona(info: &Info, _opcje: &Opcje, katalog: &Path) -> Result<Map<String
         );
         w.insert("uciete".to_owned(), Value::Bool(true));
         w.insert("plik".to_owned(), Value::String(as_posix(&plik)));
-        w.insert("znakow".to_owned(), Value::from(znakow));
+        w.insert("znakow".to_owned(), Value::from(znakow as i64));
     }
     Ok(w)
 }
