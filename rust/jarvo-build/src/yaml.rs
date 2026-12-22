@@ -563,7 +563,7 @@ impl<'a> Flow<'a> {
             '\'' | '"' => self.parse_cudzyslow(),
             '&' => self.parse_anchor(),
             '*' => self.parse_alias(),
-            _ => self.parse_plain(false),
+            _ => self.parse_plain(),
         }
     }
 
@@ -596,24 +596,26 @@ impl<'a> Flow<'a> {
         }
     }
 
-    fn parse_plain(&mut self, klucz: bool) -> Result<Value, BladYaml> {
+    fn parse_plain(&mut self) -> Result<Value, BladYaml> {
         self.skip_ws();
         let start = self.i;
         while self.i < self.znaki.len() {
             let c = self.znaki[self.i];
-            if matches!(c, ',' | ']' | '}') {
+            if matches!(c, ',' | '?' | '[' | ']' | '{' | '}') {
                 break;
             }
-            if klucz && c == ':' {
-                break;
-            }
-            if c == ':' && !klucz {
+            if c == ':' {
                 let nastepny = self.znaki.get(self.i + 1).copied();
-                if nastepny.is_none() || matches!(nastepny, Some(' ' | '\t' | '\n' | '\r' | ',' | ']' | '}')) {
+                if nastepny.is_none()
+                    || matches!(nastepny, Some(' ' | '\t' | '\n' | '\r' | ',' | '[' | ']' | '{' | '}'))
+                {
                     break;
                 }
             }
             self.i += 1;
+        }
+        if self.i == start {
+            return Err(BladYaml::nowy("brak wartości w kolekcji YAML"));
         }
         let surowy: String = self.znaki[start..self.i].iter().collect();
         let zlozony = surowy
@@ -676,21 +678,22 @@ impl<'a> Flow<'a> {
                 let wartosc = self.parse_alias()?;
                 klucz_z_aliasu(&wartosc)?
             } else {
-                match self.parse_plain(true)? {
+                match self.parse_plain()? {
                     Value::String(s) => s,
                     inne => klucz_z_wartosci(&inne),
                 }
             };
             let merge = !cytat && !alias_klucz && klucz == "<<";
             self.skip_ws();
-            if self.znaki.get(self.i) != Some(&':') {
-                return Err(BladYaml::nowy("brak dwukropka w mapie YAML"));
-            }
-            self.i += 1;
-            self.skip_ws();
-            let wartosc = match self.znaki.get(self.i) {
-                None | Some(',') | Some('}') => Value::Null,
-                _ => self.parse_value()?,
+            let wartosc = if self.znaki.get(self.i) == Some(&':') {
+                self.i += 1;
+                self.skip_ws();
+                match self.znaki.get(self.i) {
+                    None | Some(',') | Some('}') => Value::Null,
+                    _ => self.parse_value()?,
+                }
+            } else {
+                Value::Null
             };
             wpisy.push((klucz, wartosc, merge));
             self.skip_ws();
@@ -1669,6 +1672,148 @@ mod testy {
         assert!(parsuj("a: &a\n  b: *a\n").is_err());
         assert!(parsuj("a: &a 1\nb:\n  <<: *a\n").is_err());
         assert!(parsuj("a: &a {x: 1}\nb: &b 2\nc:\n  <<: [*a, *b]\n").is_err());
+    }
+
+    #[test]
+    fn flow_mapa_gole_klucze_i_wpis_pandoc_jak_pyyaml() {
+        let v = parsuj(
+            "tools:\n  - {name: pandoc, source: https://github.com/jgm/pandoc, license: GPL-2.0 (CLI, osobny program), version: \"3.15\", install: {method: image, spec: \"vendor/natywne.yaml (pandoc, zip lub tar.gz z wydania, sha256)\"}, integration: cli, used_by_skills: [dokumenty], healthcheck: \"pandoc --version\", autonomy: A1, notes: \"konwertuj.py z pustym --data-dir (bez szablonów i init.lua z katalogu danych pandoca użytkownika).\"}\n",
+        )
+        .unwrap();
+        let narz = &v["tools"][0];
+        assert_eq!(narz["name"], "pandoc");
+        assert_eq!(narz["source"], "https://github.com/jgm/pandoc");
+        assert_eq!(narz["license"], "GPL-2.0 (CLI");
+        assert!(narz.get("osobny program)").is_some_and(|v| v.is_null()));
+        assert_eq!(narz["version"], "3.15");
+        assert_eq!(
+            narz["install"],
+            json!({"method": "image", "spec": "vendor/natywne.yaml (pandoc, zip lub tar.gz z wydania, sha256)"})
+        );
+        assert_eq!(narz["integration"], "cli");
+        assert_eq!(narz["used_by_skills"], json!(["dokumenty"]));
+        assert_eq!(narz["healthcheck"], "pandoc --version");
+        assert_eq!(narz["autonomy"], "A1");
+        assert!(
+            narz["notes"]
+                .as_str()
+                .unwrap()
+                .starts_with("konwertuj.py z pustym --data-dir")
+        );
+        assert_eq!(
+            klucze(narz),
+            vec![
+                "name",
+                "source",
+                "license",
+                "osobny program)",
+                "version",
+                "install",
+                "integration",
+                "used_by_skills",
+                "healthcheck",
+                "autonomy",
+                "notes"
+            ]
+        );
+
+        let v = parsuj(
+            "x: {a: 1, b, c: 2, \"d\", e: https://example.com/a/b, f: [1, 2], g: {h: 3, i}}\n",
+        )
+        .unwrap();
+        assert_eq!(
+            v,
+            json!({
+                "x": {
+                    "a": 1,
+                    "b": null,
+                    "c": 2,
+                    "d": null,
+                    "e": "https://example.com/a/b",
+                    "f": [1, 2],
+                    "g": {"h": 3, "i": null}
+                }
+            })
+        );
+        assert_eq!(klucze(&v["x"]), vec!["a", "b", "c", "d", "e", "f", "g"]);
+        assert_eq!(parsuj("{input_path}").unwrap(), json!({"input_path": null}));
+    }
+
+    #[test]
+    fn flow_mapa_dwukropek_i_bledy_jak_pyyaml() {
+        assert_eq!(parsuj("x: {a:1}").unwrap(), json!({"x": {"a:1": null}}));
+        assert_eq!(
+            parsuj("x: {a: 1, b:}").unwrap(),
+            json!({"x": {"a": 1, "b": null}})
+        );
+        assert_eq!(
+            parsuj("x: {a: 1, b: , c: 2}").unwrap(),
+            json!({"x": {"a": 1, "b": null, "c": 2}})
+        );
+        assert_eq!(
+            parsuj("x: {a: foo:bar, b: https://x.y/z}").unwrap(),
+            json!({"x": {"a": "foo:bar", "b": "https://x.y/z"}})
+        );
+        assert!(parsuj("x: {a: 1, , b: 2}").is_err());
+        assert!(parsuj("x: {: 1}").is_err());
+        assert!(parsuj("x: {a: 1 b: 2}").is_err());
+        assert!(parsuj("x: [a, , b]").is_err());
+        assert!(parsuj("x: {a: foo?bar}").is_err());
+        assert!(parsuj("x: {a: foo[1]}").is_err());
+    }
+
+    #[test]
+    fn wczytuje_konfiguracje_wszystkich_profili() {
+        let profiles = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../profiles");
+        assert!(
+            profiles.is_dir(),
+            "brak katalogu profili: {}",
+            profiles.display()
+        );
+        let mut katalogi: Vec<std::path::PathBuf> = std::fs::read_dir(&profiles)
+            .unwrap()
+            .map(|wpis| wpis.unwrap().path())
+            .filter(|sciezka| sciezka.is_dir())
+            .collect();
+        katalogi.sort();
+        let mut pliki = 0usize;
+        let mut toolbox = 0usize;
+        for katalog in &katalogi {
+            for nazwa in ["config.yaml", "distribution.yaml", "toolbox.yaml"] {
+                let sciezka = katalog.join(nazwa);
+                if !sciezka.is_file() {
+                    continue;
+                }
+                let dane = wczytaj_plik(&sciezka)
+                    .unwrap_or_else(|e| panic!("{}: {e}", sciezka.display()));
+                assert!(dane.is_object(), "{}: oczekiwano mapy", sciezka.display());
+                pliki += 1;
+                if nazwa == "toolbox.yaml" {
+                    toolbox += 1;
+                }
+            }
+        }
+        assert!(pliki > 0, "nie wczytano żadnego pliku profilu");
+        assert!(toolbox > 0, "nie wczytano żadnego toolbox.yaml");
+
+        let dane = wczytaj_plik(&profiles.join("jarvo").join("toolbox.yaml")).unwrap();
+        let pandoc = dane["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "pandoc")
+            .expect("wpis pandoc w profiles/jarvo/toolbox.yaml");
+        assert_eq!(pandoc["license"], "GPL-2.0 (CLI");
+        assert!(pandoc.get("osobny program)").is_some_and(|v| v.is_null()));
+
+        let sherlock = wczytaj_plik(&profiles.join("jarvo-sherlock").join("toolbox.yaml")).unwrap();
+        let exiftool = sherlock["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "exiftool")
+            .expect("wpis exiftool w profiles/jarvo-sherlock/toolbox.yaml");
+        assert_eq!(exiftool["license"], "GPL-3.0 (CLI, osobny program)");
     }
 
     #[test]
