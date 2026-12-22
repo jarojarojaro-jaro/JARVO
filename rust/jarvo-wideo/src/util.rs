@@ -104,6 +104,11 @@ pub fn ffprobe() -> String {
     program("ffprobe")
 }
 
+/// Katalog skryptów profilu `jarvo-wideo` (jak `Path(__file__).resolve().parent` w Pythonie).
+pub fn here() -> PathBuf {
+    crate::narzedzia::katalog_skryptow_wideo()
+}
+
 /// Krój z polskimi znakami do podpisów (bez PIL: pierwszy istniejący plik TTF/OTF z `wideo_lib::pliki_krojow`).
 pub fn czcionka_plik(gruby: bool) -> Option<PathBuf> {
     let mut pliki = Vec::new();
