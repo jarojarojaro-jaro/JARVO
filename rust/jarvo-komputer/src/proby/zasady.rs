@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex};
@@ -15,6 +16,7 @@ use jarvo_rdzen::infra_zasady::{self, Werdykt};
 use serde_json::{json, Map, Value};
 
 use crate::sterownik::{adres_z_paska, rola_zasad, Sterownik, PASEK};
+use crate::wejscie::{KluczEkranu, KontekstCDP, Wejscie, WLASNE};
 use crate::zasady;
 
 type Blad = (String, String);
@@ -111,8 +113,22 @@ impl Most {
     }
 }
 
+struct WejscieTest {
+    wejscie: Arc<Wejscie>,
+}
+
+struct SesjaTest {
+    nr: u64,
+    wejscie_id: u64,
+    ctx: Mutex<KontekstCDP>,
+}
+
 struct Stan {
     sterownik: Arc<Sterownik>,
+    nastepne_wejscie: AtomicU64,
+    nastepne_sesja: AtomicU64,
+    wejscia: Mutex<HashMap<u64, Arc<WejscieTest>>>,
+    sesje: Mutex<HashMap<u64, Arc<SesjaTest>>>,
 }
 
 impl Stan {
@@ -127,8 +143,41 @@ impl Stan {
             None,
             None,
         );
-        Self { sterownik }
+        Self {
+            sterownik,
+            nastepne_wejscie: AtomicU64::new(1),
+            nastepne_sesja: AtomicU64::new(1),
+            wejscia: Mutex::new(HashMap::new()),
+            sesje: Mutex::new(HashMap::new()),
+        }
     }
+}
+
+fn liczba_u64(wiadomosc: &Value, klucz: &str) -> Result<u64, Blad> {
+    wiadomosc
+        .get(klucz)
+        .and_then(Value::as_u64)
+        .ok_or_else(|| ("TypeError".to_owned(), format!("brak liczby {klucz}")))
+}
+
+fn wejscie_z_id(stan: &Stan, id: u64) -> Result<Arc<WejscieTest>, Blad> {
+    stan
+        .wejscia
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&id)
+        .cloned()
+        .ok_or_else(|| ("RuntimeError".to_owned(), "nie ma takiego wejscia".to_owned()))
+}
+
+fn sesja_z_id(stan: &Stan, id: u64) -> Result<Arc<SesjaTest>, Blad> {
+    stan
+        .sesje
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&id)
+        .cloned()
+        .ok_or_else(|| ("RuntimeError".to_owned(), "nie ma takiej sesji".to_owned()))
 }
 
 fn tekst<'a>(wiadomosc: &'a Value, klucz: &str) -> Result<&'a str, Blad> {
@@ -385,6 +434,198 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value, stan: &Stan, most: &Arc<Most>) ->
                 "proba_weryfikacji": ctx.proba(),
             }))
         }
+        "wejscie_nowy" => {
+            let katalog = tekst(wiadomosc, "katalog")?;
+            let token = tekst(wiadomosc, "token")?.to_owned();
+            let kanban = wiadomosc
+                .get("kanban")
+                .and_then(Value::as_str)
+                .map(PathBuf::from);
+            let polecenie: Arc<dyn Fn(&str, &Value) -> Value + Send + Sync> =
+                Arc::new(|_co, _p| json!({"ok": false, "blad": "brak usługi"}));
+            let wejscie = Wejscie::nowe(PathBuf::from(katalog), token, polecenie, kanban);
+            let id = stan.nastepne_wejscie.fetch_add(1, Ordering::SeqCst);
+            stan
+                .wejscia
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(id, Arc::new(WejscieTest { wejscie }));
+            Ok(json!(id))
+        }
+        "sesja_nowa" => {
+            let wejscie_id = liczba_u64(wiadomosc, "wejscie_id")?;
+            let wej = wejscie_z_id(stan, wejscie_id)?;
+            let nr = stan.nastepne_sesja.fetch_add(1, Ordering::SeqCst);
+            let ctx = KontekstCDP::nowy(nr, Arc::clone(&wej.wejscie));
+            stan.sesje.lock().unwrap_or_else(|e| e.into_inner()).insert(
+                nr,
+                Arc::new(SesjaTest {
+                    nr,
+                    wejscie_id,
+                    ctx: Mutex::new(ctx),
+                }),
+            );
+            Ok(json!(nr))
+        }
+        "sesja_karta" => {
+            let sesja_id = liczba_u64(wiadomosc, "sesja_id")?;
+            let sesja = sesja_z_id(stan, sesja_id)?;
+            let puste = json!({});
+            let params = match wiadomosc.get("params") {
+                Some(v) if v.is_object() => v,
+                _ => &puste,
+            };
+            let karta = params.get("karta").and_then(Value::as_str);
+            let tablica_val = match params.get("tablica") {
+                Some(v) if prawdziwa(v) => v.clone(),
+                _ => Value::String("default".to_owned()),
+            };
+            let tablica = tablica_val.as_str();
+            if let (Some(karta), Some(tablica)) = (karta, tablica) {
+                if crate::zgoda::KARTA.is_match(karta) && crate::zgoda::TABLICA.is_match(tablica)
+                {
+                    sesja
+                        .ctx
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .ustaw_karte(Some((karta.to_owned(), tablica.to_owned())));
+                }
+            }
+            Ok(Value::Null)
+        }
+        "sesja_weryfikacja" => {
+            let sesja_id = liczba_u64(wiadomosc, "sesja_id")?;
+            let sesja = sesja_z_id(stan, sesja_id)?;
+            let args = match wiadomosc.get("args") {
+                Some(v) if v.is_object() => v.clone(),
+                _ => json!({}),
+            };
+            let wejscie_id = sesja.wejscie_id;
+            let most_okno = most.clone();
+            let okno_url = move |nr: u64| -> Option<String> {
+                match most_okno.pytanie(
+                    "sterownik",
+                    json!({"wejscie_id": wejscie_id, "metoda": "okno", "nr": nr}),
+                ) {
+                    Some(Value::Object(mapa)) => mapa
+                        .get("url")
+                        .and_then(Value::as_str)
+                        .map(str::to_owned),
+                    _ => None,
+                }
+            };
+            let most_wzor = most.clone();
+            let jest_wzorzec = move |nr: u64, wzorzec: &str| -> bool {
+                let wynik = most_wzor.pytanie(
+                    "sterownik",
+                    json!({
+                        "wejscie_id": wejscie_id,
+                        "metoda": "jest_wzorzec",
+                        "nr": nr,
+                        "wzorzec": wzorzec,
+                    }),
+                );
+                wynik.as_ref().is_some_and(|v| prawdziwa(v))
+            };
+            let ctx = sesja.ctx.lock().unwrap_or_else(|e| e.into_inner());
+            let wynik = ctx.weryfikacja_ctx_z(&args, &okno_url, &jest_wzorzec);
+            Ok(match wynik {
+                Some((strona, proby, nieudana)) => json!([strona, proby, nieudana]),
+                None => Value::Null,
+            })
+        }
+        "sesja_ocen_zasad" => {
+            let sesja_id = liczba_u64(wiadomosc, "sesja_id")?;
+            let sesja = sesja_z_id(stan, sesja_id)?;
+            let nazwa = tekst(wiadomosc, "nazwa")?.to_owned();
+            let args = args_slownik(wiadomosc);
+            let proba = wiadomosc
+                .get("proba_weryfikacji")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let (w, nowa) = match wiadomosc.get("ctx_id").and_then(Value::as_u64) {
+                Some(ctx_id) => {
+                    let ctx = KontekstPy {
+                        most: most.clone(),
+                        ctx_id,
+                        proba: Mutex::new(proba),
+                    };
+                    let mut maska =
+                        |tekst: &str| -> Result<String, jarvo_rdzen::Blad> { Ok(tekst.to_owned()) };
+                    let w = crate::wejscie::ocen_zasad(
+                        sesja.nr,
+                        &nazwa,
+                        &args,
+                        &ctx,
+                        None,
+                        &mut maska,
+                    );
+                    (w, ctx.proba())
+                }
+                None => {
+                    let ctx = sesja.ctx.lock().unwrap_or_else(|e| e.into_inner());
+                    ctx.ustaw_probe(proba.as_deref());
+                    let polecenie = ctx.polecenie_aktywne();
+                    let mut maska = |tekst: &str| -> Result<String, crate::sterownik::Blad> {
+                        Ok(tekst.to_owned())
+                    };
+                    let w = crate::wejscie::ocen_zasad(
+                        sesja.nr,
+                        &nazwa,
+                        &args,
+                        &*ctx,
+                        polecenie.as_deref(),
+                        &mut maska,
+                    );
+                    let nowa = ctx.proba_weryfikacji_take();
+                    (w, nowa)
+                }
+            };
+            Ok(json!({"werdykt": werdykt_json(&w), "proba_weryfikacji": nowa}))
+        }
+        "sesja_zapisz" => {
+            let sesja_id = liczba_u64(wiadomosc, "sesja_id")?;
+            let sesja = sesja_z_id(stan, sesja_id)?;
+            let nazwa = tekst(wiadomosc, "nazwa")?.to_owned();
+            let args = args_slownik(wiadomosc);
+            let w = werdykt_z_json(wiadomosc.get("werdykt"))?;
+            let proba = wiadomosc
+                .get("proba_weryfikacji")
+                .and_then(Value::as_str)
+                .map(str::to_owned);
+            let wej = wejscie_z_id(stan, sesja.wejscie_id)?;
+            let ctx = sesja.ctx.lock().unwrap_or_else(|e| e.into_inner());
+            ctx.ustaw_probe(proba.as_deref());
+            let adres = ctx.proba_weryfikacji_take();
+            if let Some(adres) = &adres {
+                if w.wolno() {
+                    let klucz = ctx.klucz_weryfikacji();
+                    wej.wejscie.zapisz_weryfikacje(&klucz, adres);
+                }
+            }
+            let w_log = match wej.wejscie.sterownik() {
+                Some(s) => Werdykt::nowy(
+                    w.decyzja.clone(),
+                    w.kod.clone(),
+                    s.bez_hasla(&w.powod),
+                    s.bez_hasla(&w.cel),
+                    s.bez_hasla_w_strukturze(w.dane.clone()),
+                ),
+                None => w.clone(),
+            };
+            crate::wejscie::zapisz_bazowy(wej.wejscie.as_ref(), sesja.nr, &nazwa, &w_log);
+            let jest_dzialaniem = jarvo_rdzen::infra_zasady::DZIALANIA
+                .contains(&nazwa.as_str())
+                || WLASNE.contains(&nazwa.as_str());
+            if w_log.wolno() && jest_dzialaniem && args.is_object() {
+                let klucz = KluczEkranu::Sesja(sesja.nr);
+                let _n = wej
+                    .wejscie
+                    .powtorki
+                    .dodaj(&klucz, (nazwa.clone(), w_log.cel.clone()));
+            }
+            Ok(json!({"proba_weryfikacji": Value::Null}))
+        }
         "rdzen_ocen" => {
             let nazwa = tekst(wiadomosc, "nazwa")?.to_owned();
             let args = args_slownik(wiadomosc);
@@ -404,7 +645,7 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value, stan: &Stan, most: &Arc<Most>) ->
             let mut maska =
                 |tekst: &str| -> Result<String, jarvo_rdzen::Blad> { Ok(tekst.to_owned()) };
             match infra_zasady::ocen(&nazwa, &args, &ctx, &mut maska) {
-                Ok(w) => Ok(werdykt_json(&w)),
+                Ok(w) => Ok(json!({"werdykt": werdykt_json(&w)})),
                 Err(blad) => Err(("RuntimeError".to_owned(), blad.to_string())),
             }
         }
