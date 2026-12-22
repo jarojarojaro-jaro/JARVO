@@ -1,15 +1,41 @@
-//! Styk C ABI wtyczki `jarvo-zgody`: cienka warstwa nad skrzynią `jarvo-zgody`, bez PyO3.
+//! Styk C ABI wtyczek `jarvo-zgody` i `jarvo-wiedza`: cienka warstwa nad skrzyniami, bez PyO3.
 //! JSON UTF-8 zakończony NUL w obie strony; pamięć wyniku zwalnia `jarvo_zwolnij`.
 
+use std::cell::Cell;
 use std::ffi::{CStr, CString, c_char};
-use std::panic::{self, AssertUnwindSafe};
+use std::panic::{AssertUnwindSafe, panic};
 
+use jarvo_rdzen::blad::{Blad, Rodzaj};
+use jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia;
 use serde_json::Value;
 
-use jarvo_zgody::{hak_z_json, ustaw_zwrotny};
+use jarvo_zgody::{dyspozytor as dyspozytor_zgod, ustaw_zwrotny};
 
-/// Wejście: JSON `[nazwa, lista_argumentów]`. Wynik: goły JSON (alokowany przez Rust, zwolnić
-/// `jarvo_zwolnij`) albo NULL przy błędzie, panice lub błędzie wywołania zwrotnego.
+/// Wywołanie zwrotne do cienkiego styku Pythona: `[nazwa, lista_argumentów]` -> goły JSON.
+fn wywolaj_zwrotnie(
+    zwrotnie: extern "C" fn(*const c_char) -> *const c_char,
+    nazwa: &str,
+    argumenty: Value,
+) -> Result<Value, String> {
+    let zadanie = Value::Array(vec![Value::String(nazwa.to_owned()), argumenty]);
+    let tekst = serde_json::to_string(&zadanie).map_err(|_| "błąd zapisu żądania".to_owned())?;
+    let c = CString::new(tekst).map_err(|_| "NUL w żądaniu".to_owned())?;
+    // SAFETY: wywołanie zwrotne dostaje napis zakończony NUL, ważny do końca tego wywołania.
+    let odpowiedz = zwrotnie(c.as_ptr());
+    if odpowiedz.is_null() {
+        return Err("błąd wywołania zwrotnego".to_owned());
+    }
+    // SAFETY: odpowiedź Pythona to napis UTF-8 zakończony NUL, ważny do następnego wywołania;
+    // czytamy go od razu i nie zwalniamy.
+    let odpowiedz = unsafe { CStr::from_ptr(odpowiedz) };
+    let odpowiedz = odpowiedz.to_str().map_err(|_| "zły UTF-8 odpowiedzi".to_owned())?;
+    serde_json::from_str(odpowiedz).map_err(|_| "zły JSON odpowiedzi".to_owned())
+}
+
+/// Wejście: JSON `[nazwa, lista_argumentów]`. Dla zgód wynik: goły JSON (alokowany przez Rust, zwolnić
+/// `jarvo_zwolnij`) albo NULL przy błędzie, panice lub błędzie wywołania zwrotnego. Dla `wiedza.NAZWA`
+/// (dokładnie jeden argument: obiekt nazwanych parametrów): `[true, wynik]` albo
+/// `[false, [nazwa_wyjątku_Pythona, treść]]`, a NULL przy błędzie ABI.
 ///
 /// # Safety
 /// `wejscie` musi być napisem C ważnym podczas wywołania, a odpowiedź funkcji
@@ -30,24 +56,72 @@ pub unsafe extern "C" fn jarvo_hak(
         };
         let _kontekst = ustaw_zwrotny(Box::new(
             move |nazwa: &str, argumenty: Value| -> Result<Value, String> {
-                let zadanie = Value::Array(vec![Value::String(nazwa.to_owned()), argumenty]);
-                let tekst = serde_json::to_string(&zadanie).map_err(|_| "błąd zapisu żądania".to_owned())?;
-                let c = CString::new(tekst).map_err(|_| "NUL w żądaniu".to_owned())?;
-                // SAFETY: wywołanie zwrotne dostaje napis zakończony NUL, ważny do końca tego wywołania.
-                let odpowiedz = zwrotnie(c.as_ptr());
-                if odpowiedz.is_null() {
-                    return Err("błąd wywołania zwrotnego".to_owned());
-                }
-                // SAFETY: odpowiedź Pythona to napis UTF-8 zakończony NUL, ważny do następnego wywołania;
-                // czytamy go od razu i nie zwalniamy.
-                let odpowiedz = unsafe { CStr::from_ptr(odpowiedz) };
-                let odpowiedz = odpowiedz.to_str().map_err(|_| "zły UTF-8 odpowiedzi".to_owned())?;
-                serde_json::from_str(odpowiedz).map_err(|_| "zły JSON odpowiedzi".to_owned())
+                wywolaj_zwrotnie(zwrotnie, nazwa, argumenty)
             },
         ));
-        match hak_z_json(wejscie) {
-            Ok(wynik) => match CString::new(wynik) {
-                Ok(wynik) => wynik.into_raw(),
+        let zadanie: Value = match serde_json::from_str(wejscie) {
+            Ok(zadanie) => zadanie,
+            Err(_) => return std::ptr::null_mut(),
+        };
+        let Some(tablica) = zadanie.as_array() else {
+            return std::ptr::null_mut();
+        };
+        if tablica.len() != 2 {
+            return std::ptr::null_mut();
+        }
+        let Some(nazwa) = tablica[0].as_str() else {
+            return std::ptr::null_mut();
+        };
+        let Some(argumenty) = tablica[1].as_array() else {
+            return std::ptr::null_mut();
+        };
+        if nazwa.starts_with("wiedza.") {
+            if argumenty.len() != 1 || !argumenty[0].is_object() {
+                return std::ptr::null_mut();
+            }
+            let blad_abi = Cell::new(false);
+            let hermes = |nazwa_py: &str, argumenty_py: Value| -> Result<Value, Blad> {
+                match wywolaj_zwrotnie(zwrotnie, nazwa_py, argumenty_py) {
+                    Ok(wynik) => Ok(wynik),
+                    Err(tekst) => {
+                        blad_abi.set(true);
+                        Err(Blad::komunikat(Rodzaj::Runtime, tekst))
+                    }
+                }
+            };
+            let wynik = jarvo_wiedza::dyspozytor(nazwa, &argumenty[0], &hermes);
+            if wynik.is_err() && blad_abi.get() {
+                return std::ptr::null_mut();
+            }
+            let odpowiedz = match wynik {
+                Ok(wynik) => Value::Array(vec![Value::Bool(true), wynik]),
+                Err(blad) => {
+                    let nazwa_wyjatku = nazwa_wyjatku_rdzenia(&blad);
+                    let tekst = blad.to_string();
+                    Value::Array(vec![
+                        Value::Bool(false),
+                        Value::Array(vec![
+                            Value::String(nazwa_wyjatku),
+                            Value::String(tekst),
+                        ]),
+                    ])
+                }
+            };
+            let tekst = match serde_json::to_string(&odpowiedz) {
+                Ok(tekst) => tekst,
+                Err(_) => return std::ptr::null_mut(),
+            };
+            return match CString::new(tekst) {
+                Ok(tekst) => tekst.into_raw(),
+                Err(_) => std::ptr::null_mut(),
+            };
+        }
+        match dyspozytor_zgod(nazwa, argumenty) {
+            Ok(wynik) => match serde_json::to_string(&wynik) {
+                Ok(tekst) => match CString::new(tekst) {
+                    Ok(tekst) => tekst.into_raw(),
+                    Err(_) => std::ptr::null_mut(),
+                },
                 Err(_) => std::ptr::null_mut(),
             },
             Err(_) => std::ptr::null_mut(),

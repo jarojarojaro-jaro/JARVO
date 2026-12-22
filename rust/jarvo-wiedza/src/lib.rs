@@ -1,0 +1,392 @@
+//! Skrzynia wiedzy Jarva: logika wtyczki `jarvo-wiedza` bez Pythona.
+//!
+//! Styk C ABI jest w `jarvo-py/src/wtyczki.rs`; ten moduł nie zawiera `unsafe`.
+//! Wszystkie operacje `wiedza.NAZWA` przyjmują jeden obiekt JSON nazwanych argumentów.
+
+pub mod czuwanie;
+pub mod kompilacja;
+pub mod narzedzia;
+pub mod panel;
+pub mod przed;
+pub mod schemat;
+pub mod szukanie;
+pub mod wyciag;
+pub mod zapisy;
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+
+use serde_json::{Map, Value};
+
+use jarvo_rdzen::blad::{Blad, Rodzaj};
+use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
+use jarvo_skarbiec::indeks::Indeks;
+use jarvo_skarbiec::skarbiec::Skarbiec;
+use jarvo_skarbiec::wektory::KlientWektorow;
+
+/// Wywołanie zwrotne z Rusta do cienkiego styku Pythona: `[nazwa, lista_argumentów]` -> goły JSON.
+pub type Hermes<'a> = dyn Fn(&str, Value) -> Result<Value, Blad> + 'a;
+
+#[derive(Debug)]
+struct Instancja {
+    profil: przed::Profil,
+    wyciag: wyciag::Wyciag,
+}
+
+static NASTEPNY_ID: AtomicU64 = AtomicU64::new(1);
+static INSTANCJE: LazyLock<Mutex<HashMap<u64, Arc<Mutex<Instancja>>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+static PUSTY_OBIEKT: LazyLock<Value> = LazyLock::new(|| Value::Object(Map::new()));
+
+fn tekst_opcjonalny(mapa: &Map<String, Value>, klucz: &str) -> String {
+    match mapa.get(klucz) {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(s)) => s.clone(),
+        Some(v) if prawdziwa(v) => tekst_pythona(v),
+        Some(_) => String::new(),
+    }
+}
+
+fn tekst_wymagany<'a>(mapa: &'a Map<String, Value>, klucz: &str) -> Result<&'a str, Blad> {
+    match mapa.get(klucz) {
+        Some(Value::String(s)) => Ok(s.as_str()),
+        Some(v) => Err(Blad::komunikat(
+            Rodzaj::ZlyTyp,
+            format!("argument {klucz} musi być tekstem, jest {}", typ_pythona(v)),
+        )),
+        None => Err(Blad::komunikat(
+            Rodzaj::ZlyTyp,
+            format!("brak argumentu: {klucz}"),
+        )),
+    }
+}
+
+fn pod_wartosc<'a>(mapa: &'a Map<String, Value>, klucz: &str) -> Result<&'a Value, Blad> {
+    match mapa.get(klucz) {
+        None | Some(Value::Null) => Ok(&*PUSTY_OBIEKT),
+        Some(v) if v.is_object() => Ok(v),
+        Some(v) => Err(Blad::komunikat(
+            Rodzaj::ZlyTyp,
+            format!("argument {klucz} musi być obiektem, jest {}", typ_pythona(v)),
+        )),
+    }
+}
+
+fn id_arg(mapa: &Map<String, Value>) -> Result<u64, Blad> {
+    match mapa.get("id") {
+        Some(Value::Number(n)) => {
+            if let Some(u) = n.as_u64() {
+                Ok(u)
+            } else if let Some(i) = n.as_i64() {
+                u64::try_from(i).map_err(|_| {
+                    Blad::komunikat(Rodzaj::ZlaWartosc, "id musi być liczbą nieujemną")
+                })
+            } else {
+                Err(Blad::komunikat(
+                    Rodzaj::ZlaWartosc,
+                    "id musi być liczbą całkowitą",
+                ))
+            }
+        }
+        Some(v) => Err(Blad::komunikat(
+            Rodzaj::ZlyTyp,
+            format!("id musi być liczbą, jest {}", typ_pythona(v)),
+        )),
+        None => Err(Blad::komunikat(Rodzaj::ZlyTyp, "brak argumentu: id")),
+    }
+}
+
+fn limit_arg(mapa: &Map<String, Value>) -> Result<usize, Blad> {
+    match mapa.get("limit") {
+        None | Some(Value::Null) => Ok(5),
+        Some(Value::Number(n)) => {
+            if let Some(i) = n.as_i64() {
+                Ok(usize::try_from(i.max(0)).unwrap_or(usize::MAX))
+            } else if let Some(u) = n.as_u64() {
+                Ok(usize::try_from(u).unwrap_or(usize::MAX))
+            } else {
+                Err(Blad::komunikat(
+                    Rodzaj::ZlaWartosc,
+                    "limit musi być liczbą całkowitą",
+                ))
+            }
+        }
+        Some(v) if prawdziwa(v) => {
+            let tekst = tekst_pythona(v);
+            match tekst.trim().parse::<i64>() {
+                Ok(i) => Ok(usize::try_from(i.max(0)).unwrap_or(usize::MAX)),
+                Err(_) => Err(Blad::komunikat(
+                    Rodzaj::ZlaWartosc,
+                    format!("limit musi być liczbą całkowitą, jest {tekst}"),
+                )),
+            }
+        }
+        Some(_) => Ok(0),
+    }
+}
+
+fn pomin_tozsamosc_arg(mapa: &Map<String, Value>) -> String {
+    match mapa.get("pomin_tozsamosc") {
+        Some(Value::Bool(true)) => "jarvo".to_owned(),
+        Some(Value::Bool(false)) | None | Some(Value::Null) => String::new(),
+        Some(Value::String(s)) => s.clone(),
+        Some(v) if prawdziwa(v) => tekst_pythona(v),
+        Some(_) => String::new(),
+    }
+}
+
+fn stan_domyslny(root: &Path) -> PathBuf {
+    if let Some(v) = std::env::var_os("JARVO_STATE_DIR").filter(|v| !v.is_empty()) {
+        return PathBuf::from(v);
+    }
+    let root_abs =
+        jarvo_rdzen::system::realpath(root.as_os_str()).unwrap_or_else(|_| root.to_path_buf());
+    root_abs
+        .parent()
+        .map_or_else(|| PathBuf::from("state"), |p| p.join("state"))
+}
+
+fn skarbiec_z_mapy(mapa: &Map<String, Value>) -> Result<Skarbiec, Blad> {
+    let root = tekst_wymagany(mapa, "skarbiec")?;
+    let stan = match mapa.get("stan") {
+        Some(Value::String(s)) if !s.is_empty() => PathBuf::from(s.as_str()),
+        None | Some(Value::Null) | Some(Value::String(_)) => stan_domyslny(Path::new(root)),
+        Some(v) => {
+            return Err(Blad::komunikat(
+                Rodzaj::ZlyTyp,
+                format!("argument stan musi być tekstem, jest {}", typ_pythona(v)),
+            ));
+        }
+    };
+    Skarbiec::nowy(Path::new(root), &stan)
+}
+
+fn sciezka_opcjonalna(mapa: &Map<String, Value>, klucz: &str) -> Result<Option<PathBuf>, Blad> {
+    match mapa.get(klucz) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) if s.is_empty() => Ok(None),
+        Some(Value::String(s)) => Ok(Some(PathBuf::from(s.as_str()))),
+        Some(v) => Err(Blad::komunikat(
+            Rodzaj::ZlyTyp,
+            format!("argument {klucz} musi być ścieżką, jest {}", typ_pythona(v)),
+        )),
+    }
+}
+
+fn init_instancja(
+    args: &Value,
+    mapa: &Map<String, Value>,
+    hermes: &Hermes<'_>,
+) -> Result<Value, Blad> {
+    let home = tekst_opcjonalny(mapa, "home");
+    let sid = tekst_opcjonalny(mapa, "sid");
+    let kontekst = {
+        let t = tekst_opcjonalny(mapa, "kontekst");
+        if t.is_empty() {
+            "primary".to_owned()
+        } else {
+            t
+        }
+    };
+    let platforma = tekst_opcjonalny(mapa, "platforma");
+    let mut profil = przed::Profil::nowy(Path::new(home.as_str()), &sid, &kontekst, &platforma)?;
+    let mut wyciag = wyciag::Wyciag::default();
+    wyciag.hak(&mut profil, "initialize", args, hermes)?;
+    let id = NASTEPNY_ID.fetch_add(1, Ordering::Relaxed);
+    let instancja = Arc::new(Mutex::new(Instancja { profil, wyciag }));
+    INSTANCJE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(id, instancja);
+    Ok(Value::from(id))
+}
+
+fn shutdown_instancja(mapa: &Map<String, Value>) -> Result<Value, Blad> {
+    let id = id_arg(mapa)?;
+    let _usunieta = {
+        let mut rejestr = INSTANCJE.lock().unwrap_or_else(|e| e.into_inner());
+        rejestr.remove(&id)
+    };
+    Ok(Value::Null)
+}
+
+fn profil_metoda(mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value, Blad> {
+    let id = id_arg(mapa)?;
+    let nazwa = tekst_wymagany(mapa, "nazwa")?;
+    let args_metody_val = pod_wartosc(mapa, "args")?;
+    let Some(args_metody) = args_metody_val.as_object() else {
+        return Err(Blad::komunikat(
+            Rodzaj::ZlyTyp,
+            "argument args musi być obiektem",
+        ));
+    };
+    let instancja = {
+        let rejestr = INSTANCJE.lock().unwrap_or_else(|e| e.into_inner());
+        rejestr.get(&id).cloned().ok_or_else(|| {
+            Blad::komunikat(Rodzaj::ZlaWartosc, format!("nieznana instancja: {id}"))
+        })?
+    };
+    let mut straz = instancja.lock().unwrap_or_else(|e| e.into_inner());
+    let Instancja { profil, wyciag } = &mut *straz;
+    match nazwa {
+        "system_prompt_block" => Ok(Value::String(profil.system_prompt_block()?)),
+        "prefetch" => {
+            let query = tekst_wymagany(args_metody, "query")?;
+            let session_id = tekst_opcjonalny(args_metody, "session_id");
+            Ok(Value::String(
+                profil.prefetch(query, session_id.as_str(), hermes)?,
+            ))
+        }
+        "get_tool_schemas" => narzedzia::schemas(&*profil, hermes),
+        "handle_tool_call" => {
+            let tool_name = tekst_wymagany(args_metody, "tool_name")?;
+            let tool_args = pod_wartosc(args_metody, "args")?;
+            narzedzia::narzedzie(&mut *profil, tool_name, tool_args, hermes)
+        }
+        "on_session_switch" => {
+            let nowa = tekst_opcjonalny(args_metody, "new_session_id");
+            profil.on_session_switch(nowa.as_str());
+            Ok(Value::Null)
+        }
+        _ => wyciag.hak(&mut *profil, nazwa, args_metody_val, hermes),
+    }
+}
+
+fn hak_op(mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value, Blad> {
+    let home = tekst_opcjonalny(mapa, "home");
+    let nazwa = tekst_wymagany(mapa, "nazwa")?;
+    let args_haka = pod_wartosc(mapa, "args")?;
+    let home = Path::new(home.as_str());
+    match nazwa {
+        "tik_kompilacji" | "on_kanban_dispatch_tick" => narzedzia::tik_kompilacji(home, hermes),
+        "karta_zamknieta" | "kanban_task_completed" => {
+            narzedzia::karta_zamknieta(home, args_haka, hermes)
+        }
+        "straznik" | "pre_tool_call" | "przed_tura" | "po_odpowiedzi" | "blokada_z_budzenia"
+        | "powod_needs_input" | "przed_zapytaniem" | "pre_api_request" | "po_zapytaniu"
+        | "post_api_request" | "api_request_error" | "karta_z_bazy" | "_karta_z_bazy"
+        | "limit_generacji" | "_limit_generacji" | "bez_etapu_oceny" | "_bez_etapu_oceny"
+        | "sprawdz_zamkniecie_karty" | "_sprawdz_zamkniecie_karty" | "budzet_wzroku"
+        | "_budzet_wzroku" | "budzet_researchu" | "_budzet_researchu" | "poza_zakresem_marki"
+        | "_poza_zakresem_marki" | "zapis_w_skarbcu" | "_zapis_w_skarbcu" | "dziury_w_wyniku"
+        | "_dziury_w_wyniku" | "numer_karty" | "_numer_karty" | "ciemne" | "rutyny_czekaja" => {
+            czuwanie::hak(home, nazwa, args_haka, hermes)
+        }
+        _ => wyciag::hak(home, nazwa, args_haka, hermes),
+    }
+}
+
+fn panel_op(mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value, Blad> {
+    let sk = skarbiec_z_mapy(mapa)?;
+    let dane = sciezka_opcjonalna(mapa, "dane")?;
+    let operacja = tekst_wymagany(mapa, "operacja")?;
+    let args_panelu = pod_wartosc(mapa, "args")?;
+    let mut ix = Indeks::nowy(sk)?;
+    let wynik = panel::panel(&mut ix, dane.as_deref(), operacja, args_panelu, hermes);
+    ix.zamknij();
+    wynik
+}
+
+fn kompiluj_op(mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value, Blad> {
+    let sk = skarbiec_z_mapy(mapa)?;
+    let args_kompilacji = pod_wartosc(mapa, "args")?;
+    kompilacja::kompiluj(&sk, args_kompilacji, hermes)
+}
+
+fn schemat_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
+    let home = tekst_opcjonalny(mapa, "home");
+    let args_schematu = pod_wartosc(mapa, "args")?;
+    schemat::schemat(Path::new(home.as_str()), args_schematu)
+}
+
+fn korzen_danych_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
+    let home = tekst_opcjonalny(mapa, "home");
+    let korzen = panel::korzen_danych(&home);
+    Ok(Value::String(tekst_sciezki(&korzen)))
+}
+
+fn ocena_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
+    let sk = skarbiec_z_mapy(mapa)?;
+    let zestaw = match mapa.get("zestaw") {
+        Some(Value::Array(a)) => a.as_slice(),
+        _ => {
+            return Err(Blad::komunikat(
+                Rodzaj::ZlaWartosc,
+                "zestaw to lista [{\"pytanie\": \"...\", \"wzor\": [\"ścieżka notatki\", ...]}]",
+            ));
+        }
+    };
+    let limit = limit_arg(mapa)?;
+    let pomin = pomin_tozsamosc_arg(mapa);
+    let mut ix = Indeks::nowy(sk)?;
+    let wynik = (|| -> Result<Value, Blad> {
+        let opcje: szukanie::Szukanie<'_> = szukanie::Szukanie {
+            limit,
+            ..Default::default()
+        };
+        szukanie::ocena(&mut ix, zestaw, opcje, &pomin)
+    })();
+    ix.zamknij();
+    wynik
+}
+
+fn indeksuj_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
+    let sk = skarbiec_z_mapy(mapa)?;
+    let mut ix = Indeks::nowy(sk.clone())?;
+    let wynik = (|| -> Result<Value, Blad> {
+        let mut ostrzezenia = |tekst: &str| eprintln!("{tekst}");
+        let r = ix.odswiez(false, &mut ostrzezenia)?;
+        jarvo_skarbiec::indeks::zbuduj_index(&sk, &mut ix)?;
+        jarvo_skarbiec::indeks::odswiez_listy_hubow(&sk, &mut ix)?;
+        ix.odswiez(false, &mut ostrzezenia)?;
+        if let Err(e) = ix.porzadkuj_fts() {
+            eprintln!("wiedza: porządki indeksu FTS5 nieudane: {e}");
+        }
+        let klient = KlientWektorow::nowy(&sk.stan, Some(120.0));
+        let _ = ix.odswiez_wektory(&klient, None, 0.0)?;
+        Ok(r)
+    })();
+    ix.zamknij();
+    wynik
+}
+
+fn zapisz_szkic_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
+    let sk = skarbiec_z_mapy(mapa)?;
+    let args_szkicu = pod_wartosc(mapa, "args")?;
+    let rel = zapisy::zapisz_szkic(&sk, args_szkicu)?;
+    Ok(Value::String(rel))
+}
+
+/// Dyspozytor operacji wiedzy (`wiedza.NAZWA` albo sama `NAZWA`): waliduje nazwę i argumenty,
+/// błędy API zwraca jako `Err(Blad)`.
+pub fn dyspozytor(nazwa: &str, args: &Value, hermes: &Hermes<'_>) -> Result<Value, Blad> {
+    let operacja = nazwa.strip_prefix("wiedza.").unwrap_or(nazwa);
+    let Some(mapa) = args.as_object() else {
+        return Err(Blad::komunikat(
+            Rodzaj::ZlyTyp,
+            "argumenty operacji muszą być obiektem",
+        ));
+    };
+    match operacja {
+        "init" => init_instancja(args, mapa, hermes),
+        "shutdown" => shutdown_instancja(mapa),
+        "profil" => profil_metoda(mapa, hermes),
+        "hak" => hak_op(mapa, hermes),
+        "panel" => panel_op(mapa, hermes),
+        "kompiluj" => kompiluj_op(mapa, hermes),
+        "schemat" => schemat_op(mapa),
+        "schemat_narzedzia" => Ok(schemat::schemat_narzedzia()),
+        "korzen_danych" => korzen_danych_op(mapa),
+        "ocena" => ocena_op(mapa),
+        "indeksuj" => indeksuj_op(mapa),
+        "zapisz_szkic" => zapisz_szkic_op(mapa),
+        _ => Err(Blad::komunikat(
+            Rodzaj::ZlaWartosc,
+            format!("nieznana operacja wiedzy: {nazwa}"),
+        )),
+    }
+}
