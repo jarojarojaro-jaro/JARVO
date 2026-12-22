@@ -2257,25 +2257,42 @@ fn te_same(a: &Arc<Vec<Value>>, b: &Arc<Vec<Value>>) -> bool {
     Arc::ptr_eq(a, b) || a == b
 }
 
-/// Przebiegi, przy których pozycje sprzed granicy wznowienia zostają takie same: różnić się mogą tylko kroki
-/// przebiegu policzone już za granicą.
-fn te_same_przed_granica(stare: &[Value], nowe: &[Value], granica: &Wznow) -> bool {
-    let bez_krokow = |p: &Value, q: &Value| -> bool {
-        let (Value::Object(p), Value::Object(q)) = (p, q) else {
-            return false;
-        };
-        p.len() == q.len() && p.iter().all(|(k, v)| k == "kroki" || q.get(k) == Some(v))
+/// Czy przebieg na pewno nie dotyczy wierszy sprzed granicy wznowienia: jeszcze nie wysłany albo wysłany po niej.
+fn po_granicy(p: &Value, granica: &Wznow) -> bool {
+    let jest = |klucz| pole(p, klucz).is_some_and(|v| !v.is_null());
+    let wyslany_po = || {
+        pole(p, "wyslany_at")
+            .and_then(Value::as_f64)
+            .is_some_and(|ts| ts - OKNO_SHA > granica.ts)
     };
-    stare.len() == nowe.len()
-        && stare.iter().zip(nowe).all(|(p, q)| {
-            p == q
-                || bez_krokow(p, q) && {
-                    let id = pole(q, "id").map(tekst_lub_pusty_val).unwrap_or_default();
-                    let ile = granica.licznik.get(&id).map_or(0, |n| *n as usize);
-                    let (stare, nowe) = (tablica(pole(p, "kroki")), tablica(pole(q, "kroki")));
-                    (0..ile).all(|n| stare.get(n) == nowe.get(n))
-                }
-        })
+    !pole(p, "dopisany_do").is_some_and(prawdziwa) && (!jest("wyslany_at") && !jest("user_msg_id") || wyslany_po())
+}
+
+/// Przebiegi, przy których pozycje sprzed granicy wznowienia zostają takie same: doszły albo zmieniły się tylko
+/// przebiegi zza granicy, a w tym, który trwa, tylko kroki policzone już za nią.
+fn te_same_przed_granica(stare: &[Value], nowe: &[Value], granica: &Wznow) -> bool {
+    let id = |p: &Value| pole(p, "id").map(tekst_lub_pusty_val).unwrap_or_default();
+    let bez_krokow = |p: &Value, q: &Value| match (p, q) {
+        (Value::Object(p), Value::Object(q)) => {
+            p.len() == q.len() && p.iter().all(|(k, v)| k == "kroki" || q.get(k) == Some(v))
+        }
+        _ => false,
+    };
+    let te_same_kroki = |p: &Value, q: &Value| {
+        let ile = granica.licznik.get(&id(q)).map_or(0, |n| *n as usize);
+        let (stare, nowe) = (tablica(pole(p, "kroki")), tablica(pole(q, "kroki")));
+        (0..ile).all(|n| stare.get(n) == nowe.get(n))
+    };
+    let znane: HashMap<String, &Value> = stare.iter().map(|p| (id(p), p)).collect();
+    let mut wspolnych = 0;
+    let zgodne = nowe.iter().all(|q| match znane.get(&id(q)) {
+        Some(p) => {
+            wspolnych += 1;
+            *p == q || bez_krokow(p, q) && te_same_kroki(p, q) || po_granicy(p, granica) && po_granicy(q, granica)
+        }
+        None => po_granicy(q, granica),
+    });
+    zgodne && wspolnych == stare.len()
 }
 
 fn ta_sama_sesje<K: PartialEq>(stara: &[SesjaCache<K>], nowe: &[SesjaLinii<K>]) -> bool {
@@ -2355,7 +2372,7 @@ fn ogon<C: Kontekst>(
             j.obiekty.as_slice() == obiekty.as_slice()
                 && j.wartosci.as_slice() == wartosci.as_slice()
                 && w.is_some_and(|w| te_same_przed_granica(&j.przebiegi, przebiegi, w))
-                && te_same(&j.wpisy, wpisy_lista)
+                && wpisy_lista.starts_with(&j.wpisy)
                 && tylko_dopisek(&j.linia, linia)
         });
     if mozliwy && let Some(w) = w {
@@ -3873,6 +3890,10 @@ mod testy {
             true
         }
 
+        fn wiersze_niezmienne(&self) -> bool {
+            true
+        }
+
         fn id_obiekty(&mut self) -> Result<[Self::Klucz; 4], Self::Blad> {
             Ok([1, 2, 3, 4])
         }
@@ -4132,6 +4153,105 @@ mod testy {
         assert_eq!(pole(&inf, "od_ponownie").and_then(Value::as_i64), Some(0));
         assert_eq!(pozycje[0].pole("rodzaj").and_then(Value::as_str), Some("kroki"));
         assert_eq!(pozycje[1].pole("rodzaj").and_then(Value::as_str), Some("agent"));
+    }
+
+    /// Losowe tury (nowe wiadomości, kroki, czasy, dopiski, końce i zmiany starych przebiegów): oś dopisywana po
+    /// każdym zdarzeniu jest taka sama jak liczona od zera.
+    #[test]
+    fn os_po_kazdym_zdarzeniu_jak_liczona_od_zera() {
+        for ziarno in 1u64..40 {
+            let mut stan = ziarno.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let mut los = |n: usize| {
+                stan ^= stan << 13;
+                stan ^= stan >> 7;
+                stan ^= stan << 17;
+                (stan % n as u64) as usize
+            };
+            let mut c = TestKontekst::default();
+            let pamieci: Pamieci<u64> = Pamieci::nowe();
+            let (mut wiersze, mut przebiegi, mut wpisy): (Vec<Value>, Vec<Value>, Vec<Value>) = Default::default();
+            let mut ts = 1000.0;
+            for krok in 0..160i64 {
+                ts += [0.1, 1.0, 5.0][los(3)];
+                let nr = wiersze.len() as i64 + 1;
+                let ostatni = przebiegi.len().checked_sub(1);
+                match (los(10), ostatni) {
+                    (0, _) | (_, None) => {
+                        let id = format!("p{}", przebiegi.len());
+                        wpisy.push(json!({"id": format!("e{id}"), "tryb": "czat", "dane": {"czat": los(2) == 0}}));
+                        przebiegi.push(json!({"id": id, "agent": "web", "rola": "rozmowa", "stan": "kolejka",
+                            "wpis_id": format!("e{id}"), "wyslany_at": null, "user_msg_id": null, "kroki": [],
+                            "dopisany_do": null, "payload": {"prosba": "tak"}, "payload_sha": sha_projekcji("tak")}));
+                    }
+                    (1, Some(i)) if przebiegi[i]["wyslany_at"].is_null() => {
+                        przebiegi[i]["stan"] = json!("pracuje");
+                        przebiegi[i]["wyslany_at"] = json!(ts);
+                        wiersze.push(wiersz(nr, "user", "tak", ts + 0.05, vec![]));
+                        if los(2) == 0 {
+                            przebiegi[i]["user_msg_id"] = json!(nr);
+                        }
+                    }
+                    (2..=4, Some(i)) => {
+                        let id = format!("c{nr}");
+                        wiersze.push(wiersz(
+                            nr,
+                            "assistant",
+                            ["", "Robię"][los(2)],
+                            ts,
+                            vec![(
+                                "tool_calls",
+                                json!([{"id": id, "function": {"name": "terminal", "arguments": "{}"}}]),
+                            )],
+                        ));
+                        if los(3) > 0 {
+                            let kroki = przebiegi[i]["kroki"].as_array_mut().unwrap();
+                            kroki.push(json!({"narzedzie": "terminal", "czas_ms": null}));
+                        }
+                    }
+                    (5, Some(i)) => {
+                        let kroki = przebiegi[i]["kroki"].as_array_mut().unwrap();
+                        let ile = kroki.len();
+                        if ile > 0 {
+                            kroki[los(ile)]["czas_ms"] = json!(krok);
+                        }
+                    }
+                    (6, _) => {
+                        let bez_wyniku = wiersze.iter().rev().find_map(|w| w["tool_calls"][0]["id"].as_str());
+                        let id = bez_wyniku.unwrap_or("brak").to_owned();
+                        wiersze.push(wiersz(nr, "tool", "wynik", ts, vec![("tool_call_id", json!(id))]));
+                    }
+                    (7, _) => wiersze.push(wiersz(nr, "assistant", "Gotowe", ts, vec![])),
+                    (8, Some(i)) => {
+                        let i = if los(4) == 0 { los(i + 1) } else { i };
+                        przebiegi[i]["stan"] = json!(["ukonczone", "zatrzymane"][los(2)]);
+                    }
+                    _ => wiersze.push(wiersz(nr, "user", ["tak", "inne"][los(2)], ts, vec![])),
+                }
+                let mut spakowane = Wiersze::default();
+                spakowane.dopisz(&wiersze);
+                let linia = Linia {
+                    sesje: vec![SesjaLinii {
+                        sesja_id: json!("s1"),
+                        stan: json!("ok"),
+                        wiersze: Arc::new(spakowane),
+                        id_wierszy: Some(wiersze.len() as u64),
+                        wiersze_id: Arc::new((0..wiersze.len()).collect()),
+                    }],
+                };
+                let (przebiegi, wpisy) = (Arc::new(przebiegi.clone()), Arc::new(wpisy.clone()));
+                let wpisy_id = WpisyId::nowy(&wpisy).unwrap();
+                let mut os = |pamieci: &Pamieci<u64>| {
+                    let (pozycje, inf) = wydanie(
+                        &mut c, pamieci, "web", "rozmowa", &linia, &przebiegi, &wpisy_id, "w", &wpisy, None, false,
+                        None,
+                    )
+                    .unwrap();
+                    let pozycje: Vec<Value> = pozycje.iter().map(|p| p.rozpakuj().do_value()).collect();
+                    (pozycje, inf)
+                };
+                assert_eq!(os(&pamieci), os(&Pamieci::nowe()), "ziarno {ziarno}, zdarzenie {krok}");
+            }
+        }
     }
 
     #[test]
