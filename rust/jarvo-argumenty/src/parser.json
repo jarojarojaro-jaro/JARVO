@@ -3518,7 +3518,7 @@
               "pomoc": "Komputer Jarva: przeglądarka Jarva (on, off, status, …)",
               "parser": {
                 "prog": "jarvo komputer",
-                "opis": "Argumenty idą do jarvo/komputer.py (jarvo komputer --help).",
+                "opis": "Argumenty idą do polecenia Komputera (jarvo komputer --help).",
                 "skroty": true,
                 "wykluczenia": [],
                 "grupy": []
