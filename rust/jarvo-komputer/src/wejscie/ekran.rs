@@ -47,17 +47,41 @@ pub(crate) struct EkranNatywny {
     plik_pauzy: PathBuf,
     pauza: Mutex<Option<Map<String, Value>>>,
     stan_sesji: Mutex<StanEkranu>,
+    zajete_s: f64,
+    limit_dzialan: usize,
 }
 
 impl EkranNatywny {
     pub(crate) fn nowy(sterownik: Arc<Mutex<Option<Arc<Sterownik>>>>, plik_pauzy: PathBuf) -> Self {
-        let pauza = Self::wczytaj(&plik_pauzy);
+        Self::nowy_z_ustawieniami(sterownik, plik_pauzy, ZAJETE_S, LIMIT_DZIALAN, true)
+    }
+
+    pub(crate) fn nowy_z_ustawieniami(
+        sterownik: Arc<Mutex<Option<Arc<Sterownik>>>>,
+        plik_pauzy: PathBuf,
+        zajete_s: f64,
+        limit_dzialan: usize,
+        czytaj_pauze: bool,
+    ) -> Self {
+        let pauza = if czytaj_pauze {
+            Self::wczytaj(&plik_pauzy)
+        } else {
+            None
+        };
         Self {
             dostepnosc: DostepnoscNatywna::nowa(sterownik),
             plik_pauzy,
             pauza: Mutex::new(pauza),
             stan_sesji: Mutex::new(StanEkranu::default()),
+            zajete_s,
+            limit_dzialan,
         }
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn ustaw_stale(&mut self, zajete_s: f64, limit_dzialan: usize) {
+        self.zajete_s = zajete_s;
+        self.limit_dzialan = limit_dzialan;
     }
 
     fn wczytaj(plik_pauzy: &Path) -> Option<Map<String, Value>> {
@@ -240,7 +264,7 @@ impl EkranNatywny {
         let z = stan.zajete.clone();
         let trzyma = z
             .as_ref()
-            .map(|(_, t, _)| pauza || teraz - *t < ZAJETE_S)
+            .map(|(_, t, _)| pauza || teraz - *t < self.zajete_s)
             .unwrap_or(false);
         let czekajace: Vec<KluczEkranu> = stan.kolejka.keys().cloned().collect();
         let przed: Vec<KluczEkranu> = match czekajace.iter().position(|k| k == klucz) {
@@ -252,7 +276,7 @@ impl EkranNatywny {
             let (przez, temu, za) = if trzyma {
                 let (_, t, opis_z) = z.as_ref().unwrap();
                 let temu = teraz - *t;
-                let za = if pauza { None } else { Some(ZAJETE_S - temu) };
+                let za = if pauza { None } else { Some(self.zajete_s - temu) };
                 (opis_z.clone(), temu, za)
             } else {
                 let termin = stan.kolejka.get(&przed[0]).copied().unwrap_or(teraz);
@@ -260,7 +284,7 @@ impl EkranNatywny {
             };
             if stan.kolejka.contains_key(klucz) || stan.kolejka.len() < MAKS_KOLEJKA {
                 let biezacy = stan.kolejka.get(klucz).copied().unwrap_or(0.0);
-                let nowy = teraz + za.unwrap_or(ZAJETE_S) + KOLEJKA_S;
+                let nowy = teraz + za.unwrap_or(self.zajete_s) + KOLEJKA_S;
                 let termin = if biezacy > nowy { biezacy } else { nowy };
                 stan.kolejka.insert(klucz.clone(), termin);
             }
@@ -296,6 +320,22 @@ impl EkranNatywny {
         }
     }
 
+    /// Wynik `zajmij` jako słownik JSON dla próby starego wejścia (te same pola co w Pythonie).
+    #[allow(dead_code)]
+    pub(crate) fn zajmij_wynik(&self, klucz: &KluczEkranu, opis: &str, widok: bool) -> Option<Value> {
+        match self.zajmij(klucz, opis, widok) {
+            None => None,
+            Some(WynikZajecia::Zmieniony(opis)) => Some(json!({"zmieniony": opis})),
+            Some(WynikZajecia::Zajete { przez, temu, za, kolejka, wolny }) => Some(json!({
+                "przez": przez,
+                "temu": temu,
+                "za": za,
+                "kolejka": kolejka,
+                "wolny": wolny,
+            })),
+        }
+    }
+
     /// Koniec ostatniej sesji grupy: ekran wolny od razu.
     pub(crate) fn zwolnij(&self, klucz: &KluczEkranu) {
         let teraz = czas();
@@ -323,7 +363,7 @@ impl EkranNatywny {
                 break;
             }
         }
-        if stan.dzialania.len() >= LIMIT_DZIALAN {
+        if stan.dzialania.len() >= self.limit_dzialan {
             return true;
         }
         stan.dzialania.push_back(teraz);
