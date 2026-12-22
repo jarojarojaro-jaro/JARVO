@@ -1,0 +1,20 @@
+[package]
+name = "jarvo-pulpit"
+description = "Logika wtyczki jarvo-pulpit (zamek, program z manifestu, wynik i zapis zrzutu, dostępność nowego silnika)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64.workspace = true
+getrandom.workspace = true
+jarvo-fundament.workspace = true
+jarvo-logika-instalacji.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[lints]
+workspace = true

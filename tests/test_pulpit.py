@@ -181,10 +181,11 @@ def test_obsluz_zajete_i_zla_akcja(wtyczka, monkeypatch):
 
 @pytest.mark.posix_only
 def test_rozmowa_z_silnikiem_atrapa(wtyczka, tmp_path, monkeypatch):
-    """Wtyczka ↔ silnik: wiersz gotowości, polecenie z id i odpowiedź; zobacz wraca jako obraz."""
-    atrapa = tmp_path / "silnik.py"
-    atrapa.write_text(textwrap.dedent("""
+    """Wtyczka ↔ silnik: wywołanie `jarvo skrypt silnik <ekran>`, wiersz gotowości, polecenie z id i odpowiedź."""
+    atrapa = tmp_path / "jarvo"
+    atrapa.write_text(f"#!{sys.executable}\n" + textwrap.dedent("""
         import json, sys
+        assert sys.argv[1:3] == ["skrypt", "silnik"], sys.argv
         print(json.dumps({"ok": True, "gotowy": True}), flush=True)
         for linia in sys.stdin:
             p = json.loads(linia)
@@ -194,8 +195,8 @@ def test_rozmowa_z_silnikiem_atrapa(wtyczka, tmp_path, monkeypatch):
                 odp.update(obraz="QUJD", szer=1280, wys=720)
             print(json.dumps(odp, ensure_ascii=False), flush=True)
     """), encoding="utf-8")
-    monkeypatch.setattr(wtyczka, "SILNIK", atrapa)
-    monkeypatch.setattr(wtyczka, "PYTHON_SYSTEMU", sys.executable)
+    atrapa.chmod(0o755)
+    monkeypatch.setenv("JARVO_PULPIT_BIN", str(atrapa))
     monkeypatch.setenv("HERMES_HOME", str(tmp_path / "hh"))
     try:
         assert wtyczka.obsluz({"akcja": "okna"}) == "akcja okna"
@@ -204,6 +205,38 @@ def test_rozmowa_z_silnikiem_atrapa(wtyczka, tmp_path, monkeypatch):
         assert wtyczka.obsluz({"akcja": "klik", "numer": 3}, session_id="s1") == "akcja klik"
     finally:
         wtyczka._koniec()
+
+
+@pytest.mark.posix_only
+def test_dostepny_nowego_silnika(wtyczka, tmp_path, monkeypatch):
+    """dostepny() sprawdza binarkę jarvo, ekran X11 i gi bez wymagania /usr/bin/python3 ani silnik.py."""
+    binarka = tmp_path / "jarvo"
+    binarka.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    binarka.chmod(0o755)
+    venv = tmp_path / "venv"
+    gi = venv / "lib" / "python3.12" / "site-packages" / "gi"
+    gi.mkdir(parents=True)
+    (gi / "__init__.py").write_text("", encoding="utf-8")
+    py = venv / "bin" / "python3"
+    py.parent.mkdir(parents=True)
+    py.write_text("", encoding="utf-8")
+
+    monkeypatch.setenv("JARVO_PULPIT_BIN", str(binarka))
+    monkeypatch.setenv("JARVO_PULPIT_DISPLAY", ":99")
+    monkeypatch.setenv("JARVO_HERMES_PYTHON", str(py))
+    assert wtyczka.dostepny() is True
+
+    monkeypatch.setenv("JARVO_PULPIT_BIN", str(tmp_path / "brak-jarvo"))
+    assert wtyczka.dostepny() is False
+
+    monkeypatch.setenv("JARVO_PULPIT_BIN", str(binarka))
+    pusty_venv = tmp_path / "pusty-venv"
+    pusty_py = pusty_venv / "bin" / "python3"
+    pusty_py.parent.mkdir(parents=True)
+    pusty_py.write_text("", encoding="utf-8")
+    (pusty_venv / "pyvenv.cfg").write_text("include-system-site-packages = false\n", encoding="utf-8")
+    monkeypatch.setenv("JARVO_HERMES_PYTHON", str(pusty_py))
+    assert wtyczka.dostepny() is False
 
 
 @pytest.mark.posix_only
