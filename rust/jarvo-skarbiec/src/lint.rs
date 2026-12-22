@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::Path;
 
-use regex::Regex;
+use fancy_regex::Regex as FancyRegex;
 use serde_json::{Map, Value};
 use unicode_normalization::UnicodeNormalization;
 
@@ -64,17 +64,17 @@ fn norm_komunikatu(s: &str) -> String {
         .to_lowercase()
 }
 
-fn wzorzec_sygnatury(s: &str) -> Option<Regex> {
+fn wzorzec_sygnatury(s: &str) -> Option<FancyRegex> {
     let s = s.trim();
     if s.chars().count() > 2 && s.starts_with('/') && s.ends_with('/') {
         let wnetrze = &s[1..s.len() - 1];
-        return Regex::new(&format!("(?i){wnetrze}")).ok();
+        return FancyRegex::new(&format!("(?i){wnetrze}")).ok();
     }
     let norm = norm_komunikatu(s);
     if norm.is_empty() {
         None
     } else {
-        Regex::new(&regex::escape(&norm)).ok()
+        FancyRegex::new(&regex::escape(&norm)).ok()
     }
 }
 
@@ -629,4 +629,22 @@ pub fn lint(sk: &Skarbiec, ix: &mut Indeks) -> Result<Value, Blad> {
         let _ = przenosne::zapisz_tekst(&cel, &tresc, None);
     }
     Ok(Value::Object(raport))
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn sygnatura_z_repo_z_ujemnym_spojrzeniem_jest_poprawna() {
+        let wzor = r#"/(decyzj\w* właściciela|właściciel zdecydował|zgod\w* właściciela)(?![^"]{0,60}")/"#;
+        assert!(wzorzec_sygnatury(wzor).is_some());
+    }
+
+    #[test]
+    fn sygnatura_z_bledna_skladnia_to_blad() {
+        assert!(wzorzec_sygnatury("/(niedomkniety/").is_none());
+        assert!(wzorzec_sygnatury("/(?!/").is_none());
+        assert!(wzorzec_sygnatury("/[a-/").is_none());
+    }
 }
