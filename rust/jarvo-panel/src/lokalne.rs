@@ -12,7 +12,7 @@ use std::fs;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{IpAddr, Ipv4Addr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -31,10 +31,8 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst as ftekst;
 use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_logika_instalacji::lokalny_instalator::{BladL, parsuj_link_hf};
-use jarvo_logika_instalacji::manifest;
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_prace;
-use percent_encoding::percent_decode_str;
 use regex::Regex;
 use serde_json::{Map, Value};
 use serde_yaml::Value as Yaml;
@@ -4085,6 +4083,17 @@ fn plan_instalacji(app: &Path, u: &Uklad) -> Result<Value, String> {
         BladL::Instalacji(_) => "BladInstalacjiLokalnej".to_owned(),
         BladL::Zewnetrzny(_) | BladL::Przerwane => "RuntimeError".to_owned(),
     })
+}
+
+fn quote_hf(s: &str, safe_slash: bool) -> String {
+    use percent_encoding::{AsciiSet, NON_ALPHANUMERIC};
+    const BEZPIECZNE: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
+    if safe_slash {
+        const Z_SLASH: &AsciiSet = &BEZPIECZNE.remove(b'/');
+        percent_encoding::utf8_percent_encode(s, Z_SLASH).to_string()
+    } else {
+        percent_encoding::utf8_percent_encode(s, BEZPIECZNE).to_string()
+    }
 }
 
 fn parsuj_gotowe(tekst: &str) -> (String, String, String) {
