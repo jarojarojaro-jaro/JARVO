@@ -414,6 +414,16 @@ class _Atrapa(BaseHTTPRequestHandler):
             return self._wyslij(200, b"<html>ok</html>")
         if p == "/.env":
             return self._wyslij(200, b"SECRET=1\n", "application/octet-stream")
+        if p == "/petla":
+            skrypty = "".join(f'<script src="/p{i}.js"></script>' for i in range(20))
+            return self._wyslij(
+                200,
+                f"<html><body>{skrypty}</body></html>".encode("utf-8"),
+                "text/html; charset=utf-8",
+                _BEZPIECZNE,
+            )
+        if p.startswith("/p") and p.endswith(".js"):
+            return self._wyslij(302, b"", "text/html", {"Location": p})
         if p == "/z-gps":
             return self._wyslij(
                 200,
@@ -597,6 +607,7 @@ def _przypadki_http():
     yield ("security_check: url_zgoda_gps_json", ["url", baza + "/z-gps", "--zgoda-wlasciciela", "--json"], {}, b"")
     yield ("security_check: url_zgoda_bez_img", ["url", baza + "/prywatna", "--zgoda-wlasciciela", "--json"], {}, b"")
     yield ("security_check: url_zgoda_duzo", ["url", baza + "/duzo", "--zgoda-wlasciciela", "--json"], {}, b"")
+    yield ("security_check: url_zgoda_limit_120", ["url", baza + "/petla", "--zgoda-wlasciciela", "--json"], {}, b"")
 
 
 def _przypadki_cli():
