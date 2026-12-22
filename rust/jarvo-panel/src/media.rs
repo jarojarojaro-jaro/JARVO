@@ -3218,7 +3218,7 @@ fn wiedza_lib_jest(home: &Path) -> bool {
     let baza = home.join("plugins");
     ["jarvo-wiedza", "wiedza"]
         .iter()
-        .any(|n| baza.join(n).join("plugin.yaml").is_file() || baza.join(n).join("wiedza.py").is_file())
+        .any(|n| baza.join(n).join("plugin.yaml").is_file())
 }
 
 fn regula_skarbca(home: &Path, jarvo_dir: &Path, tresc: &str, zrodlo: &str) -> Result<Option<(String, i64)>, String> {

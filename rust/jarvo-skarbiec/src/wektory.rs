@@ -51,6 +51,19 @@ pub trait Osadzacz: fmt::Debug {
     }
 }
 
+/// `w_zakresie(rel, zakres)`: ścieżka w zakresie agenta; pusty zakres = wszystko.
+pub fn w_zakresie(rel: &str, zakres: &[String]) -> bool {
+    if zakres.is_empty() {
+        return true;
+    }
+    let przycieta = system::py_strip(rel);
+    let bez_ukosnikow = przycieta.trim_matches('/');
+    let rel = bez_ukosnikow.strip_suffix(".md").unwrap_or(bez_ukosnikow);
+    zakres
+        .iter()
+        .any(|z| rel == z.trim_end_matches('/') || (z.ends_with('/') && rel.starts_with(z.as_str())))
+}
+
 /// Klient usługi wektorów (pola zmieniane przy błędzie przez `Cell`/`RefCell`, jak w Pythonie).
 #[derive(Debug)]
 pub struct KlientWektorow {

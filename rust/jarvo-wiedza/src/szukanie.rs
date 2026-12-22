@@ -176,18 +176,7 @@ pub fn marki_z_orzeczeniami(sk: &Skarbiec) -> Vec<String> {
     marki
 }
 
-/// `w_zakresie(rel, zakres)`: ścieżka w zakresie agenta; pusty zakres = wszystko.
-pub fn w_zakresie(rel: &str, zakres: &[String]) -> bool {
-    if zakres.is_empty() {
-        return true;
-    }
-    let przycieta = py_strip(rel);
-    let bez_ukosnikow = przycieta.trim_matches('/');
-    let rel = bez_ukosnikow.strip_suffix(".md").unwrap_or(bez_ukosnikow);
-    zakres
-        .iter()
-        .any(|z| rel == z.trim_end_matches('/') || (z.ends_with('/') && rel.starts_with(z.as_str())))
-}
+pub use jarvo_skarbiec::wektory::w_zakresie;
 
 /// `folder_w_zakresie(folder, zakres)`: folder `wiedza_szukaj` w zakresie agenta.
 pub fn folder_w_zakresie(folder: &str, zakres: &[String]) -> bool {

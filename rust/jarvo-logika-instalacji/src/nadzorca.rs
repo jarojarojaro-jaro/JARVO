@@ -6490,13 +6490,20 @@ mod testy {
         let app = t.sciezka().join("app");
         let python = t.sciezka().join("python");
         napisz(&python, "");
-        napisz(&app.join("wiedza").join("wektory.py"), "#\n");
-        let venv_py = t.sciezka().join("venv").join("python");
-        napisz(&venv_py, "");
+        let venv = t.sciezka().join("venv");
+        let (lib, onnx) = if WINDOWS {
+            (venv.join("Lib"), "onnxruntime.dll")
+        } else {
+            (venv.join("lib").join("python3.12"), "libonnxruntime.so.1.29.0")
+        };
+        napisz(
+            &lib.join("site-packages").join("onnxruntime").join("capi").join(onnx),
+            "",
+        );
         let model = u.jarvo_dane().join("models").join("e5-small");
         fs::create_dir_all(&model).unwrap();
         let spis = serde_json::json!({
-            "venv-narzedzia": {"python": venv_py.to_string_lossy().into_owned()},
+            "venv-narzedzia": {"python": venv.join("bin").join("python")},
             "model-e5-small": {"katalog": model.to_string_lossy().into_owned()}
         });
         napisz(&u.stan.join("narzedzia.json"), &serde_json::to_string(&spis).unwrap());
@@ -6508,7 +6515,7 @@ mod testy {
         assert_eq!(wek.nazwa, WEKTORY);
         assert_eq!(wek.kolejnosc, 3);
         assert_eq!(wek.limit_stopu, Some(LIMIT_STOPU_WEKTOROW));
-        assert_eq!(wek.argv[0], venv_py.to_string_lossy().into_owned());
+        assert_eq!(wek.argv[1..4], ["skrypt", "wektory", "serwuj"]);
         assert_eq!(wek.argv.last().map(String::as_str), Some("2"));
         assert!(!wek.gotowa.as_ref().unwrap()().unwrap());
         let wek2 = wektory_gotowe(z.as_ref(), &app, &u.jarvo_dane().join("state")).unwrap();

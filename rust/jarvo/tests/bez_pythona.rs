@@ -122,11 +122,6 @@ const WYJATKI: &[(&str, &str, &str)] = &[
         "wewnętrzny styk hermes.py panelu ze środowiskiem Hermesa",
     ),
     (
-        "jarvo-panel/src/media.rs",
-        "baza.join(n).join(\"wiedza.py\").is_file()",
-        "fallback obok plugin.yaml przy sprawdzaniu wtyczki jarvo-wiedza (zapis przez jarvo_skarbiec)",
-    ),
-    (
         "jarvo-skrypty/src/cad.rs",
         "Command::new(&py)",
         "zewnętrzny silnik build123d w venv-cad (odczyt wersji pakietu)",

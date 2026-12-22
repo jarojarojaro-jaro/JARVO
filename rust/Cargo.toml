@@ -4,7 +4,7 @@ members = [
     "jarvo-fundament", "jarvo-logika-instalacji", "jarvo-narzedzia", "jarvo-logika-panelu",
     "jarvo-narzedzia-inne", "jarvo-narzedzia-profili-1", "jarvo-narzedzia-profili-2",
     "jarvo-narzedzia-profili-3", "jarvo-narzedzia-profili-4",
-    "jarvo-logika-wiedzy", "jarvo-logika-komputera", "jarvo-argumenty", "jarvo-wtyczki", "jarvo",
+    "jarvo-logika-wiedzy", "jarvo-logika-komputera", "jarvo-argumenty", "jarvo-wtyczki", "jarvo-wektory", "jarvo",
     "jarvo-panel", "jarvo-pulpit", "jarvo-wiedza", "jarvo-zgody",
     "jarvo-agenci", "jarvo-aktualizacja", "jarvo-bin-floty", "jarvo-branding", "jarvo-build",
     "jarvo-dodatki", "jarvo-flota", "jarvo-instalacja", "jarvo-install-fleet", "jarvo-kanal",

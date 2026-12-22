@@ -42,10 +42,6 @@ def _modul(nazwa: str, plik: str):
     raise ImportError(f"jarvo-wiedza: brak {plik} obok wtyczki")
 
 
-def _lib():
-    return _modul("jarvo_wiedza_lib", "wiedza.py")
-
-
 def _linki():
     return _modul("jarvo_linki", "linki.py")
 
@@ -82,25 +78,9 @@ def _hermes_home() -> str:
         return _dane_bez_hermesa()
 
 
-def _tresc_odpowiedzi(resp: Any) -> str:
-    try:
-        ch = (resp["choices"] if isinstance(resp, dict) else resp.choices)[0]
-        msg = ch["message"] if isinstance(ch, dict) else ch.message
-        c = msg["content"] if isinstance(msg, dict) else msg.content
-        return c if isinstance(c, str) else ""
-    except Exception:
-        return ""
-
-
 def wywolaj_model(system: str, user: str, max_tokens: int = 1200) -> str:
-    """Główny model przez zadanie pomocnicze Hermesa (auxiliary.jarvo_wiedza); testy podmieniają tę funkcję. Z hakiem
-    postępu odpowiedź przychodzi strumieniem, a limit czasu zadania liczy ciszę dostawcy, nie czas całej odpowiedzi."""
-    from agent.auxiliary_client import aux_progress_hook   # lazy: ciężki import, a testy go nie mają
-    with aux_progress_hook(lambda: None):
-        resp = _lib().zadanie_z_zapasem(ZADANIE_AUX, messages=[{"role": "system", "content": system},
-                                                              {"role": "user", "content": user}],
-                                        max_tokens=max_tokens, temperature=0.2)
-    return _tresc_odpowiedzi(resp)
+    """Główny model przez zadanie pomocnicze Hermesa (auxiliary.jarvo_wiedza)."""
+    return _modul("jarvo_wiedza_model", "model.py").zapytaj(system, user, max_tokens, 0.2)
 
 
 _SQL_CZATU = (
@@ -200,11 +180,7 @@ def _karta_z_bazy(db: Path, task_id: str) -> Dict[str, Any]:
 
 
 def _modele(argumenty):
-    from concurrent.futures import ThreadPoolExecutor
-    from contextvars import copy_context
-    with ThreadPoolExecutor(max_workers=len(argumenty)) as pula:
-        wywolania = [pula.submit(copy_context().run, wywolaj_model, *a) for a in argumenty]
-        return [f.result() for f in wywolania]
+    return _modul("jarvo_wiedza_model", "model.py").rownolegle(wywolaj_model, argumenty)
 
 
 _HERMES = {

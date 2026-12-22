@@ -22,6 +22,7 @@ use serde_json::{Map, Value};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
 use jarvo_fundament::przenosne::nowe_linie;
+use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
 
 /// Programy z modelami w Pythonie: skrypt `<app>/infra/bin/<nazwa>` aktywnej wersji.
@@ -411,7 +412,7 @@ pub fn sprawdz(u: &Uklad) -> Result<Vec<(String, bool)>, Blad> {
     let bin_dir = system::pathlib(u.bin_floty().as_os_str());
     WSZYSTKIE
         .iter()
-        .map(|&nazwa| Ok((nazwa.to_owned(), jest_program(&zlacz(&bin_dir, &nazwa_pliku(nazwa)))?)))
+        .map(|&nazwa| Ok((nazwa.to_owned(), jest_program(&bin_dir.join(nazwa_pliku(nazwa)))?)))
         .collect()
 }
 

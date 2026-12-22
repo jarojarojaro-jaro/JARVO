@@ -123,6 +123,8 @@ skrypty!(
     komputer_natywny_test,
     swiat,
     validate,
+    wektory,
+    wiedza,
     silnik,
 );
 

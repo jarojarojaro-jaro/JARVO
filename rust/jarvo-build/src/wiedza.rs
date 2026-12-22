@@ -830,7 +830,6 @@ pub fn build_wiedza_plugin(app: &Path, out: &Path, log: &mut dyn FnMut(&str) -> 
     let wzorce: Vec<String> = COPY_IGNORE.iter().map(|s| (*s).to_owned()).collect();
     let ignoruj = |nazwa: &str| wzorce.iter().any(|w| util::fnmatchcase(nazwa, w));
     util::kopiuj_drzewo(&app.join("wiedza").join("plugin"), out, &ignoruj, false)?;
-    util::kopiuj_plik(&app.join("wiedza").join("wiedza.py"), &out.join("wiedza.py"))?;
-    util::kopiuj_plik(&app.join("wiedza").join("kompilacja.py"), &out.join("kompilacja.py"))?;
+    util::kopiuj_plik(&app.join("wiedza").join("model.py"), &out.join("model.py"))?;
     Ok(out.to_path_buf())
 }

@@ -98,21 +98,18 @@ pub fn komputer_bramka_nakladka(app: &Path, windows: bool) -> String {
     }
 }
 
-/// Ścieżka skryptu skarbca wiedzy: `<app>/wiedza/<skrypt>`.
-fn skrypt_wiedzy(app: &Path, skrypt: &str) -> PathBuf {
-    zlacz_wiele(app, &["wiedza", skrypt])
-}
-
-/// `python -I -X utf8 <app>/wiedza/<skrypt> --skarbiec K --stan S <argumenty>` (kompilacja, `wiedza.py klucze`).
+/// Zadanie skarbca z modelem Hermesa (`kompilacja` albo `wiedza`): `python -I -X utf8 <app>/wiedza/model.py <zadanie>
+/// --skarbiec K --stan S <argumenty>`.
 pub fn wiedza_z_modelem(
     python: &Path,
     app: &Path,
-    skrypt: &str,
+    zadanie: &str,
     skarbiec: &Path,
     stan: &Path,
     argumenty: &[String],
 ) -> Vec<String> {
-    let mut argv = poczatek_pythona(python, &skrypt_wiedzy(app, skrypt));
+    let mut argv = poczatek_pythona(python, &zlacz_wiele(app, &["wiedza", "model.py"]));
+    argv.push(zadanie.to_owned());
     argv.push("--skarbiec".to_owned());
     argv.push(tekst_sciezki(skarbiec));
     argv.push("--stan".to_owned());
@@ -121,66 +118,63 @@ pub fn wiedza_z_modelem(
     argv
 }
 
-/// `kompilacja.py --profil jarvo ...` — skrót dla nadzorcy i `jarvo wiedza kompiluj`.
+/// Kompilacja skarbca dla nadzorcy i `jarvo wiedza kompiluj`.
 pub fn kompilacja(python: &Path, app: &Path, skarbiec: &Path, stan: &Path, argumenty: &[String]) -> Vec<String> {
-    wiedza_z_modelem(python, app, "kompilacja.py", skarbiec, stan, argumenty)
+    wiedza_z_modelem(python, app, "kompilacja", skarbiec, stan, argumenty)
 }
 
-/// Ścieżka skryptu usługi wektorów: `<app>/wiedza/wektory.py`.
-fn skrypt_wektorow(app: &Path) -> PathBuf {
-    zlacz_wiele(app, &["wiedza", "wektory.py"])
+/// Biblioteka ONNX Runtime z pakietu `onnxruntime` w środowisku Pythona narzędzi.
+fn biblioteka_onnx(python: &Path) -> Option<PathBuf> {
+    let venv = python.parent()?.parent()?;
+    let pakiety = if jarvo_fundament::sciezki::WINDOWS {
+        venv.join("Lib")
+    } else {
+        std::fs::read_dir(venv.join("lib"))
+            .ok()?
+            .flatten()
+            .find(|w| w.file_name().to_string_lossy().starts_with("python3"))?
+            .path()
+    };
+    let katalog = zlacz_wiele(&pakiety, &["site-packages", "onnxruntime", "capi"]);
+    std::fs::read_dir(katalog)
+        .ok()?
+        .flatten()
+        .find(|w| {
+            let nazwa = w.file_name().to_string_lossy().into_owned();
+            nazwa == "onnxruntime.dll"
+                || nazwa.starts_with("libonnxruntime.so")
+                || (nazwa.starts_with("libonnxruntime.") && nazwa.ends_with(".dylib"))
+        })
+        .map(|w| w.path())
 }
 
-/// Python usługi wektorów z wpisu `narzedzia.json` (`venv-narzedzia.python`), gdy plik istnieje.
-fn python_wektorow_z_narzedzi(narz: &Value) -> Option<PathBuf> {
-    let python = narz
-        .get("venv-narzedzia")
-        .and_then(|v| v.get("python"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    if python.is_empty() {
-        return None;
-    }
-    let p = PathBuf::from(python);
-    p.is_file().then_some(p)
-}
-
-/// `python -I -X utf8 <app>/wiedza/wektory.py serwuj --model M --stan S --skarbiec K --watki W`.
-pub fn wektory(python: &Path, app: &Path, model: &str, stan: &Path, skarbiec: &Path, watki: &str) -> Vec<String> {
-    let mut argv = Vec::with_capacity(FLAGI_PYTHONA.len() + 10);
-    argv.push(python.to_string_lossy().into_owned());
-    argv.extend(FLAGI_PYTHONA.iter().map(|a| (*a).to_owned()));
-    argv.push(tekst_sciezki(&skrypt_wektorow(app)));
-    argv.push("serwuj".to_owned());
-    argv.push("--model".to_owned());
-    argv.push(model.to_owned());
-    argv.push("--stan".to_owned());
-    argv.push(tekst_sciezki(stan));
-    argv.push("--skarbiec".to_owned());
-    argv.push(tekst_sciezki(skarbiec));
-    argv.push("--watki".to_owned());
-    argv.push(watki.to_owned());
-    argv
-}
-
-/// Wybór Pythona venvu narzędzi, skryptu i modelu z `narzedzia.json` oraz gotowe argv usługi wektorów.
+/// Polecenie usługi wektorów: program tej wersji, biblioteka z venvu narzędzi i model z `narzedzia.json`.
 pub fn wektory_usluga(u: &Uklad, app: &Path, model_klucz: &str, watki: &str) -> Option<Vec<String>> {
-    if !skrypt_wektorow(app).is_file() {
-        return None;
-    }
     let narz = crate::srodowisko::narzedzia(u);
-    let python = python_wektorow_z_narzedzi(&narz)?;
-    let model = narz
-        .get(format!("model-{model_klucz}"))
-        .and_then(|v| v.get("katalog"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
-    if model.is_empty() || !Path::new(model).is_dir() {
-        return None;
+    let pole = |wpis: &str, pole: &str| {
+        let wartosc = narz.get(wpis)?.get(pole)?.as_str()?;
+        (!wartosc.is_empty()).then(|| PathBuf::from(wartosc))
+    };
+    let biblioteka = biblioteka_onnx(&pole("venv-narzedzia", "python")?)?;
+    let model = pole(&format!("model-{model_klucz}"), "katalog").filter(|m| m.is_dir())?;
+    let program = app.join("bin").join(if jarvo_fundament::sciezki::WINDOWS {
+        "jarvo.exe"
+    } else {
+        "jarvo"
+    });
+    let dane = u.jarvo_dane();
+    let mut argv: Vec<String> = ["skrypt", "wektory", "serwuj"].map(str::to_owned).into();
+    argv.insert(0, tekst_sciezki(&program));
+    for (opcja, wartosc) in [
+        ("--model", tekst_sciezki(&model)),
+        ("--biblioteka", tekst_sciezki(&biblioteka)),
+        ("--stan", tekst_sciezki(&dane.join("state"))),
+        ("--skarbiec", tekst_sciezki(&dane.join("knowledge"))),
+        ("--watki", watki.to_owned()),
+    ] {
+        argv.extend([opcja.to_owned(), wartosc]);
     }
-    let stan = u.jarvo_dane().join("state");
-    let skarbiec = u.jarvo_dane().join("knowledge");
-    Some(wektory(&python, app, model, &stan, &skarbiec, watki))
+    Some(argv)
 }
 
 /// Python instalacji dla procesów natywnych: `python313` z narzędzi, a bez niego Python Hermesa albo venvu
@@ -425,7 +419,8 @@ mod testy {
                 "-I".to_owned(),
                 "-X".to_owned(),
                 "utf8".to_owned(),
-                tekst_sciezki(&skrypt_wiedzy(&app, "kompilacja.py")),
+                tekst_sciezki(&zlacz_wiele(&app, &["wiedza", "model.py"])),
+                "kompilacja".to_owned(),
                 "--skarbiec".to_owned(),
                 tekst_sciezki(&skarbiec),
                 "--stan".to_owned(),
@@ -436,37 +431,13 @@ mod testy {
                 "7".to_owned(),
             ]
         );
-        let klucze = wiedza_z_modelem(&py, &app, "wiedza.py", &skarbiec, &stan, &["klucze".to_owned()]);
-        assert_eq!(klucze[4], tekst_sciezki(&skrypt_wiedzy(&app, "wiedza.py")));
+        let klucze = wiedza_z_modelem(&py, &app, "wiedza", &skarbiec, &stan, &["klucze".to_owned()]);
+        assert_eq!(klucze[5], "wiedza");
         assert_eq!(klucze.last().map(String::as_str), Some("klucze"));
     }
 
     #[test]
-    fn wektory_i_mlx() {
-        let app = sciezka(&["program", "zażółć", "app"]);
-        let stan = sciezka(&["dane", "jarvo", "state"]);
-        let skarbiec = sciezka(&["dane", "jarvo", "knowledge"]);
-        let python = sciezka(&["venv", "zażółć", "python"]);
-        let wek = wektory(&python, &app, "modele", &stan, &skarbiec, "2");
-        assert_eq!(
-            wek,
-            vec![
-                python.to_string_lossy().into_owned(),
-                "-I".to_owned(),
-                "-X".to_owned(),
-                "utf8".to_owned(),
-                tekst_sciezki(&skrypt_wektorow(&app)),
-                "serwuj".to_owned(),
-                "--model".to_owned(),
-                "modele".to_owned(),
-                "--stan".to_owned(),
-                tekst_sciezki(&stan),
-                "--skarbiec".to_owned(),
-                tekst_sciezki(&skarbiec),
-                "--watki".to_owned(),
-                "2".to_owned(),
-            ]
-        );
+    fn serwer_mlx() {
         let skrypt = sciezka(&["program", "app", "jarvo", "mlx_serwer.py"]);
         let python_mlx = tekst_sciezki(&sciezka(&["venv", "mlx", "zażółć", "python"]));
         let mlx = mlx_serwer(
@@ -569,27 +540,34 @@ mod testy {
     }
 
     #[test]
-    fn wektory_usluga_wybor_pythona_i_modelu() {
+    fn usluga_wektorow_z_biblioteka_i_modelem() {
         let t = Katalog::nowy();
         let u = uklad_t(&t);
         let app = t.sciezka().join("app");
-        napisz(&app.join("wiedza").join("wektory.py"), "#\n");
         assert_eq!(wektory_usluga(&u, &app, "e5-small", "2"), None);
-        let py = t.sciezka().join("venv").join("python");
-        napisz(&py, "");
+        let venv = t.sciezka().join("venv");
         let model = t.sciezka().join("models").join("e5-small");
         fs::create_dir_all(&model).unwrap();
         napisz(
             &u.stan.join("narzedzia.json"),
             &json!({
-                "venv-narzedzia": {"python": py.to_string_lossy().into_owned()},
-                "model-e5-small": {"katalog": model.to_string_lossy().into_owned()},
+                "venv-narzedzia": {"python": venv.join("bin").join("python")},
+                "model-e5-small": {"katalog": model},
             })
             .to_string(),
         );
+        assert_eq!(wektory_usluga(&u, &app, "e5-small", "2"), None);
+        let (lib, plik) = if jarvo_fundament::sciezki::WINDOWS {
+            (venv.join("Lib"), "onnxruntime.dll")
+        } else {
+            (venv.join("lib").join("python3.12"), "libonnxruntime.so.1.29.0")
+        };
+        let capi = lib.join("site-packages").join("onnxruntime").join("capi");
+        napisz(&capi.join("libonnxruntime_providers_shared.so"), "");
+        napisz(&capi.join(plik), "");
         let argv = wektory_usluga(&u, &app, "e5-small", "2").unwrap();
-        assert_eq!(argv[0], py.to_string_lossy().into_owned());
-        assert!(argv.contains(&tekst_sciezki(&skrypt_wektorow(&app))));
+        assert_eq!(argv[1..4], ["skrypt", "wektory", "serwuj"]);
+        assert!(argv.contains(&tekst_sciezki(&capi.join(plik))));
         assert_eq!(argv.last().map(String::as_str), Some("2"));
         fs::remove_dir_all(&model).unwrap();
         assert_eq!(wektory_usluga(&u, &app, "e5-small", "2"), None);

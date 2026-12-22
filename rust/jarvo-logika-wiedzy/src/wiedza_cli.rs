@@ -380,7 +380,7 @@ fn srodowisko_env(u: &Uklad, env: &Value) -> Result<Value, Blad> {
     jarvo_logika_instalacji::srodowisko::srodowisko(u, env, None, None, None)
 }
 
-/// Środowisko procesu wiedzy z modelem (`kompilacja.py`, `wiedza.py klucze`): środowisko Jarva bez
+/// Środowisko procesu wiedzy z modelem (kompilacja i klucze): środowisko Jarva bez
 /// `HERMES_YOLO_MODE`, z `HERMES_HOME` profilu, `HERMES_SRC`, UTF-8 i profilem zadania.
 pub fn srodowisko_z_modelem(u: &Uklad, env: &Value) -> Result<Value, Blad> {
     let mut e = srodowisko_env(u, env)?;
@@ -447,7 +447,7 @@ pub fn brak_instalacji<E: BladOperacji, O: Operacje<E>>(u: &Uklad, op: &mut O) -
 pub fn proces_z_modelem<E: BladOperacji, O: Operacje<E>>(
     u: &Uklad,
     env: &Value,
-    skrypt: &str,
+    zadanie: &str,
     argumenty: &[String],
     op: &mut O,
 ) -> Result<(Vec<String>, Value, Option<PathBuf>), E> {
@@ -459,7 +459,7 @@ pub fn proces_z_modelem<E: BladOperacji, O: Operacje<E>>(
     let argv = jarvo_logika_instalacji::wywolania::wiedza_z_modelem(
         &python,
         &app,
-        skrypt,
+        zadanie,
         &skarbiec(u),
         &stan_skarbca(u),
         argumenty,
@@ -477,7 +477,7 @@ pub fn polecenie_kompilacji<E: BladOperacji, O: Operacje<E>>(
 ) -> Result<(Vec<String>, Value, Option<PathBuf>), E> {
     let mut wszystkie = vec!["--profil".to_owned(), PROFIL.to_owned()];
     wszystkie.extend(argumenty.iter().cloned());
-    proces_z_modelem(u, env, "kompilacja.py", &wszystkie, op)
+    proces_z_modelem(u, env, "kompilacja", &wszystkie, op)
 }
 
 pub fn pora_kompilacji<E: BladOperacji, O: Operacje<E>>(u: &Uklad, teraz: Option<f64>, op: &mut O) -> Result<bool, E> {
@@ -750,7 +750,7 @@ pub fn polecenie_wiedza_kompiluj<E: BladOperacji, O: Operacje<E>>(
         if !ten_sam {
             op.wypisz(
                 &format!(
-                    "`jarvo wiedza kompiluj` kompiluje tylko skarbiec Jarva ({}), a nie {}. Inny skarbiec: kompilacja.py --skarbiec … Pythonem z venvu Hermesa (HERMES_HOME z modelem jarvo_wiedza) albo --na-sucho. Nic nie zmieniłem.",
+                    "`jarvo wiedza kompiluj` kompiluje tylko skarbiec Jarva ({}), a nie {}. Inny skarbiec tylko z --na-sucho. Nic nie zmieniłem.",
                     tekst_sciezki(&skarbiec(u)),
                     args.skarbiec
                 ),
@@ -893,7 +893,7 @@ pub fn polecenie_wiedza_klucze<E: BladOperacji, O: Operacje<E>>(
         argumenty.push(args.watki.to_string());
     }
     let env_ot = op.env_otoczenia(ot)?;
-    let (argv, env, cwd) = proces_z_modelem(u, &env_ot, "wiedza.py", &argumenty, op)?;
+    let (argv, env, cwd) = proces_z_modelem(u, &env_ot, "wiedza", &argumenty, op)?;
     match uruchom {
         Some(f) => f(&argv, &env, cwd.as_deref()),
         None => {
@@ -1735,7 +1735,7 @@ pub fn sprawdz_git_skarbca<E: BladOperacji, O: Operacje<E>>(
         return Ok(wynik(
             "git skarbca",
             "uwaga",
-            "brak gita: punkty zapisu i `wiedza.py cofnij` nie działają",
+            "brak gita: punkty zapisu i `cofnij` nie działają",
             "Zainstaluj Git (Windows: Git for Windows, macOS: xcode-select --install, Linux: pakiet git); PortableGit Jarva przyjdzie z manifestem (I05).",
         ));
     };

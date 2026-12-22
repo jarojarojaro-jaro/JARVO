@@ -1,0 +1,27 @@
+[package]
+name = "jarvo-wektory"
+description = "Usługa wektorów skarbca wiedzy: model multilingual-e5-small i ranking notatek"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.22.1"
+getrandom = "0.2"
+jarvo-fundament.workspace = true
+jarvo-skarbiec = { path = "../jarvo-skarbiec" }
+# biblioteka ONNX Runtime z pakietu onnxruntime w venvie narzędzi, ładowana przy starcie usługi
+ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
+rusqlite.workspace = true
+serde_json.workspace = true
+tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
