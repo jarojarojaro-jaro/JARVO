@@ -3055,10 +3055,16 @@ mod testy {
         let pocz = r#"{"type": "message", "id": "r1", "parentId": "a1", "message": {"role": "toolResult", "#;
         let numer_przed = format!(r#"{pocz}"toolCallId": "c1", "content": []}}}}"#);
         assert_eq!(
-            parsuj_naglowek_tool_result(numer_przed.as_bytes()).unwrap().2.as_deref(),
+            parsuj_naglowek_tool_result(numer_przed.as_bytes())
+                .unwrap()
+                .2
+                .as_deref(),
             Some("c1")
         );
-        for dalej in [r#""content": [], "toolCallId": "c1"}}"#, r#""toolName": "bash", "ts": 1"#] {
+        for dalej in [
+            r#""content": [], "toolCallId": "c1"}}"#,
+            r#""toolName": "bash", "ts": 1"#,
+        ] {
             assert!(parsuj_naglowek_tool_result(format!("{pocz}{dalej}").as_bytes()).is_none());
         }
     }
