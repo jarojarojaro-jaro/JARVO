@@ -32,7 +32,9 @@ def sciezka_bez_pythona(katalog):
             if p not in ('/bin', '/usr/bin', '/sbin', '/usr/sbin', '/usr/local/bin', '/opt/homebrew/bin'):
                 continue
             for plik in Path(p).iterdir() if Path(p).is_dir() else ():
-                if 'python' not in plik.name and not (katalog / plik.name).is_symlink() and plik.is_file():
+                if 'python' in plik.name or (katalog / plik.name).is_symlink():
+                    continue
+                if os.access(plik, os.X_OK) and os.path.isfile(plik):
                     (katalog / plik.name).symlink_to(plik)
         sciezka = str(katalog)
     for nazwa in ('python', 'python3'):
