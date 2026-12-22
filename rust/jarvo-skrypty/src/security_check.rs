@@ -2048,6 +2048,13 @@ fn pobierz(
         for (k, v) in headers {
             req = req.set(k.as_str(), v.as_str());
         }
+        if cialo_dane.is_some()
+            && !headers
+                .iter()
+                .any(|(k, _)| k.eq_ignore_ascii_case("content-type"))
+        {
+            req = req.set("Content-Type", "application/x-www-form-urlencoded");
+        }
         let wynik = if let Some(d) = cialo_dane {
             req.send_bytes(d)
         } else {
