@@ -178,10 +178,16 @@ impl<M: Moduly> OtoczenieCli for Otoczenie<M> {
         start: bool,
         bez_path: bool,
     ) -> Result<i32, Blad> {
+        if let Some(kod) = crate::pakiet::sprobuj(u, &self.app, autostart, web_lokalnie, start, bez_path) {
+            return Ok(kod);
+        }
         self.moduly.instaluj(u, autostart, web_lokalnie, start, bez_path)
     }
 
     fn instaluj_domyslne(&self, u: &Uklad) -> Result<i32, Blad> {
+        if let Some(kod) = crate::pakiet::sprobuj(u, &self.app, true, false, true, false) {
+            return Ok(kod);
+        }
         self.moduly.instaluj_domyslne(u)
     }
 

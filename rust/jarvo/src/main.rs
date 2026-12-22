@@ -3,6 +3,7 @@
 //! z natywnymi `ot` i `zaplecze`, bez Pythona.
 
 mod ot;
+mod pakiet;
 mod wersja;
 mod wykonaj;
 mod zaplecze;
