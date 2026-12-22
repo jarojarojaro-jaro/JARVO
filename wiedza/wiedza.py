@@ -364,6 +364,10 @@ def najblizsze_wektory(wiersze, pytania, n, zakres=()):
     return list(map(tuple, _ix('najblizsze_wektory', wiersze=pary, pytania=list(map(list, pytania)), n=n, zakres=zakres)))
 
 
+def trafia(sciezka, wzor):
+    return _ix('trafia', sciezka=sciezka, wzor=wzor)
+
+
 def notatki_przypomnienia(ix, q, limit=5, wektory=None, silnik=None, zakres=(), pomin_tozsamosc=False):
     return _wektory('notatki_przypomnienia', wektory, ix=ix, q=q, limit=limit, silnik=silnik,
                     zakres=zakres, pomin_tozsamosc=pomin_tozsamosc)
