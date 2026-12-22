@@ -387,6 +387,12 @@ def przypadki():
         {"a.svg": SVG_LOGO, **baza_ff},
         b"",
     )
+    yield (
+        "konwertuj: ffmpeg_svg_png_unicode_punkt16",
+        ["a.svg", "--na", "png"],
+        {"a.svg": SVG_UNICODE, **baza_ff},
+        b"",
+    )
 
     # ---------------------------------------------------------------- pandoc (atrapa)
     yield (
