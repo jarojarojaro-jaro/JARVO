@@ -132,7 +132,7 @@ fn program_straza() -> (PathBuf, PathBuf) {
 
 /// Uruchamia `nagraj.py` z argumentami `argv` (bez nazwy skryptu); `prog` to `nagraj.py`.
 pub fn uruchom(argv: &[String]) -> i32 {
-    let (python, skrypt) = if argv.iter().any(|arg| arg == "start") {
+    let (python, skrypt) = if argv.iter().any(|arg| arg.as_str() == "start") {
         program_straza()
     } else {
         (PathBuf::from("jarvo"), PathBuf::from("skrypt"))
