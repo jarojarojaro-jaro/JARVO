@@ -50,6 +50,11 @@ const TOTAL = 10.0;
 """
 
 KOTWICE = json.dumps({"kotwice": [[0, 0], [5, 4], [10, 10]], "koniec": 12.5}).encode()
+GRADE = json.dumps({"grade": {
+    "cienie": [0.0, 0.01, 0.02], "swiatla": [1.05, 1.0, 0.95],
+    "krzywe": {"master": [[0, 0.05], [0.5, 0.5], [1, 0.95]]},
+    "odcienie": {"zielen": -20}, "gestosc": 8, "vibrance": 12,
+}}).encode()
 
 
 def przypadki():
@@ -63,6 +68,17 @@ def przypadki():
     yield ("narzedzia", ["instaluj", "nie-ma"], {}, b"")
     yield ("narzedzia", ["nieznane"], {}, b"")
     yield ("narzedzia", ["kroje"], {}, b"")
+    film = _film()
+    yield ("kolor", ["pomiar", "film.mp4", "--bez-twarzy"], {"film.mp4": film}, b"")
+    yield ("kolor", ["pomiar", "film.mp4"], {"film.mp4": film}, b"")
+    yield ("kolor", ["auto", "film.mp4", "--bez-twarzy"], {"film.mp4": film}, b"")
+    yield ("kolor", ["dopasuj", "film.mp4", "film.mp4", "--bez-twarzy"], {"film.mp4": film}, b"")
+    yield ("kolor", ["look", "lista"], {}, b"")
+    yield ("kolor", ["look", "analog"], {}, b"")
+    yield ("kolor", ["look", "nie-ma"], {}, b"")
+    yield ("kolor", ["naucz", "film.mp4", "--nazwa", "test", "--bez-twarzy", "-o", "out"], {"film.mp4": film}, b"")
+    yield ("kolor", ["lut", "--grade", "g.json", "-o", "lut.cube"], {"g.json": GRADE}, b"")
+    yield ("kolor", ["naloz", "film.mp4", "--grade", "g.json", "-o", "out.mp4"], {"film.mp4": film, "g.json": GRADE}, b"")
     yield ("retime", ["--help"], {}, b"")
     yield ("retime", ["mapuj", "k.json", "1", "6", "-2"], {"k.json": KOTWICE}, b"")
     yield (

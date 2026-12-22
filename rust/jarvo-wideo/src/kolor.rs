@@ -6,8 +6,8 @@ use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Map, Value};
@@ -142,11 +142,7 @@ fn katalog_looki(plugin_dir: &Path) -> PathBuf {
         if up == p {
             break;
         }
-        let kandydat = up
-            .join("profiles")
-            .join("jarvo-wideo")
-            .join("scripts")
-            .join("looki");
+        let kandydat = up.join("profiles").join("jarvo-wideo").join("scripts").join("looki");
         if kandydat.is_dir() {
             return kandydat;
         }
@@ -264,9 +260,9 @@ fn rozwiaz_normalne(ata: &[[f64; CECHY]; CECHY], aty: &[[f64; 3]; CECHY]) -> [[f
         }
     }
     let mut max_abs = 0.0f64;
-    for i in 0..CECHY {
-        for j in 0..CECHY {
-            max_abs = max_abs.max(a[i][j].abs());
+    for wiersz in &a {
+        for v in wiersz {
+            max_abs = max_abs.max(v.abs());
         }
     }
     let tol = max_abs * 1e-12;
@@ -278,8 +274,8 @@ fn rozwiaz_normalne(ata: &[[f64; CECHY]; CECHY], aty: &[[f64; 3]; CECHY]) -> [[f
         }
         let mut best = 0.0f64;
         let mut piv = row;
-        for r in row..CECHY {
-            let v = a[r][col].abs();
+        for (r, wiersz) in a.iter().enumerate().skip(row) {
+            let v = wiersz[col].abs();
             if v > best {
                 best = v;
                 piv = r;
@@ -319,18 +315,11 @@ fn rozwiaz_normalne(ata: &[[f64; CECHY]; CECHY], aty: &[[f64; 3]; CECHY]) -> [[f
     w
 }
 
-fn naucz_tablice(
-    zrodlo: &[Klatka],
-    wzor: &[Klatka],
-    n: usize,
-) -> Result<Vec<(f64, f64, f64)>, BladSkryptu> {
+fn naucz_tablice(zrodlo: &[Klatka], wzor: &[Klatka], n: usize) -> Result<Vec<(f64, f64, f64)>, BladSkryptu> {
     let px_z: usize = zrodlo.iter().map(|f| f.px.len() / 3).sum();
     let px_w: usize = wzor.iter().map(|f| f.px.len() / 3).sum();
     if px_z == 0 || px_w == 0 {
-        return Err(traceback(
-            "ValueError",
-            "need at least one array to concatenate",
-        ));
+        return Err(traceback("ValueError", "need at least one array to concatenate"));
     }
     if px_z != px_w {
         return Err(traceback("LinAlgError", "Incompatible dimensions"));
@@ -343,8 +332,8 @@ fn naucz_tablice(
     let mut cnt = vec![0.0f64; n * n * n];
     let mut suma = vec![[0.0f64; 3]; n * n * n];
     let skala = (n - 1) as f64;
-    let it_z = zrodlo.iter().flat_map(|f| f.px.chunks_exact(3));
-    let it_w = wzor.iter().flat_map(|f| f.px.chunks_exact(3));
+    let it_z = zrodlo.iter().flat_map(|f| f.px.as_chunks::<3>().0);
+    let it_w = wzor.iter().flat_map(|f| f.px.as_chunks::<3>().0);
     for (pz, pw) in it_z.zip(it_w) {
         let (r, g, b) = (pz[0] as f64, pz[1] as f64, pz[2] as f64);
         let f = cechy(r, g, b);
@@ -408,15 +397,13 @@ fn naucz_tablice(
             }
         }
     }
-    let grid = Klatka {
-        w: m * m * m,
-        h: 1,
-        px,
-    };
+    let grid = Klatka { w: m * m * m, h: 1, px };
     let duza = kolor_math::zastosuj_tab(&tab, n, &grid);
     Ok(duza
         .px
-        .chunks_exact(3)
+        .as_chunks::<3>()
+        .0
+        .iter()
         .map(|p| (p[0] as f64, p[1] as f64, p[2] as f64))
         .collect())
 }
@@ -552,12 +539,7 @@ fn drawtext_filtr(
     Ok(Some(format!("drawtext={}", opcje.join(":"))))
 }
 
-fn arkusz_obraz(
-    stan: &crate::Stan,
-    wiersze: &[Wiersz],
-    out: &Path,
-    tytul: &str,
-) -> Result<(), BladSkryptu> {
+fn arkusz_obraz(stan: &crate::Stan, wiersze: &[Wiersz], out: &Path, tytul: &str) -> Result<(), BladSkryptu> {
     let ffmpeg = wideo_lib::need("ffmpeg")?;
     let font_gruby = util::czcionka_plik(true);
     let font_maly = util::czcionka_plik(false);
@@ -576,8 +558,8 @@ fn arkusz_obraz(
     let tmp = KatalogTymczasowy::nowy()?;
     let mut filtry = Vec::new();
     let mut licznik = 0usize;
-    if !tytul.is_empty() {
-        if let Some(f) = drawtext_filtr(
+    if !tytul.is_empty()
+        && let Some(f) = drawtext_filtr(
             &tmp,
             &mut licznik,
             tytul,
@@ -587,9 +569,9 @@ fn arkusz_obraz(
             None,
             12,
             10,
-        )? {
-            filtry.push(f);
-        }
+        )?
+    {
+        filtry.push(f);
     }
     let mut y_txt = gora as i64;
     for w in wiersze {
@@ -698,16 +680,7 @@ fn arkusz_obraz(
 // ------------------------------------------------------------------ scopes
 
 #[allow(clippy::too_many_arguments)]
-fn rysuj_linie(
-    raw: &mut [u8],
-    w: usize,
-    h: usize,
-    x0: i64,
-    y0: i64,
-    x1: i64,
-    y1: i64,
-    kolor: [u8; 3],
-) {
+fn rysuj_linie(raw: &mut [u8], w: usize, h: usize, x0: i64, y0: i64, x1: i64, y1: i64, kolor: [u8; 3]) {
     let dx = (x1 - x0).abs();
     let dy = (y1 - y0).abs();
     let sx = if x0 < x1 { 1 } else { -1 };
@@ -926,16 +899,7 @@ fn koder_wideo(w: i64, h: i64) -> Result<edytor::Koder, BladSkryptu> {
         None
     };
     let enc = edytor::enc_limits();
-    edytor::koder_wideo_z(
-        18,
-        "medium",
-        true,
-        Some((w, h)),
-        &tryb,
-        karta.as_deref(),
-        &enc,
-    )
-    .map_err(BladSkryptu::from)
+    edytor::koder_wideo_z(18, "medium", true, Some((w, h)), &tryb, karta.as_deref(), &enc).map_err(BladSkryptu::from)
 }
 
 fn naloz(
@@ -948,10 +912,7 @@ fn naloz(
 ) -> Result<Map<String, Value>, BladSkryptu> {
     let info = kolor_math::info(stan, src)?;
     if info.w <= 0 || info.h <= 0 {
-        return Err(traceback(
-            "TypeError",
-            "'NoneType' object is not subscriptable",
-        ));
+        return Err(traceback("TypeError", "'NoneType' object is not subscriptable"));
     }
     let kod = koder_wideo(info.w, info.h)?;
     let lanc = tor::kolor_lancuch(
@@ -1133,17 +1094,9 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                     .as_str()
                     .ok_or_else(|| traceback("TypeError", "ujęcie to nie napis"))?;
                 let src = sciezka(u);
-                let (_, fr, tu) =
-                    pomiar_pliku(&stan, &src, None, None, klatek, None, !bez_twarzy)?;
-                let dop = kolor_math::dopasuj(
-                    &wzor,
-                    &fr,
-                    tu.as_ref(),
-                    &Map::new(),
-                    sila,
-                    &stan.plugin_dir,
-                )
-                .map_err(blad_obliczen)?;
+                let (_, fr, tu) = pomiar_pliku(&stan, &src, None, None, klatek, None, !bez_twarzy)?;
+                let dop = kolor_math::dopasuj(&wzor, &fr, tu.as_ref(), &Map::new(), sila, &stan.plugin_dir)
+                    .map_err(blad_obliczen)?;
                 let mut w = Map::new();
                 w.insert("plik".to_owned(), Value::String(edytor::as_posix(&src)));
                 for (k, v) in dop.to_map() {
@@ -1180,12 +1133,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                     )));
                 }
                 let grade = wczytaj_grade(opt_tekst(&pola, "grade"))?;
-                let g = tor::kolor_z_lookiem(
-                    &grade,
-                    &nazwa,
-                    opt_f64(&pola, "sila"),
-                    &stan.plugin_dir,
-                );
+                let g = tor::kolor_z_lookiem(&grade, &nazwa, opt_f64(&pola, "sila"), &stan.plugin_dir);
                 let val = Value::Object(g);
                 zapisz_json(&val, opt_tekst(&pola, "wyjscie"))?;
                 drukuj(&val);
@@ -1246,8 +1194,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             } else {
                 let fz = match opt_tekst(&pola, "zrodlo").filter(|s| !s.is_empty()) {
                     Some(z) => {
-                        let (_, f, _) =
-                            pomiar_pliku(&stan, &sciezka(z), None, None, klatek, None, false)?;
+                        let (_, f, _) = pomiar_pliku(&stan, &sciezka(z), None, None, klatek, None, false)?;
                         Some(f)
                     }
                     None => None,
@@ -1271,10 +1218,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                 let mut wynik = Map::new();
                 wynik.insert("look".to_owned(), Value::String(edytor::as_posix(&plik)));
                 wynik.insert("cube".to_owned(), Value::Array(cubes));
-                wynik.insert(
-                    "rodzaj".to_owned(),
-                    Value::String("przepis ze statystyk".to_owned()),
-                );
+                wynik.insert("rodzaj".to_owned(), Value::String("przepis ze statystyk".to_owned()));
                 wynik.insert("grade".to_owned(), Value::Object(g));
                 drukuj(&Value::Object(wynik));
             }
@@ -1283,14 +1227,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             let grade = wczytaj_grade(opt_tekst(&pola, "grade"))?;
             let src = sciezka(&tekst_pola(&pola, "plik")?);
             let out = sciezka(&tekst_pola(&pola, "wyjscie")?);
-            let wynik = naloz(
-                &stan,
-                &src,
-                &grade,
-                &out,
-                opt_f64(&pola, "od"),
-                opt_f64(&pola, "do"),
-            )?;
+            let wynik = naloz(&stan, &src, &grade, &out, opt_f64(&pola, "od"), opt_f64(&pola, "do"))?;
             drukuj(&Value::Object(wynik));
         }
         "arkusz" => {
@@ -1302,20 +1239,14 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             let chwila = opt_f64(&pola, "chwila");
             let mut wiersze = Vec::with_capacity(pliki.len());
             for f in pliki {
-                let f = f
-                    .as_str()
-                    .ok_or_else(|| traceback("TypeError", "plik to nie napis"))?;
+                let f = f.as_str().ok_or_else(|| traceback("TypeError", "plik to nie napis"))?;
                 let (nazwa, sek) = match f.rfind('@') {
                     Some(i) => (&f[..i], &f[i + 1..]),
                     None => ("", f),
                 };
                 let bez = sek.replacen('.', "", 1);
                 let ma_sek = !nazwa.is_empty() && !bez.is_empty() && bez.chars().all(|c| c.is_ascii_digit());
-                let src = if ma_sek {
-                    sciezka(nazwa)
-                } else {
-                    sciezka(f)
-                };
+                let src = if ma_sek { sciezka(nazwa) } else { sciezka(f) };
                 let info = kolor_math::info(&stan, &src)?;
                 let dur = info.duration;
                 let t = if ma_sek {
@@ -1338,14 +1269,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                     dur / 2.0
                 };
                 let ts = vec![t];
-                let fr0 = kolor_math::klatki_info(
-                    &stan,
-                    &src,
-                    &info,
-                    &ts,
-                    kolor_math::BOK,
-                    None,
-                )?;
+                let fr0 = kolor_math::klatki_info(&stan, &src, &info, &ts, kolor_math::BOK, None)?;
                 let (tw, uw) = if bez_twarzy {
                     (None, None)
                 } else {
@@ -1354,18 +1278,12 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                 let mut g = wczytaj_grade(opt_tekst(&pola, "grade"))?;
                 let mut podpis = "grade".to_owned();
                 if flaga(&pola, "auto") {
-                    let w = kolor_math::auto(&fr0, tw.as_ref(), &g, &stan.plugin_dir)
-                        .map_err(blad_obliczen)?;
+                    let w = kolor_math::auto(&fr0, tw.as_ref(), &g, &stan.plugin_dir).map_err(blad_obliczen)?;
                     g = w.grade;
                     podpis = "auto".to_owned();
                 }
                 if let Some(look) = opt_tekst(&pola, "look").filter(|s| !s.is_empty()) {
-                    g = tor::kolor_z_lookiem(
-                        &g,
-                        look,
-                        opt_f64(&pola, "sila"),
-                        &stan.plugin_dir,
-                    );
+                    g = tor::kolor_z_lookiem(&g, look, opt_f64(&pola, "sila"), &stan.plugin_dir);
                     let stem = edytor::rdzen_sciezki(&sciezka(look));
                     let sila = g
                         .get("look")
@@ -1376,18 +1294,9 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                     podpis = format!("{podpis} + {stem} {}", edytor::py_g(sila));
                 }
                 let przed = kolor_math::pomiar(&fr0, tw.as_ref()).map_err(blad_obliczen)?;
-                let fr_po = kolor_math::klatki_info(
-                    &stan,
-                    &src,
-                    &info,
-                    &ts,
-                    kolor_math::BOK,
-                    Some(&g),
-                )?;
+                let fr_po = kolor_math::klatki_info(&stan, &src, &info, &ts, kolor_math::BOK, Some(&g))?;
                 let po = kolor_math::pomiar(&fr_po, tw.as_ref()).map_err(blad_obliczen)?;
-                let h = wideo_lib::even(
-                    (ARKUSZ_W as f64) * (info.h as f64) / (info.w.max(1) as f64),
-                ) as usize;
+                let h = wideo_lib::even((ARKUSZ_W as f64) * (info.h as f64) / (info.w.max(1) as f64)) as usize;
                 wiersze.push(Wiersz {
                     src,
                     info,
@@ -1439,19 +1348,18 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                 fs::write(&out, png).map_err(|e| Blad::systemu(e, &out))?;
             } else {
                 let n = edytor::KOLOR_LUT_N;
-                let lut = tor::kolor_lut(&Value::Object(g), n, &stan.plugin_dir)
-                    .unwrap_or_else(|| {
-                        let s: Vec<f64> = (0..n).map(|i| i as f64 / (n - 1) as f64).collect();
-                        let mut identity = Vec::with_capacity(n * n * n);
-                        for &b in &s {
-                            for &gg in &s {
-                                for &r in &s {
-                                    identity.push((r, gg, b));
-                                }
+                let lut = tor::kolor_lut(&Value::Object(g), n, &stan.plugin_dir).unwrap_or_else(|| {
+                    let s: Vec<f64> = (0..n).map(|i| i as f64 / (n - 1) as f64).collect();
+                    let mut identity = Vec::with_capacity(n * n * n);
+                    for &b in &s {
+                        for &gg in &s {
+                            for &r in &s {
+                                identity.push((r, gg, b));
                             }
                         }
-                        identity
-                    });
+                    }
+                    identity
+                });
                 let tytul = edytor::rdzen_sciezki(&out);
                 let tekst = edytor::kolor_cube_tekst(&lut, n, &tytul);
                 przenosne::zapisz_platformowo(&out, &tekst)?;

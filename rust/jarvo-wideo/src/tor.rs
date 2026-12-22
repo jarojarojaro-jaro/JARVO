@@ -55,10 +55,7 @@ pub(crate) fn kolor_look_plik(nazwa: &str, plugin_dir: &Path) -> Option<PathBuf>
 pub(crate) fn kolor_look_domyslne(nazwa: &str, plugin_dir: &Path) -> Map<String, Value> {
     let ctx = kontekst(plugin_dir);
     let wynik = edytor::kolor_look_domyslne(nazwa, &ctx);
-    edytor::json_z_dane(&wynik)
-        .as_object()
-        .cloned()
-        .unwrap_or_default()
+    edytor::json_z_dane(&wynik).as_object().cloned().unwrap_or_default()
 }
 
 pub(crate) fn kolor_z_lookiem(
@@ -71,10 +68,7 @@ pub(crate) fn kolor_z_lookiem(
     let dane = edytor::dane_z_json(&raw);
     let ctx = kontekst(plugin_dir);
     let wynik = edytor::kolor_z_lookiem(Some(&dane), nazwa, sila, &ctx);
-    edytor::json_z_dane(&wynik)
-        .as_object()
-        .cloned()
-        .unwrap_or_default()
+    edytor::json_z_dane(&wynik).as_object().cloned().unwrap_or_default()
 }
 
 pub(crate) fn kolor_lut_png(grade: &Map<String, Value>, n: usize, plugin_dir: &Path) -> Vec<u8> {
@@ -84,11 +78,7 @@ pub(crate) fn kolor_lut_png(grade: &Map<String, Value>, n: usize, plugin_dir: &P
     edytor::kolor_lut_png(Some(&dane), n, &ctx)
 }
 
-pub(crate) fn kolor_scopes_vf(
-    grade: &Map<String, Value>,
-    sdr: &str,
-    plugin_dir: &Path,
-) -> Result<String, Blad> {
+pub(crate) fn kolor_scopes_vf(grade: &Map<String, Value>, sdr: &str, plugin_dir: &Path) -> Result<String, Blad> {
     let raw = Value::Object(grade.clone());
     let dane = edytor::dane_z_json(&raw);
     let ctx = kontekst(plugin_dir);

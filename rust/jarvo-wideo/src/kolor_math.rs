@@ -276,7 +276,15 @@ pub(crate) fn klatki_info(
     let ffmpeg = crate::wideo_lib::need("ffmpeg")?;
     let mut out = Vec::with_capacity(ts.len());
     for t in ts {
-        let px = klatka_rgb(OsStr::new(ffmpeg.as_str()), &stan.plugin_dir, src, info, *t, (w, h), grade)?;
+        let px = klatka_rgb(
+            OsStr::new(ffmpeg.as_str()),
+            &stan.plugin_dir,
+            src,
+            info,
+            *t,
+            (w, h),
+            grade,
+        )?;
         out.push(Klatka { w, h, px });
     }
     Ok(out)
@@ -718,12 +726,7 @@ fn kontrast(g: &Map<String, Value>, k: f64) -> Map<String, Value> {
     m
 }
 
-fn balans_zysk(
-    frames: &[Klatka],
-    grade: &Map<String, Value>,
-    sila: f64,
-    plugin_dir: &Path,
-) -> [f64; 3] {
+fn balans_zysk(frames: &[Klatka], grade: &Map<String, Value>, sila: f64, plugin_dir: &Path) -> [f64; 3] {
     let zm = po_frames(frames, &Value::Object(grade.clone()), plugin_dir);
     let f = zm.as_deref().unwrap_or(frames);
     let total: usize = f.iter().map(|x| x.w * x.h).sum();
@@ -1407,9 +1410,7 @@ pub(crate) fn wypiecz_looki(kat: &Path, plugin_dir: &Path) -> Result<Vec<PathBuf
         let lut = match tor::kolor_lut(&Value::Object(g), KOLOR_LUT_N, plugin_dir) {
             Some(l) => l,
             None => {
-                let s: Vec<f64> = (0..KOLOR_LUT_N)
-                    .map(|i| i as f64 / (KOLOR_LUT_N - 1) as f64)
-                    .collect();
+                let s: Vec<f64> = (0..KOLOR_LUT_N).map(|i| i as f64 / (KOLOR_LUT_N - 1) as f64).collect();
                 let mut identity = Vec::with_capacity(KOLOR_LUT_N * KOLOR_LUT_N * KOLOR_LUT_N);
                 for &b in &s {
                     for &gg in &s {

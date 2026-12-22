@@ -6,22 +6,14 @@ pub(crate) fn max_f64(a: f64, b: f64) -> f64 {
     if a.is_nan() {
         return b;
     }
-    if b.is_nan() || a >= b {
-        a
-    } else {
-        b
-    }
+    if b.is_nan() || a >= b { a } else { b }
 }
 
 pub(crate) fn min_f64(a: f64, b: f64) -> f64 {
     if a.is_nan() {
         return b;
     }
-    if b.is_nan() || a <= b {
-        a
-    } else {
-        b
-    }
+    if b.is_nan() || a <= b { a } else { b }
 }
 
 pub(crate) fn round_f64(x: f64, n: usize) -> f64 {
