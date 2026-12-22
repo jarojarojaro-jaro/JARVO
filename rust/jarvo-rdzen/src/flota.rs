@@ -141,6 +141,7 @@ pub trait ZaleznosciProfili<E> {
 }
 
 /// Miejsce instalacji floty: układ instalacji i katalog kodu Jarva.
+#[derive(Debug)]
 pub struct MiejsceInstalacji<'a> {
     pub u: &'a Uklad,
     pub app: &'a Path,
