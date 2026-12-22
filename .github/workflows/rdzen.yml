@@ -1,7 +1,7 @@
 # Moduł natywny jarvo_rdzen i binarka jarvo z rust/ (rust/README.md) na 5 platform Jarva (jarvo.sciezki.PLATFORMY).
 # Klucz paczki to skrót treści rust/ (scripts/rdzen.py skrot), nie commit: commit bez zmian w rust/ używa tego samego
 # wydania. Wydanie `rdzen-<skrót12>` ma pliki jarvo_rdzen-<platforma>.<so|pyd>, jarvo-<platforma>[.exe],
-# jarvo-panel-<platforma>[.exe] i SUMY.txt
+# jarvo-komputer-<platforma>[.exe], jarvo-panel-<platforma>[.exe] i SUMY.txt
 # (SHA-256 każdego pliku); pobiera je `scripts/rdzen.py pobierz` (bootstrap, jarvo update, jarvo/start.py, deploy.sh,
 # CI). Gotowe wydanie o tym skrócie = nic do zrobienia; szkic po przerwanym przebiegu znika i powstaje od nowa.
 #   1. wydanie: skrót i decyzja, czy budować,
@@ -216,7 +216,7 @@ jobs:
           find pobrane -type f -exec mv {} dist/ \;
           cd dist
           n="$(ls | wc -l)"
-          if [ "$n" != 15 ]; then echo "Jest $n plików zamiast 15:"; ls -l; exit 1; fi
+          if [ "$n" != 20 ]; then echo "Jest $n plików zamiast 20:"; ls -l; exit 1; fi
           sha256sum -- * > SUMY.txt
           cat SUMY.txt
 
