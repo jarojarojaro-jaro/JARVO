@@ -2058,13 +2058,14 @@ impl rdzen::Zaleznosci for ZaleznosciNatywne {
                 }
             };
             match mapa.get("kontrole") {
-                None | Some(Value::Null) => Ok(Vec::new()),
-                Some(Value::Array(a)) => Ok(a.clone()),
-                Some(inne) if !prawda(inne) => Ok(Vec::new()),
-                Some(inne) => match inne {
+                None => Ok(Vec::new()),
+                Some(v) => match v {
+                    Value::Null => Ok(Vec::new()),
+                    Value::Array(a) => Ok(a.clone()),
+                    inne if !prawda(inne) => Ok(Vec::new()),
                     Value::Object(m) => Ok(m.keys().map(|k| Value::String(k.clone())).collect()),
                     Value::String(s) => Ok(s.chars().map(|c| Value::String(c.to_string())).collect()),
-                    _ => Err(format!("'{}' object is not iterable", typ_pythona(inne))),
+                    inne => Err(format!("'{}' object is not iterable", typ_pythona(inne))),
                 },
             }
         })();
