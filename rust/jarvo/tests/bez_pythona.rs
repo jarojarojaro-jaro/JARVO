@@ -126,6 +126,11 @@ const WYJATKI: &[(&str, &str, &str)] = &[
         "zewnętrzny silnik build123d w venv-cad (uruchomienie modelu użytkownika)",
     ),
     (
+        "jarvo-skrypty/src/ostrozna.rs",
+        "Command::new(python)",
+        "cienki styk Camoufoxa i trafilatury w venvie narzędzi",
+    ),
+    (
         "jarvo-skrypty/src/poczekalnia.rs",
         "python_hermesa",
         "styk poczekalni z kodem Hermesa (HERMES_SRC)",
