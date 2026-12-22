@@ -7,22 +7,26 @@ from __future__ import annotations
 
 import json
 import subprocess
+import tempfile
 from functools import lru_cache
+from pathlib import Path
 
 
 @lru_cache(maxsize=1)
 def _film() -> bytes:
-    r = subprocess.run(
-        [
-            "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
-            "-i", "testsrc2=size=320x180:rate=30:duration=2", "-f", "lavfi", "-i",
-            "sine=frequency=440:sample_rate=48000:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-shortest", "-movflags", "+faststart", "-f", "mp4", "pipe:1",
-        ],
-        check=True,
-        capture_output=True,
-    )
-    return r.stdout
+    with tempfile.TemporaryDirectory() as tmp:
+        out = Path(tmp) / "film.mp4"
+        subprocess.run(
+            [
+                "ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi",
+                "-i", "testsrc2=size=320x180:rate=30:duration=2", "-f", "lavfi", "-i",
+                "sine=frequency=440:sample_rate=48000:duration=2", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-shortest", "-movflags", "+faststart", "-f", "mp4", str(out),
+            ],
+            check=True,
+            capture_output=True,
+        )
+        return out.read_bytes()
 
 
 @lru_cache(maxsize=1)
