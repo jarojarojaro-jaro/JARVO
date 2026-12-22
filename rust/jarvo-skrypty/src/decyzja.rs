@@ -295,13 +295,6 @@ fn czestotliwosc(wartosc: &str) -> i64 {
     }
 }
 
-fn tekst_z(v: Option<&Value>) -> String {
-    match v {
-        Some(x) => tekst_pythona(x),
-        None => String::new(),
-    }
-}
-
 fn iteruj_wartosci(v: &Value, filtruj: bool) -> Result<Vec<String>, BladSkryptu> {
     match v {
         Value::Array(a) => Ok(if filtruj {
