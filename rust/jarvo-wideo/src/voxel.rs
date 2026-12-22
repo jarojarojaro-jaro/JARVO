@@ -280,7 +280,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     let scena = if scena_arg.ends_with(".py") {
         std::fs::canonicalize(&scena_arg)
             .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or(scena_arg)
+            .unwrap_or_else(|_| scena_arg.clone())
     } else {
         scena_arg.clone()
     };

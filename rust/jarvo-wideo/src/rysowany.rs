@@ -977,7 +977,6 @@ fn cmd_sprawdz(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     } else {
         let li = w.get("lint").cloned().unwrap_or(Value::Null);
         let krokow = li.get("krokow").and_then(Value::as_i64).unwrap_or(0);
-        let dlugosc = li.get("dlugosc_s").and_then(Value::as_f64).unwrap_or(0.0);
         let bledy = li.get("bledy").and_then(Value::as_array).cloned().unwrap_or_default();
         let uwagi = li.get("uwagi").and_then(Value::as_array).cloned().unwrap_or_default();
         let dlugosc_tekst = fjson::tekst_pythona(&li.get("dlugosc_s").cloned().unwrap_or(Value::Null));
