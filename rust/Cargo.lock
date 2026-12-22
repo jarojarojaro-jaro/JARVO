@@ -1420,6 +1420,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "jarvo-pulpit"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "getrandom 0.2.17",
+ "jarvo-fundament",
+ "jarvo-logika-instalacji",
+ "libc",
+ "serde_json",
+]
+
+[[package]]
 name = "jarvo-py"
 version = "0.1.0"
 dependencies = [
@@ -1430,6 +1442,7 @@ dependencies = [
  "jarvo-logika-panelu",
  "jarvo-logika-wiedzy",
  "jarvo-narzedzia",
+ "jarvo-pulpit",
  "jarvo-wiedza",
  "jarvo-zgody",
  "pyo3",
