@@ -240,8 +240,10 @@ impl Odczyt {
     }
 }
 
-static MIEJSCA_KLUCZY: LazyLock<Mutex<HashMap<(Vec<String>, Vec<String>), Arc<Mutex<Miejsca>>>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+type KluczMiejsc = (Vec<String>, Vec<String>);
+type WspolneMiejsca = Arc<Mutex<Miejsca>>;
+type MapaMiejsc = HashMap<KluczMiejsc, WspolneMiejsca>;
+static MIEJSCA_KLUCZY: LazyLock<Mutex<MapaMiejsc>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn bez_powtorzen(lista: Vec<String>) -> Vec<String> {
     let mut wynik = Vec::new();
@@ -253,7 +255,7 @@ fn bez_powtorzen(lista: Vec<String>) -> Vec<String> {
     wynik
 }
 
-fn miejsca_kluczy() -> Arc<Mutex<Miejsca>> {
+fn miejsca_kluczy() -> WspolneMiejsca {
     let mut domy = crate::kasowanie::domy();
     domy.extend(crate::klucze::domy());
     let domy = bez_powtorzen(domy);
@@ -389,16 +391,43 @@ pub fn kl_sciezki(arg: &Arg, cwd: Option<&str>, dom: &str) -> Vec<String> {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Filtr<'a> {
+    pub drzewo: bool,
+    pub ukryte: bool,
+    pub wyklucz: &'a [String],
+    pub wyklucz_kat: &'a [String],
+    pub tylko: &'a [String],
+}
+
+impl<'a> Filtr<'a> {
+    fn pliki() -> Self {
+        Self {
+            drzewo: false,
+            ukryte: true,
+            wyklucz: &[],
+            wyklucz_kat: &[],
+            tylko: &[],
+        }
+    }
+
+    fn drzewo() -> Self {
+        Self {
+            drzewo: true,
+            ukryte: true,
+            wyklucz: &[],
+            wyklucz_kat: &[],
+            tylko: &[],
+        }
+    }
+}
+
 pub fn kl_poufne(
     arg: &Arg,
     cwd: Option<&str>,
     dom: &str,
     mk: &Miejsca,
-    drzewo: bool,
-    ukryte: bool,
-    wyklucz: &[String],
-    wyklucz_kat: &[String],
-    tylko: &[String],
+    filtr: &Filtr,
 ) -> Vec<(String, String)> {
     let mut wynik = Vec::new();
     let sciezki = kl_sciezki(arg, cwd, dom);
@@ -416,10 +445,10 @@ pub fn kl_poufne(
     for s in sciezki {
         let mut opis = mk.poufna(&s).filter(|x| !x.is_empty());
         if opis.is_none()
-            && drzewo
+            && filtr.drzewo
             && Path::new(&s).is_dir()
             && let Some(w) = mk
-                .zawiera(&s, ukryte, wyklucz, wyklucz_kat, tylko)
+                .zawiera(&s, filtr.ukryte, filtr.wyklucz, filtr.wyklucz_kat, filtr.tylko)
                 .filter(|x| !x.is_empty())
         {
             opis = Some(format!("{w} {DRZEWO}"));
@@ -452,8 +481,10 @@ pub fn kl_wartosci(argi: &[Arg], nazwy: &[&str]) -> Vec<String> {
         let t = a.plaski().unwrap_or_default();
         for &n in nazwy {
             let nast = argi.get(i + 1).and_then(|x| x.plaski());
-            if t.as_str() == n && nast.is_some() {
-                wynik.push(nast.unwrap());
+            if t.as_str() == n
+                && let Some(nast) = nast
+            {
+                wynik.push(nast);
             } else if n.starts_with("--") {
                 let pref = format!("{n}=");
                 if t.starts_with(pref.as_str()) {
@@ -584,7 +615,19 @@ pub fn kl_terminal(
                 argi.extend(crate::powloka::argumenty(s, &zmienne, dom));
             }
             if nazwa_ok.is_some() {
-                kl_polecenie(&prog, &argi, p, cwd.as_deref(), dom, mk, wynik, gl, do_zmiennej);
+                kl_polecenie(
+                    Wejscie {
+                        prog: &prog,
+                        argi: &argi,
+                        p,
+                    },
+                    cwd.as_deref(),
+                    dom,
+                    mk,
+                    wynik,
+                    gl,
+                    do_zmiennej,
+                );
             }
             if matches!(prog.as_str(), "cd" | "pushd") && matches!(p.lacznik.as_str(), "" | ";" | "&&" | "||" | "\n") {
                 if argi.is_empty() {
@@ -627,7 +670,7 @@ pub fn kl_terminal(
                 continue;
             }
             for x in crate::powloka::argumenty(cel, &zmienne, dom) {
-                for (miejsce, pokaz) in kl_poufne(&x, cwd.as_deref(), dom, mk, false, true, &[], &[], &[]) {
+                for (miejsce, pokaz) in kl_poufne(&x, cwd.as_deref(), dom, mk, &Filtr::pliki()) {
                     let kto = system::py_strip(&format!("{} <", prog)).to_owned();
                     wynik.push(Odczyt {
                         program: kto,
@@ -640,10 +683,15 @@ pub fn kl_terminal(
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Wejscie<'a> {
+    pub prog: &'a str,
+    pub argi: &'a [Arg],
+    pub p: &'a Polecenie,
+}
+
 pub fn kl_polecenie(
-    prog: &str,
-    argi: &[Arg],
-    p: &Polecenie,
+    wejscie: Wejscie,
     cwd: Option<&str>,
     dom: &str,
     mk: &Miejsca,
@@ -651,6 +699,7 @@ pub fn kl_polecenie(
     gl: usize,
     do_zmiennej: bool,
 ) {
+    let Wejscie { prog, argi, p } = wejscie;
     let (prog, argi, cwd, _) = crate::kasowanie::bez_owijek(prog, argi, cwd, dom);
     if prog.is_empty() || prog == "source" || prog == "." {
         return;
@@ -687,7 +736,18 @@ pub fn kl_polecenie(
         return;
     }
     if PYTHON.is_match(&prog) || INNE_JEZYKI.contains_key(prog.as_str()) {
-        kl_interpreter(&prog, &argi, p, cwd.as_deref(), dom, mk, wynik, gl);
+        kl_interpreter(
+            Wejscie {
+                prog: &prog,
+                argi: &argi,
+                p,
+            },
+            cwd.as_deref(),
+            dom,
+            mk,
+            wynik,
+            gl,
+        );
         return;
     }
     if prog == "git" {
@@ -712,7 +772,7 @@ pub fn kl_polecenie(
                 let pl = a.plaski();
                 let s = pl.as_deref().filter(|s| !s.is_empty()).unwrap_or("-");
                 if !s.starts_with('-') {
-                    miejsca.extend(kl_poufne(a, cwd.as_deref(), dom, mk, false, true, &[], &[], &[]));
+                    miejsca.extend(kl_poufne(a, cwd.as_deref(), dom, mk, &Filtr::pliki()));
                 }
             }
             zglos(wynik, &prog, miejsca);
@@ -770,7 +830,7 @@ pub fn kl_polecenie(
             zglos(
                 wynik,
                 &prog,
-                kl_poufne(&arg, cwd.as_deref(), dom, mk, false, true, &[], &[], &[]),
+                kl_poufne(&arg, cwd.as_deref(), dom, mk, &Filtr::pliki()),
             );
         }
         return;
@@ -789,7 +849,7 @@ pub fn kl_polecenie(
                 zglos(
                     wynik,
                     &prog,
-                    kl_poufne(&arg, cwd.as_deref(), dom, mk, false, true, &[], &[], &[]),
+                    kl_poufne(&arg, cwd.as_deref(), dom, mk, &Filtr::pliki()),
                 );
             }
         }
@@ -857,14 +917,14 @@ pub fn kl_czytnik(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &M
             let globy = kl_wartosci(argi, &["-g", "--glob", "--iglob"]);
             let mut wyklucz = kl_wartosci(argi, &["--exclude", "--ignore"]);
             for g in &globy {
-                if g.starts_with('!') {
-                    wyklucz.push(g[1..].to_owned());
+                if let Some(reszta) = g.strip_prefix('!') {
+                    wyklucz.push(reszta.to_owned());
                 }
             }
             let mut wyklucz_kat = kl_wartosci(argi, &["--exclude-dir", "--ignore-dir"]);
             for g in &globy {
-                if g.starts_with('!') {
-                    wyklucz_kat.push(g[1..].trim_end_matches('/').to_owned());
+                if let Some(reszta) = g.strip_prefix('!') {
+                    wyklucz_kat.push(reszta.trim_end_matches('/').to_owned());
                 }
             }
             let mut tylko = kl_wartosci(argi, &["--include"]);
@@ -882,7 +942,19 @@ pub fn kl_czytnik(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &M
                 zglos(
                     wynik,
                     prog,
-                    kl_poufne(a, cwd, dom, mk, true, ukryte, &wyklucz, &wyklucz_kat, &tylko),
+                    kl_poufne(
+                        a,
+                        cwd,
+                        dom,
+                        mk,
+                        &Filtr {
+                            ukryte,
+                            wyklucz: &wyklucz,
+                            wyklucz_kat: &wyklucz_kat,
+                            tylko: &tylko,
+                            ..Filtr::drzewo()
+                        },
+                    ),
                 );
             }
             return;
@@ -940,7 +1012,7 @@ pub fn kl_czytnik(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &M
         }
     }
     for a in poz {
-        zglos(wynik, prog, kl_poufne(&a, cwd, dom, mk, false, true, &[], &[], &[]));
+        zglos(wynik, prog, kl_poufne(&a, cwd, dom, mk, &Filtr::pliki()));
     }
 }
 
@@ -1035,7 +1107,18 @@ pub fn kl_kopia(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Mie
             if zdalny(pl.as_deref()) {
                 continue;
             }
-            let mut trafienia = kl_poufne(a, cwd, dom, mk, rek, true, &wyklucz, &wyklucz, &[]);
+            let mut trafienia = kl_poufne(
+                a,
+                cwd,
+                dom,
+                mk,
+                &Filtr {
+                    drzewo: rek,
+                    wyklucz: &wyklucz,
+                    wyklucz_kat: &wyklucz,
+                    ..Filtr::pliki()
+                },
+            );
             if lokalnie {
                 trafienia.retain(|(miejsce, _)| !(miejsce.starts_with("plik ") && miejsce.ends_with(DRZEWO)));
             }
@@ -1105,7 +1188,17 @@ pub fn kl_kopia(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Mie
             zglos(
                 wynik,
                 prog,
-                kl_poufne(a, baza.as_deref(), dom, mk, true, true, &wyklucz, &wyklucz, &[]),
+                kl_poufne(
+                    a,
+                    baza.as_deref(),
+                    dom,
+                    mk,
+                    &Filtr {
+                        wyklucz: &wyklucz,
+                        wyklucz_kat: &wyklucz,
+                        ..Filtr::drzewo()
+                    },
+                ),
             );
         }
         return;
@@ -1123,13 +1216,28 @@ pub fn kl_kopia(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Mie
         let rek =
             prog != "zip" || litery.contains('r') || teksty.iter().any(|t| t.as_deref() == Some("--recurse-paths"));
         for a in &poz {
-            zglos(wynik, prog, kl_poufne(a, cwd, dom, mk, rek, true, &wykl, &wykl, &[]));
+            zglos(
+                wynik,
+                prog,
+                kl_poufne(
+                    a,
+                    cwd,
+                    dom,
+                    mk,
+                    &Filtr {
+                        drzewo: rek,
+                        wyklucz: &wykl,
+                        wyklucz_kat: &wykl,
+                        ..Filtr::pliki()
+                    },
+                ),
+            );
         }
         return;
     }
     let (poz, _, _) = crate::powloka::opcje(argi, if prog == "gzip" { "S" } else { "" }, &["--suffix"]);
     for a in &poz {
-        zglos(wynik, prog, kl_poufne(a, cwd, dom, mk, false, true, &[], &[], &[]));
+        zglos(wynik, prog, kl_poufne(a, cwd, dom, mk, &Filtr::pliki()));
     }
 }
 
@@ -1166,7 +1274,7 @@ pub fn kl_curl(argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: 
             tekst: Some(p.clone()),
             pokaz: p,
         };
-        zglos(wynik, "curl", kl_poufne(&arg, cwd, dom, mk, false, true, &[], &[], &[]));
+        zglos(wynik, "curl", kl_poufne(&arg, cwd, dom, mk, &Filtr::pliki()));
     }
 }
 
@@ -1266,7 +1374,7 @@ pub fn kl_git(argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &
         zglos(
             wynik,
             &kto,
-            kl_poufne(a, cwd.as_deref(), dom, mk, false, true, &[], &[], &[]),
+            kl_poufne(a, cwd.as_deref(), dom, mk, &Filtr::pliki()),
         );
     }
 }
@@ -1342,7 +1450,17 @@ pub fn kl_find(argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: 
                 zglos(
                     wynik,
                     &format!("find -exec {prog}"),
-                    kl_poufne(a, cwd, dom, mk, true, true, &wyklucz, &[], &tylko),
+                    kl_poufne(
+                        a,
+                        cwd,
+                        dom,
+                        mk,
+                        &Filtr {
+                            wyklucz: &wyklucz,
+                            tylko: &tylko,
+                            ..Filtr::drzewo()
+                        },
+                    ),
                 );
             }
         }
@@ -1350,15 +1468,14 @@ pub fn kl_find(argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: 
 }
 
 pub fn kl_interpreter(
-    prog: &str,
-    argi: &[Arg],
-    p: &Polecenie,
+    wejscie: Wejscie,
     cwd: Option<&str>,
     dom: &str,
     mk: &Miejsca,
     wynik: &mut Vec<Odczyt>,
     gl: usize,
 ) {
+    let Wejscie { prog, argi, p } = wejscie;
     let python = PYTHON.is_match(prog);
     let mut kody: Vec<String> = Vec::new();
     let mut po_kodzie: Vec<Arg> = Vec::new();
@@ -1401,7 +1518,7 @@ pub fn kl_interpreter(
             let pl = a.plaski();
             let s = pl.as_deref().filter(|s| !s.is_empty()).unwrap_or("-");
             if !s.starts_with('-') {
-                miejsca.extend(kl_poufne(a, cwd, dom, mk, false, true, &[], &[], &[]));
+                miejsca.extend(kl_poufne(a, cwd, dom, mk, &Filtr::pliki()));
             }
         }
         zglos(wynik, prog, miejsca);
