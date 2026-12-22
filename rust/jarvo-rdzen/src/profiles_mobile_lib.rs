@@ -1552,14 +1552,15 @@ mod testy {
         let p = t.sciezka().join("katalog").join("raport.md");
         let zapisana = zapisz(&p, "treść\n").unwrap();
         assert_eq!(zapisana, p);
-        assert_eq!(fs::read_to_string(&p).unwrap(), "treść\n");
+        let nl = if cfg!(windows) { "\r\n" } else { "\n" };
+        assert_eq!(fs::read_to_string(&p).unwrap(), format!("treść{nl}"));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&p, fs::Permissions::from_mode(0o600)).unwrap();
         }
         zapisz(&p, "nowa treść\n").unwrap();
-        assert_eq!(fs::read_to_string(&p).unwrap(), "nowa treść\n");
+        assert_eq!(fs::read_to_string(&p).unwrap(), format!("nowa treść{nl}"));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;

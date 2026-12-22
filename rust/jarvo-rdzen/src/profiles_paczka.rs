@@ -2374,9 +2374,10 @@ mod testy {
         let w = Wynik::new();
         let mut przerwanie = || Ok(());
         zbuduj(&spec, &b, &[], &out, &w, &mut przerwanie).unwrap();
+        let nl = if cfg!(windows) { "\r\n" } else { "\n" };
         assert_eq!(
             fs::read_to_string(&teksty).unwrap(),
-            "# Teksty do wklejenia (Google Ads)\n"
+            format!("# Teksty do wklejenia (Google Ads){nl}")
         );
         #[cfg(unix)]
         {

@@ -285,6 +285,7 @@ fn teraz_lokalny() -> Czas {
     }
 }
 
+#[cfg(not(windows))]
 fn czas_z_epoch(sek: i64) -> Czas {
     let dni = sek.div_euclid(86_400);
     let (rok, miesiac, dzien) = cywil_z_dni(dni);

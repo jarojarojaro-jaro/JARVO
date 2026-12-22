@@ -1907,7 +1907,8 @@ mod testy {
         assert_eq!(klucz.len(), 32);
         assert!(klucz.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
         assert_eq!(plik, public.join(format!("{klucz}.txt")));
-        assert_eq!(std::fs::read_to_string(&plik).unwrap(), format!("{klucz}\n"));
+        let nl = if cfg!(windows) { "\r\n" } else { "\n" };
+        assert_eq!(std::fs::read_to_string(&plik).unwrap(), format!("{klucz}{nl}"));
         std::fs::write(public.join("robots.txt"), "User-agent: *\n").unwrap();
         assert_eq!(utworz_klucz(&public).unwrap(), (klucz.clone(), plik.clone(), false));
 

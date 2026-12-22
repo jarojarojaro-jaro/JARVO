@@ -5859,12 +5859,16 @@ pub fn konfiguracja<Z: Zaleznosci>(
 #[cfg(test)]
 mod testy {
     use super::*;
+    #[cfg(unix)]
     use std::sync::atomic::{AtomicU64, Ordering};
 
+    #[cfg(unix)]
     static LICZNIK_KATALOGOW: AtomicU64 = AtomicU64::new(0);
 
+    #[cfg(unix)]
     struct KatalogTestowy(PathBuf);
 
+    #[cfg(unix)]
     impl KatalogTestowy {
         fn nowy(nazwa: &str) -> Self {
             let numer = LICZNIK_KATALOGOW.fetch_add(1, Ordering::Relaxed);
@@ -5875,6 +5879,7 @@ mod testy {
         }
     }
 
+    #[cfg(unix)]
     impl Drop for KatalogTestowy {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
