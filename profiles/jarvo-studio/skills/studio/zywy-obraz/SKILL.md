@@ -67,7 +67,7 @@ Instrukcja `$LW/SKILL.md` (ten sam tekst co skill `lemo-wake`) zakłada laptopa 
 |---|---|
 | `$S` (folder skilla) | `$LW`; przy warstwach `$L` = `$LW_WARSTWY`, `$W` = `$LW/scripts` (w `uruchom --`: `{LW}`, `{LW_WARSTWY}`) |
 | `$S/scripts/x.py …` (przez `uv run`) | `uruchom -- {LW_PY} {LW}/scripts/x.py …`: pakiety przypięte; nigdy `uv run`, nic nie doinstalowujesz |
-| `node $S/scripts/doctor.mjs --fix` | bez `--fix` (pobiera przeglądarkę); stan z `lemo_wake.py sprawdz`, przeglądarka Jarva (`CHROME`) |
+| `node $S/scripts/doctor.mjs --fix` | bez `--fix` (pobiera przeglądarkę); stan z `jarvo skrypt lemo_wake sprawdz`, przeglądarka Jarva (`CHROME`) |
 | `LEMO_WAKE_MODELS=…`, `${CLAUDE_PLUGIN_DATA}` | ustawia `uruchom` (modele poza biblioteką, przeżywają aktualizację) |
 | `history.jsonl` | `$LW_HISTORIA` |
 | projekt w bieżącym katalogu | `mkdir -p out/zywe && cd out/zywe` w workspace karty, potem `new_project.py` |
@@ -108,7 +108,7 @@ wybór elementu (SAM) i wypełnienie dziury (LaMa). Model, który jest już na d
 ## Definition of Done
 - [ ] licencja sprawdzona (niekomercyjnie albo zgoda autora), dopisek w RAPORT
 - [ ] w obrazie naprawdę coś się rusza (samo światło albo kolor to za mało), pętla bez skoku, `qa.py` bez FAIL
-- [ ] wymiary i waga pasują do platformy (`check_media.py`)
+- [ ] wymiary i waga pasują do platformy (`jarvo skrypt check_media`)
 - [ ] pierwsza klatka wygląda dobrze
 
 ## Typowe błędy

@@ -4,7 +4,7 @@ source: WebKit (web push dla aplikacji z ekranu głównego, iOS 16.4), Apple Wal
 App Store Review Guidelines 4.2 i 4.2.6, Google Play: Trusted Web Activity, cenniki Apple, Google Play, Expo, Supabase
 reviewed: 2026-10-01
 
-Katalog funkcji i poziomy obsługi są w `decyzja.py` (jedno źródło prawdy: `decyzja.py funkcje`). Tu: dlaczego.
+Katalog funkcji i poziomy obsługi są w `jarvo skrypt decyzja` (jedno źródło prawdy: `jarvo skrypt decyzja funkcje`). Tu: dlaczego.
 
 ## Rozwiązania
 
@@ -16,7 +16,7 @@ Katalog funkcji i poziomy obsługi są w `decyzja.py` (jedno źródło prawdy: `
 | **Gotowa platforma** | rezerwacje (Booksy), zamówienia (Pyszne.pl, Wolt, Glovo, Uber Eats), gdy liczy się ruch z platformy | abonament albo prowizja; klienci i dane należą do platformy |
 | **Aplikacja w sklepach** | codzienne/cotygodniowe użycie przez tych samych klientów, powiadomienia jako sedno, offline, aparat i skaner, NFC, Bluetooth, lokalizacja w tle, narzędzie dla ekipy w terenie | Apple 99 $/rok, Google 25 $ raz, recenzje (dni), utrzymanie 10–20 h/rok, ryzyko 4.2 bez funkcji ponad stronę |
 
-## Zasady oceny (`decyzja.py ocen`)
+## Zasady oceny (`jarvo skrypt decyzja ocen`)
 - Funkcja „musi”, której rozwiązanie nie obsługuje (0) → rozwiązanie odpada.
 - „Musi” z ograniczeniami (1) → −8 pkt i opis ograniczenia; „fajnie” → +3 (1) albo +6 (2).
 - Aplikacja bez żadnej „musi”, której przeglądarka nie zrobi dobrze → −35 pkt i ryzyko 4.2 („przepakowana strona”).

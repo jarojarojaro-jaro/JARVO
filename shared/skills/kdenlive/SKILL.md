@@ -18,16 +18,16 @@ Kdenlive 26.08 to AppImage z manifestu (pobiera się przy pierwszym użyciu); w 
 
 ## Najpierw melt
 ```bash
-M="$HERMES_HOME/skills/pulpit/kdenlive/scripts/melt.py"
+M="jarvo skrypt melt"
 # pionowa wersja 9:16 z napisem (kadr ze środka), eksport MP4
-@@PY@@ "$M" wejscie.mp4 -profile vertical_hd_30 -filter crop center=1 \
+$M wejscie.mp4 -profile vertical_hd_30 -filter crop center=1 \
   -attach dynamictext:"Tekst napisu" geometry=0%/75%:100%x15% halign=center valign=middle size=72 fgcolour=0xffffffff \
   -consumer avformat:out/pion.mp4 vcodec=libx264 acodec=aac preset=veryfast threads=2
 # fragment: in i out w klatkach źródła; kilka plików po kolei to po prostu kilka plików w poleceniu
-@@PY@@ "$M" a.mp4 in=0 out=299 b.mp4 -mix 15 -mixer luma -profile vertical_hd_30 -consumer avformat:out/film.mp4 vcodec=libx264 acodec=aac
+$M a.mp4 in=0 out=299 b.mp4 -mix 15 -mixer luma -profile vertical_hd_30 -consumer avformat:out/film.mp4 vcodec=libx264 acodec=aac
 # zapis planu jako projekt MLT (XML), który otworzysz w Kdenlive albo wyrenderujesz później
-@@PY@@ "$M" wejscie.mp4 -profile vertical_hd_30 -filter crop center=1 -consumer xml:out/plan.mlt
-@@PY@@ "$M" out/plan.mlt -consumer avformat:out/pion.mp4 vcodec=libx264 acodec=aac
+$M wejscie.mp4 -profile vertical_hd_30 -filter crop center=1 -consumer xml:out/plan.mlt
+$M out/plan.mlt -consumer avformat:out/pion.mp4 vcodec=libx264 acodec=aac
 ```
 - Profile: `vertical_hd_30` (1080×1920, 30 kl./s), `atsc_1080p_30` (1920×1080), `square_1080p_30` (1080×1080).
 - Render długi (więcej niż kilka minut): najpierw mówisz właścicielowi, ile potrwa.

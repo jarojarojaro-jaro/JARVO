@@ -18,11 +18,11 @@ metadata:
 
 Dla każdego zamówienia listy produktów, ofert albo opcji („znajdź 30/40 opcji”, „30-40 ofert”, „kilkanaście
 propozycji”). Listę prowadzi skrypt, a właściciel dostaje ją dopiero z jego stemplem:
-`L="$HERMES_HOME/skills/warsztat/lista-wyboru/scripts/lista.py"`.
+`L="jarvo skrypt lista"`.
 
 ## Kroki
 1. **Plan przed szukaniem.** Z zamówienia (także z dopisków i poprawek) wypisz każdą kategorię, każde źródło i każdy
-   filtr (rozmiar, materiał, płeć, cena). `python3 "$L" start --zlecenie "<słowa właściciela>" --ile 30-40
+   filtr (rozmiar, materiał, płeć, cena). `$L start --zlecenie "<słowa właściciela>" --ile 30-40
    --kategorie "longsleeve,koszulka,bluza,spodenki,spodnie" --zrodla "Zalando,Zalando Lounge,inne"`.
    „Inne sklepy” z zamówienia to `inne` w źródłach, a wtedy lista potrzebuje co najmniej 15 różnych sklepów albo
    grup (niższe `--min-zrodel` skrypt odrzuca). Sklepy jednej grupy (LPP: Reserved, House, Cropp, Mohito, Sinsay;
@@ -36,24 +36,24 @@ propozycji”). Listę prowadzi skrypt, a właściciel dostaje ją dopiero z jeg
    `delegate_task` (do 3), każdy oddaje plik JSONL z pozycjami. W każdym sklepie najpierw jego filtr materiału
    (np. Zalando `upper_material=pure_cotton`, czyli „100% bawełna”), dział promocji i outlet oraz wielopaki
    (np. 7 longsleeve'ów 100% bawełny za 130 zł), a w wyniku cena za sztukę.
-3. **Pozycja = model w sklepie.** `python3 "$L" dodaj --kategoria … --sklep … --model … --link … --cena …
+3. **Pozycja = model w sklepie.** `$L dodaj --kategoria … --sklep … --model … --link … --cena …
    --sklad "95% bawełna, 5% elastan" --rozmiar … --kolor …` albo wiele naraz `dodaj --z-pliku <plik.jsonl>`. Kolor
    i rozmiar to warianty tej samej pozycji: skrypt dopisuje je do modelu, nie liczy osobno. `--model` to nazwa modelu
    bez koloru. `--sklad` przepisujesz z karty produktu dokładnie, z procentami; skład z nazwy kategorii albo filtra
    („bawełna”, „100% bawełna” z kafelka) to zmyślony wynik.
-4. **Sprawdzenie.** `python3 "$L" sprawdz` drukuje tabelę: liczba różnych modeli, każda kategoria, każde źródło
+4. **Sprawdzenie.** `$L sprawdz` drukuje tabelę: liczba różnych modeli, każda kategoria, każde źródło
    nazwane w zamówieniu, liczba sklepów i grup, jedna grupa najwyżej na 25% pozycji, działający link każdej pozycji,
    skład potwierdzony. Skrypt szuka składu na stronie produktu: inny procent niż wpisany to „skład nie zgadza się ze
    stroną” i ta pozycja odpada. Sklep, który odpowiada skryptom 403 (np. Zalando) albo nie ma składu w kodzie strony,
    otwierasz w Komputerze, czytasz skład na karcie produktu i dodajesz tę pozycję jeszcze raz z `--widziane`. Każde
    BRAK uzupełniasz w sklepach i sprawdzasz znowu.
-5. **Wynik.** `python3 "$L" wynik` drukuje listę po kategoriach i stempel „Lista sprawdzona: N pozycji, M sklepów,
+5. **Wynik.** `$L wynik` drukuje listę po kategoriach i stempel „Lista sprawdzona: N pozycji, M sklepów,
    kategorie: …”. Odpowiedź do właściciela to ten wynik w całości, ze stemplem i linkami; dopiero pod nim jedno
    zdanie rekomendacji.
 
 ## Źródło niedostępne
 Źródło z zamówienia, którego naprawdę nie da się przejrzeć (wymaga zaproszenia, strona nie działa), zapisujesz
-`python3 "$L" pomin --zrodlo "<nazwa>" --powod "<co blokuje>"`; powód trafia do wyniku. Liczba kroków, czas ani
+`$L pomin --zrodlo "<nazwa>" --powod "<co blokuje>"`; powód trafia do wyniku. Liczba kroków, czas ani
 długość pracy nie są powodem: skrypt ich nie przyjmie.
 
 ## Czego nie robisz

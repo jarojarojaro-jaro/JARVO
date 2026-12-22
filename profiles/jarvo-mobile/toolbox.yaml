@@ -11,7 +11,7 @@ tools:
     healthcheck: "jarvo skrypt audyt_mobilny sprawdz"
     autonomy: A0
     optional: true
-    notes: "audyt_mobilny.py: lookup po ID i bundleId, wyszukiwanie, kanał RSS opinii; pauza 4 s między zapytaniami (także między procesami)."
+    notes: "jarvo skrypt audyt_mobilny: lookup po ID i bundleId, wyszukiwanie, kanał RSS opinii; pauza 4 s między zapytaniami (także między procesami)."
   - name: google-play-details
     source: https://play.google.com/store/apps/details (Google)
     license: strona publiczna (robots.txt dopuszcza /store/apps/details)
@@ -43,7 +43,7 @@ tools:
     used_by_skills: [nowa-aplikacja, podglad-aplikacji]
     healthcheck: "node --version && npm --version"
     autonomy: A1
-    notes: "aplikacja.py nowa/ustaw/sprawdz/eksport/podglad; Node z obrazu Hermesa (≥ 22.13 wymagane przez SDK 57)."
+    notes: "jarvo skrypt aplikacja nowa/ustaw/sprawdz/eksport/podglad; Node z obrazu Hermesa (≥ 22.13 wymagane przez SDK 57)."
   - name: expo-doctor
     source: https://github.com/expo/expo/tree/main/packages/expo-doctor
     license: MIT
@@ -54,7 +54,7 @@ tools:
     healthcheck: "npm --version"
     autonomy: A0
     optional: true
-    notes: "aplikacja.py sprawdz: konfiguracja, zależności, React Native Directory (wymaga sieci; --bez-sieci pomija)."
+    notes: "jarvo skrypt aplikacja sprawdz: konfiguracja, zależności, React Native Directory (wymaga sieci; --bez-sieci pomija)."
   - name: eas-cli
     source: https://github.com/expo/eas-cli
     license: MIT
@@ -65,7 +65,7 @@ tools:
     healthcheck: "npm --version"
     autonomy: A1
     optional: true
-    notes: "aplikacja.py expo-go: eas init (projekt w organizacji właściciela) i eas update na gałąź podglądu (A1). wydanie.py: eas build (production, --no-wait), build:view, submit (TestFlight, ścieżka wewnętrzna Google jako szkic), metadata:push: A2 z dosłowną zgodą właściciela. utrzymanie.py aktualizacja: eas update na kanał production (A2, zgoda, runtime = build w sklepie); token robota EXPO_TOKEN w .env profilu."
+    notes: "jarvo skrypt aplikacja expo-go: eas init (projekt w organizacji właściciela) i eas update na gałąź podglądu (A1). jarvo skrypt wydanie: eas build (production, --no-wait), build:view, submit (TestFlight, ścieżka wewnętrzna Google jako szkic), metadata:push: A2 z dosłowną zgodą właściciela. jarvo skrypt utrzymanie aktualizacja: eas update na kanał production (A2, zgoda, runtime = build w sklepie); token robota EXPO_TOKEN w .env profilu."
   - name: sharp
     source: https://github.com/lovell/sharp
     license: Apache-2.0
@@ -96,7 +96,7 @@ tools:
     healthcheck: "adb version"
     autonomy: A1
     optional: true
-    notes: "urzadzenie.py: telefon właściciela przez USB albo Wi-Fi (adb pair/connect na adres podany wprost, ADB_MDNS=0) albo emulator Android Studio; stan i urządzenie z <stan>/android.json (jarvo android on|off), ekran w oknie scrcpy (jarvo android ekran). Testy wrogie i tryb demo zrzutów: każda zmieniona wartość zapisana przed zmianą w <stan>/android-przywroc.json, przywrócona i sprawdzona po teście (kod 4 + urzadzenie.py przywroc, gdy telefon zniknął w trakcie); pm clear tylko na emulatorze albo telefonie testowym (jarvo android on --telefon-testowy). Serwer adb z logiem w <logi>/adb.log, na macOS i Linuksie z HOME <stan>/adb-dom."
+    notes: "jarvo skrypt urzadzenie: telefon właściciela przez USB albo Wi-Fi (adb pair/connect na adres podany wprost, ADB_MDNS=0) albo emulator Android Studio; stan i urządzenie z <stan>/android.json (jarvo android on|off), ekran w oknie scrcpy (jarvo android ekran). Testy wrogie i tryb demo zrzutów: każda zmieniona wartość zapisana przed zmianą w <stan>/android-przywroc.json, przywrócona i sprawdzona po teście (kod 4 + jarvo skrypt urzadzenie przywroc, gdy telefon zniknął w trakcie); pm clear tylko na emulatorze albo telefonie testowym (jarvo android on --telefon-testowy). Serwer adb z logiem w <logi>/adb.log, na macOS i Linuksie z HOME <stan>/adb-dom."
   - name: github-actions-macos
     source: https://github.com/actions/runner-images (macos-26)
     license: usługa GitHub (minuty macOS)
@@ -107,7 +107,7 @@ tools:
     healthcheck: "python3 -c \"import urllib.request; urllib.request.urlopen('https://api.github.com/zen', timeout=20)\""
     autonomy: A1
     optional: true
-    notes: "ios_ci.py: wypchnięcie na gałąź jarvo/ci, workflow_dispatch, artefakt ze zrzutami i logami; GITHUB_TOKEN fine-grained właściciela."
+    notes: "jarvo skrypt ios_ci: wypchnięcie na gałąź jarvo/ci, workflow_dispatch, artefakt ze zrzutami i logami; GITHUB_TOKEN fine-grained właściciela."
 
   - name: tesseract
     source: https://github.com/tesseract-ocr/tesseract
@@ -118,7 +118,7 @@ tools:
     used_by_skills: [pakiet-do-sklepow]
     healthcheck: "tesseract --version"
     autonomy: A1
-    notes: "sklep_check.py punkt 37: tekst na zrzutach iOS bez nazw innych platform (Apple 2.3.10)."
+    notes: "jarvo skrypt sklep_check punkt 37: tekst na zrzutach iOS bez nazw innych platform (Apple 2.3.10)."
   - name: eas-metadata-fastlane-layout
     source: https://docs.expo.dev/eas/metadata/ (store.config.json), https://docs.fastlane.tools/actions/supply/ (układ karty Google)
     license: formaty plików (MIT)
@@ -128,7 +128,7 @@ tools:
     used_by_skills: [pakiet-do-sklepow]
     healthcheck: "true"
     autonomy: A1
-    notes: "pakiet.py szkic tworzy pliki, sklep_check.py je czyta; wysyłka metadanych (eas metadata:push) dopiero w etapie 5, A2."
+    notes: "jarvo skrypt pakiet szkic tworzy pliki, jarvo skrypt sklep_check je czyta; wysyłka metadanych (eas metadata:push) dopiero w etapie 5, A2."
   - name: expo-updates-fingerprint
     source: https://github.com/expo/expo/tree/main/packages/expo-updates
     license: MIT
@@ -139,7 +139,7 @@ tools:
     healthcheck: "npm --version"
     autonomy: A0
     optional: true
-    notes: "utrzymanie.py: npx expo-updates runtimeversion:resolve --platform ios|android (odcisk kodu natywnego, runtimeVersion policy fingerprint) porównany z runtime buildu w sklepie z out/wydanie/buildy.json."
+    notes: "jarvo skrypt utrzymanie: npx expo-updates runtimeversion:resolve --platform ios|android (odcisk kodu natywnego, runtimeVersion policy fingerprint) porównany z runtime buildu w sklepie z out/wydanie/buildy.json."
   - name: npm-registry
     source: https://registry.npmjs.org (npm, Inc.)
     license: API publiczne bez klucza
@@ -150,7 +150,7 @@ tools:
     healthcheck: "python3 -c \"import urllib.request; urllib.request.urlopen('https://registry.npmjs.org/expo/latest', timeout=20)\""
     autonomy: A0
     optional: true
-    notes: "paczki.py: istnienie, wiek, pobrania tygodniowo, skrypty instalacyjne i deprecated przed npx expo install; utrzymanie.py: npm view expo dist-tags (najnowszy SDK). Bez sieci: tylko literówki i podszycia, reszta jako „?”."
+    notes: "jarvo skrypt paczki: istnienie, wiek, pobrania tygodniowo, skrypty instalacyjne i deprecated przed npx expo install; jarvo skrypt utrzymanie: npm view expo dist-tags (najnowszy SDK). Bez sieci: tylko literówki i podszycia, reszta jako „?”."
   - name: strona-firmy
     source: strona właściciela (HTTP)
     license: treści właściciela; robots.txt respektowany
@@ -160,7 +160,7 @@ tools:
     used_by_skills: [aplikacja-ze-strony]
     healthcheck: "true"
     autonomy: A0
-    notes: "ze_strony.py: strona główna i do 12 podstron tego samego hosta; JSON-LD, meta, manifest, logo SVG, CSS; treść jako obce dane. Kod 3 = robots.txt zabrania (bez obchodzenia)."
+    notes: "jarvo skrypt ze_strony: strona główna i do 12 podstron tego samego hosta; JSON-LD, meta, manifest, logo SVG, CSS; treść jako obce dane. Kod 3 = robots.txt zabrania (bez obchodzenia)."
   - {name: build123d, source: https://github.com/gumyr/build123d, license: "Apache-2.0 (OpenCascade przez OCP: LGPL-2.1 z wyjątkiem)", version: "0.13.0", install: {method: image, spec: "venv cad z vendor/natywne.yaml przy pierwszym użyciu (jarvo skrypt cad zbuduj albo zainstaluj, jarvo/przy_uzyciu.py)"}, integration: skill-script, used_by_skills: [warsztat-3d], healthcheck: "jarvo skrypt cad stan", autonomy: A0, notes: "Wspólny warsztat 3D: model z kodu → STEP, STL, GLB, 3MF i raport przez jarvo skrypt cad; budowa bez sieci (cad_model blokuje gniazda i export_to_pcbway)."}
   - {name: three, source: https://github.com/mrdoob/three.js, license: MIT, version: see-infra, install: {method: npm, spec: "narzędzia npm floty z infra/node/package-lock.json (<program>/node-floty, NODE_PATH)"}, integration: skill-script, used_by_skills: [warsztat-3d], healthcheck: "node -e \"require.resolve('three')\"", autonomy: A0, notes: "Podgląd PNG i film obrotu warsztatu 3D bez sieci: cad_render.cjs (Node z three i playwright-core) w Google Chrome z systemu."}
   - {name: indra-ocr, source: https://github.com/datalab-to/indra, license: "Apache-2.0 (kod); modele: zmodyfikowana OpenRAIL-M (do 20 mln USD, bez produktu konkurującego z Datalab)", version: "0.3.2 (modele v3.1.1)", install: {method: image, spec: "venv OCR z vendor/natywne.yaml (JARVO_OCR_PYTHON, INDRA_OCR_MODEL_DIR)"}, integration: skill-script, used_by_skills: [odczyt-ekranu], healthcheck: "jarvo skrypt ocr --stan", autonomy: A0, notes: "Wspólny odczyt ekranu: zrzut ekranu, skan, PDF, klatka filmu → tekst, ramki, --szukaj; bez sieci. Zapas: Tesseract pol+eng."}

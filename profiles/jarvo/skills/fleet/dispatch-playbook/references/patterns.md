@@ -68,7 +68,7 @@ możesz sam zaproponować film jednym zdaniem; zlecasz dopiero po „tak”.
 1. opcjonalnie `jarvo-sherlock` / `fakty`, gdy tematu nie ma w skarbcu, w raportach misji ani w dokumentacji:
    brief do filmu (`raport-sledztwa/references/brief-do-filmu.md`). DoD: `out/fakty.json` (sytuacja widza,
    przesłanie, mechanizm, liczby z przeczytanego źródła A–C z przeliczeniem i datą, analogie z `psuje_sie`,
-   słowniczek z wymową, niepewne), `fakty.py sprawdz out/fakty.json` bez błędów, krótki RAPORT ze źródłami.
+   słowniczek z wymową, niepewne), `jarvo skrypt fakty sprawdz out/fakty.json` bez błędów, krótki RAPORT ze źródłami.
 2. `jarvo-wideo` / `wyjasnienie` (parents: fakty): rodzaj explainer, wariant „dla właściciela”
    (`rodzaje-filmu/references/explainer.md`). Karta:
    - KONTEKST: film dla właściciela, żeby zrozumiał <temat>; nie do publikacji; co już wie, czego nie.

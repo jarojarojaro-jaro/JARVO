@@ -21,15 +21,15 @@ użytkownika, dostarcza wynik), która raportuje **tylko nowe firmy** względem 
 
 ## Konfiguracja (jednorazowo, w karcie)
 1. Projekt z `ICP.yaml` w `@@WORKSPACES_DIR@@/jarvo-lowca/leady/<projekt>/` (skill `profil-klienta`).
-2. Przepis przebiegu w `<projekt>/PRZEBIEG.md`: te same polecenia `krs.py`, `ceidg.py`, `przetargi.py`, wyszukiwania
+2. Przepis przebiegu w `<projekt>/PRZEBIEG.md`: te same polecenia `jarvo skrypt krs`, `jarvo skrypt ceidg`, `jarvo skrypt przetargi`, wyszukiwania
    co w `sygnaly`, z oknem równym częstotliwości (codziennie: wczorajszy biuletyn; co tydzień: 7 dni BZP i
-   `ceidg.py szukaj --od-daty <tydzień temu>`). CEIDG ma limit 1000 zapytań na godzinę: przebieg z `--limit`.
-3. **Pierwszy przebieg to baza:** `leady.py ocen <projekt> --monitoring` zapisuje klucze i mówi „to jest baza”.
+   `jarvo skrypt ceidg szukaj --od-daty <tydzień temu>`). CEIDG ma limit 1000 zapytań na godzinę: przebieg z `--limit`.
+3. **Pierwszy przebieg to baza:** `jarvo skrypt leady ocen <projekt> --monitoring` zapisuje klucze i mówi „to jest baza”.
    Zmierz koszt (zapytania, czas) i podaj go jako cenę jednego przebiegu.
 4. Zaproponuj harmonogram (domyślnie dni robocze rano) z kosztem; Jarvo tworzy rutynę po akceptacji użytkownika.
 
 ## Każde uruchomienie
-1. Sygnały z okna → `leady.py dodaj` → `leady.py ocen <projekt> --monitoring --top 15`.
+1. Sygnały z okna → `jarvo skrypt leady dodaj` → `jarvo skrypt leady ocen <projekt> --monitoring --top 15`.
 2. Kontakt (`kontakt-firmy`) tylko dla nowych firm z czołówki.
 3. Nic nowego → `[SILENT]`. Nowe firmy → 3–8 linii: firma, dlaczego teraz, kontakt, źródło; link do `LEADY.md`.
 4. Źródło odmówiło (kod 3) → jedna linia w raporcie; bez obchodzenia.

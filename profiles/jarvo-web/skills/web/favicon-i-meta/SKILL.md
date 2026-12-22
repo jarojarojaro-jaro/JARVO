@@ -49,4 +49,4 @@ JSON-LD: minimum `Organization` (name, url, logo, sameAs) i `WebSite`; więcej p
 ## Weryfikacja
 `jarvo skrypt seo_check <url-podglądu> --podglad` → brak błędów w sekcjach `head`, `icons`, `og`,
 `jsonld` (obraz OG pobrany: HTTP 200, `image/*`, 1200×630). Cała witryna:
-`seo_check.py --dir dist --base-url <adres produkcyjny>` (title i description inne na każdej podstronie).
+`jarvo skrypt seo_check --dir dist --base-url <adres produkcyjny>` (title i description inne na każdej podstronie).

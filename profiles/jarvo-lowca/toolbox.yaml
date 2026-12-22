@@ -11,7 +11,7 @@ tools:
     healthcheck: "python3 -c \"import urllib.request; urllib.request.urlopen('https://api-krs.ms.gov.pl/api/krs/OdpisAktualny/0000019193?rejestr=P&format=json', timeout=20)\""
     autonomy: A0
     optional: true
-    notes: "krs.py: odpisy i dzienny biuletyn wpisów. Nazwiska zarządu API maskuje."
+    notes: "jarvo skrypt krs: odpisy i dzienny biuletyn wpisów. Nazwiska zarządu API maskuje."
   - name: ceidg-api
     source: https://dane.biznes.gov.pl/api/ceidg/v3 (Hurtownia danych CEIDG i Biznes.gov.pl, Ministerstwo Rozwoju i Technologii)
     license: dane publiczne (open data, rejestr jawny)
@@ -22,7 +22,7 @@ tools:
     healthcheck: "jarvo skrypt ceidg --help"
     autonomy: A0
     optional: true
-    notes: "ceidg.py szukaj/firma: jednoosobowe działalności (KRS = spółki). Limit 1000 zapytań/h, skrypt ≥ 4 s między zapytaniami; 429 = czeka i ponawia, potem kod 3. Token tylko w nagłówku, nigdy w wyjściu. Minimum danych osoby: bez imienia i nazwiska, ulicy, adresu korespondencyjnego; `ceidg.py sprawdz` sprawdza token."
+    notes: "jarvo skrypt ceidg szukaj/firma: jednoosobowe działalności (KRS = spółki). Limit 1000 zapytań/h, skrypt ≥ 4 s między zapytaniami; 429 = czeka i ponawia, potem kod 3. Token tylko w nagłówku, nigdy w wyjściu. Minimum danych osoby: bez imienia i nazwiska, ulicy, adresu korespondencyjnego; `jarvo skrypt ceidg sprawdz` sprawdza token."
   - name: e-zamowienia-bzp
     source: https://ezamowienia.gov.pl/mo-board/api/v1/notice (Urząd Zamówień Publicznych)
     license: dane publiczne
@@ -33,7 +33,7 @@ tools:
     healthcheck: "jarvo skrypt przetargi sprawdz bzp"
     autonomy: A0
     optional: true
-    notes: "przetargi.py bzp: ogłoszenia i wyniki ze zwycięzcą. Odcina za serię ciężkich zapytań: pauza 4 s, dzień dzielony na województwa."
+    notes: "jarvo skrypt przetargi bzp: ogłoszenia i wyniki ze zwycięzcą. Odcina za serię ciężkich zapytań: pauza 4 s, dzień dzielony na województwa."
   - name: ted-api
     source: https://api.ted.europa.eu/v3 (Urząd Publikacji UE)
     license: dane publiczne (reuse EU)
@@ -44,7 +44,7 @@ tools:
     healthcheck: "jarvo skrypt przetargi sprawdz ted"
     autonomy: A0
     optional: true
-    notes: "przetargi.py ted: ogłoszenia unijne z CPV."
+    notes: "jarvo skrypt przetargi ted: ogłoszenia unijne z CPV."
   - name: camoufox
     source: https://github.com/daijro/camoucat
     license: MPL-2.0 (przeglądarka, niezmodyfikowana binarka), MIT (biblioteka camoufox)
@@ -54,5 +54,5 @@ tools:
     used_by_skills: [ostrozna-przegladarka, kontakt-firmy, sygnaly, rozpoznanie-zrodla]
     healthcheck: "jarvo skrypt ostrozna --sprawdz"
     autonomy: A1
-    notes: "Zapasowa przeglądarka tylko po odmowie zwykłej (strona.py kod 3, browser_exec z 403/429 albo „Human Verification”; nie dla API rejestrów): `ostrozna.py <url>`. Jedna naraz, ~0,8 GB RAM, 20 s odstępu i 30 stron domeny na dobę, robots.txt, bez klikania captchy i logowania; jej odmowa = blokada. Serwisy za Cloudflare zwykle odmawiają dalej."
+    notes: "Zapasowa przeglądarka tylko po odmowie zwykłej (jarvo skrypt strona kod 3, browser_exec z 403/429 albo „Human Verification”; nie dla API rejestrów): `jarvo skrypt ostrozna <url>`. Jedna naraz, ~0,8 GB RAM, 20 s odstępu i 30 stron domeny na dobę, robots.txt, bez klikania captchy i logowania; jej odmowa = blokada. Serwisy za Cloudflare zwykle odmawiają dalej."
   - {name: indra-ocr, source: https://github.com/datalab-to/indra, license: "Apache-2.0 (kod); modele: zmodyfikowana OpenRAIL-M (do 20 mln USD, bez produktu konkurującego z Datalab)", version: "0.3.2 (modele v3.1.1)", install: {method: image, spec: "venv OCR z vendor/natywne.yaml (JARVO_OCR_PYTHON, INDRA_OCR_MODEL_DIR)"}, integration: skill-script, used_by_skills: [odczyt-ekranu], healthcheck: "jarvo skrypt ocr --stan", autonomy: A0, notes: "Wspólny odczyt ekranu: zrzut ekranu, skan, PDF, klatka filmu → tekst, ramki, --szukaj; bez sieci. Zapas: Tesseract pol+eng."}

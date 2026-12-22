@@ -7,7 +7,7 @@
   jedno zapytanie → wiele kategorii/języków, deduplikacja URL-i, JSON. Używaj przy szerokim rozpoznaniu. Działa
   z DuckDuckGo (`ddgs`, pole `wyszukiwarka` w wyniku); kod 2 „brak wyszukiwarki” = szukaj przez `web_search`.
 - `jarvo skrypt extract <url>`: czysta treść strony + data publikacji + autor (trafilatura). Lepsze niż surowy HTML.
-- strona z JavaScriptem (SPA), cenniki, karty produktów, formularze wyszukiwania, tabele i zrzuty, gdy `extract.py` zwraca pusto: narzędzie `browser_exec` (zasada 24 kontraktu); logowanie **nie**.
+- strona z JavaScriptem (SPA), cenniki, karty produktów, formularze wyszukiwania, tabele i zrzuty, gdy `jarvo skrypt extract` zwraca pusto: narzędzie `browser_exec` (zasada 24 kontraktu); logowanie **nie**.
 - skille: `scrapling`, `blocked-page-recovery`,
   `arxiv` (nauka), `youtube-content` (transkrypcje), `reddit-reading` (opinie użytkowników), `rss-feeds`.
 
@@ -15,9 +15,9 @@
 1. Kopia w archiwum: `blocked-page-recovery` (Wayback, archive.today). Cytujesz z datą kopii.
 2. Potrzebny stan bieżący albo kopii nie ma: **jedna** próba Camoufoxem, skill `ostrozna-przegladarka`:
    `jarvo skrypt ostrozna <url> -o out/strony/<nazwa>.md`,
-   potem `sources.py add <url> --tekst out/strony/<nazwa>.md --rejestr <rejestr>` (numer `[n]` jak przy `extract.py`)
+   potem `jarvo skrypt sources add <url> --tekst out/strony/<nazwa>.md --rejestr <rejestr>` (numer `[n]` jak przy `jarvo skrypt extract`)
    i dopisek „odczyt przez Camoufox” przy źródle w notatkach wątku.
-3. Kod 3 w `ostrozna.py` = koniec: luka w raporcie („źródło odmawia automatom”), szukasz innego źródła tej samej
+3. Kod 3 w `jarvo skrypt ostrozna` = koniec: luka w raporcie („źródło odmawia automatom”), szukasz innego źródła tej samej
    informacji, nie innej drogi do tej strony. Serwisy za Cloudflare zwykle odmawiają także Camoufoxowi.
 
 ## Technika

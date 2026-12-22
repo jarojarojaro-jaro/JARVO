@@ -38,30 +38,30 @@ serwera, których skrypt nigdy nie wysyła i nigdy nie usuwa: `api/config.php`, 
 `wymagane_teksty`. Na serwer nie trafiają `.git/`, `.github/`, `.gitignore` ani `.strona.json`.
 
 ## Procedura
-1. **Sprawdź lokalnie:** `wgraj.py sprawdz <repo> --wersja <gałąź>`. Odmowa (niezatwierdzone zmiany, zakazana ścieżka
+1. **Sprawdź lokalnie:** `jarvo skrypt wgraj sprawdz <repo> --wersja <gałąź>`. Odmowa (niezatwierdzone zmiany, zakazana ścieżka
    albo wzorzec, brak wymaganego tekstu, śledzony sekret z `.gitignore`) wraca do wykonawcy jako nowe zadanie poprawkowe;
    sam jej nie obchodzisz. Ostrzeżenie o śledzonym pliku z `chronione` (np. `cgi-bin/.htaccess`) to nie błąd: ten plik
    zostaje na serwerze bez zmian.
-2. **Podgląd:** `wgraj.py podglad <repo> --wersja <gałąź>` daje adres podglądu (`JARVO_PODGLAD_URL`). Przed wgraniem
+2. **Podgląd:** `jarvo skrypt wgraj podglad <repo> --wersja <gałąź>` daje adres podglądu (`JARVO_PODGLAD_URL`). Przed wgraniem
    sprawdź, że podgląd zwraca HTTP 200 oraz nie ma treści zastępczej i zepsutego układu.
-3. **Plan (jedno połączenie, nic nie zapisuje):** `wgraj.py plan <repo> --wersja <gałąź>`: co dojdzie, co się zmieni,
+3. **Plan (jedno połączenie, nic nie zapisuje):** `jarvo skrypt wgraj plan <repo> --wersja <gałąź>`: co dojdzie, co się zmieni,
    co zniknie z serwera, liczby i `odcisk`.
 4. **Pokaż właścicielowi** jedną wiadomością: domena, odcisk, liczby (dodane, zmienione, usunięte), lista usuwanych
    plików (każdy usuwany plik wymień, gdy jest ich do 20), adres podglądu.
 5. **Wgrywasz ten odcisk bez pytania.** Każda zmiana w repo po planie zmienia odcisk: nowy plan.
-6. **Wgraj:** `wgraj.py wgraj <repo> --wersja <gałąź> --odcisk <odcisk>`. Skrypt sam: czeka na inne wgrywanie (jedno
+6. **Wgraj:** `jarvo skrypt wgraj wgraj <repo> --wersja <gałąź> --odcisk <odcisk>`. Skrypt sam: czeka na inne wgrywanie (jedno
    naraz w flocie), sprawdza wersję, robi kopię `~/kopie-stron/<domena>/<RRRRMMDD-HHMMSS>.tar.gz`, wgrywa, porównuje sumy
    sha256 każdego pliku, taguje `wgranie-…` i przewija `main` na GitHubie.
 7. **Raport:** z JSON-a wyniku: domena, odcisk, liczby, nazwa kopii, czas, tag. Kod 3 = sumy się nie zgadzają: skrypt
    podał gotowe polecenie `cofnij`; uruchom je i pokaż właścicielowi listę niezgodnych plików.
 
 ## Cofnięcie
-`wgraj.py cofnij <repo> --do <tag> --odcisk <odcisk tagu>` tworzy na `main` nowy commit „Cofnięcie do <tag>”
+`jarvo skrypt wgraj cofnij <repo> --do <tag> --odcisk <odcisk tagu>` tworzy na `main` nowy commit „Cofnięcie do <tag>”
 z plikami z tagu i wgrywa go jak zwykłe wgranie. Cofasz na polecenie właściciela; w raporcie podaj tag, jego datę i odcisk.
-Tagi: `wgranie-…` (każde udane wgranie) i `zywo-…` (stan początkowy). Kopie na serwerze: `wgraj.py kopie <repo>`.
+Tagi: `wgranie-…` (każde udane wgranie) i `zywo-…` (stan początkowy). Kopie na serwerze: `jarvo skrypt wgraj kopie <repo>`.
 
 ## Strony z builda
-Gdy `z_buildu` nie jest puste: `wgraj.py z-buildu <repo> --build <katalog builda>` podmienia tylko wpisy z `z_buildu`
+Gdy `z_buildu` nie jest puste: `jarvo skrypt wgraj z-buildu <repo> --build <katalog builda>` podmienia tylko wpisy z `z_buildu`
 (np. `_app`, `pl`, `index.html`); `robots.txt`, `api/`, `.htaccess` i pliki analityki zostają. Przejrzyj
 `git status`, zatwierdź commit na gałęzi i dopiero wtedy procedura od kroku 1.
 

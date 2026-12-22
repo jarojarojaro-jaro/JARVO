@@ -21,7 +21,7 @@ Kontakt szukasz **tylko dla firm, które przeszły kwalifikację**, i bierzesz w
 e-mail i strona, jeśli przedsiębiorca je podał). Każdy kontakt ma adres źródła. Adresów nie zgadujesz, nie kupujesz, nie wyciągasz z serwisów za logowaniem.
 
 ## Kroki
-1. Strona firmy: z sygnału (`www`), z KRS (`krs.py odpis <KRS> --json`) albo z wyszukiwarki (`"<nazwa firmy>" <miasto>`;
+1. Strona firmy: z sygnału (`www`), z KRS (`jarvo skrypt krs odpis <KRS> --json`) albo z wyszukiwarki (`"<nazwa firmy>" <miasto>`;
    sprawdź NIP w stopce, zanim uznasz stronę za tej firmy).
 2. `jarvo skrypt strona kontakt <www> --json > <projekt>/strony/<domena>.json`: e-maile (z typem
    i kontekstem, np. „Anna Nowak, dyrektor sprzedaży”), telefony, formularz, kariera, technologie, NIP, social.
@@ -32,15 +32,15 @@ e-mail i strona, jeśli przedsiębiorca je podał). Każdy kontakt ma adres źr�
    Kod 3 = strona odmówiła. Zakaz w `robots.txt` → zostaje bez kontaktu. Ochrona przed automatami (403/429,
    „Human Verification”) → **jedna** próba skillem `ostrozna-przegladarka` na stronie kontaktu (albo głównej):
    ```bash
-   O="$HERMES_HOME/skills/web/ostrozna-przegladarka/scripts/ostrozna.py"
-   @@PY@@ "$O" <url> --html -o <projekt>/strony/<domena>.html
+   O="jarvo skrypt ostrozna"
+   $O <url> --html -o <projekt>/strony/<domena>.html
    jarvo skrypt strona kontakt <url> --z-html <projekt>/strony/<domena>.html --json > <projekt>/strony/<domena>.json
    ```
    Wynik ma `"odczyt": "camoufox"`; w raporcie przy tym kontakcie dopisz „odczyt przez Camoufox”. Kod 3 także
-   w `ostrozna.py` → firma zostaje bez kontaktu (blokada w raporcie), bez kolejnej drogi.
-3. `jarvo skrypt leady kontakt <projekt> <projekt>/strony/*.json`, potem `leady.py ocen` od nowa.
+   w `jarvo skrypt ostrozna` → firma zostaje bez kontaktu (blokada w raporcie), bez kolejnej drogi.
+3. `jarvo skrypt leady kontakt <projekt> <projekt>/strony/*.json`, potem `jarvo skrypt leady ocen` od nowa.
    **Jednoosobowa działalność** (NIP bez KRS, np. zwycięzca przetargu): `jarvo skrypt ceidg firma
-   --nip <NIP> -o <projekt>/ceidg.jsonl` i `leady.py dodaj`: wpis `ceidg-firma` dokłada PKD i kontakt z CEIDG (ze
+   --nip <NIP> -o <projekt>/ceidg.jsonl` i `jarvo skrypt leady dodaj`: wpis `ceidg-firma` dokłada PKD i kontakt z CEIDG (ze
    źródłem i `stan_na`) bez podbijania oceny. Brak tokenu (kod 2): kontakt tylko ze strony, w raporcie „CEIDG bez tokenu”.
 4. Kolejność w liście: ogólny (`biuro@`) → rolowy (`sprzedaz@`, `marketing@`) → osobowy (imię i nazwisko albo skrzynka
    darmowa: to dane osobowe). Osobę z imienia i nazwiska podajesz tylko wtedy, gdy firma pokazuje ją jako kontakt.

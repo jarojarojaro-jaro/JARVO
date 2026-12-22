@@ -31,12 +31,12 @@ Pełna metoda (`metoda-sherlocka`: wątki, podagenci, tabele wszystkiego) tylko 
 ## Kroki
 1. **Pytanie w jednym zdaniu** (`notes/brief.md`, jedna linia): co ma wiedzieć właściciel po przeczytaniu.
 2. **Jedna runda szukania:** najpierw źródła pierwotne (dokumentacja, repozytorium, strona producenta, cennik).
-   Strony czytasz przez `extract.py <url> --tier … --type …` (rejestr źródeł, numer `[n]`, skill `cytowania`).
+   Strony czytasz przez `jarvo skrypt extract <url> --tier … --type …` (rejestr źródeł, numer `[n]`, skill `cytowania`).
 3. **Stop**, gdy masz odpowiedź albo dwa kolejne wyszukiwania nic nie wnoszą. Czego nie znalazłeś, nie
    uzupełniasz z pamięci modelu: piszesz „nie potwierdzone”.
 4. **Komendy i wersje** (przepis „zrób to tak”): flagę i nazwę pliku podajesz tylko z dokumentacji albo kodu
    tej samej wersji, którą każesz pobrać; czego nie sprawdziłeś, oznaczasz „sprawdź `--help`”.
-5. Raport, `sources.py verify out/RAPORT.md --dowody`, przekazanie do oceny.
+5. Raport, `jarvo skrypt sources verify out/RAPORT.md --dowody`, przekazanie do oceny.
 
 ## Wynik: `out/RAPORT.md` (jedna strona, do ok. 400 słów)
 ```
@@ -49,10 +49,10 @@ Pełna metoda (`metoda-sherlocka`: wątki, podagenci, tabele wszystkiego) tylko 
 ## Luki
 <czego nie sprawdzono albo nie potwierdzono>
 ## Źródła
-<blok z `sources.py render --replace-in out/RAPORT.md --styl dowody`>
+<blok z `jarvo skrypt sources render --replace-in out/RAPORT.md --styl dowody`>
 ```
 
 ## Definition of Done
 - odpowiedź na pytanie z CEL w pierwszym akapicie, raport do ok. 400 słów,
-- każde kluczowe twierdzenie z numerem źródła z rejestru; `sources.py verify out/RAPORT.md --dowody` bez błędów,
+- każde kluczowe twierdzenie z numerem źródła z rejestru; `jarvo skrypt sources verify out/RAPORT.md --dowody` bez błędów,
 - luki nazwane wprost; budżet dotrzymany (w przekazaniu: czas i liczba wywołań).

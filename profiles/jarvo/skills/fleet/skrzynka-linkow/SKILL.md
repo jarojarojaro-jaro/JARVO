@@ -25,7 +25,7 @@ a w odpowiedzi dodajesz jedno zdanie: „Takie linki możesz wysłać wprost Ker
 
 Budżet: 4–6 wywołań narzędzi i poniżej minuty dla wpisu bez filmu; działanie z kroku 5 (pomiar, misja, zlecenie)
 dokłada 2–4. Nie piszesz własnych skryptów, nie wołasz API ręcznie, nie otwierasz linku w przeglądarce: treść daje
-narzędzie `pobierz_link` (skrypt `pobierz_link.py`).
+narzędzie `pobierz_link` (skrypt `jarvo skrypt pobierz_link`).
 
 ## Kroki
 1. **Pobierz** wszystkie linki z wiadomości jednym wywołaniem: `pobierz_link(linki=[…])`. Dostajesz dla każdego:
@@ -143,7 +143,7 @@ z teczki, co już wyszło i na czym stanęło, zanim zaczniesz szukać czegokolw
 
 ## Przykłady
 Link do przeglądu 9 paperów tygodnia (DAIR.AI), bez komentarza. `pobierz_link` → strona newslettera
-→ `wiedza_szukaj("koszt kontekstu kart")` → dwie poprawki: (1) Agency (czytanie kontekstu do 73% kosztu): `liczby.py
+→ `wiedza_szukaj("koszt kontekstu kart")` → dwie poprawki: (1) Agency (czytanie kontekstu do 73% kosztu): `jarvo skrypt liczby
 --dni 7` daje „przed” (tokeny na kartę), misja próby „karty z KONTEKSTEM tylko z tego, czego wykonawca potrzebuje”,
 porównanie po 7 dniach; (2) WikiTrace (lekcja pamięci związana z przebiegiem): zmiana wtyczki wiedzy to kod floty,
 miara: liczba trafnych przypomnień → `wiedza_zapisz(…)` → odpowiedź:

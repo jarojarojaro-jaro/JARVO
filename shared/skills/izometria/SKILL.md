@@ -23,7 +23,7 @@ Czysty SVG bez bibliotek: strona z jedną figurą waży ~40 KB (z krojem ~115 KB
 - **Studio:** grafika na social media (PNG), spójna seria ikon izometrycznych dla marki (jedna paleta, `--wszystkie`).
 - **Wideograf:** figura z `demo()` nagrana na film: intro, explainer, rolka (styl świecenia pasuje do Fosforu).
 - **Schemat usługi:** „jak działa usługa” jako budynek albo urządzenie, w którym zapalają się kolejne etapy.
-- **Flota Jarva:** `iso.py flota` sam robi figurę z `fleet.yaml`: wieża z mostkiem Jarva i pokojami agentów, a demo
+- **Flota Jarva:** `jarvo skrypt iso flota` sam robi figurę z `fleet.yaml`: wieża z mostkiem Jarva i pokojami agentów, a demo
   to droga zlecenia (Ty → Jarvo → karty dla agentów → ocena → raport). Na nasze materiały: post, strona, film.
   Tę samą figurę właściciel ogląda w HQ (Centrala → Jak działa usługa).
 
@@ -36,15 +36,15 @@ Czysty SVG bez bibliotek: strona z jedną figurą waży ~40 KB (z krojem ~115 KB
 
 ## Kroki
 ```bash
-I="$HERMES_HOME/skills/design/izometria/scripts/iso.py"
-@@PY@@ "$I" zbuduj fig.js -o out/iso/ekspres.html --tytul "Ekspres"            # nasze materiały (stopka zostaje)
-@@PY@@ "$I" zbuduj fig.js -o public/iso/kasa.html --kadr --bez-stopki --akcent "#E4572E" --demo   # strona klienta
-@@PY@@ "$I" sprawdz out/iso/ekspres.html --przegladarka                         # zawsze przed oddaniem
-@@PY@@ "$I" png out/iso/ekspres.html -o out/iso/ekspres.png --czas 1.6 --rozmiar 1080x1350 --podpis
-@@PY@@ "$I" png out/iso/seria.html -o out/iso/ikony.png --wszystkie --przezroczyste --rozmiar 800x800
-@@PY@@ "$I" wideo out/iso/ekspres.html -o out/wideo/ekspres.mp4 --dlugosc 6 --rozmiar 1080x1920   # Wideograf
-@@PY@@ "$I" flota -o out/iso/flota.html --podpis                               # flota z fleet.yaml (bez fig.js)
-@@PY@@ "$I" png out/iso/flota.html -o out/iso/flota.png --czas 7 --rozmiar 1200x1200 --podpis
+I="jarvo skrypt iso"
+$I zbuduj fig.js -o out/iso/ekspres.html --tytul "Ekspres"            # nasze materiały (stopka zostaje)
+$I zbuduj fig.js -o public/iso/kasa.html --kadr --bez-stopki --akcent "#E4572E" --demo   # strona klienta
+$I sprawdz out/iso/ekspres.html --przegladarka                         # zawsze przed oddaniem
+$I png out/iso/ekspres.html -o out/iso/ekspres.png --czas 1.6 --rozmiar 1080x1350 --podpis
+$I png out/iso/seria.html -o out/iso/ikony.png --wszystkie --przezroczyste --rozmiar 800x800
+$I wideo out/iso/ekspres.html -o out/wideo/ekspres.mp4 --dlugosc 6 --rozmiar 1080x1920   # Wideograf
+$I flota -o out/iso/flota.html --podpis                               # flota z fleet.yaml (bez fig.js)
+$I png out/iso/flota.html -o out/iso/flota.png --czas 7 --rozmiar 1200x1200 --podpis
 ```
 1. **Nazwij wynik figury, zanim narysujesz:** co daje naciśnięcie (napis, liczba, światło, ruch). Figura, na którą
    można tylko patrzeć, to dekoracja: wybierz inny przedmiot albo dodaj działanie.

@@ -37,7 +37,7 @@ Szablon: `references/card-template.md`. Minimum:
 ```
 CEL: <co ma powstać, 1–2 zdania>
 KONTEKST: <najwyżej 5 punktów: dla kogo i po co, decyzje już podjęte, ograniczenia, czego NIE robić, znane braki
-          wykonawcy (1–3 z `liczby.py --json` → `braki[<agent>]`)>
+          wykonawcy (1–3 z `jarvo skrypt liczby --json` → `braki[<agent>]`)>
 WEJŚCIA: <pliki/URL, zawsze pełną ścieżką (wykonawca pracuje w swoim katalogu, `workspaces/…` liczy od niego i pliku
          nie znajdzie; wtyczka zgód odrzuci taką treść z gotową pełną ścieżką); brand kit: @@KNOWLEDGE_DIR@@/brands/<marka>/;
          Twoje pliki robocze: @@WORKSPACES_DIR@@/jarvo/…; wyniki rodziców: ścieżka do ich out/, nie treść;

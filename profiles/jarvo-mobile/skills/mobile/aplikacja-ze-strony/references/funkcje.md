@@ -1,6 +1,6 @@
 # Funkcje natywne ze strony: jak je zrobić i opisać
 
-Każda funkcja z `ze_strony.py` (`FUNKCJE`) z tym, czego wymaga, czy da się ją pokazać w Expo Go (podgląd bez builda)
+Każda funkcja z `jarvo skrypt ze_strony` (`FUNKCJE`) z tym, czego wymaga, czy da się ją pokazać w Expo Go (podgląd bez builda)
 i jednym zdaniem dla recenzenta Apple (notatki w `store.config.json`, po angielsku, gdy aplikacja ryzykuje 4.2).
 
 | Funkcja | Sygnał na stronie | Jak w szablonie JARVO | Expo Go | Uprawnienie | Dla recenzenta (4.2) |
@@ -19,7 +19,7 @@ i jednym zdaniem dla recenzenta Apple (notatki w `store.config.json`, po angiels
 - Funkcja bez działania na urządzeniu nie trafia do opisu w sklepie ani do notatek dla recenzenta (2.1, 2.3.1).
 - Przypomnienia lokalne zamiast push, gdy wystarczą: bez serwera, bez tokenów, bez danych osobowych poza telefonem.
 - Płatności za jedzenie, towary i usługi poza aplikacją: zwykła bramka płatności (bez zakupów w aplikacji); treści
-  cyfrowe (kursy, abonament treści) to zakup w aplikacji: `zgodnosc.py` rozstrzyga.
+  cyfrowe (kursy, abonament treści) to zakup w aplikacji: `jarvo skrypt zgodnosc` rozstrzyga.
 - Zdjęcie z galerii przez systemowy wybór (PHPicker) nie wymaga uprawnienia do biblioteki; prosisz tylko o aparat,
   gdy klient robi zdjęcie w aplikacji.
 - Sieć lokali: mapa i „najbliższy” dopiero po zgodzie na lokalizację w chwili użycia; bez zgody lista z miastami.

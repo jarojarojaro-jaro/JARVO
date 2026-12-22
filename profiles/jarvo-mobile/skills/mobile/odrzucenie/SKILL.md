@@ -37,14 +37,14 @@ Wysłanie odpowiedzi albo odwołania robi właściciel (A2).
 2. **Droga dla każdej wytycznej** (`references/mapa.md`): **poprawka** (domyślnie: kod, metadane, strona u Weba),
    **wyjaśnienie** (recenzent czegoś nie znalazł albo się nie zalogował: ścieżka krok po kroku, konto demo, nagranie
    ekranu), **odwołanie** tylko z mocnym argumentem i dowodem (Apple w 2025 przywróciło 423 z 26 305 aplikacji).
-3. **Poprawka:** zmiana u źródła → `sklep_check.py` (punkty z analizy) → nowy build i testy (`wydanie`, A2) →
+3. **Poprawka:** zmiana u źródła → `jarvo skrypt sklep_check` (punkty z analizy) → nowy build i testy (`wydanie`, A2) →
    uzupełnij `odpowiedz.md` (co zmieniono, w którym buildzie, jak sprawdzić). Bez `JARVO-TODO` w odpowiedzi.
 4. **Odpowiedź:** właściciel wkleja ją w App Store Connect (App Review) albo w Play Console (strona stanu zasad;
    odwołania Google tylko po angielsku). Przy marce albo branży regulowanej dołącza dokumenty.
 5. **Nauka:** lekcja do skarbca (`wiedza_zapisz`, typ `lekcja`, treść z `LEKCJA.md`) i kontrola:
-   `odrzucenie.py naucz --wytyczna … --opis … --poprawka … [--wzorzec … --gdzie src|metadane|oba]`. Z wzorcem lista
+   `jarvo skrypt odrzucenie naucz --wytyczna … --opis … --poprawka … [--wzorzec … --gdzie src|metadane|oba]`. Z wzorcem lista
    kontrolna od razu sprawdza to we wszystkich aplikacjach (punkty N1, N2…); w raporcie propozycja karty dla
-   dewelopera floty: stała kontrola w `sklep_check.py` z testem.
+   dewelopera floty: stała kontrola w `jarvo skrypt sklep_check` z testem.
 
 ## Wyjścia
 `out/odrzucenia/<data>-<platforma>/` (wiadomosc.txt, analiza.json, ANALIZA.md, odpowiedz.md, LEKCJA.md);

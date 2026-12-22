@@ -26,7 +26,7 @@ najczęściej odbijają się małe aplikacje: prywatność, kontakt, usuwanie ko
 
 ## Kiedy NIE używać
 - nie było decyzji „natywna czy PWA” → najpierw `natywna-czy-pwa` (chyba że karta zawiera jej wynik),
-- zmiana w istniejącej aplikacji → praca w jej katalogu (`aplikacja.py sprawdz` + `podglad` po zmianie),
+- zmiana w istniejącej aplikacji → praca w jej katalogu (`jarvo skrypt aplikacja sprawdz` + `podglad` po zmianie),
 - PWA albo strona → `jarvo-web`.
 
 ## Wejścia
@@ -40,7 +40,7 @@ firmy → `kanban_block(kind="needs_input")` z propozycją; identyfikatora aplik
    dane i backend, konta, płatności, powiadomienia (kiedy i po co), miary sukcesu. Teksty roboczo z `[SZKIC]`.
 2. **Profil zgodności** `out/zgodnosc.yaml` (`jarvo skrypt zgodnosc szablon`): logowanie, płatności,
    treści użytkowników, AI, uprawnienia z polskim powodem (≥ 40 znaków, z przykładem użycia), reklamy, dzieci, tablet,
-   branża, konto Google. `zgodnosc.py sprawdz out/zgodnosc.yaml --md out/ZGODNOSC.md` bez błędów, zanim powstanie kod.
+   branża, konto Google. `jarvo skrypt zgodnosc sprawdz out/zgodnosc.yaml --md out/ZGODNOSC.md` bez błędów, zanim powstanie kod.
 3. **Konfiguracja** `out/aplikacja.yaml` (`jarvo skrypt aplikacja konfiguracja`): `bundle` z odwróconej
    domeny firmy (`salonola.pl` → `pl.salonola.app`; nie do zmiany po pierwszym wgraniu), kolor z brand kitu, dane
    firmy, `usuwanie_konta_url`, gdy są konta (stronę robi Web).
@@ -70,8 +70,8 @@ firmy → `kanban_block(kind="needs_input")` z propozycją; identyfikatora aplik
 
 ## Definition of Done
 - [ ] plan z mapą ekranów i funkcjami ponad stronę; profil zgodności bez błędów,
-- [ ] `aplikacja.py sprawdz` wszystko ✓ (poza `J-TODO` opisanym w ryzykach),
-- [ ] `aplikacja.py podglad`: 0 błędów konsoli, bez poziomego przewijania, 0 poważnych błędów axe, zrzuty obejrzane,
+- [ ] `jarvo skrypt aplikacja sprawdz` wszystko ✓ (poza `J-TODO` opisanym w ryzykach),
+- [ ] `jarvo skrypt aplikacja podglad`: 0 błędów konsoli, bez poziomego przewijania, 0 poważnych błędów axe, zrzuty obejrzane,
 - [ ] każdy ekran z planu istnieje i ma stany; elementy zgodności z szablonu nietknięte,
 - [ ] zero sekretów w kodzie i `app.config.ts`; raport z linkiem i listą niesprawdzonego na urządzeniu.
 

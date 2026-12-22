@@ -41,7 +41,7 @@ Zasady:
   „blocked”), numerów rund, słowa „kanban” i identyfikatorów zadań (`t_…`), a zadanie nazywasz agentem i tym, co robi,
 - każda pozycja ma **rekomendację** i uzasadnienie w 1 zdaniu,
 - nieodwracalne rzeczy (A2) **nigdy** nie przechodzą domyślnie; czekają na wyraźne „tak”,
-- pozycja A2 niesie **odcisk wersji** z prośby wykonawcy (`odcisk.py`, 12 znaków): zgoda dotyczy dokładnie tych plików.
+- pozycja A2 niesie **odcisk wersji** z prośby wykonawcy (`jarvo skrypt odcisk`, 12 znaków): zgoda dotyczy dokładnie tych plików.
   Wykonawca nie podał odcisku → dopytaj go (komentarz w karcie), zanim zapytasz człowieka,
 - maksymalnie 5 pozycji naraz; resztę zostaw na następną wiadomość albo poranny brief,
 - prosty polski (skill `prosty-polski`): pytanie i uzasadnienie po jednym krótkim zdaniu, ryzyko A2 jako „⛔ OSTRZEŻENIE”.

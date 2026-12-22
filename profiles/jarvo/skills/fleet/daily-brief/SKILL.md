@@ -16,11 +16,11 @@ metadata:
 
 # Poranny brief
 
-Rutyna cron (codziennie, rano). Skrypt `fleet_report.py --mode daily` dał Ci dane z ostatnich 24 h, `numer` briefu
+Rutyna cron (codziennie, rano). Skrypt `jarvo skrypt fleet_report --mode daily` dał Ci dane z ostatnich 24 h, `numer` briefu
 (`B-RRRR-MM-DD`) i `otwarte_decyzje` (pozycje z wcześniejszych briefów bez odpowiedzi właściciela, z numerem i liczbą dni).
 Pole `agenci_biznesowi` to po jednej linii na agenta biznesowego (lejek, rutyny, telefon, brand kit) i linia
 sesji Kernel, a `szkice_do_zgody` ({agent: numery szkiców}) budzi brief nawet w cichy dzień. Pole `kopalnia` to materiał do jednej rzeczy wartej zbudowania (skill `kopalnia-pomyslow`). Jeśli nic się nie dzieje,
-nic nie czeka i właściciel nic nie pisał, skrypt nie budzi modelu. Po wysłaniu briefu skrypt `briefy.py` zapisuje go
+nic nie czeka i właściciel nic nie pisał, skrypt nie budzi modelu. Po wysłaniu briefu skrypt `jarvo skrypt briefy` zapisuje go
 w skarbcu (`@@KNOWLEDGE_DIR@@/briefy/<numer>.md`, z tabelą decyzji), więc numeracja pozycji musi być czysta: 1., 2., 3.
 
 ## Format

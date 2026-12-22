@@ -39,7 +39,7 @@ Z zgodą:
 2. Wdróż skillem `publish-site` (GitHub Pages / Cloudflare Pages / Netlify), zgodnie z celem ze zgody. Nic więcej.
 3. Po wdrożeniu: `jarvo skrypt seo_check <produkcyjny URL>` (bez `--podglad`: noindex i soft 404 to błędy) + Lighthouse, zrzuty, weryfikacja przekierowań i HTTPS.
    Nagłówki bezpieczeństwa mierzysz **tylko na domenie, którą właśnie wdrożyłeś**, jednym żądaniem: `curl -sI <produkcyjny URL>`
-   (albo `security_check.py naglowki <produkcyjny URL>`, też jedno żądanie). Nigdy `security_check.py url` na produkcji
+   (albo `jarvo skrypt security_check naglowki <produkcyjny URL>`, też jedno żądanie). Nigdy `jarvo skrypt security_check url` na produkcji
    (pełny skan tylko na podglądzie) i nigdy pętla po innych domenach: nagłówki zmienia wgranie, nie upływ czasu (seria
    żądań z jednego adresu kończy się blokadą IP na hostingu współdzielonym).
 4. Zgłoszenie wyszukiwarkom ([references/wyszukiwarki.md](references/wyszukiwarki.md)): gdy kontrola z punktu 3 nie ma błędów,

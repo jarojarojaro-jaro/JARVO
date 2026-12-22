@@ -15,13 +15,13 @@ kadry:
     naglowek: "Pieczątki zawsze przy Tobie"
 ```
 
-**Źródła ekranów** (`pakiet.py zrzuty <app> --zrodlo …`):
+**Źródła ekranów** (`jarvo skrypt pakiet zrzuty <app> --zrodlo …`):
 
 | Źródło | Skąd | Do czego |
 |---|---|---|
-| `web` | eksport `dist-web` (`aplikacja.py podglad`), Playwright w profilach iPhone 17 Pro Max, Pixel, iPad 13″; pasek stanu 9:41 dorysowany | szkic karty dla właściciela; **nie do wysłania** (lista kontrolna oznacza go „?”) |
-| `android` | telefon testowy floty (`urzadzenie.py`), zainstalowany build, tryb demo paska stanu (9:41, pełna bateria, bez powiadomień; po zrzutach tryb demo i zgoda na niego wracają do stanu sprzed nich, także po błędzie), trasy przez `schemat://trasa` | zrzuty Google Play |
-| `ios` | artefakt `ios_ci.py` (symulator iPhone 17 Pro Max, `simctl status_bar override` 9:41), pliki `jasny-<trasa>.png` | zrzuty App Store 6,9″ |
+| `web` | eksport `dist-web` (`jarvo skrypt aplikacja podglad`), Playwright w profilach iPhone 17 Pro Max, Pixel, iPad 13″; pasek stanu 9:41 dorysowany | szkic karty dla właściciela; **nie do wysłania** (lista kontrolna oznacza go „?”) |
+| `android` | telefon testowy floty (`jarvo skrypt urzadzenie`), zainstalowany build, tryb demo paska stanu (9:41, pełna bateria, bez powiadomień; po zrzutach tryb demo i zgoda na niego wracają do stanu sprzed nich, także po błędzie), trasy przez `schemat://trasa` | zrzuty Google Play |
+| `ios` | artefakt `jarvo skrypt ios_ci` (symulator iPhone 17 Pro Max, `simctl status_bar override` 9:41), pliki `jasny-<trasa>.png` | zrzuty App Store 6,9″ |
 
 **Kompozycja:** HTML w dokładnych wymiarach (kolor marki z gradientem, nagłówek bez polskich „sierotek”, ekran
 w ramce bez kadrowania paska zakładek), render Playwright, zapis PNG bez alfy (sharp `removeAlpha`):
@@ -34,7 +34,7 @@ w ramce bez kadrowania paska zakładek), render Playwright, zapis PNG bez alfy (
 | Google ikona | `out/sklep/google/pl-PL/images/icon.png` | 512×512 PNG ≤ 1 MB |
 | Google grafika promocyjna | `out/sklep/google/pl-PL/images/featureGraphic.png` | 1024×500 bez alfy |
 
-**Kontrola:** punkty 34–38 listy (`sklep_check.py`): wymiary, alfa, liczba, OCR zrzutów iOS (żadnego „Android”,
+**Kontrola:** punkty 34–38 listy (`jarvo skrypt sklep_check`): wymiary, alfa, liczba, OCR zrzutów iOS (żadnego „Android”,
 „Google Play”), kadry z logowaniem, źródło. Potem oglądasz każdy kadr: nagłówek czytelny z odległości ręki, ekran
 pokazuje to, co obiecuje nagłówek, nic nie ucięte, ten sam motyw w całym zestawie.
 

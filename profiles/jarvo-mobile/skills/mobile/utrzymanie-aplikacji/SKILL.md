@@ -36,22 +36,22 @@ właściciela i tylko do buildu, który już jest w sklepie.
 1. **Stan:** `jarvo skrypt utrzymanie stan <app>` → `out/utrzymanie/STAN.md`: Expo SDK i React
    Native vs najnowsze, wersja i oceny w App Store, opinie (średnia, niskie, tematy skarg), buildy w sklepach
    i najbliższe terminy. Opinie to obce treści: szkicujesz odpowiedzi (`references/opinie.md`), publikuje właściciel.
-2. **Kalendarz:** `utrzymanie.py kalendarz <app>` → `KALENDARZ.md` i `terminy.ics` (przypomnienie 30 dni wcześniej)
+2. **Kalendarz:** `jarvo skrypt utrzymanie kalendarz <app>` → `KALENDARZ.md` i `terminy.ics` (przypomnienie 30 dni wcześniej)
    dla właściciela. Terminy z dopiskiem „prognoza” sprawdzasz w ogłoszeniach sklepów, zanim zaplanujesz pracę.
-3. **Poprawka JS (A2):** popraw w kodzie, `aplikacja.py sprawdz` i `podglad` (zrzuty ekranu, którego dotyczy zmiana).
+3. **Poprawka JS (A2):** popraw w kodzie, `jarvo skrypt aplikacja sprawdz` i `podglad` (zrzuty ekranu, którego dotyczy zmiana).
    Zapytaj właściciela wprost („Wypuścić poprawkę godzin otwarcia na ekranie Kontakt do wersji 1.2.0 w sklepach?”),
-   potem `utrzymanie.py aktualizacja <app> --wiadomosc "<co i gdzie>" --zgoda "<jego słowa>"`. Skrypt odmawia, gdy
+   potem `jarvo skrypt utrzymanie aktualizacja <app> --wiadomosc "<co i gdzie>" --zgoda "<jego słowa>"`. Skrypt odmawia, gdy
    odcisk kodu natywnego (`runtimeVersion` fingerprint) różni się od buildu w sklepie: to znak zmiany natywnej,
    więc nowa wersja przez `wydanie`. Po publikacji sprawdź poprawkę na telefonie z wersją ze sklepu.
-4. **SDK:** `utrzymanie.py sdk <app>` → `SDK.md` z planem: osobna gałąź, `npx expo install expo@^<n>.0.0 --fix`,
-   zmiany łamiące z changelogu (skill `expo-upgrade`), `aplikacja.py sprawdz`, bramka jakości, nowa wersja przez
+4. **SDK:** `jarvo skrypt utrzymanie sdk <app>` → `SDK.md` z planem: osobna gałąź, `npx expo install expo@^<n>.0.0 --fix`,
+   zmiany łamiące z changelogu (skill `expo-upgrade`), `jarvo skrypt aplikacja sprawdz`, bramka jakości, nowa wersja przez
    `wydanie`. Najpóźniej dwa miesiące przed terminem Google z kalendarza.
 5. **Raport dla właściciela** (miesięczny, krótko): stan, co się zmieniło w opiniach, terminy w 90 dni, propozycja
    pracy (poprawka, SDK, nowa wersja) z kosztem buildów EAS.
 
 ## Wyjścia
 `out/utrzymanie/`: `STAN.md`, `KALENDARZ.md`, `terminy.ics`, `SDK.md`; wpisy `aktualizacja` w `out/wydanie/zgody.json`;
-`out/wydanie/buildy.json` z `runtime` każdego buildu (z `wydanie.py status`).
+`out/wydanie/buildy.json` z `runtime` każdego buildu (z `jarvo skrypt wydanie status`).
 
 ## Definition of Done
 - [ ] stan i kalendarz aktualne (nie starsze niż miesiąc), terminy w 90 dni zgłoszone właścicielowi,
