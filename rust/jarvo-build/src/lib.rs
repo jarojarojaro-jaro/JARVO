@@ -6,9 +6,9 @@
 pub mod build;
 pub mod cron;
 pub mod fleet;
+pub mod hermes;
 pub mod hqbuild;
 pub mod mapa;
-pub mod pylit;
 pub mod skan;
 pub mod util;
 pub mod wiedza;

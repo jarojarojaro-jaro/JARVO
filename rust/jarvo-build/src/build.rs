@@ -17,8 +17,8 @@ use jarvo_rdzen::system;
 
 use crate::cron;
 use crate::fleet::{self, Agent, Fleet, UkladBudowy};
+use crate::hermes;
 use crate::hqbuild;
-use crate::pylit;
 use crate::skan::Straznik;
 use crate::util::{self, BladBudowy, Env, Wynik, czytaj_tekst, prawda, wyjscie, zapisz};
 use crate::wiedza;
@@ -609,30 +609,6 @@ fn wzorce_z_gory(klucze: &[String]) -> Vec<String> {
         .collect()
 }
 
-fn klucze_wzorcow(hermes_src: Option<&Path>) -> Wynik<Vec<String>> {
-    let Some(src) = hermes_src else {
-        return Ok(Vec::new());
-    };
-    let plik = src
-        .join("approval")
-        .join("detection")
-        .join("patterns.py");
-    let tekst = match czytaj_tekst(&plik) {
-        Ok(t) => t,
-        Err(e) => {
-            return wyjscie(format!(
-                "Wzorce zgód Hermesa: nie czytam approval/detection/patterns.py:\n{e}"
-            ));
-        }
-    };
-    match pylit::klucze_z_patterns(&tekst) {
-        Ok(k) => Ok(k),
-        Err(e) => wyjscie(format!(
-            "Wzorce zgód Hermesa: nie czytam approval/detection/patterns.py:\n{e}"
-        )),
-    }
-}
-
 fn glos_floty(app: &Path) -> Wynik<Option<Value>> {
     let cfg = util::wczytaj_yaml(&app.join("profiles").join("_host").join("config.yaml"))?;
     Ok(cfg.get("tts").cloned().filter(|v| prawda(v)))
@@ -1125,7 +1101,7 @@ fn build_agent(
             &agent.name,
         );
         if agent.name == fleet.orchestrator() {
-            let klucze = klucze_wzorcow(hermes_src)?;
+            let klucze = hermes::klucze_wzorcow(hermes_src)?;
             let z_gory = wzorce_z_gory(&klucze);
             if !z_gory.is_empty() {
                 let mut obecne: Vec<String> = cfg

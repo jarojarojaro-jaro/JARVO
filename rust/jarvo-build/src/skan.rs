@@ -5,7 +5,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -14,9 +13,9 @@ use serde_json::{Map, Value};
 use jarvo_rdzen::blad::{Blad, Rodzaj};
 use jarvo_rdzen::fundament::json::dumps;
 use jarvo_rdzen::fundament::proces::tekst as tekst_procesu;
-use jarvo_rdzen::srodowisko;
 use jarvo_rdzen::system;
 
+use crate::hermes;
 use crate::util::{
     self, BladBudowy, Wynik, as_posix, czytaj_tekst, czytaj_tekst_zamien, fnmatchcase, jako_tekst, pole, prawda,
     sciezka_resolve, sha256_hex, wczytaj_yaml, wyjscie, zapisz,
@@ -612,26 +611,6 @@ print(json.dumps([[f.pattern_id, f.severity, f.file, f.line, f.description, f.ma
                   for f in scan_skill(Path(sys.argv[1]), source="community").findings]))
 "#;
 
-/// Python środowiska Hermesa: `JARVO_HERMES_PYTHON` z otoczenia (jak w oryginale), a bez niego Python
-/// z checkoutu Hermesa (`srodowisko::hermes_python`), na końcu `python3`/`python` z PATH.
-fn python_hermesa(hermes_src: &Path) -> PathBuf {
-    if let Some(py) = std::env::var_os("JARVO_HERMES_PYTHON").filter(|v| !v.is_empty()) {
-        return PathBuf::from(py);
-    }
-    let venv = srodowisko::hermes_python(hermes_src);
-    if venv.is_file() {
-        return venv;
-    }
-    PathBuf::from(if cfg!(windows) { "python" } else { "python3" })
-}
-
-/// `os.pathsep.join([str(hermes_src), os.environ.get("PYTHONPATH", "")])`.
-fn pythonpath_hermesa(hermes_src: &Path) -> String {
-    let separator = if cfg!(windows) { ';' } else { ':' };
-    let stare = std::env::var("PYTHONPATH").unwrap_or_default();
-    format!("{}{separator}{stare}", hermes_src.to_string_lossy())
-}
-
 fn skanuj_hermesem(katalog: &Path, hermes_src: Option<&Path>) -> Wynik<Vec<Ustalenie>> {
     let Some(hermes_src) = hermes_src else {
         return Ok(Vec::new());
@@ -639,16 +618,14 @@ fn skanuj_hermesem(katalog: &Path, hermes_src: Option<&Path>) -> Wynik<Vec<Ustal
     if !hermes_src.join("tools").join("skills_guard.py").is_file() {
         return Ok(Vec::new());
     }
-    let python = python_hermesa(hermes_src);
-    let mut cmd = Command::new(&python);
-    cmd.arg("-c")
-        .arg(SKAN_HERMESA)
-        .arg(katalog)
-        .env("PYTHONPATH", pythonpath_hermesa(hermes_src))
-        .env("PYTHONUTF8", "1");
-    let wynik = cmd
-        .output()
-        .map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &python)))?;
+    let wynik = hermes::uruchom_python_hermesa(
+        hermes_src,
+        SKAN_HERMESA,
+        "Skan skilli: skaner Hermesa",
+        |cmd| {
+            cmd.arg(katalog).env("PYTHONUTF8", "1");
+        },
+    )?;
     if !wynik.status.success() {
         let stderr = tekst_procesu(&wynik.stderr);
         return wyjscie(format!(

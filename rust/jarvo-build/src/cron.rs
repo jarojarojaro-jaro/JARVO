@@ -3,7 +3,6 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -12,9 +11,9 @@ use serde_json::Value;
 use jarvo_rdzen::blad::Blad;
 use jarvo_rdzen::fundament::json::dumps;
 use jarvo_rdzen::fundament::proces::tekst as tekst_procesu;
-use jarvo_rdzen::srodowisko;
 
 use crate::fleet::render_tokens;
+use crate::hermes;
 use crate::util::{self, BladBudowy, Wynik, czytaj_tekst, parsuj_yaml, prawda, wyjscie};
 
 const CRON_SNIPPET: &str = r#"
@@ -79,26 +78,6 @@ fn utworz_katalog_tymczasowy() -> Wynik<KatalogTymczasowy> {
     )))
 }
 
-/// Python środowiska Hermesa: `JARVO_HERMES_PYTHON` z otoczenia (jak w oryginale), a bez niego Python
-/// z checkoutu Hermesa (`srodowisko::hermes_python`), na końcu `python3`/`python` z PATH.
-fn python_hermesa(hermes_src: &Path) -> PathBuf {
-    if let Some(py) = std::env::var_os("JARVO_HERMES_PYTHON").filter(|v| !v.is_empty()) {
-        return PathBuf::from(py);
-    }
-    let venv = srodowisko::hermes_python(hermes_src);
-    if venv.is_file() {
-        return venv;
-    }
-    PathBuf::from(if cfg!(windows) { "python" } else { "python3" })
-}
-
-/// `os.pathsep.join([str(hermes_src), os.environ.get("PYTHONPATH", "")])`.
-fn pythonpath_hermesa(hermes_src: &Path) -> String {
-    let separator = if cfg!(windows) { ';' } else { ':' };
-    let stare = std::env::var("PYTHONPATH").unwrap_or_default();
-    format!("{}{separator}{stare}", hermes_src.to_string_lossy())
-}
-
 /// `build_cron(agent_dir, out_dir, tokens, hermes_src)`: liczba zadań albo błąd (SystemExit po polsku).
 pub fn zbuduj_cron(
     agent_dir: &Path,
@@ -126,24 +105,24 @@ pub fn zbuduj_cron(
     let katalog = utworz_katalog_tymczasowy()?;
     let out_path = out_dir.join("cron").join("jobs.json");
     let out_tekst = out_path.to_string_lossy().into_owned();
-    let python = python_hermesa(hermes_src);
-    let mut cmd = Command::new(&python);
-    cmd.arg("-c")
-        .arg(CRON_SNIPPET)
-        .env("HERMES_HOME", &katalog.0)
-        .env("JARVO_CRON_JOBS", &payload)
-        .env("JARVO_CRON_OUT", &out_tekst)
-        .env("PYTHONPATH", pythonpath_hermesa(hermes_src));
-    let wynik = cmd
-        .output()
-        .map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &python)))?;
+    let nazwa_agenta = agent_dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let kontekst = format!("Budowa crona dla {nazwa_agenta}");
+    let wynik = hermes::uruchom_python_hermesa(
+        hermes_src,
+        CRON_SNIPPET,
+        &kontekst,
+        |cmd| {
+            cmd.env("HERMES_HOME", &katalog.0)
+                .env("JARVO_CRON_JOBS", &payload)
+                .env("JARVO_CRON_OUT", &out_tekst);
+        },
+    )?;
     if !wynik.status.success() {
         let stdout = tekst_procesu(&wynik.stdout);
         let stderr = tekst_procesu(&wynik.stderr);
-        let nazwa_agenta = agent_dir
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
         return wyjscie(format!(
             "Budowa crona dla {nazwa_agenta} nie powiodła się:\n{stdout}\n{stderr}"
         ));
