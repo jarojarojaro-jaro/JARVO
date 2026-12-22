@@ -2837,7 +2837,7 @@ impl<'a> Przebieg<'a> {
         }
         if self.stan.wszystko {
             let pytanie = format!(
-                "Usuń też dane z {} (profile, rozmowy, skarbiec, klucze, modele)? Tego nie da się cofnąć. [t/N] ",
+                "Usunąć też dane z {} (profile, rozmowy, skarbiec, klucze, modele)? Tego nie da się cofnąć. [t/N] ",
                 tekst_sciezki(&self.stan.u.dane)
             );
             let odp = self.z.pytaj(&pytanie)?;
@@ -3000,7 +3000,7 @@ impl<'a> Przebieg<'a> {
         let ot = &mut *self.ot;
         let z = &mut *self.z;
         let log = &mut *self.log;
-        let raport = s.cofnij_zmiany(&u, ot, z, log)?;
+        let raport = s.cofnij_zmiany(&u, ot, z, &mut |tekst| log(&format!("    {tekst}")))?;
         self.stan
             .raport
             .insert("cofniete".to_owned(), Value::Array(raport.clone()));
