@@ -2445,7 +2445,7 @@ impl Podglad {
                 Err(blad) => dlaczego = blad,
             }
         }
-        eprintln!(
+        log_hq!(
             "podgląd: {uid} zrzutami co {CO_ILE_ZRZUT_TELEFONU} s ({})",
             crate::utajnij(&dlaczego)
         );

@@ -1813,14 +1813,14 @@ pub(crate) fn odzyskaj_zgody(rej: &crate::rejestr::Rejestr) -> Result<(), String
     let zgody = match czytaj_zgody(home) {
         Ok(zgody) => aktywne_zgody(&zgody, czas_systemowy()),
         Err(_) => {
-            eprintln!("jarvo-hq: nie można odczytać zgód płatności: ValueError");
+            log_hq!("jarvo-hq: nie można odczytać zgód płatności: ValueError");
             return Ok(());
         }
     };
     for z in &zgody {
         if let Some((q_id, wstrzymane)) = odzyskaj_zgode(home, db, z).map_err(blad_sqlite_tekst)? {
             let wstrzymane = if wstrzymane { "True" } else { "False" };
-            eprintln!("jarvo-hq: odzyskano przekazanie zgody {q_id}, wstrzymane={wstrzymane}");
+            log_hq!("jarvo-hq: odzyskano przekazanie zgody {q_id}, wstrzymane={wstrzymane}");
         }
     }
     Ok(())

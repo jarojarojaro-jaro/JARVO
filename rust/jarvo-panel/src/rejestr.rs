@@ -844,7 +844,7 @@ impl Rejestr {
     }
 
     fn loguj(&self, tekst: &str) {
-        eprintln!("{tekst}");
+        log_hq!("{tekst}");
     }
 
     fn spawn<F>(&self, fut: F)

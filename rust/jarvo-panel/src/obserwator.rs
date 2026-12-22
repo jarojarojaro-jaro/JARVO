@@ -479,7 +479,7 @@ impl Czytnik {
             Ok(p) => p,
             Err(e) if e.czy_value() => return Vec::new(),
             Err(e) => {
-                eprintln!("jarvo-hq: sonda state.db {profil} ({})", e.nazwa);
+                log_hq!("jarvo-hq: sonda state.db {profil} ({})", e.nazwa);
                 return Vec::new();
             }
         };
@@ -489,14 +489,14 @@ impl Czytnik {
         let conn = match otworz_odczyt(&sciezka) {
             Ok(c) => c,
             Err(e) => {
-                eprintln!("jarvo-hq: sonda state.db {profil} ({})", e.nazwa);
+                log_hq!("jarvo-hq: sonda state.db {profil} ({})", e.nazwa);
                 return Vec::new();
             }
         };
         match dzierzawy_profilu_conn(&conn, teraz) {
             Ok(v) => v,
             Err(e) => {
-                eprintln!("jarvo-hq: sonda state.db {profil} ({})", e.nazwa);
+                log_hq!("jarvo-hq: sonda state.db {profil} ({})", e.nazwa);
                 Vec::new()
             }
         }
@@ -1355,7 +1355,7 @@ impl Obserwator {
     }
 
     fn log(&self, tekst: &str) {
-        eprintln!("{tekst}");
+        log_hq!("{tekst}");
     }
 
     fn dziala(&self) -> bool {

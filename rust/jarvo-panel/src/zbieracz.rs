@@ -1310,7 +1310,7 @@ impl Zbieracz {
     }
 
     fn zaloguj_blad(&self, nazwa: &str, blad: &BladZ) {
-        eprintln!("jarvo-hq: oś floty {nazwa}: {}", blad.nazwa());
+        log_hq!("jarvo-hq: oś floty {nazwa}: {}", blad.nazwa());
     }
 
     // ---- przebiegi panelu
@@ -2386,8 +2386,8 @@ pub(crate) fn uruchom(home: std::path::PathBuf, hub: crate::strumien::Hub) {
                     hub.nadaj("flota.os", Value::Object(dane), None);
                 }
                 Ok(Ok(_)) => {}
-                Ok(Err(e)) => eprintln!("jarvo-hq: oś floty: {}", e.nazwa()),
-                Err(_) => eprintln!("jarvo-hq: oś floty: panic"),
+                Ok(Err(e)) => log_hq!("jarvo-hq: oś floty: {}", e.nazwa()),
+                Err(_) => log_hq!("jarvo-hq: oś floty: panic"),
             }
             tokio::time::sleep(Duration::from_secs_f64(RUNDA_S)).await;
         }

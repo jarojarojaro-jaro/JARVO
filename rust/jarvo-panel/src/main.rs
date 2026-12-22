@@ -4,6 +4,16 @@
 //! `os_rozmowy`, `zapisy` i `strumien` są w osobnych plikach; `czytnik` czyta sesje Hermesa, a `zbieracz`
 //! (tylko przy `JARVO_PANEL_OBSERWATOR=1`) zbiera oś floty.
 
+// Dziennik wtyczki jak tekstowy sys.stderr, niezależnie od binarnego protokołu startu panelu.
+macro_rules! log_hq {
+    ($($arg:tt)*) => {{
+        #[cfg(windows)]
+        eprint!("{}\r\n", format_args!($($arg)*));
+        #[cfg(not(windows))]
+        eprintln!($($arg)*);
+    }};
+}
+
 mod aplikacja;
 mod aplikacje;
 mod brama;
@@ -218,7 +228,7 @@ fn aplikacja(
     let (lokalne_router, lokalne) = lokalne::router(home.clone(), hub.clone());
     let rej = rejestr::Rejestr::nowy(home.clone(), hub.clone(), brama, lokalne.clone());
     let obserwator = if std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1") {
-        hub.ustaw_log(|wpis| eprintln!("{wpis}"));
+        hub.ustaw_log(|wpis| log_hq!("{wpis}"));
         platnosci::odzyskaj_zgody(&rej)?;
         rej.start();
         zbieracz::uruchom(home.clone(), hub.clone());
@@ -297,7 +307,7 @@ async fn wymagaj_csrf(OriginalUri(uri): OriginalUri, req: Request, next: Next) -
         let skad = naglowek(req.headers(), "sec-fetch-site")
             .map(Cow::into_owned)
             .unwrap_or_else(|| "-".to_owned());
-        eprintln!(
+        log_hq!(
             "{}",
             linia_odmowy_csrf(req.method().as_str(), uri.path(), &powod, &skad)
         );
