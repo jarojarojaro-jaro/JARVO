@@ -20,7 +20,7 @@ use std::marker::PhantomData;
 use std::path::Path;
 use std::rc::Rc;
 
-use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::sciezka::tekst_sciezki;
 use serde_json::{Map, Value};
 
 /// Wywołanie zwrotne z Rusta do cienkiego styku Pythona: `[nazwa, lista_argumentów]` → goły JSON.

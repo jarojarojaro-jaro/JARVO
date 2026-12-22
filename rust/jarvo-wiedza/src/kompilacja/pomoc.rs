@@ -6,9 +6,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::przenosne;
-use jarvo_rdzen::sciezki::WINDOWS;
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::przenosne;
+use jarvo_fundament::sciezki::WINDOWS;
 
 use jarvo_skarbiec::skarbiec::FOLDERY_SKARBCA;
 
@@ -32,7 +32,7 @@ pub(super) fn nazwa_wyjatku(e: &Blad) -> String {
 }
 
 fn jarvo_rdzen_nazwa_wyjatku(e: &Blad) -> String {
-    jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia(e)
+    jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia(e)
 }
 
 /// Nazwa wyjątku wywołania modelu: `Rodzaj::Timeout` w kontekście modelu to `TimeoutError`.

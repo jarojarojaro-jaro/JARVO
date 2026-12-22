@@ -15,10 +15,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Map, Value, json};
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{parsuj, prawdziwa, tekst_pythona, typ_pythona};
-use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
-use jarvo_rdzen::system::{self, py_split, py_strip};
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{parsuj, prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::system::{self, py_split, py_strip};
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec::{Skarbiec, czas_epoch, dzis, pora_kompilacji, zawiera_sekret};
 use jarvo_skarbiec::wektory::KlientWektorow;

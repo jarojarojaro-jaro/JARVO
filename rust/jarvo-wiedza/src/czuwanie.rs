@@ -21,13 +21,13 @@ use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, wartosc_cyfry};
-use jarvo_rdzen::fundament::proces;
-use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
-use jarvo_rdzen::fundament::tekst::linie;
-use jarvo_rdzen::przenosne;
-use jarvo_rdzen::system;
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, wartosc_cyfry};
+use jarvo_fundament::proces;
+use jarvo_fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::tekst::linie;
+use jarvo_fundament::przenosne;
+use jarvo_fundament::system;
 use jarvo_skarbiec::skarbiec::{as_posix, zawiera_sekret};
 
 pub use crate::przed::{korzen, profil, sciezki};

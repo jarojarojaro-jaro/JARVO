@@ -31,12 +31,12 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value};
 use unicode_normalization::UnicodeNormalization;
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona};
-use jarvo_rdzen::fundament::skrot::sha256_hex;
-use jarvo_rdzen::fundament::tekst::linie;
-use jarvo_rdzen::przenosne;
-use jarvo_rdzen::system;
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona};
+use jarvo_fundament::skrot::sha256_hex;
+use jarvo_fundament::tekst::linie;
+use jarvo_fundament::przenosne;
+use jarvo_fundament::system;
 
 use jarvo_skarbiec::indeks::{Indeks, WierszPliku};
 use jarvo_skarbiec::skarbiec::{
@@ -1214,7 +1214,9 @@ fn zapisz_jak_hermes(plik: &Path, tresc: &str) -> Result<(), Blad> {
     } else {
         tresc.to_owned()
     };
-    przenosne::zapisz_atomowo(&cel, tresc.as_bytes(), None, 10)
+    przenosne::zapisz_atomowo(&cel, tresc.as_bytes(), None, 10)?;
+    jarvo_skarbiec::skarbiec::ustaw_czas_proby(&cel);
+    Ok(())
 }
 
 fn zapisz_pamiec_pamieci(

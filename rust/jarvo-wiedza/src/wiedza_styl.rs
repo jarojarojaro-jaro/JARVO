@@ -41,7 +41,7 @@ const PRZYMIOTNIK: [(&str, &str); 6] = [
 ];
 
 /// Wzór pomijania „karty” w znaczeniu karty graficznej, płatniczej, SIM i podobnych.
-const INNA_KARTA: &str = r"(?!\s+(?:graficzn|kredytow|płatnicz|debetow|SIM|sim|pamięci|sieciow|dźwiękow|podarunkow|przeglądark|telefon|NFC|wideo))";
+const INNA_KARTA: &str = r"(?!\s+(?:\d{4}\b|graficzn|kredytow|płatnicz|debetow|SIM|sim|pamięci|sieciow|dźwiękow|podarunkow|przeglądark|telefon|NFC|wideo))";
 
 /// Wzór fragmentu `kodu` i adresu URL.
 const WZOR_KOD: &str = r"(`[^`\n]*`|https?://\S+)";
@@ -218,6 +218,13 @@ static SLOWO_KARTA: LazyLock<Regex> = LazyLock::new(|| {
 });
 static PLATNOSC: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_PLATNOSC, "PLATNOSC", true));
 static GRANICA_FRAZY: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_GRANICA_FRAZY, "GRANICA_FRAZY", false));
+static ROZMOWA_O_SPRZECIE: LazyLock<Regex> = LazyLock::new(|| {
+    kompiluj(
+        r"\b(?:graficzn\w*|gpu|vram|nvidia|geforce|radeon|rtx|gtx)\b",
+        "ROZMOWA_O_SPRZECIE",
+        true,
+    )
+});
 static ROZMOWA_O_PLATNOSCI: LazyLock<Regex> =
     LazyLock::new(|| kompiluj(WZOR_ROZMOWA_O_PLATNOSCI, "ROZMOWA_O_PLATNOSCI", true));
 static FRAZA_O_ZADANIU: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_FRAZA_O_ZADANIU, "FRAZA_O_ZADANIU", true));
@@ -237,7 +244,11 @@ fn ile_dopasowan(re: &Regex, tekst: &str) -> Result<usize, BladWzorca> {
 }
 
 /// `re.sub` z funkcją zamiany dla wszystkich dopasowań.
-fn podmien<'t>(re: &Regex, tekst: &'t str, zamiana: impl Fn(&Captures<'t>) -> String) -> Result<String, BladWzorca> {
+fn podmien<'t>(
+    re: &Regex,
+    tekst: &'t str,
+    zamiana: impl Fn(&Captures<'t, str>) -> String,
+) -> Result<String, BladWzorca> {
     let mut wynik = String::with_capacity(tekst.len());
     let mut ostatni = 0usize;
     for dopasowanie in re.captures_iter(tekst) {
@@ -350,14 +361,14 @@ fn karta_grupy(przym: Option<&str>, rzecz: &str, czas: Option<&str>) -> String {
     nowe
 }
 
-fn karta_z_dopasowania(cap: &Captures<'_>) -> String {
+fn karta_z_dopasowania(cap: &Captures<'_, str>) -> String {
     let przym = grupa_z(cap, 1);
     let rzecz = grupa_z(cap, 2).unwrap_or("");
     let czas = grupa_z(cap, 3);
     karta_grupy(przym, rzecz, czas)
 }
 
-fn grupa_z<'t>(cap: &Captures<'t>, nr: usize) -> Option<&'t str> {
+fn grupa_z<'t>(cap: &Captures<'t, str>, nr: usize) -> Option<&'t str> {
     cap.get(nr).map(|m| m.as_str())
 }
 
@@ -439,7 +450,9 @@ pub fn bez_karty(tekst: &str) -> Result<String, BladWzorca> {
     if tekst.is_empty() || !czy_dopasowanie(&SZUKAJ_KARTY, tekst)? {
         return Ok(tekst.to_string());
     }
-    let o_platnosci = czy_dopasowanie(&ROZMOWA_O_PLATNOSCI, tekst)? || czy_dopasowanie(&PLATNOSC, tekst)?;
+    let o_innej = czy_dopasowanie(&ROZMOWA_O_PLATNOSCI, tekst)?
+        || czy_dopasowanie(&PLATNOSC, tekst)?
+        || czy_dopasowanie(&ROZMOWA_O_SPRZECIE, tekst)?;
     let mut wyjscie = Vec::new();
     let mut w_kodzie = false;
     for w in tekst.split('\n') {
@@ -454,7 +467,7 @@ pub fn bez_karty(tekst: &str) -> Result<String, BladWzorca> {
         }
         let mut czesci = podziel_py(&KOD, w)?;
         for i in (0..czesci.len()).step_by(2) {
-            let nowy = if o_platnosci {
+            let nowy = if o_innej {
                 let czesci_frazy = podziel_py(&GRANICA_FRAZY, &czesci[i])?;
                 let mut zlozone = String::with_capacity(czesci[i].len());
                 for fragment in czesci_frazy {

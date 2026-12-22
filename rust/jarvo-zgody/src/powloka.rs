@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 
-use jarvo_rdzen::system;
+use jarvo_fundament::system;
 
 use crate::kasowanie::{self, Kasowanie};
 use crate::kontekst::maskuj;

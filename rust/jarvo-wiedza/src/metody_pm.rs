@@ -25,12 +25,12 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use serde_json::{Map, Value, json};
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{dumps, float_json, prawdziwa, tekst_pythona, typ_pythona};
-use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
-use jarvo_rdzen::przenosne::{self, Kodowanie};
-use jarvo_rdzen::sciezki::WINDOWS;
-use jarvo_rdzen::system::py_strip;
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{dumps, float_json, prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::sciezki::WINDOWS;
+use jarvo_fundament::system::py_strip;
 
 use jarvo_skarbiec::pamiec::{
     ZamekPamieci, ZamekPliku, czytaj_pamiec, dopisz_szkic_pamieci, formatuj_wpis_listy, liczba, limity_pamieci,
@@ -278,7 +278,7 @@ fn stan_domyslny(root: &Path) -> PathBuf {
     if let Some(v) = std::env::var_os("JARVO_STATE_DIR").filter(|v| !v.is_empty()) {
         return PathBuf::from(v);
     }
-    let root_abs = jarvo_rdzen::system::realpath(root.as_os_str()).unwrap_or_else(|_| root.to_path_buf());
+    let root_abs = jarvo_fundament::system::realpath(root.as_os_str()).unwrap_or_else(|_| root.to_path_buf());
     root_abs
         .parent()
         .map_or_else(|| PathBuf::from("state"), |p| p.join("state"))

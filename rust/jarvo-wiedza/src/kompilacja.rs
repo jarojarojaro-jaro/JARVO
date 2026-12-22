@@ -19,10 +19,10 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Map, Value};
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{dumps, prawdziwa, tekst_pythona};
-use jarvo_rdzen::przenosne;
-use jarvo_rdzen::system::py_strip;
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona};
+use jarvo_fundament::przenosne;
+use jarvo_fundament::system::py_strip;
 
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec::{

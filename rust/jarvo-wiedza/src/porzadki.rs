@@ -11,10 +11,10 @@ use regex::Regex;
 use serde_json::{Map, Value};
 use unicode_normalization::UnicodeNormalization;
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::tekst_pythona;
-use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
-use jarvo_rdzen::przenosne::{self, Kodowanie};
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::tekst_pythona;
+use jarvo_fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::przenosne::{self, Kodowanie};
 
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec::{
@@ -635,7 +635,7 @@ pub fn streszczenie(sk: &Skarbiec, hub: &str, tekst: &str) -> Result<String, Bla
     let rel = hub_do_streszczenia(sk, hub)?;
     let surowy = tekst.replace("\r\n", "\n");
     let surowy = surowy.trim();
-    let tekst = jarvo_rdzen::fundament::tekst::linie(surowy)
+    let tekst = jarvo_fundament::tekst::linie(surowy)
         .into_iter()
         .map(|l| l.trim_end())
         .collect::<Vec<_>>()
@@ -754,21 +754,21 @@ pub fn domyslny_skarbiec() -> PathBuf {
     } else if let Ok(r) = std::env::var("JARVO_ROOT")
         && !r.is_empty()
     {
-        PathBuf::from(jarvo_rdzen::system::rozwin_dom_os(OsStr::new(&r))).join("dane")
+        PathBuf::from(jarvo_fundament::system::rozwin_dom_os(OsStr::new(&r))).join("dane")
     } else if cfg!(windows) {
         let baza = std::env::var("LOCALAPPDATA")
             .ok()
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| {
-                jarvo_rdzen::system::dom()
+                jarvo_fundament::system::dom()
                     .unwrap_or_default()
                     .join("AppData")
                     .join("Local")
             });
         baza.join("Jarvo").join("dane")
     } else if cfg!(target_os = "macos") {
-        jarvo_rdzen::system::dom()
+        jarvo_fundament::system::dom()
             .unwrap_or_default()
             .join(".jarvo")
             .join("dane")
@@ -778,7 +778,7 @@ pub fn domyslny_skarbiec() -> PathBuf {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .unwrap_or_else(|| {
-                jarvo_rdzen::system::dom()
+                jarvo_fundament::system::dom()
                     .unwrap_or_default()
                     .join(".local")
                     .join("share")

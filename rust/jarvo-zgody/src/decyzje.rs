@@ -10,12 +10,12 @@ use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 use serde_json::{Map, Value};
 
-use jarvo_rdzen::fundament::json::{dumps, prawdziwa, tekst_pythona};
-use jarvo_rdzen::fundament::sciezka::{tekst_sciezki, zlacz, zlacz_wiele};
-use jarvo_rdzen::fundament::skrot::sha256_hex;
-use jarvo_rdzen::fundament::tekst::linie;
-use jarvo_rdzen::system;
-use jarvo_rdzen::zmiany_hosta::casefold;
+use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona};
+use jarvo_fundament::sciezka::{tekst_sciezki, zlacz, zlacz_wiele};
+use jarvo_fundament::skrot::sha256_hex;
+use jarvo_fundament::tekst::linie;
+use jarvo_fundament::system;
+use jarvo_logika_instalacji::zmiany_hosta::casefold;
 
 use crate::kasowanie::{Kasowanie, kasowania_zapisu, straznik_kasowania};
 use crate::powloka::analizuj_terminal;
@@ -186,7 +186,7 @@ fn pole_sciezek_kart(tool_name: &str) -> Option<&'static str> {
 pub fn losowy_hex() -> String {
     let los = crate::wywolaj("urandom", serde_json::json!([8]));
     let buf: [u8; 8] = serde_json::from_value(los).unwrap_or_else(|_| std::panic::resume_unwind(Box::new(())));
-    jarvo_rdzen::fundament::skrot::hex(&buf)
+    jarvo_fundament::skrot::hex(&buf)
 }
 
 pub fn klucz_reguly(narzedzie: &str, m: &Miejsca, tresc: &str) -> String {

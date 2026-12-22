@@ -19,9 +19,9 @@ use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 use serde_json::{Map, Value};
 
-use jarvo_rdzen::fundament::json::repr_float;
-use jarvo_rdzen::fundament::tekst::linie as linie_py;
-use jarvo_rdzen::system;
+use jarvo_fundament::json::repr_float;
+use jarvo_fundament::tekst::linie as linie_py;
+use jarvo_fundament::system;
 
 pub const WINDOWS: bool = cfg!(windows);
 pub const MACOS: bool = cfg!(target_os = "macos");
@@ -302,7 +302,7 @@ pub fn k(p: &str) -> String {
     if WINDOWS {
         s = system::normcase(OsStr::new(s.as_str())).to_string_lossy().into_owned();
     } else if MACOS {
-        s = jarvo_rdzen::zmiany_hosta::casefold(&s);
+        s = jarvo_logika_instalacji::zmiany_hosta::casefold(&s);
     }
     while s.chars().count() > 1 {
         let ostatni = s.chars().last().unwrap_or('\0');

@@ -7,9 +7,9 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value};
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona};
-use jarvo_rdzen::system::{py_split, py_strip};
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{prawdziwa, tekst_pythona};
+use jarvo_fundament::system::{py_split, py_strip};
 
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec::{

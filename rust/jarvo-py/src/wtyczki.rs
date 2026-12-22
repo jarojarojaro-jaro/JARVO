@@ -5,8 +5,8 @@ use std::cell::Cell;
 use std::ffi::{CStr, CString, c_char};
 use std::panic::{self, AssertUnwindSafe};
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia;
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use serde_json::Value;
 
 use jarvo_zgody::{dyspozytor as dyspozytor_zgod, ustaw_zwrotny};

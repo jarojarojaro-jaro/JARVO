@@ -28,9 +28,9 @@ use rusqlite::params;
 use serde_json::{Map, Value};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::typ_pythona;
-use jarvo_rdzen::fundament::sqlite::otworz_ro;
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::typ_pythona;
+use jarvo_fundament::sqlite::otworz_ro;
 
 const NAZWA_BAZY: &str = "wiedza.db";
 const CZAS_ZAJETOSCI: Duration = Duration::from_secs(5);

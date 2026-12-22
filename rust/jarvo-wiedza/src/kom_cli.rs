@@ -10,10 +10,10 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona, wartosc_cyfry};
-use jarvo_rdzen::fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, zlacz};
-use jarvo_rdzen::system::{self, repr_napisu};
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona, wartosc_cyfry};
+use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, zlacz};
+use jarvo_fundament::system::{self, repr_napisu};
 
 use jarvo_skarbiec::skarbiec::Skarbiec;
 
@@ -881,7 +881,7 @@ pub fn wywolaj(
     op: &str,
     args: &serde_json::Value,
     hermes: &crate::Hermes<'_>,
-) -> Result<serde_json::Value, jarvo_rdzen::blad::Blad> {
+) -> Result<serde_json::Value, jarvo_fundament::blad::Blad> {
     let bez_wiedzy = op.strip_prefix("wiedza.").unwrap_or(op);
     let operacja = bez_wiedzy.strip_prefix("kompilacja.").unwrap_or(bez_wiedzy);
     let obj = obiekt(args)?;

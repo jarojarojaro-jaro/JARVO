@@ -14,12 +14,12 @@ use regex::Regex;
 use serde_json::{Map, Value};
 use unicode_normalization::UnicodeNormalization;
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, typ_pythona};
-use jarvo_rdzen::fundament::sciezka::rodzic_pathlib;
-use jarvo_rdzen::otoczenie::Proces;
-use jarvo_rdzen::przenosne;
-use jarvo_rdzen::system;
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_fundament::sciezka::rodzic_pathlib;
+use jarvo_fundament::otoczenie::Proces;
+use jarvo_fundament::przenosne;
+use jarvo_fundament::system;
 
 pub const MAX_ZNAKOW: usize = 200_000;
 pub const BOK: (u32, u32) = (200, 2400);
@@ -498,7 +498,7 @@ fn hermes_home_z_env() -> Result<PathBuf, Blad> {
 
 fn dane_bez_hermesa() -> Result<PathBuf, Blad> {
     let os_name = if WINDOWS { "nt" } else { "posix" };
-    jarvo_rdzen::hq_sciezki::domyslne_dane(&Proces, os_name, system::SYS_PLATFORM)
+    jarvo_logika_panelu::hq_sciezki::domyslne_dane(&Proces, os_name, system::SYS_PLATFORM)
 }
 
 /// `<dane>/jarvo/workspaces/jarvo/schematy` z HERMES_HOME profilu, który woła narzędzie; bez niego HERMES_HOME procesu.
@@ -975,7 +975,7 @@ mod posix {
             }
             match self.dziecko.try_wait() {
                 Ok(Some(status)) => {
-                    let k = jarvo_rdzen::fundament::proces::kod(status);
+                    let k = jarvo_fundament::proces::kod(status);
                     self.kod_wyjscia = Some(k);
                     Some(k)
                 }
@@ -995,7 +995,7 @@ mod posix {
                 loop {
                     match self.dziecko.try_wait() {
                         Ok(Some(status)) => {
-                            self.kod_wyjscia = Some(jarvo_rdzen::fundament::proces::kod(status));
+                            self.kod_wyjscia = Some(jarvo_fundament::proces::kod(status));
                             break;
                         }
                         Ok(None) => {
@@ -1202,7 +1202,7 @@ mod win {
             }
             match self.dziecko.try_wait() {
                 Ok(Some(status)) => {
-                    let k = jarvo_rdzen::fundament::proces::kod(status);
+                    let k = jarvo_fundament::proces::kod(status);
                     self.kod_wyjscia = Some(k);
                     Some(k)
                 }
@@ -1223,7 +1223,7 @@ mod win {
                 .arg("/T")
                 .arg("/F")
                 .stdin(Stdio::null());
-            let _ = jarvo_rdzen::fundament::proces::proba(&mut cmd, Duration::from_secs(15));
+            let _ = jarvo_fundament::proces::proba(&mut cmd, Duration::from_secs(15));
             let _ = self.dziecko.kill();
             let _ = self.dziecko.wait();
         }
@@ -1235,7 +1235,7 @@ mod win {
                 loop {
                     match self.dziecko.try_wait() {
                         Ok(Some(status)) => {
-                            self.kod_wyjscia = Some(jarvo_rdzen::fundament::proces::kod(status));
+                            self.kod_wyjscia = Some(jarvo_fundament::proces::kod(status));
                             break;
                         }
                         Ok(None) => {

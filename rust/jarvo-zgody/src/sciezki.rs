@@ -4,9 +4,9 @@
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, zlacz, zlacz_wiele};
-use jarvo_rdzen::system;
-use jarvo_rdzen::zmiany_hosta::casefold;
+use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, zlacz, zlacz_wiele};
+use jarvo_fundament::system;
+use jarvo_logika_instalacji::zmiany_hosta::casefold;
 use unicode_normalization::UnicodeNormalization;
 
 /// Ten kod działa na Windows.

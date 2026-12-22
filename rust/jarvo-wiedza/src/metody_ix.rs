@@ -25,11 +25,11 @@ use std::sync::{Arc, LazyLock, Mutex};
 use rusqlite::types::ValueRef;
 use serde_json::{Map, Value, json};
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{float_json, prawdziwa, tekst_pythona, typ_pythona};
-use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
-use jarvo_rdzen::fundament::sqlite::czy_blad_sqlite;
-use jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia;
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{float_json, prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::sqlite::czy_blad_sqlite;
+use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 
 use jarvo_skarbiec::indeks::{self, Indeks};
 use jarvo_skarbiec::lint;
@@ -283,7 +283,7 @@ fn stan_domyslny(root: &Path) -> PathBuf {
     if let Some(v) = std::env::var_os("JARVO_STATE_DIR").filter(|v| !v.is_empty()) {
         return PathBuf::from(v);
     }
-    let root_abs = jarvo_rdzen::system::realpath(root.as_os_str()).unwrap_or_else(|_| root.to_path_buf());
+    let root_abs = jarvo_fundament::system::realpath(root.as_os_str()).unwrap_or_else(|_| root.to_path_buf());
     root_abs
         .parent()
         .map_or_else(|| PathBuf::from("state"), |p| p.join("state"))

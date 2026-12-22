@@ -8,9 +8,9 @@ use std::sync::{Arc, LazyLock, Mutex};
 use regex::Regex;
 use serde_json::Value;
 
-use jarvo_rdzen::fundament::json::{dumps, prawdziwa, tekst_pythona};
-use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
-use jarvo_rdzen::system;
+use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona};
+use jarvo_fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::system;
 
 use crate::klucze::{Miejsca, nazwa_poufna};
 use crate::powloka::{

@@ -35,13 +35,13 @@ use chrono::{Datelike, FixedOffset, Local, NaiveDate, NaiveDateTime, NaiveTime, 
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{dumps, float_json, parsuj, prawdziwa, tekst_pythona, typ_pythona};
-use jarvo_rdzen::fundament::sciezka::{rodzic_pathlib, tekst_sciezki};
-use jarvo_rdzen::fundament::skrot::sha256_hex;
-use jarvo_rdzen::fundament::tekst::linie;
-use jarvo_rdzen::przenosne;
-use jarvo_rdzen::system;
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{dumps, float_json, parsuj, prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki};
+use jarvo_fundament::skrot::sha256_hex;
+use jarvo_fundament::tekst::linie;
+use jarvo_fundament::przenosne;
+use jarvo_fundament::system;
 use jarvo_skarbiec::pamiec::synchronizuj_pamiec;
 use jarvo_skarbiec::skarbiec::{PLIKI_PAMIECI, czas_epoch, dzis, mtime_f64, sklej, zawiera_sekret};
 

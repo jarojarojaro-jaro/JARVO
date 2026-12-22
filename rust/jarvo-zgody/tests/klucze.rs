@@ -121,7 +121,7 @@ fn lista_miejsc_poufnych_zgodna_z_panelem() {
 
 #[test]
 fn sekrety_to_kopia_wzorcow_komputera() {
-    assert_eq!(WZORY_SEKRETOW.join("|"), jarvo_rdzen::infra_zasady::wzor_sekretow());
+    assert_eq!(WZORY_SEKRETOW.join("|"), jarvo_logika_komputera::infra_zasady::wzor_sekretow());
 }
 
 #[test]

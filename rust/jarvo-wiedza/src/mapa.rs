@@ -10,8 +10,8 @@ use std::path::Path;
 use serde_json::{Map, Value};
 
 use jarvo_build::mapa;
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
 
 fn obiekt(args: &Value) -> Result<&Map<String, Value>, Blad> {
     args.as_object().ok_or_else(|| {

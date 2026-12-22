@@ -6,8 +6,8 @@ use std::time::Instant;
 
 use serde_json::{Map, Value};
 
-use jarvo_rdzen::blad::Blad;
-use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona};
+use jarvo_fundament::blad::Blad;
+use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 
 use super::tekst;
 use super::{DECYZJE, Kompilacja, LIMIT_TRESCI, SYSTEM, Szkic, pomoc};

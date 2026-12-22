@@ -15,11 +15,11 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use chrono::{Local, LocalResult, TimeZone};
 use serde_json::{Map, Value, json};
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{float_json, parsuj, prawdziwa, repr_float, tekst_pythona, typ_pythona};
-use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
-use jarvo_rdzen::przenosne::{self, Kodowanie};
-use jarvo_rdzen::system;
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{float_json, parsuj, prawdziwa, repr_float, tekst_pythona, typ_pythona};
+use jarvo_fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::system;
 
 /// Maksymalna liczba linii bloku razem z nagłówkiem.
 pub const MAKS_LINII: usize = 12;
@@ -64,7 +64,7 @@ pub struct Wiersz {
 pub type Zajete = Vec<(String, (String, f64))>;
 
 fn przepelnienie_czasu() -> Blad {
-    // W tym worktree `jarvo_rdzen::blad::Rodzaj` nie ma jeszcze `Przepelnienie` (OverflowError)
+    // W tym worktree `jarvo_fundament::blad::Rodzaj` nie ma jeszcze `Przepelnienie` (OverflowError)
     // z `jarvo_fundament`; po scaleniu wariantu zamienić na `Blad::komunikat(Rodzaj::Przepelnienie, ...)`.
     Blad::bez_sciezki(std::io::Error::new(
         std::io::ErrorKind::InvalidData,

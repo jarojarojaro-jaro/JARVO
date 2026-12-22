@@ -462,7 +462,7 @@ fn czuwanie_padniety_caffeinate_i_brak_binarki() {
 #[test]
 fn czuwanie_windows_watek_i_uszkodzony_junction() {
     // Część o złamanym junctionie na Windows sprawdza test Rusta
-    // jarvo_rdzen::przenosne::testy::zlamany_junction_na_windows_usuwany_jak_katalog.
+    // jarvo_fundament::przenosne::testy::zlamany_junction_na_windows_usuwany_jak_katalog.
     let zegar = Zegar::nowy(0.0);
     let c = Czuwanie::z_zegarem("win32", zegar.f());
     let _sprzatanie = Sprzatanie(c.clone());

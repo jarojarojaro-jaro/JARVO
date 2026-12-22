@@ -8,9 +8,9 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Value, json};
 
-use jarvo_rdzen::fundament::json::prawdziwa;
-use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
-use jarvo_rdzen::system;
+use jarvo_fundament::json::prawdziwa;
+use jarvo_fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::system;
 
 use crate::wywolaj;
 

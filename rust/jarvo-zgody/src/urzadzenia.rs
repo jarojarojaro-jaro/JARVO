@@ -12,11 +12,11 @@ use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 use serde_json::{Map, Value};
 
-use jarvo_rdzen::fundament::json::{dumps, prawdziwa, tekst_pythona, wartosc_cyfry};
-use jarvo_rdzen::fundament::sciezka::{rodzic_pathlib, tekst_sciezki, zlacz_wiele};
-use jarvo_rdzen::fundament::skrot::sha256_hex;
-use jarvo_rdzen::przenosne::{Kodowanie, czytaj_tekst, zamien};
-use jarvo_rdzen::system;
+use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, wartosc_cyfry};
+use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki, zlacz_wiele};
+use jarvo_fundament::skrot::sha256_hex;
+use jarvo_fundament::przenosne::{Kodowanie, czytaj_tekst, zamien};
+use jarvo_fundament::system;
 
 use crate::powloka::{KONTEKSTY, MAX_POLECENIA, NAGRAJ, NAGRYWANIE_EKRANU, NIE, PLATNOSC, POLE_KODU, TELEFON};
 use crate::sciezki::{korzen_danych, miejsca, poczatek, profil};

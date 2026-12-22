@@ -21,15 +21,15 @@ use serde_json::{Map, Value, json};
 use sha1::{Digest, Sha1};
 use unicode_normalization::UnicodeNormalization;
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{dumps, float_json, prawdziwa, tekst_pythona, typ_pythona, zaokraglij};
-use jarvo_rdzen::fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki};
-use jarvo_rdzen::fundament::skrot::hex;
-use jarvo_rdzen::fundament::tekst::linie;
-use jarvo_rdzen::otoczenie::Proces;
-use jarvo_rdzen::przenosne;
-use jarvo_rdzen::sciezki::WINDOWS;
-use jarvo_rdzen::system::{self, py_isspace, py_split, py_strip};
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{dumps, float_json, prawdziwa, tekst_pythona, typ_pythona, zaokraglij};
+use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki};
+use jarvo_fundament::skrot::hex;
+use jarvo_fundament::tekst::linie;
+use jarvo_fundament::otoczenie::Proces;
+use jarvo_fundament::przenosne;
+use jarvo_fundament::sciezki::WINDOWS;
+use jarvo_fundament::system::{self, py_isspace, py_split, py_strip};
 
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec::{Skarbiec, czas_epoch, czytaj_tekst_zastepczo, dzis};
@@ -133,7 +133,7 @@ fn env_os(nazwa: &str) -> Option<OsString> {
 /// `_dane_bez_hermesa`: katalog danych w układzie natywnym, bez Hermesa.
 pub fn dane_bez_hermesa() -> Result<PathBuf, Blad> {
     let os_name = if WINDOWS { "nt" } else { "posix" };
-    jarvo_rdzen::hq_sciezki::domyslne_dane(&Proces, os_name, system::SYS_PLATFORM)
+    jarvo_logika_panelu::hq_sciezki::domyslne_dane(&Proces, os_name, system::SYS_PLATFORM)
 }
 
 /// `_hermes_home` bez Hermesa: `HERMES_HOME` procesu albo katalog danych w układzie natywnym.
@@ -1394,8 +1394,8 @@ fn zamien_z_ponowieniem(zrodlo: &Path, cel: &Path) -> io::Result<()> {
 #[cfg(test)]
 mod testy_czatu {
     use super::czat_sesji;
-    use jarvo_rdzen::blad::Blad;
-    use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
+    use jarvo_fundament::blad::Blad;
+    use jarvo_fundament::sciezka::tekst_sciezki;
     use serde_json::{Value, json};
     use std::path::Path;
 

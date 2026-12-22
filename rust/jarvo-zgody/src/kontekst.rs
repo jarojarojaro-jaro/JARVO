@@ -12,8 +12,8 @@ use fancy_regex::{Captures, Regex as FancyRegex};
 use serde_json::{Value, json};
 use unicode_normalization::{UnicodeNormalization, char::canonical_combining_class};
 
-use jarvo_rdzen::fundament::sciezka::{tekst_sciezki, zlacz_wiele};
-use jarvo_rdzen::system;
+use jarvo_fundament::sciezka::{tekst_sciezki, zlacz_wiele};
+use jarvo_fundament::system;
 
 pub use crate::wywolaj;
 
@@ -331,18 +331,18 @@ pub fn redaguj(tekst: &str) -> String {
 pub fn maskuj(tekst: &str) -> String {
     let mut t = redaguj(tekst);
     t = MASKA_1
-        .replace_all(&t, |c: &Captures<'_>| {
+        .replace_all(&t, |c: &Captures<'_, str>| {
             format!("{}***", c.get(1).map(|m| m.as_str()).unwrap_or(""))
         })
         .into_owned();
     t = MASKA_2
-        .replace_all(&t, |c: &Captures<'_>| {
+        .replace_all(&t, |c: &Captures<'_, str>| {
             format!("{}***", c.get(1).map(|m| m.as_str()).unwrap_or(""))
         })
         .into_owned();
     if t.contains(['=', ':']) {
         t = MASKA_3
-            .replace_all(&t, |c: &Captures<'_>| {
+            .replace_all(&t, |c: &Captures<'_, str>| {
                 let g1 = c.get(1).map(|m| m.as_str()).unwrap_or("");
                 let g2 = c.get(2).map(|m| m.as_str()).unwrap_or("");
                 let g3 = c.get(3).map(|m| m.as_str()).unwrap_or("");
@@ -351,17 +351,17 @@ pub fn maskuj(tekst: &str) -> String {
             .into_owned();
     }
     t = MASKA_4
-        .replace_all(&t, |c: &Captures<'_>| {
+        .replace_all(&t, |c: &Captures<'_, str>| {
             format!("{}***", c.get(1).map(|m| m.as_str()).unwrap_or(""))
         })
         .into_owned();
     t = MASKA_5
-        .replace_all(&t, |c: &Captures<'_>| {
+        .replace_all(&t, |c: &Captures<'_, str>| {
             format!("{}***", c.get(1).map(|m| m.as_str()).unwrap_or(""))
         })
         .into_owned();
     t = MASKA_6
-        .replace_all(&t, |c: &Captures<'_>| {
+        .replace_all(&t, |c: &Captures<'_, str>| {
             format!("{}***@", c.get(1).map(|m| m.as_str()).unwrap_or(""))
         })
         .into_owned();

@@ -8,13 +8,17 @@ publish.workspace = true
 
 [dependencies]
 chrono.workspace = true
-fancy-regex = "0.16"
-jarvo-rdzen.workspace = true
+fancy-regex.workspace = true
+jarvo-fundament.workspace = true
+jarvo-logika-instalacji.workspace = true
 libc.workspace = true
 regex.workspace = true
 serde_json.workspace = true
 unicode-normalization.workspace = true
 ureq.workspace = true
+
+[dev-dependencies]
+jarvo-logika-komputera.workspace = true
 
 [lints]
 workspace = true

@@ -15,10 +15,10 @@ use std::time::{Instant, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, typ_pythona};
-use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
-use jarvo_rdzen::system;
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::system;
 use jarvo_skarbiec::lint::{Wzorzec, norm_komunikatu, wzorzec_z_napisu};
 use jarvo_skarbiec::pamiec::{ZamekPliku, zamek_pliku};
 use jarvo_skarbiec::skarbiec::{KSIEGA, zamien_plik};
@@ -1057,7 +1057,7 @@ pub fn wywolaj(
     op: &str,
     args: &serde_json::Value,
     hermes: &crate::Hermes<'_>,
-) -> Result<serde_json::Value, jarvo_rdzen::blad::Blad> {
+) -> Result<serde_json::Value, jarvo_fundament::blad::Blad> {
     let pusty = Map::new();
     let obj = match args {
         Value::Object(m) => m,

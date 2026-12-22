@@ -9,9 +9,11 @@ publish.workspace = true
 [dependencies]
 base64 = "0.22.1"
 chrono.workspace = true
-fancy-regex = "0.16"
+fancy-regex.workspace = true
 jarvo-build = { path = "../jarvo-build" }
-jarvo-rdzen.workspace = true
+jarvo-fundament.workspace = true
+jarvo-logika-instalacji.workspace = true
+jarvo-logika-panelu.workspace = true
 jarvo-skarbiec = { path = "../jarvo-skarbiec" }
 regex.workspace = true
 rusqlite.workspace = true
