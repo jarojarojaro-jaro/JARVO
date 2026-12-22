@@ -486,9 +486,7 @@ pub fn pillow_krawedzie() -> Vec<(String, String, f64)> {
 }
 
 fn rozmiar_obrazu(src: &Path) -> Option<(i64, i64)> {
-    if program("ffprobe").is_none() {
-        return None;
-    }
+    program("ffprobe")?;
     let cmd = vec![
         "ffprobe".to_owned(),
         "-v".to_owned(),

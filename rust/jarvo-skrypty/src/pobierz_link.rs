@@ -592,10 +592,12 @@ fn adresy_hosta(host: &str) -> Result<Vec<String>, BladLink> {
     use std::os::raw::c_char;
     let c_host = CString::new(host)
         .map_err(|_| BladLink::zwykly(format!("nie znam adresu {host} (DNS: [Errno -2] Name or service not known)")))?;
+    // SAFETY: addrinfo to zwykła struktura C; zerujemy ją przed ustawieniem pól.
     let mut hints: libc::addrinfo = unsafe { std::mem::zeroed() };
     hints.ai_family = libc::AF_UNSPEC;
     hints.ai_socktype = libc::SOCK_STREAM;
     let mut res: *mut libc::addrinfo = std::ptr::null_mut();
+    // SAFETY: wskaźniki wskazują na poprawne struktury; libc zwraca listę zwalnianą niżej.
     let kod = unsafe { libc::getaddrinfo(c_host.as_ptr(), std::ptr::null(), &hints, &mut res) };
     if kod != 0 {
         let opis = match kod {
@@ -603,6 +605,7 @@ fn adresy_hosta(host: &str) -> Result<Vec<String>, BladLink> {
             libc::EAI_AGAIN => "[Errno -3] Temporary failure in name resolution".to_owned(),
             libc::EAI_SYSTEM => io::Error::last_os_error().to_string(),
             _ => {
+                // SAFETY: gai_strerror zwraca statyczny napis zakończony NUL dla kodu błędu.
                 let tekst = unsafe { CStr::from_ptr(libc::gai_strerror(kod)) };
                 format!("[Errno {kod}] {}", tekst.to_string_lossy())
             }
@@ -612,8 +615,10 @@ fn adresy_hosta(host: &str) -> Result<Vec<String>, BladLink> {
     let mut wynik = Vec::new();
     let mut p = res;
     while !p.is_null() {
+        // SAFETY: p pochodzi z listy getaddrinfo i jest sprawdzone na null.
         let ai = unsafe { &*p };
         let mut buf = [0u8; 256];
+        // SAFETY: ai_addr i ai_addrlen pochodzą z getaddrinfo, a bufor ma poprawne wymiary.
         let n = unsafe {
             libc::getnameinfo(
                 ai.ai_addr,
@@ -626,6 +631,7 @@ fn adresy_hosta(host: &str) -> Result<Vec<String>, BladLink> {
             )
         };
         if n == 0 {
+            // SAFETY: getnameinfo zapisał napis zakończony NUL w buforze.
             let s = unsafe { CStr::from_ptr(buf.as_ptr() as *const c_char) }
                 .to_string_lossy()
                 .into_owned();
@@ -635,6 +641,7 @@ fn adresy_hosta(host: &str) -> Result<Vec<String>, BladLink> {
         }
         p = ai.ai_next;
     }
+    // SAFETY: res to wynik getaddrinfo, zwalniany raz po odczytaniu listy.
     unsafe { libc::freeaddrinfo(res) };
     Ok(wynik)
 }

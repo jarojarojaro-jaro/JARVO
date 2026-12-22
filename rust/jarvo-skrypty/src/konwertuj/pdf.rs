@@ -39,9 +39,7 @@ fn le_path_z_wpisow(pary: Vec<(i64, PathBuf)>, dst: &Path) -> Result<Vec<PathBuf
 }
 
 pub fn liczba_stron(pdf: &Path) -> Option<i64> {
-    if program("qpdf").is_none() {
-        return None;
-    }
+    program("qpdf")?;
     let cmd = vec![
         "qpdf".to_owned(),
         "--show-npages".to_owned(),
@@ -266,7 +264,7 @@ fn pdfium_liczba_stron(pdf: &str) -> Result<i64, Blad> {
             .stderr
             .lines()
             .chain(r.stdout.lines())
-            .find(|l| !jarvo_rdzen::system::py_strip(*l).is_empty())
+            .find(|l| !jarvo_rdzen::system::py_strip(l).is_empty())
             .unwrap_or("nieczytelny PDF");
         return Err(Blad(format!(
             "Nie otworzę PDF (uszkodzony albo to nie PDF): {}",
@@ -274,11 +272,10 @@ fn pdfium_liczba_stron(pdf: &str) -> Result<i64, Blad> {
         )));
     }
     for linia in r.stdout.lines() {
-        if let Some(wartosc) = linia.strip_prefix("Pages:") {
-            if let Ok(n) = jarvo_rdzen::system::py_strip(wartosc).parse::<i64>() {
+        if let Some(wartosc) = linia.strip_prefix("Pages:")
+            && let Ok(n) = jarvo_rdzen::system::py_strip(wartosc).parse::<i64>() {
                 return Ok(n);
             }
-        }
     }
     Err(Blad(
         "Nie otworzę PDF (uszkodzony albo to nie PDF): brak liczby stron".to_owned(),

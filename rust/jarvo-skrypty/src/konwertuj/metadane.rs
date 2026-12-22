@@ -214,13 +214,12 @@ fn exiftool_json(p: &Path) -> Result<Map<String, Value>, Blad> {
         r.stdout.as_str()
     };
     let dane: Value = serde_json::from_str(tekst).map_err(|_| Blad("exiftool: nieczytelny wynik".to_owned()))?;
-    if let Some(arr) = dane.as_array() {
-        if let Some(pierwszy) = arr.first()
+    if let Some(arr) = dane.as_array()
+        && let Some(pierwszy) = arr.first()
             && let Some(m) = pierwszy.as_object()
         {
             return Ok(m.clone());
         }
-    }
     Ok(Map::new())
 }
 
@@ -296,14 +295,13 @@ fn pakiet_json(p: &Path) -> Result<Map<String, Value>, Blad> {
         .map_err(|e| Blad(format!("Uszkodzony dokument ({}): {e}", super::formaty::nazwa_pliku(p))))?;
     let mut tagi: Map<String, Value> = Map::new();
     for nazwa in OOXML_META.iter().chain(ODF_META.iter()) {
-        let Some(mut root) = czytaj_xml(&z, *nazwa, p)? else {
+        let Some(mut root) = czytaj_xml(&z, nazwa, p)? else {
             continue;
         };
-        if *nazwa == "meta.xml" {
-            if let Some(meta) = root.dzieci.iter().find(|x| x.nazwa == "meta") {
+        if *nazwa == "meta.xml"
+            && let Some(meta) = root.dzieci.iter().find(|x| x.nazwa == "meta") {
                 root = meta.clone();
             }
-        }
         for el in &root.dzieci {
             let loc = el.nazwa.as_str();
             if loc == "property" || loc == "user-defined" {
@@ -429,7 +427,7 @@ fn kategorie(tagi: &Map<String, Value>) -> Vec<(String, Vec<String>)> {
         for (k, _, wzor) in WZORY_WRAZLIWE.iter() {
             if wzor.is_match(nazwa) {
                 if *k != "czas" || !zero_data(v) {
-                    dodaj(&mut out, *k, &klucz);
+                    dodaj(&mut out, k, &klucz);
                 }
                 break;
             }
@@ -487,11 +485,10 @@ fn pokaz(k: &str, tagi: &Map<String, Value>, klucze: &[String]) -> String {
     if k == "miejsce" {
         let lat = tagi.get("Composite:GPSLatitude");
         let lon = tagi.get("Composite:GPSLongitude");
-        if let (Some(Value::Number(lat)), Some(Value::Number(lon))) = (lat, lon) {
-            if let (Some(lat), Some(lon)) = (lat.as_f64(), lon.as_f64()) {
+        if let (Some(Value::Number(lat)), Some(Value::Number(lon))) = (lat, lon)
+            && let (Some(lat), Some(lon)) = (lat.as_f64(), lon.as_f64()) {
                 return format!("{lat:.4}, {lon:.4}");
             }
-        }
     } else if k == "urzadzenie" {
         let marka = tekst_opt(wart(k, tagi, klucze, &["Make"]), 60);
         let model = tekst_opt(wart(k, tagi, klucze, &["Model"]), 60);
@@ -598,7 +595,7 @@ pub fn opisz(tagi: &Map<String, Value>) -> Map<String, Value> {
         wpis.insert("opis".to_owned(), Value::String((*o).to_owned()));
         wpis.insert(
             "wartosc".to_owned(),
-            Value::String(pokaz(*k, tagi, klucze)),
+            Value::String(pokaz(k, tagi, klucze)),
         );
         wpis.insert("wpisy".to_owned(), Value::from(klucze.len() as i64));
         out.insert((*k).to_owned(), Value::Object(wpis));

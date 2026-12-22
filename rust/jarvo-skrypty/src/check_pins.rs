@@ -559,13 +559,11 @@ fn check_python(python: &str, now: DateTime<Utc>, repo: &Path) -> Result<i64, Bl
                 if min_ts.as_ref().is_none_or(|m| epoch_nanos(&dt) < epoch_nanos(m)) {
                     min_ts = Some(dt);
                 }
-                if req_py.is_none() {
-                    if let Some(v) = obj.get("requires_python") {
-                        if prawdziwa(v) {
+                if req_py.is_none()
+                    && let Some(v) = obj.get("requires_python")
+                        && prawdziwa(v) {
                             req_py = Some(v);
                         }
-                    }
-                }
             }
             let min_ts = min_ts.ok_or_else(|| BladSkryptu::wyjatek("ValueError", "min() arg is an empty sequence"))?;
             let age = dni_od(&now, &min_ts);

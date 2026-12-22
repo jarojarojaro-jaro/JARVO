@@ -628,7 +628,7 @@ fn kontrola(js: &str, plik: &str) -> Value {
         plik,
         "skrypt",
         "„</script” w kodzie figury zamyka stronę; rozbij napis ('<' + '/script')",
-        &*RE_SKRIPT,
+        &RE_SKRIPT,
         &mut bledy,
     );
     let adresy = dopasowania_adres(&kod);
@@ -645,7 +645,7 @@ fn kontrola(js: &str, plik: &str) -> Value {
         plik,
         "siec",
         "pobieranie z sieci w figurze",
-        &*RE_SIEC,
+        &RE_SIEC,
         &mut bledy,
     );
     dodaj_re(
@@ -653,7 +653,7 @@ fn kontrola(js: &str, plik: &str) -> Value {
         plik,
         "eval",
         "eval / new Function / document.write",
-        &*RE_EVAL,
+        &RE_EVAL,
         &mut bledy,
     );
     let kolory = dopasowania_kolor(&kod);
@@ -670,7 +670,7 @@ fn kontrola(js: &str, plik: &str) -> Value {
         plik,
         "czas",
         "czas spoza api: PNG i film tego nie przewiną; użyj api.after / api.every / api.loop(ts) / api.now()",
-        &*RE_CZAS,
+        &RE_CZAS,
         &mut uwagi,
     );
     dodaj_re(
@@ -678,7 +678,7 @@ fn kontrola(js: &str, plik: &str) -> Value {
         plik,
         "losowosc",
         "Math.random: każdy render inny; weź stały wzór albo ziarno",
-        &*RE_LOSOWOSC,
+        &RE_LOSOWOSC,
         &mut uwagi,
     );
     dodaj_re(
@@ -686,7 +686,7 @@ fn kontrola(js: &str, plik: &str) -> Value {
         plik,
         "pamiec",
         "figura nie zapisuje nic w przeglądarce",
-        &*RE_PAMIEC,
+        &RE_PAMIEC,
         &mut uwagi,
     );
     let ile_figur = kod.matches("FIGS.push(").count();
@@ -819,15 +819,19 @@ fn kroj_css(ctx: &IsoCtx) -> Result<String, BladIso> {
     ))
 }
 
+struct OpcjeZbuduj {
+    kadr: bool,
+    podpis: bool,
+    demo: bool,
+    stopka: bool,
+}
+
 fn zbuduj(
     figury: &[(String, String)],
     tytul: &str,
     paleta: &Value,
     motyw: &str,
-    kadr: bool,
-    podpis: bool,
-    demo: bool,
-    stopka: bool,
+    opcje: OpcjeZbuduj,
     kroj: &str,
     ctx: &IsoCtx,
 ) -> Result<(String, Value), BladIso> {
@@ -917,10 +921,10 @@ fn zbuduj(
         )));
     }
     let mut s = przenosne::czytaj_tekst(&ctx.szablon, Kodowanie::Utf8, 10)?;
-    let ustawienia = json!({"kadr": kadr, "podpis": podpis, "motyw": motyw});
+    let ustawienia = json!({"kadr": opcje.kadr, "podpis": opcje.podpis, "motyw": motyw});
     let glowa_raw = przenosne::czytaj_tekst(&ctx.glowa_js, Kodowanie::Utf8, 10)?;
     let glowa = podmien_pierwszy(
-        &*RE_ZNACZNIK,
+        &RE_ZNACZNIK,
         &glowa_raw,
         &format!("/*ISO_JARVO*/{}/*ISO_JARVO*/", js_json(&ustawienia)),
     );
@@ -958,7 +962,7 @@ fn zbuduj(
         format!(
             "window.GALLERY = {{ palette: {}, autoDemo: {} || !!window.ISO_JARVO.demo, storageKey: 'jarvo-iso-akcent' }};",
             js_json(paleta),
-            if demo { "true" } else { "false" }
+            if opcje.demo { "true" } else { "false" }
         ),
     ));
     let wstawka = figury
@@ -976,7 +980,7 @@ fn zbuduj(
         "/* paste figure scripts here (see examples/) */".to_owned(),
         wstawka,
     ));
-    if !stopka {
+    if !opcje.stopka {
         zamiany.push((STOPKA.to_owned(), String::new()));
     }
     for (stare, nowe) in zamiany {
@@ -1092,7 +1096,7 @@ fn wpis_agenta(agent: &Value) -> Result<Value, BladIso> {
     };
     let tytul = m
         .get("title")
-        .filter(|v| prawdziwa(*v))
+        .filter(|v| prawdziwa(v))
         .map(tekst_pythona)
         .unwrap_or_default();
     let rola = rola_tekst(&tytul);
@@ -1195,7 +1199,7 @@ fn figura_floty(dane: &Value, ctx: &IsoCtx) -> Result<String, BladIso> {
         return Err(BladIso::nowy("iso_flota.js: brak znacznika /*FLOTA*/"));
     }
     Ok(podmien_pierwszy(
-        &*RE_ZNACZNIK_FLOTY,
+        &RE_ZNACZNIK_FLOTY,
         &js,
         &format!("/*FLOTA*/{}/*FLOTA*/", js_json(dane)),
     ))
@@ -1663,7 +1667,7 @@ fn wypisz_kontrole(r: &Value) {
                 tekst_pythona(b.get("kod").unwrap_or(&Value::Null)),
                 tekst_pythona(b.get("opis").unwrap_or(&Value::Null))
             );
-            if let Some(frag) = b.get("fragment").filter(|v| prawdziwa(*v)) {
+            if let Some(frag) = b.get("fragment").filter(|v| prawdziwa(v)) {
                 wypisz_stdout(&format!("{linia} ({})\n", tekst_pythona(frag)));
             } else {
                 wypisz_stdout(&format!("{linia}\n"));
@@ -1679,7 +1683,7 @@ fn wypisz_kontrole(r: &Value) {
                 tekst_pythona(u.get("kod").unwrap_or(&Value::Null)),
                 tekst_pythona(u.get("opis").unwrap_or(&Value::Null))
             );
-            if let Some(frag) = u.get("fragment").filter(|v| prawdziwa(*v)) {
+            if let Some(frag) = u.get("fragment").filter(|v| prawdziwa(v)) {
                 wypisz_stdout(&format!("{linia} ({})\n", tekst_pythona(frag)));
             } else {
                 wypisz_stdout(&format!("{linia}\n"));
@@ -2626,11 +2630,10 @@ fn przygotuj_argv(argv: &[String]) -> Przygotowane {
                     let _ = flaga;
                     if pierwsza {
                         wynik.argv.push(token.clone());
-                        if zuzyte == 2 {
-                            if let Some(n) = reszta.get(j + 1) {
+                        if zuzyte == 2
+                            && let Some(n) = reszta.get(j + 1) {
                                 wynik.argv.push(n.clone());
                             }
-                        }
                     }
                     if rodzaj == RodzajOpcji::Akcent {
                         wynik.akcenty.push(wartosc);
@@ -2932,10 +2935,12 @@ fn zbuduj_plik(
         &tytul,
         &paleta,
         &motyw,
-        kadr,
-        podpis,
-        demo,
-        !bez_stopki,
+        OpcjeZbuduj {
+            kadr,
+            podpis,
+            demo,
+            stopka: !bez_stopki,
+        },
         &kroj,
         ctx,
     )?;
@@ -2967,7 +2972,7 @@ fn zbuduj_plik(
         ),
         inne => inne.clone(),
     };
-    let kb = zaokraglij(strona.as_bytes().len() as f64 / 1024.0, 1);
+    let kb = zaokraglij(strona.len() as f64 / 1024.0, 1);
     let mut wynik = Map::new();
     wynik.insert("strona".into(), Value::String(as_posix(wyjscie)));
     wynik.insert("kb".into(), liczba_f64(kb));

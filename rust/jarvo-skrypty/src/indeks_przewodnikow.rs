@@ -174,7 +174,7 @@ fn obetnij(zdanie: String, lista: bool) -> String {
     }
     let krotsze: String = zdanie.chars().take(LIMIT_OPISU - 1).collect();
     let obciete = if lista {
-        krotsze.trim_end_matches(|c| c == ' ' || c == ';')
+        krotsze.trim_end_matches([' ', ';'])
     } else {
         krotsze.trim_end_matches(system::py_isspace)
     };
@@ -218,11 +218,10 @@ fn pierwsze_zdanie(tekst: &str) -> String {
     }
     let polaczone = akapit.join(" ");
     let mut zdanie = pole(&polaczone);
-    if let Some(caps) = ZDANIE.captures(&zdanie) {
-        if let Some(m) = caps.get(1) {
+    if let Some(caps) = ZDANIE.captures(&zdanie)
+        && let Some(m) = caps.get(1) {
             zdanie = m.as_str().to_owned();
         }
-    }
     obetnij(zdanie, false)
 }
 
@@ -289,7 +288,7 @@ fn wiersze(
     let guides = zlacz(&skill, "guides");
     let mut pliki: Vec<PathBuf> = Vec::new();
     zbierz_md(&guides, &mut pliki);
-    pliki.sort_by(|a, b| klucz_sciezki(a).cmp(&klucz_sciezki(b)));
+    pliki.sort_by_key(|a| klucz_sciezki(a));
     let mut out: Vec<(String, String, String, String)> = Vec::with_capacity(pliki.len());
     for md in pliki {
         let tekst = przenosne::czytaj_tekst(&md, Kodowanie::Utf8, 10).map_err(BladSkryptu::z_rdzenia)?;

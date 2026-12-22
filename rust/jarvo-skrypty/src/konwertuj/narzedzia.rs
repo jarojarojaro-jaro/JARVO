@@ -83,11 +83,10 @@ pub fn argv(cmd: Vec<String>) -> Vec<String> {
     let mut cmd = cmd;
     if let Some(pierwszy) = cmd.first_mut() {
         let dirname = system::dirname(OsStr::new(pierwszy.as_str()));
-        if dirname.is_empty() {
-            if let Some(pelna) = program(pierwszy.as_str()) {
+        if dirname.is_empty()
+            && let Some(pelna) = program(pierwszy.as_str()) {
                 *pierwszy = pelna;
             }
-        }
     }
     cmd
 }
@@ -135,14 +134,13 @@ pub fn proc(
         polecenie.creation_flags(0x0800_0000);
     }
     let mut dziecko = polecenie.spawn().map_err(BladProcesu::Uruchomienie)?;
-    if let Some(wejscie) = wejscie {
-        if let Some(mut stdin) = dziecko.stdin.take() {
+    if let Some(wejscie) = wejscie
+        && let Some(mut stdin) = dziecko.stdin.take() {
             let dane = wejscie.as_bytes().to_vec();
             thread::spawn(move || {
                 let _ = stdin.write_all(&dane);
             });
         }
-    }
     let stdout = dziecko.stdout.take().map(|mut r| {
         thread::spawn(move || {
             let mut dane = Vec::new();
@@ -455,12 +453,10 @@ pub fn chromium() -> Option<String> {
         program("chromium"),
         program("chromium-browser"),
     ];
-    for kandydat in kandydaci.into_iter().flatten() {
-        if Path::new(&kandydat).is_file() {
-            return Some(kandydat);
-        }
-    }
-    None
+    kandydaci
+        .into_iter()
+        .flatten()
+        .find(|kandydat| Path::new(&kandydat).is_file())
 }
 
 pub fn brak_chrome() -> String {
