@@ -25,7 +25,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::hash::{BuildHasher, Hasher};
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -793,6 +793,33 @@ pub fn koniec(plik: &Path) -> Result<Value, Blad> {
     koniec_z_przerwaniem(plik, &mut || Ok(()))
 }
 
+/// Ile końca pliku wystarcza w zwykłej sesji (plik sesji ma setki MB, a sprawdzenie idzie co kilka minut).
+const OGON: u64 = 4 << 20;
+
+/// `koniec` z samej końcówki pliku, gdy ona rozstrzyga: ostatnia linia to nie wyjście albo to wyjście z bieżącej
+/// gałęzi rozmowy. `None`: trzeba przeczytać cały plik.
+fn koniec_z_ogona(czytnik: &mut fs::File) -> Option<Value> {
+    let rozmiar = czytnik.metadata().ok()?.len();
+    let start = rozmiar.checked_sub(OGON).filter(|s| *s > 0)?;
+    czytnik.seek(SeekFrom::Start(start)).ok()?;
+    let mut dane = Vec::with_capacity(OGON as usize);
+    czytnik.by_ref().take(OGON).read_to_end(&mut dane).ok()?;
+    let pierwsza = dane.iter().position(|b| *b == b'\n')? + 1;
+    let mut stan = StanKonca::nowy();
+    for linia in dane[pierwsza..].split_inclusive(|b| *b == b'\n') {
+        stan.linia(linia).ok()?;
+    }
+    let lisc = stan.kolejnosc.last()?;
+    let najnowsza = match stan.wyjscia.get(lisc) {
+        Some(w) => w.przed.clone().filter(|przed| sciezka(&stan.rodzic, lisc).contains(przed))?,
+        None => stan.wiadomosc.clone()?,
+    };
+    let mut wynik = mapa_konca();
+    wynik.insert("lisc".into(), Value::String(lisc.clone()));
+    wynik.insert("najnowsza".into(), Value::String(najnowsza));
+    Some(Value::Object(wynik))
+}
+
 /// Jak `koniec`, z przerwaniem sprawdzanym co porcję odczytu pliku sesji; błąd przerwania nie jest wynikiem
 /// „brak pliku sesji”.
 pub fn koniec_z_przerwaniem(plik: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Value, Blad> {
@@ -810,6 +837,14 @@ pub fn koniec_z_przerwaniem(plik: &Path, przerwanie: &mut dyn FnMut() -> io::Res
             return Ok(Value::Object(wynik));
         }
     };
+    if let Some(gotowe) = koniec_z_ogona(&mut czytnik) {
+        return Ok(gotowe);
+    }
+    if let Err(e) = czytnik.rewind() {
+        wynik.insert("ok".into(), Value::Bool(false));
+        wynik.insert("powod".into(), Value::String(format!("brak pliku sesji: {}", opis_bledu(&e))));
+        return Ok(Value::Object(wynik));
+    }
     let mut bufor = vec![0u8; PORCJA_ODCZYTU];
     let mut reszta = Vec::new();
     loop {
@@ -1260,6 +1295,24 @@ mod testy {
         let zly: Vec<String> = ["S", "1", "1", "1", "1025"].iter().map(|s| (*s).to_owned()).collect();
         assert_eq!(sesja_terminala(t.sciezka(), 1, mtime, &zly), None);
         assert_eq!(sesja_terminala(t.sciezka(), 1, mtime, &pola[..4]), None);
+    }
+
+    #[test]
+    fn duzy_plik_daje_ten_sam_koniec_co_maly() {
+        let zwykla = rozmowa();
+        let mut biezace = rozmowa();
+        biezace.push(wyjscie("bbbbbbb1", "aaaaaaa5", "normal", "19.8.4"));
+        let mut z_przeszlosci = rozmowa();
+        z_przeszlosci.push(wyjscie("bbbbbbb1", "aaaaaaa1", "signal", "18.22.0"));
+        for wpisy in [zwykla, biezace, z_przeszlosci] {
+            let t = Katalog::nowy();
+            let p = plik_w(t.sciezka(), &wpisy);
+            let maly = koniec(&p).unwrap();
+            let mut dane = format!("{{\"type\":\"title\",\"title\":\"{}\"}}\n", "x".repeat(OGON as usize)).into_bytes();
+            dane.extend(fs::read(&p).unwrap());
+            fs::write(&p, dane).unwrap();
+            assert_eq!(koniec(&p).unwrap(), maly);
+        }
     }
 
     #[test]
