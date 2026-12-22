@@ -1044,6 +1044,8 @@ pub fn sklep_pm(u: &Uklad) -> PathBuf {
 pub fn env_pm(checkout: &Path, env: &EnvMap) -> EnvMap {
     let mut wynik = bez(&baza(env), &["UV_", "HERMES_", "NPM_", "PNPM_", "PYTHON"], &UV_ZOSTAJE);
     ustaw(&mut wynik, "HERMES_HOME", &tekst_sciezki(&dom_pm(checkout)));
+    // Windows ARM64: pm buduje OpenSSL przez vcpkg; bez cache archiwów vcpkg nie zapisuje nic poza drzewem instalacji.
+    ustaw(&mut wynik, "VCPKG_BINARY_SOURCES", "clear");
     ustaw(&mut wynik, "PYTHONUTF8", "1");
     ustaw(&mut wynik, "PYTHONIOENCODING", "utf-8");
     wynik
@@ -3602,6 +3604,7 @@ mod testy {
             ("HERMES_HOME", "/prywatny"),
             ("NPM_CONFIG_REGISTRY", "https://zly"),
             ("PYTHONPATH", "/obce"),
+            ("VCPKG_BINARY_SOURCES", "files,/cudzy"),
         ]);
         let eg = env_git(checkout.parent().unwrap(), &env);
         assert!(!eg.contains_key("GIT_DIR"));
@@ -3619,6 +3622,7 @@ mod testy {
             ep.get("HERMES_HOME").and_then(Value::as_str),
             Some(tekst_sciezki(checkout.parent().unwrap()).as_str())
         );
+        assert_eq!(ep.get("VCPKG_BINARY_SOURCES").and_then(Value::as_str), Some("clear"));
         assert_eq!(ep.get("PYTHONUTF8").and_then(Value::as_str), Some("1"));
         assert_eq!(ep.get("PYTHONIOENCODING").and_then(Value::as_str), Some("utf-8"));
         assert_eq!(ep.get("UV_NATIVE_TLS").and_then(Value::as_str), Some("1"));
