@@ -14,7 +14,7 @@ use jarvo_rdzen::fundament::proces;
 use jarvo_rdzen::instalator;
 use jarvo_rdzen::lokalny_instalator;
 use jarvo_rdzen::nadzorca::{self, Sasiedzi, WynikPoleceniaKompilacji, ZmianaLamy};
-use jarvo_rdzen::sciezki::{self, Uklad, WINDOWS};
+use jarvo_rdzen::sciezki::{self, Uklad};
 use jarvo_rdzen::sprzatanie_kart::{self, BladUruchomienia, Uruchom, WynikUruchomienia};
 
 use crate::glowne::Zaleznosci;
@@ -141,7 +141,12 @@ impl Sasiedzi for Zaleznosci {
     }
 
     fn python_jarva(&self, u: &Uklad) -> Result<PathBuf, Blad> {
-        instalator::python_jarva(u, true, WINDOWS, &instalator::SwiatRdzen).map_err(crate::blad_z_blad_i)
+        jarvo_rdzen::wywolania::python_instalacji(u).ok_or_else(|| {
+            Blad::komunikat(
+                jarvo_rdzen::blad::Rodzaj::BrakPliku,
+                "brak Pythona instalacji (python313 albo Hermes)",
+            )
+        })
     }
 
     fn argumenty_korzenia(&self, u: &Uklad, env: &[(String, String)]) -> Result<Vec<String>, Blad> {

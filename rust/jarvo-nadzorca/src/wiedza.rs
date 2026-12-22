@@ -161,18 +161,23 @@ pub(crate) fn pora_kompilacji(u: &Uklad) -> Result<bool, Blad> {
 }
 
 pub(crate) fn polecenie_kompilacji(u: &Uklad, env: &[(String, String)]) -> Result<WynikPoleceniaKompilacji, Blad> {
-    let exe = std::env::current_exe().map_err(Blad::bez_sciezki)?;
-    let argv = vec![
-        exe.to_string_lossy().into_owned(),
-        "--korzen".to_owned(),
-        u.root.to_string_lossy().into_owned(),
-        "wiedza".to_owned(),
-        "kompiluj".to_owned(),
-    ];
-    let mut env_val = srodowisko::srodowisko(u, &crate::env_value_z_par(env), None, None, None)?;
-    if let Value::Object(mapa) = &mut env_val {
-        mapa.remove("HERMES_YOLO_MODE");
-    }
+    let app = crate::katalog_aplikacji(u);
+    let Some(python) = python_hermesa(u) else {
+        return Err(Blad::komunikat(
+            Rodzaj::BrakDomu,
+            "brak środowiska Hermesa: uruchom instalację ponownie",
+        ));
+    };
+    let argumenty = vec!["--profil".to_owned(), wiedza_cli::PROFIL.to_owned()];
+    let argv = jarvo_rdzen::wywolania::kompilacja(
+        &python,
+        &app,
+        &wiedza_cli::skarbiec(u),
+        &wiedza_cli::stan_skarbca(u),
+        &argumenty,
+    )
+    .argv();
+    let env_val = wiedza_cli::srodowisko_z_modelem(u, &crate::env_value_z_par(env))?;
     let env_pary = crate::pary_z_value(&env_val);
     let cwd = wiedza_cli::checkout(u).filter(|c| c.is_dir());
     Ok((argv, env_pary, cwd))

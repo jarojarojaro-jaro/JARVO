@@ -68,7 +68,13 @@ fn pole_lista_str(pola: &Value, klucz: &str) -> Vec<String> {
 pub fn polecenie(u: &Uklad, env: &HashMap<String, String>, pola: &Value) -> Result<i32, Blad> {
     let json = pole_bool(pola, "json");
     let ot = OtoczenieWiedzy { env: env.clone() };
-    let mut op = Wykonanie::<ZapisyWiedzy>::nowe(env.clone(), Wyjscie::Standard, ZapisyWiedzy);
+    let python_zastepczy = jarvo_rdzen::wywolania::python_instalacji(u);
+    let mut op = Wykonanie::<ZapisyWiedzy>::nowe(
+        env.clone(),
+        Wyjscie::Standard,
+        ZapisyWiedzy,
+        python_zastepczy,
+    );
     let przerwanie = || Ok::<(), Blad>(());
     let top = pole_str(pola, "polecenie");
     if top == "wiedza" || pola.get("wiedza_polecenie").is_some() {
@@ -159,7 +165,8 @@ pub fn polecenie(u: &Uklad, env: &HashMap<String, String>, pola: &Value) -> Resu
 pub fn sprawdzenia(u: &Uklad) -> Result<Vec<Value>, Blad> {
     let env: HashMap<String, String> = std::env::vars().collect();
     let ot = OtoczenieWiedzy { env: env.clone() };
-    let mut op = Wykonanie::<ZapisyWiedzy>::nowe(env, Wyjscie::Cisza, ZapisyWiedzy);
+    let python_zastepczy = jarvo_rdzen::wywolania::python_instalacji(u);
+    let mut op = Wykonanie::<ZapisyWiedzy>::nowe(env, Wyjscie::Cisza, ZapisyWiedzy, python_zastepczy);
     let przerwanie = || Ok::<(), Blad>(());
     wiedza_cli::sprawdzenia(u, &ot, &mut op, &przerwanie)
 }
@@ -167,7 +174,13 @@ pub fn sprawdzenia(u: &Uklad) -> Result<Vec<Value>, Blad> {
 /// `jarvo wiedza status` bez JSON: `(kod wyjścia, przechwycone stdout i stderr)`.
 pub fn status(u: &Uklad) -> Result<(i64, String), Blad> {
     let env: HashMap<String, String> = std::env::vars().collect();
-    let mut op = Wykonanie::<ZapisyWiedzy>::nowe(env, Wyjscie::Przechwyc { bufor: Vec::new() }, ZapisyWiedzy);
+    let python_zastepczy = jarvo_rdzen::wywolania::python_instalacji(u);
+    let mut op = Wykonanie::<ZapisyWiedzy>::nowe(
+        env,
+        Wyjscie::Przechwyc { bufor: Vec::new() },
+        ZapisyWiedzy,
+        python_zastepczy,
+    );
     let args = ArgumentyStatus { json: false };
     let kod = wiedza_cli::polecenie_wiedza_status(u, &args, &mut op)?;
     Ok((i64::from(kod), op.przechwycone()))
