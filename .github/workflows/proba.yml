@@ -94,6 +94,39 @@ jobs:
         run: |
           python -m pip install -r requirements-dev.txt
           python tests/porownanie_panelu/systemy.py oryginal
+      - name: Wersja wyroczni Hermesa
+        id: hermes
+        if: ${{ !cancelled() }}
+        working-directory: .
+        shell: bash
+        run: |
+          python -c "import yaml; print('sha=' + yaml.safe_load(open('vendor/natywne.yaml'))['hermes']['commit'])" >> "$GITHUB_OUTPUT"
+      - name: Kod Hermesa do porównań
+        if: ${{ !cancelled() }}
+        uses: actions/checkout@v4
+        with:
+          repository: NousResearch/hermes-agent
+          ref: ${{ steps.hermes.outputs.sha }}
+          path: hermes
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            *.py
+            /uv.lock
+            !**/tests/
+            !**/security/
+            !**/redteam/
+            !/evals/
+            !/docs/
+            !/skills/
+            !/vendor/
+            !/examples/
+            !/fixtures/
+            !/benchmarks/
+      - name: Porównanie rzutowania wiadomości i redakcji Hermesa
+        if: ${{ !cancelled() }}
+        working-directory: .
+        run: python tests/porownanie_panelu/systemy.py oryginal hermes
       - name: Budowa i import modułu natywnego
         if: runner.os != 'Linux'
         working-directory: .
