@@ -43,7 +43,7 @@ fn tekst_err(e: &BladSkryptu) -> Option<String> {
     }
 }
 
-fn jako_obiekt<'a>(v: &'a Value) -> Result<&'a Map<String, Value>, BladSkryptu> {
+fn jako_obiekt(v: &Value) -> Result<&Map<String, Value>, BladSkryptu> {
     v.as_object().ok_or_else(|| {
         traceback(
             "AttributeError",
@@ -55,7 +55,7 @@ fn jako_obiekt<'a>(v: &'a Value) -> Result<&'a Map<String, Value>, BladSkryptu> 
     })
 }
 
-fn lista_z<'a>(v: Option<&'a Value>) -> &'a [Value] {
+fn lista_z(v: Option<&Value>) -> &[Value] {
     v.and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
 }
 
@@ -165,7 +165,7 @@ fn _get(url: &str, headers: &[(&str, &str)], timeout: u64) -> Result<Vec<u8>, Bl
         .build();
     let mut req = agent.get(url).set("User-Agent", UA);
     for (k, v) in headers {
-        req = req.set(*k, *v);
+        req = req.set(k, v);
     }
     match req.call() {
         Ok(odp) => {
@@ -187,11 +187,7 @@ fn _get(url: &str, headers: &[(&str, &str)], timeout: u64) -> Result<Vec<u8>, Bl
                 Err(stock_err(format!("{bez_q}: HTTP {kod}")))
             }
         }
-        Err(ureq::Error::Transport(t)) => Err(stock_err(format!(
-            "{}: brak połączenia ({})",
-            netloc(url),
-            t.to_string()
-        ))),
+        Err(ureq::Error::Transport(t)) => Err(stock_err(format!("{}: brak połączenia ({})", netloc(url), t))),
     }
 }
 
@@ -312,7 +308,7 @@ fn pixabay_orient(fmt: &str) -> Result<&'static str, BladSkryptu> {
 
 fn search_pixabay(key: &str, query: &str, kind: &str, fmt: &str, n: i64) -> Result<Vec<Value>, BladSkryptu> {
     let q = quote(query);
-    let per = (n * 2).max(3).min(50);
+    let per = (n * 2).clamp(3, 50);
     if kind == "wideo" {
         let url = format!("https://pixabay.com/api/videos/?key={key}&q={q}&per_page={per}&lang=pl&safesearch=true");
         let data = _json(&url, &[])?;
@@ -324,24 +320,25 @@ fn search_pixabay(key: &str, query: &str, kind: &str, fmt: &str, n: i64) -> Resu
             let mut pliki: Vec<Value> = Vec::new();
             if let Some(vm) = vids {
                 for f in vm.values() {
-                    if let Some(fo) = f.as_object() {
-                        if fo.get("url").is_some_and(prawdziwa) && fo.get("width").is_some_and(prawdziwa) {
-                            pliki.push(obiekt(vec![
-                                ("url", pole_lub_null(fo, "url")),
-                                ("szer", pole_lub_null(fo, "width")),
-                                ("wys", pole_lub_null(fo, "height")),
-                            ]));
-                        }
+                    if let Some(fo) = f.as_object()
+                        && fo.get("url").is_some_and(prawdziwa)
+                        && fo.get("width").is_some_and(prawdziwa)
+                    {
+                        pliki.push(obiekt(vec![
+                            ("url", pole_lub_null(fo, "url")),
+                            ("szer", pole_lub_null(fo, "width")),
+                            ("wys", pole_lub_null(fo, "height")),
+                        ]));
                     }
                 }
             }
             let mut thumb = Value::Null;
             for klucz in ["medium", "small", "large"] {
-                if let Some(f) = vids.and_then(|m| m.get(klucz)).and_then(Value::as_object) {
-                    if let Some(t) = f.get("thumbnail").filter(|x| prawdziwa(x)) {
-                        thumb = t.clone();
-                        break;
-                    }
+                if let Some(f) = vids.and_then(|m| m.get(klucz)).and_then(Value::as_object)
+                    && let Some(t) = f.get("thumbnail").filter(|x| prawdziwa(x))
+                {
+                    thumb = t.clone();
+                    break;
                 }
             }
             let mut big: Option<&Map<String, Value>> = None;
@@ -614,14 +611,14 @@ fn lookup(item_id: &str, kind: &str) -> Result<Value, BladSkryptu> {
         let mut pliki: Vec<Value> = Vec::new();
         if let Some(vm) = o.get("videos").and_then(Value::as_object) {
             for f in vm.values() {
-                if let Some(fo) = f.as_object() {
-                    if fo.get("url").is_some_and(prawdziwa) {
-                        pliki.push(obiekt(vec![
-                            ("url", pole_lub_null(fo, "url")),
-                            ("szer", pole_lub_null(fo, "width")),
-                            ("wys", pole_lub_null(fo, "height")),
-                        ]));
-                    }
+                if let Some(fo) = f.as_object()
+                    && fo.get("url").is_some_and(prawdziwa)
+                {
+                    pliki.push(obiekt(vec![
+                        ("url", pole_lub_null(fo, "url")),
+                        ("szer", pole_lub_null(fo, "width")),
+                        ("wys", pole_lub_null(fo, "height")),
+                    ]));
                 }
             }
         }
@@ -712,10 +709,8 @@ fn _deliver(
     fs::create_dir_all(dest).map_err(|e| BladSkryptu::from(Blad::systemu(e, dest)))?;
     let nazwa = edytor::nazwa_sciezki(path);
     let target = dest.join(&nazwa);
-    if !target.exists() {
-        if fs::hard_link(path, &target).is_err() {
-            skopiuj2(path, &target)?;
-        }
+    if !target.exists() && fs::hard_link(path, &target).is_err() {
+        skopiuj2(path, &target)?;
     }
     let meta_json = ze_sufiksem(&target, ".json");
     wideo_lib::write_json(&meta_json, &Value::Object(meta.clone())).map_err(BladSkryptu::from)?;
@@ -742,7 +737,7 @@ pub fn download(
                 }
             }
         }
-        kandydaci.sort_by(|a, b| edytor::tekst_sciezki(a).cmp(&edytor::tekst_sciezki(b)));
+        kandydaci.sort_by_key(|a| edytor::tekst_sciezki(a));
         let hit = kandydaci
             .into_iter()
             .find(|p| edytor::sufiks_sciezki(p) != ".json" && fs::metadata(p).map(|m| m.len() > 0).unwrap_or(false));

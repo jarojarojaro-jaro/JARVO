@@ -153,9 +153,7 @@ static HERE: LazyLock<PathBuf> = LazyLock::new(|| {
 
 static BIBLIOTEKA_MUZYKI: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
     let here = &*HERE;
-    let Some(korzen) = here.ancestors().nth(3) else {
-        return None;
-    };
+    let korzen = here.ancestors().nth(3)?;
     let kandydaci = [
         here.join("dzwieki").join("muzyka"),
         korzen.join("hq").join("web").join("dzwieki").join("muzyka"),
@@ -231,7 +229,7 @@ fn blad_ff(e: Blad) -> BladSkryptu {
     }
 }
 
-fn jako_obiekt<'a>(v: &'a Value) -> Result<&'a Map<String, Value>, BladSkryptu> {
+fn jako_obiekt(v: &Value) -> Result<&Map<String, Value>, BladSkryptu> {
     v.as_object().ok_or_else(|| {
         traceback(
             "AttributeError",
@@ -333,10 +331,12 @@ fn utworz_katalog(p: &Path) -> Result<(), BladSkryptu> {
 }
 
 fn utworz_rodzica(p: &Path) -> Result<(), BladSkryptu> {
-    if let Some(rodzic) = p.parent() {
-        if !rodzic.as_os_str().is_empty() && rodzic != Path::new(".") && !rodzic.is_dir() {
-            fs::create_dir_all(rodzic).map_err(|e| BladSkryptu::from(Blad::systemu(e, rodzic)))?;
-        }
+    if let Some(rodzic) = p.parent()
+        && !rodzic.as_os_str().is_empty()
+        && rodzic != Path::new(".")
+        && !rodzic.is_dir()
+    {
+        fs::create_dir_all(rodzic).map_err(|e| BladSkryptu::from(Blad::systemu(e, rodzic)))?;
     }
     Ok(())
 }
@@ -368,7 +368,7 @@ fn skopiuj2(src: &Path, dst: &Path) -> Result<PathBuf, BladSkryptu> {
     let target = if dst.is_dir() {
         let nazwa = src
             .file_name()
-            .ok_or_else(|| traceback("IsADirectoryError", format!("{}", edytor::tekst_sciezki(src))))?;
+            .ok_or_else(|| traceback("IsADirectoryError", edytor::tekst_sciezki(src).to_string()))?;
         dst.join(nazwa)
     } else {
         dst.to_path_buf()
@@ -395,10 +395,10 @@ fn ogon_linii(tekst: &str, ile: usize) -> String {
 }
 
 fn sys_executable() -> String {
-    if let Ok(py) = std::env::var("JARVO_HERMES_PYTHON") {
-        if !py.is_empty() {
-            return py;
-        }
+    if let Ok(py) = std::env::var("JARVO_HERMES_PYTHON")
+        && !py.is_empty()
+    {
+        return py;
     }
     let nazwa = if cfg!(windows) { "python" } else { "python3" };
     system::ktory(OsStr::new(nazwa), None)
@@ -546,10 +546,10 @@ fn voice_cfg(plan: &Map<String, Value>) -> Result<Option<Map<String, Value>>, Bl
     if matches!(v, Value::Bool(false)) {
         return Ok(None);
     }
-    if let Value::Object(m) = &v {
-        if m.get("wylacz").is_some_and(fjson::prawdziwa) {
-            return Ok(None);
-        }
+    if let Value::Object(m) = &v
+        && m.get("wylacz").is_some_and(fjson::prawdziwa)
+    {
+        return Ok(None);
     }
     let mut mapa = match v {
         Value::Object(m) => m,
@@ -712,13 +712,13 @@ fn logo_marki(plan: &Map<String, Value>, plan_dir: &Path) -> Result<Option<PathB
         _ => None,
     };
     if !marka_jarvo(marka) {
-        if let Some(p) = &podane {
-            if !p.is_file() {
-                return Err(traceback(
-                    "ValueError",
-                    format!("marka.logo nie istnieje: {}", edytor::tekst_sciezki(p)),
-                ));
-            }
+        if let Some(p) = &podane
+            && !p.is_file()
+        {
+            return Err(traceback(
+                "ValueError",
+                format!("marka.logo nie istnieje: {}", edytor::tekst_sciezki(p)),
+            ));
         }
         return Ok(podane);
     }
@@ -735,10 +735,12 @@ fn logo_marki(plan: &Map<String, Value>, plan_dir: &Path) -> Result<Option<PathB
         .and_then(|p| p.file_name())
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default();
-    if parent_nazwa == "jarvo-wideo" && grand_nazwa == "profiles" && !logo.exists() {
-        if let Some(korzen) = here.ancestors().nth(3) {
-            logo = korzen.join("site").join("assets").join("logo.svg");
-        }
+    if parent_nazwa == "jarvo-wideo"
+        && grand_nazwa == "profiles"
+        && !logo.exists()
+        && let Some(korzen) = here.ancestors().nth(3)
+    {
+        logo = korzen.join("site").join("assets").join("logo.svg");
     }
     if !logo.is_file() {
         return Err(traceback(
@@ -919,17 +921,17 @@ fn check_plan(plan: &Map<String, Value>, plan_dir: &Path) -> Result<Value, BladS
                 "scena {i}: `ujecie.koniec` = petla | stop (stop: animacja z kodu zatrzymuje się na ostatniej klatce)"
             ));
         }
-        if let Some(k) = scene.get("chwila") {
-            if !matches!(k, Value::Null) {
-                let zla = match k {
-                    Value::Number(n) => n.as_f64().map(|x| x < 0.0).unwrap_or(false),
-                    _ => true,
-                };
-                if zla {
-                    errors.push(format!(
-                        "scena {i}: `chwila` to sekunda sceny pokazana w scenorysie (liczba od 0)"
-                    ));
-                }
+        if let Some(k) = scene.get("chwila")
+            && !matches!(k, Value::Null)
+        {
+            let zla = match k {
+                Value::Number(n) => n.as_f64().map(|x| x < 0.0).unwrap_or(false),
+                _ => true,
+            };
+            if zla {
+                errors.push(format!(
+                    "scena {i}: `chwila` to sekunda sceny pokazana w scenorysie (liczba od 0)"
+                ));
             }
         }
     }
@@ -950,15 +952,15 @@ Bez klucza: ujęcia z AI (`plik`), własne pliki albo `kolor`."
         .filter(|v| fjson::prawdziwa(v))
         .cloned()
         .unwrap_or_else(|| Value::Object(Map::new()));
-    if let Value::Object(mus) = &mus_val {
-        if let Some(plik_v) = mus.get("plik") {
-            let wyjatki =
-                matches!(plik_v, Value::Null) || matches!(plik_v.as_str(), Some("") | Some("brak") | Some("losowa"));
-            if !wyjatki {
-                let s = path_tekst(plik_v)?;
-                if !resolve(&s, plan_dir)?.exists() {
-                    errors.push(format!("muzyka.plik nie istnieje: {}", fjson::tekst_pythona(plik_v)));
-                }
+    if let Value::Object(mus) = &mus_val
+        && let Some(plik_v) = mus.get("plik")
+    {
+        let wyjatki =
+            matches!(plik_v, Value::Null) || matches!(plik_v.as_str(), Some("") | Some("brak") | Some("losowa"));
+        if !wyjatki {
+            let s = path_tekst(plik_v)?;
+            if !resolve(&s, plan_dir)?.exists() {
+                errors.push(format!("muzyka.plik nie istnieje: {}", fjson::tekst_pythona(plik_v)));
             }
         }
     }
@@ -1061,11 +1063,11 @@ impl PyRandom {
         if rev.is_empty() {
             rev.push(0);
         }
-        while rev.len() % 4 != 0 {
+        while !rev.len().is_multiple_of(4) {
             rev.push(0);
         }
         let mut key: Vec<u32> = Vec::with_capacity(rev.len() / 4);
-        for chunk in rev.chunks_exact(4) {
+        for chunk in rev.as_chunks::<4>().0 {
             key.push(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
         }
         let mut rng = PyRandom {
@@ -1212,7 +1214,7 @@ impl PyRandom {
         if n == 0 {
             return 0;
         }
-        let k = usize::BITS - (n as usize).leading_zeros();
+        let k = usize::BITS - n.leading_zeros();
         loop {
             let r = self.getrandbits(k);
             if (r as usize) < n {
@@ -1303,26 +1305,26 @@ fn pick_music(plan: &Map<String, Value>, plan_dir: &Path) -> Result<Option<PathB
             }
         }
     }
-    tracks.sort_by(|a, b| edytor::tekst_sciezki(a).cmp(&edytor::tekst_sciezki(b)));
-    if tracks.is_empty() {
-        if let Some(bib) = BIBLIOTEKA_MUZYKI.as_ref() {
-            let mut z_bib: Vec<PathBuf> = Vec::new();
-            if let Ok(rd) = fs::read_dir(bib) {
-                for e in rd.flatten() {
-                    let p = e.path();
-                    let suf = edytor::sufiks_sciezki(&p).to_lowercase();
-                    if wideo_lib::AUDIO_EXT.contains(&suf.as_str()) {
-                        z_bib.push(p);
-                    }
+    tracks.sort_by_key(|a| edytor::tekst_sciezki(a));
+    if tracks.is_empty()
+        && let Some(bib) = BIBLIOTEKA_MUZYKI.as_ref()
+    {
+        let mut z_bib: Vec<PathBuf> = Vec::new();
+        if let Ok(rd) = fs::read_dir(bib) {
+            for e in rd.flatten() {
+                let p = e.path();
+                let suf = edytor::sufiks_sciezki(&p).to_lowercase();
+                if wideo_lib::AUDIO_EXT.contains(&suf.as_str()) {
+                    z_bib.push(p);
                 }
             }
-            z_bib.sort_by(|a, b| edytor::tekst_sciezki(a).cmp(&edytor::tekst_sciezki(b)));
-            tracks = z_bib;
-            log(&format!(
-                "muzyka „losowa”: skarbiec bez utworów, biorę podkład CC0 z biblioteki ({})",
-                edytor::tekst_sciezki(bib)
-            ));
         }
+        z_bib.sort_by_key(|a| edytor::tekst_sciezki(a));
+        tracks = z_bib;
+        log(&format!(
+            "muzyka „losowa”: skarbiec bez utworów, biorę podkład CC0 z biblioteki ({})",
+            edytor::tekst_sciezki(bib)
+        ));
     }
     if tracks.is_empty() {
         let lista: Vec<String> = dirs.iter().map(|d| edytor::tekst_sciezki(d)).collect();
@@ -2618,10 +2620,10 @@ fn kadr_zdjecia(w: i64, h: i64, ruch: &str, ulamek: f64) -> String {
 }
 
 fn jedna_klatka(wej: &[String], lancuch: &str, out: &Path, ostatnia: bool) -> Result<bool, BladSkryptu> {
-    if let Err(e) = fs::remove_file(out) {
-        if e.kind() != std::io::ErrorKind::NotFound {
-            return Err(BladSkryptu::from(Blad::systemu(e, out)));
-        }
+    if let Err(e) = fs::remove_file(out)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(BladSkryptu::from(Blad::systemu(e, out)));
     }
     let out_res = edytor::resolve_sciezki(out);
     let mut args: Vec<String> = vec!["ffmpeg".to_owned(), "-y".to_owned()];
@@ -2773,10 +2775,10 @@ fn klatka_planu(
 fn opis_ujecia(src: &Source, uj: &Map<String, Value>, t_src: Option<f64>) -> String {
     if src.typ == "kolor" {
         let mut out = format!("plansza {}", src.kolor.as_deref().unwrap_or(""));
-        if let Some(b) = &src.blad {
-            if !b.is_empty() {
-                out.push_str(&format!(" zamiast stock ({b})"));
-            }
+        if let Some(b) = &src.blad
+            && !b.is_empty()
+        {
+            out.push_str(&format!(" zamiast stock ({b})"));
         }
         return out;
     }
@@ -3252,14 +3254,14 @@ fn sceny_kodu(
                 let sek_v = uo.get("sek").ok_or_else(|| traceback("KeyError", "'sek'"))?;
                 let sek = float_v(sek_v)?;
                 let mut teksty: Vec<String> = Vec::new();
-                if let Some(zs) = uo.get("zdania").filter(|v| fjson::prawdziwa(v)) {
-                    if let Some(arr_z) = zs.as_array() {
-                        for z in arr_z {
-                            if let Some(zs_str) = z.as_str() {
-                                if let Some(t) = zdania.get(zs_str) {
-                                    teksty.push(t.clone());
-                                }
-                            }
+                if let Some(zs) = uo.get("zdania").filter(|v| fjson::prawdziwa(v))
+                    && let Some(arr_z) = zs.as_array()
+                {
+                    for z in arr_z {
+                        if let Some(zs_str) = z.as_str()
+                            && let Some(t) = zdania.get(zs_str)
+                        {
+                            teksty.push(t.clone());
                         }
                     }
                 }
@@ -3335,18 +3337,17 @@ fn scenorys_kodu(zrodlo: &Path, kompozycja: Option<&Path>, outdir: &Path) -> Res
     let mut w = 1080i64;
     let mut h = 1920i64;
     for p in obrazy.iter().flatten() {
-        if p.is_file() {
-            if let Ok(info) = wideo_lib::probe(p) {
-                if let Some((ww, hh)) = info.get("video").and_then(Value::as_object).and_then(|v| {
-                    let ww = v.get("width").and_then(Value::as_i64)?;
-                    let hh = v.get("height").and_then(Value::as_i64)?;
-                    Some((ww, hh))
-                }) {
-                    w = ww;
-                    h = hh;
-                    break;
-                }
-            }
+        if p.is_file()
+            && let Ok(info) = wideo_lib::probe(p)
+            && let Some((ww, hh)) = info.get("video").and_then(Value::as_object).and_then(|v| {
+                let ww = v.get("width").and_then(Value::as_i64)?;
+                let hh = v.get("height").and_then(Value::as_i64)?;
+                Some((ww, hh))
+            })
+        {
+            w = ww;
+            h = hh;
+            break;
         }
     }
     let mut karty: Vec<Karta> = Vec::with_capacity(sceny.len());
@@ -3484,7 +3485,7 @@ fn cmd_scenorys(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             };
             let fmts = formats_of(dane_map, pole_tekst_opt(pola, "format").as_deref())?;
             let fmt = fmts
-                .get(0)
+                .first()
                 .cloned()
                 .ok_or_else(|| traceback("IndexError", "list index out of range"))?;
             scenorys_planu(&vplan, &name, &suffix, &fmt, &outdir, &plan_dir, &uwagi)?
@@ -3558,7 +3559,6 @@ struct LiniaNarracji {
     chwile: Vec<(String, usize)>,
     rozdzial: usize,
     ujecie: usize,
-    zdanie: usize,
     pauza: String,
     id: String,
     tts_slowa: Vec<String>,
@@ -3649,17 +3649,17 @@ fn kontrola_tekstu(rozdzialy: &[Rozdzial]) -> Vec<String> {
     }
     if rozdzialy.len() > 1 {
         for (i, r) in rozdzialy[..rozdzialy.len() - 1].iter().enumerate() {
-            if let Some(ostatnie) = r.akapity.last().and_then(|a| a.last()) {
-                if !ostatnie.tekst.trim_end().ends_with('?') {
-                    let mut nazwa = format!("rozdział {}", i + 1);
-                    if !r.tytul.is_empty() {
-                        nazwa.push_str(&format!(" „{}”", r.tytul));
-                    }
-                    out.push(format!(
-                        "wiersz {}: {nazwa} nie kończy się pytaniem, na które odpowiada następny (zasada 9)",
-                        ostatnie.wiersz
-                    ));
+            if let Some(ostatnie) = r.akapity.last().and_then(|a| a.last())
+                && !ostatnie.tekst.trim_end().ends_with('?')
+            {
+                let mut nazwa = format!("rozdział {}", i + 1);
+                if !r.tytul.is_empty() {
+                    nazwa.push_str(&format!(" „{}”", r.tytul));
                 }
+                out.push(format!(
+                    "wiersz {}: {nazwa} nie kończy się pytaniem, na które odpowiada następny (zasada 9)",
+                    ostatnie.wiersz
+                ));
             }
         }
     }
@@ -3778,10 +3778,10 @@ fn parse_narracja(tekst: &str) -> Narracja {
             }
             poczatek = *k + 1;
         }
-        if let Some(r) = rozdzialy.last_mut() {
-            if let Some(a) = r.akapity.last_mut() {
-                a.push(linia);
-            }
+        if let Some(r) = rozdzialy.last_mut()
+            && let Some(a) = r.akapity.last_mut()
+        {
+            a.push(linia);
         }
     }
     rozdzialy.retain(|r| !r.akapity.is_empty());
@@ -3791,14 +3791,14 @@ fn parse_narracja(tekst: &str) -> Narracja {
     ostrz.extend(kontrola_tekstu(&rozdzialy));
     for r in &rozdzialy {
         for a in &r.akapity {
-            if a.len() > ZDAN_W_UJECIU {
-                if let Some(pierwsza) = a.first() {
-                    ostrz.push(format!(
-                        "wiersz {}: akapit ma {} zdań (> {ZDAN_W_UJECIU}): podziel na dwa ujęcia",
-                        pierwsza.wiersz,
-                        a.len()
-                    ));
-                }
+            if a.len() > ZDAN_W_UJECIU
+                && let Some(pierwsza) = a.first()
+            {
+                ostrz.push(format!(
+                    "wiersz {}: akapit ma {} zdań (> {ZDAN_W_UJECIU}): podziel na dwa ujęcia",
+                    pierwsza.wiersz,
+                    a.len()
+                ));
             }
         }
     }
@@ -3816,10 +3816,9 @@ fn rdzen_tok(tok: &str) -> String {
     c.to_lowercase()
 }
 
-fn do_czytania(
-    slowa: &[String],
-    wymowa: &IndexMap<String, String>,
-) -> (Vec<String>, Vec<(usize, usize, usize, usize)>, Vec<String>) {
+type WynikCzytania = (Vec<String>, Vec<(usize, usize, usize, usize)>, Vec<String>);
+
+fn do_czytania(slowa: &[String], wymowa: &IndexMap<String, String>) -> WynikCzytania {
     let mut klucze: Vec<(Vec<String>, Vec<String>, String)> = wymowa
         .iter()
         .filter(|(k, v)| !system::py_strip(k.as_str()).is_empty() && !system::py_strip(v.as_str()).is_empty())
@@ -3831,7 +3830,7 @@ fn do_czytania(
             )
         })
         .collect();
-    klucze.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+    klucze.sort_by_key(|k| std::cmp::Reverse(k.0.len()));
     let mut tts: Vec<String> = Vec::new();
     let mut mapa: Vec<(usize, usize, usize, usize)> = Vec::new();
     let mut uzyte: Vec<String> = Vec::new();
@@ -3903,7 +3902,6 @@ fn linie_narracji(narr: &Narracja, wymowa: &IndexMap<String, String>) -> Vec<Lin
                     chwile: ln.chwile.clone(),
                     rozdzial: ri + 1,
                     ujecie: u,
-                    zdanie: zi + 1,
                     pauza: pauza.to_owned(),
                     id: format!("u{u}.z{}", zi + 1),
                     tts: tts_slowa.join(" "),
@@ -3972,10 +3970,11 @@ fn cisza_z_logu(log_ffmpeg: &str, dlugosc: f64) -> (f64, f64) {
     if !starty.is_empty() && starty[0] <= 0.01 && !konce.is_empty() {
         od = konce[0];
     }
-    if !starty.is_empty() && (konce.len() < starty.len() || konce.last().copied().unwrap_or(0.0) >= dlugosc - 0.03) {
-        if !(starty.len() == 1 && starty[0] <= 0.01) {
-            do_ = starty.last().copied().unwrap_or(do_);
-        }
+    if !starty.is_empty()
+        && (konce.len() < starty.len() || konce.last().copied().unwrap_or(0.0) >= dlugosc - 0.03)
+        && !(starty.len() == 1 && starty[0] <= 0.01)
+    {
+        do_ = starty.last().copied().unwrap_or(do_);
     }
     (od, od.max(do_))
 }
@@ -4109,10 +4108,8 @@ fn uloz_os(
         for (i, (slowo, (t0, t1))) in ln.slowa.iter().zip(tok.iter()).enumerate() {
             let podzial = ln.podzialy.contains(&i) || i + 1 == tok.len();
             if _znaki(slowo).is_empty() {
-                if podzial {
-                    if let Some(last) = slowa_zd.last_mut() {
-                        last.podzial = true;
-                    }
+                if podzial && let Some(last) = slowa_zd.last_mut() {
+                    last.podzial = true;
                 }
                 continue;
             }
@@ -4316,7 +4313,7 @@ fn tempo_narracji(os_: &Value) -> f64 {
         .and_then(Value::as_f64)
         .unwrap_or(0.0);
     let czas = koniec - start;
-    if !(czas > 0.0) {
+    if czas.is_nan() || czas <= 0.0 {
         return 0.0;
     }
     let slowa: usize = zdania
@@ -4340,17 +4337,17 @@ fn kontrola_osi(os_: &Value, cel: Option<(f64, f64)>) -> Vec<String> {
         ));
     }
     let ujecia = os_.get("ujecia").and_then(Value::as_array);
-    if let Some(lista) = ujecia {
-        if lista.len() > 1 {
-            for u in lista {
-                let sek = u.get("sek").and_then(Value::as_f64).unwrap_or(0.0);
-                if sek < UJECIE_MIN {
-                    let id = u.get("id").and_then(Value::as_str).unwrap_or("");
-                    out.push(format!(
-                        "{id} trwa {sek:.1} s (< {} s): połącz akapit z sąsiednim",
-                        edytor::py_g(UJECIE_MIN)
-                    ));
-                }
+    if let Some(lista) = ujecia
+        && lista.len() > 1
+    {
+        for u in lista {
+            let sek = u.get("sek").and_then(Value::as_f64).unwrap_or(0.0);
+            if sek < UJECIE_MIN {
+                let id = u.get("id").and_then(Value::as_str).unwrap_or("");
+                out.push(format!(
+                    "{id} trwa {sek:.1} s (< {} s): połącz akapit z sąsiednim",
+                    edytor::py_g(UJECIE_MIN)
+                ));
             }
         }
     }
@@ -4379,15 +4376,15 @@ fn kontrola_osi(os_: &Value, cel: Option<(f64, f64)>) -> Vec<String> {
             }
         }
     }
-    if let Some((lo, hi)) = cel {
-        if !(lo <= dlugosc && dlugosc <= hi) {
-            out.push(format!(
-                "film ma {dlugosc:.1} s, a cel to {}–{} s: {} tekst (≈ {WORDS_PER_SEC} słowa/s)",
-                edytor::py_g(lo),
-                edytor::py_g(hi),
-                if dlugosc > hi { "skróć" } else { "rozwiń" }
-            ));
-        }
+    if let Some((lo, hi)) = cel
+        && !(lo <= dlugosc && dlugosc <= hi)
+    {
+        out.push(format!(
+            "film ma {dlugosc:.1} s, a cel to {}–{} s: {} tekst (≈ {WORDS_PER_SEC} słowa/s)",
+            edytor::py_g(lo),
+            edytor::py_g(hi),
+            if dlugosc > hi { "skróć" } else { "rozwiń" }
+        ));
     }
     out
 }
@@ -4427,7 +4424,9 @@ fn zloz_lektor(mowy_pliki: &[PathBuf], kawalki: &[Kawalek], dlugosc: f64, out: &
         }
         let bajty = &wynik.stdout[..wynik.stdout.len() / 2 * 2];
         let pcm: Vec<i16> = bajty
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| i16::from_le_bytes([c[0], c[1]]))
             .collect();
         let a = edytor::zaokraglij_do_int(k.od * SR_LEKTORA).max(0) as usize;
@@ -4557,26 +4556,26 @@ fn fakty_i_wymowa(
                 ));
             }
         };
-        if let Some(m) = mapa {
-            if let Some(sl) = m.get("slowniczek").filter(|v| fjson::prawdziwa(v)) {
-                if let Some(arr) = sl.as_array() {
-                    for t in arr {
-                        if let Value::Object(tm) = t {
-                            if let (Some(tv), Some(wv)) = (tm.get("termin"), tm.get("wymowa")) {
-                                if fjson::prawdziwa(tv) && fjson::prawdziwa(wv) {
-                                    let k = fjson::tekst_pythona(tv);
-                                    let v = fjson::tekst_pythona(wv);
-                                    wymowa.insert(k, v);
-                                }
-                            }
-                        }
+        if let Some(m) = mapa
+            && let Some(sl) = m.get("slowniczek").filter(|v| fjson::prawdziwa(v))
+        {
+            if let Some(arr) = sl.as_array() {
+                for t in arr {
+                    if let Value::Object(tm) = t
+                        && let (Some(tv), Some(wv)) = (tm.get("termin"), tm.get("wymowa"))
+                        && fjson::prawdziwa(tv)
+                        && fjson::prawdziwa(wv)
+                    {
+                        let k = fjson::tekst_pythona(tv);
+                        let v = fjson::tekst_pythona(wv);
+                        wymowa.insert(k, v);
                     }
-                } else if !matches!(sl, Value::String(_) | Value::Object(_)) {
-                    return Err(traceback(
-                        "TypeError",
-                        format!("'{}' object is not iterable", fjson::typ_pythona(sl)),
-                    ));
                 }
+            } else if !matches!(sl, Value::String(_) | Value::Object(_)) {
+                return Err(traceback(
+                    "TypeError",
+                    format!("'{}' object is not iterable", fjson::typ_pythona(sl)),
+                ));
             }
         }
     }
@@ -4678,16 +4677,17 @@ fn cmd_narration(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     raport.insert("szacunek_s".to_owned(), round_f64(szac, 1));
     let sprawdz = pole_flag(pola, "sprawdz");
     if !narr.bledy.is_empty() || sprawdz {
-        if let Some((lo, hi)) = cel {
-            if !linie.is_empty() && !(lo <= szac && szac <= hi) {
-                let msg = format!(
-                    "szacunek {szac:.0} s poza celem {}–{} s",
-                    edytor::py_g(lo),
-                    edytor::py_g(hi)
-                );
-                if let Some(Value::Array(arr)) = raport.get_mut("ostrzezenia") {
-                    arr.push(Value::String(msg));
-                }
+        if let Some((lo, hi)) = cel
+            && !linie.is_empty()
+            && !(lo <= szac && szac <= hi)
+        {
+            let msg = format!(
+                "szacunek {szac:.0} s poza celem {}–{} s",
+                edytor::py_g(lo),
+                edytor::py_g(hi)
+            );
+            if let Some(Value::Array(arr)) = raport.get_mut("ostrzezenia") {
+                arr.push(Value::String(msg));
             }
         }
         println!("{}", fjson::dumps(&Value::Object(raport), false, false, Some(1)));
@@ -4910,7 +4910,7 @@ fn cmd_cache(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     let mut wszystkie: Vec<PathBuf> = Vec::new();
     zbierz_wszystkie(&root, &mut wszystkie);
     let mut pliki: Vec<PathBuf> = wszystkie.iter().filter(|p| p.is_file()).cloned().collect();
-    pliki.sort_by(|a, b| edytor::tekst_sciezki(a).cmp(&edytor::tekst_sciezki(b)));
+    pliki.sort_by_key(|a| edytor::tekst_sciezki(a));
     let mut total: u64 = 0;
     let mut removed: u64 = 0;
     for p in &pliki {
@@ -4922,17 +4922,17 @@ fn cmd_cache(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map(|d| d.as_secs_f64())
             .unwrap_or(0.0);
-        if let Some(dni) = starsze_niz {
-            if now - mtime > dni * 86400.0 {
-                fs::remove_file(p).map_err(|e| BladSkryptu::from(Blad::systemu(e, p)))?;
-                removed += size;
-                continue;
-            }
+        if let Some(dni) = starsze_niz
+            && now - mtime > dni * 86400.0
+        {
+            fs::remove_file(p).map_err(|e| BladSkryptu::from(Blad::systemu(e, p)))?;
+            removed += size;
+            continue;
         }
         total += size;
     }
     let mut katalogi: Vec<PathBuf> = wszystkie.iter().filter(|p| p.is_dir()).cloned().collect();
-    katalogi.sort_by(|a, b| b.components().count().cmp(&a.components().count()));
+    katalogi.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
     for d in katalogi {
         let mut rd = fs::read_dir(&d).map_err(|e| BladSkryptu::from(Blad::systemu(e, &d)))?;
         if rd.next().is_none() {

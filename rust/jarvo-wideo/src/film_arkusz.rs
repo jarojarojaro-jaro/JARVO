@@ -101,6 +101,7 @@ fn gruby(k: Kroj) -> bool {
     matches!(k, Kroj::Scena | Kroj::Ekran)
 }
 
+#[allow(clippy::approx_constant)]
 fn szer_znaku(ch: char, gruby_kroj: bool) -> f64 {
     let b = match ch {
         ' ' => 0.318,
@@ -176,20 +177,20 @@ fn wiersze_karty(k: &Karta, pion: bool, cw: i64) -> Vec<Wiersz> {
             odstep: if i == 0 { 10 } else { 0 },
         });
     }
-    if let Some(ekran) = &k.ekran {
-        if prawdziwa(ekran) {
-            let tekst = format!("na ekranie: {}", tekst_pythona(ekran));
-            for (i, ln) in zawijaj(&tekst, rozmiar_kroju(pion, Kroj::Ekran), true, cw as f64, 3)
-                .into_iter()
-                .enumerate()
-            {
-                out.push(Wiersz {
-                    tekst: ln,
-                    kroj: Kroj::Ekran,
-                    kolor: Kolor::Ekran,
-                    odstep: if i == 0 { 10 } else { 0 },
-                });
-            }
+    if let Some(ekran) = &k.ekran
+        && prawdziwa(ekran)
+    {
+        let tekst = format!("na ekranie: {}", tekst_pythona(ekran));
+        for (i, ln) in zawijaj(&tekst, rozmiar_kroju(pion, Kroj::Ekran), true, cw as f64, 3)
+            .into_iter()
+            .enumerate()
+        {
+            out.push(Wiersz {
+                tekst: ln,
+                kroj: Kroj::Ekran,
+                kolor: Kolor::Ekran,
+                odstep: if i == 0 { 10 } else { 0 },
+            });
         }
     }
     for (i, ln) in zawijaj(&k.zrodlo, rozmiar_kroju(pion, Kroj::Drobne), false, cw as f64, 3)
@@ -295,7 +296,7 @@ fn wypelnij_rect(canvas: &mut [u8], w: i64, h: i64, x0: i64, y0: i64, x1: i64, y
         if koniec > canvas.len() || start >= koniec {
             continue;
         }
-        for px in canvas[start..koniec].chunks_exact_mut(3) {
+        for px in canvas[start..koniec].as_chunks_mut::<3>().0 {
             px[0] = kolor[0];
             px[1] = kolor[1];
             px[2] = kolor[2];
@@ -411,7 +412,7 @@ pub fn arkusze_scenorysu(
     let h_tyt = edytor::zaokraglij_do_int(44.0 * 1.3);
     let h_pod = edytor::zaokraglij_do_int(27.0 * 1.3);
     for (indeks_grupy, grupa) in grupy.iter().enumerate() {
-        let grupa: &[Karta] = *grupa;
+        let grupa: &[Karta] = grupa;
         let nr_arkusza = indeks_grupy + 1;
         let tytul = zawijaj(naglowek, 44, true, (s - 2 * p) as f64, 2);
         let prefiks = if grupy.len() > 1 {
@@ -435,7 +436,7 @@ pub fn arkusze_scenorysu(
             .collect();
         let height = gora + wys_rzedow.iter().sum::<i64>() + p * rzedy.len() as i64;
         let mut canvas = vec![0u8; (s * height * 3).max(0) as usize];
-        for px in canvas.chunks_exact_mut(3) {
+        for px in canvas.as_chunks_mut::<3>().0 {
             px[0] = tlo[0];
             px[1] = tlo[1];
             px[2] = tlo[2];
