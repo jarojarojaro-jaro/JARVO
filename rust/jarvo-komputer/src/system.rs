@@ -53,7 +53,7 @@ fn blad_z_blad_i(blad: BladI) -> Blad {
 fn katalog_z_kodem(katalog: &Path) -> bool {
     katalog.join("jarvo").join("start.py").is_file()
         || katalog.join("vendor").join("natywne.lock.json").is_file()
-        || katalog.join("komputer").join("jarvo_cua.py").is_file()
+        || jarvo_rdzen::wywolania::skrypt_bramki_komputera(katalog).is_file()
 }
 
 fn katalog_kodu() -> PathBuf {
@@ -211,7 +211,12 @@ impl Cechy for Zaleznosci {
     }
 
     fn python_jarva(&self, u: &Uklad) -> Result<PathBuf, Blad> {
-        instalator::python_jarva(u, true, sciezki::WINDOWS, &instalator::SwiatRdzen).map_err(blad_z_blad_i)
+        jarvo_rdzen::wywolania::python_instalacji(u).ok_or_else(|| {
+            Blad::komunikat(
+                Rodzaj::BrakPliku,
+                "brak Pythona instalacji (python313 albo Hermes)",
+            )
+        })
     }
 
     fn zegar(&self) -> f64 {

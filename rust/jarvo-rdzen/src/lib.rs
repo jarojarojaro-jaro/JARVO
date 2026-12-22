@@ -73,6 +73,7 @@ pub mod telefon;
 pub mod tesseract;
 pub mod venvy;
 pub mod wiedza_cli;
+pub mod wywolania;
 pub mod zmiany_hosta;
 
 pub use blad::{Blad, Rodzaj};

@@ -17,7 +17,6 @@ use jarvo_rdzen::nadzorca::{self, KanalZaleznosci};
 use jarvo_rdzen::pobieracz::{self, OpcjeInstalacji, OpcjePobierania, WpisPliku};
 use jarvo_rdzen::przenosne;
 use jarvo_rdzen::sciezki::{Uklad, WINDOWS};
-use jarvo_rdzen::srodowisko;
 use jarvo_rdzen::system;
 use jarvo_rdzen::{instalator, lekki_profil, local_ai, przy_uzyciu, venvy, zmiany_hosta};
 
@@ -448,15 +447,7 @@ impl Swiat for SwiatLokalny {
     }
 
     fn domyslna_sciezka_mlx(&mut self) -> PathBuf {
-        if let Some(Value::String(app)) = srodowisko::biezace(&self.u).get("app")
-            && !app.is_empty()
-        {
-            let p = Path::new(app.as_str()).join("jarvo").join("mlx_serwer.py");
-            if p.is_file() {
-                return p;
-            }
-        }
-        PathBuf::from("mlx_serwer.py")
+        jarvo_rdzen::wywolania::domyslna_sciezka_mlx(&self.u)
     }
 
     fn mlx_krok_prefillu(&mut self) -> i64 {

@@ -2,7 +2,6 @@
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
-use std::fs;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -12,36 +11,13 @@ use serde_json::Value;
 use jarvo_rdzen::blad::Blad;
 use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona, wczytaj_json};
 use jarvo_rdzen::nadzorca;
-use jarvo_rdzen::przenosne;
 use jarvo_rdzen::sciezki::{Uklad, WINDOWS};
 use jarvo_rdzen::system;
 
 const MAKS_GNIAZDA: usize = 100;
 
 pub(crate) fn nakladka_bramki(u: &Uklad, app: &Path, python: &Path) -> Result<(), Blad> {
-    let bramka = app.join("komputer").join("jarvo_cua.py");
-    let (cel, tresc, tryb) = if WINDOWS {
-        let cel = u.bin_floty().join("jarvo-cua.cmd");
-        let tresc = format!(
-            "@echo off\r\nrem Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD), zapis: jarvo komputer on\r\n\"{}\" -I -X utf8 \"{}\" %*\r\n",
-            python.display(),
-            bramka.display()
-        );
-        (cel, tresc, None)
-    } else {
-        let cel = u.bin_floty().join("jarvo-cua");
-        let tresc = format!(
-            "#!/bin/sh\n# Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD); tworzy ją `jarvo komputer on`.\nexec '{}' -I -X utf8 '{}' \"$@\"\n",
-            python.display(),
-            bramka.display()
-        );
-        (cel, tresc, Some(0o755))
-    };
-    if let Some(katalog) = cel.parent() {
-        fs::create_dir_all(katalog).map_err(|e| Blad::systemu(e, katalog))?;
-    }
-    przenosne::zapisz_atomowo(&cel, tresc.as_bytes(), tryb, 20)?;
-    Ok(())
+    jarvo_rdzen::komputer::nakladka_bramki(u, app, python).map(|_| ())
 }
 
 fn dlugosc_bajtow(p: &Path) -> usize {
@@ -124,7 +100,7 @@ fn zapytaj_komputer(adres: &Path, zadanie: &Value, czas: f64) -> Result<Value, S
 #[cfg(windows)]
 fn zapytaj_komputer(adres: &Path, zadanie: &Value, czas: f64) -> Result<Value, String> {
     use std::sync::mpsc;
-    let mut plik = fs::OpenOptions::new()
+    let mut plik = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
         .open(adres)

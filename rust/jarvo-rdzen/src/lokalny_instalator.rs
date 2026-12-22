@@ -4045,13 +4045,7 @@ pub fn sciezka_logu_serwera(u: &sciezki::Uklad, silnik: &str) -> PathBuf {
 }
 
 pub fn sciezka_serwera_mlx<S: Swiat>(swiat: &mut S, app: Option<&Path>) -> PathBuf {
-    if let Some(app) = app {
-        let kand = zlacz_wiele(app, &["jarvo", "mlx_serwer.py"]);
-        if kand.is_file() {
-            return kand;
-        }
-    }
-    swiat.domyslna_sciezka_mlx()
+    crate::wywolania::skrypt_serwera_mlx(app, || swiat.domyslna_sciezka_mlx())
 }
 
 pub fn polecenie_serwera_mlx<S: Swiat>(
@@ -4063,22 +4057,8 @@ pub fn polecenie_serwera_mlx<S: Swiat>(
     port: u16,
     app: Option<&Path>,
 ) -> Vec<String> {
-    let skrypt = sciezka_str(&sciezka_serwera_mlx(swiat, app));
-    let mut wynik = vec![
-        python_mlx.to_owned(),
-        "-u".into(),
-        skrypt,
-        "--model".into(),
-        katalog_modelu.to_owned(),
-        "--host".into(),
-        host.to_owned(),
-        "--port".into(),
-        port.to_string(),
-    ];
-    if let Some(p) = parametry {
-        wynik.extend(p.iter().cloned());
-    }
-    wynik
+    let skrypt = sciezka_serwera_mlx(swiat, app);
+    crate::wywolania::mlx_serwer(python_mlx, &skrypt, katalog_modelu, parametry, host, port).argv()
 }
 
 pub fn port_wolny_rdzen(host: &str, port: u16) -> bool {
@@ -6742,7 +6722,7 @@ pub fn podmien_uruchamiacz_mlx<S: Swiat>(swiat: &mut S, argv: &[String], app: Op
     if argv.is_empty() {
         return Vec::new();
     }
-    let skrypt = sciezka_str(&sciezka_serwera_mlx(swiat, app));
+    let skrypt = sciezka_serwera_mlx(swiat, app);
     let mut reszta: Vec<String> = Vec::new();
     let mut i = 1;
     while i < argv.len() {
@@ -6765,9 +6745,7 @@ pub fn podmien_uruchamiacz_mlx<S: Swiat>(swiat: &mut S, argv: &[String], app: Op
         reszta.push(argv[i].clone());
         i += 1;
     }
-    let mut wynik = vec![argv[0].clone(), "-u".into(), skrypt];
-    wynik.extend(reszta);
-    wynik
+    crate::wywolania::mlx_serwer_z_argumentami(&argv[0], &skrypt, &reszta).argv()
 }
 
 pub fn zachowac_dobrane_mlx(d: &Value, argv: &[String]) -> bool {

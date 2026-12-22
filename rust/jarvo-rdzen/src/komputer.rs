@@ -276,21 +276,13 @@ pub fn przegladarka_do_startu(env: &HashMap<String, String>) -> Result<String, S
 
 /// `<program>/bin-floty/jarvo-cua(.cmd)`: bramka komputer/jarvo_cua.py Pythonem Jarva dla Hermesa.
 pub fn nakladka_bramki(u: &Uklad, app: &Path, python: &Path) -> Result<PathBuf, Blad> {
-    let bramka = system::pathlib(app.join("komputer").join("jarvo_cua.py").as_os_str());
-    let bramka_tekst = tekst_sciezki(&bramka);
-    let python_tekst = tekst_sciezki(python);
+    let tresc = crate::wywolania::komputer_bramka_nakladka(python, app, sciezki::WINDOWS);
     if sciezki::WINDOWS {
         let cel = system::pathlib(u.bin_floty().join("jarvo-cua.cmd").as_os_str());
-        let tresc = format!(
-            "@echo off\r\nrem Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD), zapis: jarvo komputer on\r\n\"{python_tekst}\" -I -X utf8 \"{bramka_tekst}\" %*\r\n"
-        );
         przenosne::zapisz_atomowo(&cel, tresc.as_bytes(), None, 20)?;
         Ok(cel)
     } else {
         let cel = system::pathlib(u.bin_floty().join("jarvo-cua").as_os_str());
-        let tresc = format!(
-            "#!/bin/sh\n# Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD); tworzy ją `jarvo komputer on`.\nexec '{python_tekst}' -I -X utf8 '{bramka_tekst}' \"$@\"\n"
-        );
         przenosne::zapisz_atomowo(&cel, tresc.as_bytes(), Some(0o755), 20)?;
         Ok(cel)
     }
@@ -506,26 +498,18 @@ fn polecenie_on(u: &Uklad, pola: &Value, z: &dyn Zaleznosci) -> Wynik<i32> {
     let (stan, powod) = if z.nadzorca_usluga(u).is_some() {
         czekaj_na_nadzorce(u, CZAS_STARTU, z)?
     } else {
-        let mut argv = vec![
-            tekst_sciezki(&python),
-            "-I".to_owned(),
-            "-X".to_owned(),
-            "utf8".to_owned(),
-            tekst_sciezki(&app.join("komputer").join("usluga.py")),
-            "--korzen".to_owned(),
-            tekst_sciezki(&u.root),
-            if okno {
-                "--okno".to_owned()
-            } else {
-                "--w-tle".to_owned()
+        let argv = crate::wywolania::komputer_usluga(
+            &python,
+            &app,
+            &crate::wywolania::UslugaKomputera {
+                korzen: Some(&u.root),
+                okno: Some(okno),
+                przegladarka: Some(program.as_str()),
+                strona_testowa: strona.as_deref(),
+                ..Default::default()
             },
-            "--przegladarka".to_owned(),
-            program,
-        ];
-        if let Some(strona) = &strona {
-            argv.push("--strona-testowa".to_owned());
-            argv.push(strona.clone());
-        }
+        )
+        .argv();
         let env_pary = srodowisko_uslugi(u, z)?;
         let pid = z.uruchom_w_tle(&argv, &env_pary, &k.log)?;
         (czekaj_na_start(u, pid, CZAS_STARTU, z)?, String::new())

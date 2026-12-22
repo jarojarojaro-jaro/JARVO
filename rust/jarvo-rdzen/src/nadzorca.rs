@@ -3258,43 +3258,29 @@ pub fn usluga_wektorow(
     let Some(app) = app.filter(|p| !p.as_os_str().is_empty()) else {
         return Ok(None);
     };
-    let skrypt = app.join("wiedza").join("wektory.py");
+    let skrypt = crate::wywolania::skrypt_wektorow(app);
     let narz = srodowisko::narzedzia(u);
-    let python = narz
-        .get("venv-narzedzia")
-        .and_then(|v| v.get("python"))
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let Some(python) = crate::wywolania::python_wektorow_z_narzedzi(&narz) else {
+        return Ok(None);
+    };
     let model = narz
         .get(format!("model-{MODEL_WEKTOROW}"))
         .and_then(|v| v.get("katalog"))
         .and_then(Value::as_str)
         .unwrap_or("");
-    if !skrypt.is_file()
-        || python.is_empty()
-        || !Path::new(python).is_file()
-        || model.is_empty()
-        || !Path::new(model).is_dir()
-    {
+    if !skrypt.is_file() || model.is_empty() || !Path::new(model).is_dir() {
         return Ok(None);
     }
     let stan = u.jarvo_dane().join("state");
-    let argv = vec![
-        python.to_owned(),
-        "-I".to_owned(),
-        "-X".to_owned(),
-        "utf8".to_owned(),
-        skrypt.to_string_lossy().into_owned(),
-        "serwuj".to_owned(),
-        "--model".to_owned(),
-        model.to_owned(),
-        "--stan".to_owned(),
-        stan.to_string_lossy().into_owned(),
-        "--skarbiec".to_owned(),
-        u.jarvo_dane().join("knowledge").to_string_lossy().into_owned(),
-        "--watki".to_owned(),
-        WATKI_WEKTOROW.to_owned(),
-    ];
+    let argv = crate::wywolania::wektory(
+        &python,
+        app,
+        model,
+        &stan,
+        &u.jarvo_dane().join("knowledge"),
+        WATKI_WEKTOROW,
+    )
+    .argv();
     let z2 = z.clone();
     let app2 = app.to_path_buf();
     let stan2 = stan.clone();
@@ -3327,8 +3313,7 @@ pub fn usluga_komputera(
     let Some(app) = app.filter(|p| !p.as_os_str().is_empty()) else {
         return Ok(None);
     };
-    let skrypt = app.join("komputer").join("usluga.py");
-    if !skrypt.is_file() {
+    if !crate::wywolania::komputer_usluga_dostepna(app) {
         return Ok(None);
     }
     let python = z.python_jarva(u)?;
@@ -3344,16 +3329,16 @@ pub fn usluga_komputera(
     {
         return Err(blad);
     }
-    let argv = vec![
-        python.to_string_lossy().into_owned(),
-        "-I".to_owned(),
-        "-X".to_owned(),
-        "utf8".to_owned(),
-        skrypt.to_string_lossy().into_owned(),
-        "--korzen".to_owned(),
-        u.root.to_string_lossy().into_owned(),
-        "--zastap".to_owned(),
-    ];
+    let argv = crate::wywolania::komputer_usluga(
+        &python,
+        app,
+        &crate::wywolania::UslugaKomputera {
+            korzen: Some(&u.root),
+            zastap: true,
+            ..Default::default()
+        },
+    )
+    .argv();
     let z1 = z.clone();
     let u1 = u.clone();
     let gotowa: FGotowa = Arc::new(move || komputer_gotowy(z1.as_ref(), &u1).map_err(|b| tekst_bledu(&b)));

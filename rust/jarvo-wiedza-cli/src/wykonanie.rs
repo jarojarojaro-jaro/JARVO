@@ -47,11 +47,22 @@ pub(crate) struct Wykonanie<Z = ZapisyWiedzy> {
     env: HashMap<String, String>,
     wyjscie: Wyjscie,
     zapisy: Z,
+    python_zastepczy: Option<PathBuf>,
 }
 
 impl<Z> Wykonanie<Z> {
-    pub fn nowe(env: HashMap<String, String>, wyjscie: Wyjscie, zapisy: Z) -> Self {
-        Self { env, wyjscie, zapisy }
+    pub fn nowe(
+        env: HashMap<String, String>,
+        wyjscie: Wyjscie,
+        zapisy: Z,
+        python_zastepczy: Option<PathBuf>,
+    ) -> Self {
+        Self {
+            env,
+            wyjscie,
+            zapisy,
+            python_zastepczy,
+        }
     }
 
     pub fn przechwycone(&self) -> String {
@@ -311,9 +322,13 @@ impl<Z: Zapisy<Blad>> Operacje<Blad> for Wykonanie<Z> {
     }
 
     fn python_wykonywalny(&mut self) -> Result<String, Blad> {
-        std::env::current_exe()
-            .map(|p| tekst_sciezki(&p))
-            .map_err(Blad::bez_sciezki)
+        match &self.python_zastepczy {
+            Some(p) => Ok(tekst_sciezki(p)),
+            None => Err(Blad::komunikat(
+                Rodzaj::BrakPliku,
+                "brak Pythona instalacji (python313 albo Hermes)",
+            )),
+        }
     }
 
     fn stdout_isatty(&mut self) -> Result<bool, Blad> {
