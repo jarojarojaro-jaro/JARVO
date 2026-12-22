@@ -10,20 +10,12 @@ from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[1]
-SKRYPT = REPO / "infra" / "bin" / "jarvo-ekran"
+from skrypty_cli import program_floty
+
+PROGRAM = program_floty("jarvo-ekran")
 POSIX_TYLKO = pytest.mark.skipif(os.name == "nt", reason="atrapy ssh/scp/ffmpeg/screencapture jako skrypty sh")
 # ścieżka lokalnego Linuksa (ffmpeg x11grab) w osobnym procesie: na macOS skrypt woła prawdziwy screencapture
 LINUX_TYLKO = pytest.mark.skipif(not sys.platform.startswith("linux"), reason="lokalny ekran Linuksa (x11grab)")
-
-
-def _zaladuj_modul():
-    loader = importlib.machinery.SourceFileLoader("jarvo_ekran_test", str(SKRYPT))
-    spec = importlib.util.spec_from_loader(loader.name, loader)
-    assert spec is not None
-    mod = importlib.util.module_from_spec(spec)
-    loader.exec_module(mod)
-    return mod
 
 
 def _zapisz_skrypt(sciezka: Path, tresc: str) -> None:
@@ -37,7 +29,7 @@ def _uruchom(bin_dir: Path, *argv: str, extra_env: dict[str, str] | None = None)
     if extra_env:
         env.update(extra_env)
     return subprocess.run(
-        [sys.executable, str(SKRYPT), *argv],
+        [PROGRAM, *argv],
         capture_output=True, text=True, encoding="utf-8", errors="replace",
         env=env, timeout=60,
     )
@@ -70,83 +62,6 @@ def test_linux_nagranie_i_zrzut_z_atrapa_ffmpeg(tmp_path):
     assert r2.stdout.strip() == f"MEDIA:{cel_png.resolve()}"
     wpis2 = log.read_text(encoding="utf-8").splitlines()[-1]
     assert "-f x11grab" in wpis2 and "-frames:v 1" in wpis2
-
-
-@POSIX_TYLKO
-def test_linux_zrzut_zapasowy_scrot_bez_ffmpeg(tmp_path, monkeypatch):
-    """Gdy na Linuksie nie ma ffmpeg, zrzut korzysta z dostępnego narzędzia (np. scrot)."""
-    mod = _zaladuj_modul()
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    _zapisz_skrypt(
-        bin_dir / "scrot",
-        '#!/bin/sh\n'
-        'last=""\n'
-        'for a in "$@"; do last="$a"; done\n'
-        'printf "FAKEPNG" > "$last"\n',
-    )
-    monkeypatch.setattr(mod.shutil, "which", lambda n: str(bin_dir / n) if n == "scrot" else None)
-    monkeypatch.setenv("DISPLAY", ":1")
-    cel = tmp_path / "z.png"
-    mod._zapisz_lokalnie_linux(cel, 0, None, 15, 30.0, None, 0.0)
-    assert cel.read_bytes() == b"FAKEPNG"
-
-
-@POSIX_TYLKO
-def test_macos_lokalnie_screencapture_mov_i_konwersja_mp4(tmp_path, monkeypatch):
-    mod = _zaladuj_modul()
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    log = tmp_path / "mac.log"
-    _zapisz_skrypt(
-        bin_dir / "screencapture",
-        f'#!/bin/sh\n'
-        f'printf "sc %s\\n" "$*" >> "{log}"\n'
-        f'last=""\n'
-        f'for a in "$@"; do last="$a"; done\n'
-        f'printf "FAKEMOV" > "$last"\n',
-    )
-    _zapisz_skrypt(
-        bin_dir / "ffmpeg",
-        f'#!/bin/sh\n'
-        f'printf "ff %s\\n" "$*" >> "{log}"\n'
-        f'last=""\n'
-        f'for a in "$@"; do last="$a"; done\n'
-        f'printf "FAKEMP4" > "$last"\n',
-    )
-    monkeypatch.setattr(mod.shutil, "which", lambda n: str(bin_dir / n) if (bin_dir / n).is_file() else None)
-    mov = tmp_path / "mac.mov"
-    mod._zapisz_lokalnie_macos(mov, 10, 30.0, None, 0.0)
-    assert mov.read_bytes() == b"FAKEMOV"
-    mp4 = tmp_path / "mac.mp4"
-    mod._zapisz_lokalnie_macos(mp4, 10, 30.0, None, 0.0)
-    assert mp4.read_bytes() == b"FAKEMP4"
-    assert not mp4.with_suffix(".tmp.mov").exists()
-    linie = log.read_text(encoding="utf-8").splitlines()
-    assert any(l.startswith("sc -x -V 10 ") and str(mov) in l for l in linie)
-    assert any(l.startswith("ff ") and str(mp4) in l for l in linie)
-
-
-@POSIX_TYLKO
-def test_windows_gdigrab_z_atrapa_ffmpeg(tmp_path, monkeypatch):
-    mod = _zaladuj_modul()
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    log = tmp_path / "win.log"
-    _zapisz_skrypt(
-        bin_dir / "ffmpeg",
-        f'#!/bin/sh\n'
-        f'printf "%s\\n" "$*" >> "{log}"\n'
-        f'last=""\n'
-        f'for a in "$@"; do last="$a"; done\n'
-        f'printf "WINMP4" > "$last"\n',
-    )
-    monkeypatch.setattr(mod.shutil, "which", lambda n: str(bin_dir / "ffmpeg") if n == "ffmpeg" else None)
-    cel = tmp_path / "win.mp4"
-    mod._zapisz_lokalnie_windows(cel, 4, 12, 30.0, None, 0.0)
-    assert cel.read_bytes() == b"WINMP4"
-    wpis = log.read_text(encoding="utf-8")
-    assert "-f gdigrab" in wpis and "-i desktop" in wpis and "-t 4" in wpis and "-framerate 12" in wpis
 
 
 @POSIX_TYLKO

@@ -413,7 +413,7 @@ def test_prawdziwy_odczyt_pliku_z_polskimi_znakami(tmp_path):
     _zrob_obraz(_python_ocr(), obraz, "Faktura 2026")
     silniki = ["indra", *(["tesseract"] if shutil.which("tesseract") else [])]
     for silnik in silniki:
-        r = subprocess.run([sys.executable, str(OCR), str(obraz), "--silnik", silnik, "--format", "json"],
+        r = subprocess.run([str(BIN), "skrypt", "ocr", str(obraz), "--silnik", silnik, "--format", "json"],
                            capture_output=True, text=True, encoding="utf-8", timeout=300)
         assert r.returncode == 0, (silnik, r.stderr)
         w = json.loads(r.stdout)
@@ -432,7 +432,7 @@ def test_prawdziwy_pdf_z_bajtami_przed_naglowkiem(tmp_path):
     pdf.write_bytes(b"\r\n\r\n" + czysty.read_bytes())
     silniki = ["indra", *(["tesseract"] if shutil.which("tesseract") else [])]
     for silnik in silniki:
-        r = subprocess.run([sys.executable, str(OCR), str(pdf), "--silnik", silnik, "--format", "json"],
+        r = subprocess.run([str(BIN), "skrypt", "ocr", str(pdf), "--silnik", silnik, "--format", "json"],
                            capture_output=True, text=True, encoding="utf-8", timeout=300)
         assert r.returncode == 0, (silnik, r.stderr)
         tekst = " ".join(ln["tekst"] for s in json.loads(r.stdout)["strony"] for ln in s["linie"])
@@ -446,12 +446,12 @@ def test_prawdziwy_odczyt_i_szukanie(tmp_path):
     subprocess.run([py, "-I", "-c", "import cv2, numpy as n; im = n.full((200, 900), 255, n.uint8); "
                     "cv2.putText(im, 'Zapisz zmiany', (40, 120), cv2.FONT_HERSHEY_SIMPLEX, 2, 0, 4); "
                     f"cv2.imwrite({str(obraz)!r}, im)"], check=True)
-    r = subprocess.run([sys.executable, str(OCR), str(obraz), "--szukaj", "zapisz"], capture_output=True, text=True,
+    r = subprocess.run([str(BIN), "skrypt", "ocr", str(obraz), "--szukaj", "zapisz"], capture_output=True, text=True,
                        encoding="utf-8", timeout=120)
     assert r.returncode == 0, r.stderr
     w = json.loads(r.stdout)
     assert w["silnik"] == "indra" and w["trafienia"] and 40 <= w["trafienia"][0]["srodek"][0] <= 400
     if shutil.which("tesseract"):
-        r = subprocess.run([sys.executable, str(OCR), str(obraz), "--silnik", "tesseract"], capture_output=True,
+        r = subprocess.run([str(BIN), "skrypt", "ocr", str(obraz), "--silnik", "tesseract"], capture_output=True,
                            text=True, encoding="utf-8", timeout=120)
         assert "Zapisz" in r.stdout

@@ -18,9 +18,10 @@ import sys
 import pytest
 
 from conftest import REPO
+from skrypty_cli import BIN
 
 BRAND = REPO / "branding"
-PATCH = BRAND / "patch_dashboard.py"
+PATCH = [str(BIN), "skrypt", "patch_dashboard"]
 NODE = shutil.which("node")
 
 # fragmenty dista Hermesa 0.21.5 (index-*.js), z innymi nazwami zmiennych niż w oryginale
@@ -59,7 +60,7 @@ def _dist(root, js: str = DIST_JS):
 
 def _patch(root):
     env = {**os.environ, "JARVO_HERMES_DIR": str(root)}
-    return subprocess.run([sys.executable, str(PATCH), str(BRAND)], env=env, capture_output=True, text=True, timeout=120)
+    return subprocess.run([*PATCH, str(BRAND)], env=env, capture_output=True, text=True, timeout=120)
 
 
 def _glowny(web):

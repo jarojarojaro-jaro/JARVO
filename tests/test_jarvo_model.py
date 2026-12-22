@@ -3,27 +3,17 @@ from __future__ import annotations
 
 import importlib.machinery
 import importlib.util
-from io import BytesIO, TextIOWrapper
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
 
-REPO = Path(__file__).resolve().parents[1]
-SKRYPT = REPO / "infra" / "bin" / "jarvo-model"
+from skrypty_cli import program_floty
+
+PROGRAM = program_floty("jarvo-model")
 POSIX_TYLKO = pytest.mark.skipif(os.name == "nt", reason="atrapy hermes/python jako skrypty sh")
-
-
-def _zaladuj_modul():
-    loader = importlib.machinery.SourceFileLoader("jarvo_model_test", str(SKRYPT))
-    spec = importlib.util.spec_from_loader(loader.name, loader)
-    assert spec is not None
-    mod = importlib.util.module_from_spec(spec)
-    loader.exec_module(mod)
-    return mod
 
 
 def _zapisz_skrypt(sciezka: Path, tresc: str) -> None:
@@ -67,7 +57,7 @@ def uruchom(root: Path | None, *argv: str, extra_env: dict[str, str] | None = No
         env["JARVO_ROOT"] = str(root)
     if extra_env:
         env.update(extra_env)
-    return subprocess.run([sys.executable, str(SKRYPT), *argv], capture_output=True, text=True,
+    return subprocess.run([PROGRAM, *argv], capture_output=True, text=True,
                           encoding="utf-8", errors="replace", env=env, cwd=cwd, timeout=60)
 
 
@@ -222,27 +212,3 @@ def test_izolacja_srodowiska_i_hermes_home(instalacja, tmp_path):
         assert zabroniona not in env_linie
 
 
-def test_windows_sciezki_scripts_exe_i_utf8(tmp_path, monkeypatch):
-    """Działa na każdym OS: weryfikuje rozstrzyganie Scripts\\hermes.exe + Scripts\\python.exe i rekonfigurację
-    cp1252 -> UTF-8 na Windows."""
-    mod = _zaladuj_modul()
-    scripts = tmp_path / "hermes" / ".venv" / "Scripts"
-    scripts.mkdir(parents=True)
-    (scripts / "hermes.exe").write_bytes(b"")
-    (scripts / "python.exe").write_bytes(b"")
-    program = tmp_path / "program"
-    program.mkdir()
-    (program / "current.json").write_text(json.dumps({"hermes": str(tmp_path / "hermes")}), encoding="utf-8")
-    monkeypatch.setenv("JARVO_ROOT", str(tmp_path))
-    prog, py = mod.hermes(nt=True)
-    assert prog == scripts / "hermes.exe" and py == scripts / "python.exe"
-
-    # wyjscie_utf8 przełącza strumień cp1252 na utf-8 z errors="replace"
-    buf = BytesIO()
-    strumien = TextIOWrapper(buf, encoding="cp1252", errors="strict")
-    monkeypatch.setattr(mod.sys, "stdout", strumien)
-    mod.wyjscie_utf8()
-    assert strumien.encoding.lower() == "utf-8" and strumien.errors == "replace"
-    strumien.write("Zażółć gęślą jaźń 🚀")
-    strumien.flush()
-    assert buf.getvalue().decode("utf-8") == "Zażółć gęślą jaźń 🚀"

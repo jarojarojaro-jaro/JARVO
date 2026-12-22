@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import array
-import base64
 import contextlib
 import importlib.util
 import os
@@ -50,10 +49,6 @@ def _stale():
 _stale()
 
 
-def _domyslny_skarbiec():
-    return _sk('_domyslny_skarbiec')
-
-
 def utf8_wyjscie():
     if os.name == 'nt':
         for f in (sys.stdout, sys.stderr):
@@ -90,10 +85,6 @@ def zadanie_z_zapasem(task, **kw):
     if not wiedza({'call_llm': wywolaj, 'konfiguracja': konfiguracja}, 'sk.zadanie_z_zapasem', task=task):
         raise blad
     return odpowiedz
-
-
-def zamien_plik(zrodlo, cel):
-    _sk('zamien_plik', zrodlo=zrodlo, cel=cel)
 
 
 def znacznik_blokady(stan):
@@ -355,15 +346,6 @@ class KlientWektorow:
         return _ix('klient._zapytaj', klient=self, metoda=metoda, sciezka=sciezka, cialo=cialo, czas_s=czas_s)
 
 
-def wektor_z_bajtow(b):
-    return array.array('f', _ix('wektor_z_bajtow', b=base64.b64encode(b).decode('ascii')))
-
-
-def najblizsze_wektory(wiersze, pytania, n, zakres=()):
-    pary = [(s, base64.b64encode(b).decode('ascii')) for s, b in wiersze]
-    return list(map(tuple, _ix('najblizsze_wektory', wiersze=pary, pytania=list(map(list, pytania)), n=n, zakres=zakres)))
-
-
 def trafia(sciezka, wzor):
     return _ix('trafia', sciezka=sciezka, wzor=wzor)
 
@@ -412,10 +394,6 @@ def wpisy_ksiegi(sk):
     return wpisy
 
 
-def _hub_frontmatter(typ, zrodlo='wiedza.py zasiej', **extra):
-    return _sk('_hub_frontmatter', typ=typ, zrodlo=zrodlo, extra=extra)
-
-
 def _funkcja(modul, opis, wynik=None):
     nazwa, *pola = opis.split()
 
@@ -443,43 +421,28 @@ slug_ascii = _funkcja(_sk, 'slug_ascii tytul n')
 zawiera_sekret = _funkcja(_sk, 'zawiera_sekret text')
 podsumowanie_huba = _funkcja(_sk, 'podsumowanie_huba tresc')
 streszczenie_tresci = _funkcja(_sk, 'streszczenie_tresci tresc od')
-notatka_do_kluczy = _funkcja(_sk, 'notatka_do_kluczy rel')
 czytaj_klucze = _funkcja(_sk, 'czytaj_klucze sk')
 zapisz_klucze = _funkcja(_sk, 'zapisz_klucze sk zmiany')
-klucze_wpisu = _funkcja(_sk, 'klucze_wpisu pytania slowa')
-scal_klucze = _funkcja(_sk, 'scal_klucze nowe stare')
-tekst_kluczy = _funkcja(_sk, 'tekst_kluczy wpis')
-klucze_z_odpowiedzi = _funkcja(_sk, 'klucze_z_odpowiedzi tekst')
 licznik_bledow = _funkcja(_sk, 'licznik_bledow stan')
 zasiej_bledy = _funkcja(_sk, 'zasiej_bledy sk katalog')
 przenies_notatki = _funkcja(_sk, 'przenies_notatki sk mapa fm_dodaj przekieruj pliki')
 zasiej = _funkcja(_sk, 'zasiej sk fleet docs schema repo bledy tozsamosc profile')
 zapisz_szkic = _funkcja(_sk, 'zapisz_szkic sk typ tytul tresc zrodlo agent tagi linki skad marka sygnatury_bledu')
 linie_orzeczen = _funkcja(_sk, 'linie_orzeczen sk rel')
-uchylenia_orzeczen = _funkcja(_sk, 'uchylenia_orzeczen linie')
 dodaj_orzeczenie = _funkcja(_sk, 'dodaj_orzeczenie sk kogo tresc zrodlo')
 nazwy_nieprzenosne = _funkcja(_sk, 'nazwy_nieprzenosne sk')
 _ma_fraze = _funkcja(_ix, '_ma_fraze slowa fraza')
 zdania_zapytania = _funkcja(_ix, 'zdania_zapytania q')
 hub_agenta_nazwany = _funkcja(_ix, 'hub_agenta_nazwany sciezka slowa_pytania')
-tozsamosc_w_prompcie = _funkcja(_ix, 'tozsamosc_w_prompcie sciezka agent')
-tozsamosc_obca = _funkcja(_ix, 'tozsamosc_obca sciezka agent slowa_pytania')
 w_zakresie = _funkcja(_ix, 'w_zakresie rel zakres')
 status = _funkcja(_ix, 'status sk ix')
 lint = _funkcja(_ix, 'lint sk ix')
 zbuduj_index = _funkcja(_ix, 'zbuduj_index sk ix')
 odswiez_listy_hubow = _funkcja(_ix, 'odswiez_listy_hubow sk ix')
-opis_wektorow = _funkcja(_ix, 'opis_wektorow w')
-stan_wektorow = _funkcja(_ix, 'stan_wektorow sk ix')
-stan_kluczy = _funkcja(_ix, 'stan_kluczy ix')
 wpisy_z_pamieci = _funkcja(_pm, 'wpisy_z_pamieci surowy')
 czytaj_pamiec = _funkcja(_pm, 'czytaj_pamiec plik')
 limity_pamieci = _funkcja(_pm, 'limity_pamieci profil')
-_zapisz_jak_hermes = _funkcja(_pm, '_zapisz_jak_hermes plik tresc')
-meta_agentow = _funkcja(_pm, 'meta_agentow stan')
-stan_pamieci = _funkcja(_pm, 'stan_pamieci profil cel meta')
 zapisz_pamiec = _funkcja(_pm, 'zapisz_pamiec profil cel wpisy wersja skaner meta')
-_dopisz_szkic_pamieci = _funkcja(_pm, '_dopisz_szkic_pamieci sk agent cel wpisy marka')
 odchudz_pamiec = _funkcja(_pm, 'odchudz_pamiec profil cel w_skarbcu')
 synchronizuj_pamiec = _funkcja(_pm, 'synchronizuj_pamiec sk profil agent marka')
 
@@ -487,7 +450,6 @@ podziel = _funkcja(_sk, 'podziel text', tuple)
 adresat_orzeczenia = _funkcja(_sk, 'adresat_orzeczenia sk kogo', tuple)
 dodaj_orzeczenie_raz = _funkcja(_sk, 'dodaj_orzeczenie_raz sk kogo tresc zrodlo', tuple)
 orzeczenia_w_mocy = _funkcja(_sk, 'orzeczenia_w_mocy sk pliki', tuple)
-_slowa_ascii = _funkcja(_ix, '_slowa_ascii s', set)
 zakres_marki = _funkcja(_ix, 'zakres_marki marka agent orzeczenia', tuple)
 pokrycie_wektorow = _funkcja(_ix, 'pokrycie_wektorow ix model', tuple)
 progi_pamieci = _funkcja(_pm, 'progi_pamieci limit', tuple)
