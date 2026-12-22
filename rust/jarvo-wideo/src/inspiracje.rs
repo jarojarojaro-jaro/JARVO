@@ -265,7 +265,7 @@ fn splitlines_py(tekst: &str) -> Vec<&str> {
         let (pos, z) = znaki[i];
         let koniec = matches!(
             z,
-            '\n' | '\r' | '\x0b' | '\x0c' | '\x1c' | '\x1d' | '\x1e' | '\x85' | '\u{2028}' | '\u{2029}'
+            '\n' | '\r' | '\x0b' | '\x0c' | '\x1c' | '\x1d' | '\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}'
         );
         if koniec {
             out.push(&tekst[start..pos]);

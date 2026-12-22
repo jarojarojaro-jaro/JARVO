@@ -2,7 +2,6 @@
 //! (ten sam co w `projekt.rs`, ale z pełnym sterowaniem stroną: nawigacja, zrzuty, zdarzenia strony, CDP).
 //! Chrome headless z `narzedzia::wymagaj_przegladarki` i środowiskiem `wideo_lib::env_przegladarki(env_krojow)`.
 
-use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -12,7 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use base64::Engine as _;
-use serde_json::{Map, Value};
+use serde_json::{Map, Number, Value};
 
 use jarvo_rdzen::Blad;
 use jarvo_rdzen::system;

@@ -1095,7 +1095,7 @@ pub(crate) fn capture(
         let cdp = if lekki { false } else { page.cdp_init()? };
         let seek = niepusty(&o.seek);
         let mut frames: Vec<PathBuf> = Vec::with_capacity(times.len());
-        if let Some(seek_js) = seek {
+        if seek.is_some() {
             let url = page_url(&src_owned, &o.query)?;
             if let Some(msg) = page.goto(&url, "load", None)? {
                 return Err(blad_strony(msg));
@@ -2516,7 +2516,7 @@ fn zmierz(
             timeout_ms: TIMEOUT_MS,
         })?;
         let seek = niepusty(&o.seek);
-        if let Some(seek_js) = seek {
+        if seek.is_some() {
             let url = page_url(&src_owned, &o.query)?;
             if let Some(msg) = page.goto(&url, "load", None)? {
                 return Err(blad_strony(msg));
@@ -2682,7 +2682,7 @@ fn zmierz(
             czcionki,
             bledy_js,
             zasoby,
-            rozmiar: rozmiar,
+            rozmiar,
         })
     })();
     drop(httpd);
