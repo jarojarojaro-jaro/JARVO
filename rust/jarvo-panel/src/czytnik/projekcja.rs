@@ -976,6 +976,10 @@ struct Wzorce {
     name_eq: FancyRegex,
 }
 
+pub(crate) fn rozgrzej() {
+    let _ = wzorce();
+}
+
 fn wzorce() -> &'static Wzorce {
     static WZORCE: LazyLock<Wzorce> = LazyLock::new(|| {
         let think_alt = THINK_TAG_NAMES

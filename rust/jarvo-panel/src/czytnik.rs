@@ -10,6 +10,10 @@
 
 mod projekcja;
 
+pub(crate) fn rozgrzej() {
+    projekcja::rozgrzej();
+}
+
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{LazyLock, Mutex};

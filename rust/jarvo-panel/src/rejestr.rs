@@ -288,6 +288,15 @@ static CENA_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
     .expect("wzór ceny")
 });
 
+pub(crate) fn rozgrzej() {
+    let _ = &*DOSTAWCA_W_BLEDZIE;
+    let _ = &*LOK_WCZYTUJE_RE;
+    let _ = &*LOK_BRAK_MODELU_RE;
+    let _ = &*ZAMOWIENIE_LISTY_RE;
+    let _ = &*CENA_RE;
+    let _ = &*ZAPOWIEDZ_OSOBA_RE;
+}
+
 fn zablokuj<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }

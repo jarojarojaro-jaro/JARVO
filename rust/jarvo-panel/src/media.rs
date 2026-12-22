@@ -141,6 +141,11 @@ static PRZECINEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"[,;:–—
 static KONIEC_ZDANIA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?…](?:\n?\z)").unwrap());
 static FILLER_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A(?:y+|e+|ee+m*|m+|h?m+|ym+|em+|uh+m*|um+|eh+m*|ah+|yhm+|mhm+)\z").unwrap());
+pub(crate) fn rozgrzej() {
+    let _ = (&*ROBOCZE_RE, &*UCHYLENIE_RE, &*NAZYWO_KONTROLA_RE, &*NAZYWO_CIECIE_RE);
+    let _ = (&*SEKRETY_RE, &*HASLO_RE, &*API_KEY_RE);
+}
+
 static ROBOCZE_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
     FancyRegexBuilder::new(&wzor_py_granice(
         r"^(qa|arkusz|klatk[ai]|kandydaci|porownanie|galeria|wzor)\b|[-_](qa|arkusz|telefon|pasek)\b",

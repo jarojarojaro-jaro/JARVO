@@ -1230,12 +1230,15 @@ pub(crate) fn archiwum(home: &Path) -> Arc<Archiwum> {
 
 static OBSERWATOR: Once = Once::new();
 
-fn uruchom_obserwatora(archiwum: Arc<Archiwum>, hub: crate::strumien::Hub) {
+const RAPORTY_WSTECZ_S: f64 = 86400.0;
+
+fn uruchom_obserwatora(archiwum: Arc<Archiwum>, hub: crate::strumien::Hub, rej: crate::rejestr::Rejestr) {
     let _ = std::thread::Builder::new()
         .name("jarvo-raporty".to_owned())
         .spawn(move || {
             loop {
-                if let Ok(Some(nowe)) = archiwum.runda(None) {
+                let mut wstrzyknij = |raporty: &[Value]| rej.wstrzyknij_raporty(raporty);
+                if let Ok(Some(nowe)) = archiwum.runda(Some(&mut wstrzyknij)) {
                     hub.nadaj("raporty.nowe", nowe, None);
                 }
                 std::thread::sleep(Duration::from_secs(2));
@@ -1689,12 +1692,18 @@ async fn raporty_oznacz(State(stan): State<Stan>, request: Request) -> Response 
     }
 }
 
-pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub) -> axum::Router {
+pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub, rej: crate::rejestr::Rejestr) -> axum::Router {
     let archiwum = archiwum(&home);
     if std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1") {
+        if let Ok(lista) = archiwum.lista(None, None, Some(archiwum.zegar() - RAPORTY_WSTECZ_S), 100)
+            && let Some(raporty) = lista.get("raporty").and_then(Value::as_array)
+            && !raporty.is_empty()
+        {
+            let _ = rej.wstrzyknij_raporty(raporty);
+        }
         let archiwum_obs = archiwum.clone();
         let hub_obs = hub.clone();
-        OBSERWATOR.call_once(move || uruchom_obserwatora(archiwum_obs, hub_obs));
+        OBSERWATOR.call_once(move || uruchom_obserwatora(archiwum_obs, hub_obs, rej));
     }
     Router::new()
         .route("/raporty", get(raporty_lista))

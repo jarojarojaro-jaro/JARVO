@@ -36,6 +36,18 @@ const UKRYTE: &str = "[ukryte]";
 const REDACTED_KEY: &str = "[REDACTED PRIVATE KEY]";
 const REDACTION_UNAVAILABLE: &str = "[redaction-unavailable]";
 
+pub(crate) fn rozgrzej() {
+    let _ = (
+        sekrety_re(),
+        bearer_re(),
+        przypisanie_re(),
+        haslo_w_adresie_re(),
+        plik_poswiadczen_alt3_re(),
+        ssh_wykluczenie_re(),
+        cli_login_gate_re(),
+    );
+}
+
 /// `ochrona.utajnij`: redakcja Hermesa (`force=True`), potem wzorce `SEKRETY` i numery kart.
 pub(crate) fn utajnij(tekst: &str) -> String {
     if tekst.is_empty() {
