@@ -19,13 +19,14 @@ import time
 from pathlib import Path
 
 _REPO = Path(__file__).resolve().parents[2]
-if os.environ.get("JARVO_KOMPUTER_PROBY"):
-    os.environ.setdefault("JARVO_KOMPUTER_BIN", os.environ["JARVO_KOMPUTER_PROBY"])
+if os.environ.get("JARVO_KOMPUTER_PROBY") and not os.environ.get("JARVO_KOMPUTER_BIN", "").strip():
+    os.environ["JARVO_KOMPUTER_BIN"] = os.environ["JARVO_KOMPUTER_PROBY"]
 
 
 def binarka() -> Path:
     sciezka = Path(os.environ["JARVO_KOMPUTER_PROBY"])
-    os.environ.setdefault("JARVO_KOMPUTER_BIN", str(sciezka))
+    if not os.environ.get("JARVO_KOMPUTER_BIN", "").strip():
+        os.environ["JARVO_KOMPUTER_BIN"] = str(sciezka)
     return sciezka
 
 
@@ -267,7 +268,8 @@ def _wykonaj_pytanie(wiadomosc: dict) -> object:
             return False
         return bool(b.komputer_dostepny())
     if op == "bramka_uruchom":
-        cmd = [sys.executable, "-I", "-X", "utf8", str(_REPO / "jarvo" / "start.py"), "komputer", "on"]
+        root = str(wiadomosc.get("root") or "")
+        cmd = [str(binarka()), "usluga", "--korzen", root]
         r = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=sys.stderr, stderr=sys.stderr, timeout=180)
         return getattr(r, "returncode", 1) == 0
     if op == "wtyczka_ster":
@@ -850,7 +852,8 @@ def _zaladuj_wtyczke():
 
 class _Wtyczka:
     def __init__(self) -> None:
-        os.environ.setdefault("JARVO_KOMPUTER_BIN", str(binarka()))
+        if not os.environ.get("JARVO_KOMPUTER_BIN", "").strip():
+            os.environ["JARVO_KOMPUTER_BIN"] = str(binarka())
         self._id = 1
         self._ster = None
         self._obudz = None
