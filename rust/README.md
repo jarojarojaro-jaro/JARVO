@@ -8,6 +8,7 @@ samym re-eksportem z modułu natywnego (te same nazwy, sygnatury, typy zwracane 
 | [`jarvo-rdzen`](jarvo-rdzen) | logika bez Pythona: `sciezki`, `przenosne`, `manifest`, `chrome`, `srodowisko`, `tesseract`, `pobieracz`, `mozg_sesji`, `straz_omp`, `manimgx`, `venvy`, `hermes`, `sprzatanie_kart` (jak pliki w `jarvo/`) i `system` (zachowanie biblioteki standardowej Pythona: ścieżki, katalog domowy, `shutil.which`) |
 | [`jarvo-py`](jarvo-py) | moduł natywny `jarvo_rdzen` (PyO3, stabilne ABI od Pythona 3.11) w pakiecie jako `jarvo/jarvo_rdzen.abi3.so` (Windows `.pyd`); `jarvo/sciezki.py`, `przenosne.py`, `manifest.py`, `chrome.py`, `srodowisko.py`, `tesseract.py`, `pobieracz.py`, `mozg_sesji.py`, `straz_omp.py`, `manimgx.py`, `venvy.py`, `hermes.py` i `sprzatanie_kart.py` re-eksportują jego podmoduły |
 | [`jarvo`](jarvo) | binarka polecenia `jarvo`; na razie tylko `jarvo version` (ten sam wiersz co w Pythonie) |
+| [`jarvo-komputer`](jarvo-komputer) | usługa Chromium, bramka MCP i obsługa wtyczek `jarvo-komputer` i `jarvo-przegladarka` |
 
 Wersję Rusta przypina [`rust-toolchain.toml`](rust-toolchain.toml) (rustup pobiera ją sam), zależności `Cargo.lock`.
 
@@ -51,7 +52,7 @@ Skrót (`python scripts/rdzen.py skrot`) to SHA-256 listy `<sha256 pliku>  <ści
 liczony tak samo z checkoutu i z archiwum wersji: commit, który nie rusza `rust/`, używa tej samej paczki. Wydanie
 buduje [`rdzen.yml`](../.github/workflows/rdzen.yml) przy pushu na `main` albo `rust` ze zmianą w `rust/`:
 na 5 platformach (`linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64`, `windows-arm64`) moduł i binarka,
-`cargo test`, import modułu, potem pliki `jarvo_rdzen-<platforma>.<so|pyd>`, `jarvo-<platforma>[.exe]` i `SUMY.txt`.
+`cargo test`, import modułu, potem pliki `jarvo_rdzen-<platforma>.<so|pyd>`, `jarvo-<platforma>[.exe]`, `jarvo-komputer-<platforma>[.exe]` i `SUMY.txt`.
 
 `zapewnij` wołają: bootstrap (`jarvo/bootstrap/install.sh`, `install.ps1`) na nowym kodzie przed instalatorem,
 `jarvo update` na kodzie nowej wersji przed jej instalatorem (błąd = koniec bez przełączenia), `jarvo/start.py`, gdy
@@ -122,9 +123,7 @@ Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
 * `hq/plugin/rozmowy.py`: `jarvo.jarvo_rdzen.hq_rozmowy`.
 * `hq/plugin/scalanie.py`: `jarvo.jarvo_rdzen.hq_scalanie`.
 
-* `komputer/cdp.py`: `jarvo.jarvo_rdzen.komputer_cdp`.
-* `komputer/kanal.py`: `jarvo.jarvo_rdzen.komputer_kanal`.
-* `komputer/plugin/sciezki.py`: `jarvo.jarvo_rdzen.komputer_sciezki`.
+* Komputer używa bezpośrednio `komputer_cdp`, `komputer_kanal`, `komputer_sciezki` i `infra_zasady` z rdzenia. `cargo build --release -p jarvo-komputer` buduje program bez Pythona. Do prób pytest zbuduj dodatkowo `cargo build -p jarvo-komputer --features proby` i ustaw `JARVO_KOMPUTER_PROBY` na pełną ścieżkę programu z `target/debug`. Wydanie nie zawiera styków testowych.
 * `wiedza/plugin/flota_teraz.py`: `jarvo.jarvo_rdzen.wiedza_flota_teraz`.
 * `wiedza/plugin/ksiega_bledow.py`: `jarvo.jarvo_rdzen.wiedza_ksiega_bledow`.
 * `wiedza/plugin/linki.py`: `jarvo.jarvo_rdzen.wiedza_linki`.

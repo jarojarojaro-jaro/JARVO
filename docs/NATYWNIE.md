@@ -360,7 +360,7 @@ autostart systemu (Harmonogram zadań / LaunchAgent / systemd --user)
        │          └─ pracownicy kanbana: python -m hermes_cli.main -p <agent> --cli ... chat -q   (bez -P, cwd karty)
        ├─ panel:  python -P -m hermes_cli.main dashboard --host 127.0.0.1 --port 9119 --no-open --skip-build
        │          HERMES_WEB_DIST; jarvo-hq: silnik rozmów, podgląd :9120, rendery i konwersje
-       ├─ komputer (gdy włączony): <python Jarva> -I -X utf8 <app>/komputer/usluga.py --korzen <root> --zastap
+       ├─ komputer (gdy włączony): <app>/jarvo/jarvo-komputer usluga --korzen <root> --zastap
        │          przeglądarka Jarva (CfT, CDP przez potok) + wejście z zasadami + proxy filtrujące
        ├─ wektory: <venv narzędzi>/python -I -X utf8 <app>/wiedza/wektory.py serwuj (model e5-small, HTTP 127.0.0.1
        │          z tokenem w <dane>/jarvo/state/wektory.json; przypomnienia skarbca po znaczeniu, docs/WIEDZA.md §7)
@@ -387,7 +387,7 @@ Polityka nadzorcy:
 - Logi stdout i stderr usług w `<logi>/<nazwa>.log`: na Windows uchwyt tylko do dopisywania z FILE_SHARE_READ, WRITE i DELETE (ctypes z biblioteki standardowej, nie pywin32), rotacja „kopiuj i przytnij” do 3 kopii po 10 MB; dziennik nadzorcy `<logi>/nadzorca.log`.
 - Kanał sterowania (multiprocessing.connection, wiadomości JSON, nigdy pickle): named pipe `\\.\pipe\jarvo-nadzorca-<skrót korzenia>` z DACL tylko dla użytkownika i bez klientów zdalnych (Windows), gniazdo `<stan>/nadzorca.sock` 0600 w katalogu 0700 (POSIX). Klucz `<stan>/nadzorca.klucz` jest nowy przy każdym starcie; połączenie, wymiana klucza (HMAC) i odpowiedź mają limit czasu po obu stronach. Polecenia kanału: status, restart, stop (wołają je `jarvo status`, `jarvo down` i instalator).
 - Gotowość: brama = odpowiedź na `identify` przez jej potok sterujący, a gdy `<dane>/.env` włącza API (`API_SERVER_KEY`), także `GET /health` na porcie API (po restarcie brama najpierw łączy platformy; `doctor` w tej przerwie widział API bez odpowiedzi); panel = /api/status z `hermes_home` równym HERMES_HOME Jarva (cudzy dashboard się nie liczy; za bramką logowania nadzorcy wystarcza `auth_required`, a instalator i `jarvo status` porównują `install_id`). Gotową usługę sprawdzamy dalej co 30 s, tylko do raportu. Puls: `<stan>/nadzorca.json` zapisywany przy każdej zmianie i co najmniej co 30 s (pole `zapisano`).
-- Gotowość Komputera: odpowiedź na `stan` na kanale `ster` usługi (komputer/kanal.py). `jarvo status` pokazuje usługę `komputer` razem z resztą: `wylaczona` albo `dziala` z PID-em.
+- Gotowość Komputera: odpowiedź na `stan` na kanale `ster` usługi (jarvo_rdzen::komputer_kanal). `jarvo status` pokazuje usługę `komputer` razem z resztą: `wylaczona` albo `dziala` z PID-em.
 - Procesy potomne Hermesa (pracownicy kanbana, slash worker panelu, TUI) startują jako `python -m …` bez -P, z katalogu roboczego rodzica (dla bramy i panelu `<dane>`): ryzyko Z36.
 
 Autostart (jarvo/autostart.py, `jarvo autostart on/off/status`; każde włączenie trafia przed zmianą do dziennika zmian hosta):
