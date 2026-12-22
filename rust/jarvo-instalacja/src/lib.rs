@@ -1,3 +1,5 @@
+#![allow(clippy::type_complexity)]
+
 //! Natywny adapter Instalatora Jarva: `jarvo instaluj` bez Pythona i PyO3.
 //!
 //! Instalator (`jarvo_rdzen::instalator::Stan`) dostaje tu prawdziwy `Swiat`: system i procesy z rdzenia,

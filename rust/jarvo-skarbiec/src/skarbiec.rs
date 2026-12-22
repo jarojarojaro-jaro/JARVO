@@ -572,7 +572,7 @@ pub fn nazwa_pliku(tytul: &str) -> String {
     }
     let s = sklejone.trim_matches(|c| c == ' ' || c == '.' || c == '-');
     let s: String = s.chars().take(70).collect();
-    let s = s.trim_end_matches(|c| c == ' ' || c == '.' || c == '-');
+    let s = s.trim_end_matches([' ', '.', '-']);
     let s = if s.is_empty() { "notatka" } else { s };
     if urzadzenie_windows(s) {
         format!("{s} (notatka)")
@@ -586,7 +586,7 @@ pub fn nieprzenosna(czesc: &str) -> Option<&'static str> {
     if urzadzenie_windows(czesc) {
         return Some("nazwa urządzenia Windows");
     }
-    if czesc != czesc.trim_end_matches(|c| c == '.' || c == ' ') {
+    if czesc != czesc.trim_end_matches(['.', ' ']) {
         return Some("kropka albo spacja na końcu (Windows ją obetnie)");
     }
     if czesc.nfc().collect::<String>() != czesc {
@@ -832,7 +832,7 @@ pub fn streszczenie_tresci(tresc: &str, od: usize) -> String {
             if s.is_empty() {
                 continue;
             }
-            let s = s.trim_start_matches(|c| matches!(c, '-' | '*' | '•' | ' '));
+            let s = s.trim_start_matches(['-', '*', '•', ' ']);
             czesci.push(bez_markdown(s.trim()));
         }
         return czesci.join(" ");
@@ -1318,47 +1318,46 @@ impl Skarbiec {
     pub fn wczytaj(&self, rel: &str) -> Result<Notatka, Blad> {
         if let Some((baza, sekcja)) = rel.split_once('#') {
             let n = self.wczytaj(baza)?;
-            if !sekcja_is_empty(sekcja) {
-                if let Some(s) = wytnij_sekcje(&n, sekcja) {
-                    return Ok(s);
-                }
+            if !sekcja_is_empty(sekcja)
+                && let Some(s) = wytnij_sekcje(&n, sekcja)
+            {
+                return Ok(s);
             }
             return Ok(n);
         }
         let mut p = self.plik(rel)?;
-        if !p.exists() {
-            if let Some(rodzic) = p.parent()
-                && rodzic.is_dir()
-            {
-                let klucz = p.file_name().map(|n| zloz(&n.to_string_lossy())).unwrap_or_default();
-                if let Ok(wpisy) = fs::read_dir(rodzic) {
-                    let mut kandydaci: Vec<PathBuf> = wpisy
-                        .flatten()
-                        .map(|w| w.path())
-                        .filter(|q| {
-                            q.file_name()
-                                .and_then(|n| n.to_str())
-                                .is_some_and(|n| n.ends_with(".md"))
-                        })
-                        .collect();
-                    kandydaci.sort();
-                    for q in kandydaci {
-                        let nazwa = q
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_default();
-                        if zloz(&nazwa) == klucz {
-                            p = q;
-                            break;
-                        }
+        if !p.exists()
+            && let Some(rodzic) = p.parent()
+            && rodzic.is_dir()
+        {
+            let klucz = p.file_name().map(|n| zloz(&n.to_string_lossy())).unwrap_or_default();
+            if let Ok(wpisy) = fs::read_dir(rodzic) {
+                let mut kandydaci: Vec<PathBuf> = wpisy
+                    .flatten()
+                    .map(|w| w.path())
+                    .filter(|q| {
+                        q.file_name()
+                            .and_then(|n| n.to_str())
+                            .is_some_and(|n| n.ends_with(".md"))
+                    })
+                    .collect();
+                kandydaci.sort();
+                for q in kandydaci {
+                    let nazwa = q
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default();
+                    if zloz(&nazwa) == klucz {
+                        p = q;
+                        break;
                     }
                 }
             }
         }
-        if !p.exists() {
-            if let Some(nowa) = self.przekierowanie(rel)? {
-                p = self.plik(&nowa)?;
-            }
+        if !p.exists()
+            && let Some(nowa) = self.przekierowanie(rel)?
+        {
+            p = self.plik(&nowa)?;
         }
         let dane = fs::read(&p).map_err(|e| Blad::systemu(e, &p))?;
         let tekst = String::from_utf8_lossy(&dane);
@@ -1772,7 +1771,7 @@ fn ostatnia_noc(teraz: f64) -> f64 {
         .and_hms_opt(KOMPILACJA_NOC.0 as u32, KOMPILACJA_NOC.1 as u32, 0)
         .unwrap_or_else(|| chwila.naive_local());
     if noc > chwila.naive_local() {
-        noc = noc - chrono::Duration::days(1);
+        noc -= chrono::Duration::days(1);
     }
     match Local.from_local_datetime(&noc) {
         LocalResult::Single(t) => t.timestamp() as f64,

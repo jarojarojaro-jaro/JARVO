@@ -17,8 +17,8 @@ use jarvo_rdzen::system;
 
 use crate::mapa;
 use crate::util::{
-    self, BladBudowy, Env, Wynik, as_posix, czytaj_tekst, jako_tekst, parsuj_yaml, pole, pole_or_tekst,
-    pole_str, prawda, rowne_py, sciezka_resolve, wczytaj_yaml, wyjscie,
+    self, BladBudowy, Env, Wynik, as_posix, czytaj_tekst, jako_tekst, parsuj_yaml, pole, pole_or_tekst, pole_str,
+    prawda, rowne_py, sciezka_resolve, wczytaj_yaml, wyjscie,
 };
 
 pub const NAKLADKA_ENV: &str = "JARVO_NAKLADKA";
@@ -35,11 +35,8 @@ pub const ZASADY_FILE: &str = "ZASADY.md";
 pub const KRYTYCZNE_FILE: &str = "KRYTYCZNE.md";
 pub const ODDAJ_MARKER: &str = "<!-- Jarvo:ODDAJ -->";
 pub const WLASCICIEL_KLUCZ_ODMIANY: &str = "odmiana";
-pub const WLASCICIEL_DOMYSLNIE: [(&str, &str); 3] = [
-    ("imie", "właściciel"),
-    ("marka", ""),
-    ("cel", "jego firma ma rosnąć"),
-];
+pub const WLASCICIEL_DOMYSLNIE: [(&str, &str); 3] =
+    [("imie", "właściciel"), ("marka", ""), ("cel", "jego firma ma rosnąć")];
 pub const WLASCICIEL_ODMIANA: [(&str, &str); 4] = [
     ("d", "właściciela"),
     ("c", "właścicielowi"),
@@ -69,8 +66,7 @@ static RE_CALIBRATION_COMMENT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)<!--.*?-->").expect("wzorzec komentarza"));
 static RE_NAGLOWEK_SEKCJI: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^### ").expect("wzorzec nagłówka sekcji"));
-static RE_DYSK: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[A-Za-z]:").expect("wzorzec dysku"));
+static RE_DYSK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z]:").expect("wzorzec dysku"));
 
 /// Układ instalacji używany przez build (pola `Uklad` z `scripts/build.py`, ścieżki zawsze z `/`).
 #[derive(Debug, Clone)]
@@ -359,11 +355,9 @@ impl Fleet {
 
     pub fn fallback(&self) -> Option<Value> {
         let models = pole(&self.raw, "models")?;
-        let fb = pole(models, "fallback")?.get(&self.provider())?;
+        let fb = pole(models, "fallback")?.get(self.provider())?;
         let obj = fb.as_object()?;
-        if prawda(obj.get("provider").unwrap_or(&Value::Null))
-            && prawda(obj.get("model").unwrap_or(&Value::Null))
-        {
+        if prawda(obj.get("provider").unwrap_or(&Value::Null)) && prawda(obj.get("model").unwrap_or(&Value::Null)) {
             Some(Value::Object(obj.clone()))
         } else {
             None
@@ -390,12 +384,14 @@ impl Fleet {
             let Some(zestaw) = presets.get(&chosen).and_then(Value::as_object) else {
                 let mut nazwy: Vec<String> = presets.keys().cloned().collect();
                 nazwy.sort();
-                let lista = if nazwy.is_empty() { "pusto".to_owned() } else { nazwy.join(", ") };
+                let lista = if nazwy.is_empty() {
+                    "pusto".to_owned()
+                } else {
+                    nazwy.join(", ")
+                };
                 return Err(BladBudowy::Rdzen(Blad::komunikat(
                     Rodzaj::ZlaWartosc,
-                    format!(
-                        "JARVO_MODEL_PROVIDER={chosen}: brak zestawu w fleet.yaml (models.presets: {lista})"
-                    ),
+                    format!("JARVO_MODEL_PROVIDER={chosen}: brak zestawu w fleet.yaml (models.presets: {lista})"),
                 )));
             };
             models.insert("provider".to_owned(), Value::String(chosen.clone()));
@@ -409,10 +405,10 @@ impl Fleet {
         for tier in klucze_tierow {
             let zmienna = format!("JARVO_MODEL_{}", tier.to_uppercase());
             let wartosc = env.get(&zmienna).unwrap_or("").trim().to_owned();
-            if !wartosc.is_empty() {
-                if let Some(Value::Object(tiers)) = models.get_mut("tiers") {
-                    tiers.insert(tier, Value::String(wartosc));
-                }
+            if !wartosc.is_empty()
+                && let Some(Value::Object(tiers)) = models.get_mut("tiers")
+            {
+                tiers.insert(tier, Value::String(wartosc));
             }
         }
         let biezacy = models.get("provider").map(jako_tekst).unwrap_or_default();
@@ -481,13 +477,13 @@ impl Fleet {
         if !wlasny && (chosen.is_empty() || (chosen != biezacy && !presets.contains_key(&chosen))) {
             return false;
         }
-        if let Some(nad) = choice.get("nad") {
-            if !matches!(nad, Value::Null) {
-                let nad_tekst = jako_tekst(nad);
-                let obecny = env.get("JARVO_MODEL_PROVIDER").unwrap_or("").trim();
-                if nad_tekst.trim() != obecny {
-                    return false;
-                }
+        if let Some(nad) = choice.get("nad")
+            && !matches!(nad, Value::Null)
+        {
+            let nad_tekst = jako_tekst(nad);
+            let obecny = env.get("JARVO_MODEL_PROVIDER").unwrap_or("").trim();
+            if nad_tekst.trim() != obecny {
+                return false;
             }
         }
         if wlasny {
@@ -509,11 +505,7 @@ impl Fleet {
     }
 
     pub fn aktywni(&self) -> Vec<Agent> {
-        self.agents
-            .iter()
-            .filter(|a| a.status == "active")
-            .cloned()
-            .collect()
+        self.agents.iter().filter(|a| a.status == "active").cloned().collect()
     }
 
     pub fn model_for(&self, tier: &str) -> Wynik<String> {
@@ -559,10 +551,10 @@ impl Fleet {
             }
             let mut wpis = Map::new();
             for klucz in ["api", "key_env", "transport", "models"] {
-                if let Some(v) = d.get(klucz) {
-                    if prawda(v) {
-                        wpis.insert(klucz.to_owned(), v.clone());
-                    }
+                if let Some(v) = d.get(klucz)
+                    && prawda(v)
+                {
+                    wpis.insert(klucz.to_owned(), v.clone());
                 }
             }
             out.insert(n, Value::Object(wpis));
@@ -583,16 +575,8 @@ impl Fleet {
 
     pub fn model_agenta(&self, agent: &Agent) -> Wynik<(String, String)> {
         if self.wlasny_aktywny(agent) {
-            let dostawca = agent
-                .model_wlasny
-                .get("provider")
-                .map(jako_tekst)
-                .unwrap_or_default();
-            let model = agent
-                .model_wlasny
-                .get("default")
-                .map(jako_tekst)
-                .unwrap_or_default();
+            let dostawca = agent.model_wlasny.get("provider").map(jako_tekst).unwrap_or_default();
+            let model = agent.model_wlasny.get("default").map(jako_tekst).unwrap_or_default();
             return Ok((dostawca, model));
         }
         Ok((self.provider(), self.model_for(&agent.model_tier)?))
@@ -603,16 +587,13 @@ impl Fleet {
         if self.wlasny_aktywny(agent) {
             let mut m = Map::new();
             m.insert("provider".to_owned(), Value::String(self.provider()));
-            m.insert(
-                "model".to_owned(),
-                Value::String(self.model_for(&agent.model_tier)?),
-            );
+            m.insert("model".to_owned(), Value::String(self.model_for(&agent.model_tier)?));
             out.push(Value::Object(m));
         }
-        if let Some(fb) = self.fallback() {
-            if !out.iter().any(|x| rowne_py(x, &fb)) {
-                out.push(fb);
-            }
+        if let Some(fb) = self.fallback()
+            && !out.iter().any(|x| rowne_py(x, &fb))
+        {
+            out.push(fb);
         }
         let wlasny_provider = agent.model_wlasny.get("provider").map(jako_tekst);
         for (nazwa, d) in self.dostawcy() {
@@ -662,11 +643,7 @@ fn katalog_env(env: &Env, zmienna: &str) -> Wynik<Option<PathBuf>> {
         return Ok(None);
     }
     let p = util::rozwin_i_resolve(&wartosc)?;
-    if p.is_dir() {
-        Ok(Some(p))
-    } else {
-        Ok(None)
-    }
+    if p.is_dir() { Ok(Some(p)) } else { Ok(None) }
 }
 
 fn plik_nakladki(n: &Path, nazwa: &str, klucze: &[&str]) -> Wynik<Map<String, Value>> {
@@ -684,11 +661,7 @@ fn plik_nakladki(n: &Path, nazwa: &str, klucze: &[&str]) -> Wynik<Map<String, Va
             kl.join(", ")
         ));
     };
-    let mut obce: Vec<String> = mapa
-        .keys()
-        .filter(|k| !klucze.iter().any(|x| *x == k.as_str()))
-        .cloned()
-        .collect();
+    let mut obce: Vec<String> = mapa.keys().filter(|k| !klucze.contains(&k.as_str())).cloned().collect();
     if !obce.is_empty() {
         obce.sort();
         let mut kl = klucze.to_vec();
@@ -727,11 +700,7 @@ fn wlasni_agenci(
         Value::Null
     };
     let wpisy = match &dane {
-        Value::Object(m) => m
-            .get("agents")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default(),
+        Value::Object(m) => m.get("agents").and_then(Value::as_array).cloned().unwrap_or_default(),
         _ => Vec::new(),
     };
     let mut out = Vec::new();
@@ -741,13 +710,13 @@ fn wlasni_agenci(
             _ => String::new(),
         };
         let mut a: Option<Agent> = None;
-        if RE_WLASNY_NAZWA.is_match(&nazwa) {
-            if let Some(m) = entry.as_object() {
-                let mut m = m.clone();
-                m.insert("kind".to_owned(), Value::String("specialist".to_owned()));
-                m.insert("status".to_owned(), Value::String("active".to_owned()));
-                a = _agent(app, &Value::Object(m), Some(katalog), true).ok();
-            }
+        if RE_WLASNY_NAZWA.is_match(&nazwa)
+            && let Some(m) = entry.as_object()
+        {
+            let mut m = m.clone();
+            m.insert("kind".to_owned(), Value::String("specialist".to_owned()));
+            m.insert("status".to_owned(), Value::String("active".to_owned()));
+            a = _agent(app, &Value::Object(m), Some(katalog), true).ok();
         }
         let powod = match &a {
             None => "zła nazwa albo wpis".to_owned(),
@@ -835,7 +804,7 @@ pub fn load_fleet(
         }
         let odmiana = wlasciciel
             .remove(WLASCICIEL_KLUCZ_ODMIANY)
-            .filter(|v| prawda(v))
+            .filter(prawda)
             .unwrap_or_else(|| Value::Object(Map::new()));
         let dozwolone: HashSet<&str> = WLASCICIEL_DOMYSLNIE.iter().map(|(k, _)| *k).collect();
         if wlasciciel.keys().any(|k| !dozwolone.contains(k.as_str())) {
@@ -923,7 +892,11 @@ pub fn load_fleet(
             if !klucze_ok || !dostawcy.contains(&provider) {
                 let mut nazwy: Vec<String> = dostawcy.iter().cloned().collect();
                 nazwy.sort();
-                let lista = if nazwy.is_empty() { "pusto".to_owned() } else { nazwy.join(", ") };
+                let lista = if nazwy.is_empty() {
+                    "pusto".to_owned()
+                } else {
+                    nazwy.join(", ")
+                };
                 return wyjscie(format!(
                     "agent {}: `model` to {{provider, default}} z dostawcą z models.dostawcy ({lista})",
                     a.name
@@ -969,10 +942,7 @@ pub fn load_lock(app: &Path, env: &Env, nakladka: Option<Option<&Path>>) -> Wyni
             "skills.lock.yaml: agents to nie mapa",
         )));
     };
-    let nakladka_nazwa = n
-        .as_ref()
-        .map(|p| p.display().to_string())
-        .unwrap_or_default();
+    let nakladka_nazwa = n.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
     for (agent, entries) in wpisy {
         if agenci.contains_key(&agent) {
             return wyjscie(format!(
@@ -1036,11 +1006,7 @@ pub fn skille_z_locka(lock: &Value, agent: &str) -> Vec<String> {
         .iter()
         .filter_map(|e| {
             let dest = pole_str(e, "dest")?;
-            if w_nakladce(dest) {
-                None
-            } else {
-                Some(nazwa_dest(dest))
-            }
+            if w_nakladce(dest) { None } else { Some(nazwa_dest(dest)) }
         })
         .collect()
 }
@@ -1317,16 +1283,12 @@ pub fn zadania_cron_floty(fleet: &Fleet) -> Wynik<Vec<Map<String, Value>>> {
                     .map(jako_tekst)
                     .unwrap_or_default();
                 if n.is_empty() {
-                    pole(z, "id")
-                        .filter(|v| prawda(v))
-                        .map(jako_tekst)
-                        .unwrap_or_default()
+                    pole(z, "id").filter(|v| prawda(v)).map(jako_tekst).unwrap_or_default()
                 } else {
                     n
                 }
             };
-            let wlaczona =
-                !matches!(pole(z, "enabled"), Some(Value::Bool(false))) && a.marka.is_empty();
+            let wlaczona = !matches!(pole(z, "enabled"), Some(Value::Bool(false))) && a.marka.is_empty();
             let mut m = Map::new();
             m.insert("nazwa".to_owned(), Value::String(nazwa));
             m.insert("kiedy".to_owned(), Value::String(jako_tekst(schedule)));
@@ -1356,10 +1318,7 @@ pub fn sciezki_mapy(tokeny: &[(String, String)], agent: &str) -> Vec<(String, St
         ("robocze".to_owned(), tok("WORKSPACES_DIR")),
         ("od właściciela".to_owned(), tok("INBOX_DIR")),
         ("mój profil".to_owned(), profil.clone()),
-        (
-            "pamięć (MEMORY.md, USER.md)".to_owned(),
-            format!("{profil}/memories"),
-        ),
+        ("pamięć (MEMORY.md, USER.md)".to_owned(), format!("{profil}/memories")),
         ("skrypty".to_owned(), format!("{profil}/scripts")),
     ]
 }
@@ -1400,10 +1359,7 @@ pub fn tokeny_wlasciciela(fleet: &Fleet) -> Vec<(String, String)> {
             w.insert(k.clone(), Value::String(czysty(v)));
         }
     }
-    let dane_imie = fleet
-        .wlasciciel
-        .get("imie")
-        .is_some_and(prawda);
+    let dane_imie = fleet.wlasciciel.get("imie").is_some_and(prawda);
     let podane = fleet
         .wlasciciel
         .get(WLASCICIEL_KLUCZ_ODMIANY)
@@ -1416,11 +1372,7 @@ pub fn tokeny_wlasciciela(fleet: &Fleet) -> Vec<(String, String)> {
     let mut out = Vec::new();
     out.push(("WLASCICIEL".to_owned(), imie.clone()));
     for (k, domyslna) in WLASCICIEL_ODMIANA {
-        let z_podanego = podane
-            .get(k)
-            .filter(|v| prawda(v))
-            .map(czysty)
-            .unwrap_or_default();
+        let z_podanego = podane.get(k).filter(|v| prawda(v)).map(czysty).unwrap_or_default();
         let forma = if !z_podanego.is_empty() {
             z_podanego
         } else if dane_imie {
@@ -1484,10 +1436,7 @@ pub fn wydziel_koniec(soul: &str) -> (String, String) {
 
 /// `fleetlib.render_handoff_table(fleet, agent)`.
 pub fn render_handoff_table(fleet: &Fleet, agent: &Agent) -> String {
-    let mut rows = vec![
-        "| Sygnał | Właściwy agent |".to_owned(),
-        "|---|---|".to_owned(),
-    ];
+    let mut rows = vec!["| Sygnał | Właściwy agent |".to_owned(), "|---|---|".to_owned()];
     for a in fleet.aktywni() {
         if a.name == agent.name || a.name == fleet.orchestrator() || a.kind != "specialist" {
             continue;
@@ -1497,10 +1446,7 @@ pub fn render_handoff_table(fleet: &Fleet, agent: &Agent) -> String {
         } else {
             a.description.clone()
         };
-        rows.push(format!(
-            "| {sygnal} | `{}` ({} {}) |",
-            a.name, a.emoji, a.title
-        ));
+        rows.push(format!("| {sygnal} | `{}` ({} {}) |", a.name, a.emoji, a.title));
     }
     rows.push(format!(
         "| kilka etapów, kilku agentów, decyzje po drodze | `{}` (misja) |",
@@ -1513,12 +1459,12 @@ pub fn render_handoff_table(fleet: &Fleet, agent: &Agent) -> String {
 pub fn w_repo_albo_nakladce(app: &Path, env: &Env, rel: &str) -> Wynik<PathBuf> {
     let p = app.join(rel);
     let n = katalog_nakladki(env)?;
-    if !p.exists() {
-        if let Some(n) = n {
-            let w_n = n.join(rel);
-            if w_n.exists() {
-                return Ok(w_n);
-            }
+    if !p.exists()
+        && let Some(n) = n
+    {
+        let w_n = n.join(rel);
+        if w_n.exists() {
+            return Ok(w_n);
         }
     }
     Ok(p)
@@ -1571,10 +1517,7 @@ pub fn sciezki_floty(fleet: &Fleet, u: &UkladBudowy) -> Wynik<Vec<(String, Strin
                 system::repr_napisu(&rel),
             ));
         }
-        out.push((
-            token.to_owned(),
-            format!("{}/{rel}", u.dane.trim_end_matches('/')),
-        ));
+        out.push((token.to_owned(), format!("{}/{rel}", u.dane.trim_end_matches('/'))));
     }
     out.push(("REPO_DIR".to_owned(), u.repo.clone()));
     out.push(("BUILD_DIR".to_owned(), u.build.clone()));
@@ -1610,13 +1553,14 @@ pub fn base_tokens(
     } else {
         fleet.model_for(&agent.delegation_tier)?
     };
-    let mut out = Vec::new();
-    out.push(("PROVIDER".to_owned(), provider));
-    out.push(("MODEL".to_owned(), model));
-    out.push(("DELEGATION_MODEL".to_owned(), delegation_model));
-    out.push(("MODEL_FRONTIER".to_owned(), fleet.model_for("frontier")?));
-    out.push(("MODEL_STRONG".to_owned(), fleet.model_for("strong")?));
-    out.push(("MODEL_FAST".to_owned(), fleet.model_for("fast")?));
+    let mut out = vec![
+        ("PROVIDER".to_owned(), provider),
+        ("MODEL".to_owned(), model),
+        ("DELEGATION_MODEL".to_owned(), delegation_model),
+        ("MODEL_FRONTIER".to_owned(), fleet.model_for("frontier")?),
+        ("MODEL_STRONG".to_owned(), fleet.model_for("strong")?),
+        ("MODEL_FAST".to_owned(), fleet.model_for("fast")?),
+    ];
     let tz = shared
         .and_then(|m| m.get("timezone"))
         .map(jako_tekst)
@@ -1817,15 +1761,15 @@ pub fn zakazy(deny: &[String], fleet: &Fleet, u: &UkladBudowy) -> Wynik<Vec<Stri
 
 /// `build.py: ustaw_glos(cfg, u)`.
 pub fn ustaw_glos(cfg: &mut Map<String, Value>, u: &UkladBudowy) {
-    if let Some(Value::Object(tts)) = cfg.get_mut("tts") {
-        if let Some(Value::Object(providers)) = tts.get_mut("providers") {
-            for dostawca in providers.values_mut() {
-                if let Value::Object(m) = dostawca {
-                    if let Some(Value::String(cmd)) = m.get("command") {
-                        let nowe = polecenie_programu(cmd, u);
-                        m.insert("command".to_owned(), Value::String(nowe));
-                    }
-                }
+    if let Some(Value::Object(tts)) = cfg.get_mut("tts")
+        && let Some(Value::Object(providers)) = tts.get_mut("providers")
+    {
+        for dostawca in providers.values_mut() {
+            if let Value::Object(m) = dostawca
+                && let Some(Value::String(cmd)) = m.get("command")
+            {
+                let nowe = polecenie_programu(cmd, u);
+                m.insert("command".to_owned(), Value::String(nowe));
             }
         }
     }
@@ -1904,10 +1848,7 @@ pub fn ustaw_natywnie(cfg: &mut Map<String, Value>, _fleet: &Fleet, u: &UkladBud
         let dir = if agent.is_empty() {
             "przegladarka/profil".to_owned()
         } else {
-            format!(
-                "{}/profiles/{agent}/przegladarka/profil",
-                u.dane.trim_end_matches('/')
-            )
+            format!("{}/profiles/{agent}/przegladarka/profil", u.dane.trim_end_matches('/'))
         };
         browser.insert("user_data_dir".to_owned(), Value::String(dir));
     }
@@ -1916,10 +1857,8 @@ pub fn ustaw_natywnie(cfg: &mut Map<String, Value>, _fleet: &Fleet, u: &UkladBud
     if !matches!(cfg.get("approvals"), Some(Value::Object(_))) {
         cfg.insert("approvals".to_owned(), Value::Object(Map::new()));
     }
-    if czat {
-        if let Some(Value::Object(appr)) = cfg.get_mut("approvals") {
-            appr.insert("mode".to_owned(), Value::String("manual".to_owned()));
-        }
+    if czat && let Some(Value::Object(appr)) = cfg.get_mut("approvals") {
+        appr.insert("mode".to_owned(), Value::String("manual".to_owned()));
     }
     ustaw_bezpieczenstwo(cfg);
 }

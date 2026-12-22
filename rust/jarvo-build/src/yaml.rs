@@ -1335,10 +1335,7 @@ fn czy_plain(s: &str) -> bool {
             return false;
         }
     }
-    if czy_typ_yaml(s) {
-        return false;
-    }
-    true
+    !czy_typ_yaml(s)
 }
 
 fn escapuj_double(s: &str) -> String {
@@ -1717,10 +1714,7 @@ mod testy {
             ]
         );
 
-        let v = parsuj(
-            "x: {a: 1, b, c: 2, \"d\", e: https://example.com/a/b, f: [1, 2], g: {h: 3, i}}\n",
-        )
-        .unwrap();
+        let v = parsuj("x: {a: 1, b, c: 2, \"d\", e: https://example.com/a/b, f: [1, 2], g: {h: 3, i}}\n").unwrap();
         assert_eq!(
             v,
             json!({
@@ -1742,10 +1736,7 @@ mod testy {
     #[test]
     fn flow_mapa_dwukropek_i_bledy_jak_pyyaml() {
         assert_eq!(parsuj("x: {a:1}").unwrap(), json!({"x": {"a:1": null}}));
-        assert_eq!(
-            parsuj("x: {a: 1, b:}").unwrap(),
-            json!({"x": {"a": 1, "b": null}})
-        );
+        assert_eq!(parsuj("x: {a: 1, b:}").unwrap(), json!({"x": {"a": 1, "b": null}}));
         assert_eq!(
             parsuj("x: {a: 1, b: , c: 2}").unwrap(),
             json!({"x": {"a": 1, "b": null, "c": 2}})
@@ -1765,11 +1756,7 @@ mod testy {
     #[test]
     fn wczytuje_konfiguracje_wszystkich_profili() {
         let profiles = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../profiles");
-        assert!(
-            profiles.is_dir(),
-            "brak katalogu profili: {}",
-            profiles.display()
-        );
+        assert!(profiles.is_dir(), "brak katalogu profili: {}", profiles.display());
         let mut katalogi: Vec<std::path::PathBuf> = std::fs::read_dir(&profiles)
             .unwrap()
             .map(|wpis| wpis.unwrap().path())
@@ -1783,8 +1770,7 @@ mod testy {
                 if !sciezka.is_file() {
                     continue;
                 }
-                let dane = wczytaj_plik(&sciezka)
-                    .unwrap_or_else(|e| panic!("{}: {e}", sciezka.display()));
+                let dane = wczytaj_plik(&sciezka).unwrap_or_else(|e| panic!("{}: {e}", sciezka.display()));
                 assert!(dane.is_object(), "{}: oczekiwano mapy", sciezka.display());
                 if nazwa == "toolbox.yaml" {
                     let narzedzia = dane["tools"].as_array().expect("toolbox: lista narzędzi");

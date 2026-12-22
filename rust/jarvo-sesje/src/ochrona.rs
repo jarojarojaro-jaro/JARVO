@@ -16,9 +16,8 @@ static SEKRETY_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&wzor).expect("wzorzec sekretów")
 });
 
-static BEARER_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(bearer|basic)(\s+)[A-Za-z0-9._~+/-]{8,}=*").expect("wzorzec Bearer")
-});
+static BEARER_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(bearer|basic)(\s+)[A-Za-z0-9._~+/-]{8,}=*").expect("wzorzec Bearer"));
 
 static PRZYPISANIE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -86,9 +85,15 @@ mod testy {
 
     #[test]
     fn utajnij_krok_dodatkowe_wzorce() {
-        assert_eq!(utajnij_krok("Authorization: Bearer abcdefgh12345678"), "Authorization: Bearer [ukryte]");
+        assert_eq!(
+            utajnij_krok("Authorization: Bearer abcdefgh12345678"),
+            "Authorization: Bearer [ukryte]"
+        );
         assert_eq!(utajnij_krok("API_KEY=abcdef123456"), "API_KEY=[ukryte]");
         assert_eq!(utajnij_krok("max_tokens: 4096"), "max_tokens: 4096");
-        assert_eq!(utajnij_krok("https://user:haslo@example.com/x"), "https://user:[ukryte]@example.com/x");
+        assert_eq!(
+            utajnij_krok("https://user:haslo@example.com/x"),
+            "https://user:[ukryte]@example.com/x"
+        );
     }
 }

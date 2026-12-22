@@ -175,10 +175,10 @@ pub fn usun_prompt(plik: &Path) -> Result<(), Blad> {
 
 /// Katalog roboczy procesu: `w.cwd`, gdy istnieje, inaczej `Path.home()`.
 pub fn cwd(w_cwd: Option<&Path>) -> Result<PathBuf, Blad> {
-    if let Some(p) = w_cwd {
-        if p.is_dir() {
-            return Ok(system::pathlib(p.as_os_str()));
-        }
+    if let Some(p) = w_cwd
+        && p.is_dir()
+    {
+        return Ok(system::pathlib(p.as_os_str()));
     }
     system::dom()
 }
@@ -668,10 +668,7 @@ impl Proces {
         if let Some(k) = s.kod {
             return Some(k);
         }
-        let wynik = match s.dziecko.as_mut() {
-            Some(d) => Some(d.try_wait()),
-            None => None,
-        };
+        let wynik = s.dziecko.as_mut().map(|d| d.try_wait());
         match wynik {
             Some(Ok(Some(status))) => {
                 let k = proces::kod(status);

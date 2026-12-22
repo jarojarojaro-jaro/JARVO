@@ -43,14 +43,13 @@ const MAX_STRESZCZENIA_HUBA: usize = 1500;
 const STOPSLOWA: [&str; 67] = [
     "i", "a", "w", "z", "na", "do", "to", "że", "ze", "się", "sie", "nie", "jak", "co", "czy", "dla", "od", "po",
     "przez", "jest", "są", "sa", "the", "and", "or", "of", "for", "mi", "mnie", "ten", "ta", "te", "ale", "oraz", "o",
-    "kto", "we", "gdzie", "kiedy", "czym", "który", "która", "które", "ktory", "ktora", "ktore", "jaki", "jaka", "jakie",
-    "ma", "mam", "masz", "być", "byc", "był", "była", "było", "będzie", "bedzie", "ich", "jego", "jej", "nam", "nas",
-    "moja", "mój", "moje",
+    "kto", "we", "gdzie", "kiedy", "czym", "który", "która", "które", "ktory", "ktora", "ktore", "jaki", "jaka",
+    "jakie", "ma", "mam", "masz", "być", "byc", "był", "była", "było", "będzie", "bedzie", "ich", "jego", "jej", "nam",
+    "nas", "moja", "mój", "moje",
 ];
 
 fn slowo_re() -> &'static Regex {
-    static RE: std::sync::LazyLock<Regex> =
-        std::sync::LazyLock::new(|| Regex::new(r"\w+").expect("wzorzec słowa"));
+    static RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| Regex::new(r"\w+").expect("wzorzec słowa"));
     &RE
 }
 
@@ -166,13 +165,7 @@ fn rozszerz(ix: &Indeks, q: &str) -> Result<String, Blad> {
         .prepare("SELECT alias, tytul, sciezka FROM aliasy ORDER BY sciezka, alias")
         .map_err(blad_sqlite)?;
     let wiersze: Vec<(String, String, String)> = stmt
-        .query_map([], |r| {
-            Ok((
-                row_str(r, 0),
-                row_str(r, 1),
-                row_str(r, 2),
-            ))
-        })
+        .query_map([], |r| Ok((row_str(r, 0), row_str(r, 1), row_str(r, 2))))
         .map_err(blad_sqlite)?
         .filter_map(Result::ok)
         .collect();
@@ -185,10 +178,7 @@ fn rozszerz(ix: &Indeks, q: &str) -> Result<String, Blad> {
         return Ok(q.to_owned());
     }
     let w_pytaniu = slowa_q.join(" ");
-    let poczatki: HashSet<String> = slowa_q
-        .iter()
-        .map(|w| w.chars().take(4).collect::<String>())
-        .collect();
+    let poczatki: HashSet<String> = slowa_q.iter().map(|w| w.chars().take(4).collect::<String>()).collect();
     let mut dopiski: Vec<String> = Vec::new();
     for (alias, tytul, _) in &wiersze {
         if ile.get(alias).copied().unwrap_or(0) > MAX_NOTATEK_ALIASU {
@@ -232,11 +222,7 @@ fn zdania_zapytania(q: &str) -> Vec<String> {
             break;
         }
     }
-    if czesci.is_empty() {
-        vec![q.to_owned()]
-    } else {
-        czesci
-    }
+    if czesci.is_empty() { vec![q.to_owned()] } else { czesci }
 }
 
 fn tekst_wektora(tytul: &str, streszczenie: &str, tresc: &str) -> String {
@@ -255,16 +241,14 @@ fn wektor_do_bajtow(v: &[f32]) -> Vec<u8> {
 fn bajty_na_f32(b: &[u8]) -> Vec<f32> {
     let ile = b.len() - b.len() % 4;
     b[..ile]
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .map(|k| f32::from_le_bytes([k[0], k[1], k[2], k[3]]))
         .collect()
 }
 
-fn najblizsze_wektory(
-    wiersze: Vec<(String, Vec<u8>)>,
-    pytania: &[Vec<f32>],
-    n: usize,
-) -> Vec<(String, f64)> {
+fn najblizsze_wektory(wiersze: Vec<(String, Vec<u8>)>, pytania: &[Vec<f32>], n: usize) -> Vec<(String, f64)> {
     if pytania.is_empty() {
         return Vec::new();
     }
@@ -311,7 +295,9 @@ fn szukaj_wektorami(
         .prepare("SELECT sciezka, wektor FROM wektory WHERE model = ?")
         .map_err(blad_sqlite)?;
     let wiersze: Vec<(String, Vec<u8>)> = stmt
-        .query_map(params![model], |r| Ok((row_str(r, 0), r.get::<_, Vec<u8>>(1).unwrap_or_default())))
+        .query_map(params![model], |r| {
+            Ok((row_str(r, 0), r.get::<_, Vec<u8>>(1).unwrap_or_default()))
+        })
         .map_err(blad_sqlite)?
         .filter_map(Result::ok)
         .collect();
@@ -408,9 +394,13 @@ fn szukaj(
         Some(s) if matches!(s, "wektory" | "hybryda" | "slowa") => s,
         _ => "hybryda",
     };
-    let wek = if wektory.is_some() && silnik != "slowa" {
-        let n = if silnik == "hybryda" { WEKTOROW_HYBRYDY } else { WEKTOROW_W_RANKINGU };
-        szukaj_wektorami(ix, wektory.unwrap(), q, n)?
+    let wek = if let Some(wektory) = wektory.filter(|_| silnik != "slowa") {
+        let n = if silnik == "hybryda" {
+            WEKTOROW_HYBRYDY
+        } else {
+            WEKTOROW_W_RANKINGU
+        };
+        szukaj_wektorami(ix, wektory, q, n)?
     } else {
         None
     };
@@ -429,10 +419,7 @@ fn szukaj(
         .filter(|(r, _)| dopuszczona(r, &podzielone))
         .collect();
     let ranking: Vec<(Map<String, Value>, f64)> = match &wek {
-        None => bm
-            .iter()
-            .map(|(r, w)| (r.clone(), round_dec(-*w, 3)))
-            .collect(),
+        None => bm.iter().map(|(r, w)| (r.clone(), round_dec(-*w, 3))).collect(),
         Some(wek) => {
             let mut meta: HashMap<String, Map<String, Value>> = HashMap::new();
             for (r, _) in &bm {
@@ -480,11 +467,7 @@ fn szukaj(
             }
             let lista_wek: Vec<String> = wek
                 .iter()
-                .filter_map(|(s, _)| {
-                    meta.get(s)
-                        .filter(|r| dopuszczona(r, &podzielone))
-                        .map(|_| s.clone())
-                })
+                .filter_map(|(s, _)| meta.get(s).filter(|r| dopuszczona(r, &podzielone)).map(|_| s.clone()))
                 .collect();
             let mut wynik: HashMap<String, f64> = HashMap::new();
             if uzyty == "wektory" {
@@ -494,7 +477,9 @@ fn szukaj(
                         .prepare("SELECT sciezka FROM wektory WHERE model = ?")
                         .map_err(blad_sqlite)?;
                     let rows = stmt
-                        .query_map(params![wektory.map(|k| k.model()).unwrap_or_default()], |r| Ok(row_str(r, 0)))
+                        .query_map(params![wektory.map(|k| k.model()).unwrap_or_default()], |r| {
+                            Ok(row_str(r, 0))
+                        })
                         .map_err(blad_sqlite)?;
                     rows.filter_map(Result::ok).collect()
                 };
@@ -698,7 +683,9 @@ fn pokrycie(ix: &Indeks, model: &str) -> Result<(i64, i64), Blad> {
         )
         .map_err(blad_sqlite)?;
     let rows = stmt
-        .query_map(params![model, model], |r| Ok((row_str(r, 0), r.get::<_, i64>(1).unwrap_or(0))))
+        .query_map(params![model, model], |r| {
+            Ok((row_str(r, 0), r.get::<_, i64>(1).unwrap_or(0)))
+        })
         .map_err(blad_sqlite)?;
     let mut aktualne = 0i64;
     let mut razem = 0i64;
@@ -716,11 +703,7 @@ fn pokrycie(ix: &Indeks, model: &str) -> Result<(i64, i64), Blad> {
 }
 
 /// `Indeks.odswiez_wektory`: przyrostowe osadzanie notatek i sekcji.
-pub(crate) fn odswiez_wektory_indeksu(
-    ix: &Indeks,
-    klient: &KlientWektorow,
-    czas_s: f64,
-) -> Result<Value, Blad> {
+pub(crate) fn odswiez_wektory_indeksu(ix: &Indeks, klient: &KlientWektorow, czas_s: f64) -> Result<Value, Blad> {
     let model = klient.model();
     let mut wynik = Map::new();
     wynik.insert("model".to_owned(), Value::String(model.clone()));
@@ -748,7 +731,11 @@ pub(crate) fn odswiez_wektory_indeksu(
             .query_map([], |r| {
                 Ok((
                     row_str(r, 0),
-                    (r.get::<_, f64>(1).unwrap_or(0.0), r.get::<_, i64>(2).unwrap_or(0), row_str(r, 3)),
+                    (
+                        r.get::<_, f64>(1).unwrap_or(0.0),
+                        r.get::<_, i64>(2).unwrap_or(0),
+                        row_str(r, 3),
+                    ),
                 ))
             })
             .map_err(blad_sqlite)?;
@@ -855,7 +842,9 @@ fn wbudowana(ix: &Indeks, rel: &str, status: &str, hub: bool, zasiane: &HashMap<
     }
     let Some(skrot) = zasiane.get(rel) else { return false };
     let Ok(p) = ix.sk.plik(rel) else { return false };
-    let Ok(tekst) = przenosne::czytaj_tekst(&p, Kodowanie::Utf8, 1) else { return false };
+    let Ok(tekst) = przenosne::czytaj_tekst(&p, Kodowanie::Utf8, 1) else {
+        return false;
+    };
     sha256_hex(tekst.as_bytes()).as_str() == skrot.as_str()
 }
 
@@ -870,7 +859,9 @@ pub(crate) fn graf_indeksu(ix: &Indeks) -> Result<Value, Blad> {
             .prepare("SELECT z, do_, auto FROM linki WHERE rozwiazany = 1")
             .map_err(blad_sqlite)?;
         let rows = stmt
-            .query_map([], |r| Ok((row_str(r, 0), row_str(r, 1), r.get::<_, i64>(2).unwrap_or(0))))
+            .query_map([], |r| {
+                Ok((row_str(r, 0), row_str(r, 1), r.get::<_, i64>(2).unwrap_or(0)))
+            })
             .map_err(blad_sqlite)?;
         for row in rows.flatten() {
             let (z, do_, auto) = row;
@@ -899,9 +890,7 @@ pub(crate) fn graf_indeksu(ix: &Indeks) -> Result<Value, Blad> {
     let mut wezly: Vec<Value> = Vec::new();
     {
         let mut stmt = db
-            .prepare(
-                "SELECT sciezka, tytul, folder, typ, status, hub, agent, zmieniono FROM pliki ORDER BY sciezka",
-            )
+            .prepare("SELECT sciezka, tytul, folder, typ, status, hub, agent, zmieniono FROM pliki ORDER BY sciezka")
             .map_err(blad_sqlite)?;
         let rows = stmt
             .query_map([], |r| {
@@ -934,21 +923,29 @@ pub(crate) fn graf_indeksu(ix: &Indeks) -> Result<Value, Blad> {
             m.insert("zmieniono".to_owned(), Value::String(zmieniono));
             m.insert("we".to_owned(), Value::from(*we.get(&sciezka).unwrap_or(&0)));
             m.insert("wy".to_owned(), Value::from(*wy.get(&sciezka).unwrap_or(&0)));
-            if hub || typ == "tozsamosc" || sciezka.starts_with(&format!("{ARCHIWUM}/")[..]) {
-                if let Ok(n) = ix.sk.wczytaj(&sciezka) {
-                    for k in ["edycja", "pamiec", "profil", "plik", "zastapiona_przez", "wycofano", "streszczono"] {
-                        if let Some(v) = n.fm.get(k).filter(|v| prawdziwa(v)) {
-                            m.insert(k.to_owned(), Value::String(tekst_pythona(v)));
-                        }
+            if (hub || typ == "tozsamosc" || sciezka.starts_with(&format!("{ARCHIWUM}/")[..]))
+                && let Ok(n) = ix.sk.wczytaj(&sciezka)
+            {
+                for k in [
+                    "edycja",
+                    "pamiec",
+                    "profil",
+                    "plik",
+                    "zastapiona_przez",
+                    "wycofano",
+                    "streszczono",
+                ] {
+                    if let Some(v) = n.fm.get(k).filter(|v| prawdziwa(v)) {
+                        m.insert(k.to_owned(), Value::String(tekst_pythona(v)));
                     }
-                    if hub {
-                        let p = podsumowanie_huba(&n.tresc);
-                        if !p.is_empty() {
-                            m.insert(
-                                "podsumowanie".to_owned(),
-                                Value::String(p.chars().take(MAX_STRESZCZENIA_HUBA).collect()),
-                            );
-                        }
+                }
+                if hub {
+                    let p = podsumowanie_huba(&n.tresc);
+                    if !p.is_empty() {
+                        m.insert(
+                            "podsumowanie".to_owned(),
+                            Value::String(p.chars().take(MAX_STRESZCZENIA_HUBA).collect()),
+                        );
                     }
                 }
             }
@@ -1030,9 +1027,9 @@ impl Wiedza for WiedzaNatywna {
     }
 
     fn trafia(&self, sciezka: &str, wzor: &[String]) -> Result<bool, Self::Blad> {
-        Ok(wzor.iter().any(|w| {
-            sciezka == w.as_str() || sciezka.split_once('#').is_some_and(|(baza, _)| baza == w.as_str())
-        }))
+        Ok(wzor
+            .iter()
+            .any(|w| sciezka == w.as_str() || sciezka.split_once('#').is_some_and(|(baza, _)| baza == w.as_str())))
     }
 
     fn wiersz_pliku(&self, ix: &mut Self::Indeks, sciezka: &str) -> Result<Option<WierszPliku>, Self::Blad> {
@@ -1068,7 +1065,10 @@ impl Wiedza for WiedzaNatywna {
     }
 
     fn policz(&self, ix: &mut Self::Indeks, tabela: &str) -> Result<i64, Self::Blad> {
-        if !matches!(tabela, "pliki" | "wektory" | "wpisy" | "sekcje" | "linki" | "aliasy" | "klucze") {
+        if !matches!(
+            tabela,
+            "pliki" | "wektory" | "wpisy" | "sekcje" | "linki" | "aliasy" | "klucze"
+        ) {
             return Err(Blad::komunikat(Rodzaj::Sqlite, format!("nieznana tabela: {tabela}")));
         }
         let db = ix.baza()?;
@@ -1080,12 +1080,7 @@ impl Wiedza for WiedzaNatywna {
         Ok(ix.silnik.clone())
     }
 
-    fn odswiez_wektory(
-        &self,
-        ix: &mut Self::Indeks,
-        klient: &Self::Klient,
-        czas_s: f64,
-    ) -> Result<Value, Self::Blad> {
+    fn odswiez_wektory(&self, ix: &mut Self::Indeks, klient: &Self::Klient, czas_s: f64) -> Result<Value, Self::Blad> {
         odswiez_wektory_indeksu(ix, klient, czas_s)
     }
 

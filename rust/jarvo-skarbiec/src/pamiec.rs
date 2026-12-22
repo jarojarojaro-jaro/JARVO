@@ -158,17 +158,17 @@ fn limity_z_configu(profil: &Path) -> Option<HashMap<String, i64>> {
             let reszta = wart.split('#').next().unwrap_or("").trim();
             if reszta.starts_with('{') && reszta.ends_with('}') {
                 for czesc in reszta[1..reszta.len() - 1].split(',') {
-                    if let Some((k, v)) = czesc.split_once(':') {
-                        if let Some(n) = parsuj_limit(v) {
-                            match k.trim() {
-                                "memory_char_limit" => {
-                                    out.insert("memory".to_owned(), n);
-                                }
-                                "user_char_limit" => {
-                                    out.insert("user".to_owned(), n);
-                                }
-                                _ => {}
+                    if let Some((k, v)) = czesc.split_once(':')
+                        && let Some(n) = parsuj_limit(v)
+                    {
+                        match k.trim() {
+                            "memory_char_limit" => {
+                                out.insert("memory".to_owned(), n);
                             }
+                            "user_char_limit" => {
+                                out.insert("user".to_owned(), n);
+                            }
+                            _ => {}
                         }
                     }
                 }
@@ -179,17 +179,17 @@ fn limity_z_configu(profil: &Path) -> Option<HashMap<String, i64>> {
                 if !l.trim().is_empty() && !matches!(l.chars().next(), Some(' ' | '\t')) {
                     break;
                 }
-                if let Some((k, v)) = l.trim().split_once(':') {
-                    if let Some(n) = parsuj_limit(v) {
-                        match k.trim() {
-                            "memory_char_limit" => {
-                                out.insert("memory".to_owned(), n);
-                            }
-                            "user_char_limit" => {
-                                out.insert("user".to_owned(), n);
-                            }
-                            _ => {}
+                if let Some((k, v)) = l.trim().split_once(':')
+                    && let Some(n) = parsuj_limit(v)
+                {
+                    match k.trim() {
+                        "memory_char_limit" => {
+                            out.insert("memory".to_owned(), n);
                         }
+                        "user_char_limit" => {
+                            out.insert("user".to_owned(), n);
+                        }
+                        _ => {}
                     }
                 }
                 i += 1;
@@ -267,7 +267,7 @@ fn nazwy_agenta(agent: &str, meta: Option<&Map<String, Value>>) -> (String, Stri
     let k = hub.rsplit_once("/_hub-").map_or(hub.as_str(), |(_, k)| k).to_owned();
     let s = m
         .and_then(|m| m.get("short"))
-        .filter(|v| jarvo_rdzen::fundament::json::prawdziwa(*v))
+        .filter(|v| jarvo_rdzen::fundament::json::prawdziwa(v))
         .map(tekst_pythona)
         .unwrap_or_else(|| {
             let mut znaki = k.chars();
@@ -332,7 +332,7 @@ fn notatka_pamieci(
 fn liczba(n: usize, jeden: &str, kilka: &str, wiele: &str) -> String {
     let forma = if n == 1 {
         jeden
-    } else if matches!(n % 10, 2 | 3 | 4) && !matches!(n % 100, 12 | 13 | 14) {
+    } else if matches!(n % 10, 2..=4) && !matches!(n % 100, 12..=14) {
         kilka
     } else {
         wiele
@@ -819,12 +819,7 @@ fn lista_ma(mapa: &Map<String, Value>, klucz: &str, szukany: &str) -> bool {
         .is_some_and(|a| a.iter().any(|v| v.as_str() == Some(szukany)))
 }
 
-pub fn synchronizuj_pamiec(
-    sk: &Skarbiec,
-    profil: &Path,
-    agent: &str,
-    marka: &str,
-) -> Result<Map<String, Value>, Blad> {
+pub fn synchronizuj_pamiec(sk: &Skarbiec, profil: &Path, agent: &str, marka: &str) -> Result<Map<String, Value>, Blad> {
     let mut wynik = Map::new();
     wynik.insert("zmienione".to_owned(), Value::Array(Vec::new()));
     wynik.insert("wpisow".to_owned(), Value::from(0i64));

@@ -370,7 +370,7 @@ fn przenies_notatki(
         }
         let p = sk.plik(rel)?;
         let tekst = czytaj_tekst_zastepczo(&p)?;
-        let (mut nowy, mut ile) = przepisz_linki(&tekst, &cele, &rozwiaz, &znane_po);
+        let (mut nowy, mut ile) = przepisz_linki(&tekst, &cele, rozwiaz, &znane_po);
         if przeniesione.contains(rel.as_str()) {
             let stary_hub = stare_huby.get(rel).cloned().unwrap_or_default();
             let stary_hub_cel = cele.get(&stary_hub).cloned().unwrap_or(stary_hub);
@@ -979,13 +979,7 @@ fn main_wiedza_impl(argv: &[String]) -> Result<i32, Blad> {
             }
         }
         "napraw-huby" => {
-            let wynik = porzadki(
-                &sk,
-                "naprawa",
-                "naprawa linii hub w notatkach",
-                |sk| napraw_huby(sk),
-                60.0,
-            );
+            let wynik = porzadki(&sk, "naprawa", "naprawa linii hub w notatkach", napraw_huby, 60.0);
             match wynik {
                 Ok(mut w) => {
                     let notatki = w

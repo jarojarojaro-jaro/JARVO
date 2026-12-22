@@ -103,15 +103,13 @@ pub fn ustaw_klucze(cfg: &mut Map<String, Value>, klucze: &Map<String, Value>) -
                 .filter(|e| {
                     !(e.as_object().is_some_and(|m| {
                         let provider = m.get("provider").cloned().unwrap_or(Value::Null);
-                        kogo.iter().any(|k| *k == provider)
+                        kogo.contains(&provider)
                     }))
                 })
                 .cloned()
                 .collect();
-            if !usun {
-                if let Value::Array(a) = wartosc {
-                    wynik.extend(a.iter().cloned());
-                }
+            if !usun && let Value::Array(a) = wartosc {
+                wynik.extend(a.iter().cloned());
             }
             if wynik.is_empty() && stara.is_empty() {
                 continue;
@@ -131,11 +129,11 @@ pub fn ustaw_klucze(cfg: &mut Map<String, Value>, klucze: &Map<String, Value>) -
 
 fn deep_merge(dst: &mut Map<String, Value>, src: &Map<String, Value>) {
     for (k, v) in src {
-        if let Value::Object(src_m) = v {
-            if let Some(Value::Object(dst_m)) = dst.get_mut(k) {
-                deep_merge(dst_m, src_m);
-                continue;
-            }
+        if let Value::Object(src_m) = v
+            && let Some(Value::Object(dst_m)) = dst.get_mut(k)
+        {
+            deep_merge(dst_m, src_m);
+            continue;
         }
         dst.insert(k.clone(), v.clone());
     }
@@ -409,39 +407,36 @@ pub fn profile_model(action: &str, prof: &Path, app: &Path) -> Result<Vec<String
         && !fleet_model
             .as_ref()
             .is_some_and(|fm| json_rowne(before.as_ref().expect("before"), fm))
+        && let (Some(cfg_map), Some(before_map)) = (cfg_val.as_object_mut(), before.as_ref().and_then(Value::as_object))
     {
-        if let (Some(cfg_map), Some(before_map)) =
-            (cfg_val.as_object_mut(), before.as_ref().and_then(Value::as_object))
-        {
-            if !matches!(cfg_map.get("model"), Some(Value::Object(_))) {
-                cfg_map.insert("model".to_owned(), Value::Object(Map::new()));
-            }
-            if let Some(Value::Object(model_map)) = cfg_map.get_mut("model") {
-                for (k, v) in before_map {
-                    model_map.insert(k.clone(), v.clone());
-                }
-            }
-            yaml::zapisz_lf(&cfg_path, cfg_val)?;
-            let provider = before
-                .as_ref()
-                .and_then(Value::as_object)
-                .and_then(|m| m.get("provider"))
-                .map(tekst_pythona)
-                .unwrap_or_else(|| "None".to_owned());
-            let default = before
-                .as_ref()
-                .and_then(Value::as_object)
-                .and_then(|m| m.get("default"))
-                .map(tekst_pythona)
-                .unwrap_or_else(|| "None".to_owned());
-            linie.push(format!("  model wybrany w panelu zostaje: {provider} / {default}"));
-            let model_id = before
-                .as_ref()
-                .and_then(Value::as_object)
-                .and_then(|m| m.get("default"))
-                .map(tekst_pythona);
-            recalibrate(prof, model_id.as_deref(), app, &mut linie);
+        if !matches!(cfg_map.get("model"), Some(Value::Object(_))) {
+            cfg_map.insert("model".to_owned(), Value::Object(Map::new()));
         }
+        if let Some(Value::Object(model_map)) = cfg_map.get_mut("model") {
+            for (k, v) in before_map {
+                model_map.insert(k.clone(), v.clone());
+            }
+        }
+        yaml::zapisz_lf(&cfg_path, cfg_val)?;
+        let provider = before
+            .as_ref()
+            .and_then(Value::as_object)
+            .and_then(|m| m.get("provider"))
+            .map(tekst_pythona)
+            .unwrap_or_else(|| "None".to_owned());
+        let default = before
+            .as_ref()
+            .and_then(Value::as_object)
+            .and_then(|m| m.get("default"))
+            .map(tekst_pythona)
+            .unwrap_or_else(|| "None".to_owned());
+        linie.push(format!("  model wybrany w panelu zostaje: {provider} / {default}"));
+        let model_id = before
+            .as_ref()
+            .and_then(Value::as_object)
+            .and_then(|m| m.get("default"))
+            .map(tekst_pythona);
+        recalibrate(prof, model_id.as_deref(), app, &mut linie);
     }
     if let Some(fm) = fleet_model {
         let tekst = dumps(&fm, true, false, None);
@@ -707,12 +702,12 @@ fn theme(entry: &Map<String, Value>, css: &str) -> Result<Map<String, Value>, Bl
         .unwrap_or_else(|| Value::String(String::new()));
     let label = entry
         .get("label")
-        .filter(|v| prawdziwa(*v))
+        .filter(|v| prawdziwa(v))
         .cloned()
         .unwrap_or_else(|| name.clone());
     let description = entry
         .get("description")
-        .filter(|v| prawdziwa(*v))
+        .filter(|v| prawdziwa(v))
         .cloned()
         .unwrap_or_else(|| Value::String("Jarvo: terminal CRT, jeden kolor fosforu".to_owned()));
     let mut palette = Map::new();

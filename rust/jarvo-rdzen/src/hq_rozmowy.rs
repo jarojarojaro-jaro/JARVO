@@ -4049,7 +4049,7 @@ impl BazaSqlite {
         let g = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let conn = g.as_ref().ok_or_else(blad_zamknietej)?;
         let mut stmt = conn.prepare(sql)?;
-        let kolumny: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
+        let kolumny: Vec<String> = stmt.column_names().map(str::to_owned).collect();
         let params: Vec<SqlValue> = parametry.iter().map(BazaSqlite::z_sql).collect();
         if kolumny.is_empty() {
             let zmiany = stmt.execute(rusqlite::params_from_iter(params))?;

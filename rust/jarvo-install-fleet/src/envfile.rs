@@ -161,7 +161,7 @@ pub fn merge_env(src: &Path, dst: &Path, tylko: &[String]) -> Result<Vec<String>
         if panel.contains(&k) || matches!(v.as_str(), "" | "\"\"" | "''") {
             continue;
         }
-        if !tylko.is_empty() && !tylko.iter().any(|t| *t == k) {
+        if !tylko.is_empty() && !tylko.contains(&k) {
             continue;
         }
         updates.push((k, v));
@@ -300,10 +300,10 @@ fn sync_profile(
             continue;
         };
         if digest(&value) != stary {
-            if let Some((_, (_, wspolna))) = shared.iter().find(|(k, _)| *k == name) {
-                if *wspolna == value {
-                    continue;
-                }
+            if let Some((_, (_, wspolna))) = shared.iter().find(|(k, _)| *k == name)
+                && *wspolna == value
+            {
+                continue;
             }
             outside.push(line);
             own.insert(name);

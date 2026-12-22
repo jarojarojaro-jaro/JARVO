@@ -200,14 +200,14 @@ fn wyciagnij_koncowe(pat: &mut String, warunki: &mut Vec<Warunek>) -> Result<(),
                 } else {
                     (false, false, 0)
                 };
-                if prefiks > 0 {
-                    if let Some(close) = koniec_grupy(pat, i) {
-                        if close == pat.len() {
-                            kandydat = Some((i, close, lookbehind, negatywny, prefiks));
-                        }
-                        i = close;
-                        continue;
+                if prefiks > 0
+                    && let Some(close) = koniec_grupy(pat, i)
+                {
+                    if close == pat.len() {
+                        kandydat = Some((i, close, lookbehind, negatywny, prefiks));
                     }
+                    i = close;
+                    continue;
                 }
                 if let Some(close) = koniec_grupy(pat, i) {
                     i = close;

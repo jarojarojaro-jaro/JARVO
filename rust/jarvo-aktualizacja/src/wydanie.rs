@@ -538,7 +538,7 @@ fn naglowki_do_wyslania(url: &str, accept: Option<&str>, klucz: Option<&str>) ->
     if let Some(k) = klucz
         && url.strip_prefix(API).is_some_and(|reszta| reszta.starts_with('/'))
     {
-        if k.is_empty() || k.bytes().any(|b| b < 0x21 || b > 0x7e) {
+        if k.is_empty() || k.bytes().any(|b| !(0x21..=0x7e).contains(&b)) {
             return Err("JARVO_TOKEN ma niedozwolone znaki".to_owned());
         }
         naglowki.push(("X-GitHub-Api-Version".to_owned(), "2022-11-28".to_owned()));
@@ -827,7 +827,12 @@ mod testy {
             bufor.extend_from_slice(format!("{}  {rel}\n", suma(dane)).as_bytes());
         }
         assert_eq!(skrot(app).unwrap(), suma(&bufor));
-        assert!(sprawdz_sciezke_zrodla("rust/.env").unwrap_err().tekst().contains("poświadczeń"));
+        assert!(
+            sprawdz_sciezke_zrodla("rust/.env")
+                .unwrap_err()
+                .tekst()
+                .contains("poświadczeń")
+        );
         #[cfg(unix)]
         {
             let cel = t.0.join("sekret");

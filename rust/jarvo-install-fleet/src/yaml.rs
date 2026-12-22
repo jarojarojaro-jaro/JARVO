@@ -242,14 +242,15 @@ impl Emitter {
         let analiza = analizuj(s);
         let jawny_skalar = self.jawny_skalar(s);
         let plain = !klucz || !(analiza.empty || analiza.multiline);
-        let styl;
-        if plain && jawny_skalar && analiza.allow_block_plain && !(klucz && (analiza.empty || analiza.multiline)) {
-            styl = 'p';
-        } else if analiza.allow_single_quoted && !analiza.multiline {
-            styl = '\'';
-        } else {
-            styl = '"';
-        }
+
+        let styl =
+            if plain && jawny_skalar && analiza.allow_block_plain && !(klucz && (analiza.empty || analiza.multiline)) {
+                'p'
+            } else if analiza.allow_single_quoted && !analiza.multiline {
+                '\''
+            } else {
+                '"'
+            };
         match styl {
             'p' => self.write_plain(s, kolumna),
             '\'' => write_single_quoted(s),
@@ -348,10 +349,8 @@ fn analizuj(s: &str) -> Analiza {
             if "#,[]{}&*!|>'\"%@`".contains(ch) {
                 block_indicators = true;
             }
-            if ch == '?' || ch == ':' {
-                if followed_ws {
-                    block_indicators = true;
-                }
+            if (ch == '?' || ch == ':') && followed_ws {
+                block_indicators = true;
             }
             if ch == '-' && followed_ws {
                 block_indicators = true;
@@ -581,10 +580,7 @@ mod testy {
             "hash": "tekst # komentarz",
         });
         let tekst = dump(&dane);
-        let linia = tekst
-            .lines()
-            .find(|l| l.trim_start().starts_with("replace:"))
-            .unwrap();
+        let linia = tekst.lines().find(|l| l.trim_start().starts_with("replace:")).unwrap();
         assert!(linia.trim_start().starts_with("replace: '"), "{linia}");
         assert!(
             tekst.contains("wielowiersz: \"Pierwsza linia: wartość\\nDruga linia: wartość\""),
@@ -621,8 +617,7 @@ mod testy {
                 .unwrap_or_else(|| panic!("{}: pusty dokument", plik.display()));
             assert!(dane.is_object(), "{}: oczekiwano mapy", plik.display());
             let tekst = dump(&dane);
-            let ponownie =
-                wczytaj(&tekst).unwrap_or_else(|e| panic!("{}: {e}\n{tekst}", plik.display()));
+            let ponownie = wczytaj(&tekst).unwrap_or_else(|e| panic!("{}: {e}\n{tekst}", plik.display()));
             assert_eq!(ponownie, dane, "{}", plik.display());
             if plik.parent().unwrap().file_name().unwrap() == "jarvo" {
                 let replace = dane
@@ -630,10 +625,7 @@ mod testy {
                     .and_then(Value::as_str)
                     .expect("profil jarvo: platform_hints.api_server.replace");
                 assert!(replace.contains("Markdown się renderuje: nagłówki, pogrubienie, kursywa"));
-                let linia = tekst
-                    .lines()
-                    .find(|l| l.trim_start().starts_with("replace:"))
-                    .unwrap();
+                let linia = tekst.lines().find(|l| l.trim_start().starts_with("replace:")).unwrap();
                 assert!(linia.trim_start().starts_with("replace: '"), "{linia}");
                 assert!(!linia.trim_start().starts_with("replace: Rozmawiam"), "{linia}");
             }

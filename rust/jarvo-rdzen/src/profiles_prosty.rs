@@ -137,7 +137,11 @@ fn dopasuj_tabele<'a>(tekst: &'a str, slowa: &[String], gwiazdka: bool) -> Vec<&
         }
         if let Some(koniec) = dopasuj_od(&znaki, i, slowa, gwiazdka) {
             let start = znaki[i].0;
-            let koniec_bajtow = if koniec < znaki.len() { znaki[koniec].0 } else { tekst.len() };
+            let koniec_bajtow = if koniec < znaki.len() {
+                znaki[koniec].0
+            } else {
+                tekst.len()
+            };
             wynik.push(&tekst[start..koniec_bajtow]);
             i = koniec;
         } else {
@@ -189,10 +193,7 @@ impl Wpis {
                     bez.to_lowercase()
                 })
                 .collect();
-            MatcherWpisu::Tabela {
-                slowa: male,
-                gwiazdka,
-            }
+            MatcherWpisu::Tabela { slowa: male, gwiazdka }
         } else {
             let regex = RegexBuilder::new(wzorzec)
                 .case_insensitive(true)

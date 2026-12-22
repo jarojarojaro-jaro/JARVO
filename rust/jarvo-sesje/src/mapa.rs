@@ -204,7 +204,8 @@ mod testy {
 
     #[test]
     fn rdzen_i_notatka_z_blokami() {
-        let mapa = "## Kim jestem\n<!-- Jarvo:RDZEN -->\n- sesja omp\n<!-- /Jarvo:RDZEN -->\n\n## Kiedy\nzwykły tekst\n";
+        let mapa =
+            "## Kim jestem\n<!-- Jarvo:RDZEN -->\n- sesja omp\n<!-- /Jarvo:RDZEN -->\n\n## Kiedy\nzwykły tekst\n";
         assert_eq!(rdzen(mapa), "### Kim jestem\n- sesja omp");
         let n = notatka(mapa, "Test");
         assert!(n.starts_with("# Test\n"));

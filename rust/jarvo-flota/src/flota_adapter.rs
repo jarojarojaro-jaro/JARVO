@@ -6,9 +6,7 @@ use std::time::Duration;
 use serde_json::{Map, Value};
 
 use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::flota::{
-    self, MiejsceInstalacji, OpcjeFloty, WynikBuildu, ZaleznosciFloty, ZaleznosciProfili,
-};
+use jarvo_rdzen::flota::{self, MiejsceInstalacji, OpcjeFloty, WynikBuildu, ZaleznosciFloty, ZaleznosciProfili};
 use jarvo_rdzen::fundament::json::{prawdziwa, typ_pythona};
 use jarvo_rdzen::fundament::sciezka::{tekst, tekst_sciezki, zlacz_wiele};
 use jarvo_rdzen::lekki_profil;
@@ -249,9 +247,15 @@ impl ZaleznosciFloty<Blad> for Floty {
         _czas: f64,
         _przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<(i32, Vec<String>), Blad> {
-        wykonaj_natywnie(miejsce.app, argv, env, log, "  ", "install_fleet.py", |app, argv, env, log| {
-            jarvo_install_fleet::wykonaj(app, argv, env, log)
-        })
+        wykonaj_natywnie(
+            miejsce.app,
+            argv,
+            env,
+            log,
+            "  ",
+            "install_fleet.py",
+            |app, argv, env, log| jarvo_install_fleet::wykonaj(app, argv, env, log),
+        )
     }
 
     fn przygotuj_powloki(&mut self, u: &Uklad, agenci: &[String]) -> Result<(), Blad> {

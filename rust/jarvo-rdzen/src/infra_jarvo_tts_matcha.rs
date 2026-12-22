@@ -32,24 +32,14 @@ pub const LETTERS_IPA: &str = concat!(
 
 /// Tablica symboli Matcha-TTS-PL v2 (179 znaków; podwójny apostrof zostaje, wygrywa ostatni jak w Matcha).
 pub const SYMBOLE: [char; 179] = [
-    '_', ';', ':', ',', '.', '!', '?', '¡', '¿', '—',
-    '…', '"', '«', '»', '“', '”', ' ', 'A', 'B', 'C',
-    'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M',
-    'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W',
-    'X', 'Y', 'Z', 'a', 'b', 'c', 'd', 'e', 'f', 'g',
-    'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q',
-    'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z', 'ɑ',
-    'ɐ', 'ɒ', 'æ', 'ɓ', 'ʙ', 'β', 'ɔ', 'ɕ', 'ç', 'ɗ',
-    'ɖ', 'ð', 'ʤ', 'ə', 'ɘ', 'ɚ', 'ɛ', 'ɜ', 'ɝ', 'ɞ',
-    'ɟ', 'ʄ', 'ɡ', 'ɠ', 'ɢ', 'ʛ', 'ɦ', 'ɧ', 'ħ', 'ɥ',
-    'ʜ', 'ɨ', 'ɪ', 'ʝ', 'ɭ', 'ɬ', 'ɫ', 'ɮ', 'ʟ', 'ɱ',
-    'ɯ', 'ɰ', 'ŋ', 'ɳ', 'ɲ', 'ɴ', 'ø', 'ɵ', 'ɸ', 'θ',
-    'œ', 'ɶ', 'ʘ', 'ɹ', 'ɺ', 'ɾ', 'ɻ', 'ʀ', 'ʁ', 'ɽ',
-    'ʂ', 'ʃ', 'ʈ', 'ʧ', 'ʉ', 'ʊ', 'ʋ', 'ⱱ', 'ʌ', 'ɣ',
-    'ɤ', 'ʍ', 'χ', 'ʎ', 'ʏ', 'ʑ', 'ʐ', 'ʒ', 'ʔ', 'ʡ',
-    'ʕ', 'ʢ', 'ǀ', 'ǁ', 'ǂ', 'ǃ', 'ˈ', 'ˌ', 'ː', 'ˑ',
-    'ʼ', 'ʴ', 'ʰ', 'ʱ', 'ʲ', 'ʷ', 'ˠ', 'ˤ', '˞', '↓',
-    '↑', '→', '↗', '↘', '\'', '̩', '\'', 'ᵻ', '̃',
+    '_', ';', ':', ',', '.', '!', '?', '¡', '¿', '—', '…', '"', '«', '»', '“', '”', ' ', 'A', 'B', 'C', 'D', 'E', 'F',
+    'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'a', 'b', 'c',
+    'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z',
+    'ɑ', 'ɐ', 'ɒ', 'æ', 'ɓ', 'ʙ', 'β', 'ɔ', 'ɕ', 'ç', 'ɗ', 'ɖ', 'ð', 'ʤ', 'ə', 'ɘ', 'ɚ', 'ɛ', 'ɜ', 'ɝ', 'ɞ', 'ɟ', 'ʄ',
+    'ɡ', 'ɠ', 'ɢ', 'ʛ', 'ɦ', 'ɧ', 'ħ', 'ɥ', 'ʜ', 'ɨ', 'ɪ', 'ʝ', 'ɭ', 'ɬ', 'ɫ', 'ɮ', 'ʟ', 'ɱ', 'ɯ', 'ɰ', 'ŋ', 'ɳ', 'ɲ',
+    'ɴ', 'ø', 'ɵ', 'ɸ', 'θ', 'œ', 'ɶ', 'ʘ', 'ɹ', 'ɺ', 'ɾ', 'ɻ', 'ʀ', 'ʁ', 'ɽ', 'ʂ', 'ʃ', 'ʈ', 'ʧ', 'ʉ', 'ʊ', 'ʋ', 'ⱱ',
+    'ʌ', 'ɣ', 'ɤ', 'ʍ', 'χ', 'ʎ', 'ʏ', 'ʑ', 'ʐ', 'ʒ', 'ʔ', 'ʡ', 'ʕ', 'ʢ', 'ǀ', 'ǁ', 'ǂ', 'ǃ', 'ˈ', 'ˌ', 'ː', 'ˑ', 'ʼ',
+    'ʴ', 'ʰ', 'ʱ', 'ʲ', 'ʷ', 'ˠ', 'ˤ', '˞', '↓', '↑', '→', '↗', '↘', '\'', '̩', '\'', 'ᵻ', '̃',
 ];
 
 /// Numer symbolu w tablicy Matcha; przy powtórzonym znaku wygrywa ostatni indeks.
@@ -440,9 +430,7 @@ pub fn fonemy<B: Backend + ?Sized>(tekst: &str, backend: &mut B) -> Result<Strin
                 out.push_str(lit);
             }
         }
-        let glue = m.start > 0
-            && !system::py_isspace(tekst[..m.start].chars().next_back().unwrap())
-            && !out.is_empty();
+        let glue = m.start > 0 && !system::py_isspace(tekst[..m.start].chars().next_back().unwrap()) && !out.is_empty();
         if !glue {
             out.push(' ');
         }
@@ -483,16 +471,15 @@ struct ProcesModelu {
 impl ProcesModelu {
     fn zapytaj(&mut self, jezyk: &str, tekst: &str) -> Result<String, Blad> {
         let zapytanie = serde_json::json!({"jezyk": jezyk, "tekst": tekst}).to_string();
-        self.wejscie.write_all(zapytanie.as_bytes()).map_err(Blad::bez_sciezki)?;
+        self.wejscie
+            .write_all(zapytanie.as_bytes())
+            .map_err(Blad::bez_sciezki)?;
         self.wejscie.write_all(b"\n").map_err(Blad::bez_sciezki)?;
         self.wejscie.flush().map_err(Blad::bez_sciezki)?;
         let mut linia = String::new();
         let n = self.wyjscie.read_line(&mut linia).map_err(Blad::bez_sciezki)?;
         if n == 0 {
-            return Err(Blad::komunikat(
-                Rodzaj::Model,
-                "styk mowy zakończył się bez odpowiedzi",
-            ));
+            return Err(Blad::komunikat(Rodzaj::Model, "styk mowy zakończył się bez odpowiedzi"));
         }
         let v: Value = serde_json::from_str(linia.trim_end_matches(['\r', '\n']))
             .map_err(|e| Blad::komunikat(Rodzaj::Model, format!("styk mowy: {e}")))?;
@@ -633,22 +620,12 @@ pub fn znajdz_model() -> Option<PathBuf> {
     }
     if let Ok(cwd) = std::env::current_dir() {
         for korzen in cwd.ancestors() {
-            kandydaci.push(
-                korzen
-                    .join("infra")
-                    .join("bin")
-                    .join("jarvo_tts_matcha_model.py"),
-            );
+            kandydaci.push(korzen.join("infra").join("bin").join("jarvo_tts_matcha_model.py"));
         }
     }
     if let Ok(exe) = std::env::current_exe() {
         for korzen in exe.ancestors().skip(1) {
-            kandydaci.push(
-                korzen
-                    .join("infra")
-                    .join("bin")
-                    .join("jarvo_tts_matcha_model.py"),
-            );
+            kandydaci.push(korzen.join("infra").join("bin").join("jarvo_tts_matcha_model.py"));
         }
     }
     kandydaci.into_iter().find(|p| p.is_file())
@@ -771,10 +748,7 @@ mod testy {
         );
         wywolania.borrow_mut().clear();
         assert_eq!(fonemy("Cześć ?", &mut backend).unwrap(), "<pl:cześć?>");
-        assert_eq!(
-            *wywolania.borrow(),
-            vec![("pl".to_owned(), "cześć?".to_owned())]
-        );
+        assert_eq!(*wywolania.borrow(), vec![("pl".to_owned(), "cześć?".to_owned())]);
         wywolania.borrow_mut().clear();
         assert_eq!(fonemy("a{Slack}a", &mut backend).unwrap(), "a<en-us:Slack><pl:a>");
         assert_eq!(
@@ -798,7 +772,11 @@ mod testy {
         let mut backend = Atrapa(|_: &str, _: &str| -> Result<String, Blad> { Ok("tɕiʲa".to_owned()) });
         assert_eq!(fonemy("x", &mut backend).unwrap(), "tɕia");
         let mut backend = Atrapa(|jezyk: &str, _: &str| -> Result<String, Blad> {
-            Ok(if jezyk == "en-us" { "fʲi".to_owned() } else { "p".to_owned() })
+            Ok(if jezyk == "en-us" {
+                "fʲi".to_owned()
+            } else {
+                "p".to_owned()
+            })
         });
         assert_eq!(fonemy("{x}", &mut backend).unwrap(), "fi");
         let mut backend = Atrapa(|_: &str, _: &str| -> Result<String, Blad> {

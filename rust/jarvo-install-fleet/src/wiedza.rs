@@ -177,7 +177,7 @@ fn zbierz_md(katalog: &Path, baza: &Path, out: &mut Vec<String>) -> Result<(), B
         } else if nazwa_os.to_string_lossy().ends_with(".md") {
             let rel = p
                 .strip_prefix(baza)
-                .map(|x| skarbiec::as_posix(x))
+                .map(skarbiec::as_posix)
                 .unwrap_or_else(|_| skarbiec::as_posix(&p));
             out.push(rel);
         }
@@ -254,7 +254,7 @@ fn zbierz_katalogi(katalog: &Path, baza: &Path, out: &mut Vec<String>) -> Result
     wpisy.sort_by(|a, b| a.0.cmp(&b.0));
     for (_, p) in wpisy {
         if p.is_dir() {
-            let rel = p.strip_prefix(baza).map(|x| skarbiec::as_posix(x)).unwrap_or_default();
+            let rel = p.strip_prefix(baza).map(skarbiec::as_posix).unwrap_or_default();
             out.push(rel);
             zbierz_katalogi(&p, baza, out)?;
         }
@@ -302,10 +302,10 @@ fn notatka_skilla(
     )];
     let wersja = [
         s.get("version")
-            .filter(|v| prawdziwa(*v))
+            .filter(|v| prawdziwa(v))
             .map(|v| format!("wersja {}", tekst_pythona(v))),
         s.get("reviewed")
-            .filter(|v| prawdziwa(*v))
+            .filter(|v| prawdziwa(v))
             .map(|v| format!("przejrzany {}", tekst_pythona(v))),
     ]
     .into_iter()
@@ -314,7 +314,7 @@ fn notatka_skilla(
     .join(" · ");
     let plik = s
         .get("path")
-        .filter(|v| prawdziwa(*v))
+        .filter(|v| prawdziwa(v))
         .map(|v| format!("plik w repo: `{}`", tekst_pythona(v)))
         .unwrap_or_default();
     if !wersja.is_empty() || !plik.is_empty() {
@@ -374,7 +374,7 @@ fn notatka_skilla(
     }
     let opis = s
         .get("description")
-        .filter(|v| prawdziwa(*v))
+        .filter(|v| prawdziwa(v))
         .map(tekst_pythona)
         .unwrap_or_else(|| "(skill bez opisu)".to_owned());
     let blok = zastap_blok(
@@ -410,14 +410,14 @@ fn zasiej_skille(
         }
         let zrodlo = s
             .get("path")
-            .filter(|v| prawdziwa(*v))
+            .filter(|v| prawdziwa(v))
             .map(tekst_pythona)
             .unwrap_or_else(|| "fleet.yaml".to_owned());
         let mut fm = wiedza_pamiec::hub_frontmatter("skill", &zrodlo);
         fm.insert("tagi".to_owned(), Value::Array(vec![Value::String("skill".to_owned())]));
         let utworzono = stare_fm
             .get("utworzono")
-            .filter(|v| prawdziwa(*v))
+            .filter(|v| prawdziwa(v))
             .map(tekst_pythona)
             .filter(|s| !s.is_empty())
             .unwrap_or_else(dzis);
@@ -650,7 +650,7 @@ fn zasiej_tozsamosc(sk: &Skarbiec, katalog: Option<&Path>) -> Result<usize, Blad
         let info = daty.get(nazwa).and_then(Value::as_object);
         let zmieniono_info = info
             .and_then(|m| m.get("zmieniono"))
-            .filter(|v| prawdziwa(*v))
+            .filter(|v| prawdziwa(v))
             .map(tekst_pythona)
             .unwrap_or_default();
         let zmieniono = if DATA_RE.is_match(&zmieniono_info) {
@@ -660,7 +660,7 @@ fn zasiej_tozsamosc(sk: &Skarbiec, katalog: Option<&Path>) -> Result<usize, Blad
         };
         let plik = info
             .and_then(|m| m.get("plik"))
-            .filter(|v| prawdziwa(*v))
+            .filter(|v| prawdziwa(v))
             .map(tekst_pythona)
             .unwrap_or_else(|| plik_repo.to_owned());
         let tresc = przenosne::czytaj_tekst(&src, Kodowanie::Utf8, 10)
@@ -679,7 +679,7 @@ fn zasiej_tozsamosc(sk: &Skarbiec, katalog: Option<&Path>) -> Result<usize, Blad
 fn nazwy_agenta(agent: &str, meta: &Map<String, Value>) -> (String, String, String) {
     let mut hub = meta
         .get("hub")
-        .filter(|v| prawdziwa(*v))
+        .filter(|v| prawdziwa(v))
         .map(tekst_pythona)
         .unwrap_or_default();
     if !HUB_AGENTA_RE.is_match(&hub) || hub.split('/').nth(1) != Some(agent) {
@@ -689,7 +689,7 @@ fn nazwy_agenta(agent: &str, meta: &Map<String, Value>) -> (String, String, Stri
     let k = hub.rsplit_once("/_hub-").map_or(hub.as_str(), |(_, k)| k).to_owned();
     let s = meta
         .get("short")
-        .filter(|v| prawdziwa(*v))
+        .filter(|v| prawdziwa(v))
         .map(tekst_pythona)
         .unwrap_or_else(|| {
             let mut znaki = k.chars();
@@ -807,7 +807,7 @@ fn zasiej_mape(
             .get(nazwa)
             .and_then(Value::as_object)
             .and_then(|m| m.get("zmieniono"))
-            .filter(|v| prawdziwa(*v))
+            .filter(|v| prawdziwa(v))
             .map(tekst_pythona)
             .unwrap_or_default();
         zmiany.push(zmiana);
@@ -887,7 +887,7 @@ fn zasiej_tozsamosc_agentow(
             let info = daty.get(nazwa).and_then(Value::as_object);
             let zmieniono_info = info
                 .and_then(|m| m.get("zmieniono"))
-                .filter(|v| prawdziwa(*v))
+                .filter(|v| prawdziwa(v))
                 .map(tekst_pythona)
                 .unwrap_or_default();
             let zmieniono = if DATA_RE.is_match(&zmieniono_info) {
@@ -897,13 +897,13 @@ fn zasiej_tozsamosc_agentow(
             };
             let plik = info
                 .and_then(|m| m.get("plik"))
-                .filter(|v| prawdziwa(*v))
+                .filter(|v| prawdziwa(v))
                 .map(tekst_pythona)
                 .unwrap_or_else(|| format!("profiles/{agent}/{nazwa}"));
             let tytul_f = tytul.replace("{s}", &s);
             let opis_f = opis.replace("{s}", &s).replace("{plik}", &plik);
             let tresc = przenosne::czytaj_tekst(&kat.join(nazwa), Kodowanie::Utf8, 10).unwrap_or_else(|_| {
-                String::from_utf8_lossy(&fs::read(&kat.join(nazwa)).unwrap_or_default()).into_owned()
+                String::from_utf8_lossy(&fs::read(kat.join(nazwa)).unwrap_or_default()).into_owned()
             });
             let body = format!(
                 "# {tytul_f}\n\n**{opis_f}. Zmiana przez repo: w Mózgu „Edytuj”.**\n\n{}\n{powiazane}",
@@ -945,7 +945,7 @@ fn zasiej_tozsamosc_agentow(
         let info = daty.get("MAPA.md").and_then(Value::as_object);
         let zmieniono_info = info
             .and_then(|m| m.get("zmieniono"))
-            .filter(|v| prawdziwa(*v))
+            .filter(|v| prawdziwa(v))
             .map(tekst_pythona)
             .unwrap_or_default();
         let zmieniono = if DATA_RE.is_match(&zmieniono_info) {
@@ -955,7 +955,7 @@ fn zasiej_tozsamosc_agentow(
         };
         let plik = info
             .and_then(|m| m.get("plik"))
-            .filter(|v| prawdziwa(*v))
+            .filter(|v| prawdziwa(v))
             .map(tekst_pythona)
             .unwrap_or_else(|| format!("profiles/{agent}/MAPA.md"));
         let repo = czytaj_tekst_zastepczo(&kat.join("MAPA.md"))?;
@@ -1276,7 +1276,7 @@ fn przenies_notatki(
         }
         let p = sk.plik(rel)?;
         let tekst = czytaj_tekst_zastepczo(&p)?;
-        let (mut nowy, _) = przepisz_linki(&tekst, &cele, &rozwiaz, &znane_po);
+        let (mut nowy, _) = przepisz_linki(&tekst, &cele, rozwiaz, &znane_po);
         if przeniesione.contains(rel.as_str()) {
             let stary_hub = stare_huby.get(rel).cloned().unwrap_or_default();
             let stary_hub_cel = cele.get(&stary_hub).cloned().unwrap_or(stary_hub);
@@ -1565,7 +1565,7 @@ pub fn zasiej(jd: &Path, build: &Path, repo_app: &Path, dane: &Path) -> Result<V
         meta.insert("orzeczenia".to_owned(), Value::String(orz.clone()));
         let short = a
             .get("short")
-            .filter(|v| prawdziwa(*v))
+            .filter(|v| prawdziwa(v))
             .cloned()
             .unwrap_or_else(|| Value::String(krotki.clone()));
         meta.insert("short".to_owned(), short.clone());
@@ -1733,7 +1733,7 @@ pub fn zasiej(jd: &Path, build: &Path, repo_app: &Path, dane: &Path) -> Result<V
             Some(z) if !z.is_empty() => {
                 let sekcja = a
                     .get("changes_section")
-                    .filter(|v| prawdziwa(*v))
+                    .filter(|v| prawdziwa(v))
                     .map(tekst_pythona)
                     .unwrap_or_else(|| "najnowsze".to_owned());
                 let mut s = format!("\n- ostatnie zmiany (CHANGELOG profilu, {sekcja}):");
@@ -1744,7 +1744,7 @@ pub fn zasiej(jd: &Path, build: &Path, repo_app: &Path, dane: &Path) -> Result<V
             }
             _ => String::new(),
         };
-        let mut uchwyt = if let Some(h) = a.get("handle").filter(|v| prawdziwa(*v)) {
+        let mut uchwyt = if let Some(h) = a.get("handle").filter(|v| prawdziwa(v)) {
             format!("uchwyt: @{} · ", tekst_pythona(h))
         } else {
             String::new()
@@ -2060,10 +2060,10 @@ pub fn zasiej(jd: &Path, build: &Path, repo_app: &Path, dane: &Path) -> Result<V
 fn serwer_mcp(m: &Map<String, Value>) -> String {
     let nazwa = m.get("name").map(tekst_pythona).unwrap_or_default();
     let mut czesci: Vec<String> = Vec::new();
-    if let Some(trust) = m.get("trust").filter(|v| prawdziwa(*v)) {
+    if let Some(trust) = m.get("trust").filter(|v| prawdziwa(v)) {
         czesci.push(format!("trust: {}", tekst_pythona(trust)));
     }
-    if let Some(tools) = m.get("tools").filter(|v| prawdziwa(*v)) {
+    if let Some(tools) = m.get("tools").filter(|v| prawdziwa(v)) {
         let lista: Vec<String> = match tools {
             Value::Array(a) => a.iter().map(tekst_pythona).collect(),
             inne => vec![tekst_pythona(inne)],
@@ -2404,7 +2404,7 @@ mod testy {
         let mut znane_po = HashMap::new();
         znane_po.insert("plik".to_owned(), "archiwum/stara/notatka".to_owned());
         let tekst = "A [[stara/notatka]] B [[stara/notatka#Sekcja|Etykieta]] C [[stara/notatka.md|Z .md]] D [[ stara/notatka ]] E [[stara/notatka|]] F [[plik]] G [[inny]] H [[stara/notatka#]] I [[zgoda-platnosc: 5 zł | a.pl]] J [[#kotwica]] K [[|etykieta]] L [[stara/zastepca|Następca]]";
-        let (nowy, ile) = przepisz_linki(tekst, &cele, &rozwiaz, &znane_po);
+        let (nowy, ile) = przepisz_linki(tekst, &cele, rozwiaz, &znane_po);
         assert_eq!(
             nowy,
             "A [[archiwum/stara/notatka]] B [[archiwum/stara/notatka#Sekcja|Etykieta]] C [[archiwum/stara/notatka|Z .md]] D [[archiwum/stara/notatka]] E [[archiwum/stara/notatka|]] F [[plik]] G [[inny]] H [[archiwum/stara/notatka#]] I [[zgoda-platnosc: 5 zł | a.pl]] J [[#kotwica]] K [[|etykieta]] L [[nowa/zastepca|Następca]]"

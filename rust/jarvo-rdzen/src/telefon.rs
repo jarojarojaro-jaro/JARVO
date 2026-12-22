@@ -228,7 +228,7 @@ fn jako_mapa<'a>(v: &'a Value, metoda: &str) -> Result<&'a Map<String, Value>, B
     }
 }
 
-fn mapa_get<'a>(v: &'a Value) -> Result<&'a Map<String, Value>, Blad> {
+fn mapa_get(v: &Value) -> Result<&Map<String, Value>, Blad> {
     jako_mapa(v, "get")
 }
 
@@ -503,7 +503,7 @@ pub fn klucze_profili<E: BladOperacji>(
         }
     }
     for (agent, tel) in przydzialy_map(&st)? {
-        if agenci.is_none_or(|lista| lista.iter().any(|x| *x == agent)) {
+        if agenci.is_none_or(|lista| lista.contains(&agent)) {
             let wyk = wykonawca_env(op, u, &agent)?;
             let wpis = wpis_serwera(&st, adb_tekst.as_deref(), dom.as_deref(), Some(&tel), Some(&wyk))?;
             let mut klucz = Map::new();
@@ -537,14 +537,7 @@ fn uruchom_proces<E: BladOperacji>(
     }
     cmd.stdin(Stdio::null());
     let mut sprawdz = || sprawdz_przerwanie(przerwanie).map_err(E::from);
-    Ok(proces::wynik(
-        &mut cmd,
-        limit,
-        false,
-        None,
-        &mut sprawdz,
-        &mut proces::spij::<E>,
-    )?)
+    proces::wynik(&mut cmd, limit, false, None, &mut sprawdz, &mut proces::spij::<E>)
 }
 
 /// (wersja mcp, błąd): import MCP SDK 2.x tym Pythonem (-I: bez zmiennych i katalogu bieżącego).

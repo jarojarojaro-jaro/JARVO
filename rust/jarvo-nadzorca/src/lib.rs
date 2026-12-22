@@ -1,3 +1,5 @@
+#![allow(clippy::type_complexity)]
+
 //! Natywny serwer nadzorcy Jarva (`jarvo serwis`) na `jarvo_rdzen::nadzorca`.
 //!
 //! Ta skrzynia daje wykonanie zależności nadzorcy: prawdziwe procesy (`Procesy`, `Proces`), sygnały (`Przerwanie`),

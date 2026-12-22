@@ -310,7 +310,12 @@ fn przygotuj(u: &Uklad, archiwum: &[u8], sha: &str) -> Result<PathBuf, Blad> {
         return Ok(binarka);
     }
 
-    for katalog in [u.root.as_path(), u.program.as_path(), app_dir.as_path(), u.stan.as_path()] {
+    for katalog in [
+        u.root.as_path(),
+        u.program.as_path(),
+        app_dir.as_path(),
+        u.stan.as_path(),
+    ] {
         fs::create_dir_all(katalog).map_err(|e| Blad::systemu(e, katalog))?;
         przenosne::chron(katalog, Some(true))?;
     }

@@ -154,7 +154,7 @@ fn polecenia_przywrocenia(ustawienie: &str, wartosc: &str) -> Option<Vec<String>
         } else {
             format!("wm density {v}")
         }]),
-        "noc" if NOCNE.iter().any(|x| *x == v) => Some(vec![format!("cmd uimode night {v}")]),
+        "noc" if NOCNE.contains(&v) => Some(vec![format!("cmd uimode night {v}")]),
         "samolot" if v == "0" || v == "1" => Some(vec![format!(
             "cmd connectivity airplane-mode {}",
             if v == "1" { "enable" } else { "disable" }
@@ -200,7 +200,7 @@ fn ustawienie_wartosc(adb: &mut Adb, polecenie: &str, dozwolone: Option<&[&str]>
     let v = ostatnia(&adb.sh(polecenie, 60.0)?);
     Ok(match dozwolone {
         None => (v == "null" || LICZBA_RE.is_match(&v)).then_some(v),
-        Some(lista) => lista.iter().any(|x| *x == v.as_str()).then_some(v),
+        Some(lista) => lista.contains(&v.as_str()).then_some(v),
     })
 }
 
@@ -236,7 +236,7 @@ fn noc(adb: &mut Adb) -> Result<Option<String>, Blad> {
         return Ok(None);
     };
     let wartosc = caps.get(1).map(|m| m.as_str()).unwrap_or("");
-    Ok(NOCNE.iter().any(|x| *x == wartosc).then(|| wartosc.to_owned()))
+    Ok(NOCNE.contains(&wartosc).then(|| wartosc.to_owned()))
 }
 
 fn czytaj_wifi(adb: &mut Adb) -> Result<Option<String>, Blad> {

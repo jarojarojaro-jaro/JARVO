@@ -16,8 +16,7 @@ use jarvo_rdzen::system;
 
 use crate::fleet::{self, Fleet};
 use crate::util::{
-    self, BladBudowy, Env, Wynik, base64, czytaj_tekst, fnmatchcase, gzip_dane, jako_tekst, pole, prawda,
-    sha256_hex,
+    self, BladBudowy, Env, Wynik, base64, czytaj_tekst, fnmatchcase, gzip_dane, jako_tekst, pole, prawda, sha256_hex,
 };
 
 pub const PLUGIN_FILES: [&str; 45] = [
@@ -78,7 +77,9 @@ pub struct PakietDef {
 pub const PAKIETY: [PakietDef; 13] = [
     PakietDef {
         nazwa: "edytor",
-        pliki: &["43-*.js", "44-*.js", "45-*.js", "46-*.js", "47-*.js", "48-*.js", "49-*.js"],
+        pliki: &[
+            "43-*.js", "44-*.js", "45-*.js", "46-*.js", "47-*.js", "48-*.js", "49-*.js",
+        ],
         zalezy: &[],
     },
     PakietDef {
@@ -172,15 +173,12 @@ static DEKLARACJA: LazyLock<Regex> = LazyLock::new(|| {
     )
     .expect("wzorzec deklaracji JS")
 });
-static RE_NAPISY_JS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[^`]*`"#).expect("wzorzec napisów JS")
-});
+static RE_NAPISY_JS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[^`]*`"#).expect("wzorzec napisów JS"));
 static RE_KOMENTARZ_CSS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)/\*.*?\*/").expect("wzorzec komentarza CSS"));
-static RE_BIALE_CSS: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\s+").expect("wzorzec białych znaków CSS"));
-static RE_NAWIASY_CSS: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r" ?([{};]) ?").expect("wzorzec nawiasów CSS"));
+static RE_BIALE_CSS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").expect("wzorzec białych znaków CSS"));
+static RE_NAWIASY_CSS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r" ?([{};]) ?").expect("wzorzec nawiasów CSS"));
 static RE_STYLE_FONT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"url\((['"]?)fonts/(Inter-latin(?:-ext)?\.woff2)(['"]?)\)"#).expect("wzorzec fontu stylu")
 });
@@ -188,12 +186,10 @@ static RE_STYLE_FONTS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"url\((['"]?)fonts/"#).expect("wzorzec katalogu fontów"));
 static RE_FONT_FACE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"@font-face\s*\{[^}]*\}").expect("wzorzec @font-face"));
-static RE_FONT_PLIK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"url\((['"]?)(assets/fonts/[\w.-]+\.woff2)(['"]?)\)"#).expect("wzorzec pliku fontu")
-});
-static RE_OSOBOWOSC: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^## Osobowość\s*\n(?:Parametry:\s*)?([^\n]+)").expect("wzorzec osobowości")
-});
+static RE_FONT_PLIK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"url\((['"]?)(assets/fonts/[\w.-]+\.woff2)(['"]?)\)"#).expect("wzorzec pliku fontu"));
+static RE_OSOBOWOSC: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^## Osobowość\s*\n(?:Parametry:\s*)?([^\n]+)").expect("wzorzec osobowości"));
 static RE_OSOBOWOSC_PARA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"([\p{L}\p{M}]+)\s+(\d{1,3})%").expect("wzorzec cechy osobowości"));
 
@@ -305,7 +301,7 @@ fn nazwy_globalne(kod: &str) -> Vec<String> {
                 if n.trim().is_empty() {
                     continue;
                 }
-                let nazwa = n.split(':').last().unwrap_or("").trim().to_owned();
+                let nazwa = n.split(':').next_back().unwrap_or("").trim().to_owned();
                 if !out.contains(&nazwa) {
                     out.push(nazwa);
                 }
@@ -384,11 +380,7 @@ fn uzyte(kod: &str, nazwy: &[String]) -> Vec<String> {
             i += 1;
         }
     }
-    nazwy
-        .iter()
-        .filter(|n| slowa.contains(n.as_str()))
-        .cloned()
-        .collect()
+    nazwy.iter().filter(|n| slowa.contains(n.as_str())).cloned().collect()
 }
 
 fn zwiez_js(kod: &str) -> String {
@@ -412,43 +404,43 @@ fn zwiez_js(kod: &str) -> String {
     };
     while i < n {
         let c = znaki[i];
-        if let Some(&ostatni_stos) = stos.last() {
-            if ostatni_stos == '`' || ostatni_stos == 'h' {
-                if c == '\\' {
-                    out.push(c);
-                    if i + 1 < n {
-                        out.push(znaki[i + 1]);
-                    }
-                    i += 2;
-                    continue;
-                }
-                if c == '`' {
-                    stos.pop();
-                    out.push(c);
-                    i += 1;
-                    ostatni = "`".to_owned();
-                    continue;
-                }
-                if c == '$' && i + 1 < n && znaki[i + 1] == '{' {
-                    stos.push('$');
-                    out.push('$');
-                    out.push('{');
-                    i += 2;
-                    ostatni = "{".to_owned();
-                    continue;
-                }
-                if c == '\n' && ostatni_stos == 'h' {
-                    out.push(c);
-                    i += 1;
-                    while i < n && (znaki[i] == ' ' || znaki[i] == '\t') {
-                        i += 1;
-                    }
-                    continue;
-                }
+        if let Some(&ostatni_stos) = stos.last()
+            && (ostatni_stos == '`' || ostatni_stos == 'h')
+        {
+            if c == '\\' {
                 out.push(c);
-                i += 1;
+                if i + 1 < n {
+                    out.push(znaki[i + 1]);
+                }
+                i += 2;
                 continue;
             }
+            if c == '`' {
+                stos.pop();
+                out.push(c);
+                i += 1;
+                ostatni = "`".to_owned();
+                continue;
+            }
+            if c == '$' && i + 1 < n && znaki[i + 1] == '{' {
+                stos.push('$');
+                out.push('$');
+                out.push('{');
+                i += 2;
+                ostatni = "{".to_owned();
+                continue;
+            }
+            if c == '\n' && ostatni_stos == 'h' {
+                out.push(c);
+                i += 1;
+                while i < n && (znaki[i] == ' ' || znaki[i] == '\t') {
+                    i += 1;
+                }
+                continue;
+            }
+            out.push(c);
+            i += 1;
+            continue;
         }
         if c == '\'' || c == '"' {
             let mut j = i + 1;
@@ -551,13 +543,11 @@ fn zwiez_js(kod: &str) -> String {
         }
         if c == '{' {
             stos.push('{');
-        } else if c == '}' && !stos.is_empty() {
-            if stos.pop() == Some('$') {
-                out.push(c);
-                i += 1;
-                ostatni = "}".to_owned();
-                continue;
-            }
+        } else if c == '}' && !stos.is_empty() && stos.pop() == Some('$') {
+            out.push(c);
+            i += 1;
+            ostatni = "}".to_owned();
+            continue;
         }
         if c.is_ascii_alphabetic() || c == '_' || c == '$' || c.is_ascii_digit() {
             let start = i;
@@ -627,10 +617,7 @@ impl MapaPakietow {
     }
 
     fn insert(&mut self, klucz: String, wartosc: String) {
-        let indeks = self
-            .wpisy
-            .iter()
-            .position(|(k, _)| k.as_str() == klucz.as_str());
+        let indeks = self.wpisy.iter().position(|(k, _)| k.as_str() == klucz.as_str());
         if let Some(i) = indeks {
             self.wpisy[i].1 = wartosc;
         } else {
@@ -639,10 +626,7 @@ impl MapaPakietow {
     }
 
     fn get(&self, klucz: &str) -> Option<&String> {
-        self.wpisy
-            .iter()
-            .find(|(k, _)| k.as_str() == klucz)
-            .map(|(_, v)| v)
+        self.wpisy.iter().find(|(k, _)| k.as_str() == klucz).map(|(_, v)| v)
     }
 
     fn contains_key(&self, klucz: &str) -> bool {
@@ -693,10 +677,7 @@ fn pakiety_js(app: &Path) -> Wynik<MapaPakietow> {
         kody.push((p.clone(), tekst));
     }
     kody.push(("en".to_owned(), format!("Object.assign(SLOWNIK.en, {en});\n")));
-    let globalne: Vec<(String, Vec<String>)> = kody
-        .iter()
-        .map(|(p, k)| (p.clone(), nazwy_globalne(k)))
-        .collect();
+    let globalne: Vec<(String, Vec<String>)> = kody.iter().map(|(p, k)| (p.clone(), nazwy_globalne(k))).collect();
     let rdzen_nazwy = globalne
         .iter()
         .find(|(p, _)| p.as_str() == "rdzen")
@@ -788,11 +769,7 @@ fn pakiety_js(app: &Path) -> Wynik<MapaPakietow> {
             .map(|(_, k)| k.clone())
             .unwrap_or_default(),
     );
-    let eksportowane: Vec<String> = rdzen_nazwy
-        .iter()
-        .filter(|x| eksport.contains(*x))
-        .cloned()
-        .collect();
+    let eksportowane: Vec<String> = rdzen_nazwy.iter().filter(|x| eksport.contains(*x)).cloned().collect();
     rdzen.push(format!(
         "Object.assign(window.__JARVO_W__, {{ {} }});",
         eksportowane.join(", ")
@@ -913,7 +890,7 @@ fn style_aplikacji(css: &str) -> String {
 
 fn loader_js(js: &str, css: &str) -> Wynik<String> {
     let out = LOADER.replace("@@JS@@", js).replace("@@CSS@@", css);
-    let dlugosc = out.as_bytes().len();
+    let dlugosc = out.len();
     if dlugosc > LOADER_MAX {
         return wyjscie(format!(
             "loader dist/index.js ma {dlugosc} B, limit {LOADER_MAX} B (każda strona dashboardu go pobiera)"
@@ -940,7 +917,13 @@ fn zapisz_pakiety(app: &Path, zasoby: &Path) -> Wynik<(String, String)> {
     let js = pakiety_js(app)?;
     let styl = czytaj_tekst(&app.join("hq").join("web").join("style.css"))?;
     let css = pakiety_css(&style_aplikacji(&styl))?;
-    let prefiks = |p: &str| if p == "mozg" { "mozg".to_owned() } else { format!("app-{p}") };
+    let prefiks = |p: &str| {
+        if p == "mozg" {
+            "mozg".to_owned()
+        } else {
+            format!("app-{p}")
+        }
+    };
     let mut mapa = Map::new();
     let mut kolejnosc: Vec<String> = Vec::new();
     for (k, _) in &js.wpisy {
@@ -972,27 +955,21 @@ fn zapisz_pakiety(app: &Path, zasoby: &Path) -> Wynik<(String, String)> {
         mapa.insert(p, Value::Object(wpis));
     }
     let Some(rdzen_js) = js.get("rdzen") else {
-        return Err(BladBudowy::Rdzen(Blad::komunikat(
-            Rodzaj::BrakKlucza,
-            "rdzen",
-        )));
+        return Err(BladBudowy::Rdzen(Blad::komunikat(Rodzaj::BrakKlucza, "rdzen")));
     };
     if !rdzen_js.contains(ZNACZNIK_PAKIETOW) {
         return wyjscie(format!(
             "hq/web/src/00-base.js: brak znacznika {ZNACZNIK_PAKIETOW} (mapa pakietów na żądanie)"
         ));
     }
-    let mapa_json = serde_json::to_string(&Value::Object(mapa)).map_err(|e| {
-        BladBudowy::Rdzen(Blad::komunikat(Rodzaj::ZlaWartosc, format!("mapa pakietów: {e}")))
-    })?;
+    let mapa_json = serde_json::to_string(&Value::Object(mapa))
+        .map_err(|e| BladBudowy::Rdzen(Blad::komunikat(Rodzaj::ZlaWartosc, format!("mapa pakietów: {e}"))))?;
     let rdzen = rdzen_js.replacen(ZNACZNIK_PAKIETOW, &mapa_json, 1);
     let mut pliki: Vec<(&str, Vec<u8>)> = vec![
         ("app-rdzen.js", rdzen.into_bytes()),
         (
             "app-rdzen.css",
-            css.get("rdzen")
-                .map(|s| s.as_bytes().to_vec())
-                .unwrap_or_default(),
+            css.get("rdzen").map(|s| s.as_bytes().to_vec()).unwrap_or_default(),
         ),
     ];
     if let Some(mozg) = js.get("mozg") {
@@ -1006,9 +983,7 @@ fn zapisz_pakiety(app: &Path, zasoby: &Path) -> Wynik<(String, String)> {
             .map(|(_, b)| *b)
             .unwrap_or(0);
         if rozmiar as f64 > budzet as f64 * ZAPAS_GZIP {
-            return wyjscie(format!(
-                "{nazwa}: {rozmiar} B gzip, budżet {budzet} B (docs/HQ.md §2f)"
-            ));
+            return wyjscie(format!("{nazwa}: {rozmiar} B gzip, budżet {budzet} B (docs/HQ.md §2f)"));
         }
     }
     let js_nazwa = zasob(zasoby, "app-rdzen", &pliki[0].1, "js")?;
@@ -1037,10 +1012,7 @@ fn personality(soul: &str) -> Vec<Value> {
     for cap in RE_OSOBOWOSC_PARA.captures_iter(pierwsza) {
         let nazwa = capitalize(system::py_strip(&cap[1]));
         let wartosc: i64 = cap[2].parse().unwrap_or(0);
-        out.push(Value::Array(vec![
-            Value::String(nazwa),
-            Value::Number(wartosc.into()),
-        ]));
+        out.push(Value::Array(vec![Value::String(nazwa), Value::Number(wartosc.into())]));
     }
     out
 }
@@ -1062,7 +1034,11 @@ fn fleet_json(app: &Path, env: &Env, fleet: &Fleet) -> Wynik<Value> {
     let mut agents = Vec::new();
     for a in fleet.aktywni() {
         let soul_p = a.dir().join("SOUL.md");
-        let soul = if soul_p.exists() { czytaj_tekst(&soul_p)? } else { String::new() };
+        let soul = if soul_p.exists() {
+            czytaj_tekst(&soul_p)?
+        } else {
+            String::new()
+        };
         let (_, model) = fleet.model_agenta(&a)?;
         let mut skills_posortowane: Vec<String> = fleet::skill_names(&a.dir().join("skills"))?
             .into_iter()
@@ -1089,15 +1065,19 @@ fn fleet_json(app: &Path, env: &Env, fleet: &Fleet) -> Wynik<Value> {
             Value::String(
                 en_tekst(&a.en, "hq_label")
                     .filter(|s| !s.is_empty())
-                    .or_else(|| if a.hq_label.is_empty() { None } else { Some(a.hq_label.clone()) })
+                    .or_else(|| {
+                        if a.hq_label.is_empty() {
+                            None
+                        } else {
+                            Some(a.hq_label.clone())
+                        }
+                    })
                     .unwrap_or_else(|| a.title.clone()),
             ),
         );
         en.insert(
             "description".to_owned(),
-            Value::String(
-                en_tekst(&a.en, "description").unwrap_or_else(|| a.description.clone()),
-            ),
+            Value::String(en_tekst(&a.en, "description").unwrap_or_else(|| a.description.clone())),
         );
         en.insert(
             "rola".to_owned(),
@@ -1112,7 +1092,11 @@ fn fleet_json(app: &Path, env: &Env, fleet: &Fleet) -> Wynik<Value> {
         m.insert("room".to_owned(), Value::String(a.hq_room.clone()));
         m.insert(
             "label".to_owned(),
-            Value::String(if a.hq_label.is_empty() { a.title.clone() } else { a.hq_label.clone() }),
+            Value::String(if a.hq_label.is_empty() {
+                a.title.clone()
+            } else {
+                a.hq_label.clone()
+            }),
         );
         m.insert("short".to_owned(), Value::String(a.hq_short.clone()));
         m.insert("rola".to_owned(), Value::String(a.rola.clone()));
@@ -1142,13 +1126,14 @@ fn fleet_json(app: &Path, env: &Env, fleet: &Fleet) -> Wynik<Value> {
         agents.push(Value::Object(m));
     }
     let Some(models) = pole(&fleet.raw, "models").and_then(Value::as_object) else {
-        return Err(BladBudowy::Rdzen(Blad::komunikat(
-            Rodzaj::BrakKlucza,
-            "models",
-        )));
+        return Err(BladBudowy::Rdzen(Blad::komunikat(Rodzaj::BrakKlucza, "models")));
     };
     let provider = models.get("provider").map(jako_tekst).unwrap_or_default();
-    let tiers = models.get("tiers").and_then(Value::as_object).cloned().unwrap_or_default();
+    let tiers = models
+        .get("tiers")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
     let mut zestawy = Map::new();
     zestawy.insert(provider.clone(), Value::Object(tiers));
     if let Some(Value::Object(presets)) = models.get("presets") {
@@ -1217,9 +1202,7 @@ fn strona_logowania_sieci(app: &Path) -> Wynik<Vec<u8>> {
     let logo = system::py_strip(&czytaj_tekst(&site.join("assets").join("logo.svg"))?).to_owned();
     let szablon = czytaj_tekst(&app.join("branding").join("panel-siec").join(LOGOWANIE_SIECI))?;
     if szablon.matches("@@FONTY@@").count() != 1 || szablon.matches("@@LOGO@@").count() != 1 {
-        return wyjscie(
-            "branding/panel-siec/logowanie.html: potrzebne dokładnie jedno @@FONTY@@ i jedno @@LOGO@@",
-        );
+        return wyjscie("branding/panel-siec/logowanie.html: potrzebne dokładnie jedno @@FONTY@@ i jedno @@LOGO@@");
     }
     let html = szablon
         .replace("@@FONTY@@", &fonty.join("\n"))
@@ -1249,10 +1232,7 @@ pub fn build_plugin(app: &Path, env: &Env, out: &Path, fleet: &Fleet) -> Wynik<P
         )?;
     }
     for k in ["Inter-latin.woff2", "Inter-latin-ext.woff2"] {
-        util::kopiuj_plik(
-            &hq.join("web").join("fonts").join(k),
-            &zasoby.join("kroje").join(k),
-        )?;
+        util::kopiuj_plik(&hq.join("web").join("fonts").join(k), &zasoby.join("kroje").join(k))?;
     }
     util::kopiuj_plik(
         &hq.join("web").join("vendor").join("LICENSE-htm"),
@@ -1282,7 +1262,10 @@ pub fn build_plugin(app: &Path, env: &Env, out: &Path, fleet: &Fleet) -> Wynik<P
         &dash.join("zgoda_karty.py"),
     )?;
     util::kopiuj_plik(
-        &app.join("profiles").join("jarvo-wideo").join("scripts").join("pomiar.py"),
+        &app.join("profiles")
+            .join("jarvo-wideo")
+            .join("scripts")
+            .join("pomiar.py"),
         &dash.join("pomiar.py"),
     )?;
     let fleet_val = fleet_json(app, env, fleet)?;
@@ -1291,10 +1274,7 @@ pub fn build_plugin(app: &Path, env: &Env, out: &Path, fleet: &Fleet) -> Wynik<P
     fs::write(dash.join(LOGOWANIE_SIECI), logowanie)
         .map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &dash.join(LOGOWANIE_SIECI))))?;
     for ikona in ["ikona-180.png", "ikona-512.png"] {
-        util::kopiuj_plik(
-            &app.join("branding").join("panel-siec").join(ikona),
-            &dash.join(ikona),
-        )?;
+        util::kopiuj_plik(&app.join("branding").join("panel-siec").join(ikona), &dash.join(ikona))?;
     }
     Ok(dash)
 }

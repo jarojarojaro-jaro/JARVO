@@ -109,8 +109,6 @@ fn blad_od_do_bledu(e: BladOd) -> Blad {
                 Rodzaj::System
             } else if w.import_error {
                 Rodzaj::Python
-            } else if w.oserror {
-                Rodzaj::System
             } else {
                 Rodzaj::System
             };
@@ -148,7 +146,7 @@ pub fn polecenie(u: &Uklad, env: &HashMap<String, String>, pola: &Value) -> Resu
         Ok((kod, raport)) => {
             if jako_json {
                 let tekst = dumps(&Value::Object(raport), false, false, Some(2));
-                pisz_linie(false, &tekst).map_err(|e| Blad::bez_sciezki(e))?;
+                pisz_linie(false, &tekst).map_err(Blad::bez_sciezki)?;
             }
             Ok(kod)
         }

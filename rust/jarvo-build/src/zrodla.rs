@@ -42,33 +42,64 @@ static RE_SIEC: LazyLock<Regex> = LazyLock::new(|| {
     )
     .expect("wzorzec błędu sieci gita")
 });
-static RE_SHA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[0-9a-f]{40}$").expect("wzorzec SHA"));
+static RE_SHA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[0-9a-f]{40}$").expect("wzorzec SHA"));
 
 fn kategoria(nazwa: &str) -> Option<&'static str> {
     Some(match nazwa {
         "fleet" => "Dowodzenie flotą Jarvo: przyjmowanie zleceń, misje, karty, decyzje, patrol, raporty.",
         "sherlock" => "Metoda śledcza: wieloźródłowy research, weryfikacja faktów, raporty z cytatami.",
         "web" => "Workflowy Web Senior Deva: brand z URL, audyty, nowe strony, landingi, favicony, obrazy, wdrożenia.",
-        "studio" => "Workflowy Studio: pakiety kampanii, grafiki social, filmy z kodu, generacja AI, formaty, copy PL, publikacja.",
-        "bezpieczenstwo" => "Bezpieczeństwo aplikacji (CC BY-SA, bez zmian): przegląd kodu wg OWASP (getsentry), ryzyko zależności (Trail of Bits).",
+        "studio" => {
+            "Workflowy Studio: pakiety kampanii, grafiki social, filmy z kodu, generacja AI, formaty, copy PL, publikacja."
+        }
+        "bezpieczenstwo" => {
+            "Bezpieczeństwo aplikacji (CC BY-SA, bez zmian): przegląd kodu wg OWASP (getsentry), ryzyko zależności (Trail of Bits)."
+        }
         "kod" => "Praca na kodzie: mapa repo (graf wywołań), wpływ zmian przed refaktorem, debugowanie od przyczyny.",
-        "warsztat" => "Warsztat Jarva: dokumenty i konwersje, szybkie prototypy, pakiet końcowy misji, lista do wyboru.",
-        "wideo" => "Wideo i obrazy kodem: filmy z kodu, montaż, lektor, kontrola; rysowany film z ręką, obraz malowany, voxel ASCII.",
-        "research" => "Narzędzia researchu z Hermesa (MIT): wyszukiwarki, cytowanie, arXiv, YouTube, Reddit, RSS, OSINT firm.",
+        "warsztat" => {
+            "Warsztat Jarva: dokumenty i konwersje, szybkie prototypy, pakiet końcowy misji, lista do wyboru."
+        }
+        "wideo" => {
+            "Wideo i obrazy kodem: filmy z kodu, montaż, lektor, kontrola; rysowany film z ręką, obraz malowany, voxel ASCII."
+        }
+        "research" => {
+            "Narzędzia researchu z Hermesa (MIT): wyszukiwarki, cytowanie, arXiv, YouTube, Reddit, RSS, OSINT firm."
+        }
         "market" => "Research rynku (marketingskills, MIT): profile konkurencji, research klientów.",
-        "web-quality" => "Jakość stron (web-quality-skills, MIT): audyt, Core Web Vitals, wydajność, dostępność, dobre praktyki.",
-        "seo" => "SEO techniczne i on-page (claude-seo, MIT): audyt, schema, obrazy, sitemap, hreflang, GEO, local, programmatic.",
-        "marketing" => "Marketing (marketingskills, MIT): copy, social, content, launch, reklamy, psychologia, e-maile, CRO.",
-        "design" => "Design (Anthropic skills Apache-2.0 + Hermes MIT + izometria Jarva): frontend, systemy designu, grafika, figury izometryczne, motywy, testy UI.",
-        "deploy" => "Publikacja stron (Hermes, MIT): wersjonowane wdrożenia i tymczasowe podglądy. Produkcja tylko za zgodą.",
-        "video" => "Wideo z kodu: HyperFrames, Remotion (+ iart: typografia, wykresy, belki), motion-broll, lemo-opuscar, anidoodle, bang-motion, pixel2motion (logo), Lottie.",
+        "web-quality" => {
+            "Jakość stron (web-quality-skills, MIT): audyt, Core Web Vitals, wydajność, dostępność, dobre praktyki."
+        }
+        "seo" => {
+            "SEO techniczne i on-page (claude-seo, MIT): audyt, schema, obrazy, sitemap, hreflang, GEO, local, programmatic."
+        }
+        "marketing" => {
+            "Marketing (marketingskills, MIT): copy, social, content, launch, reklamy, psychologia, e-maile, CRO."
+        }
+        "design" => {
+            "Design (Anthropic skills Apache-2.0 + Hermes MIT + izometria Jarva): frontend, systemy designu, grafika, figury izometryczne, motywy, testy UI."
+        }
+        "deploy" => {
+            "Publikacja stron (Hermes, MIT): wersjonowane wdrożenia i tymczasowe podglądy. Produkcja tylko za zgodą."
+        }
+        "video" => {
+            "Wideo z kodu: HyperFrames, Remotion (+ iart: typografia, wykresy, belki), motion-broll, lemo-opuscar, anidoodle, bang-motion, pixel2motion (logo), Lottie."
+        }
         "gsap" => "GSAP (oficjalne skille GreenSock, MIT): osie czasu, ScrollTrigger, pluginy, React, wydajność.",
-        "threejs" => "Three.js (threejs-skills, MIT): scena, geometria, materiały, światło, shadery, animacja, loadery.",
-        "motion" => "Ruch w UI (skille Emila Kowalskiego, MIT): krzywe i czasy, przegląd i poprawa animacji, słownik ruchu.",
-        "screenwriting" => "Warsztat scenarzysty (screenwriting-skills, MIT): premisa, scena, dialog, konflikt; do skilla scenariusz.",
-        "creative" => "Kreacja (Hermes, MIT): Manim (u nas silnik ManimGX), infografiki, humanizer, kalendarz social, ideacja, memy, diagramy.",
-        "meta" => "Meta-skille: tworzenie i ulepszanie skilli (Anthropic skill-creator, Apache-2.0; mattpocock writing-for-agents, MIT).",
+        "threejs" => {
+            "Three.js (threejs-skills, MIT): scena, geometria, materiały, światło, shadery, animacja, loadery."
+        }
+        "motion" => {
+            "Ruch w UI (skille Emila Kowalskiego, MIT): krzywe i czasy, przegląd i poprawa animacji, słownik ruchu."
+        }
+        "screenwriting" => {
+            "Warsztat scenarzysty (screenwriting-skills, MIT): premisa, scena, dialog, konflikt; do skilla scenariusz."
+        }
+        "creative" => {
+            "Kreacja (Hermes, MIT): Manim (u nas silnik ManimGX), infografiki, humanizer, kalendarz social, ideacja, memy, diagramy."
+        }
+        "meta" => {
+            "Meta-skille: tworzenie i ulepszanie skilli (Anthropic skill-creator, Apache-2.0; mattpocock writing-for-agents, MIT)."
+        }
         _ => return None,
     })
 }
@@ -118,10 +149,11 @@ fn wzorce_zrodla(lock: &Value, name: &str) -> Wynik<Option<Vec<String>>> {
         .and_then(|s| s.get(name))
         .ok_or_else(|| BladBudowy::Rdzen(Blad::komunikat(Rodzaj::BrakKlucza, name)))?;
     let mut pliki: Vec<String> = Vec::new();
-    if let Some(lf) = spec.get("license_file") {
-        if prawda(lf) && lf.as_str() != Some("per-skill") {
-            pliki.push(util::jako_tekst(lf));
-        }
+    if let Some(lf) = spec.get("license_file")
+        && prawda(lf)
+        && lf.as_str() != Some("per-skill")
+    {
+        pliki.push(util::jako_tekst(lf));
     }
     let mut out: Vec<String> = sciezki.iter().map(|p| format!("/{p}/")).collect();
     for p in pliki.iter().map(|s| s.as_str()).chain(NOTICE.iter().copied()) {
@@ -163,8 +195,7 @@ fn git_z_sieci(args: &[String], cwd: &Path, co: &str, env: &Env) -> Wynik<String
         let kod = out.status.code().unwrap_or(-1);
         let stderr = String::from_utf8_lossy(&out.stderr);
         let blad = system::py_strip(&stderr).to_owned();
-        let pobieranie = args.first().map(String::as_str) == Some("fetch")
-            || RE_SIEC.is_match(&blad);
+        let pobieranie = args.first().map(String::as_str) == Some("fetch") || RE_SIEC.is_match(&blad);
         if przerwa.is_none() || !pobieranie {
             let powod = if !blad.is_empty() {
                 let znaki: Vec<char> = blad.chars().collect();
@@ -337,9 +368,7 @@ impl SourceResolver {
                 let head = system::py_strip(&przenosne::nowe_linie(&stdout)).to_owned();
                 let rev = tekst_pola(&spec, "rev")?;
                 if head != rev {
-                    return wyjscie(format!(
-                        "Lokalne źródło {name} jest na {head}, lock wymaga {rev}."
-                    ));
+                    return wyjscie(format!("Lokalne źródło {name} jest na {head}, lock wymaga {rev}."));
                 }
                 path
             }
@@ -376,22 +405,12 @@ impl SourceResolver {
         }
         if !path.exists() {
             if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)
-                    .map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, parent)))?;
+                fs::create_dir_all(parent).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, parent)))?;
             }
             let sciezka = path.to_string_lossy().into_owned();
+            git_wymagaj(&["init".to_owned(), "-q".to_owned(), sciezka], None, &self.env)?;
             git_wymagaj(
-                &["init".to_owned(), "-q".to_owned(), sciezka],
-                None,
-                &self.env,
-            )?;
-            git_wymagaj(
-                &[
-                    "remote".to_owned(),
-                    "add".to_owned(),
-                    "origin".to_owned(),
-                    repo.clone(),
-                ],
+                &["remote".to_owned(), "add".to_owned(), "origin".to_owned(), repo.clone()],
                 Some(path),
                 &self.env,
             )?;
@@ -411,17 +430,12 @@ impl SourceResolver {
             )?;
             if wzorce.is_some() {
                 git_wymagaj(
-                    &[
-                        "config".to_owned(),
-                        "core.sparseCheckout".to_owned(),
-                        "true".to_owned(),
-                    ],
+                    &["config".to_owned(), "core.sparseCheckout".to_owned(), "true".to_owned()],
                     Some(path),
                     &self.env,
                 )?;
                 let info = path.join(".git").join("info");
-                fs::create_dir_all(&info)
-                    .map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &info)))?;
+                fs::create_dir_all(&info).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &info)))?;
                 zapisz(&info.join("sparse-checkout"), &tresc)?;
             }
             git_z_sieci(
@@ -438,26 +452,17 @@ impl SourceResolver {
         } else if czytaj_tekst(&znacznik)? != tresc {
             let sparse = if wzorce.is_some() { "true" } else { "false" };
             git_wymagaj(
-                &[
-                    "config".to_owned(),
-                    "core.sparseCheckout".to_owned(),
-                    sparse.to_owned(),
-                ],
+                &["config".to_owned(), "core.sparseCheckout".to_owned(), sparse.to_owned()],
                 Some(path),
                 &self.env,
             )?;
             if wzorce.is_some() {
                 let info = path.join(".git").join("info");
-                fs::create_dir_all(&info)
-                    .map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &info)))?;
+                fs::create_dir_all(&info).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &info)))?;
                 zapisz(&info.join("sparse-checkout"), &tresc)?;
             }
             git_z_sieci(
-                &[
-                    "read-tree".to_owned(),
-                    "-mu".to_owned(),
-                    "HEAD".to_owned(),
-                ],
+                &["read-tree".to_owned(), "-mu".to_owned(), "HEAD".to_owned()],
                 path,
                 &zrodlo,
                 &self.env,
@@ -478,12 +483,12 @@ impl SourceResolver {
         };
         let mut zostaja: HashSet<String> = HashSet::new();
         for (n, s) in sources {
-            if s.get("type").and_then(Value::as_str) == Some("git") && !self.pomin.contains(n) {
-                if let Ok(k) = self.katalog(n) {
-                    if let Some(nazwa) = k.file_name() {
-                        zostaja.insert(nazwa.to_string_lossy().into_owned());
-                    }
-                }
+            if s.get("type").and_then(Value::as_str) == Some("git")
+                && !self.pomin.contains(n)
+                && let Ok(k) = self.katalog(n)
+                && let Some(nazwa) = k.file_name()
+            {
+                zostaja.insert(nazwa.to_string_lossy().into_owned());
             }
         }
         let mut wpisy: Vec<PathBuf> = fs::read_dir(&self.cache)
@@ -516,14 +521,12 @@ impl SourceResolver {
 /// `_hermes_rev(root)`: commit drzewa Hermesa z `install-stamp.json`, `.hermes_build_sha` albo gita.
 pub fn hermes_rev(root: &Path, env: &Env) -> Wynik<String> {
     let stamp = root.join("install-stamp.json");
-    if stamp.exists() {
-        if let Ok(tekst) = czytaj_tekst(&stamp) {
-            if let Ok(Value::Object(mapa)) = serde_json::from_str::<Value>(&tekst) {
-                if let Some(v) = mapa.get("commit") {
-                    return Ok(util::jako_tekst(v));
-                }
-            }
-        }
+    if stamp.exists()
+        && let Ok(tekst) = czytaj_tekst(&stamp)
+        && let Ok(Value::Object(mapa)) = serde_json::from_str::<Value>(&tekst)
+        && let Some(v) = mapa.get("commit")
+    {
+        return Ok(util::jako_tekst(v));
     }
     let sha = root.join(".hermes_build_sha");
     if sha.is_file() {
@@ -533,11 +536,7 @@ pub fn hermes_rev(root: &Path, env: &Env) -> Wynik<String> {
             return Ok(t.to_owned());
         }
     }
-    match util::git(
-        &["rev-parse".to_owned(), "HEAD".to_owned()],
-        Some(root),
-        env,
-    ) {
+    match util::git(&["rev-parse".to_owned(), "HEAD".to_owned()], Some(root), env) {
         Ok(out) if out.status.success() => {
             let tekst = String::from_utf8_lossy(&out.stdout);
             Ok(system::py_strip(&przenosne::nowe_linie(&tekst)).to_owned())
@@ -591,7 +590,10 @@ fn sprawdz_indeks(agent: &str, skill: &Path, dane: &Path) -> Wynik<()> {
     if wiersze.iter().any(|w| w.len() != 4) {
         return wyjscie(format!(
             "[{agent}] {}/INDEX.tsv: każdy wiersz to 4 pola rozdzielone tabulatorem",
-            skill.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+            skill
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
         ));
     }
     let sciezki: HashSet<String> = wiersze.iter().map(|w| w[3].clone()).collect();
@@ -631,6 +633,7 @@ fn sprawdz_indeks(agent: &str, skill: &Path, dane: &Path) -> Wynik<()> {
 }
 
 /// `vendor_skills` z `scripts/build.py`: kopiuje skille z locka, sprawdza licencje, zapisuje `.vendored.json`.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn vendor_skills(
     app: &Path,
     env: &Env,
@@ -688,9 +691,7 @@ pub(crate) fn vendor_skills(
                     .file_name()
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default();
-                return wyjscie(format!(
-                    "[{agent}] {dest_rel}: nakładka bez skilla własnego {nazwa}"
-                ));
+                return wyjscie(format!("[{agent}] {dest_rel}: nakładka bez skilla własnego {nazwa}"));
             }
         }
         let wzorce = ignoruj_copy(entry.get("pomin"));
@@ -706,14 +707,14 @@ pub(crate) fn vendor_skills(
         if source == "jarvo" && dest.join("scripts").join("iso.py").exists() {
             fleet::kopiuj_kroje_izometrii(app, &dest.join("scripts"))?;
         }
-        if let Some(t) = tokens {
-            if typ == "repo-tree" {
-                for md in pliki_md(&dest) {
-                    let tekst = czytaj_tekst(&md)?;
-                    let nowy = fleet::render_tokens(&tekst, t);
-                    if nowy != tekst {
-                        zapisz(&md, &nowy)?;
-                    }
+        if let Some(t) = tokens
+            && typ == "repo-tree"
+        {
+            for md in pliki_md(&dest) {
+                let tekst = czytaj_tekst(&md)?;
+                let nowy = fleet::render_tokens(&tekst, t);
+                if nowy != tekst {
+                    zapisz(&md, &nowy)?;
                 }
             }
         }
@@ -736,16 +737,11 @@ pub(crate) fn vendor_skills(
                 None => false,
             };
             if !ok {
-                return wyjscie(format!(
-                    "[{agent}] {path}: brak licencji Apache-2.0, nie kopiujemy"
-                ));
+                return wyjscie(format!("[{agent}] {path}: brak licencji Apache-2.0, nie kopiujemy"));
             }
         } else if let Some(lf) = spec.get("license_file").filter(|v| prawda(v)) {
             let lf_tekst = util::jako_tekst(lf);
-            util::kopiuj_plik(
-                &src_root.join(&lf_tekst),
-                &dest.join("LICENSE-UPSTREAM"),
-            )?;
+            util::kopiuj_plik(&src_root.join(&lf_tekst), &dest.join("LICENSE-UPSTREAM"))?;
         } else if spec.get("notice").is_some_and(prawda) && (typ == "git" || typ == "repo-tree") {
             zapisz(
                 &dest.join("LICENSE-UPSTREAM"),
@@ -803,8 +799,7 @@ pub fn write_category_descriptions(skills_root: &Path) -> Wynik<()> {
         return Ok(());
     }
     let mut katalogi: Vec<(String, PathBuf)> = Vec::new();
-    let wpisy = fs::read_dir(skills_root)
-        .map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, skills_root)))?;
+    let wpisy = fs::read_dir(skills_root).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, skills_root)))?;
     for w in wpisy.flatten() {
         let p = w.path();
         let nazwa = w.file_name().to_string_lossy().into_owned();
@@ -827,12 +822,7 @@ pub fn write_category_descriptions(skills_root: &Path) -> Wynik<()> {
 }
 
 /// `render_roster_skill(fleet, bez_zrodel)`.
-pub fn render_roster_skill(
-    app: &Path,
-    env: &Env,
-    fleet: &Fleet,
-    bez_zrodel: &HashSet<String>,
-) -> Wynik<String> {
+pub fn render_roster_skill(app: &Path, env: &Env, fleet: &Fleet, bez_zrodel: &HashSet<String>) -> Wynik<String> {
     let orchestrator = fleet.orchestrator();
     let mut lines: Vec<String> = vec![
         "---".to_owned(),
@@ -874,16 +864,15 @@ pub fn render_roster_skill(
         for wpisy in agenci.values() {
             if let Value::Array(lista) = wpisy {
                 for e in lista {
-                    if let Some(src) = e.get("source").and_then(Value::as_str) {
-                        if bez_zrodel.contains(src) {
-                            if let Some(dest) = e.get("dest").and_then(Value::as_str) {
-                                let nazwa = Path::new(dest)
-                                    .file_name()
-                                    .map(|n| n.to_string_lossy().into_owned())
-                                    .unwrap_or_else(|| dest.to_owned());
-                                pominiete.insert(nazwa);
-                            }
-                        }
+                    if let Some(src) = e.get("source").and_then(Value::as_str)
+                        && bez_zrodel.contains(src)
+                        && let Some(dest) = e.get("dest").and_then(Value::as_str)
+                    {
+                        let nazwa = Path::new(dest)
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_else(|| dest.to_owned());
+                        pominiete.insert(nazwa);
                     }
                 }
             }
@@ -907,20 +896,13 @@ pub fn render_roster_skill(
         let wlasne = if own.is_empty() {
             "—".to_owned()
         } else {
-            own.iter()
-                .map(|n| format!("`{n}`"))
-                .collect::<Vec<_>>()
-                .join(", ")
+            own.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")
         };
         lines.push(format!("- workflowy własne: {wlasne}"));
         if !vendored.is_empty() {
             lines.push(format!(
                 "- skille zewnętrzne: {}",
-                vendored
-                    .iter()
-                    .map(|n| format!("`{n}`"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                vendored.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")
             ));
         }
         let piny: Vec<String> = a
@@ -932,10 +914,7 @@ pub fn render_roster_skill(
         if !piny.is_empty() {
             lines.push(format!(
                 "- przypinaj domyślnie: {}",
-                piny.iter()
-                    .map(|n| format!("`{n}`"))
-                    .collect::<Vec<_>>()
-                    .join(", ")
+                piny.iter().map(|n| format!("`{n}`")).collect::<Vec<_>>().join(", ")
             ));
         }
         lines.push(String::new());

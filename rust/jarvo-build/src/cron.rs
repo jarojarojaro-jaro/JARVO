@@ -111,17 +111,11 @@ pub fn zbuduj_cron(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let kontekst = format!("Budowa crona dla {nazwa_agenta}");
-    let wynik = hermes::uruchom_python_hermesa(
-        env,
-        hermes_src,
-        CRON_SNIPPET,
-        &kontekst,
-        |cmd| {
-            cmd.env("HERMES_HOME", &katalog.0)
-                .env("JARVO_CRON_JOBS", &payload)
-                .env("JARVO_CRON_OUT", &out_tekst);
-        },
-    )?;
+    let wynik = hermes::uruchom_python_hermesa(env, hermes_src, CRON_SNIPPET, &kontekst, |cmd| {
+        cmd.env("HERMES_HOME", &katalog.0)
+            .env("JARVO_CRON_JOBS", &payload)
+            .env("JARVO_CRON_OUT", &out_tekst);
+    })?;
     if !wynik.status.success() {
         let stdout = tekst_procesu(&wynik.stdout);
         let stderr = tekst_procesu(&wynik.stderr);

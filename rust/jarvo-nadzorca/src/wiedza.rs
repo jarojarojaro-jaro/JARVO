@@ -416,12 +416,7 @@ fn przywroc_rutyny(plik: &Path, oryginal: Option<&[u8]>) -> Result<(), Blad> {
 
 fn komunikat_z_procesu(stdout: &str, stderr: &str, kod: i32) -> String {
     let tekst = if stderr.trim().is_empty() { stdout } else { stderr };
-    let linia = tekst
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .last()
-        .unwrap_or("");
+    let linia = tekst.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("");
     let linia = linia.strip_prefix("BŁĄD: ").unwrap_or(linia);
     if linia.is_empty() {
         format!("rutyny: kod {kod}")

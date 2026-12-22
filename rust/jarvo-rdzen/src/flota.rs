@@ -1262,15 +1262,14 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     let start_instalacji = Instant::now();
     let argv_instalacji = z.argv_instalacji(u, &app, &python, pierwsza, opcje.wznow_rutyny, Some(&ustawienia))?;
     let czas_instalacji_limit = z.czas_instalacji();
-    let (kod_instalacji, ogon_instalacji) =
-        z.wykonaj_instalacje(
-            MiejsceInstalacji { u, app: &app },
-            &argv_instalacji,
-            &e,
-            log,
-            czas_instalacji_limit,
-            przerwanie,
-        )?;
+    let (kod_instalacji, ogon_instalacji) = z.wykonaj_instalacje(
+        MiejsceInstalacji { u, app: &app },
+        &argv_instalacji,
+        &e,
+        log,
+        czas_instalacji_limit,
+        przerwanie,
+    )?;
     let wynik = wczytaj_json(&podsumowanie);
     let pusty = match &wynik {
         Value::Object(mapa) => mapa.is_empty(),

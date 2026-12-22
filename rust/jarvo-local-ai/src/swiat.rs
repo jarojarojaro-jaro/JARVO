@@ -131,6 +131,7 @@ impl SwiatLokalny {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn http_zapytanie(
         &mut self,
         metoda: &str,

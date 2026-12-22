@@ -168,7 +168,7 @@ impl<'a> Log<'a> {
     pub fn maskuj(&self, tekst: &str) -> String {
         let mut wynik = tekst.to_owned();
         let mut posortowane = self.sekrety.clone();
-        posortowane.sort_by(|a, b| b.chars().count().cmp(&a.chars().count()));
+        posortowane.sort_by_key(|s| std::cmp::Reverse(s.chars().count()));
         for s in posortowane {
             if !s.is_empty() {
                 wynik = wynik.replace(&s, "***");
@@ -184,10 +184,8 @@ impl<'a> Log<'a> {
 
     pub fn z_pliku(&mut self, plik: &Path) {
         for (nazwa, wartosc) in envfile::czytaj_env(plik) {
-            if envfile::nazwa_sekretu(&nazwa) && wartosc.chars().count() >= 8 {
-                if !self.sekrety.contains(&wartosc) {
-                    self.sekrety.push(wartosc);
-                }
+            if envfile::nazwa_sekretu(&nazwa) && wartosc.chars().count() >= 8 && !self.sekrety.contains(&wartosc) {
+                self.sekrety.push(wartosc);
             }
         }
     }
@@ -294,10 +292,7 @@ impl<'a> Flota<'a> {
             pierwsza: opcje.pierwsza,
             wznow: opcje.wznow_rutyny,
             czekaj_skarbiec: opcje.czekaj_skarbiec,
-            plik_ustawien: opcje
-                .ustawienia_profili
-                .as_ref()
-                .map(|s| PathBuf::from(s.as_str())),
+            plik_ustawien: opcje.ustawienia_profili.as_ref().map(|s| PathBuf::from(s.as_str())),
             ustawienia_cache: None,
             log,
             env,
@@ -1017,6 +1012,7 @@ impl<'a> Flota<'a> {
         Ok(())
     }
 
+    #[allow(clippy::while_let_loop)]
     fn blokada_skarbca(&mut self) -> Result<Option<BlokadaSkarbca>, Blad> {
         let plik = self.jd.join("state").join("wiedza.lock");
         let koniec =

@@ -1,3 +1,5 @@
+#![allow(clippy::type_complexity)]
+
 //! Natywny adapter polecenia `jarvo local-ai status|on|off|zainstaluj` (jarvo-rdzen `local_ai` i
 //! `lokalny_instalator`) bez PyO3.
 //!
@@ -286,9 +288,7 @@ fn ustaw_w_profilach(u: &Uklad, klucze: &Value, env: &[(String, String)]) -> Res
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(Blad::systemu(e, &nazwa)),
     };
-    if let Err(e) = usun {
-        return Err(e);
-    }
+    usun?;
     wynik_wew?;
     let mut zmienione = Vec::new();
     for (a, dawne) in przed {

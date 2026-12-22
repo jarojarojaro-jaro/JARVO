@@ -8,8 +8,8 @@ use std::thread;
 use std::time::Duration;
 
 use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::{Prawa, usun_drzewo};
 use jarvo_rdzen::fundament::skrot::{hex, sha256_pliku};
+use jarvo_rdzen::fundament::{Prawa, usun_drzewo};
 use jarvo_rdzen::przenosne;
 use jarvo_rdzen::sciezki::WINDOWS;
 use jarvo_rdzen::system;
@@ -239,12 +239,11 @@ pub fn kopiuj_drzewo(zrodlo: &Path, cel: &Path) -> Result<(), Blad> {
 /// `_kopiuj_plik`: zapis tylko przy innej treści (`przenosne.zapisz_atomowo`, plik 0600 na POSIX).
 pub fn kopiuj_plik(zrodlo: &Path, cel: &Path) -> Result<bool, Blad> {
     let dane = fs::read(zrodlo).map_err(|e| Blad::systemu(e, zrodlo))?;
-    if cel.is_file() {
-        if let Ok(obecne) = fs::read(cel)
-            && obecne == dane
-        {
-            return Ok(false);
-        }
+    if cel.is_file()
+        && let Ok(obecne) = fs::read(cel)
+        && obecne == dane
+    {
+        return Ok(false);
     }
     przenosne::zapisz_atomowo(cel, &dane, None, 20)?;
     Ok(true)

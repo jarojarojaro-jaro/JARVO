@@ -1,3 +1,5 @@
+#![allow(clippy::type_complexity)]
+
 //! Sesje omp, silniki jednej tury i polecenia `sesja`, `oddaj`, `przed-restartem` bez Pythona.
 //!
 //! Publiczne wejście to [`polecenie`] z układem katalogów, słownikiem środowiska, polami argparse i resztą argumentów.

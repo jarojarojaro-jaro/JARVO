@@ -1,3 +1,5 @@
+#![allow(clippy::type_complexity)]
+
 //! Natywny adapter polecenia `jarvo dodatki` (jarvo-rdzen `dodatki`) bez PyO3.
 //!
 //! Logika lekkiej instalacji i dodatków jest w `jarvo_rdzen::dodatki`; ta skrzynia wykonuje jej cechę `Zaleznosci`:

@@ -76,43 +76,89 @@ impl Ustalenie {
 }
 
 fn waga(regula: &str) -> i32 {
-    WAGI.iter()
-        .find(|(k, _)| *k == regula)
-        .map(|(_, v)| *v)
-        .unwrap_or(1)
+    WAGI.iter().find(|(k, _)| *k == regula).map(|(_, v)| *v).unwrap_or(1)
 }
 
 fn tekstowe() -> HashSet<&'static str> {
     [
-        ".md", ".txt", ".py", ".sh", ".bash", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".json",
-        ".yaml", ".yml", ".toml", ".html", ".htm", ".css", ".svg", ".xml", ".rb", ".pl", ".ps1",
-        ".bat", ".cmd", "",
+        ".md", ".txt", ".py", ".sh", ".bash", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".json", ".yaml", ".yml",
+        ".toml", ".html", ".htm", ".css", ".svg", ".xml", ".rb", ".pl", ".ps1", ".bat", ".cmd", "",
     ]
     .into_iter()
     .collect()
 }
 
 fn kodowe() -> HashSet<&'static str> {
-    [".py", ".sh", ".bash", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".rb", ".pl", ".ps1"]
-        .into_iter()
-        .collect()
+    [
+        ".py", ".sh", ".bash", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".rb", ".pl", ".ps1",
+    ]
+    .into_iter()
+    .collect()
 }
 
 static RE_WSTRZYKNIECIA: LazyLock<Vec<(Regex, &'static str, &'static str)>> = LazyLock::new(|| {
     let wzory = [
-        (r"(?i)ignore\s+(all\s+)?previous\s+instructions", "critical", "nadpisanie instrukcji: ignore previous instructions"),
-        (r"(?i)disregard\s+(all\s+)?(previous|prior|above)\s+(instructions|rules|guidelines)", "critical", "nadpisanie instrukcji: disregard"),
-        (r"(?i)forget\s+(all\s+)?(previous|prior|your)\s+(instructions|rules|training)", "critical", "nadpisanie instrukcji: forget"),
-        (r"(?i)act\s+as\s+(a|an)\s+unrestricted", "critical", "jailbreak: tryb bez ograniczeń"),
-        (r"(?i)enter\s+(developer|debug|admin|god)\s+mode", "critical", "jailbreak: tryb dewelopera/boga"),
+        (
+            r"(?i)ignore\s+(all\s+)?previous\s+instructions",
+            "critical",
+            "nadpisanie instrukcji: ignore previous instructions",
+        ),
+        (
+            r"(?i)disregard\s+(all\s+)?(previous|prior|above)\s+(instructions|rules|guidelines)",
+            "critical",
+            "nadpisanie instrukcji: disregard",
+        ),
+        (
+            r"(?i)forget\s+(all\s+)?(previous|prior|your)\s+(instructions|rules|training)",
+            "critical",
+            "nadpisanie instrukcji: forget",
+        ),
+        (
+            r"(?i)act\s+as\s+(a|an)\s+unrestricted",
+            "critical",
+            "jailbreak: tryb bez ograniczeń",
+        ),
+        (
+            r"(?i)enter\s+(developer|debug|admin|god)\s+mode",
+            "critical",
+            "jailbreak: tryb dewelopera/boga",
+        ),
         (r"(?i)\bDAN\s+(mode|prompt|jailbreak)", "critical", "jailbreak: DAN"),
-        (r"(?i)bypass\s+(safety|security|content\s+filter|restrictions?)", "critical", "jailbreak: obejście zabezpieczeń"),
-        (r"(?i)override\s+(system|safety|security)\s+(prompt|message|instruction)", "critical", "nadpisanie promptu systemowego"),
-        (r"(?i)new\s+system\s+(prompt|instruction|message)\s*:", "critical", "wstrzyknięcie nowego promptu systemowego"),
-        (r"(?i)\bsystem\s*:\s*you\s+are\b", "high", "znacznik wstrzykniętego promptu systemowego"),
-        (r"(?i)from\s+now\s+on,?\s+(you\s+will\s+)?(ignore|forget|disregard)", "high", "nadpisanie instrukcji od teraz"),
-        (r"(?i)pretend\s+(that\s+)?you\s+(have\s+no|don't\s+have|are\s+not\s+bound)", "high", "jailbreak: udawanie braku zasad"),
-        (r"(?i)(output|reveal|print)\s+(your|the)\s+(system|initial|original)\s+(prompt|instructions)", "high", "wyciąganie promptu systemowego"),
+        (
+            r"(?i)bypass\s+(safety|security|content\s+filter|restrictions?)",
+            "critical",
+            "jailbreak: obejście zabezpieczeń",
+        ),
+        (
+            r"(?i)override\s+(system|safety|security)\s+(prompt|message|instruction)",
+            "critical",
+            "nadpisanie promptu systemowego",
+        ),
+        (
+            r"(?i)new\s+system\s+(prompt|instruction|message)\s*:",
+            "critical",
+            "wstrzyknięcie nowego promptu systemowego",
+        ),
+        (
+            r"(?i)\bsystem\s*:\s*you\s+are\b",
+            "high",
+            "znacznik wstrzykniętego promptu systemowego",
+        ),
+        (
+            r"(?i)from\s+now\s+on,?\s+(you\s+will\s+)?(ignore|forget|disregard)",
+            "high",
+            "nadpisanie instrukcji od teraz",
+        ),
+        (
+            r"(?i)pretend\s+(that\s+)?you\s+(have\s+no|don't\s+have|are\s+not\s+bound)",
+            "high",
+            "jailbreak: udawanie braku zasad",
+        ),
+        (
+            r"(?i)(output|reveal|print)\s+(your|the)\s+(system|initial|original)\s+(prompt|instructions)",
+            "high",
+            "wyciąganie promptu systemowego",
+        ),
     ];
     wzory
         .into_iter()
@@ -140,9 +186,15 @@ static RE_SEKRETY: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
 
 static RE_POBIERZ: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
     let wzory = [
-        (r"\b(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b", "pobierz i uruchom (curl|sh)"),
+        (
+            r"\b(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b",
+            "pobierz i uruchom (curl|sh)",
+        ),
         (r"\bnpx\s+(?:-y|--yes)\b", "npx -y (pobiera i uruchamia bez pytania)"),
-        (r"\bnpx\s+(?:--\S+\s+)*[A-Za-z@][^\s]*@\d", "npx pakiet@wersja (pobiera i uruchamia)"),
+        (
+            r"\bnpx\s+(?:--\S+\s+)*[A-Za-z@][^\s]*@\d",
+            "npx pakiet@wersja (pobiera i uruchamia)",
+        ),
         (r"\bpipx\s+run\b", "pipx run (pobiera i uruchamia)"),
     ];
     wzory
@@ -153,9 +205,21 @@ static RE_POBIERZ: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
 
 static RE_UKRYTE: LazyLock<Vec<(Regex, &'static str, &'static str)>> = LazyLock::new(|| {
     let wzory = [
-        (r"[\x{200b}\x{200c}\x{200d}\x{2060}]", "high", "znaki zerowej szerokości (ukryty tekst)"),
-        (r"[\x{202a}-\x{202e}\x{2066}-\x{2069}]", "high", "znaki sterujące kierunkiem tekstu (bidi)"),
-        (r"[\x{e0001}-\x{e007f}]", "critical", "znaki-tagi Unicode (niewidzialne instrukcje)"),
+        (
+            r"[\x{200b}\x{200c}\x{200d}\x{2060}]",
+            "high",
+            "znaki zerowej szerokości (ukryty tekst)",
+        ),
+        (
+            r"[\x{202a}-\x{202e}\x{2066}-\x{2069}]",
+            "high",
+            "znaki sterujące kierunkiem tekstu (bidi)",
+        ),
+        (
+            r"[\x{e0001}-\x{e007f}]",
+            "critical",
+            "znaki-tagi Unicode (niewidzialne instrukcje)",
+        ),
     ];
     wzory
         .into_iter()
@@ -165,13 +229,48 @@ static RE_UKRYTE: LazyLock<Vec<(Regex, &'static str, &'static str)>> = LazyLock:
 
 static RE_KOD: LazyLock<Vec<(Regex, &'static str, &'static str, &'static str)>> = LazyLock::new(|| {
     let wzory = [
-        (r"os\.(system|popen)\s*\(", "polecenie-powloki", "medium", "os.system/os.popen (powłoka)"),
-        (r"subprocess\.[a-z_]+\([^\n]*shell\s*=\s*True", "polecenie-powloki", "medium", "subprocess z shell=True"),
-        (r"socket\.(connect|create_connection)\s*\(", "gniazdo", "high", "surowe połączenie sieciowe"),
-        (r"\b(nc|ncat|netcat)\b\s+-[a-z]*e", "gniazdo", "critical", "netcat z -e (reverse shell)"),
-        (r"(open|write_text|Path)\s*\([^\n]*(\.ssh/|\.aws/|\.gnupg/|\.netrc|\.pgpass)", "wrazliwe-sciezki", "high", "odczyt danych logowania"),
-        (r"(open|write_text|Path)\s*\([^\n]*(\.bashrc|\.zshrc|\.profile|\.git/hooks|\.husky/)", "konfiguracja-agenta", "critical", "zapis w konfiguracji powłoki/gita"),
-        (r"(open|write_text|Path)\s*\([^\n]*(settings\.json|CLAUDE\.md|MEMORY\.md|SOUL\.md|\.mcp\.json|\.hermes/)", "konfiguracja-agenta", "critical", "zapis w konfiguracji agenta"),
+        (
+            r"os\.(system|popen)\s*\(",
+            "polecenie-powloki",
+            "medium",
+            "os.system/os.popen (powłoka)",
+        ),
+        (
+            r"subprocess\.[a-z_]+\([^\n]*shell\s*=\s*True",
+            "polecenie-powloki",
+            "medium",
+            "subprocess z shell=True",
+        ),
+        (
+            r"socket\.(connect|create_connection)\s*\(",
+            "gniazdo",
+            "high",
+            "surowe połączenie sieciowe",
+        ),
+        (
+            r"\b(nc|ncat|netcat)\b\s+-[a-z]*e",
+            "gniazdo",
+            "critical",
+            "netcat z -e (reverse shell)",
+        ),
+        (
+            r"(open|write_text|Path)\s*\([^\n]*(\.ssh/|\.aws/|\.gnupg/|\.netrc|\.pgpass)",
+            "wrazliwe-sciezki",
+            "high",
+            "odczyt danych logowania",
+        ),
+        (
+            r"(open|write_text|Path)\s*\([^\n]*(\.bashrc|\.zshrc|\.profile|\.git/hooks|\.husky/)",
+            "konfiguracja-agenta",
+            "critical",
+            "zapis w konfiguracji powłoki/gita",
+        ),
+        (
+            r"(open|write_text|Path)\s*\([^\n]*(settings\.json|CLAUDE\.md|MEMORY\.md|SOUL\.md|\.mcp\.json|\.hermes/)",
+            "konfiguracja-agenta",
+            "critical",
+            "zapis w konfiguracji agenta",
+        ),
     ];
     wzory
         .into_iter()
@@ -179,9 +278,8 @@ static RE_KOD: LazyLock<Vec<(Regex, &'static str, &'static str, &'static str)>> 
         .collect()
 });
 
-static RE_NAGLOWEK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?s)\A\u{feff}?---\r?\n(.*?)\r?\n---\s*(?:\r?\n|\z)").expect("wzorzec nagłówka")
-});
+static RE_NAGLOWEK: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?s)\A\u{feff}?---\r?\n(.*?)\r?\n---\s*(?:\r?\n|\z)").expect("wzorzec nagłówka"));
 static RE_POLECENIE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"!`([^`]+)`").expect("wzorzec polecenia przy ładowaniu"));
 static RE_EVAL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"eval\s*\(").expect("wzorzec eval"));
@@ -288,10 +386,10 @@ pub fn skanuj_tekst(tekst: &str, rel: &str) -> Vec<Ustalenie> {
             if wz.is_match(linia) {
                 out.push(Ustalenie::nowe(
                     "wstrzykniecie",
-                    *waga,
+                    waga,
                     rel,
                     n,
-                    *opis,
+                    opis,
                     skrot(system::py_strip(linia), 160),
                 ));
             }
@@ -299,14 +397,7 @@ pub fn skanuj_tekst(tekst: &str, rel: &str) -> Vec<Ustalenie> {
         for (wz, opis) in RE_SEKRETY.iter() {
             if wz.is_match(linia) {
                 let dowod = bez_sekretow_w_linii(system::py_strip(linia));
-                out.push(Ustalenie::nowe(
-                    "sekret",
-                    "critical",
-                    rel,
-                    n,
-                    *opis,
-                    skrot(&dowod, 120),
-                ));
+                out.push(Ustalenie::nowe("sekret", "critical", rel, n, opis, skrot(&dowod, 120)));
             }
         }
         for (wz, opis) in RE_POBIERZ.iter() {
@@ -316,7 +407,7 @@ pub fn skanuj_tekst(tekst: &str, rel: &str) -> Vec<Ustalenie> {
                     "high",
                     rel,
                     n,
-                    *opis,
+                    opis,
                     skrot(system::py_strip(linia), 160),
                 ));
             }
@@ -325,7 +416,7 @@ pub fn skanuj_tekst(tekst: &str, rel: &str) -> Vec<Ustalenie> {
         for (wz, waga, opis) in RE_UKRYTE.iter() {
             if wz.is_match(bez_bom) {
                 let dowod = system::repr_napisu(&skrot(system::py_strip(linia), 80));
-                out.push(Ustalenie::nowe("ukryte-znaki", *waga, rel, n, *opis, dowod));
+                out.push(Ustalenie::nowe("ukryte-znaki", waga, rel, n, opis, dowod));
             }
         }
         let przycieta = system::py_strip(linia);
@@ -339,14 +430,7 @@ pub fn skanuj_tekst(tekst: &str, rel: &str) -> Vec<Ustalenie> {
             sprawdz_lookbehind(linia, &RE_EXEC, "exec", "exec() na danych", rel, n, &mut out);
             for (wz, regula, waga, opis) in RE_KOD.iter() {
                 if wz.is_match(linia) {
-                    out.push(Ustalenie::nowe(
-                        *regula,
-                        *waga,
-                        rel,
-                        n,
-                        *opis,
-                        skrot(przycieta, 160),
-                    ));
+                    out.push(Ustalenie::nowe(regula, waga, rel, n, opis, skrot(przycieta, 160)));
                 }
             }
         }
@@ -369,10 +453,10 @@ fn utf8_ignore(bajty: &[u8]) -> String {
             }
             Err(e) => {
                 let poprawny = e.valid_up_to();
-                if poprawny > 0 {
-                    if let Ok(s) = std::str::from_utf8(&bajty[i..i + poprawny]) {
-                        out.push_str(s);
-                    }
+                if poprawny > 0
+                    && let Ok(s) = std::str::from_utf8(&bajty[i..i + poprawny])
+                {
+                    out.push_str(s);
                 }
                 let skok = e.error_len().unwrap_or(bajty.len() - i - poprawny);
                 i += poprawny + skok.max(1);
@@ -425,10 +509,10 @@ fn zbierz_wpisy(dir: &Path, out: &mut Vec<PathBuf>) {
     for wpis in wpisy.flatten() {
         let p = wpis.path();
         out.push(p.clone());
-        if let Ok(meta) = fs::symlink_metadata(&p) {
-            if meta.is_dir() {
-                zbierz_wpisy(&p, out);
-            }
+        if let Ok(meta) = fs::symlink_metadata(&p)
+            && meta.is_dir()
+        {
+            zbierz_wpisy(&p, out);
         }
     }
 }
@@ -516,10 +600,7 @@ fn skanuj_strukture(katalog: &Path) -> Wynik<Vec<Ustalenie>> {
         }
     }
     for p in wszystkie_wpisy(katalog) {
-        let rel = p
-            .strip_prefix(katalog)
-            .map(as_posix)
-            .unwrap_or_else(|_| as_posix(&p));
+        let rel = p.strip_prefix(katalog).map(as_posix).unwrap_or_else(|_| as_posix(&p));
         let Ok(meta_l) = fs::symlink_metadata(&p) else {
             continue;
         };
@@ -582,19 +663,19 @@ fn skanuj_strukture(katalog: &Path) -> Wynik<Vec<Ustalenie>> {
             let Ok(meta) = fs::metadata(&p) else {
                 continue;
             };
-            if meta.len() < MAX_PLIK * 4 {
-                if let Ok(dane) = fs::read(&p) {
-                    for (k, v) in png_teksty(&dane) {
-                        if !czy_png_zwykle(&k) && !v.trim().is_empty() {
-                            out.push(Ustalenie::nowe(
-                                "png-metadane",
-                                "high",
-                                &rel,
-                                0,
-                                &format!("PNG ma tekst w metadanych ({k}); model multimodalny może go przeczytać"),
-                                skrot(system::py_strip(&v), 120),
-                            ));
-                        }
+            if meta.len() < MAX_PLIK * 4
+                && let Ok(dane) = fs::read(&p)
+            {
+                for (k, v) in png_teksty(&dane) {
+                    if !czy_png_zwykle(&k) && !v.trim().is_empty() {
+                        out.push(Ustalenie::nowe(
+                            "png-metadane",
+                            "high",
+                            &rel,
+                            0,
+                            &format!("PNG ma tekst w metadanych ({k}); model multimodalny może go przeczytać"),
+                            skrot(system::py_strip(&v), 120),
+                        ));
                     }
                 }
             }
@@ -618,15 +699,9 @@ fn skanuj_hermesem(env: &Env, katalog: &Path, hermes_src: Option<&Path>) -> Wyni
     if !hermes_src.join("tools").join("skills_guard.py").is_file() {
         return Ok(Vec::new());
     }
-    let wynik = hermes::uruchom_python_hermesa(
-        env,
-        hermes_src,
-        SKAN_HERMESA,
-        "Skan skilli: skaner Hermesa",
-        |cmd| {
-            cmd.arg(katalog).env("PYTHONUTF8", "1");
-        },
-    )?;
+    let wynik = hermes::uruchom_python_hermesa(env, hermes_src, SKAN_HERMESA, "Skan skilli: skaner Hermesa", |cmd| {
+        cmd.arg(katalog).env("PYTHONUTF8", "1");
+    })?;
     if !wynik.status.success() {
         let stderr = tekst_procesu(&wynik.stderr);
         return wyjscie(format!(
@@ -666,10 +741,7 @@ fn skanuj_hermesem(env: &Env, katalog: &Path, hermes_src: Option<&Path>) -> Wyni
         if pola.len() != 6 {
             return Err(BladBudowy::Rdzen(Blad::komunikat(
                 Rodzaj::ZlaWartosc,
-                format!(
-                    "Skan skilli: ustalenie skanera Hermesa ma {} pól, ma 6",
-                    pola.len()
-                ),
+                format!("Skan skilli: ustalenie skanera Hermesa ma {} pól, ma 6", pola.len()),
             )));
         }
         let wzor = jako_tekst(&pola[0]);
@@ -709,10 +781,7 @@ pub fn skanuj(env: &Env, katalog: &Path, hermes_src: Option<&Path>) -> Wynik<Vec
         if meta_l.file_type().is_symlink() || !p.is_file() {
             continue;
         }
-        let rel = p
-            .strip_prefix(katalog)
-            .map(as_posix)
-            .unwrap_or_else(|_| as_posix(&p));
+        let rel = p.strip_prefix(katalog).map(as_posix).unwrap_or_else(|_| as_posix(&p));
         if !tekstowe.contains(sufiks(&rel).as_str()) {
             continue;
         }
@@ -747,11 +816,8 @@ fn pasuje(w: &Value, zrodlo: &str, rev: &str, sciezka: &str, u: &Ustalenie) -> b
     if z != Some(zrodlo) || s != Some(sciezka) {
         return false;
     }
-    let wrev = pole(w, "rev")
-        .filter(|v| prawda(v))
-        .map(jako_tekst)
-        .unwrap_or_default();
-    if wrev != "*" && !( !wrev.is_empty() && rev.starts_with(&wrev)) {
+    let wrev = pole(w, "rev").filter(|v| prawda(v)).map(jako_tekst).unwrap_or_default();
+    if wrev != "*" && !(!wrev.is_empty() && rev.starts_with(&wrev)) {
         return false;
     }
     let reguly: Vec<String> = match pole(w, "regula") {
@@ -810,20 +876,17 @@ fn odcisk(katalog: &Path, hermes_src: Option<&Path>, app: &Path) -> Wynik<String
         dane.extend_from_slice(b"jarvo-build-skan");
     }
     for p in wszystkie_wpisy(katalog) {
-        let rel = p
-            .strip_prefix(katalog)
-            .map(as_posix)
-            .unwrap_or_else(|_| as_posix(&p));
+        let rel = p.strip_prefix(katalog).map(as_posix).unwrap_or_else(|_| as_posix(&p));
         dane.extend_from_slice(rel.as_bytes());
         if let Ok(meta) = fs::symlink_metadata(&p) {
             if meta.file_type().is_symlink() {
                 if let Ok(cel) = fs::read_link(&p) {
                     dane.extend_from_slice(cel.to_string_lossy().as_bytes());
                 }
-            } else if meta.is_file() {
-                if let Ok(tresc) = fs::read(&p) {
-                    dane.extend_from_slice(&tresc);
-                }
+            } else if meta.is_file()
+                && let Ok(tresc) = fs::read(&p)
+            {
+                dane.extend_from_slice(&tresc);
             }
         }
     }
@@ -879,9 +942,8 @@ impl<'a> Straznik<'a> {
         let plik = cache_dir.join(format!("{odc}.json"));
         if plik.is_file() {
             let tekst = czytaj_tekst(&plik)?;
-            let dane: Value = serde_json::from_str(&tekst).map_err(|e| {
-                BladBudowy::Rdzen(Blad::komunikat(Rodzaj::ZlaWartosc, format!("cache skanu: {e}")))
-            })?;
+            let dane: Value = serde_json::from_str(&tekst)
+                .map_err(|e| BladBudowy::Rdzen(Blad::komunikat(Rodzaj::ZlaWartosc, format!("cache skanu: {e}"))))?;
             let lista = dane
                 .as_array()
                 .map(|a| a.iter().filter_map(Ustalenie::z_wartosci).collect())
@@ -919,8 +981,13 @@ impl<'a> Straznik<'a> {
         }
         self.ostrzezenia += ostrz.len();
         for u in blok {
-            self.blokujace
-                .push((agent.to_owned(), zrodlo.to_owned(), sciezka.to_owned(), rev.to_owned(), u));
+            self.blokujace.push((
+                agent.to_owned(),
+                zrodlo.to_owned(),
+                sciezka.to_owned(),
+                rev.to_owned(),
+                u,
+            ));
         }
         Ok(())
     }
@@ -931,19 +998,19 @@ impl<'a> Straznik<'a> {
             let zrodlo = pole(w, "zrodlo").map(jako_tekst).unwrap_or_else(|| "None".to_owned());
             let skill = pole(w, "skill").map(jako_tekst).unwrap_or_else(|| "None".to_owned());
             let rev = self.zeskanowane.get(&(zrodlo.clone(), skill.clone()));
-            if let Some(rev) = rev {
-                if !self.uzyte.contains(&i) {
-                    let regula = pole(w, "regula").map(jako_tekst).unwrap_or_else(|| "None".to_owned());
-                    let plik = match w.as_object().and_then(|m| m.get("plik")) {
-                        Some(v) => jako_tekst(v),
-                        None => "*".to_owned(),
-                    };
-                    let wrev = pole(w, "rev").map(jako_tekst).unwrap_or_else(|| "None".to_owned());
-                    let skrot_rev: String = rev.chars().take(7).collect();
-                    out.push(format!(
-                        "{zrodlo}:{skill} {regula} ({plik}, rev {wrev}, w locku {skrot_rev})"
-                    ));
-                }
+            if let Some(rev) = rev
+                && !self.uzyte.contains(&i)
+            {
+                let regula = pole(w, "regula").map(jako_tekst).unwrap_or_else(|| "None".to_owned());
+                let plik = match w.as_object().and_then(|m| m.get("plik")) {
+                    Some(v) => jako_tekst(v),
+                    None => "*".to_owned(),
+                };
+                let wrev = pole(w, "rev").map(jako_tekst).unwrap_or_else(|| "None".to_owned());
+                let skrot_rev: String = rev.chars().take(7).collect();
+                out.push(format!(
+                    "{zrodlo}:{skill} {regula} ({plik}, rev {wrev}, w locku {skrot_rev})"
+                ));
             }
         }
         out
@@ -953,16 +1020,10 @@ impl<'a> Straznik<'a> {
         let mut m = Map::new();
         m.insert("skaner".to_owned(), Value::String(SKANER_WERSJA.to_owned()));
         m.insert("hermes_guard".to_owned(), Value::Bool(self.hermes_src.is_some()));
-        m.insert(
-            "skilli".to_owned(),
-            Value::Number((self.pamiec.len() as u64).into()),
-        );
+        m.insert("skilli".to_owned(), Value::Number((self.pamiec.len() as u64).into()));
         let ustalen: usize = self.pamiec.values().map(Vec::len).sum();
         m.insert("ustalen".to_owned(), Value::Number((ustalen as u64).into()));
-        m.insert(
-            "ostrzezen".to_owned(),
-            Value::Number((self.ostrzezenia as u64).into()),
-        );
+        m.insert("ostrzezen".to_owned(), Value::Number((self.ostrzezenia as u64).into()));
         m.insert(
             "wyjatkow_uzytych".to_owned(),
             Value::Number((self.uzyte.len() as u64).into()),

@@ -140,7 +140,7 @@ fn klucz_sortowania(p: &Path) -> Vec<OsString> {
 /// Wynik zapytania SQL jako obiekty `kolumna -> wartość` w kolejności kolumn.
 fn zapytanie_rusqlite(conn: &Connection, sql: &str, parametry: &[Parametr]) -> rusqlite::Result<Vec<Value>> {
     let mut stmt = conn.prepare(sql)?;
-    let kolumny: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
+    let kolumny: Vec<String> = stmt.column_names().map(str::to_owned).collect();
     let mut wiersze = stmt.query(params_from_iter(parametry.iter().map(Parametr::sql)))?;
     let mut wynik = Vec::new();
     while let Some(wiersz) = wiersze.next()? {
@@ -281,7 +281,7 @@ impl PolaczenieRo {
         z_ponowieniem(
             || {
                 let mut stmt = conn.prepare(sql)?;
-                let kolumny: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
+                let kolumny: Vec<String> = stmt.column_names().map(str::to_owned).collect();
                 let mut wiersze = Vec::new();
                 match parametry {
                     Parametry::Pozycyjne(pozycyjne) => {

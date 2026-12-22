@@ -94,6 +94,7 @@ const OPCJE_Z_WARTOSCIA: [&str; 10] = [
 ];
 const FLAGI: [&str; 4] = ["--bez-sekretow", "--first-run", "--resume-cron", "--no-restart"];
 
+#[allow(clippy::result_large_err)]
 fn znajdz_opcje(arg: &str) -> Result<Option<String>, Parsowanie> {
     let wszystkie: Vec<&str> = OPCJE_Z_WARTOSCIA
         .iter()
@@ -219,4 +220,3 @@ pub fn parsuj(app: &Path, env: &[(String, String)], argv: &[String]) -> Parsowan
     }
     Parsowanie::Opcje(opcje)
 }
-

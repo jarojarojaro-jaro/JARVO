@@ -1,3 +1,5 @@
+#![allow(clippy::type_complexity)]
+
 //! `jarvo wiedza` i `jarvo rutyny` natywnie, bez Pythona.
 //!
 //! Logika poleceń i sprawdzeń jest w `jarvo_rdzen::wiedza_cli`; ta skrzynia wykonuje cechę `Operacje`
@@ -69,12 +71,7 @@ pub fn polecenie(u: &Uklad, env: &HashMap<String, String>, pola: &Value) -> Resu
     let json = pole_bool(pola, "json");
     let ot = OtoczenieWiedzy { env: env.clone() };
     let python_zastepczy = jarvo_rdzen::wywolania::python_instalacji(u);
-    let mut op = Wykonanie::<ZapisyWiedzy>::nowe(
-        env.clone(),
-        Wyjscie::Standard,
-        ZapisyWiedzy,
-        python_zastepczy,
-    );
+    let mut op = Wykonanie::<ZapisyWiedzy>::nowe(env.clone(), Wyjscie::Standard, ZapisyWiedzy, python_zastepczy);
     let przerwanie = || Ok::<(), Blad>(());
     let top = pole_str(pola, "polecenie");
     if top == "wiedza" || pola.get("wiedza_polecenie").is_some() {

@@ -51,12 +51,7 @@ pub(crate) struct Wykonanie<Z = ZapisyWiedzy> {
 }
 
 impl<Z> Wykonanie<Z> {
-    pub fn nowe(
-        env: HashMap<String, String>,
-        wyjscie: Wyjscie,
-        zapisy: Z,
-        python_zastepczy: Option<PathBuf>,
-    ) -> Self {
+    pub fn nowe(env: HashMap<String, String>, wyjscie: Wyjscie, zapisy: Z, python_zastepczy: Option<PathBuf>) -> Self {
         Self {
             env,
             wyjscie,

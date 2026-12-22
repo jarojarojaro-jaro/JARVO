@@ -654,7 +654,7 @@ fn bust_cache(changed: &HashSet<PathBuf>, assets_dir: &Path, index: &Path) -> Re
         rename.insert(nazwa.clone(), format!("{rdzen}-t{digest}.js"));
     }
     let mut lista_nazw: Vec<&String> = rename.keys().collect();
-    lista_nazw.sort_by(|a, b| b.chars().count().cmp(&a.chars().count()));
+    lista_nazw.sort_by_key(|s| std::cmp::Reverse(s.chars().count()));
     let wzor_nazw = lista_nazw
         .iter()
         .map(|n| regex::escape(n.as_str()))

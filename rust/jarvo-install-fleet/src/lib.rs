@@ -1,3 +1,5 @@
+#![allow(clippy::type_complexity)]
+
 //! Natywna instalacja floty Jarva: odpowiednik `scripts/install_fleet.py` z commita c69cbc2b.
 //!
 //! Wejście: `wykonaj(app, argv, env, log)` — `argv` to argumenty po nazwie skryptu (jak w

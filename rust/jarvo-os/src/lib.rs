@@ -1,3 +1,5 @@
+#![allow(clippy::while_let_loop)]
+
 //! `jarvo flota os` i `jarvo flota stop` bez Pythona: wykonanie cech `jarvo_rdzen::os_floty_cli`.
 //!
 //! Odczyt osi floty (`os-floty.db`, tylko do odczytu) jest portem `lista`, `szukaj`, `wpis`, `normuj`,
