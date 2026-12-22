@@ -233,7 +233,7 @@ jobs:
         working-directory: .
         shell: bash
         run: |
-          python -m pip install "maturin>=1.16,<2" -r requirements-dev.txt
+          python -m pip install "maturin>=1.16,<2" -r requirements-dev.txt numpy
           python scripts/rdzen.py zbuduj -- --locked
           python -I -c "import sys; sys.path.insert(0, '.'); from jarvo import jarvo_rdzen, sciezki, przenosne; print(jarvo_rdzen.__file__, sciezki.platforma())"
       - name: Testy instalacji natywnej, plików i ścieżek
