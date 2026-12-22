@@ -16,6 +16,11 @@ use crate::{Blad, Rodzaj, przenosne, system};
 pub const WZOR_POSTEP: &str = r"\d{1,3}%";
 pub const WZOR_ANSI: &str = r"\x1b\[[0-9;?]*[A-Za-z]";
 static POSTEP: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_POSTEP).unwrap());
+/// Tekst programu bez kodów kolorów terminala.
+pub fn bez_ansi(tekst: &str) -> std::borrow::Cow<'_, str> {
+    ANSI.replace_all(tekst, "")
+}
+
 static ANSI: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_ANSI).unwrap());
 
 pub fn ma_konsole() -> bool {

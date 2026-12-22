@@ -463,7 +463,7 @@ def main(argv=None):
     def wywolaj(system, user, max_tokens):
         nonlocal model
         if model is None:
-            spec = importlib.util.spec_from_file_location('jarvo_kompilacja', Path(__file__).with_name('kompilacja.py'))
+            spec = importlib.util.spec_from_file_location('jarvo_kompilacja', Path(__file__).with_name('kompilacja_lib.py'))
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
             model = mod._Hermes(mod.model_profilu(os.environ.get('JARVO_WIEDZA_PROFIL') or 'jarvo', max_tokens))

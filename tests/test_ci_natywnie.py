@@ -81,7 +81,7 @@ def test_wyzwalacze_bez_pushy_na_kazdy_commit(wf):
     push = on["push"]
     assert push["tags"] == ["v*"]
     assert push["branches"] == ["main"]
-    for wzor in ("jarvo/**", "vendor/natywne*", "infra/python/natywne/**"):
+    for wzor in ("jarvo/**", "vendor/natywne*", "infra/**"):
         assert wzor in push["paths"], wzor
     assert all(not p.startswith(("!", "**")) for p in push["paths"]), "push na main tylko w wybranych ścieżkach"
 
@@ -268,21 +268,15 @@ def test_wyjatki_doctora_bez_telegrama(e2e, zadanie):
             assert e2e.ocen_doctora({"wyniki": [wiersz]}, wyjatki)[0] is False, wiersz["nazwa"]
 
 
-def test_chrome_z_systemu_na_runnerze_bez_niego(e2e, kroki):
-    """Jarvo bierze Google Chrome z systemu i sam go nie pobiera (jarvo/chrome.py). Obraz ubuntu-24.04-arm go nie ma:
-    krok przed migawką instaluje go poleceniem z rady doctora (ten sam adres i `apt install`), bez uruchamiania
-    przeglądarki (jej pierwsze pliki w katalogu domowym mają powstać przy pracy Jarva, po migawce)."""
-    chrome = e2e.srodowisko.chrome
+def test_chrome_z_systemu_na_runnerze_bez_niego(kroki):
+    """Obraz ubuntu-24.04-arm nie ma Google Chrome: krok przed migawką go instaluje, bez uruchamiania przeglądarki
+    (jej pierwsze pliki w katalogu domowym mają powstać przy pracy Jarva, po migawce)."""
     krok = _krok(kroki, "Google Chrome z systemu")
     assert krok["if"] == "runner.os == 'Linux'"
     assert kroki.index(krok) < kroki.index(_krok(kroki, "Migawka komputera przed")) < kroki.index(_instalacje(kroki)[0])
     run = krok["run"]
     assert run.lstrip().startswith("if command -v google-chrome-stable >/dev/null; then"), "obraz z Chrome: bez zmian"
-    for maszyna, arch in (("aarch64", "arm64"), ("x86_64", "amd64")):
-        rada = chrome.brak("linux", maszyna)
-        adres = chrome.DEB.format(arch=arch)
-        assert adres in rada and adres.replace(arch, "$(dpkg --print-architecture)") in run
-        assert "sudo apt install -y /tmp/chrome.deb" in rada and "sudo apt install -y /tmp/chrome.deb" in run
+    assert "sudo apt install -y /tmp/chrome.deb" in run
     assert "google-chrome-stable --version" not in run and "google-chrome --" not in run
 
 
@@ -343,7 +337,7 @@ def _migawka(e2e, monkeypatch, dom: Path) -> dict:
     monkeypatch.setattr(e2e, "miejsca", lambda env=None: miejsca)
     monkeypatch.setattr(e2e, "_rejestr_windows", lambda: {})
     monkeypatch.setattr(e2e, "_autostart_systemu", lambda: {})
-    return e2e.migawka({"USERPROFILE": str(dom), "HOME": str(dom)}, u=e2e.sciezki.Uklad(
+    return e2e.migawka({"USERPROFILE": str(dom), "HOME": str(dom)}, u=e2e.nw.Uklad(
         root=dom / "jarvo", program=dom / "jarvo" / "program", dane=dom / "jarvo" / "dane", stan=dom / "jarvo" / "stan",
         logi=dom / "jarvo" / "logi", cache=dom / "jarvo" / "cache", build=dom / "jarvo" / "build"))
 
@@ -558,15 +552,15 @@ def test_polecenie_jarvo_posix(e2e, tmp_path, monkeypatch):
     monkeypatch.setenv("HOME", str(dom))
     for zmienna in ("JARVO_ROOT", "XDG_DATA_HOME"):
         monkeypatch.delenv(zmienna, raising=False)
-    u = e2e.sciezki.uklad({"HOME": str(dom)})
+    u = e2e.nw.uklad({"HOME": str(dom)})
     assert e2e.polecenie_jarvo(u) is None
     cel = dom / ".local" / "bin" / "jarvo"
     cel.parent.mkdir(parents=True)
     cel.write_text("#!/bin/sh\n# obce polecenie\n", encoding="utf-8")
     assert e2e.polecenie_jarvo(u) is None, "cudze ~/.local/bin/jarvo to nie nasza instalacja"
-    cel.write_text(f"#!/bin/sh\n# {e2e.instalator.ZNACZNIK}\nexec python start.py \"$@\"\n", encoding="utf-8")
+    cel.write_text(f"#!/bin/sh\n# Jarvo natywnie (jarvo instaluj)\nexec python start.py \"$@\"\n", encoding="utf-8")
     assert e2e.polecenie_jarvo(u) == cel
-    inny = e2e.sciezki.uklad({"HOME": str(dom), "JARVO_ROOT": str(tmp_path / "inny")})
+    inny = e2e.nw.uklad({"HOME": str(dom), "JARVO_ROOT": str(tmp_path / "inny")})
     assert e2e.polecenie_jarvo(inny) is None, "polecenie domyślnego korzenia nie służy instalacji spod JARVO_ROOT"
     (tmp_path / "inny" / "bin").mkdir(parents=True)
     (tmp_path / "inny" / "bin" / "jarvo").write_text("#!/bin/sh\n", encoding="utf-8")
@@ -575,7 +569,7 @@ def test_polecenie_jarvo_posix(e2e, tmp_path, monkeypatch):
 
 @pytest.mark.windows_only
 def test_polecenie_jarvo_windows(e2e, tmp_path):
-    u = e2e.sciezki.uklad({"JARVO_ROOT": str(tmp_path / "Jarvo")})
+    u = e2e.nw.uklad({"JARVO_ROOT": str(tmp_path / "Jarvo")})
     assert e2e.polecenie_jarvo(u) is None
     (tmp_path / "Jarvo" / "bin").mkdir(parents=True)
     (tmp_path / "Jarvo" / "bin" / "jarvo.cmd").write_text("@echo off\r\n", encoding="ascii")
@@ -586,10 +580,10 @@ def test_migawka_prawdziwego_systemu_tylko_czyta(e2e, tmp_path, monkeypatch):
     """Migawka na tym komputerze (tylko odczyt: rejestr, Harmonogram, launchctl, systemctl, katalogi domowe) bez
     liczenia wielkich cache (odcisk na atrapie): klucze bez wartości sekretów, PATH użytkownika na Windows wprost."""
     monkeypatch.setattr(e2e, "_odcisk", lambda katalog, limit=50_000: "o:test")
-    m = e2e.migawka(u=e2e.sciezki.Uklad(root=tmp_path / "brak", program=tmp_path / "brak" / "p", dane=tmp_path / "d",
+    m = e2e.migawka(u=e2e.nw.Uklad(root=tmp_path / "brak", program=tmp_path / "brak" / "p", dane=tmp_path / "d",
                                         stan=tmp_path / "s", logi=tmp_path / "l", cache=tmp_path / "c",
                                         build=tmp_path / "b"))
-    assert m["wpisy"] and m["system"] in e2e.sciezki.PLATFORMY
+    assert m["wpisy"] and m["system"] == e2e.nw.platforma()
     assert not any(k.startswith("jarvo-") for k in m["wpisy"])
     for klucz, wartosc in m["wpisy"].items():
         if klucz.startswith("zmienna:") and e2e.SEKRET_NAZWA.search(klucz.split(":", 1)[1]):

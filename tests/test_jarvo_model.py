@@ -12,7 +12,6 @@ import pytest
 
 from skrypty_cli import program_floty
 
-PROGRAM = program_floty("jarvo-model")
 POSIX_TYLKO = pytest.mark.skipif(os.name == "nt", reason="atrapy hermes/python jako skrypty sh")
 
 
@@ -57,7 +56,7 @@ def uruchom(root: Path | None, *argv: str, extra_env: dict[str, str] | None = No
         env["JARVO_ROOT"] = str(root)
     if extra_env:
         env.update(extra_env)
-    return subprocess.run([PROGRAM, *argv], capture_output=True, text=True,
+    return subprocess.run([program_floty("jarvo-model", root and root / "program"), *argv], capture_output=True, text=True,
                           encoding="utf-8", errors="replace", env=env, cwd=cwd, timeout=60)
 
 
@@ -136,11 +135,11 @@ def test_profil_bez_kont(instalacja):
 
 @POSIX_TYLKO
 def test_brak_i_uszkodzony_current_json(tmp_path):
+    prog = tmp_path / "program"
+    prog.mkdir()
     r = uruchom(tmp_path, "--lista")
     assert r.returncode == 1 and "current.json" in r.stderr
     # pusty wpis "hermes": "" nie może złapać przypadkowego ./.venv z katalogu roboczego
-    prog = tmp_path / "program"
-    prog.mkdir()
     (prog / "current.json").write_text(json.dumps({"hermes": ""}), encoding="utf-8")
     pulapka = tmp_path / ".venv" / "bin"
     pulapka.mkdir(parents=True)

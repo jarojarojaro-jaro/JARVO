@@ -778,6 +778,9 @@ mod testy {
         let wydanie = nazwa_wydania(skrot_rust);
         let mut nazwy: Vec<String> = PROGRAMY.iter().map(|p| nazwa_programu(p, plat)).collect();
         nazwy.push(nazwa_modulu(plat));
+        if plat == "windows-arm64" {
+            nazwy.push(nazwa_modulu("windows-x64"));
+        }
         let sumy: String = nazwy
             .iter()
             .map(|n| format!("{}  *{n}\r\n", suma(n.as_bytes())))

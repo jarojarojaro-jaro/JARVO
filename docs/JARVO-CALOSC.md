@@ -509,7 +509,7 @@ bezpieczeństwo web, landing jarvo.pl z nagłówkami.
 4. **Pętla samodoskonalenia (RSI), plan w [RSI.md](RSI.md) (zgoda właściciela 2026-10-13):** flota poprawia własne
    skille i prompty bez uczenia wag, z pomiarem, bramkami i Twoją zgodą na każdą zmianę. R0 pomiar ✅ 2026-10-13:
    runner evals z sędzią innej rodziny modeli (`fleet.yaml` → `evals.judges`), powtórzeniami, zbiorem odłożonym,
-   kanarkami (znacznik-pułapka w plikach evals), historią i punktem odniesienia (`jarvo skrypt evalslib`,
+   kanarkami (znacznik-pułapka w plikach evals), historią i punktem odniesienia (`rust/jarvo-skrypty/src/evalslib.rs`,
    `jarvo skrypt evals-wyniki`); wyniki ze stagingu w karcie agenta w HQ i w przeglądzie tygodnia. R1 lekcje ✅ 2026-10-13:
    księga lekcji z pomiarem skutku wdrożonej reguły (pomogło / zaszkodziło z evals, `jarvo skrypt lekcje`) i poczekalnia skilli:
    specjaliści mają `skills.write_approval: true`, więc skill, który agent sam sobie dopisze, czeka na Twoją zgodę,

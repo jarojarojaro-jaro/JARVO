@@ -31,7 +31,9 @@ function Nieznany(){return(0,$q.jsx)(Nv,{to:`/sessions`,replace:!0})}
 function Po1(){Kc(`/sessions`)}function Po2(){Kc(`/sessions`)}function Po3(){y$(`/sessions`)}
 const Pasek={id:`app-sidebar`,className:`fixed`};
 const Nagl=`lg:hidden fixed top-0 left-0 right-0 z-40 min-h-14`,Zasl=`lg:hidden fixed inset-0 z-40 p-0 block`;
-const Odst=`h-14 shrink-0 lg:hidden`;const Link={to:`/sessions`};
+const Odst=`h-14 shrink-0 lg:hidden`;
+const A=[s?.can_update_hermes,s?.can_update_hermes,s?.can_update_hermes,s?.can_update_hermes,s?.can_update_hermes];
+const S=[q.checkHermesUpdate(!1),q.checkHermesUpdate(!1)];const Link={to:`/sessions`};
 """
 VENDOR_JS = "export const a=(e,t)=>e;\n"
 INDEX = """<!doctype html>
@@ -116,7 +118,7 @@ def test_druga_latka_niczego_nie_zmienia(lata):
     html = (web / "index.html").read_bytes()
     r = _patch(root)
     assert r.returncode == 0, r.stdout + r.stderr
-    assert r.stdout.count("już jest") == 2
+    assert r.stdout.count("już jest") == 4
     assert {p.name: p.read_bytes() for p in (web / "assets").iterdir()} == przed
     assert (web / "index.html").read_bytes() == html
 

@@ -545,6 +545,12 @@ pub fn srodowisko(
         }
     }
     let mut sciezka: Vec<String> = vec![tekst_sciezki(&bin_floty(u))];
+    // polecenie `jarvo` dla skilli i rutyn: na macOS i Windows nie ma go w PATH procesów startowanych przez system
+    if let Some(w) = mapa_biez.get("app")
+        && prawdziwa(w)
+    {
+        sciezka.push(tekst_sciezki(&zlacz(&sciezka_z_value(w)?, "bin")));
+    }
     let mut nazwy: Vec<&String> = mapa_narz.keys().collect();
     nazwy.sort();
     for nazwa in nazwy {
@@ -1080,8 +1086,9 @@ mod testy {
         let path_s = tekst(m, "PATH");
         let czesci: Vec<&str> = path_s.split(sep).collect();
         let bin_s = tekst_sciezki(&bin_floty(&u));
+        let jarvo_s = tekst_sciezki(&zlacz(&app, "bin"));
         let node_s = tekst_sciezki(&node);
-        assert_eq!(czesci[..2], [bin_s.as_str(), node_s.as_str()]);
+        assert_eq!(czesci[..3], [bin_s.as_str(), jarvo_s.as_str(), node_s.as_str()]);
         assert!(czesci.contains(&"/usr/bin"));
         assert_eq!(tekst(m, "NODE_PATH"), tekst_sciezki(&nm));
         assert_eq!(tekst(m, "JARVO_REPO"), app.to_string_lossy().into_owned());

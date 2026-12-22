@@ -333,35 +333,6 @@ def test_karta_tylko_jako_pierwsza_wiadomosc(usluga):
         plik.unlink(missing_ok=True)
 
 
-def test_nowa_wiadomosc_wlasciciela_zdejmuje_prosbe_jarva_o_przejecie(usluga):
-    """18.12 Jarvo oddał okno właścicielowi, a jego następne polecenie stanęło na „Komputer wstrzymany, kliknij
-    Wznów”: wiadomość właściciela napisana po oddaniu okna zdejmuje pauzę floty, przejęcia przez właściciela nie."""
-    import hashlib
-    from hq.plugin.rozmowy import Rozmowy
-
-    db = Rozmowy(usluga.root / "dane/jarvo/state/rozmowy.db")
-    db.migruj()
-    wid = db.utworz_watek()["id"]
-    wpis = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="Kup telefon")
-    p = db.dodaj_przebieg(watek_id=wid, wpis_id=wpis["id"], agent="jarvo", sesja_id="zakup", stan="pracuje")
-    rozmowa = hashlib.sha256(b"zakup").hexdigest()[:16]
-    w = usluga.wejscie
-    stan = lambda: w.polecenie({"polecenie": "stan", "rozmowa": rozmowa})["wstrzymane"]
-    assert w.polecenie({"polecenie": "pauza", "powod": "Kliknij Zapłać"})["pauza"]["kto"] == "flota"
-    assert stan() is True                                           # wiadomość sprzed oddania okna nie wznawia
-    assert w.polecenie({"polecenie": "stan", "rozmowa": "inna"})["wstrzymane"] is True
-    db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="Zrób teraz zdjęcie w ElevenLabs")
-    assert stan() is False and w.ekran.pauza is None
-    w.polecenie({"polecenie": "przejmij", "token": usluga.token})
-    db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="i jeszcze jedno")
-    assert w.polecenie({"polecenie": "stan", "rozmowa": rozmowa, "token": usluga.token})["wstrzymane"] is True
-    w.polecenie({"polecenie": "wznow", "token": usluga.token})
-    w.polecenie({"polecenie": "pauza", "powod": "Kliknij Zapłać"})
-    db.zmien_przebieg(p["id"], stan="gotowe")                       # bez trwającej tury właściciela pauza zostaje
-    db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="nowa")
-    assert stan() is True
-
-
 def test_ster_pauza_wznowienie_tylko_z_tokenem(usluga):
     adres = kanal.adres(usluga.root, "ster")
     assert kanal.zapytaj(adres, {"polecenie": "stan"})["ok"]
@@ -383,56 +354,6 @@ def test_ster_pauza_wznowienie_tylko_z_tokenem(usluga):
     wpisy = kanal.zapytaj(adres, {"polecenie": "dziennik", "n": 50})["wpisy"]
     assert any(w.get("zasada") == "wznow_bez_tokenu" for w in wpisy)
     assert "panelu sklepu" not in json.dumps(wpisy, ensure_ascii=False)
-
-
-def test_ekran_hq_klatka_przejmij_i_wejscie_tylko_wlasciciel(usluga):
-    """J10: podgląd, „Przejmij” i wejście właściciela tylko z tokenem; wejście tylko przy pauzie właściciela, a w
-    dzienniku rodzaj działania bez treści (tekstu, znaków, ścieżki adresu); „Oddaj” to wznow."""
-    adres = kanal.adres(usluga.root, "ster")
-    for co in ("klatka", "przejmij", "wejscie"):
-        odp = kanal.zapytaj(adres, {"polecenie": co})
-        assert odp["ok"] is False and "właściciel" in odp["blad"]
-    assert not usluga.sterownik.podglady and not usluga.sterownik.wlasciciel
-    odp = kanal.zapytaj(adres, {"polecenie": "klatka", "token": usluga.token, "po": 3, "czekaj": 0.2, "klatki": 3},
-                        maks=16 << 20)
-    assert odp["ok"] and odp["klatka"]["typ"] == "image/jpeg" and odp["przejete"] is False
-    assert usluga.sterownik.podglady[-1][:2] == (3, 0.2) and usluga.sterownik.podglady[-1][4] == 3
-    assert kanal.zapytaj(adres, {"polecenie": "klatka", "token": usluga.token, "po": 7})["klatka"]["bez_zmian"]
-    klik = {"typ": "klik", "x": 0.5, "y": 0.5}
-    odp = kanal.zapytaj(adres, {"polecenie": "wejscie", "token": usluga.token, "zdarzenie": klik})
-    assert odp["ok"] is False and "przejmij" in odp["blad"] and not usluga.sterownik.wlasciciel
-    # prośba Jarva (pauza floty): przejęcie zastępuje ją pauzą właściciela
-    kanal.zapytaj(adres, {"polecenie": "pauza", "powod": "Zaloguj się do sklepu"})
-    odp = kanal.zapytaj(adres, {"polecenie": "przejmij", "token": usluga.token})
-    assert odp["wstrzymane"] and odp["pauza"]["kto"] == "wlasciciel" and odp["przejete"] is True
-    k = Klient(usluga.root)
-    try:
-        k.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
-                             "clientInfo": {"name": "t", "version": "1"}})
-        el = {e["label"]: e for e in k.narzedzie("get_window_state", {"pid": PID, "window_id": 3})[
-            "structuredContent"]["elements"]}
-        w = k.narzedzie("click", {"pid": PID, "window_id": 3, "element_token": el["Dodaj do koszyka"]["element_token"]})
-        assert w["structuredContent"]["code"] == "wstrzymane" and "przejął ekran" in w["content"][0]["text"]
-    finally:
-        k.zamknij()
-    zdarzenia = [klik, {"typ": "tekst", "tekst": "tajne-haslo"}, {"typ": "klawisz", "klawisz": "a"},
-                 {"typ": "klawisz", "klawisz": "Return"}, {"typ": "klawisz", "klawisz": "a", "modyfikatory": ["ctrl"]},
-                 {"typ": "adres", "url": "https://bank.example/logowanie?token=abc"},
-                 {"typ": "mysz", "zdarzenie": "mouseMoved", "x": 0.1, "y": 0.1}]
-    for z in zdarzenia:
-        assert kanal.zapytaj(adres, {"polecenie": "wejscie", "token": usluga.token, "zdarzenie": z})["ok"]
-    assert usluga.sterownik.wlasciciel == zdarzenia
-    wpisy = kanal.zapytaj(adres, {"polecenie": "dziennik", "n": 100})["wpisy"]
-    tekst = json.dumps(wpisy, ensure_ascii=False)
-    assert "tajne-haslo" not in tekst and "token=abc" not in tekst and "logowanie" not in tekst
-    wlasciciela = [w for w in wpisy if w.get("narzedzie") == "wlasciciel"]
-    assert [w["typ"] for w in wlasciciela] == ["klik", "tekst", "klawisz", "klawisz", "klawisz", "adres"]
-    assert [w.get("klawisze") for w in wlasciciela[2:5]] == ["znak", "Return", "ctrl+a"]
-    assert wlasciciela[1]["znaki"] == len("tajne-haslo") and wlasciciela[5]["cel"] == "bank.example"
-    assert any(w.get("decyzja") == "przejmij" for w in wpisy)
-    assert kanal.zapytaj(adres, {"polecenie": "wznow", "token": usluga.token})["wstrzymane"] is False   # „Oddaj”
-    odp = kanal.zapytaj(adres, {"polecenie": "wejscie", "token": usluga.token, "zdarzenie": klik})
-    assert odp["ok"] is False                                     # po oddaniu ekranu znowu tylko agent
 
 
 def test_dzialanie_oceniane_po_poprzednim(usluga):

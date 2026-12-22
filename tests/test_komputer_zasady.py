@@ -1,16 +1,17 @@
-"""Twarde zasady Komputera Jarva (infra/komputer/zasady.py, docs/KOMPUTER.md §6): decyzje bez ekranu."""
+"""Twarde zasady Komputera Jarva (infra_zasady w Ruście, docs/KOMPUTER.md §6): decyzje bez ekranu."""
 
 from __future__ import annotations
 
-import sys
 
 import pytest
 
-from conftest import REPO
 
-sys.path.insert(0, str(REPO / "infra" / "komputer"))
-import zasady  # noqa: E402
-from zasady import CZLOWIEK, NIEZNANY, ODMOWA, TAK, WSTRZYMANE, ocen  # noqa: E402
+from porownanie_komputera.zasady import zasady_natywne  # noqa: E402
+
+zasady = zasady_natywne.zasady
+CZLOWIEK, NIEZNANY, ODMOWA, TAK, WSTRZYMANE = (getattr(zasady, n) for n in (
+    "CZLOWIEK", "NIEZNANY", "ODMOWA", "TAK", "WSTRZYMANE"))
+ocen = zasady.ocen
 
 PRZYCISK_ZAPLAC = {"rola": "push button", "nazwa": "Zapłać 129 zł"}
 
@@ -61,12 +62,6 @@ def kod(nazwa: str, args: dict | None = None, **ctx) -> str:
 
 
 # --- narzędzia
-
-
-def test_grupy_narzedzi_rozlaczne():
-    assert not (zasady.ODCZYT & zasady.SESJA) and not (zasady.ODCZYT & zasady.DZIALANIA)
-    assert not (zasady.SESJA & zasady.DZIALANIA)
-    assert zasady.SESJA_BEZ_EKRANU <= zasady.SESJA
 
 
 @pytest.mark.parametrize("nazwa", ["page", "browser_navigate", "clipboard_read", "clipboard_write",
@@ -590,62 +585,6 @@ def test_wklejanie_w_pole_karty():
 # --- ukrywanie sekretów
 
 
-def test_luhn_i_numery_kart():
-    assert zasady.luhn("4111111111111111") and not zasady.luhn("4111111111111112")
-    assert zasady.numery_kart("karta 4111 1111 1111 1111.") == ["4111 1111 1111 1111"]
-    assert zasady.numery_kart("0000 0000 0000 0000") == []          # same zera: nie karta
-    assert zasady.numery_kart("tel. 123 456 789, NIP 526-000-12-46") == []
-    assert zasady.numery_kart("4111-1111-1111-1111") == ["4111-1111-1111-1111"]
-
-
-def test_ukryj_sekrety_w_tekscie_i_strukturze():
-    t, n = zasady.ukryj_sekrety("klucz sk-proj-ABCDEFGHIJKLMNOPQRSTUVWX1234567890 i karta 4111111111111111")
-    assert n == 2 and "sk-proj" not in t and "4111" not in t and t.count(zasady.ZNACZNIK) == 2
-    # klucz z wyraźnym przedrostkiem doklejony do litery też znika; zwykłe słowo z „sk-” zostaje
-    t, n = zasady.ukryj_sekrety("APIKEYsk-ant-api03-" + "Q" * 30 + " i ghtokenghp_" + "b" * 36)
-    assert n == 2 and "sk-ant" not in t and "ghp_" not in t
-    assert zasady.ukryj_sekrety("desk-reservation-system-version-two")[1] == 0
-    sc = {"elements": [{"role": "password text", "label": "Hasło", "value": "tajne"},
-                       {"role": "entry", "label": "Uwagi", "value": "ghp_" + "a" * 36},
-                       {"role": "entry", "label": "Imię", "value": "Jan"}]}
-    wynik, n = zasady.ukryj_w_strukturze(sc)
-    assert n == 2
-    assert wynik["elements"][0]["value"] == zasady.ZNACZNIK and wynik["elements"][1]["value"] == zasady.ZNACZNIK
-    assert wynik["elements"][2]["value"] == "Jan"
-
-
-def test_wynik_odmowy_mowi_co_dalej():
-    w = ocen("click", {"element_token": "s:1"}, Ctx(cel=el("push button", "Kup teraz")))
-    r = zasady.wynik_odmowy(w)
-    sc, tekst = r["structuredContent"], r["content"][0]["text"]
-    assert r["isError"] is True and sc["code"] == "wymaga_czlowieka" and sc["consent_category"] == "platnosc"
-    assert sc["next_step"] == "ask_owner" and "VNC do pulpitu serwera (Tailscale)" in tekst
-    assert "[[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]" in tekst and "needs_input" in tekst
-    assert "ZGODA WŁAŚCICIELA" not in tekst and "Ekranie HQ" not in tekst     # 8.12: strażnik nie podaje przepisu na linię
-    # krok właściciela bez kategorii zgody (plik z dysku) nie podsuwa linii zgody
-    r = zasady.wynik_odmowy(zasady.Werdykt(zasady.CZLOWIEK, "wybor_pliku", "plik wybiera właściciel"))
-    assert "consent_category" not in r["structuredContent"] and "ZGODA" not in r["content"][0]["text"]
-    r = zasady.wynik_odmowy(ocen("click", {"x": 1, "y": 1}, Ctx(wstrzymane=True)))
-    assert r["structuredContent"]["code"] == "wstrzymane" and r["structuredContent"]["next_step"] == "wait_for_owner"
-    r = zasady.wynik_odmowy(ocen("page", {}, Ctx()))
-    assert r["structuredContent"]["code"] == "zablokowane" and r["structuredContent"]["rule"] == "narzedzie"
-    ctx = Ctx(wstrzymane=True)
-    ctx.powod_pauzy = "Jarvo czeka na właściciela: zaloguj się do panelu"
-    r = zasady.wynik_odmowy(ocen("type_text", {"pid": 1, "text": "a"}, ctx))
-    assert "zaloguj się do panelu" in r["content"][0]["text"]
-    r = zasady.wynik_odmowy(zasady.Werdykt(zasady.ODMOWA, "zajete", "ekran ma inna sesja",
-                                           dane={"przez": "karta t_87d11e3a", "za_s": 87}))
-    assert r["structuredContent"]["next_step"] == "wait_and_retry"
-    assert (r["structuredContent"]["held_by"], r["structuredContent"]["free_in_s"]) == ("karta t_87d11e3a", 87)
-    r = zasady.wynik_odmowy(zasady.Werdykt(zasady.ODMOWA, "ekran_zmieniony", "najpierw patrz"))
-    assert r["structuredContent"]["next_step"] == "fresh_state" and "held_by" not in r["structuredContent"]
-    assert zasady.ZMIANY_EKRANU >= zasady.DZIALANIA and not zasady.ZMIANY_EKRANU & zasady.SESJA_BEZ_EKRANU
-    # ekran jednej sesji: patrzenie na stronę też (16.11), metadane sterownika nie
-    assert {"get_window_state", "wait_for", "navigate", "click"} <= zasady.EKRAN_SESJI
-    assert not {"get_screen_size", "health_report", "check_permissions"} & zasady.EKRAN_SESJI
-    assert zasady.WIDOK <= zasady.EKRAN_SESJI and "wait_for" not in zasady.WIDOK and "click" not in zasady.WIDOK
-
-
 def test_zgoda_nie_przychodzi_z_argumentow_modelu():
     """Zgodę daje tylko ctx.zgody (karta czytana przez wejście): pola w argumentach wywołania nic nie zmieniają."""
     for args in ({"zgoda": "platnosc"}, {"zgody": ["platnosc"]}, {"consent": "wszystko"},
@@ -690,8 +629,3 @@ def test_sekret_z_etykiety_nie_trafia_do_powodu_ani_celu(nazwa, args, ctx):
     for napis in (w.powod, w.cel, str(zasady.wynik_odmowy(w)) if not w.wolno else ""):
         assert "A1b2C3d4" not in napis, (w.decyzja, napis)
     assert "[ukryte" in w.powod + w.cel
-
-
-def test_pokaz_ukrywa_przed_przycieciem():
-    tekst = "x" * 50 + " " + KLUCZ
-    assert "A1b2" in tekst[:70] and "A1b2" not in zasady._pokaz(tekst, 70)

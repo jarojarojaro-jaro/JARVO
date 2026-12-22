@@ -475,20 +475,6 @@ def test_bootstrap_sh_kod_jarva_z_archiwum(tmp_path, serwer):
 
 # ---------------------------------------------------------------- launcher i parser
 
-def test_start_py_w_trybie_izolowanym_ignoruje_cudzy_pythonpath(tmp_path):
-    obcy = tmp_path / "obcy" / "jarvo"
-    obcy.mkdir(parents=True)
-    (obcy / "__init__.py").write_text("raise SystemExit('cudzy pakiet jarvo')\n", encoding="utf-8")
-    env = {**os.environ, "PYTHONPATH": str(obcy.parent), "PYTHONUTF8": "1"}
-    r = subprocess.run([sys.executable, "-I", "-X", "utf8", str(REPO / "jarvo" / "start.py"), "--help"],
-                       cwd=tmp_path, env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
-    assert r.returncode == 0, r.stderr
-    assert "użycie: jarvo" in r.stdout and "pokaż tę pomoc" in r.stdout and "cudzy" not in r.stdout + r.stderr
-    r = subprocess.run([sys.executable, "-m", "jarvo", "status", "--help"], cwd=REPO, capture_output=True, text=True,
-                       encoding="utf-8", env={**os.environ, "PYTHONUTF8": "1"}, timeout=60)
-    assert r.returncode == 0 and "--json" in r.stdout
-
-
 def test_start_py_wylacza_szukanie_programow_w_katalogu_biezacym(tmp_path):
     """Windows: launcher ustawia NoDefaultCurrentDirectoryInExePath=1 przed importem CLI (shutil.which i cmd.exe
     nie biorą uv.exe ani git.cmd z katalogu, w którym wpisano polecenie); na POSIX niczego nie zmienia."""

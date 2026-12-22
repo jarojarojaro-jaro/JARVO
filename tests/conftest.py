@@ -21,6 +21,7 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))      # tests/atrapy.py
+sys.path.insert(0, str(Path(__file__).resolve().parent / "live"))      # tests/live/natywnie_wspolne.py
 # koder wideo Wideografa i eksportu edytora w testach to x264: polecenia ffmpeg nie zależą od karty graficznej
 # komputera, a atrapy subprocess.run nie udają próby karty (edytor.karta_vaapi); wybór kodera sprawdzają testy
 # z jawnym JARVO_WIDEO_KODER

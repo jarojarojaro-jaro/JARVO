@@ -1949,7 +1949,14 @@ fi
         );
         let mut przerwanie = gotowe(pid_sprawdz.clone(), None);
         przerwano_o.set(None);
-        let wynik = sprawdz(&skrypt_sprawdz, "kod", 30.0, &mut przerwanie);
+        // świeży skrypt bywa zajęty (ETXTBSY), gdy inny test właśnie tworzy proces: `sprawdz` oddaje wtedy pusty tekst
+        let wynik = (0..20)
+            .map(|_| {
+                thread::sleep(Duration::from_millis(20));
+                sprawdz(&skrypt_sprawdz, "kod", 30.0, &mut przerwanie)
+            })
+            .find(Result::is_err)
+            .expect("przerwanie zatrzymuje sprawdzenie");
         assert_eq!(
             wynik.unwrap_err().zrodlo_systemu().map(io::Error::kind),
             Some(io::ErrorKind::Interrupted)

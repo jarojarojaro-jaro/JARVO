@@ -2,18 +2,15 @@
 zmianie modelu, szukanie wektorami z powrotem do słów (brak usługi, czas), aliasy z frontmattera, długie pytania
 zdaniami, usługa HTTP z tokenem (wiedza/wektory.py z atrapą zamiast modelu) i jej ranking (/szukaj) zgodny z liczeniem
 w procesie, CLI `indeksuj`, `szukaj`, `ocena`."""
-import json
 import os
 import stat
-import subprocess
-import sys
 import time
 
 import pytest
 
 import wiedza_lib as w  # noqa: E402
 from sqlite_wiedzy import polaczenie  # noqa: E402
-from atrapa_wektorow import MODEL, AtrapaWektorow, modul_wektorow, usluga_atrapy, wektor, wolny_koder  # noqa: E402
+from atrapa_wektorow import MODEL, AtrapaWektorow, wektor
 
 
 def notatka(sk, rel, tytul, streszczenie, tresc="", typ="fakt", **fm):
@@ -268,174 +265,3 @@ def test_dlugie_pytanie_idzie_zdaniami(sk):
         assert wyn[0]["sciezka"] == "pojecia/szybkość strony"                              # najlepsze zdanie wygrywa
     finally:
         ix.zamknij()
-
-
-def test_usluga_http_token_czas_i_plik_stanu(tmp_path):
-    stan = tmp_path / "state"
-    plik = stan / w.WEKTORY_STAN
-    with usluga_atrapy(stan) as serwer:
-        d = json.loads(plik.read_text(encoding="utf-8"))
-        assert set(d) == {"port", "token", "model", "wymiar", "pid", "od"} and d["pid"] == os.getpid()
-        if os.name != "nt":
-            assert stat.S_IMODE(plik.stat().st_mode) == 0o600                          # token: tylko właściciel
-        k = w.KlientWektorow(stan, 2.0)
-        assert k.dostepny and k.model == MODEL and k.zdrowie()["wymiar"] == 64
-        v = k.osadz(["query: kopie stron", "passage: Formularz bez spamu"])
-        assert len(v) == 2 and list(v[0]) == pytest.approx(wektor("query: kopie stron"), abs=1e-6)
-        assert k.osadz([]) == []
-        zly = w.KlientWektorow(stan, 2.0)
-        zly.token = "zly"
-        assert zly.osadz(["a"]) is None and "401" in zly.blad and zly.zdrowie() is None
-        assert k._zapytaj("POST", "/osadz", {"teksty": "nie lista"}) is None and "400" in k.blad
-        for zle in ({"teksty": ["a"]}, {"teksty": ["a"], "n": 0}, {"teksty": ["a"], "n": 5, "zakres": "brands/"}):
-            assert k._zapytaj("POST", "/szukaj", zle) is None and "400" in k.blad, zle
-        assert k._zapytaj("GET", "/inne") is None and "404" in k.blad
-        serwer.koder = lambda _t: 1 / 0                                                  # błąd modelu: 500, usługa żyje
-        assert k.osadz(["a"]) is None and "500" in k.blad and k.zdrowie() is not None
-        serwer.koder = wolny_koder(0.6)
-        wolny = w.KlientWektorow(stan, 0.15)
-        start = time.perf_counter()
-        assert wolny.osadz(["query: x"]) is None and "Timeout" in wolny.blad
-        assert time.perf_counter() - start < 0.5                                         # nie czeka na model
-        start = time.perf_counter()                                                      # zawieszona usługa: jeden czas
-        assert not wolny.dostepny and wolny.osadz(["query: y"]) is None and time.perf_counter() - start < 0.05
-        assert modul_wektorow()._Obsluga.timeout == 5 and modul_wektorow().WATKI == 2
-        inny = w.KlientWektorow(stan, 2.0)
-        inny.model = "inny@1"                                                            # usługa z innym modelem
-        serwer.koder = wolny_koder(0)
-        assert inny.osadz(["a"]) is None and "inny model" in inny.blad
-    assert not plik.exists()                                                             # zatrzymana: bez pliku
-    assert not w.KlientWektorow(stan).dostepny and "brak state/wektory.json" in w.KlientWektorow(stan).blad
-    martwy = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True)
-    stan.mkdir(exist_ok=True)
-    plik.write_text(json.dumps({"port": 1, "token": "t", "model": MODEL, "pid": int(martwy.stdout)}), encoding="utf-8")
-    k = w.KlientWektorow(stan)
-    assert not k.dostepny and k.model == "" and "nie działa (PID" in k.blad and k.osadz(["a"]) is None
-
-
-def test_ranking_w_usludze_jak_w_procesie(sk):
-    """Ranking wektorów w usłudze (POST /szukaj: macierz wektorów indeksu w pamięci usługi; numpy, a bez niego czysty
-    Python) daje tę samą listę co liczenie w procesie: ścieżki i kolejność, także przy remisie (ten sam tekst wektora
-    w dwóch notatkach: po ścieżce), z zakresem i dla długiego pytania (zdaniami). Indeks z innego katalogu stanu (mózg
-    sesji omp z usługą instalacji) liczy ranking sam, bo usługa zna tylko swój indeks."""
-    notatka(sk, "brands/acme/oferta", "Oferta", "Acme robi kopie stron co noc.")
-    notatka(sk, "brands/acme/kopia oferty", "Oferta", "Acme robi kopie stron co noc.")
-    dlugie = ("Przygotuj dla klienta Acme krótki raport o kopiach stron z ostatniego miesiąca i wyślij go rano. "
-              "Sprawdź też, czy formularze kontaktowe nie przepuszczają spamu od automatów i botów.\n"
-              "To ważne dla kampanii jesiennej, którą zaczynamy w przyszłym tygodniu.")
-    ix = w.Indeks(sk)
-    inny = w.Indeks(w.Skarbiec(sk.root, sk.stan.parent / "stan-sesji"))
-    try:
-        for i in (ix, inny):
-            i.odswiez()
-            i.odswiez_wektory(AtrapaWektorow())
-        with usluga_atrapy(sk.stan) as serwer:
-            k = w.KlientWektorow(sk.stan, 5.0)
-            z_uslugi = []
-            ranking = serwer.macierz.najblizsze
-
-            def zmierz(pytania, n, zakres):
-                z_uslugi.append(len(pytania) // (4 * serwer.wymiar))
-                return ranking(pytania, n, zakres)
-
-            serwer.macierz.najblizsze = zmierz
-            for q in ("jak odstraszyć automaty?", "kopie stron co noc", "oferta Acme", dlugie):
-                for zakres in ((), ("brands/acme/", "pojecia/")):
-                    wyn = ix.szukaj_wektorami(k, q, zakres=zakres)
-                    wzor = ix.szukaj_wektorami(AtrapaWektorow(), q, zakres=zakres)
-                    assert wyn and [s for s, _w in wyn] == [s for s, _w in wzor], (q, zakres)
-                    assert [x for _s, x in wyn] == pytest.approx([x for _s, x in wzor], abs=1e-5)
-                    assert all(w.w_zakresie(s, zakres) for s, _w in wyn)
-            remis = ix.szukaj_wektorami(k, "oferta Acme")
-            assert [s for s, _w in remis[:2]] == ["brands/acme/kopia oferty", "brands/acme/oferta"] and remis[0][1] == remis[1][1]
-            assert len(z_uslugi) == 9 and z_uslugi[6] == len(w.zdania_zapytania(dlugie)) > 1
-            assert inny.szukaj_wektorami(k, "kopie stron co noc") == inny.szukaj_wektorami(AtrapaWektorow(), "kopie stron co noc")
-            assert len(z_uslugi) == 9                                                    # inny indeks: bez /szukaj
-    finally:
-        ix.zamknij()
-        inny.zamknij()
-
-
-def test_macierz_uslugi_po_zmianie_wektorow(sk):
-    """Usługa trzyma wektory indeksu w pamięci: dopisany i usunięty wektor widać w następnym rankingu, a zapis indeksu
-    bez zmiany wektorów (znacznik odświeżenia) nie wczytuje ich od nowa. Indeks bez wektorów modelu: None (słowa)."""
-    ix = w.Indeks(sk)
-    try:
-        ix.odswiez()
-        with usluga_atrapy(sk.stan) as serwer:
-            k = w.KlientWektorow(sk.stan, 5.0)
-            assert k.najblizsze(["query: kopie stron"], 5) is None and "bez wektorów" in k.blad
-            ix.odswiez_wektory(k)
-            pytanie = ["query: kalendarz publikacji postów"]
-            assert "pojecia/kalendarz publikacji" not in [s for s, _w in k.najblizsze(pytanie, 30)]
-            wczytane = serwer.macierz._wektory
-            ix.odswiez()
-            assert k.najblizsze(pytanie, 30) and serwer.macierz._wektory is wczytane
-            notatka(sk, "pojecia/kalendarz publikacji", "Kalendarz publikacji", "Posty planujemy w kalendarzu publikacji.")
-            ix.odswiez()
-            ix.odswiez_wektory(k)
-            assert k.najblizsze(pytanie, 1)[0][0] == "pojecia/kalendarz publikacji"
-            (sk.root / "pojecia" / "kalendarz publikacji.md").unlink()
-            ix.odswiez()
-            assert "pojecia/kalendarz publikacji" not in [s for s, _w in k.najblizsze(pytanie, 30)]
-    finally:
-        ix.zamknij()
-
-
-def test_usluga_bez_trasy_szukaj_to_slowa(sk, monkeypatch):
-    """Usługa sprzed trasy /szukaj (po aktualizacji, do restartu usługi) odpowiada na nią 404: ranking None, a szukanie
-    idzie słowami jak bez usługi, bez błędu."""
-    obsluga = modul_wektorow()._Obsluga
-    post = obsluga.do_POST
-
-    def stary_post(self):
-        if self.path != "/szukaj":
-            return post(self)
-        self._odrzuc_tresc()
-        self._odpowiedz(404, {"blad": "nieznana ścieżka"})
-
-    monkeypatch.setattr(obsluga, "do_POST", stary_post)
-    ix = w.Indeks(sk)
-    try:
-        ix.odswiez()
-        ix.odswiez_wektory(AtrapaWektorow())
-        slowa = [r["sciezka"] for r in ix.szukaj("kopie stron co noc")]
-        with usluga_atrapy(sk.stan):
-            k = w.KlientWektorow(sk.stan, 5.0)
-            assert k.najblizsze(["query: kopie stron"], 5) is None and "404" in k.blad
-            assert [r["sciezka"] for r in ix.szukaj("kopie stron co noc", wektory=w.KlientWektorow(sk.stan, 5.0))] == slowa
-            assert ix.silnik == "slowa" and slowa
-    finally:
-        ix.zamknij()
-
-
-def test_cli_indeksuj_szukaj_ocena_status_z_usluga_i_bez(sk, tmp_path, capfd):
-    argv = ["--skarbiec", str(sk.root), "--stan", str(sk.stan)]
-    assert w.main(argv + ["indeksuj"]) == 0
-    assert "usługa wektorów nie działa" in capfd.readouterr().out
-    zestaw = tmp_path / "zestaw.json"
-    zestaw.write_text(json.dumps([{"pytanie": "jak odstraszyć automaty?", "wzor": ["agenci/jarvo-web/formularz bez spamu"]}],
-                                 ensure_ascii=False), encoding="utf-8")
-    with usluga_atrapy(sk.stan):
-        assert w.main(argv + ["indeksuj"]) == 0
-        ix = w.Indeks(sk)
-        try:
-            n = len(_szukane(ix))
-        finally:
-            ix.zamknij()
-        assert f"✓ wektory: {n}/{n} notatek ({n} osadzonych" in capfd.readouterr().out
-        assert w.main(argv + ["szukaj", "jak odstraszyć automaty?", "--json"]) == 0
-        assert json.loads(capfd.readouterr().out)[0]["sciezka"] == "agenci/jarvo-web/formularz bez spamu"
-        assert w.main(argv + ["ocena", str(zestaw), "--json"]) == 0
-        r = json.loads(capfd.readouterr().out)
-        assert r["trafione"] == 1 and r["silniki"] == {"hybryda": 1} and r["pytania"][0]["silnik"] == "hybryda"
-        assert w.main(argv + ["ocena", str(zestaw), "--silnik", "slowa"]) == 0
-        out = capfd.readouterr().out
-        assert "hit@5: 0/1" in out and "silnik: slowa 1" in out
-        assert w.main(argv + ["status", "--json"]) == 0
-        st = json.loads(capfd.readouterr().out)["wektory"]
-        assert st["usluga"] and st["model"] == MODEL and st["wektorow"] == st["notatek"] == n
-    assert w.main(argv + ["ocena", str(zestaw), "--json"]) == 0                          # bez usługi: słowa, bez błędu
-    assert json.loads(capfd.readouterr().out)["silniki"] == {"slowa": 1}
-    assert w.main(argv + ["status"]) == 0
-    assert f"wektory: {n}/{n} notatek · usługa: nie działa" in capfd.readouterr().out

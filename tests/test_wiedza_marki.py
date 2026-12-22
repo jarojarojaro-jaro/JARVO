@@ -13,7 +13,6 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 import wiedza_lib as w  # noqa: E402
 import kompilacja_lib as k  # noqa: E402
-from atrapa_wektorow import AtrapaWektorow, usluga_atrapy  # noqa: E402
 
 # stub interfejsu Hermesa (jak w test_wiedza_plugin.py): agent/memory_provider.py bez importu Hermesa
 if "agent.memory_provider" not in sys.modules:
@@ -182,24 +181,6 @@ def test_szukaj_tylko_w_zakresie_marki(skarbiec):
     assert {r["sciezka"] for r in szukaj(p, folder="brands")["wyniki"]} <= {"brands/sklep/oferta sklep", "brands/sklep/BRAND",
                                                                                 "orzeczenia/marki/sklep"}
     assert [r["sciezka"] for r in szukaj(p, folder="brands/sklep")["wyniki"]]
-
-
-def test_szukaj_wektorami_tylko_w_zakresie(skarbiec):
-    root, sk = skarbiec
-    ix = w.Indeks(sk)
-    try:
-        ix.odswiez()
-        ix.odswiez_wektory(AtrapaWektorow())
-        wyn = ix.szukaj("strona internetowa enigmalabz kernel", limit=5, wektory=AtrapaWektorow(), zakres=ZAKRES)
-        assert ix.silnik == "hybryda" and wyn and all(w.w_zakresie(r["sciezka"], ZAKRES) for r in wyn)
-        wszystkie = ix.szukaj("strona internetowa enigmalabz kernel", limit=5, wektory=AtrapaWektorow())
-        assert any(r["sciezka"].startswith("brands/enigmalabz/") for r in wszystkie)     # bez zakresu: cały skarbiec
-    finally:
-        ix.zamknij()
-    with usluga_atrapy(sk.stan):                                                 # wtyczka przez usługę wektorów
-        assert w.main(["--skarbiec", str(sk.root), "--stan", str(sk.stan), "indeksuj"]) == 0
-        sciezki = [r["sciezka"] for r in szukaj(provider(root, "jarvo-sklep"), zapytanie="kernel gpu enigmalabz")["wyniki"]]
-        assert all(w.w_zakresie(s, ZAKRES) for s in sciezki), sciezki
 
 
 def test_czytaj_tylko_w_zakresie(skarbiec):

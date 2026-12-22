@@ -82,6 +82,9 @@ struct Hermes<'a> {
 fn hermes(program: &Path) -> Option<(PathBuf, PathBuf)> {
     let biezace = rdzen::czytaj_json(&program.join("current.json"));
     let katalog = Path::new(biezace.get("hermes")?.as_str()?);
+    if !katalog.is_absolute() {
+        return None; // pusty wpis wskazałby cudze venv w katalogu roboczym
+    }
     let (bin, exe) = if WINDOWS { ("Scripts", ".exe") } else { ("bin", "") };
     ["venv", ".venv"].iter().find_map(|venv| {
         let bin = katalog.join(venv).join(bin);
@@ -176,7 +179,7 @@ fn odpowiedz(stdout: &str) -> String {
             .is_some_and(|id| id.split_whitespace().count() == 1)
             || linia.starts_with(&format!("Warning: Unknown toolsets: {BEZ_NARZEDZI}"))
     };
-    stdout
+    proces::bez_ansi(stdout)
         .lines()
         .filter(|l| !szum(l))
         .collect::<Vec<_>>()

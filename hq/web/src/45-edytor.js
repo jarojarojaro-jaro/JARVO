@@ -2485,8 +2485,8 @@ function VideoEditor({ path, onClose }) {
     // efekt sam jest ruchem: blok bez własnego ruchu kamery dostaje „bez ruchu” (najazd ze stylu wypychał koło z kadru)
     const wybierz = (v) => (!v ? u({ efekt: undefined }) : u({ efekt: { rodzaj: v }, rot: 0, tilt: 0, warstwa: "przod", z: undefined,
       ...(v === "pierscien" ? { uklad: "srodek" } : {}), ...(b.kamera ? {} : { kamera: { ruch: "brak" } }) }));
-    const prosba = () => setAsk({ text: L(`Ustaw efekt „${L(...TYPO_EFEKTY_NAZWY[e.rodzaj])}” bloku typografii „${typoTekst(b)}” (${b.id}, ${fmtT(b.start, true)}–${fmtT(b.end, true)}) na osobie z maski i policz sylwetkę (typografia.rs efekt --blok ${b.id} --rodzaj ${e.rodzaj}).`,
-      `Place the "${L(...TYPO_EFEKTY_NAZWY[e.rodzaj])}" effect of the typography block "${typoTekst(b)}" (${b.id}, ${fmtT(b.start, true)}–${fmtT(b.end, true)}) on the person from the mask and compute the silhouette (typografia.rs efekt --blok ${b.id} --rodzaj ${e.rodzaj}).`), reply: "", busy: false });
+    const prosba = () => setAsk({ text: L(`Ustaw efekt „${L(...TYPO_EFEKTY_NAZWY[e.rodzaj])}” bloku typografii „${typoTekst(b)}” (${b.id}, ${fmtT(b.start, true)}–${fmtT(b.end, true)}) na osobie z maski i policz sylwetkę (jarvo skrypt typografia efekt --blok ${b.id} --rodzaj ${e.rodzaj}).`,
+      `Place the "${L(...TYPO_EFEKTY_NAZWY[e.rodzaj])}" effect of the typography block "${typoTekst(b)}" (${b.id}, ${fmtT(b.start, true)}–${fmtT(b.end, true)}) on the person from the mask and compute the silhouette (jarvo skrypt typografia efekt --blok ${b.id} --rodzaj ${e.rodzaj}).`), reply: "", busy: false });
     return html`<label>${L("Efekt", "Effect")}${seg([["", L("Brak", "None")], ...TYPO_EFEKTY.map((k2) => [k2, L(...TYPO_EFEKTY_NAZWY[k2])])], e ? e.rodzaj : "", wybierz)}</label>
       ${e && e.rodzaj === "pierscien" && html`<label>${L("Prędkość", "Speed")} · ${Math.round(e.predkosc)}°/s
           <input type="range" min=${E.predkoscMin} max=${E.predkoscMax} step="1" value=${e.predkosc} onInput=${(ev) => eu({ predkosc: +ev.target.value }, true)} onChange=${H.commit}/></label>

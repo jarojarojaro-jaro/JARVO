@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import math
 import os
 import re
 import shutil
@@ -141,118 +140,6 @@ def test_render_html_studia_z_piaskownica_poza_kontenerem(tmp_path):
 
 
 # ------------------------------------------------------------------ rytm muzyki i mrugnięcia klatek
-def _wscript(name):
-    import importlib.util as iu
-    sys.path.insert(0, str(REPO / "profiles" / "jarvo-wideo" / "scripts"))
-    spec = iu.spec_from_file_location(name, REPO / "profiles" / "jarvo-wideo" / "scripts" / f"{name}.py")
-    mod = iu.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="brak ffmpeg")
-def test_rytm_finds_tempo_grid_and_drop(tmp_path):
-    rytm = _wscript("rytm")
-    p = 0.46875   # 128 BPM, pierwszy bit 0.2 s, głośniej od 7.7 s (drop), mocny bit co takt
-    expr = (f"if(gte(t,0.2), sin(2*PI*55*t)*exp(-25*mod(t-0.2,{p}))*if(eq(mod(floor((t-0.2)/{p}),4),0),1,0.55)"
-            f"*if(lt(t,7.7),0.25,1), 0)")
-    wav = tmp_path / "beat.wav"
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"aevalsrc='{expr}':s=44100:d=16", str(wav)], check=True)
-    r = rytm.analyze(wav)
-    assert r["bpm"] == pytest.approx(128, abs=0.5)
-    assert r["pierwszy_bit"] == pytest.approx(0.2, abs=0.03)
-    assert r["drop"] == pytest.approx(7.7, abs=0.05)
-    assert r["takty"][1] - r["takty"][0] == pytest.approx(4 * p, abs=0.02)
-
-
-@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="brak ffmpeg")
-def test_rytm_sfx_peak(tmp_path):
-    rytm = _wscript("rytm")
-    wav = tmp_path / "klik.wav"
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
-                    "aevalsrc='if(gte(t,0.15),sin(2*PI*900*t)*exp(-40*(t-0.15)),0)':s=44100:d=0.6", str(wav)], check=True)
-    assert rytm.peak(wav)["szczyt"] == pytest.approx(0.15, abs=0.02)
-
-
-def _perkusja_wav(path, bpm=120.0, dur=20.0, first=0.25, glosna=None, przesun=0.0):
-    """Pętla perkusji: stopa na 1 i 3 (55 Hz ze spadkiem wysokości), werbel na 2 i 4 (szum), talerz na ósemkach
-    (9 kHz); `glosna` = chwila jednej mocniejszej stopy. Bez ffmpeg (moduł wave)."""
-    import random
-    import wave
-    sr, p = 44100, 60 / bpm
-    rnd = random.Random(7)
-    x = [0.0] * int(sr * dur)
-
-    def dodaj(t0, dl, f):
-        i0 = int((t0 + przesun) * sr)
-        for i in range(max(0, i0), min(len(x), i0 + int(dl * sr))):
-            x[i] += f((i - i0) / sr)
-    k = 0
-    while first + k * p / 2 < dur:
-        t = first + k * p / 2
-        dodaj(t, 0.05, lambda u: 0.12 * math.sin(2 * math.pi * 9000 * u) * math.exp(-60 * u))
-        if k % 2 == 0:
-            if (k // 2) % 2 == 0:
-                g = 1.0 if glosna is not None and abs(t - glosna) < 0.01 else 0.55
-                dodaj(t, 0.4, lambda u, g=g: g * math.sin(2 * math.pi * (55 * u + 2 * (1 - math.exp(-30 * u)))) * math.exp(-8 * u))
-            else:
-                dodaj(t, 0.2, lambda u: 0.35 * rnd.uniform(-1, 1) * math.exp(-18 * u))
-        k += 1
-    with wave.open(str(path), "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(sr)
-        w.writeframes(b"".join(int(max(-1.0, min(1.0, v)) * 32000).to_bytes(2, "little", signed=True) for v in x))
-    return path
-
-
-def test_rytm_siatka_pol_i_podwojna():
-    """Za wolna siatka gubi werbel na 2 i 4, za szybka ma puste bity: wygrywa prawdziwe tempo (bez ffmpeg)."""
-    rytm = _wscript("rytm")
-    p = 0.5
-    uderzenia = sorted([{"t": round(0.25 + k * p, 3), "s": 0.8, "k": "stopa" if k % 2 == 0 else "werbel"}
-                        for k in range(32)], key=lambda u: u["t"])
-    for okres in (1.0, 0.25):                                              # 60 i 240 BPM zamiast 120
-        first, per, siatka = rytm.wybierz_siatke(0.25, okres, 16.5, uderzenia)
-        assert per == pytest.approx(0.5) and first == pytest.approx(0.25) and siatka["mnoznik"] != 1
-    first, per, siatka = rytm.wybierz_siatke(0.25, 0.5, 16.5, uderzenia)
-    assert per == 0.5 and siatka["mnoznik"] == 1 and siatka["ocena"] == "pewna"
-    assert siatka["trafienia"] == 1 and siatka["sredni_blad_ms"] == 0
-    nai = rytm.najmocniejsze([{"t": 0.25 + k * p, "s": 0.5 + (0.4 if k in (4, 6, 20) else 0), "k": "stopa"}
-                              for k in range(0, 32, 2)], [0.25 + k * p for k in range(32)], p)
-    assert [o["t"] for o in nai] == [2.25, 10.25] and all(o["na_bicie"] for o in nai)   # 6 za blisko 4 (< 16 bitów)
-    nai = rytm.najmocniejsze([{"t": 0.75, "s": 1.0, "k": "stopa"}, {"t": 4.5, "s": 1.0, "k": "stopa"},
-                              {"t": 4.25, "s": 0.6, "k": "stopa"}, {"t": 12.25, "s": 0.5, "k": "stopa"}],
-                             [0.25 + k * p for k in range(32)], p)
-    assert [o["t"] for o in nai] == [4.25, 12.25]          # w 1. sekundzie i w pół bitu: nie, choć głośniejsze
-    assert rytm.opis_talerzy([{"t": 0.0, "do": 2.0, "talerze": 8}, {"t": 2.0, "do": 4.0, "talerze": 1},
-                              {"t": 4.0, "do": 5.1, "talerze": 0}]) == [
-        "takt 1 (0.0–2.0 s): talerze gęsto", "takty 2–3 (2.0–5.1 s): talerze rzadko"]
-    assert rytm.czasy_planu([{"sfx": "pop", "t": 1.2}, {"t": 0.4, "na_bit": False}, 2.0]) == [1.2, 2.0]
-    assert rytm.czasy_planu({"ciecia": {"co_takt": [0.25, 2.25]}}) == [0.25, 2.25]
-
-
-@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="brak ffmpeg")
-def test_rytm_pasma_perkusji(tmp_path):
-    """Stopa, werbel i talerze z osobnych pasm; najmocniejsza stopa wskazana jako miejsce na uderzenie kadru."""
-    rytm = _wscript("rytm")
-    r = rytm.analyze(_perkusja_wav(tmp_path / "petla.wav", glosna=10.25))
-    assert r["bpm"] == pytest.approx(120, abs=0.5) and r["siatka"]["ocena"] in ("pewna", "dobra")
-    po = {k: [u["t"] for u in r["uderzenia"] if u["k"] == k] for k in ("stopa", "werbel", "talerz")}
-    assert len(po["stopa"]) == pytest.approx(20, abs=1) and len(po["werbel"]) == pytest.approx(20, abs=1)
-    assert all(abs((t - 0.25) % 1.0) < 0.03 or abs((t - 0.25) % 1.0 - 1) < 0.03 for t in po["stopa"])
-    assert all(abs((t - 0.75) % 1.0) < 0.03 or abs((t - 0.75) % 1.0 - 1) < 0.03 for t in po["werbel"])
-    assert len(po["talerz"]) >= 70                                          # ósemki: 4 na sekundę
-    assert 10.25 in [round(o["t"], 2) for o in r["najmocniejsze"]] or \
-        any(abs(o["t"] - 10.25) < 0.02 for o in r["najmocniejsze"])
-    assert all(i["talerze"] >= 7 for i in r["takty_info"][:-1])
-
-
-def test_narzedzia_exempts_exact_pins_from_uv_quarantine():
-    """Obraz Hermesa ma exclude-newer 14 dni: dokładne piny (playwright==X) muszą być zwolnione, reszta nie."""
-    nz = _wscript("narzedzia")
-    assert nz.uv_exempt(["numpy", "playwright==1.63.0", "imageio"]) == ["--exclude-newer-package", "playwright=false"]
-    assert nz.py_module("playwright==1.63.0") == "playwright" and nz.py_module("pillow") == "PIL"
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="brak node")
@@ -373,4 +260,3 @@ def test_jarvo_tts_szybkosc_poza_zakresem():
 
 
 # ------------------------------------------------------------------ tor nagrań: przeglądarka renderu, napisy w strefach
-

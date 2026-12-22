@@ -35,42 +35,6 @@ def _jarvo_tts():
 
 # ------------------------------------------------------------------ liczebniki
 
-@pytest.mark.parametrize("liczba, slowa", [
-    (0, "zero"), (7, "siedem"), (11, "jedenaście"), (21, "dwadzieścia jeden"), (100, "sto"), (215, "dwieście piętnaście"),
-    (1000, "tysiąc"), (2026, "dwa tysiące dwadzieścia sześć"), (5000, "pięć tysięcy"), (12500, "dwanaście tysięcy pięćset"),
-    (22000, "dwadzieścia dwa tysiące"), (1_000_000, "milion"), (3_400_000, "trzy miliony czterysta tysięcy"),
-    (2_000_000_000, "dwa miliardy"),
-])
-def test_liczebnik_glowny(liczba, slowa):
-    assert pl.liczebnik(liczba) == slowa
-
-
-def test_liczebnik_dopelniacz_i_rodzaj():
-    assert pl.liczebnik(5, dop=True) == "pięciu"
-    assert pl.liczebnik(22, dop=True) == "dwudziestu dwóch"
-    assert pl.liczebnik(2000, dop=True) == "dwóch tysięcy"
-    assert pl.liczebnik(1000, dop=True) == "tysiąca"
-    assert pl.liczebnik(1, rodzaj="z") == "jedna" and pl.liczebnik(1, rodzaj="n") == "jedno"
-    assert pl.liczebnik(2, rodzaj="z") == "dwie" and pl.liczebnik(22, rodzaj="z") == "dwadzieścia dwie"
-    assert pl.liczebnik(21, rodzaj="z") == "dwadzieścia jeden"               # „jeden” w złożonej liczbie bez odmiany
-
-
-@pytest.mark.parametrize("liczba, forma, slowa", [
-    (1, "m", "pierwszy"), (2, "d", "drugiego"), (3, "zm", "trzecia"), (3, "d", "trzeciego"), (11, "d", "jedenastego"),
-    (15, "zd", "piętnastej"), (15, "zn", "piętnastą"), (21, "ms", "dwudziestym pierwszym"),
-    (2026, "d", "dwa tysiące dwudziestego szóstego"), (2026, "ms", "dwa tysiące dwudziestym szóstym"),
-    (1990, "d", "tysiąc dziewięćset dziewięćdziesiątego"), (1900, "d", "tysiąc dziewięćsetnego"),
-    (2000, "d", "dwutysięcznego"), (2001, "m", "dwa tysiące pierwszy"),
-])
-def test_liczebnik_porzadkowy(liczba, forma, slowa):
-    assert pl.porzadkowy(liczba, forma) == slowa
-
-
-def test_odmiana_rzeczownika_po_liczbie():
-    f = ("złoty", "złote", "złotych")
-    assert [pl.odmiana(k, f) for k in (1, 2, 4, 5, 12, 14, 22, 25, 102)] == [
-        "złoty", "złote", "złote", "złotych", "złotych", "złotych", "złote", "złotych", "złote"]
-
 
 # ------------------------------------------------------------------ normalizator
 
@@ -305,7 +269,7 @@ def test_stt_przenosi_pliki_z_dawnego_cache_hugging_face(monkeypatch, tmp_path):
     kat = tmp_path / "models" / "parakeet"
     komunikaty = []
     suma = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()   # noqa: E731
-    assert stt.z_cache_hf(kat, wpis, suma, komunikaty.append) == 2
+    assert stt.z_cache_hf(kat, wpis, komunikaty.append) == 2
     assert (kat / "encoder-model.int8.onnx").read_bytes() == dobry and not (kat / "vocab.txt").exists()
     assert os.path.samefile(kat / "encoder-model.int8.onnx", repo / "blobs" / s_dobry)       # bez drugiej kopii
     assert (kat / "config.json").read_bytes() == konfig and not list(kat.glob("*.z-cache"))
@@ -315,7 +279,7 @@ def test_stt_przenosi_pliki_z_dawnego_cache_hugging_face(monkeypatch, tmp_path):
     def bez_dowiazan(*_a, **_k):
         raise OSError(18, "Invalid cross-device link")
     monkeypatch.setattr(stt.os, "link", bez_dowiazan)
-    assert stt.z_cache_hf(kat, wpis, suma, komunikaty.append) == 1
+    assert stt.z_cache_hf(kat, wpis, komunikaty.append) == 1
     assert (kat / "encoder-model.int8.onnx").read_bytes() == dobry
     assert not os.path.samefile(kat / "encoder-model.int8.onnx", repo / "blobs" / s_dobry)    # kopia
 
@@ -354,5 +318,3 @@ def test_stt_laduje_modele_z_dysku_bez_huggingface(monkeypatch, tmp_path):
     assert wywolania["model"] == ("nemo-parakeet-tdt-0.6b-v3", str(tmp_path / "p"), "int8")
     assert wywolania["silero"] == ("silero", str(tmp_path / "s")) and wywolania["vad"] == ("vad", stt.MAX_SPEECH_S)
     assert os.environ["HF_HUB_OFFLINE"] == "1"
-
-

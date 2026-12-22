@@ -179,6 +179,6 @@ def test_bledy_walidacji_rozszerzen_i_czasu(tmp_path):
     r2 = _uruchom(tmp_path, "--czas", "5", "-o", str(tmp_path / "z.png"))  # z --czas a .png
     assert r2.returncode == 1 and ".mp4" in r2.stderr
     r3 = _uruchom(tmp_path, "--czas", "999", "-o", str(tmp_path / "x.mp4"))
-    assert r3.returncode == 2
+    assert r3.returncode == 1 and "300" in r3.stderr
 
 

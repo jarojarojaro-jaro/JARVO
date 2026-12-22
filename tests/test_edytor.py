@@ -73,12 +73,12 @@ console.log(JSON.stringify({a, b}));""")
     assert "Projekt montażu: `/opt/data/jarvo/workspaces/x/film.edycja.json` · kursor 0:03.3" in m
     assert "Prośba: zajmij się uwagami z osi" in m and "Kadr do prośby: `/inbox/ogolny.jpg` (obraz 1)" in m
     assert m.index("[n1] 0:04.2: „za szybko”") < m.index("[n2] 0:09.5") and "n0" not in m
-    assert "[n3] 0:12.0: „zobacz kadr”" in m and "projekt.py uwaga <film> <id> --zrobione" in m
+    assert "[n3] 0:12.0: „zobacz kadr”" in m and "jarvo skrypt projekt uwaga <film> <id> --zrobione" in m
     assert a["attachments"] == ["/inbox/ogolny.jpg", "/inbox/k1.jpg", "/inbox/k2.jpg", "/inbox/k3.jpg", "/inbox/k4.jpg", "/inbox/k5.jpg"]
     assert len(a["images"]) == 4 and "(obraz 4)" in m and "(obraz 5)" not in m   # limit obrazów; reszta jako ścieżki
     assert b["attachments"] == [] and b["images"] == [] and "Uwagi na osi" not in b["message"] and "uwaga <film>" not in b["message"]
     assert "Prośba: dodaj lektora" in b["message"] and "film.edycja.json" in b["message"]
-    assert "skill `typografia-edit`" in b["message"] and "typografia.py pokaz / popraw / paleta / style / sylwetki <film>" in b["message"]
+    assert "skill `typografia-edit`" in b["message"] and "jarvo skrypt typografia pokaz / popraw / paleta / style / sylwetki <film>" in b["message"]
 
 
 # ------------------------------------------------------------------ koder H.264 (wspólny z Wideografem)

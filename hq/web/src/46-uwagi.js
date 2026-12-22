@@ -75,11 +75,11 @@ function askMessage({ path, cursor, where, text, shot, notes, urls }) {
     open.forEach((n, i) => lines.push(`${i + 1}. [${n.id}] ${edClock(n.t)}: „${String(n.text || "").trim() || "zobacz kadr"}”`
       + (n.img ? ` · kadr \`${n.img}\`${pic(n.img)}` : "")));
   }
-  lines.push("Pracuj na tym projekcie: `python3 projekt.rs pokaz <film>` (uwagi też tam są), zmiany przez "
-    + "`projekt.rs dodaj-audio / dodaj-dzwiek / efekt / wyodrebnij / lektor / dodaj-tekst / dodaj-klip / kadr / kolor / napisy / przejscie / tnij / wytnij / dzwiek / sciszanie / usun` (efekty i podkłady CC0: `projekt.rs dzwieki`, efekty liczone kodem: `projekt.rs efekt`)"
-    + (open.length ? ", każdą uwagę zamknij: `projekt.rs uwaga <film> <id> --zrobione \"co zmieniłeś\"` albo `--odrzuc \"dlaczego\"`" : "")
-    + ", na końcu `projekt.rs render <film>` i linia MEDIA:. Kadry oglądasz przez vision_analyze. Nie cofaj moich cięć; edytor sam wczyta Twoje zmiany.");
-  lines.push("Typografia słowo po słowie (skill `typografia-edit`): `typografia.rs pokaz / popraw / paleta / style / sylwetki <film>`, "
-    + "`typografia.rs plan` tylko gdy projekt nie ma jeszcze planu; moje poprawki bloków zostają.");
+  lines.push("Pracuj na tym projekcie: `jarvo skrypt projekt pokaz <film>` (uwagi też tam są), zmiany przez "
+    + "`jarvo skrypt projekt dodaj-audio / dodaj-dzwiek / efekt / wyodrebnij / lektor / dodaj-tekst / dodaj-klip / kadr / kolor / napisy / przejscie / tnij / wytnij / dzwiek / sciszanie / usun` (efekty i podkłady CC0: `jarvo skrypt projekt dzwieki`, efekty liczone kodem: `jarvo skrypt projekt efekt`)"
+    + (open.length ? ", każdą uwagę zamknij: `jarvo skrypt projekt uwaga <film> <id> --zrobione \"co zmieniłeś\"` albo `--odrzuc \"dlaczego\"`" : "")
+    + ", na końcu `jarvo skrypt projekt render <film>` i linia MEDIA:. Kadry oglądasz przez vision_analyze. Nie cofaj moich cięć; edytor sam wczyta Twoje zmiany.");
+  lines.push("Typografia słowo po słowie (skill `typografia-edit`): `jarvo skrypt typografia pokaz / popraw / paleta / style / sylwetki <film>`, "
+    + "`jarvo skrypt typografia plan` tylko gdy projekt nie ma jeszcze planu; moje poprawki bloków zostają.");
   return { message: lines.join("\n"), attachments, images };
 }

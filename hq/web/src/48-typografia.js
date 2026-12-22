@@ -1061,9 +1061,9 @@ async function typoKontrola(P, W, H, opt = {}) {
       const tyl = rysuj(b, t, typoStan(b, P, t), P, "tyl");
       if (tyl.r) { ile++; zaslania = Math.max(zaslania, typoPokrycie(tyl.m, typoTusz(sg, cw, ch, 128))); }
     }
-    if (!ile) dodaj("blad", "efekt-bez-sylwetek", b, tf, `${nazwa[0]} ${b.id} („${tekst(b)}”) nie ma sylwetek osoby (typografia.rs sylwetki <film>): bez nich tył napisu idzie po twarzy`,
+    if (!ile) dodaj("blad", "efekt-bez-sylwetek", b, tf, `${nazwa[0]} ${b.id} („${tekst(b)}”) nie ma sylwetek osoby (jarvo skrypt typografia sylwetki <film>): bez nich tył napisu idzie po twarzy`,
       `${nazwa[1]} ${b.id} ("${tekst(b)}") has no person silhouettes: without them the back of the text runs over the face`);
-    else if (zaslania < K.dotyka) dodaj("uwaga", "efekt-obok-osoby", b, tf, `${nazwa[0]} ${b.id} („${tekst(b)}”) mija osobę: sylwetka nie zasłania tyłu napisu (ustaw środek na głowie albo ciele: typografia.rs efekt)`,
+    else if (zaslania < K.dotyka) dodaj("uwaga", "efekt-obok-osoby", b, tf, `${nazwa[0]} ${b.id} („${tekst(b)}”) mija osobę: sylwetka nie zasłania tyłu napisu (ustaw środek na głowie albo ciele: jarvo skrypt typografia efekt)`,
       `${nazwa[1]} ${b.id} ("${tekst(b)}") misses the person: the silhouette covers no part of the back (centre it on the head or body)`);
   };
 
@@ -1104,7 +1104,7 @@ async function typoKontrola(P, W, H, opt = {}) {
       ile++; zaslania = Math.max(zaslania, pok);
       if (1 - pok < widac) { widac = 1 - pok; tMin = t; }
     }
-    if (!ile) dodaj("uwaga", "brak-sylwetek", b, tf, `${b.id} stoi za osobą, ale nie ma sylwetek (typografia.rs sylwetki <film>): w eksporcie napis będzie w całości przed osobą`,
+    if (!ile) dodaj("uwaga", "brak-sylwetek", b, tf, `${b.id} stoi za osobą, ale nie ma sylwetek (jarvo skrypt typografia sylwetki <film>): w eksporcie napis będzie w całości przed osobą`,
       `${b.id} is behind the person but has no silhouettes: it will render fully in front`);
     else if (widac < K.widac) dodaj("blad", "za-osoba-nieczytelne", b, tMin, `„${tekst(b)}” za osobą: widać tylko ${Math.round(widac * 100)}% liter (min. ${Math.round(K.widac * 100)}%): przesuń wyżej (y), zmniejsz albo daj przed osobę`,
       `"${tekst(b)}" behind the person: only ${Math.round(widac * 100)}% visible: move it up, shrink it or put it in front`);

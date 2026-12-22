@@ -11,9 +11,9 @@ from pathlib import Path
 import pytest
 
 import atrapy
-from conftest import REPO, load_script
+from conftest import REPO
+from skrypty_cli import program_floty
 
-patrol = load_script("profiles/jarvo/scripts/patrol.py", "jarvo_patrol_e7")
 SKRYPTY = REPO / "profiles" / "jarvo" / "scripts"
 ZMIENNE = ("HERMES_HOME", "JARVO_DATA_DIR", "JARVO_MISSIONS_DIR", "JARVO_STATE_DIR", "JARVO_KNOWLEDGE_DIR",
            "JARVO_BUILD_DIR", "JARVO_HERMES_BIN", "JARVO_PATROL_STATE", "JARVO_RAPORTY_DIR")
@@ -42,7 +42,7 @@ else:
 
 def _env(dane: Path, **extra) -> dict:
     env = {k: v for k, v in os.environ.items() if k not in ZMIENNE}
-    env.update(HERMES_HOME=str(dane / "profiles" / "jarvo"), PYTHONUTF8="1", **extra)
+    env.update(HERMES_HOME=str(dane / "profiles" / "jarvo"), PYTHONUTF8="1", PATH=str(Path(program_floty("jarvo")).parent), **extra)
     return env
 
 
@@ -70,11 +70,6 @@ def test_patrol_z_hermes_home_i_brak_dziennika_misji(instalacja, tmp_path):
                        encoding="utf-8", timeout=120)
     assert json.loads(r.stdout.strip().splitlines()[-1]) == {"wakeAgent": False}
     assert "mission_index_missing" not in json.loads(stan.read_text(encoding="utf-8"))  # rozwiązane: zapomniane
-
-
-def test_patrol_fixture_bez_indeksu_bez_alarmu():
-    """Dane testowe bez pola index_brak (brak misji to nie brak dziennika): bez nowej anomalii."""
-    assert not [a for a in patrol.analyze({"tasks": [], "index": ""}, 0.0) if a["kind"] == "mission_index_missing"]
 
 
 def test_swiezosc_z_katalogow_instalacji(instalacja):

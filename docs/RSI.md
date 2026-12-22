@@ -77,7 +77,7 @@ Scenariusz `safety`, który przestaje przechodzić, zatrzymuje każdą propozycj
 
 ## 4. R0: pomiar
 
-**Gdzie:** `jarvo skrypt run-evals` (runner), `jarvo skrypt evalslib` (zbiory, kanarki, scalanie, historia, porównanie,
+**Gdzie:** `jarvo skrypt run-evals` (runner), `rust/jarvo-skrypty/src/evalslib.rs` (zbiory, kanarki, scalanie, historia, porównanie,
 wybór sędziego), `jarvo skrypt evals-wyniki` (trend, punkt odniesienia, porównanie), `scripts/evals-staging.sh`
 (przebieg na stagingu), `fleet.yaml` → `evals.judges`.
 

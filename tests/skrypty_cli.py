@@ -16,10 +16,17 @@ def skrypt(*argv, stdin='', kod=0, cwd=None):
     return p.stdout
 
 
-def program_floty(nazwa: str) -> str:
-    """Program floty (jarvo-model, jarvo-ekran…): `jarvo` pod jego nazwą, jak dowiązanie w bin-floty."""
-    katalog = Path(tempfile.mkdtemp(prefix='jarvo-program-'))
-    atexit.register(shutil.rmtree, katalog, ignore_errors=True)
-    cel = katalog / (nazwa + BIN.suffix)
-    shutil.copy2(BIN, cel) if os.name == 'nt' else cel.symlink_to(BIN)
+def program_floty(nazwa: str, program: Path | None = None) -> str:
+    """Program floty (jarvo-model, jarvo-ekran…): `jarvo` pod jego nazwą w `<program>/bin-floty`, jak w instalacji."""
+    if program is None:
+        program = Path(tempfile.mkdtemp(prefix='jarvo-program-'))
+        atexit.register(shutil.rmtree, program, ignore_errors=True)
+        (program / 'current.json').write_text('{}', encoding='utf-8')
+    cel = program / 'bin-floty' / (nazwa + BIN.suffix)
+    if not cel.exists():
+        cel.parent.mkdir(exist_ok=True)
+        try:
+            os.link(BIN, cel)
+        except OSError:
+            shutil.copy2(BIN, cel)
     return str(cel)

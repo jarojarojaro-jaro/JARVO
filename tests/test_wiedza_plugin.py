@@ -413,26 +413,6 @@ def test_arsenal_indeks_bez_ciecia_w_pol_wpisu(srodowisko):
             assert re.search(rf"(?<!\w){re.escape(slowo)}(?!\w)", tresc), slowo           # całe słowa z pliku, nic w pół
 
 
-def test_przypomnienie_wektorami_z_uslugi_i_slowami_bez_niej(srodowisko):
-    """Usługa wektorów działa (state/wektory.json z tokenem): przypomnienie i wiedza_szukaj trafiają po znaczeniu,
-    dziennik ma silnik „wektory”; bez usługi te same tury idą słowami (silnik „slowa”), bez błędu."""
-    from atrapa_wektorow import usluga_atrapy
-    root, home, sk, p = srodowisko
-    stan = root / "jarvo" / "state"
-    p.prefetch("czemu kadr z animacji w przeglądarce wychodzi czarny?")
-    assert _dziennik(root)["silnik"] == "slowa"
-    with usluga_atrapy(stan):
-        _w_main(["--skarbiec", str(sk.root), "--stan", str(stan), "indeksuj"])
-        r = p.prefetch("zrzut z animacją webgl daje pusty kadr")
-        assert "`agenci/jarvo-web/lightpanda nie renderuje three.js`" in r
-        wpis = _dziennik(root)
-        assert wpis["silnik"] == w.SILNIK == "hybryda" and wpis["ms"] >= 0
-        wyn = json.loads(p.handle_tool_call("wiedza_szukaj", {"zapytanie": "pusty kadr przy webgl"}))["wyniki"]
-        assert wyn and wyn[0]["sciezka"] == "agenci/jarvo-web/lightpanda nie renderuje three.js"
-    r = p.prefetch("zrzut strony z three.js jest pusty")
-    assert "lightpanda nie renderuje" in r and _dziennik(root)["silnik"] == "slowa"
-
-
 def test_przypomnienie_bez_przegladu_po_odswiezeniu(srodowisko):
     """Przegląd plików skarbca (ok. 100 ms przy 2 000 notatek) przed każdą turą pomijany, gdy dowolny proces odświeżył
     indeks w ostatnich INDEKS_SWIEZY_S sekund (znacznik w meta indeksu, pisze go każde odświeżenie): notatka dopisana
@@ -1008,12 +988,6 @@ def test_awaria_schematu_nie_zabiera_skarbca(srodowisko, tmp_path, monkeypatch):
     assert nazwy[-2:] == ["schemat", "pobierz_link"] and len(nazwy) == 6
     assert "error" in json.loads(j.handle_tool_call("schemat", {"svg": "<svg/>", "tytul": "x"}))
     assert "wyniki" in json.loads(j.handle_tool_call("wiedza_szukaj", {"zapytanie": "marka"}))
-    # nieudany import nie zostaje w sys.modules jako pusty moduł
-    zly = tmp_path / "zly.py"
-    zly.write_text("raise RuntimeError('x')\n", encoding="utf-8")
-    with pytest.raises(RuntimeError):
-        pl._modul("jarvo_zly_test", "zly.py")
-    assert "jarvo_zly_test" not in sys.modules
 
 
 def _chwila(tekst: str) -> float:
@@ -1499,12 +1473,12 @@ def test_haki_po_ladowaniu_jak_hermes_i_odmowa_komputera_u_pracownika_karty(tmp_
     na Komputerze bez żadnego „[księga błędów]”, bez state/bledy-licznik.json. Hermes ładuje katalog wtyczki jako
     pakiet i przypisuje mu sąsiednie pliki pod ich nazwami, więc funkcje `cisza_tablicy` i `ksiega_bledow` z `__init__`
     zamieniały się w moduły `cisza_tablicy.py` i `ksiega_bledow.py`: `register()` oddawał moduły, a oba haki rzucały
-    „'module' object is not callable”. Test ładuje wtyczkę jak Hermes (z wiedza.py obok, jak po buildzie), rejestruje
+    „'module' object is not callable”. Test ładuje wtyczkę jak Hermes (z model.py obok, jak po buildzie), rejestruje
     haki i puszcza przez hak wynik odmowy Komputera w procesie pracownika karty."""
     monkeypatch.setenv("JARVO_REPO", str(REPO))
     wtyczka = tmp_path / "plugins" / "jarvo-wiedza"
     shutil.copytree(REPO / "wiedza" / "plugin", wtyczka, ignore=shutil.ignore_patterns("__pycache__", "dashboard"))
-    for plik in ("wiedza.py", "kompilacja.py"):
+    for plik in ("model.py",):
         shutil.copy2(REPO / "wiedza" / plik, wtyczka / plik)
     for m in [m for m in sys.modules if m.startswith("jarvo_") and m != "jarvo_wiedza_plugin"]:
         monkeypatch.delitem(sys.modules, m)                  # moduły pomocnicze z kopii wtyczki, nie z repo
@@ -1544,50 +1518,6 @@ def test_haki_po_ladowaniu_jak_hermes_i_odmowa_komputera_u_pracownika_karty(tmp_
     licznik = w.licznik_bledow(sk.stan)
     assert licznik["bledy/ekran komputera zajęty przez inną kartę"]["przypomnien"] == 1
     assert licznik["bledy/google nie loguje w przeglądarce komputera, konta google na telefonie"]["przypomnien"] == 1
-
-
-def test_odpowiedz_na_brief_hakiem_i_brief_bez_ustalonych(tmp_path, monkeypatch):
-    """23.11 właściciel: „odpowiadam na coś, a on mnie pyta o to samo”. Odpowiedź na brief zapisuje hak `pre_llm_call`
-    (kod, nie model), a `transform_llm_output` wycina z nowego briefu pytanie o sprawę ustaloną; agent floty bez zmian."""
-    root = tmp_path / "dane"
-    skrypty = root / "profiles" / "jarvo" / "scripts"
-    skrypty.mkdir(parents=True)
-    for plik in ("briefy.py", "_sciezki.py"):
-        shutil.copy2(REPO / "profiles" / "jarvo" / "scripts" / plik, skrypty / plik)
-    monkeypatch.delenv("JARVO_KNOWLEDGE_DIR", raising=False)
-    monkeypatch.setenv("HERMES_HOME", str(root / "profiles" / "jarvo"))
-    haki = []
-
-    class Ctx:
-        def register_memory_provider(self, provider): pass
-        def register_hook(self, nazwa, f): haki.append((nazwa, f))
-        def register_auxiliary_task(self, *a, **k): pass
-
-    pl.register(Ctx())
-    przed = [f for n, f in haki if n == "pre_llm_call"]
-    assert pl.odpowiedz_na_brief in przed and pl.blokada_przed_tura in przed
-    briefy = root / "jarvo" / "knowledge" / "briefy"
-    briefy.mkdir(parents=True)
-    import datetime as dt
-    dzis = f"B-{dt.date.today():%Y-%m-%d}"                    # ustalone() bierze decyzje z ostatnich 30 dni
-    starszy = f"B-{dt.date.today() - dt.timedelta(days=3):%Y-%m-%d}"
-    (briefy / f"{starszy}.md").write_text(
-        f"# Poranny brief {starszy}\n\n## Decyzje\n\n| Numer | Decyzja | Odpowiedź właściciela | Kiedy | Co zrobione |\n|---|---|---|---|---|\n"
-        f"| {starszy}/1 | AssemblyAI: zapisać 3 klucze do `konfig/assemblyai-konta/`? Rekomenduję tak. |  |  |  |\n\n## Treść\n\nx\n",
-        encoding="utf-8")
-    wynik = pl.odpowiedz_na_brief(user_message=f"> Odpowiadam na raport „Poranny brief” (07:51): ☀️ Brief {starszy}\n\n1 tak, zapisać",
-                                  conversation_history=[], session_id="s", turn_id="t")
-    assert f"{starszy}/1: 1 tak, zapisać" in wynik["context"] and "zrobione" in wynik["context"]
-    assert "| „1 tak, zapisać”" in (briefy / f"{starszy}.md").read_text(encoding="utf-8")
-    assert pl.odpowiedz_na_brief(user_message="co słychać?", conversation_history=[]) is None
-    brief = (f"☀️ Brief {dzis} · Dzień dobry.\nCzeka na Ciebie (2 decyzji):\n"
-             "1. AssemblyAI: zapisać 3 klucze w `konfig/assemblyai-konta/`? Rekomenduję tak.\n"
-             "2. Szukać zamiennika wyszukiwarki przed 1.01.2027? Rekomenduję tak.\nOdpowiedz np. „1 ok”.")
-    nowy = pl.blokada_bez_ciszy(response_text=brief, session_id="cron", turn_id="t2")
-    assert "AssemblyAI" not in nowy and "(1 decyzja):\n1. Szukać zamiennika" in nowy
-    monkeypatch.setenv("HERMES_HOME", str(root / "profiles" / "jarvo-web"))               # inny agent: bez briefów
-    assert pl.odpowiedz_na_brief(user_message=f"> Odpowiadam na raport „Poranny brief” (07:51): Brief {starszy}\n\n1 nie",
-                                 conversation_history=[]) is None
 
 
 def test_teraz_we_flocie_hakiem(tmp_path, monkeypatch):

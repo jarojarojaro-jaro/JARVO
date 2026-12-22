@@ -31,7 +31,11 @@ import threading
 from functools import partial
 from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler, ThreadingHTTPServer
 
+import subprocess
+
 import pytest
+
+from conftest import WINDOWS
 
 from conftest import REPO
 
@@ -133,8 +137,15 @@ def test_test_na_zywo_aktualizacji_gotowy_dla_ci(tmp_path, monkeypatch, capsys):
     assert podsumowanie["punkty"][0]["id"] == "update-instalacja" and podsumowanie["punkty"][0]["ok"] is False
 
 
+def _dowiazanie(link, cel):
+    if WINDOWS:
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(cel)], check=True, capture_output=True)
+    else:
+        link.symlink_to(cel, target_is_directory=True)
+
+
 def test_test_na_zywo_sprzatania_zna_stala_sciezke(tmp_path, monkeypatch):
-    """`<program>/app/current` (dowiązanie albo junction do bieżącej wersji, srodowisko.STALY_KOD) nie jest starą
+    """`<program>/app/current` (dowiązanie albo junction do bieżącej wersji) nie jest starą
     wersją kodu: test sprzątania nie liczy jej jako resztki (CI natywnie 20–30.11: „w app: <sha>, current” = błąd)
     i nie czeka na procesy, które z niej korzystają (każda usługa Jarva), ale pilnuje, że wskazuje bieżącą wersję."""
     import types
@@ -146,13 +157,13 @@ def test_test_na_zywo_sprzatania_zna_stala_sciezke(tmp_path, monkeypatch):
     (app / "aaa").mkdir(parents=True)
     (app / "bbb").mkdir()
     assert zywo.wersje_kodu(u, app / "aaa") == (["aaa", "bbb"], None), "system plików bez dowiązań: bez stałej ścieżki"
-    zywo.przenosne.ustaw_dowiazanie(app / "current", app / "aaa")
+    _dowiazanie(app / "current", app / "aaa")
     assert zywo.wersje_kodu(u, app / "aaa") == (["aaa", "bbb"], None)
     wpisy, blad = zywo.wersje_kodu(u, app / "bbb")
     assert wpisy == ["aaa", "bbb"] and "current" in blad and "bbb" in blad, "stała ścieżka na starej wersji to błąd"
     # sama bieżąca wersja i stała ścieżka: nie ma na co czekać (procesów nawet nie czytamy)
     (app / "bbb").rmdir()
-    monkeypatch.setattr(zywo.odinstalowanie, "procesy", lambda: pytest.fail("czekanie na stałą ścieżkę app/current"))
+    monkeypatch.setattr(zywo.nw, "procesy", lambda: pytest.fail("czekanie na stałą ścieżkę app/current"))
     zywo.czekaj_na_stare_wersje(u, app / "aaa", czas=60)
     # zwykły katalog o tej nazwie to nie stała ścieżka: zostaje na liście
     inny = types.SimpleNamespace(program=tmp_path / "inny")

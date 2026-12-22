@@ -668,7 +668,7 @@ jako osobna zakładka; nie zastępuje skarbca (nie ma notatek, linków, orzecze�
 
 1. ✅ **Plan** (ten dokument), decyzje z §10 zaakceptowane 2026-09-30.
 2. ✅ **Skarbiec i skrypt** `wiedza/wiedza.py` (z [modułem natywnym](../rust/README.md) instalowanym razem z Jarvem;
-   `python3 wiedza/wiedza.py`): `zasiej` (katalogi, `SCHEMA.md`, huby folderów i agentów z `build/wiedza/fleet.json`,
+   `jarvo skrypt wiedza`): `zasiej` (katalogi, `SCHEMA.md`, huby folderów i agentów z `build/wiedza/fleet.json`,
    orzeczenia, `fleet/lekcje.md`, docs repo i `--repo` (pliki profili z buildu) do `zrodla/jarvo-repo/`, git init i punkt zapisu), `indeksuj` (FTS5 w `state/wiedza.db`,
    `INDEX.md`, listy w hubach), `szukaj`, `czytaj`, `zapisz`, `orzeczenie`, `lint`, `graf`, `cofnij`, `status`, `ocena`; `wiedza/SCHEMA.md`;
    `jarvo skrypt build` pisze `build/wiedza/fleet.json` (skille własne z opisami i materiałami, zewnętrzne z locka, skrypty,

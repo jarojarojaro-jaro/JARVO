@@ -15,7 +15,6 @@ import math
 import re
 import sys
 import threading
-import time
 import unicodedata
 from pathlib import Path
 
@@ -87,8 +86,3 @@ def usluga_atrapy(stan: Path, koder_=koder, model: str = MODEL):
         serwer.zamknij()
 
 
-def wolny_koder(opoznienie_s: float):
-    def k(teksty: list[str]) -> bytes:
-        time.sleep(opoznienie_s)
-        return koder(teksty)
-    return k
