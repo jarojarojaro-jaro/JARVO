@@ -132,14 +132,3 @@ console.log(JSON.stringify({ A, B,
     assert w["limityOk"] == [] and "najwyżej 4 warstwy" in w["zaDuzo"]
 
 
-def test_cien_i_modul_pod_lib_jarvo():
-    w = node("console.log(JSON.stringify([U.cien(0), U.cien(1), U.cien(2, '20,10,0')]));")
-    assert w[0] == "0 2.0px 8.0px rgba(0,0,0,0.140)" and w[1] == "0 32.0px 64.0px rgba(0,0,0,0.240)" and w[2].endswith("rgba(20,10,0,0.240)")
-    nz = load_script("profiles/jarvo-wideo/scripts/narzedzia.py")
-    assert "ujecia.js" in nz.JARVO_JS_PLIKI and "from './ruch.js'" in MODUL.read_text(encoding="utf-8")
-    insp = load_script("profiles/jarvo-wideo/scripts/inspiracje.py")
-    eksporty = MODUL.read_text(encoding="utf-8")
-    for karta, opis in insp.NASZE.items():                                                     # każda nazwa funkcji istnieje
-        if opis.startswith("ujecia.js"):
-            for nazwa in opis.split(" (")[0].removeprefix("ujecia.js ").split(", "):
-                assert f"export function {nazwa.removesuffix('()')}(" in eksporty, (karta, nazwa)

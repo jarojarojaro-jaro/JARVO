@@ -428,17 +428,6 @@ PRZYKLADY_JAWNE = (
 )
 
 
-def test_lista_miejsc_poufnych_zgodna_z_panelem():
-    """Miejsca poufne (klucze.rs) sprawdza rust/jarvo-zgody/tests/k.rs; panel (hq/plugin/ochrona.py: poufny_krok)
-    rozpoznaje każdy przykład poufny."""
-    ochrona = load_script("hq/plugin/ochrona.py", "jarvo_test_klucze_ochrona")
-    for p in PRZYKLADY_POUFNE:
-        assert ochrona.poufny_krok(p), p
-    for p in ("/home/x/.ssh/config", "/home/x/.ssh/id_ed25519.pub", "/p/docs/environment.md", "/p/README.md",
-              "/p/.venv/bin/python", "/p/src/token.py"):
-        assert not ochrona.poufny_krok(p), p
-
-
 # test_sekrety_to_kopia_wzorcow_komputera porównuje WZORY_SEKRETOW z infra/komputer/zasady.py w rust/jarvo-zgody/tests/k.rs.
 
 

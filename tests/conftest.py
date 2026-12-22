@@ -21,9 +21,6 @@ import pytest
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "scripts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))      # tests/atrapy.py
-# import wtyczki HQ w testach nie startuje silnika rozmów (wątek tła, rozmowy.db w /opt/data, dziennik w pliku);
-# testy silnika budują go same na katalogu tymczasowym (tests/test_silnik_rozmow.py)
-os.environ.setdefault("JARVO_HQ_SILNIK", "0")
 # koder wideo Wideografa i eksportu edytora w testach to x264: polecenia ffmpeg nie zależą od karty graficznej
 # komputera, a atrapy subprocess.run nie udają próby karty (edytor.karta_vaapi); wybór kodera sprawdzają testy
 # z jawnym JARVO_WIDEO_KODER
@@ -59,15 +56,19 @@ ZNACZNIKI = {
 
 @lru_cache(maxsize=1)
 def bash() -> str | None:
-    """Ścieżka prawdziwego basha albo None (fleetlib.bash: na Windows tylko Git Bash, nigdy WSL)."""
-    import fleetlib
-    return fleetlib.bash()
+    """Ścieżka prawdziwego basha albo None (na Windows tylko Git Bash, nigdy WSL)."""
+    if not WINDOWS:
+        return shutil.which("bash")
+    git = shutil.which("git")
+    kandydaci = [Path(git).resolve().parents[1] / "bin" / "bash.exe"] if git else []
+    kandydaci.append(Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git" / "bin" / "bash.exe")
+    return next((str(k) for k in kandydaci if k.is_file()), None)
 
 
 if WINDOWS:
     # Goły `bash` w argv trafia na Windows do System32\bash.exe (CreateProcess szuka w System32 przed PATH), czyli
     # do WSL: u właściciela uruchamiało to Ubuntu ze starą flotą. W testach podmieniamy go na Git Bash, a `wsl`
-    # blokujemy. Kod pod testem i tak ma brać basha z fleetlib.bash().
+    # blokujemy. 
     _popen_init = subprocess.Popen.__init__
 
     def _bez_wsl(self, args, *a, **kw):
@@ -213,31 +214,3 @@ def _sygnaly_bez_zmian():
     if zmienione:
         pytest.fail("test zmienił obsługę sygnałów procesu testów (przywrócona): " + "; ".join(zmienione),
                     pytrace=False)
-
-
-@pytest.fixture
-def repo_copy(tmp_path, monkeypatch):
-    """Kopia części repo, na której walidator i build działają jak na oryginale.
-
-    Zwraca katalog kopii; fleetlib wskazuje na nią przez monkeypatch stałych ścieżek.
-    """
-    import fleetlib as fl
-
-    dst = tmp_path / "repo"
-    dst.mkdir()
-    for rel in ["fleet.yaml", "profiles", "shared", "vendor", "evals", "knowledge", "docs", "README.md"]:
-        src = REPO / rel
-        if src.is_dir():
-            shutil.copytree(src, dst / rel, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-        elif src.exists():
-            shutil.copy2(src, dst / rel)
-    monkeypatch.setattr(fl, "REPO_ROOT", dst)
-    monkeypatch.setattr(fl, "PROFILES_DIR", dst / "profiles")
-    monkeypatch.setattr(fl, "SHARED_DIR", dst / "shared")
-    monkeypatch.setattr(fl, "VENDOR_LOCK", dst / "vendor" / "skills.lock.yaml")
-    monkeypatch.setattr(fl, "FLEET_FILE", dst / "fleet.yaml")
-    # składnię skryptów (53 procesy bash -n / node --check) sprawdza test_repo_is_valid na prawdziwym repo;
-    # testy na kopii zmieniają konfigurację floty, nie skrypty
-    import validate
-    monkeypatch.setattr(validate, "check_scripts", lambda r, root=None: None)
-    return dst

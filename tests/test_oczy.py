@@ -24,54 +24,11 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
 sys.path.insert(0, str(REPO / "scripts"))
 
-from jarvo import flota  # noqa: E402
-import install_fleet  # noqa: E402
-
 _spec = importlib.util.spec_from_file_location("jarvo_zgody_obraz", REPO / "zgody" / "plugin" / "obraz.py")
 obraz = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(obraz)
 
-K = flota.KLUCZE_WSZYSTKICH
-MODELE = K["providers.commandcode.models"]
-
-
 # ------------------------------------------------------------------------------------------------ klucze profili
-
-def test_klucze_oczu_we_wszystkich_profilach():
-    assert K["tools.tool_search.enabled"] == "off"
-    assert MODELE["deepseek/deepseek-v4.1-flash"] == {"supports_vision": True}
-    assert MODELE["deepseek/deepseek-v4-pro"] == {"supports_vision": False}
-    assert K["auxiliary.vision.timeout"] == 45 and K["auxiliary.vision.reasoning_effort"] == "low"
-    # provider/model/base_url w auxiliary.vision przełączyłyby każdy zrzut na model pomocniczy (vision_routing.py)
-    assert not {"auxiliary.vision.provider", "auxiliary.vision.model", "auxiliary.vision.base_url"} & set(K)
-    # model.supports_vision dotyczy każdego modelu, także zapasu bez obrazu
-    assert "model.supports_vision" not in K
-
-
-def test_kazdy_model_commandcode_floty_ma_zmierzony_obraz():
-    fleet = yaml.safe_load((REPO / "fleet.yaml").read_text(encoding="utf-8"))
-    modele = set(fleet["models"]["presets"]["commandcode"].values())
-    modele |= {z["model"] for z in fleet["models"]["fallback"].values() if z.get("provider") == "commandcode"}
-    modele.add("deepseek/deepseek-v4.1-flash")                                # model główny instalacji (27.11)
-    assert modele <= set(MODELE), modele - set(MODELE)
-
-
-def test_wpis_modeli_z_kropka_i_ukosnikiem_trafia_do_configu(tmp_path):
-    plik = tmp_path / "ustawienia.json"
-    plik.write_text(json.dumps({"wszystkie": K, "profile": {}}), encoding="utf-8")
-    a = install_fleet.parser().parse_args(["--dane", str(tmp_path / "dane"), "--build", str(tmp_path / "build"),
-                                           "--bez-sekretow", "--ustawienia-profili", str(plik)])
-    f = install_fleet.Flota(a, wypisz=lambda _t: None)
-    config = tmp_path / "dane" / "profiles" / "jarvo" / "config.yaml"
-    config.parent.mkdir(parents=True)
-    config.write_text("model:\n  provider: commandcode\n  default: deepseek/deepseek-v4.1-flash\n"
-                      "auxiliary:\n  jarvo_wiedza:\n    timeout: 600\n", encoding="utf-8")
-    f.ustaw_klucze_profilu("jarvo", config)
-    cfg = yaml.safe_load(config.read_text(encoding="utf-8"))
-    assert cfg["providers"]["commandcode"]["models"]["deepseek/deepseek-v4.1-flash"]["supports_vision"] is True
-    assert cfg["tools"]["tool_search"]["enabled"] == "off"
-    assert cfg["auxiliary"] == {"jarvo_wiedza": {"timeout": 600}, "vision": {"timeout": 45, "reasoning_effort": "low"}}
-
 
 # ------------------------------------------------------------------------------------------------ obraz z MCP
 
@@ -167,29 +124,3 @@ print("WYNIK " + json.dumps(wynik))
 """
 
 
-@pytest.mark.skipif(not (HERMES_SRC and HERMES_PY),
-                    reason="ustaw JARVO_TEST_HERMES_SRC i JARVO_HERMES_PYTHON, aby sprawdzić decyzję kodem Hermesa")
-def test_decyzja_hermesa_obraz_natywnie_a_zapas_tekstem(tmp_path):
-    home = tmp_path / "home"
-    home.mkdir()
-    cfg = {"model": {"provider": "commandcode", "default": "deepseek/deepseek-v4.1-flash"}}
-    for klucz, wartosc in K.items():
-        *sciezka, ostatni = klucz.split(".")
-        wezel = cfg
-        for czesc in sciezka:
-            wezel = wezel.setdefault(czesc, {})
-        wezel[ostatni] = wartosc
-    (home / "config.yaml").write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
-    env = {k: v for k, v in os.environ.items() if not k.endswith(("_API_KEY", "_TOKEN"))}
-    env.update(HERMES_HOME=str(home), HOME=str(tmp_path), PYTHONUTF8="1")
-    modele = ["deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4-flash", "deepseek/deepseek-v4-pro"]
-    wyjscie = subprocess.run([HERMES_PY, "-P", "-c", DECYZJA, str(REPO / "zgody" / "plugin"), *modele],
-                             cwd=HERMES_SRC, env=env, capture_output=True, text=True, timeout=300, check=True).stdout
-    w = json.loads(next(l for l in wyjscie.splitlines() if l.startswith("WYNIK "))[len("WYNIK "):])
-    for m in modele[:2]:
-        assert w[m] == {"capture_aux": False, "tool_result": True, "tryb": "native", "obraz": True}, m
-        assert w["tresc"][m] == "list", m                                       # obraz w wyniku narzędzia
-    assert w["deepseek/deepseek-v4-pro"]["capture_aux"] is True and w["deepseek/deepseek-v4-pro"]["obraz"] is False
-    assert w["tresc"]["deepseek/deepseek-v4-pro"] == "str"                    # zapas bez obrazu: tekst, tura idzie dalej
-    assert w["bramka"] is True
-    assert w["tool_search"] == {"enabled": "off", "aktywny": False}

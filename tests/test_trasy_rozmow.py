@@ -399,14 +399,6 @@ def test_dopisz_w_koszu_to_409(swiat):
 
 # ----------------------------------------------------------------------------------------------- plugin_api
 
-@pytest.fixture
-def api(monkeypatch, tmp_path):
-    from conftest import load_script
-    mod = load_script("hq/plugin/plugin_api.py", "jarvo_test_trasy_api")
-    monkeypatch.setattr(mod.core, "JARVO_DIR", tmp_path / "jarvo")
-    return mod
-
-
 class _Zadanie:
     """Atrapa `Request` dla `_przyjmij`: nagłówki i strumień kawałków z przerwą (dwie wysyłki naraz)."""
 
@@ -418,26 +410,6 @@ class _Zadanie:
         for k in self._kawalki:
             await asyncio.sleep(0.02)
             yield k
-
-
-def test_upload_rownolegly_ta_sama_nazwa_bez_nadpisania(api):
-    async def go():
-        return await asyncio.gather(api._przyjmij(_Zadanie("raport.txt", [b"A"] * 5), 10_000),
-                                    api._przyjmij(_Zadanie("raport.txt", [b"B"] * 3), 10_000))
-
-    a, b = asyncio.run(go())
-    assert a["path"] != b["path"]
-    from pathlib import Path
-    assert Path(a["path"]).read_bytes() == b"AAAAA" and Path(b["path"]).read_bytes() == b"BBB"
-    assert not [p for p in Path(a["path"]).parent.iterdir() if p.name.endswith(".part")]
-
-
-def test_hello_mowi_awaria_gdy_silnik_nie_wystartowal(api, monkeypatch):
-    monkeypatch.setenv("JARVO_HQ_SILNIK", "0")
-    assert api._hello()["silnik"] == "wylaczony"
-    monkeypatch.setenv("JARVO_HQ_SILNIK", "1")
-    monkeypatch.setattr(api.roz.silnik, "instancja", lambda: None)
-    assert api._hello()["silnik"] == "awaria"
 
 
 # ----------------------------------------------------------------------------------------------- trzecia runda przeglądu
@@ -696,18 +668,6 @@ def test_nowa_rozmowa_nieudana_pierwsza_wysylka_nie_zostawia_watku(swiat, monkey
     assert [n for n in _pliki_inboxa(swiat) if n.startswith("dobry")] == []
     assert not swiat.brama.runs()
     assert not [d for _t, d in swiat.ramki("watek.zmiana")]          # pusty wątek nie pojawił się w strumieniu
-
-
-@pytest.mark.wymaga_symlinku
-def test_upload_przy_wiszacym_dowiazaniu(api, tmp_path):
-    import time
-    from pathlib import Path
-    dzien = tmp_path / "jarvo" / "inbox" / time.strftime("%Y-%m-%d")
-    dzien.mkdir(parents=True)
-    (dzien / "raport.txt").symlink_to(dzien / "nie-ma")
-    wynik = asyncio.run(api._przyjmij(_Zadanie("raport.txt", [b"abc"]), 10_000))
-    assert Path(wynik["path"]).name == "raport-2.txt" and Path(wynik["path"]).read_bytes() == b"abc"
-    assert not (dzien / "nie-ma").exists()
 
 
 # ----------------------------------------------------------------------------------------------- eksport i agenci

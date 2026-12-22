@@ -571,12 +571,6 @@ def test_atrapa_dla_pracownika_kanbana(e2e):
     assert len(dalej) == 2
 
 
-def test_aktywni_agenci_z_fleet_yaml(e2e):
-    import fleetlib
-    assert e2e.aktywni_agenci(REPO / "fleet.yaml") == [a.name for a in fleetlib.load_fleet().active()]
-    assert e2e.aktywni_agenci(REPO / "brak.yaml") == []
-
-
 @pytest.mark.posix_only
 def test_polecenie_jarvo_posix(e2e, tmp_path, monkeypatch):
     dom = tmp_path / "dom"

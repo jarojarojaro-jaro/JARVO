@@ -11,7 +11,6 @@ import subprocess
 import pytest
 from conftest import REPO, load_script
 
-MZ = load_script("hq/plugin/mozg_zrodla.py", "jarvo_test_mozg_zrodla")
 NODE = shutil.which("node") or shutil.which("bun")
 
 
@@ -23,118 +22,6 @@ def _graf_operatora(tmp_path, n=3):
                              "links": [{"source": "_hub", "target": "bledy/a"}, {"source": {"id": "_hub"}, "target": "b"},
                                        {"source": "_hub", "target": "nie-ma"}, {"source": "b", "target": "b"}]}), encoding="utf-8")
     return p
-
-
-@pytest.fixture
-def klient(tmp_path):
-    fastapi = pytest.importorskip("fastapi")
-    from fastapi.testclient import TestClient
-    konfig = tmp_path / "konfig" / "mozg.json"
-    konfig.parent.mkdir()
-    router = fastapi.APIRouter()
-    zrodla = MZ.dolacz(router, konfig=konfig)
-    app = fastapi.FastAPI()
-    app.include_router(router)
-    return TestClient(app), konfig, zrodla
-
-
-def test_bez_konfiguracji_tylko_skarbiec(klient):
-    c, _, _ = klient
-    r = c.get("/mozg/zrodla")
-    assert r.status_code == 200 and r.json() == {"zrodla": [MZ.SKARBIEC]}
-    assert c.get("/mozg/cokolwiek").status_code == 404
-
-
-def test_zrodlo_z_konfiguracji_bez_sciezki_w_odpowiedzi(klient, tmp_path):
-    c, konfig, _ = klient
-    plik = _graf_operatora(tmp_path)
-    konfig.write_text(json.dumps({"nazwa": "Baza operatora", "graf": str(plik), "notatka_url": "http://serwer:8091/{id}.html",
-                                  "widok_3d": "javascript:alert(1)"}), encoding="utf-8")
-    zr = c.get("/mozg/zrodla").json()["zrodla"]
-    assert [z["klucz"] for z in zr] == ["jarvo", "baza-operatora"]
-    assert zr[1]["notatka_url"] == "http://serwer:8091/{id}.html" and zr[1]["widok_3d"] == "http://serwer:8091/"
-    assert str(plik) not in json.dumps(zr)
-    g = c.get("/mozg/baza-operatora").json()
-    assert [w["id"] for w in g["wezly"]] == ["_hub", "bledy/a", "b"]
-    assert g["wezly"][0]["we"] == 2 and g["wezly"][1]["folder"] == "bledy" and g["wezly"][2]["tytul"] == "b"
-    assert g["linki"] == [{"z": "_hub", "do": "bledy/a", "auto": False}, {"z": "_hub", "do": "b", "auto": False}]
-
-
-def test_lista_kluczy_adresy_i_zle_wpisy(tmp_path):
-    k = tmp_path / "mozg.json"
-    k.write_text(json.dumps({"zrodla": [{"nazwa": "Łąka", "graf": "x.json", "notatka_url": "https://a/b"},
-                                        {"nazwa": "Łąka", "graf": "y.json"}, {"nazwa": "jarvo", "graf": "z.json", "klucz": "jarvo"},
-                                        {"graf": "bez-nazwy.json"}, "zle"]}), encoding="utf-8")
-    w = MZ.wczytaj_konfig(k)
-    assert [x["klucz"] for x in w] == ["laka", "laka-2", "jarvo-2"]
-    assert w[0]["notatka_url"] == ""            # bez {id} adres notatki nic nie znaczy
-    k.write_text("{zły json", encoding="utf-8")
-    assert MZ.wczytaj_konfig(k) == []
-
-
-def test_czesci_mozgu_z_konfiguracji(klient, tmp_path):
-    c, konfig, _ = klient
-    plik = _graf_operatora(tmp_path)
-    czesci = [{"nazwa": "Ludzie", "foldery": ["podmioty", "a/b", 3], "ikona": "users", "opis": "o", "drugorzedna": "tak"},
-              {"nazwa": "Ludzie", "foldery": [], "ikona": "<svg>", "drugorzedna": True}, {"nazwa": "bez folderów"}, "zle"]
-    konfig.write_text(json.dumps({"kategorie": czesci, "zrodla": [{"nazwa": "G", "graf": str(plik), "kategorie": czesci[:1]}]}),
-                      encoding="utf-8")
-    sk, g = c.get("/mozg/zrodla").json()["zrodla"]
-    assert sk["klucz"] == "jarvo" and sk["kategorie"] == [
-        {"k": "ludzie", "nazwa": "Ludzie", "foldery": ["podmioty"], "opis": "o", "ikona": "users"},
-        {"k": "ludzie-2", "nazwa": "Ludzie", "foldery": [], "drugorzedna": True}]
-    assert g["kategorie"] == sk["kategorie"][:1] and "graf" not in g
-    assert MZ.kategorie({"nazwa": "x"}) == [] and len(MZ.kategorie([{"nazwa": f"n{i}", "foldery": []} for i in range(20)])) == 12
-    konfig.write_text(json.dumps({"kategorie": "zle"}), encoding="utf-8")
-    assert c.get("/mozg/zrodla").json() == {"zrodla": [MZ.SKARBIEC]}
-
-
-def test_zly_brakujacy_i_zmieniony_plik(klient, tmp_path):
-    c, konfig, zrodla = klient
-    plik = tmp_path / "g.json"
-    konfig.write_text(json.dumps([{"nazwa": "G", "graf": str(plik)}]), encoding="utf-8")
-    assert c.get("/mozg/g").status_code == 404
-    plik.write_text("[1, 2]", encoding="utf-8")
-    r = c.get("/mozg/g")
-    assert r.status_code == 422 and r.json()["blad"]["kod"] == "zly_graf"
-    plik.write_text(json.dumps({"wezly": [{"id": "a"}], "linki": []}), encoding="utf-8")
-    assert c.get("/mozg/g").json()["wezly"] == [{"id": "a", "hub": False, "tytul": "a", "folder": ""}]
-    plik.write_text(json.dumps({"wezly": [{"id": "a"}, {"id": "b", "hub": True}], "linki": [{"z": "a", "do": "b", "auto": True}]}), encoding="utf-8")
-    import os
-    os.utime(plik, ns=(1, 10**18))
-    assert len(zrodla.graf("g")["wezly"]) == 2 and zrodla.graf("g")["linki"][0]["auto"] is True
-
-
-def test_odczyt_tylko_z_panelu(klient):
-    c, _, _ = klient
-    assert c.get("/mozg/zrodla", headers={"Sec-Fetch-Site": "same-site"}).status_code == 403
-    assert c.get("/mozg/zrodla", headers={"Sec-Fetch-Site": "same-origin"}).status_code == 200
-
-
-def test_pelna_tresc_notatki_tylko_z_katalogu_zrodla(klient, tmp_path):
-    c, konfig, _ = klient
-    wiki = tmp_path / "wiki"
-    (wiki / "modele").mkdir(parents=True)
-    (wiki / "modele" / "gemma 4.md").write_text("---\ntyp: model\n---\n# Gemma 4\nTreść z [[KOLEJKA]].\n", encoding="utf-8")
-    (tmp_path / "sekret.md").write_text("nie wolno", encoding="utf-8")
-    konfig.write_text(json.dumps([{"nazwa": "K", "klucz": "k", "graf": str(_graf_operatora(tmp_path)), "notatki": str(wiki), "rozmowca": "s:gpu"},
-                                  {"nazwa": "Z", "klucz": "z", "graf": "x.json", "rozmowca": "jarvo; rm"}]), encoding="utf-8")
-    k, z = c.get("/mozg/zrodla").json()["zrodla"][1:]
-    assert k["tresc"] is True and k["rozmowca"] == "s:gpu" and "notatki" not in k and "_notatki" not in k
-    assert "tresc" not in z and "rozmowca" not in z            # bez katalogu nie ma treści, zły rozmówca odpada
-    assert c.get("/mozg/k/notatka", params={"id": "modele/gemma 4"}).json() == {"id": "modele/gemma 4", "tresc": "# Gemma 4\nTreść z [[KOLEJKA]].\n"}
-    for zly in ("../sekret", "modele/../../sekret", "/etc/passwd", "", "modele/", "nie-ma"):
-        assert c.get("/mozg/k/notatka", params={"id": zly}).status_code == 404, zly
-    (wiki / "wyjscie.md").symlink_to(tmp_path / "sekret.md")
-    assert c.get("/mozg/k/notatka", params={"id": "wyjscie"}).status_code == 404
-    assert c.get("/mozg/z/notatka", params={"id": "a"}).status_code == 404
-    assert c.get("/mozg/k/notatka", params={"id": "modele/gemma 4"}, headers={"Sec-Fetch-Site": "cross-site"}).status_code == 403
-
-
-def test_publiczny_kod_bez_prywatnych_sciezek():
-    for p in (REPO / "hq" / "plugin" / "mozg_zrodla.py", REPO / "hq" / "web" / "src" / "63-mozg.js", REPO / "hq" / "web" / "src" / "63-mozg-neuron.js"):
-        t = p.read_text(encoding="utf-8")
-        assert "~/mozg" not in t and "/home/" not in t and ":8091" not in t
 
 
 WIDOK = r"""

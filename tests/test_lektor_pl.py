@@ -168,11 +168,6 @@ def test_jarvo_tts_glosy_i_domyslny():
     assert t.PAUZY_PL["zdanie"] == 0.33 and t.PAUZY_PL["akapit"] == 1.0             # jak PAUZY w film.py
 
 
-def test_pauzy_lektora_jak_w_narracji_filmu():
-    src = (REPO / "profiles" / "jarvo-wideo" / "scripts" / "film.py").read_text(encoding="utf-8")
-    assert '"zdanie": 0.33' in src and '"akapit": 1.0' in src
-
-
 def test_jarvo_tts_akapity_i_zdania_po_polsku():
     t = _jarvo_tts()
     tekst = "Spotkanie 11.10.2026 r. o godz. 15:30, np. w HQ. Potem przerwa.\n\nNowy akapit: dr Nowak mówi. Koniec!"
@@ -242,21 +237,6 @@ def test_jarvo_tts_wyjscie_w_utf8_takze_bez_trybu_utf8():
     assert r.returncode == 0
     pomoc = r.stdout.decode("utf-8")
     assert "Głosy:" in pomoc and "syntetyczny głos żeński" in pomoc
-
-
-def test_jarvo_tts_katalogi_modeli_ze_srodowiska_jarva():
-    """Natywnie modele lektora są w `<dane>/jarvo/models` (vendor/natywne.yaml: matcha-pl, paradee), a jarvo/srodowisko.py
-    daje ich katalogi w JARVO_TTS_MATCHA_DIR i JARVO_TTS_MODEL_DIR: te same nazwy czyta jarvo-tts."""
-    import jarvo.srodowisko as sr
-    t = _jarvo_tts()
-    src = (BIN / "jarvo-tts").read_text(encoding="utf-8")
-    assert sr.MODELE["JARVO_TTS_MODEL_DIR"] == "paradee" and sr.MODELE["JARVO_TTS_MATCHA_DIR"] == "matcha-pl"
-    assert 'os.environ.get("JARVO_TTS_MODEL_DIR"' in src and 'os.environ.get("JARVO_TTS_MATCHA_DIR"' in src
-    lock = json.loads((REPO / "vendor" / "natywne.lock.json").read_text(encoding="utf-8"))["modele"]
-    pliki = {p["cel"] for p in lock["matcha-pl"]["pliki"]}
-    assert {f"{g['katalog']}/{t.MATCHA_ONNX}" for g in t.MATCHA_GLOSY.values()} <= pliki
-    assert {f"{g['katalog']}/voices.json" for g in t.MATCHA_GLOSY.values()} <= pliki
-    assert {"paradee_int8.onnx", "config.json"} <= {p["cel"] for p in lock["paradee"]["pliki"]}
 
 
 # ------------------------------------------------------------------ jarvo-stt: modele z manifestu (V05, V10)
@@ -344,42 +324,6 @@ TRESCI = {"parakeet": {"config.json": b'{"model_type": "nemo-conformer-tdt"}', "
           "silero-vad": {"silero_vad.onnx": b"S" * 1500, "config.json": b"{}"}}
 
 
-def test_stt_pobiera_modele_z_suma_przy_pierwszym_uzyciu(monkeypatch, tmp_path, capsys):
-    """Pierwsze użycie: każdy plik z adresu manifestu, z sumą (pasek na stderr); znacznik i JARVO-ZRODLO.txt obok.
-    Drugie: bez sieci (serwer już nie odpowiada). Zła suma: model się nie zapisuje, a jarvo-stt kończy się błędem."""
-    import jarvo.modele  # noqa: F401  (pakiet jarvo z repo w sys.modules: jarvo-stt nie załaduje kopii z tmp_path)
-    serwer = _Serwer({f"/{n}/{c}": b for n, pl in TRESCI.items() for c, b in pl.items()})
-    stt = _stt(monkeypatch, tmp_path)
-    monkeypatch.setenv("JARVO_REPO", str(_repo_z_modelami(tmp_path, serwer.url, TRESCI)))
-    try:
-        kat = stt.przygotuj_modele()
-    finally:
-        serwer.zamknij()
-    assert kat == {"parakeet": tmp_path / "models" / "kat-parakeet", "silero-vad": tmp_path / "models" / "kat-silero-vad"}
-    assert (kat["parakeet"] / "encoder-model.int8.onnx").read_bytes() == TRESCI["parakeet"]["encoder-model.int8.onnx"]
-    assert (kat["parakeet"] / ".jarvo-model.json").is_file() and (kat["silero-vad"] / "JARVO-ZRODLO.txt").is_file()
-    assert len(serwer.zapytania) == 6
-    err = capsys.readouterr().err
-    assert "pierwsze użycie, model parakeet" in err and "100%" in err
-    assert stt.przygotuj_modele() == kat                          # serwer zamknięty: gotowe modele bez sieci
-    assert len(serwer.zapytania) == 6
-
-    serwer2 = _Serwer({f"/{n}/{c}": b for n, pl in TRESCI.items() for c, b in pl.items()})
-    stt2 = _stt(monkeypatch, tmp_path / "drugi")
-    monkeypatch.setattr(stt2, "LOCK", tmp_path / "jarvo-stt.lock")
-    monkeypatch.setenv("JARVO_REPO", str(_repo_z_modelami(tmp_path / "drugi", serwer2.url, TRESCI, zla_suma="vocab.txt")))
-    try:
-        with pytest.raises(stt2.BrakModelu, match="suma sha256 się nie zgadza"):
-            stt2.przygotuj_modele()
-        nagranie = tmp_path / "nagranie_październik.wav"
-        nagranie.write_bytes(b"RIFF")
-        assert stt2.main([str(nagranie)]) == 1                      # bez modelu: kod 1 i komunikat, bez śladu
-    finally:
-        serwer2.zamknij()
-    assert not (tmp_path / "drugi" / "models" / "kat-parakeet" / "vocab.txt").exists()
-    assert "jarvo-stt: model parakeet się nie pobrał" in capsys.readouterr().err
-
-
 def test_stt_bez_manifestu_niczego_nie_pobiera(monkeypatch, tmp_path):
     """Bez manifestu (JARVO_REPO, kod nad infra/bin) jarvo-stt nie schodzi do Hugging Face bez
     rewizji i sumy: BrakModelu, a main kończy się kodem 1."""
@@ -433,37 +377,6 @@ def test_stt_przenosi_pliki_z_dawnego_cache_hugging_face(monkeypatch, tmp_path):
     assert not os.path.samefile(kat / "encoder-model.int8.onnx", repo / "blobs" / s_dobry)    # kopia
 
 
-def test_stt_bez_sieci_bez_samych_opisow_modelu(monkeypatch, tmp_path, capsys):
-    """Po aktualizacji z dawnym cache: pliki modelu są (z cache, sumy sprawdzone), a opisów (README, LICENSE) starszy
-    jarvo-stt nie pobierał. Bez sieci transkrypcja i tak rusza (kontrola-17), opisy dociągają się przy następnym
-    użyciu z siecią i dopiero wtedy jest znacznik gotowego modelu. Brak pliku modelu dalej zatrzymuje."""
-    import jarvo.modele  # noqa: F401  (pakiet jarvo z repo w sys.modules)
-    tresci = {"parakeet": {**TRESCI["parakeet"], "README.md": b"# Parakeet\n"},
-              "silero-vad": {**TRESCI["silero-vad"], "LICENSE.txt": b"MIT\n"}}
-    serwer = _Serwer({})                                               # „bez sieci”: każdy plik 404
-    stt = _stt(monkeypatch, tmp_path)
-    monkeypatch.setenv("JARVO_REPO", str(_repo_z_modelami(tmp_path, serwer.url, tresci)))
-    for nazwa, pliki in tresci.items():
-        for cel, b in pliki.items():
-            if not cel.startswith(("README", "LICENSE")):
-                (tmp_path / "models" / f"kat-{nazwa}").mkdir(parents=True, exist_ok=True)
-                (tmp_path / "models" / f"kat-{nazwa}" / cel).write_bytes(b)
-    try:
-        kat = stt.przygotuj_modele()
-        assert set(kat) == {"parakeet", "silero-vad"} and not (kat["parakeet"] / ".jarvo-model.json").exists()
-        assert "gotowy bez plików opisu (README.md" in capsys.readouterr().err
-        serwer.pliki.update({f"/{n}/{c}": b for n, pl in tresci.items() for c, b in pl.items()})
-        stt.przygotuj_modele()                                         # z siecią: opisy i znacznik
-        assert (kat["parakeet"] / "README.md").is_file() and (kat["silero-vad"] / ".jarvo-model.json").is_file()
-        (kat["parakeet"] / "vocab.txt").unlink()
-        (kat["parakeet"] / ".jarvo-model.json").unlink()
-        serwer.pliki.clear()
-        with pytest.raises(stt.BrakModelu, match="parakeet się nie pobrał"):
-            stt.przygotuj_modele()                                     # brak pliku modelu: bez transkrypcji
-    finally:
-        serwer.zamknij()
-
-
 def test_stt_laduje_modele_z_dysku_bez_huggingface(monkeypatch, tmp_path):
     """onnx-asr dostaje katalogi modeli (resolver bez sieci) i int8; HF_HUB_OFFLINE na wypadek innego wywołania."""
     import types
@@ -500,16 +413,3 @@ def test_stt_laduje_modele_z_dysku_bez_huggingface(monkeypatch, tmp_path):
     assert os.environ["HF_HUB_OFFLINE"] == "1"
 
 
-@pytest.mark.parametrize("katalogi", [None, ("paradee-x", "matcha-x")])
-def test_panel_szuka_modelu_glosu_tam_gdzie_czyta_go_jarvo_tts(katalogi, tmp_path, monkeypatch):
-    """`glos.ma_model` decyduje, czy panel w ogóle woła lektora: inna ścieżka niż w jarvo-tts wyłącza głos po cichu."""
-    from conftest import load_script
-    for zmienna, kat in zip(("JARVO_TTS_MODEL_DIR", "JARVO_TTS_MATCHA_DIR"), katalogi or (None, None)):
-        if kat is None:
-            monkeypatch.delenv(zmienna, raising=False)
-        else:
-            monkeypatch.setenv(zmienna, str(tmp_path / kat))
-    tts, G = _jarvo_tts(), load_script("hq/plugin/glos.py", "jarvo_test_glos_sciezki")
-    for glos, nazwa in G.GLOSY.items():
-        assert G.plik_modelu(glos, "pl") == tts.MATCHA_DIR / tts.MATCHA_GLOSY[nazwa]["katalog"] / tts.MATCHA_ONNX
-    assert G.plik_modelu("meski", "en").parent == tts.MODEL_DIR

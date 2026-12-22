@@ -25,9 +25,7 @@ import pytest
 from conftest import REPO
 
 sys.path.insert(0, str(REPO))
-from jarvo import komputer as jk  # noqa: E402
-from jarvo import sciezki  # noqa: E402
-from jarvo.jarvo_rdzen import komputer_kanal as kanal  # noqa: E402
+import kanal_komputera as kanal  # noqa: E402
 from porownanie_komputera import natywny  # noqa: E402
 wejscie_natywne = natywny.wejscie_natywne
 zgoda_karty = natywny.zgoda_karty
@@ -131,13 +129,6 @@ def test_manifest_natywny_wskazuje_natywna_bramke(tmp_path):
     assert m["backend"] == "cdp" and m["binary_version"] == "0.21.0"
     wyw = m["mcp_invocation"]
     assert Path(wyw["command"]).samefile(natywny.binarka()) and wyw["args"] == ["mcp"]
-
-
-def test_bramka_natywna_bez_uslugi_mowi_jak_wlaczyc(tmp_path):
-    assert _cli(["off"], tmp_path)[0] == 0                # wyłączony przez właściciela: bramka go nie podnosi
-    for czas, kod in (("mcp", 69), ("status", 1), ("obudz", 69)):
-        r = _bramka(czas, root=tmp_path)
-        assert r.returncode == kod and "jarvo komputer on" in r.stderr
 
 
 def test_rozmowa_mcp_przez_brame_z_twardymi_zasadami(usluga):
@@ -519,161 +510,6 @@ def test_wtyczka_natywnie_bez_uslugi(tmp_path, monkeypatch):
     monkeypatch.setenv("JARVO_ROOT", str(tmp_path))
     stan = json.loads(_wtyczka().obsluz({"akcja": "stan"}))
     assert stan["ok"] is False and "jarvo komputer on" in stan["blad"]
-
-
-def _uklad(root: Path) -> sciezki.Uklad:
-    return sciezki.Uklad(root=root, program=root / "program", dane=root / "dane", stan=root / "stan",
-                         logi=root / "logi", cache=root / "cache", build=root / "build")
-
-
-def _cli(argv: list[str], root: Path) -> tuple[int, str]:
-    wyjscie = io.StringIO()
-    with redirect_stdout(wyjscie):
-        kod = jk.main(argv, u=_uklad(root))
-    return kod, wyjscie.getvalue()
-
-
-def test_jarvo_komputer_przy_dzialajacej_usludze(usluga):
-    kod, tekst = _cli(["status"], usluga.root)
-    assert kod == 0 and "Komputer Jarva: działa" in tekst
-    kod, tekst = _cli(["pauza", "obiad"], usluga.root)
-    assert kod == 0 and "wstrzymany" in tekst and usluga.wejscie.ekran.pauza["kto"] == "wlasciciel"
-    kod, tekst = _cli(["status", "--json"], usluga.root)
-    assert json.loads(tekst)["wstrzymane"] is True
-    kod, tekst = _cli(["wznow"], usluga.root)
-    assert kod == 0 and not usluga.wejscie.ekran.wstrzymane
-    kod, tekst = _cli(["dziennik", "5"], usluga.root)
-    assert kod == 0 and "ster" in tekst
-    kod, tekst = _cli(["wyczysc", "--tak"], usluga.root)
-    assert kod == 0 and [c for c in usluga.polecenia if c != "stan"][-1] == "wyczysc"
-
-
-def test_uspiony_komputer_bramka_budzi_a_wylaczony_przez_wlasciciela_nie(tmp_path):
-    """30.11 Komputer chodził 9 h bez sesji; strażnik gasi go po 10 min bezczynności przez `off --uspij`, a bramka
-    sterownika sama woła `jarvo komputer on` przy pierwszym użyciu. Zwykłe `off` właściciela agent nie podnosi.
-    Próba bez Google Chrome (zmienna resolvera na brak pliku): budzenie kończy się zdaniem o instalacji Chrome."""
-    from jarvo import chrome
-    ustawienia = tmp_path / "stan" / "komputer" / "ustawienia.json"
-    env = {k: v for k, v in env_natywny(tmp_path).items() if not k.startswith("JARVO_KOMPUTER_CHROME")}
-    env[chrome.ZMIENNA_PROBY] = str(tmp_path / "nie-ma")       # maszyna testów ma własną próbę przeglądarki w otoczeniu
-    bramka = lambda: subprocess.run([str(natywny.binarka()), "mcp"], capture_output=True, text=True,  # noqa: E731
-                                    encoding="utf-8", env=env, timeout=60, stdin=subprocess.DEVNULL)
-    kod, tekst = _cli(["off", "--uspij"], tmp_path)
-    assert kod == 0 and "Wstanie sam" in tekst and json.loads(ustawienia.read_text())["uspiony"] is True
-    r = bramka()
-    assert r.returncode == 69 and chrome.brak() in r.stderr and r.stdout == ""       # próbowała go włączyć
-    assert _cli(["off"], tmp_path)[0] == 0 and "uspiony" not in json.loads(ustawienia.read_text())
-    r = bramka()
-    assert r.returncode == 69 and chrome.brak() not in r.stderr and "jarvo komputer on" in r.stderr
-
-
-def test_swieza_instalacja_komputer_wstaje_sam_przy_pierwszym_uzyciu(tmp_path):
-    """11.12 u kolegi (Windows, świeża instalacja) agent dostał „Komputer wyłączony” i prosił właściciela o `jarvo
-    komputer on`. Bez `wlaczony` w ustawieniach (nikt nie wołał on ani off) bramka włącza go sama przy pierwszym
-    użyciu (mcp i obudz); tu bez Chrome, więc próba startu kończy się zdaniem o instalacji Chrome."""
-    from jarvo import chrome
-    ustawienia = tmp_path / "stan" / "komputer" / "ustawienia.json"
-    env = {k: v for k, v in env_natywny(tmp_path).items() if not k.startswith("JARVO_KOMPUTER_CHROME")}
-    env[chrome.ZMIENNA_PROBY] = str(tmp_path / "nie-ma")
-    bramka = lambda czas: subprocess.run([str(natywny.binarka()), czas], capture_output=True, text=True,  # noqa: E731
-                                         encoding="utf-8", env=env, timeout=60, stdin=subprocess.DEVNULL)
-    assert not ustawienia.exists()
-    for czas in ("mcp", "obudz"):
-        r = bramka(czas)
-        assert r.returncode == 69 and chrome.brak() in r.stderr and r.stdout == ""       # próbowała go włączyć
-    ustawienia.parent.mkdir(parents=True, exist_ok=True)
-    ustawienia.write_text(json.dumps({"okno": False}), encoding="utf-8")                 # ustawienia bez on i off
-    assert chrome.brak() in bramka("obudz").stderr
-    assert _cli(["off"], tmp_path)[0] == 0
-    r = bramka("obudz")
-    assert r.returncode == 69 and chrome.brak() not in r.stderr and "jarvo komputer on" in r.stderr
-
-
-def test_jarvo_komputer_bez_uslugi(tmp_path):
-    kod, tekst = _cli(["status"], tmp_path)
-    assert kod == 1 and "nie działa" in tekst
-    assert _cli(["pauza"], tmp_path)[0] == 1
-    assert _cli(["off"], tmp_path)[0] == 0
-    assert jk.main(["nieznane"], u=_uklad(tmp_path)) == 2
-    (tmp_path / "dane" / "jarvo" / "komputer" / "profil").mkdir(parents=True)
-    assert _cli(["wyczysc", "--tak"], tmp_path)[0] == 0
-    assert not (tmp_path / "dane" / "jarvo" / "komputer" / "profil").exists()
-
-
-def test_nakladka_bramki_i_ustawienia(tmp_path):
-    u = _uklad(tmp_path)
-    p = jk.nakladka_bramki(u, REPO)
-    tresc = p.read_text(encoding="utf-8")
-    assert str(jk.program_komputera(REPO)) in tresc and "bramka" in tresc
-    if os.name == "nt":
-        assert p.name == "jarvo-cua.cmd" and tresc.isascii() == str(REPO).isascii() and "%*" in tresc
-        wynik = subprocess.run([str(p), "--version"], capture_output=True, text=True, encoding="utf-8", timeout=30)
-    else:
-        assert os.access(p, os.X_OK) and '"$@"' in tresc
-        wynik = subprocess.run([str(p), "--version"], capture_output=True, text=True, encoding="utf-8", timeout=30)
-    assert wynik.returncode == 0 and "bramka Jarvo" in wynik.stdout
-    assert jk.zapisz_ustawienia(u, okno=True)["okno"] is True and jk.ustawienia(u)["okno"] is True
-
-
-def test_on_bez_google_chrome_jedno_zdanie_z_poleceniem(tmp_path, capsys):
-    """Bez Google Chrome w systemie (zmienna próby resolvera na plik, którego nie ma): jedno zdanie z poleceniem
-    instalacji, nic nie startuje."""
-    from jarvo import chrome, instalator
-    env = {k: v for k, v in os.environ.items() if not k.startswith("JARVO_KOMPUTER_CHROME")}
-    ot = instalator.Otoczenie(env={**env, chrome.ZMIENNA_PROBY: str(tmp_path / "nie-ma")},
-                              uruchom_w_tle=lambda *a: pytest.fail("bez przeglądarki usługa nie startuje"))
-    assert jk.main(["on"], u=_uklad(tmp_path), ot=ot) == 1
-    assert capsys.readouterr().err.strip() == f"BŁĄD: {chrome.brak()}"
-
-
-def test_on_startuje_usluge_w_tle_z_nakladka(tmp_path, monkeypatch):
-    from jarvo import instalator
-    chrome = tmp_path / "chrome.exe"
-    chrome.write_bytes(b"x")
-    uruchomione = []
-
-    def w_tle(argv, env, log):
-        uruchomione.append((argv, env, log))
-        return os.getpid()
-    monkeypatch.setattr(jk, "_czekaj_na_start", lambda u, ot, pid, czas: {"ok": True, "sesje": 0})
-    ot = instalator.Otoczenie(env={**os.environ, "JARVO_KOMPUTER_CHROME_PROBA": str(chrome)}, uruchom_w_tle=w_tle)
-    with redirect_stdout(io.StringIO()):
-        assert jk.main(["on", "--okno"], u=_uklad(tmp_path), ot=ot) == 0
-    argv, env, log = uruchomione[0]
-    assert argv[0] == str(jk.program_komputera(REPO))
-    assert argv[1:] == ["usluga", "--korzen", str(tmp_path), "--okno", "--przegladarka", str(chrome)]
-    assert env["JARVO_ROOT"] == str(tmp_path)
-    assert log.name == "komputer.log" and not any(k.upper().endswith("_KEY") for k in env)
-    assert jk.ustawienia(_uklad(tmp_path))["wlaczony"] is True
-    assert (tmp_path / "program" / "bin-floty" / ("jarvo-cua.cmd" if os.name == "nt" else "jarvo-cua")).is_file()
-
-
-def test_przegladarka_z_systemu_i_stary_pin_cft_znika(tmp_path):
-    """J01: `on` bierze Google Chrome z systemu (jarvo/chrome.py), a pin Chrome for Testing ze starszych wersji
-    (`chrome`, `wersja`, `sha256` w ustawieniach) nie liczy się i znika; zmienna próby Komputera wygrywa, ale musi
-    wskazywać istniejący plik."""
-    from jarvo import chrome
-    u = _uklad(tmp_path)
-    systemowy = tmp_path / "google-chrome"
-    systemowy.write_bytes(b"x")
-    stary = tmp_path / "narzedzia" / "chrome-komputer" / "158.0.8127.36" / "chrome-linux64" / "chrome"
-    stary.parent.mkdir(parents=True)
-    stary.write_bytes(b"x")
-    jk.zapisz_ustawienia(u, chrome=str(stary), wersja="158.0.8127.36", sha256="a" * 64)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("JARVO_KOMPUTER_CHROME")}
-    env[chrome.ZMIENNA_PROBY] = str(systemowy)
-    assert jk.przegladarka_do_startu(env) == str(systemowy)
-    assert jk.program_przegladarki(u, env) == str(systemowy)
-    assert jk.zbierz_stan(u)["przegladarka"] != str(stary)
-    assert not ({"chrome", "wersja", "sha256"} & set(jk.zapisz_ustawienia(u, **jk.PIN_CFT)))
-    proba = tmp_path / "cft.exe"
-    proba.write_bytes(b"x")
-    assert jk.przegladarka_do_startu({**env, "JARVO_KOMPUTER_CHROME_PROBA": str(proba)}) == str(proba)
-    with pytest.raises(jk.BrakChrome):
-        jk.przegladarka_do_startu({**env, "JARVO_KOMPUTER_CHROME_PROBA": str(tmp_path / "nie-ma.exe")})
-    with pytest.raises(jk.BrakChrome, match="Brak Google Chrome"):
-        jk.przegladarka_do_startu({**env, chrome.ZMIENNA_PROBY: str(tmp_path / "nie-ma")})
-    assert not jk.do_startu(u, {**env, chrome.ZMIENNA_PROBY: str(tmp_path / "nie-ma")})
 
 
 def test_kanal_i_dziennik_bez_sekretow_w_powodzie_pauzy(usluga):
@@ -1061,45 +897,10 @@ def test_ster_odpowiada_na_wiele_klientow_naraz(usluga):
     assert wyniki == [True] * 8
 
 
-def test_przegladarka_bez_sladow_poza_jarvem(tmp_path, monkeypatch):
-    """Chrome trzyma raporty awarii w domyślnym katalogu danych mimo --user-data-dir: na Linuksie XDG
-    przeglądarki w katalogu Komputera (bez ~/.config, ~/.local/share/pki, ~/.cache/fontconfig), na macOS i Windows
-    wpis w dzienniku zmian hosta przed startem, gdy domyślnego katalogu jeszcze nie ma (uninstall go zdejmie)."""
-    from jarvo import zmiany_hosta
-    usluga = natywny.usluga
-    u = sciezki.uklad({"JARVO_ROOT": str(tmp_path / "j")})
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-tajne-wlasciciela")
-    monkeypatch.setenv("JARVO_DATA_DIR", "/x")
-    us = usluga.Usluga(u, program="chrome", okno=False)
-    env = us._env_przegladarki()
-    assert "OPENAI_API_KEY" not in env and "JARVO_DATA_DIR" not in env
-    xdg = us.k["profil"].parent / "xdg"
-    if sciezki.LINUX:
-        assert env["XDG_CONFIG_HOME"] == str(xdg / "config") and env["XDG_DATA_HOME"] == str(xdg / "data")
-        assert env["XDG_CACHE_HOME"] == str(xdg / "cache")
-    else:
-        assert "XDG_CONFIG_HOME" not in env or env["XDG_CONFIG_HOME"] != str(xdg / "config")
-    dom = tmp_path / "dom"
-    monkeypatch.setattr(usluga.Path, "home", staticmethod(lambda: dom))
-    monkeypatch.setenv("LOCALAPPDATA", str(dom / "AppData" / "Local"))
-    (dom / "Library" / "Application Support").mkdir(parents=True)
-    (dom / "AppData" / "Local").mkdir(parents=True)
-    us._slad_raportow_awarii()
-    wpisy = [w for w in zmiany_hosta.wpisy(u) if w["rodzaj"] == "katalog"]
-    if sciezki.MACOS:
-        assert wpisy and wpisy[0]["szczegoly"]["sciezka"] == str(dom / "Library" / "Application Support" / "Google")
-        assert wpisy[0]["szczegoly"]["dozwolone"] == ["Chrome/Crashpad"]
-    elif sciezki.WINDOWS:
-        assert wpisy and wpisy[0]["szczegoly"]["sciezka"] == str(dom / "AppData" / "Local" / "Google")
-        assert wpisy[0]["szczegoly"]["dozwolone"] == ["Chrome/User Data/Crashpad"]
-    else:
-        assert wpisy == []
-
-
 ATRAPA_USLUGI = r'''
 import json, os, signal, sys, threading
 sys.path.insert(0, @@REPO@@)
-from jarvo.jarvo_rdzen import komputer_kanal as kanal
+import kanal_komputera as kanal
 korzen = sys.argv[sys.argv.index("--korzen") + 1]
 stan = kanal.katalog_stanu(korzen)
 os.makedirs(stan, exist_ok=True)
@@ -1136,116 +937,6 @@ def _czekaj(warunek, limit: float = 30.0):
             return wynik
         time.sleep(0.02)
     raise AssertionError(f"nie doczekałem się w {limit} s")
-
-
-def test_on_i_off_przy_nadzorcy_bez_drugiej_uslugi():
-    """Przy działającym nadzorcy `on` i `off` zmieniają ustawienia, a usługę uruchamia i zatrzymuje nadzorca: `on` nic
-    nie startuje w tle, powtórzone `on` nie daje drugiej usługi, po `off` usługa nie wraca, a następne `on` daje znowu
-    jedną."""
-    from jarvo import instalator, nadzorca
-    root = Path(tempfile.mkdtemp(prefix="jk"))         # krótka ścieżka: gniazdo unix ma limit ok. 100 bajtów
-    u, app, chrome, plik = _uklad(root), root / "app", root / "chrome", root / "starty.jsonl"
-    program = jk.program_komputera(app)
-    program.parent.mkdir(parents=True)
-    program.touch()
-    chrome.write_bytes(b"x")
-    env = {k: v for k, v in os.environ.items() if not k.startswith("JARVO_KOMPUTER_CHROME")}
-    us = nadzorca.usluga_komputera(u, env, app)
-    us.argv = [sys.executable, "-c", ATRAPA_USLUGI.replace("@@REPO@@", repr(str(REPO))), *us.argv[1:]]
-    n = nadzorca.Nadzorca(u, [us], env, takt=0.02, co_ile_wlaczona=0.05,
-                          co_ile_gotowosc=0.05, przerwa_min=0.1, przerwa_restartu=0.2, limit_stopu=10)
-    ot = instalator.Otoczenie(env={**env, "JARVO_KOMPUTER_CHROME_PROBA": str(chrome)},
-                              uruchom_w_tle=lambda *a: pytest.fail("przy nadzorcy `on` nie uruchamia usługi sam"))
-
-    def starty() -> list[int]:
-        try:
-            return [json.loads(w)["pid"] for w in plik.read_text(encoding="utf-8").splitlines()]
-        except OSError:
-            return []
-
-    def stan() -> dict:
-        return (n.stan().get("uslugi") or {}).get("komputer") or {}
-
-    def cli(*argv: str) -> int:
-        with redirect_stdout(io.StringIO()):
-            return jk.main(list(argv), u=u, ot=ot)
-    watek = threading.Thread(target=n.uruchom, daemon=True)
-    watek.start()
-    try:
-        _czekaj(lambda: stan().get("stan") == "wylaczona")
-        assert cli("on", "--w-tle") == 0 and len(starty()) == 1
-        assert stan()["stan"] == "dziala" and kanal.pid_uslugi(root) == starty()[0]
-        assert cli("on") == 0 and len(starty()) == 1                     # już działa: bez drugiej usługi
-        assert cli("off") == 0 and jk.ustawienia(u)["wlaczony"] is False
-        _czekaj(lambda: stan().get("stan") == "wylaczona" and not jk._zyje(starty()[0]))
-        time.sleep(0.6)
-        assert len(starty()) == 1 and jk.dziala(u) is None               # nadzorca jej nie podnosi
-        assert cli("on") == 0 and len(starty()) == 2
-        assert stan()["stan"] == "dziala" and kanal.pid_uslugi(root) == starty()[1] and not jk._zyje(starty()[0])
-        pidy = starty()
-    finally:
-        n.zatrzymaj()
-        watek.join(60)
-        shutil.rmtree(root, ignore_errors=True)
-    assert not watek.is_alive() and not jk._zyje(pidy[1])
-
-
-def test_postoj_po_ostatniej_sesji_a_nie_w_trakcie(usluga, monkeypatch):
-    """Karty idą na pustą stronę dopiero, gdy nikt nie korzysta z ekranu przez POSTOJ_PO s: nie w trakcie sesji
-    Jarva, nie przy podglądzie w HQ, nie przy pauzie (strona czeka na właściciela) i nie, gdy właściciel pracuje
-    w oknie. Sesja otwarta, ale milcząca dłużej niż CISZA_SESJI, liczy się jak zakończona."""
-    ku = natywny.usluga
-    st, wej, parkowania = usluga.sterownik, usluga.wejscie, []
-    st.podglad_wlaczony, st.przy_oknie = False, False
-    st.wlasciciel_przy_oknie = lambda: st.przy_oknie
-    st.zaparkuj = lambda: parkowania.append(1) or 1
-    us = ku.Usluga(_uklad(usluga.root), program="brak", okno=False)
-    us.sterownik, us.wejscie = st, wej
-    monkeypatch.setattr(us, "_zapisz_stan", lambda: None)
-    dlugo = ku.POSTOJ_PO + ku.CO_ILE_FOKUS + 1
-
-    def mija(od: float, ile: float) -> float:
-        """Pętla usługi przez `ile` s od chwili `od` (co sekundę); zwraca chwilę końca."""
-        for i in range(int(ile) + 1):
-            us._postoj(od + i)
-        return od + ile
-    t = time.monotonic()
-    sesja = kanal.polacz(kanal.adres(usluga.root, "cua"), 5.0)
-    _czekaj(lambda: len(wej.sesje) == 1)
-    t = mija(t, dlugo)
-    assert not parkowania                                                # sesja Jarva trwa
-    sesja.close()
-    _czekaj(lambda: not wej.sesje)
-    t = mija(t, ku.POSTOJ_PO - 2)
-    assert not parkowania                                                # dopiero po POSTOJ_PO s od końca sesji
-    t = mija(t, 4)
-    assert parkowania == [1] and us.postoj
-    assert any(w.get("decyzja") == "postoj" for w in wej.dziennik.ostatnie)
-
-    st.podglad_wlaczony = True                                           # właściciel patrzy w HQ
-    t = mija(t, dlugo)
-    assert parkowania == [1] and us.postoj is None
-    st.podglad_wlaczony = False
-    wej.ekran.ustaw_pauze(True, "Zaloguj się w panelu", "flota")         # Jarvo oddał ekran: strona czeka
-    t = mija(t, dlugo)
-    assert parkowania == [1]
-    wej.ekran.ustaw_pauze(False)
-    st.przy_oknie = True                                                 # właściciel pracuje w oknie sam
-    t = mija(t, dlugo)
-    assert parkowania == [1]
-    st.przy_oknie = False
-    t = mija(t, dlugo)
-    assert parkowania == [1, 1]
-
-    sesja = kanal.polacz(kanal.adres(usluga.root, "cua"), 5.0)           # otwarta, ale bez wiadomości od agenta
-    try:
-        _czekaj(lambda: len(wej.sesje) == 1)
-        t = mija(max(t, time.monotonic()), dlugo)
-        assert parkowania == [1, 1]
-        mija(t + ku.CISZA_SESJI, dlugo)
-        assert parkowania == [1, 1, 1]
-    finally:
-        sesja.close()
 
 
 def test_paczka_zla_forma_odrzucona_przed_pierwszym_krokiem(tmp_path):
@@ -1308,57 +999,6 @@ def test_computer_use_laczy_sie_od_nowa_po_zamknietym_polaczeniu(monkeypatch):
     zamkniete = _CuaDriverSession._is_closed_session_error
     assert zamkniete(MCPError(-32000, "Connection closed")) and zamkniete(EOFError())
     assert not zamkniete(MCPError(-32603, "Internal error")) and not zamkniete(ValueError())
-
-
-def test_pierwsze_wlaczenie_na_pulpicie_daje_okno(monkeypatch):
-    """11.12 u kolegi (Windows) Komputer wstał w tle i właściciel widział tylko podgląd w panelu; na komputerze
-    z pulpitem przeglądarka Jarva ma być zwykłym oknem, jak na serwerze. Linux bez pulpitu (SSH, VPS): w tle."""
-    from jarvo import sciezki
-    monkeypatch.setattr(sciezki, "LINUX", False)
-    assert jk.ma_pulpit({})
-    monkeypatch.setattr(sciezki, "LINUX", True)
-    assert not jk.ma_pulpit({"XAUTHORITY": "/x"}) and jk.ma_pulpit({"DISPLAY": ":0"})
-
-
-def test_jarvo_komputer_hasla_pokazuje_wlascicielowi_konta_z_sejfu(tmp_path):
-    """Właściciel odczytuje hasła kont, które Jarvo założył (fill_password zapisuje je w konfig/hasla)."""
-    sejf = tmp_path / "dane" / "jarvo" / "konfig" / "hasla"
-    sejf.mkdir(parents=True)
-    (sejf / "elevenlabs.io.json").write_text(json.dumps({"haslo": "Ab3!xyz", "login": "s1@uczelnia.pl",
-                                                         "utworzono": "2026-12-11 20:40"}), encoding="utf-8")
-    kod, tekst = _cli(["hasla"], tmp_path)
-    assert kod == 0 and "elevenlabs.io  login: s1@uczelnia.pl" in tekst and "Ab3!xyz" not in tekst
-    kod, tekst = _cli(["hasla", "https://www.elevenlabs.io/sign-up"], tmp_path)
-    assert kod == 0 and "hasło: Ab3!xyz" in tekst
-    assert _cli(["hasla", "inna.pl"], tmp_path)[0] == 1
-    (sejf / "elevenlabs.io@abc.json").write_text(json.dumps({"haslo": "Xy9!b", "login": "s2@uczelnia.pl"}),
-                                                encoding="utf-8")
-    kod, lista = _cli(["hasla"], tmp_path)
-    assert kod == 0 and "s2@uczelnia.pl" in lista and "Xy9!b" not in lista and "@abc" not in lista
-    kod, tekst = _cli(["hasla", "elevenlabs.io"], tmp_path)
-    assert kod == 0 and "hasło: Ab3!xyz" in tekst and "hasło: Xy9!b" in tekst
-
-
-def test_jarvo_komputer_hasla_subdomeny_porty_i_uszkodzony_wpis(tmp_path, capsys):
-    """`jarvo komputer hasla` znajduje subdomeny w obie strony, obsługuje porty/parametry w URL i zgłasza
-    nieczytelny wpis sejfu."""
-    sejf = tmp_path / "dane" / "jarvo" / "konfig" / "hasla"
-    sejf.mkdir(parents=True)
-    (sejf / "x.com.json").write_text(json.dumps({"haslo": "Tajne1!a", "login": "a@x.com",
-                                                 "utworzono": "2026-12-11 21:00"}), encoding="utf-8")
-    (sejf / "accounts.firma.pl.json").write_text(json.dumps({"haslo": "Firma2@b", "login": "b@firma.pl",
-                                                             "utworzono": "2026-12-11 21:05"}), encoding="utf-8")
-    (sejf / "zepsuta.pl.json").write_text("{zepsuty json", encoding="utf-8")
-
-    kod, tekst = _cli(["hasla", "https://accounts.x.com:443/login?next=/home"], tmp_path)
-    assert kod == 0 and "Tajne1!a" in tekst
-    kod, tekst = _cli(["hasla", "firma.pl"], tmp_path)
-    assert kod == 0 and "Firma2@b" in tekst
-    capsys.readouterr()
-    kod, _ = _cli(["hasla", "zepsuta.pl"], tmp_path)
-    assert kod == 1 and "nieczytelny" in capsys.readouterr().err
-    kod, tekst = _cli(["hasla"], tmp_path)
-    assert kod == 0 and "Tajne1!a" not in tekst and "Firma2@b" not in tekst
 
 
 def test_obudz_wyscig_dwoch_wywolan_naraz_i_wszystkie_stany(tmp_path, monkeypatch):
@@ -1445,33 +1085,6 @@ def test_wtyczka_stan_budzi_komputer_i_zwraca_powod_braku(tmp_path, monkeypatch)
     monkeypatch.setattr(m, "_obudz", lambda: "Zainstaluj Google Chrome")
     odp2 = json.loads(m.obsluz({"akcja": "stan"}))
     assert odp2["ok"] is False and "Google Chrome" in odp2["blad"]
-
-
-def test_domyslne_okno_na_kazdym_systemie_i_test_type(monkeypatch, tmp_path):
-    """Domyślne okno na Windows, macOS i Linuksie (z DISPLAY/WAYLAND_DISPLAY vs bez pulpitu / białe znaki)
-    oraz flaga `--test-type` obecna wyłącznie w trybie okna."""
-    from jarvo import sciezki
-    # Windows i macOS: zawsze okno nawet przy pustym otoczeniu
-    for win, mac in ((True, False), (False, True)):
-        monkeypatch.setattr(sciezki, "WINDOWS", win)
-        monkeypatch.setattr(sciezki, "MACOS", mac)
-        monkeypatch.setattr(sciezki, "LINUX", False)
-        assert jk.ma_pulpit({}) is True
-    # Linux: okno tylko z niepustym DISPLAY albo WAYLAND_DISPLAY
-    monkeypatch.setattr(sciezki, "WINDOWS", False)
-    monkeypatch.setattr(sciezki, "MACOS", False)
-    monkeypatch.setattr(sciezki, "LINUX", True)
-    assert jk.ma_pulpit({}) is False
-    assert jk.ma_pulpit({"DISPLAY": "   ", "WAYLAND_DISPLAY": ""}) is False
-    assert jk.ma_pulpit({"DISPLAY": ":0"}) is True
-    assert jk.ma_pulpit({"WAYLAND_DISPLAY": "wayland-0"}) is True
-
-    # Flaga --test-type tylko w trybie okna (chowa pasek ostrzeżenia o AutomationControlled)
-    przegladarka = natywny.przegladarka
-    f_okno = przegladarka.flagi(profil=tmp_path / "p", port_proxy=12345, okno=True)
-    f_tlo = przegladarka.flagi(profil=tmp_path / "p", port_proxy=12345, okno=False)
-    assert "--test-type" in f_okno and "--headless=new" not in f_okno
-    assert "--test-type" not in f_tlo and "--headless=new" in f_tlo
 
 
 def test_dziennik_decyzji_maskuje_haslo_z_sejfu_i_zachowuje_oceny_zasad(usluga):

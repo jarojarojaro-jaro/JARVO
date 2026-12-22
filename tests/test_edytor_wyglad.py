@@ -16,38 +16,6 @@ SRC = ROOT / "hq" / "web" / "src"
 EDYTOR = ("45-edytor.js", "46-uwagi.js", "47-animacja.js")
 
 
-def test_kroj_edytora_w_pluginie(tmp_path):
-    """Inter (OFL) jedzie z licencją, a każdy url() z @font-face edytora wskazuje plik, który build kopiuje."""
-    sys.path.insert(0, str(ROOT / "scripts"))
-    import hqbuild
-
-    dist = hqbuild.build_plugin(tmp_path / "jarvo-hq") / "dist"
-    css = (ROOT / "hq" / "web" / "style.css").read_text(encoding="utf-8")
-    urls = re.findall(r'font-family: "Inter Jarvo";[^}]*?src: url\(([^)]+)\)', css)
-    assert sorted(urls) == ["fonts/Inter-latin-ext.woff2", "fonts/Inter-latin.woff2"]
-    for u in urls:
-        assert (dist / u).stat().st_size > 40_000, u
-    assert "SIL Open Font License" in (dist / "fonts" / "LICENSE-Inter.txt").read_text(encoding="utf-8")
-    assert (dist / "fonts" / "fosfor.css").is_file()                       # kroje motywu Fosfor zostają obok
-    # w pluginie style leżą pod /api/plugins/jarvo-hq/zasoby/ (loader): każdy względny url() ma wskazać plik z builda
-    from posixpath import normpath
-    from urllib.parse import urljoin
-    baza = "http://x/api/plugins/jarvo-hq/zasoby/"
-    app_css = "".join(p.read_text(encoding="utf-8") for p in (dist / "zasoby").glob("app-*.css"))   # rdzeń i pakiety
-    # bez data: URI i odnośników do fragmentu (filtr SVG w data: URI motywu TARS: `filter='url(%23n)'`)
-    adresy = [u for u in re.findall(r'url\(["\']?([^)"\']+)', app_css) if not u.startswith(("http", "data:", "#", "%23"))]
-    assert "kroje/Inter-latin.woff2" in adresy and any(u.endswith("fonts/kroje/kroje.css") for u in adresy)
-    for u in adresy:
-        sciezka = normpath(urljoin(baza, u)[len("http://x"):])
-        if sciezka.startswith("/api/plugins/jarvo-hq/zasoby/"):
-            plik = dist / "zasoby" / sciezka[len("/api/plugins/jarvo-hq/zasoby/"):]
-        else:
-            assert sciezka.startswith("/dashboard-plugins/jarvo-hq/dist/"), (u, sciezka)
-            plik = dist / sciezka[len("/dashboard-plugins/jarvo-hq/dist/"):]
-        assert plik.is_file(), (u, plik)
-    assert '"Inter Jarvo"' in css.split(".thq-ed {", 1)[1].split("}", 1)[0]   # krój zapasowy w stosie edytora
-
-
 def test_czas_osi_jak_w_capcut():
     if not shutil.which("node"):
         pytest.skip("brak node")

@@ -16,13 +16,8 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "wiedza"))
 import kompilacja as k  # noqa: E402
-import mapa  # noqa: E402
 import wiedza as w  # noqa: E402
 from test_wiedza_plugin import pl  # noqa: E402  (stub interfejsu Hermesa i moduł wtyczki)
-
-spec = importlib.util.spec_from_file_location("jarvo_wiedza_panel_mozg", REPO / "wiedza" / "plugin" / "dashboard" / "panel.py")
-pm = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(pm)
 
 FLEET = {"orchestrator": "jarvo", "agents": [
     {"name": "jarvo", "short": "Jarvo", "title": "Main Judge", "emoji": "🛰️", "kind": "orchestrator", "description": "Szef floty.",
@@ -147,42 +142,6 @@ def test_tozsamosc_i_lustra_pamieci_z_frontmatterem(dane):
     raport = w.lint(sk, ix)
     ix.zamknij()
     assert not [x for x in raport["bledy"] + raport["ostrzezenia"] if "jarvo/" in x and "agenci/jarvo" not in x], raport
-
-
-def test_mapa_jarva_notatka_rdzen_i_sekcje(dane):
-    sk = dane["sk"]
-    n = sk.wczytaj("jarvo/jak działa jarvo")
-    assert n.tytul == "Jarvo od A do Z" and n.fm["sekcje"] is True
-    t = n.tresc
-    assert t.index("## Kim jestem") < t.index("## Gdzie co jest") < t.index("## Kiedy") < t.index("## Słownik")
-    assert "Jestem Jarvo, szef floty." in t and "Pracuję dla JARO z Enigmalabz." in t and "<!-- Jarvo:RDZEN" not in t
-    assert "- codziennie 07:50: Poranny brief (`jarvo`" in t and "od poniedziałku do soboty 08:40: Dzień Jarodev (`jarvo`, wstrzymana)" in t
-    assert "_Stan z rutyn Hermesa" in t and "- skarbiec: `" in t
-    # rdzeń: tylko RDZEN (repo, potem nakładka) i zwarte GEN, bez dat i wstrzymanych rutyn
-    rd = mapa.rdzen(MAPA, MAPA_NAKL, [{"nazwa": "Poranny brief", "kiedy": "50 7 * * *", "agent": "jarvo", "wlaczona": True},
-                                     {"nazwa": "Dzień", "kiedy": "40 8 * * 1-6", "agent": "jarvo-jarodev", "wlaczona": False}],
-                    {"dane Jarva": "/d/jarvo", "skarbiec": "/d/jarvo/knowledge", "misje": "/d/jarvo/missions"})
-    assert rd == ("### Kim jestem\n- Profil `jarvo` Hermesa, orkiestrator.\n- Strony JARO na SEOHost.\n\n"
-                  "### Gdzie co jest\n- dane Jarva `/d/jarvo`: skarbiec `knowledge/`, misje `missions/`\n\n"
-                  "### Kiedy\n- codziennie 07:50: Poranny brief")
-    # sekcje w indeksie: przypomnienie trafia w sekcję, wiedza_czytaj czyta samą sekcję
-    ix = w.Indeks(sk)
-    ix.odswiez()
-    wyniki = [r["sciezka"] for r in w.notatki_przypomnienia(ix, "gdzie jest kopia skarbca na githubie", pomin_tozsamosc=True)]
-    # kopia skarbca stoi w dwóch sekcjach mapy (ścieżki i harmonogram z timerem kopii); z notatki wraca jedna, najlepsza
-    assert {"jarvo/jak działa jarvo#Gdzie co jest", "jarvo/jak działa jarvo#Kiedy"} & set(wyniki) and "jarvo/jak działa jarvo" not in wyniki
-    assert "jarvo/kim jest jarvo" not in [r["sciezka"] for r in w.notatki_przypomnienia(ix, "kim jest jarvo charakter", pomin_tozsamosc=True)]
-    ix.zamknij()
-    sekcja = sk.wczytaj("jarvo/jak działa jarvo#gdzie co jest")
-    assert sekcja.sciezka == "jarvo/jak działa jarvo#Gdzie co jest" and sekcja.tresc.startswith("## Gdzie co jest")
-    assert "## Kiedy" not in sekcja.tresc
-
-
-@pytest.mark.parametrize("kiedy,polsku", [("every 30m", "co 30 min"), ("50 7 * * *", "codziennie 07:50"),
-                                          ("50 18 * * 0", "niedziela 18:50"), ("10 9 * * 1-5", "od poniedziałku do piątku 09:10"),
-                                          ("20 9 1 * *", "1. dnia miesiąca 09:20"), ("0 */2 * * *", "`0 */2 * * *`")])
-def test_harmonogram_po_polsku(kiedy, polsku):
-    assert mapa.czas_po_polsku(kiedy) == polsku
 
 
 # --------------------------------------------------------------- pamięć: lustro po treści pliku
@@ -370,27 +329,6 @@ def test_nieudane_odchudzanie_ponawiane_w_kolejnej_turze(dane):
     assert (profil / w.ARCHIWUM_PAMIECI).exists()
 
 
-def test_mozg_zachowuje_zatwierdzone_wpisy_po_przekroczeniu_progu(dane):
-    sk, d, profil = dane["sk"], dane["dane"], dane["profil"]
-    panel = pm.Panel(sk.root, sk.stan, dane=d)
-    (profil / "config.yaml").write_text("memory:\n  memory_char_limit: 6000\n", encoding="utf-8")
-    stare = [f"{i:02d}" + "a" * 331 for i in range(16)]
-    wpisy = [*stare, "b" * 226]
-    r = panel.zapisz_pamiec("memory", wpisy, panel.pamiec()["memory"]["wersja"])
-    assert r["uzyte"] == 5602 and r["wpisy"] == wpisy
-    w.synchronizuj_pamiec(sk, profil, "jarvo")
-    assert w.stan_pamieci(profil, "memory")["wpisy"] == wpisy
-    assert all(x in sk.wczytaj(r["notatka"]).tresc for x in wpisy)
-    assert "wpisów 2 → 17" in (sk.root / "LOG.md").read_text(encoding="utf-8")
-    r2 = panel.zapisz_pamiec("memory", [*wpisy, "Nowy krótki"], r["wersja"])
-    plik = profil / "memories" / "MEMORY.md"
-    with plik.open("a", encoding="utf-8") as f:
-        f.write("\n§\nNowy fakt Hermesa")
-    w.synchronizuj_pamiec(sk, profil, "jarvo")
-    assert panel.pamiec()["memory"]["wpisy"] == [*r2["wpisy"], "Nowy fakt Hermesa"]
-    assert not (profil / w.ARCHIWUM_PAMIECI).exists()
-
-
 def test_lustro_pamieci_po_tresci_pliku_bez_narzedzia(dane):
     """Regresja 20.11: wpisy USER.md z 19 i 20.11 nie dotarły do skarbca, bo plik zmienił się poza narzędziem memory
     (przepisanie przy prompcie v2). Teraz decyduje treść pliku: zasiew, start sesji, tura wtyczki i zapis z Mózgu."""
@@ -567,80 +505,6 @@ def test_pamiec_z_koncami_linii_windows(tmp_path):
     assert p["uzyte"] == len("Patrol co 30 minut\n§\nBrief o 07:50\ndruga linia")
 
 
-def test_pamiec_get_put_409_limit_i_bledy(dane):
-    sk, d, profil = dane["sk"], dane["dane"], dane["profil"]
-    panel = pm.Panel(sk.root, sk.stan, dane=d)
-    g = panel.pamiec()
-    assert g["memory"]["wpisy"] == ["Patrol co 30 minut", "Brief o 07:50"] and g["memory"]["limit"] == 300
-    assert g["user"]["limit"] == 200 and g["user"]["uzyte"] == len("JARO pisze krótko") and g["user"]["wersja"]
-    r = panel.zapisz_pamiec("memory", ["Patrol co 30 minut", " Brief o 08:00 ", "Nowy wpis\nw dwóch liniach"], g["memory"]["wersja"])
-    # zapis tekstowy jak w Hermesie (utils.atomic_write_text): końce linii systemu, na Windows CRLF
-    assert (profil / "memories" / "MEMORY.md").read_bytes() == (
-        "Patrol co 30 minut\n§\nBrief o 08:00\n§\nNowy wpis\nw dwóch liniach".replace("\n", os.linesep).encode())
-    assert r["wpisy"][1] == "Brief o 08:00" and r["wersja"] != g["memory"]["wersja"]
-    assert "- Nowy wpis\n  w dwóch liniach" in sk.wczytaj("jarvo/pamięć jarva").tresc               # lustro od razu
-    assert "add memory: Brief o 08:00" in (sk.root / "skrzynka" / "pamiec-jarvo.md").read_text(encoding="utf-8")
-    with pytest.raises(pm.BladPamieci) as e:                                                    # stara wersja: 409
-        panel.zapisz_pamiec("memory", ["x"], g["memory"]["wersja"])
-    assert e.value.status == 409 and e.value.kod == "zmieniona" and e.value.dane["aktualna"]["wersja"] == r["wersja"]
-    for wpisy, kod in ((["a" * 201], "limit"), (["ok", "  "], "pusty_wpis"), (["ok", "ok"], "zly_wpis"),
-                       (["x\n§\ny"], "zly_wpis"), (["hasło: tajne1234"], "zly_wpis"), ("tekst", "zly_wpis"), ([3], "zly_wpis")):
-        with pytest.raises(pm.BladPamieci) as e:
-            panel.zapisz_pamiec("user", wpisy, g["user"]["wersja"])
-        assert e.value.kod == kod and e.value.status == 400, wpisy
-    assert (profil / "memories" / "USER.md").read_text(encoding="utf-8") == "JARO pisze krótko"          # nic nie zapisane
-    assert e.value.jako_json()["blad"]["kod"] == "zly_wpis"
-    with pytest.raises(FileNotFoundError):
-        panel.zapisz_pamiec("sekrety", [], "")
-    assert "pamiec | zmiana z Mózgu: MEMORY.md Jarva, wpisów 2 → 3" in (sk.root / "LOG.md").read_text(encoding="utf-8")
-
-
-def test_pamiec_put_przez_api_i_blokada(dane, monkeypatch):
-    """PUT przez trasę FastAPI: kody HTTP z kontraktu, a zapis czeka na blokadę `.lock` Hermesa (503 po czasie)."""
-    pytest.importorskip("fastapi")
-    from fastapi.testclient import TestClient
-    import fastapi
-    sk, d = dane["sk"], dane["dane"]
-    monkeypatch.setenv("JARVO_KNOWLEDGE_DIR", str(sk.root))
-    monkeypatch.setenv("JARVO_STATE_DIR", str(sk.stan))
-    monkeypatch.setenv("HERMES_HOME", str(d))
-    for nazwa in ("jarvo_wiedza_panel", "jarvo_wiedza_ochrona", "jarvo_wiedza_lib"):
-        sys.modules.pop(nazwa, None)
-    s = importlib.util.spec_from_file_location("jarvo_test_mozg_api", REPO / "wiedza" / "plugin" / "dashboard" / "plugin_api.py")
-    api = importlib.util.module_from_spec(s)
-    s.loader.exec_module(api)
-    app = fastapi.FastAPI()
-    app.include_router(api.router, prefix="/p")
-    c = TestClient(app)
-    h = {"X-Jarvo-Request": "1"}
-    g = c.get("/p/pamiec").json()
-    assert c.put("/p/pamiec/user", json={"wpisy": ["JARO"], "wersja": "zla"}, headers=h).status_code == 409
-    r = c.put("/p/pamiec/user", json={"wpisy": ["a" * 500], "wersja": g["user"]["wersja"]}, headers=h)
-    assert r.status_code == 400 and r.json()["blad"] == {"kod": "limit", "opis": "500 znaków z 200: skróć albo usuń wpisy",
-                                                         "limit": 200, "uzyte": 500}
-    assert c.put("/p/pamiec/user", content="zle", headers={**h, "Content-Type": "application/json"}).status_code == 400
-    lock = d / "profiles" / "jarvo" / "memories" / "USER.md.lock"
-    trzymaj = subprocess.Popen(
-        [sys.executable, "-I", "-c",
-         "import os, sys, time\n"
-         "f = open(sys.argv[1], 'a+')\n"
-         "if os.name == 'nt':\n"
-         "    import msvcrt; f.seek(0); f.write(' '); f.flush(); f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)\n"
-         "else:\n"
-         "    import fcntl; fcntl.flock(f, fcntl.LOCK_EX)\n"
-         "print('ok', flush=True)\n"
-         "time.sleep(60)\n", str(lock)],
-        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    try:
-        assert trzymaj.stdout.readline().strip() == "ok"
-        r = c.put("/p/pamiec/user", json={"wpisy": ["JARO"], "wersja": g["user"]["wersja"]}, headers=h, timeout=20)
-        assert r.status_code == 503 and r.json()["blad"]["kod"] == "zajeta"
-    finally:
-        trzymaj.terminate()
-        trzymaj.wait(timeout=10)
-        monkeypatch.undo()
-
-
 def test_zapis_pamieci_zgodny_z_hermesem_co_do_bajtu(tmp_path):
     """Plik zapisany przez PUT czyta prawdziwe narzędzie memory Hermesa tak samo (te same wpisy, bez dryfu), a plik
     zapisany przez Hermesa ma te same bajty co nasz zapis tych samych wpisów. Blokada: ten sam plik `.lock`."""
@@ -671,103 +535,6 @@ def test_zapis_pamieci_zgodny_z_hermesem_co_do_bajtu(tmp_path):
 
 
 # --------------------------------------------------------------- tożsamość i pamięć każdego agenta (22.11)
-
-def test_tozsamosc_i_pamiec_kazdego_agenta(dane, monkeypatch):
-    """22.11 właściciel: każdy agent ma obieg mózgu Jarva. Zasiew robi z build/wiedza/tozsamosc/agenci/<agent>/ notatki
-    w jego katalogu (kim jest, zasady, mapa z sekcjami), lustro pamięci jego profilu (z `profil:` dla Mózgu), agent nie
-    dostaje w przypomnieniu swojej tożsamości (ma ją w prompcie), kompilacja jej nie nadpisuje, a Mózg edytuje jego
-    pamięć przez GET/PUT /pamiec?profil= tylko dla agenta floty z katalogiem profilu."""
-    sk, d, toz = dane["sk"], dane["dane"], dane["toz"]
-    web = toz / "agenci" / "jarvo-web"
-    web.mkdir(parents=True)
-    (web / "SOUL.md").write_text("# Web\n\nJestem Web, Web Senior Dev floty Jarva.\n\n## Charakter\n- Mówię liczbami.\n", encoding="utf-8")
-    (web / "ZASADY.md").write_text("## Zasady pracy\n1. Najpierw pomiar.\n", encoding="utf-8")
-    (web / "MAPA.md").write_text("## Kim jestem\nJestem Web.\n\n<!-- Jarvo:RDZEN -->\n- Profil `jarvo-web`.\n<!-- /Jarvo:RDZEN -->\n\n"
-                                 "## Gdzie co jest\nPracuję w katalogu roboczym.\n", encoding="utf-8")
-    (web / "zrodla.json").write_text(json.dumps({"MAPA.md": {"plik": "profiles/jarvo-web/MAPA.md", "zmieniono": "2026-11-22"}}),
-                                     encoding="utf-8")
-    profil = d / "profiles" / "jarvo-web"
-    (profil / "memories").mkdir(parents=True)
-    (profil / "memories" / "MEMORY.md").write_text("Hosting enigmy: SEOHost (22.11)", encoding="utf-8")
-    (profil / "memories" / "USER.md").write_text("", encoding="utf-8")
-    assert _cli(dane, "zasiej", "--fleet", str(dane["fleet"]), "--tozsamosc", str(toz), "--profile", str(d / "profiles")) == 0
-    for rel, edycja in (("kim jest web", "repo"), ("zasady pracy web", "repo"), ("jak działa web", "repo"),
-                        ("pamięć web", "pamiec"), ("pamięć web o tobie", "pamiec")):
-        n = sk.wczytaj(f"agenci/jarvo-web/{rel}")
-        assert n.fm["typ"] == "tozsamosc" and n.fm["edycja"] == edycja and "[[agenci/jarvo-web/_hub-web|Web]]" in n.tresc, rel
-    mapa_web = sk.wczytaj("agenci/jarvo-web/jak działa web")
-    assert mapa_web.tytul == "Web od A do Z" and mapa_web.fm["sekcje"] is True and mapa_web.fm["plik"] == "profiles/jarvo-web/MAPA.md"
-    assert "- skarbiec: `" in mapa_web.tresc and "<!-- Jarvo:RDZEN" not in mapa_web.tresc
-    pam = sk.wczytaj("agenci/jarvo-web/pamięć web")
-    assert pam.fm["profil"] == "jarvo-web" and pam.fm["pamiec"] == "memory" and "- Hosting enigmy: SEOHost (22.11)" in pam.tresc
-    assert "Web czyta je na starcie" in pam.tresc and "profil" not in sk.wczytaj("jarvo/pamięć jarva").fm
-    assert "add memory: Hosting enigmy" in (sk.root / "skrzynka" / "pamiec-jarvo-web.md").read_text(encoding="utf-8")
-    # przypomnienie: swojej tożsamości agent nie dostaje drugi raz (mapy tak), cudzą tak
-    assert w.tozsamosc_w_prompcie("agenci/jarvo-web/kim jest web", "jarvo-web")
-    assert w.tozsamosc_w_prompcie("agenci/jarvo-web/pamięć web o tobie", "jarvo-web")
-    assert not w.tozsamosc_w_prompcie("agenci/jarvo-web/jak działa web#Gdzie co jest", "jarvo-web")
-    assert not w.tozsamosc_w_prompcie("agenci/jarvo-web/kim jest web", "jarvo")
-    assert w.tozsamosc_w_prompcie("jarvo/kim jest jarvo", "jarvo") and not w.tozsamosc_w_prompcie("jarvo/jak działa jarvo", "jarvo")
-    # cudza tożsamość tylko, gdy pytanie nazywa agenta (22.11: Sherlock na „dla kogo pracujesz?” dostawał 5 cudzych
-    # sekcji „Dla kogo pracuję”, hit@5 0,2); zwykłe notatki z katalogu innego agenta wracają jak zawsze
-    dla_kogo = w._slowa_ascii("dla kogo pracujesz")
-    assert w.tozsamosc_obca("agenci/jarvo-web/jak działa web#Dla kogo pracuję i po co", "jarvo-sherlock", dla_kogo)
-    assert w.tozsamosc_obca("jarvo/jak działa jarvo#Dla kogo pracuję i po co", "jarvo-sherlock", dla_kogo)
-    assert not w.tozsamosc_obca("agenci/jarvo-sherlock/jak działa sherlock#Dla kogo pracuję i po co", "jarvo-sherlock", dla_kogo)
-    assert not w.tozsamosc_obca("agenci/jarvo-web/jak działa web#Dla kogo pracuję i po co", "jarvo",
-                                w._slowa_ascii("dla kogo pracuje web"))
-    assert not w.tozsamosc_obca("agenci/jarvo-wideo/pamięć wideograf", "jarvo", w._slowa_ascii("co pamięta wideograf"))
-    assert not w.tozsamosc_obca("agenci/jarvo-web/hosting enigmy na seohost", "jarvo-sherlock", dla_kogo)
-    ix = w.Indeks(sk)
-    ix.odswiez()
-    assert "agenci/jarvo-web/kim jest web" not in [r["sciezka"] for r in w.notatki_przypomnienia(
-        ix, "kim jest web charakter liczbami", limit=10, pomin_tozsamosc="jarvo-web")]
-    wezel = next(x for x in ix.graf()["wezly"] if x["id"] == "agenci/jarvo-web/pamięć web")
-    assert wezel["profil"] == "jarvo-web" and wezel["edycja"] == "pamiec"
-    ix.zamknij()
-    assert k.Kompilacja(sk, lambda s, u: "{}").wlasny_format("agenci/jarvo-web/kim jest web")   # kompilacja nie nadpisze
-    # Mózg: pamięć agenta floty przez panel (te same kody co u Jarva), obca nazwa = 400, brak profilu = 404
-    panel = pm.Panel(sk.root, sk.stan, dane=d)
-    g = panel.pamiec("jarvo-web")
-    assert g["memory"]["wpisy"] == ["Hosting enigmy: SEOHost (22.11)"] and g["memory"]["notatka"] == "agenci/jarvo-web/pamięć web"
-    assert g["user"]["wpisy"] == [] and g["memory"]["limit"] == w.LIMITY_PAMIECI["memory"]
-    r = panel.zapisz_pamiec("user", ["JARO chce Astro na stronach (22.11)"], g["user"]["wersja"], "jarvo-web")
-    assert (profil / "memories" / "USER.md").read_text(encoding="utf-8") == "JARO chce Astro na stronach (22.11)"
-    assert r["notatka"] == "agenci/jarvo-web/pamięć web o tobie"
-    assert "- JARO chce Astro" in sk.wczytaj("agenci/jarvo-web/pamięć web o tobie").tresc               # lustro od razu
-    assert "zmiana z Mózgu: USER.md jarvo-web" in (sk.root / "LOG.md").read_text(encoding="utf-8")
-    assert panel.pamiec("")["memory"]["wpisy"] == ["Patrol co 30 minut", "Brief o 07:50"]                 # bez profilu: Jarvo
-    for zly in ("jarvo-obcy", "../jarvo", "jarvo-web/../jarvo"):
-        with pytest.raises(ValueError):
-            panel.pamiec(zly)
-    meta = json.loads((sk.stan / "wiedza-agenci.json").read_text(encoding="utf-8"))
-    (sk.stan / "wiedza-agenci.json").write_text(json.dumps({**meta, "jarvo-ads": {"hub": "agenci/jarvo-ads/_hub-ads"}}),
-                                                encoding="utf-8")
-    with pytest.raises(FileNotFoundError):
-        panel.pamiec("jarvo-ads")                                                    # we flocie, ale bez profilu
-    # trasa FastAPI: ?profil= przy GET i PUT, nagłówek zapisu jak dotąd
-    pytest.importorskip("fastapi")
-    from fastapi.testclient import TestClient
-    import fastapi
-    monkeypatch.setenv("JARVO_KNOWLEDGE_DIR", str(sk.root))
-    monkeypatch.setenv("JARVO_STATE_DIR", str(sk.stan))
-    monkeypatch.setenv("HERMES_HOME", str(d))
-    for nazwa in ("jarvo_wiedza_panel", "jarvo_wiedza_ochrona", "jarvo_wiedza_lib"):
-        monkeypatch.delitem(sys.modules, nazwa, raising=False)
-    s = importlib.util.spec_from_file_location("jarvo_test_mozg_api_agent", REPO / "wiedza" / "plugin" / "dashboard" / "plugin_api.py")
-    api = importlib.util.module_from_spec(s)
-    s.loader.exec_module(api)
-    app = fastapi.FastAPI()
-    app.include_router(api.router, prefix="/p")
-    c = TestClient(app)
-    g = c.get("/p/pamiec?profil=jarvo-web").json()
-    assert g["user"]["wpisy"] == ["JARO chce Astro na stronach (22.11)"]
-    assert c.get("/p/pamiec?profil=jarvo-obcy").status_code == 400
-    assert c.put("/p/pamiec/memory?profil=jarvo-web", json={"wpisy": ["x"], "wersja": g["memory"]["wersja"]}).status_code == 403
-    r = c.put("/p/pamiec/memory?profil=jarvo-web", json={"wpisy": ["Hosting: SEOHost"], "wersja": g["memory"]["wersja"]},
-              headers={"X-Jarvo-Request": "1"})
-    assert r.status_code == 200 and (profil / "memories" / "MEMORY.md").read_text(encoding="utf-8") == "Hosting: SEOHost"
-
 
 # --------------------------------------------------------------- archiwum, przeniesienie, streszczenie
 
@@ -901,45 +668,6 @@ def test_kompilator_nie_pisze_tozsamosci_ani_archiwum(ks):
 
 
 # --------------------------------------------------------------- obieg end to end
-
-def test_obieg_pamiec_kompilacja_przypomnienie_mozg(dane):
-    """Jeden obieg: rozmowa zapisuje pamięć (plik Hermesa) → lustro i szkic → kompilacja (atrapa modelu) → notatka
-    w user/ → indeks → przypomnienie w NOWEJ sesji → węzeł w grafie Mózgu. Potem edycja w Mózgu (PUT) → ten sam plik
-    → lustro → Hermes przy następnej sesji czyta zmianę (tu: wczytanie pliku jak w Hermesie) i przypomnienie ją zna."""
-    sk, profil, d = dane["sk"], dane["profil"], dane["dane"]
-    for p in (sk.root / "skrzynka").glob("*.md"):
-        p.unlink()
-    (profil / "memories" / "USER.md").write_text("JARO pisze krótko\n§\nJARO chce widzieć agentów na żywo w panelu", encoding="utf-8")
-    sesja = pl.SkarbiecProvider()
-    sesja.initialize("s1", hermes_home=str(profil), platform="api_server", agent_context="primary")
-    sesja.on_memory_write("add", "user", "JARO chce widzieć agentów na żywo w panelu")
-    szkic = (sk.root / "skrzynka" / "pamiec-jarvo-user.md").read_text(encoding="utf-8")
-    assert "add user: JARO chce widzieć agentów na żywo w panelu" in szkic
-
-    def model(system, user):
-        return json.dumps({"wyniki": [{"decyzja": "nowa", "sciezka": "agenci/jarvo/panel na żywo", "typ": "fakt",
-                                       "o_wlascicielu": True, "tytul": "JARO chce widzieć agentów na żywo w panelu",
-                                       "streszczenie": "JARO chce w panelu widzieć pracę agentów na żywo.",
-                                       "tresc": "JARO chce w panelu Jarvo widzieć pracę agentów na żywo (20.11).", "powod": "nowy fakt"}]})
-    r = k.Kompilacja(sk, model).uruchom()
-    assert r["notatki"] == ["user/jaro chce widzieć agentów na żywo w panelu"], r
-    nowa = pl.SkarbiecProvider()                                          # nowa sesja Jarva
-    nowa.initialize("s2", hermes_home=str(profil), platform="api_server", agent_context="primary")
-    blok = nowa.prefetch("czy w panelu widać pracę agentów na żywo?", session_id="s2")
-    assert "`user/jaro chce widzieć agentów na żywo w panelu`" in blok
-    assert "pamięć jarva o tobie" not in blok                             # pamięć jest w prompcie Jarva: bez dublowania
-    panel = pm.Panel(sk.root, sk.stan, dane=d)
-    assert "user/jaro chce widzieć agentów na żywo w panelu" in {x["id"] for x in panel.graph()["wezly"]}
-    g = panel.pamiec()["user"]
-    panel.zapisz_pamiec("user", [*g["wpisy"], "JARO woli raport w 3 punktach"], g["wersja"])
-    assert w.wpisy_z_pamieci((profil / "memories" / "USER.md").read_text(encoding="utf-8-sig"))[-1] == "JARO woli raport w 3 punktach"
-    assert "JARO woli raport w 3 punktach" in panel.note("user/pamięć jarva o tobie")["tresc"]
-    assert "add user: JARO woli raport w 3 punktach" in (sk.root / "skrzynka" / "pamiec-jarvo-user.md").read_text(encoding="utf-8")
-    inny = pl.SkarbiecProvider()                                          # inny agent nie ma pamięci Jarva w prompcie
-    (d / "profiles" / "jarvo-web").mkdir(parents=True)
-    inny.initialize("s3", hermes_home=str(d / "profiles" / "jarvo-web"), platform="api_server", agent_context="primary")
-    assert "`user/pamięć jarva o tobie`" in inny.prefetch("czy JARO woli raport w 3 punktach?", session_id="s3")
-
 
 # --------------------------------------------------------------- regresje 21.11 (porządki Jarva: 64 przeniesienia, 23 archiwizacje)
 

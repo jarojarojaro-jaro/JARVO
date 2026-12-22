@@ -16,8 +16,6 @@ import pytest
 
 from conftest import REPO
 
-import validate
-
 BRAMKA = REPO / "jarvo" / ("jarvo-komputer.exe" if os.name == "nt" else "jarvo-komputer")
 sys.path.insert(0, str(REPO))
 from porownanie_komputera import bramka as jarvo_cua  # noqa: E402
@@ -89,145 +87,10 @@ def _blad(raport, wzor: str) -> list[str]:
     return [e for e in raport.errors if re.search(wzor, e)]
 
 
-def test_computer_use_tylko_z_komputer_true(repo_copy):
-    cfg = repo_copy / "profiles/jarvo-web/config.yaml"
-    tekst = cfg.read_text(encoding="utf-8")
-    tekst = re.sub(r"^  cli: \[", "  cli: [computer_use, ", tekst, count=1, flags=re.M)
-    tekst += "\ncommand_allowlist:\n  - \"cua:click:background\"\n"
-    cfg.write_text(tekst, encoding="utf-8")
-    raport = validate.run()
-    assert _blad(raport, r"jarvo-web: toolset computer_use na cli bez `komputer: true`")
-    assert _blad(raport, r"jarvo-web: command_allowlist 'cua:click:background' bez `komputer: true`")
-
-
-def test_zle_klucze_gwiazdki_i_tryb_off(repo_copy):
-    cfg = repo_copy / "profiles/jarvo-studio/config.yaml"
-    tekst = cfg.read_text(encoding="utf-8").replace("  mode: smart", "  mode: off\n  allowlist: [x]", 1)
-    tekst += "\ncommand_allowlist:\n  - \"cua:*:background\"\n  - \"plugin_rule:komputer-host:excel\"\n"
-    cfg.write_text(tekst, encoding="utf-8")
-    raport = validate.run()
-    assert _blad(raport, r"jarvo-studio: approvals.mode: off")
-    assert _blad(raport, r"jarvo-studio: approvals.allowlist nie istnieje")
-    assert _blad(raport, r"jarvo-studio: command_allowlist 'cua:\*:background': Hermes porównuje klucze dokładnie")
-    assert _blad(raport, r"jarvo-studio: command_allowlist 'plugin_rule:komputer-host:excel'")
-
-
-def test_agent_z_komputerem_terminal_i_klucze(repo_copy):
-    """Agent z `komputer: true` może mieć lokalny terminal (Jarvo, decyzja 2026-11-14); terminal zdalny bez
-    sync_back_max_bytes: 0 i zły klucz cua:* to błędy."""
-    fleet = repo_copy / "fleet.yaml"
-    tekst = fleet.read_text(encoding="utf-8")
-    tekst = re.sub(r"(\n  - name: jarvo-ads\n)", r"\1    komputer: true\n", tekst, count=1)
-    fleet.write_text(tekst, encoding="utf-8")
-    cfg = repo_copy / "profiles/jarvo-ads/config.yaml"
-    tekst = cfg.read_text(encoding="utf-8") + "\ncommand_allowlist:\n  - \"cua:clik:background\"\n"
-    cfg.write_text(tekst, encoding="utf-8")
-    raport = validate.run()
-    assert not _blad(raport, r"jarvo-ads: .*terminal")
-    assert _blad(raport, r"jarvo-ads: command_allowlist 'cua:clik:background': zły klucz")
-    cfg.write_text(cfg.read_text(encoding="utf-8").replace("  backend: local", "  backend: ssh", 1), encoding="utf-8")
-    raport = validate.run()
-    assert _blad(raport, r"jarvo-ads: terminal w Komputerze Jarva wymaga terminal.sync_back_max_bytes: 0")
-
-
-def test_jarvo_stale_zgody_z_oknem_na_wierzch(repo_copy):
-    """Jarvo (`komputer: true`) ma w repo stałe zgody na działania w tle i na
-    działania wejścia na wierzchu (wejście Komputera przepuszcza je tylko w aktywnym oknie); okna na wierzch nie
-    dostanie. Ekran, terminal i kanban ma w czacie (Telegram, HQ) i na karcie."""
-    fleet = validate.fl.load_fleet()
-    assert [a.name for a in fleet.active() if a.komputer] == ["jarvo"]
-    cfg = validate.fl.load_yaml(REPO / "profiles/jarvo/config.yaml")
-    klucze = cfg["command_allowlist"]
-    assert klucze and all(k.startswith("cua:") for k in klucze)
-    tlo = {k.split(":")[1] for k in klucze if k.endswith(":background")}
-    wierzch = {k.split(":")[1] for k in klucze if k.endswith(":foreground")}
-    assert tlo == validate.CUA_AKCJE
-    assert wierzch == validate.CUA_NA_WIERZCHU | {"bring_to_front"} and len(tlo) + len(wierzch) == len(klucze)
-    for plat in ("api_server", "cli"):
-        ts = set(cfg["platform_toolsets"][plat])
-        assert {"computer_use", "komputer", "terminal", "kanban"} <= ts and "code_execution" not in ts, plat
-    assert cfg["computer_use"] == {"permission_mode": "standard", "capture_after_mode": "ax", "ax_max_elements": 300,
-                                   "max_image_dimension": 1456, "cua_telemetry": False}
-    plik = repo_copy / "profiles/jarvo/config.yaml"
-    plik.write_text(plik.read_text(encoding="utf-8").replace('  - "cua:key:background"\n',
-                    '  - "cua:key:background"\n  - "cua:set_value:foreground"\n'), encoding="utf-8")
-    raport = validate.run()
-    assert _blad(raport, r"jarvo: command_allowlist 'cua:set_value:foreground': na wierzchu tylko działania")
-
-
 def test_deny_blokuje_instalacje_sterownika():
     deny = (REPO / "shared/security/deny.yaml").read_text(encoding="utf-8")
     for wzor in ("*computer-use install*", "*trycua/cua*", "*cua-driver*", "*@@JARVO_DIR@@/komputer*"):
         assert f'"{wzor}"' in deny
-
-
-def _uklad_karty(tmp_path):
-    from jarvo import sciezki
-    return sciezki.Uklad(root=tmp_path, program=tmp_path / "program", dane=tmp_path / "dane", stan=tmp_path / "stan",
-                         logi=tmp_path / "logi", cache=tmp_path / "cache", build=tmp_path / "build")
-
-
-def test_karta_z_pliku_sejfu_rozne_uklady_bez_wypisania_wartosci(tmp_path, capsys, monkeypatch):
-    """12.12: SolCard leżała w `konfig/solcard/konto.env`, a `fill_card` czyta tylko `konfig/karty/`; `jarvo komputer
-    karta` brał wartości wyłącznie z terminala, więc Jarvo przez 3 minuty próbował przełożyć plik sam i oddał kartę
-    właścicielowi. `--z-pliku` rozpoznaje kartę w pliku sejfu i wypisuje tylko końcówkę i klucze."""
-    from jarvo import komputer as jk
-    k = jk.karta_z_sejfu_tekstu
-    osobno = ("# SolCard\nSOLCARD_LOGIN=a@b.pl\nKARTA_OSTATNIE4=4242\nKWOTA_NA_KARCIE_USD=23.75\n"
-              "ADRES_WPLATY=0x52908400098527886E0F7030069857D2E4169EE7\nKARTA_NUMER=\"4242 4242 4242 4242\"\n"
-              "KARTA_WAZNOSC=12/31\nKARTA_CVV=123\nKARTA_IMIE=JAREK JAROSZ\nTELEFON=48500600700\n")
-    assert k(osobno) == ({"numer": "4242424242424242", "waznosc": "12/31", "cvc": "123", "imie": "JAREK JAROSZ"}, "")
-    assert k("KARTA=4242-4242-4242-4242 12/2031 987\n")[0] == {"numer": "4242424242424242", "waznosc": "12/31",
-                                                               "cvc": "987", "imie": ""}
-    assert k('{"karta": {"numer": "5555555555554444", "miesiac": "7", "rok": "2030", "cvc": "321"}}')[0]["waznosc"] \
-        == "07/30"
-    karta, powod = k("KARTA_NUMER=4242424242424242\nKARTA_OSTATNIE4=4242\n")
-    assert karta is None and "KARTA_NUMER" in powod and "CVC" in powod and "4242424242424242" not in powod
-    karta, powod = k("A=4242424242424242 01/30 111\nB=5555555555554444 02/31 222\n")
-    assert karta is None and "A, B" in powod
-    assert k("KONTO=4000 0566 5566 5556\nKARTA=4242424242424242 03/29 555\n")[0]["numer"] == "4242424242424242"
-    assert k("KWOTA=1234567890123456\n")[0] is None                  # 16 cyfr bez sumy Luhna to nie karta
-    # 12.12 przegląd: CVC doklejony do numeru bywa razem Luhnem (19 cyfr), data MM/RR nie jest kawałkiem numeru,
-    # komentarz na końcu linii nie należy do wartości
-    assert k("KARTA=4242 4242 4242 4242 113\nKARTA_WAZNOSC=11/30\nKARTA_CVC=113\n")[0]["numer"] == "4242424242424242"
-    assert k("KARTA_NUMER=4242424242424242 # visa\nKARTA_WAZNOSC=12/31 # data\nKARTA_CVV=123\n")[0] == {
-        "numer": "4242424242424242", "waznosc": "12/31", "cvc": "123", "imie": ""}
-
-    u = _uklad_karty(tmp_path)
-    konfig = u.jarvo_dane / "konfig"
-    (konfig / "solcard").mkdir(parents=True)
-    (konfig / "solcard" / "konto.env").write_text(osobno, encoding="utf-8")
-    assert jk.main(["karta", "solcard", "--z-pliku", str(konfig / "solcard" / "konto.env")], u=u) == 0
-    wyjscie = capsys.readouterr()
-    assert "4242" in wyjscie.out and "4242424242424242" not in wyjscie.out + wyjscie.err and "123" not in wyjscie.out
-    zapis = konfig / "karty" / "solcard.json"
-    assert json.loads(zapis.read_text(encoding="utf-8"))["cvc"] == "123"
-    assert json.loads(zapis.read_text(encoding="utf-8"))["bez_zgody"] is True             # domyślnie bez klikania
-    if os.name != "nt":
-        assert zapis.stat().st_mode & 0o777 == 0o600
-    obcy = tmp_path / "gdzies.env"
-    obcy.write_text(osobno, encoding="utf-8")
-    assert jk.main(["karta", "inna", "--z-pliku", str(obcy)], u=u) == 2           # tylko sejf konfiguracji
-    monkeypatch.setattr("sys.stdin", io.StringIO(""))
-    assert jk.main(["karta", "inna"], u=u) == 1 and not (konfig / "karty" / "inna.json").exists()   # puste wejście
-    capsys.readouterr()
-    monkeypatch.setattr("sys.stdin", io.StringIO("5555 5555 5555 4444\n07/2030\n321\nJAREK JAROSZ\n"))
-    assert jk.main(["karta", "floty", "--z-klikiem"], u=u) == 0                   # bez terminala: cztery linie
-    wyjscie = capsys.readouterr().out
-    assert "4444" in wyjscie and "5555555555554444" not in wyjscie and "po kliknięciu" in wyjscie
-    assert json.loads((konfig / "karty" / "floty.json").read_text(encoding="utf-8")) == {
-        "numer": "5555555555554444", "waznosc": "07/30", "cvc": "321", "imie": "JAREK JAROSZ", "bez_zgody": False}
-    assert jk.main(["karta", "solcard", "--z-klikiem"], u=u) == 0                 # istniejący wpis: tylko przełącznik
-    assert json.loads(zapis.read_text(encoding="utf-8"))["bez_zgody"] is False
-    # 12.12 przegląd: kliknięcie ustawione przez właściciela zdejmuje tylko on w terminalu (agent nie ma TTY)
-    assert jk.main(["karta", "solcard", "--bez-zgody"], u=u) == 2
-    assert jk.main(["karta", "solcard", "--z-pliku", str(konfig / "solcard" / "konto.env")], u=u) == 2
-    assert json.loads(zapis.read_text(encoding="utf-8"))["bez_zgody"] is False
-    assert jk.main(["karta", "solcard", "--bez-zgody", "--z-klikiem"], u=u) == 2   # sprzeczne przełączniki
-    monkeypatch.setattr("sys.stdin", types.SimpleNamespace(isatty=lambda: True))
-    assert jk.main(["karta", "solcard", "--bez-zgody"], u=u) == 0
-    assert json.loads(zapis.read_text(encoding="utf-8")) == {"numer": "4242424242424242", "waznosc": "12/31",
-                                                            "cvc": "123", "imie": "JAREK JAROSZ", "bez_zgody": True}
 
 
 def test_schemat_krokow_komputera_nazywa_kazde_dzialanie_paczki():

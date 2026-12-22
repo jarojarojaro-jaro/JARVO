@@ -17,7 +17,6 @@ sys.path.insert(0, str(SKRYPTY))
 spec = importlib.util.spec_from_file_location("projekt_pu", SKRYPTY / "projekt.py")
 pr = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pr)
-import html_wideo as hw  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="brak ffmpeg")
 
@@ -82,18 +81,6 @@ def test_popraw_ujecie_renderuje_tylko_zakres(film, tmp_path, monkeypatch):
     assert (k["in"], k["out"]) == (0.0, 2.0) and pr.total(po) == pytest.approx(4.0)
     assert po["zKodu"]["ujecia"][k["src"]] == 2.0 and pr.chwila_strony(po, k) == 2.0
     assert not any(p.name.startswith(".render-") for p in pr.sciezki_dir(film).iterdir())
-
-
-def test_html_wideo_od_przesuwa_os(monkeypatch, tmp_path):
-    """`wideo --od 12.4 --dlugosc 1`: 30 klatek strony od 12,4 s (capture dostaje chwile osi strony)."""
-    zlapane = {}
-    monkeypatch.setattr(hw, "ensure_playwright", lambda: None)
-    monkeypatch.setattr(hw, "capture_rownolegle", lambda src, times, *a, **k: zlapane.setdefault("t", times) and [])
-    monkeypatch.setattr(hw, "encode", lambda *a, **k: tmp_path / "x.mp4")
-    strona = tmp_path / "a.html"
-    strona.write_text("<html></html>", encoding="utf-8")
-    hw.main(["wideo", str(strona), "--od", "12.4", "--dlugosc", "1", "-o", str(tmp_path / "x.mp4"), "--rownolegle", "1"])
-    assert zlapane["t"][0] == 12.4 and len(zlapane["t"]) == 30 and zlapane["t"][-1] == pytest.approx(12.4 + 29 / 30)
 
 
 RUN = subprocess.run      # prawdziwe uruchamianie (test popraw-ujecie podmienia subprocess.run tylko dla html_wideo)

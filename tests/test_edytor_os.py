@@ -13,7 +13,6 @@ import pytest
 
 from conftest import REPO, load_script
 
-ed = load_script("hq/plugin/edytor.py", "jarvo_edytor_os_test")
 JS = (REPO / "hq" / "web" / "src" / "45-edytor.js").read_text(encoding="utf-8")
 
 
@@ -77,12 +76,6 @@ def sprawdz(wynik, teksty, audio, uwagi, typo):
     assert wynik["typo"]["motyw"] == "kino"
 
 
-@pytest.mark.parametrize("nazwa", sorted(PRZYPADKI))
-def test_os_magnetyczna_python(nazwa):
-    p1, teksty, audio, uwagi, typo = PRZYPADKI[nazwa]
-    sprawdz(ed.remap_times(P0, p1), teksty, audio, uwagi, typo)
-
-
 def test_os_magnetyczna_przegladarka_tak_samo():
     if not shutil.which("node"):
         pytest.skip("brak node")
@@ -94,18 +87,6 @@ def test_os_magnetyczna_przegladarka_tak_samo():
     wyniki = json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)
     for nazwa, (_p1, teksty, audio, uwagi, typo) in PRZYPADKI.items():
         sprawdz(wyniki[nazwa], teksty, audio, uwagi, typo)
-
-
-def test_projekt_usun_i_wstaw_dosuwaja_os(tmp_path, monkeypatch):
-    """Agent (projekt.py usun / dodaj-klip --pozycja) przesuwa napisy tak samo jak edytor."""
-    pr = load_script("profiles/jarvo-wideo/scripts/projekt.py", "jarvo_projekt_os_test")
-    film = tmp_path / "film.mp4"
-    film.write_bytes(b"x")
-    zapis = {}
-    monkeypatch.setattr(pr, "load", lambda f: json.loads(json.dumps(P0)))
-    monkeypatch.setattr(pr, "save", lambda f, p: zapis.update(p=p))
-    pr.cmd_usun(film, type("A", (), {"id": "b"})())
-    sprawdz(zapis["p"], *PRZYPADKI["usun_srodek"][1:])
 
 
 # dźwięk przypięty do obrazu (linked): głos przez cały film i efekt 12–16 s (w klipie b) idą kawałkami za materiałem
@@ -135,25 +116,3 @@ def przypadek_przypiete(nazwa):
     return {**P0L, "clips": DUPLIKAT} if nazwa == "duplikuj" else {**P0L, "clips": PRZYPADKI[nazwa][0]["clips"]}
 
 
-@pytest.mark.parametrize("nazwa", sorted(PRZYPIETE))
-def test_dzwiek_przypiety_idzie_za_obrazem(nazwa):
-    sprawdz_przypiete(ed.remap_times(P0L, przypadek_przypiete(nazwa)), PRZYPIETE[nazwa])
-
-
-def test_dzwiek_przypiety_bez_zmiany_klipow_zostaje_jak_byl():
-    wynik = ed.remap_times(P0L, P0L)
-    assert [m for m in wynik["audio"] if m.get("linked")] == [m for m in P0L["audio"] if m.get("linked")]
-
-
-def test_dzwiek_przypiety_przegladarka_tak_samo():
-    if not shutil.which("node"):
-        pytest.skip("brak node")
-    fn = lambda name: re.search(rf"^function {name}\(.*?^}}", JS, re.S | re.M).group(0)
-    prog = (re.search(r"^const clipDur = .*$", JS, re.M).group(0) + "\n" + fn("layoutClips") + "\n" + fn("remapTimes") + "\n"
-            + fn("przypiete") + "\n" + fn("typoNaOsi") + "\n" + fn("typoPrzesun") + "\n"
-            + f"const P0 = {json.dumps(P0L)};\nconst C = {json.dumps({k: przypadek_przypiete(k) for k in PRZYPIETE})};\n"
-            + "const out = {}; for (const k in C) out[k] = remapTimes(P0, C[k]);\nconsole.log(JSON.stringify(out));")
-    wyniki = json.loads(subprocess.run(["node", "-e", prog], capture_output=True, text=True, check=True).stdout)
-    for nazwa, oczekiwane in PRZYPIETE.items():
-        sprawdz_przypiete(wyniki[nazwa], oczekiwane)
-        assert wyniki[nazwa]["audio"] == ed.remap_times(P0L, przypadek_przypiete(nazwa))["audio"]

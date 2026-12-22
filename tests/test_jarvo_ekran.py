@@ -11,8 +11,6 @@ from pathlib import Path
 
 import pytest
 
-from jarvo import programy_floty
-
 REPO = Path(__file__).resolve().parents[1]
 SKRYPT = REPO / "infra" / "bin" / "jarvo-ekran"
 POSIX_TYLKO = pytest.mark.skipif(os.name == "nt", reason="atrapy ssh/scp/ffmpeg/screencapture jako skrypty sh")
@@ -270,29 +268,3 @@ def test_bledy_walidacji_rozszerzen_i_czasu(tmp_path):
     assert r3.returncode == 2
 
 
-@LINUX_TYLKO
-def test_uruchomienie_przez_bin_floty(tmp_path, monkeypatch, capsys):
-    """programy_floty.uruchom('jarvo-ekran', ...) uruchamia <app>/infra/bin/jarvo-ekran i wypisuje MEDIA:."""
-    program = tmp_path / "program"
-    app = program / "app" / "rev1"
-    cel_skrypt = app / "infra" / "bin" / "jarvo-ekran"
-    cel_skrypt.parent.mkdir(parents=True)
-    cel_skrypt.write_text(SKRYPT.read_text(encoding="utf-8"), encoding="utf-8")
-    cel_skrypt.chmod(0o755)
-    (program / "current.json").write_text(json.dumps({"app": str(app)}), encoding="utf-8")
-    (program / "bin-floty").mkdir()
-
-    fake_bin = tmp_path / "fake_bin"
-    fake_bin.mkdir()
-    _zapisz_skrypt(
-        fake_bin / "ffmpeg",
-        '#!/bin/sh\nlast=""\nfor a in "$@"; do last="$a"; done\nprintf "OKPNG" > "$last"\n',
-    )
-    out = tmp_path / "zrzut.png"
-    monkeypatch.setenv("PATH", str(fake_bin) + os.pathsep + os.environ.get("PATH", ""))
-    monkeypatch.setenv("DISPLAY", ":0")
-    monkeypatch.setattr(sys, "argv", [str(program / "bin-floty" / "jarvo-ekran")])
-    kod = programy_floty.uruchom("jarvo-ekran", ["-o", str(out)])
-    assert kod == 0
-    assert capsys.readouterr().out.strip() == f"MEDIA:{out.resolve()}"
-    assert out.read_bytes() == b"OKPNG"

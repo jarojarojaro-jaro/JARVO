@@ -16,8 +16,6 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-import fleetlib as fl
-import merge_host_config
 from conftest import REPO, load_script
 
 
@@ -66,18 +64,6 @@ def test_stt_segment_without_tokens_and_time_format():
     s = SimpleNamespace(start=1.0, end=2.5, text=" Tak. ", tokens=None, timestamps=None)
     assert stt.words(s) == [(1.0, 2.5, "Tak.")]
     assert stt.srt_time(3723.4567) == "01:02:03,457"
-
-
-def test_stt_command_template_matches_build(tmp_path, monkeypatch):
-    import build
-    tpl = f"jarvo-stt {build.STT_ARGUMENTY}"
-    assert "{input_path}" in tpl and "{output_dir}" in tpl
-    # szablon po podstawieniu przez Hermesa musi przejść przez argparse jarvo-stt (brak pliku → kod 2, bez modelu)
-    stt = load_stt()
-    monkeypatch.setattr(stt, "load", lambda: pytest.fail("model nie powinien się ładować"))
-    argv = tpl.format(input_path=str(tmp_path / "brak.ogg"), output_dir=str(tmp_path), language="pl",
-                      model="base").split()[1:]
-    assert stt.main(argv) == 2
 
 
 def test_stt_jedna_transkrypcja_naraz(tmp_path):
@@ -200,18 +186,3 @@ def test_profiles_use_local_chrome_and_local_stt():
     assert host["stt"]["provider"] == "local_command"
 
 
-def test_merge_host_config_carries_stt_and_kanban_caps(tmp_path):
-    fleet_cfg = tmp_path / "flota.yaml"
-    target = tmp_path / "config.yaml"
-    fleet_cfg.write_text(fl.dump_yaml({
-        "kanban": {"max_in_progress": 3, "max_in_progress_per_profile": 2},
-        "stt": {"provider": "local_command", "language": "pl"},
-    }), encoding="utf-8")
-    target.write_text(fl.dump_yaml({
-        "kanban": {"dispatch_in_gateway": True},
-        "stt": {"enabled": True, "provider": "local", "local": {"model": "base"}},
-    }), encoding="utf-8")
-    merge_host_config.main([str(fleet_cfg), str(target)])
-    out = fl.load_yaml(target)
-    assert out["kanban"] == {"dispatch_in_gateway": True, "max_in_progress": 3, "max_in_progress_per_profile": 2}
-    assert out["stt"]["provider"] == "local_command" and out["stt"]["enabled"] is True

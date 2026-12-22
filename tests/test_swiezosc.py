@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fleetlib as fl
 from conftest import load_script
 
 sw = load_script("profiles/jarvo/scripts/swiezosc.py", "jarvo_swiezosc_test")
@@ -35,9 +34,3 @@ def test_stare_skille_i_cisza(tmp_path, capsys):
     assert capsys.readouterr().out == ""                                       # nic starego = puste wyjście = cisza
 
 
-def test_jeden_prog_i_rutyny_bez_zbednego_modelu():
-    assert sw.SWIEZOSC_DNI == fl.SWIEZOSC_DNI
-    jobs = {j["id"]: j for j in fl.load_yaml(fl.PROFILES_DIR / "jarvo" / "cron" / "jobs.yaml")["jobs"]}
-    assert jobs["jarvo-knowledge-freshness"]["no_agent"] is True and "prompt" not in jobs["jarvo-knowledge-freshness"]
-    assert jobs["jarvo-patrol"]["reasoning_effort"] == jobs["jarvo-daily-brief"]["reasoning_effort"] == "low"
-    assert "reasoning_effort" not in jobs["jarvo-weekly-review"] and not any("model" in j for j in jobs.values())

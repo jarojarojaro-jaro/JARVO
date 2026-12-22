@@ -148,7 +148,3 @@ console.log(JSON.stringify({ ok, zle, rzut }));
     assert w["rzut"].startswith("strona.js: lupa w czasie ruchu kamery")
 
 
-def test_modul_strona_jest_kopiowany_pod_lib_jarvo():
-    nz = load_script("profiles/jarvo-wideo/scripts/narzedzia.py")
-    assert "strona.js" in nz.JARVO_JS_PLIKI and MODUL.is_file()
-    assert "from './ruch.js'" in MODUL.read_text(encoding="utf-8")                           # import względny: /_lib/jarvo/

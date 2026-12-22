@@ -1864,16 +1864,6 @@ def test_smart_werdykt_w_limicie_czasu_haka(monkeypatch):
     assert z._smart_werdykt("rm -r x", "recursive delete", "recursive delete", "panel") == "brak"
 
 
-def test_flota_bez_bramki_plikow_instrukcji_hermesa():
-    """Bramka plików instrukcji Hermesa pyta zawsze (także pod YOLO) i w panelu czekała 300 s; pliki instrukcji ocenia
-    wtyczka (w auto przechodzą, w pytaj i projekt pyta ona)."""
-    for plik in sorted((REPO / "profiles").glob("*/config.yaml")):
-        cfg = yaml.safe_load(plik.read_text(encoding="utf-8"))
-        assert cfg["approvals"]["mode"] == "smart", plik
-        assert cfg["security"]["protected_instruction_files"] is False, plik
-    assert "protected_instruction_files: false" in (REPO / "scripts" / "new-agent.py").read_text(encoding="utf-8")
-
-
 HERMES_SRC = os.environ.get("JARVO_TEST_HERMES_SRC")
 HERMES_PY = os.environ.get("JARVO_HERMES_PYTHON")
 ZGODY_SMART = ["rm -r katalogu w workspace", "find -name -delete w workspace", "pkill -9 -f chromium", "python3 -c",

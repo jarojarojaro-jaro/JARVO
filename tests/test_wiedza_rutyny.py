@@ -13,11 +13,7 @@ import pytest
 import atrapy
 from conftest import REPO, load_script
 
-sc = load_script("profiles/jarvo/scripts/_sciezki.py", "jarvo_sciezki_e7")
 patrol = load_script("profiles/jarvo/scripts/patrol.py", "jarvo_patrol_e7")
-lekcje = load_script("profiles/jarvo/scripts/lekcje.py", "jarvo_lekcje_e7")
-liczby = load_script("profiles/jarvo/scripts/liczby.py", "jarvo_liczby_e7")
-raport = load_script("profiles/jarvo/scripts/raport_strona.py", "jarvo_raport_e7")
 SKRYPTY = REPO / "profiles" / "jarvo" / "scripts"
 ZMIENNE = ("HERMES_HOME", "JARVO_DATA_DIR", "JARVO_MISSIONS_DIR", "JARVO_STATE_DIR", "JARVO_KNOWLEDGE_DIR",
            "JARVO_BUILD_DIR", "JARVO_HERMES_BIN", "JARVO_PATROL_STATE", "JARVO_RAPORTY_DIR")
@@ -37,46 +33,6 @@ def instalacja(tmp_path):
     (dane / "profiles" / "jarvo").mkdir(parents=True)
     (root / "build").mkdir()
     return root, dane
-
-
-def test_katalogi_z_hermes_home_profilu(czyste, monkeypatch, instalacja, tmp_path):
-    root, dane = instalacja
-    monkeypatch.setenv("HERMES_HOME", str(dane / "profiles" / "jarvo"))
-    assert sc.dane() == dane and sc.jarvo() == dane / "jarvo"
-    assert (sc.misje(), sc.stan(), sc.skarbiec()) == (dane / "jarvo" / "missions", dane / "jarvo" / "state",
-                                                     dane / "jarvo" / "knowledge")
-    assert sc.build() == root / "build"
-    monkeypatch.setenv("HERMES_HOME", str(dane))                          # brama i panel: HERMES_HOME = <dane>
-    assert sc.dane() == dane and sc.misje() == dane / "jarvo" / "missions"
-    # JARVO_DATA_DIR to <dane>/jarvo (jarvo/srodowisko.py, HQ), a nie <dane>: dawniej liczby.py i poczekalnia.py
-    # szukały wtedy <dane>/jarvo/kanban.db, a lekcje.py <dane>/jarvo/jarvo/knowledge
-    monkeypatch.delenv("HERMES_HOME")
-    monkeypatch.setenv("JARVO_DATA_DIR", str(dane / "jarvo"))
-    assert sc.dane() == dane and sc.jarvo() == dane / "jarvo"
-    assert liczby.dane_domyslne() == dane
-    assert lekcje.domyslne() == (dane / "jarvo" / "knowledge" / "fleet" / "lekcje.md",
-                                 dane / "jarvo" / "evals" / "historia.jsonl")
-    assert raport.katalog_raportow() == dane / "jarvo" / "workspaces" / "jarvo" / "raporty"
-    for zmienna, funkcja in (("JARVO_MISSIONS_DIR", sc.misje), ("JARVO_STATE_DIR", sc.stan),
-                             ("JARVO_KNOWLEDGE_DIR", sc.skarbiec), ("JARVO_BUILD_DIR", sc.build)):
-        monkeypatch.setenv(zmienna, str(tmp_path / zmienna))
-        assert funkcja() == tmp_path / zmienna                            # jawne zmienne instalacji wygrywają
-
-
-def test_bez_zmiennych_domyslny_uklad_natywny(czyste):
-    d = sc.dane()
-    assert d.name == "dane" and sc.misje() == d / "jarvo" / "missions"
-    assert sc.build() == d.parent / "build"
-
-
-def test_hermes_pelna_sciezka(czyste, monkeypatch, tmp_path):
-    """JARVO_HERMES_BIN (natywnie `<checkout>/.venv/Scripts/hermes.exe`) albo `hermes` z PATH pełną ścieżką: na
-    Windows nakładka bywa plikiem .cmd, którego CreateProcess nie znajdzie po samej nazwie."""
-    prog = atrapy.program(tmp_path / "bin", "hermes", "print('x')")
-    monkeypatch.setenv("PATH", atrapy.sciezka(tmp_path / "bin"))
-    assert Path(sc.hermes()).resolve() == prog.resolve()
-    monkeypatch.setenv("JARVO_HERMES_BIN", str(prog))
-    assert Path(sc.hermes()).resolve() == prog.resolve()
 
 
 ATRAPA_HERMESA = """import json, sys

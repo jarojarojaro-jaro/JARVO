@@ -8,12 +8,11 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use regex::Regex;
@@ -606,6 +605,20 @@ pub fn sprawdz_pliki(
     } else {
         Some(format!("{blad}. {rada}"))
     })
+}
+
+/// `<dane>/profiles/<agent>/config.yaml`.
+pub fn config_profilu(u: &Uklad, agent: &str) -> PathBuf {
+    zlacz_wiele(&u.dane, &["profiles", agent, "config.yaml"])
+}
+
+/// Zainstalowane profile, które mogą mieć serwer phone (jarvo i agenci z przydziałem).
+pub fn zainstalowane(u: &Uklad) -> Result<Vec<String>, Blad> {
+    let st = stan_telefonu(u);
+    Ok(profile_z_telefonem(&st)?
+        .into_iter()
+        .filter(|a| config_profilu(u, a).is_file())
+        .collect())
 }
 
 /// Karty `running` wszystkich tablic: `<dane>/kanban.db` (default) i `<dane>/kanban/boards/<tablica>/kanban.db`.

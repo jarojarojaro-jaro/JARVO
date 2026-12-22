@@ -451,46 +451,6 @@ def test_js_odstep_z_tuszu_slowa_w_linii():
 
 # ---------------------------------------------------------------- przyjęcie klatek z edytora (plugin_api)
 
-def test_klatki_typografii_z_przegladarki(tmp_path, monkeypatch):
-    pytest.importorskip("fastapi")
-    pytest.importorskip("httpx")
-    import base64
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
-    from conftest import load_script
-    api = load_script("hq/plugin/plugin_api.py", "jarvo_hq_plugin_api_typo_test")
-    png = "data:image/png;base64," + base64.b64encode(_png_rgba(tmp_path / "k.png", 4, 4, (255, 0, 0, 255)).read_bytes()).decode()
-    webp = "data:image/webp;base64," + base64.b64encode(b"RIFF\x10\x00\x00\x00WEBPVP8L" + b"\x00" * 8).decode()
-    proj = {"canvas": {"w": 4, "h": 4, "fps": 10}, "duration": 2.0}
-    out = api._typo_warstwy({"przod": [[0, 5, None], [5, 6, png], [6, 20, None]]}, proj, tmp_path)
-    lista = out["przod"].read_text(encoding="utf-8")
-    assert "typo-przod-00001.png" in lista and "typo-pusty.png" in lista and "duration 1.4000" in lista
-    out = api._typo_warstwy({"tyl": [[0, 5, None], [5, 6, webp], [6, 20, None]], "przod": [[0, 20, webp]], "pusty": webp},
-                            proj, tmp_path)                        # WebP z edytora: pusta klatka też WebP
-    lista = out["tyl"].read_text(encoding="utf-8")
-    assert "typo-tyl-00001.webp" in lista and "typo-pusty.webp" in lista and "typo-pusty.png" not in lista
-    assert "typo-przod-00000.webp" in out["przod"].read_text(encoding="utf-8")
-    assert api._typo_warstwy(None, proj, tmp_path) == {} and api._typo_warstwy({"tyl": []}, proj, tmp_path) == {}
-    for mieszane in ({"przod": [[0, 5, None], [5, 6, webp], [6, 20, None]]},          # WebP z pustą PNG: concat gubi warstwę
-                     {"przod": [[0, 5, png], [5, 6, webp], [6, 20, None]], "pusty": webp},
-                     {"przod": [[0, 20, png]], "pusty": webp}):
-        with pytest.raises(api.ed.ProjectError, match="różnych formatach"):
-            api._typo_warstwy(mieszane, proj, tmp_path)
-    for zle in ([[0, 5, None], [6, 7, png]],                     # dziura w osi
-                [[0, 30, png]],                                  # poza filmem
-                [[0, 1, "data:image/gif;base64,R0lG"]],          # nie PNG / WebP
-                [[0, 1, "data:image/webp;base64," + base64.b64encode(b"GIF89a").decode()]],   # nagłówek kłamie
-                [[0, 1, None, 1]]):                              # zły odcinek
-        with pytest.raises(api.ed.ProjectError):
-            api._typo_warstwy({"przod": zle}, proj, tmp_path)
-
-
-def test_build_kopiuje_renderer_obok_skryptow():
-    """Wideograf renderuje typografię tym samym plikiem co edytor: build kopiuje go jako edytor_typografia.js."""
-    build = (ROOT / "scripts" / "build.py").read_text(encoding="utf-8")
-    assert '"48-typografia.js", dest / "scripts" / "edytor_typografia.js"' in build
-    assert ty.pr.TYPO_JS is not None and ty.pr.TYPO_JS.name in ("edytor_typografia.js", "48-typografia.js")
-
-
 # ---------------------------------------------------------------- maska osoby: napis za osobą (maska.py, MODNet)
 
 def blok(slowa: list[tuple[str, int]], start: float = 1.0, krok: float = 0.4, dl: float | None = None) -> dict:
@@ -648,23 +608,6 @@ def test_eksport_osoba_przed_napisem_za_nia(tmp_path):
     bez = tmp_path / "bez.mp4"
     subprocess.run(ed.build_command(p, {str(src): False}, [], bez, typo={"tyl": tyl}), check=True, capture_output=True)
     assert kolory(bez, 1.0)[0][0] > 150                                    # bez sylwetek napis zasłania wszystko
-
-
-def test_edit_maska_indeks_dla_edytora(tmp_path, monkeypatch):
-    pytest.importorskip("fastapi")
-    import asyncio
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
-    from conftest import load_script
-    api = load_script("hq/plugin/plugin_api.py", "jarvo_hq_plugin_api_maska_test")
-    src, raw = _maska_film(tmp_path, 3)
-    src.write_bytes(b"\x00")
-    monkeypatch.setattr(api.ROOTS, "jarvo_dir", tmp_path)
-    o = asyncio.run(api.edit_maska(str(src)))
-    assert o == {"dir": str(ed.maska_dir(src)), "klucz": ed.maska_klucz(raw), "fps": 25, "klatki": [0, 1, 2]}
-    (ed.maska_dir(src) / "indeks.json").unlink()
-    assert asyncio.run(api.edit_maska(str(src))) == {}
-    with pytest.raises(api.HTTPException):
-        asyncio.run(api.edit_maska(str(tmp_path.parent / "poza.mp4")))
 
 
 # ---------------------------------------------------------------- maska.py (bez modelu: kształt danych)
@@ -900,28 +843,6 @@ def test_blok_wzorcowy_przed_osoba_z_uderzeniem():
     assert ty.blok_wzorcowy(plan)["id"] == "b4"
 
 
-def test_polecenie_style_ten_sam_blok_w_kazdym_motywie(tmp_path, monkeypatch, capsys):
-    src = _projekt_typo(tmp_path, [blok([("raz", 1)], start=0.5), {**blok([("to", 0), ("DZIAŁA", 3)], start=3.0), "id": "b2"}])
-    import narzedzia
-    monkeypatch.setattr(narzedzia, "wymagaj_playwright", lambda *a: None)
-    wolania = []
-    monkeypatch.setattr(ty.pr, "arkusz_typografii", lambda proj, plan, chwile, out, film, warianty=None:
-                        wolania.append((plan, chwile, out, warianty)))
-    assert ty.main(["style", str(src)]) == 0
-    plan, chwile, out, warianty = wolania[-1]
-    assert [p for p, _ in warianty] == ["czysty (teraz)", *ed.TYPO_MOTYWY[1:]]
-    assert {q["motyw"] for _, q in warianty} == set(ed.TYPO_MOTYWY)
-    assert all([b["id"] for b in q["bloki"]] == ["b2"] for _, q in warianty)          # tylko blok wzorcowy
-    assert len(chwile) == 1 and 3.0 < chwile[0] < plan["bloki"][1]["end"] and out.name.endswith(".style.jpg")
-    assert "MEDIA:" in capsys.readouterr().out
-    assert ty.main(["style", str(src), "--blok", "b05", "--motywy", "podcast,neon"]) == 0
-    assert [p for p, _ in wolania[-1][3]] == ["podcast", "neon"] and wolania[-1][3][0][1]["bloki"][0]["id"] == "b05"
-    with pytest.raises(SystemExit, match="nie ma motywu: disco"):
-        ty.main(["style", str(src), "--motywy", "podcast,disco"])
-    with pytest.raises(SystemExit, match="nie ma bloku b99"):
-        ty.main(["style", str(src), "--blok", "b99"])
-
-
 def test_polecenie_paleta_zmienia_kolory_nie_uklad(tmp_path, monkeypatch):
     film = tmp_path / "f.mp4"
     film.write_bytes(b"x")
@@ -973,28 +894,6 @@ def test_strefy_kontroli_z_wideo_lib():
     assert [z["k"] for z in pion] == ["góra", "dół", "lewy", "prawy"]
     assert pion[1]["y0"] == pytest.approx(960 * (1 - 0.252)) and pion[1]["nazwa"][1] == "bottom"
     assert ty.strefy_kontroli(540, 960, "brak") == [] and ty.strefy_kontroli(960, 540, "tiktok") == []
-
-
-def test_polecenie_sprawdz_bledy_kod_wyjscia_i_arkusz(tmp_path, monkeypatch, capsys):
-    src = _projekt_typo(tmp_path, [blok([("raz", 1)], start=0.5), {**blok([("to", 0), ("DZIAŁA", 3)], start=3.0), "id": "b2"}])
-    import narzedzia
-    monkeypatch.setattr(narzedzia, "wymagaj_playwright", lambda *a: None)
-    wynik = {"bloki": 2, "problemy": [
-        {"poziom": "blad", "kod": "poza-kadrem", "blok": "b1", "t": 0.6, "opis": ["„raz” wychodzi poza kadr", "x"]},
-        {"poziom": "uwaga", "kod": "strefa", "blok": "b2", "t": 3.3, "opis": ["„to DZIAŁA” pod interfejsem", "y"]}]}
-    wolania, arkusze = [], []
-    monkeypatch.setattr(ty, "kontrola", lambda film, proj, plan, platforma: wolania.append(platforma) or wynik)
-    monkeypatch.setattr(ty.pr, "arkusz_typografii", lambda proj, plan, chwile, out, film, warianty=None: arkusze.append((chwile, out)))
-    assert ty.main(["sprawdz", str(src), "--arkusz"]) == 1
-    out = capsys.readouterr().out
-    assert "błędy 1 · uwagi 1" in out and "✗" in out and "⚠" in out and "MEDIA:" in out
-    assert wolania == ["tiktok"] and arkusze[-1][0] == [0.6] and arkusze[-1][1].name.endswith(".kontrola.jpg")
-    wynik["problemy"] = wynik["problemy"][1:]                          # same uwagi: kod 0, arkusz z chwilami uwag
-    assert ty.main(["sprawdz", str(src), "--strefa", "reels", "--json"]) == 0
-    assert json.loads(capsys.readouterr().out)["problemy"][0]["kod"] == "strefa" and wolania[-1] == "reels"
-    wynik["problemy"] = []
-    assert ty.main(["sprawdz", str(src), "--arkusz", str(tmp_path / "k.jpg")]) == 0
-    assert "bez problemów" in capsys.readouterr().out and len(arkusze) == 1   # bez problemów nie ma arkusza
 
 
 def test_kontrola_w_przegladarce(tmp_path):

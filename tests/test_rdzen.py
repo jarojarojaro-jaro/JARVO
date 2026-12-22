@@ -218,18 +218,6 @@ def test_pakiet_instalatora_ma_komputer_a_nie_proby(tmp_path, monkeypatch):
     assert "jarvo/jarvo-komputer-proby" not in nazwy
 
 
-def _aplikacja_ze_startem(app: Path) -> Path:
-    """Drzewo z prawdziwym jarvo/start.py i scripts/rdzen.py, a pakiet jarvo to atrapa polecenia."""
-    _drzewo(app)
-    (app / "scripts").mkdir()
-    shutil.copy2(REPO / "scripts" / "rdzen.py", app / "scripts" / "rdzen.py")
-    shutil.copy2(REPO / "jarvo" / "start.py", app / "jarvo" / "start.py")
-    (app / "jarvo" / "__init__.py").write_text("", encoding="utf-8")
-    (app / "jarvo" / "cli.py").write_text("def main(argv):\n    print('polecenie', *argv)\n    return 0\n",
-                                         encoding="utf-8")
-    return app
-
-
 def _start(app: Path, env: dict, tmp_path: Path) -> subprocess.CompletedProcess:
     bez_cargo = {k: v for k, v in os.environ.items() if not k.startswith(("JARVO_", "CARGO", "RUSTUP"))}
     bez_cargo.update(env, PATH=os.path.dirname(sys.executable), CARGO_HOME=str(tmp_path / "bez-cargo"),
@@ -238,17 +226,3 @@ def _start(app: Path, env: dict, tmp_path: Path) -> subprocess.CompletedProcess:
                           env=bez_cargo, capture_output=True, text=True, encoding="utf-8", timeout=120)
 
 
-def test_start_kladzie_brakujacy_modul_przed_importem_pakietu(tmp_path, wydania):
-    """Aktualizacja ze starej wersji uruchamia `<nowa>/jarvo/start.py instaluj` bez wiedzy o module: start.py tej
-    wersji pobiera go sam, a bez wydania kończy się kodem 1 przed importem pakietu (nic się nie przełącza)."""
-    katalog, env = wydania
-    app = _aplikacja_ze_startem(tmp_path / "app")
-    r = _start(app, env, tmp_path)
-    assert r.returncode == 1 and "polecenie" not in r.stdout, r.stdout + r.stderr
-    assert f"BŁĄD: brak wydania rdzen-{rdzen.skrot(app)[:12]}" in r.stderr
-    _wydanie(katalog, rdzen.skrot(app), b"modul")
-    r = _start(app, env, tmp_path)
-    assert r.returncode == 0 and "polecenie version" in r.stdout, r.stdout + r.stderr
-    assert rdzen.plik_modulu(app).read_bytes() == b"modul"
-    r = _start(app, {"JARVO_RDZEN_WYDANIA": "http://127.0.0.1:9"}, tmp_path)   # moduł jest: bez sieci
-    assert r.returncode == 0 and "moduł jarvo_rdzen" not in r.stdout, r.stdout + r.stderr

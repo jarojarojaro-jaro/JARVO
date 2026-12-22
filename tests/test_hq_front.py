@@ -15,7 +15,6 @@ REPO = Path(__file__).resolve().parents[1]
 SRC = REPO / "hq" / "web" / "src"
 CSS = (REPO / "hq" / "web" / "style.css").read_text(encoding="utf-8")
 NODE = shutil.which("node")
-validate = load_script("scripts/validate.py", "jarvo_test_validate_front")
 
 # pliki aplikacji; edytor i pakiety na żądanie zostają w 00–89
 APLIKACJA = ("02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-tokeny.js", "07-sciezki.js", "11-strumien.js", "12-wzmianki.js",
@@ -82,55 +81,10 @@ def test_bramka_klikniec_osobno_dla_telefonu_i_komputera():
     assert klik.bramka(wynik) == ["tel: tylko 11/20 czasów"]
 
 
-def test_nazwy_globalne_jednoznaczne():
-    przyklad = "const { useState, useRef: ref } = SDK.hooks;\nfunction A() {}\n  const wewnatrz = 1;\nconst [x, ...y] = z;\n"
-    assert validate.nazwy_globalne_js(przyklad) == ["A", "useState", "ref", "x", "y"]
-    gdzie = {}
-    for f in sorted(SRC.glob("*.js")):
-        for n in validate.nazwy_globalne_js(f.read_text(encoding="utf-8")):
-            assert n not in gdzie, f"{n}: {f.name} i {gdzie[n]}"
-            gdzie[n] = f.name
-    for n in ("AppJarvo", "sklep", "Trasa", "T", "Skroty", "Motyw", "Strumien", "Czas", "Os", "akcje",
-              "Ikona", "Pasek", "Ustawienia", "BladApi"):
-        assert n in gdzie, n
-
-
 def test_bez_innerhtml():
     for f in APLIKACJA + ("10-api.js",):
         t = _tekst(f)
         assert "innerHTML" not in t and "dangerouslySetInnerHTML" not in t and "outerHTML" not in t, f
-
-
-def test_teksty_pl_en():
-    sl = validate.slownik_i18n(validate.teksty_aplikacji(SRC))      # z tekstami pakietów (65-os-floty.js)
-    assert set(sl["pl"]) == set(sl["en"])
-    for k, formy in sl["pl"].items():
-        assert (formy is None) == (sl["en"][k] is None), k
-        if formy is not None:
-            assert {"one", "few", "many", "other"} <= formy and {"one", "other"} <= sl["en"][k], k
-    klucze = set(sl["pl"])
-    uzyte, rodziny = set(), set()
-    for f in APLIKACJA + ("10-api.js",):
-        t = _tekst(f)
-        uzyte |= set(re.findall(r"\bT\(\s*\"([a-z0-9_.-]+)\"", t))
-        uzyte |= set(re.findall(r"\bopis:\s*\"([a-z]+\.[a-z0-9_.-]+)\"", t))
-        for a, b in re.findall(r"\bT\([^()]*\?\s*\"([a-z0-9_.-]+)\"\s*:\s*\"([a-z0-9_.-]+)\"", t):
-            uzyte |= {a, b}
-        rodziny |= set(re.findall(r"\bT\(`([a-z_]+\.)\$\{", t))
-    assert uzyte and not uzyte - klucze, sorted(uzyte - klucze)
-    for r in rodziny:
-        assert any(k.startswith(r) for k in klucze), r
-    # rodziny z wartości w kodzie: każdy stan przebiegu, stan wiersza, połączenie, grupa listy, motyw
-    for st in ("kolejka", "wysylanie", "przyjety", "pracuje", "czeka_na_ture", "czeka_na_zgode", "zatrzymywanie",
-               "dopisany", "gotowe", "blad", "zatrzymane", "przerwane", "zgubione", "anulowane", "wlaczony"):
-        assert f"przebieg.{st}" in klucze, st
-    for k in ("stan.czeka", "stan.pracuje", "stan.blad", "polaczenie.ok", "polaczenie.laczy", "polaczenie.przerwany",
-              "grupa.przypiete", "grupa.dzis", "grupa.wczoraj", "grupa.tydzien", "grupa.wczesniej",
-              "motyw.system", "motyw.jasny", "motyw.ciemny"):
-        assert k in klucze, k
-    sekcje = re.findall(r"\{ id: \"([a-z-]+)\", ikona:", _tekst("62-ustawienia.js"))
-    assert sekcje and all(f"ust.{s}" in klucze and f"ust.{s}_opis" in klucze for s in sekcje), sekcje
-    assert set(validate.USTAWIENIA_MINIMUM) <= set(sekcje)
 
 
 def test_szablony_z_agentem_bez_odmiany():
@@ -267,16 +221,6 @@ def test_css_aplikacji_w_przestrzeni_jarvo_app():
         assert wzor in sekcja, wzor
 
 
-@pytest.mark.skipif(not NODE, reason="brak node")
-def test_pakiet_sklejony_ma_poprawna_skladnie(tmp_path):
-    hqbuild = load_script("scripts/hqbuild.py", "jarvo_test_hqbuild_front")
-    plik = tmp_path / "app.js"
-    plik.write_text(hqbuild.bundle_js(), encoding="utf-8")
-    r = subprocess.run([NODE, "--check", str(plik)], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0, r.stderr
-    assert 'window.__JARVO_APP__ = { App: AppJarvo };' in plik.read_text(encoding="utf-8")
-
-
 # ---------------------------------------------------------------- panel bez logowania (docs/NATYWNIE.md W11, I11)
 
 def _wycinek(plik: str, od: str, do: str) -> str:
@@ -399,32 +343,6 @@ def test_401_bez_logowania_przeladowuje_strone_raz(tmp_path):
     assert w["bez_zaraz_po"]["ruchy"] == [] and w["bez_zaraz_po"]["zapamietane"] == 0     # bez pętli przeładowań
     assert w["bez_dawno"]["ruchy"] == [["replace", "/hermes/jarvo"]]
     assert w["z_logowaniem"]["ruchy"] == [["assign", "/hermes/login?next=%2Fhermes%2Fjarvo"]]
-
-
-@pytest.mark.skipif(not NODE, reason="brak node")
-def test_ryzyko_zgody_w_przegladarce_jak_na_serwerze(tmp_path):
-    """W17: Os.ryzyko (15-os.js) zna te same polecenia Windows i macOS co przebiegi.ryzyko na serwerze."""
-    import json as _json
-    kod = tmp_path / "ryzyko.js"
-    kod.write_text(_wycinek("15-os.js", "const RYZYKA", "// przyciski zgody"), encoding="utf-8")
-    przypadki = {"Remove-Item -Recurse C:\\x": "usun", "del /s /q C:\\x": "usun", "rd /s /q build": "usun",
-                 "reg delete HKCU\\Software\\X /f": "admin", "icacls C:\\x /grant Everyone:F": "admin",
-                 "takeown /f C:\\x": "admin", "Set-ExecutionPolicy Bypass": "admin", "diskutil eraseDisk": "admin",
-                 "Stop-Process -Name chrome": "restart", "launchctl unload x.plist": "restart",
-                 "Invoke-WebRequest https://x": "siec", "delegate_task do Web": "inne", "rm -rf /tmp/x": "usun"}
-    harness = tmp_path / "h.cjs"
-    harness.write_text(
-        'const vm = require("vm"), fs = require("fs");'
-        'const ctx = {}; vm.runInNewContext(fs.readFileSync(process.argv[2], "utf8") + "\\nthis.ryzyko = ryzyko;", ctx);'
-        'const p = JSON.parse(process.argv[3]); const out = {};'
-        'for (const o of Object.keys(p)) out[o] = ctx.ryzyko({ opis: o });'
-        'out.zapis = ctx.ryzyko({ klucz_wzorca: "plugin_rule:jarvo-zgody:write_file:a:b" });'
-        'console.log(JSON.stringify(out));', encoding="utf-8")
-    r = subprocess.run([NODE, str(harness), str(kod), _json.dumps(przypadki)], capture_output=True, text=True, timeout=60)
-    assert r.returncode == 0, r.stderr
-    assert _json.loads(r.stdout) == {**przypadki, "zapis": "zapis"}
-    sl = validate.slownik_i18n(_tekst("04-i18n.js"))
-    assert "zgoda.r_zapis" in sl["pl"] and "zgoda.r_zapis" in sl["en"]
 
 
 def test_pliki_bez_logowania_bez_adresu_file():

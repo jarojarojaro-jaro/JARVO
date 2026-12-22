@@ -12,8 +12,6 @@ from pathlib import Path
 
 import pytest
 
-from jarvo import programy_floty
-
 REPO = Path(__file__).resolve().parents[1]
 SKRYPT = REPO / "infra" / "bin" / "jarvo-model"
 POSIX_TYLKO = pytest.mark.skipif(os.name == "nt", reason="atrapy hermes/python jako skrypty sh")
@@ -222,30 +220,6 @@ def test_izolacja_srodowiska_i_hermes_home(instalacja, tmp_path):
     for zabroniona in ("HERMES_KANBAN_TASK", "HERMES_KANBAN_GOAL_MODE", "HERMES_SESSION_SOURCE",
                        "HERMES_QUIET_TURN_REPORT_FILE", "FORCE_COLOR"):
         assert zabroniona not in env_linie
-
-
-@POSIX_TYLKO
-def test_uruchomienie_przez_bin_floty_bez_jarvo_root(instalacja, monkeypatch, capsys):
-    """Przez programy_floty.uruchom skrypt leży w <program>/app/<rev>/infra/bin/jarvo-model: bez JARVO_ROOT
-    nadal musi znaleźć <program>/current.json kilka poziomów wyżej."""
-    root, _ = instalacja
-    program = root / "program"
-    app = program / "app" / "rev123"
-    cel = app / "infra" / "bin" / "jarvo-model"
-    cel.parent.mkdir(parents=True)
-    cel.write_text(SKRYPT.read_text(encoding="utf-8"), encoding="utf-8")
-    cel.chmod(0o755)
-    biez = json.loads((program / "current.json").read_text(encoding="utf-8"))
-    biez["app"] = str(app)
-    (program / "current.json").write_text(json.dumps(biez), encoding="utf-8")
-    bin_floty = program / "bin-floty"
-    bin_floty.mkdir()
-    monkeypatch.delenv("JARVO_ROOT", raising=False)
-    monkeypatch.delenv("JARVO_HERMES_SRC", raising=False)
-    monkeypatch.setattr(sys, "argv", [str(bin_floty / "jarvo-model")])
-    kod = programy_floty.uruchom("jarvo-model", ["--lista"])
-    assert kod == 0
-    assert "openai-codex: gpt-6.3-astra" in capsys.readouterr().out
 
 
 def test_windows_sciezki_scripts_exe_i_utf8(tmp_path, monkeypatch):

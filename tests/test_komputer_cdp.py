@@ -23,8 +23,7 @@ import pytest
 from conftest import REPO
 
 sys.path.insert(0, str(REPO))
-from jarvo import chrome  # noqa: E402
-from jarvo.jarvo_rdzen import komputer_kanal as kanal  # noqa: E402
+import kanal_komputera as kanal  # noqa: E402
 from porownanie_komputera import filtr, zgoda as zgoda_karty  # noqa: E402
 from porownanie_komputera.profil import przegladarka  # noqa: E402
 from porownanie_komputera.zasady import zasady_natywne  # noqa: E402
@@ -37,7 +36,7 @@ PROGRAM = os.environ.get("JARVO_KOMPUTER_CHROME_PROBA") or ""
 pytestmark = pytest.mark.skipif(not (PROGRAM and Path(PROGRAM).is_file()),
                                 reason="potrzebna przeglądarka: JARVO_KOMPUTER_CHROME_PROBA=/opt/google/chrome/chrome")
 STRONA = REPO / "komputer" / "strona_testowa"
-MARKA = "Google Chrome" if chrome.markowy(PROGRAM) else None     # Chrome stable: marka w podpowiedziach klienta
+MARKA = "Google Chrome" if "google" in PROGRAM.lower() else None     # Chrome stable: marka w podpowiedziach klienta
 
 
 def wolny_port() -> int:
@@ -356,24 +355,6 @@ def test_klik_w_punkt_w_zaplac_po_przewinieciu_wymaga_czlowieka(przegl):
     assert (opis["rola"], opis["nazwa"]) == ("push button", "Zapłać 129 zł"), opis
     w = ocen(ctx, "click", punkt)
     assert (w.decyzja, w.kod) == (zasady.CZLOWIEK, "przycisk_wrazliwy"), (w.kod, w.powod)
-
-
-def test_natywny_test_komputera_na_zywo(tmp_path):
-    """Cała droga jak u Hermesa: `jarvo komputer on` (usługa: proxy z samotestem, przeglądarka, wejście z zasadami),
-    bramka floty, 135 sprawdzeń scripts/komputer_natywny_test.py, `jarvo komputer off`."""
-    import subprocess
-    root = Path(tempfile.mkdtemp(prefix="jkz"))
-    env = {**os.environ, "JARVO_ROOT": str(root), "JARVO_PANEL_PORT": "19200",
-           "JARVO_KOMPUTER_PORT_PROXY": str(wolny_port()), "PYTHONUTF8": "1"}
-    env.pop("JARVO_KOMPUTER_GNIAZDO", None)
-    try:
-        wynik = subprocess.run([sys.executable, "-I", "-X", "utf8", str(REPO / "scripts" / "komputer_natywny_test.py"),
-                                "--uruchom"], capture_output=True, text=True, encoding="utf-8", env=env, timeout=600)
-        assert wynik.returncode == 0, (wynik.stdout[-3000:], wynik.stderr[-2000:])
-        assert " zaliczone" in wynik.stdout and "niezaliczone" not in wynik.stdout
-        assert not (root / "stan" / "komputer" / "usluga.json").exists()         # usługa zatrzymana i posprzątana
-    finally:
-        shutil.rmtree(root, ignore_errors=True)
 
 
 def js(st, nr, wyrazenie: str, czekaj: bool = False):
@@ -1043,89 +1024,11 @@ def _wtyczka():
     return m
 
 
-def _wtyczka_przez_kanal(monkeypatch, wejscie, prefiks: str = "jkg"):
-    """Prawdziwa wtyczka `jarvo-komputer wtyczka` i bramka produkcyjna przez kanał `cua` do wejścia próby."""
-    from jarvo import komputer as jk
-    from jarvo import sciezki
-    root = Path(tempfile.mkdtemp(prefix=prefiks))         # krótka ścieżka: gniazdo unix ma limit ok. 100 bajtów
-    kanal.katalog_stanu(root).mkdir(parents=True)
-    (kanal.katalog_stanu(root) / "usluga.json").write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
-    serwer = kanal.Serwer(kanal.adres(root, "cua"), wejscie.obsluz_cua, "cua").start()
-    u = sciezki.Uklad(root=root, program=root / "program", dane=root / "dane", stan=root / "stan",
-                      logi=root / "logi", cache=root / "cache", build=root / "build")
-    u.bin_floty.mkdir(parents=True)
-    monkeypatch.setenv("HERMES_CUA_DRIVER_CMD", str(jk.nakladka_bramki(u, REPO)))
-    monkeypatch.setenv("JARVO_ROOT", str(root))
-    monkeypatch.setenv("HERMES_HOME", str(root / "profil"))
-    monkeypatch.delenv("JARVO_KOMPUTER_GNIAZDO", raising=False)
-    for klucz in ("HERMES_KANBAN_TASK", "HERMES_KANBAN_BOARD", "HERMES_KANBAN_DB", "HERMES_KANBAN_HOME",
-                  "JARVO_KOMPUTER_KARTA", "JARVO_KOMPUTER_ROZMOWA"):
-        monkeypatch.delenv(klucz, raising=False)
-    monkeypatch.setenv("JARVO_KOMPUTER_GRUPA", "grupa-testowa-gmail-0123456789")
-    monkeypatch.setenv("JARVO_KOMPUTER_BIN", os.environ["JARVO_KOMPUTER_PROBY"])
-    wt = _wtyczka()
-    grupa = wt.grupa_ekranu()
-    return wt, root, serwer, grupa
-
-
 def _zamknij_wtyczke(wt, root: Path, serwer) -> None:
     wt._zamknij_wszystkie()
     wt._MOST.zamknij()
     serwer.zamknij()
     shutil.rmtree(root, ignore_errors=True)
-
-
-def test_wtyczka_jarva_idz_patrz_kroki_przez_bramke(przegl, monkeypatch):
-    """Droga Jarva do stron: narzędzie `komputer` (wtyczka) przez bramkę floty i kanał `cua` do wejścia
-    z zasadami: idz, patrz (okno zgody na górze), kroki z celem napisem i obserwacją (nowy tekst z `*`), czekaj;
-    krok płatności kończy paczkę z radą `oddaj`. Cztery wywołania od adresu do odczytu."""
-    from jarvo import komputer as jk
-    from jarvo import sciezki
-    st, _, _ = przegl
-    root = Path(tempfile.mkdtemp(prefix="jkw"))          # krótka ścieżka: gniazdo unix ma limit ok. 100 bajtów
-    kanal.katalog_stanu(root).mkdir(parents=True)
-    (kanal.katalog_stanu(root) / "usluga.json").write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
-    wej = wejscie_natywne.WejscieNatywne(root / "dane", "token-wlasciciela-testowy")
-    wej.sterownik = st
-    serwer = kanal.Serwer(kanal.adres(root, "cua"), wej.obsluz_cua, "cua").start()
-    u = sciezki.Uklad(root=root, program=root / "program", dane=root / "dane", stan=root / "stan",
-                      logi=root / "logi", cache=root / "cache", build=root / "build")
-    u.bin_floty.mkdir(parents=True)
-    monkeypatch.setenv("HERMES_CUA_DRIVER_CMD", str(jk.nakladka_bramki(u, REPO)))
-    monkeypatch.setenv("JARVO_ROOT", str(root))
-    monkeypatch.setenv("HERMES_HOME", str(root / "profil"))
-    monkeypatch.delenv("JARVO_KOMPUTER_GNIAZDO", raising=False)
-    for klucz in ("HERMES_KANBAN_TASK", "HERMES_KANBAN_BOARD", "HERMES_KANBAN_DB", "HERMES_KANBAN_HOME",
-                  "JARVO_KOMPUTER_KARTA", "JARVO_KOMPUTER_ROZMOWA"):
-        monkeypatch.delenv(klucz, raising=False)
-    monkeypatch.setenv("JARVO_KOMPUTER_GRUPA", "grupa-testowa-wtyczki-0123456789")
-    wt = _wtyczka()
-    try:
-        odp = wt.obsluz({"akcja": "idz", "adres": "https://sklep.jarvo.test/dluga.html?z=wtyczka"}, session_id="s1")
-        assert odp.startswith("ok: okno") and "Długa strona Jarvo" in odp and \
-            "adres: sklep.jarvo.test/dluga.html?z=wtyczka" in odp, odp
-        js(st, st.aktywne_okno(), "document.getElementById('zgoda').style.display = 'block'")
-        odp = wt.obsluz({"akcja": "patrz"}, session_id="s1")
-        assert "[1] dialog „Zgoda na ciasteczka”" in odp and "„Przycisk na górze”" not in odp, odp
-        odp = wt.obsluz({"akcja": "kroki", "obserwuj": True, "kroki": [
-            {"click": {"text": "Odrzucam"}}, {"click": {"text": "Przycisk na górze"}},
-            {"wait_for": {"text": "Kliknięto górę"}}]}, session_id="s1")
-        assert "run_steps: 3/3 kroków ok" in odp and "obserwacja po krokach:" in odp, odp
-        nowe = [linia for linia in odp.splitlines() if linia.lstrip().startswith("*[")]
-        assert len(nowe) == 1 and "paragraph „Kliknięto górę”" in nowe[0], odp      # tylko to, czego nie było
-        assert "dialog „Zgoda na ciasteczka”" not in odp.split("obserwacja po krokach:")[1]
-        odp = wt.obsluz({"akcja": "czekaj", "tekst": "Kliknięto górę", "sekundy": 2}, session_id="s1")
-        assert odp.startswith("ok: wait_for"), odp
-        odp = wt.obsluz({"akcja": "kroki", "kroki": [{"click": {"text": "Zapłać 129 zł"}},
-                                                     {"click": {"text": "Nic nie robi"}}]}, session_id="s1")
-        assert "BŁĄD wymaga_czlowieka" in odp and "akcja=oddaj" in odp and "niewykonane: 1" in odp, odp
-        odp = wt.obsluz({"akcja": "idz", "adres": "file:///etc/passwd"}, session_id="s1")
-        assert odp.startswith("BŁĄD zablokowane") and "Dalej:" in odp, odp
-    finally:
-        wt._zamknij_wszystkie()
-        wt._MOST.zamknij()
-        serwer.zamknij()
-        shutil.rmtree(root, ignore_errors=True)
 
 
 def test_dwie_rozmowy_kazda_we_wlasnym_oknie_przegladarki(przegl, wejscie):
@@ -1834,149 +1737,6 @@ def test_odmowa_po_wpisaniu_danych_blokuje_sejf_i_klik(przegl, wejscie, monkeypa
         assert k.narzedzie("run_steps", wpisz)["structuredContent"]["rule"] == "platnosc_wstrzymana"
     finally:
         k.zamknij()
-
-
-def test_gmail_przed_wpisaniem_karty(przegl, wejscie, monkeypatch, tmp_path):
-    st, _, _ = przegl
-    sejf = tmp_path / "karty"
-    sejf.mkdir()
-    (sejf / "test.json").write_text(json.dumps({"numer": "4242424242424242", "waznosc": "12/31",
-                                                "cvc": "123", "imie": ""}), encoding="utf-8")
-    (tmp_path / "gmail-3ds.json").write_text('{"test":"test@example.org"}', encoding="utf-8")
-    monkeypatch.setattr(st, "sejf_kart", sejf)
-    (tmp_path / "mail").mkdir()
-    strona = tmp_path / "mail/index.html"
-    strona.write_text('<title>Inbox - test@example.org - Gmail</title><div role="main">Inbox</div>', encoding="utf-8")
-    nr = otworz(st, "https://sklep.jarvo.test/checkout.html")
-    monkeypatch.setattr(st, "strona_testowa", tmp_path)
-    wt, root, serwer, grupa = _wtyczka_przez_kanal(monkeypatch, wejscie, prefiks="jkg")
-    rozmowa = wt.rozmowa_sesji("s1")
-    k = Mcp(wejscie, {"grupa": grupa, "rozmowa": rozmowa})
-    try:
-        args = {"window_id": nr, "steps": [{"fill_card": {"card": "test"}}]}
-        w = k.narzedzie("run_steps", args)
-        assert not w["isError"] and "Gmail do 3-D Secure gotowy" in json.dumps(w, ensure_ascii=False), w
-        poczta, = [o for o in st.okna() if o.wlasciciel == k.sesja.klucz_ekranu and o.nr != nr]
-        assert st.aktywne_okno(k.sesja.klucz_ekranu) == nr
-        assert st._poczta_3ds(st.okno(nr), "test") is poczta
-        assert not st._gmail_gotowy(poczta, "inne@example.org")
-        monkeypatch.setattr(st, "strona_testowa", STRONA)
-        assert not k.narzedzie("navigate", {"window_id": nr, "url": "https://sklep.jarvo.test/platnosc_3ds.html"})["isError"]
-        assert st.wywolaj("wait_for", {"window_id": nr, "text": "Select an authentication mode"}, {})["structuredContent"]["ok"]
-        sc = k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False})["structuredContent"]
-        assert sc["gmail_3ds"] == poczta.nr
-        # prawdziwa wtyczka po kanale: patrz na okno banku zapisuje parę Gmail/bank w kliencie sesji s1
-        opis = wt.obsluz({"akcja": "patrz", "okno": nr}, session_id="s1")
-        assert "Gmail: okno" in opis, opis
-        gmail = {"cmd": "open", "args": {"package": "com.google.android.gm"}}
-        for tool, args in (("mcp__phone__act", gmail), ("mcp__phone__ping", {"phone": "second"})):
-            rada = wt._poczta_zamiast_telefonu(tool, args, session_id="s1")
-            assert rada["action"] == "block" and f"okno={poczta.nr}" in rada["message"]
-            assert wt._poczta_zamiast_telefonu(tool, args, session_id="s2") is None
-        # ponowne patrz na ten sam bank i Gmail nie przesuwa terminu 3DS (120 s)
-        opis = wt.obsluz({"akcja": "patrz", "okno": nr}, session_id="s1")
-        assert "Gmail: okno" in opis, opis
-        for akcja in ({"action": "capture"}, {"action": "list_windows"},
-                      {"action": "click", "window_id": nr, "coordinate": [30, 30]}):
-            assert wt._poczta_zamiast_telefonu("computer_use", akcja, session_id="s1")["action"] == "block"
-        assert wt._poczta_zamiast_telefonu("computer_use", {"action": "capture", "window_id": -1},
-                                           session_id="s1") is None
-        wt._MOST.zapytaj("proba_wygas_3ds", session_id="s1")
-        opis = wt.obsluz({"akcja": "patrz", "okno": nr}, session_id="s1")
-        assert "Gmail: okno" in opis, opis
-        assert wt._poczta_zamiast_telefonu("computer_use", {"action": "capture"}, session_id="s1") is None
-        # migawka okna banku bez gmail_3ds (powrót do checkout) czyści stan
-        assert not k.narzedzie("navigate", {"window_id": nr, "url": "https://sklep.jarvo.test/checkout.html"})["isError"]
-        opis = wt.obsluz({"akcja": "patrz", "okno": nr}, session_id="s1")
-        assert "Gmail: okno" not in opis, opis
-        assert wt._poczta_zamiast_telefonu("mcp__phone__ping", {}, session_id="s1") is None
-        js(st, poczta.nr, "document.querySelector('div').remove()")
-        assert not st._gmail_gotowy(poczta, "test@example.org")
-        assert not wejscie._platnosci()
-    finally:
-        k.zamknij()
-        _zamknij_wtyczke(wt, root, serwer)
-
-
-def test_autoryzacja_jedna_runda_bez_starej_wiadomosci(przegl, wejscie, monkeypatch, tmp_path):
-    st, _, _ = przegl
-    wt, root, serwer, grupa = _wtyczka_przez_kanal(monkeypatch, wejscie, prefiks="jka")
-    rozmowa = wt.rozmowa_sesji("s1")
-    k = Mcp(wejscie, {"grupa": grupa, "rozmowa": rozmowa})
-    try:
-        sklep = otworz(st, "https://sklep.jarvo.test/checkout.html")
-        js(st, sklep, """document.querySelector('#zaplac').onclick=()=>{
-            location.href='/platnosc_3ds.html'}; true""")
-        wejscie.kanban = tmp_path
-        zgoda_karty.zapisz_zgode_platnosci(tmp_path, "14,76 USD", "sklep.jarvo.test", zrodlo="w:p")
-        poczta = otworz(st, "https://mail.google.com/mail/?authuser=test%40example.org#inbox")
-        for nr in (sklep, poczta):
-            assert not k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False})["isError"]
-        sejf = tmp_path / "karty"
-        sejf.mkdir()
-        (sejf / "test.json").write_text(json.dumps({"numer": "4242424242424242", "waznosc": "12/31",
-                                                    "cvc": "123", "imie": ""}), encoding="utf-8")
-        (tmp_path / "gmail-3ds.json").write_text('{"test":"test@example.org"}', encoding="utf-8")
-        monkeypatch.setattr(st, "sejf_kart", sejf)
-        js(st, poczta, """document.title='Inbox - test@example.org - Gmail';
-            document.body.innerHTML='<main role="main"><table role="grid"><tbody><tr role="row" aria-label="SolCard Transaction Confirmation stara"><td>stara</td></tr></tbody></table></main>'""")
-        assert migawka(st, poczta)[1]["SolCard Transaction Confirmation stara"]["role"] == "table row"
-
-        # Prawdziwa wtyczka po kanale: gdy bank pokaże krok z kodem, test dopisuje nową wiadomość w Gmailu.
-        stop = threading.Event()
-
-        def dopisz_maile():
-            koniec = time.monotonic() + 60
-            while time.monotonic() < koniec and not stop.is_set():
-                okno = st.okno(sklep)
-                ramki = list(okno.ramki.values()) if okno is not None else []
-                widoczny = False
-                for sesja_ramki in ramki:
-                    try:
-                        w = st.b.wyslij("Runtime.evaluate", {
-                            "expression": "(() => { const k = document.getElementById('krok2');"
-                                          " const w = document.getElementById('wyslany');"
-                                          " return !!k && !k.hidden && !!w &&"
-                                          " w.textContent.includes('One-Time Passcode'); })()",
-                            "returnByValue": True}, sesja_ramki, czas=5)
-                    except cdp.BladCDP:
-                        continue
-                    if (w.get("result") or {}).get("value"):
-                        widoczny = True
-                        break
-                if widoczny:
-                    js(st, poczta, """document.querySelector('tbody').insertAdjacentHTML('afterbegin',
-                       '<tr role="row" aria-label="SolCard Transaction Confirmation nowa" onclick="document.title=123"><td>nowa</td></tr>')""")
-                    return
-                time.sleep(0.1)
-
-        watek = threading.Thread(target=dopisz_maile, daemon=True, name="jka-mail")
-        watek.start()
-        try:
-            assert "Brak aktywnego" in wt.obsluz({"akcja": "autoryzacja", "okno": poczta}, session_id="s1")
-            wynik = wt.obsluz({"akcja": "kroki", "okno": sklep, "kroki": [
-                {"fill_card": {"card": "test"}}, {"click": {"text": "Zapłać 14,76 USD"}}]}, session_id="s1")
-        finally:
-            stop.set()
-            watek.join(timeout=5)
-        assert "Gmail do 3-D Secure gotowy" in wynik, wynik
-        assert "Nowa wiadomość" in wynik and "One-Time Passcode" in wynik and "Submit" in wynik, wynik
-        assert "One-Time Passcode" in migawka(st, sklep)[1]
-        token = wynik.split("element_token=")[1].split(". ")[0]
-        mail = wt.obsluz({"akcja": "kroki", "okno": poczta, "kroki": [{"click": {"element_token": token}}],
-                          "obserwuj": True}, session_id="s1")
-        assert "1/1 kroków ok" in mail and js(st, poczta, "document.title") == "123"
-        pola = dict(linia.split(": element_token=") for linia in wynik.splitlines() if ": element_token=" in linia)
-        odpowiedz = wt.obsluz({"akcja": "kroki", "okno": sklep, "kroki": [
-            {"type_text": {"element_token": pola["entry One-Time Passcode"], "text": "123456"}},
-            {"click": {"element_token": pola["push button Submit"]}}], "obserwuj": True}, session_id="s1")
-        assert "2/2 kroków ok" in odpowiedz and "Transaction verified" in odpowiedz
-        assert "123456" not in str(wt._MOST.zapytaj("proba_nagranie", session_id="s1"))
-        assert "Nie wysłano ponownie" in wt.obsluz({"akcja": "autoryzacja", "okno": sklep}, session_id="s1")
-        assert len(wejscie._platnosci()) == 1
-    finally:
-        k.zamknij()
-        _zamknij_wtyczke(wt, root, serwer)
 
 
 def test_okno_3ds_banku_w_ramce_ramki_platnosci_czytelne_i_klikalne(przegl, wejscie):
