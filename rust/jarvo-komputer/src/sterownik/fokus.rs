@@ -2,10 +2,6 @@ use super::*;
 
 const BRAK_WEZLA: i64 = -1;
 
-fn prawda(v: &Value) -> bool {
-    jarvo_rdzen::fundament::json::prawdziwa(v)
-}
-
 impl Sterownik {
     pub(crate) fn fokus(&self, nr: u64) -> Value {
         let Some(okno) = self.okno(nr) else {
@@ -125,7 +121,7 @@ impl Sterownik {
                     .unwrap_or("element");
                 let napis_wart = opis.get("napis").and_then(Value::as_str).unwrap_or("");
                 let bez = self.bez_hasla(napis_wart);
-                let skrot: String = bez.chars().take(60).collect();
+                let skrot = przyciety(&bez, 60);
                 format!("fokus ma {rola} „{skrot}”")
             }
         };

@@ -2,10 +2,6 @@ use super::*;
 
 const BRAK_WEZLA: i64 = -1;
 
-fn prawda(v: &Value) -> bool {
-    jarvo_rdzen::fundament::json::prawdziwa(v)
-}
-
 fn tekst_pythona(v: &Value) -> String {
     jarvo_rdzen::fundament::json::tekst_pythona(v)
 }
@@ -145,10 +141,6 @@ fn float_pythona(v: &Value) -> Option<f64> {
     }
 }
 
-fn zaokraglij(x: f64) -> i64 {
-    x.round_ties_even() as i64
-}
-
 // Styk ma (f64, String, i64), a Python trzyma też frameId; dla tego wariantu
 // pakujemy frameId do Stringa po \u{1f} (identyfikatory sesji go nie zawierają).
 trait WpisTrafienia: Sized {
@@ -236,7 +228,7 @@ impl Sterownik {
                 .retain(|_, v| !(teraz - v.czas() > 10.0));
             zapisz_trafienie(
                 &mut dane.trafienia,
-                (zaokraglij(cx), zaokraglij(cy)),
+                (round_py(cx), round_py(cy)),
                 teraz,
                 &cel,
             );
@@ -355,7 +347,7 @@ impl Sterownik {
         if przed {
             self.przed(okno);
         }
-        let klucz = (zaokraglij(cx), zaokraglij(cy));
+        let klucz = (round_py(cx), round_py(cy));
         let trafienie = {
             let mut dane = okno.stan();
             dane.trafienia.remove(&klucz)
@@ -414,7 +406,7 @@ impl Sterownik {
         let napis_wart = opis.get("napis").and_then(Value::as_str).unwrap_or("");
         let mut kto = if !napis_wart.is_empty() {
             let bez = self.bez_hasla(napis_wart);
-            let skrot: String = bez.chars().take(80).collect();
+            let skrot = przyciety(&bez, 80);
             format!(
                 "{} „{}”",
                 if rola.is_empty() { "element" } else { rola },
@@ -449,15 +441,11 @@ impl Sterownik {
             if sesja.as_str() == okno.sesja.as_str() {
                 return Ok((dx, dy));
             }
-            let fid = {
-                let dane = okno.stan();
-                dane.ramki
-                    .iter()
-                    .find(|(_, s)| s.as_str() == sesja.as_str())
-                    .map(|(fid, _)| fid.to_string())
+            let wpis = {
+                let stan = self.stan();
+                stan.sesje_ramek.get(&sesja).cloned()
             };
-            let rodzic = self.rodzic(&sesja);
-            let (Some(fid), Some(rodzic)) = (fid, rodzic) else {
+            let Some((_, fid, rodzic)) = wpis else {
                 break;
             };
             let wl = match self.cdp_czas(
@@ -654,7 +642,15 @@ impl Sterownik {
         let ts = traf.0.as_str();
         let tbid = traf.1;
         let tramka = traf.2.as_deref();
-        let m = self.ostatnia_migawka(okno.nr);
+        let m = {
+            let stan = self.stan();
+            stan
+                .migawki
+                .values()
+                .filter(|m| m.nr == okno.nr)
+                .last()
+                .cloned()
+        };
         let mut w_migawce: HashMap<i64, i64> = HashMap::new();
         if let Some(m) = m.as_ref() {
             for (nr, c) in m.mapa.iter() {
@@ -767,8 +763,10 @@ impl Sterownik {
                 if napis_pusty {
                     let tekst = str_or_empty(dom.get("tekst"));
                     let bez = self.bez_hasla(&napis(&tekst));
-                    let skrot: String = bez.chars().take(MAKS_NAPIS).collect();
-                    opis.insert("napis".to_owned(), Value::String(skrot));
+                    opis.insert(
+                        "napis".to_owned(),
+                        Value::String(przyciety(&bez, MAKS_NAPIS)),
+                    );
                 }
             }
         }

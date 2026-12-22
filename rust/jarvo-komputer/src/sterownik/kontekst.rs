@@ -1,9 +1,5 @@
 use super::*;
 
-fn prawda(v: &Value) -> bool {
-    jarvo_rdzen::fundament::json::prawdziwa(v)
-}
-
 fn tekst_pythona(v: &Value) -> String {
     jarvo_rdzen::fundament::json::tekst_pythona(v)
 }
