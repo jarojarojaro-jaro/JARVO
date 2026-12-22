@@ -557,6 +557,16 @@ fn katalog_skryptow() -> PathBuf {
             }
         }
     }
+    if let Some(home) = std::env::var_os("HERMES_HOME").filter(|v| !v.is_empty()) {
+        let p = PathBuf::from(home)
+            .join("skills")
+            .join("design")
+            .join("warsztat-3d")
+            .join("scripts");
+        if p.is_dir() {
+            return zrealizuj(&p);
+        }
+    }
     zrealizuj(Path::new("shared/skills/warsztat-3d/scripts"))
 }
 

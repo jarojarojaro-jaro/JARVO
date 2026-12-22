@@ -267,7 +267,7 @@ fn zadania_eksportu(
         wszystkie.push(Value::Object(zad));
         glowne.push((f, p));
     }
-    let ma_stl = glowne.iter().any(|(f, _)| f == "stl");
+    let ma_stl = glowne.iter().any(|(f, _)| f.as_str() == "stl");
     let mut czesci = Vec::new();
     if ma_stl && dzieci.len() > 1 {
         let labels: Vec<String> = dzieci
@@ -618,7 +618,12 @@ fn uruchom_zadanie(argv: &[String]) -> Result<i32, BladP> {
     if eksportuj {
         match zadania_eksportu(&z, &out, &dzieci) {
             Ok(zadania) => {
-                let komenda = json!({"export": zadania.wszystkie});
+                let ZadaniaEksportu {
+                    wszystkie,
+                    glowne,
+                    czesci,
+                } = zadania;
+                let komenda = json!({"export": wszystkie});
                 zapisz_komende(&sciezka_komendy, &komenda)?;
                 let odp = czytaj_stage(&mut reader, &mut stdout_capture)?;
                 let odp = match odp {
@@ -632,7 +637,7 @@ fn uruchom_zadanie(argv: &[String]) -> Result<i32, BladP> {
                 do_stdout(&odp, &mut stdout_capture);
                 let stage_odp = odp.get("stage").and_then(Value::as_str).unwrap_or("");
                 if stage_odp == "done" {
-                    match pliki_po_eksporcie(&zadania.glowne, &zadania.czesci) {
+                    match pliki_po_eksporcie(&glowne, &czesci) {
                         Ok(pliki) => {
                             raport.insert("pliki".to_owned(), Value::Object(pliki));
                             raport.insert("czas_s".to_owned(), czas_s(&pierwszy, &odp));
