@@ -16,8 +16,8 @@ use jarvo_logika_instalacji::nadzorca;
 
 const MAKS_GNIAZDA: usize = 100;
 
-pub(crate) fn nakladka_bramki(u: &Uklad, app: &Path, python: &Path) -> Result<(), Blad> {
-    jarvo_logika_komputera::komputer::nakladka_bramki(u, app, python).map(|_| ())
+pub(crate) fn nakladka_bramki(u: &Uklad, app: &Path) -> Result<(), Blad> {
+    jarvo_logika_komputera::komputer::nakladka_bramki(u, app).map(|_| ())
 }
 
 fn dlugosc_bajtow(p: &Path) -> usize {
