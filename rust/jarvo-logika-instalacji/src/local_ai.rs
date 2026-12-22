@@ -758,6 +758,13 @@ pub fn polecenie_on<I: Interfejs>(u: &Uklad, i: &mut I) -> Result<i64, I::Blad> 
         .a_adres()?
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| ADRES.to_owned());
+    let protokol = adres.split_once("://").map_or("", |(p, _)| p);
+    if !protokol.eq_ignore_ascii_case("http") && !protokol.eq_ignore_ascii_case("https") {
+        i.pisz(&format!(
+            "Zły adres Local AI: {adres}. Podaj pełny, np. {ADRES}. Nic nie zmieniłem."
+        ))?;
+        return Ok(1);
+    }
     let mut d = Map::new();
     d.insert("wlaczony".to_owned(), Value::Bool(true));
     d.insert("nazwa".to_owned(), Value::String(nazwa));
@@ -1772,6 +1779,9 @@ mod testy {
             "Local AI: 0 modeli pod http://x (serwer teraz nie odpowiada: modele pojawią się, gdy wstanie)"
         );
         assert_eq!(ustawienie(&u)["nazwa"], json!("Moje"));
+        assert_eq!(ustawienie(&u)["adres"], json!("http://x"));
+        a.a_adres = Some("x:8080/v1".to_owned());
+        assert_eq!(polecenie_on(&u, &mut a).unwrap(), 1);
         assert_eq!(ustawienie(&u)["adres"], json!("http://x"));
     }
 
