@@ -2438,18 +2438,19 @@ mod testy {
             let u = uklad(&t);
             fs::create_dir_all(&u.dane).unwrap();
             let python = t.sciezka().join("py");
-            fs::write(&python, "#!/bin/sh\nprintf '{\"jarvo\": false}'\n").unwrap();
-            fs::set_permissions(&python, fs::Permissions::from_mode(0o755)).unwrap();
+            let zapisz = |tresc: &str| {
+                let tmp = t.sciezka().join("py.tmp");
+                fs::write(&tmp, tresc).unwrap();
+                fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)).unwrap();
+                fs::rename(&tmp, &python).unwrap();
+            };
+            zapisz("#!/bin/sh\nprintf '{\"jarvo\": false}'\n");
             let mut f = Fake::nowy();
             f.python_hermesa = Some(python.clone());
             f.katalog_kodu = Some(t.sciezka().to_path_buf());
             let out = konfig_hermesem(&mut f, &u, "czytaj", &["jarvo".to_owned()], &mut || Ok(())).unwrap();
             assert_eq!(out, "{\"jarvo\": false}");
-            fs::write(
-                &python,
-                "#!/bin/sh\necho 'linia 1' >&2\necho 'linia 2' >&2\necho 'linia 3' >&2\nexit 3\n",
-            )
-            .unwrap();
+            zapisz("#!/bin/sh\necho 'linia 1' >&2\necho 'linia 2' >&2\necho 'linia 3' >&2\nexit 3\n");
             let blad = konfig_hermesem(&mut f, &u, "czytaj", &[], &mut || Ok(())).unwrap_err();
             assert!(
                 blad.to_string()
