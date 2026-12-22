@@ -143,7 +143,7 @@ fn tablica(v: Option<&Value>) -> &[Value] {
 }
 
 fn wartosc_z_par(pary: Vec<(&str, Value)>) -> Value {
-    let mut m = Map::new();
+    let mut m = Map::with_capacity(pary.len());
     for (k, v) in pary {
         m.insert(k.to_owned(), v);
     }
@@ -170,7 +170,7 @@ pub struct Pozycja {
 
 impl Pozycja {
     pub fn nowa() -> Self {
-        let mut p = Map::new();
+        let mut p = Map::with_capacity(16);
         p.insert("id".to_owned(), Value::String(String::new()));
         p.insert("rodzaj".to_owned(), Value::String(String::new()));
         p.insert("kanal".to_owned(), Value::Null);

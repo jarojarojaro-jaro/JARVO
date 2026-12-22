@@ -580,7 +580,7 @@ fn pobierz_wiersze(conn: &Connection, sql: &str, parametry: Vec<SqlValue>) -> Re
     let mut rows = stmt.query(params_from_iter(parametry))?;
     let mut wynik = Vec::new();
     while let Some(row) = rows.next()? {
-        let mut mapa = Map::new();
+        let mut mapa = Map::with_capacity(kolumny.len());
         for (i, kolumna) in kolumny.iter().enumerate() {
             mapa.insert(kolumna.clone(), wartosc_z_ref(row.get_ref(i)?)?);
         }
@@ -1060,7 +1060,7 @@ fn normalizuj(mut m: Map<String, Value>, sesja_id: &str) -> Result<Value, Blad> 
     let klucz = klucz_hex.get(..16).unwrap_or("").to_owned();
     let tool_call_id = m.get("tool_call_id").cloned().unwrap_or(Value::Null);
     let tool_name = m.get("tool_name").cloned().unwrap_or(Value::Null);
-    let mut out = Map::new();
+    let mut out = Map::with_capacity(15);
     out.insert("id".to_owned(), Value::from(id));
     out.insert("sesja_id".to_owned(), Value::String(sesja_id.to_owned()));
     out.insert("rola".to_owned(), rola);
