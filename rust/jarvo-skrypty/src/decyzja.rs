@@ -305,14 +305,7 @@ fn iteruj_wartosci(v: &Value, filtruj: bool) -> Result<Vec<String>, BladSkryptu>
         } else {
             a.iter().map(tekst_pythona).collect()
         }),
-        Value::String(s) => Ok(if filtruj {
-            s.chars()
-                .filter(|c| !c.is_empty())
-                .map(|c| c.to_string())
-                .collect()
-        } else {
-            s.chars().map(|c| c.to_string()).collect()
-        }),
+        Value::String(s) => Ok(s.chars().map(|c| c.to_string()).collect()),
         Value::Object(m) => Ok(if filtruj {
             m.keys()
                 .filter(|k| !k.is_empty())

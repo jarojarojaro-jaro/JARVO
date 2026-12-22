@@ -1,6 +1,8 @@
 """Próba całych procesów na Linuksie. Wymaga rozpakowanej wyroczni i bibliotek zegara oraz izolacji sieci."""
 from __future__ import annotations
 
+import inspect
+import json
 import os
 import random
 import runpy
@@ -15,7 +17,7 @@ TUTAJ = Path(__file__).resolve().parent
 POMIAR = runpy.run_path(str(TUTAJ.parents[1] / 'rust/zgodnosc/porownaj.py'))
 
 
-def przypadki(skrypty):
+def przypadki(skrypty, kat):
     rng = random.Random(20261222)
     for nazwa in sorted(skrypty):
         yield nazwa, ['--help'], {}, b''
@@ -23,7 +25,8 @@ def przypadki(skrypty):
         yield nazwa, ['--nieznane=' + zle], {}, b''
     for plik in sorted(TUTAJ.glob('*.py')):
         if plik.name != 'porownaj.py':
-            yield from runpy.run_path(str(plik))['przypadki']()
+            generuj = runpy.run_path(str(plik))['przypadki']
+            yield from generuj(kat) if inspect.signature(generuj).parameters else generuj()
     for _ in range(10):
         yield 'planer', ['prognoza', '--budzet', str(rng.randint(1, 100000)), '--dni', str(rng.randint(1, 60))], {}, b''
         yield 'prosty', [], {}, ' '.join(rng.choices(['Ja', 'widzę.', 'z\u0301le', 'konto', 'żółć'], k=24)).encode()
@@ -74,8 +77,12 @@ def porownaj(oryginal, jarvo, biblioteki):
         licznik = Counter()
         bledy = Counter()
         wolniej = Counter()
-        for nr, (etykieta, argv, pliki, stdin) in enumerate(przypadki(skrypty), 1):
+        for nr, (etykieta, argv, pliki, stdin) in enumerate(przypadki(skrypty, kat), 1):
             nazwa = max((n for n in nazwy if etykieta == n or etykieta.startswith((n + ':', n + '_'))), key=len)
+            if nazwa in ('fleet_report', 'review_weekly', 'raport_strona'):
+                katalog = str(kat / 'dane/jarvo/workspaces/jarvo/raporty')
+                linki = json.dumps({'raport': {'root': katalog, 'exp': 1900000000}}).encode()
+                pliki = {'dane/jarvo/state/preview-links.json': linki, **pliki}
             py = [sys.executable, '-B', str(skrypty[nazwa])]
             rs = [jarvo, 'skrypt', nazwa]
             a, przed, pamiec_a = uruchom(kat, py, argv, pliki, stdin, env)

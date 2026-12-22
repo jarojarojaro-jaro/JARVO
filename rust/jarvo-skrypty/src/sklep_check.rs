@@ -12,7 +12,7 @@ use std::sync::LazyLock;
 use chrono::Local;
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{prawda, repr_wartosci, tekst_pythona, typ_pythona};
+use jarvo_rdzen::fundament::json::{prawdziwa as prawda, repr_wartosci, tekst_pythona, typ_pythona};
 use jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_rdzen::profiles_aplikacja::{self, BladAplikacji};
 use jarvo_rdzen::profiles_mobile_lib;
@@ -1110,10 +1110,8 @@ pub(crate) mod zgodnosc {
                             };
                             return Value::Number(v.into());
                         }
-                    } else if let Ok(v) = i64::try_from(n) {
-                        return Value::Number(v.into());
-                    } else if let Some(num) = serde_json::Number::from_u64(n) {
-                        return Value::Number(num);
+                    } else {
+                        return Value::from(n);
                     }
                 }
             }
@@ -1921,7 +1919,7 @@ impl profiles_pakiet::Urzadzenie<Blad> for UrzadzenieNatywne {
     }
 
     fn czekaj_s(&mut self) -> Result<f64, Blad> {
-        profiles_urzadzenie::czekaj_s_z_otoczenia().map_err(blad_urzadzenia_do_blad)
+        profiles_urzadzenie::czekaj_s_z_otoczenia()
     }
 }
 

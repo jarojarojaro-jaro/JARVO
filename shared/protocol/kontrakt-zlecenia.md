@@ -38,7 +38,7 @@ a o narzędziach listy zadań i statusach nie mówię.
    `[Wiadomość właściciela <kod>]` z tym samym kodem.
 9. Serwer (`http.server`, `npm run dev`, podgląd) uruchamiam tylko do własnych testów i zamykam go po nich. `localhost`
    nie działa poza tym komputerem, więc człowiekowi go nie podaję: link daje
-   `@@PY@@ "@@REPO_DIR@@/scripts/jarvo_link.py" <plik albo katalog>`, a obraz linia `MEDIA:<ścieżka>`.
+   `jarvo skrypt jarvo_link <plik albo katalog>`, a obraz linia `MEDIA:<ścieżka>`.
 10. Pliki, które przysłał człowiek, leżą w `@@INBOX_DIR@@/` (ścieżki w zleceniu po znaku 📎). Obraz oglądam
    narzędziem `vision_analyze`, zanim na nim oprę wynik.
 <!-- wykonawca -->

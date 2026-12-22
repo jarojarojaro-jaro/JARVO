@@ -18,10 +18,10 @@ use jarvo_rdzen::fundament::json::{dumps, float_json, parsuj, prawdziwa, tekst_p
 use jarvo_rdzen::fundament::skrot::sha256_hex;
 use jarvo_rdzen::fundament::tekst::linie;
 use jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia;
-use jarvo_rdzen::otoczenie::{Bez, Proces};
+use jarvo_rdzen::otoczenie::Proces;
 use jarvo_rdzen::profiles_fleet_report as raport;
 use jarvo_rdzen::profiles_lekcje;
-use jarvo_rdzen::profiles_raport_strona::{self, BladStrony};
+use jarvo_rdzen::profiles_raport_strona::BladStrony;
 use jarvo_rdzen::stan;
 use jarvo_rdzen::system;
 
@@ -169,21 +169,8 @@ impl raport::Zaleznosci for Srodowisko {
         _python: Option<&Path>,
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<Value, raport::BladZaleznosci> {
-        // Bez Pythona nie wołamy `jarvo_link.py`; podgląd zostaje bez linku (None), a plik strony jest zapisany.
-        let env = Bez {
-            otoczenie: &Proces,
-            nazwa: "JARVO_REPO",
-        };
-        profiles_raport_strona::zapisz_z_przerwaniem(
-            summary,
-            teraz,
-            None,
-            None,
-            &env,
-            Path::new("__jarvo_brak__/x/y/z/fleet_report.py"),
-            przerwanie,
-        )
-        .map_err(|blad| match blad {
+        przerwanie().map_err(|e| raport::BladZaleznosci::from(Blad::bez_sciezki(e)))?;
+        crate::raport_strona::zapisz(summary, teraz).map_err(|blad| match blad {
             BladStrony::Rdzen(blad) => raport::BladZaleznosci::from(blad),
             BladStrony::Przerwanie(e) => raport::BladZaleznosci::Rdzen {
                 kategoria: raport::KategoriaZaleznosci::Przerwanie,

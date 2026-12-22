@@ -56,7 +56,7 @@ I="$HERMES_HOME/skills/design/izometria/scripts/iso.py"
    tekst, nic nie świeci po demo. Popraw każdy błąd i uwagę, zanim oddasz.
 4. Obejrzyj PNG (`vision_analyze`): świecenie ma być wyraźne w miniaturze, napisy czytelne, nic nie wystaje.
 5. Oddaj: plik linią `MEDIA:<ścieżka>` (HTML, PNG, film), dużo plików linkiem
-   `@@PY@@ "@@REPO_DIR@@/scripts/jarvo_link.py" <katalog>`. Powiedz, co kliknąć albo nacisnąć.
+   `jarvo skrypt jarvo_link <katalog>`. Powiedz, co kliknąć albo nacisnąć.
 
 ## Opcje
 - `--paleta ember` (ciepłe, przedmioty) | `city` (miasto, budynki); `--akcent` = kolor marki klienta (z tokenów marki

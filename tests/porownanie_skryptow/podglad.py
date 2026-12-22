@@ -10,8 +10,6 @@ Bez zewnętrznych usług i bez sieci.
 from __future__ import annotations
 
 import json
-import os
-import sys
 from pathlib import Path
 
 EXP = 4_000_000_000
@@ -38,22 +36,6 @@ KORZENIE = {
     "znany-token-kanban": KANBAN,
     "znany-token-kanban-out": KANBAN_OUT,
 }
-
-
-def _katalog_proby() -> Path:
-    """Katalog próby `kat` z porownaj.py: tam HERMES_HOME=<kat>/dane i tam trafiają pliki przypadku."""
-    frame = sys._getframe(1)
-    while frame is not None:
-        kat = frame.f_locals.get("kat")
-        if isinstance(kat, Path) and kat.name == "proba":
-            return kat
-        frame = frame.f_back
-    hermes = os.environ.get("HERMES_HOME")
-    if hermes:
-        p = Path(hermes)
-        if p.name == "dane":
-            return p.parent
-    return Path.cwd()
 
 
 def _root(kat: Path, rel: str) -> str:
@@ -135,8 +117,7 @@ def _pliki(
     return pliki
 
 
-def przypadki():
-    kat = _katalog_proby()
+def przypadki(kat):
     abs_landing = (kat / OUT / "pakiet" / "landing").resolve().as_posix()
     abs_plik = (kat / OUT / "pakiet" / "landing" / "index.html").resolve().as_posix()
     abs_sekret = (kat / "dane" / "secret.env").resolve().as_posix()

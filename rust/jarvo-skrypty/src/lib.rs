@@ -33,6 +33,7 @@ skrypty!(
     fleet_report,
     indexnow,
     ios_ci,
+    jarvo_link,
     kopalnia,
     krs,
     lekcje,

@@ -7,7 +7,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{prawda, tekst_pythona};
+use jarvo_rdzen::fundament::json::{prawdziwa as prawda, tekst_pythona};
 use jarvo_rdzen::fundament::sciezka::{rodzic_pathlib, zlacz_wiele};
 use jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_rdzen::profiles_aplikacja::{self, BladAplikacji};

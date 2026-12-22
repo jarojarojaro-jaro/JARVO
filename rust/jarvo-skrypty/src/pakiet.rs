@@ -864,7 +864,7 @@ fn parsuj_float_yaml(t: &str) -> Option<f64> {
 /// Uruchamia `pakiet.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let mut zaleznosci = ZaleznosciNatywne;
-    let mut przerwanie = || -> io::Result<()> { Ok(()) };
+    let mut przerwanie = || Ok(());
     match rdzen::main::<Blad>(&mut zaleznosci, "pakiet.py", argv, &mut przerwanie) {
         Ok(rdzen::WynikMain::Kod(kod)) | Ok(rdzen::WynikMain::Wyjscie(kod)) => kod,
         Err(blad) => {

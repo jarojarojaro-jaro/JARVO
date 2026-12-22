@@ -4,7 +4,7 @@
 //! wypisanie tych samych tekstów na stdout i stderr oraz kod wyjścia jak `sys.exit(main())`.
 
 use std::io::{self, Write};
-use std::path::PathBuf;
+use serde_json::Value;
 
 use jarvo_rdzen::Blad;
 use jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia;
@@ -38,49 +38,15 @@ fn wypisz_blad(blad: &Blad) {
     ));
 }
 
-/// Ścieżka skryptu w instalacji (do znalezienia `scripts/jarvo_link.py` obok profilu).
-fn plik_skryptu() -> PathBuf {
-    let mut korzenie = Vec::new();
-    if let Some(repo) = std::env::var_os("JARVO_REPO").filter(|w| !w.is_empty()) {
-        korzenie.push(PathBuf::from(repo));
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        korzenie.push(cwd);
-    }
-    for korzen in &korzenie {
-        let skrypt = korzen
-            .join("profiles")
-            .join("jarvo")
-            .join("scripts")
-            .join("raport_strona.py");
-        if skrypt.is_file() {
-            return skrypt;
-        }
-    }
-    korzenie
-        .into_iter()
-        .next()
-        .map(|k| {
-            k.join("profiles")
-                .join("jarvo")
-                .join("scripts")
-                .join("raport_strona.py")
-        })
-        .unwrap_or_else(|| PathBuf::from("profiles/jarvo/scripts/raport_strona.py"))
+pub fn zapisz(dane: &Value, teraz: f64) -> Result<Value, rdzen::BladStrony> {
+    rdzen::zapisz_z_linkiem(dane, teraz, None, &Proces, |plik| {
+        // Raport pozostaje dostępny z pliku także przy niedostępnym podglądzie.
+        Ok(crate::jarvo_link::link(plik, teraz).ok())
+    })
 }
 
-/// Uruchamia `raport_strona.py` z argumentami `argv` (bez nazwy skryptu); `prog` to `raport_strona.py`.
 pub fn uruchom(argv: &[String]) -> i32 {
-    let plik = plik_skryptu();
-    let mut przerwanie = || -> io::Result<()> { Ok(()) };
-    match rdzen::main_z_przerwaniem(
-        argv,
-        "raport_strona.py",
-        &Proces,
-        &plik,
-        None,
-        &mut przerwanie,
-    ) {
+    match rdzen::main_z_zapisem(argv, "raport_strona.py", zapisz) {
         Ok(rdzen::WynikMain::Wynik { kod, stdout, stderr }) => {
             wypisz_stdout(&stdout);
             wypisz_stderr(&stderr);
