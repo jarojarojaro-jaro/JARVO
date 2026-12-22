@@ -418,6 +418,9 @@ def zapewnij(app: Path, env: Mapping[str, str] = os.environ, log: Callable[[str]
 
 
 def main(argv: list[str] | None = None) -> int:
+    for wyjscie in (sys.stdout, sys.stderr):         # konsola Windows z cp1252 nie zna polskich liter
+        if hasattr(wyjscie, "reconfigure"):
+            wyjscie.reconfigure(encoding="utf-8", errors="replace")
     wspolne = argparse.ArgumentParser(add_help=False)
     wspolne.add_argument("--app", type=Path, default=argparse.SUPPRESS,
                          help="drzewo aplikacji (domyślnie katalog nad scripts/)")
