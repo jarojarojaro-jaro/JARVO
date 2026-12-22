@@ -209,7 +209,7 @@ fn brak_klucza(klucz: &str) -> BladSkryptu {
     traceback("KeyError", format!("'{klucz}'"))
 }
 
-fn lista_ref<'a>(v: Option<&'a Dane>) -> &'a [Dane] {
+fn lista_ref(v: Option<&Dane>) -> &[Dane] {
     match v {
         Some(Dane::List(l)) | Some(Dane::Tuple(l)) => l.as_slice(),
         _ => &[],
@@ -314,33 +314,25 @@ struct MotywCechy {
     skos: f64,
     ciecie: &'static str,
     zwykle: &'static str,
-    styl: &'static str,
-    hit: &'static str,
 }
 
 fn motyw_cechy(motyw: &str) -> Option<MotywCechy> {
-    let c = |skos: f64, ciecie: &'static str, zwykle: &'static str, styl: &'static str, hit: &'static str| MotywCechy {
-        skos,
-        ciecie,
-        zwykle,
-        styl,
-        hit,
-    };
+    let c = |skos: f64, ciecie: &'static str, zwykle: &'static str| MotywCechy { skos, ciecie, zwykle };
     Some(match motyw {
-        "czysty" => c(5.0, "zanik", "zanik", "wypelnij", "wypelnij"),
-        "kino" => c(7.0, "smuga", "zanik", "wypelnij", "3d"),
-        "ulica" => c(4.0, "ciecie", "ciecie", "wypelnij", "wypelnij"),
-        "energia" => c(10.0, "smuga", "zanik", "wypelnij", "blask"),
-        "elegancki" => c(3.0, "zanik", "zanik", "wypelnij", "wypelnij"),
-        "podcast" => c(3.0, "ciecie", "ciecie", "obrys", "obrys"),
-        "vlog" => c(8.0, "zanik", "zanik", "obrys", "3d"),
-        "komiks" => c(10.0, "smuga", "zanik", "obrys", "3d"),
-        "magazyn" => c(2.0, "zanik", "zanik", "wypelnij", "wypelnij"),
-        "tech" => c(0.0, "ciecie", "ciecie", "wypelnij", "tlo"),
-        "nowoczesny" => c(4.0, "smuga", "zanik", "wypelnij", "wypelnij"),
-        "retro" => c(6.0, "zanik", "zanik", "wypelnij", "3d"),
-        "neon" => c(5.0, "zanik", "zanik", "wypelnij", "blask"),
-        "show" => c(6.0, "zanik", "zanik", "show", "show"),
+        "czysty" => c(5.0, "zanik", "zanik"),
+        "kino" => c(7.0, "smuga", "zanik"),
+        "ulica" => c(4.0, "ciecie", "ciecie"),
+        "energia" => c(10.0, "smuga", "zanik"),
+        "elegancki" => c(3.0, "zanik", "zanik"),
+        "podcast" => c(3.0, "ciecie", "ciecie"),
+        "vlog" => c(8.0, "zanik", "zanik"),
+        "komiks" => c(10.0, "smuga", "zanik"),
+        "magazyn" => c(2.0, "zanik", "zanik"),
+        "tech" => c(0.0, "ciecie", "ciecie"),
+        "nowoczesny" => c(4.0, "smuga", "zanik"),
+        "retro" => c(6.0, "zanik", "zanik"),
+        "neon" => c(5.0, "zanik", "zanik"),
+        "show" => c(6.0, "zanik", "zanik"),
         _ => return None,
     })
 }
@@ -385,7 +377,9 @@ fn glosnosc(src: &Path, slowa: &[(f64, f64)]) -> Result<Vec<f64>, BladSkryptu> {
         .map_err(|e| BladSkryptu::from(Blad::systemu(e, Path::new(&cmd[0]))))?;
     let bajty = &out.stdout[..out.stdout.len() / 2 * 2];
     let pcm: Vec<i16> = bajty
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|c| i16::from_ne_bytes([c[0], c[1]]))
         .collect();
     let mut wynik = Vec::with_capacity(slowa.len());
@@ -407,6 +401,8 @@ fn glosnosc(src: &Path, slowa: &[(f64, f64)]) -> Result<Vec<f64>, BladSkryptu> {
     Ok(wynik)
 }
 
+type CacheSlow = HashMap<PathBuf, (Vec<(f64, f64, String)>, Vec<f64>, Vec<f64>)>;
+
 fn slowa_osi(proj: &Dane, analizuj: bool) -> Result<(Vec<Slowo>, Vec<f64>), BladSkryptu> {
     let clips = proj
         .get("clips")
@@ -416,7 +412,7 @@ fn slowa_osi(proj: &Dane, analizuj: bool) -> Result<(Vec<Slowo>, Vec<f64>), Blad
         .unwrap_or_default();
     let mut out: Vec<Slowo> = Vec::new();
     let mut ciecia: Vec<f64> = Vec::new();
-    let mut cache: HashMap<PathBuf, (Vec<(f64, f64, String)>, Vec<f64>, Vec<f64>)> = HashMap::new();
+    let mut cache: CacheSlow = HashMap::new();
     for (n, (c, s, _e)) in projekt::layout(&clips).into_iter().enumerate() {
         if n > 0 {
             ciecia.push(edytor::zaokraglij(s, 3));
@@ -636,7 +632,7 @@ fn jednostki(blok: &mut [Slowo]) {
     }
 }
 
-fn popraw_wagi_bloku(blok: &mut Vec<Slowo>) {
+fn popraw_wagi_bloku(blok: &mut [Slowo]) {
     let mut mocne: Vec<usize> = blok
         .iter()
         .enumerate()
@@ -700,7 +696,7 @@ fn rytm_uderzen(grupy: &mut [Vec<Slowo>], udzial: f64) {
     if grupy.is_empty() {
         return;
     }
-    let cel = (edytor::zaokraglij_do_int(grupy.len() as f64 * udzial) as i64).max(1) as usize;
+    let cel = edytor::zaokraglij_do_int(grupy.len() as f64 * udzial).max(1) as usize;
     let obecne: Vec<usize> = grupy
         .iter()
         .enumerate()
@@ -880,11 +876,11 @@ fn wyjscie(motyw: &str, ciecie: bool, ostatnie: f64, przerwa: f64) -> &'static s
 
 fn miejsce(i: usize, w: f64, h: f64, uklad: &str) -> (f64, f64, f64) {
     if h > w {
-        let x = 0.46 + if i % 2 != 0 { 0.03 } else { -0.03 };
+        let x = 0.46 + if !i.is_multiple_of(2) { 0.03 } else { -0.03 };
         let y = if uklad != "za" { 0.64 } else { 0.34 };
         (x, y, 0.7)
     } else {
-        let strona = if i % 2 != 0 { 0.12 } else { -0.12 };
+        let strona = if !i.is_multiple_of(2) { 0.12 } else { -0.12 };
         let mult = if uklad == "kolumna" || uklad == "3d" { 1.0 } else { 0.0 };
         let y = if uklad != "za" { 0.7 } else { 0.4 };
         (0.5 + strona * mult, y, 0.5)
@@ -1019,12 +1015,10 @@ fn za_osoba(b: &Dane, o: &Dane, big_w: f64, big_h: f64) -> bool {
     let gh = g[3] - g[1];
     let pok = f_or(o.get("pokrycie"), 0.0);
     let pion = big_h > big_w;
-    0.08 <= gh
-        && gh <= 0.45
+    (0.08..=0.45).contains(&gh)
         && gw <= 0.4 * if pion { 0.94 } else { 0.7 }
         && g[1] >= if pion { 0.14 } else { 0.1 }
-        && 0.04 <= pok
-        && pok <= 0.7
+        && (0.04..=0.7).contains(&pok)
 }
 
 fn linie_od_zera(slowa: &mut [Dane]) {
@@ -1137,8 +1131,7 @@ fn uloz_z_maska(
     }
     let mut poprz: Option<(f64, f64)> = None;
     let mut kandydaci: Vec<(usize, &Dane, (usize, usize), usize)> = Vec::new();
-    for i in 0..bloki.len() {
-        let b = &bloki[i];
+    for (i, b) in bloki.iter_mut().enumerate() {
         let mid = (f_or(b.get("start"), 0.0) + f_or(b.get("end"), 0.0)) / 2.0;
         let Some(o) = po_t.get(&klucz_czasu(mid)).copied() else {
             continue;
@@ -1149,21 +1142,21 @@ fn uloz_z_maska(
         let m = miejsce_z_maski(b, o, big_w, big_h, poprz)?;
         if let Some(md) = m.jako_dict() {
             for (k, v) in md {
-                bloki[i].set(k, v.clone());
+                b.set(k, v.clone());
             }
         }
-        let bx = f_or(bloki[i].get("x"), 0.0);
-        let by = f_or(bloki[i].get("y"), 0.0);
+        let bx = f_or(b.get("x"), 0.0);
+        let by = f_or(b.get("y"), 0.0);
         poprz = Some((bx, by));
-        if za_osoba(&bloki[i], o, big_w, big_h)
-            && let Some((a, z)) = czesc_za(&bloki[i])
+        if za_osoba(b, o, big_w, big_h)
+            && let Some((a, z)) = czesc_za(b)
         {
-            let dl = dl_zakres(lista_ref(bloki[i].get("slowa")), a, z);
+            let dl = dl_zakres(lista_ref(b.get("slowa")), a, z);
             kandydaci.push((i, o, (a, z), dl));
         }
     }
-    let limit = (edytor::zaokraglij_do_int(bloki.len() as f64 * udzial) as i64).max(1) as usize;
-    kandydaci.sort_by(|a, b| a.3.cmp(&b.3));
+    let limit = edytor::zaokraglij_do_int(bloki.len() as f64 * udzial).max(1) as usize;
+    kandydaci.sort_by_key(|a| a.3);
     let mut wybrane: IndexMap<usize, Vec<Dane>> = IndexMap::new();
     for (i, o, (a, z), _dl) in kandydaci {
         if wybrane.len() >= limit {
@@ -1735,7 +1728,6 @@ fn kontrast(l1: f64, l2: f64) -> f64 {
 struct Analiza {
     hist: [f64; 36],
     echo: [f64; 36],
-    jasnosc: f64,
     barwnosc: f64,
     skora: f64,
 }
@@ -1744,7 +1736,6 @@ fn analiza_kadru(klatki: &[Vec<u8>]) -> Analiza {
     let mut hist = [0.0f64; 36];
     let mut echo = [0.0f64; 36];
     let mut n = 0usize;
-    let mut jas = 0.0f64;
     let mut chroma = 0.0f64;
     let mut skory = 0usize;
     for rgb in klatki {
@@ -1755,7 +1746,6 @@ fn analiza_kadru(klatki: &[Vec<u8>]) -> Analiza {
             let b = rgb[i + 2] as f64 / 255.0;
             let (h, s, v) = rgb_to_hsv(r, g, b);
             n += 1;
-            jas += luminancja(r, g, b);
             let c = s * v;
             chroma += c;
             i += 3;
@@ -1763,7 +1753,7 @@ fn analiza_kadru(klatki: &[Vec<u8>]) -> Analiza {
                 continue;
             }
             let k = ((h * 36.0) as i64).rem_euclid(36) as usize;
-            let skora = 0.02 <= h && h <= 0.13 && 0.15 <= s && s <= 0.7 && v >= 0.3;
+            let skora = (0.02..=0.13).contains(&h) && (0.15..=0.7).contains(&s) && v >= 0.3;
             if skora {
                 skory += 1;
             }
@@ -1781,7 +1771,6 @@ fn analiza_kadru(klatki: &[Vec<u8>]) -> Analiza {
     Analiza {
         hist: mut_hist,
         echo: mut_echo,
-        jasnosc: jas / denom,
         barwnosc: chroma / denom,
         skora: skory as f64 / denom,
     }
@@ -1791,8 +1780,8 @@ fn dobierz_palete(an: &Analiza, marka: Option<&str>) -> Result<Vec<String>, Blad
     let hist = &an.hist;
     let echo = &an.echo;
     let mut gladki = [0.0f64; 36];
-    for k in 0..36 {
-        gladki[k] = hist[(k + 35) % 36] * 0.5 + hist[k] + hist[(k + 1) % 36] * 0.5;
+    for (k, g) in gladki.iter_mut().enumerate() {
+        *g = hist[(k + 35) % 36] * 0.5 + hist[k] + hist[(k + 1) % 36] * 0.5;
     }
     let mut dom_i = 0usize;
     let mut dom_v = gladki[0];
@@ -1809,9 +1798,9 @@ fn dobierz_palete(an: &Analiza, marka: Option<&str>) -> Result<Vec<String>, Blad
     let ocena = |idx: usize| -> f64 {
         let (_, hue, _c, _j, smak) = KOLORY[idx];
         let mut konflikt = 0.0f64;
-        for k in 0..36 {
+        for (k, h) in hist.iter().enumerate() {
             let hk = k as f64 * 10.0 + 5.0;
-            konflikt += hist[k] * 0.0f64.max(1.0 - barwa_d(hue, hk) / 45.0);
+            konflikt += h * 0.0f64.max(1.0 - barwa_d(hue, hk) / 45.0);
         }
         let dop = if barwna {
             1.0 - barwa_d(hue, rozszczep.0).min(barwa_d(hue, rozszczep.1)) / 180.0
@@ -1819,9 +1808,9 @@ fn dobierz_palete(an: &Analiza, marka: Option<&str>) -> Result<Vec<String>, Blad
             0.5
         };
         let mut ech = 0.0f64;
-        for k in 0..36 {
+        for (k, e) in echo.iter().enumerate() {
             if barwa_d(hue, k as f64 * 10.0 + 5.0) <= 20.0 {
-                ech += echo[k];
+                ech += e;
             }
         }
         let ech = (ech / 0.004).min(1.0);
@@ -2020,7 +2009,9 @@ fn zmien_palete(plan: &Dane, nowa: &[String]) -> Dane {
     plan
 }
 
-fn probki_kadru(proj: &Dane, plan: &Dane, ile: i64) -> Result<(Vec<Vec<u8>>, IndexMap<String, f64>), BladSkryptu> {
+type ProbkiKadru = (Vec<Vec<u8>>, IndexMap<String, f64>);
+
+fn probki_kadru(proj: &Dane, plan: &Dane, ile: i64) -> Result<ProbkiKadru, BladSkryptu> {
     let cv = proj.get("canvas").ok_or_else(|| brak_klucza("canvas"))?;
     let big_w = f_or(cv.get("w"), 0.0);
     let big_h = f_or(cv.get("h"), 0.0);
@@ -2093,7 +2084,7 @@ fn probki_kadru(proj: &Dane, plan: &Dane, ile: i64) -> Result<(Vec<Vec<u8>>, Ind
         let mid = srodki.get(&id).copied().unwrap_or(0.0);
         let mut best_nr: Option<i64> = None;
         let mut best_d = f64::INFINITY;
-        for (&nr, _) in klatki.iter() {
+        for &nr in klatki.keys() {
             let d = (nr as f64 / fps - mid).abs();
             if d < best_d {
                 best_d = d;
@@ -2124,6 +2115,7 @@ fn glebia_bloku(blok: &[Slowo], uklad: &str) -> f64 {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn zbuduj_plan(
     slowa_in: Vec<Slowo>,
     ciecia: &[f64],
@@ -2205,7 +2197,7 @@ fn zbuduj_plan(
         for (j, w) in blok.iter().enumerate() {
             let mut tekst = w.tekst.trim_matches(|c| matches!(c, ' ' | ',' | ';' | ':')).to_owned();
             if (tekst.ends_with('.') || tekst.ends_with('…')) && !tekst.ends_with("..") {
-                tekst = tekst.trim_end_matches(|c| c == '.' || c == '…').to_owned();
+                tekst = tekst.trim_end_matches(['.', '…']).to_owned();
             }
             let mut x = IndexMap::new();
             x.insert("t".to_owned(), Dane::Float(edytor::zaokraglij(w.a - start, 3)));

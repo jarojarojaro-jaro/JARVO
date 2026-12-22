@@ -87,6 +87,31 @@ PLAN_KLIPY = json.dumps({
 SLOWA_EDL = [
     [0.2, 0.5, "Dzień"], [0.5, 0.9, "dobry"], [1.0, 1.4, "To"], [1.4, 1.7, "krótki"], [1.7, 2.0, "film"],
 ]
+PROJEKT_TYPO = json.dumps({
+    "version": 1, "format": "orig", "canvas": {"w": 320, "h": 180, "fps": 30},
+    "clips": [{"id": "c1", "src": "film.mp4", "kind": "video", "in": 0, "out": 2, "speed": 1,
+               "volume": 1, "muted": False, "fit": "contain"}],
+    "texts": [], "audio": [],
+    "typo": {
+        "motyw": "czysty",
+        "bloki": [
+            {"id": "b01", "start": 0.2, "end": 0.98, "uklad": "skos", "x": 0.5, "y": 0.7, "w": 0.5,
+             "rot": -5.9, "tilt": 0.0, "rozmiar": 1.0, "warstwa": "przod",
+             "slowa": [{"t": 0, "k": 0.3, "tekst": "Dzień", "waga": 3, "linia": 0, "kolor": "#F2C94C", "plyta": True},
+                       {"t": 0.3, "k": 0.7, "tekst": "dobry", "waga": 1, "linia": 1}],
+             "wyjscie": "ciecie", "z": 0.65},
+            {"id": "b02", "start": 1.0, "end": 1.98, "uklad": "kolumna", "x": 0.62, "y": 0.7, "w": 0.5,
+             "rot": 0.0, "tilt": 0.0, "rozmiar": 1.0, "warstwa": "przod",
+             "slowa": [{"t": 0, "k": 0.4, "tekst": "To", "waga": 0, "linia": 0},
+                       {"t": 0.4, "k": 0.7, "tekst": "krótki", "waga": 1, "linia": 0},
+                       {"t": 0.7, "k": 0.98, "tekst": "film", "waga": 2, "linia": 1, "kolor": "#B3122E"}],
+             "wyjscie": "ciecie", "z": 0.75},
+        ],
+        "paleta": ["#F2C94C", "#B3122E"],
+        "odstep": "tusz",
+        "kamera": {"styl": "spokojna", "przyslona": 0.5, "ostrosc": "napis"},
+    },
+}, ensure_ascii=False).encode()
 EDL = json.dumps({
     "v": 1, "zrodlo": "film.mp4", "dlugosc": 2.0, "fps": 30,
     "ustawienia": {"cisza": 0.5, "prog_db": -35.0, "zapas": [0.03, 0.2], "fade": 0.03, "duble": True, "wypelniacze": False},
@@ -184,6 +209,16 @@ def przypadki():
     yield ("ciecie", ["zloz", "edl.json", "-o", "out.mp4"], {"edl.json": EDL, "film.mp4": film}, b"")
     yield ("ciecie", ["projekt", "edl.json", "--film", "film.mp4"], {"edl.json": EDL, "film.mp4": film}, b"")
     yield ("ciecie", ["sprawdz", "edl.json", "--film", "film.mp4"], {"edl.json": EDL, "film.mp4": film}, b"")
+    typos = {"film.mp4": film, "film.edycja.json": PROJEKT_TYPO}
+    yield ("typografia", ["pokaz", "film.mp4"], typos, b"")
+    yield ("typografia", ["pokaz", "film.mp4", "--json"], typos, b"")
+    yield ("typografia", ["sprawdz", "film.mp4"], typos, b"")
+    yield ("typografia", ["usun", "film.mp4"], typos, b"")
+    yield ("typografia", ["kamera", "film.mp4", "--styl", "brak"], typos, b"")
+    yield ("typografia", ["efekt", "film.mp4", "--blok", "b01", "--rodzaj", "brak"], typos, b"")
+    yield ("typografia", ["plan", "film.mp4", "--bez-maski", "--motyw", "czysty", "--ziarno", "0"],
+           {"film.mp4": film, "film.edycja.json": PROJEKT, "film.mowa.json": MOWA}, b"")
+    yield ("maska", ["model"], {}, b"")
     if os.environ.get("PROBA_WIDEO_MODEL"):
         yield ("twarze", ["model"], {}, b"")
         yield ("twarze", ["wykryj", "film.mp4", "--odcinki", "0-2"], {"film.mp4": film}, b"")

@@ -1366,14 +1366,12 @@ where
             return Err(blad_wywolania(&cmd, kod));
         }
         let size = (w as usize).saturating_mul(h as usize).saturating_mul(3);
-        if size > 0 {
-            let ile = out.stdout.len() / size;
-            if ile > 0 {
-                for k in 0..n as usize {
-                    let idx = k.min(ile - 1);
-                    let ramka = &out.stdout[idx * size..(idx + 1) * size];
-                    na_klatke(numery[i + k], ramka)?;
-                }
+        let ile = out.stdout.len().checked_div(size).unwrap_or(0);
+        if ile > 0 {
+            for k in 0..n as usize {
+                let idx = k.min(ile - 1);
+                let ramka = &out.stdout[idx * size..(idx + 1) * size];
+                na_klatke(numery[i + k], ramka)?;
             }
         }
         i = j + 1;
