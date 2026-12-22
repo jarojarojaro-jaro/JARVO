@@ -979,7 +979,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                     .split(',')
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
-                    .map(str::to_owned)
+                    .map(|s| klucz_id(Some(&Value::from(s))))
                     .collect();
                 let unikaj: Vec<String> = pola
                     .get("unikaj")
@@ -1021,11 +1021,8 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                             ));
                         };
                         match o.get("id") {
-                            Some(Value::String(s)) => {
-                                mut_bez.insert(s.clone());
-                            }
-                            Some(inne) => {
-                                mut_bez.insert(py_str(Some(inne)));
+                            Some(id) => {
+                                mut_bez.insert(klucz_id(Some(id)));
                             }
                             None => {
                                 return z_blad(BladRuchy::nowy(format!("--unikaj {plik}: 'id'"), 2));
@@ -1089,5 +1086,40 @@ pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use crate::testowe::Katalog;
+
+    #[test]
+    fn unikaj_i_bez_wykluczaja_ruchy() {
+        let t = Katalog::nowy();
+        let plik = t.sciezka().join("r.json").to_string_lossy().into_owned();
+        let losuj = |dodatkowe: &[&str]| {
+            let mut argv = vec![
+                "losuj",
+                "--kategoria",
+                "przejscie",
+                "--energia",
+                "dowolna",
+                "--ile",
+                "100",
+            ];
+            argv.extend(dodatkowe);
+            main(&argv.into_iter().map(str::to_owned).collect::<Vec<_>>()).ok()
+        };
+        assert_eq!(losuj(&["--json", &plik]), Some(0));
+        assert_eq!(losuj(&["--unikaj", &plik]), Some(1));
+        let plan: Value = serde_json::from_str(&fs::read_to_string(&plik).unwrap()).unwrap();
+        let id: Vec<&str> = plan["ruchy"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|r| r["id"].as_str())
+            .collect();
+        assert_eq!(losuj(&["--bez", &id.join(",")]), Some(1));
     }
 }

@@ -1364,20 +1364,6 @@ pub struct Speech {
     pub words: Vec<Word>,
 }
 
-fn edge_brak() -> Blad {
-    blad_wyjscie(
-        "Brak lektora Edge TTS w Ruście: edge_tts (Python) nie jest przeniesiony; użyj głosu lokalnego z LOCAL_VOICES (jarvo-tts).",
-    )
-}
-
-/// Edge TTS nie jest przeniesiony do Rusta; zwraca jasny błąd.
-pub fn _import_edge_tts() -> Result<(), Blad> {
-    Err(edge_brak())
-}
-
-/// Bez znaczenia w Ruście (brak certifi/edge-tts).
-pub fn _ssl_bundle() {}
-
 const EDGE_VOICES_BRIDGE: &str = r#"import asyncio, json, os, sys
 from pathlib import Path
 def _import():
@@ -1438,18 +1424,6 @@ pub fn list_voices(locale: &str) -> Result<Vec<Value>, crate::bledy::BladSkryptu
     let tekst = String::from_utf8_lossy(&wyjscie.stdout);
     let wartosc = profiles_eksperyment::parsuj_json(&tekst).map_err(crate::bledy::BladSkryptu::from)?;
     Ok(wartosc.as_array().cloned().unwrap_or_default())
-}
-
-/// Synteza Edge TTS; w Ruście zwraca błąd, bo Edge TTS nie jest przeniesiony.
-pub fn _synth(
-    _text: &str,
-    _voice: &str,
-    _rate: &str,
-    _volume: &str,
-    _pitch: &str,
-    _out: &Path,
-) -> Result<Vec<Word>, Blad> {
-    Err(edge_brak())
 }
 
 static RE_PROCENT: LazyLock<Regex> =
