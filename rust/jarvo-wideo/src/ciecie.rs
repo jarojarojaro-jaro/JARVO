@@ -44,7 +44,7 @@ fn ff(e: Blad) -> BladSkryptu {
         Blad::Komunikat {
             rodzaj: Rodzaj::Runtime,
             tekst,
-        } => traceback("FFError", tekst),
+        } => traceback("wideo_lib.FFError", tekst),
         inne => BladSkryptu::from(inne),
     }
 }
@@ -2081,7 +2081,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
-        Err(BladSkryptu::Traceback { typ, tekst }) if typ == "FFError" => {
+        Err(BladSkryptu::Traceback { typ, tekst }) if typ == "wideo_lib.FFError" => {
             eprintln!("✗ {tekst}");
             1
         }

@@ -33,12 +33,12 @@ rozpoznawalne osoby nie w złym świetle. https://pixabay.com/service/license-su
 static LICZNIK_TMP: AtomicU64 = AtomicU64::new(0);
 
 fn stock_err(tekst: impl Into<String>) -> BladSkryptu {
-    traceback("StockError", tekst)
+    traceback("stock.StockError", tekst)
 }
 
 fn tekst_err(e: &BladSkryptu) -> Option<String> {
     match e {
-        BladSkryptu::Traceback { typ, tekst } if typ == "StockError" => Some(tekst.clone()),
+        BladSkryptu::Traceback { typ, tekst } if typ == "stock.StockError" => Some(tekst.clone()),
         _ => None,
     }
 }

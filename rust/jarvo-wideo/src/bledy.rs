@@ -12,6 +12,7 @@ pub enum BladSkryptu {
     SystemExit(String),
     SystemExitKod(i32),
     Traceback { typ: String, tekst: String },
+    Lancuch(Vec<(String, String)>),
 }
 
 impl From<Blad> for BladSkryptu {
@@ -71,12 +72,45 @@ pub fn traceback(typ: &str, tekst: impl Into<String>) -> BladSkryptu {
     }
 }
 
+pub fn lancuch(ogniwa: Vec<(String, String)>) -> BladSkryptu {
+    BladSkryptu::Lancuch(ogniwa)
+}
+
+/// Łańcuch wyjątków Pythona dla błędu DNS z `urllib.request.urlopen`: `socket.gaierror` → `urllib.error.URLError`.
+pub fn lancuch_dns(tekst: &str) -> Option<Vec<(String, String)>> {
+    if !(tekst.contains("Dns Failed") || tekst.contains("failed to lookup address information")) {
+        return None;
+    }
+    let opis = tekst
+        .split("failed to lookup address information:")
+        .nth(1)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Name or service not known")
+        .to_owned();
+    let kod = if opis.contains("Temporary failure") { -3 } else { -2 };
+    Some(vec![
+        ("socket.gaierror".to_owned(), format!("[Errno {kod}] {opis}")),
+        (
+            "urllib.error.URLError".to_owned(),
+            format!("<urlopen error [Errno {kod}] {opis}>"),
+        ),
+    ])
+}
+
 pub fn wypisz_blad(blad: &BladSkryptu) -> i32 {
     let tekst = match blad {
         BladSkryptu::SystemExit(tekst) => format!("{tekst}\n"),
         BladSkryptu::SystemExitKod(kod) => return *kod,
         BladSkryptu::Traceback { typ, tekst } => {
-            format!("Traceback (most recent call last):\n  {typ}: {tekst}\n")
+            format!("Traceback (most recent call last):\n{typ}: {tekst}\n")
+        }
+        BladSkryptu::Lancuch(ogniwa) => {
+            let mut s = String::new();
+            for (typ, tekst) in ogniwa {
+                s.push_str(&format!("Traceback (most recent call last):\n{typ}: {tekst}\n"));
+            }
+            s
         }
     };
     let mut err = io::stderr().lock();

@@ -50,16 +50,31 @@ const ORT_MEM_TYPE_DEFAULT: c_int = 0;
 pub(crate) struct BladOnnx {
     typ: &'static str,
     msg: String,
+    lancuch: Option<Vec<(String, String)>>,
 }
 
 impl BladOnnx {
     fn nowy(typ: &'static str, msg: impl Into<String>) -> Self {
-        Self { typ, msg: msg.into() }
+        Self {
+            typ,
+            msg: msg.into(),
+            lancuch: None,
+        }
+    }
+
+    fn nowy_lancuch(typ: &'static str, ogniwa: Vec<(String, String)>) -> Self {
+        Self {
+            typ,
+            msg: String::new(),
+            lancuch: Some(ogniwa),
+        }
     }
 }
 
 fn blad_onnx(e: BladOnnx) -> BladSkryptu {
-    if e.typ == "SystemExit" {
+    if let Some(ogniwa) = e.lancuch {
+        crate::bledy::lancuch(ogniwa)
+    } else if e.typ == "SystemExit" {
         BladSkryptu::SystemExit(e.msg)
     } else {
         traceback(e.typ, e.msg)
@@ -759,9 +774,12 @@ fn blad_http(e: BladHttp) -> BladOnnx {
     match e {
         BladHttp::Status(kod) => {
             let powod = powod_http(kod);
-            BladOnnx::nowy("HTTPError", format!("HTTP Error {kod}: {powod}"))
+            BladOnnx::nowy("urllib.error.HTTPError", format!("HTTP Error {kod}: {powod}"))
         }
-        BladHttp::Transport(tekst) => BladOnnx::nowy("URLError", python_urlopen_error(&tekst)),
+        BladHttp::Transport(tekst) => match crate::bledy::lancuch_dns(&tekst) {
+            Some(ogniwa) => BladOnnx::nowy_lancuch("urllib.error.URLError", ogniwa),
+            None => BladOnnx::nowy("urllib.error.URLError", python_urlopen_error(&tekst)),
+        },
     }
 }
 
@@ -789,7 +807,7 @@ pub(crate) fn model() -> Result<PathBuf, BladOnnx> {
     }
     let tmp = dest.with_extension("part");
     let klient = Klient::z_limitem(Duration::from_secs(120))
-        .map_err(|e| BladOnnx::nowy("URLError", format!("<urlopen error {e}>")))?;
+        .map_err(|e| BladOnnx::nowy("urllib.error.URLError", format!("<urlopen error {e}>")))?;
     let odp = klient.pobierz(MODEL_URL, "jarvo-panel", &[], 0).map_err(blad_http)?;
     let mut plik = File::create(&tmp).map_err(|e| blad_os(&e))?;
     let mut reader = odp.into_reader();

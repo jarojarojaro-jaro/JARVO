@@ -66,7 +66,9 @@ fn sciezka(s: &str) -> PathBuf {
 }
 
 fn blad_detektora(e: yunet::BladDetektora) -> BladSkryptu {
-    if e.typ == "SystemExit" {
+    if let Some(ogniwa) = e.lancuch {
+        crate::bledy::lancuch(ogniwa)
+    } else if e.typ == "SystemExit" {
         BladSkryptu::SystemExit(e.msg)
     } else {
         traceback(e.typ, e.msg)

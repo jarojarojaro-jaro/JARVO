@@ -692,7 +692,8 @@ impl<'a> Model<'a> {
         let wartosc = repr_napisu(&tekst);
         let lista = wybory.iter().map(|w| repr_napisu(w)).collect::<Vec<_>>().join(", ");
         let msg = if bool_pola(self.raw, "skrypt") {
-            format!("invalid choice: {wartosc} (choose from {lista})")
+            let lista_str = wybory.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
+            format!("invalid choice: {wartosc} (choose from {lista_str})")
         } else {
             format!("nieznana wartość {wartosc} (do wyboru: {lista})")
         };

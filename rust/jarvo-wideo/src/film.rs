@@ -222,7 +222,7 @@ fn blad_ff(e: Blad) -> BladSkryptu {
             rodzaj: Rodzaj::Runtime,
             tekst,
         } => BladSkryptu::Traceback {
-            typ: "FFError".to_owned(),
+            typ: "wideo_lib.FFError".to_owned(),
             tekst,
         },
         inne => BladSkryptu::from(inne),
@@ -1436,7 +1436,7 @@ fn source_for(
             .filter(|it| !used.contains(&klucz_z_value(it.get("id"))))
             .collect();
         if items.is_empty() {
-            return Err(traceback("StockError", format!("brak wyników dla „{query_s}”")));
+            return Err(traceback("stock.StockError", format!("brak wyników dla „{query_s}”")));
         }
         stock::download(&items[0], fmt, kind, None)
     })();
@@ -1454,7 +1454,7 @@ fn source_for(
                 json: meta,
             })
         }
-        Err(BladSkryptu::Traceback { typ, tekst }) if typ == "StockError" => {
+        Err(BladSkryptu::Traceback { typ, tekst }) if typ == "stock.StockError" => {
             let ident_v = match uj.get("stock").filter(|v| fjson::prawdziwa(v)) {
                 Some(v) => v.clone(),
                 None => uj.get("stock_id").cloned().unwrap_or(Value::Null),
@@ -4414,7 +4414,7 @@ fn zloz_lektor(mowy_pliki: &[PathBuf], kawalki: &[Kawalek], dlugosc: f64, out: &
         if !wynik.status.success() {
             let err = String::from_utf8_lossy(&wynik.stderr);
             return Err(BladSkryptu::Traceback {
-                typ: "FFError".to_owned(),
+                typ: "wideo_lib.FFError".to_owned(),
                 tekst: format!(
                     "ffmpeg nie odczytał {}: {}",
                     edytor::tekst_sciezki(plik),
@@ -4968,7 +4968,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     };
     match wynik {
         Ok(kod) => Ok(kod),
-        Err(BladSkryptu::Traceback { typ, tekst }) if typ == "FFError" => {
+        Err(BladSkryptu::Traceback { typ, tekst }) if typ == "wideo_lib.FFError" => {
             eprintln!("✗ {tekst}");
             Ok(1)
         }

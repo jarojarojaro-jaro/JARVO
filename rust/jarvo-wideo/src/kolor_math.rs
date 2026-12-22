@@ -123,7 +123,7 @@ fn blad_ff(e: Blad) -> BladSkryptu {
         Blad::Komunikat {
             rodzaj: Rodzaj::Runtime,
             tekst,
-        } => traceback("FFError", tekst),
+        } => traceback("wideo_lib.FFError", tekst),
         inne => inne.into(),
     }
 }

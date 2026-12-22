@@ -1040,6 +1040,39 @@ pub fn num(v: Option<&Dane>, lo: f64, hi: f64, domyslna: f64) -> f64 {
     hi.min(lo.max(x))
 }
 
+/// Pythonowe `min(hi, max(lo, x))` z zachowaniem typu liczby (int/float) jak w Pythonie: przy równości
+/// z granicą `max`/`min` zwraca pierwszy argument, więc granica całkowita daje int w JSON.
+pub fn liczba_dane(v: Option<&Dane>, lo: &Dane, hi: &Dane, dom: &Dane) -> Dane {
+    let Ok(x) = v.map(float_z_dane).unwrap_or(Ok(float_or(Some(dom), 0.0))) else {
+        return dom.clone();
+    };
+    if !x.is_finite() {
+        return dom.clone();
+    }
+    let lo_f = float_or(Some(lo), 0.0);
+    let a = if x > lo_f { Dane::Float(x) } else { lo.clone() };
+    let a_f = float_or(Some(&a), 0.0);
+    let hi_f = float_or(Some(hi), 0.0);
+    if hi_f <= a_f { hi.clone() } else { a }
+}
+
+/// Pythonowe `round(x, n)`: int zostaje intem, float floatem.
+pub fn zaokraglij_dane(d: &Dane, n: usize) -> Dane {
+    match d {
+        Dane::Int(i) => Dane::Int(*i),
+        Dane::Float(f) => Dane::Float(zaokraglij(*f, n)),
+        inne => inne.clone(),
+    }
+}
+
+/// Pythonowe odejmowanie liczb z zachowaniem int/float.
+pub fn odejmij_dane(a: &Dane, b: &Dane) -> Dane {
+    match (a, b) {
+        (Dane::Int(x), Dane::Int(y)) => Dane::Int(x - y),
+        _ => Dane::Float(float_or(Some(a), 0.0) - float_or(Some(b), 0.0)),
+    }
+}
+
 /// `_bez_bool(v)`: prawda/fałsz to nie liczba.
 pub fn bez_bool(v: Option<&Dane>) -> Option<&Dane> {
     match v {
@@ -2978,7 +3011,15 @@ pub fn normalize_typo(raw: Option<&Dane>, total: f64) -> Dane {
                 ("styl", Dane::Str(styl.to_owned())),
                 (
                     "przyslona",
-                    Dane::Float(zaokraglij(num(k.get("przyslona"), 0.0, 1.0, 0.5), 3)),
+                    zaokraglij_dane(
+                        &liczba_dane(
+                            k.get("przyslona"),
+                            &Dane::Int(0),
+                            &Dane::Int(1),
+                            &Dane::Float(0.5),
+                        ),
+                        3,
+                    ),
                 ),
                 ("ostrosc", Dane::Str(ostrosc.to_owned())),
             ]),
@@ -2996,11 +3037,24 @@ pub fn normalize_typo(raw: Option<&Dane>, total: f64) -> Dane {
         let Some(Dane::List(slowa_we)) = bd.get("slowa") else {
             continue;
         };
-        let s = num(bd.get("start"), 0.0, total, 0.0);
-        let e = num(bd.get("end"), 0.0, total, s);
+        let s_d = liczba_dane(
+            bd.get("start"),
+            &Dane::Int(0),
+            &Dane::Float(total),
+            &Dane::Int(0),
+        );
+        let e_d = liczba_dane(
+            bd.get("end"),
+            &Dane::Int(0),
+            &Dane::Float(total),
+            &s_d,
+        );
+        let s = float_or(Some(&s_d), 0.0);
+        let e = float_or(Some(&e_d), 0.0);
         if e - s < MIN_CLIP {
             continue;
         }
+        let rozp = odejmij_dane(&e_d, &s_d);
         let mut slowa: Vec<Dane> = Vec::new();
         for w in slowa_we.iter().take(MAX_TYPO_WORDS) {
             let Some(wd) = w.jako_dict() else {
@@ -3015,13 +3069,11 @@ pub fn normalize_typo(raw: Option<&Dane>, total: f64) -> Dane {
             if tekst.is_empty() {
                 continue;
             }
-            let t = num(wd.get("t"), 0.0, e - s, 0.0);
+            let t_d = liczba_dane(wd.get("t"), &Dane::Int(0), &rozp, &Dane::Int(0));
+            let k_d = liczba_dane(wd.get("k"), &t_d, &rozp, &t_d);
             let mut x = IndexMap::new();
-            x.insert("t".to_owned(), Dane::Float(zaokraglij(t, 3)));
-            x.insert(
-                "k".to_owned(),
-                Dane::Float(zaokraglij(num(wd.get("k"), t, e - s, t), 3)),
-            );
+            x.insert("t".to_owned(), zaokraglij_dane(&t_d, 3));
+            x.insert("k".to_owned(), zaokraglij_dane(&k_d, 3));
             x.insert("tekst".to_owned(), Dane::Str(tekst.chars().take(40).collect()));
             x.insert("waga".to_owned(), Dane::Int(num(wd.get("waga"), 0.0, 3.0, 1.0) as i64));
             x.insert(
@@ -3064,11 +3116,25 @@ pub fn normalize_typo(raw: Option<&Dane>, total: f64) -> Dane {
             if let Some(skala) = wd.get("skala").filter(|x| !matches!(x, Dane::Null)) {
                 x.insert(
                     "skala".to_owned(),
-                    Dane::Float(zaokraglij(num(Some(skala), 0.3, 3.0, 1.0), 3)),
+                    zaokraglij_dane(
+                        &liczba_dane(
+                            Some(skala),
+                            &Dane::Float(0.3),
+                            &Dane::Int(3),
+                            &Dane::Int(1),
+                        ),
+                        3,
+                    ),
                 );
             }
             if let Some(z) = wd.get("z").filter(|x| !matches!(x, Dane::Null)) {
-                x.insert("z".to_owned(), Dane::Float(zaokraglij(num(Some(z), 0.3, 3.0, 1.0), 3)));
+                x.insert(
+                    "z".to_owned(),
+                    zaokraglij_dane(
+                        &liczba_dane(Some(z), &Dane::Float(0.3), &Dane::Int(3), &Dane::Int(1)),
+                        3,
+                    ),
+                );
             }
             slowa.push(Dane::Dict(x));
         }
@@ -3087,32 +3153,80 @@ pub fn normalize_typo(raw: Option<&Dane>, total: f64) -> Dane {
             .unwrap_or("kolumna");
         let mut nb = IndexMap::new();
         nb.insert("id".to_owned(), Dane::Str(id));
-        nb.insert("start".to_owned(), Dane::Float(zaokraglij(s, 3)));
-        nb.insert("end".to_owned(), Dane::Float(zaokraglij(e, 3)));
+        nb.insert("start".to_owned(), zaokraglij_dane(&s_d, 3));
+        nb.insert("end".to_owned(), zaokraglij_dane(&e_d, 3));
         nb.insert("uklad".to_owned(), Dane::Str(uklad.to_owned()));
         nb.insert(
             "x".to_owned(),
-            Dane::Float(zaokraglij(num(bd.get("x"), 0.0, 1.0, 0.5), 4)),
+            zaokraglij_dane(
+                &liczba_dane(
+                    bd.get("x"),
+                    &Dane::Int(0),
+                    &Dane::Int(1),
+                    &Dane::Float(0.5),
+                ),
+                4,
+            ),
         );
         nb.insert(
             "y".to_owned(),
-            Dane::Float(zaokraglij(num(bd.get("y"), 0.0, 1.0, 0.3), 4)),
+            zaokraglij_dane(
+                &liczba_dane(
+                    bd.get("y"),
+                    &Dane::Int(0),
+                    &Dane::Int(1),
+                    &Dane::Float(0.3),
+                ),
+                4,
+            ),
         );
         nb.insert(
             "w".to_owned(),
-            Dane::Float(zaokraglij(num(bd.get("w"), 0.15, 1.0, 0.62), 4)),
+            zaokraglij_dane(
+                &liczba_dane(
+                    bd.get("w"),
+                    &Dane::Float(0.15),
+                    &Dane::Int(1),
+                    &Dane::Float(0.62),
+                ),
+                4,
+            ),
         );
         nb.insert(
             "rot".to_owned(),
-            Dane::Float(zaokraglij(num(bd.get("rot"), -45.0, 45.0, 0.0), 2)),
+            zaokraglij_dane(
+                &liczba_dane(
+                    bd.get("rot"),
+                    &Dane::Int(-45),
+                    &Dane::Int(45),
+                    &Dane::Int(0),
+                ),
+                2,
+            ),
         );
         nb.insert(
             "tilt".to_owned(),
-            Dane::Float(zaokraglij(num(bd.get("tilt"), -45.0, 45.0, 0.0), 2)),
+            zaokraglij_dane(
+                &liczba_dane(
+                    bd.get("tilt"),
+                    &Dane::Int(-45),
+                    &Dane::Int(45),
+                    &Dane::Int(0),
+                ),
+                2,
+            ),
         );
         nb.insert(
             "rozmiar".to_owned(),
-            Dane::Float(zaokraglij(num(bd.get("rozmiar"), 0.3, 3.0, 1.0), 3)),
+            zaokraglij_dane(
+                &liczba_dane(
+                    bd.get("rozmiar"),
+                    &Dane::Float(0.3),
+                    &Dane::Int(3),
+                    &Dane::Int(1),
+                ),
+                3,
+            ),
         );
         nb.insert(
             "warstwa".to_owned(),
@@ -3134,7 +3248,13 @@ pub fn normalize_typo(raw: Option<&Dane>, total: f64) -> Dane {
             }
         }
         if let Some(z) = bd.get("z").filter(|x| !matches!(x, Dane::Null)) {
-            nb.insert("z".to_owned(), Dane::Float(zaokraglij(num(Some(z), 0.3, 3.0, 1.0), 3)));
+            nb.insert(
+                "z".to_owned(),
+                zaokraglij_dane(
+                    &liczba_dane(Some(z), &Dane::Float(0.3), &Dane::Int(3), &Dane::Int(1)),
+                    3,
+                ),
+            );
         }
         if let Some(ruch) = kamera_ruch_norm(bd.get("kamera"), slowa.len()) {
             nb.insert("kamera".to_owned(), ruch);
@@ -3174,12 +3294,28 @@ pub fn efekt_norm(raw: Option<&Dane>) -> Option<Dane> {
         let (lo, dom, hi) = EFEKT_PREDKOSC;
         e.insert(
             "predkosc".to_owned(),
-            Dane::Float(zaokraglij(num(bez_bool(rd.get("predkosc")), lo, hi, dom), 2)),
+            zaokraglij_dane(
+                &liczba_dane(
+                    bez_bool(rd.get("predkosc")),
+                    &Dane::Int(lo as i64),
+                    &Dane::Int(hi as i64),
+                    &Dane::Int(dom as i64),
+                ),
+                2,
+            ),
         );
         let (n, dom) = EFEKT_NACHYLENIE;
         e.insert(
             "nachylenie".to_owned(),
-            Dane::Float(zaokraglij(num(bez_bool(rd.get("nachylenie")), -n, n, dom), 2)),
+            zaokraglij_dane(
+                &liczba_dane(
+                    bez_bool(rd.get("nachylenie")),
+                    &Dane::Int(-(n as i64)),
+                    &Dane::Int(n as i64),
+                    &Dane::Int(dom as i64),
+                ),
+                2,
+            ),
         );
         if rd.get("powtorz").is_some_and(|x| matches!(x, Dane::Bool(false))) {
             e.insert("powtorz".to_owned(), Dane::Bool(false));
@@ -3202,23 +3338,36 @@ pub fn efekt_norm(raw: Option<&Dane>) -> Option<Dane> {
                 continue;
             }
             sledz.push(vec![
-                zaokraglij(num(q.first(), 0.0, MAX_DURATION, 0.0), 3),
-                zaokraglij(num(q.get(1), -1.0, 1.0, 0.0), 4),
-                zaokraglij(num(q.get(2), -1.0, 1.0, 0.0), 4),
+                zaokraglij_dane(
+                    &liczba_dane(
+                        q.first(),
+                        &Dane::Int(0),
+                        &Dane::Int(MAX_DURATION as i64),
+                        &Dane::Int(0),
+                    ),
+                    3,
+                ),
+                zaokraglij_dane(
+                    &liczba_dane(q.get(1), &Dane::Int(-1), &Dane::Int(1), &Dane::Int(0)),
+                    4,
+                ),
+                zaokraglij_dane(
+                    &liczba_dane(q.get(2), &Dane::Int(-1), &Dane::Int(1), &Dane::Int(0)),
+                    4,
+                ),
             ]);
         }
     }
     if !sledz.is_empty() {
-        sledz.sort_by(|a, b| a[0].partial_cmp(&b[0]).unwrap_or(std::cmp::Ordering::Equal));
+        sledz.sort_by(|a, b| {
+            float_or(a.first(), 0.0)
+                .partial_cmp(&float_or(b.first(), 0.0))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
         sledz.truncate(EFEKT_SLEDZ);
         e.insert(
             "sledz".to_owned(),
-            Dane::List(
-                sledz
-                    .into_iter()
-                    .map(|q| Dane::List(q.into_iter().map(Dane::Float).collect()))
-                    .collect(),
-            ),
+            Dane::List(sledz.into_iter().map(Dane::List).collect()),
         );
     }
     Some(Dane::Dict(e))
@@ -3266,7 +3415,15 @@ pub fn kamera_ruch_norm(raw: Option<&Dane>, n_slow: usize) -> Option<Dane> {
     }
     r.insert(
         "sila".to_owned(),
-        Dane::Float(zaokraglij(num(rd.get("sila"), 0.05, 1.0, 0.5), 3)),
+        zaokraglij_dane(
+            &liczba_dane(
+                rd.get("sila"),
+                &Dane::Float(0.05),
+                &Dane::Int(1),
+                &Dane::Float(0.5),
+            ),
+            3,
+        ),
     );
     let krzywa = rd
         .get("krzywa")

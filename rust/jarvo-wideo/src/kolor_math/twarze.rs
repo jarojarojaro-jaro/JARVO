@@ -38,11 +38,24 @@ const ORT_MEM_TYPE_DEFAULT: c_int = 0;
 pub(crate) struct BladDetektora {
     pub(crate) typ: &'static str,
     pub(crate) msg: String,
+    pub(crate) lancuch: Option<Vec<(String, String)>>,
 }
 
 impl BladDetektora {
     pub(crate) fn nowy(typ: &'static str, msg: impl Into<String>) -> Self {
-        Self { typ, msg: msg.into() }
+        Self {
+            typ,
+            msg: msg.into(),
+            lancuch: None,
+        }
+    }
+
+    fn nowy_lancuch(typ: &'static str, ogniwa: Vec<(String, String)>) -> Self {
+        Self {
+            typ,
+            msg: String::new(),
+            lancuch: Some(ogniwa),
+        }
     }
 }
 
@@ -747,9 +760,12 @@ fn blad_http(e: BladHttp) -> BladDetektora {
     match e {
         BladHttp::Status(kod) => {
             let powod = powod_http(kod);
-            BladDetektora::nowy("HTTPError", format!("HTTP Error {kod}: {powod}"))
+            BladDetektora::nowy("urllib.error.HTTPError", format!("HTTP Error {kod}: {powod}"))
         }
-        BladHttp::Transport(tekst) => BladDetektora::nowy("URLError", python_urlopen_error(&tekst)),
+        BladHttp::Transport(tekst) => match crate::bledy::lancuch_dns(&tekst) {
+            Some(ogniwa) => BladDetektora::nowy_lancuch("urllib.error.URLError", ogniwa),
+            None => BladDetektora::nowy("urllib.error.URLError", python_urlopen_error(&tekst)),
+        },
     }
 }
 
@@ -777,7 +793,7 @@ pub(crate) fn model() -> Result<PathBuf, BladDetektora> {
     }
     let tmp = dest.with_extension("part");
     let klient = Klient::z_limitem(Duration::from_secs(120))
-        .map_err(|e| BladDetektora::nowy("URLError", format!("<urlopen error {e}>")))?;
+        .map_err(|e| BladDetektora::nowy("urllib.error.URLError", format!("<urlopen error {e}>")))?;
     let odp = klient.pobierz(MODEL_URL, "jarvo-panel", &[], 0).map_err(blad_http)?;
     let mut plik = File::create(&tmp).map_err(|e| blad_os(&e))?;
     let mut reader = odp.into_reader();
