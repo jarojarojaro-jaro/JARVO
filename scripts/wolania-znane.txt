@@ -525,6 +525,7 @@ iteration
 iterdir
 itertext
 ix_
+joinpath
 lexists
 lifespan_class
 limit_denominator
