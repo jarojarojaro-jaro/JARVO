@@ -656,40 +656,25 @@ fn dlugosc_znakow(s: &str) -> usize {
 }
 
 fn poczatek_znakow(s: &str, n: usize) -> String {
-    s.chars().take(n).collect()
+    match s.char_indices().nth(n) {
+        Some((i, _)) => s[..i].to_owned(),
+        None => s.to_owned(),
+    }
 }
 
 fn linia_ciszy(linia: &str) -> bool {
-    let znaki: Vec<char> = linia.chars().collect();
-    let mut i = 0usize;
-    while i < znaki.len() && (znaki[i] == ' ' || znaki[i] == '\t') {
-        i += 1;
-    }
-    if znaki.get(i) == Some(&'`') {
-        i += 1;
-    }
-    let slowo = "[SILENT]";
-    if i + slowo.len() > znaki.len() {
+    let bialy = |z: char| z == ' ' || z == '\t';
+    let s = linia.trim_start_matches(bialy);
+    let s = s.strip_prefix('`').unwrap_or(s);
+    let Some((slowo, s)) = s.split_at_checked("[SILENT]".len()) else {
+        return false;
+    };
+    if !slowo.eq_ignore_ascii_case("[SILENT]") {
         return false;
     }
-    let fragment: String = znaki[i..i + slowo.len()].iter().collect();
-    if !fragment.eq_ignore_ascii_case(slowo) {
-        return false;
-    }
-    i += slowo.len();
-    if znaki.get(i) == Some(&'`') {
-        i += 1;
-    }
-    if matches!(znaki.get(i), Some('.' | '!')) {
-        i += 1;
-    }
-    while i < znaki.len() {
-        if znaki[i] != ' ' && znaki[i] != '\t' {
-            return false;
-        }
-        i += 1;
-    }
-    true
+    let s = s.strip_prefix('`').unwrap_or(s);
+    let s = s.strip_prefix(['.', '!']).unwrap_or(s);
+    s.chars().all(bialy)
 }
 
 /// `bez_ciszy(tekst)`: tekst odpowiedzi bez linii `[SILENT]`.
@@ -714,37 +699,18 @@ pub fn bez_ciszy(tekst: &str) -> String {
 
 /// Początek błędu narzędzia (wzór `BLAD_NARZEDZIA`).
 pub fn blad_narzedzia(tekst: &str) -> bool {
-    let znaki: Vec<char> = tekst.chars().collect();
-    let mut i = 0usize;
-    while i < znaki.len() && system::py_isspace(znaki[i]) {
-        i += 1;
+    let reszta = tekst.trim_start_matches(system::py_isspace);
+    if let Some(po) = reszta.strip_prefix('{')
+        && let Some(po) = po.trim_start_matches(system::py_isspace).strip_prefix('"')
+        && (po.starts_with("error\"") || po.starts_with("blad\""))
+    {
+        return true;
     }
-    if i >= znaki.len() {
-        return false;
-    }
-    let reszta: String = znaki[i..].iter().collect();
-    if reszta.starts_with('{') {
-        let mut j = i + 1;
-        while j < znaki.len() && system::py_isspace(znaki[j]) {
-            j += 1;
-        }
-        if znaki.get(j) == Some(&'"') {
-            let po: String = znaki[j + 1..].iter().collect();
-            if po.starts_with("error\"") || po.starts_with("blad\"") {
-                return true;
-            }
-        }
-    }
-    for pref in ["Error", "ERROR", "Traceback"] {
-        if reszta.starts_with(pref) {
-            let next = znaki.get(i + pref.len());
-            let slowo = next.copied().is_some_and(|c| c.is_alphanumeric() || c == '_');
-            if !slowo {
-                return true;
-            }
-        }
-    }
-    false
+    ["Error", "ERROR", "Traceback"].iter().any(|pref| {
+        reszta
+            .strip_prefix(pref)
+            .is_some_and(|po| !po.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+    })
 }
 
 fn dopasuj_ref_o(ref_: &str) -> Option<Vec<String>> {

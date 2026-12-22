@@ -4376,6 +4376,12 @@ fn cli_flag_gate_re() -> &'static Regex {
     &RE
 }
 
+/// Szybkie sito przed `cli_login_gate_re`: bez słowa `login` tamten wzór nie ma czego znaleźć.
+fn login_re() -> &'static Regex {
+    static RE: LazyLock<Regex> = LazyLock::new(|| Regex::new("(?i)login").expect("login"));
+    &RE
+}
+
 fn cli_login_gate_re() -> &'static FancyRegex {
     static RE: LazyLock<FancyRegex> = LazyLock::new(|| {
         FancyRegexBuilder::new(&wzor_py_granice(r"(?:docker|podman|nerdctl)\s+login\b"))
@@ -5020,7 +5026,7 @@ fn redact_cli_secrets(text: &str, _file_read: bool) -> String {
         if cli_flag_gate_re().is_match(&text) {
             text = replace_scanning(&text, try_cli_flag_at);
         }
-        if cli_login_gate_re().is_match(&text).unwrap_or(true) {
+        if login_re().is_match(&text) && cli_login_gate_re().is_match(&text).unwrap_or(true) {
             text = redact_cli_login_p(&text);
         }
     }

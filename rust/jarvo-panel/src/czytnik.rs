@@ -534,22 +534,21 @@ fn wiersze_widoku(conn: &Connection, sesja_id: &str) -> Result<Vec<Map<String, V
         let sql = format!(
             r#"WITH page AS (SELECT display_order FROM messages WHERE session_id = ?{}{}
                               GROUP BY display_order)
-                SELECT chosen.* FROM page JOIN messages AS chosen ON chosen.id = (
+                SELECT (
                     SELECT candidate.id FROM messages AS candidate
                     WHERE candidate.session_id = ? AND candidate.display_order = page.display_order
                       AND (candidate.active = 1 OR candidate.compacted = 1){}
-                    ORDER BY candidate.active DESC, candidate.id DESC LIMIT 1)
-                ORDER BY page.display_order ASC"#,
+                    ORDER BY candidate.active DESC, candidate.id DESC LIMIT 1) AS wybrany
+                FROM page ORDER BY page.display_order ASC"#,
             WIDOCZNE, BEZ_MODEL_ONLY, BEZ_MODEL_ONLY
         );
-        let parametry = vec![SqlValue::Text(sesja_id.to_owned()), SqlValue::Text(sesja_id.to_owned())];
-        return pobierz_wiersze(conn, &sql, parametry);
+        return wiersze_po_id(conn, &sql, &[&sesja_id, &sesja_id]);
     }
     let sql = format!(
-        "SELECT * FROM messages WHERE session_id = ?{} ORDER BY id ASC",
+        "SELECT id FROM messages WHERE session_id = ?{} ORDER BY id ASC",
         WIDOCZNE
     );
-    let wiersze = pobierz_wiersze(conn, &sql, vec![SqlValue::Text(sesja_id.to_owned())])?;
+    let wiersze = wiersze_po_id(conn, &sql, &[&sesja_id])?;
     let mut wybrane: Vec<Map<String, Value>> = Vec::new();
     let mut indeksy: HashMap<KluczTozsamosci, usize> = HashMap::new();
     for r in wiersze {
@@ -574,17 +573,43 @@ fn wiersze_widoku(conn: &Connection, sesja_id: &str) -> Result<Vec<Map<String, V
     Ok(wybrane)
 }
 
+/// Całe wiersze po numerach z `sql`: SQLite sortuje same numery, a nie treści (te trafiały do pliku tymczasowego).
+fn wiersze_po_id(
+    conn: &Connection,
+    sql: &str,
+    parametry: &[&dyn rusqlite::ToSql],
+) -> Result<Vec<Map<String, Value>>, Blad> {
+    let mut stmt = conn.prepare(sql)?;
+    let numery = stmt
+        .query_map(parametry, |w| w.get::<_, Option<i64>>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut stmt = conn.prepare("SELECT * FROM messages WHERE id = ?")?;
+    let kolumny: Vec<String> = stmt.column_names().map(str::to_owned).collect();
+    let mut wynik = Vec::with_capacity(numery.len());
+    for numer in numery.into_iter().flatten() {
+        let mut rows = stmt.query([numer])?;
+        if let Some(row) = rows.next()? {
+            wynik.push(mapa_wiersza(row, &kolumny)?);
+        }
+    }
+    Ok(wynik)
+}
+
+fn mapa_wiersza(row: &rusqlite::Row<'_>, kolumny: &[String]) -> Result<Map<String, Value>, Blad> {
+    let mut mapa = Map::with_capacity(kolumny.len());
+    for (i, kolumna) in kolumny.iter().enumerate() {
+        mapa.insert(kolumna.clone(), wartosc_z_ref(row.get_ref(i)?)?);
+    }
+    Ok(mapa)
+}
+
 fn pobierz_wiersze(conn: &Connection, sql: &str, parametry: Vec<SqlValue>) -> Result<Vec<Map<String, Value>>, Blad> {
     let mut stmt = conn.prepare(sql)?;
     let kolumny: Vec<String> = stmt.column_names().map(str::to_owned).collect();
     let mut rows = stmt.query(params_from_iter(parametry))?;
     let mut wynik = Vec::new();
     while let Some(row) = rows.next()? {
-        let mut mapa = Map::with_capacity(kolumny.len());
-        for (i, kolumna) in kolumny.iter().enumerate() {
-            mapa.insert(kolumna.clone(), wartosc_z_ref(row.get_ref(i)?)?);
-        }
-        wynik.push(mapa);
+        wynik.push(mapa_wiersza(row, &kolumny)?);
     }
     Ok(wynik)
 }
