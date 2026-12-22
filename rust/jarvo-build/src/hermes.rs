@@ -178,8 +178,7 @@ mod testy {
             "jarvo-build-hermes-{}-{n}",
             std::process::id()
         ));
-        let _ = fs::remove_dir_all(&katalog);
-        fs::create_dir_all(&katalog).expect("katalog tymczasowy testu");
+        fs::create_dir(&katalog).expect("katalog tymczasowy testu");
         KatalogTymczasowy(katalog)
     }
 
