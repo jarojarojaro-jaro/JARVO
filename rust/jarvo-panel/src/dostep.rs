@@ -10,6 +10,8 @@
 //! i Origin `127.0.0.1:<port>`, bez nagłówków `X-Forwarded-*`/`Forwarded`/`X-Real-IP`. Odpowiedzi tekstowe
 //! z `Content-Length` 1 KB..8 MB są gzipowane (pliki `/assets/` z ETag zapamiętane, do 64), strumienie bez
 //! zmian. Strona HTML zalogowanej sesji dostaje znaczniki aplikacji i klucz sesji; strona publiczna nigdy.
+//! Włączenie i zatrzymanie nasłuchu sieciowego włącza i zatrzymuje drugi nasłuch podglądu stron
+//! (`crate::linki::podglad_w_sieci`).
 
 use std::collections::HashMap;
 use std::fs;
@@ -20,7 +22,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::Router;
-use axum::body::{Body, to_bytes};
+use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::{ConnectInfo, Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::Response;
@@ -141,7 +143,7 @@ static NAZWA_SIECI_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\A[a-z0-9]([a-z0-9-]{0,62})(\.[a-z0-9]([a-z0-9-]{0,62}))*\z").expect("wzór nazwy MagicDNS")
 });
 static PORT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A:\d+\z").expect("wzór portu w autorytecie"));
-type PamiecGzip = Mutex<Vec<(KluczGzip, Vec<u8>)>>;
+type PamiecGzip = Mutex<Vec<(KluczGzip, Bytes)>>;
 static GZIP_PAMIEC: LazyLock<PamiecGzip> = LazyLock::new(|| Mutex::new(Vec::new()));
 
 #[cfg(test)]
@@ -994,6 +996,7 @@ async fn moze_gzip(odp: Response, info: &GzipInfo) -> Response {
             let Some(v) = wynik else {
                 return Response::from_parts(czesci, Body::from(tresc));
             };
+            let v = Bytes::from(v);
             if info.sciezka.starts_with("/assets/") && !klucz.2.is_empty() {
                 let mut pamiec = zablokuj(&GZIP_PAMIEC);
                 if pamiec.len() >= 64 {
@@ -1460,9 +1463,11 @@ struct Petla {
 
 impl Drop for Petla {
     fn drop(&mut self) {
+        let mial_nasluch = self.nasluch.is_some();
         let nasluch = self.nasluch.take();
-        if nasluch.is_some() || self.cel.is_some() {
+        if mial_nasluch || self.cel.is_some() {
             drop(nasluch);
+            crate::linki::podglad_w_sieci(None);
             let adres = self.cel.as_ref().map(|c| c.adres.as_str()).unwrap_or("").to_owned();
             zapisz_stan(
                 &self.sc,
@@ -1565,6 +1570,7 @@ impl Petla {
         };
         if nowy_cel != self.cel && self.nasluch.is_some() {
             self.zatrzymaj_nasluch().await;
+            let _ = tokio::task::spawn_blocking(|| crate::linki::podglad_w_sieci(None)).await;
             self.cel = None;
             zapisz_stan(
                 &self.sc,
@@ -1583,6 +1589,11 @@ impl Petla {
                         self.nasluch = Some(nasluch);
                         self.cel = Some(cel.clone());
                         self.ostatni_blad.clear();
+                        let adres = cel.adres.clone();
+                        let _ = tokio::task::spawn_blocking(move || {
+                            crate::linki::podglad_w_sieci(Some(adres.as_str()))
+                        })
+                        .await;
                         zapisz_stan(
                             &self.sc,
                             vec![

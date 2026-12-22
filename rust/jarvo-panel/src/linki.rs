@@ -3,6 +3,8 @@
 //! Ścieżki tras bez prefiksu wtyczki; rodzic dokłada prefiks, klucz panelu i globalny CSRF zapisu.
 //! Pliki podglądu tylko po rozwiązaniu dowiązań w dozwolonych katalogach floty (`hq_hq_core::safe_path`,
 //! `site_file`, `link_root`) i bez plików poświadczeń (`crate::redakcja::poufny_krok`). Bez Pythona.
+//! Lokalny nasłuch rusza przy tworzeniu routera (start procesu), a `dostep::uruchom` włącza i wyłącza jego
+//! drugi nasłuch na adresie panelu w sieci (`state/preview.json` dostaje wtedy `url_siec`).
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -114,11 +116,21 @@ struct StanTras {
     podglad: Arc<StanPodgladu>,
 }
 
+struct SiecPodgladu {
+    adres: String,
+    port: u16,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    ack: Option<std::sync::mpsc::Receiver<()>>,
+    watek: Option<std::thread::JoinHandle<()>>,
+}
+
 struct StanGlobalny {
     uruchomiono: bool,
     probowano: bool,
     port: Option<u16>,
     blad: Option<String>,
+    stan: Option<StanPodgladu>,
+    siec: Option<SiecPodgladu>,
 }
 
 static PODGLAD_GLOBALNY: LazyLock<Mutex<StanGlobalny>> = LazyLock::new(|| {
@@ -127,6 +139,8 @@ static PODGLAD_GLOBALNY: LazyLock<Mutex<StanGlobalny>> = LazyLock::new(|| {
         probowano: false,
         port: None,
         blad: None,
+        stan: None,
+        siec: None,
     })
 });
 
@@ -139,9 +153,7 @@ pub(crate) fn router(home: PathBuf) -> Router {
         std::env::var("JARVO_DATA_DIR").ok().as_deref(),
     ));
     let podglad = Arc::new(zbuduj_stan_podgladu(home.as_path(), jarvo_dir.as_path()));
-    if std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1") {
-        zapewnij_podglad(&podglad);
-    }
+    zapewnij_podglad(&podglad);
     let stan = StanTras {
         home,
         jarvo_dir,
@@ -414,13 +426,13 @@ fn port_podgladu() -> i64 {
     stan_podgladu().1
 }
 
-fn adres_podgladu() -> String {
+fn adres_podgladu_dla(port: i64) -> String {
     if let Ok(v) = std::env::var("JARVO_PREVIEW_URL")
         && !v.is_empty()
     {
         return v;
     }
-    format!("http://127.0.0.1:{}", port_podgladu())
+    format!("http://127.0.0.1:{port}")
 }
 
 fn blad_podgladu() -> String {
@@ -448,6 +460,7 @@ fn strerror(e: &io::Error) -> String {
 fn zapewnij_podglad(stan: &StanPodgladu) {
     let uruchomiono = {
         let mut g = PODGLAD_GLOBALNY.lock().unwrap_or_else(|e| e.into_inner());
+        g.stan = Some(stan.clone());
         if g.uruchomiono || g.probowano {
             return;
         }
@@ -498,30 +511,134 @@ fn zbinduj(bind: &str, port: u16) -> io::Result<TcpListener> {
     TcpListener::bind((bind, port))
 }
 
+fn serwuj_podglad(listener: TcpListener, stan: StanPodgladu, stop: Option<tokio::sync::oneshot::Receiver<()>>) {
+    let Ok(rt) = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+    else {
+        return;
+    };
+    rt.block_on(async move {
+        let listener = match tokio::net::TcpListener::from_std(listener) {
+            Ok(l) => l,
+            Err(_) => return,
+        };
+        let app = Router::new().fallback(podglad_obsluz).with_state(stan);
+        match stop {
+            Some(stop_rx) => {
+                tokio::select! {
+                    _ = axum::serve(listener, app) => {}
+                    _ = async move { let _ = stop_rx.await; } => {}
+                }
+            }
+            None => {
+                let _ = axum::serve(listener, app).await;
+            }
+        }
+    });
+}
+
 fn uruchom_watek(listener: TcpListener, stan: StanPodgladu) -> Result<u16, String> {
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     std::thread::Builder::new()
         .name("jarvo-preview".to_owned())
-        .spawn(move || {
-            let Ok(rt) = tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(2)
-                .enable_all()
-                .build()
-            else {
-                return;
-            };
-            rt.block_on(async move {
-                let listener = match tokio::net::TcpListener::from_std(listener) {
-                    Ok(l) => l,
-                    Err(_) => return,
-                };
-                let app = Router::new().fallback(podglad_obsluz).with_state(stan);
-                let _ = axum::serve(listener, app).await;
-            });
-        })
+        .spawn(move || serwuj_podglad(listener, stan, None))
         .map_err(|e| e.to_string())?;
     Ok(port)
+}
+
+fn uruchom_watek_sieci(
+    listener: TcpListener,
+    stan: StanPodgladu,
+) -> Result<
+    (
+        String,
+        u16,
+        tokio::sync::oneshot::Sender<()>,
+        std::sync::mpsc::Receiver<()>,
+        std::thread::JoinHandle<()>,
+    ),
+    String,
+> {
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    let addr = listener.local_addr().map_err(|e| e.to_string())?;
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let (ack_tx, ack_rx) = std::sync::mpsc::channel::<()>();
+    let watek = std::thread::Builder::new()
+        .name("jarvo-preview-siec".to_owned())
+        .spawn(move || {
+            serwuj_podglad(listener, stan, Some(stop_rx));
+            let _ = ack_tx.send(());
+        })
+        .map_err(|e| e.to_string())?;
+    Ok((addr.ip().to_string(), addr.port(), stop_tx, ack_rx, watek))
+}
+
+fn zatrzymaj_siec_podgladu(mut siec: SiecPodgladu) {
+    if let Some(stop) = siec.stop.take() {
+        let _ = stop.send(());
+    }
+    let zakonczony = match siec.ack.take() {
+        Some(ack) => ack.recv_timeout(Duration::from_secs(5)).is_ok(),
+        None => true,
+    };
+    if zakonczony && let Some(watek) = siec.watek.take() {
+        let _ = watek.join();
+    }
+}
+
+/// Drugi nasłuch podglądu stron na adresie panelu w sieci (`podglad_w_sieci` z `plugin_api.py`):
+/// `None` zatrzymuje nasłuch, `Some(adres)` włącza go na porcie lokalnego podglądu, o ile lokalny
+/// podgląd działa i `JARVO_PREVIEW_BIND` nie jest wieloznaczny (`0.0.0.0`, `::`). Po zmianie zapisuje
+/// `state/preview.json` z `url_siec`, gdy nasłuch sieciowy działa.
+pub(crate) fn podglad_w_sieci(adres: Option<&str>) {
+    let stary = {
+        let mut g = PODGLAD_GLOBALNY.lock().unwrap_or_else(|e| e.into_inner());
+        let podmien = g.siec.as_ref().is_some_and(|s| Some(s.adres.as_str()) != adres);
+        if podmien { g.siec.take() } else { None }
+    };
+    if let Some(stary) = stary {
+        zatrzymaj_siec_podgladu(stary);
+    }
+    let jarvo_dir = {
+        let mut g = PODGLAD_GLOBALNY.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(stan) = g.stan.clone() else {
+            return;
+        };
+        let mozna = adres.is_some()
+            && g.siec.is_none()
+            && g.uruchomiono
+            && stan.bind_konfig != "0.0.0.0"
+            && stan.bind_konfig != "::";
+        if mozna {
+            let Some(adres) = adres else {
+                return;
+            };
+            let Some(port) = g.port else {
+                return;
+            };
+            let listener = match zbinduj(adres, port) {
+                Ok(l) => l,
+                Err(_) => return,
+            };
+            match uruchom_watek_sieci(listener, stan.clone()) {
+                Ok((bounded_adres, bounded_port, stop, ack, watek)) => {
+                    g.siec = Some(SiecPodgladu {
+                        adres: bounded_adres,
+                        port: bounded_port,
+                        stop: Some(stop),
+                        ack: Some(ack),
+                        watek: Some(watek),
+                    });
+                }
+                Err(_) => return,
+            }
+        }
+        stan.jarvo_dir
+    };
+    zapisz_info_podgladu(&jarvo_dir);
 }
 
 fn zapisz_info_podgladu(jarvo_dir: &Path) {
@@ -533,9 +650,25 @@ fn zapisz_info_podgladu_wew(jarvo_dir: &Path) -> Result<(), Blad> {
     let rodzic = rodzic_pathlib(&info);
     fs::create_dir_all(&rodzic).map_err(|e| Blad::systemu(e, &rodzic))?;
     let tmp = hq_hq_core::with_suffix(&info, ".tmp")?;
+    let (url, port, siec) = {
+        let g = PODGLAD_GLOBALNY.lock().unwrap_or_else(|e| e.into_inner());
+        let port = g
+            .port
+            .map(i64::from)
+            .unwrap_or_else(|| port_z_env().unwrap_or(PREVIEW_PORT_DOMYSLNY));
+        let url = adres_podgladu_dla(port);
+        let siec = g.siec.as_ref().map(|s| (s.adres.clone(), s.port));
+        (url, port, siec)
+    };
     let mut dane = Map::new();
-    dane.insert("url".to_owned(), Value::String(adres_podgladu()));
-    dane.insert("port".to_owned(), Value::from(port_podgladu()));
+    dane.insert("url".to_owned(), Value::String(url));
+    dane.insert("port".to_owned(), Value::from(port));
+    if let Some((adres, port_sieci)) = siec {
+        dane.insert(
+            "url_siec".to_owned(),
+            Value::String(format!("http://{adres}:{port_sieci}")),
+        );
+    }
     let tekst = dumps(&Value::Object(dane), true, false, None);
     fs::write(&tmp, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &tmp))?;
     let mut proba = 0;
