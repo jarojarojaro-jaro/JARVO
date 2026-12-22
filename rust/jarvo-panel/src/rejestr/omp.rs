@@ -1535,6 +1535,21 @@ impl Rejestr {
         hq_rozmowcy::lista(&mut stan, &mut z).map_err(|e| e.nazwa())
     }
 
+    pub(crate) fn wstrzyknij_raporty(&self, raporty: &[Value]) -> bool {
+        let Ok(db) = self.db() else {
+            return false;
+        };
+        let mut stan = zablokuj(&self.wewn.omp.rozmowcy);
+        let mut z = ZaleznosciOmp::nowy(self, &db);
+        match hq_rozmowcy::raporty(&mut stan, &mut z, raporty) {
+            Ok(_) => true,
+            Err(e) => {
+                self.loguj(&format!("jarvo-hq: raporty w rozmowach: {}", e.nazwa()));
+                false
+            }
+        }
+    }
+
     pub(super) fn omp_synchronizuj(&self) {
         let Ok(db) = self.db() else {
             return;

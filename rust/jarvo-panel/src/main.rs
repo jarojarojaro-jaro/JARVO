@@ -236,6 +236,10 @@ fn aplikacja(
 ) -> Result<(Router, rejestr::Rejestr, Option<obserwator::Obserwator>), String> {
     let brama = brama::Brama::z_profilami(home.clone());
     let (lokalne_router, lokalne) = lokalne::router(home.clone(), hub.clone());
+    rejestr::rozgrzej();
+    redakcja::rozgrzej();
+    media::rozgrzej();
+    czytnik::rozgrzej();
     let rej = rejestr::Rejestr::nowy(home.clone(), hub.clone(), brama, lokalne.clone());
     let obserwator = if std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1") {
         hub.ustaw_log(|wpis| log_hq!("{wpis}"));
@@ -248,7 +252,7 @@ fn aplikacja(
     };
     let wiedza = wiedza::router(home.clone());
     let hq = karty::router(home.clone())
-        .merge(raporty::router(home.clone(), hub.clone()))
+        .merge(raporty::router(home.clone(), hub.clone(), rej.clone()))
         .merge(os_floty::router(home.clone()))
         .merge(rozmowy::router(rej.clone()))
         .merge(przebiegi::router(rej.clone()))

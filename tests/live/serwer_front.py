@@ -392,6 +392,7 @@ def _normalizuj_tekst(t: str, root: Path | None = None) -> str:
         t = t.replace(str(root), "<root>")
     t = re.sub(r"root-(?:python|rust)", "root-<x>", t)
     t = re.sub(r"front(?:-scenariusz)?-\d+", "front-<t>", t)
+    t = re.sub(r"\s+", " ", t).strip()
     # Pasek „nowa wersja”, znacznik i stan aktualizacji zależą od wersji serwera, nie od frontu.
     t = re.sub(r"(?:⬆\uFE0F?\s*\d+\s*)?Jest nowa wersja: \d+ zmian[ay]?\.\s*", "", t)
     t = re.sub(r"⬆\uFE0F?\s*\d+\s*", "", t)
@@ -404,7 +405,7 @@ def _normalizuj_tekst(t: str, root: Path | None = None) -> str:
     t = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", "<data>", t)
     t = re.sub(r"\b\d+ (?:ms|s|min|godz|h)\b", "<czas>", t)
     t = re.sub(r"\b\d+ (?:min|godz|godzin|dni|dzień|tyg|mies|miesięcy|lat|rok|lata) temu\b", "<temu>", t)
-    return re.sub(r"\s+", " ", t).strip()
+    return t
 
 
 def _normalizuj_trase(t: str, root: Path | None = None) -> str:
@@ -670,6 +671,7 @@ def _scenariusze(pg, root: Path, wynik: Path, meta: dict, token: str) -> dict:
     wyslij('[narzedzie:terminal {"command": "python3 -c \\"print(1)\\""}]')
     try:
         pg.wait_for_selector(".j-zgoda:not(.is-wygasla)", timeout=45000)
+        pg.wait_for_timeout(800)
         karta = pg.locator(".j-zgoda:not(.is-wygasla)").first
         przyciski = karta.locator(".j-zgoda-b .j-btn").all_inner_texts()
         karta.locator(".j-zgoda-b .j-btn").filter(has_text="Odmów").first.click()
