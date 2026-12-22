@@ -1,8 +1,5 @@
-//! Osadzenie zasobów instalatora w binarce `jarvo` (dystrybucja jednoplikowa).
-//!
-//! Gdy przy kompilacji ustawione są `JARVO_PAKIET` (bezwzględna ścieżka do archiwum tar.gz bez prefiksu)
-//! i `JARVO_PAKIET_SHA` (40 znaków hex commita), binarka dostaje `cfg(jarvo_pakiet)`, a `src/pakiet.rs`
-//! włącza archiwum przez `include_bytes!` i SHA przez `env!`. Bez tych zmiennych binarka działa jak dotąd.
+//! Osadzenie dystrybucji jednoplikowej `jarvo`: `JARVO_PAKIET` (bezwzględna ścieżka tar.gz) i `JARVO_PAKIET_SHA`
+//! (40 hex commita) dają `cfg(jarvo_pakiet)`, archiwum w `include_bytes!` i SHA w `env!`.
 
 use std::path::Path;
 
@@ -29,6 +26,7 @@ fn main() {
     if sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
         panic!("JARVO_PAKIET_SHA ma być 40 znakami hex commita, jest {sha:?}");
     }
+    let sha = sha.to_ascii_lowercase();
     println!("cargo:rerun-if-changed={pakiet}");
     println!("cargo:rustc-env=JARVO_PAKIET={pakiet}");
     println!("cargo:rustc-env=JARVO_PAKIET_SHA={sha}");
