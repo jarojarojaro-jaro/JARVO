@@ -1,4 +1,4 @@
-"""Przeglądarka Jarva natywnie (komputer/przegladarka.py, docs/NATYWNIE.md J01, J06, J07, J11): flagi startu,
+"""Przeglądarka Jarva natywnie (rust/jarvo-komputer/src/przegladarka.rs, docs/NATYWNIE.md J01, J06, J07, J11): flagi startu,
 preferencje profilu, pobrane pliki (bez programów) i wybór programu przeglądarki. Bez przeglądarki: czyste funkcje."""
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ import pytest
 from conftest import REPO
 
 sys.path.insert(0, str(REPO))
-from komputer import przegladarka, sterownik_cdp  # noqa: E402
+from porownanie_komputera.profil import przegladarka, sterownik_cdp  # noqa: E402
 
 
 def test_flagi_proxy_quic_webrtc_i_tryb(tmp_path):
@@ -97,28 +97,11 @@ def test_droga_myszy_lukiem_do_celu():
     assert sterownik_cdp.droga_myszy((5, 5), (5.5, 5), los) == [(5.5, 5, 0.0)]          # już na miejscu
 
 
-class _Potwierdzenie:
-    def __init__(self, jest: bool):
-        self.jest = jest
-
-    def gotowe(self, czas: float) -> bool:
-        if not self.jest:
-            time.sleep(czas)
-        return self.jest
-
-    def wynik(self, _czas: float) -> dict:
-        return {}
-
-
 class _PrzegladarkaBezRuchow:
     """Okno przykryte innym oknem na pulpicie: mouseMoved bez potwierdzenia (Chrome potwierdza po ok. 5 s)."""
 
     def __init__(self):
         self.zdarzenia: list[tuple] = []
-
-    def nadaj(self, metoda, params, sesja=None):
-        self.zdarzenia.append((params["type"], params["x"], params["y"]))
-        return _Potwierdzenie(params["type"] != "mouseMoved")
 
 
 @pytest.mark.parametrize("dojechany", [False, True])

@@ -62,7 +62,7 @@ jobs:
         run: cargo build --locked --keep-going -p jarvo
       - name: Testy programu i jego adapterów
         run: |
-          cargo test --locked --no-fail-fast -p jarvo -p jarvo-argumenty -p jarvo-sesje -p jarvo-bin-floty -p jarvo-instalacja -p jarvo-os -p jarvo-build -p jarvo-install-fleet -p jarvo-aktualizacja -p jarvo-nadzorca -p jarvo-komputer -p jarvo-wiedza-cli -p jarvo-local-ai -p jarvo-skarbiec
+          cargo test --locked --no-fail-fast -p jarvo -p jarvo-argumenty -p jarvo-sesje -p jarvo-bin-floty -p jarvo-instalacja -p jarvo-os -p jarvo-build -p jarvo-install-fleet -p jarvo-aktualizacja -p jarvo-nadzorca -p jarvo-komputer -p jarvo-komputer-polecenie -p jarvo-wiedza-cli -p jarvo-local-ai -p jarvo-skarbiec
           cargo test --locked -p jarvo-fundament --lib -- sqlite drzewo::
           cargo test --locked -p jarvo-logika-instalacji --lib -- wywolania:: nadzorca::testy:: lokalny_instalator::testy:: cli::testy::test_sprawdz_python cli::testy::test_polecenie_doctor programy_floty::testy:: flota::testy::zainstaluj_flote odinstalowanie::testy:: aktualizacja::testy:: instalator::testy:: env_git_env_pm_i_dom_pm
           cargo test --locked -p jarvo-logika-komputera --lib -- komputer::testy::
@@ -265,10 +265,15 @@ jobs:
         run: |
           pip install "maturin>=1.16,<2"
           python scripts/rdzen.py zbuduj
+          (cd rust && cargo build --locked -p jarvo-komputer --features proby)
+          cp rust/target/debug/jarvo-komputer jarvo/jarvo-komputer-proby
       - uses: actions/upload-artifact@v4
         with:
           name: modul
-          path: jarvo/jarvo_rdzen.*
+          path: |
+            jarvo/jarvo_rdzen.*
+            jarvo/jarvo-komputer
+            jarvo/jarvo-komputer-proby
           retention-days: 1
 
   testy:
@@ -297,5 +302,7 @@ jobs:
         run: pip install -r requirements-dev.txt pytest-xdist
       - name: Testy
         run: |
+          chmod +x jarvo/jarvo-komputer jarvo/jarvo-komputer-proby
+          export JARVO_KOMPUTER_PROBY="$PWD/jarvo/jarvo-komputer-proby"
           mapfile -t pliki < <(git ls-files 'tests/test_*.py' | awk -v c=${{ matrix.czesc }} 'NR % 4 == c')
-          python -m pytest -q -rfE -p no:cacheprovider -n 4 --dist loadfile "${pliki[@]}"
+          python -m pytest -q -rfE --tb=no --show-capture=no -p no:cacheprovider -n 4 --dist loadfile "${pliki[@]}"

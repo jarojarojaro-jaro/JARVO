@@ -8,7 +8,7 @@ Test działania usługi Komputera na żywo. Usługa Komputera musi działać ze 
 i wyłącza na końcu. Strona testowa (sklep z polem hasła, karty, BLIK, przyciskami płatności, kluczem API w treści
 i w nazwie przycisku; formularz zamówienia z ramką płatności z innej witryny, oknem potwierdzenia, wyborem pliku,
 pobraniami i banerem) przychodzi przez Fetch.fulfillRequest pod https://sklep.jarvo.test/, więc nie ma serwera na
-porcie i proxy filtrujące działa jak zawsze. Bramka (komputer/jarvo_cua.py mcp) idzie tą samą drogą co Hermes.
+porcie i proxy filtrujące działa jak zawsze. Bramka (jarvo-komputer mcp) idzie tą samą drogą co Hermes.
 
 Sprawdzenia zależne od X11 (okienko podręczne przykrywające okno, Xvnc w list_apps) mają tu oczekiwany wynik
 przeglądarki: okno = karta, punkt poza stroną to `nieznany_cel`, program spoza przeglądarki to `zablokowane`.
@@ -28,9 +28,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO))
 from jarvo import sciezki  # noqa: E402
-from komputer import kanal  # noqa: E402
+from jarvo.jarvo_rdzen import komputer_kanal as kanal  # noqa: E402
+from jarvo.komputer import program_komputera  # noqa: E402
 
-BRAMKA = REPO / "komputer" / "jarvo_cua.py"
+BRAMKA = program_komputera(REPO)
 SKLEP = "https://sklep.jarvo.test/sklep.html"
 FORMULARZ = "https://sklep.jarvo.test/formularz.html"
 KLUCZ = "sk-proj-ABCDEFGHIJKLMNOPQRSTUVWX1234567890"
@@ -60,7 +61,7 @@ def sprawdz(ok: bool, opis: str, szczegoly: str = "") -> bool:
 
 class Klient:
     def __init__(self) -> None:
-        self.p = subprocess.Popen([sys.executable, "-I", "-X", "utf8", str(BRAMKA), "mcp"], stdin=subprocess.PIPE,
+        self.p = subprocess.Popen([str(BRAMKA), "mcp"], stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.n = 0
 

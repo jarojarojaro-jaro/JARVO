@@ -17,7 +17,7 @@ jarvo-dodatki = { path = "../jarvo-dodatki" }
 jarvo-fundament.workspace = true
 jarvo-instalacja = { path = "../jarvo-instalacja" }
 jarvo-kanal = { path = "../jarvo-kanal" }
-jarvo-komputer = { path = "../jarvo-komputer" }
+jarvo-komputer-polecenie = { path = "../jarvo-komputer-polecenie" }
 jarvo-local-ai = { path = "../jarvo-local-ai" }
 jarvo-logika-instalacji.workspace = true
 jarvo-nadzorca = { path = "../jarvo-nadzorca" }

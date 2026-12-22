@@ -158,7 +158,7 @@ impl crate::ot::Moduly for ModulyNatywne {
     }
 
     fn komputer_main(&self, reszta: &[String], u: &Uklad) -> Result<WynikModulu<i32>, Blad> {
-        jarvo_komputer::polecenie(u, reszta).map(WynikModulu::Wynik)
+        jarvo_komputer_polecenie::polecenie(u, reszta).map(WynikModulu::Wynik)
     }
 
     fn wiedza_cli_sprawdzenia(&self, u: &Uklad) -> Result<Vec<Value>, Blad> {

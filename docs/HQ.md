@@ -2151,7 +2151,7 @@ zamiast JSON-a wyniku (`Os.wynikDelegacji`).
   jak silnik pulpitu) robi zrzut 3 razy na sekundę i wysyła JPEG 1280 px tylko po zmianie obrazu. Strumień gaśnie
   10 s po ostatnim widzu, a schowana karta panelu wysyła `stop`, więc bez widza nic się nie liczy. Protokół
   w docstringu modułu.
-- **Limit klatek Komputera** (`komputer/sterownik_cdp.py`, `PODGLAD_KLATKI`): klatkę `Page.startScreencast`
+- **Limit klatek Komputera** (`rust/jarvo-komputer/src/sterownik`, `PODGLAD_KLATKI`): klatkę `Page.startScreencast`
   sterownik potwierdza najwcześniej 1/klatki s po poprzedniej, a strona, która rusza się bez przerwy przez 2 s,
   przechodzi na zrzuty `Page.captureScreenshot` co 1/klatki s (screencast ruchomej strony kosztuje ok. 0,7 rdzenia
   przy każdym limicie); 3 s jednakowych zrzutów przywraca screencast, a spokojna strona nie daje klatek wcale.

@@ -237,6 +237,14 @@ def metody_wiazania(korzen: Path) -> set[str]:
                     nazwy.add(w.name)
                 elif isinstance(w, ast.Constant) and isinstance(w.value, str) and w.value.isidentifier():
                     nazwy.add(w.value)  # metody nadawane przez setattr jak w plikach .py
+        for funkcja in re.finditer(
+            r"^#\[pyfunction[^\n]*\]\n((?:[ \t]*(?:///[^\n]*|#\[[^\n]*\])\n)*)"
+            r"[ \t]*(?:pub(?:\(crate\))?\s+)?(?:async\s+)?fn\s+(?:r#)?(\w+)",
+            tekst,
+            re.M,
+        ):
+            alias = re.search(r'#\[pyo3\([^\n]*?\bname\s*=\s*"(\w+)"', funkcja[1])
+            nazwy.add(alias[1] if alias else funkcja[2])
     return nazwy
 
 

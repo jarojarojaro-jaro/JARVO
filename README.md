@@ -104,7 +104,7 @@ Instalacja natywna (Linux, macOS, Windows): `jarvo/bootstrap/install.sh` albo `j
 | [`zgody/`](zgody) | wtyczka zgód `jarvo-zgody` dla instalacji natywnej: tryby pytaj, projekt (domyślny) i pełny jak w Claude Code (hak `pre_tool_call`, polecenie `/tryb`) oraz strażnicy, którzy w każdym trybie, także z człowiekiem i pod YOLO, blokują masowe kasowanie i niszczenie danych, zabicie pracownika karty kanbana (`kill`, `pkill`, `killall`) i decyzję przypisaną właścicielowi bez jego cytatu i czasu; opis w [zgody/README.md](zgody/README.md), budowa i instalacja we flocie w etapie E4 |
 | [`requirements-dev.txt`](requirements-dev.txt) | zależności testów i walidacji (`make dev-deps`) |
 | [`tests/`](tests) | testy pytest (w `tests/live/` testy na żywo instalacji natywnej) |
-| [`komputer/`](komputer) | computer use: bramka sterownika ekranu `jarvo_cua.py` (Hermes woła ją zamiast `cua-driver`); pulpit włączasz `jarvo komputer on`; projekt w [docs/KOMPUTER.md](docs/KOMPUTER.md) |
+| [`rust/jarvo-komputer/`](rust/jarvo-komputer) | Sterownik ekranu i bramka `jarvo-komputer` dla Hermesa, [wtyczki](komputer). Włączasz poleceniem `jarvo komputer on`. [Opis](docs/KOMPUTER.md) |
 | [`wiedza/`](wiedza) | skarbiec wiedzy floty (drugi mózg): `wiedza.py` i `SCHEMA.md`, projekt w [docs/WIEDZA.md](docs/WIEDZA.md) |
 | [`docs/`](docs) | dokumentacja (niżej) |
 

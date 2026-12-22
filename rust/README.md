@@ -20,7 +20,8 @@ Zgodność poleceń sprawdzamy względem wersji `c69cbc2b`, łącznie z kodami w
 | [`jarvo-stan`](jarvo-stan), [`jarvo-os`](jarvo-os), [`jarvo-wiedza-cli`](jarvo-wiedza-cli), [`jarvo-skarbiec`](jarvo-skarbiec) | raporty, oś floty, skarbiec i rutyny |
 | [`jarvo-instalacja`](jarvo-instalacja), [`jarvo-aktualizacja`](jarvo-aktualizacja), [`jarvo-odinstalowanie`](jarvo-odinstalowanie), [`jarvo-dodatki`](jarvo-dodatki) | instalacja i utrzymanie programu |
 | [`jarvo-flota`](jarvo-flota), [`jarvo-build`](jarvo-build), [`jarvo-install-fleet`](jarvo-install-fleet), [`jarvo-branding`](jarvo-branding), [`jarvo-bin-floty`](jarvo-bin-floty) | przygotowanie floty, panelu i poleceń narzędziowych |
-| [`jarvo-agenci`](jarvo-agenci), [`jarvo-sesje`](jarvo-sesje), [`jarvo-local-ai`](jarvo-local-ai), [`jarvo-telefon`](jarvo-telefon), [`jarvo-komputer`](jarvo-komputer) | agenci, silniki sesji, modele lokalne, telefon i Komputer |
+| [`jarvo-agenci`](jarvo-agenci), [`jarvo-sesje`](jarvo-sesje), [`jarvo-local-ai`](jarvo-local-ai), [`jarvo-telefon`](jarvo-telefon), [`jarvo-komputer-polecenie`](jarvo-komputer-polecenie) | agenci, silniki sesji, modele lokalne, telefon i polecenie Komputera |
+| [`jarvo-komputer`](jarvo-komputer) | usługa Chromium, bramka MCP i obsługa wtyczek `jarvo-komputer` i `jarvo-przegladarka` |
 
 Wersję Rusta przypina [`rust-toolchain.toml`](rust-toolchain.toml) (rustup pobiera ją sam), zależności `Cargo.lock`.
 
@@ -107,7 +108,7 @@ Skrót (`python scripts/rdzen.py skrot`) to SHA-256 listy `<sha256 pliku>  <ści
 liczony tak samo z checkoutu i z archiwum wersji: commit, który nie rusza `rust/`, używa tej samej paczki. Wydanie
 buduje [`rdzen.yml`](../.github/workflows/rdzen.yml) przy pushu na `main` albo `rust` ze zmianą w `rust/`:
 na 5 platformach (`linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64`, `windows-arm64`) moduł i binarka,
-`cargo test`, import modułu, potem pliki `jarvo_rdzen-<platforma>.<so|pyd>`, `jarvo-<platforma>[.exe]` i `SUMY.txt`.
+`cargo test`, import modułu, potem pliki `jarvo_rdzen-<platforma>.<so|pyd>`, `jarvo-<platforma>[.exe]`, `jarvo-komputer-<platforma>[.exe]` i `SUMY.txt`.
 
 Bootstrap i testy używają `zapewnij` do pobrania modułu wtyczek. Po wywołaniu `jarvo update` z wersji Python
 `jarvo/start.py` w archiwum nowej wersji pobiera również binarkę z tego samego wydania, sprawdza sumy i przekazuje
@@ -247,9 +248,7 @@ ma podawać wersję Pythona z manifestu.
 * `hq/plugin/rozmowy.py`: `jarvo.jarvo_rdzen.hq_rozmowy`.
 * `hq/plugin/scalanie.py`: `jarvo.jarvo_rdzen.hq_scalanie`.
 
-* `komputer/cdp.py`: `jarvo.jarvo_rdzen.komputer_cdp`.
-* `komputer/kanal.py`: `jarvo.jarvo_rdzen.komputer_kanal`.
-* `komputer/plugin/sciezki.py`: `jarvo.jarvo_rdzen.komputer_sciezki`.
+* Komputer używa bezpośrednio `komputer_cdp`, `komputer_kanal`, `komputer_sciezki` i `infra_zasady` z rdzenia. `cargo build --release -p jarvo-komputer` buduje program bez Pythona. Do prób pytest zbuduj dodatkowo `cargo build -p jarvo-komputer --features proby` i ustaw `JARVO_KOMPUTER_PROBY` na pełną ścieżkę programu z `target/debug`. Wydanie nie zawiera styków testowych.
 * `wiedza/plugin/flota_teraz.py`: `jarvo.jarvo_rdzen.wiedza_flota_teraz`.
 * `wiedza/plugin/ksiega_bledow.py`: `jarvo.jarvo_rdzen.wiedza_ksiega_bledow`.
 * `wiedza/plugin/linki.py`: `jarvo.jarvo_rdzen.wiedza_linki`.

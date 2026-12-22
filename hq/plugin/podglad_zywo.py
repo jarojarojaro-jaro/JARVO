@@ -43,7 +43,7 @@ katalog tools/ i Python serwera phone): krótki proces z tools/body.py (`Phone.l
 bez czytania plików telefonów przez panel. Ekran wygaszony = PhoneUse ping `screen_on: false`.
 Telefon bez obrazu H.264 (iPhone, bez serialu adb w PhoneUse, bez adb Jarva): zrzut PhoneUse `/shot` co
 CO_ILE_ZRZUT_TELEFONU s, tylko zmieniony obraz (Phone.send, więc bez pliku .busy: podgląd nie udaje pracy agenta).
-Komputer: polecenie `klatka` kanału `ster` usługi Komputera (komputer/kanal.py, token właściciela) z `po`, `czekaj`
+Komputer: polecenie `klatka` kanału `ster` usługi Komputera (jarvo_rdzen.komputer_kanal, token właściciela) z `po`, `czekaj`
 (long-poll po stronie serwera) i `klatki` (KLATKI_KOMPUTERA na sekundę: sterownik potwierdza klatkę screencastu po
 odstępie, a ruchomą stronę pokazuje zrzutami; spokojna strona nie daje klatek i nic nie kosztuje).
 Pulpit (Linux, ekran X11 narzędzia `pulpit`, docs/PULPIT.md): proces Pythonem systemu (Gdk i Pillow jak silnik
@@ -58,7 +58,6 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import importlib.util
 import json
 import os
 import random
@@ -861,16 +860,6 @@ async def zrodlo_pulpitu(pulpit: Pulpit, *, klatki: float = KLATKI_PULPITU, maks
 
 # ---------------------------------------------------------------------------------------------- całość
 
-def _modul_z_pliku(nazwa: str, plik: Path):
-    mod = sys.modules.get(nazwa)
-    if mod is None:
-        spec = importlib.util.spec_from_file_location(nazwa, plik)
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        sys.modules[nazwa] = mod
-    return mod
-
-
 class Podglad:
     """Strumienie urządzeń procesu panelu. `telefony`: Telefony albo None (PhoneUse wyłączony); `komputer`:
     blokujące zapytanie kanału `ster` albo None; `pulpit`: Pulpit albo None; `narzedzia()` → (adb, ścieżka
@@ -894,7 +883,7 @@ class Podglad:
     @classmethod
     def z_otoczenia(cls, env: dict | None = None, log: Callable[[str], None] = _log_nic) -> "Podglad":
         """Instalacja natywna: korzeń z JARVO_ROOT, kod aktywnej wersji z JARVO_REPO (jarvo/przy_uzyciu.py i
-        komputer/kanal.py). Bez nich (testy) podgląd odpowiada „niedostępny”."""
+        jarvo_rdzen.komputer_kanal). Bez nich (testy) podgląd odpowiada „niedostępny”."""
         env = dict(os.environ if env is None else env)
         root, app = env.get("JARVO_ROOT"), env.get("JARVO_REPO")
         if not root or not app or not (Path(app) / "jarvo" / "przy_uzyciu.py").is_file():
@@ -917,9 +906,8 @@ class Podglad:
             return str(adb), Path(srv["katalog"]) / PLIK_SERWERA
 
         komputer = None
-        kanal_py = app_p / "komputer" / "kanal.py"
-        if kanal_py.is_file():
-            kanal = _modul_z_pliku("jarvo_hq_kanal_komputera", kanal_py)
+        if (app_p / "jarvo" / ("jarvo-komputer.exe" if os.name == "nt" else "jarvo-komputer")).is_file():
+            from jarvo.jarvo_rdzen import komputer_kanal as kanal
 
             def komputer(polecenie: dict) -> dict:
                 if kanal.pid_uslugi(root_p) is None:

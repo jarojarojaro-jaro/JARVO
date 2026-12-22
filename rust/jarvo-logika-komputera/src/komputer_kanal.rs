@@ -1516,7 +1516,10 @@ mod potoki {
             let ms = ((pozostalo.as_millis() as u64).clamp(1, 100)) as u32;
             // SAFETY: nazwa jest zakończona zerem.
             let ok = unsafe { WaitNamedPipeW(nazwa.as_ptr(), ms) };
-            if ok != 0 {
+            let kod = if ok == 0 {
+                // SAFETY: GetLastError nie przyjmuje argumentów.
+                unsafe { GetLastError() }
+            } else {
                 // SAFETY: nazwa jest zakończona zerem, wskaźniki poprawne.
                 let h = unsafe {
                     CreateFileW(
@@ -1532,9 +1535,9 @@ mod potoki {
                 if h != INVALID_HANDLE_VALUE && !h.is_null() {
                     break h;
                 }
-            }
-            // SAFETY: bezpośrednio po błędzie WaitNamedPipeW lub CreateFileW.
-            let kod = unsafe { GetLastError() };
+                // SAFETY: GetLastError nie przyjmuje argumentów.
+                unsafe { GetLastError() }
+            };
             let teraz = Instant::now();
             if kod == ERROR_FILE_NOT_FOUND || kod == ERROR_PATH_NOT_FOUND {
                 let od = *brak_od.get_or_insert(teraz);
@@ -1753,10 +1756,18 @@ mod testy {
             assert_eq!(cua, format!(r"\\.\pipe\jarvo-komputer-cua-{skrot1}"));
             assert!(ster.ends_with(&format!("jarvo-komputer-ster-{skrot1}")));
         } else {
-            // Katalog tymczasowy macOS bywa dłuższy od limitu gniazda. Tu testujemy krótki adres.
-            let krotki = Path::new("/tmp/j");
-            assert_eq!(adres(krotki, "cua").unwrap(), "/tmp/j/stan/komputer/cua.sock");
-            assert_ne!(cua, ster);
+            let zwykly = katalog_stanu(&root).join("cua.sock");
+            if dlugosc_bajtow_sciezki(&zwykly) <= MAKS_GNIAZDA {
+                assert_eq!(cua, tekst_sciezki(&zwykly));
+            } else {
+                let uid = uid_uzytkownika();
+                let nazwa_katalogu = format!("jarvo-{uid}-{skrot1}-k");
+                let mut oczekiwany = katalog_tymczasowy().join(&nazwa_katalogu).join("cua.sock");
+                if dlugosc_bajtow_sciezki(&oczekiwany) > MAKS_GNIAZDA {
+                    oczekiwany = PathBuf::from("/tmp").join(&nazwa_katalogu).join("cua.sock");
+                }
+                assert_eq!(cua, tekst_sciezki(&oczekiwany));
+            }
         }
         let blad = adres(&root, "inny").unwrap_err();
         assert_eq!(blad.to_string(), "inny");

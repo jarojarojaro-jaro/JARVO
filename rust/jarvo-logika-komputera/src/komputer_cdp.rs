@@ -705,7 +705,7 @@ pub fn uruchom_posix(
                 libc::open(
                     c.as_ptr(),
                     libc::O_WRONLY | libc::O_CREAT | libc::O_APPEND,
-                    0o600 as libc::c_int,
+                    0o600 as libc::c_uint,
                 )
             };
             if fd < 0 {
@@ -1853,7 +1853,7 @@ while True:
             std::fs::write(&cmd, tresc).unwrap();
             cmd
         }
-        #[cfg(unix)]
+        #[cfg(not(windows))]
         {
             let p = katalog.sciezka().join("atrapa");
             let tresc = format!("#!{python} -I\n{ATRAPA}");

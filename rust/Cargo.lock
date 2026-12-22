@@ -887,7 +887,7 @@ dependencies = [
  "jarvo-fundament",
  "jarvo-instalacja",
  "jarvo-kanal",
- "jarvo-komputer",
+ "jarvo-komputer-polecenie",
  "jarvo-local-ai",
  "jarvo-logika-instalacji",
  "jarvo-nadzorca",
@@ -1062,6 +1062,30 @@ dependencies = [
 
 [[package]]
 name = "jarvo-komputer"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "crc32fast",
+ "fancy-regex",
+ "flate2",
+ "getrandom 0.2.17",
+ "indexmap",
+ "jarvo-fundament",
+ "jarvo-logika-instalacji",
+ "jarvo-logika-komputera",
+ "libc",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "sha2",
+ "unicode-normalization",
+ "url",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "jarvo-komputer-polecenie"
 version = "0.1.0"
 dependencies = [
  "jarvo-argumenty",

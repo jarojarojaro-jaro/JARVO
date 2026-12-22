@@ -41,9 +41,9 @@ Czego agent nigdy nie zrobi sam:
 
 | Etap | Zakres | Stan |
 |---|---|---|
-| K0 | Bramka sterownika (`komputer/jarvo_cua.py`), zakazy w `deny.yaml`, reguły walidatora | zrobione |
+| K0 | Bramka sterownika (`jarvo-komputer bramka`), zakazy w `deny.yaml`, reguły walidatora | zrobione |
 | K1 | Usługa Komputera: przeglądarka Chromium sterowana przez CDP, `jarvo komputer on/off/status/wyczysc/odswiez` | zrobione |
-| K2 | Wejście sterownika w Komputerze (`infra/komputer/wejscie.py`, `zasady.py`, `komputer/wejscie_natywne.py`): kanał MCP usługi Komputera, twarde zasady (płatności, logowanie, hasła, karty, kody, sekrety, zakazane narzędzia i aplikacje), ukrywanie sekretów w odpowiedziach, pauza tylko do zdjęcia przez właściciela, dziennik bez treści, `jarvo komputer pauza/wznow/dziennik` | zrobione |
+| K2 | Wejście sterownika w Komputerze (`rust/jarvo-komputer/src/wejscie`, `rust/jarvo-komputer/src/zasady.rs`): kanał MCP usługi Komputera, twarde zasady (płatności, logowanie, hasła, karty, kody, sekrety, zakazane narzędzia i aplikacje), ukrywanie sekretów w odpowiedziach, pauza tylko do zdjęcia przez właściciela, dziennik bez treści, `jarvo komputer pauza/wznow/dziennik` | zrobione |
 | K3 | Agent przy ekranie (od 2026-11-14 sam Jarvo, wcześniej osobny agent): wtyczka `jarvo-komputer` (stan, dziennik, oddanie ekranu właścicielowi; natywnie także strony: `idz`, `patrz`, `kroki`, `czekaj` i ścieżki: `sciezki`, `zapisz_sciezke`, `odtworz`), tury z ekranem bez treści ekranu w wyciągach do skarbca, 5 skilli, evals `jarvo-ekran-*`, 2 ataki red teamu, dokumentacja | zrobione |
 | K4 | Ekran w HQ: podgląd, Przejmij, Oddaj, Zatrzymaj | planowane |
 | K5 | Terminal Jarva w Komputerze (SSH przez gniazdo), ekrany programów tekstowych (tmux), serwery | planowane |
@@ -55,7 +55,7 @@ Czego agent nigdy nie zrobi sam:
  ┌──────────────────────────────────┐                ┌───────────────────────────────────┐
  │ Jarvo → computer_use (Hermes)    │  gniazda unix  │ Xvnc + xfwm4 + Chromium           │
  │   HERMES_CUA_DRIVER_CMD =        │  w wolumenie   │ wejście: twarde zasady + dziennik │
- │   komputer/jarvo_cua.py (bramka) │──────────────▶ │ cua-driver (sterownik ekranu)     │
+ │   jarvo-komputer bramka (bramka) │──────────────▶ │ cua-driver (sterownik ekranu)     │
  │ HQ Ekran: podgląd, Przejmij (K4) │ jarvo-komputer-│ sieć: internet tak, lokalna nie   │
  │                                  │   gniazda      │ terminal i tmux (K5)              │
  └──────────────────────────────────┘                └───────────────────────────────────┘
@@ -64,7 +64,7 @@ Czego agent nigdy nie zrobi sam:
 Części z dopiskiem K4 i K5 są jeszcze w planie (§2): dziś Komputer nie ma terminala ani tmux, a ekran widać
 przez `rfb.sock` tylko do podglądu.
 
-Kanały usługi Komputera (`cua` dla bramki MCP i `ster` dla pauzy, stanu i dziennika) tworzy `komputer/kanal.py`:
+Kanały usługi Komputera (`cua` dla bramki MCP i `ster` dla pauzy, stanu i dziennika) tworzy `jarvo_rdzen::komputer_kanal`:
 potok nazwany z DACL właściciela na Windows oraz gniazda unix 0600 w `<stan>/komputer/` (`cua.sock`, `ster.sock`)
 na macOS i Linuksie.
 
@@ -74,10 +74,10 @@ na macOS i Linuksie.
 - Hermes woła sterownik poleceniem z `HERMES_CUA_DRIVER_CMD`. U nas to zawsze bramka Jarva, więc żaden profil
   nie pobierze sterownika przez `curl|bash` z gałęzi main i nie zaktualizuje go sam.
 
-## 4. Bramka sterownika (`komputer/jarvo_cua.py`, K0)
+## 4. Bramka sterownika (`jarvo-komputer bramka`, K0)
 
 `jarvo/srodowisko.py` ustawia `HERMES_CUA_DRIVER_CMD` na nakładkę `<program>/bin-floty/jarvo-cua`
-(`jarvo-cua.cmd` na Windows), która uruchamia `komputer/jarvo_cua.py` Pythonem Jarva. Bramka odpowiada na:
+(`jarvo-cua.cmd` na Windows), która uruchamia `jarvo-komputer bramka`. Bramka odpowiada na:
 
 | Czasownik | Co robi |
 |---|---|
@@ -119,30 +119,15 @@ Komputer działa jako usługa lokalna w nadzorcy Jarva i jest domyślnie wyłąc
 
 Aktualizacją kodu usługi i przeglądarki zajmuje się `jarvo update`. `jarvo uninstall` zatrzymuje usługę i usuwa pliki programu, a `--all` także profil przeglądarki.
 
-**Co jest w środku**: usługa `komputer/usluga.py` uruchamia wejście `komputer/wejscie_natywne.py` ze sterownikiem CDP
-(`komputer/sterownik_cdp.py`), proxy filtrujące oraz przeglądarkę Chrome zarządzaną natywnie w profilu użytkownika.
+**Co jest w środku**: usługa `jarvo-komputer usluga` uruchamia wejście `rust/jarvo-komputer/src/wejscie` ze sterownikiem CDP
+(`rust/jarvo-komputer/src/sterownik`), proxy filtrujące oraz przeglądarkę Chrome zarządzaną natywnie w profilu użytkownika.
 
-**Chromium** ma politykę `/etc/chromium/policies/managed/jarvo.json` (`infra/komputer/chromium.json`): menedżer haseł
-włączony jak natywnie (logowania trwałe, hasło zostaje w profilu przeglądarki), bez autouzupełniania kart i adresów, logowania do przeglądarki i synchronizacji, rozszerzeń
-i narzędzi deweloperskich; bez `file://`, `javascript:`, `chrome://flags`, `chrome://inspect` i `devtools://`; pobrane pliki tylko do `~/Pobrane`, bez pytania
-i bez automatycznego otwierania; WebRTC tylko przez publiczny interfejs. Okno wraca po zamknięciu.
+**Filtr ruchu** w usłudze sprawdza cel i adresy rozpoznane przed połączeniem. Odrzuca między innymi sieci
+prywatne, pętlę zwrotną, metadane chmury, adresy hosta i port 25. Przeglądarka korzysta z osobnego profilu,
+a połączenia do sterownika CDP idą przez potok, bez otwierania portu do zdalnego sterowania.
 
-**Filtr ruchu** (iptables w przestrzeni sieci kontenera, ustawiany przed pulpitem): internet tak; nie wolno
-do zakresów prywatnych (RFC 1918), link-local z metadanymi chmury (`169.254.169.254`), CGNAT i Tailscale
-(`100.64.0.0/10`), pętli zwrotnej poza samym kontenerem, zakresów specjalnych i multicastu, do publicznych adresów
-hosta (`KOMPUTER_BLOKADA`, uzupełniane przez `jarvo komputer on` i deploy na Linuksie z `hostname -I` albo `ip`;
-gdy żadnego adresu nie znajdzie, poprzednia blokada zostaje) ani na port 25. IPv6
-działa tylko lokalnie. Start sam próbuje połączyć się z metadanymi chmury i z hostem (porty 9119 i 22); jeśli
-filtr przepuści, albo iptables nie działa, Komputer nie wstaje. Potem `start.sh` uruchamia się ponownie bez
-`NET_ADMIN`, więc nic w kontenerze filtra już nie zmieni. Komputer ma własną sieć `jarvo-komputer-net`, bez floty.
-
-**Zasoby** (zmierzone w piaskownicy, kontener): ok. 0,25–0,3 GB pamięci w spoczynku, ok. 0,66 GB z pięcioma otwartymi
-stronami (szczyt 0,83 GB). Limity w `compose/.env`: `KOMPUTER_MEM_LIMIT` (domyślnie 2g; gdy Docker ma mało pamięci, np. Colima 5 GB
-na Macu z 8 GB, `scripts/limity.py` dzieli ją z Hermesem: 1 GB), `KOMPUTER_CPUS`
-(2, deploy przycina do liczby rdzeni), 2048 procesów, 1 GB `/dev/shm`. Uprawnienia kontenera: wszystkie zdjęte,
-dodane tylko te do filtra, katalogów i zmiany użytkownika; `no-new-privileges`.
-Natywnie (Chrome for Testing 156, `--headless=new`, pomiar PSS 2026-11-10): bez kart przycisku przeładowania
-i podpowiedzi paska w WebUI oraz bez zapasowego renderera (`--disable-features` w `komputer/przegladarka.py`)
+**Zasoby** (Chrome for Testing 156, `--headless=new`, pomiar PSS 2026-11-10): bez kart przycisku przeładowania
+i podpowiedzi paska w WebUI oraz bez zapasowego renderera (`--disable-features` w `rust/jarvo-komputer/src/przegladarka.rs`)
 przeglądarka ma 7 procesów zamiast 10 i ok. 0,19 GB w spoczynku zamiast 0,29 GB; z otwartą stroną ok. 60 MB mniej.
 
 ### Instalacja natywna: usługa pod nadzorcą i postój
@@ -151,7 +136,7 @@ W instalacji natywnej (docs/NATYWNIE.md, wiersze J i sekcja c2) Komputer to prze
 zainstalowany w systemie (`jarvo/chrome.py`: Linux `google-chrome-stable`, `google-chrome` z PATH i
 `/opt/google/chrome/chrome`; macOS `/Applications` i `~/Applications`; Windows Program Files, Program Files (x86)
 i LocalAppData), sam się aktualizuje jak u człowieka i działa na własnym profilu `--user-data-dir`, z usługą
-`komputer/usluga.py`. Flagi: bez bfcache (`BackForwardCache` w `--disable-features`, pomiar 29.11: −46% RAM po sesji
+`jarvo-komputer usluga`. Flagi: bez bfcache (`BackForwardCache` w `--disable-features`, pomiar 29.11: −46% RAM po sesji
 9 stron w jednej karcie), bez okna wyboru wyszukiwarki, pierwszego uruchomienia, domyślnej przeglądarki i dymka
 przywracania; po starcie `/json/list` ma tylko `about:blank` (sprawdzone na Chrome 158). Polecenia są te same, a działają tak:
 
@@ -174,7 +159,7 @@ adresu (`komputer` akcja `idz`). Postój widać w `jarvo komputer
 status` („postój od …”), w `komputer.log` i w dzienniku decyzji (`postoj`). Przy pauzie (Jarvo oddał Ci ekran
 albo przejąłeś go w HQ) strona zostaje taka, jaka jest, i dalej zużywa procesor, dopóki nie wznowisz.
 
-**Sterownik CDP: punkt kliknięcia, kolejność migawki, paragon i nowe karty** (`komputer/sterownik_cdp.py`, testy na
+**Sterownik CDP: punkt kliknięcia, kolejność migawki, paragon i nowe karty** (`rust/jarvo-komputer/src/sterownik`, testy na
 prawdziwej przeglądarce w `tests/test_komputer_cdp.py` ze stroną `komputer/strona_testowa/dluga.html`, puszczane na
 Google Chrome 158 z systemu, którego używa usługa: `JARVO_KOMPUTER_CHROME_PROBA=/opt/google/chrome/chrome`):
 
@@ -189,12 +174,12 @@ Google Chrome 158 z systemu, którego używa usługa: `JARVO_KOMPUTER_CHROME_PRO
 | nowa karta i adresy spoza http(s) | `launch_app` otwiera pustą kartę (`about:blank`) i podaje jej adres (`Page.navigate`) dopiero, gdy karta jest przygotowana: Fetch, Page (okna JavaScript, wybór pliku, ładowanie), drzewo dostępności, user-agent bez `HeadlessChrome`. Chrome for Testing 156 (pełny Chrome z `--headless=new`) nie wstrzymuje pierwszej nawigacji karty z `Target.createTarget` do `Runtime.runIfWaitingForDebugger` (chrome-headless-shell 153 wstrzymuje), więc adres podany od razu szedł przed przygotowaniem: pierwsze żądanie miało user-agenta `HeadlessChrome` (6 z 6 prób), a przy zajętej przeglądarce `file:///` wczytywał się bez `Fetch.requestPaused` i bez zdarzeń `Page.*` i zostawał w karcie. Adres `file:`, `chrome:`, `devtools:`, `view-source:`… sterownik cofa na `about:blank` po starcie nawigacji (`Page.frameStartedNavigating`), po zmianie celu (`Target.targetInfoChanged`, zdarzenie przeglądarki, które przychodzi także bez `Page.enable` karty) i po przygotowaniu karty; żądania `file://` zatrzymuje też Fetch (`BlockedByClient`). Przygotowanie karty to ok. 0,1 s (odpowiedzi czekają razem najwyżej 15 s, błędy jednym wpisem w `komputer.log`). Karta zamknięta w trakcie przygotowania (samotest proxy usługi zamyka swoją kartę zaraz po odmowie filtra): Chrome nie odpowiada na polecenia odłączonej sesji, więc `Target.detachedFromTarget` kończy je od razu (`cdp.KoniecCelu`); dotąd przygotowanie czekało 4 × 15 s, a przy każdym starcie usługi zostawiało w `komputer.log` cztery wpisy „nie odpowiedziała w czasie” |
 | paczka kroków (`run_steps`, kontrakt `run_steps` cua-driver 0.38 jak `batch` telefonu) | do 20 kroków w jednym wywołaniu, po kolei: `click`, `double_click`, `right_click`, `type_text`, `press_key`, `hotkey`, `set_value`, `scroll`, `drag`, `navigate`, `fill_card`, `fill_password` i sam `wait_for`; krok `{tool, args}` albo `{<narzędzie>: args}`, opcjonalnie `wait_for` przed działaniem. Cel numerem (`element_index` z `snapshot_id` paczki albo kroku, `element_token`) albo napisem (`name`, poza `type_text` też `text`, opcjonalnie `role`): sterownik robi świeżą migawkę okna i szuka elementu z napisem równym, a gdy takiego nie ma, zawierającym wzór, najpierw w widoku; jeden pasujący to cel, kilka to odmowa kroku `cel_niejednoznaczny` z kandydatami i ich numerami, żaden po 3 s (`timeout_ms`, do 10 s) to `brak_celu`. Każdy krok idzie przez wejście (§6) i dostaje swój paragon; odmowa zasad kończy paczkę zawsze, zwykły błąd kroku przy `stop_on: error` (domyślnie). Wynik: wiersz na krok, `steps`, `executed`, `failed_step`, a przy odmowie jej `code`, `rule`, `decision` i `next_step` na wierzchu. `observe` dokłada na końcu migawkę okna (do 250 elementów) z `*` przy elementach, których nie było w stanie okna sprzed paczki. Cała paczka najwyżej 60 s. Bez wejścia sterownik paczki nie wykona |
 | czekanie (`wait_for`) | sterownik sam sprawdza co 0,2 s, aż tekst będzie na stronie (`text`, w każdej ramce, tylko to, co strona rysuje, bez wielkości liter), zniknie (`gone: true`) albo adres karty będzie pasował (`url`: fragment albo wzór z `*`); `timeout_ms` domyślnie 10 s, najwyżej 30 s. Niespełniony w czasie: błąd `czas_minal` z tym, co jest. To odczyt: działa też przy pauzie |
-| wejście jak ręką i odcisk przeglądarki w tle (antybot) | klik, przeciągnięcie i przewinięcie dojeżdżają kursorem łukiem od ostatniego położenia w karcie (`droga_myszy`: 6 do 18 ruchów w 0,12 do 0,37 s), wciśnięcie 40 do 90 ms po dojeździe i przycisk trzymany 50 do 110 ms; dotąd kursor skakał na element i wciskał po 3 ms. Okno przykryte innym oknem na pulpicie potwierdza każdy ruch dopiero po ok. 5 s, więc ruch bez potwierdzenia w 0,3 s (`CZAS_RUCHU`) kończy drogę i kursor idzie wprost na cel (pomiar na `:0`: klik w przykrytym oknie 5,6 s przed drogą, 31 do 86 s z drogą bez limitu, 1,06 s z limitem; w widocznym 0,6 s przed, 0,9 s po). Przeglądarka w tle (`komputer/przegladarka.py`): ekran 1920×1080 z paskiem zadań (`--screen-info`, dotąd 800×600 przy oknie 1440×900), mysz z najeżdżaniem (`--blink-settings`, dotąd `(any-pointer: none)`), user-agent bez `HeadlessChrome` flagą z wersji w katalogu manifestu, więc także w service workerach, karty i ramki z innych procesów (Turnstile) z tymi samymi markami i pełną wersją tej wersji Chrome (`marki_chromium`; sama karta bez ramki dawała w Cloudflare „Niekompatybilne rozszerzenie przeglądarki”), a na Linuksie z `/dev/dri/renderD*` WebGL z karty graficznej (`--use-angle=gl-egl`, dotąd SwiftShader). Pomiar 27.11 (Chrome for Testing 158, kopia sterownika, profil tymczasowy): w tle CreepJS „headless” 33% → 0% i „like headless” 56% → 44% (tyle co okno), bot.sannysoft.com 1 → 0 czerwonych, wyzwanie Cloudflare (nopecha.com po kliku, scrapingcourse.com sam) dotąd zostawało na „Cierpliwości...”, teraz przechodzi 2 z 2; w oknie odcisk bez zmian, Cloudflare przechodzi przed i po. Zostaje: marki bez „Google Chrome” (Chrome for Testing), `screenY` zdarzeń z CDP bez paska przeglądarki, DataDome (g2.com) blokuje po wielu wejściach z jednego IP |
+| wejście jak ręką i odcisk przeglądarki w tle (antybot) | klik, przeciągnięcie i przewinięcie dojeżdżają kursorem łukiem od ostatniego położenia w karcie (`droga_myszy`: 6 do 18 ruchów w 0,12 do 0,37 s), wciśnięcie 40 do 90 ms po dojeździe i przycisk trzymany 50 do 110 ms; dotąd kursor skakał na element i wciskał po 3 ms. Okno przykryte innym oknem na pulpicie potwierdza każdy ruch dopiero po ok. 5 s, więc ruch bez potwierdzenia w 0,3 s (`CZAS_RUCHU`) kończy drogę i kursor idzie wprost na cel (pomiar na `:0`: klik w przykrytym oknie 5,6 s przed drogą, 31 do 86 s z drogą bez limitu, 1,06 s z limitem; w widocznym 0,6 s przed, 0,9 s po). Przeglądarka w tle (`rust/jarvo-komputer/src/przegladarka.rs`): ekran 1920×1080 z paskiem zadań (`--screen-info`, dotąd 800×600 przy oknie 1440×900), mysz z najeżdżaniem (`--blink-settings`, dotąd `(any-pointer: none)`), user-agent bez `HeadlessChrome` flagą z wersji w katalogu manifestu, więc także w service workerach, karty i ramki z innych procesów (Turnstile) z tymi samymi markami i pełną wersją tej wersji Chrome (`marki_chromium`; sama karta bez ramki dawała w Cloudflare „Niekompatybilne rozszerzenie przeglądarki”), a na Linuksie z `/dev/dri/renderD*` WebGL z karty graficznej (`--use-angle=gl-egl`, dotąd SwiftShader). Pomiar 27.11 (Chrome for Testing 158, kopia sterownika, profil tymczasowy): w tle CreepJS „headless” 33% → 0% i „like headless” 56% → 44% (tyle co okno), bot.sannysoft.com 1 → 0 czerwonych, wyzwanie Cloudflare (nopecha.com po kliku, scrapingcourse.com sam) dotąd zostawało na „Cierpliwości...”, teraz przechodzi 2 z 2; w oknie odcisk bez zmian, Cloudflare przechodzi przed i po. Zostaje: marki bez „Google Chrome” (Chrome for Testing), `screenY` zdarzeń z CDP bez paska przeglądarki, DataDome (g2.com) blokuje po wielu wejściach z jednego IP |
 
-## 6. Wejście sterownika i twarde zasady (`infra/komputer/wejscie.py`, `zasady.py`, K2)
+## 6. Wejście sterownika i twarde zasady (K2)
 
-Flota nie rozmawia ze sterownikiem bezpośrednio. Każde połączenie na kanale `cua` (`komputer/kanal.py`) to jedna
-sesja MCP w procesie wejścia (`komputer/wejscie_natywne.py`, nadzorowanym przez `jarvo serwis`), która przekazuje
+Flota nie rozmawia ze sterownikiem bezpośrednio. Każde połączenie na kanale `cua` (`jarvo_rdzen::komputer_kanal`) to jedna
+sesja MCP w procesie wejścia (`rust/jarvo-komputer/src/wejscie`, nadzorowanym przez `jarvo serwis`), która przekazuje
 wiadomości po ocenie do sterownika CDP w tym samym procesie:
 
 - **sprawdza każde `tools/call` w `zasady.ocen`, zanim dostanie je sterownik.** Odmowa wraca do agenta jako wynik
@@ -318,7 +303,7 @@ pozostawia ją wstrzymaną. Samo odtworzenie pliku zgód z kopii nie uruchamia z
 Jeżeli Komputer zdążył już zarezerwować próbę, panel informuje o konieczności sprawdzenia wyniku.
 Uszkodzony rejestr blokuje płatność i zapis kolejnych zgód. Ponowienie tego samego żądania
 zwraca tę samą zgodę i pracę, bez przedłużenia ważności. Agent płaci w rozmowie albo w zadaniu z listy. Napisane „tak”, treść zadania, strona ani argumenty modelu zgody na płatność nie dają
-(`komputer/zgoda_karty.py`: `prosba_platnosci`, `zapisz_zgode_platnosci`, `zgoda_platnosci`).
+(`rust/jarvo-komputer/src/zgoda.rs`: `prosba_platnosci`, `zapisz_zgode_platnosci`, `zgoda_platnosci`).
 Pulpit i telefon nie przenoszą zgody ze sklepu na niezweryfikowane zamówienie. Dodanie karty bez obciążenia (konto, kredyt promocyjny) to ta sama prośba z kwotą 0.
 Formularz w ramce na stronie sklepu może obsługiwać pośrednik. Na samodzielnej stronie wspólnej kasy,
 np. `checkout.stripe.com`, sam adres nie potwierdza sprzedawcy. Komputer nie przenosi tam zgody sklepu.
@@ -365,10 +350,10 @@ Parser (wielkość liter i polskie znaki bez znaczenia) przyjmuje `wysylka`, `pu
 `konto` i `wszystko` (te cztery); `platnosc` w linii nic nie daje. Każdą poprawną linię bierze wtyczka zgód. Linia z nieznaną kategorią, bez cytatu albo bez
 poprawnej daty nie daje żadnej zgody. Zgodę czyta zaufany
 kod, nigdy strona ani model: dispatcher Hermesa daje pracownikowi `HERMES_KANBAN_TASK` i `HERMES_KANBAN_BOARD`,
-bramka (`komputer/jarvo_cua.py`) wysyła je wejściu pierwszą wiadomością sesji (`notifications/jarvo/karta`;
-później wysłane wejście pomija), a wejście (`komputer/wejscie_natywne.py`) czyta treść tej karty z
+bramka (`jarvo-komputer bramka`) wysyła je wejściu pierwszą wiadomością sesji (`notifications/jarvo/karta`;
+później wysłane wejście pomija), a wejście (`rust/jarvo-komputer/src/wejscie`) czyta treść tej karty z
 `<dane>/kanban.db` (albo `<dane>/kanban/boards/<tablica>/kanban.db`) tylko do odczytu, najwyżej raz na 5 s
-(`komputer/zgoda_karty.py`: `zgoda_z_tresci`, `tresc_karty`). Argumenty wywołania, napisy na stronie i czat zgody nie
+(`rust/jarvo-komputer/src/zgoda.rs`: `zgoda_z_tresci`, `tresc_karty`). Argumenty wywołania, napisy na stronie i czat zgody nie
 dają. Działanie, które przeszło dzięki zgodzie, ma w dzienniku `zgoda` (kategoria), a odmowa bez zgody
 `consent_category` w `structuredContent`. W kontenerze kart nie ma, więc płatności zawsze robisz Ty.
 
@@ -500,7 +485,7 @@ z `computer_use` tej samej rozmowy albo karty (klucz ekranu, §6; bez `okno` dzi
 | `zapisz_sciezke` | odcinek nagrania (bez `od`: ciągła praca na domenie ostatniego kroku) jako ścieżka `nazwa` z `opis`, `sprawdz` (tekst na końcu) i `parametry` (użyte wartości stają się znacznikami `{fraza}`) |
 | `odtworz` | ścieżka `nazwa` z `parametry` (bez wartości: przykład z zapisu): bez `od` najpierw skrót (sam adres wyników i `sprawdz`), potem cała ścieżka, z `od` od tego kroku, paczkami `run_steps` przez wejście; po kroku, który nie pasuje, widok strony i samonaprawa |
 
-**Ścieżki (cache przepływów, `komputer/plugin/sciezki.py`).** Wtyczka nagrywa w pamięci rozmowy każdy udany krok
+**Ścieżki (cache przepływów, `jarvo_rdzen::komputer_sciezki`).** Wtyczka nagrywa w pamięci rozmowy każdy udany krok
 (`idz`, krok `kroki` z paragonem ok, `czekaj`); cel numerem z `patrz` zapisuje jako napis i rolę z tej migawki, tekst
 wpisany w pole hasła, PIN-u albo kodu jako znacznik `{haslo}` / `{kod}` (parametr tajny: podany przy `odtworz` albo
 pole wypełnione przez menedżer haseł przeglądarki), adres bez parametrów typu token, sesja, kod i podpis, a klik

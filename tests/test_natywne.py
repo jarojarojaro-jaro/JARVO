@@ -208,7 +208,7 @@ def test_srodowisko_wskazuje_bramke_komputera(tmp_path):
     env = srodowisko.srodowisko(u, {"PATH": "", "HERMES_CUA_DRIVER_CMD": "/cudzy/cua-driver"}, biez={}, narz={},
                                 build={})
     u.bin_floty.mkdir(parents=True)
-    bramka = komputer.nakladka_bramki(u, REPO, Path(sys.executable))
+    bramka = komputer.nakladka_bramki(u, REPO)
     assert env["HERMES_CUA_DRIVER_CMD"] == str(bramka)
     zapis = json.loads(srodowisko.zapisz(u, env, narz={}).read_text(encoding="utf-8"))
     assert zapis["HERMES_CUA_DRIVER_CMD"] == str(bramka)

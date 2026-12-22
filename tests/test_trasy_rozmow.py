@@ -24,6 +24,7 @@ httpx = pytest.importorskip("httpx")
 
 import stan_hermesa  # noqa: E402
 import test_silnik_rozmow as T  # noqa: E402
+from porownanie_komputera import zgoda as zk  # noqa: E402
 
 M, P = T.M, T.P
 
@@ -1056,7 +1057,6 @@ def test_zgoda_na_platnosc_tylko_dla_prosby_agenta_z_tej_rozmowy(swiat):
     assert r.status_code == 200, r.text
     zgoda = r.json()["zgoda"]
     assert zgoda["kwota"] == "14,76 USD" and zgoda["odbiorca"] == "higgsfield.ai"
-    zk = sys.modules["jarvo_zgoda_karty"]
     assert zk.zgoda_platnosci(dom, "https://higgsfield.ai/pricing")["id"] == zgoda["id"]
     assert len(r.json()["przebiegi"]) == 1
     swiat.do_stanu(r.json()["przebiegi"][0], "gotowe")
@@ -1082,7 +1082,7 @@ def test_dwie_prosby_w_jednym_wpisie_nie_upowazniaja_do_zakupu(swiat, drugi):
         r = swiat.k.post(adres + "/zgoda-platnosci", json={"pozycja": poz["id"], "kwota": "5 USD", "odbiorca": sklep})
         assert r.status_code == 404 and r.json()["blad"]["kod"] == "brak_prosby"
     swiat.restart()
-    assert T.trasy.zgoda_karty().zgoda_platnosci(swiat.home) is None
+    assert zk.zgoda_platnosci(swiat.home) is None
     assert not swiat.brama.runs("jarvo")
 
 
@@ -1098,7 +1098,7 @@ def test_sprzeczne_pola_decyzji_nie_daja_zgody_ani_odmowy(swiat):
                         ("odmowa", '"odbiorca":"inny.test"')):
         r = swiat.k.post(f"{adres}/{trasa}-platnosci", content="{" + pole + "," + body[1:], headers=headers)
         assert r.status_code == 422 and r.json()["blad"]["kod"] == "zle_dane"
-    assert T.trasy.zgoda_karty().zgoda_ze_zrodla(swiat.home, f"{wid}:{poz}") is None
+    assert zk.zgoda_ze_zrodla(swiat.home, f"{wid}:{poz}") is None
     assert len(swiat.sil.db.przebiegi_watku(wid)) == 1
     r = swiat.k.post(f"{P}/przebiegi/{pid}/zgoda", headers=headers,
                      content='{"wybor":"nie","wybor":"tak","request_id":"r"}')
@@ -1114,7 +1114,7 @@ def test_panel_nie_potwierdza_posrednika_jako_sklepu(swiat):
     body = {"pozycja": poz, "kwota": "5 PLN", "odbiorca": "checkout.stripe.com"}
     r = swiat.k.post(adres + "/zgoda-platnosci", json=body)
     assert r.status_code == 409 and r.json()["blad"]["kod"] == "brak_sprzedawcy"
-    assert T.trasy.zgoda_karty().zgoda_ze_zrodla(swiat.home, f"{wid}:{poz}") is None
+    assert zk.zgoda_ze_zrodla(swiat.home, f"{wid}:{poz}") is None
     assert len(swiat.sil.db.przebiegi_watku(wid)) == 1
     assert swiat.k.post(adres + "/odmowa-platnosci", json=body).json()["odmowa"] is True
 
@@ -1125,15 +1125,15 @@ def test_odmowa_po_zapisie_przed_przekazaniem_nie_uruchamia_zakupu(swiat, monkey
     swiat.do_stanu(out["przebiegi"][0]["id"], "gotowe")
     adres = f"{P}/rozmowy/{wid}"
     poz = next(x["id"] for x in swiat.k.get(adres + "/os").json()["pozycje"] if x["rodzaj"] == "agent")
-    zk = T.trasy.zgoda_karty()
-    zapisz = zk.zapisz_zgode_platnosci
+    wywolaj = T.trasy.zgody_komputera
 
-    def cofnij(*args, **kwargs):
-        z = zapisz(*args, **kwargs)
-        zapisz(*args, **{**kwargs, "odmowa": True})
+    def cofnij(metoda, **kwargs):
+        z = wywolaj(metoda, **kwargs)
+        if metoda == "zapis":
+            wywolaj(metoda, **{**kwargs, "odmowa": True})
         return z
 
-    monkeypatch.setattr(zk, "zapisz_zgode_platnosci", cofnij)
+    monkeypatch.setattr(T.trasy, "zgody_komputera", cofnij)
     r = swiat.k.post(adres + "/zgoda-platnosci", json={"pozycja": poz, "kwota": "5 PLN", "odbiorca": "sklep.test"})
     assert r.status_code == 409 and r.json()["blad"]["kod"] == "zgoda_nieaktywna"
     swiat.restart()
@@ -1154,7 +1154,7 @@ def test_odmowa_platnosci_blokuje_stary_przycisk_po_restarcie(swiat):
     assert swiat.k.post(adres + "/odmowa-platnosci", json=body).json() == a.json()
     r = swiat.k.post(adres + "/zgoda-platnosci", json=body)
     assert r.status_code == 409 and r.json()["blad"]["kod"] == "rozstrzygnieta_prosba"
-    assert T.trasy.zgoda_karty().zgoda_platnosci(swiat.home, "sklep.test") is None
+    assert zk.zgoda_platnosci(swiat.home, "sklep.test") is None
     assert len(swiat.sil.db.przebiegi_watku(wid)) == 2
 
 
@@ -1172,7 +1172,7 @@ def test_po_odmowie_starsza_prosba_z_innej_rozmowy_nie_uruchamia_zakupu(swiat):
     swiat.restart()
     r = swiat.k.post(stara + "/zgoda-platnosci", json=a)
     assert r.status_code == 409 and r.json()["blad"]["kod"] == "stara_prosba"
-    assert T.trasy.zgoda_karty().blokada_sejfu(swiat.home, "sklep.test")
+    assert zk.blokada_sejfu(swiat.home, "sklep.test")
     assert len(swiat.sil.db.przebiegi_watku(stara.rsplit("/", 1)[1])) == 1
 
 
@@ -1187,7 +1187,7 @@ def test_nowsza_wiadomosc_przed_pierwszym_kliknieciem_uniewaznia_stary_przycisk(
     r = swiat.k.post(adres + "/zgoda-platnosci", json=body)
     assert r.status_code == 409 and r.json()["blad"]["kod"] == "stara_prosba"
     swiat.restart()
-    assert T.trasy.zgoda_karty().zgoda_ze_zrodla(swiat.home, f"{wid}:{poz}") is None
+    assert zk.zgoda_ze_zrodla(swiat.home, f"{wid}:{poz}") is None
     assert not swiat.brama.runs("jarvo")
     assert swiat.k.post(adres + "/odmowa-platnosci", json=body).json()["odmowa"] is True
 
@@ -1198,8 +1198,14 @@ def test_panel_odrzuca_stara_prosbe_przed_zapisem(swiat, monkeypatch):
     swiat.do_stanu(out["przebiegi"][0]["id"], "gotowe")
     os_ = swiat.k.get(f"{P}/rozmowy/{wid}/os").json()["pozycje"]
     poz = next(x["id"] for x in os_ if x["rodzaj"] == "agent")
-    zk = T.trasy.zgoda_karty()
-    monkeypatch.setattr(zk, "WAZNOSC_PLATNOSCI_S", 0)
+    wywolaj = T.trasy.zgody_komputera
+
+    def po_terminie(metoda, **kwargs):
+        if metoda == "zapis":
+            kwargs["prosba_at"] -= zk.WAZNOSC_PLATNOSCI_S
+        return wywolaj(metoda, **kwargs)
+
+    monkeypatch.setattr(T.trasy, "zgody_komputera", po_terminie)
     r = swiat.k.post(f"{P}/rozmowy/{wid}/zgoda-platnosci",
                      json={"pozycja": poz, "kwota": "5 PLN", "odbiorca": "sklep.test"})
     assert r.status_code == 409 and r.json()["blad"]["kod"] == "stara_prosba", r.text
@@ -1223,7 +1229,7 @@ def test_zgoda_po_awarii_przed_wpisem_bez_drugiego_klikniecia(swiat, monkeypatch
         r = swiat.k.post(f"{P}/rozmowy/{wid}/zgoda-platnosci",
                          json={"pozycja": poz, "kwota": "5 PLN", "odbiorca": "sklep.test"})
         assert r.status_code == 503
-    z = T.trasy.zgoda_karty().zgoda_ze_zrodla(swiat.home, f"{wid}:{poz}")
+    z = zk.zgoda_ze_zrodla(swiat.home, f"{wid}:{poz}")
     assert not swiat.sil.db.wpis_po_kluczu(wid, z["id"])
     if pozniejszy_wpis is not None:
         swiat.sil.db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="Wstrzymaj zakup", at=z["utworzona"] + pozniejszy_wpis)
@@ -1257,7 +1263,6 @@ def test_powtorzenie_po_awarii_i_nowszej_odmowie_nie_zleca_zakupu(swiat, monkeyp
     with monkeypatch.context() as m:
         m.setattr(swiat.sil.db, "dodaj_przebieg", awaria)
         assert swiat.k.post(adres, json=body).status_code == 503
-    zk = T.trasy.zgoda_karty()
     zgoda = zk.zgoda_ze_zrodla(swiat.home, f"{wid}:{poz}")
     zk.zapisz_zgode_platnosci(swiat.home, "5 PLN", "sklep.test", zrodlo=f"{wid}:druga", odmowa=True)
     swiat.restart()
@@ -1270,15 +1275,18 @@ def test_powtorzenie_po_awarii_i_nowszej_odmowie_nie_zleca_zakupu(swiat, monkeyp
 @pytest.mark.parametrize("decyzja", ["odmowa", "uzycie"])
 def test_odzyskanie_nie_zleca_zakupu_po_zmianie_decyzji_w_trakcie_startu(swiat, monkeypatch, decyzja):
     wid = swiat.k.post(f"{P}/rozmowy", json={}).json()["watek"]["id"]
-    zk = T.trasy.zgoda_karty()
     zrodlo = f"{wid}:m1"
     slad = T.trasy._slad_klikniecia(zrodlo, "jarvo", "5 PLN", "sklep.test")
     swiat.sil.db.zapamietaj_koniec_watku(wid, slad)
     z = zk.zapisz_zgode_platnosci(swiat.home, "5 PLN", "sklep.test", zrodlo=zrodlo, adresat="jarvo")
     pobierz = zk.zgody_do_przekazania
+    wywolaj = T.trasy.zgody_komputera
 
-    def odczyt(dom):
-        lista = pobierz(dom)
+    def odczyt(metoda, **kwargs):
+        lista = wywolaj(metoda, **kwargs)
+        if metoda != "przekazanie":
+            return lista
+        dom = kwargs["dane"]
         assert lista == [z]
         if decyzja == "odmowa":
             zk.zapisz_zgode_platnosci(dom, "5 PLN", "sklep.test", zrodlo=zrodlo, odmowa=True)
@@ -1286,7 +1294,7 @@ def test_odzyskanie_nie_zleca_zakupu_po_zmianie_decyzji_w_trakcie_startu(swiat, 
             assert zk.zuzyj_zgode_platnosci(dom, z["id"])
         return lista
 
-    monkeypatch.setattr(zk, "zgody_do_przekazania", odczyt)
+    monkeypatch.setattr(T.trasy, "zgody_komputera", odczyt)
     swiat.restart()
     assert not pobierz(swiat.home)
     assert not swiat.sil.db.wpis_po_kluczu(wid, z["id"])
@@ -1295,7 +1303,7 @@ def test_odzyskanie_nie_zleca_zakupu_po_zmianie_decyzji_w_trakcie_startu(swiat, 
 
 def test_sam_rejestr_zgod_bez_klikniecia_w_bazie_nie_wznawia_pracy(swiat):
     wid = swiat.k.post(f"{P}/rozmowy", json={}).json()["watek"]["id"]
-    T.trasy.zgoda_karty().zapisz_zgode_platnosci(swiat.home, "5 PLN", "sklep.test",
+    zk.zapisz_zgode_platnosci(swiat.home, "5 PLN", "sklep.test",
                                                    zrodlo=f"{wid}:m1", adresat="jarvo")
     swiat.restart()
     assert not swiat.sil.db.wpisy(wid)
@@ -1308,7 +1316,6 @@ def test_zgoda_po_przerwaniu_miedzy_wpisem_i_przebiegiem(swiat):
     swiat.do_stanu(out["przebiegi"][0]["id"], "gotowe")
     os_ = swiat.k.get(f"{P}/rozmowy/{wid}/os").json()["pozycje"]
     poz = next(x["id"] for x in os_ if x["rodzaj"] == "agent")
-    zk = T.trasy.zgoda_karty()
     zgoda = zk.zapisz_zgode_platnosci(swiat.home, "5 PLN", "sklep.test", zrodlo=f"{wid}:{poz}")
     wpis = swiat.sil.db.dodaj_wpis(wid, rodzaj="wlasciciel", klucz=zgoda["id"], adresaci=["jarvo"],
                                     tekst="Zgoda na płatność kliknięta w panelu: 5 PLN, sklep.test.")

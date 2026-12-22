@@ -1,4 +1,4 @@
-"""Wspólne klasy wejścia Komputera Jarva (infra/komputer/wejscie.py, docs/KOMPUTER.md §6) z udawanym sterownikiem
+"""Wspólne klasy wejścia Komputera Jarva (rust/jarvo-komputer/src/wejscie, docs/KOMPUTER.md §6) z udawanym sterownikiem
 ekranu: rozmowa MCP przez lokalne gniazdo testowe (i przez bramkę floty), odmowy przed sterownikiem, ukrywanie
 sekretów, pauza, limit i dziennik.
 
@@ -23,8 +23,8 @@ import pytest
 
 from conftest import REPO
 
-sys.path.insert(0, str(REPO / "infra" / "komputer"))
-import wejscie  # noqa: E402
+sys.path.insert(0, str(REPO))
+from porownanie_komputera import wejscie  # noqa: E402
 
 KLUCZ = "sk-proj-ABCDEFGHIJKLMNOPQRSTUVWX1234567890"
 STEROWNIK = textwrap.dedent('''
