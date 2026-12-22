@@ -352,6 +352,9 @@ const ND_STARTS: [u32; 68] = [
 ];
 
 pub fn wartosc_cyfry(z: char) -> Option<u32> {
+    if z.is_ascii() {
+        return z.to_digit(10);
+    }
     let kod = u32::from(z);
     for poczatek in ND_STARTS {
         if (poczatek..poczatek + 10).contains(&kod) {

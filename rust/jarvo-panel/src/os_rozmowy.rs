@@ -33,7 +33,7 @@ use jarvo_logika_panelu::hq_budzenia;
 use jarvo_logika_panelu::hq_czytnik_omp::{self, Czytnik as CzytnikOmp};
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci};
-use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy, Wiersze};
+use jarvo_logika_panelu::hq_rozmowy::{self, Baza, BazaSqlite, BladSqlite, Rozmowy, Wartosc, Wiersze};
 use jarvo_logika_panelu::hq_scalanie::{self, BladCzytnika, Linia, Pamieci, PlikArg};
 use jarvo_logika_panelu::hq_sciezki;
 use percent_encoding::percent_decode_str;
@@ -69,6 +69,8 @@ enum Klucz {
     UtajnijKrok,
     Wiersze(u64),
 }
+
+const ROZGRZANE_ROZMOWY: i64 = 6;
 
 static PAMIECI: LazyLock<Pamieci<Klucz>> = LazyLock::new(Pamieci::<Klucz>::nowe);
 
@@ -222,6 +224,9 @@ pub(crate) fn router(home: PathBuf) -> Router {
         db: Arc::new(Mutex::new(db)),
         sciezka_re: Arc::new(sciezka_re),
     };
+    if std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1") {
+        rozgrzej(stan.clone());
+    }
     Router::new()
         .route("/rozmowy/{wid}/os", get(os_rozmowy))
         .route("/rozmowy/{wid}/krok", get(krok_rozmowy))
@@ -1701,6 +1706,45 @@ fn md_watku(
 
 // ----------------------------------------------------------------------------------------------- trasy
 
+/// Strona osi rozmowy z pamięcią procesu.
+fn strona_osi(stan: &Stan, wid: &str, przed: &str, po: &str, limit: i64) -> Result<Value, BladTrasy> {
+    let db = stan.wspolna_baza().map_err(|_| BladTrasy::Wewnetrzny)?;
+    let baza = db.polaczenie();
+    let w = db.watek(baza, wid).map_err(|_| BladTrasy::Wewnetrzny)?;
+    if w.is_none() {
+        return Err(BladTrasy::BrakWatku);
+    }
+    let mut kontekst = KontekstRozmow::nowy(stan.home.as_path(), db.as_ref(), baza, &stan.sciezka_re, false, false);
+    let przed_opt = if przed.is_empty() { None } else { Some(przed) };
+    let po_opt = if po.is_empty() { None } else { Some(po) };
+    match hq_scalanie::os_watku(&mut kontekst, &PAMIECI, wid, przed_opt, po_opt, limit, PlikArg::Funkcja) {
+        Ok(v) => Ok(v),
+        Err(Blad::Komunikat {
+            rodzaj: Rodzaj::ZlaWartosc,
+            ..
+        }) => Err(BladTrasy::ZlyKursor),
+        Err(_) => Err(BladTrasy::Wewnetrzny),
+    }
+}
+
+/// Główne rozmowy przeczytane w tle chwilę po starcie panelu: pierwsze otwarcie nie czeka na całą historię.
+fn rozgrzej(stan: Stan) {
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(6));
+        let Ok(db) = stan.wspolna_baza() else { return };
+        let lista = db.polaczenie().zapytanie(
+            "SELECT id FROM watki WHERE usuniety_at IS NULL AND archiwum = 0 \
+             ORDER BY COALESCE(rozmowca, '') != '' DESC, aktywnosc_at DESC LIMIT ?",
+            &[Wartosc::Int(ROZGRZANE_ROZMOWY)],
+        );
+        for wiersz in lista.map(|w| w.wiersze).unwrap_or_default() {
+            if let Some(Wartosc::Text(wid)) = wiersz.first() {
+                let _ = strona_osi(&stan, wid, "", "", 80);
+            }
+        }
+    });
+}
+
 async fn os_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
     let wid = parametr_sciezki(&request, 1);
     if wid.is_empty() || wid.contains('/') {
@@ -1726,34 +1770,7 @@ async fn os_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
     let przed = parametr(&pary, "przed").unwrap_or("").to_owned();
     let po = parametr(&pary, "po").unwrap_or("").to_owned();
     let limit_arg = if limit == 0 { 80 } else { limit };
-    let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladTrasy> {
-        let db = stan.wspolna_baza().map_err(|_| BladTrasy::Wewnetrzny)?;
-        let baza = db.polaczenie();
-        let w = db.watek(baza, &wid).map_err(|_| BladTrasy::Wewnetrzny)?;
-        if w.is_none() {
-            return Err(BladTrasy::BrakWatku);
-        }
-        let mut kontekst = KontekstRozmow::nowy(stan.home.as_path(), db.as_ref(), baza, &stan.sciezka_re, false, false);
-        let przed_opt = if przed.is_empty() { None } else { Some(przed.as_str()) };
-        let po_opt = if po.is_empty() { None } else { Some(po.as_str()) };
-        match hq_scalanie::os_watku(
-            &mut kontekst,
-            &PAMIECI,
-            &wid,
-            przed_opt,
-            po_opt,
-            limit_arg,
-            PlikArg::Funkcja,
-        ) {
-            Ok(v) => Ok(v),
-            Err(Blad::Komunikat {
-                rodzaj: Rodzaj::ZlaWartosc,
-                ..
-            }) => Err(BladTrasy::ZlyKursor),
-            Err(_) => Err(BladTrasy::Wewnetrzny),
-        }
-    })
-    .await;
+    let wynik = tokio::task::spawn_blocking(move || strona_osi(&stan, &wid, &przed, &po, limit_arg)).await;
     match wynik {
         Ok(Ok(v)) => crate::odpowiedz_json(200, &v),
         Ok(Err(b)) => na_odpowiedz(b),

@@ -184,11 +184,11 @@ fn dopisek(nowe: Vec<Map<String, Value>>, stan: &mut Stan) -> Option<Vec<Map<Str
 }
 
 fn pozycje(wiersze: Vec<Map<String, Value>>, sesja_id: &str, home: Option<&Path>) -> Result<Vec<Value>, Blad> {
-    let wire = wiersze.iter().map(|w| Value::Object(jak_hermes(w))).collect();
+    let wire = wiersze.into_iter().map(|w| Value::Object(jak_hermes(w))).collect();
     projekcja::projektuj(wire, home)
         .into_iter()
         .map(|w| match w {
-            Value::Object(m) => normalizuj(&m, sesja_id),
+            Value::Object(m) => normalizuj(m, sesja_id),
             _ => Err(Blad::komunikat(
                 Rodzaj::ZlyTyp,
                 "projekcja zwróciła wiersz spoza słownika".to_owned(),

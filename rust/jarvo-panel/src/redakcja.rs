@@ -267,6 +267,10 @@ fn ma_ssh_bez_wykluczenia(tekst: &str) -> bool {
 }
 
 fn karta_matches(tekst: &str) -> Vec<String> {
+    let cyfra = |z: &char| wartosc_cyfry(*z).is_some();
+    if tekst.chars().filter(cyfra).take(13).count() < 13 {
+        return Vec::new();
+    }
     let chars: Vec<char> = tekst.chars().collect();
     let mut wynik = Vec::new();
     let mut i = 0usize;

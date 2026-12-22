@@ -505,9 +505,9 @@ fn czytaj_zapasowo(conn: &Connection, sesja_id: &str) -> Result<Option<Vec<Value
     let wiersze = wiersze?;
     let mut out = Vec::with_capacity(wiersze.len());
     for w in wiersze {
-        let m = jak_hermes(&w);
+        let m = jak_hermes(w);
         let m = projektuj_zapasowo(m);
-        out.push(normalizuj(&m, sesja_id)?);
+        out.push(normalizuj(m, sesja_id)?);
     }
     Ok(Some(out))
 }
@@ -875,29 +875,28 @@ fn rodzaj_wiersza(rola: &Value, display_kind: &Value, meta: Option<&Map<String, 
     rodzaj.map_or(Value::Null, Value::String)
 }
 
-fn jak_hermes(row: &Map<String, Value>) -> Map<String, Value> {
-    let mut m = Map::new();
-    for (k, v) in row {
-        if k != "display_identity" && k != "display_order" {
-            m.insert(k.clone(), v.clone());
-        }
-    }
-    let compressed = m.remove("_compressed_summary");
-    if compressed.as_ref().is_some_and(prawdziwa) {
+fn jak_hermes(mut m: Map<String, Value>) -> Map<String, Value> {
+    m.remove("display_identity");
+    m.remove("display_order");
+    if m.remove("_compressed_summary").as_ref().is_some_and(prawdziwa) {
         m.insert("_compressed_summary".to_owned(), Value::Bool(true));
     }
-    let content = m.get("content").cloned().unwrap_or(Value::Null);
-    m.insert("content".to_owned(), dekoduj_tresc(&content));
-    if m.get("tool_calls").is_some_and(prawdziwa) {
-        let raw = m.get("tool_calls").cloned().unwrap_or(Value::Null);
-        let parsed = json_z_wartosci(&raw, Value::Array(Vec::new()));
-        m.insert("tool_calls".to_owned(), parsed);
+    match m.get("content") {
+        Some(Value::String(s)) if !s.starts_with(PREFIKS_JSON) => {}
+        tresc => {
+            let tresc = dekoduj_tresc(tresc.unwrap_or(&Value::Null));
+            m.insert("content".to_owned(), tresc);
+        }
     }
-    if let Some(v) = m.get("display_metadata").cloned()
+    if let Some(raw) = m.get_mut("tool_calls")
+        && prawdziwa(raw)
+    {
+        *raw = json_z_wartosci(raw, Value::Array(Vec::new()));
+    }
+    if let Some(v) = m.get_mut("display_metadata")
         && !v.is_null()
     {
-        let meta_val = meta(&v).map_or(Value::Null, Value::Object);
-        m.insert("display_metadata".to_owned(), meta_val);
+        *v = meta(v).map_or(Value::Null, Value::Object);
     }
     m
 }
@@ -991,13 +990,13 @@ fn float_to_json(x: f64) -> Value {
     Number::from_f64(x).map_or(Value::Null, Value::Number)
 }
 
-fn normalizuj(m: &Map<String, Value>, sesja_id: &str) -> Result<Value, Blad> {
-    let mut tool_calls = m.get("tool_calls").cloned().unwrap_or(Value::Null);
+fn normalizuj(mut m: Map<String, Value>, sesja_id: &str) -> Result<Value, Blad> {
+    let mut tool_calls = m.remove("tool_calls").unwrap_or(Value::Null);
     if let Value::String(s) = &tool_calls {
         let nowe = json_py(s).unwrap_or_else(|| Value::Array(Vec::new()));
         tool_calls = nowe;
     }
-    let content = m.get("content").cloned().unwrap_or(Value::Null);
+    let content = m.remove("content").unwrap_or(Value::Null);
     let podsumowanie = m.get("_compressed_summary").is_some_and(prawdziwa) || czy_streszczenie(&content);
     let mut tresc = if podsumowanie {
         match m.get("display_content") {
@@ -1005,7 +1004,10 @@ fn normalizuj(m: &Map<String, Value>, sesja_id: &str) -> Result<Value, Blad> {
             None => String::new(),
         }
     } else {
-        tekst_tresci(&content)
+        match content {
+            Value::String(s) => s,
+            inna => tekst_tresci(&inna),
+        }
     };
     let ts_wejsciowe = m.get("timestamp").cloned().unwrap_or(Value::Null);
     let ts_wartosc = if prawdziwa(&ts_wejsciowe) {
