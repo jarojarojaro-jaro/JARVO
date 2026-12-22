@@ -8,6 +8,5 @@
     "path": "/jarvo",
     "position": "before:chat"
   },
-  "entry": "dist/index.js",
-  "api": "plugin_api.py"
+  "entry": "dist/index.js"
 }

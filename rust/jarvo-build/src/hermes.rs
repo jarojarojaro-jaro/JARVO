@@ -21,6 +21,7 @@ from approval.detection import patterns as d
 print(json.dumps({
     "dangerous_patterns": [opis for _, opis in d.DANGEROUS_PATTERNS],
     "removed_pattern_key_aliases": list(getattr(d, "_REMOVED_PATTERN_KEY_ALIASES", {})),
+    "manual_only": sorted(getattr(d, "SMART_MANUAL_ONLY_DESCRIPTIONS", ())),
     "read_tool_exec_flags": [[n, list(fl)] for n, fl in getattr(d, "_READ_TOOL_EXEC_FLAGS", {}).items()],
 }))
 "#;
@@ -88,7 +89,7 @@ fn wybierz_python_hermesa(env: &Env, hermes_src: &Path, kontekst: &str) -> Wynik
 }
 
 /// Składa klucze groźnych wzorców z metadanych JSON w kolejności oryginału: opisy `DANGEROUS_PATTERNS`,
-/// klucze `_REMOVED_PATTERN_KEY_ALIASES`, dwa stałe klucze bramy, a na końcu flagi `_READ_TOOL_EXEC_FLAGS`
+/// klucze `_REMOVED_PATTERN_KEY_ALIASES`, opisy `SMART_MANUAL_ONLY_DESCRIPTIONS`, dwa stałe klucze bramy, a na końcu flagi `_READ_TOOL_EXEC_FLAGS`
 /// (narzędzia w kolejności, flagi posortowane); duplikaty usuwa, zostawiając pierwsze wystąpienie.
 pub fn klucze_z_metadanych(dane: &Value) -> Vec<String> {
     let mut klucze: Vec<String> = Vec::new();
@@ -105,6 +106,11 @@ pub fn klucze_z_metadanych(dane: &Value) -> Vec<String> {
     if let Some(Value::Array(lista)) = dane.get("removed_pattern_key_aliases") {
         for alias in lista {
             dodaj(jako_tekst(alias));
+        }
+    }
+    if let Some(Value::Array(lista)) = dane.get("manual_only") {
+        for opis in lista {
+            dodaj(jako_tekst(opis));
         }
     }
     dodaj("shell command via -c/-lc flag".to_owned());

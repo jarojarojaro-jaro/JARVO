@@ -1,7 +1,11 @@
 # Changelog: jarvo
 
 ## Niewydane
-- W rozmowie z Operatorem i Kernelem tekst w trakcie pracy od początku stoi w krokach, a osobną wiadomością jest tylko to, co sesja oddaje, i odpowiedź na końcu tury.
+- W rozmowie z Operatorem i Kernelem każdy ich tekst stoi widoczny jako wiadomość ze swoją godziną, a zwinięte są tylko kroki.
+- Rozmowy prowadzi jeden silnik: panel w Ruście; brama Hermesa nie ładuje już wtyczek panelu.
+- Jarvo steruje Makiem właściciela bez pytania o zgodę na AppleScript.
+- Komputer Jarva: hasło wpisane w pole hasła zastępuje poprzednie, a czekanie na napis kończy się od razu, gdy strona odrzuci logowanie.
+- Panel nie czyta całej historii rozmowy po każdym kroku agenta.
 - W trakcie pracy agenta rozmowa pokazuje 3 ostatnie linie kroków, a „Pokaż wcześniejsze” liczy ukryte kroki tak samo jak nagłówek.
 - Przyciski zgody pod prośbą agenta działają z Hermesem 1.0.8.
 - Panel Jarva działa na serwerze `jarvo-panel` w Ruście uruchamianym przez nadzorcę, a dashboard Hermesa stoi za nim na prywatnym porcie i jest ukryty w `jarvo status`; paczka, wydanie i `jarvo update` przenoszą `jarvo-panel` razem z sumą.

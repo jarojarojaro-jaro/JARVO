@@ -3,6 +3,5 @@
   "label": "Wiedza",
   "description": "Skarbiec wiedzy floty Jarvo: API dla widoku Mózg w panelu HQ.",
   "icon": "BookOpen",
-  "version": "0.1.0",
-  "api": "plugin_api.py"
+  "version": "0.1.0"
 }

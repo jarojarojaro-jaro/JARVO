@@ -2107,15 +2107,6 @@ test("Os.ostatniaGranica: dymek dzieli tylko tekst do ostatniej granicy (komenta
   assert.strictEqual(JSON.stringify([czesc.kroki, t.slice(g)]), JSON.stringify([pelny.kroki, pelny.tekst]));
 });
 
-test("Os.zNotatka: tekst sesji omp w trakcie tury od razu jest krokiem i nie znika przy następnym narzędziu (22.12)", () => {
-  const kroki = [{ ts: 10, narzedzie: "bash", czas_ms: 5 }];
-  eq(Os.zNotatka(kroki, "\n\nMierzę porządnie.", 3), [kroki[0], { ts: 10, komentarz: "Mierzę porządnie.", trwa: true, kid: "notatka" }]);
-  eq(Os.zNotatka([], "Zaczynam.", 3)[0].ts, 3);
-  // po starcie narzędzia ten sam tekst stoi w tym samym miejscu listy kroków
-  const po = Os.podzialDymka("Mierzę porządnie.", [...kroki, { ts: 20, narzedzie: "read" }], [[17, 20]]);
-  eq([po.tekst, po.kroki.map((k) => k.komentarz || k.narzedzie)], ["", ["bash", "Mierzę porządnie.", "read"]]);
-});
-
 test("Md.granice: przyrostowo jak całość, kawałki stałego początku na pustej linii bez listy", () => {
   const tekst = Array.from({ length: 400 }, (_, i) => (i % 9 === 4 ? "- punkt " + i : "Akapit " + i + " " + "słowo ".repeat(6))).join("\n\n")
     + "\n\n```\nkod\n\nw środku\n```\n\nkoniec";

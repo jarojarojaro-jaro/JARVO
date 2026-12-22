@@ -357,6 +357,7 @@ import json
 from approval.detection import patterns as d
 klucze = [opis for _, opis in d.DANGEROUS_PATTERNS]
 klucze += list(getattr(d, "_REMOVED_PATTERN_KEY_ALIASES", {}))      # python -c, python <<EOF (wzorce wykonania skryptu)
+klucze += sorted(getattr(d, "SMART_MANUAL_ONLY_DESCRIPTIONS", ()))      # AppleScript na Macu właściciela
 klucze.append("shell command via -c/-lc flag")
 klucze.append("execute_code")      # bramka całego skryptu execute_code w bramie (approval/gate.py)
 klucze += [f"arbitrary program execution via {n} {f}" for n, fl in getattr(d, "_READ_TOOL_EXEC_FLAGS", {}).items()

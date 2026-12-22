@@ -206,12 +206,12 @@ function WiadomoscAgenta({ x, ctx, ostatniaPrzebiegu, tak }) {
   const platnosc = tak ? Os.prosbaPlatnosci(x.tekst) : null;
   const rutyna = x.rodzaj === "rutyna" ? (x.rutyna && x.rutyna.nazwa) || T("rap.rutyna") : null;
   // wcześniejsze teksty tury mają własne godziny (PracaTury): nagłówek nosi godzinę pierwszego, odpowiedź swoją
-  const pierwszy = ctx.jawne ? Os.pierwszyTekst(x.kroki) : null;
+  const pierwszy = Os.pierwszyTekst(x.kroki);
   const naglowekTs = pierwszy ? pierwszy.ts : x.ts;
   return html`<article class=${cx("j-msg", "j-msg-ag", rutyna && "is-rutyna")} data-pozycja=${x.id} data-agent=${x.agent}>
     <h3 class="j-sr">${nazwaTury(x.agent, x.czat)}${rutyna ? ` · ${rutyna}` : ""}, ${Czas.godzina(naglowekTs)}</h3>
     <${NaglowekAgenta} agent=${x.agent} ts=${naglowekTs} bezposrednio=${bezposrednio} rutyna=${rutyna} silnik=${x.silnik} czat=${x.czat}/>
-    ${x.kroki && x.kroki.length > 0 && html`<${PracaTury} kroki=${x.kroki} jawne=${ctx.jawne} szczegoly=${ctx.szczegoly} watek=${ctx.watek}/>`}
+    ${x.kroki && x.kroki.length > 0 && html`<${PracaTury} kroki=${x.kroki} szczegoly=${ctx.szczegoly} watek=${ctx.watek}/>`}
     ${x.poprzedniRaport && html`<details class="j-msg-meta"><summary>${L("Wcześniejsza wersja raportu", "Earlier report")} · ${Czas.godzina(x.poprzedniRaport.ts)}</summary>
       <${TrescMd} tekst=${bezZnacznika(x.poprzedniRaport.tekst)} pomin=${pomin} klasa="j-msg-t"/></details>`}
     ${pierwszy && html`<time class="j-msg-wt">${Czas.godzina(x.ts)}</time>`}
@@ -375,11 +375,10 @@ const Kroki = React.memo(function KrokiW({ kroki, szczegoly, zywe, watek }) {
   </div>`;
 });
 
-// Praca tury w wiadomości: u agentów Hermesa (`jawne`) teksty sprzed kolejnych narzędzi widać od razu między zwiniętymi
-// grupami kroków (Os.czesciTury), na żywo jest tylko ostatnia grupa. W sesji omp (Operator, Kernel) taki tekst to
-// notatka robocza i zostaje w krokach: do właściciela pisze ona poleceniem `jarvo oddaj`.
-const PracaTury = React.memo(function PracaTuryW({ kroki, jawne, szczegoly, zywe, watek }) {
-  const czesci = useMemo(() => (jawne ? Os.czesciTury(kroki) : [{ kroki }]), [kroki, jawne]);
+// Praca tury w wiadomości: teksty sprzed kolejnych narzędzi widać od razu między zwiniętymi grupami kroków
+// (Os.czesciTury), na żywo jest tylko ostatnia grupa. Tak samo u agentów Hermesa i w sesjach omp (Operator, Kernel).
+const PracaTury = React.memo(function PracaTuryW({ kroki, szczegoly, zywe, watek }) {
+  const czesci = useMemo(() => Os.czesciTury(kroki), [kroki]);
   return czesci.map((c, i) => (c.kroki
     ? html`<${Kroki} key=${`k${i}`} kroki=${c.kroki} szczegoly=${szczegoly} zywe=${zywe && i === czesci.length - 1} watek=${watek}/>`
     : html`<${React.Fragment} key=${`t${i}`}><time class="j-msg-wt">${Czas.godzina(c.ts)}</time>
@@ -605,14 +604,13 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
     : odTs != null ? krokiCale.filter((k) => (k.ts || 0) >= odTs) : krokiCale), [odcinek, ostatni, odTs, krokiCale]);
   const g = Os.ostatniaGranica(p.granice, od, tekstP.length), przed = tekstP.slice(0, g);
   // odcinek zaczęty dopiskiem właściciela: pierwszy tekst to odpowiedź na niego (po wiadomości oddanej zwykły komentarz).
-  // Sesja omp ma ją już na osi jako osobną wiadomość; u agentów Hermesa (`ctx.jawne`) stoi tylko w dymku
+  // Sesja omp ma ją już na osi jako osobną wiadomość; u agentów Hermesa stoi tylko w dymku
   const poDopisku = !!(odcinek && odcinek.odTs != null && !odcinek.oddane);
-  const naOsi = poDopisku && !ctx.jawne;
+  const naOsi = poDopisku && String(p.agent).startsWith("s:");
   const podzial = useMemo(() => (g ? Os.podzialDymka(przed, krokiP, p.granice, od, naOsi) : { kroki: krokiP, oddane: [] }),
     [g, przed, krokiP, p.granice, od, naOsi]);
   const tekst = tekstP.slice(g);
-  const notatka = trwa && !ctx.jawne && !!tekst.trim();
-  const kroki = notatka ? Os.zNotatka(podzial.kroki, tekst, odTs || p.przyjety_at || p.utworzony_at) : podzial.kroki;
+  const kroki = podzial.kroki;
   const z = p.zgoda;
   const zgoda = ostatni && p.stan === "czeka_na_zgode" && z && !z.wygasla;
   const wygasla = ostatni && !zgoda && (p.zgoda_wygasla || (z && z.wygasla ? z : null));
@@ -623,7 +621,7 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
   // więc dymek ich nie powtarza
   const godzina = (odcinek && odcinek.odTs) || start;
   const bezposrednio = p.agent !== ctx.koordynator && (p.zrodlo || "wlasciciel") === "wlasciciel";
-  const tresc = bezZnacznika(tekst.trim() && !notatka ? tekst : "");
+  const tresc = bezZnacznika(tekst.trim() ? tekst : "");
   const trescRef = useRef(tresc);
   trescRef.current = tresc;
   const kopia = useCallback(() => trescRef.current, []);
@@ -631,15 +629,15 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
     (ctx.watek && s.lokalne && s.lokalne[ctx.watek])
     || (s.gotowosc && s.gotowosc.model && s.gotowosc.model.dostawca === "local-ai")
   ));
-  const czekaNaSlowo = trwa && !tresc && !notatka && !zgoda && p.stan !== "kolejka";
+  const czekaNaSlowo = trwa && !tresc && !zgoda && p.stan !== "kolejka";
   const postepCzytania = usePostepLokalny(czekaNaSlowo && lokalny) || (czekaNaSlowo && !lokalny ? Os.czytaRozmowe(p.postep) : null);
   const oczekiwanie = czekaNaSlowo && poDopisku && Os.odpowiedzNaDopisek(p);
   return html`<article class=${cx("j-msg j-msg-ag", trwa && "is-zywy")} data-przebieg=${ostatni ? p.id : undefined} data-agent=${p.agent} aria-busy=${String(trwa)}>
     <h3 class="j-sr">${nazwaTury(p.agent, p.czat)}, ${Czas.godzina(godzina)}</h3>
     <${NaglowekAgenta} agent=${p.agent} ts=${godzina} bezposrednio=${bezposrednio} czat=${p.czat}/>
     ${ostatni && p.tlo && html`<${LiniaTla} p=${p} trwa=${trwa}/>`}
-    ${kroki.length > 0 && html`<${PracaTury} kroki=${kroki} jawne=${ctx.jawne} szczegoly=${ctx.szczegoly} zywe=${trwa} watek=${ctx.watek}/>`}
-    ${tresc && ctx.jawne && Os.pierwszyTekst(kroki) && html`<time class="j-msg-wt">${Czas.godzina(kroki[kroki.length - 1].ts)}</time>`}
+    ${kroki.length > 0 && html`<${PracaTury} kroki=${kroki} szczegoly=${ctx.szczegoly} zywe=${trwa} watek=${ctx.watek}/>`}
+    ${tresc && Os.pierwszyTekst(kroki) && html`<time class="j-msg-wt">${Czas.godzina(kroki[kroki.length - 1].ts)}</time>`}
     ${tresc ? html`<${TrescMd} tekst=${tresc} zywy=${trwa} klasa="j-msg-t"/>`
       : oczekiwanie ? html`<p class="j-msg-meta" role="status">${oczekiwanie}</p>`
       : czekaNaSlowo ? html`<div class="j-pisze-wrap"><${Pisze}/>${postepCzytania && html`<p class="j-msg-meta j-czyta">${postepCzytania}</p>`}</div>` : null}

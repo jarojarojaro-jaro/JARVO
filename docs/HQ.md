@@ -1503,8 +1503,8 @@ innych kanałów etap 6.
   Prosty kolejne grupy kroków jednego agenta sklejone, a jedna tura agenta (kolejne jego wiadomości tego samego
   przebiegu, gdzie Hermes zapisuje każdy komentarz między narzędziami osobno) to jedna
   wiadomość: tekst = ostatnia odpowiedź, wcześniejsze teksty (`{ts, komentarz}`, nie liczą się jako kroki) stoją
-  widoczne ze swoją godziną między zwiniętymi grupami kroków (`czesciTury`, `PracaTury`), a w rozmowach sesji omp
-  (`s:…`) są w krokach od pierwszej litery (`zNotatka`); czas nagłówka = pierwszy widoczny tekst (`zlozTury`;
+  widoczne ze swoją godziną między zwiniętymi grupami kroków (`czesciTury`, `PracaTury`), tak samo u agentów Hermesa
+  i w sesjach omp (`s:…`); czas nagłówka = pierwszy widoczny tekst (`zlozTury`;
   Szczegóły pokazują wiadomości osobno); trwająca praca agenta jest jednym żywym dymkiem na samym dole wątku (przebiegi
   bez treści, które czekają, bez dymka: `Os.czekaWiadomosc`), a pozycje tury `w_toku` są schowane; skończony dymek
   stoi pod ostatnią wiadomością właściciela sprzed końca (`zakonczony_at`, tam stanie odpowiedź osi) i znika, gdy oś

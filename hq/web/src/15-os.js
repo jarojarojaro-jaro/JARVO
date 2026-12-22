@@ -596,10 +596,6 @@ const Os = (() => {
     }
     return out;
   }
-  // Sesja omp (Operator, Kernel) w trakcie tury: tekst, który właśnie się pisze, to jej notatka robocza, więc od razu
-  // jest ostatnim krokiem, bo następne narzędzie i tak zrobi z niego krok. 22.12 właściciel: „na sekundę się pojawia
-  // jako odpowiedź i nagle znika”. Treścią wiadomości jest dopiero odpowiedź po końcu tury i to, co sesja oddaje.
-  const zNotatka = (kroki, tekst, ts) => [...kroki, { ts: Math.max(ts || 0, ...kroki.slice(-1).map((k) => k.ts || 0)), komentarz: tekst.trimStart(), trwa: true, kid: "notatka" }];
   const pierwszyTekst = (kroki) => czesciTury(kroki).find((c) => c.tekst != null) || null;
   const ZNACZNIK_ODDAJ = "[[oddaj]]";
   // prośba agenta o zgodę na płatność (rust/jarvo-komputer/src/zgoda.rs PROSBA_PLATNOSCI): [[zgoda-platnosc: kwota | domena]]
@@ -867,7 +863,7 @@ const Os = (() => {
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
     noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,
-    podzialDymka, czesciTury, zNotatka, pierwszyTekst, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
+    podzialDymka, czesciTury, pierwszyTekst, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
     prosbaPlatnosci, PROSBA_PLATNOSCI_G };
 })();
 
