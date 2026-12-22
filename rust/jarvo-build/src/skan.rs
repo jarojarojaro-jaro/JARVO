@@ -51,7 +51,7 @@ impl Ustalenie {
         }
     }
 
-    fn do_wartosci(&self) -> Value {
+    pub fn do_wartosci(&self) -> Value {
         let mut m = Map::new();
         m.insert("regula".to_owned(), Value::String(self.regula.clone()));
         m.insert("waga".to_owned(), Value::String(self.waga.clone()));
@@ -278,7 +278,7 @@ fn sprawdz_lookbehind(linia: &str, re: &Regex, regula: &str, opis: &str, rel: &s
     }
 }
 
-fn skanuj_tekst(tekst: &str, rel: &str) -> Vec<Ustalenie> {
+pub fn skanuj_tekst(tekst: &str, rel: &str) -> Vec<Ustalenie> {
     let mut out = Vec::new();
     let ext = sufiks(rel);
     let kody = kodowe();
@@ -993,7 +993,7 @@ impl<'a> Straznik<'a> {
     }
 }
 
-fn opis_ustalenia(u: &Ustalenie) -> String {
+pub fn opis_ustalenia(u: &Ustalenie) -> String {
     let gdzie = if u.linia != 0 {
         format!("{}:{}", u.plik, u.linia)
     } else {
