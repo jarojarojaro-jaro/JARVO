@@ -458,9 +458,7 @@ pub fn jeden_pulpit(tool_name: &str, args: &Value, task_id: &str, session_id: &s
         return None;
     }
     let klucz = klucz_zadania(task_id, session_id);
-    let Some((zajety_klucz, temu)) = zajmij_zasob("pulpit", &klucz) else {
-        return None;
-    };
+    let (zajety_klucz, temu) = zajmij_zasob("pulpit", &klucz)?;
     eprintln!("jarvo-zgody: pulpit zajęty przez {zajety_klucz} ({temu} s temu)");
     let tresc = format!(
         "Pulpit prowadzi teraz inne zadanie ({zajety_klucz}, ostatni krok {temu} s temu), a dwa zadania na jednym ekranie przestawiają sobie okna i kursor, więc nic na nim nie klikaj: ponów za kilka minut, a gdy sprawa jest pilna, napisz JARO jednym zdaniem, że pulpit jest zajęty."
@@ -486,8 +484,10 @@ pub const NARZEDZIA_TEKSTU: [&str; 10] = [
 ];
 pub static CIAG_CYFR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d[\d\s().-]{7,}\d").expect("wzór ciągu cyfr"));
 static NIE_CYFRA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\D").expect("wzór nie-cyfry"));
-static NUMERY_CACHE: LazyLock<Mutex<HashMap<String, ((i64, u64), HashSet<String>)>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+type SygnaturaPliku = (i64, u64);
+type WpisNumerow = (SygnaturaPliku, HashSet<String>);
+type PamiecNumerow = Mutex<HashMap<String, WpisNumerow>>;
+static NUMERY_CACHE: LazyLock<PamiecNumerow> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn mtime_ns(meta: &std::fs::Metadata) -> i64 {
     #[cfg(unix)]

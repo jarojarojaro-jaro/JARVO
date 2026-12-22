@@ -53,8 +53,9 @@ pub static OPISY_TRYBOW: LazyLock<HashMap<&'static str, &'static str>> = LazyLoc
 static START: LazyLock<Mutex<Option<HashMap<String, String>>>> = LazyLock::new(|| Mutex::new(None));
 static TRYB_W_PROCESIE: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 type ZnakPliku = (i128, u64);
-static STAN_CACHE: LazyLock<Mutex<HashMap<String, (ZnakPliku, Option<String>)>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+type WpisStanu = (ZnakPliku, Option<String>);
+type PamiecStanu = Mutex<HashMap<String, WpisStanu>>;
+static STAN_CACHE: LazyLock<PamiecStanu> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 // ------------------------------------------------------------------------------------------------ zmienne startu
 

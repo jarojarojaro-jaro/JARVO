@@ -824,9 +824,7 @@ pub fn przypisanie_w_zapisie(tool_name: &str, args: &Value, m: &Miejsca, task_id
         nowy = args.get("new_string").and_then(Value::as_str).map(str::to_owned);
         stary = args.get("old_string").and_then(Value::as_str).unwrap_or("").to_owned();
     }
-    let Some(nowy) = nowy else {
-        return None;
-    };
+    let nowy = nowy?;
     let fragmenty = decyzje_bez_cytatu(&nowy, &stary);
     if fragmenty.is_empty() {
         return None;
@@ -881,7 +879,10 @@ fn znalezione_zawiera(lista: &[String], w: &str) -> bool {
     lista.iter().any(|x| x == w)
 }
 
-pub fn rutyny_profilu() -> Result<Vec<Map<String, Value>>, ()> {
+#[derive(Debug)]
+pub struct BladRutyn;
+
+pub fn rutyny_profilu() -> Result<Vec<Map<String, Value>>, BladRutyn> {
     let home = match std::env::var("HERMES_HOME") {
         Ok(h) if !h.is_empty() => h,
         _ => return Ok(Vec::new()),
@@ -911,7 +912,7 @@ pub fn rutyny_profilu() -> Result<Vec<Map<String, Value>>, ()> {
     match jobs {
         Value::Array(lista) => Ok(lista.iter().filter_map(|j| j.as_object().cloned()).collect()),
         Value::Object(_) | Value::String(_) => Ok(Vec::new()),
-        Value::Number(_) | Value::Bool(_) => Err(()),
+        Value::Number(_) | Value::Bool(_) => Err(BladRutyn),
         Value::Null => Ok(Vec::new()),
     }
 }
@@ -944,7 +945,7 @@ pub fn straznik_rutyn(args: &Value) -> Option<Value> {
     }
     let jobs = match rutyny_profilu() {
         Ok(j) => j,
-        Err(()) => return Some(blok_bledu_oceny("cronjob_manage", "TypeError")),
+        Err(_) => return Some(blok_bledu_oceny("cronjob_manage", "TypeError")),
     };
     let porownanie = casefold(&nazwa);
     let takie: Vec<&Map<String, Value>> = jobs

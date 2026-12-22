@@ -453,12 +453,10 @@ fn py_isalnum(c: char) -> bool {
 }
 
 fn zaczyna(t: &[char], i: usize, s: &str) -> bool {
-    let mut k = i;
-    for c in s.chars() {
+    for (k, c) in (i..).zip(s.chars()) {
         if k >= t.len() || t[k] != c {
             return false;
         }
-        k += 1;
     }
     true
 }
@@ -2588,13 +2586,7 @@ pub fn analizuj_terminal(
             }
         } else {
             let nazwa = plaski(&slowa[0], &zmienne, dom);
-            if nazwa.is_none() {
-                rodzaj = "inne";
-                let surowe = slowa[0].surowe();
-                a.inne.push(przyciagnij_znaki(&maskuj(&surowe), 40));
-                a.nieznane = true;
-            } else {
-                let nazwa = nazwa.unwrap();
+            if let Some(nazwa) = nazwa {
                 let goly = !(nazwa.contains('/') || nazwa.contains('\\'));
                 let prog_raw = nazwa.rsplit(['/', '\\']).next().unwrap_or("");
                 let mut prog = prog_raw.to_lowercase();
@@ -2637,8 +2629,7 @@ pub fn analizuj_terminal(
                         if prog == "set" && (t == "allexport" || t == "-a" || czy_set_a(&t)) {
                             a.nieznane = true;
                         }
-                        if m.is_some() && prog != "unset" {
-                            let mm = m.unwrap();
+                        if prog != "unset" && let Some(mm) = m {
                             let wartosc = if mm.plus {
                                 None
                             } else {
@@ -2674,6 +2665,11 @@ pub fn analizuj_terminal(
                     }
                     zmienne.insert("PWD".to_string(), cwd.clone());
                 }
+            } else {
+                rodzaj = "inne";
+                let surowe = slowa[0].surowe();
+                a.inne.push(przyciagnij_znaki(&maskuj(&surowe), 40));
+                a.nieznane = true;
             }
         }
         for (op, cel) in &p.przekierowania {
