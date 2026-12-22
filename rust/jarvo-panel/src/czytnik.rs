@@ -13,7 +13,7 @@ mod projekcja;
 use std::collections::{HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{float_json, parsuj, prawdziwa, repr_float, tekst_pythona, typ_pythona};
@@ -105,26 +105,25 @@ pub(crate) fn projektuj(wiersze: Vec<serde_json::Value>) -> Vec<serde_json::Valu
     projekcja::projektuj(wiersze, None)
 }
 
-/// Sygnatura pliku bazy i dziennika WAL: zmiana wiadomości unieważnia pamięć czytnika.
-fn sygnatura_bazy(sciezka: &Path) -> ((u64, u64), (u64, u64)) {
-    let opis = |p: &Path| {
-        let Ok(m) = std::fs::metadata(p) else {
-            return (0, 0);
-        };
-        let mtime = m
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_nanos() as u64);
-        (mtime, m.len())
-    };
-    let mut wal = sciezka.as_os_str().to_os_string();
-    wal.push("-wal");
-    (opis(sciezka), opis(Path::new(&wal)))
+/// Sygnatura treści: wersja zmian SQLite i liczba/ostatni identyfikator wiadomości sesji.
+fn sygnatura_bazy(conn: &Connection, sesje: &[String]) -> Option<(i64, Vec<(i64, i64)>)> {
+    let wersja: i64 = conn.query_row("PRAGMA data_version", [], |r| r.get(0)).ok()?;
+    let mut statystyki = Vec::with_capacity(sesje.len());
+    for sid in sesje {
+        let (ostatni, ile): (i64, i64) = conn
+            .query_row(
+                "SELECT COALESCE(MAX(id), 0), COUNT(*) FROM messages WHERE session_id = ?",
+                rusqlite::params![sid],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .ok()?;
+        statystyki.push((ostatni, ile));
+    }
+    Some((wersja, statystyki))
 }
 
 type KluczCzytnika = (std::path::PathBuf, String, Vec<String>);
-type WpisCzytnika = (((u64, u64), (u64, u64)), Vec<Value>);
+type WpisCzytnika = ((i64, Vec<(i64, i64)>), Vec<Value>);
 
 static PAMIEC_CZYTNIKA: LazyLock<Mutex<HashMap<KluczCzytnika, WpisCzytnika>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -138,14 +137,7 @@ pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Vec<Va
     if !sciezka.exists() {
         return Ok(sesje.iter().map(|sid| wpis_linii(sid, None)).collect());
     }
-    let sygnatura = sygnatura_bazy(&sciezka);
     let klucz = (sciezka.clone(), agent.to_owned(), sesje.to_vec());
-    if let Ok(pamiec) = PAMIEC_CZYTNIKA.lock()
-        && let Some((s, wiersze)) = pamiec.get(&klucz)
-        && *s == sygnatura
-    {
-        return Ok(wiersze.clone());
-    }
     let conn = otworz_baze(&sciezka)?;
     let brak = sprawdz_schemat_conn(&conn)?;
     if !brak.is_empty() {
@@ -153,6 +145,14 @@ pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Vec<Va
             Rodzaj::Runtime,
             format!("{agent}: brak kolumn {}", brak.join(", ")),
         ));
+    }
+    let sygnatura_przed = sygnatura_bazy(&conn, sesje);
+    if let Some(sygnatura) = &sygnatura_przed
+        && let Ok(pamiec) = PAMIEC_CZYTNIKA.lock()
+        && let Some((s, wiersze)) = pamiec.get(&klucz)
+        && s == sygnatura
+    {
+        return Ok(wiersze.clone());
     }
     let katalog = sciezka.parent().map_or_else(PathBuf::new, Path::to_path_buf);
     let mut out = Vec::with_capacity(sesje.len());
@@ -163,11 +163,15 @@ pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Vec<Va
         };
         out.push(wpis_linii(sid, wiersze));
     }
-    if let Ok(mut pamiec) = PAMIEC_CZYTNIKA.lock() {
+    let sygnatura_po = sygnatura_bazy(&conn, sesje);
+    if let (Some(przed), Some(po)) = (sygnatura_przed, sygnatura_po)
+        && przed == po
+        && let Ok(mut pamiec) = PAMIEC_CZYTNIKA.lock()
+    {
         if pamiec.len() >= 16 {
             pamiec.clear();
         }
-        pamiec.insert(klucz, (sygnatura, out.clone()));
+        pamiec.insert(klucz, (po, out.clone()));
     }
     Ok(out)
 }
