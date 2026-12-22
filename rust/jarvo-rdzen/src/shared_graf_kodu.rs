@@ -1390,9 +1390,7 @@ mod testy {
         let WynikParsowania::Blad(tekst) = parsuj_argumenty("gk", &args, szerokosc) else {
             panic!("oczekiwano błędu");
         };
-        assert!(tekst.contains(
-            "invalid choice: '6' (choose from '1', '2', '3', '4', '5')"
-        ));
+        assert!(tekst.contains("invalid choice: '6' (choose from '1', '2', '3', '4', '5')"));
         let args = vec!["indeks".to_owned()];
         let WynikParsowania::Blad(tekst) = parsuj_argumenty("gk", &args, szerokosc) else {
             panic!("oczekiwano błędu");
