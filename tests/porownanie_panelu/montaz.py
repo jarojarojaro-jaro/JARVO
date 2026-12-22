@@ -99,7 +99,10 @@ def seria(c, p, home):
     for plik in ('venv-earshot/' + python, 'earshot/earshot/forge/sfx.py'):
         f = home / 'jarvo/narzedzia' / plik
         f.parent.mkdir(parents=True)
-        f.touch()
+        if os.name == 'nt' and plik.endswith('python.exe'):
+            shutil.copyfile(os.environ['PROGRAM_PROBY'], f)
+        else:
+            f.touch()
     assert c.get(url + 'info', params={'path': src}).json()['earshot']
     projekt = {'canvas': {'w': 640, 'h': 360, 'fps': 30}, 'clips': [
         {'id': 'c1', 'src': src, 'in': 0.013, 'out': 0.52},
