@@ -39,7 +39,21 @@ impl Argumenty {
                 Some((n, w)) if arg.starts_with("--") => (n, Some(w.to_owned())),
                 _ => (arg.as_str(), None),
             };
+            // `-d5`: krótka opcja z wartością bez odstępu
+            let (nazwa, dolaczona) = match arg.char_indices().nth(2) {
+                Some((i, _))
+                    if !arg.starts_with("--") && opis.opcje.iter().any(|(n, w)| *w && n.contains(&&arg[..i])) =>
+                {
+                    (&arg[..i], Some(arg[i..].to_owned()))
+                }
+                _ => (nazwa, dolaczona),
+            };
             let Some((nazwy, z_wartoscia)) = opis.opcje.iter().find(|(nazwy, _)| nazwy.contains(&nazwa)) else {
+                // pytanie zaczęte od listy, nagłówka YAML albo liczby ujemnej
+                if arg.contains(char::is_whitespace) || arg.parse::<f64>().is_ok() {
+                    wynik.pozycyjne.push(arg.clone());
+                    continue;
+                }
                 return Err(blad(format!("nieznana opcja {nazwa} (pomoc: --help)")));
             };
             let wartosc = match (z_wartoscia, dolaczona) {
@@ -109,6 +123,11 @@ mod testy {
         assert_eq!(a.pozycyjne, ["-pytanie"]);
         assert!(!a.jest("--lista"));
         assert!(Argumenty::czytaj(&OPIS, &argv(&["--help"])).unwrap().is_none());
+        for pytanie in ["- wymyśl 5 pomysłów", "---\ntytul: x\n---", "-5"] {
+            let a = Argumenty::czytaj(&OPIS, &argv(&["-mgpt", pytanie])).unwrap().unwrap();
+            assert_eq!(a.opcja("--model"), Some("gpt"));
+            assert_eq!(a.pozycyjne, [pytanie]);
+        }
         for zle in [&["--inna"][..], &["-m"], &["--lista=1"]] {
             assert!(Argumenty::czytaj(&OPIS, &argv(zle)).is_err());
         }
