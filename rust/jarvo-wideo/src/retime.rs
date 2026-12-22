@@ -186,12 +186,7 @@ fn format_3(x: f64) -> String {
     format!("{x:.3}")
 }
 
-pub fn inject(
-    html: &str,
-    anchors: &[(f64, f64)],
-    ds: f64,
-    total: f64,
-) -> Result<String, BladSkryptu> {
+pub fn inject(html: &str, anchors: &Value, ds: f64, total: f64) -> Result<String, BladSkryptu> {
     if html.contains("const ANCH =") {
         return Err(BladSkryptu::SystemExit(
             "Kompozycja ma już mapę czasu (retime uruchamiaj na oryginale, np. index.v1.html).".to_owned(),
@@ -203,12 +198,8 @@ pub fn inject(
                 .to_owned(),
         ));
     }
-    let wartosci: Vec<Value> = anchors
-        .iter()
-        .map(|(a, b)| json!([*a, *b]))
-        .collect();
     let proxy = PROXY
-        .replace("__ANCH__", &dumps(&Value::Array(wartosci), false, false, None))
+        .replace("__ANCH__", &dumps(anchors, false, false, None))
         .replace("__DS__", &tekst_pythona(&json!(ds)));
     let mut html = TL_RE.replace(html, proxy.as_str()).into_owned();
     html = TL_CLOCK_RE.replace_all(&html, "_tl.to(clock,").into_owned();
@@ -333,10 +324,14 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         .unwrap_or(0.85);
     let zakladka = pola.get("zakladka").and_then(Value::as_f64).unwrap_or(0.55);
     let spec = czytaj_json(&kotwice_path)?;
+    let kotwice_val = spec
+        .get("kotwice")
+        .cloned()
+        .ok_or_else(|| traceback("KeyError", "'kotwice'"))?;
     let (anchors, total) = kotwice_z_json(&spec)?;
     let tm = Timemap::new(&anchors)?;
     let html = czytaj_tekst(Path::new(&html_path), Kodowanie::Utf8, 10)?;
-    let html = inject(&html, &anchors, tempo, total)?;
+    let html = inject(&html, &kotwice_val, tempo, total)?;
     let (html, report) = patch_structure(&html, &tm, total, zakladka);
     fs::write(&o, html.as_bytes()).map_err(|e| jarvo_rdzen::Blad::systemu(e, Path::new(&o)))?;
     let wynik = json!({
