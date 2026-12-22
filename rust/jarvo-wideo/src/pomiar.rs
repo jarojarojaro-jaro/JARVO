@@ -194,14 +194,12 @@ pub struct ObrazRgb {
     pub px: Vec<u8>,
 }
 
-pub static SLOWO: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[\w\d]+(?:[-'’.,][\w\d]+)*").expect("regex słowa"));
+pub static SLOWO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\w\d]+(?:[-'’.,][\w\d]+)*").expect("regex słowa"));
 static RE_SLOWA_CZYTANIE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[\w\d]+(?:[-'’][\w\d]+)*").expect("regex czas czytania"));
 static RE_BIALE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").expect("regex białych"));
-static RE_HEX_CSS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\A\s*#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\s*\z").expect("regex hex css")
-});
+static RE_HEX_CSS: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\A\s*#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})\s*\z").expect("regex hex css"));
 static RE_RGB_CSS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?").expect("regex rgb css")
 });
@@ -454,11 +452,11 @@ pub fn _serie(chwile: &[f64], dt: f64) -> Vec<(f64, f64)> {
     ts.sort_by(|a, b| a.total_cmp(b));
     let mut out: Vec<[f64; 2]> = Vec::new();
     for t in ts {
-        if let Some(last) = out.last_mut() {
-            if t - last[1] <= dt * 1.5 {
-                last[1] = t;
-                continue;
-            }
+        if let Some(last) = out.last_mut()
+            && t - last[1] <= dt * 1.5
+        {
+            last[1] = t;
+            continue;
         }
         out.push([t, t]);
     }
@@ -514,10 +512,7 @@ pub fn nakladanie(probki: &[Value], dt: f64) -> Vec<Value> {
                     let sb = id_tekstu_tekst(b.get("id"));
                     let klucz = if sa <= sb { (sa, sb) } else { (sb, sa) };
                     pary.entry(klucz.clone()).or_default().push(t);
-                    nazwy.insert(
-                        klucz,
-                        (pole_tekst(a, "full"), pole_tekst(b, "full")),
-                    );
+                    nazwy.insert(klucz, (pole_tekst(a, "full"), pole_tekst(b, "full")));
                 }
             }
         }
@@ -541,10 +536,7 @@ pub fn nakladanie(probki: &[Value], dt: f64) -> Vec<Value> {
             }
         }
     }
-    out.sort_by(|a, b| {
-        pole_f64_wymagane(a, "od")
-            .total_cmp(&pole_f64_wymagane(b, "od"))
-    });
+    out.sort_by(|a, b| pole_f64_wymagane(a, "od").total_cmp(&pole_f64_wymagane(b, "od")));
     out
 }
 
@@ -696,8 +688,7 @@ pub fn analiza(
                         pole_f64_wymagane(x, "x1"),
                         pole_f64_wymagane(x, "y1"),
                     );
-                    _przeciecie(r, *z)
-                        > 0.15 * 1.0f64.max(_przeciecie(r, (0.0, 0.0, w, h)))
+                    _przeciecie(r, *z) > 0.15 * 1.0f64.max(_przeciecie(r, (0.0, 0.0, w, h)))
                 })
                 .map(|(t, _)| *t)
                 .collect();
@@ -705,10 +696,7 @@ pub fn analiza(
                 out.push(_ustalenie(
                     "strefa_platformy",
                     if twarde_strefy { "blad" } else { "ostrz" },
-                    format!(
-                        "„{krotki}” w strefie: {nazwa} ({:.1} s)",
-                        pod.len() as f64 * dt
-                    ),
+                    format!("„{krotki}” w strefie: {nazwa} ({:.1} s)", pod.len() as f64 * dt),
                     "przesuń tekst do bezpiecznego środka kadru (formaty-wideo)",
                     pod[0],
                     pod[pod.len() - 1] + dt,
@@ -735,8 +723,7 @@ pub fn analiza(
                         && y0 < pas.3
                         && x1 > pas.0
                         && x0 < pas.2
-                        && _przeciecie((x0, y0, x1, y1), (0.0, 0.0, w, h))
-                            > 0.1 * 1.0f64.max((x1 - x0) * (y1 - y0))
+                        && _przeciecie((x0, y0, x1, y1), (0.0, 0.0, w, h)) > 0.1 * 1.0f64.max((x1 - x0) * (y1 - y0))
                 })
                 .map(|(t, _)| *t)
                 .collect();
@@ -810,12 +797,8 @@ pub fn analiza(
     // obraz: czarne przerwy, martwe odcinki, rytm
     let n = probki.len();
     let luma: Vec<Option<f64>> = probki.iter().map(|p| pole_f64(p, "luma")).collect();
-    let czarne: HashSet<usize> = (0..n)
-        .filter(|&i| luma[i].is_some_and(|v| v < CZERN_PROG))
-        .collect();
-    let jasne: Vec<usize> = (0..n)
-        .filter(|&i| luma[i].is_some_and(|v| v >= CZERN_PROG))
-        .collect();
+    let czarne: HashSet<usize> = (0..n).filter(|&i| luma[i].is_some_and(|v| v < CZERN_PROG)).collect();
+    let jasne: Vec<usize> = (0..n).filter(|&i| luma[i].is_some_and(|v| v >= CZERN_PROG)).collect();
     if let Some(&ostatni) = jasne.last() {
         let mut i = jasne[0] + 1;
         while i < ostatni {
@@ -901,21 +884,13 @@ pub fn analiza(
         }
         if odst.len() >= 6 {
             let srednia = odst.iter().sum::<f64>() / odst.len() as f64;
-            let wariancja = odst
-                .iter()
-                .map(|x| (x - srednia) * (x - srednia))
-                .sum::<f64>()
-                / odst.len() as f64;
+            let wariancja = odst.iter().map(|x| (x - srednia) * (x - srednia)).sum::<f64>() / odst.len() as f64;
             let odchylenie = wariancja.sqrt();
             if srednia > 0.0 && odchylenie / srednia < 0.12 {
                 out.push(_ustalenie(
                     "monotonny_rytm",
                     "ostrz",
-                    format!(
-                        "{} zmian co ~{:.1} s, bez akcentu",
-                        odst.len() + 1,
-                        srednia
-                    ),
+                    format!("{} zmian co ~{:.1} s, bez akcentu", odst.len() + 1, srednia),
                     "zróżnicuj długość ujęć: krótsze przy akcji, dłuższe przy puencie; jeden mocny akcent",
                     szczyty[0],
                     szczyty[szczyty.len() - 1],
@@ -1022,13 +997,12 @@ pub fn kawalki(probki: &[Value], dt: f64, lektor: bool) -> Vec<Value> {
     let mut grupy: Vec<Vec<(f64, usize, String)>> = Vec::new();
     for item in &przyjscia {
         let mut dolaczyl = false;
-        if let Some(last) = grupy.last_mut() {
-            if let Some((lt, _, _)) = last.last() {
-                if item.0 - *lt <= przerwa {
-                    last.push(item.clone());
-                    dolaczyl = true;
-                }
-            }
+        if let Some(last) = grupy.last_mut()
+            && let Some((lt, _, _)) = last.last()
+            && item.0 - *lt <= przerwa
+        {
+            last.push(item.clone());
+            dolaczyl = true;
         }
         if !dolaczyl {
             grupy.push(vec![item.clone()]);
@@ -1056,10 +1030,7 @@ pub fn kawalki(probki: &[Value], dt: f64, lektor: bool) -> Vec<Value> {
                 poprawka,
                 g[0].0,
                 g[g.len() - 1].0 + dt,
-                vec![
-                    ("tekst", Value::String(tekst)),
-                    ("slow", Value::from(slow as i64)),
-                ],
+                vec![("tekst", Value::String(tekst)), ("slow", Value::from(slow as i64))],
             ));
         }
     }
@@ -1114,9 +1085,7 @@ pub fn kawalki(probki: &[Value], dt: f64, lektor: bool) -> Vec<Value> {
                 "{naj} nowych słów w 5 s od {:.1} s (widz czyta ok. 2 słowa/s, patrząc też na ruch)",
                 od
             ),
-            format!(
-                "najwyżej {SLOW_NA_5S} słów na 5 s: skróć tekst albo daj obrazowi przerwę między kawałkami"
-            ),
+            format!("najwyżej {SLOW_NA_5S} słów na 5 s: skróć tekst albo daj obrazowi przerwę między kawałkami"),
             od,
             od + 5.0,
             vec![("slow", Value::from(naj as i64))],
@@ -1249,10 +1218,7 @@ pub fn liczby_ekranu(probki: &[Value], hz: f64, fakty: &Value) -> Vec<Value> {
             let full = pole_tekst(x, "full");
             let seen = pole_tekst(x, "seen");
             if (seen.chars().count() as f64) >= full.chars().count() as f64 * 0.98 {
-                wersje
-                    .entry((id_tekstu(x), full))
-                    .or_default()
-                    .push(t);
+                wersje.entry((id_tekstu(x), full)).or_default().push(t);
             }
         }
     }
@@ -1275,10 +1241,7 @@ pub fn liczby_ekranu(probki: &[Value], hz: f64, fakty: &Value) -> Vec<Value> {
                     "usuń liczbę z ekranu albo poproś Sherlocka o drugie źródło",
                     ts[0],
                     ts[ts.len() - 1] + dt,
-                    vec![
-                        ("tekst", Value::String(full.clone())),
-                        ("liczba", Value::String(zapis)),
-                    ],
+                    vec![("tekst", Value::String(full.clone())), ("liczba", Value::String(zapis))],
                 ));
             } else {
                 out.push(_ustalenie(
@@ -1288,10 +1251,7 @@ pub fn liczby_ekranu(probki: &[Value], hz: f64, fakty: &Value) -> Vec<Value> {
                     "dopisz liczbę do briefu Sherlocka albo usuń; oś wykresu i numer kroku: wyjątek z powodem",
                     ts[0],
                     ts[ts.len() - 1] + dt,
-                    vec![
-                        ("tekst", Value::String(full.clone())),
-                        ("liczba", Value::String(zapis)),
-                    ],
+                    vec![("tekst", Value::String(full.clone())), ("liczba", Value::String(zapis))],
                 ));
             }
         }
@@ -1333,19 +1293,16 @@ pub fn kompozycja(probki: &[Value], dt: f64) -> Vec<Value> {
         let o = pole_f64(&probki[i], "obiekt");
         if o.is_some_and(|v| v < OBIEKT_PUSTY) && jasna[i] {
             let mut j = i;
-            while j + 1 < n
-                && pole_f64(&probki[j + 1], "obiekt").is_some_and(|v| v < OBIEKT_PUSTY)
-                && jasna[j + 1]
-            {
+            while j + 1 < n && pole_f64(&probki[j + 1], "obiekt").is_some_and(|v| v < OBIEKT_PUSTY) && jasna[j + 1] {
                 j += 1;
             }
             if (j - i + 1) as f64 * dt >= 1.5 {
                 let mut naj = f64::NEG_INFINITY;
-                for k in i..=j {
-                    if let Some(v) = pole_f64(&probki[k], "obiekt") {
-                        if v > naj {
-                            naj = v;
-                        }
+                for p in &probki[i..=j] {
+                    if let Some(v) = pole_f64(p, "obiekt")
+                        && v > naj
+                    {
+                        naj = v;
                     }
                 }
                 out.push(_ustalenie(
@@ -1418,9 +1375,7 @@ pub fn kompozycja(probki: &[Value], dt: f64) -> Vec<Value> {
         if cz[k].is_some_and(|v| v >= NOWE_UJECIE) && !wraca[k] {
             let okno = edytor::zaokraglij_do_int(PRZEJSCIE / dt).max(0) as usize;
             let spokoj = _spokoj_przed(&zm, k, okno);
-            if pole_f64_wymagane(&probki[k], "t") - poprzednie >= 2.0 - 1e-6
-                && spokoj as f64 * dt < ODDECH
-            {
+            if pole_f64_wymagane(&probki[k], "t") - poprzednie >= 2.0 - 1e-6 && spokoj as f64 * dt < ODDECH {
                 bez.push((pole_f64_wymagane(&probki[k], "t"), spokoj as f64 * dt));
             }
             while k + 1 < n && cz[k + 1].is_some_and(|v| v >= NOWE_UJECIE * 0.5) {
@@ -1515,7 +1470,7 @@ fn hex_bajty(b: &[u8]) -> String {
 }
 
 fn wymiary_png(dane: &[u8]) -> Option<(usize, usize)> {
-    if dane.len() < 24 || &dane[12..16] != &b"IHDR"[..] {
+    if dane.len() < 24 || dane[12..16] != b"IHDR"[..] {
         return None;
     }
     let w = u32::from_be_bytes([dane[16], dane[17], dane[18], dane[19]]) as usize;
@@ -1617,10 +1572,7 @@ fn dekoduj_ffmpeg(dane: &[u8], codec: &str, w: usize, h: usize) -> Result<ObrazR
         let err = String::from_utf8_lossy(&wyjscie.stderr);
         return Err(traceback(
             "OSError",
-            format!(
-                "ffmpeg nie zdekodował obrazu: {}",
-                ostatnie_znaki(&err, 300)
-            ),
+            format!("ffmpeg nie zdekodował obrazu: {}", ostatnie_znaki(&err, 300)),
         ));
     }
     Ok(ObrazRgb {
@@ -1635,7 +1587,7 @@ fn wyjscie_ok(w: &std::process::Output) -> bool {
 }
 
 fn dekoduj_png(dane: &[u8]) -> Result<ObrazRgb, BladSkryptu> {
-    if dane.len() < 8 || &dane[..8] != &b"\x89PNG\r\n\x1a\n"[..] {
+    if dane.len() < 8 || dane[..8] != b"\x89PNG\r\n\x1a\n"[..] {
         return Err(traceback("OSError", "to nie jest PNG"));
     }
     let mut pos = 8usize;
@@ -1646,12 +1598,7 @@ fn dekoduj_png(dane: &[u8]) -> Result<ObrazRgb, BladSkryptu> {
     let mut idat: Vec<u8> = Vec::new();
     let mut plte: Vec<u8> = Vec::new();
     while pos + 8 <= dane.len() {
-        let len = u32::from_be_bytes([
-            dane[pos],
-            dane[pos + 1],
-            dane[pos + 2],
-            dane[pos + 3],
-        ]) as usize;
+        let len = u32::from_be_bytes([dane[pos], dane[pos + 1], dane[pos + 2], dane[pos + 3]]) as usize;
         let typ = &dane[pos + 4..pos + 8];
         let start = pos + 8;
         let end = start
@@ -1804,7 +1751,7 @@ fn paeth(a: u8, b: u8, c: u8) -> u8 {
 
 /// Dekoduje PNG (natywnie, zlib z `flate2`) albo JPEG (ffmpeg `image2pipe`).
 pub fn dekoduj_obraz(dane: &[u8]) -> Result<ObrazRgb, BladSkryptu> {
-    if dane.len() >= 8 && &dane[..8] == &b"\x89PNG\r\n\x1a\n"[..] {
+    if dane.len() >= 8 && dane[..8] == b"\x89PNG\r\n\x1a\n"[..] {
         if let Ok(img) = dekoduj_png(dane) {
             return Ok(img);
         }
@@ -1814,8 +1761,7 @@ pub fn dekoduj_obraz(dane: &[u8]) -> Result<ObrazRgb, BladSkryptu> {
         return Err(traceback("OSError", "uszkodzony PNG"));
     }
     if dane.len() >= 3 && dane[0] == 0xFF && dane[1] == 0xD8 {
-        let (w, h) = wymiary_jpeg(dane)
-            .ok_or_else(|| traceback("OSError", "nieczytelny nagłówek JPEG"))?;
+        let (w, h) = wymiary_jpeg(dane).ok_or_else(|| traceback("OSError", "nieczytelny nagłówek JPEG"))?;
         return dekoduj_ffmpeg(dane, "mjpeg", w, h);
     }
     Err(traceback("OSError", "nieznany format obrazu (PNG/JPEG)"))
@@ -2023,9 +1969,7 @@ pub fn obiekt_glowny(jpg: &[u8]) -> Result<f64, BladSkryptu> {
         }
     }
     let ramka_inne = ramka.iter().filter(|p| inny(p)).count();
-    if maska_count as f64 > 0.85 * (w * h) as f64
-        || ramka_inne as f64 > 0.5 * ramka.len() as f64
-    {
+    if maska_count as f64 > 0.85 * (w * h) as f64 || ramka_inne as f64 > 0.5 * ramka.len() as f64 {
         return Ok(1.0);
     }
     let mut parent: Vec<usize> = vec![0];
@@ -2100,15 +2044,8 @@ pub fn obiekt_glowny(jpg: &[u8]) -> Result<f64, BladSkryptu> {
                 let hq = q[3] - q[1];
                 let wspolne = p[3].min(q[3]) - p[1].max(q[1]);
                 let przerwa = p[0].max(q[0]) - p[2].min(q[2]);
-                if (wspolne as f64) >= 0.5 * hp.min(hq) as f64
-                    && (przerwa as f64) <= 0.6 * hp.max(hq) as f64
-                {
-                    pudla[a] = [
-                        p[0].min(q[0]),
-                        p[1].min(q[1]),
-                        p[2].max(q[2]),
-                        p[3].max(q[3]),
-                    ];
+                if (wspolne as f64) >= 0.5 * hp.min(hq) as f64 && (przerwa as f64) <= 0.6 * hp.max(hq) as f64 {
+                    pudla[a] = [p[0].min(q[0]), p[1].min(q[1]), p[2].max(q[2]), p[3].max(q[3])];
                     pudla.remove(b);
                     zmiana = true;
                     break;
@@ -2168,16 +2105,13 @@ pub fn ruch_kadru(miniatury: &[Vec<u8>]) -> Vec<Value> {
             }
             d.insert(
                 "czesc".to_owned(),
-                f64_value(edytor::zaokraglij(
-                    zmienione as f64 / m.len().max(1) as f64,
-                    4,
-                )),
+                f64_value(edytor::zaokraglij(zmienione as f64 / m.len().max(1) as f64, 4)),
             );
             let koniec = miniatury.len().min(i + 4);
             let mut dalej: Vec<&Vec<u8>> = Vec::new();
-            for k in (i + 1)..koniec {
-                if miniatury[k].len() == m.len() {
-                    dalej.push(&miniatury[k]);
+            for p in &miniatury[(i + 1)..koniec] {
+                if p.len() == m.len() {
+                    dalej.push(p);
                 }
             }
             if !dalej.is_empty() {
@@ -2188,10 +2122,7 @@ pub fn ruch_kadru(miniatury: &[Vec<u8>]) -> Vec<Value> {
                         min_roz = r;
                     }
                 }
-                d.insert(
-                    "powrot".to_owned(),
-                    f64_value(edytor::zaokraglij(min_roz, 5)),
-                );
+                d.insert("powrot".to_owned(), f64_value(edytor::zaokraglij(min_roz, 5)));
             }
         }
         out.push(Value::Object(d));
@@ -2199,20 +2130,13 @@ pub fn ruch_kadru(miniatury: &[Vec<u8>]) -> Vec<Value> {
     if miniatury.len() > 1 && miniatury[0].len() == miniatury[miniatury.len() - 1].len() {
         let r = roznica_miniatur(&miniatury[0], &miniatury[miniatury.len() - 1]);
         if let Some(Value::Object(last)) = out.last_mut() {
-            last.insert(
-                "do_poczatku".to_owned(),
-                f64_value(edytor::zaokraglij(r, 5)),
-            );
+            last.insert("do_poczatku".to_owned(), f64_value(edytor::zaokraglij(r, 5)));
         }
     }
     out
 }
 
-pub fn tlo_wokol(
-    jpg: &[u8],
-    bbox: (f64, f64, f64, f64),
-    skala: f64,
-) -> Result<Option<(f64, f64, f64)>, BladSkryptu> {
+pub fn tlo_wokol(jpg: &[u8], bbox: (f64, f64, f64, f64), skala: f64) -> Result<Option<(f64, f64, f64)>, BladSkryptu> {
     let img = dekoduj_obraz(jpg)?;
     let x0 = edytor::zaokraglij_do_int(bbox.0 * skala);
     let y0 = edytor::zaokraglij_do_int(bbox.1 * skala);
@@ -2248,17 +2172,12 @@ pub fn tlo_wokol(
     if pr.is_empty() {
         return Ok(None);
     }
-    Ok(Some((
-        mediana_u8(pr),
-        mediana_u8(pg),
-        mediana_u8(pb),
-    )))
+    Ok(Some((mediana_u8(pr), mediana_u8(pg), mediana_u8(pb))))
 }
 
-pub fn luma_i_zmiana(
-    jpg: &[u8],
-    poprzednia: Option<&[u8]>,
-) -> Result<(f64, Option<f64>, Option<f64>, Vec<u8>), BladSkryptu> {
+type LumaZmiana = (f64, Option<f64>, Option<f64>, Vec<u8>);
+
+pub fn luma_i_zmiana(jpg: &[u8], poprzednia: Option<&[u8]>) -> Result<LumaZmiana, BladSkryptu> {
     let img = dekoduj_obraz(jpg)?;
     if img.w == 0 || img.h == 0 {
         return Err(traceback("OSError", "pusty obraz"));
@@ -2405,11 +2324,7 @@ pub fn zastosuj_wyjatki(ustalenia: &mut [Value], wyj: &[Value]) {
     for u in ustalenia.iter_mut() {
         let (u_kod, u_tekst) = match u.as_object() {
             Some(u_obj) => (
-                u_obj
-                    .get("kod")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
+                u_obj.get("kod").and_then(Value::as_str).unwrap_or("").to_owned(),
                 u_obj
                     .get("tekst")
                     .filter(|v| fjson::prawdziwa(v))
@@ -2432,13 +2347,7 @@ pub fn zastosuj_wyjatki(ustalenia: &mut [Value], wyj: &[Value]) {
             if !w_tekst.is_empty() && !u_tekst.contains(&w_tekst.to_lowercase()) {
                 continue;
             }
-            znaleziony = Some(
-                w_obj
-                    .get("powod")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned(),
-            );
+            znaleziony = Some(w_obj.get("powod").and_then(Value::as_str).unwrap_or("").to_owned());
             break;
         }
         if let Some(powod) = znaleziony
@@ -2491,17 +2400,12 @@ pub fn aktualnosc(anim: &Path, raport: &Value) -> Result<Vec<String>, BladSkrypt
             true
         } else {
             match fakty_info(Some(Path::new(plik)))? {
-                Some(info) => {
-                    info.get("sha").and_then(Value::as_str)
-                        != f.get("sha").and_then(Value::as_str)
-                }
+                Some(info) => info.get("sha").and_then(Value::as_str) != f.get("sha").and_then(Value::as_str),
                 None => true,
             }
         };
         if zmienil {
-            powody.push(
-                "fakty.json zmienił się po pomiarze (liczby na ekranie): zmierz ponownie".to_owned(),
-            );
+            powody.push("fakty.json zmienił się po pomiarze (liczby na ekranie): zmierz ponownie".to_owned());
         }
     } else {
         let resolved = edytor::resolve_sciezki(anim);
@@ -2511,15 +2415,12 @@ pub fn aktualnosc(anim: &Path, raport: &Value) -> Result<Vec<String>, BladSkrypt
             .unwrap_or_else(|| PathBuf::from("."));
         if wideo_lib::znajdz_fakty([rodzic]).is_some() {
             powody.push(
-                "obok animacji jest fakty.json, a pomiar był bez niego (liczby na ekranie): zmierz ponownie"
-                    .to_owned(),
+                "obok animacji jest fakty.json, a pomiar był bez niego (liczby na ekranie): zmierz ponownie".to_owned(),
             );
         }
     }
     let pok = raport.get("pokrycie").filter(|v| fjson::prawdziwa(v));
-    let pelne = pok
-        .and_then(|p| p.get("pelne"))
-        .is_some_and(fjson::prawdziwa);
+    let pelne = pok.and_then(|p| p.get("pelne")).is_some_and(fjson::prawdziwa);
     if !pelne {
         let tryb = match pok.and_then(|p| p.get("tryb")) {
             Some(v) => fjson::tekst_pythona(v),
@@ -2534,9 +2435,7 @@ pub fn aktualnosc(anim: &Path, raport: &Value) -> Result<Vec<String>, BladSkrypt
         ));
     }
     let wer = raport.get("werdykt").filter(|v| fjson::prawdziwa(v));
-    let ok = wer
-        .and_then(|w| w.get("ok"))
-        .is_some_and(fjson::prawdziwa);
+    let ok = wer.and_then(|w| w.get("ok")).is_some_and(fjson::prawdziwa);
     if !ok {
         let bledy = match wer.and_then(|w| w.get("bledy")) {
             Some(v) => fjson::tekst_pythona(v),
@@ -2629,23 +2528,17 @@ pub fn podsumowanie_md(raport: &Value) -> String {
             Some(v) => fjson::tekst_pythona(v),
             None => "?".to_owned(),
         };
-        let mut linia = format!(
-            "- {znak} {od:.1}–{do_:.1} s `{kod}`: {opis} → {poprawka}"
-        );
+        let mut linia = format!("- {znak} {od:.1}–{do_:.1} s `{kod}`: {opis} → {poprawka}");
         if let Some(wyj) = wyjatek {
             linia.push_str(&format!(" (wyjątek: {})", fjson::tekst_pythona(wyj)));
         }
         l.push(linia);
     }
-    if let Some(cz) = raport.get("czcionki_brak").and_then(Value::as_array) {
-        if !cz.is_empty() {
-            let lista = cz
-                .iter()
-                .map(fjson::tekst_pythona)
-                .collect::<Vec<_>>()
-                .join(", ");
-            l.push(format!("- kroje niedostępne: {lista}"));
-        }
+    if let Some(cz) = raport.get("czcionki_brak").and_then(Value::as_array)
+        && !cz.is_empty()
+    {
+        let lista = cz.iter().map(fjson::tekst_pythona).collect::<Vec<_>>().join(", ");
+        l.push(format!("- kroje niedostępne: {lista}"));
     }
     let mut out = l.join("\n");
     out.push('\n');
