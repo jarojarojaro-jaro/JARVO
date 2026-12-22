@@ -897,13 +897,7 @@ impl<'a> Flota<'a> {
         if klucze.is_empty() || !config.is_file() {
             return Ok(());
         }
-        let val = yaml::wczytaj_plik(config)?.unwrap_or(Value::Object(Map::new()));
-        let mut cfg = match val {
-            Value::Object(m) => m,
-            _ => Map::new(),
-        };
-        if operacje::ustaw_klucze(&mut cfg, &klucze) {
-            yaml::zapisz_lf(config, &Value::Object(cfg))?;
+        if crate::klucze::w_pliku(config, &klucze)? {
             let mut nazwy: Vec<String> = klucze.keys().cloned().collect();
             nazwy.sort();
             self.log.pisz(&format!(

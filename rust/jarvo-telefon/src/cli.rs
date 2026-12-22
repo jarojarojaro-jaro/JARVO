@@ -22,6 +22,7 @@ use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezki::{self, Uklad, WINDOWS};
 use jarvo_fundament::sqlite;
 use jarvo_fundament::system;
+use jarvo_install_fleet::klucze;
 use jarvo_logika_instalacji::android as rdzen_android;
 use jarvo_logika_instalacji::flota as rdzen_flota;
 use jarvo_logika_instalacji::instalator::{self, CZAS_TUR, USTAWIENIA};
@@ -292,18 +293,6 @@ impl rdzen_telefon::Operacje<Blad> for Cli {
         rdzen_android::adb(self, &u)
     }
 
-    fn python_hermesa(&mut self) -> Result<PathBuf, Blad> {
-        rdzen_flota::python_hermesa(&self.u).map(|(_, python)| python)
-    }
-
-    fn katalog_kodu(&mut self) -> Result<PathBuf, Blad> {
-        rdzen_flota::katalog_kodu(&self.u, &self.app)
-    }
-
-    fn env_floty(&mut self, python: &Path) -> Result<Vec<(String, String)>, Blad> {
-        Ok(rdzen_flota::_env(&self.u, &self.env_pary(), python))
-    }
-
     fn z_yaml(&mut self, p: &Path, sekcja: &str, klucz: &str) -> Result<String, Blad> {
         stan::z_yaml(p, sekcja, klucz)
     }
@@ -339,9 +328,8 @@ impl rdzen_telefon::Operacje<Blad> for Cli {
         }
     }
 
-    fn modul_ustaw_w_profilach(&mut self, klucze: Value) -> Result<Vec<String>, Blad> {
-        let u = self.u.clone();
-        rdzen_telefon::ustaw_w_profilach(self, &u, &klucze, &mut || Ok(()))
+    fn modul_ustaw_w_profilach(&mut self, nowe: Value) -> Result<Vec<String>, Blad> {
+        klucze::w_profilach(&self.u.dane, &nowe)
     }
 
     fn modul_klucze_profili(&mut self, agenci: Option<Vec<String>>) -> Result<Value, Blad> {
@@ -350,8 +338,11 @@ impl rdzen_telefon::Operacje<Blad> for Cli {
     }
 
     fn modul_wpisy_w_profilach(&mut self, agenci: Option<Vec<String>>) -> Result<Value, Blad> {
-        let u = self.u.clone();
-        rdzen_telefon::wpisy_w_profilach(self, &u, agenci, &mut || Ok(()))
+        let agenci = match agenci {
+            Some(a) => a,
+            None => rdzen_telefon::profile_z_telefonem(&rdzen_telefon::stan_telefonu(&self.u))?,
+        };
+        klucze::wpisy_mcp(&self.u.dane, &agenci, "phone")
     }
 
     fn modul_restart_bramy_gdy_wolno(&mut self) -> Result<(String, String), Blad> {

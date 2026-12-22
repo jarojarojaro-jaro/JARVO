@@ -1989,7 +1989,11 @@ pub fn czytaj_build(p: &Path) -> Result<Build, Blad> {
         for i in 0..z.len() {
             let (filename, compression, header_start) = {
                 let f = z.by_index(i).map_err(badzip)?;
-                (f.name().map_err(badzip)?.into_owned(), f.compression(), f.header_start())
+                (
+                    f.name().map_err(badzip)?.into_owned(),
+                    f.compression(),
+                    f.header_start(),
+                )
             };
             if !filename.ends_with(".so") || !format!("/{filename}").contains("/lib/") {
                 continue;

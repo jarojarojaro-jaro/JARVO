@@ -6321,7 +6321,7 @@ impl Stan {
     ) -> Result<(), BladI> {
         let nf = swiat
             .node_floty(&self.app)?
-            .ok_or_else(|| BladI::Instalator("brak infra/node/node_floty.py w kodzie Jarva".to_owned()))?;
+            .ok_or_else(|| BladI::Instalator("brak infra/node w kodzie Jarva".to_owned()))?;
         let windows = swiat.windows();
         let npm = self.program_narzedzia("node", "npm", windows)?;
         let Some(npm) = npm else {
@@ -6842,10 +6842,7 @@ impl Stan {
     }
 
     pub fn manimgx(&self, swiat: &dyn Swiat) -> Result<Vec<String>, BladI> {
-        let zrodlo = self.app.join("jarvo").join("manimgx.py");
-        if !obiekt(&self.narz).is_some_and(|m| m.contains_key("python313"))
-            || (swiat.binarka()?.is_none() && !zrodlo.is_file())
-        {
+        if !obiekt(&self.narz).is_some_and(|m| m.contains_key("python313")) {
             return Ok(Vec::new());
         }
         let python = self.bin_narzedzia("python313", swiat.windows())?;

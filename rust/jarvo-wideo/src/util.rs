@@ -47,15 +47,10 @@ pub fn probe_json(path: &Path) -> Value {
 }
 
 fn szukaj_edytora(katalog: &Path) -> Option<Kontekst> {
-    let plik = katalog.join("edytor.py");
-    if plik.is_file() || katalog.join("looki").is_dir() {
-        Some(Kontekst::nowy(katalog.to_path_buf(), plik))
-    } else {
-        None
-    }
+    (katalog.join("manifest.json").is_file() || katalog.join("looki").is_dir()).then(|| Kontekst::nowy(katalog))
 }
 
-/// Katalog `hq/plugin` (albo katalog skryptów profilu z kopią `edytor.py`): biblioteka looków i silnik koloru.
+/// Katalog `hq/plugin` (albo katalog skryptów profilu z lookami), od którego szuka się biblioteki looków.
 pub fn kontekst_edytora() -> Kontekst {
     if let Ok(repo) = std::env::var("JARVO_REPO")
         && !repo.is_empty()
@@ -91,7 +86,7 @@ pub fn kontekst_edytora() -> Kontekst {
         }
     }
     let katalog = PathBuf::from("hq").join("plugin");
-    Kontekst::nowy(katalog.join(".."), katalog.join("edytor.py"))
+    Kontekst::nowy(katalog.join(".."))
 }
 
 /// Wartość `tools()["ffmpeg"]` (albo `"ffmpeg"`).

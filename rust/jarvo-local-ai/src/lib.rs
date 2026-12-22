@@ -8,19 +8,16 @@
 mod http;
 mod swiat;
 
-use jarvo_logika_instalacji::telefon::KOD_KONFIGU;
 use std::collections::HashMap;
-use std::fs::{self, OpenOptions};
-use std::io::{self, Read, Write};
+use std::fs;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona, wczytaj_json};
-use jarvo_fundament::proces;
+use jarvo_fundament::json::{prawdziwa, tekst_pythona, typ_pythona, wczytaj_json};
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
 use jarvo_logika_instalacji::instalator::{self, BladI};
@@ -120,159 +117,6 @@ fn katalog_kodu() -> PathBuf {
         return k.to_path_buf();
     }
     program.parent().map(Path::to_path_buf).unwrap_or_default()
-}
-
-fn config_profilu(u: &Uklad, agent: &str) -> PathBuf {
-    u.dane.join("profiles").join(agent).join("config.yaml")
-}
-
-fn utworz_tymczasowy(katalog: &Path) -> Result<(fs::File, PathBuf), Blad> {
-    let pid = std::process::id();
-    for proba in 0u64..1000 {
-        let nazwa = katalog.join(format!(".telefon-klucze.{pid}.{proba}.json"));
-        let mut opcje = OpenOptions::new();
-        opcje.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opcje.mode(0o600);
-        }
-        match opcje.open(&nazwa) {
-            Ok(plik) => return Ok((plik, nazwa)),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(Blad::systemu(e, &nazwa)),
-        }
-    }
-    Err(Blad::komunikat(
-        Rodzaj::PlikIstnieje,
-        "[Errno 17] No usable temporary file name found",
-    ))
-}
-
-fn konfig_hermesem(u: &Uklad, tryb: &str, agenci: &[String], env: &[(String, String)]) -> Result<String, Blad> {
-    let (_checkout, python) =
-        jarvo_logika_instalacji::flota::python_hermesa(u).map_err(|e| Blad::komunikat(Rodzaj::Flota, e.to_string()))?;
-    let katalog = jarvo_logika_instalacji::flota::katalog_kodu(u, &katalog_kodu())
-        .map_err(|e| Blad::komunikat(Rodzaj::Flota, e.to_string()))?;
-    let skrypty = katalog.join("scripts");
-    let python_tekst = python.to_string_lossy().into_owned();
-    let mut argv = vec![
-        python_tekst.clone(),
-        "-c".to_owned(),
-        KOD_KONFIGU.to_owned(),
-        skrypty.to_string_lossy().into_owned(),
-        u.dane.to_string_lossy().into_owned(),
-        tryb.to_owned(),
-    ];
-    argv.extend(agenci.iter().cloned());
-    let env_hermesa = jarvo_logika_instalacji::flota::_env(u, env, &python);
-    let mut cmd = Command::new(&argv[0]);
-    cmd.args(&argv[1..]);
-    cmd.current_dir(&u.dane);
-    cmd.env_clear();
-    cmd.envs(env_hermesa.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    cmd.stdin(Stdio::null());
-    let mut przerwanie = || Ok::<(), Blad>(());
-    let mut sen = |s: f64| proces::spij::<Blad>(s);
-    let wynik = proces::wynik::<Blad>(
-        &mut cmd,
-        jarvo_fundament::limit_czasu(300.0),
-        false,
-        None,
-        &mut przerwanie,
-        &mut sen,
-    );
-    let blad_telefonu = |tekst: String| Blad::komunikat(Rodzaj::Flota, tekst);
-    match wynik {
-        Err(blad) => Err(blad_telefonu(format!("Python Hermesa ({python_tekst}): {blad}"))),
-        Ok(Err(e)) => {
-            let gdzie: &Path = if !u.dane.is_dir() { &u.dane } else { &python };
-            let opis = Blad::systemu(e, gdzie).to_string();
-            Err(blad_telefonu(format!("Python Hermesa ({python_tekst}): {opis}")))
-        }
-        Ok(Ok(None)) => {
-            let lista = argv
-                .iter()
-                .map(|a| system::repr_napisu(a))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let czas = jarvo_fundament::json::repr_float(300.0);
-            let tekst = format!("Command '[{lista}]' timed out after {czas} seconds");
-            Err(blad_telefonu(format!("Python Hermesa ({python_tekst}): {tekst}")))
-        }
-        Ok(Ok(Some(out))) => {
-            let kod = proces::kod(out.status);
-            let stdout = proces::tekst(&out.stdout);
-            let stderr = proces::tekst(&out.stderr);
-            if kod != 0 {
-                let razem = format!("{stdout}{stderr}");
-                let linie: Vec<&str> = razem.lines().filter(|x| !system::py_strip(x).is_empty()).collect();
-                let start = linie.len().saturating_sub(3);
-                let ogon = linie[start..].join(" / ");
-                return Err(blad_telefonu(format!("config profili: kod {kod}: {ogon}")));
-            }
-            Ok(stdout)
-        }
-    }
-}
-
-/// `telefon.ustaw_w_profilach(u, klucze)`: klucze w `config.yaml` zainstalowanych profili.
-fn ustaw_w_profilach(u: &Uklad, klucze: &Value, env: &[(String, String)]) -> Result<Vec<String>, Blad> {
-    let mapa = match klucze {
-        Value::Object(mapa) => mapa,
-        inne => {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                format!("'{}' object is not iterable", typ_pythona(inne)),
-            ));
-        }
-    };
-    let agenci: Vec<String> = mapa
-        .keys()
-        .filter(|a| config_profilu(u, a).is_file())
-        .cloned()
-        .collect();
-    if agenci.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut przed: Vec<(String, Vec<u8>)> = Vec::with_capacity(agenci.len());
-    for a in &agenci {
-        let dane = jarvo_fundament::przenosne::czytaj(&config_profilu(u, a), 10)?;
-        przed.push((a.clone(), dane));
-    }
-    fs::create_dir_all(&u.stan).map_err(|e| Blad::systemu(e, &u.stan))?;
-    let (mut plik, nazwa) = utworz_tymczasowy(&u.stan)?;
-    let mut profile = Map::new();
-    for a in &agenci {
-        profile.insert(a.clone(), mapa.get(a).cloned().unwrap_or(Value::Null));
-    }
-    let mut dane = Map::new();
-    dane.insert("wersja".to_owned(), Value::from(1));
-    dane.insert("wszystkie".to_owned(), Value::Object(Map::new()));
-    dane.insert("profile".to_owned(), Value::Object(profile));
-    let tekst = dumps(&Value::Object(dane), false, false, None);
-    let zapis = plik.write_all(tekst.as_bytes()).map_err(|e| Blad::systemu(e, &nazwa));
-    drop(plik);
-    let nazwa_tekst = nazwa.to_string_lossy().into_owned();
-    let wynik_wew = match zapis {
-        Ok(()) => konfig_hermesem(u, &nazwa_tekst, &agenci, env).map(|_| ()),
-        Err(e) => Err(e),
-    };
-    let usun = match fs::remove_file(&nazwa) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(Blad::systemu(e, &nazwa)),
-    };
-    usun?;
-    wynik_wew?;
-    let mut zmienione = Vec::new();
-    for (a, dawne) in przed {
-        let teraz = jarvo_fundament::przenosne::czytaj(&config_profilu(u, &a), 10)?;
-        if teraz != dawne {
-            zmienione.push(a);
-        }
-    }
-    Ok(zmienione)
 }
 
 fn sql_na_json(v: rusqlite::types::ValueRef<'_>) -> Value {
@@ -661,8 +505,7 @@ impl local_ai::Interfejs for InterfejsLocalAi {
     }
 
     fn wywolaj_ustaw_w_profilach(&mut self, u: &Uklad, klucze: &Value) -> Result<Vec<String>, Blad> {
-        let env = self.env_pary();
-        ustaw_w_profilach(u, klucze, &env)
+        jarvo_install_fleet::klucze::w_profilach(&u.dane, klucze)
     }
 
     fn wywolaj_restart_bramy_gdy_wolno(&mut self, u: &Uklad) -> Result<Self::Restart, Blad> {

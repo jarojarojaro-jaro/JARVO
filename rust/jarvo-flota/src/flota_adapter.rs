@@ -364,7 +364,7 @@ impl local_ai::Interfejs for LocalAiOp {
     }
 
     fn wywolaj_ustaw_w_profilach(&mut self, u: &Uklad, klucze: &Value) -> Result<Vec<String>, Blad> {
-        jarvo_telefon::ustaw_w_profilach(u, klucze)
+        jarvo_install_fleet::klucze::w_profilach(&u.dane, klucze)
     }
 
     fn wywolaj_restart_bramy_gdy_wolno(&mut self, u: &Uklad) -> Result<Self::Restart, Blad> {

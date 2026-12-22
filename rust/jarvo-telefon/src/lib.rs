@@ -191,13 +191,6 @@ pub fn klucze_profili(u: &Uklad, agenci: Option<&[String]>) -> Result<Value, Bla
     rdzen_telefon::klucze_profili(&mut cli, u, agenci)
 }
 
-/// Zapis kluczy w profilach (`telefon::ustaw_w_profilach`) na prawdziwym adapterze CLI, dla `local-ai`.
-pub fn ustaw_w_profilach(u: &Uklad, klucze: &Value) -> Result<Vec<String>, Blad> {
-    let mut cli = Cli::nowy(u.clone(), env_procesu(), WyjscieStan::normal());
-    let mut przerwanie = || Ok::<(), std::io::Error>(());
-    rdzen_telefon::ustaw_w_profilach(&mut cli, u, klucze, &mut przerwanie)
-}
-
 /// Restart bramy, gdy nic nie trwa (`telefon::restart_bramy_gdy_wolno`), z prawdziwym kanałem nadzorcy.
 pub fn restart_bramy_gdy_wolno(u: &Uklad) -> Result<(String, String), Blad> {
     let mut cli = Cli::nowy(u.clone(), env_procesu(), WyjscieStan::normal());

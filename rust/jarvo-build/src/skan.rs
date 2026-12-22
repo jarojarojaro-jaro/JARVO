@@ -869,12 +869,7 @@ fn odcisk(katalog: &Path, hermes_src: Option<&Path>, app: &Path) -> Wynik<String
             dane.extend_from_slice(&fs::read(&guard).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &guard)))?);
         }
     }
-    let skrypt = app.join("scripts").join("skan_skilli.py");
-    if skrypt.is_file() {
-        dane.extend_from_slice(&fs::read(&skrypt).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &skrypt)))?);
-    } else {
-        dane.extend_from_slice(b"jarvo-build-skan");
-    }
+    dane.extend_from_slice(b"jarvo-build-skan");
     for p in wszystkie_wpisy(katalog) {
         let rel = p.strip_prefix(katalog).map(as_posix).unwrap_or_else(|_| as_posix(&p));
         dane.extend_from_slice(rel.as_bytes());

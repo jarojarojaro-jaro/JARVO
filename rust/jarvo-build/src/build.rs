@@ -740,11 +740,9 @@ fn build_agent(
         }
     }
     let tokens = fleet::base_tokens(fleet, agent, &uklad.build, env_plik, Some(uklad))?;
-    if agent.name == "jarvo-wideo" || dest.join("scripts").join("projekt.py").exists() {
+    if agent.name == "jarvo-wideo" {
         let pary = [
             ("site/assets/logo.svg", "jarvo-logo.svg"),
-            ("hq/plugin/edytor.py", "edytor.py"),
-            ("hq/plugin/eksport_nle.py", "eksport_nle.py"),
             ("hq/web/src/44-napisy.js", "edytor_napisy.js"),
             ("hq/web/src/48-typografia.js", "edytor_typografia.js"),
         ];
@@ -1439,10 +1437,6 @@ fn przebieg(
     }
     if uklad.system == "linux" {
         util::kopiuj_drzewo(&app.join("pulpit").join("plugin"), &pp, &ignoruj_copy, false)?;
-        util::kopiuj_plik(
-            &app.join("infra").join("komputer").join("zasady.py"),
-            &pp.join("zasady.py"),
-        )?;
         wtyczki.push(PULPIT_PLUGIN.to_owned());
         let z_pulpitem: Vec<String> = fleet
             .aktywni()
@@ -1463,10 +1457,6 @@ fn przebieg(
         )?;
     }
     util::kopiuj_drzewo(&app.join("zgody").join("plugin"), &zp, &ignoruj_copy, false)?;
-    util::kopiuj_plik(
-        &app.join("infra").join("komputer").join("zasady.py"),
-        &zp.join("zasady.py"),
-    )?;
     let z_numerem: Vec<String> = fleet
         .aktywni()
         .into_iter()

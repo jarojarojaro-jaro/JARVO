@@ -704,7 +704,7 @@ pub(crate) fn vendor_skills(
         if let Some(s) = straznik.as_deref_mut() {
             s.sprawdz(&dest, agent, &source, &typ, &rev, &path)?;
         }
-        if source == "jarvo" && dest.join("scripts").join("iso.py").exists() {
+        if source == "jarvo" && path.ends_with("izometria") {
             fleet::kopiuj_kroje_izometrii(app, &dest.join("scripts"))?;
         }
         if let Some(t) = tokens

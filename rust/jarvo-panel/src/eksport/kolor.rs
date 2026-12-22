@@ -826,24 +826,6 @@ fn mtime_ns_meta(meta: &fs::Metadata) -> i128 {
     }
 }
 
-fn silnik_mtime_ns(plugin_dir: &Path) -> i128 {
-    let mut kandydaci = vec![plugin_dir.join("edytor.py")];
-    if let Some(v) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
-        kandydaci.push(
-            system::pathlib(v.as_os_str())
-                .join("hq")
-                .join("plugin")
-                .join("edytor.py"),
-        );
-    }
-    for p in kandydaci {
-        if let Ok(m) = fs::metadata(&p) {
-            return mtime_ns_meta(&m);
-        }
-    }
-    0
-}
-
 pub fn kolor_klucz(raw: &Value) -> Option<String> {
     let norm = kolor_norm(raw)?;
     let mut k = norm.as_object()?.clone();
@@ -864,13 +846,7 @@ pub fn kolor_klucz(raw: &Value) -> Option<String> {
         }
         None => Value::Null,
     };
-    let silnik = silnik_mtime_ns(katalog_wtyczki()) as i64;
-    let wartosc = Value::Array(vec![
-        Value::from(KOLOR_WERSJA),
-        Value::from(silnik),
-        Value::Object(k),
-        znacznik,
-    ]);
+    let wartosc = Value::Array(vec![Value::from(KOLOR_WERSJA), Value::Object(k), znacznik]);
     let tekst = dumps(&wartosc, true, true, None);
     let hex = sha256_hex(tekst.as_bytes());
     Some(hex.chars().take(20).collect())

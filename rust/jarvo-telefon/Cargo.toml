@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+jarvo-install-fleet = { path = "../jarvo-install-fleet" }
 jarvo-kanal = { path = "../jarvo-kanal" }
 jarvo-fundament.workspace = true
 jarvo-logika-instalacji.workspace = true

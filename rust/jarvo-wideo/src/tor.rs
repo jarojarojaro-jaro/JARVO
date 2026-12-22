@@ -10,11 +10,10 @@ use crate::edytor::{self, Kontekst};
 use crate::util;
 
 fn kontekst(plugin_dir: &Path) -> Kontekst {
-    let plik = plugin_dir.join("edytor.py");
     if plugin_dir.as_os_str().is_empty() {
         util::kontekst_edytora()
     } else {
-        Kontekst::nowy(plugin_dir.to_path_buf(), plik)
+        Kontekst::nowy(plugin_dir)
     }
 }
 

@@ -29,11 +29,9 @@ jobs:
         # opentelemetry-api 1.46.0 (4.12.2026) zmienił get_logger, a FastAPI 0.165.1 woła go po staremu: każda trasa pada
         run: pip install pyyaml pytest fastapi httpx "opentelemetry-api<1.46"
       # moduł natywny jarvo_rdzen (rust/README.md): wydanie GitHuba tego rust/ albo budowa na runnerze (cargo jest
-      # w obrazie, maturin z pip), zanim walidacja i testy zaimportują pakiet jarvo
+      # w obrazie), zanim testy załadują bibliotekę wtyczek
       - name: Moduł natywny jarvo_rdzen
-        run: |
-          pip install "maturin>=1.16,<2"
-          python scripts/rdzen.py zapewnij
+        run: python scripts/rdzen.py zapewnij
       # programy prób: `jarvo` i `jarvo-komputer` z trybem prób, którego nie ma w wydaniu
       - uses: actions/cache@v4
         with:
@@ -51,7 +49,7 @@ jobs:
           echo "JARVO_KOMPUTER_PROBY=$korzen/rust/target/jarvo-komputer-proby$x" >> "$GITHUB_ENV"
           echo "JARVO_TEST_BIN=$korzen/rust/target/debug/jarvo$x" >> "$GITHUB_ENV"
       - name: Walidacja repo
-        run: python scripts/validate.py
+        run: rust/target/debug/jarvo skrypt validate
       - name: Testy
         run: python -m pytest -q tests
       # każdy śledzony plik .sh (instalatory, bootstrap, skrypty repo); skrypty profili są już w Pythonie, więc stary
@@ -83,11 +81,9 @@ jobs:
       - name: Zależności testów
         run: pip install pyyaml pytest fastapi httpx tzdata "opentelemetry-api<1.46"
       # moduł natywny jarvo_rdzen (rust/README.md): wydanie GitHuba tego rust/ albo budowa na runnerze (cargo jest
-      # w obrazie, maturin z pip), zanim walidacja i testy zaimportują pakiet jarvo
+      # w obrazie), zanim testy załadują bibliotekę wtyczek
       - name: Moduł natywny jarvo_rdzen
-        run: |
-          pip install "maturin>=1.16,<2"
-          python scripts/rdzen.py zapewnij
+        run: python scripts/rdzen.py zapewnij
       # programy prób: `jarvo` i `jarvo-komputer` z trybem prób, którego nie ma w wydaniu
       - uses: actions/cache@v4
         with:

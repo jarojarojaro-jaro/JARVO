@@ -1120,19 +1120,6 @@ pub(super) fn kolor_lut(raw: &Value, n: usize, plugin_dir: &Path) -> Result<Opti
     Ok(Some(out))
 }
 
-fn silnik_mtime_ns(plugin_dir: &Path) -> i128 {
-    let mut kandydaci = vec![zlacz(plugin_dir, "edytor.py")];
-    if let Some(v) = proces::var_os_niepuste("JARVO_REPO") {
-        kandydaci.push(zlacz_wiele(&system::pathlib(&v), &["hq", "plugin", "edytor.py"]));
-    }
-    for p in kandydaci {
-        if let Ok(m) = std::fs::metadata(&p) {
-            return py::mtime_ns(&m);
-        }
-    }
-    0
-}
-
 pub(super) fn kolor_klucz(raw: &Value, plugin_dir: &Path) -> Result<Option<String>, ()> {
     let Some(mut k) = kolor_norm(raw) else {
         return Ok(None);
@@ -1155,13 +1142,7 @@ pub(super) fn kolor_klucz(raw: &Value, plugin_dir: &Path) -> Result<Option<Strin
         }
         None => Value::Null,
     };
-    let silnik = silnik_mtime_ns(plugin_dir) as i64;
-    let tab = Value::Array(vec![
-        Value::from(KOLOR_WERSJA),
-        Value::from(silnik),
-        Value::Object(k),
-        znacznik,
-    ]);
+    let tab = Value::Array(vec![Value::from(KOLOR_WERSJA), Value::Object(k), znacznik]);
     let tekst = dumps(&tab, true, true, None);
     let hash = Sha256::digest(tekst.as_bytes());
     let h = hex(&hash);

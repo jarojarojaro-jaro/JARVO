@@ -5,12 +5,11 @@
     python scripts/rdzen.py pobierz [--czekaj S] moduł tej platformy z wydania rdzen-<skrót12>, suma z SUMY.txt;
                                                  --czekaj: brak wydania to ponowna próba co 30 s przez S sekund (CI
                                                  czeka na workflow rdzen, który buduje wydanie z tego samego pushu)
-    python scripts/rdzen.py zbuduj [-- ARG ...]  budowa lokalna (cargo i maturin); ARG idą do `maturin build`
+    python scripts/rdzen.py zbuduj [-- ARG ...]  budowa lokalna (cargo); ARG idą do `cargo build`
     python scripts/rdzen.py zapewnij             moduł jest i pasuje do skrótu: nic; inaczej pobierz, a gdy wydania
                                                  nie ma i jest cargo, zbuduj
     --app KATALOG                                drzewo aplikacji (domyślnie katalog nad scripts/)
-    --platforma P (pobierz, zapewnij)            moduł innej platformy niż ten Python, tylko z wydania (serwer
-                                                 z Dockerem: Linux kontenera, także na hoście z macOS)
+    --platforma P (pobierz, zapewnij)            moduł innej platformy niż ten Python, tylko z wydania
 
 Moduł leży w pakiecie: `jarvo/jarvo_rdzen.abi3.so` (Windows `jarvo/jarvo_rdzen.pyd`), obok `jarvo/jarvo_rdzen.skrot`
 ze skrótem, z którego powstał, i jego platformą w drugim wierszu (oba ignorowane przez git). Skrót to SHA-256 listy
@@ -19,8 +18,8 @@ wierszy `<sha256 pliku>  <ścieżka>` posortowanej po ścieżce, dla śledzonych
 śledzone). Commit, który nie rusza rust/, używa więc tej samej paczki. Wydania buduje i publikuje
 .github/workflows/rdzen.yml.
 
-Sama biblioteka standardowa (Python od 3.8), bez importu jarvo.*: działa,
-zanim moduł istnieje (bootstrap, aktualizacja, jarvo/start.py, CI).
+Sama biblioteka standardowa (Python od 3.8) i bez importu jarvo.*: działa,
+zanim moduł istnieje (aktualizacja, jarvo/start.py, CI).
 
 Zmienne: JARVO_RDZEN_WYDANIA (adres wydań, domyślnie https://github.com/<repo>/releases/download; próby:
 http://127.0.0.1:… albo file://…), JARVO_TOKEN (prywatna kopia repo: pobranie przez API GitHuba, klucz tylko
@@ -32,7 +31,6 @@ import argparse
 import contextlib
 import hashlib
 import http.client
-import importlib.util
 import json
 import os
 import platform
@@ -44,20 +42,18 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
-import zipfile
 from pathlib import Path
 from typing import Callable, Mapping
 
-REPO_GH = "jarojarojaro-jaro/JARVO"          # jak REPO_GH w jarvo/aktualizacja.py i w bootstrapie
+REPO_GH = "jarojarojaro-jaro/JARVO"        
 API = "https://api.github.com"
 WYDANIA = f"https://github.com/{REPO_GH}/releases/download"
-PLATFORMY = ("windows-x64", "windows-arm64", "macos-arm64", "linux-x64", "linux-arm64")   # jak jarvo.sciezki.PLATFORMY
+PLATFORMY = ("windows-x64", "windows-arm64", "macos-arm64", "linux-x64", "linux-arm64")
 SUMY = "SUMY.txt"
 PROBY = 3
 CO_ILE_CZEKAJ_S = 30
 CZAS_S = 60
-RADA_BUDOWY = ('zainstaluj Rusta (https://rustup.rs) i maturin (python -m pip install "maturin>=1.16,<2"), wtedy '
-               "moduł zbuduje się na miejscu")
+RADA_BUDOWY = "zainstaluj Rusta (https://rustup.rs), wtedy moduł zbuduje się na miejscu"
 
 
 class BladRdzenia(Exception):
@@ -329,49 +325,31 @@ def _cargo() -> str | None:
     return str(dom) if dom.is_file() else None
 
 
-def _maturin() -> list[str] | None:
-    znaleziony = shutil.which("maturin")
-    if znaleziony:
-        return [znaleziony]
-    return [sys.executable, "-m", "maturin"] if importlib.util.find_spec("maturin") else None
-
-
 def zbuduj(app: Path, argumenty: list[str] | None = None, log: Callable[[str], None] = print) -> None:
-    """`maturin build --release` w rust/ (wersję Rusta wybiera rust/rust-toolchain.toml), moduł z koła do jarvo/."""
-    cargo, maturin = _cargo(), _maturin()
+    """`cargo build --release` w rust/ (wersję Rusta wybiera rust/rust-toolchain.toml): biblioteka i jarvo-komputer."""
+    cargo = _cargo()
     if not cargo:
         raise BladRdzenia(f"budowa lokalna potrzebuje cargo: {RADA_BUDOWY}")
-    if not maturin:
-        raise BladRdzenia('budowa lokalna potrzebuje maturin: python -m pip install "maturin>=1.16,<2"')
     skrot_rust = skrot(app)
     env = dict(os.environ)
     env["PATH"] = os.path.dirname(cargo) + os.pathsep + env.get("PATH", "")
-    interpreter = ["--interpreter", sys.executable] if sys.version_info >= (3, 11) else []
-    with tempfile.TemporaryDirectory(prefix="jarvo-rdzen-") as kola:
-        argv = [*maturin, "build", "--release", "--manifest-path", str(app / "rust" / "jarvo-py" / "Cargo.toml"),
-                "--out", kola, *interpreter, *(argumenty or [])]
-        log(f"moduł jarvo_rdzen: buduję lokalnie ({' '.join(argv[len(maturin):])})")
-        kod = subprocess.run(argv, cwd=str(app / "rust"), env=env, stdin=subprocess.DEVNULL).returncode
-        if kod:
-            raise BladRdzenia(f"maturin build zakończył się kodem {kod} (opis wyżej)")
-        znalezione = sorted(Path(kola).glob("*.whl"))
-        if len(znalezione) != 1:
-            raise BladRdzenia(f"maturin build dał {len(znalezione)} kół zamiast jednego")
-        czlon = "jarvo/" + plik_modulu(app).name
-        with zipfile.ZipFile(znalezione[0]) as kolo:
-            if czlon not in kolo.namelist():
-                raise BladRdzenia(f"koło {znalezione[0].name} nie ma {czlon}")
-            dane = kolo.read(czlon)
-    wynik = subprocess.run([cargo, "build", "--release", "--locked", "-p", "jarvo-komputer",
-                            "--message-format=json-render-diagnostics"], cwd=app / "rust", env=env,
-                           stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
-    program = next((w["executable"] for w in map(json.loads, wynik.stdout.splitlines())
-                    if w.get("executable") and w["target"]["name"] == "jarvo-komputer"), None)
-    if wynik.returncode or not program:
-        raise BladRdzenia(f"budowa jarvo-komputer zakończyła się kodem {wynik.returncode}")
+    argv = [cargo, "build", "--release", "-p", "jarvo-wtyczki", "-p", "jarvo-komputer",
+            "--message-format=json-render-diagnostics", *(argumenty or [])]
+    log(f"moduł jarvo_rdzen: buduję lokalnie ({' '.join(argv[1:])})")
+    wynik = subprocess.run(argv, cwd=app / "rust", env=env, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    if wynik.returncode:
+        raise BladRdzenia(f"cargo build zakończył się kodem {wynik.returncode} (opis wyżej)")
+    pliki = {}
+    for w in map(json.loads, wynik.stdout.splitlines()):
+        if w.get("reason") == "compiler-artifact" and w["target"]["name"] in ("jarvo_rdzen", "jarvo-komputer"):
+            pliki[w["target"]["name"]] = w.get("executable") or next(
+                p for p in w["filenames"] if p.endswith((".so", ".dylib", ".dll")))
+    if len(pliki) != 2:
+        raise BladRdzenia(f"budowa dała tylko: {', '.join(pliki) or 'nic'}")
     if skrot(app) != skrot_rust:
         raise BladRdzenia("rust/ zmienił się w trakcie budowy: uruchom polecenie jeszcze raz")
-    poloz(app, dane, skrot_rust, platforma(), Path(program).read_bytes())
+    dane = Path(pliki["jarvo_rdzen"]).read_bytes()
+    poloz(app, dane, skrot_rust, platforma(), Path(pliki["jarvo-komputer"]).read_bytes())
     log(f"moduł jarvo_rdzen: {plik_modulu(app)} ({len(dane)} B, zbudowany lokalnie)")
 
 
@@ -432,8 +410,8 @@ def main(argv: list[str] | None = None) -> int:
     pb.add_argument("--czekaj", type=float, default=0.0, metavar="S",
                     help="brak wydania: ponawiaj co 30 s przez S sekund")
     pb.add_argument("--platforma", choices=PLATFORMY, help="moduł dla innej platformy niż ten Python")
-    zb = pod.add_parser("zbuduj", parents=[wspolne], help="budowa lokalna (cargo i maturin)")
-    zb.add_argument("maturin", nargs=argparse.REMAINDER, help="argumenty dla maturin build (po --)")
+    zb = pod.add_parser("zbuduj", parents=[wspolne], help="budowa lokalna (cargo)")
+    zb.add_argument("argumenty", nargs=argparse.REMAINDER, help="argumenty dla cargo build (po --)")
     za = pod.add_parser("zapewnij", parents=[wspolne], help="aktualny: nic; inaczej pobierz albo zbuduj")
     za.add_argument("--platforma", choices=PLATFORMY,
                     help="moduł dla innej platformy niż ten Python (tylko z wydania), np. Linux kontenera")
@@ -458,7 +436,7 @@ def main(argv: list[str] | None = None) -> int:
                     log(f"{e}: czekam {CO_ILE_CZEKAJ_S} s na wydanie (workflow rdzen)")
                     time.sleep(CO_ILE_CZEKAJ_S)
         elif a.polecenie == "zbuduj":
-            zbuduj(app, a.maturin[1:] if a.maturin[:1] == ["--"] else a.maturin, log=log)
+            zbuduj(app, a.argumenty[1:] if a.argumenty[:1] == ["--"] else a.argumenty, log=log)
         else:
             zapewnij(app, log=log, plat=a.platforma)
     except BladRdzenia as e:

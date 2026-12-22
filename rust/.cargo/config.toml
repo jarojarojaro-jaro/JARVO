@@ -1,4 +1,0 @@
-# jarvo-py jest wyłącznie modułem rozszerzenia Pythona: bez łączenia z libpython także przy `cargo build`, `test`
-# i `clippy` w tym katalogu (maturin ustawia to samo przy budowie modułu).
-[env]
-PYO3_BUILD_EXTENSION_MODULE = "1"

@@ -1,23 +1,7 @@
 #!/usr/bin/env python3
-"""Rutyna „Świeżość wiedzy” bez modelu (profiles/jarvo/scripts/swiezosc.py): re-eksport z modułu natywnego
-jarvo_rdzen. Logika: rust/jarvo-narzedzia/src/profiles_swiezosc.rs, wiązanie z Pythonem:
-rust/jarvo-py/src/profiles_swiezosc.rs, budowa modułu: rust/README.md."""
-import os as _os, sys as _sys
-from pathlib import Path as _Path
+"""Rutyna crona Hermesa: `jarvo skrypt swiezosc`."""
+import shutil
+import subprocess
+import sys
 
-_tu = _Path(__file__).resolve()
-_app = _os.environ.get("JARVO_REPO")
-if _tu.parts[-4:] == ('profiles', 'jarvo', 'scripts', 'swiezosc.py') and (_tu.parents[3] / "jarvo" / "__init__.py").is_file():
-    _app = str(_tu.parents[3])
-if _app and _app not in _sys.path:
-    _sys.path.append(_app)
-
-_sys.path.insert(0, str(_tu.parent))
-import _sciezki  # noqa: E402, F401
-
-from jarvo.jarvo_rdzen.profiles_swiezosc import (  # noqa: E402, F401
-    FRONT_RE, REVIEWED_RE, STATUS_RE, SWIEZOSC_DNI, WAZNE_RE, main, notatki, stare,
-)
-
-if __name__ == "__main__":
-    _sys.exit(main())
+sys.exit(subprocess.call([shutil.which("jarvo") or "jarvo", "skrypt", "swiezosc", *sys.argv[1:]]))

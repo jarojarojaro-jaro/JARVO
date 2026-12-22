@@ -663,8 +663,6 @@ fn korzen_repo() -> PathBuf {
     }
     let wyglada = |p: &Path| {
         p.join("fleet.yaml").is_file()
-            || p.join("scripts").join("validate.py").is_file()
-            || p.join("scripts").join("fleetlib.py").is_file()
     };
     if let Ok(exe) = std::env::current_exe() {
         for przodek in exe.ancestors().skip(1) {
@@ -1241,17 +1239,12 @@ fn check_mapa(
 }
 
 fn check_aplikacja(
-    repo: &Path,
     a: &fleet::Agent,
     r: &mut Raport,
 ) -> Result<(), BladSkryptu> {
     let plik = zlacz_wiele(&a.dir(), &["app", "app.json"]);
     if !plik.exists() {
         return Ok(());
-    }
-    let apl_plik = zlacz_wiele(repo, &["hq", "plugin", "aplikacje_agentow.py"]);
-    if let Err(blad) = przenosne::czytaj(&apl_plik, 10) {
-        return Err(BladSkryptu::z_rdzenia(blad));
     }
     let dane = match czytaj_tekst(&plik) {
         Ok(tekst) => match parsuj_json(&tekst) {
@@ -1419,7 +1412,7 @@ fn check_profile(
         ));
     }
     check_mapa(fleet, a, &soul, r)?;
-    check_aplikacja(repo, a, r)?;
+    check_aplikacja(a, r)?;
 
     let cfg_path = zlacz(&d, "config.yaml");
     let cfg_text = if cfg_path.exists() {
@@ -3988,28 +3981,7 @@ fn check_hq(repo: &Path, r: &mut Raport) -> Result<(), BladSkryptu> {
     }
     for rel in [
         "plugin/manifest.json",
-        "plugin/plugin_api.py",
-        "plugin/hq_core.py",
-        "plugin/ochrona.py",
         "web/style.css",
-        "plugin/rozmowy.py",
-        "plugin/czytnik.py",
-        "plugin/wzmianki.py",
-        "plugin/kontekst.py",
-        "plugin/agenci.py",
-        "plugin/brama.py",
-        "plugin/strumien.py",
-        "plugin/przebiegi.py",
-        "plugin/scalanie.py",
-        "plugin/budzenia.py",
-        "plugin/prace.py",
-        "plugin/obserwator.py",
-        "plugin/silnik.py",
-        "plugin/trasy_rozmow.py",
-        "plugin/aplikacja.py",
-        "plugin/podpowiedzi.py",
-        "plugin/glos.py",
-        "plugin/trasy_aplikacji.py",
         "web/src/12-wzmianki.js",
         "web/src/38-start.js",
         "web/src/62-ustawienia.js",
@@ -4018,27 +3990,6 @@ fn check_hq(repo: &Path, r: &mut Raport) -> Result<(), BladSkryptu> {
     ] {
         if !zlacz(&hq, rel).exists() {
             r.err(format!("hq: brak {rel}"));
-        }
-    }
-    let hqbuild_path = zlacz_wiele(repo, &["scripts", "hqbuild.py"]);
-    match przenosne::czytaj(&hqbuild_path, 10) {
-        Err(e) => {
-            r.err(format!(
-                "scripts/hqbuild.py: nie wczytuje się ({})",
-                nazwa_wyjatku_rdzenia(&e)
-            ));
-        }
-        Ok(_) => {
-            let mut py = zbierz_direct(&zlacz(&hq, "plugin"), &|n| n.ends_with(".py"));
-            posortuj_sciezki(&mut py, repo);
-            for p in py {
-                let nazwa = jarvo_fundament::sciezka::nazwa_path(&p);
-                if !jarvo_build::hqbuild::PLUGIN_FILES.contains(&nazwa.as_str()) {
-                    r.err(format!(
-                        "hq/plugin/{nazwa}: brak w scripts/hqbuild.py PLUGIN_FILES (nie trafi do wtyczki)"
-                    ));
-                }
-            }
         }
     }
     match wczytaj_json_py(&zlacz_wiele(&hq, &["plugin", "manifest.json"])) {
@@ -4109,17 +4060,17 @@ fn check_hq(repo: &Path, r: &mut Raport) -> Result<(), BladSkryptu> {
             }
         }
     }
-    let kontekst = zlacz_wiele(&hq, &["plugin", "kontekst.py"]);
-    let kontekst_py = if kontekst.exists() {
+    let kontekst = zlacz_wiele(repo, &["rust", "jarvo-logika-panelu", "src", "hq_kontekst.rs"]);
+    let zrodlo_kontekstu = if kontekst.exists() {
         czytaj_tekst(&kontekst)?
     } else {
         String::new()
     };
     for znacznik in SOUL_KONTEKST {
         let zamien = znacznik.replace("<kod>]", "{kod_bloku}");
-        if !kontekst_py.contains(&zamien) {
+        if !zrodlo_kontekstu.contains(&zamien) {
             r.err(format!(
-                "hq/plugin/kontekst.py: nie składa znacznika {} z zasady SOUL (popraw oba miejsca)",
+                "rust/jarvo-logika-panelu/src/hq_kontekst.rs: nie składa znacznika {} z zasady SOUL (popraw oba miejsca)",
                 system::repr_napisu(znacznik)
             ));
         }
@@ -4144,7 +4095,6 @@ fn check_bez_base(repo: &Path, r: &mut Raport) -> Result<(), BladSkryptu> {
     let mut docs_md = zbierz_direct(&docs_dir, &|n| n.ends_with(".md"));
     posortuj_sciezki(&mut docs_md, repo);
     pliki.extend(docs_md);
-    let validate_path = resolve(&zlacz_wiele(repo, &["scripts", "validate.py"]));
     for katalog in BEZ_BASE_KATALOGI {
         let katalog_p = zlacz(repo, katalog);
         if !katalog_p.is_dir() {
@@ -4159,7 +4109,6 @@ fn check_bez_base(repo: &Path, r: &mut Raport) -> Result<(), BladSkryptu> {
                         let nazwa_pliku = jarvo_fundament::sciezka::nazwa_path(p);
                         !BEZ_BASE_POMIN.contains(&nazwa_pliku.as_str())
                     }
-                    && p != &validate_path
                     && !p.components().any(|c| {
                         let n = c.as_os_str().to_string_lossy();
                         let n: &str = n.as_ref();

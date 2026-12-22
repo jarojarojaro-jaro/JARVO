@@ -353,7 +353,8 @@ fn zapisz_local_ai(u: &Uklad, ust: &Value, lista: Option<&Value>, domyslny: bool
     for agent in &agenci {
         klucze.insert(agent.clone(), Value::Object(zmiany.clone()));
     }
-    let mut zmienione = jarvo_telefon::ustaw_w_profilach(u, &Value::Object(klucze)).map_err(BladL::Rdzen)?;
+    let mut zmienione =
+        jarvo_install_fleet::klucze::w_profilach(&u.dane, &Value::Object(klucze)).map_err(BladL::Rdzen)?;
     let lista_lekki = match lista {
         Some(v) => v.clone(),
         None => Value::Object(Map::new()),

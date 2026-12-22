@@ -1,13 +1,12 @@
-# Moduł natywny jarvo_rdzen i binarka jarvo z rust/ (rust/README.md) na 5 platform Jarva (jarvo.sciezki.PLATFORMY).
+# Programy Jarva i biblioteka wtyczek jarvo_rdzen z rust/ (rust/README.md) na 5 platform.
 # Klucz paczki to skrót treści rust/ (scripts/rdzen.py skrot), nie commit: commit bez zmian w rust/ używa tego samego
 # wydania. Wydanie `rdzen-<skrót12>` ma pliki jarvo_rdzen-<platforma>.<so|pyd>, jarvo-<platforma>[.exe],
 # jarvo-komputer-<platforma>[.exe], jarvo-panel-<platforma>[.exe] i SUMY.txt
-# (SHA-256 każdego pliku); pobiera je `scripts/rdzen.py pobierz` (bootstrap, jarvo update, jarvo/start.py, deploy.sh,
-# CI). Gotowe wydanie o tym skrócie = nic do zrobienia; szkic po przerwanym przebiegu znika i powstaje od nowa.
+# (SHA-256 każdego pliku); pobiera je `scripts/rdzen.py pobierz` (jarvo update, jarvo/start.py, CI). Gotowe wydanie o tym skrócie = nic do zrobienia; szkic po przerwanym przebiegu znika i powstaje od nowa.
 #   1. wydanie: skrót i decyzja, czy budować,
-#   2. testy (cargo test) i obok nich buduj (5 runnerów, natywnie, bez kompilacji skrośnej): moduł przez maturin (abi3 od Pythona 3.11;
-#      Linux przez zig z manylinux_2_28, czyli glibc od 2.28; macOS od 11.0), import modułu w Pythonie runnera,
-#      binarka `jarvo version` (Windows ze statycznym CRT), pliki jako artefakt przebiegu,
+#   2. testy (cargo test) i obok nich buduj (5 runnerów, bez kompilacji skrośnej): wszystkie programy i biblioteka
+#      jednym cargo build (Linux przez zig dla glibc od 2.28; macOS od 11.0; Windows ze statycznym CRT), sprawdzenie,
+#      że wstają, pliki jako artefakt przebiegu,
 #   3. publikuj: artefakty wszystkich platform, SUMY.txt, szkic wydania ze wszystkimi plikami, potem publikacja
 #      (nie „latest”: to nie wersja Jarva).
 # Akcje przypięte pełnym SHA jak w natywnie.yml; reszta przez gh (GitHub CLI na runnerze ubuntu).
@@ -111,7 +110,6 @@ jobs:
         with:
           persist-credentials: false
 
-      # Python tej architektury co runner (moduł abi3 działa w każdym Pythonie od 3.11)
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
         with:
           python-version: "3.13"
@@ -123,70 +121,34 @@ jobs:
           rustc --version
           cargo --version
 
-      - name: Narzędzia budowy (maturin; na Linuksie zig dla glibc 2.28)
-        run: |
-          python -m pip install --disable-pip-version-check "maturin>=1.16,<2"
-          if [ "$RUNNER_OS" = Linux ]; then
-            python -m pip install --disable-pip-version-check "ziglang>=0.13,<0.16" "cargo-zigbuild>=0.20,<1"
-          fi
-
-      - name: Moduł jarvo_rdzen (maturin)
-        run: |
-          if [ "$RUNNER_OS" = Linux ]; then
-            python scripts/rdzen.py zbuduj -- --locked --zig --compatibility manylinux_2_28
-          else
-            python scripts/rdzen.py zbuduj -- --locked
-          fi
-
-      - name: Import modułu
-        run: |
-          python -I -c "import sys; sys.path[:0] = ['.', 'scripts']; import rdzen; assert rdzen.platforma() == '${{ matrix.platforma }}', rdzen.platforma()"
-          python -I -c "import sys; sys.path.insert(0, '.'); from jarvo import chrome, manifest, przenosne, sciezki; print(sciezki.platforma(), manifest.hermes('.')['tag'], chrome.ZMIENNA_PROBY)"
-
-      - name: Binarka jarvo
+      # na Linuksie zig dla glibc 2.28; na Windowsie środowisko C w środku programu
+      - name: Programy jarvo, jarvo-panel, jarvo-komputer i biblioteka wtyczek
         working-directory: rust
         run: |
+          paczki="-p jarvo -p jarvo-panel -p jarvo-komputer -p jarvo-wtyczki"
+          x=; budowa="cargo build"; cel="${{ matrix.cel }}"
           case "$RUNNER_OS" in
             Linux)
-              cargo zigbuild --release --locked -p jarvo -p jarvo-komputer --target "${{ matrix.cel }}.2.28"
-              bin="target/${{ matrix.cel }}/release/jarvo" ;;
-            Windows)
-              RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked -p jarvo -p jarvo-komputer --target "${{ matrix.cel }}"
-              bin="target/${{ matrix.cel }}/release/jarvo.exe" ;;
-            *)
-              cargo build --release --locked -p jarvo -p jarvo-komputer --target "${{ matrix.cel }}"
-              bin="target/${{ matrix.cel }}/release/jarvo" ;;
+              python -m pip install --disable-pip-version-check "ziglang>=0.13,<0.16" "cargo-zigbuild>=0.20,<1"
+              budowa="cargo zigbuild"; cel="$cel.2.28"; modul=libjarvo_rdzen.so; koniec=so ;;
+            Windows) export RUSTFLAGS="-C target-feature=+crt-static"; x=.exe; modul=jarvo_rdzen.dll; koniec=pyd ;;
+            *) modul=libjarvo_rdzen.dylib; koniec=so ;;
           esac
-          "$bin" version
-          mkdir -p ../dist
-          cp "$bin" "../dist/jarvo-${{ matrix.platforma }}${bin##*/jarvo}"
-          komp="${bin%/*}/jarvo-komputer${bin##*/jarvo}"
-          "$komp" --version
-          cp "$komp" "../dist/jarvo-komputer-${{ matrix.platforma }}${bin##*/jarvo}"
+          $budowa --release --locked $paczki --target "$cel"
+          mkdir ../dist
+          for p in jarvo jarvo-panel jarvo-komputer; do
+            cp "target/${{ matrix.cel }}/release/$p$x" "../dist/$p-${{ matrix.platforma }}$x"
+          done
+          cp "target/${{ matrix.cel }}/release/$modul" "../dist/jarvo_rdzen-${{ matrix.platforma }}.$koniec"
 
-      - name: Binarka jarvo-panel
-        working-directory: rust
+      - name: Programy i biblioteka wstają
         run: |
-          case "$RUNNER_OS" in
-            Linux)
-              cargo zigbuild --release --locked -p jarvo-panel --target "${{ matrix.cel }}.2.28"
-              panel="target/${{ matrix.cel }}/release/jarvo-panel" ;;
-            Windows)
-              RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked -p jarvo-panel --target "${{ matrix.cel }}"
-              panel="target/${{ matrix.cel }}/release/jarvo-panel.exe" ;;
-            *)
-              cargo build --release --locked -p jarvo-panel --target "${{ matrix.cel }}"
-              panel="target/${{ matrix.cel }}/release/jarvo-panel" ;;
-          esac
-          cp "$panel" "../dist/jarvo-panel-${{ matrix.platforma }}${panel##*/jarvo-panel}"
-
-      - name: Pliki platformy
-        run: |
-          if [ "$RUNNER_OS" = Windows ]; then
-            cp jarvo/jarvo_rdzen.pyd "dist/jarvo_rdzen-${{ matrix.platforma }}.pyd"
-          else
-            cp jarvo/jarvo_rdzen.abi3.so "dist/jarvo_rdzen-${{ matrix.platforma }}.so"
-          fi
+          x=; plik=jarvo_rdzen.abi3.so; koniec=so
+          if [ "$RUNNER_OS" = Windows ]; then x=.exe; plik=jarvo_rdzen.pyd; koniec=pyd; fi
+          "dist/jarvo-${{ matrix.platforma }}$x" version
+          "dist/jarvo-komputer-${{ matrix.platforma }}$x" --version
+          cp "dist/jarvo_rdzen-${{ matrix.platforma }}.$koniec" "jarvo/$plik"
+          python -X utf8 -c "from jarvo.wtyczki import mowa; assert mowa('normalizuj', tekst='2 zł') == 'dwa złote'"
           ls -l dist
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
@@ -224,5 +186,5 @@ jobs:
         run: |
           gh release create "$TAG" dist/* -R "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --latest=false \
             --title "jarvo_rdzen $TAG" \
-            --notes "Moduł natywny jarvo_rdzen (abi3, Python od 3.11) i binarka jarvo z rust/ commitu $GITHUB_SHA. Pobiera je scripts/rdzen.py; sumy w SUMY.txt."
+            --notes "Programy Jarva i biblioteka wtyczek jarvo_rdzen z rust/ commitu $GITHUB_SHA. Pobiera je scripts/rdzen.py; sumy w SUMY.txt."
           gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest=false

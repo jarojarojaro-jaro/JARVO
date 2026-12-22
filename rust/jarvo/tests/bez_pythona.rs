@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-const POMIJANE_SKRZYNIE: &[&str] = &["jarvo-py", "zgodnosc", "dopisz"];
+const POMIJANE_SKRZYNIE: &[&str] = &[];
 
 const ZASTAPIONE_SKRYPTY: &[&str] = &[
     "kolor.py",
@@ -72,11 +72,6 @@ const WYJATKI: &[(&str, &str, &str)] = &[
         "implementacja traita zwracająca ścieżkę Pythona Hermesa dla buildu floty",
     ),
     (
-        "jarvo-local-ai/src/lib.rs",
-        "flota::python_hermesa(u)",
-        "wyszukanie środowiska Hermesa dla lokalnego AI",
-    ),
-    (
         "jarvo-logika-instalacji/src/flota.rs",
         "python_hermesa",
         "wspólne wyszukiwanie ścieżki Pythona Hermesa z current.json",
@@ -90,11 +85,6 @@ const WYJATKI: &[(&str, &str, &str)] = &[
         "jarvo-logika-instalacji/src/nadzorca.rs",
         "Command::new(python)",
         "pomocnik Hermesa (gateway.systemd_stop_mark) i legacy start.py dla aktualizacji ze starej wersji",
-    ),
-    (
-        "jarvo-logika-instalacji/src/telefon.rs",
-        "python_hermesa",
-        "wyszukanie Pythona Hermesa dla serwera MCP telefonu",
     ),
     (
         "jarvo-logika-instalacji/src/venvy.rs",
@@ -160,11 +150,6 @@ const WYJATKI: &[(&str, &str, &str)] = &[
         "jarvo-skrypty/src/swiat.rs",
         "Command::new(python)",
         "cienki styk obrazu Pillow (site/tools/swiat_model.py)",
-    ),
-    (
-        "jarvo-telefon/src/cli.rs",
-        "python_hermesa",
-        "implementacja traita zwracająca ścieżkę Pythona Hermesa dla MCP telefonu",
     ),
     (
         "jarvo-wideo/src/narzedzia.rs",

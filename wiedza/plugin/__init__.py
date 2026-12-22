@@ -50,31 +50,6 @@ def _linki():
     return _modul("jarvo_linki", "linki.py")
 
 
-def _briefy(home):
-    """briefy.py ze skryptów Jarva (profil `jarvo` albo korzeń danych, z którego brama prowadzi Jarva); None u innych
-    agentów floty: briefy i ich odpowiedzi są tylko Jarva."""
-    plik = Path(_rdzen({}, "korzen_danych", home=home)) / "profiles" / "jarvo" / "scripts" / "briefy.py"
-    if not plik.exists():
-        return None
-    katalog = str(plik.parent)
-    if katalog not in sys.path:
-        sys.path.insert(0, katalog)                 # briefy.py importuje _sciezki obok siebie
-    spec = importlib.util.spec_from_file_location("jarvo_briefy", plik)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-def _brief(operacja, *args):
-    b = _briefy(args[-1])
-    if not b:
-        return None
-    if operacja == "filtruj_brief":
-        return b.filtruj_brief(args[0], Path(args[1]))
-    wynik = b.odpowiedz_z_wiadomosci(args[0], args[1], Path(args[2]))
-    return [*wynik, f'"{sys.executable}" "{b.__file__}"'] if wynik else None
-
-
 def _dane_bez_hermesa() -> str:
     """Bez HERMES_HOME i bez Hermesa (testy, skrypt): katalog danych w układzie natywnym (JARVO_ROOT,
     %LOCALAPPDATA%/Jarvo, ~/.jarvo, XDG_DATA_HOME/jarvo lub ~/.local/share/jarvo)."""
@@ -237,7 +212,7 @@ _HERMES = {
     "sesje_czatu": lambda stan: list(_sesje_czatu(stan)),
     "zdarzenie_blokady": lambda *a: _modul("jarvo_cisza_tablicy", "cisza_tablicy.py").zdarzenie(*a),
     "is_autonomous_silence_response": lambda t: _modul("jarvo_cisza_tablicy", "cisza_tablicy.py").cisza(t),
-    "model": lambda *a: wywolaj_model(*a), "modele": _modele, "briefy": _brief, "debug": logger.debug,
+    "model": lambda *a: wywolaj_model(*a), "modele": _modele, "debug": logger.debug,
     "flota_teraz_w_toku": lambda *a: _modul("jarvo_flota_teraz", "flota_teraz.py")._odczyt(*a),
     "linki_schema": lambda: _linki().SCHEMA,
     "linki": lambda home, args: _linki().obsluz(args, hermes_home=home),

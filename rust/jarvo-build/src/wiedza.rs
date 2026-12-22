@@ -24,6 +24,8 @@ const SKRYPT_EXT: [&str; 5] = [".py", ".sh", ".js", ".mjs", ".cjs"];
 
 static RE_MENTION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"`([a-z][a-z0-9-]{2,40})`").expect("wzorzec wzmianki"));
+static RE_SKRYPT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\bjarvo\s+skrypt\s+([a-z][a-z0-9_-]*)").expect("wzorzec polecenia skryptu"));
 static RE_SEKCJA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^## (.+)$").expect("wzorzec sekcji"));
 static RE_DATA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}$").expect("wzorzec daty"));
 
@@ -143,7 +145,14 @@ pub fn skrypty_skilla(katalog: &Path) -> Vec<String> {
     out
 }
 
-pub fn opis_skilla(app: &Path, env: &Env, path: &Path, skrypty: &HashSet<String>) -> Wynik<Value> {
+/// Polecenia floty wywoływane w tekście jako `jarvo skrypt <nazwa>`.
+fn polecenia_z_tekstu(tekst: &str) -> impl Iterator<Item = String> + '_ {
+    RE_SKRYPT
+        .captures_iter(tekst)
+        .filter_map(|m| Some(m.get(1)?.as_str().replace('-', "_")))
+}
+
+pub fn opis_skilla(app: &Path, env: &Env, path: &Path) -> Wynik<Value> {
     let (fm, body) = fleet::read_skill(path)?;
     let meta = fm
         .get("metadata")
@@ -178,46 +187,7 @@ pub fn opis_skilla(app: &Path, env: &Env, path: &Path, skrypty: &HashSet<String>
         }
     }
     mentions.remove(&name);
-    let mut scripts: BTreeSet<String> = BTreeSet::new();
-    let czyste_slowa: Vec<String> = body
-        .split_whitespace()
-        .map(|w| {
-            w.trim_matches(|c: char| !(c.is_alphanumeric() || c == '_' || c == '-'))
-                .to_owned()
-        })
-        .collect();
-    for s in skrypty {
-        if s.is_empty() {
-            continue;
-        }
-        let wzor = format!(r"{}\b", regex::escape(s));
-        let mut znaleziony = false;
-        if let Ok(re) = Regex::new(&wzor) {
-            for m in re.find_iter(&body) {
-                let przed = body[..m.start()].chars().next_back();
-                let zabroniony = przed.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.' || c == '-');
-                if !zabroniony {
-                    znaleziony = true;
-                    break;
-                }
-            }
-        }
-        if !znaleziony {
-            let rdzen = Path::new(s)
-                .file_stem()
-                .map(|x| x.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let wariant = rdzen.replace('_', "-");
-            znaleziony = czyste_slowa.windows(3).any(|w| {
-                w[0].as_str() == "jarvo"
-                    && w[1].as_str() == "skrypt"
-                    && (w[2].as_str() == rdzen.as_str() || w[2].as_str() == wariant.as_str())
-            });
-        }
-        if znaleziony {
-            scripts.insert(s.clone());
-        }
-    }
+    let mut scripts: BTreeSet<String> = polecenia_z_tekstu(&body).collect();
     for s in skrypty_skilla(rodzic) {
         scripts.insert(s);
     }
@@ -725,11 +695,16 @@ pub fn wiedza_fleet(app: &Path, env: &Env, fleet: &Fleet, profiles_out: &Path) -
             }
         }
     }
+    for katalog in ["profiles", "shared"] {
+        for md in pliki_md(&app.join(katalog)) {
+            skrypty_repo.extend(polecenia_z_tekstu(&czytaj_tekst(&md)?));
+        }
+    }
     let mut agenci_out: Vec<Value> = Vec::new();
     for a in fleet.aktywni() {
         let mut wlasne = fleet::skill_names(&a.dir().join("skills"))?;
         wlasne.sort_by(|x, y| x.0.cmp(&y.0));
-        let mut skrypty: Vec<String> = Vec::new();
+        let mut skrypty: BTreeSet<String> = BTreeSet::new();
         let dir_skryptow = a.dir().join("scripts");
         if dir_skryptow.is_dir()
             && let Ok(wpisy) = fs::read_dir(&dir_skryptow)
@@ -737,17 +712,15 @@ pub fn wiedza_fleet(app: &Path, env: &Env, fleet: &Fleet, profiles_out: &Path) -
             for w in wpisy.flatten() {
                 let p = w.path();
                 let nazwa = w.file_name().to_string_lossy().into_owned();
-                if p.is_file() && !nazwa.starts_with('_') && !nazwa.ends_with("_lib.py") {
-                    skrypty.push(nazwa);
+                if p.is_file() && !nazwa.starts_with('_') {
+                    skrypty.insert(nazwa);
                 }
             }
         }
-        skrypty.sort();
-        let mut znane: HashSet<String> = skrypty.iter().cloned().collect();
-        znane.extend(skrypty_repo.iter().cloned());
         let mut skills: Vec<Value> = Vec::new();
         for (_, path) in &wlasne {
-            skills.push(opis_skilla(app, env, path, &znane)?);
+            skrypty.extend(polecenia_z_tekstu(&czytaj_tekst(path)?));
+            skills.push(opis_skilla(app, env, path)?);
         }
         let katalog = profiles_out.join(&a.name).join("skills");
         let mut wszystkie: HashSet<String> = HashSet::new();
@@ -776,12 +749,7 @@ pub fn wiedza_fleet(app: &Path, env: &Env, fleet: &Fleet, profiles_out: &Path) -
             .collect();
         let mut shared_skills: Vec<Value> = Vec::new();
         for n in &wspolne {
-            shared_skills.push(opis_skilla(
-                app,
-                env,
-                &shared_root.join(n.as_str()).join("SKILL.md"),
-                &znane,
-            )?);
+            shared_skills.push(opis_skilla(app, env, &shared_root.join(n.as_str()).join("SKILL.md"))?);
         }
         let external_skills: Vec<Value> = obce
             .iter()
@@ -864,11 +832,5 @@ pub fn build_wiedza_plugin(app: &Path, out: &Path, log: &mut dyn FnMut(&str) -> 
     util::kopiuj_drzewo(&app.join("wiedza").join("plugin"), out, &ignoruj, false)?;
     util::kopiuj_plik(&app.join("wiedza").join("wiedza.py"), &out.join("wiedza.py"))?;
     util::kopiuj_plik(&app.join("wiedza").join("kompilacja.py"), &out.join("kompilacja.py"))?;
-    let dash = out.join("dashboard");
-    fs::create_dir_all(&dash).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &dash)))?;
-    util::kopiuj_plik(
-        &app.join("hq").join("plugin").join("ochrona.py"),
-        &dash.join("ochrona.py"),
-    )?;
     Ok(out.to_path_buf())
 }

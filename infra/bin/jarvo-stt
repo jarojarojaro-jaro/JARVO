@@ -18,7 +18,7 @@ Parakeet v3 sam rozpoznaje język (25 języków europejskich, w tym polski), --l
 
 Modele (docs/NATYWNIE.md V05, V10): Parakeet (`modele.parakeet`: encoder i decoder int8, config.json, vocab.txt)
 i Silero VAD (`modele.silero-vad`) z manifestu Jarva (vendor/natywne.lock.json): adres z przypiętą rewizją repo
-modelu, suma sha256 i rozmiar każdego pliku. Przy pierwszym użyciu pobieracz Jarva (jarvo/pobieracz.py: pasek na
+modelu, suma sha256 i rozmiar każdego pliku. Przy pierwszym użyciu pobieracz Jarva (pasek na
 stderr, wznawianie, suma przed użyciem) kładzie je w $JARVO_MODELS_DIR/<katalog z manifestu> (domyślnie
 `<dane>/jarvo/models` z układu natywnego), pod tą samą blokadą co transkrypcja; onnx-asr ładuje je stamtąd bez sieci
 (żadnego huggingface_hub bez rewizji i sumy). Pliki, które starszy jarvo-stt pobrał do $JARVO_MODELS_DIR/huggingface
@@ -33,6 +33,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import errno
+import hashlib
 import json
 import os
 import re
@@ -121,22 +122,33 @@ def repo_jarva() -> Path:
     (program floty uruchamia `<app>/infra/bin/jarvo-stt` aktywnej wersji)."""
     obok = Path(os.path.abspath(__file__)).parent.parent.parent
     for kandydat in (os.environ.get("JARVO_REPO"), str(obok)):
-        if kandydat and (Path(kandydat) / LOCK_MANIFESTU).is_file() and (Path(kandydat) / "jarvo" / "modele.py").is_file():
+        if kandydat and (Path(kandydat) / LOCK_MANIFESTU).is_file() and (Path(kandydat) / "jarvo" / "wtyczki.py").is_file():
             return Path(kandydat)
     raise BrakModelu(f"nie znalazłem manifestu modeli ({LOCK_MANIFESTU.as_posix()} w kodzie Jarva: JARVO_REPO "
                      f"ani {obok}); bez przypiętej rewizji i sumy jarvo-stt niczego nie pobiera")
 
 
-def _jarvo(repo: Path):
-    """Moduły `modele` i `pobieracz` z pakietu jarvo w `repo` (sama biblioteka standardowa). Repo jest na sys.path
-    tylko na czas importu, więc nic z niego nie przesłoni paczek venvu."""
+def _mowa(repo: Path, operacja: str, **dane):
+    """Operacja modeli z biblioteki natywnej Jarva. Repo jest na sys.path tylko na czas importu, więc nic z niego nie
+    przesłoni paczek venvu."""
     sys.path.insert(0, str(repo))
     try:
-        from jarvo import modele, pobieracz  # type: ignore
+        from jarvo.wtyczki import mowa  # type: ignore
     finally:
         with contextlib.suppress(ValueError):
             sys.path.remove(str(repo))
-    return modele, pobieracz
+    return mowa(operacja, modele=str(MODELS_DIR), **dane)
+
+
+def _model(repo: Path, wpis: dict) -> tuple[Path, bool]:
+    """(katalog modelu, czy leży w całości z sumami z manifestu)"""
+    katalog, gotowy = _mowa(repo, "model", model=wpis)
+    return Path(katalog), gotowy
+
+
+def _sha256(plik: Path) -> str:
+    with open(plik, "rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def wpisy_modeli(repo: Path) -> dict[str, dict]:
@@ -169,7 +181,7 @@ def _na_miejsce(zrodlo: Path, cel: Path) -> None:
     os.replace(tmp, cel)
 
 
-def z_cache_hf(katalog_modelu: Path, wpis: dict, sha256_pliku, log=_na_stderr) -> int:
+def z_cache_hf(katalog_modelu: Path, wpis: dict, log=_na_stderr) -> int:
     """Pliki modelu, które starszy jarvo-stt pobrał przez huggingface_hub (HF_HOME = <modele>/huggingface): plik LFS
     leży tam jako blob nazwany sumą sha256 treści, a mały (config.json, vocab.txt) w snapshots/<rewizja>/<ścieżka
     w repo> (dowiązanie do bloba nazwanego sumą gita albo zwykły plik). Plik o rozmiarze i sumie z manifestu (suma
@@ -191,7 +203,7 @@ def z_cache_hf(katalog_modelu: Path, wpis: dict, sha256_pliku, log=_na_stderr) -
             try:
                 if not k.is_file() or (p.get("rozmiar") and k.stat().st_size != int(p["rozmiar"])):
                     continue
-                if sha256_pliku(k) != p["sha256"]:
+                if _sha256(k) != p["sha256"]:
                     continue
                 cel.parent.mkdir(parents=True, exist_ok=True)
                 _na_miejsce(k.resolve(), cel)
@@ -230,18 +242,17 @@ def przygotuj_modele(log=_na_stderr, tylko: tuple[str, ...] | None = None) -> di
     model (znacznik z sumami i rozmiary plików) zostaje bez sieci. Wołamy pod blokadą `jedna_naraz`: dwa procesy nie
     piszą tego samego pliku."""
     repo = repo_jarva()
-    modele, pobieracz = _jarvo(repo)
     katalogi: dict[str, Path] = {}
     for nazwa, wpis in wpisy_modeli(repo).items():
         if tylko and nazwa not in tylko:
             continue
-        kat = modele.katalog(MODELS_DIR, wpis)
-        if not modele.gotowy(kat, wpis):
-            z_cache_hf(kat, wpis, pobieracz.sha256_pliku, log)
+        kat, gotowy = _model(repo, wpis)
+        if not gotowy:
+            z_cache_hf(kat, wpis, log)
             log(f"jarvo-stt: pierwsze użycie, model {nazwa} z manifestu Jarva (suma każdego pliku) → {kat}")
             try:
-                modele.zainstaluj(nazwa, wpis, MODELS_DIR, log=log, pasek=True)
-            except modele.BladModelu as e:
+                _mowa(repo, "pobierz", nazwa=nazwa, model=wpis)
+            except RuntimeError as e:
                 # po aktualizacji bez sieci: pliki modelu z dawnego cache są, brak tylko opisów (README, LICENSE,
                 # których starszy jarvo-stt nie pobierał) → transkrypcja teraz, opisy przy następnym użyciu z siecią
                 opisy = bez_opisow_gotowy(kat, wpis)
@@ -297,10 +308,9 @@ def katalog_vad() -> Path:
     """Katalog Silero VAD: gotowy model bez blokady (trwająca transkrypcja nie wstrzymuje VAD), brakujący pobrany
     pod blokadą jak w transkrypcji."""
     repo = repo_jarva()
-    modele, _ = _jarvo(repo)
     wpis = wpisy_modeli(repo)["silero-vad"]
-    kat = modele.katalog(MODELS_DIR, wpis)
-    if modele.gotowy(kat, wpis):
+    kat, gotowy = _model(repo, wpis)
+    if gotowy:
         return kat
     with jedna_naraz(LOCK):
         return przygotuj_modele(tylko=("silero-vad",))["silero-vad"]
@@ -466,17 +476,16 @@ def katalog_wyrownania(log=_na_stderr) -> Path:
     """Katalog modelu wyrównania (`modele.wav2vec2-pl` manifestu); przy pierwszym użyciu pobiera go pobieracz Jarva
     z sumą każdego pliku. Wołamy pod blokadą transkrypcji."""
     repo = repo_jarva()
-    modele, _ = _jarvo(repo)
     try:
         wpis = json.loads((repo / LOCK_MANIFESTU).read_text(encoding="utf-8"))["modele"][WYROWNANIE]
     except (OSError, ValueError, KeyError):
         raise BrakModelu(f"manifest {repo / LOCK_MANIFESTU} nie ma modelu {WYROWNANIE}") from None
-    kat = modele.katalog(MODELS_DIR, wpis)
-    if not modele.gotowy(kat, wpis):
+    kat, gotowy = _model(repo, wpis)
+    if not gotowy:
         log(f"jarvo-stt: pierwsze wyrównanie słów, model {WYROWNANIE} z manifestu Jarva (suma każdego pliku) → {kat}")
         try:
-            modele.zainstaluj(WYROWNANIE, wpis, MODELS_DIR, log=log, pasek=True)
-        except modele.BladModelu as e:
+            _mowa(repo, "pobierz", nazwa=WYROWNANIE, model=wpis)
+        except RuntimeError as e:
             raise BrakModelu(f"model {WYROWNANIE} się nie pobrał: {e}") from None
     return kat
 

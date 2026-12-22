@@ -1,0 +1,25 @@
+[package]
+name = "jarvo-wtyczki"
+description = "Biblioteka jarvo_rdzen: haki wtyczek Hermesa i programów mowy (C ABI, bez Pythona)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "jarvo_rdzen"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+jarvo-fundament.workspace = true
+jarvo-logika-instalacji.workspace = true
+jarvo-narzedzia-inne = { path = "../jarvo-narzedzia-inne" }
+jarvo-pulpit = { path = "../jarvo-pulpit" }
+jarvo-wiedza = { path = "../jarvo-wiedza" }
+jarvo-zgody = { path = "../jarvo-zgody" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

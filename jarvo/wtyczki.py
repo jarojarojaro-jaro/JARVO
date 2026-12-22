@@ -3,14 +3,13 @@ from __future__ import annotations
 
 import ctypes as c
 import json
+import os
 from collections.abc import Callable, Mapping
-from pathlib import PurePath
+from pathlib import Path, PurePath
 from typing import Any
 
-from . import jarvo_rdzen
-
 _odpowiedz = c.CFUNCTYPE(c.c_void_p, c.c_char_p)
-_modul = c.CDLL(jarvo_rdzen.__file__)
+_modul = c.CDLL(str(Path(__file__).resolve().with_name("jarvo_rdzen.pyd" if os.name == "nt" else "jarvo_rdzen.abi3.so")))
 _hak = _modul.jarvo_hak
 _hak.argtypes = (c.c_char_p, _odpowiedz)
 _hak.restype = c.c_void_p
@@ -86,7 +85,7 @@ def wywolaj(hermes: Mapping[str, Callable], nazwa: str, *args: Any) -> Any:
 
     adres = _hak(_json((nazwa, args), zamiana), funkcja)
     try:
-        if blad is not None and (not adres or not nazwa.startswith(("wiedza.", "pulpit.")) or not isinstance(blad, Exception)):
+        if blad is not None and (not adres or not nazwa.startswith(("wiedza.", "pulpit.", "mowa.")) or not isinstance(blad, Exception)):
             raise blad
         if not adres:
             raise RuntimeError(f'Niepowodzenie haka {nazwa}')
@@ -115,3 +114,6 @@ def wiedza(hermes: Mapping[str, Callable], operacja: str, /, **dane):
 def pulpit(hermes: Mapping[str, Callable], operacja: str, /, **dane):
     return _wywolaj_wtyczke(hermes, "pulpit.", operacja, dane)
 
+
+def mowa(operacja: str, /, **dane):
+    return _wywolaj_wtyczke({}, "mowa.", operacja, dane)

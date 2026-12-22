@@ -19,54 +19,6 @@ use crate::util::{
     self, BladBudowy, Env, Wynik, base64, czytaj_tekst, fnmatchcase, gzip_dane, jako_tekst, pole, prawda, sha256_hex,
 };
 
-pub const PLUGIN_FILES: [&str; 45] = [
-    "manifest.json",
-    "plugin_api.py",
-    "hq_core.py",
-    "ochrona.py",
-    "edytor.py",
-    "eksport_nle.py",
-    "animacja.py",
-    "przenosne.py",
-    "sciezki.py",
-    "profil.py",
-    "rozmowy.py",
-    "czytnik.py",
-    "wzmianki.py",
-    "kontekst.py",
-    "agenci.py",
-    "brama.py",
-    "strumien.py",
-    "przebiegi.py",
-    "scalanie.py",
-    "budzenia.py",
-    "prace.py",
-    "karty.py",
-    "obserwator.py",
-    "silnik.py",
-    "trasy_rozmow.py",
-    "komendy.py",
-    "aplikacja.py",
-    "podpowiedzi.py",
-    "glos.py",
-    "mozg.py",
-    "trasy_aplikacji.py",
-    "aplikacje_agentow.py",
-    "siec.py",
-    "omp_sesje.py",
-    "czytnik_omp.py",
-    "podagenci_omp.py",
-    "klucze_omp.py",
-    "lokalne.py",
-    "reaktor_lokalny.py",
-    "rozmowcy.py",
-    "mozg_zrodla.py",
-    "raporty.py",
-    "os_floty.py",
-    "limity.py",
-    "podglad_zywo.py",
-];
-
 #[derive(Debug, Clone, Copy)]
 pub struct PakietDef {
     pub nazwa: &'static str,
@@ -1219,9 +1171,7 @@ pub fn build_plugin(app: &Path, env: &Env, out: &Path, fleet: &Fleet) -> Wynik<P
     let zasoby = dash.join("dist").join("zasoby");
     fs::create_dir_all(zasoby.join("kroje")).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &zasoby)))?;
     let hq = app.join("hq");
-    for name in PLUGIN_FILES {
-        util::kopiuj_plik(&hq.join("plugin").join(name), &dash.join(name))?;
-    }
+    util::kopiuj_plik(&hq.join("plugin").join("manifest.json"), &dash.join("manifest.json"))?;
     let (js, css) = zapisz_pakiety(app, &zasoby)?;
     let loader = loader_js(&js, &css)?;
     util::zapisz(&dash.join("dist").join("index.js"), &loader)?;
@@ -1255,14 +1205,6 @@ pub fn build_plugin(app: &Path, env: &Env, out: &Path, fleet: &Fleet) -> Wynik<P
         &dash.join("dzwieki"),
         &|_: &str| false,
         false,
-    )?;
-    util::kopiuj_plik(&app.join("scripts").join("share_keys.py"), &dash.join("share_keys.py"))?;
-    util::kopiuj_plik(
-        &app.join("profiles")
-            .join("jarvo-wideo")
-            .join("scripts")
-            .join("pomiar.py"),
-        &dash.join("pomiar.py"),
     )?;
     let fleet_val = fleet_json(app, env, fleet)?;
     util::write_json(&dash.join("fleet.json"), &fleet_val)?;

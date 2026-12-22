@@ -9,12 +9,7 @@
 //!   (brak sesji albo błąd SQLite), `[null]` albo `[tekst]` z JSON-em `[payload, dane]`; pola czatu rozbiera
 //!   wspólne `przed::czat_sesji`;
 //! - `hermes("sesje_czatu", json!([sciezka_stanu]))` → lista identyfikatorów sesji zwykłych rozmów;
-//! - `flota_teraz_w_toku` czyta wiersze z osi floty przez sqlite3 Hermesa;
-//! - `hermes("briefy", json!(["filtruj_brief", tekst, sciezka_skarbca, sciezka_home]))` → `[nowy_tekst, wyciete]` albo
-//!   `null`; skrypt `briefy.py` leży w `<korzen(home)>/profiles/jarvo/scripts/briefy.py`;
-//! - `hermes("briefy", json!(["odpowiedz_z_wiadomosci", wiadomosc, poprzednia, sciezka_skarbca, sciezka_home]))` →
-//!   `{"numer", "przypisane", "puste", "skrypt"}` (albo `[numer, przypisane, puste, skrypt]`), gdzie `skrypt` to
-//!   `f'"{sys.executable}" "{briefy.__file__}"'`; `null`, gdy wiadomość nie odpowiada na brief.
+//! - `flota_teraz_w_toku` czyta wiersze z osi floty przez sqlite3 Hermesa.
 //!
 //! Pamięć profilu idzie przez `jarvo_skarbiec::pamiec::synchronizuj_pamiec`, zapisy skarbca przez
 //! `crate::zapisy::zapisz_szkic`, a znacznik ekranu i cisza tablicy przez `crate::czuwanie`.
@@ -42,6 +37,7 @@ use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki};
 use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
+use jarvo_narzedzia_profili_1::profiles_briefy;
 use jarvo_skarbiec::pamiec::synchronizuj_pamiec;
 use jarvo_skarbiec::skarbiec::{PLIKI_PAMIECI, czas_epoch, dzis, mtime_f64, sklej, zawiera_sekret};
 
@@ -1997,17 +1993,25 @@ impl Wyciag {
 
 // ------------------------------------------------------------------------------------------------ haki (161–290)
 
+/// Katalogi briefów zawsze podaje wołający, więc domyślnych się nie szuka.
+struct BriefyBezDomyslnych;
+
+impl profiles_briefy::Sciezki for BriefyBezDomyslnych {
+    fn skarbiec(&self) -> Result<PathBuf, Blad> {
+        Err(Blad::komunikat(Rodzaj::BrakPliku, "brak skarbca"))
+    }
+
+    fn dane(&self) -> Result<PathBuf, Blad> {
+        Err(Blad::komunikat(Rodzaj::BrakPliku, "brak danych"))
+    }
+}
+
 fn briefy_dostepne(home: &Path) -> bool {
     let profil = crate::czuwanie::profil(home);
     if profil != "jarvo" && profil != "host" {
         return false;
     }
-    let plik = crate::czuwanie::korzen(home)
-        .join("profiles")
-        .join("jarvo")
-        .join("scripts")
-        .join("briefy.py");
-    plik.exists()
+    crate::czuwanie::korzen(home).join("profiles").join("jarvo").is_dir()
 }
 
 fn blokada_przed_tura(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
@@ -2056,21 +2060,9 @@ fn blokada_bez_ciszy(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) -> R
         && briefy_dostepne(home)
     {
         let (skarbiec, _) = crate::czuwanie::sciezki(home);
-        match hermes(
-            "briefy",
-            json!([
-                "filtruj_brief",
-                s.clone(),
-                tekst_sciezki(&skarbiec),
-                tekst_sciezki(home)
-            ]),
-        ) {
-            Ok(Value::Array(arr)) => match arr.first() {
-                Some(Value::String(nowy)) => Some(nowy.clone()),
-                _ => None,
-            },
-            _ => None,
-        }
+        profiles_briefy::filtruj_brief(s, Some(&skarbiec), None, &BriefyBezDomyslnych, &mut || Ok(()))
+            .ok()
+            .map(|(nowy, _)| nowy)
     } else {
         None
     };
@@ -2098,41 +2090,7 @@ fn blokada_bez_ciszy(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) -> R
     Ok(wynik_tekst.map(Value::String).unwrap_or(Value::Null))
 }
 
-type WynikBriefy = (String, Vec<(String, String)>, Vec<String>, String);
-
-fn parsuj_wynik_briefy(v: &Value) -> Option<WynikBriefy> {
-    match v {
-        Value::Object(m) => {
-            let numer = m.get("numer").map(tekst_pythona)?;
-            let przypisane: Vec<(String, String)> = match m.get("przypisane") {
-                Some(Value::Object(o)) => o.iter().map(|(k, v)| (k.clone(), tekst_pythona(v))).collect(),
-                _ => Vec::new(),
-            };
-            let puste: Vec<String> = match m.get("puste") {
-                Some(Value::Array(a)) => a.iter().map(tekst_pythona).collect(),
-                _ => Vec::new(),
-            };
-            let skrypt = m.get("skrypt").map(tekst_pythona).unwrap_or_default();
-            Some((numer, przypisane, puste, skrypt))
-        }
-        Value::Array(a) if a.len() >= 4 => {
-            let numer = tekst_pythona(&a[0]);
-            let przypisane: Vec<(String, String)> = match &a[1] {
-                Value::Object(o) => o.iter().map(|(k, v)| (k.clone(), tekst_pythona(v))).collect(),
-                _ => Vec::new(),
-            };
-            let puste: Vec<String> = match &a[2] {
-                Value::Array(x) => x.iter().map(tekst_pythona).collect(),
-                _ => Vec::new(),
-            };
-            let skrypt = tekst_pythona(&a[3]);
-            Some((numer, przypisane, puste, skrypt))
-        }
-        _ => None,
-    }
-}
-
-fn odpowiedz_na_brief(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
+fn odpowiedz_na_brief(home: &Path, args: &Value) -> Result<Value, Blad> {
     let user_message = match arg(args, "user_message") {
         Some(Value::String(s)) if !system::py_strip(s).is_empty() => s.clone(),
         _ => return Ok(Value::Null),
@@ -2157,23 +2115,15 @@ fn odpowiedz_na_brief(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) -> 
         _ => {}
     }
     let (skarbiec, _) = crate::czuwanie::sciezki(home);
-    let wynik = match hermes(
-        "briefy",
-        json!([
-            "odpowiedz_z_wiadomosci",
-            user_message,
-            poprzednia,
-            tekst_sciezki(&skarbiec),
-            tekst_sciezki(home)
-        ]),
-    ) {
-        Ok(v) => v,
-        Err(_) => return Ok(Value::Null),
-    };
-    if !prawdziwa(&wynik) {
-        return Ok(Value::Null);
-    }
-    let Some((numer, przypisane, puste, skrypt)) = parsuj_wynik_briefy(&wynik) else {
+    let odpowiedz = profiles_briefy::odpowiedz_z_wiadomosci(
+        &user_message,
+        &poprzednia,
+        Some(&skarbiec),
+        None,
+        &BriefyBezDomyslnych,
+        &mut || Ok(()),
+    );
+    let Ok(Some((numer, Value::Object(przypisane), puste))) = odpowiedz else {
         return Ok(Value::Null);
     };
     let zapis = if przypisane.is_empty() {
@@ -2181,16 +2131,16 @@ fn odpowiedz_na_brief(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) -> 
     } else {
         przypisane
             .iter()
-            .map(|(n, s)| format!("{n}: {s}"))
+            .map(|(n, s)| format!("{n}: {}", tekst_pythona(s)))
             .collect::<Vec<_>>()
             .join("; ")
     };
     let mut tekst = format!(
-        "Ta wiadomość odpowiada na brief {numer}; kod zapisał w tabeli briefu: {zapis}. Wdróż te odpowiedzi (decision-queue) i wpisz, co zrobione: {skrypt} zrobione <B-…/n> \"…\"."
+        "Ta wiadomość odpowiada na brief {numer}; kod zapisał w tabeli briefu: {zapis}. Wdróż te odpowiedzi (decision-queue) i wpisz, co zrobione: jarvo skrypt briefy zrobione <B-…/n> \"…\"."
     );
     if !puste.is_empty() {
         tekst.push_str(&format!(
-            " Bez odpowiedzi zostały: {}; jeśli wiadomość na któreś odpowiada, wpisz jego słowa: {skrypt} odpowiedz <B-…/n> \"…\".",
+            " Bez odpowiedzi zostały: {}; jeśli wiadomość na któreś odpowiada, wpisz jego słowa: jarvo skrypt briefy odpowiedz <B-…/n> \"…\".",
             puste.join(", ")
         ));
     }
@@ -2251,7 +2201,7 @@ pub fn hak(home: &Path, nazwa: &str, args: &Value, hermes: &crate::Hermes<'_>) -
         "blokada_przed_tura" => blokada_przed_tura(home, args, hermes),
         "teraz_we_flocie" => teraz_we_flocie(home, args, hermes),
         "blokada_bez_ciszy" => blokada_bez_ciszy(home, args, hermes),
-        "odpowiedz_na_brief" => odpowiedz_na_brief(home, args, hermes),
+        "odpowiedz_na_brief" => odpowiedz_na_brief(home, args),
         "przypomnienie_bledu" => przypomnienie_bledu(home, args, hermes),
         "_dosc_tresci" | "dosc_tresci" => {
             let teksty: Vec<String> = match args {

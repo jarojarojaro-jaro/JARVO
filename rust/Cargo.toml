@@ -4,7 +4,7 @@ members = [
     "jarvo-fundament", "jarvo-logika-instalacji", "jarvo-narzedzia", "jarvo-logika-panelu",
     "jarvo-narzedzia-inne", "jarvo-narzedzia-profili-1", "jarvo-narzedzia-profili-2",
     "jarvo-narzedzia-profili-3", "jarvo-narzedzia-profili-4",
-    "jarvo-logika-wiedzy", "jarvo-logika-komputera", "jarvo-argumenty", "jarvo-py", "jarvo",
+    "jarvo-logika-wiedzy", "jarvo-logika-komputera", "jarvo-argumenty", "jarvo-wtyczki", "jarvo",
     "jarvo-panel", "jarvo-pulpit", "jarvo-wiedza", "jarvo-zgody",
     "jarvo-agenci", "jarvo-aktualizacja", "jarvo-bin-floty", "jarvo-branding", "jarvo-build",
     "jarvo-dodatki", "jarvo-flota", "jarvo-instalacja", "jarvo-install-fleet", "jarvo-kanal",
@@ -48,8 +48,6 @@ libc = "0.2.192"
 liblzma = "0.4"
 mimalloc = { version = "0.1", default-features = false }
 percent-encoding = "2"
-pyo3 = { version = "0.30.1", features = ["abi3-py311"] }
-pyo3-build-config = "0.30.1"
 # wzory z hermes.py (dopasowania sieci, znaczników, numeru wersji)
 regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }

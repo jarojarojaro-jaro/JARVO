@@ -409,7 +409,11 @@ pub fn lint(sk: &Skarbiec, ix: &mut Indeks) -> Result<Value, Blad> {
                 }
             }
             for nazwa_s in znalezione {
-                if !repo.contains(&nazwa_s) {
+                let polecenie = nazwa_s
+                    .rsplit_once('.')
+                    .map_or(nazwa_s.as_str(), |(p, _)| p)
+                    .replace('-', "_");
+                if !repo.contains(&nazwa_s) && !repo.contains(&polecenie) {
                     ostrz.push(format!(
                         "nieaktualna wobec repo: skryptu `{nazwa_s}` nie ma we flocie: [[{rel}]]"
                     ));

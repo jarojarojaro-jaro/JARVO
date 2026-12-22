@@ -49,34 +49,8 @@ pub const SDK: &str = "mcp>=2.3,<3";
 pub const WZOR_NAZWY_TELEFONU: &str = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$";
 /// Limit czasu sprawdzenia SDK (sekundy).
 pub const CZAS_SDK: f64 = 60.0;
-/// Limit czasu Pythona Hermesa (sekundy).
-pub const CZAS_HERMESA: f64 = 300.0;
 /// Kod sprawdzający MCP SDK 2.x (import jak phone_mcp.load_sdk).
 pub const KOD_SDK: &str = "import importlib.metadata as m, mcp.server.mcpserver; print(m.version('mcp'))";
-/// Kod YAML profili Pythonem Hermesa: argv = katalog scripts/, <dane>, tryb, agenci.
-pub const KOD_KONFIGU: &str = r##"
-import json, sys
-from pathlib import Path
-skrypty, dane, tryb, agenci = sys.argv[1], Path(sys.argv[2]), sys.argv[3], sys.argv[4:]
-sys.path.insert(0, skrypty)
-if tryb == "czytaj":
-    import fleetlib
-    load, _ = fleetlib.rt_yaml()
-    wynik = {}
-    for agent in agenci:
-        p = dane / "profiles" / agent / "config.yaml"
-        cfg = load(p) if p.is_file() else None
-        serwery = cfg.get("mcp_servers") if isinstance(cfg, dict) else None
-        wpis = serwery.get("phone") if isinstance(serwery, dict) else None
-        wynik[agent] = None if cfg is None else (wpis if isinstance(wpis, dict) else False)
-    print(json.dumps(wynik, default=str))
-else:
-    import install_fleet
-    a = install_fleet.parser().parse_args(["--dane", str(dane), "--bez-sekretow", "--ustawienia-profili", tryb])
-    f = install_fleet.Flota(a, wypisz=lambda t: print(t.strip()))
-    for agent in agenci:
-        f.ustaw_klucze_profilu(agent, dane / "profiles" / agent / "config.yaml")
-"##;
 /// Wykonawca `task` (wykonawca kroków na telefonie): dostawca głównego modelu profilu, URL API i zmienna klucza.
 pub const WYKONAWCA: [(&str, &str, &str); 1] = [(
     "commandcode",
@@ -186,12 +160,6 @@ pub trait Operacje<E: BladOperacji> {
     fn natywnie(&mut self) -> Result<bool, E>;
     /// `android.adb(u)`.
     fn adb(&mut self) -> Result<Option<PathBuf>, E>;
-    /// `flota.python_hermesa(u)[1]`, z `flota.BladFloty` zamienionym na `BladTelefonu`.
-    fn python_hermesa(&mut self) -> Result<PathBuf, E>;
-    /// `flota.katalog_kodu(u)`.
-    fn katalog_kodu(&mut self) -> Result<PathBuf, E>;
-    /// `flota._env(u, os.environ, python)` jako pary w kolejności słownika.
-    fn env_floty(&mut self, python: &Path) -> Result<Vec<(String, String)>, E>;
     /// `stan.z_yaml(p, sekcja, klucz)`.
     fn z_yaml(&mut self, p: &Path, sekcja: &str, klucz: &str) -> Result<String, E>;
     /// `zrestartuj_brame(u)` z `jarvo.nadzorca` (podmieniany w testach).
@@ -638,243 +606,6 @@ pub fn sprawdz_pliki(
     } else {
         Some(format!("{blad}. {rada}"))
     })
-}
-
-/// `flota.python_hermesa(u)[1]` (w Pythonie `_python_hermesa`).
-pub fn python_hermesa<E: BladOperacji>(op: &mut impl Operacje<E>) -> Result<PathBuf, E> {
-    op.python_hermesa()
-}
-
-/// KOD_KONFIGU Pythonem Hermesa ze scripts/ aktywnej wersji Jarva; wyjście albo BladTelefonu.
-pub fn konfig_hermesem<E: BladOperacji>(
-    op: &mut impl Operacje<E>,
-    u: &Uklad,
-    tryb: &str,
-    agenci: &[String],
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<String, E> {
-    let python = python_hermesa(op)?;
-    let skrypty = zlacz(&op.katalog_kodu()?, "scripts");
-    let mut argv = vec![
-        tekst_sciezki(&python),
-        "-c".to_owned(),
-        KOD_KONFIGU.to_owned(),
-        tekst_sciezki(&skrypty),
-        tekst_sciezki(&u.dane),
-        tryb.to_owned(),
-    ];
-    argv.extend(agenci.iter().cloned());
-    let env = op.env_floty(&python)?;
-    let wynik = uruchom_proces::<E>(&argv, Some(&u.dane), Some(&env), limit_czasu(CZAS_HERMESA), przerwanie)?;
-    let w = match wynik {
-        Ok(Some(w)) => w,
-        Ok(None) => {
-            let e = format!(
-                "Command '{}' timed out after {} seconds",
-                lista_repr(&argv),
-                repr_float(CZAS_HERMESA)
-            );
-            return Err(Blad::komunikat(
-                Rodzaj::Flota,
-                format!("Python Hermesa ({}): {e}", tekst_sciezki(&python)),
-            )
-            .into());
-        }
-        Err(e) => {
-            let gdzie: &Path = if !u.dane.is_dir() { &u.dane } else { &python };
-            let e = Blad::systemu(e, gdzie).to_string();
-            return Err(Blad::komunikat(
-                Rodzaj::Flota,
-                format!("Python Hermesa ({}): {e}", tekst_sciezki(&python)),
-            )
-            .into());
-        }
-    };
-    let kod = proces::kod(w.status);
-    let stdout = proces::tekst(&w.stdout);
-    let stderr = proces::tekst(&w.stderr);
-    if kod != 0 {
-        let polaczone = format!("{stdout}{stderr}");
-        let linie = podziel_linie(&polaczone);
-        let start = linie.len().saturating_sub(3);
-        let ogon = linie[start..]
-            .iter()
-            .filter(|x| !system::py_strip(x).is_empty())
-            .copied()
-            .collect::<Vec<_>>()
-            .join(" / ");
-        return Err(Blad::komunikat(Rodzaj::Flota, format!("config profili: kod {kod}: {ogon}")).into());
-    }
-    Ok(stdout)
-}
-
-/// `<dane>/profiles/<agent>/config.yaml`.
-pub fn config_profilu(u: &Uklad, agent: &str) -> PathBuf {
-    zlacz_wiele(&u.dane, &["profiles", agent, "config.yaml"])
-}
-
-/// Zainstalowane profile, które mogą mieć serwer phone (jarvo i agenci z przydziałem).
-pub fn zainstalowane(u: &Uklad) -> Result<Vec<String>, Blad> {
-    let st = stan_telefonu(u);
-    Ok(profile_z_telefonem(&st)?
-        .into_iter()
-        .filter(|a| config_profilu(u, a).is_file())
-        .collect())
-}
-
-fn blad_json(dokument: &str, e: serde_json::Error) -> Blad {
-    let mut pozycja = 0;
-    let mut biezaca = 1;
-    for (i, z) in dokument.chars().enumerate() {
-        if biezaca == e.line() {
-            pozycja = i + e.column().saturating_sub(1);
-            break;
-        }
-        if z == '\n' {
-            biezaca += 1;
-        }
-        pozycja = i + 1;
-    }
-    let pelny = e.to_string();
-    let kod = pelny.split(" at line ").next().unwrap_or(&pelny);
-    let komunikat = match kod {
-        "expected value" | "expected ident" | "invalid number" | "number out of range" => "Expecting value",
-        "key must be a string" | "expected `\"`" => "Expecting property name enclosed in double quotes",
-        "expected `:`" => "Expecting ':' delimiter",
-        "expected `,` or `}`" | "expected `,` or `]`" => "Expecting ',' delimiter",
-        "trailing characters" => "Extra data",
-        "trailing comma" => "Illegal trailing comma before end of object",
-        "invalid escape" => "Invalid \\escape",
-        "control character (\\u0000-\\u001F) found while parsing a string" => "Invalid control character at",
-        "EOF while parsing a string" => "Unterminated string starting at",
-        "EOF while parsing a value" | "EOF while parsing a list" => "Expecting value",
-        _ => kod,
-    };
-    Blad::Json {
-        komunikat: komunikat.to_owned(),
-        dokument: dokument.to_owned(),
-        pozycja,
-    }
-}
-
-/// {agent: wpis phone (dict), False = profil bez wpisu, None = brak profilu}.
-pub fn wpisy_w_profilach<E: BladOperacji>(
-    op: &mut impl Operacje<E>,
-    u: &Uklad,
-    agenci: Option<Vec<String>>,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<Value, E> {
-    let agenci = match agenci {
-        Some(a) => a,
-        None => profile_z_telefonem(&stan_telefonu(u))?,
-    };
-    let wyjscie = konfig_hermesem(op, u, "czytaj", &agenci, przerwanie)?;
-    let przyciete = system::py_strip(&wyjscie);
-    let linie = podziel_linie(przyciete);
-    let ostatnia = linie
-        .last()
-        .copied()
-        .ok_or_else(|| Blad::komunikat(Rodzaj::Indeks, "list index out of range"))?;
-    let wynik: Value = serde_json::from_str(ostatnia).map_err(|e| blad_json(ostatnia, e))?;
-    let mapa = jako_mapa(&wynik, "get")?;
-    let mut out = Map::new();
-    for a in agenci {
-        out.insert(a.clone(), mapa.get(&a).cloned().unwrap_or(Value::Null));
-    }
-    Ok(Value::Object(out))
-}
-
-fn utworz_plik_tymczasowy(katalog: &Path) -> Result<(File, PathBuf), Blad> {
-    static LICZNIK: AtomicU64 = AtomicU64::new(0);
-    let katalog = system::pathlib(katalog.as_os_str());
-    for _ in 0..1000 {
-        let numer = LICZNIK.fetch_add(1, Ordering::Relaxed);
-        let nazwa = format!(".telefon-klucze.{:08x}{:08x}.json", std::process::id(), numer);
-        let sciezka = zlacz(&katalog, &nazwa);
-        let mut opcje = OpenOptions::new();
-        opcje.read(true).write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opcje.mode(0o600);
-        }
-        match opcje.open(&sciezka) {
-            Ok(plik) => return Ok((plik, sciezka)),
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
-            Err(e) => return Err(Blad::systemu(e, &sciezka)),
-        }
-    }
-    Err(Blad::komunikat(
-        Rodzaj::PlikIstnieje,
-        "[Errno 17] No usable temporary file name found",
-    ))
-}
-
-/// Klucze w config.yaml zainstalowanych profili kodem install_fleet.ustaw_klucze_profilu; zwraca zmienione profile.
-pub fn ustaw_w_profilach<E: BladOperacji>(
-    op: &mut impl Operacje<E>,
-    u: &Uklad,
-    klucze: &Value,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<Vec<String>, E> {
-    let mapa_kluczy = match klucze {
-        Value::Object(mapa) => mapa,
-        inne => {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                format!("'{}' object is not iterable", typ_pythona(inne)),
-            )
-            .into());
-        }
-    };
-    let agenci: Vec<String> = mapa_kluczy
-        .keys()
-        .filter(|a| config_profilu(u, a).is_file())
-        .cloned()
-        .collect();
-    if agenci.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut przed: Vec<(String, Vec<u8>)> = Vec::with_capacity(agenci.len());
-    for a in &agenci {
-        let dane = przenosne::czytaj(&config_profilu(u, a), 10)?;
-        przed.push((a.clone(), dane));
-    }
-    fs::create_dir_all(&u.stan).map_err(|e| Blad::systemu(e, &u.stan))?;
-    let (mut plik, nazwa) = utworz_plik_tymczasowy(&u.stan)?;
-    let wynik_wew = (|| -> Result<(), E> {
-        let mut profile = Map::new();
-        for a in &agenci {
-            let wartosc = mapa_kluczy.get(a).cloned().unwrap_or(Value::Null);
-            profile.insert(a.clone(), wartosc);
-        }
-        let mut dane = Map::new();
-        dane.insert("wersja".to_owned(), Value::Number(1.into()));
-        dane.insert("wszystkie".to_owned(), Value::Object(Map::new()));
-        dane.insert("profile".to_owned(), Value::Object(profile));
-        let tekst = dumps(&Value::Object(dane), false, false, None);
-        plik.write_all(tekst.as_bytes()).map_err(|e| Blad::systemu(e, &nazwa))?;
-        drop(plik);
-        konfig_hermesem(op, u, &tekst_sciezki(&nazwa), &agenci, przerwanie)?;
-        Ok(())
-    })();
-    let usuniecie = match fs::remove_file(&nazwa) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(Blad::systemu(e, &nazwa)),
-    };
-    if let Err(e) = usuniecie {
-        return Err(e.into());
-    }
-    wynik_wew?;
-    let mut zmienione = Vec::new();
-    for (a, dawne) in przed {
-        let teraz = przenosne::czytaj(&config_profilu(u, &a), 10)?;
-        if teraz != dawne {
-            zmienione.push(a);
-        }
-    }
-    Ok(zmienione)
 }
 
 /// Karty `running` wszystkich tablic: `<dane>/kanban.db` (default) i `<dane>/kanban/boards/<tablica>/kanban.db`.
@@ -2253,8 +1984,6 @@ mod testy {
         env: Value,
         natywnie: bool,
         adb: Option<PathBuf>,
-        python_hermesa: Option<PathBuf>,
-        katalog_kodu: Option<PathBuf>,
         z_yaml: Vec<(String, String)>,
         zrestartuj: String,
         prace: Vec<Value>,
@@ -2288,19 +2017,6 @@ mod testy {
         }
         fn adb(&mut self) -> Result<Option<PathBuf>, Blad> {
             Ok(self.adb.clone())
-        }
-        fn python_hermesa(&mut self) -> Result<PathBuf, Blad> {
-            self.python_hermesa
-                .clone()
-                .ok_or_else(|| Blad::komunikat(Rodzaj::Flota, "brak Pythona Hermesa"))
-        }
-        fn katalog_kodu(&mut self) -> Result<PathBuf, Blad> {
-            self.katalog_kodu
-                .clone()
-                .ok_or_else(|| Blad::komunikat(Rodzaj::Flota, "brak katalogu kodu"))
-        }
-        fn env_floty(&mut self, _python: &Path) -> Result<Vec<(String, String)>, Blad> {
-            Ok(Vec::new())
         }
         fn z_yaml(&mut self, _p: &Path, sekcja: &str, klucz: &str) -> Result<String, Blad> {
             let k = format!("{sekcja}.{klucz}");
@@ -2430,68 +2146,6 @@ mod testy {
     }
 
     #[test]
-    fn konfig_hermesem_uruchamia_program_i_zbiera_ogon_bledu() {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let t = Katalog::nowy();
-            let u = uklad(&t);
-            fs::create_dir_all(&u.dane).unwrap();
-            let python = t.sciezka().join("py");
-            let zapisz = |tresc: &str| {
-                let tmp = t.sciezka().join("py.tmp");
-                fs::write(&tmp, tresc).unwrap();
-                fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)).unwrap();
-                fs::rename(&tmp, &python).unwrap();
-            };
-            zapisz("#!/bin/sh\nprintf '{\"jarvo\": false}'\n");
-            let mut f = Fake::nowy();
-            f.python_hermesa = Some(python.clone());
-            f.katalog_kodu = Some(t.sciezka().to_path_buf());
-            let out = konfig_hermesem(&mut f, &u, "czytaj", &["jarvo".to_owned()], &mut || Ok(())).unwrap();
-            assert_eq!(out, "{\"jarvo\": false}");
-            zapisz("#!/bin/sh\necho 'linia 1' >&2\necho 'linia 2' >&2\necho 'linia 3' >&2\nexit 3\n");
-            let blad = konfig_hermesem(&mut f, &u, "czytaj", &[], &mut || Ok(())).unwrap_err();
-            assert!(
-                blad.to_string()
-                    .contains("config profili: kod 3: linia 1 / linia 2 / linia 3"),
-                "{blad}"
-            );
-        }
-    }
-
-    #[test]
-    fn wpisy_w_profilach_czyta_json_i_zwraca_none_dla_braku() {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let t = Katalog::nowy();
-            let u = uklad(&t);
-            fs::create_dir_all(&u.dane).unwrap();
-            let python = t.sciezka().join("py");
-            fs::write(
-                &python,
-                "#!/bin/sh\nprintf '{\"jarvo\": {\"command\": \"x\"}, \"jarvo-a\": false}'\n",
-            )
-            .unwrap();
-            fs::set_permissions(&python, fs::Permissions::from_mode(0o755)).unwrap();
-            let mut f = Fake::nowy();
-            f.python_hermesa = Some(python);
-            f.katalog_kodu = Some(t.sciezka().to_path_buf());
-            let wynik = wpisy_w_profilach(
-                &mut f,
-                &u,
-                Some(vec!["jarvo".to_owned(), "jarvo-a".to_owned(), "brak".to_owned()]),
-                &mut || Ok(()),
-            )
-            .unwrap();
-            assert_eq!(wynik["jarvo"]["command"], "x");
-            assert_eq!(wynik["jarvo-a"], false);
-            assert_eq!(wynik["brak"], Value::Null);
-        }
-    }
-
-    #[test]
     fn karty_w_toku_i_restart_bramy_rozne_wyniki() {
         let t = Katalog::nowy();
         let u = uklad(&t);
@@ -2578,16 +2232,6 @@ mod testy {
             let mut przerwanie = || Err(io::ErrorKind::Interrupted.into());
             let adb = tekst_sciezki(&skrypt);
             let blad = powloka(&adb, "a", "x", &mut przerwanie).unwrap_err();
-            assert!(matches!(
-                blad.zrodlo_systemu().map(io::Error::kind),
-                Some(io::ErrorKind::Interrupted)
-            ));
-            let u = uklad(&t);
-            fs::create_dir_all(&u.dane).unwrap();
-            let mut f = Fake::nowy();
-            f.python_hermesa = Some(skrypt.clone());
-            f.katalog_kodu = Some(t.sciezka().to_path_buf());
-            let blad = konfig_hermesem(&mut f, &u, "czytaj", &[], &mut przerwanie).unwrap_err();
             assert!(matches!(
                 blad.zrodlo_systemu().map(io::Error::kind),
                 Some(io::ErrorKind::Interrupted)

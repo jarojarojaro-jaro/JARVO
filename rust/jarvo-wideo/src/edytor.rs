@@ -714,18 +714,16 @@ impl Dane {
     }
 }
 
-/// Kontekst modułu edytora: katalog i plik `edytor.py` (dla biblioteki looków i odcisku silnika koloru).
+/// Kontekst edytora: katalog, od którego szuka się biblioteki looków.
 #[derive(Clone, Debug)]
 pub struct Kontekst {
     pub katalog: PathBuf,
-    pub plik: PathBuf,
 }
 
 impl Kontekst {
-    pub fn nowy(katalog: impl Into<PathBuf>, plik: impl Into<PathBuf>) -> Self {
+    pub fn nowy(katalog: impl Into<PathBuf>) -> Self {
         Kontekst {
             katalog: katalog.into(),
-            plik: plik.into(),
         }
     }
 }
@@ -5240,18 +5238,7 @@ pub fn kolor_klucz(raw: Option<&Dane>, ctx: &Kontekst) -> Option<String> {
         let size = st.as_ref().map(|s| s.len() as i64).unwrap_or(0);
         Dane::List(vec![Dane::Str(tekst_sciezki(&p)), Dane::Int(mtime), Dane::Int(size)])
     });
-    let silnik = fs::metadata(&ctx.plik)
-        .ok()
-        .and_then(|s| s.modified().ok())
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_nanos() as i64)
-        .unwrap_or(0);
-    let dane = Dane::List(vec![
-        Dane::Int(KOLOR_WERSJA),
-        Dane::Int(silnik),
-        k,
-        znacznik.unwrap_or(Dane::Null),
-    ]);
+    let dane = Dane::List(vec![Dane::Int(KOLOR_WERSJA), k, znacznik.unwrap_or(Dane::Null)]);
     let tekst = json_dumps(&dane, None, true);
     Some(sha256_hex(tekst.as_bytes())[..20].to_owned())
 }
@@ -9310,9 +9297,7 @@ mod testy {
     }
 
     fn ctx_temp(t: &Temp) -> Kontekst {
-        let plik = t.p().join("edytor.py");
-        fs::write(&plik, "x").unwrap();
-        Kontekst::nowy(t.p(), plik)
+        Kontekst::nowy(t.p())
     }
 
     #[test]
