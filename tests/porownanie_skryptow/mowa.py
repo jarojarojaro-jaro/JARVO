@@ -148,7 +148,14 @@ def przypadki(kat: Path):
     yield ("node_floty: brak_argumentow", [], {}, b"")
     yield ("node_floty: brak_wymaganych", ["program"], {}, b"")
     yield ("node_floty: zla_opcja", ["program", "--zly"], {}, b"")
+    yield (
+        "node_floty: zla_opcja_z_wartosciami",
+        ["program", "--npm", "n", "--cache", "c", "--zly"],
+        {},
+        b"",
+    )
     yield ("node_floty: niejednoznaczna_opcja", ["program", "--=x"], {}, b"")
+    yield ("node_floty: help_z_wartoscia", ["--help=x"], {}, b"")
     yield ("node_floty: podwojny_myslnik", ["--", "program"], {}, b"")
     yield ("node_floty: help_po_programie", ["program", "--help"], {}, b"")
     yield ("node_floty: brak_wartosci_npm", ["program", "--npm"], {}, b"")
@@ -195,6 +202,12 @@ def przypadki(kat: Path):
     yield (
         "node_floty: instaluje_rowne_i_skrot",
         [str(program), "--n", str(npm), "--c=" + str(cache)],
+        pliki_npm("ok"),
+        b"",
+    )
+    yield (
+        "node_floty: npm_z_path",
+        [str(program), "--npm", "npm", "--cache", str(cache)],
         pliki_npm("ok"),
         b"",
     )
