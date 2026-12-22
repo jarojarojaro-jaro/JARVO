@@ -58,6 +58,15 @@ na 5 platformach (`linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64`, `win
 modułu brak (tak przechodzi na wersję z Rustem także aktualizacja ze starej wersji),
 i workflow testów. Binarki `jarvo` instalator jeszcze nie używa.
 
+## Granica wtyczek Hermesa
+
+Projekt wtyczek `jarvo-zgody` i `jarvo-wiedza` rozdziela decyzje od obsługi API Hermesa.
+Każdy hak przekazuje jedno wywołanie do wspólnej biblioteki natywnej. Hermes rejestruje
+haki i narzędzia, udostępnia kontekst sesji i model. Błąd oceny zgód musi zatrzymać
+wywołanie. Przy porównaniu liczy się również treść pytania i klucz reguły.
+Wiedza wymaga identycznych plików skarbca i kolejności przypomnień.
+Model wektorów pozostaje w `wektory.py`.
+
 ## Kontrole
 
 ```
