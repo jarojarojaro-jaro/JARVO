@@ -41,7 +41,7 @@ static SCHEMAT: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("schematy/projekt.json")).expect("schemat projekt.json"));
 
 const FPS: [i64; 5] = [24, 25, 30, 50, 60];
-const KARAOKE_HL: &str = "#FFE14D";
+pub(crate) const KARAOKE_HL: &str = "#FFE14D";
 const MIN_CZESC: f64 = 0.1;
 const Z_KODU_LUFS: f64 = -14.0;
 const ZDANIE_ROZBIEG: f64 = 1.17;
@@ -231,7 +231,7 @@ static RE_EBUR_I: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"I:\s+(-?[\d.]+
 static RE_EBUR_PK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Peak:\s+(-?[\d.]+|-inf) dBFS").expect("regex peak"));
 static RE_NIE_ALNUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^a-z0-9-]+").expect("regex nazwy ścieżki"));
 
-static PRZED_ZAPISEM: LazyLock<Mutex<HashMap<PathBuf, Option<Dane>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+pub(crate) static PRZED_ZAPISEM: LazyLock<Mutex<HashMap<PathBuf, Option<Dane>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 // ------------------------------------------------------------------ pomocnicze
 
@@ -243,7 +243,7 @@ fn zlacz_str(p: &Path, element: &str) -> PathBuf {
     system::pathlib(p.join(element).as_os_str())
 }
 
-fn resolve(raw: &str) -> Option<PathBuf> {
+pub(crate) fn resolve(raw: &str) -> Option<PathBuf> {
     let p = sciezka(raw);
     if p.is_file() {
         Some(edytor::resolve_sciezki(&p))
@@ -252,11 +252,11 @@ fn resolve(raw: &str) -> Option<PathBuf> {
     }
 }
 
-fn new_id(prefix: &str) -> String {
+pub(crate) fn new_id(prefix: &str) -> String {
     format!("{prefix}{}", edytor::losowy_hex(10))
 }
 
-fn even(n: f64) -> i64 {
+pub(crate) fn even(n: f64) -> i64 {
     edytor::_even(n)
 }
 
@@ -734,7 +734,7 @@ fn uruchom_z_limitem(mut cmd: Command, program: &str, limit: Duration) -> Result
 
 // ------------------------------------------------------------------ projekt: odczyt, zapis, oś czasu
 
-fn tekst_default() -> Dane {
+pub(crate) fn tekst_default() -> Dane {
     let mut d = Dane::pusty();
     d.set("x", Dane::Float(0.5));
     d.set("y", Dane::Float(0.78));
@@ -752,7 +752,7 @@ fn tekst_default() -> Dane {
     d
 }
 
-fn cap_default() -> Dane {
+pub(crate) fn cap_default() -> Dane {
     let mut d = tekst_default();
     d.set("y", Dane::Float(0.84));
     d.set("size", Dane::Int(58));
@@ -765,7 +765,7 @@ fn cap_default() -> Dane {
     d
 }
 
-fn pion(proj: &Dane) -> Dane {
+pub(crate) fn pion(proj: &Dane) -> Dane {
     let cv = proj.get("canvas");
     let h = cv
         .and_then(|c| c.get("h"))
@@ -798,7 +798,7 @@ fn projekt_z_pliku(film: &Path) -> Option<Dane> {
     }
 }
 
-fn load(film: &Path) -> Result<Dane, BladSkryptu> {
+pub(crate) fn load(film: &Path) -> Result<Dane, BladSkryptu> {
     let pp = edytor::project_path(film);
     if pp.is_file() {
         let tekst = przenosne::czytaj_tekst(&pp, Kodowanie::Utf8, 10)?;
@@ -877,7 +877,7 @@ fn load(film: &Path) -> Result<Dane, BladSkryptu> {
     Ok(proj)
 }
 
-fn save(film: &Path, proj: &mut Dane) -> Result<PathBuf, BladSkryptu> {
+pub(crate) fn save(film: &Path, proj: &mut Dane) -> Result<PathBuf, BladSkryptu> {
     {
         let mut mapa = PRZED_ZAPISEM.lock().unwrap_or_else(|e| e.into_inner());
         if !mapa.contains_key(film) {
@@ -903,9 +903,14 @@ fn save(film: &Path, proj: &mut Dane) -> Result<PathBuf, BladSkryptu> {
     Ok(pp)
 }
 
-fn total(proj: &Dane) -> f64 {
+pub(crate) fn total(proj: &Dane) -> f64 {
     let lay = edytor::layout_clips(&lista_z(proj, "clips"));
     lay.last().map_or(0.0, |x| x.2)
+}
+
+/// `layout(clips)` z `projekt.py`: ta sama oś co w edytorze HQ.
+pub(crate) fn layout(clips: &[Dane]) -> Vec<(Dane, f64, f64)> {
+    edytor::layout_clips(clips)
 }
 
 fn reguly_skarbca() -> Result<Vec<String>, BladSkryptu> {
@@ -948,7 +953,7 @@ fn reguly_skarbca() -> Result<Vec<String>, BladSkryptu> {
     Ok(out)
 }
 
-fn zapisz_zmiane(
+pub(crate) fn zapisz_zmiane(
     film: &Path,
     op: &str,
     powod: Option<&str>,
@@ -2318,7 +2323,7 @@ fn cmd_kadr(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> 
     Ok(0)
 }
 
-fn timeline_words(proj: &Dane) -> Result<Vec<Vec<Dane>>, BladSkryptu> {
+pub(crate) fn timeline_words(proj: &Dane) -> Result<Vec<Vec<Dane>>, BladSkryptu> {
     let mut out = Vec::new();
     let mut cache: HashMap<PathBuf, Option<Dane>> = HashMap::new();
     for (c, s, _e) in edytor::layout_clips(&lista_z(proj, "clips")) {
@@ -5064,7 +5069,7 @@ fn koder_wideo_render(w: i64, h: i64) -> Result<edytor::Koder, BladSkryptu> {
     edytor::koder_wideo_z(20, "veryfast", false, Some((w, h)), &tryb, karta.as_deref(), &enc).map_err(BladSkryptu::from)
 }
 
-fn cmd_render(film: &Path, out_arg: Option<&str>) -> Result<i32, BladSkryptu> {
+pub(crate) fn cmd_render(film: &Path, out_arg: Option<&str>) -> Result<i32, BladSkryptu> {
     let proj = load(film)?;
     let texts: Vec<Dane> = lista_z(&proj, "texts")
         .into_iter()
@@ -5310,7 +5315,7 @@ fn kanon(x: &Dane) -> Dane {
     }
 }
 
-fn podpis(proj: &Dane, kanoniczny: bool) -> String {
+pub(crate) fn podpis(proj: &Dane, kanoniczny: bool) -> String {
     let mut tresc = Dane::pusty();
     for k in ["canvas", "clips", "texts", "audio"] {
         let v = proj.get(k).cloned().unwrap_or(Dane::Null);

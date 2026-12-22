@@ -21,12 +21,12 @@ use sha2::{Digest, Sha256};
 use super::super::py::round_f64;
 use super::Klatka;
 
-const BOK: usize = 640;
-const PEWNOSC: f32 = 0.7;
-const NMS: f32 = 0.3;
-const MODEL_URL: &str = "https://huggingface.co/opencv/face_detection_yunet/resolve/3cc26e7f1014a5ee5d74a42acee58bafc9d0a310/face_detection_yunet_2023mar.onnx";
-const MODEL_SHA256: &str = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4";
-const MODEL_PLIK: &str = "face_detection_yunet_2023mar.onnx";
+pub(crate) const BOK: usize = 640;
+pub(crate) const PEWNOSC: f32 = 0.7;
+pub(crate) const NMS: f32 = 0.3;
+pub(crate) const MODEL_URL: &str = "https://huggingface.co/opencv/face_detection_yunet/resolve/3cc26e7f1014a5ee5d74a42acee58bafc9d0a310/face_detection_yunet_2023mar.onnx";
+pub(crate) const MODEL_SHA256: &str = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4";
+pub(crate) const MODEL_PLIK: &str = "face_detection_yunet_2023mar.onnx";
 const ORT_API_VERSION: u32 = 23;
 const ORT_LOGGING_LEVEL_WARNING: c_int = 2;
 const ORT_LOGGING_LEVEL_ERROR: c_int = 3;
@@ -35,13 +35,13 @@ const ORT_DEVICE_ALLOCATOR: c_int = 0;
 const ORT_MEM_TYPE_DEFAULT: c_int = 0;
 
 #[derive(Clone)]
-struct BladDetektora {
-    typ: &'static str,
-    msg: String,
+pub(crate) struct BladDetektora {
+    pub(crate) typ: &'static str,
+    pub(crate) msg: String,
 }
 
 impl BladDetektora {
-    fn nowy(typ: &'static str, msg: impl Into<String>) -> Self {
+    pub(crate) fn nowy(typ: &'static str, msg: impl Into<String>) -> Self {
         Self { typ, msg: msg.into() }
     }
 }
@@ -660,7 +660,7 @@ fn ort_sciezka(p: &Path) -> Result<SciezkaOrt, BladDetektora> {
     }
 }
 
-fn katalog_modeli() -> PathBuf {
+pub(crate) fn katalog_modeli() -> PathBuf {
     if let Some(v) = std::env::var_os("JARVO_MODELS_DIR").filter(|v| !v.is_empty()) {
         return PathBuf::from(v).join("yunet");
     }
@@ -767,7 +767,7 @@ fn sha256_hex(p: &Path) -> Result<String, BladDetektora> {
     Ok(jarvo_rdzen::fundament::skrot::hex(&h.finalize()))
 }
 
-fn model() -> Result<PathBuf, BladDetektora> {
+pub(crate) fn model() -> Result<PathBuf, BladDetektora> {
     let dest = katalog_modeli().join(MODEL_PLIK);
     if dest.is_file() && sha256_hex(&dest)? == MODEL_SHA256 {
         return Ok(dest);
@@ -1126,7 +1126,7 @@ fn dekoduj(mapa: &HashMap<String, Tensor>, w: usize, h: usize) -> Result<Vec<[f6
     Ok(out)
 }
 
-fn rozmiar(w: usize, h: usize) -> (usize, usize) {
+pub(crate) fn rozmiar(w: usize, h: usize) -> (usize, usize) {
     let k = BOK as f64 / w.max(h) as f64;
     let nw = (((w as f64 * k) as i64) / 2 * 2).max(2) as usize;
     let nh = (((h as f64 * k) as i64) / 2 * 2).max(2) as usize;
@@ -1137,7 +1137,7 @@ fn kwant(v: f32) -> u8 {
     (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8
 }
 
-struct Detektor {
+pub(crate) struct Detektor {
     api: Api,
     _sesja: Sesja,
     _env: Env,
@@ -1145,7 +1145,7 @@ struct Detektor {
 }
 
 impl Detektor {
-    fn nowy() -> Result<Self, BladDetektora> {
+    pub(crate) fn nowy() -> Result<Self, BladDetektora> {
         let api = api()?;
         let sciezka_modelu = model()?;
         let mut env_ptr: *mut OrtEnv = ptr::null_mut();
@@ -1233,6 +1233,31 @@ impl Detektor {
                 wejscie[2 * BOK * BOK + o] = r as f32;
             }
         }
+        self.uruchom(wejscie, nw, nh)
+    }
+
+    /// Klatka RGB w×h (bajty, dłuższy bok ≤ 640) → twarze 0–1 jak `twarze.py` (`Detektor.twarze`).
+    pub(crate) fn twarze_rgb(&self, rgb: &[u8], w: usize, h: usize) -> Result<Vec<[f64; 15]>, BladDetektora> {
+        if w == 0 || h == 0 || rgb.len() < w * h * 3 {
+            return Err(BladDetektora::nowy("ValueError", "zły kształt klatki"));
+        }
+        let mut wejscie = vec![0.0f32; 3 * BOK * BOK];
+        for y in 0..h.min(BOK) {
+            for x in 0..w.min(BOK) {
+                let i = (y * w + x) * 3;
+                let r = rgb[i];
+                let g = rgb[i + 1];
+                let b = rgb[i + 2];
+                let o = y * BOK + x;
+                wejscie[o] = b as f32;
+                wejscie[BOK * BOK + o] = g as f32;
+                wejscie[2 * BOK * BOK + o] = r as f32;
+            }
+        }
+        self.uruchom(wejscie, w.min(BOK), h.min(BOK))
+    }
+
+    fn uruchom(&self, mut wejscie: Vec<f32>, w: usize, h: usize) -> Result<Vec<[f64; 15]>, BladDetektora> {
         let mut pamiec_ptr: *mut OrtMemoryInfo = ptr::null_mut();
         // SAFETY: CreateCpuMemoryInfo zwraca status i ustawia pamiec_ptr.
         sprawdz(self.api, unsafe {
@@ -1304,9 +1329,9 @@ impl Detektor {
             let tensor = odczytaj_tensor(self.api, ptr_val)?;
             mapa.insert(nazwa, tensor);
         }
-        let surowe = dekoduj(&mapa, nw, nh)?;
-        let wf = nw as f64;
-        let hf = nh as f64;
+        let surowe = dekoduj(&mapa, w, h)?;
+        let wf = w as f64;
+        let hf = h as f64;
         let mut wynik = Vec::with_capacity(surowe.len());
         for f in surowe {
             let mut wiersz = [0.0f64; 15];

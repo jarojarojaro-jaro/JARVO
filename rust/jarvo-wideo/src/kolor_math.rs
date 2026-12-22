@@ -14,7 +14,7 @@ use super::py::{self, max_f64, min_f64, round_f64, round_int};
 use super::{Stan, proces, tor};
 use crate::bledy::{BladSkryptu, traceback};
 
-mod twarze;
+pub(crate) mod twarze;
 
 pub(crate) const BOK: i64 = 480;
 pub(crate) const KLATEK: usize = 6;
@@ -364,7 +364,7 @@ fn median_sorted(v: &[f32]) -> f32 {
 const PW_BLOCKSIZE: usize = 128;
 
 /// Suma parami jak `pairwise_sum` NumPy dla float32 (bloki 128, 8 akumulatorów, podział na pół).
-fn pairwise_sum_f32(a: &[f32]) -> f32 {
+pub(crate) fn pairwise_sum_f32(a: &[f32]) -> f32 {
     let n = a.len();
     if n < 8 {
         let mut res = 0.0f32;
@@ -395,7 +395,7 @@ fn pairwise_sum_f32(a: &[f32]) -> f32 {
     pairwise_sum_f32(&a[..n2]) + pairwise_sum_f32(&a[n2..])
 }
 
-fn mean_f32(values: &[f32]) -> f32 {
+pub(crate) fn mean_f32(values: &[f32]) -> f32 {
     if values.is_empty() {
         return f32::NAN;
     }
