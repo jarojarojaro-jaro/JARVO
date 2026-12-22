@@ -52,7 +52,12 @@ def przygotuj_wydanie(paczka, temp, sha):
     wydanie = temp / 'wydania' / f'rdzen-{skrot[:12]}'
     wydanie.mkdir(parents=True)
     modul = 'jarvo_rdzen.pyd' if WINDOWS else 'jarvo_rdzen.abi3.so'
-    pliki = {EXE: f'jarvo-{plat}{Path(EXE).suffix}', modul: f'jarvo_rdzen-{plat}{Path(modul).suffix}'}
+    komputer = 'jarvo-komputer.exe' if WINDOWS else 'jarvo-komputer'
+    pliki = {
+        EXE: f'jarvo-{plat}{Path(EXE).suffix}',
+        modul: f'jarvo_rdzen-{plat}{Path(modul).suffix}',
+        komputer: f'jarvo-komputer-{plat}{Path(komputer).suffix}',
+    }
     sumy = []
     for plik, nazwa in pliki.items():
         cel = wydanie / nazwa

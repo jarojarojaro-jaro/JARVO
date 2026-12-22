@@ -53,6 +53,9 @@ jobs:
           git fetch --no-tags --depth=1 origin c69cbc2b2a434521151e503b3b7ae0e2e17ae97a
           python scripts/pakiet_jarva.py --archiwa-proby dostawa
           cp jarvo/jarvo_rdzen.* dostawa/
+          komputer=jarvo-komputer
+          if [ "$RUNNER_OS" = Windows ]; then komputer=jarvo-komputer.exe; fi
+          cp "jarvo/$komputer" dostawa/
       - name: Testy dostawy, aktualizacji i wywołania przez dotychczasowe polecenie
         run: |
           python -m pip install -r requirements-dev.txt
