@@ -142,8 +142,8 @@ pub const URZADZENIA_PUSTE: &[&str] = &[
     "/dev/fd/2",
 ];
 
-pub const SEPARATORY: [&str; 9] = ["&&", "||", ";;", "|&", ";", "|", "&", "(", ")"];
-pub const PRZEKIEROWANIA: [&str; 12] = [
+pub const SEPARATORY: [&'static str; 9] = ["&&", "||", ";;", "|&", ";", "|", "&", "(", ")"];
+pub const PRZEKIEROWANIA: [&'static str; 12] = [
     "&>>", "&>", "<<<", "<<-", "<<", "<>", "<&", ">>", ">|", ">&", "<", ">",
 ];
 pub const ZAPISUJACE: &[&str] = &[">", ">>", ">|", "&>", "&>>", ">&", "<>"];
@@ -1795,7 +1795,7 @@ pub fn sciezki_celu(tekst: &str, cwd: Option<&str>, dom: &str) -> Option<Vec<Str
         .iter()
         .map(|&c| if c == '\\' { '/' } else { c })
         .collect();
-    if reszta.iter().skip(1).any(|c| c == "..") || drugi.split('/').any(|c| c == "..") {
+    if reszta.iter().skip(1).any(|c| c.as_str() == "..") || drugi.split('/').any(|c| c == "..") {
         return None;
     }
     let prefiks = if sep < 0 {
@@ -2531,7 +2531,7 @@ pub fn klasyfikuj(prog: &str, goly: bool, argi: &[Arg]) -> (&'static str, Vec<Ar
                         dlugie.iter().any(|p| s.starts_with(*p))
                             || (s.starts_with('-')
                                 && !s.starts_with("--")
-                                && s[1..].chars().any(|c| litery.contains(c)))
+                                && s.as_str()[1..].chars().any(|c| litery.contains(c)))
                     }
                 };
                 if zle {
@@ -2669,7 +2669,7 @@ pub fn analizuj_terminal(
                 let surowy = &s.czesci[0].1;
                 if let Some(przyp) = przypisanie(surowy) {
                     let mut czesci: Vec<(char, String)> =
-                        vec![('u', surowy[przyp.koniec..].to_string())];
+                        vec![('u', surowy.as_str()[przyp.koniec..].to_string())];
                     if s.czesci.len() > 1 {
                         czesci.extend(s.czesci[1..].iter().cloned());
                     }
@@ -2753,7 +2753,7 @@ pub fn analizuj_terminal(
                             let wartosc = if mm.plus {
                                 None
                             } else {
-                                Some(t[mm.koniec..].to_string())
+                                Some(t.as_str()[mm.koniec..].to_string())
                             };
                             zmienne.insert(mm.nazwa, wartosc);
                         } else if prog == "unset" && !t.is_empty() {
