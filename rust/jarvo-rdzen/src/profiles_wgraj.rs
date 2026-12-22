@@ -1406,6 +1406,7 @@ fn ustaw_prawa(p: &Path, katalog: bool) -> Result<(), Blad> {
     }
     #[cfg(windows)]
     {
+        let _ = katalog;
         let mut prawa = fs::metadata(p).map_err(|e| Blad::systemu(e, p))?.permissions();
         prawa.set_readonly(false);
         fs::set_permissions(p, prawa).map_err(|e| Blad::systemu(e, p))

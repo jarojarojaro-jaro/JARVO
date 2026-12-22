@@ -1094,16 +1094,8 @@ fn wpis_wyniku(id: &str, status: &str, obserwacje: Value, dlaczego: &str) -> Val
 }
 
 fn zapisz_wynik(cel: &Path, tresc: &str) -> Result<(), Blad> {
-    let tresc = {
-        #[cfg(windows)]
-        {
-            std::borrow::Cow::Owned(tresc.replace('\n', "\r\n"))
-        }
-        #[cfg(not(windows))]
-        {
-            std::borrow::Cow::Borrowed(tresc)
-        }
-    };
+    #[cfg(windows)]
+    let tresc = tresc.replace('\n', "\r\n");
     fs::write(cel, tresc.as_bytes()).map_err(|e| Blad::systemu(e, cel))
 }
 
