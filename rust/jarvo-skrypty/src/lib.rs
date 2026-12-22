@@ -19,25 +19,31 @@ macro_rules! skrypty {
 }
 
 skrypty!(
+    audyt_mobilny,
     brief_daily,
     briefy,
     check_media,
     eksperyment,
     eksport,
     fakty,
+    fleet_report,
     indexnow,
     kopalnia,
     lekcje,
+    liczby,
     lista,
     nagraj,
     pack,
     paczka,
+    paczki,
+    patrol,
     planer,
     prosty,
     raport_strona,
     review_weekly,
     seo_check,
     swiezosc,
+    ze_strony,
 );
 
 /// Po nazwie skryptu nie interpretujemy już żadnych opcji globalnych Jarva.

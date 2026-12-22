@@ -151,7 +151,11 @@ fn main() -> ExitCode {
             unsafe { std::env::set_var("JARVO_ROOT", root) };
         }
         let pomin = argumenty.len() - reszta.len() + 1;
-        let argv = argumenty.into_iter().skip(pomin).map(OsString::into_string).collect::<Result<Vec<_>, _>>();
+        let argv = argumenty
+            .into_iter()
+            .skip(pomin)
+            .map(OsString::into_string)
+            .collect::<Result<Vec<_>, _>>();
         return match argv {
             Ok(argv) => ExitCode::from(jarvo_skrypty::uruchom(&argv) as u8),
             Err(_) => {

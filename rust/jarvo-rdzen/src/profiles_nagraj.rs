@@ -2451,7 +2451,8 @@ mod testy {
                 .stdout
                 .ends_with("  -h, --help            show this help message and exit\n")
         );
-        let blad = main_z_przerwaniem(&["x".to_owned()], "nagraj.py", &[python, skrypt], &mut zegar, &mut brak).unwrap();
+        let blad =
+            main_z_przerwaniem(&["x".to_owned()], "nagraj.py", &[python, skrypt], &mut zegar, &mut brak).unwrap();
         assert_eq!(blad.kod, 2);
         assert!(blad.stderr.contains("invalid choice: 'x'"));
         let stan = main_z_przerwaniem(
