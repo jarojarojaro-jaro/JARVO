@@ -248,11 +248,11 @@ fn zbuduj_wpis(tier: String, model: Value, m: Option<&Value>) -> Result<WpisRapo
 }
 
 fn json_napis(s: &str) -> String {
-    dumps(&Value::String(s.to_owned()), true, false, None)
+    dumps(&Value::String(s.to_owned()), true, false, None).replace('\u{7f}', "\\u007f")
 }
 
 fn json_wartosc(v: &Value) -> String {
-    dumps(v, true, false, None)
+    dumps(v, true, false, None).replace('\u{7f}', "\\u007f")
 }
 
 fn json_float(f: f64) -> String {
