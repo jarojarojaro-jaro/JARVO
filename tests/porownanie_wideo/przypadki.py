@@ -219,6 +219,13 @@ def przypadki():
     yield ("typografia", ["plan", "film.mp4", "--bez-maski", "--motyw", "czysty", "--ziarno", "0"],
            {"film.mp4": film, "film.edycja.json": PROJEKT, "film.mowa.json": MOWA}, b"")
     yield ("maska", ["model"], {}, b"")
+    yield ("qa_wideo", ["film.mp4"], {"film.mp4": film}, b"")
+    yield ("qa_wideo", ["film.mp4", "--json"], {"film.mp4": film}, b"")
+    yield ("qa_wideo", ["film.mp4", "--platforma", "reels", "--format", "9:16", "--lektor"], {"film.mp4": film}, b"")
+    yield ("qa_wideo", ["film.mp4", "--ciecia", "0.5"], {"film.mp4": film}, b"")
+    yield ("qa_wideo", ["film.mp4", "--arkusz", "arkusz.jpg"], {"film.mp4": film}, b"")
+    yield ("qa_wideo", ["film.mp4", "--kontrola", "kontrola.json"], {"film.mp4": film}, b"")
+    yield ("qa_wideo", ["nie-ma.mp4"], {}, b"")
     if os.environ.get("PROBA_WIDEO_MODEL"):
         yield ("twarze", ["model"], {}, b"")
         yield ("twarze", ["wykryj", "film.mp4", "--odcinki", "0-2"], {"film.mp4": film}, b"")
