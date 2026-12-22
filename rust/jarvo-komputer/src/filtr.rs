@@ -410,7 +410,11 @@ impl Default for Filtr {
 impl Filtr {
     /// `None`, gdy wolno; inaczej powód odmowy po polsku.
     pub fn powod(&self, ip: &str, port: u16) -> Option<String> {
-        if self.wyjatki.iter().any(|(host, p)| *p == port && host == ip) {
+        if self
+            .wyjatki
+            .iter()
+            .any(|(host, p)| *p == port && host.as_str() == ip)
+        {
             return None;
         }
         if self.porty_zakazane.contains(&port) {
@@ -438,7 +442,7 @@ impl Filtr {
         }
         for (siec, powod) in SIECI.iter() {
             if siec.zawiera(a) {
-                return Some((*powod).to_owned());
+                return Some(powod.to_string());
             }
         }
         let wlasne = match a {

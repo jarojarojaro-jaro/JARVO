@@ -504,7 +504,9 @@ impl StanWspolny {
             .skip(1)
             .any(|l| l.to_lowercase().starts_with("upgrade:"));
         let host_lower = host.to_lowercase();
-        let host_panelu = PANEL_HOSTY.iter().any(|h| host_lower == *h);
+        let host_panelu = PANEL_HOSTY
+            .iter()
+            .any(|h| host_lower.as_str() == *h);
         let podglad = if host_panelu {
             self.podglad_port()
         } else {
