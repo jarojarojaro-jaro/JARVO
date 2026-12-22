@@ -151,6 +151,32 @@ def pomiar(klient, proces, nazwa):
         print(f'{nazwa} {url}: mediana {median(czasy)/1e6:.3f} ms, RSS {rss} KiB')
 
 
+def zrodla_mozgu(archiwum, home, klient):
+    """Oryginalne testy zmieniają konfigurację i graf pomiędzy zapytaniami."""
+    import mozg_zrodla
+    plik = 'test_mozg_zrodla.py'
+    konfig = home / 'jarvo/konfig/mozg.json'
+    pierwotny = konfig.read_bytes()
+    graf = funkcja(archiwum, plik, '_graf_operatora', json=json)
+    def get(adres, **opcje):
+        return klient.get(P + adres, **opcje)
+    def pobierz_graf(klucz):
+        return get('/mozg/' + klucz).raise_for_status().json()
+    wejscie = (SimpleNamespace(get=get), konfig, SimpleNamespace(graf=pobierz_graf))
+    for nazwa in ('bez_konfiguracji_tylko_skarbiec', 'zrodlo_z_konfiguracji_bez_sciezki_w_odpowiedzi',
+                  'czesci_mozgu_z_konfiguracji', 'zly_brakujacy_i_zmieniony_plik', 'odczyt_tylko_z_panelu',
+                  'pelna_tresc_notatki_tylko_z_katalogu_zrodla'):
+        konfig.unlink(missing_ok=True)
+        test = funkcja(archiwum, plik, 'test_' + nazwa, json=json, MZ=mozg_zrodla, _graf_operatora=graf)
+        if 'tmp_path' in test.__code__.co_varnames:
+            tmp = home / nazwa
+            tmp.mkdir()
+            test(wejscie, tmp)
+        else:
+            test(wejscie)
+    konfig.write_bytes(pierwotny)
+
+
 def walidacja_rozmow(archiwum, panel, oryginal, env, katalog):
     # Osobna, początkowo pusta instalacja jak w teście tras. Brak bramy i działających agentów.
     dom = katalog / 'walidacja'
@@ -243,6 +269,7 @@ def proba(archiwum, panel, zegar, katalog):
             grupy.rozmowy(klient, P)
             zasoby.seria(klient, P, home)
             montaz.seria(klient, P, home)
+            zrodla_mozgu(archiwum, home, klient)
             pomiar(klient, klient.pid_serwera, 'FastAPI' if program is oryginal else 'Axum')
         if program is oryginal:
             wzor = wyniki
@@ -275,7 +302,7 @@ def proba(archiwum, panel, zegar, katalog):
             inne = [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
             print(p, 'rozmiary', len(a), len(b), 'różne bajty', len(inne), inne[:16],
                   'SQLite', int.from_bytes(a[96:100]), int.from_bytes(b[96:100]))
-    print(f'HTTP: {len(wzor)-1}, z pytest: {len(nagrane)}, statusy: {Counter(x[0] for _, x in wzor[:-1])}, '
+    print(f'HTTP: {len(wzor)-1}, zadania z pytest: {len(nagrane)}, statusy: {Counter(x[0] for _, x in wzor[:-1])}, '
           f'różnice HTTP/proces: {roznice}, różnice plików: {zmiany}')
     bledy_http = roznice or zmiany or wzor[-1][1][0]
 
