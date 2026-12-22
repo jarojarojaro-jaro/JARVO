@@ -163,6 +163,7 @@ __new__
 __setattr__
 __setitem__
 _current_frames
+_getframe
 _read_all
 _registry_lookup
 _replace
@@ -562,8 +563,8 @@ makefile
 maketrans
 maximum
 median
-merge
 memfd_create
+merge
 meshgrid
 mkfifo
 mkstemp
