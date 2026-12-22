@@ -5,6 +5,7 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include <sys/syscall.h>
+#include <time.h>
 #include <unistd.h>
 
 static long prawdziwy(long n, long a1, long a2, long a3, long a4, long a5, long a6) {
@@ -35,6 +36,21 @@ static long prawdziwy(long n, long a1, long a2, long a3, long a4, long a5, long 
     (void)n, (void)a1, (void)a2, (void)a3, (void)a4, (void)a5, (void)a6;
     return -1;
 #endif
+}
+
+/* Zegar: ścienny stały jak w zegar.so, monotoniczny stały tylko w próbie (PROBA_WIDEO_ZEGAR_MONO),
+   żeby `czas_s` z time.monotonic() w ciecie.py był porównywalny. */
+int clock_gettime(clockid_t id, struct timespec *ts) {
+    if (id == CLOCK_REALTIME || id == CLOCK_REALTIME_COARSE) {
+        *ts = (struct timespec){.tv_sec = 1797854400, .tv_nsec = 0};
+        return 0;
+    }
+    if ((id == CLOCK_MONOTONIC || id == CLOCK_MONOTONIC_RAW || id == CLOCK_MONOTONIC_COARSE)
+        && getenv("PROBA_WIDEO_ZEGAR_MONO")) {
+        *ts = (struct timespec){.tv_sec = 0, .tv_nsec = 0};
+        return 0;
+    }
+    return (int)prawdziwy(SYS_clock_gettime, id, (long)ts, 0, 0, 0, 0);
 }
 
 long syscall(long number, ...) {

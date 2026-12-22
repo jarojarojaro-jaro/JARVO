@@ -97,6 +97,7 @@ def main(argv: list[str]) -> int:
             os.environ["PROBA_WIDEO_MODEL"] = "1"
         if os.environ.get("PROBA_WIDEO_PYTHON"):
             env["JARVO_TOOLS_PYTHON"] = os.environ["PROBA_WIDEO_PYTHON"]
+        env["PROBA_WIDEO_ZEGAR_MONO"] = "1"
         env_py = {**env, "PROBA_WIDEO_LOSOWANIE_PY": str(losowanie)}
         env_rs = {**env, "PROBA_WIDEO_LOSOWANIE": str(losowanie)}
         lista = subprocess.check_output([str(jarvo), "skrypt", "--help"], env=env, text=True)

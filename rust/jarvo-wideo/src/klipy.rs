@@ -281,7 +281,6 @@ struct Slowo {
     start: f64,
     end: f64,
     tekst: String,
-    podzial: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -428,13 +427,7 @@ fn parse_slowa_dane(words: &[Dane]) -> Result<Vec<Slowo>, BladSkryptu> {
         let start = edytor_float(&l[0])?;
         let end = edytor_float(&l[1])?;
         let tekst = l[2].tekst();
-        let podzial = l.get(3).is_some_and(Dane::prawda);
-        out.push(Slowo {
-            start,
-            end,
-            tekst,
-            podzial,
-        });
+        out.push(Slowo { start, end, tekst });
     }
     Ok(out)
 }
@@ -1169,7 +1162,9 @@ fn wspolne(a: &[(f64, f64)], b: &[(f64, f64)]) -> f64 {
     s
 }
 
-fn sprawdz_plan(plan: &Value) -> Result<(Vec<String>, Vec<String>, Option<KontekstPlan>), BladSkryptu> {
+type WynikPlanu = (Vec<String>, Vec<String>, Option<KontekstPlan>);
+
+fn sprawdz_plan(plan: &Value) -> Result<WynikPlanu, BladSkryptu> {
     let mut bledy: Vec<String> = Vec::new();
     let mut uwagi: Vec<String> = Vec::new();
     let zrodlo_txt = match plan.get("zrodlo") {
@@ -2240,7 +2235,14 @@ fn frontalnosc(f: &[f64]) -> f64 {
     }
 }
 
-fn probki_rolki(clips: &[Dane], twarze: Option<&TwarzeDane>, kadr_w: i64, kadr_h: i64, sw: f64, sh: f64) -> Vec<ProbkaRolki> {
+fn probki_rolki(
+    clips: &[Dane],
+    twarze: Option<&TwarzeDane>,
+    kadr_w: i64,
+    kadr_h: i64,
+    sw: f64,
+    sh: f64,
+) -> Vec<ProbkaRolki> {
     let mut out = Vec::new();
     let mut s = 0.0f64;
     if sw == 0.0 || sh == 0.0 {
@@ -2636,7 +2638,11 @@ fn projekt_rolki(
     proj.set("format", Dane::Str(fmt));
     proj.set(
         "canvas",
-        Dane::slownik([("w", Dane::Int(kadr_w)), ("h", Dane::Int(kadr_h)), ("fps", Dane::Int(FPS))]),
+        Dane::slownik([
+            ("w", Dane::Int(kadr_w)),
+            ("h", Dane::Int(kadr_h)),
+            ("fps", Dane::Int(FPS)),
+        ]),
     );
     proj.set("clips", Dane::List(clips));
     proj.set("texts", Dane::List(Vec::new()));
@@ -3218,7 +3224,14 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         let kadr_h = edytor::int_or(proj.get("canvas").and_then(|c| c.get("h")), 1080);
         let sw = dane_float_truthy(ctx.info.get("w"), 0.0);
         let sh = dane_float_truthy(ctx.info.get("h"), 0.0);
-        let wz = wzorzec(&probki_rolki(clips_ref(&proj), wszystkie_dane.as_ref(), kadr_w, kadr_h, sw, sh));
+        let wz = wzorzec(&probki_rolki(
+            clips_ref(&proj),
+            wszystkie_dane.as_ref(),
+            kadr_w,
+            kadr_h,
+            sw,
+            sh,
+        ));
         if wszystkie_dane.is_some() && !clips_ref(&proj).is_empty() {
             let granice0 = proj
                 .get("clipmaker")

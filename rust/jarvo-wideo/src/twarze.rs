@@ -36,11 +36,17 @@ const SIATKA: (usize, usize) = (12, 16);
 // tor twarzy i kadr za twarzą
 const LUKA: f64 = 1.0;
 const PRZY: f64 = 3.0;
+#[allow(dead_code)]
 const MARTWA: f64 = 0.08;
+#[allow(dead_code)]
 const ZAPAS: f64 = 0.9;
+#[allow(dead_code)]
 const PRZEJAZD: f64 = 1.0;
+#[allow(dead_code)]
 const KADR_Y_PION: f64 = 1.0 / 3.0;
+#[allow(dead_code)]
 const KADR_Y: f64 = 0.42;
+#[allow(dead_code)]
 const UCIETA: f64 = 0.95;
 
 fn json_float(x: f64) -> Value {
@@ -107,6 +113,7 @@ fn bisect_right(v: &[f64], x: f64) -> usize {
     v.partition_point(|y| *y <= x)
 }
 
+#[allow(dead_code)]
 fn bisect_left(v: &[f64], x: f64) -> usize {
     v.partition_point(|y| *y < x)
 }
@@ -732,6 +739,7 @@ pub(crate) fn ocen(src: &Path, chwile: &[f64]) -> Result<Value, BladSkryptu> {
 }
 
 /// `wykryj` natywnie; błąd albo brak modelu = `None` z uwagą na stderr (kadr wraca do stałego `--x`).
+#[allow(dead_code)]
 pub(crate) fn wykryj_gdzies(src: &Path, odcinki: &[(f64, f64)], co: f64) -> Option<Value> {
     match wykryj(src, odcinki, co) {
         Ok(v) => Some(v),
@@ -912,6 +920,7 @@ fn tor_json(punkty: &[TorPunkt]) -> Value {
 }
 
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub(crate) struct UstawienieKadru {
     pub(crate) od: f64,
     pub(crate) do_: f64,
@@ -920,6 +929,7 @@ pub(crate) struct UstawienieKadru {
 }
 
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub(crate) struct KluczKadru {
     pub(crate) t: f64,
     pub(crate) x: i64,
@@ -927,6 +937,7 @@ pub(crate) struct KluczKadru {
 }
 
 #[derive(Clone, Debug)]
+#[allow(dead_code)]
 pub(crate) struct KawalekKadru {
     pub(crate) od: f64,
     pub(crate) w: i64,
@@ -936,6 +947,7 @@ pub(crate) struct KawalekKadru {
 }
 
 /// Kadr o proporcjach w:h: największy mieszczący się w źródle kadr_w×kadr_h, pomniejszony `zoom` razy (boki parzyste).
+#[allow(dead_code)]
 pub(crate) fn okno(kadr_w: i64, kadr_h: i64, w: i64, h: i64, zoom: f64) -> (i64, i64) {
     let k = min_f64(kadr_w as f64 / w as f64, kadr_h as f64 / h as f64) / max_f64(1.0, zoom);
     let cw = ((w as f64 * k) as i64 / 2 * 2).max(2);
@@ -943,6 +955,7 @@ pub(crate) fn okno(kadr_w: i64, kadr_h: i64, w: i64, h: i64, zoom: f64) -> (i64,
     (cw, ch)
 }
 
+#[allow(dead_code)]
 fn polozenie(lo: f64, hi: f64, chce: f64, dl: f64, bok: f64) -> f64 {
     let a = hi - dl;
     let b = lo;
@@ -951,6 +964,7 @@ fn polozenie(lo: f64, hi: f64, chce: f64, dl: f64, bok: f64) -> f64 {
 }
 
 #[allow(clippy::too_many_arguments)]
+#[allow(dead_code)]
 fn zamknij_grupe(
     out: &mut Vec<UstawienieKadru>,
     g: &[(f64, f64, f64, f64, f64)],
@@ -977,6 +991,7 @@ fn zamknij_grupe(
 }
 
 /// Ramki twarzy [(t, x0, y0, x1, y1)] w px → ustawienia kadru [(t od, t do, lewa, góra)].
+#[allow(dead_code)]
 pub(crate) fn ustawienia(
     ramki: &[(f64, f64, f64, f64, f64)],
     cw: i64,
@@ -1027,6 +1042,7 @@ pub(crate) fn ustawienia(
 
 /// Tor twarzy → kawałki kadru między cięciami (ujęć i z edl.json).
 #[allow(clippy::too_many_arguments)]
+#[allow(dead_code)]
 pub(crate) fn droga(
     tor_: &[TorPunkt],
     kadr_w: i64,
@@ -1056,7 +1072,15 @@ pub(crate) fn droga(
     let ramki: Vec<(f64, f64, f64, f64, f64)> = tor_
         .iter()
         .filter_map(|p| {
-            p.f.map(|f| (p.t, f[0] * kadr_w as f64, f[1] * kadr_h as f64, f[2] * kadr_w as f64, f[3] * kadr_h as f64))
+            p.f.map(|f| {
+                (
+                    p.t,
+                    f[0] * kadr_w as f64,
+                    f[1] * kadr_h as f64,
+                    f[2] * kadr_w as f64,
+                    f[3] * kadr_h as f64,
+                )
+            })
         })
         .collect();
     let czasy: Vec<f64> = ramki.iter().map(|r| r.0).collect();
@@ -1145,12 +1169,14 @@ pub(crate) fn droga(
     out
 }
 
+#[allow(dead_code)]
 fn gladko(u: f64) -> f64 {
     let u = min_f64(1.0, max_f64(0.0, u));
     u * u * (3.0 - 2.0 * u)
 }
 
 /// Kadr w chwili t: (lewa, góra, szerokość, wysokość) w px źródła, tak jak policzy go ffmpeg z `polecenia`.
+#[allow(dead_code)]
 pub(crate) fn pozycja(kawalki: &[KawalekKadru], t: f64) -> Result<(f64, f64, i64, i64), BladSkryptu> {
     if kawalki.is_empty() {
         return Err(traceback("IndexError", "list index out of range"));
@@ -1179,6 +1205,7 @@ pub(crate) fn pozycja(kawalki: &[KawalekKadru], t: f64) -> Result<(f64, f64, i64
 }
 
 /// Plik ffmpeg `sendcmd` dla filtra crop.
+#[allow(dead_code)]
 pub(crate) fn polecenia(kawalki: &[KawalekKadru]) -> String {
     let mut linie: Vec<String> = Vec::new();
     for k in kawalki {
@@ -1219,6 +1246,7 @@ pub(crate) fn polecenia(kawalki: &[KawalekKadru]) -> String {
 }
 
 /// Filtry kadru przed skalowaniem: sendcmd z pliku `polecenia` i crop od pierwszego klucza, za nim `null`.
+#[allow(dead_code)]
 pub(crate) fn filtr_kadru(kawalki: &[KawalekKadru], plik: &str) -> Result<String, BladSkryptu> {
     let k0 = kawalki
         .first()
@@ -1234,6 +1262,7 @@ pub(crate) fn filtr_kadru(kawalki: &[KawalekKadru], plik: &str) -> Result<String
 }
 
 /// (próbki z wykrytą twarzą, z nich twarz ucięta przez kadr).
+#[allow(dead_code)]
 pub(crate) fn ucieta<F>(tor_: &[TorPunkt], kadr: F, kadr_w: i64, kadr_h: i64) -> (usize, usize)
 where
     F: Fn(f64) -> (f64, f64, f64, f64),

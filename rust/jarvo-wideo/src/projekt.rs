@@ -910,6 +910,7 @@ pub(crate) fn total(proj: &Dane) -> f64 {
 }
 
 /// `layout(clips)` z `projekt.py`: ta sama oś co w edytorze HQ.
+#[allow(dead_code)]
 pub(crate) fn layout(clips: &[Dane]) -> Vec<(Dane, f64, f64)> {
     edytor::layout_clips(clips)
 }
