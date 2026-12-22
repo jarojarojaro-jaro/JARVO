@@ -388,6 +388,7 @@ get_class_group_name
 get_class_instance_name
 get_close_matches
 get_component_iface
+get_config_var
 get_current_value
 get_data_path
 get_default
@@ -409,6 +410,7 @@ get_meta
 get_nowait
 get_osfhandle
 get_outputs
+get_path
 get_pid
 get_pixels
 get_platform

@@ -1080,6 +1080,11 @@ fn uruchom_polecenie(polecenie: &Polecenie) -> io::Result<()> {
                 return Err(io::Error::new(io::ErrorKind::NotFound, "puste polecenie"));
             };
             let mut c = Command::new(pierwszy.as_str());
+            #[cfg(all(debug_assertions, feature = "zegar-porownania", target_os = "macos"))]
+            if let Some(program) = std::env::var_os("PROGRAM_FOLDERU") {
+                c = Command::new(program);
+                c.arg(pierwszy);
+            }
             for arg in reszta {
                 c.arg(arg.as_str());
             }

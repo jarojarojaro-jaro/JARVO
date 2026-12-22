@@ -6,6 +6,7 @@ import json
 import logging
 import os
 import re
+import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -60,6 +61,11 @@ def dolacz(archiwum, router, home, silnik, hub, m):
                   _silnik=lambda: silnik, _preview=SimpleNamespace(error=None), HUB=hub, roz=m,
                   _cache={}, FLEET_FILE=plugin / 'fleet.json', _WERSJA_E2E=[], _dziennik_hq=logging.getLogger('jarvo.hq'))
     exec(compile(drzewo, str(p), 'exec'), zakres)
+    if os.environ.get('PROGRAM_FOLDERU'):
+        # Finder zapisuje własne .DS_Store asynchronicznie, już po odpowiedzi.
+        # Sprawdź dokładne argumenty na granicy procesu, bez zmieniania routera.
+        otworz = zakres['_otworz_folder']
+        zakres['_otworz_folder'] = lambda argv: otworz([os.environ['PROGRAM_FOLDERU'], *argv])
     zakres['_start_preview']()
     mozg_zrodla.dolacz(router, konfig=home / 'jarvo/konfig/mozg.json')
     aplikacje = aplikacje_agentow.Aplikacje(home, home / 'jarvo', silnik.agenci.nazwy, uruchom=przenosne.uruchom)
@@ -87,6 +93,12 @@ def przygotuj(archiwum, home):
     plugin = home / 'plugins/jarvo-hq/dashboard'
     raport = home / 'jarvo/workspaces/raport Łódź'
     raport.mkdir(parents=True)
+    if sys.platform == 'darwin':
+        program = home / 'bin/folder'
+        program.write_text('''#!/bin/sh
+printf '%s\\n' "$@" > "$HERMES_HOME/folder.argv"
+''')
+        program.chmod(0o700)
     for nazwa in ('wynik.txt', 'wynik.html', 'z\u0307aba.md', 'a.png', 'puste.txt'):
         plik = raport / nazwa
         plik.write_bytes('Zażółć gęślą jaźń\n'.encode() if nazwa != 'puste.txt' else b'')

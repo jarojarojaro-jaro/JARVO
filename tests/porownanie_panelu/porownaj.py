@@ -309,6 +309,8 @@ def proba(archiwum, panel, zegar, katalog):
                 env[nazwa] = os.environ[nazwa]
         if os.name == 'nt':
             env.update(USERPROFILE=str(katalog), TEMP=str(katalog), TMP=str(katalog))
+        if sys.platform == 'darwin':
+            env['PROGRAM_FOLDERU'] = str(home / 'bin/folder')
     test = funkcja(archiwum, 'test_silnik_rozmow.py', 'test_karty_pracy_z_tablicy', P=P)
     oryginal = [sys.executable, str(Path(__file__).with_name('fastapi_hq.py').resolve()), str(archiwum)]
     for program in (oryginal, [str(panel)]):
@@ -356,6 +358,9 @@ def proba(archiwum, panel, zegar, katalog):
                 for pole, stare, nowe in zip(('status', 'nagłówki', 'ciało') if req else ('kod', 'stdout', 'stderr'), a, b):
                     if stare != nowe:
                         print(pole, str(stare)[:500], str(nowe)[:500])
+    if 'PROGRAM_FOLDERU' in env:
+        assert (home / 'folder.argv').read_text().splitlines() == [
+            '/usr/bin/open', '-R', str(home / 'jarvo/workspaces/raport Łódź/wynik.txt')]
     drugi = pliki(home)
     zmiany = [p for p in dysk.keys() | drugi.keys() if dysk.get(p) != drugi.get(p)]
     for p in zmiany:

@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import tomllib
 
@@ -23,14 +24,20 @@ def sqlite(tmp, env):
         subprocess.run(['gcc', '-shared', '-DSQLITE_API=__declspec(dllexport)', *args, c, '-o', dll], check=True)
         env['SQLITE_PROBY'] = str(dll)
     elif sys.platform == 'darwin':
-        dll = tmp / 'libsqlite3.0.dylib'
-        subprocess.run(['cc', '-dynamiclib', *args, c, '-o', dll], check=True)
-        env['DYLD_LIBRARY_PATH'] = str(tmp)
+        # Python z python.org ma statyczny SQLite. Zbuduj ten sam moduł z tą samą
+        # amalgamacją co rusqlite, bez zmian w zainstalowanym interpreterze.
+        include = Path(sysconfig.get_path('include'))
+        modul = tmp / ('_sqlite3' + sysconfig.get_config_var('EXT_SUFFIX'))
+        zrodla = sorted((RUST.parent / 'cpython/Modules/_sqlite').glob('*.c'))
+        assert zrodla and sys.version_info[:3] == (3, 13, 17)
+        subprocess.run(['cc', '-bundle', '-undefined', 'dynamic_lookup', '-DPy_BUILD_CORE_MODULE',
+                        '-I', include, '-I', include / 'internal', '-I', c.parent, *args,
+                        *zrodla, c, '-o', modul], check=True)
     else:
         dll = tmp / 'libsqlite3.so.0'
         subprocess.run(['cc', '-shared', '-fPIC', *args, c, '-o', dll, '-lm', '-ldl', '-pthread'], check=True)
         env['LD_LIBRARY_PATH'] = str(tmp)
-    env['PYTHONPATH'] = str(K / 'zegar')
+    env['PYTHONPATH'] = os.pathsep.join((str(tmp), str(K / 'zegar')))
     subprocess.run([sys.executable, '-c', 'import sqlite3; print("SQLite:", sqlite3.sqlite_version)'], env=env, check=True)
 
 

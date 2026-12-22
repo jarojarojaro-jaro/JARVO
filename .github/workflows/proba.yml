@@ -42,8 +42,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
-      - uses: actions/cache@v4
+          python-version: ${{ runner.os == 'macOS' && '3.13.17' || '3.13' }}
+      - uses: actions/cache/restore@v4
+        id: budowa
         with:
           path: |
             ~/.cargo/registry
@@ -60,6 +61,22 @@ jobs:
       - name: Budowa serwera panelu
         if: ${{ !cancelled() }}
         run: cargo build --locked -p jarvo-panel
+      - uses: actions/cache/save@v4
+        if: ${{ !cancelled() && steps.budowa.outputs.cache-hit != 'true' }}
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: ${{ steps.budowa.outputs.cache-primary-key }}
+      - name: Źródła modułu SQLite z CPython 3.13.17
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        uses: actions/checkout@v4
+        with:
+          repository: python/cpython
+          ref: 64e080d38154391ff2d2caa1161c298bb7cd8f30
+          path: cpython
+          persist-credentials: false
+          sparse-checkout: Modules/_sqlite
       - name: Oryginał panelu
         if: ${{ !cancelled() }}
         uses: actions/checkout@v4
