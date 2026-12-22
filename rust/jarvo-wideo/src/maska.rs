@@ -7,8 +7,8 @@ use std::ffi::{CStr, CString, OsStr, c_char, c_int, c_void};
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::ptr;
 use std::process::Command;
+use std::ptr;
 use std::sync::LazyLock;
 use std::time::Duration;
 
@@ -238,10 +238,7 @@ type FnOrtGetApiBase = unsafe extern "system" fn() -> *const OrtApiBase;
 fn zaladuj_api() -> Result<Api, BladOnnx> {
     let kandydaci = kandydaci_bibliotek();
     if kandydaci.is_empty() {
-        return Err(BladOnnx::nowy(
-            "ModuleNotFoundError",
-            "No module named 'onnxruntime'",
-        ));
+        return Err(BladOnnx::nowy("ModuleNotFoundError", "No module named 'onnxruntime'"));
     }
     let mut ostatni = String::new();
     for (sciezka, dodatkowe) in kandydaci {
@@ -986,10 +983,7 @@ fn odczytaj_tensor(api: Api, wartosc: *mut OrtValue) -> Result<Tensor, BladOnnx>
     let mut len: usize = 1;
     for &d in &dims {
         if d < 0 {
-            return Err(BladOnnx::nowy(
-                "ValueError",
-                format!("ujemny wymiar wyjścia ONNX: {d}"),
-            ));
+            return Err(BladOnnx::nowy("ValueError", format!("ujemny wymiar wyjścia ONNX: {d}")));
         }
         len = len
             .checked_mul(d as usize)
@@ -1321,11 +1315,7 @@ where
         };
         if !obraz && !sdr_src.contains_key(&src_tekst) {
             let p = util::probe_edytor(Path::new(&src_tekst));
-            let sdr = p
-                .get("sdr")
-                .and_then(Dane::as_str)
-                .unwrap_or("")
-                .to_owned();
+            let sdr = p.get("sdr").and_then(Dane::as_str).unwrap_or("").to_owned();
             sdr_src.insert(src_tekst.clone(), sdr);
         }
         let sdr = if obraz {
@@ -1580,11 +1570,8 @@ pub(crate) fn png_alfa(a: &[f32], w: usize, h: usize, dest: &Path) -> Result<Pat
     ihdr.extend_from_slice(&(h as u32).to_be_bytes());
     ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
     let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(6));
-    enc.write_all(&raw)
-        .map_err(|e| traceback("OSError", e.to_string()))?;
-    let idat = enc
-        .finish()
-        .map_err(|e| traceback("OSError", e.to_string()))?;
+    enc.write_all(&raw).map_err(|e| traceback("OSError", e.to_string()))?;
+    let idat = enc.finish().map_err(|e| traceback("OSError", e.to_string()))?;
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
     png.extend_from_slice(&png_chunk(b"IHDR", &ihdr));
     png.extend_from_slice(&png_chunk(b"IDAT", &idat));
@@ -1597,21 +1584,10 @@ pub(crate) fn png_alfa(a: &[f32], w: usize, h: usize, dest: &Path) -> Result<Pat
 
 pub(crate) fn opis_tekst(film: &Path, chwile: &str) -> Result<String, BladSkryptu> {
     let proj = projekt::load(film)?;
-    let cv = proj
-        .get("canvas")
-        .ok_or_else(|| traceback("KeyError", "'canvas'"))?;
-    let fps = edytor::float_z_dane(
-        cv.get("fps")
-            .ok_or_else(|| traceback("KeyError", "'fps'"))?,
-    )?;
-    let cw = edytor::float_z_dane(
-        cv.get("w")
-            .ok_or_else(|| traceback("KeyError", "'w'"))?,
-    )?;
-    let ch = edytor::float_z_dane(
-        cv.get("h")
-            .ok_or_else(|| traceback("KeyError", "'h'"))?,
-    )?;
+    let cv = proj.get("canvas").ok_or_else(|| traceback("KeyError", "'canvas'"))?;
+    let fps = edytor::float_z_dane(cv.get("fps").ok_or_else(|| traceback("KeyError", "'fps'"))?)?;
+    let cw = edytor::float_z_dane(cv.get("w").ok_or_else(|| traceback("KeyError", "'w'"))?)?;
+    let ch = edytor::float_z_dane(cv.get("h").ok_or_else(|| traceback("KeyError", "'h'"))?)?;
     let (w, h) = rozmiar(cw, ch);
     let mut chwile_vals: Vec<f64> = Vec::new();
     for x in chwile.split(',') {
@@ -1634,10 +1610,7 @@ pub(crate) fn opis_tekst(film: &Path, chwile: &str) -> Result<String, BladSkrypt
             return Err(traceback("ValueError", "cannot convert float NaN to integer"));
         }
         if t.is_infinite() {
-            return Err(traceback(
-                "OverflowError",
-                "cannot convert float infinity to integer",
-            ));
+            return Err(traceback("OverflowError", "cannot convert float infinity to integer"));
         }
         numery.insert((t * fps) as i64, t);
     }
@@ -1645,9 +1618,7 @@ pub(crate) fn opis_tekst(film: &Path, chwile: &str) -> Result<String, BladSkrypt
     let klucze: Vec<i64> = numery.keys().copied().collect();
     let mut po_numerze: HashMap<i64, Dane> = HashMap::new();
     klatki_osi(&proj, &klucze, fps, w, h, |k, rgb| {
-        let a = model
-            .alfa(rgb, w as usize, h as usize)
-            .map_err(blad_onnx)?;
+        let a = model.alfa(rgb, w as usize, h as usize).map_err(blad_onnx)?;
         po_numerze.insert(k, opis_alfy(&a, w as usize, h as usize));
         Ok(())
     })?;
@@ -1674,21 +1645,10 @@ pub(crate) fn opis_tekst(film: &Path, chwile: &str) -> Result<String, BladSkrypt
 
 pub(crate) fn klatki_tekst(film: &Path, od: f64, do_: f64) -> Result<String, BladSkryptu> {
     let proj = projekt::load(film)?;
-    let cv = proj
-        .get("canvas")
-        .ok_or_else(|| traceback("KeyError", "'canvas'"))?;
-    let fps = edytor::float_z_dane(
-        cv.get("fps")
-            .ok_or_else(|| traceback("KeyError", "'fps'"))?,
-    )?;
-    let cw = edytor::float_z_dane(
-        cv.get("w")
-            .ok_or_else(|| traceback("KeyError", "'w'"))?,
-    )?;
-    let ch = edytor::float_z_dane(
-        cv.get("h")
-            .ok_or_else(|| traceback("KeyError", "'h'"))?,
-    )?;
+    let cv = proj.get("canvas").ok_or_else(|| traceback("KeyError", "'canvas'"))?;
+    let fps = edytor::float_z_dane(cv.get("fps").ok_or_else(|| traceback("KeyError", "'fps'"))?)?;
+    let cw = edytor::float_z_dane(cv.get("w").ok_or_else(|| traceback("KeyError", "'w'"))?)?;
+    let ch = edytor::float_z_dane(cv.get("h").ok_or_else(|| traceback("KeyError", "'h'"))?)?;
     let (w, h) = rozmiar(cw, ch);
     let total = projekt::total(&proj);
     let od = 0.0f64.max(od);
@@ -1740,9 +1700,7 @@ pub(crate) fn klatki_tekst(film: &Path, od: f64, do_: f64) -> Result<String, Bla
         m.insert("klatki".to_owned(), Dane::List(Vec::new()));
         idx = Dane::Dict(m);
     }
-    let lista_klatek_d = idx
-        .get("klatki")
-        .ok_or_else(|| traceback("KeyError", "'klatki'"))?;
+    let lista_klatek_d = idx.get("klatki").ok_or_else(|| traceback("KeyError", "'klatki'"))?;
     let Some(lista_klatek) = lista_klatek_d.jako_lista() else {
         return Err(traceback(
             "TypeError",
@@ -1774,22 +1732,17 @@ pub(crate) fn klatki_tekst(film: &Path, od: f64, do_: f64) -> Result<String, Bla
     if !numery.is_empty() {
         let model = Model::nowy().map_err(blad_onnx)?;
         klatki_osi(&proj, &numery, fps, w, h, |k, rgb| {
-            let a = model
-                .alfa(rgb, w as usize, h as usize)
-                .map_err(blad_onnx)?;
+            let a = model.alfa(rgb, w as usize, h as usize).map_err(blad_onnx)?;
             png_alfa(&a, w as usize, h as usize, &d.join(format!("k{k:06}.png")))?;
             nowe.push(k);
             Ok(())
         })?;
     }
-    let mut wszystkie: BTreeSet<i64> = gotowe;
+    let mut wszystkie: BTreeSet<i64> = gotowe.into_iter().collect();
     for k in &nowe {
         wszystkie.insert(*k);
     }
-    idx.set(
-        "klatki",
-        Dane::List(wszystkie.into_iter().map(Dane::Int).collect()),
-    );
+    idx.set("klatki", Dane::List(wszystkie.into_iter().map(Dane::Int).collect()));
     let tekst = edytor::json_dumps(&idx, None, false);
     przenosne::zapisz_platformowo(&idx_p, &tekst).map_err(BladSkryptu::from)?;
     Ok(format!(

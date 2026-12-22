@@ -261,10 +261,7 @@ fn koniec_zly(s: &str) -> bool {
     if !(akcenty::STOP.contains(s) || matches!(s, "nie" | "no" | "not")) {
         return false;
     }
-    !matches!(
-        s,
-        "się" | "sie" | "mi" | "mnie" | "go" | "jest" | "tak" | "tu" | "tam"
-    )
+    !matches!(s, "się" | "sie" | "mi" | "mnie" | "go" | "jest" | "tak" | "tu" | "tam")
 }
 
 fn rng(klucz: &[String]) -> f64 {
@@ -420,17 +417,14 @@ fn slowa_osi(proj: &Dane, analizuj: bool) -> Result<(Vec<Slowo>, Vec<f64>), Blad
     let mut out: Vec<Slowo> = Vec::new();
     let mut ciecia: Vec<f64> = Vec::new();
     let mut cache: HashMap<PathBuf, (Vec<(f64, f64, String)>, Vec<f64>, Vec<f64>)> = HashMap::new();
-    for (n, (c, s, e)) in projekt::layout(&clips).into_iter().enumerate() {
+    for (n, (c, s, _e)) in projekt::layout(&clips).into_iter().enumerate() {
         if n > 0 {
             ciecia.push(edytor::zaokraglij(s, 3));
         }
         if c.get("kind").and_then(Dane::as_str) == Some("image") {
             continue;
         }
-        let src_tekst = c
-            .get("src")
-            .map(Dane::tekst)
-            .ok_or_else(|| brak_klucza("src"))?;
+        let src_tekst = c.get("src").map(Dane::tekst).ok_or_else(|| brak_klucza("src"))?;
         let src = PathBuf::from(&src_tekst);
         if !cache.contains_key(&src) {
             let mowa: Dane = if analizuj {
@@ -466,7 +460,11 @@ fn slowa_osi(proj: &Dane, analizuj: bool) -> Result<(Vec<Slowo>, Vec<f64>), Blad
                 vec![0.0; words.len()]
             };
             let z = akcenty::z_glosnosci(&db);
-            let sceny = if analizuj { klipy::sceny(&src, 0.35)? } else { Vec::new() };
+            let sceny = if analizuj {
+                klipy::sceny(&src, 0.35)?
+            } else {
+                Vec::new()
+            };
             cache.insert(src.clone(), (words, z, sceny));
         }
         let Some((words, z, sceny)) = cache.get(&src).cloned() else {
@@ -538,9 +536,7 @@ fn frazy(slowa: &[Slowo], ciecia: &[f64], tempo_nazwa: &str) -> Vec<Vec<Slowo>> 
         let b = &slowa[i + 1];
         endswith_any(a.tekst.trim_end(), &akcenty::INTERP_KONIEC)
             || b.a - a.b > PAUZA_TWARDA
-            || ciecia
-                .iter()
-                .any(|t| a.b - 0.05 <= *t && *t <= b.a + 0.05)
+            || ciecia.iter().any(|t| a.b - 0.05 <= *t && *t <= b.a + 0.05)
     };
     let tw: Vec<bool> = (0..n - 1).map(musi).collect();
     let koszt = |a: usize, b: usize| -> f64 {
@@ -622,15 +618,11 @@ fn frazy(slowa: &[Slowo], ciecia: &[f64], tempo_nazwa: &str) -> Vec<Vec<Slowo>> 
 }
 
 fn jednostka(blok: &[Slowo], j: usize) -> bool {
-    j > 0
-        && JEDNOSTKI.contains(czyste(&blok[j].tekst).as_str())
-        && liczba(&blok[j - 1].tekst)
+    j > 0 && JEDNOSTKI.contains(czyste(&blok[j].tekst).as_str()) && liczba(&blok[j - 1].tekst)
 }
 
 fn po_liczbie(blok: &[Slowo], j: usize) -> bool {
-    j > 0
-        && liczba(&blok[j - 1].tekst)
-        && !akcenty::STOP.contains(czyste(&blok[j].tekst).as_str())
+    j > 0 && liczba(&blok[j - 1].tekst) && !akcenty::STOP.contains(czyste(&blok[j].tekst).as_str())
 }
 
 fn jednostki(blok: &mut [Slowo]) {
@@ -751,8 +743,7 @@ fn rytm_uderzen(grupy: &mut [Vec<Slowo>], udzial: f64) {
             }
             if maja_grupy(&grupy[i])
                 || (!sasiad
-                    && ((i > 0 && maja_grupy(&grupy[i - 1]))
-                        || (i + 1 < grupy.len() && maja_grupy(&grupy[i + 1]))))
+                    && ((i > 0 && maja_grupy(&grupy[i - 1])) || (i + 1 < grupy.len() && maja_grupy(&grupy[i + 1]))))
             {
                 continue;
             }
@@ -767,8 +758,7 @@ fn rytm_uderzen(grupy: &mut [Vec<Slowo>], udzial: f64) {
                     Some(b) => {
                         let wb = &grupy[i][b];
                         let kb = (wb.waga, wb.wynik, wb.tekst.chars().count());
-                        key.0 > kb.0
-                            || (key.0 == kb.0 && (key.1 > kb.1 || (key.1 == kb.1 && key.2 > kb.2)))
+                        key.0 > kb.0 || (key.0 == kb.0 && (key.1 > kb.1 || (key.1 == kb.1 && key.2 > kb.2)))
                     }
                 };
                 if lepszy {
@@ -793,10 +783,7 @@ fn linie(blok: &[Slowo]) -> Vec<i64> {
         let nowa = cur_len > 0
             && !jednostka(blok, j)
             && !(po_liczbie(blok, j) && cur_len == 1)
-            && (cur_len >= 2
-                || w.waga == 3
-                || cur_has3
-                || (w.waga >= 2 && cur_has_ge1));
+            && (cur_len >= 2 || w.waga == 3 || cur_has3 || (w.waga >= 2 && cur_has_ge1));
         if nowa {
             li += 1;
             cur_len = 0;
@@ -830,12 +817,7 @@ fn wybierz_uklad(blok: &[Slowo], i: usize, poprzednie: &[String], ziarno: i64, m
         return "za".to_owned();
     }
     let mut wagi: Vec<(&'static str, f64)> = if en < 0.9 {
-        vec![
-            ("kolumna", 3.0),
-            ("schodki", 2.0),
-            ("srodek", 1.5),
-            ("rozrzut", 0.6),
-        ]
+        vec![("kolumna", 3.0), ("schodki", 2.0), ("srodek", 1.5), ("rozrzut", 0.6)]
     } else if en < 1.6 {
         vec![
             ("schodki", 3.0),
@@ -876,7 +858,9 @@ fn wybierz_uklad(blok: &[Slowo], i: usize, poprzednie: &[String], ziarno: i64, m
             return (*k).to_owned();
         }
     }
-    wagi.first().map(|(k, _)| (*k).to_owned()).unwrap_or_else(|| "kolumna".to_owned())
+    wagi.first()
+        .map(|(k, _)| (*k).to_owned())
+        .unwrap_or_else(|| "kolumna".to_owned())
 }
 
 fn wyjscie(motyw: &str, ciecie: bool, ostatnie: f64, przerwa: f64) -> &'static str {
@@ -917,12 +901,7 @@ fn wspolne(a: &[f64; 4], b: Option<&[f64; 4]>) -> f64 {
     let Some(b) = b else {
         return 0.0;
     };
-    pole(&[
-        a[0].max(b[0]),
-        a[1].max(b[1]),
-        a[2].min(b[2]),
-        a[3].min(b[3]),
-    ])
+    pole(&[a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])])
 }
 
 fn rozmiar_bloku(b: &Dane, w: f64, big_w: f64, big_h: f64) -> (f64, f64) {
@@ -965,8 +944,7 @@ fn miejsce_z_maski(
             for y in [0.2, 0.28, 0.36, 0.44, 0.52, 0.6, 0.68, 0.76] {
                 let r = [x - bw / 2.0, y - bh / 2.0, x + bw / 2.0, y + bh / 2.0];
                 let p = pole(&r).max(1e-6);
-                let mut c = 9.0 * wspolne(&r, twarz.as_ref()) / p
-                    + 1.2 * wspolne(&r, osoba.as_ref()) / p;
+                let mut c = 9.0 * wspolne(&r, twarz.as_ref()) / p + 1.2 * wspolne(&r, osoba.as_ref()) / p;
                 c += 1.6 * (x - baza.0).hypot(y - baza.1) + 1.5 * (1.0 - w / baza.2);
                 let (gora, dol, prawo) = if pion { (0.14, 0.8, 0.86) } else { (0.06, 0.92, 0.96) };
                 c += 6.0
@@ -992,10 +970,7 @@ fn miejsce_z_maski(
 }
 
 fn dl_slow(s: &[Dane]) -> usize {
-    s.iter()
-        .map(|x| word_tekst(x).chars().count())
-        .sum::<usize>()
-        + s.len().saturating_sub(1)
+    s.iter().map(|x| word_tekst(x).chars().count()).sum::<usize>() + s.len().saturating_sub(1)
 }
 
 fn dl_zakres(words: &[Dane], a: usize, z: usize) -> usize {
@@ -1027,10 +1002,7 @@ fn czesc_za(b: &Dane) -> Option<(usize, usize)> {
     }
     let dlugosc = f_or(b.get("end"), 0.0) - f_or(b.get("start"), 0.0);
     let od = if i > 0 { word_t(&s[i]) } else { 0.0 };
-    if dlugosc - od < 0.5
-        || (i > 0 && od < 0.3)
-        || (j < s.len() && dlugosc - word_t(&s[j]) < 0.3)
-    {
+    if dlugosc - od < 0.5 || (i > 0 && od < 0.3) || (j < s.len() && dlugosc - word_t(&s[j]) < 0.3) {
         return None;
     }
     Some((i, j))
@@ -1086,21 +1058,12 @@ fn wydziel_za(b: &Dane, i: usize, j: usize, g: [f64; 4], big_w: f64, big_h: f64)
         }
         nb.insert("id".to_owned(), Dane::Str(format!("{b_id}{sufiks}")));
         nb.insert("start".to_owned(), Dane::Float(edytor::zaokraglij(d0 + od, 3)));
-        nb.insert(
-            "end".to_owned(),
-            b.get("end").cloned().unwrap_or(Dane::Null),
-        );
+        nb.insert("end".to_owned(), b.get("end").cloned().unwrap_or(Dane::Null));
         let mut slowa = Vec::new();
         for x in &s[a..z] {
             let mut w = x.clone();
-            w.set(
-                "t",
-                Dane::Float(edytor::zaokraglij(word_t(x) - od, 3)),
-            );
-            w.set(
-                "k",
-                Dane::Float(edytor::zaokraglij(f_or(x.get("k"), 0.0) - od, 3)),
-            );
+            w.set("t", Dane::Float(edytor::zaokraglij(word_t(x) - od, 3)));
+            w.set("k", Dane::Float(edytor::zaokraglij(f_or(x.get("k"), 0.0) - od, 3)));
             slowa.push(w);
         }
         linie_od_zera(&mut slowa);
@@ -1109,7 +1072,7 @@ fn wydziel_za(b: &Dane, i: usize, j: usize, g: [f64; 4], big_w: f64, big_h: f64)
     };
     let mut za = czesc(i, j, if i > 0 { "b" } else { "" });
     let x = 0.7f64.min(0.3f64.max((g[0] + g[2]) / 2.0));
-    let w = (if big_h > big_w { 0.94 } else { 0.7 }).min(2.0 * (x.min(1.0 - x) - 0.03));
+    let w = (if big_h > big_w { 0.94f64 } else { 0.7f64 }).min(2.0 * (x.min(1.0 - x) - 0.03));
     if let Some(Dane::List(slowa)) = za.get_mut("slowa") {
         for x_ in slowa.iter_mut() {
             x_.usun("glebia");
@@ -1136,10 +1099,7 @@ fn wydziel_za(b: &Dane, i: usize, j: usize, g: [f64; 4], big_w: f64, big_h: f64)
     let mut czesci = vec![za];
     if i > 0 {
         let mut przed = czesc(0, i, "");
-        przed.set(
-            "end",
-            Dane::Float(edytor::zaokraglij(za_start - 0.02, 3)),
-        );
+        przed.set("end", Dane::Float(edytor::zaokraglij(za_start - 0.02, 3)));
         przed.set("wyjscie", Dane::Str("ciecie".to_owned()));
         czesci.insert(0, przed);
     }
@@ -1245,11 +1205,7 @@ fn sledz_pkt(q: &Dane) -> Option<(f64, f64, f64)> {
     if l.len() < 3 {
         return None;
     }
-    Some((
-        f_or(l.first(), 0.0),
-        f_or(l.get(1), 0.0),
-        f_or(l.get(2), 0.0),
-    ))
+    Some((f_or(l.first(), 0.0), f_or(l.get(1), 0.0), f_or(l.get(2), 0.0)))
 }
 
 fn sledz_w(s: &[Dane], t: f64) -> (f64, f64) {
@@ -1349,10 +1305,7 @@ fn znaki(b: &Dane) -> usize {
 
 fn bez_ruchu_kamery(nb: &mut Dane, b: &Dane) {
     if b.get("kamera").is_none_or(|k| k.jako_dict().is_none()) {
-        nb.set(
-            "kamera",
-            Dane::slownik([("ruch", Dane::Str("brak".to_owned()))]),
-        );
+        nb.set("kamera", Dane::slownik([("ruch", Dane::Str("brak".to_owned()))]));
     }
 }
 
@@ -1362,20 +1315,11 @@ fn chwile_efektu(b: &Dane) -> Vec<f64> {
     let raw = ((end - start) / EFEKT_KROK) as i64 + 1;
     let n = raw.clamp(1, 16) as usize;
     (0..n)
-        .map(|i| {
-            edytor::zaokraglij(
-                start + f64::min(end - start - 0.02, i as f64 * EFEKT_KROK),
-                3,
-            )
-        })
+        .map(|i| edytor::zaokraglij(start + f64::min(end - start - 0.02, i as f64 * EFEKT_KROK), 3))
         .collect()
 }
 
-fn slad<F>(
-    b: &Dane,
-    opisy: &[Dane],
-    srodek: F,
-) -> (Option<[f64; 2]>, Vec<Dane>)
+fn slad<F>(b: &Dane, opisy: &[Dane], srodek: F) -> (Option<[f64; 2]>, Vec<Dane>)
 where
     F: Fn([f64; 4]) -> (f64, f64),
 {
@@ -1417,13 +1361,7 @@ where
     (Some([x0, y0]), slad)
 }
 
-fn pierscien_z_maski(
-    b: &Dane,
-    opisy: &[Dane],
-    big_w: f64,
-    big_h: f64,
-    opcje: &OpcjeEfektu,
-) -> Result<Dane, String> {
+fn pierscien_z_maski(b: &Dane, opisy: &[Dane], big_w: f64, _big_h: f64, opcje: &OpcjeEfektu) -> Result<Dane, String> {
     let g0 = opisy
         .iter()
         .filter(|o| o.get("glowa").is_some_and(Dane::prawda) && o.get("osoba").is_some_and(Dane::prawda))
@@ -1431,14 +1369,12 @@ fn pierscien_z_maski(
     let Some(g0) = g0 else {
         return Err("w bloku nie widać głowy osoby (maska.py opis)".to_owned());
     };
-    let (baza, slad) = slad(b, opisy, |g| {
-        ((g[0] + g[2]) / 2.0, g[1] + PIERSCIEN_Y * (g[3] - g[1]))
-    });
+    let (baza, slad) = slad(b, opisy, |g| ((g[0] + g[2]) / 2.0, g[1] + PIERSCIEN_Y * (g[3] - g[1])));
     let Some([bx, by]) = baza else {
         return Err("w bloku nie widać głowy osoby (maska.py opis)".to_owned());
     };
     let mut x = bx;
-    let mut y = by;
+    let y = by;
     let gw = g0[2] - g0[0];
     let mut w = PIERSCIEN_W.1.min(PIERSCIEN_W.0.max(PIERSCIEN_GLOWA * gw));
     w = 0.25f64.max(w.min(2.0 * (x.min(1.0 - x) - EFEKT_BRZEG)));
@@ -1459,8 +1395,7 @@ fn pierscien_z_maski(
     let rozmiar = edytor::zaokraglij(
         f64::min(
             1.0,
-            0.9 * (2.0 * std::f64::consts::PI / 3.0) * (d / 2.0)
-                / f64::max(1.0, najdl * ZNAK * LITERA * d),
+            0.9 * (2.0 * std::f64::consts::PI / 3.0) * (d / 2.0) / f64::max(1.0, najdl * ZNAK * LITERA * d),
         ),
         3,
     );
@@ -1503,13 +1438,7 @@ fn pierscien_z_maski(
     Ok(nb)
 }
 
-fn przejscie_z_maski(
-    b: &Dane,
-    opisy: &[Dane],
-    big_w: f64,
-    _big_h: f64,
-    opcje: &OpcjeEfektu,
-) -> Result<Dane, String> {
+fn przejscie_z_maski(b: &Dane, opisy: &[Dane], _big_w: f64, _big_h: f64, opcje: &OpcjeEfektu) -> Result<Dane, String> {
     let g0 = opisy
         .iter()
         .find(|o| o.get("glowa").is_some_and(Dane::prawda) && o.get("osoba").is_some_and(Dane::prawda));
@@ -1617,21 +1546,17 @@ fn kandydaci_efektow(plan: &Dane, opisy: &[Dane]) -> IndexMap<String, String> {
     for (i, b) in bloki.iter().enumerate() {
         let mid = (f_or(b.get("start"), 0.0) + f_or(b.get("end"), 0.0)) / 2.0;
         let o = po_t.get(&klucz_czasu(mid)).copied();
-        let obok_za = za.contains(&i)
-            || (i > 0 && za.contains(&(i - 1)))
-            || za.contains(&(i + 1));
+        let obok_za = za.contains(&i) || (i > 0 && za.contains(&(i - 1))) || za.contains(&(i + 1));
         if obok_za
-            || !o.is_some_and(|x| {
-                x.get("glowa").is_some_and(Dane::prawda) && x.get("osoba").is_some_and(Dane::prawda)
-            })
+            || !o.is_some_and(|x| x.get("glowa").is_some_and(Dane::prawda) && x.get("osoba").is_some_and(Dane::prawda))
             || b.ma_klucz("efekt")
             || znaki(b) > EFEKT_ZNAKI
             || !lista_ref(b.get("slowa")).iter().any(|w| word_waga(w) == 3)
         {
             continue;
         }
-        let e = energia_dane_slow(lista_ref(b.get("slowa")))
-            + 0.2 * (f_or(b.get("end"), 0.0) - f_or(b.get("start"), 0.0));
+        let e =
+            energia_dane_slow(lista_ref(b.get("slowa"))) + 0.2 * (f_or(b.get("end"), 0.0) - f_or(b.get("start"), 0.0));
         ok.push((e, i));
     }
     let limit = (bloki.len() / 20).max(1);
@@ -1933,7 +1858,7 @@ fn dobierz_palete(an: &Analiza, marka: Option<&str>) -> Result<Vec<String>, Blad
 
 fn rodzina(kolor: &str) -> Option<(&'static str, &'static str)> {
     let k = kolor.to_uppercase();
-    for (_, d, j, _, _) in KOLORY {
+    for (_, _, d, j, _) in KOLORY {
         if k == d.to_uppercase() || k == j.to_uppercase() {
             return Some((d, j));
         }
@@ -2080,10 +2005,7 @@ fn zmien_palete(plan: &Dane, nowa: &[String]) -> Dane {
         for b in bloki.iter_mut() {
             if let Some(Dane::List(slowa)) = b.get_mut("slowa") {
                 for w in slowa.iter_mut() {
-                    let klucz = w
-                        .get("kolor")
-                        .map(|v| v.tekst().to_uppercase())
-                        .unwrap_or_default();
+                    let klucz = w.get("kolor").map(|v| v.tekst().to_uppercase()).unwrap_or_default();
                     if let Some(nk) = mapa.get(&klucz) {
                         w.set("kolor", Dane::Str(nk.clone()));
                     }
@@ -2098,14 +2020,8 @@ fn zmien_palete(plan: &Dane, nowa: &[String]) -> Dane {
     plan
 }
 
-fn probki_kadru(
-    proj: &Dane,
-    plan: &Dane,
-    ile: i64,
-) -> Result<(Vec<Vec<u8>>, IndexMap<String, f64>), BladSkryptu> {
-    let cv = proj
-        .get("canvas")
-        .ok_or_else(|| brak_klucza("canvas"))?;
+fn probki_kadru(proj: &Dane, plan: &Dane, ile: i64) -> Result<(Vec<Vec<u8>>, IndexMap<String, f64>), BladSkryptu> {
+    let cv = proj.get("canvas").ok_or_else(|| brak_klucza("canvas"))?;
     let big_w = f_or(cv.get("w"), 0.0);
     let big_h = f_or(cv.get("h"), 0.0);
     let k = PALETA_BOK / big_w.max(big_h);
@@ -2125,9 +2041,7 @@ fn probki_kadru(
         if ile > 1 {
             let mut wybrane = Vec::new();
             for i in 0..ile {
-                let idx = edytor::zaokraglij_do_int(
-                    i as f64 * (chwile.len() as f64 - 1.0) / (ile as f64 - 1.0),
-                );
+                let idx = edytor::zaokraglij_do_int(i as f64 * (chwile.len() as f64 - 1.0) / (ile as f64 - 1.0));
                 if idx < 0 || idx as usize >= chwile.len() {
                     return Err(traceback("IndexError", "list index out of range"));
                 }
@@ -2222,10 +2136,7 @@ fn zbuduj_plan(
     akcent: Option<&str>,
     kamera: &str,
 ) -> Dane {
-    let mut slowa: Vec<Slowo> = slowa_in
-        .into_iter()
-        .filter(|w| !w.tekst.trim().is_empty())
-        .collect();
+    let mut slowa: Vec<Slowo> = slowa_in.into_iter().filter(|w| !w.tekst.trim().is_empty()).collect();
     ustaw_wagi(&mut slowa);
     let mut grupy = frazy(&slowa, ciecia, tempo_nazwa);
     for blok in &mut grupy {
@@ -2254,8 +2165,8 @@ fn zbuduj_plan(
         let strona = if i % 2 == 0 { 1.0 } else { -1.0 };
         let mut rot = 0.0;
         if uklad == "skos" {
-            rot = -strona
-                * (4.0 + rng(&[ziarno.to_string(), i.to_string(), "rot".to_owned()]) * skos_motywu(motyw, 5.0));
+            rot =
+                -strona * (4.0 + rng(&[ziarno.to_string(), i.to_string(), "rot".to_owned()]) * skos_motywu(motyw, 5.0));
         } else if (uklad == "kolumna" || uklad == "schodki") && skos_motywu(motyw, 0.0) >= 7.0 {
             rot = edytor::zaokraglij(
                 (rng(&[ziarno.to_string(), i.to_string(), "rot".to_owned()]) - 0.5) * 4.0,
@@ -2288,34 +2199,17 @@ fn zbuduj_plan(
         nb.insert("z".to_owned(), Dane::Float(glebia_bloku(blok, &uklad)));
         nb.insert(
             "wyjscie".to_owned(),
-            Dane::Str(
-                wyjscie(
-                    motyw,
-                    ciecie_po.is_some(),
-                    koniec - last_a,
-                    nast - koniec,
-                )
-                .to_owned(),
-            ),
+            Dane::Str(wyjscie(motyw, ciecie_po.is_some(), koniec - last_a, nast - koniec).to_owned()),
         );
         let mut slowa_d: Vec<Dane> = Vec::new();
         for (j, w) in blok.iter().enumerate() {
-            let mut tekst = w
-                .tekst
-                .trim_matches(|c| matches!(c, ' ' | ',' | ';' | ':'))
-                .to_owned();
+            let mut tekst = w.tekst.trim_matches(|c| matches!(c, ' ' | ',' | ';' | ':')).to_owned();
             if (tekst.ends_with('.') || tekst.ends_with('…')) && !tekst.ends_with("..") {
                 tekst = tekst.trim_end_matches(|c| c == '.' || c == '…').to_owned();
             }
             let mut x = IndexMap::new();
-            x.insert(
-                "t".to_owned(),
-                Dane::Float(edytor::zaokraglij(w.a - start, 3)),
-            );
-            x.insert(
-                "k".to_owned(),
-                Dane::Float(edytor::zaokraglij(w.b - start, 3)),
-            );
+            x.insert("t".to_owned(), Dane::Float(edytor::zaokraglij(w.a - start, 3)));
+            x.insert("k".to_owned(), Dane::Float(edytor::zaokraglij(w.b - start, 3)));
             x.insert("tekst".to_owned(), Dane::Str(tekst));
             x.insert("waga".to_owned(), Dane::Int(w.waga));
             x.insert("linia".to_owned(), Dane::Int(li[j]));
@@ -2324,12 +2218,7 @@ fn zbuduj_plan(
                 x.insert("glebia".to_owned(), Dane::Int(g));
             } else if blok.len() >= 4
                 && w.waga == 1
-                && rng(&[
-                    ziarno.to_string(),
-                    i.to_string(),
-                    j.to_string(),
-                    "glebia".to_owned(),
-                ]) < 0.25
+                && rng(&[ziarno.to_string(), i.to_string(), j.to_string(), "glebia".to_owned()]) < 0.25
             {
                 x.insert("glebia".to_owned(), Dane::Int(-1));
             }
@@ -2623,16 +2512,23 @@ fn znajdz_idx(bloki: &[Dane], id: &str) -> Option<usize> {
 }
 
 fn zastosuj(plan: &Dane, zmiany: &Dane, total: f64) -> Result<(Dane, Vec<String>), BladSkryptu> {
-    let zmiany_map = zmiany
-        .jako_dict()
-        .ok_or_else(|| traceback("AttributeError", format!("'{}' object has no attribute 'get'", typ_dane(zmiany))))?;
+    let zmiany_map = zmiany.jako_dict().ok_or_else(|| {
+        traceback(
+            "AttributeError",
+            format!("'{}' object has no attribute 'get'", typ_dane(zmiany)),
+        )
+    })?;
     let mut plan = plan.clone();
     let mut uwagi: Vec<String> = Vec::new();
     for k in ["motyw", "akcent"] {
-        if k == "motyw" && let Some(v) = zmiany_map.get(k) {
+        if k == "motyw"
+            && let Some(v) = zmiany_map.get(k)
+        {
             plan.set("motyw", v.clone());
         }
-        if k == "akcent" && let Some(v) = zmiany_map.get(k) {
+        if k == "akcent"
+            && let Some(v) = zmiany_map.get(k)
+        {
             plan.set("akcent", v.clone());
         }
     }
@@ -2736,14 +2632,8 @@ fn zastosuj(plan: &Dane, zmiany: &Dane, total: f64) -> Result<(Dane, Vec<String>
             let mut slowa_a = a.get("slowa").and_then(Dane::as_lista).cloned().unwrap_or_default();
             for w in lista_ref(b.get("slowa")) {
                 let mut nw = w.clone();
-                nw.set(
-                    "t",
-                    Dane::Float(edytor::zaokraglij(word_t(w) + d, 3)),
-                );
-                nw.set(
-                    "k",
-                    Dane::Float(edytor::zaokraglij(f_or(w.get("k"), 0.0) + d, 3)),
-                );
+                nw.set("t", Dane::Float(edytor::zaokraglij(word_t(w) + d, 3)));
+                nw.set("k", Dane::Float(edytor::zaokraglij(f_or(w.get("k"), 0.0) + d, 3)));
                 let linia = w.get("linia").map(|v| edytor::int_or(Some(v), 0)).unwrap_or(0) + li;
                 nw.set("linia", Dane::Int(linia));
                 slowa_a.push(nw);
@@ -2764,10 +2654,7 @@ fn zastosuj(plan: &Dane, zmiany: &Dane, total: f64) -> Result<(Dane, Vec<String>
         }
         let id_z = py_str(zd.get("blok"));
         let Some(idx) = znajdz_idx(&bloki, &id_z) else {
-            uwagi.push(format!(
-                "nie ma bloku {} (sprawdź `pokaz`)",
-                py_repr(zd.get("blok"))
-            ));
+            uwagi.push(format!("nie ma bloku {} (sprawdź `pokaz`)", py_repr(zd.get("blok"))));
             continue;
         };
         if zd.get("usun").is_some_and(Dane::prawda) {
@@ -2790,10 +2677,7 @@ fn zastosuj(plan: &Dane, zmiany: &Dane, total: f64) -> Result<(Dane, Vec<String>
             let ju = j as usize;
             let words = lista_ref(b_orig.get("slowa"));
             let d = word_t(&words[ju]);
-            let istniejace: HashSet<String> = bloki
-                .iter()
-                .filter_map(|b| b.get("id").map(Dane::tekst))
-                .collect();
+            let istniejace: HashSet<String> = bloki.iter().filter_map(|b| b.get("id").map(Dane::tekst)).collect();
             let mut nid: Option<String> = None;
             for c in "bcdefghijklmnopqrstuvwxyz".chars() {
                 let kand = format!("{}{c}", b_orig.get("id").map(Dane::tekst).unwrap_or_default());
@@ -2805,10 +2689,7 @@ fn zastosuj(plan: &Dane, zmiany: &Dane, total: f64) -> Result<(Dane, Vec<String>
             let Some(nid) = nid else {
                 return Err(traceback("StopIteration", ""));
             };
-            let li = words[ju]
-                .get("linia")
-                .map(|v| edytor::int_or(Some(v), 0))
-                .unwrap_or(0);
+            let li = words[ju].get("linia").map(|v| edytor::int_or(Some(v), 0)).unwrap_or(0);
             let mut nowy = IndexMap::new();
             if let Some(m) = b_orig.jako_dict() {
                 for (k, v) in m {
@@ -2823,14 +2704,8 @@ fn zastosuj(plan: &Dane, zmiany: &Dane, total: f64) -> Result<(Dane, Vec<String>
             let mut slowa_nowe = Vec::new();
             for w in &words[ju..] {
                 let mut nw = w.clone();
-                nw.set(
-                    "t",
-                    Dane::Float(edytor::zaokraglij(word_t(w) - d, 3)),
-                );
-                nw.set(
-                    "k",
-                    Dane::Float(edytor::zaokraglij(f_or(w.get("k"), 0.0) - d, 3)),
-                );
+                nw.set("t", Dane::Float(edytor::zaokraglij(word_t(w) - d, 3)));
+                nw.set("k", Dane::Float(edytor::zaokraglij(f_or(w.get("k"), 0.0) - d, 3)));
                 let linia = w.get("linia").map(|v| edytor::int_or(Some(v), 0)).unwrap_or(0);
                 nw.set("linia", Dane::Int((linia - li).max(0)));
                 slowa_nowe.push(nw);
@@ -2840,10 +2715,7 @@ fn zastosuj(plan: &Dane, zmiany: &Dane, total: f64) -> Result<(Dane, Vec<String>
             let slowa_przed: Vec<Dane> = words[..ju].to_vec();
             let b_mut = &mut bloki[idx];
             b_mut.set("slowa", Dane::List(slowa_przed));
-            b_mut.set(
-                "end",
-                Dane::Float(edytor::zaokraglij(nowy_start - 0.02, 3)),
-            );
+            b_mut.set("end", Dane::Float(edytor::zaokraglij(nowy_start - 0.02, 3)));
             let (r1, r2) = ruch_podzial(b_mut.get("kamera"), j);
             let (e1, e2) = efekt_podzial(b_mut.get("efekt"), d);
             if let Some(r) = r1.filter(Dane::prawda) {
@@ -2874,15 +2746,9 @@ fn zastosuj(plan: &Dane, zmiany: &Dane, total: f64) -> Result<(Dane, Vec<String>
                 };
                 if matches!(zv, Dane::Null) && matches!(k, "z" | "kamera" | "efekt") {
                     b.usun(k);
-                } else if k == "efekt"
-                    && zv.jako_dict().is_some()
-                    && b.get("efekt").and_then(Dane::jako_dict).is_some()
+                } else if k == "efekt" && zv.jako_dict().is_some() && b.get("efekt").and_then(Dane::jako_dict).is_some()
                 {
-                    let old = b
-                        .get("efekt")
-                        .and_then(Dane::jako_dict)
-                        .cloned()
-                        .unwrap_or_default();
+                    let old = b.get("efekt").and_then(Dane::jako_dict).cloned().unwrap_or_default();
                     let new = zv.jako_dict().cloned().unwrap_or_default();
                     let old_rodzaj = old.get("rodzaj").cloned().unwrap_or(Dane::Null);
                     let new_rodzaj = new.get("rodzaj").cloned().unwrap_or_else(|| old_rodzaj.clone());
@@ -2999,10 +2865,7 @@ fn zastosuj(plan: &Dane, zmiany: &Dane, total: f64) -> Result<(Dane, Vec<String>
             && !zb
                 .and_then(|z| z.jako_dict())
                 .is_some_and(|m| ["x", "y", "w"].iter().any(|k| m.contains_key(*k)))
-            && !b
-                .get("efekt")
-                .and_then(|e| e.get("sledz"))
-                .is_some_and(Dane::prawda)
+            && !b.get("efekt").and_then(|e| e.get("sledz")).is_some_and(Dane::prawda)
             && zb_ef
                 .and_then(|e| e.jako_dict())
                 .and_then(|m| m.get("rodzaj"))
@@ -3036,17 +2899,15 @@ fn zastosuj(plan: &Dane, zmiany: &Dane, total: f64) -> Result<(Dane, Vec<String>
 
 fn cmd_plan(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     let proj = projekt::load(film)?;
-    let cv = proj
-        .get("canvas")
-        .ok_or_else(|| brak_klucza("canvas"))?
-        .clone();
+    let cv = proj.get("canvas").ok_or_else(|| brak_klucza("canvas"))?.clone();
     let total = projekt::total(&proj);
     let stary = edytor::normalize_typo(proj.get("typo"), total);
     let stary_len = lista_ref(stary.get("bloki")).len();
     let nowy = arg_flaga(pola, "nowy");
     if stary_len > 0 && !nowy {
         return Err(BladSkryptu::SystemExit(format!(
-            "projekt ma już plan typografii ({stary_len} bloków, może z poprawkami właściciela): popraw go (typografia.py pokaz {film} → popraw), od nowa tylko na wyraźną prośbę: --nowy"
+            "projekt ma już plan typografii ({stary_len} bloków, może z poprawkami właściciela): popraw go (typografia.py pokaz {} → popraw), od nowa tylko na wyraźną prośbę: --nowy",
+            film.display()
         )));
     }
     let (slowa, ciecia) = slowa_osi(&proj, true)?;
@@ -3083,12 +2944,7 @@ fn cmd_plan(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> 
     if !bez_maski {
         let chwile_s: String = lista_ref(plan.get("bloki"))
             .iter()
-            .map(|b| {
-                format!(
-                    "{:.3}",
-                    (f_or(b.get("start"), 0.0) + f_or(b.get("end"), 0.0)) / 2.0
-                )
-            })
+            .map(|b| format!("{:.3}", (f_or(b.get("start"), 0.0) + f_or(b.get("end"), 0.0)) / 2.0))
             .collect::<Vec<_>>()
             .join(",");
         if let Some(raw) = maska_opis(film, &chwile_s) {
@@ -3106,15 +2962,7 @@ fn cmd_plan(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> 
             plan = uloz_z_maska(&plan, &opisy, big_w, big_h, total, 1.0 / 6.0)?;
             if efekty {
                 let wybor = kandydaci_efektow(&plan, &opisy);
-                let (p2, uw) = efekty_z_maska(
-                    film,
-                    &plan,
-                    &wybor,
-                    big_w,
-                    big_h,
-                    total,
-                    &OpcjeEfektu::default(),
-                )?;
+                let (p2, uw) = efekty_z_maska(film, &plan, &wybor, big_w, big_h, total, &OpcjeEfektu::default())?;
                 plan = p2;
                 for u in uw {
                     eprintln!("uwaga: {u}");
@@ -3130,10 +2978,7 @@ fn cmd_plan(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> 
         Some(p.split(',').map(|x| x.trim().to_uppercase()).collect())
     } else if !klatki.is_empty() {
         let an = analiza_kadru(&klatki);
-        Some(dobierz_palete(
-            &an,
-            akcent.as_deref().filter(|s| !s.is_empty()),
-        )?)
+        Some(dobierz_palete(&an, akcent.as_deref().filter(|s| !s.is_empty()))?)
     } else {
         None
     };
@@ -3152,10 +2997,7 @@ fn cmd_plan(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> 
     }
     projekt::save(film, &mut proj)?;
     let bloki = lista_ref(plan.get("bloki"));
-    let n_slow: usize = bloki
-        .iter()
-        .map(|b| lista_ref(b.get("slowa")).len())
-        .sum();
+    let n_slow: usize = bloki.iter().map(|b| lista_ref(b.get("slowa")).len()).sum();
     let motyw_plan = plan.get("motyw").map(Dane::tekst).unwrap_or_default();
     let mut linia = format!(
         "Typografia: {} bloków, {} słów, motyw {} · cięcia: {}",
@@ -3205,7 +3047,10 @@ fn cmd_plan(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> 
     }
     println!("{linia}");
     println!(
-        "Dalej: typografia.py pokaz {film} → popraw według znaczenia → typografia.py sprawdz {film} → arkusz → projekt.py render {film}"
+        "Dalej: typografia.py pokaz {} → popraw według znaczenia → typografia.py sprawdz {} → arkusz → projekt.py render {}",
+        film.display(),
+        film.display(),
+        film.display()
     );
     Ok(0)
 }
@@ -3251,9 +3096,7 @@ fn cmd_pokaz(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
         let mut lin: BTreeMap<i64, Vec<String>> = BTreeMap::new();
         for (j, w) in lista_ref(b.get("slowa")).iter().enumerate() {
             let linia = w.get("linia").map(|v| edytor::int_or(Some(v), 0)).unwrap_or(0);
-            lin.entry(linia)
-                .or_default()
-                .push(format!("{j}:{}", opis_slowa(w)));
+            lin.entry(linia).or_default().push(format!("{j}:{}", opis_slowa(w)));
         }
         let mut extra = String::new();
         let rot = f_or(b.get("rot"), 0.0);
@@ -3275,25 +3118,16 @@ fn cmd_pokaz(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
             extra.push_str(&format!(" z {:.2}", edytor::kamera_z(b)));
         }
         let id_b = b.get("id").map(Dane::tekst).unwrap_or_default();
-        let ruch = b
-            .get("kamera")
-            .filter(|x| x.prawda())
-            .or_else(|| ruchy.get(&id_b));
+        let ruch = b.get("kamera").filter(|x| x.prawda()).or_else(|| ruchy.get(&id_b));
         extra.push_str(&opis_ruchu(b, ruch));
-        let lin_s: String = lin
-            .values()
-            .map(|v| v.join(" "))
-            .collect::<Vec<_>>()
-            .join(" / ");
+        let lin_s: String = lin.values().map(|v| v.join(" ")).collect::<Vec<_>>().join(" / ");
         let start = f_or(b.get("start"), 0.0);
         let end = f_or(b.get("end"), 0.0);
         let uklad = b.get("uklad").map(Dane::tekst).unwrap_or_default();
         let x = f_or(b.get("x"), 0.0);
         let y = f_or(b.get("y"), 0.0);
         let w = f_or(b.get("w"), 0.0);
-        println!(
-            "{id_b} {start:6.2}–{end:6.2} {uklad:<8} x{x:.2} y{y:.2} w{w:.2}{extra}  |  {lin_s}"
-        );
+        println!("{id_b} {start:6.2}–{end:6.2} {uklad:<8} x{x:.2} y{y:.2} w{w:.2}{extra}  |  {lin_s}");
     }
     println!(
         "\nWaga: [0] małe słowo funkcyjne, [1] zwykłe, [2] ważne (większe), [3] uderzenie (największe, kolor z palety, jedno na blok, około co trzeci blok)."
@@ -3308,7 +3142,9 @@ fn cmd_pokaz(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
             "Efekt: PIERŚCIEŃ krąży wokół głowy (x, y = środek koła, w = średnica), PRZEJŚCIE idzie przez osobę (x = szew w osi ciała); parametry: \"efekt\": {{…}} w zmiany.json, miejsce z maski: typografia.py efekt."
         );
     }
-    println!("Poprawki według znaczenia (skill typografia-edit): zmiany.json → typografia.py popraw <film> zmiany.json");
+    println!(
+        "Poprawki według znaczenia (skill typografia-edit): zmiany.json → typografia.py popraw <film> zmiany.json"
+    );
     Ok(0)
 }
 
@@ -3320,25 +3156,17 @@ fn cmd_popraw(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu
     let tekst = match przenosne::czytaj_tekst(&zmiany_p, Kodowanie::Utf8, 10) {
         Ok(t) => t,
         Err(e) => {
-            return Err(BladSkryptu::SystemExit(format!(
-                "nie mogę odczytać {zmiany_arg}: {e}"
-            )));
+            return Err(BladSkryptu::SystemExit(format!("nie mogę odczytać {zmiany_arg}: {e}")));
         }
     };
     let zmiany_val = match parsuj_json(&tekst) {
         Ok(v) => v,
         Err(e) => {
-            return Err(BladSkryptu::SystemExit(format!(
-                "nie mogę odczytać {zmiany_arg}: {e}"
-            )));
+            return Err(BladSkryptu::SystemExit(format!("nie mogę odczytać {zmiany_arg}: {e}")));
         }
     };
     let zmiany = edytor::dane_z_json(&zmiany_val);
-    let (plan, mut uwagi) = zastosuj(
-        &edytor::normalize_typo(proj.get("typo"), total),
-        &zmiany,
-        total,
-    )?;
+    let (plan, mut uwagi) = zastosuj(&edytor::normalize_typo(proj.get("typo"), total), &zmiany, total)?;
     proj.set("typo", plan.clone());
     projekt::save(film, &mut proj)?;
     let tyl = lista_ref(plan.get("bloki"))
@@ -3429,10 +3257,7 @@ fn cmd_paleta(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu
     if let Some(stara) = stara {
         let mut tmp = nowy_plan.clone();
         tmp.set("paleta", stara);
-        let nowa_pal: Vec<String> = lista_ref(nowy_plan.get("paleta"))
-            .iter()
-            .map(Dane::tekst)
-            .collect();
+        let nowa_pal: Vec<String> = lista_ref(nowy_plan.get("paleta")).iter().map(Dane::tekst).collect();
         nowy_plan = zmien_palete(&tmp, &nowa_pal);
     }
     let plan = edytor::normalize_typo(Some(&nowy_plan), total);
@@ -3474,7 +3299,9 @@ fn cmd_paleta(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu
     ));
     println!("{linia}");
     println!(
-        "Dalej: typografia.py arkusz {film} → oceń kolory na klatkach → projekt.py render {film}"
+        "Dalej: typografia.py arkusz {} → oceń kolory na klatkach → projekt.py render {}",
+        film.display(),
+        film.display()
     );
     Ok(0)
 }
@@ -3496,10 +3323,7 @@ fn cmd_kamera(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu
             Some(Dane::Dict(m)) => m.clone(),
             _ => {
                 let mut m = IndexMap::new();
-                m.insert(
-                    "styl".to_owned(),
-                    Dane::Str(kamera_motywu(&motyw).to_owned()),
-                );
+                m.insert("styl".to_owned(), Dane::Str(kamera_motywu(&motyw).to_owned()));
                 m.insert("przyslona".to_owned(), Dane::Float(KAMERA_PRZYSLONA));
                 m.insert("ostrosc".to_owned(), Dane::Str("napis".to_owned()));
                 m
@@ -3559,16 +3383,17 @@ fn cmd_kamera(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu
             format!(" ({lista})")
         }
     );
-    println!("Dalej: typografia.py sprawdz {film} → arkusz → projekt.py render {film}");
+    println!(
+        "Dalej: typografia.py sprawdz {} → arkusz → projekt.py render {}",
+        film.display(),
+        film.display()
+    );
     Ok(0)
 }
 
 fn cmd_efekt(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     let mut proj = projekt::load(film)?;
-    let cv = proj
-        .get("canvas")
-        .ok_or_else(|| brak_klucza("canvas"))?
-        .clone();
+    let cv = proj.get("canvas").ok_or_else(|| brak_klucza("canvas"))?.clone();
     let total = projekt::total(&proj);
     let plan = edytor::normalize_typo(proj.get("typo"), total);
     let blok_id = arg_tekst(pola, "blok").ok_or_else(|| brak_klucza("blok"))?;
@@ -3579,7 +3404,8 @@ fn cmd_efekt(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
         .find(|x| x.get("id").and_then(Dane::as_str) == Some(blok_id.as_str()))
     else {
         return Err(BladSkryptu::SystemExit(format!(
-            "nie ma bloku {blok_id} (numery: typografia.py pokaz {film})"
+            "nie ma bloku {blok_id} (numery: typografia.py pokaz {})",
+            film.display()
         )));
     };
     if rodzaj != "brak" && b.get("warstwa").is_some_and(|x| x.rowny_str("tyl")) {
@@ -3589,10 +3415,7 @@ fn cmd_efekt(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
         );
     }
     if rodzaj != "brak" && znaki(b) > EFEKT_ZNAKI {
-        let tekst: Vec<String> = lista_ref(b.get("slowa"))
-            .iter()
-            .map(word_tekst)
-            .collect();
+        let tekst: Vec<String> = lista_ref(b.get("slowa")).iter().map(word_tekst).collect();
         eprintln!(
             "uwaga: „{}” ma {} znaków (efekt czyta się do {}): podziel blok i daj efekt mocnej części",
             tekst.join(" "),
@@ -3633,10 +3456,7 @@ fn cmd_efekt(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
         println!("{blok_id}: bez efektu");
         return Ok(if rodzaj == "brak" { 0 } else { 1 });
     }
-    let za = sylwetki(
-        film,
-        &Dane::slownik([("bloki", Dane::List(vec![nb.clone()]))]),
-    );
+    let za = sylwetki(film, &Dane::slownik([("bloki", Dane::List(vec![nb.clone()]))]));
     let rozmiar = f_or(nb.get("rozmiar"), 1.0);
     println!(
         "{}:{} · x {:.2} y {:.2} w {:.2}{}{}",
@@ -3656,7 +3476,11 @@ fn cmd_efekt(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
             " · BEZ SYLWETEK (maska niedostępna): tył napisu pójdzie po twarzy"
         }
     );
-    println!("Dalej: typografia.py sprawdz {film} → arkusz → projekt.py render {film}");
+    println!(
+        "Dalej: typografia.py sprawdz {} → arkusz → projekt.py render {}",
+        film.display(),
+        film.display()
+    );
     Ok(if za > 0 { 0 } else { 1 })
 }
 
@@ -3706,9 +3530,7 @@ fn chwile_arkusza(plan: &Dane, ile: i64) -> Result<Vec<f64>, BladSkryptu> {
     if ile > 1 {
         let mut wynik = Vec::with_capacity(ile as usize);
         for i in 0..ile {
-            let idx = edytor::zaokraglij_do_int(
-                i as f64 * (t.len() as f64 - 1.0) / (ile as f64 - 1.0),
-            );
+            let idx = edytor::zaokraglij_do_int(i as f64 * (t.len() as f64 - 1.0) / (ile as f64 - 1.0));
             if idx < 0 || idx as usize >= t.len() {
                 return Err(traceback("IndexError", "list index out of range"));
             }
@@ -3727,9 +3549,7 @@ fn blok_wzorcowy(plan: &Dane) -> Result<Dane, BladSkryptu> {
     for b in bloki {
         let slowa = lista_ref(b.get("slowa"));
         let wagi: HashSet<i64> = slowa.iter().map(word_waga).collect();
-        let reczne = slowa
-            .iter()
-            .any(|w| w.ma_klucz("kroj") || w.ma_klucz("styl"));
+        let reczne = slowa.iter().any(|w| w.ma_klucz("kroj") || w.ma_klucz("styl"));
         let warstwa_tyl = b.get("warstwa").is_some_and(|x| x.rowny_str("tyl"));
         let key = (
             if !warstwa_tyl { 1u8 } else { 0u8 },
@@ -3769,10 +3589,7 @@ fn cmd_arkusz(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu
     }
     let out = match arg_tekst(pola, "out").filter(|s| !s.is_empty()) {
         Some(s) => sciezka(&s),
-        None => edytor::z_nazwa(
-            film,
-            &format!("{}.typografia.jpg", edytor::rdzen_sciezki(film)),
-        ),
+        None => edytor::z_nazwa(film, &format!("{}.typografia.jpg", edytor::rdzen_sciezki(film))),
     };
     let ile = arg_i64(pola, "ile").unwrap_or(12);
     let chwile = chwile_arkusza(&plan, ile)?;
@@ -3823,8 +3640,9 @@ fn cmd_style(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
     };
     let Some(b) = b else {
         return Err(BladSkryptu::SystemExit(format!(
-            "nie ma bloku {} (numery: typografia.py pokaz {film})",
-            blok_arg.unwrap_or_default()
+            "nie ma bloku {} (numery: typografia.py pokaz {})",
+            blok_arg.unwrap_or_default(),
+            film.display()
         )));
     };
     let mut jeden = plan.clone();
@@ -3895,12 +3713,7 @@ fn strefy_kontroli(w: i64, h: i64, platforma: &str) -> Value {
     Value::Array(out)
 }
 
-fn kontrola(
-    film: &Path,
-    proj: &Dane,
-    plan: &Dane,
-    platforma: &str,
-) -> Result<Value, BladSkryptu> {
+fn kontrola(film: &Path, proj: &Dane, plan: &Dane, platforma: &str) -> Result<Value, BladSkryptu> {
     let cv = proj.get("canvas").cloned().unwrap_or_else(Dane::pusty);
     let cw = f_or(cv.get("w"), 0.0);
     let ch = f_or(cv.get("h"), 0.0);
@@ -3967,12 +3780,8 @@ fn kontrola(
 }
 
 fn ma_flage_arkusz(argv: &[String]) -> bool {
-    argv.iter().any(|a| {
-        a.len() >= 3
-            && a.starts_with("--")
-            && !a.contains('=')
-            && "--arkusz".starts_with(a.as_str())
-    })
+    argv.iter()
+        .any(|a| a.len() >= 3 && a.starts_with("--") && !a.contains('=') && "--arkusz".starts_with(a.as_str()))
 }
 
 fn arkusz_arg(pola: &Map<String, Value>, argv: &[String]) -> Option<String> {
@@ -4039,9 +3848,7 @@ fn cmd_sprawdz(film: &Path, pola: &Map<String, Value>, argv: &[String]) -> Resul
         if problemy.is_empty() {
             println!("  bez problemów: napisy w kadrze, nie stykają się, za osobą czytelne");
         } else {
-            println!(
-                "Popraw: zmiany.json → typografia.py popraw (albo w edytorze HQ), potem sprawdz jeszcze raz."
-            );
+            println!("Popraw: zmiany.json → typografia.py popraw (albo w edytorze HQ), potem sprawdz jeszcze raz.");
         }
     }
     let arkusz = arkusz_arg(pola, argv);
@@ -4082,12 +3889,7 @@ fn cmd_sprawdz(film: &Path, pola: &Map<String, Value>, argv: &[String]) -> Resul
 
 const BEZ_RECENZJI: [&str; 4] = ["pokaz", "arkusz", "style", "sprawdz"];
 
-fn uruchom_polecenie(
-    cmd: &str,
-    film: &Path,
-    pola: &Map<String, Value>,
-    argv: &[String],
-) -> Result<i32, BladSkryptu> {
+fn uruchom_polecenie(cmd: &str, film: &Path, pola: &Map<String, Value>, argv: &[String]) -> Result<i32, BladSkryptu> {
     match cmd {
         "plan" => cmd_plan(film, pola),
         "sylwetki" => cmd_sylwetki(film, pola),

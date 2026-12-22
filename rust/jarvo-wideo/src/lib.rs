@@ -16,7 +16,6 @@ pub mod kolor_math;
 pub mod maska;
 pub mod montaz;
 pub mod napisy;
-pub mod typografia;
 pub mod narzedzia;
 mod proces;
 pub mod projekt;
@@ -24,6 +23,7 @@ mod py;
 pub mod retime;
 mod tor;
 pub mod twarze;
+pub mod typografia;
 pub mod util;
 pub mod wideo_lib;
 
