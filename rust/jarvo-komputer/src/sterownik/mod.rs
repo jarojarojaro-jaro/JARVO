@@ -15,7 +15,7 @@ use jarvo_rdzen::komputer_cdp::{BladCdp, Oczekiwanie, Przegladarka, Sluchacz};
 use serde_json::{json, Map, Value};
 
 mod stale;
-pub use stale::*;
+pub(crate) use stale::*;
 
 mod cele;
 mod okna;
@@ -700,7 +700,6 @@ impl Sterownik {
         let mut ruch = false;
         let teraz = czas();
         let kiedy;
-        let powiadom;
         {
             let mut podglad = zamek(&self.podglad);
             if podglad.get("tryb").and_then(Value::as_str) == Some("zrzuty") {
@@ -713,7 +712,8 @@ impl Sterownik {
                 }
                 None => false,
             };
-            powiadom = okno_pasuje && prawda(p.get("data").unwrap_or(&Value::Null));
+            let powiadom =
+                okno_pasuje && prawda(p.get("data").unwrap_or(&Value::Null));
             if powiadom {
                 let nr = podglad.get("nr").and_then(Value::as_u64).unwrap_or(0) + 1;
                 let okno_nr = okno.as_ref().map(|o| o.nr).unwrap_or(0);

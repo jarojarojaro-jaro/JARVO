@@ -419,7 +419,10 @@ impl Sterownik {
             .get("targetInfo")
             .cloned()
             .unwrap_or_else(|| json!({}));
-        let typ = info.get("type").and_then(Value::as_str);
+        let typ = info
+            .get("type")
+            .and_then(Value::as_str)
+            .map(str::to_owned);
         let sesja = match p
             .get("sessionId")
             .and_then(Value::as_str)
@@ -428,7 +431,7 @@ impl Sterownik {
             Some(s) => s.to_owned(),
             None => return,
         };
-        if typ == Some("page") && rodzic.is_none() {
+        if typ.as_deref() == Some("page") && rodzic.is_none() {
             let url = tekst_lub_pusty(info.get("url"));
             if url.starts_with("devtools:") || url.starts_with("chrome-extension:") {
                 return;
@@ -465,7 +468,7 @@ impl Sterownik {
                 }
                 self.nowe_okno.notify_all();
             }
-        } else if typ == Some("iframe") {
+        } else if typ.as_deref() == Some("iframe") {
             let rodzic_str = rodzic.unwrap_or("");
             let rodzic_opt = if rodzic_str.is_empty() {
                 None
@@ -483,7 +486,7 @@ impl Sterownik {
                 stan.sesje_ramek
                     .insert(sesja.clone(), (okno.nr, target_id, rodzic_str.to_owned()));
             }
-        } else if typ != Some("page") {
+        } else if typ.as_deref() != Some("page") {
             let s = sesja.clone();
             self.uruchom_w_tle(move |st| st.pusc(&s));
             return;
