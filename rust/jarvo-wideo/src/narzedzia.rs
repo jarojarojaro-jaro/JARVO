@@ -848,7 +848,8 @@ pub fn node_dostepny() -> bool {
 
 pub fn wymagaj_playwright(_skrypt: &str, _flaga: &str, komunikat: &str, dopisek: &str) -> Result<(), BladSkryptu> {
     // W Ruście nie importujemy Pythona: warunkiem jest node z playwright w ROOT/node (to instaluje `instaluj html`),
-    // a bez niego ten sam komunikat co `narzedzia.py wymagaj_playwright`.
+    // a bez niego ten sam komunikat co `narzedzia.py wymagaj_playwright`. Chrome sprawdza dopiero start przeglądarki
+    // (`wymagaj_przegladarki`), tak jak Python (import playwright przechodzi bez Chrome).
     let node_ok = node_dostepny();
     let playwright_ok = NODE.join("node_modules").join("playwright").exists();
     if !node_ok || !playwright_ok {
@@ -856,7 +857,7 @@ pub fn wymagaj_playwright(_skrypt: &str, _flaga: &str, komunikat: &str, dopisek:
             "{komunikat}: python3 $HERMES_HOME/scripts/narzedzia.py instaluj html{dopisek}"
         )));
     }
-    wymagaj_przegladarki().map(|_| ())
+    Ok(())
 }
 
 pub fn wymagaj_modulow(_skrypt: &str, _flaga: &str, _moduly: &[&str]) -> bool {
