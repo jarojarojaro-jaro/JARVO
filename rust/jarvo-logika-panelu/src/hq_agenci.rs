@@ -370,10 +370,11 @@ pub struct Agenci {
 }
 
 type Odcisk = (u64, Option<u64>);
+type PlikiAgentow = (PathBuf, PathBuf, bool);
 type ListaAgentow = (Klucz, Odcisk, Arc<Vec<Value>>);
 
 /// Ostatnia lista każdej pary plików w tym procesie: panel tworzy `Agenci` w wielu trasach, a plik floty czyta raz.
-static LISTY: LazyLock<Mutex<HashMap<(PathBuf, PathBuf, bool), ListaAgentow>>> = LazyLock::new(Mutex::default);
+static LISTY: LazyLock<Mutex<HashMap<PlikiAgentow, ListaAgentow>>> = LazyLock::new(Mutex::default);
 
 impl Agenci {
     pub fn nowy(fleet_json: PathBuf, agenci_json: PathBuf) -> Self {
