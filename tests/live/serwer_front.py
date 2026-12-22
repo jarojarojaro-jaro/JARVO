@@ -645,6 +645,8 @@ def front(korzen: Path, etykieta: str, wyniki: Path, dane: Path) -> None:
     zrzuty.mkdir(parents=True, exist_ok=True)
     inst = _instalacja(korzen)
     meta = json.loads((dane.parent / "dane-meta.json").read_text(encoding="utf-8"))
+    # Instalator zostawił uruchomiony serwis i otwarte state.db; zatrzymujemy przed podmianą danych.
+    inst.jarvo_cmd("down", czas=120)
     _skopiuj_dane(dane, korzen)
     # atrapa i model profilu jarvo
     port = wolny_port()

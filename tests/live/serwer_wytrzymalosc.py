@@ -172,6 +172,7 @@ def wytrzymalosc(korzen: Path, wyniki: Path, czas_s: float, klienci: int, rozmow
              "sse": {"polaczenia": 0, "zdarzenia": 0, "bajty": 0, "bledy": 0},
              "pamiec": [], "wyslane": {}, "problemy": [], "zdarzenia": []}
     try:
+        inst.jarvo_cmd("down", czas=120)
         SF._hermes_config(inst, "model.provider", "custom")
         SF._hermes_config(inst, "model.base_url", f"http://127.0.0.1:{port}/p/jarvo/v1")
         SF._hermes_config(inst, "model.default", "atrapa")
