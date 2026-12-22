@@ -38,7 +38,7 @@ firmy → `kanban_block(kind="needs_input")` z propozycją; identyfikatora aplik
 1. **Plan** `out/PLAN.md` (szablon: `references/plan.md`): cel, użytkownik, mapa ekranów (najwyżej 5 zakładek),
    na każdym ekranie dane i stany, **funkcje ponad stronę** (Apple 4.2: powiadomienia, offline, aparat, karta),
    dane i backend, konta, płatności, powiadomienia (kiedy i po co), miary sukcesu. Teksty roboczo z `[SZKIC]`.
-2. **Profil zgodności** `out/zgodnosc.yaml` (`@@PY@@ "$HERMES_HOME/scripts/zgodnosc.py" szablon`): logowanie, płatności,
+2. **Profil zgodności** `out/zgodnosc.yaml` (`jarvo skrypt zgodnosc szablon`): logowanie, płatności,
    treści użytkowników, AI, uprawnienia z polskim powodem (≥ 40 znaków, z przykładem użycia), reklamy, dzieci, tablet,
    branża, konto Google. `zgodnosc.py sprawdz out/zgodnosc.yaml --md out/ZGODNOSC.md` bez błędów, zanim powstanie kod.
 3. **Konfiguracja** `out/aplikacja.yaml` (`jarvo skrypt aplikacja konfiguracja`): `bundle` z odwróconej

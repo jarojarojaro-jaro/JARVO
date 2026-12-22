@@ -33,7 +33,7 @@ Android, symulator iOS). „Szablonowa” aplikacja nie przechodzi: to nie tylko
    --trasy …` (wszystkie ekrany z planu). Ocena bez świeżych zrzutów nie istnieje.
 2. **Testy wrogie, warstwa web (zawsze):** `jarvo skrypt bramka wrogie <app> --trasy …`
    (mały ekran, tryb ciemny z axe, brak sieci, długie polskie słowa, ograniczony ruch, nieznany adres, konsola).
-3. **Warstwa Android (gdy jest urządzenie):** `@@PY@@ "$HERMES_HOME/scripts/urzadzenie.py" status`; jest →
+3. **Warstwa Android (gdy jest urządzenie):** `jarvo skrypt urzadzenie status`; jest →
    `urzadzenie.py wrogie <pakiet albo exp://…> <app>/out/jakosc/wrogie-android` (duża czcionka, mały ekran, ciemny,
    offline, odebrane uprawnienia, „wstecz”, śmierć procesu, świeża instalacja; awarie z logów). Kod 3 = nie ma
    urządzenia: zapisz to jako „niezmierzone”, nie zgaduj. Telefon to często prywatny telefon właściciela: skrypt

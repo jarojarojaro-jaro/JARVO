@@ -902,7 +902,7 @@ mod zgodnosc {
                 if props.get(prop).is_some_and(prawdziwa) {
                     continue;
                 }
-                let wartosc = if uprawnienia.iter().any(|x| x.as_str() == u.as_str()) {
+                let wartosc = if uprawnienia.iter().any(|x| x == u) {
                     match powody.get(u) {
                         Some(p) if !p.is_empty() => Value::String(p.clone()),
                         _ => Value::Bool(false),

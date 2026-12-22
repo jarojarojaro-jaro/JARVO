@@ -778,7 +778,7 @@ mod poczekalnia {
                         .is_some_and(|w| BLOKUJE.contains(&w))
                 });
                 let mut obj = Map::new();
-                obj.insert("agent".to_owned(), Value::String(agent));
+                obj.insert("agent".to_owned(), Value::String(agent.clone()));
                 obj.insert("id".to_owned(), id);
                 obj.insert("akcja".to_owned(), akcja);
                 obj.insert("skill".to_owned(), skill);
