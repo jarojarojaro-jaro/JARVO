@@ -184,6 +184,58 @@ INSP_CACHE = {
     "home/.cache/jarvo-wideo/inspiracje/athemeroy-f0728e6fd1e5.csv": INSP_ATH.encode(),
 }
 
+SPEC_GRAM = json.dumps({
+    "grammar": "wykresy", "duration": 6, "fps": 30, "width": 1920, "height": 1080,
+    "data": {"title": "Firma A wydaje na badania najwięcej", "unit": "nakłady na badania, mln zł",
+             "source": "Źródło: dane przykładowe", "badge": "dane przykładowe",
+             "chart": "bar", "upDown": "us", "decimals": 0,
+             "series": [{"label": "A", "value": 120}, {"label": "B", "value": 86}]},
+    "cues": [{"at": 0, "kind": "title"}, {"at": 1, "kind": "bar"},
+             {"at": 3.5, "kind": "highlight", "data": {"index": 0}, "text": "najwięcej"}],
+}, ensure_ascii=False).encode()
+SPEC_GRAM_ZLE = json.dumps({
+    "grammar": "nie-ma", "duration": -2, "fps": 0,
+    "cues": [{"kind": "title"}, "zły cue", {"at": 9, "kind": "bar", "text": "中文"}],
+    "data": {"title": "x" * 100, "series": [{"label": "A", "value": 5}]},
+}, ensure_ascii=False).encode()
+SPEC_GRAM_OS = json.dumps({
+    "grammar": "historyjka", "od": 0, "do": 2.5, "fps": 30, "width": 320, "height": 180,
+    "postac": {"skora": "#f0c", "linia": "#111", "wlosy": "#222", "koszulka": "#3af", "spodnie": "#333",
+               "buty": "#444"},
+    "data": {"title": "Test"},
+    "cues": [{"slowo": "Dzień", "kind": "point", "text": "Poprosiłem AI", "sub": "Popraw!"},
+             {"slowo": "film*", "nth": 1, "kind": "insert", "text": "40 plików",
+              "data": {"hit": 1.2, "app": "Asystent"}},
+             {"at": 2.0, "kind": "react"}],
+}, ensure_ascii=False).encode()
+OS_CZASU = json.dumps({
+    "zdania": [{"slowa": [
+        {"start": 0.2, "end": 0.5, "tekst": "Dzień"},
+        {"start": 0.5, "end": 0.9, "tekst": "dobry"},
+        {"start": 1.0, "end": 1.4, "tekst": "film"},
+    ]}],
+    "chwile": {"u1": 1.2, "r2": 2.0},
+    "lektor": "lektor.wav",
+}, ensure_ascii=False).encode()
+ZS_CFG = json.dumps({
+    "canvas": {"preset": "pion", "duration": 8, "fps": 30},
+    "theme": {"preset": "jarvo-ciemny", "colors": {"ak": "#123456"}},
+    "meta": {"title": "Test schematu"},
+    "credit": {"text": "Źródło: dane przykładowe"},
+    "machines": [{"id": "serwer", "label": "Serwer"}],
+    "nodes": [{"id": "a", "label": "Serwer"}, {"id": "b", "label": "Klient"}],
+    "edges": [{"from": "a", "to": "b"}],
+}, ensure_ascii=False).encode()
+ZS_CFG_BEZ = json.dumps({
+    "canvas": {"preset": "nie-ma"},
+    "theme": {"preset": "jarvo-jasny", "font": "\"Inter\", \"DejaVu Sans\", sans-serif", "colors": {"ak": "#000"}},
+    "nodes": [{"id": "a", "label": "A"}],
+}, ensure_ascii=False).encode()
+ZS_TPL = (
+    "<!doctype html><html><head><meta charset=\"utf-8\"><title>Test</title>\n"
+    "<!--LIVE_CONFIG-->\n</head><body><div id=\"stage\"></div></body></html>\n"
+).encode()
+
 
 def przypadki():
     yield ("narzedzia", [], {}, b"")
@@ -370,3 +422,39 @@ def przypadki():
     yield ("inspiracje", [], INSP_CACHE, b"")
     yield ("inspiracje", ["nieznany-rodzaj"], INSP_CACHE, b"")
     yield ("inspiracje", ["ujecia"], {}, b"")
+    yield ("gramatyka", ["lista"], {}, b"")
+    yield ("gramatyka", ["lista", "--json"], {}, b"")
+    yield ("gramatyka", ["szablon", "wykresy"], {}, b"")
+    yield ("gramatyka", ["szablon", "wykresy", "--format", "9:16", "-o", "spec.json"], {}, b"")
+    yield ("gramatyka", ["szablon", "t3_finance_chart", "-o", "s.json"], {}, b"")
+    yield ("gramatyka", ["szablon", "nie-ma"], {}, b"")
+    yield ("gramatyka", ["szablon", "wykresy", "-o", "jest.json"], {"jest.json": b"{}"}, b"")
+    yield ("gramatyka", ["szablon", "wykresy", "-o", "jest.json", "--nadpisz"], {"jest.json": b"{}"}, b"")
+    yield ("gramatyka", ["sprawdz", "spec.json"], {"spec.json": SPEC_GRAM}, b"")
+    yield ("gramatyka", ["sprawdz", "zle.json"], {"zle.json": SPEC_GRAM_ZLE}, b"")
+    yield ("gramatyka", ["sprawdz", "os.json", "--os", "os_czasu.json"],
+           {"os.json": SPEC_GRAM_OS, "os_czasu.json": OS_CZASU, "lektor.wav": _wav()}, b"")
+    yield ("gramatyka", ["sprawdz", "os.json"],
+           {"os.json": SPEC_GRAM_OS, "os_czasu.json": OS_CZASU, "lektor.wav": _wav()}, b"")
+    yield ("gramatyka", ["sprawdz", "brak.json"], {}, b"")
+    yield ("gramatyka", ["sprawdz", "zly.json"], {"zly.json": b"{nie json"}, b"")
+    yield ("gramatyka", ["strona", "spec.json"], {"spec.json": SPEC_GRAM}, b"")
+    yield ("gramatyka", ["strona", "os.json"],
+           {"os.json": SPEC_GRAM_OS, "os_czasu.json": OS_CZASU, "lektor.wav": _wav()}, b"")
+    yield ("gramatyka", ["render", "spec.json"], {"spec.json": SPEC_GRAM}, b"")
+    yield ("gramatyka", ["render", "spec.json", "--alfa", "-o", "klip.mp4"], {"spec.json": SPEC_GRAM}, b"")
+    yield ("gramatyka", ["wzor", "prowadzacy"], {}, b"")
+    yield ("gramatyka", ["wzor", "nie-ma"], {}, b"")
+    yield ("zywy_schemat", ["formaty"], {}, b"")
+    yield ("zywy_schemat", ["strona", "cfg.json", "--szablon", "tpl.html", "-o", "out.html"],
+           {"cfg.json": ZS_CFG, "tpl.html": ZS_TPL}, b"")
+    yield ("zywy_schemat", ["strona", "cfg.json", "--szablon", "tpl.html", "-o", "out.html"],
+           {"cfg.json": ZS_CFG_BEZ, "tpl.html": ZS_TPL}, b"")
+    yield ("zywy_schemat", ["strona", "cfg.json", "--szablon", "tpl.html"],
+           {"cfg.json": ZS_CFG, "tpl.html": ZS_TPL}, b"")
+    yield ("zywy_schemat", ["strona", "cfg.json", "--szablon", "tpl.html", "-o", "out.html"],
+           {"cfg.json": ZS_CFG, "tpl.html": b"<html><body>bez znacznika</body></html>"}, b"")
+    yield ("zywy_schemat", ["strona", "zly.json", "--szablon", "tpl.html"],
+           {"zly.json": b"{nie json", "tpl.html": ZS_TPL}, b"")
+    yield ("zywy_schemat", ["strona", "brak.json", "--szablon", "tpl.html"], {"tpl.html": ZS_TPL}, b"")
+    yield ("zywy_schemat", ["strona", "cfg.json"], {"cfg.json": ZS_CFG}, b"")
