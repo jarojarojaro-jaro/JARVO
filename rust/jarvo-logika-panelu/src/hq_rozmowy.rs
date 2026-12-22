@@ -11,6 +11,7 @@ pub use crate::hq_agenci::WZOR_PROFILU;
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -30,6 +31,9 @@ use jarvo_fundament::json::{
 };
 use jarvo_fundament::system;
 use jarvo_fundament::{sen_z_przerwaniem, sqlite};
+
+use crate::hq_pamiec::{PamiecBajtow, rozmiar};
+use crate::hq_scalanie::{Wiersz, WpisyOsi};
 
 /// Kursor listy wątków: `(aktywnosc_at, id, strefa_przypietych)`.
 pub type KursorListy = (f64, String, i64);
@@ -970,58 +974,53 @@ pub fn plik_0600<O: Otoczenie>(sciezka: &Path, k: &mut Kontekst<'_, O>) -> Resul
     }
 }
 
-/// Wpis pamięci odczytu (surowe wiersze i zdekodowana lista).
+/// Bajty wpisów wątków trzymane w pamięci odczytu, liczone przed spakowaniem (`WpisyOsi`); zostaje z nich ok. 1/5.
+const PAMIEC_WPISOW: usize = 32 << 20;
+/// Bajty przebiegów wątków trzymane w pamięci odczytu.
+const PAMIEC_PRZEBIEGOW: usize = 16 << 20;
+
+/// Wpisy wątku z ostatniego odczytu.
 #[derive(Debug, Clone)]
-struct Pamiec {
+struct OdczytWpisow {
     wersja: WersjaDanych,
-    surowe: Arc<Vec<Vec<Wartosc>>>,
-    lista: Wiersze,
+    /// Skrót surowych wierszy.
+    skrot: u64,
+    osi: Arc<WpisyOsi>,
 }
 
-/// Wiersze odczytu współdzielone z pamięcią: ta sama wersja bazy daje ten sam obiekt, bez kopii rozmowy.
-pub type Wiersze = Arc<Vec<Value>>;
-
-/// Odczyt wpisu pamięci po kluczu (współdzielony, żeby zwolnić blokadę przed SQL).
-fn pamiec_znajdz<K, O>(
-    k: &mut Kontekst<'_, O>,
-    pamiec: &Mutex<Vec<(K, Pamiec)>>,
-    pasuje: impl Fn(&K) -> bool,
-) -> Result<Option<Pamiec>, O::Blad>
-where
-    O: Otoczenie,
-{
-    let g = zablokuj_mutex(pamiec, k.przerwanie)?;
-    Ok(g.iter().find(|(k_, _)| pasuje(k_)).map(|(_, p)| p.clone()))
+/// Przebiegi wątku z ostatniego odczytu; `skroty` idą po kolei z `lista`.
+#[derive(Debug, Clone)]
+struct OdczytPrzebiegow {
+    wersja: WersjaDanych,
+    skroty: Arc<Vec<SkrotPrzebiegu>>,
+    lista: PrzebiegiOsi,
 }
 
-/// Zapis wpisu pamięci: zachowuje zdekodowaną listę, gdy surowe wiersze się nie zmieniły, i wypycha najstarszy.
-fn pamiec_zapisz<K, O>(
-    k: &mut Kontekst<'_, O>,
-    pamiec: &Mutex<Vec<(K, Pamiec)>>,
-    klucz: K,
-    pasuje: impl Fn(&K) -> bool,
-    wersja: WersjaDanych,
-    stary: Option<Pamiec>,
-    surowe: Vec<Vec<Wartosc>>,
-    zbuduj: impl FnOnce() -> Wiersze,
-) -> Result<Wiersze, O::Blad>
-where
-    O: Otoczenie,
-{
-    let (surowe, lista) = match stary {
-        Some(j) if *j.surowe == surowe => (j.surowe, j.lista),
-        _ => (Arc::new(surowe), zbuduj()),
-    };
-    let nowa = Pamiec { wersja, surowe, lista };
-    let zwrot = nowa.lista.clone();
-    let mut g = zablokuj_mutex(pamiec, k.przerwanie)?;
-    g.retain(|(k_, _)| !pasuje(k_));
-    g.push((klucz, nowa));
-    while g.len() > 8 {
-        g.remove(0);
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SkrotPrzebiegu {
+    wiersz: u64,
+    /// Sam znak kroków (`ZNAK_KROKOW`).
+    kroki: u64,
+}
+
+fn skrot_wartosci<'a>(wartosci: impl IntoIterator<Item = &'a Wartosc>) -> u64 {
+    let mut h = DefaultHasher::new();
+    for w in wartosci {
+        std::mem::discriminant(w).hash(&mut h);
+        match w {
+            Wartosc::Null => {}
+            Wartosc::Int(i) => i.hash(&mut h),
+            Wartosc::Real(f) => f.to_bits().hash(&mut h),
+            Wartosc::Text(t) => t.hash(&mut h),
+            Wartosc::Blob(b) => b.hash(&mut h),
+        }
     }
-    Ok(zwrot)
+    h.finish()
 }
+
+/// Przebiegi osi współdzielone z pamięcią: ta sama wersja bazy daje ten sam obiekt, a po zmianie nowe są tylko
+/// zmienione wiersze.
+pub type PrzebiegiOsi = Arc<Vec<Wiersz>>;
 
 /// Repozytorium `rozmowy.db`: jedno połączenie piszące, pula odczytu, migracje i pamięć odczytu.
 pub struct Rozmowy<B: Baza> {
@@ -1033,8 +1032,8 @@ pub struct Rozmowy<B: Baza> {
     zapisy: AtomicU64,
     wolne: Mutex<Vec<B>>,
     wersja_pol: Mutex<Option<(Identyfikator, u64, B)>>,
-    pamiec_osi: Mutex<Vec<(String, Pamiec)>>,
-    pamiec_wpisow: Mutex<Vec<((String, i64), Pamiec)>>,
+    pamiec_osi: Mutex<PamiecBajtow<String, OdczytPrzebiegow>>,
+    pamiec_wpisow: Mutex<PamiecBajtow<(String, i64), OdczytWpisow>>,
 }
 
 impl<B: Baza> fmt::Debug for Rozmowy<B> {
@@ -1099,8 +1098,8 @@ impl<B: Baza> Rozmowy<B> {
             zapisy: AtomicU64::new(0),
             wolne: Mutex::new(Vec::new()),
             wersja_pol: Mutex::new(None),
-            pamiec_osi: Mutex::new(Vec::new()),
-            pamiec_wpisow: Mutex::new(Vec::new()),
+            pamiec_osi: Mutex::new(PamiecBajtow::nowa(PAMIEC_PRZEBIEGOW)),
+            pamiec_wpisow: Mutex::new(PamiecBajtow::nowa(PAMIEC_WPISOW)),
         })
     }
 
@@ -1478,6 +1477,24 @@ impl<B: Baza> Rozmowy<B> {
 fn wiersz_z_wyniku(tabela: &str, wynik: &Wynik, idx: usize) -> Map<String, Value> {
     let wartosci = wynik.wiersze.get(idx).map(|v| v.as_slice()).unwrap_or(&[]);
     wiersz_z_wartosci(tabela, &wynik.kolumny, wartosci)
+}
+
+fn wpisy_z_wyniku(wynik: &Wynik) -> Vec<Value> {
+    (0..wynik.wiersze.len())
+        .rev()
+        .map(|i| Value::Object(wiersz_z_wyniku("wpisy", wynik, i)))
+        .collect()
+}
+
+/// Przebieg osi z wyniku: bez pustych pól i znaku kroków, w mapie bez zapasu (wątek ma ich tysiące).
+fn wiersz_osi(wynik: &Wynik, idx: usize, kroki: Option<Value>) -> Value {
+    let caly = wiersz_z_wyniku("przebiegi", wynik, idx);
+    let zostaje = |(k, v): &(String, Value)| !v.is_null() && !ZNAK_KROKOW.contains(&k.as_str());
+    let mut pola: Vec<(String, Value)> = caly.into_iter().filter(zostaje).collect();
+    pola.extend(kroki.map(|k| ("kroki".to_owned(), k)));
+    let mut p = Map::with_capacity(pola.len());
+    p.extend(pola);
+    Value::Object(p)
 }
 
 fn mapa_raw_z_wyniku(wynik: &Wynik, idx: usize) -> Map<String, Value> {
@@ -2701,89 +2718,67 @@ impl<B: Baza> Rozmowy<B> {
         }
     }
 
-    /// `wpisy`: sprawdzenie pamięci (bez SQL).
-    pub fn wpisy_pamiec_sprawdz<O: Otoczenie<Baza = B, Blad = B::Blad>>(
-        &self,
-        k: &mut Kontekst<'_, O>,
-        wid: &str,
-        lim: i64,
-        wersja: &WersjaDanych,
-    ) -> Result<Option<Wiersze>, O::Blad> {
-        let Some(p) = pamiec_znajdz(k, &self.pamiec_wpisow, |k_| k_.0.as_str() == wid && k_.1 == lim)? else {
-            return Ok(None);
-        };
-        if p.wersja == *wersja {
-            Ok(Some(p.lista))
-        } else {
-            Ok(None)
-        }
+    fn wpisy_ostatnie(&self, baza: &B, wid: &str, lim: i64) -> Result<Wynik, B::Blad> {
+        baza.zapytanie(
+            "SELECT * FROM wpisy WHERE watek_id = ? ORDER BY seq DESC LIMIT ?",
+            &[Wartosc::Text(wid.to_owned()), Wartosc::Int(lim)],
+        )
     }
 
-    /// `wpisy` bez granic czasu: zapytanie i aktualizacja pamięci.
-    pub fn wpisy_odczyt<O: Otoczenie<Baza = B, Blad = B::Blad>>(
+    /// Wpisy wątku dla osi: ta sama wersja bazy i te same wiersze dają ten sam obiekt, bez zapytania i kopii.
+    pub fn wpisy_osi<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         baza: &B,
         wid: &str,
         lim: i64,
         wersja: Option<&WersjaDanych>,
-    ) -> Result<Wiersze, O::Blad> {
-        let stary = if wersja.is_some() {
-            pamiec_znajdz(k, &self.pamiec_wpisow, |k_| k_.0.as_str() == wid && k_.1 == lim)?
-        } else {
-            None
+    ) -> Result<Arc<WpisyOsi>, O::Blad> {
+        let klucz = (wid.to_owned(), lim.max(1));
+        let stary = match wersja {
+            Some(_) => zablokuj_mutex(&self.pamiec_wpisow, k.przerwanie)?
+                .pobierz(&klucz)
+                .cloned(),
+            None => None,
         };
-        let wynik = baza.zapytanie(
-            "SELECT * FROM wpisy WHERE watek_id = ? ORDER BY seq DESC LIMIT ?",
-            &[Wartosc::Text(wid.to_owned()), Wartosc::Int(lim)],
-        )?;
-        let zbuduj = |wynik: &Wynik| -> Wiersze {
-            let mut lista = Vec::with_capacity(wynik.wiersze.len());
-            for i in (0..wynik.wiersze.len()).rev() {
-                lista.push(Value::Object(wiersz_z_wyniku("wpisy", wynik, i)));
-            }
-            Arc::new(lista)
+        if let Some(j) = &stary
+            && Some(&j.wersja) == wersja
+        {
+            return Ok(j.osi.clone());
+        }
+        let wynik = self.wpisy_ostatnie(baza, wid, klucz.1)?;
+        let skrot = skrot_wartosci(wynik.wiersze.iter().flatten());
+        let osi = match stary {
+            Some(j) if j.skrot == skrot => j.osi,
+            _ => Arc::new(WpisyOsi::nowe(wpisy_z_wyniku(&wynik))),
         };
-        let Some(wersja) = wersja else {
-            return Ok(zbuduj(&wynik));
-        };
-        let surowe = wynik.wiersze.clone();
-        let klucz = (wid.to_owned(), lim);
-        pamiec_zapisz(
-            k,
-            &self.pamiec_wpisow,
-            klucz,
-            |k_| k_.0.as_str() == wid && k_.1 == lim,
-            *wersja,
-            stary,
-            surowe,
-            || zbuduj(&wynik),
-        )
+        if let Some(wersja) = wersja {
+            let odczyt = OdczytWpisow {
+                wersja: *wersja,
+                skrot,
+                osi: osi.clone(),
+            };
+            let bajty = osi.bajty();
+            zablokuj_mutex(&self.pamiec_wpisow, k.przerwanie)?.zapisz(klucz, odczyt, bajty);
+        }
+        Ok(osi)
     }
 
-    /// `wpisy`: pamięć odczytu albo zapytanie (wiązanie woła przed `_odczyt`, żeby spoczynek nie otwierał połączenia).
-    pub fn wpisy<O: Otoczenie<Baza = B, Blad = B::Blad>>(
+    /// `wpisy`: ostatnie wpisy wątku od najstarszego, opcjonalnie w granicach czasu.
+    pub fn wpisy(
         &self,
-        k: &mut Kontekst<'_, O>,
         baza: &B,
         wid: &str,
         przed_at: Option<f64>,
         po_at: Option<f64>,
         limit: i64,
-        wersja: Option<&WersjaDanych>,
-    ) -> Result<Wiersze, O::Blad> {
+    ) -> Result<Vec<Value>, B::Blad> {
         let lim = limit.max(1);
         if przed_at.is_none() && po_at.is_none() {
-            if let Some(w) = wersja
-                && let Some(lista) = self.wpisy_pamiec_sprawdz(k, wid, lim, w)?
-            {
-                return Ok(lista);
-            }
-            self.wpisy_odczyt(k, baza, wid, lim, wersja)
-        } else {
-            let lista = self.wpisy_granice(baza, wid, przed_at, po_at, lim)?;
-            Ok(Arc::new(lista.into_iter().map(Value::Object).collect()))
+            return Ok(wpisy_z_wyniku(&self.wpisy_ostatnie(baza, wid, lim)?));
         }
+        let lista = self.wpisy_granice(baza, wid, przed_at, po_at, lim)?;
+        Ok(lista.into_iter().map(Value::Object).collect())
     }
 
     /// `wpisy` z granicami czasu (`przed_at` / `po_at`).
@@ -3123,52 +3118,24 @@ impl<B: Baza> Rozmowy<B> {
         )
     }
 
-    /// `przebiegi_osi`: sprawdzenie pamięci (bez SQL).
-    pub fn przebiegi_osi_pamiec_sprawdz<O: Otoczenie<Baza = B, Blad = B::Blad>>(
-        &self,
-        k: &mut Kontekst<'_, O>,
-        wid: &str,
-        wersja: &WersjaDanych,
-    ) -> Result<Option<Wiersze>, O::Blad> {
-        let Some(p) = pamiec_znajdz(k, &self.pamiec_osi, |k_| k_.as_str() == wid)? else {
-            return Ok(None);
-        };
-        if p.wersja == *wersja {
-            Ok(Some(p.lista))
-        } else {
-            Ok(None)
-        }
-    }
-
-    /// `przebiegi_osi`: pamięć odczytu albo wąski odczyt.
+    /// Przebiegi wątku dla osi: pola `POLA_OSI` bez pustych, `payload` tylko w dopiskach, `kroki` jako zapis JSON.
     pub fn przebiegi_osi<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
         baza: &B,
         wid: &str,
         wersja: Option<&WersjaDanych>,
-    ) -> Result<Wiersze, O::Blad> {
-        if let Some(w) = wersja
-            && let Some(lista) = self.przebiegi_osi_pamiec_sprawdz(k, wid, w)?
-        {
-            return Ok(lista);
-        }
-        self.przebiegi_osi_odczyt(k, baza, wid, wersja)
-    }
-
-    /// `przebiegi_osi`: odczyt wąski (payload tylko w dopiskach) i pamięć.
-    pub fn przebiegi_osi_odczyt<O: Otoczenie<Baza = B, Blad = B::Blad>>(
-        &self,
-        k: &mut Kontekst<'_, O>,
-        baza: &B,
-        wid: &str,
-        wersja: Option<&WersjaDanych>,
-    ) -> Result<Wiersze, O::Blad> {
-        let stary = if wersja.is_some() {
-            pamiec_znajdz(k, &self.pamiec_osi, |k_| k_.as_str() == wid)?
-        } else {
-            None
+    ) -> Result<PrzebiegiOsi, O::Blad> {
+        let klucz = wid.to_owned();
+        let stary = match wersja {
+            Some(_) => zablokuj_mutex(&self.pamiec_osi, k.przerwanie)?.pobierz(&klucz).cloned(),
+            None => None,
         };
+        if let Some(j) = &stary
+            && Some(&j.wersja) == wersja
+        {
+            return Ok(j.lista.clone());
+        }
         let info = baza.zapytanie("PRAGMA table_info(przebiegi)", &[])?;
         let mut kolumny = Vec::new();
         for i in 0..info.wiersze.len() {
@@ -3179,81 +3146,87 @@ impl<B: Baza> Rozmowy<B> {
         let Some(sql) = sql_przebiegow_osi(&kolumny) else {
             let wynik = baza.zapytanie(
                 "SELECT * FROM przebiegi WHERE watek_id = ? ORDER BY utworzony_at, id",
-                &[Wartosc::Text(wid.to_owned())],
+                &[Wartosc::Text(klucz)],
             )?;
             return Ok(Arc::new(
                 (0..wynik.wiersze.len())
-                    .map(|i| Value::Object(wiersz_z_wyniku("przebiegi", &wynik, i)))
+                    .map(|i| Arc::new(Value::Object(wiersz_z_wyniku("przebiegi", &wynik, i))))
                     .collect(),
             ));
         };
-        let wynik = baza.zapytanie(&sql, &[Wartosc::Text(wid.to_owned())])?;
-        let mut kroki = self.kroki_osi(baza, &wynik, stary.as_ref())?;
-        let mut zbuduj = || -> Wiersze {
-            Arc::new(
-                (0..wynik.wiersze.len())
-                    .map(|i| {
-                        let mut p = wiersz_z_wyniku("przebiegi", &wynik, i);
-                        p.remove(ZNAK_KROKOW[0]);
-                        p.remove(ZNAK_KROKOW[1]);
-                        let id = p.get("id").and_then(Value::as_str).unwrap_or_default();
-                        let k = kroki.remove(id).unwrap_or(Value::Null);
-                        p.insert("kroki".to_owned(), k);
-                        Value::Object(p)
-                    })
-                    .collect(),
-            )
+        let wynik = baza.zapytanie(&sql, &[Wartosc::Text(klucz.clone())])?;
+        let (lista, skroty) = self.przebiegi_z_wyniku(baza, &wynik, stary.as_ref())?;
+        let (lista, skroty) = match stary {
+            Some(j) if *j.skroty == skroty => (j.lista, j.skroty),
+            _ => (Arc::new(lista), Arc::new(skroty)),
         };
-        let Some(wersja) = wersja else {
-            return Ok(zbuduj());
-        };
-        let surowe = wynik.wiersze.clone();
-        pamiec_zapisz(
-            k,
-            &self.pamiec_osi,
-            wid.to_owned(),
-            |k_| k_.as_str() == wid,
-            *wersja,
-            stary,
-            surowe,
-            zbuduj,
-        )
+        if let Some(wersja) = wersja {
+            let bajty = lista.iter().map(|w| rozmiar(w)).sum();
+            let odczyt = OdczytPrzebiegow {
+                wersja: *wersja,
+                skroty,
+                lista: lista.clone(),
+            };
+            zablokuj_mutex(&self.pamiec_osi, k.przerwanie)?.zapisz(klucz, odczyt, bajty);
+        }
+        Ok(lista)
     }
 
-    /// Kroki przebiegów osi po id: z poprzedniego odczytu, gdy ich znak (`ZNAK_KROKOW`) jest ten sam, reszta z bazy.
-    fn kroki_osi(&self, baza: &B, wynik: &Wynik, stary: Option<&Pamiec>) -> Result<HashMap<String, Value>, B::Blad> {
-        let kolumna = |nazwa: &str| wynik.kolumny.iter().position(|k| k == nazwa);
-        let (Some(id), Some(bajty), Some(at)) = (kolumna("id"), kolumna(ZNAK_KROKOW[0]), kolumna(ZNAK_KROKOW[1]))
-        else {
-            return Ok(HashMap::new());
-        };
-        let znane: HashMap<String, (&Vec<Wartosc>, &Value)> = stary
+    /// Wiersze osi: niezmienione z poprzedniego odczytu, reszta z wyniku; kroki tylko tam, gdzie zmienił się ich znak.
+    fn przebiegi_z_wyniku(
+        &self,
+        baza: &B,
+        wynik: &Wynik,
+        stary: Option<&OdczytPrzebiegow>,
+    ) -> Result<(Vec<Wiersz>, Vec<SkrotPrzebiegu>), B::Blad> {
+        let znaki = ZNAK_KROKOW.map(|n| wynik.indeks(n));
+        let skroty: Vec<SkrotPrzebiegu> = wynik
+            .wiersze
             .iter()
-            .flat_map(|p| p.surowe.iter().zip(p.lista.iter()))
-            .filter(|(w, _)| w.len() == wynik.kolumny.len())
-            .filter_map(|(w, p)| Some((wartosc_tekst(w.get(id)?), (w, p))))
+            .map(|w| SkrotPrzebiegu {
+                wiersz: skrot_wartosci(w),
+                kroki: skrot_wartosci(znaki.iter().flatten().filter_map(|i| w.get(*i))),
+            })
             .collect();
-        let mut kroki = HashMap::with_capacity(wynik.wiersze.len());
+        let id = wynik.indeks("id").unwrap_or(0);
+        let znane: HashMap<&str, (SkrotPrzebiegu, &Wiersz)> = stary
+            .iter()
+            .flat_map(|p| p.skroty.iter().zip(p.lista.iter()))
+            .filter_map(|(s, w)| Some((w.get("id")?.as_str()?, (*s, w))))
+            .collect();
+        let mut nowe_kroki = HashMap::new();
         let mut brak = Vec::new();
-        for w in &wynik.wiersze {
+        for (w, s) in wynik.wiersze.iter().zip(&skroty) {
             let nr = wartosc_tekst(&w[id]);
-            match znane.get(&nr) {
-                Some((stare, p)) if stare[bajty] == w[bajty] && stare[at] == w[at] => {
-                    kroki.insert(nr, p.get("kroki").cloned().unwrap_or(Value::Null));
+            match znane.get(nr.as_str()) {
+                Some((stary, p)) if stary.kroki == s.kroki => {
+                    if stary.wiersz != s.wiersz
+                        && let Some(k) = p.get("kroki")
+                    {
+                        nowe_kroki.insert(nr, k.clone());
+                    }
                 }
                 _ => brak.push(Value::String(nr)),
             }
         }
         if !brak.is_empty() {
             let doczytane = baza.zapytanie(SQL_KROKOW_OSI, &[Wartosc::Text(Value::Array(brak).to_string())])?;
-            for i in 0..doczytane.wiersze.len() {
-                let mut p = wiersz_z_wyniku("przebiegi", &doczytane, i);
-                if let (Some(Value::String(nr)), Some(k)) = (p.remove("id"), p.remove("kroki")) {
-                    kroki.insert(nr, k);
+            for w in doczytane.wiersze {
+                if let [Wartosc::Text(nr), Wartosc::Text(k)] = &w[..] {
+                    nowe_kroki.insert(nr.clone(), Value::String(k.clone()));
                 }
             }
         }
-        Ok(kroki)
+        let lista = (wynik.wiersze.iter().zip(&skroty).enumerate())
+            .map(|(i, (w, s))| {
+                let nr = wartosc_tekst(&w[id]);
+                match znane.get(nr.as_str()) {
+                    Some((stary, p)) if stary == s => Wiersz::clone(p),
+                    _ => Arc::new(wiersz_osi(wynik, i, nowe_kroki.remove(&nr))),
+                }
+            })
+            .collect();
+        Ok((lista, skroty))
     }
 
     /// `karty_watku`: surowe wiersze kart wątku.
@@ -4586,39 +4559,22 @@ mod testy {
             json!(2)
         );
         let wersja = z_ot!(&mut ot, |k| db.wersja_danych(k)).unwrap().unwrap();
-        let p1 = z_ot!(&mut ot, |k| db.wpisy_odczyt(
-            k,
-            db.polaczenie(),
-            &wid,
-            10,
-            Some(&wersja)
-        ))
-        .unwrap();
-        assert_eq!(p1.len(), 2);
-        assert!(
-            z_ot!(&mut ot, |k| db.wpisy_pamiec_sprawdz(k, &wid, 10, &wersja))
-                .unwrap()
-                .is_some()
-        );
-        let p2 = z_ot!(&mut ot, |k| db.wpisy_odczyt(
-            k,
-            db.polaczenie(),
-            &wid,
-            10,
-            Some(&wersja)
-        ))
-        .unwrap();
-        assert_eq!(p2, p1);
-        assert!(Arc::ptr_eq(&p2, &p1), "bez zmian w bazie nic się nie kopiuje");
+        let p1 = z_ot!(&mut ot, |k| db.wpisy_osi(k, db.polaczenie(), &wid, 10, Some(&wersja))).unwrap();
+        assert_eq!(p1.lista.len(), 2);
         assert_eq!(
-            z_ot!(&mut ot, |k| db.wpisy_odczyt(
-                k,
-                db.polaczenie(),
-                &wid,
-                10,
-                Some(&wersja)
-            ))
-            .unwrap()[0]["tekst"],
+            *p1.lista[1],
+            json!({"id": e2["id"], "tryb": "jarvo", "dane": {"typ": "dolaczyl"}})
+        );
+        let nastepna = WersjaDanych {
+            dv: wersja.dv + 1,
+            ..wersja
+        };
+        for w in [&wersja, &nastepna] {
+            let p2 = z_ot!(&mut ot, |k| db.wpisy_osi(k, db.polaczenie(), &wid, 10, Some(w))).unwrap();
+            assert!(Arc::ptr_eq(&p2, &p1), "bez zmian we wpisach nic się nie kopiuje");
+        }
+        assert_eq!(
+            db.wpisy(db.polaczenie(), &wid, None, None, 10).unwrap()[0]["tekst"],
             json!("@web ala")
         );
         let p = z_ot!(&mut ot, |k| db.dodaj_przebieg(
@@ -4653,13 +4609,9 @@ mod testy {
         let os1 = z_ot!(&mut ot, |k| db.przebiegi_osi(k, db.polaczenie(), &wid, Some(&wersja))).unwrap();
         assert_eq!(os1.len(), 1);
         assert_eq!(os1[0]["payload"], json!({}));
-        assert!(
-            z_ot!(&mut ot, |k| db.przebiegi_osi_pamiec_sprawdz(k, &wid, &wersja))
-                .unwrap()
-                .is_some()
-        );
+        assert!(os1[0].as_object().unwrap().values().all(|v| !v.is_null()));
         let os2 = z_ot!(&mut ot, |k| db.przebiegi_osi(k, db.polaczenie(), &wid, Some(&wersja))).unwrap();
-        assert_eq!(os2, os1);
+        assert!(Arc::ptr_eq(&os2, &os1));
         let kolumny = db.polaczenie().zapytanie("PRAGMA table_info(przebiegi)", &[]).unwrap();
         let nazwy: Vec<String> = (0..kolumny.wiersze.len())
             .filter_map(|i| kolumny.kolumna(i, "name").map(wartosc_tekst))
@@ -4704,14 +4656,12 @@ mod testy {
                     ],
                 )
                 .unwrap();
-            let os = z_ot!(&mut ot, |k| db.przebiegi_osi_odczyt(
-                k,
-                db.polaczenie(),
-                &wid,
-                Some(&wersja)
-            ))
-            .unwrap();
-            assert_eq!(os[0]["kroki"], serde_json::from_str::<Value>(zapis).unwrap());
+            let wersja = WersjaDanych {
+                dv: wersja.dv + 1 + nr as i64,
+                ..wersja
+            };
+            let os = z_ot!(&mut ot, |k| db.przebiegi_osi(k, db.polaczenie(), &wid, Some(&wersja))).unwrap();
+            assert_eq!(os[0]["kroki"], json!(zapis));
             assert!(os[0].get("kroki_at").is_none() && os[0].get("kroki_bajty").is_none());
         }
         z_ot!(&mut ot, |k| db.zamknij(k)).unwrap();

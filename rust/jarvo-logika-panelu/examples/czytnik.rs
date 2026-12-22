@@ -34,8 +34,7 @@ fn main() {
                     if n == 200 {
                         out += &format!(
                             "{:?}\n",
-                            cz.szczegoly(p, wpis, k["id"].as_str().unwrap())
-                                .map(|s| s.wartosc.to_string())
+                            cz.szczegoly(p, wpis, k["id"].as_str().unwrap()).map(|s| s.to_string())
                         );
                     }
                 }

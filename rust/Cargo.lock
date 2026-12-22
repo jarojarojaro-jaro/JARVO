@@ -1338,11 +1338,11 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "fancy-regex 0.21.0",
+ "flate2",
  "getrandom 0.2.17",
  "indexmap",
  "jarvo-fundament",
  "libc",
- "memchr",
  "regex",
  "rusqlite",
  "serde",

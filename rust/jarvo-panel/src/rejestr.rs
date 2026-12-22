@@ -5607,7 +5607,7 @@ impl Rejestr {
         let Ok(db) = self.db() else {
             return false;
         };
-        let lista = z_k(|k| db.wpisy(k, db.polaczenie(), &wid, None, Some(od), 200, None)).unwrap_or_default();
+        let lista = db.wpisy(db.polaczenie(), &wid, None, Some(od), 200).unwrap_or_default();
         let mut cytat = String::new();
         for w in lista.iter().rev() {
             let adresaci: Vec<Value> = w.get("adresaci").and_then(Value::as_array).cloned().unwrap_or_default();

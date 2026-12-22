@@ -6,7 +6,7 @@ use crate::aplikacja::fleet_file;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, UNIX_EPOCH};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
@@ -326,9 +326,8 @@ impl Zaleznosci for ZaleznosciOmp<'_> {
 
     fn db_wpisy(&mut self, wid: &str, limit: usize) -> Result<Vec<Value>, BladOmp> {
         let db = self.db;
-        let lista =
-            z_k(|k| db.wpisy(k, db.polaczenie(), wid, None, None, limit as i64, None)).map_err(BladOmp::from)?;
-        Ok(Arc::unwrap_or_clone(lista))
+        db.wpisy(db.polaczenie(), wid, None, None, limit as i64)
+            .map_err(BladOmp::from)
     }
 
     fn db_dodaj_raport(&mut self, wid: &str, raport: RaportDoDodania) -> Result<Value, BladOmp> {

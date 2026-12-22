@@ -38,8 +38,8 @@ use jarvo_logika_panelu::hq_budzenia;
 use jarvo_logika_panelu::hq_czytnik_omp;
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci};
-use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Kontekst, Rozmowy, Wiersze};
-use jarvo_logika_panelu::hq_scalanie::{self, BladCzytnika, Linia, Pamieci, PlikArg};
+use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Kontekst, PrzebiegiOsi, Rozmowy};
+use jarvo_logika_panelu::hq_scalanie::{self, BladCzytnika, Linia, Pamieci, PlikArg, WpisyOsi};
 use jarvo_logika_panelu::hq_sciezki;
 use regex::Regex;
 use serde::Deserialize;
@@ -2086,7 +2086,7 @@ impl<'a> hq_scalanie::Kontekst for KontekstRozmow<'a> {
         Ok(self.db.watek(self.baza, wid)?.map(Value::Object))
     }
 
-    fn wpisy_db(&mut self, wid: &str, limit: usize) -> Result<Wiersze, RdzBlad> {
+    fn wpisy_db(&mut self, wid: &str, limit: usize) -> Result<Arc<WpisyOsi>, RdzBlad> {
         let lim = limit.max(1) as i64;
         let mut system = crate::rozmowy::System;
         let mut przerwanie = || Ok::<(), std::io::Error>(());
@@ -2095,12 +2095,10 @@ impl<'a> hq_scalanie::Kontekst for KontekstRozmow<'a> {
             przerwanie: &mut przerwanie,
         };
         let wersja = self.db.wersja_danych(&mut k)?;
-        Ok(self
-            .db
-            .wpisy(&mut k, self.baza, wid, None, None, lim, wersja.as_ref())?)
+        Ok(self.db.wpisy_osi(&mut k, self.baza, wid, lim, wersja.as_ref())?)
     }
 
-    fn przebiegi_db(&mut self, wid: &str) -> Result<Wiersze, RdzBlad> {
+    fn przebiegi_db(&mut self, wid: &str) -> Result<PrzebiegiOsi, RdzBlad> {
         let mut system = crate::rozmowy::System;
         let mut przerwanie = || Ok::<(), std::io::Error>(());
         let mut k = Kontekst {
