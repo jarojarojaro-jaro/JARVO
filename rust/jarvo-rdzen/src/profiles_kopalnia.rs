@@ -17,8 +17,8 @@ use std::time::SystemTime;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use regex::Regex;
-use rusqlite::types::{ToSqlOutput, Value as SqlValue, ValueRef};
-use rusqlite::{Connection, ErrorCode, ToSql, params_from_iter};
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, ErrorCode, params_from_iter};
 use serde_json::{Map, Number, Value};
 
 use crate::blad::{Blad, Rodzaj};
@@ -102,11 +102,11 @@ pub enum Parametr {
     Tekst(String),
 }
 
-impl ToSql for Parametr {
-    fn to_sql(&self) -> rusqlite::Result<ToSqlOutput<'_>> {
+impl Parametr {
+    fn sql(&self) -> Option<&str> {
         match self {
-            Parametr::Null => Ok(ToSqlOutput::Owned(SqlValue::Null)),
-            Parametr::Tekst(s) => Ok(ToSqlOutput::Borrowed(ValueRef::Text(s.as_bytes()))),
+            Self::Null => None,
+            Self::Tekst(s) => Some(s),
         }
     }
 }
@@ -166,7 +166,7 @@ impl Baza {
         wykonaj_z_przerwaniem(conn, przerwanie, |conn| {
             let mut stmt = conn.prepare(sql)?;
             let kolumny = stmt.column_count();
-            let mut wiersze = stmt.query(params_from_iter(parametry.iter()))?;
+            let mut wiersze = stmt.query(params_from_iter(parametry.iter().map(Parametr::sql)))?;
             let mut wynik = Vec::new();
             while let Some(wiersz) = wiersze.next()? {
                 let mut wartosci = Vec::with_capacity(kolumny);

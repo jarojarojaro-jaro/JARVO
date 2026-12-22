@@ -63,14 +63,14 @@ pub enum Parametr {
     Bajty(Vec<u8>),
 }
 
-impl ToSql for Parametr {
-    fn to_sql(&self) -> rusqlite::Result<rusqlite::types::ToSqlOutput<'_>> {
+impl Parametr {
+    fn sql(&self) -> &dyn ToSql {
         match self {
-            Parametr::Null => Ok(rusqlite::types::ToSqlOutput::Owned(rusqlite::types::Value::Null)),
-            Parametr::Tekst(s) => ToSql::to_sql(s),
-            Parametr::Liczba(f) => ToSql::to_sql(f),
-            Parametr::Calkowita(i) => ToSql::to_sql(i),
-            Parametr::Bajty(b) => Ok(rusqlite::types::ToSqlOutput::Borrowed(ValueRef::Blob(b.as_slice()))),
+            Self::Null => &rusqlite::types::Null,
+            Self::Tekst(s) => s,
+            Self::Liczba(f) => f,
+            Self::Calkowita(i) => i,
+            Self::Bajty(b) => b,
         }
     }
 }
@@ -141,7 +141,7 @@ fn klucz_sortowania(p: &Path) -> Vec<OsString> {
 fn zapytanie_rusqlite(conn: &Connection, sql: &str, parametry: &[Parametr]) -> rusqlite::Result<Vec<Value>> {
     let mut stmt = conn.prepare(sql)?;
     let kolumny: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
-    let mut wiersze = stmt.query(params_from_iter(parametry.iter()))?;
+    let mut wiersze = stmt.query(params_from_iter(parametry.iter().map(Parametr::sql)))?;
     let mut wynik = Vec::new();
     while let Some(wiersz) = wiersze.next()? {
         let mut mapa = Map::new();
@@ -285,7 +285,7 @@ impl PolaczenieRo {
                 let mut wiersze = Vec::new();
                 match parametry {
                     Parametry::Pozycyjne(pozycyjne) => {
-                        let mut rows = stmt.query(params_from_iter(pozycyjne.iter()))?;
+                        let mut rows = stmt.query(params_from_iter(pozycyjne.iter().map(Parametr::sql)))?;
                         while let Some(row) = rows.next()? {
                             wiersze.push(wiersz_sql(row, kolumny.len())?);
                         }
@@ -304,7 +304,7 @@ impl PolaczenieRo {
                         let refs: Vec<(&str, &dyn ToSql)> = nazwy
                             .iter()
                             .zip(pary.iter())
-                            .map(|(klucz, (_, wartosc))| (klucz.as_str(), wartosc as &dyn ToSql))
+                            .map(|(klucz, (_, wartosc))| (klucz.as_str(), wartosc.sql()))
                             .collect();
                         let mut rows = stmt.query(refs.as_slice())?;
                         while let Some(row) = rows.next()? {
