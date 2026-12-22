@@ -1,6 +1,9 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Panel pokazuje krok agenta w długiej rozmowie w ok. 0,1 s i trzyma w pamięci tylko to, co widać na osi.
+- Odczyt tekstu z obrazu (Indra OCR), warsztat CAD i film z HTML działają na nowych programach, a PDF czyta dołączony PDFium bez systemowego popplera.
+- Programy w pomocy i komunikatach podają polecenie `jarvo skrypt <nazwa>`, które można od razu uruchomić.
 - Cały Jarvo działa na programach w Ruście: panel, instalator, `jarvo skrypt`, programy floty i wyszukiwanie w pamięci; Python zostaje tylko w łącznikach wtyczek Hermesa oraz w modelach mowy i CAD.
 - Przyciski Tak i Nie pod planem stoją w rozmowie także wtedy, gdy agent po planie pracuje dalej.
 - `jarvo oddaj` uruchomione tak, że panel by go nie pokazał, zwraca błąd i każe wysłać wiadomość jeszcze raz.
