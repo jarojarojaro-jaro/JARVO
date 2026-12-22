@@ -118,7 +118,7 @@ PETLA_OKNO = 8000
 PETLA_CO = 2000
 PETLA_ROZNE_LINIE = 0.2
 
-KLUCZE_KODU = ("content", "new_string", "patch", "code")   # write_file, patch (zamiana i V4A), execute_code
+KLUCZE_KODU = ("content", "new_string", "patch", "code", "command")   # write_file, patch, execute_code, terminal
 KLUCZE_SCIEZKI = ("path", "file_path")
 _UCIECZKI = {"n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f"}
 
@@ -466,22 +466,28 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
     return _fluszuj_wszystko
 
 
-def wlacz_argumenty_na_zywo(modul: Any = None) -> bool:
-    """Instalacja natywna: podmienia `_ToolCallAccumulator` głównej pętli strumienia czatu Hermesa
-    (`agent.chat_completion_helpers._StreamingCall._call_chat_completions` szuka tej nazwy w module przy każdym
-    wywołaniu) na podklasę, która każdy kawałek argumentów narzędzia oddaje odbiorcy agenta `/v1/runs`
-    (`agent._jarvo_argumenty`, ustawiany w `_podlacz_strumien_przebiegu`). Kopia odpowiedzi Relay ma własny,
-    oryginalny akumulator (import po nazwie), więc kawałek idzie do panelu raz. Inne kanały i agenci bez odbiorcy:
+def wlacz_argumenty_na_zywo(modul: Any = None, klasy: Any = None) -> bool:
+    """Instalacja natywna: podmienia `_ToolCallAccumulator` w module `klasy`
+    (`agent.chat_completion_helpers_tool_calls`; `_StreamingCall._call_chat_completions` z `modul` importuje ją stamtąd
+    przy każdym wywołaniu) na podklasę, która każdy kawałek argumentów narzędzia oddaje odbiorcy agenta `/v1/runs`
+    (`agent._jarvo_argumenty`, ustawiany w `_podlacz_strumien_przebiegu`). Kopia odpowiedzi Relay jest zaimportowana
+    przed podmianą, więc ma oryginalny akumulator i kawałek idzie do panelu raz. Inne kanały i agenci bez odbiorcy:
     bez zmian. True = nałożono (idempotentne)."""
     if modul is None:
         try:
             from agent import chat_completion_helpers as modul
+            from agent import chat_completion_helpers_relay  # noqa: F401
+            from agent import chat_completion_helpers_tool_calls as klasy
         except Exception:
+            logger.warning("jarvo-sesje: panel nie pokaże kodu na żywo, Hermes zmienił moduły strumienia", exc_info=True)
             return False
-    oryg = getattr(modul, "_ToolCallAccumulator", None)
+    oryg = getattr(klasy, "_ToolCallAccumulator", None)
+    if getattr(oryg, ZNACZNIK_STRUMIEN, False):
+        return False
     wolanie = getattr(modul, "_StreamingCall", None)
     oryg_cc = getattr(wolanie, "_call_chat_completions", None) if wolanie is not None else None
-    if not isinstance(oryg, type) or not callable(oryg_cc) or getattr(oryg, ZNACZNIK_STRUMIEN, False):
+    if not isinstance(oryg, type) or not callable(oryg_cc):
+        logger.warning("jarvo-sesje: panel nie pokaże kodu na żywo, Hermes zmienił klasy strumienia")
         return False
 
     class _AkumulatorPanelu(oryg):
@@ -517,7 +523,7 @@ def wlacz_argumenty_na_zywo(modul: Any = None) -> bool:
 
     _AkumulatorPanelu.__name__ = _AkumulatorPanelu.__qualname__ = oryg.__name__
     setattr(_AkumulatorPanelu, ZNACZNIK_STRUMIEN, True)
-    modul._ToolCallAccumulator = _AkumulatorPanelu
+    klasy._ToolCallAccumulator = _AkumulatorPanelu
     wolanie._call_chat_completions = _cc_owiniety
     return True
 

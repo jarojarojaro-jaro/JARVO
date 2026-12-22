@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Gdy model pisze kod albo polecenie, rozmowa pokazuje je na żywo razem z tempem w tokenach na sekundę, także w terminalu.
 - Wybór modelu lokalnego w trybie pełnym nie pokazuje żadnego ostrzeżenia.
 - W rozmowie z Operatorem i Kernelem każdy ich tekst stoi widoczny jako wiadomość ze swoją godziną, a zwinięte są tylko kroki.
 - Rozmowy prowadzi jeden silnik: panel w Ruście; brama Hermesa nie ładuje już wtyczek panelu.
