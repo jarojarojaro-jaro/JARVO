@@ -1,12 +1,14 @@
 """Porównanie po HTTP: porownaj.py <git archive c69cbc2b> <jarvo-panel> <zegar.so>."""
 import ast
 import hashlib
+import http.client
 import io
 import zipfile
 import json
 import os
 import random
 import secrets
+import select
 import shutil
 import socket
 import sqlite3
@@ -108,8 +110,8 @@ def odpowiedz(r):
 @contextmanager
 def serwer(program, env, katalog):
     wyniki = []
-    with subprocess.Popen(program, env=env, cwd=katalog, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          stderr=subprocess.PIPE) as proces:
+    with tempfile.TemporaryFile(dir=katalog) as dziennik, subprocess.Popen(
+            program, env=env, cwd=katalog, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=dziennik) as proces:
         try:
             adres = proces.stdout.readline()
             if adres != f"127.0.0.1:{env['JARVO_PANEL_PORT']}\n".encode():
@@ -129,7 +131,9 @@ def serwer(program, env, katalog):
                 klient.pid_serwera = proces.pid
                 yield klient, wyniki
         finally:
-            out, err = proces.communicate(timeout=10)
+            out, _ = proces.communicate(timeout=10)
+            dziennik.seek(0)
+            err = dziennik.read()
             wyniki.append((None, (proces.returncode, adres + out, err)))
             if sys.exc_info()[0]:
                 print('Błąd po', len(wyniki) - 1, 'żądaniach:', program[0], proces.returncode, err[-3000:], file=sys.stderr)
@@ -149,6 +153,31 @@ def pomiar(klient, proces, nazwa):
         stat = Path(f'/proc/{proces}/status').read_text()
         rss = next(line.split()[1] for line in stat.splitlines() if line.startswith('VmRSS:'))
         print(f'{nazwa} {url}: mediana {median(czasy)/1e6:.3f} ms, RSS {rss} KiB')
+
+
+def dzielony_post(port, klucz, wyniki):
+    # Po odrzuceniu zapisu drugie żądanie musi przejść po tym samym połączeniu,
+    # nawet gdy ciało pierwszego dociera osobnym pakietem.
+    with closing(http.client.HTTPConnection('127.0.0.1', port, timeout=5)) as pol:
+        pol.connect()
+        gniazdo = pol.sock
+        for metoda, adres, status in (('POST', '/edit/nle', 403), ('GET', '/karty', 200)):
+            naglowki = {'X-Hermes-Session-Token': klucz, 'Accept-Encoding': 'identity'}
+            if metoda == 'POST':
+                naglowki.update({'Sec-Fetch-Site': 'cross-site', 'Content-Type': 'application/json'})
+            req = httpx.Request(metoda, f'http://127.0.0.1:{port}{P}{adres}', headers=naglowki,
+                                content=b'{}' if metoda == 'POST' else None)
+            pol.putrequest(metoda, P + adres, skip_host=True, skip_accept_encoding=True)
+            for k, v in req.headers.items():
+                pol.putheader(k, v)
+            pol.endheaders()
+            if req.content:
+                select.select([gniazdo], [], [], 0.05)
+                pol.send(req.content)
+            odp = pol.getresponse()
+            dane = odp.read()
+            assert odp.status == status and pol.sock is gniazdo
+            wyniki.append((req, (odp.status, sorted((k.lower(), v) for k, v in odp.getheaders()), dane)))
 
 
 def zrodla_mozgu(archiwum, home, klient):
@@ -269,6 +298,7 @@ def proba(archiwum, panel, zegar, katalog):
             grupy.rozmowy(klient, P)
             zasoby.seria(klient, P, home)
             montaz.seria(klient, P, home)
+            dzielony_post(port, env['JARVO_PANEL_KEY'], wyniki)
             zrodla_mozgu(archiwum, home, klient)
             pomiar(klient, klient.pid_serwera, 'FastAPI' if program is oryginal else 'Axum')
         if program is oryginal:
@@ -296,6 +326,11 @@ def proba(archiwum, panel, zegar, katalog):
     drugi = pliki(home)
     zmiany = [p for p in dysk.keys() | drugi.keys() if dysk.get(p) != drugi.get(p)]
     for p in zmiany:
+        if p == 'jarvo/workspaces/montaż/klip.otio' and p in dysk and p in drugi:
+            from difflib import unified_diff
+            a = (katalog / 'pierwszy' / p).read_text().splitlines()
+            b = (home / p).read_text().splitlines()
+            print('\n'.join(unified_diff(a, b, 'FastAPI', 'Axum', n=1, lineterm=''))[:3000])
         if p.endswith('.db') and p in dysk and p in drugi:
             a = (katalog / 'pierwszy' / p).read_bytes()
             b = (home / p).read_bytes()
