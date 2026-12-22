@@ -16,7 +16,6 @@ use jarvo_rdzen::infra_zasady::{self, Werdykt};
 use serde_json::{Map, Value, json};
 
 use crate::sterownik::{PASEK, Sterownik, adres_z_paska, rola_zasad};
-use crate::wejscie::SterownikWejscia;
 use crate::wejscie::{KluczEkranu, KontekstCDP, WLASNE, Wejscie};
 use crate::zasady;
 

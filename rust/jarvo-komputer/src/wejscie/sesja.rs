@@ -210,6 +210,7 @@ impl SesjaNatywna {
         }
     }
 
+    #[cfg(feature = "proby")]
     pub(crate) fn karta_grupy(&self) -> Option<String> {
         zamek(&self.grupa).karta.clone().filter(|s| !s.is_empty())
     }
@@ -224,23 +225,6 @@ impl SesjaNatywna {
 
     pub(crate) fn pid_klienta(&self) -> Option<i32> {
         self.strumien.pid_drugiej_strony(false)
-    }
-
-    pub(crate) fn opis_ekranu(&self) -> String {
-        let karta_grupy = self.karta_grupy();
-        if karta_grupy.is_none() {
-            if let Some((karta, _)) = self.ctx.karta_wartosc() {
-                return format!("karta {karta}");
-            }
-        }
-        if let Some(karta) = karta_grupy {
-            return format!("karta {karta}");
-        }
-        if let Some(rozmowa) = self.rozmowa() {
-            let skrot: String = rozmowa.chars().take(8).collect();
-            return format!("rozmowa Jarva {skrot} bez karty kanbana");
-        }
-        format!("rozmowa Jarva bez karty kanbana, sesja {}", self.nr)
     }
 
     pub(crate) fn obsluz(&self) {

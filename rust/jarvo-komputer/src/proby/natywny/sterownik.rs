@@ -3,7 +3,6 @@
 //! i przekazuje wywołania sterownika przez cechę `crate::wejscie::SterownikWejscia`.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
@@ -549,7 +548,7 @@ pub(crate) fn obsluz(op: &str, w: &Value, stan: &Arc<Stan>) -> Result<Option<Val
                     if let Some(Value::Array(lista)) = w.get("wartosc") {
                         for h in lista {
                             if let Value::String(h) = h {
-                                let mut maski = crate::sterownik::zamek(&s.maski);
+                                let mut maski = crate::sterownik::zamek(&s.maski.maski);
                                 maski.dodaj(h, crate::sterownik::UKRYTE_HASLO);
                             }
                         }

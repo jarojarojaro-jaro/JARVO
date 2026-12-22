@@ -102,43 +102,6 @@ pub(crate) fn prawda(v: &Value) -> bool {
     jarvo_rdzen::fundament::json::prawdziwa(v)
 }
 
-/// Blokada otoczenia dla prób, które podmieniają zmienne procesu (jak `proby/zgoda.rs`).
-pub(crate) static OTOCZENIE: Mutex<()> = Mutex::new(());
-
-pub(crate) fn z_otoczeniem<T>(env: Option<&Map<String, Value>>, f: impl FnOnce() -> T) -> T {
-    let zapamietane: Vec<(std::ffi::OsString, Option<std::ffi::OsString>)> = std::env::vars_os().collect();
-    // SAFETY: trzymamy blokadę OTOCZENIE (wołający trzyma ją wokół tej funkcji).
-    unsafe {
-        if let Some(mapa) = env {
-            let klucze: Vec<std::ffi::OsString> = std::env::vars_os().map(|(k, _)| k).collect();
-            for klucz in klucze {
-                if !mapa.contains_key(klucz.to_string_lossy().as_ref()) {
-                    std::env::remove_var(klucz);
-                }
-            }
-            for (klucz, wartosc) in mapa {
-                if let Some(tekst) = wartosc.as_str() {
-                    std::env::set_var(klucz.as_str(), tekst);
-                }
-            }
-        }
-    }
-    let wynik = f();
-    // SAFETY: przywracamy dokładnie zapamiętane otoczenie.
-    unsafe {
-        let klucze: Vec<std::ffi::OsString> = std::env::vars_os().map(|(k, _)| k).collect();
-        for klucz in klucze {
-            std::env::remove_var(&klucz);
-        }
-        for (klucz, wartosc) in zapamietane {
-            if let Some(wartosc) = wartosc {
-                std::env::set_var(&klucz, wartosc);
-            }
-        }
-    }
-    wynik
-}
-
 pub(crate) struct Most {
     zapis: Mutex<()>,
     pytania: Mutex<HashMap<u64, SyncSender<Option<Value>>>>,

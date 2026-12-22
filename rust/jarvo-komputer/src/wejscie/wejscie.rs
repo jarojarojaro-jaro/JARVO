@@ -64,10 +64,12 @@ impl Wejscie {
         self.dziennik.zapisz(wpis);
     }
 
+    #[cfg(feature = "proby")]
     pub(crate) fn dziennik_ostatnie(&self) -> Vec<Value> {
         self.dziennik.ostatnie()
     }
 
+    #[cfg(feature = "proby")]
     pub(crate) fn ekran(&self) -> &EkranNatywny {
         &self.ekran
     }

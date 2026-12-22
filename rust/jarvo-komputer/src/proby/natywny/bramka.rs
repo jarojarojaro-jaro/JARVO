@@ -31,7 +31,7 @@ pub(crate) fn obsluz(op: &str, w: &Value, stan: &Arc<Stan>) -> Result<Option<Val
         "wtyczka_proba_stan" => {
             let args = w.get("args").cloned().unwrap_or_else(|| json!({}));
             let most_s = Arc::clone(&stan.most);
-            let mut ster = |polecenie: &Value, czas: f64| -> Value {
+            let ster = |polecenie: &Value, czas: f64| -> Value {
                 most_s
                     .pytanie("wtyczka_ster", json!({"polecenie": polecenie, "czas": czas}))
                     .unwrap_or_else(|| json!({"ok": false, "blad": "brak odpowiedzi"}))

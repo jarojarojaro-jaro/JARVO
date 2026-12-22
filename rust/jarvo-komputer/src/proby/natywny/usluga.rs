@@ -12,7 +12,7 @@ use serde_json::{Map, Value, json};
 use crate::sterownik::{Okno, Sterownik};
 use crate::usluga::Usluga;
 
-use super::{Blad, OTOCZENIE, Stan, liczba_f64, liczba_u64, logiczna, tekst};
+use super::{Blad, Stan, liczba_f64, liczba_u64, logiczna, tekst};
 
 pub(crate) struct UslugaTest {
     pub(crate) usluga: Arc<Usluga>,
@@ -160,23 +160,14 @@ pub(crate) fn obsluz(op: &str, w: &Value, stan: &Arc<Stan>) -> Result<Option<Val
             let id = liczba_u64(w, "id")?;
             let test = usluga_z_id(stan, id)?;
             let env = w.get("env").and_then(Value::as_object);
-            let _blokada = OTOCZENIE.lock().unwrap_or_else(|e| e.into_inner());
-            let mapa = super::z_otoczeniem(env, || test.usluga.env_przegladarki_mapa());
-            let mut obj = Map::new();
-            for (k, v) in mapa {
-                obj.insert(k, Value::String(v));
-            }
-            Ok(Value::Object(obj))
+            Ok(json!(test.usluga.env_przegladarki_mapa(env)))
         }
         "usluga_slad_raportow" => {
             let id = liczba_u64(w, "id")?;
             let test = usluga_z_id(stan, id)?;
-            let dom = tekst(w, "dom")?.to_owned();
-            let mut env: Map<String, Value> = w.get("env").and_then(Value::as_object).cloned().unwrap_or_default();
-            env.insert("HOME".to_owned(), Value::String(dom.clone()));
-            env.insert("USERPROFILE".to_owned(), Value::String(dom));
-            let _blokada = OTOCZENIE.lock().unwrap_or_else(|e| e.into_inner());
-            let wynik = super::z_otoczeniem(Some(&env), || test.usluga.slad_raportow_awarii());
+            let dom = PathBuf::from(tekst(w, "dom")?);
+            let lokalny = w["env"]["LOCALAPPDATA"].as_str().map(PathBuf::from);
+            let wynik = test.usluga.slad_raportow_w(|| Ok(dom), || lokalny);
             match wynik {
                 Ok(()) => Ok(json!(null)),
                 Err(e) => Err(("OSError".to_owned(), e.to_string())),

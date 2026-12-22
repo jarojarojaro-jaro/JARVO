@@ -19,7 +19,7 @@
   hasla [domena]        hasła kont, które Jarvo założył albo na które się logował krokiem fill_password (bez domeny
                         lista, z domeną loginy i hasła kont tej domeny)
 Ekran w HQ (J10) rozmawia z usługą przez ten sam kanał `ster` z tokenem właściciela (klatka podglądu, przejmij,
-wejście właściciela, wznow), opis w komputer/wejscie_natywne.py.
+wejście właściciela, wznow), opis w rust/jarvo-komputer/src/wejscie/.
 
 Podpięte w jarvo/cli.py (polecenie_komputer): `jarvo komputer …` woła main(reszta, u=u, ot=ot) bez własnej pomocy
 argparse jarvo.

@@ -18,7 +18,7 @@ from conftest import REPO
 
 import validate
 
-BRAMKA = REPO / "komputer" / "jarvo_cua.py"
+BRAMKA = REPO / "jarvo" / ("jarvo-komputer.exe" if os.name == "nt" else "jarvo-komputer")
 sys.path.insert(0, str(REPO))
 from porownanie_komputera import bramka as jarvo_cua  # noqa: E402
 
@@ -80,7 +80,7 @@ def test_bez_komputera_mcp_i_status_mowia_jak_wlaczyc(tmp_path):
 
 def test_bramka_nie_importuje_sieci():
     """Bramka nie łączy się z internetem: tylko gniazdo unix (socket), bez http, urllib, ssl, requests."""
-    tekst = BRAMKA.read_text(encoding="utf-8")
+    tekst = (REPO / "rust" / "jarvo-komputer" / "src" / "bramka.rs").read_text(encoding="utf-8")
     for modul in ("urllib", "http.client", "requests", "ssl", "httpx"):
         assert not re.search(rf"^\s*(import|from)\s+{re.escape(modul)}\b", tekst, re.M), modul
 

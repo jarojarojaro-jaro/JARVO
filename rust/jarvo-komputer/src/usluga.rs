@@ -228,9 +228,9 @@ fn klucze_rowne(a: &str, b: &str) -> bool {
 }
 
 impl Env {
-    fn z_procesu() -> Self {
+    fn z_par(zmienne: impl Iterator<Item = (std::ffi::OsString, std::ffi::OsString)>) -> Self {
         let mut pary = Vec::new();
-        for (klucz, wartosc) in std::env::vars_os() {
+        for (klucz, wartosc) in zmienne {
             let k = klucz.to_string_lossy().into_owned();
             if !jarvo_rdzen::srodowisko::przechodzi(&k) {
                 continue;
@@ -467,7 +467,10 @@ impl Usluga {
     }
 
     fn env_przegladarki(&self) -> Env {
-        let mut env = Env::z_procesu();
+        self.przygotuj_env(Env::z_par(std::env::vars_os()))
+    }
+
+    fn przygotuj_env(&self, mut env: Env) -> Env {
         if sciezki::LINUX {
             env.set("LANGUAGE", "pl".to_owned());
             let xdg = self.k.profil.parent().unwrap_or_else(|| Path::new("")).join("xdg");
@@ -493,13 +496,23 @@ impl Usluga {
     }
 
     #[cfg(feature = "proby")]
-    pub(crate) fn env_przegladarki_mapa(&self) -> HashMap<String, String> {
-        self.env_przegladarki().do_mapy()
+    pub(crate) fn env_przegladarki_mapa(&self, env: Option<&Map<String, Value>>) -> HashMap<String, String> {
+        let Some(env) = env else { return self.env_przegladarki().do_mapy() };
+        let pary = env.iter().filter_map(|(k, v)| Some((k.into(), v.as_str()?.into())));
+        self.przygotuj_env(Env::z_par(pary)).do_mapy()
     }
 
-    pub(crate) fn slad_raportow_awarii(&self) -> Result<(), BladUslugi> {
+    fn slad_raportow_awarii(&self) -> Result<(), BladUslugi> {
+        self.slad_raportow_w(
+            || system::dom().map_err(|e| BladUslugi::Runtime(e.to_string())),
+            || std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+        )
+    }
+
+    pub(crate) fn slad_raportow_w(&self, dom: impl FnOnce() -> Result<PathBuf, BladUslugi>,
+                                    lokalny: impl FnOnce() -> Option<PathBuf>) -> Result<(), BladUslugi> {
         if sciezki::MACOS {
-            let dom = system::dom().map_err(|e| BladUslugi::Runtime(e.to_string()))?;
+            let dom = dom()?;
             let cel = dom
                 .join("Library")
                 .join("Application Support")
@@ -507,8 +520,8 @@ impl Usluga {
                 .join("Chrome");
             self.zapisz_slad(&cel, &["Crashpad".to_owned()]);
         } else if sciezki::WINDOWS {
-            if let Some(lokalny) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
-                let cel = PathBuf::from(lokalny).join("Google").join("Chrome");
+            if let Some(lokalny) = lokalny().filter(|v| !v.as_os_str().is_empty()) {
+                let cel = lokalny.join("Google").join("Chrome");
                 self.zapisz_slad(&cel, &["User Data/Crashpad".to_owned()]);
             }
         }

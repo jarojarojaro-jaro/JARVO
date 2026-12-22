@@ -90,14 +90,6 @@ impl Sterownik {
         Value::Array(wzorce)
     }
 
-    pub(crate) fn ua_bez_headless(&self) -> Value {
-        let (ua, produkt) = {
-            let stan = self.stan();
-            (stan.ua.clone().unwrap_or_default(), stan.produkt.clone())
-        };
-        self.ua_bez_headless_z(&ua, &produkt)
-    }
-
     fn ua_bez_headless_z(&self, ua_b: &str, produkt: &str) -> Value {
         let ua = ua_b.replace("HeadlessChrome", "Chrome");
         let zrodlo = if produkt.is_empty() { ua.as_str() } else { produkt };
