@@ -926,7 +926,7 @@
    "zrodlo": "onnxruntime",
    "pliki": {
     "windows-x64": {
-     "brak": "usługa wektorów bierze ONNX Runtime z venvu narzędzi"
+     "brak": "programy Jarva biorą ONNX Runtime z venvów"
     },
     "windows-arm64": {
      "format": "zip",
@@ -942,13 +942,13 @@
      "usun_poziom": 1
     },
     "macos-arm64": {
-     "brak": "usługa wektorów bierze ONNX Runtime z venvu narzędzi"
+     "brak": "programy Jarva biorą ONNX Runtime z venvów"
     },
     "linux-x64": {
-     "brak": "usługa wektorów bierze ONNX Runtime z venvu narzędzi"
+     "brak": "programy Jarva biorą ONNX Runtime z venvów"
     },
     "linux-arm64": {
-     "brak": "usługa wektorów bierze ONNX Runtime z venvu narzędzi"
+     "brak": "programy Jarva biorą ONNX Runtime z venvów"
     }
    }
   },

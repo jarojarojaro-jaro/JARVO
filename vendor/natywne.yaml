@@ -697,8 +697,9 @@ narzedzia:
         bin: ["."]
         env: *pixi-env
 
-  # ONNX Runtime usługi wektorów na Windows arm64: `jarvo` jest tam programem arm64, a venv narzędzi stoi na Pythonie x64
-  # (I27), więc jego onnxruntime.dll nie ładuje się do procesu arm64. To samo wydanie co w venvie: koło win_arm64 z PyPI,
+  # ONNX Runtime programów w Ruście (usługa wektorów, maska, twarze; rust/jarvo-logika-instalacji/src/onnx.rs) na Windows
+  # arm64: `jarvo` i `jarvo-panel` są tam programami arm64, a venvy stoją na Pythonie x64 (I27), więc ich onnxruntime.dll
+  # nie ładuje się do procesu arm64. To samo wydanie co w venvie narzędzi: koło win_arm64 z PyPI,
   # którego suma jest też w infra/python/natywne/narzedzia.lock (koło to zip); przy zmianie wersji onnxruntime w locku
   # zmieniamy i ten wpis. Paczka z wydania GitHuba (onnxruntime-win-arm64-1.29.0.zip) ma 82 MB, bo niesie symbole PDB.
   # Zostają capi/onnxruntime.dll (podpis Microsoftu) i licencje, znika moduł Pythona i skrypty. DLL importuje
@@ -707,10 +708,10 @@ narzedzia:
     zrodlo: onnxruntime
     wersja: "1.29.0"
     licencja: MIT (+ licencje bibliotek w paczce, ThirdPartyNotices.txt)
-    rola: "biblioteka ONNX Runtime arm64 dla usługi wektorów skarbca na Windows arm64"
+    rola: "biblioteka ONNX Runtime arm64 na Windows arm64: usługa wektorów skarbca, maska osoby i twarze w kadrze"
     pliki:
       windows-x64: &onnx-z-venvu
-        brak: "usługa wektorów bierze ONNX Runtime z venvu narzędzi"
+        brak: "programy Jarva biorą ONNX Runtime z venvów"
       windows-arm64:
         url: https://files.pythonhosted.org/packages/6f/d6/6883f89ea4b044e6e8447ebfaf9bcecdf457b7d80a683635e130b25498e0/onnxruntime-1.29.0-cp312-cp312-win_arm64.whl
         sha256: dc61a79cb39afd66ab3f01fd2c23591a7f01de89c1668e1fb6315067fc279164

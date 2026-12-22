@@ -6491,15 +6491,7 @@ mod testy {
         let python = t.sciezka().join("python");
         napisz(&python, "");
         let venv = t.sciezka().join("venv");
-        let (lib, onnx) = if WINDOWS {
-            (venv.join("Lib"), "onnxruntime.dll")
-        } else {
-            (venv.join("lib").join("python3.12"), "libonnxruntime.so.1.29.0")
-        };
-        napisz(
-            &lib.join("site-packages").join("onnxruntime").join("capi").join(onnx),
-            "",
-        );
+        crate::onnx::atrapa_w_venvie(&venv);
         let model = u.jarvo_dane().join("models").join("e5-small");
         fs::create_dir_all(&model).unwrap();
         let spis = serde_json::json!({
