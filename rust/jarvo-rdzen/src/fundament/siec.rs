@@ -231,7 +231,7 @@ impl Klient {
         })
     }
 
-    pub(crate) fn instalator() -> Result<Self, Blad> {
+    pub fn instalator() -> Result<Self, Blad> {
         Ok(Self {
             lokalny_instalator: true,
             ..Self::nowy()?
