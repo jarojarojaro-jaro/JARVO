@@ -1019,7 +1019,7 @@ fn settle(page: &mut Przegladarka, o: &Opcje) -> Result<(), BladSkryptu> {
     Ok(())
 }
 
-fn czekaj_gotowe(page: &mut Przegladarka, warunek: &str, blad_startu: Option<&str>) -> Result<(), BladSkryptu> {
+pub(crate) fn czekaj_gotowe(page: &mut Przegladarka, warunek: &str, blad_startu: Option<&str>) -> Result<(), BladSkryptu> {
     let krokow = TIMEOUT_MS / KROK_GOTOWOSCI_MS;
     let po_bledzie = PO_BLEDZIE_JS_MS / KROK_GOTOWOSCI_MS;
     let mut blad_w: Option<i64> = None;
@@ -1599,6 +1599,46 @@ fn wczytaj_png_rgba(path: &Path) -> Result<ObrazRgba, BladSkryptu> {
             ),
         ))
     }
+}
+
+/// Obraz RGB 8-bit jak `Image.open(path).convert("RGB")`: PNG dekodowane natywnie (bez kanału alfa),
+/// inne formaty przez ffmpeg.
+pub(crate) fn wczytaj_rgb(path: &Path) -> Result<(usize, usize, Vec<u8>), BladSkryptu> {
+    let dane = fs::read(path).map_err(|e| BladSkryptu::from(Blad::systemu(e, path)))?;
+    if dane.len() >= 8 && &dane[..8] == b"\x89PNG\r\n\x1a\n" {
+        let o = dekoduj_png_rgba(&dane)?;
+        let mut rgb = Vec::with_capacity(o.w * o.h * 3);
+        for px in o.px.chunks_exact(4) {
+            rgb.extend_from_slice(&px[..3]);
+        }
+        return Ok((o.w, o.h, rgb));
+    }
+    let info = wl::probe(path)?;
+    let w = info.get("width").and_then(Value::as_i64).unwrap_or(0) as usize;
+    let h = info.get("height").and_then(Value::as_i64).unwrap_or(0) as usize;
+    if w == 0 || h == 0 {
+        return Err(traceback("OSError", "cannot identify image file"));
+    }
+    let args: Vec<String> = vec![
+        "-nostdin".to_owned(),
+        "-v".to_owned(),
+        "error".to_owned(),
+        "-i".to_owned(),
+        path.to_string_lossy().into_owned(),
+        "-f".to_owned(),
+        "rawvideo".to_owned(),
+        "-pix_fmt".to_owned(),
+        "rgb24".to_owned(),
+        "-".to_owned(),
+    ];
+    let wyjscie = Command::new("ffmpeg")
+        .args(&args)
+        .output()
+        .map_err(|e| BladSkryptu::from(Blad::bez_sciezki(e)))?;
+    if !wyjscie.status.success() || wyjscie.stdout.len() < w * h * 3 {
+        return Err(traceback("OSError", "cannot identify image file"));
+    }
+    Ok((w, h, wyjscie.stdout[..w * h * 3].to_vec()))
 }
 
 fn png_chunk(typ: &[u8; 4], dane: &[u8]) -> Vec<u8> {

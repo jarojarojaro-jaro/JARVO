@@ -178,7 +178,7 @@ INSP_AIM = json.dumps({"cases": [
     {"id": 8, "author": {"handle": "frank"}, "category": "产品宣传",
      "prompt": {"text": "Product promo app launch", "status": "edited"},
      "source": {"url": ""}},
-], ensure_ascii=False)
+]}, ensure_ascii=False)
 INSP_ATH = (
     "label,source_url,primary_path,creator_disclosure\n"
     "Film A,https://x.com/a/1,one-shot,\"First try, then fix\"\n"
@@ -242,6 +242,28 @@ ZS_TPL = (
     "<!doctype html><html><head><meta charset=\"utf-8\"><title>Test</title>\n"
     "<!--LIVE_CONFIG-->\n</head><body><div id=\"stage\"></div></body></html>\n"
 ).encode()
+RYSO_INDEX = (
+    "<!doctype html>\n<html><head><title>x</title></head><body><canvas id=\"c\"></canvas>\n"
+    "<script type=\"module\">\nconst GLOS = null;   // czasy słów\nwindow.__ready = true;\n"
+    "</script></body></html>\n"
+).encode()
+RYSO_OS = json.dumps({
+    "zdania": [
+        {"tekst": "Dzień dobry.", "start": 0.2, "koniec": 1.2, "ujecie": "u1",
+         "slowa": [{"tekst": "Dzień", "start": 0.2, "koniec": 0.5},
+                   {"tekst": "dobry.", "start": 0.5, "koniec": 1.2}]},
+        {"tekst": "Krótki film.", "start": 1.3, "koniec": 2.0, "ujecie": "u2",
+         "slowa": [{"tekst": "Krótki", "start": 1.3, "koniec": 1.6},
+                   {"tekst": "film.", "start": 1.6, "koniec": 2.0}]},
+    ],
+    "lektor": "lektor.wav",
+}, ensure_ascii=False).encode()
+RYSO_SLOWA = json.dumps([
+    {"start": 0.2, "end": 0.5, "text": "Dzień"},
+    {"start": 0.5, "end": 0.9, "text": "dobry."},
+    {"start": 1.0, "end": 1.4, "text": "Film"},
+    {"start": 1.4, "end": 1.8, "text": "trwa"},
+], ensure_ascii=False).encode()
 
 
 def przypadki():
@@ -485,3 +507,30 @@ def przypadki():
            {"zly.json": b"{nie json", "tpl.html": ZS_TPL}, b"")
     yield ("zywy_schemat", ["strona", "brak.json", "--szablon", "tpl.html"], {"tpl.html": ZS_TPL}, b"")
     yield ("zywy_schemat", ["strona", "cfg.json"], {"cfg.json": ZS_CFG}, b"")
+    yield ("voxel", ["sceny"], {}, b"")
+    yield ("voxel", ["sceny", "--"], {}, b"")
+    yield ("voxel", ["film", "lighthouse", "-o", "out.mp4", "--surowy", "brak.mp4"], {}, b"")
+    yield ("pracownia", ["klatki", "brak.json", "--arkusz", "a.jpg"], {}, b"")
+    yield ("pracownia", ["film", "brak.json", "-o", "out.mp4"], {}, b"")
+    yield ("pracownia", ["klatki", "obraz.json", "--arkusz", "a.jpg", "--"], {}, b"")
+    yield ("rysowany", ["style"], {}, b"")
+    yield ("rysowany", ["style", "--json"], {}, b"")
+    yield ("rysowany", ["nowy", "out/wideo/src/film", "--styl", "chalk"], {}, b"")
+    yield ("rysowany", ["nowy", "out/pion", "--styl", "notebook", "--pion", "--tytul", "Tytuł <test>"], {}, b"")
+    yield ("rysowany", ["nowy", "out/film3"], {}, b"")
+    yield ("rysowany", ["nowy", "out/zle", "--styl", "nie-ma"], {}, b"")
+    yield ("rysowany", ["nowy", "jest", "--styl", "paper"], {"jest/index.html": b"{}"}, b"")
+    yield ("rysowany", ["nowy", "jest", "--styl", "paper", "--nadpisz"], {"jest/index.html": b"{}"}, b"")
+    yield ("rysowany", ["glos", "film", "os_czasu.json"],
+           {"film/index.html": RYSO_INDEX, "os_czasu.json": RYSO_OS, "lektor.wav": _wav(),
+            "lektor.slowa.json": b'[{"start": 0.2, "podzial": true}]'}, b"")
+    yield ("rysowany", ["glos", "film", "slowa.json", "--lektor", "lektor.wav"],
+           {"film/index.html": RYSO_INDEX, "slowa.json": RYSO_SLOWA, "lektor.wav": _wav()}, b"")
+    yield ("rysowany", ["glos", "brak", "os_czasu.json"], {"os_czasu.json": RYSO_OS}, b"")
+    yield ("rysowany", ["glos", "film", "os_czasu.json"], {"film/index.html": RYSO_INDEX, "os_czasu.json": RYSO_OS}, b"")
+    yield ("rysowany", ["glos", "film", "puste.json"],
+           {"film/index.html": RYSO_INDEX, "puste.json": b"[]"}, b"")
+    yield ("rysowany", ["sprawdz", "brak"], {}, b"")
+    yield ("rysowany", ["film", "brak", "-o", "x.mp4"], {}, b"")
+    yield ("rysowany", ["wzor", "nie-ma"], {}, b"")
+    yield ("rysowany", ["nowy", "x", "--styl", "chalk", "--"], {}, b"")

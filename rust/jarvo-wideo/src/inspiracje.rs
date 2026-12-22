@@ -691,7 +691,7 @@ fn mtime_s(p: &Path) -> Option<f64> {
         .map(|d| d.as_secs_f64())
 }
 
-fn zrodlo_blad(blad: ureq::Error) -> String {
+pub(crate) fn zrodlo_blad(blad: ureq::Error) -> String {
     match blad {
         ureq::Error::Status(kod, odp) => format!("HTTP Error {}: {}", kod, odp.status_text()),
         ureq::Error::Transport(t) => format!("<urlopen error {}>", blad_transportu_urllib(&t)),
@@ -748,7 +748,7 @@ fn opis_dns(tekst: &str) -> String {
     }
 }
 
-fn blad_transportu_urllib(e: &ureq::Transport) -> String {
+pub(crate) fn blad_transportu_urllib(e: &ureq::Transport) -> String {
     let io_err = zrodlo_io(e);
     match e.kind() {
         ureq::ErrorKind::ConnectionFailed => io_err
