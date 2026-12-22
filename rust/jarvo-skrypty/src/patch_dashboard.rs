@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `patch_dashboard.py`: branding dashboardu Hermesa.
+//! Natywne wejście `jarvo skrypt patch_dashboard`: branding dashboardu Hermesa.
 //!
 //! CLI (argparse 3.13) jest tutaj; łatanie kopii dista jest w `jarvo_branding::patch` (ścieżka natywna
 //! `--web <dist> --natywnie`). Moduł wypisuje identyczny stdout, stderr i kod wyjścia jak
@@ -16,7 +16,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": false,
-        "prog": "patch_dashboard.py",
+        "prog": "jarvo skrypt patch_dashboard",
         "opis": "Branding Jarvo w dashboardzie Hermesa.",
         "skroty": true,
         "wykluczenia": [],
@@ -87,7 +87,7 @@ fn uruchom_latke(app: &Path, dist: &Path, brand: &Path) -> i32 {
     }
 }
 
-/// Uruchamia `patch_dashboard.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt patch_dashboard` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,

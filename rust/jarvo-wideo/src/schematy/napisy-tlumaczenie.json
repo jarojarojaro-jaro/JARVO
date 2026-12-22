@@ -1,6 +1,6 @@
 {
  "skrypt": true,
- "prog": "napisy.py tlumaczenie",
+ "prog": "jarvo skrypt napisy tlumaczenie",
  "opis": "Przekład napisów w czasie oryginału.",
  "skroty": true,
  "wykluczenia": [],
@@ -109,7 +109,7 @@
      "metavar": null,
      "wybory": null,
      "wymagane": false,
-     "pomoc": "edl.json z ciecie.py: cięcia i fps gotowego filmu",
+     "pomoc": "edl.json z jarvo skrypt ciecie: cięcia i fps gotowego filmu",
      "dzieci": [],
      "akcja": "_StoreAction",
      "typ": "str",

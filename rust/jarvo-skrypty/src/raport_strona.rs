@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `raport_strona.py` (profil `jarvo`).
+//! Natywne wejście `jarvo skrypt raport_strona` (profil `jarvo`).
 //!
 //! Logika strony przeglądu tygodnia jest w `jarvo_narzedzia::profiles_raport_strona`; tutaj tylko
 //! wypisanie tych samych tekstów na stdout i stderr oraz kod wyjścia jak `sys.exit(main())`.
@@ -19,7 +19,7 @@ pub fn zapisz(dane: &Value, teraz: f64) -> Result<Value, rdzen::BladStrony> {
 }
 
 pub fn uruchom(argv: &[String]) -> i32 {
-    match rdzen::main_z_zapisem(argv, "raport_strona.py", zapisz) {
+    match rdzen::main_z_zapisem(argv, "jarvo skrypt raport_strona", zapisz) {
         Ok(rdzen::WynikMain::Wynik { kod, stdout, stderr }) => {
             wypisz_stdout(&stdout);
             wypisz_stderr(&stderr);

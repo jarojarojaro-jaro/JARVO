@@ -2,7 +2,7 @@
 //! decyzja I36). Logika bez Pythona: ścieżki skarbca i profilu, kompilacja i klucze osobnym procesem, lint, indeks,
 //! status, sprawdzenia K08 (skarbiec, FTS5, git, długie ścieżki, kompilacja, lint, wektory, brama, rutyny), przełącznik
 //! rutyn przez cron Hermesa i wdrożenie floty. Wywołania modułów `jarvo.instalator`, `jarvo.flota`, `jarvo.nadzorca`
-//! oraz `wiedza/wiedza.py` i `briefy.py` idą przez trait `Operacje`; wiązanie PyO3 woła prawdziwych sąsiadów, a testy
+//! oraz `wiedza/wiedza.py` i `jarvo skrypt briefy` idą przez trait `Operacje`; wiązanie PyO3 woła prawdziwych sąsiadów, a testy
 //! rdzenia podstawiają prostą implementację.
 
 use jarvo_fundament::wspolne::czas_epoch;

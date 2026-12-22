@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `ios_ci.py` (profil `jarvo-mobile`).
+//! Natywne wejście `jarvo skrypt ios_ci` (profil `jarvo-mobile`).
 //!
 //! Logika, parser argumentów, GitHub API i ocena artefaktu są w `jarvo_narzedzia::profiles_ios_ci`; szablon
 //! workflow leży w `profiles/jarvo-mobile/templates/ci/jarvo-ios.yml`. Tutaj tylko wybór adresu API
@@ -134,13 +134,13 @@ fn wypisz_blad(blad: &rdzen::BladIos) {
     }
 }
 
-/// Uruchamia `ios_ci.py` z argumentami `argv` (bez nazwy skryptu); `prog` to `ios_ci.py`.
+/// Uruchamia `jarvo skrypt ios_ci` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt ios_ci`.
 pub fn uruchom(argv: &[String]) -> i32 {
     let szablon = szablon_workflow();
     let base = std::env::var("GITHUB_API").unwrap_or_else(|_| rdzen::DOMYSLNY_API.to_owned());
     let mut api = rdzen::ApiWlasne { api_base: &base };
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
-    match rdzen::main(argv, "ios_ci.py", &szablon, &mut api, &mut przerwanie) {
+    match rdzen::main(argv, "jarvo skrypt ios_ci", &szablon, &mut api, &mut przerwanie) {
         Ok(rdzen::WynikMain::Kod { kod, wyjscia }) => {
             for w in wyjscia {
                 wypisz_linie(w.blad, &w.tekst);

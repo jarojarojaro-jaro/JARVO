@@ -1,4 +1,4 @@
-//! Natywne wejście `briefy.py`: archiwum briefów w skarbcu (gotowy moduł rdzenia `profiles_briefy`).
+//! Natywne wejście `jarvo skrypt briefy`: archiwum briefów w skarbcu (gotowy moduł rdzenia `profiles_briefy`).
 //!
 //! Implementuje trait `profiles_briefy::Sciezki` z sąsiada `_sciezki` (`profiles__sciezki`) i wypisuje to, co
 //! zwróciło `profiles_briefy::main`: stdout, stderr i kod wyjścia. Bez nazwy programu w `argv`.
@@ -25,7 +25,7 @@ impl rdzen::Sciezki for Sciezki {
     }
 }
 
-/// Uruchamia `briefy.py` z argumentami bez nazwy skryptu (`sys.argv[1:]`).
+/// Uruchamia `jarvo skrypt briefy` z argumentami bez nazwy skryptu (`sys.argv[1:]`).
 pub fn uruchom(argv: &[String]) -> i32 {
     let domyslne;
     let argumenty = if argv.is_empty() {

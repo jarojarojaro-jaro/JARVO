@@ -1028,48 +1028,55 @@ mod testy {
             panic!("oczekiwano pomocy");
         };
         assert!(tekst.starts_with(
-            "usage: lekcje.py [-h] [--plik PLIK] [--evals EVALS] [--json]\n\nKsięga lekcji floty bez modelu"
+            "usage: jarvo skrypt lekcje [-h] [--plik PLIK] [--evals EVALS] [--json]\n\nKsięga lekcji floty bez modelu"
         ));
         assert!(tekst.contains("\noptions:\n  -h, --help     show this help message and exit\n"));
         assert!(tekst.ends_with("  --json\n"));
 
-        let blad = main_cli(&args(&["--zly"]), &dom.0, &dom.1, "lekcje.py", dzis).unwrap();
+        let blad = main_cli(&args(&["--zly"]), &dom.0, &dom.1, "jarvo skrypt lekcje", dzis).unwrap();
         assert_eq!(
             blad,
             WynikCli::Blad {
-                tekst: "usage: lekcje.py [-h] [--plik PLIK] [--evals EVALS] [--json]\n\
-                        lekcje.py: error: unrecognized arguments: --zly\n"
+                tekst: "usage: jarvo skrypt lekcje [-h] [--plik PLIK] [--evals EVALS] [--json]\n\
+                        jarvo skrypt lekcje: error: unrecognized arguments: --zly\n"
                     .to_owned()
             }
         );
-        let blad = main_cli(&args(&["--plik"]), &dom.0, &dom.1, "lekcje.py", dzis).unwrap();
+        let blad = main_cli(&args(&["--plik"]), &dom.0, &dom.1, "jarvo skrypt lekcje", dzis).unwrap();
         assert!(matches!(
             blad,
-            WynikCli::Blad { tekst } if tekst.ends_with("lekcje.py: error: argument --plik: expected one argument\n")
+            WynikCli::Blad { tekst } if tekst.ends_with("jarvo skrypt lekcje: error: argument --plik: expected one argument\n")
         ));
-        let blad = main_cli(&args(&["--json=1"]), &dom.0, &dom.1, "lekcje.py", dzis).unwrap();
+        let blad = main_cli(&args(&["--json=1"]), &dom.0, &dom.1, "jarvo skrypt lekcje", dzis).unwrap();
         assert!(matches!(
             blad,
-            WynikCli::Blad { tekst } if tekst.ends_with("lekcje.py: error: argument --json: ignored explicit argument '1'\n")
+            WynikCli::Blad { tekst } if tekst.ends_with("jarvo skrypt lekcje: error: argument --json: ignored explicit argument '1'\n")
         ));
-        let blad = main_cli(&args(&["--=x"]), &dom.0, &dom.1, "lekcje.py", dzis).unwrap();
+        let blad = main_cli(&args(&["--=x"]), &dom.0, &dom.1, "jarvo skrypt lekcje", dzis).unwrap();
         assert!(matches!(
             blad,
             WynikCli::Blad { tekst } if tekst.ends_with(
-                "lekcje.py: error: ambiguous option: --=x could match --help, --plik, --evals, --json\n"
+                "jarvo skrypt lekcje: error: ambiguous option: --=x could match --help, --plik, --evals, --json\n"
             )
         ));
-        let blad = main_cli(&args(&["--"]), &dom.0, &dom.1, "lekcje.py", dzis).unwrap();
+        let blad = main_cli(&args(&["--"]), &dom.0, &dom.1, "jarvo skrypt lekcje", dzis).unwrap();
         assert!(matches!(
             blad,
-            WynikCli::Blad { tekst } if tekst.ends_with("lekcje.py: error: unrecognized arguments: --\n")
+            WynikCli::Blad { tekst } if tekst.ends_with("jarvo skrypt lekcje: error: unrecognized arguments: --\n")
         ));
         assert!(matches!(
-            main_cli(&args(&["--zly", "--help"]), &dom.0, &dom.1, "lekcje.py", dzis).unwrap(),
+            main_cli(&args(&["--zly", "--help"]), &dom.0, &dom.1, "jarvo skrypt lekcje", dzis).unwrap(),
             WynikCli::Pomoc { .. }
         ));
         assert!(matches!(
-            main_cli(&args(&["--plik", "--help"]), &dom.0, &dom.1, "lekcje.py", dzis).unwrap(),
+            main_cli(
+                &args(&["--plik", "--help"]),
+                &dom.0,
+                &dom.1,
+                "jarvo skrypt lekcje",
+                dzis
+            )
+            .unwrap(),
             WynikCli::Blad { .. }
         ));
 
@@ -1094,7 +1101,7 @@ mod testy {
             ]),
             &dom.0,
             &dom.1,
-            "lekcje.py",
+            "jarvo skrypt lekcje",
             dzis,
         )
         .unwrap() else {
@@ -1111,7 +1118,7 @@ mod testy {
             &args(&["--p", skrot.to_str().unwrap(), "--e", evals.to_str().unwrap()]),
             &dom.0,
             &dom.1,
-            "lekcje.py",
+            "jarvo skrypt lekcje",
             dzis,
         )
         .unwrap() else {
@@ -1125,7 +1132,7 @@ mod testy {
             &args(&["--plik", plik.to_str().unwrap(), "--evals", evals.to_str().unwrap()]),
             &dom.0,
             &dom.1,
-            "lekcje.py",
+            "jarvo skrypt lekcje",
             dzis,
         )
         .unwrap() else {

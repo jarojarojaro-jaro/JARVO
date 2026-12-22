@@ -1,4 +1,4 @@
-//! `kolor.py`: tor koloru Wideografa (pomiar, auto, dopasowanie ujęć, looki, nauka looku, arkusz, scopes, LUT).
+//! `jarvo skrypt kolor`: tor koloru Wideografa (pomiar, auto, dopasowanie ujęć, looki, nauka looku, arkusz, scopes, LUT).
 //!
 //! Obliczenia są w `kolor_math` (port z panelu), tu są argumenty, pliki, ffmpeg i komunikaty jak w Pythonie.
 
@@ -1128,7 +1128,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             } else {
                 if tor::kolor_look_plik(&nazwa, &stan.plugin_dir).is_none() {
                     return Err(BladSkryptu::SystemExit(format!(
-                        "nie ma looku {}: kolor.py look lista",
+                        "nie ma looku {}: jarvo skrypt kolor look lista",
                         system::repr_napisu(&nazwa)
                     )));
                 }
@@ -1376,7 +1376,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     Ok(0)
 }
 
-/// Uruchamia `kolor.py` z argumentami `argv` (bez nazwy skryptu).
+/// Uruchamia `jarvo skrypt kolor` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,

@@ -1,7 +1,7 @@
-//! Natywne wejście skryptu `new-agent.py`: szkielet nowego agenta floty z szablonów + wpis w fleet.yaml.
+//! Natywne wejście `jarvo skrypt new-agent`: szkielet nowego agenta floty z szablonów + wpis w fleet.yaml.
 //!
 //! Port 1:1 `jarvo skrypt new-agent` na `jarvo_build::fleet`, `jarvo_argumenty::parsuj_skrypt` i fundament.
-//! `prog` to `new-agent.py`; argumenty bez nazwy programu.
+//! `prog` to `jarvo skrypt new-agent`; argumenty bez nazwy programu.
 
 use crate::evals_wyniki::{akcja_flaga, akcja_pomocy, wypisz_stderr, wypisz_stdout};
 use crate::install_fleet::{zrealizuj};
@@ -384,7 +384,7 @@ memory:
 
 skills:
   creation_nudge_interval: 20
-  write_approval: true          # nowy albo zmieniony skill czeka na zgodę właściciela (docs/RSI.md §R1, poczekalnia.py)
+  write_approval: true          # nowy albo zmieniony skill czeka na zgodę właściciela (docs/RSI.md §R1, jarvo skrypt poczekalnia)
 
 # Ekranu (computer_use) nigdy w api_server ani cron: brama czatu HQ to jeden proces dla
 # wszystkich profili, a w cronie nie ma człowieka (docs/KOMPUTER.md §6, §7). Praca na ekranie idzie na kartę kanbana.
@@ -450,7 +450,7 @@ jobs:
     reasoning_effort: low
     skills: [{slug}-workflow]
     enabled_toolsets: [kanban, terminal, file, memory, skills]
-    deliver: "@@AGENT_ROUTINE_DELIVER@@"   # `local`: raport w rozmowie agenta w panelu i w „Aktualizacjach” (build.py)
+    deliver: "@@AGENT_ROUTINE_DELIVER@@"   # `local`: raport w rozmowie agenta w panelu i w „Aktualizacjach” (jarvo skrypt build)
     paused: true
     paused_reason: "włącza właściciel, gdy agent ma źródła i telefon (docs/RUNBOOK.md)"
     prompt: >-
@@ -648,7 +648,7 @@ fn akcja_opcji(
 fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
-        "prog": "new-agent.py",
+        "prog": "jarvo skrypt new-agent",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -959,7 +959,7 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
     Ok(0)
 }
 
-/// Uruchamia `new-agent.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt new-agent` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     match uruchom_wewnetrznie(argv) {
         Ok(kod) => kod,

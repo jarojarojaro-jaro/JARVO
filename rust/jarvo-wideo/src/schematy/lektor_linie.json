@@ -1,7 +1,7 @@
 {
  "skrypt": true,
- "prog": "lektor_linie.py",
- "opis": "Polski lektor dla lemo-opuscar (i innych silników z listą linii): zamiennik core/tts/tts.py + asr_check.py.\n\n    python3 lektor_linie.py <projekt>/lines.json <projekt>/voices [--glos pl-PL-ZofiaNeural] [--tempo +5%] [--sprawdz]\n\nlines.json jak w lemo-opuscar: [{\"id\": \"l01\", \"text\": \"…\", \"voice\": \"…\", \"speed\": 0.95}, …]\n(voice z Kokoro, np. af_kore, jest ignorowany: głos PL z --glos albo pola \"glos\" w linii; speed → tempo).\nWynik jak w lemo: voices/<id>.wav (24 kHz mono, bez ciszy na brzegach), voices/dur.json i voices/words.json\n({id: [[słowo, start, koniec], …]}): czasy słów z lektora (Edge TTS: z usługi; lokalny\npl-PL-Matcha-*, domyślny: z Parakeeta), bez whispera.\n--sprawdz: kontrola wymowy Parakeetem (jarvo-stt), linie rozpoznane inaczej = DIFF (zmień zapis i powtórz).\nKokoro mówi po angielsku i chińsku; do polskiego filmu zawsze ten skrypt.\n",
+ "prog": "jarvo skrypt lektor_linie",
+ "opis": "Polski lektor dla lemo-opuscar (i innych silników z listą linii): zamiennik core/tts/tts.py + asr_check.py.\n\n    python3 jarvo skrypt lektor_linie <projekt>/lines.json <projekt>/voices [--glos pl-PL-ZofiaNeural] [--tempo +5%] [--sprawdz]\n\nlines.json jak w lemo-opuscar: [{\"id\": \"l01\", \"text\": \"…\", \"voice\": \"…\", \"speed\": 0.95}, …]\n(voice z Kokoro, np. af_kore, jest ignorowany: głos PL z --glos albo pola \"glos\" w linii; speed → tempo).\nWynik jak w lemo: voices/<id>.wav (24 kHz mono, bez ciszy na brzegach), voices/dur.json i voices/words.json\n({id: [[słowo, start, koniec], …]}): czasy słów z lektora (Edge TTS: z usługi; lokalny\npl-PL-Matcha-*, domyślny: z Parakeeta), bez whispera.\n--sprawdz: kontrola wymowy Parakeetem (jarvo-stt), linie rozpoznane inaczej = DIFF (zmień zapis i powtórz).\nKokoro mówi po angielsku i chińsku; do polskiego filmu zawsze ten skrypt.\n",
  "skroty": true,
  "wykluczenia": [],
  "grupy": [

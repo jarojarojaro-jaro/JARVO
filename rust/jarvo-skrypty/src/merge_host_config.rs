@@ -1,7 +1,7 @@
-//! Natywne wejście skryptu `merge_host_config.py`: scalanie configu hosta floty z istniejącym `config.yaml`.
+//! Natywne wejście `jarvo skrypt merge_host_config`: scalanie configu hosta floty z istniejącym `config.yaml`.
 //!
 //! Logika jest w `jarvo_install_fleet::operacje::merge_host_config`. Ten moduł wypisuje te same teksty na
-//! stdout i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `merge_host_config.py`.
+//! stdout i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `jarvo skrypt merge_host_config`.
 
 use crate::evals_wyniki::wypisz_stderr;
 use crate::profile_model::{nazwa_wyjatku, wypisz_linie};
@@ -100,7 +100,7 @@ fn tryb_pliku(_p: &Path) -> Option<u32> {
 #[cfg(not(unix))]
 fn przywroc_tryb(_p: &Path, _przed: Option<u32>) {}
 
-/// Uruchamia `merge_host_config.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt merge_host_config` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let force_model = argv.iter().any(|a| a == "--force-model");
     let mut pozostale = argv.iter().filter(|a| a.as_str() != "--force-model");

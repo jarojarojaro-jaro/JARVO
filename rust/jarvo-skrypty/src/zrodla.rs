@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `zrodla.py`: spis źródeł Jarva (`vendor/zrodla.yaml`) i nowości w repo.
+//! Natywne wejście `jarvo skrypt zrodla`: spis źródeł Jarva (`vendor/zrodla.yaml`) i nowości w repo.
 //!
 //! Port `jarvo skrypt zrodla` (wyrocznia c69cbc2b, zmiany main 0a30e08f): CLI parsuje
 //! `jarvo_argumenty::parsuj_skrypt`, lock floty bierze `jarvo_build::fleet::load_lock`, procesy `git`
@@ -1635,11 +1635,11 @@ fn podparser(prog: &str, grupy: Vec<Value>) -> Value {
 
 fn schemat_argumentow(spis_domyslny: &str) -> Value {
     let lista = podparser(
-        "zrodla.py lista",
+        "jarvo skrypt zrodla lista",
         vec![json!({"tytul": "options", "akcje": [akcja_pomocy()]})],
     );
     let sprawdz = podparser(
-        "zrodla.py sprawdz",
+        "jarvo skrypt zrodla sprawdz",
         vec![
             json!({
                 "tytul": "positional arguments",
@@ -1672,7 +1672,7 @@ fn schemat_argumentow(spis_domyslny: &str) -> Value {
         ],
     );
     let przejrzane = podparser(
-        "zrodla.py przejrzane",
+        "jarvo skrypt zrodla przejrzane",
         vec![
             json!({
                 "tytul": "positional arguments",
@@ -1685,7 +1685,7 @@ fn schemat_argumentow(spis_domyslny: &str) -> Value {
         ],
     );
     let status = podparser(
-        "zrodla.py status",
+        "jarvo skrypt zrodla status",
         vec![
             json!({
                 "tytul": "positional arguments",
@@ -1700,7 +1700,7 @@ fn schemat_argumentow(spis_domyslny: &str) -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": false,
-        "prog": "zrodla.py",
+        "prog": "jarvo skrypt zrodla",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],
@@ -1940,7 +1940,7 @@ fn glowny(argv: &[String]) -> Wynik<i32> {
     Ok(0)
 }
 
-/// Uruchamia `zrodla.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt zrodla` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     match glowny(argv) {
         Ok(kod) => kod,

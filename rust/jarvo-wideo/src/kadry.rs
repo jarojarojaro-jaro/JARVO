@@ -1,4 +1,4 @@
-//! `kadry.py`: klatki do oceny okiem (vision_analyze) i cięcia ujęć — arkusz klatek z klipów, zmiany scen,
+//! `jarvo skrypt kadry`: klatki do oceny okiem (vision_analyze) i cięcia ujęć — arkusz klatek z klipów, zmiany scen,
 //! film-wzór (arkusze, cięcia, rytm, rozbiór ruchu) i pakiet `obejrzyj` dla gotowego filmu.
 //!
 //! Port 1:1 bez Pythona, PyO3 i numpy: klatki i arkusze rysowane są natywnie na surowym RGB, napisy przez
@@ -2175,7 +2175,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                             sg.get("przypadek").and_then(Value::as_f64).unwrap_or(0.0) * 100.0,
                         );
                         linia.push_str(&format!(
-                            "; NIEPEWNA: losowe starty dają taki krok w {proc}% prób, tempo bierz z muzyki (rytm.py), nie z tej siatki"
+                            "; NIEPEWNA: losowe starty dają taki krok w {proc}% prób, tempo bierz z muzyki (jarvo skrypt rytm), nie z tej siatki"
                         ));
                     }
                 } else if przejscia.len() >= 4 {
@@ -2275,7 +2275,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     }
 }
 
-/// Uruchamia `kadry.py` z argumentami `argv` (bez nazwy skryptu).
+/// Uruchamia `jarvo skrypt kadry` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,

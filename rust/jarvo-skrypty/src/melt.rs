@@ -1,4 +1,4 @@
-//! Natywne wejście `melt.py`: render i sprawdzenie projektu `.kdenlive` / `.mlt` przez melt z AppImage Kdenlive.
+//! Natywne wejście `jarvo skrypt melt`: render i sprawdzenie projektu `.kdenlive` / `.mlt` przez melt z AppImage Kdenlive.
 //!
 //! Program Kdenlive pochodzi z `JARVO_KDENLIVE`, z PATH albo z manifestu instalacji Jarva (przy pierwszym
 //! użyciu pobiera go `jarvo_logika_instalacji::przy_uzyciu` z sumą SHA-256). Skrypt montuje AppImage (FUSE 2), bez FUSE
@@ -319,7 +319,7 @@ fn main(argv: &[String]) -> Result<i32, BladMelt> {
     wynik
 }
 
-/// Uruchamia `melt.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt melt` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,

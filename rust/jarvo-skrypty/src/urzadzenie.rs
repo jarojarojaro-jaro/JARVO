@@ -1,10 +1,10 @@
-//! Natywne wejście `urzadzenie.py`: telefon testowy z Androidem przez adb
+//! Natywne wejście `jarvo skrypt urzadzenie`: telefon testowy z Androidem przez adb
 //! (`jarvo_narzedzia::profiles_urzadzenie`).
 //!
 //! Implementuje trait `profiles_urzadzenie::Urzadzenie` bez Pythona: warstwę nad `AdbDane`
 //! i gotowymi funkcjami rdzenia (`run_adb`, `przygotuj_polaczenie`, `przywroc_zalegle`).
 //! Wypisuje te same teksty na stdout i stderr oraz zwraca kod wyjścia jak oryginalny skrypt
-//! (`prog` to `urzadzenie.py`).
+//! (`prog` to `jarvo skrypt urzadzenie`).
 
 use crate::sources::{wypisz_stderr, wypisz_stdout};
 use crate::wydanie::{wypisz_blad};
@@ -109,7 +109,7 @@ impl rdzen::Urzadzenie for Adb {
         }
         if !zalegle.is_empty() {
             wypisz_stderr(&format!(
-                "UWAGA: na telefonie zostały ustawienia zmienione przez przerwany test, których nie umiem teraz przywrócić: {}. Spróbuję przy następnym poleceniu (urzadzenie.py przywroc).\n",
+                "UWAGA: na telefonie zostały ustawienia zmienione przez przerwany test, których nie umiem teraz przywrócić: {}. Spróbuję przy następnym poleceniu (jarvo skrypt urzadzenie przywroc).\n",
                 zalegle.join(", ")
             ));
         }
@@ -137,7 +137,7 @@ impl rdzen::Urzadzenie for Adb {
     }
 }
 
-/// Uruchamia `urzadzenie.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt urzadzenie` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let czekaj = match rdzen::czekaj_s_z_otoczenia() {
         Ok(wartosc) => wartosc,
@@ -146,7 +146,7 @@ pub fn uruchom(argv: &[String]) -> i32 {
             return 1;
         }
     };
-    let polecenie = match rdzen::parsuj(argv, "urzadzenie.py") {
+    let polecenie = match rdzen::parsuj(argv, "jarvo skrypt urzadzenie") {
         rdzen::WynikParsowania::Polecenie(p) => p,
         rdzen::WynikParsowania::Pomoc(tekst) => {
             wypisz_stdout(&tekst);

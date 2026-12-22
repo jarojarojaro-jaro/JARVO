@@ -1,4 +1,4 @@
-//! `typografia.py`: plan typografii jak z montażu (reżyser z reguł, poprawki, paleta z kadru, kamera z głębią,
+//! `jarvo skrypt typografia`: plan typografii jak z montażu (reżyser z reguł, poprawki, paleta z kadru, kamera z głębią,
 //! efekty z maski osoby, arkusze i kontrola napisów). Natywnie, bez Pythona i PyO3.
 
 use crate::maska::typ_dane;
@@ -1347,11 +1347,11 @@ fn pierscien_z_maski(b: &Dane, opisy: &[Dane], big_w: f64, _big_h: f64, opcje: &
         .filter(|o| o.get("glowa").is_some_and(Dane::prawda) && o.get("osoba").is_some_and(Dane::prawda))
         .find_map(|o| truthy_list4(o.get("glowa")));
     let Some(g0) = g0 else {
-        return Err("w bloku nie widać głowy osoby (maska.py opis)".to_owned());
+        return Err("w bloku nie widać głowy osoby (jarvo skrypt maska opis)".to_owned());
     };
     let (baza, slad) = slad(b, opisy, |g| ((g[0] + g[2]) / 2.0, g[1] + PIERSCIEN_Y * (g[3] - g[1])));
     let Some([bx, by]) = baza else {
-        return Err("w bloku nie widać głowy osoby (maska.py opis)".to_owned());
+        return Err("w bloku nie widać głowy osoby (jarvo skrypt maska opis)".to_owned());
     };
     let mut x = bx;
     let y = by;
@@ -1423,17 +1423,17 @@ fn przejscie_z_maski(b: &Dane, opisy: &[Dane], _big_w: f64, _big_h: f64, opcje: 
         .iter()
         .find(|o| o.get("glowa").is_some_and(Dane::prawda) && o.get("osoba").is_some_and(Dane::prawda));
     let Some(g0) = g0 else {
-        return Err("w bloku nie widać osoby (maska.py opis)".to_owned());
+        return Err("w bloku nie widać osoby (jarvo skrypt maska opis)".to_owned());
     };
     let Some(g) = truthy_list4(g0.get("glowa")) else {
-        return Err("w bloku nie widać osoby (maska.py opis)".to_owned());
+        return Err("w bloku nie widać osoby (jarvo skrypt maska opis)".to_owned());
     };
     let Some(osoba) = truthy_list4(g0.get("osoba")) else {
-        return Err("w bloku nie widać osoby (maska.py opis)".to_owned());
+        return Err("w bloku nie widać osoby (jarvo skrypt maska opis)".to_owned());
     };
     let (baza, slad) = slad(b, opisy, |q| ((q[0] + q[2]) / 2.0, q[3]));
     let Some([x, _y0]) = baza else {
-        return Err("w bloku nie widać osoby (maska.py opis)".to_owned());
+        return Err("w bloku nie widać osoby (jarvo skrypt maska opis)".to_owned());
     };
     let y = f64::min(PRZEJSCIE_Y, f64::min(osoba[3] - 0.05, f64::max(0.2, g[3] + 0.1)));
     let start = f_or(b.get("start"), 0.0);
@@ -1610,7 +1610,8 @@ fn efekty_z_maska(
         let raw = maska_opis(film, &chwile_s);
         let Some(raw) = raw else {
             return Err(BladSkryptu::SystemExit(
-                "efekt potrzebuje maski osoby (maska.py, MODNet): bez sylwetki tył napisu szedłby po twarzy".to_owned(),
+                "efekt potrzebuje maski osoby (jarvo skrypt maska, MODNet): bez sylwetki tył napisu szedłby po twarzy"
+                    .to_owned(),
             ));
         };
         let opisy_val = parsuj_json(&raw)?;
@@ -2861,7 +2862,7 @@ fn zastosuj(plan: &Dane, zmiany: &Dane, total: f64) -> Result<(Dane, Vec<String>
                 .map(Dane::tekst)
                 .unwrap_or_default();
             uwagi.push(format!(
-                "{id_b}: efekt ustawiony bez miejsca z maski: środek na osobie da typografia.py efekt --blok {id_b} --rodzaj {rodzaj}"
+                "{id_b}: efekt ustawiony bez miejsca z maski: środek na osobie da jarvo skrypt typografia efekt --blok {id_b} --rodzaj {rodzaj}"
             ));
         }
         if let Some(zv) = b.get("z") {
@@ -2890,7 +2891,7 @@ fn cmd_plan(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> 
     let nowy = arg_flaga(pola, "nowy");
     if stary_len > 0 && !nowy {
         return Err(BladSkryptu::SystemExit(format!(
-            "projekt ma już plan typografii ({stary_len} bloków, może z poprawkami właściciela): popraw go (typografia.py pokaz {} → popraw), od nowa tylko na wyraźną prośbę: --nowy",
+            "projekt ma już plan typografii ({stary_len} bloków, może z poprawkami właściciela): popraw go (jarvo skrypt typografia pokaz {} → popraw), od nowa tylko na wyraźną prośbę: --nowy",
             film.display()
         )));
     }
@@ -3031,7 +3032,7 @@ fn cmd_plan(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> 
     }
     println!("{linia}");
     println!(
-        "Dalej: typografia.py pokaz {} → popraw według znaczenia → typografia.py sprawdz {} → arkusz → projekt.py render {}",
+        "Dalej: jarvo skrypt typografia pokaz {} → popraw według znaczenia → jarvo skrypt typografia sprawdz {} → arkusz → jarvo skrypt projekt render {}",
         film.display(),
         film.display(),
         film.display()
@@ -3048,7 +3049,7 @@ fn cmd_pokaz(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
     }
     let bloki = lista_ref(plan.get("bloki"));
     if bloki.is_empty() {
-        println!("Brak planu typografii: typografia.py plan <film>");
+        println!("Brak planu typografii: jarvo skrypt typografia plan <film>");
         return Ok(0);
     }
     let cv = proj.get("canvas").cloned().unwrap_or_else(Dane::pusty);
@@ -3123,11 +3124,11 @@ fn cmd_pokaz(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
     }
     if bloki.iter().any(|b| b.ma_klucz("efekt")) {
         println!(
-            "Efekt: PIERŚCIEŃ krąży wokół głowy (x, y = środek koła, w = średnica), PRZEJŚCIE idzie przez osobę (x = szew w osi ciała); parametry: \"efekt\": {{…}} w zmiany.json, miejsce z maski: typografia.py efekt."
+            "Efekt: PIERŚCIEŃ krąży wokół głowy (x, y = środek koła, w = średnica), PRZEJŚCIE idzie przez osobę (x = szew w osi ciała); parametry: \"efekt\": {{…}} w zmiany.json, miejsce z maski: jarvo skrypt typografia efekt."
         );
     }
     println!(
-        "Poprawki według znaczenia (skill typografia-edit): zmiany.json → typografia.py popraw <film> zmiany.json"
+        "Poprawki według znaczenia (skill typografia-edit): zmiany.json → jarvo skrypt typografia popraw <film> zmiany.json"
     );
     Ok(0)
 }
@@ -3209,7 +3210,7 @@ fn cmd_paleta(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu
     let mut plan = edytor::normalize_typo(proj.get("typo"), total);
     if lista_ref(plan.get("bloki")).is_empty() {
         return Err(BladSkryptu::SystemExit(
-            "brak planu typografii: typografia.py plan <film>".to_owned(),
+            "brak planu typografii: jarvo skrypt typografia plan <film>".to_owned(),
         ));
     }
     let bez_akcentu = arg_flaga(pola, "bez_akcentu");
@@ -3283,7 +3284,7 @@ fn cmd_paleta(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu
     ));
     println!("{linia}");
     println!(
-        "Dalej: typografia.py arkusz {} → oceń kolory na klatkach → projekt.py render {}",
+        "Dalej: jarvo skrypt typografia arkusz {} → oceń kolory na klatkach → jarvo skrypt projekt render {}",
         film.display(),
         film.display()
     );
@@ -3296,7 +3297,7 @@ fn cmd_kamera(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu
     let mut plan = edytor::normalize_typo(proj.get("typo"), total);
     if lista_ref(plan.get("bloki")).is_empty() {
         return Err(BladSkryptu::SystemExit(
-            "brak planu typografii: typografia.py plan <film>".to_owned(),
+            "brak planu typografii: jarvo skrypt typografia plan <film>".to_owned(),
         ));
     }
     if arg_flaga(pola, "bez") {
@@ -3368,7 +3369,7 @@ fn cmd_kamera(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu
         }
     );
     println!(
-        "Dalej: typografia.py sprawdz {} → arkusz → projekt.py render {}",
+        "Dalej: jarvo skrypt typografia sprawdz {} → arkusz → jarvo skrypt projekt render {}",
         film.display(),
         film.display()
     );
@@ -3388,7 +3389,7 @@ fn cmd_efekt(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
         .find(|x| x.get("id").and_then(Dane::as_str) == Some(blok_id.as_str()))
     else {
         return Err(BladSkryptu::SystemExit(format!(
-            "nie ma bloku {blok_id} (numery: typografia.py pokaz {})",
+            "nie ma bloku {blok_id} (numery: jarvo skrypt typografia pokaz {})",
             film.display()
         )));
     };
@@ -3461,7 +3462,7 @@ fn cmd_efekt(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
         }
     );
     println!(
-        "Dalej: typografia.py sprawdz {} → arkusz → projekt.py render {}",
+        "Dalej: jarvo skrypt typografia sprawdz {} → arkusz → jarvo skrypt projekt render {}",
         film.display(),
         film.display()
     );
@@ -3568,7 +3569,7 @@ fn cmd_arkusz(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu
     let plan = edytor::normalize_typo(proj.get("typo"), total);
     if lista_ref(plan.get("bloki")).is_empty() {
         return Err(BladSkryptu::SystemExit(
-            "brak planu typografii: typografia.py plan <film>".to_owned(),
+            "brak planu typografii: jarvo skrypt typografia plan <film>".to_owned(),
         ));
     }
     let out = match arg_tekst(pola, "out").filter(|s| !s.is_empty()) {
@@ -3593,7 +3594,7 @@ fn cmd_style(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
     let plan = edytor::normalize_typo(proj.get("typo"), projekt::total(&proj));
     if lista_ref(plan.get("bloki")).is_empty() {
         return Err(BladSkryptu::SystemExit(
-            "brak planu typografii: typografia.py plan <film>".to_owned(),
+            "brak planu typografii: jarvo skrypt typografia plan <film>".to_owned(),
         ));
     }
     let motywy: Vec<String> = if let Some(s) = arg_tekst(pola, "motywy").filter(|s| !s.is_empty()) {
@@ -3624,7 +3625,7 @@ fn cmd_style(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
     };
     let Some(b) = b else {
         return Err(BladSkryptu::SystemExit(format!(
-            "nie ma bloku {} (numery: typografia.py pokaz {})",
+            "nie ma bloku {} (numery: jarvo skrypt typografia pokaz {})",
             blok_arg.unwrap_or_default(),
             film.display()
         )));
@@ -3664,7 +3665,7 @@ fn cmd_style(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
         motywy.join(", ")
     );
     println!(
-        "Zmiana stylu całego filmu: zmiany.json {{\"motyw\": \"<nazwa>\"}} → typografia.py popraw (układ, kolory i poprawki zostają), albo karta stylu w edytorze HQ."
+        "Zmiana stylu całego filmu: zmiany.json {{\"motyw\": \"<nazwa>\"}} → jarvo skrypt typografia popraw (układ, kolory i poprawki zostają), albo karta stylu w edytorze HQ."
     );
     println!("MEDIA:{}", edytor::tekst_sciezki(&out));
     Ok(0)
@@ -3787,7 +3788,7 @@ fn cmd_sprawdz(film: &Path, pola: &Map<String, Value>, argv: &[String]) -> Resul
     let plan = edytor::normalize_typo(proj.get("typo"), projekt::total(&proj));
     if lista_ref(plan.get("bloki")).is_empty() {
         return Err(BladSkryptu::SystemExit(
-            "brak planu typografii: typografia.py plan <film>".to_owned(),
+            "brak planu typografii: jarvo skrypt typografia plan <film>".to_owned(),
         ));
     }
     let strefa = arg_tekst(pola, "strefa").unwrap_or_else(|| "tiktok".to_owned());
@@ -3832,7 +3833,9 @@ fn cmd_sprawdz(film: &Path, pola: &Map<String, Value>, argv: &[String]) -> Resul
         if problemy.is_empty() {
             println!("  bez problemów: napisy w kadrze, nie stykają się, za osobą czytelne");
         } else {
-            println!("Popraw: zmiany.json → typografia.py popraw (albo w edytorze HQ), potem sprawdz jeszcze raz.");
+            println!(
+                "Popraw: zmiany.json → jarvo skrypt typografia popraw (albo w edytorze HQ), potem sprawdz jeszcze raz."
+            );
         }
     }
     let arkusz = arkusz_arg(pola, argv);
@@ -3933,7 +3936,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         &film,
         &format!("typografia {cmd}"),
         powod.as_deref(),
-        "typografia.py",
+        "jarvo skrypt typografia",
         argv,
     ) {
         Ok(_) => wynik,
@@ -3941,7 +3944,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     }
 }
 
-/// Uruchamia `typografia.py` z argumentami `argv` (bez nazwy skryptu).
+/// Uruchamia `jarvo skrypt typografia` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,

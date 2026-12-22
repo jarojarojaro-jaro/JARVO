@@ -1,9 +1,9 @@
-//! Natywne wejście `ze_strony.py`: strona firmy → plan aplikacji
+//! Natywne wejście `jarvo skrypt ze_strony`: strona firmy → plan aplikacji
 //! (`jarvo_narzedzia::profiles_ze_strony`).
 //!
 //! Implementuje trait `Zaleznosci` bez Pythona: HTTP, `json_z`, `DZIS`, zapis i podsumowanie z
 //! `jarvo_narzedzia::profiles_mobile_lib`. Wypisuje te same teksty na stdout i stderr oraz zwraca kod wyjścia
-//! jak oryginalny skrypt (`prog` to `ze_strony.py`).
+//! jak oryginalny skrypt (`prog` to `jarvo skrypt ze_strony`).
 
 use crate::sources::{wypisz_stderr, wypisz_stdout};
 use crate::wydanie::{wypisz_blad};
@@ -121,10 +121,10 @@ fn wypisz_blad_z(blad: &BladZ) {
     }
 }
 
-/// Uruchamia `ze_strony.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt ze_strony` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let mut zaleznosci = ZaleznosciNatywne;
-    match rdzen::main_cli::<BladZ>(argv, "ze_strony.py", &mut zaleznosci) {
+    match rdzen::main_cli::<BladZ>(argv, "jarvo skrypt ze_strony", &mut zaleznosci) {
         Ok(rdzen::WynikMain::Kod { kod, wyjscie, blad }) => {
             if let Some(tekst) = wyjscie {
                 wypisz_stdout(&format!("{tekst}\n"));

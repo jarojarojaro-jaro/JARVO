@@ -1,5 +1,5 @@
-//! Wspólna miara akcentu mowy z `typografia.py`: odchylenie głośności od mediany (MAD) i waga słowa.
-//! Używa jej `klipy.py` (zbliżenia na akcentach); `typografia.py` skorzysta z tego samego modułu.
+//! Wspólna miara akcentu mowy z `jarvo skrypt typografia`: odchylenie głośności od mediany (MAD) i waga słowa.
+//! Używa jej `jarvo skrypt klipy` (zbliżenia na akcentach); `jarvo skrypt typografia` skorzysta z tego samego modułu.
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -7,7 +7,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-/// Końcówki zdania z `typografia.py`.
+/// Końcówki zdania z `jarvo skrypt typografia`.
 pub(crate) const INTERP_KONIEC: [&str; 4] = [".", "!", "?", "…"];
 
 pub(crate) static STOP: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {

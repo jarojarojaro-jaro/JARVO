@@ -212,7 +212,7 @@ pub fn podpowiedz(z: &str, na: &str) -> String {
             matches!(g, "dokument" | "tekst" | "arkusz" | "prezentacja")
         })
     {
-        return " Z PDF nie zrobisz Worda ani arkusza: sam tekst daje --na txt (skan bez tekstu: skill odczyt-ekranu, ocr.py).".to_owned();
+        return " Z PDF nie zrobisz Worda ani arkusza: sam tekst daje --na txt (skan bez tekstu: skill odczyt-ekranu, jarvo skrypt ocr).".to_owned();
     }
     if format_info(z).is_some_and(|(g, _, _)| matches!(g, "wideo" | "audio"))
         && format_info(na).is_some_and(|(g, _, _)| {

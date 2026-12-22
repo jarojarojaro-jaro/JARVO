@@ -25,10 +25,10 @@ pub const PAUZA_FRAZY_S: f64 = 3.0;
 /// Opis CLI z oryginalnego modułu (pomoc argparse).
 pub const OPIS_CLI: &str = r#"Przetargi jako sygnały Łowcy: e-Zamówienia (BZP) i TED, oficjalne API bez klucza.
 
-    przetargi.py bzp --od 2026-09-22 [--do 2026-09-29] [--cpv 72,48] [--woj PL14,ŚLĄSKIE] [--wyniki]
+    jarvo skrypt przetargi bzp --od 2026-09-22 [--do 2026-09-29] [--cpv 72,48] [--woj PL14,ŚLĄSKIE] [--wyniki]
                      [--szukaj "sztuczna inteligencja|chatbot"] [--w-tresci] [--czas 300] [-o sygnaly.jsonl]
-    przetargi.py ted --od 2026-09-01 [--do …] [--cpv 72] [--kraj POL] [-o sygnaly.jsonl]
-    przetargi.py sprawdz bzp|ted                            # healthcheck: jedno małe zapytanie, kod 3 = blokada
+    jarvo skrypt przetargi ted --od 2026-09-01 [--do …] [--cpv 72] [--kraj POL] [-o sygnaly.jsonl]
+    jarvo skrypt przetargi sprawdz bzp|ted                            # healthcheck: jedno małe zapytanie, kod 3 = blokada
 
 BZP `--wyniki`: ogłoszenia o udzieleniu zamówienia, a firmą-sygnałem jest **zwycięzca** (NIP, miasto): właśnie dostał
 pracę do wykonania, więc potrzebuje podwykonawców, sprzętu, ludzi. Bez `--wyniki`: ogłoszenia o zamówieniu, a
@@ -2345,33 +2345,33 @@ mod testy {
         let blad = sprawdz(&mut z, "ted").unwrap_err();
         assert!(blad.polaczenie().unwrap().starts_with("TED 200: "));
         let mut z = Mock::nowy();
-        let wynik = main(&mut z, &napisy(&["sprawdz", "bzp"]), "przetargi.py").unwrap();
+        let wynik = main(&mut z, &napisy(&["sprawdz", "bzp"]), "jarvo skrypt przetargi").unwrap();
         assert!(matches!(wynik, WynikMain::Kod(0)));
         assert_eq!(z.wypisy.len(), 1);
         assert_eq!(z.wypisy[0].1, Strumien::Stdout);
         assert!(z.wypisy[0].0.starts_with("✓ BZP odpowiada"));
         let mut z = Mock::nowy();
         z.json_z = vec![Err(BladMock::Blokada("odmowa".to_owned()))];
-        let wynik = main(&mut z, &napisy(&["sprawdz", "bzp"]), "przetargi.py").unwrap();
+        let wynik = main(&mut z, &napisy(&["sprawdz", "bzp"]), "jarvo skrypt przetargi").unwrap();
         assert_eq!(wynik_kod(&wynik), 3);
         let mut z = Mock::nowy();
         z.json_z = vec![Err(BladMock::Polaczenie("brak sieci".to_owned()))];
-        let wynik = main(&mut z, &napisy(&["sprawdz", "bzp"]), "przetargi.py").unwrap();
+        let wynik = main(&mut z, &napisy(&["sprawdz", "bzp"]), "jarvo skrypt przetargi").unwrap();
         assert_eq!(wynik_kod(&wynik), 1);
         let mut z = Mock::nowy();
-        let wynik = main(&mut z, &napisy(&["brak"]), "przetargi.py").unwrap();
+        let wynik = main(&mut z, &napisy(&["brak"]), "jarvo skrypt przetargi").unwrap();
         match wynik {
             WynikMain::BladArgumentow(tekst) => {
                 assert!(tekst.contains("invalid choice: 'brak'"));
-                assert!(tekst.contains("usage: przetargi.py"));
+                assert!(tekst.contains("usage: jarvo skrypt przetargi"));
             }
             inne => panic!("oczekiwano błędu argumentów, jest {inne:?}"),
         }
         let mut z = Mock::nowy();
-        let pomoc = main(&mut z, &napisy(&["--help"]), "przetargi.py").unwrap();
+        let pomoc = main(&mut z, &napisy(&["--help"]), "jarvo skrypt przetargi").unwrap();
         match pomoc {
             WynikMain::Pomoc(tekst) => {
-                assert!(tekst.starts_with("usage: przetargi.py [-h] {bzp,ted,sprawdz} ...\n\n"));
+                assert!(tekst.starts_with("usage: jarvo skrypt przetargi [-h] {bzp,ted,sprawdz} ...\n\n"));
                 assert!(tekst.contains("Przetargi jako sygnały Łowcy"));
                 assert!(tekst.contains("positional arguments:"));
             }

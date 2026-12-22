@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `check-pins.py`: sprawdzenie przypiętych pakietów npm i Python.
+//! Natywne wejście `jarvo skrypt check-pins`: sprawdzenie przypiętych pakietów npm i Python.
 //!
 //! Port `jarvo skrypt check-pins` (wyrocznia 0a30e08f): argumenty parsuje `jarvo_argumenty::parsuj_skrypt`,
 //! JSON `serde_json`, HTTP `jarvo_fundament::siec::Klient`, daty `chrono`. Moduł wypisuje identyczny
@@ -99,7 +99,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "check-pins.py",
+        "prog": "jarvo skrypt check-pins",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],
@@ -640,7 +640,7 @@ fn uruchom_wewnetrznie(node: &str, python: &str) -> Result<i32, BladSkryptu> {
     Ok(if bad + bad_py != 0 { 1 } else { 0 })
 }
 
-/// Uruchamia `check-pins.py` z argumentami `argv` (bez nazwy skryptu); `prog` to `check-pins.py`.
+/// Uruchamia `jarvo skrypt check-pins` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt check-pins`.
 pub fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,

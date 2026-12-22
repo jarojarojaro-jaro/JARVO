@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `liczby.py`: liczby floty z `kanban.db` i `state.db`
+//! Natywne wejście `jarvo skrypt liczby`: liczby floty z `kanban.db` i `state.db`
 //! (`jarvo_narzedzia::profiles_liczby`).
 
 use crate::patrol::{wypisz_blad};
@@ -18,7 +18,7 @@ impl rdzen::Sciezki for SciezkiNatywne {
     }
 }
 
-/// Uruchamia `liczby.py` z argumentami bez nazwy skryptu (`sys.argv[1:]`).
+/// Uruchamia `jarvo skrypt liczby` z argumentami bez nazwy skryptu (`sys.argv[1:]`).
 pub fn uruchom(argv: &[String]) -> i32 {
     let cisza_min = match rdzen::cisza_min(std::env::var_os("JARVO_CISZA_MIN").as_deref()) {
         Ok(v) => v,
@@ -29,7 +29,7 @@ pub fn uruchom(argv: &[String]) -> i32 {
     };
     let sciezki = SciezkiNatywne;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
-    match rdzen::main_cli(argv, "liczby.py", cisza_min, &sciezki, &mut przerwanie) {
+    match rdzen::main_cli(argv, "jarvo skrypt liczby", cisza_min, &sciezki, &mut przerwanie) {
         Ok(rdzen::WynikCli::Zakonczony { kod, wyjscie }) => {
             wypisz_stdout(&wyjscie);
             kod

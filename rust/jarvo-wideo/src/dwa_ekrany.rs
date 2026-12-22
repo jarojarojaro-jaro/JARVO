@@ -1,4 +1,4 @@
-//! `dwa_ekrany.py`: dwa nagrania albo zdjęcia w jednym kadrze (obok, góra-dół, przed/po z kreską, telefony),
+//! `jarvo skrypt dwa_ekrany`: dwa nagrania albo zdjęcia w jednym kadrze (obok, góra-dół, przed/po z kreską, telefony),
 //! nakładka rysowana natywnie jak Pillow, składanie przez ffmpeg i test pauzy (freezedetect).
 
 use crate::montaz::AAC;

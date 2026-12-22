@@ -1,9 +1,9 @@
-//! Natywne wejście `audyt_mobilny.py`: darmowy audyt mobilny firmy
+//! Natywne wejście `jarvo skrypt audyt_mobilny`: darmowy audyt mobilny firmy
 //! (`jarvo_narzedzia::profiles_audyt_mobilny`).
 //!
 //! Implementuje trait `Mobilne` bez Pythona: HTTP, daty, zapis i podsumowanie z
 //! `jarvo_narzedzia::profiles_mobile_lib`. Wypisuje te same teksty na stdout i stderr oraz zwraca kod wyjścia
-//! jak oryginalny skrypt (`prog` to `audyt_mobilny.py`).
+//! jak oryginalny skrypt (`prog` to `jarvo skrypt audyt_mobilny`).
 
 use crate::sources::{wypisz_stderr, wypisz_stdout};
 use crate::wydanie::{wypisz_blad};
@@ -168,11 +168,11 @@ fn wypisz_blad_mobilny(blad: &rdzen::BladMobilny) {
     }
 }
 
-/// Uruchamia `audyt_mobilny.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt audyt_mobilny` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let mobilne = MobilneNatywne;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
-    match rdzen::main(argv, "audyt_mobilny.py", &mobilne, &mut przerwanie) {
+    match rdzen::main(argv, "jarvo skrypt audyt_mobilny", &mobilne, &mut przerwanie) {
         Ok(rdzen::WynikCli::Kod { kod, wyjscie, bledy }) => {
             wypisz_stdout(&wyjscie);
             wypisz_stderr(&bledy);

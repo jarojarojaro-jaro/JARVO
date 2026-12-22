@@ -1,8 +1,8 @@
-//! Natywne wejście skryptów `fleet_report.py`, `brief_daily.py` i `review_weekly.py`.
+//! Natywne wejście skryptów `jarvo skrypt fleet_report`, `brief_daily.py` i `review_weekly.py`.
 //!
 //! Logika raportu jest w `jarvo_narzedzia::profiles_fleet_report`; tutaj natywne implementacje traitów
 //! `Sciezki` i `Zaleznosci` (lekcje z `profiles_lekcje`, poczekalnia skilli bez Pythona, strona tygodnia bez
-//! `jarvo_link.py`) oraz wypisanie wyjścia i kodu jak w Pythonie.
+//! `jarvo skrypt jarvo_link`) oraz wypisanie wyjścia i kodu jak w Pythonie.
 
 use crate::swiezosc::{wypisz_blad};
 use crate::transkrybuj::{wypisz_stderr, wypisz_stdout};
@@ -144,7 +144,7 @@ impl raport::Zaleznosci for Srodowisko {
     }
 }
 
-/// Uruchamia `fleet_report.main` z nazwą programu `prog` (dla `fleet_report.py`, `brief_daily.py` i
+/// Uruchamia `fleet_report.main` z nazwą programu `prog` (dla `jarvo skrypt fleet_report`, `brief_daily.py` i
 /// `review_weekly.py`) oraz argumentami bez nazwy skryptu. Zwraca kod wyjścia.
 pub fn z_programem(prog: &str, argv: &[String]) -> i32 {
     let misje = match raport::misje() {
@@ -176,7 +176,7 @@ pub fn z_programem(prog: &str, argv: &[String]) -> i32 {
     }
 }
 
-/// Uruchamia `fleet_report.py` z argumentami bez nazwy skryptu (`sys.argv[1:]`).
+/// Uruchamia `jarvo skrypt fleet_report` z argumentami bez nazwy skryptu (`sys.argv[1:]`).
 pub fn uruchom(argv: &[String]) -> i32 {
-    z_programem("fleet_report.py", argv)
+    z_programem("jarvo skrypt fleet_report", argv)
 }

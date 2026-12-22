@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `check-models.py`: sprawdzenie modeli floty i sędziów evals u dostawcy.
+//! Natywne wejście `jarvo skrypt check-models`: sprawdzenie modeli floty i sędziów evals u dostawcy.
 //!
 //! Logika jest portem `jarvo skrypt check-models` (wyrocznia 0a30e08f) na `jarvo_build::fleet`
 //! i `jarvo_fundament::siec`. Moduł wypisuje identyczny stdout i stderr oraz zwraca kod wyjścia.
@@ -496,7 +496,7 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
     Ok(if missing > 0 { 1 } else { 0 })
 }
 
-/// Uruchamia `check-models.py` z argumentami `argv` (bez nazwy skryptu); `prog` to `check-models.py`.
+/// Uruchamia `jarvo skrypt check-models` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt check-models`.
 pub fn uruchom(argv: &[String]) -> i32 {
     match uruchom_wewnetrznie(argv) {
         Ok(kod) => kod,

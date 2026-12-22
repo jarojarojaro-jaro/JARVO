@@ -1,4 +1,4 @@
-//! `briefy.py synchronizuj` natywnie: notatki briefów i przeglądów tygodniowych w skarbcu.
+//! `jarvo skrypt briefy synchronizuj` natywnie: notatki briefów i przeglądów tygodniowych w skarbcu.
 
 use jarvo_fundament::wspolne::RUTYNY;
 use std::fs;
@@ -173,7 +173,7 @@ fn hub(skarbiec: &Path) -> Result<(), Blad> {
         String::new(),
         "**Każdy poranny brief (`B-RRRR-MM-DD`) i przegląd tygodnia (`T-RRRR-Wtt`) z numerem, treścią i tabelą decyzji z odpowiedziami właściciela.**".to_owned(),
         String::new(),
-        "Notatki pisze skrypt `briefy.py` po wysłaniu rutyny; odpowiedzi i to, co z nich zrobiono, dopisuje Jarvo. Trwałe ustalenia z decyzji idą do skarbca jako notatki `decyzja` ze źródłem „brief B-…/n”.".to_owned(),
+        "Notatki pisze skrypt `jarvo skrypt briefy` po wysłaniu rutyny; odpowiedzi i to, co z nich zrobiono, dopisuje Jarvo. Trwałe ustalenia z decyzji idą do skarbca jako notatki `decyzja` ze źródłem „brief B-…/n”.".to_owned(),
         String::new(),
         "## Powiązane".to_owned(),
         "- hub: [[_hub-skarbiec|Skarbiec wiedzy]]".to_owned(),

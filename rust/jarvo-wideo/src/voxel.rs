@@ -1,4 +1,4 @@
-//! `voxel.py`: Voxel ASCII (silnikjava, MIT) — gotowe sceny, podgląd, arkusz, film z projektu edytora.
+//! `jarvo skrypt voxel`: Voxel ASCII (silnikjava, MIT) — gotowe sceny, podgląd, arkusz, film z projektu edytora.
 //! Pipeline renderu 3D (numpy/scipy/Pillow) zostaje w silniku (`run.py`); ten skrypt go woła jak oryginał.
 
 use crate::rysowany::zmien_rozszerzenie;
@@ -267,7 +267,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     let cmd = pola.get("cmd").and_then(Value::as_str).unwrap_or("").to_owned();
     if cmd != "film" && !z_kodu.is_empty() {
         return Err(BladSkryptu::SystemExit(
-            "opcje po `--` tylko przy `film` (idą do projekt.py z-kodu)".to_owned(),
+            "opcje po `--` tylko przy `film` (idą do jarvo skrypt projekt z-kodu)".to_owned(),
         ));
     }
     if !nz::silnikjava_gotowe()? {

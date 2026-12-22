@@ -44,11 +44,6 @@ pub fn plik_bazy(jarvo_dane: &Path) -> PathBuf {
     zlacz_wiele(jarvo_dane, &["state", "os-floty.db"])
 }
 
-/// `_REPO / "hq" / "plugin" / "os_floty.py"`.
-pub fn sciezka_wtyczki(repo: &Path) -> PathBuf {
-    zlacz_wiele(repo, &["hq", "plugin", "os_floty.py"])
-}
-
 fn pole<'a>(v: &'a Value, klucz: &str) -> &'a Value {
     v.get(klucz).unwrap_or(&NIC)
 }

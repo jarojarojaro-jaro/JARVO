@@ -223,7 +223,7 @@ pub trait Operacje<E: BladOperacji> {
         brand: Option<&Path>,
         log: &mut dyn FnMut(&str) -> Result<(), E>,
     ) -> Result<PathBuf, E>;
-    /// `dist_jarva`: czy łatkę dashboardu robi wbudowany `jarvo_branding::patch` (bez `patch_dashboard.py` i Pythona).
+    /// `dist_jarva`: czy łatkę dashboardu robi wbudowany `jarvo_branding::patch` (bez `jarvo skrypt patch_dashboard` i Pythona).
     fn branding_natywny(&self) -> bool {
         false
     }
@@ -2203,7 +2203,7 @@ pub fn dist_jarva_core<E: BladOperacji>(
         None => dolacz(&system::pathlib(app.as_os_str()), "branding"),
     };
     let natywnie = op.branding_natywny();
-    let latka = dolacz(&brand, "patch_dashboard.py");
+    let latka = dolacz(&brand, "jarvo skrypt patch_dashboard");
     if (!natywnie && !latka.is_file()) || (natywnie && !brand.is_dir()) {
         log(&format!(
             "Hermes: UWAGA: nie ma {}, więc panel dostaje front Hermesa bez brandingu Jarva.",

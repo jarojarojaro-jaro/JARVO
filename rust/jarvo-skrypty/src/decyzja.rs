@@ -1,4 +1,4 @@
-//! Natywne wejście `decyzja.py`: potrzeby firmy → rekomendacja „natywna czy PWA” z kosztami.
+//! Natywne wejście `jarvo skrypt decyzja`: potrzeby firmy → rekomendacja „natywna czy PWA” z kosztami.
 //!
 //! Logika i teksty pochodzą z `jarvo skrypt decyzja` (wyrocznia 0a30e08f).
 //! Argumenty parsuje `jarvo_argumenty::parsuj_skrypt`, YAML `jarvo_build::yaml`, datę i zapis
@@ -21,9 +21,9 @@ use serde_json::{Map, Value, json};
 
 const OPIS_CLI: &str = r#"„Natywna czy PWA?”: potrzeby firmy → uczciwa rekomendacja z kosztami, zanim powstanie jakikolwiek kod.
 
-    decyzja.py szablon > potrzeby.yaml                 # pusty kwestionariusz do wypełnienia z właścicielem
-    decyzja.py funkcje                                 # katalog funkcji i co je obsługuje
-    decyzja.py ocen potrzeby.yaml [--out katalog] [--json]
+    jarvo skrypt decyzja szablon > potrzeby.yaml                 # pusty kwestionariusz do wypełnienia z właścicielem
+    jarvo skrypt decyzja funkcje                                 # katalog funkcji i co je obsługuje
+    jarvo skrypt decyzja ocen potrzeby.yaml [--out katalog] [--json]
 
 Rozwiązania: lepsza strona, PWA (strona z ikoną na ekranie głównym), karta w Apple/Google Wallet, gotowa platforma
 (Booksy, Pyszne, Wolt…), aplikacja natywna w sklepach (Expo). Dla każdej funkcji z potrzeb sprawdza, co ją obsługuje
@@ -180,7 +180,7 @@ const NATYWNE_WARTOSCI: [&str; 11] = [
     "karnety-bilety",
 ];
 
-const SZABLON: &str = r#"# Potrzeby firmy do decyzji „natywna czy PWA?” (decyzja.py ocen potrzeby.yaml)
+const SZABLON: &str = r#"# Potrzeby firmy do decyzji „natywna czy PWA?” (jarvo skrypt decyzja ocen potrzeby.yaml)
 firma: "Nazwa firmy"
 branza: uslugi            # uslugi | gastronomia | handel | b2b | zdrowie | edukacja | inne
 cel: "co aplikacja ma załatwić, jednym zdaniem"
@@ -189,7 +189,7 @@ klienci:
   powracajacy: tak        # czy ci sami ludzie wracają regularnie
   czestotliwosc: miesiac  # dzien | tydzien | miesiac | rzadziej (jak często typowy klient użyje aplikacji)
   liczba: 300             # ilu realnie by jej używało
-funkcje:                  # klucze z `decyzja.py funkcje`; „musi” odrzuca rozwiązania, które ich nie obsługują
+funkcje:                  # klucze z `jarvo skrypt decyzja funkcje`; „musi” odrzuca rozwiązania, które ich nie obsługują
   musi: [rezerwacje, powiadomienia]
   fajnie: [karta-lojalnosciowa]
 juz_ma: [strona]          # strona | sklep-internetowy | booksy | pyszne | wolt | glovo | aplikacja | ...
@@ -364,7 +364,7 @@ fn ocen(p: &Value) -> Result<Value, BladSkryptu> {
         .collect();
     if !nieznane.is_empty() {
         return Err(BladSkryptu::SystemExit(format!(
-            "Nieznane funkcje: {} (lista: decyzja.py funkcje)",
+            "Nieznane funkcje: {} (lista: jarvo skrypt decyzja funkcje)",
             nieznane.join(", ")
         )));
     }
@@ -804,15 +804,15 @@ fn akcja_opcji(flagi: &[&str], dest: &str) -> Value {
 
 fn schemat_argumentow() -> Value {
     let szablon = podparser(
-        "decyzja.py szablon",
+        "jarvo skrypt decyzja szablon",
         vec![json!({"tytul": "options", "akcje": [akcja_pomocy()]})],
     );
     let funkcje = podparser(
-        "decyzja.py funkcje",
+        "jarvo skrypt decyzja funkcje",
         vec![json!({"tytul": "options", "akcje": [akcja_pomocy()]})],
     );
     let ocen = podparser(
-        "decyzja.py ocen",
+        "jarvo skrypt decyzja ocen",
         vec![
             json!({
                 "tytul": "positional arguments",
@@ -831,7 +831,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "decyzja.py",
+        "prog": "jarvo skrypt decyzja",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],
@@ -936,7 +936,7 @@ fn uruchom_pola(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     }
 }
 
-/// Uruchamia `decyzja.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt decyzja` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,

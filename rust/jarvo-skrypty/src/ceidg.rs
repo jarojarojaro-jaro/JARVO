@@ -1,9 +1,9 @@
-//! Natywne wejście `ceidg.py`: CEIDG (Hurtownia danych CEIDG i Biznes.gov.pl, API v3)
+//! Natywne wejście `jarvo skrypt ceidg`: CEIDG (Hurtownia danych CEIDG i Biznes.gov.pl, API v3)
 //! (`jarvo_narzedzia::profiles_ceidg`).
 //!
 //! Implementuje cechy `Lowca` i `Kontekst` bez Pythona: kontakty i JSONL z `profiles_lowca_lib`,
 //! HTTP z `profiles_ceidg::http_get`, zegar i sen z `fundament`. Wypisuje stdout i stderr jak
-//! oryginał i zwraca jego kod wyjścia; `prog` to `ceidg.py`.
+//! oryginał i zwraca jego kod wyjścia; `prog` to `jarvo skrypt ceidg`.
 
 use std::cell::Cell;
 use std::io::{self, Write};
@@ -254,7 +254,7 @@ impl rdzen::Kontekst for Kontekst {
 fn uruchom_main_cli(argv: &[String]) -> i32 {
     let kontekst = Kontekst::nowy();
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
-    match rdzen::main_cli(argv, "ceidg.py", &Proces, &kontekst, &mut przerwanie) {
+    match rdzen::main_cli(argv, "jarvo skrypt ceidg", &Proces, &kontekst, &mut przerwanie) {
         Ok(rdzen::WynikMain::Kod(kod)) => kod,
         Ok(rdzen::WynikMain::Pomoc(tekst)) => {
             wypisz_strumien(false, &tekst);
@@ -276,7 +276,7 @@ fn uruchom_main_cli(argv: &[String]) -> i32 {
 }
 
 fn top_usage() -> String {
-    let pelna = rdzen::POMOC_TOP.replace("{prog}", "ceidg.py");
+    let pelna = rdzen::POMOC_TOP.replace("{prog}", "jarvo skrypt ceidg");
     match pelna.split_once("\n\n") {
         Some((usage, _)) => usage.to_owned(),
         None => pelna,
@@ -355,7 +355,7 @@ fn uruchom_z_opcjami(argv: &[String]) -> i32 {
     blad_top(&format!("unrecognized arguments: {}", extras.join(" ")))
 }
 
-/// Uruchamia `ceidg.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt ceidg` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     match argv.first() {
         Some(pierwszy)

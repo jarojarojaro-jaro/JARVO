@@ -1,4 +1,4 @@
-//! `inspiracje.py`: inspiracje do rodzaju filmu — prompty twórców filmów Opus 5.5 i drogi produkcji (pobierane
+//! `jarvo skrypt inspiracje`: inspiracje do rodzaju filmu — prompty twórców filmów Opus 5.5 i drogi produkcji (pobierane
 //! z przypiętych commitów do cache 30 dni) oraz katalog kart ujęć video-shotcraft. Port 1:1 bez Pythona i PyO3.
 
 use crate::stock::mtime_s;
@@ -149,7 +149,7 @@ const NASZE: [(&str, &str); 16] = [
     ),
     (
         "shot-transitions",
-        "rodzaje-filmu/references/ruch-i-kompozycja.md §5 (słownik przejść) + projekt.py przejscie",
+        "rodzaje-filmu/references/ruch-i-kompozycja.md §5 (słownik przejść) + jarvo skrypt projekt przejscie",
     ),
     (
         "transition-hidden-cut",

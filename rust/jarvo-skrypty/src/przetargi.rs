@@ -1,8 +1,8 @@
-//! Natywne wejście `przetargi.py`: przetargi BZP i TED (`jarvo_narzedzia::profiles_przetargi`).
+//! Natywne wejście `jarvo skrypt przetargi`: przetargi BZP i TED (`jarvo_narzedzia::profiles_przetargi`).
 //!
 //! Implementuje cechy `Zaleznosci` i `Klasyfikuj` bez Pythona: HTTP z pamięcią i licznikiem
 //! z `profiles_lowca_lib`, kontakty, województwa i JSONL z tego samego modułu. Wypisuje stdout
-//! i stderr jak oryginał i zwraca jego kod wyjścia; `prog` to `przetargi.py`.
+//! i stderr jak oryginał i zwraca jego kod wyjścia; `prog` to `jarvo skrypt przetargi`.
 
 pub(crate) use jarvo_fundament::wspolne::{ISO_8859_2, WIN_1250, WIN_1252};
 use std::io::{self, Write};
@@ -295,7 +295,7 @@ impl rdzen::Zaleznosci for Zaleznosci {
     }
 }
 
-/// Uruchamia `przetargi.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt przetargi` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let cache = match ll::pamiec(&Proces) {
         Ok(cache) => cache,
@@ -312,7 +312,7 @@ pub fn uruchom(argv: &[String]) -> i32 {
         }
     };
     let mut zaleznosci = Zaleznosci::nowy(cache, pauza_s);
-    match rdzen::main(&mut zaleznosci, argv, "przetargi.py") {
+    match rdzen::main(&mut zaleznosci, argv, "jarvo skrypt przetargi") {
         Ok(rdzen::WynikMain::Kod(kod)) => kod,
         Ok(rdzen::WynikMain::Pomoc(tekst)) => {
             let _ = piszesz_stdout(&tekst);

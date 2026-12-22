@@ -1,7 +1,7 @@
 {
  "skrypt": true,
- "prog": "kadry.py",
- "opis": "Klatki do oceny okiem (vision_analyze) i cięcia ujęć: arkusz klatek z wielu klipów, lista zmian scen.\n\n    python3 kadry.py arkusz klip1.mp4 [klip2.mp4 …] [--klatek 4] [-o arkusz.jpg]   (bez -o: <klip1>.arkusz.jpg w bieżącym katalogu)\n    python3 kadry.py sceny nagranie.mp4 [--prog 0.35] [--json]\n    python3 kadry.py wzor film-wzor.mp4 [--fps 2] [-o out/wideo/wzor] [--prog 5] [--przerwa 12] [--bez-ruchu]\n    python3 kadry.py obejrzyj film.mp4 [-o katalog] [--co 2] [--platforma tiktok] [--lektor] [--z-kodu] [--nagranie]\n                              [--mowa film.srt] [--bez-mowy] [--bez-qa] [--kontrola kontrola.json] [--json]\n\narkusz: każdy klip = jeden rząd klatek (równo rozłożonych), podpisany numerem klipu i czasem, żeby\nw jednym obrazie porównać kandydatów na ujęcie (ostrość, kadr, znak wodny, tekst, pasuje do sceny?).\nsceny: momenty cięć montażowych w gotowym nagraniu (do klipów z długiego materiału i wyboru fragmentów).\nwzor: film, który ma być wzorem („zrób coś takiego dla naszego produktu”): arkusze klatek co 1/fps s z czasem\nw rogu (do vision), cięcia i rytm muzyki (rytm.py) w wzor.json. Do tego rozbiór ruchu (za breakdown.py\nz huashu-art-motion, MIT; kod własny): starty przejść z różnicy klatek, siatka, na którą padają (największy krok\nprzy ≥ 80% startów w 1,5 klatki; tempo, gdy krok to ósemka albo ćwierćnuta), arkusz każdego przejścia co 2 klatki\n(`przejscia/P01.jpg`), mapa ruchu odcinków (`ruch-1.jpg`: na czerwono, co się rusza między przejściami, i jaka część\nkadru) i klatki kluczowe (ostatnia klatka odcinka: `kluczowe-1.jpg`, pełny kadr `ref/odc01.png` jako referencja\nkompozycji dla modelu obrazu). Z tego rozpisujesz mapę bitów: przejścia, ruch kamery, kolory, fonty, co na którym\ntakcie; przenosisz strukturę, nigdy treści, logo ani assetów.\nobejrzyj: gotowy film do oceny okiem jednym poleceniem. Klatki z czasem w rogu na każdym cięciu ujęcia (pierwsza klatka\nnowego ujęcia, podpis na czerwono) i w równych odstępach (domyślnie najmniejszy krok z 1, 2, 3, 5, 10, 15, 30, 60 s,\nprzy którym film ma najwyżej 30 takich klatek) na arkuszach `klatki-N.jpg` po 12 (pion) albo 16 (poziom) klatek;\npod każdą klatką słowa słyszane przy niej, na kadrze 9:16 czerwona ramka strefy bezpiecznej platformy. Mowa:\n`--mowa`, plik obok filmu (`<film>.slowa.json`, `.mowa.json`, `.srt`, też bez dopisku po kropce: pion.napisy.mp4 →\npion.srt) albo transkrypcja Parakeet; całość w `transkrypcja.txt` z czasami i cięciami. Problemy techniczne (czarne\nklatki, zamrożenie, cisza, przester, głośność, napisy pod interfejsem platformy, duchy, skoki) liczy `qa_wideo.py`\n(wynik pod `qa`, kod 1 przy błędzie). Pakiet trafia do <katalog filmu>/qa/<film>-obejrzyj/ (z `obejrzyj.json`).\n",
+ "prog": "jarvo skrypt kadry",
+ "opis": "Klatki do oceny okiem (vision_analyze) i cięcia ujęć: arkusz klatek z wielu klipów, lista zmian scen.\n\n    python3 jarvo skrypt kadry arkusz klip1.mp4 [klip2.mp4 …] [--klatek 4] [-o arkusz.jpg]   (bez -o: <klip1>.arkusz.jpg w bieżącym katalogu)\n    python3 jarvo skrypt kadry sceny nagranie.mp4 [--prog 0.35] [--json]\n    python3 jarvo skrypt kadry wzor film-wzor.mp4 [--fps 2] [-o out/wideo/wzor] [--prog 5] [--przerwa 12] [--bez-ruchu]\n    python3 jarvo skrypt kadry obejrzyj film.mp4 [-o katalog] [--co 2] [--platforma tiktok] [--lektor] [--z-kodu] [--nagranie]\n                              [--mowa film.srt] [--bez-mowy] [--bez-qa] [--kontrola kontrola.json] [--json]\n\narkusz: każdy klip = jeden rząd klatek (równo rozłożonych), podpisany numerem klipu i czasem, żeby\nw jednym obrazie porównać kandydatów na ujęcie (ostrość, kadr, znak wodny, tekst, pasuje do sceny?).\nsceny: momenty cięć montażowych w gotowym nagraniu (do klipów z długiego materiału i wyboru fragmentów).\nwzor: film, który ma być wzorem („zrób coś takiego dla naszego produktu”): arkusze klatek co 1/fps s z czasem\nw rogu (do vision), cięcia i rytm muzyki (jarvo skrypt rytm) w wzor.json. Do tego rozbiór ruchu (za breakdown.py\nz huashu-art-motion, MIT; kod własny): starty przejść z różnicy klatek, siatka, na którą padają (największy krok\nprzy ≥ 80% startów w 1,5 klatki; tempo, gdy krok to ósemka albo ćwierćnuta), arkusz każdego przejścia co 2 klatki\n(`przejscia/P01.jpg`), mapa ruchu odcinków (`ruch-1.jpg`: na czerwono, co się rusza między przejściami, i jaka część\nkadru) i klatki kluczowe (ostatnia klatka odcinka: `kluczowe-1.jpg`, pełny kadr `ref/odc01.png` jako referencja\nkompozycji dla modelu obrazu). Z tego rozpisujesz mapę bitów: przejścia, ruch kamery, kolory, fonty, co na którym\ntakcie; przenosisz strukturę, nigdy treści, logo ani assetów.\nobejrzyj: gotowy film do oceny okiem jednym poleceniem. Klatki z czasem w rogu na każdym cięciu ujęcia (pierwsza klatka\nnowego ujęcia, podpis na czerwono) i w równych odstępach (domyślnie najmniejszy krok z 1, 2, 3, 5, 10, 15, 30, 60 s,\nprzy którym film ma najwyżej 30 takich klatek) na arkuszach `klatki-N.jpg` po 12 (pion) albo 16 (poziom) klatek;\npod każdą klatką słowa słyszane przy niej, na kadrze 9:16 czerwona ramka strefy bezpiecznej platformy. Mowa:\n`--mowa`, plik obok filmu (`<film>.slowa.json`, `.mowa.json`, `.srt`, też bez dopisku po kropce: pion.napisy.mp4 →\npion.srt) albo transkrypcja Parakeet; całość w `transkrypcja.txt` z czasami i cięciami. Problemy techniczne (czarne\nklatki, zamrożenie, cisza, przester, głośność, napisy pod interfejsem platformy, duchy, skoki) liczy `jarvo skrypt qa_wideo`\n(wynik pod `qa`, kod 1 przy błędzie). Pakiet trafia do <katalog filmu>/qa/<film>-obejrzyj/ (z `obejrzyj.json`).\n",
  "skroty": true,
  "wykluczenia": [],
  "grupy": [
@@ -23,7 +23,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "kadry.py arkusz",
+        "prog": "jarvo skrypt kadry arkusz",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -106,7 +106,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "kadry.py sceny",
+        "prog": "jarvo skrypt kadry sceny",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -189,7 +189,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "kadry.py wzor",
+        "prog": "jarvo skrypt kadry wzor",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -317,7 +317,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "kadry.py obejrzyj",
+        "prog": "jarvo skrypt kadry obejrzyj",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -443,7 +443,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": false,
-            "pomoc": "bez kontroli technicznej qa_wideo.py",
+            "pomoc": "bez kontroli technicznej jarvo skrypt qa_wideo",
             "dzieci": [],
             "akcja": "_StoreTrueAction",
             "typ": "str",
@@ -469,7 +469,7 @@
              "yt-video"
             ],
             "wymagane": false,
-            "pomoc": "strefy interfejsu i długość platformy (jak qa_wideo.py)",
+            "pomoc": "strefy interfejsu i długość platformy (jak jarvo skrypt qa_wideo)",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",
@@ -514,7 +514,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": false,
-            "pomoc": "film z kodu: bez projektu edytora to błąd (jak qa_wideo.py)",
+            "pomoc": "film z kodu: bez projektu edytora to błąd (jak jarvo skrypt qa_wideo)",
             "dzieci": [],
             "akcja": "_StoreTrueAction",
             "typ": "str",
@@ -544,7 +544,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": false,
-            "pomoc": "dopisz wynik qa do kontrola.json pod kluczem `qa` (jak qa_wideo.py --kontrola)",
+            "pomoc": "dopisz wynik qa do kontrola.json pod kluczem `qa` (jak jarvo skrypt qa_wideo --kontrola)",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",

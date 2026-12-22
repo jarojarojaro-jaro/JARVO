@@ -1,8 +1,8 @@
-//! Natywne wejście skryptu `atrapa_modelu.py`: atrapa serwera OpenAI do testów aplikacji Jarvo.
+//! Natywne wejście `jarvo skrypt atrapa_modelu`: atrapa serwera OpenAI do testów aplikacji Jarvo.
 //!
 //! Odpowiedzi, strumień i serwer HTTP są w `jarvo_narzedzia::scripts_atrapa_modelu`; argumenty
 //! parsuje `jarvo_argumenty::parsuj_skrypt`. Ten moduł wypisuje te same teksty na stdout i stderr,
-//! obsługuje serwer i zwraca kod wyjścia jak oryginalny skrypt; `prog` to `atrapa_modelu.py`.
+//! obsługuje serwer i zwraca kod wyjścia jak oryginalny skrypt; `prog` to `jarvo skrypt atrapa_modelu`.
 
 use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr};
 use crate::odcisk::{nazwa_wyjatku};
@@ -51,7 +51,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": false,
-        "prog": "atrapa_modelu.py",
+        "prog": "jarvo skrypt atrapa_modelu",
         "opis": "Atrapa modelu zgodna z OpenAI (tylko testy)",
         "skroty": true,
         "wykluczenia": [],
@@ -118,7 +118,7 @@ fn schemat_argumentow() -> Value {
     })
 }
 
-/// Uruchamia `atrapa_modelu.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt atrapa_modelu` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,

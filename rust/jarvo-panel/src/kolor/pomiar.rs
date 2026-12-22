@@ -275,7 +275,7 @@ fn zmierz(stan: &Stan, klip: &Value, z_twarzami: bool) -> Result<Zmierzone, Stri
     Ok((fr, tw, uw))
 }
 
-/// Twarze z `twarze.py`: natywny detektor YuNet (ONNX Runtime z venvów Jarva, bez Pythona).
+/// Twarze z `jarvo skrypt twarze`: natywny detektor YuNet (ONNX Runtime z venvów Jarva, bez Pythona).
 fn twarze_z_uwaga(frames: &[Klatka], pobierz: bool) -> (Option<Twarze>, Option<String>) {
     twarze::twarze_z_uwaga(frames, pobierz)
 }
@@ -1293,7 +1293,7 @@ pub(super) fn auto_klip(stan: &Stan, klip: &Value, baza: &Map<String, Value>) ->
             None => Value::Null,
         },
     );
-    out.insert("droga".to_owned(), Value::String("kolor.py".to_owned()));
+    out.insert("droga".to_owned(), Value::String("jarvo skrypt kolor".to_owned()));
     Ok(Value::Object(out))
 }
 

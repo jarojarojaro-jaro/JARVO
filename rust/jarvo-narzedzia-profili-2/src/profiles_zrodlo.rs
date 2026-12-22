@@ -2127,19 +2127,19 @@ pub fn drukuj_schemat(s: &Value, wypisz: &dyn Wyjscie) -> Result<(), BladZrodla>
 
 // ------------------------------------------------------------------ CLI
 
-/// Pomoc główna CLI (`zrodlo.py --help`), z `{prog}` do podmiany.
+/// Pomoc główna CLI (`jarvo skrypt zrodlo --help`), z `{prog}` do podmiany.
 pub const POMOC_TOP: &str = r#"usage: {prog} [-h] {nagraj,har,roznice,schemat} ...
 
 Rozpoznanie nowego publicznego źródła danych, zanim powstanie skrypt (skill `rozpoznanie-zrodla`, 0 tokenów).
 
-    zrodlo.py nagraj <url> -o a.har [--czekaj 3] [--przewin]   # ruch strony w przeglądarce (bez obrazków i fontów)
-    zrodlo.py har a.har [--json]                               # żądania z danymi: metoda, ścieżka, parametry, kształt
+    jarvo skrypt zrodlo nagraj <url> -o a.har [--czekaj 3] [--przewin]   # ruch strony w przeglądarce (bez obrazków i fontów)
+    jarvo skrypt zrodlo har a.har [--json]                               # żądania z danymi: metoda, ścieżka, parametry, kształt
                                                                # odpowiedzi, nagłówki do pobierania przyrostowego
                                                                # (ETag, Last-Modified), zależności, dane ukryte w HTML
-    zrodlo.py roznice a.har b.har [--json]                     # nagrania różniące się JEDNĄ rzeczą (strona 2, inna
+    jarvo skrypt zrodlo roznice a.har b.har [--json]                     # nagrania różniące się JEDNĄ rzeczą (strona 2, inna
                                                                # fraza, filtr): co się zmieniło w parametrach, ciele,
                                                                # odpowiedzi; nowe i zniknięte żądania
-    zrodlo.py schemat <plik.json|plik.har|katalog>… [--zadanie /v1/szukaj] [--json]
+    jarvo skrypt zrodlo schemat <plik.json|plik.har|katalog>… [--zadanie /v1/szukaj] [--json]
                                                                # schemat jednego żądania z 20–30 różnych odpowiedzi:
                                                                # typy, pola opcjonalne, null, niespójne typy, przykłady
 
@@ -3089,26 +3089,36 @@ mod testy {
         let lowca = Brak;
         let strona = Brak;
         let buf = Bufor::nowy();
-        let pomoc = main_cli(&["--help".to_owned()], "zrodlo.py", &lowca, &strona, &buf, &mut || {
-            Ok(())
-        })
+        let pomoc = main_cli(
+            &["--help".to_owned()],
+            "jarvo skrypt zrodlo",
+            &lowca,
+            &strona,
+            &buf,
+            &mut || Ok(()),
+        )
         .unwrap();
         match pomoc {
             WynikMain::Pomoc(tekst) => {
-                assert!(tekst.starts_with("usage: zrodlo.py [-h] {nagraj,har,roznice,schemat} ...\n"));
+                assert!(tekst.starts_with("usage: jarvo skrypt zrodlo [-h] {nagraj,har,roznice,schemat} ...\n"));
                 assert!(tekst.ends_with("  -h, --help            show this help message and exit\n"));
             }
             inne => panic!("oczekiwano pomocy, było {inne:?}"),
         }
-        let blad = main_cli(&["nagraj".to_owned()], "zrodlo.py", &lowca, &strona, &buf, &mut || {
-            Ok(())
-        })
+        let blad = main_cli(
+            &["nagraj".to_owned()],
+            "jarvo skrypt zrodlo",
+            &lowca,
+            &strona,
+            &buf,
+            &mut || Ok(()),
+        )
         .unwrap();
         match blad {
             WynikMain::BladArgumentow(tekst) => {
-                assert!(
-                    tekst.contains("zrodlo.py nagraj: error: the following arguments are required: url, -o/--wyjscie")
-                );
+                assert!(tekst.contains(
+                    "jarvo skrypt zrodlo nagraj: error: the following arguments are required: url, -o/--wyjscie"
+                ));
             }
             inne => panic!("oczekiwano błędu argumentów, było {inne:?}"),
         }
@@ -3119,7 +3129,7 @@ mod testy {
         let arg = |lista: &[&str]| lista.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
         let polecenie = parsuj_argv(
             &arg(&["nagraj", "--wyj", "x", "--cz", "1.5", "--prz", "url"]),
-            "zrodlo.py",
+            "jarvo skrypt zrodlo",
         )
         .unwrap()
         .unwrap();
@@ -3137,22 +3147,24 @@ mod testy {
             }
             _ => panic!("oczekiwano nagraj"),
         }
-        let har = parsuj_argv(&arg(&["har", "--js", "a"]), "zrodlo.py").unwrap().unwrap();
+        let har = parsuj_argv(&arg(&["har", "--js", "a"]), "jarvo skrypt zrodlo")
+            .unwrap()
+            .unwrap();
         assert!(matches!(har, Polecenie::Har { ref plik, json } if plik.as_str() == "a" && json));
-        let blad = parsuj_argv(&arg(&["schemat", "a", "--json", "b"]), "zrodlo.py").unwrap_err();
-        assert!(blad.contains("zrodlo.py: error: unrecognized arguments: b"));
-        let blad = parsuj_argv(&arg(&["har", "-x", "a"]), "zrodlo.py").unwrap_err();
-        assert!(blad.contains("zrodlo.py: error: unrecognized arguments: -x"));
-        let blad = parsuj_argv(&arg(&["nagraj", "--wyj"]), "zrodlo.py").unwrap_err();
-        assert!(blad.contains("zrodlo.py nagraj: error: argument -o/--wyjscie: expected one argument"));
-        let blad = parsuj_argv(&arg(&["har", "--js=x", "a"]), "zrodlo.py").unwrap_err();
-        assert!(blad.contains("zrodlo.py har: error: argument --json: ignored explicit argument 'x'"));
-        let blad = parsuj_argv(&arg(&["har", "-hx", "a"]), "zrodlo.py").unwrap_err();
-        assert!(blad.contains("zrodlo.py har: error: argument -h/--help: ignored explicit argument 'x'"));
-        let blad = parsuj_argv(&arg(&["-hx"]), "zrodlo.py").unwrap_err();
-        assert!(blad.contains("zrodlo.py: error: argument -h/--help: ignored explicit argument 'x'"));
-        let blad = parsuj_argv(&arg(&["--foo", "har", "a"]), "zrodlo.py").unwrap_err();
-        assert!(blad.contains("zrodlo.py: error: unrecognized arguments: --foo"));
+        let blad = parsuj_argv(&arg(&["schemat", "a", "--json", "b"]), "jarvo skrypt zrodlo").unwrap_err();
+        assert!(blad.contains("jarvo skrypt zrodlo: error: unrecognized arguments: b"));
+        let blad = parsuj_argv(&arg(&["har", "-x", "a"]), "jarvo skrypt zrodlo").unwrap_err();
+        assert!(blad.contains("jarvo skrypt zrodlo: error: unrecognized arguments: -x"));
+        let blad = parsuj_argv(&arg(&["nagraj", "--wyj"]), "jarvo skrypt zrodlo").unwrap_err();
+        assert!(blad.contains("jarvo skrypt zrodlo nagraj: error: argument -o/--wyjscie: expected one argument"));
+        let blad = parsuj_argv(&arg(&["har", "--js=x", "a"]), "jarvo skrypt zrodlo").unwrap_err();
+        assert!(blad.contains("jarvo skrypt zrodlo har: error: argument --json: ignored explicit argument 'x'"));
+        let blad = parsuj_argv(&arg(&["har", "-hx", "a"]), "jarvo skrypt zrodlo").unwrap_err();
+        assert!(blad.contains("jarvo skrypt zrodlo har: error: argument -h/--help: ignored explicit argument 'x'"));
+        let blad = parsuj_argv(&arg(&["-hx"]), "jarvo skrypt zrodlo").unwrap_err();
+        assert!(blad.contains("jarvo skrypt zrodlo: error: argument -h/--help: ignored explicit argument 'x'"));
+        let blad = parsuj_argv(&arg(&["--foo", "har", "a"]), "jarvo skrypt zrodlo").unwrap_err();
+        assert!(blad.contains("jarvo skrypt zrodlo: error: unrecognized arguments: --foo"));
     }
 
     #[cfg(unix)]

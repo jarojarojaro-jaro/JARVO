@@ -1,11 +1,11 @@
-//! Natywne wejście `pakiet.py`: pakiet do sklepów — metadane, grafiki i zrzuty
+//! Natywne wejście `jarvo skrypt pakiet`: pakiet do sklepów — metadane, grafiki i zrzuty
 //! (`jarvo_narzedzia::profiles_pakiet`).
 //!
 //! Implementuje trait `profiles_pakiet::Zaleznosci` bez Pythona: `mobile_lib` z
 //! `jarvo_narzedzia::profiles_mobile_lib`, paletę i serwer podglądu z `profiles_aplikacja`,
 //! urządzenie testowe z `profiles_urzadzenie` oraz czytnik YAML dla scenariusza zrzutów.
 //! Wypisuje te same teksty na stdout i stderr oraz zwraca kod wyjścia jak oryginalny skrypt
-//! (`prog` to `pakiet.py`).
+//! (`prog` to `jarvo skrypt pakiet`).
 
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -860,11 +860,11 @@ fn parsuj_float_yaml(t: &str) -> Option<f64> {
     jarvo_fundament::json::parsuj::<f64>(t)
 }
 
-/// Uruchamia `pakiet.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt pakiet` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let mut zaleznosci = ZaleznosciNatywne;
     let mut przerwanie = || Ok(());
-    match rdzen::main::<Blad>(&mut zaleznosci, "pakiet.py", argv, &mut przerwanie) {
+    match rdzen::main::<Blad>(&mut zaleznosci, "jarvo skrypt pakiet", argv, &mut przerwanie) {
         Ok(rdzen::WynikMain::Kod(kod)) | Ok(rdzen::WynikMain::Wyjscie(kod)) => kod,
         Err(blad) => {
             wypisz_blad_z(&blad);

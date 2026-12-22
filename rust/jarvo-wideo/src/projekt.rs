@@ -1,4 +1,4 @@
-//! `projekt.py`: projekt montażu z edytora HQ (Wideograf pracuje na tym samym projekcie co użytkownik).
+//! `jarvo skrypt projekt`: projekt montażu z edytora HQ (Wideograf pracuje na tym samym projekcie co użytkownik).
 //!
 //! Port 1:1 `jarvo skrypt projekt` bez Pythona i PyO3. Projekt to `<film>.edycja.json`
 //! obok filmu; zmiany idą przez `edytor` (oś, walidacja, eksport), `eksport_nle` (przekazanie do NLE),
@@ -913,7 +913,7 @@ pub(crate) fn total(proj: &Dane) -> f64 {
     lay.last().map_or(0.0, |x| x.2)
 }
 
-/// `layout(clips)` z `projekt.py`: ta sama oś co w edytorze HQ.
+/// `layout(clips)` z `jarvo skrypt projekt`: ta sama oś co w edytorze HQ.
 #[allow(dead_code)]
 pub(crate) fn layout(clips: &[Dane]) -> Vec<(Dane, f64, f64)> {
     edytor::layout_clips(clips)
@@ -1228,7 +1228,7 @@ fn cmd_glos(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> 
         }
         if cele.is_empty() {
             return Err(BladSkryptu::SystemExit(format!(
-                "nie ma klipu ani audio o id {id} (lista: projekt.py pokaz)"
+                "nie ma klipu ani audio o id {id} (lista: jarvo skrypt projekt pokaz)"
             )));
         }
     }
@@ -1398,7 +1398,7 @@ fn cmd_kolor(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
             Some(i) => vec![i],
             None => {
                 return Err(BladSkryptu::SystemExit(format!(
-                    "nie ma klipu o id {id} (lista: projekt.py pokaz)"
+                    "nie ma klipu o id {id} (lista: jarvo skrypt projekt pokaz)"
                 )));
             }
         }
@@ -1421,7 +1421,7 @@ fn cmd_kolor(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
         && edytor::kolor_look_plik(look, &ctx).is_none()
     {
         return Err(BladSkryptu::SystemExit(format!(
-            "nie ma looku {} (lista: kolor.py look lista)",
+            "nie ma looku {} (lista: jarvo skrypt kolor look lista)",
             system::repr_napisu(look)
         )));
     }
@@ -1618,7 +1618,7 @@ fn cmd_pokaz(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
     let bloki = lista_z(&typo, "bloki");
     if !bloki.is_empty() {
         println!(
-            "Typografia: {} bloków, motyw {} (szczegóły: typografia.py pokaz)",
+            "Typografia: {} bloków, motyw {} (szczegóły: jarvo skrypt typografia pokaz)",
             bloki.len(),
             edytor::tekst_opcji(typo.get("motyw"))
         );
@@ -1634,7 +1634,7 @@ fn cmd_pokaz(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
             Some(sc) => format!("ściszana o {} dB", py_g(edytor::float_or(sc.get("db"), 14.0))),
             None => "bez ściszania".to_owned(),
         };
-        println!("  muzyka pod mową: {stan} (projekt.py sciszanie)");
+        println!("  muzyka pod mową: {stan} (jarvo skrypt projekt sciszanie)");
     }
     for m in lista_z(&proj, "audio") {
         let d = edytor::float_or(m.get("out"), 0.0) - edytor::float_or(m.get("in"), 0.0);
@@ -1781,7 +1781,7 @@ fn cmd_uwaga(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
         .position(|n| n.jako_dict().is_some() && n.get("id").and_then(Dane::as_str) == Some(id.as_str()));
     let Some(idx) = idx else {
         return Err(BladSkryptu::SystemExit(format!(
-            "nie ma uwagi o id {id} (lista: projekt.py pokaz)"
+            "nie ma uwagi o id {id} (lista: jarvo skrypt projekt pokaz)"
         )));
     };
     let zrobione = arg_tekst(pola, "zrobione");
@@ -1950,7 +1950,7 @@ fn cmd_dzwiek(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu
     }
     let Some(idx) = idx else {
         return Err(BladSkryptu::SystemExit(format!(
-            "nie ma klipu ani audio o id {id} (lista: projekt.py pokaz)"
+            "nie ma klipu ani audio o id {id} (lista: jarvo skrypt projekt pokaz)"
         )));
     };
     let d = if czy_klip {
@@ -2296,7 +2296,7 @@ fn cmd_kadr(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> 
             .position(|x| x.get("id").and_then(Dane::as_str) == Some(id.as_str()))
         else {
             return Err(BladSkryptu::SystemExit(format!(
-                "nie ma klipu o id {id} (lista: projekt.py pokaz)"
+                "nie ma klipu o id {id} (lista: jarvo skrypt projekt pokaz)"
             )));
         };
         let c = &mut clips[idx];
@@ -2485,7 +2485,7 @@ fn cmd_przejscie(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkry
             .position(|x| x.get("id").and_then(Dane::as_str) == Some(id.as_str()))
         else {
             return Err(BladSkryptu::SystemExit(format!(
-                "nie ma klipu o id {id} (lista: projekt.py pokaz)"
+                "nie ma klipu o id {id} (lista: jarvo skrypt projekt pokaz)"
             )));
         };
         if i + 1 == clips.len() {
@@ -2575,7 +2575,7 @@ fn cmd_tnij(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> 
         .position(|(c, _, _)| c.get("id").and_then(Dane::as_str) == Some(id.as_str()))
     else {
         return Err(BladSkryptu::SystemExit(format!(
-            "nie ma klipu o id {id} (lista: projekt.py pokaz)"
+            "nie ma klipu o id {id} (lista: jarvo skrypt projekt pokaz)"
         )));
     };
     let (c, s, e) = lay[k].clone();
@@ -2822,7 +2822,7 @@ fn cmd_dzwieki(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         .map(|p| edytor::tekst_sciezki(&p))
         .unwrap_or_else(|| "None".to_owned());
     println!(
-        "{} z {} (CC0, autorzy w {dzwieki_txt}/LICENCJE.md). Dodaj: projekt.py dodaj-dzwiek <film> <id> --start S (albo --na T: szczyt efektu w T)",
+        "{} z {} (CC0, autorzy w {dzwieki_txt}/LICENCJE.md). Dodaj: jarvo skrypt projekt dodaj-dzwiek <film> <id> --start S (albo --na T: szczyt efektu w T)",
         rows.len(),
         dzwieki.len()
     );
@@ -2872,7 +2872,7 @@ fn cmd_dodaj_dzwiek(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladS
     let id = arg_tekst_wymagany(pola, "id")?;
     let Some((wpis, _plik)) = edytor::dzwiek_plik(dzwieki_dir().as_deref(), &id) else {
         return Err(BladSkryptu::SystemExit(format!(
-            "nie ma „{id}” w bibliotece (lista: projekt.py dzwieki)"
+            "nie ma „{id}” w bibliotece (lista: jarvo skrypt projekt dzwieki)"
         )));
     };
     let dest = edytor::dzwiek_do_filmu(dzwieki_dir().as_deref(), &id, film)?;
@@ -3090,7 +3090,7 @@ fn cmd_efekt(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu>
 fn efekt(id_: &str) -> Result<Dane, BladSkryptu> {
     let Some((wpis, _)) = edytor::dzwiek_plik(dzwieki_dir().as_deref(), id_) else {
         return Err(BladSkryptu::SystemExit(format!(
-            "nie ma „{id_}” w bibliotece (lista: projekt.py dzwieki)"
+            "nie ma „{id_}” w bibliotece (lista: jarvo skrypt projekt dzwieki)"
         )));
     };
     if wpis.get("kat").and_then(Dane::as_str) == Some("muzyka") {
@@ -3112,7 +3112,7 @@ fn miejsce_na_audio(proj: &Dane, ile: usize) -> Result<(), BladSkryptu> {
     let jest = lista_z(proj, "audio").len();
     if jest + ile > edytor::MAX_AUDIO {
         return Err(BladSkryptu::SystemExit(format!(
-            "za dużo audio: projekt ma {jest}, doszłoby {ile}, a edytor bierze najwyżej {} (połącz efekty w jeden plik albo usuń zbędne: projekt.py usun)",
+            "za dużo audio: projekt ma {jest}, doszłoby {ile}, a edytor bierze najwyżej {} (połącz efekty w jeden plik albo usuń zbędne: jarvo skrypt projekt usun)",
             edytor::MAX_AUDIO
         )));
     }
@@ -4091,7 +4091,7 @@ fn cmd_slychac(film_param: Option<&Path>, pola: &Map<String, Value>, argv: &[Str
         };
         if !sound.is_file() {
             return Err(BladSkryptu::SystemExit(format!(
-                "brak sound.mjs ({}): narzedzia.py instaluj animacja",
+                "brak sound.mjs ({}): jarvo skrypt narzedzia instaluj animacja",
                 edytor::tekst_sciezki(&sound)
             )));
         }
@@ -4146,7 +4146,7 @@ fn cmd_slychac(film_param: Option<&Path>, pola: &Map<String, Value>, argv: &[Str
         let proj = load(&film)?;
         let zd = zdarzenia_projektu(&film, &proj)?;
         if zd.is_empty() {
-            println!("Na osi nie ma efektów z biblioteki (projekt.py dzwieki, dodaj-dzwiek).");
+            println!("Na osi nie ma efektów z biblioteki (jarvo skrypt projekt dzwieki, dodaj-dzwiek).");
             return Ok(0);
         }
         let efekty_src: HashSet<String> = zd.iter().filter_map(|z| z.src.clone()).collect();
@@ -4242,7 +4242,7 @@ fn cmd_wyodrebnij(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkr
         .map(|(c, s, _)| (c.clone(), *s))
     else {
         return Err(BladSkryptu::SystemExit(format!(
-            "nie ma klipu {id} (lista: projekt.py pokaz)"
+            "nie ma klipu {id} (lista: jarvo skrypt projekt pokaz)"
         )));
     };
     let src = sciezka(&edytor::tekst_opcji(c.get("src")));
@@ -5206,7 +5206,7 @@ pub(crate) fn cmd_render(film: &Path, out_arg: Option<&str>) -> Result<i32, Blad
         }
     }
     let wynik = wideo_lib::z_miejscem_renderu(
-        "projekt.py render",
+        "jarvo skrypt projekt render",
         2.0,
         || -> Result<(i32, Option<String>, f64), BladSkryptu> {
             let baza = wideo_lib::baza_robocza()?;
@@ -5330,13 +5330,13 @@ pub(crate) fn cmd_render(film: &Path, out_arg: Option<&str>) -> Result<i32, Blad
         .collect();
     if !otwarte.is_empty() {
         println!(
-            "⚠ otwarte uwagi właściciela: {} (zamknij: projekt.py uwaga <film> <id> --zrobione|--odrzuc)",
+            "⚠ otwarte uwagi właściciela: {} (zamknij: jarvo skrypt projekt uwaga <film> <id> --zrobione|--odrzuc)",
             otwarte.join(", ")
         );
     }
     if lista_z(&p, "clips").len() > 1 {
         println!(
-            "Cięcia sprawdzisz obrazem: krytyka.py ciecia {} --projekt {}",
+            "Cięcia sprawdzisz obrazem: jarvo skrypt krytyka ciecia {} --projekt {}",
             edytor::tekst_sciezki(&out),
             edytor::tekst_sciezki(film)
         );
@@ -5804,7 +5804,7 @@ fn z_planu_muzyki(path: &Path) -> Result<(IndexMap<String, String>, Option<f64>)
     }
     if sc.is_empty() {
         return Err(BladSkryptu::SystemExit(format!(
-            "--z-muzyki: {} nie ma ścieżek (zrób muzykę od nowa: muzyka.py zrob zapisuje je sama)",
+            "--z-muzyki: {} nie ma ścieżek (zrób muzykę od nowa: jarvo skrypt muzyka zrob zapisuje je sama)",
             edytor::nazwa_sciezki(path)
         )));
     }
@@ -6235,7 +6235,7 @@ fn cmd_z_kodu(film: &Path, pola: &Map<String, Value>, argv: &[String]) -> Result
     }
     if edytowany(film)? && !arg_flaga(pola, "nadpisz") {
         return Err(BladSkryptu::SystemExit(format!(
-            "{}: projekt zmieniono po zbudowaniu (np. w edytorze HQ). Poprawiaj go poleceniami projekt.py albo zbuduj z --nadpisz, jeśli te zmiany mają zniknąć",
+            "{}: projekt zmieniono po zbudowaniu (np. w edytorze HQ). Poprawiaj go poleceniami jarvo skrypt projekt albo zbuduj z --nadpisz, jeśli te zmiany mają zniknąć",
             edytor::nazwa_sciezki(film)
         )));
     }
@@ -6295,7 +6295,7 @@ fn cmd_z_kodu(film: &Path, pola: &Map<String, Value>, argv: &[String]) -> Result
         }
     } else {
         println!(
-            "Film = render projektu: projekt.py render {} --out {}",
+            "Film = render projektu: jarvo skrypt projekt render {} --out {}",
             edytor::tekst_sciezki(film),
             edytor::tekst_sciezki(film)
         );
@@ -6310,7 +6310,7 @@ fn klip_po_id(proj: &Dane, id: &str) -> Result<usize, BladSkryptu> {
         .position(|x| x.get("id").and_then(Dane::as_str) == Some(id))
     else {
         return Err(BladSkryptu::SystemExit(format!(
-            "nie ma klipu o id {id} (lista: projekt.py pokaz)"
+            "nie ma klipu o id {id} (lista: jarvo skrypt projekt pokaz)"
         )));
     };
     let c = &clips[idx];
@@ -6398,7 +6398,7 @@ fn wstaw_ujecie(
     let jest = edytor::float_z_dane(nowy.get("duration").unwrap_or(&Dane::Null))?;
     if !(dl - klatka / 2.0 <= jest && jest <= dl + 2.0 * klatka + 0.02) {
         return Err(BladSkryptu::SystemExit(format!(
-            "ujęcie {} trwa {dl:.3} s, a {} {jest:.3} s: zrób plik tej samej długości (render tego zakresu strony: projekt.py popraw-ujecie); inną długość ujęcia ustawiasz w edytorze albo `tnij`/`wytnij`, potem podmiana",
+            "ujęcie {} trwa {dl:.3} s, a {} {jest:.3} s: zrób plik tej samej długości (render tego zakresu strony: jarvo skrypt projekt popraw-ujecie); inną długość ujęcia ustawiasz w edytorze albo `tnij`/`wytnij`, potem podmiana",
             edytor::tekst_opcji(c.get("id")),
             edytor::nazwa_sciezki(plik)
         )));
@@ -6516,7 +6516,7 @@ fn po_podmianie(
     );
     if bez_renderu {
         println!(
-            "Film = render projektu: projekt.py render {} --out {}",
+            "Film = render projektu: jarvo skrypt projekt render {} --out {}",
             edytor::tekst_sciezki(film),
             edytor::tekst_sciezki(film)
         );
@@ -6637,7 +6637,7 @@ fn cmd_popraw_ujecie(film: &Path, pola: &Map<String, Value>) -> Result<i32, Blad
             .map_err(|e| BladSkryptu::from(Blad::systemu(e, Path::new(cmd[0].as_str()))))?;
         if !status.success() {
             return Err(BladSkryptu::SystemExit(
-                "render ujęcia nie wyszedł (html_wideo.py)".to_owned(),
+                "render ujęcia nie wyszedł (jarvo skrypt html_wideo)".to_owned(),
             ));
         }
         Ok(())
@@ -6733,12 +6733,12 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     if BEZ_RECENZJI.contains(&cmd.as_str()) {
         return wynik;
     }
-    let zmiana = zapisz_zmiane(&film, &cmd, powod.as_deref(), "projekt.py", argv);
+    let zmiana = zapisz_zmiane(&film, &cmd, powod.as_deref(), "jarvo skrypt projekt", argv);
     zmiana?;
     wynik
 }
 
-/// Uruchamia `projekt.py` z argumentami `argv` (bez nazwy skryptu).
+/// Uruchamia `jarvo skrypt projekt` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,

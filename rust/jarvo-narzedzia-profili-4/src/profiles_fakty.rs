@@ -48,10 +48,10 @@ Brief do filmu (`out/fakty.json`): fakty, liczby ze źródłem, analogie i słow
     jarvo skrypt fakty szablon [-o out/fakty.json] [--temat \"Jak działa kolejka\"] [--dlugosc 90]
     jarvo skrypt fakty sprawdz out/fakty.json [--rejestr out/zrodla.json] [--dlugosc 90] [--json]
 
-Wideograf czyta brief przy `film.py narracja` (liczba lektora z listy niepewnych zatrzymuje syntezę, liczba bez
+Wideograf czyta brief przy `jarvo skrypt film narracja` (liczba lektora z listy niepewnych zatrzymuje syntezę, liczba bez
 pokrycia daje ostrzeżenie, `slowniczek[].wymowa` mówi lektorowi, jak czytać termin) i przy pomiarze animacji
 (liczby na ekranie). Dlatego każda liczba w `liczby` musi naprawdę stać w przeczytanym źródle z rejestru
-(`sources.py`, tekst w `strony/<n>.txt` albo cytat-dowód), a wszystko, czego nie da się potwierdzić, idzie do
+(`jarvo skrypt sources`, tekst w `strony/<n>.txt` albo cytat-dowód), a wszystko, czego nie da się potwierdzić, idzie do
 `niepewne` i nie trafia ani do lektora, ani na ekran. Format i zasady: skill raport-sledztwa,
 references/brief-do-filmu.md.
 
@@ -1253,7 +1253,7 @@ fn sprawdz_fakty(fakty: &Value, rejestr_norm: Option<&Path>, dlugosc: Dlugosc) -
                     .collect::<Vec<_>>()
                     .join(", ");
                 bledy.push(format!(
-                    "{gdzie}: źródła {opis} nieprzeczytane (sam wynik wyszukiwania): extract.py albo sources.py add --tekst"
+                    "{gdzie}: źródła {opis} nieprzeczytane (sam wynik wyszukiwania): jarvo skrypt extract albo jarvo skrypt sources add --tekst"
                 ));
             } else if !wartosc.is_empty()
                 && !liczby(&wartosc).is_empty()
@@ -1876,7 +1876,7 @@ pub fn main(prog: &str, argv: &[String], rejestr_env: Option<&str>) -> Result<Wy
             let wartosc = szablon(&temat, dlugosc);
             let tekst = format!("{}\n", dumps(&wartosc, false, false, Some(1)));
             zapisz_tekst_python(&out, &tekst)?;
-            let linia = format!("✓ {out_txt}: wypełnij pola <…>, potem fakty.py sprawdz {out_txt}");
+            let linia = format!("✓ {out_txt}: wypełnij pola <…>, potem jarvo skrypt fakty sprawdz {out_txt}");
             Ok(WynikMain::Kod {
                 kod: 0,
                 wyjscie: format!("{linia}\n"),
@@ -2133,7 +2133,7 @@ mod testy {
         let out = t.sciezka().join("out").join("fakty.json");
         let out_s = out.to_string_lossy().into_owned();
         let wynik = main(
-            "fakty.py",
+            "jarvo skrypt fakty",
             &[
                 "szablon".to_owned(),
                 "-o".to_owned(),
@@ -2158,7 +2158,7 @@ mod testy {
         assert_eq!(brief["dlugosc_s"], json!(120));
 
         let wynik = main(
-            "fakty.py",
+            "jarvo skrypt fakty",
             &["szablon".to_owned(), "-o".to_owned(), out_s.clone()],
             None,
         )
@@ -2166,7 +2166,7 @@ mod testy {
         assert!(matches!(wynik, WynikMain::SystemExitKomunikat(m) if m.contains("już jest")));
 
         let wynik = main(
-            "fakty.py",
+            "jarvo skrypt fakty",
             &["sprawdz".to_owned(), out_s.clone(), "--json".to_owned()],
             None,
         )
@@ -2180,7 +2180,7 @@ mod testy {
             inne => panic!("nieoczekiwany wynik: {inne:?}"),
         }
 
-        let wynik = main("fakty.py", &[], None).unwrap();
+        let wynik = main("jarvo skrypt fakty", &[], None).unwrap();
         match wynik {
             WynikMain::SystemExitKod { kod, wyjscie, bledy } => {
                 assert_eq!(kod, 2);
@@ -2190,23 +2190,23 @@ mod testy {
             inne => panic!("nieoczekiwany wynik: {inne:?}"),
         }
 
-        let wynik = main("fakty.py", &["--help".to_owned()], None).unwrap();
+        let wynik = main("jarvo skrypt fakty", &["--help".to_owned()], None).unwrap();
         match wynik {
             WynikMain::SystemExitKod { kod, wyjscie, .. } => {
                 assert_eq!(kod, 0);
-                assert!(wyjscie.starts_with("usage: fakty.py [-h] {szablon,sprawdz} ...\n\nBrief do filmu"));
+                assert!(wyjscie.starts_with("usage: jarvo skrypt fakty [-h] {szablon,sprawdz} ...\n\nBrief do filmu"));
             }
             inne => panic!("nieoczekiwany wynik: {inne:?}"),
         }
 
         let brak = t.sciezka().join("brak.json").to_string_lossy().into_owned();
-        let wynik = main("fakty.py", &["sprawdz".to_owned(), brak], None).unwrap();
+        let wynik = main("jarvo skrypt fakty", &["sprawdz".to_owned(), brak], None).unwrap();
         assert!(matches!(wynik, WynikMain::SystemExitKomunikat(m) if m.starts_with("✗ ")));
 
         let zly = t.sciezka().join("zly.json");
         fs::write(&zly, "{").unwrap();
         let wynik = main(
-            "fakty.py",
+            "jarvo skrypt fakty",
             &["sprawdz".to_owned(), zly.to_string_lossy().into_owned()],
             None,
         )
@@ -2223,7 +2223,7 @@ mod testy {
         fs::write(&nie_utf8, b"\xff").unwrap();
         assert!(matches!(
             main(
-                "fakty.py",
+                "jarvo skrypt fakty",
                 &["sprawdz".to_owned(), nie_utf8.to_string_lossy().into_owned()],
                 None
             ),
@@ -2260,7 +2260,7 @@ mod testy {
         fs::write(&out, "{}").unwrap();
         fs::set_permissions(&out, fs::Permissions::from_mode(0o600)).unwrap();
         let wynik = main(
-            "fakty.py",
+            "jarvo skrypt fakty",
             &[
                 "szablon".to_owned(),
                 "-o".to_owned(),
@@ -2330,7 +2330,7 @@ mod testy {
         fs::write(&cel, "stara treść").unwrap();
         symlink(&cel, &link).unwrap();
         let wynik = main(
-            "fakty.py",
+            "jarvo skrypt fakty",
             &[
                 "szablon".to_owned(),
                 "-o".to_owned(),
@@ -2359,7 +2359,7 @@ mod testy {
         fs::set_permissions(&cel, fs::Permissions::from_mode(0o444)).unwrap();
         for sciezka in [&cel, &link] {
             let blad = main(
-                "fakty.py",
+                "jarvo skrypt fakty",
                 &[
                     "szablon".to_owned(),
                     "-o".to_owned(),

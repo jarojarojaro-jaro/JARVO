@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `install_fleet.py`: instalacja albo aktualizacja floty Jarva z buildu.
+//! Natywne wejście `jarvo skrypt install_fleet`: instalacja albo aktualizacja floty Jarva z buildu.
 //!
 //! CLI (argparse 3.13) jest tutaj; cała logika instalacji jest w `jarvo_install_fleet::wykonaj`.
 //! Moduł wypisuje identyczny stdout, stderr i kod wyjścia jak `jarvo skrypt install_fleet`.
@@ -54,7 +54,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": false,
-        "prog": "install_fleet.py",
+        "prog": "jarvo skrypt install_fleet",
         "opis": "Instalacja albo aktualizacja floty Jarva z buildu (docs/NATYWNIE.md S07).",
         "skroty": true,
         "wykluczenia": [],
@@ -194,7 +194,7 @@ pub(crate) fn katalog_repo() -> PathBuf {
     zrealizuj(Path::new("."))
 }
 
-/// Uruchamia `install_fleet.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt install_fleet` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(_)) => {}

@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `transkrybuj.py` (skill `transkrypcja-filmu`).
+//! Natywne wejście `jarvo skrypt transkrybuj` (skill `transkrypcja-filmu`).
 //!
 //! Logika i teksty pochodzą z `jarvo skrypt transkrybuj`
 //! (wyrocznia 0a30e08f). Argumenty parsuje `jarvo_argumenty::parsuj_skrypt`, JSON i tekst
@@ -90,7 +90,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "transkrybuj.py",
+        "prog": "jarvo skrypt transkrybuj",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],
@@ -673,7 +673,7 @@ fn uruchom_wew(zrodlo: &str, out_arg: &str, zawsze_mowa: bool, max_min: f64) -> 
     Ok(0)
 }
 
-/// Uruchamia `transkrybuj.py` z argumentami bez nazwy skryptu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt transkrybuj` z argumentami bez nazwy skryptu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,

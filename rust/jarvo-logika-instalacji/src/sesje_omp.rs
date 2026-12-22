@@ -6322,7 +6322,7 @@ pub fn kod_nieaktualny(plik: &Path) -> bool {
 
 fn kod_nieaktualny_core<W: Swiat>(sw: &W) -> Result<bool, W::Blad> {
     let repo = sw.repo_root()?;
-    let plik = repo.join("jarvo").join("sesje_omp.py");
+    let plik = repo.join("jarvo").join("start.py");
     Ok(kod_nieaktualny(&plik))
 }
 

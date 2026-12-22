@@ -1,7 +1,7 @@
 {
  "skrypt": true,
- "prog": "maska.py",
- "opis": "Maska osoby (MODNet, Apache-2.0) dla typografii: gdzie w kadrze jest osoba i jej głowa, żeby napis stanął obok\ntwarzy, a nie na niej, i klatka po klatce sylwetka do napisu „za osobą” (tekst w tle, osoba przed nim).\n\n    maska.py model                                 # pobierz model raz (26 MB, przypięta suma SHA-256)\n    maska.py opis <film> --chwile 1.2,3.4,…        # JSON: osoba i głowa w każdej chwili osi (0–1 kadru)\n    maska.py klatki <film> --od 2.15 --do 3.68     # sylwetki klatek osi → <film>.maska/ (PNG z kanałem alfa)\n\nDziała Pythonem narzędzi (JARVO_TOOLS_PYTHON: onnxruntime + numpy); typografia.py woła go sam. Klatki osi\nskłada jak eksport (klip, czas źródła, dopasowanie kadru), w rozdzielczości modelu (dłuższy bok 512). Sylwetki leżą\nw `<film>.maska/` z `indeks.json` (klucz osi: zmiana klipów unieważnia maski; edytor HQ i eksport sprawdzają klucz).\n",
+ "prog": "jarvo skrypt maska",
+ "opis": "Maska osoby (MODNet, Apache-2.0) dla typografii: gdzie w kadrze jest osoba i jej głowa, żeby napis stanął obok\ntwarzy, a nie na niej, i klatka po klatce sylwetka do napisu „za osobą” (tekst w tle, osoba przed nim).\n\n    jarvo skrypt maska model                                 # pobierz model raz (26 MB, przypięta suma SHA-256)\n    jarvo skrypt maska opis <film> --chwile 1.2,3.4,…        # JSON: osoba i głowa w każdej chwili osi (0–1 kadru)\n    jarvo skrypt maska klatki <film> --od 2.15 --do 3.68     # sylwetki klatek osi → <film>.maska/ (PNG z kanałem alfa)\n\nDziała Pythonem narzędzi (JARVO_TOOLS_PYTHON: onnxruntime + numpy); jarvo skrypt typografia woła go sam. Klatki osi\nskłada jak eksport (klip, czas źródła, dopasowanie kadru), w rozdzielczości modelu (dłuższy bok 512). Sylwetki leżą\nw `<film>.maska/` z `indeks.json` (klucz osi: zmiana klipów unieważnia maski; edytor HQ i eksport sprawdzają klucz).\n",
  "skroty": true,
  "wykluczenia": [],
  "grupy": [
@@ -23,7 +23,7 @@
        "pomoc": "pobierz i sprawdź model",
        "parser": {
         "skrypt": true,
-        "prog": "maska.py model",
+        "prog": "jarvo skrypt maska model",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -58,7 +58,7 @@
        "pomoc": "osoba i głowa w chwilach osi (JSON)",
        "parser": {
         "skrypt": true,
-        "prog": "maska.py opis",
+        "prog": "jarvo skrypt maska opis",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -126,7 +126,7 @@
        "pomoc": "sylwetki klatek osi do napisu za osobą",
        "parser": {
         "skrypt": true,
-        "prog": "maska.py klatki",
+        "prog": "jarvo skrypt maska klatki",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],

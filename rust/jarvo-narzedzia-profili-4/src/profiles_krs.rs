@@ -20,8 +20,8 @@ use jarvo_fundament::{Blad, Rodzaj, system};
 pub const OPIS: &str = "\
 KRS (API Ministerstwa Sprawiedliwości, bez klucza): odpisy firm i dzienny biuletyn wpisów → sygnały Łowcy.
 
-    krs.py odpis 0000019193 [1269896 …] [--json]           # dane firmy: NIP, PKD, adres, województwo, kapitał, e-mail, www
-    krs.py biuletyn 2026-09-29 [--nowe] [--pkd 62,63.1] [--woj MAZOWIECKIE,PL12] [--limit 800] [-o sygnaly.jsonl]
+    jarvo skrypt krs odpis 0000019193 [1269896 …] [--json]           # dane firmy: NIP, PKD, adres, województwo, kapitał, e-mail, www
+    jarvo skrypt krs biuletyn 2026-09-29 [--nowe] [--pkd 62,63.1] [--woj MAZOWIECKIE,PL12] [--limit 800] [-o sygnaly.jsonl]
 
 `biuletyn`: podmioty z wpisem danego dnia (kilka tysięcy). Każdy odpis to jedno zapytanie (pauza LOWCA_PAUZA,
 pamięć odpowiedzi), więc filtry i `--limit` trzymają koszt w ryzach. `--nowe`: tylko firmy zarejestrowane tego dnia
@@ -2007,7 +2007,9 @@ mod testy {
         assert!(matches!(wynik, Err(BladMain::SystemExit(0))));
         let wyjscie = atrapa.wyjscie.lock().unwrap().clone();
         assert!(
-            wyjscie.starts_with("usage: krs.py [-h] {odpis,biuletyn} ...\n\nKRS (API Ministerstwa Sprawiedliwości")
+            wyjscie.starts_with(
+                "usage: jarvo skrypt krs [-h] {odpis,biuletyn} ...\n\nKRS (API Ministerstwa Sprawiedliwości"
+            )
         );
         assert!(wyjscie.contains("  -h, --help        show this help message and exit\n"));
         assert!(atrapa.bledy.lock().unwrap().is_empty());
@@ -2015,27 +2017,27 @@ mod testy {
         let atrapa = Atrapa::nowa();
         let wynik = main(
             &["odpis".to_owned(), "--help".to_owned()],
-            "krs.py",
+            "jarvo skrypt krs",
             &atrapa,
             &mut || Ok(()),
         );
         assert!(matches!(wynik, Err(BladMain::SystemExit(0))));
         assert_eq!(
             *atrapa.wyjscie.lock().unwrap(),
-            "usage: krs.py odpis [-h] [--json] krs [krs ...]\n\npositional arguments:\n  krs\n\noptions:\n  -h, --help  show this help message and exit\n  --json\n"
+            "usage: jarvo skrypt krs odpis [-h] [--json] krs [krs ...]\n\npositional arguments:\n  krs\n\noptions:\n  -h, --help  show this help message and exit\n  --json\n"
         );
 
         let atrapa = Atrapa::nowa();
         let wynik = main(
             &["biuletyn".to_owned(), "--help".to_owned()],
-            "krs.py",
+            "jarvo skrypt krs",
             &atrapa,
             &mut || Ok(()),
         );
         assert!(matches!(wynik, Err(BladMain::SystemExit(0))));
         assert_eq!(
             *atrapa.wyjscie.lock().unwrap(),
-            "usage: krs.py biuletyn [-h] [--nowe] [--pkd PKD] [--woj WOJ] [--limit LIMIT]\n                       [-o O]\n                       data\n\npositional arguments:\n  data           RRRR-MM-DD\n\noptions:\n  -h, --help     show this help message and exit\n  --nowe         tylko firmy zarejestrowane tego dnia\n  --pkd PKD      prefiksy PKD po przecinku, np. 62,63.1,47.91\n  --woj WOJ      województwa (nazwa albo kod PL14) po przecinku\n  --limit LIMIT  najwięcej sprawdzonych odpisów (każdy = 1 zapytanie)\n  -o O           dopisz sygnały do pliku JSONL (domyślnie wypisz)\n"
+            "usage: jarvo skrypt krs biuletyn [-h] [--nowe] [--pkd PKD] [--woj WOJ] [--limit LIMIT]\n                       [-o O]\n                       data\n\npositional arguments:\n  data           RRRR-MM-DD\n\noptions:\n  -h, --help     show this help message and exit\n  --nowe         tylko firmy zarejestrowane tego dnia\n  --pkd PKD      prefiksy PKD po przecinku, np. 62,63.1,47.91\n  --woj WOJ      województwa (nazwa albo kod PL14) po przecinku\n  --limit LIMIT  najwięcej sprawdzonych odpisów (każdy = 1 zapytanie)\n  -o O           dopisz sygnały do pliku JSONL (domyślnie wypisz)\n"
         );
 
         let atrapa = Atrapa::nowa();
@@ -2043,15 +2045,15 @@ mod testy {
         assert!(matches!(wynik, Err(BladMain::SystemExit(2))));
         assert_eq!(
             *atrapa.bledy.lock().unwrap(),
-            "usage: krs.py [-h] {odpis,biuletyn} ...\nkrs.py: error: the following arguments are required: cmd\n"
+            "usage: jarvo skrypt krs [-h] {odpis,biuletyn} ...\nkrs.py: error: the following arguments are required: cmd\n"
         );
 
         let atrapa = Atrapa::nowa();
-        let wynik = main(&["zle".to_owned()], "krs.py", &atrapa, &mut || Ok(()));
+        let wynik = main(&["zle".to_owned()], "jarvo skrypt krs", &atrapa, &mut || Ok(()));
         assert!(matches!(wynik, Err(BladMain::SystemExit(2))));
         assert_eq!(
             *atrapa.bledy.lock().unwrap(),
-            "usage: krs.py [-h] {odpis,biuletyn} ...\nkrs.py: error: argument cmd: invalid choice: 'zle' (choose from 'odpis', 'biuletyn')\n"
+            "usage: jarvo skrypt krs [-h] {odpis,biuletyn} ...\nkrs.py: error: argument cmd: invalid choice: 'zle' (choose from 'odpis', 'biuletyn')\n"
         );
 
         let atrapa = Atrapa::nowa();
@@ -2062,7 +2064,7 @@ mod testy {
                 "--limit".to_owned(),
                 "x".to_owned(),
             ],
-            "krs.py",
+            "jarvo skrypt krs",
             &atrapa,
             &mut || Ok(()),
         );
@@ -2078,14 +2080,14 @@ mod testy {
         let atrapa = Atrapa::nowa();
         let wynik = main(
             &["odpis".to_owned(), "1".to_owned(), "--zle".to_owned()],
-            "krs.py",
+            "jarvo skrypt krs",
             &atrapa,
             &mut || Ok(()),
         );
         assert!(matches!(wynik, Err(BladMain::SystemExit(2))));
         assert_eq!(
             *atrapa.bledy.lock().unwrap(),
-            "usage: krs.py [-h] {odpis,biuletyn} ...\nkrs.py: error: unrecognized arguments: --zle\n"
+            "usage: jarvo skrypt krs [-h] {odpis,biuletyn} ...\nkrs.py: error: unrecognized arguments: --zle\n"
         );
     }
 
@@ -2095,7 +2097,7 @@ mod testy {
         atrapa = atrapa.z_odpisem("P", "0000000101", odpis_json("0000000101", "29.09.2026"));
         let wynik = main(
             &["odpis".to_owned(), "101".to_owned(), "--json".to_owned()],
-            "krs.py",
+            "jarvo skrypt krs",
             &atrapa,
             &mut || Ok(()),
         );
@@ -2106,9 +2108,12 @@ mod testy {
 
         let mut atrapa = Atrapa::nowa().z_biuletynem(json!(["101"]));
         atrapa = atrapa.z_odpisem("P", "0000000101", odpis_json("0000000101", "29.09.2026"));
-        let wynik = main(&["odpis".to_owned(), "101".to_owned()], "krs.py", &atrapa, &mut || {
-            Ok(())
-        });
+        let wynik = main(
+            &["odpis".to_owned(), "101".to_owned()],
+            "jarvo skrypt krs",
+            &atrapa,
+            &mut || Ok(()),
+        );
         assert_eq!(wynik.unwrap(), 0);
         let wyjscie = atrapa.wyjscie.lock().unwrap().clone();
         assert!(wyjscie.contains(
@@ -2117,9 +2122,12 @@ mod testy {
         assert!(wyjscie.contains("e-mail biuro@firma.pl (ogolny) · www https://firma.pl\n"));
 
         let atrapa = Atrapa::nowa().z_biuletynem(json!(["101"]));
-        let wynik = main(&["odpis".to_owned(), "999".to_owned()], "krs.py", &atrapa, &mut || {
-            Ok(())
-        });
+        let wynik = main(
+            &["odpis".to_owned(), "999".to_owned()],
+            "jarvo skrypt krs",
+            &atrapa,
+            &mut || Ok(()),
+        );
         assert_eq!(wynik.unwrap(), 0);
         assert_eq!(*atrapa.bledy.lock().unwrap(), "✗ 999: brak w rejestrze P ani S\n");
 
@@ -2132,7 +2140,7 @@ mod testy {
                 "--limit".to_owned(),
                 "1".to_owned(),
             ],
-            "krs.py",
+            "jarvo skrypt krs",
             &atrapa,
             &mut || Ok(()),
         );
@@ -2157,7 +2165,7 @@ mod testy {
                 "-o".to_owned(),
                 "sygnaly.jsonl".to_owned(),
             ],
-            "krs.py",
+            "jarvo skrypt krs",
             &atrapa,
             &mut || Ok(()),
         );
@@ -2168,7 +2176,7 @@ mod testy {
         atrapa.blad_json = Some("host odmówił (403)".to_owned());
         let wynik = main(
             &["biuletyn".to_owned(), "2026-09-29".to_owned()],
-            "krs.py",
+            "jarvo skrypt krs",
             &atrapa,
             &mut || Ok(()),
         );
@@ -2177,15 +2185,21 @@ mod testy {
         assert!(atrapa.zapisane.lock().unwrap().is_empty());
 
         let atrapa = Atrapa::nowa().z_biuletynem(json!(["101"]));
-        let wynik = main(&["odpis".to_owned(), "abc".to_owned()], "krs.py", &atrapa, &mut || {
-            Ok(())
-        });
+        let wynik = main(
+            &["odpis".to_owned(), "abc".to_owned()],
+            "jarvo skrypt krs",
+            &atrapa,
+            &mut || Ok(()),
+        );
         assert!(matches!(wynik, Err(BladMain::Blad(BladTest::Rdzen(_)))));
 
         let atrapa = Atrapa::nowa().z_biuletynem(json!(["101"]));
-        let wynik = main(&["odpis".to_owned(), "101".to_owned()], "krs.py", &atrapa, &mut || {
-            Err(BladTest::Przerwane)
-        });
+        let wynik = main(
+            &["odpis".to_owned(), "101".to_owned()],
+            "jarvo skrypt krs",
+            &atrapa,
+            &mut || Err(BladTest::Przerwane),
+        );
         assert!(matches!(wynik, Err(BladMain::Blad(BladTest::Przerwane))));
     }
 }

@@ -49,7 +49,7 @@ pub(crate) fn jest_katalog_jarva(k: &Path) -> bool {
     k.join("vendor").join("natywne.lock.json").is_file() || k.join("jarvo").join("start.py").is_file()
 }
 
-/// Katalog `looki/` profilu Wideografa (dane), bez sprawdzania obecności `kolor.py`.
+/// Katalog `looki/` profilu Wideografa (dane), bez sprawdzania obecności `jarvo skrypt kolor`.
 pub(crate) fn katalog_lookow_wideografa(home: &Path, plugin_dir: &Path) -> Option<PathBuf> {
     let mut kandydaci: Vec<PathBuf> = vec![zlacz_wiele(home, &["profiles", "jarvo-wideo", "scripts", "looki"])];
     if let Some(p1) = plugin_dir.parent()

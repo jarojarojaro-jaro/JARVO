@@ -3240,7 +3240,7 @@ pub fn wczytaj(plik: &Path) -> Result<Value, Blad> {
         Ok(t) => t,
         Err(Blad::System { zrodlo, .. }) if zrodlo.kind() == io::ErrorKind::NotFound => {
             return Err(blad_listy(format!(
-                "brak planu {}: najpierw `lista.py start`",
+                "brak planu {}: najpierw `jarvo skrypt lista start`",
                 tekst_sciezki(&p)
             )));
         }
@@ -3565,7 +3565,7 @@ pub fn start(a: &ArgumentyStart) -> Result<String, Blad> {
         ));
     }
     linie.push(
-        "Dalej: najpierw lista sklepów z różnych grup, potem każdy sklep w przeglądarce (filtry: rozmiar, materiał, kategoria) i każdy model `lista.py dodaj`."
+        "Dalej: najpierw lista sklepów z różnych grup, potem każdy sklep w przeglądarce (filtry: rozmiar, materiał, kategoria) i każdy model `jarvo skrypt lista dodaj`."
             .to_owned(),
     );
     Ok(linie.join("\n"))
@@ -4600,7 +4600,7 @@ fn sprawdz_z_planem(plik: &Path, mut plan: Value, stany: &[StanLinku]) -> Result
     }
     linie.push(String::new());
     linie.push(if ok {
-        "Wynik: PRZESZŁA, teraz `lista.py wynik`.".to_owned()
+        "Wynik: PRZESZŁA, teraz `jarvo skrypt lista wynik`.".to_owned()
     } else {
         "Wynik: NIE PRZESZŁA. Popraw braki (`dodaj`, `pomin` tylko dla źródła naprawdę niedostępnego) i `sprawdz` jeszcze raz.".to_owned()
     });
@@ -4655,7 +4655,7 @@ pub fn wynik(plik: &Path) -> Result<String, Blad> {
     };
     if !ok_spr {
         return Err(blad_listy(
-            "lista nie przeszła `lista.py sprawdz` albo zmieniła się po nim; najpierw `sprawdz`",
+            "lista nie przeszła `jarvo skrypt lista sprawdz` albo zmieniła się po nim; najpierw `sprawdz`",
         ));
     }
     let mut linie = vec![format!("Zamówienie: {}", tekst_pola(&plan, "zlecenie")?), String::new()];
@@ -5700,10 +5700,10 @@ mod testy {
     #[test]
     fn cli_pomoc_bledy_i_start() {
         let mut bez = || Ok(());
-        let pomoc = main_z_przerwaniem(&["--help".to_owned()], "lista.py", &mut bez).unwrap();
+        let pomoc = main_z_przerwaniem(&["--help".to_owned()], "jarvo skrypt lista", &mut bez).unwrap();
         match pomoc {
             WynikMain::Pomoc { tekst } => {
-                assert!(tekst.starts_with("usage: lista.py [-h] [--plik PLIK] {start,dodaj,pomin,sprawdz,wynik} ...\n\nLista do wyboru: plan, pozycje, sprawdzenie, wynik ze stemplem.\n"));
+                assert!(tekst.starts_with("usage: jarvo skrypt lista [-h] [--plik PLIK] {start,dodaj,pomin,sprawdz,wynik} ...\n\nLista do wyboru: plan, pozycje, sprawdzenie, wynik ze stemplem.\n"));
                 assert!(tekst.ends_with("  --plik PLIK           plan listy (domyślnie out/lista-wyboru.json)\n"));
             }
             inne => panic!("zły wynik: {inne:?}"),
@@ -5711,7 +5711,9 @@ mod testy {
         let blad = main_z_przerwaniem(&[], "lista.py", &mut bez).unwrap();
         match blad {
             WynikMain::BladArgumentow { tekst } => {
-                assert!(tekst.ends_with("lista.py: error: the following arguments are required: polecenie\n"));
+                assert!(
+                    tekst.ends_with("jarvo skrypt lista: error: the following arguments are required: polecenie\n")
+                );
             }
             inne => panic!("zły wynik: {inne:?}"),
         }
@@ -5730,7 +5732,7 @@ mod testy {
             "--zrodla".to_owned(),
             "Zalando".to_owned(),
         ];
-        let wynik = main_z_przerwaniem(&argv, "lista.py", &mut bez).unwrap();
+        let wynik = main_z_przerwaniem(&argv, "jarvo skrypt lista", &mut bez).unwrap();
         match wynik {
             WynikMain::Kod { kod, stdout, stderr } => {
                 assert_eq!(kod, 0, "{stderr}");

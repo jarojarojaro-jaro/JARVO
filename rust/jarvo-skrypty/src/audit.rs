@@ -1,7 +1,7 @@
-//! Natywne wejście skryptu `audit.py` (profil `jarvo-web`): audyt strony (Lighthouse, axe-core, linkinator,
+//! Natywne wejście `jarvo skrypt audit` (profil `jarvo-web`): audyt strony (Lighthouse, axe-core, linkinator,
 //! seo_check, security_check, zrzuty).
 //!
-//! Wspólne funkcje z `brand_extract.py` (Chrome z systemu, piaskownica, narzędzia npm) są tutaj; polecenia
+//! Wspólne funkcje z `jarvo skrypt brand_extract` (Chrome z systemu, piaskownica, narzędzia npm) są tutaj; polecenia
 //! zależne (`seo_check`, `security_check`) wołamy tą samą binarką (`std::env::current_exe` + `skrypt NAZWA`),
 //! bez Pythona. Wypisujemy te same teksty na stdout i stderr oraz zwracamy kod wyjścia jak `sys.exit(main())`.
 
@@ -787,11 +787,11 @@ fn podsumowanie(out: &Path) -> Result<serde_json::Value, Blad> {
     Ok(Value::Object(summary))
 }
 
-/// Uruchamia `audit.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt audit` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     utf8();
     if argv.is_empty() || argv[0] == "-h" || argv[0] == "--help" {
-        wypisz_stderr("Użycie: audit.py <url> [outdir]\n");
+        wypisz_stderr("Użycie: jarvo skrypt audit <url> [outdir]\n");
         return 2;
     }
     let url = argv[0].clone();

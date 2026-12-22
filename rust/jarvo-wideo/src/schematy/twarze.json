@@ -1,7 +1,7 @@
 {
  "skrypt": true,
- "prog": "twarze.py",
- "opis": "Twarze w nagraniu (YuNet z OpenCV Zoo, MIT): gdzie są twarze w chwilach źródła, żeby kadr 9:16 stał na mówcy\nsam, bez zgadywania fx/fy z arkusza klatek.\n\n    twarze.py model                                          # pobierz model raz (230 KB, przypięta suma SHA-256)\n    twarze.py wykryj <nagranie> --odcinki 10-35.5,60-80 [--co 0.5]\n    twarze.py usta <nagranie> --odcinki 10-35.5 [--co 0.125]  # ruch ust każdej twarzy (kto mówi)\n    twarze.py ocen <nagranie> --chwile 12.30,12.333,12.367     # twarze z jakością w dokładnych chwilach (bez pamięci)\n    twarze.py tor <nagranie> [--ciecia 6.8,19.3]                # tor jednej twarzy przez całe nagranie (kadr za twarzą)\n\nwykryj: JSON {\"w\", \"h\", \"co\", \"probki\": [[t, [[x0, y0, x1, y1, pewnosc, oczy, nos i usta: 10 liczb, ostrosc, oczy_otwarte],\n…]], …]} ze współrzędnymi 0–1 klatki źródła (po obrocie z telefonu). Próbki leżą na stałej siatce co `co` sekund,\nwięc odcinki różnych rolek dzielą wyniki: policzone próbki zostają w <nagranie>.twarze.json obok nagrania.\nostrosc = wariancja laplasjanu w ramce twarzy (rozmycie ruchu i ostrości ją obniża), oczy_otwarte = kontrast okolic\noczu do kontrastu całej twarzy (zamknięte oko to gładka skóra, więc mniej); klipy.py wybiera z tego okładkę rolki\n(duża, ostra twarz do kamery, za openshorts: thumbnail) i pierwszą klatkę bez mrugnięcia.\n\nusta: to samo gęściej (8 klatek/s) i przy każdej twarzy ruch ust względem poprzedniej klatki: różnica obszaru ust\ni szczęki (według kącików ust) minus połowa różnicy obszaru oczu i nosa (ruch głowy; mówiący też rusza głową, więc nie\ncała), na jasności znormalizowanej w obszarze (światło i kontrast nie grają). Wynik: {\"co\", \"probki\": [[t, [[x0, y0, x1, y1, ruch], …]], …]}; ruch = null w pierwszej\nklatce ciągu. klipy.py wybiera z tego mówiącego (za openshorts: active_speaker).\n\ntor: próbki `wykryj` z całego nagrania (2 klatki/s) → jedna twarz w czasie: {\"w\", \"h\", \"co\", \"sceny\", \"tor\": [[t,\n[x0, y0, x1, y1] albo null, z_wykrycia], …]}. W próbce wygrywa największa i najpewniejsza twarz (twarz toru ×3),\ncięcie ujęcia (ffmpeg scene) albo podane cięcie zeruje tor, dziury do 1 s w ujęciu wypełnia ramka pośrednia (z_wykrycia\nfalse). montaz.py kadr --twarz stawia z tego kadr: martwa strefa, przejazd do nowego ustawienia najwyżej 1 s.\n\nDziała Pythonem z onnxruntime i numpy (bez OpenCV): bez nich skrypt sam rusza od nowa Pythonem narzędzi floty\n(JARVO_TOOLS_PYTHON albo gotowy venv `narzedzia` lub `ocr` instalacji Jarva).\nKlatka: dłuższy bok 640 (wejście modelu 640×640 z dopełnieniem), dekodowanie wyjść jak cv::FaceDetectorYN.\n",
+ "prog": "jarvo skrypt twarze",
+ "opis": "Twarze w nagraniu (YuNet z OpenCV Zoo, MIT): gdzie są twarze w chwilach źródła, żeby kadr 9:16 stał na mówcy\nsam, bez zgadywania fx/fy z arkusza klatek.\n\n    jarvo skrypt twarze model                                          # pobierz model raz (230 KB, przypięta suma SHA-256)\n    jarvo skrypt twarze wykryj <nagranie> --odcinki 10-35.5,60-80 [--co 0.5]\n    jarvo skrypt twarze usta <nagranie> --odcinki 10-35.5 [--co 0.125]  # ruch ust każdej twarzy (kto mówi)\n    jarvo skrypt twarze ocen <nagranie> --chwile 12.30,12.333,12.367     # twarze z jakością w dokładnych chwilach (bez pamięci)\n    jarvo skrypt twarze tor <nagranie> [--ciecia 6.8,19.3]                # tor jednej twarzy przez całe nagranie (kadr za twarzą)\n\nwykryj: JSON {\"w\", \"h\", \"co\", \"probki\": [[t, [[x0, y0, x1, y1, pewnosc, oczy, nos i usta: 10 liczb, ostrosc, oczy_otwarte],\n…]], …]} ze współrzędnymi 0–1 klatki źródła (po obrocie z telefonu). Próbki leżą na stałej siatce co `co` sekund,\nwięc odcinki różnych rolek dzielą wyniki: policzone próbki zostają w <nagranie>.twarze.json obok nagrania.\nostrosc = wariancja laplasjanu w ramce twarzy (rozmycie ruchu i ostrości ją obniża), oczy_otwarte = kontrast okolic\noczu do kontrastu całej twarzy (zamknięte oko to gładka skóra, więc mniej); jarvo skrypt klipy wybiera z tego okładkę rolki\n(duża, ostra twarz do kamery, za openshorts: thumbnail) i pierwszą klatkę bez mrugnięcia.\n\nusta: to samo gęściej (8 klatek/s) i przy każdej twarzy ruch ust względem poprzedniej klatki: różnica obszaru ust\ni szczęki (według kącików ust) minus połowa różnicy obszaru oczu i nosa (ruch głowy; mówiący też rusza głową, więc nie\ncała), na jasności znormalizowanej w obszarze (światło i kontrast nie grają). Wynik: {\"co\", \"probki\": [[t, [[x0, y0, x1, y1, ruch], …]], …]}; ruch = null w pierwszej\nklatce ciągu. jarvo skrypt klipy wybiera z tego mówiącego (za openshorts: active_speaker).\n\ntor: próbki `wykryj` z całego nagrania (2 klatki/s) → jedna twarz w czasie: {\"w\", \"h\", \"co\", \"sceny\", \"tor\": [[t,\n[x0, y0, x1, y1] albo null, z_wykrycia], …]}. W próbce wygrywa największa i najpewniejsza twarz (twarz toru ×3),\ncięcie ujęcia (ffmpeg scene) albo podane cięcie zeruje tor, dziury do 1 s w ujęciu wypełnia ramka pośrednia (z_wykrycia\nfalse). jarvo skrypt montaz kadr --twarz stawia z tego kadr: martwa strefa, przejazd do nowego ustawienia najwyżej 1 s.\n\nDziała Pythonem z onnxruntime i numpy (bez OpenCV): bez nich skrypt sam rusza od nowa Pythonem narzędzi floty\n(JARVO_TOOLS_PYTHON albo gotowy venv `narzedzia` lub `ocr` instalacji Jarva).\nKlatka: dłuższy bok 640 (wejście modelu 640×640 z dopełnieniem), dekodowanie wyjść jak cv::FaceDetectorYN.\n",
  "skroty": true,
  "wykluczenia": [],
  "grupy": [
@@ -23,7 +23,7 @@
        "pomoc": "pobierz i sprawdź model",
        "parser": {
         "skrypt": true,
-        "prog": "twarze.py model",
+        "prog": "jarvo skrypt twarze model",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -58,7 +58,7 @@
        "pomoc": "twarze w odcinkach źródła (JSON)",
        "parser": {
         "skrypt": true,
-        "prog": "twarze.py wykryj",
+        "prog": "jarvo skrypt twarze wykryj",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -141,7 +141,7 @@
        "pomoc": "ruch ust każdej twarzy w odcinkach (JSON)",
        "parser": {
         "skrypt": true,
-        "prog": "twarze.py usta",
+        "prog": "jarvo skrypt twarze usta",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -224,7 +224,7 @@
        "pomoc": "twarze z ostrością i oczami w dokładnych chwilach (JSON)",
        "parser": {
         "skrypt": true,
-        "prog": "twarze.py ocen",
+        "prog": "jarvo skrypt twarze ocen",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -292,7 +292,7 @@
        "pomoc": "tor jednej twarzy przez całe nagranie, cięcia ujęć zerują tor (JSON)",
        "parser": {
         "skrypt": true,
-        "prog": "twarze.py tor",
+        "prog": "jarvo skrypt twarze tor",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],

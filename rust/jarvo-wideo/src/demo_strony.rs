@@ -1,4 +1,4 @@
-//! `demo_strony.py`: nagranie przejścia po stronie (Playwright przez `przegladarka`): rozpoznanie elementów,
+//! `jarvo skrypt demo_strony`: nagranie przejścia po stronie (Playwright przez `przegladarka`): rozpoznanie elementów,
 //! próba scenariusza bez nagrywania, nagranie MP4 z kursorem i napisami kroków, SRT i oś kroków.
 
 use crate::krytyka::with_suffix;
@@ -828,7 +828,7 @@ fn cmd_proba(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         println!("✓ próba: {kroki} kroków, wszystkie elementy widoczne");
         Ok(0)
     } else {
-        println!("PRÓBA NIEUDANA: popraw selektory (demo_strony.py rozpoznaj <url>)");
+        println!("PRÓBA NIEUDANA: popraw selektory (jarvo skrypt demo_strony rozpoznaj <url>)");
         Ok(1)
     }
 }

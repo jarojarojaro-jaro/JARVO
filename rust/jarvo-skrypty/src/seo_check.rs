@@ -1,4 +1,4 @@
-//! Natywne wejście `seo_check.py`: kontrola SEO on-page, „head” i widoczności
+//! Natywne wejście `jarvo skrypt seo_check`: kontrola SEO on-page, „head” i widoczności
 //! (`jarvo_narzedzia::profiles_seo_check`).
 
 use crate::sources::{wypisz_blad, wypisz_stderr, wypisz_stdout};
@@ -7,11 +7,11 @@ use std::io::{self};
 use jarvo_fundament::Blad;
 use jarvo_narzedzia::profiles_seo_check as rdzen;
 
-/// Uruchamia `seo_check.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt seo_check` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let mut pobieranie = rdzen::PobieranieNatywne;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
-    match rdzen::main_z_pobieraniem(argv, "seo_check.py", &mut pobieranie, &mut przerwanie) {
+    match rdzen::main_z_pobieraniem(argv, "jarvo skrypt seo_check", &mut pobieranie, &mut przerwanie) {
         Ok(rdzen::WynikMain::Wynik { tekst, kod }) => {
             wypisz_stdout(&tekst);
             kod

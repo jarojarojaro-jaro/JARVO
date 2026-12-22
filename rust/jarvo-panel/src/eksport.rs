@@ -1159,7 +1159,7 @@ async fn edit_ujecie(State(stan): State<Arc<Stan>>, request: Request) -> Respons
     let Some(zakres) = zakres_strony(&proj, &c) else {
         return odpowiedz_detail(
             400,
-            "Ten klip nie powstał ze strony animacji (projekt.py z-kodu --strona)",
+            "Ten klip nie powstał ze strony animacji (jarvo skrypt projekt z-kodu --strona)",
         );
     };
     let speed = match c.get("speed") {
@@ -1183,7 +1183,10 @@ async fn edit_ujecie(State(stan): State<Arc<Stan>>, request: Request) -> Respons
         return odpowiedz_detail(404, "Strona animacji poza katalogami floty albo nie istnieje");
     };
     if !crate::jarvo_bin::dostepny() {
-        return odpowiedz_detail(503, "Brak projekt.py (profil Wideografa nie jest zainstalowany)");
+        return odpowiedz_detail(
+            503,
+            "Brak jarvo skrypt projekt (profil Wideografa nie jest zainstalowany)",
+        );
     }
     if joby_w_toku("ujecie") {
         return odpowiedz_detail(409, "Trwa render innego ujęcia: poczekaj, aż się skończy");
@@ -1522,7 +1525,7 @@ async fn run_ujecie(
         }
         if code != 0 {
             let _ = fs::remove_file(&tmp);
-            return Err("render ujęcia nie wyszedł (html_wideo.py)".to_owned());
+            return Err("render ujęcia nie wyszedł (jarvo skrypt html_wideo)".to_owned());
         }
         let film_c = film.clone();
         let clip_c = clip_id.clone();

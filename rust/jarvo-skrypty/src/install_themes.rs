@@ -1,8 +1,8 @@
-//! Natywne wejście skryptu `install_themes.py`: instaluje motywy „Fosfor” dashboardu w
+//! Natywne wejście `jarvo skrypt install_themes`: instaluje motywy „Fosfor” dashboardu w
 //! `<HERMES_HOME>/dashboard-themes/` i ustawia domyślny motyw.
 //!
 //! Logika jest w `jarvo_install_fleet::operacje::install_themes`. Ten moduł wypisuje te same teksty na stdout
-//! i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `install_themes.py`.
+//! i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `jarvo skrypt install_themes`.
 
 use crate::evals_wyniki::wypisz_stderr;
 use crate::profile_model::{nazwa_wyjatku, wypisz_linie};
@@ -46,7 +46,7 @@ fn sciezka(arg: &str) -> PathBuf {
     system::pathlib(OsStr::new(arg))
 }
 
-/// Uruchamia `install_themes.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt install_themes` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     if argv.len() < 2 {
         return blad_indeksu();

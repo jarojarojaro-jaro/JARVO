@@ -138,7 +138,7 @@ pub fn usun_drzewo(p: &Path) -> Result<(), Blad> {
     jarvo_fundament::usun_drzewo::<Blad>(p, jarvo_fundament::Prawa::Zachowaj, &mut || Ok(()))
 }
 
-/// `build.py: remove_tree(path)`: usuwa stary wynik budowy, a przy braku praw (pliki innego użytkownika)
+/// `jarvo skrypt build: remove_tree(path)`: usuwa stary wynik budowy, a przy braku praw (pliki innego użytkownika)
 /// odkłada katalog na bok i próbuje dosprzątać starsze `.nazwa.old-*`.
 pub fn remove_tree(path: &Path, log: &mut dyn FnMut(&str) -> Result<(), Blad>) -> Result<(), Blad> {
     if !path.exists() {
@@ -420,7 +420,7 @@ pub fn uruchom_program(program: &str, argumenty: &[String], cwd: Option<&Path>, 
     cmd.output().map_err(|e| Blad::systemu(e, Path::new(program)))
 }
 
-/// `_git` z `build.py`: `git …` z przechwyconym wyjściem (kod wyjścia sprawdza wołający).
+/// `_git` z `jarvo skrypt build`: `git …` z przechwyconym wyjściem (kod wyjścia sprawdza wołający).
 pub fn git(argumenty: &[String], cwd: Option<&Path>, env: &Env) -> Result<Output, Blad> {
     uruchom_program("git", argumenty, cwd, env)
 }

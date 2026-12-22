@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `brand_extract.py` (profil `jarvo-web`): ekstrakcja systemu designu ze strony
+//! Natywne wejście `jarvo skrypt brand_extract` (profil `jarvo-web`): ekstrakcja systemu designu ze strony
 //! (dembrandt) do brand kitu.
 //!
 //! Chrome z systemu (`CHROME_PATH`) i narzędzia npm pochodzą ze wspólnych funkcji `audit.rs`; dembrandt
@@ -24,7 +24,7 @@ use serde_json::{Map, Value};
 
 use crate::audit::{bez_piaskownicy, brak_chrome, chrome_path, jako_posix, program_npm, utf8};
 
-const UZYCIE: &str = "Użycie: brand_extract.py <url> <slug> [--pages N] [--kit <ścieżka w skarbcu>]";
+const UZYCIE: &str = "Użycie: jarvo skrypt brand_extract <url> <slug> [--pages N] [--kit <ścieżka w skarbcu>]";
 const CZAS_STARTU_CHROME: f64 = 30.0;
 
 fn wypisz_traceback(blad: &Blad) {
@@ -236,7 +236,7 @@ fn kopiuj_plik(zrodlo: &Path, cel: &Path) -> Result<(), Blad> {
     fs::write(cel, &dane).map_err(|e| Blad::systemu(e, cel))
 }
 
-/// Uruchamia `brand_extract.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt brand_extract` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     utf8();
     if argv.len() < 2 || argv[0] == "-h" || argv[0] == "--help" {

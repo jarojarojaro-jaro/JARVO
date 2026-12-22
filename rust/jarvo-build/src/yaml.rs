@@ -1674,7 +1674,7 @@ mod testy {
     #[test]
     fn flow_mapa_gole_klucze_i_wpis_pandoc_jak_pyyaml() {
         let v = parsuj(
-            "tools:\n  - {name: pandoc, source: https://github.com/jgm/pandoc, license: GPL-2.0 (CLI, osobny program), version: \"3.15\", install: {method: image, spec: \"vendor/natywne.yaml (pandoc, zip lub tar.gz z wydania, sha256)\"}, integration: cli, used_by_skills: [dokumenty], healthcheck: \"pandoc --version\", autonomy: A1, notes: \"konwertuj.py z pustym --data-dir (bez szablonów i init.lua z katalogu danych pandoca użytkownika).\"}\n",
+            "tools:\n  - {name: pandoc, source: https://github.com/jgm/pandoc, license: GPL-2.0 (CLI, osobny program), version: \"3.15\", install: {method: image, spec: \"vendor/natywne.yaml (pandoc, zip lub tar.gz z wydania, sha256)\"}, integration: cli, used_by_skills: [dokumenty], healthcheck: \"pandoc --version\", autonomy: A1, notes: \"jarvo skrypt konwertuj z pustym --data-dir (bez szablonów i init.lua z katalogu danych pandoca użytkownika).\"}\n",
         )
         .unwrap();
         let narz = &v["tools"][0];
@@ -1695,7 +1695,7 @@ mod testy {
             narz["notes"]
                 .as_str()
                 .unwrap()
-                .starts_with("konwertuj.py z pustym --data-dir")
+                .starts_with("jarvo skrypt konwertuj z pustym --data-dir")
         );
         assert_eq!(
             klucze(narz),

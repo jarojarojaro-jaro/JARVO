@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `lekcje.py` (profil `jarvo`).
+//! Natywne wejście `jarvo skrypt lekcje` (profil `jarvo`).
 //!
 //! Logika księgi lekcji jest w `jarvo_narzedzia::profiles_lekcje`; tutaj tylko wypisanie tych samych
 //! tekstów na stdout i stderr oraz kod wyjścia jak `sys.exit(main())` w Pythonie.
@@ -9,7 +9,7 @@ use crate::transkrybuj::{wypisz_stderr, wypisz_stdout};
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_narzedzia::profiles_lekcje as rdzen;
 
-/// Uruchamia `lekcje.py` z argumentami `argv` (bez nazwy skryptu); `prog` to `lekcje.py`.
+/// Uruchamia `jarvo skrypt lekcje` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt lekcje`.
 pub fn uruchom(argv: &[String]) -> i32 {
     let env = Proces;
     let (plik, evals) = match rdzen::domyslne(&env) {
@@ -20,7 +20,7 @@ pub fn uruchom(argv: &[String]) -> i32 {
         }
     };
     let dzis = rdzen::dzisiaj();
-    match rdzen::main_cli(argv, &plik, &evals, "lekcje.py", dzis) {
+    match rdzen::main_cli(argv, &plik, &evals, "jarvo skrypt lekcje", dzis) {
         Ok(rdzen::WynikCli::Zakonczony { kod, wyjscie }) => {
             wypisz_stdout(&wyjscie);
             kod

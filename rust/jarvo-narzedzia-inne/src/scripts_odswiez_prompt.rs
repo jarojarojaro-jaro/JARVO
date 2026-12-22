@@ -32,7 +32,7 @@ pub const WZNAWIANE: [&str; 4] = [
 ];
 
 /// Komunikat CLI, gdy liczba argumentów jest inna niż jeden.
-pub const UZYCIE: &str = "użycie: odswiez_prompt.py <state.db>";
+pub const UZYCIE: &str = "użycie: jarvo skrypt odswiez_prompt <state.db>";
 
 /// Czas czekania na zajętą bazę (jak `timeout=30` w `sqlite3.connect`).
 const CZAS_NA_BAZE: Duration = Duration::from_secs(30);

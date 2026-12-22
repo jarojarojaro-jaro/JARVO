@@ -93,7 +93,7 @@ czytać, ale niczego z tej rozmowy nie zapisuj w pamięci ani w wiedzy i nie zak
 const DOKONCZ: &str = "(System) Twoja tura skończyła się zapowiedzią kroku bez jego wykonania: „{zdanie}”. Zrób ten \
 krok teraz i pracuj dalej do końca zadania; turę kończysz wynikiem albo pytaniem do mnie.";
 const LISTA_DOKONCZ: &str = "(System) Zamówienie listy do wyboru („{cytat}”) nie jest skończone: Twoja odpowiedź nie ma stempla \
-„Lista sprawdzona: …” ze skryptu `lista.py wynik`. Dokończ listę skillem `lista-wyboru`: `start` z każdą \
+„Lista sprawdzona: …” ze `jarvo skrypt lista wynik`. Dokończ listę skillem `lista-wyboru`: `start` z każdą \
 kategorią i każdym źródłem z zamówienia, `dodaj` każdy model oglądany w sklepie, `sprawdz` aż przejdzie, \
 a w odpowiedzi cały wynik `wynik` ze stemplem.";
 const LISTA_OKNO_S: f64 = 7200.0;

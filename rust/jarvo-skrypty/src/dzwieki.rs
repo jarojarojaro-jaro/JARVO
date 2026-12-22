@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `dzwieki.py`: biblioteka dźwięków CC0 edytora HQ i Wideografa.
+//! Natywne wejście `jarvo skrypt dzwieki`: biblioteka dźwięków CC0 edytora HQ i Wideografa.
 //!
 //! Wyrocznia: `jarvo skrypt dzwieki` z commita `0a30e08f` (ten sam plik co w `c69cbc2b`). Pobieranie,
 //! przygotowanie przez ffmpeg/ffprobe, pomiar szczytów i sprawdzenie zgodności są tutaj; bez PyO3
@@ -38,7 +38,7 @@ const OPIS_CLI: &str = r##"Biblioteka dźwięków edytora HQ i Wideografa (CC0, 
 
 Efekty i podkłady muzyczne na licencji CC0 (Kenney.nl i Freesound z licencją CC0, bez popularnych piosenek)
 leżą w hq/web/dzwieki/<kategoria>/<id>.mp3 razem z katalog.json (generowany). Edytor HQ pokazuje je w menu Audio
-(Efekty, Muzyka) z odsłuchem, a Wideograf ma je w `projekt.py dzwieki` i `dodaj-dzwiek`. Dodanie kopiuje plik
+(Efekty, Muzyka) z odsłuchem, a Wideograf ma je w `jarvo skrypt projekt dzwieki` i `dodaj-dzwiek`. Dodanie kopiuje plik
 obok filmu (<katalog filmu>/dzwieki/), więc projekt działa bez biblioteki i po jej zmianie.
 
     jarvo skrypt dzwieki pobierz [--cache KAT]   # surowe pliki do pamięci podręcznej (sieć: kenney.nl, freesound.org)
@@ -1479,7 +1479,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "dzwieki.py",
+        "prog": "jarvo skrypt dzwieki",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],
@@ -1523,7 +1523,7 @@ fn schemat_argumentow() -> Value {
     })
 }
 
-/// Uruchamia `dzwieki.py` z argumentami `argv` (bez nazwy skryptu); `prog` to `dzwieki.py`.
+/// Uruchamia `jarvo skrypt dzwieki` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt dzwieki`.
 pub fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,

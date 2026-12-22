@@ -54,7 +54,7 @@ dostaje numer i notatkę z treścią i tabelą decyzji, do której Jarvo dopisuj
 Numer = data: poranny brief `B-RRRR-MM-DD` (jeden na dzień roboczy), przegląd tygodnia `T-RRRR-Wtt` (tydzień ISO);
 decyzja = `B-2026-11-12/3`. Notatkę pisze ten skrypt bez modelu z wyjścia rutyny Hermesa
 (`<profil jarvo>/cron/output/<zadanie>/<data>.md`, sekcja `## Response`), wołany przez nadzorcę co minutę
-i przez `fleet_report.py` przed każdym briefem (droga bez nadzorcy). Decyzja powtórzona w nowym briefie z dopiskiem
+i przez `jarvo skrypt fleet_report` przed każdym briefem (droga bez nadzorcy). Decyzja powtórzona w nowym briefie z dopiskiem
 „(z B-…/n)” zamyka starą pozycję („→ nowy numer”), więc lista otwartych nie rośnie od powtórek.
 
 Odpowiedź właściciela zapisuje kod, nie model (23.11 właściciel: „odpowiadam na coś, a on mnie pyta o to samo”; Jarvo
@@ -62,10 +62,10 @@ trzy dni nie wpisywał odpowiedzi z 20.11 do tabeli): hak wtyczki jarvo-wiedza w
 odpowiedzi na brief, a `filtruj_brief` wycina z nowego briefu pytania o sprawy już ustalone (ten sam numer w „(z …)”
 albo ta sama decyzja innymi słowami, `podobne`).
 
-    briefy.py synchronizuj                      # zapisz brakujące notatki; JSON z nowymi numerami
-    briefy.py otwarte                           # decyzje bez odpowiedzi (14 dni), bez spraw już ustalonych
-    briefy.py odpowiedz B-…/n "słowa"           # odpowiedź właściciela do wiersza (gdy kod jej nie przypisał)
-    briefy.py zrobione B-…/n "co zrobione"      # kolumna „Co zrobione”
+    jarvo skrypt briefy synchronizuj                      # zapisz brakujące notatki; JSON z nowymi numerami
+    jarvo skrypt briefy otwarte                           # decyzje bez odpowiedzi (14 dni), bez spraw już ustalonych
+    jarvo skrypt briefy odpowiedz B-…/n "słowa"           # odpowiedź właściciela do wiersza (gdy kod jej nie przypisał)
+    jarvo skrypt briefy zrobione B-…/n "co zrobione"      # kolumna „Co zrobione”
 "#;
 
 /// Domyślne katalogi z sąsiada `_sciezki.py`.
@@ -513,7 +513,7 @@ fn hub(skarbiec: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Resul
         String::new(),
         "**Każdy poranny brief (`B-RRRR-MM-DD`) i przegląd tygodnia (`T-RRRR-Wtt`) z numerem, treścią i tabelą decyzji z odpowiedziami właściciela.**".to_owned(),
         String::new(),
-        "Notatki pisze skrypt `briefy.py` po wysłaniu rutyny; odpowiedzi i to, co z nich zrobiono, dopisuje Jarvo. Trwałe ustalenia z decyzji idą do skarbca jako notatki `decyzja` ze źródłem „brief B-…/n”.".to_owned(),
+        "Notatki pisze skrypt `jarvo skrypt briefy` po wysłaniu rutyny; odpowiedzi i to, co z nich zrobiono, dopisuje Jarvo. Trwałe ustalenia z decyzji idą do skarbca jako notatki `decyzja` ze źródłem „brief B-…/n”.".to_owned(),
         String::new(),
         "## Powiązane".to_owned(),
         "- hub: [[_hub-skarbiec|Skarbiec wiedzy]]".to_owned(),
@@ -1514,7 +1514,7 @@ fn pelny_numer_briefu(tekst: &str) -> Option<(String, String)> {
     Some((grupa(&m, 1).to_owned(), pozycja.to_owned()))
 }
 
-/// Polecenie CLI modułu `briefy.py`: synchronizuj, otwarte, odpowiedz, zrobione.
+/// Polecenie CLI modułu `jarvo skrypt briefy`: synchronizuj, otwarte, odpowiedz, zrobione.
 pub fn main<S: Sciezki>(
     argv: &[String],
     sciezki: &S,

@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `indeks_przewodnikow.py`: INDEX.tsv przewodników Modern Web Guidance.
+//! Natywne wejście `jarvo skrypt indeks_przewodnikow`: INDEX.tsv przewodników Modern Web Guidance.
 //!
 //! Port `jarvo skrypt indeks_przewodnikow` (wyrocznia 0a30e08f): lock z `jarvo_build::fleet`, pliki
 //! i git przez `std::process`, wzorce `regex`. Moduł wypisuje identyczny stdout i stderr oraz zwraca kod wyjścia.
@@ -461,7 +461,7 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
     Ok(0)
 }
 
-/// Uruchamia `indeks_przewodnikow.py` z argumentami `argv` (bez nazwy skryptu); `prog` to `indeks_przewodnikow.py`.
+/// Uruchamia `jarvo skrypt indeks_przewodnikow` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt indeks_przewodnikow`.
 pub fn uruchom(argv: &[String]) -> i32 {
     match uruchom_wewnetrznie(argv) {
         Ok(kod) => kod,

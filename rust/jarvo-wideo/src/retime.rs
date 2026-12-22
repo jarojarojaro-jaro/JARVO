@@ -1,4 +1,4 @@
-//! `retime.py`: przycinanie i przyspieszanie filmu z kodu (kompozycja HyperFrames) bez pisania go od nowa.
+//! `jarvo skrypt retime`: przycinanie i przyspieszanie filmu z kodu (kompozycja HyperFrames) bez pisania go od nowa.
 
 use std::fs;
 use std::path::Path;
@@ -337,7 +337,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     Ok(0)
 }
 
-/// Uruchamia `retime.py` z argumentami `argv` (bez nazwy skryptu).
+/// Uruchamia `jarvo skrypt retime` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,

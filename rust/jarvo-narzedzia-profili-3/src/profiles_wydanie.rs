@@ -2,7 +2,7 @@
 //! właściciela i na jego polecenie (A2).
 //!
 //! Logika `jarvo skrypt wydanie` bez Pythona. Zależności spoza obszaru (`mobile_lib.py`,
-//! `sklep_check.py`) idą przez trait `Zaleznosci`; wiązanie PyO3 woła prawdziwe moduły sąsiadów leniwie.
+//! `jarvo skrypt sklep_check`) idą przez trait `Zaleznosci`; wiązanie PyO3 woła prawdziwe moduły sąsiadów leniwie.
 //! Pliki, JSON, procesy i przerwanie idą przez `fundament` oraz `przenosne`.
 
 pub use crate::profiles_aplikacja::WynikProcesu;
@@ -32,13 +32,13 @@ pub const ROZSZERZENIA: [(&str, &str); 2] = [("ANDROID", "aab"), ("IOS", "ipa")]
 pub const DOKUMENTACJA: &str = r#"Wydanie aplikacji: od gotowego pakietu do TestFlight, ścieżki wewnętrznej Google i recenzji, zawsze z kont
 właściciela i na jego polecenie (A2).
 
-    wydanie.py plan <app>                                   # bramki, jednorazowe przygotowanie kont, kolejne kroki
-    wydanie.py wersja <app> --podnies patch|minor|major     # nowa wersja w sklepie („Co nowego” do uzupełnienia)
-    wydanie.py build <app> --zgoda "słowa właściciela" [--platforma all|ios|android]      # A2: EAS Build production
-    wydanie.py status <app> [--czekaj 40]                   # stan buildów; gotowe pliki do out/build/ + sklep_check
-    wydanie.py testy <app> --zgoda "…" [--platforma …]      # A2: TestFlight i ścieżka wewnętrzna Google (szkic)
-    wydanie.py karta <app> --zgoda "…"                      # A2: karta App Store (eas metadata:push) + GOOGLE.md
-    wydanie.py recenzja <app>                               # lista kroków właściciela: wysłanie do recenzji, wydanie
+    jarvo skrypt wydanie plan <app>                                   # bramki, jednorazowe przygotowanie kont, kolejne kroki
+    jarvo skrypt wydanie wersja <app> --podnies patch|minor|major     # nowa wersja w sklepie („Co nowego” do uzupełnienia)
+    jarvo skrypt wydanie build <app> --zgoda "słowa właściciela" [--platforma all|ios|android]      # A2: EAS Build production
+    jarvo skrypt wydanie status <app> [--czekaj 40]                   # stan buildów; gotowe pliki do out/build/ + sklep_check
+    jarvo skrypt wydanie testy <app> --zgoda "…" [--platforma …]      # A2: TestFlight i ścieżka wewnętrzna Google (szkic)
+    jarvo skrypt wydanie karta <app> --zgoda "…"                      # A2: karta App Store (eas metadata:push) + GOOGLE.md
+    jarvo skrypt wydanie recenzja <app>                               # lista kroków właściciela: wysłanie do recenzji, wydanie
 
 Każdy krok A2 sprawdza bramki: bramka aplikacji `PASS`, lista kontrolna bez ✗ w punktach automatycznych (przed buildem
 punkty buildów mogą być „?”; przed testami lista musi przejść na pobranych AAB i IPA), żadnego `JARVO-TODO`,
@@ -47,7 +47,7 @@ projekt EAS w organizacji właściciela i token robota `EXPO_TOKEN`. `--zgoda` t
 bez pytania (approvals: smart_policy eskaluje tylko płatności i zakupy).
 
 Do recenzji wysyła właściciel jednym kliknięciem w App Store Connect („Dodaj do recenzji”, wydanie ręczne) i Play
-Console (z ścieżki wewnętrznej do produkcji, wydanie stopniowe): `wydanie.py recenzja` daje mu listę kroków.
+Console (z ścieżki wewnętrznej do produkcji, wydanie stopniowe): `jarvo skrypt wydanie recenzja` daje mu listę kroków.
 Pliki: `out/wydanie/` (PLAN.md, buildy.json, zgody.json, GOOGLE.md, RECENZJA.md), `out/build/` (AAB, IPA).
 Kod: 0 = OK, 1 = bramka nie przeszła albo błąd EAS, 2 = złe wejście, 3 = brak tokenu albo projektu EAS.
 "#;
@@ -108,12 +108,12 @@ pub const PLAN_MD: &str = r#"# Plan wydania: {nazwa} {wersja}
 - [ ] Organizacja Expo właściciela z tokenem robota (`EXPO_TOKEN` w .env profilu) i projektem EAS.
 {konto_demo}
 ## Kroki (A2 = dosłowne słowa polecenia właściciela w `--zgoda`)
-1. A2 `wydanie.py build <app> --zgoda "…"` → EAS Build production (iOS i Android).
-2. `wydanie.py status <app> --czekaj 40` → pliki do `out/build/`, lista kontrolna na AAB i IPA.
-3. A2 `wydanie.py testy <app> --zgoda "…"` → TestFlight + ścieżka wewnętrzna Google (szkic).
+1. A2 `jarvo skrypt wydanie build <app> --zgoda "…"` → EAS Build production (iOS i Android).
+2. `jarvo skrypt wydanie status <app> --czekaj 40` → pliki do `out/build/`, lista kontrolna na AAB i IPA.
+3. A2 `jarvo skrypt wydanie testy <app> --zgoda "…"` → TestFlight + ścieżka wewnętrzna Google (szkic).
 4. Właściciel instaluje z TestFlight / ścieżki wewnętrznej i przechodzi aplikację (punkt 33).
-5. A2 `wydanie.py karta <app> --zgoda "…"` → karta App Store; karta Google do wklejenia.
-6. `wydanie.py recenzja <app>` → lista kliknięć dla właściciela: wysłanie do recenzji i wydanie stopniowe.
+5. A2 `jarvo skrypt wydanie karta <app> --zgoda "…"` → karta App Store; karta Google do wklejenia.
+6. `jarvo skrypt wydanie recenzja <app>` → lista kliknięć dla właściciela: wysłanie do recenzji i wydanie stopniowe.
 "#;
 
 static CYFRY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+").unwrap());
@@ -582,7 +582,7 @@ pub fn bramki_rdzen<E>(kat: &Path, etap: &str, z: &mut dyn Zaleznosci<E>) -> Res
         .czytaj_json(&zlacz_wiele(kat, &["out", "sklep", "check.json"]))
         .map_err(BladWydania::Inny)?;
     if !prawdziwa(&check) {
-        braki.push("brak listy kontrolnej (sklep_check.py <app>)".to_owned());
+        braki.push("brak listy kontrolnej (jarvo skrypt sklep_check <app>)".to_owned());
     } else {
         let wyniki = indeks(&check, "wyniki")?;
         let mut bledy = Vec::new();
@@ -612,7 +612,7 @@ pub fn bramki_rdzen<E>(kat: &Path, etap: &str, z: &mut dyn Zaleznosci<E>) -> Res
             }
             if !brak.is_empty() {
                 braki.push(format!(
-                    "lista kontrolna nie widziała buildów {}: `wydanie.py status` pobiera je i sprawdza",
+                    "lista kontrolna nie widziała buildów {}: `jarvo skrypt wydanie status` pobiera je i sprawdza",
                     brak.join(", ")
                 ));
             }
@@ -627,7 +627,7 @@ pub fn bramki_rdzen<E>(kat: &Path, etap: &str, z: &mut dyn Zaleznosci<E>) -> Res
     }
     if !pobierz(&app_v, "expo_project_id")?.is_some_and(prawdziwa) {
         braki.push(
-            "brak projektu EAS (expo_project_id): `aplikacja.py expo-go` zakłada go w organizacji właściciela"
+            "brak projektu EAS (expo_project_id): `jarvo skrypt aplikacja expo-go` zakłada go w organizacji właściciela"
                 .to_owned(),
         );
     }
@@ -872,7 +872,8 @@ pub fn build<E>(
     wynik.insert(
         "dalej".to_owned(),
         Value::String(
-            "`wydanie.py status <app> --czekaj 40` (iOS 15–30 min, Android 10–20 min w kolejce darmowej)".to_owned(),
+            "`jarvo skrypt wydanie status <app> --czekaj 40` (iOS 15–30 min, Android 10–20 min w kolejce darmowej)"
+                .to_owned(),
         ),
     );
     Ok(Value::Object(wynik))
@@ -1017,7 +1018,7 @@ pub fn pobierz_rdzen(
     Ok(cel.to_path_buf())
 }
 
-/// `status`: stan buildów, pobranie gotowych plików i lista kontrolna `sklep_check.py`.
+/// `status`: stan buildów, pobranie gotowych plików i lista kontrolna `jarvo skrypt sklep_check`.
 pub fn status<E>(
     kat: &Path,
     czekaj_min: f64,
@@ -1027,7 +1028,7 @@ pub fn status<E>(
     let p_buildy = zlacz_wiele(kat, &["out", "wydanie", "buildy.json"]);
     let mut dane = z.czytaj_json(&p_buildy).map_err(BladWydania::Inny)?;
     if !pobierz(&dane, "buildy")?.is_some_and(prawdziwa) {
-        return Err(blad("brak buildów (wydanie.py build)"));
+        return Err(blad("brak buildów (jarvo skrypt wydanie build)"));
     }
     let koniec = czas_epoch_f64() + czekaj_min * 60.0;
     loop {
@@ -1245,7 +1246,7 @@ pub fn testy<E>(
     }
     for (p, b) in &wybrane {
         if !b.as_ref().is_some_and(prawdziwa) {
-            braki.push(format!("brak gotowego buildu {p} (wydanie.py status)"));
+            braki.push(format!("brak gotowego buildu {p} (jarvo skrypt wydanie status)"));
         }
     }
     if !braki.is_empty() {
@@ -1290,7 +1291,7 @@ pub fn testy<E>(
     wyniki.insert(
         "dalej".to_owned(),
         Value::String(
-            "iOS: build w TestFlight (testerzy wewnętrzni od razu, zewnętrzni po recenzji beta); Android: szkic na ścieżce wewnętrznej, raport przedpremierowy po ok. godzinie. Potem `wydanie.py karta` i `recenzja`."
+            "iOS: build w TestFlight (testerzy wewnętrzni od razu, zewnętrzni po recenzji beta); Android: szkic na ścieżce wewnętrznej, raport przedpremierowy po ok. godzinie. Potem `jarvo skrypt wydanie karta` i `recenzja`."
                 .to_owned(),
         ),
     );
@@ -1372,7 +1373,7 @@ pub fn karta<E>(
             tekst(&Value::Array(zle))
         };
         return Err(blad(format!(
-            "lista kontrolna: karta ma błędy w punktach {punkty} (sklep_check.py)"
+            "lista kontrolna: karta ma błędy w punktach {punkty} (jarvo skrypt sklep_check)"
         )));
     }
     let sc = zlacz(kat, "store.config.json");
@@ -1737,7 +1738,9 @@ pub fn wersja<E>(kat: &Path, podnies: &str, z: &mut dyn Zaleznosci<E>) -> Result
     wynik.insert("nowa".to_owned(), Value::String(nowa));
     wynik.insert(
         "dalej".to_owned(),
-        Value::String("„Co nowego” w store.config.json, aplikacja.py ustaw, bramka, pakiet, lista".to_owned()),
+        Value::String(
+            "„Co nowego” w store.config.json, jarvo skrypt aplikacja ustaw, bramka, pakiet, lista".to_owned(),
+        ),
     );
     Ok(Value::Object(wynik))
 }
@@ -2503,7 +2506,7 @@ mod testy {
         let w = wersja(kat, "minor", &mut z).unwrap();
         assert_eq!(
             w,
-            json!({"stara": "1.2.3", "nowa": "1.3.0", "dalej": "„Co nowego” w store.config.json, aplikacja.py ustaw, bramka, pakiet, lista"})
+            json!({"stara": "1.2.3", "nowa": "1.3.0", "dalej": "„Co nowego” w store.config.json, jarvo skrypt aplikacja ustaw, bramka, pakiet, lista"})
         );
         let app = jarvo_fundament::json::wczytaj_json(&kat.join("jarvo.app.json"));
         assert_eq!(app["wersja"], json!("1.3.0"));
@@ -2720,16 +2723,16 @@ mod testy {
 
     #[test]
     fn cli_pomoc_bledy_i_skrot_opcji() {
-        let pomoc = pomoc_pod("wydanie.py", "build");
+        let pomoc = pomoc_pod("jarvo skrypt wydanie", "build");
         assert_eq!(
             pomoc,
-            "usage: wydanie.py build [-h] --zgoda ZGODA [--platforma {all,ios,android}] app\n\npositional arguments:\n  app\n\noptions:\n  -h, --help            show this help message and exit\n  --zgoda ZGODA         dosłowne słowa polecenia właściciela (A2)\n  --platforma {all,ios,android}\n"
+            "usage: jarvo skrypt wydanie build [-h] --zgoda ZGODA [--platforma {all,ios,android}] app\n\npositional arguments:\n  app\n\noptions:\n  -h, --help            show this help message and exit\n  --zgoda ZGODA         dosłowne słowa polecenia właściciela (A2)\n  --platforma {all,ios,android}\n"
         );
-        assert!(pomoc_glowna("wydanie.py").starts_with(
-            "usage: wydanie.py [-h] {plan,status,recenzja,build,testy,karta,wersja} ...\n\nWydanie aplikacji:"
+        assert!(pomoc_glowna("jarvo skrypt wydanie").starts_with(
+            "usage: jarvo skrypt wydanie [-h] {plan,status,recenzja,build,testy,karta,wersja} ...\n\nWydanie aplikacji:"
         ));
         let puste: [String; 0] = [];
-        let WynikParsowania::Blad(tekst) = parsuj_argumenty(&puste, "wydanie.py") else {
+        let WynikParsowania::Blad(tekst) = parsuj_argumenty(&puste, "jarvo skrypt wydanie") else {
             panic!("oczekiwano błędu");
         };
         assert!(tekst.contains("the following arguments are required: cmd"));
@@ -2742,7 +2745,7 @@ mod testy {
                 "--platforma".to_owned(),
                 "ios".to_owned(),
             ],
-            "wydanie.py",
+            "jarvo skrypt wydanie",
         ) else {
             panic!("oczekiwano build");
         };
@@ -2756,7 +2759,7 @@ mod testy {
                 "--czekaj".to_owned(),
                 "abc".to_owned(),
             ],
-            "wydanie.py",
+            "jarvo skrypt wydanie",
         ) else {
             panic!("oczekiwano błędu");
         };
@@ -2766,20 +2769,20 @@ mod testy {
             vec!["build".to_owned(), "/tmp/app".to_owned(), "-help".to_owned()],
             vec!["-hx".to_owned()],
         ] {
-            let WynikParsowania::Pomoc(_) = parsuj_argumenty(&argv, "wydanie.py") else {
+            let WynikParsowania::Pomoc(_) = parsuj_argumenty(&argv, "jarvo skrypt wydanie") else {
                 panic!("oczekiwano pomocy dla {argv:?}");
             };
         }
         let WynikParsowania::Blad(tekst) = parsuj_argumenty(
             &["build".to_owned(), "/tmp/app".to_owned(), "-h=x".to_owned()],
-            "wydanie.py",
+            "jarvo skrypt wydanie",
         ) else {
             panic!("oczekiwano błędu");
         };
         assert!(tekst.contains("argument -h/--help: ignored explicit argument 'x'"));
         let WynikParsowania::Blad(tekst) = parsuj_argumenty(
             &["build".to_owned(), "/tmp/app".to_owned(), "--=x".to_owned()],
-            "wydanie.py",
+            "jarvo skrypt wydanie",
         ) else {
             panic!("oczekiwano błędu");
         };

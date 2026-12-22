@@ -1,4 +1,4 @@
-//! Przywracanie ustawień telefonu z dziennika `android-przywroc.json` (logika `urzadzenie.py` z c69cbc2b).
+//! Przywracanie ustawień telefonu z dziennika `android-przywroc.json` (logika `jarvo skrypt urzadzenie` z c69cbc2b).
 
 use jarvo_fundament::wspolne::OPISY;
 use std::collections::BTreeSet;

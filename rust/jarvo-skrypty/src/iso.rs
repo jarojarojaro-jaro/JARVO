@@ -1,4 +1,4 @@
-//! Natywne wejście `iso.py`: figury izometryczne ze świeceniem (iso-glow) po polsku.
+//! Natywne wejście `jarvo skrypt iso`: figury izometryczne ze świeceniem (iso-glow) po polsku.
 //!
 //! Budowa strony z szablonu `iso-glow`, kontrola figur, kolory marki, figura floty z `fleet.yaml`,
 //! polecenia PNG (`iso_render.cjs` przez `node`) i filmu (delegacja do `jarvo skrypt html_wideo`).
@@ -54,7 +54,7 @@ polskie napisy, krój OFL z obrazu zamiast Google Fonts (JetBrains Mono, polskie
 tryb kadru (sama figura: osadzenie na stronie, PNG, film), zegar wirtualny (iso_jarvo.js: api.after/every/loop
 i demo() po czasie strony, więc PNG w chwili t i film są zawsze takie same) i kontrola figur (kolory tylko
 z tokenów, bez zewnętrznych skryptów i adresów, czas z api). PNG i `sprawdz --przegladarka` robi
-iso_render.cjs (Chromium z obrazu), film html_wideo.py Wideografa (--preset jarvo).
+iso_render.cjs (Chromium z obrazu), film jarvo skrypt html_wideo Wideografa (--preset jarvo).
 Figura floty (`flota`, szablon iso_flota.js): mostek szefa, pokoje agentów z fleet.yaml, demo = droga zlecenia
 przez flotę; tę samą figurę z fleet.json pokazuje Centrala HQ (Jak działa usługa).
 Stopka „Made with ISO-GLOW”: zostaje na naszych materiałach, --bez-stopki na pracach dla klientów (atrybucja
@@ -762,7 +762,7 @@ fn figury_ze_strony(strona: &str) -> Result<String, BladIso> {
     let b = znajdz_ciag(&znaki, FIGURY_DO, 0);
     let (Some(a), Some(b)) = (a, b) else {
         return Err(BladIso::nowy(
-            "to nie jest strona z iso.py zbuduj (brak znaczników FIGURES / CORE szablonu)",
+            "to nie jest strona z jarvo skrypt iso zbuduj (brak znaczników FIGURES / CORE szablonu)",
         ));
     };
     let a = match znajdz_ciag(&znaki, "-->", a) {
@@ -1005,7 +1005,7 @@ fn zbuduj(
         if ile != 1 {
             let kawalek: String = stare.chars().take(60).collect();
             return Err(BladIso::nowy(format!(
-                "szablon iso-glow: {} występuje {}× (nowa wersja upstreamu? przejrzyj ZAMIANY w iso.py)",
+                "szablon iso-glow: {} występuje {}× (nowa wersja upstreamu? przejrzyj ZAMIANY w jarvo skrypt iso)",
                 system::repr_napisu(&kawalek),
                 ile
             )));
@@ -1728,7 +1728,7 @@ fn sprawdz(
     if przegladarka {
         if !czy_strona {
             return Err(BladIso::nowy(
-                "--przegladarka: podaj zbudowaną stronę (.html z iso.py zbuduj)",
+                "--przegladarka: podaj zbudowaną stronę (.html z jarvo skrypt iso zbuduj)",
             ));
         }
         let url = zbuduj_url(plik, &[("render", Some("1".to_owned()))]);
@@ -2075,7 +2075,7 @@ fn akcja_paleta(domyslna: &str) -> Value {
 
 fn schemat_argumentow() -> Value {
     let zbuduj = podparser(
-        "iso.py zbuduj",
+        "jarvo skrypt iso zbuduj",
         json!([]),
         vec![
             json!({
@@ -2114,7 +2114,7 @@ fn schemat_argumentow() -> Value {
     let budowa_floty = opcje_budowy("Flota Jarvo", "city");
     flota_opcje.extend(budowa_floty.into_iter().skip(1));
     let flota = podparser(
-        "iso.py flota",
+        "jarvo skrypt iso flota",
         json!([]),
         vec![json!({
             "tytul": "options",
@@ -2122,7 +2122,7 @@ fn schemat_argumentow() -> Value {
         })],
     );
     let sprawdz = podparser(
-        "iso.py sprawdz",
+        "jarvo skrypt iso sprawdz",
         json!([]),
         vec![
             json!({
@@ -2154,7 +2154,7 @@ fn schemat_argumentow() -> Value {
         ],
     );
     let figury = podparser(
-        "iso.py figury",
+        "jarvo skrypt iso figury",
         json!([]),
         vec![
             json!({
@@ -2168,7 +2168,7 @@ fn schemat_argumentow() -> Value {
         ],
     );
     let png = podparser(
-        "iso.py png",
+        "jarvo skrypt iso png",
         json!([{"wymagane": false, "flagi": ["--figura", "--wszystkie"]}]),
         vec![
             json!({
@@ -2265,7 +2265,7 @@ fn schemat_argumentow() -> Value {
         ],
     );
     let wideo = podparser(
-        "iso.py wideo",
+        "jarvo skrypt iso wideo",
         json!([]),
         vec![
             json!({
@@ -2354,7 +2354,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "iso.py",
+        "prog": "jarvo skrypt iso",
         "opis": OPIS,
         "skroty": true,
         "wykluczenia": [],
@@ -2375,7 +2375,7 @@ fn schemat_argumentow() -> Value {
                         {"nazwa": "sprawdz", "aliasy": [], "pomoc": "kontrola figur (.js albo zbudowanej strony)", "parser": sprawdz},
                         {"nazwa": "figury", "aliasy": [], "pomoc": "id i nazwy figur na stronie", "parser": figury},
                         {"nazwa": "png", "aliasy": [], "pomoc": "figura → PNG w chwili t (zegar strony)", "parser": png},
-                        {"nazwa": "wideo", "aliasy": [], "pomoc": "figura z demo() → film (html_wideo.py Wideografa)", "parser": wideo}
+                        {"nazwa": "wideo", "aliasy": [], "pomoc": "figura z demo() → film (jarvo skrypt html_wideo Wideografa)", "parser": wideo}
                     ],
                     "akcja": "_SubParsersAction",
                     "typ": "str",
@@ -2939,7 +2939,7 @@ fn zbuduj_plik(
     Ok(0)
 }
 
-/// Uruchamia `iso.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt iso` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let przygotowane = przygotuj_argv(argv);
     let schemat = schemat_argumentow();

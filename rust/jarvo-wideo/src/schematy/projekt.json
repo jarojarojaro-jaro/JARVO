@@ -1,7 +1,7 @@
 {
  "skrypt": true,
- "prog": "projekt.py",
- "opis": "Projekt montażu z edytora HQ: Wideograf pracuje na tym samym projekcie co użytkownik.\n\nProjekt to `<film>.edycja.json` obok filmu (zapisuje go edytor HQ). Zmieniasz go tymi poleceniami\n(albo ostrożnie edytując JSON), a `render` składa film tym samym silnikiem co przycisk „Eksportuj”\nw edytorze. Użytkownik po otwarciu edytora widzi Twoje zmiany osobno i może je dalej poprawiać.\n\n    projekt.py pokaz <film>                        # co jest na osi (klipy, napisy, audio, długość)\n    projekt.py dodaj-audio <film> <plik> [--start S] [--od S] [--do S] [--glosnosc 0.8] [--wycisz-film] [--narastanie 1] [--wyciszanie 2]\n    projekt.py dzwiek <film> <id> [--glosnosc 0.3] [--narastanie S] [--wyciszanie S] [--wycisz|--wlacz] [--przypnij|--odlacz]\n                      [--rola muzyka|mowa|efekt]   # rola w miksie: muzyka cichnie pod mową, efekt gra bez zmian\n    projekt.py sciszanie <film> [--sila 14] [--wylacz|--wlacz]   # muzyka sama ściszana pod mową (domyślnie 14 dB)\n    projekt.py efekt <film> <rodzaj> [--dlugosc S] [--na T | --start S] [--glosnosc 1] [--ziarno N] [--tylko-plik]\n                                    # efekt liczony kodem na CPU (earshot): whoosh, klik, uderzenie… do dzwieki/;\n                                    # --na: szczyt efektu w T (whoosh na środku przejścia)\n    projekt.py dzwieki [--kategoria pieniadze] [--rola uderzenie] [--szukaj monety] [--muzyka]   # biblioteka CC0\n    projekt.py dodaj-dzwiek <film> <id> [--start S | --na T] [--glosnosc 1] [--narastanie S] [--wyciszanie S]   # --na: szczyt w T\n    projekt.py zdanie <film> --na T [--przed ID|brak] [--uderzenie ID] [--po ID|brak] [--rozbieg 1.17] [--odstep 0.83]\n                                    # narastanie → uderzenie → błysk: duża chwila filmu (najwyżej 2 na film)\n    projekt.py seria <film> --czasy 2.0,2.2,2.4 [--id pop] [--id2 plop] [--glosnosc-od 0.4 --glosnosc-do 0.25]\n                                    # seria elementów: dwa efekty na zmianę, coraz ciszej; za gęsto → jeden whoosh\n    projekt.py slychac <film> [--json raport.json]          # czy efekty słychać pod głosem i muzyką (po montażu)\n    projekt.py slychac [obraz.mp4] --cues cues.json --bed glos.wav [--bed-vol 0.5] [--bed-at 0]   # film z kodu\n    projekt.py wyodrebnij <film> (<id klipu> | --plik inny.mp4 [--start S])   # dźwięk z filmu jako osobne audio\n    projekt.py lektor <film> \"tekst\" [--start S] [--glos pl-PL-MarekNeural] [--tempo +5%]   # lektor jak film.py\n    projekt.py dodaj-tekst <film> \"tekst\" --start S --koniec S [--styl shadow|box|outline|plain] [--kroj Poppins]\n                                           [--y 0.78] [--rozmiar 72] [--kolor #FFFFFF] [--tlo #000000]\n    projekt.py dodaj-klip <film> <plik> [--od S] [--do S] [--tempo 1] [--pozycja N] [--rozmyte|--dopasuj|--wypelnij --fx X --fy Y --zoom Z]\n    projekt.py kadr <film> <id> [--rozmyte|--dopasuj|--wypelnij] [--fx 0.4] [--fy 0.35] [--zoom 1.15]   # kadr klipu\n    projekt.py kolor <film> <id>|--wszystkie [--grade g.json] [--auto] [--look cieply-film [--sila 0.6]] [--styl cieply]\n                     [--jasnosc N] [--kontrast N] [--nasycenie N] [--temperatura N] [--usun] [--podglad]\n                     # kolor klipu: grade z pliku (kolor.py), auto z pomiaru, look z biblioteki, suwaki −100…100\n    projekt.py glos <film> <id>|--wszystkie [--poziom auto|lekki|sredni|mocny|brak] [--probka]   # czysty głos klipu albo audio\n    projekt.py napisy <film> [--srt plik.srt] [--karaoke [#FFE14D]] [--kroj Kanit]   # napisy ze słów (<źródło>.mowa.json) albo SRT\n    projekt.py przejscie <film> <id>|--wszystkie [--typ fade] [--dlugosc 0.5] [--usun]   # przejście na cięciu po klipie\n    projekt.py tnij <film> <id> (--w S | --czesci 3)   # podziel klip w chwili osi albo na równe części\n    projekt.py wytnij <film> --od S --do S          # wytnij kawałek osi (przez klipy); reszta się dosuwa\n    projekt.py usun <film> <id>                    # usuń klip / tekst / audio o danym id (z `pokaz`)\n    projekt.py uwaga <film> <id> (--zrobione \"co zmieniłem\" | --odrzuc \"dlaczego\")   # zamknij uwagę z osi edytora\n    projekt.py z-kodu <film> --obraz czysty.mp4 [--ciecia 5.4,9.6|events.json|os_czasu.json] [--glos lektor.wav[@od]]\n                      [--efekty fx.wav] [--muzyka muzyka.wav] [--z-muzyki plan.muzyka.json] [--audio NAZWA=plik[@od]]\n                      [--napisy film.srt | --slowa lektor.slowa.json[@od]] [--karaoke] [--kroj Caveat] [--styl box]\n                      [--kolor #hex] [--tlo #hex] [--strona anim.html [--preset jarvo] [--html-opcje \"…\"]] [--render]\n                                    # film z kodu jako projekt: obraz w ujęciach, głos i efekty przypięte do obrazu,\n                                    # muzyka osobno, napisy tekstem, suma −14 LUFS; --render: film = render projektu;\n                                    # --strona: z niej powstał obraz (HQ „Edytuj ujęcie”, popraw-ujecie bez --strona)\n    projekt.py popraw-ujecie <film> <id> [--strona anim.html] [--preset jarvo] [--bez-renderu] [--html-opcje \"--rozmiar …\"]\n                                    # poprawka po renderze: render tylko zakresu strony tego ujęcia, podmiana w projekcie,\n                                    # film z projektu (montaż bez renderu stron); długość ujęcia bez zmian; strona,\n                                    # preset i opcje domyślnie z projektu (z-kodu --strona)\n    projekt.py podmien <film> <id> --plik nowe.mp4 [--bez-renderu]   # ujęcie zrobione inaczej, ta sama długość\n    projekt.py sprawdz <film>                      # walidacja jak przy eksporcie\n    projekt.py eksport-nle <film|projekt.edycja.json> --format fcpxml|otio|srt|vtt|rozdzialy|folder [-o CEL] [--kopie]\n                                    # montaż do DaVinci Resolve, Final Cut i Premiere (FCPXML 1.10, OTIO), napisy,\n                                    # rozdziały YouTube; folder: wszystko naraz z NOTATKA.txt (co nie przechodzi 1:1)\n    projekt.py render <film> [--out plik.mp4]      # nowa wersja obok oryginału, na końcu linia MEDIA:\n    (typografia słowo po słowie, klucz `typo`: plan i poprawki robi typografia.py; render rysuje ją tak jak edytor)\n\nCzas S w sekundach osi (po cięciach i zmianach tempa), chyba że opis mówi „źródła” (--od/--do).\nPrzejście leży na środku cięcia i nie skraca filmu (napisy i audio zostają na miejscu); długość to parzysta liczba\nklatek, najwyżej tyle, ile trwa krótszy z dwóch klipów (`pokaz` pokazuje, co wyszło).\nNic nie nadpisuje oryginału: render zapisuje film-edycja.mp4, film-edycja-2.mp4… (`--out` wskazuje inny plik).\n\nFilm z kodu (`z-kodu`): czysty obraz i dźwięki trafiają do `<film>-sciezki/` (obraz bez dźwięku, WAV 48 kHz), projekt\nobok filmu, a film powstaje z projektu (`--render` albo `render <film> --out <film>`), więc w edytorze HQ widać\ndokładnie to, co oddano. Projektu zmienionego w edytorze `z-kodu` nie nadpisze bez `--nadpisz`. `--z-muzyki` bierze\nwarstwy z planu `muzyka.py zrob` (muzyka, efekty, głos osobno; jawne --glos/--efekty/--muzyka mają pierwszeństwo).\nSłowa (`--slowa`) mają czasy od początku lektora: przesuwa je to samo „od” co głos (`--glos plik@od` albo lektor\nw planie muzyki), chyba że podasz własne `--slowa plik@od`.\n\nUwagi (`notes` w projekcie) zostawia właściciel w edytorze HQ: prośba przypięta do chwili osi, często z kadrem\n(obraz w inboxie, oglądasz go przez vision_analyze). Każdą zamykasz `uwaga … --zrobione` albo `--odrzuc` z powodem;\nedytor pokazuje je wtedy jako ✓ z Twoim opisem. `render` ostrzega, gdy zostały otwarte.\n\nRecenzja: każde polecenie zmieniające projekt (także typografia.py) zapisuje zmianę do `<film>.zmiany.json` (operacja,\n`--powod`, zakres osi, stan przed i po). Właściciel w edytorze HQ ogląda ją Przed/Po i decyduje: Zostaw, Popraw\n(notatka wraca jako uwaga z osi) albo Odrzuć (cofa tylko tę zmianę). Odrzucenia i poprawki trafiają do\n`recenzja-reguly.md` w katalogu filmu i do Twoich orzeczeń w skarbcu (obowiązują we wszystkich filmach, ta sama reguła\ndrugi raz = licznik „×N”); `pokaz` wypisuje stan recenzji i obie listy reguł.\n",
+ "prog": "jarvo skrypt projekt",
+ "opis": "Projekt montażu z edytora HQ: Wideograf pracuje na tym samym projekcie co użytkownik.\n\nProjekt to `<film>.edycja.json` obok filmu (zapisuje go edytor HQ). Zmieniasz go tymi poleceniami\n(albo ostrożnie edytując JSON), a `render` składa film tym samym silnikiem co przycisk „Eksportuj”\nw edytorze. Użytkownik po otwarciu edytora widzi Twoje zmiany osobno i może je dalej poprawiać.\n\n    jarvo skrypt projekt pokaz <film>                        # co jest na osi (klipy, napisy, audio, długość)\n    jarvo skrypt projekt dodaj-audio <film> <plik> [--start S] [--od S] [--do S] [--glosnosc 0.8] [--wycisz-film] [--narastanie 1] [--wyciszanie 2]\n    jarvo skrypt projekt dzwiek <film> <id> [--glosnosc 0.3] [--narastanie S] [--wyciszanie S] [--wycisz|--wlacz] [--przypnij|--odlacz]\n                      [--rola muzyka|mowa|efekt]   # rola w miksie: muzyka cichnie pod mową, efekt gra bez zmian\n    jarvo skrypt projekt sciszanie <film> [--sila 14] [--wylacz|--wlacz]   # muzyka sama ściszana pod mową (domyślnie 14 dB)\n    jarvo skrypt projekt efekt <film> <rodzaj> [--dlugosc S] [--na T | --start S] [--glosnosc 1] [--ziarno N] [--tylko-plik]\n                                    # efekt liczony kodem na CPU (earshot): whoosh, klik, uderzenie… do dzwieki/;\n                                    # --na: szczyt efektu w T (whoosh na środku przejścia)\n    jarvo skrypt projekt dzwieki [--kategoria pieniadze] [--rola uderzenie] [--szukaj monety] [--muzyka]   # biblioteka CC0\n    jarvo skrypt projekt dodaj-dzwiek <film> <id> [--start S | --na T] [--glosnosc 1] [--narastanie S] [--wyciszanie S]   # --na: szczyt w T\n    jarvo skrypt projekt zdanie <film> --na T [--przed ID|brak] [--uderzenie ID] [--po ID|brak] [--rozbieg 1.17] [--odstep 0.83]\n                                    # narastanie → uderzenie → błysk: duża chwila filmu (najwyżej 2 na film)\n    jarvo skrypt projekt seria <film> --czasy 2.0,2.2,2.4 [--id pop] [--id2 plop] [--glosnosc-od 0.4 --glosnosc-do 0.25]\n                                    # seria elementów: dwa efekty na zmianę, coraz ciszej; za gęsto → jeden whoosh\n    jarvo skrypt projekt slychac <film> [--json raport.json]          # czy efekty słychać pod głosem i muzyką (po montażu)\n    jarvo skrypt projekt slychac [obraz.mp4] --cues cues.json --bed glos.wav [--bed-vol 0.5] [--bed-at 0]   # film z kodu\n    jarvo skrypt projekt wyodrebnij <film> (<id klipu> | --plik inny.mp4 [--start S])   # dźwięk z filmu jako osobne audio\n    jarvo skrypt projekt lektor <film> \"tekst\" [--start S] [--glos pl-PL-MarekNeural] [--tempo +5%]   # lektor jak jarvo skrypt film\n    jarvo skrypt projekt dodaj-tekst <film> \"tekst\" --start S --koniec S [--styl shadow|box|outline|plain] [--kroj Poppins]\n                                           [--y 0.78] [--rozmiar 72] [--kolor #FFFFFF] [--tlo #000000]\n    jarvo skrypt projekt dodaj-klip <film> <plik> [--od S] [--do S] [--tempo 1] [--pozycja N] [--rozmyte|--dopasuj|--wypelnij --fx X --fy Y --zoom Z]\n    jarvo skrypt projekt kadr <film> <id> [--rozmyte|--dopasuj|--wypelnij] [--fx 0.4] [--fy 0.35] [--zoom 1.15]   # kadr klipu\n    jarvo skrypt projekt kolor <film> <id>|--wszystkie [--grade g.json] [--auto] [--look cieply-film [--sila 0.6]] [--styl cieply]\n                     [--jasnosc N] [--kontrast N] [--nasycenie N] [--temperatura N] [--usun] [--podglad]\n                     # kolor klipu: grade z pliku (jarvo skrypt kolor), auto z pomiaru, look z biblioteki, suwaki −100…100\n    jarvo skrypt projekt glos <film> <id>|--wszystkie [--poziom auto|lekki|sredni|mocny|brak] [--probka]   # czysty głos klipu albo audio\n    jarvo skrypt projekt napisy <film> [--srt plik.srt] [--karaoke [#FFE14D]] [--kroj Kanit]   # napisy ze słów (<źródło>.mowa.json) albo SRT\n    jarvo skrypt projekt przejscie <film> <id>|--wszystkie [--typ fade] [--dlugosc 0.5] [--usun]   # przejście na cięciu po klipie\n    jarvo skrypt projekt tnij <film> <id> (--w S | --czesci 3)   # podziel klip w chwili osi albo na równe części\n    jarvo skrypt projekt wytnij <film> --od S --do S          # wytnij kawałek osi (przez klipy); reszta się dosuwa\n    jarvo skrypt projekt usun <film> <id>                    # usuń klip / tekst / audio o danym id (z `pokaz`)\n    jarvo skrypt projekt uwaga <film> <id> (--zrobione \"co zmieniłem\" | --odrzuc \"dlaczego\")   # zamknij uwagę z osi edytora\n    jarvo skrypt projekt z-kodu <film> --obraz czysty.mp4 [--ciecia 5.4,9.6|events.json|os_czasu.json] [--glos lektor.wav[@od]]\n                      [--efekty fx.wav] [--muzyka muzyka.wav] [--z-muzyki plan.muzyka.json] [--audio NAZWA=plik[@od]]\n                      [--napisy film.srt | --slowa lektor.slowa.json[@od]] [--karaoke] [--kroj Caveat] [--styl box]\n                      [--kolor #hex] [--tlo #hex] [--strona anim.html [--preset jarvo] [--html-opcje \"…\"]] [--render]\n                                    # film z kodu jako projekt: obraz w ujęciach, głos i efekty przypięte do obrazu,\n                                    # muzyka osobno, napisy tekstem, suma −14 LUFS; --render: film = render projektu;\n                                    # --strona: z niej powstał obraz (HQ „Edytuj ujęcie”, popraw-ujecie bez --strona)\n    jarvo skrypt projekt popraw-ujecie <film> <id> [--strona anim.html] [--preset jarvo] [--bez-renderu] [--html-opcje \"--rozmiar …\"]\n                                    # poprawka po renderze: render tylko zakresu strony tego ujęcia, podmiana w projekcie,\n                                    # film z projektu (montaż bez renderu stron); długość ujęcia bez zmian; strona,\n                                    # preset i opcje domyślnie z projektu (z-kodu --strona)\n    jarvo skrypt projekt podmien <film> <id> --plik nowe.mp4 [--bez-renderu]   # ujęcie zrobione inaczej, ta sama długość\n    jarvo skrypt projekt sprawdz <film>                      # walidacja jak przy eksporcie\n    jarvo skrypt projekt eksport-nle <film|projekt.edycja.json> --format fcpxml|otio|srt|vtt|rozdzialy|folder [-o CEL] [--kopie]\n                                    # montaż do DaVinci Resolve, Final Cut i Premiere (FCPXML 1.10, OTIO), napisy,\n                                    # rozdziały YouTube; folder: wszystko naraz z NOTATKA.txt (co nie przechodzi 1:1)\n    jarvo skrypt projekt render <film> [--out plik.mp4]      # nowa wersja obok oryginału, na końcu linia MEDIA:\n    (typografia słowo po słowie, klucz `typo`: plan i poprawki robi jarvo skrypt typografia; render rysuje ją tak jak edytor)\n\nCzas S w sekundach osi (po cięciach i zmianach tempa), chyba że opis mówi „źródła” (--od/--do).\nPrzejście leży na środku cięcia i nie skraca filmu (napisy i audio zostają na miejscu); długość to parzysta liczba\nklatek, najwyżej tyle, ile trwa krótszy z dwóch klipów (`pokaz` pokazuje, co wyszło).\nNic nie nadpisuje oryginału: render zapisuje film-edycja.mp4, film-edycja-2.mp4… (`--out` wskazuje inny plik).\n\nFilm z kodu (`z-kodu`): czysty obraz i dźwięki trafiają do `<film>-sciezki/` (obraz bez dźwięku, WAV 48 kHz), projekt\nobok filmu, a film powstaje z projektu (`--render` albo `render <film> --out <film>`), więc w edytorze HQ widać\ndokładnie to, co oddano. Projektu zmienionego w edytorze `z-kodu` nie nadpisze bez `--nadpisz`. `--z-muzyki` bierze\nwarstwy z planu `jarvo skrypt muzyka zrob` (muzyka, efekty, głos osobno; jawne --glos/--efekty/--muzyka mają pierwszeństwo).\nSłowa (`--slowa`) mają czasy od początku lektora: przesuwa je to samo „od” co głos (`--glos plik@od` albo lektor\nw planie muzyki), chyba że podasz własne `--slowa plik@od`.\n\nUwagi (`notes` w projekcie) zostawia właściciel w edytorze HQ: prośba przypięta do chwili osi, często z kadrem\n(obraz w inboxie, oglądasz go przez vision_analyze). Każdą zamykasz `uwaga … --zrobione` albo `--odrzuc` z powodem;\nedytor pokazuje je wtedy jako ✓ z Twoim opisem. `render` ostrzega, gdy zostały otwarte.\n\nRecenzja: każde polecenie zmieniające projekt (także jarvo skrypt typografia) zapisuje zmianę do `<film>.zmiany.json` (operacja,\n`--powod`, zakres osi, stan przed i po). Właściciel w edytorze HQ ogląda ją Przed/Po i decyduje: Zostaw, Popraw\n(notatka wraca jako uwaga z osi) albo Odrzuć (cofa tylko tę zmianę). Odrzucenia i poprawki trafiają do\n`recenzja-reguly.md` w katalogu filmu i do Twoich orzeczeń w skarbcu (obowiązują we wszystkich filmach, ta sama reguła\ndrugi raz = licznik „×N”); `pokaz` wypisuje stan recenzji i obie listy reguł.\n",
  "skroty": true,
  "wykluczenia": [],
  "grupy": [
@@ -23,7 +23,7 @@
        "pomoc": "co jest na osi czasu",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py pokaz",
+        "prog": "jarvo skrypt projekt pokaz",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -91,7 +91,7 @@
        "pomoc": "muzyka, lektor, efekt",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py dodaj-audio",
+        "prog": "jarvo skrypt projekt dodaj-audio",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -277,7 +277,7 @@
        "pomoc": "głośność i zanik klipu albo audio",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py dzwiek",
+        "prog": "jarvo skrypt projekt dzwiek",
         "opis": null,
         "skroty": true,
         "wykluczenia": [
@@ -497,7 +497,7 @@
        "pomoc": "muzyka sama ściszana pod mową w eksporcie (domyślnie włączone, 14 dB)",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py sciszanie",
+        "prog": "jarvo skrypt projekt sciszanie",
         "opis": null,
         "skroty": true,
         "wykluczenia": [
@@ -618,7 +618,7 @@
        "pomoc": "efekt liczony kodem na CPU (earshot) do dzwieki/ i na oś",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py efekt",
+        "prog": "jarvo skrypt projekt efekt",
         "opis": null,
         "skroty": true,
         "wykluczenia": [
@@ -825,7 +825,7 @@
        "pomoc": "tekst albo napis na obrazie",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py dodaj-tekst",
+        "prog": "jarvo skrypt projekt dodaj-tekst",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -1046,7 +1046,7 @@
        "pomoc": "klip albo plansza na ścieżce głównej",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py dodaj-klip",
+        "prog": "jarvo skrypt projekt dodaj-klip",
         "opis": null,
         "skroty": true,
         "wykluczenia": [
@@ -1286,7 +1286,7 @@
        "pomoc": "kadr klipu: wypełnij/dopasuj, punkt skupienia, przybliżenie",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py kadr",
+        "prog": "jarvo skrypt projekt kadr",
         "opis": null,
         "skroty": true,
         "wykluczenia": [
@@ -1466,7 +1466,7 @@
        "pomoc": "kolor klipu: grade z pliku, auto z pomiaru, look z biblioteki, styl i suwaki −100…100",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py kolor",
+        "prog": "jarvo skrypt projekt kolor",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -1560,7 +1560,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": false,
-            "pomoc": "grade z pliku JSON (kolor.py auto, dopasuj, look): zastępuje kolor klipu",
+            "pomoc": "grade z pliku JSON (jarvo skrypt kolor auto, dopasuj, look): zastępuje kolor klipu",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",
@@ -1575,7 +1575,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": false,
-            "pomoc": "look z biblioteki (kolor.py look lista) albo ścieżka .json/.cube; siła i wykończenie z przepisu",
+            "pomoc": "look z biblioteki (jarvo skrypt kolor look lista) albo ścieżka .json/.cube; siła i wykończenie z przepisu",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",
@@ -1736,7 +1736,7 @@
        "pomoc": "czysty głos klipu albo audio: lekki, sredni, mocny albo auto z tła nagrania",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py glos",
+        "prog": "jarvo skrypt projekt glos",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -1868,7 +1868,7 @@
        "pomoc": "napisy ze słów albo z SRT",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py napisy",
+        "prog": "jarvo skrypt projekt napisy",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -1981,7 +1981,7 @@
        "pomoc": "przejście na cięciu po klipie (nie skraca filmu)",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py przejscie",
+        "prog": "jarvo skrypt projekt przejscie",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -2139,7 +2139,7 @@
        "pomoc": "podziel klip (oś się nie zmienia)",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py tnij",
+        "prog": "jarvo skrypt projekt tnij",
         "opis": null,
         "skroty": true,
         "wykluczenia": [
@@ -2258,7 +2258,7 @@
        "pomoc": "wytnij odcinek osi; reszta się dosuwa",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py wytnij",
+        "prog": "jarvo skrypt projekt wytnij",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -2356,7 +2356,7 @@
        "pomoc": "biblioteka dźwięków CC0 (efekty i podkłady)",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py dzwieki",
+        "prog": "jarvo skrypt projekt dzwieki",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -2451,7 +2451,7 @@
        "pomoc": "efekt albo podkład z biblioteki",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py dodaj-dzwiek",
+        "prog": "jarvo skrypt projekt dodaj-dzwiek",
         "opis": null,
         "skroty": true,
         "wykluczenia": [
@@ -2615,7 +2615,7 @@
        "pomoc": "zdanie dźwiękowe: narastanie → uderzenie → błysk na jedną chwilę",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py zdanie",
+        "prog": "jarvo skrypt projekt zdanie",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -2788,7 +2788,7 @@
        "pomoc": "seria elementów: dwa efekty na zmianę, coraz ciszej",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py seria",
+        "prog": "jarvo skrypt projekt seria",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -2931,7 +2931,7 @@
        "pomoc": "czy efekty słychać pod głosem i muzyką (projekt albo cues.json filmu z kodu)",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py slychac",
+        "prog": "jarvo skrypt projekt slychac",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -3042,7 +3042,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": false,
-            "pomoc": "ścieżka sound.mjs (domyślnie z narzedzia.py env animacja)",
+            "pomoc": "ścieżka sound.mjs (domyślnie z jarvo skrypt narzedzia env animacja)",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",
@@ -3074,7 +3074,7 @@
        "pomoc": "dźwięk klipu albo innego filmu jako osobne audio",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py wyodrebnij",
+        "prog": "jarvo skrypt projekt wyodrebnij",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -3185,7 +3185,7 @@
        "pomoc": "lektor (Matcha lokalnie albo Edge TTS) jako audio",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py lektor",
+        "prog": "jarvo skrypt projekt lektor",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -3350,7 +3350,7 @@
        "pomoc": "usuń element po id",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py usun",
+        "prog": "jarvo skrypt projekt usun",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -3431,7 +3431,7 @@
        "pomoc": "zamknij uwagę z osi edytora",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py uwaga",
+        "prog": "jarvo skrypt projekt uwaga",
         "opis": null,
         "skroty": true,
         "wykluczenia": [
@@ -3535,7 +3535,7 @@
        "pomoc": "film z kodu jako projekt edytora: czysty obraz, osobne dźwięki, napisy",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py z-kodu",
+        "prog": "jarvo skrypt projekt z-kodu",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -3661,7 +3661,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": false,
-            "pomoc": "plan muzyka.py zrob (<wynik>.muzyka.json): muzyka, efekty i głos z jego ścieżek",
+            "pomoc": "plan jarvo skrypt muzyka zrob (<wynik>.muzyka.json): muzyka, efekty i głos z jego ścieżek",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",
@@ -3706,7 +3706,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": false,
-            "pomoc": "słowa z czasem (film.py narracja: lektor.slowa.json[@od]): napisy albo karaoke do SRT; bez @od przesunięte jak głos",
+            "pomoc": "słowa z czasem (jarvo skrypt film narracja: lektor.slowa.json[@od]): napisy albo karaoke do SRT; bez @od przesunięte jak głos",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",
@@ -3876,7 +3876,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": false,
-            "pomoc": "strona animacji, z której powstał obraz (html_wideo.py wideo od 0 s): edytor HQ i popraw-ujecie renderują z niej jedno ujęcie",
+            "pomoc": "strona animacji, z której powstał obraz (jarvo skrypt html_wideo wideo od 0 s): edytor HQ i popraw-ujecie renderują z niej jedno ujęcie",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",
@@ -3891,7 +3891,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": false,
-            "pomoc": "z --strona: preset html_wideo.py renderu obrazu (domyślnie jarvo)",
+            "pomoc": "z --strona: preset jarvo skrypt html_wideo renderu obrazu (domyślnie jarvo)",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",
@@ -3906,7 +3906,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": false,
-            "pomoc": "z --strona: dodatkowe opcje html_wideo.py renderu obrazu, np. \"--rozmiar 1080x1920\"",
+            "pomoc": "z --strona: dodatkowe opcje jarvo skrypt html_wideo renderu obrazu, np. \"--rozmiar 1080x1920\"",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",
@@ -3923,7 +3923,7 @@
        "pomoc": "poprawka po renderze: render tylko tego ujęcia strony i podmiana",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py popraw-ujecie",
+        "prog": "jarvo skrypt projekt popraw-ujecie",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -3951,7 +3951,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": true,
-            "pomoc": "id klipu (projekt.py pokaz)",
+            "pomoc": "id klipu (jarvo skrypt projekt pokaz)",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",
@@ -4017,7 +4017,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": false,
-            "pomoc": "preset html_wideo.py (domyślnie z projektu, inaczej jarvo)",
+            "pomoc": "preset jarvo skrypt html_wideo (domyślnie z projektu, inaczej jarvo)",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",
@@ -4047,7 +4047,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": false,
-            "pomoc": "dodatkowe opcje html_wideo.py w cudzysłowie, np. \"--rozmiar 1080x1920\" (domyślnie z projektu)",
+            "pomoc": "dodatkowe opcje jarvo skrypt html_wideo w cudzysłowie, np. \"--rozmiar 1080x1920\" (domyślnie z projektu)",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",
@@ -4079,7 +4079,7 @@
        "pomoc": "podmień obraz ujęcia gotowym plikiem tej samej długości",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py podmien",
+        "prog": "jarvo skrypt projekt podmien",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -4107,7 +4107,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": true,
-            "pomoc": "id klipu (projekt.py pokaz)",
+            "pomoc": "id klipu (jarvo skrypt projekt pokaz)",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",
@@ -4190,7 +4190,7 @@
        "pomoc": "walidacja projektu",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py sprawdz",
+        "prog": "jarvo skrypt projekt sprawdz",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -4243,7 +4243,7 @@
        "pomoc": "montaż do Resolve, Final Cut i Premiere (FCPXML, OTIO), napisy SRT/VTT, rozdziały YouTube albo folder przekazania",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py eksport-nle",
+        "prog": "jarvo skrypt projekt eksport-nle",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -4317,7 +4317,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": false,
-            "pomoc": "plik albo katalog (domyślnie obok filmu: <film>.fcpxml, napisy <film>.edytor.srt i .edytor.vtt, bo <film>.srt to plik napisy.py; folder <film>-nle/)",
+            "pomoc": "plik albo katalog (domyślnie obok filmu: <film>.fcpxml, napisy <film>.edytor.srt i .edytor.vtt, bo <film>.srt to plik jarvo skrypt napisy; folder <film>-nle/)",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",
@@ -4349,7 +4349,7 @@
        "pomoc": "złóż film (jak „Eksportuj”)",
        "parser": {
         "skrypt": true,
-        "prog": "projekt.py render",
+        "prog": "jarvo skrypt projekt render",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],

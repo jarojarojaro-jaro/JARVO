@@ -1706,7 +1706,7 @@ fi
             &mut || Ok(()),
         )
         .unwrap_err();
-        assert!(blad.to_string().contains("natywne.py generuj"));
+        assert!(blad.to_string().contains("jarvo skrypt natywne generuj"));
     }
 
     #[cfg(unix)]

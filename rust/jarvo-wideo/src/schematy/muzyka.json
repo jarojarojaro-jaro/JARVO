@@ -1,6 +1,6 @@
 {
  "skrypt": true,
- "prog": "muzyka.py",
+ "prog": "jarvo skrypt muzyka",
  "opis": "Muzyka pod obraz pisana kodem: gatunek z karty stylu, kulminacja i koniec z osi filmu, efekty w tych samych chwilach.",
  "skroty": true,
  "wykluczenia": [],
@@ -23,7 +23,7 @@
        "pomoc": "15 gatunków i style",
        "parser": {
         "skrypt": true,
-        "prog": "muzyka.py przepisy",
+        "prog": "jarvo skrypt muzyka przepisy",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -58,7 +58,7 @@
        "pomoc": "efekty w cues.json",
        "parser": {
         "skrypt": true,
-        "prog": "muzyka.py efekty",
+        "prog": "jarvo skrypt muzyka efekty",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -93,7 +93,7 @@
        "pomoc": "muzyka (i efekty) pod obraz",
        "parser": {
         "skrypt": true,
-        "prog": "muzyka.py zrob",
+        "prog": "jarvo skrypt muzyka zrob",
         "opis": null,
         "skroty": true,
         "wykluczenia": [
@@ -197,7 +197,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": false,
-            "pomoc": "gatunek mgaudio (muzyka.py przepisy), domyślnie explainer",
+            "pomoc": "gatunek mgaudio (jarvo skrypt muzyka przepisy), domyślnie explainer",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",
@@ -362,7 +362,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": false,
-            "pomoc": "głos do miksu (lektor.wav z film.py narracja): muzyka ściszana pod mowę",
+            "pomoc": "głos do miksu (lektor.wav z jarvo skrypt film narracja): muzyka ściszana pod mowę",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",
@@ -394,7 +394,7 @@
        "pomoc": "kontrola gotowej muzyki (WAV)",
        "parser": {
         "skrypt": true,
-        "prog": "muzyka.py sprawdz",
+        "prog": "jarvo skrypt muzyka sprawdz",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],

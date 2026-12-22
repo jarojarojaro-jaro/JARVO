@@ -1,4 +1,4 @@
-//! `maskotka.py`: mówiąca maskotka Jarvo (robot z lektorem, oczy i wskaźnik głosu w rytm mowy, mruganie,
+//! `jarvo skrypt maskotka`: mówiąca maskotka Jarvo (robot z lektorem, oczy i wskaźnik głosu w rytm mowy, mruganie,
 //! kołysanie); render natywnie na tablicach pikseli jak Pillow i strumień RGB do ffmpeg.
 
 use crate::krytyka::with_suffix;

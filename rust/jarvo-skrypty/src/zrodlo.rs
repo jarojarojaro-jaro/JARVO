@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `zrodlo.py` (profil `jarvo-lowca`).
+//! Natywne wejście `jarvo skrypt zrodlo` (profil `jarvo-lowca`).
 //!
 //! Logika rozpoznania źródła jest w `jarvo_narzedzia::profiles_zrodlo`; zależności `lowca_lib`
 //! (HTTP z pamięcią, kontakty, typy e-maili) i sąsiad `strona` są natywnie w
@@ -322,13 +322,13 @@ fn wypisz_blad(blad: &rdzen::BladZrodla) {
     }
 }
 
-/// Uruchamia `zrodlo.py` z argumentami `argv` (bez nazwy skryptu); `prog` to `zrodlo.py`.
+/// Uruchamia `jarvo skrypt zrodlo` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt zrodlo`.
 pub fn uruchom(argv: &[String]) -> i32 {
     let kontekst = Kontekst;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     match rdzen::main_cli(
         argv,
-        "zrodlo.py",
+        "jarvo skrypt zrodlo",
         &kontekst,
         &kontekst,
         &kontekst,

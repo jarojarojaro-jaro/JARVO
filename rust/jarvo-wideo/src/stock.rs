@@ -1,4 +1,4 @@
-//! `stock.py`: darmowe ujęcia i zdjęcia (Pexels, Pixabay) oraz dźwięki (Openverse/Freesound): szukanie, arkusze, pobieranie.
+//! `jarvo skrypt stock`: darmowe ujęcia i zdjęcia (Pexels, Pixabay) oraz dźwięki (Openverse/Freesound): szukanie, arkusze, pobieranie.
 
 use std::collections::HashSet;
 use std::fs;

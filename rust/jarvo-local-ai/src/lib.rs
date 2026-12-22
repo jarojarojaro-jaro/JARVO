@@ -103,10 +103,8 @@ fn katalog_kodu() -> PathBuf {
         .and_then(|p| system::abspath(&p).ok())
         .or_else(|| std::env::current_exe().ok())
         .unwrap_or_default();
-    let ma_kod = |k: &Path| {
-        k.join("jarvo").join("start.py").is_file()
-            || k.join("vendor").join("natywne.lock.json").is_file()
-    };
+    let ma_kod =
+        |k: &Path| k.join("jarvo").join("start.py").is_file() || k.join("vendor").join("natywne.lock.json").is_file();
     if let Some(k) = program.ancestors().skip(1).find(|k| ma_kod(k)) {
         return k.to_path_buf();
     }

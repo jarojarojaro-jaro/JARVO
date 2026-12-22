@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `prosty.py` (profil `jarvo`).
+//! Natywne wejście `jarvo skrypt prosty` (profil `jarvo`).
 //!
 //! Logika, parser argumentów i słownik są w `jarvo_narzedzia::profiles_prosty`; tutaj tylko wypisanie
 //! tych samych tekstów na stdout i stderr oraz kod wyjścia jak `sys.exit(main())` w Pythonie.
@@ -51,7 +51,7 @@ fn plik_skryptu() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("profiles/jarvo/scripts/prosty.py"))
 }
 
-/// Uruchamia `prosty.py` z argumentami `argv` (bez nazwy skryptu); `prog` to `prosty.py`.
+/// Uruchamia `jarvo skrypt prosty` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt prosty`.
 pub fn uruchom(argv: &[String]) -> i32 {
     let plik = plik_skryptu();
     let env = Proces;
@@ -64,7 +64,7 @@ pub fn uruchom(argv: &[String]) -> i32 {
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     match rdzen::main_cli(
         argv,
-        "prosty.py",
+        "jarvo skrypt prosty",
         &env,
         &plik,
         &mut czytaj_stdin,

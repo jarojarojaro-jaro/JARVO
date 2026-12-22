@@ -1,7 +1,7 @@
 {
  "skrypt": true,
- "prog": "pracownia.py",
- "opis": "Pracownia malarza (silnikjava, MIT): film, na którym obraz powstaje pociągnięcie po pociągnięciu albo kreska po\nkresce, z pracy zrobionej przez malarza silnika (`maluj.mjs`: pędzel olejny albo kredki, pastele, węgiel, ołówek, tusz,\nakwarela). Strona pracowni jest ich, render robi html_wideo.py, wynik to projekt edytora HQ.\n\n    pracownia.py klatki out/malarz/jezioro/obraz.json [--czasy 2,8,20,33] --arkusz out/wideo/pracownia.jpg\n    pracownia.py film out/malarz/jezioro/obraz.json -o out/wideo/jezioro.mp4 [--czas 30] [--koniec 3.5]\n                      [--uklad pion|poziom] [--dzwiek] [--arkusz qa.jpg] [-- <opcje projekt.py z-kodu, np. --muzyka m.wav>]\n\nObraz (`obraz.json`) robi malarz silnika, wołany przez narzedzia.py (ścieżki ze zmiennych narzędzia):\n    narzedzia.py uruchom silnikjava -- node {MALARZ}/maluj.mjs {MALARZ}/motywy/jezioro.js --styl etiuda --out out/malarz/jezioro\n\nObok obraz.json powstaje `pracownia.html` (kontrakt jarvo: __seek = klatka(t) pracowni, rozmiar z płótna pracowni,\nmoduły z /_lib/malarz/), potem `pracownia.mp4` (obraz filmu bez dźwięku) i z `--dzwiek` `szelest.wav` (szelest\nnarzędzia w rytm ruchu ręki: ich lib/dzwiek.js, liczony w tej samej stronie). `film` składa projekt edytora:\n`projekt.py z-kodu <film> --obraz pracownia.mp4 [--efekty szelest.wav] --render`, więc właściciel podmieni dźwięk,\ndoda muzykę albo przytnie film w edytorze HQ. Kadr: pion 1080×1920, a praca szersza niż 1,2:1 sama w poziomie\n1920×1080 (--uklad wymusza). Czas: --czas s malowania (domyślnie 30) + --koniec s gotowego obrazu (3,5) + 0,9 s wstępu.\nWymaga `narzedzia.py instaluj silnikjava`. Kod wyjścia: 0 ok, 1 błąd renderu, 2 złe wejście.\n",
+ "prog": "jarvo skrypt pracownia",
+ "opis": "Pracownia malarza (silnikjava, MIT): film, na którym obraz powstaje pociągnięcie po pociągnięciu albo kreska po\nkresce, z pracy zrobionej przez malarza silnika (`maluj.mjs`: pędzel olejny albo kredki, pastele, węgiel, ołówek, tusz,\nakwarela). Strona pracowni jest ich, render robi jarvo skrypt html_wideo, wynik to projekt edytora HQ.\n\n    jarvo skrypt pracownia klatki out/malarz/jezioro/obraz.json [--czasy 2,8,20,33] --arkusz out/wideo/pracownia.jpg\n    jarvo skrypt pracownia film out/malarz/jezioro/obraz.json -o out/wideo/jezioro.mp4 [--czas 30] [--koniec 3.5]\n                      [--uklad pion|poziom] [--dzwiek] [--arkusz qa.jpg] [-- <opcje jarvo skrypt projekt z-kodu, np. --muzyka m.wav>]\n\nObraz (`obraz.json`) robi malarz silnika, wołany przez jarvo skrypt narzedzia (ścieżki ze zmiennych narzędzia):\n    jarvo skrypt narzedzia uruchom silnikjava -- node {MALARZ}/maluj.mjs {MALARZ}/motywy/jezioro.js --styl etiuda --out out/malarz/jezioro\n\nObok obraz.json powstaje `pracownia.html` (kontrakt jarvo: __seek = klatka(t) pracowni, rozmiar z płótna pracowni,\nmoduły z /_lib/malarz/), potem `pracownia.mp4` (obraz filmu bez dźwięku) i z `--dzwiek` `szelest.wav` (szelest\nnarzędzia w rytm ruchu ręki: ich lib/dzwiek.js, liczony w tej samej stronie). `film` składa projekt edytora:\n`jarvo skrypt projekt z-kodu <film> --obraz pracownia.mp4 [--efekty szelest.wav] --render`, więc właściciel podmieni dźwięk,\ndoda muzykę albo przytnie film w edytorze HQ. Kadr: pion 1080×1920, a praca szersza niż 1,2:1 sama w poziomie\n1920×1080 (--uklad wymusza). Czas: --czas s malowania (domyślnie 30) + --koniec s gotowego obrazu (3,5) + 0,9 s wstępu.\nWymaga `jarvo skrypt narzedzia instaluj silnikjava`. Kod wyjścia: 0 ok, 1 błąd renderu, 2 złe wejście.\n",
  "skroty": true,
  "wykluczenia": [],
  "grupy": [
@@ -23,7 +23,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "pracownia.py klatki",
+        "prog": "jarvo skrypt pracownia klatki",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -154,7 +154,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "pracownia.py film",
+        "prog": "jarvo skrypt pracownia film",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],

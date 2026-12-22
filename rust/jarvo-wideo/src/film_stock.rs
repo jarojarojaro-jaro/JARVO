@@ -1,4 +1,4 @@
-//! Darmowe ujęcia i zdjęcia z Pexels/Pixabay dla `film.py` (część `stock.py` używana przez render i scenorys).
+//! Darmowe ujęcia i zdjęcia z Pexels/Pixabay dla `jarvo skrypt film` (część `jarvo skrypt stock` używana przez render i scenorys).
 //!
 //! Port 1:1 potrzebnych funkcji `jarvo skrypt stock`: `search`, `download`, `lookup`,
 //! `pick_file`, `score`, cache zapytań 24 h i plików, metadane z licencją. Bez Pythona i PyO3.

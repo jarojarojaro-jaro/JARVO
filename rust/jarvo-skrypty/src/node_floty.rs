@@ -1,7 +1,7 @@
-//! Natywne wejście skryptu `node_floty.py`: narzędzia npm floty (infra/node → `<program>/node-floty/<skrót locka>`).
+//! Natywne wejście `jarvo skrypt node_floty`: narzędzia npm floty (infra/node → `<program>/node-floty/<skrót locka>`).
 //!
 //! Cała logika, parser argumentów i kopiowanie locka są w `jarvo_narzedzia::infra_node_floty::main`. Ten moduł wypisuje
-//! te same teksty na stdout i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `node_floty.py`.
+//! te same teksty na stdout i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `jarvo skrypt node_floty`.
 
 use crate::install_fleet::{env_procesu};
 use std::io::{self, Write};
@@ -106,12 +106,12 @@ fn katalog_infra_node() -> PathBuf {
     system::pathlib(p.as_os_str())
 }
 
-/// Uruchamia `node_floty.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt node_floty` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let tu = katalog_infra_node();
     let dane = rdzen::MainDane {
         argv,
-        prog: "node_floty.py",
+        prog: "jarvo skrypt node_floty",
         tu: &tu,
         przerwa_npm_s: rdzen::PRZERWA_NPM_S,
     };

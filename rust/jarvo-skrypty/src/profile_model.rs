@@ -1,7 +1,7 @@
-//! Natywne wejście skryptu `profile_model.py`: model agenta wybrany w panelu przetrwa aktualizację floty.
+//! Natywne wejście `jarvo skrypt profile_model`: model agenta wybrany w panelu przetrwa aktualizację floty.
 //!
 //! Logika jest w `jarvo_install_fleet::operacje::profile_model`. Ten moduł wypisuje te same teksty na stdout
-//! i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `profile_model.py`.
+//! i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `jarvo skrypt profile_model`.
 
 use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};
 use crate::install_fleet::katalog_repo;
@@ -123,7 +123,7 @@ fn tryb_pliku(_p: &Path) -> Option<u32> {
 #[cfg(not(unix))]
 fn przywroc_tryb(_p: &Path, _przed: Option<u32>) {}
 
-/// Uruchamia `profile_model.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt profile_model` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     if argv.len() < 2 {
         return blad_indeksu();

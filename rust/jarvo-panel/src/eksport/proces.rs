@@ -1,4 +1,4 @@
-//! Uruchamianie programów zewnętrznych (ffmpeg, ffprobe, jarvo-stt, html_wideo.py) w wątku blokującym:
+//! Uruchamianie programów zewnętrznych (ffmpeg, ffprobe, jarvo-stt, jarvo skrypt html_wideo) w wątku blokującym:
 //! wyjście linia po linii (`-progress`, `klatka`), uchwyt do przerwania z innej trasy, limit czasu i całe drzewo
 //! procesów (grupa procesów na POSIX, Job Object z KILL_ON_JOB_CLOSE na Windows).
 

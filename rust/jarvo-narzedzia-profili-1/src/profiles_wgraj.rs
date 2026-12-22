@@ -2279,7 +2279,7 @@ pub fn wdroz<P: Polaczenie + ?Sized, E: Otoczenie>(
                 Some(tag) => {
                     let drzewo_tag = odcisk_wersji(&repo, tag, przerwanie)?;
                     Some(format!(
-                        "wgraj.py cofnij {} --do {tag} --odcisk {drzewo_tag}",
+                        "jarvo skrypt wgraj cofnij {} --do {tag} --odcisk {drzewo_tag}",
                         shlex_quote(&tekst_sciezki(&repo))
                     ))
                 }
@@ -2360,7 +2360,7 @@ pub fn cmd_plan<P: Polaczenie + ?Sized>(
     mapa.insert(
         "polecenie".to_owned(),
         Value::String(format!(
-            "wgraj.py wgraj {} --odcisk {}{}",
+            "jarvo skrypt wgraj wgraj {} --odcisk {}{}",
             shlex_quote(&tekst_sciezki(&stan.repo)),
             stan.odcisk,
             wersja_arg
@@ -2834,18 +2834,17 @@ pub enum WynikCli {
     Blad { tekst: String },
 }
 
-const UZYCIE_GLOWNE: &str = "usage: wgraj.py [-h] [--json] [--host HOST]\n                {sprawdz,plan,wgraj,podglad,cofnij,kopie,z-buildu} ...";
-const UZYCIE_SPRAWDZ: &str = "usage: wgraj.py sprawdz [-h] [--wersja WERSJA] repo";
-const UZYCIE_PLAN: &str = "usage: wgraj.py plan [-h] [--wersja WERSJA] repo";
-const UZYCIE_WGRAJ: &str =
-    "usage: wgraj.py wgraj [-h] [--wersja WERSJA] --odcisk ODCISK [--czekaj CZEKAJ]\n                      repo";
-const UZYCIE_COFNIJ: &str = "usage: wgraj.py cofnij [-h] --do DO --odcisk ODCISK [--czekaj CZEKAJ] repo";
-const UZYCIE_KOPIE: &str = "usage: wgraj.py kopie [-h] repo";
-const UZYCIE_ZBUDLDU: &str = "usage: wgraj.py z-buildu [-h] --build BUILD repo";
-const UZYCIE_PODGLAD: &str = "usage: wgraj.py podglad [-h] [--wersja WERSJA] [--robocze] repo";
+const UZYCIE_GLOWNE: &str = "usage: jarvo skrypt wgraj [-h] [--json] [--host HOST]\n                {sprawdz,plan,wgraj,podglad,cofnij,kopie,z-buildu} ...";
+const UZYCIE_SPRAWDZ: &str = "usage: jarvo skrypt wgraj sprawdz [-h] [--wersja WERSJA] repo";
+const UZYCIE_PLAN: &str = "usage: jarvo skrypt wgraj plan [-h] [--wersja WERSJA] repo";
+const UZYCIE_WGRAJ: &str = "usage: jarvo skrypt wgraj wgraj [-h] [--wersja WERSJA] --odcisk ODCISK [--czekaj CZEKAJ]\n                      repo";
+const UZYCIE_COFNIJ: &str = "usage: jarvo skrypt wgraj cofnij [-h] --do DO --odcisk ODCISK [--czekaj CZEKAJ] repo";
+const UZYCIE_KOPIE: &str = "usage: jarvo skrypt wgraj kopie [-h] repo";
+const UZYCIE_ZBUDLDU: &str = "usage: jarvo skrypt wgraj z-buildu [-h] --build BUILD repo";
+const UZYCIE_PODGLAD: &str = "usage: jarvo skrypt wgraj podglad [-h] [--wersja WERSJA] [--robocze] repo";
 
 const POMOC_GLOWNA: &str = concat!(
-    "usage: wgraj.py [-h] [--json] [--host HOST]\n",
+    "usage: jarvo skrypt wgraj [-h] [--json] [--host HOST]\n",
     "                {sprawdz,plan,wgraj,podglad,cofnij,kopie,z-buildu} ...\n",
     "\n",
     "Wgrywanie stron na hosting przez SSH, za zgodą właściciela.\n",
@@ -2860,7 +2859,7 @@ const POMOC_GLOWNA: &str = concat!(
 );
 
 const POMOC_SPRAWDZ: &str = concat!(
-    "usage: wgraj.py sprawdz [-h] [--wersja WERSJA] repo\n",
+    "usage: jarvo skrypt wgraj sprawdz [-h] [--wersja WERSJA] repo\n",
     "\n",
     "positional arguments:\n",
     "  repo\n",
@@ -2870,7 +2869,7 @@ const POMOC_SPRAWDZ: &str = concat!(
     "  --wersja WERSJA\n"
 );
 const POMOC_PLAN: &str = concat!(
-    "usage: wgraj.py plan [-h] [--wersja WERSJA] repo\n",
+    "usage: jarvo skrypt wgraj plan [-h] [--wersja WERSJA] repo\n",
     "\n",
     "positional arguments:\n",
     "  repo\n",
@@ -2880,7 +2879,7 @@ const POMOC_PLAN: &str = concat!(
     "  --wersja WERSJA\n"
 );
 const POMOC_WGRAJ: &str = concat!(
-    "usage: wgraj.py wgraj [-h] [--wersja WERSJA] --odcisk ODCISK [--czekaj CZEKAJ]\n",
+    "usage: jarvo skrypt wgraj wgraj [-h] [--wersja WERSJA] --odcisk ODCISK [--czekaj CZEKAJ]\n",
     "                      repo\n",
     "\n",
     "positional arguments:\n",
@@ -2893,7 +2892,7 @@ const POMOC_WGRAJ: &str = concat!(
     "  --czekaj CZEKAJ  ile sekund czekać na inne wgrywanie\n"
 );
 const POMOC_COFNIJ: &str = concat!(
-    "usage: wgraj.py cofnij [-h] --do DO --odcisk ODCISK [--czekaj CZEKAJ] repo\n",
+    "usage: jarvo skrypt wgraj cofnij [-h] --do DO --odcisk ODCISK [--czekaj CZEKAJ] repo\n",
     "\n",
     "positional arguments:\n",
     "  repo\n",
@@ -2905,7 +2904,7 @@ const POMOC_COFNIJ: &str = concat!(
     "  --czekaj CZEKAJ\n"
 );
 const POMOC_KOPIE: &str = concat!(
-    "usage: wgraj.py kopie [-h] repo\n",
+    "usage: jarvo skrypt wgraj kopie [-h] repo\n",
     "\n",
     "positional arguments:\n",
     "  repo\n",
@@ -2914,7 +2913,7 @@ const POMOC_KOPIE: &str = concat!(
     "  -h, --help  show this help message and exit\n"
 );
 const POMOC_ZBUDLDU: &str = concat!(
-    "usage: wgraj.py z-buildu [-h] --build BUILD repo\n",
+    "usage: jarvo skrypt wgraj z-buildu [-h] --build BUILD repo\n",
     "\n",
     "positional arguments:\n",
     "  repo\n",
@@ -2924,7 +2923,7 @@ const POMOC_ZBUDLDU: &str = concat!(
     "  --build BUILD\n"
 );
 const POMOC_PODGLAD: &str = concat!(
-    "usage: wgraj.py podglad [-h] [--wersja WERSJA] [--robocze] repo\n",
+    "usage: jarvo skrypt wgraj podglad [-h] [--wersja WERSJA] [--robocze] repo\n",
     "\n",
     "positional arguments:\n",
     "  repo\n",
@@ -2985,8 +2984,8 @@ struct Argumenty {
 
 fn blad_cli(polecenie: Option<&str>, komunikat: &str) -> Parsowanie {
     let prog = match polecenie {
-        Some(p) => format!("wgraj.py {p}"),
-        None => "wgraj.py".to_owned(),
+        Some(p) => format!("jarvo skrypt wgraj {p}"),
+        None => "jarvo skrypt wgraj".to_owned(),
     };
     Parsowanie::Blad(format!("{}\n{prog}: error: {komunikat}\n", usage_dla(polecenie)))
 }
@@ -3532,7 +3531,7 @@ mod testy {
         let pomoc = main_cli(&args(&["--help"]), &env, None, &mut przerwanie).unwrap();
         match pomoc {
             WynikCli::Pomoc { tekst } => {
-                assert!(tekst.starts_with("usage: wgraj.py"));
+                assert!(tekst.starts_with("usage: jarvo skrypt wgraj"));
                 assert!(tekst.contains("z-buildu"));
             }
             _ => panic!("oczekiwano pomocy"),
@@ -3540,7 +3539,7 @@ mod testy {
         let blad = main_cli(&args(&[]), &env, None, &mut przerwanie).unwrap();
         match blad {
             WynikCli::Blad { tekst } => {
-                assert!(tekst.ends_with("wgraj.py: error: the following arguments are required: polecenie\n"))
+                assert!(tekst.ends_with("jarvo skrypt wgraj: error: the following arguments are required: polecenie\n"))
             }
             _ => panic!("oczekiwano błędu"),
         }
@@ -3567,7 +3566,7 @@ mod testy {
         }
         let pomoc = main_cli(&args(&["wgraj", "--help"]), &env, None, &mut przerwanie).unwrap();
         match pomoc {
-            WynikCli::Pomoc { tekst } => assert!(tekst.starts_with("usage: wgraj.py wgraj")),
+            WynikCli::Pomoc { tekst } => assert!(tekst.starts_with("usage: jarvo skrypt wgraj wgraj")),
             _ => panic!("oczekiwano pomocy"),
         }
     }

@@ -675,37 +675,37 @@ mod testy {
     #[test]
     fn main_blad_argumentow_i_pomoc() {
         assert_eq!(
-            main("odcisk.py", &[]).unwrap(),
+            main("jarvo skrypt odcisk", &[]).unwrap(),
             WynikMain::BladArgumentow(
-                "usage: odcisk.py [-h] [--sprawdz ODCISK] sciezki [sciezki ...]\n\
-                 odcisk.py: error: the following arguments are required: sciezki"
+                "usage: jarvo skrypt odcisk [-h] [--sprawdz ODCISK] sciezki [sciezki ...]\n\
+                 jarvo skrypt odcisk: error: the following arguments are required: sciezki"
                     .to_owned()
             )
         );
         assert_eq!(
-            main("odcisk.py", &["--sprawdz"]).unwrap(),
+            main("jarvo skrypt odcisk", &["--sprawdz"]).unwrap(),
             WynikMain::BladArgumentow(
-                "usage: odcisk.py [-h] [--sprawdz ODCISK] sciezki [sciezki ...]\n\
-                 odcisk.py: error: argument --sprawdz: expected one argument"
+                "usage: jarvo skrypt odcisk [-h] [--sprawdz ODCISK] sciezki [sciezki ...]\n\
+                 jarvo skrypt odcisk: error: argument --sprawdz: expected one argument"
                     .to_owned()
             )
         );
-        let pomoc = match main("odcisk.py", &["--help"]).unwrap() {
+        let pomoc = match main("jarvo skrypt odcisk", &["--help"]).unwrap() {
             WynikMain::Pomoc(tekst) => tekst,
             inne => panic!("oczekiwana pomoc, jest {inne:?}"),
         };
-        assert!(pomoc.starts_with("usage: odcisk.py [-h] [--sprawdz ODCISK] sciezki [sciezki ...]\n\n"));
+        assert!(pomoc.starts_with("usage: jarvo skrypt odcisk [-h] [--sprawdz ODCISK] sciezki [sciezki ...]\n\n"));
         assert!(pomoc.contains("Odcisk wersji plików"));
         assert!(pomoc.ends_with("zmieniły"));
         assert_eq!(
-            main("odcisk.py", &["--=x"]).unwrap(),
+            main("jarvo skrypt odcisk", &["--=x"]).unwrap(),
             WynikMain::BladArgumentow(
-                "usage: odcisk.py [-h] [--sprawdz ODCISK] sciezki [sciezki ...]\n\
-                 odcisk.py: error: ambiguous option: --=x could match --help, --sprawdz"
+                "usage: jarvo skrypt odcisk [-h] [--sprawdz ODCISK] sciezki [sciezki ...]\n\
+                 jarvo skrypt odcisk: error: ambiguous option: --=x could match --help, --sprawdz"
                     .to_owned()
             )
         );
-        let blad = main("odcisk.py", &["--", "-x"]).unwrap_err();
+        let blad = main("jarvo skrypt odcisk", &["--", "-x"]).unwrap_err();
         assert!(matches!(
             blad,
             BladOdcisku::Rdzen(Blad::Komunikat {
@@ -714,7 +714,7 @@ mod testy {
             }) if tekst == "nie ma: -x"
         ));
         // skrócona nazwa opcji jak w argparse
-        let blad = main("odcisk.py", &["--spr", "abc", "brak"]).unwrap_err();
+        let blad = main("jarvo skrypt odcisk", &["--spr", "abc", "brak"]).unwrap_err();
         assert!(matches!(
             blad,
             BladOdcisku::Rdzen(Blad::Komunikat {

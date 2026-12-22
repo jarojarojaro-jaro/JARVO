@@ -1,4 +1,4 @@
-//! Natywne wejście `sklep_check.py`: lista kontrolna przed wysłaniem aplikacji do App Store i Google Play.
+//! Natywne wejście `jarvo skrypt sklep_check`: lista kontrolna przed wysłaniem aplikacji do App Store i Google Play.
 //!
 //! Logika punktów, odczyt AAB/IPA, raport i potwierdzenia są w `jarvo_narzedzia::profiles_sklep_check`.
 //! Tutaj są natywne implementacje traitów zależności (profil zgodności, wyuczone kontrole, galeria pakietu),
@@ -1222,7 +1222,7 @@ impl profiles_pakiet::Urzadzenie<Blad> for UrzadzenieNatywne {
                 }
                 if !zalegle.is_empty() {
                     wypisz_stderr(&format!(
-                        "UWAGA: na telefonie zostały ustawienia zmienione przez przerwany test, których nie umiem teraz przywrócić: {}. Spróbuję przy następnym poleceniu (urzadzenie.py przywroc).\n",
+                        "UWAGA: na telefonie zostały ustawienia zmienione przez przerwany test, których nie umiem teraz przywrócić: {}. Spróbuję przy następnym poleceniu (jarvo skrypt urzadzenie przywroc).\n",
                         zalegle.join(", ")
                     ));
                 }
@@ -1546,7 +1546,7 @@ fn uruchom_do<W: rdzen::Wyjscie<Blad>>(argv: &[String], wyjscie: &mut W) -> i32 
     let schemat = if czy_potwierdz {
         rdzen::schemat_potwierdz()
     } else {
-        rdzen::schemat_argumentow("sklep_check.py")
+        rdzen::schemat_argumentow("jarvo skrypt sklep_check")
     };
     let argumenty = if czy_potwierdz { &argv[1..] } else { argv };
     let pola = match parsuj_skrypt(&schemat, argumenty) {
@@ -1585,13 +1585,13 @@ fn uruchom_do<W: rdzen::Wyjscie<Blad>>(argv: &[String], wyjscie: &mut W) -> i32 
     }
 }
 
-/// Uruchamia `sklep_check.py` z argumentami bez nazwy programu (`sys.argv[1:]`).
+/// Uruchamia `jarvo skrypt sklep_check` z argumentami bez nazwy programu (`sys.argv[1:]`).
 pub fn uruchom(argv: &[String]) -> i32 {
     let mut wyjscie = WyjscieIO;
     uruchom_do(argv, &mut wyjscie)
 }
 
-/// Uruchomienie bez wypisywania na strumienie (dla `wydanie.py status`, które czyta tylko `check.json`).
+/// Uruchomienie bez wypisywania na strumienie (dla `jarvo skrypt wydanie status`, które czyta tylko `check.json`).
 pub(crate) fn uruchom_cicho(argv: &[String]) -> i32 {
     let mut wyjscie = WyjscieCiche;
     uruchom_do(argv, &mut wyjscie)

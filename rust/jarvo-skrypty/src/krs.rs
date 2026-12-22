@@ -1,8 +1,8 @@
-//! Natywne wejście `krs.py`: KRS (odpisy i biuletyn) dla Łowcy (`jarvo_narzedzia::profiles_krs`).
+//! Natywne wejście `jarvo skrypt krs`: KRS (odpisy i biuletyn) dla Łowcy (`jarvo_narzedzia::profiles_krs`).
 //!
 //! Implementuje cechę `Lowca` bez Pythona: HTTP z pamięcią i licznikiem z `profiles_lowca_lib`,
 //! kontakty, skróty nazw i JSONL z tego samego modułu. Wypisuje stdout i stderr jak oryginał
-//! i zwraca jego kod wyjścia; `prog` to `krs.py`.
+//! i zwraca jego kod wyjścia; `prog` to `jarvo skrypt krs`.
 
 use crate::przetargi::{ISO_8859_2, WIN_1250, WIN_1252, normalizuj_kodowanie, piszesz_stderr, piszesz_stdout, wypisz_blad};
 use std::io::{self};
@@ -174,7 +174,7 @@ impl Lowca for Kontekst {
     }
 }
 
-/// Uruchamia `krs.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt krs` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let cache = match ll::pamiec(&Proces) {
         Ok(cache) => cache,
@@ -192,7 +192,7 @@ pub fn uruchom(argv: &[String]) -> i32 {
     };
     let zrodlo = Kontekst::nowy(cache, pauza_s);
     let mut przerwanie = || -> Result<(), Blad> { Ok(()) };
-    match rdzen::main(argv, "krs.py", &zrodlo, &mut przerwanie) {
+    match rdzen::main(argv, "jarvo skrypt krs", &zrodlo, &mut przerwanie) {
         Ok(kod) => kod,
         Err(rdzen::BladMain::SystemExit(kod)) => kod,
         Err(rdzen::BladMain::Blad(blad)) => {

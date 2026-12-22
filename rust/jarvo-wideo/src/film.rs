@@ -1,4 +1,4 @@
-//! `film.py`: krótki film z planu (lektor → ujęcia → napisy → muzyka → MP4), scenorys, narracja, lektor, głosy, cache.
+//! `jarvo skrypt film`: krótki film z planu (lektor → ujęcia → napisy → muzyka → MP4), scenorys, narracja, lektor, głosy, cache.
 //!
 //! Port 1:1 `jarvo skrypt film` bez Pythona i PyO3. FFmpeg/ffprobe i lektor idą przez
 //! `crate::wideo_lib`, logika edytora HQ przez `crate::edytor`, narzędzia przez `crate::narzedzia`/`crate::util`.
@@ -2484,15 +2484,19 @@ fn cmd_render(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         }
     };
     let szkic = pole_flag(pola, "szkic");
-    let results = wideo_lib::z_miejscem_renderu("film.py render", 2.0, || -> Result<Vec<Value>, BladSkryptu> {
-        let mut wyniki: Vec<Value> = Vec::with_capacity(names.len());
-        for n in &names {
-            let vplan = variant_plan(plan, n)?;
-            let suf = suffix(n);
-            wyniki.push(render_variant(&vplan, n, &suf, &fmts, szkic, &outdir, &plan_dir)?);
-        }
-        Ok(wyniki)
-    })?;
+    let results = wideo_lib::z_miejscem_renderu(
+        "jarvo skrypt film render",
+        2.0,
+        || -> Result<Vec<Value>, BladSkryptu> {
+            let mut wyniki: Vec<Value> = Vec::with_capacity(names.len());
+            for n in &names {
+                let vplan = variant_plan(plan, n)?;
+                let suf = suffix(n);
+                wyniki.push(render_variant(&vplan, n, &suf, &fmts, szkic, &outdir, &plan_dir)?);
+            }
+            Ok(wyniki)
+        },
+    )?;
     let mut out = Map::new();
     out.insert("ok".to_owned(), Value::Bool(true));
     out.insert("filmy".to_owned(), Value::Array(results));
@@ -3081,7 +3085,7 @@ fn klatki_kodu(
     let label = if hyperframes {
         "hyperframes snapshot"
     } else {
-        "html_wideo.py klatki"
+        "jarvo skrypt html_wideo klatki"
     };
     log(&format!("▶ scenorys: {} klatek kompozycji ({label})", czasy.len()));
     let out = Command::new(&cmd[0])
@@ -3280,7 +3284,7 @@ fn sceny_kodu(
             .map(|p| edytor::tekst_sciezki(p))
             .unwrap_or_else(|| edytor::tekst_sciezki(&strona));
         return Err(BladSkryptu::SystemExit(format!(
-            "Brak scen w {opis}: os_czasu.json z `film.py narracja` albo sekcje <section data-start data-duration> w kompozycji"
+            "Brak scen w {opis}: os_czasu.json z `jarvo skrypt film narracja` albo sekcje <section data-start data-duration> w kompozycji"
         )));
     }
     Ok((sceny, strona, hf, skad))
@@ -4765,7 +4769,7 @@ fn cmd_narration(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     raport.insert(
         "render".to_owned(),
         Value::String(format!(
-            "html_wideo.py wideo <strona> --preset jarvo --dlugosc {}",
+            "jarvo skrypt html_wideo wideo <strona> --preset jarvo --dlugosc {}",
             edytor::py_g(os.dlugosc)
         )),
     );

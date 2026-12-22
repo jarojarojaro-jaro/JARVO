@@ -8,7 +8,7 @@
 //! drugi przebieg sprawdza same rozmiary plików, bez liczenia sum i bez sieci.
 //!
 //! Wpis `model-<nazwa>` w `<stan>/narzedzia.json` daje procesom Jarva katalog modelu w zmiennej, której szukają
-//! skrypty floty (ZMIENNE: jarvo-tts, ocr.py, Tesseract); pozostałe modele czytają JARVO_MODELS_DIR.
+//! skrypty floty (ZMIENNE: jarvo-tts, jarvo skrypt ocr, Tesseract); pozostałe modele czytają JARVO_MODELS_DIR.
 
 use std::fs;
 use std::io;

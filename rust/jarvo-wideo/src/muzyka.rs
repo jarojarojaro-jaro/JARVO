@@ -1,4 +1,4 @@
-//! `muzyka.py`: muzyka pod obraz z `mgaudio` (mg-styles-15), kulminacja i koniec z cues.json, efekty w tych samych
+//! `jarvo skrypt muzyka`: muzyka pod obraz z `mgaudio` (mg-styles-15), kulminacja i koniec z cues.json, efekty w tych samych
 //! chwilach, lektor w miksie, plan i kontrola.
 //!
 //! Decyzje (przepis, kulminacja, koniec, tempo, zdarzenia, proporcje lektora, ocena, plan JSON) są natywne w Ruście.
@@ -361,7 +361,7 @@ def dzwiek_efektu(z, sfx, drums, form):
     modul, fn = (drums, nazwa[6:]) if nazwa.startswith("drums.") else (sfx, nazwa)
     f = getattr(modul, fn, None)
     if fn.startswith("_") or not callable(f):
-        raise SystemExit(f"nieznany efekt mgaudio {nazwa!r} (lista: muzyka.py efekty)")
+        raise SystemExit(f"nieznany efekt mgaudio {nazwa!r} (lista: jarvo skrypt muzyka efekty)")
     opcje = dict(z["opcje"])
     if z["zrodlo"] == "sound.mjs":
         if fn in Z_DLUGOSCIA:
@@ -487,7 +487,7 @@ def glowna(zad):
     try:
         m = recipes.recipe(zad["przepis"], **zad["kw"])
     except TypeError as e:
-        raise SystemExit(f"przepis {zad['przepis']}: {e} (opcje: muzyka.py przepisy)")
+        raise SystemExit(f"przepis {zad['przepis']}: {e} (opcje: jarvo skrypt muzyka przepisy)")
     f = m.form
     umieszczone, polozone = [], []
     for z in zad["zd"]:
@@ -1197,7 +1197,7 @@ fn przygotuj_mgaudio() -> Result<PathBuf, BladSkryptu> {
     }
     if std::env::var_os("JARVO_MUZYKA_VENV").is_some_and(|v| !v.is_empty()) {
         return Err(BladSkryptu::SystemExit(format!(
-            "Python {} nie widzi pakietów mgaudio: narzedzia.py instaluj mgaudio",
+            "Python {} nie widzi pakietów mgaudio: jarvo skrypt narzedzia instaluj mgaudio",
             edytor::tekst_sciezki(&venv_py)
         )));
     }
@@ -1632,7 +1632,7 @@ fn cmd_zrob(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             && let Some(Value::Array(u)) = kontrola.get_mut("uwagi")
         {
             u.push(Value::String(format!(
-                "MP4: szczyt {} dBTP po AAC (montaz.py glosnosc --lufs {})",
+                "MP4: szczyt {} dBTP po AAC (jarvo skrypt montaz glosnosc --lufs {})",
                 fjson::tekst_pythona(mp4.get("szczyt_dbtp").unwrap_or(&Value::Null)),
                 edytor::py_g(lufs)
             )));
@@ -1900,7 +1900,7 @@ fn wypisz_muzyke(p: &Map<String, Value>, plan_json: &Path) {
         let pierwsza = sc.values().next().and_then(Value::as_str).unwrap_or("");
         let katalog = edytor::rodzic_sciezki(Path::new(pierwsza));
         println!(
-            "  ścieżki do edytora: {nazwy} w {}/ (projekt.py z-kodu <film> --obraz <obraz> --z-muzyki {})",
+            "  ścieżki do edytora: {nazwy} w {}/ (jarvo skrypt projekt z-kodu <film> --obraz <obraz> --z-muzyki {})",
             edytor::tekst_sciezki(&katalog),
             edytor::tekst_sciezki(plan_json)
         );

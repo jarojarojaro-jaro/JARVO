@@ -1,4 +1,4 @@
-//! `qa_wideo.py`: kontrola techniczna filmu przed oddaniem: jedno przejście FFmpeg, wynik w JSON i arkusz
+//! `jarvo skrypt qa_wideo`: kontrola techniczna filmu przed oddaniem: jedno przejście FFmpeg, wynik w JSON i arkusz
 //! klatek do oceny okiem. Port 1:1 bez Pythona, PyO3 i numpy: analiza klatek liczy się na zwykłych tablicach,
 //! kolor przez `kolor_math` (natywny YuNet), arkusz przez ffmpeg (`drawbox`/`drawtext`/`tile`) jak w Pythonie.
 
@@ -157,7 +157,7 @@ fn mediana(xs: &[f64]) -> f64 {
     (s[n / 2] + s[(n - 1) / 2]) / 2.0
 }
 
-/// Nazwa jak w `qa_wideo.py`.
+/// Nazwa jak w `jarvo skrypt qa_wideo`.
 pub fn _mediana(xs: &[f64]) -> f64 {
     mediana(xs)
 }
@@ -1547,13 +1547,13 @@ pub fn kontrola_klatek(
     let ps = pasy(path, w, h, dur)?;
     if !z.duchy.is_empty() && nagranie {
         warns.push(format!(
-            "pojedyncza klatka inna niż sąsiednie ({}×, s: {}): w nagraniu to zwykle klatka przejścia między ujęciami materiału; obejrzyj te chwile (`krytyka.py ciecia --czasy`)",
+            "pojedyncza klatka inna niż sąsiednie ({}×, s: {}): w nagraniu to zwykle klatka przejścia między ujęciami materiału; obejrzyj te chwile (`jarvo skrypt krytyka ciecia --czasy`)",
             z.duchy.len(),
             _czasy(&z.duchy, fps)
         ));
     } else if !z.duchy.is_empty() {
         errors.push(format!(
-            "duch: pojedyncza klatka z plamą, której nie ma w sąsiednich ({}×, s: {}): zgubiony stan, zła klatka renderu albo słowo napisów na 1 klatkę; obejrzyj `html_wideo.py klatki --czasy` wokół tych chwil",
+            "duch: pojedyncza klatka z plamą, której nie ma w sąsiednich ({}×, s: {}): zgubiony stan, zła klatka renderu albo słowo napisów na 1 klatkę; obejrzyj `jarvo skrypt html_wideo klatki --czasy` wokół tych chwil",
             z.duchy.len(),
             _czasy(&z.duchy, fps)
         ));
@@ -1721,7 +1721,7 @@ pub fn kontrola_koloru(path: &Path, dur: f64, ciecia: &[(f64, f64)]) -> Result<K
     let calosc = kolor_math::pomiar(&fr, tw.as_ref()).map_err(|e| traceback("ValueError", e))?;
     if calosc.przepalenia > KOLOR_PRZEPALENIA {
         warns.push(format!(
-            "kolor: przepalenia {:.1}% kadru (próg {}%): światła bez rysunku; ekspozycja w dół albo miękkie światła (kolor.py auto)",
+            "kolor: przepalenia {:.1}% kadru (próg {}%): światła bez rysunku; ekspozycja w dół albo miękkie światła (jarvo skrypt kolor auto)",
             calosc.przepalenia,
             edytor::py_g(KOLOR_PRZEPALENIA)
         ));
@@ -1787,7 +1787,7 @@ pub fn kontrola_koloru(path: &Path, dur: f64, ciecia: &[(f64, f64)]) -> Result<K
     if !skoki_lista.is_empty() {
         let lista = skoki_lista.iter().take(5).cloned().collect::<Vec<_>>().join(", ");
         warns.push(format!(
-            "kolor: skok między sąsiednimi ujęciami ({}×: {lista}; progi jasność {}, barwa {}): dopasuj ujęcia do ujęcia bohatera (kolor.py dopasuj), chyba że zmiana sceny jest zamierzona",
+            "kolor: skok między sąsiednimi ujęciami ({}×: {lista}; progi jasność {}, barwa {}): dopasuj ujęcia do ujęcia bohatera (jarvo skrypt kolor dopasuj), chyba że zmiana sceny jest zamierzona",
             skoki_lista.len(),
             edytor::py_g(KOLOR_SKOK_JASNOSCI),
             edytor::py_g(KOLOR_SKOK_BARWY)
@@ -1872,7 +1872,7 @@ pub fn projekt_z_kodu(path: &Path, dur: f64, wymagany: bool) -> Result<(Vec<Stri
         Err(Blad::System { zrodlo, .. }) if zrodlo.kind() == std::io::ErrorKind::NotFound => {
             if wymagany {
                 errors.push(format!(
-                    "film z kodu bez projektu edytora ({nazwa_pp}): projekt.py z-kodu {nazwa_filmu} --obraz <czysty obraz> … --render, inaczej właściciel nie poprawi go w edytorze HQ"
+                    "film z kodu bez projektu edytora ({nazwa_pp}): jarvo skrypt projekt z-kodu {nazwa_filmu} --obraz <czysty obraz> … --render, inaczej właściciel nie poprawi go w edytorze HQ"
                 ));
             }
             return Ok((errors, warns));
@@ -1891,7 +1891,7 @@ pub fn projekt_z_kodu(path: &Path, dur: f64, wymagany: bool) -> Result<(Vec<Stri
     if !ma_zkodu {
         if wymagany {
             errors.push(format!(
-                "{nazwa_pp} nie jest projektem filmu z kodu (brak zKodu): projekt.py z-kodu {nazwa_filmu} … --nadpisz"
+                "{nazwa_pp} nie jest projektem filmu z kodu (brak zKodu): jarvo skrypt projekt z-kodu {nazwa_filmu} … --nadpisz"
             ));
         }
         return Ok((errors, warns));
@@ -1932,11 +1932,11 @@ pub fn projekt_z_kodu(path: &Path, dur: f64, wymagany: bool) -> Result<(Vec<Stri
     }
     if (os_ - dur).abs() > 0.1 {
         errors.push(format!(
-            "film ({dur:.2} s) nie jest renderem projektu ({os_:.2} s): projekt.py render {nazwa_filmu} --out {nazwa_filmu}"
+            "film ({dur:.2} s) nie jest renderem projektu ({os_:.2} s): jarvo skrypt projekt render {nazwa_filmu} --out {nazwa_filmu}"
         ));
     } else if mtime(&pp)? > mtime(path)? + 1.0 {
         warns.push(format!(
-            "projekt zmieniony po renderze filmu: projekt.py render {nazwa_filmu} --out {nazwa_filmu}"
+            "projekt zmieniony po renderze filmu: jarvo skrypt projekt render {nazwa_filmu} --out {nazwa_filmu}"
         ));
     }
     Ok((errors, warns))
@@ -2136,7 +2136,7 @@ pub fn napisy_w_strefach(
         let ellipsis = if chwile.len() > 6 { " …" } else { "" };
         let plat = platform.filter(|p| !p.is_empty()).unwrap_or("tiktok");
         zgl.push(format!(
-            "napis w strefie interfejsu {plat} ({nazwa}): tekst na y {y0}–{y1} px, granica strefy {granica} px, w {} z {n} próbek (s: {s}{ellipsis}); napisy nad strefą dają `ciecie.py projekt --napisy` i `napisy.py --wypal`",
+            "napis w strefie interfejsu {plat} ({nazwa}): tekst na y {y0}–{y1} px, granica strefy {granica} px, w {} z {n} próbek (s: {s}{ellipsis}); napisy nad strefą dają `jarvo skrypt ciecie projekt --napisy` i `jarvo skrypt napisy --wypal`",
             chwile.len()
         ));
     }
@@ -2223,7 +2223,7 @@ pub fn check(
     }
     if let Some(h) = v.get("hdr").filter(|x| fjson::prawdziwa(x)) {
         errors.push(format!(
-            "film w HDR ({}): platformy i telefony pokażą go inaczej niż w podglądzie; przelicz na zwykły obraz (eksport edytora HQ, projekt.py render, montaz.py robią to same)",
+            "film w HDR ({}): platformy i telefony pokażą go inaczej niż w podglądzie; przelicz na zwykły obraz (eksport edytora HQ, jarvo skrypt projekt render, jarvo skrypt montaz robią to same)",
             fjson::tekst_pythona(h)
         ));
     }
@@ -2255,7 +2255,7 @@ pub fn check(
     if ma_audio && let Some(lufs) = an.lufs {
         if !(lufs >= LUFS_OK.0 && lufs <= LUFS_OK.1) {
             let msg = format!(
-                "głośność {} LUFS (cel −14, zakres {}…{}): montaz.py glosnosc",
+                "głośność {} LUFS (cel −14, zakres {}…{}): jarvo skrypt montaz glosnosc",
                 edytor::py_float_str(lufs),
                 edytor::py_float_str(LUFS_OK.0),
                 edytor::py_float_str(LUFS_OK.1)
@@ -2280,7 +2280,7 @@ pub fn check(
             && dur >= 10.0
         {
             warns.push(format!(
-                "rozpiętość głośności {} LU > {} (cel 4–10): ciche i głośne części do wyrównania (głośność ścieżek, montaz.py glosnosc)",
+                "rozpiętość głośności {} LU > {} (cel 4–10): ciche i głośne części do wyrównania (głośność ścieżek, jarvo skrypt montaz glosnosc)",
                 edytor::py_float_str(lra),
                 edytor::py_g(LRA_MAX)
             ));
@@ -2342,7 +2342,7 @@ pub fn check(
                 if pops.len() > 8 { " …" } else { "" }
             );
             let msg = format!(
-                "pojedyncze klatki inne niż sąsiednie ({}×, s: {shown}): obejrzyj `html_wideo.py klatki --czasy` wokół tych chwil",
+                "pojedyncze klatki inne niż sąsiednie ({}×, s: {shown}): obejrzyj `jarvo skrypt html_wideo klatki --czasy` wokół tych chwil",
                 pops.len()
             );
             if pops.len() > 3 {
@@ -2352,7 +2352,7 @@ pub fn check(
             }
         }
         warns.push(
-            "kontrola klatek (skoki, zamrożenia, duchy, drgania, pasy, szew pętli) pominięta: ten Python nie ma numpy; uruchom qa_wideo.py wprost z Pythonem narzędzi (JARVO_TOOLS_PYTHON)"
+            "kontrola klatek (skoki, zamrożenia, duchy, drgania, pasy, szew pętli) pominięta: ten Python nie ma numpy; uruchom jarvo skrypt qa_wideo wprost z Pythonem narzędzi (JARVO_TOOLS_PYTHON)"
                 .to_owned(),
         );
     }
@@ -2458,7 +2458,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         .filter(|s| !s.is_empty())
         .map(str::to_owned);
     wideo_lib::need("ffmpeg")?;
-    wymagaj_numpy("qa_wideo.py");
+    wymagaj_numpy("jarvo skrypt qa_wideo");
     let ciecia = ciecia_z_argumentu(ciecia_arg.as_deref())?;
     let mut results: Vec<Value> = Vec::new();
     for f in &pliki {
@@ -2533,7 +2533,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     })
 }
 
-/// Uruchamia `qa_wideo.py` z argumentami `argv` (bez nazwy skryptu).
+/// Uruchamia `jarvo skrypt qa_wideo` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,

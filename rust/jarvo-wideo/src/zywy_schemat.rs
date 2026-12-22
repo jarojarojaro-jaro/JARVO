@@ -1,4 +1,4 @@
-//! `zywy_schemat.py`: żywy schemat z pliku JSON (strona samodzielna, sprawdzanie układu, film z cichą ścieżką AAC,
+//! `jarvo skrypt zywy_schemat`: żywy schemat z pliku JSON (strona samodzielna, sprawdzanie układu, film z cichą ścieżką AAC,
 //! formaty i motywy). Port 1:1 bez Pythona i PyO3; szablon live-panel z profilu, kroje z `edytor::kroje_css`.
 
 use std::collections::HashSet;
@@ -395,7 +395,7 @@ fn config_strony(plik: &Path) -> Result<Value, BladSkryptu> {
     let tekst = czytaj_tekst_py(plik)?;
     let m = RE_LIVE_CONFIG.captures(&tekst).ok_or_else(|| {
         BladSkryptu::SystemExit(format!(
-            "{}: brak configu live-panel (strona nie z `zywy_schemat.py strona`?)",
+            "{}: brak configu live-panel (strona nie z `jarvo skrypt zywy_schemat strona`?)",
             edytor::tekst_sciezki(plik)
         ))
     })?;
@@ -773,7 +773,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     Err(traceback("KeyError", system::repr_napisu(cmd)))
 }
 
-/// Uruchamia `zywy_schemat.py` z argumentami `argv` (bez nazwy skryptu).
+/// Uruchamia `jarvo skrypt zywy_schemat` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,

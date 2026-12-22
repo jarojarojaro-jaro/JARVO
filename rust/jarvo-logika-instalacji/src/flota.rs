@@ -49,14 +49,14 @@ pub const NAKLADKA_ENV: &str = "JARVO_NAKLADKA";
 pub const AGENCI_ENV: &str = "JARVO_AGENCI";
 /// Git pull nakładki: dłużej nie czekamy, aktualizacja idzie dalej.
 pub const CZAS_PULL: f64 = 120.0;
-/// Układ natywny: bez niego build.py zostaje przy ścieżkach kontenera.
+/// Układ natywny: bez niego jarvo skrypt build zostaje przy ścieżkach kontenera.
 pub const OPCJA_UKLADU: (&str, &str) = ("--uklad", "natywny");
-/// Opcja systemu docelowego build.py.
+/// Opcja systemu docelowego jarvo skrypt build.
 pub const OPCJA_SYSTEMU: &str = "--system";
 /// Lekka instalacja: bez skilli z tych źródeł.
 pub const OPCJA_BEZ_ZRODLA: &str = "--bez-zrodla";
 
-/// Tokeny ścieżek E4 i opcje build.py, które je ustawiają. Pierwsza nazwa znana build.py wygrywa.
+/// Tokeny ścieżek E4 i opcje jarvo skrypt build, które je ustawiają. Pierwsza nazwa znana jarvo skrypt build wygrywa.
 pub const OPCJE_BUILDU: [(&str, &[&str]); 5] = [
     ("DATA_DIR", &["--dane"]),
     ("REPO_DIR", &["--repo-dir", "--repo"]),
@@ -76,7 +76,7 @@ pub const MODELE_Z_OBRAZEM: [(&str, &[(&str, bool)]); 1] = [(
     ],
 )];
 
-/// Wynik `argv_buildu`: argumenty, użyte opcje tokenów i tokeny bez opcji w tej wersji build.py.
+/// Wynik `argv_buildu`: argumenty, użyte opcje tokenów i tokeny bez opcji w tej wersji jarvo skrypt build.
 pub type WynikBuildu = (Vec<String>, Vec<(String, String)>, Vec<String>);
 
 /// Styl wyjścia procesu w `_strumien`.
@@ -591,7 +591,7 @@ pub fn _env(u: &Uklad, env: &[(String, String)], python: &Path) -> Vec<(String, 
     wynik
 }
 
-/// Opcje, które zna ta wersja build.py (z `--help`; tylko lista opcji, nie opis w docstringu).
+/// Opcje, które zna ta wersja jarvo skrypt build (z `--help`; tylko lista opcji, nie opis w docstringu).
 pub fn opcje_buildu<E: From<Blad>>(
     python: &Path,
     build_py: &Path,
@@ -617,7 +617,7 @@ pub fn opcje_buildu<E: From<Blad>>(
             let komunikat = komunikat_timeout(&argv, "180");
             return Err(E::from(Blad::komunikat(
                 Rodzaj::Flota,
-                format!("build.py --help: {komunikat}"),
+                format!("jarvo skrypt build --help: {komunikat}"),
             )));
         }
         Ok(Err(e)) => {
@@ -625,13 +625,13 @@ pub fn opcje_buildu<E: From<Blad>>(
             let blad = Blad::systemu(e, &sciezka);
             return Err(E::from(Blad::komunikat(
                 Rodzaj::Flota,
-                format!("build.py --help: {blad}"),
+                format!("jarvo skrypt build --help: {blad}"),
             )));
         }
         Err(blad) => {
             return Err(E::from(Blad::komunikat(
                 Rodzaj::Flota,
-                format!("build.py --help: {blad}"),
+                format!("jarvo skrypt build --help: {blad}"),
             )));
         }
     };
@@ -650,7 +650,7 @@ pub fn opcje_buildu<E: From<Blad>>(
             .join(" / ");
         return Err(E::from(Blad::komunikat(
             Rodzaj::Flota,
-            format!("build.py --help: kod {kod}: {koniec}"),
+            format!("jarvo skrypt build --help: kod {kod}: {koniec}"),
         )));
     }
     let mut znane = HashSet::new();
@@ -671,8 +671,7 @@ pub fn katalog_kodu(u: &Uklad, app_domyslny: &Path) -> Result<PathBuf, Blad> {
         return match v {
             Value::String(s) => {
                 let app = sys::pathlib(PathBuf::from(s).as_os_str());
-                if zlacz_wiele(&app, &["vendor", "natywne.lock.json"]).is_file()
-                {
+                if zlacz_wiele(&app, &["vendor", "natywne.lock.json"]).is_file() {
                     Ok(app)
                 } else {
                     Ok(app_domyslny.to_path_buf())
@@ -750,7 +749,7 @@ pub fn kod_floty(u: &Uklad, app: &Path) -> Result<PathBuf, Blad> {
 }
 
 /// Wartości tokenów ścieżek tej instalacji, zawsze z `/` (Path.as_posix()). @@PY@@ to słowo polecenia w skillach:
-/// w cudzysłowie, gdy ścieżka ma spację albo inny znak spoza bezpiecznych; opcji build.py idzie ścieżka bez
+/// w cudzysłowie, gdy ścieżka ma spację albo inny znak spoza bezpiecznych; opcji jarvo skrypt build idzie ścieżka bez
 /// cudzysłowu.
 pub fn wartosci_tokenow(u: &Uklad, app: &Path, py: &Path) -> Result<Vec<(String, String)>, Blad> {
     let jd = jarvo_dane(u);
@@ -776,7 +775,7 @@ pub fn wartosci_tokenow(u: &Uklad, app: &Path, py: &Path) -> Result<Vec<(String,
     ])
 }
 
-/// (argv build.py, {token: użyta opcja}, tokeny bez opcji w tej wersji build.py).
+/// (argv jarvo skrypt build, {token: użyta opcja}, tokeny bez opcji w tej wersji jarvo skrypt build).
 pub fn argv_buildu(
     u: &Uklad,
     app: &Path,
@@ -847,7 +846,7 @@ pub fn argv_buildu(
     Ok((argv, uzyte, brak))
 }
 
-/// System tej instalacji w nazwach build.py (`--system`): windows, macos albo linux.
+/// System tej instalacji w nazwach jarvo skrypt build (`--system`): windows, macos albo linux.
 pub fn system() -> &'static str {
     if WINDOWS {
         "windows"
@@ -858,7 +857,7 @@ pub fn system() -> &'static str {
     }
 }
 
-/// argv install_fleet.py: sekrety z konfiguracji, ustawienia profili, first-run i resume-cron.
+/// argv jarvo skrypt install_fleet: sekrety z konfiguracji, ustawienia profili, first-run i resume-cron.
 pub fn argv_instalacji(
     u: &Uklad,
     app: &Path,
@@ -996,7 +995,7 @@ fn dodaj_klucze_profilu(wpis: &mut Map<String, Value>, klucze: Value) -> Result<
     }
 }
 
-/// Klucze configu profili zależne od instalacji (dla install_fleet.py --ustawienia-profili).
+/// Klucze configu profili zależne od instalacji (dla jarvo skrypt install_fleet --ustawienia-profili).
 pub fn ustawienia_profili<E: From<Blad>, Z: ZaleznosciProfili<E>>(
     u: &Uklad,
     agenci: &[String],
@@ -1165,7 +1164,7 @@ pub fn nakladka_floty<E: From<Blad>>(
     Ok(Some(n))
 }
 
-/// Build profili do `<root>/build` i instalacja floty w `<dane>`. Zwraca podsumowanie install_fleet.py z polem
+/// Build profili do `<root>/build` i instalacja floty w `<dane>`. Zwraca podsumowanie jarvo skrypt install_fleet z polem
 /// `build`; BladFloty, gdy któryś krok się nie uda.
 pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     u: &Uklad,
@@ -1200,7 +1199,7 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     let (mut argv, uzyte, brak) = z.argv_buildu(u, &app, &checkout, &python, &py_floty, &znane)?;
     if !brak.is_empty() {
         log(&format!(
-            "  ! ta wersja build.py nie zna opcji dla tokenów {}: w buildzie zostają ich wartości kontenerowe \
+            "  ! ta wersja jarvo skrypt build nie zna opcji dla tokenów {}: w buildzie zostają ich wartości kontenerowe \
              (np. /opt/data)",
             brak.join(", ")
         ))?;
@@ -1212,7 +1211,7 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
         }
     } else if !opcje.bez_zrodel.is_empty() {
         log(&format!(
-            "  ! ta wersja build.py nie zna {OPCJA_BEZ_ZRODLA}: buduję wszystkie skille"
+            "  ! ta wersja jarvo skrypt build nie zna {OPCJA_BEZ_ZRODLA}: buduję wszystkie skille"
         ))?;
     }
     let start = Instant::now();
@@ -2243,7 +2242,7 @@ mod testy {
         let python = skrypt(
             &t,
             "python-help",
-            "#!/bin/sh\nprintf 'usage: build.py [-h]\\n\\nBuduje dystrybucje (--repo-dir w opisie to nie opcja)\\n\\noptions:\\n  -h, --help\\n  --out OUT\\n  --hermes-src HERMES_SRC\\n  --cache CACHE\\n  --env-file ENV_FILE\\n  --wybor-modelu WYBOR_MODELU\\n  --runtime-build-dir RUNTIME_BUILD_DIR\\n  -p, --profil PROFIL\\n  --uklad {kontener,natywny}\\n  --dane DANE\\n  --py PY\\n  --bez-zrodla ZRODLO\\n'\n",
+            "#!/bin/sh\nprintf 'usage: jarvo skrypt build [-h]\\n\\nBuduje dystrybucje (--repo-dir w opisie to nie opcja)\\n\\noptions:\\n  -h, --help\\n  --out OUT\\n  --hermes-src HERMES_SRC\\n  --cache CACHE\\n  --env-file ENV_FILE\\n  --wybor-modelu WYBOR_MODELU\\n  --runtime-build-dir RUNTIME_BUILD_DIR\\n  -p, --profil PROFIL\\n  --uklad {kontener,natywny}\\n  --dane DANE\\n  --py PY\\n  --bez-zrodla ZRODLO\\n'\n",
         );
         let build_py = t.sciezka().join("build.py");
         let znane = opcje_buildu::<Blad>(&python, &build_py, &[], t.sciezka(), &mut || Ok(())).unwrap();
@@ -2276,13 +2275,13 @@ mod testy {
                 Blad::Komunikat {
                     rodzaj: Rodzaj::Flota,
                     tekst
-                } if tekst == "build.py --help: kod 2: blad 2 / blad 3 / blad 4"
+                } if tekst == "jarvo skrypt build --help: kod 2: blad 2 / blad 3 / blad 4"
             ),
             "nieoczekiwany błąd: {blad:?}"
         );
         let nie_ma = t.sciezka().join("nie-ma-python");
         let blad = opcje_buildu::<Blad>(&nie_ma, &build_py, &[], t.sciezka(), &mut || Ok(())).unwrap_err();
-        assert!(blad.to_string().starts_with("build.py --help: "));
+        assert!(blad.to_string().starts_with("jarvo skrypt build --help: "));
     }
 
     #[test]
@@ -2317,9 +2316,9 @@ mod testy {
             "#!/bin/sh\n\
              skrypt=\"$2\"\n\
              case \"$skrypt\" in\n\
-               *build.py)\n\
+               *jarvo skrypt build)\n\
                  if [ \"$3\" = \"--help\" ]; then\n\
-                   printf 'usage: build.py [-h]\\n\\noptions:\\n  -h, --help\\n  --out OUT\\n  --hermes-src HERMES_SRC\\n  --cache CACHE\\n  --env-file ENV_FILE\\n  --wybor-modelu WYBOR_MODELU\\n  --runtime-build-dir RUNTIME_BUILD_DIR\\n  --uklad {kontener,natywny}\\n  --system {windows,macos,linux}\\n  --dane DANE\\n  --repo-dir REPO_DIR\\n  --tools-dir TOOLS_DIR\\n  --bin-dir BIN_DIR\\n  --py PY\\n'\n\
+                   printf 'usage: jarvo skrypt build [-h]\\n\\noptions:\\n  -h, --help\\n  --out OUT\\n  --hermes-src HERMES_SRC\\n  --cache CACHE\\n  --env-file ENV_FILE\\n  --wybor-modelu WYBOR_MODELU\\n  --runtime-build-dir RUNTIME_BUILD_DIR\\n  --uklad {kontener,natywny}\\n  --system {windows,macos,linux}\\n  --dane DANE\\n  --repo-dir REPO_DIR\\n  --tools-dir TOOLS_DIR\\n  --bin-dir BIN_DIR\\n  --py PY\\n'\n\
                    if [ \"${ATRAPA_BEZ:-0}\" = \"1\" ]; then printf '  --bez-zrodla ZRODLO\\n'; fi\n\
                    exit 0\n\
                  fi\n\
@@ -2336,7 +2335,7 @@ mod testy {
                  echo \"Build gotowy\"\n\
                  exit \"${ATRAPA_KOD_BUILDU:-0}\"\n\
                  ;;\n\
-               *install_fleet.py)\n\
+               *jarvo skrypt install_fleet)\n\
                  podsumowanie=\"\"\n\
                  poprzedni=\"\"\n\
                  for a in \"$@\"; do\n\

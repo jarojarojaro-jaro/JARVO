@@ -1,11 +1,11 @@
-//! Natywne wejście `wydanie.py`: wydanie aplikacji od pakietu do recenzji
+//! Natywne wejście `jarvo skrypt wydanie`: wydanie aplikacji od pakietu do recenzji
 //! (`jarvo_narzedzia::profiles_wydanie`).
 //!
 //! Implementuje trait `profiles_wydanie::Zaleznosci` bez Pythona: `mobile_lib` z
 //! `jarvo_narzedzia::profiles_mobile_lib`, listę kontrolną z `profiles_sklep_check` (z danymi
 //! profilu zgodności i lekcjami odrzuceń), galerię z `profiles_pakiet` i pobieranie z fundamentu.
 //! Wypisuje te same teksty na stdout i stderr oraz zwraca kod wyjścia jak oryginalny skrypt
-//! (`prog` to `wydanie.py`).
+//! (`prog` to `jarvo skrypt wydanie`).
 
 use crate::sources::{wypisz_stderr, wypisz_stdout};
 use crate::zgodnosc::{ZAWSZE_BLOKUJ};
@@ -286,7 +286,7 @@ impl sklep::Zaleznosci for SklepZaleznosci {
 }
 
 fn uruchom_sklep_check(args: &[String]) -> Result<i32, Blad> {
-    let schemat = sklep::schemat_argumentow("sklep_check.py");
+    let schemat = sklep::schemat_argumentow("jarvo skrypt sklep_check");
     let pola = match parsuj_skrypt(&schemat, args) {
         Ok(WynikSkryptu::Pola(pola)) => pola,
         Ok(WynikSkryptu::Wyjscie(kod)) => return Ok(kod),
@@ -360,11 +360,11 @@ impl rdzen::Zaleznosci<Blad> for ZaleznosciNatywne {
     }
 }
 
-/// Uruchamia `wydanie.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt wydanie` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let mut zaleznosci = ZaleznosciNatywne;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
-    match rdzen::main::<Blad>("wydanie.py", argv, &mut zaleznosci, &mut przerwanie) {
+    match rdzen::main::<Blad>("jarvo skrypt wydanie", argv, &mut zaleznosci, &mut przerwanie) {
         Ok(rdzen::WynikMain::Kod { kod, wyjscie, bledy })
         | Ok(rdzen::WynikMain::SystemExit { kod, wyjscie, bledy }) => {
             wypisz_stdout(&wyjscie);

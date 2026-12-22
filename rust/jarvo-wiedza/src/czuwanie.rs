@@ -1026,7 +1026,7 @@ pub fn sprawdz_zamkniecie_karty(home: &Path, args: &Value) -> Option<Value> {
         }
         if profil == "jarvo-sherlock" && !out.join("zrodla.json").is_file() {
             braki.push(
-                "brak rejestru źródeł out/zrodla.json (zapisz źródła przez sources.py, wygeneruj raport przez render i sprawdź verify)"
+                "brak rejestru źródeł out/zrodla.json (zapisz źródła przez jarvo skrypt sources, wygeneruj raport przez render i sprawdź verify)"
                     .to_owned(),
             );
         }

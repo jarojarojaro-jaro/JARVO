@@ -63,7 +63,7 @@ Wynik: build/
   BUILD.json          manifest (commit repo, źródła skilli, agenci, układ i ścieżki)"#;
 
 fn usage_short() -> &'static str {
-    "usage: build.py [-h] [--out OUT] [--hermes-src HERMES_SRC] [--cache CACHE]\n                [--local-src LOCAL_SRC] [--env-file ENV_FILE] [--wybor-modelu WYBOR_MODELU]\n                [--uklad {natywny}] [--system {windows,macos,linux}] [--dane DANE]\n                [--repo-dir REPO_DIR] [--runtime-build-dir RUNTIME_BUILD_DIR] [--bin-dir BIN_DIR]\n                [--tools-dir TOOLS_DIR] [--py PY] [--node-modules NODE_MODULES] [--chrome CHROME]\n                [--agent AGENT] [--bez-zrodla ŹRÓDŁO]"
+    "usage: jarvo skrypt build [-h] [--out OUT] [--hermes-src HERMES_SRC] [--cache CACHE]\n                [--local-src LOCAL_SRC] [--env-file ENV_FILE] [--wybor-modelu WYBOR_MODELU]\n                [--uklad {natywny}] [--system {windows,macos,linux}] [--dane DANE]\n                [--repo-dir REPO_DIR] [--runtime-build-dir RUNTIME_BUILD_DIR] [--bin-dir BIN_DIR]\n                [--tools-dir TOOLS_DIR] [--py PY] [--node-modules NODE_MODULES] [--chrome CHROME]\n                [--agent AGENT] [--bez-zrodla ŹRÓDŁO]"
 }
 
 fn pomoc() -> String {
@@ -261,7 +261,7 @@ fn parsuj_argumenty(argv: &[String], domyslny_out: &str, domyslny_hermes: Option
     WynikArgow::Argumenty(args)
 }
 
-/// Publiczne wejście natywnego buildu. `argv` są po nazwie skryptu (jak `build.py`), `env` to środowisko procesu.
+/// Publiczne wejście natywnego buildu. `argv` są po nazwie skryptu (jak `jarvo skrypt build`), `env` to środowisko procesu.
 pub fn wykonaj(
     app: &std::path::Path,
     argv: &[String],
@@ -285,7 +285,7 @@ pub fn wykonaj(
         }
         WynikArgow::Blad(komunikat) => {
             log(usage_short())?;
-            log(&format!("build.py: error: {komunikat}"))?;
+            log(&format!("jarvo skrypt build: error: {komunikat}"))?;
             Ok(2)
         }
         WynikArgow::Argumenty(args) => match przebieg(&app_res, &args, &env_process, &mut *log) {
@@ -691,7 +691,7 @@ fn build_host(
     Ok(Vec::new())
 }
 
-#[allow(clippy::too_many_arguments)] // sygnatura odwzorowuje wywołanie budowy agenta z build.py
+#[allow(clippy::too_many_arguments)] // sygnatura odwzorowuje wywołanie budowy agenta z jarvo skrypt build
 fn build_agent(
     app: &Path,
     env_process: &Env,

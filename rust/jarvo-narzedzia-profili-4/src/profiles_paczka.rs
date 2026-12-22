@@ -28,9 +28,9 @@ use jarvo_fundament::system;
 /// Tekst pomocy CLI (dawny docstring modułu).
 pub const DOKUMENTACJA: &str = r#"Paczka kampanii do ręcznej publikacji: agent przygotowuje wszystko, człowiek wkleja i klika „Opublikuj”.
 
-  paczka.py kampania.json -o out/paczka            # sprawdzenie + PUBLIKACJA.md, teksty.md, kreacje/, paczka.json
-  paczka.py kampania.json --sprawdz                # samo sprawdzenie (bez plików)
-  paczka.py kampania.json -o out/paczka --limit 1500   # budżet łączny nie może przekroczyć zgody właściciela
+  jarvo skrypt paczka kampania.json -o out/paczka            # sprawdzenie + PUBLIKACJA.md, teksty.md, kreacje/, paczka.json
+  jarvo skrypt paczka kampania.json --sprawdz                # samo sprawdzenie (bez plików)
+  jarvo skrypt paczka kampania.json -o out/paczka --limit 1500   # budżet łączny nie może przekroczyć zgody właściciela
 
 Wejście (`kampania.json`, format: skill `publikacja-reczna`, references/kampania.md): platforma `meta` albo `google`,
 kampania (nazwa, cel, budżet łączny albo dzienny, daty od–do), zestawy/grupy (odbiorcy, słowa kluczowe), reklamy
@@ -2251,12 +2251,12 @@ mod testy {
         let mut przerwanie = || Ok(());
         assert!(zbuduj(&json!({}), &json!({}), &[], &plik, &w, &mut przerwanie).is_err());
 
-        let pomoc = main(&["--help".to_owned()], "paczka.py", &mut przerwanie).unwrap();
+        let pomoc = main(&["--help".to_owned()], "jarvo skrypt paczka", &mut przerwanie).unwrap();
         match pomoc {
             WynikMain::Pomoc { tekst } => {
-                assert!(
-                    tekst.starts_with("usage: paczka.py [-h] [-o WYJSCIE] [--sprawdz] [--limit LIMIT] kampania\n\n")
-                );
+                assert!(tekst.starts_with(
+                    "usage: jarvo skrypt paczka [-h] [-o WYJSCIE] [--sprawdz] [--limit LIMIT] kampania\n\n"
+                ));
                 assert!(tekst.contains("Paczka kampanii do ręcznej publikacji"));
                 assert!(tekst.contains("--limit LIMIT"));
             }
@@ -2272,7 +2272,7 @@ mod testy {
         let nie_ma = katalog.sciezka().join("brak.json");
         let wynik = main(
             &[nie_ma.to_string_lossy().into_owned(), "--sprawdz".to_owned()],
-            "paczka.py",
+            "jarvo skrypt paczka",
             &mut przerwanie,
         )
         .unwrap();
@@ -2291,7 +2291,7 @@ mod testy {
                 "--limit".to_owned(),
                 "abc".to_owned(),
             ],
-            "paczka.py",
+            "jarvo skrypt paczka",
             &mut przerwanie,
         )
         .unwrap();

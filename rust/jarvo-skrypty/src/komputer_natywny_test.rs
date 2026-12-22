@@ -1,7 +1,7 @@
-//! Natywne wejście skryptu `komputer_natywny_test.py`: test Komputera Jarva natywnie na żywo.
+//! Natywne wejście `jarvo skrypt komputer_natywny_test`: test Komputera Jarva natywnie na żywo.
 //!
 //! Port 1:1 `jarvo skrypt komputer_natywny_test` (wyrocznia `c69cbc2b`, zmiany main `0a30e08f`) na
-//! `jarvo_logika_komputera::komputer`, kanał usługi z fundamentu i proces bramki. `prog` to `komputer_natywny_test.py`;
+//! `jarvo_logika_komputera::komputer`, kanał usługi z fundamentu i proces bramki. `prog` to `jarvo skrypt komputer_natywny_test`;
 //! argumenty bez nazwy programu. Bez prawdziwego ekranu, telefonów i sieci: bramka i usługa są zwykłymi procesami
 //! i gniazdem kanału.
 
@@ -3066,7 +3066,7 @@ fn glowny(argv: &[String]) -> Wynik<i32> {
     }
 }
 
-/// Uruchamia `komputer_natywny_test.py` z argumentami bez nazwy programu.
+/// Uruchamia `jarvo skrypt komputer_natywny_test` z argumentami bez nazwy programu.
 pub fn uruchom(argv: &[String]) -> i32 {
     match glowny(argv) {
         Ok(kod) => kod,

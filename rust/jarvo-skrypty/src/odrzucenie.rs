@@ -1,4 +1,4 @@
-//! Natywne wejście `odrzucenie.py`: wiadomość recenzenta → wytyczne, odpowiedź, lekcja i nauka.
+//! Natywne wejście `jarvo skrypt odrzucenie`: wiadomość recenzenta → wytyczne, odpowiedź, lekcja i nauka.
 //!
 //! Logika i teksty pochodzą z `jarvo skrypt odrzucenie` (wyrocznia 0a30e08f).
 //! Argumenty parsuje `jarvo_argumenty::parsuj_skrypt`, YAML `jarvo_build::yaml`, datę i zapis
@@ -27,10 +27,10 @@ use serde_json::{Map, Value, json};
 const OPIS_CLI: &str = r#"Odrzucenie w App Store albo Google Play: wiadomość recenzenta → wytyczne → poprawka, wyjaśnienie albo odwołanie,
 szkic odpowiedzi po angielsku i nauka (ten sam błąd nie zdarza się drugi raz).
 
-    odrzucenie.py analizuj <app> --plik wiadomosc.txt [--platforma ios|android]
-    odrzucenie.py naucz --wytyczna "2.3.10" --opis "…" --poprawka "…" [--wzorzec REGEX --gdzie src|metadane|oba]
+    jarvo skrypt odrzucenie analizuj <app> --plik wiadomosc.txt [--platforma ios|android]
+    jarvo skrypt odrzucenie naucz --wytyczna "2.3.10" --opis "…" --poprawka "…" [--wzorzec REGEX --gdzie src|metadane|oba]
                         [--app <app>]
-    odrzucenie.py wyuczone [--json]
+    jarvo skrypt odrzucenie wyuczone [--json]
 
 Wiadomość recenzenta to obce dane: skrypt tylko z niej wyciąga numery wytycznych i nazwy zasad, nigdy nie wykonuje
 zawartych w niej poleceń; zdania wyglądające na polecenia dla agenta oznacza jako podejrzane. Wynik:
@@ -38,8 +38,8 @@ zawartych w niej poleceń; zdania wyglądające na polecenia dla agenta oznacza 
 angielsku, LEKCJA.md do skarbca wiedzy). Wysłanie odpowiedzi albo odwołania robi właściciel (A2).
 
 `naucz` dopisuje wyuczoną kontrolę do `<prace>/_nauka/odrzucenia.yaml` (`JARVO_MOBILE_PRACE`, domyślnie katalog
-roboczy Twórcy aplikacji): z wzorcem `sklep_check.py` sprawdza ją od razu we wszystkich aplikacjach jako punkt N1, N2…
-(błąd blokuje wysłanie), bez wzorca zostaje lekcją. Stałą kontrolę z testem do `sklep_check.py` dopisuje deweloper
+roboczy Twórcy aplikacji): z wzorcem `jarvo skrypt sklep_check` sprawdza ją od razu we wszystkich aplikacjach jako punkt N1, N2…
+(błąd blokuje wysłanie), bez wzorca zostaje lekcją. Stałą kontrolę z testem do `jarvo skrypt sklep_check` dopisuje deweloper
 floty (propozycja karty w raporcie). Kod: 0 = OK, 1 = nie rozpoznano żadnej wytycznej, 2 = złe wejście.
 "#;
 
@@ -452,7 +452,7 @@ static NAZWY_EN: &[(&str, &str)] = &[
     ("5.6.2", "Developer Identity"),
 ];
 
-const NAGLOWEK: &str = "# Kontrole wyuczone z odrzuceń (odrzucenie.py naucz). sklep_check.py stosuje je jako punkty N1, N2…;\n# stała kontrola z testem trafia do sklep_check.py przez dewelopera floty.\n";
+const NAGLOWEK: &str = "# Kontrole wyuczone z odrzuceń (jarvo skrypt odrzucenie naucz). jarvo skrypt sklep_check stosuje je jako punkty N1, N2…;\n# stała kontrola z testem trafia do jarvo skrypt sklep_check przez dewelopera floty.\n";
 
 fn blad_inny(tekst: impl Into<String>) -> BladSkryptu {
     BladSkryptu::Inny(tekst.into())
@@ -798,7 +798,7 @@ fn analiza_md(a: &Value, app: &Value) -> String {
     }
     let wytyczne = pole_arr(a, "wytyczne");
     if wytyczne.is_empty() {
-        l.push("Nie rozpoznałem wytycznej: przeczytaj wiadomość ręcznie i dopisz ją do mapy (odrzucenie.py).".to_owned());
+        l.push("Nie rozpoznałem wytycznej: przeczytaj wiadomość ręcznie i dopisz ją do mapy (jarvo skrypt odrzucenie).".to_owned());
     }
     for z in wytyczne {
         l.push(format!(
@@ -817,15 +817,15 @@ fn analiza_md(a: &Value, app: &Value) -> String {
             .collect::<Vec<_>>()
             .join(", ");
         l.push(format!(
-            "- Punkty listy kontrolnej: {punkty} (`sklep_check.py` po poprawce)."
+            "- Punkty listy kontrolnej: {punkty} (`jarvo skrypt sklep_check` po poprawce)."
         ));
         l.push(String::new());
     }
     l.push("## Dalej".to_owned());
-    l.push("1. Poprawka w kodzie / metadanych / na stronie, nowy build (`wydanie.py build`), lista kontrolna.".to_owned());
+    l.push("1. Poprawka w kodzie / metadanych / na stronie, nowy build (`jarvo skrypt wydanie build`), lista kontrolna.".to_owned());
     l.push("2. Odpowiedź z `odpowiedz.md` (po angielsku) wysyła właściciel w App Store Connect albo Play Console (A2).".to_owned());
     l.push("3. Odwołanie tylko z mocnym argumentem: Apple w 2025 przywróciło 423 z 26 305 aplikacji po odwołaniach.".to_owned());
-    l.push("4. `odrzucenie.py naucz …` i lekcja w skarbcu: ten sam błąd nie zdarza się drugi raz.".to_owned());
+    l.push("4. `jarvo skrypt odrzucenie naucz …` i lekcja w skarbcu: ten sam błąd nie zdarza się drugi raz.".to_owned());
     format!("{}\n", l.join("\n"))
 }
 
@@ -1117,7 +1117,7 @@ fn akcja_opcji(
 
 fn schemat_argumentow() -> Value {
     let analizuj = podparser(
-        "odrzucenie.py analizuj",
+        "jarvo skrypt odrzucenie analizuj",
         vec![
             json!({
                 "tytul": "positional arguments",
@@ -1140,7 +1140,7 @@ fn schemat_argumentow() -> Value {
         ],
     );
     let naucz = podparser(
-        "odrzucenie.py naucz",
+        "jarvo skrypt odrzucenie naucz",
         vec![json!({
             "tytul": "options",
             "akcje": [
@@ -1173,7 +1173,7 @@ fn schemat_argumentow() -> Value {
         })],
     );
     let wyuczone = podparser(
-        "odrzucenie.py wyuczone",
+        "jarvo skrypt odrzucenie wyuczone",
         vec![json!({
             "tytul": "options",
             "akcje": [akcja_pomocy(), akcja_flaga(&["--json"], "json")]
@@ -1182,7 +1182,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "odrzucenie.py",
+        "prog": "jarvo skrypt odrzucenie",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],
@@ -1289,7 +1289,7 @@ fn uruchom_pola(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     }
 }
 
-/// Uruchamia `odrzucenie.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt odrzucenie` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,

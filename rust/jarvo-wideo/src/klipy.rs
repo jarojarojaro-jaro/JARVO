@@ -1,8 +1,8 @@
-//! `klipy.py`: długie nagranie → krótkie rolki (9:16 domyślnie, 16:9 na życzenie) jako projekty edytora HQ + MP4.
+//! `jarvo skrypt klipy`: długie nagranie → krótkie rolki (9:16 domyślnie, 16:9 na życzenie) jako projekty edytora HQ + MP4.
 //!
 //! Port 1:1 `jarvo skrypt klipy` bez Pythona i PyO3. Mowa i napisy idą przez `edytor`,
 //! twarze przez natywne `twarze::wykryj`/`usta`/`ocen` (YuNet), waga akcentu przez wspólny `akcenty`,
-//! a render tym samym silnikiem co `projekt.py render`.
+//! a render tym samym silnikiem co `jarvo skrypt projekt render`.
 
 use crate::krytyka::RE_PTS_TIME;
 use crate::twarze::blad_cmd;
@@ -984,7 +984,9 @@ fn cmd_przygotuj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         sheets.len(),
         edytor::tekst_sciezki(&analiza)
     );
-    println!("Dalej: master prompt (skill clipmaker) → plan.json → klipy.py sprawdz → klipy.py zbuduj");
+    println!(
+        "Dalej: master prompt (skill clipmaker) → plan.json → jarvo skrypt klipy sprawdz → jarvo skrypt klipy zbuduj"
+    );
     Ok(0)
 }
 
@@ -1039,7 +1041,7 @@ fn slowa_zrodla(src: &Path) -> Result<Vec<Slowo>, BladSkryptu> {
     let sp = edytor::speech_path(src);
     if !sp.is_file() {
         return Err(BladSkryptu::SystemExit(format!(
-            "brak {}: najpierw klipy.py przygotuj {}",
+            "brak {}: najpierw jarvo skrypt klipy przygotuj {}",
             edytor::nazwa_sciezki(&sp),
             edytor::tekst_sciezki(src)
         )));
@@ -3050,14 +3052,14 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             println!("  ✗ {b}");
         }
         return Err(BladSkryptu::SystemExit(
-            "plan ma błędy (klipy.py sprawdz): popraw plan.json".to_owned(),
+            "plan ma błędy (jarvo skrypt klipy sprawdz): popraw plan.json".to_owned(),
         ));
     }
     let ctx = match ctx_opt {
         Some(c) => c,
         None => {
             return Err(BladSkryptu::SystemExit(
-                "plan ma błędy (klipy.py sprawdz): popraw plan.json".to_owned(),
+                "plan ma błędy (jarvo skrypt klipy sprawdz): popraw plan.json".to_owned(),
             ));
         }
     };
@@ -3188,7 +3190,7 @@ fn cmd_zbuduj(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         let film = out.join(format!("klip-{n}-{slug}.mp4"));
         if edytowana_recznie(&film)? && !nadpisz {
             return Err(BladSkryptu::SystemExit(format!(
-                "{}: projekt zmieniono po zbudowaniu (np. w edytorze HQ). Poprawiaj go przez projekt.py (kadr, usun, napisy…) albo zbuduj z --nadpisz, jeśli te zmiany mają zniknąć",
+                "{}: projekt zmieniono po zbudowaniu (np. w edytorze HQ). Poprawiaj go przez jarvo skrypt projekt (kadr, usun, napisy…) albo zbuduj z --nadpisz, jeśli te zmiany mają zniknąć",
                 edytor::nazwa_sciezki(&film)
             )));
         }
@@ -3613,7 +3615,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     }
 }
 
-/// Uruchamia `klipy.py` z argumentami `argv` (bez nazwy skryptu).
+/// Uruchamia `jarvo skrypt klipy` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,

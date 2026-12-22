@@ -1,7 +1,7 @@
 {
  "skrypt": true,
- "prog": "voxel.py",
- "opis": "Voxel ASCII (silnikjava, MIT): diorama z klocków 3D z cieniami i okluzją, animacja (woda, światła, snop latarni,\nśnieg, liście, ptaki, najazd kamery) i filtr ASCII z tilt-shiftem; rolka 1080×1920, 30 kl./s, bez dźwięku.\nPipeline w Pythonie (numpy, scipy, Pillow) z .claude/skills/voxel-ascii; ten skrypt go woła i oddaje film jako projekt.\n\n    voxel.py sceny                                              # gotowe sceny i ich warianty\n    voxel.py podglad lighthouse [--wariant noc] [--t 8] [--out out/wideo/src/voxel]   # raw_*.png (3D) + ascii_*.png\n    voxel.py arkusz lighthouse [--wariant noc] [--out …]        # 6 klatek z całego filmu w jednym PNG\n    voxel.py film lighthouse -o out/wideo/latarnia.mp4 [--wariant noc] [--sekundy 8] [--watki 2]\n    voxel.py film lighthouse -o out/wideo/latarnia.mp4 --surowy pobrane/lighthouse.mp4   # render z InstaBox → projekt\n\nScena to plik .py (`build()` + CONFIG, wzór: $VOXEL/scenes/lighthouse.py) albo nazwa gotowej. Wyniki w --out\n(domyślnie out/wideo/src/voxel/<scena>[-wariant]); świat i render 3D w cache obok (zmiana samego `look` nie liczy\ncieni od nowa, ok. 3 min za pierwszym razem). Na tym komputerze render idzie z `nice -n 15` i najwyżej --watki 2\n(domyślnie 2), BLAS po jednym wątku; pełny film 20 s to ok. 10 min na 4 rdzeniach, więc pełne filmy na InstaBox\n(skill voxel-ascii: `zapas-mocy`), a tu podgląd, arkusz i krótkie próby. `film` składa projekt edytora\n(`projekt.py z-kodu <film> --obraz <surowy> --render`; muzyka po `--`, np. -- --muzyka podklad.wav).\nKrój ASCII: DejaVu Sans Mono Bold z systemu albo z instalacji Jarva (JARVO_FONTY_DEJAVU). Wymaga\n`narzedzia.py instaluj silnikjava`. Kod wyjścia: 0 ok, 1 błąd renderu, 2 złe wejście.\n",
+ "prog": "jarvo skrypt voxel",
+ "opis": "Voxel ASCII (silnikjava, MIT): diorama z klocków 3D z cieniami i okluzją, animacja (woda, światła, snop latarni,\nśnieg, liście, ptaki, najazd kamery) i filtr ASCII z tilt-shiftem; rolka 1080×1920, 30 kl./s, bez dźwięku.\nPipeline w Pythonie (numpy, scipy, Pillow) z .claude/skills/voxel-ascii; ten skrypt go woła i oddaje film jako projekt.\n\n    jarvo skrypt voxel sceny                                              # gotowe sceny i ich warianty\n    jarvo skrypt voxel podglad lighthouse [--wariant noc] [--t 8] [--out out/wideo/src/voxel]   # raw_*.png (3D) + ascii_*.png\n    jarvo skrypt voxel arkusz lighthouse [--wariant noc] [--out …]        # 6 klatek z całego filmu w jednym PNG\n    jarvo skrypt voxel film lighthouse -o out/wideo/latarnia.mp4 [--wariant noc] [--sekundy 8] [--watki 2]\n    jarvo skrypt voxel film lighthouse -o out/wideo/latarnia.mp4 --surowy pobrane/lighthouse.mp4   # render z InstaBox → projekt\n\nScena to plik .py (`build()` + CONFIG, wzór: $VOXEL/scenes/lighthouse.py) albo nazwa gotowej. Wyniki w --out\n(domyślnie out/wideo/src/voxel/<scena>[-wariant]); świat i render 3D w cache obok (zmiana samego `look` nie liczy\ncieni od nowa, ok. 3 min za pierwszym razem). Na tym komputerze render idzie z `nice -n 15` i najwyżej --watki 2\n(domyślnie 2), BLAS po jednym wątku; pełny film 20 s to ok. 10 min na 4 rdzeniach, więc pełne filmy na InstaBox\n(skill voxel-ascii: `zapas-mocy`), a tu podgląd, arkusz i krótkie próby. `film` składa projekt edytora\n(`jarvo skrypt projekt z-kodu <film> --obraz <surowy> --render`; muzyka po `--`, np. -- --muzyka podklad.wav).\nKrój ASCII: DejaVu Sans Mono Bold z systemu albo z instalacji Jarva (JARVO_FONTY_DEJAVU). Wymaga\n`jarvo skrypt narzedzia instaluj silnikjava`. Kod wyjścia: 0 ok, 1 błąd renderu, 2 złe wejście.\n",
  "skroty": true,
  "wykluczenia": [],
  "grupy": [
@@ -23,7 +23,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "voxel.py sceny",
+        "prog": "jarvo skrypt voxel sceny",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -58,7 +58,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "voxel.py podglad",
+        "prog": "jarvo skrypt voxel podglad",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -171,7 +171,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "voxel.py arkusz",
+        "prog": "jarvo skrypt voxel arkusz",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -269,7 +269,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "voxel.py film",
+        "prog": "jarvo skrypt voxel film",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],

@@ -1,4 +1,4 @@
-//! Natywne wejście `search_fanout.py`: argparse i wynik „brak wyszukiwarki” (bez paczki ddgs).
+//! Natywne wejście `jarvo skrypt search_fanout`: argparse i wynik „brak wyszukiwarki” (bez paczki ddgs).
 //!
 //! Natywny program nie ma interpretera Pythona ani paczki `ddgs`, więc — tak jak oryginał bez tej
 //! paczki — po sparsowaniu argumentów wypisuje JSON z radą `web_search` i zwraca kod 2.
@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_fundament::json::dumps;
 
-const BEZ_WYSZUKIWARKI: &str = "brak wyszukiwarki dla search_fanout.py: nie ma paczki ddgs w tym Pythonie; szukaj narzędziem web_search (Hermes sam wybiera najlepszą dostępną wyszukiwarkę)";
+const BEZ_WYSZUKIWARKI: &str = "brak wyszukiwarki dla jarvo skrypt search_fanout: nie ma paczki ddgs w tym Pythonie; szukaj narzędziem web_search (Hermes sam wybiera najlepszą dostępną wyszukiwarkę)";
 const OPIS_CLI: &str = r#"Jedno zapytanie → wiele kategorii i języków, deduplikacja URL-i, wynik JSON.
 
     jarvo skrypt search_fanout "zapytanie" [--lang pl] [--lang en] [--category general --category news]
@@ -27,7 +27,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "search_fanout.py",
+        "prog": "jarvo skrypt search_fanout",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],
@@ -94,7 +94,7 @@ fn schemat_argumentow() -> Value {
     })
 }
 
-/// Uruchamia `search_fanout.py` z argumentami bez nazwy programu (`sys.argv[1:]`); zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt search_fanout` z argumentami bez nazwy programu (`sys.argv[1:]`); zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,

@@ -633,7 +633,7 @@ fn sprawdz_indeks(agent: &str, skill: &Path, dane: &Path) -> Wynik<()> {
 }
 
 /// `vendor_skills` z `jarvo skrypt build`: kopiuje skille z locka, sprawdza licencje, zapisuje `.vendored.json`.
-#[allow(clippy::too_many_arguments)] // sygnatura odwzorowuje wywołanie vendor_skills z build.py
+#[allow(clippy::too_many_arguments)] // sygnatura odwzorowuje wywołanie vendor_skills z jarvo skrypt build
 pub(crate) fn vendor_skills(
     app: &Path,
     env: &Env,

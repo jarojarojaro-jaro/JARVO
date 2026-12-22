@@ -1,8 +1,8 @@
-//! Natywne wejście skryptu `odswiez_prompt.py`: czyszczenie zapisanego system promptu trwających rozmów
+//! Natywne wejście `jarvo skrypt odswiez_prompt`: czyszczenie zapisanego system promptu trwających rozmów
 //! jednego profilu Hermesa, żeby następna tura zbudowała go od nowa.
 //!
 //! Logika jest w `jarvo_narzedzia::scripts_odswiez_prompt`. Ten moduł wypisuje te same teksty na stdout i
-//! stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `odswiez_prompt.py`.
+//! stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `jarvo skrypt odswiez_prompt`.
 
 use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};
 use crate::odcisk::{nazwa_wyjatku};
@@ -36,7 +36,7 @@ fn wypisz_traceback(blad: &Blad) -> i32 {
     }
 }
 
-/// Uruchamia `odswiez_prompt.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt odswiez_prompt` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     if argv.len() != 1 {
         wypisz_stderr(&format!("{}\n", rdzen::UZYCIE));

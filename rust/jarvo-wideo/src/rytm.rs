@@ -1,4 +1,4 @@
-//! `rytm.py`: rytm muzyki (BPM, siatka bitów, takty, drop, uderzenia perkusji) i kontrola cięć po renderze.
+//! `jarvo skrypt rytm`: rytm muzyki (BPM, siatka bitów, takty, drop, uderzenia perkusji) i kontrola cięć po renderze.
 //!
 //! Port 1:1 bez Pythona, PyO3 i numpy: obwiednia energii z ffmpeg liczy się na zwykłych tablicach,
 //! progi, autokorelacja, faza, dopasowanie siatki i pasma perkusji jak w Pythonie.
@@ -1044,7 +1044,7 @@ fn analizuj(path: &Path, start: f64, end: Option<f64>) -> Result<Analiza, BladSk
     })
 }
 
-/// `analyze(path, start, end)` z `rytm.py`: wynik jako obiekt JSON.
+/// `analyze(path, start, end)` z `jarvo skrypt rytm`: wynik jako obiekt JSON.
 pub fn analyze(path: &Path, start: f64, end: Option<f64>) -> Result<Value, BladSkryptu> {
     Ok(analizuj(path, start, end)?.to_value())
 }
@@ -1637,7 +1637,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     Ok(0)
 }
 
-/// Uruchamia `rytm.py` z argumentami `argv` (bez nazwy skryptu).
+/// Uruchamia `jarvo skrypt rytm` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,

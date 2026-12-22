@@ -11,7 +11,7 @@
 
 #![allow(clippy::undocumented_unsafe_blocks)]
 
-/// Uruchamia `silnik.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt silnik` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     #[cfg(target_os = "linux")]
     {
@@ -2294,7 +2294,7 @@ mod linuks {
             let gdk = GdkLib::wczytaj().ok_or_else(brak_gi)?;
             // Python `Gdk.init_check(sys.argv)` przy imporcie Gdk (legacy_autoinit) otwiera ekran z DISPLAY/--display.
             let mut argumenty: Vec<CString> = Vec::with_capacity(argv.len() + 1);
-            argumenty.push(CString::new("silnik.py").expect("argv0"));
+            argumenty.push(CString::new("jarvo skrypt silnik").expect("argv0"));
             for a in argv {
                 argumenty.push(CString::new(a.as_str()).map_err(|_| Blad::runtime("embedded null byte"))?);
             }

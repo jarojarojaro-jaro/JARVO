@@ -140,7 +140,7 @@ fn deep_merge(dst: &mut Map<String, Value>, src: &Map<String, Value>) {
     }
 }
 
-/// `merge_host_config.py`: scalenie configu hosta z buildu z istniejącym; zwraca linie wyjścia.
+/// `jarvo skrypt merge_host_config`: scalenie configu hosta z buildu z istniejącym; zwraca linie wyjścia.
 pub fn merge_host_config(fleet_path: &Path, target_path: &Path, force_model: bool) -> Result<Vec<String>, Blad> {
     let fleet_val = yaml::wczytaj_plik(fleet_path)?;
     let fleet = match fleet_val {
@@ -370,7 +370,7 @@ fn recalibrate(prof: &Path, model_id: Option<&str>, app: &Path, linie: &mut Vec<
     }
 }
 
-/// `profile_model.py snapshot|restore`: zapisuje/odtwarza model wybrany w panelu; zwraca linie wyjścia.
+/// `jarvo skrypt profile_model snapshot|restore`: zapisuje/odtwarza model wybrany w panelu; zwraca linie wyjścia.
 pub fn profile_model(action: &str, prof: &Path, app: &Path) -> Result<Vec<String>, Blad> {
     let cfg_path = prof.join("config.yaml");
     if action == "snapshot" {
@@ -445,7 +445,7 @@ pub fn profile_model(action: &str, prof: &Path, app: &Path) -> Result<Vec<String
 
 // ------------------------------------------------------------------------------------------------ enable_plugin
 
-/// `enable_plugin.py`: dopisuje wtyczkę do `plugins.enabled` i usuwa z `plugins.disabled`.
+/// `jarvo skrypt enable_plugin`: dopisuje wtyczkę do `plugins.enabled` i usuwa z `plugins.disabled`.
 pub fn enable_plugin(config: &Path, name: &str) -> Result<Vec<String>, Blad> {
     let val = yaml::wczytaj_plik(config)?;
     let mut cfg = match val {
@@ -798,7 +798,7 @@ fn set_default_theme(config: &Path, name: &str, switch_from: &[String]) -> Resul
     Ok(true)
 }
 
-/// `install_themes.py`: zapisuje motywy Fosfor w `<home>/dashboard-themes` i ustawia domyślny.
+/// `jarvo skrypt install_themes`: zapisuje motywy Fosfor w `<home>/dashboard-themes` i ustawia domyślny.
 pub fn install_themes(repo: &Path, home: &Path) -> Result<Vec<String>, Blad> {
     let src = repo.join("branding").join("fosfor");
     let palety_path = src.join("palettes.yaml");

@@ -1,7 +1,7 @@
 {
  "skrypt": true,
- "prog": "zywy_schemat.py",
- "opis": "Żywy schemat: architektura, flota, przepływ zlecenia, który „działa” (kropki płyną po strzałkach, log się\nprzewija, liczniki rosną, kroki podświetlają się po kolei), z jednego pliku JSON. Układ stoi, każda klatka to cały\nschemat. Na posty X, Instagram, LinkedIn i do prezentacji, zamiast statycznego PNG.\n\n    zywy_schemat.py strona schemat.json [-o schemat.html]   # strona do podglądu i renderu (offline, kroje lokalnie)\n    zywy_schemat.py sprawdz schemat.html [--probki 120]      # układ w ~120 chwilach: tekst poza ramką, ramki na sobie,\n                                                             # błędy strony; kod 1 = do poprawy\n    zywy_schemat.py film schemat.html -o schemat.mp4         # html_wideo.py wideo (czas i fps z configu) + cicha\n                                                             # ścieżka AAC (komunikatory nie robią z niego GIF-a)\n    zywy_schemat.py formaty                                  # formaty platform i motywy Jarva\n\nKlatki do oceny i pomiar jak w każdej animacji HTML (`html_wideo.py`, preset `livepanel`):\n    html_wideo.py klatki schemat.html --preset livepanel --czasy 1,8,15,22 --arkusz arkusz.jpg\n    html_wideo.py pomiar schemat.html --preset livepanel --dlugosc 28\n\nSilnik strony to skill zewnętrzny `live-panel` (MIT): szablon `assets/template.html`, schemat pliku\n(`references/config-schema.md`) i gramatyka ruchu (`references/motion-grammar.md`). Jarvo dokłada formaty platform\n(`canvas.preset`: x, ig, pion, kwadrat, poziom), motywy w kolorach Jarva (`theme.preset`: jarvo-jasny,\njarvo-ciemny), polskie kroje OFL wstawione w stronę (bez Google Fonts) i tę kontrolę. Kod wyjścia: 0 ok,\n1 problemy w układzie, 2 złe wejście.\n",
+ "prog": "jarvo skrypt zywy_schemat",
+ "opis": "Żywy schemat: architektura, flota, przepływ zlecenia, który „działa” (kropki płyną po strzałkach, log się\nprzewija, liczniki rosną, kroki podświetlają się po kolei), z jednego pliku JSON. Układ stoi, każda klatka to cały\nschemat. Na posty X, Instagram, LinkedIn i do prezentacji, zamiast statycznego PNG.\n\n    jarvo skrypt zywy_schemat strona schemat.json [-o schemat.html]   # strona do podglądu i renderu (offline, kroje lokalnie)\n    jarvo skrypt zywy_schemat sprawdz schemat.html [--probki 120]      # układ w ~120 chwilach: tekst poza ramką, ramki na sobie,\n                                                             # błędy strony; kod 1 = do poprawy\n    jarvo skrypt zywy_schemat film schemat.html -o schemat.mp4         # jarvo skrypt html_wideo wideo (czas i fps z configu) + cicha\n                                                             # ścieżka AAC (komunikatory nie robią z niego GIF-a)\n    jarvo skrypt zywy_schemat formaty                                  # formaty platform i motywy Jarva\n\nKlatki do oceny i pomiar jak w każdej animacji HTML (`jarvo skrypt html_wideo`, preset `livepanel`):\n    jarvo skrypt html_wideo klatki schemat.html --preset livepanel --czasy 1,8,15,22 --arkusz arkusz.jpg\n    jarvo skrypt html_wideo pomiar schemat.html --preset livepanel --dlugosc 28\n\nSilnik strony to skill zewnętrzny `live-panel` (MIT): szablon `assets/template.html`, schemat pliku\n(`references/config-schema.md`) i gramatyka ruchu (`references/motion-grammar.md`). Jarvo dokłada formaty platform\n(`canvas.preset`: x, ig, pion, kwadrat, poziom), motywy w kolorach Jarva (`theme.preset`: jarvo-jasny,\njarvo-ciemny), polskie kroje OFL wstawione w stronę (bez Google Fonts) i tę kontrolę. Kod wyjścia: 0 ok,\n1 problemy w układzie, 2 złe wejście.\n",
  "skroty": true,
  "wykluczenia": [],
  "grupy": [
@@ -23,7 +23,7 @@
        "pomoc": "config JSON → samodzielna strona HTML",
        "parser": {
         "skrypt": true,
-        "prog": "zywy_schemat.py strona",
+        "prog": "jarvo skrypt zywy_schemat strona",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -107,7 +107,7 @@
        "pomoc": "układ strony w wielu chwilach (kod 1 = problemy)",
        "parser": {
         "skrypt": true,
-        "prog": "zywy_schemat.py sprawdz",
+        "prog": "jarvo skrypt zywy_schemat sprawdz",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -187,10 +187,10 @@
       {
        "nazwa": "film",
        "aliasy": [],
-       "pomoc": "strona → MP4 (html_wideo.py, preset livepanel) z cichą ścieżką AAC",
+       "pomoc": "strona → MP4 (jarvo skrypt html_wideo, preset livepanel) z cichą ścieżką AAC",
        "parser": {
         "skrypt": true,
-        "prog": "zywy_schemat.py film",
+        "prog": "jarvo skrypt zywy_schemat film",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -274,7 +274,7 @@
        "pomoc": "formaty platform i motywy Jarva",
        "parser": {
         "skrypt": true,
-        "prog": "zywy_schemat.py formaty",
+        "prog": "jarvo skrypt zywy_schemat formaty",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],

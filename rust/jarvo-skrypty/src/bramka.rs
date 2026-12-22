@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `bramka.py` (profil `jarvo-mobile`).
+//! Natywne wejście `jarvo skrypt bramka` (profil `jarvo-mobile`).
 //!
 //! Logika, parser argumentów i werdykt są w `jarvo_narzedzia::profiles_bramka`; warstwa web korzysta z gotowego
 //! serwera SPA `jarvo_narzedzia::profiles_aplikacja::SerwerSpa`. Tutaj tylko wypisanie tych samych tekstów na stdout
@@ -47,7 +47,7 @@ impl rdzen::Zaleznosci for ZaleznosciNatywne {
     }
 }
 
-/// Ścieżka `bramka.py` w instalacji (do wyznaczenia katalogu `wrogie.cjs`).
+/// Ścieżka `jarvo skrypt bramka` w instalacji (do wyznaczenia katalogu `wrogie.cjs`).
 fn plik_skryptu() -> PathBuf {
     katalog_skryptow().join("bramka.py")
 }
@@ -99,12 +99,12 @@ fn wypisz_blad(blad: &rdzen::BladBramki) {
     }
 }
 
-/// Uruchamia `bramka.py` z argumentami `argv` (bez nazwy skryptu); `prog` to `bramka.py`.
+/// Uruchamia `jarvo skrypt bramka` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt bramka`.
 pub fn uruchom(argv: &[String]) -> i32 {
     let plik = plik_skryptu();
     let mut zaleznosci = ZaleznosciNatywne;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
-    match rdzen::main(argv, "bramka.py", &plik, &mut zaleznosci, &mut przerwanie) {
+    match rdzen::main(argv, "jarvo skrypt bramka", &plik, &mut zaleznosci, &mut przerwanie) {
         Ok(rdzen::WynikMain::Kod { kod, wyjscia }) => {
             for w in wyjscia {
                 wypisz_linie(w.blad, &w.tekst);

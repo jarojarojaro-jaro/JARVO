@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `natywne.py`: manifest narzędzi instalacji natywnej
+//! Natywne wejście `jarvo skrypt natywne`: manifest narzędzi instalacji natywnej
 //! (`vendor/natywne.yaml` → `vendor/natywne.lock.json`).
 //!
 //! Port `jarvo skrypt natywne` (wyrocznia c69cbc2b, zmiany main 0a30e08f): YAML i lock przez
@@ -1343,7 +1343,7 @@ fn glowny(argv: &[String]) -> Wynik<i32> {
     Ok(2)
 }
 
-/// Uruchamia `natywne.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt natywne` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     match glowny(argv) {
         Ok(kod) => kod,

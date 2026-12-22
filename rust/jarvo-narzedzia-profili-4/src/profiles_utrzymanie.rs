@@ -36,15 +36,15 @@ pub const WZOR_OGOLNIKI: &str = r"^(poprawki|fix(es)?|bug ?fix(es)?|drobne zmian
 pub const OPIS_CLI: &str = r#"Utrzymanie aplikacji po wydaniu: stan (SDK, terminy, wersja w sklepie, opinie), kalendarz terminów sklepów,
 poprawka przez EAS Update (A2) i plan podniesienia Expo SDK.
 
-    utrzymanie.py stan <app> [--bez-sieci]                     # out/utrzymanie/STAN.md
-    utrzymanie.py kalendarz <app> [--lata 2]                   # out/utrzymanie/KALENDARZ.md + terminy.ics
-    utrzymanie.py aktualizacja <app> --wiadomosc "…" --zgoda "…" [--kanal production]    # A2: poprawka bez recenzji
-    utrzymanie.py sdk <app>                                    # out/utrzymanie/SDK.md: plan podniesienia wersji
+    jarvo skrypt utrzymanie stan <app> [--bez-sieci]                     # out/utrzymanie/STAN.md
+    jarvo skrypt utrzymanie kalendarz <app> [--lata 2]                   # out/utrzymanie/KALENDARZ.md + terminy.ics
+    jarvo skrypt utrzymanie aktualizacja <app> --wiadomosc "…" --zgoda "…" [--kanal production]    # A2: poprawka bez recenzji
+    jarvo skrypt utrzymanie sdk <app>                                    # out/utrzymanie/SDK.md: plan podniesienia wersji
 
 `aktualizacja` publikuje przez EAS Update tylko poprawkę JS do buildu, który już jest w sklepie (Apple 2.5.2, Google:
 nadużycia urządzeń): odcisk kodu natywnego (`expo-updates runtimeversion:resolve`) musi być równy runtime ostatniego
 buildu sklepowego z `out/wydanie/buildy.json`, inaczej aktualizacja nie trafiłaby do nikogo albo udawała nową funkcję;
-wtedy nowa wersja przez `wydanie`. Do tego `aplikacja.py sprawdz` bez błędów, zero JARVO-TODO, konkretny opis zmiany
+wtedy nowa wersja przez `wydanie`. Do tego `jarvo skrypt aplikacja sprawdz` bez błędów, zero JARVO-TODO, konkretny opis zmiany
 i dosłowne słowa polecenia właściciela (`out/wydanie/zgody.json`); Hermes zatwierdza je bez pytania (approvals).
 
 Terminy w kalendarzu: docelowe API Google (31 sierpnia każdego roku), wymagany Xcode u Apple (kwiecień), strony
@@ -622,7 +622,7 @@ pub fn terminy(dzis: Data, lata: i64, sdk_aplikacji: Option<i64>, sdk_najnowszy:
             },
             "właściciel",
             "przegląd polityki prywatności i formularzy prywatności (etykieta Apple, Data safety)".to_owned(),
-            "porównaj z bibliotekami aplikacji (`sklep_check.py`, punkt 17)",
+            "porównaj z bibliotekami aplikacji (`jarvo skrypt sklep_check`, punkt 17)",
         ));
         rok += 1;
     }
@@ -647,7 +647,7 @@ pub fn terminy(dzis: Data, lata: i64, sdk_aplikacji: Option<i64>, sdk_najnowszy:
             format!(
                 "aplikacja na SDK {aplikacji}, najnowszy {najnowszy}: wsparcie poprawek dla starszych wersji wygasa"
             ),
-            "`utrzymanie.py sdk` i podniesienie w osobnej gałęzi",
+            "`jarvo skrypt utrzymanie sdk` i podniesienie w osobnej gałęzi",
         ));
     }
     t.retain(|x| x.data >= dzis);
@@ -1121,7 +1121,7 @@ pub fn aktualizacja(
     let spr = z.sprawdz_aplikacje(kat, false)?;
     if !prawdziwa(wymagany(&spr, "ok")?) {
         braki.push(format!(
-            "aplikacja.py sprawdz: {}",
+            "jarvo skrypt aplikacja sprawdz: {}",
             tekst_fstring(Some(wymagany(&spr, "podsumowanie")?))
         ));
     }
@@ -1271,11 +1271,11 @@ pub fn sdk(
             "1. `git switch -c sdk-{najn}`, potem `npx expo install expo@^{najn}.0.0 --fix` (paczki do wersji SDK)."
         ));
         l.push(
-            "2. `npx expo-doctor` i `aplikacja.py sprawdz` bez błędów; zmiany łamiące z changelogu Expo przejrzane."
+            "2. `npx expo-doctor` i `jarvo skrypt aplikacja sprawdz` bez błędów; zmiany łamiące z changelogu Expo przejrzane."
                 .to_owned(),
         );
         l.push(
-            "3. `aplikacja.py podglad` + bramka (`bramka-aplikacji`): zrzuty bez różnic, testy wrogie na urządzeniu."
+            "3. `jarvo skrypt aplikacja podglad` + bramka (`bramka-aplikacji`): zrzuty bez różnic, testy wrogie na urządzeniu."
                 .to_owned(),
         );
         l.push("4. Nowa wersja w sklepie przez `wydanie` (zmienia się kod natywny, więc nie EAS Update).".to_owned());
@@ -2124,19 +2124,18 @@ mod testy {
     fn main_pomoc_bledy_i_przerwanie() {
         let mut f = Fake::nowy();
         let mut p = bez_przerwania();
-        let help = main("utrzymanie.py", &["--help".to_owned()], &mut f, &mut p).unwrap();
+        let help = main("jarvo skrypt utrzymanie", &["--help".to_owned()], &mut f, &mut p).unwrap();
         let WynikCli::SystemExitKod { kod, wyjscie, bledy } = help else {
             panic!("oczekiwano SystemExit");
         };
         assert_eq!(kod, 0);
         assert!(bledy.is_empty());
-        assert!(
-            wyjscie
-                .starts_with("usage: utrzymanie.py [-h] {stan,kalendarz,aktualizacja,sdk} ...\n\nUtrzymanie aplikacji")
-        );
+        assert!(wyjscie.starts_with(
+            "usage: jarvo skrypt utrzymanie [-h] {stan,kalendarz,aktualizacja,sdk} ...\n\nUtrzymanie aplikacji"
+        ));
         assert!(wyjscie.contains("options:\n  -h, --help            show this help message and exit\n"));
         let sub = main(
-            "utrzymanie.py",
+            "jarvo skrypt utrzymanie",
             &["aktualizacja".to_owned(), "--help".to_owned()],
             &mut f,
             &mut p,
@@ -2146,8 +2145,8 @@ mod testy {
             panic!("oczekiwano SystemExit");
         };
         assert_eq!(kod, 0);
-        assert!(wyjscie.starts_with("usage: utrzymanie.py aktualizacja [-h] --wiadomosc WIADOMOSC --zgoda ZGODA\n                                  [--kanal KANAL]\n                                  app\n"));
-        let bad = main("utrzymanie.py", &[], &mut f, &mut p).unwrap();
+        assert!(wyjscie.starts_with("usage: jarvo skrypt utrzymanie aktualizacja [-h] --wiadomosc WIADOMOSC --zgoda ZGODA\n                                  [--kanal KANAL]\n                                  app\n"));
+        let bad = main("jarvo skrypt utrzymanie", &[], &mut f, &mut p).unwrap();
         let WynikCli::SystemExitKod { kod, bledy, .. } = bad else {
             panic!("oczekiwano SystemExit");
         };
@@ -2155,7 +2154,7 @@ mod testy {
         assert!(bledy.contains("the following arguments are required: cmd"));
         let mut przerwane = || Err(io::Error::new(io::ErrorKind::Interrupted, "Ctrl+C"));
         let blad = main(
-            "utrzymanie.py",
+            "jarvo skrypt utrzymanie",
             &["stan".to_owned(), "x".to_owned()],
             &mut f,
             &mut przerwane,

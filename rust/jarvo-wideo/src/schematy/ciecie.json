@@ -1,7 +1,7 @@
 {
  "skrypt": true,
- "prog": "ciecie.py",
- "opis": "Cięcie nagrania mowy jako lista decyzji (edl.json): cisza, duble, wtrącenia, edycja przez tekst, złożenie, kontrola.\n\n    ciecie.py plan nagranie.mp4 -o edl.json [--cisza 0.5] [--wypelniacze] [--bez-dubli] [--slowa s.json]\n    ciecie.py tekst edl.json [-o tekst.txt]                  # transkrypt z numerami słów i zaznaczonymi wycięciami\n    ciecie.py usun edl.json --slowa 120-134[,140-141] [--powod \"...\"]\n    ciecie.py przywroc edl.json (--slowa 120-125 | --decyzja 2,5)\n    ciecie.py zloz edl.json -o film.mp4                     # film + film.slowa.json + film.mowa.json (czasy osi)\n    ciecie.py projekt edl.json [--film film.mp4] [--format 9:16 [--x 0.45 | --rozmyte]] [--napisy] [--platforma reels]\n    ciecie.py sprawdz edl.json [--film film.mp4] [--kontrola kontrola.json]   # cięcia: słowo, pyk, obraz, dryf\n\nplan: słowa z czasem z <nagranie>.mowa.json, tego samego pliku co zakładka „Mowa” edytora HQ (Parakeet przez\nklipy.analiza_mowy, w polskiej mowie z czasami z wyrównania CTC `jarvo-stt --wyrownaj`, albo --slowa), z granicami\ndociągniętymi do ciszy w dźwięku; plan i krawędzie liczy edytor.py\n(plan_decyzji, wspólny z edytorem): cisza dłuższa niż --cisza, dubel (powtórzony początek frazy, zostaje ostatnie\npodejście), wtrącenia „yyy” z --wypelniacze. Każda krawędź leży między słowami z zapasem 30…200 ms od zostającego\nsłowa, dobranym z przerwy do sąsiada; przerwa krótsza niż 60 ms daje krawędź na jej środku i uwagę „ciasno”. Każda\ndecyzja ma id, rodzaj, słowa, czasy, tekst i powód.\nprojekt: klipy z segmentów i decyzje w `ciecia_tekstu`, więc w edytorze HQ widać te same wycięcia w tekście;\n--format 9:16 daje kadr 1080×1920 (klipy przycięte z punktem --x albo --rozmyte), --napisy dodaje napisy karaoke ze\nsłów `zloz` (<film>.slowa.json z poprawioną pisownią), w pionie nad strefą interfejsu (wideo_lib.napisy_w_pionie).\nzloz: granice każdego kawałka na siatce klatek nagrania, więc obraz i dźwięk kawałka mają tę samą długość i nic się\nnie rozjeżdża; wyciszenie 30 ms na każdej krawędzi dźwięku; wypisuje `ciecia` (chwile cięć w gotowym pliku) i\nzapisuje słowa w czasie gotowego filmu (napisy) liczone z tych samych granic.\nsprawdz: kod 1, gdy jest cięcie w słowie, pyk albo dryf dźwięku ponad pół klatki (korelacja dźwięku każdego kawałka\nfilmu ze źródłem); jump cut (ten sam kadr po obu stronach) to uwaga do przykrycia.\n",
+ "prog": "jarvo skrypt ciecie",
+ "opis": "Cięcie nagrania mowy jako lista decyzji (edl.json): cisza, duble, wtrącenia, edycja przez tekst, złożenie, kontrola.\n\n    jarvo skrypt ciecie plan nagranie.mp4 -o edl.json [--cisza 0.5] [--wypelniacze] [--bez-dubli] [--slowa s.json]\n    jarvo skrypt ciecie tekst edl.json [-o tekst.txt]                  # transkrypt z numerami słów i zaznaczonymi wycięciami\n    jarvo skrypt ciecie usun edl.json --slowa 120-134[,140-141] [--powod \"...\"]\n    jarvo skrypt ciecie przywroc edl.json (--slowa 120-125 | --decyzja 2,5)\n    jarvo skrypt ciecie zloz edl.json -o film.mp4                     # film + film.slowa.json + film.mowa.json (czasy osi)\n    jarvo skrypt ciecie projekt edl.json [--film film.mp4] [--format 9:16 [--x 0.45 | --rozmyte]] [--napisy] [--platforma reels]\n    jarvo skrypt ciecie sprawdz edl.json [--film film.mp4] [--kontrola kontrola.json]   # cięcia: słowo, pyk, obraz, dryf\n\nplan: słowa z czasem z <nagranie>.mowa.json, tego samego pliku co zakładka „Mowa” edytora HQ (Parakeet przez\nklipy.analiza_mowy, w polskiej mowie z czasami z wyrównania CTC `jarvo-stt --wyrownaj`, albo --slowa), z granicami\ndociągniętymi do ciszy w dźwięku; plan i krawędzie liczy edytor.py\n(plan_decyzji, wspólny z edytorem): cisza dłuższa niż --cisza, dubel (powtórzony początek frazy, zostaje ostatnie\npodejście), wtrącenia „yyy” z --wypelniacze. Każda krawędź leży między słowami z zapasem 30…200 ms od zostającego\nsłowa, dobranym z przerwy do sąsiada; przerwa krótsza niż 60 ms daje krawędź na jej środku i uwagę „ciasno”. Każda\ndecyzja ma id, rodzaj, słowa, czasy, tekst i powód.\nprojekt: klipy z segmentów i decyzje w `ciecia_tekstu`, więc w edytorze HQ widać te same wycięcia w tekście;\n--format 9:16 daje kadr 1080×1920 (klipy przycięte z punktem --x albo --rozmyte), --napisy dodaje napisy karaoke ze\nsłów `zloz` (<film>.slowa.json z poprawioną pisownią), w pionie nad strefą interfejsu (wideo_lib.napisy_w_pionie).\nzloz: granice każdego kawałka na siatce klatek nagrania, więc obraz i dźwięk kawałka mają tę samą długość i nic się\nnie rozjeżdża; wyciszenie 30 ms na każdej krawędzi dźwięku; wypisuje `ciecia` (chwile cięć w gotowym pliku) i\nzapisuje słowa w czasie gotowego filmu (napisy) liczone z tych samych granic.\nsprawdz: kod 1, gdy jest cięcie w słowie, pyk albo dryf dźwięku ponad pół klatki (korelacja dźwięku każdego kawałka\nfilmu ze źródłem); jump cut (ten sam kadr po obu stronach) to uwaga do przykrycia.\n",
  "skroty": true,
  "wykluczenia": [],
  "grupy": [
@@ -23,7 +23,7 @@
        "pomoc": "lista decyzji cięcia z transkrypcji słowo po słowie",
        "parser": {
         "skrypt": true,
-        "prog": "ciecie.py plan",
+        "prog": "jarvo skrypt ciecie plan",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -166,7 +166,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "ciecie.py tekst",
+        "prog": "jarvo skrypt ciecie tekst",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -234,7 +234,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "ciecie.py usun",
+        "prog": "jarvo skrypt ciecie usun",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -317,7 +317,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "ciecie.py przywroc",
+        "prog": "jarvo skrypt ciecie przywroc",
         "opis": null,
         "skroty": true,
         "wykluczenia": [
@@ -408,7 +408,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "ciecie.py zloz",
+        "prog": "jarvo skrypt ciecie zloz",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -476,7 +476,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "ciecie.py projekt",
+        "prog": "jarvo skrypt ciecie projekt",
         "opis": null,
         "skroty": true,
         "wykluczenia": [
@@ -583,7 +583,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": false,
-            "pomoc": "9:16: środek twarzy 0–1 (klipy przycięte, jak montaz.py kadr --x)",
+            "pomoc": "9:16: środek twarzy 0–1 (klipy przycięte, jak jarvo skrypt montaz kadr --x)",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "float",
@@ -654,7 +654,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "ciecie.py sprawdz",
+        "prog": "jarvo skrypt ciecie sprawdz",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],

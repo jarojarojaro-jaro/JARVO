@@ -1694,7 +1694,7 @@ fn odzyskaj_zgode(
     }
 }
 
-/// `odzyskaj_zgody` z `hq/plugin/trasy_rozmow.py` (wołane przez `silnik.py` przed startem rejestru):
+/// `odzyskaj_zgody` z `hq/plugin/trasy_rozmow.py` (wołane przez `jarvo skrypt silnik` przed startem rejestru):
 /// po awarii między zapisem zgody i wpisem odtwarza tylko brakującą wiadomość i przebieg.
 pub(crate) fn odzyskaj_zgody(rej: &crate::rejestr::Rejestr) -> Result<(), String> {
     let baza_rozmow = rej.db().map_err(blad_sqlite_tekst)?;

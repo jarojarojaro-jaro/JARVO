@@ -1,7 +1,7 @@
-//! Pakiet do sklepów: metadane, grafiki i zrzuty, które sprawdza potem `sklep_check.py`.
+//! Pakiet do sklepów: metadane, grafiki i zrzuty, które sprawdza potem `jarvo skrypt sklep_check`.
 //!
 //! Logika `jarvo skrypt pakiet` bez Pythona. Zależności spoza obszaru
-//! (`aplikacja.py`, `mobile_lib.py`, `urzadzenie.py`) idą przez trait `Zaleznosci` i `Urzadzenie`;
+//! (`jarvo skrypt aplikacja`, `mobile_lib.py`, `jarvo skrypt urzadzenie`) idą przez trait `Zaleznosci` i `Urzadzenie`;
 //! wiązanie PyO3 woła prawdziwe moduły sąsiadów.
 
 use jarvo_fundament::wspolne::pobierz;
@@ -35,7 +35,7 @@ pub const CELE: [(&str, &str, i64, i64, &str); 3] = [
 pub const POMIN_TRASY: [&str; 5] = ["prywatnosc", "usun-konto", "+not-found", "kontakt", "_layout"];
 pub const WZOR_SIEROTKI: &str = r"(?<!\S)([aiouwzAIOUWZ]|[a-zA-Z]{1}\.)\s+";
 
-pub const SCENARIUSZ: &str = r#"# Kadry do sklepów (pakiet.py zrzuty): 2–8, kolejność jak w karcie. Każdy kadr = jedna korzyść dla klienta,
+pub const SCENARIUSZ: &str = r#"# Kadry do sklepów (jarvo skrypt pakiet zrzuty): 2–8, kolejność jak w karcie. Każdy kadr = jedna korzyść dla klienta,
 # z ekranem, który ją pokazuje w użyciu (nie logowanie, nie ekran startowy: Apple 2.3.3). Nagłówek ≤ 40 znaków,
 # po polsku, od Studia; podtytuł opcjonalny. Dane na ekranach: realistyczne, bez danych prawdziwych klientów.
 motyw: jasny
@@ -112,11 +112,11 @@ padding:10px 14px;border-radius:6px}} li{{margin:6px 0}} a{{color:{link}}}
 </style><header><h1>{nazwa}: pakiet do sklepów</h1><div>{opis}</div></header>
 <main>{tresc}</main></html>"##;
 
-pub const DOKUMENTACJA: &str = "Pakiet do sklepów: metadane, grafiki i zrzuty, które sprawdza potem `sklep_check.py`.
+pub const DOKUMENTACJA: &str = "Pakiet do sklepów: metadane, grafiki i zrzuty, które sprawdza potem `jarvo skrypt sklep_check`.
 
-    pakiet.py szkic <app> [--nadpisz]               # store.config.json (EAS Metadata), karta Google, scenariusz zrzutów
-    pakiet.py grafiki <app>                         # Google: ikona 512×512 i grafika promocyjna 1024×500
-    pakiet.py zrzuty <app> [--zrodlo web|android|ios] [--scenariusz out/sklep/zrzuty.yaml]
+    jarvo skrypt pakiet szkic <app> [--nadpisz]               # store.config.json (EAS Metadata), karta Google, scenariusz zrzutów
+    jarvo skrypt pakiet grafiki <app>                         # Google: ikona 512×512 i grafika promocyjna 1024×500
+    jarvo skrypt pakiet zrzuty <app> [--zrodlo web|android|ios] [--scenariusz out/sklep/zrzuty.yaml]
 
 Szkic wypełnia to, co wiadomo z `jarvo.app.json` (nazwa, opis, firma, adresy, konta), a pola na teksty sprzedażowe
 (podtytuł, opis, słowa kluczowe, nagłówki kadrów) zostawia ze znacznikiem `JARVO-TODO`, który blokuje listę kontrolną,
@@ -126,11 +126,11 @@ Zrzuty: scenariusz 2–8 kadrów (trasa + nagłówek z korzyścią) → ekrany a
 (kolor marki, nagłówek, ekran w ramce) w dokładnych wymiarach, PNG bez alfy:
 - `out/sklep/apple/pl-PL/ios-6.9/NN.png` 1320×2868 (iPhone 6,9″), `ipad-13/NN.png` 2064×2752 przy tablecie;
 - `out/sklep/google/pl-PL/images/phoneScreenshots/NN.png` 1080×1920.
-Źródła ekranów: `web` (eksport z `aplikacja.py podglad`, przybliżenie do szkicu karty), `android` (telefon testowy
-floty przez adb, tryb demo paska stanu, wymaga zainstalowanego builda), `ios` (artefakt `ios_ci.py`: symulator
+Źródła ekranów: `web` (eksport z `jarvo skrypt aplikacja podglad`, przybliżenie do szkicu karty), `android` (telefon testowy
+floty przez adb, tryb demo paska stanu, wymaga zainstalowanego builda), `ios` (artefakt `jarvo skrypt ios_ci`: symulator
 z paskiem stanu 9:41). Do wysłania: android / ios. Opis kadrów i źródła: `out/sklep/zrzuty.json`.
-Galeria do obejrzenia w podglądzie HQ: `out/sklep/index.html` (`jarvo_link.py <app>/out/sklep`; odświeża ją też
-`sklep_check.py`).
+Galeria do obejrzenia w podglądzie HQ: `out/sklep/index.html` (`jarvo skrypt jarvo_link <app>/out/sklep`; odświeża ją też
+`jarvo skrypt sklep_check`).
 Kod: 0 = OK, 1 = błąd, 2 = złe wejście.
 ";
 
@@ -992,7 +992,7 @@ pub fn szkic<E: From<Blad>>(z: &mut dyn Zaleznosci<E>, kat: &Path, nadpisz: bool
         (
             "dalej",
             Value::String(
-                "teksty sprzedażowe (Studio: opisy, słowa kluczowe, nagłówki kadrów), konto demo, potem `pakiet.py zrzuty`"
+                "teksty sprzedażowe (Studio: opisy, słowa kluczowe, nagłówki kadrów), konto demo, potem `jarvo skrypt pakiet zrzuty`"
                     .to_owned(),
             ),
         ),
@@ -1111,7 +1111,7 @@ pub fn grafiki<E: From<Blad>>(
     let app = wczytaj_app(&kat)?;
     let ikona = zlacz_wiele(&kat, &["assets", "icon.png"]);
     if !ikona.exists() {
-        return Err(blad_pakiet("brak assets/icon.png: najpierw `aplikacja.py ustaw`").into());
+        return Err(blad_pakiet("brak assets/icon.png: najpierw `jarvo skrypt aplikacja ustaw`").into());
     }
     let obr = zlacz_wiele(&kat, &["out", "sklep", "google", "pl-PL", "images"]);
     let robocze = zlacz_wiele(&kat, &["out", "sklep", ".robocze"]);
@@ -1155,7 +1155,9 @@ pub fn ekrany_web<E: From<Blad>>(
     let dist = zlacz_wiele(&kat, &["dist-web"]);
     let index = zlacz(&dist, "index.html");
     if !index.exists() {
-        return Err(blad_pakiet("brak dist-web: najpierw `aplikacja.py podglad <app>` (eksport webowy)").into());
+        return Err(
+            blad_pakiet("brak dist-web: najpierw `jarvo skrypt aplikacja podglad <app>` (eksport webowy)").into(),
+        );
     }
     let tekst = czytaj_tekst_replace(&index)?;
     let prefiks = PREFIKS_WEB
@@ -1241,7 +1243,7 @@ pub fn ekrany_ios(kat: &Path, trasy: &[String]) -> Result<Vec<(String, PathBuf)>
     }
     if !braki.is_empty() {
         return Err(blad_pakiet(format!(
-            "artefakt iOS bez tras {}: `ios_ci.py uruchom <app> --repo … --tryb build --trasy …`",
+            "artefakt iOS bez tras {}: `jarvo skrypt ios_ci uruchom <app> --repo … --tryb build --trasy …`",
             braki.join(", ")
         )));
     }
@@ -1299,7 +1301,7 @@ pub fn ekrany_android<E: From<Blad>>(
         })?;
         if !lista.contains(pakiet_tekst) {
             return Err(blad_pakiet(format!(
-                "na telefonie testowym nie ma {pakiet_f}: zainstaluj build (`urzadzenie.py zainstaluj plik.apk`)"
+                "na telefonie testowym nie ma {pakiet_f}: zainstaluj build (`jarvo skrypt urzadzenie zainstaluj plik.apk`)"
             ))
             .into());
         }
@@ -1348,7 +1350,7 @@ pub fn ekrany_android<E: From<Blad>>(
         Err(BladZ::Pakiet(blad)) => {
             if !nie.is_empty() {
                 return Err(blad_pakiet(format!(
-                    "na telefonie zostały zmienione ustawienia: {}; przywróci je `urzadzenie.py przywroc`, gdy telefon znów odpowiada (powiedz o tym właścicielowi); wcześniej: {blad}",
+                    "na telefonie zostały zmienione ustawienia: {}; przywróci je `jarvo skrypt urzadzenie przywroc`, gdy telefon znów odpowiada (powiedz o tym właścicielowi); wcześniej: {blad}",
                     nie.join(", ")
                 ))
                 .into());
@@ -1359,7 +1361,7 @@ pub fn ekrany_android<E: From<Blad>>(
         Ok(out) => {
             if !nie.is_empty() {
                 return Err(blad_pakiet(format!(
-                    "na telefonie zostały zmienione ustawienia: {}; przywróci je `urzadzenie.py przywroc`, gdy telefon znów odpowiada (powiedz o tym właścicielu)",
+                    "na telefonie zostały zmienione ustawienia: {}; przywróci je `jarvo skrypt urzadzenie przywroc`, gdy telefon znów odpowiada (powiedz o tym właścicielu)",
                     nie.join(", ")
                 ))
                 .into());
@@ -1408,7 +1410,7 @@ pub fn zrzuty<E: From<Blad>>(
     };
     if !sc_plik.exists() {
         return Err(blad_pakiet(format!(
-            "brak scenariusza {}: `pakiet.py szkic <app>`",
+            "brak scenariusza {}: `jarvo skrypt pakiet szkic <app>`",
             tekst_sciezki(&sc_plik)
         ))
         .into());
@@ -1676,7 +1678,7 @@ pub fn galeria<E: From<Blad>>(z: &mut dyn Zaleznosci<E>, kat: &Path) -> Result<P
     let opis_v = pobierz_domyslna(&app, "opis", &pusty)?;
     let opis = html_escape(&tekst_pythona(opis_v));
     let tresc = if sekcje.is_empty() {
-        "<p>Pakiet jest pusty: pakiet.py szkic, grafiki, zrzuty.</p>".to_owned()
+        "<p>Pakiet jest pusty: jarvo skrypt pakiet szkic, grafiki, zrzuty.</p>".to_owned()
     } else {
         sekcje.concat()
     };
@@ -2557,7 +2559,7 @@ mod testy {
         assert!(matches!(
             blad,
             BladZ::Pakiet(b) if b.to_string().contains(
-                "na telefonie zostały zmienione ustawienia: tryb demo paska stanu; przywróci je `urzadzenie.py przywroc`, gdy telefon znów odpowiada (powiedz o tym właścicielowi); wcześniej: telefon testowy (adb): adb padł"
+                "na telefonie zostały zmienione ustawienia: tryb demo paska stanu; przywróci je `jarvo skrypt urzadzenie przywroc`, gdy telefon znów odpowiada (powiedz o tym właścicielowi); wcześniej: telefon testowy (adb): adb padł"
             )
         ));
 
@@ -2625,7 +2627,7 @@ mod testy {
         assert!(matches!(blad, BladZ::Pakiet(b) if b.to_string().contains("brak dist-web")));
         let blad = grafiki(&mut z, &kat, &mut nic).unwrap_err();
         assert!(
-            matches!(blad, BladZ::Pakiet(b) if b.to_string() == "brak assets/icon.png: najpierw `aplikacja.py ustaw`")
+            matches!(blad, BladZ::Pakiet(b) if b.to_string() == "brak assets/icon.png: najpierw `jarvo skrypt aplikacja ustaw`")
         );
 
         let scenariusz = kat.join("out/sklep/zrzuty.yaml");
@@ -2650,7 +2652,7 @@ mod testy {
     #[test]
     fn skroty_dlugich_opcji() {
         match parsuj(
-            "pakiet.py",
+            "jarvo skrypt pakiet",
             &[
                 "zrzuty".into(),
                 "x".into(),
@@ -2671,28 +2673,34 @@ mod testy {
             }
             inne => panic!("oczekiwano zrzutów, było: {inne:?}"),
         }
-        match parsuj("pakiet.py", &["szkic".into(), "--nad".into(), "x".into()]) {
+        match parsuj("jarvo skrypt pakiet", &["szkic".into(), "--nad".into(), "x".into()]) {
             Parsowanie::Polecenie(Polecenie::Szkic { app, nadpisz }) => {
                 assert_eq!(app, "x");
                 assert!(nadpisz);
             }
             inne => panic!("oczekiwano szkicu, było: {inne:?}"),
         }
-        assert!(matches!(parsuj("pakiet.py", &["--he".into()]), Parsowanie::Pomoc(_)));
+        assert!(matches!(
+            parsuj("jarvo skrypt pakiet", &["--he".into()]),
+            Parsowanie::Pomoc(_)
+        ));
         assert!(matches!(
             parsuj(
-                "pakiet.py",
+                "jarvo skrypt pakiet",
                 &["zrzuty".into(), "x".into(), "--zr".into(), "android".into()]
             ),
             Parsowanie::Polecenie(Polecenie::Zrzuty { .. })
         ));
-        match parsuj("pakiet.py", &["szkic".into(), "x".into(), "--nad=1".into()]) {
+        match parsuj("jarvo skrypt pakiet", &["szkic".into(), "x".into(), "--nad=1".into()]) {
             Parsowanie::Blad(tekst) => {
                 assert!(tekst.contains("argument --nadpisz: ignored explicit argument '1'"));
             }
             inne => panic!("oczekiwano błędu, było: {inne:?}"),
         }
-        match parsuj("pakiet.py", &["zrzuty".into(), "x".into(), "--sc".into(), "-".into()]) {
+        match parsuj(
+            "jarvo skrypt pakiet",
+            &["zrzuty".into(), "x".into(), "--sc".into(), "-".into()],
+        ) {
             Parsowanie::Polecenie(Polecenie::Zrzuty { scenariusz, .. }) => {
                 assert_eq!(scenariusz.as_deref(), Some("-"));
             }
@@ -2742,42 +2750,42 @@ mod testy {
     #[test]
     fn pomoc_i_bledy_cli() {
         assert_eq!(
-            usage_zrzuty("pakiet.py"),
-            "usage: pakiet.py zrzuty [-h] [--zrodlo {web,android,ios}]\n                        [--scenariusz SCENARIUSZ]\n                        app\n"
+            usage_zrzuty("jarvo skrypt pakiet"),
+            "usage: jarvo skrypt pakiet zrzuty [-h] [--zrodlo {web,android,ios}]\n                        [--scenariusz SCENARIUSZ]\n                        app\n"
         );
         assert_eq!(
-            pomoc_pod("pakiet.py", "szkic"),
-            "usage: pakiet.py szkic [-h] [--nadpisz] app\n\npositional arguments:\n  app\n\noptions:\n  -h, --help  show this help message and exit\n  --nadpisz\n"
+            pomoc_pod("jarvo skrypt pakiet", "szkic"),
+            "usage: jarvo skrypt pakiet szkic [-h] [--nadpisz] app\n\npositional arguments:\n  app\n\noptions:\n  -h, --help  show this help message and exit\n  --nadpisz\n"
         );
         assert_eq!(
-            pomoc_pod("pakiet.py", "grafiki"),
-            "usage: pakiet.py grafiki [-h] app\n\npositional arguments:\n  app\n\noptions:\n  -h, --help  show this help message and exit\n"
+            pomoc_pod("jarvo skrypt pakiet", "grafiki"),
+            "usage: jarvo skrypt pakiet grafiki [-h] app\n\npositional arguments:\n  app\n\noptions:\n  -h, --help  show this help message and exit\n"
         );
         let t = Katalog::nowy();
         let mut z = ZaleznosciTest::nowe(&t);
         let mut nic = || Ok(());
-        let r = main(&mut z, "pakiet.py", &["--help".into()], &mut nic).unwrap();
+        let r = main(&mut z, "jarvo skrypt pakiet", &["--help".into()], &mut nic).unwrap();
         assert!(matches!(r, WynikMain::Wyjscie(0)));
         assert!(
             z.pisz[0]
                 .0
-                .starts_with("usage: pakiet.py [-h] {szkic,grafiki,zrzuty} ...\n\n")
+                .starts_with("usage: jarvo skrypt pakiet [-h] {szkic,grafiki,zrzuty} ...\n\n")
         );
         assert!(z.pisz[0].0.contains(DOKUMENTACJA));
         z.pisz.clear();
-        let r = main(&mut z, "pakiet.py", &["szkic".into()], &mut nic).unwrap();
+        let r = main(&mut z, "jarvo skrypt pakiet", &["szkic".into()], &mut nic).unwrap();
         assert!(matches!(r, WynikMain::Wyjscie(2)));
         assert_eq!(
             z.pisz[0],
             (
-                "usage: pakiet.py szkic [-h] [--nadpisz] app\npakiet.py szkic: error: the following arguments are required: app\n".into(),
+                "usage: jarvo skrypt pakiet szkic [-h] [--nadpisz] app\npakiet.py szkic: error: the following arguments are required: app\n".into(),
                 true
             )
         );
         z.pisz.clear();
         let r = main(
             &mut z,
-            "pakiet.py",
+            "jarvo skrypt pakiet",
             &["zrzuty".into(), "x".into(), "--zrodlo".into(), "zle".into()],
             &mut nic,
         )
@@ -2793,7 +2801,7 @@ mod testy {
         z.pisz.clear();
         let r = main(
             &mut z,
-            "pakiet.py",
+            "jarvo skrypt pakiet",
             &["szkic".into(), kat.to_string_lossy().into_owned()],
             &mut nic,
         )
@@ -2801,7 +2809,7 @@ mod testy {
         assert!(matches!(r, WynikMain::Kod(0)));
         assert!(z.pisz.iter().any(|(t, b)| !b && t.contains("\"pliki\"")));
         z.pisz.clear();
-        let r = main(&mut z, "pakiet.py", &["x".into()], &mut nic).unwrap();
+        let r = main(&mut z, "jarvo skrypt pakiet", &["x".into()], &mut nic).unwrap();
         assert!(matches!(r, WynikMain::Wyjscie(2)));
         assert!(
             z.pisz[0]

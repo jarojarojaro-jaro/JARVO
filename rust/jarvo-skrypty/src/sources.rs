@@ -1,4 +1,4 @@
-//! Natywne wejście `sources.py`: rejestr źródeł śledztwa (numery cytowań, ocena wiarygodności,
+//! Natywne wejście `jarvo skrypt sources`: rejestr źródeł śledztwa (numery cytowań, ocena wiarygodności,
 //! cytaty-dowody, blok „Źródła”, `verify` raportu, archiwum lokalne).
 //!
 //! Cała logika rejestru jest w tym pliku; `extract.rs` korzysta z gotowych funkcji rejestru
@@ -54,7 +54,7 @@ tę samą stronę. Agent wpisuje w tekst tylko numery, które dostał od rejestr
     jarvo skrypt sources cite …                                # to samo co render
     jarvo skrypt sources verify RAPORT.md [--min-coverage 0.5] [--dowody] [--strict]
 
-Strony czyta `extract.py`: rejestruje źródło i zapisuje cały tekst w `strony/<n>.txt` obok rejestru.
+Strony czyta `jarvo skrypt extract`: rejestruje źródło i zapisuje cały tekst w `strony/<n>.txt` obok rejestru.
 `quote` przyjmuje tylko słowa, które naprawdę są w zapisanym tekście (bez znaczenia: odstępy, wielkość liter,
 znaczniki markdown). Tekst przeczytany inaczej (PDF, transkrypcja) dołączasz przez `add <url> --tekst plik.txt`.
 Twierdzenie bez źródła oznaczasz `[niezweryfikowane]` zamiast numeru.
@@ -991,7 +991,7 @@ fn weryfikuj_szkic(
         .collect();
     if !nieprzeczytane.is_empty() {
         errors.push(format!(
-            "cytowane źródła bez przeczytanego tekstu, tylko z wyniku wyszukiwania (extract.py <url> albo add <url> --tekst plik.txt): {}",
+            "cytowane źródła bez przeczytanego tekstu, tylko z wyniku wyszukiwania (jarvo skrypt extract <url> albo add <url> --tekst plik.txt): {}",
             numery(&nieprzeczytane)
         ));
     }
@@ -1565,7 +1565,7 @@ fn parser_podpolecenia(nazwa: &str, grupy: Vec<Value>) -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": false,
-        "prog": format!("sources.py {nazwa}"),
+        "prog": format!("jarvo skrypt sources {nazwa}"),
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -1799,7 +1799,7 @@ fn schemat_rejestru() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "sources.py",
+        "prog": "jarvo skrypt sources",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],
@@ -2027,7 +2027,7 @@ fn glowny(argv: &[String]) -> Result<i32, BladSkryptu> {
         let Some(evidence) = evidence else {
             let url = entry.get("url").and_then(Value::as_str).unwrap_or_default();
             return Err(BladSkryptu::SystemExit(format!(
-                "błąd: źródło [{id}] nie ma zapisanego tekstu; przeczytaj je: extract.py {url} (albo add {url} --tekst plik.txt)"
+                "błąd: źródło [{id}] nie ma zapisanego tekstu; przeczytaj je: jarvo skrypt extract {url} (albo add {url} --tekst plik.txt)"
             )));
         };
         let text = pola.get("text").and_then(Value::as_str).unwrap_or_default();
@@ -2194,7 +2194,7 @@ fn glowny(argv: &[String]) -> Result<i32, BladSkryptu> {
     Ok(2)
 }
 
-/// Uruchamia `sources.py` z argumentami bez nazwy programu (`sys.argv[1:]`); zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt sources` z argumentami bez nazwy programu (`sys.argv[1:]`); zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     match glowny(argv) {
         Ok(kod) => kod,

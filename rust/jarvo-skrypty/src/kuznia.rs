@@ -1,7 +1,7 @@
-//! Natywne wejście skryptu `kuznia.py`: kuźnia skilli (proponuj, sprawdz, start, ocen).
+//! Natywne wejście `jarvo skrypt kuznia`: kuźnia skilli (proponuj, sprawdz, start, ocen).
 //!
 //! Port 1:1 `jarvo skrypt kuznia` na `jarvo_build::fleet`, `jarvo_build::skan`, `jarvo_argumenty::parsuj_skrypt`,
-//! `crate::evalslib` i fundament. `prog` to `kuznia.py`; argumenty bez nazwy programu.
+//! `crate::evalslib` i fundament. `prog` to `jarvo skrypt kuznia`; argumenty bez nazwy programu.
 
 use crate::evals_wyniki::{akcja_flaga, akcja_opcji, akcja_pomocy, env_fleet, podparser, wypisz_stderr, wypisz_stdout};
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -1728,7 +1728,7 @@ fn unified_diff(a: &[String], b: &[String], fromfile: &str, tofile: &str) -> Str
 
 fn schemat_argumentow() -> Value {
     let proponuj = podparser(
-        "kuznia.py proponuj",
+        "jarvo skrypt kuznia proponuj",
         vec![json!({
             "tytul": "options",
             "akcje": [
@@ -1743,7 +1743,7 @@ fn schemat_argumentow() -> Value {
         })],
     );
     let sprawdz = podparser(
-        "kuznia.py sprawdz",
+        "jarvo skrypt kuznia sprawdz",
         vec![json!({
             "tytul": "options",
             "akcje": [
@@ -1756,7 +1756,7 @@ fn schemat_argumentow() -> Value {
         })],
     );
     let start = podparser(
-        "kuznia.py start",
+        "jarvo skrypt kuznia start",
         vec![json!({
             "tytul": "options",
             "akcje": [
@@ -1771,7 +1771,7 @@ fn schemat_argumentow() -> Value {
         })],
     );
     let ocen = podparser(
-        "kuznia.py ocen",
+        "jarvo skrypt kuznia ocen",
         vec![json!({
             "tytul": "options",
             "akcje": [
@@ -1788,7 +1788,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "kuznia.py",
+        "prog": "jarvo skrypt kuznia",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],
@@ -2089,7 +2089,7 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
     Ok(if werdykt == "do decyzji" { 0 } else { 1 })
 }
 
-/// Uruchamia `kuznia.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt kuznia` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     match uruchom_wewnetrznie(argv) {
         Ok(kod) => kod,

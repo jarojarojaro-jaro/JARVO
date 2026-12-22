@@ -1,10 +1,10 @@
-//! Natywne wejście `leady.py`: lista leadów Łowcy (scalanie sygnałów, kontakty ze stron, ocena według ICP,
+//! Natywne wejście `jarvo skrypt leady`: lista leadów Łowcy (scalanie sygnałów, kontakty ze stron, ocena według ICP,
 //! ranking, raport i monitoring nowych).
 //!
 //! Logika jest w tym module, wspólne kontakty, JSONL, NIP, domeny i skróty nazw pochodzą z
 //! `jarvo_narzedzia::profiles_lowca_lib`, YAML z `jarvo_build::yaml`, a argumenty z
 //! `jarvo_argumenty::parsuj_skrypt`. Moduł wypisuje teksty i zwraca kod wyjścia jak oryginał;
-//! `prog` to `leady.py`.
+//! `prog` to `jarvo skrypt leady`.
 
 use crate::evals_wyniki::{akcja_pomocy};
 use crate::zgodnosc::{wypisz_stdout};
@@ -66,10 +66,10 @@ const ETYKIETY: [(&str, &str); 4] = [
 
 const OPIS_CLI: &str = r#"Lista leadów Łowcy: scalanie sygnałów, kontakty ze stron, ocena według ICP, ranking i raport, monitoring nowych.
 
-    leady.py dodaj <projekt> sygnaly.jsonl [...]         # dopisz sygnały (bez duplikatów: firma + typ + źródło)
-    leady.py kontakt <projekt> strona.json [...]          # dołącz kontakty z `strona.py kontakt --json` (po NIP albo domenie)
-    leady.py powod <projekt> <klucz> "dlaczego teraz"     # powód słowami użytkownika zamiast opisu sygnału
-    leady.py ocen <projekt> [--top 30] [--monitoring]     # leady.csv + LEADY.md; --monitoring: tylko nowe względem baza.json
+    jarvo skrypt leady dodaj <projekt> sygnaly.jsonl [...]         # dopisz sygnały (bez duplikatów: firma + typ + źródło)
+    jarvo skrypt leady kontakt <projekt> strona.json [...]          # dołącz kontakty z `jarvo skrypt strona kontakt --json` (po NIP albo domenie)
+    jarvo skrypt leady powod <projekt> <klucz> "dlaczego teraz"     # powód słowami użytkownika zamiast opisu sygnału
+    jarvo skrypt leady ocen <projekt> [--top 30] [--monitoring]     # leady.csv + LEADY.md; --monitoring: tylko nowe względem baza.json
 
 <projekt> = katalog z ICP.yaml (np. out/leady/nova-www). Ocena: najpierw dopasowanie do ICP (brak = brak wiersza;
 liczone tylko z kryteriów, które dane sygnału pozwalają sprawdzić, reszta w kolumnie `niesprawdzone`),
@@ -1676,7 +1676,7 @@ fn akcja_pozycyjna(dest: &str, nargs: Value) -> Value {
 fn schemat() -> Value {
     let dodaj = json!({
         "skrypt": true,
-        "prog": "leady.py dodaj",
+        "prog": "jarvo skrypt leady dodaj",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -1693,7 +1693,7 @@ fn schemat() -> Value {
     });
     let kontakt = json!({
         "skrypt": true,
-        "prog": "leady.py kontakt",
+        "prog": "jarvo skrypt leady kontakt",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -1710,7 +1710,7 @@ fn schemat() -> Value {
     });
     let powod = json!({
         "skrypt": true,
-        "prog": "leady.py powod",
+        "prog": "jarvo skrypt leady powod",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -1728,7 +1728,7 @@ fn schemat() -> Value {
     });
     let ocen = json!({
         "skrypt": true,
-        "prog": "leady.py ocen",
+        "prog": "jarvo skrypt leady ocen",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -1774,7 +1774,7 @@ fn schemat() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "leady.py",
+        "prog": "jarvo skrypt leady",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],
@@ -1858,7 +1858,7 @@ fn uruchom_pola(pola: &Map<String, Value>) -> Result<i32, BladL> {
     }
 }
 
-/// Uruchamia `leady.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt leady` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let schemat = schemat();
     let pola = match parsuj_skrypt(&schemat, argv) {

@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `check_media.py` (profil `jarvo-studio`).
+//! Natywne wejście `jarvo skrypt check_media` (profil `jarvo-studio`).
 //!
 //! Logika i parsowanie argumentów są w `jarvo_narzedzia::profiles_check_media`; tutaj tylko wypisanie
 //! tych samych tekstów na stdout i stderr oraz kod wyjścia jak `sys.exit(main())` w Pythonie.
@@ -8,10 +8,10 @@ use std::io::{self};
 
 use jarvo_narzedzia::profiles_check_media::{self as rdzen, WynikMain};
 
-/// Uruchamia `check_media.py` z argumentami `argv` (bez nazwy skryptu); `prog` to `check_media.py`.
+/// Uruchamia `jarvo skrypt check_media` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt check_media`.
 pub fn uruchom(argv: &[String]) -> i32 {
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
-    let wynik = match rdzen::main_z_przerwaniem(argv, "check_media.py", &mut przerwanie) {
+    let wynik = match rdzen::main_z_przerwaniem(argv, "jarvo skrypt check_media", &mut przerwanie) {
         Ok(wynik) => wynik,
         Err(blad) => {
             wypisz_stderr(&format!("{blad}\n"));

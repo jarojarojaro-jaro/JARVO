@@ -1,7 +1,7 @@
-//! Natywne wejście skryptu `run-evals.py`: runner evals floty Jarvo.
+//! Natywne wejście `jarvo skrypt run-evals`: runner evals floty Jarvo.
 //!
 //! Port 1:1 `jarvo skrypt run-evals` na `crate::evalslib`, `jarvo_build::fleet`, `jarvo_argumenty::parsuj_skrypt`
-//! i fundament. `prog` to `run-evals.py`; argumenty bez nazwy programu.
+//! i fundament. `prog` to `jarvo skrypt run-evals`; argumenty bez nazwy programu.
 
 use crate::evals_wyniki::{akcja_flaga, akcja_pomocy, env_fleet, pole_tekst, wypisz_stderr, wypisz_stdout, zbierz_append};
 use std::collections::BTreeSet;
@@ -995,7 +995,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "run-evals.py",
+        "prog": "jarvo skrypt run-evals",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],
@@ -1046,9 +1046,9 @@ fn schemat_argumentow() -> Value {
     })
 }
 
-/// Linia użycia `run-evals.py` z zawijaniem argparse (potrzebna przy `ap.error("--powtorzenia: 1–10")`).
+/// Linia użycia `jarvo skrypt run-evals` z zawijaniem argparse (potrzebna przy `ap.error("--powtorzenia: 1–10")`).
 fn uzycie_run_evals() -> String {
-    const PROG: &str = "run-evals.py";
+    const PROG: &str = "jarvo skrypt run-evals";
     const PREFIKS: &str = "usage: ";
     let kolumny = std::env::var("COLUMNS")
         .ok()
@@ -1111,7 +1111,7 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
     let powtorzenia = arg_int(&pola, "powtorzenia", 1);
     if !(1..=10).contains(&powtorzenia) {
         wypisz_stderr(&format!(
-            "{}run-evals.py: error: --powtorzenia: 1–10\n",
+            "{}jarvo skrypt run-evals: error: --powtorzenia: 1–10\n",
             uzycie_run_evals()
         ));
         return Ok(2);
@@ -1428,7 +1428,7 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
     Ok(if passed == total { 0 } else { 1 })
 }
 
-/// Uruchamia `run-evals.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt run-evals` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     match uruchom_wewnetrznie(argv) {
         Ok(kod) => kod,

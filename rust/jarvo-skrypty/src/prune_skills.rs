@@ -1,8 +1,8 @@
-//! Natywne wejście skryptu `prune_skills.py`: usuwanie z profilu skilli zarządzanych przez repo,
+//! Natywne wejście `jarvo skrypt prune_skills`: usuwanie z profilu skilli zarządzanych przez repo,
 //! których nie ma już w buildzie.
 //!
 //! Logika jest w `jarvo_narzedzia::scripts_prune_skills`. Ten moduł wypisuje te same teksty na stdout i
-//! stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `prune_skills.py`.
+//! stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `jarvo skrypt prune_skills`.
 
 use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};
 use crate::odcisk::{nazwa_wyjatku};
@@ -35,7 +35,7 @@ fn wypisz_traceback(blad: &Blad) -> i32 {
     }
 }
 
-/// Uruchamia `prune_skills.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt prune_skills` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     if argv.len() < 2 {
         wypisz_stderr("Traceback (most recent call last):\n  IndexError: list index out of range\n");

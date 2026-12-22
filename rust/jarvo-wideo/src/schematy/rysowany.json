@@ -1,7 +1,7 @@
 {
  "skrypt": true,
- "prog": "rysowany.py",
- "opis": "Film rysowany: ręka rysuje schematy i pisze odręcznie pod lektora (silnikjava, MIT: ręka, pismo, 21 stylów,\nkamera, ścieranie tablicy, rolki 9:16). Strona i scena są nasze, render robi html_wideo.py, wynik to projekt edytora.\n\n    rysowany.py style [--json]                                     # 21 stylów silnika: id, nazwa, do czego\n    rysowany.py wzor notebook [--czasy 2,6,12] [--arkusz out/wideo/wzor-notebook.jpg]   # stopklatki filmu-wzoru stylu\n    rysowany.py nowy out/wideo/src/film --styl chalk [--pion] [--tytul \"Jak działa agent?\"]   # strona + scena.js\n    rysowany.py glos out/wideo/src/film out/wideo/src/film/os_czasu.json    # czasy słów lektora → glos/voice.json\n    rysowany.py glos out/wideo/src/film lektor.slowa.json --lektor lektor.mp3   # krótki lektor (film.py lektor)\n    rysowany.py sprawdz out/wideo/src/film [--json]                # lint i audyt silnika (kod wyjścia 1 = do poprawy)\n    rysowany.py film out/wideo/src/film -o out/wideo/film.mp4 [--fps 30] [--arkusz qa.jpg] [-- <opcje projekt.py z-kodu>]\n\n`nowy` robi w katalogu `index.html` (kontrakt jarvo dla html_wideo.py: __seek, __ready, __W/__H/__DUR; silnik\nz /_lib/silnikjava/, kroje stylów z /_lib/silnikjava/kroje/fonts.css) i `scena.js` (export function zbuduj(glos) →\nStoryboard): punkt startu, który przerabiasz. Kadr sceny 1280×720 (render 1920×1080) albo z --pion 720×1280 (render\n1080×1920, strefa bezpieczna rolki x 36 do 640, y 150 do 900). Napisy rolki silnika są wyłączone: napisy lektora idą do\nprojektu edytora jako tekst (karaoke ze słów).\n\n`glos` zamienia czasy słów naszego lektora (film.py narracja: os_czasu.json, albo film.py lektor: <plik>.slowa.json)\nna voice.json silnika: zdanie = beat (sb.say), słowa z czasem od początku zdania (kotwice `cue`), bez drugiej drogi\nTTS. Silnik układa zdania sam (lektor czeka na rękę do 1,5 s), więc `film` składa ścieżkę lektora od nowa: każde\nzdanie wycięte z nagrania i położone tam, gdzie postawił je silnik; słowa karaoke przesunięte tak samo.\n\n`sprawdz` to lint i audyt silnika (port tools/lint.mjs i tools/audit.mjs silnikjava w naszej przeglądarce, z krojami\nstylu): fizyka ręki, kolejność obiektu, kotwice, przestoje, strefa rolki (lint: błędy i ostrzeżenia) oraz skoki ręki\ni czas klatki p95 (audyt, 30 kl./s, skok > 70 px, budżet 33 ms przy szerokości 1280). Kod wyjścia 1: błąd lintu albo\nskok ręki albo p95 ponad budżet.\n\n`film`: render strony przez html_wideo.py (obraz bez napisów i bez dźwięku), lektor ułożony pod silnik, cięcia\nujęć na początkach akapitów lektora i na ścieraniu tablicy, potem `projekt.py z-kodu … --karaoke --render`\n(film = render projektu edytora `<film>.edycja.json`). Opcje po `--` idą do `projekt.py z-kodu` (np. --muzyka plik).\nWymaga `narzedzia.py instaluj silnikjava`. Kod wyjścia: 0 ok, 1 błąd sprawdzenia albo renderu, 2 złe wejście.\n",
+ "prog": "jarvo skrypt rysowany",
+ "opis": "Film rysowany: ręka rysuje schematy i pisze odręcznie pod lektora (silnikjava, MIT: ręka, pismo, 21 stylów,\nkamera, ścieranie tablicy, rolki 9:16). Strona i scena są nasze, render robi jarvo skrypt html_wideo, wynik to projekt edytora.\n\n    jarvo skrypt rysowany style [--json]                                     # 21 stylów silnika: id, nazwa, do czego\n    jarvo skrypt rysowany wzor notebook [--czasy 2,6,12] [--arkusz out/wideo/wzor-notebook.jpg]   # stopklatki filmu-wzoru stylu\n    jarvo skrypt rysowany nowy out/wideo/src/film --styl chalk [--pion] [--tytul \"Jak działa agent?\"]   # strona + scena.js\n    jarvo skrypt rysowany glos out/wideo/src/film out/wideo/src/film/os_czasu.json    # czasy słów lektora → glos/voice.json\n    jarvo skrypt rysowany glos out/wideo/src/film lektor.slowa.json --lektor lektor.mp3   # krótki lektor (jarvo skrypt film lektor)\n    jarvo skrypt rysowany sprawdz out/wideo/src/film [--json]                # lint i audyt silnika (kod wyjścia 1 = do poprawy)\n    jarvo skrypt rysowany film out/wideo/src/film -o out/wideo/film.mp4 [--fps 30] [--arkusz qa.jpg] [-- <opcje jarvo skrypt projekt z-kodu>]\n\n`nowy` robi w katalogu `index.html` (kontrakt jarvo dla jarvo skrypt html_wideo: __seek, __ready, __W/__H/__DUR; silnik\nz /_lib/silnikjava/, kroje stylów z /_lib/silnikjava/kroje/fonts.css) i `scena.js` (export function zbuduj(glos) →\nStoryboard): punkt startu, który przerabiasz. Kadr sceny 1280×720 (render 1920×1080) albo z --pion 720×1280 (render\n1080×1920, strefa bezpieczna rolki x 36 do 640, y 150 do 900). Napisy rolki silnika są wyłączone: napisy lektora idą do\nprojektu edytora jako tekst (karaoke ze słów).\n\n`glos` zamienia czasy słów naszego lektora (jarvo skrypt film narracja: os_czasu.json, albo jarvo skrypt film lektor: <plik>.slowa.json)\nna voice.json silnika: zdanie = beat (sb.say), słowa z czasem od początku zdania (kotwice `cue`), bez drugiej drogi\nTTS. Silnik układa zdania sam (lektor czeka na rękę do 1,5 s), więc `film` składa ścieżkę lektora od nowa: każde\nzdanie wycięte z nagrania i położone tam, gdzie postawił je silnik; słowa karaoke przesunięte tak samo.\n\n`sprawdz` to lint i audyt silnika (port tools/lint.mjs i tools/audit.mjs silnikjava w naszej przeglądarce, z krojami\nstylu): fizyka ręki, kolejność obiektu, kotwice, przestoje, strefa rolki (lint: błędy i ostrzeżenia) oraz skoki ręki\ni czas klatki p95 (audyt, 30 kl./s, skok > 70 px, budżet 33 ms przy szerokości 1280). Kod wyjścia 1: błąd lintu albo\nskok ręki albo p95 ponad budżet.\n\n`film`: render strony przez jarvo skrypt html_wideo (obraz bez napisów i bez dźwięku), lektor ułożony pod silnik, cięcia\nujęć na początkach akapitów lektora i na ścieraniu tablicy, potem `jarvo skrypt projekt z-kodu … --karaoke --render`\n(film = render projektu edytora `<film>.edycja.json`). Opcje po `--` idą do `jarvo skrypt projekt z-kodu` (np. --muzyka plik).\nWymaga `jarvo skrypt narzedzia instaluj silnikjava`. Kod wyjścia: 0 ok, 1 błąd sprawdzenia albo renderu, 2 złe wejście.\n",
  "skroty": true,
  "wykluczenia": [],
  "grupy": [
@@ -23,7 +23,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "rysowany.py style",
+        "prog": "jarvo skrypt rysowany style",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -73,7 +73,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "rysowany.py wzor",
+        "prog": "jarvo skrypt rysowany wzor",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -156,7 +156,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "rysowany.py nowy",
+        "prog": "jarvo skrypt rysowany nowy",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -207,7 +207,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": false,
-            "pomoc": "id stylu (rysowany.py style), domyślnie paper",
+            "pomoc": "id stylu (jarvo skrypt rysowany style), domyślnie paper",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",
@@ -269,7 +269,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "rysowany.py glos",
+        "prog": "jarvo skrypt rysowany glos",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -297,7 +297,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": true,
-            "pomoc": "os_czasu.json (film.py narracja) albo <lektor>.slowa.json (film.py lektor)",
+            "pomoc": "os_czasu.json (jarvo skrypt film narracja) albo <lektor>.slowa.json (jarvo skrypt film lektor)",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",
@@ -350,7 +350,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "rysowany.py sprawdz",
+        "prog": "jarvo skrypt rysowany sprawdz",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -463,7 +463,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "rysowany.py film",
+        "prog": "jarvo skrypt rysowany film",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],

@@ -886,7 +886,7 @@ fn rysunek(mat: &BTreeMap<(i32, i32), &'static str>) -> (Px, Px) {
     (ink, ex)
 }
 
-// ------------------------------------------------------------------ swiat.py: tła, stropy, napisy
+// ------------------------------------------------------------------ jarvo skrypt swiat: tła, stropy, napisy
 
 fn shaft(a: &mut Px, y0: i32, h: i32, back: Kolor, rail: Kolor, hi: Kolor, lo: Kolor) {
     a.rect(C - S, y0, 2 * S, h, back);
@@ -2734,7 +2734,7 @@ fn glowny() -> Result<(), BladSwiat> {
     Ok(())
 }
 
-/// Uruchamia `swiat.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt swiat` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(_argv: &[String]) -> i32 {
     match glowny() {
         Ok(()) => 0,

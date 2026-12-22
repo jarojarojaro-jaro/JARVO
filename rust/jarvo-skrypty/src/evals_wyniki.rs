@@ -1,7 +1,7 @@
-//! Natywne wejście skryptu `evals-wyniki.py`: trend, punkt odniesienia i porównanie dwóch przebiegów.
+//! Natywne wejście `jarvo skrypt evals-wyniki`: trend, punkt odniesienia i porównanie dwóch przebiegów.
 //!
 //! Port 1:1 `jarvo skrypt evals-wyniki` na `crate::evalslib`, `jarvo_build::fleet`, `jarvo_argumenty::parsuj_skrypt`
-//! i fundament. `prog` to `evals-wyniki.py`; argumenty bez nazwy programu.
+//! i fundament. `prog` to `jarvo skrypt evals-wyniki`; argumenty bez nazwy programu.
 
 use std::ffi::OsStr;
 use std::io::{self, Write};
@@ -290,7 +290,7 @@ pub(crate) fn podparser(prog: &str, grupy: Vec<Value>) -> Value {
 
 fn schemat_argumentow() -> Value {
     let trend = podparser(
-        "evals-wyniki.py trend",
+        "jarvo skrypt evals-wyniki trend",
         vec![json!({
             "tytul": "options",
             "akcje": [
@@ -302,7 +302,7 @@ fn schemat_argumentow() -> Value {
         })],
     );
     let odniesienie = podparser(
-        "evals-wyniki.py odniesienie",
+        "jarvo skrypt evals-wyniki odniesienie",
         vec![json!({
             "tytul": "options",
             "akcje": [
@@ -313,7 +313,7 @@ fn schemat_argumentow() -> Value {
         })],
     );
     let porownaj = podparser(
-        "evals-wyniki.py porownaj",
+        "jarvo skrypt evals-wyniki porownaj",
         vec![
             json!({
                 "tytul": "positional arguments",
@@ -335,7 +335,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "evals-wyniki.py",
+        "prog": "jarvo skrypt evals-wyniki",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],
@@ -541,7 +541,7 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
     Ok(0)
 }
 
-/// Uruchamia `evals-wyniki.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt evals-wyniki` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     match uruchom_wewnetrznie(argv) {
         Ok(kod) => kod,

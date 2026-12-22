@@ -1,6 +1,6 @@
-//! Wrapper crona: dane do przeglądu tygodnia (`fleet_report.py --mode weekly`).
+//! Wrapper crona: dane do przeglądu tygodnia (`jarvo skrypt fleet_report --mode weekly`).
 //!
-//! Logika bez Pythona. Sąsiad `fleet_report.py` jest wołany przez domknięcie przekazane do `uruchom`; wiązanie PyO3
+//! Logika bez Pythona. Sąsiad `jarvo skrypt fleet_report` jest wołany przez domknięcie przekazane do `uruchom`; wiązanie PyO3
 //! woła rzeczywisty moduł Pythona leniwie, dopiero w chwili uruchomienia. Przerwanie sygnałem jest sprawdzane przed
 //! wywołaniem i po nim.
 

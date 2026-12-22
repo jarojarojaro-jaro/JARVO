@@ -1,4 +1,4 @@
-//! `assety.py`: prawdziwe assety produktu ze strony (zrzuty, logo, kolory, fonty, marka, zrzut do filmowania).
+//! `jarvo skrypt assety`: prawdziwe assety produktu ze strony (zrzuty, logo, kolory, fonty, marka, zrzut do filmowania).
 //! Port 1:1 bez Pythona i PyO3; przeglądarka przez `crate::przegladarka` (sterowanie z `html_wideo`).
 
 use std::collections::{HashMap, HashSet};
@@ -757,7 +757,7 @@ fn marka_css(m: &Value) -> String {
         .map(fjson::tekst_pythona)
         .unwrap_or_else(|| "None".to_owned());
     format!(
-        "/* marka ze strony (assety.py): role kolorów, krój, rogi, cień; charakter ruchu: {ch} (podpowiedź) */\n:root {{\n{}\n}}\n",
+        "/* marka ze strony (jarvo skrypt assety): role kolorów, krój, rogi, cień; charakter ruchu: {ch} (podpowiedź) */\n:root {{\n{}\n}}\n",
         linie.join("\n")
     )
 }
@@ -1445,7 +1445,10 @@ fn terminal_width() -> usize {
 }
 
 fn uzycie_assety(schemat: &Value) -> String {
-    let prog = schemat.get("prog").and_then(Value::as_str).unwrap_or("assety.py");
+    let prog = schemat
+        .get("prog")
+        .and_then(Value::as_str)
+        .unwrap_or("jarvo skrypt assety");
     let mut opcje: Vec<String> = Vec::new();
     let mut pozycyjne: Vec<String> = Vec::new();
     if let Some(grupy) = schemat.get("grupy").and_then(Value::as_array) {
@@ -1566,7 +1569,10 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     let wlasne = wlasne_wycinki(&wycinki)?;
     if !wlasne.is_empty() && !film_flag {
         let schemat = &*SCHEMAT;
-        let prog = schemat.get("prog").and_then(Value::as_str).unwrap_or("assety.py");
+        let prog = schemat
+            .get("prog")
+            .and_then(Value::as_str)
+            .unwrap_or("jarvo skrypt assety");
         eprintln!("{}\n{prog}: error: --wycinki działa z --film", uzycie_assety(schemat));
         return Ok(2);
     }
@@ -1628,7 +1634,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     Ok(0)
 }
 
-/// Uruchamia `assety.py` z argumentami `argv` (bez nazwy skryptu).
+/// Uruchamia `jarvo skrypt assety` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,

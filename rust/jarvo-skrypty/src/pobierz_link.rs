@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `pobierz_link.py` (profil `jarvo`): link od właściciela → treść do analizy.
+//! Natywne wejście `jarvo skrypt pobierz_link` (profil `jarvo`): link od właściciela → treść do analizy.
 //!
 //! Wyrocznia: `jarvo skrypt pobierz_link` z `c69cbc2b` / `0a30e08f`. Argumenty parsuje
 //! `jarvo_argumenty::parsuj_skrypt`, tekst i JSON idą przez wspólny fundament, a pliki i programy przez
@@ -62,7 +62,7 @@ const UWAGA: &str =
 
 const OPIS_CLI: &str = r#"Skrzynka linków Jarva: link od właściciela → treść do analizy (JSON na stdout), bez modelu i bez logowania.
 
-    pobierz_link.py <url> [<url> …] [-o <katalog>] [--wideo] [--transkrypcja] [--max-mb 60] [--max-min 30]
+    jarvo skrypt pobierz_link <url> [<url> …] [-o <katalog>] [--wideo] [--transkrypcja] [--max-mb 60] [--max-min 30]
 
 Rodzaje linków:
   x        x.com, twitter.com (też mobile.*, fxtwitter, vxtwitter, `?s=…`): tekst, autor, data, liczby, cytowany wpis
@@ -129,7 +129,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "pobierz_link.py",
+        "prog": "jarvo skrypt pobierz_link",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],

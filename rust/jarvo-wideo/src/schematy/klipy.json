@@ -1,7 +1,7 @@
 {
  "skrypt": true,
- "prog": "klipy.py",
- "opis": "Clipmaker: długie nagranie → krótkie rolki (9:16 domyślnie, 16:9 na życzenie) jako projekty edytora HQ + MP4.\n\n    klipy.py przygotuj <nagranie> [-o out/wideo/klipy] [--od-nowa]\n    klipy.py sprawdz <plan.json>\n    klipy.py zbuduj <plan.json> [-o out/wideo/klipy] [--bez-renderu] [--tylko SLUG] [--nadpisz] [--glos auto|lekki|sredni|mocny|brak]\n\nprzygotuj (0 tokenów): mowa (Parakeet: słowa z czasem, pauzy, wtrącenia) do <nagranie>.mowa.json — tego samego\npliku używa zakładka „Mowa” w edytorze HQ; cięcia ujęć; arkusze klatek z czasem (do vision_analyze: gdzie jest\nmówca); transkrypcja.txt ze zdaniami i czasami, podzielona na okna ~90 s (to czytasz według master promptu,\nkażde okno dostaje ocenę) i analiza.json.\n\nsprawdz: plan.json przed budową (czasy w źródle, długości, hook, kadr, oceny, granice w słowach, wspólny materiał\nrolek, pokrycie nagrania). Błędy = kod 1, uwagi nie blokują.\n\nzbuduj: każda rolka → <out>/klip-N-<slug>.edycja.json (projekt edytora: segmenty ze źródła z granicą dosuniętą\nze środka słowa do przerwy obok, wycięte pauzy i wtrącenia, kadr na twarzy mówcy, gdy plan nie podaje fx/fy\n(twarze.py, YuNet: śledzenie z bezwładnością, nowe ujęcie przy zmianie twarzy albo dużym przesunięciu; kilka osób\nw kadrze → kadr na tej, która mówi, z ruchu ust w czasie mowy),\nzbliżenia na akcentach mowy, pierwsza klatka bez mrugnięcia, czysty głos z poziomem dobranym do tła nagrania\n(--glos, edytor.glos_filter), głośność klipów do −14 LUFS z pomiaru źródła po czyszczeniu, napisy karaoke ze słów, tytuł-hook)\ni render tym samym\nsilnikiem co „Eksportuj” → <out>/klip-N-<slug>.mp4 i okładka klip-N-<slug>-okladka.jpg (duża, ostra twarz do kamery,\noczy otwarte), na końcu KLIPY.md. Człowiek otwiera rolkę w HQ („✎ Edytuj”)\ni poprawia wszystko; eksport z edytora robi nową wersję obok.\n\nplan.json: patrz skill clipmaker (references/plan.md). Czas w sekundach ŹRÓDŁA.\n",
+ "prog": "jarvo skrypt klipy",
+ "opis": "Clipmaker: długie nagranie → krótkie rolki (9:16 domyślnie, 16:9 na życzenie) jako projekty edytora HQ + MP4.\n\n    jarvo skrypt klipy przygotuj <nagranie> [-o out/wideo/klipy] [--od-nowa]\n    jarvo skrypt klipy sprawdz <plan.json>\n    jarvo skrypt klipy zbuduj <plan.json> [-o out/wideo/klipy] [--bez-renderu] [--tylko SLUG] [--nadpisz] [--glos auto|lekki|sredni|mocny|brak]\n\nprzygotuj (0 tokenów): mowa (Parakeet: słowa z czasem, pauzy, wtrącenia) do <nagranie>.mowa.json — tego samego\npliku używa zakładka „Mowa” w edytorze HQ; cięcia ujęć; arkusze klatek z czasem (do vision_analyze: gdzie jest\nmówca); transkrypcja.txt ze zdaniami i czasami, podzielona na okna ~90 s (to czytasz według master promptu,\nkażde okno dostaje ocenę) i analiza.json.\n\nsprawdz: plan.json przed budową (czasy w źródle, długości, hook, kadr, oceny, granice w słowach, wspólny materiał\nrolek, pokrycie nagrania). Błędy = kod 1, uwagi nie blokują.\n\nzbuduj: każda rolka → <out>/klip-N-<slug>.edycja.json (projekt edytora: segmenty ze źródła z granicą dosuniętą\nze środka słowa do przerwy obok, wycięte pauzy i wtrącenia, kadr na twarzy mówcy, gdy plan nie podaje fx/fy\n(jarvo skrypt twarze, YuNet: śledzenie z bezwładnością, nowe ujęcie przy zmianie twarzy albo dużym przesunięciu; kilka osób\nw kadrze → kadr na tej, która mówi, z ruchu ust w czasie mowy),\nzbliżenia na akcentach mowy, pierwsza klatka bez mrugnięcia, czysty głos z poziomem dobranym do tła nagrania\n(--glos, edytor.glos_filter), głośność klipów do −14 LUFS z pomiaru źródła po czyszczeniu, napisy karaoke ze słów, tytuł-hook)\ni render tym samym\nsilnikiem co „Eksportuj” → <out>/klip-N-<slug>.mp4 i okładka klip-N-<slug>-okladka.jpg (duża, ostra twarz do kamery,\noczy otwarte), na końcu KLIPY.md. Człowiek otwiera rolkę w HQ („✎ Edytuj”)\ni poprawia wszystko; eksport z edytora robi nową wersję obok.\n\nplan.json: patrz skill clipmaker (references/plan.md). Czas w sekundach ŹRÓDŁA.\n",
  "skroty": true,
  "wykluczenia": [],
  "grupy": [
@@ -23,7 +23,7 @@
        "pomoc": "mowa, cięcia ujęć, arkusze klatek, transkrypcja.txt",
        "parser": {
         "skrypt": true,
-        "prog": "klipy.py przygotuj",
+        "prog": "jarvo skrypt klipy przygotuj",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -107,7 +107,7 @@
        "pomoc": "walidacja plan.json",
        "parser": {
         "skrypt": true,
-        "prog": "klipy.py sprawdz",
+        "prog": "jarvo skrypt klipy sprawdz",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -160,7 +160,7 @@
        "pomoc": "plan.json → projekty edytora + MP4 + KLIPY.md",
        "parser": {
         "skrypt": true,
-        "prog": "klipy.py zbuduj",
+        "prog": "jarvo skrypt klipy zbuduj",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -227,7 +227,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": false,
-            "pomoc": "tylko projekty (render później: projekt.py render albo edytor HQ)",
+            "pomoc": "tylko projekty (render później: jarvo skrypt projekt render albo edytor HQ)",
             "dzieci": [],
             "akcja": "_StoreTrueAction",
             "typ": "str",

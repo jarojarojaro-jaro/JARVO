@@ -1,4 +1,4 @@
-//! Natywne wejście `cad.py`: warsztat 3D floty (build123d → STEP, STL, GLB, 3MF + raport, podgląd PNG i film MP4).
+//! Natywne wejście `jarvo skrypt cad`: warsztat 3D floty (build123d → STEP, STL, GLB, 3MF + raport, podgląd PNG i film MP4).
 //!
 //! Argumenty parsuje `jarvo_argumenty::parsuj_skrypt`, wspólne ścieżki, JSON, procesy i instalację przy pierwszym
 //! użyciu bierze `jarvo_rdzen` (w tym `przy_uzyciu`, `chrome`, `fundament`). Skrypt modelu uruchamia bieżąca binarka
@@ -488,7 +488,7 @@ fn _glb(s: &str) -> Result<PathBuf, BladSkryptu> {
     let suf = sufiks(&p).to_lowercase();
     if !p.is_file() || (suf != ".glb" && suf != ".gltf") {
         return Err(BladSkryptu::blad(format!(
-            "{}: potrzebny model .glb (cad.py zbuduj robi go razem ze STEP i STL)",
+            "{}: potrzebny model .glb (jarvo skrypt cad zbuduj robi go razem ze STEP i STL)",
             tekst_sciezki(&p)
         )));
     }
@@ -1293,7 +1293,7 @@ pub(crate) fn cad_python(instaluj: bool) -> Result<String, BladSkryptu> {
         }
         if !instaluj {
             return Err(BladSkryptu::blad(
-                "silnik CAD nie jest jeszcze zainstalowany: pierwsze `cad.py zbuduj` (albo `cad.py zainstaluj`) \
+                "silnik CAD nie jest jeszcze zainstalowany: pierwsze `jarvo skrypt cad zbuduj` (albo `jarvo skrypt cad zainstaluj`) \
                  pobierze go z sumami (ok. 215 MB, 1–3 min)",
             ));
         }
@@ -1330,7 +1330,7 @@ pub(crate) fn cad_python(instaluj: bool) -> Result<String, BladSkryptu> {
     ))
 }
 
-// ---------------------------------------------------------------- argparse (cad.py)
+// ---------------------------------------------------------------- argparse (jarvo skrypt cad)
 
 fn akcja_opcji(
     flagi: &[&str],
@@ -1411,7 +1411,7 @@ fn widok_akcje(rozmiar: &str) -> Vec<Value> {
 
 fn schemat_argumentow() -> Value {
     let zbuduj = podparser(
-        "cad.py zbuduj",
+        "jarvo skrypt cad zbuduj",
         vec![
             json!({"tytul": "positional arguments", "akcje": [akcja_pozycyjna("model")]}),
             json!({
@@ -1433,7 +1433,7 @@ fn schemat_argumentow() -> Value {
         ],
     );
     let podglad = podparser(
-        "cad.py podglad",
+        "jarvo skrypt cad podglad",
         vec![
             json!({"tytul": "positional arguments", "akcje": [akcja_pozycyjna("glb")]}),
             json!({"tytul": "options", "akcje": widok_akcje("1600x1200")}),
@@ -1443,24 +1443,24 @@ fn schemat_argumentow() -> Value {
     obrot_akcje.push(akcja_opcji(&["--sekundy"], "sekundy", false, "float", json!(6), None, None));
     obrot_akcje.push(akcja_opcji(&["--fps"], "fps", false, "float", json!(30), None, None));
     let obrot = podparser(
-        "cad.py obrot",
+        "jarvo skrypt cad obrot",
         vec![
             json!({"tytul": "positional arguments", "akcje": [akcja_pozycyjna("glb")]}),
             json!({"tytul": "options", "akcje": obrot_akcje}),
         ],
     );
     let stan = podparser(
-        "cad.py stan",
+        "jarvo skrypt cad stan",
         vec![json!({"tytul": "options", "akcje": [akcja_pomocy(), akcja_flaga(&["--json"], "json", None)]})],
     );
     let zainstaluj = podparser(
-        "cad.py zainstaluj",
+        "jarvo skrypt cad zainstaluj",
         vec![json!({"tytul": "options", "akcje": [akcja_pomocy(), akcja_flaga(&["--json"], "json", None)]})],
     );
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "cad.py",
+        "prog": "jarvo skrypt cad",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],
@@ -1611,7 +1611,7 @@ fn uruchom_pola(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     Ok(if r.get("bledy").map(prawdziwa).unwrap_or(false) { 1 } else { 0 })
 }
 
-/// Uruchamia `cad.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt cad` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,

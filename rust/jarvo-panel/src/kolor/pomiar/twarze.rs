@@ -1,4 +1,4 @@
-//! Natywny detektor twarzy YuNet (ONNX Runtime) z `jarvo skrypt twarze` i `kolor.py`:
+//! Natywny detektor twarzy YuNet (ONNX Runtime) z `jarvo skrypt twarze` i `jarvo skrypt kolor`:
 //! klatki 0…1 na ramki twarzy 0…1 do pomiaru skóry. Biblioteka ONNX Runtime jest ładowana dynamicznie
 //! z venvów Jarva z manifestu, bez Pythona i bez pobierania bibliotek.
 
@@ -1158,7 +1158,10 @@ fn uwaga_o_twarach(e: BladDetektora) -> String {
 pub(super) fn twarze_z_uwaga(frames: &[Klatka], pobierz: bool) -> (Option<super::Twarze>, Option<String>) {
     let model_path = katalog_modeli().join(MODEL_PLIK);
     if !pobierz && !model_path.is_file() {
-        return (None, Some("brak modelu twarzy (`twarze.py model`)".to_owned()));
+        return (
+            None,
+            Some("brak modelu twarzy (`jarvo skrypt twarze model`)".to_owned()),
+        );
     }
     let det = match Detektor::nowy() {
         Ok(det) => det,

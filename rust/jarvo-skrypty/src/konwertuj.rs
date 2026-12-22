@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `konwertuj.py` (skill `konwersja-plikow`).
+//! Natywne wejście `jarvo skrypt konwertuj` (skill `konwersja-plikow`).
 //!
 //! Logika formatów, tras, silników, metadanych i pakietów Office/ODF jest w modułach pod `konwertuj/`;
 //! tutaj argparse (przez `jarvo_argumenty::parsuj_skrypt`), wyjście JSON i kody wyjścia oryginału.
@@ -93,7 +93,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "konwertuj.py",
+        "prog": "jarvo skrypt konwertuj",
         "opis": OPIS,
         "skroty": true,
         "wykluczenia": [],
@@ -164,7 +164,7 @@ fn uzycie_tekst() -> String {
     ];
     let pos: Vec<&str> = vec!["[pliki ...]"];
     let prefiks = "usage: ";
-    let prog = "konwertuj.py";
+    let prog = "jarvo skrypt konwertuj";
     let text_width = kolumny_terminala() - 2;
     let pelne = format!("{prog} {}", parts.join(" "));
     if (prefiks.len() + pelne.len()) as i64 <= text_width {
@@ -208,7 +208,7 @@ fn uzycie_tekst() -> String {
 
 fn blad_argumentow(tekst: &str) -> i32 {
     wypisz_stderr(&format!(
-        "{}konwertuj.py: error: {tekst}\n",
+        "{}jarvo skrypt konwertuj: error: {tekst}\n",
         uzycie_tekst()
     ));
     2
@@ -696,7 +696,7 @@ fn glowny(argv: &[String]) -> Result<i32, Blad> {
     Ok(if !bledy.is_empty() && !byly_wyniki { 1 } else { 0 })
 }
 
-/// Uruchamia `konwertuj.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt konwertuj` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     if let Some(pierwszy) = argv.first()
         && POMOCNICY.contains(&pierwszy.as_str())

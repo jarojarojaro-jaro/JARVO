@@ -72,16 +72,16 @@ pub const GDZIE_TOKEN: &str = "Jarvo HQ: w lewym górnym rogu wybierz profil jar
 /// Informacja o zgodzie na kontakt handlowy.
 pub const ZGODA: &str = "e-mail i telefon z CEIDG to dane przedsiębiorcy (osoby fizycznej): informacja handlowa tymi kanałami wymaga jego wcześniejszej zgody (art. 398 PKE); nic nie zostało wysłane";
 
-/// Pomoc główna CLI (`ceidg.py --help`), z `{prog}` do podmiany na nazwę programu.
+/// Pomoc główna CLI (`jarvo skrypt ceidg --help`), z `{prog}` do podmiany na nazwę programu.
 pub const POMOC_TOP: &str = r#"usage: {prog} [-h] {szukaj,firma,sprawdz} ...
 
 CEIDG (Hurtownia danych CEIDG i Biznes.gov.pl, API v3, darmowy token): jednoosobowe działalności → sygnały Łowcy.
 
-    ceidg.py szukaj --pkd 43.31.Z,43.34.Z --miasto Gliwice [--woj ŚLĄSKIE] [--powiat …] [--gmina …] [--status AKTYWNY]
+    jarvo skrypt ceidg szukaj --pkd 43.31.Z,43.34.Z --miasto Gliwice [--woj ŚLĄSKIE] [--powiat …] [--gmina …] [--status AKTYWNY]
                     [--od-daty 2026-09-01] [--do-daty …] [--limit 100] [--bez-szczegolow] [-o sygnaly.jsonl]
-    ceidg.py firma --nip 6311234567 | --regon 123456789 | --id <GUID> [--json] [-o sygnaly.jsonl]
-    ceidg.py sprawdz                                          # jedno zapytanie: czy token działa (kod 2 = brak albo zły)
-    ceidg.py szukaj|firma … --z-pliku odpowiedz.json          # offline: zapisana odpowiedź API zamiast sieci, bez tokenu
+    jarvo skrypt ceidg firma --nip 6311234567 | --regon 123456789 | --id <GUID> [--json] [-o sygnaly.jsonl]
+    jarvo skrypt ceidg sprawdz                                          # jedno zapytanie: czy token działa (kod 2 = brak albo zły)
+    jarvo skrypt ceidg szukaj|firma … --z-pliku odpowiedz.json          # offline: zapisana odpowiedź API zamiast sieci, bez tokenu
 
 KRS to spółki, CEIDG to osoby fizyczne prowadzące działalność gospodarczą (JDG). `szukaj` pyta `/firmy` (filtry API:
 pełne kody PKD, miasto, województwo, powiat, gmina, status, data rozpoczęcia; kolejne strony za `links.next`), potem
@@ -2227,7 +2227,10 @@ pub fn cmd_firma(
         .map(|f| normalizuj(f, &stan, kontekst))
         .collect::<Result<Vec<_>, _>>()?;
     if firmy.is_empty() {
-        kontekst.wypisz(true, "✗ brak wpisu w CEIDG (jeśli to spółka, sprawdź KRS: krs.py)\n")?;
+        kontekst.wypisz(
+            true,
+            "✗ brak wpisu w CEIDG (jeśli to spółka, sprawdź KRS: jarvo skrypt krs)\n",
+        )?;
         return Ok(1);
     }
     for f in &firmy {
@@ -2934,9 +2937,16 @@ mod testy {
     fn cli_blad_argumentow_i_parser_granice() {
         let mock = MockKontekst::nowy(DZIS);
         let puste_env = std::collections::HashMap::<String, std::ffi::OsString>::new();
-        let pomoc = main_cli(&["--help".to_owned()], "ceidg.py", &puste_env, &mock, &mut || Ok(())).unwrap();
+        let pomoc = main_cli(
+            &["--help".to_owned()],
+            "jarvo skrypt ceidg",
+            &puste_env,
+            &mock,
+            &mut || Ok(()),
+        )
+        .unwrap();
         match pomoc {
-            WynikMain::Pomoc(tekst) => assert_eq!(tekst, podstaw_prog(POMOC_TOP, "ceidg.py")),
+            WynikMain::Pomoc(tekst) => assert_eq!(tekst, podstaw_prog(POMOC_TOP, "jarvo skrypt ceidg")),
             inne => panic!("{inne:?}"),
         }
         let brak = main_cli(&[], "ceidg.py", &puste_env, &mock, &mut || Ok(())).unwrap();
@@ -2946,7 +2956,7 @@ mod testy {
         }
         let zle = main_cli(
             &["szukaj".to_owned(), "--srodowisko".to_owned(), "zle".to_owned()],
-            "ceidg.py",
+            "jarvo skrypt ceidg",
             &puste_env,
             &mock,
             &mut || Ok(()),
@@ -2960,7 +2970,7 @@ mod testy {
         }
         let brak_wartosci = main_cli(
             &["firma".to_owned(), "--nip".to_owned(), "--json".to_owned()],
-            "ceidg.py",
+            "jarvo skrypt ceidg",
             &puste_env,
             &mock,
             &mut || Ok(()),
@@ -2972,7 +2982,7 @@ mod testy {
         }
         let extras = main_cli(
             &["szukaj".to_owned(), "--".to_owned(), "--zly".to_owned()],
-            "ceidg.py",
+            "jarvo skrypt ceidg",
             &puste_env,
             &mock,
             &mut || Ok(()),
@@ -2984,7 +2994,7 @@ mod testy {
         }
 
         let polecenie = parsuj_szukaj(
-            "ceidg.py",
+            "jarvo skrypt ceidg",
             &[
                 "--miasto".to_owned(),
                 "Gliwice".to_owned(),
@@ -3003,7 +3013,7 @@ mod testy {
             inne => panic!("{inne:?}"),
         }
         assert!(
-            parsuj_firma("ceidg.py", &["--nip".to_owned(), "--json".to_owned()])
+            parsuj_firma("jarvo skrypt ceidg", &["--nip".to_owned(), "--json".to_owned()])
                 .unwrap_err()
                 .contains("argument --nip: expected one argument")
         );

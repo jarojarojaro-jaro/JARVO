@@ -1074,12 +1074,12 @@ mod testy {
 
     #[test]
     fn cli_pomoc_bledy_i_json() {
-        let prog = "check_media.py";
+        let prog = "jarvo skrypt check_media";
         let pomoc = main_z_probe(&["--help".to_owned()], prog, |_| unreachable!()).unwrap();
         let WynikMain::Pomoc(tekst) = pomoc else {
             panic!("oczekiwana pomoc");
         };
-        assert!(tekst.starts_with("usage: check_media.py [-h]\n"));
+        assert!(tekst.starts_with("usage: jarvo skrypt check_media [-h]\n"));
         assert!(tekst.contains("positional arguments:\n  target\n\noptions:\n"));
         assert!(tekst.ends_with("  --json\n"));
 
@@ -1092,7 +1092,7 @@ mod testy {
         let WynikMain::BladArgumentow(tekst) = blad else {
             panic!("oczekiwany błąd argumentów");
         };
-        assert!(tekst.ends_with("check_media.py: error: argument --spec: invalid choice: 'zly' (choose from 'email-hero', 'fb-post', 'ig-post', 'ig-reel', 'ig-square', 'ig-story', 'li-post', 'li-video', 'og', 'tiktok', 'x-post', 'yt-short', 'yt-thumb', 'yt-video')\n"));
+        assert!(tekst.ends_with("jarvo skrypt check_media: error: argument --spec: invalid choice: 'zly' (choose from 'email-hero', 'fb-post', 'ig-post', 'ig-reel', 'ig-square', 'ig-story', 'li-post', 'li-video', 'og', 'tiktok', 'x-post', 'yt-short', 'yt-thumb', 'yt-video')\n"));
 
         let t = Katalog::nowy();
         let plik = t.sciezka().join("klip.mp4");

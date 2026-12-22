@@ -180,7 +180,7 @@ pub static FOLDERY_SKARBCA: [OpisFolderu; 17] = [
         nazwa: "briefy",
         tytul: "Briefy",
         hub: "_hub-briefy",
-        opis: "Poranne briefy (`B-RRRR-MM-DD`) i przeglądy tygodnia (`T-RRRR-Wtt`) z treścią i tabelą decyzji: odpowiedź właściciela, kiedy, co z nią zrobiono. Pisze skrypt `briefy.py`, odpowiedzi dopisuje Jarvo.",
+        opis: "Poranne briefy (`B-RRRR-MM-DD`) i przeglądy tygodnia (`T-RRRR-Wtt`) z treścią i tabelą decyzji: odpowiedź właściciela, kiedy, co z nią zrobiono. Pisze skrypt `jarvo skrypt briefy`, odpowiedzi dopisuje Jarvo.",
         kompilator: false,
         recall: true,
     },
@@ -431,7 +431,7 @@ pub fn dzis() -> String {
     dzis_lokalny()
 }
 
-/// Dzisiejsza data lokalna `RRRR-MM-DD` (bez `WIEDZA_DZIS`, jak `briefy.py`).
+/// Dzisiejsza data lokalna `RRRR-MM-DD` (bez `WIEDZA_DZIS`, jak `jarvo skrypt briefy`).
 pub fn dzis_lokalny() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }

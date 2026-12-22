@@ -33,13 +33,13 @@ use jarvo_fundament::{limit_czasu, sen_z_przerwaniem, skrot};
 pub const OPIS: &str = r#"Telefon testowy z Androidem przez adb (warstwa 2 bramki aplikacji): instalacja, zrzuty, logi i testy wrogie na
 prawdziwym systemie Android (telefon właściciela przez USB albo Wi-Fi albo emulator z Android Studio).
 
-    urzadzenie.py status [--json]                        # czy jest urządzenie, wersja Androida, ekran
-    urzadzenie.py zainstaluj <plik.apk>
-    urzadzenie.py otworz <pakiet | exp://…>               # aplikacja albo podgląd w Expo Go
-    urzadzenie.py zrzut <plik.png>
-    urzadzenie.py logi [--pakiet p] [--linie 200]
-    urzadzenie.py wrogie <pakiet | exp://…> <outdir> [--tylko duza-czcionka,ciemny,…]
-    urzadzenie.py przywroc                                # ustawienia zostawione przez przerwany test
+    jarvo skrypt urzadzenie status [--json]                        # czy jest urządzenie, wersja Androida, ekran
+    jarvo skrypt urzadzenie zainstaluj <plik.apk>
+    jarvo skrypt urzadzenie otworz <pakiet | exp://…>               # aplikacja albo podgląd w Expo Go
+    jarvo skrypt urzadzenie zrzut <plik.png>
+    jarvo skrypt urzadzenie logi [--pakiet p] [--linie 200]
+    jarvo skrypt urzadzenie wrogie <pakiet | exp://…> <outdir> [--tylko duza-czcionka,ciemny,…]
+    jarvo skrypt urzadzenie przywroc                                # ustawienia zostawione przez przerwany test
 
 Urządzenie i adb:
 - telefon włącza właściciel poleceniem `jarvo android on` (jarvo/android.py: platform-tools przy pierwszym użyciu po
@@ -61,7 +61,7 @@ Urządzeniem floty bywa prywatny telefon właściciela, więc test zostawia go t
 - przed każdą zmianą ustawienia skrypt odczytuje obecną wartość i zapisuje ją w dzienniku przywróceń na dysku
   (`<stan>/android-przywroc.json`), po teście
   przywraca ją i sprawdza odczytem, także po błędzie adb, przekroczeniu czasu i Ctrl+C. Czego nie przywrócił (telefon
-  odłączony w trakcie), przywraca następne polecenie tego skryptu, `urzadzenie.py przywroc` albo `jarvo android off`;
+  odłączony w trakcie), przywraca następne polecenie tego skryptu, `jarvo skrypt urzadzenie przywroc` albo `jarvo android off`;
   `wrogie` nie rusza, dopóki takie zaległości są. Dziennik zna tylko ustawienia z listy (USTAWIENIA), a polecenia
   przywrócenia składa kod, nie plik,
 - wartości, której nie da się odczytać, na telefonie nie zmienia (test `not_run`); na urządzeniu jednorazowym (emulator
@@ -1993,7 +1993,7 @@ pub fn wrogie(
     let zalegle = adb.zalegle()?;
     if !zalegle.is_empty() {
         return Err(BladUrzadzenia::Zmieniony(format!(
-            "na telefonie są jeszcze ustawienia zmienione przez przerwany test: {}; nowy test odczytałby je jako ustawienia właściciela. Najpierw `urzadzenie.py przywroc` (telefon musi odpowiadać).",
+            "na telefonie są jeszcze ustawienia zmienione przez przerwany test: {}; nowy test odczytałby je jako ustawienia właściciela. Najpierw `jarvo skrypt urzadzenie przywroc` (telefon musi odpowiadać).",
             zalegle.join(", ")
         )));
     }
@@ -2066,7 +2066,7 @@ pub fn wrogie(
 
 fn komunikat_zmian(zmienione: &[String]) -> String {
     format!(
-        "UWAGA: na telefonie zostały zmienione ustawienia, których nie przywróciłem: {}. Powiedz o tym właścicielowi; przywróci je `urzadzenie.py przywroc`, gdy telefon znów odpowiada (albo `jarvo android off`), a w ostateczności właściciel w ustawieniach telefonu.",
+        "UWAGA: na telefonie zostały zmienione ustawienia, których nie przywróciłem: {}. Powiedz o tym właścicielowi; przywróci je `jarvo skrypt urzadzenie przywroc`, gdy telefon znów odpowiada (albo `jarvo android off`), a w ostateczności właściciel w ustawieniach telefonu.",
         zmienione.join(", ")
     )
 }
@@ -2901,19 +2901,19 @@ mod testy {
 
     #[test]
     fn parser_pomoc_i_bledy() {
-        let pomoc = parsuj(&["--help".to_owned()], "urzadzenie.py");
+        let pomoc = parsuj(&["--help".to_owned()], "jarvo skrypt urzadzenie");
         match pomoc {
-            WynikParsowania::Pomoc(t) => assert!(t.starts_with("usage: urzadzenie.py")),
+            WynikParsowania::Pomoc(t) => assert!(t.starts_with("usage: jarvo skrypt urzadzenie")),
             inne => panic!("oczekiwano pomocy: {inne:?}"),
         }
-        let blad = parsuj(&["nieznane".to_owned()], "urzadzenie.py");
+        let blad = parsuj(&["nieznane".to_owned()], "jarvo skrypt urzadzenie");
         match blad {
             WynikParsowania::Blad(t) => {
                 assert!(t.contains("argument cmd: invalid choice: 'nieznane'"));
             }
             inne => panic!("oczekiwano błędu: {inne:?}"),
         }
-        let blad = parsuj(&["wrogie".to_owned(), "a".to_owned()], "urzadzenie.py");
+        let blad = parsuj(&["wrogie".to_owned(), "a".to_owned()], "jarvo skrypt urzadzenie");
         match blad {
             WynikParsowania::Blad(t) => {
                 assert!(t.contains("the following arguments are required: outdir"));
@@ -2922,7 +2922,7 @@ mod testy {
         }
         let logi = parsuj(
             &["logi".to_owned(), "--linie".to_owned(), "x".to_owned()],
-            "urzadzenie.py",
+            "jarvo skrypt urzadzenie",
         );
         match logi {
             WynikParsowania::Blad(t) => assert!(t.contains("invalid int value: 'x'")),

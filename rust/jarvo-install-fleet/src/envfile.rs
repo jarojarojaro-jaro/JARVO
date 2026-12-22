@@ -98,7 +98,7 @@ pub fn tylko_dla_wlasciciela(plik: &Path) -> Result<(), Blad> {
     przenosne::chron(plik, Some(false))
 }
 
-/// `merge_env.py`: scalenie sekretów z pliku źródłowego do docelowego `.env`; zwraca linie wyjścia pomocnika.
+/// `jarvo skrypt merge_env`: scalenie sekretów z pliku źródłowego do docelowego `.env`; zwraca linie wyjścia pomocnika.
 pub fn merge_env(src: &Path, dst: &Path, tylko: &[String]) -> Result<Vec<String>, Blad> {
     let zrodlo = parse_env_surowe(src)?;
     let mut lines: Vec<String> = if dst.exists() {
@@ -382,7 +382,7 @@ fn sync(home: &Path, nadpisz: &HashSet<String>) -> Result<usize, Blad> {
     Ok(ile)
 }
 
-/// `share_keys.py` (bez trybu `--watch`): wspólne klucze z głównego `.env` do profili; zwraca liczbę profili.
+/// `jarvo skrypt share_keys` (bez trybu `--watch`): wspólne klucze z głównego `.env` do profili; zwraca liczbę profili.
 pub fn share_keys(home: &Path, nadpisz: &HashSet<String>) -> Result<usize, Blad> {
     sync(home, nadpisz)
 }

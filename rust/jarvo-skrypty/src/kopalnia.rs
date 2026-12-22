@@ -1,4 +1,4 @@
-//! Natywne wejście `kopalnia.py`: materiał do porannego briefu (gotowy moduł rdzenia `profiles_kopalnia`).
+//! Natywne wejście `jarvo skrypt kopalnia`: materiał do porannego briefu (gotowy moduł rdzenia `profiles_kopalnia`).
 //!
 //! Implementuje traity `profiles_kopalnia::Sciezki` i `Briefy` bez Pythona: katalogi z `profiles__sciezki`,
 //! sesje zwykłych rozmów z `profiles__sciezki::sesje_zwyklej_rozmowy` i wzorzec wiersza briefu z `profiles_briefy`.
@@ -88,7 +88,7 @@ impl rdzen::Briefy for Briefy {
     }
 }
 
-/// Uruchamia `kopalnia.py` z argumentami bez nazwy skryptu (`sys.argv[1:]`).
+/// Uruchamia `jarvo skrypt kopalnia` z argumentami bez nazwy skryptu (`sys.argv[1:]`).
 pub fn uruchom(_argv: &[String]) -> i32 {
     let sciezki = Sciezki;
     let briefy = Briefy;

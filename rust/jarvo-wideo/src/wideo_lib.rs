@@ -1341,7 +1341,7 @@ pub struct Word {
     pub start: f64,
     pub end: f64,
     pub text: String,
-    /// Po tym słowie kończy się grupa napisów (`|` i koniec linii w `film.py narracja`).
+    /// Po tym słowie kończy się grupa napisów (`|` i koniec linii w `jarvo skrypt film narracja`).
     pub podzial: bool,
 }
 

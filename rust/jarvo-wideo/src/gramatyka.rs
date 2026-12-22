@@ -1,4 +1,4 @@
-//! `gramatyka.py`: gramatyki explainera — odcinek animacji do filmu z lektorem z jednego pliku spec (JSON),
+//! `jarvo skrypt gramatyka`: gramatyki explainera — odcinek animacji do filmu z lektorem z jednego pliku spec (JSON),
 //! silnikiem kanwy huashu-art-motion, renderem i kontrolą Jarva. Port 1:1 bez Pythona i PyO3.
 
 use std::path::{Path, PathBuf};
@@ -278,7 +278,7 @@ fn chwila(wartosc: Option<&Value>, os_: Option<&Value>, co: &str, bledy: &mut Ve
         if let Value::String(s) = v {
             let Some(os_) = os_ else {
                 bledy.push(format!(
-                    "`{co}`: „{s}” to chwila lektora, a nie ma os_czasu.json (film.py narracja, `os` albo --os)"
+                    "`{co}`: „{s}” to chwila lektora, a nie ma os_czasu.json (jarvo skrypt film narracja, `os` albo --os)"
                 ));
                 return None;
             };
@@ -517,7 +517,7 @@ fn rozwiaz(spec: &Value, plik: &Path, os_cli: Option<&str>, fakty_cli: Option<&s
         if qm.contains_key("slowo") {
             if os_.is_none() {
                 bledy.push(format!(
-                    "{etyk}: `slowo` bez os_czasu.json (film.py narracja … --os, `os` w spec albo --os)"
+                    "{etyk}: `slowo` bez os_czasu.json (jarvo skrypt film narracja … --os, `os` w spec albo --os)"
                 ));
             } else {
                 let nth_raw = qm.get("nth").cloned().unwrap_or_else(|| json!(1));
@@ -953,7 +953,7 @@ fn strona(plik: &Path, r: &mut Map<String, Value>, alfa: bool) -> Result<PathBuf
         .collect();
     let dane = js(&Value::Object(spec.clone()));
     let html = format!(
-        "<!doctype html>\n<html lang=\"pl\"><head><meta charset=\"utf-8\"><title>{tytul}</title>\n<!-- gramatyka.py strona: zrobiona ze spec {spec}; nie edytuj, popraw spec i zrób stronę od nowa -->\n<style>html,body{{margin:0;background:{tlo};overflow:hidden}}canvas{{display:block}}#ui{{display:none}}</style></head>\n<body><canvas id=\"c\" width=\"{w}\" height=\"{h}\"></canvas>\n<div id=\"ui\"><input id=\"scrub\" type=\"range\"><span id=\"tt\"></span></div>\n{skrypty}\n<script src=\"/_lib/jarvo/huashu_pl.js\"></script>\n<script>\n{dodatki}window.CLIP_SPEC = {dane};\n</script>\n<script src=\"/_lib/huashu/clip.js\"></script>\n</body></html>\n",
+        "<!doctype html>\n<html lang=\"pl\"><head><meta charset=\"utf-8\"><title>{tytul}</title>\n<!-- jarvo skrypt gramatyka strona: zrobiona ze spec {spec}; nie edytuj, popraw spec i zrób stronę od nowa -->\n<style>html,body{{margin:0;background:{tlo};overflow:hidden}}canvas{{display:block}}#ui{{display:none}}</style></head>\n<body><canvas id=\"c\" width=\"{w}\" height=\"{h}\"></canvas>\n<div id=\"ui\"><input id=\"scrub\" type=\"range\"><span id=\"tt\"></span></div>\n{skrypty}\n<script src=\"/_lib/jarvo/huashu_pl.js\"></script>\n<script>\n{dodatki}window.CLIP_SPEC = {dane};\n</script>\n<script src=\"/_lib/huashu/clip.js\"></script>\n</body></html>\n",
         tytul = tytul,
         spec = plik
             .file_name()
@@ -1143,8 +1143,8 @@ fn cmd_szablon(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         "dalej".to_owned(),
         json!([
             "teksty po polsku; cue przypnij do słów lektora: \"slowo\" (+ \"nth\", \"offset\") zamiast \"at\"",
-            format!("gramatyka.py sprawdz {out_s}"),
-            format!("gramatyka.py render {out_s} --klatki 0.5,2,4"),
+            format!("jarvo skrypt gramatyka sprawdz {out_s}"),
+            format!("jarvo skrypt gramatyka render {out_s} --klatki 0.5,2,4"),
         ]),
     );
     println!("{}", fjson::dumps(&Value::Object(odp), false, false, Some(1)));

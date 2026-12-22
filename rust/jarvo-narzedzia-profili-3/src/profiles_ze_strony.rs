@@ -17,10 +17,10 @@ use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, wartosc_cyfry};
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::zloz;
 
-/// Opis modułu i pomoc główna CLI, dokładnie jak w oryginalnym `ze_strony.py`.
+/// Opis modułu i pomoc główna CLI, dokładnie jak w oryginalnym `jarvo skrypt ze_strony`.
 pub const OPIS: &str = "Strona firmy → plan aplikacji: treści, dane firmy, sygnały funkcji i funkcje natywne, które dadzą więcej niż strona.
 
-    ze_strony.py analizuj <url> [--strony 12] [--out out/ze-strony/<domena>]
+    jarvo skrypt ze_strony analizuj <url> [--strony 12] [--out out/ze-strony/<domena>]
 
 Czyta stronę główną i do `--strony` podstron z menu (ten sam host, robots.txt, pauzy jak w audycie): nazwę, opis,
 logo, kolor marki (meta `theme-color`, manifest, CSS), kontakt (telefon, e-mail, adres, godziny z JSON-LD),
@@ -31,8 +31,8 @@ klienta, menu / cennik z cenami, blog, wydarzenia, dojazd. Z sygnałów robi pro
 Wynik w `--out`:
 - `ze-strony.json` (wszystko, z adresem źródła przy każdej informacji);
 - `PLAN-ZE-STRONY.md` (dla właściciela i agenta: ekrany, funkcje natywne, ryzyko 4.2, prace dla Weba);
-- `aplikacja.yaml` (dla `aplikacja.py nowa`);
-- `zgodnosc.yaml` (dla `zgodnosc.py`; powody uprawnień z JARVO-TODO, bo pisze je człowiek albo agent, nie heurystyka);
+- `aplikacja.yaml` (dla `jarvo skrypt aplikacja nowa`);
+- `zgodnosc.yaml` (dla `jarvo skrypt zgodnosc`; powody uprawnień z JARVO-TODO, bo pisze je człowiek albo agent, nie heurystyka);
 - `tresci.json` (pozycje oferty z cenami do zasiania ekranów).
 
 Mniej niż 3 funkcje natywne z mocnym sygnałem = ryzyko odrzucenia za „przepakowaną stronę” (Apple 4.2): plan każe
@@ -2420,7 +2420,7 @@ pub fn aplikacja_yaml(r: &Value) -> Result<String, Blad> {
     let brak_email = brak(emaile, "e-mail firmy, wymagany przez sklepy i RODO (od właściciela)");
     let brak_telefon = brak(telefony, "telefon firmy (od właściciela)");
     Ok(format!(
-        r#"# Z `ze_strony.py analizuj {url}` ({data}): sprawdź każde pole, zanim powstanie aplikacja.
+        r#"# Z `jarvo skrypt ze_strony analizuj {url}` ({data}): sprawdź każde pole, zanim powstanie aplikacja.
 nazwa: {nazwa_q}
 slug: {slug}
 bundle: {bundle}                  # nie do zmiany po pierwszym wgraniu
@@ -2486,7 +2486,7 @@ pub fn zgodnosc_yaml(r: &Value) -> Result<String, Blad> {
     );
     let data = tekst_pythona(pole(r, "data")?);
     Ok(format!(
-        r#"# Szkic profilu zgodności z `ze_strony.py` ({data}): decyzje należą do właściciela, sprawdź każde pole.
+        r#"# Szkic profilu zgodności z `jarvo skrypt ze_strony` ({data}): decyzje należą do właściciela, sprawdź każde pole.
 logowanie: []                 # konto tylko, gdy funkcja go naprawdę wymaga (Apple 5.1.1(v): katalog bez logowania)
 platnosci: {platnosci_json}
 tresci_uzytkownikow: false
@@ -2644,7 +2644,7 @@ pub fn plan_md(r: &Value) -> Result<String, Blad> {
     l.push(String::new());
     l.push("## Dalej".to_owned());
     l.push("1. Właściciel potwierdza funkcje (★) i ekrany; powody uprawnień w `zgodnosc.yaml`.".to_owned());
-    l.push("2. `zgodnosc.py` → `aplikacja.py nowa <katalog> --aplikacja aplikacja.yaml --zgodnosc zgodnosc.yaml --logo …`.".to_owned());
+    l.push("2. `jarvo skrypt zgodnosc` → `jarvo skrypt aplikacja nowa <katalog> --aplikacja aplikacja.yaml --zgodnosc zgodnosc.yaml --logo …`.".to_owned());
     l.push("3. Ekrany z planu, treści z `tresci.json`, potem bramka i pakiet do sklepów.".to_owned());
     if let Some(Value::Array(bledy)) = r.get("bledy")
         && !bledy.is_empty()
@@ -3336,7 +3336,7 @@ mod testy {
                 "--str".to_owned(),
                 "0".to_owned(),
             ],
-            "ze_strony.py",
+            "jarvo skrypt ze_strony",
         )
         .unwrap()
         .unwrap();
@@ -3357,7 +3357,7 @@ mod testy {
                 "--out".to_owned(),
                 "-1".to_owned(),
             ],
-            "ze_strony.py",
+            "jarvo skrypt ze_strony",
         )
         .unwrap()
         .unwrap();
@@ -3370,10 +3370,10 @@ mod testy {
                 "--out".to_owned(),
                 "-x".to_owned(),
             ],
-            "ze_strony.py",
+            "jarvo skrypt ze_strony",
         )
         .unwrap_err();
-        assert!(blad.contains("ze_strony.py analizuj: error: argument --out: expected one argument"));
+        assert!(blad.contains("jarvo skrypt ze_strony analizuj: error: argument --out: expected one argument"));
         let blad = parsuj_argv(
             &[
                 "analizuj".to_owned(),
@@ -3381,7 +3381,7 @@ mod testy {
                 "--str".to_owned(),
                 "-x".to_owned(),
             ],
-            "ze_strony.py",
+            "jarvo skrypt ze_strony",
         )
         .unwrap_err();
         assert!(blad.contains("argument --strony: expected one argument"));
@@ -3391,18 +3391,20 @@ mod testy {
                 "https://x.pl".to_owned(),
                 "--strony=-x".to_owned(),
             ],
-            "ze_strony.py",
+            "jarvo skrypt ze_strony",
         )
         .unwrap_err();
         assert!(blad.contains("argument --strony: invalid int value: '-x'"));
-        let pomoc = parsuj_argv(&["--he".to_owned()], "ze_strony.py").unwrap().unwrap_err();
-        assert!(pomoc.starts_with("usage: ze_strony.py [-h] {analizuj} ..."));
+        let pomoc = parsuj_argv(&["--he".to_owned()], "jarvo skrypt ze_strony")
+            .unwrap()
+            .unwrap_err();
+        assert!(pomoc.starts_with("usage: jarvo skrypt ze_strony [-h] {analizuj} ..."));
         let blad = parsuj_argv(
             &["analizuj".to_owned(), "https://x.pl".to_owned(), "--foo".to_owned()],
-            "ze_strony.py",
+            "jarvo skrypt ze_strony",
         )
         .unwrap_err();
-        assert!(blad.starts_with("usage: ze_strony.py [-h] {analizuj} ..."));
+        assert!(blad.starts_with("usage: jarvo skrypt ze_strony [-h] {analizuj} ..."));
         assert!(blad.contains("unrecognized arguments: --foo"));
         assert_eq!(parsuj_int_python(" 1_0 "), Some(10));
         assert_eq!(parsuj_int_python("+5"), Some(5));

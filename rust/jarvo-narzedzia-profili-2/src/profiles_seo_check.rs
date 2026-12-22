@@ -4043,15 +4043,16 @@ mod testy {
         assert!(matches!(wynik, WynikMain::BladArgumentow(t) if t.contains("podaj adres albo plik .html")));
         let wynik = main_z_pobieraniem(
             &["--dir".to_owned(), "/nie-ma-takiego".to_owned()],
-            "seo_check.py",
+            "jarvo skrypt seo_check",
             &mut puste,
             &mut brak,
         )
         .unwrap();
         assert!(matches!(wynik, WynikMain::BladArgumentow(t) if t.contains("nie jest katalogiem")));
-        let wynik = main_z_pobieraniem(&["--help".to_owned()], "seo_check.py", &mut puste, &mut brak).unwrap();
+        let wynik =
+            main_z_pobieraniem(&["--help".to_owned()], "jarvo skrypt seo_check", &mut puste, &mut brak).unwrap();
         assert!(
-            matches!(wynik, WynikMain::Pomoc(t) if t.contains("usage: seo_check.py") && t.contains("Kontrola SEO"))
+            matches!(wynik, WynikMain::Pomoc(t) if t.contains("usage: jarvo skrypt seo_check") && t.contains("Kontrola SEO"))
         );
 
         let mut fake = FakePobieranie {
@@ -4064,7 +4065,7 @@ mod testy {
         };
         let wynik = main_z_pobieraniem(
             &["https://nova.example/brak".to_owned()],
-            "seo_check.py",
+            "jarvo skrypt seo_check",
             &mut fake,
             &mut brak,
         )

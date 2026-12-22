@@ -1,4 +1,4 @@
-//! Natywne wejście `poczekalnia.py`: poczekalnia skilli floty (lista, zatwierdzenie, odrzucenie).
+//! Natywne wejście `jarvo skrypt poczekalnia`: poczekalnia skilli floty (lista, zatwierdzenie, odrzucenie).
 //!
 //! Logika z `jarvo skrypt poczekalnia` (wyrocznia 0a30e08f): odcisk SHA-256 wersji zmiany, skan treści
 //! przez `jarvo_build::skan::skanuj_tekst`, brama `skills.write_approval` z `config.yaml` i log decyzji w
@@ -484,7 +484,7 @@ fn podsumuj_z(dane: &Path, teraz: Option<f64>) -> Result<Value, Blad> {
 }
 
 /// Port `poczekalnia.podsumuj` z `jarvo skrypt poczekalnia`: wpisy poczekalni skilli i profile
-/// z wyłączoną bramą (`skills.write_approval`). Skan treści idzie tym samym `jarvo_build::skan` co `skan_skilli.py`.
+/// z wyłączoną bramą (`skills.write_approval`). Skan treści idzie tym samym `jarvo_build::skan` co `jarvo skrypt skan_skilli`.
 pub fn podsumuj(dane: &std::path::Path) -> Result<serde_json::Value, jarvo_fundament::Blad> {
     podsumuj_z(dane, None)
 }
@@ -832,14 +832,14 @@ fn akcja_opcji(
 
 fn schemat_argumentow() -> Value {
     let lista = podparser(
-        "poczekalnia.py lista",
+        "jarvo skrypt poczekalnia lista",
         vec![json!({
             "tytul": "options",
             "akcje": [akcja_pomocy(), akcja_flaga(&["--json"], "json")]
         })],
     );
     let zatwierdz = podparser(
-        "poczekalnia.py zatwierdz",
+        "jarvo skrypt poczekalnia zatwierdz",
         vec![
             json!({
                 "tytul": "positional arguments",
@@ -855,7 +855,7 @@ fn schemat_argumentow() -> Value {
         ],
     );
     let odrzuc = podparser(
-        "poczekalnia.py odrzuc",
+        "jarvo skrypt poczekalnia odrzuc",
         vec![
             json!({
                 "tytul": "positional arguments",
@@ -879,7 +879,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "poczekalnia.py",
+        "prog": "jarvo skrypt poczekalnia",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],
@@ -921,7 +921,7 @@ fn schemat_argumentow() -> Value {
     })
 }
 
-/// Uruchamia `poczekalnia.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt poczekalnia` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,

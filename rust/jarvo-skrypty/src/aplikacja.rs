@@ -1,8 +1,8 @@
-//! Natywne wejście skryptu `aplikacja.py` (profil `jarvo-mobile`).
+//! Natywne wejście `jarvo skrypt aplikacja` (profil `jarvo-mobile`).
 //!
 //! Logika, parser argumentów, paleta, kontrola i eksport są w `jarvo_narzedzia::profiles_aplikacja`; tutaj
 //! implementujemy jego cechę `Zaleznosci` na gotowych modułach rdzenia (`profiles_mobile_lib`, `profiles_paczki`
-//! oraz port profilu zgodności z `zgodnosc.py`), bez PyO3 i bez wywoływania Pythona. Wypisujemy te same teksty
+//! oraz port profilu zgodności z `jarvo skrypt zgodnosc`), bez PyO3 i bez wywoływania Pythona. Wypisujemy te same teksty
 //! na stdout i stderr oraz zwracamy kod wyjścia jak `sys.exit(main())` w Pythonie.
 
 use crate::ios_ci::{katalog_skryptow, wypisz};
@@ -272,7 +272,7 @@ impl rdzen::Zaleznosci for ZaleznosciNatywne {
     }
 }
 
-// ------------------------------------------------------------------ profil zgodności (`zgodnosc.py`)
+// ------------------------------------------------------------------ profil zgodności (`jarvo skrypt zgodnosc`)
 
 mod zgodnosc {
     use super::*;
@@ -1676,11 +1676,11 @@ fn wypisz_blad(blad: &BladAplikacji) {
     }
 }
 
-/// Uruchamia `aplikacja.py` z argumentami `argv` (bez nazwy skryptu); `prog` to `aplikacja.py`.
+/// Uruchamia `jarvo skrypt aplikacja` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt aplikacja`.
 pub fn uruchom(argv: &[String]) -> i32 {
     let mut zaleznosci = ZaleznosciNatywne::nowe();
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
-    match rdzen::main("aplikacja.py", argv, &mut zaleznosci, &mut przerwanie) {
+    match rdzen::main("jarvo skrypt aplikacja", argv, &mut zaleznosci, &mut przerwanie) {
         Ok(WynikCli::Kod {
             kod,
             wyjscie,

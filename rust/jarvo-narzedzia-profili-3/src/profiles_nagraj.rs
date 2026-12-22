@@ -64,12 +64,12 @@ pub const PLIK_FILMU: &str = "film.mp4";
 
 const OPIS_MODULU: &str = r#"Film z pracy na ekranie Komputera Jarva: krótkie segmenty tylko z kroków, które działają, i film z szybkimi cięciami.
 
-    nagraj.py start "<opis kroku>"     # nagrywa jeden krok (najwyżej MAKS_SEGMENT s); poprzedni segment zamyka
-    nagraj.py stop                     # koniec kroku: segment udany (chyba że strażnik już zamknął go jako nieudany)
-    nagraj.py stop --nieudany          # koniec kroku, który nie wyszedł: segment nie trafi do filmu
-    nagraj.py film [--wyjscie P.mp4]   # film.mp4 tylko z udanych segmentów, każdy przyspieszony do MAKS_UJECIE s
-    nagraj.py stan                     # segmenty i ich stan (JSON)
-    nagraj.py wyczysc [--z-filmem]     # po wysłaniu filmu: usuwa robocze nagrania (i film z --z-filmem)
+    jarvo skrypt nagraj start "<opis kroku>"     # nagrywa jeden krok (najwyżej MAKS_SEGMENT s); poprzedni segment zamyka
+    jarvo skrypt nagraj stop                     # koniec kroku: segment udany (chyba że strażnik już zamknął go jako nieudany)
+    jarvo skrypt nagraj stop --nieudany          # koniec kroku, który nie wyszedł: segment nie trafi do filmu
+    jarvo skrypt nagraj film [--wyjscie P.mp4]   # film.mp4 tylko z udanych segmentów, każdy przyspieszony do MAKS_UJECIE s
+    jarvo skrypt nagraj stan                     # segmenty i ich stan (JSON)
+    jarvo skrypt nagraj wyczysc [--z-filmem]     # po wysłaniu filmu: usuwa robocze nagrania (i film z --z-filmem)
 
 Wszystkie polecenia przyjmują `--katalog` (domyślnie `out/nagranie` w bieżącym katalogu) i piszą JSON na stdout;
 błąd to `{"ok": false, "blad": …}` i kod wyjścia 1.
@@ -2424,7 +2424,7 @@ mod testy {
         let skrypt = Path::new("/x/nagraj.py");
         let pomoc = main_z_przerwaniem(
             &["--help".to_owned()],
-            "nagraj.py",
+            "jarvo skrypt nagraj",
             &[python, skrypt],
             &mut zegar,
             &mut brak,
@@ -2435,20 +2435,26 @@ mod testy {
         assert!(
             pomoc
                 .stdout
-                .starts_with("usage: nagraj.py [-h] {start,stop,film,stan,wyczysc} ...\n\n")
+                .starts_with("usage: jarvo skrypt nagraj [-h] {start,stop,film,stan,wyczysc} ...\n\n")
         );
         assert!(
             pomoc
                 .stdout
                 .ends_with("  -h, --help            show this help message and exit\n")
         );
-        let blad =
-            main_z_przerwaniem(&["x".to_owned()], "nagraj.py", &[python, skrypt], &mut zegar, &mut brak).unwrap();
+        let blad = main_z_przerwaniem(
+            &["x".to_owned()],
+            "jarvo skrypt nagraj",
+            &[python, skrypt],
+            &mut zegar,
+            &mut brak,
+        )
+        .unwrap();
         assert_eq!(blad.kod, 2);
         assert!(blad.stderr.contains("invalid choice: 'x'"));
         let stan = main_z_przerwaniem(
             &["stan".to_owned(), "--katalog".to_owned(), tekst_sciezki(&katalog)],
-            "nagraj.py",
+            "jarvo skrypt nagraj",
             &[python, skrypt],
             &mut zegar,
             &mut brak,

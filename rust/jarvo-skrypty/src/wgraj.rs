@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `wgraj.py` (profil `jarvo`).
+//! Natywne wejście `jarvo skrypt wgraj` (profil `jarvo`).
 //!
 //! Logika wgrywania stron jest w `jarvo_narzedzia::profiles_wgraj`; natywne połączenie SSH
 //! (`PolaczenieSSH`) jest w rdzeniu. Tutaj tylko wypisanie tych samych tekstów na stdout
@@ -22,7 +22,7 @@ fn wypisz_blad(blad: &Blad) {
     );
 }
 
-/// Uruchamia `wgraj.py` z argumentami `argv` (bez nazwy skryptu); `prog` to `wgraj.py`.
+/// Uruchamia `jarvo skrypt wgraj` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt wgraj`.
 pub fn uruchom(argv: &[String]) -> i32 {
     let env = Proces;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };

@@ -480,7 +480,7 @@ pub fn gi_dostepne(env: &Value) -> bool {
 }
 
 /// Prawdziwy warunek dostępności nowego silnika `jarvo skrypt silnik` (bez dotykania ekranu `:0`,
-/// bez wymagania `/usr/bin/python3` ani `silnik.py`).
+/// bez wymagania `/usr/bin/python3` ani `jarvo skrypt silnik`).
 pub fn dostepny(binarka: &str, env: &Value) -> bool {
     if !cfg!(target_os = "linux") {
         return false;

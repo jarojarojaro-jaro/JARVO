@@ -30,9 +30,9 @@ use unicode_normalization::UnicodeNormalization;
 pub const DOC: &str = r##"Lista kontrolna przed wysłaniem do App Store i Google Play: 44 punkty z docs/MOBILE.md §8, każdy z dowodem,
 najmniejszą poprawką i podstawą (numer wytycznej albo zasada sklepu).
 
-    sklep_check.py <app> [--aab plik.aab] [--ipa plik.ipa] [--apk plik.apk] [--zgodnosc zgodnosc.yaml]
+    jarvo skrypt sklep_check <app> [--aab plik.aab] [--ipa plik.ipa] [--apk plik.apk] [--zgodnosc zgodnosc.yaml]
                    [--bez-sieci] [--json]
-    sklep_check.py potwierdz <app> <nr> --kto właściciel --uwaga "…"     # punkt pół / ręczny sprawdzony przez człowieka
+    jarvo skrypt sklep_check potwierdz <app> <nr> --kto właściciel --uwaga "…"     # punkt pół / ręczny sprawdzony przez człowieka
 
 Czyta to, co sklepy faktycznie dostaną:
 - konfigurację po wtyczkach (`npx expo config --type introspect`: Info.plist i uprawnienia Androida bez prebuilda;
@@ -2705,7 +2705,7 @@ pub fn p4<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> {
             4,
             "blad",
             zle.join("; "),
-            "ustaw bundle w out/aplikacja.yaml (odwrotna domena firmy) i `aplikacja.py ustaw`; po pierwszym wgraniu zmiana jest niemożliwa",
+            "ustaw bundle w out/aplikacja.yaml (odwrotna domena firmy) i `jarvo skrypt aplikacja ustaw`; po pierwszym wgraniu zmiana jest niemożliwa",
         ));
     }
     Ok(Wynik::nowy(4, "ok", format!("iOS {ios}, Android {android}"), ""))
@@ -3110,8 +3110,8 @@ pub fn p10<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z, sprawdz: Option<&Value>) ->
         return Ok(Wynik::nowy(
             10,
             "?",
-            "brak wyników `aplikacja.py sprawdz` (out/jakosc/sprawdz.json)",
-            "uruchom `aplikacja.py sprawdz <app>`",
+            "brak wyników `jarvo skrypt aplikacja sprawdz` (out/jakosc/sprawdz.json)",
+            "uruchom `jarvo skrypt aplikacja sprawdz <app>`",
         ));
     }
     let mut zle = Vec::new();
@@ -3141,7 +3141,7 @@ pub fn p10<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z, sprawdz: Option<&Value>) ->
             10,
             "?",
             format!("kontrole {} nie uruchomione (bez sieci?)", braki.join(", ")),
-            "`aplikacja.py sprawdz` z siecią",
+            "`jarvo skrypt aplikacja sprawdz` z siecią",
         ));
     }
     Ok(Wynik::nowy(
@@ -3168,7 +3168,7 @@ pub fn p11<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
             11,
             "blad",
             format!("brak opisu: {}", braki.join(", ")),
-            "uprawnienie w profilu zgodności z polskim powodem, `aplikacja.py ustaw`",
+            "uprawnienie w profilu zgodności z polskim powodem, `jarvo skrypt aplikacja ustaw`",
         ));
     }
     let mut opisane: Vec<String> = plist
@@ -3427,7 +3427,7 @@ pub fn p16<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
                 "manifest prywatności dołącza Expo przy buildzie (moduły SDK mają własne); ios.privacyManifests w konfiguracji: {}; potwierdzi IPA",
                 if prawda(&dodatkowe) { "tak" } else { "nie" }
             ),
-            "sprawdź na IPA (out/build/*.ipa): `sklep_check.py --ipa`",
+            "sprawdź na IPA (out/build/*.ipa): `jarvo skrypt sklep_check --ipa`",
         ));
     }
     let ipa = ctx.build("ipa").unwrap();
@@ -3925,7 +3925,7 @@ pub fn p25<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
     }
     let haslo_env = std::env::var("JARVO_DEMO_HASLO").ok();
     if prawda(r.get("demoPassword").unwrap_or(&NULL)) {
-        zle.push("hasło demo w store.config.json: plik jest w repo aplikacji (bywa publiczne dla darmowego CI iOS); hasło tylko w JARVO_DEMO_HASLO (.env profilu), wstawia je `wydanie.py karta` na czas wysyłki".to_owned());
+        zle.push("hasło demo w store.config.json: plik jest w repo aplikacji (bywa publiczne dla darmowego CI iOS); hasło tylko w JARVO_DEMO_HASLO (.env profilu), wstawia je `jarvo skrypt wydanie karta` na czas wysyłki".to_owned());
     } else if haslo_env.as_deref().is_none_or(str::is_empty) {
         zle.push("brak hasła demo: JARVO_DEMO_HASLO w .env profilu (wpisuje właściciel, nie w czacie)".to_owned());
     }
@@ -4560,7 +4560,7 @@ pub fn p34<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
             34,
             "blad",
             zle.join("; "),
-            "`aplikacja.py ustaw` (ikony.cjs: z logo albo inicjałów, bez alfy)",
+            "`jarvo skrypt aplikacja ustaw` (ikony.cjs: z logo albo inicjałów, bez alfy)",
         ));
     }
     dowody.push("ikona adaptacyjna (3 warstwy)".to_owned());
@@ -4613,7 +4613,12 @@ pub fn p35<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
         }
     }
     if !zle.is_empty() {
-        return Ok(Wynik::nowy(35, "blad", zle.join("; "), "`pakiet.py grafiki <app>`"));
+        return Ok(Wynik::nowy(
+            35,
+            "blad",
+            zle.join("; "),
+            "`jarvo skrypt pakiet grafiki <app>`",
+        ));
     }
     Ok(Wynik::nowy(35, "ok", dowody.join(", "), ""))
 }
@@ -4705,7 +4710,7 @@ pub fn p36<Z: Zaleznosci>(ctx: &Kontekst, z: &mut Z) -> Result<Wynik, Z::Blad> {
             36,
             "blad",
             zle.iter().take(8).cloned().collect::<Vec<_>>().join("; "),
-            "`pakiet.py zrzuty <app>` (kompozycja w dokładnych wymiarach, bez alfy)",
+            "`jarvo skrypt pakiet zrzuty <app>` (kompozycja w dokładnych wymiarach, bez alfy)",
         ));
     }
     Ok(Wynik::nowy(36, "ok", dowody.join(", "), ""))
@@ -4835,7 +4840,7 @@ pub fn p39<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
             39,
             "blad",
             "brak metadanych (store.config.json, out/sklep/google/pl-PL/)",
-            "`pakiet.py szkic <app>`, teksty od Studia",
+            "`jarvo skrypt pakiet szkic <app>`, teksty od Studia",
         ));
     }
     if !zle.is_empty() {
@@ -4876,7 +4881,7 @@ pub fn p40<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
             40,
             "blad",
             "brak słów kluczowych App Store (apple.info.pl-PL.keywords)",
-            "`pakiet.py szkic`, słowa od Studia",
+            "`jarvo skrypt pakiet szkic`, słowa od Studia",
         ));
     }
     let lista: Vec<String> = match &slowa {
@@ -5024,7 +5029,12 @@ pub fn p42<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
         zle.push("aplikacja bez polskiej lokalizacji (CFBundleDevelopmentRegion / locales.pl)".to_owned());
     }
     if !zle.is_empty() {
-        return Ok(Wynik::nowy(42, "blad", zle.join("; "), "`pakiet.py szkic <app>`"));
+        return Ok(Wynik::nowy(
+            42,
+            "blad",
+            zle.join("; "),
+            "`jarvo skrypt pakiet szkic <app>`",
+        ));
     }
     let tytul_apple = pole(&ctx.apple_pl, "title")
         .map(tekst)
@@ -5074,7 +5084,7 @@ pub fn p44<Z: Zaleznosci>(ctx: &Kontekst, _z: &mut Z) -> Result<Wynik, Z::Blad> 
             44,
             "blad",
             zle.join("; "),
-            "`pakiet.py szkic` daje szablon notatek; uzupełnij ścieżkę testu konkretnej wersji",
+            "`jarvo skrypt pakiet szkic` daje szablon notatek; uzupełnij ścieżkę testu konkretnej wersji",
         ));
     }
     Ok(Wynik::nowy(
@@ -5443,7 +5453,7 @@ pub fn raport_md<Z: Zaleznosci>(r: &Value, z: &mut Z) -> Result<String, Z::Blad>
         }
         l.push(String::new());
     }
-    l.push("✓ zaliczone · ✗ błąd · ? do oceny człowieka · ☐ punkt dla właściciela w konsoli sklepu. Potwierdzenie: `sklep_check.py potwierdz <app> <nr> --kto … --uwaga …`.".to_owned());
+    l.push("✓ zaliczone · ✗ błąd · ? do oceny człowieka · ☐ punkt dla właściciela w konsoli sklepu. Potwierdzenie: `jarvo skrypt sklep_check potwierdz <app> <nr> --kto … --uwaga …`.".to_owned());
     Ok(format!("{}\n", l.join("\n")))
 }
 
@@ -5628,7 +5638,7 @@ fn akcja_pomocy() -> Value {
     )
 }
 
-/// Schemat argparse `sklep_check.py` dla `jarvo_argumenty::parsuj_skrypt` (jak `parser.json`).
+/// Schemat argparse `jarvo skrypt sklep_check` dla `jarvo_argumenty::parsuj_skrypt` (jak `parser.json`).
 pub fn schemat_argumentow(prog: &str) -> Value {
     let opcje = [
         akcja_pomocy(),
@@ -5683,7 +5693,7 @@ pub fn schemat_argumentow(prog: &str) -> Value {
     })
 }
 
-/// Schemat argparse `sklep_check.py potwierdz` dla `jarvo_argumenty::parsuj_skrypt`.
+/// Schemat argparse `jarvo skrypt sklep_check potwierdz` dla `jarvo_argumenty::parsuj_skrypt`.
 pub fn schemat_potwierdz() -> Value {
     let wybory = Value::Array((1..=44).map(|n| Value::Number(n.into())).collect());
     let opcje = [
@@ -5693,7 +5703,7 @@ pub fn schemat_potwierdz() -> Value {
     ];
     serde_json::json!({
         "skrypt": true,
-        "prog": "sklep_check.py potwierdz",
+        "prog": "jarvo skrypt sklep_check potwierdz",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],

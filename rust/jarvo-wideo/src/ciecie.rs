@@ -1,4 +1,4 @@
-//! `ciecie.py`: cięcie nagrania mowy jako lista decyzji (edl.json) — cisza, duble, wtrącenia, edycja przez tekst,
+//! `jarvo skrypt ciecie`: cięcie nagrania mowy jako lista decyzji (edl.json) — cisza, duble, wtrącenia, edycja przez tekst,
 //! złożenie, projekt edytora i kontrola. Bez Pythona i PyO3.
 
 use crate::montaz::{mmss, tekst_opt, tekst_wymagany, utworz_rodzica};
@@ -1290,7 +1290,7 @@ pub(crate) fn sprawdz(edl: &Dane, film: &Path) -> Result<Dane, BladSkryptu> {
             if (2.0..12.0).contains(&skok) && skok >= 2.5 * f64::max(tlo, 0.5) {
                 jump_n += 1;
                 uwagi.push(Dane::Str(format!(
-                    "jump cut: ten sam kadr z przeskokiem (różnica {}, tło {}): przykryj zbliżeniem (projekt.py kadr <id> --wypelnij --zoom 1.15) albo przebitką",
+                    "jump cut: ten sam kadr z przeskokiem (różnica {}, tło {}): przykryj zbliżeniem (jarvo skrypt projekt kadr <id> --wypelnij --zoom 1.15) albo przebitką",
                     Dane::Float(skok).tekst(),
                     Dane::Float(tlo).tekst()
                 )));
@@ -1366,7 +1366,7 @@ pub(crate) fn sprawdz(edl: &Dane, film: &Path) -> Result<Dane, BladSkryptu> {
                 dr.insert(
                     "problem".to_owned(),
                     Dane::Str(format!(
-                        "dźwięk kawałka {} odjeżdża od obrazu i napisów o {} ms (próg pół klatki {} ms): złóż film od nowa przez `ciecie.py zloz`",
+                        "dźwięk kawałka {} odjeżdża od obrazu i napisów o {} ms (próg pół klatki {} ms): złóż film od nowa przez `jarvo skrypt ciecie zloz`",
                         kaw + 1,
                         Dane::Float(v_kaw).tekst(),
                         Dane::Float(prog_ms).tekst()
@@ -1381,7 +1381,7 @@ pub(crate) fn sprawdz(edl: &Dane, film: &Path) -> Result<Dane, BladSkryptu> {
             .is_some_and(|l| !l.is_empty())
     }) && !dr.contains_key("problem");
     let obejrzyj = format!(
-        "krytyka.py ciecia {} --czasy {}",
+        "jarvo skrypt krytyka ciecia {} --czasy {}",
         as_posix(film),
         ciecia
             .iter()
@@ -1721,7 +1721,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     }
 }
 
-/// Uruchamia `ciecie.py` z argumentami `argv` (bez nazwy skryptu).
+/// Uruchamia `jarvo skrypt ciecie` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,

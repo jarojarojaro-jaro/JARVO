@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `lemo_wake.py` (profil `jarvo-studio`): instalacja i środowisko lemo-wake.
+//! Natywne wejście `jarvo skrypt lemo_wake` (profil `jarvo-studio`): instalacja i środowisko lemo-wake.
 //!
 //! Wyrocznia: `jarvo skrypt lemo_wake` z `c69cbc2b` / `0a30e08f`. Ten moduł wypisuje
 //! identyczny stdout i stderr oraz zwraca kod wyjścia jak oryginał. Bez PyO3 i bez wywoływania Pythona
@@ -57,7 +57,7 @@ const OPIS: &str = r#"lemo-wake dla Studia: jedno zdjęcie albo grafika → pęt
     jarvo skrypt lemo_wake uruchom -- <polecenie> [argumenty]   # to samo bez eval; {LW}, {LW_PY}… w argumentach
 
 Biblioteka to sam skill z github.com/lemomo-ai/lemo-wake (wake + layers, bez upload: publikuje w cudzej galerii),
-na tym samym commicie co kopia skilla w profilu (vendor/skills.lock.yaml → lemo-wake). Zasady jak narzedzia.py
+na tym samym commicie co kopia skilla w profilu (vendor/skills.lock.yaml → lemo-wake). Zasady jak jarvo skrypt narzedzia
 Wideografa: wszystko raz do JARVO_NARZEDZIA (przeżywa restart i aktualizację), przeglądarka z CHROME_PATH,
 Python z przypiętymi pakietami zamiast `uv run --script` (ten bierze najnowsze wersje przy każdym uruchomieniu).
 Modele ONNX (ok. 600 MB z Hugging Face) pobierają same skrypty skilla dopiero po zgodzie właściciela

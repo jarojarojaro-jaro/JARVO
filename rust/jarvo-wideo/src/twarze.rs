@@ -1,4 +1,4 @@
-//! `twarze.py`: twarze w nagraniu (YuNet z OpenCV Zoo, MIT) — próbki z ostrością i oczami, ruch ust, tor twarzy
+//! `jarvo skrypt twarze`: twarze w nagraniu (YuNet z OpenCV Zoo, MIT) — próbki z ostrością i oczami, ruch ust, tor twarzy
 //! i kadr za twarzą. Detektor ONNX Runtime jest wspólny z `kolor_math::twarze`; tu są bez numpy obliczenia jakości,
 //! siatki czasu, odczyt klatek z ffmpeg, pamięć `<nagranie>.twarze.json` i podkomendy `model`, `wykryj`, `usta`,
 //! `ocen`, `tor`.
@@ -1397,7 +1397,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     }
 }
 
-/// Uruchamia `twarze.py` z argumentami `argv` (bez nazwy skryptu).
+/// Uruchamia `jarvo skrypt twarze` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,

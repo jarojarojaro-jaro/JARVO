@@ -1,4 +1,4 @@
-//! `pomiar.py`: pomiar animacji HTML z DOM i klatek (dla `html_wideo.py pomiar` i `aktualny`) — twarde
+//! `pomiar.py`: pomiar animacji HTML z DOM i klatek (dla `jarvo skrypt html_wideo pomiar` i `aktualny`) — twarde
 //! ustalenia przed renderem. Port 1:1 bez Pythona i PyO3. Klatki JPEG/PNG z bajtów są dekodowane natywnie:
 //! PNG własnym dekoderem (zlib z `flate2`), JPEG przez `ffmpeg -f image2pipe -vcodec mjpeg`; skalowanie do
 //! miniatur 96 px robi bicubic jak Pillow (domyślny filtr `Image.resize`).

@@ -1,6 +1,6 @@
 {
  "skrypt": true,
- "prog": "ruchy.py",
+ "prog": "jarvo skrypt ruchy",
  "opis": "Losowanie ruchów z biblioteki 273 technik (cinetic, MIT), żeby filmy nie zbiegały się do tych samych kilku ruchów.",
  "skroty": true,
  "wykluczenia": [],
@@ -23,7 +23,7 @@
        "pomoc": "plan ruchów na film albo kilka ruchów jednej kategorii",
        "parser": {
         "skrypt": true,
-        "prog": "ruchy.py losuj",
+        "prog": "jarvo skrypt ruchy losuj",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -211,7 +211,7 @@
        "pomoc": "id i nazwy technik",
        "parser": {
         "skrypt": true,
-        "prog": "ruchy.py lista",
+        "prog": "jarvo skrypt ruchy lista",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -306,7 +306,7 @@
        "pomoc": "jedna technika w całości",
        "parser": {
         "skrypt": true,
-        "prog": "ruchy.py karta",
+        "prog": "jarvo skrypt ruchy karta",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -359,7 +359,7 @@
        "pomoc": "kategorie i liczba technik",
        "parser": {
         "skrypt": true,
-        "prog": "ruchy.py kategorie",
+        "prog": "jarvo skrypt ruchy kategorie",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -394,7 +394,7 @@
        "pomoc": "sprawdź plik biblioteki",
        "parser": {
         "skrypt": true,
-        "prog": "ruchy.py sprawdz",
+        "prog": "jarvo skrypt ruchy sprawdz",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -452,6 +452,6 @@
    ]
   }
  ],
- "epilog": "    python3 ruchy.py losuj --rodzaj promo --sekundy 30             # plan na cały film (ok. 1 ruch na 2,5 s)\n    python3 ruchy.py losuj --rodzaj pion --energia spokojna         # spokojnie: bez ruchów o wysokiej energii\n    python3 ruchy.py losuj --rodzaj promo --ziarno 41               # ten sam plan jeszcze raz\n    python3 ruchy.py losuj --kategoria przejscie --ile 3 --rodzaj promo   # trzy przejścia\n    python3 ruchy.py losuj --unikaj out/wideo/ruchy-poprzednie.json --bez tr-mask-wipe-swap\n    python3 ruchy.py lista [--kategoria kamera] [--rodzaj petla] [--energia wysoka] [--szukaj counter]\n    python3 ruchy.py karta tr-mask-wipe-swap                        # jedna technika w całości\n    python3 ruchy.py kategorie                                      # 14 kategorii z liczbą technik\n    python3 ruchy.py sprawdz                                        # poprawność pliku biblioteki\n\nAgent sam, bez podpowiedzi, wybiera pierwszy znany ruch: ten sam fade-up, ten sam najazd, ta sama plansza końcowa.\nLosowanie bierze z biblioteki z wagami: rola (koń roboczy 3, akcent 2, podpis 1) × dowód (1 + dowody/4, najwyżej 3)\n× zgodność energii (ta sama 1,0, „dowolna” 0,7, inna 0,25). Spokojne losowanie nigdy nie bierze ruchu o wysokiej\nenergii. Technika bez naszego rodzaju filmu (ani „any”) nie wypada nigdy. Plan ma ok. 1 ruch na 2,5 s filmu\n(spokojny na 3,5 s), sloty wypełnia w kolejności potrzeb rodzaju (logo-intro najpierw plansza i hook, przejście\nprzez aplikację najpierw demo produktu), z 1 ruchem-podpisem (2, gdy ruchów jest 10 i więcej). Kategoria bez\nniczego przy tej energii oddaje slot następnej w kolejności. Ziarno jest wypisane: plan da się powtórzyć.\n\nZasady (skill losowanie-ruchow): losujesz przed projektowaniem; budujesz to, co koncept uniesie, opowiedziane\nprzedmiotami filmu; ruch, który walczy z konceptem, losujesz jeszcze raz (`--bez id`, ta sama `--kategoria`)\nnajwyżej 2 razy albo go odrzucasz z powodem; nie dodajesz ruchu, którego losowanie nie dało (dobierz `--kategoria`).\n\nPrzepisy są po angielsku i w języku Remotion (klatki przy 60 kl./s): tłumaczenie na nasz kontrakt HTML\n(`/_lib/jarvo/tokeny.js`, sekundy) jest w `references/przepisy.md`. Kod wyjścia: 0 dobrze, 1 nic nie pasuje,\n2 zły argument albo zepsuta biblioteka (opis po polsku).\n",
+ "epilog": "    python3 jarvo skrypt ruchy losuj --rodzaj promo --sekundy 30             # plan na cały film (ok. 1 ruch na 2,5 s)\n    python3 jarvo skrypt ruchy losuj --rodzaj pion --energia spokojna         # spokojnie: bez ruchów o wysokiej energii\n    python3 jarvo skrypt ruchy losuj --rodzaj promo --ziarno 41               # ten sam plan jeszcze raz\n    python3 jarvo skrypt ruchy losuj --kategoria przejscie --ile 3 --rodzaj promo   # trzy przejścia\n    python3 jarvo skrypt ruchy losuj --unikaj out/wideo/ruchy-poprzednie.json --bez tr-mask-wipe-swap\n    python3 jarvo skrypt ruchy lista [--kategoria kamera] [--rodzaj petla] [--energia wysoka] [--szukaj counter]\n    python3 jarvo skrypt ruchy karta tr-mask-wipe-swap                        # jedna technika w całości\n    python3 jarvo skrypt ruchy kategorie                                      # 14 kategorii z liczbą technik\n    python3 jarvo skrypt ruchy sprawdz                                        # poprawność pliku biblioteki\n\nAgent sam, bez podpowiedzi, wybiera pierwszy znany ruch: ten sam fade-up, ten sam najazd, ta sama plansza końcowa.\nLosowanie bierze z biblioteki z wagami: rola (koń roboczy 3, akcent 2, podpis 1) × dowód (1 + dowody/4, najwyżej 3)\n× zgodność energii (ta sama 1,0, „dowolna” 0,7, inna 0,25). Spokojne losowanie nigdy nie bierze ruchu o wysokiej\nenergii. Technika bez naszego rodzaju filmu (ani „any”) nie wypada nigdy. Plan ma ok. 1 ruch na 2,5 s filmu\n(spokojny na 3,5 s), sloty wypełnia w kolejności potrzeb rodzaju (logo-intro najpierw plansza i hook, przejście\nprzez aplikację najpierw demo produktu), z 1 ruchem-podpisem (2, gdy ruchów jest 10 i więcej). Kategoria bez\nniczego przy tej energii oddaje slot następnej w kolejności. Ziarno jest wypisane: plan da się powtórzyć.\n\nZasady (skill losowanie-ruchow): losujesz przed projektowaniem; budujesz to, co koncept uniesie, opowiedziane\nprzedmiotami filmu; ruch, który walczy z konceptem, losujesz jeszcze raz (`--bez id`, ta sama `--kategoria`)\nnajwyżej 2 razy albo go odrzucasz z powodem; nie dodajesz ruchu, którego losowanie nie dało (dobierz `--kategoria`).\n\nPrzepisy są po angielsku i w języku Remotion (klatki przy 60 kl./s): tłumaczenie na nasz kontrakt HTML\n(`/_lib/jarvo/tokeny.js`, sekundy) jest w `references/przepisy.md`. Kod wyjścia: 0 dobrze, 1 nic nie pasuje,\n2 zły argument albo zepsuta biblioteka (opis po polsku).\n",
  "surowy_opis": true
 }

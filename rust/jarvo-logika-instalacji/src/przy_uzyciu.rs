@@ -16,7 +16,7 @@
 //! JARVO_CAD_PYTHON, ADB_MDNS); procesy, które już działają (brama i panel), dostają je dopiero po restarcie, dlatego
 //! programy floty pytają o narzędzie tym modułem (`gotowe_narzedzie`, `gotowy_venv`), a nie tylko o zmienną.
 //!
-//! Wołają go procesy Jarva i floty (`jarvo android`, cad.py w terminalu agenta, manimgx): korzeń z JARVO_ROOT albo
+//! Wołają go procesy Jarva i floty (`jarvo android`, jarvo skrypt cad w terminalu agenta, manimgx): korzeń z JARVO_ROOT albo
 //! domyślny (rust/jarvo-fundament/src/sciezki.rs), kod aktywnej wersji z `<program>/current.json`, katalog cache instalacji z jej zapisu
 //! (`uklad_instalacji`: na Linuksie JARVO_ROOT z otoczenia floty przeniósłby cache pod korzeń). Bez instalacji natywnej
 //! (kontener: narzędzia są w obrazie) `natywnie()` daje False i nic nie instalujemy. Każdy błąd instalacji (sieć, suma,

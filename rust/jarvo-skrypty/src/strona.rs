@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `strona.py` (profil `jarvo-lowca`).
+//! Natywne wejście `jarvo skrypt strona` (profil `jarvo-lowca`).
 //!
 //! Logika strony jest w `jarvo_narzedzia::profiles_strona`, a zależności `lowca_lib` (HTTP z pamięcią,
 //! kontakty, typy e-maili) są w `jarvo_narzedzia::profiles_lowca_lib`; tutaj implementacja traitów
@@ -129,13 +129,13 @@ fn wypisz_blad(blad: &rdzen::BladStrony) {
     }
 }
 
-/// Uruchamia `strona.py` z argumentami `argv` (bez nazwy skryptu); `prog` to `strona.py`.
+/// Uruchamia `jarvo skrypt strona` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt strona`.
 pub fn uruchom(argv: &[String]) -> i32 {
     let kontekst = Kontekst;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     match rdzen::main_cli(
         argv,
-        "strona.py",
+        "jarvo skrypt strona",
         &kontekst,
         &kontekst,
         &mut przerwanie,

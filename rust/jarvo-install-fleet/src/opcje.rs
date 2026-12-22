@@ -1,4 +1,4 @@
-//! Parser opcji `install_fleet.py` (argparse) i otoczenie z podanych par zmiennych.
+//! Parser opcji `jarvo skrypt install_fleet` (argparse) i otoczenie z podanych par zmiennych.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -34,7 +34,7 @@ pub enum Parsowanie {
 }
 
 const POMOC: &str = "\
-usage: install_fleet.py [-h] [--dane DANE] [--build BUILD] [--repo REPO]
+usage: jarvo skrypt install_fleet [-h] [--dane DANE] [--build BUILD] [--repo REPO]
                         [--sekrety SEKRETY] [--bez-sekretow]
                         [--narzedzia NARZEDZIA]
                         [--hermes-python HERMES_PYTHON] [--first-run]
@@ -75,7 +75,7 @@ options:
 
 fn blad_parsowania(tekst: impl Into<String>) -> Parsowanie {
     Parsowanie::Blad(format!(
-        "usage: install_fleet.py [-h] [--dane DANE] [--build BUILD] [--repo REPO]\n                        [--sekrety SEKRETY] [--bez-sekretow]\n                        [--narzedzia NARZEDZIA]\n                        [--hermes-python HERMES_PYTHON] [--first-run]\n                        [--resume-cron] [--no-restart]\n                        [--podsumowanie PODSUMOWANIE]\n                        [--czekaj-na-skarbiec CZEKAJ_NA_SKARBIEC]\n                        [--ustawienia-profili USTAWIENIA_PROFILI]\ninstall_fleet.py: error: {}",
+        "usage: jarvo skrypt install_fleet [-h] [--dane DANE] [--build BUILD] [--repo REPO]\n                        [--sekrety SEKRETY] [--bez-sekretow]\n                        [--narzedzia NARZEDZIA]\n                        [--hermes-python HERMES_PYTHON] [--first-run]\n                        [--resume-cron] [--no-restart]\n                        [--podsumowanie PODSUMOWANIE]\n                        [--czekaj-na-skarbiec CZEKAJ_NA_SKARBIEC]\n                        [--ustawienia-profili USTAWIENIA_PROFILI]\ninstall_fleet.py: error: {}",
         tekst.into()
     ))
 }

@@ -1,7 +1,7 @@
 {
  "skrypt": true,
- "prog": "gramatyka.py",
- "opis": "Gramatyki explainera: odcinek animacji do filmu z lektorem z jednego pliku spec (JSON), silnikiem kanwy\nhuashu-art-motion (MIT) pod polską nakładką, renderem i kontrolą Jarva.\n\n    gramatyka.py lista [--json]                                    # 8 gramatyk z klipem + prowadzący (tylko wzór)\n    gramatyka.py szablon wykresy [--format 9:16] [-o out/wideo/src/klip-wykres/spec.json]\n    gramatyka.py sprawdz spec.json [--os os_czasu.json] [--fakty fakty.json]   # kod 1 = błędy\n    gramatyka.py strona spec.json                                  # spec → <spec>.html obok (kontrakt jarvo)\n    gramatyka.py render spec.json --klatki 0.5,2,4 [--arkusz a.jpg]   # stopklatki do oceny\n    gramatyka.py render spec.json -o out/wideo/klip.mp4 [--alfa]   # .mp4 albo z --alfa .mov (ProRes 4444) / .webm\n    gramatyka.py pomiar spec.json [--platforma tiktok]             # html_wideo.py pomiar strony klipu\n    gramatyka.py wzor wykresy [--czasy 1,3,5,7] [--arkusz out/wideo/wzor-wykresy.jpg]   # ich film pokazowy\n\nSpec ma klucze oryginału (`grammar`, `duration`, `fps`, `width`, `height`, `safe`, `alpha`, `data`, `cues` z `at`,\n`kind`, `text`, `sub`, `image`, `data`, `dur`), bo czyta go ich `clip.js`; karta każdej gramatyki i kontrakt:\nskill `gramatyki-explainera`. Dodatki Jarva (zdejmowane przed stroną):\n  `grammar`  nazwa po polsku (`wykresy`) albo id z kodu (`t3_finance_chart`);\n  cue `slowo` (+ `nth` od 1, `offset` s) zamiast `at`: chwila słowa lektora z `os_czasu.json` (`film.py narracja`),\n             szukana w oknie klipu; fraza = kilka słów, `*` na końcu = początek słowa (odmiana);\n  `od`       gdzie klip zaczyna się na osi lektora: sekundy albo nazwa chwili (`u3`, `r2`, `u3.mowa`), domyślnie 0;\n  `do`       koniec (sekundy albo chwila) zamiast `duration`;\n  `os`       ścieżka os_czasu.json (domyślnie obok spec albo katalog wyżej);\n  `postac`   kolory postaci gramatyki historyjki {skora, linia, wlosy, koszulka, spodnie, buty} (marka klienta).\nDomyślne Jarva: wykresy `upDown: \"us\"` (zielony = wzrost), historyjka z lektorem: usta z obwiedni głosu (`VO_ENV`).\n\nJeden klip = jeden katalog (`out/wideo/src/klip-<nazwa>/spec.json` + obrazy obok): pomiar i jego odcisk są\nper katalog strony, a `fakty.json` i `os_czasu.json` znajdują się w nim albo katalog wyżej. Kod wyjścia: 0 ok,\n1 błędy w spec albo w renderze, 2 złe wejście.\n",
+ "prog": "jarvo skrypt gramatyka",
+ "opis": "Gramatyki explainera: odcinek animacji do filmu z lektorem z jednego pliku spec (JSON), silnikiem kanwy\nhuashu-art-motion (MIT) pod polską nakładką, renderem i kontrolą Jarva.\n\n    jarvo skrypt gramatyka lista [--json]                                    # 8 gramatyk z klipem + prowadzący (tylko wzór)\n    jarvo skrypt gramatyka szablon wykresy [--format 9:16] [-o out/wideo/src/klip-wykres/spec.json]\n    jarvo skrypt gramatyka sprawdz spec.json [--os os_czasu.json] [--fakty fakty.json]   # kod 1 = błędy\n    jarvo skrypt gramatyka strona spec.json                                  # spec → <spec>.html obok (kontrakt jarvo)\n    jarvo skrypt gramatyka render spec.json --klatki 0.5,2,4 [--arkusz a.jpg]   # stopklatki do oceny\n    jarvo skrypt gramatyka render spec.json -o out/wideo/klip.mp4 [--alfa]   # .mp4 albo z --alfa .mov (ProRes 4444) / .webm\n    jarvo skrypt gramatyka pomiar spec.json [--platforma tiktok]             # jarvo skrypt html_wideo pomiar strony klipu\n    jarvo skrypt gramatyka wzor wykresy [--czasy 1,3,5,7] [--arkusz out/wideo/wzor-wykresy.jpg]   # ich film pokazowy\n\nSpec ma klucze oryginału (`grammar`, `duration`, `fps`, `width`, `height`, `safe`, `alpha`, `data`, `cues` z `at`,\n`kind`, `text`, `sub`, `image`, `data`, `dur`), bo czyta go ich `clip.js`; karta każdej gramatyki i kontrakt:\nskill `gramatyki-explainera`. Dodatki Jarva (zdejmowane przed stroną):\n  `grammar`  nazwa po polsku (`wykresy`) albo id z kodu (`t3_finance_chart`);\n  cue `slowo` (+ `nth` od 1, `offset` s) zamiast `at`: chwila słowa lektora z `os_czasu.json` (`jarvo skrypt film narracja`),\n             szukana w oknie klipu; fraza = kilka słów, `*` na końcu = początek słowa (odmiana);\n  `od`       gdzie klip zaczyna się na osi lektora: sekundy albo nazwa chwili (`u3`, `r2`, `u3.mowa`), domyślnie 0;\n  `do`       koniec (sekundy albo chwila) zamiast `duration`;\n  `os`       ścieżka os_czasu.json (domyślnie obok spec albo katalog wyżej);\n  `postac`   kolory postaci gramatyki historyjki {skora, linia, wlosy, koszulka, spodnie, buty} (marka klienta).\nDomyślne Jarva: wykresy `upDown: \"us\"` (zielony = wzrost), historyjka z lektorem: usta z obwiedni głosu (`VO_ENV`).\n\nJeden klip = jeden katalog (`out/wideo/src/klip-<nazwa>/spec.json` + obrazy obok): pomiar i jego odcisk są\nper katalog strony, a `fakty.json` i `os_czasu.json` znajdują się w nim albo katalog wyżej. Kod wyjścia: 0 ok,\n1 błędy w spec albo w renderze, 2 złe wejście.\n",
  "skroty": true,
  "wykluczenia": [],
  "grupy": [
@@ -23,7 +23,7 @@
        "pomoc": "gramatyki, ich id w kodzie i rodzaje cue",
        "parser": {
         "skrypt": true,
-        "prog": "gramatyka.py lista",
+        "prog": "jarvo skrypt gramatyka lista",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -73,7 +73,7 @@
        "pomoc": "szkielet spec po polsku",
        "parser": {
         "skrypt": true,
-        "prog": "gramatyka.py szablon",
+        "prog": "jarvo skrypt gramatyka szablon",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -174,7 +174,7 @@
        "pomoc": "spec bez renderu: rodzaje cue, słowa lektora, czasy, obrazy, tekst, liczby z faktów",
        "parser": {
         "skrypt": true,
-        "prog": "gramatyka.py sprawdz",
+        "prog": "jarvo skrypt gramatyka sprawdz",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -257,7 +257,7 @@
        "pomoc": "spec → strona klipu <spec>.html (kontrakt jarvo)",
        "parser": {
         "skrypt": true,
-        "prog": "gramatyka.py strona",
+        "prog": "jarvo skrypt gramatyka strona",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -352,10 +352,10 @@
       {
        "nazwa": "render",
        "aliasy": [],
-       "pomoc": "stopklatki (--klatki) albo film klipu przez html_wideo.py",
+       "pomoc": "stopklatki (--klatki) albo film klipu przez jarvo skrypt html_wideo",
        "parser": {
         "skrypt": true,
-        "prog": "gramatyka.py render",
+        "prog": "jarvo skrypt gramatyka render",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -495,10 +495,10 @@
       {
        "nazwa": "pomiar",
        "aliasy": [],
-       "pomoc": "html_wideo.py pomiar strony klipu (czas czytania, kontrast, strefy, liczby)",
+       "pomoc": "jarvo skrypt html_wideo pomiar strony klipu (czas czytania, kontrast, strefy, liczby)",
        "parser": {
         "skrypt": true,
-        "prog": "gramatyka.py pomiar",
+        "prog": "jarvo skrypt gramatyka pomiar",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -629,7 +629,7 @@
        "pomoc": "stopklatki ich filmu pokazowego gramatyki (preset huashu)",
        "parser": {
         "skrypt": true,
-        "prog": "gramatyka.py wzor",
+        "prog": "jarvo skrypt gramatyka wzor",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],

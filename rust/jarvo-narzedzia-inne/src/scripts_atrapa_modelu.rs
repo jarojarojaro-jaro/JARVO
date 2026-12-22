@@ -303,7 +303,7 @@ fn kawalki_planu(plan: &Plan) -> Result<(Vec<String>, f64), Blad> {
     }
 }
 
-/// Argumenty programu `atrapa_modelu.py`.
+/// Argumenty programu `jarvo skrypt atrapa_modelu`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Argumenty {
     pub host: String,
@@ -327,7 +327,7 @@ pub fn parsuj_argumenty(argv: &[String]) -> WynikArgumentow {
         .and_then(|a| Path::new(a).file_name())
         .and_then(|n| n.to_str())
         .filter(|s| !s.is_empty())
-        .unwrap_or("atrapa_modelu.py");
+        .unwrap_or("jarvo skrypt atrapa_modelu");
     let usage = zawin_uzycie(prog);
     let pomoc = pomoc_argumentow(prog);
     let mut host = "127.0.0.1".to_owned();
@@ -1496,7 +1496,7 @@ mod testy {
             })
         );
         let ustawione = parsuj_argumenty(&[
-            "atrapa_modelu.py".to_owned(),
+            "jarvo skrypt atrapa_modelu".to_owned(),
             "--host=0.0.0.0".to_owned(),
             "--port".to_owned(),
             "1234".to_owned(),
@@ -1515,7 +1515,7 @@ mod testy {
         );
         match parsuj_argumenty(&["atrapa_modelu.py".to_owned(), "--help".to_owned()]) {
             WynikArgumentow::Pomoc(tekst) => {
-                assert!(tekst.contains("usage: atrapa_modelu.py"));
+                assert!(tekst.contains("usage: jarvo skrypt atrapa_modelu"));
                 assert!(tekst.contains("Atrapa modelu zgodna z OpenAI"));
             }
             inne => panic!("oczekiwano pomocy, jest {inne:?}"),

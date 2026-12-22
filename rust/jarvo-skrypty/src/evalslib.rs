@@ -83,8 +83,7 @@ pub fn korzen_repo() -> PathBuf {
         korzenie.extend(cwd.ancestors().map(Path::to_path_buf));
     }
     for korzen in &korzenie {
-        if korzen.join("fleet.yaml").is_file()
-        {
+        if korzen.join("fleet.yaml").is_file() {
             return zrealizuj(korzen);
         }
     }

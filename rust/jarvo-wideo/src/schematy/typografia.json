@@ -1,7 +1,7 @@
 {
  "skrypt": true,
- "prog": "typografia.py",
- "opis": "Typografia jak z montażu: nagranie z mową → napisy słowo po słowie z różną wielkością, krojem, kolorem, głębią,\nskosem i perspektywą 3D, jako plan bloków w projekcie edytora HQ (`<film>.edycja.json`, klucz `typo`).\n\n    typografia.py plan <film> [--motyw czysty|podcast|vlog|…] [--akcent \"#C8102E\"] [--paleta A,B]\n                              [--tempo spokojne|normalne|ostre] [--kamera auto|spokojna|dynamiczna|brak]\n                              [--zostaw-napisy] [--ziarno N] [--bez-maski] [--efekty] [--nowy]\n    typografia.py pokaz <film> [--json]          # plan w skrócie: bloki, układy, wagi słów (do poprawek)\n    typografia.py popraw <film> zmiany.json       # Twoje poprawki reżyserskie (format niżej)\n    typografia.py sylwetki <film>                 # sylwetki osoby pod bloki „za osobą” (np. ustawione w edytorze)\n    typografia.py paleta <film> [--paleta A,B] [--akcent marka] [--bez-akcentu]   # kolory z kadru na gotowym planie\n    typografia.py kamera <film> [--styl spokojna|dynamiczna|brak|auto] [--przyslona 0.5] [--ostrosc napis|osoba] [--bez]\n    typografia.py efekt <film> --blok b03 --rodzaj pierscien|przejscie|brak [--predkosc 40] [--nachylenie 14]\n                               [--kierunek lewo|prawo] [--kolejnosc za-przod|przod-za]   # efekt wow z maski osoby\n    typografia.py arkusz <film> [-o out/wideo/typografia.jpg] [--ile 12]   # klatki: film + typografia (vision)\n    typografia.py style <film> [-o …] [--blok b03] [--motywy podcast,vlog]   # ten sam blok w każdym motywie\n    typografia.py sprawdz <film> [--strefa tiktok|reels|shorts|brak] [--json] [--arkusz [plik]]   # kontrola napisów\n    typografia.py usun <film>                     # usuń plan typografii z projektu\n\nPolecenia zmieniające plan przyjmują `--powod \"dlaczego\"`: zmiana trafia do recenzji w edytorze HQ (Przed/Po, Zostaw,\nPopraw, Odrzuć cofa tylko ją), jak w projekt.py; bloki porównywane są po id, więc odrzucenie nie rusza innych poprawek.\n\nplan (0 tokenów, reżyser z reguł): mowa z <źródło>.mowa.json (Parakeet; brak = analiza jak w edytorze), głośność\nkażdego słowa (krzyk = mocne słowo), pauzy, interpunkcja, cięcia ujęć → frazy (bloki po 1–5 słów), waga słowa 0–3\n(0 słowo funkcyjne małe, 3 uderzenie: największe, w kolorze z palety, z efektem motywu), linie bloku, układ bloku\n(kolumna, schodki, srodek, skos, 3d, rozrzut), obrót, wejście słów i wyjście bloku. Maska osoby (maska.py, MODNet):\nblok staje obok twarzy, nie na niej, a najwyżej co szósty z jednym mocnym słowem idzie „za osobę” (sylwetki klatek\nw <film>.maska/, eksport i edytor kładą osobę z powrotem nad napisem). Bez modelu albo z --bez-maski: miejsca domyślne.\nPaleta z kadru: dwa akcenty z kontrastu z materiałem (główna barwa sceny → barwa przeciwna, np. niebieskie niebo\ni morze → ciemna czerwień; bonus za mocny kolor już w kadrze, kara za barwy skóry przy osobie), wariant ciemny albo\njasny z tła pod blokami, kolory na zmianę po mocnych słowach (uderzenia i co drugi blok bez uderzenia), płytka\npod słowem, które nie odcina się od tła.\nMotyw to styl całego filmu (14: czysty, kino, ulica, energia, elegancki, podcast, vlog, komiks, magazyn, tech,\nnowoczesny, retro, neon, show): kroje, styl słów i uderzenia (wypełnienie, obrys, 3D, blask, płytka, kontur, show\njak w programie rozrywkowym), wejście, wyjście i skos. `style` rysuje ten sam blok filmu w każdym motywie, żeby wybrać\nstyl okiem; zmiana motywu nie rusza układu, kolorów ani poprawek.\nWirtualna kamera z głębią (`typo.kamera`, `z` bloku): osoba stoi na z = 1, blok przed nią bliżej (mocny 0,65, zwykły\n0,75, spokojny 0,85), za osobą 1,3. Styl kamery (`auto` = z motywu: energia, komiks, ulica, show, neon dynamiczna, reszta\nspokojna) dobiera ruchy z bloków: za osobą najazd, uderzenie najazd, po najeździe odjazd (spokojna trzyma najazd\n2,5 s), spokojny blok przesunięcie (spokojna co trzeci); blok krótszy niż 0,6 s bez ruchu;\nwłasny ruch bloku (`kamera` w zmiany.json) ma pierwszeństwo. Napisy jadą z paralaksą i rozmyciem głębi ostrości, a film\ni osoba tym samym ruchem (edytor.kamera_filter). `kamera` zmienia styl, przysłonę i ostrość na gotowym planie.\nEfekty wow (`efekt` bloku, maska osoby): `pierscien` = napis krąży pierścieniem wokół głowy (koło na czole, średnica\n~1,9 szerokości głowy, przód przed twarzą, tył za osobą), `przejscie` = napis przechodzi przez osobę (szew w osi ciała,\nna wysokości piersi; wchodzi za osobę i wychodzi przed nią). `efekt` liczy miejsce z maski co 0,25 s bloku (`sledz`:\nśrodek idzie za głową) i sylwetki; `plan --efekty` daje najmocniejszej krótkiej frazie pierścień, następnej przejście\n(po jednym na 20 bloków). Blok z efektem bez własnego ruchu kamery dostaje `\"kamera\": {\"ruch\": \"brak\"}` (efekt sam\njest ruchem, najazd wypychał koło z kadru). Efekt to akcent filmu, nie styl: 1–2 na rolkę.\nTe same dane rysuje edytor HQ (hq/web/src/48-typografia.js), więc człowiek widzi i poprawia wszystko na osi.\n`sprawdz` mierzy tusz liter tym samym rendererem: napis poza kadrem (1/3 s i dłużej), bloki na sobie, słowa stykające\nsię literami, napis za osobą nieczytelny (widać < 60%) albo niczym niezasłonięty, z kamerą blok wypchnięty z kadru\nprzez ruch kamery (`poza-kadrem-kamera`), słowo rozmyte głębią ostrości ponad 8% wysokości liter (`rozmyte`), pierścień\nza szybki (`pierscien-szybko`: przód > 6 wysokości liter/s) albo ze słowem dłuższym niż przód koła\n(`pierscien-nieczytelny`), przejście szybsze niż szerokość kadru na sekundę (`przejscie-szybko`) i efekt bez sylwetek\nosoby (`efekt-bez-sylwetek`) (błędy), blok pod interfejsem platformy, słowo < 30 px przy 1080, uderzenie poza ostrością\n≥ 2 px, efekt obok osoby (`efekt-obok-osoby`: sylwetka nie zasłania tyłu napisu) (uwagi); kod wyjścia 1 przy błędzie,\n`--arkusz` = klatki z problemami do obejrzenia.\nGotowy plan mógł już poprawić człowiek, więc `plan` go nie nadpisuje: poprawiasz go `popraw`, a od nowa układasz\ntylko na wyraźną prośbę (`--nowy`).\n\npokaz + popraw = Twoja reżyseria (zasady: skill typografia-edit): znaczenie słowa → forma. zmiany.json:\n    {\"motyw\": \"kino\", \"paleta\": [\"#B3122E\", \"#F2C94C\"],   # nowa paleta: słowa w starych kolorach idą za nią\n     \"kamera\": {\"styl\": \"spokojna\", \"przyslona\": 0.4},      # null = bez kamery\n     \"bloki\": [{\"blok\": \"b03\", \"uklad\": \"skos\", \"rot\": -8, \"warstwa\": \"tyl\", \"x\": 0.3, \"y\": 0.4, \"z\": 1.4,\n                \"kamera\": {\"ruch\": \"najazd\", \"sila\": 0.8, \"krzywa\": \"uderzenie\", \"slowo\": 4},\n                \"slowa\": {\"4\": {\"tekst\": \"A$$\", \"kolor\": \"#2ECC40\", \"waga\": 3, \"kroj\": \"playfairI\", \"styl\": \"3d\"}}},\n               {\"blok\": \"b04\", \"efekt\": {\"predkosc\": 30, \"kierunek\": \"prawo\"}},   # parametry efektu (null = bez)\n               {\"polacz\": [\"b05\", \"b06\"]},          # jedna fraza z dwóch bloków\n               {\"blok\": \"b08\", \"podziel\": 2},        # nowy blok od słowa 2 (id b08b)\n               {\"blok\": \"b07\", \"usun\": true}]}\nZmiany idą po kolei. Numer słowa liczy się od 0 w bloku (jak w `pokaz`). Pola bloku i słowa: patrz `pokaz --json`.\n",
+ "prog": "jarvo skrypt typografia",
+ "opis": "Typografia jak z montażu: nagranie z mową → napisy słowo po słowie z różną wielkością, krojem, kolorem, głębią,\nskosem i perspektywą 3D, jako plan bloków w projekcie edytora HQ (`<film>.edycja.json`, klucz `typo`).\n\n    jarvo skrypt typografia plan <film> [--motyw czysty|podcast|vlog|…] [--akcent \"#C8102E\"] [--paleta A,B]\n                              [--tempo spokojne|normalne|ostre] [--kamera auto|spokojna|dynamiczna|brak]\n                              [--zostaw-napisy] [--ziarno N] [--bez-maski] [--efekty] [--nowy]\n    jarvo skrypt typografia pokaz <film> [--json]          # plan w skrócie: bloki, układy, wagi słów (do poprawek)\n    jarvo skrypt typografia popraw <film> zmiany.json       # Twoje poprawki reżyserskie (format niżej)\n    jarvo skrypt typografia sylwetki <film>                 # sylwetki osoby pod bloki „za osobą” (np. ustawione w edytorze)\n    jarvo skrypt typografia paleta <film> [--paleta A,B] [--akcent marka] [--bez-akcentu]   # kolory z kadru na gotowym planie\n    jarvo skrypt typografia kamera <film> [--styl spokojna|dynamiczna|brak|auto] [--przyslona 0.5] [--ostrosc napis|osoba] [--bez]\n    jarvo skrypt typografia efekt <film> --blok b03 --rodzaj pierscien|przejscie|brak [--predkosc 40] [--nachylenie 14]\n                               [--kierunek lewo|prawo] [--kolejnosc za-przod|przod-za]   # efekt wow z maski osoby\n    jarvo skrypt typografia arkusz <film> [-o out/wideo/typografia.jpg] [--ile 12]   # klatki: film + typografia (vision)\n    jarvo skrypt typografia style <film> [-o …] [--blok b03] [--motywy podcast,vlog]   # ten sam blok w każdym motywie\n    jarvo skrypt typografia sprawdz <film> [--strefa tiktok|reels|shorts|brak] [--json] [--arkusz [plik]]   # kontrola napisów\n    jarvo skrypt typografia usun <film>                     # usuń plan typografii z projektu\n\nPolecenia zmieniające plan przyjmują `--powod \"dlaczego\"`: zmiana trafia do recenzji w edytorze HQ (Przed/Po, Zostaw,\nPopraw, Odrzuć cofa tylko ją), jak w jarvo skrypt projekt; bloki porównywane są po id, więc odrzucenie nie rusza innych poprawek.\n\nplan (0 tokenów, reżyser z reguł): mowa z <źródło>.mowa.json (Parakeet; brak = analiza jak w edytorze), głośność\nkażdego słowa (krzyk = mocne słowo), pauzy, interpunkcja, cięcia ujęć → frazy (bloki po 1–5 słów), waga słowa 0–3\n(0 słowo funkcyjne małe, 3 uderzenie: największe, w kolorze z palety, z efektem motywu), linie bloku, układ bloku\n(kolumna, schodki, srodek, skos, 3d, rozrzut), obrót, wejście słów i wyjście bloku. Maska osoby (jarvo skrypt maska, MODNet):\nblok staje obok twarzy, nie na niej, a najwyżej co szósty z jednym mocnym słowem idzie „za osobę” (sylwetki klatek\nw <film>.maska/, eksport i edytor kładą osobę z powrotem nad napisem). Bez modelu albo z --bez-maski: miejsca domyślne.\nPaleta z kadru: dwa akcenty z kontrastu z materiałem (główna barwa sceny → barwa przeciwna, np. niebieskie niebo\ni morze → ciemna czerwień; bonus za mocny kolor już w kadrze, kara za barwy skóry przy osobie), wariant ciemny albo\njasny z tła pod blokami, kolory na zmianę po mocnych słowach (uderzenia i co drugi blok bez uderzenia), płytka\npod słowem, które nie odcina się od tła.\nMotyw to styl całego filmu (14: czysty, kino, ulica, energia, elegancki, podcast, vlog, komiks, magazyn, tech,\nnowoczesny, retro, neon, show): kroje, styl słów i uderzenia (wypełnienie, obrys, 3D, blask, płytka, kontur, show\njak w programie rozrywkowym), wejście, wyjście i skos. `style` rysuje ten sam blok filmu w każdym motywie, żeby wybrać\nstyl okiem; zmiana motywu nie rusza układu, kolorów ani poprawek.\nWirtualna kamera z głębią (`typo.kamera`, `z` bloku): osoba stoi na z = 1, blok przed nią bliżej (mocny 0,65, zwykły\n0,75, spokojny 0,85), za osobą 1,3. Styl kamery (`auto` = z motywu: energia, komiks, ulica, show, neon dynamiczna, reszta\nspokojna) dobiera ruchy z bloków: za osobą najazd, uderzenie najazd, po najeździe odjazd (spokojna trzyma najazd\n2,5 s), spokojny blok przesunięcie (spokojna co trzeci); blok krótszy niż 0,6 s bez ruchu;\nwłasny ruch bloku (`kamera` w zmiany.json) ma pierwszeństwo. Napisy jadą z paralaksą i rozmyciem głębi ostrości, a film\ni osoba tym samym ruchem (edytor.kamera_filter). `kamera` zmienia styl, przysłonę i ostrość na gotowym planie.\nEfekty wow (`efekt` bloku, maska osoby): `pierscien` = napis krąży pierścieniem wokół głowy (koło na czole, średnica\n~1,9 szerokości głowy, przód przed twarzą, tył za osobą), `przejscie` = napis przechodzi przez osobę (szew w osi ciała,\nna wysokości piersi; wchodzi za osobę i wychodzi przed nią). `efekt` liczy miejsce z maski co 0,25 s bloku (`sledz`:\nśrodek idzie za głową) i sylwetki; `plan --efekty` daje najmocniejszej krótkiej frazie pierścień, następnej przejście\n(po jednym na 20 bloków). Blok z efektem bez własnego ruchu kamery dostaje `\"kamera\": {\"ruch\": \"brak\"}` (efekt sam\njest ruchem, najazd wypychał koło z kadru). Efekt to akcent filmu, nie styl: 1–2 na rolkę.\nTe same dane rysuje edytor HQ (hq/web/src/48-typografia.js), więc człowiek widzi i poprawia wszystko na osi.\n`sprawdz` mierzy tusz liter tym samym rendererem: napis poza kadrem (1/3 s i dłużej), bloki na sobie, słowa stykające\nsię literami, napis za osobą nieczytelny (widać < 60%) albo niczym niezasłonięty, z kamerą blok wypchnięty z kadru\nprzez ruch kamery (`poza-kadrem-kamera`), słowo rozmyte głębią ostrości ponad 8% wysokości liter (`rozmyte`), pierścień\nza szybki (`pierscien-szybko`: przód > 6 wysokości liter/s) albo ze słowem dłuższym niż przód koła\n(`pierscien-nieczytelny`), przejście szybsze niż szerokość kadru na sekundę (`przejscie-szybko`) i efekt bez sylwetek\nosoby (`efekt-bez-sylwetek`) (błędy), blok pod interfejsem platformy, słowo < 30 px przy 1080, uderzenie poza ostrością\n≥ 2 px, efekt obok osoby (`efekt-obok-osoby`: sylwetka nie zasłania tyłu napisu) (uwagi); kod wyjścia 1 przy błędzie,\n`--arkusz` = klatki z problemami do obejrzenia.\nGotowy plan mógł już poprawić człowiek, więc `plan` go nie nadpisuje: poprawiasz go `popraw`, a od nowa układasz\ntylko na wyraźną prośbę (`--nowy`).\n\npokaz + popraw = Twoja reżyseria (zasady: skill typografia-edit): znaczenie słowa → forma. zmiany.json:\n    {\"motyw\": \"kino\", \"paleta\": [\"#B3122E\", \"#F2C94C\"],   # nowa paleta: słowa w starych kolorach idą za nią\n     \"kamera\": {\"styl\": \"spokojna\", \"przyslona\": 0.4},      # null = bez kamery\n     \"bloki\": [{\"blok\": \"b03\", \"uklad\": \"skos\", \"rot\": -8, \"warstwa\": \"tyl\", \"x\": 0.3, \"y\": 0.4, \"z\": 1.4,\n                \"kamera\": {\"ruch\": \"najazd\", \"sila\": 0.8, \"krzywa\": \"uderzenie\", \"slowo\": 4},\n                \"slowa\": {\"4\": {\"tekst\": \"A$$\", \"kolor\": \"#2ECC40\", \"waga\": 3, \"kroj\": \"playfairI\", \"styl\": \"3d\"}}},\n               {\"blok\": \"b04\", \"efekt\": {\"predkosc\": 30, \"kierunek\": \"prawo\"}},   # parametry efektu (null = bez)\n               {\"polacz\": [\"b05\", \"b06\"]},          # jedna fraza z dwóch bloków\n               {\"blok\": \"b08\", \"podziel\": 2},        # nowy blok od słowa 2 (id b08b)\n               {\"blok\": \"b07\", \"usun\": true}]}\nZmiany idą po kolei. Numer słowa liczy się od 0 w bloku (jak w `pokaz`). Pola bloku i słowa: patrz `pokaz --json`.\n",
  "skroty": true,
  "wykluczenia": [],
  "grupy": [
@@ -23,7 +23,7 @@
        "pomoc": "reżyser z reguł: plan typografii w projekcie",
        "parser": {
         "skrypt": true,
-        "prog": "typografia.py plan",
+        "prog": "jarvo skrypt typografia plan",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -265,7 +265,7 @@
        "pomoc": "sylwetki osoby pod bloki za osobą",
        "parser": {
         "skrypt": true,
-        "prog": "typografia.py sylwetki",
+        "prog": "jarvo skrypt typografia sylwetki",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -333,7 +333,7 @@
        "pomoc": "kolory z kadru na gotowym planie (układ i poprawki zostają)",
        "parser": {
         "skrypt": true,
-        "prog": "typografia.py paleta",
+        "prog": "jarvo skrypt typografia paleta",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -446,7 +446,7 @@
        "pomoc": "wirtualna kamera z głębią na gotowym planie (styl, przysłona, ostrość)",
        "parser": {
         "skrypt": true,
-        "prog": "typografia.py kamera",
+        "prog": "jarvo skrypt typografia kamera",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -582,7 +582,7 @@
        "pomoc": "efekt wow na bloku z maski osoby: pierścień wokół głowy, przejście przez osobę",
        "parser": {
         "skrypt": true,
-        "prog": "typografia.py efekt",
+        "prog": "jarvo skrypt typografia efekt",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -633,7 +633,7 @@
             "metavar": null,
             "wybory": null,
             "wymagane": true,
-            "pomoc": "id bloku (typografia.py pokaz)",
+            "pomoc": "id bloku (jarvo skrypt typografia pokaz)",
             "dzieci": [],
             "akcja": "_StoreAction",
             "typ": "str",
@@ -750,7 +750,7 @@
        "pomoc": "plan w skrócie",
        "parser": {
         "skrypt": true,
-        "prog": "typografia.py pokaz",
+        "prog": "jarvo skrypt typografia pokaz",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -818,7 +818,7 @@
        "pomoc": "poprawki reżyserskie z pliku JSON",
        "parser": {
         "skrypt": true,
-        "prog": "typografia.py popraw",
+        "prog": "jarvo skrypt typografia popraw",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -899,7 +899,7 @@
        "pomoc": "klatki film + typografia do oceny",
        "parser": {
         "skrypt": true,
-        "prog": "typografia.py arkusz",
+        "prog": "jarvo skrypt typografia arkusz",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -983,7 +983,7 @@
        "pomoc": "ten sam blok filmu w każdym motywie (do wyboru stylu)",
        "parser": {
         "skrypt": true,
-        "prog": "typografia.py style",
+        "prog": "jarvo skrypt typografia style",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -1082,7 +1082,7 @@
        "pomoc": "kontrola napisów: poza kadrem, na sobie, stykające się, za osobą, strefy",
        "parser": {
         "skrypt": true,
-        "prog": "typografia.py sprawdz",
+        "prog": "jarvo skrypt typografia sprawdz",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -1185,7 +1185,7 @@
        "pomoc": "usuń plan typografii",
        "parser": {
         "skrypt": true,
-        "prog": "typografia.py usun",
+        "prog": "jarvo skrypt typografia usun",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],

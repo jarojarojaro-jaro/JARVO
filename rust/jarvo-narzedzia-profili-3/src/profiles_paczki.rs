@@ -50,11 +50,11 @@ pub static POPULARNE: LazyLock<Vec<&'static str>> = LazyLock::new(|| POPULARNE_T
 pub const OPIS_CLI: &str = concat!(
     "Paczka npm przed `npx expo install`: czy to ta, o którą chodzi, i czy można jej zaufać w aplikacji ze sklepu.\n",
     "\n",
-    "    paczki.py sprawdz <app> <paczka> [<paczka> …] [--bez-sieci]   # przed instalacją każdej nowej paczki\n",
-    "    paczki.py zaleznosci <app> [--bez-sieci]                     # wszystkie zależności z package.json\n",
+    "    jarvo skrypt paczki sprawdz <app> <paczka> [<paczka> …] [--bez-sieci]   # przed instalacją każdej nowej paczki\n",
+    "    jarvo skrypt paczki zaleznosci <app> [--bez-sieci]                     # wszystkie zależności z package.json\n",
     "\n",
     "Zaufane bez pytania rejestru: paczki z listy Expo SDK (`node_modules/expo/bundledNativeModules.json`, wersje dobiera\n",
-    "`expo install`), z szablonu JARVO i moduły profilu zgodności (`zgodnosc.py`). Każda inna:\n",
+    "`expo install`), z szablonu JARVO i moduły profilu zgodności (`jarvo skrypt zgodnosc`). Każda inna:\n",
     "- nazwa o jedną edycję od zaufanej albo popularnej (`expo-notifcations`) albo nazwa zakresu bez zakresu\n",
     "  (`react-native-async-storage` zamiast `@react-native-async-storage/async-storage`): literówka albo podszycie → ✗,\n",
     "- nie istnieje w rejestrze npm (nazwa zmyślona, którą ktoś może zarejestrować: slopsquatting) → ✗,\n",
@@ -1474,23 +1474,24 @@ mod testy {
         let mut fake = Fake::nowy(kat.sciezka());
         let mut p = bez_przerwania();
         let WynikMain::SystemExitKod { kod, wyjscie, bledy } =
-            main("paczki.py", &args(&["--help"]), &mut fake, &mut p).unwrap()
+            main("jarvo skrypt paczki", &args(&["--help"]), &mut fake, &mut p).unwrap()
         else {
             panic!("oczekiwano SystemExit");
         };
         assert_eq!(kod, 0);
         assert!(bledy.is_empty());
-        assert!(wyjscie.starts_with("usage: paczki.py [-h] {sprawdz,zaleznosci} ...\n\nPaczka npm"));
+        assert!(wyjscie.starts_with("usage: jarvo skrypt paczki [-h] {sprawdz,zaleznosci} ...\n\nPaczka npm"));
         assert!(wyjscie.ends_with("options:\n  -h, --help            show this help message and exit\n"));
 
-        let WynikMain::SystemExitKod { kod, bledy, .. } = main("paczki.py", &[], &mut fake, &mut p).unwrap() else {
+        let WynikMain::SystemExitKod { kod, bledy, .. } = main("jarvo skrypt paczki", &[], &mut fake, &mut p).unwrap()
+        else {
             panic!("oczekiwano SystemExit");
         };
         assert_eq!(kod, 2);
         assert!(bledy.contains("the following arguments are required: cmd"));
 
         let WynikMain::SystemExitKod { kod, bledy, .. } =
-            main("paczki.py", &args(&["zly"]), &mut fake, &mut p).unwrap()
+            main("jarvo skrypt paczki", &args(&["zly"]), &mut fake, &mut p).unwrap()
         else {
             panic!("oczekiwano SystemExit");
         };
@@ -1498,7 +1499,7 @@ mod testy {
         assert!(bledy.contains("invalid choice: 'zly'"));
 
         let WynikMain::SystemExitKod { kod, bledy, .. } =
-            main("paczki.py", &args(&["sprawdz", "app"]), &mut fake, &mut p).unwrap()
+            main("jarvo skrypt paczki", &args(&["sprawdz", "app"]), &mut fake, &mut p).unwrap()
         else {
             panic!("oczekiwano SystemExit");
         };
@@ -1506,7 +1507,7 @@ mod testy {
         assert!(bledy.contains("the following arguments are required: paczki"));
 
         let WynikMain::Kod { kod, wyjscie, bledy } = main(
-            "paczki.py",
+            "jarvo skrypt paczki",
             &args(&["sprawdz", kat.sciezka().to_str().unwrap(), "zustand"]),
             &mut fake,
             &mut p,
@@ -1520,7 +1521,7 @@ mod testy {
 
         let mut przerwane = || Err(io::Error::new(io::ErrorKind::Interrupted, "stop"));
         let blad = main(
-            "paczki.py",
+            "jarvo skrypt paczki",
             &args(&["sprawdz", kat.sciezka().to_str().unwrap(), "zustand"]),
             &mut fake,
             &mut przerwane,

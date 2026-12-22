@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `build.py`: budowa dystrybucji floty Jarva bez Pythona.
+//! Natywne wejście `jarvo skrypt build`: budowa dystrybucji floty Jarva bez Pythona.
 //!
 //! CLI (argparse 3.13, opis surowy) i wypisanie wyników są tutaj; cała logika budowy jest w
 //! `jarvo_build::wykonaj`. Moduł wypisuje identyczny stdout, stderr i kod wyjścia jak `jarvo skrypt build`.
@@ -97,7 +97,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "build.py",
+        "prog": "jarvo skrypt build",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],
@@ -321,7 +321,7 @@ fn wyglada_normalnie(linia: &str) -> bool {
         || linia.starts_with("Build gotowy")
 }
 
-/// Uruchamia `build.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt build` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,

@@ -1,4 +1,4 @@
-//! `ruchy.py`: losowanie ruchów z biblioteki 273 technik (cinetic, MIT), żeby filmy nie zbiegały się do tych samych
+//! `jarvo skrypt ruchy`: losowanie ruchów z biblioteki 273 technik (cinetic, MIT), żeby filmy nie zbiegały się do tych samych
 //! kilku ruchów. Port 1:1 bez Pythona: ten sam MT19937 (`jarvo_narzedzia::profiles_eksperyment::Mt19937`), wagi,
 //! kolejność slotów, teksty i kody wyjścia.
 
@@ -745,7 +745,7 @@ fn plan_md(plan: &Value) -> String {
     let energia = obj.get("energia").map(|v| py_str(Some(v))).unwrap_or_default();
     let kategoria = obj.get("kategoria").and_then(Value::as_str);
     let ruchy = obj.get("ruchy").and_then(Value::as_array).cloned().unwrap_or_default();
-    let mut cmd = format!("ruchy.py losuj --ziarno {ziarno} --rodzaj {rodzaj} --energia {energia}");
+    let mut cmd = format!("jarvo skrypt ruchy losuj --ziarno {ziarno} --rodzaj {rodzaj} --energia {energia}");
     if let Some(kat) = kategoria {
         cmd.push_str(&format!(" --kategoria {kat} --ile {}", ruchy.len()));
     } else {
@@ -860,12 +860,12 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         let techniki = match wczytaj(&sciezka) {
             Ok(t) => t,
             Err(e) => {
-                eprintln!("ruchy.py: {}", e.tekst);
+                eprintln!("jarvo skrypt ruchy: {}", e.tekst);
                 return Ok(e.kod);
             }
         };
         let z_blad = |e: BladRuchy| -> Result<i32, BladSkryptu> {
-            eprintln!("ruchy.py: {}", e.tekst);
+            eprintln!("jarvo skrypt ruchy: {}", e.tekst);
             Ok(e.kod)
         };
         match cmd.as_str() {
@@ -875,7 +875,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                     .filter_map(|t| t.as_object().and_then(|m| m.get("category")).and_then(Value::as_str))
                     .collect();
                 println!(
-                    "ruchy.py: {} technik w {} kategoriach, bez błędów",
+                    "jarvo skrypt ruchy: {} technik w {} kategoriach, bez błędów",
                     techniki.len(),
                     kategorie.len()
                 );
@@ -902,7 +902,10 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                         Ok(0)
                     }
                     None => z_blad(BladRuchy::nowy(
-                        format!("nie ma techniki {} (ruchy.py lista)", system::repr_napisu(&id)),
+                        format!(
+                            "nie ma techniki {} (jarvo skrypt ruchy lista)",
+                            system::repr_napisu(&id)
+                        ),
                         1,
                     )),
                 }
@@ -965,7 +968,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                     );
                     n += 1;
                 }
-                println!("\n{n} z {} · karta: ruchy.py karta <id>", techniki.len());
+                println!("\n{n} z {} · karta: jarvo skrypt ruchy karta <id>", techniki.len());
                 Ok(0)
             }
             "losuj" => {

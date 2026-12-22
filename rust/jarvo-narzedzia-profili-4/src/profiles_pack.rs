@@ -971,7 +971,11 @@ mod testy {
 
     #[test]
     fn argumenty_jak_argparse() {
-        let opcje = parsuj_argumenty(&napisy(&["misja", "--out", "o", "--skip", "a", "--skip=b"]), "pack.py").unwrap();
+        let opcje = parsuj_argumenty(
+            &napisy(&["misja", "--out", "o", "--skip", "a", "--skip=b"]),
+            "jarvo skrypt pack",
+        )
+        .unwrap();
         assert_eq!(
             opcje,
             Opcje {
@@ -982,36 +986,36 @@ mod testy {
         );
         let opcje = parsuj_argumenty(&napisy(&["misja", "--out", "-1"]), "/x/pack.py").unwrap();
         assert_eq!(opcje.out, "-1");
-        let opcje = parsuj_argumenty(&napisy(&["--out", "o", "--", "-misja"]), "pack.py").unwrap();
+        let opcje = parsuj_argumenty(&napisy(&["--out", "o", "--", "-misja"]), "jarvo skrypt pack").unwrap();
         assert_eq!(opcje.mission_dir, "-misja");
         assert_eq!(
             parsuj_argumenty(&[], "pack.py").unwrap_err(),
             WynikMain::BladArgumentow(
-                "usage: pack.py [-h] --out OUT [--skip SKIP] mission_dir\n\
-                 pack.py: error: the following arguments are required: mission_dir, --out\n"
+                "usage: jarvo skrypt pack [-h] --out OUT [--skip SKIP] mission_dir\n\
+                 jarvo skrypt pack: error: the following arguments are required: mission_dir, --out\n"
                     .to_owned()
             )
         );
         assert_eq!(
-            parsuj_argumenty(&napisy(&["misja", "--out"]), "pack.py").unwrap_err(),
+            parsuj_argumenty(&napisy(&["misja", "--out"]), "jarvo skrypt pack").unwrap_err(),
             WynikMain::BladArgumentow(
-                "usage: pack.py [-h] --out OUT [--skip SKIP] mission_dir\n\
-                 pack.py: error: argument --out: expected one argument\n"
+                "usage: jarvo skrypt pack [-h] --out OUT [--skip SKIP] mission_dir\n\
+                 jarvo skrypt pack: error: argument --out: expected one argument\n"
                     .to_owned()
             )
         );
         assert_eq!(
-            parsuj_argumenty(&napisy(&["misja", "--out", "o", "--bad", "x"]), "pack.py").unwrap_err(),
+            parsuj_argumenty(&napisy(&["misja", "--out", "o", "--bad", "x"]), "jarvo skrypt pack").unwrap_err(),
             WynikMain::BladArgumentow(
-                "usage: pack.py [-h] --out OUT [--skip SKIP] mission_dir\n\
-                 pack.py: error: unrecognized arguments: --bad x\n"
+                "usage: jarvo skrypt pack [-h] --out OUT [--skip SKIP] mission_dir\n\
+                 jarvo skrypt pack: error: unrecognized arguments: --bad x\n"
                     .to_owned()
             )
         );
-        let WynikMain::Pomoc(tekst) = parsuj_argumenty(&napisy(&["--help"]), "pack.py").unwrap_err() else {
+        let WynikMain::Pomoc(tekst) = parsuj_argumenty(&napisy(&["--help"]), "jarvo skrypt pack").unwrap_err() else {
             panic!("oczekiwano pomocy");
         };
-        assert!(tekst.starts_with("usage: pack.py [-h] --out OUT [--skip SKIP] mission_dir\n\n"));
+        assert!(tekst.starts_with("usage: jarvo skrypt pack [-h] --out OUT [--skip SKIP] mission_dir\n\n"));
         assert!(tekst.contains("INDEX.md pisze agent (skill zlozenie-pakietu).\n\npositional arguments:"));
         assert!(tekst.ends_with("  --skip SKIP  role do pominięcia (domyślnie zlozenie)\n"));
     }
@@ -1084,7 +1088,7 @@ mod testy {
         let mut przerwanie = || -> io::Result<()> { Err(io::Error::from(io::ErrorKind::Interrupted)) };
         let blad = main_z_przerwaniem(
             &napisy(&[mission.to_str().unwrap(), "--out", out.to_str().unwrap()]),
-            "pack.py",
+            "jarvo skrypt pack",
             &mut przerwanie,
         )
         .unwrap_err();
@@ -1093,14 +1097,14 @@ mod testy {
             Some(io::ErrorKind::Interrupted)
         );
         assert!(!out.exists());
-        let pomoc = main(&napisy(&["--help"]), "pack.py").unwrap();
-        assert!(matches!(pomoc, WynikMain::Pomoc(tekst) if tekst.starts_with("usage: pack.py")));
-        let blad = main(&napisy(&["misja"]), "pack.py").unwrap();
+        let pomoc = main(&napisy(&["--help"]), "jarvo skrypt pack").unwrap();
+        assert!(matches!(pomoc, WynikMain::Pomoc(tekst) if tekst.starts_with("usage: jarvo skrypt pack")));
+        let blad = main(&napisy(&["misja"]), "jarvo skrypt pack").unwrap();
         assert_eq!(
             blad,
             WynikMain::BladArgumentow(
-                "usage: pack.py [-h] --out OUT [--skip SKIP] mission_dir\n\
-                 pack.py: error: the following arguments are required: --out\n"
+                "usage: jarvo skrypt pack [-h] --out OUT [--skip SKIP] mission_dir\n\
+                 jarvo skrypt pack: error: the following arguments are required: --out\n"
                     .to_owned()
             )
         );
@@ -1110,7 +1114,7 @@ mod testy {
                 "--out",
                 out.to_str().unwrap(),
             ]),
-            "pack.py",
+            "jarvo skrypt pack",
         )
         .unwrap_err();
         assert_eq!(
@@ -1121,23 +1125,25 @@ mod testy {
 
     #[test]
     fn argumenty_po_separatorze() {
-        let usage = "usage: pack.py [-h] --out OUT [--skip SKIP] mission_dir\n";
-        let blad = parsuj_argumenty(&napisy(&["misja", "--out", "o", "--", "x"]), "pack.py").unwrap_err();
+        let usage = "usage: jarvo skrypt pack [-h] --out OUT [--skip SKIP] mission_dir\n";
+        let blad = parsuj_argumenty(&napisy(&["misja", "--out", "o", "--", "x"]), "jarvo skrypt pack").unwrap_err();
         assert_eq!(
             blad,
-            WynikMain::BladArgumentow(format!("{usage}pack.py: error: unrecognized arguments: -- x\n"))
+            WynikMain::BladArgumentow(format!(
+                "{usage}jarvo skrypt pack: error: unrecognized arguments: -- x\n"
+            ))
         );
-        let blad = parsuj_argumenty(&napisy(&["misja", "--out", "o", "--"]), "pack.py").unwrap_err();
+        let blad = parsuj_argumenty(&napisy(&["misja", "--out", "o", "--"]), "jarvo skrypt pack").unwrap_err();
         assert_eq!(
             blad,
-            WynikMain::BladArgumentow(format!("{usage}pack.py: error: unrecognized arguments: --\n"))
+            WynikMain::BladArgumentow(format!("{usage}jarvo skrypt pack: error: unrecognized arguments: --\n"))
         );
-        let blad = parsuj_argumenty(&napisy(&["--out", "o", "--", "-misja", "x"]), "pack.py").unwrap_err();
+        let blad = parsuj_argumenty(&napisy(&["--out", "o", "--", "-misja", "x"]), "jarvo skrypt pack").unwrap_err();
         assert_eq!(
             blad,
-            WynikMain::BladArgumentow(format!("{usage}pack.py: error: unrecognized arguments: x\n"))
+            WynikMain::BladArgumentow(format!("{usage}jarvo skrypt pack: error: unrecognized arguments: x\n"))
         );
-        let opcje = parsuj_argumenty(&napisy(&["--out", "o", "--", "-misja"]), "pack.py").unwrap();
+        let opcje = parsuj_argumenty(&napisy(&["--out", "o", "--", "-misja"]), "jarvo skrypt pack").unwrap();
         assert_eq!(opcje.mission_dir, "-misja");
     }
 
@@ -1150,7 +1156,7 @@ mod testy {
         fs::write(src.join("plik.txt"), "x").unwrap();
         let out = mission.join("wynik");
         let argv = napisy(&[mission.to_str().unwrap(), "--out", out.to_str().unwrap()]);
-        main(&argv, "pack.py").unwrap();
+        main(&argv, "jarvo skrypt pack").unwrap();
         let manifest = out.join("pakiet").join("MANIFEST.json");
         assert!(manifest.is_file());
         #[cfg(unix)]
@@ -1158,7 +1164,7 @@ mod testy {
             use std::os::unix::fs::{MetadataExt, PermissionsExt};
             fs::set_permissions(&manifest, fs::Permissions::from_mode(0o640)).unwrap();
             let ino = fs::metadata(&manifest).unwrap().ino();
-            main(&argv, "pack.py").unwrap();
+            main(&argv, "jarvo skrypt pack").unwrap();
             let meta = fs::metadata(&manifest).unwrap();
             assert_eq!(meta.permissions().mode() & 0o7777, 0o640);
             assert_eq!(meta.ino(), ino);
@@ -1170,7 +1176,7 @@ mod testy {
             fs::set_permissions(&manifest, fs::Permissions::from_mode(0o444)).unwrap();
             // SAFETY: geteuid nie przyjmuje argumentów i nie zmienia pamięci.
             if unsafe { libc::geteuid() } != 0 {
-                let blad = main(&argv, "pack.py").unwrap_err();
+                let blad = main(&argv, "jarvo skrypt pack").unwrap_err();
                 assert_eq!(
                     blad.zrodlo_systemu().map(io::Error::kind),
                     Some(io::ErrorKind::PermissionDenied)
@@ -1188,7 +1194,7 @@ mod testy {
             let mut prawa = fs::metadata(&manifest).unwrap().permissions();
             prawa.set_readonly(true);
             fs::set_permissions(&manifest, prawa).unwrap();
-            let blad = main(&argv, "pack.py").unwrap_err();
+            let blad = main(&argv, "jarvo skrypt pack").unwrap_err();
             assert_eq!(
                 blad.zrodlo_systemu().map(io::Error::kind),
                 Some(io::ErrorKind::PermissionDenied)
@@ -1223,7 +1229,7 @@ mod testy {
         let out = mission.join("wynik");
         let wynik = main(
             &napisy(&[mission.to_str().unwrap(), "--out", out.to_str().unwrap()]),
-            "pack.py",
+            "jarvo skrypt pack",
         )
         .unwrap();
         assert!(matches!(wynik, WynikMain::Wynik(_)));
@@ -1297,7 +1303,7 @@ mod testy {
         let out = mission.join("wynik");
         main(
             &napisy(&[mission.to_str().unwrap(), "--out", out.to_str().unwrap()]),
-            "pack.py",
+            "jarvo skrypt pack",
         )
         .unwrap();
         let dest = out.join("pakiet").join("rola").join("plik.txt");
@@ -1341,7 +1347,7 @@ mod testy {
         let out = mission.join("wynik");
         let blad = main(
             &napisy(&[mission.to_str().unwrap(), "--out", out.to_str().unwrap()]),
-            "pack.py",
+            "jarvo skrypt pack",
         )
         .unwrap_err();
         let bledy = match blad {
@@ -1409,7 +1415,7 @@ mod testy {
         let out = mission.join("wynik");
         let blad = main(
             &napisy(&[mission.to_str().unwrap(), "--out", out.to_str().unwrap()]),
-            "pack.py",
+            "jarvo skrypt pack",
         )
         .unwrap_err();
         match blad {
@@ -1429,7 +1435,7 @@ mod testy {
         let out2 = mission2.join("wynik");
         main(
             &napisy(&[mission2.to_str().unwrap(), "--out", out2.to_str().unwrap()]),
-            "pack.py",
+            "jarvo skrypt pack",
         )
         .unwrap();
         let dane = fs::read(out2.join("pakiet.zip")).unwrap();

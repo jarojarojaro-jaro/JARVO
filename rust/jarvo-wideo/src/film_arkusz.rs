@@ -1,6 +1,6 @@
-//! Arkusze scenorysu filmu (`kadry.arkusze_scenorysu` z `film.py`) bez Pillow.
+//! Arkusze scenorysu filmu (`kadry.arkusze_scenorysu` z `jarvo skrypt film`) bez Pillow.
 //!
-//! Układ, zawijanie, kolory, rozmiary i nazwy plików jak w `kadry.py`; klatki i tło składane są w surowym RGB,
+//! Układ, zawijanie, kolory, rozmiary i nazwy plików jak w `jarvo skrypt kadry`; klatki i tło składane są w surowym RGB,
 //! a napisy rysuje `ffmpeg drawtext` z krojami `util::czcionka_plik` (te same DejaVu co PIL). Szerokość znaków
 //! do zawijania jest przybliżeniem metryk DejaVu (PIL/FreeType mierzy dokładnie).
 

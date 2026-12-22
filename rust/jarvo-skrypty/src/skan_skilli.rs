@@ -1,7 +1,7 @@
-//! Natywne wejście `skan_skilli.py`: skan skilli zewnętrznych przed wpięciem do profili floty.
+//! Natywne wejście `jarvo skrypt skan_skilli`: skan skilli zewnętrznych przed wpięciem do profili floty.
 //!
 //! Cała logika skanera (wzorce tekstu i kodu, kontrole strukturalne, skaner Hermesa w jego Pythonie) jest w
-//! `jarvo_build::skan`. Tutaj jest tylko wejście CLI `skan_skilli.py` z identycznym stdout, stderr i kodem wyjścia.
+//! `jarvo_build::skan`. Tutaj jest tylko wejście CLI `jarvo skrypt skan_skilli` z identycznym stdout, stderr i kodem wyjścia.
 
 use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
 use crate::poczekalnia::{wypisz_blad};
@@ -124,7 +124,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "skan_skilli.py",
+        "prog": "jarvo skrypt skan_skilli",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],
@@ -162,7 +162,7 @@ fn schemat_argumentow() -> Value {
     })
 }
 
-/// Uruchamia `skan_skilli.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt skan_skilli` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,

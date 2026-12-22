@@ -10,7 +10,7 @@
 //! Języki: TESSDATA_PREFIX wskazuje model tessdata-fast z manifestu (`<dane>/jarvo/models/tessdata-fast`: pol, eng,
 //! osd z sumami). Paczka conda ma ok. 125 języków (340 MB), więc pliki .traineddata ze środowiska pixi usuwamy,
 //! a konfiguracje Tesseracta (configs/ z tsv, hocr, txt, pdf…, tessconfigs/ i pdf.ttf, licencja Apache-2.0 jak
-//! program) kopiujemy obok modeli: bez nich `tesseract … tsv` (skill odczyt-ekranu, ocr.py) nie znajdzie konfiguracji.
+//! program) kopiujemy obok modeli: bez nich `tesseract … tsv` (skill odczyt-ekranu, jarvo skrypt ocr) nie znajdzie konfiguracji.
 //! Znacznik `.jarvo-tesseract.json` mówi, że instalacja jest gotowa: drugi przebieg nie woła pixi i nie potrzebuje sieci.
 //!
 //! Miejsce (c3 pkt 11, Z31): `miejsce(app, platforma)` liczy cache i środowisko z rozmiarów paczek w pixi.lock (pole

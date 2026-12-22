@@ -2,7 +2,7 @@
 //! (`jarvo skrypt bramka`).
 //!
 //! Logika bez Pythona: ocena rubryki i werdykt (`out/jakosc/werdykt-runda-N.json`, `WERDYKT.md`), warstwa web na
-//! eksporcie `dist-web` (serwer SPA z `aplikacja.py` i `wrogie.cjs` przez node) oraz polecenie CLI. Czekanie na proces
+//! eksporcie `dist-web` (serwer SPA z `jarvo skrypt aplikacja` i `wrogie.cjs` przez node) oraz polecenie CLI. Czekanie na proces
 //! jest przerywalne sygnałem Pythona przez parametr `przerwanie`.
 
 use crate::profiles_ios_ci::usage;
@@ -30,13 +30,13 @@ use jarvo_fundament::system;
 /// Opis modułu i treść pomocy CLI (dawny `__doc__`).
 pub const OPIS: &str = r#"Bramka aplikacji: jeden werdykt z kontroli kodu, zrzutów, testów wrogich (web, Android, iOS) i oceny rubryką.
 
-    bramka.py wrogie <app> [--trasy / /wiecej …]          # warstwa web: eksport już zrobiony przez `aplikacja.py podglad`
-    bramka.py ocena-szablon > <app>/out/jakosc/ocena-runda-1.json
-    bramka.py werdykt <app> --runda N --ocena <app>/out/jakosc/ocena-runda-N.json [--json]
+    jarvo skrypt bramka wrogie <app> [--trasy / /wiecej …]          # warstwa web: eksport już zrobiony przez `jarvo skrypt aplikacja podglad`
+    jarvo skrypt bramka ocena-szablon > <app>/out/jakosc/ocena-runda-1.json
+    jarvo skrypt bramka werdykt <app> --runda N --ocena <app>/out/jakosc/ocena-runda-N.json [--json]
 
-Źródła (z katalogu aplikacji): `out/jakosc/sprawdz.json` (aplikacja.py sprawdz), `out/zrzuty/zrzuty.json`
-(aplikacja.py podglad), `out/jakosc/wrogie/wrogie.json` (warstwa web), opcjonalnie `out/jakosc/wrogie-android/wrogie.json`
-(urzadzenie.py wrogie) i `out/jakosc/ios/wynik.json` (ios_ci.py). Ocena rubryką (10 osi, references/rubryka.md) to JSON
+Źródła (z katalogu aplikacji): `out/jakosc/sprawdz.json` (jarvo skrypt aplikacja sprawdz), `out/zrzuty/zrzuty.json`
+(jarvo skrypt aplikacja podglad), `out/jakosc/wrogie/wrogie.json` (warstwa web), opcjonalnie `out/jakosc/wrogie-android/wrogie.json`
+(jarvo skrypt urzadzenie wrogie) i `out/jakosc/ios/wynik.json` (jarvo skrypt ios_ci). Ocena rubryką (10 osi, references/rubryka.md) to JSON
 od agenta: każda oś zaliczona albo różnica z dowodem i najmniejszą poprawką.
 
 Punkty: start 100; różnica na osiach 1–5 −8, na osiach 6–10 −5; każdy problem blokujący (kontrola kodu, test wrogi
@@ -83,12 +83,12 @@ impl From<Blad> for BladBramki {
     }
 }
 
-/// Uruchomiony serwer SPA z `aplikacja.py`; zamykany w `finally` po procesie `wrogie.cjs`.
+/// Uruchomiony serwer SPA z `jarvo skrypt aplikacja`; zamykany w `finally` po procesie `wrogie.cjs`.
 pub trait SerwerSpa {
     fn zamknij(&mut self) -> Result<(), BladBramki>;
 }
 
-/// Zależność modułu od sąsiada `aplikacja.py`: serwer SPA dla eksportu `dist-web`.
+/// Zależność modułu od sąsiada `jarvo skrypt aplikacja`: serwer SPA dla eksportu `dist-web`.
 pub trait Zaleznosci {
     type Serwer: SerwerSpa;
     /// Przygotowanie zależności przed sprawdzeniem eksportu (w Pythonie `import aplikacja` na początku funkcji).
@@ -227,7 +227,7 @@ pub fn werdykt(app: &Path, runda: i64, ocena: &Value) -> Result<Value, Blad> {
             }
         }
     } else {
-        problemy.push("brak out/jakosc/sprawdz.json (aplikacja.py sprawdz)".to_owned());
+        problemy.push("brak out/jakosc/sprawdz.json (jarvo skrypt aplikacja sprawdz)".to_owned());
     }
 
     let zr = wczytaj_json_opt(&zlacz_wiele(app, &["out", "zrzuty", "zrzuty.json"]));
@@ -237,7 +237,7 @@ pub fn werdykt(app: &Path, runda: i64, ocena: &Value) -> Result<Value, Blad> {
         None => false,
     };
     if !zrzuty_ok {
-        blokady.push("brak zrzutów (aplikacja.py podglad): ocena bez zrzutów nie istnieje".to_owned());
+        blokady.push("brak zrzutów (jarvo skrypt aplikacja podglad): ocena bez zrzutów nie istnieje".to_owned());
     } else if let Some(zr) = zr {
         if pobierz(zr, "bledy_lacznie")?.is_some_and(prawdziwa) {
             let wartosc = element(zr, "bledy_lacznie")?;
@@ -297,7 +297,7 @@ pub fn werdykt(app: &Path, runda: i64, ocena: &Value) -> Result<Value, Blad> {
         }
     }
     if !zmierzone.iter().any(|w| w == "web") {
-        problemy.push("brak testów wrogich warstwy web (bramka.py wrogie)".to_owned());
+        problemy.push("brak testów wrogich warstwy web (jarvo skrypt bramka wrogie)".to_owned());
     }
 
     let osie_v = match pobierz(ocena, "osie")? {
@@ -509,7 +509,7 @@ fn argv_wrogie(
     ])
 }
 
-/// Warstwa web na eksporcie z `dist-web` (serwer zrzutów z `aplikacja.py`, bez HQ).
+/// Warstwa web na eksporcie z `dist-web` (serwer zrzutów z `jarvo skrypt aplikacja`, bez HQ).
 pub fn wrogie_web<Z: Zaleznosci>(
     app: &Path,
     trasy: &[String],
@@ -522,7 +522,7 @@ pub fn wrogie_web<Z: Zaleznosci>(
     if !zlacz(&dist, "index.html").exists() {
         return Err(BladBramki::Rdzen(Blad::komunikat(
             Rodzaj::SystemExit,
-            "brak dist-web: najpierw `aplikacja.py podglad` (eksport)",
+            "brak dist-web: najpierw `jarvo skrypt aplikacja podglad` (eksport)",
         )));
     }
     let dane = przenosne::czytaj(&zlacz(&dist, "index.html"), 10)?;
@@ -1245,7 +1245,10 @@ mod testy {
         match blad {
             BladBramki::Rdzen(Blad::Komunikat { rodzaj, tekst }) => {
                 assert_eq!(rodzaj, Rodzaj::SystemExit);
-                assert_eq!(tekst, "brak dist-web: najpierw `aplikacja.py podglad` (eksport)");
+                assert_eq!(
+                    tekst,
+                    "brak dist-web: najpierw `jarvo skrypt aplikacja podglad` (eksport)"
+                );
             }
             inne => panic!("oczekiwano SystemExit, było {inne:?}"),
         }
@@ -1304,11 +1307,14 @@ mod testy {
 
     #[test]
     fn cli_pomoc_bledy_i_argumenty() {
-        let pomoc = parsuj_argumenty(&["--help".to_owned()], "bramka.py");
+        let pomoc = parsuj_argumenty(&["--help".to_owned()], "jarvo skrypt bramka");
         let WynikParsowania::Pomoc(tekst) = pomoc else {
             panic!("oczekiwano pomocy");
         };
-        assert!(tekst.starts_with("usage: bramka.py [-h] {wrogie,ocena-szablon,werdykt} ...\n\nBramka aplikacji:"));
+        assert!(
+            tekst
+                .starts_with("usage: jarvo skrypt bramka [-h] {wrogie,ocena-szablon,werdykt} ...\n\nBramka aplikacji:")
+        );
         assert!(tekst.ends_with("options:\n  -h, --help            show this help message and exit\n"));
         let WynikParsowania::Blad(tekst) = parsuj_argumenty(&[], "bramka.py") else {
             panic!("oczekiwano błędu");
@@ -1323,7 +1329,7 @@ mod testy {
                 "--ocena".to_owned(),
                 "y".to_owned(),
             ],
-            "bramka.py",
+            "jarvo skrypt bramka",
         ) else {
             panic!("oczekiwano błędu");
         };
@@ -1336,7 +1342,7 @@ mod testy {
                 "/".to_owned(),
                 "/x".to_owned(),
             ],
-            "bramka.py",
+            "jarvo skrypt bramka",
         ) else {
             panic!("oczekiwano polecenia wrogie");
         };
@@ -1356,7 +1362,7 @@ mod testy {
                 "--runda=2".to_owned(),
                 "--json".to_owned(),
             ],
-            "bramka.py",
+            "jarvo skrypt bramka",
         )
         else {
             panic!("oczekiwano polecenia werdykt");

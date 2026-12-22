@@ -1,4 +1,4 @@
-//! `rysowany.py`: film rysowany (silnikjava, MIT) — style, wzór, nowy katalog sceny, głos lektora, sprawdz, film.
+//! `jarvo skrypt rysowany`: film rysowany (silnikjava, MIT) — style, wzór, nowy katalog sceny, głos lektora, sprawdz, film.
 
 use crate::krytyka::SR;
 use crate::stock::prawda;
@@ -50,14 +50,14 @@ const BUDZET_MS: f64 = 33.0;
 
 const STRONA: &str = r#"<!doctype html>
 <html lang="pl"><head><meta charset="utf-8"><title>__TYTUL__</title>
-<!-- rysowany.py: film rysowany silnikjava (MIT) w kontrakcie jarvo (html_wideo.py --preset jarvo) -->
+<!-- jarvo skrypt rysowany: film rysowany silnikjava (MIT) w kontrakcie jarvo (jarvo skrypt html_wideo --preset jarvo) -->
 <link rel="stylesheet" href="/_lib/silnikjava/kroje/fonts.css">
 <style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}</style></head>
 <body><canvas id="c"></canvas>
 <script type="module">
 import { Player, Sketch, Voice, loadFonts } from '/_lib/silnikjava/src/index.js';
 __IMPORT__
-const GLOS = __GLOS__;   // czasy słów lektora (rysowany.py glos); null = film bez lektora
+const GLOS = __GLOS__;   // czasy słów lektora (jarvo skrypt rysowany glos); null = film bez lektora
 
 const glos = GLOS ? await Voice.load(GLOS) : null;
 // napisy rolki silnika wyłączone: napisy lektora idą do projektu edytora jako tekst (karaoke)
@@ -72,7 +72,7 @@ const player = new Player(c, scene, { trigger: 'manual', audio: false });
 window.__player = player;
 window.__silnik = { zbuduj: zbudujBezNapisow, Sketch, loadFonts };
 window.__seek = (t) => { player.seek(t); };
-// oś filmu dla rysowany.py film: gdzie silnik postawił zdania lektora i gdzie ściera tablicę
+// oś filmu dla jarvo skrypt rysowany film: gdzie silnik postawił zdania lektora i gdzie ściera tablicę
 window.__os = () => ({
   dlugosc: DUR, w: W, h: H, format: sb.format, styl: sb.theme ?? 'paper',
   zdania: sb.audio.map((a) => {
@@ -89,7 +89,7 @@ if (!new URLSearchParams(location.search).has('render')) player.play();   // pod
 </script></body></html>
 "#;
 
-const SCENA: &str = r#"// Scena filmu rysowanego (silnikjava, MIT): punkt startu z rysowany.py nowy, przerób ją na swój temat.
+const SCENA: &str = r#"// Scena filmu rysowanego (silnikjava, MIT): punkt startu z jarvo skrypt rysowany nowy, przerób ją na swój temat.
 // Zasady rysownika: skill film-rysowany, references/zasady-rysownika.md (kopia docs/ZASADY.md silnika).
 // Kadr sceny __W__×__H__ jednostek (render __RW__×__RH__ px)__STREFA__. Czas wynika z ręki i lektora, nie z wpisanych sekund:
 // obiekt w całości (kontur → kolor → detale → podpis), potem następny; kotwica `cue` na pierwszym kroku obiektu.
@@ -809,7 +809,7 @@ fn html_wideo(argv: &[String]) -> Result<(), BladSkryptu> {
     if !wyjscie.status.success() {
         let kod = wyjscie.status.code().unwrap_or(1);
         return Err(BladSkryptu::SystemExit(format!(
-            "✗ html_wideo.py {}: kod {kod}",
+            "✗ jarvo skrypt html_wideo {}: kod {kod}",
             argv.first().map(String::as_str).unwrap_or("")
         )));
     }
@@ -846,7 +846,7 @@ fn cmd_glos(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     let index = katalog.join("index.html");
     if !index.is_file() {
         return Err(BladSkryptu::SystemExit(format!(
-            "✗ brak {}/index.html (najpierw rysowany.py nowy)",
+            "✗ brak {}/index.html (najpierw jarvo skrypt rysowany nowy)",
             sciezka_posix(&katalog)
         )));
     }
@@ -1233,7 +1233,7 @@ fn cmd_wzor(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         .any(|s| s.get("id").and_then(Value::as_str) == Some(styl_arg.as_str()))
     {
         return Err(BladSkryptu::SystemExit(format!(
-            "✗ nieznany styl {} (lista: rysowany.py style)",
+            "✗ nieznany styl {} (lista: jarvo skrypt rysowany style)",
             system::repr_napisu(&styl_arg)
         )));
     }
@@ -1306,7 +1306,7 @@ fn cmd_nowy(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             .any(|s| s.get("id").and_then(Value::as_str) == Some(styl.as_str()))
         {
             return Err(BladSkryptu::SystemExit(format!(
-                "✗ nieznany styl {} (lista: rysowany.py style)",
+                "✗ nieznany styl {} (lista: jarvo skrypt rysowany style)",
                 system::repr_napisu(&styl)
             )));
         }
@@ -1347,9 +1347,11 @@ fn cmd_nowy(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     odp.insert(
         "dalej".to_owned(),
         Value::Array(vec![
-            Value::String(format!("rysowany.py glos {kat_posix} <os_czasu.json>")),
-            Value::String(format!("rysowany.py sprawdz {kat_posix}")),
-            Value::String(format!("rysowany.py film {kat_posix} -o out/wideo/<film>.mp4")),
+            Value::String(format!("jarvo skrypt rysowany glos {kat_posix} <os_czasu.json>")),
+            Value::String(format!("jarvo skrypt rysowany sprawdz {kat_posix}")),
+            Value::String(format!(
+                "jarvo skrypt rysowany film {kat_posix} -o out/wideo/<film>.mp4"
+            )),
         ]),
     );
     println!("{}", fjson::dumps(&Value::Object(odp), false, false, None));
@@ -1371,7 +1373,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     let cmd = pola.get("cmd").and_then(Value::as_str).unwrap_or("").to_owned();
     if cmd != "film" && !z_kodu.is_empty() {
         return Err(BladSkryptu::SystemExit(
-            "opcje po `--` tylko przy `film` (idą do projekt.py z-kodu)".to_owned(),
+            "opcje po `--` tylko przy `film` (idą do jarvo skrypt projekt z-kodu)".to_owned(),
         ));
     }
     match cmd.as_str() {

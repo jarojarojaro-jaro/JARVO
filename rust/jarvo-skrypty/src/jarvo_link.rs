@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `jarvo_link.py`: link do obejrzenia wyniku w przeglądarce użytkownika.
+//! Natywne wejście `jarvo skrypt jarvo_link`: link do obejrzenia wyniku w przeglądarce użytkownika.
 //!
 //! Logika `main` i `link` jest w `jarvo_narzedzia::scripts_jarvo_link`; tutaj operacje `hq_core`
 //! (`hq_hq_core::safe_path` ze strażnikiem plików z poświadczeniami, `site_root`, tokeny linków),
@@ -200,7 +200,7 @@ pub fn link(plik: &Path, teraz: f64) -> Result<String, Blad> {
     rdzen::link(&raw, &roots, teraz, &Proces, &mut op)
 }
 
-/// Uruchamia `jarvo_link.py` z argumentami bez nazwy programu; zwraca kod wyjścia (0, 1 albo 2).
+/// Uruchamia `jarvo skrypt jarvo_link` z argumentami bez nazwy programu; zwraca kod wyjścia (0, 1 albo 2).
 pub fn uruchom(argv: &[String]) -> i32 {
     let mut op = match OperacjeLink::nowe() {
         Ok(op) => op,

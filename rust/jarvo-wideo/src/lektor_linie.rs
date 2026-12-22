@@ -1,4 +1,4 @@
-//! `lektor_linie.py`: polski lektor z listą linii (lemo-opuscar): synteza, przycięcie ciszy, czasy słów i kontrola wymowy.
+//! `jarvo skrypt lektor_linie`: polski lektor z listą linii (lemo-opuscar): synteza, przycięcie ciszy, czasy słów i kontrola wymowy.
 
 use crate::dwa_ekrany::blad_ff;
 use std::fs;

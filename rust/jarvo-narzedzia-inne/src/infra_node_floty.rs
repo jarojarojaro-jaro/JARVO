@@ -47,7 +47,7 @@ pub const PLIKI: [&str; 2] = ["package.json", "package-lock.json"];
 pub const ZNACZNIK: &str = ".jarvo-lock";
 /// Katalog cache npm narzędzi floty w `<root>/cache`.
 pub const CACHE_NPM: &str = "npm-floty";
-/// Paczki, które muszą być po `npm ci` (three: podgląd warsztatu 3D, cad.py; playwright-core: skrypty .cjs floty).
+/// Paczki, które muszą być po `npm ci` (three: podgląd warsztatu 3D, jarvo skrypt cad; playwright-core: skrypty .cjs floty).
 pub const SPRAWDZ: [&str; 6] = [
     "hyperframes",
     "inspo-mcp",
@@ -959,7 +959,7 @@ fn tekst_pomocy(prog: &str, width: usize) -> String {
     czesci.join("\n")
 }
 
-/// `main`: `python -I node_floty.py <program> --npm <npm> --cache <root>/cache [--stan <stan>] [--ffmpeg <katalog>]`.
+/// `main`: `python -I jarvo skrypt node_floty <program> --npm <npm> --cache <root>/cache [--stan <stan>] [--ffmpeg <katalog>]`.
 pub fn main<E: BladMain>(
     dane: &MainDane<'_>,
     wypisz: &mut dyn FnMut(&str, bool) -> Result<(), E>,
@@ -1396,7 +1396,7 @@ mod testy {
     ) -> Result<WynikMain, Blad> {
         let dane = MainDane {
             argv,
-            prog: "node_floty.py",
+            prog: "jarvo skrypt node_floty",
             tu,
             przerwa_npm_s: 0.0,
         };
@@ -1415,14 +1415,14 @@ mod testy {
 
     #[test]
     fn pomoc_i_uzycie_jak_argparse() {
-        let oczekiwane_uzycie = "usage: node_floty.py [-h] --npm NPM --cache CACHE [--stan STAN]\n                     [--ffmpeg FFMPEG]\n                     program";
-        assert_eq!(formatuj_uzycie("node_floty.py", 78), oczekiwane_uzycie);
-        let pomoc = tekst_pomocy("node_floty.py", 78);
+        let oczekiwane_uzycie = "usage: jarvo skrypt node_floty [-h] --npm NPM --cache CACHE [--stan STAN]\n                     [--ffmpeg FFMPEG]\n                     program";
+        assert_eq!(formatuj_uzycie("jarvo skrypt node_floty", 78), oczekiwane_uzycie);
+        let pomoc = tekst_pomocy("jarvo skrypt node_floty", 78);
         let linie: Vec<&str> = pomoc.lines().collect();
         assert_eq!(
             linie,
             [
-                "usage: node_floty.py [-h] --npm NPM --cache CACHE [--stan STAN]",
+                "usage: jarvo skrypt node_floty [-h] --npm NPM --cache CACHE [--stan STAN]",
                 "                     [--ffmpeg FFMPEG]",
                 "                     program",
                 "",
@@ -1454,7 +1454,7 @@ mod testy {
         let wynik = uruchom_main(&["--help".to_owned()], &tu, &mut wypisane, &mut logi).unwrap();
         assert_eq!(wynik, WynikMain::SystemExit(0));
         let pomoc = &wypisane.last().unwrap().1;
-        assert!(pomoc.starts_with("usage: node_floty.py"));
+        assert!(pomoc.starts_with("usage: jarvo skrypt node_floty"));
         assert!(pomoc.contains("Narzędzia npm floty natywnie"));
         assert!(pomoc.contains("--ffmpeg FFMPEG"));
         assert!(!wypisane.last().unwrap().0);

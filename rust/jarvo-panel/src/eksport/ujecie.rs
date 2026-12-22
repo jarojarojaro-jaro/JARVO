@@ -1,5 +1,5 @@
-//! Natywna logika `/edit/ujecie` z `projekt.py popraw-ujecie --bez-renderu --postep`: wczytanie projektu,
-//! walidacja klipu, render `html_wideo.py` (program profilu Wideografa), podmiana źródła w `<film>-sciezki/`,
+//! Natywna logika `/edit/ujecie` z `jarvo skrypt projekt popraw-ujecie --bez-renderu --postep`: wczytanie projektu,
+//! walidacja klipu, render `jarvo skrypt html_wideo` (program profilu Wideografa), podmiana źródła w `<film>-sciezki/`,
 //! zapis projektu i wpis recenzji zmiany.
 
 use crate::media::MAX_ZMIAN;
@@ -62,13 +62,13 @@ fn zaladuj_projekt(film: &Path) -> Result<Value, String> {
 
 fn klip_po_id(proj: &Value, id_: &str) -> Result<usize, String> {
     let Some(clips) = proj.get("clips").and_then(Value::as_array) else {
-        return Err(format!("nie ma klipu o id {id_} (lista: projekt.py pokaz)"));
+        return Err(format!("nie ma klipu o id {id_} (lista: jarvo skrypt projekt pokaz)"));
     };
     let Some(i) = clips.iter().position(|x| {
         x.as_object()
             .is_some_and(|obj| matches!(obj.get("id"), Some(Value::String(s)) if s == id_))
     }) else {
-        return Err(format!("nie ma klipu o id {id_} (lista: projekt.py pokaz)"));
+        return Err(format!("nie ma klipu o id {id_} (lista: jarvo skrypt projekt pokaz)"));
     };
     let c = clips.get(i).and_then(Value::as_object).unwrap();
     let kind_ok = matches!(c.get("kind"), Some(Value::String(s)) if s == "video");
@@ -643,7 +643,7 @@ fn wstaw_ujecie(
     if !(dl - klatka / 2.0 <= jest && jest <= dl + 2.0 * klatka + 0.02) {
         return Err(format!(
             "ujęcie {clip_id} trwa {dl:.3} s, a {} {jest:.3} s: zrób plik tej samej długości \
-             (render tego zakresu strony: projekt.py popraw-ujecie); inną długość ujęcia ustawiasz \
+             (render tego zakresu strony: jarvo skrypt projekt popraw-ujecie); inną długość ujęcia ustawiasz \
              w edytorze albo `tnij`/`wytnij`, potem podmiana",
             jarvo_fundament::sciezka::nazwa_path(plik)
         ));
@@ -825,7 +825,7 @@ pub fn przygotuj(
         ];
         reszta.extend(html.into_iter().map(std::ffi::OsString::from));
         let cmd: Vec<String> = crate::jarvo_bin::skrypt_argv("html_wideo", &reszta)
-            .ok_or_else(|| "Brak html_wideo.py (profil Wideografa nie jest zainstalowany)".to_owned())?
+            .ok_or_else(|| "Brak jarvo skrypt html_wideo (profil Wideografa nie jest zainstalowany)".to_owned())?
             .into_iter()
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
@@ -891,7 +891,7 @@ pub fn po_renderze(
             "--postep".to_owned(),
         ];
         let polecenie = format!(
-            "projekt.py {}",
+            "jarvo skrypt projekt {}",
             argv.iter()
                 .map(|x| shlex_quote(x.as_str()))
                 .collect::<Vec<_>>()

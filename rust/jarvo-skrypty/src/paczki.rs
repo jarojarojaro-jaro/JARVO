@@ -1,9 +1,9 @@
-//! Natywne wejście `paczki.py`: paczka npm przed `npx expo install`
+//! Natywne wejście `jarvo skrypt paczki`: paczka npm przed `npx expo install`
 //! (`jarvo_narzedzia::profiles_paczki`).
 //!
 //! Implementuje trait `Zaleznosci` bez Pythona: `mobile_lib` z gotowego modułu rdzenia, szablon JARVO
 //! z instalacji, moduły profilu zgodności i rejestr npm. Wypisuje te same teksty na stdout i stderr oraz
-//! zwraca kod wyjścia jak oryginalny skrypt (`prog` to `paczki.py`).
+//! zwraca kod wyjścia jak oryginalny skrypt (`prog` to `jarvo skrypt paczki`).
 
 use crate::sources::{wypisz_stderr, wypisz_stdout};
 use crate::wydanie::{wypisz_blad};
@@ -170,11 +170,11 @@ impl rdzen::Zaleznosci for ZaleznosciNatywne {
     }
 }
 
-/// Uruchamia `paczki.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt paczki` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let mut zaleznosci = ZaleznosciNatywne;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
-    match rdzen::main("paczki.py", argv, &mut zaleznosci, &mut przerwanie) {
+    match rdzen::main("jarvo skrypt paczki", argv, &mut zaleznosci, &mut przerwanie) {
         Ok(rdzen::WynikMain::Kod { kod, wyjscie, bledy })
         | Ok(rdzen::WynikMain::SystemExitKod { kod, wyjscie, bledy }) => {
             wypisz_stdout(&wyjscie);

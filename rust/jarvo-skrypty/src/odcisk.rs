@@ -1,8 +1,8 @@
-//! Natywne wejście skryptu `odcisk.py`: odcisk wersji plików pod zgodę A2.
+//! Natywne wejście `jarvo skrypt odcisk`: odcisk wersji plików pod zgodę A2.
 //!
 //! Logika odcisku jest w `jarvo_narzedzia::scripts_odcisk`, argumenty parsuje
 //! `jarvo_argumenty::parsuj_skrypt`. Ten moduł wypisuje te same teksty na stdout i stderr oraz
-//! zwraca kod wyjścia jak oryginalny skrypt; `prog` to `odcisk.py`.
+//! zwraca kod wyjścia jak oryginalny skrypt; `prog` to `jarvo skrypt odcisk`.
 
 use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
 use std::ffi::OsStr;
@@ -126,7 +126,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "odcisk.py",
+        "prog": "jarvo skrypt odcisk",
         "opis": rdzen::DOKUMENTACJA,
         "skroty": true,
         "wykluczenia": [],
@@ -170,7 +170,7 @@ fn schemat_argumentow() -> Value {
     })
 }
 
-/// Uruchamia `odcisk.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt odcisk` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,

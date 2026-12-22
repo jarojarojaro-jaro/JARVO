@@ -2,7 +2,7 @@
 //! (wiadomości właściciela z state.db, zmienione notatki skarbca, własne skille floty) i wcześniejsze pomysły
 //! z briefów z 30 dni.
 //!
-//! Logika bez Pythona. Zależności `_sciezki.py` i `briefy.py` są wołane przez traity `Sciezki` i `Briefy`;
+//! Logika bez Pythona. Zależności `_sciezki.py` i `jarvo skrypt briefy` są wołane przez traity `Sciezki` i `Briefy`;
 //! wiązanie PyO3 przekazuje je do rzeczywistych modułów Pythona leniwie.
 
 pub(crate) use jarvo_fundament::wspolne::dni_z_cywilu;
@@ -81,7 +81,7 @@ pub trait Sciezki {
     fn sesje_zwyklej_rozmowy(&self, dane: &Path, baza: &Baza) -> Result<HashSet<String>, Blad>;
 }
 
-/// Wiersz tabeli decyzji z sąsiada `briefy.py` (grupy 1, 2, 3 i 5 wzorca `WIERSZ`).
+/// Wiersz tabeli decyzji z sąsiada `jarvo skrypt briefy` (grupy 1, 2, 3 i 5 wzorca `WIERSZ`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WierszBriefu {
     pub numer: String,
@@ -90,7 +90,7 @@ pub struct WierszBriefu {
     pub co_zrobione: String,
 }
 
-/// Wzorzec i folder briefów z sąsiada `briefy.py`.
+/// Wzorzec i folder briefów z sąsiada `jarvo skrypt briefy`.
 pub trait Briefy {
     fn folder(&self) -> Result<String, Blad>;
     fn wiersz(&self, linia: &str) -> Result<Option<WierszBriefu>, Blad>;

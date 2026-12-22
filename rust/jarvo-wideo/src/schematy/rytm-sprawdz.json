@@ -1,6 +1,6 @@
 {
  "skrypt": true,
- "prog": "rytm.py sprawdz",
+ "prog": "jarvo skrypt rytm sprawdz",
  "opis": "Po renderze: czy cięcia trafiają w bit.",
  "skroty": true,
  "wykluczenia": [

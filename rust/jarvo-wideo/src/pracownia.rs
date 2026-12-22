@@ -1,4 +1,4 @@
-//! `pracownia.py`: pracownia malarza (silnikjava, MIT) — strona z obraz.json, stopklatki, film z projektu edytora.
+//! `jarvo skrypt pracownia`: pracownia malarza (silnikjava, MIT) — strona z obraz.json, stopklatki, film z projektu edytora.
 
 use std::fs;
 use std::io::Write as _;
@@ -25,7 +25,7 @@ const HZ_RUCHU: i64 = 240;
 
 const STRONA: &str = r#"<!doctype html>
 <html lang="pl"><head><meta charset="utf-8"><title>Pracownia</title>
-<!-- pracownia.py: film z pracowni malarza silnikjava (MIT) w kontrakcie jarvo (html_wideo.py --preset jarvo) -->
+<!-- jarvo skrypt pracownia: film z pracowni malarza silnikjava (MIT) w kontrakcie jarvo (jarvo skrypt html_wideo --preset jarvo) -->
 <style>html,body{margin:0;background:#0d0b0a;overflow:hidden}canvas{display:block}</style></head>
 <body><canvas id="kadr"></canvas>
 <script>
@@ -168,7 +168,7 @@ fn html_wideo(argv: &[String]) -> Result<String, BladSkryptu> {
     if !wyjscie.status.success() {
         let kod = wyjscie.status.code().unwrap_or(1);
         return Err(BladSkryptu::SystemExit(format!(
-            "✗ html_wideo.py {}: kod {kod}",
+            "✗ jarvo skrypt html_wideo {}: kod {kod}",
             argv.first().map(String::as_str).unwrap_or("")
         )));
     }
@@ -335,7 +335,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     let cmd = pola.get("cmd").and_then(Value::as_str).unwrap_or("").to_owned();
     if cmd != "film" && !z_kodu.is_empty() {
         return Err(BladSkryptu::SystemExit(
-            "opcje po `--` tylko przy `film` (idą do projekt.py z-kodu)".to_owned(),
+            "opcje po `--` tylko przy `film` (idą do jarvo skrypt projekt z-kodu)".to_owned(),
         ));
     }
     let a = z_pola(&pola);

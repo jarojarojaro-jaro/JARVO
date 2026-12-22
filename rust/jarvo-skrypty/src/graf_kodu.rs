@@ -1,4 +1,4 @@
-//! Natywne wejście `graf_kodu.py`: mapa kodu (graf wywołań) na silniku codebase-memory-mcp.
+//! Natywne wejście `jarvo skrypt graf_kodu`: mapa kodu (graf wywołań) na silniku codebase-memory-mcp.
 //!
 //! Cała logika (katalog narzędzia, pobranie i suma SHA-256, wywołania silnika, odpowiedzi i parser
 //! argumentów) jest w `jarvo_narzedzia::shared_graf_kodu`. Tutaj tylko przekazanie otoczenia i wypisanie
@@ -14,14 +14,14 @@ fn wypisz_stderr(tekst: &str) {
     let _ = err.flush();
 }
 
-/// Uruchamia `graf_kodu.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt graf_kodu` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let env: Vec<(String, String)> = std::env::vars_os()
         .filter_map(|(klucz, wartosc)| {
             Some((klucz.into_string().ok()?, wartosc.into_string().ok()?))
         })
         .collect();
-    match jarvo_narzedzia::shared_graf_kodu::main(&env, "graf_kodu.py", argv) {
+    match jarvo_narzedzia::shared_graf_kodu::main(&env, "jarvo skrypt graf_kodu", argv) {
         Ok(kod) => kod,
         Err(Blad::Komunikat {
             rodzaj: Rodzaj::WyjscieKod,

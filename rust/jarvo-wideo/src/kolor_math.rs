@@ -261,7 +261,7 @@ pub(crate) fn klatki_info(
     Ok(out)
 }
 
-/// Twarze z `twarze.py`: natywny detektor YuNet (ONNX Runtime z venvów Jarva, bez Pythona).
+/// Twarze z `jarvo skrypt twarze`: natywny detektor YuNet (ONNX Runtime z venvów Jarva, bez Pythona).
 pub(crate) fn twarze_z_uwaga(frames: &[Klatka], pobierz: bool) -> (Option<Twarze>, Option<String>) {
     twarze::twarze_z_uwaga(frames, pobierz)
 }

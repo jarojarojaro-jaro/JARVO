@@ -42,13 +42,13 @@ pub const URL: &str = "https://github.com/DeusData/codebase-memory-mcp/releases/
 
 pub const OPIS: &str = r#"Mapa kodu (graf wywołań) dla dużego, istniejącego repo: kto woła funkcję, co się posypie po zmianie.
 
-    graf_kodu.py indeks <repo>                        # zbuduj albo odśwież mapę (na początku zadania i po większych zmianach)
-    graf_kodu.py kto-wola <repo> <funkcja> [--glebokosc 2]   # wywołujący (skąd się tu trafia)
-    graf_kodu.py co-wola <repo> <funkcja> [--glebokosc 2]    # wywoływane (co ta funkcja uruchamia)
-    graf_kodu.py szukaj <repo> <wzorzec> [--rodzaj Function|Class|Method]
-    graf_kodu.py architektura <repo>                  # języki, pakiety, trasy HTTP, najgorętsze miejsca
-    graf_kodu.py wplyw <repo>                         # zmiany z git diff → dotknięte funkcje i ryzyko
-    graf_kodu.py surowo <narzędzie> [argumenty…]      # dowolne narzędzie codebase-memory-mcp (np. query_graph)
+    jarvo skrypt graf_kodu indeks <repo>                        # zbuduj albo odśwież mapę (na początku zadania i po większych zmianach)
+    jarvo skrypt graf_kodu kto-wola <repo> <funkcja> [--glebokosc 2]   # wywołujący (skąd się tu trafia)
+    jarvo skrypt graf_kodu co-wola <repo> <funkcja> [--glebokosc 2]    # wywoływane (co ta funkcja uruchamia)
+    jarvo skrypt graf_kodu szukaj <repo> <wzorzec> [--rodzaj Function|Class|Method]
+    jarvo skrypt graf_kodu architektura <repo>                  # języki, pakiety, trasy HTTP, najgorętsze miejsca
+    jarvo skrypt graf_kodu wplyw <repo>                         # zmiany z git diff → dotknięte funkcje i ryzyko
+    jarvo skrypt graf_kodu surowo <narzędzie> [argumenty…]      # dowolne narzędzie codebase-memory-mcp (np. query_graph)
 
 Silnik: codebase-memory-mcp (MIT, DeusData) w przypiętej wersji, pobierany przy pierwszym użyciu
 (~41 MB, po rozpakowaniu ~300 MB) z sumą SHA-256. Wszystko lokalnie: bez klucza API, bez tokenów modelu,
@@ -95,7 +95,7 @@ pub fn home(env: &[(String, String)]) -> Result<PathBuf, Blad> {
     if let Some(wartosc) = zmienna(env, "JARVO_GRAF_KODU").filter(|w| !w.is_empty()) {
         return Ok(system::pathlib(OsStr::new(wartosc)));
     }
-    // jak narzedzia.py: wspólny katalog narzędzi floty (HERMES_HOME profilu to nie jest katalog danych floty)
+    // jak jarvo skrypt narzedzia: wspólny katalog narzędzi floty (HERMES_HOME profilu to nie jest katalog danych floty)
     let root = match zmienna(env, "JARVO_NARZEDZIA").filter(|w| !w.is_empty()) {
         Some(wartosc) => system::pathlib(OsStr::new(wartosc)),
         None => {
@@ -544,8 +544,8 @@ fn odpowiedz_trace(repo: &Path, funkcja: &str, out: &str, returncode: i32) -> Re
     };
     if matches!(mapa.get("error"), Some(Value::String(s)) if s.as_str() == "function not found") {
         return Ok(format!(
-            "Nie ma funkcji „{funkcja}” w mapie. Znajdź pełną nazwę: graf_kodu.py szukaj {} '.*{funkcja}.*' \
-             (albo mapa jest nieaktualna: graf_kodu.py indeks).",
+            "Nie ma funkcji „{funkcja}” w mapie. Znajdź pełną nazwę: jarvo skrypt graf_kodu szukaj {} '.*{funkcja}.*' \
+             (albo mapa jest nieaktualna: jarvo skrypt graf_kodu indeks).",
             tekst_sciezki(repo)
         ));
     }
@@ -1306,20 +1306,20 @@ mod testy {
     #[test]
     fn cli_pomoc_i_brak_polecenia() {
         let szerokosc = 78;
-        let pomoc = pomoc_glowna("graf_kodu.py", szerokosc);
+        let pomoc = pomoc_glowna("jarvo skrypt graf_kodu", szerokosc);
         assert!(pomoc.starts_with(
-            "usage: graf_kodu.py [-h]\n                    {indeks,kto-wola,co-wola,szukaj,architektura,wplyw,surowo} ...\n\n"
+            "usage: jarvo skrypt graf_kodu [-h]\n                    {indeks,kto-wola,co-wola,szukaj,architektura,wplyw,surowo} ...\n\n"
         ));
         assert!(pomoc.contains("Mapa kodu (graf wywołań)"));
         assert!(pomoc.contains("  -h, --help            show this help message and exit\n"));
-        let brak = parsuj_argumenty("graf_kodu.py", &[], szerokosc);
+        let brak = parsuj_argumenty("jarvo skrypt graf_kodu", &[], szerokosc);
         let WynikParsowania::Blad(tekst) = brak else {
             panic!("oczekiwano błędu argumentów");
         };
         assert_eq!(
             tekst,
-            "usage: graf_kodu.py [-h]\n                    {indeks,kto-wola,co-wola,szukaj,architektura,wplyw,surowo} ...\n\
-             graf_kodu.py: error: the following arguments are required: cmd\n"
+            "usage: jarvo skrypt graf_kodu [-h]\n                    {indeks,kto-wola,co-wola,szukaj,architektura,wplyw,surowo} ...\n\
+             jarvo skrypt graf_kodu: error: the following arguments are required: cmd\n"
         );
         let krotki = uzycie_glowne("-", szerokosc);
         assert_eq!(

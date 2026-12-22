@@ -1,8 +1,8 @@
-//! Natywne wejście skryptu `enable_plugin.py`: dopisanie wtyczki użytkownika do `plugins.enabled`
+//! Natywne wejście `jarvo skrypt enable_plugin`: dopisanie wtyczki użytkownika do `plugins.enabled`
 //! w `config.yaml` Hermesa i usunięcie jej z `plugins.disabled`.
 //!
 //! Logika jest w `jarvo_install_fleet::operacje::enable_plugin`. Ten moduł wypisuje te same teksty na stdout
-//! i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `enable_plugin.py`.
+//! i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `jarvo skrypt enable_plugin`.
 
 use crate::evals_wyniki::wypisz_stderr;
 use crate::profile_model::{nazwa_wyjatku, wypisz_linie};
@@ -101,7 +101,7 @@ fn tryb_pliku(_p: &Path) -> Option<u32> {
 #[cfg(not(unix))]
 fn przywroc_tryb(_p: &Path, _przed: Option<u32>) {}
 
-/// Uruchamia `enable_plugin.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt enable_plugin` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     if argv.len() < 2 {
         return blad_indeksu();

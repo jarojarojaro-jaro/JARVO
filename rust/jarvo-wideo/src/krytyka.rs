@@ -1,4 +1,4 @@
-//! `krytyka.py`: krytyka reżyserska gotowego filmu (telefon, pasek, martwe, puls, tempo, pętla, cięcia,
+//! `jarvo skrypt krytyka`: krytyka reżyserska gotowego filmu (telefon, pasek, martwe, puls, tempo, pętla, cięcia,
 //! determinizm, ocena). Port 1:1 bez Pythona, PyO3 i numpy: klatki i arkusze rysowane są natywnie na surowym RGB,
 //! a napisy przez `ffmpeg drawtext` (te same kroje z `util::czcionka_plik`); JPEG przez ffmpeg.
 
@@ -2273,7 +2273,7 @@ fn ciecia(
         }
         zrodlo = "zmiany ujęcia w obrazie";
         info = Some(
-            "filtr scene widzi zmiany ujęcia, nie cięcia w tym samym ujęciu (montaż mowy): takie podaj przez --czasy (lista „ciecia” z montaz.py) albo --projekt".to_owned(),
+            "filtr scene widzi zmiany ujęcia, nie cięcia w tym samym ujęciu (montaż mowy): takie podaj przez --czasy (lista „ciecia” z jarvo skrypt montaz) albo --projekt".to_owned(),
         );
     }
     if let Some(sp) = slowa_plik {
@@ -2318,7 +2318,7 @@ fn ciecia(
                     &mut c,
                     "problemy",
                     format!(
-                        "trzask na cięciu: skok fali {} = {}× zwykłego (krótki zanik dźwięku na cięciu: eksport edytora robi go sam, montaz.py też)",
+                        "trzask na cięciu: skok fali {} = {}× zwykłego (krótki zanik dźwięku na cięciu: eksport edytora robi go sam, jarvo skrypt montaz też)",
                         py_float(skok_f),
                         py_float(krot_f)
                     ),
@@ -2416,7 +2416,7 @@ fn ciecia(
                 &mut c,
                 "uwagi",
                 format!(
-                    "przeskok: ten sam kadr po obu stronach (różnica {}): przybliżenie drugiej części (projekt.py kadr <id> --wypelnij --zoom 1.15) albo przebitka",
+                    "przeskok: ten sam kadr po obu stronach (różnica {}): przybliżenie drugiej części (jarvo skrypt projekt kadr <id> --wypelnij --zoom 1.15) albo przebitka",
                     py_float(skok)
                 ),
             );
@@ -2857,7 +2857,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     Ok(if ok { 0 } else { 1 })
 }
 
-/// Uruchamia `krytyka.py` z argumentami `argv` (bez nazwy skryptu).
+/// Uruchamia `jarvo skrypt krytyka` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,

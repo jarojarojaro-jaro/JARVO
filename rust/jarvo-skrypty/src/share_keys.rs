@@ -1,8 +1,8 @@
-//! Natywne wejście skryptu `share_keys.py`: wspólne klucze dostawców i narzędzi z głównego `.env`
+//! Natywne wejście `jarvo skrypt share_keys`: wspólne klucze dostawców i narzędzi z głównego `.env`
 //! trafiają do każdego profilu agenta.
 //!
 //! Logika jest w `jarvo_install_fleet::envfile::share_keys`. Ten moduł wypisuje te same teksty na stdout
-//! i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `share_keys.py`.
+//! i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `jarvo skrypt share_keys`.
 
 use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};
 use crate::profile_model::{nazwa_wyjatku};
@@ -72,7 +72,7 @@ fn watch(home: &Path) -> i32 {
     }
 }
 
-/// Uruchamia `share_keys.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt share_keys` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     if argv.is_empty() {
         return blad_indeksu();

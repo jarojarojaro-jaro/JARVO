@@ -86,7 +86,7 @@ pub enum Rodzaj {
     Tesseract,
     /// `hermes.BladHermesa`: błąd instalacji, konfiguracji lub uruchomienia programu przez Hermes, venvy lub Tesseract.
     Hermes,
-    /// `ProjectError` edytora HQ (`edytor.py`, `projekt.py`).
+    /// `ProjectError` edytora HQ (`edytor.py`, `jarvo skrypt projekt`).
     Projekt,
     /// `SystemExit` z komunikatem (skrypty Wideografa kończą się nim po błędzie danych).
     Wyjscie,

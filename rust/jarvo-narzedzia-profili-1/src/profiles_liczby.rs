@@ -1,6 +1,6 @@
 //! Liczby floty bez modelu (0 tokenów): jakość, eskalacje, awarie, cisza i tokeny z `kanban.db` i `state.db`.
 //!
-//! Jedna definicja dla przeglądu tygodnia (`fleet_report.py`) i Jarvo HQ: karta zakończona za 1. razem = zakończona
+//! Jedna definicja dla przeglądu tygodnia (`jarvo skrypt fleet_report`) i Jarvo HQ: karta zakończona za 1. razem = zakończona
 //! bez żadnego `changes_requested` (zarówno nowa zamykana samodzielnie przez wykonawcę, jak i stara z historii
 //! recenzji); liczy się wykonawcy (`payload.implementer` z historii albo `assignee`), nie temu, kto ją akurat trzyma.
 //! Tokeny to suma sesji profilu w oknie; „na kartę” liczy tylko sesje pracowników kart (start w oknie startu
@@ -38,12 +38,12 @@ pub const BRAKI_DNI: i64 = 30;
 pub const BRAKI_ILE: usize = 5;
 pub const START_PRACOWNIKA_S: i64 = 120;
 
-/// Opis CLI: dokładnie dawny docstring modułu `liczby.py`, używany w `--help`.
+/// Opis CLI: dokładnie dawny docstring modułu `jarvo skrypt liczby`, używany w `--help`.
 pub const OPIS_CLI: &str = r#"Liczby floty bez modelu (0 tokenów): jakość, eskalacje, awarie, cisza i tokeny z kanban.db i state.db.
 
     jarvo skrypt liczby [--dni 7] [--dane /opt/data] [--json]
 
-Jedna definicja dla przeglądu tygodnia (fleet_report.py) i Jarvo HQ (hqbuild kopiuje ten plik do pluginu):
+Jedna definicja dla przeglądu tygodnia (jarvo skrypt fleet_report) i Jarvo HQ (hqbuild kopiuje ten plik do pluginu):
 karta zakończona za 1. razem = zakończona bez żadnego `changes_requested` (zarówno nowa zamykana samodzielnie przez
 wykonawcę, jak i stara z historii recenzji); liczy się wykonawcy (`payload.implementer` z historii albo `assignee`),
 nie temu, kto ją akurat trzyma. Tokeny to suma sesji profilu
@@ -1612,31 +1612,47 @@ mod testy {
             wolania: Cell::new(0),
         };
         let mut p = bez_przerwania();
-        let pomoc = main_cli(&["--help".to_owned()], "liczby.py", 60, &sciezki, &mut p).unwrap();
+        let pomoc = main_cli(&["--help".to_owned()], "jarvo skrypt liczby", 60, &sciezki, &mut p).unwrap();
         let WynikCli::Pomoc { tekst } = pomoc else {
             panic!("oczekiwano pomocy");
         };
-        assert!(tekst.starts_with("usage: liczby.py [-h] [--dni DNI] [--dane DANE] [--teraz TERAZ] [--json]\n\n"));
+        assert!(
+            tekst.starts_with("usage: jarvo skrypt liczby [-h] [--dni DNI] [--dane DANE] [--teraz TERAZ] [--json]\n\n")
+        );
         assert!(tekst.contains("Liczby floty bez modelu (0 tokenów)"));
         assert!(tekst.ends_with("  --json         tylko JSON\n"));
         assert_eq!(sciezki.wolania.get(), 0);
-        let blad = main_cli(&["--dni".to_owned(), "x".to_owned()], "liczby.py", 60, &sciezki, &mut p).unwrap();
+        let blad = main_cli(
+            &["--dni".to_owned(), "x".to_owned()],
+            "jarvo skrypt liczby",
+            60,
+            &sciezki,
+            &mut p,
+        )
+        .unwrap();
         assert_eq!(
             blad,
             WynikCli::Blad {
-                tekst: "usage: liczby.py [-h] [--dni DNI] [--dane DANE] [--teraz TERAZ] [--json]\nliczby.py: error: argument --dni: invalid int value: 'x'\n".to_owned()
+                tekst: "usage: jarvo skrypt liczby [-h] [--dni DNI] [--dane DANE] [--teraz TERAZ] [--json]\nliczby.py: error: argument --dni: invalid int value: 'x'\n".to_owned()
             }
         );
-        let blad = main_cli(&["--d".to_owned(), "7".to_owned()], "liczby.py", 60, &sciezki, &mut p).unwrap();
+        let blad = main_cli(
+            &["--d".to_owned(), "7".to_owned()],
+            "jarvo skrypt liczby",
+            60,
+            &sciezki,
+            &mut p,
+        )
+        .unwrap();
         let WynikCli::Blad { tekst } = blad else {
             panic!("oczekiwano błędu");
         };
         assert!(tekst.contains("ambiguous option: --d could match --dni, --dane"));
-        let blad = main_cli(&["--dane".to_owned()], "liczby.py", 60, &sciezki, &mut p).unwrap();
+        let blad = main_cli(&["--dane".to_owned()], "jarvo skrypt liczby", 60, &sciezki, &mut p).unwrap();
         assert!(matches!(blad, WynikCli::Blad { tekst } if tekst.contains("expected one argument")));
         let wynik = main_cli(
             &["--teraz".to_owned(), "1800000000".to_owned(), "--json".to_owned()],
-            "liczby.py",
+            "jarvo skrypt liczby",
             60,
             &sciezki,
             &mut p,

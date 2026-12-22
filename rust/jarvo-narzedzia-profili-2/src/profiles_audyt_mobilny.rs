@@ -3861,13 +3861,13 @@ pub fn raport_md(w: &Value, mobilne: &dyn Mobilne) -> Result<String, BladMobilny
 pub const OPIS_CLI: &str = r#"Darmowy audyt mobilny firmy: aplikacje w App Store i Google Play, linki strona → aplikacja, PWA i wymogi widoczne
 publicznie. Bez logowania i bez dostępu do kont firmy.
 
-    audyt_mobilny.py audyt https://firma.pl [--nazwa "Firma sp. z o.o."] [--ios ID|bundle] [--android pakiet]
+    jarvo skrypt audyt_mobilny audyt https://firma.pl [--nazwa "Firma sp. z o.o."] [--ios ID|bundle] [--android pakiet]
                      [--opinie] [--out out/audyt-mobilny/firma] [--json]
-    audyt_mobilny.py ios <id|bundleId|fraza> [--json]     # App Store: lookup albo wyszukiwanie
-    audyt_mobilny.py android <pakiet> [--json]            # Google Play: strona szczegółów
-    audyt_mobilny.py linki <domena> [--json]              # apple-app-site-association, assetlinks.json
-    audyt_mobilny.py opinie <id-ios> [--json]             # ostatnie opinie z App Store (obce treści!)
-    audyt_mobilny.py sprawdz                              # healthcheck (jedno małe zapytanie do iTunes API)
+    jarvo skrypt audyt_mobilny ios <id|bundleId|fraza> [--json]     # App Store: lookup albo wyszukiwanie
+    jarvo skrypt audyt_mobilny android <pakiet> [--json]            # Google Play: strona szczegółów
+    jarvo skrypt audyt_mobilny linki <domena> [--json]              # apple-app-site-association, assetlinks.json
+    jarvo skrypt audyt_mobilny opinie <id-ios> [--json]             # ostatnie opinie z App Store (obce treści!)
+    jarvo skrypt audyt_mobilny sprawdz                              # healthcheck (jedno małe zapytanie do iTunes API)
 
 Źródła: iTunes Search/Lookup API, strona aplikacji w apps.apple.com (prywatność, status przedsiębiorcy DSA), strona
 szczegółów w Google Play (tylko /store/apps/details, które robots.txt dopuszcza), kanał RSS opinii App Store, pliki
@@ -4971,11 +4971,14 @@ mod testy {
     fn pomoc_i_bledy_argparse() {
         let f = FakeMobilne::nowy();
         let mut p = bez_przerwania();
-        let pomoc = main(&["--help".to_owned()], "audyt_mobilny.py", &f, &mut p).unwrap();
+        let pomoc = main(&["--help".to_owned()], "jarvo skrypt audyt_mobilny", &f, &mut p).unwrap();
         let WynikCli::Pomoc(tekst) = pomoc else {
             panic!("oczekiwano pomocy");
         };
-        assert!(tekst.starts_with("usage: audyt_mobilny.py [-h] {audyt,ios,android,linki,opinie,sprawdz} ...\n\n"));
+        assert!(
+            tekst
+                .starts_with("usage: jarvo skrypt audyt_mobilny [-h] {audyt,ios,android,linki,opinie,sprawdz} ...\n\n")
+        );
         assert!(tekst.contains("Kod wyjścia: 0 = audyt zrobiony"));
         assert!(tekst.ends_with("  -h, --help            show this help message and exit\n"));
         assert!(f.zapytania.borrow().is_empty());
@@ -4984,11 +4987,11 @@ mod testy {
         let WynikCli::BladArgumentow(tekst) = blad else {
             panic!("oczekiwano błędu argumentów");
         };
-        assert!(tekst.contains("audyt_mobilny.py: error: the following arguments are required: cmd"));
+        assert!(tekst.contains("jarvo skrypt audyt_mobilny: error: the following arguments are required: cmd"));
 
         let blad = main(
             &["audyt".to_owned(), "--ios".to_owned()],
-            "audyt_mobilny.py",
+            "jarvo skrypt audyt_mobilny",
             &f,
             &mut p,
         )
@@ -4996,11 +4999,11 @@ mod testy {
         let WynikCli::BladArgumentow(tekst) = blad else {
             panic!("oczekiwano błędu argumentów");
         };
-        assert!(tekst.contains("audyt_mobilny.py audyt: error: argument --ios: expected one argument"));
+        assert!(tekst.contains("jarvo skrypt audyt_mobilny audyt: error: argument --ios: expected one argument"));
 
         let blad = main(
             &["ios".to_owned(), "x".to_owned(), "y".to_owned()],
-            "audyt_mobilny.py",
+            "jarvo skrypt audyt_mobilny",
             &f,
             &mut p,
         )
@@ -5008,7 +5011,7 @@ mod testy {
         let WynikCli::BladArgumentow(tekst) = blad else {
             panic!("oczekiwano błędu argumentów");
         };
-        assert!(tekst.contains("audyt_mobilny.py: error: unrecognized arguments: y"));
+        assert!(tekst.contains("jarvo skrypt audyt_mobilny: error: unrecognized arguments: y"));
     }
 
     #[test]
@@ -5021,7 +5024,7 @@ mod testy {
         let mut p = bez_przerwania();
         let wynik = main(
             &["android".to_owned(), "pl.zla".to_owned()],
-            "audyt_mobilny.py",
+            "jarvo skrypt audyt_mobilny",
             &f,
             &mut p,
         )
@@ -5033,7 +5036,7 @@ mod testy {
         assert!(bledy.starts_with("BŁĄD SIECI: "));
 
         let mut przerwij = || -> io::Result<()> { Err(io::Error::new(io::ErrorKind::Interrupted, "Ctrl+C")) };
-        let wynik = main(&["sprawdz".to_owned()], "audyt_mobilny.py", &f, &mut przerwij);
+        let wynik = main(&["sprawdz".to_owned()], "jarvo skrypt audyt_mobilny", &f, &mut przerwij);
         assert!(matches!(wynik, Err(BladMobilny::Przerwanie(_))));
 
         let wynik = audyt("nova.pl", None, &[], &[], false, &f, &mut przerwij);
@@ -5143,7 +5146,7 @@ mod testy {
 
     fn parsuj_test(argv: &[&str]) -> WynikParsowania {
         let lista: Vec<String> = argv.iter().map(|s| (*s).to_owned()).collect();
-        parsuj_cli(&lista, "audyt_mobilny.py")
+        parsuj_cli(&lista, "jarvo skrypt audyt_mobilny")
     }
 
     #[test]
@@ -5207,7 +5210,7 @@ mod testy {
         let WynikParsowania::Pomoc(tekst) = parsuj_test(&["--he"]) else {
             panic!("oczekiwano pomocy");
         };
-        assert!(tekst.starts_with("usage: audyt_mobilny.py"));
+        assert!(tekst.starts_with("usage: jarvo skrypt audyt_mobilny"));
 
         let WynikParsowania::Blad(tekst) = parsuj_test(&["audyt", "x", "--", "--json"]) else {
             panic!("oczekiwano błędu");

@@ -1,4 +1,4 @@
-//! Natywne wejście `utrzymanie.py`: stan, kalendarz, EAS Update i plan podniesienia Expo SDK.
+//! Natywne wejście `jarvo skrypt utrzymanie`: stan, kalendarz, EAS Update i plan podniesienia Expo SDK.
 //!
 //! Logika jest w `jarvo_narzedzia::profiles_utrzymanie`; tutaj są natywne implementacje traitów zależności
 //! (mobile_lib, wydanie, aplikacja, audyt_mobilny) i wypisanie wyniku jak w oryginale.
@@ -466,11 +466,11 @@ fn wypisz_blad_utrzymania(blad: &rdzen::BladUtrzymania) -> i32 {
     }
 }
 
-/// Uruchamia `utrzymanie.py` z argumentami bez nazwy programu (`sys.argv[1:]`).
+/// Uruchamia `jarvo skrypt utrzymanie` z argumentami bez nazwy programu (`sys.argv[1:]`).
 pub fn uruchom(argv: &[String]) -> i32 {
     let mut z = ZaleznosciNatywne;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
-    match rdzen::main("utrzymanie.py", argv, &mut z, &mut przerwanie) {
+    match rdzen::main("jarvo skrypt utrzymanie", argv, &mut z, &mut przerwanie) {
         Ok(rdzen::WynikCli::Kod { kod, wyjscie, bledy })
         | Ok(rdzen::WynikCli::SystemExitKod { kod, wyjscie, bledy }) => {
             wypisz_stdout(&wyjscie);

@@ -1,7 +1,7 @@
 {
  "skrypt": true,
- "prog": "malarz.py",
- "opis": "Style malarskie: żywy obraz w jednym z 35 stylów (jaskinia, Van Gogh, tusz, Klimt, piksel…) z silnika kanwy\nhuashu-art-motion (MIT) pod polską nakładką, renderem i kontrolą Jarva.\n\n    malarz.py style [--szukaj noc] [--json]                       # katalog 35 stylów z kart skillu style-malarskie\n    malarz.py wzor 09_postimp [--czasy 0.3,0.6,0.9] [--arkusz out/wideo/wzor-09_postimp.jpg]   # stopklatki sceny-wzoru\n    malarz.py galeria [--t 0.8] [-o out/wideo/galeria-stylow.jpg]  # jeden kadr każdego stylu na jednym arkuszu\n    malarz.py nowy out/wideo/src/film --styl 09_postimp[,17_ink,…] [--osemki 8] [--bpm 128]   # szkielet filmu\n    malarz.py wytnij surowe/*.png --out out/wideo/src/sprites [--soft 30 --hard 100 --pad 4]  # zielone tło → PNG + pozycja\n    malarz.py potnij surowe/chod.png --out out/wideo/src/klatki/chod [--pick N] [--white]     # arkusz póz → klatki\n\n`wzor` i `galeria` renderują sceny-wzory z ich filmów (`eras_gallery.js`, scena `16_2026` z filmu głównego, bo gra\nliczy się z jego czasu) naszą stroną w kontrakcie jarvo, bez tabliczki roku. `nowy` robi stronę filmu w katalogu:\n`index.html` (biblioteki z /_lib/huashu/, nakładka /_lib/jarvo/huashu_pl.js, silnik `engine.js`), `eras.js`\n(tabela odcinków: ósemki przy BPM, przejście-podpis wchodzącego stylu) i `sceny/<id>.js` = kopia sceny-wzoru jako\npunkt startu (zmieniasz scenę, technikę zostawiasz). Kadr zawsze 1920×1080: biblioteki i sceny mają ten rozmiar na\nsztywno; pion 9:16 przez projekt edytora (`projekt.py kadr … --wypelnij --fx` albo `--rozmyte`).\nPostaci autora silnika (`lib/rig_huashu.js`) strona nie ładuje. `wytnij` i `potnij` to port ich `key_green.py`\ni `key_split.py` (warstwy i klatki postaci z AI na zielonym tle). Kod wyjścia: 0 ok, 1 błąd renderu, 2 złe wejście.\n",
+ "prog": "jarvo skrypt malarz",
+ "opis": "Style malarskie: żywy obraz w jednym z 35 stylów (jaskinia, Van Gogh, tusz, Klimt, piksel…) z silnika kanwy\nhuashu-art-motion (MIT) pod polską nakładką, renderem i kontrolą Jarva.\n\n    jarvo skrypt malarz style [--szukaj noc] [--json]                       # katalog 35 stylów z kart skillu style-malarskie\n    jarvo skrypt malarz wzor 09_postimp [--czasy 0.3,0.6,0.9] [--arkusz out/wideo/wzor-09_postimp.jpg]   # stopklatki sceny-wzoru\n    jarvo skrypt malarz galeria [--t 0.8] [-o out/wideo/galeria-stylow.jpg]  # jeden kadr każdego stylu na jednym arkuszu\n    jarvo skrypt malarz nowy out/wideo/src/film --styl 09_postimp[,17_ink,…] [--osemki 8] [--bpm 128]   # szkielet filmu\n    jarvo skrypt malarz wytnij surowe/*.png --out out/wideo/src/sprites [--soft 30 --hard 100 --pad 4]  # zielone tło → PNG + pozycja\n    jarvo skrypt malarz potnij surowe/chod.png --out out/wideo/src/klatki/chod [--pick N] [--white]     # arkusz póz → klatki\n\n`wzor` i `galeria` renderują sceny-wzory z ich filmów (`eras_gallery.js`, scena `16_2026` z filmu głównego, bo gra\nliczy się z jego czasu) naszą stroną w kontrakcie jarvo, bez tabliczki roku. `nowy` robi stronę filmu w katalogu:\n`index.html` (biblioteki z /_lib/huashu/, nakładka /_lib/jarvo/huashu_pl.js, silnik `engine.js`), `eras.js`\n(tabela odcinków: ósemki przy BPM, przejście-podpis wchodzącego stylu) i `sceny/<id>.js` = kopia sceny-wzoru jako\npunkt startu (zmieniasz scenę, technikę zostawiasz). Kadr zawsze 1920×1080: biblioteki i sceny mają ten rozmiar na\nsztywno; pion 9:16 przez projekt edytora (`jarvo skrypt projekt kadr … --wypelnij --fx` albo `--rozmyte`).\nPostaci autora silnika (`lib/rig_huashu.js`) strona nie ładuje. `wytnij` i `potnij` to port ich `key_green.py`\ni `key_split.py` (warstwy i klatki postaci z AI na zielonym tle). Kod wyjścia: 0 ok, 1 błąd renderu, 2 złe wejście.\n",
  "skroty": true,
  "wykluczenia": [],
  "grupy": [
@@ -23,7 +23,7 @@
        "pomoc": "35 stylów z kart skillu (id, nazwa, do czego)",
        "parser": {
         "skrypt": true,
-        "prog": "malarz.py style",
+        "prog": "jarvo skrypt malarz style",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -88,7 +88,7 @@
        "pomoc": "stopklatki sceny-wzoru stylu (czas lokalny odcinka)",
        "parser": {
         "skrypt": true,
-        "prog": "malarz.py wzor",
+        "prog": "jarvo skrypt malarz wzor",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -186,7 +186,7 @@
        "pomoc": "jeden kadr każdego z 35 stylów na arkuszu z podpisami",
        "parser": {
         "skrypt": true,
-        "prog": "malarz.py galeria",
+        "prog": "jarvo skrypt malarz galeria",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -251,7 +251,7 @@
        "pomoc": "szkielet filmu: index.html, eras.js, sceny/<id>.js",
        "parser": {
         "skrypt": true,
-        "prog": "malarz.py nowy",
+        "prog": "jarvo skrypt malarz nowy",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -364,7 +364,7 @@
        "pomoc": "zielone tło → przycięte PNG z pozycją w kadrze (sprites.json)",
        "parser": {
         "skrypt": true,
-        "prog": "malarz.py wytnij",
+        "prog": "jarvo skrypt malarz wytnij",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -478,7 +478,7 @@
        "pomoc": "arkusz póz na zielonym (albo białym) tle → osobne klatki",
        "parser": {
         "skrypt": true,
-        "prog": "malarz.py potnij",
+        "prog": "jarvo skrypt malarz potnij",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],

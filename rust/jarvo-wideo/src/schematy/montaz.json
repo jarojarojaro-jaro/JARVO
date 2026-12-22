@@ -1,7 +1,7 @@
 {
  "skrypt": true,
- "prog": "montaz.py",
- "opis": "Montaż nagrań: cięcie fragmentów, kadr pod format (9:16 z poziomego), usuwanie ciszy, głośność, czysty głos,\nstabilizacja nagrań z ręki, transkrypcja.\n\n    python3 montaz.py wytnij nagranie.mp4 -o klip.mp4 --zakresy \"0:12.5-0:41,1:10-1:32.4\"\n    python3 montaz.py kadr nagranie.mp4 -o pion.mp4 --format 9:16 [--x 0.5] [--tryb przytnij|rozmyte]\n    python3 montaz.py kadr film.mp4 -o pion.mp4 --format 9:16 --twarz [--edl edl.json --zblizenie 1.15]\n    python3 montaz.py cisza nagranie.mp4 -o bez-ciszy.mp4 [--prog -35] [--min 0.5] [--zapas 0.12]\n    python3 montaz.py glosnosc film.mp4 -o film-14lufs.mp4 [--lufs -14]\n    python3 montaz.py glos nagranie.mp4 -o czysty.mp4 [--poziom auto|lekki|sredni|mocny]\n    python3 montaz.py stabilizuj nagranie.mp4 -o stabilne.mp4 [--sila lekka|srednia|mocna] [--statyw] [--zoom 0]\n    python3 montaz.py stabilizuj nagranie.mp4 --tylko-pomiar   # samo drżenie kamery (czy stabilizować)\n    python3 montaz.py transkrypcja nagranie.mp4 [-o out/wideo/transkrypcja] [--co 20]\n    python3 montaz.py napraw film.mp4 -o film-ok.mp4       # yuv420p/zakres TV/faststart po silnikach zewnętrznych\n    python3 montaz.py napraw scena.mp4 -o scena-ok.mp4 --fps 30   # + stały klatkaż (ManimGX: przed sklejaniem)\n    python3 montaz.py zmniejsz film.mp4 -o film-maly.mp4 (--mb 50 | --mbps 6)   # lżejsza kopia pod limit platformy\n\nCzas: sekundy (75.5) albo m:ss(.x) / h:mm:ss. Każde cięcie jest przekodowane (dokładne co do klatki).\nkadr --x: środek kadru w poziomie (0 = lewa krawędź, 0.5 = środek, 1 = prawa); rozmyte = całe ujęcie\nna rozmytym tle (dobre do slajdów i nagrań ekranu). kadr --twarz: kadr jedzie za twarzą (twarze.py, YuNet): stoi,\npóki twarz jest w martwej strefie, do nowego ustawienia jedzie gładko najwyżej 1 s, twarz w górnej trzeciej części\nkadru pionowego, cięcie ujęcia albo cięcie z --edl zaczyna tor od nowa; bez twarzy kadr ze stałego --x. Wynik podaje\nodsetek próbek z twarzą uciętą przez kadr ze stałym --x i za twarzą. --zblizenie Z (1,1–1,2) z --edl: co drugi\nkawałek między cięciami edl.json (jump cut) Z razy bliżej wokół twarzy.\nglosnosc: dwa przejścia loudnorm (pomiar → korekta), potem limiter szczytów (true peak ≤ −1).\nglos: czysty głos jak w edytorze HQ (edytor.glos_filter: dudnienie, syczenie, szum, ciszej w pauzach, wyrównanie);\nauto = poziom z tła nagrania; obraz kopiowany bez zmian. Potem glosnosc (kompresor zmienia głośność).\nstabilizuj: dwa przejścia vidstab (ruch kamery → wygładzona droga, kadr lekko powiększony bez czarnych brzegów),\n4K zmniejszone do 1080p; drżenie przed i po (% szerokości kadru) z tego samego pomiaru. Na całym nagraniu przed\ncięciem (cięcie w środku psuje wygładzanie). --statyw: kamera ma stać w miejscu (bez panoram). Bez vidstab: deshake.\nwytnij i cisza wypisują `ciecia`: chwile cięć w gotowym pliku (do `krytyka.py ciecia --czasy`).\ntranskrypcja: Parakeet (jarvo-stt) → słowa z czasem (JSON) + tekst z czasami co --co sekund (do wyboru fragmentów).\n",
+ "prog": "jarvo skrypt montaz",
+ "opis": "Montaż nagrań: cięcie fragmentów, kadr pod format (9:16 z poziomego), usuwanie ciszy, głośność, czysty głos,\nstabilizacja nagrań z ręki, transkrypcja.\n\n    python3 jarvo skrypt montaz wytnij nagranie.mp4 -o klip.mp4 --zakresy \"0:12.5-0:41,1:10-1:32.4\"\n    python3 jarvo skrypt montaz kadr nagranie.mp4 -o pion.mp4 --format 9:16 [--x 0.5] [--tryb przytnij|rozmyte]\n    python3 jarvo skrypt montaz kadr film.mp4 -o pion.mp4 --format 9:16 --twarz [--edl edl.json --zblizenie 1.15]\n    python3 jarvo skrypt montaz cisza nagranie.mp4 -o bez-ciszy.mp4 [--prog -35] [--min 0.5] [--zapas 0.12]\n    python3 jarvo skrypt montaz glosnosc film.mp4 -o film-14lufs.mp4 [--lufs -14]\n    python3 jarvo skrypt montaz glos nagranie.mp4 -o czysty.mp4 [--poziom auto|lekki|sredni|mocny]\n    python3 jarvo skrypt montaz stabilizuj nagranie.mp4 -o stabilne.mp4 [--sila lekka|srednia|mocna] [--statyw] [--zoom 0]\n    python3 jarvo skrypt montaz stabilizuj nagranie.mp4 --tylko-pomiar   # samo drżenie kamery (czy stabilizować)\n    python3 jarvo skrypt montaz transkrypcja nagranie.mp4 [-o out/wideo/transkrypcja] [--co 20]\n    python3 jarvo skrypt montaz napraw film.mp4 -o film-ok.mp4       # yuv420p/zakres TV/faststart po silnikach zewnętrznych\n    python3 jarvo skrypt montaz napraw scena.mp4 -o scena-ok.mp4 --fps 30   # + stały klatkaż (ManimGX: przed sklejaniem)\n    python3 jarvo skrypt montaz zmniejsz film.mp4 -o film-maly.mp4 (--mb 50 | --mbps 6)   # lżejsza kopia pod limit platformy\n\nCzas: sekundy (75.5) albo m:ss(.x) / h:mm:ss. Każde cięcie jest przekodowane (dokładne co do klatki).\nkadr --x: środek kadru w poziomie (0 = lewa krawędź, 0.5 = środek, 1 = prawa); rozmyte = całe ujęcie\nna rozmytym tle (dobre do slajdów i nagrań ekranu). kadr --twarz: kadr jedzie za twarzą (jarvo skrypt twarze, YuNet): stoi,\npóki twarz jest w martwej strefie, do nowego ustawienia jedzie gładko najwyżej 1 s, twarz w górnej trzeciej części\nkadru pionowego, cięcie ujęcia albo cięcie z --edl zaczyna tor od nowa; bez twarzy kadr ze stałego --x. Wynik podaje\nodsetek próbek z twarzą uciętą przez kadr ze stałym --x i za twarzą. --zblizenie Z (1,1–1,2) z --edl: co drugi\nkawałek między cięciami edl.json (jump cut) Z razy bliżej wokół twarzy.\nglosnosc: dwa przejścia loudnorm (pomiar → korekta), potem limiter szczytów (true peak ≤ −1).\nglos: czysty głos jak w edytorze HQ (edytor.glos_filter: dudnienie, syczenie, szum, ciszej w pauzach, wyrównanie);\nauto = poziom z tła nagrania; obraz kopiowany bez zmian. Potem glosnosc (kompresor zmienia głośność).\nstabilizuj: dwa przejścia vidstab (ruch kamery → wygładzona droga, kadr lekko powiększony bez czarnych brzegów),\n4K zmniejszone do 1080p; drżenie przed i po (% szerokości kadru) z tego samego pomiaru. Na całym nagraniu przed\ncięciem (cięcie w środku psuje wygładzanie). --statyw: kamera ma stać w miejscu (bez panoram). Bez vidstab: deshake.\nwytnij i cisza wypisują `ciecia`: chwile cięć w gotowym pliku (do `jarvo skrypt krytyka ciecia --czasy`).\ntranskrypcja: Parakeet (jarvo-stt) → słowa z czasem (JSON) + tekst z czasami co --co sekund (do wyboru fragmentów).\n",
  "skroty": true,
  "wykluczenia": [],
  "grupy": [
@@ -23,7 +23,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "montaz.py wytnij",
+        "prog": "jarvo skrypt montaz wytnij",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -106,7 +106,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "montaz.py kadr",
+        "prog": "jarvo skrypt montaz kadr",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -267,7 +267,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "montaz.py cisza",
+        "prog": "jarvo skrypt montaz cisza",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -380,7 +380,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "montaz.py glosnosc",
+        "prog": "jarvo skrypt montaz glosnosc",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -463,7 +463,7 @@
        "pomoc": "czysty głos: dudnienie, syczenie, szum, ciszej w pauzach, wyrównanie (obraz bez zmian)",
        "parser": {
         "skrypt": true,
-        "prog": "montaz.py glos",
+        "prog": "jarvo skrypt montaz glos",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -551,7 +551,7 @@
        "pomoc": "yuv420p (zakres TV), H.264, AAC, faststart: dla filmów z lemo/anidoodle/HyperFrames",
        "parser": {
         "skrypt": true,
-        "prog": "montaz.py napraw",
+        "prog": "jarvo skrypt montaz napraw",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -634,7 +634,7 @@
        "pomoc": "nagranie z ręki: dwa przejścia vidstab, drżenie przed i po",
        "parser": {
         "skrypt": true,
-        "prog": "montaz.py stabilizuj",
+        "prog": "jarvo skrypt montaz stabilizuj",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -781,7 +781,7 @@
        "pomoc": "lżejsza kopia pod limit platformy: karta (VA-API), bez niej x264, nice 10",
        "parser": {
         "skrypt": true,
-        "prog": "montaz.py zmniejsz",
+        "prog": "jarvo skrypt montaz zmniejsz",
         "opis": null,
         "skroty": true,
         "wykluczenia": [
@@ -887,7 +887,7 @@
        "pomoc": null,
        "parser": {
         "skrypt": true,
-        "prog": "montaz.py transkrypcja",
+        "prog": "jarvo skrypt montaz transkrypcja",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],

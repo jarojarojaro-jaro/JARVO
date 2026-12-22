@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `szybki_audyt.py` (profil `jarvo-web`): szybki audyt strony z lokalnej kopii.
+//! Natywne wejście `jarvo skrypt szybki_audyt` (profil `jarvo-web`): szybki audyt strony z lokalnej kopii.
 //!
 //! Sprawdza SEO (`jarvo_narzedzia::profiles_seo_check::check_dir`), obrazy, wagę strony głównej, linki wewnętrzne
 //! i (opcjonalnie) zrzuty z lokalnego serwera 127.0.0.1 przez `screenshots.cjs`. Parser argparse jest
@@ -2144,7 +2144,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "szybki_audyt.py",
+        "prog": "jarvo skrypt szybki_audyt",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],
@@ -2155,7 +2155,7 @@ fn schemat_argumentow() -> Value {
     })
 }
 
-/// Uruchamia `szybki_audyt.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt szybki_audyt` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     utf8();
     let schemat = schemat_argumentow();

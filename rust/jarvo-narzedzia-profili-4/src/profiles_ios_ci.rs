@@ -37,10 +37,10 @@ pub const KOMUNIKAT_TOKENU: &str = "brak GITHUB_TOKEN (token fine-grained właś
 pub const OPIS: &str = concat!(
     "iPhone bez Maca: testy i zrzuty aplikacji w symulatorze iOS na GitHub Actions (runner macos-26).\n",
     "\n",
-    "    ios_ci.py przygotuj <app>                                   # workflow .github/workflows/jarvo-ios.yml w repo aplikacji\n",
-    "    ios_ci.py wypchnij <app> --repo wlasciciel/nazwa             # kod na gałąź jarvo/ci repozytorium właściciela\n",
-    "    ios_ci.py uruchom <app> --repo wlasciciel/nazwa [--tryb expo-go|build] [--trasy / /wiecej] [--czekaj 45]\n",
-    "    ios_ci.py wynik <app> --repo wlasciciel/nazwa --run <id>     # pobranie artefaktu z zakończonego przebiegu\n",
+    "    jarvo skrypt ios_ci przygotuj <app>                                   # workflow .github/workflows/jarvo-ios.yml w repo aplikacji\n",
+    "    jarvo skrypt ios_ci wypchnij <app> --repo wlasciciel/nazwa             # kod na gałąź jarvo/ci repozytorium właściciela\n",
+    "    jarvo skrypt ios_ci uruchom <app> --repo wlasciciel/nazwa [--tryb expo-go|build] [--trasy / /wiecej] [--czekaj 45]\n",
+    "    jarvo skrypt ios_ci wynik <app> --repo wlasciciel/nazwa --run <id>     # pobranie artefaktu z zakończonego przebiegu\n",
     "\n",
     "Wymaga `GITHUB_TOKEN` w .env profilu: token „fine-grained” właściciela tylko do repozytorium aplikacji, uprawnienia\n",
     "Contents: read and write (gałąź jarvo/ci), Actions: read and write. Token idzie do gita przez zmienne środowiska\n",
@@ -2077,8 +2077,10 @@ mod testy {
 
     #[test]
     fn parsuj_pomoc_bledy_i_polecenie() {
-        let help = parsuj(&["--help".to_owned()], "ios_ci.py");
-        assert!(matches!(help, WynikParsowania::Pomoc(t) if t.contains("macos-26") && t.contains("usage: ios_ci.py")));
+        let help = parsuj(&["--help".to_owned()], "jarvo skrypt ios_ci");
+        assert!(
+            matches!(help, WynikParsowania::Pomoc(t) if t.contains("macos-26") && t.contains("usage: jarvo skrypt ios_ci"))
+        );
         let blad = parsuj(&[], "ios_ci.py");
         assert!(matches!(blad, WynikParsowania::Blad(t) if t.contains("required: cmd")));
         let blad = parsuj(
@@ -2090,7 +2092,7 @@ mod testy {
                 "--tryb".to_owned(),
                 "zly".to_owned(),
             ],
-            "ios_ci.py",
+            "jarvo skrypt ios_ci",
         );
         assert!(
             matches!(blad, WynikParsowania::Blad(t) if t.contains("invalid choice: 'zly' (choose from 'expo-go', 'build')"))
@@ -2107,7 +2109,7 @@ mod testy {
                 "--czekaj".to_owned(),
                 "5".to_owned(),
             ],
-            "ios_ci.py",
+            "jarvo skrypt ios_ci",
         );
         assert_eq!(
             ok,

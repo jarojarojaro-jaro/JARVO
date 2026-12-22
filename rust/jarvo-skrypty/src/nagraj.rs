@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `nagraj.py` (skill `praca-na-ekranie`, profil `jarvo`).
+//! Natywne wejście `jarvo skrypt nagraj` (skill `praca-na-ekranie`, profil `jarvo`).
 //!
 //! Logika, stan, strażnik i ffmpeg są w `jarvo_narzedzia::profiles_nagraj`; tutaj wypisanie tych samych
 //! tekstów na stdout i stderr, kod wyjścia jak `sys.exit(main())` w Pythonie oraz program strażnika.
@@ -20,7 +20,7 @@ pub fn uruchom(argv: &[String]) -> i32 {
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     let wynik = match rdzen::main_z_przerwaniem(
         argv,
-        "nagraj.py",
+        "jarvo skrypt nagraj",
         &[&exe, Path::new("skrypt"), Path::new("nagraj")],
         &mut zegar,
         &mut przerwanie,

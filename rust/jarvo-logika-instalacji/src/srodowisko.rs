@@ -89,7 +89,7 @@ pub const NAZWY_PLIKU: [&str; 7] = [
 ];
 
 /// Katalogi modeli w `<dane>/jarvo/models` (vendor/natywne.yaml, modele.<nazwa>.katalog) dla programów, które je
-/// czytają: jarvo-tts (Paradee, Matcha) i ocr.py (Indra); Tesseract osobno, bo bez swoich danych nie wraca do
+/// czytają: jarvo-tts (Paradee, Matcha) i jarvo skrypt ocr (Indra); Tesseract osobno, bo bez swoich danych nie wraca do
 /// domyślnych.
 pub const MODELE: [(&str, &str); 3] = [
     ("JARVO_TTS_MODEL_DIR", "paradee"),

@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `kroje.py`: kroje OFL (Fontsource) do napisów i typografii.
+//! Natywne wejście `jarvo skrypt kroje`: kroje OFL (Fontsource) do napisów i typografii.
 //!
 //! Wyrocznia: `jarvo skrypt kroje` z commita `0a30e08f` (ten sam plik co w `c69cbc2b`). Pobieranie plików,
 //! sumy SHA-256, `kroje.css` i sprawdzenie zgodności są tutaj; bez PyO3 i bez wywoływania Pythona.
@@ -447,7 +447,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     Ok(2)
 }
 
-/// Uruchamia `kroje.py` z argumentami `argv` (bez nazwy skryptu); `prog` to `kroje.py`.
+/// Uruchamia `jarvo skrypt kroje` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt kroje`.
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,

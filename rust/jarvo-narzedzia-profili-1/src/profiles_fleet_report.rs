@@ -306,12 +306,12 @@ pub trait Sciezki {
         Ok(zlacz(&zlacz(&dom, "kernel"), "stan.json"))
     }
 
-    /// Plik skryptu opakowującego (do ścieżek słownika i `jarvo_link.py` sąsiadów).
+    /// Plik skryptu opakowującego (do ścieżek słownika i `jarvo skrypt jarvo_link` sąsiadów).
     fn plik_skryptu(&self) -> Option<PathBuf> {
         None
     }
 
-    /// Interpreter Pythona (`sys.executable`) do `jarvo_link.py`; `None`, gdy go nie ma.
+    /// Interpreter Pythona (`sys.executable`) do `jarvo skrypt jarvo_link`; `None`, gdy go nie ma.
     fn python(&self) -> Option<PathBuf> {
         None
     }
@@ -2709,17 +2709,24 @@ mod testy {
         let k = Katalog::nowy();
         let atrapa = Atrapa::nowa(k.sciezka());
         let mut p = bez_przerwania();
-        let pomoc = main(&["--help".to_owned()], "fleet_report.py", k.sciezka(), &atrapa, &mut p).unwrap();
+        let pomoc = main(
+            &["--help".to_owned()],
+            "jarvo skrypt fleet_report",
+            k.sciezka(),
+            &atrapa,
+            &mut p,
+        )
+        .unwrap();
         let WynikMain::Pomoc { tekst } = pomoc else {
             panic!("oczekiwano pomocy");
         };
         assert!(tekst.starts_with(
-            "usage: fleet_report.py [-h] [--mode {daily,weekly}] [--fixture FIXTURE]\n                       [--now NOW]\n\n"
+            "usage: jarvo skrypt fleet_report [-h] [--mode {daily,weekly}] [--fixture FIXTURE]\n                       [--now NOW]\n\n"
         ));
         assert!(tekst.contains("--fixture FIXTURE") && !tekst.contains("Zbiera dane"));
         let blad = main(
             &["--mode".to_owned(), "zly".to_owned()],
-            "fleet_report.py",
+            "jarvo skrypt fleet_report",
             k.sciezka(),
             &atrapa,
             &mut p,
@@ -2731,7 +2738,7 @@ mod testy {
         assert!(tekst.contains("invalid choice: 'zly' (choose from 'daily', 'weekly')"));
         let blad = main(
             &["--now".to_owned(), "x".to_owned()],
-            "fleet_report.py",
+            "jarvo skrypt fleet_report",
             k.sciezka(),
             &atrapa,
             &mut p,
@@ -2751,7 +2758,7 @@ mod testy {
                 "--now".to_owned(),
                 "1800000000".to_owned(),
             ],
-            "fleet_report.py",
+            "jarvo skrypt fleet_report",
             k.sciezka(),
             &atrapa,
             &mut p,
@@ -2773,7 +2780,7 @@ mod testy {
                 "--now".to_owned(),
                 "1800000000".to_owned(),
             ],
-            "fleet_report.py",
+            "jarvo skrypt fleet_report",
             k.sciezka(),
             &atrapa,
             &mut p,
@@ -2790,7 +2797,7 @@ mod testy {
         fs::write(&fixture, "{zle").unwrap();
         let wynik = main(
             &["--fixture".to_owned(), f.clone()],
-            "fleet_report.py",
+            "jarvo skrypt fleet_report",
             k.sciezka(),
             &atrapa,
             &mut p,
@@ -2804,7 +2811,14 @@ mod testy {
             "RAPORT: błąd odczytu tablicy: Expecting property name enclosed in double quotes: line 1 column 2 (char 1)\n\
              {\"wakeAgent\": true, \"context\": {\"report_error\": \"Expecting property name enclosed in double quotes: line 1 column 2 (char 1)\"}}\n"
         );
-        let blad = main(&["--=x".to_owned()], "fleet_report.py", k.sciezka(), &atrapa, &mut p).unwrap();
+        let blad = main(
+            &["--=x".to_owned()],
+            "jarvo skrypt fleet_report",
+            k.sciezka(),
+            &atrapa,
+            &mut p,
+        )
+        .unwrap();
         let WynikMain::Blad { tekst } = blad else {
             panic!("oczekiwano błędu");
         };
@@ -2818,7 +2832,7 @@ mod testy {
                 "--n".to_owned(),
                 "1800000000".to_owned(),
             ],
-            "fleet_report.py",
+            "jarvo skrypt fleet_report",
             k.sciezka(),
             &atrapa,
             &mut p,
@@ -2841,7 +2855,7 @@ mod testy {
                 "--now".to_owned(),
                 "1800000000".to_owned(),
             ],
-            "fleet_report.py",
+            "jarvo skrypt fleet_report",
             k.sciezka(),
             &atrapa,
             &mut p,
@@ -2861,7 +2875,7 @@ mod testy {
                 "--now".to_owned(),
                 "1800000000".to_owned(),
             ],
-            "fleet_report.py",
+            "jarvo skrypt fleet_report",
             k.sciezka(),
             &atrapa,
             &mut p,

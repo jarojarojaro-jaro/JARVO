@@ -1,4 +1,4 @@
-//! `maska.py`: maska osoby (MODNet, Apache-2.0) dla typografii — gdzie w kadrze jest osoba i jej głowa,
+//! `jarvo skrypt maska`: maska osoby (MODNet, Apache-2.0) dla typografii — gdzie w kadrze jest osoba i jej głowa,
 //! oraz sylwetki klatek osi do napisu „za osobą”. Natywnie, bez Pythona i PyO3: ONNX Runtime ładowany
 //! dynamicznie z venvów Jarva, klatki z ffmpeg jak przy eksporcie, PNG RGBA pisany własnym koderem.
 
@@ -1794,7 +1794,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     }
 }
 
-/// Uruchamia `maska.py` z argumentami `argv` (bez nazwy skryptu).
+/// Uruchamia `jarvo skrypt maska` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,

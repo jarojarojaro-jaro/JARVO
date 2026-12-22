@@ -182,7 +182,7 @@ const CDN_CACHE: [&str; 4] = [
 ];
 const POPRAWKA_CACHE: &str = "odpowiedzi zalogowanego: Cache-Control: private, no-store (Next: dynamic/cookies() bez revalidate, Astro SSR: nagłówek w odpowiedzi); cache CDN tylko dla treści takich samych dla wszystkich";
 const POPRAWKA_MAP: &str = "wyłącz mapy na produkcji (Next: productionBrowserSourceMaps: false; Vite/Astro: build.sourcemap false albo 'hidden' i nie wgrywaj plików .map na serwer); mapy tylko do narzędzia błędów (Sentry)";
-const USUN_GPS: &str = "usuń metadane: `konwertuj.py --usun-metadane <plik>` (skill konwersja-plikow) albo przepuść przez images.cjs (sharp ich nie kopiuje)";
+const USUN_GPS: &str = "usuń metadane: `jarvo skrypt konwertuj --usun-metadane <plik>` (skill konwersja-plikow) albo przepuść przez images.cjs (sharp ich nie kopiuje)";
 
 #[derive(Debug)]
 struct Regula {
@@ -3245,7 +3245,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "security_check.py",
+        "prog": "jarvo skrypt security_check",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],
@@ -3476,7 +3476,7 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
     Ok(if krytyczne > 0 || wysokie > 0 { 1 } else { 0 })
 }
 
-/// Uruchamia `security_check.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt security_check` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     match uruchom_wewnetrznie(argv) {
         Ok(kod) => kod,

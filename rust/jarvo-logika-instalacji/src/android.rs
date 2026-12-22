@@ -33,7 +33,7 @@ use jarvo_fundament::{limit_czasu, proces, sen_z_przerwaniem, sprawdz_przerwanie
 
 /// Plik stanu telefonu w `<stan>`.
 pub const STAN: &str = "android.json";
-/// Dziennik ustawień telefonu do przywrócenia (urzadzenie.py).
+/// Dziennik ustawień telefonu do przywrócenia (jarvo skrypt urzadzenie).
 pub const PRZYWROCENIA: &str = "android-przywroc.json";
 /// Klucz adb w katalogu konta.
 pub const KLUCZE_ADB: [&str; 2] = ["adbkey", "adbkey.pub"];
@@ -174,7 +174,7 @@ pub trait UrzadzenieFloty<E> {
 pub trait Sasiad {
     /// Błąd wywołania sąsiada.
     type Blad: From<Blad>;
-    /// Moduł `urzadzenie.py`.
+    /// Moduł `jarvo skrypt urzadzenie`.
     type Urzadzenie: UrzadzenieFloty<Self::Blad>;
 
     /// `przy_uzyciu.natywnie(u)`.
@@ -1667,7 +1667,7 @@ pub fn polecenie_on<S: Sasiad>(
             s,
             Wyjscie::Stdout,
             &format!(
-                "Urządzenie floty: {serial}{android_czesc} [{powod}; {rodzaj}]. Twórca aplikacji instaluje na nim aplikację, robi zrzuty i testy wrogie (urzadzenie.py)."
+                "Urządzenie floty: {serial}{android_czesc} [{powod}; {rodzaj}]. Twórca aplikacji instaluje na nim aplikację, robi zrzuty i testy wrogie (jarvo skrypt urzadzenie)."
             ),
         )?;
         let widoczne: HashSet<String> = lista

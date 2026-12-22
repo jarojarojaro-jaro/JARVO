@@ -267,19 +267,19 @@ pub enum WynikMain {
     BladArgumentow(String),
 }
 
-/// Pomoc główna CLI (`strona.py --help`), z `{prog}` do podmiany.
+/// Pomoc główna CLI (`jarvo skrypt strona --help`), z `{prog}` do podmiany.
 pub const POMOC_TOP: &str = r#"usage: {prog} [-h] {kontakt,zmiana} ...
 
 Strona firmy: kontakt, który firma sama opublikowała, kariera, technologia i odcisk strony (do wykrywania zmian).
 
-    strona.py kontakt https://firma.pl [--max-stron 8] [--json]
-    strona.py zmiana https://firma.pl --baza out/leady/<projekt>/strony.json     # czy strona zmieniła się od ostatniego razu
-    strona.py kontakt https://firma.pl/kontakt --z-html strony/firma.html --json  # strona już przeczytana przez ostrozna.py
+    jarvo skrypt strona kontakt https://firma.pl [--max-stron 8] [--json]
+    jarvo skrypt strona zmiana https://firma.pl --baza out/leady/<projekt>/strony.json     # czy strona zmieniła się od ostatniego razu
+    jarvo skrypt strona kontakt https://firma.pl/kontakt --z-html strony/firma.html --json  # strona już przeczytana przez jarvo skrypt ostrozna
 
 Tylko domena firmy: strona główna + podstrony kontakt / o nas / zespół / kariera / impressum / polityka prywatności.
 Szanuje `robots.txt`, przedstawia się uczciwie (User-Agent jarvo-lowca), odmowa albo ochrona antybotowa = blokada.
 Po blokadzie ochrony jedna strona może przyjść z zapasowej przeglądarki (skill `ostrozna-przegladarka`:
-`ostrozna.py <url> --html -o plik.html`, robots.txt sprawdzony tam): `--z-html plik.html` analizuje tylko ją, bez sieci
+`jarvo skrypt ostrozna <url> --html -o plik.html`, robots.txt sprawdzony tam): `--z-html plik.html` analizuje tylko ją, bez sieci
 i bez podstron, a wynik ma `"odczyt": "camoufox"`.
 Każdy e-mail i telefon ma adres strony, na której jest opublikowany, i krótki kontekst (np. „Anna Nowak, dyrektor
 sprzedaży”). Adresów nie zgadujemy. Typ e-maila: ogolny (biuro@), rolowy (sprzedaz@), osobowy (imię, skrzynka darmowa).
@@ -306,7 +306,7 @@ options:
   -h, --help            show this help message and exit
   --max-stron MAX_STRON
   --json
-  --z-html PLIK         HTML tej strony z ostrozna.py --html (bez sieci, bez
+  --z-html PLIK         HTML tej strony z jarvo skrypt ostrozna --html (bez sieci, bez
                         podstron)
 "#;
 
@@ -3032,7 +3032,7 @@ mod testy {
         let buf = Bufor::default();
         let wynik = main_cli(
             &["kontakt".to_owned(), "firma.pl".to_owned()],
-            "strona.py",
+            "jarvo skrypt strona",
             &lowca,
             &buf,
             &mut || Ok(()),
@@ -3050,19 +3050,31 @@ mod testy {
     fn cli_help_bledy_i_zmiana_bazy() {
         let lowca = FakeLowca::nowy();
         let buf = Bufor::default();
-        let pomoc = main_cli(&["--help".to_owned()], "strona.py", &lowca, &buf, &mut || Ok(())).unwrap();
+        let pomoc = main_cli(&["--help".to_owned()], "jarvo skrypt strona", &lowca, &buf, &mut || {
+            Ok(())
+        })
+        .unwrap();
         match pomoc {
             WynikMain::Pomoc(tekst) => {
-                assert!(tekst.starts_with("usage: strona.py [-h] {kontakt,zmiana} ...\n"));
+                assert!(tekst.starts_with("usage: jarvo skrypt strona [-h] {kontakt,zmiana} ...\n"));
                 assert!(tekst.ends_with("  -h, --help        show this help message and exit\n"));
             }
             inne => panic!("oczekiwano pomocy, było {inne:?}"),
         }
-        let blad = main_cli(&["kontakt".to_owned()], "strona.py", &lowca, &buf, &mut || Ok(())).unwrap();
+        let blad = main_cli(
+            &["kontakt".to_owned()],
+            "jarvo skrypt strona",
+            &lowca,
+            &buf,
+            &mut || Ok(()),
+        )
+        .unwrap();
         match blad {
             WynikMain::BladArgumentow(tekst) => {
-                assert!(tekst.ends_with("strona.py kontakt: error: the following arguments are required: url\n"));
-                assert!(tekst.contains("usage: strona.py kontakt [-h] [--max-stron MAX_STRON] [--json] [--z-html PLIK]\n                         url\n"));
+                assert!(
+                    tekst.ends_with("jarvo skrypt strona kontakt: error: the following arguments are required: url\n")
+                );
+                assert!(tekst.contains("usage: jarvo skrypt strona kontakt [-h] [--max-stron MAX_STRON] [--json] [--z-html PLIK]\n                         url\n"));
             }
             inne => panic!("oczekiwano błędu, było {inne:?}"),
         }
@@ -3072,7 +3084,7 @@ mod testy {
                 "https://firma.pl".to_owned(),
                 "--z-html".to_owned(),
             ],
-            "strona.py",
+            "jarvo skrypt strona",
             &lowca,
             &buf,
             &mut || Ok(()),
@@ -3089,7 +3101,7 @@ mod testy {
                 "--max-stron".to_owned(),
                 "--json".to_owned(),
             ],
-            "strona.py",
+            "jarvo skrypt strona",
             &lowca,
             &buf,
             &mut || Ok(()),
@@ -3105,7 +3117,7 @@ mod testy {
                 "https://firma.pl".to_owned(),
                 "--json=foo".to_owned(),
             ],
-            "strona.py",
+            "jarvo skrypt strona",
             &lowca,
             &buf,
             &mut || Ok(()),
@@ -3127,7 +3139,7 @@ mod testy {
                 baza.to_string_lossy().into_owned(),
                 "--z-html".to_owned(),
             ],
-            "strona.py",
+            "jarvo skrypt strona",
             &lowca,
             &buf,
             &mut || Ok(()),
@@ -3156,7 +3168,7 @@ mod testy {
                 "--baza".to_owned(),
                 baza.to_string_lossy().into_owned(),
             ],
-            "strona.py",
+            "jarvo skrypt strona",
             &lowca,
             &buf,
             &mut || Ok(()),

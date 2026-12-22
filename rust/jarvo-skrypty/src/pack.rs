@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `pack.py` (profil `jarvo`).
+//! Natywne wejście `jarvo skrypt pack` (profil `jarvo`).
 //!
 //! Logika, kopiowanie, manifest i zip są w `jarvo_narzedzia::profiles_pack`; tutaj tylko wypisanie
 //! tych samych tekstów na stdout i stderr oraz kod wyjścia jak `sys.exit(main())` w Pythonie.
@@ -9,10 +9,10 @@ use std::io::{self};
 use jarvo_narzedzia::profiles_pack::{self as rdzen, BladPack, WynikMain};
 use jarvo_fundament::system::repr_napisu;
 
-/// Uruchamia `pack.py` z argumentami `argv` (bez nazwy skryptu); `prog` to `pack.py`.
+/// Uruchamia `jarvo skrypt pack` z argumentami `argv` (bez nazwy skryptu); `prog` to `jarvo skrypt pack`.
 pub fn uruchom(argv: &[String]) -> i32 {
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
-    let wynik = match rdzen::main_z_przerwaniem(argv, "pack.py", &mut przerwanie) {
+    let wynik = match rdzen::main_z_przerwaniem(argv, "jarvo skrypt pack", &mut przerwanie) {
         Ok(wynik) => wynik,
         Err(BladPack::Rdzen(blad)) => {
             wypisz_stderr(&format!("{blad}\n"));

@@ -1,7 +1,7 @@
-//! Natywne wejście `ostrozna.py` (skill `ostrozna-przegladarka`): jedna publiczna strona przez przeglądarkę,
+//! Natywne wejście `jarvo skrypt ostrozna` (skill `ostrozna-przegladarka`): jedna publiczna strona przez przeglądarkę,
 //! gdy zwykła droga dostała odmowę.
 //!
-//! Argumenty, pomoc, wyjście, kody i pliki stanu są jak w oryginale (`prog` = `ostrozna.py`). Silnikiem
+//! Argumenty, pomoc, wyjście, kody i pliki stanu są jak w oryginale (`prog` = `jarvo skrypt ostrozna`). Silnikiem
 //! przeglądarki jest Chrome z systemu (`CHROME_PATH` albo PATH), uruchamiany w tle z czystym profilem i
 //! sterowany przez CDP po lokalnym porcie; pakiet Camoufox i jego pliki są sprawdzane jak w oryginale
 //! (`--sprawdz`, `zapewnij_paczke`), a bez Pythona i bez PyO3.
@@ -47,14 +47,14 @@ use jarvo_fundament::Blad;
 
 const OPIS: &str = r#"Ostrożna przeglądarka: jedna publiczna strona przez Camoufox, gdy zwykła przeglądarka dostała odmowę.
 
-    ostrozna.py <url>                         # Markdown głównej treści (trafilatura, z linkami) na stdout
-    ostrozna.py <url> -o strona.md            # to samo do pliku
-    ostrozna.py <url> --html -o strona.html   # HTML po wykonaniu JavaScriptu
-    ostrozna.py <url> --zrzut strona.png      # zrzut całej strony (PNG)
-    ostrozna.py <url> --json                  # wynik i metadane jako JSON
-    ostrozna.py --sprawdz                     # czy przeglądarka jest zainstalowana (bez sieci; healthcheck)
+    jarvo skrypt ostrozna <url>                         # Markdown głównej treści (trafilatura, z linkami) na stdout
+    jarvo skrypt ostrozna <url> -o strona.md            # to samo do pliku
+    jarvo skrypt ostrozna <url> --html -o strona.html   # HTML po wykonaniu JavaScriptu
+    jarvo skrypt ostrozna <url> --zrzut strona.png      # zrzut całej strony (PNG)
+    jarvo skrypt ostrozna <url> --json                  # wynik i metadane jako JSON
+    jarvo skrypt ostrozna --sprawdz                     # czy przeglądarka jest zainstalowana (bez sieci; healthcheck)
 
-Tylko po blokadzie zwykłej drogi (extract.py, strona.py, browser_exec): 403/429,
+Tylko po blokadzie zwykłej drogi (jarvo skrypt extract, jarvo skrypt strona, browser_exec): 403/429,
 „Just a moment…”, „Human Verification”, captcha. Nigdy domyślnie. Camoufox to Firefox z podmienionym odciskiem
 przeglądarki (MPL-2.0): paczka z manifestu instalacji (JARVO_CAMOUFOX;
 brak = pierwsza strona pobiera ją sama, ok. 1,3 GB z sumą); RAM ok. 800 MB na czas
@@ -128,9 +128,9 @@ const ZNACZNIKI_BLOKADY: [&str; 14] = [
     "Human Verification",
 ];
 const BRAK_PACZKI: &str = "Camoufox nie jest zainstalowany na tym komputerze: to dodatek pobierany przy pierwszym użyciu \
-(pierwsza strona przez ostrozna.py pobiera go sama, ok. 1,3 GB, z sumą z manifestu; nie instaluj go \
+(pierwsza strona przez jarvo skrypt ostrozna pobiera go sama, ok. 1,3 GB, z sumą z manifestu; nie instaluj go \
 poleceniem `camoufox fetch` ani nie proś właściciela).";
-const IMPORT_ERROR: &str = "✗ brak pakietu camoufox w tym Pythonie (Python narzędzi Jarva): ostrozna.py --sprawdz pokaże, czego \
+const IMPORT_ERROR: &str = "✗ brak pakietu camoufox w tym Pythonie (Python narzędzi Jarva): jarvo skrypt ostrozna --sprawdz pokaże, czego \
 brakuje";
 
 static TYTULY_BLOKADY: LazyLock<Regex> = LazyLock::new(|| {
@@ -2277,7 +2277,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "ostrozna.py",
+        "prog": "jarvo skrypt ostrozna",
         "opis": OPIS,
         "skroty": true,
         "wykluczenia": [{"wymagane": false, "flagi": ["--markdown", "--html", "--zrzut"]}],
@@ -2373,7 +2373,7 @@ fn schemat_argumentow() -> Value {
 
 fn uzycie_blad_podaj() -> i32 {
     wypisz_stderr(
-        "usage: ostrozna.py [-h] [--markdown | --html | --zrzut PLIK.png] [-o PLIK]\n                   [--json] [--max-znakow MAX_ZNAKOW] [--sprawdz]\n                   [url]\nostrozna.py: error: podaj adres strony albo --sprawdz\n",
+        "usage: jarvo skrypt ostrozna [-h] [--markdown | --html | --zrzut PLIK.png] [-o PLIK]\n                   [--json] [--max-znakow MAX_ZNAKOW] [--sprawdz]\n                   [url]\nostrozna.py: error: podaj adres strony albo --sprawdz\n",
     );
     2
 }
@@ -2575,7 +2575,7 @@ fn glowny(argv: &[String]) -> Result<i32, BladOst> {
     Ok(0)
 }
 
-/// Uruchamia `ostrozna.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt ostrozna` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     match glowny(argv) {
         Ok(kod) => kod,

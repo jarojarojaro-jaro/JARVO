@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `ocr.py` (skill `odczyt-ekranu`).
+//! Natywne wejście `jarvo skrypt ocr` (skill `odczyt-ekranu`).
 //!
 //! Logika i teksty pochodzą z `jarvo skrypt ocr` (wyrocznia 0a30e08f).
 //! CLI parsuje `jarvo_argumenty::parsuj_skrypt`, JSON i teksty `jarvo_fundament::json`,
@@ -102,7 +102,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": false,
-        "prog": "ocr.py",
+        "prog": "jarvo skrypt ocr",
         "opis": "Tekst z obrazu, skanu, PDF albo klatki filmu (Indra OCR, zapas: Tesseract).",
         "skroty": true,
         "wykluczenia": [],
@@ -1383,7 +1383,7 @@ fn odczytaj(plik: &Path, pola: &Map<String, Value>, tmp: &Path) -> Result<Value,
     Ok(Value::Object(obj))
 }
 
-/// Uruchamia `ocr.py` z argumentami bez nazwy skryptu; zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt ocr` z argumentami bez nazwy skryptu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,

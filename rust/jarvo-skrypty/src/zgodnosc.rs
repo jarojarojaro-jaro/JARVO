@@ -1,4 +1,4 @@
-//! Natywne wejście `zgodnosc.py`: profil zgodności aplikacji → wymagania sklepów i konfiguracja szablonu.
+//! Natywne wejście `jarvo skrypt zgodnosc`: profil zgodności aplikacji → wymagania sklepów i konfiguracja szablonu.
 //!
 //! Logika i teksty pochodzą z `jarvo skrypt zgodnosc` (wyrocznia 0a30e08f).
 //! Argumenty parsuje `jarvo_argumenty::parsuj_skrypt`, YAML `jarvo_build::yaml`, zapis plików
@@ -23,12 +23,12 @@ use serde_json::{Map, Value, json};
 const OPIS_CLI: &str = r#"Profil zgodności aplikacji: decyzje z planu (logowanie, płatności, treści, AI, uprawnienia…) → wymagania sklepów
 z numerami wytycznych i konfiguracja szablonu JARVO (moduły, wtyczki z polskimi opisami uprawnień, blokady uprawnień).
 
-    zgodnosc.py szablon > out/zgodnosc.yaml
-    zgodnosc.py sprawdz out/zgodnosc.yaml [--json] [--md out/ZGODNOSC.md]
+    jarvo skrypt zgodnosc szablon > out/zgodnosc.yaml
+    jarvo skrypt zgodnosc sprawdz out/zgodnosc.yaml [--json] [--md out/ZGODNOSC.md]
 
 Po co: większość odrzuceń w App Store i Google Play wynika z decyzji podjętych pierwszego dnia (logowanie przez Google
 bez Apple, brak usuwania konta, płatność za treści cyfrowe poza sklepem, ogólnikowy opis uprawnienia). Profil
-zgodności wypełniasz w kroku „Plan” i z niego `aplikacja.py nowa/ustaw` buduje aplikację, a `sklep_check.py` wie,
+zgodności wypełniasz w kroku „Plan” i z niego `jarvo skrypt aplikacja nowa/ustaw` buduje aplikację, a `jarvo skrypt sklep_check` wie,
 które punkty listy kontrolnej obowiązują.
 
 Kod wyjścia: 0 = profil poprawny, 1 = błędy (np. uprawnienie bez polskiego powodu).
@@ -209,7 +209,7 @@ pub(crate) const ZAWSZE_BLOKUJ: [&str; 10] = [
     "com.google.android.gms.permission.AD_ID",
 ];
 
-const SZABLON: &str = r#"# Profil zgodności aplikacji (zgodnosc.py sprawdz). Wypełnij w kroku „Plan”; z niego powstaje aplikacja i lista
+const SZABLON: &str = r#"# Profil zgodności aplikacji (jarvo skrypt zgodnosc sprawdz). Wypełnij w kroku „Plan”; z niego powstaje aplikacja i lista
 # kontrolna sklepów. Każda decyzja tutaj to mniej odrzuceń później.
 logowanie: []              # email | telefon | google | facebook | apple | firmowe; puste = aplikacja bez kont
 platnosci: []              # fizyczne (towary) | uslugi (wizyty, dostawy) | cyfrowe (treści, odblokowanie funkcji) | subskrypcja | napiwki
@@ -855,11 +855,11 @@ fn akcja_opcji(flagi: &[&str], dest: &str, pomoc: Option<&str>) -> Value {
 
 fn schemat_argumentow() -> Value {
     let szablon = podparser(
-        "zgodnosc.py szablon",
+        "jarvo skrypt zgodnosc szablon",
         vec![json!({"tytul": "options", "akcje": [akcja_pomocy()]})],
     );
     let sprawdz = podparser(
-        "zgodnosc.py sprawdz",
+        "jarvo skrypt zgodnosc sprawdz",
         vec![
             json!({
                 "tytul": "positional arguments",
@@ -882,7 +882,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "zgodnosc.py",
+        "prog": "jarvo skrypt zgodnosc",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],
@@ -964,7 +964,7 @@ fn uruchom_pola(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     }
 }
 
-/// Uruchamia `zgodnosc.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt zgodnosc` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,

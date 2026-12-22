@@ -643,7 +643,7 @@ async fn kolor_zadanie(stan: &Stan, zad: &Value) -> Result<Value, Response> {
     let wynik = match tokio::task::spawn_blocking(move || pomiar::wykonaj_zadanie(&st, &zad_val)).await {
         Ok(Ok(v)) => v,
         Ok(Err(msg)) => {
-            let msg = py::ostatnia_linia(&msg, "kolor.py: błąd", 300);
+            let msg = py::ostatnia_linia(&msg, "jarvo skrypt kolor: błąd", 300);
             return Err(detail(502, &msg));
         }
         Err(_) => return Err(blad_wewnetrzny()),
@@ -1036,7 +1036,7 @@ async fn edit_kolor_looki(State(stan): State<Stan>) -> Response {
         m.insert("pomiar".to_owned(), Value::Bool(false));
         m.insert(
             "powod".to_owned(),
-            Value::String("brak kolor.py (profil Wideografa nie jest zainstalowany)".to_owned()),
+            Value::String("brak jarvo skrypt kolor (profil Wideografa nie jest zainstalowany)".to_owned()),
         );
     }
     crate::odpowiedz_json(200, &Value::Object(m))
@@ -1212,7 +1212,7 @@ async fn edit_kolor_auto(State(stan): State<Stan>, request: Request) -> Response
     let wynik = match tokio::task::spawn_blocking(move || pomiar::auto_klip(&st, &klip_val, &baza)).await {
         Ok(Ok(v)) => v,
         Ok(Err(msg)) => {
-            let msg = py::ostatnia_linia(&msg, "kolor.py auto: błąd", 300);
+            let msg = py::ostatnia_linia(&msg, "jarvo skrypt kolor auto: błąd", 300);
             return detail(502, &msg);
         }
         Err(_) => return blad_wewnetrzny(),
@@ -1383,10 +1383,13 @@ async fn edit_kolor_naucz(State(stan): State<Stan>, request: Request) -> Respons
                 if zlacz(&kat, &format!("{nazwa}.json")).is_file() {
                     Ok(())
                 } else {
-                    Err(detail(502, "kolor.py naucz: błąd"))
+                    Err(detail(502, "jarvo skrypt kolor naucz: błąd"))
                 }
             }
-            Ok(Err(msg)) => Err(detail(502, &py::ostatnia_linia(&msg, "kolor.py naucz: błąd", 300))),
+            Ok(Err(msg)) => Err(detail(
+                502,
+                &py::ostatnia_linia(&msg, "jarvo skrypt kolor naucz: błąd", 300),
+            )),
             Err(_) => Err(blad_wewnetrzny()),
         };
     if let Err(r) = wynik {
@@ -1795,14 +1798,17 @@ async fn edit_efekt(State(stan): State<Stan>, request: Request) -> Response {
         Err(r) => return r,
     };
     if !crate::jarvo_bin::dostepny() {
-        return detail(503, "Brak projekt.py (profil Wideografa nie jest zainstalowany)");
+        return detail(
+            503,
+            "Brak jarvo skrypt projekt (profil Wideografa nie jest zainstalowany)",
+        );
     }
     match proces::earshot_dostepny() {
         Ok(true) => {}
         Ok(false) => {
             return detail(
                 503,
-                "Dodatek earshot nie jest zainstalowany w tej instalacji (zainstaluj: narzedzia.py instaluj earshot)",
+                "Dodatek earshot nie jest zainstalowany w tej instalacji (zainstaluj: jarvo skrypt narzedzia instaluj earshot)",
             );
         }
         Err(_) => return blad_wewnetrzny(),
@@ -1844,7 +1850,10 @@ async fn edit_efekt(State(stan): State<Stan>, request: Request) -> Response {
         reszta.push(py::py_g(dl).into());
     }
     let Some(args) = crate::jarvo_bin::skrypt_argv("projekt", &reszta) else {
-        return detail(503, "Brak projekt.py (profil Wideografa nie jest zainstalowany)");
+        return detail(
+            503,
+            "Brak jarvo skrypt projekt (profil Wideografa nie jest zainstalowany)",
+        );
     };
     let wynik = proces::uruchom(args, 600.0).await;
     let e = match wynik {

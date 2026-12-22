@@ -1,4 +1,4 @@
-//! Natywny detektor twarzy YuNet (ONNX Runtime) z `jarvo skrypt twarze` i `kolor.py`:
+//! Natywny detektor twarzy YuNet (ONNX Runtime) z `jarvo skrypt twarze` i `jarvo skrypt kolor`:
 //! klatki 0…1 na ramki twarzy 0…1 do pomiaru skóry. Biblioteka ONNX Runtime jest ładowana dynamicznie
 //! z venvów Jarva z manifestu, bez Pythona i bez pobierania bibliotek.
 
@@ -912,7 +912,7 @@ impl Detektor {
         self.uruchom(wejscie, nw, nh)
     }
 
-    /// Klatka RGB w×h (bajty, dłuższy bok ≤ 640) → twarze 0–1 jak `twarze.py` (`Detektor.twarze`).
+    /// Klatka RGB w×h (bajty, dłuższy bok ≤ 640) → twarze 0–1 jak `jarvo skrypt twarze` (`Detektor.twarze`).
     pub(crate) fn twarze_rgb(&self, rgb: &[u8], w: usize, h: usize) -> Result<Vec<[f64; 15]>, BladDetektora> {
         if w == 0 || h == 0 || rgb.len() < w * h * 3 {
             return Err(BladDetektora::nowy("ValueError", "zły kształt klatki"));
@@ -1033,7 +1033,10 @@ fn uwaga_o_twarach(e: BladDetektora) -> String {
 pub(super) fn twarze_z_uwaga(frames: &[Klatka], pobierz: bool) -> (Option<super::Twarze>, Option<String>) {
     let model_path = katalog_modeli().join(MODEL_PLIK);
     if !pobierz && !model_path.is_file() {
-        return (None, Some("brak modelu twarzy (`twarze.py model`)".to_owned()));
+        return (
+            None,
+            Some("brak modelu twarzy (`jarvo skrypt twarze model`)".to_owned()),
+        );
     }
     let det = match Detektor::nowy() {
         Ok(det) => det,

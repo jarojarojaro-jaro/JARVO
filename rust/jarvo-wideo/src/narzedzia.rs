@@ -1,4 +1,4 @@
-//! Natywne wejście skryptu `narzedzia.py` (profil `jarvo-wideo`): wspólne narzędzia „wideo z kodu” —
+//! Natywne wejście `jarvo skrypt narzedzia` (profil `jarvo-wideo`): wspólne narzędzia „wideo z kodu” —
 //! sprawdzanie, instalacja, środowisko i kroje. Bez Pythona i PyO3.
 
 use jarvo_fundament::wspolne::zrealizuj;
@@ -37,11 +37,11 @@ const OPIS: &str = r##"Narzędzia „wideo z kodu”: sprawdzenie i instalacja r
     jarvo skrypt narzedzia kroje <katalog>         # brakujące kroje z <katalog>/fonts.css: google/fonts (OFL) + polskie znaki
 
 Narzędzia: motion (motion-broll), lemo (lemo-opuscar), anidoodle, remotion (skill remotion-best-practices, iart),
-shotcraft (video-shotcraft na Remotion), html (html_wideo.py: animacja HTML → klatki / MP4; pixel2motion, iart,
-bang-motion), lottie (oficjalny player Skottie do text-to-lottie + eksport przez html_wideo.py lottie),
+shotcraft (video-shotcraft na Remotion), html (jarvo skrypt html_wideo: animacja HTML → klatki / MP4; pixel2motion, iart,
+bang-motion), lottie (oficjalny player Skottie do text-to-lottie + eksport przez jarvo skrypt html_wideo lottie),
 mg (mg-styles-15: kod 15 filmów-wzorów stylów motion design, notatki stylów, okładki, tekstury, kroje wzorów),
-mgaudio (dodatek: muzyka i efekty pisane kodem z mg-styles-15 dla muzyka.py; własny venv ok. 390 MB i sample 56 MB),
-earshot (efekty dźwiękowe liczone kodem na CPU dla projekt.py efekt i edytora HQ; klon ok. 45 MB, własny venv ok. 430 MB),
+mgaudio (dodatek: muzyka i efekty pisane kodem z mg-styles-15 dla jarvo skrypt muzyka; własny venv ok. 390 MB i sample 56 MB),
+earshot (efekty dźwiękowe liczone kodem na CPU dla jarvo skrypt projekt efekt i edytora HQ; klon ok. 45 MB, własny venv ok. 430 MB),
 huashu (huashu-art-motion: silnik kanwy 2D z 35 stylami malarskimi i 8 gramatykami explainera, ok. 45 MB z gitem;
 podawany stronom pod /_lib/huashu/, polska nakładka /_lib/jarvo/huashu_pl.js), silnikjava (rysowane filmy objaśniające
 z ręką i lektorem w 21 stylach, malarz obrazów pędzlem i na papierze, voxel ASCII; ok. 40 MB z gitem i krojami stylów;
@@ -249,7 +249,7 @@ pub const NO_DOWNLOAD: &[(&str, &str)] = &[
 
 pub static CHROME_WRAPPER: LazyLock<PathBuf> =
     LazyLock::new(|| zlacz_wiele(ROOT.as_path(), &["bin", "chrome-no-sandbox"]));
-pub const CHROME_WRAPPER_SH: &str = "#!/bin/sh\n# Chromium z obrazu Hermesa z --no-sandbox (narzedzia.py env ustawia JARVO_CHROME_REAL)\nexec \"${JARVO_CHROME_REAL:?brak JARVO_CHROME_REAL: najpierw eval narzedzia.py env html}\" --no-sandbox \"$@\"\n";
+pub const CHROME_WRAPPER_SH: &str = "#!/bin/sh\n# Chromium z obrazu Hermesa z --no-sandbox (jarvo skrypt narzedzia env ustawia JARVO_CHROME_REAL)\nexec \"${JARVO_CHROME_REAL:?brak JARVO_CHROME_REAL: najpierw eval jarvo skrypt narzedzia env html}\" --no-sandbox \"$@\"\n";
 
 #[cfg(target_os = "macos")]
 pub const SHELL_LAYOUTS: &[(&str, &str)] = &[
@@ -2934,7 +2934,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     Err(BladSkryptu::SystemExit(format!("nieznane polecenie: {cmd}")))
 }
 
-/// Uruchamia `narzedzia.py` z argumentami `argv` (bez nazwy skryptu).
+/// Uruchamia `jarvo skrypt narzedzia` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
     if let Ok(mut zapisane) = ARGV_BEZ_PROGRAMU.lock() {
         *zapisane = argv.iter().map(|s| OsString::from(s.as_str())).collect();

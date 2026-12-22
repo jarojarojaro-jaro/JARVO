@@ -1,4 +1,4 @@
-//! `malarz.py`: style malarskie (35 kart skillu), sceny-wzory, szkielet filmu (eras.js), wycinanie postaci.
+//! `jarvo skrypt malarz`: style malarskie (35 kart skillu), sceny-wzory, szkielet filmu (eras.js), wycinanie postaci.
 
 use crate::stock::czysc_sciezke;
 use std::collections::{HashMap, HashSet};
@@ -51,7 +51,7 @@ const CZASY_WZORU: &str = "0.3,0.6,0.9";
 
 const STRONA_WZORU: &str = r#"<!doctype html>
 <html lang="pl"><head><meta charset="utf-8"><title>wzór stylu</title>
-<!-- malarz.py: scena-wzór huashu-art-motion (MIT) bez tabliczki roku, czas lokalny odcinka -->
+<!-- jarvo skrypt malarz: scena-wzór huashu-art-motion (MIT) bez tabliczki roku, czas lokalny odcinka -->
 <style>html,body{margin:0;background:#000;overflow:hidden}canvas{display:block}#ui{display:none}</style></head>
 <body><canvas id="c" width="1920" height="1080"></canvas>
 <div id="ui"><input id="scrub" type="range"><span id="tt"></span><button id="play"></button></div>
@@ -76,7 +76,7 @@ window.__seek = (t) => {
 
 const STRONA_FILMU: &str = r#"<!doctype html>
 <html lang="pl"><head><meta charset="utf-8"><title>__TYTUL__</title>
-<!-- malarz.py nowy: film w stylach __STYLE__ na silniku huashu-art-motion (MIT); odcinki w eras.js, sceny w sceny/ -->
+<!-- jarvo skrypt malarz nowy: film w stylach __STYLE__ na silniku huashu-art-motion (MIT); odcinki w eras.js, sceny w sceny/ -->
 <style>
 html,body{margin:0;background:#111;overflow:hidden}
 canvas{display:block;width:100vw;height:auto;max-width:1920px}
@@ -96,7 +96,7 @@ __BIBLIOTEKI__
 </body></html>
 "#;
 
-const ERAS_FILMU: &str = r#"// Tabela odcinków filmu (malarz.py nowy). Kolejność = kolejność w filmie, id = plik sceny sceny/<id>.js.
+const ERAS_FILMU: &str = r#"// Tabela odcinków filmu (jarvo skrypt malarz nowy). Kolejność = kolejność w filmie, id = plik sceny sceny/<id>.js.
 // Długość: eighths (ósemki przy window.BPM) albo dur (sekundy, np. pod lektora); film trwa tyle, ile suma.
 // transition: przejście-podpis WCHODZĄCEGO stylu (karta stylu, przejscia.md); cx, cy ustaw na swój przedmiot w kadrze.
 // Tabliczka (opcjonalnie): counter: { mode: 'tag', name: 'Van Gogh', year: 1889, font: 'Poppins-800', size: 96,
@@ -219,7 +219,7 @@ fn styl(id_: &str, katalog_kart: &Path) -> Result<Value, BladSkryptu> {
         }
     }
     Err(BladSkryptu::SystemExit(format!(
-        "✗ nieznany styl {id_} (lista: malarz.py style)"
+        "✗ nieznany styl {id_} (lista: jarvo skrypt malarz style)"
     )))
 }
 
@@ -313,7 +313,7 @@ fn html_wideo_json(argv: &[String]) -> Result<Value, BladSkryptu> {
     }
     if !wyjscie.status.success() {
         let kod = wyjscie.status.code().unwrap_or(1);
-        return Err(BladSkryptu::SystemExit(format!("✗ html_wideo.py: kod {kod}")));
+        return Err(BladSkryptu::SystemExit(format!("✗ jarvo skrypt html_wideo: kod {kod}")));
     }
     let stdout = String::from_utf8_lossy(&wyjscie.stdout).into_owned();
     let ostatnia = stdout.trim().lines().last().unwrap_or("");

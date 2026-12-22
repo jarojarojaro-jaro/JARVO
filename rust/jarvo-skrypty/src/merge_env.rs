@@ -1,7 +1,7 @@
-//! Natywne wejście skryptu `merge_env.py`: scalanie sekretów z pliku źródłowego `.env` do docelowego.
+//! Natywne wejście `jarvo skrypt merge_env`: scalanie sekretów z pliku źródłowego `.env` do docelowego.
 //!
 //! Logika jest w `jarvo_install_fleet::envfile::merge_env`. Ten moduł wypisuje te same teksty na stdout
-//! i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `merge_env.py`.
+//! i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `jarvo skrypt merge_env`.
 
 use crate::evals_wyniki::wypisz_stderr;
 use crate::profile_model::{nazwa_wyjatku, wypisz_linie};
@@ -45,7 +45,7 @@ fn sciezka(arg: &str) -> PathBuf {
     system::pathlib(OsStr::new(arg))
 }
 
-/// Uruchamia `merge_env.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt merge_env` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     if argv.len() < 2 {
         return blad_indeksu();

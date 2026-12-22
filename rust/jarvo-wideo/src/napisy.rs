@@ -1,4 +1,4 @@
-//! `napisy.py`: napisy PL do gotowego nagrania (SRT/ASS, wypalanie, kontrola, tłumaczenie).
+//! `jarvo skrypt napisy`: napisy PL do gotowego nagrania (SRT/ASS, wypalanie, kontrola, tłumaczenie).
 
 use std::ffi::OsStr;
 use std::fs;
@@ -553,7 +553,7 @@ impl Drop for TmpDir {
     }
 }
 
-/// Uruchamia `napisy.py` z argumentami `argv` (bez nazwy skryptu).
+/// Uruchamia `jarvo skrypt napisy` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,

@@ -2,7 +2,7 @@
 //! i łańcuchy rzeczowników w tekście do właściciela, a także statystyki tygodnia z bazy sesji Jarva.
 //!
 //! Logika bez Pythona. Zależności `_sciezki.py` (sesje zwykłych rozmów panelu i katalogi z otoczenia) oraz
-//! `liczby.py` (domyślny katalog danych) pochodzą wprost z sąsiednich modułów rdzenia
+//! `jarvo skrypt liczby` (domyślny katalog danych) pochodzą wprost z sąsiednich modułów rdzenia
 //! (`crate::profiles__sciezki`, `crate::profiles_liczby`).
 
 pub use crate::profiles_kopalnia::Parametr;
@@ -41,7 +41,7 @@ pub const WZOR_BIERNA: &str =
 pub const WZOR_RZECZOWNIK: &str = r"^\w{4,}(?:nia|niu|nie|cia|ciu|cie|ości|ość)$";
 pub const WZOR_LISTA: &str = r"^\s*(?:[-*•]|\d+[.)])\s+";
 
-/// Opis CLI: dokładnie dawny docstring modułu `prosty.py`, używany w `--help`.
+/// Opis CLI: dokładnie dawny docstring modułu `jarvo skrypt prosty`, używany w `--help`.
 const OPIS_CLI: &str = r#"Prosty polski bez modelu (skill `prosty-polski`, wzór ASD-STE100 „w 80%”): długość akapitów, słowa urzędowe,
 strona bierna i łańcuchy rzeczowników w tekście do właściciela. Długości zdań nie liczymy: właściciel 15.11 („ma być
 same potrzebne info, nie robimy jednej reguły krótkości”), kryterium to treść, nie liczba słów.
@@ -1225,7 +1225,7 @@ mod testy {
 
         let pomoc = main_cli(
             &["--help".to_owned()],
-            "prosty.py",
+            "jarvo skrypt prosty",
             &srodowisko,
             &skrypt,
             &mut stdin,
@@ -1234,7 +1234,7 @@ mod testy {
         .unwrap();
         match pomoc {
             WynikMain::Pomoc { tekst } => {
-                assert!(tekst.starts_with("usage: prosty.py [-h] [--tekst TEKST] [--tydzien] [pliki ...]\n"));
+                assert!(tekst.starts_with("usage: jarvo skrypt prosty [-h] [--tekst TEKST] [--tydzien] [pliki ...]\n"));
                 assert!(tekst.contains("positional arguments:\n  pliki\n"));
                 assert!(tekst.contains("--tydzien\n"));
             }
@@ -1242,7 +1242,7 @@ mod testy {
         }
         let blad = main_cli(
             &["--foo".to_owned()],
-            "prosty.py",
+            "jarvo skrypt prosty",
             &srodowisko,
             &skrypt,
             &mut stdin,
@@ -1251,13 +1251,13 @@ mod testy {
         .unwrap();
         match blad {
             WynikMain::Blad { tekst } => {
-                assert!(tekst.contains("prosty.py: error: unrecognized arguments: --foo"));
+                assert!(tekst.contains("jarvo skrypt prosty: error: unrecognized arguments: --foo"));
             }
             inne => panic!("oczekiwano błędu, było {inne:?}"),
         }
         let blad = main_cli(
             &["--tekst".to_owned()],
-            "prosty.py",
+            "jarvo skrypt prosty",
             &srodowisko,
             &skrypt,
             &mut stdin,
@@ -1277,7 +1277,7 @@ mod testy {
                 "x".to_owned(),
                 "inny".to_owned(),
             ],
-            "prosty.py",
+            "jarvo skrypt prosty",
             &srodowisko,
             &skrypt,
             &mut stdin,
@@ -1292,7 +1292,7 @@ mod testy {
         }
         let wynik = main_cli(
             &["--tekst".to_owned(), "prosto.".to_owned()],
-            "prosty.py",
+            "jarvo skrypt prosty",
             &srodowisko,
             &skrypt,
             &mut stdin,
@@ -1327,7 +1327,7 @@ mod testy {
         drop(baza);
         let wynik = main_cli(
             &["--tydzien".to_owned()],
-            "prosty.py",
+            "jarvo skrypt prosty",
             &srodowisko,
             &skrypt,
             &mut stdin,

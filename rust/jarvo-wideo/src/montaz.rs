@@ -1,4 +1,4 @@
-//! `montaz.py`: montaż nagrań — cięcie fragmentów, kadr pod format, usuwanie ciszy, głośność, czysty głos,
+//! `jarvo skrypt montaz`: montaż nagrań — cięcie fragmentów, kadr pod format, usuwanie ciszy, głośność, czysty głos,
 //! stabilizacja nagrań z ręki i transkrypcja. Bez Pythona i PyO3.
 
 use std::ffi::OsStr;
@@ -1443,7 +1443,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     }
 }
 
-/// Uruchamia `montaz.py` z argumentami `argv` (bez nazwy skryptu).
+/// Uruchamia `jarvo skrypt montaz` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,

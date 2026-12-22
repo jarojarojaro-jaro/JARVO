@@ -1,4 +1,4 @@
-//! `html_wideo.py`: animacja HTML albo Lottie → klatki, arkusz do oceny, wideo i pomiar (bez Pythona i PyO3).
+//! `jarvo skrypt html_wideo`: animacja HTML albo Lottie → klatki, arkusz do oceny, wideo i pomiar (bez Pythona i PyO3).
 //!
 //! Przeglądarka idzie przez `crate::przegladarka` (stały proces Node + Playwright, Chrome headless z
 //! `narzedzia::wymagaj_przegladarki`), lokalny serwer HTTP stoi w tym procesie (`TcpListener` 127.0.0.1),
@@ -3056,7 +3056,7 @@ fn cmd_aktualny(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     let rp = raport_path(&zrodlo, raport_arg);
     if !rp.is_file() {
         println!(
-            "✗ brak raportu {}: html_wideo.py pomiar {} --dlugosc …",
+            "✗ brak raportu {}: jarvo skrypt html_wideo pomiar {} --dlugosc …",
             edytor::tekst_sciezki(&rp),
             zrodlo
         );
@@ -3512,7 +3512,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             };
             if !powody.is_empty() {
                 eprintln!(
-                    "⚠ pomiar animacji przed oddaniem: {} (html_wideo.py pomiar {} --dlugosc {} …)",
+                    "⚠ pomiar animacji przed oddaniem: {} (jarvo skrypt html_wideo pomiar {} --dlugosc {} …)",
                     powody.join("; "),
                     zrodlo,
                     edytor::py_g(dlugosc)
@@ -3524,7 +3524,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     Err(traceback("KeyError", system::repr_napisu(&cmd)))
 }
 
-/// Uruchamia `html_wideo.py` z argumentami `argv` (bez nazwy skryptu).
+/// Uruchamia `jarvo skrypt html_wideo` z argumentami `argv` (bez nazwy skryptu).
 pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,

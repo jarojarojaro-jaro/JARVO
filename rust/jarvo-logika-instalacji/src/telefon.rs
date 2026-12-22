@@ -444,7 +444,7 @@ pub fn wpis_serwera(
     Ok(Value::Object(wpis))
 }
 
-/// {agent: {"mcp_servers.phone": wpis}} dla install_fleet.py --ustawienia-profili, gdy telefon jest włączony.
+/// {agent: {"mcp_servers.phone": wpis}} dla jarvo skrypt install_fleet --ustawienia-profili, gdy telefon jest włączony.
 pub fn klucze_profili<E: BladOperacji>(
     op: &mut impl Operacje<E>,
     u: &Uklad,

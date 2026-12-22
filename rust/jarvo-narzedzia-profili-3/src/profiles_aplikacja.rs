@@ -36,24 +36,24 @@ use jarvo_fundament::tekst::linie;
 /// Opis modułu i treść pomocy CLI (dawny `__doc__`).
 pub const OPIS_CLI: &str = r#"Aplikacja Expo z szablonu JARVO: założenie, konfiguracja, kontrole, eksport webowy, podgląd w HQ i w Expo Go.
 
-    aplikacja.py konfiguracja > out/aplikacja.yaml                 # szablon tożsamości aplikacji i danych firmy
-    aplikacja.py nowa <katalog> --aplikacja out/aplikacja.yaml --zgodnosc out/zgodnosc.yaml [--logo logo.png|svg]
+    jarvo skrypt aplikacja konfiguracja > out/aplikacja.yaml                 # szablon tożsamości aplikacji i danych firmy
+    jarvo skrypt aplikacja nowa <katalog> --aplikacja out/aplikacja.yaml --zgodnosc out/zgodnosc.yaml [--logo logo.png|svg]
                  [--bez-instalacji]
-    aplikacja.py ustaw <katalog> --aplikacja … --zgodnosc … [--logo …]   # ponownie: dane, kolory, ikony, uprawnienia
-    aplikacja.py sprawdz <katalog> [--bez-sieci] [--json]               # typy, lint, wersje SDK, expo-doctor, zasady JARVO
-    aplikacja.py eksport <katalog> [--baza /sciezka]                    # wersja webowa do dist-web/
-    aplikacja.py podglad <katalog> [--trasy / /wiecej …] [--bez-eksportu] # link w HQ (:9120) + zrzuty iPhone i Pixel, jasny i ciemny
-    aplikacja.py expo-go <katalog> [--kanal podglad] [--wiadomosc …]     # EAS Update + link i kod QR do Expo Go (A1, organizacja właściciela)
+    jarvo skrypt aplikacja ustaw <katalog> --aplikacja … --zgodnosc … [--logo …]   # ponownie: dane, kolory, ikony, uprawnienia
+    jarvo skrypt aplikacja sprawdz <katalog> [--bez-sieci] [--json]               # typy, lint, wersje SDK, expo-doctor, zasady JARVO
+    jarvo skrypt aplikacja eksport <katalog> [--baza /sciezka]                    # wersja webowa do dist-web/
+    jarvo skrypt aplikacja podglad <katalog> [--trasy / /wiecej …] [--bez-eksportu] # link w HQ (:9120) + zrzuty iPhone i Pixel, jasny i ciemny
+    jarvo skrypt aplikacja expo-go <katalog> [--kanal podglad] [--wiadomosc …]     # EAS Update + link i kod QR do Expo Go (A1, organizacja właściciela)
 
 Szablon: `$HERMES_HOME/templates/expo-jarvo` (Expo SDK 57, expo-router, elementy zgodności ze sklepami od pierwszego
-dnia). Profil zgodności: `zgodnosc.py`. Kolory: z koloru marki powstaje paleta jasna i ciemna z kontrastem WCAG AA
+dnia). Profil zgodności: `jarvo skrypt zgodnosc`. Kolory: z koloru marki powstaje paleta jasna i ciemna z kontrastem WCAG AA
 (4,5:1) dla tekstu i przycisków. Ikony i ekran startowy: `ikony.cjs` (sharp) z logo albo z inicjałów.
 
 Kod wyjścia: 0 = OK, 1 = błąd albo nieudana kontrola, 2 = złe wejście.
 "#;
 
 /// Szablon `aplikacja.yaml` wypisywany przez `konfiguracja`.
-pub const KONFIGURACJA: &str = r##"# Tożsamość aplikacji i dane firmy (aplikacja.py nowa/ustaw). Identyfikatora `bundle` nie da się zmienić
+pub const KONFIGURACJA: &str = r##"# Tożsamość aplikacji i dane firmy (jarvo skrypt aplikacja nowa/ustaw). Identyfikatora `bundle` nie da się zmienić
 # po pierwszym wgraniu do sklepu: odwrotna domena firmy + nazwa, np. pl.salonola.app.
 nazwa: "Salon Ola"                 # pod ikoną widać ~12 znaków, w sklepie ≤ 30
 slug: salon-ola
@@ -723,7 +723,7 @@ pub fn kolory_ts(p: &Value) -> Result<String, BladAplikacji> {
     let blok_ciemny = blok(mapa(ciemny, "items")?);
     let kontrasty_json = dumps(kontrasty, false, false, None);
     Ok(format!(
-        "// Paleta z koloru marki (generuje `aplikacja.py ustaw`; kontrast WCAG AA sprawdzony przy generowaniu:\n// {kontrasty_json}).\nexport const KOLORY = {{\n  jasny: {{\n{blok_jasny}\n  }},\n  ciemny: {{\n{blok_ciemny}\n  }},\n}} as const;\n"
+        "// Paleta z koloru marki (generuje `jarvo skrypt aplikacja ustaw`; kontrast WCAG AA sprawdzony przy generowaniu:\n// {kontrasty_json}).\nexport const KOLORY = {{\n  jasny: {{\n{blok_jasny}\n  }},\n  ciemny: {{\n{blok_ciemny}\n  }},\n}} as const;\n"
     ))
 }
 
@@ -1671,7 +1671,9 @@ pub fn sprawdz(
             m.insert("ok".to_owned(), Value::Bool(zle.is_empty()));
             m.insert(
                 "opis".to_owned(),
-                Value::String("paczki npm: rejestr, wiek, pobrania, skrypty instalacyjne (paczki.py)".to_owned()),
+                Value::String(
+                    "paczki npm: rejestr, wiek, pobrania, skrypty instalacyjne (jarvo skrypt paczki)".to_owned(),
+                ),
             );
             m.insert("wyjscie".to_owned(), Value::String(linie_zle.join("\n")));
             wyniki.push(Value::Object(m));
@@ -3901,18 +3903,18 @@ mod testy {
         let mut fake = Fake::nowy(t.sciezka());
         let mut p = bez_przerwania();
         let WynikCli::SystemExitKod { kod, wyjscie, bledy } =
-            main("aplikacja.py", &["--help".to_owned()], &mut fake, &mut p).unwrap()
+            main("jarvo skrypt aplikacja", &["--help".to_owned()], &mut fake, &mut p).unwrap()
         else {
             panic!("oczekiwano SystemExit");
         };
         assert_eq!(kod, 0);
         assert!(bledy.is_empty());
-        assert!(wyjscie.starts_with("usage: aplikacja.py [-h]\n                    {konfiguracja,nowa,ustaw,sprawdz,eksport,podglad,expo-go} ...\n\nAplikacja Expo"));
+        assert!(wyjscie.starts_with("usage: jarvo skrypt aplikacja [-h]\n                    {konfiguracja,nowa,ustaw,sprawdz,eksport,podglad,expo-go} ...\n\nAplikacja Expo"));
         assert!(wyjscie.ends_with("options:\n  -h, --help            show this help message and exit\n"));
 
         for argument in ["-hx", "--he"] {
             let WynikCli::SystemExitKod { kod, bledy, .. } =
-                main("aplikacja.py", &[argument.to_owned()], &mut fake, &mut p).unwrap()
+                main("jarvo skrypt aplikacja", &[argument.to_owned()], &mut fake, &mut p).unwrap()
             else {
                 panic!("oczekiwano SystemExit");
             };
@@ -3921,7 +3923,7 @@ mod testy {
         }
 
         let WynikCli::SystemExitKod { kod, bledy, .. } = main(
-            "aplikacja.py",
+            "jarvo skrypt aplikacja",
             &["nowa".to_owned(), "k".to_owned(), "--ap".to_owned(), "a".to_owned()],
             &mut fake,
             &mut p,
@@ -3933,7 +3935,7 @@ mod testy {
         assert!(bledy.contains("--zgodnosc"));
 
         let WynikCli::SystemExitKod { kod, wyjscie, bledy } = main(
-            "aplikacja.py",
+            "jarvo skrypt aplikacja",
             &["podglad".to_owned(), "--help".to_owned()],
             &mut fake,
             &mut p,
@@ -3942,10 +3944,11 @@ mod testy {
             panic!("oczekiwano SystemExit");
         };
         assert_eq!(kod, 0);
-        assert!(wyjscie.starts_with("usage: aplikacja.py podglad [-h] [--trasy [TRASY ...]] [--bez-eksportu]\n                            katalog\n"));
+        assert!(wyjscie.starts_with("usage: jarvo skrypt aplikacja podglad [-h] [--trasy [TRASY ...]] [--bez-eksportu]\n                            katalog\n"));
         assert!(bledy.is_empty());
 
-        let WynikCli::SystemExitKod { kod, wyjscie, bledy } = main("aplikacja.py", &[], &mut fake, &mut p).unwrap()
+        let WynikCli::SystemExitKod { kod, wyjscie, bledy } =
+            main("jarvo skrypt aplikacja", &[], &mut fake, &mut p).unwrap()
         else {
             panic!("oczekiwano SystemExit");
         };
@@ -3954,16 +3957,20 @@ mod testy {
         assert!(bledy.contains("the following arguments are required: cmd"));
 
         let WynikCli::SystemExitKod { kod, bledy, .. } =
-            main("aplikacja.py", &["nowa".to_owned()], &mut fake, &mut p).unwrap()
+            main("jarvo skrypt aplikacja", &["nowa".to_owned()], &mut fake, &mut p).unwrap()
         else {
             panic!("oczekiwano SystemExit");
         };
         assert_eq!(kod, 2);
         assert!(bledy.contains("the following arguments are required: katalog, --aplikacja, --zgodnosc"));
 
-        let WynikCli::Kod { kod, wyjscie, bledy: _ } =
-            main("aplikacja.py", &["konfiguracja".to_owned()], &mut fake, &mut p).unwrap()
-        else {
+        let WynikCli::Kod { kod, wyjscie, bledy: _ } = main(
+            "jarvo skrypt aplikacja",
+            &["konfiguracja".to_owned()],
+            &mut fake,
+            &mut p,
+        )
+        .unwrap() else {
             panic!("oczekiwano kodu");
         };
         assert_eq!(kod, 0);
@@ -3971,7 +3978,7 @@ mod testy {
 
         let mut przerwane = || Err(io::Error::new(io::ErrorKind::Interrupted, "stop"));
         let blad = main(
-            "aplikacja.py",
+            "jarvo skrypt aplikacja",
             &["sprawdz".to_owned(), "x".to_owned()],
             &mut fake,
             &mut przerwane,

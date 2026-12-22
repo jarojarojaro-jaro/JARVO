@@ -1123,7 +1123,7 @@ pub fn protocol_for(tekst: &str, orchestrator: bool) -> String {
     out
 }
 
-/// `kopiuj_kroje_izometrii(scripts)`: krój figur obok `iso.py`.
+/// `kopiuj_kroje_izometrii(scripts)`: krój figur obok `jarvo skrypt iso`.
 pub fn kopiuj_kroje_izometrii(app: &Path, scripts: &Path) -> Wynik<()> {
     let kroje = zlacz(scripts, "kroje");
     fs::create_dir_all(&kroje).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &kroje)))?;
@@ -1486,7 +1486,7 @@ pub fn sciezka_w_repo(app: &Path, env: &Env, path: &Path) -> Wynik<String> {
     Ok(as_posix(&pelna))
 }
 
-/// `build.py: sciezki_floty(fleet, u)`: tokeny ścieżek w kolejności kontraktu E4.
+/// `jarvo skrypt build: sciezki_floty(fleet, u)`: tokeny ścieżek w kolejności kontraktu E4.
 pub fn sciezki_floty(fleet: &Fleet, u: &UkladBudowy) -> Wynik<Vec<(String, String)>> {
     const KATALOGI: [(&str, &str, &str); 5] = [
         ("JARVO_DIR", "jarvo_dir", "jarvo"),
@@ -1527,7 +1527,7 @@ pub fn sciezki_floty(fleet: &Fleet, u: &UkladBudowy) -> Wynik<Vec<(String, Strin
     Ok(out)
 }
 
-/// `build.py: render_tokens(text, tokens)`.
+/// `jarvo skrypt build: render_tokens(text, tokens)`.
 pub fn render_tokens(tekst: &str, tokeny: &[(String, String)]) -> String {
     let mut out = tekst.to_owned();
     for (k, v) in tokeny {
@@ -1536,7 +1536,7 @@ pub fn render_tokens(tekst: &str, tokeny: &[(String, String)]) -> String {
     out
 }
 
-/// `build.py: base_tokens(fleet, agent, runtime_build_dir, env, uklad)`.
+/// `jarvo skrypt build: base_tokens(fleet, agent, runtime_build_dir, env, uklad)`.
 pub fn base_tokens(
     fleet: &Fleet,
     agent: &Agent,
@@ -1581,7 +1581,7 @@ pub fn base_tokens(
     Ok(out)
 }
 
-/// `build.py: domyslny_uklad_budowy(runtime_build_dir)` (bez argumentów CLI).
+/// `jarvo skrypt build: domyslny_uklad_budowy(runtime_build_dir)` (bez argumentów CLI).
 pub fn domyslny_uklad_budowy(fleet: &Fleet, runtime_build_dir: &str) -> UkladBudowy {
     let baza = {
         let b = runtime_build_dir.trim_end_matches('/');
@@ -1617,7 +1617,7 @@ pub fn system_tego_komputera() -> &'static str {
     }
 }
 
-/// `build.py: program(u, nazwa)`: program floty w cudzysłowie, z klamrami podwojonymi.
+/// `jarvo skrypt build: program(u, nazwa)`: program floty w cudzysłowie, z klamrami podwojonymi.
 pub fn program(u: &UkladBudowy, nazwa: &str) -> String {
     let exe = if u.system == "windows" { ".exe" } else { "" };
     let sciezka = format!("{}/{nazwa}{exe}", u.bin);
@@ -1627,12 +1627,12 @@ pub fn program(u: &UkladBudowy, nazwa: &str) -> String {
 pub const STT_ARGUMENTY: &str = "{input_path} --output-dir {output_dir} --language {language}";
 pub const PROGRAMY_FLOTY: [&str; 2] = ["jarvo-tts", "jarvo-stt"];
 
-/// `build.py: polecenie_stt(u)`.
+/// `jarvo skrypt build: polecenie_stt(u)`.
 pub fn polecenie_stt(u: &UkladBudowy) -> String {
     format!("{} {STT_ARGUMENTY}", program(u, "jarvo-stt"))
 }
 
-/// `build.py: polecenie_programu(polecenie, u)`.
+/// `jarvo skrypt build: polecenie_programu(polecenie, u)`.
 pub fn polecenie_programu(polecenie: &str, u: &UkladBudowy) -> String {
     let (pierwsze, reszta) = polecenie.trim().split_once(' ').unwrap_or((polecenie.trim(), ""));
     if !PROGRAMY_FLOTY.contains(&pierwsze) {
@@ -1641,7 +1641,7 @@ pub fn polecenie_programu(polecenie: &str, u: &UkladBudowy) -> String {
     format!("{} {reszta}", program(u, pierwsze)).trim_end().to_owned()
 }
 
-/// `build.py: pisownie(sciezka, u)`.
+/// `jarvo skrypt build: pisownie(sciezka, u)`.
 pub fn pisownie(sciezka: &str, u: &UkladBudowy) -> Vec<String> {
     let mut out = vec![sciezka.to_owned()];
     if u.system == "windows" {
@@ -1691,7 +1691,7 @@ fn glob_liter(tekst: &str) -> String {
     out
 }
 
-/// `build.py: zakazy(deny, fleet, u)`: approvals.deny w układzie.
+/// `jarvo skrypt build: zakazy(deny, fleet, u)`: approvals.deny w układzie.
 pub fn zakazy(deny: &[String], fleet: &Fleet, u: &UkladBudowy) -> Wynik<Vec<String>> {
     let tokeny = sciezki_floty(fleet, u)?;
     let re_token = Regex::new(r"@@(DATA_DIR|JARVO_DIR|KNOWLEDGE_DIR|MISSIONS_DIR|WORKSPACES_DIR|INBOX_DIR)@@")
@@ -1759,7 +1759,7 @@ pub fn zakazy(deny: &[String], fleet: &Fleet, u: &UkladBudowy) -> Wynik<Vec<Stri
     Ok(wynik)
 }
 
-/// `build.py: ustaw_glos(cfg, u)`.
+/// `jarvo skrypt build: ustaw_glos(cfg, u)`.
 pub fn ustaw_glos(cfg: &mut Map<String, Value>, u: &UkladBudowy) {
     if let Some(Value::Object(tts)) = cfg.get_mut("tts")
         && let Some(Value::Object(providers)) = tts.get_mut("providers")
@@ -1775,7 +1775,7 @@ pub fn ustaw_glos(cfg: &mut Map<String, Value>, u: &UkladBudowy) {
     }
 }
 
-/// `build.py: ustaw_bezpieczenstwo(cfg)`.
+/// `jarvo skrypt build: ustaw_bezpieczenstwo(cfg)`.
 pub fn ustaw_bezpieczenstwo(cfg: &mut Map<String, Value>) {
     fn sekcja<'a>(cfg: &'a mut Map<String, Value>, klucz: &str) -> &'a mut Map<String, Value> {
         if !matches!(cfg.get(klucz), Some(Value::Object(_))) {
@@ -1793,7 +1793,7 @@ pub fn ustaw_bezpieczenstwo(cfg: &mut Map<String, Value>) {
     term.insert("auto_source_bashrc".to_owned(), Value::Bool(false));
 }
 
-/// `build.py: ustaw_mcp(cfg, u)`.
+/// `jarvo skrypt build: ustaw_mcp(cfg, u)`.
 pub fn ustaw_mcp(cfg: &mut Map<String, Value>, u: &UkladBudowy) {
     let Some(Value::Object(serwery)) = cfg.get_mut("mcp_servers") else {
         return;
@@ -1835,7 +1835,7 @@ pub fn ustaw_mcp(cfg: &mut Map<String, Value>, u: &UkladBudowy) {
     }
 }
 
-/// `build.py: ustaw_natywnie(cfg, fleet, u, czat, agent)`.
+/// `jarvo skrypt build: ustaw_natywnie(cfg, fleet, u, czat, agent)`.
 pub fn ustaw_natywnie(cfg: &mut Map<String, Value>, _fleet: &Fleet, u: &UkladBudowy, czat: bool, agent: &str) {
     if let Some(Value::Object(browser)) = cfg.get_mut("browser") {
         browser.remove("backend");

@@ -1,6 +1,6 @@
 //! Przegląd tygodnia jako strona HTML (jarvo skrypt raport_strona).
 //!
-//! Logika bez Pythona: z danych `fleet_report.py --mode weekly` (jakość, liczby floty, prosty polski) składa jedną
+//! Logika bez Pythona: z danych `jarvo skrypt fleet_report --mode weekly` (jakość, liczby floty, prosty polski) składa jedną
 //! stronę HTML z kaflami, paskami jakości i tokenów na agenta oraz listami kart. Zapis do
 //! `<dane>/jarvo/workspaces/jarvo/raporty/tydzien-RRRR-MM-DD.html` i link z `jarvo skrypt jarvo_link`.
 //! Domyślne katalogi pochodzą z sąsiada `_sciezki` (`crate::profiles__sciezki`), a ścieżkę modułu skryptu
@@ -32,9 +32,9 @@ pub const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src da
 /// Opis modułu z `jarvo skrypt raport_strona` (treść pomocy CLI).
 pub const OPIS_CLI: &str = r#"Przegląd tygodnia jako strona (pomysł Karpathy'ego: liczby łatwiej zrozumieć z obrazu niż ze ściany tekstu).
 
-Bez modelu (0 tokenów): z danych `fleet_report.py --mode weekly` (jakość, liczby floty, prosty polski) składa jedną
+Bez modelu (0 tokenów): z danych `jarvo skrypt fleet_report --mode weekly` (jakość, liczby floty, prosty polski) składa jedną
 stronę HTML z kaflami, paskami jakości i tokenów na agenta oraz listami kart. Zapis do
-`<dane>/jarvo/workspaces/jarvo/raporty/tydzien-RRRR-MM-DD.html` (podgląd w Jarvo HQ) i link na 7 dni z `jarvo_link.py`
+`<dane>/jarvo/workspaces/jarvo/raporty/tydzien-RRRR-MM-DD.html` (podgląd w Jarvo HQ) i link na 7 dni z `jarvo skrypt jarvo_link`
 (np. na telefonie). Strona statyczna: CSP bez skryptów i sieci, tytuły kart escapowane (to dane od agentów).
 
     jarvo skrypt raport_strona --fixture dane.json [--out strona.html]   # podgląd z zapisanych danych"#;
@@ -609,7 +609,7 @@ pub fn strona(dane: &Value, od: &str, do_: &str) -> Result<String, Blad> {
         html.push_str(&format!("<section><h2>Do uwagi</h2><ul>{uwagi}</ul></section>\n"));
     }
     html.push_str(&format!(
-        "<footer>Wygenerowane {} przez raport_strona.py (fleet_report.py, liczby.py, prosty.py). Wnioski i propozycje: wiadomość Jarva.</footer>\n",
+        "<footer>Wygenerowane {} przez jarvo skrypt raport_strona (jarvo skrypt fleet_report, jarvo skrypt liczby, jarvo skrypt prosty). Wnioski i propozycje: wiadomość Jarva.</footer>\n",
         e_str(&teraz)
     ));
     html.push_str("</main></body></html>");
@@ -1264,7 +1264,7 @@ mod testy {
         assert!(html.contains("Brak danych o tokenach."));
         assert!(!html.contains("Do uwagi"));
         assert!(html.contains("<footer>Wygenerowane "));
-        assert!(html.contains(" przez raport_strona.py"));
+        assert!(html.contains(" przez jarvo skrypt raport_strona"));
         let blad = strona(&json!([]), "a", "b").unwrap_err();
         assert!(matches!(
             blad,
@@ -1403,7 +1403,7 @@ mod testy {
         let puste = env(&[("JARVO_DATA_DIR", jarvo_tekst.as_str())]);
         let pomoc = main_z_przerwaniem(
             &["--help".to_owned()],
-            "raport_strona.py",
+            "jarvo skrypt raport_strona",
             &puste,
             &plik_skryptu,
             None,
@@ -1413,13 +1413,13 @@ mod testy {
         let WynikMain::Pomoc(tekst) = pomoc else {
             panic!("oczekiwano pomocy");
         };
-        assert!(tekst.starts_with("usage: raport_strona.py [-h] --fixture FIXTURE [--out OUT]\n\n"));
+        assert!(tekst.starts_with("usage: jarvo skrypt raport_strona [-h] --fixture FIXTURE [--out OUT]\n\n"));
         assert!(tekst.contains("Przegląd tygodnia jako strona"));
         assert!(tekst.ends_with("  --out OUT\n"));
 
         let blad = main_z_przerwaniem(
             &[],
-            "raport_strona.py",
+            "jarvo skrypt raport_strona",
             &puste,
             &plik_skryptu,
             None,
@@ -1431,7 +1431,7 @@ mod testy {
         };
         assert_eq!(
             tekst,
-            "usage: raport_strona.py [-h] --fixture FIXTURE [--out OUT]\nraport_strona.py: error: the following arguments are required: --fixture\n"
+            "usage: jarvo skrypt raport_strona [-h] --fixture FIXTURE [--out OUT]\nraport_strona.py: error: the following arguments are required: --fixture\n"
         );
 
         let fixture = root.join("dane.json");
@@ -1444,7 +1444,7 @@ mod testy {
                 "--out".to_owned(),
                 out.to_string_lossy().into_owned(),
             ],
-            "raport_strona.py",
+            "jarvo skrypt raport_strona",
             &puste,
             &plik_skryptu,
             None,
@@ -1467,7 +1467,7 @@ mod testy {
         ]);
         let wynik = main_z_przerwaniem(
             &["--fixture".to_owned(), fixture.to_string_lossy().into_owned()],
-            "raport_strona.py",
+            "jarvo skrypt raport_strona",
             &env_raporty,
             &plik_skryptu,
             None,
@@ -1487,7 +1487,7 @@ mod testy {
                 "--fixture".to_owned(),
                 root.join("brak.json").to_string_lossy().into_owned(),
             ],
-            "raport_strona.py",
+            "jarvo skrypt raport_strona",
             &puste,
             &plik_skryptu,
             None,
@@ -1500,7 +1500,7 @@ mod testy {
         fs::write(&zly, "{").unwrap();
         let blad = main_z_przerwaniem(
             &["--fixture".to_owned(), zly.to_string_lossy().into_owned()],
-            "raport_strona.py",
+            "jarvo skrypt raport_strona",
             &puste,
             &plik_skryptu,
             None,
@@ -1511,7 +1511,7 @@ mod testy {
 
         let blad = main_z_przerwaniem(
             &["--fixture=x".to_owned(), "--zle".to_owned()],
-            "raport_strona.py",
+            "jarvo skrypt raport_strona",
             &puste,
             &plik_skryptu,
             None,
@@ -1543,7 +1543,7 @@ mod testy {
                 "--out".to_owned(),
                 brak_tekst,
             ],
-            "raport_strona.py",
+            "jarvo skrypt raport_strona",
             &puste,
             &plik_skryptu,
             None,
@@ -1568,7 +1568,7 @@ mod testy {
                 "--out".to_owned(),
                 out_tekst,
             ],
-            "raport_strona.py",
+            "jarvo skrypt raport_strona",
             &puste,
             &plik_skryptu,
             None,
@@ -1597,7 +1597,7 @@ mod testy {
                 "--out".to_owned(),
                 katalog_tekst,
             ],
-            "raport_strona.py",
+            "jarvo skrypt raport_strona",
             &puste,
             &plik_skryptu,
             None,
@@ -1617,7 +1617,7 @@ mod testy {
             let link_tekst = link.to_string_lossy().into_owned();
             main_z_przerwaniem(
                 &["--fixture".to_owned(), fixture_tekst, "--out".to_owned(), link_tekst],
-                "raport_strona.py",
+                "jarvo skrypt raport_strona",
                 &puste,
                 &plik_skryptu,
                 None,

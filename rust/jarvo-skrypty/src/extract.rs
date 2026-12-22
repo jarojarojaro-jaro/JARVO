@@ -1,4 +1,4 @@
-//! Natywne wejście `extract.py`: czysta treść strony + metadane i wpis w rejestrze źródeł.
+//! Natywne wejście `jarvo skrypt extract`: czysta treść strony + metadane i wpis w rejestrze źródeł.
 //!
 //! Pobieranie (HTTP i `file:`), tekst HTML (fallback bez trafilatury) oraz rejestr źródeł są w
 //! `sources.rs`; ten moduł odtwarza argparse, wynik JSON/czytelny i kody wyjścia oryginału.
@@ -42,7 +42,7 @@ fn schemat_argumentow() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": false,
-        "prog": "extract.py",
+        "prog": "jarvo skrypt extract",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -313,7 +313,7 @@ fn glowny(argv: &[String]) -> Result<i32, BladSkryptu> {
     Ok(0)
 }
 
-/// Uruchamia `extract.py` z argumentami bez nazwy programu (`sys.argv[1:]`); zwraca kod wyjścia.
+/// Uruchamia `jarvo skrypt extract` z argumentami bez nazwy programu (`sys.argv[1:]`); zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     match glowny(argv) {
         Ok(kod) => kod,
