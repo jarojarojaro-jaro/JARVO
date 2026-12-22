@@ -29,6 +29,7 @@ use jarvo_fundament::otoczenie::Proces;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezki::{self, Uklad};
 use jarvo_logika_instalacji::srodowisko;
+use jarvo_logika_instalacji::wywolania;
 use jarvo_fundament::system;
 
 const SKLEP: &str = "https://sklep.jarvo.test/sklep.html";
@@ -588,7 +589,6 @@ fn katalog_kodu() -> PathBuf {
     }
     for korzen in &korzenie {
         let ma_kod = korzen.join("vendor").join("natywne.lock.json").is_file()
-            || korzen.join("jarvo").join("start.py").is_file()
             || korzen.join("jarvo").join("jarvo-komputer").is_file()
             || korzen.join("jarvo").join("jarvo-komputer.exe").is_file()
             || korzen.join("fleet.yaml").is_file();
@@ -603,18 +603,6 @@ fn katalog_kodu() -> PathBuf {
     system::pathlib(cwd.as_os_str())
 }
 
-fn program_bramki(repo: &Path) -> PathBuf {
-    let native = repo.join("jarvo").join(if sciezki::WINDOWS {
-        "jarvo-komputer.exe"
-    } else {
-        "jarvo-komputer"
-    });
-    if native.is_file() {
-        return native;
-    }
-    repo.join("komputer").join("jarvo_cua.py")
-}
-
 struct Klient {
     p: Child,
     stdin: Option<ChildStdin>,
@@ -625,10 +613,9 @@ struct Klient {
 
 impl Klient {
     fn nowy() -> Wynik<Klient> {
-        let repo = katalog_kodu();
-        let bramka = program_bramki(&repo);
+        let bramka = wywolania::program_komputera(&katalog_kodu());
         let mut p = Command::new(&bramka)
-            .arg("mcp")
+            .args(["bramka", "mcp"])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
