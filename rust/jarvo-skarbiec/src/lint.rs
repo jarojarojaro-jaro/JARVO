@@ -107,8 +107,8 @@ fn escape_regex_pythona(s: &str) -> String {
 }
 
 /// Kompiluje wzorzec sygnatury z napisu (po `as_str()` z `wzorzec_sygnatury`) z `re.I`, jak w Pythonie.
-pub fn wzorzec_z_napisu(wzor: &str) -> Result<Wzorzec, fancy_regex::Error> {
-    FancyRegexBuilder::new(wzor).case_insensitive(true).build()
+pub fn wzorzec_z_napisu(wzor: &str) -> Result<Wzorzec, Box<fancy_regex::Error>> {
+    FancyRegexBuilder::new(wzor).case_insensitive(true).build().map_err(Box::new)
 }
 
 /// `wzorzec_sygnatury(s)` z `wiedza.py`: `/…/` = wyrażenie regularne (`re.I`), inne = dosłowny fragment komunikatu
