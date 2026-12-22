@@ -39,6 +39,8 @@ use serde_json::{Map, Value};
 use serde_yaml::Value as Yaml;
 use url::form_urlencoded;
 
+mod samonaprawa;
+
 const PORTY: [(u16, &str); 7] = [
     (8080, "llama-server"),
     (8091, "MLX"),
@@ -285,6 +287,7 @@ struct Stan {
     plan_cache: Mutex<Option<(Instant, Value)>>,
     instalacja: Mutex<Value>,
     podlacz_zamek: tokio::sync::Mutex<()>,
+    naprawa_trwa: Mutex<bool>,
 }
 
 impl Stan {
@@ -322,6 +325,7 @@ impl Stan {
             plan_cache: Mutex::new(None),
             instalacja: Mutex::new(stan_instalacji_poczatkowy()),
             podlacz_zamek: tokio::sync::Mutex::new(()),
+            naprawa_trwa: Mutex::new(false),
         }
     }
 }
@@ -573,6 +577,30 @@ impl Lokalne {
         out.insert("provider".to_owned(), Value::String(DOSTAWCA.to_owned()));
         out.insert("model".to_owned(), Value::String(model));
         Some(out)
+    }
+
+    pub(crate) async fn zapewnij_lekki(&self) -> bool {
+        if !self.stan.dostepne {
+            return false;
+        }
+        let Some(u) = uklad_instalacji() else {
+            return false;
+        };
+        tokio::task::spawn_blocking(move || {
+            let d = wczytaj_json(&u.stan.join(PLIK_LOCAL_AI));
+            let lista = Map::new();
+            lekki_profil_zapewnij(&u, &d, &lista).unwrap_or(false)
+        })
+        .await
+        .unwrap_or(false)
+    }
+
+    pub(crate) fn samonapraw_w_tle(&self, powod: &str) -> bool {
+        samonaprawa::samonapraw_w_tle(&self.stan, powod)
+    }
+
+    pub(crate) fn przerwij_czytanie_w_tle(&self) {
+        samonaprawa::przerwij_czytanie_w_tle(&self.stan);
     }
 }
 
@@ -4777,7 +4805,6 @@ fn kv_kwant_dozwolony(meta: &MetaModel, fa: bool) -> bool {
 }
 
 #[derive(Debug, Clone)]
-#[allow(dead_code)]
 struct OknoKandydat {
     kontekst: i64,
     kv: String,
