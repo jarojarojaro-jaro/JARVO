@@ -3,25 +3,11 @@ use super::*;
 const BRAK_WEZLA: i64 = -1;
 
 fn prawda(v: &Value) -> bool {
-    match v {
-        Value::Null => false,
-        Value::Bool(b) => *b,
-        Value::Number(n) => n.as_f64().map(|x| x != 0.0).unwrap_or(false),
-        Value::String(s) => !s.is_empty(),
-        Value::Array(a) => !a.is_empty(),
-        Value::Object(o) => !o.is_empty(),
-    }
+    jarvo_rdzen::fundament::json::prawdziwa(v)
 }
 
 fn tekst_pythona(v: &Value) -> String {
-    match v {
-        Value::Null => "None".to_owned(),
-        Value::Bool(true) => "True".to_owned(),
-        Value::Bool(false) => "False".to_owned(),
-        Value::String(s) => s.clone(),
-        Value::Number(n) => n.to_string(),
-        Value::Array(_) | Value::Object(_) => v.to_string(),
-    }
+    jarvo_rdzen::fundament::json::tekst_pythona(v)
 }
 
 fn str_or_empty(v: Option<&Value>) -> String {
