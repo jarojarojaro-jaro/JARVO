@@ -1205,6 +1205,125 @@ dependencies = [
 name = "jarvo-narzedzia"
 version = "0.1.0"
 dependencies = [
+ "jarvo-narzedzia-inne",
+ "jarvo-narzedzia-profili-1",
+ "jarvo-narzedzia-profili-2",
+ "jarvo-narzedzia-profili-3",
+ "jarvo-narzedzia-profili-4",
+]
+
+[[package]]
+name = "jarvo-narzedzia-inne"
+version = "0.1.0"
+dependencies = [
+ "entities",
+ "flate2",
+ "getrandom 0.2.17",
+ "htmlize",
+ "jarvo-fundament",
+ "jarvo-logika-instalacji",
+ "libc",
+ "markup5ever",
+ "regex",
+ "rusqlite",
+ "rustls",
+ "rustls-native-certs",
+ "serde_json",
+ "sha2",
+ "tar",
+ "unicode-normalization",
+ "ureq",
+ "url",
+ "webpki-roots 0.26.11",
+ "windows-sys 0.101.0",
+ "zip",
+]
+
+[[package]]
+name = "jarvo-narzedzia-profili-1"
+version = "0.1.0"
+dependencies = [
+ "entities",
+ "flate2",
+ "getrandom 0.2.17",
+ "htmlize",
+ "jarvo-fundament",
+ "jarvo-logika-instalacji",
+ "libc",
+ "markup5ever",
+ "regex",
+ "rusqlite",
+ "rustls",
+ "rustls-native-certs",
+ "serde_json",
+ "sha2",
+ "tar",
+ "unicode-normalization",
+ "ureq",
+ "url",
+ "webpki-roots 0.26.11",
+ "windows-sys 0.101.0",
+ "zip",
+]
+
+[[package]]
+name = "jarvo-narzedzia-profili-2"
+version = "0.1.0"
+dependencies = [
+ "entities",
+ "flate2",
+ "getrandom 0.2.17",
+ "htmlize",
+ "jarvo-fundament",
+ "jarvo-logika-instalacji",
+ "libc",
+ "markup5ever",
+ "regex",
+ "rusqlite",
+ "rustls",
+ "rustls-native-certs",
+ "serde_json",
+ "sha2",
+ "tar",
+ "unicode-normalization",
+ "ureq",
+ "url",
+ "webpki-roots 0.26.11",
+ "windows-sys 0.101.0",
+ "zip",
+]
+
+[[package]]
+name = "jarvo-narzedzia-profili-3"
+version = "0.1.0"
+dependencies = [
+ "entities",
+ "flate2",
+ "getrandom 0.2.17",
+ "htmlize",
+ "jarvo-fundament",
+ "jarvo-logika-instalacji",
+ "libc",
+ "markup5ever",
+ "regex",
+ "rusqlite",
+ "rustls",
+ "rustls-native-certs",
+ "serde_json",
+ "sha2",
+ "tar",
+ "unicode-normalization",
+ "ureq",
+ "url",
+ "webpki-roots 0.26.11",
+ "windows-sys 0.101.0",
+ "zip",
+]
+
+[[package]]
+name = "jarvo-narzedzia-profili-4"
+version = "0.1.0"
+dependencies = [
  "entities",
  "flate2",
  "getrandom 0.2.17",

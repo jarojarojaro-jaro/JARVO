@@ -1312,7 +1312,11 @@ mod testy {
     }
 
     fn serwer(odpowiedzi: Vec<(u16, &'static str, String)>) -> (String, Arc<AtomicUsize>) {
+        let zamek = jarvo_fundament::testowe::ZAMEK_GNIAZDA
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let gniazdo = TcpListener::bind("127.0.0.1:0").unwrap();
+        drop(zamek);
         let port = gniazdo.local_addr().unwrap().port();
         let liczba = Arc::new(AtomicUsize::new(0));
         let liczba2 = Arc::clone(&liczba);
@@ -1358,7 +1362,11 @@ mod testy {
     }
 
     fn serwer_wolny(opoznienie: Duration) -> String {
+        let zamek = jarvo_fundament::testowe::ZAMEK_GNIAZDA
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let gniazdo = TcpListener::bind("127.0.0.1:0").unwrap();
+        drop(zamek);
         let port = gniazdo.local_addr().unwrap().port();
         thread::spawn(move || {
             let Ok((mut strumien, _)) = gniazdo.accept() else {
@@ -1759,6 +1767,9 @@ mod testy {
 
     #[test]
     fn blad_transportu_jak_urllib() {
+        let _zamek = jarvo_fundament::testowe::ZAMEK_GNIAZDA
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let katalog = katalog_testowy("transport");
         let gniazdo = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = gniazdo.local_addr().unwrap().port();

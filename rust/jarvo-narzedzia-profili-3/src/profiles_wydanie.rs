@@ -2602,7 +2602,11 @@ mod testy {
         use std::io::{Read as _, Write as _};
         use std::net::TcpListener;
 
+        let zamek = jarvo_fundament::testowe::ZAMEK_GNIAZDA
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        drop(zamek);
         let adres = format!("http://{}", listener.local_addr().unwrap());
         let serwer = std::thread::spawn(move || {
             let (mut strumien, _) = listener.accept().unwrap();
@@ -2639,7 +2643,11 @@ mod testy {
         use std::io::{Read as _, Write as _};
         use std::net::TcpListener;
 
+        let zamek = jarvo_fundament::testowe::ZAMEK_GNIAZDA
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        drop(zamek);
         let adres = format!("http://{}", listener.local_addr().unwrap());
         let serwer = std::thread::spawn(move || {
             let (mut strumien, _) = listener.accept().unwrap();

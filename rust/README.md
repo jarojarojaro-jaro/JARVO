@@ -8,7 +8,7 @@ Zgodność poleceń sprawdzamy względem wersji `c69cbc2b`, łącznie z kodami w
 |---|---|
 | [`jarvo-fundament`](jarvo-fundament) | ścieżki, otoczenie, pliki, zamki, procesy, sieć, SQLite, JSON, tekst, liczby i błędy |
 | [`jarvo-logika-instalacji`](jarvo-logika-instalacji) | instalacja, aktualizacja, konfiguracja, polecenia i nadzór usług |
-| [`jarvo-narzedzia`](jarvo-narzedzia) | narzędzia floty, skrypty i sprzątanie |
+| [`jarvo-narzedzia`](jarvo-narzedzia) | fasada narzędzi floty i skryptów: re-eksportuje [`jarvo-narzedzia-inne`](jarvo-narzedzia-inne) i cztery grupy profili [`jarvo-narzedzia-profili-1`](jarvo-narzedzia-profili-1)…[`jarvo-narzedzia-profili-4`](jarvo-narzedzia-profili-4), budowane równolegle |
 | [`jarvo-logika-panelu`](jarvo-logika-panelu) | logika rozmów i panelu, niezależna od serwera HTTP |
 | [`jarvo-logika-wiedzy`](jarvo-logika-wiedzy) | pamięć sesji i polecenia wiedzy |
 | [`jarvo-logika-komputera`](jarvo-logika-komputera) | okna i zasady Komputera |

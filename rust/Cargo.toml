@@ -2,6 +2,8 @@
 resolver = "3"
 members = [
     "jarvo-fundament", "jarvo-logika-instalacji", "jarvo-narzedzia", "jarvo-logika-panelu",
+    "jarvo-narzedzia-inne", "jarvo-narzedzia-profili-1", "jarvo-narzedzia-profili-2",
+    "jarvo-narzedzia-profili-3", "jarvo-narzedzia-profili-4",
     "jarvo-logika-wiedzy", "jarvo-logika-komputera", "jarvo-argumenty", "jarvo-py", "jarvo",
     "jarvo-panel", "jarvo-wiedza",
     "jarvo-agenci", "jarvo-aktualizacja", "jarvo-bin-floty", "jarvo-branding", "jarvo-build",
