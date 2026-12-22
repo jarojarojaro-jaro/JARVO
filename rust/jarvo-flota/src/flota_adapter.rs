@@ -235,15 +235,9 @@ impl ZaleznosciFloty<Blad> for Floty {
         _czas: f64,
         _przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<(i32, Vec<String>), Blad> {
-        wykonaj_natywnie(
-            app,
-            argv,
-            env,
-            log,
-            "    ",
-            "build.py",
-            |app, argv, env, log| jarvo_build::wykonaj(app, argv, env, log),
-        )
+        wykonaj_natywnie(app, argv, env, log, "    ", "build.py", |app, argv, env, log| {
+            jarvo_build::wykonaj(app, argv, env, log)
+        })
     }
 
     fn wykonaj_instalacje(

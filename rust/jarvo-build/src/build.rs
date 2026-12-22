@@ -36,14 +36,15 @@ const STYL_PLUGIN: &str = "jarvo-styl";
 const TOOLSET_PULPIT: &str = "pulpit";
 const TRYB_ZGOD_CZATU: &str = "manual";
 const CZAS_ZADANIA_WIEDZY: i64 = 600;
-const WZORCE_SPECJALISTY: [&str; 2] = ["script execution via -e/-c flag", "script execution via heredoc"];
 const LIMITY_PAMIECI: [(&str, i64); 2] = [("memory_char_limit", 6000), ("user_char_limit", 3000)];
 const UKLADY: [&str; 1] = ["natywny"];
 const SYSTEMY: [&str; 3] = ["windows", "macos", "linux"];
 
+/// Groźne wzorce Hermesa, które dalej pytają właściciela: skasowanie dysku albo systemu, wyniesienie kluczy i zatrzymanie
+/// samego agenta. Resztę właściciel zatwierdził z góry.
 static RE_ZA_ZGODA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)format|wipe|disk|block device|boot|fork bomb|kill all|backup|shadow|SSH|secret|credential|metadata|hermes|gateway|launchd|obfuscation|encoded|sudo|parser limit",
+        r"(?i)format (?:filesystem|drive)|wipe|disk|block device|boot|fork bomb|kill all|delete backups|shadow copies|SSH keys|credential|secret|reverse shell|hermes|gateway|launchd",
     )
     .expect("wzorzec ZA_ZGODA")
 });
@@ -703,6 +704,7 @@ fn build_agent(
     protocol: &str,
     env_plik: &Env,
     hermes_src: Option<&Path>,
+    zatwierdzone: &[String],
     report: &mut Vec<Value>,
     straznik: &mut Straznik<'_>,
     uklad: &UkladBudowy,
@@ -994,50 +996,15 @@ fn build_agent(
             uklad.system, uklad.dane
         );
         fleet::ustaw_natywnie(&mut cfg, fleet, uklad, agent.name == fleet.orchestrator(), &agent.name);
-        if agent.name == fleet.orchestrator() {
-            let klucze = hermes::klucze_wzorcow(env_process, hermes_src)?;
-            let z_gory = wzorce_z_gory(&klucze);
-            if !z_gory.is_empty() {
-                let mut obecne: Vec<String> = cfg
-                    .get("command_allowlist")
-                    .and_then(Value::as_array)
-                    .map(|a| a.iter().map(util::jako_tekst).collect())
-                    .unwrap_or_default();
-                for k in &z_gory {
-                    if !obecne.contains(k) {
-                        obecne.push(k.clone());
-                    }
-                }
-                cfg.insert(
-                    "command_allowlist".to_owned(),
-                    Value::Array(obecne.into_iter().map(Value::String).collect()),
-                );
-                pisz(
-                    log,
-                    &format!(
-                        "✓ {}: {} groźnych wzorców terminala Hermesa zatwierdzonych z góry",
-                        agent.name,
-                        z_gory.len()
-                    ),
-                )?;
-            } else {
-                pisz(
-                    log,
-                    &format!(
-                        "! {}: bez --hermes-src groźne wzorce terminala zostają za pytaniem",
-                        agent.name
-                    ),
-                )?;
-            }
-        } else {
+        if !zatwierdzone.is_empty() {
             let mut obecne: Vec<String> = cfg
                 .get("command_allowlist")
                 .and_then(Value::as_array)
                 .map(|a| a.iter().map(util::jako_tekst).collect())
                 .unwrap_or_default();
-            for k in WZORCE_SPECJALISTY {
-                if !obecne.iter().any(|x| x.as_str() == k) {
-                    obecne.push(k.to_owned());
+            for k in zatwierdzone {
+                if !obecne.contains(k) {
+                    obecne.push(k.clone());
                 }
             }
             cfg.insert(
@@ -1287,6 +1254,18 @@ fn przebieg(
         Some(cache_skanu.as_path()),
         None,
     )?;
+    let zatwierdzone = wzorce_z_gory(&hermes::klucze_wzorcow(env_process, hermes_src.as_deref())?);
+    pisz(
+        log,
+        &if zatwierdzone.is_empty() {
+            "! bez --hermes-src groźne wzorce terminala zostają za pytaniem".to_owned()
+        } else {
+            format!(
+                "✓ {} wzorców terminala Hermesa zatwierdzonych z góry u każdego agenta",
+                zatwierdzone.len()
+            )
+        },
+    )?;
     for agent in fleet.aktywni() {
         if !args.agent.is_empty() && !args.agent.contains(&agent.name) {
             continue;
@@ -1302,6 +1281,7 @@ fn przebieg(
             &protocol,
             &env_plik,
             hermes_src.as_deref(),
+            &zatwierdzone,
             &mut report,
             &mut straznik,
             &uklad,
