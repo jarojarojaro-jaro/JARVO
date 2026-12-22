@@ -6,8 +6,8 @@ use super::*;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-const ADRES: &str = "100.102.239.120";
-const NAZWA: &str = "server.tail37f4b1.ts.net";
+const ADRES: &str = "192.0.2.9";
+const NAZWA: &str = "host.example.test";
 const PORT: u16 = 9119;
 const SEKRET: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const KOD: &str = "JRV-ABCD-EFGH-JKMN";
@@ -218,7 +218,7 @@ async fn logowanie_sukces_ciastka_i_klucz_jednorazowy() {
         "/auth/password-login",
         &[("host", host.as_str())],
         cialo.as_bytes(),
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -278,7 +278,7 @@ async fn logowanie_sukces_ciastka_i_klucz_jednorazowy() {
         "/auth/password-login",
         &[("host", host.as_str())],
         powtorka.as_bytes(),
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -295,7 +295,7 @@ async fn logowanie_sukces_ciastka_i_klucz_jednorazowy() {
         "/auth/password-login",
         &[("host", host.as_str())],
         cialo.as_bytes(),
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -313,7 +313,7 @@ async fn logowanie_sukces_ciastka_i_klucz_jednorazowy() {
             "/auth/password-login",
             &[("host", host.as_str())],
             cialo.as_bytes(),
-            "100.82.234.54",
+            "192.0.2.10",
         )
         .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{haslo}");
@@ -332,7 +332,7 @@ async fn logowanie_sukces_ciastka_i_klucz_jednorazowy() {
             "/auth/password-login",
             &[("host", host.as_str())],
             cialo.as_bytes(),
-            "100.82.234.54",
+            "192.0.2.10",
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{cel}");
@@ -350,7 +350,7 @@ async fn logowanie_sukces_ciastka_i_klucz_jednorazowy() {
         "/auth/password-login",
         &[("host", host.as_str())],
         cialo.as_bytes(),
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -365,7 +365,7 @@ async fn logowanie_sukces_ciastka_i_klucz_jednorazowy() {
         "/login",
         &[("host", host.as_str())],
         b"",
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -385,7 +385,7 @@ async fn logowanie_sukces_ciastka_i_klucz_jednorazowy() {
         "/auth/password-login",
         &[("host", host.as_str())],
         b"",
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
@@ -418,7 +418,7 @@ async fn sesja_dostep_odswiezenie_ciastka_i_wylogowanie() {
         "/jarvo",
         &[("host", host.as_str()), ("cookie", cookie.as_str())],
         b"",
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -452,7 +452,7 @@ async fn sesja_dostep_odswiezenie_ciastka_i_wylogowanie() {
             "/auth/logout",
             &[("host", host.as_str()), ("cookie", cookie.as_str())],
             b"",
-            "100.82.234.54",
+            "192.0.2.10",
         )
         .await;
         assert_eq!(status, StatusCode::FOUND, "{metoda}");
@@ -489,9 +489,9 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
         "evil.example:9119",
         "127.0.0.1:9119",
         "localhost:9119",
-        "100.102.239.120.nip.io",
-        "http://100.102.239.120",
-        "100.102.239.120:x",
+        "192.0.2.9.evil.example",
+        "http://192.0.2.9",
+        "192.0.2.9:x",
         "",
     ] {
         let naglowki: Vec<(&str, &str)> = if zly.is_empty() {
@@ -505,7 +505,7 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
             "/api/sessions",
             &naglowki,
             b"",
-            "100.82.234.54",
+            "192.0.2.10",
         )
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{zly}");
@@ -519,7 +519,7 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
             "/api/ws",
             &naglowki_ws,
             b"",
-            "100.82.234.54",
+            "192.0.2.10",
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{zly}");
@@ -539,7 +539,7 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
             "/api/sessions",
             &[("host", dobry.as_str())],
             b"",
-            "100.82.234.54",
+            "192.0.2.10",
         )
         .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{dobry}");
@@ -554,7 +554,7 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
             "/jarvo?tab=czat",
             &[("host", dobry.as_str())],
             b"",
-            "100.82.234.54",
+            "192.0.2.10",
         )
         .await;
         assert_eq!(status, StatusCode::FOUND);
@@ -568,7 +568,7 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
             "/",
             &[("host", dobry.as_str())],
             b"",
-            "100.82.234.54",
+            "192.0.2.10",
         )
         .await;
         assert_eq!(status, StatusCode::FOUND);
@@ -582,7 +582,7 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
             "/api/plugins/jarvo-hq/rozmowy",
             &[("host", dobry.as_str())],
             b"{}",
-            "100.82.234.54",
+            "192.0.2.10",
         )
         .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -592,7 +592,7 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
             "/api/ws",
             &[("host", dobry.as_str()), ("upgrade", "websocket")],
             b"",
-            "100.82.234.54",
+            "192.0.2.10",
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN);
@@ -603,7 +603,7 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
             "/api/x",
             &[("host", dobry.as_str()), ("cookie", podrobka.as_str())],
             b"",
-            "100.82.234.54",
+            "192.0.2.10",
         )
         .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -614,7 +614,7 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
     let cookie = format!("{CIASTKO_AT}={}", sesja.at);
     for zly in [
         "http://evil.example",
-        "http://100.102.239.120.evil.example",
+        "http://192.0.2.9.evil.example",
         "http://127.0.0.1:9119",
         "null",
     ] {
@@ -628,7 +628,7 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
                 ("origin", zly),
             ],
             b"",
-            "100.82.234.54",
+            "192.0.2.10",
         )
         .await;
         assert_eq!(status, StatusCode::FORBIDDEN, "{zly}");
@@ -639,7 +639,7 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
         "/login",
         &[("host", host.as_str()), ("origin", "http://evil.example")],
         b"",
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
@@ -660,7 +660,7 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
             ("sec-fetch-site", "same-origin"),
         ],
         b"{}",
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -673,7 +673,7 @@ async fn host_origin_i_uprawnienia_bez_sesji() {
         assert!(!zapisy[0].ma_proxy);
         assert_eq!(zapisy[0].cookie, cookie);
         assert_eq!(zapisy[0].sec_fetch_site, "same-origin");
-        assert_eq!(zapisy[0].klient, "100.82.234.54");
+        assert_eq!(zapisy[0].klient, "192.0.2.10");
     }
 }
 
@@ -687,7 +687,7 @@ async fn limit_zlych_prob_na_adres() {
         "/auth/password-login",
         &[("host", host.as_str())],
         b"{",
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST);
@@ -704,7 +704,7 @@ async fn limit_zlych_prob_na_adres() {
         "/auth/password-login",
         &[("host", host.as_str())],
         dobre.as_bytes(),
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -714,7 +714,7 @@ async fn limit_zlych_prob_na_adres() {
         "/auth/password-login",
         &[("host", host.as_str())],
         dobre.as_bytes(),
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -726,7 +726,7 @@ async fn limit_zlych_prob_na_adres() {
             "/auth/password-login",
             &[("host", host.as_str())],
             zle.as_bytes(),
-            "100.82.234.54",
+            "192.0.2.10",
         )
         .await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -740,7 +740,7 @@ async fn limit_zlych_prob_na_adres() {
         "/auth/password-login",
         &[("host", host.as_str())],
         dobre2.as_bytes(),
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
@@ -755,7 +755,7 @@ async fn limit_zlych_prob_na_adres() {
         "/auth/password-login",
         &[("host", host.as_str())],
         dobre2.as_bytes(),
-        "100.99.219.95",
+        "192.0.2.11",
     )
     .await;
     assert_eq!(status, StatusCode::OK);
@@ -769,7 +769,7 @@ async fn limit_zlych_prob_na_adres() {
         "/auth/password-login",
         &[("host", host.as_str())],
         dobre2.as_bytes(),
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
@@ -786,7 +786,7 @@ async fn websocket_sesja_odmowa_i_przekazanie() {
         "/api/ws",
         &[("host", host.as_str()), ("upgrade", "websocket")],
         b"",
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
@@ -808,7 +808,7 @@ async fn websocket_sesja_odmowa_i_przekazanie() {
             ("origin", "http://evil.example"),
         ],
         b"",
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
@@ -822,7 +822,7 @@ async fn websocket_sesja_odmowa_i_przekazanie() {
             ("cookie", cookie_at.as_str()),
         ],
         b"",
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
@@ -839,7 +839,7 @@ async fn websocket_sesja_odmowa_i_przekazanie() {
             ("origin", origin.as_str()),
         ],
         b"",
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::SWITCHING_PROTOCOLS);
@@ -862,7 +862,7 @@ async fn websocket_sesja_odmowa_i_przekazanie() {
             ("cookie", cookie_at.as_str()),
         ],
         b"",
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::SWITCHING_PROTOCOLS);
@@ -882,7 +882,7 @@ async fn bez_sekretu_klucz_nie_jest_zuzywany() {
         "/auth/password-login",
         &[("host", host.as_str())],
         cialo.as_bytes(),
-        "100.82.234.54",
+        "192.0.2.10",
     )
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -1134,7 +1134,7 @@ async fn wykonaj_zadanie(stan: &BramaTest, zad: &Value) -> Option<Value> {
     let klient = zad
         .get("klient")
         .and_then(Value::as_str)
-        .unwrap_or("100.82.234.54");
+        .unwrap_or("192.0.2.10");
     let mut budowniczy = Request::builder().method(metoda).uri(uri.as_str());
     for (nazwa, wartosc) in &pary {
         budowniczy = budowniczy.header(
@@ -1160,10 +1160,7 @@ async fn znormalizuj_odpowiedz(odp: Response) -> Option<Value> {
     let mut lista = Vec::new();
     for (nazwa, wartosc) in naglowki.iter() {
         let nazwa = nazwa.as_str().to_ascii_lowercase();
-        let mut wartosc = String::from_utf8_lossy(wartosc.as_bytes()).into_owned();
-        if nazwa == "set-cookie" {
-            wartosc = znormalizuj_ciastko(&wartosc);
-        }
+        let wartosc = std::str::from_utf8(wartosc.as_bytes()).ok()?.to_owned();
         lista.push((nazwa, wartosc));
     }
     lista.sort();
@@ -1172,38 +1169,6 @@ async fn znormalizuj_odpowiedz(odp: Response) -> Option<Value> {
         .map(|(nazwa, wartosc)| json!([nazwa, wartosc]))
         .collect::<Vec<_>>();
     Some(json!({"status": status, "naglowki": naglowki, "cialo": cialo}))
-}
-
-fn znormalizuj_ciastko(tekst: &str) -> String {
-    let Some((nazwa, reszta)) = tekst.split_once('=') else {
-        return tekst.to_owned();
-    };
-    if nazwa != CIASTKO_AT && nazwa != CIASTKO_RT {
-        return tekst.to_owned();
-    }
-    let ogon = reszta.find(';').map_or("", |i| &reszta[i..]);
-    let wynik = format!("{nazwa}=<token>{ogon}");
-    if nazwa == CIASTKO_AT {
-        zamien_max_age_at(&wynik)
-    } else {
-        wynik
-    }
-}
-
-fn zamien_max_age_at(tekst: &str) -> String {
-    let mut wynik = String::with_capacity(tekst.len());
-    let mut reszta = tekst;
-    while let Some(i) = reszta.find("Max-Age=") {
-        wynik.push_str(&reszta[..i]);
-        wynik.push_str("Max-Age=<at>");
-        reszta = &reszta[i + "Max-Age=".len()..];
-        let koniec = reszta
-            .find(|c: char| !c.is_ascii_digit())
-            .unwrap_or(reszta.len());
-        reszta = &reszta[koniec..];
-    }
-    wynik.push_str(reszta);
-    wynik
 }
 
 fn rowne_json(a: &Value, b: &Value) -> bool {
@@ -1222,22 +1187,22 @@ fn przypadki_wbudowane() -> Vec<(usize, Value)> {
     let lista = vec![
         przypadek(
             "nazwa_hosta",
-            json!("100.102.239.120:9119"),
-            json!("100.102.239.120"),
+            json!("192.0.2.9:9119"),
+            json!("192.0.2.9"),
         ),
         przypadek(
             "nazwa_hosta",
-            json!("http://100.102.239.120"),
+            json!("http://192.0.2.9"),
             json!(""),
         ),
         przypadek(
             "nazwa_hosta",
-            json!("[fd7a:115c:a1e0::4e01:efde]:9119"),
-            json!("fd7a:115c:a1e0::4e01:efde"),
+            json!("[2001:db8::9]:9119"),
+            json!("2001:db8::9"),
         ),
         przypadek(
             "origin_dobry",
-            json!({"origin": "http://100.102.239.120:9119", "hosty": [ADRES, NAZWA]}),
+            json!({"origin": "http://192.0.2.9:9119", "hosty": [ADRES, NAZWA]}),
             json!(true),
         ),
         przypadek(
@@ -1277,7 +1242,7 @@ fn przypadki_wbudowane() -> Vec<(usize, Value)> {
                     "zapytanie": "",
                     "naglowki": [["host", format!("{ADRES}:{PORT}")]],
                     "cialo": "",
-                    "klient": "100.82.234.54",
+                    "klient": "192.0.2.10",
                     "ws": false
                 }]
             }),
