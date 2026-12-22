@@ -25,6 +25,9 @@ macOS 15+ (Apple Silicon) i Linux (x64, arm64), potrzebny systemowy `git`:
 curl -fsSL https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/main/jarvo/bootstrap/install.sh | bash
 ```
 
+Krótsze adresy tych samych instalatorów: `curl -fsSL https://jarvo.pl/install.sh | bash` i
+`irm https://jarvo.pl/install.ps1 | iex`.
+
 Instalator pobiera przypięte wersje programów i sprawdza ich sumy SHA-256. Lekka instalacja zajmuje ok. 3,3 GB. Inny dysk:
 przed poleceniem `$env:JARVO_ROOT = 'D:\Jarvo'` albo `JARVO_ROOT=/sciezka`. Szczegóły: [docs/INSTALER.md](docs/INSTALER.md).
 
