@@ -896,10 +896,8 @@ fn analizuj_plik(kat: &Path, plik: &Path, platforma: &str) -> Result<Value, Blad
     let a = analizuj(&tekst, platforma);
     let dzis = dzis_iso()?;
     let platforma_a = pole_str(&a, "platforma").to_owned();
-    let out = zlacz_wiele(
-        kat,
-        &["out", "odrzucenia", &format!("{dzis}-{platforma_a}")],
-    );
+    let folder = format!("{dzis}-{platforma_a}");
+    let out = zlacz_wiele(kat, &["out", "odrzucenia", &folder]);
     std::fs::create_dir_all(&out).map_err(|e| blad_inny(e.to_string()))?;
     zapisz(&zlacz(&out, "wiadomosc.txt"), &tekst)?;
     let mut build = String::new();
