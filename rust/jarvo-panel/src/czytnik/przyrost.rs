@@ -353,11 +353,18 @@ mod testy {
             .execute_batch(
                 "PRAGMA journal_mode = WAL;
                  CREATE TABLE sessions(id TEXT PRIMARY KEY);
-                 CREATE TABLE messages(id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, timestamp REAL,
-                                       tool_calls TEXT, tool_call_id TEXT, tool_name TEXT, active INT, compacted INT);
+                 CREATE TABLE messages(id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT,
+                 timestamp REAL, active INT, compacted INT, tool_call_id TEXT, tool_calls TEXT, tool_name
+                 TEXT, effect_disposition TEXT, token_count INTEGER, finish_reason TEXT, reasoning TEXT,
+                 reasoning_content TEXT, reasoning_details TEXT, codex_reasoning_items TEXT,
+                 codex_message_items TEXT, platform_message_id TEXT, observed INTEGER, _compressed_summary
+                 INTEGER, api_content TEXT, display_kind TEXT, display_metadata TEXT, display_identity BLOB,
+                 display_order INTEGER, message_uid TEXT, absorbed_message_uids TEXT, tool_call_uids TEXT,
+                 tool_call_uid TEXT);
                  INSERT INTO sessions VALUES ('s');
                  WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000)
-                 INSERT INTO messages SELECT i, 's', 'user', 'tekst ' || i, i, NULL, NULL, NULL, 1, 0 FROM n;",
+                 INSERT INTO messages(id, session_id, role, content, timestamp, active, compacted)
+                 SELECT i, 's', 'user', 'tekst ' || i, i, 1, 0 FROM n;",
             )
             .unwrap();
         std::thread::scope(|s| {
