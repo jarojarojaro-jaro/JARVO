@@ -1,9 +1,9 @@
 //! Interpretator instalacji dla `jarvo doctor`: ścieżka i wersja bez uruchamiania Pythona.
 //!
 //! Jarvo w Ruście nie działa na Pythonie; `sys_executable`, `sys_version_info` i wiersz „Python” doctora opisują
-//! rzeczywisty interpreter instalacji: środowisko Hermesa (`srodowisko::hermes_python`), a bez niego Pythona 3.13
-//! z narzędzi (`<stan>/narzedzia.json`, wpis `python313`). Wersję czytamy z `pyvenv.cfg`, ścieżki katalogu wersji
-//! albo wpisu narzędzia, nigdy przez wywołanie Pythona.
+//! wyłącznie interpreter środowiska Hermesa (`srodowisko::hermes_python`), nie Pythona z narzędzi. Wersję czytamy
+//! z `pyvenv.cfg` albo ze ścieżki katalogu wersji, nigdy przez wywołanie Pythona. Bez Hermesa doctor zgłasza
+//! „brak interpretera Hermesa”.
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -14,9 +14,8 @@ use serde_json::Value;
 
 use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
 use jarvo_rdzen::otoczenie;
-use jarvo_rdzen::sciezki::{self, Uklad, WINDOWS};
+use jarvo_rdzen::sciezki::{self, Uklad};
 use jarvo_rdzen::srodowisko;
-use jarvo_rdzen::system;
 
 /// Układ katalogów z otoczenia procesu, a gdy `JARVO_ROOT` jest nieczytelny dla `sciezki::uklad`, z katalogu kodu
 /// `<root>/program/app/<wersja>`.
@@ -65,31 +64,6 @@ pub(crate) fn hermes_python_dla_app(app: &Path) -> Option<PathBuf> {
     None
 }
 
-/// Python 3.13 z narzędzi instalacji (`narzedzia.json`, wpis `python313`), gdy plik istnieje.
-fn python313_z_narzedzi(narz: &Value) -> Option<(PathBuf, Option<(i64, i64, i64)>)> {
-    let wpis = narz.get("python313")?;
-    let katalog = wpis.get("katalog")?.as_str()?;
-    if katalog.is_empty() {
-        return None;
-    }
-    let k = system::pathlib(OsStr::new(katalog));
-    let p = if WINDOWS {
-        k.join("python.exe")
-    } else {
-        k.join("bin").join("python3")
-    };
-    let p = system::pathlib(p.as_os_str());
-    if !p.is_file() {
-        return None;
-    }
-    let wersja = wpis.get("wersja").and_then(|v| v.as_str()).and_then(parsuj_wersje);
-    Some((p, wersja))
-}
-
-fn python313_z_ukladu(u: &Uklad) -> Option<(PathBuf, Option<(i64, i64, i64)>)> {
-    python313_z_narzedzi(&srodowisko::narzedzia(u))
-}
-
 fn hermes_python_z_ukladu(u: &Uklad) -> Option<PathBuf> {
     let biez = srodowisko::biezace(u);
     python_z_biezacego(&biez)
@@ -100,14 +74,10 @@ struct Interpreter {
     wersja: Option<(i64, i64, i64)>,
 }
 
-/// Rzeczywisty interpreter instalacji: środowisko Hermesa, a bez niego Python 3.13 z narzędzi.
+/// Rzeczywisty interpreter instalacji: wyłącznie środowisko Hermesa (bez Pythona z narzędzi).
 fn interpreter_instalacji(u: &Uklad) -> Option<Interpreter> {
-    if let Some(sciezka) = hermes_python_z_ukladu(u) {
-        let wersja = wersja_pythona(&sciezka);
-        return Some(Interpreter { sciezka, wersja });
-    }
-    let (sciezka, wersja_z_narzedzi) = python313_z_ukladu(u)?;
-    let wersja = wersja_pythona(&sciezka).or(wersja_z_narzedzi);
+    let sciezka = hermes_python_z_ukladu(u)?;
+    let wersja = wersja_pythona(&sciezka);
     Some(Interpreter { sciezka, wersja })
 }
 
@@ -119,13 +89,8 @@ fn interpreter_dla_app(app: &Path) -> Option<Interpreter> {
     }
     let program = app.parent()?.parent()?;
     let biez = srodowisko::biezace_programu(program);
-    if let Some(sciezka) = python_z_biezacego(&biez) {
-        let wersja = wersja_pythona(&sciezka);
-        return Some(Interpreter { sciezka, wersja });
-    }
-    let stan = program.parent()?.join("stan");
-    let (sciezka, wersja_z_narzedzi) = python313_z_narzedzi(&srodowisko::narzedzia_stanu(&stan))?;
-    let wersja = wersja_pythona(&sciezka).or(wersja_z_narzedzi);
+    let sciezka = python_z_biezacego(&biez)?;
+    let wersja = wersja_pythona(&sciezka);
     Some(Interpreter { sciezka, wersja })
 }
 
@@ -227,7 +192,7 @@ pub(crate) fn wersja_pythona(python: &Path) -> Option<(i64, i64, i64)> {
     None
 }
 
-/// Wiersz „Python” doctora: rzeczywisty interpreter instalacji (Hermes albo Python 3.13 z narzędzi).
+/// Wiersz „Python” doctora: wyłącznie interpreter środowiska Hermesa (wersja i ścieżka).
 pub(crate) fn diagnostyka(u: &Uklad) -> Value {
     let Some(interpreter) = interpreter_instalacji(u) else {
         return jarvo_rdzen::cli::wynik(
@@ -265,7 +230,215 @@ pub(crate) fn sys_executable(app: &Path) -> String {
 }
 
 pub(crate) fn sys_version_info(app: &Path) -> (i64, i64, i64) {
-    interpreter_dla_app(app)
-        .and_then(|i| i.wersja)
-        .unwrap_or((0, 0, 0))
+    interpreter_dla_app(app).and_then(|i| i.wersja).unwrap_or((0, 0, 0))
+}
+
+#[cfg(test)]
+mod testy {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use serde_json::json;
+
+    use super::*;
+
+    static LICZNIK: AtomicU32 = AtomicU32::new(0);
+
+    struct Katalog(PathBuf);
+
+    impl Katalog {
+        fn nowy() -> Self {
+            let numer = LICZNIK.fetch_add(1, Ordering::Relaxed);
+            let sciezka = std::env::temp_dir().join(format!("jarvo-python-test-{}-{numer}", std::process::id()));
+            fs::create_dir_all(&sciezka).unwrap();
+            Katalog(sciezka)
+        }
+
+        fn sciezka(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Katalog {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn uklad(root: &Path) -> Uklad {
+        Uklad::z_pol([
+            root.to_path_buf(),
+            root.join("program"),
+            root.join("dane"),
+            root.join("stan"),
+            root.join("logi"),
+            root.join("cache"),
+            root.join("build"),
+        ])
+    }
+
+    fn narzedzia_z_python313(root: &Path) -> PathBuf {
+        let katalog = root.join("narzedzia").join("python313");
+        let python = if cfg!(windows) {
+            katalog.join("python.exe")
+        } else {
+            katalog.join("bin").join("python3")
+        };
+        fs::create_dir_all(python.parent().unwrap()).unwrap();
+        fs::write(&python, b"").unwrap();
+        fs::create_dir_all(root.join("stan")).unwrap();
+        fs::write(
+            root.join("stan").join("narzedzia.json"),
+            json!({
+                "python313": {
+                    "wersja": "3.13.17+20261021",
+                    "katalog": tekst_sciezki(&katalog)
+                }
+            })
+            .to_string(),
+        )
+        .unwrap();
+        python
+    }
+
+    fn hermes_z_wersja(root: &Path, wersja: &str) -> PathBuf {
+        let checkout = root.join("program").join("hermes");
+        fs::create_dir_all(&checkout).unwrap();
+        let python = srodowisko::hermes_python(&checkout);
+        fs::create_dir_all(python.parent().unwrap()).unwrap();
+        fs::write(&python, b"").unwrap();
+        let venv = python.parent().unwrap().parent().unwrap();
+        fs::write(venv.join("pyvenv.cfg"), format!("version = {wersja}\n")).unwrap();
+        fs::write(
+            root.join("program").join("current.json"),
+            json!({"hermes": tekst_sciezki(&checkout)}).to_string(),
+        )
+        .unwrap();
+        python
+    }
+
+    fn hermes_bez_wersji(root: &Path) -> PathBuf {
+        let checkout = root.join("program").join("hermes");
+        fs::create_dir_all(&checkout).unwrap();
+        let python = srodowisko::hermes_python(&checkout);
+        fs::create_dir_all(python.parent().unwrap()).unwrap();
+        fs::write(&python, b"").unwrap();
+        fs::write(
+            root.join("program").join("current.json"),
+            json!({"hermes": tekst_sciezki(&checkout)}).to_string(),
+        )
+        .unwrap();
+        python
+    }
+
+    #[test]
+    fn doctor_python_bez_hermesa_nie_bierze_pythona_z_narzedzi() {
+        let t = Katalog::nowy();
+        let root = t.sciezka().join("root");
+        let u = uklad(&root);
+        let narzedziowy = narzedzia_z_python313(&root);
+        let w = diagnostyka(&u);
+        assert_eq!(w["nazwa"], json!("Python"));
+        assert_eq!(w["stan"], json!("blad"));
+        assert_eq!(w["opis"], json!("brak interpretera Hermesa"));
+        assert_eq!(
+            w["rada"],
+            json!(
+                "Uruchom instalację (jarvo instaluj): zainstaluje Pythona 3.13 z narzędzi instalacji i środowisko Hermesa."
+            )
+        );
+        let opis = w["opis"].as_str().unwrap();
+        assert!(!opis.contains(&tekst_sciezki(&narzedziowy)), "{opis}");
+    }
+
+    #[test]
+    fn doctor_python_z_hermesa_podaje_wersje_i_sciezke() {
+        let t = Katalog::nowy();
+        let root = t.sciezka().join("root");
+        let u = uklad(&root);
+        let python = hermes_z_wersja(&root, "3.13.17");
+        let w = diagnostyka(&u);
+        assert_eq!(w["stan"], json!("ok"));
+        assert_eq!(w["opis"], json!(format!("3.13.17 ({})", tekst_sciezki(&python))));
+        assert_eq!(w["rada"], json!(""));
+    }
+
+    #[test]
+    fn doctor_python_z_hermesa_ze_srodowiskiem_poza_checkoutem() {
+        let t = Katalog::nowy();
+        let root = t.sciezka().join("root");
+        let u = uklad(&root);
+        let checkout = root.join("program").join("hermes");
+        fs::create_dir_all(&checkout).unwrap();
+        let venv = root.join("program").join("hermes-env");
+        let python = if cfg!(windows) {
+            venv.join("Scripts").join("python.exe")
+        } else {
+            venv.join("bin").join("python")
+        };
+        fs::create_dir_all(python.parent().unwrap()).unwrap();
+        fs::write(&python, b"").unwrap();
+        fs::write(venv.join("pyvenv.cfg"), "version = 3.13.18\n").unwrap();
+        fs::write(
+            checkout.join(srodowisko::ZNACZNIK_HERMESA),
+            json!({"srodowisko": tekst_sciezki(&venv)}).to_string(),
+        )
+        .unwrap();
+        fs::write(
+            root.join("program").join("current.json"),
+            json!({"hermes": tekst_sciezki(&checkout)}).to_string(),
+        )
+        .unwrap();
+        let w = diagnostyka(&u);
+        assert_eq!(w["stan"], json!("ok"));
+        assert_eq!(w["opis"], json!(format!("3.13.18 ({})", tekst_sciezki(&python))));
+    }
+
+    #[test]
+    fn doctor_python_hermesa_bez_metadanych_nie_zgaduje_wersji_z_narzedzi() {
+        let t = Katalog::nowy();
+        let root = t.sciezka().join("root");
+        let u = uklad(&root);
+        let narzedziowy = narzedzia_z_python313(&root);
+        let python = hermes_bez_wersji(&root);
+        let w = diagnostyka(&u);
+        assert_eq!(w["stan"], json!("uwaga"));
+        assert_eq!(
+            w["opis"],
+            json!(format!(
+                "nie da się ustalić wersji interpretera: {}",
+                tekst_sciezki(&python)
+            ))
+        );
+        assert!(w["rada"].as_str().unwrap().contains("jarvo instaluj"));
+        let opis = w["opis"].as_str().unwrap();
+        assert!(!opis.contains(&tekst_sciezki(&narzedziowy)), "{opis}");
+    }
+
+    #[test]
+    fn doctor_python_hermesa_za_stary() {
+        let t = Katalog::nowy();
+        let root = t.sciezka().join("root");
+        let u = uklad(&root);
+        let python = hermes_z_wersja(&root, "3.11.9");
+        let w = diagnostyka(&u);
+        assert_eq!(w["stan"], json!("blad"));
+        assert_eq!(
+            w["opis"],
+            json!(format!("3.11.9 ({}) jest za stary", tekst_sciezki(&python)))
+        );
+        assert!(w["rada"].as_str().unwrap().contains("3.13"));
+    }
+
+    #[test]
+    fn doctor_python_zly_current_json_ignoruje_narzedzia() {
+        let t = Katalog::nowy();
+        let root = t.sciezka().join("root");
+        let u = uklad(&root);
+        narzedzia_z_python313(&root);
+        fs::create_dir_all(root.join("program")).unwrap();
+        fs::write(root.join("program").join("current.json"), b"{").unwrap();
+        let w = diagnostyka(&u);
+        assert_eq!(w["stan"], json!("blad"));
+        assert_eq!(w["opis"], json!("brak interpretera Hermesa"));
+    }
 }
