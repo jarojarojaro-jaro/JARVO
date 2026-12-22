@@ -30,6 +30,11 @@ use jarvo_rdzen::przenosne;
 use jarvo_rdzen::system;
 use jarvo_skarbiec::skarbiec::{as_posix, zawiera_sekret};
 
+use crate::przed::{marka_z_meta, poza_zakresem};
+pub use crate::przed::{korzen, profil, sciezki};
+pub use crate::szukanie::{WSPOLNE_DLA_MAREK, w_zakresie, zakres_marki};
+pub use crate::zapisy::meta_agentow;
+
 // ------------------------------------------------------------------------------------------------ stałe
 
 pub const PO_ZAPYTANIU_S: f64 = 120.0;
@@ -73,7 +78,6 @@ pub const ODMOWA_CZATU: &str = "To zwykła rozmowa właściciela: nic z niej nie
 
 pub const NARZEDZIA_EKRANU: [&str; 2] = ["computer_use", "komputer"];
 pub const NARZEDZIA_TELEFONU: &str = "mcp__phone__";
-pub const WSPOLNE_DLA_MAREK: [&str; 3] = ["fleet/", "inspiracje/", "bledy/"];
 
 const TEKSTOWE: [&str; 13] = [
     ".html", ".htm", ".css", ".js", ".jsx", ".ts", ".tsx", ".md", ".txt", ".csv", ".svg", ".srt", ".ass",
@@ -83,7 +87,6 @@ const KATALOGI_POMIJANE: [&str; 5] = ["node_modules", ".git", "strony", ".expo",
 const MAKS_PLIKOW: usize = 400;
 const MAKS_BAJTOW: u64 = 2_000_000;
 
-static MARKA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[a-z0-9][a-z0-9-]*\z").expect("MARKA_RE"));
 static LOGOWANIE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)\b(has[łl]o|password|passwd|pin)\b(?:\s+[^\s\d!@#$%^&*]{1,12}){0,3}?\s*(?:[:=]|to\b|jest\b)?\s*\S*[\d!@#$%^&*]\S*",
@@ -156,318 +159,6 @@ fn env_sciezka(nazwa: &str) -> Option<PathBuf> {
         Some(v) if !v.is_empty() => Some(system::pathlib(&v)),
         _ => None,
     }
-}
-
-pub fn korzen(home: &Path) -> PathBuf {
-    let h = system::pathlib(home.as_os_str());
-    let rodzic = h.parent();
-    if rodzic.and_then(Path::file_name).and_then(|n| n.to_str()) == Some("profiles") {
-        rodzic.and_then(Path::parent).map(Path::to_path_buf).unwrap_or(h)
-    } else {
-        h
-    }
-}
-
-pub fn profil(home: &Path) -> String {
-    let h = system::pathlib(home.as_os_str());
-    let rodzic = h.parent();
-    if rodzic.and_then(Path::file_name).and_then(|n| n.to_str()) == Some("profiles") {
-        h.file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    } else {
-        "host".to_owned()
-    }
-}
-
-pub fn sciezki(home: &Path) -> (PathBuf, PathBuf) {
-    let root = korzen(home);
-    let skarbiec = env_sciezka("JARVO_KNOWLEDGE_DIR")
-        .unwrap_or_else(|| system::pathlib(root.join("jarvo").join("knowledge").as_os_str()));
-    let stan =
-        env_sciezka("JARVO_STATE_DIR").unwrap_or_else(|| system::pathlib(root.join("jarvo").join("state").as_os_str()));
-    (skarbiec, stan)
-}
-
-pub fn sprawdz_marke(marka: &Value) -> Result<String, Blad> {
-    match marka {
-        Value::Null => Ok(String::new()),
-        Value::String(s) if s.is_empty() => Ok(String::new()),
-        Value::String(s) if MARKA_RE.is_match(s) => Ok(s.clone()),
-        _ => Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            "Nieprawidłowa marka agenta. Sprawdź przypisanie marki w konfiguracji floty.",
-        )),
-    }
-}
-
-fn marka_agenta(meta: &Map<String, Value>, agent: &str) -> Result<String, Blad> {
-    let brak = Value::Null;
-    let marka = meta
-        .get(agent)
-        .and_then(Value::as_object)
-        .and_then(|m| m.get("marka"))
-        .unwrap_or(&brak);
-    sprawdz_marke(marka)
-}
-
-pub fn zakres_marki(marka: &str, agent: &str, orzeczenia: &str) -> Result<Vec<String>, Blad> {
-    let marka = sprawdz_marke(&Value::String(marka.to_owned()))?;
-    if marka.is_empty() {
-        return Ok(Vec::new());
-    }
-    let mut out: Vec<String> = Vec::new();
-    let mut dodaj = |z: String| {
-        if !out.iter().any(|x| x == &z) {
-            out.push(z);
-        }
-    };
-    dodaj(format!("brands/{marka}/"));
-    if !agent.is_empty() {
-        dodaj(format!("agenci/{agent}/"));
-    }
-    for w in WSPOLNE_DLA_MAREK {
-        dodaj(w.to_owned());
-    }
-    if !orzeczenia.is_empty() {
-        dodaj(orzeczenia.to_owned());
-    }
-    dodaj(format!("orzeczenia/marki/{marka}"));
-    dodaj("orzeczenia/wszyscy".to_owned());
-    Ok(out)
-}
-
-pub fn w_zakresie(rel: &str, zakres: &[String]) -> bool {
-    if zakres.is_empty() {
-        return true;
-    }
-    let przyciety = system::py_strip(rel).trim_matches('/');
-    let rel = przyciety.strip_suffix(".md").unwrap_or(przyciety);
-    zakres.iter().any(|z| {
-        let bez = z.trim_end_matches('/');
-        rel == bez || (z.ends_with('/') && rel.starts_with(z.as_str()))
-    })
-}
-
-struct ParserJson<'a> {
-    tekst: &'a str,
-    poz: usize,
-}
-
-impl<'a> ParserJson<'a> {
-    fn nowy(tekst: &'a str) -> Self {
-        Self { tekst, poz: 0 }
-    }
-
-    fn biale(&mut self) {
-        while let Some(b) = self.tekst.as_bytes().get(self.poz) {
-            if matches!(b, b' ' | b'\t' | b'\n' | b'\r') {
-                self.poz += 1;
-            } else {
-                break;
-            }
-        }
-    }
-
-    fn znak(&self) -> Option<u8> {
-        self.tekst.as_bytes().get(self.poz).copied()
-    }
-
-    fn zjedz(&mut self, b: u8) -> Result<(), ()> {
-        if self.znak() == Some(b) {
-            self.poz += 1;
-            Ok(())
-        } else {
-            Err(())
-        }
-    }
-
-    fn napis(&mut self) -> Result<String, ()> {
-        self.zjedz(b'"')?;
-        let start = self.poz - 1;
-        let reszta = &self.tekst[start..];
-        let mut escape = false;
-        for (i, c) in reszta.char_indices() {
-            if i == 0 {
-                continue;
-            }
-            if escape {
-                escape = false;
-                continue;
-            }
-            if c == '\\' {
-                escape = true;
-                continue;
-            }
-            if c == '"' {
-                let koniec = start + i + 1;
-                let token = &self.tekst[start..koniec];
-                let s: String = serde_json::from_str(token).map_err(|_| ())?;
-                self.poz = koniec;
-                return Ok(s);
-            }
-        }
-        Err(())
-    }
-
-    fn liczba(&mut self) -> Result<Value, ()> {
-        let start = self.poz;
-        while let Some(b) = self.znak() {
-            if b.is_ascii_digit() || matches!(b, b'-' | b'+' | b'.' | b'e' | b'E') {
-                self.poz += 1;
-            } else {
-                break;
-            }
-        }
-        if start == self.poz {
-            return Err(());
-        }
-        let token = &self.tekst[start..self.poz];
-        match serde_json::from_str::<Value>(token) {
-            Ok(v @ Value::Number(_)) => Ok(v),
-            _ => Err(()),
-        }
-    }
-
-    fn litera(&mut self, slowo: &str, wartosc: Value) -> Result<Value, ()> {
-        if self.tekst[self.poz..].starts_with(slowo) {
-            self.poz += slowo.len();
-            Ok(wartosc)
-        } else {
-            Err(())
-        }
-    }
-
-    fn wartosc(&mut self) -> Result<Value, ()> {
-        self.biale();
-        match self.znak().ok_or(())? {
-            b'"' => Ok(Value::String(self.napis()?)),
-            b'{' => self.obiekt(),
-            b'[' => self.tablica(),
-            b't' => self.litera("true", Value::Bool(true)),
-            b'f' => self.litera("false", Value::Bool(false)),
-            b'n' => self.litera("null", Value::Null),
-            b'-' | b'0'..=b'9' => self.liczba(),
-            _ => Err(()),
-        }
-    }
-
-    fn obiekt(&mut self) -> Result<Value, ()> {
-        self.zjedz(b'{')?;
-        let mut mapa = Map::new();
-        self.biale();
-        if self.znak() == Some(b'}') {
-            self.poz += 1;
-            return Ok(Value::Object(mapa));
-        }
-        loop {
-            self.biale();
-            if self.znak() != Some(b'"') {
-                return Err(());
-            }
-            let klucz = self.napis()?;
-            self.biale();
-            self.zjedz(b':')?;
-            let wart = self.wartosc()?;
-            if mapa.contains_key(&klucz) {
-                return Err(());
-            }
-            mapa.insert(klucz, wart);
-            self.biale();
-            match self.znak() {
-                Some(b',') => {
-                    self.poz += 1;
-                }
-                Some(b'}') => {
-                    self.poz += 1;
-                    break;
-                }
-                _ => return Err(()),
-            }
-        }
-        Ok(Value::Object(mapa))
-    }
-
-    fn tablica(&mut self) -> Result<Value, ()> {
-        self.zjedz(b'[')?;
-        let mut lista = Vec::new();
-        self.biale();
-        if self.znak() == Some(b']') {
-            self.poz += 1;
-            return Ok(Value::Array(lista));
-        }
-        loop {
-            let wart = self.wartosc()?;
-            lista.push(wart);
-            self.biale();
-            match self.znak() {
-                Some(b',') => {
-                    self.poz += 1;
-                }
-                Some(b']') => {
-                    self.poz += 1;
-                    break;
-                }
-                _ => return Err(()),
-            }
-        }
-        Ok(Value::Array(lista))
-    }
-}
-
-fn parsuj_json_bez_powtorzen(tekst: &str) -> Result<Value, ()> {
-    let mut p = ParserJson::nowy(tekst);
-    let v = p.wartosc()?;
-    p.biale();
-    if p.poz != tekst.len() {
-        return Err(());
-    }
-    Ok(v)
-}
-
-pub fn meta_agentow(stan: &Path) -> Result<Map<String, Value>, Blad> {
-    let plik = stan.join("wiedza-agenci.json");
-    let bajty = match fs::read(&plik) {
-        Ok(b) => b,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
-        Err(_) => {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                "Nie można odczytać przypisań agentów w skarbcu.",
-            ));
-        }
-    };
-    let tekst = match std::str::from_utf8(&bajty) {
-        Ok(t) => przenosne::nowe_linie(t).into_owned(),
-        Err(_) => {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                "Nie można odczytać przypisań agentów w skarbcu.",
-            ));
-        }
-    };
-    let dane = match parsuj_json_bez_powtorzen(&tekst) {
-        Ok(v) => v,
-        Err(()) => {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                "Nie można odczytać przypisań agentów w skarbcu.",
-            ));
-        }
-    };
-    let Value::Object(mapa) = dane else {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            "Nieprawidłowe przypisania agentów w skarbcu.",
-        ));
-    };
-    if !mapa.values().all(Value::is_object) {
-        return Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            "Nieprawidłowe przypisania agentów w skarbcu.",
-        ));
-    }
-    Ok(mapa)
 }
 
 // ------------------------------------------------------------------------------------------------ czuwanie
@@ -1755,14 +1446,6 @@ pub fn zapis_w_skarbcu(home: &Path, args: &Value) -> Option<Value> {
     None
 }
 
-fn poza_zakresem_komunikat(rel: &str, marka: &str, zakres: &[String]) -> String {
-    let widzi: Vec<String> = zakres.iter().map(|z| format!("`{z}`")).collect();
-    format!(
-        "`{rel}` jest poza Twoim zakresem skarbca (agent marki `{marka}`). Widzisz tylko: {}. Wiedzę bierz przez wiedza_szukaj i wiedza_czytaj w tym zakresie.",
-        widzi.join(", ")
-    )
-}
-
 pub fn poza_zakresem_marki(home: &Path, args: &Value) -> Option<Value> {
     let agent = profil(home);
     let (skarbiec, stan) = sciezki(home);
@@ -1770,7 +1453,7 @@ pub fn poza_zakresem_marki(home: &Path, args: &Value) -> Option<Value> {
         Ok(m) => m,
         Err(e) => return Some(blok_komunikat(e.to_string())),
     };
-    let marka = match marka_agenta(&meta, &agent) {
+    let marka = match marka_z_meta(&meta, &agent) {
         Ok(m) => m,
         Err(e) => return Some(blok_komunikat(e.to_string())),
     };
@@ -1807,7 +1490,7 @@ pub fn poza_zakresem_marki(home: &Path, args: &Value) -> Option<Value> {
             } else {
                 rel.clone()
             };
-            return Some(blok_komunikat(poza_zakresem_komunikat(&pokaz, &marka, &zakres)));
+            return Some(blok_komunikat(poza_zakresem(&pokaz, &marka, &zakres)));
         }
     }
     None
