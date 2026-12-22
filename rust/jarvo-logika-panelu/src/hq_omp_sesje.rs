@@ -2,10 +2,12 @@
 //! Logika bez Pythona; wiązanie `jarvo-py/src/hq_omp_sesje.rs` tłumaczy ją na moduł `jarvo.jarvo_rdzen.hq_omp_sesje`.
 
 use jarvo_fundament::wspolne::teraz_epoch;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
+use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -35,7 +37,6 @@ pub const BUDZIK: &str = ".budzik";
 pub const OPIS_KOMENDY_COMPACT: &str = "Skompresuj kontekst sesji; po spacji możesz dodać, na czym się skupić";
 pub const ALIASY_COMPACT: [&str; 1] = ["compress"];
 pub const MYSLENIE: [&str; 7] = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
-pub const KAWALEK: usize = 8 * 1024 * 1024;
 pub const PLIK_MODELU: &str = "model.json";
 pub const PLIK_SILNIKA: &str = "silnik.json";
 pub const PLIK_OBCYCH: &str = "obce.jsonl";
@@ -2079,16 +2080,33 @@ impl WynikSesji {
 }
 
 #[derive(Debug, Clone)]
-pub struct StanSesji {
+struct StanSesji {
     ino: u64,
     od: u64,
     wynik: WynikSesji,
     dni: HashMap<String, f64>,
-    rodzic: HashMap<String, Option<String>>,
-    galaz: HashMap<String, (i64, Option<Value>)>,
-    lisc: Option<String>,
-    lisc_policzony: Option<String>,
-    wpis: Option<String>,
+    /// Drzewo wpisów (sesja ma ich setki tysięcy): same skróty id.
+    wezly: HashMap<IdWezla, Wezel>,
+    kompresje: HashMap<IdWezla, Value>,
+    lisc: Option<IdWezla>,
+    lisc_policzony: Option<IdWezla>,
+    wpis: Option<IdWezla>,
+}
+
+/// Skrót id wpisu.
+type IdWezla = NonZeroU64;
+
+#[derive(Debug, Clone, Copy, Default)]
+struct Wezel {
+    rodzic: Option<IdWezla>,
+    /// Kontekst po odpowiedzi albo kompresji w tym wpisie; 0: wpis go nie podaje.
+    kontekst: i64,
+}
+
+fn id_wezla(id: &str) -> IdWezla {
+    let mut h = DefaultHasher::new();
+    id.hash(&mut h);
+    NonZeroU64::new(h.finish()).unwrap_or(NonZeroU64::MIN)
 }
 
 impl StanSesji {
@@ -2098,8 +2116,8 @@ impl StanSesji {
             od: 0,
             wynik: WynikSesji::puste(),
             dni: HashMap::new(),
-            rodzic: HashMap::new(),
-            galaz: HashMap::new(),
+            wezly: HashMap::new(),
+            kompresje: HashMap::new(),
             lisc: None,
             lisc_policzony: None,
             wpis: None,
@@ -2109,7 +2127,7 @@ impl StanSesji {
 
 static PODSUMOWANIA: LazyLock<Mutex<HashMap<String, StanSesji>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
-pub fn wpis_drzewa(s: &mut StanSesji, linia: &[u8]) -> Option<String> {
+fn wpis_drzewa(s: &mut StanSesji, linia: &[u8]) -> Option<IdWezla> {
     let (i, rodzic) = if let Some((id, par)) = parsuj_glowe(linia) {
         (id, par)
     } else if linia.starts_with(b"{") && !linia.starts_with(br#"{"type":"message""#) {
@@ -2121,12 +2139,13 @@ pub fn wpis_drzewa(s: &mut StanSesji, linia: &[u8]) -> Option<String> {
     } else {
         return None;
     };
-    s.rodzic.insert(i.clone(), rodzic);
-    s.lisc = Some(i.clone());
+    let i = id_wezla(&i);
+    s.wezly.entry(i).or_default().rodzic = rodzic.as_deref().map(id_wezla);
+    s.lisc = Some(i);
     Some(i)
 }
 
-pub fn zmiana(s: &mut StanSesji, linia: &[u8]) {
+fn zmiana(s: &mut StanSesji, linia: &[u8]) {
     let Ok(Value::Object(e)) = jarvo_fundament::json::z_bajtow(linia) else {
         return;
     };
@@ -2148,8 +2167,9 @@ pub fn zmiana(s: &mut StanSesji, linia: &[u8]) {
             k.insert("czas".to_owned(), Value::from(czas));
             let kompresja = Value::Object(k);
             s.wynik.kompresja = Some(kompresja.clone());
-            if let Some(wpis) = &s.wpis {
-                s.galaz.insert(wpis.clone(), (po, Some(kompresja)));
+            if let Some(wpis) = s.wpis {
+                s.wezly.entry(wpis).or_default().kontekst = po;
+                s.kompresje.insert(wpis, kompresja);
             }
         }
         Some("thinking_level_change") => {
@@ -2173,44 +2193,40 @@ pub fn zmiana(s: &mut StanSesji, linia: &[u8]) {
     }
 }
 
-pub fn na_galezi(s: &mut StanSesji) {
-    let Some(lisc) = s.lisc.clone() else {
+fn na_galezi(s: &mut StanSesji) {
+    let Some(lisc) = s.lisc else {
         return;
     };
-    if s.lisc_policzony.as_deref() == Some(lisc.as_str()) {
+    if s.lisc_policzony == Some(lisc) {
         return;
     }
     let mut kontekst = 0i64;
-    let mut kompresja: Option<Value> = None;
-    let mut i = Some(lisc.clone());
-    let mut ostatni = lisc.clone();
-    let mut widziane: HashSet<String> = HashSet::new();
-    while let Some(obecny) = i.clone() {
-        if widziane.contains(&obecny) || (kontekst != 0 && kompresja.is_some()) {
+    let mut kompresja: Option<&Value> = None;
+    let mut i = Some(lisc);
+    let mut korzen = false;
+    // rodzic nie zapętli przejścia na dłużej niż liczba wpisów
+    for _ in 0..=s.wezly.len() {
+        let Some(obecny) = i.filter(|_| kontekst == 0 || kompresja.is_none()) else {
             break;
+        };
+        let wezel = s.wezly.get(&obecny);
+        if kontekst == 0 {
+            kontekst = wezel.map_or(0, |w| w.kontekst);
         }
-        widziane.insert(obecny.clone());
-        if let Some((k, z)) = s.galaz.get(&obecny) {
-            if kontekst == 0 {
-                kontekst = *k;
-            }
-            if kompresja.is_none() {
-                kompresja = z.clone();
-            }
-        }
-        ostatni = obecny.clone();
-        i = s.rodzic.get(&obecny).cloned().flatten();
+        kompresja = kompresja.or_else(|| s.kompresje.get(&obecny));
+        i = wezel.and_then(|w| w.rodzic);
+        korzen = wezel.is_some() && i.is_none();
     }
     if kontekst != 0 {
         s.wynik.kontekst = kontekst;
     }
-    if kompresja.is_some() || (i.is_none() && s.rodzic.contains_key(&ostatni)) {
-        s.wynik.kompresja = kompresja;
+    if kompresja.is_some() || korzen {
+        s.wynik.kompresja = kompresja.cloned();
     }
     s.lisc_policzony = Some(lisc);
 }
 
-pub fn dolicz_usage(s: &mut StanSesji, u: &Value, model: &str, dostawca: &str, kiedy: &str) {
+fn dolicz_usage(s: &mut StanSesji, u: &Value, model: &str, dostawca: &str, kiedy: &str) {
     let koszt = match u.get("cost").and_then(Value::as_object).and_then(|c| c.get("total")) {
         Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0),
         Some(Value::Bool(b)) => f64::from(u8::from(*b)),
@@ -2231,8 +2247,9 @@ pub fn dolicz_usage(s: &mut StanSesji, u: &Value, model: &str, dostawca: &str, k
         w.model = model.to_owned();
         w.dostawca = dostawca.to_owned();
     }
-    if let Some(wpis) = s.wpis.as_ref().filter(|_| kontekst != 0).cloned() {
-        s.galaz.insert(wpis, (kontekst, None));
+    if let Some(wpis) = s.wpis.filter(|_| kontekst != 0) {
+        s.wezly.entry(wpis).or_default().kontekst = kontekst;
+        s.kompresje.remove(&wpis);
     }
     if !kiedy.is_empty() && koszt != 0.0 {
         let Some(dzien) = iso_local_date(kiedy) else {
@@ -2242,7 +2259,7 @@ pub fn dolicz_usage(s: &mut StanSesji, u: &Value, model: &str, dostawca: &str, k
     }
 }
 
-pub fn dolicz(s: &mut StanSesji, linia: &[u8]) {
+fn dolicz(s: &mut StanSesji, linia: &[u8]) {
     let wpis = wpis_drzewa(s, linia);
     s.wpis = wpis;
     if ZMIANY.iter().any(|p| linia.starts_with(p)) {
@@ -2333,8 +2350,8 @@ pub fn podsumowanie_sesji(w: &Wpis, z: &dyn Wywolania) -> Result<Value, Blad> {
             return Ok(v);
         }
     };
-    let mut s = match mapa.get(&klucz) {
-        Some(istniejacy) if istniejacy.ino == ino && rozmiar >= istniejacy.od => istniejacy.clone(),
+    let mut s = match mapa.remove(&klucz) {
+        Some(istniejacy) if istniejacy.ino == ino && rozmiar >= istniejacy.od => istniejacy,
         _ => StanSesji::nowy(ino),
     };
     if rozmiar > s.od {
@@ -2343,21 +2360,19 @@ pub fn podsumowanie_sesji(w: &Wpis, z: &dyn Wywolania) -> Result<Value, Blad> {
             plik_otwarty
                 .seek(SeekFrom::Start(s.od))
                 .map_err(|e| Blad::systemu(e, &plik))?;
-            let mut reszta: Vec<u8> = Vec::new();
+            let mut czytnik = BufReader::with_capacity(256 * 1024, plik_otwarty);
+            let mut linia: Vec<u8> = Vec::new();
             loop {
-                let mut bufor = vec![0u8; KAWALEK];
-                let n = plik_otwarty.read(&mut bufor).map_err(|e| Blad::systemu(e, &plik))?;
-                if n == 0 {
+                linia.clear();
+                let n = czytnik
+                    .read_until(b'\n', &mut linia)
+                    .map_err(|e| Blad::systemu(e, &plik))?;
+                // linia bez końca: omp jeszcze ją pisze
+                let Some(cala) = linia.strip_suffix(b"\n") else {
                     break;
-                }
-                let mut dane = reszta.clone();
-                dane.extend_from_slice(&bufor[..n]);
-                let koniec = dane.iter().rposition(|&b| b == b'\n').map(|i| i + 1).unwrap_or(0);
-                for linia in dane[..koniec].split(|&b| b == b'\n') {
-                    dolicz(&mut s, linia);
-                }
-                s.od += koniec as u64;
-                reszta = dane[koniec..].to_vec();
+                };
+                dolicz(&mut s, cala);
+                s.od += n as u64;
             }
             Ok(())
         })();
@@ -3744,118 +3759,6 @@ pub fn dlugosc_podsumowan() -> usize {
     PODSUMOWANIA.lock().unwrap_or_else(|e| e.into_inner()).len()
 }
 
-/// Stan podsumowania z wartości Pythona (słownika stanu).
-pub fn stan_z_value(v: &Value) -> StanSesji {
-    let mapa = v.as_object();
-    let get = |k: &str| mapa.and_then(|m| m.get(k));
-    let ino = get("ino").and_then(int_z_value).unwrap_or(0).max(0) as u64;
-    let od = get("od").and_then(int_z_value).unwrap_or(0).max(0) as u64;
-    let wynik = match get("wynik") {
-        Some(Value::Object(m)) => {
-            let mut w = WynikSesji::puste();
-            w.model = str_or_empty(m.get("model"));
-            w.dostawca = str_or_empty(m.get("dostawca"));
-            w.odpowiedzi = m.get("odpowiedzi").and_then(int_z_value).unwrap_or(0);
-            w.wejscie = m.get("wejscie").and_then(int_z_value).unwrap_or(0);
-            w.wyjscie = m.get("wyjscie").and_then(int_z_value).unwrap_or(0);
-            w.cache_odczyt = m.get("cache_odczyt").and_then(int_z_value).unwrap_or(0);
-            w.cache_zapis = m.get("cache_zapis").and_then(int_z_value).unwrap_or(0);
-            w.koszt = m.get("koszt").and_then(float_z_value).unwrap_or(0.0);
-            w.kontekst = m.get("kontekst").and_then(int_z_value).unwrap_or(0);
-            w.myslenie_sesji = str_or_empty(m.get("myslenie_sesji"));
-            w.myslenie_czas = m.get("myslenie_czas").and_then(float_z_value).unwrap_or(0.0);
-            w.fast_sesji = m.get("fast_sesji").and_then(Value::as_bool);
-            w.fast_czas = m.get("fast_czas").and_then(float_z_value).unwrap_or(0.0);
-            w.kompresja = m.get("kompresja").filter(|x| prawdziwa(x)).cloned();
-            w
-        }
-        _ => WynikSesji::puste(),
-    };
-    let mut dni = HashMap::new();
-    if let Some(Value::Object(m)) = get("dni") {
-        for (k, v) in m {
-            if let Some(f) = float_z_value(v) {
-                dni.insert(k.clone(), f);
-            }
-        }
-    }
-    let mut rodzic = HashMap::new();
-    if let Some(Value::Object(m)) = get("rodzic") {
-        for (k, v) in m {
-            rodzic.insert(k.clone(), v.as_str().map(str::to_owned));
-        }
-    }
-    let mut galaz = HashMap::new();
-    if let Some(Value::Object(m)) = get("galaz") {
-        for (k, v) in m {
-            if let Value::Array(a) = v {
-                let kt = a.first().and_then(int_z_value).unwrap_or(0);
-                let z = a.get(1).filter(|x| prawdziwa(x)).cloned();
-                galaz.insert(k.clone(), (kt, z));
-            }
-        }
-    }
-    StanSesji {
-        ino,
-        od,
-        wynik,
-        dni,
-        rodzic,
-        galaz,
-        lisc: get("lisc").and_then(Value::as_str).map(str::to_owned),
-        lisc_policzony: get("lisc_policzony").and_then(Value::as_str).map(str::to_owned),
-        wpis: get("wpis").and_then(Value::as_str).map(str::to_owned),
-    }
-}
-
-/// Słownik stanu podsumowania z wartości rdzenia.
-pub fn stan_do_value(s: &StanSesji) -> Value {
-    let mut m = Map::new();
-    m.insert("ino".to_owned(), Value::from(s.ino));
-    m.insert("od".to_owned(), Value::from(s.od));
-    m.insert("wynik".to_owned(), s.wynik.do_value());
-    let mut dni = Map::new();
-    let mut dni_posortowane: Vec<(&String, &f64)> = s.dni.iter().collect();
-    dni_posortowane.sort_by_key(|a| a.0.clone());
-    for (k, v) in dni_posortowane {
-        dni.insert(k.clone(), Value::from(*v));
-    }
-    m.insert("dni".to_owned(), Value::Object(dni));
-    let mut rodzic = Map::new();
-    let mut rodzic_posortowane: Vec<(&String, &Option<String>)> = s.rodzic.iter().collect();
-    rodzic_posortowane.sort_by_key(|a| a.0.clone());
-    for (k, v) in rodzic_posortowane {
-        rodzic.insert(
-            k.clone(),
-            v.as_ref().map(|x| Value::String(x.clone())).unwrap_or(Value::Null),
-        );
-    }
-    m.insert("rodzic".to_owned(), Value::Object(rodzic));
-    let mut galaz = Map::new();
-    let mut galaz_posortowane: Vec<(&String, &(i64, Option<Value>))> = s.galaz.iter().collect();
-    galaz_posortowane.sort_by_key(|a| a.0.clone());
-    for (k, (kt, z)) in galaz_posortowane {
-        galaz.insert(
-            k.clone(),
-            Value::Array(vec![Value::from(*kt), z.clone().unwrap_or(Value::Null)]),
-        );
-    }
-    m.insert("galaz".to_owned(), Value::Object(galaz));
-    m.insert(
-        "lisc".to_owned(),
-        s.lisc.clone().map(Value::String).unwrap_or(Value::Null),
-    );
-    m.insert(
-        "lisc_policzony".to_owned(),
-        s.lisc_policzony.clone().map(Value::String).unwrap_or(Value::Null),
-    );
-    m.insert(
-        "wpis".to_owned(),
-        s.wpis.clone().map(Value::String).unwrap_or(Value::Null),
-    );
-    Value::Object(m)
-}
-
 fn licznik_klucze() -> [&'static str; 14] {
     [
         "model",
@@ -4609,7 +4512,7 @@ mod testy_drugie {
         assert_eq!(epoka("zle"), 0.0);
         let linia = br#"{"type":"message","id":"a","parentId":null,"message":{"role":"assistant"}}"#;
         let mut s = StanSesji::nowy(0);
-        assert_eq!(wpis_drzewa(&mut s, linia).as_deref(), Some("a"));
+        assert_eq!(wpis_drzewa(&mut s, linia), Some(id_wezla("a")));
         assert_eq!(
             napis_po(br#"xx"model":"m1","usage":{"a":1}"#, br#""model":""#, 100),
             "m1"
@@ -4617,20 +4520,31 @@ mod testy_drugie {
         assert_eq!(bez_tury(0, &json!({"najstarsza_s": 5})), "wolny");
         assert_eq!(bez_tury(1, &json!({"najstarsza_s": 5})), "pracuje");
         assert_eq!(bez_tury(1, &json!({"najstarsza_s": 35})), "kolejka");
-        let mut s = StanSesji::nowy(0);
-        let wpis = json!({"type": "message", "id": "a", "parentId": null,
-                          "message": {"role": "assistant", "usage": {"input": 10, "cacheRead": 5}}});
-        dolicz(&mut s, serde_json::to_string(&wpis).unwrap().as_bytes());
-        let st = stan_do_value(&s);
-        assert_eq!(
-            st.get("wynik").and_then(|v| v.get("kontekst")).and_then(Value::as_i64),
-            Some(15)
-        );
-        let s2 = stan_z_value(&st);
-        assert_eq!(
-            stan_do_value(&s2).get("wynik").and_then(|v| v.get("kontekst")),
-            Some(&Value::from(15))
-        );
+    }
+
+    /// Kontekst i kompresja z aktywnej gałęzi: porzucona gałąź się nie liczy, a urwany rodzic niczego nie zeruje.
+    #[test]
+    fn podsumowanie_liczy_aktywna_galaz() {
+        let odpowiedz = |id: &str, rodzic: Option<&str>, wejscie: i64| {
+            json!({"type": "message", "id": id, "parentId": rodzic,
+                   "message": {"role": "assistant", "usage": {"input": wejscie, "cacheRead": 5}}})
+        };
+        let kompresja = |id: &str, rodzic: &str| json!({"type": "compaction", "id": id, "parentId": rodzic, "tokensBefore": 900, "tokensAfter": 70});
+        let policz = |wpisy: &[Value]| {
+            let mut s = StanSesji::nowy(0);
+            for w in wpisy {
+                dolicz(&mut s, w.to_string().as_bytes());
+            }
+            na_galezi(&mut s);
+            (s.wynik.kontekst, s.wynik.kompresja.map(|k| liczba_json(&k, "przed")))
+        };
+        let a = odpowiedz("a", None, 10);
+        assert_eq!(policz(std::slice::from_ref(&a)), (15, None));
+        let galaz = [a.clone(), kompresja("b", "a"), odpowiedz("c", Some("a"), 40)];
+        assert_eq!(policz(&galaz[..2]), (70, Some(900)));
+        assert_eq!(policz(&galaz), (45, None), "powrót przed kompresję");
+        let urwana = [a, kompresja("b", "a"), odpowiedz("c", Some("nieznany"), 40)];
+        assert_eq!(policz(&urwana), (45, Some(900)));
     }
 
     #[test]
