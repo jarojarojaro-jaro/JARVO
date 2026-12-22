@@ -233,6 +233,7 @@ c_void_p
 calcsize
 call_soon_threadsafe
 call_sync
+callback
 can_write_eof
 capitalize
 casefold
@@ -539,6 +540,7 @@ main_thread
 makedirs
 makefile
 maketrans
+maximum
 median
 meshgrid
 mkfifo
@@ -749,6 +751,7 @@ tolist
 tostring
 total_seconds
 track
+translate
 transpose
 trim
 truetype
