@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Gdy serwerowi zabraknie pamięci, ginie tylko proces, który ją zajął, a Jarvo i rozmowy działają dalej.
 - Operator i Kernel robią pracę do końca bez pytania o zgodę (pytają o płatność, publikację na żywej stronie i rzecz nieodwracalną), a wiadomość automatu nie udaje już dopisku właściciela.
 - Wiadomość właściciela wysłana, gdy agent właśnie kończy, zaczyna od razu następną turę.
 - Jarvo pracuje nad zadaniem bez limitu liczby działań; po trzech nieudanych próbach tego samego kroku zmienia drogę.

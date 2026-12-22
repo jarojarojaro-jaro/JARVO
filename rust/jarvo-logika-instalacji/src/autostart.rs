@@ -2248,6 +2248,8 @@ pub fn jednostka_systemd(argv: &[String], u: &Uklad, zmienne: Option<&[(String, 
             "RestartSec=10",
             "KillMode=mixed",
             "TimeoutStopSec=45",
+            // brak pamięci zabija jeden proces (np. skrypt agenta), a nie całego Jarva
+            "OOMPolicy=continue",
             "",
             "[Install]",
             "WantedBy=default.target",
@@ -2936,6 +2938,7 @@ mod testy {
         let jednostka = jednostka_systemd(&argv, &u, None).unwrap();
         assert!(jednostka.starts_with(&format!("# {ZNACZNIK}")));
         assert!(jednostka.contains("KillMode=mixed") && jednostka.contains("TimeoutStopSec=45"));
+        assert!(jednostka.contains("OOMPolicy=continue"));
         assert_eq!(slowo_systemd("a\"b\\c%$", true), "\"a\\\"b\\\\c%%$$\"");
         assert_eq!(slowo_systemd("a\"b\\c%$", false), "\"a\\\"b\\\\c%%$\"");
         assert!(jednostka_systemd(&[argv[0].clone(), "a\nb".into()], &u, None).is_err());
