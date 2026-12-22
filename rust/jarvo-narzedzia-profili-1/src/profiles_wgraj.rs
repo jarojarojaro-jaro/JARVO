@@ -1669,8 +1669,8 @@ impl Polaczenie for PolaczenieSSH {
             return Err(odmowa("Połączenie z serwerem nie jest otwarte"));
         }
         let klient = self.klient()?;
-        let mut cmd = Command::new("ssh");
-        cmd.args(&klient);
+        let mut cmd = Command::new(&klient[0]);
+        cmd.args(&klient[1..]);
         cmd.arg(&self.host).arg("sh -s");
         uruchom_bez_limitu(&mut cmd, Some(skrypt.as_bytes()), przerwanie)
     }
