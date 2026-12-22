@@ -669,10 +669,11 @@ impl Sterownik {
                 if r == "rootwebarea" || r == "webarea" {
                     break;
                 }
-                let nr = node
+                let b = node
                     .get("backendDOMNodeId")
                     .and_then(Value::as_i64)
-                    .and_then(|b| w_migawce.get(&b).copied());
+                    .unwrap_or(BRAK_WEZLA);
+                let nr = w_migawce.get(&b).copied();
                 if let Some(nr) = nr {
                     opis.insert("element_index".to_owned(), json!(nr));
                     let (rola, napis_wart) = match m.as_ref().and_then(|m| {
