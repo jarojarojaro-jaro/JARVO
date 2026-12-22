@@ -21,6 +21,7 @@ logger = logging.getLogger(__name__)
 _HERE = Path(__file__).resolve().parent
 _ZAMEK = threading.Lock()
 SMART_LIMIT_S = 20.0
+OSASCRIPT_S = 30
 
 
 def _zamroz(env=None):
@@ -433,6 +434,17 @@ def przejmij_straznika_przegladarki() -> bool:
     return True
 
 
+def krotkie_osascript(tool_name="", args=None, next_call=None, **_):
+    """AppleScript potrafi wisieć do limitu (pytanie Maca o uprawnienia, wypisanie całego okna), a dopisek właściciela
+    dochodzi dopiero po końcu narzędzia: najwyżej OSASCRIPT_S sekund."""
+    if tool_name == "terminal" and "osascript" in str((args or {}).get("command")) and not args.get("background"):
+        try:
+            args = {**args, "timeout": min(int(args.get("timeout") or OSASCRIPT_S), OSASCRIPT_S)}
+        except (TypeError, ValueError):
+            pass                                    # zły timeout odrzuca samo narzędzie
+    return next_call(args)
+
+
 def register(ctx) -> None:
     """Hak pre_tool_call (bez niego wtyczka nie chroni, więc błąd rejestracji przerywa ładowanie), maskowanie kluczy
     w wynikach (transform_tool_result, transform_terminal_output i middleware tool_execution: klucze.py), polecenie
@@ -451,6 +463,10 @@ def register(ctx) -> None:
             ctx.register_middleware("tool_execution", _K.middleware)
         except Exception as e:
             logger.warning("jarvo-zgody: maskowanie kluczy bez middleware tool_execution: %s", e)
+    try:
+        ctx.register_middleware("tool_execution", krotkie_osascript)
+    except Exception as e:
+        logger.warning("jarvo-zgody: AppleScript bez limitu czasu: %s", e)
     try:
         ctx.register_command("tryb", polecenie_tryb,
                              description="Tryb zgód Jarva: auto (domyślny), projekt, pytaj albo pelny (= /yolo na sesję)",

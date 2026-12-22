@@ -1916,3 +1916,13 @@ def test_panel_hermesa_nic_nie_czeka(werdykt):
             assert w[przypadek] == "przechodzi", (przypadek, w)
         for przypadek in ZGODY_SMART:
             assert w[przypadek] == ("przechodzi" if werdykt == "approve" else "blok"), (przypadek, w)
+
+
+def test_applescript_najwyzej_30_s():
+    """22.12: polecenie wypisujące całe okno Chrome na Macu wisiało 120 s, a trzy dopiski właściciela czekały."""
+    def limit(**args):
+        return z.krotkie_osascript(tool_name="terminal", args=args, next_call=lambda a: a.get("timeout"))
+    osa = "ssh jaro@mac 'osascript -e \"tell application \\\"Finder\\\"\"'"
+    assert [limit(command=osa), limit(command=osa, timeout=120), limit(command=osa, timeout=10)] == [30, 30, 10]
+    assert limit(command="ffmpeg -i a.mp4 b.mp4", timeout=600) == 600 and limit(command="ls") is None
+    assert limit(command=osa, timeout=600, background=True) == 600
