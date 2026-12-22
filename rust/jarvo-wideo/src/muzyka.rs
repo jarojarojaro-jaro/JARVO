@@ -852,7 +852,7 @@ fn wybierz_przepis(pola: &Map<String, Value>) -> Result<(String, Map<String, Val
     };
     let opcje = opcje_jako_mape(&opcje_val)?;
     if let Some(styl) = p_str(pola, "styl").filter(|s| !s.is_empty()) {
-        let Some((wzor, przepis, _alt)) = STYLE.iter().find(|(n, _, _, _)| *n == styl) else {
+        let Some(&(wzor, przepis, _alt, _)) = STYLE.iter().find(|(n, _, _, _)| *n == styl) else {
             let nazwy: Vec<&str> = STYLE.iter().map(|(n, _, _, _)| *n).collect();
             return Err(BladSkryptu::SystemExit(format!(
                 "nieznany styl {}: {}",
@@ -860,7 +860,7 @@ fn wybierz_przepis(pola: &Map<String, Value>) -> Result<(String, Map<String, Val
                 nazwy.join(", ")
             )));
         };
-        return Ok(((*przepis).to_owned(), opcje, Some((*wzor).to_owned())));
+        return Ok((przepis.to_owned(), opcje, Some(wzor.to_owned())));
     }
     let przepis = p_str(pola, "przepis").filter(|s| !s.is_empty()).unwrap_or("explainer");
     if !PRZEPISY.iter().any(|(n, _, _, _, _)| *n == przepis) {
