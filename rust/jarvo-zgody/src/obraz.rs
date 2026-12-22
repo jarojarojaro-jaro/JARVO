@@ -22,9 +22,8 @@ pub const JAKOSC_JPEG: usize = 80;
 pub const MAKS_OBRAZOW: usize = 2;
 pub const MAKS_BAJTOW: u64 = 8 * 1024 * 1024;
 
-static MEDIA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?im)^MEDIA:(\S[^\n]*?\.(?:jpe?g|png|webp))[ \t]*$").expect("wzór MEDIA")
-});
+static MEDIA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?im)^MEDIA:(\S[^\n]*?\.(?:jpe?g|png|webp))[ \t]*$").expect("wzór MEDIA"));
 
 /// Ta sama bramka co zrzut `computer_use` (False = model główny dostaje opis z modelu pomocniczego).
 pub fn obraz_natywny() -> bool {

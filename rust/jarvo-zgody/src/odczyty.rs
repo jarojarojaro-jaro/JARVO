@@ -12,173 +12,158 @@ use jarvo_rdzen::fundament::json::{dumps, prawdziwa, tekst_pythona};
 use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
 use jarvo_rdzen::system;
 
-use crate::klucze::{nazwa_poufna, Miejsca};
+use crate::klucze::{Miejsca, nazwa_poufna};
 use crate::powloka::{
-    Arg, Polecenie, Slowo, Zmienne, KLUCZOWE, KOD_PYTHONA, MAX_POLECENIA, NAGLOWKI, ODGLOB,
-    PRZYPISANIE,
+    Arg, KLUCZOWE, KOD_PYTHONA, MAX_POLECENIA, NAGLOWKI, ODGLOB, PRZYPISANIE, Polecenie, Slowo, Zmienne,
 };
 
 pub const RADA_KLUCZA: &str = "użyj klucza bez wypisywania go (w tym samym poleceniu `set -a; . plik.env; set +a; program` albo narzędzie, które samo bierze swój klucz, jak ssh, git, gh czy adb), a właścicielowi podaj nazwę zmiennej, nie jej wartość";
 pub const DRZEWO: &str = "w czytanym drzewie";
 
 pub const KL_WYPISUJACE: &[&str] = &[
-    "cat", "tac", "nl", "head", "tail", "less", "more", "most", "view", "strings", "xxd", "od",
-    "hexdump", "hd", "base64", "base32", "basenc", "uuencode", "grep", "egrep", "fgrep", "zgrep",
-    "rgrep", "rg", "ag", "ack", "sed", "awk", "gawk", "mawk", "nawk", "cut", "sort", "uniq",
-    "diff", "diff3", "sdiff", "comm", "paste", "join", "fold", "fmt", "pr", "column", "rev",
-    "expand", "unexpand", "iconv", "jq", "yq", "bat", "batcat", "vim", "vi", "nvim", "nano",
-    "emacs", "ed", "ex", "sqlite3", "openssl", "dd", "look", "zcat", "zless", "zmore", "tr",
-    "split", "csplit", "xclip", "xsel", "wl-copy", "pbcopy", "clip",
+    "cat", "tac", "nl", "head", "tail", "less", "more", "most", "view", "strings", "xxd", "od", "hexdump", "hd",
+    "base64", "base32", "basenc", "uuencode", "grep", "egrep", "fgrep", "zgrep", "rgrep", "rg", "ag", "ack", "sed",
+    "awk", "gawk", "mawk", "nawk", "cut", "sort", "uniq", "diff", "diff3", "sdiff", "comm", "paste", "join", "fold",
+    "fmt", "pr", "column", "rev", "expand", "unexpand", "iconv", "jq", "yq", "bat", "batcat", "vim", "vi", "nvim",
+    "nano", "emacs", "ed", "ex", "sqlite3", "openssl", "dd", "look", "zcat", "zless", "zmore", "tr", "split", "csplit",
+    "xclip", "xsel", "wl-copy", "pbcopy", "clip",
 ];
 
 pub const KL_KOPIUJACE: &[&str] = &[
-    "cp", "mv", "install", "scp", "rsync", "rclone", "tar", "bsdtar", "zip", "7z", "7za",
-    "gzip", "bzip2", "xz", "zstd", "lz4", "pigz",
+    "cp", "mv", "install", "scp", "rsync", "rclone", "tar", "bsdtar", "zip", "7z", "7za", "gzip", "bzip2", "xz",
+    "zstd", "lz4", "pigz",
 ];
 
 pub const KL_GREPY: &[&str] = &["grep", "egrep", "fgrep", "zgrep", "rgrep", "rg", "ag", "ack"];
 
 pub const KL_WEJSCIE_DOZWOLONE: &[&str] = &[
-    "gh", "docker", "podman", "ssh-add", "npm", "pnpm", "yarn", "vault", "op", "kubectl", "helm",
-    "gcloud", "aws", "az", "heroku", "vercel", "netlify", "wrangler", "flyctl", "doctl", "source",
-    ".",
+    "gh", "docker", "podman", "ssh-add", "npm", "pnpm", "yarn", "vault", "op", "kubectl", "helm", "gcloud", "aws",
+    "az", "heroku", "vercel", "netlify", "wrangler", "flyctl", "doctl", "source", ".",
 ];
 
-pub static KL_OPCJE: LazyLock<HashMap<&'static str, (&'static str, Vec<&'static str>)>> =
-    LazyLock::new(|| {
-        let mut m = HashMap::new();
-        let grep = (
-            "efmABCDd",
+pub static KL_OPCJE: LazyLock<HashMap<&'static str, (&'static str, Vec<&'static str>)>> = LazyLock::new(|| {
+    let mut m = HashMap::new();
+    let grep = (
+        "efmABCDd",
+        vec![
+            "--regexp",
+            "--file",
+            "--max-count",
+            "--after-context",
+            "--before-context",
+            "--context",
+            "--include",
+            "--exclude",
+            "--exclude-dir",
+            "--exclude-from",
+            "--label",
+            "--binary-files",
+            "--devices",
+            "--directories",
+        ],
+    );
+    m.insert("grep", grep.clone());
+    m.insert(
+        "rg",
+        (
+            "efgmtTABCjMrE",
             vec![
                 "--regexp",
                 "--file",
+                "--glob",
+                "--iglob",
+                "--type",
+                "--type-not",
                 "--max-count",
                 "--after-context",
                 "--before-context",
                 "--context",
-                "--include",
-                "--exclude",
-                "--exclude-dir",
-                "--exclude-from",
-                "--label",
-                "--binary-files",
-                "--devices",
-                "--directories",
+                "--threads",
+                "--max-columns",
+                "--replace",
+                "--max-depth",
+                "--ignore-file",
+                "--pre",
+                "--sort",
+                "--sortr",
+                "--encoding",
+                "--engine",
+                "--type-add",
+                "--max-filesize",
+                "--path-separator",
+                "--colors",
             ],
-        );
-        m.insert("grep", grep.clone());
-        m.insert(
-            "rg",
-            (
-                "efgmtTABCjMrE",
-                vec![
-                    "--regexp",
-                    "--file",
-                    "--glob",
-                    "--iglob",
-                    "--type",
-                    "--type-not",
-                    "--max-count",
-                    "--after-context",
-                    "--before-context",
-                    "--context",
-                    "--threads",
-                    "--max-columns",
-                    "--replace",
-                    "--max-depth",
-                    "--ignore-file",
-                    "--pre",
-                    "--sort",
-                    "--sortr",
-                    "--encoding",
-                    "--engine",
-                    "--type-add",
-                    "--max-filesize",
-                    "--path-separator",
-                    "--colors",
-                ],
-            ),
-        );
-        let ag = (
-            "GgABCm",
+        ),
+    );
+    let ag = (
+        "GgABCm",
+        vec![
+            "--ignore",
+            "--ignore-dir",
+            "--file-search-regex",
+            "--after",
+            "--before",
+            "--context",
+            "--max-count",
+            "--depth",
+        ],
+    );
+    m.insert("ag", ag.clone());
+    m.insert("sed", ("efl", vec!["--expression", "--file", "--line-length"]));
+    let awk = ("fvF", vec!["--file", "--assign", "--field-separator"]);
+    m.insert("awk", awk.clone());
+    m.insert("head", ("nc", vec!["--lines", "--bytes"]));
+    m.insert("tail", ("ncs", vec!["--lines", "--bytes", "--pid", "--sleep-interval"]));
+    m.insert(
+        "cut",
+        (
+            "bcdf",
             vec![
-                "--ignore",
-                "--ignore-dir",
-                "--file-search-regex",
-                "--after",
-                "--before",
-                "--context",
-                "--max-count",
-                "--depth",
+                "--bytes",
+                "--characters",
+                "--delimiter",
+                "--fields",
+                "--output-delimiter",
             ],
-        );
-        m.insert("ag", ag.clone());
-        m.insert("sed", ("efl", vec!["--expression", "--file", "--line-length"]));
-        let awk = ("fvF", vec!["--file", "--assign", "--field-separator"]);
-        m.insert("awk", awk.clone());
-        m.insert("head", ("nc", vec!["--lines", "--bytes"]));
-        m.insert(
-            "tail",
-            ("ncs", vec!["--lines", "--bytes", "--pid", "--sleep-interval"]),
-        );
-        m.insert(
-            "cut",
-            (
-                "bcdf",
-                vec![
-                    "--bytes",
-                    "--characters",
-                    "--delimiter",
-                    "--fields",
-                    "--output-delimiter",
-                ],
-            ),
-        );
-        m.insert(
-            "sort",
-            (
-                "kotST",
-                vec![
-                    "--key",
-                    "--output",
-                    "--field-separator",
-                    "--temporary-directory",
-                    "--buffer-size",
-                ],
-            ),
-        );
-        m.insert("jq", ("fL", vec!["--from-file", "--indent", "--arg", "--argjson"]));
-        m.insert("xxd", ("cglso", vec!["--cols", "--groupsize", "--len", "--seek"]));
-        m.insert("od", ("AjNtw", Vec::new()));
-        m.insert("base64", ("w", vec!["--wrap"]));
-        m.insert("strings", ("nt", vec!["--bytes", "--radix", "--encoding"]));
-        m.insert(
-            "diff",
-            (
-                "CUDLIFx",
-                vec![
-                    "--label",
-                    "--exclude",
-                    "--exclude-from",
-                    "--ignore-matching-lines",
-                ],
-            ),
-        );
-        m.insert(
-            "sqlite3",
-            ("", vec!["-cmd", "-separator", "-newline", "-nullvalue"]),
-        );
-        m.insert("egrep", grep.clone());
-        m.insert("fgrep", grep.clone());
-        m.insert("zgrep", grep.clone());
-        m.insert("rgrep", grep);
-        m.insert("ack", ag);
-        m.insert("gawk", awk.clone());
-        m.insert("mawk", awk.clone());
-        m.insert("nawk", awk);
-        m.insert("zcat", ("", Vec::new()));
-        m
-    });
+        ),
+    );
+    m.insert(
+        "sort",
+        (
+            "kotST",
+            vec![
+                "--key",
+                "--output",
+                "--field-separator",
+                "--temporary-directory",
+                "--buffer-size",
+            ],
+        ),
+    );
+    m.insert("jq", ("fL", vec!["--from-file", "--indent", "--arg", "--argjson"]));
+    m.insert("xxd", ("cglso", vec!["--cols", "--groupsize", "--len", "--seek"]));
+    m.insert("od", ("AjNtw", Vec::new()));
+    m.insert("base64", ("w", vec!["--wrap"]));
+    m.insert("strings", ("nt", vec!["--bytes", "--radix", "--encoding"]));
+    m.insert(
+        "diff",
+        (
+            "CUDLIFx",
+            vec!["--label", "--exclude", "--exclude-from", "--ignore-matching-lines"],
+        ),
+    );
+    m.insert("sqlite3", ("", vec!["-cmd", "-separator", "-newline", "-nullvalue"]));
+    m.insert("egrep", grep.clone());
+    m.insert("fgrep", grep.clone());
+    m.insert("zgrep", grep.clone());
+    m.insert("rgrep", grep);
+    m.insert("ack", ag);
+    m.insert("gawk", awk.clone());
+    m.insert("mawk", awk.clone());
+    m.insert("nawk", awk);
+    m.insert("zcat", ("", Vec::new()));
+    m
+});
 
 pub const KL_PY_CZYTA: &[&str] = &["read_text", "read_bytes"];
 pub const KL_PY_KOPIUJE: &[&str] = &["copy", "copy2", "copyfile", "copytree", "move"];
@@ -194,64 +179,49 @@ pub const KL_PY_CZYTA_PLIK: &[&str] = &[
 ];
 
 pub const WZOR_KL_OBCY_CZYTA: &str = r"readFileSync|readFile\b|createReadStream|Bun\.file|Deno\.read(?:Text)?File|File\.read|IO\.read|file_get_contents|fopen|slurp|copyFile|cpSync|\bopen\s*\(|File\.open|<\$?\w*>";
-pub static KL_OBCY_CZYTA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(WZOR_KL_OBCY_CZYTA).expect("wzór odczytu w obcym kodzie")
-});
+pub static KL_OBCY_CZYTA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(WZOR_KL_OBCY_CZYTA).expect("wzór odczytu w obcym kodzie"));
 pub const WZOR_KL_LITERAL: &str = r#"(['"`])([^'"`\n]{1,300}?)\1"#;
 
 // Stałe powłoki z sekcji kasowania (wiersze 1885-1889); do połączenia z `crate::kasowanie`.
 pub const MAX_ZAGNIEZDZEN: usize = 4;
 pub const POWLOKI: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "yash"];
-pub static PYTHON: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:python|pypy|py)(?:\d+(?:\.\d+)*)?w?(?:\n)?\z").expect("wzór Pythona")
-});
+pub static PYTHON: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:python|pypy|py)(?:\d+(?:\.\d+)*)?w?(?:\n)?\z").expect("wzór Pythona"));
 const JEZYKI_NODE: &[&str] = &["-e", "--eval", "-p", "--print"];
 const JEZYKI_BUN: &[&str] = &["-e", "--eval", "-p", "--print"];
 const JEZYKI_DENO: &[&str] = &["eval"];
 const JEZYKI_PERL: &[&str] = &["-e", "-E"];
 const JEZYKI_RUBY: &[&str] = &["-e"];
 const JEZYKI_PHP: &[&str] = &["-r"];
-pub static INNE_JEZYKI: LazyLock<HashMap<&'static str, &'static [&'static str]>> =
-    LazyLock::new(|| {
-        let mut m = HashMap::new();
-        m.insert("node", JEZYKI_NODE);
-        m.insert("bun", JEZYKI_BUN);
-        m.insert("deno", JEZYKI_DENO);
-        m.insert("perl", JEZYKI_PERL);
-        m.insert("ruby", JEZYKI_RUBY);
-        m.insert("php", JEZYKI_PHP);
-        m
-    });
+pub static INNE_JEZYKI: LazyLock<HashMap<&'static str, &'static [&'static str]>> = LazyLock::new(|| {
+    let mut m = HashMap::new();
+    m.insert("node", JEZYKI_NODE);
+    m.insert("bun", JEZYKI_BUN);
+    m.insert("deno", JEZYKI_DENO);
+    m.insert("perl", JEZYKI_PERL);
+    m.insert("ruby", JEZYKI_RUBY);
+    m.insert("php", JEZYKI_PHP);
+    m
+});
 
-static ADD_FILE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^\*\*\* Add File:\s*(.+?)\s*$").expect("wzór nagłówka Add File")
-});
-static SOCAT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^(?:FILE|OPEN|GOPEN|READLINE):([^,]+)").expect("wzór socat")
-});
-static CURL_URLENC: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^[^=@]*@([^\n]+)\n?\z").expect("wzór --data-urlencode")
-});
-static CURL_FORM: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^[^=]*=[@<]([^;]+)").expect("wzór -F")
-});
+static ADD_FILE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^\*\*\* Add File:\s*(.+?)\s*$").expect("wzór nagłówka Add File"));
+static SOCAT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^(?:FILE|OPEN|GOPEN|READLINE):([^,]+)").expect("wzór socat"));
+static CURL_URLENC: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[^=@]*@([^\n]+)\n?\z").expect("wzór --data-urlencode"));
+static CURL_FORM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[^=]*=[@<]([^;]+)").expect("wzór -F"));
 static CUT_ENV: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?:^|[\\/])(?:\.env(?:\.[\w.-]+)?|[^\\/]*\.env)(?:\n)?\z")
-        .expect("wzór nazw plików env")
+    Regex::new(r"(?:^|[\\/])(?:\.env(?:\.[\w.-]+)?|[^\\/]*\.env)(?:\n)?\z").expect("wzór nazw plików env")
 });
-static ZDALNY1: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[^/\\:]+:").expect("wzór zdalnej ścieżki"));
-static ZDALNY2: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[A-Za-z]:[\\/]").expect("wzór dysku Windows"));
-static TAR_TRYB: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[A-Za-z]+\z").expect("wzór trybu tar"));
-static FLAGA_C: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^-[a-zA-Z]*c\z").expect("wzór flagi -c"));
-static FLAGA_E: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^-[a-zA-Z]*[eE]\z").expect("wzór flagi -e"));
-static MEDIA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?:MEDIA:|file://)([^\s"'<>]+)"#).expect("wzór MEDIA/file")
-});
+static ZDALNY1: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[^/\\:]+:").expect("wzór zdalnej ścieżki"));
+static ZDALNY2: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z]:[\\/]").expect("wzór dysku Windows"));
+static TAR_TRYB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z]+\z").expect("wzór trybu tar"));
+static FLAGA_C: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^-[a-zA-Z]*c\z").expect("wzór flagi -c"));
+static FLAGA_E: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^-[a-zA-Z]*[eE]\z").expect("wzór flagi -e"));
+static MEDIA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?:MEDIA:|file://)([^\s"'<>]+)"#).expect("wzór MEDIA/file"));
 
 #[derive(Clone, Debug, Default)]
 pub struct Odczyt {
@@ -270,9 +240,8 @@ impl Odczyt {
     }
 }
 
-static MIEJSCA_KLUCZY: LazyLock<
-    Mutex<HashMap<(Vec<String>, Vec<String>), Arc<Mutex<Miejsca>>>>,
-> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static MIEJSCA_KLUCZY: LazyLock<Mutex<HashMap<(Vec<String>, Vec<String>), Arc<Mutex<Miejsca>>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn bez_powtorzen(lista: Vec<String>) -> Vec<String> {
     let mut wynik = Vec::new();
@@ -310,14 +279,11 @@ fn ma_odglob(s: &str) -> bool {
 }
 
 fn bez_koncowych_ukosnikow(s: &str) -> &str {
-    s.trim_end_matches(|c| c == '\\' || c == '/')
+    s.trim_end_matches(['\\', '/'])
 }
 
 fn ostatni_skladnik(s: &str) -> String {
-    s.rsplit(|c| c == '\\' || c == '/')
-        .next()
-        .unwrap_or("")
-        .to_owned()
+    s.rsplit(['\\', '/']).next().unwrap_or("").to_owned()
 }
 
 fn przytnij_wnetrze(t: &str, od: usize) -> String {
@@ -333,11 +299,7 @@ fn przytnij_wnetrze(t: &str, od: usize) -> String {
 fn wycinek<T: Clone>(v: &[T], od: usize, do_: usize) -> Vec<T> {
     let od = od.min(v.len());
     let do_ = do_.min(v.len());
-    if od >= do_ {
-        Vec::new()
-    } else {
-        v[od..do_].to_vec()
-    }
+    if od >= do_ { Vec::new() } else { v[od..do_].to_vec() }
 }
 
 fn zglos(wynik: &mut Vec<Odczyt>, kto: &str, miejsca: Vec<(String, String)>) {
@@ -365,11 +327,7 @@ fn podmien_home(s: &str, dom: &str) -> String {
     } else {
         return s.to_owned();
     };
-    if reszta.is_empty()
-        || reszta == "\n"
-        || reszta.starts_with('/')
-        || reszta.starts_with('\\')
-    {
+    if reszta.is_empty() || reszta == "\n" || reszta.starts_with('/') || reszta.starts_with('\\') {
         format!("{dom}{reszta}")
     } else {
         s.to_owned()
@@ -444,26 +402,27 @@ pub fn kl_poufne(
 ) -> Vec<(String, String)> {
     let mut wynik = Vec::new();
     let sciezki = kl_sciezki(arg, cwd, dom);
-    if sciezki.is_empty() {
-        if let Some(p) = arg.plaski().filter(|s| !s.is_empty()) {
-            let tekst = arg.tekst.as_deref().unwrap_or("");
-            if !ma_odglob(tekst) {
-                let nazwa = ostatni_skladnik(bez_koncowych_ukosnikow(&p));
-                if nazwa_poufna(&nazwa) {
-                    wynik.push((format!("plik {nazwa}"), p));
-                }
+    if sciezki.is_empty()
+        && let Some(p) = arg.plaski().filter(|s| !s.is_empty())
+    {
+        let tekst = arg.tekst.as_deref().unwrap_or("");
+        if !ma_odglob(tekst) {
+            let nazwa = ostatni_skladnik(bez_koncowych_ukosnikow(&p));
+            if nazwa_poufna(&nazwa) {
+                wynik.push((format!("plik {nazwa}"), p));
             }
         }
     }
     for s in sciezki {
         let mut opis = mk.poufna(&s).filter(|x| !x.is_empty());
-        if opis.is_none() && drzewo && Path::new(&s).is_dir() {
-            if let Some(w) = mk
+        if opis.is_none()
+            && drzewo
+            && Path::new(&s).is_dir()
+            && let Some(w) = mk
                 .zawiera(&s, ukryte, wyklucz, wyklucz_kat, tylko)
                 .filter(|x| !x.is_empty())
-            {
-                opis = Some(format!("{w} {DRZEWO}"));
-            }
+        {
+            opis = Some(format!("{w} {DRZEWO}"));
         }
         if let Some(opis) = opis {
             wynik.push((opis, s));
@@ -475,14 +434,13 @@ pub fn kl_poufne(
 pub fn kl_krotkie(teksty: &[Option<String>]) -> String {
     let mut wynik = String::new();
     for t in teksty {
-        if let Some(t) = t {
-            if !t.is_empty()
-                && t.starts_with('-')
-                && !t.starts_with("--")
-                && t.chars().count() > 1
-            {
-                wynik.push_str(&t[1..]);
-            }
+        if let Some(t) = t
+            && !t.is_empty()
+            && t.starts_with('-')
+            && !t.starts_with("--")
+            && t.chars().count() > 1
+        {
+            wynik.push_str(&t[1..]);
         }
     }
     wynik
@@ -501,11 +459,7 @@ pub fn kl_wartosci(argi: &[Arg], nazwy: &[&str]) -> Vec<String> {
                 if t.starts_with(pref.as_str()) {
                     wynik.push(t[pref.len()..].to_owned());
                 }
-            } else if n.chars().count() == 2
-                && t.starts_with(n)
-                && t.chars().count() > 2
-                && !t.starts_with("--")
-            {
+            } else if n.chars().count() == 2 && t.starts_with(n) && t.chars().count() > 2 && !t.starts_with("--") {
                 wynik.push(t.chars().skip(n.chars().count()).collect());
             }
         }
@@ -562,9 +516,7 @@ pub fn kl_terminal(
     let mut zmienne: Zmienne = HashMap::new();
     zmienne.insert("PWD".to_owned(), cwd.clone());
     let jedno_slowo = |slowo: &Slowo, wartosci: &[&str]| -> bool {
-        slowo.czesci.len() == 1
-            && slowo.czesci[0].0 == 'u'
-            && wartosci.contains(&slowo.czesci[0].1.as_str())
+        slowo.czesci.len() == 1 && slowo.czesci[0].0 == 'u' && wartosci.contains(&slowo.czesci[0].1.as_str())
     };
     for p in &polecenia {
         let mut slowa = p.slowa.clone();
@@ -579,10 +531,7 @@ pub fn kl_terminal(
             }
             przypisania.push(slowa.remove(0));
         }
-        while !slowa.is_empty()
-            && (jedno_slowo(&slowa[0], KLUCZOWE)
-                || jedno_slowo(&slowa[0], &["{", "}"][..]))
-        {
+        while !slowa.is_empty() && (jedno_slowo(&slowa[0], KLUCZOWE) || jedno_slowo(&slowa[0], &["{", "}"][..])) {
             if jedno_slowo(&slowa[0], NAGLOWKI) {
                 slowa.clear();
                 break;
@@ -604,8 +553,7 @@ pub fn kl_terminal(
                     let c1 = caps.get(1).unwrap();
                     let end = c0.end();
                     let plus = c0.as_str().ends_with("+=");
-                    let mut czesci: Vec<(char, String)> =
-                        vec![('u', surowy[end..].to_owned())];
+                    let mut czesci: Vec<(char, String)> = vec![('u', surowy[end..].to_owned())];
                     czesci.extend(s.czesci.iter().skip(1).cloned());
                     let reszta = Slowo { czesci };
                     let wartosc = if plus {
@@ -626,15 +574,7 @@ pub fn kl_terminal(
             let do_zm = do_zmiennej
                 || matches!(
                     prog.as_str(),
-                    "export"
-                        | "declare"
-                        | "local"
-                        | "readonly"
-                        | "typeset"
-                        | "env"
-                        | "eval"
-                        | "source"
-                        | "."
+                    "export" | "declare" | "local" | "readonly" | "typeset" | "env" | "eval" | "source" | "."
                 );
             for s in &slowa {
                 kl_podstawienia(s, cwd.as_deref(), dom, mk, wynik, gl, do_zm);
@@ -644,21 +584,9 @@ pub fn kl_terminal(
                 argi.extend(crate::powloka::argumenty(s, &zmienne, dom));
             }
             if nazwa_ok.is_some() {
-                kl_polecenie(
-                    &prog,
-                    &argi,
-                    p,
-                    cwd.as_deref(),
-                    dom,
-                    mk,
-                    wynik,
-                    gl,
-                    do_zmiennej,
-                );
+                kl_polecenie(&prog, &argi, p, cwd.as_deref(), dom, mk, wynik, gl, do_zmiennej);
             }
-            if matches!(prog.as_str(), "cd" | "pushd")
-                && matches!(p.lacznik.as_str(), "" | ";" | "&&" | "||" | "\n")
-            {
+            if matches!(prog.as_str(), "cd" | "pushd") && matches!(p.lacznik.as_str(), "" | ";" | "&&" | "||" | "\n") {
                 if argi.is_empty() {
                     cwd = crate::sciezki::realna(dom, None, false, None);
                 } else {
@@ -668,10 +596,7 @@ pub fn kl_terminal(
                     };
                 }
                 zmienne.insert("PWD".to_owned(), cwd.clone());
-            } else if matches!(
-                prog.as_str(),
-                "export" | "declare" | "typeset" | "local" | "readonly"
-            ) {
+            } else if matches!(prog.as_str(), "export" | "declare" | "typeset" | "local" | "readonly") {
                 for x in &argi {
                     let p_tekst = x.plaski().unwrap_or_default();
                     if let Some(caps) = PRZYPISANIE.captures(&p_tekst) {
@@ -679,11 +604,7 @@ pub fn kl_terminal(
                         let c1 = caps.get(1).unwrap();
                         let end = c0.end();
                         let plus = c0.as_str().ends_with("+=");
-                        let wartosc = if plus {
-                            None
-                        } else {
-                            Some(p_tekst[end..].to_owned())
-                        };
+                        let wartosc = if plus { None } else { Some(p_tekst[end..].to_owned()) };
                         zmienne.insert(c1.as_str().to_owned(), wartosc);
                     }
                 }
@@ -706,9 +627,7 @@ pub fn kl_terminal(
                 continue;
             }
             for x in crate::powloka::argumenty(cel, &zmienne, dom) {
-                for (miejsce, pokaz) in
-                    kl_poufne(&x, cwd.as_deref(), dom, mk, false, true, &[], &[], &[])
-                {
+                for (miejsce, pokaz) in kl_poufne(&x, cwd.as_deref(), dom, mk, false, true, &[], &[], &[]) {
                     let kto = system::py_strip(&format!("{} <", prog)).to_owned();
                     wynik.push(Odczyt {
                         program: kto,
@@ -747,61 +666,28 @@ pub fn kl_polecenie(
                 return;
             }
             if !t.starts_with("--") && t[1..].contains('c') {
-                if i + 1 < argi.len() {
-                    if let Some(kod) = argi[i + 1].plaski() {
-                        kl_terminal(
-                            &kod,
-                            cwd.as_deref(),
-                            dom,
-                            mk,
-                            wynik,
-                            gl + 1,
-                            do_zmiennej,
-                        );
-                    }
+                if i + 1 < argi.len()
+                    && let Some(kod) = argi[i + 1].plaski()
+                {
+                    kl_terminal(&kod, cwd.as_deref(), dom, mk, wynik, gl + 1, do_zmiennej);
                 }
                 return;
             }
         }
         for kod in crate::kasowanie::kod_z_wejscia(p) {
-            kl_terminal(
-                &kod,
-                cwd.as_deref(),
-                dom,
-                mk,
-                wynik,
-                gl + 1,
-                do_zmiennej,
-            );
+            kl_terminal(&kod, cwd.as_deref(), dom, mk, wynik, gl + 1, do_zmiennej);
         }
         return;
     }
     if prog == "eval" {
         if teksty.iter().all(|t| t.is_some()) {
             let czesci: Vec<&str> = teksty.iter().filter_map(|t| t.as_deref()).collect();
-            kl_terminal(
-                &czesci.join(" "),
-                cwd.as_deref(),
-                dom,
-                mk,
-                wynik,
-                gl + 1,
-                do_zmiennej,
-            );
+            kl_terminal(&czesci.join(" "), cwd.as_deref(), dom, mk, wynik, gl + 1, do_zmiennej);
         }
         return;
     }
     if PYTHON.is_match(&prog) || INNE_JEZYKI.contains_key(prog.as_str()) {
-        kl_interpreter(
-            &prog,
-            &argi,
-            p,
-            cwd.as_deref(),
-            dom,
-            mk,
-            wynik,
-            gl,
-        );
+        kl_interpreter(&prog, &argi, p, cwd.as_deref(), dom, mk, wynik, gl);
         return;
     }
     if prog == "git" {
@@ -809,59 +695,35 @@ pub fn kl_polecenie(
         return;
     }
     if prog == "gh" {
-        let auth_token = teksty.len() >= 2
-            && teksty[0].as_deref() == Some("auth")
-            && teksty[1].as_deref() == Some("token");
-        let auth_status = teksty.len() >= 2
-            && teksty[0].as_deref() == Some("auth")
-            && teksty[1].as_deref() == Some("status");
+        let auth_token =
+            teksty.len() >= 2 && teksty[0].as_deref() == Some("auth") && teksty[1].as_deref() == Some("token");
+        let auth_status =
+            teksty.len() >= 2 && teksty[0].as_deref() == Some("auth") && teksty[1].as_deref() == Some("status");
         let show_token = teksty
             .iter()
             .any(|t| matches!(t.as_deref(), Some("-t") | Some("--show-token")));
         if !do_zmiennej && (auth_token || (auth_status && show_token)) {
-            zglos(
-                wynik,
-                &prog,
-                vec![("token gh".to_owned(), "gh auth".to_owned())],
-            );
+            zglos(wynik, &prog, vec![("token gh".to_owned(), "gh auth".to_owned())]);
         } else if (!teksty.is_empty() && teksty[0].as_deref() == Some("gist"))
-            || (teksty.len() >= 2
-                && teksty[0].as_deref() == Some("release")
-                && teksty[1].as_deref() == Some("upload"))
+            || (teksty.len() >= 2 && teksty[0].as_deref() == Some("release") && teksty[1].as_deref() == Some("upload"))
         {
             let mut miejsca = Vec::new();
             for a in argi.iter().skip(1) {
                 let pl = a.plaski();
                 let s = pl.as_deref().filter(|s| !s.is_empty()).unwrap_or("-");
                 if !s.starts_with('-') {
-                    miejsca.extend(kl_poufne(
-                        a,
-                        cwd.as_deref(),
-                        dom,
-                        mk,
-                        false,
-                        true,
-                        &[],
-                        &[],
-                        &[],
-                    ));
+                    miejsca.extend(kl_poufne(a, cwd.as_deref(), dom, mk, false, true, &[], &[], &[]));
                 }
             }
             zglos(wynik, &prog, miejsca);
         }
         return;
     }
-    if prog == "secret-tool"
-        && teksty.first().and_then(|t| t.as_deref()) == Some("lookup")
-        && !do_zmiennej
-    {
+    if prog == "secret-tool" && teksty.first().and_then(|t| t.as_deref()) == Some("lookup") && !do_zmiennej {
         zglos(
             wynik,
             &prog,
-            vec![(
-                "pęk kluczy systemu".to_owned(),
-                "secret-tool lookup".to_owned(),
-            )],
+            vec![("pęk kluczy systemu".to_owned(), "secret-tool lookup".to_owned())],
         );
         return;
     }
@@ -870,18 +732,13 @@ pub fn kl_polecenie(
             .first()
             .and_then(|t| t.as_deref())
             .is_some_and(|t| !t.is_empty() && t.starts_with("find-"))
-        && teksty
-            .iter()
-            .any(|t| matches!(t.as_deref(), Some("-w") | Some("-g")))
+        && teksty.iter().any(|t| matches!(t.as_deref(), Some("-w") | Some("-g")))
         && !do_zmiennej
     {
         zglos(
             wynik,
             &prog,
-            vec![(
-                "pęk kluczy systemu".to_owned(),
-                "security find".to_owned(),
-            )],
+            vec![("pęk kluczy systemu".to_owned(), "security find".to_owned())],
         );
         return;
     }
@@ -896,10 +753,7 @@ pub fn kl_polecenie(
         zglos(
             wynik,
             &prog,
-            vec![(
-                "klucze gpg".to_owned(),
-                "gpg --export-secret-keys".to_owned(),
-            )],
+            vec![("klucze gpg".to_owned(), "gpg --export-secret-keys".to_owned())],
         );
         return;
     }
@@ -916,17 +770,7 @@ pub fn kl_polecenie(
             zglos(
                 wynik,
                 &prog,
-                kl_poufne(
-                    &arg,
-                    cwd.as_deref(),
-                    dom,
-                    mk,
-                    false,
-                    true,
-                    &[],
-                    &[],
-                    &[],
-                ),
+                kl_poufne(&arg, cwd.as_deref(), dom, mk, false, true, &[], &[], &[]),
             );
         }
         return;
@@ -934,29 +778,19 @@ pub fn kl_polecenie(
     if prog == "socat" {
         for t in &teksty {
             let s = t.as_deref().unwrap_or("");
-            if let Some(caps) = SOCAT.captures(s) {
-                if let Some(m) = caps.get(1) {
-                    let g = m.as_str().to_owned();
-                    let arg = Arg {
-                        tekst: Some(g.clone()),
-                        pokaz: g,
-                    };
-                    zglos(
-                        wynik,
-                        &prog,
-                        kl_poufne(
-                            &arg,
-                            cwd.as_deref(),
-                            dom,
-                            mk,
-                            false,
-                            true,
-                            &[],
-                            &[],
-                            &[],
-                        ),
-                    );
-                }
+            if let Some(caps) = SOCAT.captures(s)
+                && let Some(m) = caps.get(1)
+            {
+                let g = m.as_str().to_owned();
+                let arg = Arg {
+                    tekst: Some(g.clone()),
+                    pokaz: g,
+                };
+                zglos(
+                    wynik,
+                    &prog,
+                    kl_poufne(&arg, cwd.as_deref(), dom, mk, false, true, &[], &[], &[]),
+                );
             }
         }
         return;
@@ -972,14 +806,7 @@ pub fn kl_polecenie(
     }
 }
 
-pub fn kl_czytnik(
-    prog: &str,
-    argi: &[Arg],
-    cwd: Option<&str>,
-    dom: &str,
-    mk: &Miejsca,
-    wynik: &mut Vec<Odczyt>,
-) {
+pub fn kl_czytnik(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>) {
     let puste: &[&str] = &[];
     let (krotkie, dlugie): (&str, &[&str]) = match KL_OPCJE.get(prog) {
         Some((k, d)) => (*k, d.as_slice()),
@@ -1008,27 +835,23 @@ pub fn kl_czytnik(
         if !["e", "f", "--regexp", "--file"]
             .iter()
             .any(|k| wart.get(*k).is_some_and(|v| !v.is_empty()))
+            && !poz.is_empty()
         {
-            if !poz.is_empty() {
-                poz.remove(0);
-            }
+            poz.remove(0);
         }
         let rek = matches!(prog, "rgrep" | "rg" | "ag" | "ack")
             || litery.chars().any(|c| matches!(c, 'r' | 'R'))
-            || teksty.iter().any(|t| {
-                matches!(
-                    t.as_deref(),
-                    Some("--recursive") | Some("--dereference-recursive")
-                )
-            })
+            || teksty
+                .iter()
+                .any(|t| matches!(t.as_deref(), Some("--recursive") | Some("--dereference-recursive")))
             || kl_wartosci(argi, &["-d", "--directories"])
                 .iter()
                 .any(|t| t.as_str() == "recurse");
         if rek {
             let ukryte = !matches!(prog, "rg" | "ag")
-                || teksty.iter().any(|t| {
-                    matches!(t.as_deref(), Some("--hidden") | Some("--unrestricted"))
-                })
+                || teksty
+                    .iter()
+                    .any(|t| matches!(t.as_deref(), Some("--hidden") | Some("--unrestricted")))
                 || litery.contains('.')
                 || litery.contains("uu");
             let globy = kl_wartosci(argi, &["-g", "--glob", "--iglob"]);
@@ -1054,26 +877,12 @@ pub fn kl_czytnik(
                 tekst: Some(".".to_owned()),
                 pokaz: ".".to_owned(),
             }];
-            let lista: &[Arg] = if poz.is_empty() {
-                &domyslny[..]
-            } else {
-                &poz[..]
-            };
+            let lista: &[Arg] = if poz.is_empty() { &domyslny[..] } else { &poz[..] };
             for a in lista {
                 zglos(
                     wynik,
                     prog,
-                    kl_poufne(
-                        a,
-                        cwd,
-                        dom,
-                        mk,
-                        true,
-                        ukryte,
-                        &wyklucz,
-                        &wyklucz_kat,
-                        &tylko,
-                    ),
+                    kl_poufne(a, cwd, dom, mk, true, ukryte, &wyklucz, &wyklucz_kat, &tylko),
                 );
             }
             return;
@@ -1091,9 +900,7 @@ pub fn kl_czytnik(
             .and_then(|v| v.last());
         if separator.is_some_and(|a| a.plaski().is_some_and(|s| s.as_str() == "="))
             && pola.is_some_and(|a| a.plaski().is_some_and(|s| s.as_str() == "1"))
-            && poz
-                .iter()
-                .all(|a| CUT_ENV.is_match(&a.plaski().unwrap_or_default()))
+            && poz.iter().all(|a| CUT_ENV.is_match(&a.plaski().unwrap_or_default()))
         {
             return;
         }
@@ -1133,22 +940,11 @@ pub fn kl_czytnik(
         }
     }
     for a in poz {
-        zglos(
-            wynik,
-            prog,
-            kl_poufne(&a, cwd, dom, mk, false, true, &[], &[], &[]),
-        );
+        zglos(wynik, prog, kl_poufne(&a, cwd, dom, mk, false, true, &[], &[], &[]));
     }
 }
 
-pub fn kl_kopia(
-    prog: &str,
-    argi: &[Arg],
-    cwd: Option<&str>,
-    dom: &str,
-    mk: &Miejsca,
-    wynik: &mut Vec<Odczyt>,
-) {
+pub fn kl_kopia(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>) {
     let teksty: Vec<Option<String>> = argi.iter().map(|a| a.plaski()).collect();
     let litery = kl_krotkie(&teksty);
     let wyklucz = kl_wartosci(argi, &["--exclude"]);
@@ -1218,19 +1014,16 @@ pub fn kl_kopia(
         if !cele.is_empty()
             && cele.iter().all(|c| {
                 let pl = c.plaski();
-                !zdalny(pl.as_deref())
-                    && kl_sciezki(c, cwd, dom)
-                        .iter()
-                        .any(|s| mk.w_sejfie(s))
+                !zdalny(pl.as_deref()) && kl_sciezki(c, cwd, dom).iter().any(|s| mk.w_sejfie(s))
             })
         {
             return;
         }
         let rek = prog == "rclone"
             || litery.chars().any(|c| matches!(c, 'r' | 'R' | 'a'))
-            || teksty.iter().any(|t| {
-                matches!(t.as_deref(), Some("--recursive") | Some("--archive"))
-            });
+            || teksty
+                .iter()
+                .any(|t| matches!(t.as_deref(), Some("--recursive") | Some("--archive")));
         let lokalnie = !cele.is_empty()
             && prog != "scp"
             && cele.iter().all(|c| {
@@ -1242,21 +1035,9 @@ pub fn kl_kopia(
             if zdalny(pl.as_deref()) {
                 continue;
             }
-            let mut trafienia = kl_poufne(
-                a,
-                cwd,
-                dom,
-                mk,
-                rek,
-                true,
-                &wyklucz,
-                &wyklucz,
-                &[],
-            );
+            let mut trafienia = kl_poufne(a, cwd, dom, mk, rek, true, &wyklucz, &wyklucz, &[]);
             if lokalnie {
-                trafienia.retain(|(miejsce, _)| {
-                    !(miejsce.starts_with("plik ") && miejsce.ends_with(DRZEWO))
-                });
+                trafienia.retain(|(miejsce, _)| !(miejsce.starts_with("plik ") && miejsce.ends_with(DRZEWO)));
             }
             zglos(wynik, prog, trafienia);
         }
@@ -1280,10 +1061,7 @@ pub fn kl_kopia(
         );
         let mut tryb = litery.clone();
         let p0_plaski = poz.first().and_then(|a| a.plaski());
-        let t0 = teksty
-            .first()
-            .and_then(|t| t.as_deref())
-            .unwrap_or("");
+        let t0 = teksty.first().and_then(|t| t.as_deref()).unwrap_or("");
         if !poz.is_empty()
             && p0_plaski
                 .as_deref()
@@ -1301,12 +1079,9 @@ pub fn kl_kopia(
             };
         }
         if !tryb.chars().any(|c| matches!(c, 'c' | 'r' | 'u'))
-            && !teksty.iter().any(|t| {
-                matches!(
-                    t.as_deref(),
-                    Some("--create") | Some("--append") | Some("--update")
-                )
-            })
+            && !teksty
+                .iter()
+                .any(|t| matches!(t.as_deref(), Some("--create") | Some("--append") | Some("--update")))
         {
             return;
         }
@@ -1320,27 +1095,17 @@ pub fn kl_kopia(
         }
         for c in &katalogi {
             let sc = crate::powloka::sciezki_arg(c, cwd, dom);
-            if let Some(v) = sc {
-                if v.len() == 1 {
-                    baza = Some(v[0].clone());
-                }
+            if let Some(v) = sc
+                && v.len() == 1
+            {
+                baza = Some(v[0].clone());
             }
         }
         for a in &poz {
             zglos(
                 wynik,
                 prog,
-                kl_poufne(
-                    a,
-                    baza.as_deref(),
-                    dom,
-                    mk,
-                    true,
-                    true,
-                    &wyklucz,
-                    &wyklucz,
-                    &[],
-                ),
+                kl_poufne(a, baza.as_deref(), dom, mk, true, true, &wyklucz, &wyklucz, &[]),
             );
         }
         return;
@@ -1355,66 +1120,40 @@ pub fn kl_kopia(
         } else {
             poz[skip..].to_vec()
         };
-        let rek = prog != "zip"
-            || litery.contains('r')
-            || teksty
-                .iter()
-                .any(|t| t.as_deref() == Some("--recurse-paths"));
+        let rek =
+            prog != "zip" || litery.contains('r') || teksty.iter().any(|t| t.as_deref() == Some("--recurse-paths"));
         for a in &poz {
-            zglos(
-                wynik,
-                prog,
-                kl_poufne(a, cwd, dom, mk, rek, true, &wykl, &wykl, &[]),
-            );
+            zglos(wynik, prog, kl_poufne(a, cwd, dom, mk, rek, true, &wykl, &wykl, &[]));
         }
         return;
     }
-    let (poz, _, _) = crate::powloka::opcje(
-        argi,
-        if prog == "gzip" { "S" } else { "" },
-        &["--suffix"],
-    );
+    let (poz, _, _) = crate::powloka::opcje(argi, if prog == "gzip" { "S" } else { "" }, &["--suffix"]);
     for a in &poz {
-        zglos(
-            wynik,
-            prog,
-            kl_poufne(a, cwd, dom, mk, false, true, &[], &[], &[]),
-        );
+        zglos(wynik, prog, kl_poufne(a, cwd, dom, mk, false, true, &[], &[], &[]));
     }
 }
 
-pub fn kl_curl(
-    argi: &[Arg],
-    cwd: Option<&str>,
-    dom: &str,
-    mk: &Miejsca,
-    wynik: &mut Vec<Odczyt>,
-) {
+pub fn kl_curl(argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>) {
     let mut pliki: Vec<String> = Vec::new();
-    for v in kl_wartosci(
-        argi,
-        &["-d", "--data", "--data-binary", "--data-ascii", "--json"],
-    ) {
+    for v in kl_wartosci(argi, &["-d", "--data", "--data-binary", "--data-ascii", "--json"]) {
         if v.starts_with('@') && v.as_str() != "@-" {
             pliki.push(v[1..].to_owned());
         }
     }
     for v in kl_wartosci(argi, &["--data-urlencode"]) {
-        if let Some(caps) = CURL_URLENC.captures(&v) {
-            if let Some(m) = caps.get(1) {
-                if m.as_str() != "-" {
-                    pliki.push(m.as_str().to_owned());
-                }
-            }
+        if let Some(caps) = CURL_URLENC.captures(&v)
+            && let Some(m) = caps.get(1)
+            && m.as_str() != "-"
+        {
+            pliki.push(m.as_str().to_owned());
         }
     }
     for v in kl_wartosci(argi, &["-F", "--form"]) {
-        if let Some(caps) = CURL_FORM.captures(&v) {
-            if let Some(m) = caps.get(1) {
-                if m.as_str() != "-" {
-                    pliki.push(m.as_str().to_owned());
-                }
-            }
+        if let Some(caps) = CURL_FORM.captures(&v)
+            && let Some(m) = caps.get(1)
+            && m.as_str() != "-"
+        {
+            pliki.push(m.as_str().to_owned());
         }
     }
     for v in kl_wartosci(argi, &["-T", "--upload-file"]) {
@@ -1427,21 +1166,11 @@ pub fn kl_curl(
             tekst: Some(p.clone()),
             pokaz: p,
         };
-        zglos(
-            wynik,
-            "curl",
-            kl_poufne(&arg, cwd, dom, mk, false, true, &[], &[], &[]),
-        );
+        zglos(wynik, "curl", kl_poufne(&arg, cwd, dom, mk, false, true, &[], &[], &[]));
     }
 }
 
-pub fn kl_git(
-    argi: &[Arg],
-    cwd: Option<&str>,
-    dom: &str,
-    mk: &Miejsca,
-    wynik: &mut Vec<Odczyt>,
-) {
+pub fn kl_git(argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>) {
     let mut cwd: Option<String> = cwd.map(str::to_owned);
     let mut i = 0usize;
     while i < argi.len() {
@@ -1449,11 +1178,7 @@ pub fn kl_git(
         let t_str = t.as_deref();
         if matches!(
             t_str,
-            Some("-C")
-                | Some("-c")
-                | Some("--git-dir")
-                | Some("--work-tree")
-                | Some("--namespace")
+            Some("-C") | Some("-c") | Some("--git-dir") | Some("--work-tree") | Some("--namespace")
         ) {
             if t_str == Some("-C") && i + 1 < argi.len() {
                 cwd = match crate::powloka::sciezki_arg(&argi[i + 1], cwd.as_deref(), dom) {
@@ -1487,10 +1212,7 @@ pub fn kl_git(
         zglos(
             wynik,
             "git",
-            vec![(
-                "dane logowania git".to_owned(),
-                format!("git {}", pod_s.unwrap_or("")),
-            )],
+            vec![("dane logowania git".to_owned(), format!("git {}", pod_s.unwrap_or("")))],
         );
         return;
     }
@@ -1519,16 +1241,10 @@ pub fn kl_git(
             continue;
         }
         if t.contains(':')
-            && matches!(
-                pod_s,
-                Some("show") | Some("cat-file") | Some("diff") | Some("archive")
-            )
+            && matches!(pod_s, Some("show") | Some("cat-file") | Some("diff") | Some("archive"))
             && !ZDALNY2.is_match(&t)
         {
-            let sciezka = t
-                .split_once(':')
-                .map(|(_, b)| b.to_owned())
-                .unwrap_or_default();
+            let sciezka = t.split_once(':').map(|(_, b)| b.to_owned()).unwrap_or_default();
             let nazwa = ostatni_skladnik(bez_koncowych_ukosnikow(&sciezka));
             let r = if !sciezka.is_empty() {
                 crate::sciezki::realna(&sciezka, cwd.as_deref(), true, Some(dom))
@@ -1555,14 +1271,7 @@ pub fn kl_git(
     }
 }
 
-pub fn kl_find(
-    argi: &[Arg],
-    cwd: Option<&str>,
-    dom: &str,
-    mk: &Miejsca,
-    wynik: &mut Vec<Odczyt>,
-    do_zmiennej: bool,
-) {
+pub fn kl_find(argi: &[Arg], cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>, do_zmiennej: bool) {
     let teksty: Vec<Option<String>> = argi.iter().map(|a| a.plaski()).collect();
     let mut i = 0usize;
     while i < teksty.len() {
@@ -1588,10 +1297,7 @@ pub fn kl_find(
     let mut j = i;
     while j < teksty.len() {
         let t = teksty[j].as_deref();
-        if matches!(t, Some("-name") | Some("-iname"))
-            && j + 1 < teksty.len()
-            && teksty[j + 1].is_some()
-        {
+        if matches!(t, Some("-name") | Some("-iname")) && j + 1 < teksty.len() && teksty[j + 1].is_some() {
             let neg = j > 0 && matches!(teksty[j - 1].as_deref(), Some("!") | Some("-not"));
             let wartosc = teksty[j + 1].clone().unwrap();
             if neg {
@@ -1602,16 +1308,9 @@ pub fn kl_find(
             j += 2;
             continue;
         }
-        if matches!(t, Some("-exec") | Some("-execdir") | Some("-ok") | Some("-okdir"))
-            && j + 1 < teksty.len()
-        {
+        if matches!(t, Some("-exec") | Some("-execdir") | Some("-ok") | Some("-okdir")) && j + 1 < teksty.len() {
             let mut k = j + 1;
-            while k < teksty.len()
-                && !matches!(
-                    teksty[k].as_deref(),
-                    Some(";") | Some("+") | Some("\\;")
-                )
-            {
+            while k < teksty.len() && !matches!(teksty[k].as_deref(), Some(";") | Some("+") | Some("\\;")) {
                 k += 1;
             }
             if let Some(p1) = teksty[j + 1].as_deref() {
@@ -1638,9 +1337,7 @@ pub fn kl_find(
         {
             continue;
         }
-        if KL_KOPIUJACE.contains(&prog.as_str())
-            || (KL_WYPISUJACE.contains(&prog.as_str()) && !do_zmiennej)
-        {
+        if KL_KOPIUJACE.contains(&prog.as_str()) || (KL_WYPISUJACE.contains(&prog.as_str()) && !do_zmiennej) {
             for a in &korzenie {
                 zglos(
                     wynik,
@@ -1670,7 +1367,7 @@ pub fn kl_interpreter(
         &["-c"][..]
     } else {
         match INNE_JEZYKI.get(prog) {
-            Some(f) => *f,
+            Some(f) => f,
             None => puste,
         }
     };
@@ -1704,17 +1401,7 @@ pub fn kl_interpreter(
             let pl = a.plaski();
             let s = pl.as_deref().filter(|s| !s.is_empty()).unwrap_or("-");
             if !s.starts_with('-') {
-                miejsca.extend(kl_poufne(
-                    a,
-                    cwd,
-                    dom,
-                    mk,
-                    false,
-                    true,
-                    &[],
-                    &[],
-                    &[],
-                ));
+                miejsca.extend(kl_poufne(a, cwd, dom, mk, false, true, &[], &[], &[]));
             }
         }
         zglos(wynik, prog, miejsca);
@@ -1730,25 +1417,17 @@ pub fn kl_interpreter(
     }
 }
 
-pub fn kl_literal_poufny(
-    tekst: &str,
-    cwd: Option<&str>,
-    dom: &str,
-    mk: &Miejsca,
-) -> Option<(String, String)> {
+pub fn kl_literal_poufny(tekst: &str, cwd: Option<&str>, dom: &str, mk: &Miejsca) -> Option<(String, String)> {
     let t = system::py_strip(tekst);
     if t.is_empty() || t.chars().count() > 300 || t.contains('\n') {
         return None;
     }
     let nazwa = ostatni_skladnik(bez_koncowych_ukosnikow(t));
-    if t.contains('\\') || t.contains('/') || t.starts_with('~') || t.starts_with('.') {
-        if let Some(r) =
-            crate::sciezki::realna(t, cwd, true, Some(dom)).filter(|x| !x.is_empty())
-        {
-            if let Some(opis) = mk.poufna(&r).filter(|x| !x.is_empty()) {
-                return Some((opis, r));
-            }
-        }
+    if (t.contains('\\') || t.contains('/') || t.starts_with('~') || t.starts_with('.'))
+        && let Some(r) = crate::sciezki::realna(t, cwd, true, Some(dom)).filter(|x| !x.is_empty())
+        && let Some(opis) = mk.poufna(&r).filter(|x| !x.is_empty())
+    {
+        return Some((opis, r));
     }
     if nazwa_poufna(&nazwa) {
         return Some((format!("plik {nazwa}"), t.to_owned()));
@@ -1756,14 +1435,7 @@ pub fn kl_literal_poufny(
     None
 }
 
-pub fn kl_obcy(
-    kod: &str,
-    prog: &str,
-    cwd: Option<&str>,
-    dom: &str,
-    mk: &Miejsca,
-    wynik: &mut Vec<Odczyt>,
-) {
+pub fn kl_obcy(kod: &str, prog: &str, cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>) {
     if !KL_OBCY_CZYTA.is_match(kod) {
         return;
     }
@@ -1779,12 +1451,7 @@ pub fn kl_obcy(
     }
 }
 
-pub fn kl_narzedzie(
-    tool_name: &str,
-    args: &Value,
-    task_id: &str,
-    mk: &Miejsca,
-) -> Vec<Odczyt> {
+pub fn kl_narzedzie(tool_name: &str, args: &Value, task_id: &str, mk: &Miejsca) -> Vec<Odczyt> {
     let mut wynik: Vec<Odczyt> = Vec::new();
     let dom = crate::kontekst::dom();
     if matches!(tool_name, "read_file" | "search_files" | "patch") {
@@ -1837,32 +1504,19 @@ pub fn kl_narzedzie(
                 if tylko_nazwy {
                     continue;
                 }
-                if opis.is_none() {
-                    if let Some(rr) = r.as_deref().filter(|x| !x.is_empty()) {
-                        if Path::new(rr).is_dir() {
-                            let glob_ =
-                                system::py_strip(&wartosc_lub(args.get("file_glob"), ""))
-                                    .to_owned();
-                            let tylko: Vec<String> = if glob_.is_empty() {
-                                Vec::new()
-                            } else {
-                                vec![glob_]
-                            };
-                            if let Some(w) = mk
-                                .zawiera(rr, false, &[], &[], &tylko)
-                                .filter(|x| !x.is_empty())
-                            {
-                                opis = Some(format!("{w} {DRZEWO}"));
-                            }
-                        }
+                if opis.is_none()
+                    && let Some(rr) = r.as_deref().filter(|x| !x.is_empty())
+                    && Path::new(rr).is_dir()
+                {
+                    let glob_ = system::py_strip(&wartosc_lub(args.get("file_glob"), "")).to_owned();
+                    let tylko: Vec<String> = if glob_.is_empty() { Vec::new() } else { vec![glob_] };
+                    if let Some(w) = mk.zawiera(rr, false, &[], &[], &tylko).filter(|x| !x.is_empty()) {
+                        opis = Some(format!("{w} {DRZEWO}"));
                     }
                 }
             }
             if let Some(opis) = opis.filter(|x| !x.is_empty()) {
-                let pokaz = r
-                    .clone()
-                    .filter(|x| !x.is_empty())
-                    .unwrap_or_else(|| s.clone());
+                let pokaz = r.clone().filter(|x| !x.is_empty()).unwrap_or_else(|| s.clone());
                 wynik.push(Odczyt {
                     program: tool_name.to_owned(),
                     miejsce: opis,
@@ -1870,36 +1524,28 @@ pub fn kl_narzedzie(
                 });
             }
         }
-    } else if tool_name == "terminal"
-        && args.get("command").is_some_and(|v| v.is_string())
-    {
+    } else if tool_name == "terminal" && args.get("command").is_some_and(|v| v.is_string()) {
         if let Some(cmd) = args.get("command").and_then(|v| v.as_str()) {
             let mut baza = crate::kontekst::baza(task_id);
-            if let Some(wd) = args.get("workdir").and_then(|v| v.as_str()) {
-                if !system::py_strip(wd).is_empty() {
-                    baza = crate::sciezki::realna(wd, baza.as_deref(), false, None);
-                }
+            if let Some(wd) = args.get("workdir").and_then(|v| v.as_str())
+                && !system::py_strip(wd).is_empty()
+            {
+                baza = crate::sciezki::realna(wd, baza.as_deref(), false, None);
             }
             kl_terminal(cmd, baza.as_deref(), &dom, mk, &mut wynik, 0, false);
         }
-    } else if KOD_PYTHONA.contains(&tool_name)
-        && args.get("code").is_some_and(|v| v.is_string())
-    {
+    } else if KOD_PYTHONA.contains(&tool_name) && args.get("code").is_some_and(|v| v.is_string()) {
         if let Some(code) = args.get("code").and_then(|v| v.as_str()) {
             let baza = crate::kontekst::baza(task_id);
             crate::python::kl_python(code, baza.as_deref(), &dom, mk, &mut wynik, 0, tool_name);
         }
     } else if tool_name == "process_manage"
         && args.get("data").is_some_and(|v| v.is_string())
+        && let Some(data) = args.get("data").and_then(|v| v.as_str())
     {
-        if let Some(data) = args.get("data").and_then(|v| v.as_str()) {
-            kl_terminal(data, None, &dom, mk, &mut wynik, 0, false);
-        }
+        kl_terminal(data, None, &dom, mk, &mut wynik, 0, false);
     }
-    let tekst = if tool_name == "send_message"
-        || tool_name.contains("browser")
-        || tool_name.contains("navigate")
-    {
+    let tekst = if tool_name == "send_message" || tool_name.contains("browser") || tool_name.contains("navigate") {
         dumps(args, false, false, None)
     } else {
         String::new()
@@ -1910,14 +1556,14 @@ pub fn kl_narzedzie(
                 let kandydat = m.as_str().replace("\\\\", "\\");
                 let baza = crate::kontekst::baza(task_id);
                 let r = crate::sciezki::realna(&kandydat, baza.as_deref(), false, None);
-                if let Some(rr) = r.as_deref().filter(|x| !x.is_empty()) {
-                    if let Some(opis) = mk.poufna(rr).filter(|x| !x.is_empty()) {
-                        wynik.push(Odczyt {
-                            program: tool_name.to_owned(),
-                            miejsce: opis,
-                            pokaz: rr.to_owned(),
-                        });
-                    }
+                if let Some(rr) = r.as_deref().filter(|x| !x.is_empty())
+                    && let Some(opis) = mk.poufna(rr).filter(|x| !x.is_empty())
+                {
+                    wynik.push(Odczyt {
+                        program: tool_name.to_owned(),
+                        miejsce: opis,
+                        pokaz: rr.to_owned(),
+                    });
                 }
             }
         }
@@ -1928,11 +1574,18 @@ pub fn kl_narzedzie(
 pub fn straznik_kluczy(tool_name: &str, args: &Value, task_id: &str) -> Option<Value> {
     let mk = miejsca_kluczy();
     let guard = mk.lock().unwrap_or_else(|e| e.into_inner());
-    let odczyty = kl_narzedzie(tool_name, args, task_id, &*guard);
+    let odczyty = kl_narzedzie(tool_name, args, task_id, &guard);
     if odczyty.is_empty() {
         return None;
     }
     let o = &odczyty[0];
+    crate::wywolaj(
+        "warning",
+        serde_json::json!([format!(
+            "jarvo-zgody: zablokowany odczyt klucza ({tool_name}, {}, {})",
+            o.program, o.miejsce
+        )]),
+    );
     let rada = if o.miejsce.ends_with(DRZEWO) {
         format!(
             "wyklucz to miejsce z polecenia (np. `--exclude=.env`, `--exclude-dir`, `file_glob` albo rg, który pomija pliki ukryte) albo {RADA_KLUCZA}"

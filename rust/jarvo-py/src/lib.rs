@@ -64,6 +64,7 @@ mod tesseract;
 mod venvy;
 mod wiedza_cli;
 mod wspolne;
+mod wtyczki;
 mod zmiany_hosta;
 
 /// Moduły Jarva i narzędzi floty dostępne z Pythona.

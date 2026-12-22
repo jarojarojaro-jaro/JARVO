@@ -61,7 +61,7 @@ pub const URZADZENIA_PUSTE: [&str; 6] = [
 ];
 
 fn zawiera(lista: &[&str], s: &str) -> bool {
-    lista.iter().any(|x| *x == s)
+    lista.contains(&s)
 }
 
 pub fn urzadzenie_puste(s: &str) -> bool {
@@ -185,9 +185,7 @@ pub fn realna(surowa: &str, baza: Option<&str>, powloka: bool, dom: Option<&str>
         };
         s = nowe;
     } else if s.starts_with('~') {
-        let rozwiniete = system::rozwin_dom_os(OsStr::new(&s))
-            .to_string_lossy()
-            .into_owned();
+        let rozwiniete = system::rozwin_dom_os(OsStr::new(&s)).to_string_lossy().into_owned();
         if rozwiniete.starts_with('~') {
             return None;
         }
@@ -229,7 +227,7 @@ pub fn skladnik(s: &str) -> String {
     let mut s = s;
     if WINDOWS {
         let przed = s.split(':').next().unwrap_or(s);
-        let obciete = przed.trim_end_matches(|c| c == ' ' || c == '.');
+        let obciete = przed.trim_end_matches([' ', '.']);
         if !obciete.is_empty() {
             s = obciete;
         }
@@ -248,11 +246,7 @@ fn nt_splitdrive_tail(p: &str) -> &str {
     let b = normp.as_slice();
     if b.first() == Some(&b'\\') {
         if b.get(1) == Some(&b'\\') {
-            let unc = b.len() >= 8
-                && b[..8]
-                    .iter()
-                    .map(|&x| x.to_ascii_uppercase())
-                    .eq(*b"\\\\?\\UNC\\");
+            let unc = b.len() >= 8 && b[..8].iter().map(|&x| x.to_ascii_uppercase()).eq(*b"\\\\?\\UNC\\");
             let start = if unc { 8 } else { 2 };
             let Some(i) = znajdz_sep_nt(b, start) else {
                 return "";
@@ -281,10 +275,7 @@ pub fn skladniki(k: &str, korzen: Option<&str>) -> Vec<String> {
             }
         }
     };
-    rel.split(|c| c == '\\' || c == '/')
-        .filter(|c| !c.is_empty())
-        .map(skladnik)
-        .collect()
+    rel.split(['\\', '/']).filter(|c| !c.is_empty()).map(skladnik).collect()
 }
 
 /// Folder startu, który nie może być „projektem”: korzeń dysku, katalog domowy i jego przodkowie.
@@ -293,9 +284,7 @@ pub fn zbyt_szeroki(k: &str) -> bool {
         return true;
     }
     let domy = [
-        system::rozwin_dom_os(OsStr::new("~"))
-            .to_string_lossy()
-            .into_owned(),
+        system::rozwin_dom_os(OsStr::new("~")).to_string_lossy().into_owned(),
         std::env::var("USERPROFILE").unwrap_or_default(),
         std::env::var("HOME").unwrap_or_default(),
     ];
@@ -410,14 +399,14 @@ pub fn k_realny<P: TekstKlucza + ?Sized>(p: &P) -> Option<String> {
 }
 
 fn k_realny_opcja(p: Option<&str>) -> Option<String> {
-    p.filter(|s| !s.is_empty()).and_then(|s| k_realny(s))
+    p.filter(|s| !s.is_empty()).and_then(k_realny)
 }
 
 pub fn folder_projektu(karta: Option<&str>) -> Option<String> {
-    if let Some(k) = karta {
-        if !k.is_empty() {
-            return Some(k.to_owned());
-        }
+    if let Some(k) = karta
+        && !k.is_empty()
+    {
+        return Some(k.to_owned());
     }
     let z_startu = crate::kontekst::start("folder");
     let f = if z_startu.is_empty() {
@@ -445,9 +434,7 @@ fn dedup_sciezek(lista: Vec<PathBuf>) -> Vec<PathBuf> {
     for p in lista {
         let tekst = tekst_sciezki(&p);
         let k = if WINDOWS {
-            system::normcase(OsStr::new(&tekst))
-                .to_string_lossy()
-                .into_owned()
+            system::normcase(OsStr::new(&tekst)).to_string_lossy().into_owned()
         } else {
             tekst
         };
@@ -460,10 +447,10 @@ fn dedup_sciezek(lista: Vec<PathBuf>) -> Vec<PathBuf> {
 }
 
 fn dodaj_do_listy(lista: &mut Vec<String>, wartosc: Option<String>) {
-    if let Some(k) = wartosc {
-        if !k.is_empty() {
-            lista.push(k);
-        }
+    if let Some(k) = wartosc
+        && !k.is_empty()
+    {
+        lista.push(k);
     }
 }
 
@@ -504,22 +491,14 @@ pub fn miejsca(tryb: &str, bez_czl: Option<&str>, yolo: bool) -> Miejsca {
         let ws_msys = if WINDOWS { z_msys(ws) } else { ws.to_owned() };
         if system::isabs(OsStr::new(&ws_msys)) {
             m.karta = realna(ws, None, false, None);
-            m.karta_k = m
-                .karta
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .map(klucz);
+            m.karta_k = m.karta.as_deref().filter(|s| !s.is_empty()).map(klucz);
         }
     }
     let task_raw = std::env::var("HERMES_KANBAN_TASK").unwrap_or_default();
     let pracownik = !system::py_strip(&task_raw).is_empty();
     let karta_arg = if pracownik { m.karta.as_deref() } else { None };
     m.folder = folder_projektu(karta_arg);
-    m.folder_k = m
-        .folder
-        .as_deref()
-        .filter(|s| !s.is_empty())
-        .map(klucz);
+    m.folder_k = m.folder.as_deref().filter(|s| !s.is_empty()).map(klucz);
 
     let wiedza_default = tekst_sciezki(&zlacz_wiele(&root, &["jarvo", "knowledge"]));
     m.wiedza = std::env::var("JARVO_KNOWLEDGE_DIR")
@@ -536,24 +515,19 @@ pub fn miejsca(tryb: &str, bez_czl: Option<&str>, yolo: bool) -> Miejsca {
     let misje_k = k_realny(&m.misje);
     let mut robocze: Vec<String> = Vec::new();
     let workspaces_k = k_realny(&zlacz_wiele(&root, &["jarvo", "workspaces"]));
-    for opt in [
-        workspaces_k,
-        wiedza_k.clone(),
-        misje_k.clone(),
-        m.karta_k.clone(),
-    ] {
+    for opt in [workspaces_k, wiedza_k.clone(), misje_k.clone(), m.karta_k.clone()] {
         dodaj_do_listy(&mut robocze, opt);
     }
 
     let profiles_dir = zlacz(&root, "profiles");
     let mut profile: Vec<PathBuf> = vec![root.clone(), home.clone()];
-    if profiles_dir.is_dir() {
-        if let Ok(entries) = std::fs::read_dir(&profiles_dir) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                if p.is_dir() {
-                    profile.push(system::pathlib(p.as_os_str()));
-                }
+    if profiles_dir.is_dir()
+        && let Ok(entries) = std::fs::read_dir(&profiles_dir)
+    {
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                profile.push(system::pathlib(p.as_os_str()));
             }
         }
     }
@@ -590,16 +564,8 @@ pub fn miejsca(tryb: &str, bez_czl: Option<&str>, yolo: bool) -> Miejsca {
             dodaj_flote(&mut flota, k_realny(&zlacz(jr, n)), "program Jarva");
         }
     }
-    dodaj_flote(
-        &mut flota,
-        k_realny_opcja(env_hermes_src.as_deref()),
-        "kod Hermesa",
-    );
-    dodaj_flote(
-        &mut flota,
-        k_realny_opcja(env_jarvo_repo.as_deref()),
-        "kod Jarva",
-    );
+    dodaj_flote(&mut flota, k_realny_opcja(env_hermes_src.as_deref()), "kod Hermesa");
+    dodaj_flote(&mut flota, k_realny_opcja(env_jarvo_repo.as_deref()), "kod Jarva");
     let here_k = k_realny(&here);
     dodaj_flote(&mut flota, here_k.clone(), "kod wtyczki zgód");
     m.flota = flota;
@@ -628,12 +594,7 @@ pub fn miejsca(tryb: &str, bez_czl: Option<&str>, yolo: bool) -> Miejsca {
         m.dozwolone = dozwolone;
     } else {
         let mut dozwolone: Vec<String> = Vec::new();
-        for opt in [
-            m.folder_k.clone(),
-            m.karta_k.clone(),
-            wiedza_k,
-            misje_k,
-        ] {
+        for opt in [m.folder_k.clone(), m.karta_k.clone(), wiedza_k, misje_k] {
             dodaj_do_listy(&mut dozwolone, opt);
         }
         m.dozwolone = dozwolone;
@@ -655,11 +616,7 @@ pub fn pokaz(p: &str, limit: usize) -> String {
         let reszta: String = s.chars().skip(1).collect();
         return format!("…{reszta}");
     }
-    let start = if limit == 1 {
-        0
-    } else {
-        n.saturating_sub(limit - 1)
-    };
+    let start = if limit == 1 { 0 } else { n.saturating_sub(limit - 1) };
     let reszta: String = s.chars().skip(start).collect();
     format!("…{reszta}")
 }
@@ -680,12 +637,7 @@ pub fn poczatek(tekst: &str, limit: usize) -> String {
     format!("{poczatek}…")
 }
 
-fn nowy_werdykt(
-    rodzaj: &str,
-    sciezka: String,
-    powod: impl Into<String>,
-    zawsze: bool,
-) -> Werdykt {
+fn nowy_werdykt(rodzaj: &str, sciezka: String, powod: impl Into<String>, zawsze: bool) -> Werdykt {
     Werdykt {
         rodzaj: rodzaj.to_owned(),
         sciezka,
@@ -695,32 +647,16 @@ fn nowy_werdykt(
 }
 
 /// Werdykt dla jednej ścieżki zapisu (plikowe = write_file/patch, inaczej cel polecenia terminala).
-pub fn ocen_sciezke(
-    realna: Option<&str>,
-    surowa: &str,
-    m: &Miejsca,
-    plikowe: bool,
-    task_id: &str,
-) -> Werdykt {
+pub fn ocen_sciezke(realna: Option<&str>, surowa: &str, m: &Miejsca, plikowe: bool, task_id: &str) -> Werdykt {
     let Some(realna) = realna else {
         if plikowe && przestrzen_nt(surowa) {
-            return nowy_werdykt(
-                "hermes",
-                pokaz(surowa, 110),
-                "przestrzeń NT (odrzuca Hermes)",
-                false,
-            );
+            return nowy_werdykt("hermes", pokaz(surowa, 110), "przestrzeń NT (odrzuca Hermes)", false);
         }
-        return nowy_werdykt(
-            "nieznana",
-            pokaz(surowa, 110),
-            "ścieżki nie da się sprawdzić",
-            false,
-        );
+        return nowy_werdykt("nieznana", pokaz(surowa, 110), "ścieżki nie da się sprawdzić", false);
     };
     let k = klucz(realna);
-    let w_danych = m.dane.iter().any(|d| wewnatrz(&k, d.as_str()))
-        && !m.robocze.iter().any(|r| wewnatrz(&k, r.as_str()));
+    let w_danych =
+        m.dane.iter().any(|d| wewnatrz(&k, d.as_str())) && !m.robocze.iter().any(|r| wewnatrz(&k, r.as_str()));
     let basename = system::basename(OsStr::new(&k));
     let nazwa = if basename.as_os_str().is_empty() {
         skladnik(&k)
@@ -729,20 +665,12 @@ pub fn ocen_sciezke(
         skladnik(&b)
     };
     let pokaz_tekst = pokaz(realna, 110);
-    if let Some((_, opis)) = m.flota.iter().find(|(r, _)| wewnatrz(&k, r.as_str())) {
-        if !opis.is_empty() {
-            return nowy_werdykt(
-                "blokuj",
-                pokaz_tekst,
-                format!("{KOD_FLOTY}: {opis}"),
-                true,
-            );
-        }
+    if let Some((_, opis)) = m.flota.iter().find(|(r, _)| wewnatrz(&k, r.as_str()))
+        && !opis.is_empty()
+    {
+        return nowy_werdykt("blokuj", pokaz_tekst, format!("{KOD_FLOTY}: {opis}"), true);
     }
-    let konfig = m
-        .konfig_k
-        .as_deref()
-        .is_some_and(|x| !x.is_empty() && k == x);
+    let konfig = m.konfig_k.as_deref().is_some_and(|x| !x.is_empty() && k == x);
     if konfig || (nazwa.as_str() == NAZWA_KONFIGU && w_danych) {
         return nowy_werdykt("blokuj", pokaz_tekst, NAZWA_KONFIGU, true);
     }
@@ -752,16 +680,11 @@ pub fn ocen_sciezke(
         .find(|r| wewnatrz(&k, r.as_str()))
         .map(String::as_str);
     let skl = skladniki(&k, korzen);
-    let mut chronione: Option<String> = skl
-        .iter()
-        .find(|c| zawiera(&CHRONIONE_KATALOGI, c.as_str()))
-        .cloned();
+    let mut chronione: Option<String> = skl.iter().find(|c| zawiera(&CHRONIONE_KATALOGI, c.as_str())).cloned();
     if chronione.is_none() && !skl.is_empty() {
         let ostatni = skl.last().unwrap().as_str();
         if zawiera(&CHRONIONE_PLIKI, ostatni) || zawiera(&PLIKI_INSTRUKCJI, ostatni) {
-            let b = system::basename(OsStr::new(realna))
-                .to_string_lossy()
-                .into_owned();
+            let b = system::basename(OsStr::new(realna)).to_string_lossy().into_owned();
             if !b.is_empty() {
                 chronione = Some(b);
             }
@@ -781,12 +704,9 @@ pub fn ocen_sciezke(
         return nowy_werdykt("blokuj", pokaz_tekst, powod, chronione.is_some());
     }
     if plikowe {
-        let skl_instrukcja = skl
-            .last()
-            .is_some_and(|c| zawiera(&PLIKI_INSTRUKCJI, c.as_str()));
+        let skl_instrukcja = skl.last().is_some_and(|c| zawiera(&PLIKI_INSTRUKCJI, c.as_str()));
         let sciezka_instrukcji = if surowa.is_empty() { realna } else { surowa };
-        let czeka = (skl_instrukcja
-            && crate::kontekst::hermes_pyta_o_instrukcje(sciezka_instrukcji, task_id))
+        let czeka = (skl_instrukcja && crate::kontekst::hermes_pyta_o_instrukcje(sciezka_instrukcji, task_id))
             || crate::kontekst::hermes_pyta_o_zapis(realna);
         if czeka {
             if m.tryb == "auto" {
@@ -814,11 +734,7 @@ pub fn ocen_sciezke(
     if korzen.is_some() {
         return nowy_werdykt("ok", pokaz_tekst, "", false);
     }
-    let powod = if m
-        .folder_k
-        .as_deref()
-        .is_some_and(|s| !s.is_empty())
-    {
+    let powod = if m.folder_k.as_deref().is_some_and(|s| !s.is_empty()) {
         "poza folderem projektu"
     } else {
         "brak folderu projektu"

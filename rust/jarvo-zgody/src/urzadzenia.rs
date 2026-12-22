@@ -15,12 +15,10 @@ use serde_json::{Map, Value};
 use jarvo_rdzen::fundament::json::{dumps, prawdziwa, tekst_pythona, wartosc_cyfry};
 use jarvo_rdzen::fundament::sciezka::{rodzic_pathlib, tekst_sciezki, zlacz_wiele};
 use jarvo_rdzen::fundament::skrot::sha256_hex;
-use jarvo_rdzen::przenosne::{czytaj_tekst, zamien, Kodowanie};
+use jarvo_rdzen::przenosne::{Kodowanie, czytaj_tekst, zamien};
 use jarvo_rdzen::system;
 
-use crate::powloka::{
-    KONTEKSTY, MAX_POLECENIA, NAGRAJ, NAGRYWANIE_EKRANU, NIE, PLATNOSC, POLE_KODU, TELEFON,
-};
+use crate::powloka::{KONTEKSTY, MAX_POLECENIA, NAGRAJ, NAGRYWANIE_EKRANU, NIE, PLATNOSC, POLE_KODU, TELEFON};
 use crate::sciezki::{korzen_danych, miejsca, poczatek, profil};
 
 // ------------------------------------------------------------------------------------------------ nagrywanie ekranu
@@ -47,18 +45,15 @@ pub const TELEFON_AKCJE: [&str; 4] = [
 ];
 static PREFIX_TELEFONU: LazyLock<String> = LazyLock::new(|| format!("mcp__{TELEFON}__"));
 
-pub static ADB: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\badb\b|ANDROID_SERIAL").expect("wzór adb")
-});
+pub static ADB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\badb\b|ANDROID_SERIAL").expect("wzór adb"));
 pub static ADB_AKCJA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)\binput\s|\bam\s+(?:start|broadcast|force-stop|kill|startservice)\b|\bmonkey\b|\bsendevent\b|\bsettings\s+put\b|\bcontent\s+(?:insert|update|delete|call)\b|\bpm\s+(?:install|grant|enable)\b|\s(?:push|install|install-multiple)\s|\bsvc\s|\bcmd\s+(?:connectivity|wifi|statusbar|notification)\b",
     )
     .expect("wzór akcji adb")
 });
-pub static IP: LazyLock<FancyRegex> = LazyLock::new(|| {
-    FancyRegex::new(r"(?<![\d.])\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?![\d.])").expect("wzór IP")
-});
+pub static IP: LazyLock<FancyRegex> =
+    LazyLock::new(|| FancyRegex::new(r"(?<![\d.])\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}(?![\d.])").expect("wzór IP"));
 pub const MAPA_TTL: f64 = 60.0;
 pub const ZAJETY_S: f64 = 600.0;
 pub const PO_TURZE_S: f64 = 60.0;
@@ -71,8 +66,7 @@ pub struct StanTelefonow {
     pub przydzialy: Vec<(String, String)>,
 }
 
-static MAPA: LazyLock<Mutex<StanTelefonow>> =
-    LazyLock::new(|| Mutex::new(StanTelefonow::default()));
+static MAPA: LazyLock<Mutex<StanTelefonow>> = LazyLock::new(|| Mutex::new(StanTelefonow::default()));
 static POCZATEK: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 fn monotonic() -> f64 {
@@ -143,10 +137,8 @@ fn tekst_narzedzia(args: &Value, tool_name: &str) -> String {
 
 fn ip_w_tekscie(tekst: &str) -> Vec<String> {
     let mut wynik = Vec::new();
-    for m in IP.find_iter(tekst) {
-        if let Ok(m) = m {
-            wynik.push(m.as_str().to_owned());
-        }
+    for m in IP.find_iter(tekst).flatten() {
+        wynik.push(m.as_str().to_owned());
     }
     wynik
 }
@@ -299,10 +291,10 @@ pub fn telefony_wywolania(tool_name: &str, args: &Value) -> Vec<String> {
     let mapa = mapa_ip();
     let mut wynik: Vec<String> = Vec::new();
     for ip in ip_w_tekscie(&tekst) {
-        if let Some((_, nazwa)) = mapa.iter().find(|(k, _)| *k == ip) {
-            if !wynik.contains(nazwa) {
-                wynik.push(nazwa.clone());
-            }
+        if let Some((_, nazwa)) = mapa.iter().find(|(k, _)| *k == ip)
+            && !wynik.contains(nazwa)
+        {
+            wynik.push(nazwa.clone());
         }
     }
     wynik
@@ -343,7 +335,7 @@ pub fn zajmij_zasob(zasob: &str, klucz: &str) -> Option<(String, i64)> {
                 Err(_) => return None,
             };
             let temu = teraz - t;
-            if temu >= 0.0 && temu < ZAJETY_S {
+            if (0.0..ZAJETY_S).contains(&temu) {
                 let klucz_zajety = tekst_pythona(jest_obj.get("klucz").unwrap_or(&Value::Null));
                 return Some((klucz_zajety, temu as i64));
             }
@@ -433,26 +425,26 @@ pub fn jeden_pulpit(tool_name: &str, args: &Value, task_id: &str, session_id: &s
         return None;
     }
     let mut akcje: HashSet<String> = HashSet::new();
-    if let Some(kroki) = args.get("kroki") {
-        if prawdziwa(kroki) {
-            match kroki {
-                Value::Array(lista) => {
-                    for k in lista {
-                        if let Some(obj) = k.as_object() {
-                            let akcja = match obj.get("akcja") {
-                                Some(v) => tekst_pythona(v),
-                                None => "None".to_owned(),
-                            };
-                            akcje.insert(akcja);
-                        }
+    if let Some(kroki) = args.get("kroki")
+        && prawdziwa(kroki)
+    {
+        match kroki {
+            Value::Array(lista) => {
+                for k in lista {
+                    if let Some(obj) = k.as_object() {
+                        let akcja = match obj.get("akcja") {
+                            Some(v) => tekst_pythona(v),
+                            None => "None".to_owned(),
+                        };
+                        akcje.insert(akcja);
                     }
                 }
-                Value::String(_) | Value::Object(_) => {}
-                Value::Number(_) | Value::Bool(true) => {
-                    return Some(blad_oceny(tool_name, "TypeError"));
-                }
-                _ => {}
             }
+            Value::String(_) | Value::Object(_) => {}
+            Value::Number(_) | Value::Bool(true) => {
+                return Some(blad_oceny(tool_name, "TypeError"));
+            }
+            _ => {}
         }
     }
     if akcje.is_empty() {
@@ -479,8 +471,7 @@ pub fn jeden_pulpit(tool_name: &str, args: &Value, task_id: &str, session_id: &s
 // ------------------------------------------------------------------------------------------------ prywatne numery
 
 pub const PRYWATNE_NUMERY: [&str; 3] = ["jarvo", "konfig", "prywatne-numery.json"];
-pub static PROFILE_NUMERU: LazyLock<PathBuf> =
-    LazyLock::new(|| crate::kontekst::here().join("prywatny-numer.json"));
+pub static PROFILE_NUMERU: LazyLock<PathBuf> = LazyLock::new(|| crate::kontekst::here().join("prywatny-numer.json"));
 pub const NARZEDZIA_TEKSTU: [&str; 10] = [
     "terminal",
     "execute_code",
@@ -493,8 +484,7 @@ pub const NARZEDZIA_TEKSTU: [&str; 10] = [
     "write_file",
     "patch",
 ];
-pub static CIAG_CYFR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\d[\d\s().-]{7,}\d").expect("wzór ciągu cyfr"));
+pub static CIAG_CYFR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d[\d\s().-]{7,}\d").expect("wzór ciągu cyfr"));
 static NIE_CYFRA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\D").expect("wzór nie-cyfry"));
 static NUMERY_CACHE: LazyLock<Mutex<HashMap<String, ((i64, u64), HashSet<String>)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -526,10 +516,10 @@ pub fn lista_z_pliku(plik: &Path, klucz: &str) -> HashSet<String> {
     let klucz_cache = tekst_sciezki(plik);
     {
         let cache = NUMERY_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((stara, zbior)) = cache.get(&klucz_cache) {
-            if *stara == sygn {
-                return zbior.clone();
-            }
+        if let Some((stara, zbior)) = cache.get(&klucz_cache)
+            && *stara == sygn
+        {
+            return zbior.clone();
         }
     }
     let wynik = (|| -> Result<HashSet<String>, ()> {
@@ -592,9 +582,7 @@ pub fn hashe_prywatnych() -> HashSet<String> {
 }
 
 pub fn prywatny_numer(tool_name: &str, args: &Value) -> Option<Value> {
-    if !NARZEDZIA_TEKSTU.contains(&tool_name)
-        && !tool_name.starts_with(PREFIX_TELEFONU.as_str())
-    {
+    if !NARZEDZIA_TEKSTU.contains(&tool_name) && !tool_name.starts_with(PREFIX_TELEFONU.as_str()) {
         return None;
     }
     let home = crate::kontekst::hermes_home();
@@ -602,9 +590,7 @@ pub fn prywatny_numer(tool_name: &str, args: &Value) -> Option<Value> {
     if lista_z_pliku(PROFILE_NUMERU.as_path(), "profile").contains(profil_txt.as_str()) {
         return None;
     }
-    if (profil_txt == "jarvo" || profil_txt == "host")
-        && crate::decyzje::bez_czlowieka().is_none()
-    {
+    if (profil_txt == "jarvo" || profil_txt == "host") && crate::decyzje::bez_czlowieka().is_none() {
         return None;
     }
     let hashe = hashe_prywatnych();
@@ -631,9 +617,8 @@ pub fn prywatny_numer(tool_name: &str, args: &Value) -> Option<Value> {
 
 // ------------------------------------------------------------------------------------------------ adb i ciało PhoneUse
 
-pub static ADB_KONTEKST: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\badb\b|ANDROID_SERIAL|-s\s+\S+\s+shell\b").expect("wzór kontekstu adb")
-});
+pub static ADB_KONTEKST: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\badb\b|ANDROID_SERIAL|-s\s+\S+\s+shell\b").expect("wzór kontekstu adb"));
 pub static ADB_NISZCZACE: LazyLock<FancyRegex> = LazyLock::new(|| {
     FancyRegex::new(
         r"(?i)\bpm\s+(?:clear|uninstall|disable(?:-user)?|hide|suspend|reset-permissions|revoke)\b|\bcmd\s+package\s+(?:clear|uninstall|disable(?:-user)?|hide|suspend)\b|\badb\b[^;&|\n]*?\buninstall\b|\bshell\b[^;&|\n]*?(?<![\w.-])rm(?![\w.-])|\bwipe\b|\brecovery\b|\bsettings\s+delete\b|\bcmd\s+appops\s+reset\b|\bcmd\s+connectivity\s+airplane-mode\s+enable\b|\bsettings\s+put\s+global\s+airplane_mode_on\s+1\b|\bsvc\s+wifi\s+disable\b|\bcmd\s+wifi\s+set-wifi-enabled\s+disabled\b",
@@ -660,26 +645,23 @@ pub static ADB_EKRAN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&wzor).expect("wzór adb ekranu")
 });
 pub static SERIAL_ADB: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r#"(?i)\badb\b[^;&|\n]*?\s-s\s*['"]?([^\s'";&|)]+)|\bANDROID_SERIAL\s*=\s*['"]?([^\s'";&|)]+)"#,
-    )
-    .expect("wzór serialu adb")
+    Regex::new(r#"(?i)\badb\b[^;&|\n]*?\s-s\s*['"]?([^\s'";&|)]+)|\bANDROID_SERIAL\s*=\s*['"]?([^\s'";&|)]+)"#)
+        .expect("wzór serialu adb")
 });
 pub const PORT_CIALA: u16 = 18888;
 pub const CIALO_TIMEOUT: f64 = 0.8;
 pub const CIALO_ZYWE_TTL: f64 = 60.0;
 pub const CIALO_MARTWE_TTL: f64 = 15.0;
-static CIALA: LazyLock<Mutex<HashMap<String, (bool, f64)>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static CIALA: LazyLock<Mutex<HashMap<String, (bool, f64)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub fn telefony_adb(tekst: &str) -> Vec<String> {
     let mapa = mapa_ip();
     let mut trafione: Vec<String> = Vec::new();
     for ip in ip_w_tekscie(tekst) {
-        if let Some((_, nazwa)) = mapa.iter().find(|(k, _)| *k == ip) {
-            if !trafione.contains(nazwa) {
-                trafione.push(nazwa.clone());
-            }
+        if let Some((_, nazwa)) = mapa.iter().find(|(k, _)| *k == ip)
+            && !trafione.contains(nazwa)
+        {
+            trafione.push(nazwa.clone());
         }
     }
     if !trafione.is_empty() {
@@ -737,11 +719,7 @@ pub fn cialo_odpowiada(nazwa: &str) -> bool {
     {
         let ciala = CIALA.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(&(zywe, czas)) = ciala.get(nazwa) {
-            let ttl = if zywe {
-                CIALO_ZYWE_TTL
-            } else {
-                CIALO_MARTWE_TTL
-            };
+            let ttl = if zywe { CIALO_ZYWE_TTL } else { CIALO_MARTWE_TTL };
             if teraz - czas < ttl {
                 return zywe;
             }
@@ -760,8 +738,7 @@ pub fn cialo_odpowiada(nazwa: &str) -> bool {
         if czytnik.read_to_end(&mut bufor).is_ok() {
             let tekst = String::from_utf8_lossy(&bufor);
             if let Ok(Value::Object(ping)) = serde_json::from_str::<Value>(tekst.as_ref()) {
-                let usluga =
-                    ping.get("service").and_then(Value::as_str) == Some("PhoneUseBody");
+                let usluga = ping.get("service").and_then(Value::as_str) == Some("PhoneUseBody");
                 let token_ok = !matches!(ping.get("token_set"), Some(Value::Bool(false)));
                 zywe = usluga && token_ok;
             }
@@ -800,12 +777,10 @@ pub fn adb_ekranu(tool_name: &str, args: &Value) -> Option<Value> {
     Some(crate::blok(&tresc))
 }
 
-pub static CIALO_Z_TERMINALA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?i)(?:^|[\s/'"=])body\.py['"]?\s+[a-z]"#).expect("wzór body.py")
-});
-pub static CIALO_TELEFON: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"PHONEUSE_PHONE=['"]?([A-Za-z0-9_-]+)"#).expect("wzór PHONEUSE_PHONE")
-});
+pub static CIALO_Z_TERMINALA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?i)(?:^|[\s/'"=])body\.py['"]?\s+[a-z]"#).expect("wzór body.py"));
+pub static CIALO_TELEFON: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"PHONEUSE_PHONE=['"]?([A-Za-z0-9_-]+)"#).expect("wzór PHONEUSE_PHONE"));
 
 pub fn cialo_z_terminala(tool_name: &str, args: &Value) -> Option<Value> {
     let tekst = tekst_narzedzia(args, tool_name);
@@ -828,9 +803,7 @@ pub fn cialo_z_terminala(tool_name: &str, args: &Value) -> Option<Value> {
             posortowane[0].to_string()
         }
     };
-    eprintln!(
-        "jarvo-zgody: sterownik ciała PhoneUse z terminala zamiast narzędzi telefonu ({tool_name})"
-    );
+    eprintln!("jarvo-zgody: sterownik ciała PhoneUse z terminala zamiast narzędzi telefonu ({tool_name})");
     let tresc = format!(
         "Telefonem sterujesz narzędziami telefonu z phone=\"{t}\", które masz w zestawie (`mcp__phone__task` z `goal` i `done_when` do krótkiego zadania, `mcp__phone__screen`, `act`, `batch`, `wait`, `find`, `shot`; pętla w skillu `telefon`), a nie skryptem `body.py` w terminalu, bo terminal omija bramkę zgód, paragon i podgląd telefonu w panelu."
     );
@@ -874,8 +847,7 @@ fn z_potwierdzeniem_w(x: &Value, glebokosc: usize) -> bool {
             }
         }
         Value::Object(mapa) => mapa.iter().any(|(k, v)| {
-            (system::py_strip(k).to_lowercase() == "confirm" && potwierdza(v))
-                || z_potwierdzeniem_w(v, glebokosc + 1)
+            (system::py_strip(k).to_lowercase() == "confirm" && potwierdza(v)) || z_potwierdzeniem_w(v, glebokosc + 1)
         }),
         Value::Array(lista) => lista.iter().any(|v| z_potwierdzeniem_w(v, glebokosc + 1)),
         _ => false,
@@ -950,7 +922,13 @@ pub fn telefon(tool_name: &str, args: &Value) -> Option<Value> {
         "telefon: ryzykowna akcja z confirm=true (bramka needs_confirm telefonu): {akcja}. Zgoda = Twoje „tak” dla tej jednej akcji."
     );
     let tresc_klucza = format!("{akcja}\n{}", crate::decyzje::losowy_hex());
-    Some(crate::decyzje::prosba(tool_name, &m, &opis_prosby, &tresc_klucza, false))
+    Some(crate::decyzje::prosba(
+        tool_name,
+        &m,
+        &opis_prosby,
+        &tresc_klucza,
+        false,
+    ))
 }
 
 pub const WERDYKTY_KART: [&str; 4] = [

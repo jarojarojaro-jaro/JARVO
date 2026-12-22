@@ -9,13 +9,11 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use crate::kasowanie::{
-    dodaj_cel, kasowanie_nierozebrane, tymczasowe, zabijanie_pid, zagniezdzone_polecenie, Kasowanie,
-    PY_POWLOKA,
+    Kasowanie, PY_POWLOKA, dodaj_cel, kasowanie_nierozebrane, tymczasowe, zabijanie_pid, zagniezdzone_polecenie,
 };
 use crate::klucze::Miejsca;
 use crate::odczyty::{
-    kl_literal_poufny, kl_literaly, kl_terminal, Odczyt, KL_OBCY_CZYTA, KL_PY_CZYTA, KL_PY_CZYTA_PLIK,
-    KL_PY_KOPIUJE,
+    KL_OBCY_CZYTA, KL_PY_CZYTA, KL_PY_CZYTA_PLIK, KL_PY_KOPIUJE, Odczyt, kl_literal_poufny, kl_literaly, kl_terminal,
 };
 use crate::powloka::Arg;
 use crate::sciezki::{poczatek, realna};
@@ -195,15 +193,8 @@ fn parsuj_odpowiedz(v: &Value) -> Result<Option<OdpowiedzAst>, ()> {
     Ok(Some(OdpowiedzAst { calls, strings }))
 }
 
-fn rozbierz_python(
-    kod: &str,
-    cwd: Option<&str>,
-    dom: &str,
-) -> Result<Option<OdpowiedzAst>, ()> {
-    let wynik = crate::wywolaj(
-        "ast",
-        serde_json::json!([kod, cwd, dom, tymczasowe()]),
-    );
+fn rozbierz_python(kod: &str, cwd: Option<&str>, dom: &str) -> Result<Option<OdpowiedzAst>, ()> {
+    let wynik = crate::wywolaj("ast", serde_json::json!([kod, cwd, dom, tymczasowe()]));
     parsuj_odpowiedz(&wynik)
 }
 
@@ -225,13 +216,7 @@ fn kasowanie_fail_closed(kod: &str, wynik: &mut Vec<Kasowanie>) {
     }
 }
 
-pub fn kasowania_pythona(
-    kod: &str,
-    cwd: Option<&str>,
-    dom: &str,
-    wynik: &mut Vec<Kasowanie>,
-    glebokosc: usize,
-) {
+pub fn kasowania_pythona(kod: &str, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>, glebokosc: usize) {
     let odpowiedz = match rozbierz_python(kod, cwd, dom) {
         Ok(Some(o)) => o,
         Ok(None) => {
@@ -290,10 +275,11 @@ pub fn kasowania_pythona(
                 PidAst::Liczba(pid) => zabijanie_pid(&forma, Some(*pid), &pokaz, wynik),
                 PidAst::PozaZakresem => {}
             }
-        } else if PY_POWLOKA.contains(&ostatnia) && call.has_delete {
-            if let Some(polecenie) = call.shell_delete.as_deref().filter(|s| !s.is_empty()) {
-                zagniezdzone_polecenie(polecenie, cwd, dom, wynik, glebokosc);
-            }
+        } else if PY_POWLOKA.contains(&ostatnia)
+            && call.has_delete
+            && let Some(polecenie) = call.shell_delete.as_deref().filter(|s| !s.is_empty())
+        {
+            zagniezdzone_polecenie(polecenie, cwd, dom, wynik, glebokosc);
         }
     }
     if drzewa == 0 && rmtree_slowo().is_match(kod) {
@@ -315,10 +301,7 @@ fn tryb_zapisu(tryb: Option<&str>) -> bool {
     let Some(t) = tryb else {
         return false;
     };
-    !t.is_empty()
-        && t.chars().any(|c| matches!(c, 'w' | 'a' | 'x'))
-        && !t.contains('+')
-        && !t.contains('r')
+    !t.is_empty() && t.chars().any(|c| matches!(c, 'w' | 'a' | 'x')) && !t.contains('+') && !t.contains('r')
 }
 
 fn sprawdz_kl(
@@ -343,14 +326,7 @@ fn sprawdz_kl(
     }
 }
 
-fn kl_python_literaly(
-    kod: &str,
-    cwd: Option<&str>,
-    dom: &str,
-    mk: &Miejsca,
-    wynik: &mut Vec<Odczyt>,
-    prog: &str,
-) {
+fn kl_python_literaly(kod: &str, cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>, prog: &str) {
     if !KL_OBCY_CZYTA.is_match(kod) {
         return;
     }
@@ -365,14 +341,7 @@ fn kl_python_literaly(
     }
 }
 
-fn kl_python_fail_closed(
-    kod: &str,
-    cwd: Option<&str>,
-    dom: &str,
-    mk: &Miejsca,
-    wynik: &mut Vec<Odczyt>,
-    prog: &str,
-) {
+fn kl_python_fail_closed(kod: &str, cwd: Option<&str>, dom: &str, mk: &Miejsca, wynik: &mut Vec<Odczyt>, prog: &str) {
     let przed = wynik.len();
     kl_python_literaly(kod, cwd, dom, mk, wynik, prog);
     if wynik.len() == przed {
@@ -464,9 +433,7 @@ pub fn kl_python(
                 );
             }
         } else if KL_PY_KOPIUJE.contains(&ostatnia)
-            && (pelna.starts_with("shutil.")
-                || pelna.starts_with("copy")
-                || pelna.starts_with("move"))
+            && (pelna.starts_with("shutil.") || pelna.starts_with("copy") || pelna.starts_with("move"))
         {
             let cel = if call.args.len() > 1 {
                 call.args[1].as_deref()
@@ -476,10 +443,7 @@ pub fn kl_python(
             let r = cel
                 .filter(|s| !s.is_empty())
                 .and_then(|s| realna(s, cwd, true, Some(dom)));
-            let w_sejfie = r
-                .as_deref()
-                .filter(|s| !s.is_empty())
-                .is_some_and(|s| mk.w_sejfie(s));
+            let w_sejfie = r.as_deref().filter(|s| !s.is_empty()).is_some_and(|s| mk.w_sejfie(s));
             if !w_sejfie {
                 sprawdz_kl(
                     call.read.as_deref(),
@@ -503,23 +467,23 @@ pub fn kl_python(
                     &mut nieznane,
                 );
             }
-        } else if PY_POWLOKA.contains(&ostatnia) {
-            if let Some(polecenie) = call.shell_read.as_deref().filter(|s| !s.is_empty()) {
-                kl_terminal(polecenie, cwd, dom, mk, wynik, gl + 1, false);
-            }
+        } else if PY_POWLOKA.contains(&ostatnia)
+            && let Some(polecenie) = call.shell_read.as_deref().filter(|s| !s.is_empty())
+        {
+            kl_terminal(polecenie, cwd, dom, mk, wynik, gl + 1, false);
         }
     }
     if nieznane && !wynik.iter().any(|o| o.program.starts_with(prog)) {
         for tekst in &odpowiedz.strings {
-            if tekst.contains('\\') || tekst.contains('/') || tekst.starts_with('~') {
-                if let Some((miejsce, pokaz)) = kl_literal_poufny(tekst, cwd, dom, mk) {
-                    wynik.push(Odczyt {
-                        program: prog.to_owned(),
-                        miejsce,
-                        pokaz,
-                    });
-                    return;
-                }
+            if (tekst.contains('\\') || tekst.contains('/') || tekst.starts_with('~'))
+                && let Some((miejsce, pokaz)) = kl_literal_poufny(tekst, cwd, dom, mk)
+            {
+                wynik.push(Odczyt {
+                    program: prog.to_owned(),
+                    miejsce,
+                    pokaz,
+                });
+                return;
             }
         }
     }

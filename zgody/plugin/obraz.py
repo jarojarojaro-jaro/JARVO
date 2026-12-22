@@ -13,20 +13,13 @@ from __future__ import annotations
 
 import base64
 import io
-import json
 import logging
-import re
 from pathlib import Path
 from typing import Any, Callable
 
 logger = logging.getLogger(__name__)
 
-PREFIKS_MCP = "mcp__"
-DLUZSZY_BOK = 1280          # px: zrzut telefonu (720x1600) i ekranu czytelny dla modelu, ~1,5 tys. tokenów
-JAKOSC_JPEG = 80
-MAKS_OBRAZOW = 2            # obrazów z jednego wyniku narzędzia
-MAKS_BAJTOW = 8 * 1024 * 1024
-_MEDIA = re.compile(r"^MEDIA:(\S[^\n]*?\.(?:jpe?g|png|webp))[ \t]*$", re.IGNORECASE | re.MULTILINE)
+from jarvo.wtyczki import wywolaj
 
 
 def obraz_natywny() -> bool:
@@ -39,12 +32,9 @@ def obraz_natywny() -> bool:
         return False
 
 
-def jpeg_data_url(sciezka: Path, dluzszy_bok: int = DLUZSZY_BOK) -> str | None:
-    """Plik obrazu jako `data:image/jpeg;base64,…` (dłuższy bok najwyżej `dluzszy_bok`); None, gdy się nie da."""
+def _jpeg(sciezka: str, dluzszy_bok: int, jakosc: int) -> str | None:
     try:
-        if not sciezka.is_file() or sciezka.stat().st_size > MAKS_BAJTOW:
-            return None
-        surowe = sciezka.read_bytes()
+        surowe = Path(sciezka).read_bytes()
         from PIL import Image
         with Image.open(io.BytesIO(surowe)) as img:
             img.load()
@@ -55,7 +45,7 @@ def jpeg_data_url(sciezka: Path, dluzszy_bok: int = DLUZSZY_BOK) -> str | None:
                 if max(obraz.size) > dluzszy_bok:
                     obraz.thumbnail((dluzszy_bok, dluzszy_bok), Image.LANCZOS)
                 bufor = io.BytesIO()
-                obraz.save(bufor, format="JPEG", quality=JAKOSC_JPEG, optimize=True)
+                obraz.save(bufor, format="JPEG", quality=jakosc, optimize=True)
                 dane = bufor.getvalue()
         return "data:image/jpeg;base64," + base64.b64encode(dane).decode("ascii")
     except Exception as e:  # noqa: BLE001 - uszkodzony albo nieznany plik: zostaje ścieżka w tekście
@@ -63,34 +53,19 @@ def jpeg_data_url(sciezka: Path, dluzszy_bok: int = DLUZSZY_BOK) -> str | None:
         return None
 
 
+def _hermes():
+    return {"jpeg": _jpeg, "obraz_natywny": obraz_natywny}
+
+
 def koperta(wynik: Any) -> dict | None:
-    """Wynik narzędzia MCP (JSON `{"result": "...MEDIA:<plik>..."}`) jako koperta `_multimodal`; None bez obrazu."""
-    if not isinstance(wynik, str) or "MEDIA:" not in wynik:
-        return None
-    try:
-        dane = json.loads(wynik)
-    except ValueError:
-        return None
-    tekst = dane.get("result") if isinstance(dane, dict) else None
-    if not isinstance(tekst, str):
-        return None
-    obrazy = [u for u in (jpeg_data_url(Path(m.group(1).strip())) for m in _MEDIA.finditer(tekst)) if u]
-    if not obrazy:
-        return None
-    obrazy = obrazy[:MAKS_OBRAZOW]
-    tresc = [{"type": "text", "text": tekst}] + [{"type": "image_url", "image_url": {"url": u}} for u in obrazy]
-    return {"_multimodal": True, "content": tresc, "text_summary": wynik,
-            "meta": {"jarvo_obraz": len(obrazy), "native_vision": True}}
+    return wywolaj(_hermes(), "koperta", wynik) if isinstance(wynik, str) else None
 
 
 def obraz_mcp(*, tool_name: str = "", args: Any = None, next_call: Callable[..., Any], **_: Any) -> Any:
-    """Middleware `tool_execution`: wynik narzędzia MCP z obrazem → koperta `_multimodal` dla modelu z obrazem."""
     wynik = next_call(args)
-    if not str(tool_name).startswith(PREFIKS_MCP) or not isinstance(wynik, str) or "MEDIA:" not in wynik:
+    if not isinstance(wynik, str):
         return wynik
-    if not obraz_natywny():
-        return wynik
-    return koperta(wynik) or wynik
+    return wywolaj(_hermes(), "obraz_mcp", str(tool_name), wynik) or wynik
 
 
 def zarejestruj(ctx) -> None:

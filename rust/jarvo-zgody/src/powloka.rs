@@ -52,8 +52,7 @@ pub const TELEFON_POTWIERDZENIA: &[&str] = &["mcp__phone__act", "mcp__phone__bat
 pub const NIE: &[&str] = &["", "false", "0", "no", "off", "none", "null", "nie"];
 
 pub const WZOR_PLATNOSC: &str = r#"(?i)(?<!\w)(?:kup(?:uj[eę])?|zap[lł]a[cć]|p[lł]ac[eę]|p[lł]atno[sś][cć]|zam[oó]w(?:ienie)?|zamawiam|blik|przelew|do[lł]aduj|subskrybuj|wykup|buy|purchase|pay|check ?out|place (?:your )?order|subscribe|top ?up|usu[nń] konto|delete (?:my )?account|zamknij konto|close (?:my )?account)(?!\w)"#;
-pub static PLATNOSC: LazyLock<FancyRegex> =
-    LazyLock::new(|| FancyRegex::new(WZOR_PLATNOSC).expect("wzór płatności"));
+pub static PLATNOSC: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(WZOR_PLATNOSC).expect("wzór płatności"));
 
 pub const CHRONIONE_KATALOGI: &[&str] = &[".git", ".vscode", ".idea", ".claude", ".hermes"];
 pub const CHRONIONE_PLIKI: &[&str] = &[
@@ -142,20 +141,16 @@ pub const URZADZENIA_PUSTE: &[&str] = &[
     "/dev/fd/2",
 ];
 
-pub const SEPARATORY: [&'static str; 9] = ["&&", "||", ";;", "|&", ";", "|", "&", "(", ")"];
-pub const PRZEKIEROWANIA: [&'static str; 12] = [
-    "&>>", "&>", "<<<", "<<-", "<<", "<>", "<&", ">>", ">|", ">&", "<", ">",
-];
+pub const SEPARATORY: [&str; 9] = ["&&", "||", ";;", "|&", ";", "|", "&", "(", ")"];
+pub const PRZEKIEROWANIA: [&str; 12] = ["&>>", "&>", "<<<", "<<-", "<<", "<>", "<&", ">>", ">|", ">&", "<", ">"];
 pub const ZAPISUJACE: &[&str] = &[">", ">>", ">|", "&>", "&>>", ">&", "<>"];
 
 pub const WZOR_NAZWA_ZM: &str = r"[A-Za-z_][A-Za-z0-9_]*";
-pub static NAZWA_ZM: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(WZOR_NAZWA_ZM).expect("wzór nazwy zmiennej"));
+pub static NAZWA_ZM: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_NAZWA_ZM).expect("wzór nazwy zmiennej"));
 pub const GLOB: [(char, char); 3] = [('*', '\u{e000}'), ('?', '\u{e001}'), ('[', '\u{e002}')];
 pub const ODGLOB: [(char, char); 3] = [('\u{e000}', '*'), ('\u{e001}', '?'), ('\u{e002}', '[')];
 pub const WZOR_PRZYPISANIE: &str = r"^([A-Za-z_][A-Za-z0-9_]*)\+?=";
-pub static PRZYPISANIE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(WZOR_PRZYPISANIE).expect("wzór przypisania"));
+pub static PRZYPISANIE: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_PRZYPISANIE).expect("wzór przypisania"));
 pub const WZOR_ZMIENNE_ZNANE: &str = r"^(?:HERMES_\w+|JARVO_\w+|TERMINAL_CWD)\n?$";
 pub static ZMIENNE_ZNANE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(WZOR_ZMIENNE_ZNANE).expect("wzór znanych zmiennych"));
@@ -164,14 +159,84 @@ pub static ZMIENNE_GROZNE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(WZOR_ZMIENNE_GROZNE).expect("wzór groźnych zmiennych"));
 
 pub const ODCZYT: &[&str] = &[
-    "ls", "dir", "vdir", "cat", "tac", "head", "tail", "wc", "grep", "egrep", "fgrep", "file",
-    "stat", "du", "df", "pwd", "echo", "printf", "which", "whereis", "type", "true", "false", ":",
-    "test", "[", "[[", "whoami", "id", "uname", "printenv", "basename", "dirname", "realpath",
-    "readlink", "cut", "tr", "nl", "column", "sleep", "diff", "cmp", "comm", "md5sum", "sha1sum",
-    "sha256sum", "sha512sum", "cksum", "b2sum", "tree", "jq", "less", "more", "ps", "seq", "od",
-    "strings", "nproc", "cygpath", "where", "tasklist", "locale", "exit", "return", "wait", "jobs",
-    "help", "rev", "fold", "fmt", "expand", "unexpand", "join", "paste", "numfmt", "uptime",
-    "free", "groups",
+    "ls",
+    "dir",
+    "vdir",
+    "cat",
+    "tac",
+    "head",
+    "tail",
+    "wc",
+    "grep",
+    "egrep",
+    "fgrep",
+    "file",
+    "stat",
+    "du",
+    "df",
+    "pwd",
+    "echo",
+    "printf",
+    "which",
+    "whereis",
+    "type",
+    "true",
+    "false",
+    ":",
+    "test",
+    "[",
+    "[[",
+    "whoami",
+    "id",
+    "uname",
+    "printenv",
+    "basename",
+    "dirname",
+    "realpath",
+    "readlink",
+    "cut",
+    "tr",
+    "nl",
+    "column",
+    "sleep",
+    "diff",
+    "cmp",
+    "comm",
+    "md5sum",
+    "sha1sum",
+    "sha256sum",
+    "sha512sum",
+    "cksum",
+    "b2sum",
+    "tree",
+    "jq",
+    "less",
+    "more",
+    "ps",
+    "seq",
+    "od",
+    "strings",
+    "nproc",
+    "cygpath",
+    "where",
+    "tasklist",
+    "locale",
+    "exit",
+    "return",
+    "wait",
+    "jobs",
+    "help",
+    "rev",
+    "fold",
+    "fmt",
+    "expand",
+    "unexpand",
+    "join",
+    "paste",
+    "numfmt",
+    "uptime",
+    "free",
+    "groups",
 ];
 pub const ODCZYT_ZAKAZANE_OPCJE: [(&str, &str, &[&str]); 3] = [
     ("tree", "o", &["--output"]),
@@ -180,19 +245,11 @@ pub const ODCZYT_ZAKAZANE_OPCJE: [(&str, &str, &[&str]); 3] = [
 ];
 pub const PLIKOWE: &[&str] = &["mkdir", "touch", "cp", "mv", "rm", "rmdir", "tee"];
 pub const STAN_POWLOKI: &[&str] = &[
-    "export",
-    "unset",
-    "set",
-    "shopt",
-    "declare",
-    "typeset",
-    "local",
-    "readonly",
-    "umask",
+    "export", "unset", "set", "shopt", "declare", "typeset", "local", "readonly", "umask",
 ];
 pub const KLUCZOWE: &[&str] = &[
-    "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac",
-    "select", "function", "time", "!", "coproc", "]]", "in",
+    "if", "then", "else", "elif", "fi", "for", "while", "until", "do", "done", "case", "esac", "select", "function",
+    "time", "!", "coproc", "]]", "in",
 ];
 pub const NAGLOWKI: &[&str] = &["for", "select", "case", "function"];
 pub const GIT_ODCZYT: &[&str] = &[
@@ -237,15 +294,7 @@ pub const GIT_BRANCH_ODCZYT: &[&str] = &[
     "--column",
 ];
 pub const FIND_ZAPIS: &[&str] = &[
-    "-delete",
-    "-exec",
-    "-execdir",
-    "-ok",
-    "-okdir",
-    "-fprint",
-    "-fprint0",
-    "-fprintf",
-    "-fls",
+    "-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls",
 ];
 pub const WERSJA: &[&str] = &["--version", "-V", "-v", "--help", "-h"];
 pub const OPCJE_Z_WARTOSCIA: [(&str, &str, &[&str]); 7] = [
@@ -297,11 +346,9 @@ pub struct Arg {
 
 impl Arg {
     pub fn plaski(&self) -> Option<String> {
-        self.tekst.as_ref().map(|t| {
-            t.chars()
-                .map(|ch| odglob_znak(ch).unwrap_or(ch))
-                .collect()
-        })
+        self.tekst
+            .as_ref()
+            .map(|t| t.chars().map(|ch| odglob_znak(ch).unwrap_or(ch)).collect())
     }
 }
 
@@ -348,13 +395,12 @@ pub fn odglob_znak(c: char) -> Option<char> {
 }
 
 const ND_ZERA: [u32; 71] = [
-    0x0030, 0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6,
-    0x0D66, 0x0DE6, 0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80,
-    0x1A90, 0x1B50, 0x1BB0, 0x1C40, 0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0,
-    0xFF10, 0x104A0, 0x10D30, 0x10D40, 0x11066, 0x110F0, 0x11136, 0x111D0, 0x112F0, 0x11450, 0x114D0,
-    0x11650, 0x116C0, 0x116D0, 0x11730, 0x118E0, 0x11950, 0x11BF0, 0x11C50, 0x11D50, 0x11DA0, 0x11F50,
-    0x16130, 0x16A60, 0x16AC0, 0x16B50, 0x16D70, 0x1CCF0, 0x1D7CE, 0x1E140, 0x1E2F0, 0x1E4F0, 0x1E5F1,
-    0x1E950, 0x1FBF0,
+    0x0030, 0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66, 0x0DE6,
+    0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90, 0x1B50, 0x1BB0, 0x1C40,
+    0x1C50, 0xA620, 0xA8D0, 0xA900, 0xA9D0, 0xA9F0, 0xAA50, 0xABF0, 0xFF10, 0x104A0, 0x10D30, 0x10D40, 0x11066,
+    0x110F0, 0x11136, 0x111D0, 0x112F0, 0x11450, 0x114D0, 0x11650, 0x116C0, 0x116D0, 0x11730, 0x118E0, 0x11950,
+    0x11BF0, 0x11C50, 0x11D50, 0x11DA0, 0x11F50, 0x16130, 0x16A60, 0x16AC0, 0x16B50, 0x16D70, 0x1CCF0, 0x1D7CE,
+    0x1E140, 0x1E2F0, 0x1E4F0, 0x1E5F1, 0x1E950, 0x1FBF0,
 ];
 
 const DODATKOWE_CYFRY: [(u32, u32); 20] = [
@@ -518,24 +564,26 @@ struct Rozbieracz {
 
 impl Rozbieracz {
     fn dodaj(&mut self, rodzaj: char, t: &str) {
-        if let Some((r, tekst)) = self.czesci.last_mut() {
-            if *r == rodzaj && rodzaj != 'x' {
-                tekst.push_str(t);
-                self.w_slowie = true;
-                return;
-            }
+        if let Some((r, tekst)) = self.czesci.last_mut()
+            && *r == rodzaj
+            && rodzaj != 'x'
+        {
+            tekst.push_str(t);
+            self.w_slowie = true;
+            return;
         }
         self.czesci.push((rodzaj, t.to_string()));
         self.w_slowie = true;
     }
 
     fn dodaj_znak(&mut self, rodzaj: char, c: char) {
-        if let Some((r, tekst)) = self.czesci.last_mut() {
-            if *r == rodzaj && rodzaj != 'x' {
-                tekst.push(c);
-                self.w_slowie = true;
-                return;
-            }
+        if let Some((r, tekst)) = self.czesci.last_mut()
+            && *r == rodzaj
+            && rodzaj != 'x'
+        {
+            tekst.push(c);
+            self.w_slowie = true;
+            return;
         }
         let mut s = String::new();
         s.push(c);
@@ -689,10 +737,10 @@ impl Rozbieracz {
                 linie.push(zapisywana);
             }
             let tresc = linie.join("\n");
-            if let WlascicielHeredoku::Polecenie(idx) = spec.wlasciciel {
-                if let Some(cmd) = self.polecenia.get_mut(idx) {
-                    cmd.heredoki.push(tresc);
-                }
+            if let WlascicielHeredoku::Polecenie(idx) = spec.wlasciciel
+                && let Some(cmd) = self.polecenia.get_mut(idx)
+            {
+                cmd.heredoki.push(tresc);
             }
         }
         i
@@ -916,11 +964,7 @@ impl DuzaLiczba {
             return Ordering::Equal;
         }
         if self.neg != other.neg {
-            return if self.neg {
-                Ordering::Less
-            } else {
-                Ordering::Greater
-            };
+            return if self.neg { Ordering::Less } else { Ordering::Greater };
         }
         let c = self.cmp_abs(other);
         if self.neg { c.reverse() } else { c }
@@ -1272,10 +1316,7 @@ fn pierwsza_klamra_znaki(znaki: &[char]) -> Option<(usize, usize, Vec<String>)> 
             }
             if let Some((a, b)) = parsuj_zakres_liter(&srodek) {
                 let wynik: Vec<String> = if a <= b {
-                    (a..=b)
-                        .filter_map(char::from_u32)
-                        .map(|c| c.to_string())
-                        .collect()
+                    (a..=b).filter_map(char::from_u32).map(|c| c.to_string()).collect()
                 } else {
                     (b..=a)
                         .rev()
@@ -1386,11 +1427,7 @@ pub fn rozwin(slowo: &Slowo, zmienne: &Zmienne, dom: &str) -> Option<Vec<String>
             for s in surowe {
                 let r = zmienne_w(&s, zmienne, dom, *rodzaj == 'u')?;
                 if *rodzaj == 'u' {
-                    kawalki.push(
-                        r.chars()
-                            .map(|ch| glob_znak(ch).unwrap_or(ch))
-                            .collect::<String>(),
-                    );
+                    kawalki.push(r.chars().map(|ch| glob_znak(ch).unwrap_or(ch)).collect::<String>());
                 } else {
                     kawalki.push(r);
                 }
@@ -1419,10 +1456,7 @@ pub fn argumenty(slowo: &Slowo, zmienne: &Zmienne, dom: &str) -> Vec<Arg> {
     let pokaz = przyciagnij_znaki(&maskuj(&surowe), 120);
     let warianty = rozwin(slowo, zmienne, dom);
     match warianty {
-        None => vec![Arg {
-            tekst: None,
-            pokaz,
-        }],
+        None => vec![Arg { tekst: None, pokaz }],
         Some(warianty) => warianty
             .into_iter()
             .map(|w| Arg {
@@ -1438,11 +1472,7 @@ pub fn plaski(slowo: &Slowo, zmienne: &Zmienne, dom: &str) -> Option<String> {
     if w.len() != 1 {
         return None;
     }
-    Some(
-        w[0].chars()
-            .map(|ch| odglob_znak(ch).unwrap_or(ch))
-            .collect(),
-    )
+    Some(w[0].chars().map(|ch| odglob_znak(ch).unwrap_or(ch)).collect())
 }
 
 // ------------------------------------------------------------------------------------------------ glob jak w Pythonie
@@ -1466,12 +1496,8 @@ fn isdir(p: &str) -> bool {
 }
 
 fn python_split(p: &str) -> (String, String) {
-    let d = system::dirname(OsStr::new(p))
-        .to_string_lossy()
-        .into_owned();
-    let b = system::basename(OsStr::new(p))
-        .to_string_lossy()
-        .into_owned();
+    let d = system::dirname(OsStr::new(p)).to_string_lossy().into_owned();
+    let b = system::basename(OsStr::new(p)).to_string_lossy().into_owned();
     (d, b)
 }
 
@@ -1506,10 +1532,7 @@ enum TokenGlob {
     Lit(char),
     One,
     Star,
-    Class {
-        neg: bool,
-        items: Vec<(char, char)>,
-    },
+    Class { neg: bool, items: Vec<(char, char)> },
     Never,
 }
 
@@ -1685,12 +1708,7 @@ fn glob0(dirname: &str, basename: &str) -> Vec<String> {
     }
 }
 
-fn process_dir(
-    dirname: &str,
-    basename: &str,
-    dironly: bool,
-    emit: &mut dyn FnMut(String) -> bool,
-) -> bool {
+fn process_dir(dirname: &str, basename: &str, dironly: bool, emit: &mut dyn FnMut(String) -> bool) -> bool {
     let names = if ma_magic(basename) {
         glob1(dirname, basename, dironly)
     } else {
@@ -1725,8 +1743,7 @@ fn iglob_emit(pathname: &str, dironly: bool, emit: &mut dyn FnMut(String) -> boo
         return true;
     }
     if dirname != pathname && ma_magic(&dirname) {
-        let mut proces =
-            |d: String| -> bool { process_dir(&d, &basename, dironly, &mut *emit) };
+        let mut proces = |d: String| -> bool { process_dir(&d, &basename, dironly, &mut *emit) };
         iglob_emit(&dirname, true, &mut proces)
     } else {
         process_dir(&dirname, &basename, dironly, emit)
@@ -1772,9 +1789,7 @@ fn podziel_plus(s: &[char]) -> Vec<String> {
 
 pub fn sciezki_celu(tekst: &str, cwd: Option<&str>, dom: &str) -> Option<Vec<String>> {
     let niski = tekst.to_lowercase();
-    if URZADZENIA_PUSTE.contains(&tekst)
-        || (WINDOWS && matches!(niski.as_str(), "nul" | "nul:"))
-    {
+    if URZADZENIA_PUSTE.contains(&tekst) || (WINDOWS && matches!(niski.as_str(), "nul" | "nul:")) {
         return Some(Vec::new());
     }
     let znaki: Vec<char> = tekst.chars().collect();
@@ -1859,11 +1874,7 @@ pub fn sciezki_arg(arg: &Arg, cwd: Option<&str>, dom: &str) -> Option<Vec<String
     sciezki_celu(tekst, cwd, dom)
 }
 
-pub fn opcje(
-    argi: &[Arg],
-    krotkie: &str,
-    dlugie: &[&str],
-) -> (Vec<Arg>, HashMap<String, Vec<Arg>>, bool) {
+pub fn opcje(argi: &[Arg], krotkie: &str, dlugie: &[&str]) -> (Vec<Arg>, HashMap<String, Vec<Arg>>, bool) {
     let mut pozycyjne: Vec<Arg> = Vec::new();
     let mut wartosci: HashMap<String, Vec<Arg>> = HashMap::new();
     let mut nieznane = false;
@@ -1891,20 +1902,14 @@ pub fn opcje(
                 Some((n, w)) => (n, true, Some(w)),
                 None => (t.as_str(), false, None),
             };
-            if dlugie.iter().any(|d| *d == nazwa) {
+            if dlugie.contains(&nazwa) {
                 if rowna {
-                    wartosci
-                        .entry(nazwa.to_string())
-                        .or_default()
-                        .push(Arg {
-                            tekst: Some(wart.unwrap_or("").to_string()),
-                            pokaz: arg.pokaz.clone(),
-                        });
+                    wartosci.entry(nazwa.to_string()).or_default().push(Arg {
+                        tekst: Some(wart.unwrap_or("").to_string()),
+                        pokaz: arg.pokaz.clone(),
+                    });
                 } else if i < argi.len() {
-                    wartosci
-                        .entry(nazwa.to_string())
-                        .or_default()
-                        .push(argi[i].clone());
+                    wartosci.entry(nazwa.to_string()).or_default().push(argi[i].clone());
                     i += 1;
                 }
             }
@@ -1918,13 +1923,10 @@ pub fn opcje(
                 let reszta: String = t_znaki[j + 1..].iter().collect();
                 let klucz = litera.to_string();
                 if !reszta.is_empty() {
-                    wartosci
-                        .entry(klucz)
-                        .or_default()
-                        .push(Arg {
-                            tekst: Some(reszta),
-                            pokaz: arg.pokaz.clone(),
-                        });
+                    wartosci.entry(klucz).or_default().push(Arg {
+                        tekst: Some(reszta),
+                        pokaz: arg.pokaz.clone(),
+                    });
                 } else if i < argi.len() {
                     wartosci.entry(klucz).or_default().push(argi[i].clone());
                     i += 1;
@@ -1950,18 +1952,12 @@ fn czy_flag_p(t: &str) -> bool {
 fn czy_dysk(t: &str) -> bool {
     let z: Vec<char> = t.chars().collect();
     (z.len() == 2 && z[0].is_ascii_alphabetic() && z[1] == ':')
-        || (z.len() == 3
-            && z[0].is_ascii_alphabetic()
-            && z[1] == ':'
-            && (z[2] == '/' || z[2] == '\\'))
+        || (z.len() == 3 && z[0].is_ascii_alphabetic() && z[1] == ':' && (z[2] == '/' || z[2] == '\\'))
 }
 
 fn czy_set_a(t: &str) -> bool {
     let z: Vec<char> = t.chars().collect();
-    z.len() >= 2
-        && z[0] == '-'
-        && z[1..].iter().all(|c| c.is_ascii_alphabetic())
-        && z[1..].contains(&'a')
+    z.len() >= 2 && z[0] == '-' && z[1..].iter().all(|c| c.is_ascii_alphabetic()) && z[1..].contains(&'a')
 }
 
 fn zakazane_opcje(prog: &str) -> Option<(&'static str, &'static [&'static str])> {
@@ -2151,10 +2147,8 @@ pub fn plikowe(prog: &str, argi: &[Arg]) -> (Vec<Arg>, bool) {
                     tekst: Some(t.clone()),
                     pokaz: a.pokaz.clone(),
                 });
-                let bez = t.trim_end_matches(|c| c == '/' || c == '\\');
-                let nowy = system::dirname(OsStr::new(bez))
-                    .to_string_lossy()
-                    .into_owned();
+                let bez = t.trim_end_matches(['/', '\\']);
+                let nowy = system::dirname(OsStr::new(bez)).to_string_lossy().into_owned();
                 if nowy == t {
                     break;
                 }
@@ -2253,17 +2247,9 @@ pub fn sed(argi: &[Arg]) -> (&'static str, Vec<Arg>, bool) {
             None => false,
         });
     if w_miejscu {
-        (
-            if bezpieczny { "plikowe" } else { "inne" },
-            pozycyjne,
-            nieznane,
-        )
+        (if bezpieczny { "plikowe" } else { "inne" }, pozycyjne, nieznane)
     } else {
-        (
-            if bezpieczny { "odczyt" } else { "inne" },
-            Vec::new(),
-            nieznane,
-        )
+        (if bezpieczny { "odczyt" } else { "inne" }, Vec::new(), nieznane)
     }
 }
 
@@ -2275,10 +2261,7 @@ pub fn git_odczyt(teksty: &[Option<String>]) -> bool {
             i += 2;
             continue;
         }
-        if matches!(
-            o,
-            "--no-pager" | "-P" | "--no-optional-locks" | "--version" | "--help"
-        ) {
+        if matches!(o, "--no-pager" | "-P" | "--no-optional-locks" | "--version" | "--help") {
             i += 1;
             continue;
         }
@@ -2346,20 +2329,10 @@ pub fn git_odczyt(teksty: &[Option<String>]) -> bool {
             )
         }),
         "stash" => {
-            !reszta.is_empty()
-                && matches!(
-                    reszta.first().and_then(|r| r.as_deref()),
-                    Some("list") | Some("show")
-                )
+            !reszta.is_empty() && matches!(reszta.first().and_then(|r| r.as_deref()), Some("list") | Some("show"))
         }
-        "worktree" => {
-            !reszta.is_empty()
-                && reszta.first().and_then(|r| r.as_deref()) == Some("list")
-        }
-        "reflog" => {
-            reszta.is_empty()
-                || reszta.first().and_then(|r| r.as_deref()) == Some("show")
-        }
+        "worktree" => !reszta.is_empty() && reszta.first().and_then(|r| r.as_deref()) == Some("list"),
+        "reflog" => reszta.is_empty() || reszta.first().and_then(|r| r.as_deref()) == Some("show"),
         _ => false,
     }
 }
@@ -2379,59 +2352,34 @@ pub fn klasyfikuj(prog: &str, goly: bool, argi: &[Arg]) -> (&'static str, Vec<Ar
         let odczyt = teksty
             .first()
             .is_some_and(|t| matches!(t.as_deref(), Some("-v") | Some("-V")));
-        return (
-            if odczyt { "odczyt" } else { "inne" },
-            Vec::new(),
-            false,
-        );
+        return (if odczyt { "odczyt" } else { "inne" }, Vec::new(), false);
     }
     if prog == "env" {
-        return (
-            if argi.is_empty() { "odczyt" } else { "inne" },
-            Vec::new(),
-            false,
-        );
+        return (if argi.is_empty() { "odczyt" } else { "inne" }, Vec::new(), false);
     }
-    if teksty.len() == 1
-        && teksty[0]
-            .as_deref()
-            .is_some_and(|t| WERSJA.contains(&t))
-    {
+    if teksty.len() == 1 && teksty[0].as_deref().is_some_and(|t| WERSJA.contains(&t)) {
         return ("odczyt", Vec::new(), false);
     }
     if prog == "git" {
-        return (
-            if git_odczyt(&teksty) { "odczyt" } else { "inne" },
-            Vec::new(),
-            false,
-        );
+        return (if git_odczyt(&teksty) { "odczyt" } else { "inne" }, Vec::new(), false);
     }
     if prog == "find" {
-        let zapis = teksty.iter().any(|t| {
-            t.is_none() || t.as_deref().is_some_and(|s| FIND_ZAPIS.contains(&s))
-        });
-        return (
-            if zapis { "inne" } else { "odczyt" },
-            Vec::new(),
-            false,
-        );
+        let zapis = teksty
+            .iter()
+            .any(|t| t.is_none() || t.as_deref().is_some_and(|s| FIND_ZAPIS.contains(&s)));
+        return (if zapis { "inne" } else { "odczyt" }, Vec::new(), false);
     }
     if prog == "rg" {
         let inne = teksty
             .iter()
             .any(|t| t.is_none() || t.as_deref().is_some_and(|s| s.starts_with("--pre")));
-        return (
-            if inne { "inne" } else { "odczyt" },
-            Vec::new(),
-            false,
-        );
+        return (if inne { "inne" } else { "odczyt" }, Vec::new(), false);
     }
     if prog == "sort" {
-        if teksty.iter().any(|t| {
-            t.is_none()
-                || t.as_deref()
-                    .is_some_and(|s| s.starts_with("--compress-program"))
-        }) {
+        if teksty
+            .iter()
+            .any(|t| t.is_none() || t.as_deref().is_some_and(|s| s.starts_with("--compress-program")))
+        {
             return ("inne", Vec::new(), false);
         }
         let (_poz, wart, niez) = opcje(
@@ -2455,11 +2403,7 @@ pub fn klasyfikuj(prog: &str, goly: bool, argi: &[Arg]) -> (&'static str, Vec<Ar
         if let Some(v) = wart.get("--output") {
             cele.extend(v.iter().cloned());
         }
-        return (
-            if !cele.is_empty() { "zapis" } else { "odczyt" },
-            cele,
-            niez,
-        );
+        return (if !cele.is_empty() { "zapis" } else { "odczyt" }, cele, niez);
     }
     if prog == "uniq" {
         let (poz, _wart, niez) = opcje(
@@ -2474,53 +2418,27 @@ pub fn klasyfikuj(prog: &str, goly: bool, argi: &[Arg]) -> (&'static str, Vec<Ar
             ],
         );
         let zapis = poz.len() >= 2;
-        let cele = if zapis {
-            vec![poz[1].clone()]
-        } else {
-            Vec::new()
-        };
-        return (
-            if zapis { "zapis" } else { "odczyt" },
-            cele,
-            niez,
-        );
+        let cele = if zapis { vec![poz[1].clone()] } else { Vec::new() };
+        return (if zapis { "zapis" } else { "odczyt" }, cele, niez);
     }
     if prog == "date" {
-        let inne = teksty.iter().any(|t| {
-            t.is_none()
-                || t.as_deref()
-                    .is_some_and(|s| s == "-s" || s.starts_with("--set"))
-        });
-        return (
-            if inne { "inne" } else { "odczyt" },
-            Vec::new(),
-            false,
-        );
+        let inne = teksty
+            .iter()
+            .any(|t| t.is_none() || t.as_deref().is_some_and(|s| s == "-s" || s.starts_with("--set")));
+        return (if inne { "inne" } else { "odczyt" }, Vec::new(), false);
     }
     if prog == "hostname" {
         let inne = teksty
             .iter()
             .any(|t| t.is_none() || t.as_deref().is_some_and(|s| !s.starts_with('-')));
-        return (
-            if inne { "inne" } else { "odczyt" },
-            Vec::new(),
-            false,
-        );
+        return (if inne { "inne" } else { "odczyt" }, Vec::new(), false);
     }
     if prog == "sed" {
         return sed(argi);
     }
     if PLIKOWE.contains(&prog) {
         let (cele, niez) = plikowe(prog, argi);
-        return (
-            if !cele.is_empty() || niez {
-                "plikowe"
-            } else {
-                "odczyt"
-            },
-            cele,
-            niez,
-        );
+        return (if !cele.is_empty() || niez { "plikowe" } else { "odczyt" }, cele, niez);
     }
     if ODCZYT.contains(&prog) {
         if let Some((litery, dlugie)) = zakazane_opcje(prog) {
@@ -2545,9 +2463,7 @@ pub fn klasyfikuj(prog: &str, goly: bool, argi: &[Arg]) -> (&'static str, Vec<Ar
 }
 
 pub fn jedno_slowo(slowo: &Slowo, wartosci: &[&str]) -> bool {
-    slowo.czesci.len() == 1
-        && slowo.czesci[0].0 == 'u'
-        && wartosci.contains(&slowo.czesci[0].1.as_str())
+    slowo.czesci.len() == 1 && slowo.czesci[0].0 == 'u' && wartosci.contains(&slowo.czesci[0].1.as_str())
 }
 
 // ------------------------------------------------------------------------------------------------ powłoka: analiza terminala
@@ -2581,11 +2497,7 @@ fn przypisanie(s: &str) -> Option<Przypisanie> {
         return None;
     }
     i += 1;
-    Some(Przypisanie {
-        nazwa,
-        koniec: i,
-        plus,
-    })
+    Some(Przypisanie { nazwa, koniec: i, plus })
 }
 
 pub fn analizuj_terminal(
@@ -2601,11 +2513,7 @@ pub fn analizuj_terminal(
         a.nieznane = true;
         a.tylko_odczyt = false;
         if let Some(k) = kasowania.as_mut() {
-            kasowanie::kasowanie_nierozebrane(
-                polecenie,
-                "polecenie za długie, żeby je rozebrać",
-                &mut **k,
-            );
+            kasowanie::kasowanie_nierozebrane(polecenie, "polecenie za długie, żeby je rozebrać", k);
         }
         return a;
     }
@@ -2616,7 +2524,7 @@ pub fn analizuj_terminal(
             a.tylko_odczyt = false;
             if let Some(k) = kasowania.as_mut() {
                 let powod = format!("polecenia nie da się rozebrać ({e})");
-                kasowanie::kasowanie_nierozebrane(polecenie, &powod, &mut **k);
+                kasowanie::kasowanie_nierozebrane(polecenie, &powod, k);
             }
             return a;
         }
@@ -2628,7 +2536,7 @@ pub fn analizuj_terminal(
     let mut w_potoku = false;
     for p in polecenia {
         if let Some(k) = kasowania.as_mut() {
-            kasowanie::kasowania_podstawien(&p, cwd.as_deref(), dom, &mut **k, glebokosc);
+            kasowanie::kasowania_podstawien(&p, cwd.as_deref(), dom, k, glebokosc);
         }
         let mut slowa: Vec<Slowo> = p.slowa.clone();
         let mut przypisania: Vec<Slowo> = Vec::new();
@@ -2643,16 +2551,14 @@ pub fn analizuj_terminal(
             }
         }
         for s in &przypisania {
-            if let Some(przyp) = przypisanie(&s.czesci[0].1) {
-                if ZMIENNE_GROZNE.is_match(&przyp.nazwa) {
-                    a.nieznane = true;
-                }
+            if let Some(przyp) = przypisanie(&s.czesci[0].1)
+                && ZMIENNE_GROZNE.is_match(&przyp.nazwa)
+            {
+                a.nieznane = true;
             }
         }
         const KLAMRY_SLOWA: [&str; 2] = ["{", "}"];
-        while !slowa.is_empty()
-            && (jedno_slowo(&slowa[0], KLUCZOWE) || jedno_slowo(&slowa[0], &KLAMRY_SLOWA))
-        {
+        while !slowa.is_empty() && (jedno_slowo(&slowa[0], KLUCZOWE) || jedno_slowo(&slowa[0], &KLAMRY_SLOWA)) {
             if !jedno_slowo(&slowa[0], &KLAMRY_SLOWA) {
                 a.nieznane = true;
             }
@@ -2668,8 +2574,7 @@ pub fn analizuj_terminal(
             for s in &przypisania {
                 let surowy = &s.czesci[0].1;
                 if let Some(przyp) = przypisanie(surowy) {
-                    let mut czesci: Vec<(char, String)> =
-                        vec![('u', surowy.as_str()[przyp.koniec..].to_string())];
+                    let mut czesci: Vec<(char, String)> = vec![('u', surowy.as_str()[przyp.koniec..].to_string())];
                     if s.czesci.len() > 1 {
                         czesci.extend(s.czesci[1..].iter().cloned());
                     }
@@ -2691,10 +2596,7 @@ pub fn analizuj_terminal(
             } else {
                 let nazwa = nazwa.unwrap();
                 let goly = !(nazwa.contains('/') || nazwa.contains('\\'));
-                let prog_raw = nazwa
-                    .rsplit(|c| c == '/' || c == '\\')
-                    .next()
-                    .unwrap_or("");
+                let prog_raw = nazwa.rsplit(['/', '\\']).next().unwrap_or("");
                 let mut prog = prog_raw.to_lowercase();
                 for rozsz in [".exe", ".cmd", ".bat", ".com"] {
                     if prog.ends_with(rozsz) && prog.len() > rozsz.len() {
@@ -2702,23 +2604,12 @@ pub fn analizuj_terminal(
                         prog.truncate(nowa_len);
                     }
                 }
-                let argi: Vec<Arg> = slowa[1..]
-                    .iter()
-                    .flat_map(|s| argumenty(s, &zmienne, dom))
-                    .collect();
+                let argi: Vec<Arg> = slowa[1..].iter().flat_map(|s| argumenty(s, &zmienne, dom)).collect();
                 let (nowy_rodzaj, nowe_cele, niez) = klasyfikuj(&prog, goly, &argi);
                 rodzaj = nowy_rodzaj;
                 cele = nowe_cele;
                 if let Some(k) = kasowania.as_mut() {
-                    kasowanie::kasowania_polecenia(
-                        prog.as_str(),
-                        &argi,
-                        &p,
-                        cwd.as_deref(),
-                        dom,
-                        &mut **k,
-                        glebokosc,
-                    );
+                    kasowanie::kasowania_polecenia(prog.as_str(), &argi, &p, cwd.as_deref(), dom, k, glebokosc);
                 }
                 a.nieznane = a.nieznane || niez;
                 if rodzaj == "inne" {
@@ -2743,9 +2634,7 @@ pub fn analizuj_terminal(
                         if !nazwa_zm.is_empty() && ZMIENNE_GROZNE.is_match(&nazwa_zm) {
                             a.nieznane = true;
                         }
-                        if prog == "set"
-                            && (t == "allexport" || t == "-a" || czy_set_a(&t))
-                        {
+                        if prog == "set" && (t == "allexport" || t == "-a" || czy_set_a(&t)) {
                             a.nieznane = true;
                         }
                         if m.is_some() && prog != "unset" {
@@ -2760,10 +2649,7 @@ pub fn analizuj_terminal(
                             zmienne.insert(t, None);
                         }
                     }
-                } else if rodzaj == "cd"
-                    && matches!(p.lacznik.as_str(), "" | ";" | "&&" | "||" | "\n")
-                    && !w_potoku
-                {
+                } else if rodzaj == "cd" && matches!(p.lacznik.as_str(), "" | ";" | "&&" | "||" | "\n") && !w_potoku {
                     let cel_cd = argi.first().and_then(|a| a.plaski());
                     if prog == "popd" || cel_cd.as_deref() == Some("-") {
                         cwd = None;
@@ -2807,17 +2693,7 @@ pub fn analizuj_terminal(
                 let argumenty_celu = argumenty(cel, &zmienne, dom);
                 if let Some(k) = kasowania.as_mut() {
                     for x in &argumenty_celu {
-                        kasowanie::dodaj_cel(
-                            &mut **k,
-                            x,
-                            cwd.as_deref(),
-                            dom,
-                            &forma,
-                            "oproznij",
-                            false,
-                            false,
-                            pusto,
-                        );
+                        kasowanie::dodaj_cel(k, x, cwd.as_deref(), dom, &forma, "oproznij", false, false, pusto);
                     }
                 }
             }
@@ -2826,10 +2702,10 @@ pub fn analizuj_terminal(
         let mut zapisy: Vec<(String, Option<Vec<String>>)> = Vec::new();
         for cel in &cele {
             let s = sciezki_arg(cel, cwd.as_deref(), dom);
-            if let Some(v) = &s {
-                if v.is_empty() {
-                    continue;
-                }
+            if let Some(v) = &s
+                && v.is_empty()
+            {
+                continue;
             }
             zapisy.push((cel.pokaz.clone(), s));
         }
@@ -2843,7 +2719,7 @@ pub fn analizuj_terminal(
         a.tylko_odczyt = false;
     }
     if let Some(k) = kasowania.as_mut() {
-        kasowanie::zabijanie_z_potoku(polecenie, &mut **k);
+        kasowanie::zabijanie_z_potoku(polecenie, k);
     }
     a
 }

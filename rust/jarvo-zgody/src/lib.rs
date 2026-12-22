@@ -134,23 +134,15 @@ pub fn dyspozytor(nazwa: &str, argumenty: &[Value]) -> Result<Value, String> {
         }
         "zamroz" => {
             ile(argumenty, 1, nazwa)?;
-            let env = match &argumenty[0] {
-                Value::Object(_) => argumenty[0].clone(),
-                Value::Null => {
-                    let mut mapa = Map::new();
-                    for (klucz, wartosc) in std::env::vars() {
-                        mapa.insert(klucz, Value::String(wartosc));
-                    }
-                    Value::Object(mapa)
-                }
-                _ => return Err(format!("{nazwa}: argument musi być obiektem ze zmiennymi")),
-            };
-            let _ = kontekst::zamroz(&env);
-            let mut wynik = Map::new();
-            wynik.insert("tryb".to_owned(), Value::String(kontekst::start("tryb")));
-            wynik.insert("folder".to_owned(), Value::String(kontekst::start("folder")));
-            wynik.insert("yolo".to_owned(), Value::String(kontekst::start("yolo")));
-            Ok(Value::Object(wynik))
+            if !argumenty[0].is_object() {
+                return Err(format!("{nazwa}: wymagane zmienne startu"));
+            }
+            Ok(Value::Object(
+                kontekst::zamroz(&argumenty[0])
+                    .into_iter()
+                    .map(|(k, v)| (k, Value::String(v)))
+                    .collect(),
+            ))
         }
         "tryb_zgod" => {
             ile(argumenty, 1, nazwa)?;
@@ -229,11 +221,8 @@ pub fn dyspozytor(nazwa: &str, argumenty: &[Value]) -> Result<Value, String> {
 
 /// Parsuje żądanie `[nazwa, lista_argumentów]` i zwraca goły JSON wyniku; błąd zwraca jako `Err`.
 pub fn hak_z_json(wejscie: &str) -> Result<String, String> {
-    let zadanie: Value =
-        serde_json::from_str(wejscie).map_err(|_| "zły JSON wejścia".to_owned())?;
-    let tablica = zadanie
-        .as_array()
-        .ok_or_else(|| "żądanie musi być listą".to_owned())?;
+    let zadanie: Value = serde_json::from_str(wejscie).map_err(|_| "zły JSON wejścia".to_owned())?;
+    let tablica = zadanie.as_array().ok_or_else(|| "żądanie musi być listą".to_owned())?;
     if tablica.len() != 2 {
         return Err("żądanie musi mieć nazwę i listę argumentów".to_owned());
     }

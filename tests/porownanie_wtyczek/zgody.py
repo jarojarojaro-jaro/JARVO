@@ -81,6 +81,7 @@ def stan(katalog):
 
 def uruchom(plugin, ziarno, ile, plik):
     import resource
+    sys.path.insert(0, str(plugin.parents[1]))
     spec = importlib.util.spec_from_file_location('jarvo_zgody_plugin', plugin / '__init__.py')
     z = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = z

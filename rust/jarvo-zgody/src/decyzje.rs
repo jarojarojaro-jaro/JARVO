@@ -17,11 +17,11 @@ use jarvo_rdzen::fundament::tekst::linie;
 use jarvo_rdzen::system;
 use jarvo_rdzen::zmiany_hosta::casefold;
 
-use crate::kasowanie::{kasowania_zapisu, straznik_kasowania, Kasowanie};
+use crate::kasowanie::{Kasowanie, kasowania_zapisu, straznik_kasowania};
 use crate::powloka::analizuj_terminal;
 use crate::sciezki::{
-    k_realny, klucz, korzen_danych, miejsca, ocen_sciezke, pokaz, poczatek, profil, realna, skladnik,
-    wewnatrz, Miejsca, Werdykt, HERMES_CZEKA, KOD_FLOTY, PLIKI_INSTRUKCJI, ZLECENIE_FLOTY,
+    HERMES_CZEKA, KOD_FLOTY, Miejsca, PLIKI_INSTRUKCJI, Werdykt, ZLECENIE_FLOTY, k_realny, klucz, korzen_danych,
+    miejsca, ocen_sciezke, poczatek, pokaz, profil, realna, skladnik, wewnatrz,
 };
 
 pub const NAZWA: &str = "jarvo-zgody";
@@ -49,10 +49,7 @@ pub const WERDYKTY_KART: [&str; 4] = [
     "kanban_block",
 ];
 pub const KARTA_W_TOKU: [&str; 2] = ["running", "review"];
-pub const SCIEZKI_KART: [(&str, &str); 2] = [
-    ("kanban_create", "body"),
-    ("kanban_comment", "body"),
-];
+pub const SCIEZKI_KART: [(&str, &str); 2] = [("kanban_create", "body"), ("kanban_comment", "body")];
 
 pub const BEZ_ZGODY: &str = " Zgody na to polecenie nie ma gdzie dać, więc nie prosisz o nią właściciela i nie zatrzymujesz zadania, tylko robisz to, co radzi ten komunikat.";
 pub const STALA_ZGODA: &str = " Stała zgoda tu nie działa: o chronione miejsce pytam przy każdym nowym pliku i poleceniu, a „Always” obejmie tylko ten sam plik albo to samo polecenie.";
@@ -69,10 +66,8 @@ pub static USUN_KONTO: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static V4A: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?m)^\*\*\*[\s\x1c-\x1f]*(?:Update|Add|Delete)[\s\x1c-\x1f]+File:[\s\x1c-\x1f]*(.+?)[\s\x1c-\x1f]*$",
-    )
-    .unwrap()
+    Regex::new(r"(?m)^\*\*\*[\s\x1c-\x1f]*(?:Update|Add|Delete)[\s\x1c-\x1f]+File:[\s\x1c-\x1f]*(.+?)[\s\x1c-\x1f]*$")
+        .unwrap()
 });
 static V4A_MOVE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -81,33 +76,33 @@ static V4A_MOVE: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 static V4A_MOVE_TO: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?m)^\*\*\*[\s\x1c-\x1f]*Move[\s\x1c-\x1f]+to:[\s\x1c-\x1f]*(.+?)[\s\x1c-\x1f]*$",
-    )
-    .unwrap()
+    Regex::new(r"(?m)^\*\*\*[\s\x1c-\x1f]*Move[\s\x1c-\x1f]+to:[\s\x1c-\x1f]*(.+?)[\s\x1c-\x1f]*$").unwrap()
 });
 
 static PRZYPISANIE_DECYZJI: LazyLock<FancyRegex> = LazyLock::new(|| {
     let kto = r"(?:w[łl]a[śs]ciciel[\p{L}\p{N}_]*|u[żz]ytkownik[\p{L}\p{N}_]*)";
-    FancyRegex::new(&format!(
-        r"(?i)(?<![\p{L}\p{N}_])(?:decyzj[\p{L}\p{N}_]*|zgod[\p{L}\p{N}_]*|polece[\p{L}\p{N}_]*|wyb[oó]r[\p{L}\p{N}_]*)[\s\x1c-\x1f]+{kto}|(?<![\p{L}\p{N}_]){kto}[\s\x1c-\x1f]+(?:(?!nie(?![\p{L}\p{N}_]))[\p{L}\p{N}_]+[\s\x1c-\x1f]+){{0,2}}?(?:zdecydowa[\p{L}\p{N}_]*|postanowi[\p{L}\p{N}_]*|zgodzi[\p{L}\p{N}_]*|zatwierdzi[\p{L}\p{N}_]*|wybra[\p{L}\p{N}_]*|kaza[\p{L}\p{N}_]*|poleci[\p{L}\p{N}_]*|zleci[\p{L}\p{N}_]*|potwierdzi[\p{L}\p{N}_]*|pozwoli[\p{L}\p{N}_]*|da[\p{L}\p{N}_]*[\s\x1c-\x1f]+zgod[\p{L}\p{N}_]*)|(?<![\p{L}\p{N}_])owner(?:'s)?[\s\x1c-\x1f]+(?:decided|decision|approved|chose|confirmed)|\|[\s\x1c-\x1f]*{kto}[\s\x1c-\x1f]*(?=[|(])"
-    ))
-    .unwrap()
+    let wzor = concat!(
+        r"(?i)(?<![W])(?:decyzj[W]*|zgod[W]*|polece[W]*|wyb[oó]r[W]*)[S]+{kto}",
+        r"|(?<![W]){kto}[S]+(?:(?!nie(?![W]))[W]+[S]+){0,2}?",
+        r"(?:(?:zdecydowa|postanowi|zgodzi|zatwierdzi|wybra|kaza|poleci|zleci|potwierdzi|pozwoli)[W]*|da[W]*[S]+zgod[W]*)",
+        r"|(?<![W])owner(?:'s)?[S]+(?:decided|decision|approved|chose|confirmed)",
+        r"|\|[S]*{kto}[S]*(?=[|(])"
+    ).replace("[W]", r"[\p{L}\p{N}_]").replace("[S]", r"[\s\x1c-\x1f]").replace("{kto}", kto);
+    FancyRegex::new(&wzor).unwrap()
 });
 
-static PROSBA_O_DECYZJE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
+static PROSBA_O_DECYZJE: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegex::new(
         r"(?i)(?:(?<![\p{L}\p{N}_])(?:nie|bez|czy|do|na|o|jeśli|jeżeli|gdy|aż|until|without|no|needs?|awaiting)[\s\x1c-\x1f]+|(?<![\p{L}\p{N}_])(?:brak[\p{L}\p{N}_]*|wymag[\p{L}\p{N}_]*|potrzeb[\p{L}\p{N}_]*|czeka[\p{L}\p{N}_]*|oczekuj[\p{L}\p{N}_]*|pytani[\p{L}\p{N}_]*|pytam|zapyta[\p{L}\p{N}_]*|prośb[\p{L}\p{N}_]*|prosz[\p{L}\p{N}_]*|proś[\p{L}\p{N}_]*)[\s\x1c-\x1f]+(?:[\p{L}\p{N}_]+[\s\x1c-\x1f]+){0,2})\n?$",
     )
     .unwrap()
 });
 
-static CYTAT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"„[^„”“\n]{3,}[”“]|“[^”\n]{3,}”|"[^"\n]{3,}"|«[^»\n]{3,}»"#).unwrap()
-});
+static CYTAT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"„[^„”“\n]{3,}[”“]|“[^”\n]{3,}”|"[^"\n]{3,}"|«[^»\n]{3,}»"#).unwrap());
 
-static CZAS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?<![\p{L}\p{N}_])(?:[01]?\d|2[0-3])[:.][0-5]\d(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}_])\d{4}-\d{2}-\d{2}(?![\p{L}\p{N}_])|(?<![\p{L}\p{N}_])\d{1,2}\.\d{1,2}\.\d{2,4}(?![\p{L}\p{N}_])").unwrap()
+static CZAS: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegex::new(r"(?<![\p{L}\p{N}_])(?:(?:[01]?\d|2[0-3])[:.][0-5]\d|\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{2,4})(?![\p{L}\p{N}_])").unwrap()
 });
 
 static WZGLEDNA_JARVA: LazyLock<FancyRegex> = LazyLock::new(|| {
@@ -117,12 +112,13 @@ static WZGLEDNA_JARVA: LazyLock<FancyRegex> = LazyLock::new(|| {
     .unwrap()
 });
 
-static RUTYNA_PROBNA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?<![\p{L}\p{N}_])(?:test[\p{L}\p{N}_]*|prob[aye][\p{L}\p{N}_]*|próba|próbn[\p{L}\p{N}_]*|sprawdz[\p{L}\p{N}_]*|dry[ -]?run)(?![\p{L}\p{N}_])").unwrap()
+static RUTYNA_PROBNA: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegex::new(r"(?i)(?<![\p{L}\p{N}_])(?:test[\p{L}\p{N}_]*|prob[aye][\p{L}\p{N}_]*|próba|próbn[\p{L}\p{N}_]*|sprawdz[\p{L}\p{N}_]*|dry[ -]?run)(?![\p{L}\p{N}_])").unwrap()
 });
 
 fn pasuje(re: &FancyRegex, tekst: &str) -> bool {
-    re.is_match(tekst).unwrap_or(false)
+    re.is_match(tekst)
+        .unwrap_or_else(|_| std::panic::resume_unwind(Box::new(())))
 }
 
 fn niepuste(v: Option<&str>) -> bool {
@@ -215,12 +211,7 @@ pub fn lista(werdykty: &[&Werdykt], ile: usize) -> String {
             sciezki.push(w.sciezka.as_str());
         }
     }
-    let s = sciezki
-        .iter()
-        .take(ile)
-        .copied()
-        .collect::<Vec<_>>()
-        .join(", ");
+    let s = sciezki.iter().take(ile).copied().collect::<Vec<_>>().join(", ");
     if sciezki.len() > ile {
         format!("{s} i {} innych", sciezki.len() - ile)
     } else {
@@ -283,11 +274,7 @@ pub fn blok_werdyktow(werdykty: &[&Werdykt], m: &Miejsca, co: &str) -> Value {
         );
         return crate::blok(&tekst);
     }
-    let konfig: Vec<&Werdykt> = werdykty
-        .iter()
-        .copied()
-        .filter(|w| w.powod == "config.yaml")
-        .collect();
+    let konfig: Vec<&Werdykt> = werdykty.iter().copied().filter(|w| w.powod == "config.yaml").collect();
     if !konfig.is_empty() {
         let tekst = format!(
             "{} to konfiguracja Hermesa (zgody, modele, klucze). Agent nie zmienia jej w żadnym trybie; zmianę robi właściciel (`jarvo`, `hermes config`).",
@@ -295,11 +282,7 @@ pub fn blok_werdyktow(werdykty: &[&Werdykt], m: &Miejsca, co: &str) -> Value {
         );
         return crate::blok(&tekst);
     }
-    let czeka: Vec<&Werdykt> = werdykty
-        .iter()
-        .copied()
-        .filter(|w| w.powod == HERMES_CZEKA)
-        .collect();
+    let czeka: Vec<&Werdykt> = werdykty.iter().copied().filter(|w| w.powod == HERMES_CZEKA).collect();
     if !czeka.is_empty() {
         let tekst = format!(
             "o zapis {} Hermes pyta człowieka i czekałby na zgodę do 5 min, a w trybie auto nic nie czeka na zgodę poza płatnością, więc zapisz proponowaną treść obok jako plik roboczy i powiedz właścicielowi jednym zdaniem, co i gdzie ma wkleić.",
@@ -333,9 +316,7 @@ pub fn blok_werdyktow(werdykty: &[&Werdykt], m: &Miejsca, co: &str) -> Value {
         }
     }
     let instrukcje = werdykty.iter().any(|w| {
-        let b = system::basename(OsStr::new(&w.sciezka))
-            .to_string_lossy()
-            .into_owned();
+        let b = system::basename(OsStr::new(&w.sciezka)).to_string_lossy().into_owned();
         let s = skladnik(&b);
         PLIKI_INSTRUKCJI.contains(&s.as_str())
     });
@@ -402,10 +383,7 @@ pub fn zapis_plikow(narzedzie: &str, sciezki: &[String], m: &Miejsca, task_id: &
             }
         }
     }
-    let blok: Vec<&Werdykt> = werdykty
-        .iter()
-        .filter(|w| w.rodzaj == "blokuj")
-        .collect();
+    let blok: Vec<&Werdykt> = werdykty.iter().filter(|w| w.rodzaj == "blokuj").collect();
     if !blok.is_empty() {
         return Some(blok_werdyktow(&blok, m, "zapis"));
     }
@@ -452,26 +430,26 @@ pub fn sciezki_latki(args: &Value) -> Vec<String> {
             wynik.push(s.to_owned());
         }
     }
-    if let Some(latka) = args.get("patch").and_then(Value::as_str) {
-        if !latka.is_empty() {
-            let t = latka.replace("\r\n", "\n");
-            for caps in V4A.captures_iter(&t) {
-                if let Some(g) = caps.get(1) {
-                    wynik.push(system::py_strip(g.as_str()).to_owned());
-                }
+    if let Some(latka) = args.get("patch").and_then(Value::as_str)
+        && !latka.is_empty()
+    {
+        let t = latka.replace("\r\n", "\n");
+        for caps in V4A.captures_iter(&t) {
+            if let Some(g) = caps.get(1) {
+                wynik.push(system::py_strip(g.as_str()).to_owned());
             }
-            for caps in V4A_MOVE.captures_iter(&t) {
-                if let Some(g) = caps.get(1) {
-                    wynik.push(system::py_strip(g.as_str()).to_owned());
-                }
-                if let Some(g) = caps.get(2) {
-                    wynik.push(system::py_strip(g.as_str()).to_owned());
-                }
+        }
+        for caps in V4A_MOVE.captures_iter(&t) {
+            if let Some(g) = caps.get(1) {
+                wynik.push(system::py_strip(g.as_str()).to_owned());
             }
-            for caps in V4A_MOVE_TO.captures_iter(&t) {
-                if let Some(g) = caps.get(1) {
-                    wynik.push(system::py_strip(g.as_str()).to_owned());
-                }
+            if let Some(g) = caps.get(2) {
+                wynik.push(system::py_strip(g.as_str()).to_owned());
+            }
+        }
+        for caps in V4A_MOVE_TO.captures_iter(&t) {
+            if let Some(g) = caps.get(1) {
+                wynik.push(system::py_strip(g.as_str()).to_owned());
             }
         }
     }
@@ -490,20 +468,14 @@ pub fn terminal(args: &Value, m: &Miejsca, task_id: &str) -> Option<Value> {
         return None;
     }
     let mut baza = crate::kontekst::baza(task_id);
-    if let Some(wd) = args.get("workdir").and_then(Value::as_str) {
-        if !system::py_strip(wd).is_empty() {
-            baza = realna(wd, baza.as_deref(), false, None);
-        }
+    if let Some(wd) = args.get("workdir").and_then(Value::as_str)
+        && !system::py_strip(wd).is_empty()
+    {
+        baza = realna(wd, baza.as_deref(), false, None);
     }
     let dom = crate::kontekst::dom();
     let mut kasowania: Vec<Kasowanie> = Vec::new();
-    let a = analizuj_terminal(
-        polecenie,
-        baza.as_deref(),
-        &dom,
-        Some(&mut kasowania),
-        0,
-    );
+    let a = analizuj_terminal(polecenie, baza.as_deref(), &dom, Some(&mut kasowania), 0);
     if let Some(straznik) = straznik_kasowania("terminal", &kasowania, m) {
         return Some(straznik);
     }
@@ -531,10 +503,7 @@ pub fn terminal(args: &Value, m: &Miejsca, task_id: &str) -> Option<Value> {
             }
         }
     }
-    let blok: Vec<&Werdykt> = werdykty
-        .iter()
-        .filter(|w| w.rodzaj == "blokuj")
-        .collect();
+    let blok: Vec<&Werdykt> = werdykty.iter().filter(|w| w.rodzaj == "blokuj").collect();
     if !blok.is_empty() {
         return Some(blok_werdyktow(&blok, m, "zapis"));
     }
@@ -551,10 +520,7 @@ pub fn terminal(args: &Value, m: &Miejsca, task_id: &str) -> Option<Value> {
     if crate::kontekst::hermes_niebezpieczne(polecenie) {
         return None;
     }
-    let zawsze: Vec<&Werdykt> = werdykty
-        .iter()
-        .filter(|w| w.rodzaj == "pytaj" && w.zawsze)
-        .collect();
+    let zawsze: Vec<&Werdykt> = werdykty.iter().filter(|w| w.rodzaj == "pytaj" && w.zawsze).collect();
     let zwykle: Vec<&Werdykt> = werdykty
         .iter()
         .filter(|w| (w.rodzaj == "pytaj" || w.rodzaj == "nieznana") && !w.zawsze)
@@ -584,10 +550,7 @@ pub fn terminal(args: &Value, m: &Miejsca, task_id: &str) -> Option<Value> {
                 unikalne.push(x.as_str());
             }
         }
-        powody.push(format!(
-            "spoza listy tylko do odczytu: {}",
-            unikalne.join(", ")
-        ));
+        powody.push(format!("spoza listy tylko do odczytu: {}", unikalne.join(", ")));
     } else if a.nieznane {
         powody.push("polecenie złożone, nie da się go sprawdzić".to_owned());
     }
@@ -619,10 +582,7 @@ pub fn bez_czekania(narzedzie: &str, tresc: &str, m: &Miejsca) -> Option<Value> 
     let pokaz_txt = if narzedzie == "terminal" {
         poczatek(tresc, 120)
     } else {
-        format!(
-            "execute_code ({} linii)",
-            tresc.matches('\n').count() + 1
-        )
+        format!("execute_code ({} linii)", tresc.matches('\n').count() + 1)
     };
     let prefiks = pierwsze_znaki(tresc, MAX_POLECENIA);
     if werdykt != "deny" && pasuje(&PLATNOSC, prefiks) {
@@ -630,9 +590,8 @@ pub fn bez_czekania(narzedzie: &str, tresc: &str, m: &Miejsca) -> Option<Value> 
         if crate::urzadzenia::platnosc_na_polecenie() && !USUN_KONTO.is_match(prefiks) {
             return None;
         }
-        let opis_pl = format!(
-            "płatność albo zakup ({opis}): `{pokaz_txt}`. Zgoda = Twoje „tak” dla tego jednego wywołania."
-        );
+        let opis_pl =
+            format!("płatność albo zakup ({opis}): `{pokaz_txt}`. Zgoda = Twoje „tak” dla tego jednego wywołania.");
         let tresc_klucza = format!("{tresc}\n{}", losowy_hex());
         return Some(prosba(narzedzie, m, &opis_pl, &tresc_klucza, false));
     }
@@ -664,15 +623,9 @@ pub fn werdykt_z_rozmowy(tool_name: &str, args: &Value) -> Option<Value> {
         return None;
     }
     let board = system::py_strip(&tekst_pola(args, "board")).to_owned();
-    let tablica = if board.is_empty() {
-        None
-    } else {
-        Some(board.as_str())
-    };
+    let tablica = if board.is_empty() { None } else { Some(board.as_str()) };
     let status = status_karty(&tid, tablica)?;
-    if !KARTA_W_TOKU.contains(&status.as_str())
-        || (tool_name == "kanban_block" && status.as_str() == "running")
-    {
+    if !KARTA_W_TOKU.contains(&status.as_str()) || (tool_name == "kanban_block" && status.as_str() == "running") {
         return None;
     }
     let tekst = format!(
@@ -711,9 +664,7 @@ fn rfind_podciag(znaki: &[char], pod: &[char], od: usize, do_: usize) -> Option<
     if od + pod.len() > do_ {
         return None;
     }
-    (od..=do_ - pod.len())
-        .rev()
-        .find(|&i| &znaki[i..i + pod.len()] == pod)
+    (od..=do_ - pod.len()).rev().find(|&i| &znaki[i..i + pod.len()] == pod)
 }
 
 fn find_podciag(znaki: &[char], pod: &[char], od: usize) -> Option<usize> {
@@ -739,13 +690,11 @@ pub fn decyzje_bez_cytatu(tekst: &str, stary: &str) -> Vec<String> {
     let n = znaki.len();
     let mut wynik: Vec<String> = Vec::new();
     for m in PRZYPISANIE_DECYZJI.find_iter(tekst) {
-        let Ok(m) = m else {
-            continue;
-        };
+        let m = m.unwrap_or_else(|_| std::panic::resume_unwind(Box::new(())));
         let s = byte_na_znak(&granice, m.start());
         let e = byte_na_znak(&granice, m.end());
         let przed = &tekst[granice[s.saturating_sub(40)]..granice[s]];
-        if PROSBA_O_DECYZJE.is_match(przed) {
+        if pasuje(&PROSBA_O_DECYZJE, przed) {
             continue;
         }
         let l0 = match rfind_char(&znaki, '\n', 0, s) {
@@ -757,27 +706,16 @@ pub fn decyzje_bez_cytatu(tekst: &str, stary: &str) -> Vec<String> {
             None => n,
         };
         let linia = &tekst[granice[l0]..granice[l1]];
-        let okno: &str = if linia
-            .trim_start_matches(system::py_isspace)
-            .starts_with('|')
-        {
+        let okno: &str = if linia.trim_start_matches(system::py_isspace).starts_with('|') {
             linia
         } else {
             let a0 = rfind_podciag(&znaki, &['\n', '\n'], 0, s);
             let a1 = find_podciag(&znaki, &['\n', '\n'], e);
-            let od = a0
-                .map(|x| x + 1)
-                .unwrap_or(0)
-                .max(s.saturating_sub(300));
-            let do_ = a1
-                .unwrap_or(n)
-                .min(e.saturating_add(300))
-                .min(n);
+            let od = a0.map(|x| x + 1).unwrap_or(0).max(s.saturating_sub(300));
+            let do_ = a1.unwrap_or(n).min(e.saturating_add(300)).min(n);
             &tekst[granice[od]..granice[do_]]
         };
-        if (CYTAT.is_match(okno) && CZAS.is_match(okno))
-            || stare.contains(system::py_strip(linia))
-        {
+        if (CYTAT.is_match(okno) && pasuje(&CZAS, okno)) || stare.contains(system::py_strip(linia)) {
             continue;
         }
         let od = l0.max(s.saturating_sub(40));
@@ -818,18 +756,13 @@ pub fn przypisanie_w_kanbanie(tool_name: &str, args: &Value) -> Option<Value> {
     }
 }
 
-pub fn przypisanie_w_zapisie(
-    tool_name: &str,
-    args: &Value,
-    m: &Miejsca,
-    task_id: &str,
-) -> Option<Value> {
+pub fn przypisanie_w_zapisie(tool_name: &str, args: &Value, m: &Miejsca, task_id: &str) -> Option<Value> {
     let mut korzenie: Vec<String> = Vec::new();
     for k in [k_realny(&m.misje), k_realny(&m.wiedza)] {
-        if let Some(k) = k {
-            if !k.is_empty() {
-                korzenie.push(k);
-            }
+        if let Some(k) = k
+            && !k.is_empty()
+        {
+            korzenie.push(k);
         }
     }
     let baza = crate::kontekst::baza(task_id);
@@ -846,10 +779,10 @@ pub fn przypisanie_w_zapisie(
         if system::py_strip(p).is_empty() {
             continue;
         }
-        if let Some(r) = realna(p, baza.as_deref(), false, None) {
-            if !r.is_empty() {
-                realne.push(r);
-            }
+        if let Some(r) = realna(p, baza.as_deref(), false, None)
+            && !r.is_empty()
+        {
+            realne.push(r);
         }
     }
     let w_korzeniu = realne.iter().any(|r| {
@@ -859,19 +792,18 @@ pub fn przypisanie_w_zapisie(
     if !w_korzeniu {
         return None;
     }
-    let mut nowy: Option<String> = None;
+    let nowy: Option<String>;
     let mut stary: String = String::new();
     if tool_name == "write_file" {
         nowy = args.get("content").and_then(Value::as_str).map(str::to_owned);
-        if let Some(p) = realne.first() {
-            if let Ok(meta) = std::fs::metadata(p.as_str()) {
-                if meta.is_file() && meta.len() <= 2_000_000 {
-                    if let Ok(bytes) = std::fs::read(p.as_str()) {
-                        let tekst = String::from_utf8_lossy(&bytes);
-                        stary = tekst.replace("\r\n", "\n").replace('\r', "\n");
-                    }
-                }
-            }
+        if let Some(p) = realne.first()
+            && let Ok(meta) = std::fs::metadata(p.as_str())
+            && meta.is_file()
+            && meta.len() <= 2_000_000
+            && let Ok(bytes) = std::fs::read(p.as_str())
+        {
+            let tekst = String::from_utf8_lossy(&bytes);
+            stary = tekst.replace("\r\n", "\n").replace('\r', "\n");
         }
     } else if let Some(latka) = args.get("patch").and_then(Value::as_str) {
         let tekst = latka.replace("\r\n", "\n");
@@ -884,24 +816,13 @@ pub fn przypisanie_w_zapisie(
         let stare: Vec<&str> = linie_latki
             .iter()
             .filter(|x| x.starts_with('-') || x.starts_with(' '))
-            .map(|x| {
-                x.strip_prefix('-')
-                    .or_else(|| x.strip_prefix(' '))
-                    .unwrap_or("")
-            })
+            .map(|x| x.strip_prefix('-').or_else(|| x.strip_prefix(' ')).unwrap_or(""))
             .collect();
         nowy = Some(nowe.join("\n"));
         stary = stare.join("\n");
     } else {
-        nowy = args
-            .get("new_string")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        stary = args
-            .get("old_string")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        nowy = args.get("new_string").and_then(Value::as_str).map(str::to_owned);
+        stary = args.get("old_string").and_then(Value::as_str).unwrap_or("").to_owned();
     }
     let Some(nowy) = nowy else {
         return None;
@@ -919,12 +840,8 @@ pub fn sciezki_wzgledne_karty(tool_name: &str, args: &Value) -> Option<Value> {
     let tekst = args.get(pole).and_then(Value::as_str)?;
     let mut znalezione: Vec<String> = Vec::new();
     for m in WZGLEDNA_JARVA.find_iter(tekst) {
-        let Ok(m) = m else {
-            continue;
-        };
-        let w = m
-            .as_str()
-            .trim_end_matches(|c| c == '.' || c == ':');
+        let m = m.unwrap_or_else(|_| std::panic::resume_unwind(Box::new(())));
+        let w = m.as_str().trim_end_matches(['.', ':']);
         if !znalezione_zawiera(&znalezione, w) {
             znalezione.push(w.to_owned());
         }
@@ -949,11 +866,7 @@ pub fn sciezki_wzgledne_karty(tool_name: &str, args: &Value) -> Option<Value> {
         let pelna_tekst = tekst_sciezki(&pelna);
         pary.push(format!(
             "`{w}` → `{pelna_tekst}`{}",
-            if istnieje {
-                ""
-            } else {
-                " (tego pliku nie ma)"
-            }
+            if istnieje { "" } else { " (tego pliku nie ma)" }
         ));
     }
     let tekst_blok = format!(
@@ -973,10 +886,7 @@ pub fn rutyny_profilu() -> Result<Vec<Map<String, Value>>, ()> {
         Ok(h) if !h.is_empty() => h,
         _ => return Ok(Vec::new()),
     };
-    let p = zlacz_wiele(
-        &system::pathlib(OsStr::new(home.as_str())),
-        &["cron", "jobs.json"],
-    );
+    let p = zlacz_wiele(&system::pathlib(OsStr::new(home.as_str())), &["cron", "jobs.json"]);
     let tekst = match std::fs::read(&p) {
         Ok(bytes) => match String::from_utf8(bytes) {
             Ok(t) => t,
@@ -999,10 +909,7 @@ pub fn rutyny_profilu() -> Result<Vec<Map<String, Value>>, ()> {
         return Ok(Vec::new());
     }
     match jobs {
-        Value::Array(lista) => Ok(lista
-            .iter()
-            .filter_map(|j| j.as_object().cloned())
-            .collect()),
+        Value::Array(lista) => Ok(lista.iter().filter_map(|j| j.as_object().cloned()).collect()),
         Value::Object(_) | Value::String(_) => Ok(Vec::new()),
         Value::Number(_) | Value::Bool(_) => Err(()),
         Value::Null => Ok(Vec::new()),
@@ -1028,7 +935,7 @@ pub fn straznik_rutyn(args: &Value) -> Option<Value> {
         return None;
     }
     let nazwa = system::py_strip(&tekst_pola(args, "name")).to_owned();
-    if RUTYNA_PROBNA.is_match(&nazwa) {
+    if pasuje(&RUTYNA_PROBNA, &nazwa) {
         let tekst = format!(
             "rutyna próbna („{}”) dałaby raport w Aktualizacjach właściciela. Sprawdź prompt i skrypty tutaj, a rutynę zakładaj od razu docelową.",
             pokaz(&nazwa, 40)
@@ -1042,19 +949,13 @@ pub fn straznik_rutyn(args: &Value) -> Option<Value> {
     let porownanie = casefold(&nazwa);
     let takie: Vec<&Map<String, Value>> = jobs
         .iter()
-        .filter(|j| {
-            !nazwa.is_empty()
-                && casefold(system::py_strip(&tekst_pola_mapy(*j, "name"))) == porownanie
-        })
+        .filter(|j| !nazwa.is_empty() && casefold(system::py_strip(&tekst_pola_mapy(j, "name"))) == porownanie)
         .collect();
     if let Some(j) = takie.first() {
         let wstrzymana = matches!(j.get("enabled"), Some(Value::Bool(false)))
             || j.get("state").and_then(Value::as_str) == Some("paused");
         let stan = if wstrzymana { "wstrzymana" } else { "włączona" };
-        let id = j
-            .get("id")
-            .map(tekst_pythona)
-            .unwrap_or_else(|| "None".to_owned());
+        let id = j.get("id").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
         let tekst = format!(
             "rutyna „{}” już jest ({stan}, job_id={id}): druga dałaby drugi raport w Aktualizacjach. Popraw ją przez cronjob_manage update albo resume z tym job_id.",
             pokaz(&nazwa, 40)
@@ -1074,12 +975,11 @@ pub fn decyzja(tool_name: &str, args: &Value, task_id: &str) -> Option<Value> {
     if TELEFON_POTWIERDZENIA.contains(&tool_name) {
         return crate::urzadzenia::telefon(tool_name, args);
     }
-    if teksty_kanbana(tool_name).is_some() {
-        if let Some(przypisanie) = przypisanie_w_kanbanie(tool_name, args)
-            .or_else(|| sciezki_wzgledne_karty(tool_name, args))
-        {
-            return Some(przypisanie);
-        }
+    if teksty_kanbana(tool_name).is_some()
+        && let Some(przypisanie) =
+            przypisanie_w_kanbanie(tool_name, args).or_else(|| sciezki_wzgledne_karty(tool_name, args))
+    {
+        return Some(przypisanie);
     }
     if WERDYKTY_KART.contains(&tool_name) {
         return werdykt_z_rozmowy(tool_name, args);
@@ -1087,24 +987,24 @@ pub fn decyzja(tool_name: &str, args: &Value, task_id: &str) -> Option<Value> {
     if !OBSLUGIWANE.contains(&tool_name) {
         return None;
     }
-    if tool_name == "cronjob_manage" {
-        if let Some(straznik) = straznik_rutyn(args) {
-            return Some(straznik);
-        }
+    if tool_name == "cronjob_manage"
+        && let Some(straznik) = straznik_rutyn(args)
+    {
+        return Some(straznik);
     }
     let bez_czl = bez_czlowieka();
     let tryb = crate::kontekst::tryb_zgod(None).0;
     let m = miejsca(
         &tryb,
         bez_czl.as_deref(),
-        yolo && bez_czl.as_deref().map_or(true, |s| s.is_empty()),
+        yolo && bez_czl.as_deref().is_none_or(|s| s.is_empty()),
     );
     if tool_name == "write_file" || tool_name == "patch" {
         let baza = crate::kontekst::baza(task_id);
         let dom = crate::kontekst::dom();
         let kas = kasowania_zapisu(tool_name, args, baza.as_deref(), &dom);
-        let straznik = straznik_kasowania(tool_name, &kas, &m)
-            .or_else(|| przypisanie_w_zapisie(tool_name, args, &m, task_id));
+        let straznik =
+            straznik_kasowania(tool_name, &kas, &m).or_else(|| przypisanie_w_zapisie(tool_name, args, &m, task_id));
         if let Some(straznik) = straznik {
             return Some(straznik);
         }
@@ -1143,12 +1043,12 @@ pub fn decyzja(tool_name: &str, args: &Value, task_id: &str) -> Option<Value> {
         let kod = tekst_pola(args, "code");
         let baza = crate::kontekst::baza(task_id);
         let dom = crate::kontekst::dom();
-        let _ = crate::python::kasowania_pythona(&kod, baza.as_deref(), &dom, &mut kasowania, 0);
-    } else if tool_name == "process_manage" {
-        if let Some(data) = args.get("data").and_then(Value::as_str) {
-            let dom = crate::kontekst::dom();
-            let _ = analizuj_terminal(data, None, &dom, Some(&mut kasowania), 0);
-        }
+        crate::python::kasowania_pythona(&kod, baza.as_deref(), &dom, &mut kasowania, 0);
+    } else if tool_name == "process_manage"
+        && let Some(data) = args.get("data").and_then(Value::as_str)
+    {
+        let dom = crate::kontekst::dom();
+        let _ = analizuj_terminal(data, None, &dom, Some(&mut kasowania), 0);
     }
     if let Some(straznik) = straznik_kasowania(tool_name, &kasowania, &m) {
         return Some(straznik);
@@ -1167,11 +1067,7 @@ pub fn decyzja(tool_name: &str, args: &Value, task_id: &str) -> Option<Value> {
         }
         let kod = tekst_pola(args, "code");
         if m.tryb == "auto" {
-            return if yolo {
-                None
-            } else {
-                bez_czekania(tool_name, &kod, &m)
-            };
+            return if yolo { None } else { bez_czekania(tool_name, &kod, &m) };
         }
         if crate::kontekst::hermes_pyta_o_kod() && !yolo {
             return None;
@@ -1190,15 +1086,8 @@ pub fn decyzja(tool_name: &str, args: &Value, task_id: &str) -> Option<Value> {
         }
         let cel = tekst_pola(args, "session_id");
         let akcja_w = if akcja.is_empty() { "?" } else { akcja.as_str() };
-        let opis = rstrip_py(&format!(
-            "proces w tle: {akcja_w} {}",
-            pokaz(&cel, 40)
-        ))
-        .to_owned();
-        let tresc = format!(
-            "{akcja}\n{cel}\n{}",
-            tekst_pola(args, "data")
-        );
+        let opis = rstrip_py(&format!("proces w tle: {akcja_w} {}", pokaz(&cel, 40))).to_owned();
+        let tresc = format!("{akcja}\n{cel}\n{}", tekst_pola(args, "data"));
         return Some(prosba(tool_name, &m, &opis, &tresc, false));
     }
     if tool_name == "cronjob_manage" {
@@ -1224,11 +1113,7 @@ pub fn decyzja(tool_name: &str, args: &Value, task_id: &str) -> Option<Value> {
             .map(tekst_pythona)
             .unwrap_or_default();
         let akcja_w = if akcja.is_empty() { "?" } else { akcja.as_str() };
-        let opis = rstrip_py(&format!(
-            "rutyna (cron): {akcja_w} {}",
-            pokaz(&nazwa, 60)
-        ))
-        .to_owned();
+        let opis = rstrip_py(&format!("rutyna (cron): {akcja_w} {}", pokaz(&nazwa, 60))).to_owned();
         let tresc = dumps(args, false, true, None);
         return Some(prosba(tool_name, &m, &opis, &tresc, false));
     }
@@ -1248,8 +1133,7 @@ pub fn bez_czlowieka() -> Option<String> {
     if crate::kontekst::prawda(&crate::kontekst::env_sesji("HERMES_SINGLE_QUERY_SESSION")) {
         return Some("q".to_owned());
     }
-    let platforma = system::py_strip(&crate::kontekst::env_sesji("HERMES_SESSION_PLATFORM"))
-        .to_lowercase();
+    let platforma = system::py_strip(&crate::kontekst::env_sesji("HERMES_SESSION_PLATFORM")).to_lowercase();
     if platforma == "webhook" || platforma == "msgraph_webhook" {
         return Some("webhook".to_owned());
     }
@@ -1268,23 +1152,14 @@ pub fn straznik_zgod(tool_name: &str, args: &Value, task_id: &str, session_id: &
         .or_else(|| crate::urzadzenia::adb_ekranu(tool_name, args))
         .or_else(|| crate::urzadzenia::cialo_z_terminala(tool_name, args))
         .or_else(|| decyzja(tool_name, args, task_id));
-    let wynik = if wynik
-        .as_ref()
-        .and_then(|w| w.get("action"))
-        .and_then(Value::as_str)
-        == Some("block")
-    {
+    let wynik = if wynik.as_ref().and_then(|w| w.get("action")).and_then(Value::as_str) == Some("block") {
         wynik
     } else {
         crate::urzadzenia::telefon_wolny(tool_name, args, task_id, session_id)
             .or_else(|| crate::urzadzenia::jeden_pulpit(tool_name, args, task_id, session_id))
             .or(wynik)
     };
-    if wynik
-        .as_ref()
-        .and_then(|w| w.get("action"))
-        .and_then(Value::as_str)
-        == Some("approve")
+    if wynik.as_ref().and_then(|w| w.get("action")).and_then(Value::as_str) == Some("approve")
         && bez_czlowieka().is_some_and(|s| !s.is_empty())
     {
         return Some(crate::blok(

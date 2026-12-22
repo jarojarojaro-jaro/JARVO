@@ -15,6 +15,7 @@ doctest = false
 
 [dependencies]
 jarvo-rdzen.workspace = true
+jarvo-zgody = { path = "../jarvo-zgody" }
 pyo3.workspace = true
 serde_json.workspace = true
 

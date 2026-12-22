@@ -9,7 +9,7 @@ use std::sync::{LazyLock, Mutex};
 
 use chrono::Local;
 use fancy_regex::{Captures, Regex as FancyRegex};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use unicode_normalization::{UnicodeNormalization, char::canonical_combining_class};
 
 use jarvo_rdzen::fundament::sciezka::{tekst_sciezki, zlacz_wiele};
@@ -51,8 +51,7 @@ pub static OPISY_TRYBOW: LazyLock<HashMap<&'static str, &'static str>> = LazyLoc
 // ------------------------------------------------------------------------------------------------ stan
 
 static START: LazyLock<Mutex<Option<HashMap<String, String>>>> = LazyLock::new(|| Mutex::new(None));
-static TRYB_W_PROCESIE: LazyLock<Mutex<HashMap<String, String>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static TRYB_W_PROCESIE: LazyLock<Mutex<HashMap<String, String>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 type ZnakPliku = (i128, u64);
 static STAN_CACHE: LazyLock<Mutex<HashMap<String, (ZnakPliku, Option<String>)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -103,11 +102,7 @@ pub fn norm_tryb(v: &str) -> Option<String> {
         .filter(|&c| canonical_combining_class(c) == 0)
         .map(|c| if c == 'ł' { 'l' } else { c })
         .collect();
-    if TRYBY.iter().any(|t| *t == s.as_str()) {
-        Some(s)
-    } else {
-        None
-    }
+    if TRYBY.contains(&s.as_str()) { Some(s) } else { None }
 }
 
 // ------------------------------------------------------------------------------------------------ łącznik z Hermesem
@@ -185,11 +180,7 @@ pub fn podagent() -> bool {
 
 pub fn ktos_odpowie() -> bool {
     let w = wywolaj("ktos_odpowie", json!([]));
-    if w.is_null() {
-        true
-    } else {
-        jako_bool(&w)
-    }
+    if w.is_null() { true } else { jako_bool(&w) }
 }
 
 pub fn yolo() -> bool {
@@ -245,9 +236,7 @@ pub fn hermes_zapyta(narzedzie: &str, tresc: &str) -> Option<(String, String, St
     let w = wywolaj("hermes_zapyta", json!([narzedzie, tresc]));
     match w {
         Value::Null => None,
-        Value::Array(a) if a.len() == 3 => {
-            Some((jako_tekst(&a[0]), jako_tekst(&a[1]), jako_tekst(&a[2])))
-        }
+        Value::Array(a) if a.len() == 3 => Some((jako_tekst(&a[0]), jako_tekst(&a[1]), jako_tekst(&a[2]))),
         inne => panic!("kontekst::hermes_zapyta: nieoczekiwany wynik styku: {inne}"),
     }
 }
@@ -305,12 +294,10 @@ pub fn here() -> PathBuf {
 // ------------------------------------------------------------------------------------------------ maskowanie
 
 static MASKA_1: LazyLock<FancyRegex> = LazyLock::new(|| {
-    FancyRegex::new(r#"(?i)(authorization:\s*(?:bearer|token|basic)\s+)[^\s'"]+"#)
-        .expect("wzór maski 1")
+    FancyRegex::new(r#"(?i)(authorization:\s*(?:bearer|token|basic)\s+)[^\s'"]+"#).expect("wzór maski 1")
 });
-static MASKA_2: LazyLock<FancyRegex> = LazyLock::new(|| {
-    FancyRegex::new(r#"(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]{8,}"#).expect("wzór maski 2")
-});
+static MASKA_2: LazyLock<FancyRegex> =
+    LazyLock::new(|| FancyRegex::new(r#"(?i)(\bbearer\s+)[A-Za-z0-9._~+/=-]{8,}"#).expect("wzór maski 2"));
 static MASKA_3: LazyLock<FancyRegex> = LazyLock::new(|| {
     FancyRegex::new(
         r#"(?i)\b([A-Z0-9_]*(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASS|PWD|CREDENTIAL|AUTH)[A-Z0-9_]*)(\s*[=:]\s*)(['"]?)(?!(?:bearer|basic|token)\b)([^\s'"]+)\3"#,
@@ -325,12 +312,10 @@ static MASKA_5: LazyLock<FancyRegex> = LazyLock::new(|| {
     FancyRegex::new(r#"\b(sk-|ghp_|gho_|ghs_|github_pat_|glpat-|xox[abprs]-|hf_|AKIA|AIza)[A-Za-z0-9_-]{8,}"#)
         .expect("wzór maski 5")
 });
-static MASKA_6: LazyLock<FancyRegex> = LazyLock::new(|| {
-    FancyRegex::new(r"(://)[^/\s:@]+:[^/\s@]+@").expect("wzór maski 6")
-});
-static MASKA_7: LazyLock<FancyRegex> = LazyLock::new(|| {
-    FancyRegex::new(r"(?<![\w/\\.-])[A-Za-z0-9_+=-]{40,}(?![\w/\\.-])").expect("wzór maski 7")
-});
+static MASKA_6: LazyLock<FancyRegex> =
+    LazyLock::new(|| FancyRegex::new(r"(://)[^/\s:@]+:[^/\s@]+@").expect("wzór maski 6"));
+static MASKA_7: LazyLock<FancyRegex> =
+    LazyLock::new(|| FancyRegex::new(r"(?<![\w/\\.-])[A-Za-z0-9_+=-]{40,}(?![\w/\\.-])").expect("wzór maski 7"));
 
 /// Redakcja Hermesa (`redact_sensitive_text(t, force=True)`), ze stratą tylko przy błędzie: zostaje tekst wejściowy.
 pub fn redaguj(tekst: &str) -> String {
@@ -419,10 +404,10 @@ pub fn tryb_z_pliku(home: &Path) -> Option<String> {
     let klucz = tekst_sciezki(&p);
     {
         let cache = STAN_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((z, t)) = cache.get(&klucz) {
-            if *z == znak {
-                return t.clone();
-            }
+        if let Some((z, t)) = cache.get(&klucz)
+            && *z == znak
+        {
+            return t.clone();
         }
     }
     let t = match std::fs::read(&p) {
@@ -435,11 +420,7 @@ pub fn tryb_z_pliku(home: &Path) -> Option<String> {
             match std::str::from_utf8(dane) {
                 Ok(tekst) => match serde_json::from_str::<Value>(tekst) {
                     Ok(Value::Object(mapa)) => match mapa.get("tryb") {
-                        Some(Value::String(s))
-                            if matches!(s.as_str(), "pytaj" | "projekt" | "auto") =>
-                        {
-                            Some(s.clone())
-                        }
+                        Some(Value::String(s)) if matches!(s.as_str(), "pytaj" | "projekt" | "auto") => Some(s.clone()),
                         _ => None,
                     },
                     _ => None,
@@ -457,16 +438,7 @@ pub fn tryb_z_pliku(home: &Path) -> Option<String> {
 }
 
 fn jest_permission_error(e: &io::Error) -> bool {
-    if e.kind() == io::ErrorKind::PermissionDenied {
-        return true;
-    }
-    #[cfg(windows)]
-    {
-        if matches!(e.raw_os_error(), Some(5) | Some(32)) {
-            return true;
-        }
-    }
-    false
+    e.kind() == io::ErrorKind::PermissionDenied
 }
 
 fn nazwa_wyjatku_io(e: &io::Error) -> &'static str {
@@ -497,12 +469,9 @@ pub fn zapisz_tryb(home: &Path, tryb: &str) -> io::Result<PathBuf> {
         .unwrap_or_else(|| "stan.json".to_owned());
     let tmp = p.with_file_name(format!("{nazwa}.{}.tmp", std::process::id()));
     let teraz = Local::now().format("%Y-%m-%dT%H:%M:%S").to_string();
-    let tryb_json = serde_json::to_string(tryb)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    let teraz_json = serde_json::to_string(&teraz)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    let mut tresc =
-        format!("{{\"tryb\": {tryb_json}, \"zmieniono\": {teraz_json}, \"przez\": \"/tryb\"}}\n");
+    let tryb_json = serde_json::to_string(tryb).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let teraz_json = serde_json::to_string(&teraz).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let mut tresc = format!("{{\"tryb\": {tryb_json}, \"zmieniono\": {teraz_json}, \"przez\": \"/tryb\"}}\n");
     if cfg!(windows) {
         tresc = tresc.replace('\n', "\r\n");
     }
@@ -546,10 +515,10 @@ pub fn tryb_zgod(home: Option<&Path>) -> (String, String) {
         .unwrap_or_else(|e| e.into_inner())
         .get(&k)
         .cloned();
-    if let Some(t) = z_procesu {
-        if !t.is_empty() {
-            return (t, "/tryb".to_owned());
-        }
+    if let Some(t) = z_procesu
+        && !t.is_empty()
+    {
+        return (t, "/tryb".to_owned());
     }
     if let Some(t) = norm_tryb(&start("tryb")) {
         return (t, ZMIENNA_TRYBU.to_owned());
@@ -569,21 +538,15 @@ pub fn opis_stanu(home: &Path) -> String {
     let mut linie: Vec<String> = Vec::new();
     linie.push(format!("Tryb zgód: {nazwa} ({zrodlo}): {opis}."));
     if tryb == "pelny" && !yolo_wl {
-        linie.push(
-            "YOLO nie jest włączone, więc działa jak projekt (pełny włącza /yolo albo --yolo).".to_owned(),
-        );
+        linie.push("YOLO nie jest włączone, więc działa jak projekt (pełny włącza /yolo albo --yolo).".to_owned());
     }
     if yolo_wl {
         linie.push(
-            "YOLO włączone: Hermes sam zatwierdza prośby; config.yaml i chronione miejsca nadal blokuję."
-                .to_owned(),
+            "YOLO włączone: Hermes sam zatwierdza prośby; config.yaml i chronione miejsca nadal blokuję.".to_owned(),
         );
     }
     if let Some(f) = folder.as_deref().filter(|s| !s.is_empty()) {
-        linie.push(format!(
-            "Folder projektu: {}",
-            crate::sciezki::pokaz(f, 110)
-        ));
+        linie.push(format!("Folder projektu: {}", crate::sciezki::pokaz(f, 110)));
     } else {
         linie.push(
             "Folder projektu: brak (start w katalogu domowym albo w korzeniu dysku), więc pytam o każdy zapis."

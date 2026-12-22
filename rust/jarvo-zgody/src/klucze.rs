@@ -200,8 +200,7 @@ pub const HERMES_DO: usize = 64 * 1024;
 // ------------------------------------------------------------------------------------------------ wzorce
 
 static JAWNE_W_SSH_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:config|known_hosts(?:\.[\p{L}\p{N}_.-]+)?|[^/\\]+\.pub)(?:\n)?\z")
-        .expect("JAWNE_W_SSH")
+    Regex::new(r"^(?:config|known_hosts(?:\.[\p{L}\p{N}_.-]+)?|[^/\\]+\.pub)(?:\n)?\z").expect("JAWNE_W_SSH")
 });
 
 static NAZWY_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -216,13 +215,11 @@ static SZABLONY_RE: LazyLock<Regex> = LazyLock::new(|| {
         .expect("SZABLONY")
 });
 
-static JAWNE_W_SEJFIE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^[^/\\]+\.(?:json|ya?ml|md|txt|lock)(?:\n)?\z").expect("JAWNE_W_SEJFIE")
-});
+static JAWNE_W_SEJFIE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^[^/\\]+\.(?:json|ya?ml|md|txt|lock)(?:\n)?\z").expect("JAWNE_W_SEJFIE"));
 
 static SLOWA_KLUCZA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?:token|secret|sekret|klucz|key|hasl|hasł|passw|cred|auth|cookie)")
-        .expect("SLOWA_KLUCZA")
+    Regex::new(r"(?i)(?:token|secret|sekret|klucz|key|hasl|hasł|passw|cred|auth|cookie)").expect("SLOWA_KLUCZA")
 });
 
 static PRZYPISANIE_ENV_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -235,15 +232,12 @@ static ZMIENNA_SEKRETU_RE: LazyLock<Regex> = LazyLock::new(|| {
         .expect("ZMIENNA_SEKRETU")
 });
 
-static MODEL_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[a-z][a-z0-9._-]*/[a-z0-9._:/-]+\z").expect("MODEL"));
+static MODEL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z][a-z0-9._-]*/[a-z0-9._:/-]+\z").expect("MODEL"));
 
-static URL_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^[a-z][a-z0-9+.-]*://").expect("URL"));
+static URL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^[a-z][a-z0-9+.-]*://").expect("URL"));
 
 static URL_HASLO_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^[a-z][a-z0-9+.-]*://[^/\s\x1c-\x1f:@]+:([^@/\s\x1c-\x1f]+)@")
-        .expect("URL_HASLO")
+    Regex::new(r"(?i)^[a-z][a-z0-9+.-]*://[^/\s\x1c-\x1f:@]+:([^@/\s\x1c-\x1f]+)@").expect("URL_HASLO")
 });
 
 static BINARNE_RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -258,26 +252,20 @@ static JAWNA_RE: LazyLock<Regex> = LazyLock::new(|| {
 
 static ND_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\p{Nd}").expect("Nd"));
 
-static BEZ_KOMENTARZA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]+#.*\z").expect("komentarz"));
+static BEZ_KOMENTARZA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]+#.*\z").expect("komentarz"));
 
 static PROC_ENVIRON_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^/proc/(?:\p{Nd}+|self|thread-self)/(?:task/\p{Nd}+/)?environ(?:\n)?\z")
-        .expect("PROC_ENVIRON")
+    Regex::new(r"^/proc/(?:\p{Nd}+|self|thread-self)/(?:task/\p{Nd}+/)?environ(?:\n)?\z").expect("PROC_ENVIRON")
 });
 
-static BIEG_B64_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[A-Za-z0-9+/_-]{16,}").expect("BIEG_B64"));
+static BIEG_B64_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Za-z0-9+/_-]{16,}").expect("BIEG_B64"));
 
-static HASLO_W_ADRESIE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(://[^:/\s\x1c-\x1f@"]+:)[^@/\s\x1c-\x1f"]+(@)"#).expect("HASLO_W_ADRESIE")
-});
+static HASLO_W_ADRESIE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(://[^:/\s\x1c-\x1f@"]+:)[^@/\s\x1c-\x1f"]+(@)"#).expect("HASLO_W_ADRESIE"));
 
 static PEM_JSON_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
-    FancyRegex::new(
-        r#"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[^"\\]|\\.)*?(?:-----END [A-Z ]*PRIVATE KEY-----|(?="))"#,
-    )
-    .expect("PEM_JSON")
+    FancyRegex::new(r#"-----BEGIN [A-Z ]*PRIVATE KEY-----(?:[^"\\]|\\.)*?(?:-----END [A-Z ]*PRIVATE KEY-----|(?="))"#)
+        .expect("PEM_JSON")
 });
 
 static BEARER_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
@@ -288,12 +276,10 @@ static BEARER_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
 });
 
 static NETRC_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
-    FancyRegex::new(r"(?<![\p{L}\p{N}_])(?:password|passwd)[\s\x1c-\x1f]+([^\s\x1c-\x1f]+)")
-        .expect("NETRC")
+    FancyRegex::new(r"(?<![\p{L}\p{N}_])(?:password|passwd)[\s\x1c-\x1f]+([^\s\x1c-\x1f]+)").expect("NETRC")
 });
 
-static PY_WORD_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[\p{L}\p{N}_]$").expect("słowo Pythona"));
+static PY_WORD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\p{L}\p{N}_]$").expect("słowo Pythona"));
 
 fn zablokuj<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -313,9 +299,7 @@ fn slowo_py(c: char) -> bool {
 pub fn k(p: &str) -> String {
     let mut s = p.to_owned();
     if WINDOWS {
-        s = system::normcase(OsStr::new(s.as_str()))
-            .to_string_lossy()
-            .into_owned();
+        s = system::normcase(OsStr::new(s.as_str())).to_string_lossy().into_owned();
     } else if MACOS {
         s = jarvo_rdzen::zmiany_hosta::casefold(&s);
     }
@@ -373,15 +357,7 @@ fn dom_z_bazy() -> Option<String> {
     let mut wynik: *mut libc::passwd = std::ptr::null_mut();
     let mut bufor: Vec<libc::c_char> = vec![0; 16384];
     // SAFETY: getpwuid_r dostaje wskaźniki na poprawną strukturę, bufor o podanej długości i miejsce na wynik.
-    let kod = unsafe {
-        libc::getpwuid_r(
-            libc::getuid(),
-            &mut wpis,
-            bufor.as_mut_ptr(),
-            bufor.len(),
-            &mut wynik,
-        )
-    };
+    let kod = unsafe { libc::getpwuid_r(libc::getuid(), &mut wpis, bufor.as_mut_ptr(), bufor.len(), &mut wynik) };
     if kod != 0 || wynik.is_null() || wpis.pw_dir.is_null() {
         return None;
     }
@@ -398,9 +374,7 @@ fn dom_z_bazy() -> Option<String> {
 /// Domy właściciela procesu (pwd, ~, $HOME, %USERPROFILE%) po realpath.
 pub fn domy() -> Vec<String> {
     let mut kandydaci: Vec<String> = vec![
-        system::rozwin_dom_os(OsStr::new("~"))
-            .to_string_lossy()
-            .into_owned(),
+        system::rozwin_dom_os(OsStr::new("~")).to_string_lossy().into_owned(),
         std::env::var_os("HOME")
             .map(|v| v.to_string_lossy().into_owned())
             .unwrap_or_default(),
@@ -416,10 +390,10 @@ pub fn domy() -> Vec<String> {
         if d.is_empty() {
             continue;
         }
-        if let Some(r) = realna(&d) {
-            if !wynik.contains(&r) {
-                wynik.push(r);
-            }
+        if let Some(r) = realna(&d)
+            && !wynik.contains(&r)
+        {
+            wynik.push(r);
         }
     }
     wynik
@@ -482,10 +456,10 @@ pub fn sejfy(korzen: Option<&str>) -> Vec<String> {
         };
         if let Some(p) = p {
             let p_str = p.to_string_lossy().into_owned();
-            if let Some(r) = realna(&p_str) {
-                if !wynik.contains(&r) {
-                    wynik.push(r);
-                }
+            if let Some(r) = realna(&p_str)
+                && !wynik.contains(&r)
+            {
+                wynik.push(r);
             }
         }
     }
@@ -540,11 +514,7 @@ impl Miejsca {
                 let surowa_sciezka = p.to_string_lossy().into_owned();
                 if let Some(r) = realna(&surowa_sciezka) {
                     let kr = k(&r);
-                    if !miejsca
-                        .katalogi
-                        .iter()
-                        .any(|(kk, oo)| kk == &kr && oo.as_str() == opis)
-                    {
+                    if !miejsca.katalogi.iter().any(|(kk, oo)| kk == &kr && oo.as_str() == opis) {
                         miejsca.katalogi.push((kr, opis.to_owned()));
                     }
                 }
@@ -578,13 +548,11 @@ impl Miejsca {
         let kk = k(sciezka);
         for (kat, opis) in &self.katalogi {
             if wewnatrz(&kk, kat) {
-                let rel = kk[kat.len()..].trim_start_matches(|c| c == '\\' || c == '/');
+                let rel = kk[kat.len()..].trim_start_matches(['\\', '/']);
                 if opis.as_str() == "~/.ssh" && !rel.is_empty() {
                     let rel_ukos = rel.replace('\\', "/");
                     let ostatni = rel_ukos.rsplit('/').next().unwrap_or("");
-                    if JAWNE_W_SSH_RE.is_match(ostatni)
-                        && (!rel_ukos.contains('/') || rel.ends_with(".pub"))
-                    {
+                    if JAWNE_W_SSH_RE.is_match(ostatni) && (!rel_ukos.contains('/') || rel.ends_with(".pub")) {
                         return None;
                     }
                 }
@@ -593,7 +561,7 @@ impl Miejsca {
         }
         for s in &self.sejfy {
             if wewnatrz(&kk, s) {
-                let rel = kk[s.len()..].trim_start_matches(|c| c == '\\' || c == '/');
+                let rel = kk[s.len()..].trim_start_matches(['\\', '/']);
                 if rel.is_empty() {
                     return Some("sejf konfig/".to_owned());
                 }
@@ -610,14 +578,12 @@ impl Miejsca {
         if PROC_ENVIRON_RE.is_match(&kk) {
             return Some("otoczenie procesu (/proc/…/environ)".to_owned());
         }
-        let bez_konca = kk.trim_end_matches(|c| c == '\\' || c == '/');
-        let mut nazwa = system::basename(OsStr::new(bez_konca))
-            .to_string_lossy()
-            .into_owned();
+        let bez_konca = kk.trim_end_matches(['\\', '/']);
+        let mut nazwa = system::basename(OsStr::new(bez_konca)).to_string_lossy().into_owned();
         if nazwa.is_empty() {
             nazwa = kk.clone();
         }
-        let bez_konca_oryg = sciezka.trim_end_matches(|c| c == '\\' || c == '/');
+        let bez_konca_oryg = sciezka.trim_end_matches(['\\', '/']);
         let nazwa_oryg = system::basename(OsStr::new(bez_konca_oryg))
             .to_string_lossy()
             .into_owned();
@@ -653,18 +619,9 @@ impl Miejsca {
         let wyklucz_n = ostatni(wyklucz);
         let wyklucz_kat_n = ostatni(wyklucz_kat);
         let tylko_n = ostatni(tylko);
-        let wyklucz_m: Vec<Fnmatch> = wyklucz_n
-            .iter()
-            .map(|w| Fnmatch::new(w.as_str()))
-            .collect();
-        let wyklucz_kat_m: Vec<Fnmatch> = wyklucz_kat_n
-            .iter()
-            .map(|w| Fnmatch::new(w.as_str()))
-            .collect();
-        let tylko_m: Vec<Fnmatch> = tylko_n
-            .iter()
-            .map(|w| Fnmatch::new(w.as_str()))
-            .collect();
+        let wyklucz_m: Vec<Fnmatch> = wyklucz_n.iter().map(|w| Fnmatch::new(w.as_str())).collect();
+        let wyklucz_kat_m: Vec<Fnmatch> = wyklucz_kat_n.iter().map(|w| Fnmatch::new(w.as_str())).collect();
+        let tylko_m: Vec<Fnmatch> = tylko_n.iter().map(|w| Fnmatch::new(w.as_str())).collect();
         let pominiety = |nazwa: &str, plik: bool| -> bool {
             if !ukryte && nazwa.starts_with('.') {
                 return true;
@@ -683,21 +640,12 @@ impl Miejsca {
         for (kat, opis) in self.znane() {
             if kat != kk && wewnatrz(&kat, &kk) {
                 let rel = &kat[kk.len()..];
-                let skl: Vec<&str> = rel
-                    .split(|c| c == '\\' || c == '/')
-                    .filter(|c| !c.is_empty())
-                    .collect();
-                if skl
-                    .iter()
-                    .any(|c| pominiety(*c, false) || POMIJANE.contains(c))
-                {
+                let skl: Vec<&str> = rel.split(['\\', '/']).filter(|c| !c.is_empty()).collect();
+                if skl.iter().any(|c| pominiety(c, false) || POMIJANE.contains(c)) {
                     continue;
                 }
                 if Path::new(kat.as_str()).is_dir()
-                    && (tylko_m.is_empty()
-                        || tylko_m.iter().any(|m| {
-                            NAZWY_W_KATALOGACH.iter().any(|n| m.pasuje(*n))
-                        }))
+                    && (tylko_m.is_empty() || tylko_m.iter().any(|m| NAZWY_W_KATALOGACH.iter().any(|n| m.pasuje(n))))
                 {
                     return Some(opis);
                 }
@@ -765,9 +713,8 @@ impl Miejsca {
                     Err(_) => continue,
                 };
                 if typ.is_dir() {
-                    let kandydat = gl < SKAN_GLEBOKOSC
-                        && !POMIJANE.contains(&nazwa.as_str())
-                        && !pominiety(&nazwa, false);
+                    let kandydat =
+                        gl < SKAN_GLEBOKOSC && !POMIJANE.contains(&nazwa.as_str()) && !pominiety(&nazwa, false);
                     if kandydat {
                         let p = system::join(OsStr::new(d.as_str()), nazwa_os.as_os_str());
                         let p_str = p.to_string_lossy().into_owned();
@@ -787,14 +734,10 @@ impl Miejsca {
 fn ostatni(wz: &[String]) -> Vec<String> {
     wz.iter()
         .map(|w| {
-            let uciety = w.trim_end_matches(|c| c == '/' || c == '\\');
+            let uciety = w.trim_end_matches(['/', '\\']);
             let zamienione = uciety.replace('\\', "/");
             let czesc = zamienione.rsplit('/').next().unwrap_or("");
-            if czesc.is_empty() {
-                w.clone()
-            } else {
-                czesc.to_owned()
-            }
+            if czesc.is_empty() { w.clone() } else { czesc.to_owned() }
         })
         .collect()
 }
@@ -883,10 +826,9 @@ fn przetlumacz_fnmatch(pat: &str) -> Option<String> {
                         let chunk: Vec<char> = p[i..j].to_vec();
                         if !chunk.is_empty() {
                             chunks.push(chunk);
-                        } else if let Some(ostatni_chunk) = chunks.last_mut() {
-                            ostatni_chunk.push('-');
                         } else {
-                            return None;
+                            let ostatni_chunk = chunks.last_mut()?;
+                            ostatni_chunk.push('-');
                         }
                         let mut idx = chunks.len();
                         while idx > 1 {
@@ -951,19 +893,7 @@ fn przetlumacz_fnmatch(pat: &str) -> Option<String> {
             _ => {
                 if matches!(
                     c,
-                    '\\' | '.'
-                        | '+'
-                        | '*'
-                        | '?'
-                        | '('
-                        | ')'
-                        | '|'
-                        | '['
-                        | ']'
-                        | '{'
-                        | '}'
-                        | '^'
-                        | '$'
+                    '\\' | '.' | '+' | '*' | '?' | '(' | ')' | '|' | '[' | ']' | '{' | '}' | '^' | '$'
                 ) {
                     res.push('\\');
                 }
@@ -987,11 +917,7 @@ pub fn wartosc_ok(v: &str) -> bool {
         return false;
     }
     let pierwszy = v.chars().next().unwrap_or('\0');
-    if matches!(pierwszy, '/' | '~' | '$')
-        || v.starts_with("./")
-        || v.starts_with("../")
-        || wyglada_na_dysk(v)
-    {
+    if matches!(pierwszy, '/' | '~' | '$') || v.starts_with("./") || v.starts_with("../") || wyglada_na_dysk(v) {
         return false;
     }
     if URL_RE.is_match(v) && !URL_HASLO_RE.is_match(v) {
@@ -1030,29 +956,23 @@ pub fn nazwa_klucza(nazwa: &str) -> bool {
     for (i, &c) in znaki.iter().enumerate() {
         if i > 0 {
             let poprzedni = znaki[i - 1];
-            if matches!(poprzedni, 'a'..='z' | '0'..='9') && matches!(c, 'A'..='Z') {
+            if matches!(poprzedni, 'a'..='z' | '0'..='9') && c.is_ascii_uppercase() {
                 z_podkresleniami.push('_');
             }
         }
         z_podkresleniami.push(c);
     }
     let male = z_podkresleniami.to_lowercase();
-    let czlony = male.split(|c: char| {
-        !matches!(c, 'a'..='z' | '0'..='9' | 'ą' | 'ć' | 'ę' | 'ł' | 'ń' | 'ó' | 'ś' | 'ź' | 'ż')
-    });
+    let mut czlony =
+        male.split(|c: char| !matches!(c, 'a'..='z' | '0'..='9' | 'ą' | 'ć' | 'ę' | 'ł' | 'ń' | 'ó' | 'ś' | 'ź' | 'ż'));
     const FRAGMENTY: &[&str] = &["token", "secret", "sekret", "passw", "apikey", "klucz"];
-    czlony.any(|c| {
-        CZLONY_KLUCZA.contains(&c) || FRAGMENTY.iter().any(|s| c.contains(*s))
-    })
+    czlony.any(|c| CZLONY_KLUCZA.contains(&c) || FRAGMENTY.iter().any(|s| c.contains(*s)))
 }
 
 pub fn bez_cudzyslowu(v: &str) -> String {
     let v = system::py_strip(v);
     let znaki: Vec<char> = v.chars().collect();
-    if znaki.len() >= 2
-        && znaki[0] == znaki[znaki.len() - 1]
-        && (znaki[0] == '\'' || znaki[0] == '"')
-    {
+    if znaki.len() >= 2 && znaki[0] == znaki[znaki.len() - 1] && (znaki[0] == '\'' || znaki[0] == '"') {
         return znaki[1..znaki.len() - 1].iter().collect();
     }
     BEZ_KOMENTARZA_RE.replace_all(v, "").into_owned()
@@ -1077,8 +997,7 @@ pub fn wartosci_z_tekstu(nazwa_pliku: &str, tekst: &str) -> Vec<(String, String)
         .into_iter()
         .filter(|x| {
             let x = *x;
-            !system::py_strip(x).is_empty()
-                && !x.trim_start_matches(system::py_isspace).starts_with('#')
+            !system::py_strip(x).is_empty() && !x.trim_start_matches(system::py_isspace).starts_with('#')
         })
         .collect();
     for &linia in &linie {
@@ -1122,13 +1041,7 @@ pub fn wartosci_z_tekstu(nazwa_pliku: &str, tekst: &str) -> Vec<(String, String)
     wynik
 }
 
-fn chodz_json(
-    x: &Json,
-    klucz: &str,
-    gl: usize,
-    wynik: &mut Vec<(String, String)>,
-    nazwa_pliku: &str,
-) {
+fn chodz_json(x: &Json, klucz: &str, gl: usize, wynik: &mut Vec<(String, String)>, nazwa_pliku: &str) {
     if gl > 12 {
         return;
     }
@@ -1143,15 +1056,13 @@ fn chodz_json(
                 chodz_json(vv, klucz, gl + 1, wynik, nazwa_pliku);
             }
         }
-        Json::Str(s) => {
-            if nazwa_klucza(klucz) || losowa(s) {
-                let nazwa = if klucz.is_empty() {
-                    nazwa_pliku.to_owned()
-                } else {
-                    format!("{nazwa_pliku}:{klucz}")
-                };
-                wynik.push((nazwa, s.clone()));
-            }
+        Json::Str(s) if (nazwa_klucza(klucz) || losowa(s)) => {
+            let nazwa = if klucz.is_empty() {
+                nazwa_pliku.to_owned()
+            } else {
+                format!("{nazwa_pliku}:{klucz}")
+            };
+            wynik.push((nazwa, s.clone()));
         }
         _ => {}
     }
@@ -1226,9 +1137,7 @@ fn json_escape_content(s: &str, ensure_ascii: bool) -> String {
 
 /// ([(postać tekstowa, czy bezpieczna w tekście JSON)], fragmenty base64).
 pub fn warianty(v: &str) -> (Vec<(String, bool)>, Vec<String>) {
-    let sama_ok = !v
-        .chars()
-        .any(|c| c == '"' || c == '\\' || (c as u32) < 0x20);
+    let sama_ok = !v.chars().any(|c| c == '"' || c == '\\' || (c as u32) < 0x20);
     let teksty = [
         (v.to_owned(), sama_ok),
         (json_escape_content(v, false), true),
@@ -1396,9 +1305,7 @@ impl<'a> JsonParser<'a> {
     }
 
     fn skip_ws(&mut self) {
-        while self.i < self.b.len()
-            && matches!(self.b[self.i], b' ' | b'\t' | b'\n' | b'\r')
-        {
+        while self.i < self.b.len() && matches!(self.b[self.i], b' ' | b'\t' | b'\n' | b'\r') {
             self.i += 1;
         }
     }
@@ -1463,13 +1370,15 @@ impl<'a> JsonParser<'a> {
         let int_end = self.i;
         let mut ma_frac = false;
         let mut ma_exp = false;
-        if self.i < self.b.len() && self.b[self.i] == b'.' {
-            if self.i + 1 < self.b.len() && self.b[self.i + 1].is_ascii_digit() {
-                ma_frac = true;
-                self.i += 2;
-                while self.i < self.b.len() && self.b[self.i].is_ascii_digit() {
-                    self.i += 1;
-                }
+        if self.i < self.b.len()
+            && self.b[self.i] == b'.'
+            && self.i + 1 < self.b.len()
+            && self.b[self.i + 1].is_ascii_digit()
+        {
+            ma_frac = true;
+            self.i += 2;
+            while self.i < self.b.len() && self.b[self.i].is_ascii_digit() {
+                self.i += 1;
             }
         }
         if self.i < self.b.len() && (self.b[self.i] == b'e' || self.b[self.i] == b'E') {
@@ -1580,19 +1489,13 @@ impl<'a> JsonParser<'a> {
                         let u = self.parse_hex4(self.i + 1)?;
                         self.i += 5;
                         if (0xD800..=0xDBFF).contains(&u) {
-                            if self.i + 1 < self.b.len()
-                                && self.b[self.i] == b'\\'
-                                && self.b[self.i + 1] == b'u'
-                            {
+                            if self.i + 1 < self.b.len() && self.b[self.i] == b'\\' && self.b[self.i + 1] == b'u' {
                                 let u2 = self.parse_hex4(self.i + 2)?;
                                 if (0xDC00..=0xDFFF).contains(&u2) {
-                                    let kod = 0x10000
-                                        + (((u as u32) - 0xD800) << 10)
-                                        + ((u2 as u32) - 0xDC00);
-                                    if let Some(c) = char::from_u32(kod) {
+                                    let kod = 0x10000 + (((u as u32) - 0xD800) << 10) + ((u2 as u32) - 0xDC00);
+                                    {
+                                        let c = char::from_u32(kod)?;
                                         out.push(c);
-                                    } else {
-                                        return None;
                                     }
                                     self.i += 6;
                                 } else {
@@ -1929,17 +1832,11 @@ impl Sejf {
             stan.pliki.remove(p);
             return Vec::new();
         };
-        if let Some(wartosci) = stan
-            .pliki
-            .get(p)
-            .and_then(|(z, w)| (*z == sygnatura).then_some(w))
-        {
+        if let Some(wartosci) = stan.pliki.get(p).and_then(|(z, w)| (*z == sygnatura).then_some(w)) {
             return wartosci.clone();
         }
         let mut wartosci: Vec<(String, String)> = Vec::new();
-        let nazwa = system::basename(OsStr::new(p))
-            .to_string_lossy()
-            .into_owned();
+        let nazwa = system::basename(OsStr::new(p)).to_string_lossy().into_owned();
         let otwarty = if sygnatura.1 <= MAKS_PLIK as u64 && !BINARNE_RE.is_match(&nazwa) {
             std::fs::File::open(p).ok()
         } else {
@@ -1959,16 +1856,15 @@ impl Sejf {
                 }
             }
         }
-        stan.pliki
-            .insert(p.to_owned(), (sygnatura, wartosci.clone()));
+        stan.pliki.insert(p.to_owned(), (sygnatura, wartosci.clone()));
         wartosci
     }
 
     /// Odśwież wartości z plików i zmiennych otoczenia, jeśli zmienił się odcisk.
     pub fn odswiez(&self) {
         let mut stan = zablokuj(&self.stan);
-        let (katalogi, pliki) = (&*self.zrodla)();
-        let m = self.miejsca.as_ref().map(|f| (&**f)());
+        let (katalogi, pliki) = (*self.zrodla)();
+        let m = self.miejsca.as_ref().map(|f| (**f)());
         let mut wszystkie: Vec<String> = Vec::new();
         let mut widziane_k: HashSet<String> = HashSet::new();
         for kk in katalogi {
@@ -2046,10 +1942,7 @@ impl Sejf {
                 }
             }
         }
-        let mut wynik_teksty: Vec<(String, String, bool)> = teksty
-            .into_iter()
-            .map(|(x, (z, ok))| (x, z, ok))
-            .collect();
+        let mut wynik_teksty: Vec<(String, String, bool)> = teksty.into_iter().map(|(x, (z, ok))| (x, z, ok)).collect();
         wynik_teksty.sort_by_cached_key(|(x, _, _)| Reverse(x.chars().count()));
         b64.sort_by_cached_key(|(x, _)| Reverse(x.chars().count()));
         stan.teksty = wynik_teksty;
@@ -2177,7 +2070,7 @@ static SEKRETY_OSOBNO: LazyLock<Vec<(Vec<&'static str>, Wzor)>> = LazyLock::new(
         .iter()
         .zip(WZORY_SEKRETOW.iter())
         .map(|(bramki, wzor)| {
-            let (przetlumaczony, fancy) = przetlumacz_sekret(*wzor);
+            let (przetlumaczony, fancy) = przetlumacz_sekret(wzor);
             let skompilowany = if fancy {
                 Wzor::Fancy(FancyRegex::new(&przetlumaczony).expect("wzór sekretu"))
             } else {
@@ -2204,11 +2097,7 @@ pub fn maskuj_wzorce(tekst: &str, json_tekst: bool) -> String {
             };
         }
     }
-    if wynik.contains("earer")
-        || wynik.contains("EARER")
-        || wynik.contains("asic")
-        || wynik.contains("ASIC")
-    {
+    if wynik.contains("earer") || wynik.contains("EARER") || wynik.contains("asic") || wynik.contains("ASIC") {
         let mut nowy = String::with_capacity(wynik.len());
         let mut ostatni = 0usize;
         for caps in BEARER_RE.captures_iter(&wynik) {
@@ -2312,10 +2201,7 @@ pub fn maskuj_tekst(tekst: &str, s: Option<&Sejf>) -> String {
     let domyslny = sejf();
     let s = s.unwrap_or(domyslny);
     let dane: Option<Json> = {
-        let pierwszy = tekst
-            .trim_start_matches(system::py_isspace)
-            .chars()
-            .next();
+        let pierwszy = tekst.trim_start_matches(system::py_isspace).chars().next();
         if matches!(pierwszy, Some('{') | Some('[')) {
             json_loads(tekst)
         } else {
@@ -2324,10 +2210,7 @@ pub fn maskuj_tekst(tekst: &str, s: Option<&Sejf>) -> String {
     };
     let json_tekst = dane.is_some();
     s.odswiez();
-    if let Some(dane_ref) = dane
-        .as_ref()
-        .filter(|_| tekst.contains(";base64,"))
-    {
+    if let Some(dane_ref) = dane.as_ref().filter(|_| tekst.contains(";base64,")) {
         let mut zmienione = false;
         let nowy = maskuj_strukture_json(dane_ref, s, 0, &mut zmienione);
         if !zmienione {
@@ -2383,11 +2266,7 @@ pub fn maskuj_strukture(x: &Value, s: &Sejf, gl: usize) -> Value {
             }
             Value::Object(nowa)
         }
-        Value::Array(a) => Value::Array(
-            a.iter()
-                .map(|v| maskuj_strukture(v, s, gl + 1))
-                .collect(),
-        ),
+        Value::Array(a) => Value::Array(a.iter().map(|v| maskuj_strukture(v, s, gl + 1)).collect()),
         other => other.clone(),
     }
 }
@@ -2414,11 +2293,7 @@ pub fn hak_wyniku(_tool_name: &str, result: &Value) -> Option<String> {
         return None;
     }
     let nowy = maskuj_tekst(s, None);
-    if nowy.as_str() != s.as_str() {
-        Some(nowy)
-    } else {
-        None
-    }
+    if nowy.as_str() != s.as_str() { Some(nowy) } else { None }
 }
 
 /// Hak transform_terminal_output: zamaskowane wyjście albo None.
@@ -2430,11 +2305,7 @@ pub fn hak_terminala(_command: &str, output: &Value) -> Option<String> {
         return None;
     }
     let nowy = maskuj_tekst(s, None);
-    if nowy.as_str() != s.as_str() {
-        Some(nowy)
-    } else {
-        None
-    }
+    if nowy.as_str() != s.as_str() { Some(nowy) } else { None }
 }
 
 /// Middleware tool_execution: maskuje wynik, zanim zobaczą go haki innych wtyczek.

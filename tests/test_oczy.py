@@ -127,7 +127,7 @@ def test_shot_jako_obraz_z_tekstem_ekranu(tmp_path, monkeypatch):
     assert "Pomiń" in wynik["text_summary"] and "MEDIA:" in wynik["text_summary"]
     duza = obraz.koperta(_wynik_mcp(f"MEDIA:{duzy}"))
     with Image.open(io.BytesIO(base64.b64decode(duza["content"][1]["image_url"]["url"].split(",", 1)[1]))) as img:
-        assert img.format == "JPEG" and max(img.size) == obraz.DLUZSZY_BOK
+        assert img.format == "JPEG" and max(img.size) == 1280
 
 
 # ------------------------------------------------------------------------------------------------ prawdziwy Hermes

@@ -18,21 +18,6 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 ZNACZNIK = "_jarvo_ciaglosc"
-OSTATNIE = 5              # jak `_prior_was_tool` w turn_empty_response.py
-
-
-def w_trakcie_pracy(messages: Any) -> bool:
-    """Czy wśród ostatnich OSTATNIE wiadomości jest wynik narzędzia (agent pracuje, a nie odpowiada na pytanie)."""
-    try:
-        return any(isinstance(m, dict) and m.get("role") == "tool" for m in list(messages)[-OSTATNIE:])
-    except TypeError:
-        return False
-
-
-def samo_rozumowanie(assistant_message: Any, finish_reason: Any) -> bool:
-    tresc = getattr(assistant_message, "content", None)
-    return (finish_reason == "stop" and not getattr(assistant_message, "tool_calls", None)
-            and (tresc is None or (isinstance(tresc, str) and not tresc.strip())))
 
 
 def owin(oryginal):
@@ -42,8 +27,17 @@ def owin(oryginal):
 
     @functools.wraps(oryginal)          # pętla Hermesa (_run_phase) podaje argumenty po sygnaturze funkcji
     def finish_text_response(agent: Any, **kw: Any):
-        if not (samo_rozumowanie(kw.get("assistant_message"), kw.get("finish_reason"))
-                and w_trakcie_pracy(kw.get("messages"))):
+        from jarvo.wtyczki import wywolaj
+        msg = kw.get("assistant_message")
+        historia = kw.get("messages") or ()
+        try:
+            ostatnie = historia[-5:] if isinstance(historia, (list, tuple)) else list(historia)[-5:]
+        except TypeError:
+            ostatnie = ()
+        stan = {"content": getattr(msg, "content", None), "finish_reason": kw.get("finish_reason"),
+                "tool_calls": bool(getattr(msg, "tool_calls", None)),
+                "role": [m.get("role") if isinstance(m, dict) else None for m in ostatnie]}
+        if not wywolaj({}, "kontynuuj", stan):
             return oryginal(agent, **kw)
         logger.warning("jarvo-zgody: samo rozumowanie w trakcie pracy (%s wywołań): tura idzie dalej zamiast kończyć",
                        kw.get("api_call_count"))
