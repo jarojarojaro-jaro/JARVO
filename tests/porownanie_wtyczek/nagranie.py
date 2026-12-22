@@ -8,8 +8,27 @@ from pathlib import Path
 import pytest
 
 
+def _narzedzie(oryginal, plik, test):
+    @functools.wraps(oryginal)
+    def nagraj(self, *args, **kwargs):
+        with plik.open('a', encoding='ascii') as f:
+            print(json.dumps([test, oryginal.__name__, args, kwargs], ensure_ascii=True), file=f)
+        return oryginal(self, *args, **kwargs)
+
+    return nagraj
+
+
 @pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_call(item):
+    if 'JARVO_NAGRANIE_WIEDZY' in os.environ:
+        provider = getattr(getattr(item.module, 'pl', None), 'SkarbiecProvider', None)
+        with pytest.MonkeyPatch.context() as mp:
+            if provider is not None:
+                plik = Path(os.environ['JARVO_NAGRANIE_WIEDZY'])
+                for metoda in ('prefetch', 'handle_tool_call', 'get_tool_schemas', 'system_prompt_block'):
+                    mp.setattr(provider, metoda, _narzedzie(getattr(provider, metoda), plik, item.nodeid))
+            yield
+        return
     z = getattr(item.module, 'z', None)
     if not z or not hasattr(z, 'straznik_zgod'):
         yield

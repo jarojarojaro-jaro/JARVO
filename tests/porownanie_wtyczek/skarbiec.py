@@ -7,6 +7,7 @@ import resource
 import statistics
 import sys
 import time
+from itertools import chain
 from pathlib import Path
 
 
@@ -55,7 +56,20 @@ def pomiar(profil, zapytania):
     return wyniki
 
 
-def uruchom(repo, baza, raport):
+def odtworz(profil, nagranie):
+    # Te same wywołania na kontrolnym profilu Web. Nie uruchamia narzędzi
+    # zewnętrznych. Pierwotne profile i prawa sprawdzają oba przebiegi pytest.
+    wyniki = []
+    with nagranie.open(encoding='ascii') as f:
+        for linia in f:
+            test, nazwa, args, kw = json.loads(linia)
+            wyniki.append([test, nazwa, getattr(profil, nazwa)(*args, **kw)])
+    if not wyniki:
+        raise ValueError('Puste nagranie wiedzy')
+    return wyniki
+
+
+def uruchom(repo, baza, raport, nagranie):
     baza.mkdir()
     home = baza / 'profiles/jarvo-web'
     home.mkdir(parents=True)
@@ -77,7 +91,11 @@ def uruchom(repo, baza, raport):
             rel = json.loads(wynik)['szkic']
             assert (sk / (rel + '.md')).is_file()
             zapisy.append(wynik)
-        raport.write_text(json.dumps([wyniki, zapisy], ensure_ascii=False), encoding='utf-8')
+        odtworzone = odtworz(profil, nagranie) if nagranie else []
+        print('Nagranie wiedzy:', len(odtworzone))
+        with raport.open('w', encoding='ascii') as f:
+            for w in chain(wyniki, zapisy, odtworzone):
+                print(json.dumps(w, ensure_ascii=True), file=f)
     finally:
         profil.shutdown()
 
@@ -86,5 +104,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     for nazwa in ('repo', 'baza', 'raport'):
         parser.add_argument(nazwa, type=Path)
+    parser.add_argument('--nagranie', type=Path)
     a = parser.parse_args()
-    uruchom(a.repo.resolve(), a.baza.resolve(), a.raport)
+    uruchom(a.repo.resolve(), a.baza.resolve(), a.raport, a.nagranie)
