@@ -10,7 +10,7 @@ use regex::Regex;
 /// Końcówki zdania z `typografia.py`.
 pub(crate) const INTERP_KONIEC: [&str; 4] = [".", "!", "?", "…"];
 
-static STOP: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
+pub(crate) static STOP: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     "a aby ale albo ani az aż bo by być byc byl był byla była bylo było by co czy dla do gdy gdzie go i ich im ja jak \
      jaki jako je jego jej jest jestem jestes jesteś jeszcze juz już ku ma mam mi mnie mu na nad nam nas nawet niech \
      nim o od on ona one oni ono oraz po pod przez przy sa są się sie sobie tak tam te tego tej ten to tu ty tylko tym \
@@ -21,7 +21,7 @@ static STOP: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
         .collect()
 });
 
-static LICZEBNIKI: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
+pub(crate) static LICZEBNIKI: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     "pół półtora jeden jedna jedno dwa dwie dwóch trzy trzech cztery czterech pięć sześć siedem osiem dziewięć dziesięć \
      jedenaście dwanaście piętnaście dwadzieścia trzydzieści czterdzieści pięćdziesiąt sto dwieście trzysta pięćset \
      tysiąc tysiące tysięcy milion miliony milionów miliard miliardy miliardów \
@@ -32,7 +32,7 @@ static LICZEBNIKI: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
 
 static RE_LICZBA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d|%|zł|\$|€").expect("wzorzec liczby w słowie"));
 
-fn czyste(slowo: &str) -> String {
+pub(crate) fn czyste(slowo: &str) -> String {
     slowo
         .to_lowercase()
         .chars()
