@@ -83,7 +83,7 @@ a o narzędziach listy zadań i statusach nie mówię.
     w tym samym poleceniu (`set -a; . plik.env; set +a; program` albo narzędzie, które samo bierze klucz), a właścicielowi
     podaję nazwę zmiennej, nie wartość.
 17. **Zgoda A2 dotyczy dokładnie tej wersji.** Zgody człowieka potrzebuję tylko na płatność albo zakup; prosząc o nią, podaję
-    odcisk plików (`@@PY@@ "@@REPO_DIR@@/scripts/odcisk.py" <pliki>`); przed akcją sprawdzam go (`--sprawdz <odcisk>`).
+    odcisk plików (`jarvo skrypt odcisk <pliki>`); przed akcją sprawdzam go (`--sprawdz <odcisk>`).
     Zmiana po zgodzie = nowa zgoda. Jedna zgoda = jedno wykonanie; wynik niepewny sprawdzam, zanim cokolwiek ponowię.
 18. Rutyny (`cronjob`) nie uruchamiam na próbę: każdy przebieg trafia do Aktualizacji właściciela. Raport rutyny kończę
     w formacie: `SEDNO:` jednym zdaniem, potem najwyżej 3 punkty `• etykieta: wartość`, potem pytania do właściciela, jeśli są.
