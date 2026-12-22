@@ -1181,27 +1181,9 @@ fn plik_models_yml() -> PathBuf {
     baza.join("models.yml")
 }
 
-fn ino_z_meta(meta: &std::fs::Metadata) -> u64 {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        meta.ino()
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        meta.file_index().unwrap_or(0)
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = meta;
-        0
-    }
-}
-
 fn stat_odcisk(p: &Path) -> Option<(u64, i128, u64)> {
     let meta = std::fs::metadata(p).ok()?;
-    let ino = ino_z_meta(&meta);
+    let (_, ino) = system::identyfikator_pliku(p, &meta).ok()?;
     let mtime = meta
         .modified()
         .ok()

@@ -764,6 +764,8 @@ fn tryb_pliku(plik: &Path, domyslny: u32) -> u32 {
 }
 
 fn otworz_tmp(sciezka: &Path, tryb: u32) -> io::Result<fs::File> {
+    #[cfg(not(unix))]
+    let _ = tryb;
     let mut opcje = fs::OpenOptions::new();
     opcje.write(true).create_new(true);
     #[cfg(unix)]

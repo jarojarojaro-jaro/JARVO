@@ -361,13 +361,6 @@ fn kroje_root_dla(home: &Path) -> PathBuf {
     let mut kandydaci = vec![
         pierwszy.clone(),
         rodzic_pathlib(&plugin).join("web").join("fonts").join("kroje"),
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("..")
-            .join("hq")
-            .join("web")
-            .join("fonts")
-            .join("kroje"),
     ];
     for zmienna in ["JARVO_ROOT", "JARVO_REPO"] {
         if let Some(v) = std::env::var_os(zmienna) {

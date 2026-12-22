@@ -119,7 +119,7 @@ pub(crate) fn router(home: PathBuf) -> Router {
     let env_dir = std::env::var("JARVO_DATA_DIR").ok();
     let jarvo_dir = hq_hq_core::jarvo_dir(&home, env_dir.as_deref());
     let plugin_dir = proces::katalog_wtyczki(&home);
-    let dzwieki = proces::katalog_dzwiekow(&home, &plugin_dir);
+    let dzwieki = proces::katalog_dzwiekow(&plugin_dir);
     let stan = Stan {
         home,
         jarvo_dir,

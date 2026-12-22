@@ -253,27 +253,6 @@ fn mtime_f64_meta(meta: &fs::Metadata) -> f64 {
     }
 }
 
-fn identyfikator_meta(meta: &fs::Metadata) -> (u64, u64) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        (meta.dev(), meta.ino())
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        (
-            u64::from(meta.volume_serial_number().unwrap_or(0)),
-            meta.file_index().unwrap_or(0),
-        )
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = meta;
-        (0, 0)
-    }
-}
-
 fn z_nazwa_sufiks(p: &Path, sufiks: &str) -> PathBuf {
     let nazwa = p
         .file_name()
@@ -313,7 +292,7 @@ impl SygStat {
     }
 }
 
-fn syg_stat(meta: &fs::Metadata) -> SygStat {
+fn syg_stat(p: &Path, meta: &fs::Metadata) -> Option<SygStat> {
     #[cfg(unix)]
     let mode = {
         use std::os::unix::fs::MetadataExt;
@@ -321,25 +300,25 @@ fn syg_stat(meta: &fs::Metadata) -> SygStat {
     };
     #[cfg(not(unix))]
     let mode = 0u32;
-    let (dev, ino) = identyfikator_meta(meta);
-    SygStat {
+    let (dev, ino) = system::identyfikator_pliku(p, meta).ok()?;
+    Some(SygStat {
         mode,
         dev,
         ino,
         mtime_ns: mtime_ns_meta(meta),
         size: meta.len() as i64,
         symlink: meta.file_type().is_symlink(),
-    }
+    })
 }
 
 fn lstat_syg(p: &Path) -> Option<SygStat> {
     let meta = fs::symlink_metadata(p).ok()?;
-    Some(syg_stat(&meta))
+    syg_stat(p, &meta)
 }
 
 fn stat_syg(p: &Path) -> Option<SygStat> {
     let meta = fs::metadata(p).ok()?;
-    Some(syg_stat(&meta))
+    syg_stat(p, &meta)
 }
 
 type SygSciezkiProfilu = (Option<SygStat>, Option<SygStat>, Option<SygStat>);

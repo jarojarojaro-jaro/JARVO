@@ -3208,14 +3208,10 @@ fn dodaj_orzeczenie_raz(sk: &Skarbiec, kogo: &str, tresc: &str, zrodlo: &str) ->
 }
 
 fn wiedza_lib_jest(home: &Path) -> bool {
-    let mut kandydaci = vec![
-        home.join("plugins").join("jarvo-wiedza").join("wiedza.py"),
-        home.join("plugins").join("wiedza").join("wiedza.py"),
-    ];
-    let baza = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
-    kandydaci.push(baza.join("jarvo-wiedza").join("wiedza.py"));
-    kandydaci.push(baza.join("wiedza").join("wiedza.py"));
-    kandydaci.iter().any(|p| p.is_file())
+    let baza = home.join("plugins");
+    ["jarvo-wiedza", "wiedza"]
+        .iter()
+        .any(|n| baza.join(n).join("wiedza.py").is_file())
 }
 
 fn regula_skarbca(home: &Path, jarvo_dir: &Path, tresc: &str, zrodlo: &str) -> Result<Option<(String, i64)>, String> {

@@ -17,27 +17,13 @@ use super::util::{f_liczba, fnum, num_val, py_round, py_round_int, tekst_sciezki
 
 static KATALOG_WTYCZKI: OnceLock<PathBuf> = OnceLock::new();
 
-/// Katalog wtyczki z `router(home)` (do czasu mtime `edytor.py` i biblioteki looków); bez routera fallback repo.
+/// Katalog wtyczki z `router(home)` (do czasu mtime `edytor.py` i biblioteki looków).
 pub fn ustaw_katalog_wtyczki(p: PathBuf) {
     let _ = KATALOG_WTYCZKI.set(p);
 }
 
-fn katalog_wtyczki() -> PathBuf {
-    if let Some(p) = KATALOG_WTYCZKI.get() {
-        return p.clone();
-    }
-    if let Some(v) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
-        let p = system::pathlib(v.as_os_str()).join("hq").join("plugin");
-        if p.is_dir() {
-            return system::pathlib(p.as_os_str());
-        }
-    }
-    let p = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("..")
-        .join("hq")
-        .join("plugin");
-    system::pathlib(p.as_os_str())
+fn katalog_wtyczki() -> &'static Path {
+    KATALOG_WTYCZKI.get().expect("katalog wtyczki z routera")
 }
 
 /// `_kolor_looki_wideografa` z `plugin_api.py`: dopisz looki obok `kolor.py` profilu do `JARVO_LOOKI`.
@@ -899,14 +885,6 @@ fn silnik_mtime_ns(plugin_dir: &Path) -> i128 {
                 .join("edytor.py"),
         );
     }
-    kandydaci.push(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("..")
-            .join("hq")
-            .join("plugin")
-            .join("edytor.py"),
-    );
     for p in kandydaci {
         if let Ok(m) = fs::metadata(&p) {
             return mtime_ns_meta(&m);
@@ -935,7 +913,7 @@ pub fn kolor_klucz(raw: &Value) -> Option<String> {
         }
         None => Value::Null,
     };
-    let silnik = silnik_mtime_ns(&katalog_wtyczki()) as i64;
+    let silnik = silnik_mtime_ns(katalog_wtyczki()) as i64;
     let wartosc = Value::Array(vec![
         Value::from(KOLOR_WERSJA),
         Value::from(silnik),

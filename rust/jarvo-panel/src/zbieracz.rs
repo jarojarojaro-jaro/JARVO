@@ -524,7 +524,7 @@ fn mtime_float(meta: &fs::Metadata) -> Option<f64> {
 
 fn stat_sciezki(p: &Path) -> Option<StatSciezki> {
     let meta = fs::metadata(p).ok()?;
-    let dev_ino = identyfikator(&meta);
+    let dev_ino = system::identyfikator_pliku(p, &meta).ok()?;
     let mtime_ns = mtime_ns_meta(&meta)
         .unwrap_or(0)
         .clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64;
@@ -534,27 +534,6 @@ fn stat_sciezki(p: &Path) -> Option<StatSciezki> {
         mtime_ns,
         size: meta.len() as i64,
     })
-}
-
-fn identyfikator(meta: &fs::Metadata) -> (u64, u64) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        (meta.dev(), meta.ino())
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        (
-            u64::from(meta.volume_serial_number().unwrap_or(0)),
-            meta.file_index().unwrap_or(0),
-        )
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = meta;
-        (0, 0)
-    }
 }
 
 fn epoch_z_dt<Tz: TimeZone>(dt: DateTime<Tz>) -> f64 {
@@ -939,14 +918,16 @@ impl Zbieracz {
         if let Some(wynik) = self.runda_wersje.get(sciezka) {
             return wynik.clone();
         }
-        let meta = fs::metadata(sciezka).ok();
-        let Some(meta) = meta.filter(|m| m.is_file()) else {
+        let ident = fs::metadata(sciezka)
+            .ok()
+            .filter(|m| m.is_file())
+            .and_then(|meta| system::identyfikator_pliku(sciezka, &meta).ok());
+        let Some(ident) = ident else {
             self.zrodla_db.remove(sciezka);
             let wynik = (None, None);
             self.runda_wersje.insert(sciezka.to_path_buf(), wynik.clone());
             return wynik;
         };
-        let ident = identyfikator(&meta);
         let wymaga_nowego = match self.zrodla_db.get(sciezka) {
             Some(z) => z.ident != ident,
             None => true,

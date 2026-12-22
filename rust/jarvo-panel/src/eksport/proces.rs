@@ -43,6 +43,7 @@ impl std::fmt::Display for BladProcesu {
 
 struct Stan {
     dziecko: Option<Child>,
+    #[cfg(unix)]
     pid: u32,
     #[cfg(windows)]
     zadanie: Zadanie,
@@ -147,8 +148,10 @@ fn uruchom_w_zadaniu(proces: &Child) -> std::io::Result<std::os::windows::io::Ow
             return Err(std::io::Error::last_os_error());
         }
         let lista = OwnedHandle::from_raw_handle(lista);
-        let mut wpis = THREADENTRY32::default();
-        wpis.dwSize = mem::size_of::<THREADENTRY32>() as u32;
+        let mut wpis = THREADENTRY32 {
+            dwSize: mem::size_of::<THREADENTRY32>() as u32,
+            ..Default::default()
+        };
         if Thread32First(lista.as_raw_handle(), &mut wpis) == 0 {
             return Err(std::io::Error::last_os_error());
         }
@@ -236,13 +239,13 @@ pub fn uruchom_z_env(
             return Err(BladProcesu::Komunikat(e.to_string()));
         }
     };
+    #[cfg(unix)]
     let pid = dziecko.id();
     let stdout = dziecko.stdout.take();
     let stderr = dziecko.stderr.take();
     #[cfg(windows)]
     let stan = Arc::new(Mutex::new(Stan {
         dziecko: Some(dziecko),
-        pid,
         zadanie: Some(zadanie_uchwyt),
         zakonczone: false,
     }));
@@ -417,15 +420,6 @@ pub fn wideo_skrypt(home: &Path, plugin_dir: &Path, nazwa: &str) -> Option<PathB
                 .join(nazwa),
         );
     }
-    kandydaci.push(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("..")
-            .join("profiles")
-            .join("jarvo-wideo")
-            .join("scripts")
-            .join(nazwa),
-    );
     for p in kandydaci {
         if p.is_file() {
             return Some(system::pathlib(p.as_os_str()));

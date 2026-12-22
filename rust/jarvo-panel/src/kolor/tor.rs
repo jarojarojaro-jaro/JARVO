@@ -1127,10 +1127,6 @@ fn silnik_mtime_ns(plugin_dir: &Path) -> i128 {
     if let Some(v) = proces::var_os_niepuste("JARVO_REPO") {
         kandydaci.push(zlacz_wiele(&system::pathlib(&v), &["hq", "plugin", "edytor.py"]));
     }
-    kandydaci.push(zlacz_wiele(
-        Path::new(env!("CARGO_MANIFEST_DIR")),
-        &["..", "..", "hq", "plugin", "edytor.py"],
-    ));
     for p in kandydaci {
         if let Ok(m) = std::fs::metadata(&p) {
             return py::mtime_ns(&m);

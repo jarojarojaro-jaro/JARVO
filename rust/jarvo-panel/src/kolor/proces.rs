@@ -110,23 +110,13 @@ pub(super) fn katalog_wtyczki(home: &Path) -> PathBuf {
 }
 
 /// `DZWIEKI` z `plugin_api.py`: `dzwieki/` obok wtyczki albo `../web/dzwieki`, gdy jest `katalog.json`.
-pub(super) fn katalog_dzwiekow(home: &Path, plugin_dir: &Path) -> Option<PathBuf> {
+pub(super) fn katalog_dzwiekow(plugin_dir: &Path) -> Option<PathBuf> {
     let mut kandydaci = vec![
         zlacz(plugin_dir, "dzwieki"),
         zlacz_wiele(&rodzic_pathlib(plugin_dir), &["web", "dzwieki"]),
     ];
     if let Some(v) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
         kandydaci.push(zlacz_wiele(&system::pathlib(&v), &["hq", "web", "dzwieki"]));
-    }
-    kandydaci.push(zlacz_wiele(
-        Path::new(env!("CARGO_MANIFEST_DIR")),
-        &["..", "..", "hq", "web", "dzwieki"],
-    ));
-    let mut biezacy = Some(home.to_path_buf());
-    for _ in 0..3 {
-        let Some(d) = biezacy else { break };
-        kandydaci.push(zlacz_wiele(&d, &["hq", "web", "dzwieki"]));
-        biezacy = d.parent().map(Path::to_path_buf);
     }
     kandydaci.into_iter().find(|d| zlacz(d, "katalog.json").is_file())
 }
