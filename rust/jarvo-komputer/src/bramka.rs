@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use jarvo_rdzen::fundament::json::{dumps, prawdziwa};
-use jarvo_rdzen::fundament::proces;
+use jarvo_rdzen::{nadzorca, otoczenie::Proces, sciezki, srodowisko};
 use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
 use jarvo_rdzen::komputer_kanal as kanal;
 use jarvo_rdzen::przenosne::{self, Kodowanie};
@@ -248,23 +248,7 @@ pub(crate) fn manifest() -> Value {
     Value::Object(mapa)
 }
 
-/// Natywne `jarvo` obok bieżącej binarki (`jarvo.exe` na Windows).
-fn jarvo_obok() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    let nazwa = if cfg!(windows) { "jarvo.exe" } else { "jarvo" };
-    let kandydat = dir.join(nazwa);
-    if kandydat.is_file() {
-        Some(kandydat)
-    } else {
-        None
-    }
-}
-
-/// Komputer uśpiony (`jarvo komputer off --uspij`, `uspiony` w ustawieniach) albo jeszcze nigdy nie włączany ani
-/// wyłączany (świeża instalacja: bez `wlaczony` w ustawieniach): `jarvo komputer on` obok binarki przy pierwszym
-/// użyciu przez agenta; wyjście polecenia idzie na stderr, bo stdout bramki to rozmowa MCP. Zwykłe `off` właściciela
-/// (`wlaczony: false`) zostaje. Blokada pliku `obudz.lock` serializuje jednoczesne wywołania z dwóch zadań.
+/// Zamek obejmuje odczyt decyzji właściciela, włączenie usługi i oczekiwanie na jej kanał.
 fn obudz(root: &str) -> bool {
     let root_path = Path::new(root);
     let stan = kanal::katalog_stanu(root_path);
@@ -297,33 +281,67 @@ fn obudz(root: &str) -> bool {
     if !(uspiony || !mapa.contains_key("wlaczony")) {
         return false;
     }
-    let Some(jarvo) = jarvo_obok() else {
-        return false;
-    };
-    let mut cmd = std::process::Command::new(&jarvo);
-    cmd.arg("komputer").arg("on");
-    cmd.stdin(std::process::Stdio::null());
-    let mut przerwanie = || Ok::<(), io::Error>(());
-    let mut sen = |sekundy: f64| proces::spij::<io::Error>(sekundy);
-    let wynik = proces::wynik(
-        &mut cmd,
-        Duration::from_secs(180),
-        false,
-        None,
-        &mut przerwanie,
-        &mut sen,
-    );
-    match wynik {
-        Ok(Ok(Some(output))) => {
-            let stderr_handle = io::stderr();
-            let mut err = stderr_handle.lock();
-            let _ = err.write_all(&output.stdout);
-            let _ = err.write_all(&output.stderr);
-            let _ = err.flush();
-            proces::kod(output.status) == 0
+    match uruchom_usluge(root_path, ust) {
+        Ok(gotowa) => gotowa,
+        Err(e) => {
+            eprintln!("Komputer Jarva: {e}");
+            false
         }
-        _ => false,
     }
+}
+
+fn uruchom_usluge(root: &Path, mut ust: Value) -> Result<bool, Box<dyn std::error::Error>> {
+    use std::process::{Command, Stdio};
+    let u = sciezki::uklad(&Proces)?;
+    let Some(program) = crate::przegladarka::program(None, None).filter(|p| Path::new(p).is_file()) else {
+        eprintln!("{}", jarvo_rdzen::chrome::brak(None, None));
+        return Ok(false);
+    };
+    let ekran: Map<_, _> = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"].into_iter()
+        .filter_map(|k| env(k).filter(|v| !v.trim().is_empty()).map(|v| (k.to_owned(), Value::String(v))))
+        .collect();
+    if ust["okno"].is_null() {
+        ust["okno"] = json!(!cfg!(target_os = "linux") || ekran.contains_key("DISPLAY") || ekran.contains_key("WAYLAND_DISPLAY"));
+    }
+    if cfg!(target_os = "linux") && prawdziwa(&ust["okno"]) && !ekran.is_empty() {
+        ust["ekran"] = Value::Object(ekran);
+    }
+    ust["wlaczony"] = json!(true);
+    for pole in ["uspiony", "chrome", "wersja", "sha256", "strona_testowa", "proba"] {
+        ust[pole] = Value::Null;
+    }
+    if env(crate::przegladarka::ZMIENNA_PROBY).is_some_and(|s| !s.trim().is_empty()) {
+        ust["proba"] = Value::String(program);
+    }
+    let ustawienia = kanal::katalog_stanu(root).join("ustawienia.json");
+    let pod_nadzorca = nadzorca::zajety(&u, &nadzorca::BezPrzerwania)?;
+    przenosne::zapisz_atomowo(&ustawienia, format!("{}\n", dumps(&ust, false, false, Some(2))).as_bytes(), Some(0o600), 20)?;
+    let mut dziecko = if pod_nadzorca {
+        None
+    } else {
+        std::fs::create_dir_all(&u.logi)?;
+        let log = std::fs::OpenOptions::new().create(true).append(true).open(u.logi.join("komputer.log"))?;
+        let mut cmd = Command::new(std::env::current_exe()?);
+        cmd.arg("usluga").arg("--korzen").arg(root).env_clear()
+            .envs(std::env::vars_os().filter(|(k, _)| k.to_str().is_some_and(srodowisko::przechodzi)))
+            .stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0200);
+        Some(cmd.spawn()?)
+    };
+    let koniec = Instant::now() + Duration::from_secs(120);
+    while Instant::now() < koniec {
+        if komputer_dostepny(root.to_str()) {
+            return Ok(true);
+        }
+        if let Some(p) = dziecko.as_mut() && p.try_wait()?.is_some() {
+            return Ok(false);
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    Ok(false)
 }
 
 fn czy_blad_kanalu(b: &Blad) -> bool {
