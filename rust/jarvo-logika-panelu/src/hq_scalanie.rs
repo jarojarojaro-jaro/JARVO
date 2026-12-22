@@ -6,6 +6,7 @@ use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
 use std::hash::Hash;
+use std::ops::Range;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 
@@ -355,26 +356,19 @@ pub struct Zwarta {
     ts: Option<f64>,
     nr: Option<i64>,
     pliki_krotka: bool,
-    json: Arc<[u8]>,
-}
-
-impl From<&Pozycja> for Zwarta {
-    fn from(p: &Pozycja) -> Self {
-        Zwarta {
-            ts: p.pole("ts").and_then(Value::as_f64),
-            nr: p.pole("_i").and_then(|v| jako_i64(v).ok()),
-            pliki_krotka: p.pliki_krotka,
-            json: serde_json::to_vec(p.pola())
-                .expect("wartość JSON zawsze się zapisuje")
-                .into(),
-        }
-    }
+    /// Zapis całej partii pozycji i miejsce tej jednej: tysiące małych bloków dzieliłyby strony pamięci
+    /// z danymi roboczymi odczytu i nie wracałyby do systemu.
+    partia: Arc<[u8]>,
+    zakres: Range<u32>,
 }
 
 impl Zwarta {
     pub fn rozpakuj(&self) -> Pozycja {
-        let pola = serde_json::from_slice(&self.json).expect("własny zapis JSON");
-        Pozycja::z_mapy(pola, self.pliki_krotka)
+        let json = &self.partia[self.zakres.start as usize..self.zakres.end as usize];
+        Pozycja::z_mapy(
+            serde_json::from_slice(json).expect("własny zapis JSON"),
+            self.pliki_krotka,
+        )
     }
 
     fn numer(&self) -> Result<i64, Blad> {
@@ -383,7 +377,27 @@ impl Zwarta {
 }
 
 fn zwarte(pozycje: &[Pozycja]) -> Vec<Zwarta> {
-    pozycje.iter().map(Zwarta::from).collect()
+    let mut json = Vec::new();
+    let zakresy: Vec<Range<u32>> = pozycje
+        .iter()
+        .map(|p| {
+            let poczatek = json.len() as u32;
+            serde_json::to_writer(&mut json, p.pola()).expect("wartość JSON zawsze się zapisuje");
+            poczatek..json.len() as u32
+        })
+        .collect();
+    let partia: Arc<[u8]> = json.into();
+    pozycje
+        .iter()
+        .zip(zakresy)
+        .map(|(p, zakres)| Zwarta {
+            ts: p.pole("ts").and_then(Value::as_f64),
+            nr: p.pole("_i").and_then(|v| jako_i64(v).ok()),
+            pliki_krotka: p.pliki_krotka,
+            partia: partia.clone(),
+            zakres,
+        })
+        .collect()
 }
 
 /// Sesja czytnika z tożsamością listy wierszy i tożsamościami samych wierszy.
@@ -3974,8 +3988,8 @@ mod testy {
             ("_wynik", Value::String("sekret w wyniku".to_owned())),
         ]);
         p.ustaw("kroki", Value::Array(vec![krok]));
-        let zwarta = Zwarta::from(&p);
-        let strona = vec![("w", &zwarta)];
+        let zwarta = zwarte(&[p]);
+        let strona = vec![("w", &zwarta[0])];
         let wynik = gotowa_strona(&mut c, &pamieci, &strona, PlikArg::Funkcja).unwrap();
         let poz = wynik[0].as_object().unwrap();
         let klucze: Vec<&str> = poz.keys().map(String::as_str).collect();

@@ -1647,6 +1647,15 @@ fn md_watku(
 
 /// Strona osi rozmowy z pamięcią procesu.
 fn strona_osi(stan: &Stan, wid: &str, przed: &str, po: &str, limit: i64) -> Result<Value, BladTrasy> {
+    let od = std::time::Instant::now();
+    let strona = strona_osi_z_pamieci(stan, wid, przed, po, limit);
+    if od.elapsed() > std::time::Duration::from_millis(300) {
+        crate::oddaj_pamiec(); // cała historia czytana od zera
+    }
+    strona
+}
+
+fn strona_osi_z_pamieci(stan: &Stan, wid: &str, przed: &str, po: &str, limit: i64) -> Result<Value, BladTrasy> {
     let db = stan.wspolna_baza().map_err(|_| BladTrasy::Wewnetrzny)?;
     let baza = db.polaczenie();
     let w = db.watek(baza, wid).map_err(|_| BladTrasy::Wewnetrzny)?;

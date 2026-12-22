@@ -99,6 +99,15 @@ use tokio::net::TcpListener;
 static ODMOWY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+/// Pamięć roboczą po dużym odczycie oddaje systemowi od razu; alokator robi to sam dopiero przy kolejnej pracy.
+pub(crate) fn oddaj_pamiec() {
+    unsafe extern "C" {
+        fn mi_collect(force: bool);
+    }
+    // SAFETY: funkcja mimalloca bez wskaźników, porządkuje stertę bieżącego wątku.
+    unsafe { mi_collect(true) }
+}
 const PREFIX_WTYCZKI: &str = "/api/plugins/jarvo-hq";
 const PREFIX_WIEDZA: &str = "/api/plugins/jarvo-wiedza";
 const PORT_DOMYSLNY: u16 = 9119;
