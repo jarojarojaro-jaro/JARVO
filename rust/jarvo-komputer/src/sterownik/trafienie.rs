@@ -1,6 +1,7 @@
 use super::*;
 
-const BRAK_WEZLA: i64 = -1;
+// Brak backendNodeId w Cel (pasek, element bez węzła) to 0, jak w stan.rs.
+const BRAK_WEZLA: i64 = 0;
 
 fn tekst_pythona(v: &Value) -> String {
     jarvo_rdzen::fundament::json::tekst_pythona(v)
@@ -141,8 +142,8 @@ fn float_pythona(v: &Value) -> Option<f64> {
     }
 }
 
-// Styk ma (f64, String, i64), a Python trzyma też frameId; dla tego wariantu
-// pakujemy frameId do Stringa po \u{1f} (identyfikatory sesji go nie zawierają).
+// Moduł ma (f64, String, i64), a Python trzyma też frameId; pakujemy frameId
+// do Stringa po \u{1f} (identyfikatory sesji go nie zawierają).
 trait WpisTrafienia: Sized {
     fn z_celu(czas: f64, cel: &Cel) -> Self;
     fn czas(&self) -> f64;
@@ -172,27 +173,6 @@ impl WpisTrafienia for (f64, String, i64) {
             None => (self.1.as_str(), None),
         };
         cel.0.as_str() == sesja && cel.1 == self.2 && cel.2.as_deref() == ramka
-    }
-}
-
-impl WpisTrafienia for (f64, String, i64, Option<String>) {
-    fn z_celu(czas: f64, cel: &Cel) -> Self {
-        (czas, cel.0.clone(), cel.1, cel.2.clone())
-    }
-
-    fn czas(&self) -> f64 {
-        self.0
-    }
-
-    fn pasuje(&self, teraz: &Option<Cel>) -> bool {
-        match teraz.as_ref() {
-            Some(cel) => {
-                cel.0.as_str() == self.1.as_str()
-                    && cel.1 == self.2
-                    && cel.2.as_deref() == self.3.as_deref()
-            }
-            None => false,
-        }
     }
 }
 

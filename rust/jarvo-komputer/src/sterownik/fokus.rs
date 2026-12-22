@@ -1,6 +1,7 @@
 use super::*;
 
-const BRAK_WEZLA: i64 = -1;
+// Brak backendNodeId w Cel (pasek, element bez węzła) to 0, jak w stan.rs.
+const BRAK_WEZLA: i64 = 0;
 
 impl Sterownik {
     pub(crate) fn fokus(&self, nr: u64) -> Value {
