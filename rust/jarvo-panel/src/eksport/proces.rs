@@ -217,7 +217,8 @@ pub fn uruchom_z_env(
     for (k, v) in env {
         cmd.env(k, v);
     }
-    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    // Dziecko nie dziedziczy rury stdin panelu (na Windows blokowała start Pythona); wywołania nie czytają wejścia.
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;

@@ -996,17 +996,7 @@ fn jeden(
     for (k, v) in &naglowki {
         req = req.set(k, v);
     }
-    let mut wynik = req.call();
-    if let Err(e) = &wynik
-        && (e.to_string().contains("os error 22") || e.to_string().contains("Invalid argument"))
-    {
-        let mut ponownie = agent.get(url);
-        for (k, v) in &naglowki {
-            ponownie = ponownie.set(k, v);
-        }
-        wynik = ponownie.call();
-    }
-    match wynik {
+    match req.call() {
         Ok(odp) => {
             let kod = i64::from(odp.status());
             let h = naglowki_odp(&odp);
@@ -1657,9 +1647,22 @@ mod testy {
             while !stop_watku.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((mut strumien, _)) => {
+                        strumien.set_nonblocking(false).unwrap();
                         strumien.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-                        let mut bufor = [0u8; 4096];
-                        let _ = strumien.read(&mut bufor);
+                        let mut bufor = Vec::new();
+                        let mut kawalek = [0u8; 4096];
+                        loop {
+                            match strumien.read(&mut kawalek) {
+                                Ok(0) => break,
+                                Ok(n) => {
+                                    bufor.extend_from_slice(&kawalek[..n]);
+                                    if bufor.windows(4).any(|w| w == b"\r\n\r\n") || bufor.len() >= 65_536 {
+                                        break;
+                                    }
+                                }
+                                Err(_) => break,
+                            }
+                        }
                         let zadanie = String::from_utf8_lossy(&bufor);
                         let sciezka = zadanie
                             .lines()

@@ -44,6 +44,19 @@ async def _uruchom_diag(argv, **kw):
         if czas > 2:
             _diag(f'uruchom koniec {argv} {czas:.2f}s')
 _przenosne.uruchom = _uruchom_diag
+_oryg_popen = _przenosne.popen
+def _popen_diag(argv, **kw):
+    if kw.get('stdin') is None:
+        kw['stdin'] = subprocess.DEVNULL
+    t = time.monotonic()
+    try:
+        wynik = _oryg_popen(argv, **kw)
+    except BaseException:
+        _diag(f'popen blad {time.monotonic()-t:.2f}s {argv[:2]}')
+        raise
+    _diag(f'popen koniec {time.monotonic()-t:.2f}s pid={wynik.pid}')
+    return wynik
+_przenosne.popen = _popen_diag
 import agenci
 import brama
 import budzenia
