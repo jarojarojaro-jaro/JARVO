@@ -11303,6 +11303,7 @@ mod testy {
         let root = t.p().join("root");
         let ws = root.join("t_abc");
         fs::create_dir_all(&ws).unwrap();
+        let root = resolve_sciezki(&root);
         assert_eq!(
             nazywo_katalog(&ws, std::slice::from_ref(&root)),
             Some(resolve_sciezki(&ws))

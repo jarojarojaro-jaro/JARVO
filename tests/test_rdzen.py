@@ -209,10 +209,12 @@ def test_pakiet_instalatora_ma_komputer_a_nie_proby(tmp_path, monkeypatch):
     monkeypatch.setattr(pakiet_jarva.rdzen, "plik_skrotu", lambda app: skrot)
     monkeypatch.setattr(pakiet_jarva.rdzen, "plik_komputera", lambda app, plat: komputer)
     cel = tmp_path / "zasoby.tar.gz"
-    pakiet_jarva.pakuj(cel)
+    panel = tmp_path / ("jarvo-panel.exe" if os.name == "nt" else "jarvo-panel")
+    panel.write_bytes(b"panel")
+    pakiet_jarva.pakuj(cel, panel)
     with tarfile.open(cel, "r:gz") as tar:
         nazwy = set(tar.getnames())
-    assert f"jarvo/{modul.name}" in nazwy and f"jarvo/{komputer.name}" in nazwy
+    assert {f"jarvo/{modul.name}", f"jarvo/{komputer.name}", f"bin/{panel.name}"} <= nazwy
     assert "jarvo/jarvo-komputer-proby" not in nazwy
 
 

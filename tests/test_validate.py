@@ -122,7 +122,7 @@ def test_unattended_approvals_must_deny(repo_copy):
 
 def test_missing_script_reference(repo_copy):
     (repo_copy / "profiles/jarvo-web/scripts/screenshots.cjs").unlink()
-    assert errors_matching(validate.run(), r"jarvo-web: odwołanie do nieistniejącego skryptu scripts/screenshots.cjs")
+    assert errors_matching(validate.run(), r"jarvo-web: odwołanie do nieistniejącego skryptu scripts/screenshots\.cjs")
 
 
 def test_env_file_and_secret_detected(repo_copy):
