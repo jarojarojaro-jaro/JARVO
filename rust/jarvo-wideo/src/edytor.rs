@@ -3012,12 +3012,7 @@ pub fn normalize_typo(raw: Option<&Dane>, total: f64) -> Dane {
                 (
                     "przyslona",
                     zaokraglij_dane(
-                        &liczba_dane(
-                            k.get("przyslona"),
-                            &Dane::Int(0),
-                            &Dane::Int(1),
-                            &Dane::Float(0.5),
-                        ),
+                        &liczba_dane(k.get("przyslona"), &Dane::Int(0), &Dane::Int(1), &Dane::Float(0.5)),
                         3,
                     ),
                 ),
@@ -3037,18 +3032,8 @@ pub fn normalize_typo(raw: Option<&Dane>, total: f64) -> Dane {
         let Some(Dane::List(slowa_we)) = bd.get("slowa") else {
             continue;
         };
-        let s_d = liczba_dane(
-            bd.get("start"),
-            &Dane::Int(0),
-            &Dane::Float(total),
-            &Dane::Int(0),
-        );
-        let e_d = liczba_dane(
-            bd.get("end"),
-            &Dane::Int(0),
-            &Dane::Float(total),
-            &s_d,
-        );
+        let s_d = liczba_dane(bd.get("start"), &Dane::Int(0), &Dane::Float(total), &Dane::Int(0));
+        let e_d = liczba_dane(bd.get("end"), &Dane::Int(0), &Dane::Float(total), &s_d);
         let s = float_or(Some(&s_d), 0.0);
         let e = float_or(Some(&e_d), 0.0);
         if e - s < MIN_CLIP {
@@ -3117,12 +3102,7 @@ pub fn normalize_typo(raw: Option<&Dane>, total: f64) -> Dane {
                 x.insert(
                     "skala".to_owned(),
                     zaokraglij_dane(
-                        &liczba_dane(
-                            Some(skala),
-                            &Dane::Float(0.3),
-                            &Dane::Int(3),
-                            &Dane::Int(1),
-                        ),
+                        &liczba_dane(Some(skala), &Dane::Float(0.3), &Dane::Int(3), &Dane::Int(1)),
                         3,
                     ),
                 );
@@ -3159,72 +3139,42 @@ pub fn normalize_typo(raw: Option<&Dane>, total: f64) -> Dane {
         nb.insert(
             "x".to_owned(),
             zaokraglij_dane(
-                &liczba_dane(
-                    bd.get("x"),
-                    &Dane::Int(0),
-                    &Dane::Int(1),
-                    &Dane::Float(0.5),
-                ),
+                &liczba_dane(bd.get("x"), &Dane::Int(0), &Dane::Int(1), &Dane::Float(0.5)),
                 4,
             ),
         );
         nb.insert(
             "y".to_owned(),
             zaokraglij_dane(
-                &liczba_dane(
-                    bd.get("y"),
-                    &Dane::Int(0),
-                    &Dane::Int(1),
-                    &Dane::Float(0.3),
-                ),
+                &liczba_dane(bd.get("y"), &Dane::Int(0), &Dane::Int(1), &Dane::Float(0.3)),
                 4,
             ),
         );
         nb.insert(
             "w".to_owned(),
             zaokraglij_dane(
-                &liczba_dane(
-                    bd.get("w"),
-                    &Dane::Float(0.15),
-                    &Dane::Int(1),
-                    &Dane::Float(0.62),
-                ),
+                &liczba_dane(bd.get("w"), &Dane::Float(0.15), &Dane::Int(1), &Dane::Float(0.62)),
                 4,
             ),
         );
         nb.insert(
             "rot".to_owned(),
             zaokraglij_dane(
-                &liczba_dane(
-                    bd.get("rot"),
-                    &Dane::Int(-45),
-                    &Dane::Int(45),
-                    &Dane::Int(0),
-                ),
+                &liczba_dane(bd.get("rot"), &Dane::Int(-45), &Dane::Int(45), &Dane::Int(0)),
                 2,
             ),
         );
         nb.insert(
             "tilt".to_owned(),
             zaokraglij_dane(
-                &liczba_dane(
-                    bd.get("tilt"),
-                    &Dane::Int(-45),
-                    &Dane::Int(45),
-                    &Dane::Int(0),
-                ),
+                &liczba_dane(bd.get("tilt"), &Dane::Int(-45), &Dane::Int(45), &Dane::Int(0)),
                 2,
             ),
         );
         nb.insert(
             "rozmiar".to_owned(),
             zaokraglij_dane(
-                &liczba_dane(
-                    bd.get("rozmiar"),
-                    &Dane::Float(0.3),
-                    &Dane::Int(3),
-                    &Dane::Int(1),
-                ),
+                &liczba_dane(bd.get("rozmiar"), &Dane::Float(0.3), &Dane::Int(3), &Dane::Int(1)),
                 3,
             ),
         );
@@ -3339,22 +3289,11 @@ pub fn efekt_norm(raw: Option<&Dane>) -> Option<Dane> {
             }
             sledz.push(vec![
                 zaokraglij_dane(
-                    &liczba_dane(
-                        q.first(),
-                        &Dane::Int(0),
-                        &Dane::Int(MAX_DURATION as i64),
-                        &Dane::Int(0),
-                    ),
+                    &liczba_dane(q.first(), &Dane::Int(0), &Dane::Int(MAX_DURATION as i64), &Dane::Int(0)),
                     3,
                 ),
-                zaokraglij_dane(
-                    &liczba_dane(q.get(1), &Dane::Int(-1), &Dane::Int(1), &Dane::Int(0)),
-                    4,
-                ),
-                zaokraglij_dane(
-                    &liczba_dane(q.get(2), &Dane::Int(-1), &Dane::Int(1), &Dane::Int(0)),
-                    4,
-                ),
+                zaokraglij_dane(&liczba_dane(q.get(1), &Dane::Int(-1), &Dane::Int(1), &Dane::Int(0)), 4),
+                zaokraglij_dane(&liczba_dane(q.get(2), &Dane::Int(-1), &Dane::Int(1), &Dane::Int(0)), 4),
             ]);
         }
     }
@@ -3416,12 +3355,7 @@ pub fn kamera_ruch_norm(raw: Option<&Dane>, n_slow: usize) -> Option<Dane> {
     r.insert(
         "sila".to_owned(),
         zaokraglij_dane(
-            &liczba_dane(
-                rd.get("sila"),
-                &Dane::Float(0.05),
-                &Dane::Int(1),
-                &Dane::Float(0.5),
-            ),
+            &liczba_dane(rd.get("sila"), &Dane::Float(0.05), &Dane::Int(1), &Dane::Float(0.5)),
             3,
         ),
     );
