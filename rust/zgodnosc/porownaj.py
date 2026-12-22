@@ -151,10 +151,12 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 '''
 
 
-def uruchom(kat, cmd, argv, zegar, kolumny, losowanie):
+def uruchom(kat, cmd, argv, zegar, kolumny, losowanie, obciazenie):
     env = dict(PATH=str(kat / 'bin'), HOME=str(kat / 'home'), TMPDIR=str(kat / 'tmp'),
                JARVO_ROOT=str(kat / 'root'), LC_ALL='C.UTF-8', TZ='UTC', LD_PRELOAD=str(zegar),
                COLUMNS=str(kolumny), PYTHONPATH=str(kat / 'obcy'))
+    if obciazenie:
+        env['PROBA_JARVO_OBCIAZENIE'] = obciazenie
     if argv[:2] == ['komputer', 'on']:
         env['JARVO_CHROME_PROBA'] = str(kat / 'nie-ma')
     deskryptory = ()
@@ -249,6 +251,7 @@ def porownaj(baza, polecenia, argv, dane, zegar, kolumny):
         shutil.copytree(baza / 'app', d / 'python' / 'app', symlinks=True)
         shutil.copytree(d / 'python', d / 'rust', symlinks=True)
         wyniki = []
+        obciazenie = ' '.join(str(round(x * 65536)) for x in os.getloadavg()) if argv[:1] == ['stan'] else None
         # Założenie profilu lekkiego losuje 32 bajty. Ta sama próbka systemowa dla obu pustych drzew.
         losowanie = os.memfd_create('proba-jarvo') if argv == ['local-ai', 'off'] else None
         try:
@@ -256,7 +259,7 @@ def porownaj(baza, polecenia, argv, dane, zegar, kolumny):
                 os.write(losowanie, os.urandom(32))
             for nazwa, cmd in polecenia.items():
                 (d / nazwa).rename(d / 'proba')
-                wyniki.append(uruchom(d / 'proba', cmd, argv, zegar, kolumny, losowanie))
+                wyniki.append(uruchom(d / 'proba', cmd, argv, zegar, kolumny, losowanie, obciazenie))
                 (d / 'proba').rename(d / nazwa)
         finally:
             if losowanie is not None:

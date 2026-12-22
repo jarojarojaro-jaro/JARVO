@@ -3,12 +3,35 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <sys/random.h>
+#include <sys/sysinfo.h>
 #include <sys/time.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #include <time.h>
 
 static const time_t chwila = 1797854400;
+
+/* CPython czyta getloadavg, a rdzeń bezpośrednio sysinfo. Oba dostają pomiar sprzed startu pary. */
+int sysinfo(struct sysinfo *info) {
+    int wynik = syscall(SYS_sysinfo, info);
+    const char *dane = getenv("PROBA_JARVO_OBCIAZENIE");
+    if (wynik == 0 && dane) {
+        for (int i = 0; i < 3; i++) {
+            char *koniec;
+            info->loads[i] = strtoul(dane, &koniec, 10);
+            dane = koniec;
+        }
+    }
+    return wynik;
+}
+
+int getloadavg(double *wartosci, int ile) {
+    struct sysinfo info;
+    if (sysinfo(&info) != 0) return -1;
+    if (ile > 3) ile = 3;
+    for (int i = 0; i < ile; i++) wartosci[i] = (double)info.loads[i] / (1UL << SI_LOAD_SHIFT);
+    return ile;
+}
 
 /* Tylko dla dwóch procesów próby profilu lekkiego, każdy dostaje jeden odczyt próbki z memfd.
    Inne odczyty (w tym losowanie środowiska interpretera) należą do systemu. */
