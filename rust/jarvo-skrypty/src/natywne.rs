@@ -14,6 +14,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Map, Value};
 
+use crate::wzor_py::wzor_py;
+
 use jarvo_build::fleet;
 use jarvo_build::util::{BladBudowy, as_posix, wzgledna_posix};
 use jarvo_rdzen::Blad;
@@ -70,12 +72,13 @@ static RE_ZMIENNA: LazyLock<Regex> =
 static RE_NAZWA_PLIKU: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9][A-Za-z0-9._+-]*\n?\z").expect("wzorzec nazwy pliku"));
 static RE_REPO_GITHUB: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\Ahttps://github\.com/[\w.-]+/[\w.-]+\n?\z").expect("wzorzec repozytorium GitHub")
+    Regex::new(&wzor_py(r"\Ahttps://github\.com/[\w.-]+/[\w.-]+\n?\z"))
+        .expect("wzorzec repozytorium GitHub")
 });
 static RE_KATALOG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[a-z0-9][a-z0-9._-]*\n?\z").expect("wzorzec katalogu modelu"));
 static RE_SPLIT_LOCKA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[\s=<>!~;@\[]").expect("wzorzec podziału wymagania"));
+    LazyLock::new(|| Regex::new(&wzor_py(r"[\s=<>!~;@\[]")).expect("wzorzec podziału wymagania"));
 static RE_CIAG_DALSZY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\\\r?\n").expect("wzorzec kontynuacji linii locka"));
 

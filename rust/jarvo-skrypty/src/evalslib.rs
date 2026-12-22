@@ -11,6 +11,8 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Map, Value};
 
+use crate::wzor_py::wzor_py;
+
 use jarvo_build::fleet;
 use jarvo_build::util::{BladBudowy, Env};
 use jarvo_rdzen::Blad;
@@ -29,10 +31,12 @@ pub const REMIS: f64 = 0.05;
 
 static KANAREK_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^JARVO-KANAREK-[0-9a-f]{12}$").expect("wzorzec kanarka"));
-static RE_MODEL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?m)^model:\s*\n((?:[ \t]+.*\n?)*)").expect("wzorzec modelu"));
-static RE_DEFAULT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?m)^[ \t]+default:\s*['"]?([^'"\s#]+)"#).expect("wzorzec default"));
+static RE_MODEL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r"(?m)^model:\s*\n((?:[ \t]+.*\n?)*)")).expect("wzorzec modelu")
+});
+static RE_DEFAULT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r#"(?m)^[ \t]+default:\s*['"]?([^'"\s#]+)"#)).expect("wzorzec default")
+});
 
 pub fn czy_kanarek(tekst: &str) -> bool {
     KANAREK_RE.is_match(tekst)

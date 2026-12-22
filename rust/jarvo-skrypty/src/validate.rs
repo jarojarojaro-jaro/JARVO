@@ -13,6 +13,9 @@ use std::process::Command;
 use std::sync::LazyLock;
 
 use chrono::{NaiveDate, Weekday};
+
+use crate::granice::WzorzecGranic;
+use crate::wzor_py::wzor_py;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
@@ -236,7 +239,7 @@ const APL_KLUCZE_WIDOKU: [&str; 5] = ["id", "tytul", "tytul_en", "ikona", "sekcj
 const APL_KLUCZE_SEKCJI: [&str; 6] = ["typ", "dane", "tytul", "tytul_en", "akcje", "szeroka"];
 const APL_KLUCZE_MOSTU: [&str; 5] = ["stan", "wpis", "cofnij", "zdjecie", "zdjecie_en"];
 
-static SECRET_PATTERNS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {
+static SECRET_PATTERNS: LazyLock<Vec<(WzorzecGranic, &'static str)>> = LazyLock::new(|| {
     [
         (r"sk-or-v1-[0-9a-f]{20,}", "klucz OpenRouter"),
         (r"sk-ant-[A-Za-z0-9_-]{20,}", "klucz Anthropic"),
@@ -248,12 +251,12 @@ static SECRET_PATTERNS: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| 
         ),
     ]
     .into_iter()
-    .map(|(wzor, opis)| (Regex::new(wzor).expect("wzorzec sekretu"), opis))
+    .map(|(wzor, opis)| (WzorzecGranic::nowy(wzor), opis))
     .collect()
 });
 
 static RE_PRZYKLAD: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?mi)<examples?>|^\s*(?:\*\*)?Przykłady?(?: [^\n:]{0,40})?:")
+    Regex::new(&wzor_py(r"(?mi)<examples?>|^\s*(?:\*\*)?Przykłady?(?: [^\n:]{0,40})?:"))
         .expect("wzorzec przykładu")
 });
 static RE_MARKA: LazyLock<Regex> =
@@ -266,7 +269,7 @@ static RE_CUA_KLUCZ: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^cua:([a-z_]+):(background|foreground)$").expect("wzorzec klucza cua")
 });
 static RE_SKILL_REF: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"`(references/[^`\s]+)`"#).expect("wzorzec odwołania"));
+    LazyLock::new(|| Regex::new(&wzor_py(r#"`(references/[^`\s]+)`"#)).expect("wzorzec odwołania"));
 static RE_HERMES_SCRIPT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\$HERMES_HOME/scripts/([A-Za-z0-9_.-]+)").expect("wzorzec skryptu Hermesa")
 });
@@ -283,7 +286,8 @@ static RE_LOCK_DEST2: LazyLock<Regex> =
 static RE_ZRODLO_NAZWA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9-]*$").expect("wzorzec nazwy źródła"));
 static RE_PACZKA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^https://[^\s]+\.(tar\.gz|tgz|tar\.xz|tar\.bz2|tar|zip)$").expect("wzorzec paczki")
+    Regex::new(&wzor_py(r"^https://[^\s]+\.(tar\.gz|tgz|tar\.xz|tar\.bz2|tar|zip)$"))
+        .expect("wzorzec paczki")
 });
 static RE_SHA256: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[0-9a-f]{64}$").expect("wzorzec SHA-256"));
@@ -301,22 +305,26 @@ static RE_HF_W_SOURCES: LazyLock<Regex> = LazyLock::new(|| {
         .expect("wzorzec huggingface w SOURCES")
 });
 static RE_NAZWA_GLOBALNA_JS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^(?:async\s+)?(?:function\*?|class|const|let|var)\s+([A-Za-z_$][\p{L}\p{N}_$]*)")
-        .expect("wzorzec nazwy globalnej JS")
+    Regex::new(&wzor_py(
+        r"(?m)^(?:async\s+)?(?:function\*?|class|const|let|var)\s+([A-Za-z_$][\p{L}\p{N}_$]*)",
+    ))
+    .expect("wzorzec nazwy globalnej JS")
 });
 static RE_DESTRUKTURYZACJA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^(?:const|let|var)\s*[\{\[]([^=]*?)[\}\]]\s*=")
+    Regex::new(&wzor_py(r"(?m)^(?:const|let|var)\s*[\{\[]([^=]*?)[\}\]]\s*="))
         .expect("wzorzec destrukturyzacji JS")
 });
 static RE_NAZWA_JS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^[A-Za-z_$][\p{L}\p{N}_$]*$").expect("wzorzec nazwy w JS")
 });
 static RE_WPIS_I18N: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#""([a-z0-9_.-]+)":\s*(\{(?:[^{}"]|"(?:[^"\\]|\\.)*")*\}|"(?:[^"\\]|\\.)*")"#)
-        .expect("wzorzec wpisu i18n")
+    Regex::new(&wzor_py(
+        r#""([a-z0-9_.-]+)":\s*(\{(?:[^{}"]|"(?:[^"\\]|\\.)*")*\}|"(?:[^"\\]|\\.)*")"#,
+    ))
+    .expect("wzorzec wpisu i18n")
 });
 static RE_FORMY_I18N: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"([\p{L}\p{N}_]+):\s*""#).expect("wzorzec form liczby mnogiej")
+    Regex::new(&wzor_py(r#"([\p{L}\p{N}_]+):\s*""#)).expect("wzorzec form liczby mnogiej")
 });
 static RE_OBJECT_ASSIGN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?ms)^Object\.assign\(SLOWNIK\.(pl|en), \{(.*?)^\}\);")
@@ -325,15 +333,15 @@ static RE_OBJECT_ASSIGN: LazyLock<Regex> = LazyLock::new(|| {
 static RE_OBJECT_ASSIGN_TEST: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^Object\.assign\(SLOWNIK\.").expect("wzorzec Object.assign"));
 static RE_SEKCJE_ID: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"id:\s*"([a-z-]+)""#).expect("wzorzec id sekcji"));
-static RE_STYL_TEKSTEM: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"\bstyle=(?:\$\{\s*`|"|')"#).expect("wzorzec style"));
+    LazyLock::new(|| Regex::new(&wzor_py(r#"id:\s*"([a-z-]+)""#)).expect("wzorzec id sekcji"));
+static RE_STYL_TEKSTEM: LazyLock<WzorzecGranic> =
+    LazyLock::new(|| WzorzecGranic::nowy(r#"\bstyle=(?:\$\{\s*`|"|')"#));
 static RE_MD_LINK: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\[[^\]]*\]\(([^)\s]+)\)").expect("wzorzec linku markdown"));
+    LazyLock::new(|| Regex::new(&wzor_py(r"\[[^\]]*\]\(([^)\s]+)\)")).expect("wzorzec linku markdown"));
 static RE_SCHEME: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[a-z][a-z0-9+.-]*:").expect("wzorzec schematu"));
 static RE_MD_HEADING: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?m)^#{1,6}\s+(.+)$").expect("wzorzec nagłówka markdown"));
+    LazyLock::new(|| Regex::new(&wzor_py(r"(?m)^#{1,6}\s+(.+)$")).expect("wzorzec nagłówka markdown"));
 static RE_MD_FENCE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?ms)^```.*?^```").expect("wzorzec bloku kodu"));
 static RE_TABLE_AGENT: LazyLock<Regex> =
@@ -348,8 +356,9 @@ static RE_SLUG_REMOVE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[^\p{L}\p{N}_\- ]").expect("wzorzec znaków kotwicy"));
 static RE_WORD_CHAR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[\p{L}\p{N}_]$").expect("wzorzec znaku słowa"));
-static RE_FRONTMATTER: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?s)\A---\s*\n(.*?)\n---\s*(?:\n|\z)").expect("wzorzec frontmattera"));
+static RE_FRONTMATTER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r"(?s)\A---\s*\n(.*?)\n---\s*(?:\n|\z)")).expect("wzorzec frontmattera")
+});
 static RE_DATA_YAML: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"^\d{4}-\d{1,2}-\d{1,2}(?:[Tt ]\d{1,2}:\d{2}:\d{2}(?:\.\d+)?(?:[ \t]*(?:Z|[-+]\d{1,2}(?::?\d{2})?))?)?$",
@@ -3854,7 +3863,7 @@ fn check_hq_pakiet(repo: &Path, r: &mut Raport) -> Result<(), BladSkryptu> {
                 gdzie.insert(nazwa, nazwa_pliku.clone());
             }
         }
-        for m in RE_STYL_TEKSTEM.find_iter(&tekst) {
+        for m in RE_STYL_TEKSTEM.wszystkie(&tekst) {
             let nr = tekst[..m.start()].matches('\n').count() + 1;
             r.err(format!(
                 "hq/web/src/{nazwa_pliku}:{nr}: `style` jako tekst; w htm tylko obiekt: style=${{ background: kolor }}"

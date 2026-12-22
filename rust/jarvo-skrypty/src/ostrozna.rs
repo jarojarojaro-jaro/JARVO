@@ -22,6 +22,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use regex::Regex;
+
+use crate::wzor_py::wzor_py;
 use serde_json::{Map, Value, json};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
@@ -138,7 +140,7 @@ jeste[śs] robotem|weryfikacja|dost[ęe]p zablokowany|sprawdzamy",
 });
 static TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").expect("wzorzec znacznika HTML"));
 static PUSTE_LINIE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\n\s*\n+").expect("wzorzec pustych linii"));
+    LazyLock::new(|| Regex::new(&wzor_py(r"\n\s*\n+")).expect("wzorzec pustych linii"));
 static SPACJE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[ \t]+").expect("wzorzec spacji"));
 static WERSJA_INI_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^Version=([0-9]+)\.").expect("wzorzec wersji Firefoksa"));

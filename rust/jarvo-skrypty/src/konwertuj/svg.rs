@@ -6,6 +6,9 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::granice::WzorzecGranic;
+use crate::wzor_py::wzor_py;
+
 use super::formaty::{nowy_rozmiar, parse_rozmiar, Opcje};
 use super::narzedzia::{poczatek, Blad};
 
@@ -14,16 +17,21 @@ const SVG_DOMYSLNY: (f64, f64) = (300.0, 150.0);
 const MAX_BOK_SVG: i64 = 16384;
 const MAX_PIKSELI_SVG: f64 = 64_000_000.0;
 
-static SVG_KORZEN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?is)<svg\b([^>]*)>").unwrap());
-static ATRYBUT: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')"#).unwrap());
+static SVG_KORZEN: LazyLock<WzorzecGranic> =
+    LazyLock::new(|| WzorzecGranic::nowy(r"(?is)<svg\b([^>]*)>"));
+static ATRYBUT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r#"([\w:.-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')"#)).unwrap()
+});
 static DLUGOSC: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^\s*([0-9]*\.?[0-9]+(?:e[-+]?\d+)?)\s*(px|pt|pc|mm|cm|in|q)?\s*$").unwrap()
+    Regex::new(&wzor_py(
+        r"(?i)^\s*([0-9]*\.?[0-9]+(?:e[-+]?\d+)?)\s*(px|pt|pc|mm|cm|in|q)?\s*$",
+    ))
+    .unwrap()
 });
 static VIEWBOX_TOKEN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^-?(?:\d+\.?\d*|\.\d+)$").unwrap());
-static VIEWBOX_SPLIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\s,]+").unwrap());
+static VIEWBOX_SPLIT: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&wzor_py(r"[\s,]+")).unwrap());
 
 fn jednostka(nazwa: &str) -> f64 {
     match nazwa {
@@ -56,7 +64,8 @@ pub fn rozmiar_svg(src: &Path) -> Result<(f64, f64), Blad> {
         )));
     };
     let mut atr: HashMap<String, String> = HashMap::new();
-    for cap in ATRYBUT.captures_iter(&m[1]) {
+    let atrybuty = m.get(1).map(|x| x.as_str()).unwrap_or("");
+    for cap in ATRYBUT.captures_iter(atrybuty) {
         let klucz = cap[1].to_lowercase();
         let wartosc = if let Some(a) = cap.get(2) {
             a.as_str().to_owned()

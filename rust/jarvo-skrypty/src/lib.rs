@@ -2,6 +2,9 @@
 
 pub mod evalslib;
 
+mod granice;
+mod wzor_py;
+
 macro_rules! skrypty {
     ($($nazwa:ident $(=> $etykieta:literal)?),+ $(,)?) => {
         $(mod $nazwa;)+

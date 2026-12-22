@@ -20,6 +20,9 @@ use serde_json::{Map, Value, json};
 use url::Url;
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
+
+use crate::granice::WzorzecGranic;
+use crate::wzor_py::wzor_py;
 use jarvo_rdzen::fundament::json::{
     dumps, prawdziwa, repr_float, tekst_pythona, wartosc_cyfry, zaokraglij,
 };
@@ -185,14 +188,14 @@ const USUN_GPS: &str = "usuń metadane: `konwertuj.py --usun-metadane <plik>` (s
 struct Regula {
     waga: &'static str,
     opis: &'static str,
-    wzor: Regex,
+    wzor: WzorzecGranic,
     poprawka: &'static str,
 }
 
 static SEKRETY_RE: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     SEKRETY
         .iter()
-        .map(|para| Regex::new(para.1).expect("wzorzec sekretu"))
+        .map(|para| Regex::new(&wzor_py(para.1)).expect("wzorzec sekretu"))
         .collect()
 });
 
@@ -201,72 +204,65 @@ static RYZYKA: LazyLock<Vec<Regula>> = LazyLock::new(|| {
         Regula {
             waga: "WYSOKIE",
             opis: "token logowania w localStorage/sessionStorage",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r#"(local|session)Storage\.setItem\(\s*['"][^'"]*(token|jwt|session|auth)"#,
-            )
-            .expect("wzorzec localStorage"),
+            ),
             poprawka: "token w ciasteczku httpOnly; Secure; SameSite=Lax (ustawia serwer)",
         },
         Regula {
             waga: "WYSOKIE",
             opis: "SQL sklejany z danych wejściowych",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r#"(?i)(query|execute|raw)\s*\(\s*[`'"](select|insert|update|delete)[^`'"]*(\$\{|['"]\s*\+)"#,
-            )
-            .expect("wzorzec SQL"),
+            ),
             poprawka: "zapytania z parametrami ($1/?/:nazwa) albo ORM",
         },
         Regula {
             waga: "WYSOKIE",
             opis: "eval na danych",
-            wzor: Regex::new(r"\beval\s*\(|new Function\s*\(").expect("wzorzec eval"),
+            wzor: WzorzecGranic::nowy(r"\beval\s*\(|new Function\s*\("),
             poprawka: "usuń eval; parsuj JSON.parse, mapuj akcje słownikiem",
         },
         Regula {
             waga: "ŚREDNIE",
             opis: "HTML wstrzykiwany bez oczyszczenia",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r"dangerouslySetInnerHTML|\.innerHTML\s*=|v-html=|set:html=|\{@html",
-            )
-            .expect("wzorzec HTML"),
+            ),
             poprawka: "tekst zamiast HTML; jeśli musi być HTML: DOMPurify po stronie klienta/serwera",
         },
         Regula {
             waga: "ŚREDNIE",
             opis: "klucz serwerowy w zmiennej publicznej frontu",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r"(NEXT_PUBLIC|PUBLIC|VITE|NUXT_PUBLIC)_[A-Z0-9_]*(SECRET|SERVICE_ROLE|PRIVATE|STRIPE_SK)",
-            )
-            .expect("wzorzec zmiennej publicznej"),
+            ),
             poprawka: "sekret tylko w zmiennych serwera; na froncie wyłącznie klucze publiczne (anon, publishable)",
         },
         Regula {
             waga: "ŚREDNIE",
             opis: "CORS otwarty dla wszystkich z ciasteczkami",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r#"(?i)(origin:\s*['"]\*['"]|Access-Control-Allow-Origin['"]?\s*[,:]\s*['"]\*)"#,
-            )
-            .expect("wzorzec CORS"),
+            ),
             poprawka: "lista dozwolonych domen; nigdy * razem z credentials",
         },
         Regula {
             waga: "ŚREDNIE",
             opis: "tryb debug na stałe",
-            wzor: Regex::new(r"(?i)(DEBUG\s*=\s*True|app\.debug\s*=\s*true|debug:\s*true)")
-                .expect("wzorzec debug"),
+            wzor: WzorzecGranic::nowy(r"(?i)(DEBUG\s*=\s*True|app\.debug\s*=\s*true|debug:\s*true)"),
             poprawka: "debug tylko z env i nigdy na produkcji",
         },
         Regula {
             waga: "NISKIE",
             opis: "haszowanie hasła słabym algorytmem",
-            wzor: Regex::new(r"(?i)(md5|sha1)\s*\(.*pass").expect("wzorzec haszowania"),
+            wzor: WzorzecGranic::nowy(r"(?i)(md5|sha1)\s*\(.*pass"),
             poprawka: "argon2id albo bcrypt (koszt ≥ 12)",
         },
         Regula {
             waga: "ŚREDNIE",
             opis: "mapy źródeł publikowane w buildzie produkcyjnym (cały kod frontu do przeczytania)",
-            wzor: Regex::new(r"productionBrowserSourceMaps\s*:\s*true")
-                .expect("wzorzec map źródeł"),
+            wzor: WzorzecGranic::nowy(r"productionBrowserSourceMaps\s*:\s*true"),
             poprawka: "productionBrowserSourceMaps: false; mapy tylko do narzędzia błędów (Sentry), nie na serwer",
         },
     ]
@@ -281,67 +277,61 @@ static DOMYSLNE: LazyLock<Vec<Regula>> = LazyLock::new(|| {
         Regula {
             waga: "WYSOKIE",
             opis: "sekret z wartością zapasową w kodzie (aplikacja ruszy ze znanym kluczem)",
-            wzor: Regex::new(&wzor_zapasowy).expect("wzorzec sekretu zapasowego"),
+            wzor: WzorzecGranic::nowy(&wzor_zapasowy),
             poprawka: "bez wartości zapasowej: brak zmiennej = błąd przy starcie (os.environ['X'] / throw)",
         },
         Regula {
             waga: "WYSOKIE",
             opis: "zabezpieczenie wyłączone, gdy brak konfiguracji (fail-open)",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r#"(?i)(?:environ\.get|getenv|process\.env)\W+(?:REQUIRE_AUTH|AUTH_ENABLED|ENABLE_AUTH|CSRF\w*|VERIFY_\w+|SSL_VERIFY)['"]?\s*(?:,|\|\||\?\?)\s*['"](?:false|0|no|off)['"]"#,
-            )
-            .expect("wzorzec fail-open"),
+            ),
             poprawka: "domyślnie włączone; wyłączenie tylko jawną zmienną w środowisku deweloperskim",
         },
         Regula {
             waga: "WYSOKIE",
             opis: "weryfikacja certyfikatu TLS wyłączona",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r#"verify\s*=\s*False|rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]?0"#,
-            )
-            .expect("wzorzec TLS"),
+            ),
             poprawka: "zostaw weryfikację; własny CA przez verify=<ścieżka do CA> / ca: [...]",
         },
         Regula {
             waga: "WYSOKIE",
             opis: "JWT bez weryfikacji podpisu",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r#"(?i)algorithms\s*=\s*\[?\s*['"]none['"]|verify_signature['"]?\s*:\s*False|jwt\.decode\([^)]*verify\s*=\s*False"#,
-            )
-            .expect("wzorzec JWT"),
+            ),
             poprawka: "stały algorytm (HS256/RS256) i weryfikacja podpisu zawsze",
         },
         Regula {
             waga: "WYSOKIE",
             opis: "domyślne hasło w kodzie",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r#"(?i)(?:password|passwd|pass|haslo)\w*['"]?\s*[:=]\s*['"](?:admin|password|changeme|root|secret|qwerty|123456)\w{0,4}['"]"#,
-            )
-            .expect("wzorzec domyślnego hasła"),
+            ),
             poprawka: "hasło tylko ze zmiennej środowiskowej; żadnego konta z hasłem domyślnym",
         },
         Regula {
             waga: "ŚREDNIE",
             opis: "szczegóły błędu (stos, komunikat bazy) w odpowiedzi do klienta",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r"(?:jsonify|res\.(?:send|json)|Response)\([^\n]*(?:traceback\.format_exc|\.stack\b)",
-            )
-            .expect("wzorzec błędu"),
+            ),
             poprawka: "pełny błąd do logów, klientowi ogólny komunikat",
         },
         Regula {
             waga: "ŚREDNIE",
             opis: "introspekcja GraphQL włączona na stałe",
-            wzor: Regex::new(r"introspection\s*:\s*true").expect("wzorzec GraphQL"),
+            wzor: WzorzecGranic::nowy(r"introspection\s*:\s*true"),
             poprawka: "introspection: process.env.NODE_ENV !== 'production'",
         },
         Regula {
             waga: "ŚREDNIE",
             opis: "uprawnienia plików dla wszystkich (0o666/0o777, public-read)",
-            wzor: Regex::new(
+            wzor: WzorzecGranic::nowy(
                 r#"0o?7[67]7\b|0o?666\b|chmod\s+(?:-R\s+)?777|['"]public-read(?:-write)?['"]"#,
-            )
-            .expect("wzorzec uprawnień"),
+            ),
             poprawka: "najmniejsze potrzebne uprawnienia; publiczny odczyt tylko dla zasobów, które mają być publiczne",
         },
     ]
@@ -357,19 +347,22 @@ static RE_SEKRET_IGNOROWANY: LazyLock<Regex> =
 static RE_SEKRET_JS_IGNOROWANY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(example|placeholder|your|xxx|dummy)").expect("wzorzec ignorowany JS"));
 static RE_ENV: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\.env(\..+)?$").expect("wzorzec .env"));
-static RE_POLITYKA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)create\s+policy|alter\s+policy").expect("wzorzec polityki"));
-static RE_AUTH_POLITYKA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\bauth\.(uid|jwt|role)\(\)").expect("wzorzec auth w polityce"));
-static RE_SELECT_NA_WEJSICU: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\(\s*select\s+$").expect("wzorzec select"));
+static RE_POLITYKA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r"(?i)create\s+policy|alter\s+policy")).expect("wzorzec polityki")
+});
+static RE_AUTH_POLITYKA: LazyLock<WzorzecGranic> =
+    LazyLock::new(|| WzorzecGranic::nowy(r"(?i)\bauth\.(uid|jwt|role)\(\)"));
+static RE_SELECT_NA_WEJSICU: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r"(?i)\(\s*select\s+$")).expect("wzorzec select")
+});
 static RE_MAP_HEADER: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:webpack|vite|turbopack)://[^/]*/").expect("wzorzec prefiksu mapy")
 });
 static RE_MAP_DOT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?:\.\./|\./)+").expect("wzorzec kropek mapy"));
-static RE_SOURCE_MAP_URL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[#@]\s*sourceMappingURL=(\S+)").expect("wzorzec sourceMappingURL"));
+static RE_SOURCE_MAP_URL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r"[#@]\s*sourceMappingURL=(\S+)")).expect("wzorzec sourceMappingURL")
+});
 static RE_ODMOWA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)log|sign|auth").expect("wzorzec odmowy"));
 static RE_IMG_SRC: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(?i)<(?:img|source)[^>]+?(?:data-)?src=["']([^"']+)"#).expect("wzorzec zdjęcia src")
@@ -418,7 +411,7 @@ static RE_S_MAXAGE: LazyLock<Regex> =
 static RE_MAXAGE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"max-age=(\d+)").expect("wzorzec max-age"));
 static RE_SPEC_PAKIETU: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)").expect("wzorzec nazwy pakietu")
+    Regex::new(&wzor_py(r"^\s*([A-Za-z0-9][A-Za-z0-9._-]*)")).expect("wzorzec nazwy pakietu")
 });
 static RE_SPEC_LOKALNY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:file|link|workspace|git\+|github:|https?:|npm:)").expect("wzorzec lokalnej zależności")
@@ -871,7 +864,7 @@ fn repo(root: &Path) -> Result<Vec<Value>, BladSkryptu> {
         ) {
             let testowy = PLIK_TESTOW.is_match(rel);
             for reg in RYZYKA.iter() {
-                if let Some(m) = reg.wzor.find(&txt) {
+                if let Some(m) = reg.wzor.znajdz(&txt) {
                     let line = linia_meczu(&txt, m.start());
                     wyn.push(u(
                         reg.waga,
@@ -883,7 +876,7 @@ fn repo(root: &Path) -> Result<Vec<Value>, BladSkryptu> {
             }
             if !testowy {
                 for reg in DOMYSLNE.iter() {
-                    if let Some(m) = reg.wzor.find(&txt) {
+                    if let Some(m) = reg.wzor.znajdz(&txt) {
                         let line = linia_meczu(&txt, m.start());
                         wyn.push(u(
                             reg.waga,

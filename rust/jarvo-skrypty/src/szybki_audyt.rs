@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 
 use chrono::Local;
 use regex::{Regex, RegexBuilder};
+
+use crate::wzor_py::wzor_py;
 use serde_json::{json, Map, Value};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
@@ -74,9 +76,9 @@ Kod wyjścia 0, gdy raport powstał (znaleziska to nie błąd); 1 przy błędzie
 
 static PUSTE: Value = Value::Null;
 static META_REFRESH: LazyLock<Regex> = LazyLock::new(|| {
-    RegexBuilder::new(
+    RegexBuilder::new(&wzor_py(
         r#"<meta[^>]+http-equiv\s*=\s*["']?refresh["']?[^>]*content\s*=\s*["']?\s*\d+\s*;\s*url\s*=\s*([^"'>\s]+)"#,
-    )
+    ))
     .case_insensitive(true)
     .build()
     .expect("poprawny wzór meta refresh")

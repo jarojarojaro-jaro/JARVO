@@ -13,6 +13,8 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use regex::Regex;
 
+use crate::granice::WzorzecGranic;
+
 use jarvo_rdzen::blad::Blad;
 use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
 use jarvo_rdzen::hq_hq_core;
@@ -115,32 +117,29 @@ fn poufny_krok_wewn(tekst: &str) -> bool {
         || ma_ssh_bez_wykluczenia(tekst)
 }
 
-fn plik_poswiadczen_alt1_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
+fn plik_poswiadczen_alt1_re() -> &'static WzorzecGranic {
+    static RE: LazyLock<WzorzecGranic> = LazyLock::new(|| {
+        WzorzecGranic::nowy(
             r#"(?:^|[\s/"'=:(<])(?:[\w.-]*\.env|\.env(?:\.[\w-]+)?|\.envrc|auth\.json|[\w.-]+\.token|body_token|adbkey|state\.db(?:-wal|-shm)?|[\w.-]+\.(?:keystore|jks|p12|pfx|sekret|klucz)|[\w.-]+-token|id_(?:rsa|ed25519|ecdsa|dsa))(?:\z|[\s"';|)&>,])"#,
         )
-        .expect("wzorzec plikow poswiadczen 1")
     });
     &RE
 }
 
-fn plik_poswiadczen_alt2_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
+fn plik_poswiadczen_alt2_re() -> &'static WzorzecGranic {
+    static RE: LazyLock<WzorzecGranic> = LazyLock::new(|| {
+        WzorzecGranic::nowy(
             r#"/(?:[\w.-]+\.(?:pem|key)|(?:[\w.-]*[._-])?credentials(?:\.\w+)?|\.netrc|\.git-credentials|\.pypirc|Cookies|Login Data(?: For Account)?|Web Data|Local State)(?:\z|[\s"';|)&>,])"#,
         )
-        .expect("wzorzec plikow poswiadczen 2")
     });
     &RE
 }
 
-fn plik_poswiadczen_alt3_re() -> &'static Regex {
-    static RE: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(
+fn plik_poswiadczen_alt3_re() -> &'static WzorzecGranic {
+    static RE: LazyLock<WzorzecGranic> = LazyLock::new(|| {
+        WzorzecGranic::nowy(
             r"\.secrets/|\.config/gh/|deploy3/|\.vnc/|\.agy-konta/|\.local/share/keyrings/|\.gnupg/|/proc/[^/\s]+/environ\b",
         )
-        .expect("wzorzec plikow poswiadczen 3")
     });
     &RE
 }
@@ -150,9 +149,9 @@ fn ssh_po_re() -> &'static Regex {
     &RE
 }
 
-fn ssh_wykluczenie_re() -> &'static Regex {
-    static RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^(?:config\b|[\w.-]+\.pub\b)").expect("wzorzec wykluczenia .ssh"));
+fn ssh_wykluczenie_re() -> &'static WzorzecGranic {
+    static RE: LazyLock<WzorzecGranic> =
+        LazyLock::new(|| WzorzecGranic::nowy(r"^(?:config\b|[\w.-]+\.pub\b)"));
     &RE
 }
 

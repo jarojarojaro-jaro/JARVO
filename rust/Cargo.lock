@@ -866,6 +866,7 @@ version = "0.1.0"
 dependencies = [
  "base64",
  "chrono",
+ "fancy-regex",
  "getrandom 0.2.17",
  "jarvo-argumenty",
  "jarvo-branding",

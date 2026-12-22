@@ -16,6 +16,7 @@ jarvo-build = { path = "../jarvo-build" }
 jarvo-install-fleet = { path = "../jarvo-install-fleet" }
 jarvo-rdzen.workspace = true
 chrono.workspace = true
+fancy-regex = "0.16"
 regex.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true

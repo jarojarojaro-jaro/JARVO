@@ -12,6 +12,8 @@ use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 
 use regex::Regex;
+
+use crate::wzor_py::wzor_py;
 use serde_json::Value;
 
 use jarvo_build::fleet;
@@ -49,10 +51,12 @@ INDEX.tsv do tego samego commita. Build (scripts/build.py) zatrzymuje się, gdy 
 static WPIS_README: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^- \*\*\[([^\]]+)\]\([^)]*\)\*\*: (.+)$").expect("wzorzec listy przewodników w README")
 });
-static LISTA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:[-*+]|\d+\.)\s").expect("wzorzec listy"));
-static NUMER_SEKCJI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d+\.\s*").expect("wzorzec numeru sekcji"));
+static LISTA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&wzor_py(r"^(?:[-*+]|\d+\.)\s")).expect("wzorzec listy"));
+static NUMER_SEKCJI: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&wzor_py(r"^\d+\.\s*")).expect("wzorzec numeru sekcji"));
 static ZDANIE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(.+?[.!?])(\s|$)").expect("wzorzec pierwszego zdania"));
+    LazyLock::new(|| Regex::new(&wzor_py(r"^(.+?[.!?])(\s|$)")).expect("wzorzec pierwszego zdania"));
 
 #[derive(Debug)]
 enum BladSkryptu {

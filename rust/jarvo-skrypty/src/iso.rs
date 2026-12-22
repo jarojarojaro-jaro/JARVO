@@ -17,6 +17,9 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use regex::Regex;
+
+use crate::granice::WzorzecGranic;
+use crate::wzor_py::wzor_py;
 use serde_json::{Map, Number, Value, json};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
@@ -167,35 +170,34 @@ const ZAMIANY_STALE: &[(&str, &str)] = &[
 
 static RE_HEX: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A#?([0-9a-fA-F]{6}|[0-9a-fA-F]{3})\z").expect("wzorzec koloru"));
-static RE_NAZWA_KOLORU: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A[\w ąćęłńóśźżĄĆĘŁŃÓŚŹŻ-]{1,24}\z").expect("wzorzec nazwy koloru"));
+static RE_NAZWA_KOLORU: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r"\A[\w ąćęłńóśźżĄĆĘŁŃÓŚŹŻ-]{1,24}\z")).expect("wzorzec nazwy koloru")
+});
 static RE_SKRIPT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)</script").expect("wzorzec skryptu"));
-static RE_SIEC: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(fetch|XMLHttpRequest|WebSocket|EventSource|importScripts)\b|\bimport\s*\(")
-        .expect("wzorzec sieci")
+static RE_SIEC: LazyLock<WzorzecGranic> = LazyLock::new(|| {
+    WzorzecGranic::nowy(r"\b(fetch|XMLHttpRequest|WebSocket|EventSource|importScripts)\b|\bimport\s*\(")
 });
-static RE_EVAL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\beval\s*\(|\bnew\s+Function\s*\(|document\.write").expect("wzorzec eval")
+static RE_EVAL: LazyLock<WzorzecGranic> = LazyLock::new(|| {
+    WzorzecGranic::nowy(r"\beval\s*\(|\bnew\s+Function\s*\(|document\.write")
 });
-static RE_KOLOR_ALT2: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(?:rgba?|hsla?|oklch|oklab|lab|lch)\s*\(").expect("wzorzec koloru funkcyjnego")
+static RE_KOLOR_ALT2: LazyLock<WzorzecGranic> = LazyLock::new(|| {
+    WzorzecGranic::nowy(r"\b(?:rgba?|hsla?|oklch|oklab|lab|lch)\s*\(")
 });
-static RE_CZAS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
+static RE_CZAS: LazyLock<WzorzecGranic> = LazyLock::new(|| {
+    WzorzecGranic::nowy(
         r"\b(setTimeout|setInterval|requestAnimationFrame)\s*\(|\b(performance|Date)\.now\s*\(|\bnew\s+Date\s*\(",
     )
-    .expect("wzorzec czasu")
 });
-static RE_LOSOWOSC: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\bMath\.random\s*\(").expect("wzorzec losowości"));
-static RE_PAMIEC: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(localStorage|sessionStorage|indexedDB|document\.cookie)\b").expect("wzorzec pamięci")
+static RE_LOSOWOSC: LazyLock<WzorzecGranic> =
+    LazyLock::new(|| WzorzecGranic::nowy(r"\bMath\.random\s*\("));
+static RE_PAMIEC: LazyLock<WzorzecGranic> = LazyLock::new(|| {
+    WzorzecGranic::nowy(r"\b(localStorage|sessionStorage|indexedDB|document\.cookie)\b")
 });
-static RE_ID_FIGURY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"\bid\s*:\s*['"]([^'"]+)['"]"#).expect("wzorzec id figury"));
-static RE_NAZWA_FIGURY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"\bname\s*:\s*['"]([^'"]+)['"]"#).expect("wzorzec nazwy figury"));
-static RE_DEMO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bdemo\s*[\(:]").expect("wzorzec demo"));
+static RE_ID_FIGURY: LazyLock<WzorzecGranic> =
+    LazyLock::new(|| WzorzecGranic::nowy(r#"\bid\s*:\s*['"]([^'"]+)['"]"#));
+static RE_NAZWA_FIGURY: LazyLock<WzorzecGranic> =
+    LazyLock::new(|| WzorzecGranic::nowy(r#"\bname\s*:\s*['"]([^'"]+)['"]"#));
+static RE_DEMO: LazyLock<WzorzecGranic> = LazyLock::new(|| WzorzecGranic::nowy(r"\bdemo\s*[\(:]"));
 static RE_SCRIPT_W_STRONIE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)<script>(.*?)</script>").expect("wzorzec skryptu strony"));
 static RE_ZNACZNIK: LazyLock<Regex> =
@@ -558,7 +560,7 @@ fn dopasowania_kolor(kod: &str) -> Vec<(usize, usize)> {
         poprzedni = Some(c);
         i += c.len_utf8();
     }
-    for m in RE_KOLOR_ALT2.find_iter(kod) {
+    for m in RE_KOLOR_ALT2.wszystkie(kod) {
         wynik.push((m.start(), m.end()));
     }
     wynik.sort_by_key(|&(start, _)| start);
@@ -579,6 +581,19 @@ fn wpis_kontroli(kod: &str, plik: &str, start: usize, koniec: usize, k: &str, op
 
 fn dodaj_re(kod: &str, plik: &str, k: &str, opis: &str, re: &Regex, cel: &mut Vec<Value>) {
     for m in re.find_iter(kod) {
+        cel.push(wpis_kontroli(kod, plik, m.start(), m.end(), k, opis));
+    }
+}
+
+fn dodaj_granice(
+    kod: &str,
+    plik: &str,
+    k: &str,
+    opis: &str,
+    re: &WzorzecGranic,
+    cel: &mut Vec<Value>,
+) {
+    for m in re.wszystkie(kod) {
         cel.push(wpis_kontroli(kod, plik, m.start(), m.end(), k, opis));
     }
 }
@@ -640,7 +655,7 @@ fn kontrola(js: &str, plik: &str) -> Value {
         &adresy,
         &mut bledy,
     );
-    dodaj_re(
+    dodaj_granice(
         &kod,
         plik,
         "siec",
@@ -648,7 +663,7 @@ fn kontrola(js: &str, plik: &str) -> Value {
         &RE_SIEC,
         &mut bledy,
     );
-    dodaj_re(
+    dodaj_granice(
         &kod,
         plik,
         "eval",
@@ -665,7 +680,7 @@ fn kontrola(js: &str, plik: &str) -> Value {
         &kolory,
         &mut bledy,
     );
-    dodaj_re(
+    dodaj_granice(
         &kod,
         plik,
         "czas",
@@ -673,7 +688,7 @@ fn kontrola(js: &str, plik: &str) -> Value {
         &RE_CZAS,
         &mut uwagi,
     );
-    dodaj_re(
+    dodaj_granice(
         &kod,
         plik,
         "losowosc",
@@ -681,7 +696,7 @@ fn kontrola(js: &str, plik: &str) -> Value {
         &RE_LOSOWOSC,
         &mut uwagi,
     );
-    dodaj_re(
+    dodaj_granice(
         &kod,
         plik,
         "pamiec",
@@ -701,7 +716,7 @@ fn kontrola(js: &str, plik: &str) -> Value {
         );
         uwagi.push(Value::Object(m));
     }
-    if ile_figur > 0 && RE_DEMO.find_iter(&kod).count() < ile_figur {
+    if ile_figur > 0 && RE_DEMO.wszystkie(&kod).count() < ile_figur {
         let mut m = Map::new();
         m.insert("kod".into(), Value::String("demo".into()));
         m.insert("plik".into(), Value::String(plik.to_owned()));
