@@ -860,7 +860,7 @@ pub fn ocen(
     (blok, ostrz, uzyte)
 }
 
-fn odcisk(katalog: &Path, hermes_src: Option<&Path>, app: &Path) -> Wynik<String> {
+fn odcisk(katalog: &Path, hermes_src: Option<&Path>) -> Wynik<String> {
     let mut dane: Vec<u8> = Vec::new();
     dane.extend_from_slice(SKANER_WERSJA.as_bytes());
     if let Some(h) = hermes_src {
@@ -933,7 +933,7 @@ impl<'a> Straznik<'a> {
         let Some(cache_dir) = self.cache_dir.clone() else {
             return skanuj(self.env, katalog, self.hermes_src.as_deref());
         };
-        let odc = odcisk(katalog, self.hermes_src.as_deref(), &self.app)?;
+        let odc = odcisk(katalog, self.hermes_src.as_deref())?;
         let plik = cache_dir.join(format!("{odc}.json"));
         if plik.is_file() {
             let tekst = czytaj_tekst(&plik)?;

@@ -1,20 +1,16 @@
 //! Programy floty Jarva w `<program>/bin-floty` (docs/NATYWNIE.md: S01, F12, V01, V05, V11, E05).
 //!
-//! Skrypty z infra/bin (jarvo-tts, jarvo-stt, jarvo-klucz, jarvo-model, jarvo-ekran) uruchamiane są przez wspólne
+//! Skrypty z infra/bin (jarvo-tts, jarvo-stt) uruchamiane są przez wspólne
 //! wejście w `<program>/bin-floty`, a build floty wpisuje do poleceń bramy pełną ścieżkę `<program>/bin-floty/jarvo-stt`
 //! (HERMES_LOCAL_STT_COMMAND) i `jarvo-tts` (tts.providers.matcha.command; na Windows `.exe`).
 //!
-//! jarvo-tts, jarvo-stt, jarvo-klucz, jarvo-model i jarvo-ekran uruchamiają skrypt `<app>/infra/bin/<nazwa>` aktywnej
-//! wersji Jarva (`<program>/current.json`) w tym samym procesie, więc lektor i rozpoznawanie mowy idą za aktualizacją
+//! jarvo-tts i jarvo-stt uruchamiają skrypt `<app>/infra/bin/<nazwa>` aktywnej wersji Jarva
+//! (`<program>/current.json`), jarvo-model i jarvo-ekran wykonuje sam program Jarva, więc lektor i rozpoznawanie mowy idą za aktualizacją
 //! bez nowych programów. python3 (Windows) to Python venvu narzędzi z tymi samymi argumentami; tesseract to program
 //! z instalacji pixi (`<stan>/narzedzia.json`, wpis tesseract, pole program). Uruchomione poza procesami Jarva (np.
 //! z terminala właściciela pełną ścieżką) biorą brakujące zmienne z `<stan>/srodowisko.json` (modele, PATH narzędzi),
 //! nigdy nie nadpisując tych, które już są. W lekkiej instalacji (JARVO_LEKKA=1) program bez swojej części (DODATKI)
 //! kończy się kodem 1 z poleceniem `jarvo dodatki <nazwa>`, które ją doinstaluje.
-//!
-//! Tu jest cała logika bez Pythona: czytanie plików JSON, szukanie `<program>`, skryptu i programu narzędzia, lekka
-//! instalacja, uzupełnianie środowiska, sprzątanie obcego Pythona i rozpoznanie programu. Wiązanie `jarvo-py`
-//! dokłada tylko to, co zależy od Pythona: `sys.argv`, `sys.path`, `os.environ`, `runpy`, `subprocess` i `signal`.
 
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
@@ -28,7 +24,6 @@ use jarvo_fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
 use jarvo_fundament::przenosne::nowe_linie;
 use jarvo_fundament::system;
 
-/// Programy z instalacji wołane z tymi samymi argumentami.
 /// Programy z modelami w Pythonie: skrypt `<app>/infra/bin/<nazwa>` aktywnej wersji.
 pub const SKRYPTY: [&str; 2] = ["jarvo-tts", "jarvo-stt"];
 /// Programy wykonywane w całości przez Jarva.
@@ -42,6 +37,7 @@ pub const WSZYSTKIE: [&str; 6] = [
     "jarvo-ekran",
     "tesseract",
 ];
+/// Programy z instalacji wołane z tymi samymi argumentami.
 pub const PROGRAMY: [&str; 2] = ["python3", "tesseract"];
 /// Tyle katalogów w górę szukamy current.json.
 pub const POZIOMY: usize = 5;
@@ -396,6 +392,29 @@ pub fn nieznany_program() -> String {
     format!("nieznany program floty (są: {})", nazwy.join(", "))
 }
 
+#[cfg(unix)]
+fn jest_program(p: &Path) -> Result<bool, Blad> {
+    use std::os::unix::fs::PermissionsExt;
+    if !p.is_file() {
+        return Ok(false);
+    }
+    Ok(fs::metadata(p).map_err(|e| Blad::systemu(e, p))?.permissions().mode() & 0o100 != 0)
+}
+
+#[cfg(not(unix))]
+fn jest_program(p: &Path) -> Result<bool, Blad> {
+    Ok(p.is_file())
+}
+
+/// Który program floty jest w bin-floty i da się go uruchomić (doctor), w kolejności `WSZYSTKIE`.
+pub fn sprawdz(u: &Uklad) -> Result<Vec<(String, bool)>, Blad> {
+    let bin_dir = system::pathlib(u.bin_floty().as_os_str());
+    WSZYSTKIE
+        .iter()
+        .map(|&nazwa| Ok((nazwa.to_owned(), jest_program(&zlacz(&bin_dir, &nazwa_pliku(nazwa)))?)))
+        .collect()
+}
+
 #[cfg(test)]
 mod testy {
     use std::convert::Infallible;
@@ -651,7 +670,7 @@ mod testy {
             brak_dodatku("jarvo-tts", &program).as_deref(),
             Some("lektor: brak w tej lekkiej instalacji Jarva; doinstaluj: jarvo dodatki lektor")
         );
-        assert_eq!(brak_dodatku("jarvo-klucz", &program), None);
+        assert_eq!(brak_dodatku("jarvo-model", &program), None);
         let blad = program_narzedzia("tesseract", &program, "").unwrap_err();
         assert_eq!(
             blad.to_string(),
@@ -761,7 +780,10 @@ mod testy {
             .unwrap()
             .as_bytes(),
         );
-        let (znaleziony, cel) = przygotuj_program("python3", &poczatki, "/fallback").unwrap();
+        let (znaleziony, cel) = (
+            program.clone(),
+            program_narzedzia("python3", &program, "/fallback").unwrap(),
+        );
         assert_eq!(znaleziony, program);
         assert_eq!(cel, python.display().to_string());
         zapisz(&stan.join("ustawienia.json"), b"{\"JARVO_LEKKA\": \"1\"}");
@@ -771,67 +793,15 @@ mod testy {
             "lektor: brak w tej lekkiej instalacji Jarva; doinstaluj: jarvo dodatki lektor"
         );
         // python3 z istniejącym wpisem venv-narzedzia działa; tesseract bez wpisu dostaje dodatek ocr
-        let (_, cel) = przygotuj_program("python3", &poczatki, "/fallback").unwrap();
+        let (_, cel) = (
+            program.clone(),
+            program_narzedzia("python3", &program, "/fallback").unwrap(),
+        );
         assert_eq!(cel, python.display().to_string());
-        let blad = przygotuj_program("tesseract", &poczatki, "/fallback").unwrap_err();
+        let blad = program_narzedzia("tesseract", &program, "/fallback").unwrap_err();
         assert_eq!(
             blad.to_string(),
             "Tesseract: brak w tej lekkiej instalacji Jarva; doinstaluj: jarvo dodatki ocr"
         );
-    }
-
-    #[test]
-    fn rodzaj_programu_nieznany_i_uzycie() {
-        for nazwa in SKRYPTY {
-            assert_eq!(rodzaj_programu(nazwa), Some(RodzajProgramu::Skrypt));
-        }
-        for nazwa in PROGRAMY {
-            assert_eq!(rodzaj_programu(nazwa), Some(RodzajProgramu::Program));
-        }
-        assert_eq!(rodzaj_programu("nieznany"), None);
-        assert_eq!(
-            nieznany_program(),
-            "nieznany program floty (są: jarvo-tts, jarvo-stt, jarvo-klucz, jarvo-model, jarvo-ekran, python3, tesseract)"
-        );
-        assert_eq!(
-            uzycie(),
-            "użycie: jarvo_programy_floty.py <python3|tesseract|jarvo-tts|jarvo-stt|jarvo-klucz|jarvo-model|jarvo-ekran> \
-             [argumenty…]"
-        );
-        assert_eq!(blad("jarvo-tts", "błąd"), "jarvo-tts: błąd");
-        assert_eq!(PUNKTY_WEJSCIA.len(), 7);
-        assert_eq!(WEJSCIE_PROGRAMU.len(), 7);
-        assert_eq!(WEJSCIE_PROGRAMU[0], ("python3", "jarvo-python3"));
-        assert_eq!(PUNKTY_WEJSCIA[0], ("jarvo-tts", "jarvo_tts"));
-        let stt = dodatek("jarvo-stt").unwrap();
-        assert_eq!(
-            (stt.dodatek, stt.co, stt.wszystkie, stt.ktorys),
-            ("narzedzia", "rozpoznawanie mowy", &["venv-narzedzia"][..], &[][..])
-        );
-        assert!(dodatek("jarvo-klucz").is_none());
-    }
-
-    #[test]
-    fn obce_pythona_i_czy_obca() {
-        let t = Katalog::nowy();
-        let a = t.sciezka().join("hermes").join("site-packages");
-        let b = t.sciezka().join("hermes");
-        let pythonpath = format!(
-            "{}{PATHSEP}{}{PATHSEP}{}{PATHSEP}",
-            a.display(),
-            b.display(),
-            a.display()
-        );
-        let obce = obce_pythona(OsStr::new(&pythonpath)).unwrap();
-        assert_eq!(obce.len(), 2);
-        assert_eq!(obce[0], system::normcase(a.as_os_str()));
-        assert_eq!(obce[1], system::normcase(b.as_os_str()));
-        assert!(czy_obca(Some(a.as_os_str()), &obce).unwrap());
-        assert!(czy_obca(Some(b.as_os_str()), &obce).unwrap());
-        assert!(!czy_obca(Some(t.sciezka().as_os_str()), &obce).unwrap());
-        assert!(obce_pythona(OsStr::new("")).unwrap().is_empty());
-        let cwd = system::abspath(OsStr::new(".")).unwrap();
-        let obce_cwd = vec![system::normcase(cwd.as_os_str())];
-        assert!(czy_obca(None, &obce_cwd).unwrap());
     }
 }

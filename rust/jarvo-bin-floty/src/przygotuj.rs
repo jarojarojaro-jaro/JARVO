@@ -13,7 +13,7 @@ use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
-use jarvo_logika_instalacji::bin_floty::{NA_ZYWO, WSZYSTKIE, nazwa_pliku};
+use jarvo_logika_instalacji::programy_floty::{NA_ZYWO, WSZYSTKIE, nazwa_pliku};
 
 use crate::METADANE;
 
@@ -272,7 +272,6 @@ mod testy {
             "python3",
             "jarvo-tts",
             "jarvo-stt",
-            "jarvo-klucz",
             "jarvo-model",
             "jarvo-ekran",
             "tesseract",

@@ -28,7 +28,7 @@ use jarvo_logika_instalacji::cli::{
     ArgumentyCli, OtoczenieCli, Uruchomienie, WynikFunkcji, WynikParsowania, WynikPomocy,
 };
 use jarvo_logika_instalacji::instalator::{self, BladI};
-use jarvo_logika_instalacji::{bin_floty, panel_siec};
+use jarvo_logika_instalacji::{panel_siec, programy_floty};
 
 /// Wykonanie zaplecza CLI dla jednej binarki `jarvo`.
 #[derive(Debug, Clone)]
@@ -826,7 +826,7 @@ impl jarvo_logika_instalacji::cli::Zaplecze for Zaplecze {
     }
 
     fn bin_floty_sprawdz(&self, u: &Uklad) -> Result<Value, Blad> {
-        let lista = bin_floty::sprawdz(u)?;
+        let lista = programy_floty::sprawdz(u)?;
         let mut mapa = Map::new();
         for (nazwa, jest) in lista {
             mapa.insert(nazwa, Value::Bool(jest));
@@ -835,7 +835,7 @@ impl jarvo_logika_instalacji::cli::Zaplecze for Zaplecze {
     }
 
     fn bin_floty_na_zywo(&self) -> Result<Vec<String>, Blad> {
-        Ok(bin_floty::NA_ZYWO.iter().map(|n| (*n).to_owned()).collect())
+        Ok(programy_floty::NA_ZYWO.iter().map(|n| (*n).to_owned()).collect())
     }
 
     fn zgody_cli_sprawdzenie(&self, u: &Uklad) -> Result<Value, Blad> {

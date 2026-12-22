@@ -913,7 +913,7 @@ mod testy {
         let swiat = SwiatNatywny::nowy(app.clone());
         let bin = t.sciezka().join("program").join("bin-floty");
         let brak_pythona = t.sciezka().join("nie-ma").join("python");
-        let nazwa = jarvo_logika_instalacji::bin_floty::nazwa_pliku("manimgx");
+        let nazwa = jarvo_logika_instalacji::programy_floty::nazwa_pliku("manimgx");
         let pierwsze = swiat.manimgx_zainstaluj(&app, &bin, &brak_pythona).unwrap();
         assert_eq!(pierwsze, vec![nazwa.clone()]);
         assert!(bin.join(&nazwa).is_file());
