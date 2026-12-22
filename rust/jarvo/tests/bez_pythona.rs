@@ -97,6 +97,11 @@ const WYJATKI: &[(&str, &str, &str)] = &[
         "wyszukanie Pythona Hermesa dla serwera MCP telefonu",
     ),
     (
+        "jarvo-logika-instalacji/src/venvy.rs",
+        "Command::new(sciezka_tekst(py))",
+        "doctor sprawdza, czy środowisko Pythona narzędzi wstaje",
+    ),
+    (
         "jarvo-logika-wiedzy/src/wiedza_cli.rs",
         "python_hermesa(",
         "kompilacja skarbca i klucze wymagają modelu LLM ze środowiska Hermesa",
@@ -135,11 +140,6 @@ const WYJATKI: &[(&str, &str, &str)] = &[
         "jarvo-skrypty/src/cad.rs",
         "Command::new(&py)",
         "zewnętrzny silnik build123d w venv-cad (odczyt wersji pakietu)",
-    ),
-    (
-        "jarvo-skrypty/src/cad.rs",
-        "\"jarvo\", \"przy_uzyciu.py\"",
-        "fallback dla starszej wersji obok sprawdzenia vendor/natywne.lock.json",
     ),
     (
         "jarvo-skrypty/src/cad_model.rs",

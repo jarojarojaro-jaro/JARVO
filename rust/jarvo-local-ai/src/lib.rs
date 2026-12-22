@@ -802,6 +802,16 @@ pub fn uruchom_zainstalowany(u: &Uklad) -> Result<Value, BladL> {
     lokalny_instalator::uruchom_zainstalowany(&mut swiat_procesu(u), u, 90.0, 60.0, &mut || Ok(()))
 }
 
+/// Plan instalacji modelu dobranego do sprzętu.
+pub fn plan_instalacji(u: &Uklad, app: &Path) -> Result<Value, BladL> {
+    lokalny_instalator::plan_instalacji(&mut swiat_procesu(u), app, None, "", Some(u), &mut || Ok(()))
+}
+
+/// Warianty modelu z linku Hugging Face ocenione dla tego sprzętu.
+pub fn sprawdz_hf(u: &Uklad, link: &str) -> Result<Value, BladL> {
+    lokalny_instalator::sprawdz_hf(&mut swiat_procesu(u), link, None, None)
+}
+
 /// Samonaprawa serwera modelu: lżejsze okno albo KV i restart, najwyżej raz na 10 min.
 pub fn samonapraw_serwer(u: &Uklad, powod: &str) -> Result<Option<Value>, BladL> {
     lokalny_instalator::samonapraw_serwer(&mut swiat_procesu(u), u, powod, None, None, 600.0, &mut || Ok(()))
