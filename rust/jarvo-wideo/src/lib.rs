@@ -25,6 +25,7 @@ pub mod projekt;
 mod py;
 pub mod qa_wideo;
 pub mod retime;
+pub mod ruchy;
 pub mod rytm;
 mod tor;
 pub mod twarze;
@@ -66,6 +67,7 @@ pub const NAZWY: &[&str] = &[
     "projekt",
     "qa_wideo",
     "retime",
+    "ruchy",
     "rytm",
     "twarze",
     "typografia",
@@ -87,6 +89,7 @@ pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
         "projekt" => Some(projekt::uruchom(argv)),
         "qa_wideo" => Some(qa_wideo::uruchom(argv)),
         "retime" => Some(retime::uruchom(argv)),
+        "ruchy" => Some(ruchy::uruchom(argv)),
         "rytm" => Some(rytm::uruchom(argv)),
         "twarze" => Some(twarze::uruchom(argv)),
         "typografia" => Some(typografia::uruchom(argv)),
