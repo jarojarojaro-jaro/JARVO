@@ -326,7 +326,6 @@ mod testy {
     #[cfg(unix)]
     #[test]
     fn pytanie_przechodzi_przez_hermesa() {
-        use std::os::unix::fs::PermissionsExt;
         let t = tempfile::tempdir().unwrap();
         let bin = t.path().join("hermes/venv/bin");
         fs::create_dir_all(&bin).unwrap();
@@ -337,8 +336,13 @@ mod testy {
                 "#!/bin/sh\necho \"session_id: x1\"\ncat \"$5\"\necho \"$9 ${HERMES_KANBAN_TASK:-brak}\"\n",
             ),
         ] {
-            fs::write(bin.join(nazwa), kod).unwrap();
-            fs::set_permissions(bin.join(nazwa), fs::Permissions::from_mode(0o755)).unwrap();
+            // zapis w osobnym procesie: równoległy test, który rozwidla ten proces, nie trzyma pliku otwartego (ETXTBSY)
+            let zapis = Command::new("sh")
+                .args(["-c", "printf %s \"$1\" > \"$2\" && chmod 755 \"$2\"", "-", kod])
+                .arg(bin.join(nazwa))
+                .status()
+                .unwrap();
+            assert!(zapis.success());
         }
         fs::write(
             t.path().join("current.json"),
