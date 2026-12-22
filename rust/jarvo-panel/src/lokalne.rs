@@ -61,7 +61,6 @@ const ADRES: &str = "http://127.0.0.1:8080/v1";
 const PLIK_USLUGI: &str = "llama-server.json";
 const PLIK_LOCAL_AI: &str = "local-ai.json";
 const NAZWA: &str = "Local AI";
-const KONTEKST_MIN: i64 = 65536;
 const PROFIL_LEKKI: &str = "jarvo-lekki";
 const WTYCZKA_STYLU: &str = "jarvo-styl";
 const SOUL: &str = "# Jarvo (tryb lekki)\n\n\
@@ -621,30 +620,6 @@ fn zaokr(x: f64, miejsca: usize) -> f64 {
     zaokraglij(x, miejsca)
 }
 
-fn format_gb(bajty: i64) -> (String, String) {
-    let gb = bajty as f64 / 1e9;
-    if gb >= 10.0 {
-        let n = zaokr(gb, 0) as i64;
-        (format!("{n} GB"), format!("{n} GB"))
-    } else {
-        let pl = format!("{:.1}", gb).replace('.', ",");
-        let en = format!("{:.1}", gb);
-        (format!("{pl} GB"), format!("{en} GB"))
-    }
-}
-
-fn format_rozmiar(bajty: i64) -> (String, String) {
-    if bajty >= 1_000_000_000 {
-        return format_gb(bajty);
-    }
-    if bajty >= 1_000_000 {
-        let mb = format!("{} MB", zaokr(bajty as f64 / 1e6, 0) as i64);
-        return (mb.clone(), mb);
-    }
-    let kb = format!("{} KB", (zaokr(bajty as f64 / 1e3, 0) as i64).max(1));
-    (kb.clone(), kb)
-}
-
 struct UrlPy {
     scheme: String,
     netloc: String,
@@ -652,8 +627,11 @@ struct UrlPy {
     query: String,
     fragment: String,
     hostname: Option<String>,
-    port: Option<u16>,
     auth: bool,
+}
+
+fn port_poprawny(p: &str) -> bool {
+    p.is_empty() || p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok()
 }
 
 fn parsuj_url_py(tekst: &str) -> Result<UrlPy, ()> {
@@ -705,50 +683,22 @@ fn parsuj_url_py(tekst: &str) -> Result<UrlPy, ()> {
         };
         auth = !u.is_empty() || p.is_some_and(|x| !x.is_empty());
     }
-    let (host, port) = if let Some(bez) = hostport.strip_prefix('[') {
-        let Some(koniec) = bez.find(']') else {
-            return Err(());
-        };
-        let host = bez[..koniec].to_owned();
-        let reszta = &bez[koniec + 1..];
-        if reszta.is_empty() {
-            (host, None)
-        } else if let Some(p) = reszta.strip_prefix(':') {
-            let port = if p.is_empty() {
-                None
+    let (host, port) = match hostport.strip_prefix('[') {
+        Some(bez) => {
+            let (host, reszta) = bez.split_once(']').ok_or(())?;
+            let port = if reszta.is_empty() {
+                ""
             } else {
-                if !p.bytes().all(|b| b.is_ascii_digit()) {
-                    return Err(());
-                }
-                Some(p.parse::<u16>().map_err(|_| ())?)
+                reszta.strip_prefix(':').ok_or(())?
             };
             (host, port)
-        } else {
-            return Err(());
         }
-    } else if let Some(i) = hostport.rfind(':') {
-        let host = hostport[..i].to_owned();
-        let p = &hostport[i + 1..];
-        if host.contains(':') || p.contains(':') {
-            return Err(());
-        }
-        let port = if p.is_empty() {
-            None
-        } else {
-            if !p.bytes().all(|b| b.is_ascii_digit()) {
-                return Err(());
-            }
-            Some(p.parse::<u16>().map_err(|_| ())?)
-        };
-        (host, port)
-    } else {
-        (hostport.to_owned(), None)
+        None => hostport.rsplit_once(':').unwrap_or((hostport, "")),
     };
-    let hostname = if host.is_empty() {
-        None
-    } else {
-        Some(host.to_ascii_lowercase())
-    };
+    if !port_poprawny(port) || !hostport.starts_with('[') && host.contains(':') {
+        return Err(());
+    }
+    let hostname = (!host.is_empty()).then(|| host.to_ascii_lowercase());
     Ok(UrlPy {
         scheme,
         netloc,
@@ -756,7 +706,6 @@ fn parsuj_url_py(tekst: &str) -> Result<UrlPy, ()> {
         query,
         fragment,
         hostname,
-        port,
         auth,
     })
 }
