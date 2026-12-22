@@ -10,12 +10,12 @@ use std::process::Command;
 
 use serde_json::Value;
 
-use jarvo_rdzen::Blad;
-use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona};
-use crate::bledy::{traceback, BladSkryptu};
+use crate::bledy::{BladSkryptu, traceback};
 use crate::edytor;
 use crate::util;
 use crate::wideo_lib;
+use jarvo_rdzen::Blad;
+use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona};
 
 const SCENORYS_SZER: i64 = 1080;
 const SCENORYS_KLATKA: i64 = 760;
@@ -117,10 +117,7 @@ fn szer_znaku(ch: char, gruby_kroj: bool) -> f64 {
 }
 
 fn szerokosc_tekstu(tekst: &str, rozmiar: i64, gruby_kroj: bool) -> f64 {
-    tekst
-        .chars()
-        .map(|c| szer_znaku(c, gruby_kroj) * rozmiar as f64)
-        .sum()
+    tekst.chars().map(|c| szer_znaku(c, gruby_kroj) * rozmiar as f64).sum()
 }
 
 fn zawijaj(tekst: &str, rozmiar: i64, gruby_kroj: bool, szer: f64, maks: usize) -> Vec<String> {
@@ -141,9 +138,7 @@ fn zawijaj(tekst: &str, rozmiar: i64, gruby_kroj: bool, szer: f64, maks: usize) 
     if maks > 0 && linie.len() > maks {
         linie.truncate(maks);
         if let Some(ostatnia) = linie.last_mut() {
-            while ostatnia.contains(' ')
-                && szerokosc_tekstu(&format!("{ostatnia} …"), rozmiar, gruby_kroj) > szer
-            {
+            while ostatnia.contains(' ') && szerokosc_tekstu(&format!("{ostatnia} …"), rozmiar, gruby_kroj) > szer {
                 if let Some((lewo, _)) = ostatnia.rsplit_once(' ') {
                     *ostatnia = lewo.to_owned();
                 } else {
@@ -177,26 +172,16 @@ fn wiersze_karty(k: &Karta, pion: bool, cw: i64) -> Vec<Wiersz> {
         out.push(Wiersz {
             tekst: ln,
             kroj: Kroj::Tekst,
-            kolor: if lektor.is_empty() {
-                Kolor::Drobne
-            } else {
-                Kolor::Tekst
-            },
+            kolor: if lektor.is_empty() { Kolor::Drobne } else { Kolor::Tekst },
             odstep: if i == 0 { 10 } else { 0 },
         });
     }
     if let Some(ekran) = &k.ekran {
         if prawdziwa(ekran) {
             let tekst = format!("na ekranie: {}", tekst_pythona(ekran));
-            for (i, ln) in zawijaj(
-                &tekst,
-                rozmiar_kroju(pion, Kroj::Ekran),
-                true,
-                cw as f64,
-                3,
-            )
-            .into_iter()
-            .enumerate()
+            for (i, ln) in zawijaj(&tekst, rozmiar_kroju(pion, Kroj::Ekran), true, cw as f64, 3)
+                .into_iter()
+                .enumerate()
             {
                 out.push(Wiersz {
                     tekst: ln,
@@ -207,15 +192,9 @@ fn wiersze_karty(k: &Karta, pion: bool, cw: i64) -> Vec<Wiersz> {
             }
         }
     }
-    for (i, ln) in zawijaj(
-        &k.zrodlo,
-        rozmiar_kroju(pion, Kroj::Drobne),
-        false,
-        cw as f64,
-        3,
-    )
-    .into_iter()
-    .enumerate()
+    for (i, ln) in zawijaj(&k.zrodlo, rozmiar_kroju(pion, Kroj::Drobne), false, cw as f64, 3)
+        .into_iter()
+        .enumerate()
     {
         out.push(Wiersz {
             tekst: ln,
@@ -226,15 +205,9 @@ fn wiersze_karty(k: &Karta, pion: bool, cw: i64) -> Vec<Wiersz> {
     }
     for u in &k.uwagi {
         let tekst = format!("! {u}");
-        for (i, ln) in zawijaj(
-            &tekst,
-            rozmiar_kroju(pion, Kroj::Drobne),
-            false,
-            cw as f64,
-            3,
-        )
-        .into_iter()
-        .enumerate()
+        for (i, ln) in zawijaj(&tekst, rozmiar_kroju(pion, Kroj::Drobne), false, cw as f64, 3)
+            .into_iter()
+            .enumerate()
         {
             out.push(Wiersz {
                 tekst: ln,
@@ -249,9 +222,7 @@ fn wiersze_karty(k: &Karta, pion: bool, cw: i64) -> Vec<Wiersz> {
 
 fn wysokosc_wierszy(ws: &[Wiersz], pion: bool) -> i64 {
     ws.iter()
-        .map(|w| {
-            edytor::zaokraglij_do_int(rozmiar_kroju(pion, w.kroj) as f64 * 1.28) + w.odstep
-        })
+        .map(|w| edytor::zaokraglij_do_int(rozmiar_kroju(pion, w.kroj) as f64 * 1.28) + w.odstep)
         .sum()
 }
 
@@ -272,11 +243,7 @@ impl Drop for KatalogTymczasowy {
     }
 }
 
-fn plik_tekstu(
-    tmp: &KatalogTymczasowy,
-    licznik: &mut usize,
-    tekst: &str,
-) -> Result<PathBuf, BladSkryptu> {
+fn plik_tekstu(tmp: &KatalogTymczasowy, licznik: &mut usize, tekst: &str) -> Result<PathBuf, BladSkryptu> {
     let plik = tmp.sciezka.join(format!("t{}.txt", *licznik));
     *licznik += 1;
     fs::write(&plik, tekst.as_bytes()).map_err(|e| BladSkryptu::from(Blad::systemu(e, &plik)))?;
@@ -307,26 +274,14 @@ fn drawtext_filtr(
     opcje.push(format!("textfile={st}"));
     opcje.push("expansion=none".to_owned());
     opcje.push(format!("fontsize={rozmiar}"));
-    opcje.push(format!(
-        "fontcolor=0x{:02X}{:02X}{:02X}",
-        kolor[0], kolor[1], kolor[2]
-    ));
+    opcje.push(format!("fontcolor=0x{:02X}{:02X}{:02X}", kolor[0], kolor[1], kolor[2]));
     opcje.push(format!("x={x}"));
     opcje.push(format!("y={y}"));
     Ok(Some(format!("drawtext={}", opcje.join(":"))))
 }
 
 #[allow(clippy::too_many_arguments)]
-fn wypelnij_rect(
-    canvas: &mut [u8],
-    w: i64,
-    h: i64,
-    x0: i64,
-    y0: i64,
-    x1: i64,
-    y1: i64,
-    kolor: [u8; 3],
-) {
+fn wypelnij_rect(canvas: &mut [u8], w: i64, h: i64, x0: i64, y0: i64, x1: i64, y1: i64, kolor: [u8; 3]) {
     let xa = x0.max(0).min(w);
     let xb = x1.max(0).min(w);
     let ya = y0.max(0).min(h);
@@ -349,16 +304,7 @@ fn wypelnij_rect(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn wklej_obraz(
-    canvas: &mut [u8],
-    w: i64,
-    h: i64,
-    img: &[u8],
-    iw: i64,
-    ih: i64,
-    x: i64,
-    y: i64,
-) {
+fn wklej_obraz(canvas: &mut [u8], w: i64, h: i64, img: &[u8], iw: i64, ih: i64, x: i64, y: i64) {
     if iw <= 0 || ih <= 0 {
         return;
     }
@@ -382,15 +328,9 @@ fn wklej_obraz(
     }
 }
 
-fn obraz_rgb(
-    ffmpeg: &str,
-    path: &Path,
-    fw: i64,
-    fh: i64,
-) -> Result<Vec<u8>, BladSkryptu> {
-    let vf = format!(
-        "scale={fw}:{fh}:force_original_aspect_ratio=decrease,pad={fw}:{fh}:(ow-iw)/2:(oh-ih)/2:color=black"
-    );
+fn obraz_rgb(ffmpeg: &str, path: &Path, fw: i64, fh: i64) -> Result<Vec<u8>, BladSkryptu> {
+    let vf =
+        format!("scale={fw}:{fh}:force_original_aspect_ratio=decrease,pad={fw}:{fh}:(ow-iw)/2:(oh-ih)/2:color=black");
     let args: Vec<String> = vec![
         "-nostdin".to_owned(),
         "-hide_banner".to_owned(),
@@ -427,10 +367,7 @@ fn obraz_rgb(
     if wynik.stdout.len() != oczekiwane {
         return Err(traceback(
             "ValueError",
-            format!(
-                "scenorys: klatka ma {} bajtów zamiast {oczekiwane}",
-                wynik.stdout.len()
-            ),
+            format!("scenorys: klatka ma {} bajtów zamiast {oczekiwane}", wynik.stdout.len()),
         ));
     }
     Ok(wynik.stdout)
@@ -460,12 +397,8 @@ pub fn arkusze_scenorysu(
     let pion = (w as f64) / (h as f64) < 0.9;
     let kol = if pion { 2 } else { 1 };
     let cw = (s - (kol + 1) * p) / kol;
-    let fh = SCENORYS_KLATKA.min(edytor::zaokraglij_do_int(
-        cw as f64 * h as f64 / w as f64,
-    ));
-    let fw = cw.min(edytor::zaokraglij_do_int(
-        fh as f64 * w as f64 / h as f64,
-    ));
+    let fh = SCENORYS_KLATKA.min(edytor::zaokraglij_do_int(cw as f64 * h as f64 / w as f64));
+    let fw = cw.min(edytor::zaokraglij_do_int(fh as f64 * w as f64 / h as f64));
     let na = if pion { 4usize } else { 3usize };
     let font_gruby = util::czcionka_plik(true);
     let font_zwykly = util::czcionka_plik(false);
@@ -486,17 +419,8 @@ pub fn arkusze_scenorysu(
         } else {
             String::new()
         };
-        let pod = zawijaj(
-            &format!("{prefiks}{podpis}"),
-            27,
-            false,
-            (s - 2 * p) as f64,
-            2,
-        );
-        let gora = p
-            + tytul.len() as i64 * h_tyt
-            + pod.len() as i64 * h_pod
-            + p / 2;
+        let pod = zawijaj(&format!("{prefiks}{podpis}"), 27, false, (s - 2 * p) as f64, 2);
+        let gora = p + tytul.len() as i64 * h_tyt + pod.len() as i64 * h_pod + p / 2;
         let uklad: Vec<Vec<Wiersz>> = grupa.iter().map(|k| wiersze_karty(k, pion, cw)).collect();
         let rzedy: Vec<Vec<usize>> = (0..grupa.len())
             .step_by(kol as usize)
@@ -505,11 +429,7 @@ pub fn arkusze_scenorysu(
         let wys_rzedow: Vec<i64> = rzedy
             .iter()
             .map(|rz| {
-                let najwyzszy = rz
-                    .iter()
-                    .map(|&j| wysokosc_wierszy(&uklad[j], pion))
-                    .max()
-                    .unwrap_or(0);
+                let najwyzszy = rz.iter().map(|&j| wysokosc_wierszy(&uklad[j], pion)).max().unwrap_or(0);
                 fh + 18 + najwyzszy
             })
             .collect();
@@ -561,16 +481,7 @@ pub fn arkusze_scenorysu(
                     let img = obraz_rgb(&ffmpeg, obraz, fw, fh)?;
                     wklej_obraz(&mut canvas, s, height, &img, fw, fh, fx, y);
                 } else {
-                    wypelnij_rect(
-                        &mut canvas,
-                        s,
-                        height,
-                        fx,
-                        y,
-                        fx + fw,
-                        y + fh,
-                        rgb(0x262a33),
-                    );
+                    wypelnij_rect(&mut canvas, s, height, fx, y, fx + fw, y + fh, rgb(0x262a33));
                     if let Some(f) = drawtext_filtr(
                         &tmp,
                         &mut licznik_tekstu,
@@ -591,16 +502,7 @@ pub fn arkusze_scenorysu(
                 let by0 = y + 10 - 6;
                 let bx1 = fx + 14 + szer_nr + 10;
                 let by1 = y + 10 + r_scena + 6;
-                wypelnij_rect(
-                    &mut canvas,
-                    s,
-                    height,
-                    bx0,
-                    by0,
-                    bx1,
-                    by1,
-                    kolor(Kolor::Tlo),
-                );
+                wypelnij_rect(&mut canvas, s, height, bx0, by0, bx1, by1, kolor(Kolor::Tlo));
                 if let Some(f) = drawtext_filtr(
                     &tmp,
                     &mut licznik_tekstu,
@@ -632,29 +534,17 @@ pub fn arkusze_scenorysu(
                     )? {
                         filtry.push(f);
                     }
-                    ty += edytor::zaokraglij_do_int(
-                        rozmiar_kroju(pion, wiersz.kroj) as f64 * 1.28,
-                    );
+                    ty += edytor::zaokraglij_do_int(rozmiar_kroju(pion, wiersz.kroj) as f64 * 1.28);
                 }
             }
             y += *wr + p;
             if ri + 1 < rzedy.len() {
                 let y_l = y - p / 2;
-                wypelnij_rect(
-                    &mut canvas,
-                    s,
-                    height,
-                    p,
-                    y_l,
-                    s - p,
-                    y_l + 2,
-                    rgb(0x2a2f38),
-                );
+                wypelnij_rect(&mut canvas, s, height, p, y_l, s - p, y_l + 2, rgb(0x2a2f38));
             }
         }
         let canvas_path = tmp.sciezka.join(format!("canvas{nr_arkusza}.rgb"));
-        fs::write(&canvas_path, &canvas)
-            .map_err(|e| BladSkryptu::from(Blad::systemu(e, &canvas_path)))?;
+        fs::write(&canvas_path, &canvas).map_err(|e| BladSkryptu::from(Blad::systemu(e, &canvas_path)))?;
         let dest = out_dir.join(format!("{nazwa}-{nr_arkusza}.jpg"));
         let mut args: Vec<String> = vec![
             "ffmpeg".to_owned(),

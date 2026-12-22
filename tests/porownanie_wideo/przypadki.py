@@ -66,6 +66,15 @@ SLOWA = json.dumps([
     {"start": 0.8, "end": 1.2, "text": "dobry"},
     {"start": 1.3, "end": 2.0, "text": "film"},
 ]).encode()
+PLAN_FILMU = json.dumps({
+    "tytul": "Test", "formaty": ["9:16"],
+    "lektor": {"glos": "pl-PL-Matcha-Meski", "plik": "lektor.wav"},
+    "sceny": [
+        {"tekst": "Dzień dobry wszystkim.", "ujecie": {"plik": "film.mp4"}},
+        {"tekst": "To krótki film.", "ujecie": {"kolor": "#112233"}},
+    ],
+}, ensure_ascii=False).encode()
+NARRACJA = "# Rozdział\nDzień dobry wszystkim.\n\nTo krótki film.\n".encode()
 PROJEKT = json.dumps({
     "version": 1, "format": "orig", "canvas": {"w": 320, "h": 180, "fps": 30},
     "clips": [
@@ -129,6 +138,11 @@ def przypadki():
                    "volume": 1, "muted": False, "fit": "contain"}],
         "texts": [], "audio": [],
     }).encode()}, b"")
+    yield ("film", ["sprawdz", "plan.json"], {"plan.json": PLAN_FILMU, "lektor.wav": _wav(), "film.mp4": film}, b"")
+    yield ("film", ["sprawdz", "zly.json"], {"zly.json": b"{}"}, b"")
+    yield ("film", ["sprawdz", "nie-ma.json"], {}, b"")
+    yield ("film", ["narracja", "narracja.txt", "--sprawdz"], {"narracja.txt": NARRACJA}, b"")
+    yield ("film", ["cache"], {}, b"")
     yield ("retime", ["--help"], {}, b"")
     yield ("retime", ["mapuj", "k.json", "1", "6", "-2"], {"k.json": KOTWICE}, b"")
     yield (

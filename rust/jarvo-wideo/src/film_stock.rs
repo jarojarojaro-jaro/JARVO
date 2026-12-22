@@ -18,7 +18,7 @@ use jarvo_rdzen::profiles_eksperyment::parsuj_json;
 use jarvo_rdzen::przenosne::{self, Kodowanie};
 use jarvo_rdzen::system;
 
-use crate::bledy::{traceback, BladSkryptu};
+use crate::bledy::{BladSkryptu, traceback};
 use crate::edytor;
 use crate::wideo_lib;
 
@@ -64,8 +64,7 @@ fn pole_lub_null(m: &Map<String, Value>, k: &str) -> Value {
 }
 
 fn wymagane<'a>(m: &'a Map<String, Value>, k: &str) -> Result<&'a Value, BladSkryptu> {
-    m.get(k)
-        .ok_or_else(|| traceback("KeyError", format!("'{k}'")))
+    m.get(k).ok_or_else(|| traceback("KeyError", format!("'{k}'")))
 }
 
 fn obiekt(pary: Vec<(&str, Value)>) -> Value {
@@ -182,21 +181,17 @@ fn _get(url: &str, headers: &[(&str, &str)], timeout: u64) -> Result<Vec<u8>, Bl
             if kod == 401 || kod == 403 {
                 Err(stock_err(format!("{host}: klucz API odrzucony ({kod})")))
             } else if kod == 429 {
-                Err(stock_err(format!(
-                    "{host}: limit zapytań (429), spróbuj za chwilę"
-                )))
+                Err(stock_err(format!("{host}: limit zapytań (429), spróbuj za chwilę")))
             } else {
                 let bez_q = url.split('?').next().unwrap_or(url);
                 Err(stock_err(format!("{bez_q}: HTTP {kod}")))
             }
         }
-        Err(ureq::Error::Transport(t)) => {
-            Err(stock_err(format!(
-                "{}: brak połączenia ({})",
-                netloc(url),
-                t.to_string()
-            )))
-        }
+        Err(ureq::Error::Transport(t)) => Err(stock_err(format!(
+            "{}: brak połączenia ({})",
+            netloc(url),
+            t.to_string()
+        ))),
     }
 }
 
@@ -224,20 +219,13 @@ fn zagniezdzone(o: &Map<String, Value>, klucz: &str, pod: &str) -> Value {
     }
 }
 
-fn search_pexels(
-    key: &str,
-    query: &str,
-    kind: &str,
-    fmt: &str,
-    n: i64,
-) -> Result<Vec<Value>, BladSkryptu> {
+fn search_pexels(key: &str, query: &str, kind: &str, fmt: &str, n: i64) -> Result<Vec<Value>, BladSkryptu> {
     let q = quote(query);
     let orient = wideo_lib::orientation(fmt).map_err(BladSkryptu::from)?;
     let per = (n * 2).min(40);
     if kind == "wideo" {
-        let url = format!(
-            "https://api.pexels.com/videos/search?query={q}&orientation={orient}&per_page={per}&locale=pl-PL"
-        );
+        let url =
+            format!("https://api.pexels.com/videos/search?query={q}&orientation={orient}&per_page={per}&locale=pl-PL");
         let data = _json(&url, &[("Authorization", key)])?;
         let dane = jako_obiekt(&data)?;
         let mut out = Vec::new();
@@ -277,9 +265,7 @@ fn search_pexels(
         }
         return Ok(out);
     }
-    let url = format!(
-        "https://api.pexels.com/v1/search?query={q}&orientation={orient}&per_page={per}&locale=pl-PL"
-    );
+    let url = format!("https://api.pexels.com/v1/search?query={q}&orientation={orient}&per_page={per}&locale=pl-PL");
     let data = _json(&url, &[("Authorization", key)])?;
     let dane = jako_obiekt(&data)?;
     let mut out = Vec::new();
@@ -290,9 +276,7 @@ fn search_pexels(
         let pliki = vec![obiekt(vec![
             (
                 "url",
-                src.and_then(|m| m.get("original"))
-                    .cloned()
-                    .unwrap_or(Value::Null),
+                src.and_then(|m| m.get("original")).cloned().unwrap_or(Value::Null),
             ),
             ("szer", pole_lub_null(o, "width")),
             ("wys", pole_lub_null(o, "height")),
@@ -305,9 +289,7 @@ fn search_pexels(
             ("wys", pole_lub_null(o, "height")),
             (
                 "podglad",
-                src.and_then(|m| m.get("medium"))
-                    .cloned()
-                    .unwrap_or(Value::Null),
+                src.and_then(|m| m.get("medium")).cloned().unwrap_or(Value::Null),
             ),
             ("strona", pole_lub_null(o, "url")),
             ("autor", pole_lub_null(o, "photographer")),
@@ -328,19 +310,11 @@ fn pixabay_orient(fmt: &str) -> Result<&'static str, BladSkryptu> {
     })
 }
 
-fn search_pixabay(
-    key: &str,
-    query: &str,
-    kind: &str,
-    fmt: &str,
-    n: i64,
-) -> Result<Vec<Value>, BladSkryptu> {
+fn search_pixabay(key: &str, query: &str, kind: &str, fmt: &str, n: i64) -> Result<Vec<Value>, BladSkryptu> {
     let q = quote(query);
     let per = (n * 2).max(3).min(50);
     if kind == "wideo" {
-        let url = format!(
-            "https://pixabay.com/api/videos/?key={key}&q={q}&per_page={per}&lang=pl&safesearch=true"
-        );
+        let url = format!("https://pixabay.com/api/videos/?key={key}&q={q}&per_page={per}&lang=pl&safesearch=true");
         let data = _json(&url, &[])?;
         let dane = jako_obiekt(&data)?;
         let mut out = Vec::new();
@@ -351,9 +325,7 @@ fn search_pixabay(
             if let Some(vm) = vids {
                 for f in vm.values() {
                     if let Some(fo) = f.as_object() {
-                        if fo.get("url").is_some_and(prawdziwa)
-                            && fo.get("width").is_some_and(prawdziwa)
-                        {
+                        if fo.get("url").is_some_and(prawdziwa) && fo.get("width").is_some_and(prawdziwa) {
                             pliki.push(obiekt(vec![
                                 ("url", pole_lub_null(fo, "url")),
                                 ("szer", pole_lub_null(fo, "width")),
@@ -390,18 +362,8 @@ fn search_pixabay(
                 ("id", Value::String(format!("pixabay:{id}"))),
                 ("zrodlo", Value::String("pixabay".to_owned())),
                 ("typ", Value::String("wideo".to_owned())),
-                (
-                    "szer",
-                    big.and_then(|m| m.get("szer"))
-                        .cloned()
-                        .unwrap_or(Value::Null),
-                ),
-                (
-                    "wys",
-                    big.and_then(|m| m.get("wys"))
-                        .cloned()
-                        .unwrap_or(Value::Null),
-                ),
+                ("szer", big.and_then(|m| m.get("szer")).cloned().unwrap_or(Value::Null)),
+                ("wys", big.and_then(|m| m.get("wys")).cloned().unwrap_or(Value::Null)),
                 ("sek", pole_lub_null(o, "duration")),
                 ("podglad", thumb),
                 ("strona", pole_lub_null(o, "pageURL")),
@@ -481,13 +443,7 @@ fn score(item: &Value, w: i64, h: i64, min_sec: f64) -> f64 {
     s
 }
 
-pub fn search(
-    query: &str,
-    kind: &str,
-    fmt: &str,
-    n: usize,
-    min_sec: f64,
-) -> Result<Vec<Value>, BladSkryptu> {
+pub fn search(query: &str, kind: &str, fmt: &str, n: usize, min_sec: f64) -> Result<Vec<Value>, BladSkryptu> {
     let ks = keys();
     if ks.is_empty() {
         return Err(stock_err(
@@ -533,11 +489,7 @@ fn pick_file(item: &Value, fmt: &str) -> Result<Value, BladSkryptu> {
     let need = w.min(h) as f64;
     let pliki: Vec<&Value> = lista_z(o.get("pliki"))
         .iter()
-        .filter(|f| {
-            f.as_object()
-                .and_then(|fo| fo.get("url"))
-                .is_some_and(prawdziwa)
-        })
+        .filter(|f| f.as_object().and_then(|fo| fo.get("url")).is_some_and(prawdziwa))
         .collect();
     if pliki.is_empty() {
         let id = tekst_pythona(wymagane(o, "id")?);
@@ -562,7 +514,9 @@ fn pick_file(item: &Value, fmt: &str) -> Result<Value, BladSkryptu> {
     };
     for &f in wybrane {
         let fo = f.as_object();
-        let area = fo.map(|m| wartosc_f64(m.get("szer")) * wartosc_f64(m.get("wys"))).unwrap_or(0.0);
+        let area = fo
+            .map(|m| wartosc_f64(m.get("szer")) * wartosc_f64(m.get("wys")))
+            .unwrap_or(0.0);
         if ok.is_empty() {
             if area > najlepsza {
                 najlepsza = area;
@@ -573,9 +527,7 @@ fn pick_file(item: &Value, fmt: &str) -> Result<Value, BladSkryptu> {
             najlepszy = Some(f);
         }
     }
-    najlepszy
-        .cloned()
-        .ok_or_else(|| stock_err("brak plików do pobrania"))
+    najlepszy.cloned().ok_or_else(|| stock_err("brak plików do pobrania"))
 }
 
 fn lookup(item_id: &str, kind: &str) -> Result<Value, BladSkryptu> {
@@ -584,11 +536,7 @@ fn lookup(item_id: &str, kind: &str) -> Result<Value, BladSkryptu> {
         None => (item_id, ""),
     };
     let ks = keys();
-    let Some(key) = ks
-        .iter()
-        .find(|(p, _)| *p == prov)
-        .map(|(_, k)| k.clone())
-    else {
+    let Some(key) = ks.iter().find(|(p, _)| *p == prov).map(|(_, k)| k.clone()) else {
         return Err(stock_err(format!(
             "{item_id}: brak klucza {}_API_KEY",
             prov.to_uppercase()
@@ -606,9 +554,7 @@ fn lookup(item_id: &str, kind: &str) -> Result<Value, BladSkryptu> {
             let pliki: Vec<Value> = lista_z(v.get("video_files"))
                 .iter()
                 .filter_map(Value::as_object)
-                .filter(|f| {
-                    f.get("link").is_some_and(prawdziwa) && f.get("width").is_some_and(prawdziwa)
-                })
+                .filter(|f| f.get("link").is_some_and(prawdziwa) && f.get("width").is_some_and(prawdziwa))
                 .map(|f| {
                     obiekt(vec![
                         ("url", pole_lub_null(f, "link")),
@@ -634,9 +580,7 @@ fn lookup(item_id: &str, kind: &str) -> Result<Value, BladSkryptu> {
         let pliki = vec![obiekt(vec![
             (
                 "url",
-                src.and_then(|m| m.get("original"))
-                    .cloned()
-                    .unwrap_or(Value::Null),
+                src.and_then(|m| m.get("original")).cloned().unwrap_or(Value::Null),
             ),
             ("szer", pole_lub_null(v, "width")),
             ("wys", pole_lub_null(v, "height")),
@@ -799,10 +743,9 @@ pub fn download(
             }
         }
         kandydaci.sort_by(|a, b| edytor::tekst_sciezki(a).cmp(&edytor::tekst_sciezki(b)));
-        let hit = kandydaci.into_iter().find(|p| {
-            edytor::sufiks_sciezki(p) != ".json"
-                && fs::metadata(p).map(|m| m.len() > 0).unwrap_or(false)
-        });
+        let hit = kandydaci
+            .into_iter()
+            .find(|p| edytor::sufiks_sciezki(p) != ".json" && fs::metadata(p).map(|m| m.len() > 0).unwrap_or(false));
         if let Some(hit) = hit {
             let meta_p = ze_sufiksem(&hit, ".json");
             let meta = if meta_p.exists() {
@@ -833,8 +776,7 @@ pub fn download(
     if ext.is_empty() {
         ext = dom_ext.to_owned();
     }
-    if !wideo_lib::VIDEO_EXT.contains(&ext.as_str()) && !wideo_lib::IMAGE_EXT.contains(&ext.as_str())
-    {
+    if !wideo_lib::VIDEO_EXT.contains(&ext.as_str()) && !wideo_lib::IMAGE_EXT.contains(&ext.as_str()) {
         ext = dom_ext.to_owned();
     }
     let id_s = tekst_pythona(wymagane(item_obj, "id")?);
@@ -849,18 +791,12 @@ pub fn download(
         tekst_pythona(&wys),
         ext
     ));
-    let zrodlo = item_obj
-        .get("zrodlo")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+    let zrodlo = item_obj.get("zrodlo").and_then(Value::as_str).unwrap_or("");
     let mut meta = Map::new();
     for k in ["id", "zrodlo", "typ", "strona", "autor", "autor_url", "sek"] {
         meta.insert(k.to_owned(), pole_lub_null(item_obj, k));
     }
-    meta.insert(
-        "plik".to_owned(),
-        Value::String(edytor::nazwa_sciezki(&path)),
-    );
+    meta.insert("plik".to_owned(), Value::String(edytor::nazwa_sciezki(&path)));
     meta.insert("szer".to_owned(), szer);
     meta.insert("wys".to_owned(), wys);
     meta.insert("fmt".to_owned(), Value::String(fmt.to_owned()));
@@ -868,13 +804,9 @@ pub fn download(
     if !path.exists() || fs::metadata(&path).map(|m| m.len() == 0).unwrap_or(true) {
         let bajty = _get(url_s, &[], 180)?;
         let numer = LICZNIK_TMP.fetch_add(1, Ordering::Relaxed);
-        let tmp = katalog.join(format!(
-            ".pobierz-{}-{numer}{ext}",
-            std::process::id()
-        ));
+        let tmp = katalog.join(format!(".pobierz-{}-{numer}{ext}", std::process::id()));
         fs::write(&tmp, &bajty).map_err(|e| BladSkryptu::from(Blad::systemu(e, &tmp)))?;
-        przenosne::zamien(&tmp, &path)
-            .map_err(|e| BladSkryptu::from(Blad::systemu2(e, &tmp, &path)))?;
+        przenosne::zamien(&tmp, &path).map_err(|e| BladSkryptu::from(Blad::systemu2(e, &tmp, &path)))?;
     }
     let meta_json = ze_sufiksem(&path, ".json");
     wideo_lib::write_json(&meta_json, &Value::Object(meta.clone())).map_err(BladSkryptu::from)?;

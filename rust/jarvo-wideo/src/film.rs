@@ -18,7 +18,7 @@ use regex::Regex;
 use serde_json::{Map, Number, Value};
 use sha2::{Digest, Sha512};
 
-use jarvo_argumenty::{parsuj_skrypt, WynikSkryptu};
+use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_rdzen::Blad;
 use jarvo_rdzen::blad::Rodzaj;
 use jarvo_rdzen::fundament::json as fjson;
@@ -26,14 +26,14 @@ use jarvo_rdzen::profiles_eksperyment::parsuj_json;
 use jarvo_rdzen::przenosne::{self, Kodowanie};
 use jarvo_rdzen::system;
 
-use crate::bledy::{traceback, wypisz_blad, BladSkryptu};
+use crate::bledy::{BladSkryptu, traceback, wypisz_blad};
 use crate::edytor::{self, Dane};
 use crate::wideo_lib::{self, Word};
 
-#[path = "film_stock.rs"]
-mod stock;
 #[path = "film_arkusz.rs"]
 mod arkusz;
+#[path = "film_stock.rs"]
+mod stock;
 
 use arkusz::Karta;
 
@@ -68,13 +68,12 @@ poprawiasz plan i dopiero renderujesz";
 
 const ZNAKI_BRZEGU: &str = "\"'„”«»()[]";
 const SKROTY: [&str; 26] = [
-    "np", "m.in", "tj", "tzw", "ok", "godz", "ul", "r", "tys", "mln", "mld", "zł", "nr", "dr", "prof",
-    "itd", "itp", "wg", "pt", "ww", "al", "św", "tel", "min", "sek", "proc",
+    "np", "m.in", "tj", "tzw", "ok", "godz", "ul", "r", "tys", "mln", "mld", "zł", "nr", "dr", "prof", "itd", "itp",
+    "wg", "pt", "ww", "al", "św", "tel", "min", "sek", "proc",
 ];
 
-static SCHEMAT: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("schematy/film.json")).expect("schemat film.json")
-});
+static SCHEMAT: LazyLock<Value> =
+    LazyLock::new(|| serde_json::from_str(include_str!("schematy/film.json")).expect("schemat film.json"));
 
 static RE_EMOJI: LazyLock<Regex> =
     LazyLock::new(|| Regex::new("[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]").expect("wzorzec emoji"));
@@ -87,8 +86,7 @@ static RE_START_POWITANIE: LazyLock<Regex> = LazyLock::new(|| {
         .expect("wzorzec powitania")
 });
 static RE_START_DEFINICJA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^[\w-]+(?:,? [\w-]+){0,3},? (to|oznacza|czyli|nazywamy|jest to)\b")
-        .expect("wzorzec definicji")
+    Regex::new(r"(?i)^[\w-]+(?:,? [\w-]+){0,3},? (to|oznacza|czyli|nazywamy|jest to)\b").expect("wzorzec definicji")
 });
 static RE_AKAPIT_LISTA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(po (pierwsze|drugie|trzecie|czwarte|piąte)|kolejn\w*|następn\w*|ponadto|dodatkowo|poza tym|oprócz tego|warto (też|również)|(druga|trzecia|czwarta) rzecz)\b")
@@ -104,16 +102,14 @@ static RE_KONIEC_STRESZCZA: LazyLock<Regex> = LazyLock::new(|| {
 });
 static RE_KILKA_ZDAN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(\S+)[.!?…]\s+[A-ZĄĆĘŁŃÓŚŹŻ0-9„"]"#).expect("wzorzec kilku zdań"));
-static RE_CYFRY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\d+$").expect("wzorzec cyfr"));
+static RE_CYFRY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d+$").expect("wzorzec cyfr"));
 static RE_TOKEN_NARRACJA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\{[^{}]*\}|\||[^\s{}|]+|[{}]").expect("wzorzec tokenów narracji"));
 static RE_SILENCE_START: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"silence_start: (-?[\d.]+)").expect("wzorzec silence_start"));
 static RE_SILENCE_END: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"silence_end: ([\d.]+)").expect("wzorzec silence_end"));
-static RE_SCENA_NR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\bscena \d+\b").expect("wzorzec sceny"));
+static RE_SCENA_NR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bscena \d+\b").expect("wzorzec sceny"));
 static RE_SEC_HTML: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(<section\b[^>]*?\bdata-start=")([\d.]+)("[^>]*?\bdata-duration=")([\d.]+)(")"#)
         .expect("wzorzec sekcji HTML")
@@ -131,20 +127,14 @@ static KNOWLEDGE: LazyLock<PathBuf> = LazyLock::new(|| {
 
 static HERE: LazyLock<PathBuf> = LazyLock::new(|| {
     if let Some(repo) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
-        let p = PathBuf::from(repo)
-            .join("profiles")
-            .join("jarvo-wideo")
-            .join("scripts");
+        let p = PathBuf::from(repo).join("profiles").join("jarvo-wideo").join("scripts");
         if p.is_dir() {
             return edytor::resolve_sciezki(&p);
         }
     }
     if let Ok(cwd) = std::env::current_dir() {
         for korzen in cwd.ancestors() {
-            let p = korzen
-                .join("profiles")
-                .join("jarvo-wideo")
-                .join("scripts");
+            let p = korzen.join("profiles").join("jarvo-wideo").join("scripts");
             if p.is_dir() {
                 return edytor::resolve_sciezki(&p);
             }
@@ -152,10 +142,7 @@ static HERE: LazyLock<PathBuf> = LazyLock::new(|| {
     }
     if let Ok(exe) = std::env::current_exe() {
         for korzen in exe.ancestors().skip(1) {
-            let p = korzen
-                .join("profiles")
-                .join("jarvo-wideo")
-                .join("scripts");
+            let p = korzen.join("profiles").join("jarvo-wideo").join("scripts");
             if p.is_dir() {
                 return edytor::resolve_sciezki(&p);
             }
@@ -171,11 +158,7 @@ static BIBLIOTEKA_MUZYKI: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
     };
     let kandydaci = [
         here.join("dzwieki").join("muzyka"),
-        korzen
-            .join("hq")
-            .join("web")
-            .join("dzwieki")
-            .join("muzyka"),
+        korzen.join("hq").join("web").join("dzwieki").join("muzyka"),
     ];
     kandydaci.into_iter().find(|d| d.is_dir())
 });
@@ -257,7 +240,6 @@ fn jako_obiekt<'a>(v: &'a Value) -> Result<&'a Map<String, Value>, BladSkryptu> 
     })
 }
 
-
 fn mapa_albo_pusty(v: Option<&Value>) -> Result<Map<String, Value>, BladSkryptu> {
     match v {
         None => Ok(Map::new()),
@@ -265,10 +247,7 @@ fn mapa_albo_pusty(v: Option<&Value>) -> Result<Map<String, Value>, BladSkryptu>
         Some(inne) if !fjson::prawdziwa(inne) => Ok(Map::new()),
         Some(inne) => Err(traceback(
             "AttributeError",
-            format!(
-                "'{}' object has no attribute 'get'",
-                fjson::typ_pythona(inne)
-            ),
+            format!("'{}' object has no attribute 'get'", fjson::typ_pythona(inne)),
         )),
     }
 }
@@ -343,14 +322,10 @@ fn resolve(path: &str, plan_dir: &Path) -> Result<PathBuf, BladSkryptu> {
     for base in [cwd.clone(), plan_dir.to_path_buf()] {
         let kandydat = base.join(&p);
         if kandydat.exists() {
-            return Ok(edytor::resolve_sciezki(&system::pathlib(
-                kandydat.as_os_str(),
-            )));
+            return Ok(edytor::resolve_sciezki(&system::pathlib(kandydat.as_os_str())));
         }
     }
-    Ok(edytor::resolve_sciezki(&system::pathlib(
-        cwd.join(&p).as_os_str(),
-    )))
+    Ok(edytor::resolve_sciezki(&system::pathlib(cwd.join(&p).as_os_str())))
 }
 
 fn utworz_katalog(p: &Path) -> Result<(), BladSkryptu> {
@@ -391,12 +366,9 @@ fn zapisz_json(p: &Path, data: &Value) -> Result<(), BladSkryptu> {
 
 fn skopiuj2(src: &Path, dst: &Path) -> Result<PathBuf, BladSkryptu> {
     let target = if dst.is_dir() {
-        let nazwa = src.file_name().ok_or_else(|| {
-            traceback(
-                "IsADirectoryError",
-                format!("{}", edytor::tekst_sciezki(src)),
-            )
-        })?;
+        let nazwa = src
+            .file_name()
+            .ok_or_else(|| traceback("IsADirectoryError", format!("{}", edytor::tekst_sciezki(src))))?;
         dst.join(nazwa)
     } else {
         dst.to_path_buf()
@@ -469,14 +441,8 @@ fn warianty_lista(plan: &Map<String, Value>) -> Result<Vec<Value>, BladSkryptu> 
     match plan.get("warianty") {
         None => Ok(Vec::new()),
         Some(Value::Array(a)) => Ok(a.clone()),
-        Some(Value::String(s)) => Ok(s
-            .chars()
-            .map(|c| Value::String(c.to_string()))
-            .collect()),
-        Some(Value::Object(m)) => Ok(m
-            .keys()
-            .map(|k| Value::String(k.clone()))
-            .collect()),
+        Some(Value::String(s)) => Ok(s.chars().map(|c| Value::String(c.to_string())).collect()),
+        Some(Value::Object(m)) => Ok(m.keys().map(|k| Value::String(k.clone())).collect()),
         Some(inne) => Err(traceback(
             "TypeError",
             format!("'{}' object is not iterable", fjson::typ_pythona(inne)),
@@ -485,10 +451,11 @@ fn warianty_lista(plan: &Map<String, Value>) -> Result<Vec<Value>, BladSkryptu> 
 }
 
 fn variant_names(plan: &Map<String, Value>) -> Result<Vec<String>, BladSkryptu> {
-    let mut out: Vec<String> = vec![plan
-        .get("nazwa_bazowa")
-        .map(fjson::tekst_pythona)
-        .unwrap_or_else(|| "A".to_owned())];
+    let mut out: Vec<String> = vec![
+        plan.get("nazwa_bazowa")
+            .map(fjson::tekst_pythona)
+            .unwrap_or_else(|| "A".to_owned()),
+    ];
     for item in warianty_lista(plan)? {
         let o = jako_obiekt(&item)?;
         out.push(
@@ -551,9 +518,7 @@ fn variant_plan(plan: &Map<String, Value>, name: &str) -> Result<Map<String, Val
             out.insert("sceny".to_owned(), Value::Array(sc.clone()));
         }
         Some(Value::Object(sc)) => {
-            let scenes_val = base
-                .get("sceny")
-                .ok_or_else(|| traceback("KeyError", "'sceny'"))?;
+            let scenes_val = base.get("sceny").ok_or_else(|| traceback("KeyError", "'sceny'"))?;
             let mut scenes = scenes_val
                 .as_array()
                 .ok_or_else(|| traceback("TypeError", "sceny muszą być listą"))?
@@ -593,18 +558,12 @@ fn voice_cfg(plan: &Map<String, Value>) -> Result<Option<Map<String, Value>>, Bl
         inne => {
             return Err(traceback(
                 "TypeError",
-                format!(
-                    "'{}' object is not iterable",
-                    fjson::typ_pythona(&inne)
-                ),
+                format!("'{}' object is not iterable", fjson::typ_pythona(&inne)),
             ));
         }
     };
     if !mapa.contains_key("glos") {
-        mapa.insert(
-            "glos".to_owned(),
-            Value::String(wideo_lib::DEFAULT_VOICE.to_owned()),
-        );
+        mapa.insert("glos".to_owned(), Value::String(wideo_lib::DEFAULT_VOICE.to_owned()));
     }
     if !mapa.contains_key("tempo") {
         mapa.insert("tempo".to_owned(), Value::String("+0%".to_owned()));
@@ -620,30 +579,23 @@ fn voice_cfg(plan: &Map<String, Value>) -> Result<Option<Map<String, Value>>, Bl
 
 fn formats_of(plan: &Map<String, Value>, override_: Option<&str>) -> Result<Vec<String>, BladSkryptu> {
     let mut fm: Vec<Value> = if let Some(o) = override_.filter(|s| !s.is_empty()) {
-        o.split(',')
-            .map(|s| Value::String(s.to_owned()))
-            .collect()
+        o.split(',').map(|s| Value::String(s.to_owned())).collect()
     } else {
         match plan.get("formaty").filter(|v| fjson::prawdziwa(v)) {
             Some(Value::Array(a)) => a.clone(),
-            Some(Value::String(s)) => s
-                .chars()
-                .map(|c| Value::String(c.to_string()))
-                .collect(),
-            Some(Value::Object(m)) => m
-                .keys()
-                .map(|k| Value::String(k.clone()))
-                .collect(),
+            Some(Value::String(s)) => s.chars().map(|c| Value::String(c.to_string())).collect(),
+            Some(Value::Object(m)) => m.keys().map(|k| Value::String(k.clone())).collect(),
             Some(inne) => {
                 return Err(traceback(
                     "TypeError",
                     format!("'{}' object is not iterable", fjson::typ_pythona(inne)),
                 ));
             }
-            None => vec![plan
-                .get("format")
-                .cloned()
-                .unwrap_or_else(|| Value::String("9:16".to_owned()))],
+            None => vec![
+                plan.get("format")
+                    .cloned()
+                    .unwrap_or_else(|| Value::String("9:16".to_owned())),
+            ],
         }
     };
     let mut out: Vec<String> = Vec::new();
@@ -651,10 +603,7 @@ fn formats_of(plan: &Map<String, Value>, override_: Option<&str>) -> Result<Vec<
         let s = f.as_str().ok_or_else(|| {
             traceback(
                 "AttributeError",
-                format!(
-                    "'{}' object has no attribute 'strip'",
-                    fjson::typ_pythona(&f)
-                ),
+                format!("'{}' object has no attribute 'strip'", fjson::typ_pythona(&f)),
             )
         })?;
         let oczyszczony = system::py_strip(s);
@@ -729,11 +678,7 @@ fn photo_warnings(i: usize, path: &Path, ruch: &Value, fmts: &[String]) -> Vec<S
                 (w as f64 * zoom).ceil() as i64,
                 (h as f64 * zoom).ceil() as i64
             );
-            let dodatek = if ruch_str == "brak" {
-                ""
-            } else {
-                " albo `ruch: brak`"
-            };
+            let dodatek = if ruch_str == "brak" { "" } else { " albo `ruch: brak`" };
             out.push(format!(
                 "scena {i}: zdjęcie {iw}×{ih} przy ruchu „{ruch_str}” w {f} rozciągnięte {skala:.2}× (miękki obraz); daj co najmniej {potrzeba} (zrzut strony w 2×){dodatek}"
             ));
@@ -801,8 +746,7 @@ fn logo_marki(plan: &Map<String, Value>, plan_dir: &Path) -> Result<Option<PathB
             "Brak znaku JARVO z jarvo.pl w tym wydaniu. Wstrzymaj generację.",
         ));
     }
-    let meta_logo =
-        fs::metadata(&logo).map_err(|e| BladSkryptu::from(Blad::systemu(e, &logo)))?;
+    let meta_logo = fs::metadata(&logo).map_err(|e| BladSkryptu::from(Blad::systemu(e, &logo)))?;
     if meta_logo.len() == 0 {
         return Err(traceback(
             "ValueError",
@@ -810,17 +754,11 @@ fn logo_marki(plan: &Map<String, Value>, plan_dir: &Path) -> Result<Option<PathB
         ));
     }
     if let Some(p) = &podane {
-        let zly = || {
-            traceback(
-                "ValueError",
-                "marka.logo nie jest oryginalnym znakiem JARVO z jarvo.pl",
-            )
-        };
+        let zly = || traceback("ValueError", "marka.logo nie jest oryginalnym znakiem JARVO z jarvo.pl");
         if !p.is_file() {
             return Err(zly());
         }
-        let meta_p =
-            fs::metadata(p).map_err(|e| BladSkryptu::from(Blad::systemu(e, p)))?;
+        let meta_p = fs::metadata(p).map_err(|e| BladSkryptu::from(Blad::systemu(e, p)))?;
         if meta_p.len() != meta_logo.len() {
             return Err(zly());
         }
@@ -842,10 +780,7 @@ fn check_plan(plan: &Map<String, Value>, plan_dir: &Path) -> Result<Value, BladS
         _ => {
             let mut m = Map::new();
             m.insert("ok".to_owned(), Value::Bool(false));
-            m.insert(
-                "bledy".to_owned(),
-                array_str(&["plan bez listy `sceny`".to_owned()]),
-            );
+            m.insert("bledy".to_owned(), array_str(&["plan bez listy `sceny`".to_owned()]));
             m.insert("ostrzezenia".to_owned(), Value::Array(Vec::new()));
             m.insert("szacunek_s".to_owned(), num_i(0));
             return Ok(Value::Object(m));
@@ -874,10 +809,7 @@ fn check_plan(plan: &Map<String, Value>, plan_dir: &Path) -> Result<Value, BladS
         if let Some(plik_v) = v.get("plik").filter(|x| fjson::prawdziwa(x)) {
             let s = path_tekst(plik_v)?;
             if !resolve(&s, plan_dir)?.exists() {
-                errors.push(format!(
-                    "lektor.plik nie istnieje: {}",
-                    fjson::tekst_pythona(plik_v)
-                ));
+                errors.push(format!("lektor.plik nie istnieje: {}", fjson::tekst_pythona(plik_v)));
             }
         }
     }
@@ -888,20 +820,13 @@ fn check_plan(plan: &Map<String, Value>, plan_dir: &Path) -> Result<Value, BladS
         let scene = jako_obiekt(s)?;
         let text = system::py_strip(&str_pola(scene, "tekst", "")).to_owned();
         if voice.is_some()
-            && !voice
-                .as_ref()
-                .and_then(|v| v.get("plik"))
-                .is_some_and(fjson::prawdziwa)
+            && !voice.as_ref().and_then(|v| v.get("plik")).is_some_and(fjson::prawdziwa)
             && text.is_empty()
         {
-            errors.push(format!(
-                "scena {i}: brak `tekst` (lektor jest włączony)"
-            ));
+            errors.push(format!("scena {i}: brak `tekst` (lektor jest włączony)"));
         }
         if voice.is_none() && !scene.get("czas").is_some_and(fjson::prawdziwa) {
-            warns.push(format!(
-                "scena {i}: bez lektora, a bez `czas`; przyjmuję 3 s"
-            ));
+            warns.push(format!("scena {i}: bez lektora, a bez `czas`; przyjmuję 3 s"));
         }
         let n = system::py_split(&text).count();
         let est = if voice.is_some() {
@@ -917,9 +842,7 @@ fn check_plan(plan: &Map<String, Value>, plan_dir: &Path) -> Result<Value, BladS
             ));
         }
         if n > 22 {
-            warns.push(format!(
-                "scena {i}: {n} słów; podziel na dwie (jedna myśl na scenę)"
-            ));
+            warns.push(format!("scena {i}: {n} słów; podziel na dwie (jedna myśl na scenę)"));
         }
         let tekst_ekranowy = str_pola(scene, "tekst_ekranowy", "");
         if RE_EMOJI.is_match(&format!("{text}{tekst_ekranowy}")) {
@@ -965,10 +888,7 @@ fn check_plan(plan: &Map<String, Value>, plan_dir: &Path) -> Result<Value, BladS
                     let s_kolor = kolor_v.as_str().ok_or_else(|| {
                         traceback(
                             "AttributeError",
-                            format!(
-                                "'{}' object has no attribute 'lstrip'",
-                                fjson::typ_pythona(kolor_v)
-                            ),
+                            format!("'{}' object has no attribute 'lstrip'", fjson::typ_pythona(kolor_v)),
                         )
                     })?;
                     match wideo_lib::hex_to_ass(s_kolor, 0) {
@@ -1032,24 +952,19 @@ Bez klucza: ujęcia z AI (`plik`), własne pliki albo `kolor`."
         .unwrap_or_else(|| Value::Object(Map::new()));
     if let Value::Object(mus) = &mus_val {
         if let Some(plik_v) = mus.get("plik") {
-            let wyjatki = matches!(plik_v, Value::Null)
-                || matches!(plik_v.as_str(), Some("") | Some("brak") | Some("losowa"));
+            let wyjatki =
+                matches!(plik_v, Value::Null) || matches!(plik_v.as_str(), Some("") | Some("brak") | Some("losowa"));
             if !wyjatki {
                 let s = path_tekst(plik_v)?;
                 if !resolve(&s, plan_dir)?.exists() {
-                    errors.push(format!(
-                        "muzyka.plik nie istnieje: {}",
-                        fjson::tekst_pythona(plik_v)
-                    ));
+                    errors.push(format!("muzyka.plik nie istnieje: {}", fjson::tekst_pythona(plik_v)));
                 }
             }
         }
     }
     match logo_marki(plan, plan_dir) {
         Ok(_) => {}
-        Err(BladSkryptu::Traceback { typ, tekst })
-            if typ == "ValueError" || czy_os_error(&typ) =>
-        {
+        Err(BladSkryptu::Traceback { typ, tekst }) if typ == "ValueError" || czy_os_error(&typ) => {
             errors.push(tekst);
         }
         Err(e) => return Err(e),
@@ -1075,9 +990,7 @@ Bez klucza: ujęcia z AI (`plik`), własne pliki albo `kolor`."
             errors.push(msg);
             Vec::new()
         }
-        Err(BladSkryptu::Traceback { typ, tekst })
-            if typ == "ValueError" || czy_os_error(&typ) =>
-        {
+        Err(BladSkryptu::Traceback { typ, tekst }) if typ == "ValueError" || czy_os_error(&typ) => {
             errors.push(tekst);
             Vec::new()
         }
@@ -1092,9 +1005,7 @@ Bez klucza: ujęcia z AI (`plik`), własne pliki albo `kolor`."
                 przerwane = true;
                 break;
             }
-            Err(BladSkryptu::Traceback { typ, tekst })
-                if typ == "ValueError" || czy_os_error(&typ) =>
-            {
+            Err(BladSkryptu::Traceback { typ, tekst }) if typ == "ValueError" || czy_os_error(&typ) => {
                 errors.push(tekst);
                 przerwane = true;
                 break;
@@ -1108,9 +1019,7 @@ Bez klucza: ujęcia z AI (`plik`), własne pliki albo `kolor`."
                 przerwane = true;
                 break;
             }
-            Err(BladSkryptu::Traceback { typ, tekst })
-                if typ == "ValueError" || czy_os_error(&typ) =>
-            {
+            Err(BladSkryptu::Traceback { typ, tekst }) if typ == "ValueError" || czy_os_error(&typ) => {
                 errors.push(tekst);
                 przerwane = true;
                 break;
@@ -1225,8 +1134,7 @@ impl PyRandom {
         let mut j = 0usize;
         let mut k = 624.max(key.len());
         while k > 0 {
-            self.mt[i] = (self.mt[i]
-                ^ (self.mt[i - 1] ^ (self.mt[i - 1] >> 30)).wrapping_mul(1664525))
+            self.mt[i] = (self.mt[i] ^ (self.mt[i - 1] ^ (self.mt[i - 1] >> 30)).wrapping_mul(1664525))
                 .wrapping_add(key[j])
                 .wrapping_add(j as u32);
             i += 1;
@@ -1242,8 +1150,7 @@ impl PyRandom {
         }
         let mut k2 = 623usize;
         while k2 > 0 {
-            self.mt[i] = (self.mt[i]
-                ^ (self.mt[i - 1] ^ (self.mt[i - 1] >> 30)).wrapping_mul(1566083941))
+            self.mt[i] = (self.mt[i] ^ (self.mt[i - 1] ^ (self.mt[i - 1] >> 30)).wrapping_mul(1566083941))
                 .wrapping_sub(i as u32);
             i += 1;
             if i >= 624 {
@@ -1349,10 +1256,7 @@ fn pick_music(plan: &Map<String, Value>, plan_dir: &Path) -> Result<Option<PathB
     } else {
         return Err(traceback(
             "AttributeError",
-            format!(
-                "'{}' object has no attribute 'get'",
-                fjson::typ_pythona(mus_val)
-            ),
+            format!("'{}' object has no attribute 'get'", fjson::typ_pythona(mus_val)),
         ));
     };
     let Some(src) = mus.get("plik") else {
@@ -1376,10 +1280,7 @@ fn pick_music(plan: &Map<String, Value>, plan_dir: &Path) -> Result<Option<PathB
         Some(inne) => {
             return Err(traceback(
                 "AttributeError",
-                format!(
-                    "'{}' object has no attribute 'get'",
-                    fjson::typ_pythona(inne)
-                ),
+                format!("'{}' object has no attribute 'get'", fjson::typ_pythona(inne)),
             ));
         }
         None => None,
@@ -1494,22 +1395,12 @@ fn source_for(
     if let Some(plik_v) = uj.get("plik").filter(|v| fjson::prawdziwa(v)) {
         let plik_s = path_tekst(plik_v)?;
         let p = resolve(&plik_s, plan_dir)?;
-        let typ = if wideo_lib::is_image(&p) {
-            "zdjecie"
-        } else {
-            "wideo"
-        };
+        let typ = if wideo_lib::is_image(&p) { "zdjecie" } else { "wideo" };
         let mut m = Map::new();
         m.insert("typ".to_owned(), Value::String(typ.to_owned()));
-        m.insert(
-            "plik".to_owned(),
-            Value::String(edytor::tekst_sciezki(&p)),
-        );
+        m.insert("plik".to_owned(), Value::String(edytor::tekst_sciezki(&p)));
         m.insert("zrodlo".to_owned(), Value::String("plik".to_owned()));
-        m.insert(
-            "opis".to_owned(),
-            uj.get("opis").cloned().unwrap_or(Value::Null),
-        );
+        m.insert("opis".to_owned(), uj.get("opis").cloned().unwrap_or(Value::Null));
         return Ok(Source {
             typ: typ.to_owned(),
             plik: Some(p),
@@ -1527,9 +1418,7 @@ fn source_for(
         if let Some(id_v) = uj.get("stock_id").filter(|v| fjson::prawdziwa(v)) {
             return stock::download(id_v, fmt, kind, None);
         }
-        let query_v = uj
-            .get("stock")
-            .ok_or_else(|| traceback("KeyError", "'stock'"))?;
+        let query_v = uj.get("stock").ok_or_else(|| traceback("KeyError", "'stock'"))?;
         let query_s = query_v.as_str().ok_or_else(|| {
             traceback(
                 "TypeError",
@@ -1545,25 +1434,15 @@ fn source_for(
             .filter(|it| !used.contains(&klucz_z_value(it.get("id"))))
             .collect();
         if items.is_empty() {
-            return Err(traceback(
-                "StockError",
-                format!("brak wyników dla „{query_s}”"),
-            ));
+            return Err(traceback("StockError", format!("brak wyników dla „{query_s}”")));
         }
         stock::download(&items[0], fmt, kind, None)
     })();
     match wynik {
         Ok((path, mut meta)) => {
-            let typ = if wideo_lib::is_image(&path) {
-                "zdjecie"
-            } else {
-                "wideo"
-            };
+            let typ = if wideo_lib::is_image(&path) { "zdjecie" } else { "wideo" };
             meta.insert("typ".to_owned(), Value::String(typ.to_owned()));
-            meta.insert(
-                "plik".to_owned(),
-                Value::String(edytor::tekst_sciezki(&path)),
-            );
+            meta.insert("plik".to_owned(), Value::String(edytor::tekst_sciezki(&path)));
             used.insert(klucz_z_value(meta.get("id")));
             Ok(Source {
                 typ: typ.to_owned(),
@@ -1613,9 +1492,7 @@ fn fit_filter(w: i64, h: i64, mode: &str) -> String {
             "split[a][b];[a]scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur=24:2,eq=brightness=-0.08[bg];[b]scale={w}:{h}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2"
         )
     } else {
-        format!(
-            "scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}"
-        )
+        format!("scale={w}:{h}:force_original_aspect_ratio=increase:flags=lanczos,crop={w}:{h}")
     }
 }
 
@@ -1683,12 +1560,7 @@ fn karta_vaapi() -> Option<String> {
     wynik
 }
 
-fn koder_wideo(
-    crf: i64,
-    preset: &str,
-    limity: bool,
-    wymiar: Option<(i64, i64)>,
-) -> Result<edytor::Koder, BladSkryptu> {
+fn koder_wideo(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64, i64)>) -> Result<edytor::Koder, BladSkryptu> {
     let tryb = edytor::tryb_kodera();
     let karta = if tryb == "auto" {
         karta_vaapi()
@@ -1703,8 +1575,7 @@ fn koder_wideo(
         None
     };
     let enc = edytor::enc_limits();
-    edytor::koder_wideo_z(crf, preset, limity, wymiar, &tryb, karta.as_deref(), &enc)
-        .map_err(BladSkryptu::from)
+    edytor::koder_wideo_z(crf, preset, limity, wymiar, &tryb, karta.as_deref(), &enc).map_err(BladSkryptu::from)
 }
 
 fn render_scene(
@@ -1733,21 +1604,14 @@ fn render_scene(
     let key_src = if let Some(plik) = &src.plik {
         wideo_lib::file_key(plik).map_err(blad_ff)?
     } else {
-        Value::Array(vec![src
-            .json
-            .get("kolor")
-            .cloned()
-            .unwrap_or(Value::Null)])
+        Value::Array(vec![src.json.get("kolor").cloned().unwrap_or(Value::Null)])
     };
     let end_val = uj
         .get("koniec")
         .cloned()
         .unwrap_or_else(|| Value::String("petla".to_owned()));
     let sdr = if src.typ == "wideo" {
-        let plik = src
-            .plik
-            .as_ref()
-            .ok_or_else(|| traceback("KeyError", "'plik'"))?;
+        let plik = src.plik.as_ref().ok_or_else(|| traceback("KeyError", "'plik'"))?;
         wideo_lib::sdr(plik).map_err(blad_ff)?
     } else {
         String::new()
@@ -1778,10 +1642,7 @@ fn render_scene(
     let tmp = out.with_extension("part.mp4");
     match src.typ.as_str() {
         "kolor" => {
-            let kolor = src
-                .kolor
-                .as_deref()
-                .ok_or_else(|| traceback("KeyError", "'kolor'"))?;
+            let kolor = src.kolor.as_deref().ok_or_else(|| traceback("KeyError", "'kolor'"))?;
             let c = kolor.trim_start_matches('#');
             let mut args: Vec<String> = vec!["ffmpeg".to_owned(), "-y".to_owned()];
             args.extend(kod.wejscie.iter().cloned());
@@ -1789,10 +1650,7 @@ fn render_scene(
                 "-f".to_owned(),
                 "lavfi".to_owned(),
                 "-i".to_owned(),
-                format!(
-                    "color=c=0x{c}:s={w}x{h}:r={}:d={dur:.3}",
-                    wideo_lib::FPS
-                ),
+                format!("color=c=0x{c}:s={w}x{h}:r={}:d={dur:.3}", wideo_lib::FPS),
                 "-vf".to_owned(),
                 kod.obraz(wideo_lib::TV_RANGE),
             ]);
@@ -1801,18 +1659,12 @@ fn render_scene(
             wideo_lib::run(&args, None, true).map_err(blad_ff)?;
         }
         "zdjecie" => {
-            let plik = src
-                .plik
-                .as_ref()
-                .ok_or_else(|| traceback("KeyError", "'plik'"))?;
+            let plik = src.plik.as_ref().ok_or_else(|| traceback("KeyError", "'plik'"))?;
             let frames = edytor::zaokraglij_do_int(dur * wideo_lib::FPS as f64).max(1);
             let (big_w, big_h) = if draft {
                 (w, h)
             } else {
-                (
-                    wideo_lib::even(w as f64 * 1.6),
-                    wideo_lib::even(h as f64 * 1.6),
-                )
+                (wideo_lib::even(w as f64 * 1.6), wideo_lib::even(h as f64 * 1.6))
             };
             let z = edytor::zaokraglij(1.12f64 - 1.0, 2);
             let ruch = uj
@@ -1865,10 +1717,7 @@ fn render_scene(
             wideo_lib::run(&args, None, true).map_err(blad_ff)?;
         }
         _ => {
-            let plik = src
-                .plik
-                .as_ref()
-                .ok_or_else(|| traceback("KeyError", "'plik'"))?;
+            let plik = src.plik.as_ref().ok_or_else(|| traceback("KeyError", "'plik'"))?;
             let start = float_truthy(uj.get("od"), 0.0)?;
             let src_dur = wideo_lib::duration(plik).map_err(blad_ff)?;
             let short = src_dur - start < dur - 0.05;
@@ -1915,18 +1764,13 @@ fn render_scene(
             wideo_lib::run(&args, None, true).map_err(blad_ff)?;
         }
     }
-    przenosne::zamien(&tmp, &out)
-        .map_err(|e| BladSkryptu::from(Blad::systemu2(e, &tmp, out)))?;
+    przenosne::zamien(&tmp, &out).map_err(|e| BladSkryptu::from(Blad::systemu2(e, &tmp, &out)))?;
     Ok(out)
 }
 
 // ------------------------------------------------------------------ montaż
 
-fn voice_track(
-    speeches: &[wideo_lib::Speech],
-    durs: &[f64],
-    build: &Path,
-) -> Result<PathBuf, BladSkryptu> {
+fn voice_track(speeches: &[wideo_lib::Speech], durs: &[f64], build: &Path) -> Result<PathBuf, BladSkryptu> {
     let out = build.join("lektor.wav");
     let mut inputs: Vec<String> = Vec::new();
     let mut parts: Vec<String> = Vec::new();
@@ -1937,10 +1781,7 @@ fn voice_track(
             "[{i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=mono,apad,atrim=0:{d:.3}[a{i}]"
         ));
     }
-    let mut etykiety: String = (0..durs.len())
-        .map(|i| format!("[a{i}]"))
-        .collect::<Vec<_>>()
-        .join("");
+    let mut etykiety: String = (0..durs.len()).map(|i| format!("[a{i}]")).collect::<Vec<_>>().join("");
     etykiety.push_str(&format!("concat=n={}:v=0:a=1[out]", durs.len()));
     let fc = format!("{};{}", parts.join(";"), etykiety);
     let mut args: Vec<String> = vec!["ffmpeg".to_owned(), "-y".to_owned()];
@@ -1965,12 +1806,8 @@ fn mix_audio(
     total: f64,
     build: &Path,
 ) -> Result<PathBuf, BladSkryptu> {
-    let voice_s = voice
-        .map(edytor::tekst_sciezki)
-        .unwrap_or_else(|| "None".to_owned());
-    let music_s = music
-        .map(edytor::tekst_sciezki)
-        .unwrap_or_else(|| "None".to_owned());
+    let voice_s = voice.map(edytor::tekst_sciezki).unwrap_or_else(|| "None".to_owned());
+    let music_s = music.map(edytor::tekst_sciezki).unwrap_or_else(|| "None".to_owned());
     let key = wideo_lib::digest(&[
         Value::String(voice_s),
         Value::String(music_s),
@@ -1998,16 +1835,9 @@ fn mix_audio(
             fc.push(format!(
                 "[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={music_vol:.3},atrim=0:{total:.3},{fade_out}[mv]"
             ));
-            fc.push(
-                "[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v1][v2]".to_owned(),
-            );
-            fc.push(
-                "[mv][v1]sidechaincompress=threshold=0.03:ratio=10:attack=15:release=350[md]"
-                    .to_owned(),
-            );
-            fc.push(format!(
-                "[v2][md]amix=inputs=2:duration=first:normalize=0,{norm}[aout]"
-            ));
+            fc.push("[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v1][v2]".to_owned());
+            fc.push("[mv][v1]sidechaincompress=threshold=0.03:ratio=10:attack=15:release=350[md]".to_owned());
+            fc.push(format!("[v2][md]amix=inputs=2:duration=first:normalize=0,{norm}[aout]"));
         } else {
             fc.push(format!(
                 "[0:a]aresample=48000,aformat=channel_layouts=stereo,{norm}[aout]"
@@ -2051,8 +1881,7 @@ fn mix_audio(
         edytor::tekst_sciezki(&tmp),
     ]);
     wideo_lib::run(&args, None, true).map_err(blad_ff)?;
-    przenosne::zamien(&tmp, &out)
-        .map_err(|e| BladSkryptu::from(Blad::systemu2(e, &tmp, out)))?;
+    przenosne::zamien(&tmp, &out).map_err(|e| BladSkryptu::from(Blad::systemu2(e, &tmp, &out)))?;
     Ok(out)
 }
 
@@ -2091,10 +1920,7 @@ fn assemble(
     let n = clips.len();
     let mut fc: Vec<String> = Vec::new();
     for i in 0..n {
-        fc.push(format!(
-            "[{i}:v]setpts=PTS-STARTPTS,fps={}[s{i}]",
-            wideo_lib::FPS
-        ));
+        fc.push(format!("[{i}:v]setpts=PTS-STARTPTS,fps={}[s{i}]", wideo_lib::FPS));
     }
     let mut vlast: String;
     if fade && n > 1 {
@@ -2145,13 +1971,9 @@ fn assemble(
         }
         inputs.push("-i".to_owned());
         inputs.push(edytor::tekst_sciezki(logo_p));
-        let lw = wideo_lib::even(
-            w.min(h) as f64 * (if znak_jarvo { 0.28 } else { 0.16 }),
-        );
+        let lw = wideo_lib::even(w.min(h) as f64 * (if znak_jarvo { 0.28 } else { 0.16 }));
         let mx = wideo_lib::even(w as f64 * 0.05);
-        let my = wideo_lib::even(
-            h as f64 * (if h > w { 0.11 } else { 0.06 }),
-        );
+        let my = wideo_lib::even(h as f64 * (if h > w { 0.11 } else { 0.06 }));
         let pos = match logo_pos.unwrap_or("") {
             "gora-prawo" => format!("W-w-{mx}:{my}"),
             "gora-lewo" => format!("{mx}:{my}"),
@@ -2221,27 +2043,19 @@ fn assemble(
     args.extend(enc);
     args.push(edytor::tekst_sciezki(&tmp_res));
     wideo_lib::run(&args, Some(build), true).map_err(blad_ff)?;
-    przenosne::zamien(&tmp, out)
-        .map_err(|e| BladSkryptu::from(Blad::systemu2(e, &tmp, out)))?;
+    przenosne::zamien(&tmp, out).map_err(|e| BladSkryptu::from(Blad::systemu2(e, &tmp, out)))?;
     Ok(())
 }
 
 // ------------------------------------------------------------------ render
 
-fn dlugosc_sceny(
-    s: &Map<String, Value>,
-    mowa_s: f64,
-    ostatnia: bool,
-) -> Result<f64, BladSkryptu> {
+fn dlugosc_sceny(s: &Map<String, Value>, mowa_s: f64, ostatnia: bool) -> Result<f64, BladSkryptu> {
     let dodatek = if ostatnia { TAIL } else { SCENE_GAP };
     let czas = float_truthy(s.get("czas"), 0.0)?;
     Ok(MIN_SCENE.max(mowa_s + dodatek).max(czas))
 }
 
-fn dlugosci_z_nagrania(
-    scenes: &[Value],
-    total_voice: f64,
-) -> Result<Vec<f64>, BladSkryptu> {
+fn dlugosci_z_nagrania(scenes: &[Value], total_voice: f64) -> Result<Vec<f64>, BladSkryptu> {
     let mut fixed: Vec<f64> = Vec::with_capacity(scenes.len());
     for s in scenes {
         let scene = jako_obiekt(s)?;
@@ -2289,18 +2103,13 @@ fn render_variant(
 ) -> Result<Value, BladSkryptu> {
     let t0 = Instant::now();
     let logo = logo_marki(plan, plan_dir)?;
-    let scenes_val = plan
-        .get("sceny")
-        .ok_or_else(|| traceback("KeyError", "'sceny'"))?;
+    let scenes_val = plan.get("sceny").ok_or_else(|| traceback("KeyError", "'sceny'"))?;
     let scenes = scenes_val
         .as_array()
         .ok_or_else(|| {
             traceback(
                 "TypeError",
-                format!(
-                    "'{}' object is not iterable",
-                    fjson::typ_pythona(scenes_val)
-                ),
+                format!("'{}' object is not iterable", fjson::typ_pythona(scenes_val)),
             )
         })?
         .as_slice();
@@ -2338,9 +2147,7 @@ fn render_variant(
         let mut items: Vec<Value> = Vec::with_capacity(scenes.len());
         for s in scenes {
             let scene = jako_obiekt(s)?;
-            let tekst_v = scene
-                .get("tekst")
-                .ok_or_else(|| traceback("KeyError", "'tekst'"))?;
+            let tekst_v = scene.get("tekst").ok_or_else(|| traceback("KeyError", "'tekst'"))?;
             let text = system::py_strip(&fjson::tekst_pythona(tekst_v)).to_owned();
             let glos = scene
                 .get("glos")
@@ -2349,38 +2156,23 @@ fn render_variant(
             let mut m = Map::new();
             m.insert("text".to_owned(), Value::String(text));
             m.insert("voice".to_owned(), glos);
-            m.insert(
-                "rate".to_owned(),
-                v.get("tempo").cloned().unwrap_or(Value::Null),
-            );
-            m.insert(
-                "volume".to_owned(),
-                v.get("glosnosc").cloned().unwrap_or(Value::Null),
-            );
-            m.insert(
-                "pitch".to_owned(),
-                v.get("wysokosc").cloned().unwrap_or(Value::Null),
-            );
+            m.insert("rate".to_owned(), v.get("tempo").cloned().unwrap_or(Value::Null));
+            m.insert("volume".to_owned(), v.get("glosnosc").cloned().unwrap_or(Value::Null));
+            m.insert("pitch".to_owned(), v.get("wysokosc").cloned().unwrap_or(Value::Null));
             items.push(Value::Object(m));
         }
         let glos_tekst = v
             .get("glos")
             .map(fjson::tekst_pythona)
             .unwrap_or_else(|| "None".to_owned());
-        log(&format!(
-            "▶ lektor: {} scen, głos {}",
-            items.len(),
-            glos_tekst
-        ));
+        log(&format!("▶ lektor: {} scen, głos {}", items.len(), glos_tekst));
         speeches = wideo_lib::speak_many(&items, 4).map_err(blad_ff)?;
         durs = Vec::new();
         let mut t = 0.0f64;
         for (i, (s, sp)) in scenes.iter().zip(speeches.iter()).enumerate() {
             let scene = jako_obiekt(s)?;
             let d = dlugosc_sceny(scene, sp.duration, i + 1 == scenes.len())?;
-            let tekst_v = scene
-                .get("tekst")
-                .ok_or_else(|| traceback("KeyError", "'tekst'"))?;
+            let tekst_v = scene.get("tekst").ok_or_else(|| traceback("KeyError", "'tekst'"))?;
             let tekst = fjson::tekst_pythona(tekst_v);
             for x in wideo_lib::align_display(&sp.words, &tekst) {
                 words.push(Word {
@@ -2452,10 +2244,7 @@ fn render_variant(
         Some(inne) => {
             return Err(traceback(
                 "AttributeError",
-                format!(
-                    "'{}' object has no attribute 'get'",
-                    fjson::typ_pythona(inne)
-                ),
+                format!("'{}' object has no attribute 'get'", fjson::typ_pythona(inne)),
             ));
         }
         None => Map::new(),
@@ -2466,10 +2255,7 @@ fn render_variant(
         Some(inne) => {
             return Err(traceback(
                 "AttributeError",
-                format!(
-                    "'{}' object has no attribute 'get'",
-                    fjson::typ_pythona(inne)
-                ),
+                format!("'{}' object has no attribute 'get'", fjson::typ_pythona(inne)),
             ));
         }
         None => Map::new(),
@@ -2478,18 +2264,11 @@ fn render_variant(
         let font_s = path_tekst(font_v)?;
         let src_font = resolve(&font_s, plan_dir)?;
         let fonts = build.join("fonts");
-        fs::create_dir_all(&fonts)
-            .map_err(|e| BladSkryptu::from(Blad::systemu(e, &fonts)))?;
+        fs::create_dir_all(&fonts).map_err(|e| BladSkryptu::from(Blad::systemu(e, &fonts)))?;
         skopiuj2(&src_font, &fonts)?;
     }
     let fade = plan.get("przejscie").and_then(Value::as_str) == Some("przenikanie");
-    let audio = mix_audio(
-        voice_path.as_deref(),
-        music.as_deref(),
-        music_vol,
-        total,
-        &build,
-    )?;
+    let audio = mix_audio(voice_path.as_deref(), music.as_deref(), music_vol, total, &build)?;
     let lektor_val = if let Some(v) = &voice {
         let mut lm = Map::new();
         for k in ["glos", "tempo"] {
@@ -2497,19 +2276,12 @@ fn render_variant(
                 lm.insert(k.to_owned(), x.clone());
             }
         }
-        if lm.is_empty() {
-            Value::Null
-        } else {
-            Value::Object(lm)
-        }
+        if lm.is_empty() { Value::Null } else { Value::Object(lm) }
     } else {
         Value::Null
     };
     let mut result = Map::new();
-    result.insert(
-        "tytul".to_owned(),
-        plan.get("tytul").cloned().unwrap_or(Value::Null),
-    );
+    result.insert("tytul".to_owned(), plan.get("tytul").cloned().unwrap_or(Value::Null));
     result.insert("wariant".to_owned(), Value::String(name.to_owned()));
     result.insert("szkic".to_owned(), Value::Bool(draft));
     result.insert("sek".to_owned(), round_f64(total, 2));
@@ -2533,10 +2305,7 @@ fn render_variant(
         let srt = target.join(format!("{slug}{suffix}.srt"));
         let srt_txt = wideo_lib::build_srt(&words, wideo_lib::FPS as f64, &ciecia);
         zapisz_tekst(&srt, &srt_txt)?;
-        result.insert(
-            "srt".to_owned(),
-            Value::String(edytor::as_posix(&srt)),
-        );
+        result.insert("srt".to_owned(), Value::String(edytor::as_posix(&srt)));
     }
     let rownolegle = (*wideo_lib::PARALLEL).max(1) as usize;
     let mut sceny_wypelnione = false;
@@ -2550,26 +2319,13 @@ fn render_variant(
         let clip_durs: Vec<f64> = durs
             .iter()
             .enumerate()
-            .map(|(i, d)| {
-                d + if fade && i + 1 < durs.len() {
-                    XFADE
-                } else {
-                    0.0
-                }
-            })
+            .map(|(i, d)| d + if fade && i + 1 < durs.len() { XFADE } else { 0.0 })
             .collect();
         log(&format!("▶ {fmt}: ujęcia dla {} scen", scenes.len()));
         let mut sources: Vec<Source> = Vec::with_capacity(scenes.len());
         for (s, d) in scenes.iter().zip(clip_durs.iter()) {
             let scene = jako_obiekt(s)?;
-            sources.push(source_for(
-                scene,
-                fmt,
-                *d,
-                plan_dir,
-                &mut used,
-                &mut warns,
-            )?);
+            sources.push(source_for(scene, fmt, *d, plan_dir, &mut used, &mut warns)?);
         }
         let ujecia: Vec<Map<String, Value>> = scenes
             .iter()
@@ -2581,14 +2337,7 @@ fn render_variant(
         let clips: Vec<PathBuf> = if rownolegle <= 1 || sources.len() <= 1 {
             let mut v = Vec::with_capacity(sources.len());
             for i in 0..sources.len() {
-                v.push(render_scene(
-                    &sources[i],
-                    &ujecia[i],
-                    w,
-                    h,
-                    clip_durs[i],
-                    draft,
-                )?);
+                v.push(render_scene(&sources[i], &ujecia[i], w, h, clip_durs[i], draft)?);
             }
             v
         } else {
@@ -2598,21 +2347,16 @@ fn render_variant(
             let watki = rownolegle.min(sources.len());
             std::thread::scope(|scope| {
                 for _ in 0..watki {
-                    scope.spawn(|| loop {
-                        let i = next.fetch_add(1, Ordering::Relaxed);
-                        if i >= sources.len() {
-                            break;
+                    scope.spawn(|| {
+                        loop {
+                            let i = next.fetch_add(1, Ordering::Relaxed);
+                            if i >= sources.len() {
+                                break;
+                            }
+                            let r = render_scene(&sources[i], &ujecia[i], w, h, clip_durs[i], draft);
+                            let mut guard = wyniki.lock().unwrap_or_else(|e| e.into_inner());
+                            guard[i] = Some(r);
                         }
-                        let r = render_scene(
-                            &sources[i],
-                            &ujecia[i],
-                            w,
-                            h,
-                            clip_durs[i],
-                            draft,
-                        );
-                        let mut guard = wyniki.lock().unwrap_or_else(|e| e.into_inner());
-                        guard[i] = Some(r);
                     });
                 }
             });
@@ -2620,9 +2364,7 @@ fn render_variant(
                 wyniki.into_inner().unwrap_or_else(|e| e.into_inner());
             let mut v = Vec::with_capacity(sources.len());
             for slot in gotowe.drain(..) {
-                let r = slot.ok_or_else(|| {
-                    traceback("RuntimeError", "brak wyniku renderu sceny")
-                })?;
+                let r = slot.ok_or_else(|| traceback("RuntimeError", "brak wyniku renderu sceny"))?;
                 v.push(r?);
             }
             v
@@ -2634,17 +2376,8 @@ fn render_variant(
             } else {
                 Some(titles.as_slice())
             };
-            let ass_txt = wideo_lib::build_ass(
-                w,
-                h,
-                &words,
-                &style,
-                titles_opt,
-                None,
-                wideo_lib::FPS as f64,
-                &ciecia,
-            )
-            .map_err(BladSkryptu::from)?;
+            let ass_txt = wideo_lib::build_ass(w, h, &words, &style, titles_opt, None, wideo_lib::FPS as f64, &ciecia)
+                .map_err(BladSkryptu::from)?;
             zapisz_tekst(&ap, &ass_txt)?;
             Some(ap)
         } else {
@@ -2655,10 +2388,7 @@ fn render_variant(
             wideo_lib::fmt_slug(fmt),
             if draft { "-szkic" } else { "" }
         ));
-        log(&format!(
-            "▶ {fmt}: montaż → {}",
-            edytor::tekst_sciezki(&out)
-        ));
+        log(&format!("▶ {fmt}: montaż → {}", edytor::tekst_sciezki(&out)));
         let logo_pos = marka.get("pozycja").and_then(Value::as_str);
         assemble(
             &clips,
@@ -2677,14 +2407,8 @@ fn render_variant(
             marka_jarvo(&marka),
         )?;
         let mut info = Map::new();
-        info.insert(
-            "plik".to_owned(),
-            Value::String(edytor::as_posix(&out)),
-        );
-        info.insert(
-            "rozdzielczosc".to_owned(),
-            Value::String(format!("{w}x{h}")),
-        );
+        info.insert("plik".to_owned(), Value::String(edytor::as_posix(&out)));
+        info.insert("rozdzielczosc".to_owned(), Value::String(format!("{w}x{h}")));
         info.insert(
             "sek".to_owned(),
             round_f64(wideo_lib::duration(&out).map_err(blad_ff)?, 2),
@@ -2692,15 +2416,9 @@ fn render_variant(
         let rozmiar = fs::metadata(&out)
             .map_err(|e| BladSkryptu::from(Blad::systemu(e, &out)))?
             .len();
-        info.insert(
-            "mb".to_owned(),
-            round_f64(rozmiar as f64 / 1048576.0, 2),
-        );
+        info.insert("mb".to_owned(), round_f64(rozmiar as f64 / 1048576.0, 2));
         if !draft {
-            let thumb = target.join(format!(
-                "{slug}{suffix}-{}-miniatura.jpg",
-                wideo_lib::fmt_slug(fmt)
-            ));
+            let thumb = target.join(format!("{slug}{suffix}-{}-miniatura.jpg", wideo_lib::fmt_slug(fmt)));
             let pierwsza = *durs
                 .first()
                 .ok_or_else(|| traceback("IndexError", "list index out of range"))?;
@@ -2719,31 +2437,20 @@ fn render_variant(
                 edytor::tekst_sciezki(&thumb),
             ];
             wideo_lib::run(&args, None, true).map_err(blad_ff)?;
-            info.insert(
-                "miniatura".to_owned(),
-                Value::String(edytor::as_posix(&thumb)),
-            );
+            info.insert("miniatura".to_owned(), Value::String(edytor::as_posix(&thumb)));
         }
         if let Some(Value::Object(pliki)) = result.get_mut("pliki") {
             pliki.insert(fmt.clone(), Value::Object(info));
         }
         if !sceny_wypelnione {
             let mut lista: Vec<Value> = Vec::with_capacity(scenes.len());
-            for (i, ((s, src), d)) in scenes
-                .iter()
-                .zip(sources.iter())
-                .zip(durs.iter())
-                .enumerate()
-            {
+            for (i, ((s, src), d)) in scenes.iter().zip(sources.iter()).zip(durs.iter()).enumerate() {
                 let scene = jako_obiekt(s)?;
                 let mut o = Map::new();
                 o.insert("nr".to_owned(), num_i((i + 1) as i64));
                 o.insert("start".to_owned(), round_f64(starts[i], 2));
                 o.insert("sek".to_owned(), round_f64(*d, 2));
-                o.insert(
-                    "tekst".to_owned(),
-                    scene.get("tekst").cloned().unwrap_or(Value::Null),
-                );
+                o.insert("tekst".to_owned(), scene.get("tekst").cloned().unwrap_or(Value::Null));
                 o.insert("ujecie".to_owned(), Value::Object(src.json.clone()));
                 lista.push(Value::Object(o));
             }
@@ -2752,15 +2459,9 @@ fn render_variant(
         }
     }
     result.insert("ostrzezenia".to_owned(), array_str(&warns));
-    result.insert(
-        "czas_renderu_s".to_owned(),
-        round_f64(t0.elapsed().as_secs_f64(), 1),
-    );
+    result.insert("czas_renderu_s".to_owned(), round_f64(t0.elapsed().as_secs_f64(), 1));
     let wynik_val = Value::Object(result);
-    let film_json = target.join(format!(
-        "film{suffix}{}.json",
-        if draft { "-szkic" } else { "" }
-    ));
+    let film_json = target.join(format!("film{suffix}{}.json", if draft { "-szkic" } else { "" }));
     zapisz_json(&film_json, &wynik_val)?;
     Ok(wynik_val)
 }
@@ -2788,10 +2489,11 @@ fn cmd_render(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     } else {
         match pole_tekst_opt(pola, "wariant").filter(|s| !s.is_empty()) {
             Some(s) => vec![s],
-            None => vec![plan
-                .get("nazwa_bazowa")
-                .map(fjson::tekst_pythona)
-                .unwrap_or_else(|| "A".to_owned())],
+            None => vec![
+                plan.get("nazwa_bazowa")
+                    .map(fjson::tekst_pythona)
+                    .unwrap_or_else(|| "A".to_owned()),
+            ],
         }
     };
     let fmts = formats_of(plan, pole_tekst_opt(pola, "format").as_deref())?;
@@ -2811,9 +2513,7 @@ fn cmd_render(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         for n in &names {
             let vplan = variant_plan(plan, n)?;
             let suf = suffix(n);
-            wyniki.push(render_variant(
-                &vplan, n, &suf, &fmts, szkic, &outdir, &plan_dir,
-            )?);
+            wyniki.push(render_variant(&vplan, n, &suf, &fmts, szkic, &outdir, &plan_dir)?);
         }
         Ok(wyniki)
     })?;
@@ -2845,50 +2545,30 @@ fn _sek(x: f64) -> String {
     format!("{x:.1}").replace('.', ",")
 }
 
-fn czasy_scenorysu(
-    plan: &Map<String, Value>,
-    plan_dir: &Path,
-) -> Result<(Vec<f64>, String), BladSkryptu> {
-    let scenes_val = plan
-        .get("sceny")
-        .ok_or_else(|| traceback("KeyError", "'sceny'"))?;
-    let scenes = scenes_val
-        .as_array()
-        .ok_or_else(|| {
-            traceback(
-                "TypeError",
-                format!(
-                    "'{}' object is not iterable",
-                    fjson::typ_pythona(scenes_val)
-                ),
-            )
-        })?;
+fn czasy_scenorysu(plan: &Map<String, Value>, plan_dir: &Path) -> Result<(Vec<f64>, String), BladSkryptu> {
+    let scenes_val = plan.get("sceny").ok_or_else(|| traceback("KeyError", "'sceny'"))?;
+    let scenes = scenes_val.as_array().ok_or_else(|| {
+        traceback(
+            "TypeError",
+            format!("'{}' object is not iterable", fjson::typ_pythona(scenes_val)),
+        )
+    })?;
     let voice = voice_cfg(plan)?;
     if let Some(v) = &voice {
         if let Some(plik_v) = v.get("plik").filter(|x| fjson::prawdziwa(x)) {
             let s = path_tekst(plik_v)?;
             let p = resolve(&s, plan_dir)?;
             let dur = wideo_lib::duration(&p).map_err(blad_ff)?;
-            return Ok((
-                dlugosci_z_nagrania(scenes, dur)?,
-                "lektor z pliku".to_owned(),
-            ));
+            return Ok((dlugosci_z_nagrania(scenes, dur)?, "lektor z pliku".to_owned()));
         }
         let mut durs: Vec<f64> = Vec::with_capacity(scenes.len());
         for (i, s) in scenes.iter().enumerate() {
             let scene = jako_obiekt(s)?;
             let tekst = str_pola(scene, "tekst", "");
             let mowa = system::py_split(&tekst).count() as f64 / WORDS_PER_SEC;
-            durs.push(dlugosc_sceny(
-                scene,
-                mowa,
-                i + 1 == scenes.len(),
-            )?);
+            durs.push(dlugosc_sceny(scene, mowa, i + 1 == scenes.len())?);
         }
-        return Ok((
-            durs,
-            format!("szacunek lektora {} słowa/s", _sek(WORDS_PER_SEC)),
-        ));
+        return Ok((durs, format!("szacunek lektora {} słowa/s", _sek(WORDS_PER_SEC))));
     }
     Ok((dlugosci_bez_lektora(scenes)?, "plan bez lektora".to_owned()))
 }
@@ -2902,12 +2582,7 @@ fn chwila_sceny(s: &Map<String, Value>, dur: f64) -> Result<f64, BladSkryptu> {
     Ok(k.max(0.0).min(gora))
 }
 
-fn czas_w_ujeciu(
-    od: f64,
-    k: f64,
-    dlugosc: f64,
-    koniec: &str,
-) -> Result<f64, BladSkryptu> {
+fn czas_w_ujeciu(od: f64, k: f64, dlugosc: f64, koniec: &str) -> Result<f64, BladSkryptu> {
     let t = od + k;
     let kl = 1.0 / wideo_lib::FPS as f64;
     if dlugosc <= kl || t < dlugosc - kl {
@@ -2942,12 +2617,7 @@ fn kadr_zdjecia(w: i64, h: i64, ruch: &str, ulamek: f64) -> String {
     )
 }
 
-fn jedna_klatka(
-    wej: &[String],
-    lancuch: &str,
-    out: &Path,
-    ostatnia: bool,
-) -> Result<bool, BladSkryptu> {
+fn jedna_klatka(wej: &[String], lancuch: &str, out: &Path, ostatnia: bool) -> Result<bool, BladSkryptu> {
     if let Err(e) = fs::remove_file(out) {
         if e.kind() != std::io::ErrorKind::NotFound {
             return Err(BladSkryptu::from(Blad::systemu(e, out)));
@@ -2988,10 +2658,7 @@ fn klatka_planu(
     let wejscia: Vec<(Vec<String>, bool)>;
     let obraz: String;
     if src.typ == "kolor" {
-        let kolor = src
-            .kolor
-            .as_deref()
-            .ok_or_else(|| traceback("KeyError", "'kolor'"))?;
+        let kolor = src.kolor.as_deref().ok_or_else(|| traceback("KeyError", "'kolor'"))?;
         let c = kolor.trim_start_matches('#');
         wejscia = vec![(
             vec![
@@ -3004,22 +2671,13 @@ fn klatka_planu(
         )];
         obraz = String::new();
     } else if src.typ == "zdjecie" {
-        let plik = src
-            .plik
-            .as_ref()
-            .ok_or_else(|| traceback("KeyError", "'plik'"))?;
+        let plik = src.plik.as_ref().ok_or_else(|| traceback("KeyError", "'plik'"))?;
         wejscia = vec![(vec!["-i".to_owned(), edytor::tekst_sciezki(plik)], false)];
-        let ruch = uj
-            .get("ruch")
-            .and_then(Value::as_str)
-            .unwrap_or("");
+        let ruch = uj.get("ruch").and_then(Value::as_str).unwrap_or("");
         let ulamek = if dur > 0.0 { k / dur } else { 0.5 };
         obraz = kadr_zdjecia(w, h, ruch, ulamek);
     } else {
-        let plik = src
-            .plik
-            .as_ref()
-            .ok_or_else(|| traceback("KeyError", "'plik'"))?;
+        let plik = src.plik.as_ref().ok_or_else(|| traceback("KeyError", "'plik'"))?;
         let info = wideo_lib::probe(plik).map_err(blad_ff)?;
         let od = float_truthy(uj.get("od"), 0.0)?;
         let koniec_val = uj
@@ -3064,10 +2722,7 @@ fn klatka_planu(
             .and_then(|v| v.get("sdr"))
             .and_then(Value::as_str)
             .unwrap_or("");
-        let mode = uj
-            .get("dopasuj")
-            .and_then(Value::as_str)
-            .unwrap_or("przytnij");
+        let mode = uj.get("dopasuj").and_then(Value::as_str).unwrap_or("przytnij");
         obraz = wideo_lib::z_sdr(&fit_filter(w, h, mode), sdr);
     }
     let mut proby: Vec<Vec<String>> = Vec::new();
@@ -3078,11 +2733,7 @@ fn klatka_planu(
         proby.push(vec![obraz.clone()]);
     }
     for filtry in proby {
-        let czesci: Vec<&str> = filtry
-            .iter()
-            .filter(|s| !s.is_empty())
-            .map(String::as_str)
-            .collect();
+        let czesci: Vec<&str> = filtry.iter().filter(|s| !s.is_empty()).map(String::as_str).collect();
         let lancuch = if czesci.is_empty() {
             "null".to_owned()
         } else {
@@ -3142,19 +2793,8 @@ fn opis_ujecia(src: &Source, uj: &Map<String, Value>, t_src: Option<f64>) -> Str
         }
         s
     } else {
-        let nazwa = src
-            .plik
-            .as_ref()
-            .map(|p| nazwa_pliku(p))
-            .unwrap_or_default();
-        format!(
-            "{} {nazwa}",
-            if src.typ == "zdjecie" {
-                "zdjęcie"
-            } else {
-                "wideo"
-            }
-        )
+        let nazwa = src.plik.as_ref().map(|p| nazwa_pliku(p)).unwrap_or_default();
+        format!("{} {nazwa}", if src.typ == "zdjecie" { "zdjęcie" } else { "wideo" })
     };
     if src.typ == "zdjecie" {
         let ruch = uj
@@ -3208,18 +2848,13 @@ fn scenorys_planu(
     uwagi: &[String],
 ) -> Result<Value, BladSkryptu> {
     let t0 = Instant::now();
-    let scenes_val = plan
-        .get("sceny")
-        .ok_or_else(|| traceback("KeyError", "'sceny'"))?;
+    let scenes_val = plan.get("sceny").ok_or_else(|| traceback("KeyError", "'sceny'"))?;
     let scenes = scenes_val
         .as_array()
         .ok_or_else(|| {
             traceback(
                 "TypeError",
-                format!(
-                    "'{}' object is not iterable",
-                    fjson::typ_pythona(scenes_val)
-                ),
+                format!("'{}' object is not iterable", fjson::typ_pythona(scenes_val)),
             )
         })?
         .as_slice();
@@ -3250,21 +2885,13 @@ fn scenorys_planu(
     let clip_durs: Vec<f64> = durs
         .iter()
         .enumerate()
-        .map(|(i, d)| {
-            d + if fade && i + 1 < durs.len() {
-                XFADE
-            } else {
-                0.0
-            }
-        })
+        .map(|(i, d)| d + if fade && i + 1 < durs.len() { XFADE } else { 0.0 })
         .collect();
     log(&format!("▶ scenorys {fmt}: {} scen", scenes.len()));
     let mut sources: Vec<Source> = Vec::with_capacity(scenes.len());
     for (s, d) in scenes.iter().zip(clip_durs.iter()) {
         let scene = jako_obiekt(s)?;
-        sources.push(source_for(
-            scene, fmt, *d, plan_dir, &mut used, &mut warns,
-        )?);
+        sources.push(source_for(scene, fmt, *d, plan_dir, &mut used, &mut warns)?);
     }
     let work = wideo_lib::katalog_roboczy("jarvo-scenorys-").map_err(BladSkryptu::from)?;
     let sprzataj = Sprzataj(work.clone());
@@ -3274,10 +2901,7 @@ fn scenorys_planu(
         Some(inne) => {
             return Err(traceback(
                 "AttributeError",
-                format!(
-                    "'{}' object has no attribute 'get'",
-                    fjson::typ_pythona(inne)
-                ),
+                format!("'{}' object has no attribute 'get'", fjson::typ_pythona(inne)),
             ));
         }
         None => Map::new(),
@@ -3298,21 +2922,13 @@ fn scenorys_planu(
     };
     let mut karty: Vec<Karta> = Vec::with_capacity(scenes.len());
     let mut sceny_val: Vec<Value> = Vec::with_capacity(scenes.len());
-    for (idx, ((s, src), d)) in scenes
-        .iter()
-        .zip(sources.iter())
-        .zip(durs.iter())
-        .enumerate()
-    {
+    for (idx, ((s, src), d)) in scenes.iter().zip(sources.iter()).zip(durs.iter()).enumerate() {
         let i = idx + 1;
         let scene = jako_obiekt(s)?;
         let uj = mapa_albo_pusty(scene.get("ujecie"))?;
         let k = chwila_sceny(scene, *d)?;
         let mut ass = String::new();
-        if let Some(ekran_v) = scene
-            .get("tekst_ekranowy")
-            .filter(|v| fjson::prawdziwa(v))
-        {
+        if let Some(ekran_v) = scene.get("tekst_ekranowy").filter(|v| fjson::prawdziwa(v)) {
             let nazwa_ass = format!("s{i:02}.ass");
             let tresc = wideo_lib::build_ass(
                 w,
@@ -3340,19 +2956,11 @@ fn scenorys_planu(
             String::new()
         };
         let u: Vec<String> = match Regex::new(&format!(r"\bscena {i}\b")) {
-            Ok(re) => uwagi
-                .iter()
-                .filter(|x| re.is_match(x))
-                .cloned()
-                .collect(),
+            Ok(re) => uwagi.iter().filter(|x| re.is_match(x)).cloned().collect(),
             Err(_) => Vec::new(),
         };
         karty.push(Karta {
-            obraz: if klatka.is_file() {
-                Some(klatka.clone())
-            } else {
-                None
-            },
+            obraz: if klatka.is_file() { Some(klatka.clone()) } else { None },
             nr: i as i64,
             czas: format!("{}-{} s", _sek(starts[idx]), _sek(starts[idx] + *d)),
             tekst: tekst.clone(),
@@ -3399,15 +3007,7 @@ fn scenorys_planu(
         scenes.len(),
         _sek(durs.iter().sum())
     );
-    let arkusze = arkusz::arkusze_scenorysu(
-        &karty,
-        &naglowek,
-        &podpis,
-        w,
-        h,
-        &target,
-        &format!("scenorys{suffix}"),
-    )?;
+    let arkusze = arkusz::arkusze_scenorysu(&karty, &naglowek, &podpis, w, h, &target, &format!("scenorys{suffix}"))?;
     drop(sprzataj);
     for a in &arkusze {
         for s in &mut sceny_val {
@@ -3426,43 +3026,23 @@ fn scenorys_planu(
         }
     }
     let mut wynik = Map::new();
-    wynik.insert(
-        "tytul".to_owned(),
-        plan.get("tytul").cloned().unwrap_or(Value::Null),
-    );
+    wynik.insert("tytul".to_owned(), plan.get("tytul").cloned().unwrap_or(Value::Null));
     wynik.insert("wariant".to_owned(), Value::String(name.to_owned()));
     wynik.insert("format".to_owned(), Value::String(fmt.to_owned()));
     wynik.insert("zrodlo".to_owned(), Value::String("plan".to_owned()));
     wynik.insert("czasy".to_owned(), Value::String(skad));
-    wynik.insert(
-        "sek".to_owned(),
-        round_f64(durs.iter().sum(), 2),
-    );
+    wynik.insert("sek".to_owned(), round_f64(durs.iter().sum(), 2));
     wynik.insert(
         "arkusze".to_owned(),
-        Value::Array(
-            arkusze
-                .iter()
-                .map(|a| Value::String(a.plik.clone()))
-                .collect(),
-        ),
+        Value::Array(arkusze.iter().map(|a| Value::String(a.plik.clone())).collect()),
     );
     wynik.insert("sceny".to_owned(), Value::Array(sceny_val));
     wynik.insert("ostrzezenia".to_owned(), array_str(&ostr));
-    wynik.insert(
-        "czas_s".to_owned(),
-        round_f64(t0.elapsed().as_secs_f64(), 2),
-    );
-    wynik.insert(
-        "dalej".to_owned(),
-        Value::String(SCENORYS_DALEJ.to_owned()),
-    );
+    wynik.insert("czas_s".to_owned(), round_f64(t0.elapsed().as_secs_f64(), 2));
+    wynik.insert("dalej".to_owned(), Value::String(SCENORYS_DALEJ.to_owned()));
     let sciezka_json = target.join(format!("scenorys{suffix}.json"));
     zapisz_json(&sciezka_json, &Value::Object(wynik.clone()))?;
-    wynik.insert(
-        "plik".to_owned(),
-        Value::String(edytor::as_posix(&sciezka_json)),
-    );
+    wynik.insert("plik".to_owned(), Value::String(edytor::as_posix(&sciezka_json)));
     Ok(Value::Object(wynik))
 }
 
@@ -3488,11 +3068,7 @@ fn klatki_kodu(
     czasy: &[f64],
     katalog: &Path,
 ) -> Result<Vec<Option<PathBuf>>, BladSkryptu> {
-    let at = czasy
-        .iter()
-        .map(|t| format!("{t:.3}"))
-        .collect::<Vec<_>>()
-        .join(",");
+    let at = czasy.iter().map(|t| format!("{t:.3}")).collect::<Vec<_>>().join(",");
     let cmd: Vec<String> = if hyperframes {
         let Some(hf) = system::ktory(OsStr::new("hyperframes"), None) else {
             return Err(BladSkryptu::SystemExit(
@@ -3529,10 +3105,7 @@ fn klatki_kodu(
     } else {
         "html_wideo.py klatki"
     };
-    log(&format!(
-        "▶ scenorys: {} klatek kompozycji ({label})",
-        czasy.len()
-    ));
+    log(&format!("▶ scenorys: {} klatek kompozycji ({label})", czasy.len()));
     let out = Command::new(&cmd[0])
         .args(&cmd[1..])
         .output()
@@ -3564,21 +3137,14 @@ fn klatki_kodu(
             let arr = frames.as_array().ok_or_else(|| {
                 traceback(
                     "TypeError",
-                    format!(
-                        "'{}' object is not iterable",
-                        fjson::typ_pythona(frames)
-                    ),
+                    format!("'{}' object is not iterable", fjson::typ_pythona(frames)),
                 )
             })?;
             for f in arr {
                 let fo = jako_obiekt(f)?;
-                let time_v = fo
-                    .get("time")
-                    .ok_or_else(|| traceback("KeyError", "'time'"))?;
+                let time_v = fo.get("time").ok_or_else(|| traceback("KeyError", "'time'"))?;
                 let time = float_v(time_v)?;
-                let path_v = fo
-                    .get("path")
-                    .ok_or_else(|| traceback("KeyError", "'path'"))?;
+                let path_v = fo.get("path").ok_or_else(|| traceback("KeyError", "'path'"))?;
                 let path_s = path_tekst(path_v)?;
                 po_czasie.insert(format!("{time:.3}"), sciezka(&path_s));
             }
@@ -3593,10 +3159,7 @@ fn klatki_kodu(
         let arr = klatki.as_array().ok_or_else(|| {
             traceback(
                 "TypeError",
-                format!(
-                    "'{}' object is not iterable",
-                    fjson::typ_pythona(klatki)
-                ),
+                format!("'{}' object is not iterable", fjson::typ_pythona(klatki)),
             )
         })?;
         for p in arr {
@@ -3638,11 +3201,7 @@ fn sceny_kodu(
             rodzic_zwykly(zrodlo)
         };
         let kandydat = baza.join("os_czasu.json");
-        os_plik = if kandydat.is_file() {
-            Some(kandydat)
-        } else {
-            None
-        };
+        os_plik = if kandydat.is_file() { Some(kandydat) } else { None };
         strona_z = kompozycja
             .map(Path::to_path_buf)
             .unwrap_or_else(|| zrodlo.to_path_buf());
@@ -3663,24 +3222,14 @@ fn sceny_kodu(
             })?;
             for z in arr {
                 let zo = jako_obiekt(z)?;
-                let id_v = zo
-                    .get("id")
-                    .ok_or_else(|| traceback("KeyError", "'id'"))?;
+                let id_v = zo.get("id").ok_or_else(|| traceback("KeyError", "'id'"))?;
                 let id_s = id_v.as_str().ok_or_else(|| {
-                    traceback(
-                        "TypeError",
-                        format!(
-                            "unhashable type: '{}'",
-                            fjson::typ_pythona(id_v)
-                        ),
-                    )
+                    traceback("TypeError", format!("unhashable type: '{}'", fjson::typ_pythona(id_v)))
                 })?;
-                let t_v = zo
-                    .get("tekst")
-                    .ok_or_else(|| traceback("KeyError", "'tekst'"))?;
-                let t_s = t_v.as_str().ok_or_else(|| {
-                    traceback("TypeError", "expected str instance")
-                })?;
+                let t_v = zo.get("tekst").ok_or_else(|| traceback("KeyError", "'tekst'"))?;
+                let t_s = t_v
+                    .as_str()
+                    .ok_or_else(|| traceback("TypeError", "expected str instance"))?;
                 zdania.insert(id_s.to_owned(), t_s.to_owned());
             }
         }
@@ -3698,13 +3247,9 @@ fn sceny_kodu(
                     _ => (i + 1) as i64,
                 };
                 let id = uo.get("id").cloned();
-                let start_v = uo
-                    .get("start")
-                    .ok_or_else(|| traceback("KeyError", "'start'"))?;
+                let start_v = uo.get("start").ok_or_else(|| traceback("KeyError", "'start'"))?;
                 let start = float_v(start_v)?;
-                let sek_v = uo
-                    .get("sek")
-                    .ok_or_else(|| traceback("KeyError", "'sek'"))?;
+                let sek_v = uo.get("sek").ok_or_else(|| traceback("KeyError", "'sek'"))?;
                 let sek = float_v(sek_v)?;
                 let mut teksty: Vec<String> = Vec::new();
                 if let Some(zs) = uo.get("zdania").filter(|v| fjson::prawdziwa(v)) {
@@ -3727,10 +3272,7 @@ fn sceny_kodu(
                 });
             }
         }
-        skad = format!(
-            "oś czasu lektora ({})",
-            nazwa_pliku(os_p)
-        );
+        skad = format!("oś czasu lektora ({})", nazwa_pliku(os_p));
     } else {
         let html = czytaj_tekst_lossy(&strona)?;
         let mut sekcje: Vec<(f64, f64)> = Vec::new();
@@ -3766,11 +3308,7 @@ fn sceny_kodu(
     Ok((sceny, strona, hf, skad))
 }
 
-fn scenorys_kodu(
-    zrodlo: &Path,
-    kompozycja: Option<&Path>,
-    outdir: &Path,
-) -> Result<Value, BladSkryptu> {
+fn scenorys_kodu(zrodlo: &Path, kompozycja: Option<&Path>, outdir: &Path) -> Result<Value, BladSkryptu> {
     let t0 = Instant::now();
     let (sceny, strona, hf, skad) = sceny_kodu(zrodlo, kompozycja)?;
     let chwile: Vec<f64> = sceny
@@ -3799,15 +3337,11 @@ fn scenorys_kodu(
     for p in obrazy.iter().flatten() {
         if p.is_file() {
             if let Ok(info) = wideo_lib::probe(p) {
-                if let Some((ww, hh)) = info
-                    .get("video")
-                    .and_then(Value::as_object)
-                    .and_then(|v| {
-                        let ww = v.get("width").and_then(Value::as_i64)?;
-                        let hh = v.get("height").and_then(Value::as_i64)?;
-                        Some((ww, hh))
-                    })
-                {
+                if let Some((ww, hh)) = info.get("video").and_then(Value::as_object).and_then(|v| {
+                    let ww = v.get("width").and_then(Value::as_i64)?;
+                    let hh = v.get("height").and_then(Value::as_i64)?;
+                    Some((ww, hh))
+                }) {
                     w = ww;
                     h = hh;
                     break;
@@ -3824,10 +3358,7 @@ fn scenorys_kodu(
             czas: format!("{}-{} s", _sek(s.start), _sek(s.start + s.sek)),
             tekst: s.tekst.clone(),
             ekran: None,
-            zrodlo: format!(
-                "kod: {zrodlo_opis}, klatka z {} s",
-                _sek(*t)
-            ),
+            zrodlo: format!("kod: {zrodlo_opis}, klatka z {} s", _sek(*t)),
             uwagi: if obraz.is_some() {
                 Vec::new()
             } else {
@@ -3835,19 +3366,12 @@ fn scenorys_kodu(
             },
         });
     }
-    let dl = sceny
-        .iter()
-        .map(|s| s.start + s.sek)
-        .fold(f64::NEG_INFINITY, f64::max);
+    let dl = sceny.iter().map(|s| s.start + s.sek).fold(f64::NEG_INFINITY, f64::max);
     usun_arkusze(&target, "scenorys")?;
     let arkusze = arkusz::arkusze_scenorysu(
         &karty,
         &format!("Scenorys · {parent_nazwa}"),
-        &format!(
-            "{w}×{h} · scen: {} · {} s · czasy: {skad}",
-            sceny.len(),
-            _sek(dl)
-        ),
+        &format!("{w}×{h} · scen: {} · {} s · czasy: {skad}", sceny.len(), _sek(dl)),
         w,
         h,
         &target,
@@ -3863,10 +3387,7 @@ fn scenorys_kodu(
             .ok_or_else(|| traceback("StopIteration", ""))?;
         let mut uj = Map::new();
         uj.insert("typ".to_owned(), Value::String("kod".to_owned()));
-        uj.insert(
-            "kompozycja".to_owned(),
-            Value::String(edytor::as_posix(&strona)),
-        );
+        uj.insert("kompozycja".to_owned(), Value::String(edytor::as_posix(&strona)));
         uj.insert("hyperframes".to_owned(), Value::Bool(hf));
         let mut o = Map::new();
         o.insert("nr".to_owned(), num_i(s.nr));
@@ -3889,39 +3410,22 @@ fn scenorys_kodu(
         opis.push(Value::Object(o));
     }
     let mut wynik = Map::new();
-    wynik.insert(
-        "tytul".to_owned(),
-        Value::String(parent_nazwa),
-    );
+    wynik.insert("tytul".to_owned(), Value::String(parent_nazwa));
     wynik.insert("format".to_owned(), Value::String(format!("{w}x{h}")));
     wynik.insert("zrodlo".to_owned(), Value::String("kod".to_owned()));
     wynik.insert("czasy".to_owned(), Value::String(skad));
     wynik.insert("sek".to_owned(), round_f64(dl, 2));
     wynik.insert(
         "arkusze".to_owned(),
-        Value::Array(
-            arkusze
-                .iter()
-                .map(|a| Value::String(a.plik.clone()))
-                .collect(),
-        ),
+        Value::Array(arkusze.iter().map(|a| Value::String(a.plik.clone())).collect()),
     );
     wynik.insert("sceny".to_owned(), Value::Array(opis));
     wynik.insert("ostrzezenia".to_owned(), Value::Array(Vec::new()));
-    wynik.insert(
-        "czas_s".to_owned(),
-        round_f64(t0.elapsed().as_secs_f64(), 2),
-    );
-    wynik.insert(
-        "dalej".to_owned(),
-        Value::String(SCENORYS_DALEJ.to_owned()),
-    );
+    wynik.insert("czas_s".to_owned(), round_f64(t0.elapsed().as_secs_f64(), 2));
+    wynik.insert("dalej".to_owned(), Value::String(SCENORYS_DALEJ.to_owned()));
     let sciezka_json = target.join("scenorys.json");
     zapisz_json(&sciezka_json, &Value::Object(wynik.clone()))?;
-    wynik.insert(
-        "plik".to_owned(),
-        Value::String(edytor::as_posix(&sciezka_json)),
-    );
+    wynik.insert("plik".to_owned(), Value::String(edytor::as_posix(&sciezka_json)));
     Ok(Value::Object(wynik))
 }
 
@@ -3935,15 +3439,9 @@ fn cmd_scenorys(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         )));
     }
     wideo_lib::need("ffmpeg").map_err(BladSkryptu::from)?;
-    let dane: Option<Value> = if zrodlo.is_file()
-        && edytor::sufiks_sciezki(&zrodlo).to_lowercase() == ".json"
-    {
+    let dane: Option<Value> = if zrodlo.is_file() && edytor::sufiks_sciezki(&zrodlo).to_lowercase() == ".json" {
         let v = czytaj_json(&zrodlo)?;
-        if matches!(v, Value::Null) {
-            None
-        } else {
-            Some(v)
-        }
+        if matches!(v, Value::Null) { None } else { Some(v) }
     } else {
         None
     };
@@ -3995,21 +3493,13 @@ fn cmd_scenorys(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
             let komp = pole_tekst_opt(pola, "kompozycja")
                 .filter(|s| !s.is_empty())
                 .map(|s| edytor::resolve_sciezki(&sciezka(&s)));
-            scenorys_kodu(
-                &edytor::resolve_sciezki(&zrodlo),
-                komp.as_deref(),
-                &outdir,
-            )?
+            scenorys_kodu(&edytor::resolve_sciezki(&zrodlo), komp.as_deref(), &outdir)?
         }
         None => {
             let komp = pole_tekst_opt(pola, "kompozycja")
                 .filter(|s| !s.is_empty())
                 .map(|s| edytor::resolve_sciezki(&sciezka(&s)));
-            scenorys_kodu(
-                &edytor::resolve_sciezki(&zrodlo),
-                komp.as_deref(),
-                &outdir,
-            )?
+            scenorys_kodu(&edytor::resolve_sciezki(&zrodlo), komp.as_deref(), &outdir)?
         }
         _ => {
             return Err(BladSkryptu::SystemExit(format!(
@@ -4025,10 +3515,7 @@ fn cmd_scenorys(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     }
     let mut out = Map::new();
     out.insert("ok".to_owned(), Value::Bool(true));
-    out.insert(
-        "scenorys".to_owned(),
-        wynik.get("plik").cloned().unwrap_or(Value::Null),
-    );
+    out.insert("scenorys".to_owned(), wynik.get("plik").cloned().unwrap_or(Value::Null));
     out.insert(
         "arkusze".to_owned(),
         wynik.get("arkusze").cloned().unwrap_or(Value::Array(Vec::new())),
@@ -4043,22 +3530,10 @@ fn cmd_scenorys(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
                 .unwrap_or(0) as i64,
         ),
     );
-    out.insert(
-        "sek".to_owned(),
-        wynik.get("sek").cloned().unwrap_or(Value::Null),
-    );
-    out.insert(
-        "czasy".to_owned(),
-        wynik.get("czasy").cloned().unwrap_or(Value::Null),
-    );
-    out.insert(
-        "czas_s".to_owned(),
-        wynik.get("czas_s").cloned().unwrap_or(Value::Null),
-    );
-    out.insert(
-        "dalej".to_owned(),
-        wynik.get("dalej").cloned().unwrap_or(Value::Null),
-    );
+    out.insert("sek".to_owned(), wynik.get("sek").cloned().unwrap_or(Value::Null));
+    out.insert("czasy".to_owned(), wynik.get("czasy").cloned().unwrap_or(Value::Null));
+    out.insert("czas_s".to_owned(), wynik.get("czas_s").cloned().unwrap_or(Value::Null));
+    out.insert("dalej".to_owned(), wynik.get("dalej").cloned().unwrap_or(Value::Null));
     println!("{}", fjson::dumps(&Value::Object(out), false, false, Some(1)));
     Ok(0)
 }
@@ -4113,10 +3588,7 @@ fn _znaki(s: &str) -> String {
 
 fn kilka_zdan(tekst: &str) -> bool {
     for m in RE_KILKA_ZDAN.captures_iter(tekst) {
-        let poprzednie = m
-            .get(1)
-            .map(|x| x.as_str().to_lowercase())
-            .unwrap_or_default();
+        let poprzednie = m.get(1).map(|x| x.as_str().to_lowercase()).unwrap_or_default();
         let poprzednie = poprzednie.trim_end_matches('.');
         if !SKROTY.contains(&poprzednie) && !RE_CYFRY.is_match(poprzednie) {
             return true;
@@ -4126,10 +3598,7 @@ fn kilka_zdan(tekst: &str) -> bool {
 }
 
 fn kontrola_tekstu(rozdzialy: &[Rozdzial]) -> Vec<String> {
-    let akapity: Vec<&Vec<Linia>> = rozdzialy
-        .iter()
-        .flat_map(|r| r.akapity.iter())
-        .collect();
+    let akapity: Vec<&Vec<Linia>> = rozdzialy.iter().flat_map(|r| r.akapity.iter()).collect();
     let mut out: Vec<String> = Vec::new();
     let Some(pierwsza) = akapity.first().and_then(|a| a.first()) else {
         return out;
@@ -4182,12 +3651,10 @@ fn kontrola_tekstu(rozdzialy: &[Rozdzial]) -> Vec<String> {
         for (i, r) in rozdzialy[..rozdzialy.len() - 1].iter().enumerate() {
             if let Some(ostatnie) = r.akapity.last().and_then(|a| a.last()) {
                 if !ostatnie.tekst.trim_end().ends_with('?') {
-                    let nazwa = format!("rozdział {}", i + 1)
-                        + if !r.tytul.is_empty() {
-                            format!(" „{}”", r.tytul)
-                        } else {
-                            String::new()
-                        };
+                    let mut nazwa = format!("rozdział {}", i + 1);
+                    if !r.tytul.is_empty() {
+                        nazwa.push_str(&format!(" „{}”", r.tytul));
+                    }
                     out.push(format!(
                         "wiersz {}: {nazwa} nie kończy się pytaniem, na które odpowiada następny (zasada 9)",
                         ostatnie.wiersz
@@ -4355,10 +3822,7 @@ fn do_czytania(
 ) -> (Vec<String>, Vec<(usize, usize, usize, usize)>, Vec<String>) {
     let mut klucze: Vec<(Vec<String>, Vec<String>, String)> = wymowa
         .iter()
-        .filter(|(k, v)| {
-            !system::py_strip(k.as_str()).is_empty()
-                && !system::py_strip(v.as_str()).is_empty()
-        })
+        .filter(|(k, v)| !system::py_strip(k.as_str()).is_empty() && !system::py_strip(v.as_str()).is_empty())
         .map(|(k, v)| {
             (
                 system::py_split(k).map(rdzen_tok).collect(),
@@ -4379,9 +3843,7 @@ fn do_czytania(
             if n == 0 || i + n > slowa.len() {
                 continue;
             }
-            let pasuje = (0..n).all(|k| {
-                rdzen_tok(&slowa[i + k]).as_str() == klucz[k].as_str()
-            });
+            let pasuje = (0..n).all(|k| rdzen_tok(&slowa[i + k]).as_str() == klucz[k].as_str());
             if !pasuje {
                 continue;
             }
@@ -4463,8 +3925,7 @@ fn czasy_tokenow(tokeny: &[String], slowa: &[Word]) -> Vec<(f64, f64, i64)> {
     let zn_t: Vec<String> = tokeny.iter().map(|t| _znaki(t)).collect();
     let suma_s: usize = zn_s.iter().map(|s| s.chars().count()).sum();
     let suma_t: usize = zn_t.iter().map(|s| s.chars().count()).sum();
-    let skala = (if suma_s == 0 { 1.0 } else { suma_s as f64 })
-        / (if suma_t == 0 { 1.0 } else { suma_t as f64 });
+    let skala = (if suma_s == 0 { 1.0 } else { suma_s as f64 }) / (if suma_t == 0 { 1.0 } else { suma_t as f64 });
     let mut granice: Vec<(usize, usize)> = Vec::with_capacity(zn_s.len());
     let mut poz = 0usize;
     for z in &zn_s {
@@ -4511,10 +3972,7 @@ fn cisza_z_logu(log_ffmpeg: &str, dlugosc: f64) -> (f64, f64) {
     if !starty.is_empty() && starty[0] <= 0.01 && !konce.is_empty() {
         od = konce[0];
     }
-    if !starty.is_empty()
-        && (konce.len() < starty.len()
-            || konce.last().copied().unwrap_or(0.0) >= dlugosc - 0.03)
-    {
+    if !starty.is_empty() && (konce.len() < starty.len() || konce.last().copied().unwrap_or(0.0) >= dlugosc - 0.03) {
         if !(starty.len() == 1 && starty[0] <= 0.01) {
             do_ = starty.last().copied().unwrap_or(do_);
         }
@@ -4621,11 +4079,7 @@ fn uloz_os(
         } else {
             Vec::new()
         };
-        let mapa: &[(usize, usize, usize, usize)] = if ln.mapa.is_empty() {
-            &mapa_default
-        } else {
-            &ln.mapa
-        };
+        let mapa: &[(usize, usize, usize, usize)] = if ln.mapa.is_empty() { &mapa_default } else { &ln.mapa };
         let mut tok: Vec<(f64, f64)> = Vec::with_capacity(mapa.len());
         for (a, b, czesc, ile) in mapa.iter() {
             let ta = tts_czasy
@@ -4648,11 +4102,7 @@ fn uloz_os(
         }
         let przytnij = |x: f64| edytor::zaokraglij((x + przes).max(start).min(koniec), 3);
         for (nazwa, i) in &ln.chwile {
-            let val = if *i < tok.len() {
-                przytnij(tok[*i].0)
-            } else {
-                koniec
-            };
+            let val = if *i < tok.len() { przytnij(tok[*i].0) } else { koniec };
             chwile.insert(nazwa.clone(), num_f64(val));
         }
         let mut slowa_zd: Vec<Word> = Vec::new();
@@ -4669,11 +4119,7 @@ fn uloz_os(
             let a = slowo.trim_matches(|c| ZNAKI_BRZEGU.contains(c));
             let b = a.trim_end_matches(|c| ",.;:…".contains(c));
             let c = b.trim_matches(|c| ZNAKI_BRZEGU.contains(c));
-            let tekst = if c.is_empty() {
-                slowo.clone()
-            } else {
-                c.to_owned()
-            };
+            let tekst = if c.is_empty() { slowo.clone() } else { c.to_owned() };
             slowa_zd.push(Word {
                 start: przytnij(*t0),
                 end: przytnij(*t1),
@@ -4694,14 +4140,8 @@ fn uloz_os(
             .collect();
         let mut z = Map::new();
         z.insert("id".to_owned(), Value::String(ln.id.clone()));
-        z.insert(
-            "ujecie".to_owned(),
-            Value::String(format!("u{}", ln.ujecie)),
-        );
-        z.insert(
-            "rozdzial".to_owned(),
-            Value::String(format!("r{}", ln.rozdzial)),
-        );
+        z.insert("ujecie".to_owned(), Value::String(format!("u{}", ln.ujecie)));
+        z.insert("rozdzial".to_owned(), Value::String(format!("r{}", ln.rozdzial)));
         z.insert("wiersz".to_owned(), num_i(ln.wiersz));
         z.insert("tekst".to_owned(), Value::String(ln.tekst.clone()));
         z.insert("start".to_owned(), num_f64(start));
@@ -4716,11 +4156,7 @@ fn uloz_os(
     let mut ujecia: Vec<Map<String, Value>> = Vec::new();
     for z in &zdania {
         let zo = jako_obiekt(z)?;
-        let u_id = zo
-            .get("ujecie")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let u_id = zo.get("ujecie").and_then(Value::as_str).unwrap_or("").to_owned();
         let nowe = match ujecia.last() {
             Some(last) => last.get("id").and_then(Value::as_str) != Some(u_id.as_str()),
             None => true,
@@ -4733,10 +4169,7 @@ fn uloz_os(
                 "rozdzial".to_owned(),
                 zo.get("rozdzial").cloned().unwrap_or(Value::Null),
             );
-            u.insert(
-                "mowa_start".to_owned(),
-                zo.get("start").cloned().unwrap_or(Value::Null),
-            );
+            u.insert("mowa_start".to_owned(), zo.get("start").cloned().unwrap_or(Value::Null));
             u.insert("zdania".to_owned(), Value::Array(Vec::new()));
             ujecia.push(u);
         }
@@ -4752,10 +4185,7 @@ fn uloz_os(
     }
     for i in 0..ujecia.len() {
         let start = if i > 0 {
-            ujecia[i - 1]
-                .get("koniec")
-                .and_then(Value::as_f64)
-                .unwrap_or(0.0)
+            ujecia[i - 1].get("koniec").and_then(Value::as_f64).unwrap_or(0.0)
         } else {
             0.0
         };
@@ -4764,27 +4194,14 @@ fn uloz_os(
         } else {
             None
         };
-        let mowa_koniec = ujecia[i]
-            .get("mowa_koniec")
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0);
+        let mowa_koniec = ujecia[i].get("mowa_koniec").and_then(Value::as_f64).unwrap_or(0.0);
         let koniec = match nast {
-            Some(n) => edytor::zaokraglij(
-                n - CIECIE_PRZED.min((n - mowa_koniec) / 3.0),
-                3,
-            ),
+            Some(n) => edytor::zaokraglij(n - CIECIE_PRZED.min((n - mowa_koniec) / 3.0), 3),
             None => dlugosc,
         };
         let sek = edytor::zaokraglij(koniec - start, 3);
-        let id = ujecia[i]
-            .get("id")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
-        let mowa_start = ujecia[i]
-            .get("mowa_start")
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0);
+        let id = ujecia[i].get("id").and_then(Value::as_str).unwrap_or("").to_owned();
+        let mowa_start = ujecia[i].get("mowa_start").and_then(Value::as_f64).unwrap_or(0.0);
         let u = &mut ujecia[i];
         u.insert("start".to_owned(), num_f64(start));
         u.insert("koniec".to_owned(), num_f64(koniec));
@@ -4800,27 +4217,19 @@ fn uloz_os(
         let rid = format!("r{ri}");
         let pasujace: Vec<&Map<String, Value>> = ujecia
             .iter()
-            .filter(|u| {
-                u.get("rozdzial").and_then(Value::as_str) == Some(rid.as_str())
-            })
+            .filter(|u| u.get("rozdzial").and_then(Value::as_str) == Some(rid.as_str()))
             .collect();
         if let (Some(first), Some(last)) = (pasujace.first(), pasujace.last()) {
             let start = first.get("start").and_then(Value::as_f64).unwrap_or(0.0);
             let koniec = last.get("koniec").and_then(Value::as_f64).unwrap_or(0.0);
-            let ids: Vec<Value> = pasujace
-                .iter()
-                .filter_map(|u| u.get("id").cloned())
-                .collect();
+            let ids: Vec<Value> = pasujace.iter().filter_map(|u| u.get("id").cloned()).collect();
             let mut o = Map::new();
             o.insert("id".to_owned(), Value::String(rid.clone()));
             o.insert("nr".to_owned(), num_i(ri as i64));
             o.insert("tytul".to_owned(), Value::String(r.tytul.clone()));
             o.insert("start".to_owned(), num_f64(start));
             o.insert("koniec".to_owned(), num_f64(koniec));
-            o.insert(
-                "sek".to_owned(),
-                num_f64(edytor::zaokraglij(koniec - start, 3)),
-            );
+            o.insert("sek".to_owned(), num_f64(edytor::zaokraglij(koniec - start, 3)));
             o.insert("ujecia".to_owned(), Value::Array(ids));
             rozdz_out.push(Value::Object(o));
             chwile.insert(rid.clone(), num_f64(start));
@@ -4854,10 +4263,7 @@ fn uloz_os(
         .iter()
         .map(|ln| {
             let mut m = Map::new();
-            m.insert(
-                "start".to_owned(),
-                num_f64(dane_f64(ln.get("start"))),
-            );
+            m.insert("start".to_owned(), num_f64(dane_f64(ln.get("start"))));
             m.insert("koniec".to_owned(), num_f64(dane_f64(ln.get("end"))));
             m.insert(
                 "tekst".to_owned(),
@@ -4904,10 +4310,7 @@ fn tempo_narracji(os_: &Value) -> f64 {
     if zdania.is_empty() {
         return 0.0;
     }
-    let start = zdania[0]
-        .get("start")
-        .and_then(Value::as_f64)
-        .unwrap_or(0.0);
+    let start = zdania[0].get("start").and_then(Value::as_f64).unwrap_or(0.0);
     let koniec = zdania[zdania.len() - 1]
         .get("koniec")
         .and_then(Value::as_f64)
@@ -4989,12 +4392,7 @@ fn kontrola_osi(os_: &Value, cel: Option<(f64, f64)>) -> Vec<String> {
     out
 }
 
-fn zloz_lektor(
-    mowy_pliki: &[PathBuf],
-    kawalki: &[Kawalek],
-    dlugosc: f64,
-    out: &Path,
-) -> Result<(), BladSkryptu> {
+fn zloz_lektor(mowy_pliki: &[PathBuf], kawalki: &[Kawalek], dlugosc: f64, out: &Path) -> Result<(), BladSkryptu> {
     let dl = edytor::zaokraglij_do_int(dlugosc * SR_LEKTORA).max(0) as usize;
     let mut bufor: Vec<i16> = vec![0i16; dl];
     for (plik, k) in mowy_pliki.iter().zip(kawalki.iter()) {
@@ -5100,10 +4498,7 @@ fn ostatnie_znaki(tekst: &str, ile: usize) -> String {
 }
 
 fn _pauzy(spec: Option<&str>) -> Result<Vec<(String, f64)>, BladSkryptu> {
-    let mut p: Vec<(String, f64)> = PAUZY_DOMYSLNE
-        .iter()
-        .map(|(k, v)| ((*k).to_owned(), *v))
-        .collect();
+    let mut p: Vec<(String, f64)> = PAUZY_DOMYSLNE.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect();
     for part in spec.unwrap_or("").split(',').filter(|s| !s.is_empty()) {
         let (k, v) = match part.split_once('=') {
             Some((a, b)) => (a, b),
@@ -5111,11 +4506,7 @@ fn _pauzy(spec: Option<&str>) -> Result<Vec<(String, f64)>, BladSkryptu> {
         };
         let k_s = system::py_strip(k);
         if !p.iter().any(|(pk, _)| pk.as_str() == k_s) {
-            let nazwy = PAUZY_DOMYSLNE
-                .iter()
-                .map(|(k, _)| *k)
-                .collect::<Vec<_>>()
-                .join(", ");
+            let nazwy = PAUZY_DOMYSLNE.iter().map(|(k, _)| *k).collect::<Vec<_>>().join(", ");
             return Err(BladSkryptu::SystemExit(format!(
                 "--pauzy: nieznany rodzaj {} ({nazwy})",
                 system::repr_napisu(k_s)
@@ -5150,11 +4541,7 @@ fn fakty_i_wymowa(
     let fakty: Option<Value> = match sciezka_fakty {
         Some(p) => {
             let v = czytaj_json(p)?;
-            if matches!(v, Value::Null) {
-                None
-            } else {
-                Some(v)
-            }
+            if matches!(v, Value::Null) { None } else { Some(v) }
         }
         None => None,
     };
@@ -5166,10 +4553,7 @@ fn fakty_i_wymowa(
             inne => {
                 return Err(traceback(
                     "AttributeError",
-                    format!(
-                        "'{}' object has no attribute 'get'",
-                        fjson::typ_pythona(inne)
-                    ),
+                    format!("'{}' object has no attribute 'get'", fjson::typ_pythona(inne)),
                 ));
             }
         };
@@ -5178,9 +4562,7 @@ fn fakty_i_wymowa(
                 if let Some(arr) = sl.as_array() {
                     for t in arr {
                         if let Value::Object(tm) = t {
-                            if let (Some(tv), Some(wv)) =
-                                (tm.get("termin"), tm.get("wymowa"))
-                            {
+                            if let (Some(tv), Some(wv)) = (tm.get("termin"), tm.get("wymowa")) {
                                 if fjson::prawdziwa(tv) && fjson::prawdziwa(wv) {
                                     let k = fjson::tekst_pythona(tv);
                                     let v = fjson::tekst_pythona(wv);
@@ -5192,10 +4574,7 @@ fn fakty_i_wymowa(
                 } else if !matches!(sl, Value::String(_) | Value::Object(_)) {
                     return Err(traceback(
                         "TypeError",
-                        format!(
-                            "'{}' object is not iterable",
-                            fjson::typ_pythona(sl)
-                        ),
+                        format!("'{}' object is not iterable", fjson::typ_pythona(sl)),
                     ));
                 }
             }
@@ -5206,10 +4585,7 @@ fn fakty_i_wymowa(
         let obj = val.as_object().ok_or_else(|| {
             traceback(
                 "AttributeError",
-                format!(
-                    "'{}' object has no attribute 'items'",
-                    fjson::typ_pythona(&val)
-                ),
+                format!("'{}' object has no attribute 'items'", fjson::typ_pythona(&val)),
             )
         })?;
         for (k, v) in obj {
@@ -5219,17 +4595,11 @@ fn fakty_i_wymowa(
     Ok((fakty, wymowa))
 }
 
-fn kontrola_liczb(
-    linie: &[LiniaNarracji],
-    fakty: &Value,
-) -> Result<(Vec<String>, Vec<String>), BladSkryptu> {
+fn kontrola_liczb(linie: &[LiniaNarracji], fakty: &Value) -> Result<(Vec<String>, Vec<String>), BladSkryptu> {
     if !matches!(fakty, Value::Object(_)) {
         return Err(traceback(
             "AttributeError",
-            format!(
-                "'{}' object has no attribute 'items'",
-                fjson::typ_pythona(fakty)
-            ),
+            format!("'{}' object has no attribute 'items'", fjson::typ_pythona(fakty)),
         ));
     }
     let (pewne, niepewne) = wideo_lib::liczby_faktow(fakty);
@@ -5260,16 +4630,11 @@ fn cmd_narration(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     let mut narr = parse_narracja(&tekst);
     let zrodlo_abs = edytor::resolve_sciezki(&zrodlo);
     let zrodlo_rodzic = rodzic_zwykly(&zrodlo_abs);
-    let sciezka_fakty: Option<PathBuf> = match pole_tekst_opt(pola, "fakty")
-        .filter(|s| !s.is_empty())
-    {
+    let sciezka_fakty: Option<PathBuf> = match pole_tekst_opt(pola, "fakty").filter(|s| !s.is_empty()) {
         Some(f) => Some(sciezka(&f)),
         None => wideo_lib::znajdz_fakty(std::iter::once(zrodlo_rodzic)),
     };
-    let (fakty, wymowa) = fakty_i_wymowa(
-        sciezka_fakty.as_deref(),
-        pole_tekst_opt(pola, "wymowa").as_deref(),
-    )?;
+    let (fakty, wymowa) = fakty_i_wymowa(sciezka_fakty.as_deref(), pole_tekst_opt(pola, "wymowa").as_deref())?;
     let linie = if narr.bledy.is_empty() {
         linie_narracji(&narr, &wymowa)
     } else {
@@ -5283,18 +4648,11 @@ fn cmd_narration(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     let pauzy = _pauzy(pole_tekst_opt(pola, "pauzy").as_deref())?;
     let cel = _cel(pole_tekst_opt(pola, "cel").as_deref())?;
     let slow: usize = linie.iter().map(|ln| ln.tts_slowa.len()).sum();
-    let suma_pauz: f64 = linie
-        .iter()
-        .map(|ln| pauza_val(&pauzy, &ln.pauza))
-        .sum();
+    let suma_pauz: f64 = linie.iter().map(|ln| pauza_val(&pauzy, &ln.pauza)).sum();
     let szac = slow as f64 / WORDS_PER_SEC + suma_pauz + pauza_val(&pauzy, "koniec");
-    let glos = pole_tekst_opt(pola, "glos")
-        .unwrap_or_else(|| wideo_lib::DEFAULT_VOICE.to_owned());
+    let glos = pole_tekst_opt(pola, "glos").unwrap_or_else(|| wideo_lib::DEFAULT_VOICE.to_owned());
     let tempo = pole_tekst_opt(pola, "tempo").unwrap_or_else(|| "+0%".to_owned());
-    let mut wymowa_uzyta: Vec<String> = linie
-        .iter()
-        .flat_map(|ln| ln.wymowa.iter().cloned())
-        .collect();
+    let mut wymowa_uzyta: Vec<String> = linie.iter().flat_map(|ln| ln.wymowa.iter().cloned()).collect();
     wymowa_uzyta.sort();
     wymowa_uzyta.dedup();
     let mut raport = Map::new();
@@ -5308,10 +4666,7 @@ fn cmd_narration(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     );
     let ujecia_unik: HashSet<usize> = linie.iter().map(|ln| ln.ujecie).collect();
     raport.insert("ujecia".to_owned(), num_i(ujecia_unik.len() as i64));
-    raport.insert(
-        "rozdzialy".to_owned(),
-        num_i(narr.rozdzialy.len() as i64),
-    );
+    raport.insert("rozdzialy".to_owned(), num_i(narr.rozdzialy.len() as i64));
     raport.insert(
         "fakty".to_owned(),
         sciezka_fakty
@@ -5364,8 +4719,7 @@ fn cmd_narration(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         });
     }
     let mut os = uloz_os(&linie, &mowy, &pauzy, &narr.rozdzialy)?;
-    let out_s = pole_tekst_opt(pola, "o")
-        .unwrap_or_else(|| "out/wideo/src/lektor.wav".to_owned());
+    let out_s = pole_tekst_opt(pola, "o").unwrap_or_else(|| "out/wideo/src/lektor.wav".to_owned());
     let out = sciezka(&out_s);
     utworz_rodzica(&out)?;
     let pliki_mowy: Vec<PathBuf> = mowy_tts.iter().map(|sp| sp.audio.clone()).collect();
@@ -5402,14 +4756,8 @@ fn cmd_narration(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     zapisz_tekst(&srt, &srt_txt)?;
     let mut os_json = Map::new();
     os_json.insert("wersja".to_owned(), num_i(1));
-    os_json.insert(
-        "zrodlo".to_owned(),
-        Value::String(edytor::as_posix(&zrodlo)),
-    );
-    os_json.insert(
-        "lektor".to_owned(),
-        Value::String(edytor::as_posix(&out)),
-    );
+    os_json.insert("zrodlo".to_owned(), Value::String(edytor::as_posix(&zrodlo)));
+    os_json.insert("lektor".to_owned(), Value::String(edytor::as_posix(&out)));
     os_json.insert("glos".to_owned(), Value::String(glos.clone()));
     os_json.insert("tempo".to_owned(), Value::String(tempo.clone()));
     os_json.insert("dlugosc".to_owned(), num_f64(os.dlugosc));
@@ -5433,18 +4781,9 @@ fn cmd_narration(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     raport.insert("mowa_s".to_owned(), num_f64(os.mowa_s));
     raport.insert("tempo_slow_s".to_owned(), round_f64(tempo_n, 2));
     let mut pliki = Map::new();
-    pliki.insert(
-        "lektor".to_owned(),
-        Value::String(edytor::as_posix(&out)),
-    );
-    pliki.insert(
-        "os_czasu".to_owned(),
-        Value::String(edytor::as_posix(&sciezka_os)),
-    );
-    pliki.insert(
-        "slowa".to_owned(),
-        Value::String(edytor::as_posix(&slowa_json)),
-    );
+    pliki.insert("lektor".to_owned(), Value::String(edytor::as_posix(&out)));
+    pliki.insert("os_czasu".to_owned(), Value::String(edytor::as_posix(&sciezka_os)));
+    pliki.insert("slowa".to_owned(), Value::String(edytor::as_posix(&slowa_json)));
     pliki.insert("srt".to_owned(), Value::String(edytor::as_posix(&srt)));
     raport.insert("pliki".to_owned(), Value::Object(pliki));
     raport.insert(
@@ -5462,26 +4801,18 @@ fn cmd_narration(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
 // ------------------------------------------------------------------ lektor, głosy, cache
 
 fn cmd_voice(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
-    let text: Option<String> = if let Some(plik_s) =
-        pole_tekst_opt(pola, "plik").filter(|s| !s.is_empty())
-    {
+    let text: Option<String> = if let Some(plik_s) = pole_tekst_opt(pola, "plik").filter(|s| !s.is_empty()) {
         Some(czytaj_tekst(&sciezka(&plik_s))?)
     } else {
         pola.get("tekst").and_then(Value::as_str).map(str::to_owned)
     };
     let Some(text) = text.filter(|s| !s.is_empty()) else {
-        return Err(BladSkryptu::SystemExit(
-            "Podaj tekst albo --plik".to_owned(),
-        ));
+        return Err(BladSkryptu::SystemExit("Podaj tekst albo --plik".to_owned()));
     };
-    let glos = pole_tekst_opt(pola, "glos")
-        .unwrap_or_else(|| wideo_lib::DEFAULT_VOICE.to_owned());
+    let glos = pole_tekst_opt(pola, "glos").unwrap_or_else(|| wideo_lib::DEFAULT_VOICE.to_owned());
     let tempo = pole_tekst_opt(pola, "tempo").unwrap_or_else(|| "+0%".to_owned());
     let mut item = Map::new();
-    item.insert(
-        "text".to_owned(),
-        Value::String(system::py_strip(&text).to_owned()),
-    );
+    item.insert("text".to_owned(), Value::String(system::py_strip(&text).to_owned()));
     item.insert("voice".to_owned(), Value::String(glos));
     item.insert("rate".to_owned(), Value::String(tempo));
     let sp_list = wideo_lib::speak_many(&[Value::Object(item)], 4).map_err(blad_ff)?;
@@ -5507,20 +4838,11 @@ fn cmd_voice(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         .collect();
     zapisz_json(&slowa_json, &Value::Array(words))?;
     let mut wynik = Map::new();
-    wynik.insert(
-        "plik".to_owned(),
-        Value::String(edytor::as_posix(&out)),
-    );
+    wynik.insert("plik".to_owned(), Value::String(edytor::as_posix(&out)));
     wynik.insert("sek".to_owned(), round_f64(sp.duration, 2));
     wynik.insert("slowa".to_owned(), num_i(sp.words.len() as i64));
-    wynik.insert(
-        "slowa_json".to_owned(),
-        Value::String(edytor::as_posix(&slowa_json)),
-    );
-    println!(
-        "{}",
-        fjson::dumps(&Value::Object(wynik), false, false, None)
-    );
+    wynik.insert("slowa_json".to_owned(), Value::String(edytor::as_posix(&slowa_json)));
+    println!("{}", fjson::dumps(&Value::Object(wynik), false, false, None));
     Ok(0)
 }
 
@@ -5587,11 +4909,7 @@ fn cmd_cache(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     let starsze_niz = pole_f64_opt(pola, "starsze_niz");
     let mut wszystkie: Vec<PathBuf> = Vec::new();
     zbierz_wszystkie(&root, &mut wszystkie);
-    let mut pliki: Vec<PathBuf> = wszystkie
-        .iter()
-        .filter(|p| p.is_file())
-        .cloned()
-        .collect();
+    let mut pliki: Vec<PathBuf> = wszystkie.iter().filter(|p| p.is_file()).cloned().collect();
     pliki.sort_by(|a, b| edytor::tekst_sciezki(a).cmp(&edytor::tekst_sciezki(b)));
     let mut total: u64 = 0;
     let mut removed: u64 = 0;
@@ -5613,11 +4931,7 @@ fn cmd_cache(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         }
         total += size;
     }
-    let mut katalogi: Vec<PathBuf> = wszystkie
-        .iter()
-        .filter(|p| p.is_dir())
-        .cloned()
-        .collect();
+    let mut katalogi: Vec<PathBuf> = wszystkie.iter().filter(|p| p.is_dir()).cloned().collect();
     katalogi.sort_by(|a, b| b.components().count().cmp(&a.components().count()));
     for d in katalogi {
         let mut rd = fs::read_dir(&d).map_err(|e| BladSkryptu::from(Blad::systemu(e, &d)))?;
@@ -5626,18 +4940,9 @@ fn cmd_cache(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         }
     }
     let mut out = Map::new();
-    out.insert(
-        "cache".to_owned(),
-        Value::String(edytor::as_posix(&root)),
-    );
-    out.insert(
-        "mb".to_owned(),
-        round_f64(total as f64 / 1048576.0, 1),
-    );
-    out.insert(
-        "usuniete_mb".to_owned(),
-        round_f64(removed as f64 / 1048576.0, 1),
-    );
+    out.insert("cache".to_owned(), Value::String(edytor::as_posix(&root)));
+    out.insert("mb".to_owned(), round_f64(total as f64 / 1048576.0, 1));
+    out.insert("usuniete_mb".to_owned(), round_f64(removed as f64 / 1048576.0, 1));
     println!("{}", fjson::dumps(&Value::Object(out), false, false, None));
     Ok(0)
 }
@@ -5650,11 +4955,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         Ok(WynikSkryptu::Wyjscie(kod)) => return Ok(kod),
         Err(blad) => return Err(blad.into()),
     };
-    let cmd = pola
-        .get("cmd")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
+    let cmd = pola.get("cmd").and_then(Value::as_str).unwrap_or("").to_owned();
     let wynik = match cmd.as_str() {
         "render" => cmd_render(&pola),
         "sprawdz" => cmd_check(&pola),
