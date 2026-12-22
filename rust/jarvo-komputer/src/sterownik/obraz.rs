@@ -31,7 +31,7 @@ fn zamaz_prostokaty_png_kolor(
     prostokaty: &[(i64, i64, i64, i64)],
     kolor: (u8, u8, u8),
 ) -> Option<Vec<u8>> {
-    if dane.len() < 8 || &dane[..8] != b"\x89PNG\r\n\x1a\n" {
+    if dane.len() < 8 || !dane.starts_with(b"\x89PNG\r\n\x1a\n") {
         return None;
     }
     let mut ihdr: Option<&[u8]> = None;
@@ -47,11 +47,11 @@ fn zamaz_prostokaty_png_kolor(
         }
         let tresc = &dane[pos + 8..koniec];
         pos = koniec + 4;
-        if typ == b"IHDR" {
+        if typ == &b"IHDR"[..] {
             ihdr = Some(tresc);
-        } else if typ == b"IDAT" {
+        } else if typ == &b"IDAT"[..] {
             idaty.push(tresc);
-        } else if typ == b"IEND" {
+        } else if typ == &b"IEND"[..] {
             break;
         }
     }
@@ -192,7 +192,7 @@ fn zamaz_prostokaty_png_kolor(
 }
 
 pub(crate) fn rozmiar_png(dane: &[u8]) -> (i64, i64) {
-    if dane.len() >= 24 && &dane[..8] == b"\x89PNG\r\n\x1a\n" {
+    if dane.len() >= 24 && dane.starts_with(b"\x89PNG\r\n\x1a\n") {
         let szer = u32::from_be_bytes([dane[16], dane[17], dane[18], dane[19]]);
         let wys = u32::from_be_bytes([dane[20], dane[21], dane[22], dane[23]]);
         return (i64::from(szer), i64::from(wys));
