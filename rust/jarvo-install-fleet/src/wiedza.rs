@@ -2,7 +2,7 @@
 //! profili. Korzysta z publicznych modułów `jarvo-wiedza-cli` (`skarbiec`, `indeks`, `wektory`) oraz z przeniesionych
 //! tu modułów prywatnych tamtej skrzyni (`lint`, `pamiec`).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -30,6 +30,8 @@ use jarvo_skarbiec::wektory::KlientWektorow;
 
 use crate::json_python;
 
+use jarvo_build::mapa;
+
 const FOLDERY_DODATKOWE: [&str; 7] = [
     "zrodla/rozmowy",
     "zrodla/karty",
@@ -46,6 +48,11 @@ static MARKA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[a-z0-9][a-z0
 static TYTUL_HUB_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^(# .+\n\n)\*\*(.+)\*\*$").expect("TYTUL_HUB_RE"));
 static NAGLOWEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(#{1,5}) ").expect("NAGLOWEK_RE"));
+static HUB_LINIA_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?m)^(- hub: )\[\[([^\]\|#]+)(#[^\]\|]*)?(?:\|([^\]]*))?\]\][ \t]*$").expect("HUB_LINIA_RE")
+});
+static POWIAZANE_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^## Powiązane[ \t]*\n").expect("POWIAZANE_RE"));
 
 const NOTATKI_TOZSAMOSCI: [(&str, &str, &str, &str, &str); 3] = [
     (
@@ -694,14 +701,153 @@ fn nazwy_agenta(agent: &str, meta: &Map<String, Value>) -> (String, String, Stri
     (hub, k, s)
 }
 
+fn sciezki_jarva(sk: &Skarbiec, profil: Option<&Path>) -> Vec<(String, String)> {
+    let dane = sk.root.parent().unwrap_or(sk.root.as_path());
+    let mut kandydaci: Vec<(&str, PathBuf)> = vec![
+        ("dane Jarva", dane.to_path_buf()),
+        ("skarbiec", sk.root.clone()),
+        ("misje", dane.join("missions")),
+        ("robocze", dane.join("workspaces")),
+        ("od właściciela", dane.join("inbox")),
+        ("stan (indeks, rozmowy panelu, raporty)", sk.stan.clone()),
+    ];
+    if let Some(p) = profil {
+        kandydaci.push(("mój profil", p.to_path_buf()));
+        kandydaci.push(("pamięć (MEMORY.md, USER.md)", p.join("memories")));
+        kandydaci.push(("skrypty", p.join("scripts")));
+        kandydaci.push(("rutyny (jobs.json, raporty)", p.join("cron")));
+    }
+    kandydaci
+        .into_iter()
+        .filter(|(_, p)| p.is_dir())
+        .map(|(k, p)| (k.to_owned(), skarbiec::as_posix(&p)))
+        .collect()
+}
+
+fn zasiej_mape(
+    sk: &Skarbiec,
+    katalog: Option<&Path>,
+    fleet: Option<&Map<String, Value>>,
+    profile: Option<&Path>,
+    agenci_meta: Option<&Map<String, Value>>,
+) -> Result<bool, Blad> {
+    let Some(katalog) = katalog.filter(|k| k.join("MAPA.md").is_file()) else {
+        return Ok(false);
+    };
+    let repo = czytaj_tekst_zastepczo(&katalog.join("MAPA.md"))?;
+    let nakl_path = katalog.join("MAPA-nakladka.md");
+    let nakl = if nakl_path.is_file() {
+        czytaj_tekst_zastepczo(&nakl_path)?
+    } else {
+        String::new()
+    };
+    let mut agenci: Vec<Map<String, Value>> = Vec::new();
+    if let Some(fleet) = fleet
+        && let Some(Value::Array(lista)) = fleet.get("agents")
+    {
+        for a in lista {
+            if let Some(obj) = a.as_object() {
+                let mut kopia = obj.clone();
+                let name = obj.get("name").and_then(Value::as_str).unwrap_or("");
+                let hub = agenci_meta
+                    .and_then(|m| m.get(name))
+                    .and_then(Value::as_object)
+                    .and_then(|m| m.get("hub"))
+                    .cloned()
+                    .unwrap_or_else(|| Value::String(String::new()));
+                kopia.insert("hub".to_owned(), hub);
+                agenci.push(kopia);
+            }
+        }
+    }
+    let profil = profile.map(|p| p.join(PROFIL_TOZSAMOSCI));
+    let cron = match profile {
+        Some(p) if p.is_dir() => mapa::zadania_cron_profili(p),
+        _ => Vec::new(),
+    };
+    let arsenal = if sk.istnieje("fleet/arsenal")? {
+        czytaj_tekst_zastepczo(&sk.plik("fleet/arsenal")?)?
+    } else {
+        String::new()
+    };
+    let d = dzis();
+    let mut generowane: BTreeMap<String, String> = BTreeMap::new();
+    generowane.insert("agenci".to_owned(), mapa::render_agenci(&agenci));
+    generowane.insert("skille".to_owned(), mapa::render_skille(&agenci));
+    generowane.insert("arsenal".to_owned(), mapa::render_arsenal(&arsenal));
+    let profil_dir = profil.as_deref().filter(|p| p.is_dir());
+    generowane.insert(
+        "sciezki".to_owned(),
+        mapa::render_sciezki(&sciezki_jarva(sk, profil_dir), false),
+    );
+    let timery = mapa::timery_systemd(None);
+    generowane.insert(
+        "harmonogram".to_owned(),
+        mapa::render_harmonogram(&cron, Some(timery.as_slice()), false),
+    );
+    let mut zrodla: BTreeMap<String, String> = BTreeMap::new();
+    zrodla.insert("agenci".to_owned(), format!("fleet.yaml, {d}"));
+    zrodla.insert("skille".to_owned(), format!("fleet.yaml i skille profili, {d}"));
+    zrodla.insert("arsenal".to_owned(), format!("`fleet/arsenal`, {d}"));
+    zrodla.insert("sciezki".to_owned(), format!("tej instalacji, {d}"));
+    zrodla.insert(
+        "harmonogram".to_owned(),
+        format!("rutyn Hermesa (cron/jobs.json) i timerów systemd, {d}"),
+    );
+    let daty: Map<String, Value> = match przenosne::czytaj_tekst(&katalog.join("zrodla.json"), Kodowanie::Utf8, 10) {
+        Ok(t) => match json_python::parsuj(&t) {
+            Ok(Value::Object(m)) => m,
+            _ => Map::new(),
+        },
+        Err(_) => Map::new(),
+    };
+    let mut zmiany: Vec<String> = Vec::new();
+    for nazwa in ["MAPA.md", "MAPA-nakladka.md"] {
+        let zmiana = daty
+            .get(nazwa)
+            .and_then(Value::as_object)
+            .and_then(|m| m.get("zmieniono"))
+            .filter(|v| prawdziwa(*v))
+            .map(tekst_pythona)
+            .unwrap_or_default();
+        zmiany.push(zmiana);
+    }
+    let mut daty_zmian: Vec<String> = zmiany.into_iter().filter(|z| DATA_RE.is_match(z)).collect();
+    let zmieniono = if daty_zmian.is_empty() {
+        data_pliku(&katalog.join("MAPA.md"))
+    } else {
+        daty_zmian.sort();
+        daty_zmian.pop().unwrap_or_default()
+    };
+    let hub_jarvo = hub_folder(TOZSAMOSC).map(|(h, _)| h).unwrap_or("_hub-jarvo");
+    let body = format!(
+        "{}\n## Powiązane\n- hub: [[{TOZSAMOSC}/{hub_jarvo}|Jarvo]]\n",
+        mapa::notatka(&repo, Some(nakl.as_str()), &generowane, Some(&zrodla), mapa::TYTUL)
+    );
+    wiedza_pamiec::zapisz_tozsamosc(
+        sk,
+        "jarvo/jak działa jarvo",
+        &body,
+        &zmieniono,
+        "profiles/jarvo/MAPA.md",
+        "repo",
+        "",
+        true,
+        "",
+    )
+}
+
 fn zasiej_tozsamosc_agentow(
     sk: &Skarbiec,
     katalog: Option<&Path>,
+    profile: Option<&Path>,
     agenci_meta: &Map<String, Value>,
 ) -> Result<usize, Blad> {
     let Some(baza) = katalog.map(|k| k.join("agenci")).filter(|p| p.is_dir()) else {
         return Ok(0);
     };
+    let profile_dir = profile.filter(|p| p.is_dir());
+    let cron = profile_dir.map(mapa::zadania_cron_profili).unwrap_or_default();
     let mut out = 0usize;
     let mut katalogi: Vec<PathBuf> = Vec::new();
     if let Ok(czy) = fs::read_dir(&baza) {
@@ -768,139 +914,513 @@ fn zasiej_tozsamosc_agentow(
                 out += 1;
             }
         }
+        if !kat.join("MAPA.md").is_file() {
+            continue;
+        }
+        let nakl_path = kat.join("MAPA-nakladka.md");
+        let nakl = if nakl_path.is_file() {
+            czytaj_tekst_zastepczo(&nakl_path)?
+        } else {
+            String::new()
+        };
+        let profil = profile_dir.map(|p| p.join(&agent)).filter(|p| p.is_dir());
+        let d = dzis();
+        let mut generowane: BTreeMap<String, String> = BTreeMap::new();
+        generowane.insert(
+            "sciezki".to_owned(),
+            mapa::render_sciezki(&sciezki_jarva(sk, profil.as_deref()), false),
+        );
+        let cron_agenta: Vec<Map<String, Value>> = cron
+            .iter()
+            .filter(|z| z.get("agent").and_then(Value::as_str) == Some(agent.as_str()))
+            .cloned()
+            .collect();
+        generowane.insert(
+            "harmonogram".to_owned(),
+            mapa::render_harmonogram(&cron_agenta, None, false),
+        );
+        let mut zrodla: BTreeMap<String, String> = BTreeMap::new();
+        zrodla.insert("sciezki".to_owned(), format!("tej instalacji, {d}"));
+        zrodla.insert("harmonogram".to_owned(), format!("rutyn Hermesa (cron/jobs.json), {d}"));
+        let info = daty.get("MAPA.md").and_then(Value::as_object);
+        let zmieniono_info = info
+            .and_then(|m| m.get("zmieniono"))
+            .filter(|v| prawdziwa(*v))
+            .map(tekst_pythona)
+            .unwrap_or_default();
+        let zmieniono = if DATA_RE.is_match(&zmieniono_info) {
+            zmieniono_info
+        } else {
+            data_pliku(&kat.join("MAPA.md"))
+        };
+        let plik = info
+            .and_then(|m| m.get("plik"))
+            .filter(|v| prawdziwa(*v))
+            .map(tekst_pythona)
+            .unwrap_or_else(|| format!("profiles/{agent}/MAPA.md"));
+        let repo = czytaj_tekst_zastepczo(&kat.join("MAPA.md"))?;
+        let tytul = format!("{s} od A do Z");
+        let body = format!(
+            "{}{powiazane}",
+            mapa::notatka(&repo, Some(nakl.as_str()), &generowane, Some(&zrodla), &tytul)
+        );
+        let rel = format!("{folder}/jak działa {k}");
+        if wiedza_pamiec::zapisz_tozsamosc(sk, &rel, &body, &zmieniono, &plik, "repo", "", true, "")? {
+            out += 1;
+        }
     }
     Ok(out)
 }
 
-fn archiwizuj(sk: &Skarbiec, sciezki: &[String], powod: &str) -> Result<(), Blad> {
-    let dzis_s = dzis();
-    let mut mapa: Vec<(String, String)> = Vec::new();
-    for sciezka in sciezki {
-        let src = sk.root.join(sciezka);
-        let dst_rel = format!("{ARCHIWUM}/{sciezka}");
-        if src.is_dir() {
-            let mut pliki = Vec::new();
-            zbierz_wszystkie_pliki(&src, &src, &mut pliki)?;
-            pliki.sort();
-            for rel_wew in pliki {
-                let p_src = src.join(&rel_wew);
-                let rel_stara = format!("{sciezka}/{}", rel_wew);
-                let rel_nowa = format!("{dst_rel}/{}", rel_wew);
-                przenies_notatke(sk, &p_src, &rel_stara, &rel_nowa, &dzis_s, powod)?;
-                mapa.push((rel_stara, rel_nowa));
-            }
-            let _ = usun_puste_katalogi(&src);
-        } else if src.is_file() {
-            przenies_notatke(sk, &src, &format!("{sciezka}.md"), &dst_rel, &dzis_s, powod)?;
-            mapa.push((sciezka.clone(), dst_rel.clone()));
-        } else if sk.istnieje(sciezka)? {
-            let p_src = sk.plik(sciezka)?;
-            przenies_notatke(sk, &p_src, &format!("{sciezka}.md"), &dst_rel, &dzis_s, powod)?;
-            mapa.push((sciezka.clone(), dst_rel.clone()));
-        }
-    }
-    // Przepisz proste linki do zarchiwizowanych ścieżek.
-    if !mapa.is_empty() {
-        for rel in sk.pliki() {
-            if rel.starts_with("archiwum/") {
-                continue;
-            }
-            let p = sk.plik(&rel)?;
-            let Ok(tekst) = czytaj_tekst_zastepczo(&p) else {
-                continue;
-            };
-            let mut nowy = tekst.clone();
-            for (stara, nowa) in &mapa {
-                let stara_bez = stara.strip_suffix(".md").unwrap_or(stara);
-                let nowa_bez = nowa.strip_suffix(".md").unwrap_or(nowa);
-                nowy = nowy.replace(&format!("[[{stara_bez}"), &format!("[[{nowa_bez}"));
-            }
-            if nowy != tekst {
-                sk.zapisz_plik(&rel, &nowy)?;
-            }
-        }
-    }
-    Ok(())
+fn norm(rel: &str) -> String {
+    let s = system::py_strip(rel);
+    let s = s.trim_matches('/');
+    let s = s.strip_suffix(".md").unwrap_or(s);
+    nfc(s)
 }
 
-fn usun_puste_katalogi(katalog: &Path) -> Result<(), Blad> {
-    let Ok(meta) = fs::symlink_metadata(katalog) else {
-        return Ok(());
-    };
-    if !meta.is_dir() {
-        return Ok(());
-    }
-    let czytanie = fs::read_dir(katalog).map_err(|e| Blad::systemu(e, katalog))?;
-    let mut podkatalogi: Vec<PathBuf> = Vec::new();
-    for wpis in czytanie {
-        let wpis = wpis.map_err(|e| Blad::systemu(e, katalog))?;
-        let p = wpis.path();
-        if fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir()) {
-            podkatalogi.push(p);
+fn przepisz_linki<F: Fn(&str) -> Option<String>>(
+    text: &str,
+    cele: &HashMap<String, String>,
+    rozwiaz: F,
+    znane_po: &HashMap<String, String>,
+) -> (String, usize) {
+    let mut out = String::with_capacity(text.len());
+    let mut ostatni = 0usize;
+    let mut ile = 0usize;
+    for caps in skarbiec::LINK_RE.captures_iter(text) {
+        let Some(cale) = caps.get(0) else {
+            continue;
+        };
+        out.push_str(&text[ostatni..cale.start()]);
+        let cel_raw = system::py_strip(caps.get(1).map_or("", |m| m.as_str()));
+        let cel = cel_raw.strip_suffix(".md").unwrap_or(cel_raw);
+        let stara = rozwiaz(cel);
+        let nowa = stara.as_ref().and_then(|s| cele.get(s));
+        let mut zmieniono = false;
+        if let Some(nowa) = nowa {
+            let zostaw = !cel.contains('/') && znane_po.get(cel) == Some(nowa);
+            if !zostaw {
+                ile += 1;
+                let anchor = caps.get(2).map_or("", |m| m.as_str());
+                let etykieta = match caps.get(3) {
+                    Some(m) => format!("|{}", m.as_str()),
+                    None => String::new(),
+                };
+                out.push_str(&format!("[[{nowa}{anchor}{etykieta}]]"));
+                zmieniono = true;
+            }
         }
+        if !zmieniono {
+            out.push_str(cale.as_str());
+        }
+        ostatni = cale.end();
     }
-    for p in podkatalogi {
-        usun_puste_katalogi(&p)?;
-    }
-    if fs::read_dir(katalog)
-        .map_err(|e| Blad::systemu(e, katalog))?
-        .next()
-        .is_none()
+    out.push_str(&text[ostatni..]);
+    (out, ile)
+}
+
+fn hub_notatki(sk: &Skarbiec, rel: &str) -> Result<Option<String>, Blad> {
+    let Some((katalog, _)) = rel.rsplit_once('/') else {
+        return Ok(None);
+    };
+    let gora = rel.split('/').next().unwrap_or(rel);
+    let d = sk.root.join(katalog);
+    if d.is_dir()
+        && let Ok(wpisy) = fs::read_dir(&d)
     {
-        let _ = fs::remove_dir(katalog);
+        let mut huby: Vec<String> = wpisy
+            .flatten()
+            .filter_map(|w| {
+                let nazwa = w.file_name().to_string_lossy().into_owned();
+                if nazwa.starts_with("_hub-") && nazwa.ends_with(".md") {
+                    Some(nazwa[..nazwa.len() - 3].to_owned())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        huby.sort();
+        if let Some(h) = huby.first() {
+            return Ok(Some(format!("{katalog}/{h}")));
+        }
     }
-    Ok(())
+    if let Some((hub, _)) = hub_folder(gora) {
+        let rel_hub = format!("{gora}/{hub}");
+        if sk.istnieje(&rel_hub)? {
+            return Ok(Some(rel_hub));
+        }
+    }
+    Ok(None)
 }
 
-fn zbierz_wszystkie_pliki(katalog: &Path, baza: &Path, out: &mut Vec<String>) -> Result<(), Blad> {
-    let czytanie = match fs::read_dir(katalog) {
-        Ok(c) => c,
-        Err(_) => return Ok(()),
-    };
-    let mut wpisy: Vec<(OsString, PathBuf)> = Vec::new();
-    for w in czytanie {
-        let w = w.map_err(|e| Blad::systemu(e, katalog))?;
-        wpisy.push((w.file_name(), w.path()));
+fn popraw_hub(
+    sk: &Skarbiec,
+    rel: &str,
+    tekst: &str,
+    znane: Option<&HashMap<String, String>>,
+    zbior: Option<&HashSet<String>>,
+    stary_hub: &str,
+) -> Result<String, Blad> {
+    let gora = rel.split('/').next().unwrap_or(rel);
+    if rel.rsplit('/').next().unwrap_or(rel).starts_with("_hub-")
+        || skarbiec::SUROWE.iter().any(|p| rel.starts_with(p))
+        || rel.starts_with(&format!("{TOZSAMOSC}/"))
+        || KOLEJNOSC_TOZSAMOSCI.contains(&rel)
+    {
+        return Ok(tekst.to_owned());
     }
-    wpisy.sort_by(|a, b| a.0.cmp(&b.0));
-    for (_, p) in wpisy {
-        if p.is_dir() {
-            zbierz_wszystkie_pliki(&p, baza, out)?;
-        } else if p.is_file() {
-            let rel = p.strip_prefix(baza).map(|x| skarbiec::as_posix(x)).unwrap_or_default();
-            out.push(rel);
+    let Some(hub) = hub_notatki(sk, rel)? else {
+        return Ok(tekst.to_owned());
+    };
+    let (_fm, body) = podziel(tekst);
+    let naglowek = &tekst[..tekst.len() - body.len()];
+    let lokalne = if zbior.is_none() || znane.is_none() {
+        Some(sk.mapa())
+    } else {
+        None
+    };
+    let (zb, zn) = match (zbior, znane, lokalne.as_ref()) {
+        (Some(z), Some(k), _) => (z, k),
+        (_, _, Some((z, k))) => (z, k),
+        _ => unreachable!(),
+    };
+    let rozw = |c: &str| -> String {
+        let cel = system::py_strip(c);
+        let cel_bez = cel.strip_suffix(".md").unwrap_or(cel);
+        sk.rozwiaz(cel_bez, Some(zn), Some(zb))
+            .ok()
+            .flatten()
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| cel.to_owned())
+    };
+    let body_bez_gen = skarbiec::bez_gen(&body);
+    let reczne: Vec<String> = skarbiec::LINK_RE
+        .captures_iter(&body_bez_gen)
+        .map(|c| rozw(c.get(1).map_or("", |m| m.as_str())))
+        .collect();
+    if reczne
+        .iter()
+        .any(|c| c.starts_with(&format!("{gora}/")) && c.rsplit('/').next().unwrap_or(c.as_str()).starts_with("_hub-"))
+    {
+        return Ok(tekst.to_owned());
+    }
+    let linie: Vec<(usize, usize, String, String, Option<String>, Option<String>)> = HUB_LINIA_RE
+        .captures_iter(&body)
+        .filter_map(|c| {
+            let m = c.get(0)?;
+            Some((
+                m.start(),
+                m.end(),
+                c.get(1).map_or("", |x| x.as_str()).to_owned(),
+                c.get(2).map_or("", |x| x.as_str()).to_owned(),
+                c.get(3).map(|x| x.as_str().to_owned()),
+                c.get(4).map(|x| x.as_str().to_owned()),
+            ))
+        })
+        .collect();
+    let wybrany = (if !stary_hub.is_empty() {
+        linie.iter().find(|x| rozw(&x.3).as_str() == stary_hub)
+    } else {
+        None
+    })
+    .or_else(|| linie.first());
+    let Some(m) = wybrany else {
+        if let Some(pow) = POWIAZANE_RE.find(&body) {
+            let mut out = String::new();
+            out.push_str(naglowek);
+            out.push_str(&body[..pow.end()]);
+            out.push_str(&format!("- hub: [[{hub}]]\n"));
+            out.push_str(&body[pow.end()..]);
+            return Ok(out);
+        }
+        return Ok(tekst.to_owned());
+    };
+    let dawny = rozw(&m.3);
+    let etykieta = if m.5.is_some() {
+        format!("|{}", sk.wczytaj(&hub)?.tytul)
+    } else {
+        String::new()
+    };
+    let anchor = m.4.as_deref().unwrap_or("");
+    let mut linia = format!("{}[[{hub}{anchor}{etykieta}]]", m.2);
+    let inne = reczne
+        .iter()
+        .filter(|c| c.split('/').next() != Some(gora) && c.as_str() != dawny.as_str())
+        .count();
+    if inne == 0 && dawny.split('/').next() != Some(gora) {
+        linia.push_str(&format!("\n- [[{dawny}]]"));
+    }
+    let mut out = String::new();
+    out.push_str(naglowek);
+    out.push_str(&body[..m.0]);
+    out.push_str(&linia);
+    out.push_str(&body[m.1..]);
+    Ok(out)
+}
+
+fn przenies_notatki(
+    sk: &Skarbiec,
+    mapa: &[(String, String)],
+    fm_dodaj: Option<&HashMap<String, Map<String, Value>>>,
+    przekieruj: Option<&HashMap<String, String>>,
+    pliki: Option<&HashMap<String, String>>,
+) -> Result<(), Blad> {
+    let (zbior, znane) = sk.mapa();
+    let mut bledy: Vec<String> = Vec::new();
+    let mut liczba_nowych: HashMap<&str, usize> = HashMap::new();
+    for (_, nowa) in mapa {
+        *liczba_nowych.entry(nowa.as_str()).or_insert(0) += 1;
+    }
+    for (stara, nowa) in mapa {
+        if !zbior.contains(stara) {
+            bledy.push(format!("nie ma notatki `{stara}`"));
+        } else if sk.istnieje(nowa)? || liczba_nowych.get(nowa.as_str()).copied().unwrap_or(0) > 1 {
+            bledy.push(format!("`{nowa}` już istnieje"));
+        } else if let Err(e) = sk.plik(nowa) {
+            bledy.push(format!("{e}"));
+        }
+    }
+    if !bledy.is_empty() {
+        return Err(Blad::komunikat(
+            Rodzaj::ZlaWartosc,
+            format!("nic nie przeniesione: {}", bledy.join("; ")),
+        ));
+    }
+    let mut cele: HashMap<String, String> = HashMap::new();
+    for (stara, nowa) in mapa {
+        let cel = przekieruj
+            .and_then(|p| p.get(stara))
+            .cloned()
+            .unwrap_or_else(|| nowa.clone());
+        cele.insert(stara.clone(), cel);
+    }
+    let mut stare_huby: HashMap<String, String> = HashMap::new();
+    for (stara, nowa) in mapa {
+        stare_huby.insert(nowa.clone(), hub_notatki(sk, stara)?.unwrap_or_default());
+    }
+    for (stara, nowa) in mapa {
+        let p = sk.plik(stara)?;
+        let mut tekst = czytaj_tekst_zastepczo(&p)?;
+        if let Some(dodaj) = fm_dodaj.and_then(|m| m.get(stara))
+            && !dodaj.is_empty()
+        {
+            let (mut fm, body) = podziel(&tekst);
+            for (k, v) in dodaj {
+                fm.insert(k.clone(), v.clone());
+            }
+            tekst = sklej(&fm, &body);
+        }
+        sk.zapisz_plik(nowa, &tekst)?;
+    }
+    if let Some(pliki) = pliki {
+        for (stara, nowa) in pliki {
+            let cel = sk.root.join(nowa);
+            if let Some(parent) = cel.parent() {
+                fs::create_dir_all(parent).map_err(|e| Blad::systemu(e, parent))?;
+            }
+            skarbiec::zamien_plik(&sk.root.join(stara), &cel)?;
+        }
+    }
+    let mut katalogi: HashSet<PathBuf> = HashSet::new();
+    let mut stare_nazwy: Vec<&String> = mapa.iter().map(|(s, _)| s).collect();
+    if let Some(pliki) = pliki {
+        stare_nazwy.extend(pliki.keys());
+    }
+    for stara in stare_nazwy {
+        let baza = stara.strip_suffix(".md").unwrap_or(stara.as_str());
+        let p = sk.root.join(format!("{baza}.md"));
+        if p.is_file() {
+            let _ = fs::remove_file(&p);
+        }
+        if let Some(parent) = p.parent() {
+            katalogi.insert(parent.to_path_buf());
+        }
+    }
+    let mut kats: Vec<PathBuf> = katalogi.into_iter().collect();
+    kats.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
+    for mut d in kats {
+        while d != sk.root && d.is_dir() && fs::read_dir(&d).map(|mut it| it.next().is_none()).unwrap_or(false) {
+            if fs::remove_dir(&d).is_err() {
+                break;
+            }
+            match d.parent() {
+                Some(p) => d = p.to_path_buf(),
+                None => break,
+            }
+        }
+    }
+    let klucze: HashSet<&str> = mapa.iter().map(|(s, _)| s.as_str()).collect();
+    let mut po: BTreeSet<String> = zbior.iter().filter(|r| !klucze.contains(r.as_str())).cloned().collect();
+    for (_, nowa) in mapa {
+        po.insert(nowa.clone());
+    }
+    let mut znane_po: HashMap<String, String> = HashMap::new();
+    for rel in &po {
+        let nazwa = rel.rsplit('/').next().unwrap_or(rel.as_str()).to_owned();
+        znane_po.entry(nazwa).or_insert_with(|| rel.clone());
+    }
+    let mapa_lookup: HashMap<&str, &str> = mapa.iter().map(|(s, n)| (s.as_str(), n.as_str())).collect();
+    let po_zbior: HashSet<String> = po.iter().cloned().collect();
+    let rozwiaz = |c: &str| -> Option<String> {
+        if mapa_lookup.contains_key(c) {
+            Some(c.to_owned())
+        } else {
+            sk.rozwiaz(c, Some(&znane), Some(&zbior)).ok().flatten()
+        }
+    };
+    let przeniesione: HashSet<&str> = mapa.iter().map(|(_, n)| n.as_str()).collect();
+    for rel in &po {
+        if rel.starts_with(&format!("{LUSTRO_REPO}/")) {
+            continue;
+        }
+        let p = sk.plik(rel)?;
+        let tekst = czytaj_tekst_zastepczo(&p)?;
+        let (mut nowy, _) = przepisz_linki(&tekst, &cele, &rozwiaz, &znane_po);
+        if przeniesione.contains(rel.as_str()) {
+            let stary_hub = stare_huby.get(rel).cloned().unwrap_or_default();
+            let stary_hub_cel = cele.get(&stary_hub).cloned().unwrap_or(stary_hub);
+            let poprawiona = popraw_hub(sk, rel, &nowy, Some(&znane_po), Some(&po_zbior), &stary_hub_cel)?;
+            if poprawiona != nowy {
+                nowy = poprawiona;
+            }
+        }
+        let (mut fm, body) = podziel(&nowy);
+        let zast = norm(&skarbiec::wartosc_str_or_empty(&fm, "zastapiona_przez"));
+        if let Some(nowa_cel) = cele.get(&zast) {
+            fm.insert("zastapiona_przez".to_owned(), Value::String(nowa_cel.clone()));
+            nowy = sklej(&fm, &body);
+        }
+        if nowy != tekst {
+            sk.zapisz_plik(rel, &nowy)?;
         }
     }
     Ok(())
 }
 
-fn przenies_notatke(
-    sk: &Skarbiec,
-    p_src: &Path,
-    rel_stara: &str,
-    rel_nowa: &str,
-    dzis_s: &str,
-    powod: &str,
-) -> Result<(), Blad> {
-    let tekst = czytaj_tekst_zastepczo(p_src)?;
-    let nowy_tekst = if rel_stara.ends_with(".md") || p_src.extension().and_then(|e| e.to_str()) == Some("md") {
-        let (mut fm, body) = podziel(&tekst);
-        fm.insert("status".to_owned(), Value::String("wycofana".to_owned()));
-        fm.insert("wycofano".to_owned(), Value::String(dzis_s.to_owned()));
-        fm.insert("powod".to_owned(), Value::String(powod.to_owned()));
-        sklej(&fm, &body)
-    } else {
-        tekst
-    };
-    let cel = sk.plik(rel_nowa)?;
-    if let Some(rodzic) = cel.parent() {
-        fs::create_dir_all(rodzic).map_err(|e| Blad::systemu(e, rodzic))?;
+fn chronione(rel: &str) -> Option<&'static str> {
+    let gora = rel.split('/').next().unwrap_or(rel);
+    if skarbiec::folder_info(rel).is_some()
+        || hub_folder(gora).is_some_and(|(hub, _)| format!("{gora}/{hub}").as_str() == rel)
+        || rel == "_hub-skarbiec"
+    {
+        return Some("folderu skarbca ani jego huba nie ruszam (zmień FOLDERY_SKARBCA w wiedza.py)");
     }
-    fs::write(&cel, nowy_tekst.as_bytes()).map_err(|e| Blad::systemu(e, &cel))?;
-    if p_src.exists() {
-        fs::remove_file(p_src).map_err(|e| Blad::systemu(e, p_src))?;
+    if rel.starts_with("zrodla/") || rel.starts_with("skrzynka/") || gora == "zrodla" || gora == "skrzynka" {
+        return Some("źródła i szkice nie są wiedzą (archiwizuję notatki)");
+    }
+    if gora == TOZSAMOSC {
+        return Some("tożsamość Jarva generuje zasiew (zmiana przez repo albo pamięć)");
+    }
+    if gora == ARCHIWUM {
+        return Some("już w archiwum");
+    }
+    None
+}
+
+fn zbierz_pliki(katalog: &Path, out: &mut Vec<PathBuf>) -> Result<(), Blad> {
+    let Ok(wpisy) = fs::read_dir(katalog) else {
+        return Ok(());
+    };
+    for w in wpisy.flatten() {
+        let p = w.path();
+        let Ok(ft) = w.file_type() else {
+            continue;
+        };
+        if ft.is_dir() {
+            zbierz_pliki(&p, out)?;
+        } else if p.is_file() {
+            out.push(p);
+        }
     }
     Ok(())
+}
+
+fn archiwizuj(sk: &Skarbiec, sciezki: &[String], powod: &str, zastapiona_przez: &str) -> Result<(), Blad> {
+    let powod = system::py_split(powod).collect::<Vec<_>>().join(" ");
+    if powod.is_empty() {
+        return Err(blad_wiedzy("podaj powód (--powod)"));
+    }
+    let nastepca = norm(zastapiona_przez);
+    let mut notatki: Vec<String> = Vec::new();
+    let mut zalaczniki: HashMap<String, String> = HashMap::new();
+    let wszystkie = sk.pliki();
+    let mut bledy: Vec<String> = Vec::new();
+    for s_raw in sciezki {
+        let s = norm(s_raw);
+        if let Some(blad) = chronione(&s) {
+            bledy.push(format!("`{s}`: {blad}"));
+            continue;
+        }
+        let katalog = sk.root.join(&s);
+        if katalog.is_dir() {
+            let prefiks = format!("{s}/");
+            for r in &wszystkie {
+                if r.starts_with(&prefiks) {
+                    notatki.push(r.clone());
+                }
+            }
+            let mut pliki = Vec::new();
+            zbierz_pliki(&katalog, &mut pliki)?;
+            pliki.sort_by_key(|p| jarvo_rdzen::fundament::sciezka::tekst_sciezki(p));
+            for p in pliki {
+                if p.extension().and_then(|e| e.to_str()) == Some("md") {
+                    continue;
+                }
+                let r = skarbiec::as_posix(p.strip_prefix(&sk.root).unwrap_or(p.as_path()));
+                zalaczniki.insert(r.clone(), format!("{ARCHIWUM}/{r}"));
+            }
+        } else if sk.istnieje(&s)? {
+            notatki.push(s);
+        } else {
+            bledy.push(format!("`{s}`: nie ma takiej notatki ani katalogu"));
+        }
+    }
+    let mut widziane: HashSet<String> = HashSet::new();
+    notatki.retain(|n| widziane.insert(n.clone()));
+    if !nastepca.is_empty()
+        && (notatki.contains(&nastepca) || nastepca.starts_with(&format!("{ARCHIWUM}/")) || !sk.istnieje(&nastepca)?)
+    {
+        bledy.push(format!(
+            "następca `{nastepca}` musi być istniejącą notatką spoza archiwum i spoza archiwizowanych"
+        ));
+    }
+    if !bledy.is_empty() {
+        let razem = sciezki.len() + usize::from(!nastepca.is_empty());
+        return Err(Blad::komunikat(
+            Rodzaj::ZlaWartosc,
+            format!(
+                "nic nie zarchiwizowane, popraw {} z {razem}: {}",
+                bledy.len(),
+                bledy.join("; ")
+            ),
+        ));
+    }
+    if notatki.is_empty() {
+        return Err(blad_wiedzy("nic do archiwizacji (katalog bez notatek)"));
+    }
+    let mut fm = Map::new();
+    fm.insert("status".to_owned(), Value::String("wycofana".to_owned()));
+    fm.insert("wycofano".to_owned(), Value::String(dzis()));
+    fm.insert("powod".to_owned(), Value::String(powod));
+    if !nastepca.is_empty() {
+        fm.insert("zastapiona_przez".to_owned(), Value::String(nastepca.clone()));
+    }
+    let mapa: Vec<(String, String)> = notatki.iter().map(|s| (s.clone(), format!("{ARCHIWUM}/{s}"))).collect();
+    let mut fm_dodaj: HashMap<String, Map<String, Value>> = HashMap::new();
+    for s in &notatki {
+        fm_dodaj.insert(s.clone(), fm.clone());
+    }
+    let przekieruj: Option<HashMap<String, String>> = if nastepca.is_empty() {
+        None
+    } else {
+        let mut m = HashMap::new();
+        for s in &notatki {
+            m.insert(s.clone(), nastepca.clone());
+        }
+        Some(m)
+    };
+    przenies_notatki(sk, &mapa, Some(&fm_dodaj), przekieruj.as_ref(), Some(&zalaczniki))
 }
 
 fn odswiez_hub_jarva(sk: &Skarbiec, orzeczenia_jarva: &str) -> Result<(), Blad> {
@@ -1339,7 +1859,7 @@ pub fn zasiej(jd: &Path, build: &Path, repo_app: &Path, dane: &Path) -> Result<V
             if sk.istnieje(&orz)? && orz != "orzeczenia/wszyscy" {
                 sciezki.push(orz);
             }
-            archiwizuj(&sk, &sciezki, "agent wycofany z floty")?;
+            archiwizuj(&sk, &sciezki, "agent wycofany z floty", "")?;
             archiwum.extend(sciezki);
         }
     }
@@ -1438,12 +1958,21 @@ pub fn zasiej(jd: &Path, build: &Path, repo_app: &Path, dane: &Path) -> Result<V
         );
         sk.zapisz_plik(hub_main, &nowy)?;
     }
+    let profile = dane.join("profiles");
     let tozsamosc_dir = build.join("wiedza").join("tozsamosc");
     let tozsamosc_katalog = tozsamosc_dir.is_dir().then_some(tozsamosc_dir);
     let mut tozsamosc = zasiej_tozsamosc(&sk, tozsamosc_katalog.as_deref())?;
-    tozsamosc += zasiej_tozsamosc_agentow(&sk, tozsamosc_katalog.as_deref(), &agenci_meta)?;
+    if zasiej_mape(
+        &sk,
+        tozsamosc_katalog.as_deref(),
+        Some(&fleet),
+        Some(profile.as_path()),
+        Some(&agenci_meta),
+    )? {
+        tozsamosc += 1;
+    }
+    tozsamosc += zasiej_tozsamosc_agentow(&sk, tozsamosc_katalog.as_deref(), Some(profile.as_path()), &agenci_meta)?;
     let mut pamiec_wpisow = 0usize;
-    let profile = dane.join("profiles");
     if profile.is_dir() {
         let lista: Vec<String> = if fleet_agenci.is_empty() {
             vec![PROFIL_TOZSAMOSCI.to_owned()]
@@ -1557,5 +2086,491 @@ pub fn lint_json(jd: &Path, _dane: &Path) -> Result<Option<Map<String, Value>>, 
     match wynik {
         Value::Object(m) => Ok(Some(m)),
         _ => Ok(Some(Map::new())),
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use serde_json::json;
+    use std::sync::atomic::{AtomicUsize, Ordering as AtOrdering};
+
+    static LICZNIK: AtomicUsize = AtomicUsize::new(0);
+
+    struct Temp(PathBuf);
+
+    impl Temp {
+        fn nowy(nazwa: &str) -> Self {
+            let n = LICZNIK.fetch_add(1, AtOrdering::SeqCst);
+            let p = std::env::temp_dir().join(format!(
+                "jarvo-wiedza-{}-{}-{}-{}",
+                nazwa,
+                std::process::id(),
+                n,
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_nanos())
+                    .unwrap_or(0)
+            ));
+            fs::create_dir_all(&p).expect("katalog testowy");
+            Self(p)
+        }
+
+        fn sciezka(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn skarbiec_testowy(jd: &Path) -> Skarbiec {
+        let root = jd.join("knowledge");
+        let stan = jd.join("state");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&stan).unwrap();
+        Skarbiec::nowy(&root, &stan).unwrap()
+    }
+
+    fn zapisz_plik(root: &Path, rel: &str, tekst: &str) {
+        let p = root.join(rel);
+        if let Some(rodzic) = p.parent() {
+            fs::create_dir_all(rodzic).unwrap();
+        }
+        fs::write(&p, tekst).unwrap();
+    }
+
+    fn objekt(pary: &[(&str, Value)]) -> Map<String, Value> {
+        let mut m = Map::new();
+        for (k, v) in pary {
+            m.insert((*k).to_owned(), v.clone());
+        }
+        m
+    }
+
+    #[test]
+    fn sciezki_jarva_istniejace_katalogi() {
+        let temp = Temp::nowy("sciezki");
+        let jd = temp.sciezka();
+        let sk = skarbiec_testowy(jd);
+        for rel in ["missions", "workspaces", "inbox"] {
+            fs::create_dir_all(jd.join(rel)).unwrap();
+        }
+        let profil = jd.join("profiles").join("jarvo");
+        for rel in ["memories", "scripts", "cron"] {
+            fs::create_dir_all(profil.join(rel)).unwrap();
+        }
+        let sciezki = sciezki_jarva(&sk, Some(profil.as_path()));
+        let etykiety: Vec<&str> = sciezki.iter().map(|(e, _)| e.as_str()).collect();
+        assert_eq!(
+            etykiety,
+            vec![
+                "dane Jarva",
+                "skarbiec",
+                "misje",
+                "robocze",
+                "od właściciela",
+                "stan (indeks, rozmowy panelu, raporty)",
+                "mój profil",
+                "pamięć (MEMORY.md, USER.md)",
+                "skrypty",
+                "rutyny (jobs.json, raporty)",
+            ]
+        );
+        assert!(
+            sciezki
+                .iter()
+                .any(|(e, p)| e.as_str() == "skarbiec" && p == &skarbiec::as_posix(&sk.root))
+        );
+        let bez_profilu = sciezki_jarva(&sk, None);
+        assert_eq!(bez_profilu.len(), 6);
+    }
+
+    #[test]
+    fn zasiej_mape_jarva_i_idempotencja() {
+        let temp = Temp::nowy("mapa-jarvo");
+        let jd = temp.sciezka();
+        let sk = skarbiec_testowy(jd);
+        for rel in ["missions", "workspaces", "inbox"] {
+            fs::create_dir_all(jd.join(rel)).unwrap();
+        }
+        fs::create_dir_all(jd.join("inbox")).unwrap();
+        let profil = jd.join("profiles").join("jarvo");
+        for rel in ["memories", "scripts", "cron"] {
+            fs::create_dir_all(profil.join(rel)).unwrap();
+        }
+        zapisz_plik(
+            jd,
+            "profiles/jarvo/cron/jobs.json",
+            r#"{"jobs":[{"name":"Jarvo job","schedule":{"kind":"cron","expr":"50 7 * * *"},"enabled":true,"deliver":"local"}]}"#,
+        );
+        zapisz_plik(
+            jd,
+            "profiles/web/cron/jobs.json",
+            r#"{"jobs":[{"name":"Web job","schedule":{"kind":"interval","minutes":10},"enabled":true,"deliver":"local"}]}"#,
+        );
+        zapisz_plik(
+            &sk.root,
+            "fleet/arsenal.md",
+            "## Zasoby\n- GPU\n- Konto\n\n## Inne\n- Nie\n",
+        );
+        let katalog = jd.join("build/wiedza/tozsamosc");
+        zapisz_plik(
+            &katalog,
+            "MAPA.md",
+            "# Mapa\n## Kim jestem\n<!-- Jarvo:RDZEN -->\n- rdzeń Jarva\n<!-- /Jarvo:RDZEN -->\ntekst repo\n\
+## Zespół\nopis zespołu\n## Co mogę\nopis\n## Gdzie co jest\nopis\n## Kiedy\nopis\n",
+        );
+        zapisz_plik(&katalog, "MAPA-nakladka.md", "## Kim jestem\nnakładka Jarva\n");
+        zapisz_plik(
+            &katalog,
+            "zrodla.json",
+            r#"{"MAPA.md":{"zmieniono":"2026-01-02"},"MAPA-nakladka.md":{"zmieniono":"2026-01-03"}}"#,
+        );
+        let fleet = objekt(&[(
+            "agents",
+            json!([{
+                "name": "jarvo-web",
+                "short": "Web",
+                "handle": "web",
+                "description": "  Agent   web ",
+                "emoji": "🌐",
+                "skills": [{"name": "intake"}],
+                "shared_skills": [{"name": "graf"}],
+                "external_skills": ["ext"]
+            }]),
+        )]);
+        let agenci_meta = objekt(&[("jarvo-web", json!({"hub": "agenci/jarvo-web/_hub-web", "short": "Web"}))]);
+        let profile = jd.join("profiles");
+        assert!(
+            zasiej_mape(
+                &sk,
+                Some(katalog.as_path()),
+                Some(&fleet),
+                Some(profile.as_path()),
+                Some(&agenci_meta)
+            )
+            .unwrap()
+        );
+        let n = sk.wczytaj("jarvo/jak działa jarvo").unwrap();
+        assert_eq!(n.fm.get("typ"), Some(&Value::String("tozsamosc".to_owned())));
+        assert_eq!(n.fm.get("sekcje"), Some(&Value::Bool(true)));
+        assert_eq!(
+            n.fm.get("plik"),
+            Some(&Value::String("profiles/jarvo/MAPA.md".to_owned()))
+        );
+        assert_eq!(n.fm.get("zmieniono"), Some(&Value::String("2026-01-03".to_owned())));
+        let d = dzis();
+        let tresc = &n.tresc;
+        assert!(tresc.starts_with("# Jarvo od A do Z\n"));
+        assert!(tresc.contains("- rdzeń Jarva"));
+        assert!(!tresc.contains("Jarvo:RDZEN"));
+        assert!(tresc.contains("tekst repo\n\nnakładka Jarva"));
+        assert!(tresc.contains(&format!(
+            "<!-- Jarvo:GEN agenci -->\n_Stan z fleet.yaml, {d}._\n- 🌐 [[agenci/jarvo-web/_hub-web|Web]] (`jarvo-web`, `@web`): Agent web\n<!-- /Jarvo:GEN agenci -->"
+        )));
+        assert!(tresc.contains(&format!(
+            "<!-- Jarvo:GEN skille -->\n_Stan z fleet.yaml i skille profili, {d}._\n- Web (3): własne: `intake`; wspólne: `graf`; zewnętrzne: `ext`\n<!-- /Jarvo:GEN skille -->"
+        )));
+        assert!(tresc.contains(&format!(
+            "<!-- Jarvo:GEN arsenal -->\n_Stan z `fleet/arsenal`, {d}._\n- GPU\n- Konto\n<!-- /Jarvo:GEN arsenal -->"
+        )));
+        assert!(tresc.contains(&format!("_Stan z tej instalacji, {d}._")));
+        assert!(tresc.contains(&format!("- skarbiec: `{}`", skarbiec::as_posix(&sk.root))));
+        let profil_rzecz = sk.root.parent().unwrap().join("profiles").join("jarvo");
+        assert!(tresc.contains(&format!("- mój profil: `{}`", skarbiec::as_posix(&profil_rzecz))));
+        assert!(tresc.contains(&format!(
+            "<!-- Jarvo:GEN harmonogram -->\n_Stan z rutyn Hermesa (cron/jobs.json) i timerów systemd, {d}._\n- co 10 min: Web job (`web`, panel)\n- codziennie 07:50: Jarvo job (`jarvo`, panel)\n"
+        )));
+        assert!(tresc.ends_with("\n## Powiązane\n- hub: [[jarvo/_hub-jarvo|Jarvo]]\n"));
+        assert!(
+            !zasiej_mape(
+                &sk,
+                Some(katalog.as_path()),
+                Some(&fleet),
+                Some(profile.as_path()),
+                Some(&agenci_meta)
+            )
+            .unwrap()
+        );
+        let brak = jd.join("brak");
+        assert!(
+            !zasiej_mape(
+                &sk,
+                Some(brak.as_path()),
+                Some(&fleet),
+                Some(profile.as_path()),
+                Some(&agenci_meta)
+            )
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn zasiej_mape_agentow_i_pomijanie_spoza_floty() {
+        let temp = Temp::nowy("mapa-agent");
+        let jd = temp.sciezka();
+        let sk = skarbiec_testowy(jd);
+        let katalog = jd.join("build/wiedza/tozsamosc");
+        zapisz_plik(
+            &katalog,
+            "agenci/jarvo-web/MAPA.md",
+            "## Kim jestem\n<!-- Jarvo:RDZEN -->\n- rdzeń web\n<!-- /Jarvo:RDZEN -->\n## Gdzie co jest\nopis\n## Kiedy\nopis\n",
+        );
+        zapisz_plik(
+            &katalog,
+            "agenci/jarvo-web/MAPA-nakladka.md",
+            "## Kim jestem\nnakładka web\n",
+        );
+        zapisz_plik(
+            &katalog,
+            "agenci/jarvo-web/zrodla.json",
+            r#"{"MAPA.md":{"zmieniono":"2026-02-03","plik":"profiles/jarvo-web/MAPA.md"}}"#,
+        );
+        zapisz_plik(&katalog, "agenci/jarvo-inny/MAPA.md", "## Kim jestem\nobcy\n");
+        let profil_web = jd.join("profiles/jarvo-web");
+        for rel in ["memories", "scripts", "cron"] {
+            fs::create_dir_all(profil_web.join(rel)).unwrap();
+        }
+        zapisz_plik(
+            jd,
+            "profiles/jarvo-web/cron/jobs.json",
+            r#"{"jobs":[{"name":"Web job","schedule":{"kind":"interval","minutes":5},"enabled":true,"deliver":"local"}]}"#,
+        );
+        zapisz_plik(
+            jd,
+            "profiles/jarvo-inny/cron/jobs.json",
+            r#"{"jobs":[{"name":"Inny job","schedule":{"kind":"interval","minutes":1},"enabled":true,"deliver":"local"}]}"#,
+        );
+        let agenci_meta = objekt(&[("jarvo-web", json!({"hub": "agenci/jarvo-web/_hub-web", "short": "Web"}))]);
+        let profile = jd.join("profiles");
+        assert_eq!(
+            zasiej_tozsamosc_agentow(&sk, Some(katalog.as_path()), Some(profile.as_path()), &agenci_meta).unwrap(),
+            1
+        );
+        let n = sk.wczytaj("agenci/jarvo-web/jak działa web").unwrap();
+        assert_eq!(n.fm.get("sekcje"), Some(&Value::Bool(true)));
+        assert_eq!(
+            n.fm.get("plik"),
+            Some(&Value::String("profiles/jarvo-web/MAPA.md".to_owned()))
+        );
+        assert_eq!(n.fm.get("zmieniono"), Some(&Value::String("2026-02-03".to_owned())));
+        let d = dzis();
+        assert!(n.tresc.starts_with("# Web od A do Z\n"));
+        assert!(n.tresc.contains("- rdzeń web\n\nnakładka web"));
+        assert!(n.tresc.contains(&format!("_Stan z tej instalacji, {d}._")));
+        let profil_web_rzecz = sk.root.parent().unwrap().join("profiles").join("jarvo-web");
+        assert!(
+            n.tresc
+                .contains(&format!("- mój profil: `{}`", skarbiec::as_posix(&profil_web_rzecz)))
+        );
+        assert!(n.tresc.contains(&format!(
+            "<!-- Jarvo:GEN harmonogram -->\n_Stan z rutyn Hermesa (cron/jobs.json), {d}._\n- co 5 min: Web job (`jarvo-web`, panel)\n<!-- /Jarvo:GEN harmonogram -->"
+        )));
+        assert!(!n.tresc.contains("Inny job"));
+        assert!(n.tresc.ends_with("- hub: [[agenci/jarvo-web/_hub-web|Web]]\n"));
+        assert!(!sk.istnieje("agenci/jarvo-inny/jak działa inny").unwrap());
+        assert_eq!(
+            zasiej_tozsamosc_agentow(&sk, Some(katalog.as_path()), Some(profile.as_path()), &agenci_meta).unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn przepisz_linki_przypadki_brzegowe() {
+        let mut cele = HashMap::new();
+        cele.insert("stara/notatka".to_owned(), "archiwum/stara/notatka".to_owned());
+        cele.insert("stara/zastepca".to_owned(), "nowa/zastepca".to_owned());
+        let rozwiaz = |c: &str| -> Option<String> {
+            match c {
+                "stara/notatka" | "stara/zastepca" => Some(c.to_owned()),
+                "plik" => Some("stara/notatka".to_owned()),
+                "inny" => Some("gdzie/indziej".to_owned()),
+                _ => None,
+            }
+        };
+        let mut znane_po = HashMap::new();
+        znane_po.insert("plik".to_owned(), "archiwum/stara/notatka".to_owned());
+        let tekst = "A [[stara/notatka]] B [[stara/notatka#Sekcja|Etykieta]] C [[stara/notatka.md|Z .md]] D [[ stara/notatka ]] E [[stara/notatka|]] F [[plik]] G [[inny]] H [[stara/notatka#]] I [[zgoda-platnosc: 5 zł | a.pl]] J [[#kotwica]] K [[|etykieta]] L [[stara/zastepca|Następca]]";
+        let (nowy, ile) = przepisz_linki(tekst, &cele, &rozwiaz, &znane_po);
+        assert_eq!(
+            nowy,
+            "A [[archiwum/stara/notatka]] B [[archiwum/stara/notatka#Sekcja|Etykieta]] C [[archiwum/stara/notatka|Z .md]] D [[archiwum/stara/notatka]] E [[archiwum/stara/notatka|]] F [[plik]] G [[inny]] H [[archiwum/stara/notatka#]] I [[zgoda-platnosc: 5 zł | a.pl]] J [[#kotwica]] K [[|etykieta]] L [[nowa/zastepca|Następca]]"
+        );
+        assert_eq!(ile, 7);
+    }
+
+    #[test]
+    fn archiwizuj_przepisuje_linki_i_zalaczniki() {
+        let temp = Temp::nowy("archiwum-linki");
+        let jd = temp.sciezka();
+        let sk = skarbiec_testowy(jd);
+        zapisz_plik(&sk.root, "archiwum/_hub-archiwum.md", "# Archiwum\n");
+        zapisz_plik(&sk.root, "agenci/_hub-agenci.md", "# Agenci\n");
+        zapisz_plik(&sk.root, "orzeczenia/_hub-orzeczenia.md", "# Orzeczenia\n");
+        zapisz_plik(
+            &sk.root,
+            "agenci/stary/_hub-stary.md",
+            "# Stary (jarvo-stary)\n\n**Był agent.** Ręczny opis zostaje.\n\n## Powiązane\n\
+- hub: [[agenci/_hub-agenci|Agenci]]\n\
+- [[orzeczenia/stary|Orzeczenia: Stary]]\n\n\
+- pełny: [[agenci/stary/stary na serwerze]]\n\
+- nazwa: [[stary na serwerze]]\n\
+- zrodlo: [[zrodla/jarvo-repo/profiles/jarvo-stary/SOUL|zasady (SOUL)]]\n\
+- md: [[agenci/stary/stary na serwerze.md|z .md]]\n\
+- kotwica: [[agenci/stary/stary na serwerze#Sekcja|Etykieta]]\n\
+- spacje: [[ agenci/stary/stary na serwerze ]]\n\
+- panel: [[zgoda-platnosc: 5 zł | a.pl]]\n",
+        );
+        zapisz_plik(
+            &sk.root,
+            "agenci/stary/stary na serwerze.md",
+            "# Stary na serwerze\n\nPracował: [[agenci/stary/_hub-stary|Stary]] i [[agenci/stary/drugi#H|Drugi]].\n",
+        );
+        zapisz_plik(&sk.root, "agenci/stary/drugi.md", "# Drugi\n\nTreść.\n");
+        let zalacznik = sk.root.join("agenci/stary/obraz.png");
+        fs::create_dir_all(zalacznik.parent().unwrap()).unwrap();
+        fs::write(&zalacznik, b"\x89PNG\r\n").unwrap();
+        zapisz_plik(
+            &sk.root,
+            "orzeczenia/stary.md",
+            "# Orzeczenia: stary\n\n## Powiązane\n- hub: [[orzeczenia/_hub-orzeczenia|Orzeczenia]]\n- [[agenci/stary/_hub-stary|Stary]]\n",
+        );
+        zapisz_plik(
+            &sk.root,
+            "agenci/jarvo/notatka.md",
+            "# Notatka\n\n- pełny: [[agenci/stary/stary na serwerze]]\n\
+- nazwa: [[stary na serwerze]]\n\
+- md: [[agenci/stary/stary na serwerze.md]]\n\
+- kotwica: [[agenci/stary/stary na serwerze#S|E]]\n\
+- spacje: [[ agenci/stary/stary na serwerze ]]\n\
+- orz: [[orzeczenia/stary|Orzeczenia: Stary]]\n\
+- panel: [[zgoda-platnosc: 5 zł | a.pl]]\n\
+- zal: [[agenci/stary/obraz.png]]\n",
+        );
+        zapisz_plik(
+            &sk.root,
+            "zrodla/jarvo-repo/profiles/jarvo-stary/SOUL.md",
+            "# SOUL\n\n[[agenci/stary/stary na serwerze]]\n",
+        );
+        archiwizuj(
+            &sk,
+            &["agenci/stary".to_owned(), "orzeczenia/stary".to_owned()],
+            "agent wycofany z floty",
+            "",
+        )
+        .unwrap();
+        assert!(!sk.root.join("agenci/stary").exists());
+        assert!(!sk.root.join("orzeczenia/stary.md").exists());
+        assert!(sk.istnieje("archiwum/agenci/stary/_hub-stary").unwrap());
+        assert!(sk.istnieje("archiwum/orzeczenia/stary").unwrap());
+        assert!(sk.istnieje("archiwum/agenci/stary/stary na serwerze").unwrap());
+        assert!(sk.istnieje("archiwum/agenci/stary/drugi").unwrap());
+        let tekst = czytaj_tekst_zastepczo(&sk.plik("archiwum/agenci/stary/_hub-stary").unwrap()).unwrap();
+        let (fm, body) = podziel(&tekst);
+        assert_eq!(fm.get("status"), Some(&Value::String("wycofana".to_owned())));
+        assert_eq!(
+            fm.get("powod"),
+            Some(&Value::String("agent wycofany z floty".to_owned()))
+        );
+        assert_eq!(fm.get("wycofano"), Some(&Value::String(dzis())));
+        for oczekiwane in [
+            "- hub: [[agenci/_hub-agenci|Agenci]]",
+            "- [[archiwum/orzeczenia/stary|Orzeczenia: Stary]]",
+            "- pełny: [[archiwum/agenci/stary/stary na serwerze]]",
+            "- nazwa: [[stary na serwerze]]",
+            "- zrodlo: [[zrodla/jarvo-repo/profiles/jarvo-stary/SOUL|zasady (SOUL)]]",
+            "- md: [[archiwum/agenci/stary/stary na serwerze|z .md]]",
+            "- kotwica: [[archiwum/agenci/stary/stary na serwerze#Sekcja|Etykieta]]",
+            "- spacje: [[archiwum/agenci/stary/stary na serwerze]]",
+            "- panel: [[zgoda-platnosc: 5 zł | a.pl]]",
+        ] {
+            assert!(body.contains(oczekiwane), "brak: {oczekiwane}\n{body}");
+        }
+        let tekst2 = czytaj_tekst_zastepczo(&sk.plik("archiwum/agenci/stary/stary na serwerze").unwrap()).unwrap();
+        let (fm2, body2) = podziel(&tekst2);
+        assert_eq!(fm2.get("status"), Some(&Value::String("wycofana".to_owned())));
+        assert!(body2.contains("[[archiwum/agenci/stary/_hub-stary|Stary]]"));
+        assert!(body2.contains("[[archiwum/agenci/stary/drugi#H|Drugi]]"));
+        let tekst3 = czytaj_tekst_zastepczo(&sk.plik("archiwum/orzeczenia/stary").unwrap()).unwrap();
+        let (fm3, body3) = podziel(&tekst3);
+        assert_eq!(fm3.get("status"), Some(&Value::String("wycofana".to_owned())));
+        assert!(body3.contains("[[archiwum/agenci/stary/_hub-stary|Stary]]"));
+        assert!(body3.contains("[[orzeczenia/_hub-orzeczenia|Orzeczenia]]"));
+        let tekst4 = czytaj_tekst_zastepczo(&sk.plik("agenci/jarvo/notatka").unwrap()).unwrap();
+        for oczekiwane in [
+            "- pełny: [[archiwum/agenci/stary/stary na serwerze]]",
+            "- nazwa: [[stary na serwerze]]",
+            "- md: [[archiwum/agenci/stary/stary na serwerze]]",
+            "- kotwica: [[archiwum/agenci/stary/stary na serwerze#S|E]]",
+            "- spacje: [[archiwum/agenci/stary/stary na serwerze]]",
+            "- orz: [[archiwum/orzeczenia/stary|Orzeczenia: Stary]]",
+            "- panel: [[zgoda-platnosc: 5 zł | a.pl]]",
+            "- zal: [[agenci/stary/obraz.png]]",
+        ] {
+            assert!(tekst4.contains(oczekiwane), "brak: {oczekiwane}\n{tekst4}");
+        }
+        let zrodlo = czytaj_tekst_zastepczo(&sk.plik("zrodla/jarvo-repo/profiles/jarvo-stary/SOUL").unwrap()).unwrap();
+        assert!(zrodlo.contains("[[agenci/stary/stary na serwerze]]"));
+        assert!(!zrodlo.contains("archiwum/"));
+        assert_eq!(
+            fs::read(sk.root.join("archiwum/agenci/stary/obraz.png")).unwrap(),
+            b"\x89PNG\r\n".to_vec()
+        );
+        assert!(!sk.root.join("agenci/stary/obraz.png").exists());
+        assert!(archiwizuj(&sk, &["jarvo/notatka".to_owned()], "x", "").is_err());
+        assert!(archiwizuj(&sk, &["nie/ma".to_owned()], "x", "").is_err());
+        assert!(archiwizuj(&sk, &[], "x", "").is_err());
+        assert!(archiwizuj(&sk, &["agenci/jarvo/notatka".to_owned()], "   ", "").is_err());
+    }
+
+    #[test]
+    fn archiwizuj_nazwa_pliku_niejednoznaczna_po_przeniesieniu() {
+        let temp = Temp::nowy("linki-nazwa");
+        let jd = temp.sciezka();
+        let sk = skarbiec_testowy(jd);
+        zapisz_plik(&sk.root, "0/dup.md", "# Dup\n");
+        zapisz_plik(&sk.root, "A/dup.md", "# Dup A\n");
+        zapisz_plik(&sk.root, "agenci/notatka.md", "# Notatka\n\n[[dup]]\n");
+        archiwizuj(&sk, &["0/dup".to_owned()], "test", "").unwrap();
+        let tekst = czytaj_tekst_zastepczo(&sk.plik("agenci/notatka").unwrap()).unwrap();
+        assert!(tekst.contains("[[archiwum/0/dup]]"), "{tekst}");
+        assert!(sk.istnieje("A/dup").unwrap());
+        assert!(sk.istnieje("archiwum/0/dup").unwrap());
+    }
+
+    #[test]
+    fn archiwizuj_ze_stepcem_przepisuje_linki_i_pole() {
+        let temp = Temp::nowy("linki-stepca");
+        let jd = temp.sciezka();
+        let sk = skarbiec_testowy(jd);
+        zapisz_plik(&sk.root, "a/nowa.md", "# Nowa\n");
+        zapisz_plik(
+            &sk.root,
+            "a/stara.md",
+            "# Stara\n\nWraca do [[a/stara]] i [[a/nowa]].\n",
+        );
+        zapisz_plik(
+            &sk.root,
+            "agenci/notatka.md",
+            "---\ntyp: fakt\nzastapiona_przez: a/stara\n---\n# Notatka\n\nLink: [[a/stara#S|E]].\n",
+        );
+        archiwizuj(&sk, &["a/stara".to_owned()], "zastąpiona", "a/nowa").unwrap();
+        let (fm_starej, body_starej) = podziel(&czytaj_tekst_zastepczo(&sk.plik("archiwum/a/stara").unwrap()).unwrap());
+        assert_eq!(fm_starej.get("status"), Some(&Value::String("wycofana".to_owned())));
+        assert_eq!(
+            fm_starej.get("zastapiona_przez"),
+            Some(&Value::String("a/nowa".to_owned()))
+        );
+        assert!(body_starej.contains("[[a/nowa]]"));
+        let (fm_notatki, body_notatki) = podziel(&czytaj_tekst_zastepczo(&sk.plik("agenci/notatka").unwrap()).unwrap());
+        assert_eq!(
+            fm_notatki.get("zastapiona_przez"),
+            Some(&Value::String("a/nowa".to_owned()))
+        );
+        assert!(body_notatki.contains("[[a/nowa#S|E]]"));
     }
 }

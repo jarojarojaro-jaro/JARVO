@@ -1295,7 +1295,7 @@ pub fn mapa_zrodla(fleet: &Fleet, agent: &str) -> Wynik<(String, String)> {
 }
 
 /// `fleetlib.zadania_cron_floty(fleet)`: rutyny aktywnych agentów z ich `cron/jobs.yaml`.
-pub fn zadania_cron_floty(fleet: &Fleet) -> Wynik<Vec<Value>> {
+pub fn zadania_cron_floty(fleet: &Fleet) -> Wynik<Vec<Map<String, Value>>> {
     let mut out = Vec::new();
     for a in fleet.aktywni() {
         let plik = zlacz_wiele(&a.dir(), &["cron", "jobs.yaml"]);
@@ -1304,24 +1304,20 @@ pub fn zadania_cron_floty(fleet: &Fleet) -> Wynik<Vec<Value>> {
         } else {
             Value::Null
         };
-        let jobs = pole(&dane, "jobs")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
+        let Some(jobs) = pole(&dane, "jobs").and_then(Value::as_array) else {
+            continue;
+        };
         for z in jobs {
-            if !z.is_object() {
-                continue;
-            }
-            let Some(schedule) = pole(&z, "schedule").filter(|v| prawda(v)) else {
+            let Some(schedule) = pole(z, "schedule").filter(|v| prawda(v)) else {
                 continue;
             };
             let nazwa = {
-                let n = pole(&z, "name")
+                let n = pole(z, "name")
                     .filter(|v| prawda(v))
                     .map(jako_tekst)
                     .unwrap_or_default();
                 if n.is_empty() {
-                    pole(&z, "id")
+                    pole(z, "id")
                         .filter(|v| prawda(v))
                         .map(jako_tekst)
                         .unwrap_or_default()
@@ -1330,14 +1326,14 @@ pub fn zadania_cron_floty(fleet: &Fleet) -> Wynik<Vec<Value>> {
                 }
             };
             let wlaczona =
-                !matches!(pole(&z, "enabled"), Some(Value::Bool(false))) && a.marka.is_empty();
+                !matches!(pole(z, "enabled"), Some(Value::Bool(false))) && a.marka.is_empty();
             let mut m = Map::new();
             m.insert("nazwa".to_owned(), Value::String(nazwa));
             m.insert("kiedy".to_owned(), Value::String(jako_tekst(schedule)));
             m.insert("agent".to_owned(), Value::String(a.name.clone()));
             m.insert("wlaczona".to_owned(), Value::Bool(wlaczona));
             m.insert("dostarczanie".to_owned(), Value::String(String::new()));
-            out.push(Value::Object(m));
+            out.push(m);
         }
     }
     Ok(out)
@@ -1377,10 +1373,10 @@ pub fn rdzen_mapy(fleet: &Fleet, sciezki: &[(String, String)], agent: &str) -> W
     };
     let (repo, nakl) = mapa_zrodla(fleet, &nazwa)?;
     if nazwa != fleet.orchestrator() {
-        return Ok(mapa::rdzen(&repo, &nakl, &[], &[]));
+        return Ok(mapa::rdzen(&repo, Some(&nakl), &[], &[]));
     }
     let cron = zadania_cron_floty(fleet)?;
-    Ok(mapa::rdzen(&repo, &nakl, &cron, sciezki))
+    Ok(mapa::rdzen(&repo, Some(&nakl), &cron, sciezki))
 }
 
 /// `fleetlib.tokeny_wlasciciela(fleet)`.
