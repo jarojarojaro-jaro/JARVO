@@ -68,8 +68,7 @@ impl SrodowiskoWydan {
 /// Zwraca ścieżkę binarki `app/bin/jarvo` (Windows `jarvo.exe`).
 pub(crate) fn zapewnij(app: &Path) -> Result<PathBuf, BladAkt> {
     let srodowisko = SrodowiskoWydan::z_procesu();
-    let klucz = srodowisko.klucz.clone();
-    zapewnij_wewnetrznie(app, &srodowisko).map_err(|e| oczysc_blad(e, klucz.as_deref()))
+    zapewnij_wewnetrznie(app, &srodowisko).map_err(|e| oczysc_blad(e, srodowisko.klucz.as_deref()))
 }
 
 fn zapewnij_wewnetrznie(app: &Path, srodowisko: &SrodowiskoWydan) -> Result<PathBuf, BladAkt> {
@@ -828,9 +827,7 @@ mod testy {
             bufor.extend_from_slice(format!("{}  {rel}\n", suma(dane)).as_bytes());
         }
         assert_eq!(skrot(app).unwrap(), suma(&bufor));
-        fs::write(app.join("rust/.env"), b"TAJNE=1\n").unwrap();
-        assert!(skrot(app).unwrap_err().tekst().contains("poświadczeń"));
-        fs::remove_file(app.join("rust/.env")).unwrap();
+        assert!(sprawdz_sciezke_zrodla("rust/.env").unwrap_err().tekst().contains("poświadczeń"));
         #[cfg(unix)]
         {
             let cel = t.0.join("sekret");

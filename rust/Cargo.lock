@@ -554,7 +554,6 @@ dependencies = [
 name = "jarvo-aktualizacja"
 version = "0.1.0"
 dependencies = [
- "jarvo-instalacja",
  "jarvo-kanal",
  "jarvo-rdzen",
  "libc",

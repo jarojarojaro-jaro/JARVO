@@ -1,5 +1,5 @@
 //! Zależności aktualizacji w Ruście: system, pliki, procesy, HTTP, kanał nadzorcy, autostart, agenci,
-//! magazyn klucza GitHuba i instalator nowej wersji (`jarvo_instalacja::instaluj`).
+//! magazyn klucza GitHuba i uruchomienie instalatora wersji docelowej.
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
