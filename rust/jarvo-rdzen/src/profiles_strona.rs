@@ -3310,7 +3310,8 @@ mod testy {
         .unwrap();
         assert!(matches!(wynik, WynikMain::Kod(0)));
         let tekst = fs::read_to_string(&baza).unwrap();
-        assert!(tekst.starts_with("{\n \"firma.pl\": \""));
+        let nl = if cfg!(windows) { "\r\n" } else { "\n" };
+        assert!(tekst.starts_with(&format!("{{{nl} \"firma.pl\": \"")));
         let linia = &buf.0.borrow()[0].1;
         assert!(linia.starts_with(r#"{"domena": "firma.pl""#));
         assert!(linia.contains("\"stan\": \"pierwszy odczyt (baza)\""));

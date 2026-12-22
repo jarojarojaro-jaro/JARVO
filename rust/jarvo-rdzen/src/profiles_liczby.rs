@@ -1733,7 +1733,11 @@ mod testy {
         let mut p = bez_przerwania();
         assert!(ro(&k.sciezka().join("brak.db"), &mut p).unwrap().is_none());
         assert!(ro(k.sciezka(), &mut p).unwrap().is_none());
-        let kat = k.sciezka().join("Michał Żółć #1?");
+        let kat = k.sciezka().join(if cfg!(windows) {
+            "Michał Żółć #1"
+        } else {
+            "Michał Żółć #1?"
+        });
         std::fs::create_dir_all(&kat).unwrap();
         let baza = kat.join("kanban.db");
         let conn = Connection::open(&baza).unwrap();

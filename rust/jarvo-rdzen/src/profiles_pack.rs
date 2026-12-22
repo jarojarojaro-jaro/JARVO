@@ -1194,6 +1194,10 @@ mod testy {
                 Some(io::ErrorKind::PermissionDenied)
             );
             let mut prawa = fs::metadata(&manifest).unwrap().permissions();
+            #[expect(
+                clippy::permissions_set_readonly_false,
+                reason = "Windows: sam atrybut tylko do odczytu"
+            )]
             prawa.set_readonly(false);
             fs::set_permissions(&manifest, prawa).unwrap();
         }

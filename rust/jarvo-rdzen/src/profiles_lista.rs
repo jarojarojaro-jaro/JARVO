@@ -5556,8 +5556,9 @@ mod testy {
         let plan = plan_testowy();
         zapisz(&plik, &plan).unwrap();
         let tekst = fs::read_to_string(&plik).unwrap();
-        assert!(tekst.starts_with("{\n  \"zlecenie\": \"30/40 opcji"));
-        assert!(tekst.ends_with("\n"));
+        let nl = if cfg!(windows) { "\r\n" } else { "\n" };
+        assert!(tekst.starts_with(&format!("{{{nl}  \"zlecenie\": \"30/40 opcji")));
+        assert!(tekst.ends_with(nl));
         let wczytany = wczytaj(&plik).unwrap();
         assert_eq!(wczytany, plan);
         let podpis1 = podpis(&plan).unwrap();
