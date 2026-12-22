@@ -157,9 +157,7 @@ fn bez_adresu_value(tekst: &str) -> Value {
 }
 
 fn procent(amount: &Value) -> Option<f64> {
-    let Some(mapa) = amount.as_object() else {
-        return None;
-    };
+    let mapa = amount.as_object()?;
     if let Some(f) = mapa.get("usedFraction").and_then(liczba) {
         return Some(zaokraglij(ogranicz(f, 0.0, 1.0) * 100.0, 1));
     }
@@ -811,9 +809,9 @@ fn najdluzszy_blok(
     let mut bestj = blo;
     let mut bestsize = 0usize;
     let mut j2len: HashMap<usize, usize> = HashMap::new();
-    for i in alo..ahi {
+    for (i, znak) in a.iter().enumerate().take(ahi).skip(alo) {
         let mut nowe: HashMap<usize, usize> = HashMap::new();
-        if let Some(js) = b2j.get(&a[i]) {
+        if let Some(js) = b2j.get(znak) {
             for &j in js {
                 if j < blo {
                     continue;
@@ -1358,9 +1356,11 @@ struct StanEkranu {
     kiedy: Option<Instant>,
 }
 
+type WynikEkranu = Arc<Mutex<Option<(Option<String>, Vec<Value>)>>>;
+
 struct EkranGroka {
     stan: Mutex<StanEkranu>,
-    wynik: Arc<Mutex<Option<(Option<String>, Vec<Value>)>>>,
+    wynik: WynikEkranu,
 }
 
 impl EkranGroka {
@@ -1851,7 +1851,9 @@ impl Limity {
     }
 }
 
-static INSTANCJA: LazyLock<Mutex<Option<(PathBuf, Arc<Limity>)>>> = LazyLock::new(|| Mutex::new(None));
+type StanInstancji = Mutex<Option<(PathBuf, Arc<Limity>)>>;
+
+static INSTANCJA: LazyLock<StanInstancji> = LazyLock::new(|| Mutex::new(None));
 
 fn instancja(home: &Path) -> Arc<Limity> {
     let mut global = INSTANCJA.lock().unwrap_or_else(|e| e.into_inner());

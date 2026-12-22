@@ -151,7 +151,6 @@ enum BladPrzelaczenia {
 struct WynikPodlaczenia {
     dostawca: Value,
     nazwa: Value,
-    profile: Value,
 }
 
 #[derive(Debug)]
@@ -813,7 +812,7 @@ fn finalizuj_klucz(k: &KluczDoZapisu) -> Result<WynikPodlaczenia, BladOperacji> 
     let zestawy = zestawy_flota(modele).map_err(|()| BladOperacji::Wewnetrzny)?;
     let z_floty = zestawy.is_some_and(|m| m.contains_key(id.as_str()));
     let ten_sam = modele.and_then(|m| m.get("domyslny")).is_some_and(|v| v == &id_val);
-    let profile = (|| -> Result<Vec<String>, BladOperacji> {
+    (|| -> Result<(), BladOperacji> {
         let zmienna = match obj.get("zmienna") {
             Some(Value::String(s)) => s.as_str(),
             _ => return Err(BladOperacji::Mozg("zapis")),
@@ -825,16 +824,11 @@ fn finalizuj_klucz(k: &KluczDoZapisu) -> Result<WynikPodlaczenia, BladOperacji> 
             HashSet::from([zmienna.to_owned()])
         };
         sync_share_keys(&k.home, &nadpisz).map_err(|()| BladOperacji::Mozg("zapis"))?;
-        let profile = if ten_sam {
-            Vec::new()
-        } else {
-            match przelacz(&k.home, &k.flota, &id, Some(&k.zestaw)) {
-                Ok(p) => p,
-                Err(BladPrzelaczenia::Mozg(kod)) => return Err(BladOperacji::Mozg(kod)),
-                Err(BladPrzelaczenia::Inny) => return Err(BladOperacji::Mozg("zapis")),
-            }
-        };
         if !ten_sam {
+            przelacz(&k.home, &k.flota, &id, Some(&k.zestaw)).map_err(|e| match e {
+                BladPrzelaczenia::Mozg(kod) => BladOperacji::Mozg(kod),
+                BladPrzelaczenia::Inny => BladOperacji::Mozg("zapis"),
+            })?;
             zapisz_wybor(
                 &k.stan_wyboru,
                 &id,
@@ -843,7 +837,7 @@ fn finalizuj_klucz(k: &KluczDoZapisu) -> Result<WynikPodlaczenia, BladOperacji> 
             )
             .map_err(|()| BladOperacji::Mozg("zapis"))?;
         }
-        Ok(profile)
+        Ok(())
     })()?;
     let nazwa =
         k.d.as_object()
@@ -853,7 +847,6 @@ fn finalizuj_klucz(k: &KluczDoZapisu) -> Result<WynikPodlaczenia, BladOperacji> 
     Ok(WynikPodlaczenia {
         dostawca: id_val,
         nazwa,
-        profile: Value::Array(profile.into_iter().map(Value::String).collect()),
     })
 }
 
@@ -886,8 +879,8 @@ fn podlacz_cli_operacja(stan: &Stan, pid: &str, narzedzia: &[Value]) -> Result<W
     let modele = modele_flota(&flota).map_err(|()| BladOperacji::Wewnetrzny)?;
     let zestawy = zestawy_flota(modele).map_err(|()| BladOperacji::Wewnetrzny)?;
     let z_floty = zestawy.is_some_and(|m| m.contains_key(pid));
-    let profile = (|| -> Result<Vec<String>, BladOperacji> {
-        let profile = przelacz(stan.home.as_path(), &flota, pid, zestaw.as_ref()).map_err(|e| match e {
+    (|| -> Result<(), BladOperacji> {
+        przelacz(stan.home.as_path(), &flota, pid, zestaw.as_ref()).map_err(|e| match e {
             BladPrzelaczenia::Mozg(kod) => BladOperacji::Mozg(kod),
             BladPrzelaczenia::Inny => BladOperacji::Mozg("zapis"),
         })?;
@@ -898,7 +891,7 @@ fn podlacz_cli_operacja(stan: &Stan, pid: &str, narzedzia: &[Value]) -> Result<W
             if z_floty { None } else { zestaw.as_ref() },
         )
         .map_err(|()| BladOperacji::Mozg("zapis"))?;
-        Ok(profile)
+        Ok(())
     })()?;
     let nazwa = d
         .as_object()
@@ -908,23 +901,20 @@ fn podlacz_cli_operacja(stan: &Stan, pid: &str, narzedzia: &[Value]) -> Result<W
     Ok(WynikPodlaczenia {
         dostawca: Value::String(pid.to_owned()),
         nazwa,
-        profile: Value::Array(profile.into_iter().map(Value::String).collect()),
     })
 }
 
 fn podlacz_chatgpt_operacja(stan: &Stan) -> Result<WynikPodlaczenia, BladOperacji> {
     let flota = czytaj_flote(stan.fleet.as_path())?;
-    let profile = match przelacz(stan.home.as_path(), &flota, CHATGPT, None) {
-        Ok(p) => p,
-        Err(BladPrzelaczenia::Mozg(kod)) => return Err(BladOperacji::Mozg(kod)),
-        Err(BladPrzelaczenia::Inny) => return Err(BladOperacji::Mozg("zapis")),
-    };
+    przelacz(stan.home.as_path(), &flota, CHATGPT, None).map_err(|e| match e {
+        BladPrzelaczenia::Mozg(kod) => BladOperacji::Mozg(kod),
+        BladPrzelaczenia::Inny => BladOperacji::Mozg("zapis"),
+    })?;
     zapisz_wybor(stan.stan_wyboru.as_path(), CHATGPT, stan.build_json.as_deref(), None)
         .map_err(|()| BladOperacji::Mozg("zapis"))?;
     Ok(WynikPodlaczenia {
         dostawca: Value::String(CHATGPT.to_owned()),
         nazwa: Value::String("ChatGPT".to_owned()),
-        profile: Value::Array(profile.into_iter().map(Value::String).collect()),
     })
 }
 

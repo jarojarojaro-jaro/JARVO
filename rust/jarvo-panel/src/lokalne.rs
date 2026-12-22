@@ -1953,13 +1953,15 @@ const OAUTH_ZNANI: [&str; 7] = [
     "spotify",
 ];
 
+type WynikWlaczenia = Result<(Vec<String>, Vec<String>, (String, String)), ()>;
+
 fn wlacz_local_ai(
     u: &Uklad,
     adres: &str,
     lista: &Map<String, Value>,
     z_kluczem: bool,
     domyslny: bool,
-) -> Result<(Vec<String>, Vec<String>, (String, String)), ()> {
+) -> WynikWlaczenia {
     let mut d = Map::new();
     d.insert("wlaczony".to_owned(), Value::Bool(true));
     d.insert("nazwa".to_owned(), Value::String(NAZWA.to_owned()));
@@ -4460,12 +4462,14 @@ fn wybierz_mmproj(kandydaci: &[PlikHF]) -> Option<PlikHF> {
     Some(best.clone())
 }
 
+type DzieloneHF = Vec<(String, Vec<(i64, i64, PlikHF)>)>;
+
 fn grupuj_pliki_hf(wpisy: &[Value], spec: &SpecHF) -> Result<(Vec<WariantHF>, Option<PlikHF>), BladInstalacji> {
     static SHA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(HF_SHA256_RE).unwrap());
     static PODZIAL: LazyLock<Regex> = LazyLock::new(|| Regex::new(HF_PODZIAL_WZOR).unwrap());
     let mut mmproj_kandydaci: Vec<PlikHF> = Vec::new();
     let mut pojedyncze: Vec<PlikHF> = Vec::new();
-    let mut dzielone: Vec<(String, Vec<(i64, i64, PlikHF)>)> = Vec::new();
+    let mut dzielone: DzieloneHF = Vec::new();
     let mut bylo_gguf_bez_sha = false;
     for w in wpisy {
         if !typ_pliku_hf_ok(w) {
@@ -5473,15 +5477,10 @@ async fn sprawdz_odpowiedz_serwera(
         let mut odpowiedz = odp;
         if status >= 400 {
             let mut bl = Vec::new();
-            loop {
-                match odpowiedz.chunk().await {
-                    Ok(Some(k)) => {
-                        bl.extend_from_slice(&k);
-                        if bl.len() > 65536 {
-                            break;
-                        }
-                    }
-                    _ => break,
+            while let Ok(Some(k)) = odpowiedz.chunk().await {
+                bl.extend_from_slice(&k);
+                if bl.len() > 65536 {
+                    break;
                 }
             }
             let tresc = String::from_utf8_lossy(&bl);
@@ -5500,15 +5499,10 @@ async fn sprawdz_odpowiedz_serwera(
             ));
         }
         let mut surowe = Vec::new();
-        loop {
-            match odpowiedz.chunk().await {
-                Ok(Some(k)) => {
-                    surowe.extend_from_slice(&k);
-                    if surowe.len() > 256 * 1024 {
-                        break;
-                    }
-                }
-                _ => break,
+        while let Ok(Some(k)) = odpowiedz.chunk().await {
+            surowe.extend_from_slice(&k);
+            if surowe.len() > 256 * 1024 {
+                break;
             }
         }
         let tekst = String::from_utf8_lossy(&surowe);
@@ -6487,9 +6481,9 @@ async fn lokalne_zainstaluj(State(stan): State<Arc<Stan>>, req: Request) -> Resp
     };
     let stan2 = stan.clone();
     let domyslny = body.domyslny;
-    let _ = tokio::task::spawn_blocking(move || {
+    drop(tokio::task::spawn_blocking(move || {
         zainstaluj_w_tle(stan2, domyslny, model_id, hf, kwantyzacja);
-    });
+    }));
     crate::odpowiedz_json(200, &serde_json::json!({"instalacja": stan_pocz}))
 }
 
