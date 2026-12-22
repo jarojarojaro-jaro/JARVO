@@ -30,8 +30,8 @@ extern "C" fn obsluz(_sygnal: libc::c_int) {
 mod win {
     use super::PRZERWANIE;
     use std::sync::atomic::Ordering;
-    use windows_sys::Win32::Foundation::BOOL;
     use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+    use windows_sys::core::BOOL;
 
     pub(super) unsafe extern "system" fn obsluz(_typ: u32) -> BOOL {
         PRZERWANIE.store(true, Ordering::SeqCst);
