@@ -57,8 +57,7 @@ pub fn nazwa_wyjatku(blad: &Blad) -> String {
             ..
         } => "KeyboardInterrupt".to_owned(),
         Blad::Komunikat {
-            rodzaj: Rodzaj::BadZip,
-            ..
+            rodzaj: Rodzaj::BadZip, ..
         } => "zipfile.BadZipFile".to_owned(),
         Blad::Json { .. } => "json.decoder.JSONDecodeError".to_owned(),
         _ => nazwa_wyjatku_rdzenia(blad),

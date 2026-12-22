@@ -8,6 +8,7 @@ pub mod bledy;
 pub mod edytor;
 pub mod eksport_nle;
 pub mod retime;
+pub mod wideo_lib;
 
 #[cfg(test)]
 mod testowe;

@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_rdzen::fundament::json::{dumps, tekst_pythona};
-use jarvo_rdzen::przenosne::{Kodowanie, czytaj_tekst};
 use jarvo_rdzen::profiles_eksperyment::parsuj_json;
+use jarvo_rdzen::przenosne::{Kodowanie, czytaj_tekst};
 
 use crate::bledy::{BladSkryptu, traceback, wypisz_blad};
 use crate::edytor::{py_float_str, zaokraglij};
@@ -46,11 +46,9 @@ static TOTAL_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"const TOTAL = [
 static SEC_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(<section\b[^>]*?\bdata-start=")([\d.]+)("[^>]*?\bdata-duration=")([\d.]+)(")"#).unwrap()
 });
-static COMP_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(data-composition-id="[^"]+"[^>]*?data-duration=")[\d.]+(")"#).unwrap()
-});
-static AUDIO_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(<audio\b[^>]*?data-duration=")[\d.]+(")"#).unwrap());
+static COMP_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(data-composition-id="[^"]+"[^>]*?data-duration=")[\d.]+(")"#).unwrap());
+static AUDIO_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(<audio\b[^>]*?data-duration=")[\d.]+(")"#).unwrap());
 
 #[derive(Debug, Clone)]
 pub struct Timemap {
@@ -72,9 +70,7 @@ impl Timemap {
                 )));
             }
         }
-        Ok(Timemap {
-            pts: anchors.to_vec(),
-        })
+        Ok(Timemap { pts: anchors.to_vec() })
     }
 
     pub fn mapuj(&self, t: f64) -> f64 {
@@ -147,9 +143,12 @@ fn typ_nazwa(v: &Value) -> &'static str {
 
 fn float_py(v: &Value) -> Result<f64, BladSkryptu> {
     match v {
-        Value::Number(n) => n
-            .as_f64()
-            .ok_or_else(|| traceback("ValueError", format!("could not convert string to float: {}", tekst_pythona(v)))),
+        Value::Number(n) => n.as_f64().ok_or_else(|| {
+            traceback(
+                "ValueError",
+                format!("could not convert string to float: {}", tekst_pythona(v)),
+            )
+        }),
         Value::String(s) => {
             let t = s.trim();
             if let Ok(x) = t.parse::<f64>() {
@@ -157,14 +156,20 @@ fn float_py(v: &Value) -> Result<f64, BladSkryptu> {
             } else {
                 Err(traceback(
                     "ValueError",
-                    format!("could not convert string to float: {}", jarvo_rdzen::system::repr_napisu(s)),
+                    format!(
+                        "could not convert string to float: {}",
+                        jarvo_rdzen::system::repr_napisu(s)
+                    ),
                 ))
             }
         }
         Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
         _ => Err(traceback(
             "TypeError",
-            format!("float() argument must be a string or a real number, not '{}'", typ_nazwa(v)),
+            format!(
+                "float() argument must be a string or a real number, not '{}'",
+                typ_nazwa(v)
+            ),
         )),
     }
 }
@@ -173,7 +178,10 @@ fn float_arg(s: &str) -> Result<f64, BladSkryptu> {
     s.trim().parse::<f64>().map_err(|_| {
         traceback(
             "ValueError",
-            format!("could not convert string to float: {}", jarvo_rdzen::system::repr_napisu(s)),
+            format!(
+                "could not convert string to float: {}",
+                jarvo_rdzen::system::repr_napisu(s)
+            ),
         )
     })
 }
@@ -194,8 +202,7 @@ pub fn inject(html: &str, anchors: &Value, ds: f64, total: f64) -> Result<String
     }
     if !TL_RE.is_match(html) {
         return Err(BladSkryptu::SystemExit(
-            "Nie znaleziono `const tl = gsap.timeline({ paused: true });` (wzorzec kompozycji z jednym tl)."
-                .to_owned(),
+            "Nie znaleziono `const tl = gsap.timeline({ paused: true });` (wzorzec kompozycji z jednym tl).".to_owned(),
         ));
     }
     let proxy = PROXY
@@ -213,12 +220,7 @@ pub fn inject(html: &str, anchors: &Value, ds: f64, total: f64) -> Result<String
     Ok(html)
 }
 
-pub fn patch_structure(
-    html: &str,
-    tm: &Timemap,
-    total: f64,
-    overlap: f64,
-) -> (String, Vec<Value>) {
+pub fn patch_structure(html: &str, tm: &Timemap, total: f64, overlap: f64) -> (String, Vec<Value>) {
     let mut secs: Vec<(usize, f64, f64)> = Vec::new();
     for m in SEC_RE.captures_iter(html) {
         let start = m.get(2).and_then(|x| x.as_str().parse::<f64>().ok()).unwrap_or(0.0);
@@ -259,11 +261,7 @@ pub fn patch_structure(
     html_out.push_str(&html[ostatni..]);
     let total_s = tekst_pythona(&json!(total));
     let html_out = COMP_RE
-        .replacen(
-            &html_out,
-            1,
-            format!("${{1}}{total_s}${{2}}").as_str(),
-        )
+        .replacen(&html_out, 1, format!("${{1}}{total_s}${{2}}").as_str())
         .into_owned();
     let html_out = AUDIO_RE
         .replace_all(&html_out, format!("${{1}}{total_s}${{2}}").as_str())
@@ -271,9 +269,8 @@ pub fn patch_structure(
     (html_out, report)
 }
 
-static SCHEMAT: LazyLock<Value> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("schematy/retime.json")).expect("schemat retime.json")
-});
+static SCHEMAT: LazyLock<Value> =
+    LazyLock::new(|| serde_json::from_str(include_str!("schematy/retime.json")).expect("schemat retime.json"));
 
 fn czytaj_json(sciezka: &str) -> Result<Value, BladSkryptu> {
     let tekst = czytaj_tekst(Path::new(sciezka), Kodowanie::Utf8, 10)?;
@@ -318,10 +315,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         .and_then(Value::as_str)
         .ok_or_else(|| traceback("KeyError", "'o'"))?
         .to_owned();
-    let tempo = pola
-        .get("tempo_animacji")
-        .and_then(Value::as_f64)
-        .unwrap_or(0.85);
+    let tempo = pola.get("tempo_animacji").and_then(Value::as_f64).unwrap_or(0.85);
     let zakladka = pola.get("zakladka").and_then(Value::as_f64).unwrap_or(0.55);
     let spec = czytaj_json(&kotwice_path)?;
     let kotwice_val = spec
