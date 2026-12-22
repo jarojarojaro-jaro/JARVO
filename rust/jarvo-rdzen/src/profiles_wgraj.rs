@@ -3012,6 +3012,7 @@ fn parsuj_argumenty(argv: &[String], host_domyslny: &str) -> Parsowanie {
     let mut i = 0usize;
     let mut json = false;
     let mut host = host_domyslny.to_owned();
+    let mut nieznane: Vec<String> = Vec::new();
     let mut polecenie: Option<String> = None;
     while i < argv.len() {
         let arg = &argv[i];
@@ -3058,13 +3059,15 @@ fn parsuj_argumenty(argv: &[String], host_domyslny: &str) -> Parsowanie {
                     };
                     host = wartosc;
                 }
-                _ => return blad_cli(None, &format!("unrecognized arguments: {arg}")),
+                _ => nieznane.push(arg.clone()),
             }
             i += 1;
             continue;
         }
         if arg.starts_with('-') && arg != "-" {
-            return blad_cli(None, &format!("unrecognized arguments: {arg}"));
+            nieznane.push(arg.clone());
+            i += 1;
+            continue;
         }
         if !matches!(
             arg.as_str(),
@@ -3073,7 +3076,7 @@ fn parsuj_argumenty(argv: &[String], host_domyslny: &str) -> Parsowanie {
             return blad_cli(
                 None,
                 &format!(
-                    "argument polecenie: invalid choice: {} (choose from sprawdz, plan, wgraj, podglad, cofnij, kopie, z-buildu)",
+                    "argument polecenie: invalid choice: {} (choose from 'sprawdz', 'plan', 'wgraj', 'podglad', 'cofnij', 'kopie', 'z-buildu')",
                     system::repr_napisu(arg)
                 ),
             );
@@ -3092,7 +3095,6 @@ fn parsuj_argumenty(argv: &[String], host_domyslny: &str) -> Parsowanie {
     let mut do_tag: Option<String> = None;
     let mut build: Option<String> = None;
     let mut robocze = false;
-    let mut nieznane: Vec<String> = Vec::new();
     while i < argv.len() {
         let arg = &argv[i];
         if arg == "-h" || arg == "--help" {
@@ -3168,9 +3170,6 @@ fn parsuj_argumenty(argv: &[String], host_domyslny: &str) -> Parsowanie {
         }
         i += 1;
     }
-    if !nieznane.is_empty() {
-        return blad_cli(None, &format!("unrecognized arguments: {}", nieznane.join(" ")));
-    }
     let Some(repo) = repo else {
         return blad_cli(Some(&polecenie), "the following arguments are required: repo");
     };
@@ -3197,6 +3196,9 @@ fn parsuj_argumenty(argv: &[String], host_domyslny: &str) -> Parsowanie {
             return blad_cli(Some(&polecenie), "the following arguments are required: --build");
         }
         _ => {}
+    }
+    if !nieznane.is_empty() {
+        return blad_cli(None, &format!("unrecognized arguments: {}", nieznane.join(" ")));
     }
     Parsowanie::Uruchom(Argumenty {
         json,

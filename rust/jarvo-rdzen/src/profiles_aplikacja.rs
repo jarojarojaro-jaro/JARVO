@@ -2646,9 +2646,9 @@ fn parsuj_argumenty(prog: &str, argv: &[String]) -> ParsowanieTop {
                         None,
                         &uzycie_glowne(prog),
                         &format!(
-                            "argument cmd: invalid choice: '{}' (choose from {})",
-                            nastepny,
-                            WYBORY.replace(',', ", ")
+                            "argument cmd: invalid choice: {} (choose from '{}')",
+                            system::repr_napisu(nastepny),
+                            WYBORY.replace(',', "', '")
                         ),
                     ));
                 }
@@ -2685,9 +2685,9 @@ fn parsuj_argumenty(prog: &str, argv: &[String]) -> ParsowanieTop {
                     None,
                     &uzycie_glowne(prog),
                     &format!(
-                        "argument cmd: invalid choice: '{}' (choose from {})",
-                        arg,
-                        WYBORY.replace(',', ", ")
+                        "argument cmd: invalid choice: {} (choose from '{}')",
+                        system::repr_napisu(arg),
+                        WYBORY.replace(',', "', '")
                     ),
                 ));
             }
