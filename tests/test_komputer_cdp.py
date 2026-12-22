@@ -784,12 +784,15 @@ def wejscie(przegl, tmp_path):
     w = wejscie_natywne.WejscieNatywne(tmp_path / "komputer", "token-wlasciciela-testowy")
     w.sterownik = st
     yield w
+    for sesja in list(w.sesje):
+        sesja.zamknij()
 
 
 class Mcp:
     """Agent na kanale `cua` (para gniazd): wiadomości MCP przez SesjaNatywna (zasady, dziennik) do sterownika."""
 
     def __init__(self, wej, grupa: dict | None = None, karta: tuple[str, str] | None = None):
+        self._zamknieta = False
         self.a, b = socket.socketpair()
         self.a.settimeout(150)
         sesja = wejscie_natywne.SesjaNatywna(b, wej)
@@ -801,7 +804,8 @@ class Mcp:
             sesja._od_agenta(json.dumps({"jsonrpc": "2.0", "method": wejscie_natywne.wejscie.GRUPA,
                                          "params": grupa}).encode())
         self.sesja = sesja
-        threading.Thread(target=sesja.obsluz, daemon=True).start()
+        self.watek = threading.Thread(target=sesja.obsluz, daemon=True)
+        self.watek.start()
         self.n, self.bufor = 0, b""
 
     def narzedzie(self, nazwa: str, args: dict) -> dict:
@@ -819,7 +823,18 @@ class Mcp:
                 return odp["result"]
 
     def zamknij(self):
-        self.a.close()
+        if getattr(self, "_zamknieta", True):
+            return
+        self._zamknieta = True
+        a = getattr(self, "a", None)
+        if a is not None:
+            a.close()
+        watek = getattr(self, "watek", None)
+        if watek is not None:
+            watek.join()
+
+    def __del__(self):
+        self.zamknij()
 
 
 def test_paczka_staje_na_kroku_platnosci_a_dalszych_nie_wykonuje(przegl, wejscie):

@@ -135,6 +135,7 @@ pub(crate) struct SesjaNatywna {
     pisz: Mutex<()>,
     wywolania: Mutex<HashMap<IdKlucz, (String, Value)>>,
     koniec: AtomicBool,
+    zamykanie: Mutex<()>,
     wewn: Mutex<HashMap<String, Arc<Wewn>>>,
     wewn_n: AtomicU64,
     grupa: Mutex<GrupaSesji>,
@@ -166,6 +167,7 @@ impl SesjaNatywna {
             pisz: Mutex::new(()),
             wywolania: Mutex::new(HashMap::new()),
             koniec: AtomicBool::new(false),
+            zamykanie: Mutex::new(()),
             wewn: Mutex::new(HashMap::new()),
             wewn_n: AtomicU64::new(0),
             grupa: Mutex::new(GrupaSesji::default()),
@@ -1721,8 +1723,10 @@ impl SesjaNatywna {
                 }
             }
         }
-        self.koniec.store(true, Ordering::SeqCst);
-        self.strumien.zamknij();
-        self.wejscie.koniec_sesji(self);
+        let _guard = zamek(&self.zamykanie);
+        if !self.koniec.swap(true, Ordering::SeqCst) {
+            self.strumien.zamknij();
+            self.wejscie.koniec_sesji(self);
+        }
     }
 }

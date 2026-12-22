@@ -253,13 +253,7 @@ pub(crate) fn sesja_zamknij(probe: &Probe, msg: &Value) -> Result<Value, BladPro
     };
     s.stop.store(true, Ordering::SeqCst);
     s.klient.zamknij();
-    let koniec = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < koniec && w.wej.sesje().iter().any(|x| x.numer() == id) {
-        std::thread::sleep(Duration::from_millis(10));
-    }
-    if w.wej.sesje().iter().any(|x| x.numer() == id) {
-        s.sesja.zamknij();
-    }
+    s.sesja.zamknij();
     Ok(Value::Null)
 }
 
