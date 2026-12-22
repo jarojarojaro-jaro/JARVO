@@ -7,7 +7,7 @@ name: proba
 
 on:
   push:
-    branches: ["proba/**"]
+    branches: ["proba/**", "!proba/instalacja"]
   workflow_dispatch:
 
 permissions:
@@ -72,7 +72,7 @@ jobs:
           "$RUNNER_TEMP/python/bin/python3" -Bu rust/zgodnosc/porownaj.py "$RUNNER_TEMP/oryginal.tar.gz" rust/target/debug/jarvo --pomiar
 
   kod:
-    if: github.ref != 'refs/heads/proba/program' && github.ref != 'refs/heads/proba/instalacja'
+    if: github.ref != 'refs/heads/proba/program'
     strategy:
       fail-fast: false
       matrix:
@@ -122,7 +122,7 @@ jobs:
           python -m pytest -q -rfE -p no:cacheprovider tests/test_natywne.py tests/test_natywne_*.py tests/test_przenosne*.py tests/test_sciezki*.py
 
   modul:
-    if: github.ref != 'refs/heads/proba/program' && github.ref != 'refs/heads/proba/instalacja'
+    if: github.ref != 'refs/heads/proba/program'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
