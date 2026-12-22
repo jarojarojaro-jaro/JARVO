@@ -6179,12 +6179,7 @@ pub(crate) fn karta_vaapi() -> Option<String> {
 }
 
 /// `koder_wideo(crf, preset, limity, wymiar)`: karta (VA-API) albo libx264, jak w `edytor.py`.
-pub(crate) fn koder_wideo(
-    crf: i64,
-    preset: &str,
-    limity: bool,
-    wymiar: Option<(i64, i64)>,
-) -> Result<Koder, Blad> {
+pub(crate) fn koder_wideo(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64, i64)>) -> Result<Koder, Blad> {
     let tryb = tryb_kodera();
     let karta = if tryb == "auto" {
         karta_vaapi()

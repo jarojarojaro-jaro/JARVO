@@ -924,12 +924,7 @@ pub fn duration(path: &Path) -> Result<f64, Blad> {
 }
 
 /// `edytor.koder_wideo(crf, preset, limity, wymiar)` z bieżącego otoczenia (karta albo x264).
-pub fn koder_wideo(
-    crf: i64,
-    preset: &str,
-    limity: bool,
-    wymiar: Option<(i64, i64)>,
-) -> Result<edytor::Koder, Blad> {
+pub fn koder_wideo(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64, i64)>) -> Result<edytor::Koder, Blad> {
     edytor::koder_wideo(crf, preset, limity, wymiar)
 }
 

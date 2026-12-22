@@ -93,9 +93,7 @@ fn typ_dane(v: &Dane) -> &'static str {
 
 fn pole<'a>(d: &'a Dane, klucz: &str) -> Result<&'a Dane, BladSkryptu> {
     match d {
-        Dane::Dict(m) => m
-            .get(klucz)
-            .ok_or_else(|| traceback("KeyError", format!("'{klucz}'"))),
+        Dane::Dict(m) => m.get(klucz).ok_or_else(|| traceback("KeyError", format!("'{klucz}'"))),
         inne => Err(traceback(
             "TypeError",
             format!("'{}' object is not subscriptable", typ_dane(inne)),
@@ -133,28 +131,22 @@ fn aktywna(d: &Dane) -> bool {
     d.get("aktywna").is_none_or(Dane::prawda)
 }
 
-fn element<'a>(l: &'a [Dane], i: usize) -> Result<&'a Dane, BladSkryptu> {
+fn element(l: &[Dane], i: usize) -> Result<&Dane, BladSkryptu> {
     l.get(i)
         .ok_or_else(|| traceback("IndexError", "list index out of range"))
 }
 
 fn slowo_f64(w: &Dane, idx: usize) -> Result<f64, BladSkryptu> {
-    let l = w.as_lista().ok_or_else(|| {
-        traceback(
-            "TypeError",
-            format!("'{}' object is not subscriptable", typ_dane(w)),
-        )
-    })?;
+    let l = w
+        .as_lista()
+        .ok_or_else(|| traceback("TypeError", format!("'{}' object is not subscriptable", typ_dane(w))))?;
     wartosc_f64(element(l, idx)?)
 }
 
 fn slowo_dane(w: &Dane, idx: usize) -> Result<Dane, BladSkryptu> {
-    let l = w.as_lista().ok_or_else(|| {
-        traceback(
-            "TypeError",
-            format!("'{}' object is not subscriptable", typ_dane(w)),
-        )
-    })?;
+    let l = w
+        .as_lista()
+        .ok_or_else(|| traceback("TypeError", format!("'{}' object is not subscriptable", typ_dane(w))))?;
     Ok(element(l, idx)?.clone())
 }
 
@@ -176,10 +168,7 @@ fn para_i64(v: &Dane) -> Result<(i64, i64), BladSkryptu> {
         ));
     }
     if l.len() > 2 {
-        return Err(traceback(
-            "ValueError",
-            "too many values to unpack (expected 2)",
-        ));
+        return Err(traceback("ValueError", "too many values to unpack (expected 2)"));
     }
     Ok((wartosc_i64(&l[0])?, wartosc_i64(&l[1])?))
 }
@@ -188,10 +177,7 @@ fn int_py(s: &str) -> Result<i64, BladSkryptu> {
     fjson::parsuj::<i64>(s).ok_or_else(|| {
         traceback(
             "ValueError",
-            format!(
-                "invalid literal for int() with base 10: {}",
-                system::repr_napisu(s)
-            ),
+            format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
         )
     })
 }
@@ -301,13 +287,9 @@ pub(crate) fn wczytaj_slowa(plik: &Path) -> Result<Vec<Dane>, BladSkryptu> {
     let mut out = Vec::new();
     for w in elems {
         if let Value::Object(m) = &w {
-            let start_v = m
-                .get("start")
-                .ok_or_else(|| traceback("KeyError", "'start'"))?;
+            let start_v = m.get("start").ok_or_else(|| traceback("KeyError", "'start'"))?;
             let end_v = m.get("end").ok_or_else(|| traceback("KeyError", "'end'"))?;
-            let text_v = m
-                .get("text")
-                .ok_or_else(|| traceback("KeyError", "'text'"))?;
+            let text_v = m.get("text").ok_or_else(|| traceback("KeyError", "'text'"))?;
             let start = float_value(start_v)?;
             let end = float_value(end_v)?;
             let text = if let Value::String(s) = text_v {
@@ -315,11 +297,7 @@ pub(crate) fn wczytaj_slowa(plik: &Path) -> Result<Vec<Dane>, BladSkryptu> {
             } else {
                 fjson::tekst_pythona(text_v)
             };
-            out.push(Dane::List(vec![
-                Dane::Float(start),
-                Dane::Float(end),
-                Dane::Str(text),
-            ]));
+            out.push(Dane::List(vec![Dane::Float(start), Dane::Float(end), Dane::Str(text)]));
             continue;
         }
         let seq: Vec<Value> = match &w {
@@ -340,11 +318,7 @@ pub(crate) fn wczytaj_slowa(plik: &Path) -> Result<Vec<Dane>, BladSkryptu> {
             } else {
                 fjson::tekst_pythona(&seq[2])
             };
-            out.push(Dane::List(vec![
-                Dane::Float(start),
-                Dane::Float(end),
-                Dane::Str(text),
-            ]));
+            out.push(Dane::List(vec![Dane::Float(start), Dane::Float(end), Dane::Str(text)]));
         }
     }
     Ok(out)
@@ -385,24 +359,15 @@ pub(crate) fn mowa_nagrania(src: &Path, od_nowa: bool) -> Result<Value, BladSkry
 fn segs_dane(segs: &[Vec<f64>]) -> Dane {
     Dane::List(
         segs.iter()
-            .map(|s| {
-                Dane::List(
-                    s.iter()
-                        .map(|x| Dane::Float(*x))
-                        .collect(),
-                )
-            })
+            .map(|s| Dane::List(s.iter().map(|x| Dane::Float(*x)).collect()))
             .collect(),
     )
 }
 
 fn segs_z_dane(v: &Dane) -> Result<Vec<Vec<f64>>, BladSkryptu> {
-    let l = v.as_lista().ok_or_else(|| {
-        traceback(
-            "TypeError",
-            format!("'{}' object is not iterable", typ_dane(v)),
-        )
-    })?;
+    let l = v
+        .as_lista()
+        .ok_or_else(|| traceback("TypeError", format!("'{}' object is not iterable", typ_dane(v))))?;
     let mut out = Vec::with_capacity(l.len());
     for s in l {
         let para = s.as_lista().ok_or_else(|| {
@@ -418,10 +383,7 @@ fn segs_z_dane(v: &Dane) -> Result<Vec<Vec<f64>>, BladSkryptu> {
             ));
         }
         if para.len() > 2 {
-            return Err(traceback(
-                "ValueError",
-                "too many values to unpack (expected 2)",
-            ));
+            return Err(traceback("ValueError", "too many values to unpack (expected 2)"));
         }
         out.push(vec![wartosc_f64(&para[0])?, wartosc_f64(&para[1])?]);
     }
@@ -531,22 +493,14 @@ pub(crate) fn przelicz(edl: &mut Dane) -> Result<(), BladSkryptu> {
     }
     let segs_pairs: Vec<(f64, f64)> = segs
         .iter()
-        .map(|s| {
-            (
-                s.first().copied().unwrap_or(0.0),
-                s.get(1).copied().unwrap_or(0.0),
-            )
-        })
+        .map(|s| (s.first().copied().unwrap_or(0.0), s.get(1).copied().unwrap_or(0.0)))
         .collect();
     let ciasno = decyzje
         .iter()
         .filter(|d| aktywna(d) && d.get("uwaga").is_some_and(Dane::prawda))
         .count();
     let mut wynik = IndexMap::new();
-    wynik.insert(
-        "przed_s".to_owned(),
-        Dane::Float(edytor::zaokraglij(dur, 2)),
-    );
+    wynik.insert("przed_s".to_owned(), Dane::Float(edytor::zaokraglij(dur, 2)));
     wynik.insert(
         "po_s".to_owned(),
         if segs.is_empty() {
@@ -555,22 +509,11 @@ pub(crate) fn przelicz(edl: &mut Dane) -> Result<(), BladSkryptu> {
             Dane::Float(edytor::zaokraglij(po, 2))
         },
     );
-    wynik.insert(
-        "wyciete_s".to_owned(),
-        Dane::Float(edytor::zaokraglij(dur - po, 2)),
-    );
-    wynik.insert(
-        "ciec".to_owned(),
-        Dane::Int((segs.len() as i64 - 1).max(0)),
-    );
+    wynik.insert("wyciete_s".to_owned(), Dane::Float(edytor::zaokraglij(dur - po, 2)));
+    wynik.insert("ciec".to_owned(), Dane::Int((segs.len() as i64 - 1).max(0)));
     wynik.insert(
         "decyzje".to_owned(),
-        Dane::Dict(
-            rodzaje
-                .into_iter()
-                .map(|(k, v)| (k, Dane::Int(v)))
-                .collect(),
-        ),
+        Dane::Dict(rodzaje.into_iter().map(|(k, v)| (k, Dane::Int(v))).collect()),
     );
     wynik.insert(
         "krawedzie_w_slowie".to_owned(),
@@ -597,10 +540,7 @@ pub(crate) fn nowy_edl(
     let mut m = IndexMap::new();
     m.insert("v".to_owned(), Dane::Int(1));
     m.insert("zrodlo".to_owned(), Dane::Str(src.to_owned()));
-    m.insert(
-        "dlugosc".to_owned(),
-        Dane::Float(edytor::zaokraglij(dur, 3)),
-    );
+    m.insert("dlugosc".to_owned(), Dane::Float(edytor::zaokraglij(dur, 3)));
     m.insert("fps".to_owned(), fps);
     m.insert("ustawienia".to_owned(), ustawienia);
     m.insert("slowa".to_owned(), Dane::List(words));
@@ -652,12 +592,7 @@ fn nastepne_id(decyzje: &[Dane]) -> Result<i64, BladSkryptu> {
     Ok(max_id.unwrap_or(0) + 1)
 }
 
-pub(crate) fn usun_slowa(
-    edl: &mut Dane,
-    i: i64,
-    j: i64,
-    powod: &str,
-) -> Result<Dane, BladSkryptu> {
+pub(crate) fn usun_slowa(edl: &mut Dane, i: i64, j: i64, powod: &str) -> Result<Dane, BladSkryptu> {
     let words = lista_pole(edl, "slowa")?;
     let dur = f64_pole(edl, "dlugosc")?;
     let powod_eff = if powod.is_empty() {
@@ -763,11 +698,7 @@ pub(crate) fn tekst(edl: &Dane) -> Result<String, BladSkryptu> {
             if d.ma_klucz("slowa") {
                 let (a, b) = para_i64(pole(d, "slowa")?)?;
                 if a <= i && i <= b {
-                    return Ok(format!(
-                        "#{} {} ",
-                        pole(d, "id")?.tekst(),
-                        pole(d, "rodzaj")?.tekst()
-                    ));
+                    return Ok(format!("#{} {} ", pole(d, "id")?.tekst(), pole(d, "rodzaj")?.tekst()));
                 }
             }
         }
@@ -923,10 +854,7 @@ pub(crate) fn zloz(edl: &mut Dane, out: &Path) -> Result<Dane, BladSkryptu> {
                 czesci.push(format!("afade=t=in:d={FADE}"));
             }
             if b < dur - 0.001 {
-                czesci.push(format!(
-                    "afade=t=out:st={:.6}:d={FADE}",
-                    f64::max(0.0, b - a - FADE)
-                ));
+                czesci.push(format!("afade=t=out:st={:.6}:d={FADE}", f64::max(0.0, b - a - FADE)));
             }
             fc.push(format!("{}[a{i}]", czesci.join(",")));
             labels.push(format!("[a{i}]"));
@@ -946,22 +874,14 @@ pub(crate) fn zloz(edl: &mut Dane, out: &Path) -> Result<Dane, BladSkryptu> {
     let kod = wl::koder_wideo(19, "medium", true, None)?;
     if video {
         let sdr_chain = sdr(&src)?;
-        fc.push(format!(
-            "[vc]{}[v]",
-            kod.obraz(&wl::z_sdr(&sdr_chain, wl::TV_RANGE))
-        ));
+        fc.push(format!("[vc]{}[v]", kod.obraz(&wl::z_sdr(&sdr_chain, wl::TV_RANGE))));
         maps.extend(["-map".into(), "[v]".into()]);
     }
     if audio {
         maps.extend(["-map".into(), "[a]".into()]);
     }
     utworz_rodzica(out)?;
-    let mut args: Vec<String> = vec![
-        "ffmpeg".into(),
-        "-y".into(),
-        "-threads".into(),
-        "2".into(),
-    ];
+    let mut args: Vec<String> = vec!["ffmpeg".into(), "-y".into(), "-threads".into(), "2".into()];
     if video {
         args.extend(kod.wejscie.iter().cloned());
     }
@@ -993,12 +913,9 @@ pub(crate) fn zloz(edl: &mut Dane, out: &Path) -> Result<Dane, BladSkryptu> {
     let slowa_path = nazwa_ze_stem(out, ".slowa.json");
     let mut slowa_arr = Vec::with_capacity(slowa.len());
     for w in &slowa {
-        let l = w.as_lista().ok_or_else(|| {
-            traceback(
-                "TypeError",
-                format!("'{}' object is not subscriptable", typ_dane(w)),
-            )
-        })?;
+        let l = w
+            .as_lista()
+            .ok_or_else(|| traceback("TypeError", format!("'{}' object is not subscriptable", typ_dane(w))))?;
         let mut m = Map::new();
         m.insert("start".to_owned(), edytor::json_z_dane(element(l, 0)?));
         m.insert("end".to_owned(), edytor::json_z_dane(element(l, 1)?));
@@ -1011,10 +928,7 @@ pub(crate) fn zloz(edl: &mut Dane, out: &Path) -> Result<Dane, BladSkryptu> {
         let end_i = slowo_f64(&slowa[i], 1)?;
         let start_next = slowo_f64(&slowa[i + 1], 0)?;
         if start_next - end_i > edytor::SILENCE_MIN {
-            przerwy.push(Dane::List(vec![
-                Dane::Float(end_i),
-                Dane::Float(start_next),
-            ]));
+            przerwy.push(Dane::List(vec![Dane::Float(end_i), Dane::Float(start_next)]));
         }
     }
     let speech_d = edytor::speech_data(&slowa, &przerwy, Some(dl), None, fps, &ciecia);
@@ -1022,10 +936,7 @@ pub(crate) fn zloz(edl: &mut Dane, out: &Path) -> Result<Dane, BladSkryptu> {
     let speech_tekst = fjson::dumps(&edytor::json_z_dane(&speech_d), false, false, None);
     zapisz_tekst_jak_write_text(&speech_path, &speech_tekst)?;
     let mut wyj = IndexMap::new();
-    wyj.insert(
-        "plik".to_owned(),
-        Dane::Str(as_posix(&edytor::resolve_sciezki(out))),
-    );
+    wyj.insert("plik".to_owned(), Dane::Str(as_posix(&edytor::resolve_sciezki(out))));
     wyj.insert("sek".to_owned(), Dane::Float(dl));
     wyj.insert("fps".to_owned(), Dane::Float(fps));
     wyj.insert(
@@ -1048,22 +959,13 @@ pub(crate) fn zloz(edl: &mut Dane, out: &Path) -> Result<Dane, BladSkryptu> {
     edl.set("wyjscie", Dane::Dict(wyj));
     let mut out_d = IndexMap::new();
     out_d.insert("plik".to_owned(), Dane::Str(as_posix(out)));
-    out_d.insert(
-        "sek".to_owned(),
-        Dane::Float(edytor::zaokraglij(duration(out)?, 2)),
-    );
+    out_d.insert("sek".to_owned(), Dane::Float(edytor::zaokraglij(duration(out)?, 2)));
     out_d.insert(
         "ciecia".to_owned(),
         Dane::List(ciecia.iter().map(|x| Dane::Float(*x)).collect()),
     );
-    out_d.insert(
-        "slowa_json".to_owned(),
-        Dane::Str(as_posix(&slowa_path)),
-    );
-    out_d.insert(
-        "mowa_json".to_owned(),
-        Dane::Str(as_posix(&speech_path)),
-    );
+    out_d.insert("slowa_json".to_owned(), Dane::Str(as_posix(&slowa_path)));
+    out_d.insert("mowa_json".to_owned(), Dane::Str(as_posix(&speech_path)));
     let wynik = pole(edl, "wynik")?.clone();
     for k in ["przed_s", "po_s", "wyciete_s", "ciec"] {
         out_d.insert(k.to_owned(), pole(&wynik, k)?.clone());
@@ -1109,11 +1011,7 @@ pub(crate) fn projekt_z_edl(
     } else {
         "contain"
     };
-    let segs = segmenty_klatek(
-        &segs_z_dane(pole(edl, "segmenty")?)?,
-        fps,
-        f64_pole(edl, "dlugosc")?,
-    );
+    let segs = segmenty_klatek(&segs_z_dane(pole(edl, "segmenty")?)?, fps, f64_pole(edl, "dlugosc")?);
     let mut clips: Vec<Dane> = Vec::with_capacity(segs.len());
     for seg in &segs {
         let a = seg.first().copied().unwrap_or(0.0);
@@ -1188,15 +1086,8 @@ pub(crate) fn projekt_z_edl(
             best_d = d;
         }
     }
-    let canvas = Dane::slownik([
-        ("w", Dane::Int(w)),
-        ("h", Dane::Int(h)),
-        ("fps", Dane::Int(best)),
-    ]);
-    let ciecie = Dane::slownik([(
-        "edl",
-        edl.get("plik").cloned().unwrap_or(Dane::Str(String::new())),
-    )]);
+    let canvas = Dane::slownik([("w", Dane::Int(w)), ("h", Dane::Int(h)), ("fps", Dane::Int(best))]);
+    let ciecie = Dane::slownik([("edl", edl.get("plik").cloned().unwrap_or(Dane::Str(String::new())))]);
     let mut dec_out = Vec::new();
     for d in lista_pole(edl, "decyzje")? {
         if !matches!(&d, Dane::Dict(_)) {
@@ -1213,11 +1104,7 @@ pub(crate) fn projekt_z_edl(
         ("version", Dane::Int(1)),
         (
             "format",
-            Dane::Str(if pion {
-                "9:16".to_owned()
-            } else {
-                "orig".to_owned()
-            }),
+            Dane::Str(if pion { "9:16".to_owned() } else { "orig".to_owned() }),
         ),
         ("canvas", canvas),
         ("clips", Dane::List(clips)),
@@ -1265,16 +1152,8 @@ fn dzwiek_pomiaru(plik: &Path) -> Result<Vec<f32>, BladSkryptu> {
 
 fn wycinek(start: i64, end: i64, len: usize) -> (usize, usize) {
     let l = len as i64;
-    let s = if start < 0 {
-        (l + start).max(0)
-    } else {
-        start.min(l)
-    };
-    let e = if end < 0 {
-        (l + end).max(0)
-    } else {
-        end.min(l)
-    };
+    let s = if start < 0 { (l + start).max(0) } else { start.min(l) };
+    let e = if end < 0 { (l + end).max(0) } else { end.min(l) };
     let e = e.max(s);
     (s as usize, e as usize)
 }
@@ -1341,11 +1220,7 @@ pub(crate) fn dryf(src: &Path, film: &Path, segs: &[Vec<f64>]) -> Result<Vec<Opt
             }
         }
         let delta = (x_start + best_k as i64) - s0;
-        let raw = if delta == 0 {
-            0.0
-        } else {
-            -(delta as f64) / sr * 1000.0
-        };
+        let raw = if delta == 0 { 0.0 } else { -(delta as f64) / sr * 1000.0 };
         out.push(Some(edytor::zaokraglij(raw, 1)));
     }
     Ok(out)
@@ -1723,12 +1598,9 @@ pub(crate) fn sprawdz(edl: &Dane, film: &Path) -> Result<Dane, BladSkryptu> {
             if kraw == s1 || kraw == n0 {
                 let slowo = pole(&x, "slowo")?.tekst();
                 let zr = pole(&x, "zrodlo")?;
-                let zl = zr.as_lista().ok_or_else(|| {
-                    traceback(
-                        "TypeError",
-                        format!("'{}' object is not subscriptable", typ_dane(zr)),
-                    )
-                })?;
+                let zl = zr
+                    .as_lista()
+                    .ok_or_else(|| traceback("TypeError", format!("'{}' object is not subscriptable", typ_dane(zr))))?;
                 let a0 = wartosc_f64(element(zl, 0)?)?;
                 let a1 = wartosc_f64(element(zl, 1)?)?;
                 w_slowie_n += 1;
@@ -1771,7 +1643,7 @@ pub(crate) fn sprawdz(edl: &Dane, film: &Path) -> Result<Dane, BladSkryptu> {
             let skok = roznica(k1, k2);
             let tlo = roznica(k0, k1);
             obraz = Some((skok, tlo));
-            if 2.0 <= skok && skok < 12.0 && skok >= 2.5 * f64::max(tlo, 0.5) {
+            if (2.0..12.0).contains(&skok) && skok >= 2.5 * f64::max(tlo, 0.5) {
                 jump_n += 1;
                 uwagi.push(Dane::Str(format!(
                     "jump cut: ten sam kadr z przeskokiem (różnica {}, tło {}): przykryj zbliżeniem (projekt.py kadr <id> --wypelnij --zoom 1.15) albo przebitką",
@@ -1807,10 +1679,7 @@ pub(crate) fn sprawdz(edl: &Dane, film: &Path) -> Result<Dane, BladSkryptu> {
             .get("problemy")
             .and_then(Dane::as_lista)
             .is_some_and(|l| !l.is_empty());
-        let ma_uwage = c
-            .get("uwagi")
-            .and_then(Dane::as_lista)
-            .is_some_and(|l| !l.is_empty());
+        let ma_uwage = c.get("uwagi").and_then(Dane::as_lista).is_some_and(|l| !l.is_empty());
         if ma_problem || ma_uwage {
             podejrzane.push(c.clone());
         }
@@ -1882,10 +1751,7 @@ pub(crate) fn sprawdz(edl: &Dane, film: &Path) -> Result<Dane, BladSkryptu> {
     out.insert("w_slowie".to_owned(), Dane::Int(w_slowie_n));
     out.insert("pykniecia".to_owned(), Dane::Int(pyk_n));
     out.insert("jump_cut".to_owned(), Dane::Int(jump_n));
-    out.insert(
-        "najwiekszy_skok_fali".to_owned(),
-        Dane::Float(max_krot),
-    );
+    out.insert("najwiekszy_skok_fali".to_owned(), Dane::Float(max_krot));
     out.insert("dryf".to_owned(), Dane::Dict(dr));
     out.insert("podejrzane".to_owned(), Dane::List(podejrzane));
     out.insert("ciecia".to_owned(), Dane::List(wyniki));
@@ -1926,20 +1792,12 @@ fn zawiera_ciecie(v: &Value) -> Result<bool, BladSkryptu> {
         Value::String(s) => Ok(s.contains("ciecie")),
         inne => Err(traceback(
             "TypeError",
-            format!(
-                "argument of type '{}' is not iterable",
-                fjson::typ_pythona(inne)
-            ),
+            format!("argument of type '{}' is not iterable", fjson::typ_pythona(inne)),
         )),
     }
 }
 
-fn film_z_pola(
-    pola: &Map<String, Value>,
-    edl: &Dane,
-    wymagaj: bool,
-    komunikat: &str,
-) -> Result<PathBuf, BladSkryptu> {
+fn film_z_pola(pola: &Map<String, Value>, edl: &Dane, wymagaj: bool, komunikat: &str) -> Result<PathBuf, BladSkryptu> {
     if let Some(s) = tekst_opt(pola, "film") {
         return Ok(sciezka(&s));
     }
@@ -2004,10 +1862,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             ));
         }
         let liczba_slow = words.len();
-        let cisza = pola
-            .get("cisza")
-            .and_then(Value::as_f64)
-            .unwrap_or(edytor::CISZA);
+        let cisza = pola.get("cisza").and_then(Value::as_f64).unwrap_or(edytor::CISZA);
         let bez_dubli = flaga(&pola, "bez_dubli");
         let wypelniacze = flaga(&pola, "wypelniacze");
         let dec = edytor::plan_decyzji(&words, dur, cisza, !bez_dubli, wypelniacze);
@@ -2016,10 +1871,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         ust.insert("prog_db".to_owned(), Dane::Int(edytor::SILENCE_DB));
         ust.insert(
             "zapas".to_owned(),
-            Dane::List(vec![
-                Dane::Float(edytor::ZAPAS_MIN),
-                Dane::Float(edytor::ZAPAS_MAX),
-            ]),
+            Dane::List(vec![Dane::Float(edytor::ZAPAS_MIN), Dane::Float(edytor::ZAPAS_MAX)]),
         );
         ust.insert("fade".to_owned(), Dane::Float(FADE));
         ust.insert("duble".to_owned(), Dane::Bool(!bez_dubli));
@@ -2047,10 +1899,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             silences_opt,
         )?;
         let out = sciezka(&o);
-        edl.set(
-            "plik",
-            Dane::Str(as_posix(&edytor::resolve_sciezki(&out))),
-        );
+        edl.set("plik", Dane::Str(as_posix(&edytor::resolve_sciezki(&out))));
         zapisz(&out, &mut edl)?;
         let mut m = IndexMap::new();
         m.insert("edl".to_owned(), Dane::Str(as_posix(&out)));
@@ -2080,11 +1929,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         }
         "usun" => {
             let spec = tekst_wymagany(&pola, "slowa")?;
-            let powod = pola
-                .get("powod")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
+            let powod = pola.get("powod").and_then(Value::as_str).unwrap_or("").to_owned();
             let n = lista_pole(&edl, "slowa")?.len() as i64;
             let zakresy = zakresy_slow(&spec, n)?;
             let mut nowe: Vec<Dane> = Vec::new();
@@ -2118,19 +1963,14 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                 let decyzja = pola
                     .get("decyzja")
                     .and_then(Value::as_str)
-                    .ok_or_else(|| {
-                        traceback("AttributeError", "'NoneType' object has no attribute 'split'")
-                    })?;
+                    .ok_or_else(|| traceback("AttributeError", "'NoneType' object has no attribute 'split'"))?;
                 let mut ids: Vec<i64> = Vec::new();
                 for x in decyzja.split(',') {
                     if !system::py_strip(x).is_empty() {
                         ids.push(int_py(x)?);
                     }
                 }
-                przywroc_decyzje(&mut edl, &ids)?
-                    .into_iter()
-                    .map(Dane::Int)
-                    .collect()
+                przywroc_decyzje(&mut edl, &ids)?.into_iter().map(Dane::Int).collect()
             };
             zapisz(&path, &mut edl)?;
             let mut m = IndexMap::new();
@@ -2190,8 +2030,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                 };
                 let Some(sp) = sp.filter(|p| p.is_file()) else {
                     return Err(BladSkryptu::SystemExit(
-                        "--napisy: brak słów filmu (najpierw `zloz` albo podaj plik *.slowa.json)"
-                            .into(),
+                        "--napisy: brak słów filmu (najpierw `zloz` albo podaj plik *.slowa.json)".into(),
                     ));
                 };
                 Some(wczytaj_slowa(&sp)?)
@@ -2201,31 +2040,16 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             przelicz(&mut edl)?;
             let src_path = sciezka(&pole(&edl, "zrodlo")?.tekst());
             let info = util::probe_edytor(&src_path);
-            let format = pola
-                .get("format")
-                .and_then(Value::as_str)
-                .unwrap_or("orig");
+            let format = pola.get("format").and_then(Value::as_str).unwrap_or("orig");
             let x = pola.get("x").and_then(Value::as_f64);
             let rozmyte = flaga(&pola, "rozmyte");
             let platforma = pola.get("platforma").and_then(Value::as_str);
-            let mut proj = projekt_z_edl(
-                &edl,
-                &info,
-                format == "9:16",
-                x,
-                rozmyte,
-                slowa.as_deref(),
-                platforma,
-            )?;
+            let mut proj = projekt_z_edl(&edl, &info, format == "9:16", x, rozmyte, slowa.as_deref(), platforma)?;
             projekt::save(&film, &mut proj)?;
             let klipy = lista_pole(&proj, "clips")?.len();
             let napisy_n = lista_pole(&proj, "texts")?.len();
             let canvas = pole(&proj, "canvas")?;
-            let kadr = format!(
-                "{}×{}",
-                pole(canvas, "w")?.tekst(),
-                pole(canvas, "h")?.tekst()
-            );
+            let kadr = format!("{}×{}", pole(canvas, "w")?.tekst(), pole(canvas, "h")?.tekst());
             let sek = edytor::zaokraglij(projekt::total(&proj), 2);
             let mut m = IndexMap::new();
             m.insert("projekt".to_owned(), Dane::Str(as_posix(&pp)));
@@ -2239,17 +2063,11 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         "sprawdz" => {
             let film = film_z_pola(&pola, &edl, false, "")?;
             if !film.is_file() {
-                return Err(BladSkryptu::SystemExit(
-                    "Podaj --film albo najpierw `zloz`.".into(),
-                ));
+                return Err(BladSkryptu::SystemExit("Podaj --film albo najpierw `zloz`.".into()));
             }
             let wynik = sprawdz(&edl, &film)?;
             if let Some(kontrola) = tekst_opt(&pola, "kontrola") {
-                wl::dopisz_kontrole(
-                    &sciezka(&kontrola),
-                    "ciecie",
-                    &edytor::json_z_dane(&wynik),
-                )?;
+                wl::dopisz_kontrole(&sciezka(&kontrola), "ciecie", &edytor::json_z_dane(&wynik))?;
             }
             let ok = wynik.get("ok").is_some_and(Dane::prawda);
             wypisz(&wynik, t0);
