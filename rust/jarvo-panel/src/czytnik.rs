@@ -14,9 +14,11 @@ pub(crate) fn rozgrzej() {
     projekcja::rozgrzej();
 }
 
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::path::{Component, Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
@@ -26,6 +28,7 @@ use jarvo_fundament::sqlite;
 use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_agenci;
 use jarvo_logika_panelu::hq_hq_core;
+use jarvo_logika_panelu::hq_scalanie::SesjaLinii;
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde_json::{Map, Number, Value};
@@ -113,7 +116,7 @@ pub(crate) fn projektuj(wiersze: Vec<serde_json::Value>) -> Vec<serde_json::Valu
 type WersjaBazy = ((u64, u64), i64);
 type Polaczenia = HashMap<PathBuf, ((u64, u64), Connection)>;
 /// Plik bazy i sesje rodowodu, wersja bazy, wiersze.
-type OdczytLinii = ((PathBuf, Vec<String>), WersjaBazy, Vec<Value>);
+type OdczytLinii = ((PathBuf, Vec<String>), WersjaBazy, Arc<Vec<SesjaCzytnika>>);
 
 /// Ile odczytów linii zostaje w pamięci; najdawniej użyte wypadają.
 const PAMIEC_ODCZYTOW: usize = 16;
@@ -140,14 +143,110 @@ fn wersja_bazy(sciezka: &Path) -> Option<WersjaBazy> {
     }
 }
 
-/// `Czytnik.linia`: każda sesja rodowodu członka jako `{sesja_id, stan: ok|brak_sesji, wiersze}`.
-pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Vec<Value>, Blad> {
+/// Sesja rodowodu członka: `stan` ok albo brak_sesji, wiersze i ich skróty liczone raz przy odczycie. Kopia dzieli
+/// wiersze, więc odświeżenie rozmowy bez nowych zapisów niczego nie kopiuje.
+#[derive(Debug, Clone)]
+pub(crate) struct SesjaCzytnika {
+    sesja_id: String,
+    stan: &'static str,
+    pub(crate) wiersze: Arc<Vec<Value>>,
+    skroty: Arc<Vec<usize>>,
+    skrot: Option<u64>,
+}
+
+impl SesjaCzytnika {
+    fn nowa(sesja_id: &str, wiersze: Option<Vec<Value>>) -> Self {
+        let (stan, wiersze) = match wiersze {
+            Some(wiersze) => ("ok", wiersze.into_iter().map(utajnij_wiersz).collect::<Vec<_>>()),
+            None => (BRAK_SESJI, Vec::new()),
+        };
+        let mut calosc = DefaultHasher::new();
+        wiersze.len().hash(&mut calosc);
+        let skroty: Vec<usize> = wiersze
+            .iter()
+            .map(|w| {
+                let mut h = DefaultHasher::new();
+                haszuj_wartosc(w, &mut h);
+                let skrot = h.finish();
+                skrot.hash(&mut calosc);
+                skrot as usize
+            })
+            .collect();
+        SesjaCzytnika {
+            sesja_id: sesja_id.to_owned(),
+            stan,
+            skrot: (!wiersze.is_empty()).then(|| calosc.finish()),
+            wiersze: Arc::new(wiersze),
+            skroty: Arc::new(skroty),
+        }
+    }
+
+    pub(crate) fn do_osi<K>(&self, klucz: impl Fn(u64) -> K) -> SesjaLinii<K> {
+        SesjaLinii {
+            sesja_id: Value::String(self.sesja_id.clone()),
+            stan: Value::String(self.stan.to_owned()),
+            wiersze: self.wiersze.clone(),
+            id_wierszy: self.skrot.map(klucz),
+            wiersze_id: self.skroty.clone(),
+        }
+    }
+}
+
+fn haszuj_wartosc(v: &Value, h: &mut DefaultHasher) {
+    match v {
+        Value::Null => 0u8.hash(h),
+        Value::Bool(b) => {
+            1u8.hash(h);
+            b.hash(h);
+        }
+        Value::Number(n) => {
+            2u8.hash(h);
+            if let Some(i) = n.as_i64() {
+                3u8.hash(h);
+                i.hash(h);
+            } else if let Some(u) = n.as_u64() {
+                4u8.hash(h);
+                u.hash(h);
+            } else if let Some(f) = n.as_f64() {
+                5u8.hash(h);
+                f.to_bits().hash(h);
+            } else {
+                6u8.hash(h);
+                n.to_string().hash(h);
+            }
+        }
+        Value::String(s) => {
+            7u8.hash(h);
+            s.hash(h);
+        }
+        Value::Array(a) => {
+            8u8.hash(h);
+            a.len().hash(h);
+            for x in a {
+                haszuj_wartosc(x, h);
+            }
+        }
+        Value::Object(o) => {
+            9u8.hash(h);
+            o.len().hash(h);
+            for (k, x) in o {
+                k.hash(h);
+                haszuj_wartosc(x, h);
+            }
+        }
+    }
+}
+
+/// `Czytnik.linia`: każda sesja rodowodu członka.
+pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Arc<Vec<SesjaCzytnika>>, Blad> {
     if sesje.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Arc::default());
     }
     let sciezka = state_db_dla_agenta(home, agent)?;
     if !sciezka.exists() {
-        return Ok(sesje.iter().map(|sid| wpis_linii(sid, None)).collect());
+        return Ok(Arc::new(
+            sesje.iter().map(|sid| SesjaCzytnika::nowa(sid, None)).collect(),
+        ));
     }
     let klucz = (sciezka.clone(), sesje.to_vec());
     let wersja = wersja_bazy(&sciezka);
@@ -175,8 +274,9 @@ pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Vec<Va
             Ok(wiersze) => wiersze,
             Err(_) => czytaj_zapasowo(&conn, sid)?,
         };
-        out.push(wpis_linii(sid, wiersze));
+        out.push(SesjaCzytnika::nowa(sid, wiersze));
     }
+    let out = Arc::new(out);
     if let Some(wersja) = wersja {
         let mut pamiec = PAMIEC_CZYTNIKA.lock().unwrap_or_else(|e| e.into_inner());
         pamiec.retain(|(k, _, _)| *k != klucz);
@@ -384,18 +484,6 @@ fn kolumny_tabeli(conn: &Connection, tabela: &str) -> Result<HashSet<String>, Bl
         kolumny.insert(nazwa);
     }
     Ok(kolumny)
-}
-
-fn wpis_linii(sesja_id: &str, wiersze: Option<Vec<Value>>) -> Value {
-    let (stan, lista) = match wiersze {
-        Some(wiersze) => ("ok", wiersze.into_iter().map(utajnij_wiersz).collect::<Vec<_>>()),
-        None => (BRAK_SESJI, Vec::new()),
-    };
-    let mut mapa = Map::new();
-    mapa.insert("sesja_id".to_owned(), Value::String(sesja_id.to_owned()));
-    mapa.insert("stan".to_owned(), Value::String(stan.to_owned()));
-    mapa.insert("wiersze".to_owned(), Value::Array(lista));
-    Value::Object(mapa)
 }
 
 fn utajnij_wiersz(wiersz: Value) -> Value {

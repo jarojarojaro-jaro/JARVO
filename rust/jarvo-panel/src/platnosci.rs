@@ -32,7 +32,7 @@ use jarvo_logika_panelu::hq_czytnik_omp;
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci};
 use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Kontekst, Rozmowy};
-use jarvo_logika_panelu::hq_scalanie::{self, BladCzytnika, Linia, Pamieci, PlikArg, SesjaLinii};
+use jarvo_logika_panelu::hq_scalanie::{self, BladCzytnika, Linia, Pamieci, PlikArg};
 use jarvo_logika_panelu::hq_sciezki;
 use percent_encoding::percent_decode_str;
 use regex::Regex;
@@ -2106,51 +2106,6 @@ fn budzenie_value(b: hq_budzenia::Budzenie) -> Value {
     Value::Object(m)
 }
 
-fn haszuj_wartosc(v: &Value, h: &mut DefaultHasher) {
-    match v {
-        Value::Null => 0u8.hash(h),
-        Value::Bool(b) => {
-            1u8.hash(h);
-            b.hash(h);
-        }
-        Value::Number(n) => {
-            2u8.hash(h);
-            if let Some(i) = n.as_i64() {
-                3u8.hash(h);
-                i.hash(h);
-            } else if let Some(u) = n.as_u64() {
-                4u8.hash(h);
-                u.hash(h);
-            } else if let Some(f) = n.as_f64() {
-                5u8.hash(h);
-                f.to_bits().hash(h);
-            } else {
-                6u8.hash(h);
-                n.to_string().hash(h);
-            }
-        }
-        Value::String(s) => {
-            7u8.hash(h);
-            s.hash(h);
-        }
-        Value::Array(a) => {
-            8u8.hash(h);
-            a.len().hash(h);
-            for x in a {
-                haszuj_wartosc(x, h);
-            }
-        }
-        Value::Object(o) => {
-            9u8.hash(h);
-            o.len().hash(h);
-            for (k, x) in o {
-                k.hash(h);
-                haszuj_wartosc(x, h);
-            }
-        }
-    }
-}
-
 fn nazwa_wyjatku(rodzaj: Rodzaj) -> &'static str {
     match rodzaj {
         Rodzaj::SqliteZajety | Rodzaj::Sqlite => "OperationalError",
@@ -2289,42 +2244,9 @@ impl<'a> hq_scalanie::Kontekst for KontekstRozmow<'a> {
                 return Err(BladCzytnika::Inny(b));
             }
         };
-        let mut lista = Vec::with_capacity(surowe.len());
-        for s in surowe {
-            let mut mapa = match s {
-                Value::Object(m) => m,
-                _ => Map::new(),
-            };
-            let sesja_id = mapa.remove("sesja_id").unwrap_or(Value::Null);
-            let stan = mapa.remove("stan").unwrap_or(Value::Null);
-            let wiersze: Vec<Value> = match mapa.remove("wiersze") {
-                Some(Value::Array(a)) => a,
-                _ => Vec::new(),
-            };
-            let (id_wierszy, wiersze_id) = if wiersze.is_empty() {
-                (None, Vec::new())
-            } else {
-                let mut idy = Vec::with_capacity(wiersze.len());
-                let mut h_listy = DefaultHasher::new();
-                wiersze.len().hash(&mut h_listy);
-                for w in &wiersze {
-                    let mut h = DefaultHasher::new();
-                    haszuj_wartosc(w, &mut h);
-                    let hh = h.finish();
-                    hh.hash(&mut h_listy);
-                    idy.push(hh as usize);
-                }
-                (Some(Klucz::Wiersze(h_listy.finish())), idy)
-            };
-            lista.push(SesjaLinii {
-                sesja_id,
-                stan,
-                wiersze,
-                id_wierszy,
-                wiersze_id,
-            });
-        }
-        Ok(Linia { sesje: lista })
+        Ok(Linia {
+            sesje: surowe.iter().map(|s| s.do_osi(Klucz::Wiersze)).collect(),
+        })
     }
 
     fn omp_os(&mut self, r: Option<&Value>) -> Result<Value, RdzBlad> {

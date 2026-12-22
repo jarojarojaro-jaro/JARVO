@@ -4,7 +4,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
 use std::hash::Hash;
-use std::sync::{LazyLock, Mutex, MutexGuard, TryLockError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
 
 use chrono::{DateTime, Local, LocalResult, NaiveDate, NaiveDateTime, TimeZone};
@@ -273,9 +273,9 @@ pub enum BladCzytnika<E> {
 pub struct SesjaLinii<K> {
     pub sesja_id: Value,
     pub stan: Value,
-    pub wiersze: Vec<Value>,
+    pub wiersze: Arc<Vec<Value>>,
     pub id_wierszy: Option<K>,
-    pub wiersze_id: Vec<usize>,
+    pub wiersze_id: Arc<Vec<usize>>,
 }
 
 /// Linia czytnika (lista sesji).
@@ -296,7 +296,7 @@ pub struct SesjaCache<K> {
     pub sesja_id: Value,
     pub stan: Value,
     pub id_wierszy: Option<K>,
-    pub wiersze_id: Vec<usize>,
+    pub wiersze_id: Arc<Vec<usize>>,
 }
 
 impl<K: Clone> SesjaCache<K> {
@@ -3378,14 +3378,10 @@ pub fn ostatnia_praca(pozycje: &[Value], koordynator: &str) -> Result<Option<Val
     Ok(None)
 }
 
-/// `krok_hermesa(linia, wywolanie)`: surowe szczegóły kroku członka Hermesa z jego linii.
-pub fn krok_hermesa(linia: &[Value], wywolanie: &str) -> Result<Option<Value>, Blad> {
+/// `krok_hermesa(linia, wywolanie)`: surowe szczegóły kroku członka Hermesa z wierszy kolejnych sesji jego linii.
+pub fn krok_hermesa<'a>(linia: impl IntoIterator<Item = &'a [Value]>, wywolanie: &str) -> Result<Option<Value>, Blad> {
     let mut out: Option<Map<String, Value>> = None;
-    for s in linia {
-        if !s.is_object() {
-            continue;
-        }
-        let wiersze = tablica(pole(s, "wiersze"));
+    for wiersze in linia {
         for m in wiersze {
             if !m.is_object() {
                 continue;
@@ -3946,9 +3942,9 @@ mod testy {
             sesje: vec![SesjaLinii {
                 sesja_id: json!("s1"),
                 stan: json!("ok"),
-                wiersze,
+                wiersze: Arc::new(wiersze),
                 id_wierszy: Some(7),
-                wiersze_id: vec![1, 2, 3, 4],
+                wiersze_id: Arc::new(vec![1, 2, 3, 4]),
             }],
         };
         let wejscie = CzlonekWejscie {
@@ -3997,16 +3993,29 @@ mod testy {
 
     #[test]
     fn test_krok_hermesa_i_mysl_wynik_czas() {
-        let linia = vec![json!({
-            "sesja_id": "s1", "stan": "ok", "wiersze": [
-                wiersz(1, "assistant", "Sprawdzam.", 100.0, vec![
+        let wiersze = [
+            wiersz(
+                1,
+                "assistant",
+                "Sprawdzam.",
+                100.0,
+                vec![
                     ("mysl", json!("Muszę sprawdzić.")),
-                    ("tool_calls", json!([{"id": "c1", "function": {"name": "terminal", "arguments": "{\"command\": \"ls\"}"}}]))
-                ]),
-                wiersz(2, "tool", "{\"output\": \"ok\", \"exit_code\": 0}", 102.5, vec![("tool_call_id", json!("c1"))])
-            ]
-        })];
-        let surowy = krok_hermesa(&linia, "c1").unwrap().unwrap();
+                    (
+                        "tool_calls",
+                        json!([{"id": "c1", "function": {"name": "terminal", "arguments": "{\"command\": \"ls\"}"}}]),
+                    ),
+                ],
+            ),
+            wiersz(
+                2,
+                "tool",
+                "{\"output\": \"ok\", \"exit_code\": 0}",
+                102.5,
+                vec![("tool_call_id", json!("c1"))],
+            ),
+        ];
+        let surowy = krok_hermesa([&wiersze[..]], "c1").unwrap().unwrap();
         assert_eq!(pole(&surowy, "narzedzie").and_then(Value::as_str), Some("terminal"));
         assert_eq!(
             pole(&surowy, "mysl").and_then(Value::as_str),
@@ -4014,6 +4023,6 @@ mod testy {
         );
         assert_eq!(pole(&surowy, "wynik").and_then(Value::as_str), Some("ok"));
         assert_eq!(pole(&surowy, "czas_ms").and_then(Value::as_i64), Some(2500));
-        assert!(krok_hermesa(&linia, "c9").unwrap().is_none());
+        assert!(krok_hermesa([&wiersze[..]], "c9").unwrap().is_none());
     }
 }
