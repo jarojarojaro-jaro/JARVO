@@ -156,6 +156,7 @@ __setattr__
 __setitem__
 _current_frames
 _read_all
+_registry_lookup
 _replace
 abort
 accumulate
