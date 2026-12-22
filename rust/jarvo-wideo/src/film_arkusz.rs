@@ -102,7 +102,7 @@ fn gruby(k: Kroj) -> bool {
 }
 
 #[allow(clippy::approx_constant)]
-fn szer_znaku(ch: char, gruby_kroj: bool) -> f64 {
+pub(crate) fn szer_znaku(ch: char, gruby_kroj: bool) -> f64 {
     let b = match ch {
         ' ' => 0.318,
         'i' | 'l' | 'j' | 'I' | '!' | '|' | '\'' | '.' | ',' | ':' | ';' => 0.28,
@@ -117,11 +117,11 @@ fn szer_znaku(ch: char, gruby_kroj: bool) -> f64 {
     if gruby_kroj { b * 1.05 } else { b }
 }
 
-fn szerokosc_tekstu(tekst: &str, rozmiar: i64, gruby_kroj: bool) -> f64 {
+pub(crate) fn szerokosc_tekstu(tekst: &str, rozmiar: i64, gruby_kroj: bool) -> f64 {
     tekst.chars().map(|c| szer_znaku(c, gruby_kroj) * rozmiar as f64).sum()
 }
 
-fn zawijaj(tekst: &str, rozmiar: i64, gruby_kroj: bool, szer: f64, maks: usize) -> Vec<String> {
+pub(crate) fn zawijaj(tekst: &str, rozmiar: i64, gruby_kroj: bool, szer: f64, maks: usize) -> Vec<String> {
     let mut linie: Vec<String> = Vec::new();
     for slowo in tekst.split_whitespace() {
         if let Some(ostatnia) = linie.last() {
