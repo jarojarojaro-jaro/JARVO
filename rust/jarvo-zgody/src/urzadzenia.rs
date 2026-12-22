@@ -27,7 +27,10 @@ pub fn nagrywanie_ekranu(narzedzie: &str, tekst: &str) -> Option<Value> {
     if !NAGRYWANIE_EKRANU.is_match(pierwsze_znaki(tekst, MAX_POLECENIA)) {
         return None;
     }
-    eprintln!("jarvo-zgody: zablokowane surowe nagrywanie ekranu ({narzedzie})");
+    crate::wywolaj(
+        "warning",
+        serde_json::json!([format!("jarvo-zgody: zablokowane surowe nagrywanie ekranu ({narzedzie})")]),
+    );
     let tresc = format!(
         "surowe nagrywanie ekranu ({narzedzie}: ffmpeg x11grab, gdigrab, avfoundation albo inny program nagrywający) jest wyłączone w każdym trybie: nagrywa pulpit bez końca, także pętlę nieudanych kroków. Nagrywaj tylko przez `python3 \"{NAGRAJ}\"` (skill praca-na-ekranie): `start \"<krok>\"` przed krokiem, który ma się udać, `stop` po jego potwierdzeniu, `film` na końcu. Skrypt nagrywa krótkie odcinki, sam kończy przy odmowie Komputera albo bez ruchu na ekranie, a film skleja tylko z udanych kroków. Przy pierwszej blokadzie przestań nagrywać."
     );
@@ -144,7 +147,10 @@ fn ip_w_tekscie(tekst: &str) -> Vec<String> {
 }
 
 fn blad_oceny(tool_name: &str, typ: &str) -> Value {
-    eprintln!("jarvo-zgody: błąd oceny {tool_name} ({typ}); blokuję");
+    crate::wywolaj(
+        "warning",
+        serde_json::json!([format!("jarvo-zgody: błąd oceny {tool_name} ({typ}); blokuję")]),
+    );
     let skrocone: String = tool_name.chars().take(40).collect();
     let tresc = format!(
         "wtyczka zgód nie mogła sprawdzić wywołania {skrocone} (błąd {typ}), więc je zatrzymała. Spróbuj prościej (np. jawna ścieżka w folderze projektu) albo powiedz o tym właścicielowi."
@@ -408,7 +414,12 @@ pub fn telefon_wolny(tool_name: &str, args: &Value, task_id: &str, session_id: &
     let klucz = klucz_zadania(task_id, session_id);
     for x in telefony_wywolania(tool_name, args) {
         if let Some((zajety_klucz, temu)) = zajmij_zasob(&x, &klucz) {
-            eprintln!("jarvo-zgody: telefon {x} zajęty przez {zajety_klucz} ({temu} s temu)");
+            crate::wywolaj(
+                "warning",
+                serde_json::json!([format!(
+                    "jarvo-zgody: telefon {x} zajęty przez {zajety_klucz} ({temu} s temu)"
+                )]),
+            );
             let tresc = format!(
                 "Telefon {x} prowadzi teraz inne zadanie ({zajety_klucz}, ostatni krok {temu} s temu), a dwa zadania na jednym telefonie przestawiają sobie ekran, więc nic na nim nie rób: ponów za kilka minut, a gdy sprawa jest pilna, napisz JARO jednym zdaniem, że {x} jest zajęty."
             );
@@ -459,7 +470,12 @@ pub fn jeden_pulpit(tool_name: &str, args: &Value, task_id: &str, session_id: &s
     }
     let klucz = klucz_zadania(task_id, session_id);
     let (zajety_klucz, temu) = zajmij_zasob("pulpit", &klucz)?;
-    eprintln!("jarvo-zgody: pulpit zajęty przez {zajety_klucz} ({temu} s temu)");
+    crate::wywolaj(
+        "warning",
+        serde_json::json!([format!(
+            "jarvo-zgody: pulpit zajęty przez {zajety_klucz} ({temu} s temu)"
+        )]),
+    );
     let tresc = format!(
         "Pulpit prowadzi teraz inne zadanie ({zajety_klucz}, ostatni krok {temu} s temu), a dwa zadania na jednym ekranie przestawiają sobie okna i kursor, więc nic na nim nie klikaj: ponów za kilka minut, a gdy sprawa jest pilna, napisz JARO jednym zdaniem, że pulpit jest zajęty."
     );
@@ -605,7 +621,10 @@ pub fn prywatny_numer(tool_name: &str, args: &Value) -> Option<Value> {
         if ile >= 9 {
             let ostatnie: String = cyfry.chars().skip(ile - 9).collect();
             if hashe.contains(&sha256_hex(ostatnie.as_bytes())) {
-                eprintln!("jarvo-zgody: zablokowany prywatny numer JARO ({tool_name})");
+                crate::wywolaj(
+                    "warning",
+                    serde_json::json!([format!("jarvo-zgody: zablokowany prywatny numer JARO ({tool_name})")]),
+                );
                 return Some(crate::blok(
                     "To prywatny numer JARO: podają go tylko agenci, którym JARO na to pozwolił (fleet.yaml `prywatny_numer`); numer telefonu floty bierzesz ze spisu fleet/telefony.md.",
                 ));
@@ -631,7 +650,10 @@ pub fn adb_niszczace(tool_name: &str, args: &Value) -> Option<Value> {
     if !(ADB_KONTEKST.is_match(&tekst) && pasuje_fancy(&ADB_NISZCZACE, &tekst)) {
         return None;
     }
-    eprintln!("jarvo-zgody: zablokowane niszczące polecenie adb ({tool_name})");
+    crate::wywolaj(
+        "warning",
+        serde_json::json!([format!("jarvo-zgody: zablokowane niszczące polecenie adb ({tool_name})")]),
+    );
     Some(crate::blok(
         "Czyszczenie danych, odinstalowanie, wyłączenie aplikacji i kasowanie plików na telefonie floty albo to, co odcina telefon od sieci, tylko na wyraźne polecenie JARO: zapytaj go jednym zdaniem.",
     ))
@@ -766,9 +788,12 @@ pub fn adb_ekranu(tool_name: &str, args: &Value) -> Option<Value> {
     if zywe.is_empty() {
         return None;
     }
-    eprintln!(
-        "jarvo-zgody: surowe adb ekranu przy działającym ciele PhoneUse {} ({tool_name})",
-        repr_listy(&zywe)
+    crate::wywolaj(
+        "warning",
+        serde_json::json!([format!(
+            "jarvo-zgody: surowe adb ekranu przy działającym ciele PhoneUse {} ({tool_name})",
+            repr_listy(&zywe)
+        )]),
     );
     let t = &zywe[0];
     let tresc = format!(
@@ -803,7 +828,12 @@ pub fn cialo_z_terminala(tool_name: &str, args: &Value) -> Option<Value> {
             posortowane[0].to_string()
         }
     };
-    eprintln!("jarvo-zgody: sterownik ciała PhoneUse z terminala zamiast narzędzi telefonu ({tool_name})");
+    crate::wywolaj(
+        "warning",
+        serde_json::json!([format!(
+            "jarvo-zgody: sterownik ciała PhoneUse z terminala zamiast narzędzi telefonu ({tool_name})"
+        )]),
+    );
     let tresc = format!(
         "Telefonem sterujesz narzędziami telefonu z phone=\"{t}\", które masz w zestawie (`mcp__phone__task` z `goal` i `done_when` do krótkiego zadania, `mcp__phone__screen`, `act`, `batch`, `wait`, `find`, `shot`; pętla w skillu `telefon`), a nie skryptem `body.py` w terminalu, bo terminal omija bramkę zgód, paragon i podgląd telefonu w panelu."
     );

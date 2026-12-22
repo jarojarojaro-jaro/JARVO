@@ -260,11 +260,19 @@ pub fn blok_werdyktow(werdykty: &[&Werdykt], m: &Miejsca, co: &str) -> Value {
                 opisy.push(opis);
             }
         }
+        let opisy_tekst = opisy.join(", ");
+        let lista_maskowana: String = crate::kontekst::maskuj(&lista(&flota, 3)).chars().take(300).collect();
+        crate::wywolaj(
+            "warning",
+            serde_json::json!([format!(
+                "jarvo-zgody: zablokowany zapis w kodzie floty ({opisy_tekst}): {lista_maskowana}"
+            )]),
+        );
         let tekst = format!(
             "{} to {} ({}). Zapis tutaj znika przy aktualizacji floty i omija skan bezpieczeństwa, więc nie robisz go i nie pytasz o niego właściciela. {} Lekcję na następny raz zapisz przez skill_manage (poczekalnia skilli).",
             lista(&flota, 3),
             KOD_FLOTY,
-            opisy.join(", "),
+            opisy_tekst,
             rada_floty(m)
         );
         return crate::blok(&tekst);
@@ -279,6 +287,13 @@ pub fn blok_werdyktow(werdykty: &[&Werdykt], m: &Miejsca, co: &str) -> Value {
     }
     let czeka: Vec<&Werdykt> = werdykty.iter().copied().filter(|w| w.powod == HERMES_CZEKA).collect();
     if !czeka.is_empty() {
+        let lista_maskowana = crate::kontekst::maskuj(&lista(&czeka, 3));
+        crate::wywolaj(
+            "warning",
+            serde_json::json!([format!(
+                "jarvo-zgody: zablokowany zapis, o który Hermes pytałby człowieka: {lista_maskowana}"
+            )]),
+        );
         let tekst = format!(
             "o zapis {} Hermes pyta człowieka i czekałby na zgodę do 5 min, a w trybie auto nic nie czeka na zgodę poza płatnością, więc zapisz proponowaną treść obok jako plik roboczy i powiedz właścicielowi jednym zdaniem, co i gdzie ma wkleić.",
             lista(&czeka, 3)
@@ -590,6 +605,13 @@ pub fn bez_czekania(narzedzie: &str, tresc: &str, m: &Miejsca) -> Option<Value> 
         let tresc_klucza = format!("{tresc}\n{}", losowy_hex());
         return Some(prosba(narzedzie, m, &opis_pl, &tresc_klucza, false));
     }
+    crate::wywolaj(
+        "warning",
+        serde_json::json!([format!(
+            "jarvo-zgody: strażnik smart: {werdykt} dla {narzedzie} ({}), blokuję zamiast czekać na zgodę",
+            crate::kontekst::maskuj(&pokaz_txt)
+        )]),
+    );
     if werdykt == "deny" {
         let tekst = format!(
             "zabezpieczenie terminala uznało `{pokaz_txt}` za niszczące ({opis}), więc nie uruchamiam tego, tylko zrób to bezpieczniej (jawne ścieżki w katalogu roboczym, `git stash` zamiast reset --hard, kopia przed zmianą) albo poproś właściciela jednym zdaniem, żeby zrobił to sam.{}",
@@ -730,6 +752,12 @@ pub fn blok_przypisania(gdzie: &str, fragmenty: &[String]) -> Value {
     };
     let pierwszy = fragmenty.first().map(String::as_str).unwrap_or("");
     let pokaz_txt = crate::kontekst::maskuj(&poczatek(pierwszy, 120));
+    crate::wywolaj(
+        "warning",
+        serde_json::json!([format!(
+            "jarvo-zgody: zablokowane przypisanie decyzji właścicielowi ({gdzie}): {pokaz_txt}"
+        )]),
+    );
     let tekst = format!(
         "{gdzie} przypisuje decyzję właścicielowi bez jego słów w cudzysłowie i czasu: „{pokaz_txt}”. Właściciel zdecydował tylko to, co sam napisał: podaj jego cytat z godziną, np. `decyzja właściciela (16.11 23:15): „tak, zaznacz NDA”`. Jeśli tego nie napisał, to Twoja decyzja: napisz `{ja}: …`, a gdy potrzebne jest jego „tak”, zapytaj go (na karcie: kanban_block(kind=\"needs_input\", reason=\"…\")). Ta blokada działa w każdym trybie."
     );
@@ -913,6 +941,10 @@ pub fn rutyny_profilu() -> Result<Vec<Map<String, Value>>, BladRutyn> {
 }
 
 fn blok_bledu_oceny(tool_name: &str, typ: &str) -> Value {
+    crate::wywolaj(
+        "warning",
+        serde_json::json!([format!("jarvo-zgody: błąd oceny {tool_name} ({typ}); blokuję")]),
+    );
     let tekst = format!(
         "wtyczka zgód nie mogła sprawdzić wywołania {} (błąd {typ}), więc je zatrzymała. Spróbuj prościej (np. jawna ścieżka w folderze projektu) albo powiedz o tym właścicielowi.",
         pierwsze_znaki(tool_name, 40)

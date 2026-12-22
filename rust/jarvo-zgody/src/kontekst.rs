@@ -600,7 +600,7 @@ pub fn polecenie_tryb(raw_args: &str) -> String {
         Ok(odp) => odp,
         Err(e) => {
             let nazwa = nazwa_wyjatku_io(&e);
-            eprintln!("jarvo-zgody: /tryb: {e}");
+            crate::wywolaj("warning", json!([format!("jarvo-zgody: /tryb: {e}")]));
             format!("jarvo-zgody: nie udało się zmienić trybu ({nazwa}).")
         }
     }
