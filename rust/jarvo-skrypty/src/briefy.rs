@@ -3,6 +3,7 @@
 //! Implementuje trait `profiles_briefy::Sciezki` z sąsiada `_sciezki` (`profiles__sciezki`) i wypisuje to, co
 //! zwróciło `profiles_briefy::main`: stdout, stderr i kod wyjścia. Bez nazwy programu w `argv`.
 
+use crate::ios_ci::{wypisz};
 use std::io::{self, Write};
 use std::path::PathBuf;
 
@@ -21,23 +22,6 @@ impl rdzen::Sciezki for Sciezki {
 
     fn dane(&self) -> Result<PathBuf, Blad> {
         profiles__sciezki::dane(&Proces)
-    }
-}
-
-fn wypisz(blad: bool, tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    if blad {
-        let stderr = io::stderr();
-        let mut out = stderr.lock();
-        let _ = out.write_all(tekst.as_bytes());
-        let _ = out.flush();
-    } else {
-        let stdout = io::stdout();
-        let mut out = stdout.lock();
-        let _ = out.write_all(tekst.as_bytes());
-        let _ = out.flush();
     }
 }
 

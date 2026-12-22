@@ -208,7 +208,7 @@ pub fn wpis_spisu(app: &Path, kat: &Path, modele: &Path) -> Result<Value, Blad> 
     Ok(Value::Object(wpis))
 }
 
-fn ustaw_zmienna(env: &mut Vec<(String, String)>, klucz: &str, wartosc: &str) {
+pub(crate) fn ustaw_zmienna(env: &mut Vec<(String, String)>, klucz: &str, wartosc: &str) {
     if let Some((_, v)) = env.iter_mut().find(|(k, _)| k == klucz) {
         *v = wartosc.to_owned();
     } else {

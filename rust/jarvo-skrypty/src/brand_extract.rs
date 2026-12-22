@@ -5,6 +5,7 @@
 //! dostaje `BROWSER_CDP_ENDPOINT` z lokalnego portu DevTools. Bez PyO3 i bez wywoływania Pythona; wypisujemy
 //! te same teksty na stdout i stderr oraz zwracamy kod wyjścia jak `sys.exit(main())`.
 
+use crate::sources::{wypisz_stderr};
 use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -25,15 +26,6 @@ use crate::audit::{bez_piaskownicy, brak_chrome, chrome_path, jako_posix, progra
 
 const UZYCIE: &str = "Użycie: brand_extract.py <url> <slug> [--pages N] [--kit <ścieżka w skarbcu>]";
 const CZAS_STARTU_CHROME: f64 = 30.0;
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut bledy = io::stderr().lock();
-    let _ = bledy.write_all(tekst.as_bytes());
-    let _ = bledy.flush();
-}
 
 fn wypisz_traceback(blad: &Blad) {
     wypisz_stderr(&format!(

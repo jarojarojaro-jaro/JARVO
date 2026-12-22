@@ -6,37 +6,14 @@
 //! Wypisuje te same teksty na stdout i stderr oraz zwraca kod wyjścia jak oryginalny skrypt
 //! (`prog` to `urzadzenie.py`).
 
+use crate::sources::{wypisz_stderr, wypisz_stdout};
+use crate::wydanie::{wypisz_blad};
 use std::io::{self, Write};
 use std::path::PathBuf;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_narzedzia::profiles_urzadzenie as rdzen;
-
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut wyjscie = io::stdout().lock();
-    let _ = wyjscie.write_all(tekst.as_bytes());
-    let _ = wyjscie.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut bledy = io::stderr().lock();
-    let _ = bledy.write_all(tekst.as_bytes());
-    let _ = bledy.flush();
-}
-
-fn wypisz_blad(blad: &Blad) {
-    wypisz_stderr(&format!(
-        "Traceback (most recent call last):\n  {}: {blad}\n",
-        nazwa_wyjatku_rdzenia(blad)
-    ));
-}
 
 /// Błąd warstwy urządzenia przetłumaczony na wyjątek rdzenia (dla zależności, które go łapią).
 pub(crate) fn blad_urzadzenia(blad: rdzen::BladUrzadzenia) -> Blad {

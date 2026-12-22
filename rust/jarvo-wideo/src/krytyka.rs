@@ -2,6 +2,7 @@
 //! determinizm, ocena). Port 1:1 bez Pythona, PyO3 i numpy: klatki i arkusze rysowane są natywnie na surowym RGB,
 //! a napisy przez `ffmpeg drawtext` (te same kroje z `util::czcionka_plik`); JPEG przez ffmpeg.
 
+use crate::maska::typ_dane;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -33,7 +34,8 @@ static SCHEMAT: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("schematy/krytyka.json")).expect("schemat krytyka.json"));
 static RE_SRT_CZAS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(\d+:\d\d:\d\d[,.]\d+)\s*-->\s*(\d+:\d\d:\d\d[,.]\d+)").expect("wzorzec czasu SRT"));
-static RE_PTS_TIME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"pts_time:([\d.]+)").expect("wzorzec pts_time"));
+pub(crate) static RE_PTS_TIME: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"pts_time:([\d.]+)").expect("wzorzec pts_time"));
 
 pub const OSIE: [&str; 7] = [
     "hook",
@@ -89,7 +91,7 @@ fn f64_value(x: f64) -> Value {
     Number::from_f64(x).map_or(Value::Null, Value::Number)
 }
 
-fn py_float(x: f64) -> String {
+pub(crate) fn py_float(x: f64) -> String {
     if x.is_nan() {
         "nan".to_owned()
     } else if x.is_infinite() {
@@ -103,14 +105,14 @@ fn sciezka(s: &str) -> PathBuf {
     system::pathlib(OsStr::new(s))
 }
 
-fn rodzic_py(p: &Path) -> PathBuf {
+pub(crate) fn rodzic_py(p: &Path) -> PathBuf {
     match p.parent() {
         Some(par) if par != Path::new(".") => par.to_path_buf(),
         _ => PathBuf::new(),
     }
 }
 
-fn with_suffix(p: &Path, sufiks: &str) -> PathBuf {
+pub(crate) fn with_suffix(p: &Path, sufiks: &str) -> PathBuf {
     let nazwa = edytor::nazwa_sciezki(p);
     let obecny = edytor::sufiks_sciezki(p);
     let nowa = if obecny.is_empty() {
@@ -121,7 +123,7 @@ fn with_suffix(p: &Path, sufiks: &str) -> PathBuf {
     edytor::z_nazwa(p, &nowa)
 }
 
-fn ff_err(e: Blad) -> BladSkryptu {
+pub(crate) fn ff_err(e: Blad) -> BladSkryptu {
     match e {
         Blad::Komunikat {
             rodzaj: Rodzaj::Runtime,
@@ -1824,20 +1826,6 @@ pub(crate) fn ciecia_projektu(proj: &Dane) -> Result<CieciaProjektu, BladSkryptu
         lista.push(m);
     }
     Ok((lista, na_osi))
-}
-
-fn typ_dane(v: &Dane) -> &'static str {
-    match v {
-        Dane::Null => "NoneType",
-        Dane::Bool(_) => "bool",
-        Dane::Int(_) => "int",
-        Dane::Float(_) => "float",
-        Dane::Str(_) => "str",
-        Dane::Path(_) => "PosixPath",
-        Dane::List(_) => "list",
-        Dane::Tuple(_) => "tuple",
-        Dane::Dict(_) => "dict",
-    }
 }
 
 pub(crate) fn sceny(film: &Path, prog: f64) -> Result<Vec<f64>, BladSkryptu> {

@@ -1,6 +1,7 @@
 //! Brief do filmu (`out/fakty.json`) Sherlocka: szablon, kontrola liczb z rejestrem źródeł i ten sam zapis liczb
 //! co u Wideografa. Logika bez Pythona; plik `profiles/jarvo-sherlock/scripts/fakty.py` tylko re-eksportuje moduł.
 
+use crate::profiles_utrzymanie::rozwiaz_opcje;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -1561,19 +1562,6 @@ fn blad_argumentow(prog: &str, podpolecenie: Option<&str>, uzycie: &str, komunik
         None => prog.to_owned(),
     };
     format!("{uzycie}{przedrostek}: error: {komunikat}\n")
-}
-
-fn rozwiaz_opcje<'a>(nazwa: &str, znane: &[&'a str]) -> Option<&'a str> {
-    if let Some(dokladna) = znane.iter().find(|k| **k == nazwa) {
-        return Some(dokladna);
-    }
-    if nazwa.starts_with("--") && nazwa.len() > 2 {
-        let pasujace: Vec<&&str> = znane.iter().filter(|k| k.starts_with(nazwa)).collect();
-        if pasujace.len() == 1 {
-            return Some(pasujace[0]);
-        }
-    }
-    None
 }
 
 fn wartosc_opcji(

@@ -3,6 +3,7 @@
 //! Logika modułu `profiles/jarvo-studio/scripts/check_media.py` bez Pythona: wymiary, długość, kodek i waga
 //! plików mediów przez ffprobe względem tabeli SPECS. Wiązanie: `rust/jarvo-py/src/profiles_check_media.rs`.
 
+use crate::profiles_lowca_lib::parsuj_json;
 use std::fmt;
 use std::fs;
 use std::io;
@@ -397,27 +398,6 @@ fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
     tekst[..bajt].chars().count()
 }
 
-fn parsuj_json(tekst: &str) -> Result<Value, Blad> {
-    if tekst.starts_with('\u{feff}') {
-        return Err(Blad::Json {
-            komunikat: "Unexpected UTF-8 BOM (decode using utf-8-sig)".to_owned(),
-            dokument: tekst.to_owned(),
-            pozycja: 0,
-        });
-    }
-    jarvo_fundament::json::loads(tekst).map_err(|e| {
-        let pelny = e.to_string();
-        let komunikat = pelny
-            .strip_suffix(&format!(" at line {} column {}", e.line(), e.column()))
-            .unwrap_or(&pelny);
-        Blad::Json {
-            komunikat: komunikat.to_owned(),
-            pozycja: pozycja_bledu(tekst, e.line(), e.column()),
-            dokument: tekst.to_owned(),
-        }
-    })
-}
-
 fn slownik_get<'a>(v: &'a Value, metoda: &str) -> Result<&'a Map<String, Value>, Blad> {
     match v {
         Value::Object(mapa) => Ok(mapa),
@@ -592,7 +572,7 @@ fn linie_uzycia(partie: &[&str], wciecie: usize, prefiks: Option<&str>, szerokos
     linie
 }
 
-const PREFIX_UZYCIE: &str = "usage: ";
+pub(crate) const PREFIX_UZYCIE: &str = "usage: ";
 const OPT_PARTY: [&str; 5] = [
     "[-h]",
     "[--spec {email-hero,fb-post,ig-post,ig-reel,ig-square,ig-story,li-post,li-video,og,tiktok,x-post,yt-short,yt-thumb,yt-video}]",

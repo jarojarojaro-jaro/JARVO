@@ -26,6 +26,8 @@ pub mod wyciag;
 pub mod zapisy;
 pub mod zasiew;
 
+use crate::metody_ix::tekst_wymagany;
+use crate::metody_pm::stan_domyslny;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -60,17 +62,6 @@ fn tekst_opcjonalny(mapa: &Map<String, Value>, klucz: &str) -> String {
         Some(Value::String(s)) => s.clone(),
         Some(v) if prawdziwa(v) => tekst_pythona(v),
         Some(_) => String::new(),
-    }
-}
-
-fn tekst_wymagany<'a>(mapa: &'a Map<String, Value>, klucz: &str) -> Result<&'a str, Blad> {
-    match mapa.get(klucz) {
-        Some(Value::String(s)) => Ok(s.as_str()),
-        Some(v) => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("argument {klucz} musi być tekstem, jest {}", typ_pythona(v)),
-        )),
-        None => Err(Blad::komunikat(Rodzaj::ZlyTyp, format!("brak argumentu: {klucz}"))),
     }
 }
 
@@ -138,16 +129,6 @@ fn pomin_tozsamosc_arg(mapa: &Map<String, Value>) -> String {
         Some(v) if prawdziwa(v) => tekst_pythona(v),
         Some(_) => String::new(),
     }
-}
-
-fn stan_domyslny(root: &Path) -> PathBuf {
-    if let Some(v) = std::env::var_os("JARVO_STATE_DIR").filter(|v| !v.is_empty()) {
-        return PathBuf::from(v);
-    }
-    let root_abs = jarvo_fundament::system::realpath(root.as_os_str()).unwrap_or_else(|_| root.to_path_buf());
-    root_abs
-        .parent()
-        .map_or_else(|| PathBuf::from("state"), |p| p.join("state"))
 }
 
 fn skarbiec_z_mapy(mapa: &Map<String, Value>) -> Result<Skarbiec, Blad> {

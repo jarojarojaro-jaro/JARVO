@@ -5,6 +5,7 @@
 //! `jarvo_fundament::json`, ścieżki `jarvo_fundament::system`. Zewnętrzne programy
 //! (`yt-dlp`, `jarvo-stt`) są uruchamiane bezpośrednio, bez Pythona.
 
+use crate::evals_wyniki::{akcja_flaga, akcja_pomocy};
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs;
@@ -49,7 +50,7 @@ static RE_CZAS: LazyLock<Regex> = LazyLock::new(|| {
 });
 static RE_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").expect("wzorzec tagow VTT"));
 
-fn wypisz_stdout(tekst: &str) {
+pub fn wypisz_stdout(tekst: &str) {
     if tekst.is_empty() {
         return;
     }
@@ -59,7 +60,7 @@ fn wypisz_stdout(tekst: &str) {
     let _ = out.flush();
 }
 
-fn wypisz_stderr(tekst: &str) {
+pub fn wypisz_stderr(tekst: &str) {
     if tekst.is_empty() {
         return;
     }
@@ -67,22 +68,6 @@ fn wypisz_stderr(tekst: &str) {
     let mut err = stderr.lock();
     let _ = err.write_all(tekst.as_bytes());
     let _ = err.flush();
-}
-
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
 }
 
 fn akcja_opcji(flagi: &[&str], dest: &str, typ: &str, domyslna: Value, pomoc: Option<&str>) -> Value {
@@ -98,22 +83,6 @@ fn akcja_opcji(flagi: &[&str], dest: &str, typ: &str, domyslna: Value, pomoc: Op
         "akcja": "_StoreAction",
         "typ": typ,
         "domyslna": domyslna
-    })
-}
-
-fn akcja_flaga(flagi: &[&str], dest: &str, pomoc: Option<&str>) -> Value {
-    json!({
-        "flagi": flagi,
-        "dest": dest,
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": pomoc,
-        "dzieci": [],
-        "akcja": "_StoreTrueAction",
-        "typ": "str",
-        "domyslna": false
     })
 }
 
@@ -172,12 +141,12 @@ fn schemat_argumentow() -> Value {
 }
 
 /// Katalog tymczasowy jak `tempfile.TemporaryDirectory()`: tworzony w `TMPDIR` i usuwany przy wyjściu.
-struct TempDir {
-    sciezka: PathBuf,
+pub(crate) struct TempDir {
+    pub(crate) sciezka: PathBuf,
 }
 
 impl TempDir {
-    fn nowy(prefix: &str) -> Result<Self, String> {
+    pub(crate) fn nowy(prefix: &str) -> Result<Self, String> {
         let baza = std::env::temp_dir();
         for _ in 0..100 {
             let mut losowe = [0u8; 8];
@@ -193,7 +162,7 @@ impl TempDir {
         Err("nie utworzę katalogu tymczasowego".to_owned())
     }
 
-    fn sciezka(&self) -> &Path {
+    pub(crate) fn sciezka(&self) -> &Path {
         &self.sciezka
     }
 }
@@ -270,7 +239,7 @@ fn format_czas(s: f64) -> String {
     }
 }
 
-fn bez_zer(tekst: &str) -> String {
+pub(crate) fn bez_zer(tekst: &str) -> String {
     if !tekst.contains('.') {
         return tekst.to_owned();
     }

@@ -1,6 +1,8 @@
 //! Natywne wejście skryptu `liczby.py`: liczby floty z `kanban.db` i `state.db`
 //! (`jarvo_narzedzia::profiles_liczby`).
 
+use crate::patrol::{wypisz_blad};
+use crate::transkrybuj::{wypisz_stderr, wypisz_stdout};
 use std::io::{self, Write};
 use std::path::PathBuf;
 
@@ -8,33 +10,6 @@ use jarvo_fundament::blad::Blad;
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_narzedzia::profiles_liczby as rdzen;
-
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let stdout = io::stdout();
-    let mut out = stdout.lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let stderr = io::stderr();
-    let mut err = stderr.lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
-fn wypisz_blad(blad: &Blad) {
-    wypisz_stderr(&format!(
-        "Traceback (most recent call last):\n  {}: {blad}\n",
-        nazwa_wyjatku_rdzenia(blad)
-    ));
-}
 
 struct SciezkiNatywne;
 

@@ -5,6 +5,8 @@
 //! oraz port profilu zgodności z `zgodnosc.py`), bez PyO3 i bez wywoływania Pythona. Wypisujemy te same teksty
 //! na stdout i stderr oraz zwracamy kod wyjścia jak `sys.exit(main())` w Pythonie.
 
+use crate::install_fleet::{zrealizuj};
+use crate::ios_ci::{katalog_skryptow, wypisz};
 use std::collections::{BTreeSet, HashMap};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -23,49 +25,6 @@ use jarvo_narzedzia::profiles_paczki::{
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::system;
 use jarvo_fundament::{Blad, Rodzaj};
-
-fn zrealizuj(p: &Path) -> PathBuf {
-    match system::realpath(p.as_os_str()) {
-        Ok(real) => system::pathlib(real.as_os_str()),
-        Err(_) => system::pathlib(p.as_os_str()),
-    }
-}
-
-/// Katalog skryptów profilu `jarvo-mobile` w kodzie Jarva (JARVO_REPO, katalog bieżący albo obok programu).
-fn katalog_skryptow() -> PathBuf {
-    if let Some(repo) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
-        let p = PathBuf::from(repo)
-            .join("profiles")
-            .join("jarvo-mobile")
-            .join("scripts");
-        if p.is_dir() {
-            return zrealizuj(&p);
-        }
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        for korzen in cwd.ancestors() {
-            let p = korzen
-                .join("profiles")
-                .join("jarvo-mobile")
-                .join("scripts");
-            if p.is_dir() {
-                return zrealizuj(&p);
-            }
-        }
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        for korzen in exe.ancestors().skip(1) {
-            let p = korzen
-                .join("profiles")
-                .join("jarvo-mobile")
-                .join("scripts");
-            if p.is_dir() {
-                return zrealizuj(&p);
-            }
-        }
-    }
-    zrealizuj(Path::new("profiles/jarvo-mobile/scripts"))
-}
 
 pub(crate) struct ZaleznosciNatywne {
     tu: PathBuf,
@@ -1670,23 +1629,6 @@ mod yaml {
 }
 
 // ------------------------------------------------------------------ wejście CLI
-
-fn wypisz(blad: bool, tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    if blad {
-        let stderr = io::stderr();
-        let mut out = stderr.lock();
-        let _ = out.write_all(tekst.as_bytes());
-        let _ = out.flush();
-    } else {
-        let stdout = io::stdout();
-        let mut out = stdout.lock();
-        let _ = out.write_all(tekst.as_bytes());
-        let _ = out.flush();
-    }
-}
 
 fn wypisz_blad(blad: &BladAplikacji) {
     match blad {

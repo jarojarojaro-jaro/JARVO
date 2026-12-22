@@ -380,7 +380,7 @@ fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
     tekst[..bajt].chars().count()
 }
 
-fn parsuj_json(tekst: &str) -> Result<Value, Blad> {
+pub(crate) fn parsuj_json(tekst: &str) -> Result<Value, Blad> {
     if tekst.starts_with('\u{feff}') {
         return Err(Blad::Json {
             komunikat: "Unexpected UTF-8 BOM (decode using utf-8-sig)".to_owned(),

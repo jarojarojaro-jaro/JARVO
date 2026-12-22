@@ -3,6 +3,7 @@
 //! Port 1:1 `scripts/run-evals.py` na `crate::evalslib`, `jarvo_build::fleet`, `jarvo_argumenty::parsuj_skrypt`
 //! i fundament. `prog` to `run-evals.py`; argumenty bez nazwy programu.
 
+use crate::evals_wyniki::{akcja_flaga, akcja_pomocy, env_fleet, pole_tekst, wypisz_stderr, wypisz_stdout, zbierz_append};
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
@@ -87,24 +88,6 @@ impl BladSkryptu {
     }
 }
 
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
 fn wypisz_blad(blad: BladSkryptu) -> i32 {
     match blad {
         BladSkryptu::SystemExit(komunikat) => {
@@ -115,18 +98,6 @@ fn wypisz_blad(blad: BladSkryptu) -> i32 {
         }
     }
     1
-}
-
-fn env_fleet() -> Env {
-    let pary: Vec<(String, String)> = std::env::vars_os()
-        .map(|(klucz, wartosc)| {
-            (
-                klucz.to_string_lossy().into_owned(),
-                wartosc.to_string_lossy().into_owned(),
-            )
-        })
-        .collect();
-    Env::z_par(&pary)
 }
 
 fn ostatnie_znaki(tekst: &str, n: usize) -> String {
@@ -968,13 +939,6 @@ fn wyciagnij_judges(raw: &Value) -> Result<Vec<String>, BladSkryptu> {
     Ok(out)
 }
 
-fn pole_tekst(pola: &Map<String, Value>, klucz: &str) -> Option<String> {
-    match pola.get(klucz) {
-        Some(Value::String(s)) => Some(s.clone()),
-        _ => None,
-    }
-}
-
 fn arg_int(pola: &Map<String, Value>, klucz: &str, domyslna: i64) -> i64 {
     match pola.get(klucz) {
         Some(Value::Number(n)) => n
@@ -985,51 +949,7 @@ fn arg_int(pola: &Map<String, Value>, klucz: &str, domyslna: i64) -> i64 {
     }
 }
 
-/// Wszystkie wartości opcji `action="append"` (skrócone `--ag` i `--agent=…` też).
-fn zbierz_append(argv: &[String], flaga: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < argv.len() {
-        let arg = &argv[i];
-        if arg == "--" {
-            break;
-        }
-        if arg.starts_with("--") && arg.len() > 2 {
-            let (nazwa, wartosc) = match arg.split_once('=') {
-                Some((n, w)) => (n, Some(w.to_owned())),
-                None => (arg.as_str(), None),
-            };
-            if flaga.starts_with(nazwa) {
-                if let Some(w) = wartosc {
-                    out.push(w);
-                } else if i + 1 < argv.len() {
-                    out.push(argv[i + 1].clone());
-                    i += 1;
-                }
-            }
-        }
-        i += 1;
-    }
-    out
-}
-
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
-}
-
-fn akcja_opcji(
+pub(crate) fn akcja_opcji(
     flagi: &[&str],
     dest: &str,
     typ: &str,
@@ -1064,22 +984,6 @@ fn akcja_opcji_wybor(
         mapa.insert("wybory".to_owned(), json!(wybory));
     }
     akcja
-}
-
-fn akcja_flaga(flagi: &[&str], dest: &str, pomoc: Option<&str>) -> Value {
-    json!({
-        "flagi": flagi,
-        "dest": dest,
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": pomoc,
-        "dzieci": [],
-        "akcja": "_StoreTrueAction",
-        "typ": "str",
-        "domyslna": false
-    })
 }
 
 fn schemat_argumentow() -> Value {

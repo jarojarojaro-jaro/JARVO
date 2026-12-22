@@ -1,6 +1,7 @@
 //! `demo_strony.py`: nagranie przejścia po stronie (Playwright przez `przegladarka`): rozpoznanie elementów,
 //! próba scenariusza bez nagrywania, nagranie MP4 z kursorem i napisami kroków, SRT i oś kroków.
 
+use crate::krytyka::with_suffix;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -359,17 +360,6 @@ fn ostatnia_sciezka_resolve(p: &Path) -> PathBuf {
                 .unwrap_or_else(|_| p.to_path_buf())
         }
     })
-}
-
-fn with_suffix(p: &Path, sufiks: &str) -> PathBuf {
-    let nazwa = edytor::nazwa_sciezki(p);
-    let obecny = edytor::sufiks_sciezki(p);
-    let nowa = if obecny.is_empty() {
-        format!("{nazwa}{sufiks}")
-    } else {
-        format!("{}{}", &nazwa[..nazwa.len() - obecny.len()], sufiks)
-    };
-    edytor::z_nazwa(p, &nowa)
 }
 
 fn zapisz_tekst_py(p: &Path, tekst: &str) -> Result<(), BladSkryptu> {

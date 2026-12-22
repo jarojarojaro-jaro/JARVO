@@ -2,6 +2,8 @@
 //! Cała logika bramki i sterownika jest w `crate::bramka` i `crate::sterownik`; ten plik tylko przekazuje wywołania,
 //! dane wstrzyknięte w teście (odpowiedzi CDP, okna, maski, wywołanie `wykonaj`) i odpowiedzi.
 
+use crate::proby::profil::Blad;
+use crate::proby::zasady::tekst;
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
@@ -17,8 +19,6 @@ use jarvo_logika_komputera::komputer_cdp::Przegladarka;
 use serde_json::{Map, Value, json};
 
 use crate::sterownik::{self, Okno, Sterownik};
-
-type Blad = (String, String);
 
 struct Most {
     zapis: Mutex<()>,
@@ -110,13 +110,6 @@ impl Most {
             let _ = nadawca.send(None);
         }
     }
-}
-
-fn tekst<'a>(wiadomosc: &'a Value, klucz: &str) -> Result<&'a str, Blad> {
-    wiadomosc
-        .get(klucz)
-        .and_then(Value::as_str)
-        .ok_or_else(|| ("TypeError".to_owned(), format!("brak tekstu {klucz}")))
 }
 
 fn stale_value() -> Value {

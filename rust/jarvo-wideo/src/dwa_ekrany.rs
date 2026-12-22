@@ -1,6 +1,7 @@
 //! `dwa_ekrany.py`: dwa nagrania albo zdjęcia w jednym kadrze (obok, góra-dół, przed/po z kreską, telefony),
 //! nakładka rysowana natywnie jak Pillow, składanie przez ffmpeg i test pauzy (freezedetect).
 
+use crate::montaz::AAC;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -27,7 +28,6 @@ static RE_FREEZE_START: LazyLock<Regex> =
 static RE_FREEZE_END: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"freeze_end: ([\d.]+)").expect("regex freeze_end"));
 
-const AAC: [&str; 8] = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart"];
 const UKLADY: [&str; 4] = ["obok", "gora-dol", "przed-po", "telefony"];
 const SEK_ZDJECIA: f64 = 6.0;
 const KRESKA: f64 = 0.006;
@@ -457,7 +457,7 @@ fn bezruchy(plik: &Path, sloty: &[(i64, i64, i64, i64)], sek: f64, prog: f64) ->
     Ok(wspolne)
 }
 
-fn blad_ff(e: Blad) -> BladSkryptu {
+pub(crate) fn blad_ff(e: Blad) -> BladSkryptu {
     match e {
         Blad::Komunikat {
             rodzaj: Rodzaj::Runtime,

@@ -3,6 +3,8 @@
 //! Klucze profili pochodzą z `crate::brama::Brama` (Rust nie otwiera plików poświadczeń); odpowiedzi i kolejność
 //! kluczy jak w Pythonie.
 
+use crate::eksport::util::as_posix;
+use crate::raporty::MSG_FLOAT;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -224,11 +226,6 @@ fn bezpieczna_sciezka(home: &Path, jarvo: &Path, raw: &str) -> Result<Option<Pat
     let mut allowed = || hq_hq_core::allowed(jarvo);
     let mut poufny = |tekst: &str| -> Result<bool, Blad> { Ok(crate::redakcja::poufny_krok(tekst)) };
     hq_hq_core::safe_path(raw, &mut na_dysk, &mut allowed, &mut poufny)
-}
-
-fn as_posix(p: &Path) -> String {
-    let s = tekst_sciezki(p);
-    if cfg!(windows) { s.replace('\\', "/") } else { s }
 }
 
 // ------------------------------------------------------------------------------------------- GET /reactor
@@ -873,8 +870,6 @@ async fn chat_send(State(stan): State<Stan>, request: Request) -> Response {
 }
 
 // ------------------------------------------------------------------------------------------- GET /diag/profil
-
-const MSG_FLOAT: &str = "Input should be a valid number, unable to parse string as a number";
 
 fn parsuj_float_pydantic(tekst: &str) -> Option<f64> {
     let t = tekst.trim();

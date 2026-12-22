@@ -1,6 +1,8 @@
 //! Parametry strony animacji z `hq/plugin/animacja.py`: schemat `parametry.json`, walidacja wartości,
 //! zapis atomowy (`anim.zapisz`, `anim._zastap`, `anim.ParamError`).
 
+pub use crate::linki::PARAMETRY;
+use crate::linki::{MAKS_POL, MAKS_TEKST, TYPY};
 use std::fs;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -11,11 +13,6 @@ use serde_json::{Map, Value};
 
 use super::kolor::hex_match;
 use super::util::{float_py, fnum, py_g, py_round, repr_py, str_or_empty, str_py};
-
-pub const PARAMETRY: &str = "parametry.json";
-const TYPY: [&str; 6] = ["liczba", "kolor", "tekst", "przelacznik", "wybor", "krzywa"];
-const MAKS_POL: usize = 40;
-const MAKS_TEKST: usize = 400;
 
 static KLUCZ_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[A-Za-z_][A-Za-z0-9_]{0,40}\z").expect("wzorzec klucza pola"));

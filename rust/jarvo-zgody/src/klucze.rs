@@ -3,6 +3,7 @@
 //! Port `zgody/plugin/klucze.py` (commit c69cbc2b) bez rejestracji w Hermesie. Decyzje, kolejność
 //! i teksty są te same co w Pythonie; redakcję Hermesa wołamy przez `crate::kontekst::redaguj`.
 
+pub use crate::powloka::{MACOS, WINDOWS};
 use std::cmp::Reverse;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -22,9 +23,6 @@ use serde_json::{Map, Value};
 use jarvo_fundament::json::repr_float;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie as linie_py;
-
-pub const WINDOWS: bool = cfg!(windows);
-pub const MACOS: bool = cfg!(target_os = "macos");
 
 // ------------------------------------------------------------------------------------------------ miejsca poufne
 

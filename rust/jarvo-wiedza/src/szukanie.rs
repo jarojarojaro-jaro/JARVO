@@ -4,6 +4,7 @@
 //! ocena trafności i zakres marek agentów biznesowych. Baza `wiedza.db` jest otwierana wyłącznie przez wspólny
 //! `jarvo_skarbiec::indeks::Indeks` (`baza()`); moduł nie otwiera żadnej bazy samodzielnie.
 
+pub use crate::zasiew::MAPA_NOTATKA;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -56,9 +57,6 @@ pub const MAX_NOTATEK_ALIASU: usize = 2;
 pub const WAGA_KLUCZY: f64 = 1.0;
 /// Wspólne katalogi widoczne dla każdej marki.
 pub const WSPOLNE_DLA_MAREK: [&str; 3] = ["fleet/", "inspiracje/", "bledy/"];
-/// Notatka mapy Jarva („od A do Z”).
-pub const MAPA_NOTATKA: &str = "jarvo/jak działa jarvo";
-
 const MAPA_AGENTA_PREFIKS: &str = "jak działa ";
 const KOLUMNY: &str = "p.sciezka, p.tytul, p.streszczenie, p.typ, p.status, p.folder, p.agent, p.zmieniono";
 

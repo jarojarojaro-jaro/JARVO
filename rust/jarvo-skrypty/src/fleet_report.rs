@@ -4,6 +4,8 @@
 //! `Sciezki` i `Zaleznosci` (lekcje z `profiles_lekcje`, poczekalnia skilli bez Pythona, strona tygodnia bez
 //! `jarvo_link.py`) oraz wypisanie wyjścia i kodu jak w Pythonie.
 
+use crate::swiezosc::{wypisz_blad};
+use crate::transkrybuj::{wypisz_stderr, wypisz_stdout};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -15,33 +17,6 @@ use jarvo_fundament::otoczenie::Proces;
 use jarvo_narzedzia::profiles_fleet_report as raport;
 use jarvo_narzedzia::profiles_lekcje;
 use jarvo_narzedzia::profiles_raport_strona::BladStrony;
-
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let stdout = io::stdout();
-    let mut out = stdout.lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let stderr = io::stderr();
-    let mut err = stderr.lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
-fn wypisz_blad(blad: &Blad) {
-    wypisz_stderr(&format!(
-        "Traceback (most recent call last):\n  {}: {blad}\n",
-        nazwa_wyjatku_rdzenia(blad)
-    ));
-}
 
 fn wypisz_blad_raportu(blad: &raport::BladRaportu) {
     match blad {

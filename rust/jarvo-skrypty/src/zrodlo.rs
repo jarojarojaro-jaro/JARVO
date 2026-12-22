@@ -19,7 +19,7 @@ use jarvo_narzedzia::profiles_zrodlo as rdzen;
 
 struct Kontekst;
 
-fn pisz_strumien(blad: bool, tekst: &str) {
+pub(crate) fn pisz_strumien(blad: bool, tekst: &str) {
     if tekst.is_empty() {
         return;
     }
@@ -36,14 +36,14 @@ fn pisz_strumien(blad: bool, tekst: &str) {
     }
 }
 
-fn wypisz_traceback(nazwa: &str, tekst: &str) {
+pub(crate) fn wypisz_traceback(nazwa: &str, tekst: &str) {
     pisz_strumien(
         true,
         &format!("Traceback (most recent call last):\n  {nazwa}: {tekst}\n"),
     );
 }
 
-struct BladHttp(Blad);
+pub(crate) struct BladHttp(pub(crate) Blad);
 
 impl From<Blad> for BladHttp {
     fn from(blad: Blad) -> Self {

@@ -3,6 +3,7 @@
 //! Odczyt tylko z panelu (`crate::odmowa_odczytu`), konfiguracja, grafy i notatki czytane z dysku w
 //! `tokio::task::spawn_blocking`, bez Pythona.
 
+use crate::raporty::mtime_ns;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -595,19 +596,6 @@ fn wpis_json(wpis: &Wpis) -> Value {
         m.insert("kategorie".to_owned(), Value::Array(wpis.kategorie.clone()));
     }
     Value::Object(m)
-}
-
-fn mtime_ns(meta: &std::fs::Metadata) -> i128 {
-    let Ok(czas) = meta.modified() else {
-        return 0;
-    };
-    match czas.duration_since(UNIX_EPOCH) {
-        Ok(d) => i128::from(d.as_secs()) * 1_000_000_000 + i128::from(d.subsec_nanos()),
-        Err(e) => {
-            let d = e.duration();
-            -(i128::from(d.as_secs()) * 1_000_000_000 + i128::from(d.subsec_nanos()))
-        }
-    }
 }
 
 fn id_z_zapytania(query: Option<&str>) -> String {

@@ -1,6 +1,7 @@
 //! Zachowanie biblioteki standardowej Pythona potrzebne trasom edytora: liczby i zaokrąglenia, `str()`/`repr()`,
 //! `json.loads` na bajtach ciała (duże liczby, `NaN`/`Infinity`, UTF-16/32, BOM), ścieżki i czas.
 
+pub(crate) use crate::ustawienia::mtime_f64;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -298,16 +299,6 @@ pub(super) fn mtime_ns(meta: &std::fs::Metadata) -> i128 {
             Err(e) => -(e.duration().as_nanos() as i128),
         },
         Err(_) => 0,
-    }
-}
-
-pub(super) fn mtime_f64(meta: &std::fs::Metadata) -> f64 {
-    match meta.modified() {
-        Ok(t) => match t.duration_since(UNIX_EPOCH) {
-            Ok(d) => d.as_secs_f64(),
-            Err(e) => -e.duration().as_secs_f64(),
-        },
-        Err(_) => 0.0,
     }
 }
 

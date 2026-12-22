@@ -142,7 +142,7 @@ fn czytaj_tekst_py(p: &Path) -> Result<String, BladSkryptu> {
     przenosne::czytaj_tekst(p, Kodowanie::Utf8, 10).map_err(BladSkryptu::from)
 }
 
-fn zapisz_tekst_py(p: &Path, tekst: &str) -> Result<(), BladSkryptu> {
+pub(crate) fn zapisz_tekst_py(p: &Path, tekst: &str) -> Result<(), BladSkryptu> {
     let dane = if cfg!(windows) {
         tekst.replace('\n', "\r\n")
     } else {

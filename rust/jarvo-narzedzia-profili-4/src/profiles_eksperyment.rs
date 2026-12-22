@@ -4,6 +4,7 @@
 //! (MT19937 i rozkłady Beta oraz Gamma jak w `random.Random`), reguły werdyktu i czytelny raport.
 //! Wiązanie z Pythonem: `rust/jarvo-py/src/profiles_eksperyment.rs`.
 
+pub use crate::profiles_eksport::nazwa_programu;
 use std::cmp::Ordering;
 use std::ffi::OsStr;
 use std::io::{self, Read};
@@ -671,11 +672,6 @@ pub fn formatuj_wynik(r: &Value, json: bool) -> Result<String, Blad> {
     } else {
         czytelnie(r)
     }
-}
-
-/// Nazwa programu dla argparse: `os.path.basename(sys.argv[0])`.
-pub fn nazwa_programu(argv0: &str) -> String {
-    system::basename(OsStr::new(argv0)).to_string_lossy().into_owned()
 }
 
 /// Deklaratywny schemat argparse dla `jarvo_argumenty::parsuj_skrypt` (jak `parser.json`).

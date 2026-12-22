@@ -3,6 +3,7 @@
 //! Port 1:1 `scripts/kuznia.py` na `jarvo_build::fleet`, `jarvo_build::skan`, `jarvo_argumenty::parsuj_skrypt`,
 //! `crate::evalslib` i fundament. `prog` to `kuznia.py`; argumenty bez nazwy programu.
 
+use crate::evals_wyniki::{akcja_flaga, akcja_opcji, akcja_pomocy, env_fleet, podparser, wypisz_stderr, wypisz_stdout};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -38,7 +39,7 @@ const POPRAWA: f64 = ev::REMIS;
 const TOLERANCJA_ODLOZONY: f64 = 0.02;
 const IDEALNY_ROZJAZD: f64 = 0.2;
 const KOSZT_OCENY: f64 = 0.02;
-const BLOKUJE: [&str; 2] = ["high", "critical"];
+pub(crate) const BLOKUJE: [&str; 2] = ["high", "critical"];
 
 const OPIS_CLI: &str = r#"Kuźnia skilli (docs/RSI.md §6): poprawka jednego skilla agenta, pojedynek w evals i raport do decyzji właściciela.
 
@@ -159,24 +160,6 @@ impl BladSkryptu {
     }
 }
 
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
 fn wypisz_blad(blad: BladSkryptu) -> i32 {
     match blad {
         BladSkryptu::SystemExit(komunikat) => {
@@ -187,18 +170,6 @@ fn wypisz_blad(blad: BladSkryptu) -> i32 {
         }
     }
     1
-}
-
-fn env_fleet() -> Env {
-    let pary: Vec<(String, String)> = std::env::vars_os()
-        .map(|(klucz, wartosc)| {
-            (
-                klucz.to_string_lossy().into_owned(),
-                wartosc.to_string_lossy().into_owned(),
-            )
-        })
-        .collect();
-    Env::z_par(&pary)
 }
 
 fn czytaj_tekst(p: &Path) -> Result<String, BladSkryptu> {
@@ -1754,72 +1725,6 @@ fn unified_diff(a: &[String], b: &[String], fromfile: &str, tofile: &str) -> Str
 }
 
 // ---------- CLI ----------
-
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
-}
-
-fn akcja_opcji(
-    flagi: &[&str],
-    dest: &str,
-    typ: &str,
-    domyslna: Value,
-    wymagane: bool,
-    pomoc: Option<&str>,
-) -> Value {
-    json!({
-        "flagi": flagi,
-        "dest": dest,
-        "nargs": null,
-        "metavar": null,
-        "wybory": null,
-        "wymagane": wymagane,
-        "pomoc": pomoc,
-        "dzieci": [],
-        "akcja": "_StoreAction",
-        "typ": typ,
-        "domyslna": domyslna
-    })
-}
-
-fn akcja_flaga(flagi: &[&str], dest: &str, pomoc: Option<&str>) -> Value {
-    json!({
-        "flagi": flagi,
-        "dest": dest,
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": pomoc,
-        "dzieci": [],
-        "akcja": "_StoreTrueAction",
-        "typ": "str",
-        "domyslna": false
-    })
-}
-
-fn podparser(prog: &str, grupy: Vec<Value>) -> Value {
-    json!({
-        "skrypt": true,
-        "prog": prog,
-        "opis": null,
-        "skroty": true,
-        "wykluczenia": [],
-        "grupy": grupy
-    })
-}
 
 fn schemat_argumentow() -> Value {
     let proponuj = podparser(

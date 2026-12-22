@@ -4,6 +4,7 @@
 //! użyciu bierze `jarvo_rdzen` (w tym `przy_uzyciu`, `chrome`, `fundament`). Skrypt modelu uruchamia bieżąca binarka
 //! jako `skrypt cad_model`, a sam styk biblioteki CAD (build123d) jest w `cad_model_biblioteka.py`.
 
+use crate::evals_wyniki::{akcja_flaga, akcja_pomocy, akcja_pozycyjna, podparser, wypisz_stderr, wypisz_stdout};
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
@@ -113,24 +114,6 @@ impl From<BladR> for BladSkryptu {
     }
 }
 
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
 fn zapisz_jak_write_text(cel: &Path, tekst: &str) -> Result<(), BladSkryptu> {
     let cel = system::pathlib(cel.as_os_str());
     let tekst = if cfg!(windows) {
@@ -157,12 +140,12 @@ fn zapisz_jak_write_text(cel: &Path, tekst: &str) -> Result<(), BladSkryptu> {
     })
 }
 
-fn as_posix(p: &Path) -> String {
+pub(crate) fn as_posix(p: &Path) -> String {
     let tekst = tekst_sciezki(p);
     if cfg!(windows) { tekst.replace('\\', "/") } else { tekst }
 }
 
-fn zrealizuj(p: &Path) -> PathBuf {
+pub(crate) fn zrealizuj(p: &Path) -> PathBuf {
     system::realpath(p.as_os_str())
         .map(|r| system::pathlib(r.as_os_str()))
         .unwrap_or_else(|_| system::pathlib(p.as_os_str()))
@@ -646,7 +629,7 @@ fn brak_chrome() -> String {
         .unwrap_or_else(|| "Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.".to_owned())
 }
 
-fn losowy_hex(n: usize) -> String {
+pub(crate) fn losowy_hex(n: usize) -> String {
     let mut b = vec![0u8; n];
     if getrandom::getrandom(&mut b).is_err() {
         let pid = std::process::id();
@@ -1349,38 +1332,6 @@ pub(crate) fn cad_python(instaluj: bool) -> Result<String, BladSkryptu> {
 
 // ---------------------------------------------------------------- argparse (cad.py)
 
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
-}
-
-fn akcja_pozycyjna(dest: &str) -> Value {
-    json!({
-        "flagi": [],
-        "dest": dest,
-        "nargs": null,
-        "metavar": null,
-        "wybory": null,
-        "wymagane": true,
-        "pomoc": null,
-        "dzieci": [],
-        "akcja": "_StoreAction",
-        "typ": "str",
-        "domyslna": null
-    })
-}
-
 fn akcja_opcji(
     flagi: &[&str],
     dest: &str,
@@ -1402,33 +1353,6 @@ fn akcja_opcji(
         "akcja": "_StoreAction",
         "typ": typ,
         "domyslna": domyslna
-    })
-}
-
-fn akcja_flaga(flagi: &[&str], dest: &str, pomoc: Option<&str>) -> Value {
-    json!({
-        "flagi": flagi,
-        "dest": dest,
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": pomoc,
-        "dzieci": [],
-        "akcja": "_StoreTrueAction",
-        "typ": "str",
-        "domyslna": false
-    })
-}
-
-fn podparser(prog: &str, grupy: Vec<Value>) -> Value {
-    json!({
-        "skrypt": true,
-        "prog": prog,
-        "opis": null,
-        "skroty": true,
-        "wykluczenia": [],
-        "grupy": grupy
     })
 }
 

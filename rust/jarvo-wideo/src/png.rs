@@ -1,6 +1,7 @@
 //! Zapis PNG bajtowo jak Pillow 13 (`Image.save` bez opcji): filtry 0/1/2/4 wybierane najmniejszą sumą
 //! wartości bezwzględnych bajtów (znakowo), zlib poziom 6, chunk IHDR/IDAT/IEND.
 
+use crate::pomiar::paeth;
 use std::io::Write as _;
 use std::path::Path;
 
@@ -17,20 +18,6 @@ fn chunk(typ: &[u8; 4], dane: &[u8]) -> Vec<u8> {
     do_crc.extend_from_slice(dane);
     out.extend_from_slice(&edytor::crc32(&do_crc).to_be_bytes());
     out
-}
-
-fn paeth(a: u8, b: u8, c: u8) -> u8 {
-    let p = a as i32 + b as i32 - c as i32;
-    let pa = (p - a as i32).abs();
-    let pb = (p - b as i32).abs();
-    let pc = (p - c as i32).abs();
-    if pa <= pb && pa <= pc {
-        a
-    } else if pb <= pc {
-        b
-    } else {
-        c
-    }
 }
 
 /// Zapis PNG 8-bit RGB (`channels == 3`) albo RGBA (`channels == 4`) tak jak `PIL.Image.save(path)`.

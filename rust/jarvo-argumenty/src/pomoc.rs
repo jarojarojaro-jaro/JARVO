@@ -15,7 +15,7 @@ use jarvo_fundament::system::{py_strip, repr_napisu};
 use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_logika_instalacji::cli::tlumacz_argparse;
 
-const SUPPRESS: &str = "==SUPPRESS==";
+pub(crate) const SUPPRESS: &str = "==SUPPRESS==";
 const OPTIONAL: &str = "?";
 const ZERO_OR_MORE: &str = "*";
 const ONE_OR_MORE: &str = "+";

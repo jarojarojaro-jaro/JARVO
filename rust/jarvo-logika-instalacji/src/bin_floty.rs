@@ -5,6 +5,7 @@
 //! `jarvo_programy_floty` instalowanego bez sieci w venvie narzędzi. POSIX: kopia jarvo/programy_floty.py i skrypty
 //! sh z `exec`. Pliki zapisujemy tylko przy innej treści; nieużywane programy znikają. Dane sąsiada z Pythona
 //! (jarvo.programy_floty) wiązanie podaje przez `Sasiedzi`, a proces uv i środowisko biorą wspólne hermes i venvy.
+pub use crate::tesseract::Log;
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Write as _};
@@ -54,8 +55,6 @@ pub trait Sasiedzi<E> {
     fn wejscie_programu(&mut self, nazwa: &str) -> Result<String, E>;
     fn zrodlo(&mut self) -> Result<Vec<u8>, E>;
 }
-
-pub type Log<'a, E> = &'a mut dyn FnMut(&str) -> Result<(), E>;
 
 fn blad_programow<E: From<Blad>>(tekst: impl Into<String>) -> E {
     E::from(Blad::komunikat(Rodzaj::Programy, tekst))

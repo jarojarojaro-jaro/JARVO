@@ -4,6 +4,8 @@
 //! Logika bez Pythona. Domyślne katalogi pochodzą z sąsiada `_sciezki` przez trait `Sciezki`: wiązanie PyO3
 //! przekazuje wywołanie do rzeczywistego modułu Pythona leniwie, tylko gdy argument ścieżki jest pusty.
 
+use crate::profiles_fleet_report::dni_w_miesiacu;
+use crate::profiles_prosty::liczba_ujemna;
 use std::cmp::Reverse;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -100,7 +102,7 @@ impl Data {
     }
 }
 
-fn blad_isoformat(tekst: &str) -> Blad {
+pub(crate) fn blad_isoformat(tekst: &str) -> Blad {
     Blad::komunikat(
         Rodzaj::ZlaWartosc,
         format!("Invalid isoformat string: {}", system::repr_napisu(tekst)),
@@ -111,22 +113,7 @@ fn przestepny(rok: i32) -> bool {
     (rok % 4 == 0 && rok % 100 != 0) || rok % 400 == 0
 }
 
-fn dni_w_miesiacu(rok: i32, miesiac: u32) -> u32 {
-    match miesiac {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if przestepny(rok) {
-                29
-            } else {
-                28
-            }
-        }
-        _ => 0,
-    }
-}
-
-fn dni_z_cywilu(rok: i32, miesiac: u32, dzien: u32) -> i64 {
+pub(crate) fn dni_z_cywilu(rok: i32, miesiac: u32, dzien: u32) -> i64 {
     let y = i64::from(rok) - i64::from(miesiac <= 2);
     let era = if y >= 0 { y } else { y - 399 } / 400;
     let yoe = (y - era * 400) as u64;
@@ -195,7 +182,7 @@ fn frontmatter(tekst: &str) -> Option<&str> {
 }
 
 /// Klucz porządkowania ścieżek jak `sorted(Path)` w Pythonie (na Windows bez wielkości liter).
-fn klucz_sortowania(p: &Path) -> Vec<OsString> {
+pub(crate) fn klucz_sortowania(p: &Path) -> Vec<OsString> {
     p.components().map(|c| system::normcase(c.as_os_str())).collect()
 }
 
@@ -391,7 +378,7 @@ enum WynikParsowania {
     Blad(String),
 }
 
-fn nazwa_programu(argv0: &str) -> String {
+pub(crate) fn nazwa_programu(argv0: &str) -> String {
     let separator = |c: char| c == '/' || (cfg!(windows) && c == '\\');
     match argv0.rfind(separator) {
         Some(i) => argv0[i + 1..].to_owned(),
@@ -412,25 +399,6 @@ fn tekst_pomocy(prog: &str) -> String {
 fn blad_cli(prog: &str, komunikat: String) -> WynikCli {
     WynikCli::Blad {
         tekst: format!("usage: {prog} {UZYCIE}\n{prog}: error: {komunikat}\n"),
-    }
-}
-
-fn liczba_ujemna(s: &str) -> bool {
-    let Some(reszta) = s.strip_prefix('-') else {
-        return false;
-    };
-    if reszta.is_empty() {
-        return false;
-    }
-    if reszta.bytes().all(|b| b.is_ascii_digit()) {
-        return true;
-    }
-    let mut czesci = reszta.split('.');
-    match (czesci.next(), czesci.next(), czesci.next()) {
-        (Some(a), Some(b), None) => {
-            !b.is_empty() && a.bytes().all(|x| x.is_ascii_digit()) && b.bytes().all(|x| x.is_ascii_digit())
-        }
-        _ => false,
     }
 }
 

@@ -3,6 +3,8 @@
 //! Wyrocznia: `scripts/kroje.py` z commita `0a30e08f` (ten sam plik co w `c69cbc2b`). Pobieranie plików,
 //! sumy SHA-256, `kroje.css` i sprawdzenie zgodności są tutaj; bez PyO3 i bez wywoływania Pythona.
 
+use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};
+use crate::install_fleet::{zrealizuj};
 use std::collections::{BTreeSet, HashSet};
 use std::fs;
 use std::io::{self, Read, Write};
@@ -163,37 +165,12 @@ fn traceback(typ: &str, tekst: impl Into<String>) -> BladSkryptu {
     }
 }
 
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
 fn wypisz_blad(blad: &BladSkryptu) -> i32 {
     match blad {
         BladSkryptu::Traceback { typ, tekst } => {
             wypisz_stderr(&format!("Traceback (most recent call last):\n  {typ}: {tekst}\n"));
             1
         }
-    }
-}
-
-fn zrealizuj(p: &Path) -> PathBuf {
-    match system::realpath(p.as_os_str()) {
-        Ok(real) => system::pathlib(real.as_os_str()),
-        Err(_) => system::pathlib(p.as_os_str()),
     }
 }
 

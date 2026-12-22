@@ -4,6 +4,13 @@
 //! globalny CSRF zapisu. Zgoda trafia do `<HERMES_HOME>/jarvo/state/zgody-platnosci.json`, a kliknięcie
 //! wysyła wiadomość do silnika rozmów w bazie `hq_rozmowy` (`wpisy` i `przebiegi`).
 
+use crate::aplikacja::{CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, fleet_file};
+use crate::zapisy::{
+    BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, KOMENDA_EN, KOMENDA_PL, KOMENDA_RE, PUSTA_TRESC_EN, PUSTA_TRESC_PL,
+    ROZMOWCA_GONE_EN, ROZMOWCA_GONE_PL, SILNIK_EN, SILNIK_PL, W_KOSZU_EN, W_KOSZU_PL, ZAPIS_WIADOMOSCI_EN,
+    ZAPIS_WIADOMOSCI_PL, blad_pole, data_lokalna, domyslny_404_po_slaszu, poprawny_watek, segment_sciezki,
+    watek_krotki,
+};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -41,27 +48,8 @@ use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-const SILNIK_PL: &str = "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";
-const SILNIK_EN: &str = "The conversation engine is not running: reload the page or check Settings › Status.";
-const BRAK_ROZMOWY_PL: &str = "Nie ma takiej rozmowy.";
-const BRAK_ROZMOWY_EN: &str = "No such conversation.";
-const W_KOSZU_PL: &str = "Ta rozmowa jest w koszu: przywróć ją, żeby pisać dalej.";
-const W_KOSZU_EN: &str = "This conversation is in the trash: restore it to keep writing.";
-const ROZMOWCA_GONE_PL: &str = "Tego rozmówcy nie ma już w konfiguracji.";
-const ROZMOWCA_GONE_EN: &str = "This partner is no longer configured.";
-const ZLY_TYP_PL: &str = "Treść musi być w JSON.";
-const ZLY_TYP_EN: &str = "The body must be JSON.";
-const ZA_DUZE_PL: &str = "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.";
-const ZA_DUZE_EN: &str = "The message is too large: send smaller or fewer images.";
-const DECYZJA_PL: &str = "Nie można jednoznacznie odczytać decyzji.";
-const DECYZJA_EN: &str = "Cannot read an unambiguous decision.";
-const KOMENDA_PL: &str = "To komenda: panel wykonuje ją sam (POST /komendy), nie wysyła jej agentowi.";
-const KOMENDA_EN: &str =
-    "This is a command: the panel runs it itself (POST /komendy) instead of sending it to the agent.";
-const PUSTA_TRESC_PL: &str = "Nie ma czego wysłać.";
-const PUSTA_TRESC_EN: &str = "There is nothing to send.";
-const ZAPIS_WIADOMOSCI_PL: &str = "Nie potwierdzono zapisu wiadomości. Sprawdź rozmowę.";
-const ZAPIS_WIADOMOSCI_EN: &str = "Message storage was not confirmed. Check the conversation.";
+pub(crate) const DECYZJA_PL: &str = "Nie można jednoznacznie odczytać decyzji.";
+pub(crate) const DECYZJA_EN: &str = "Cannot read an unambiguous decision.";
 const BRAK_SPRZEDAWCY_PL: &str = "To domena pośrednika płatności. Agent musi podać domenę sklepu. Nie udzielono zgody.";
 const BRAK_SPRZEDAWCY_EN: &str =
     "This is a payment processor. Request a new approval with the merchant domain. No approval granted.";
@@ -84,10 +72,9 @@ const ZMIANA_ROZMOWY_EN: &str = "The conversation changed after approval. Purcha
 const BRAK_PRACY_PL: &str = "Zgoda zapisana, ale nie ma zadania. Sprawdź rozmowę przed zakupem.";
 const BRAK_PRACY_EN: &str = "Approval saved but no run was created. Check the conversation before purchasing.";
 
-const CIALO_MAKS: usize = 64_000;
 const WAZNOSC_PLATNOSCI_S: f64 = 30.0 * 60.0;
 const DOKONCZENIE_PLATNOSCI_S: f64 = 5.0 * 60.0;
-const WZOR_SCIEZKI: &str = r#"[^\s\x1c-\x1f,;"'<>()\[\]{}`]+"#;
+pub(crate) const WZOR_SCIEZKI: &str = r#"[^\s\x1c-\x1f,;"'<>()\[\]{}`]+"#;
 const POSREDNICY: [&str; 20] = [
     "checkout.stripe.com",
     "buy.stripe.com",
@@ -123,10 +110,6 @@ static ODBIORCA_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$").expect("wzór odbiorcy")
 });
 static DIGIT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d").expect("wzór cyfry"));
-static KOMENDA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&wzor_py(r"(?s)^/[A-Za-z][A-Za-z0-9_-]{0,31}(?:@[\w.-]+)?(?:\s+.*)?$")).expect("wzór komendy")
-});
-
 #[derive(Clone)]
 struct Stan {
     rej: crate::rejestr::Rejestr,
@@ -181,21 +164,6 @@ fn blad_dane(status: u16, kod: &str, pl: &str, en: &str, dane: &[(&str, Value)])
     let mut mapa = Map::new();
     mapa.insert("blad".to_owned(), Value::Object(wewnatrz));
     crate::odpowiedz_json(status, &Value::Object(mapa))
-}
-
-fn blad_pole(pole: &str) -> Response {
-    let (pl, en) = if pole.is_empty() {
-        ("treść", "body")
-    } else {
-        (pole, pole)
-    };
-    blad_dane(
-        422,
-        "zle_dane",
-        &format!("Niepoprawne dane ({pl})."),
-        &format!("Invalid data ({en})."),
-        &[("pole", Value::String(pole.to_owned()))],
-    )
 }
 
 fn blad_decyzja() -> Response {
@@ -285,23 +253,6 @@ async fn czytaj_bajty(naglowki: &HeaderMap, cialo: Body, maks: usize) -> Result<
     match to_bytes(cialo, maks).await {
         Ok(bajty) => Ok(bajty.to_vec()),
         Err(_) => Err(crate::blad(413, "za_duze", ZA_DUZE_PL, ZA_DUZE_EN)),
-    }
-}
-
-fn segment_sciezki(sciezka: &str, od_konca: usize) -> String {
-    let raw = sciezka
-        .rsplit('/')
-        .filter(|s| !s.is_empty())
-        .nth(od_konca)
-        .unwrap_or("");
-    percent_decode_str(raw).decode_utf8_lossy().into_owned()
-}
-
-fn domyslny_404_po_slaszu(segment: &str) -> Option<Response> {
-    if segment.contains('/') {
-        Some(domyslny_404())
-    } else {
-        None
     }
 }
 
@@ -543,13 +494,6 @@ fn czas_systemowy() -> f64 {
     crate::teraz()
         .duration_since(UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64())
-}
-
-fn data_lokalna(ts: f64) -> String {
-    match chrono::DateTime::<chrono::Utc>::from_timestamp(ts as i64, 0) {
-        Some(dt) => dt.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string(),
-        None => String::new(),
-    }
 }
 
 fn wartosc_czasu(sek: f64) -> Value {
@@ -1037,13 +981,6 @@ fn rowne_map(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
 
 // ------------------------------------------------------------------------------------------- rozmowy i wysyłka
 
-fn poprawny_watek(s: &str) -> bool {
-    let Some(ogon) = s.strip_prefix("w_") else {
-        return false;
-    };
-    ogon.len() == 21 && ogon.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-}
-
 fn sprawdz_watek(w: Option<Map<String, Value>>, kosz: bool) -> Result<Map<String, Value>, BladAkcji> {
     let Some(w) = w else {
         return Err(BladAkcji::Http(crate::blad(
@@ -1114,13 +1051,6 @@ fn adresat_rozmowcy(db: &Rozmowy<BazaSqlite>, w: &Map<String, Value>) -> Result<
     Ok(Some(wynik))
 }
 
-fn fleet_file(home: &Path) -> PathBuf {
-    home.join("plugins")
-        .join("jarvo-hq")
-        .join("dashboard")
-        .join("fleet.json")
-}
-
 fn tryb_e2e() -> bool {
     hq_agenci::e2e_z_wartosci(std::env::var("JARVO_E2E").ok().as_deref())
 }
@@ -1183,30 +1113,6 @@ fn przygotuj_wysylke(tekst: &str, _koordynator: &str, adresat: &str, czat: bool)
         ostrzezenia: Vec::new(),
         czat,
     })
-}
-
-fn watek_krotki(w: &Map<String, Value>) -> Map<String, Value> {
-    let mut out = Map::new();
-    for k in [
-        "id",
-        "tytul",
-        "przypiety",
-        "archiwum",
-        "usuniety_at",
-        "rodzaj",
-        "kanal",
-        "czlonkowie",
-        "ostatni_agenci",
-        "aktywnosc_at",
-        "nieprzeczytane",
-        "status",
-        "podglad",
-        "koordynator",
-        "czat",
-    ] {
-        out.insert(k.to_owned(), w.get(k).cloned().unwrap_or(Value::Null));
-    }
-    out
 }
 
 fn powtorka(
@@ -2030,7 +1936,7 @@ fn plik_z(home: &Path, raw: &str) -> Result<Option<Value>, RdzBlad> {
     }
 }
 
-fn z_bladem(tekst: &str) -> Value {
+pub(crate) fn z_bladem(tekst: &str) -> Value {
     let mut m = Map::new();
     m.insert("blad".to_owned(), Value::String(tekst.to_owned()));
     Value::Object(m)
@@ -2087,7 +1993,7 @@ fn omp_os_z(home: &Path, r: Option<&Value>) -> Result<Value, RdzBlad> {
     Ok(czyt.os_sesji(Some(&plik), 200, &obce, !obce.is_empty()))
 }
 
-fn budzenie_value(b: hq_budzenia::Budzenie) -> Value {
+pub(crate) fn budzenie_value(b: hq_budzenia::Budzenie) -> Value {
     let mut m = Map::new();
     m.insert("task_id".to_owned(), Value::String(b.task_id));
     m.insert("status".to_owned(), Value::String(b.status));

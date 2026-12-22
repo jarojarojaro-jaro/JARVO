@@ -4,6 +4,8 @@
 //! twarze przez natywne `twarze::wykryj`/`usta`/`ocen` (YuNet), waga akcentu przez wspólny `akcenty`,
 //! a render tym samym silnikiem co `projekt.py render`.
 
+use crate::krytyka::RE_PTS_TIME;
+use crate::twarze::blad_cmd;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
@@ -34,13 +36,13 @@ use crate::wideo_lib;
 
 static SCHEMAT: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("schematy/klipy.json")).expect("schemat klipy.json"));
-static RE_PTS_TIME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"pts_time:([\d.]+)").expect("wzorzec pts_time"));
 static RE_SLUG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[a-z0-9][a-z0-9-]{0,39}\z").expect("wzorzec slugu"));
-static RE_EBUR_I: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"I:\s+(-?[\d.]+) LUFS").expect("regex LUFS"));
+pub(crate) static RE_EBUR_I: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"I:\s+(-?[\d.]+) LUFS").expect("regex LUFS"));
 static RE_EBUR_PK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Peak:\s+(-?[\d.]+) dBFS").expect("regex peak"));
 
 const FORMATY: [(&str, (i64, i64)); 2] = [("9:16", (1080, 1920)), ("16:9", (1920, 1080))];
-const FPS: i64 = 30;
+pub const FPS: i64 = 30;
 const ODDECH: f64 = 0.12;
 const PRZED: f64 = 0.08;
 const PO: f64 = 0.25;
@@ -102,18 +104,6 @@ fn json_float(x: f64) -> Value {
 
 fn blad_sys(e: std::io::Error, p: &Path) -> BladSkryptu {
     BladSkryptu::from(Blad::systemu(e, p))
-}
-
-fn blad_cmd(args: &[String], kod: i32) -> BladSkryptu {
-    let lista: Vec<String> = args.iter().map(|a| system::repr_napisu(a)).collect();
-    traceback(
-        "subprocess.CalledProcessError",
-        format!(
-            "Command '[{}]' returned non-zero exit status {}.",
-            lista.join(", "),
-            kod
-        ),
-    )
 }
 
 fn trim_ogon(s: &str, n: usize) -> String {

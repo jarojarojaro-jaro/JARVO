@@ -203,7 +203,7 @@ fn proxy_z_otoczenia() -> UstawieniaProxy {
     proxy_z_listy(zmienne, std::env::var_os("REQUEST_METHOD").is_some())
 }
 
-fn host_z_adresu(url: &str) -> Option<&str> {
+pub(crate) fn host_z_adresu(url: &str) -> Option<&str> {
     let (_, reszta) = url.split_once("://")?;
     let koniec = reszta.find(['/', '?', '#']).unwrap_or(reszta.len());
     let authority = &reszta[..koniec];
@@ -212,7 +212,7 @@ fn host_z_adresu(url: &str) -> Option<&str> {
 }
 
 /// `host:port` jak `urllib.request._splitport`: port tylko z cyfr, inaczej całość to host.
-fn host_bez_portu(host: &str) -> &str {
+pub(crate) fn host_bez_portu(host: &str) -> &str {
     if let Some((przed, po)) = host.rsplit_once(':')
         && !po.is_empty()
         && po.bytes().all(|b| b.is_ascii_digit())
@@ -222,7 +222,7 @@ fn host_bez_portu(host: &str) -> &str {
     host
 }
 
-fn proxy_bypass(host: &str, no_proxy: Option<&str>) -> bool {
+pub(crate) fn proxy_bypass(host: &str, no_proxy: Option<&str>) -> bool {
     let Some(no_proxy) = no_proxy else {
         return false;
     };
@@ -263,7 +263,7 @@ fn proxy_dla_adresu(url: &str, ustawienia: &UstawieniaProxy) -> Option<String> {
     wlasny.or(ustawienia.all.as_ref()).cloned()
 }
 
-fn opis_os_jak_python(e: &io::Error) -> String {
+pub(crate) fn opis_os_jak_python(e: &io::Error) -> String {
     if let Some(kod) = e.raw_os_error() {
         let opis = system::opis_bledu(kod);
         if cfg!(windows) {
@@ -290,7 +290,7 @@ fn szukaj_io<'a>(blad: &'a (dyn std::error::Error + 'static)) -> Option<&'a io::
     None
 }
 
-fn domyslny_kod_odmowy() -> i32 {
+pub(crate) fn domyslny_kod_odmowy() -> i32 {
     #[cfg(unix)]
     {
         libc::ECONNREFUSED
@@ -315,7 +315,7 @@ fn os_error_z_tekstu(tekst: &str) -> Option<i32> {
     reszta[..koniec].parse().ok()
 }
 
-fn komunikat_io(e: &io::Error) -> String {
+pub(crate) fn komunikat_io(e: &io::Error) -> String {
     match e.kind() {
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => "timed out".to_owned(),
         _ => opis_os_jak_python(e),
@@ -1299,7 +1299,7 @@ pub enum WynikParsowania {
     Blad(String),
 }
 
-fn linie_uzycia(poczatek: &str, opt: &[&str], pos: &[&str], indent: &str, szerokosc: usize) -> Vec<String> {
+pub(crate) fn linie_uzycia(poczatek: &str, opt: &[&str], pos: &[&str], indent: &str, szerokosc: usize) -> Vec<String> {
     let mut linie = Vec::new();
     let indent_dl = indent.chars().count();
     let kontynuacja = " ".repeat(indent_dl.saturating_sub(1));
@@ -1338,7 +1338,7 @@ fn linie_uzycia(poczatek: &str, opt: &[&str], pos: &[&str], indent: &str, szerok
     linie
 }
 
-fn usage(prog: &str, polecenie: Option<&str>, opt: &[&str], pos: &[&str]) -> String {
+pub(crate) fn usage(prog: &str, polecenie: Option<&str>, opt: &[&str], pos: &[&str]) -> String {
     let nazwa = match polecenie {
         Some(p) => format!("{prog} {p}"),
         None => prog.to_owned(),

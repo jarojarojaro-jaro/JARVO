@@ -4,6 +4,8 @@
 //! a napisy rysuje `ffmpeg drawtext` z krojami `util::czcionka_plik` (te same DejaVu co PIL). Szerokość znaków
 //! do zawijania jest przybliżeniem metryk DejaVu (PIL/FreeType mierzy dokładnie).
 
+use crate::film::ostatnie_znaki;
+use crate::kadry::rgb;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -62,14 +64,6 @@ struct Wiersz {
     kroj: Kroj,
     kolor: Kolor,
     odstep: i64,
-}
-
-fn rgb(hex: u32) -> [u8; 3] {
-    [
-        ((hex >> 16) & 0xff) as u8,
-        ((hex >> 8) & 0xff) as u8,
-        (hex & 0xff) as u8,
-    ]
 }
 
 fn kolor(c: Kolor) -> [u8; 3] {
@@ -373,12 +367,6 @@ fn obraz_rgb(ffmpeg: &str, path: &Path, fw: i64, fh: i64) -> Result<Vec<u8>, Bla
         ));
     }
     Ok(wynik.stdout)
-}
-
-fn ostatnie_znaki(tekst: &str, ile: usize) -> String {
-    let znaki: Vec<char> = tekst.chars().collect();
-    let start = znaki.len().saturating_sub(ile);
-    znaki[start..].iter().collect()
 }
 
 #[allow(clippy::too_many_arguments)]

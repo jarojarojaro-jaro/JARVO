@@ -35,8 +35,8 @@ use jarvo_fundament::{Blad, Rodzaj};
 
 const DOMYSLNY: &str = "out/zrodla.json";
 const STARY_DZIENNIK: &str = "zrodla.jsonl";
-const TIERS: [&str; 4] = ["A", "B", "C", "D"];
-const TYPY: [&str; 4] = ["pierwotne", "wtorne", "dane", "opinia"];
+pub(crate) const TIERS: [&str; 4] = ["A", "B", "C", "D"];
+pub(crate) const TYPY: [&str; 4] = ["pierwotne", "wtorne", "dane", "opinia"];
 const WERSJA: i64 = 1;
 const UA_ARCHIWUM: &str = "jarvo-sherlock/1.0";
 const OPIS_CLI: &str = r#"Rejestr źródeł śledztwa: numery cytowań [n], ocena wiarygodności, cytaty-dowody i sprawdzenie raportu.
@@ -90,7 +90,7 @@ static NIEZWERYFIKOWANE_RE: LazyLock<Regex> =
 static MD_LINK_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&wzor_py(r"\[([^\]]*)\]\((?:[^()\s]|\([^()]*\))*\)")).expect("wzorzec linku markdown")
 });
-static TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").expect("wzorzec znacznika HTML"));
+pub(crate) static TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").expect("wzorzec znacznika HTML"));
 static OTWARCIE_SKRYPTU_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)<(script|style|noscript)[^>]*>").expect("wzorzec skryptu HTML"));
 
@@ -112,7 +112,7 @@ pub(crate) struct Meta<'a> {
     pub note: Option<&'a str>,
 }
 
-fn wypisz_stdout(tekst: &str) {
+pub(crate) fn wypisz_stdout(tekst: &str) {
     if tekst.is_empty() {
         return;
     }
@@ -121,7 +121,7 @@ fn wypisz_stdout(tekst: &str) {
     let _ = wyjscie.flush();
 }
 
-fn wypisz_stderr(tekst: &str) {
+pub(crate) fn wypisz_stderr(tekst: &str) {
     if tekst.is_empty() {
         return;
     }
@@ -130,7 +130,7 @@ fn wypisz_stderr(tekst: &str) {
     let _ = bledy.flush();
 }
 
-fn wypisz_blad(blad: &Blad) {
+pub(crate) fn wypisz_blad(blad: &Blad) {
     wypisz_stderr(&format!(
         "Traceback (most recent call last):\n  {}: {blad}\n",
         nazwa_wyjatku_rdzenia(blad)
@@ -1478,7 +1478,7 @@ fn archiwizuj(path: &Path, url: &str) -> Result<Option<(String, String)>, BladSk
 
 // ------------------------------------------------------------------------------------------- CLI
 
-fn akcja_pomocy() -> Value {
+pub(crate) fn akcja_pomocy() -> Value {
     akcja_opcji(
         &["-h", "--help"],
         "help",
@@ -1506,7 +1506,7 @@ fn akcja_pozycyjna(dest: &str, nargs: Option<&str>, typ: &str, wymagane: bool, p
     })
 }
 
-fn akcja_opcji(
+pub(crate) fn akcja_opcji(
     flagi: &[&str],
     dest: &str,
     akcja: &str,
@@ -1552,7 +1552,7 @@ fn akcja_opcji_wymagana(
     akcja
 }
 
-fn dziecko(nazwa: &str, pomoc: &str, parser: Value) -> Value {
+pub(crate) fn dziecko(nazwa: &str, pomoc: &str, parser: Value) -> Value {
     json!({
         "nazwa": nazwa,
         "aliasy": [],

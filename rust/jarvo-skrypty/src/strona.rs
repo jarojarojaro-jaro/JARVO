@@ -5,6 +5,7 @@
 //! `Lowca` i `Wyjscie` oraz wypisanie tych samych tekstów na stdout i stderr i kod wyjścia jak
 //! `sys.exit(main())` w Pythonie.
 
+use crate::zrodlo::{BladHttp, pisz_strumien, wypisz_traceback};
 use std::io::{self, Write};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
@@ -15,38 +16,6 @@ use jarvo_narzedzia::profiles_seo_check;
 use jarvo_narzedzia::profiles_strona as rdzen;
 
 struct Kontekst;
-
-fn pisz_strumien(blad: bool, tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    if blad {
-        let stderr = io::stderr();
-        let mut out = stderr.lock();
-        let _ = out.write_all(tekst.as_bytes());
-        let _ = out.flush();
-    } else {
-        let stdout = io::stdout();
-        let mut out = stdout.lock();
-        let _ = out.write_all(tekst.as_bytes());
-        let _ = out.flush();
-    }
-}
-
-fn wypisz_traceback(nazwa: &str, tekst: &str) {
-    pisz_strumien(
-        true,
-        &format!("Traceback (most recent call last):\n  {nazwa}: {tekst}\n"),
-    );
-}
-
-struct BladHttp(Blad);
-
-impl From<Blad> for BladHttp {
-    fn from(blad: Blad) -> Self {
-        BladHttp(blad)
-    }
-}
 
 fn na_blad_lowcy(blad: Blad) -> rdzen::BladLowcy {
     match blad {

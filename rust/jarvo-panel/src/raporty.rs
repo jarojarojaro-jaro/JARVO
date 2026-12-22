@@ -5,6 +5,8 @@
 
 mod streszczenie;
 
+use crate::pliki::{MSG_MISSING, blad_pola, parametry_zapytania};
+use crate::zbieracz::TEKST_MAKS;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -29,7 +31,6 @@ use serde_json::{Map, Value};
 use url::form_urlencoded;
 
 const RUNDA_S: f64 = 30.0;
-const TEKST_MAKS: usize = 20_000;
 const LIMIT: i64 = 40;
 const LIMIT_MAKS: i64 = 100;
 const KALENDARZ_OKNO_S: f64 = 62.0 * 86400.0;
@@ -266,7 +267,7 @@ fn granice_dnia(ts: f64) -> (f64, f64) {
     (lokalny_poczatek(data), lokalny_poczatek(nastepny))
 }
 
-fn mtime_ns(meta: &std::fs::Metadata) -> i128 {
+pub(crate) fn mtime_ns(meta: &std::fs::Metadata) -> i128 {
     let Ok(czas) = meta.modified() else {
         return 0;
     };
@@ -1246,32 +1247,9 @@ fn uruchom_obserwatora(archiwum: Arc<Archiwum>, hub: crate::strumien::Hub, rej: 
         });
 }
 
-fn parametry_zapytania(query: Option<&str>) -> HashMap<String, String> {
-    let mut mapa = HashMap::new();
-    if let Some(q) = query {
-        for (k, v) in form_urlencoded::parse(q.as_bytes()) {
-            mapa.insert(k.into_owned(), v.into_owned());
-        }
-    }
-    mapa
-}
-
-const MSG_MISSING: &str = "Field required";
-const MSG_FLOAT: &str = "Input should be a valid number, unable to parse string as a number";
+pub(crate) const MSG_FLOAT: &str = "Input should be a valid number, unable to parse string as a number";
 
 type PoNowych<'a> = Option<&'a mut dyn FnMut(&[Value]) -> bool>;
-
-fn blad_pola(bledy: &mut Vec<Value>, typ: &str, pole: &str, msg: &str, input: Value) {
-    let mut m = Map::new();
-    m.insert("type".to_owned(), Value::String(typ.to_owned()));
-    m.insert(
-        "loc".to_owned(),
-        Value::Array(vec![Value::String("query".to_owned()), Value::String(pole.to_owned())]),
-    );
-    m.insert("msg".to_owned(), Value::String(msg.to_owned()));
-    m.insert("input".to_owned(), input);
-    bledy.push(Value::Object(m));
-}
 
 fn odpowiedz_walidacji(bledy: Vec<Value>) -> Response {
     let mut m = Map::new();

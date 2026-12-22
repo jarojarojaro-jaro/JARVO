@@ -4,6 +4,7 @@
 //! jarvo/mozg_sesji.py, jarvo/silniki, jarvo/straz_omp.py, jarvo/paczka.py) są wołani przez interfejs zwrotny
 //! `Swiat`, który wiązanie PyO3 podłącza do prawdziwych modułów Pythona.
 
+pub use crate::jedna_tura::{SIGKILL, SIGTERM};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
@@ -96,9 +97,6 @@ pub const PLIK_ZATRZYMAJ: &str = "zatrzymaj";
 pub const PLIK_ZWOLNIJ: &str = "zwolnij";
 pub const PLIK_OBCYCH: &str = "obce.jsonl";
 pub const PLIK_MODELU: &str = "model.json";
-pub const SIGTERM: i32 = 15;
-pub const SIGKILL: i32 = 9;
-
 static LIMIT_RE_RX: LazyLock<FancyRegex> =
     LazyLock::new(|| FancyRegex::new(&wzor_py_granice(LIMIT_RE)).expect("wzór limitu"));
 static PONOW_RE_RX: LazyLock<Regex> = LazyLock::new(|| Regex::new(PONOW_RE).expect("wzór retry-after"));
@@ -368,7 +366,7 @@ fn id_pasuje(prompt_id: Option<&str>, e: &Value) -> bool {
     }
 }
 
-fn str_or(v: Option<&Value>, domyslny: &str) -> String {
+pub(crate) fn str_or(v: Option<&Value>, domyslny: &str) -> String {
     match v {
         Some(x) if prawdziwa(x) => tekst_pythona(x),
         _ => domyslny.to_owned(),

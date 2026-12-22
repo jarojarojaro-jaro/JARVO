@@ -15,6 +15,7 @@
 //! i PRODUCER_FORCE_SCREENSHOT=true. Cache npm: `<root>/cache/npm-floty`, osobno od cache frontu panelu; po udanej
 //! instalacji instalator go usuwa, bo gotowy katalog wersji go nie potrzebuje.
 
+pub use crate::manimgx::WINDOWS;
 use std::borrow::Cow;
 use std::fs;
 use std::io;
@@ -71,8 +72,6 @@ pub const GLOBALNE: [&str; 2] = ["hyperframes", "hyperframes-localize-fonts"];
 pub const CMD_GLOBALNY: &str = "@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\"%dp0%..\\node_modules\\.bin\\{program}.cmd\" %*\r\n";
 /// Stała ścieżka `<program>/node-floty/node_modules` do node_modules bieżącego locka.
 pub const ALIAS: &str = "node_modules";
-/// Ten kod działa na Windows (`os.name == "nt"`).
-pub const WINDOWS: bool = cfg!(windows);
 /// `subprocess.CREATE_NO_WINDOW` na Windows, gdzie indziej 0.
 pub const BEZ_OKNA: u32 = if WINDOWS { 0x0800_0000 } else { 0 };
 

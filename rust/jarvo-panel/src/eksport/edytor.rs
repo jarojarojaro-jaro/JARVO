@@ -1,6 +1,7 @@
 //! Logika edytora filmów z `hq/plugin/edytor.py`: normalizacja projektu, typografia, przejścia, karaoke,
 //! maska sylwetek, koder H.264, polecenie eksportu ffmpeg, kopia podglądowa i eksport NLE.
 
+pub use crate::kolor::edytor::MAX_DURATION;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write as IoWrite;
@@ -27,7 +28,6 @@ pub const MAX_TEXTS: usize = 60;
 pub const MAX_TYPO: usize = 400;
 pub const MAX_TYPO_WORDS: usize = 14;
 pub const MAX_AUDIO: usize = 64;
-pub const MAX_DURATION: f64 = 3.0 * 3600.0;
 pub const MIN_CLIP: f64 = 0.04;
 pub const CICHE_CIECIE: f64 = 0.025;
 pub const ZANIK_MAX: f64 = 10.0;

@@ -1,36 +1,12 @@
 //! Natywne wejście `seo_check.py`: kontrola SEO on-page, „head” i widoczności
 //! (`jarvo_narzedzia::profiles_seo_check`).
 
+use crate::sources::{wypisz_blad, wypisz_stderr, wypisz_stdout};
 use std::io::{self, Write};
 
 use jarvo_fundament::Blad;
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_narzedzia::profiles_seo_check as rdzen;
-
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut wyjscie = io::stdout().lock();
-    let _ = wyjscie.write_all(tekst.as_bytes());
-    let _ = wyjscie.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut bledy = io::stderr().lock();
-    let _ = bledy.write_all(tekst.as_bytes());
-    let _ = bledy.flush();
-}
-
-fn wypisz_blad(blad: &Blad) {
-    wypisz_stderr(&format!(
-        "Traceback (most recent call last):\n  {}: {blad}\n",
-        nazwa_wyjatku_rdzenia(blad)
-    ));
-}
 
 /// Uruchamia `seo_check.py` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {

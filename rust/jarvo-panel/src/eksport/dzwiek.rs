@@ -1,6 +1,7 @@
 //! Czysty głos, pomiar tła i ściszanie muzyki pod mową z `hq/plugin/edytor.py` (`glos_*`, `szum_*`,
 //! `sciszanie_*`, `rola_audio`).
 
+use crate::kolor::edytor::{GLOS, GLOS_OPOZNIENIE, GLOS_TLO, GLOS_ZAPAS, SZUM_MAX, SZUM_OKNO};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -10,12 +11,6 @@ use serde_json::Value;
 use super::edytor::Projekt;
 use super::util::{f_liczba, num_val, py_round, py_round_int, str_py};
 
-const GLOS: [&str; 3] = ["lekki", "sredni", "mocny"];
-const GLOS_ZAPAS: f64 = 1.0;
-const GLOS_OPOZNIENIE: f64 = 0.025;
-const GLOS_TLO: f64 = -50.0;
-const SZUM_OKNO: f64 = 0.05;
-const SZUM_MAX: f64 = 600.0;
 const SCISZANIE_DB: f64 = 14.0;
 const SCISZANIE_ZAKRES: (f64, f64) = (6.0, 24.0);
 const SCISZANIE_WYPRZEDZENIE: f64 = 0.3;

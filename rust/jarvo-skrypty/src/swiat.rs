@@ -5,6 +5,7 @@
 //! jest używany wyłącznie w cienkim styku `site/tools/swiat_model.py`: odczyt i resize `robot-front.png`
 //! oraz zapis gotowych pikseli RGBA do bezstratnego WebP (`lossless=True, quality=100, method=6`).
 
+use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
@@ -37,24 +38,6 @@ impl BladSwiat {
             tekst: tekst.into(),
         }
     }
-}
-
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
 }
 
 fn blad_systemu(e: io::Error, p: &Path) -> BladSwiat {

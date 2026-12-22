@@ -3,6 +3,7 @@
 //! Odczyt tylko z panelu (`crate::odmowa_odczytu`), SQLite poza pętlą HTTP, odwołanie binarką
 //! `jarvo flota stop --json` z PATH, bez Pythona.
 
+use crate::zbieracz::{SKROT, py_float, py_tekst_z_wartosci, repr_bajtow, tekst_utf8, wartosc_sql};
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -45,24 +46,6 @@ static AGENT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9][A
 static ID_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[pkrto]:[A-Za-z0-9_.:@+/-]{1,300}\n?\z").unwrap());
 static KARTA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\Ak:(t_[0-9a-f]{4,32})\z").unwrap());
 
-const SKROT: [&str; 16] = [
-    "id",
-    "rodzaj",
-    "agent",
-    "zlecil",
-    "kanal",
-    "tytul",
-    "stan",
-    "start_at",
-    "koniec_at",
-    "wynik",
-    "wywolania",
-    "zasoby",
-    "rodzic",
-    "watek_id",
-    "klucz",
-    "zmieniono_at",
-];
 const WPIS: [&str; 18] = [
     "id",
     "rodzaj",
@@ -623,16 +606,6 @@ fn sprawdz_teksty(row: &Row<'_>) -> rusqlite::Result<()> {
     Ok(())
 }
 
-fn wartosc_sql(v: ValueRef<'_>) -> rusqlite::Result<Value> {
-    Ok(match v {
-        ValueRef::Null => Value::Null,
-        ValueRef::Integer(i) => Value::from(i),
-        ValueRef::Real(f) => Number::from_f64(f).map_or(Value::Null, Value::Number),
-        ValueRef::Text(b) => Value::String(tekst_utf8(b)?),
-        ValueRef::Blob(b) => Value::Array(b.iter().map(|x| Value::from(*x)).collect()),
-    })
-}
-
 fn zasoby_json(v: ValueRef<'_>) -> rusqlite::Result<Value> {
     let ValueRef::Text(b) = v else {
         return Ok(Value::Array(Vec::new()));
@@ -642,12 +615,6 @@ fn zasoby_json(v: ValueRef<'_>) -> rusqlite::Result<Value> {
     }
     let s = tekst_utf8(b)?;
     Ok(serde_json::from_str::<Value>(&s).unwrap_or_else(|_| Value::Array(Vec::new())))
-}
-
-fn tekst_utf8(b: &[u8]) -> rusqlite::Result<String> {
-    std::str::from_utf8(b)
-        .map(str::to_owned)
-        .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(e)))
 }
 
 fn py_tekst_z_ref(v: ValueRef<'_>) -> rusqlite::Result<String> {
@@ -664,52 +631,9 @@ fn py_tekst_z_ref(v: ValueRef<'_>) -> rusqlite::Result<String> {
     })
 }
 
-fn py_tekst_z_wartosci(v: &SqlValue) -> String {
-    match v {
-        SqlValue::Null => String::new(),
-        SqlValue::Integer(0) => String::new(),
-        SqlValue::Integer(i) => i.to_string(),
-        SqlValue::Real(f) if *f == 0.0 => String::new(),
-        SqlValue::Real(f) => py_float(*f),
-        SqlValue::Text(s) if s.is_empty() => String::new(),
-        SqlValue::Text(s) => s.clone(),
-        SqlValue::Blob(b) if b.is_empty() => String::new(),
-        SqlValue::Blob(b) => repr_bajtow(b),
-    }
-}
-
 fn opcjonalny_tekst_z_ref(v: ValueRef<'_>) -> rusqlite::Result<Option<String>> {
     let s = py_tekst_z_ref(v)?;
     Ok(if s.is_empty() { None } else { Some(s) })
-}
-
-fn py_float(f: f64) -> String {
-    if f.is_nan() {
-        "nan".to_owned()
-    } else if f.is_infinite() && f > 0.0 {
-        "inf".to_owned()
-    } else if f.is_infinite() {
-        "-inf".to_owned()
-    } else {
-        repr_float(f)
-    }
-}
-
-fn repr_bajtow(b: &[u8]) -> String {
-    let mut s = String::from("b'");
-    for &x in b {
-        match x {
-            b'\'' => s.push_str("\\'"),
-            b'\\' => s.push_str("\\\\"),
-            b'\n' => s.push_str("\\n"),
-            b'\r' => s.push_str("\\r"),
-            b'\t' => s.push_str("\\t"),
-            0x20..=0x7e => s.push(x as char),
-            _ => s.push_str(&format!("\\x{x:02x}")),
-        }
-    }
-    s.push('\'');
-    s
 }
 
 // ----------------------------------------------------------------------------------------------- tekst

@@ -129,7 +129,7 @@ fn nastepny_id() -> u64 {
 
 // ------------------------------------------------------------------------------------------------ argumenty
 
-fn obiekt(args: &Value) -> Result<&Map<String, Value>, Blad> {
+pub(crate) fn obiekt(args: &Value) -> Result<&Map<String, Value>, Blad> {
     args.as_object().ok_or_else(|| {
         Blad::komunikat(
             Rodzaj::ZlyTyp,
@@ -142,14 +142,14 @@ fn brak_argumentu(klucz: &str) -> Blad {
     Blad::komunikat(Rodzaj::ZlyTyp, format!("brak argumentu: {klucz}"))
 }
 
-fn zly_typ(klucz: &str, oczekiwany: &str, v: &Value) -> Blad {
+pub(crate) fn zly_typ(klucz: &str, oczekiwany: &str, v: &Value) -> Blad {
     Blad::komunikat(
         Rodzaj::ZlyTyp,
         format!("argument {klucz} musi być {oczekiwany}, jest {}", typ_pythona(v)),
     )
 }
 
-fn tekst_wymagany<'a>(obj: &'a Map<String, Value>, klucz: &str) -> Result<&'a str, Blad> {
+pub(crate) fn tekst_wymagany<'a>(obj: &'a Map<String, Value>, klucz: &str) -> Result<&'a str, Blad> {
     match obj.get(klucz) {
         Some(Value::String(s)) => Ok(s.as_str()),
         Some(v) => Err(zly_typ(klucz, "tekstem", v)),
@@ -274,7 +274,7 @@ fn p_arg(obj: &Map<String, Value>) -> Result<Option<Map<String, Value>>, Blad> {
     }
 }
 
-fn stan_domyslny(root: &Path) -> PathBuf {
+pub(crate) fn stan_domyslny(root: &Path) -> PathBuf {
     if let Some(v) = std::env::var_os("JARVO_STATE_DIR").filter(|v| !v.is_empty()) {
         return PathBuf::from(v);
     }

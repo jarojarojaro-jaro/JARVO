@@ -13,7 +13,7 @@ use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_fundament::sciezka::{tekst_sciezki, zlacz_wiele};
 use jarvo_fundament::system;
 
-fn wartosc_tekstu(v: Option<&Value>, domyslna: &str) -> String {
+pub(crate) fn wartosc_tekstu(v: Option<&Value>, domyslna: &str) -> String {
     match v {
         Some(x) if prawdziwa(x) => tekst_pythona(x),
         _ => domyslna.to_owned(),

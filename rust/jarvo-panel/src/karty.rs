@@ -3,6 +3,8 @@
 //! stan silnika z nagłówka wewnętrznego `x-jarvo-silnik` (`0` = niedostępny), odpowiedzi i kolejność kluczy
 //! jak w Pythonie.
 
+use crate::aplikacja::fleet_file;
+use crate::zapisy::{SILNIK_EN, SILNIK_PL};
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -19,22 +21,12 @@ use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_karty::{self, PrzebiegZrodla, StanZrodla};
 use serde_json::{Map, Value};
 
-const SILNIK_PL: &str = "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";
-const SILNIK_EN: &str = "The conversation engine is not running: reload the page or check Settings › Status.";
 const BRAK_PL: &str = "Nie ma takiej karty.";
 const BRAK_EN: &str = "No such card.";
 
 struct Agencja {
     recenzent: String,
     znani: HashSet<String>,
-}
-
-/// `plugin_api.FLEET_FILE`: `fleet.json` leży w katalogu wtyczki panelu (`<dane>/plugins/jarvo-hq/dashboard`).
-fn fleet_file(home: &Path) -> PathBuf {
-    home.join("plugins")
-        .join("jarvo-hq")
-        .join("dashboard")
-        .join("fleet.json")
 }
 
 fn agencja(home: &Path) -> Agencja {

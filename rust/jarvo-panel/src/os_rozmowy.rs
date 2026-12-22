@@ -6,6 +6,10 @@
 //! ten plik wykonuje `hq_scalanie::Kontekst` na `hq_rozmowy::Rozmowy`, `hq_hq_core`, `hq_budzenia`,
 //! `hq_omp_sesje`, `hq_czytnik_omp` i `hq_podagenci_omp` (oraz `obserwator.py` dla podagentów w tle).
 
+use crate::aplikacja::{fleet_file, parametr, pary_zapytania};
+use crate::platnosci::{WZOR_SCIEZKI, budzenie_value, z_bladem};
+use crate::ustawienia::mtime_f64;
+use crate::zapisy::{BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, SILNIK_EN, SILNIK_PL};
 use std::collections::HashSet;
 use std::collections::hash_map::DefaultHasher;
 use std::ffi::OsStr;
@@ -40,10 +44,6 @@ use percent_encoding::percent_decode_str;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 
-const SILNIK_PL: &str = "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";
-const SILNIK_EN: &str = "The conversation engine is not running: reload the page or check Settings › Status.";
-const BRAK_ROZMOWY_PL: &str = "Nie ma takiej rozmowy.";
-const BRAK_ROZMOWY_EN: &str = "No such conversation.";
 const BRAK_KROKU_PL: &str = "Nie ma takiego kroku.";
 const BRAK_KROKU_EN: &str = "No such step.";
 const BRAK_PODAGENTA_PL: &str = "Nie ma takiego podagenta.";
@@ -52,9 +52,8 @@ const ZLY_KURSOR_PL: &str = "Zły kursor osi czasu.";
 const ZLY_KURSOR_EN: &str = "Bad timeline cursor.";
 const PUSTO_PL: &str = "Wybierz rozmowy do eksportu.";
 const PUSTO_EN: &str = "Select conversations to export.";
-const WZOR_SCIEZKI: &str = r#"[^\s\x1c-\x1f,;"'<>()\[\]{}`]+"#;
-const PODAGENCI_OKNO_S: f64 = 86400.0;
-const DELEGACJA_WZOR: &str = r"deleg_[0-9a-f]{6,32}";
+pub(crate) const PODAGENCI_OKNO_S: f64 = 86400.0;
+pub(crate) const DELEGACJA_WZOR: &str = r"deleg_[0-9a-f]{6,32}";
 use crate::redakcja::{poufny_krok, utajnij_krok};
 
 /// Klucze tożsamości obiektów dla pamięci `hq_scalanie` (czytnik, budzenia, etykieta, wzorzec ścieżek,
@@ -237,14 +236,6 @@ pub(crate) fn router(home: PathBuf) -> Router {
         .with_state(stan)
 }
 
-/// `plugin_api.FLEET_FILE`: `fleet.json` leży w katalogu wtyczki panelu (`<dane>/plugins/jarvo-hq/dashboard`).
-fn fleet_file(home: &Path) -> PathBuf {
-    home.join("plugins")
-        .join("jarvo-hq")
-        .join("dashboard")
-        .join("fleet.json")
-}
-
 fn zbuduj_re_sciezek(home: &Path) -> Regex {
     let wzor = hq_sciezki::wzorzec(OsStr::new(WZOR_SCIEZKI), Some(home.as_os_str()));
     let tekst = wzor.to_string_lossy();
@@ -286,23 +277,6 @@ fn sprawdz_silnik(naglowki: &HeaderMap) -> Option<Response> {
         return Some(crate::blad(503, "silnik", SILNIK_PL, SILNIK_EN));
     }
     None
-}
-
-fn pary_zapytania(query: Option<&str>) -> Vec<(String, String)> {
-    match query {
-        Some(q) => url::form_urlencoded::parse(q.as_bytes())
-            .map(|(k, v)| (k.into_owned(), v.into_owned()))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-/// FastAPI/Starlette: powtórzony parametr skalarny ma ostatnią wartość, `+` to spacja.
-fn parametr<'a>(pary: &'a [(String, String)], nazwa: &str) -> Option<&'a str> {
-    pary.iter()
-        .rev()
-        .find(|(k, _)| k.as_str() == nazwa)
-        .map(|(_, v)| v.as_str())
 }
 
 fn parametr_sciezki(request: &Request, od_konca: usize) -> String {
@@ -363,12 +337,6 @@ fn plik_z(home: &Path, raw: &str) -> Result<Option<Value>, Blad> {
     }
 }
 
-fn z_bladem(tekst: &str) -> Value {
-    let mut m = Map::new();
-    m.insert("blad".to_owned(), Value::String(tekst.to_owned()));
-    Value::Object(m)
-}
-
 fn plik_omp(home: &Path, r: &Value) -> Result<PlikOmp, Blad> {
     let wpisy = hq_omp_sesje::wpisy(home, None, &BrakZaleznosci)?;
     let cel = r.get("cel").map(tekst_pythona).unwrap_or_default();
@@ -418,25 +386,6 @@ fn omp_os_z(home: &Path, r: Option<&Value>) -> Result<Value, Blad> {
     };
     let mut czyt = CZYTNIK_OMP.lock().unwrap_or_else(|e| e.into_inner());
     Ok(czyt.os_sesji(Some(&plik), 200, &obce, !obce.is_empty()))
-}
-
-fn budzenie_value(b: hq_budzenia::Budzenie) -> Value {
-    let mut m = Map::new();
-    m.insert("task_id".to_owned(), Value::String(b.task_id));
-    m.insert("status".to_owned(), Value::String(b.status));
-    m.insert("status_pl".to_owned(), Value::String(b.status_pl));
-    m.insert("status_en".to_owned(), Value::String(b.status_en));
-    m.insert("ton".to_owned(), Value::String(b.ton));
-    m.insert("tytul".to_owned(), Value::String(b.tytul));
-    m.insert("wykonawca".to_owned(), Value::String(b.wykonawca));
-    m.insert("tablica".to_owned(), Value::String(b.tablica));
-    if let Some(wynik) = b.wynik {
-        m.insert("wynik".to_owned(), Value::String(wynik));
-    }
-    if let Some(uwagi) = b.uwagi {
-        m.insert("uwagi".to_owned(), Value::String(uwagi));
-    }
-    Value::Object(m)
 }
 
 fn nazwa_wyjatku(rodzaj: Rodzaj) -> &'static str {
@@ -629,17 +578,7 @@ fn teraz_epoch() -> f64 {
         .map_or(0.0, |d| d.as_secs_f64())
 }
 
-fn mtime_f64(meta: &std::fs::Metadata) -> f64 {
-    match meta.modified() {
-        Ok(t) => match t.duration_since(UNIX_EPOCH) {
-            Ok(d) => d.as_secs_f64(),
-            Err(e) => -e.duration().as_secs_f64(),
-        },
-        Err(_) => 0.0,
-    }
-}
-
-fn koncowy_stan(stan: &str) -> bool {
+pub(crate) fn koncowy_stan(stan: &str) -> bool {
     matches!(
         stan,
         "completed" | "failed" | "error" | "interrupted" | "cancelled" | "timeout" | "stopped"
@@ -688,7 +627,7 @@ fn katalog_delegacji(home: &Path, agent: &str, did: &str) -> Option<PathBuf> {
     Some(system::pathlib(k.as_os_str()))
 }
 
-fn rodzic_n(p: &Path, n: usize) -> Option<&Path> {
+pub(crate) fn rodzic_n(p: &Path, n: usize) -> Option<&Path> {
     let mut cur = p;
     for _ in 0..n {
         cur = cur.parent()?;

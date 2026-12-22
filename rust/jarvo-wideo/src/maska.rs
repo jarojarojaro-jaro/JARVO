@@ -39,12 +39,12 @@ pub(crate) const MODEL_PLIK: &str = "modnet_photographic_portrait_matting.onnx";
 const BOK: f64 = 512.0;
 const PROG: f32 = 0.5;
 
-const ORT_API_VERSION: u32 = 23;
-const ORT_LOGGING_LEVEL_WARNING: c_int = 2;
-const ORT_LOGGING_LEVEL_ERROR: c_int = 3;
-const ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT: c_int = 1;
-const ORT_DEVICE_ALLOCATOR: c_int = 0;
-const ORT_MEM_TYPE_DEFAULT: c_int = 0;
+pub(crate) const ORT_API_VERSION: u32 = 23;
+pub(crate) const ORT_LOGGING_LEVEL_WARNING: c_int = 2;
+pub(crate) const ORT_LOGGING_LEVEL_ERROR: c_int = 3;
+pub(crate) const ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT: c_int = 1;
+pub(crate) const ORT_DEVICE_ALLOCATOR: c_int = 0;
+pub(crate) const ORT_MEM_TYPE_DEFAULT: c_int = 0;
 
 #[derive(Clone)]
 pub(crate) struct BladOnnx {
@@ -110,9 +110,9 @@ type OrtChar = u16;
 type OrtChar = c_char;
 
 #[repr(C)]
-struct OrtApiBase {
-    get_api: unsafe extern "system" fn(u32) -> *const OrtApi,
-    get_version_string: unsafe extern "system" fn() -> *const c_char,
+pub(crate) struct OrtApiBase {
+    pub(crate) get_api: unsafe extern "system" fn(u32) -> *const OrtApi,
+    pub(crate) get_version_string: unsafe extern "system" fn() -> *const c_char,
 }
 
 /// Pola `OrtApi` z `onnxruntime_c_api.h` (v1.23.2, API 23) w kolejności; używane funkcje mają pełne
@@ -248,7 +248,7 @@ fn api() -> Result<Api, BladOnnx> {
     }
 }
 
-type FnOrtGetApiBase = unsafe extern "system" fn() -> *const OrtApiBase;
+pub(crate) type FnOrtGetApiBase = unsafe extern "system" fn() -> *const OrtApiBase;
 
 fn zaladuj_api() -> Result<Api, BladOnnx> {
     let kandydaci = kandydaci_bibliotek();
@@ -464,7 +464,7 @@ mod dynlib {
     pub(super) fn zamknij(_uchwyt: *mut c_void) {}
 }
 
-fn venv_z_pythona(p: &Path) -> Option<PathBuf> {
+pub(crate) fn venv_z_pythona(p: &Path) -> Option<PathBuf> {
     let rodzic = p.parent()?;
     let nazwa = rodzic.file_name()?.to_string_lossy();
     if nazwa.eq_ignore_ascii_case("bin") || nazwa.eq_ignore_ascii_case("Scripts") {
@@ -473,7 +473,7 @@ fn venv_z_pythona(p: &Path) -> Option<PathBuf> {
     None
 }
 
-fn dodaj_venvy_z_narzedzia(narz: &Value, venvy: &mut Vec<PathBuf>) {
+pub(crate) fn dodaj_venvy_z_narzedzia(narz: &Value, venvy: &mut Vec<PathBuf>) {
     let Some(mapa) = narz.as_object() else {
         return;
     };
@@ -699,7 +699,7 @@ pub(crate) fn katalog_modeli() -> PathBuf {
     baza.join("modnet")
 }
 
-fn typ_os(e: &std::io::Error) -> &'static str {
+pub(crate) fn typ_os(e: &std::io::Error) -> &'static str {
     match e.kind() {
         std::io::ErrorKind::NotFound => "FileNotFoundError",
         std::io::ErrorKind::PermissionDenied => "PermissionError",
@@ -738,7 +738,7 @@ fn python_urlopen_error(tekst: &str) -> String {
     format!("<urlopen error {tekst}>")
 }
 
-fn powod_http(kod: u16) -> &'static str {
+pub(crate) fn powod_http(kod: u16) -> &'static str {
     match kod {
         200 => "OK",
         201 => "Created",
@@ -1770,7 +1770,7 @@ pub(crate) fn klatki_tekst(film: &Path, od: f64, do_: f64) -> Result<String, Bla
     ))
 }
 
-fn typ_dane(v: &Dane) -> &'static str {
+pub(crate) fn typ_dane(v: &Dane) -> &'static str {
     match v {
         Dane::Null => "NoneType",
         Dane::Bool(_) => "bool",

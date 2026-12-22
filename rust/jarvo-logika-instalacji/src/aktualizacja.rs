@@ -3,6 +3,7 @@
 //! (agenci, cli, instalator, odinstalowanie, pobieracz, venvy, zmiany_hosta) woła wiązanie przez interfejs
 //! zwrotny `Zaleznosci`, a czas, sieć, sqlite i strumienie przez `Otoczenie`/`Zaplecze` i `Zaleznosci`.
 
+pub use crate::odinstalowanie::Przerwanie;
 use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
@@ -183,7 +184,6 @@ impl From<Blad> for BladAkt {
     }
 }
 
-pub type Przerwanie<'a> = dyn FnMut() -> io::Result<()> + 'a;
 pub type LogFn<'a> = dyn FnMut(&str) -> Result<(), BladAkt> + 'a;
 pub type MagazynFn<'a> = dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt> + 'a;
 pub type LogBox = Box<dyn FnMut(&str) -> Result<(), BladAkt>>;

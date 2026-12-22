@@ -3,6 +3,7 @@
 //! Logika jest w `jarvo_narzedzia::profiles_utrzymanie`; tutaj są natywne implementacje traitów zależności
 //! (mobile_lib, wydanie, aplikacja, audyt_mobilny) i wypisanie wyniku jak w oryginale.
 
+use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -15,24 +16,6 @@ use jarvo_narzedzia::profiles_mobile_lib;
 use jarvo_narzedzia::profiles_utrzymanie as rdzen;
 use jarvo_narzedzia::profiles_wydanie::{self, BladWydania};
 use serde_json::Value;
-
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
 
 fn os_name() -> &'static str {
     if cfg!(windows) { "nt" } else { "posix" }

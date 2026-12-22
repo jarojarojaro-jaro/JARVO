@@ -4,6 +4,7 @@
 //! Port 1:1 bez Pythona, PyO3 i numpy: klatki i arkusze rysowane są natywnie na surowym RGB, napisy przez
 //! `ffmpeg drawtext`, JPEG przez ffmpeg.
 
+use crate::krytyka::{RE_PTS_TIME, ff_err, py_float, rodzic_py};
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -34,7 +35,6 @@ use crate::wideo_lib as wl;
 
 static SCHEMAT: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("schematy/kadry.json")).expect("schemat kadry.json"));
-static RE_PTS_TIME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"pts_time:([\d.]+)").expect("wzorzec pts_time"));
 static RE_KLATKI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^klatki-\d+\.jpg$").expect("wzorzec klatki-N.jpg"));
 static RE_KONIEC_ZDANIA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?…]$").expect("wzorzec końca zdania"));
 
@@ -54,46 +54,19 @@ fn f64_value(x: f64) -> Value {
     Number::from_f64(x).map_or(Value::Null, Value::Number)
 }
 
-fn py_float(x: f64) -> String {
-    if x.is_nan() {
-        "nan".to_owned()
-    } else if x.is_infinite() {
-        if x > 0.0 { "inf".to_owned() } else { "-inf".to_owned() }
-    } else {
-        fjson::repr_float(x)
-    }
-}
-
 fn sciezka(s: &str) -> PathBuf {
     system::pathlib(OsStr::new(s))
-}
-
-fn rodzic_py(p: &Path) -> PathBuf {
-    match p.parent() {
-        Some(par) if par != Path::new(".") => par.to_path_buf(),
-        _ => PathBuf::new(),
-    }
 }
 
 fn blad_sys(e: std::io::Error, p: &Path) -> BladSkryptu {
     BladSkryptu::from(Blad::systemu(e, p))
 }
 
-fn ff_err(e: Blad) -> BladSkryptu {
-    match e {
-        Blad::Komunikat {
-            rodzaj: Rodzaj::Runtime,
-            tekst,
-        } => traceback("FFError", tekst),
-        inne => BladSkryptu::from(inne),
-    }
-}
-
 fn sort_float(v: &mut [f64]) {
     v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
 }
 
-fn rgb(hex: u32) -> [u8; 3] {
+pub(crate) fn rgb(hex: u32) -> [u8; 3] {
     [
         ((hex >> 16) & 0xff) as u8,
         ((hex >> 8) & 0xff) as u8,

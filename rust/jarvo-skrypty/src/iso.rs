@@ -5,6 +5,7 @@
 //! Logika, teksty, pliki i kody wyjścia są takie same jak w oryginale; parser argumentów pochodzi
 //! z `jarvo_argumenty::parsuj_skrypt`.
 
+use crate::evals_wyniki::{akcja_pomocy};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
@@ -1905,22 +1906,6 @@ fn polecenie_wideo(
 }
 
 // ---------------------------------------------------------------- parser argumentów
-
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
-}
 
 #[allow(clippy::too_many_arguments)]
 fn akcja_opcji(

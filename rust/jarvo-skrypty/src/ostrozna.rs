@@ -6,6 +6,9 @@
 //! sterowany przez CDP po lokalnym porcie; pakiet Camoufox i jego pliki są sprawdzane jak w oryginale
 //! (`--sprawdz`, `zapewnij_paczke`), a bez Pythona i bez PyO3.
 
+use crate::cad::{Kontekst};
+use crate::evals_wyniki::{akcja_pomocy};
+use crate::sources::{TAG_RE};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -138,7 +141,6 @@ jeste[śs] robotem|weryfikacja|dost[ęe]p zablokowany|sprawdzamy",
     )
     .expect("wzorzec tytułów blokady")
 });
-static TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").expect("wzorzec znacznika HTML"));
 static PUSTE_LINIE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&wzor_py(r"\n\s*\n+")).expect("wzorzec pustych linii"));
 static SPACJE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[ \t]+").expect("wzorzec spacji"));
@@ -924,12 +926,6 @@ fn przenosne_czytaj_tekst(p: &Path) -> Option<String> {
 }
 
 // ------------------------------------------------------------------ instalacja przy użyciu
-
-#[derive(Debug, Clone)]
-struct Kontekst {
-    u: Uklad,
-    app: PathBuf,
-}
 
 struct SasiedziOstrozna;
 
@@ -2247,22 +2243,6 @@ fn czytaj(
 }
 
 // ------------------------------------------------------------------ argumenty
-
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
-}
 
 fn akcja_opcji(
     flagi: &[&str],

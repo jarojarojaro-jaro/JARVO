@@ -2,6 +2,7 @@
 //! walidacja klipu, render `html_wideo.py` (program profilu Wideografa), podmiana źródła w `<film>-sciezki/`,
 //! zapis projektu i wpis recenzji zmiany.
 
+use crate::media::MAX_ZMIAN;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -427,8 +428,6 @@ fn fragment(
 const RECENZJA_POMIN: [&str; 4] = ["rev", "zmienil", "notes", "version"];
 const RECENZJA_LISTY: [&str; 3] = ["clips", "texts", "audio"];
 const RECENZJA_SLOWNIKI: [&str; 1] = ["typo"];
-const MAX_ZMIAN: usize = 200;
-
 fn zmiana_fragmenty(p0: &Map<String, Value>, p1: &Map<String, Value>) -> (Map<String, Value>, Map<String, Value>) {
     let mut przed = Map::new();
     let mut po = Map::new();

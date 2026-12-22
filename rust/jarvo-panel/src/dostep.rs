@@ -13,6 +13,7 @@
 //! Włączenie i zatrzymanie nasłuchu sieciowego włącza i zatrzymuje drugi nasłuch podglądu stron
 //! (`crate::linki::podglad_w_sieci`).
 
+use crate::aplikacja::NAZWA_SIECI_RE;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Write};
@@ -139,9 +140,6 @@ const QUOTE_USTAW: &percent_encoding::AsciiSet = &percent_encoding::NON_ALPHANUM
 
 static WZOR_KLUCZA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\AJRV(-[0-9A-HJKMNP-TV-Z]{4}){3}\z").expect("wzór klucza jednorazowego"));
-static NAZWA_SIECI_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\A[a-z0-9]([a-z0-9-]{0,62})(\.[a-z0-9]([a-z0-9-]{0,62}))*\z").expect("wzór nazwy MagicDNS")
-});
 static PORT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A:\d+\z").expect("wzór portu w autorytecie"));
 type PamiecGzip = Mutex<Vec<(KluczGzip, Bytes)>>;
 static GZIP_PAMIEC: LazyLock<PamiecGzip> = LazyLock::new(|| Mutex::new(Vec::new()));

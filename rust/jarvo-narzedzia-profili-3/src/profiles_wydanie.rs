@@ -5,6 +5,7 @@
 //! `sklep_check.py`) idą przez trait `Zaleznosci`; wiązanie PyO3 woła prawdziwe moduły sąsiadów leniwie.
 //! Pliki, JSON, procesy i przerwanie idą przez `fundament` oraz `przenosne`.
 
+pub use crate::profiles_aplikacja::WynikProcesu;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -155,15 +156,6 @@ impl<E> From<BladPobierania> for BladWydania<E> {
 
 fn blad<E>(tekst: impl Into<String>) -> BladWydania<E> {
     BladWydania::Blad(tekst.into())
-}
-
-/// Wynik polecenia (odpowiednik `subprocess.CompletedProcess`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WynikProcesu {
-    pub argv: Vec<String>,
-    pub returncode: i32,
-    pub stdout: String,
-    pub stderr: String,
 }
 
 /// Wynik `main`: zwykłe wyjście z kodem albo argparse (`SystemExit(0)` / `SystemExit(2)`).

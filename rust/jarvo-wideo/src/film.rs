@@ -4,6 +4,7 @@
 //! `crate::wideo_lib`, logika edytora HQ przez `crate::edytor`, narzędzia przez `crate::narzedzia`/`crate::util`.
 //! Rysowanie arkuszy scenorysu (Pillow w Pythonie) jest natywne w `film_arkusz.rs` (surowy RGB + ffmpeg drawtext).
 
+use crate::montaz::{RE_SILENCE_END, RE_SILENCE_START, ze_sufiksem};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -105,10 +106,6 @@ static RE_KILKA_ZDAN: LazyLock<Regex> =
 static RE_CYFRY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d+$").expect("wzorzec cyfr"));
 static RE_TOKEN_NARRACJA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\{[^{}]*\}|\||[^\s{}|]+|[{}]").expect("wzorzec tokenów narracji"));
-static RE_SILENCE_START: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"silence_start: (-?[\d.]+)").expect("wzorzec silence_start"));
-static RE_SILENCE_END: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"silence_end: ([\d.]+)").expect("wzorzec silence_end"));
 static RE_SCENA_NR: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bscena \d+\b").expect("wzorzec sceny"));
 static RE_SEC_HTML: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r#"(<section\b[^>]*?\bdata-start=")([\d.]+)("[^>]*?\bdata-duration=")([\d.]+)(")"#)
@@ -171,7 +168,7 @@ fn sciezka(s: &str) -> PathBuf {
     system::pathlib(OsStr::new(s))
 }
 
-fn nazwa_pliku(p: &Path) -> String {
+pub(crate) fn nazwa_pliku(p: &Path) -> String {
     p.file_name()
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_default()
@@ -187,17 +184,6 @@ fn dolacz(rodzic: &Path, dziecko: &str) -> PathBuf {
     } else {
         rodzic.join(dziecko)
     }
-}
-
-fn ze_sufiksem(p: &Path, sufiks: &str) -> PathBuf {
-    let nazwa = edytor::nazwa_sciezki(p);
-    let obecny = edytor::sufiks_sciezki(p);
-    let nowa = if obecny.is_empty() {
-        format!("{nazwa}{sufiks}")
-    } else {
-        format!("{}{}", &nazwa[..nazwa.len() - obecny.len()], sufiks)
-    };
-    edytor::z_nazwa(p, &nowa)
 }
 
 fn num_i(x: i64) -> Value {
@@ -4480,7 +4466,7 @@ fn zapisz_wav_mono_s16(p: &Path, probki: &[i16]) -> Result<(), BladSkryptu> {
     fs::write(p, out).map_err(|e| BladSkryptu::from(Blad::systemu(e, p)))
 }
 
-fn ostatnie_znaki(tekst: &str, ile: usize) -> String {
+pub(crate) fn ostatnie_znaki(tekst: &str, ile: usize) -> String {
     let znaki: Vec<char> = tekst.chars().collect();
     let start = znaki.len().saturating_sub(ile);
     znaki[start..].iter().collect()

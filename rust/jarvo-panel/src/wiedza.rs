@@ -3,6 +3,8 @@
 //! indeks w `jarvo_skarbiec::indeks::Indeks` (osobny proces, `rusqlite`), pamięć w plikach Hermesa.
 //! CSRF zapisu dokłada globalna warstwa `wymagaj_csrf` w `main.rs` (jak `ochrona.Trasa`).
 
+use crate::aplikacja::{parametr, pary_zapytania};
+use crate::pliki::{MSG_MISSING, blad_pola};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -20,7 +22,6 @@ use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec::Skarbiec;
 use jarvo_wiedza::panel;
 
-const MSG_MISSING: &str = "Field required";
 const MSG_INT: &str = "Input should be a valid integer, unable to parse string as an integer";
 
 #[derive(Debug, Clone)]
@@ -63,34 +64,6 @@ fn rozwiaz(p: &Path) -> PathBuf {
     } else {
         std::env::current_dir().map_or_else(|_| p.to_path_buf(), |k| k.join(p))
     }
-}
-
-fn pary_zapytania(query: Option<&str>) -> Vec<(String, String)> {
-    match query {
-        Some(q) => url::form_urlencoded::parse(q.as_bytes())
-            .map(|(k, v)| (k.into_owned(), v.into_owned()))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-fn parametr<'a>(pary: &'a [(String, String)], nazwa: &str) -> Option<&'a str> {
-    pary.iter()
-        .rev()
-        .find(|(k, _)| k.as_str() == nazwa)
-        .map(|(_, v)| v.as_str())
-}
-
-fn blad_pola(bledy: &mut Vec<Value>, typ: &str, pole: &str, msg: &str, input: Value) {
-    let mut m = Map::new();
-    m.insert("type".to_owned(), Value::String(typ.to_owned()));
-    m.insert(
-        "loc".to_owned(),
-        Value::Array(vec![Value::String("query".to_owned()), Value::String(pole.to_owned())]),
-    );
-    m.insert("msg".to_owned(), Value::String(msg.to_owned()));
-    m.insert("input".to_owned(), input);
-    bledy.push(Value::Object(m));
 }
 
 fn odpowiedz_walidacji(bledy: Vec<Value>) -> Response {

@@ -3,6 +3,7 @@
 //! opcjonalnie Grok Build (`grok models`, `grok usage --json`, ekran `/usage` w pseudoterminalu) i Gemini przez
 //! `agy-konta stan`. Odczyt tylko z panelu (`crate::odmowa_odczytu`), źródła opcjonalne w tle, wynik w pamięci.
 
+use crate::eksport::util::str_or_empty;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -112,13 +113,6 @@ fn ogranicz(x: f64, lo: f64, hi: f64) -> f64 {
         x
     };
     if w == 0.0 { 0.0 } else { w }
-}
-
-fn str_or_empty(v: Option<&Value>) -> String {
-    match v {
-        Some(w) if prawdziwa(w) => tekst_pythona(w),
-        _ => String::new(),
-    }
 }
 
 fn nazwa_dostawcy(id: &str) -> &str {

@@ -4,6 +4,7 @@
 //! `jarvo_argumenty::parsuj_skrypt`. Ten moduł wypisuje te same teksty na stdout i stderr oraz
 //! zwraca kod wyjścia jak oryginalny skrypt; `prog` to `odcisk.py`.
 
+use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
 use std::ffi::OsStr;
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -15,25 +16,7 @@ use jarvo_narzedzia::scripts_odcisk as rdzen;
 use jarvo_fundament::system;
 use serde_json::{Value, json};
 
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
-fn nazwa_wyjatku(blad: &Blad) -> String {
+pub(crate) fn nazwa_wyjatku(blad: &Blad) -> String {
     match blad {
         Blad::Komunikat { rodzaj, .. } => match rodzaj {
             Rodzaj::Sqlite | Rodzaj::SqliteZajety => "sqlite3.OperationalError".to_owned(),
@@ -137,22 +120,6 @@ fn wypisz_blad_odcisku(blad: rdzen::BladOdcisku) -> i32 {
             1
         }
     }
-}
-
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
 }
 
 fn schemat_argumentow() -> Value {

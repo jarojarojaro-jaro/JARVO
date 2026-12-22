@@ -8,6 +8,8 @@
 //! Bazy: `wiedza.db` otwiera wyłącznie `jarvo_skarbiec::indeks::Indeks` (`rusqlite`). Moduł nie dotyka
 //! baz Hermesa (`state.db`, `kanban.db`, `rozmowy.db`, `os-floty.db`).
 
+use crate::main_wiedzy::str_or_empty;
+use crate::zasiew::NAGLOWEK_RE;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -34,7 +36,6 @@ use jarvo_skarbiec::skarbiec::{FOLDERY_SKARBCA, Notatka, Skarbiec};
 
 use crate::{porzadki, szukanie, zapisy, zasiew};
 
-static NAGLOWEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(#{1,5}) ").expect("NAGLOWEK_RE"));
 static ELEMENT_LISTY_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"\s*("(?:[^"\\]|\\.)*"|'[^']*'|[^,]*)\s*(?:,|$)"#).expect("ELEMENT_LISTY_RE"));
 
@@ -76,14 +77,6 @@ fn tekst_opcjonalny(obj: &Map<String, Value>, klucz: &str, domyslny: &str) -> Re
             Rodzaj::ZlyTyp,
             format!("argument {klucz} musi być tekstem, jest {}", typ_pythona(v)),
         )),
-    }
-}
-
-/// `str(x or "")` z Pythona dla wartości z JSON-a.
-fn str_or_empty(v: Option<&Value>) -> String {
-    match v {
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => String::new(),
     }
 }
 

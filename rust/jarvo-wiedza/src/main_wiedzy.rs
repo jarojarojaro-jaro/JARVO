@@ -36,7 +36,7 @@ fn wartosc_str(v: Option<&Value>) -> String {
     v.map(tekst_pythona).unwrap_or_default()
 }
 
-fn str_or_empty(v: Option<&Value>) -> String {
+pub(crate) fn str_or_empty(v: Option<&Value>) -> String {
     match v {
         Some(v) if prawdziwa(v) => tekst_pythona(v),
         _ => String::new(),
@@ -126,7 +126,7 @@ fn czy_value_error(e: &Blad) -> bool {
     )
 }
 
-fn czy_brak_pliku(e: &Blad) -> bool {
+pub(crate) fn czy_brak_pliku(e: &Blad) -> bool {
     match e {
         Blad::System { zrodlo, .. } => zrodlo.kind() == io::ErrorKind::NotFound,
         Blad::Komunikat {
@@ -179,7 +179,7 @@ fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
     tekst[..bajt].chars().count()
 }
 
-fn poczatek_niedomknietego_napisu(tekst: &str) -> usize {
+pub(crate) fn poczatek_niedomknietego_napisu(tekst: &str) -> usize {
     let mut w_napisie = false;
     let mut start = 0;
     let mut ucieczka = false;

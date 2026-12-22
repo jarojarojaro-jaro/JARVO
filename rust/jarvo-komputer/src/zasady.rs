@@ -14,6 +14,7 @@
 //! Błąd oceny (kontekstu, maski, nieprawidłowy element) to odmowa `blad_zasady`: zasady nigdy nie są łagodniejsze
 //! od Pythona.
 
+use crate::zgoda::{GRANICA_SLOWA_PY, SPACJA_PY};
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
@@ -29,16 +30,6 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 const SLOWO_PY: &str = r"\p{L}\p{N}_";
-const SPACJA_PY: &str = concat!(
-    r"\t\n\x{0b}\x{0c}\r ",
-    r"\x{1c}-\x{1f}\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}",
-    r"\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}"
-);
-const GRANICA_SLOWA_PY: &str = concat!(
-    r"(?:(?<=[\p{L}\p{N}_])(?![\p{L}\p{N}_])",
-    r"|(?<![\p{L}\p{N}_])(?=[\p{L}\p{N}_]))"
-);
-
 /// Skróty, które wklejają ze schowka właściciela albo go zmieniają (po normalizacji `infra_zasady::skrot`).
 pub(crate) const SCHOWEK: &[&[&str]] = &[
     &["ctrl", "v"],

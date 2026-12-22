@@ -15,6 +15,7 @@ pub(crate) fn rozgrzej() {
     projekcja::rozgrzej();
 }
 
+use crate::obserwator::{KONTEKST_TURY, PREFIKS_JSON, bez_kontekstu_tury, repr_bajtow};
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -34,10 +35,8 @@ use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde_json::{Map, Number, Value};
 
-const PREFIKS_JSON: &str = "\0json:";
 const PRZEDROSTKI_STRESZCZENIA: [&str; 2] = ["[CONTEXT COMPACTION — ", "[CONTEXT SUMMARY]:"];
 const GRANICA_SCALENIA: &str = "[END OF PRIOR CONTEXT — COMPACTION SUMMARY BELOW]";
-const KONTEKST_TURY: &str = "\n<memory-context>";
 const NAGLOWEK_SCALENIA: &str = "[PRIOR CONTEXT — for reference only; not a new message]";
 const KONIEC_STRESZCZENIA: &str =
     "--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---";
@@ -635,32 +634,6 @@ fn liczba_z_f64(f: f64) -> Value {
     }
 }
 
-fn repr_bajtow(b: &[u8]) -> String {
-    let cudzyslow = if b.contains(&b'\'') && !b.contains(&b'"') {
-        '"'
-    } else {
-        '\''
-    };
-    let mut wynik = String::from("b");
-    wynik.push(cudzyslow);
-    for &z in b {
-        match z {
-            b'\\' => wynik.push_str("\\\\"),
-            b'\n' => wynik.push_str("\\n"),
-            b'\r' => wynik.push_str("\\r"),
-            b'\t' => wynik.push_str("\\t"),
-            z if z == cudzyslow as u8 => {
-                wynik.push('\\');
-                wynik.push(z as char);
-            }
-            0x20..=0x7e => wynik.push(z as char),
-            z => wynik.push_str(&format!("\\x{z:02x}")),
-        }
-    }
-    wynik.push(cudzyslow);
-    wynik
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum KluczWartosc {
     Null,
@@ -872,13 +845,6 @@ fn bez_przekazania(content: &Value) -> Option<String> {
         String::new()
     };
     if przed.is_empty() { None } else { Some(przed) }
-}
-
-fn bez_kontekstu_tury(tekst: &str) -> &str {
-    match tekst.split_once(KONTEKST_TURY) {
-        Some((przed, _)) => przed,
-        None => tekst,
-    }
 }
 
 fn rodzaj_wiersza(rola: &Value, display_kind: &Value, meta: Option<&Map<String, Value>>) -> Value {

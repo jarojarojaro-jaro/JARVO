@@ -3,6 +3,7 @@
 //! Przekład 1:1 z `rust/jarvo-rdzen/src/komputer_jarvo_cua.rs` (gałąź `rust-ob-reszta-komputer_jarvo_cua`),
 //! bez adapterów Pythona: kanał z `jarvo_logika_komputera::komputer_kanal`, proces z `jarvo_fundament::proces`.
 
+pub(crate) use crate::wtyczka::stale::{GRUPA_ENV, KARTA_EKRANU_ENV, ROZMOWA_ENV};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -27,9 +28,6 @@ pub(crate) const BEZ_KANALU_NATYWNIE: &str = "Komputer Jarva działa, ale jego k
 pub(crate) const KOD_ODMOWY: i32 = 64;
 pub(crate) const KOD_BRAK_KOMPUTERA: i32 = 69;
 pub(crate) const PO_KONCU_WEJSCIA: f64 = 2.0;
-pub(crate) const GRUPA_ENV: &str = "JARVO_KOMPUTER_GRUPA";
-pub(crate) const KARTA_EKRANU_ENV: &str = "JARVO_KOMPUTER_KARTA";
-pub(crate) const ROZMOWA_ENV: &str = "JARVO_KOMPUTER_ROZMOWA";
 pub(crate) const KARTA_ENV: &str = "HERMES_KANBAN_TASK";
 pub(crate) const TABLICA_ENV: &str = "HERMES_KANBAN_BOARD";
 

@@ -4,6 +4,9 @@
 //! Argumenty parsuje `jarvo_argumenty::parsuj_skrypt`, YAML `jarvo_build::yaml`, datę i zapis
 //! plików `jarvo_narzedzia::profiles_mobile_lib`. Moduł wypisuje identyczne stdout/stderr i kod wyjścia.
 
+use crate::decyzja::{BladSkryptu};
+use crate::evals_wyniki::{akcja_pomocy, akcja_pozycyjna, podparser};
+use crate::zgodnosc::{akcja_flaga, wypisz_stderr, wypisz_stdout};
 use std::collections::{BTreeSet, HashSet};
 use std::ffi::OsStr;
 use std::io::{self, Write};
@@ -451,26 +454,6 @@ static NAZWY_EN: &[(&str, &str)] = &[
 ];
 
 const NAGLOWEK: &str = "# Kontrole wyuczone z odrzuceń (odrzucenie.py naucz). sklep_check.py stosuje je jako punkty N1, N2…;\n# stała kontrola z testem trafia do sklep_check.py przez dewelopera floty.\n";
-
-#[derive(Debug)]
-enum BladSkryptu {
-    SystemExit(String),
-    Inny(String),
-}
-
-fn wypisz_stdout(tekst: &str) {
-    let stdout = io::stdout();
-    let mut out = stdout.lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    let stderr = io::stderr();
-    let mut err = stderr.lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
 
 fn blad_inny(tekst: impl Into<String>) -> BladSkryptu {
     BladSkryptu::Inny(tekst.into())
@@ -1111,38 +1094,6 @@ fn wyuczone() -> Result<Vec<Value>, BladSkryptu> {
     }
 }
 
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
-}
-
-fn akcja_pozycyjna(dest: &str) -> Value {
-    json!({
-        "flagi": [],
-        "dest": dest,
-        "nargs": null,
-        "metavar": null,
-        "wybory": null,
-        "wymagane": true,
-        "pomoc": null,
-        "dzieci": [],
-        "akcja": "_StoreAction",
-        "typ": "str",
-        "domyslna": null
-    })
-}
-
 fn akcja_opcji(
     flagi: &[&str],
     dest: &str,
@@ -1162,33 +1113,6 @@ fn akcja_opcji(
         "akcja": "_StoreAction",
         "typ": "str",
         "domyslna": domyslna
-    })
-}
-
-fn akcja_flaga(flagi: &[&str], dest: &str) -> Value {
-    json!({
-        "flagi": flagi,
-        "dest": dest,
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": null,
-        "dzieci": [],
-        "akcja": "_StoreTrueAction",
-        "typ": "str",
-        "domyslna": false
-    })
-}
-
-fn podparser(prog: &str, grupy: Vec<Value>) -> Value {
-    json!({
-        "skrypt": true,
-        "prog": prog,
-        "opis": null,
-        "skroty": true,
-        "wykluczenia": [],
-        "grupy": grupy
     })
 }
 

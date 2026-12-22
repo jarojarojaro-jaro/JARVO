@@ -4,6 +4,7 @@
 //! Jedyne wywołanie biblioteki CAD jest w cienkim pliku `cad_model_biblioteka.py` obok oryginału:
 //! uruchamia go ten moduł w venvie CAD (JARVO_CAD_PYTHON) i wymienia protokołem JSON Lines.
 
+use crate::cad::{as_posix, losowy_hex, zrealizuj};
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs;
@@ -40,17 +41,6 @@ impl BladP {
             tekst: tekst.into(),
         }
     }
-}
-
-fn as_posix(p: &Path) -> String {
-    let tekst = tekst_sciezki(p);
-    if cfg!(windows) { tekst.replace('\\', "/") } else { tekst }
-}
-
-fn zrealizuj(p: &Path) -> PathBuf {
-    system::realpath(p.as_os_str())
-        .map(|r| system::pathlib(r.as_os_str()))
-        .unwrap_or_else(|_| system::pathlib(p.as_os_str()))
 }
 
 fn sciezka_z(tekst: &str) -> PathBuf {
@@ -383,17 +373,6 @@ fn katalog_bridge() -> Option<PathBuf> {
         }
     }
     None
-}
-
-fn losowy_hex(n: usize) -> String {
-    let mut b = vec![0u8; n];
-    if getrandom::getrandom(&mut b).is_err() {
-        let pid = std::process::id();
-        for (i, x) in b.iter_mut().enumerate() {
-            *x = (pid >> ((i % 4) * 8)) as u8;
-        }
-    }
-    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 fn sciezka_polecenia() -> PathBuf {

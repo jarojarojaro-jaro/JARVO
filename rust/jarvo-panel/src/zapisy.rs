@@ -4,6 +4,7 @@
 //! klucz panelu i globalny CSRF zapisu. Wysyłka trafia do kolejki silnika rozmów w bazie `hq_rozmowy`
 //! (`wpisy` + `przebiegi`), odbiera ją oddzielny dyspozytor.
 
+use crate::aplikacja::{CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, bez_tresci, fleet_file, pole_z};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::fmt::Write as _;
@@ -39,20 +40,21 @@ use regex::Regex;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-const SILNIK_PL: &str = "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";
-const SILNIK_EN: &str = "The conversation engine is not running: reload the page or check Settings › Status.";
-const BRAK_ROZMOWY_PL: &str = "Nie ma takiej rozmowy.";
-const BRAK_ROZMOWY_EN: &str = "No such conversation.";
+pub(crate) const SILNIK_PL: &str = "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";
+pub(crate) const SILNIK_EN: &str =
+    "The conversation engine is not running: reload the page or check Settings › Status.";
+pub(crate) const BRAK_ROZMOWY_PL: &str = "Nie ma takiej rozmowy.";
+pub(crate) const BRAK_ROZMOWY_EN: &str = "No such conversation.";
 const BRAK_ROZMOWCY_PL: &str = "Nie ma takiego rozmówcy.";
 const BRAK_ROZMOWCY_EN: &str = "No such partner.";
-const W_KOSZU_PL: &str = "Ta rozmowa jest w koszu: przywróć ją, żeby pisać dalej.";
-const W_KOSZU_EN: &str = "This conversation is in the trash: restore it to keep writing.";
+pub(crate) const W_KOSZU_PL: &str = "Ta rozmowa jest w koszu: przywróć ją, żeby pisać dalej.";
+pub(crate) const W_KOSZU_EN: &str = "This conversation is in the trash: restore it to keep writing.";
 const ROZMOWCA_DELETE_PL: &str = "Rozmowy z rozmówcą nie da się usunąć.";
 const ROZMOWCA_DELETE_EN: &str = "A partner conversation cannot be deleted.";
 const ROZMOWCA_ARCHIVE_PL: &str = "Rozmowy z rozmówcą nie da się zarchiwizować.";
 const ROZMOWCA_ARCHIVE_EN: &str = "A partner conversation cannot be archived.";
-const ROZMOWCA_GONE_PL: &str = "Tego rozmówcy nie ma już w konfiguracji.";
-const ROZMOWCA_GONE_EN: &str = "This partner is no longer configured.";
+pub(crate) const ROZMOWCA_GONE_PL: &str = "Tego rozmówcy nie ma już w konfiguracji.";
+pub(crate) const ROZMOWCA_GONE_EN: &str = "This partner is no longer configured.";
 const PRACA_TRWA_PL: &str = "W tej rozmowie trwa praca: zatrzymać ją czy zostawić?";
 const PRACA_TRWA_EN: &str = "Work is running in this conversation: stop it or leave it?";
 const ZADANIA_W_TOKU_PL: &str = "Najpierw odwołaj powiązane zadania na Osi floty. Rozmowa pozostaje na miejscu.";
@@ -67,11 +69,11 @@ const NIEZNANY_AGENT_PL: &str = "Nie ma takiego agenta.";
 const NIEZNANY_AGENT_EN: &str = "No such agent.";
 const AGENT_NIEDOSTEPNY_PL: &str = "Agent tej rozmowy nie jest już dostępny.";
 const AGENT_NIEDOSTEPNY_EN: &str = "This conversation's agent is no longer available.";
-const KOMENDA_PL: &str = "To komenda: panel wykonuje ją sam (POST /komendy), nie wysyła jej agentowi.";
-const KOMENDA_EN: &str =
+pub(crate) const KOMENDA_PL: &str = "To komenda: panel wykonuje ją sam (POST /komendy), nie wysyła jej agentowi.";
+pub(crate) const KOMENDA_EN: &str =
     "This is a command: the panel runs it itself (POST /komendy) instead of sending it to the agent.";
-const PUSTA_TRESC_PL: &str = "Nie ma czego wysłać.";
-const PUSTA_TRESC_EN: &str = "There is nothing to send.";
+pub(crate) const PUSTA_TRESC_PL: &str = "Nie ma czego wysłać.";
+pub(crate) const PUSTA_TRESC_EN: &str = "There is nothing to send.";
 const ZLA_SCIEZKA_PL: &str = "Nie widzę tego pliku na dysku floty.";
 const ZLA_SCIEZKA_EN: &str = "That file is not on the fleet disk.";
 const ZA_DUZO_OBRAZOW_PL: &str = "Najwyżej 4 obrazy w jednej wiadomości.";
@@ -88,18 +90,14 @@ const ZAJETE_PL: &str = "Nie da się zapisać obrazu, spróbuj jeszcze raz.";
 const ZAJETE_EN: &str = "The image could not be saved, try again.";
 const DYSK_PL: &str = "Nie da się zapisać obrazu na dysku, sprawdź wolne miejsce.";
 const DYSK_EN: &str = "The image could not be saved to disk, check free space.";
-const ZLY_TYP_PL: &str = "Treść musi być w JSON.";
-const ZLY_TYP_EN: &str = "The body must be JSON.";
-const ZA_DUZE_PL: &str = "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.";
-const ZA_DUZE_EN: &str = "The message is too large: send smaller or fewer images.";
 const ZA_SZYBKO_WATEK_PL: &str = "Za dużo nowych rozmów naraz, poczekaj chwilę.";
 const ZA_SZYBKO_WATEK_EN: &str = "Too many new conversations at once, wait a moment.";
 const ZA_SZYBKO_WIAD_PL: &str = "Za dużo wiadomości naraz, poczekaj chwilę.";
 const ZA_SZYBKO_WIAD_EN: &str = "Too many messages at once, wait a moment.";
 const KLUCZ_ZAJETY_POWTORKA_PL: &str = "Pod tym kluczem zapisano inną wiadomość.";
 const KLUCZ_ZAJETY_POWTORKA_EN: &str = "A different message was saved with this key.";
-const ZAPIS_WIADOMOSCI_PL: &str = "Nie potwierdzono zapisu wiadomości. Sprawdź rozmowę.";
-const ZAPIS_WIADOMOSCI_EN: &str = "Message storage was not confirmed. Check the conversation.";
+pub(crate) const ZAPIS_WIADOMOSCI_PL: &str = "Nie potwierdzono zapisu wiadomości. Sprawdź rozmowę.";
+pub(crate) const ZAPIS_WIADOMOSCI_EN: &str = "Message storage was not confirmed. Check the conversation.";
 const ZAPIS_ROZMOWY_PL: &str = "Nie potwierdzono zapisu rozmowy. Sprawdź listę rozmów.";
 const ZAPIS_ROZMOWY_EN: &str = "Conversation storage was not confirmed. Check the conversation list.";
 const PRACA_ZOSTAWIONA: &str = "Praca zostawiona";
@@ -109,8 +107,7 @@ const OBRAZY_MAKS: usize = 4;
 const ZALACZNIKI_MAKS: usize = 8;
 const OBRAZY_BAJTY: usize = 7_000_000;
 const CIALO_WYSYLKI_MAKS: usize = 7_600_000;
-const CIALO_MAKS: usize = 64_000;
-const TEMPO_WIADOMIEN: (usize, f64) = (10, 10.0);
+pub(crate) const TEMPO_WIADOMIEN: (usize, f64) = (10, 10.0);
 const TEMPO_WATKOW: (usize, f64) = (30, 60.0);
 
 const B64: GeneralPurpose = GeneralPurpose::new(
@@ -122,7 +119,7 @@ const B64: GeneralPurpose = GeneralPurpose::new(
 
 static STERUJACE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]").expect("wzór znaków sterujących"));
-static KOMENDA_RE: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static KOMENDA_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&wzor_py(r"(?s)^/[A-Za-z][A-Za-z0-9_-]{0,31}(?:@[\w.-]+)?(?:\s+.*)?$")).expect("wzór komendy")
 });
 use crate::redakcja::poufny_krok;
@@ -135,19 +132,19 @@ struct Stan {
     zapis: Arc<tokio::sync::Mutex<()>>,
 }
 
-struct TempoStan {
-    okna: HashMap<String, VecDeque<Instant>>,
+pub(crate) struct TempoStan {
+    pub(crate) okna: HashMap<String, VecDeque<Instant>>,
 }
 
 impl TempoStan {
-    fn nowy() -> Self {
+    pub(crate) fn nowy() -> Self {
         TempoStan { okna: HashMap::new() }
     }
 }
 
-struct TempoRez {
-    klucz: String,
-    czas: Instant,
+pub(crate) struct TempoRez {
+    pub(crate) klucz: String,
+    pub(crate) czas: Instant,
 }
 
 struct TempoGuard {
@@ -174,7 +171,7 @@ impl Drop for TempoGuard {
     }
 }
 
-enum BladAkcji {
+pub(crate) enum BladAkcji {
     Http(Response),
     Sqlite(BladSqlite),
 }
@@ -254,7 +251,7 @@ fn czas_systemowy() -> f64 {
         .map_or(0.0, |d| d.as_secs_f64())
 }
 
-fn data_lokalna(ts: f64) -> String {
+pub(crate) fn data_lokalna(ts: f64) -> String {
     match chrono::DateTime::<chrono::Utc>::from_timestamp(ts as i64, 0) {
         Some(dt) => dt.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string(),
         None => String::new(),
@@ -267,12 +264,6 @@ fn domyslny_404() -> Response {
 
 fn blad_wewnetrzny() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
-}
-
-fn bez_tresci() -> Response {
-    let mut odp = Response::new(Body::empty());
-    *odp.status_mut() = StatusCode::NO_CONTENT;
-    odp
 }
 
 fn blad_dane(status: u16, kod: &str, pl: &str, en: &str, dane: &[(&str, Value)]) -> Response {
@@ -288,7 +279,7 @@ fn blad_dane(status: u16, kod: &str, pl: &str, en: &str, dane: &[(&str, Value)])
     crate::odpowiedz_json(status, &Value::Object(mapa))
 }
 
-fn blad_pole(pole: &str) -> Response {
+pub(crate) fn blad_pole(pole: &str) -> Response {
     let (pl, en) = if pole.is_empty() {
         ("treść", "body")
     } else {
@@ -418,7 +409,7 @@ async fn czytaj_cialo<T>(
 /// JSON jak parser Pydantic (jiter): poza napisami przyjmuje `NaN`, `Infinity` i `-Infinity`;
 /// takie wartości zamieniamy na znacznik, który walidatory odrzucają jak złą wartość pola
 /// (dodatkowe pola są ignorowane jak w Pydantic).
-fn parsuj_json(bajty: &[u8]) -> Option<Value> {
+pub(crate) fn parsuj_json(bajty: &[u8]) -> Option<Value> {
     if let Ok(v) = serde_json::from_slice(bajty) {
         return Some(v);
     }
@@ -478,14 +469,6 @@ fn parsuj_json(bajty: &[u8]) -> Option<Value> {
 fn czy_niefinit(v: &Value) -> bool {
     v.as_object()
         .is_some_and(|m| m.len() == 1 && m.get("__jarvo_niefinit").is_some_and(|x| x.as_bool() == Some(true)))
-}
-
-fn pole_z(prefiks: &str, nazwa: &str) -> String {
-    if prefiks.is_empty() {
-        nazwa.to_owned()
-    } else {
-        format!("{prefiks}.{nazwa}")
-    }
 }
 
 fn waliduj_tekst(
@@ -933,7 +916,7 @@ fn waliduj_przeczytane(v: &Value) -> Result<PrzeczytaneBody, String> {
     Ok(PrzeczytaneBody { do_at })
 }
 
-fn poprawny_watek(s: &str) -> bool {
+pub(crate) fn poprawny_watek(s: &str) -> bool {
     let Some(ogon) = s.strip_prefix("w_") else {
         return false;
     };
@@ -963,7 +946,7 @@ fn poprawny_rozmowca(s: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || *c == b'_' || *c == b'-')
 }
 
-fn segment_sciezki(sciezka: &str, od_konca: usize) -> String {
+pub(crate) fn segment_sciezki(sciezka: &str, od_konca: usize) -> String {
     let raw = sciezka
         .rsplit('/')
         .filter(|s| !s.is_empty())
@@ -972,7 +955,7 @@ fn segment_sciezki(sciezka: &str, od_konca: usize) -> String {
     percent_decode_str(raw).decode_utf8_lossy().into_owned()
 }
 
-fn domyslny_404_po_slaszu(segment: &str) -> Option<Response> {
+pub(crate) fn domyslny_404_po_slaszu(segment: &str) -> Option<Response> {
     if segment.contains('/') {
         Some(domyslny_404())
     } else {
@@ -1043,13 +1026,6 @@ fn rezerwuj_tempo(tempo: &Arc<Mutex<TempoStan>>, naglowki: &HeaderMap, rodzaj: &
         tempo: tempo.clone(),
         rez: Some(TempoRez { klucz, czas: teraz }),
     })
-}
-
-fn fleet_file(home: &Path) -> PathBuf {
-    home.join("plugins")
-        .join("jarvo-hq")
-        .join("dashboard")
-        .join("fleet.json")
 }
 
 fn tryb_e2e() -> bool {
@@ -1569,7 +1545,7 @@ fn odcisk_nowego(b: &NowyWatekBody) -> String {
     sha256_hex(tekst.as_bytes())
 }
 
-fn watek_krotki(w: &Map<String, Value>) -> Map<String, Value> {
+pub(crate) fn watek_krotki(w: &Map<String, Value>) -> Map<String, Value> {
     let mut out = Map::new();
     for k in [
         "id",

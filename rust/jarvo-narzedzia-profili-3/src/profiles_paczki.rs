@@ -4,6 +4,7 @@
 //! `zgodnosc`, szablon JARVO, rejestr npm) przychodzą przez trait `Zaleznosci`; wiązanie PyO3 woła prawdziwe moduły
 //! sąsiadów leniwie. Każde wywołanie zewnętrzne i pętla sprawdzają przerwanie sygnałem Pythona.
 
+use crate::profiles_aplikacja::rozwiaz_opcje;
 use std::collections::{BTreeSet, HashSet};
 use std::ffi::OsStr;
 use std::fmt::Write as _;
@@ -749,19 +750,6 @@ fn blad_argumentow(prog: &str, podpolecenie: Option<&str>, uzycie: &str, komunik
         None => prog.to_owned(),
     };
     format!("{uzycie}{przedrostek}: error: {komunikat}\n")
-}
-
-fn rozwiaz_opcje<'a>(nazwa: &str, znane: &[&'a str]) -> Option<&'a str> {
-    if let Some(dokladna) = znane.iter().find(|k| **k == nazwa) {
-        return Some(dokladna);
-    }
-    if nazwa.starts_with("--") && nazwa.len() > 2 {
-        let pasujace: Vec<&&str> = znane.iter().filter(|k| k.starts_with(nazwa)).collect();
-        if pasujace.len() == 1 {
-            return Some(pasujace[0]);
-        }
-    }
-    None
 }
 
 fn parsuj_argumenty(prog: &str, argv: &[String]) -> ParsowanieTop {

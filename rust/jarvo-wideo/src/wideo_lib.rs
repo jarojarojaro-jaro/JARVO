@@ -4,6 +4,8 @@
 //! `crate::edytor`, a liczby w tekście w `jarvo_narzedzia::profiles_fakty` (ten sam zapis co Wideograf).
 //! Lektor lokalny idzie przez `jarvo-tts` i `jarvo-stt`; Edge TTS nie jest przeniesiony (jasny błąd).
 
+pub use crate::klipy::FPS;
+pub use crate::pomiar::Prostokat;
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
@@ -37,7 +39,6 @@ pub const FORMATS: [(&str, (i64, i64)); 4] = [
     ("1:1", (1080, 1080)),
     ("4:5", (1080, 1350)),
 ];
-pub const FPS: i64 = 30;
 /// Zakres „TV” (limited) + yuv420p.
 pub const TV_RANGE: &str = "scale=out_range=tv,format=yuv420p";
 /// Sceny normalizowane naraz (`JARVO_WIDEO_ROWNOLEGLE`).
@@ -2519,9 +2520,6 @@ impl SubStyle {
         s
     }
 }
-
-/// Prostokąt kadru `(x0, y0, x1, y1)` jako ułamki kadru.
-pub type Prostokat = (f64, f64, f64, f64);
 
 /// Strefy interfejsu w kadrze 9:16: (góra, dół, lewo, prawo) jako ułamki kadru.
 pub const STREFY_UI: [(&str, Prostokat); 3] = [

@@ -4,6 +4,8 @@
 //! serwera SPA `jarvo_narzedzia::profiles_aplikacja::SerwerSpa`. Tutaj tylko wypisanie tych samych tekstów na stdout
 //! i stderr oraz kod wyjścia jak `sys.exit(main())` w Pythonie.
 
+use crate::install_fleet::{zrealizuj};
+use crate::ios_ci::{katalog_skryptow, wypisz, wypisz_linie};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -46,74 +48,9 @@ impl rdzen::Zaleznosci for ZaleznosciNatywne {
     }
 }
 
-fn zrealizuj(p: &Path) -> PathBuf {
-    match system::realpath(p.as_os_str()) {
-        Ok(real) => system::pathlib(real.as_os_str()),
-        Err(_) => system::pathlib(p.as_os_str()),
-    }
-}
-
-/// Katalog skryptów profilu `jarvo-mobile` w kodzie Jarva (JARVO_REPO, katalog bieżący albo obok programu).
-fn katalog_skryptow() -> PathBuf {
-    if let Some(repo) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
-        let p = PathBuf::from(repo)
-            .join("profiles")
-            .join("jarvo-mobile")
-            .join("scripts");
-        if p.is_dir() {
-            return zrealizuj(&p);
-        }
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        for korzen in cwd.ancestors() {
-            let p = korzen
-                .join("profiles")
-                .join("jarvo-mobile")
-                .join("scripts");
-            if p.is_dir() {
-                return zrealizuj(&p);
-            }
-        }
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        for korzen in exe.ancestors().skip(1) {
-            let p = korzen
-                .join("profiles")
-                .join("jarvo-mobile")
-                .join("scripts");
-            if p.is_dir() {
-                return zrealizuj(&p);
-            }
-        }
-    }
-    zrealizuj(Path::new("profiles/jarvo-mobile/scripts"))
-}
-
 /// Ścieżka `bramka.py` w instalacji (do wyznaczenia katalogu `wrogie.cjs`).
 fn plik_skryptu() -> PathBuf {
     katalog_skryptow().join("bramka.py")
-}
-
-fn wypisz(blad: bool, tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    if blad {
-        let stderr = io::stderr();
-        let mut out = stderr.lock();
-        let _ = out.write_all(tekst.as_bytes());
-        let _ = out.flush();
-    } else {
-        let stdout = io::stdout();
-        let mut out = stdout.lock();
-        let _ = out.write_all(tekst.as_bytes());
-        let _ = out.flush();
-    }
-}
-
-/// `print(tekst)` wiązania PyO3: tekst i nowa linia na wybranym strumieniu.
-fn wypisz_linie(blad: bool, tekst: &str) {
-    wypisz(blad, &format!("{tekst}\n"));
 }
 
 fn wypisz_blad(blad: &rdzen::BladBramki) {

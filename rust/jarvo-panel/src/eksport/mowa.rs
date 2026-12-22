@@ -1,6 +1,7 @@
 //! Analiza mowy i napisy z `hq/plugin/edytor.py`: `parse_silences`, `speech_data`, `mowa_v2`,
 //! `lines_from_words` (zasady Netflix), duble, plan cięcia i krawędzie słów.
 
+use crate::media::{NAPIS_CPS, NAPIS_MAX, NAPIS_MIN, NAPIS_PAUZA, NAPIS_WEJSCIE, NAPIS_WYJSCIE};
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
@@ -18,14 +19,8 @@ pub const SILENCE_MIN: f64 = 0.35;
 pub const CISZA_SLOWA: f64 = 0.08;
 const NAPIS_ZNAKI: i64 = 42;
 const NAPIS_LINIE: i64 = 2;
-const NAPIS_CPS: f64 = 17.0;
-const NAPIS_MIN: f64 = 0.83;
-const NAPIS_MAX: f64 = 7.0;
 const NAPIS_PRZERWA: i64 = 2;
 const NAPIS_DOMKNIJ: i64 = 12;
-const NAPIS_PAUZA: f64 = 0.8;
-const NAPIS_WEJSCIE: f64 = 0.25;
-const NAPIS_WYJSCIE: f64 = 0.5;
 const PLAN_CISZA: f64 = 0.3;
 const DOCIAGNIJ: f64 = 0.15;
 const ZAPAS_MIN: f64 = 0.03;

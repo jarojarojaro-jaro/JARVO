@@ -2,6 +2,7 @@
 //! wiersze 1866-2523 oraz 2692-3169. Decyzje, kolejność i teksty jak w Pythonie; AST Pythona
 //! obsługuje `crate::python::kasowania_pythona`, a my udostępniamy `zabijanie_pid` i `zagniezdzone_polecenie`.
 
+use crate::powloka::{CHRONIONE_PLIKI, MAX_DOPASOWAN, PLIKI_INSTRUKCJI, URZADZENIA_PUSTE};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::LazyLock;
@@ -13,14 +14,6 @@ use crate::powloka::{Arg, Polecenie, Slowo, analizuj_terminal, opcje, plaski, sc
 use crate::sciezki::{Miejsca, klucz, poczatek, pokaz, realna, skladnik, skladniki, wewnatrz};
 
 // Stałe z sekcji strażnika kasowania (i początek pliku Pythona potrzebny w tej części).
-const URZADZENIA_PUSTE: &[&str] = &[
-    "/dev/null",
-    "/dev/stdout",
-    "/dev/stderr",
-    "/dev/tty",
-    "/dev/fd/1",
-    "/dev/fd/2",
-];
 const WYNIKI_BUDOWANIA: &[&str] = &[
     "node_modules",
     "dist",
@@ -46,26 +39,10 @@ const WYNIKI_BUDOWANIA: &[&str] = &[
 ];
 const SKAN_KATALOGOW: usize = 3000;
 const SKAN_GLEBOKOSC: usize = 4;
-const MAX_ZAGNIEZDZEN: usize = 4;
-const MAX_DOPASOWAN: usize = 100;
-const POWLOKI: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "yash"];
+pub const MAX_ZAGNIEZDZEN: usize = 4;
+pub const POWLOKI: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "yash"];
 const KASUJACE_PROGRAMY: &[&str] = &["rm", "shred", "unlink"];
 const ZABIJAJACE: &[&str] = &["kill", "pkill", "killall"];
-const CHRONIONE_PLIKI: &[&str] = &[
-    ".gitconfig",
-    ".bashrc",
-    ".zshrc",
-    ".npmrc",
-    ".mcp.json",
-    ".bash_profile",
-    ".bash_login",
-    ".profile",
-    ".zprofile",
-    ".zshenv",
-    ".zlogin",
-    ".envrc",
-];
-const PLIKI_INSTRUKCJI: &[&str] = &["agents.md", "claude.md", "soul.md", ".cursorrules"];
 const URUCHAMIACZE: &[&str] = &["uv", "poetry", "pipenv", "pdm", "rye", "hatch"];
 const URUCHAMIACZE_Z_WARTOSCIA: &[&str] = &[
     "--with",

@@ -4,6 +4,7 @@
 //! i obiekt nazwanych parametrów (JSON) na jej wywołania, zwracając oryginalne typy i kolejność.
 //! Moduł nie otwiera żadnej bazy danych.
 
+use crate::metody_pm::{obiekt, tekst_wymagany, zly_typ};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -13,32 +14,8 @@ use jarvo_build::mapa;
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
 
-fn obiekt(args: &Value) -> Result<&Map<String, Value>, Blad> {
-    args.as_object().ok_or_else(|| {
-        Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("argumenty muszą być obiektem, jest {}", typ_pythona(args)),
-        )
-    })
-}
-
 fn brak_argumentu(klucz: &str) -> Blad {
     Blad::komunikat(Rodzaj::ZlyTyp, format!("brak argumentu: {klucz}"))
-}
-
-fn zly_typ(klucz: &str, oczekiwany: &str, v: &Value) -> Blad {
-    Blad::komunikat(
-        Rodzaj::ZlyTyp,
-        format!("argument {klucz} musi być {oczekiwany}, jest {}", typ_pythona(v)),
-    )
-}
-
-fn tekst_wymagany<'a>(obj: &'a Map<String, Value>, klucz: &str) -> Result<&'a str, Blad> {
-    match obj.get(klucz) {
-        Some(Value::String(s)) => Ok(s.as_str()),
-        Some(v) => Err(zly_typ(klucz, "tekstem", v)),
-        None => Err(brak_argumentu(klucz)),
-    }
 }
 
 /// `tekst or ""` dla funkcji przyjmujących tekst (falsy z JSON daje pusty tekst).

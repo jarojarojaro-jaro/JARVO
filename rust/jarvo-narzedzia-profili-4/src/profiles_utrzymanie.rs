@@ -1428,7 +1428,7 @@ fn blad_argumentow(prog: &str, pod: Option<&str>, uzycie: &str, komunikat: &str)
     format!("{uzycie}{przedrostek}: error: {komunikat}\n")
 }
 
-fn rozwiaz_opcje<'a>(nazwa: &str, znane: &[&'a str]) -> Option<&'a str> {
+pub(crate) fn rozwiaz_opcje<'a>(nazwa: &str, znane: &[&'a str]) -> Option<&'a str> {
     if let Some(dokladna) = znane.iter().find(|k| **k == nazwa) {
         return Some(dokladna);
     }

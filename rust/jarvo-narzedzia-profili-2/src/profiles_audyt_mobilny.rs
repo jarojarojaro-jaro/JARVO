@@ -6,6 +6,8 @@
 //! logiki. Kontrole zwracane przez funkcje publiczne są zwykłymi strukturami; wiązanie tworzy z nich obiekty
 //! `mobile_lib.Kontrola`.
 
+use crate::profiles_seo_check::{liczba_z_cyfr, znak_z_kodu};
+use crate::profiles_strona::regex_ci;
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::path::Path;
@@ -70,13 +72,6 @@ pub const KTO_NAZWA: [(&str, &str); 4] = [
     ("jarvo-mobile", "Twórca aplikacji"),
     ("właściciel", "właściciel"),
 ];
-
-fn regex_ci(wzor: &str) -> Regex {
-    RegexBuilder::new(wzor)
-        .case_insensitive(true)
-        .build()
-        .expect("poprawny wzór")
-}
 
 fn regex_ds(wzor: &str) -> Regex {
     RegexBuilder::new(wzor)
@@ -777,66 +772,6 @@ static ATR_CHARREF_RE: LazyLock<Regex> =
 
 fn encja(nazwa: &str) -> Option<&'static str> {
     ENCJE_HTML5.get(nazwa).copied()
-}
-
-fn znak_z_kodu(num: u32) -> String {
-    match num {
-        0x00 => return "\u{fffd}".to_owned(),
-        0x0d => return "\r".to_owned(),
-        0x80 => return "\u{20ac}".to_owned(),
-        0x81 => return "\u{81}".to_owned(),
-        0x82 => return "\u{201a}".to_owned(),
-        0x83 => return "\u{0192}".to_owned(),
-        0x84 => return "\u{201e}".to_owned(),
-        0x85 => return "\u{2026}".to_owned(),
-        0x86 => return "\u{2020}".to_owned(),
-        0x87 => return "\u{2021}".to_owned(),
-        0x88 => return "\u{02c6}".to_owned(),
-        0x89 => return "\u{2030}".to_owned(),
-        0x8a => return "\u{0160}".to_owned(),
-        0x8b => return "\u{2039}".to_owned(),
-        0x8c => return "\u{0152}".to_owned(),
-        0x8d => return "\u{8d}".to_owned(),
-        0x8e => return "\u{017d}".to_owned(),
-        0x8f => return "\u{8f}".to_owned(),
-        0x90 => return "\u{90}".to_owned(),
-        0x91 => return "\u{2018}".to_owned(),
-        0x92 => return "\u{2019}".to_owned(),
-        0x93 => return "\u{201c}".to_owned(),
-        0x94 => return "\u{201d}".to_owned(),
-        0x95 => return "\u{2022}".to_owned(),
-        0x96 => return "\u{2013}".to_owned(),
-        0x97 => return "\u{2014}".to_owned(),
-        0x98 => return "\u{02dc}".to_owned(),
-        0x99 => return "\u{2122}".to_owned(),
-        0x9a => return "\u{0161}".to_owned(),
-        0x9b => return "\u{203a}".to_owned(),
-        0x9c => return "\u{0153}".to_owned(),
-        0x9d => return "\u{9d}".to_owned(),
-        0x9e => return "\u{017e}".to_owned(),
-        0x9f => return "\u{0178}".to_owned(),
-        _ => {}
-    }
-    if (0xd800..=0xdfff).contains(&num) || num > 0x10ffff {
-        return "\u{fffd}".to_owned();
-    }
-    let niedozwolony = (0x1..=0x8).contains(&num)
-        || num == 0x0b
-        || (0x0e..=0x1f).contains(&num)
-        || (0x7f..=0x9f).contains(&num)
-        || (0xfdd0..=0xfdef).contains(&num)
-        || (num & 0xfffe) == 0xfffe;
-    if niedozwolony {
-        return String::new();
-    }
-    char::from_u32(num)
-        .map(|c| c.to_string())
-        .unwrap_or_else(|| "\u{fffd}".to_owned())
-}
-
-fn liczba_z_cyfr(cyfry: &str, szesnastkowo: bool) -> Option<u32> {
-    let wartosc = u64::from_str_radix(cyfry, if szesnastkowo { 16 } else { 10 }).ok()?;
-    Some(u32::try_from(wartosc).unwrap_or(u32::MAX))
 }
 
 fn dopasuj_charref(tekst: &str, start: usize) -> Option<(usize, String)> {

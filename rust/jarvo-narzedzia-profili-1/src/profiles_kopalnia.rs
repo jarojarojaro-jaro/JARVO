@@ -60,7 +60,7 @@ const SQL_WIADOMOSCI: &str = "SELECT s.source, m.timestamp, m.content, s.id FROM
 JOIN sessions s ON s.id = m.session_id \
 WHERE m.role = 'user' AND m.timestamp >= ? AND m.content IS NOT NULL AND m.content != '' \
 ORDER BY m.timestamp";
-const CZAS_NA_BAZE: Duration = Duration::from_secs(5);
+pub(crate) const CZAS_NA_BAZE: Duration = Duration::from_secs(5);
 
 static FRONTMATTER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)^---\s*\n(.*?)\n---").unwrap());
 static JARVO_META_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^  jarvo:").unwrap());
@@ -229,7 +229,7 @@ pub struct WynikMain {
     pub bledy: String,
 }
 
-fn blad_sqlite(e: rusqlite::Error) -> Blad {
+pub(crate) fn blad_sqlite(e: rusqlite::Error) -> Blad {
     let tekst = match &e {
         rusqlite::Error::SqliteFailure(_, Some(komunikat)) => komunikat.clone(),
         _ => e.to_string(),
@@ -237,14 +237,14 @@ fn blad_sqlite(e: rusqlite::Error) -> Blad {
     Blad::komunikat(Rodzaj::Sqlite, tekst)
 }
 
-fn czy_zajete(e: &rusqlite::Error) -> bool {
+pub(crate) fn czy_zajete(e: &rusqlite::Error) -> bool {
     matches!(
         e.sqlite_error_code(),
         Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
     )
 }
 
-fn wartosc_sqlita(v: &ValueRef<'_>) -> Value {
+pub(crate) fn wartosc_sqlita(v: &ValueRef<'_>) -> Value {
     match v {
         ValueRef::Null => Value::Null,
         ValueRef::Integer(i) => Value::Number(Number::from(*i)),
@@ -254,14 +254,17 @@ fn wartosc_sqlita(v: &ValueRef<'_>) -> Value {
     }
 }
 
-fn tekst_sqlita(v: &ValueRef<'_>) -> Option<String> {
+pub(crate) fn tekst_sqlita(v: &ValueRef<'_>) -> Option<String> {
     match v {
         ValueRef::Text(b) => Some(String::from_utf8_lossy(b).into_owned()),
         _ => None,
     }
 }
 
-fn otworz_ro_z_przerwaniem(baza: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Connection, Blad> {
+pub(crate) fn otworz_ro_z_przerwaniem(
+    baza: &Path,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Connection, Blad> {
     let start = Instant::now();
     loop {
         sprawdz_przerwanie(przerwanie)?;
@@ -280,7 +283,7 @@ fn otworz_ro_z_przerwaniem(baza: &Path, przerwanie: &mut dyn FnMut() -> io::Resu
     }
 }
 
-fn wykonaj_z_przerwaniem<T>(
+pub(crate) fn wykonaj_z_przerwaniem<T>(
     db: &Connection,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
     mut czytaj: impl FnMut(&Connection) -> rusqlite::Result<T>,
@@ -677,7 +680,7 @@ pub fn skille_floty(dane: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>)
     Ok(Value::Object(mapa))
 }
 
-fn stem_path(p: &Path) -> String {
+pub(crate) fn stem_path(p: &Path) -> String {
     let nazwa = nazwa_path(p);
     match nazwa.rfind('.') {
         Some(i) if i > 0 && i < nazwa.len() - 1 => nazwa[..i].to_owned(),
@@ -815,7 +818,7 @@ pub fn main<S: Sciezki, B: Briefy>(
     })
 }
 
-fn dni_z_cywilu(rok: i32, miesiac: u32, dzien: u32) -> i64 {
+pub(crate) fn dni_z_cywilu(rok: i32, miesiac: u32, dzien: u32) -> i64 {
     let y = i64::from(rok) - i64::from(miesiac <= 2);
     let era = (if y >= 0 { y } else { y - 399 }).div_euclid(400);
     let yoe = (y - era * 400) as u64;
@@ -825,7 +828,7 @@ fn dni_z_cywilu(rok: i32, miesiac: u32, dzien: u32) -> i64 {
     era * 146_097 + doe as i64 - 719_468
 }
 
-fn cywil_z_dni(dni: i64) -> (i32, u32, u32) {
+pub(crate) fn cywil_z_dni(dni: i64) -> (i32, u32, u32) {
     let z = dni + 719_468;
     let era = (if z >= 0 { z } else { z - 146_096 }).div_euclid(146_097);
     let doe = (z - era * 146_097) as u64;

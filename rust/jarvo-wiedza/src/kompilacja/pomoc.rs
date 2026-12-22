@@ -1,6 +1,7 @@
 //! Pomocnicze elementy kompilacji: nazwy wyjątków Pythona, blokada pliku lustra pamięci, wyszukiwanie plików,
 //! foldery kompilatora i parametry konstruktora.
 
+pub(crate) use crate::zasiew::hub_marki;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -76,11 +77,6 @@ pub(super) fn czy_wczytaj_zlapany_wasko(e: &Blad) -> bool {
 /// `folder in FOLDERY_NOTATEK` (foldery z `kompilator: true`).
 pub(super) fn folder_notatek(nazwa: &str) -> bool {
     FOLDERY_SKARBCA.iter().any(|f| f.kompilator && f.nazwa == nazwa)
-}
-
-/// `hub_marki(marka)` z `wiedza.py`.
-pub(super) fn hub_marki(marka: &str) -> String {
-    format!("brands/{marka}/_hub-{marka}")
 }
 
 /// Strażnik blokady pliku (`zamek_pliku`): zwalnia w `Drop` (POSIX zamyka `flock`, Windows odblokowuje).

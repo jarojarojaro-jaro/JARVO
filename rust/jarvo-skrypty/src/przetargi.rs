@@ -17,7 +17,7 @@ use jarvo_fundament::otoczenie::Proces;
 use jarvo_narzedzia::profiles_lowca_lib as ll;
 use jarvo_narzedzia::profiles_przetargi as rdzen;
 
-const ISO_8859_2: [u16; 128] = [
+pub(crate) const ISO_8859_2: [u16; 128] = [
     0x0080, 0x0081, 0x0082, 0x0083, 0x0084, 0x0085, 0x0086, 0x0087, 0x0088, 0x0089, 0x008A, 0x008B, 0x008C, 0x008D,
     0x008E, 0x008F, 0x0090, 0x0091, 0x0092, 0x0093, 0x0094, 0x0095, 0x0096, 0x0097, 0x0098, 0x0099, 0x009A, 0x009B,
     0x009C, 0x009D, 0x009E, 0x009F, 0x00A0, 0x0104, 0x02D8, 0x0141, 0x00A4, 0x013D, 0x015A, 0x00A7, 0x00A8, 0x0160,
@@ -30,7 +30,7 @@ const ISO_8859_2: [u16; 128] = [
     0x0163, 0x02D9,
 ];
 
-const WIN_1250: [u16; 128] = [
+pub(crate) const WIN_1250: [u16; 128] = [
     0x20AC, 0xFFFD, 0x201A, 0xFFFD, 0x201E, 0x2026, 0x2020, 0x2021, 0xFFFD, 0x2030, 0x0160, 0x2039, 0x015A, 0x0164,
     0x017D, 0x0179, 0xFFFD, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0xFFFD, 0x2122, 0x0161, 0x203A,
     0x015B, 0x0165, 0x017E, 0x017A, 0x00A0, 0x02C7, 0x02D8, 0x0141, 0x00A4, 0x0104, 0x00A6, 0x00A7, 0x00A8, 0x00A9,
@@ -43,7 +43,7 @@ const WIN_1250: [u16; 128] = [
     0x0163, 0x02D9,
 ];
 
-const WIN_1252: [u16; 128] = [
+pub(crate) const WIN_1252: [u16; 128] = [
     0x20AC, 0xFFFD, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0xFFFD,
     0x017D, 0xFFFD, 0xFFFD, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A,
     0x0153, 0xFFFD, 0x017E, 0x0178, 0x00A0, 0x00A1, 0x00A2, 0x00A3, 0x00A4, 0x00A5, 0x00A6, 0x00A7, 0x00A8, 0x00A9,
@@ -56,7 +56,7 @@ const WIN_1252: [u16; 128] = [
     0x00FE, 0x00FF,
 ];
 
-fn normalizuj_kodowanie(nazwa: &str) -> String {
+pub(crate) fn normalizuj_kodowanie(nazwa: &str) -> String {
     let mut wynik = String::with_capacity(nazwa.len());
     let mut separator = false;
     for c in nazwa.chars() {
@@ -113,19 +113,19 @@ fn dekoduj_bajty(bajty: &[u8], charset: &str) -> Result<String, Blad> {
     }
 }
 
-fn piszesz_stdout(tekst: &str) -> Result<(), Blad> {
+pub(crate) fn piszesz_stdout(tekst: &str) -> Result<(), Blad> {
     let mut out = io::stdout().lock();
     out.write_all(tekst.as_bytes()).map_err(Blad::bez_sciezki)?;
     out.flush().map_err(Blad::bez_sciezki)
 }
 
-fn piszesz_stderr(tekst: &str) -> Result<(), Blad> {
+pub(crate) fn piszesz_stderr(tekst: &str) -> Result<(), Blad> {
     let mut out = io::stderr().lock();
     out.write_all(tekst.as_bytes()).map_err(Blad::bez_sciezki)?;
     out.flush().map_err(Blad::bez_sciezki)
 }
 
-fn wypisz_blad(blad: &Blad) {
+pub(crate) fn wypisz_blad(blad: &Blad) {
     let _ = piszesz_stderr(&format!(
         "Traceback (most recent call last):\n  {}: {blad}\n",
         nazwa_wyjatku_rdzenia(blad)

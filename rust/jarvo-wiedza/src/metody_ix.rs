@@ -17,6 +17,7 @@
 //! Baza `wiedza.db` jest otwierana wyłącznie przez `jarvo_skarbiec::indeks::Indeks` (rusqlite);
 //! moduł nie wykonuje SQL przekazanego z zewnątrz i nie otwiera baz Hermesa.
 
+use crate::metody_pm::stan_domyslny;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -103,7 +104,7 @@ fn mapa_argumentow(args: &Value) -> Result<&Map<String, Value>, Blad> {
         .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "argumenty operacji muszą być obiektem"))
 }
 
-fn tekst_wymagany<'a>(mapa: &'a Map<String, Value>, klucz: &str) -> Result<&'a str, Blad> {
+pub(crate) fn tekst_wymagany<'a>(mapa: &'a Map<String, Value>, klucz: &str) -> Result<&'a str, Blad> {
     match mapa.get(klucz) {
         Some(Value::String(s)) => Ok(s.as_str()),
         Some(v) => Err(Blad::komunikat(
@@ -278,16 +279,6 @@ fn pomin_tozsamosc_arg(v: Option<&Value>) -> String {
 }
 
 // ------------------------------------------------------------------------------------------------ skarbiec
-
-fn stan_domyslny(root: &Path) -> PathBuf {
-    if let Some(v) = std::env::var_os("JARVO_STATE_DIR").filter(|v| !v.is_empty()) {
-        return PathBuf::from(v);
-    }
-    let root_abs = jarvo_fundament::system::realpath(root.as_os_str()).unwrap_or_else(|_| root.to_path_buf());
-    root_abs
-        .parent()
-        .map_or_else(|| PathBuf::from("state"), |p| p.join("state"))
-}
 
 fn skarbiec_z_wartosci(v: &Value) -> Result<Skarbiec, Blad> {
     let Some(mapa) = v.as_object() else {

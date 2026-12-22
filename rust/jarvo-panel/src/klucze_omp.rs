@@ -4,6 +4,8 @@
 //! rodzic dokłada prefiks, klucz panelu i globalny CSRF zapisu. `home` to korzeń `HERMES_HOME`,
 //! katalog danych Jarva uwzględnia `JARVO_DATA_DIR`.
 
+use crate::aplikacja::{CIALO_MAKS, dlugosc_ciala, parsuj_json, poprawny_int};
+use crate::ustawienia::naglowek_latin1;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -34,7 +36,6 @@ const SEJF: &str = "omp-klucze";
 const CZAS_S: f64 = 15.0;
 const LOGOWANIE_S: f64 = 660.0;
 const MODELE_MAKS: usize = 40;
-const CIALO_MAKS: usize = 64_000;
 const LOGOWANIE_CIALO_MAKS: usize = 256;
 const KOD_CIALO_MAKS: usize = 8192;
 const ODPOWIEDZ_MAKS: usize = 2 * 1024 * 1024;
@@ -245,16 +246,6 @@ pub(crate) fn router(home: PathBuf, _hub: crate::strumien::Hub) -> Router {
 
 // ------------------------------------------------------------------------------------------- wspólne HTTP
 
-fn naglowek_latin1(naglowki: &HeaderMap, nazwa: &str) -> String {
-    naglowki
-        .get(nazwa)
-        .map(|v| match v.to_str() {
-            Ok(s) => s.to_owned(),
-            Err(_) => v.as_bytes().iter().map(|&b| b as char).collect(),
-        })
-        .unwrap_or_default()
-}
-
 fn zle_dane(pole: &str) -> Response {
     let (pl_pole, en_pole) = if pole.is_empty() {
         ("treść", "body")
@@ -276,105 +267,6 @@ fn za_duze() -> Response {
         "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.",
         "The message is too large: send smaller or fewer images.",
     )
-}
-
-fn poprawny_int(s: &str) -> bool {
-    let s = system::py_strip(s);
-    let mut znaki = s.chars().peekable();
-    if matches!(znaki.peek().copied(), Some('+') | Some('-')) {
-        znaki.next();
-    }
-    let mut ostatnia_cyfra = false;
-    let mut jakakolwiek = false;
-    while let Some(c) = znaki.next() {
-        if c == '_' {
-            if !ostatnia_cyfra || znaki.peek().copied().and_then(fjson::wartosc_cyfry).is_none() {
-                return false;
-            }
-            ostatnia_cyfra = false;
-        } else if fjson::wartosc_cyfry(c).is_some() {
-            ostatnia_cyfra = true;
-            jakakolwiek = true;
-        } else {
-            return false;
-        }
-    }
-    jakakolwiek && ostatnia_cyfra
-}
-
-fn dlugosc_ciala(s: &str) -> i128 {
-    if s.is_empty() {
-        return 0;
-    }
-    if let Some(v) = fjson::parsuj::<i128>(s) {
-        return v;
-    }
-    if poprawny_int(s) {
-        if system::py_strip(s).starts_with('-') {
-            i128::MIN
-        } else {
-            i128::MAX
-        }
-    } else {
-        0
-    }
-}
-
-fn parsuj_json(bajty: &[u8]) -> Option<Value> {
-    if let Ok(v) = serde_json::from_slice::<Value>(bajty) {
-        return Some(v);
-    }
-    let tekst = std::str::from_utf8(bajty).ok()?;
-    let b = tekst.as_bytes();
-    let mut out = String::with_capacity(tekst.len());
-    let mut i = 0usize;
-    let mut w_napisie = false;
-    let mut po_ukosniku = false;
-    while i < b.len() {
-        let c = tekst[i..].chars().next()?;
-        if w_napisie {
-            out.push(c);
-            if po_ukosniku {
-                po_ukosniku = false;
-            } else if c == '\\' {
-                po_ukosniku = true;
-            } else if c == '"' {
-                w_napisie = false;
-            }
-            i += c.len_utf8();
-            continue;
-        }
-        if c == '"' {
-            w_napisie = true;
-            out.push(c);
-            i += 1;
-            continue;
-        }
-        let reszta = &tekst[i..];
-        let token = if reszta.starts_with("-Infinity") {
-            Some("-Infinity")
-        } else if reszta.starts_with("Infinity") {
-            Some("Infinity")
-        } else if reszta.starts_with("NaN") {
-            Some("NaN")
-        } else {
-            None
-        };
-        if let Some(token) = token {
-            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
-            let koniec = i + token.len();
-            let po_ok =
-                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
-            if przed_ok && po_ok {
-                out.push_str("{\"\\u0000jarvo_niefinit\":true}");
-                i = koniec;
-                continue;
-            }
-        }
-        out.push(c);
-        i += c.len_utf8();
-    }
-    serde_json::from_str(&out).ok()
 }
 
 fn czy_niefinit(v: &Value) -> bool {

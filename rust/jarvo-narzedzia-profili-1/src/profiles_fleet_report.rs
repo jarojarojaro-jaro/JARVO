@@ -6,6 +6,9 @@
 //! `profiles_prosty`, `profiles_raport_strona`). `lekcje` i `poczekalnia` wiązanie PyO3 przekazuje do rzeczywistych
 //! modułów Pythona leniwie. Czekanie na `hermes kanban` i operacje sąsiadów są przerywalne sygnałem Pythona.
 
+use crate::profiles_kopalnia::{cywil_z_dni, dni_z_cywilu};
+pub use crate::profiles_prosty::WynikMain;
+use crate::profiles_prosty::liczba_ujemna;
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ffi::OsString;
@@ -636,14 +639,6 @@ fn kopalnia_zbierz_rust(
         .map_err(BladZaleznosci::from)
 }
 
-/// Wynik `main`: kod wyjścia i tekst na wyjściu albo wyjście argparse.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WynikMain {
-    Zakonczony { kod: i32, wyjscie: String },
-    Pomoc { tekst: String },
-    Blad { tekst: String },
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tryb {
     Daily,
@@ -712,25 +707,6 @@ fn tekst_pomocy(prog: &str) -> String {
 
 fn tekst_bledu(prog: &str, komunikat: String) -> String {
     format!("{}\n{prog}: error: {komunikat}\n", linia_uzycia(prog))
-}
-
-fn liczba_ujemna(s: &str) -> bool {
-    let Some(reszta) = s.strip_prefix('-') else {
-        return false;
-    };
-    if reszta.is_empty() {
-        return false;
-    }
-    if reszta.bytes().all(|b| b.is_ascii_digit()) {
-        return true;
-    }
-    let mut czesci = reszta.split('.');
-    match (czesci.next(), czesci.next(), czesci.next()) {
-        (Some(a), Some(b), None) => {
-            !b.is_empty() && a.bytes().all(|x| x.is_ascii_digit()) && b.bytes().all(|x| x.is_ascii_digit())
-        }
-        _ => false,
-    }
 }
 
 fn wyglada_na_opcje(s: &str) -> bool {
@@ -846,7 +822,7 @@ fn parsuj_argumenty(argv: &[String]) -> Parsowanie {
     Parsowanie::Uruchom(Argumenty { tryb, fixture, now })
 }
 
-fn teraz_zegara() -> f64 {
+pub(crate) fn teraz_zegara() -> f64 {
     match SystemTime::now().duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_secs_f64(),
         Err(e) => -e.duration().as_secs_f64(),
@@ -1970,7 +1946,7 @@ fn przestepny(rok: i32) -> bool {
     (rok % 4 == 0 && rok % 100 != 0) || rok % 400 == 0
 }
 
-fn dni_w_miesiacu(rok: i32, miesiac: u32) -> u32 {
+pub(crate) fn dni_w_miesiacu(rok: i32, miesiac: u32) -> u32 {
     match miesiac {
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         4 | 6 | 9 | 11 => 30,
@@ -1983,30 +1959,6 @@ fn dni_w_miesiacu(rok: i32, miesiac: u32) -> u32 {
         }
         _ => 0,
     }
-}
-
-fn dni_z_cywilu(rok: i32, miesiac: u32, dzien: u32) -> i64 {
-    let y = i64::from(rok) - i64::from(miesiac <= 2);
-    let era = (if y >= 0 { y } else { y - 399 }).div_euclid(400);
-    let yoe = (y - era * 400) as u64;
-    let m = u64::from(miesiac);
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + u64::from(dzien) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe as i64 - 719_468
-}
-
-fn cywil_z_dni(dni: i64) -> (i32, u32, u32) {
-    let z = dni + 719_468;
-    let era = (if z >= 0 { z } else { z - 146_096 }).div_euclid(146_097);
-    let doe = (z - era * 146_097) as u64;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let dzien = doy - (153 * mp + 2) / 5 + 1;
-    let miesiac = if mp < 10 { mp + 3 } else { mp - 9 };
-    let rok = y + i64::from(miesiac <= 2);
-    (rok as i32, miesiac as u32, dzien as u32)
 }
 
 #[cfg(unix)]

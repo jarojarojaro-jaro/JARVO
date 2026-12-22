@@ -29,16 +29,16 @@ use crate::wideo_lib as wl;
 
 static SCHEMAT: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("schematy/montaz.json")).expect("schemat montaz.json"));
-static RE_SILENCE_START: LazyLock<Regex> =
+pub(crate) static RE_SILENCE_START: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"silence_start: (-?[\d.]+)").expect("wzorzec silence_start"));
-static RE_SILENCE_END: LazyLock<Regex> =
+pub(crate) static RE_SILENCE_END: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"silence_end: ([\d.]+)").expect("wzorzec silence_end"));
 static RE_LOUDNORM: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"\{[^{}]*"input_i"[^{}]*\}"#).expect("wzorzec loudnorm"));
 static RE_LM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\(LM (-?\d+) (-?\d+) ").expect("wzorzec LM"));
 static RE_ZDANIE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?]$").expect("wzorzec końca zdania"));
 
-const AAC: [&str; 8] = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart"];
+pub(crate) const AAC: [&str; 8] = ["-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart"];
 
 const ZBLIZENIE: (f64, f64) = (1.1, 1.2);
 
@@ -52,7 +52,7 @@ const STAB_MAX: i64 = 1920;
 const POMIAR_SZER: i64 = 640;
 const ODSTRZ: &str = "unsharp=5:5:0.8:3:3:0.4";
 
-fn ff(e: Blad) -> BladSkryptu {
+pub(crate) fn ff(e: Blad) -> BladSkryptu {
     match e {
         Blad::Komunikat {
             rodzaj: Rodzaj::Runtime,
@@ -90,7 +90,7 @@ fn as_posix(p: &Path) -> String {
     edytor::as_posix(p)
 }
 
-fn utworz_rodzica(path: &Path) -> Result<(), BladSkryptu> {
+pub(crate) fn utworz_rodzica(path: &Path) -> Result<(), BladSkryptu> {
     if let Some(parent) = path.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -178,14 +178,14 @@ fn wypisz_json(d: &Dane) {
     println!("{}", fjson::dumps(&v, false, false, None));
 }
 
-fn tekst_wymagany(pola: &Map<String, Value>, klucz: &str) -> Result<String, BladSkryptu> {
+pub(crate) fn tekst_wymagany(pola: &Map<String, Value>, klucz: &str) -> Result<String, BladSkryptu> {
     pola.get(klucz)
         .and_then(Value::as_str)
         .map(str::to_owned)
         .ok_or_else(|| traceback("KeyError", format!("'{klucz}'")))
 }
 
-fn tekst_opt(pola: &Map<String, Value>, klucz: &str) -> Option<String> {
+pub(crate) fn tekst_opt(pola: &Map<String, Value>, klucz: &str) -> Option<String> {
     pola.get(klucz)
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
@@ -200,7 +200,7 @@ fn flaga(pola: &Map<String, Value>, klucz: &str) -> bool {
     pola.get(klucz).is_some_and(fjson::prawdziwa)
 }
 
-fn ze_sufiksem(p: &Path, sufiks: &str) -> PathBuf {
+pub(crate) fn ze_sufiksem(p: &Path, sufiks: &str) -> PathBuf {
     let nazwa = edytor::nazwa_sciezki(p);
     let obecny = edytor::sufiks_sciezki(p);
     let nowa = if obecny.is_empty() {
@@ -1246,7 +1246,7 @@ pub(crate) fn transcript(src: &Path, outbase: &Path, every: f64) -> Result<Dane,
     Ok(stats)
 }
 
-fn mmss(t: f64) -> String {
+pub(crate) fn mmss(t: f64) -> String {
     let min = (t / 60.0).floor() as i64;
     let sek = t.rem_euclid(60.0);
     format!("{}:{:05.2}", min, sek)

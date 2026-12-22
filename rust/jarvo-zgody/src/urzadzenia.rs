@@ -2,6 +2,8 @@
 //! niszczące polecenia adb, surowe adb ekranu, sterownik ciała PhoneUse z terminala.
 //! Port `zgody/plugin/__init__.py` (c69cbc2b), wiersze 3218-3576. Bez Pythona i PyO3.
 
+use crate::decyzje::tekst_pola;
+pub use crate::decyzje::{KARTA_W_TOKU, WERDYKTY_KART};
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -121,13 +123,6 @@ fn repr_listy(lista: &[String]) -> String {
         .collect::<Vec<_>>()
         .join(", ");
     format!("[{s}]")
-}
-
-fn tekst_pola(args: &Value, pole: &str) -> String {
-    match args.get(pole) {
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => String::new(),
-    }
 }
 
 fn tekst_narzedzia(args: &Value, tool_name: &str) -> String {
@@ -964,11 +959,3 @@ pub fn telefon(tool_name: &str, args: &Value) -> Option<Value> {
         false,
     ))
 }
-
-pub const WERDYKTY_KART: [&str; 4] = [
-    "kanban_complete",
-    "kanban_request_review",
-    "kanban_request_changes",
-    "kanban_block",
-];
-pub const KARTA_W_TOKU: [&str; 2] = ["running", "review"];

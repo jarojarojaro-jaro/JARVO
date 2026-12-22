@@ -400,7 +400,7 @@ pub enum Zdarzenie {
     Data(String),
 }
 
-enum WynikStart {
+pub(crate) enum WynikStart {
     Tag {
         koniec: usize,
         tag: String,
@@ -617,7 +617,7 @@ fn czy_spacja_html(b: u8) -> bool {
     matches!(b, b'\t' | b'\n' | b'\r' | 0x0c | b' ')
 }
 
-fn cdata_dla(tag: &str) -> Option<bool> {
+pub(crate) fn cdata_dla(tag: &str) -> Option<bool> {
     match tag {
         "script" | "style" | "xmp" | "iframe" | "noembed" | "noframes" | "plaintext" => Some(false),
         "title" | "textarea" => Some(true),
@@ -625,7 +625,7 @@ fn cdata_dla(tag: &str) -> Option<bool> {
     }
 }
 
-fn nazwa_endtagu(bufor: &str, start: usize, gt: usize) -> String {
+pub(crate) fn nazwa_endtagu(bufor: &str, start: usize, gt: usize) -> String {
     let b = bufor.as_bytes();
     let mut i = start + 2;
     while i < gt && !czy_spacja_html(b[i]) && b[i] != b'/' && b[i] != b'>' {
@@ -634,7 +634,7 @@ fn nazwa_endtagu(bufor: &str, start: usize, gt: usize) -> String {
     bufor[start + 2..i].to_lowercase()
 }
 
-fn znajdz_koniec_cdata(bufor: &str, pos: usize, tag: &str) -> Option<usize> {
+pub(crate) fn znajdz_koniec_cdata(bufor: &str, pos: usize, tag: &str) -> Option<usize> {
     let b = bufor.as_bytes();
     let tb = tag.as_bytes();
     let mut i = pos;
@@ -656,7 +656,7 @@ fn znajdz_koniec_cdata(bufor: &str, pos: usize, tag: &str) -> Option<usize> {
     None
 }
 
-fn czekaj_na_encje(reszta: &str) -> bool {
+pub(crate) fn czekaj_na_encje(reszta: &str) -> bool {
     let mut poczatek = reszta.len().saturating_sub(34);
     while !reszta.is_char_boundary(poczatek) {
         poczatek -= 1;
@@ -668,7 +668,7 @@ fn czekaj_na_encje(reszta: &str) -> bool {
     !od.chars().any(|c| matches!(c, '\t' | '\n' | '\r' | '\x0c' | ' ' | ';'))
 }
 
-fn znajdz_koniec_komentarza(bufor: &str, pos: usize) -> Option<usize> {
+pub(crate) fn znajdz_koniec_komentarza(bufor: &str, pos: usize) -> Option<usize> {
     let b = bufor.as_bytes();
     let mut i = pos + 4;
     while i + 2 < b.len() {
@@ -1252,7 +1252,7 @@ fn encja(nazwa: &str) -> Option<&'static str> {
         .map(|i| ENCJE_HTML5[i].1)
 }
 
-fn znak_z_kodu(num: u32) -> String {
+pub(crate) fn znak_z_kodu(num: u32) -> String {
     match num {
         0x00 => return "\u{fffd}".to_owned(),
         0x0d => return "\r".to_owned(),
@@ -1307,7 +1307,7 @@ fn znak_z_kodu(num: u32) -> String {
         .unwrap_or_else(|| "\u{fffd}".to_owned())
 }
 
-fn liczba_z_cyfr(cyfry: &str, szesnastkowo: bool) -> Option<u32> {
+pub(crate) fn liczba_z_cyfr(cyfry: &str, szesnastkowo: bool) -> Option<u32> {
     let wartosc = u64::from_str_radix(cyfry, if szesnastkowo { 16 } else { 10 }).ok()?;
     Some(u32::try_from(wartosc).unwrap_or(u32::MAX))
 }
@@ -1783,7 +1783,7 @@ const CP1252: [u16; 128] = [
     0x00FE, 0x00FF,
 ];
 
-const ISO_8859_2: [u16; 128] = [
+pub(crate) const ISO_8859_2: [u16; 128] = [
     0x0080, 0x0081, 0x0082, 0x0083, 0x0084, 0x0085, 0x0086, 0x0087, 0x0088, 0x0089, 0x008A, 0x008B, 0x008C, 0x008D,
     0x008E, 0x008F, 0x0090, 0x0091, 0x0092, 0x0093, 0x0094, 0x0095, 0x0096, 0x0097, 0x0098, 0x0099, 0x009A, 0x009B,
     0x009C, 0x009D, 0x009E, 0x009F, 0x00A0, 0x0104, 0x02D8, 0x0141, 0x00A4, 0x013D, 0x015A, 0x00A7, 0x00A8, 0x0160,

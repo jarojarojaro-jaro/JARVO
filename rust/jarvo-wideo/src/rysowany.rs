@@ -1,5 +1,7 @@
 //! `rysowany.py`: film rysowany (silnikjava, MIT) — style, wzór, nowy katalog sceny, głos lektora, sprawdz, film.
 
+use crate::krytyka::SR;
+use crate::stock::prawda;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write as _;
@@ -40,7 +42,6 @@ static STYLE_RE: LazyLock<Regex> = LazyLock::new(|| {
     .expect("regex stylow")
 });
 
-const SR: i64 = 48000;
 const PRZED: f64 = 0.12;
 const PO: f64 = 0.2;
 const FPS_AUDYTU: i64 = 30;
@@ -268,17 +269,6 @@ fn pole_f64(v: &Value, klucz: &str) -> Result<f64, BladSkryptu> {
         .get(klucz)
         .ok_or_else(|| traceback("KeyError", system::repr_napisu(klucz)))?;
     f64_z(x)
-}
-
-fn prawda(v: Option<&Value>) -> bool {
-    match v {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0),
-        Some(Value::String(s)) => !s.is_empty(),
-        Some(Value::Array(a)) => !a.is_empty(),
-        Some(Value::Object(o)) => !o.is_empty(),
-    }
 }
 
 #[derive(Clone)]
@@ -827,7 +817,7 @@ fn html_wideo(argv: &[String]) -> Result<(), BladSkryptu> {
     Ok(())
 }
 
-fn zmien_rozszerzenie(sciezka: &str, nowe: &str) -> String {
+pub(crate) fn zmien_rozszerzenie(sciezka: &str, nowe: &str) -> String {
     let p = Path::new(sciezka);
     match p.file_stem() {
         Some(s) => {

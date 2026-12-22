@@ -16,6 +16,7 @@
 //! instalacja, uzupełnianie środowiska, sprzątanie obcego Pythona i rozpoznanie programu. Wiązanie `jarvo-py`
 //! dokłada tylko to, co zależy od Pythona: `sys.argv`, `sys.path`, `os.environ`, `runpy`, `subprocess` i `signal`.
 
+pub use crate::bin_floty::SKRYPTY;
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -28,8 +29,6 @@ use jarvo_fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
 use jarvo_fundament::przenosne::nowe_linie;
 use jarvo_fundament::system;
 
-/// Skrypty z infra/bin aktywnej wersji.
-pub const SKRYPTY: [&str; 5] = ["jarvo-tts", "jarvo-stt", "jarvo-klucz", "jarvo-model", "jarvo-ekran"];
 /// Programy z instalacji wołane z tymi samymi argumentami.
 pub const PROGRAMY: [&str; 2] = ["python3", "tesseract"];
 /// Tyle katalogów w górę szukamy current.json.

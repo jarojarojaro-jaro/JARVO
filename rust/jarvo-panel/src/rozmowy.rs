@@ -6,6 +6,9 @@
 //! gdy `JARVO_PANEL_OBSERWATOR` nie jest `1`. Rodzic dokłada prefiks, klucz panelu i globalny CSRF
 //! zapisu; tu jest odczyt tylko z tej strony i nagłówek `x-jarvo-silnik`.
 
+use crate::aplikacja::{fleet_file, parametr, pary_zapytania, watek_krotki};
+use crate::przebiegi::{BRAK_PRACY_EN, BRAK_PRACY_PL};
+use crate::zapisy::{BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, SILNIK_EN, SILNIK_PL};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -27,12 +30,6 @@ use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy};
 use percent_encoding::percent_decode_str;
 use serde_json::{Map, Value, json};
 
-const SILNIK_PL: &str = "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";
-const SILNIK_EN: &str = "The conversation engine is not running: reload the page or check Settings › Status.";
-const BRAK_ROZMOWY_PL: &str = "Nie ma takiej rozmowy.";
-const BRAK_ROZMOWY_EN: &str = "No such conversation.";
-const BRAK_PRACY_PL: &str = "Nie ma takiej pracy.";
-const BRAK_PRACY_EN: &str = "No such run.";
 const ZLY_FILTR_PL: &str = "Nieznany filtr.";
 const ZLY_FILTR_EN: &str = "Unknown filter.";
 const ZLY_KURSOR_PL: &str = "Zły kursor listy.";
@@ -98,14 +95,6 @@ impl hq_rozmowy::Otoczenie for System {
     fn czy_integrity(&self, blad: &BladSqlite) -> bool {
         blad.czy_integralnosc()
     }
-}
-
-/// `plugin_api.FLEET_FILE`: `fleet.json` leży w katalogu wtyczki panelu (`<dane>/plugins/jarvo-hq/dashboard`).
-fn fleet_file(home: &Path) -> PathBuf {
-    home.join("plugins")
-        .join("jarvo-hq")
-        .join("dashboard")
-        .join("fleet.json")
 }
 
 fn katalog_jarvo(home: &Path) -> PathBuf {
@@ -219,23 +208,6 @@ fn sprawdz_silnik(naglowki: &HeaderMap) -> Option<Response> {
     None
 }
 
-fn pary_zapytania(query: Option<&str>) -> Vec<(String, String)> {
-    match query {
-        Some(q) => url::form_urlencoded::parse(q.as_bytes())
-            .map(|(k, v)| (k.into_owned(), v.into_owned()))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-/// FastAPI/Starlette: powtórzony parametr skalarny ma ostatnią wartość, `+` to spacja.
-fn parametr<'a>(pary: &'a [(String, String)], nazwa: &str) -> Option<&'a str> {
-    pary.iter()
-        .rev()
-        .find(|(k, _)| k.as_str() == nazwa)
-        .map(|(_, v)| v.as_str())
-}
-
 fn blad_pydantic(typ: &str, komunikat: &str, wartosc: &str) -> Response {
     let mut element = Map::new();
     element.insert("type".to_owned(), Value::String(typ.to_owned()));
@@ -280,31 +252,6 @@ fn kursor_tekst(kursor: Option<hq_rozmowy::KursorListy>) -> Value {
             Value::String(format!("{przedrostek}{}:{id}", hq_rozmowy::repr_float(ts)))
         }
     }
-}
-
-/// `przebiegi.watek_krotki`: pozycja listy wątków z wiersza `Rozmowy.watek`.
-fn watek_krotki(w: &Map<String, Value>) -> Map<String, Value> {
-    let mut out = Map::new();
-    for k in [
-        "id",
-        "tytul",
-        "przypiety",
-        "archiwum",
-        "usuniety_at",
-        "rodzaj",
-        "kanal",
-        "czlonkowie",
-        "ostatni_agenci",
-        "aktywnosc_at",
-        "nieprzeczytane",
-        "status",
-        "podglad",
-        "koordynator",
-        "czat",
-    ] {
-        out.insert(k.to_owned(), w.get(k).cloned().unwrap_or(Value::Null));
-    }
-    out
 }
 
 /// `watek_pelny`: WatekKrotki + członkowie z sesjami, aktywne przebiegi, nieudane do ponowienia i karty.

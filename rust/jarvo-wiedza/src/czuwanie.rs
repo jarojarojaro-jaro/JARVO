@@ -4,6 +4,7 @@
 //! (wiersze 1793-2246) z wyroczni c69cbc2b. Bazy Hermesa nie są otwierane przez `rusqlite`: odczyty
 //! idą przez przekazany styk `hermes(nazwa, argumenty)` (zasada 15).
 
+pub use crate::narzedzia::{ODMOWA_CZATU, ZAPISY_CZATU};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fmt;
@@ -66,16 +67,6 @@ pub const WOLNE_W_SKARBCU: [&str; 7] = [
     "user/USER.md",
     "briefy/",
 ];
-pub const ZAPISY_CZATU: [&str; 6] = [
-    "memory",
-    "wiedza_zapisz",
-    "wiedza_orzeczenie",
-    "cronjob_manage",
-    "kanban_create",
-    "skill_manage",
-];
-pub const ODMOWA_CZATU: &str = "To zwykła rozmowa właściciela: nic z niej nie zapisujesz (pamięć, skarbiec, orzeczenia, skille, przypomnienia, rutyny ani zadania na później). Odpowiedz w rozmowie bez zapisu.";
-
 pub const NARZEDZIA_EKRANU: [&str; 2] = ["computer_use", "komputer"];
 pub const NARZEDZIA_TELEFONU: &str = "mcp__phone__";
 

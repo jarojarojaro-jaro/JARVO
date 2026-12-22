@@ -1,6 +1,7 @@
 //! Strażnik kluczy zgód: odczyty, kopie i wysyłka miejsc poufnych.
 //! Port `zgody/plugin/__init__.py` (c69cbc2b), wiersze 4067-4743. Bez Pythona i PyO3.
 
+pub use crate::kasowanie::{MAX_ZAGNIEZDZEN, POWLOKI};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -184,8 +185,6 @@ pub static KL_OBCY_CZYTA: LazyLock<Regex> =
 pub const WZOR_KL_LITERAL: &str = r#"(['"`])([^'"`\n]{1,300}?)\1"#;
 
 // Stałe powłoki z sekcji kasowania (wiersze 1885-1889); do połączenia z `crate::kasowanie`.
-pub const MAX_ZAGNIEZDZEN: usize = 4;
-pub const POWLOKI: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "yash"];
 pub static PYTHON: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?:python|pypy|py)(?:\d+(?:\.\d+)*)?w?(?:\n)?\z").expect("wzór Pythona"));
 const JEZYKI_NODE: &[&str] = &["-e", "--eval", "-p", "--print"];

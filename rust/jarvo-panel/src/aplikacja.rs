@@ -40,19 +40,19 @@ use regex::Regex;
 use serde_json::{Map, Value};
 use serde_yaml::Value as Yaml;
 
-const BRAMA_MLODA_S: f64 = 120.0;
-const BRAMA_PO_OK_S: f64 = 60.0;
+pub(crate) const BRAMA_MLODA_S: f64 = 120.0;
+pub(crate) const BRAMA_PO_OK_S: f64 = 60.0;
 const MODEL_CACHE_S: f64 = 30.0;
 const BRAMA_CACHE_S: f64 = 3.0;
-const HISTORIA_WATKI: i64 = 5;
+pub(crate) const HISTORIA_WATKI: i64 = 5;
 const HISTORIA_DNI: i64 = 7;
-const HISTORIA_CACHE_S: f64 = 600.0;
+pub(crate) const HISTORIA_CACHE_S: f64 = 600.0;
 const FIRMA_MAKS: usize = 60;
-const IMIE_MAKS: usize = 40;
+pub(crate) const IMIE_MAKS: usize = 40;
 const POZNANIE_POLE_MAKS: usize = 120;
 const POZNANIE_LINK_MAKS: usize = 200;
 const POZNANIE_LISTA_MAKS: usize = 6;
-const CIALO_MAKS: usize = 64_000;
+pub(crate) const CIALO_MAKS: usize = 64_000;
 const CIALO_PIERWSZEJ_MAKS: usize = 256;
 const UPLOAD_MAX: i64 = 52_428_800;
 const ZALACZNIKI_MAKS: i64 = 8;
@@ -62,7 +62,7 @@ const PODPOWIEDZ_MAKS: usize = 96;
 const DEZYCJE_CACHE_S: f64 = 5.0;
 const ZASOBY_WSZYSTKIE: &str = "app-rdzen-";
 
-const KLUCZE_DOSTAWCOW: [(&str, &[&str]); 8] = [
+pub(crate) const KLUCZE_DOSTAWCOW: [(&str, &[&str]); 8] = [
     ("openrouter", &["OPENROUTER_API_KEY"]),
     ("commandcode", &["COMMANDCODE_API_KEY"]),
     ("commandcode-anthropic", &["COMMANDCODE_API_KEY"]),
@@ -72,7 +72,7 @@ const KLUCZE_DOSTAWCOW: [(&str, &[&str]); 8] = [
     ("deepseek", &["DEEPSEEK_API_KEY"]),
     ("xai", &["XAI_API_KEY"]),
 ];
-const OAUTH_ZNANI: [&str; 7] = [
+pub(crate) const OAUTH_ZNANI: [&str; 7] = [
     "openai-codex",
     "nous",
     "xai-oauth",
@@ -150,10 +150,10 @@ const PIERWSZA_PROSBA: &str = concat!(
     "a po wynikach podsumuj 3 najważniejsze ruchy na ten tydzień."
 );
 
-const ZLY_TYP_PL: &str = "Treść musi być w JSON.";
-const ZLY_TYP_EN: &str = "The body must be JSON.";
-const ZA_DUZE_PL: &str = "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.";
-const ZA_DUZE_EN: &str = "The message is too large: send smaller or fewer images.";
+pub(crate) const ZLY_TYP_PL: &str = "Treść musi być w JSON.";
+pub(crate) const ZLY_TYP_EN: &str = "The body must be JSON.";
+pub(crate) const ZA_DUZE_PL: &str = "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.";
+pub(crate) const ZA_DUZE_EN: &str = "The message is too large: send smaller or fewer images.";
 const NIEZNANA_PL: &str = "Nie ma takiej podpowiedzi.";
 const NIEZNANA_EN: &str = "No such suggestion.";
 const ZLE_MIEJSCE_PL: &str = "Nieznane miejsce podpowiedzi.";
@@ -175,7 +175,7 @@ static REAKCJA_KLUCZ_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_:.-]{1,96}$").expect("wzór klucza reakcji"));
 static FIRMA_SPLIT_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&wzor_py(r"\s*(?:→|->|\||;)\s*")).expect("wzór podziału firmy"));
-static NAZWA_SIECI_RE: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static NAZWA_SIECI_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\A[a-z0-9]([a-z0-9-]{0,62})(\.[a-z0-9]([a-z0-9-]{0,62}))*\z").expect("wzór nazwy MagicDNS")
 });
 static ID_RUTYNY_RE: LazyLock<Regex> =
@@ -245,10 +245,10 @@ struct StanGotowosci {
 }
 
 #[derive(Debug)]
-struct StatusHermesa {
-    sposob: String,
-    polaczony: bool,
-    zmienne: Vec<String>,
+pub(crate) struct StatusHermesa {
+    pub(crate) sposob: String,
+    pub(crate) polaczony: bool,
+    pub(crate) zmienne: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -358,7 +358,7 @@ fn api_base_z_otoczenia() -> String {
     }
 }
 
-fn fleet_file(home: &Path) -> PathBuf {
+pub(crate) fn fleet_file(home: &Path) -> PathBuf {
     home.join("plugins")
         .join("jarvo-hq")
         .join("dashboard")
@@ -397,7 +397,7 @@ fn wersja_paczki(home: &Path) -> String {
     mapa.get("version").and_then(Value::as_str).unwrap_or("").to_owned()
 }
 
-fn naglowek_latin1(naglowki: &HeaderMap, nazwa: &str) -> String {
+pub(crate) fn naglowek_latin1(naglowki: &HeaderMap, nazwa: &str) -> String {
     match naglowki.get(nazwa) {
         None => String::new(),
         Some(v) => match v.to_str() {
@@ -1030,7 +1030,7 @@ fn status_watku(
     Ok(())
 }
 
-fn watek_krotki(w: &Map<String, Value>) -> Map<String, Value> {
+pub(crate) fn watek_krotki(w: &Map<String, Value>) -> Map<String, Value> {
     let mut out = Map::new();
     for k in [
         "id",
@@ -1666,7 +1666,7 @@ fn _pole(tekst: &str, etykieta: &str) -> Option<String> {
     None
 }
 
-fn _czysty(s: &str, maks: usize) -> String {
+pub(crate) fn _czysty(s: &str, maks: usize) -> String {
     let wyczyszczone: String = s
         .chars()
         .filter(|c| {
@@ -1948,7 +1948,7 @@ fn zapisz_pierwsza_sesja(sciezka: &Path, watek_id: &str, at: f64) -> io::Result<
     zapisz_i_zastap(&tmp, sciezka, tekst.as_bytes())
 }
 
-fn wiek_bramy(home: &Path, teraz: f64) -> Option<f64> {
+pub(crate) fn wiek_bramy(home: &Path, teraz: f64) -> Option<f64> {
     let p = home.join("gateway-starts.log");
     let mut plik = fs::File::open(&p).ok()?;
     let dlugosc = plik.seek(SeekFrom::End(0)).ok()?;
@@ -1973,7 +1973,7 @@ fn brama_mloda(home: &Path, teraz: f64) -> bool {
     wiek_bramy(home, teraz).is_some_and(|w| w < BRAMA_MLODA_S)
 }
 
-fn stan_bramy_wstaje(home: &Path, teraz: f64) -> bool {
+pub(crate) fn stan_bramy_wstaje(home: &Path, teraz: f64) -> bool {
     let p = home.join("gateway_state.json");
     let Ok(meta) = fs::metadata(&p) else {
         return false;
@@ -2006,7 +2006,7 @@ fn stan_bramy_wstaje(home: &Path, teraz: f64) -> bool {
     d.get("desired_state").and_then(Value::as_str) == Some("running") && (-5.0..BRAMA_MLODA_S).contains(&wiek)
 }
 
-fn zdrowie_bramy(api_base: &str) -> bool {
+pub(crate) fn zdrowie_bramy(api_base: &str) -> bool {
     let adres = format!("{}/health", api_base.trim_end_matches('/'));
     let Ok(url) = url::Url::parse(&adres) else {
         return false;
@@ -2200,7 +2200,7 @@ fn stan_modelu(profil: &Path) -> Value {
     Value::Object(out)
 }
 
-fn klucze_dostawcy(d: &str) -> &'static [&'static str] {
+pub(crate) fn klucze_dostawcy(d: &str) -> &'static [&'static str] {
     for (nazwa, zmienne) in KLUCZE_DOSTAWCOW {
         if nazwa == d {
             return zmienne;
@@ -2224,7 +2224,7 @@ fn dostawca(profil: &Path) -> (String, String) {
     (provider, base_url)
 }
 
-fn config_yaml(profil: &Path) -> Yaml {
+pub(crate) fn config_yaml(profil: &Path) -> Yaml {
     let Ok(tekst) = przenosne::czytaj_tekst(&profil.join("config.yaml"), Kodowanie::Utf8, 1) else {
         return Yaml::Null;
     };
@@ -2234,7 +2234,7 @@ fn config_yaml(profil: &Path) -> Yaml {
     }
 }
 
-fn yaml_get<'a>(v: &'a Yaml, klucz: &str) -> Option<&'a Yaml> {
+pub(crate) fn yaml_get<'a>(v: &'a Yaml, klucz: &str) -> Option<&'a Yaml> {
     let Yaml::Mapping(m) = v else {
         return None;
     };
@@ -2244,7 +2244,7 @@ fn yaml_get<'a>(v: &'a Yaml, klucz: &str) -> Option<&'a Yaml> {
     })
 }
 
-fn yaml_prawdziwa(v: &Yaml) -> bool {
+pub(crate) fn yaml_prawdziwa(v: &Yaml) -> bool {
     match v {
         Yaml::Null => false,
         Yaml::Bool(b) => *b,
@@ -2256,7 +2256,7 @@ fn yaml_prawdziwa(v: &Yaml) -> bool {
     }
 }
 
-fn yaml_str_or_empty(v: &Yaml) -> String {
+pub(crate) fn yaml_str_or_empty(v: &Yaml) -> String {
     if !yaml_prawdziwa(v) {
         return String::new();
     }
@@ -2317,7 +2317,7 @@ fn yaml_repr(v: &Yaml) -> String {
     }
 }
 
-fn zmienna_obecna(profil: &Path, nazwy: &[String]) -> bool {
+pub(crate) fn zmienna_obecna(profil: &Path, nazwy: &[String]) -> bool {
     let nazwy: Vec<&str> = nazwy.iter().filter(|n| !n.is_empty()).map(|n| n.as_str()).collect();
     for n in &nazwy {
         if let Ok(v) = std::env::var(*n)
@@ -2368,7 +2368,7 @@ fn pid_reakcji(sciezka: &str) -> Option<String> {
     if pid.contains('/') { None } else { Some(pid) }
 }
 
-fn pary_zapytania(query: Option<&str>) -> Vec<(String, String)> {
+pub(crate) fn pary_zapytania(query: Option<&str>) -> Vec<(String, String)> {
     match query {
         Some(q) => url::form_urlencoded::parse(q.as_bytes())
             .map(|(k, v)| (k.into_owned(), v.into_owned()))
@@ -2377,7 +2377,7 @@ fn pary_zapytania(query: Option<&str>) -> Vec<(String, String)> {
     }
 }
 
-fn parametr<'a>(pary: &'a [(String, String)], nazwa: &str) -> Option<&'a str> {
+pub(crate) fn parametr<'a>(pary: &'a [(String, String)], nazwa: &str) -> Option<&'a str> {
     pary.iter()
         .rev()
         .find(|(k, _)| k.as_str() == nazwa)
@@ -2392,7 +2392,7 @@ fn blad_wewnetrzny() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
 }
 
-fn bez_tresci() -> Response {
+pub(crate) fn bez_tresci() -> Response {
     let mut odp = Response::new(Body::empty());
     *odp.status_mut() = StatusCode::NO_CONTENT;
     odp
@@ -2451,7 +2451,7 @@ async fn czytaj_cialo<T>(
     waliduj(&wartosc).map_err(|pole| blad_zle_dane(&pole))
 }
 
-fn parsuj_json(bajty: &[u8]) -> Option<Value> {
+pub(crate) fn parsuj_json(bajty: &[u8]) -> Option<Value> {
     if let Ok(v) = serde_json::from_slice::<Value>(bajty) {
         return Some(v);
     }
@@ -2508,12 +2508,12 @@ fn parsuj_json(bajty: &[u8]) -> Option<Value> {
     serde_json::from_str(&out).ok()
 }
 
-fn czy_niefinit(v: &Value) -> bool {
+pub(crate) fn czy_niefinit(v: &Value) -> bool {
     v.as_object()
         .is_some_and(|m| m.len() == 1 && m.get("\u{0}jarvo_niefinit").is_some_and(|x| x.as_bool() == Some(true)))
 }
 
-fn pole_z(prefiks: &str, nazwa: &str) -> String {
+pub(crate) fn pole_z(prefiks: &str, nazwa: &str) -> String {
     if prefiks.is_empty() {
         nazwa.to_owned()
     } else {
@@ -2651,7 +2651,7 @@ fn waliduj_pierwsza(v: &Value) -> Result<PierwszaDane, String> {
     Ok(PierwszaDane { jezyk })
 }
 
-fn poprawny_int(s: &str) -> bool {
+pub(crate) fn poprawny_int(s: &str) -> bool {
     let s = system::py_strip(s);
     let mut znaki = s.chars().peekable();
     if matches!(znaki.peek().copied(), Some('+') | Some('-')) {
@@ -2675,7 +2675,7 @@ fn poprawny_int(s: &str) -> bool {
     jakakolwiek && ostatnia_cyfra
 }
 
-fn dlugosc_ciala(s: &str) -> i128 {
+pub(crate) fn dlugosc_ciala(s: &str) -> i128 {
     if s.is_empty() {
         return 0;
     }

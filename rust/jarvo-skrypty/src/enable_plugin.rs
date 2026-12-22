@@ -4,6 +4,8 @@
 //! Logika jest w `jarvo_install_fleet::operacje::enable_plugin`. Ten moduł wypisuje te same teksty na stdout
 //! i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `enable_plugin.py`.
 
+use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};
+use crate::profile_model::{nazwa_wyjatku, wypisz_linie};
 use std::ffi::OsStr;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -12,40 +14,6 @@ use jarvo_install_fleet::operacje;
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_fundament::system;
-
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
-fn nazwa_wyjatku(blad: &Blad) -> String {
-    match blad {
-        Blad::System { zrodlo, .. } => match zrodlo.kind() {
-            io::ErrorKind::NotFound => "FileNotFoundError".to_owned(),
-            io::ErrorKind::PermissionDenied => "PermissionError".to_owned(),
-            io::ErrorKind::AlreadyExists => "FileExistsError".to_owned(),
-            io::ErrorKind::WouldBlock => "BlockingIOError".to_owned(),
-            io::ErrorKind::IsADirectory => "IsADirectoryError".to_owned(),
-            io::ErrorKind::NotADirectory => "NotADirectoryError".to_owned(),
-            _ => nazwa_wyjatku_rdzenia(blad),
-        },
-        Blad::Json { .. } => "json.decoder.JSONDecodeError".to_owned(),
-        _ => nazwa_wyjatku_rdzenia(blad),
-    }
-}
 
 fn wypisz_traceback(blad: &Blad) -> i32 {
     match blad {
@@ -78,12 +46,6 @@ fn blad_indeksu() -> i32 {
 
 fn sciezka(arg: &str) -> PathBuf {
     system::pathlib(OsStr::new(arg))
-}
-
-fn wypisz_linie(linie: &[String]) {
-    for linia in linie {
-        wypisz_stdout(&format!("{linia}\n"));
-    }
 }
 
 #[cfg(unix)]

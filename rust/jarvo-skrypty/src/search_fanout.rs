@@ -3,6 +3,7 @@
 //! Natywny program nie ma interpretera Pythona ani paczki `ddgs`, więc — tak jak oryginał bez tej
 //! paczki — po sparsowaniu argumentów wypisuje JSON z radą `web_search` i zwraca kod 2.
 
+use crate::sources::{akcja_opcji, akcja_pomocy};
 use std::io::{self, Write};
 
 use serde_json::{Map, Value, json};
@@ -21,51 +22,6 @@ Wyszukiwarka (docs/NATYWNIE.md U01, decyzja I14 „najlepsza dostępna”):
 - bez paczki ddgs: kod 2 i rada, żeby szukać narzędziem web_search (Hermes sam wybiera najlepszą dostępną wyszukiwarkę).
 Wynik: {"query", "wyszukiwarka", "results": [...], "errors": [...]}.
 "#;
-
-fn akcja_pomocy() -> Value {
-    akcja_opcji(
-        &["-h", "--help"],
-        "help",
-        "_HelpAction",
-        "str",
-        None,
-        Value::String("==SUPPRESS==".to_owned()),
-        Some("show this help message and exit"),
-    )
-}
-
-fn akcja_opcji(
-    flagi: &[&str],
-    dest: &str,
-    akcja: &str,
-    typ: &str,
-    wybory: Option<&[&str]>,
-    domyslna: Value,
-    pomoc: Option<&str>,
-) -> Value {
-    let nargs = if matches!(akcja, "_StoreTrueAction" | "_HelpAction") {
-        Value::String("0".to_owned())
-    } else {
-        Value::Null
-    };
-    let wybory_val = match wybory {
-        Some(lista) => json!(lista),
-        None => Value::Null,
-    };
-    json!({
-        "flagi": flagi,
-        "dest": dest,
-        "nargs": nargs,
-        "metavar": null,
-        "wybory": wybory_val,
-        "wymagane": false,
-        "pomoc": pomoc,
-        "dzieci": [],
-        "akcja": akcja,
-        "typ": typ,
-        "domyslna": domyslna
-    })
-}
 
 fn schemat_argumentow() -> Value {
     json!({

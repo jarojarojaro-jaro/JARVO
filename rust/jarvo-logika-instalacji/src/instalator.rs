@@ -6,6 +6,7 @@
 //! `jarvo/modele.py`, `jarvo/nadzorca.py`, `jarvo/przy_uzyciu.py`, `jarvo/zmiany_hosta.py` i pozostałe). Logika,
 //! komunikaty, kolejność kroków, bilans miejsca i przebieg instalacji zostają tutaj.
 
+pub use crate::nadzorca::PORT_PANELU;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -36,7 +37,6 @@ use jarvo_fundament::system;
 pub const WINDOWS: bool = sciezki::WINDOWS;
 pub const MACOS: bool = sciezki::MACOS;
 
-pub const PORT_PANELU: i64 = 9119;
 pub const PORT_API: i64 = 8642;
 pub const SCIEZKA_PANELU: &str = "/";
 pub const ZNACZNIK: &str = "Jarvo natywnie (jarvo instaluj)";

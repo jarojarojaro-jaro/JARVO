@@ -1,6 +1,7 @@
 //! Ścieżki zgód: realpath, klucze porównań, miejsca decyzji i werdykt jednej ścieżki.
 //! Port `zgody/plugin/__init__.py` (c69cbc2b), wiersze 599-871.
 
+pub use crate::powloka::{HERMES_CZEKA, KOD_FLOTY, KOD_FLOTY_PROFILU, MACOS, NAZWA_KONFIGU, WINDOWS, ZLECENIE_FLOTY};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
@@ -8,11 +9,6 @@ use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, zlacz,
 use jarvo_fundament::system;
 use jarvo_logika_instalacji::zmiany_hosta::casefold;
 use unicode_normalization::UnicodeNormalization;
-
-/// Ten kod działa na Windows.
-pub const WINDOWS: bool = cfg!(windows);
-/// Ten kod działa na macOS.
-pub const MACOS: bool = cfg!(target_os = "macos");
 
 pub const CHRONIONE_KATALOGI: [&str; 5] = [".git", ".vscode", ".idea", ".claude", ".hermes"];
 pub const CHRONIONE_PLIKI: [&str; 12] = [
@@ -30,7 +26,6 @@ pub const CHRONIONE_PLIKI: [&str; 12] = [
     ".envrc",
 ];
 pub const PLIKI_INSTRUKCJI: [&str; 4] = ["agents.md", "claude.md", "soul.md", ".cursorrules"];
-pub const NAZWA_KONFIGU: &str = "config.yaml";
 pub const ROBOCZE_PROFILU: [&str; 7] = [
     "cache",
     "home",
@@ -40,17 +35,6 @@ pub const ROBOCZE_PROFILU: [&str; 7] = [
     "audio_cache",
     "image_cache",
 ];
-pub const KOD_FLOTY_PROFILU: [(&str, &str); 6] = [
-    ("skills", "zainstalowane skille"),
-    ("plugins", "wtyczki"),
-    ("hooks", "haki bramy"),
-    ("scripts", "skrypty floty"),
-    ("SOUL.md", "instrukcja agenta"),
-    ("mcp.json", "serwery MCP"),
-];
-pub const ZLECENIE_FLOTY: &str = "DLA-CLAUDE.md";
-pub const KOD_FLOTY: &str = "kod floty";
-pub const HERMES_CZEKA: &str = "zapis, o który Hermes pyta człowieka";
 pub const URZADZENIA_PUSTE: [&str; 6] = [
     "/dev/null",
     "/dev/stdout",

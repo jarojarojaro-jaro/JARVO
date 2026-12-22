@@ -88,8 +88,8 @@ pub const WSP_VENVU: f64 = 4.5;
 /// Cache uv w stosunku do venvu.
 pub const WSP_CACHE: f64 = 0.8;
 
-const UV_ZOSTAJE: [&str; 2] = ["UV_NATIVE_TLS", "UV_HTTP_TIMEOUT"];
-const BEZ_CWD: &str = "NoDefaultCurrentDirectoryInExePath";
+pub const UV_ZOSTAJE: [&str; 2] = ["UV_NATIVE_TLS", "UV_HTTP_TIMEOUT"];
+pub const BEZ_CWD: &str = "NoDefaultCurrentDirectoryInExePath";
 /// Domyślny kod próby interpretera (`sprawdz`).
 pub const KOD_SPRAWDZENIA: &str = "import sys; print(sys.version.split()[0])";
 

@@ -4,29 +4,13 @@
 //! (`PolaczenieSSH`) jest w rdzeniu. Tutaj tylko wypisanie tych samych tekstów na stdout
 //! i stderr oraz kod wyjścia jak `sys.exit(main())` w Pythonie.
 
+use crate::zrodlo::{pisz_strumien};
 use std::io::{self, Write};
 
 use jarvo_fundament::blad::Blad;
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_narzedzia::profiles_wgraj as rdzen;
-
-fn pisz_strumien(blad: bool, tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    if blad {
-        let stderr = io::stderr();
-        let mut out = stderr.lock();
-        let _ = out.write_all(tekst.as_bytes());
-        let _ = out.flush();
-    } else {
-        let stdout = io::stdout();
-        let mut out = stdout.lock();
-        let _ = out.write_all(tekst.as_bytes());
-        let _ = out.flush();
-    }
-}
 
 fn wypisz_blad(blad: &Blad) {
     pisz_strumien(

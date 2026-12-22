@@ -33,7 +33,7 @@ pub(super) const GLOSY: [&str; 8] = [
 ];
 pub(super) const GLOSY_LOKALNE: [&str; 3] = ["pl-PL-Matcha-Meski", "pl-PL-Matcha-Damski", "en-US-Paradee"];
 pub(super) const LEKTOR_MAX: usize = 3000;
-pub(super) const MAX_DURATION: f64 = 3.0 * 3600.0;
+pub const MAX_DURATION: f64 = 3.0 * 3600.0;
 pub(super) const GLOS: [&str; 3] = ["lekki", "sredni", "mocny"];
 pub(super) const GLOS_ZAPAS: f64 = 1.0;
 pub(super) const GLOS_OPOZNIENIE: f64 = 0.025;

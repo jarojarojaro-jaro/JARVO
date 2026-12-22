@@ -3,6 +3,7 @@
 //! siatki czasu, odczyt klatek z ffmpeg, pamięć `<nagranie>.twarze.json` i podkomendy `model`, `wykryj`, `usta`,
 //! `ocen`, `tor`.
 
+use crate::montaz::tekst_wymagany;
 use std::cmp::Ordering;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -75,7 +76,7 @@ fn blad_detektora(e: yunet::BladDetektora) -> BladSkryptu {
     }
 }
 
-fn blad_cmd(args: &[String], kod: i32) -> BladSkryptu {
+pub(crate) fn blad_cmd(args: &[String], kod: i32) -> BladSkryptu {
     let lista: Vec<String> = args.iter().map(|a| system::repr_napisu(a)).collect();
     traceback(
         "subprocess.CalledProcessError",
@@ -94,13 +95,6 @@ fn float_str(s: &str) -> Result<f64, BladSkryptu> {
             format!("could not convert string to float: {}", system::repr_napisu(s)),
         )
     })
-}
-
-fn tekst_wymagany(pola: &Map<String, Value>, klucz: &str) -> Result<String, BladSkryptu> {
-    pola.get(klucz)
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-        .ok_or_else(|| traceback("KeyError", format!("'{klucz}'")))
 }
 
 fn face_at(f: &[f64], i: usize) -> f64 {

@@ -3,6 +3,7 @@
 //! Port 1:1 potrzebnych funkcji `profiles/jarvo-wideo/scripts/stock.py`: `search`, `download`, `lookup`,
 //! `pick_file`, `score`, cache zapytań 24 h i plików, metadane z licencją. Bez Pythona i PyO3.
 
+use crate::montaz::ze_sufiksem;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -83,17 +84,6 @@ fn wartosc_f64(v: Option<&Value>) -> f64 {
         .or_else(|| v.as_i64().map(|x| x as f64))
         .or_else(|| v.as_u64().map(|x| x as f64))
         .unwrap_or(0.0)
-}
-
-fn ze_sufiksem(p: &Path, sufiks: &str) -> PathBuf {
-    let nazwa = edytor::nazwa_sciezki(p);
-    let obecny = edytor::sufiks_sciezki(p);
-    let nowa = if obecny.is_empty() {
-        format!("{nazwa}{sufiks}")
-    } else {
-        format!("{}{}", &nazwa[..nazwa.len() - obecny.len()], sufiks)
-    };
-    edytor::z_nazwa(p, &nowa)
 }
 
 fn czytaj_tekst(p: &Path) -> Result<String, BladSkryptu> {

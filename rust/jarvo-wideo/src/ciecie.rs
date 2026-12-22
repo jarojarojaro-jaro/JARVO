@@ -1,6 +1,7 @@
 //! `ciecie.py`: cięcie nagrania mowy jako lista decyzji (edl.json) — cisza, duble, wtrącenia, edycja przez tekst,
 //! złożenie, projekt edytora i kontrola. Bez Pythona i PyO3.
 
+use crate::montaz::{mmss, tekst_opt, tekst_wymagany, utworz_rodzica};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -183,20 +184,6 @@ fn float_value(v: &Value) -> Result<f64, BladSkryptu> {
     fjson::float_json(v).map_err(BladSkryptu::from)
 }
 
-fn tekst_wymagany(pola: &Map<String, Value>, klucz: &str) -> Result<String, BladSkryptu> {
-    pola.get(klucz)
-        .and_then(Value::as_str)
-        .map(str::to_owned)
-        .ok_or_else(|| traceback("KeyError", format!("'{klucz}'")))
-}
-
-fn tekst_opt(pola: &Map<String, Value>, klucz: &str) -> Option<String> {
-    pola.get(klucz)
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-}
-
 fn flaga(pola: &Map<String, Value>, klucz: &str) -> bool {
     pola.get(klucz).is_some_and(fjson::prawdziwa)
 }
@@ -224,15 +211,6 @@ fn klucz_prefix(klucz: &str, nazwa: &str) -> bool {
     klucz.len() >= 3 && nazwa.starts_with(klucz)
 }
 
-fn utworz_rodzica(path: &Path) -> Result<(), BladSkryptu> {
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent).map_err(|e| BladSkryptu::from(Blad::systemu(e, parent)))?;
-    }
-    Ok(())
-}
-
 fn zapisz_tekst_jak_write_text(path: &Path, tekst: &str) -> Result<(), BladSkryptu> {
     let tresc = if cfg!(windows) {
         std::borrow::Cow::Owned(tekst.replace('\n', "\r\n"))
@@ -240,12 +218,6 @@ fn zapisz_tekst_jak_write_text(path: &Path, tekst: &str) -> Result<(), BladSkryp
         std::borrow::Cow::Borrowed(tekst)
     };
     fs::write(path, tresc.as_bytes()).map_err(|e| BladSkryptu::from(Blad::systemu(e, path)))
-}
-
-fn mmss(t: f64) -> String {
-    let min = (t / 60.0).floor() as i64;
-    let sek = t.rem_euclid(60.0);
-    format!("{}:{:05.2}", min, sek)
 }
 
 fn wypisz(d: &Dane, t0: Instant) {

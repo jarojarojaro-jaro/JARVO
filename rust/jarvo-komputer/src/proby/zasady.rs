@@ -2,6 +2,7 @@
 //! Cała logika zasad jest w `crate::zasady`, `jarvo_logika_komputera::infra_zasady`, `crate::sterownik` i `crate::wejscie`;
 //! ten plik tylko przekazuje wywołania i dane wstrzyknięte w teście.
 
+use crate::proby::profil::Blad;
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
@@ -18,8 +19,6 @@ use serde_json::{Map, Value, json};
 use crate::sterownik::{PASEK, Sterownik, adres_z_paska, rola_zasad};
 use crate::wejscie::{KluczEkranu, KontekstCDP, WLASNE, Wejscie};
 use crate::zasady;
-
-type Blad = (String, String);
 
 struct Most {
     zapis: Mutex<()>,
@@ -153,7 +152,7 @@ impl Stan {
     }
 }
 
-fn liczba_u64(wiadomosc: &Value, klucz: &str) -> Result<u64, Blad> {
+pub(crate) fn liczba_u64(wiadomosc: &Value, klucz: &str) -> Result<u64, Blad> {
     wiadomosc
         .get(klucz)
         .and_then(Value::as_u64)
@@ -178,7 +177,7 @@ fn sesja_z_id(stan: &Stan, id: u64) -> Result<Arc<SesjaTest>, Blad> {
         .ok_or_else(|| ("RuntimeError".to_owned(), "nie ma takiej sesji".to_owned()))
 }
 
-fn tekst<'a>(wiadomosc: &'a Value, klucz: &str) -> Result<&'a str, Blad> {
+pub(crate) fn tekst<'a>(wiadomosc: &'a Value, klucz: &str) -> Result<&'a str, Blad> {
     wiadomosc
         .get(klucz)
         .and_then(Value::as_str)
@@ -200,7 +199,7 @@ fn args_slownik(wiadomosc: &Value) -> Value {
     }
 }
 
-fn werdykt_json(w: &Werdykt) -> Value {
+pub(crate) fn werdykt_json(w: &Werdykt) -> Value {
     json!({
         "decyzja": w.decyzja,
         "kod": w.kod,

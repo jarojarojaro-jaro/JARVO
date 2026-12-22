@@ -3,6 +3,7 @@
 //! Port 1:1 bez Pythona, PyO3 i numpy: obwiednia energii z ffmpeg liczy się na zwykłych tablicach,
 //! progi, autokorelacja, faza, dopasowanie siatki i pasma perkusji jak w Pythonie.
 
+use crate::krytyka::{RE_PTS_TIME, py_float};
 use std::cmp::Ordering;
 use std::ffi::OsStr;
 use std::fs;
@@ -29,8 +30,6 @@ static SCHEMAT: LazyLock<Value> =
 static SCHEMAT_SPRAWDZ: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("schematy/rytm-sprawdz.json")).expect("schemat rytm-sprawdz.json")
 });
-static RE_PTS_TIME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"pts_time:([\d.]+)").expect("wzorzec pts_time"));
-
 pub const SR: i64 = 8000;
 pub const HOP: i64 = 80;
 pub const ENV_SR: f64 = 100.0;
@@ -68,16 +67,6 @@ pub const PASMA: [Pasmo; 3] = [
 
 fn f64_value(x: f64) -> Value {
     Number::from_f64(x).map_or(Value::Null, Value::Number)
-}
-
-fn py_float(x: f64) -> String {
-    if x.is_nan() {
-        "nan".to_owned()
-    } else if x.is_infinite() {
-        if x > 0.0 { "inf".to_owned() } else { "-inf".to_owned() }
-    } else {
-        fjson::repr_float(x)
-    }
 }
 
 fn sciezka(s: &str) -> PathBuf {

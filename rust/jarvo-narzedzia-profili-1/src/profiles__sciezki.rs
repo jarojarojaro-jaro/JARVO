@@ -9,6 +9,7 @@
 //! przegląd tygodnia nie czytają jako źródła.
 #![allow(non_snake_case)] // nazwa modułu wymuszona umową: crate::profiles__sciezki
 
+use crate::profiles_kopalnia::CZAS_NA_BAZE;
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -21,9 +22,6 @@ use jarvo_fundament::sciezki;
 use jarvo_fundament::sqlite;
 use jarvo_fundament::system;
 use jarvo_fundament::{KROK_PRZERWANIA, limit_czasu};
-
-/// Czas czekania na zajętą bazę `rozmowy.db` (jak `timeout=5` w Pythonie).
-const CZAS_NA_BAZE: Duration = Duration::from_secs(5);
 
 /// Sesje z wątków `czat` panelu: rodowód `sesje` i sesje przebiegów.
 const ZAPYTANIE_SESJE: &str = "SELECT s.sesja_id FROM sesje s JOIN watki w ON w.id = s.watek_id WHERE w.czat = 1 \

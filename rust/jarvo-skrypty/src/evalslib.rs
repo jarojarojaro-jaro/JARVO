@@ -1,6 +1,7 @@
 //! Port `scripts/evalslib.py`: pomiar evals floty Jarvo (zbiory, kanarki, ocena, scalanie, historia,
 //! punkt odniesienia, porównanie przebiegów, sędzia z innej rodziny). Biblioteka bez wejścia CLI.
 
+use crate::evals_wyniki::env_fleet;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
@@ -127,18 +128,6 @@ pub fn katalog_buildu(env: Option<&HashMap<String, OsString>>) -> Result<PathBuf
         return Ok(inst);
     }
     Ok(korzen_repo().join("build"))
-}
-
-fn env_fleet() -> Env {
-    let pary: Vec<(String, String)> = std::env::vars_os()
-        .map(|(klucz, wartosc)| {
-            (
-                klucz.to_string_lossy().into_owned(),
-                wartosc.to_string_lossy().into_owned(),
-            )
-        })
-        .collect();
-    Env::z_par(&pary)
 }
 
 fn rel_platformy(czesc: &[&str]) -> String {

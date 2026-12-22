@@ -1452,7 +1452,7 @@ pub fn kompozycja(probki: &[Value], dt: f64) -> Vec<Value> {
 
 // ---------------------------------------------------------------- obraz (PIL → natywnie)
 
-fn ostatnie_znaki(s: &str, limit: usize) -> String {
+pub(crate) fn ostatnie_znaki(s: &str, limit: usize) -> String {
     let znaki: Vec<char> = s.chars().collect();
     if znaki.len() <= limit {
         s.to_owned()
@@ -1735,7 +1735,7 @@ fn dekoduj_png(dane: &[u8]) -> Result<ObrazRgb, BladSkryptu> {
     })
 }
 
-fn paeth(a: u8, b: u8, c: u8) -> u8 {
+pub(crate) fn paeth(a: u8, b: u8, c: u8) -> u8 {
     let p = a as i32 + b as i32 - c as i32;
     let pa = (p - a as i32).abs();
     let pb = (p - b as i32).abs();

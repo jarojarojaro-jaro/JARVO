@@ -1,6 +1,7 @@
 //! `voxel.py`: Voxel ASCII (silnikjava, MIT) — gotowe sceny, podgląd, arkusz, film z projektu edytora.
 //! Pipeline renderu 3D (numpy/scipy/Pillow) zostaje w silniku (`run.py`); ten skrypt go woła jak oryginał.
 
+use crate::rysowany::zmien_rozszerzenie;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -382,23 +383,6 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     odp.insert("obraz".to_owned(), Value::String(surowy));
     println!("{}", fjson::dumps(&Value::Object(odp), false, false, None));
     Ok(0)
-}
-
-fn zmien_rozszerzenie(sciezka: &str, nowe: &str) -> String {
-    let p = Path::new(sciezka);
-
-    match p.file_stem() {
-        Some(s) => {
-            let rodzic = p.parent().map(|r| r.to_string_lossy().into_owned()).unwrap_or_default();
-            let nazwa = format!("{}{}", s.to_string_lossy(), nowe);
-            if rodzic.is_empty() {
-                nazwa
-            } else {
-                format!("{rodzic}/{nazwa}")
-            }
-        }
-        None => format!("{sciezka}{nowe}"),
-    }
 }
 
 pub fn uruchom(argv: &[String]) -> i32 {

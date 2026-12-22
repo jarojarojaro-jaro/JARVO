@@ -9,6 +9,8 @@
 //!
 //! Bez Pythona; czyta `rozmowy.db` przez `Rejestr::db`, `state.db` tylko do odczytu, a zdarzenia nadaje przez `Hub`.
 
+use crate::os_rozmowy::{DELEGACJA_WZOR, PODAGENCI_OKNO_S, koncowy_stan, rodzic_n};
+use crate::ustawienia::{PRACA_STALE_S, UPDATER_STALE_S, domyslny_stan_aktualizacji};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs::{self, File};
@@ -46,15 +48,11 @@ const PRACA_ODSWIEZ_S: f64 = 60.0;
 const DZIERZAWY_S: f64 = 10.0;
 const PO_PRACY_CISZA_S: f64 = 30.0;
 const PODAGENCI_S: f64 = 15.0;
-const PODAGENCI_OKNO_S: f64 = 86400.0;
 const BUDZENIA_KANBANA_META: &str = "kanban_budzenie_kursory";
 const BUDZENIA_PO_BLEDZIE_S: f64 = 10.0;
-const DELEGACJA_WZOR: &str = r"deleg_[0-9a-f]{6,32}";
 const KONIEC_W_DZIENNIKU_WZOR: &str = r"(?m)^\S+ final\s*\|\s*(?:end )?status=(\w+)";
-const PREFIKS_JSON: &str = "\0json:";
-const KONTEKST_TURY: &str = "\n<memory-context>";
-const UPDATER_STALE_S: f64 = 300.0;
-const PRACA_STALE_S: f64 = 120.0;
+pub(crate) const PREFIKS_JSON: &str = "\0json:";
+pub(crate) const KONTEKST_TURY: &str = "\n<memory-context>";
 const RADA_POMOCNIKA_PL: &str = concat!(
     "Pomocnik aktualizacji nie działa. W terminalu: jarvo serwis --restart aktualizacje (gdy serwis Jarva ",
     "stoi: jarvo up). Zaktualizować możesz też poleceniem jarvo update.",
@@ -518,7 +516,7 @@ fn parametry_sesji(sesje: &[String]) -> Vec<SqlValue> {
     sesje.iter().map(|s| SqlValue::Text(s.clone())).collect()
 }
 
-fn repr_bajtow(b: &[u8]) -> String {
+pub(crate) fn repr_bajtow(b: &[u8]) -> String {
     let cudzyslow = if b.contains(&b'\'') && !b.contains(&b'"') {
         '"'
     } else {
@@ -652,7 +650,7 @@ fn meta_json(raw: &Value) -> Option<Map<String, Value>> {
     }
 }
 
-fn bez_kontekstu_tury(tekst: &str) -> &str {
+pub(crate) fn bez_kontekstu_tury(tekst: &str) -> &str {
     match tekst.split_once(KONTEKST_TURY) {
         Some((przed, _)) => przed,
         None => tekst,
@@ -946,14 +944,6 @@ fn stan_pracy_value(s: &hq_prace::StanPracy) -> Value {
 
 // ------------------------------------------------------------------------------------------- stan aktualizacji
 
-fn domyslny_stan_aktualizacji() -> Map<String, Value> {
-    let mut m = Map::new();
-    m.insert("online".to_owned(), Value::Bool(false));
-    m.insert("state".to_owned(), Value::String("unknown".to_owned()));
-    m.insert("behind".to_owned(), Value::from(0i64));
-    m
-}
-
 fn int_python(v: &Value) -> Option<i64> {
     match v {
         Value::Bool(b) => Some(i64::from(*b)),
@@ -1042,13 +1032,6 @@ fn zapisz_prosbe(plik: &Path) -> Result<(), BladObs> {
 
 // ------------------------------------------------------------------------------------------- podagenci w tle
 
-fn koncowy_stan(stan: &str) -> bool {
-    matches!(
-        stan,
-        "completed" | "failed" | "error" | "interrupted" | "cancelled" | "timeout" | "stopped"
-    )
-}
-
 fn koniec_z_dziennika(plik: &Path) -> String {
     let Ok(mut f) = File::open(plik) else {
         return String::new();
@@ -1072,14 +1055,6 @@ fn koniec_z_dziennika(plik: &Path) -> String {
         }
     }
     ostatni
-}
-
-fn rodzic_n(p: &Path, n: usize) -> Option<&Path> {
-    let mut cur = p;
-    for _ in 0..n {
-        cur = cur.parent()?;
-    }
-    Some(cur)
 }
 
 #[derive(Debug, Clone)]

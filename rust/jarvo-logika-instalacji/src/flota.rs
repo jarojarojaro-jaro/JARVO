@@ -8,6 +8,7 @@
 //! Restartu nie robimy: robi go nadzorca. `uslugi_do_restartu` daje nazwy usług nadzorcy ("brama", "panel"),
 //! a `potwierdz_restart_panelu` zapisuje odcisk wtyczek po restarcie panelu.
 
+use crate::lokalny_instalator::ustaw_env;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::{OsStr, OsString};
@@ -269,14 +270,6 @@ fn as_posix(p: &Path) -> String {
 
 fn jarvo_dane(u: &Uklad) -> PathBuf {
     zlacz(&u.dane, "jarvo")
-}
-
-fn ustaw_env(env: &mut Vec<(String, String)>, klucz: &str, wartosc: &str) {
-    if let Some((_, v)) = env.iter_mut().find(|(k, _)| k == klucz) {
-        *v = wartosc.to_owned();
-    } else {
-        env.push((klucz.to_owned(), wartosc.to_owned()));
-    }
 }
 
 fn liczba_f64(x: f64) -> Value {

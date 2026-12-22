@@ -14,6 +14,9 @@
 //!
 //! Logika bez Pythona; wiązanie: `rust/jarvo-py/src/profiles_patrol.rs`.
 
+use crate::profiles_fleet_report::teraz_zegara;
+use crate::profiles_prosty::liczba_ujemna;
+pub use crate::profiles_swiezosc::WynikCli;
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -1427,13 +1430,6 @@ fn format_godzina(t: f64) -> String {
     format!("{godzina:02}:{minuta:02}")
 }
 
-fn teraz_zegara() -> f64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs_f64(),
-        Err(e) => -e.duration().as_secs_f64(),
-    }
-}
-
 fn zapisz_plik(p: &Path, tekst: &str, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
     sprawdz_przerwanie(przerwanie)?;
     let p = system::pathlib(p.as_os_str());
@@ -1455,14 +1451,6 @@ fn zapisz_plik(p: &Path, tekst: &str, przerwanie: &mut dyn FnMut() -> io::Result
     Ok(())
 }
 
-/// Wynik `main`: zwykłe wyjście z kodem, pomoc CLI (`SystemExit(0)`) albo błąd argumentów (`SystemExit(2)`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WynikCli {
-    Zakonczony { kod: i32, wyjscie: String },
-    Pomoc { tekst: String },
-    Blad { tekst: String },
-}
-
 const UZYCIE: &str = "[-h] [--fixture FIXTURE] [--now NOW] [--state STATE]";
 
 fn tekst_pomocy(prog: &str) -> String {
@@ -1474,25 +1462,6 @@ fn tekst_pomocy(prog: &str) -> String {
 
 fn tekst_bledu(prog: &str, komunikat: &str) -> String {
     format!("usage: {prog} {UZYCIE}\n{prog}: error: {komunikat}\n")
-}
-
-fn liczba_ujemna(s: &str) -> bool {
-    let Some(reszta) = s.strip_prefix('-') else {
-        return false;
-    };
-    if reszta.is_empty() {
-        return false;
-    }
-    if reszta.bytes().all(|b| b.is_ascii_digit()) {
-        return true;
-    }
-    let mut czesci = reszta.split('.');
-    match (czesci.next(), czesci.next(), czesci.next()) {
-        (Some(a), Some(b), None) => {
-            !b.is_empty() && a.bytes().all(|x| x.is_ascii_digit()) && b.bytes().all(|x| x.is_ascii_digit())
-        }
-        _ => false,
-    }
 }
 
 fn wyglada_na_opcje(s: &str) -> bool {

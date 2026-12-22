@@ -6,6 +6,8 @@
 //! `jarvo_build::yaml`, katalogi `jarvo_narzedzia::profiles__sciezki`, HTTP `fundament::siec`.
 //! `prog` to `nowe_wersje.py`.
 
+use crate::evals_wyniki::{akcja_pomocy};
+use crate::zgodnosc::{wypisz_stdout};
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -97,13 +99,6 @@ fn wypisz_blad(blad: &BladNw) {
         "Traceback (most recent call last):\n  {}: {}",
         blad.typ, blad.tekst
     );
-    let _ = out.flush();
-}
-
-fn wypisz_stdout(tekst: &str) {
-    let stdout = io::stdout();
-    let mut out = stdout.lock();
-    let _ = out.write_all(tekst.as_bytes());
     let _ = out.flush();
 }
 
@@ -969,22 +964,6 @@ fn repo_z_pola(pola: &Map<String, Value>) -> PathBuf {
         }
         Some(inne) => system::pathlib(OsStr::new(&py_str(inne))),
     }
-}
-
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
 }
 
 fn schemat() -> Value {

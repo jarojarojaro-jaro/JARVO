@@ -6,6 +6,11 @@
 //! tej samej wersji, start i samonaprawa serwera przez `jarvo-local-ai`, a plan i Hugging Face mają własną logikę. `router` zwraca też uchwyt
 //! `Lokalne` (Clone) z metodami serwerów, rozmiarów, trybu lekkiego i metryk; ten sam stan widzi `komendy.rs`.
 
+use crate::aplikacja::{
+    _czysty, KLUCZE_DOSTAWCOW, OAUTH_ZNANI, config_yaml, klucze_dostawcy, parametr, yaml_get, yaml_prawdziwa,
+    zdrowie_bramy, zmienna_obecna,
+};
+use crate::mozg::NEVER_SHARED;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -61,7 +66,7 @@ const ADRES: &str = "http://127.0.0.1:8080/v1";
 const PLIK_USLUGI: &str = "llama-server.json";
 const PLIK_LOCAL_AI: &str = "local-ai.json";
 const NAZWA: &str = "Local AI";
-const PROFIL_LEKKI: &str = "jarvo-lekki";
+pub(crate) const PROFIL_LEKKI: &str = "jarvo-lekki";
 const WTYCZKA_STYLU: &str = "jarvo-styl";
 const SOUL: &str = "# Jarvo (tryb lekki)\n\n\
 Jesteś Jarvo, osobistym asystentem właściciela w aplikacji Jarvo.\n\
@@ -74,11 +79,6 @@ const WSKAZOWKA_PLATFORMY: &str = "Rozmawiasz z właścicielem w aplikacji Jarvo
 const KLUCZ_API_RE: &str = r"^API_SERVER_KEY=.{16,}";
 const LOCAL_KEY_RE: &str = r"^LOCAL_AI_API_KEY=(.+)$";
 const PROSTY_KLUCZ_RE: &str = r"^[A-Za-z0-9_.-]+$";
-const NEVER_SHARED: [&str; 3] = [
-    "API_SERVER_KEY",
-    "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD",
-    "SUDO_PASSWORD",
-];
 const SHARE_SUFFIXES: [&str; 6] = [
     "_API_KEY",
     "_API_TOKEN",
@@ -3065,26 +3065,6 @@ fn zapasowy_klucze(u: &Uklad, d: &Value, lista: Option<&Map<String, Value>>) -> 
     out
 }
 
-const KLUCZE_DOSTAWCOW: [(&str, &[&str]); 8] = [
-    ("openrouter", &["OPENROUTER_API_KEY"]),
-    ("commandcode", &["COMMANDCODE_API_KEY"]),
-    ("commandcode-anthropic", &["COMMANDCODE_API_KEY"]),
-    ("anthropic", &["ANTHROPIC_API_KEY", "ANTHROPIC_TOKEN"]),
-    ("openai", &["OPENAI_API_KEY"]),
-    ("gemini", &["GEMINI_API_KEY", "GOOGLE_API_KEY"]),
-    ("deepseek", &["DEEPSEEK_API_KEY"]),
-    ("xai", &["XAI_API_KEY"]),
-];
-const OAUTH_ZNANI: [&str; 7] = [
-    "openai-codex",
-    "nous",
-    "xai-oauth",
-    "qwen-oauth",
-    "google-gemini-cli",
-    "copilot",
-    "spotify",
-];
-
 type WynikWlaczenia = Result<(Vec<String>, Vec<String>, (String, String)), ()>;
 
 fn wlacz_local_ai(
@@ -3512,26 +3492,6 @@ fn api_base_z_otoczenia() -> String {
     }
 }
 
-fn zdrowie_bramy(api_base: &str) -> bool {
-    let adres = format!("{}/health", api_base.trim_end_matches('/'));
-    let Ok(url) = url::Url::parse(&adres) else {
-        return false;
-    };
-    match url.scheme() {
-        "http" => http_status_200(&url, Duration::from_millis(1500)),
-        "https" => {
-            let Ok(klient) = jarvo_fundament::siec::Klient::z_limitem(Duration::from_millis(1500)) else {
-                return false;
-            };
-            match klient.odpowiedz(&adres, "jarvo-panel", &[], 0) {
-                Ok(odp) => odp.status() == 200,
-                Err(_) => false,
-            }
-        }
-        _ => false,
-    }
-}
-
 fn wiek_bramy(home: &Path, teraz: f64) -> Option<f64> {
     let p = home.join("gateway-starts.log");
     let mut plik = fs::File::open(&p).ok()?;
@@ -3616,22 +3576,6 @@ fn _pole(tekst: &str, etykieta: &str) -> Option<String> {
     None
 }
 
-fn _czysty(s: &str, maks: usize) -> String {
-    let wyczyszczone: String = s
-        .chars()
-        .filter(|c| {
-            let k = *c as u32;
-            !(k <= 0x1f || k == 0x7f || matches!(*c, '*' | '_' | '`' | '#' | '<' | '>' | '[' | ']'))
-        })
-        .collect();
-    let przyciete: String = wyczyszczone
-        .trim_matches(|c| matches!(c, ' ' | '.' | ',' | ';'))
-        .chars()
-        .take(maks)
-        .collect();
-    system::py_strip(&przyciete).to_owned()
-}
-
 fn wlasciciel_sciezka(sciezka: &Path) -> Value {
     static FIRMA_SPLIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"\s*(?:→|->|\||;)\s*")).unwrap());
     let mut imie = String::new();
@@ -3661,38 +3605,6 @@ fn pierwsza_sesja_id(sciezka: &Path) -> Option<String> {
     let dane: Value = serde_json::from_str(&tekst).ok()?;
     let mapa = dane.as_object()?;
     mapa.get("watek_id").and_then(Value::as_str).map(str::to_owned)
-}
-
-fn config_yaml(profil: &Path) -> Yaml {
-    let Ok(tekst) = przenosne::czytaj_tekst(&profil.join("config.yaml"), Kodowanie::Utf8, 1) else {
-        return Yaml::Null;
-    };
-    match serde_yaml::from_str::<Yaml>(&tekst) {
-        Ok(v @ Yaml::Mapping(_)) => v,
-        _ => Yaml::Null,
-    }
-}
-
-fn yaml_get<'a>(v: &'a Yaml, klucz: &str) -> Option<&'a Yaml> {
-    let Yaml::Mapping(m) = v else {
-        return None;
-    };
-    m.iter().find_map(|(k, v)| match k {
-        Yaml::String(s) if s.as_str() == klucz => Some(v),
-        _ => None,
-    })
-}
-
-fn yaml_prawdziwa(v: &Yaml) -> bool {
-    match v {
-        Yaml::Null => false,
-        Yaml::Bool(b) => *b,
-        Yaml::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Yaml::String(s) => !s.is_empty(),
-        Yaml::Sequence(a) => !a.is_empty(),
-        Yaml::Mapping(m) => !m.is_empty(),
-        _ => false,
-    }
 }
 
 fn yaml_str_or_empty(v: &Yaml) -> String {
@@ -3730,49 +3642,6 @@ fn dostawca(profil: &Path) -> (String, String) {
     let base_url = yaml_get(m, "base_url").map(yaml_str_or_empty).unwrap_or_default();
     let base_url = system::py_strip(&base_url).to_owned();
     (provider, base_url)
-}
-
-fn klucze_dostawcy(d: &str) -> &'static [&'static str] {
-    for (nazwa, zmienne) in KLUCZE_DOSTAWCOW {
-        if nazwa == d {
-            return zmienne;
-        }
-    }
-    &[]
-}
-
-fn zmienna_obecna(profil: &Path, nazwy: &[String]) -> bool {
-    let nazwy: Vec<&str> = nazwy.iter().filter(|n| !n.is_empty()).map(|n| n.as_str()).collect();
-    for n in &nazwy {
-        if let Ok(v) = std::env::var(*n)
-            && !system::py_strip(&v).is_empty()
-        {
-            return true;
-        }
-    }
-    let Ok(dane) = fs::read(profil.join(".env")) else {
-        return false;
-    };
-    let tekst = String::from_utf8_lossy(&dane);
-    let tekst = przenosne::nowe_linie(&tekst);
-    for linia in ftekst::linie(&tekst) {
-        let mut s = system::py_strip(linia);
-        if let Some(reszta) = s.strip_prefix("export ") {
-            s = lstrip_py(reszta);
-        }
-        if !s.contains('=') || s.starts_with('#') {
-            continue;
-        }
-        let Some((k, v)) = s.split_once('=') else {
-            continue;
-        };
-        let klucz = system::py_strip(k);
-        let wartosc = system::py_strip(system::py_strip(v).trim_matches(|c| c == '\'' || c == '"'));
-        if nazwy.contains(&klucz) && !wartosc.is_empty() {
-            return true;
-        }
-    }
-    false
 }
 
 fn stan_modelu(profil: &Path) -> Value {
@@ -4266,7 +4135,7 @@ fn waliduj_puste(v: &Value) -> Result<(), String> {
     }
 }
 
-fn czy_niefinit(v: &Value) -> bool {
+pub(crate) fn czy_niefinit(v: &Value) -> bool {
     v.as_object()
         .is_some_and(|m| m.len() == 1 && m.get("__jarvo_niefinit").is_some_and(|x| x.as_bool() == Some(true)))
 }
@@ -4410,20 +4279,13 @@ fn odpowiedz_bledu_akcji(blad: BladAkcji, hf: bool) -> Response {
     }
 }
 
-fn parametry_zapytania(query: Option<&str>) -> Vec<(String, String)> {
+pub(crate) fn parametry_zapytania(query: Option<&str>) -> Vec<(String, String)> {
     match query {
         Some(q) => form_urlencoded::parse(q.as_bytes())
             .map(|(k, v)| (k.into_owned(), v.into_owned()))
             .collect(),
         None => Vec::new(),
     }
-}
-
-fn parametr<'a>(pary: &'a [(String, String)], nazwa: &str) -> Option<&'a str> {
-    pary.iter()
-        .rev()
-        .find(|(k, _)| k.as_str() == nazwa)
-        .map(|(_, v)| v.as_str())
 }
 
 fn plan_brak_instalacji() -> Value {

@@ -3,6 +3,9 @@
 //! Źródła odpowiadające ochroną antybotową albo odmową traktujemy jak blokadę (kontrakt pkt 16): skrypt zgłasza błąd
 //! i nie próbuje innej drogi. Logika bez Pythona; wiązanie w `rust/jarvo-py/src/profiles_lowca_lib.rs`.
 
+use crate::profiles_ios_ci::{
+    domyslny_kod_odmowy, host_bez_portu, host_z_adresu, komunikat_io, opis_os_jak_python, proxy_bypass,
+};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs::{self, OpenOptions};
@@ -467,51 +470,6 @@ fn proxy_z_otoczenia() -> UstawieniaProxy {
     proxy_z_listy(zmienne, std::env::var_os("REQUEST_METHOD").is_some())
 }
 
-fn host_z_adresu(url: &str) -> Option<&str> {
-    let (_, reszta) = url.split_once("://")?;
-    let koniec = reszta.find(['/', '?', '#']).unwrap_or(reszta.len());
-    let authority = &reszta[..koniec];
-    let hostport = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    (!hostport.is_empty()).then_some(hostport)
-}
-
-/// `host:port` jak `urllib.request._splitport`: port tylko z cyfr, inaczej całość to host.
-fn host_bez_portu(host: &str) -> &str {
-    if let Some((przed, po)) = host.rsplit_once(':')
-        && !po.is_empty()
-        && po.bytes().all(|b| b.is_ascii_digit())
-    {
-        return przed;
-    }
-    host
-}
-
-fn proxy_bypass(host: &str, no_proxy: Option<&str>) -> bool {
-    let Some(no_proxy) = no_proxy else {
-        return false;
-    };
-    if no_proxy == "*" {
-        return true;
-    }
-    let host = host.to_lowercase();
-    let hostonly = host_bez_portu(&host);
-    for nazwa in no_proxy.split(',') {
-        let nazwa = system::py_strip(nazwa);
-        if nazwa.is_empty() {
-            continue;
-        }
-        let nazwa = nazwa.trim_start_matches('.').to_lowercase();
-        if hostonly == nazwa || host == nazwa {
-            return true;
-        }
-        let z_kropka = format!(".{nazwa}");
-        if hostonly.ends_with(&z_kropka) || host.ends_with(&z_kropka) {
-            return true;
-        }
-    }
-    false
-}
-
 fn proxy_dla_adresu(url: &str, ustawienia: &UstawieniaProxy) -> Option<String> {
     if let Some(host) = host_z_adresu(url)
         && proxy_bypass(host, ustawienia.no.as_deref())
@@ -525,19 +483,6 @@ fn proxy_dla_adresu(url: &str, ustawienia: &UstawieniaProxy) -> Option<String> {
         _ => None,
     };
     wlasny.or(ustawienia.all.as_ref()).cloned()
-}
-
-fn opis_os_jak_python(e: &io::Error) -> String {
-    if let Some(kod) = e.raw_os_error() {
-        let opis = system::opis_bledu(kod);
-        if cfg!(windows) {
-            format!("[WinError {kod}] {opis}")
-        } else {
-            format!("[Errno {kod}] {opis}")
-        }
-    } else {
-        e.to_string()
-    }
 }
 
 fn szukaj_io<'a>(blad: &'a (dyn std::error::Error + 'static)) -> Option<&'a io::Error> {
@@ -554,21 +499,6 @@ fn szukaj_io<'a>(blad: &'a (dyn std::error::Error + 'static)) -> Option<&'a io::
     None
 }
 
-fn domyslny_kod_odmowy() -> i32 {
-    #[cfg(unix)]
-    {
-        libc::ECONNREFUSED
-    }
-    #[cfg(windows)]
-    {
-        10061
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        111
-    }
-}
-
 fn os_error_z_tekstu(tekst: &str) -> Option<i32> {
     let start = tekst.find("os error ")? + "os error ".len();
     let reszta = &tekst[start..];
@@ -577,13 +507,6 @@ fn os_error_z_tekstu(tekst: &str) -> Option<i32> {
         return None;
     }
     reszta[..koniec].parse().ok()
-}
-
-fn komunikat_io(e: &io::Error) -> String {
-    match e.kind() {
-        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => "timed out".to_owned(),
-        _ => opis_os_jak_python(e),
-    }
 }
 
 fn komunikat_transportu(t: &ureq::Transport) -> String {
@@ -736,7 +659,7 @@ fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
     tekst[..bajt].chars().count()
 }
 
-fn parsuj_json(tekst: &str) -> Result<Value, Blad> {
+pub(crate) fn parsuj_json(tekst: &str) -> Result<Value, Blad> {
     if tekst.starts_with('\u{feff}') {
         return Err(Blad::Json {
             komunikat: "Unexpected UTF-8 BOM (decode using utf-8-sig)".to_owned(),

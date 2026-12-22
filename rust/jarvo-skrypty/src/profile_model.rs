@@ -3,6 +3,8 @@
 //! Logika jest w `jarvo_install_fleet::operacje::profile_model`. Ten moduł wypisuje te same teksty na stdout
 //! i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `profile_model.py`.
 
+use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};
+use crate::install_fleet::{katalog_repo, zrealizuj};
 use std::ffi::OsStr;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -12,25 +14,7 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_fundament::system;
 
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
-fn nazwa_wyjatku(blad: &Blad) -> String {
+pub(crate) fn nazwa_wyjatku(blad: &Blad) -> String {
     match blad {
         Blad::System { zrodlo, .. } => match zrodlo.kind() {
             io::ErrorKind::NotFound => "FileNotFoundError".to_owned(),
@@ -79,7 +63,7 @@ fn sciezka(arg: &str) -> PathBuf {
     system::pathlib(OsStr::new(arg))
 }
 
-fn wypisz_linie(linie: &[String]) {
+pub(crate) fn wypisz_linie(linie: &[String]) {
     for linia in linie {
         wypisz_stdout(&format!("{linia}\n"));
     }
@@ -138,40 +122,6 @@ fn tryb_pliku(_p: &Path) -> Option<u32> {
 
 #[cfg(not(unix))]
 fn przywroc_tryb(_p: &Path, _przed: Option<u32>) {}
-
-fn zrealizuj(p: &Path) -> PathBuf {
-    match system::realpath(p.as_os_str()) {
-        Ok(real) => system::pathlib(real.as_os_str()),
-        Err(_) => system::pathlib(p.as_os_str()),
-    }
-}
-
-/// Katalog kodu Jarva (odpowiednik `fleetlib.REPO_ROOT` z `scripts/fleetlib.py`): `JARVO_REPO`, obok binarki
-/// albo w bieżącym katalogu.
-fn katalog_repo() -> PathBuf {
-    let mut korzenie: Vec<PathBuf> = Vec::new();
-    if let Some(repo) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
-        korzenie.push(PathBuf::from(repo));
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        korzenie.extend(exe.ancestors().skip(1).map(Path::to_path_buf));
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        korzenie.extend(cwd.ancestors().map(Path::to_path_buf));
-    }
-    for korzen in &korzenie {
-        if korzen.join("fleet.yaml").is_file()
-            || korzen.join("scripts").join("build.py").is_file()
-            || korzen.join("branding").join("powloka.json").is_file()
-        {
-            return zrealizuj(korzen);
-        }
-    }
-    if let Some(repo) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
-        return zrealizuj(&PathBuf::from(repo));
-    }
-    zrealizuj(Path::new("."))
-}
 
 /// Uruchamia `profile_model.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {

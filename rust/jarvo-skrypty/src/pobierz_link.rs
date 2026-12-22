@@ -921,7 +921,7 @@ fn sufiks_pathlib(p: &Path) -> String {
     String::new()
 }
 
-fn as_posix(p: &Path) -> String {
+pub(crate) fn as_posix(p: &Path) -> String {
     let s = tekst_sciezki(p);
     if cfg!(windows) {
         s.replace('\\', "/")

@@ -4,6 +4,7 @@
 //! `narzedzia::wymagaj_przegladarki`), lokalny serwer HTTP stoi w tym procesie (`TcpListener` 127.0.0.1),
 //! pomiar przez `crate::pomiar` (wsadowe dekodowanie JPEG), kodowanie przez `crate::wideo_lib`/`edytor`.
 
+use crate::zywy_schemat::zapisz_tekst_py;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -413,15 +414,6 @@ fn int_py(v: &Value) -> Result<i64, BladSkryptu> {
 
 fn czytaj_tekst_py(p: &Path) -> Result<String, BladSkryptu> {
     przenosne::czytaj_tekst(p, Kodowanie::Utf8, 10).map_err(BladSkryptu::from)
-}
-
-fn zapisz_tekst_py(p: &Path, tekst: &str) -> Result<(), BladSkryptu> {
-    let dane = if cfg!(windows) {
-        tekst.replace('\n', "\r\n")
-    } else {
-        tekst.to_owned()
-    };
-    fs::write(p, dane).map_err(|e| BladSkryptu::from(Blad::systemu(e, p)))
 }
 
 pub(crate) fn zapisz_tekst_public(p: &Path, tekst: &str) -> Result<(), BladSkryptu> {

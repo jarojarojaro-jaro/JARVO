@@ -3,6 +3,8 @@
 //! CLI (argparse 3.13, opis surowy) i wypisanie wyników są tutaj; cała logika budowy jest w
 //! `jarvo_build::wykonaj`. Moduł wypisuje identyczny stdout, stderr i kod wyjścia jak `scripts/build.py`.
 
+use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
+use crate::install_fleet::{env_procesu, katalog_repo, wypisz_traceback, zrealizuj};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -70,22 +72,6 @@ const OPCJE: [&str; 18] = [
     "--agent",
     "--bez-zrodla",
 ];
-
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
-}
 
 fn akcja_opcji(
     flagi: &[&str],
@@ -280,75 +266,6 @@ fn schemat_argumentow() -> Value {
             ]
         }]
     })
-}
-
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
-fn wypisz_traceback(blad: &Blad) {
-    wypisz_stderr(&format!(
-        "Traceback (most recent call last):\n  {}: {blad}\n",
-        nazwa_wyjatku_rdzenia(blad)
-    ));
-}
-
-fn env_procesu() -> Vec<(String, String)> {
-    std::env::vars_os()
-        .map(|(klucz, wartosc)| {
-            (
-                klucz.to_string_lossy().into_owned(),
-                wartosc.to_string_lossy().into_owned(),
-            )
-        })
-        .collect()
-}
-
-fn zrealizuj(p: &Path) -> PathBuf {
-    match system::realpath(p.as_os_str()) {
-        Ok(real) => system::pathlib(real.as_os_str()),
-        Err(_) => system::pathlib(p.as_os_str()),
-    }
-}
-
-/// Katalog kodu Jarva (odpowiednik `fl.REPO_ROOT` z `scripts/fleetlib.py`): `JARVO_REPO`, obok binarki albo w bieżącym.
-fn katalog_repo() -> PathBuf {
-    let mut korzenie: Vec<PathBuf> = Vec::new();
-    if let Some(repo) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
-        korzenie.push(PathBuf::from(repo));
-    }
-    if let Ok(exe) = std::env::current_exe() {
-        korzenie.extend(exe.ancestors().skip(1).map(Path::to_path_buf));
-    }
-    if let Ok(cwd) = std::env::current_dir() {
-        korzenie.extend(cwd.ancestors().map(Path::to_path_buf));
-    }
-    for korzen in &korzenie {
-        if korzen.join("fleet.yaml").is_file()
-            || korzen.join("scripts").join("build.py").is_file()
-            || korzen.join("branding").join("powloka.json").is_file()
-        {
-            return zrealizuj(korzen);
-        }
-    }
-    if let Some(repo) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
-        return zrealizuj(&PathBuf::from(repo));
-    }
-    zrealizuj(Path::new("."))
 }
 
 fn rozwin_skroty(argv: &[String]) -> Vec<String> {

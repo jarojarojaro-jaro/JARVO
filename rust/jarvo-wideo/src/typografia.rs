@@ -1,6 +1,7 @@
 //! `typografia.py`: plan typografii jak z montażu (reżyser z reguł, poprawki, paleta z kadru, kamera z głębią,
 //! efekty z maski osoby, arkusze i kontrola napisów). Natywnie, bez Pythona i PyO3.
 
+use crate::maska::typ_dane;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
@@ -127,20 +128,6 @@ fn sciezka(s: &str) -> PathBuf {
     system::pathlib(OsStr::new(s))
 }
 
-fn typ_dane(v: &Dane) -> &'static str {
-    match v {
-        Dane::Null => "NoneType",
-        Dane::Bool(_) => "bool",
-        Dane::Int(_) => "int",
-        Dane::Float(_) => "float",
-        Dane::Str(_) => "str",
-        Dane::Path(_) => "PosixPath",
-        Dane::List(_) => "list",
-        Dane::Tuple(_) => "tuple",
-        Dane::Dict(_) => "dict",
-    }
-}
-
 fn py_repr(v: Option<&Dane>) -> String {
     v.map(Dane::repr).unwrap_or_else(|| "None".to_owned())
 }
@@ -184,7 +171,7 @@ fn arg_f64(pola: &Map<String, Value>, klucz: &str) -> Option<f64> {
     pola.get(klucz).and_then(Value::as_f64)
 }
 
-fn arg_i64(pola: &Map<String, Value>, klucz: &str) -> Option<i64> {
+pub(crate) fn arg_i64(pola: &Map<String, Value>, klucz: &str) -> Option<i64> {
     pola.get(klucz)
         .and_then(|v| v.as_i64().or_else(|| v.as_u64().map(|u| u as i64)))
 }

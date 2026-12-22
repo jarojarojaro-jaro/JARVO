@@ -218,7 +218,7 @@ pub trait Operacje<E: BladOperacji> {
     fn modul_restart_gdy_wolno(&mut self, co: &str) -> Result<i32, E>;
 }
 
-fn jako_mapa<'a>(v: &'a Value, metoda: &str) -> Result<&'a Map<String, Value>, Blad> {
+pub(crate) fn jako_mapa<'a>(v: &'a Value, metoda: &str) -> Result<&'a Map<String, Value>, Blad> {
     match v {
         Value::Object(mapa) => Ok(mapa),
         inne => Err(Blad::komunikat(
@@ -248,7 +248,7 @@ fn pole<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, Blad> {
     }
 }
 
-fn sciezka_z_value(v: &Value) -> Result<PathBuf, Blad> {
+pub(crate) fn sciezka_z_value(v: &Value) -> Result<PathBuf, Blad> {
     match v {
         Value::String(s) => Ok(system::pathlib(OsStr::new(s))),
         inne => Err(Blad::komunikat(

@@ -4,6 +4,10 @@
 //! Logika bez Pythona. Domyślne katalogi pochodzą z sąsiada `_sciezki` przez trait `Sciezki`: wiązanie PyO3
 //! przekazuje wywołanie do rzeczywistego modułu Pythona leniwie, tylko gdy argument ścieżki jest pusty.
 
+use crate::profiles_fleet_report::dni_w_miesiacu;
+pub use crate::profiles_kopalnia::WynikMain;
+use crate::profiles_kopalnia::stem_path;
+use crate::profiles_swiezosc::{blad_isoformat, dni_z_cywilu};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
@@ -85,14 +89,6 @@ pub struct Czas {
     pub godzina: u32,
     pub minuta: u32,
     pub sekunda: u32,
-}
-
-/// Wynik `main`: kod wyjścia, tekst na stdout i tekst na stderr (z końcami linii jak `print`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WynikMain {
-    pub kod: i32,
-    pub wyjscie: String,
-    pub bledy: String,
 }
 
 static NUMER_BRIEFU_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_NUMER_BRIEFU).unwrap());
@@ -177,30 +173,8 @@ impl Czas {
     }
 }
 
-fn blad_isoformat(tekst: &str) -> Blad {
-    Blad::komunikat(
-        Rodzaj::ZlaWartosc,
-        format!("Invalid isoformat string: {}", system::repr_napisu(tekst)),
-    )
-}
-
 fn przestepny(rok: i32) -> bool {
     (rok % 4 == 0 && rok % 100 != 0) || rok % 400 == 0
-}
-
-fn dni_w_miesiacu(rok: i32, miesiac: u32) -> u32 {
-    match miesiac {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 => {
-            if przestepny(rok) {
-                29
-            } else {
-                28
-            }
-        }
-        _ => 0,
-    }
 }
 
 fn poprawna_data(data: &Data) -> bool {
@@ -208,16 +182,6 @@ fn poprawna_data(data: &Data) -> bool {
         && (1..=12).contains(&data.miesiac)
         && data.dzien >= 1
         && data.dzien <= dni_w_miesiacu(data.rok, data.miesiac)
-}
-
-fn dni_z_cywilu(rok: i32, miesiac: u32, dzien: u32) -> i64 {
-    let y = i64::from(rok) - i64::from(miesiac <= 2);
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = (y - era * 400) as u64;
-    let m = u64::from(miesiac);
-    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + u64::from(dzien) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe as i64 - 719_468
 }
 
 fn cywil_z_dni(dni: i64) -> (i32, u32, u32) {
@@ -402,14 +366,6 @@ fn glob(katalog: &Path, wzor: &str) -> Vec<PathBuf> {
     }
     wynik.sort_by_key(|p| system::normcase(p.as_os_str()).to_string_lossy().into_owned());
     wynik
-}
-
-fn stem_path(p: &Path) -> String {
-    let nazwa = nazwa_path(p);
-    match nazwa.rfind('.') {
-        Some(i) if i > 0 && i < nazwa.len() - 1 => nazwa[..i].to_owned(),
-        _ => nazwa,
-    }
 }
 
 fn czysta_linia(linia: &str) -> String {

@@ -1,6 +1,7 @@
 //! Zasiew skarbca wiedzy (`wiedza/wiedza.py` `zasiej` i powiązane funkcje z commita c69cbc2b,
 //! bez zmian do 15860eb5: linie 2337–2391, 2496–2610, 3151–3356 i 3678–3865).
 
+use crate::panel::ZASIANE_BLEDY;
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -39,12 +40,11 @@ const FOLDERY_DODATKOWE: [&str; 7] = [
     "orzeczenia/marki",
 ];
 const LUSTRO_KATALOGI: [&str; 3] = ["profiles", "shared", "vendor"];
-const ZASIANE_BLEDY: &str = "bledy-zasiane.json";
-const MAPA_NOTATKA: &str = "jarvo/jak działa jarvo";
+pub const MAPA_NOTATKA: &str = "jarvo/jak działa jarvo";
 
 static TYTUL_HUB_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^(# .+\n\n)\*\*(.+)\*\*$").expect("TYTUL_HUB_RE"));
-static NAGLOWEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(#{1,5}) ").expect("NAGLOWEK_RE"));
+pub(crate) static NAGLOWEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(#{1,5}) ").expect("NAGLOWEK_RE"));
 
 const NOTATKI_TOZSAMOSCI: [(&str, &str, &str, &str, &str); 3] = [
     (
@@ -100,7 +100,7 @@ fn lustro(rel_repo: &str) -> String {
     format!("{LUSTRO_REPO}/{bez}")
 }
 
-fn hub_marki(marka: &str) -> String {
+pub(crate) fn hub_marki(marka: &str) -> String {
     format!("brands/{marka}/_hub-{marka}")
 }
 

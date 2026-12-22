@@ -6,6 +6,9 @@
 //! z opcjonalnymi polami `waga`, `wdrożone` (albo `wdrozone`) i `powroty`. Wynik oceny ma kolejność kluczy jak w
 //! module Pythona: `gotowe`, `przeterminowane`, `wdrozone`, `czeka`, `razem`, a `podsumuj` dokłada `bledy_formatu`.
 
+use crate::profiles_prosty::liczba_ujemna;
+pub use crate::profiles_swiezosc::WynikCli;
+use crate::profiles_swiezosc::nazwa_programu;
 use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::ffi::OsStr;
@@ -517,22 +520,6 @@ pub fn podsumuj(plik: &Path, evals: &Path, dzis: Data) -> Result<Value, Blad> {
     Ok(Value::Object(mapa))
 }
 
-/// Wynik CLI: normalne zakończenie, pomoc (`SystemExit(0)`) albo błąd argparse (`SystemExit(2)`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WynikCli {
-    Zakonczony { kod: i32, wyjscie: String },
-    Pomoc { tekst: String },
-    Blad { tekst: String },
-}
-
-fn nazwa_programu(argv0: &str) -> String {
-    let separator = |c: char| c == '/' || (cfg!(windows) && c == '\\');
-    match argv0.rfind(separator) {
-        Some(i) => argv0[i + 1..].to_owned(),
-        None => argv0.to_owned(),
-    }
-}
-
 fn tekst_pomocy(prog: &str) -> String {
     format!(
         "usage: {prog} {UZYCIE}\n\n{OPIS_CLI}\n\noptions:\n  -h, --help     show this help message and exit\n  \
@@ -543,25 +530,6 @@ fn tekst_pomocy(prog: &str) -> String {
 fn blad_cli(prog: &str, komunikat: String) -> WynikCli {
     WynikCli::Blad {
         tekst: format!("usage: {prog} {UZYCIE}\n{prog}: error: {komunikat}\n"),
-    }
-}
-
-fn liczba_ujemna(s: &str) -> bool {
-    let Some(reszta) = s.strip_prefix('-') else {
-        return false;
-    };
-    if reszta.is_empty() {
-        return false;
-    }
-    if reszta.bytes().all(|b| b.is_ascii_digit()) {
-        return true;
-    }
-    let mut czesci = reszta.split('.');
-    match (czesci.next(), czesci.next(), czesci.next()) {
-        (Some(a), Some(b), None) => {
-            !b.is_empty() && a.bytes().all(|x| x.is_ascii_digit()) && b.bytes().all(|x| x.is_ascii_digit())
-        }
-        _ => false,
     }
 }
 

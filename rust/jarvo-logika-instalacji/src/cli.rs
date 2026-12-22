@@ -4,6 +4,7 @@
 //! (argparse, strumienie, moduły jeszcze nieprzeniesione, sqlite3, procesy, sygnały) idą przez interfejs zwrotny
 //! `Zaplecze` i `OtoczenieCli`, który wiązanie `jarvo-py` wypełnia prawdziwymi wywołaniami Pythona.
 
+use crate::telefon::jako_mapa;
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
@@ -721,16 +722,6 @@ pub trait Zaplecze {
     fn bin_floty_na_zywo(&self) -> Result<Vec<String>, Blad>;
     fn zgody_cli_sprawdzenie(&self, u: &Uklad) -> Result<Value, Blad>;
     fn zgody_cli_sprawdzenie_ladowania(&self, u: &Uklad) -> Result<Value, Blad>;
-}
-
-fn jako_mapa<'a>(v: &'a Value, metoda: &str) -> Result<&'a Map<String, Value>, Blad> {
-    match v {
-        Value::Object(mapa) => Ok(mapa),
-        inne => Err(Blad::komunikat(
-            Rodzaj::BrakAtrybutu,
-            format!("'{}' object has no attribute '{metoda}'", typ_pythona(inne)),
-        )),
-    }
 }
 
 fn element_ref<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, Blad> {

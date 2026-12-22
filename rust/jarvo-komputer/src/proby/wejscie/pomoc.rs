@@ -1,5 +1,7 @@
 //! Wspólne pomocnicze funkcje próby starego wejścia: parsowanie pól JSON, klucze ekranu i werdykty.
 
+pub(crate) use crate::proby::profil::Blad;
+pub(crate) use crate::proby::zasady::{liczba_u64, tekst, werdykt_json};
 use std::collections::HashMap;
 
 use jarvo_fundament::json::prawdziwa as prawda;
@@ -8,28 +10,12 @@ use serde_json::{Map, Value, json};
 
 use crate::wejscie::{KluczEkranu, pole_z_domyslna, rpartition, tekst_py};
 
-pub(crate) type Blad = (String, String);
-
-pub(crate) fn tekst<'a>(wiadomosc: &'a Value, klucz: &str) -> Result<&'a str, Blad> {
-    wiadomosc
-        .get(klucz)
-        .and_then(Value::as_str)
-        .ok_or_else(|| ("TypeError".to_owned(), format!("brak tekstu {klucz}")))
-}
-
 pub(crate) fn tekst_opcjonalny(wiadomosc: &Value, klucz: &str) -> String {
     match wiadomosc.get(klucz) {
         Some(Value::String(s)) => s.clone(),
         Some(v) if !v.is_null() => tekst_py(Some(v)),
         _ => String::new(),
     }
-}
-
-pub(crate) fn liczba_u64(wiadomosc: &Value, klucz: &str) -> Result<u64, Blad> {
-    wiadomosc
-        .get(klucz)
-        .and_then(Value::as_u64)
-        .ok_or_else(|| ("TypeError".to_owned(), format!("brak liczby {klucz}")))
 }
 
 pub(crate) fn liczba_i64(wiadomosc: &Value, klucz: &str) -> Result<i64, Blad> {
@@ -175,17 +161,6 @@ pub(crate) fn klucz_json(k: &KluczEkranu) -> Value {
             json!(["grupa", grupa, karta, rozmowa])
         }
     }
-}
-
-pub(crate) fn werdykt_json(w: &Werdykt) -> Value {
-    json!({
-        "decyzja": w.decyzja,
-        "kod": w.kod,
-        "powod": w.powod,
-        "cel": w.cel,
-        "dane": w.dane,
-        "wolno": w.wolno(),
-    })
 }
 
 pub(crate) fn werdykt_z_json(v: Option<&Value>) -> Result<Werdykt, Blad> {

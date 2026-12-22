@@ -1,6 +1,7 @@
 //! `inspiracje.py`: inspiracje do rodzaju filmu — prompty twórców filmów Opus 5.5 i drogi produkcji (pobierane
 //! z przypiętych commitów do cache 30 dni) oraz katalog kart ujęć video-shotcraft. Port 1:1 bez Pythona i PyO3.
 
+use crate::stock::mtime_s;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Read;
@@ -753,16 +754,6 @@ fn cmd_ujecia(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         println!("brak trafień: zdejmij --energia / --szukaj");
     }
     Ok(0)
-}
-
-fn mtime_s(p: &Path) -> Option<f64> {
-    fs::metadata(p)
-        .ok()?
-        .modified()
-        .ok()?
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .map(|d| d.as_secs_f64())
 }
 
 pub(crate) fn zrodlo_blad(blad: ureq::Error) -> String {

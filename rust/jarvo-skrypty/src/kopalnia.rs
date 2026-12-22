@@ -3,6 +3,7 @@
 //! Implementuje traity `profiles_kopalnia::Sciezki` i `Briefy` bez Pythona: katalogi z `profiles__sciezki`,
 //! sesje zwykłych rozmów z `profiles__sciezki::sesje_zwyklej_rozmowy` i wzorzec wiersza briefu z `profiles_briefy`.
 
+use crate::ios_ci::{wypisz};
 use std::collections::HashSet;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -84,23 +85,6 @@ impl rdzen::Briefy for Briefy {
             odpowiedz: grupa(3),
             co_zrobione: grupa(5),
         }))
-    }
-}
-
-fn wypisz(blad: bool, tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    if blad {
-        let stderr = io::stderr();
-        let mut out = stderr.lock();
-        let _ = out.write_all(tekst.as_bytes());
-        let _ = out.flush();
-    } else {
-        let stdout = io::stdout();
-        let mut out = stdout.lock();
-        let _ = out.write_all(tekst.as_bytes());
-        let _ = out.flush();
     }
 }
 

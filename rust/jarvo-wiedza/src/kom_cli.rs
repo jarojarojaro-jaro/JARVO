@@ -6,6 +6,7 @@
 //! Hermesa co `kompilacja.rs`: `hermes("model", [system, user, max_tokens])`; Hermes nie jest tu importowany
 //! ani uruchamiany.
 
+use crate::metody_pm::{obiekt, zly_typ};
 use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
@@ -778,22 +779,6 @@ pub fn uruchom(argv: &[String], prog: &str, hermes: &crate::Hermes<'_>) -> Resul
 }
 
 // ------------------------------------------------------------------------------------------------ wywolaj
-
-fn obiekt(args: &Value) -> Result<&Map<String, Value>, Blad> {
-    args.as_object().ok_or_else(|| {
-        Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("argumenty muszą być obiektem, jest {}", typ_pythona(args)),
-        )
-    })
-}
-
-fn zly_typ(klucz: &str, oczekiwany: &str, v: &Value) -> Blad {
-    Blad::komunikat(
-        Rodzaj::ZlyTyp,
-        format!("argument {klucz} musi być {oczekiwany}, jest {}", typ_pythona(v)),
-    )
-}
 
 fn tekst_wymagany<'a>(obj: &'a Map<String, Value>, klucz: &str) -> Result<&'a str, Blad> {
     match obj.get(klucz) {

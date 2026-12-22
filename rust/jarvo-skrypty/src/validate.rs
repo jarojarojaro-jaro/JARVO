@@ -4,6 +4,8 @@
 //! `jarvo_build::mapa`, `crate::evalslib`, `jarvo_argumenty::parsuj_skrypt` i fundament. `prog` to `validate.py`;
 //! argumenty bez nazwy programu. Sprawdzanie wołań idzie przez ten sam program (`skrypt wolania`), bez Pythona.
 
+use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
+use crate::skan_skilli::{env_procesu};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -440,24 +442,6 @@ impl Raport {
     }
 }
 
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
 fn wypisz_blad_skryptu(blad: BladSkryptu) -> i32 {
     match blad {
         BladSkryptu::SystemExit(komunikat) => {
@@ -698,18 +682,6 @@ fn korzen_repo() -> PathBuf {
         return resolve(&system::pathlib(cwd.as_os_str()));
     }
     PathBuf::from(".")
-}
-
-fn env_procesu() -> Env {
-    let pary: Vec<(String, String)> = std::env::vars_os()
-        .map(|(klucz, wartosc)| {
-            (
-                klucz.to_string_lossy().into_owned(),
-                wartosc.to_string_lossy().into_owned(),
-            )
-        })
-        .collect();
-    Env::z_par(&pary)
 }
 
 fn pole<'a>(v: &'a Value, klucz: &str) -> Option<&'a Value> {
@@ -4789,22 +4761,6 @@ fn uruchom_walidacje(nakladka: Option<&Path>) -> Result<Raport, BladSkryptu> {
         check_secrets(&repo, Some(n.as_path()), &mut raport)?;
     }
     Ok(raport)
-}
-
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
 }
 
 fn schemat_argumentow() -> Value {

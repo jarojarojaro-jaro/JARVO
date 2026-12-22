@@ -1,5 +1,6 @@
 //! `malarz.py`: style malarskie (35 kart skillu), sceny-wzory, szkielet filmu (eras.js), wycinanie postaci.
 
+use crate::stock::czysc_sciezke;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -116,26 +117,6 @@ const UWAGA_2026: &str = "// Uwaga: ta scena liczy grę z globalnej klatki filmu
 
 fn num(x: f64) -> Value {
     Number::from_f64(x).map(Value::Number).unwrap_or(Value::Null)
-}
-
-fn czysc_sciezke(s: &str) -> String {
-    let s = s.replace('\\', "/");
-    let absolutna = s.starts_with('/');
-    let mut czesci: Vec<&str> = Vec::new();
-    for c in s.split('/') {
-        match c {
-            "" | "." => {}
-            inne => czesci.push(inne),
-        }
-    }
-    let polaczone = czesci.join("/");
-    if absolutna {
-        format!("/{polaczone}")
-    } else if polaczone.is_empty() {
-        ".".to_owned()
-    } else {
-        polaczone
-    }
 }
 
 fn posix(p: &Path) -> String {

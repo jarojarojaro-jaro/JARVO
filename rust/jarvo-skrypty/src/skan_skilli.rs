@@ -3,6 +3,9 @@
 //! Cała logika skanera (wzorce tekstu i kodu, kontrole strukturalne, skaner Hermesa w jego Pythonie) jest w
 //! `jarvo_build::skan`. Tutaj jest tylko wejście CLI `skan_skilli.py` z identycznym stdout, stderr i kodem wyjścia.
 
+use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
+use crate::poczekalnia::{wypisz_blad};
+use crate::zgodnosc::{akcja_flaga};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Write};
@@ -38,31 +41,6 @@ Ręcznie (np. przed dodaniem nowego źródła do locka):
   python3 scripts/skan_skilli.py <katalog skilla albo katalog z wieloma skillami> [--hermes-src <checkout>] [--json]
 "#;
 
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
-fn wypisz_blad(blad: &Blad) {
-    wypisz_stderr(&format!(
-        "Traceback (most recent call last):\n  {}: {blad}\n",
-        nazwa_wyjatku_rdzenia(blad)
-    ));
-}
-
 fn waga(regula: &str) -> i64 {
     skan::WAGI
         .iter()
@@ -71,7 +49,7 @@ fn waga(regula: &str) -> i64 {
         .unwrap_or(1)
 }
 
-fn env_procesu() -> Env {
+pub(crate) fn env_procesu() -> Env {
     let pary: Vec<(String, String)> = std::env::vars_os()
         .map(|(klucz, wartosc)| {
             (
@@ -124,22 +102,6 @@ fn znajdz_skille(root: &Path) -> Vec<PathBuf> {
     out
 }
 
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
-}
-
 fn akcja_opcji(
     flagi: &[&str],
     dest: &str,
@@ -158,22 +120,6 @@ fn akcja_opcji(
         "akcja": "_StoreAction",
         "typ": "str",
         "domyslna": domyslna
-    })
-}
-
-fn akcja_flaga(flagi: &[&str], dest: &str) -> Value {
-    json!({
-        "flagi": flagi,
-        "dest": dest,
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": null,
-        "dzieci": [],
-        "akcja": "_StoreTrueAction",
-        "typ": "str",
-        "domyslna": false
     })
 }
 

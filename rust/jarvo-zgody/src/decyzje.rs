@@ -2,6 +2,7 @@
 //! Port `zgody/plugin/__init__.py` (c69cbc2b), wiersze 3170-3217 (oprócz `_blok`), 3577-3758, 3844-4036,
 //! 4744-4865 oraz potrzebne stałe.
 
+pub use crate::powloka::{MAX_POLECENIA, NAZWA, TELEFON};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::sync::LazyLock;
@@ -24,7 +25,6 @@ use crate::sciezki::{
     miejsca, ocen_sciezke, poczatek, pokaz, profil, realna, skladnik, wewnatrz,
 };
 
-pub const NAZWA: &str = "jarvo-zgody";
 pub const OBSLUGIWANE: [&str; 7] = [
     "write_file",
     "patch",
@@ -38,10 +38,7 @@ pub const KOD_PYTHONA: [&str; 2] = ["execute_code", "browser_exec"];
 pub const PROCESY_ODCZYT: [&str; 4] = ["list", "poll", "log", "wait"];
 pub const RUTYNY_ODCZYT: [&str; 1] = ["list"];
 pub const NARZEDZIA_EKRANU: [&str; 3] = ["computer_use", "komputer", "pulpit"];
-pub const TELEFON: &str = "phone";
 pub const TELEFON_POTWIERDZENIA: [&str; 2] = ["mcp__phone__act", "mcp__phone__batch"];
-pub const MAX_POLECENIA: usize = 100_000;
-
 pub const WERDYKTY_KART: [&str; 4] = [
     "kanban_complete",
     "kanban_request_review",
@@ -125,7 +122,7 @@ fn niepuste(v: Option<&str>) -> bool {
     v.is_some_and(|s| !s.is_empty())
 }
 
-fn tekst_pola(args: &Value, pole: &str) -> String {
+pub(crate) fn tekst_pola(args: &Value, pole: &str) -> String {
     match args.get(pole) {
         Some(v) if prawdziwa(v) => tekst_pythona(v),
         _ => String::new(),

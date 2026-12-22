@@ -3,24 +3,11 @@
 //! Logika, kopiowanie, manifest i zip są w `jarvo_narzedzia::profiles_pack`; tutaj tylko wypisanie
 //! tych samych tekstów na stdout i stderr oraz kod wyjścia jak `sys.exit(main())` w Pythonie.
 
+use crate::zgodnosc::{wypisz_stderr, wypisz_stdout};
 use std::io::{self, Write};
 
 use jarvo_narzedzia::profiles_pack::{self as rdzen, BladPack, WynikMain};
 use jarvo_fundament::system::repr_napisu;
-
-fn wypisz_stdout(tekst: &str) {
-    let stdout = io::stdout();
-    let mut out = stdout.lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    let stderr = io::stderr();
-    let mut err = stderr.lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
 
 /// Uruchamia `pack.py` z argumentami `argv` (bez nazwy skryptu); `prog` to `pack.py`.
 pub fn uruchom(argv: &[String]) -> i32 {

@@ -4,26 +4,13 @@
 //! `jarvo_argumenty::parsuj_skrypt`. Ten moduł wypisuje wyjście i błędy jak oryginalny skrypt
 //! i zwraca jego kod wyjścia.
 
+use crate::zgodnosc::{wypisz_stderr, wypisz_stdout};
 use std::io::{self, Write};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_narzedzia::profiles_eksperyment as rdzen;
 use jarvo_fundament::{Blad, Rodzaj};
 use serde_json::Value;
-
-fn wypisz_stdout(tekst: &str) {
-    let stdout = io::stdout();
-    let mut out = stdout.lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    let stderr = io::stderr();
-    let mut err = stderr.lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
 
 fn wypisz_blad(blad: &Blad) {
     wypisz_stderr(&format!("✗ {blad}\n"));

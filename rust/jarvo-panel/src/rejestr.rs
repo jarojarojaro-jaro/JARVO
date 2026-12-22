@@ -10,6 +10,8 @@
 pub(crate) mod omp;
 mod start;
 
+use crate::komendy::{TRYBY_WYBOR, WYSILKI_HERMESA};
+use crate::lokalne::PROFIL_LEKKI;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::future::Future;
@@ -135,12 +137,9 @@ const POWODY_DOPISKU: [(&str, &str, &str); 7] = [
         "A turn from another channel holds the session, the message goes right after.",
     ),
 ];
-const WYSILKI_HERMESA: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
-const TRYBY_WYBOR: [&str; 2] = ["lekki", "pelny"];
 const OPCJE_META: &str = "opcje:";
 const LEKKI_WIDZIAL_META: &str = "lekki_widzial:";
 const TRYB_OSTATNI_META: &str = "tryb_ostatni:";
-const PROFIL_LEKKI: &str = "jarvo-lekki";
 const WERSJA_LEKKIEJ: &str = "v1";
 
 static RYZYKA: LazyLock<Vec<(Regex, &'static str)>> = LazyLock::new(|| {

@@ -12,6 +12,7 @@ mod proces;
 mod ujecie;
 mod util;
 
+use crate::lokalne::parametry_zapytania;
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -128,15 +129,6 @@ fn brak_pola_query(pole: &str) -> Response {
         422,
         &json!({"detail": [{"type": "missing", "loc": ["query", pole], "msg": "Field required", "input": null}]}),
     )
-}
-
-fn parametry_zapytania(query: Option<&str>) -> Vec<(String, String)> {
-    match query {
-        Some(q) => form_urlencoded::parse(q.as_bytes())
-            .map(|(k, v)| (k.into_owned(), v.into_owned()))
-            .collect(),
-        None => Vec::new(),
-    }
 }
 
 fn parametr(pary: &[(String, String)], nazwa: &str) -> Option<String> {

@@ -1,6 +1,7 @@
 //! Obliczenia koloru z `profiles/jarvo-wideo/scripts/kolor.py` (pomiar klatek, tablica 3D LUT, auto, dopasowanie
 //! ujęć, nauka looku) w Ruście: klatki czyta ffmpeg (`rgb48le`), reszta liczy się natywnie, bez Pythona.
 
+use crate::kolor::tor::KOLOR_LUT_N;
 use std::cmp::Ordering;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
@@ -21,8 +22,6 @@ const SRODEK_MIN: f64 = 0.75;
 const ZYSK_MAX: f64 = 0.15;
 const KONTRAST_MAX: f64 = 0.15;
 const SZAROSC_18: f64 = 0.49;
-const KOLOR_LUT_N: usize = 33;
-
 const P_PRZEPALENIA: f64 = 2.0;
 const P_CZERNIE: f64 = 5.0;
 const P_JASNOSC: (f64, f64) = (0.36, 0.55);

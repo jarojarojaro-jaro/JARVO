@@ -3,6 +3,9 @@
 //! `/edit/zmiana`, `GET /edit/stamp`, `/edit/nazywo`, `/edit/srt` i `POST /edit/napisy`. Rodzic dokłada prefiks,
 //! klucz panelu i CSRF zapisu. Stan pamięci (probe, stamp, kanban, NaZywo) wspólny dla sesji edytora jak w Pythonie.
 
+use crate::kolor::tor::TONEMAP;
+use crate::linki::jako_posix;
+use crate::pliki::{parametry_zapytania, sufiks_pythona};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
@@ -52,7 +55,6 @@ const DETAIL_ZMIANA_404: &str = "Nie ma zmiany";
 
 const PROBE_KOLOR: &str = "color_transfer,color_primaries,color_space,color_range";
 const PROBE_SIDE: &str = "rotation,side_data_type,dv_profile,dv_bl_signal_compatibility_id";
-const TONEMAP: &str = "mobius:param=0.5:desat=0";
 const HDR_TRC: [(&str, &str); 2] = [("smpte2084", "HDR10 (PQ)"), ("arib-std-b67", "HLG")];
 const ZSCALE_TRC: [&str; 8] = [
     "bt709",
@@ -77,7 +79,7 @@ const ZSCALE_MAT: [&str; 8] = [
 
 const RECENZJA_REGULY: &str = "recenzja-reguly.md";
 const RECENZJA_ZRODLO: &str = "edytor HQ";
-const MAX_ZMIAN: usize = 200;
+pub(crate) const MAX_ZMIAN: usize = 200;
 const RECENZJA_LISTA: [&str; 9] = ["id", "op", "powod", "kto", "kiedy", "status", "od", "do", "notatka"];
 const RECENZJA_DECYZJE: [(&str, &str); 3] = [
     ("zostaw", "zostawiona"),
@@ -89,14 +91,14 @@ const ZADANIE_KONIEC: [&str; 2] = ["done", "archived"];
 const NAPIS_ZNAKI: usize = 42;
 const NAPIS_ZNAKI_PION: usize = 22;
 const NAPIS_LINIE: usize = 2;
-const NAPIS_CPS: f64 = 17.0;
-const NAPIS_MIN: f64 = 0.83;
-const NAPIS_MAX: f64 = 7.0;
+pub(crate) const NAPIS_CPS: f64 = 17.0;
+pub(crate) const NAPIS_MIN: f64 = 0.83;
+pub(crate) const NAPIS_MAX: f64 = 7.0;
 const NAPIS_PRZERWA: i128 = 2;
 const NAPIS_DOMKNIJ: i128 = 12;
-const NAPIS_PAUZA: f64 = 0.8;
-const NAPIS_WEJSCIE: f64 = 0.25;
-const NAPIS_WYJSCIE: f64 = 0.5;
+pub(crate) const NAPIS_PAUZA: f64 = 0.8;
+pub(crate) const NAPIS_WEJSCIE: f64 = 0.25;
+pub(crate) const NAPIS_WYJSCIE: f64 = 0.5;
 
 const NIE_NA_KONCU: &[&str] = &[
     "a", "i", "o", "u", "w", "z", "we", "ze", "do", "na", "od", "po", "za", "ku", "przy", "przez", "pod", "nad", "bez",
@@ -275,16 +277,6 @@ fn f64_json(x: f64) -> Value {
     Number::from_f64(x).map_or(Value::Null, Value::Number)
 }
 
-fn parametry_zapytania(query: Option<&str>) -> HashMap<String, String> {
-    let mut mapa = HashMap::new();
-    if let Some(q) = query {
-        for (k, v) in form_urlencoded::parse(q.as_bytes()) {
-            mapa.insert(k.into_owned(), v.into_owned());
-        }
-    }
-    mapa
-}
-
 fn pobierz_wymagane(mapa: &HashMap<String, String>, pola: &[&str]) -> Result<Vec<String>, Response> {
     let mut bledy = Vec::new();
     let mut wynik = Vec::with_capacity(pola.len());
@@ -336,20 +328,6 @@ fn float_wartosci(v: &Value) -> Result<f64, String> {
     float_json(v).map_err(|e| e.to_string())
 }
 
-fn sufiks_pythona(p: &Path) -> String {
-    let name = nazwa_path(p);
-    let Some(i) = name.rfind('.') else {
-        return String::new();
-    };
-    let i_znakow = name[..i].chars().count();
-    let znaki: Vec<char> = name.chars().collect();
-    if i_znakow > 0 && i_znakow + 1 < znaki.len() {
-        znaki[i_znakow..].iter().collect()
-    } else {
-        String::new()
-    }
-}
-
 fn rdzen_nazwy(p: &Path) -> String {
     let name = nazwa_path(p);
     let Some(i) = name.rfind('.') else {
@@ -379,11 +357,6 @@ fn zmiany_path(video: &Path) -> PathBuf {
 
 fn maska_dir(video: &Path) -> PathBuf {
     z_nazwa_p(video, &format!("{}.maska", rdzen_nazwy(video)))
-}
-
-fn jako_posix(p: &Path) -> String {
-    let s = tekst_sciezki(p);
-    if cfg!(windows) { s.replace('\\', "/") } else { s }
 }
 
 fn mtime_ns(meta: &fs::Metadata) -> i128 {

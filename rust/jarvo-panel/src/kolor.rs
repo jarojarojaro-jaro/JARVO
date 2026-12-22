@@ -1,6 +1,9 @@
 //! Edytor wideo panelu Jarva: trasy `/edit/…` od biblioteki dźwięków (`/edit/dzwieki`) do nagrania z mikrofonu
 //! (`/edit/nagranie`) z `hq/plugin/plugin_api.py` (c69cbc2b). Logika edytora i tor koloru są w podmodułach.
 
+use crate::aplikacja::pary_zapytania;
+use crate::pliki::{MSG_MISSING, blad_pola};
+use crate::raporty::MSG_FLOAT;
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::path::{Component, Path, PathBuf};
@@ -44,9 +47,6 @@ const KOLOR_PAMIEC: usize = 48 * 1024 * 1024;
 const KOLOR_UJEC_MAX: usize = 24;
 const KOLOR_ZRODLO_BOK: i64 = 1280;
 const KOLOR_ZRODEL: usize = 6;
-const MSG_MISSING: &str = "Field required";
-const MSG_FLOAT: &str = "Input should be a valid number, unable to parse string as a number";
-
 static NAZYWO_ID_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^t_[0-9a-f]{4,32}$").expect("wzorzec id zadania"));
 static RODZAJ_EFEKTU_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[a-z][a-z-]{0,30}\z").expect("wzorzec rodzaju efektu"));
@@ -200,29 +200,8 @@ fn sortuj_sciezki_py(v: &mut [PathBuf]) {
     v.sort_by_key(|p| klucz_sciezki(p));
 }
 
-fn pary_zapytania(query: Option<&str>) -> Vec<(String, String)> {
-    match query {
-        Some(q) => url::form_urlencoded::parse(q.as_bytes())
-            .map(|(k, v)| (k.into_owned(), v.into_owned()))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
 fn ostatni<'a>(pary: &'a [(String, String)], klucz: &str) -> Option<&'a str> {
     pary.iter().rev().find(|(k, _)| k == klucz).map(|(_, v)| v.as_str())
-}
-
-fn blad_pola(bledy: &mut Vec<Value>, typ: &str, pole: &str, msg: &str, input: Value) {
-    let mut m = Map::new();
-    m.insert("type".to_owned(), Value::String(typ.to_owned()));
-    m.insert(
-        "loc".to_owned(),
-        Value::Array(vec![Value::String("query".to_owned()), Value::String(pole.to_owned())]),
-    );
-    m.insert("msg".to_owned(), Value::String(msg.to_owned()));
-    m.insert("input".to_owned(), input);
-    bledy.push(Value::Object(m));
 }
 
 fn odpowiedz_walidacji(bledy: Vec<Value>) -> Response {

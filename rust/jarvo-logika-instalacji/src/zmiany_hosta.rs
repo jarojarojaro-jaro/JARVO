@@ -406,7 +406,7 @@ pub fn zapomnij<E: From<Blad>>(
     Ok(roznica)
 }
 
-fn pole<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, Blad> {
+pub(crate) fn pole<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, Blad> {
     match v {
         Value::Object(mapa) => mapa
             .get(klucz)
@@ -418,7 +418,7 @@ fn pole<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, Blad> {
     }
 }
 
-fn pole_napis<'a>(v: &'a Value, klucz: &str) -> Result<&'a str, Blad> {
+pub(crate) fn pole_napis<'a>(v: &'a Value, klucz: &str) -> Result<&'a str, Blad> {
     match pole(v, klucz)? {
         Value::String(s) => Ok(s),
         inne => Err(Blad::komunikat(

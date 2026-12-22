@@ -2,6 +2,7 @@
 //!
 //! Sąsiadów z innych modułów (sesje_omp, czytnik_omp, ochrona) woła wiązanie przez interfejs zwrotny `Sasiad`.
 
+use crate::sesje_omp::str_or;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -320,13 +321,6 @@ fn typ_wpisu(w: &Value) -> Option<&str> {
 
 fn prawda(v: Option<&Value>) -> bool {
     v.is_some_and(prawdziwa)
-}
-
-fn str_or(v: Option<&Value>, domyslny: &str) -> String {
-    match v {
-        Some(x) if prawdziwa(x) => tekst_pythona(x),
-        _ => domyslny.to_owned(),
-    }
 }
 
 fn mapa(pary: Vec<(&str, Value)>) -> Map<String, Value> {

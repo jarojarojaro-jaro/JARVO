@@ -1036,7 +1036,7 @@ fn iteruj(v: &Value) -> Result<Vec<Value>, Blad> {
     }
 }
 
-fn typ_py(v: &Value) -> &'static str {
+pub(crate) fn typ_py(v: &Value) -> &'static str {
     match v {
         Value::Null => "NoneType",
         Value::Bool(_) => "bool",

@@ -5,6 +5,9 @@
 //! idą przez `jarvo_fundament::proces`, HTTP przez `fundament::siec::Klient`, archiwa przez
 //! `jarvo_logika_instalacji::pobieracz::rozpakuj`. Moduł wypisuje identyczny stdout i stderr oraz zwraca kod wyjścia.
 
+use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
+use crate::skan_skilli::{env_procesu};
+use crate::sources::{dziecko};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::io::{self, Read, Write};
@@ -95,24 +98,6 @@ impl BladSkryptu {
 
 type Wynik<T> = Result<T, BladSkryptu>;
 
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
 fn korzen_repo() -> PathBuf {
     if let Some(v) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
         let p = PathBuf::from(&v);
@@ -144,18 +129,6 @@ fn korzen_repo() -> PathBuf {
     PathBuf::from(".")
 }
 
-fn env_procesu() -> Env {
-    let pary: Vec<(String, String)> = std::env::vars_os()
-        .map(|(klucz, wartosc)| {
-            (
-                klucz.to_string_lossy().into_owned(),
-                wartosc.to_string_lossy().into_owned(),
-            )
-        })
-        .collect();
-    Env::z_par(&pary)
-}
-
 fn env_git(env: &Env) -> Env {
     let mut git_env = env.clone();
     git_env.ustaw("GIT_TERMINAL_PROMPT", "0");
@@ -183,14 +156,14 @@ fn mapa<'a>(v: &'a Value, metoda: &str) -> Wynik<&'a Map<String, Value>> {
     }
 }
 
-fn or_value(v: Option<&Value>, domyslna: Value) -> Value {
+pub(crate) fn or_value(v: Option<&Value>, domyslna: Value) -> Value {
     match v {
         Some(x) if prawdziwa(x) => x.clone(),
         _ => domyslna,
     }
 }
 
-fn or_tekst(v: Option<&Value>) -> String {
+pub(crate) fn or_tekst(v: Option<&Value>) -> String {
     match v {
         Some(x) if prawdziwa(x) => tekst_pythona(x),
         _ => String::new(),
@@ -1590,22 +1563,6 @@ fn ustaw(path: &Path, nazwa: &str, klucz: &str, wartosc: &str) -> Wynik<()> {
 
 // ------------------------------------------------------------------------------------------------ CLI
 
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
-}
-
 #[allow(clippy::too_many_arguments)]
 fn akcja_opcji(
     flagi: &[&str],
@@ -1674,15 +1631,6 @@ fn podparser(prog: &str, grupy: Vec<Value>) -> Value {
         "skroty": true,
         "wykluczenia": [],
         "grupy": grupy
-    })
-}
-
-fn dziecko(nazwa: &str, pomoc: &str, parser: Value) -> Value {
-    json!({
-        "nazwa": nazwa,
-        "aliasy": [],
-        "pomoc": pomoc,
-        "parser": parser
     })
 }
 

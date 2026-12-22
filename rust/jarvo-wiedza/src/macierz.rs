@@ -17,6 +17,7 @@
 //! Przy zmianie `data_version` czytany jest najpierw tylko odcisk `sciezka, hash`; wiersze z `wektor`
 //! są czytane dopiero przy zmianie odcisku, więc zapis indeksu bez zmiany wektorów nie przeładowuje macierzy.
 
+use crate::metody_pm::obiekt;
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -47,15 +48,6 @@ struct Macierz {
 
 static NASTEPNY_ID: AtomicU64 = AtomicU64::new(1);
 static MACIERZE: LazyLock<Mutex<HashMap<u64, Arc<Mutex<Macierz>>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-
-fn obiekt(args: &Value) -> Result<&Map<String, Value>, Blad> {
-    args.as_object().ok_or_else(|| {
-        Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("argumenty muszą być obiektem, jest {}", typ_pythona(args)),
-        )
-    })
-}
 
 fn tekst_wymagany<'a>(obj: &'a Map<String, Value>, klucz: &str) -> Result<&'a str, Blad> {
     match obj.get(klucz) {

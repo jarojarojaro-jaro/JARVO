@@ -4,6 +4,7 @@
 //! workflow leży w `profiles/jarvo-mobile/templates/ci/jarvo-ios.yml`. Tutaj tylko wybór adresu API
 //! (`GITHUB_API`), wypisanie tych samych tekstów na stdout i stderr oraz kod wyjścia jak `sys.exit(main())`.
 
+use crate::install_fleet::{zrealizuj};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -12,15 +13,8 @@ use jarvo_narzedzia::profiles_ios_ci as rdzen;
 use jarvo_fundament::system;
 use jarvo_fundament::{Blad, Rodzaj};
 
-fn zrealizuj(p: &Path) -> PathBuf {
-    match system::realpath(p.as_os_str()) {
-        Ok(real) => system::pathlib(real.as_os_str()),
-        Err(_) => system::pathlib(p.as_os_str()),
-    }
-}
-
 /// Katalog skryptów profilu `jarvo-mobile` w kodzie Jarva (JARVO_REPO, katalog bieżący albo obok programu).
-fn katalog_skryptow() -> PathBuf {
+pub(crate) fn katalog_skryptow() -> PathBuf {
     if let Some(repo) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
         let p = PathBuf::from(repo)
             .join("profiles")
@@ -65,7 +59,7 @@ fn szablon_workflow() -> PathBuf {
     profil.join("templates").join("ci").join(rdzen::WORKFLOW)
 }
 
-fn wypisz(blad: bool, tekst: &str) {
+pub(crate) fn wypisz(blad: bool, tekst: &str) {
     if tekst.is_empty() {
         return;
     }
@@ -83,7 +77,7 @@ fn wypisz(blad: bool, tekst: &str) {
 }
 
 /// `print(tekst)` wiązania PyO3: tekst i nowa linia na wybranym strumieniu.
-fn wypisz_linie(blad: bool, tekst: &str) {
+pub(crate) fn wypisz_linie(blad: bool, tekst: &str) {
     wypisz(blad, &format!("{tekst}\n"));
 }
 

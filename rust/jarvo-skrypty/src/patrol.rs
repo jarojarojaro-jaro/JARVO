@@ -1,6 +1,7 @@
 //! Natywne wejście skryptu `patrol.py`: patrol floty Jarvo bez modelu
 //! (`jarvo_narzedzia::profiles_patrol`).
 
+use crate::transkrybuj::{wypisz_stderr, wypisz_stdout};
 use std::io::{self, Write};
 use std::path::PathBuf;
 
@@ -11,27 +12,7 @@ use jarvo_fundament::otoczenie::{Otoczenie, Proces};
 use jarvo_narzedzia::profiles_patrol as rdzen;
 use jarvo_fundament::system;
 
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let stdout = io::stdout();
-    let mut out = stdout.lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let stderr = io::stderr();
-    let mut err = stderr.lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
-fn wypisz_blad(blad: &Blad) {
+pub(crate) fn wypisz_blad(blad: &Blad) {
     wypisz_stderr(&format!(
         "Traceback (most recent call last):\n  {}: {blad}\n",
         nazwa_wyjatku_rdzenia(blad)

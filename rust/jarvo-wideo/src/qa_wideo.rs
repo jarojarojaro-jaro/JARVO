@@ -2,6 +2,7 @@
 //! klatek do oceny okiem. Port 1:1 bez Pythona, PyO3 i numpy: analiza klatek liczy się na zwykłych tablicach,
 //! kolor przez `kolor_math` (natywny YuNet), arkusz przez ffmpeg (`drawbox`/`drawtext`/`tile`) jak w Pythonie.
 
+use crate::montaz::ff;
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs;
@@ -114,16 +115,6 @@ pub const NAPIS_CIEMNY: u8 = 60;
 pub const NAPIS_ODCINKI: usize = 6;
 pub const NAPIS_SZER: f64 = 0.04;
 pub const NAPIS_UDZIAL: f64 = 0.1;
-
-fn ff(e: Blad) -> BladSkryptu {
-    match e {
-        Blad::Komunikat {
-            rodzaj: Rodzaj::Runtime,
-            tekst,
-        } => traceback("wideo_lib.FFError", tekst),
-        inne => BladSkryptu::from(inne),
-    }
-}
 
 fn f64_value(x: f64) -> Value {
     serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)

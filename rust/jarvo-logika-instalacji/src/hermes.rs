@@ -5,6 +5,7 @@
 //! programów, zamek, czas i podmieniane w testach funkcje idą przez trait `Operacje`; wiązanie PyO3 daje implementację
 //! z Pythona, a `Zwykle` działa w Ruście bez Pythona.
 
+pub use crate::venvy::{BEZ_CWD, UV_ZOSTAJE};
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -82,13 +83,8 @@ pub const GIT_C: [&str; 14] = [
     "-c",
     "http.lowSpeedTime=120",
 ];
-/// Zmienne UV_* z otoczenia, które zostają: dotyczą sieci, nie tego, co i skąd instalujemy.
-pub const UV_ZOSTAJE: [&str; 2] = ["UV_NATIVE_TLS", "UV_HTTP_TIMEOUT"];
 /// Sekundy na jedno wywołanie CLI Hermesa (config, --version).
 pub const CZAS_CLI: i64 = 180;
-/// Zmienna Windows wyłączająca szukanie programów w bieżącym katalogu.
-pub const BEZ_CWD: &str = "NoDefaultCurrentDirectoryInExePath";
-
 /// Wzór komunikatu pm o dodatku bez paczek na ten system.
 pub const WZOR_BEZ_WSPARCIA: &str = r"extras \[([^\]]*)\] are not supported by this Python/platform";
 /// Wzór błędów sieci przy pnpm install.

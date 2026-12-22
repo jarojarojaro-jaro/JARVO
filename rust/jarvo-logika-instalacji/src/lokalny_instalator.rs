@@ -4419,7 +4419,7 @@ pub fn uruchom_proces_w_tle<S: Swiat>(
     }
 }
 
-fn ustaw_env(env: &mut Vec<(String, String)>, klucz: &str, wartosc: &str) {
+pub(crate) fn ustaw_env(env: &mut Vec<(String, String)>, klucz: &str, wartosc: &str) {
     if let Some((_, v)) = env.iter_mut().find(|(k, _)| k == klucz) {
         *v = wartosc.to_owned();
     } else {

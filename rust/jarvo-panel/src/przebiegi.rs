@@ -4,6 +4,12 @@
 //! globalny CSRF zapisu. Akcje, przejścia i widok wykonuje `Rejestr`; tu jest tylko walidacja HTTP,
 //! tempo, zapis nowego wpisu dopisku i odpowiedź.
 
+use crate::aplikacja::{CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL};
+use crate::platnosci::{DECYZJA_EN, DECYZJA_PL};
+use crate::zapisy::{
+    BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, BladAkcji, SILNIK_EN, SILNIK_PL, TEMPO_WIADOMIEN, TempoRez, TempoStan,
+    W_KOSZU_EN, W_KOSZU_PL, blad_pole, watek_krotki,
+};
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
 use std::io;
@@ -26,18 +32,8 @@ use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-const SILNIK_PL: &str = "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";
-const SILNIK_EN: &str = "The conversation engine is not running: reload the page or check Settings › Status.";
-const BRAK_PRACY_PL: &str = "Nie ma takiej pracy.";
-const BRAK_PRACY_EN: &str = "No such run.";
-const BRAK_ROZMOWY_PL: &str = "Nie ma takiej rozmowy.";
-const BRAK_ROZMOWY_EN: &str = "No such conversation.";
-const W_KOSZU_PL: &str = "Ta rozmowa jest w koszu: przywróć ją, żeby pisać dalej.";
-const W_KOSZU_EN: &str = "This conversation is in the trash: restore it to keep writing.";
-const ZLY_TYP_PL: &str = "Treść musi być w JSON.";
-const ZLY_TYP_EN: &str = "The body must be JSON.";
-const ZA_DUZE_PL: &str = "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.";
-const ZA_DUZE_EN: &str = "The message is too large: send smaller or fewer images.";
+pub(crate) const BRAK_PRACY_PL: &str = "Nie ma takiej pracy.";
+pub(crate) const BRAK_PRACY_EN: &str = "No such run.";
 const ZA_SZYBKO_PL: &str = "Za dużo wiadomości naraz, poczekaj chwilę.";
 const ZA_SZYBKO_EN: &str = "Too many messages at once, wait a moment.";
 const NIE_MA_DOPISAC_PL: &str = "Nie ma czego dopisać.";
@@ -52,13 +48,7 @@ const KLUCZ_ZAJETY_KOLEJKA_PL: &str = "Wiadomość z kolejki można przekazać t
 const KLUCZ_ZAJETY_KOLEJKA_EN: &str = "A queued message can only be forwarded without additional text.";
 const ZAPIS_DOPISKU_PL: &str = "Nie potwierdzono zapisu dopisku. Sprawdź rozmowę.";
 const ZAPIS_DOPISKU_EN: &str = "Follow-up storage was not confirmed. Check the conversation.";
-const DECYZJA_PL: &str = "Nie można jednoznacznie odczytać decyzji.";
-const DECYZJA_EN: &str = "Cannot read an unambiguous decision.";
-
-const CIALO_MAKS: usize = 64_000;
 const DOPISZ_MAKS: usize = 4_000;
-const TEMPO_WIADOMIEN: (usize, f64) = (10, 10.0);
-
 #[derive(Clone)]
 struct Stan {
     rej: crate::rejestr::Rejestr,
@@ -89,17 +79,6 @@ fn zablokuj<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-enum BladAkcji {
-    Http(Response),
-    Sqlite(BladSqlite),
-}
-
-impl From<BladSqlite> for BladAkcji {
-    fn from(blad: BladSqlite) -> Self {
-        BladAkcji::Sqlite(blad)
-    }
-}
-
 fn blad_wewnetrzny() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
 }
@@ -115,21 +94,6 @@ fn blad_dane(status: u16, kod: &str, pl: &str, en: &str, dane: &[(&str, Value)])
     let mut mapa = Map::new();
     mapa.insert("blad".to_owned(), Value::Object(wewnatrz));
     crate::odpowiedz_json(status, &Value::Object(mapa))
-}
-
-fn blad_pole(pole: &str) -> Response {
-    let (pl, en) = if pole.is_empty() {
-        ("treść", "body")
-    } else {
-        (pole, pole)
-    };
-    blad_dane(
-        422,
-        "zle_dane",
-        &format!("Niepoprawne dane ({pl})."),
-        &format!("Invalid data ({en})."),
-        &[("pole", Value::String(pole.to_owned()))],
-    )
 }
 
 fn blad_decyzja() -> Response {
@@ -437,21 +401,6 @@ fn odcisk_dopisz(b: &DopiszBody) -> String {
 
 // ------------------------------------------------------------------------------------------- tempo
 
-struct TempoStan {
-    okna: HashMap<String, VecDeque<Instant>>,
-}
-
-impl TempoStan {
-    fn nowy() -> Self {
-        TempoStan { okna: HashMap::new() }
-    }
-}
-
-struct TempoRez {
-    klucz: String,
-    czas: Instant,
-}
-
 struct TempoGuard {
     tempo: Arc<Mutex<TempoStan>>,
     rez: Option<TempoRez>,
@@ -529,30 +478,6 @@ fn payload_get<'a>(p: &'a Map<String, Value>, klucz: &str) -> Option<&'a Value> 
         Some(Value::Object(m)) if !m.is_empty() => m.get(klucz),
         _ => None,
     }
-}
-
-fn watek_krotki(w: &Map<String, Value>) -> Map<String, Value> {
-    let mut out = Map::new();
-    for k in [
-        "id",
-        "tytul",
-        "przypiety",
-        "archiwum",
-        "usuniety_at",
-        "rodzaj",
-        "kanal",
-        "czlonkowie",
-        "ostatni_agenci",
-        "aktywnosc_at",
-        "nieprzeczytane",
-        "status",
-        "podglad",
-        "koordynator",
-        "czat",
-    ] {
-        out.insert(k.to_owned(), w.get(k).cloned().unwrap_or(Value::Null));
-    }
-    out
 }
 
 fn odpowiedz_przebieg(status: u16, p: &Map<String, Value>, rej: &crate::rejestr::Rejestr) -> Response {

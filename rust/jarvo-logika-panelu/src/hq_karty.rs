@@ -1,5 +1,6 @@
 //! Karty pracy w wątku (docs/HQ.md „Rozmowy”, „Karty pracy”): stan przekazań Jarva na żywo z tablicy kanbana
 //! i z sesji pracowników. Czysty Rust (SQLite przez rusqlite tylko do odczytu); testy: tests/test_karty.py.
+use crate::hq_omp_sesje::Przerwanie;
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{float_json, prawdziwa, tekst_pythona, typ_pythona};
 use jarvo_fundament::sqlite::otworz_ro;
@@ -13,7 +14,6 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
-type Przerwanie<'a> = &'a mut dyn FnMut() -> io::Result<()>;
 type Etykieta<'a, E> = &'a mut dyn FnMut(&Value, Option<&Value>) -> Result<Map<String, Value>, E>;
 type Sql<T> = Result<rusqlite::Result<T>, Blad>;
 pub const WZOR_ID: &str = r"^t_[0-9a-f]{4,32}$";

@@ -11,6 +11,7 @@
 //!   symboliczne, Windows junction), np. `<program>/venvs/narzedzia` → `narzedzia-<skrót locka>`
 //!   (srodowisko.uzgodnij_stale, M5).
 
+pub use crate::sciezki::WINDOWS;
 use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
@@ -23,9 +24,6 @@ use crate::blad::{Blad, Rodzaj};
 use crate::sciezka::rodzic_pathlib as rodzic;
 use crate::system;
 use crate::{KROK_PRZERWANIA, sprawdz_przerwanie};
-
-/// Ten kod działa na Windows.
-pub const WINDOWS: bool = cfg!(windows);
 
 /// creationflags procesu w tle na Windows: `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP`.
 pub const FLAGI_TLA_WINDOWS: u32 = 0x0800_0000 | 0x0000_0200;

@@ -2,6 +2,8 @@
 //! `GET /strumien` oraz `POST /strumien/{klient}/subskrypcje`. Kursor `<epoka>.<seq>`, pierścień zdarzeń,
 //! routing po wątkach, reset po przepełnieniu kolejki, limit strumieni, pamięć subskrypcji i 25 s życia ramki.
 
+use crate::aplikacja::CIALO_MAKS;
+use crate::zapisy::poprawny_watek;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,7 +30,6 @@ const ZYCIE_S: f64 = 25.0;
 const PING_S: f64 = 10.0;
 const KOLEJKA: usize = 1000;
 const POLACZENIA_MAKS: usize = 20;
-const CIALO_MAKS: usize = 64_000;
 const RETRY: &[u8] = b"retry: 1000\n\n";
 const PING: &[u8] = b": ping\n\n";
 
@@ -885,13 +886,6 @@ fn poprawny_klient(s: &str) -> bool {
         && ogon
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
-}
-
-fn poprawny_watek(s: &str) -> bool {
-    let Some(ogon) = s.strip_prefix("w_") else {
-        return false;
-    };
-    ogon.len() == 21 && ogon.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn poprawny_profil(s: &str) -> bool {

@@ -1,6 +1,7 @@
 //! Przekazanie montażu do programów montażowych z `hq/plugin/eksport_nle.py`: oś w klatkach, FCPXML 1.10,
 //! OpenTimelineIO 0.17, SRT, WebVTT, rozdziały YouTube i folder przekazania z notatką.
 
+use crate::kolor::tor::KOLOR_KRZYWA_MAX;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -451,8 +452,6 @@ fn zrodlo_nle(
     });
     zrodla.len() - 1
 }
-
-const KOLOR_KRZYWA_MAX: usize = 16;
 
 fn krzywe_otio(raw: &Value) -> Option<Vec<Value>> {
     let raw = raw.as_array()?;

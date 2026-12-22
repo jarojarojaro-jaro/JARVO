@@ -4,6 +4,9 @@
 //! przez trait `Lowca`: wiązanie PyO3 woła prawdziwy moduł `lowca_lib` leniwie, bez kopiowania jego logiki.
 //! Wiązanie z Pythonem: `rust/jarvo-py/src/profiles_strona.rs`.
 
+use crate::profiles_seo_check::{
+    WynikStart, cdata_dla, czekaj_na_encje, liczba_z_cyfr, nazwa_endtagu, znajdz_koniec_cdata, znajdz_koniec_komentarza,
+};
 use std::collections::{HashSet, VecDeque};
 use std::fs;
 use std::io;
@@ -145,7 +148,7 @@ fn regex(wzor: &str) -> Regex {
     Regex::new(wzor).expect("poprawny wzór")
 }
 
-fn regex_ci(wzor: &str) -> Regex {
+pub(crate) fn regex_ci(wzor: &str) -> Regex {
     RegexBuilder::new(wzor)
         .case_insensitive(true)
         .build()
@@ -394,11 +397,6 @@ fn znak_z_kodu(num: u32) -> String {
         .unwrap_or_else(|| "\u{fffd}".to_owned())
 }
 
-fn liczba_z_cyfr(cyfry: &str, szesnastkowo: bool) -> Option<u32> {
-    let wartosc = u64::from_str_radix(cyfry, if szesnastkowo { 16 } else { 10 }).ok()?;
-    Some(u32::try_from(wartosc).unwrap_or(u32::MAX))
-}
-
 fn dopasuj_charref(tekst: &str, start: usize) -> Option<(usize, String)> {
     let reszta = &tekst[start + 1..];
     let b = reszta.as_bytes();
@@ -511,19 +509,6 @@ pub enum Zdarzenie {
     },
     End(String),
     Data(String),
-}
-
-enum WynikStart {
-    Tag {
-        koniec: usize,
-        tag: String,
-        atrybuty: Vec<(String, Option<String>)>,
-        samozamykajacy: bool,
-    },
-    Tekst {
-        koniec: usize,
-        tekst: String,
-    },
 }
 
 /// Parser HTML przyrostowy jak `html.parser.HTMLParser(convert_charrefs=True)`.
@@ -724,74 +709,6 @@ impl ParserHtml {
         }
         wyjscie
     }
-}
-
-fn cdata_dla(tag: &str) -> Option<bool> {
-    match tag {
-        "script" | "style" | "xmp" | "iframe" | "noembed" | "noframes" | "plaintext" => Some(false),
-        "title" | "textarea" => Some(true),
-        _ => None,
-    }
-}
-
-fn nazwa_endtagu(bufor: &str, start: usize, gt: usize) -> String {
-    let b = bufor.as_bytes();
-    let mut i = start + 2;
-    while i < gt && !czy_spacja_html(b[i]) && b[i] != b'/' && b[i] != b'>' {
-        i += 1;
-    }
-    bufor[start + 2..i].to_lowercase()
-}
-
-fn znajdz_koniec_cdata(bufor: &str, pos: usize, tag: &str) -> Option<usize> {
-    let b = bufor.as_bytes();
-    let tb = tag.as_bytes();
-    let mut i = pos;
-    while let Some(off) = bufor[i..].find('<') {
-        let j = i + off;
-        if j + 1 < b.len()
-            && b[j + 1] == b'/'
-            && j + 2 + tb.len() < b.len()
-            && b[j + 2..j + 2 + tb.len()].eq_ignore_ascii_case(tb)
-            && matches!(b[j + 2 + tb.len()], b'\t' | b'\n' | b'\r' | 0x0c | b' ' | b'/' | b'>')
-        {
-            return Some(j);
-        }
-        i = j + 1;
-        if i >= b.len() {
-            break;
-        }
-    }
-    None
-}
-
-fn czekaj_na_encje(reszta: &str) -> bool {
-    let mut poczatek = reszta.len().saturating_sub(34);
-    while !reszta.is_char_boundary(poczatek) {
-        poczatek -= 1;
-    }
-    let Some(amp) = reszta[poczatek..].rfind('&') else {
-        return false;
-    };
-    let od = &reszta[poczatek + amp..];
-    !od.chars().any(|c| matches!(c, '\t' | '\n' | '\r' | '\x0c' | ' ' | ';'))
-}
-
-fn znajdz_koniec_komentarza(bufor: &str, pos: usize) -> Option<usize> {
-    let b = bufor.as_bytes();
-    let mut i = pos + 4;
-    while i + 2 < b.len() {
-        if b[i] == b'-' && b[i + 1] == b'-' {
-            if b[i + 2] == b'>' {
-                return Some(i + 3);
-            }
-            if b[i + 2] == b'!' && i + 3 < b.len() && b[i + 3] == b'>' {
-                return Some(i + 4);
-            }
-        }
-        i += 1;
-    }
-    bufor[pos + 4..].find('>').map(|off| pos + 4 + off + 1)
 }
 
 fn parsuj_starttag(bufor: &str, pos: usize) -> Option<WynikStart> {
@@ -2586,7 +2503,7 @@ fn wczytaj_json_plik(p: &Path) -> Result<Value, Blad> {
     })
 }
 
-fn czytaj_plik_replace(p: &Path) -> Result<String, Blad> {
+pub(crate) fn czytaj_plik_replace(p: &Path) -> Result<String, Blad> {
     let dane = fs::read(p).map_err(|e| Blad::systemu(e, p))?;
     let tekst = String::from_utf8_lossy(&dane);
     Ok(przenosne::nowe_linie(&tekst).into_owned())

@@ -1,6 +1,7 @@
 //! `maskotka.py`: mówiąca maskotka Jarvo (robot z lektorem, oczy i wskaźnik głosu w rytm mowy, mruganie,
 //! kołysanie); render natywnie na tablicach pikseli jak Pillow i strumień RGB do ffmpeg.
 
+use crate::krytyka::with_suffix;
 use std::f64::consts::PI;
 use std::process::{Command, Stdio};
 
@@ -31,17 +32,6 @@ fn formaty(nazwa: &str) -> Option<(usize, usize)> {
         "16x9" => Some((1920, 1080)),
         _ => None,
     }
-}
-
-fn with_suffix(p: &Path, sufiks: &str) -> PathBuf {
-    let nazwa = edytor::nazwa_sciezki(p);
-    let obecny = edytor::sufiks_sciezki(p);
-    let nowa = if obecny.is_empty() {
-        format!("{nazwa}{sufiks}")
-    } else {
-        format!("{}{}", &nazwa[..nazwa.len() - obecny.len()], sufiks)
-    };
-    edytor::z_nazwa(p, &nowa)
 }
 
 fn as_posix(p: &Path) -> String {

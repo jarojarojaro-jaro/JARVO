@@ -5,6 +5,7 @@
 //! delty. Ustawienia i polecenie Agy liczą to samo, co wcześniej robił adapter w Pythonie. Blokada konta czeka na
 //! plik `~/.jarvo/silniki/agy.lock` z przerwalnym czekaniem.
 
+use crate::grok::wartosc_tekstu;
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -36,13 +37,6 @@ pub const WZOR_WYNIKU: &str =
     r"(?s)\ACommand exited with code (-?\d+)\.\n\n(?:Command output:\n(.*)|No output from the command\.\s*)\z";
 
 static WYNIK: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(WZOR_WYNIKU)).unwrap());
-
-fn wartosc_tekstu(v: Option<&Value>, domyslna: &str) -> String {
-    match v {
-        Some(x) if prawdziwa(x) => tekst_pythona(x),
-        _ => domyslna.to_owned(),
-    }
-}
 
 /// `int(s)` dla napisu z wzoru: czy liczba jest różna od zera i jej dziesiętna postać jak `str(int(s))`.
 fn int_python(s: &str) -> (bool, String) {

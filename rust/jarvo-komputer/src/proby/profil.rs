@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use crate::przegladarka::{self, OpcjeFlag, Slownik};
 use crate::sterownik::{Cel, Okno, Sterownik};
 
-type Blad = (String, String);
+pub(crate) type Blad = (String, String);
 
 fn blad_typu(tekst: impl Into<String>) -> Blad {
     ("TypeError".to_owned(), tekst.into())
@@ -28,7 +28,7 @@ fn blad_wartosci(tekst: impl Into<String>) -> Blad {
     ("ValueError".to_owned(), tekst.into())
 }
 
-fn tekst<'a>(wiadomosc: &'a Value, klucz: &str) -> Result<&'a str, Blad> {
+pub(crate) fn tekst<'a>(wiadomosc: &'a Value, klucz: &str) -> Result<&'a str, Blad> {
     wiadomosc
         .get(klucz)
         .and_then(Value::as_str)
@@ -55,14 +55,14 @@ fn prawda_lub(wiadomosc: &Value, klucz: &str, domyslny: bool) -> bool {
     wiadomosc.get(klucz).and_then(Value::as_bool).unwrap_or(domyslny)
 }
 
-fn liczba_f64(wiadomosc: &Value, klucz: &str) -> Result<f64, Blad> {
+pub(crate) fn liczba_f64(wiadomosc: &Value, klucz: &str) -> Result<f64, Blad> {
     wiadomosc
         .get(klucz)
         .and_then(Value::as_f64)
         .ok_or_else(|| blad_typu(format!("brak liczby {klucz}")))
 }
 
-fn liczba_i64(wiadomosc: &Value, klucz: &str) -> Result<i64, Blad> {
+pub(crate) fn liczba_i64(wiadomosc: &Value, klucz: &str) -> Result<i64, Blad> {
     let v = wiadomosc
         .get(klucz)
         .ok_or_else(|| blad_typu(format!("brak liczby {klucz}")))?;
@@ -80,7 +80,7 @@ fn liczba_i64(wiadomosc: &Value, klucz: &str) -> Result<i64, Blad> {
     Err(blad_typu(format!("zła liczba {klucz}")))
 }
 
-fn liczba_u64(wiadomosc: &Value, klucz: &str) -> Result<u64, Blad> {
+pub(crate) fn liczba_u64(wiadomosc: &Value, klucz: &str) -> Result<u64, Blad> {
     let v = wiadomosc
         .get(klucz)
         .ok_or_else(|| blad_typu(format!("brak liczby {klucz}")))?;

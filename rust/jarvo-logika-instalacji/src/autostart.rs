@@ -5,6 +5,8 @@
 //! Linux: jednostka `jarvo.service` w katalogu menedżera `systemd --user`.
 //! Logika bez Pythona; wiązanie PyO3 w `rust/jarvo-py/src/autostart.rs`.
 
+pub use crate::zmiany_hosta::{Log, Wykonaj};
+use crate::zmiany_hosta::{pole, pole_napis};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
@@ -23,11 +25,6 @@ use jarvo_fundament::sciezki::{self, LINUX, MACOS, Uklad, WINDOWS};
 use jarvo_fundament::sen_z_przerwaniem;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie as linie_pythona;
-
-/// Polecenie systemu używane przez funkcje autostartu.
-pub type Wykonaj<'a, E> = dyn FnMut(&[String]) -> Result<(i32, String), E> + 'a;
-/// Log komunikatów autostartu.
-pub type Log<'a, E> = dyn FnMut(&str) -> Result<(), E> + 'a;
 
 /// Znane systemy.
 pub const SYSTEMY: [&str; 3] = ["windows", "macos", "linux"];
@@ -104,28 +101,6 @@ fn blad_autostartu(tekst: impl Into<String>) -> Blad {
 
 fn wartosc_prawdziwa(v: Option<&Value>) -> bool {
     v.is_some_and(prawdziwa)
-}
-
-fn pole<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, Blad> {
-    match v {
-        Value::Object(mapa) => mapa
-            .get(klucz)
-            .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, klucz.to_owned())),
-        inne => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("'{}' object is not subscriptable", typ_pythona(inne)),
-        )),
-    }
-}
-
-fn pole_napis<'a>(v: &'a Value, klucz: &str) -> Result<&'a str, Blad> {
-    match pole(v, klucz)? {
-        Value::String(s) => Ok(s),
-        inne => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("expected str, got {}", typ_pythona(inne)),
-        )),
-    }
 }
 
 fn mapa_get<'a>(v: &'a Value, klucz: &str) -> Option<&'a Value> {

@@ -4,6 +4,7 @@
 //! i (opcjonalnie) zrzuty z lokalnego serwera 127.0.0.1 przez `screenshots.cjs`. Parser argparse jest
 //! deklaratywny (`jarvo_argumenty::parsuj_skrypt`); wypisujemy te same teksty, pliki i kod wyjścia jak oryginał.
 
+use crate::evals_wyniki::{akcja_pomocy};
 use std::collections::{BTreeSet, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -2056,22 +2057,6 @@ fn audyt(
         Value::Number(serde_json::Number::from_f64(czas).unwrap_or(serde_json::Number::from(0i64))),
     );
     Ok(Value::Object(a))
-}
-
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
 }
 
 fn akcja_pozycyjna() -> Value {

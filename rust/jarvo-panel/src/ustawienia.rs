@@ -3,6 +3,7 @@
 //! wtyczki; rodzic dokłada prefiks, klucz panelu i globalny CSRF zapisu. `home` to już korzeń `HERMES_HOME`
 //! po normalizacji w `main.rs`; katalog danych Jarva uwzględnia `JARVO_DATA_DIR`.
 
+use crate::aplikacja::{CIALO_MAKS, czy_niefinit, dlugosc_ciala, parsuj_json, poprawny_int};
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -32,7 +33,6 @@ use jarvo_logika_panelu::hq_prace;
 use jarvo_logika_panelu::hq_rozmowy;
 use serde_json::{Map, Value, json};
 
-const CIALO_MAKS: usize = 64_000;
 const CIALO_AGENTA_MAKS: usize = 200_000;
 
 const GLOSY: [(&str, &str); 2] = [("meski", "pl-PL-Matcha-Meski"), ("damski", "pl-PL-Matcha-Damski")];
@@ -63,8 +63,8 @@ const NAGLOWEK_FLEET: &str = concat!(
 );
 const ZAREZERWOWANE: [&str; 8] = ["jarvo", "wszyscy", "all", "ja", "ty", "agent", "agenci", "flota"];
 
-const UPDATER_STALE_S: f64 = 300.0;
-const PRACA_STALE_S: f64 = 120.0;
+pub(crate) const UPDATER_STALE_S: f64 = 300.0;
+pub(crate) const PRACA_STALE_S: f64 = 120.0;
 const RADA_PL: &str = concat!(
     "Pomocnik aktualizacji nie działa. W terminalu: jarvo serwis --restart aktualizacje ",
     "(gdy serwis Jarva stoi: jarvo up). Zaktualizować możesz też poleceniem jarvo update."
@@ -120,7 +120,7 @@ pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub) -> Router {
 
 // ----------------------------------------------------------------------------------------------- wspólne
 
-fn naglowek_latin1(naglowki: &HeaderMap, nazwa: &str) -> String {
+pub(crate) fn naglowek_latin1(naglowki: &HeaderMap, nazwa: &str) -> String {
     naglowki
         .get(nazwa)
         .map(|v| match v.to_str() {
@@ -130,7 +130,7 @@ fn naglowek_latin1(naglowki: &HeaderMap, nazwa: &str) -> String {
         .unwrap_or_default()
 }
 
-fn wartosc_naglowka(naglowki: &HeaderMap, nazwa: &str) -> Option<String> {
+pub(crate) fn wartosc_naglowka(naglowki: &HeaderMap, nazwa: &str) -> Option<String> {
     naglowki.get(nazwa).map(|v| match v.to_str() {
         Ok(s) => s.to_owned(),
         Err(_) => v.as_bytes().iter().map(|&b| b as char).collect(),
@@ -141,7 +141,7 @@ fn blad_wewnetrzny() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
 }
 
-fn odpowiedz_tekst(status: u16, tekst: &str) -> Response {
+pub(crate) fn odpowiedz_tekst(status: u16, tekst: &str) -> Response {
     let mut odp = Response::new(Body::from(tekst.to_owned()));
     *odp.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
     let naglowki = odp.headers_mut();
@@ -181,110 +181,6 @@ fn za_duze() -> Response {
         "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.",
         "The message is too large: send smaller or fewer images.",
     )
-}
-
-fn parsuj_json(bajty: &[u8]) -> Option<Value> {
-    if let Ok(v) = serde_json::from_slice::<Value>(bajty) {
-        return Some(v);
-    }
-    let tekst = std::str::from_utf8(bajty).ok()?;
-    let b = tekst.as_bytes();
-    let mut out = String::with_capacity(tekst.len());
-    let mut i = 0usize;
-    let mut w_napisie = false;
-    let mut po_ukosniku = false;
-    while i < b.len() {
-        let c = tekst[i..].chars().next()?;
-        if w_napisie {
-            out.push(c);
-            if po_ukosniku {
-                po_ukosniku = false;
-            } else if c == '\\' {
-                po_ukosniku = true;
-            } else if c == '"' {
-                w_napisie = false;
-            }
-            i += c.len_utf8();
-            continue;
-        }
-        if c == '"' {
-            w_napisie = true;
-            out.push(c);
-            i += 1;
-            continue;
-        }
-        let reszta = &tekst[i..];
-        let token = if reszta.starts_with("-Infinity") {
-            Some("-Infinity")
-        } else if reszta.starts_with("Infinity") {
-            Some("Infinity")
-        } else if reszta.starts_with("NaN") {
-            Some("NaN")
-        } else {
-            None
-        };
-        if let Some(token) = token {
-            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
-            let koniec = i + token.len();
-            let po_ok =
-                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
-            if przed_ok && po_ok {
-                out.push_str("{\"\\u0000jarvo_niefinit\":true}");
-                i = koniec;
-                continue;
-            }
-        }
-        out.push(c);
-        i += c.len_utf8();
-    }
-    serde_json::from_str(&out).ok()
-}
-
-fn czy_niefinit(v: &Value) -> bool {
-    v.as_object()
-        .is_some_and(|m| m.len() == 1 && m.get("\u{0}jarvo_niefinit").is_some_and(|x| x.as_bool() == Some(true)))
-}
-
-fn poprawny_int(s: &str) -> bool {
-    let s = system::py_strip(s);
-    let mut znaki = s.chars().peekable();
-    if matches!(znaki.peek().copied(), Some('+') | Some('-')) {
-        znaki.next();
-    }
-    let mut ostatnia_cyfra = false;
-    let mut jakakolwiek = false;
-    while let Some(c) = znaki.next() {
-        if c == '_' {
-            if !ostatnia_cyfra || znaki.peek().copied().and_then(fjson::wartosc_cyfry).is_none() {
-                return false;
-            }
-            ostatnia_cyfra = false;
-        } else if fjson::wartosc_cyfry(c).is_some() {
-            ostatnia_cyfra = true;
-            jakakolwiek = true;
-        } else {
-            return false;
-        }
-    }
-    jakakolwiek && ostatnia_cyfra
-}
-
-fn dlugosc_ciala(s: &str) -> i128 {
-    if s.is_empty() {
-        return 0;
-    }
-    if let Some(v) = fjson::parsuj::<i128>(s) {
-        return v;
-    }
-    if poprawny_int(s) {
-        if system::py_strip(s).starts_with('-') {
-            i128::MIN
-        } else {
-            i128::MAX
-        }
-    } else {
-        0
-    }
 }
 
 async fn czytaj_cialo<T>(
@@ -613,7 +509,7 @@ fn tmp_wav(cel: &Path) -> PathBuf {
     cel.with_file_name(format!(".{stem}.{pid}.wav"))
 }
 
-fn mtime_f64(meta: &std::fs::Metadata) -> f64 {
+pub(crate) fn mtime_f64(meta: &std::fs::Metadata) -> f64 {
     match meta.modified() {
         Ok(t) => match t.duration_since(UNIX_EPOCH) {
             Ok(d) => d.as_secs_f64(),
@@ -873,7 +769,7 @@ async fn trasa_przygotuj(State(stan): State<Stan>, request: Request) -> Response
 
 // ----------------------------------------------------------------------------------------------- plik WAV
 
-fn format_http_date(mtime: f64) -> String {
+pub(crate) fn format_http_date(mtime: f64) -> String {
     let sekundy = mtime.floor() as i64;
     match DateTime::from_timestamp(sekundy, 0) {
         Some(dt) => dt.format("%a, %d %b %Y %H:%M:%S GMT").to_string(),
@@ -940,12 +836,12 @@ fn md5_hex(dane: &[u8]) -> String {
     skrot::hex(&out)
 }
 
-enum BladZakresu {
+pub(crate) enum BladZakresu {
     Zly(&'static str),
     Niemozliwy,
 }
 
-fn parsuj_int_py(tekst: &str) -> Option<i128> {
+pub(crate) fn parsuj_int_py(tekst: &str) -> Option<i128> {
     let s = system::py_strip(tekst);
     if s.is_empty() {
         return None;
@@ -1053,7 +949,7 @@ fn parsuj_zakres(naglowek: &str, rozmiar: u64) -> Result<Vec<(u64, u64)>, BladZa
     Ok(scalone)
 }
 
-fn odpowiedz_416(rozmiar: u64) -> Response {
+pub(crate) fn odpowiedz_416(rozmiar: u64) -> Response {
     let mut odp = Response::new(Body::empty());
     *odp.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
     let naglowki = odp.headers_mut();
@@ -1640,7 +1536,7 @@ fn silnik_wlaczony(naglowki: &HeaderMap) -> bool {
     !env_wylaczony && system::py_strip(&naglowek) != "0"
 }
 
-fn domyslny_stan_aktualizacji() -> Map<String, Value> {
+pub(crate) fn domyslny_stan_aktualizacji() -> Map<String, Value> {
     let mut m = Map::new();
     m.insert("online".to_owned(), Value::Bool(false));
     m.insert("state".to_owned(), Value::String("unknown".to_owned()));

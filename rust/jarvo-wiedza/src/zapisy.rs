@@ -1,6 +1,7 @@
 //! Zapisy skarbca wiedzy: klucze notatek, szkice i orzeczenia z `wiedza/wiedza.py`
 //! (c69cbc2b, linie 1153–1315 i 3866–4076 wraz z potrzebnymi funkcjami i stałymi).
 
+use crate::main_wiedzy::{czy_brak_pliku, poczatek_niedomknietego_napisu};
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::io;
@@ -199,17 +200,6 @@ pub fn notatka_do_kluczy(rel: &str) -> bool {
     }
     let nazwa = rel.rsplit('/').next().unwrap_or(rel);
     !nazwa.starts_with("_hub-")
-}
-
-fn czy_brak_pliku(e: &Blad) -> bool {
-    match e {
-        Blad::System { zrodlo, .. } => zrodlo.kind() == io::ErrorKind::NotFound,
-        Blad::Komunikat {
-            rodzaj: Rodzaj::BrakPliku,
-            ..
-        } => true,
-        _ => false,
-    }
 }
 
 fn nazwa_wyjatku(e: &Blad) -> String {
@@ -1499,31 +1489,6 @@ fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
         bajt -= 1;
     }
     tekst[..bajt].chars().count()
-}
-
-fn poczatek_niedomknietego_napisu(tekst: &str) -> usize {
-    let mut w_napisie = false;
-    let mut start = 0;
-    let mut ucieczka = false;
-    for (i, c) in tekst.chars().enumerate() {
-        if w_napisie {
-            if ucieczka {
-                ucieczka = false;
-            } else if c == '\\' {
-                ucieczka = true;
-            } else if c == '"' {
-                w_napisie = false;
-            }
-        } else if c == '"' {
-            w_napisie = true;
-            start = i;
-        }
-    }
-    if w_napisie {
-        start
-    } else {
-        tekst.chars().count().saturating_sub(1)
-    }
 }
 
 fn blad_json_pythona(e: serde_json::Error, tekst: &str) -> Blad {

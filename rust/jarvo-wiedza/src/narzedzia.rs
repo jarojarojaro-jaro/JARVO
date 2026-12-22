@@ -8,6 +8,8 @@
 //! Bazy: `wiedza.db` otwiera wyłącznie wspólny `jarvo_skarbiec::indeks::Indeks`; SQLite Hermesa
 //! (`kanban.db`, `rozmowy.db`) idzie wyłącznie przez styk `hermes("nazwa", [argumenty])` (zasada 15).
 
+pub use crate::przed::LIMIT_NOTATEK;
+pub use crate::zapisy::{MAX_ORZECZEN, MAX_ORZECZEN_MARKI};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -29,7 +31,6 @@ use crate::szukanie::{self, Szukanie};
 use crate::zapisy;
 
 pub const SCHEMAT_DLA: [&str; 1] = ["jarvo"];
-pub const LIMIT_NOTATEK: usize = 5;
 pub const TYPY_SZKICU: [&str; 7] = ["fakt", "decyzja", "lekcja", "podmiot", "pojecie", "projekt", "blad"];
 pub const POLA_SZKICU: [&str; 6] = ["typ", "tytul", "tresc", "zrodlo", "tagi", "sygnatury"];
 pub const ZAPISY_CZATU: [&str; 6] = [
@@ -41,8 +42,6 @@ pub const ZAPISY_CZATU: [&str; 6] = [
     "skill_manage",
 ];
 pub const ODMOWA_CZATU: &str = "To zwykła rozmowa właściciela: nic z niej nie zapisujesz (pamięć, skarbiec, orzeczenia, skille, przypomnienia, rutyny ani zadania na później). Odpowiedz w rozmowie bez zapisu.";
-pub const MAX_ORZECZEN: usize = 60;
-pub const MAX_ORZECZEN_MARKI: usize = 30;
 pub const WEKTORY_CZAS_NARZEDZIA_S: f64 = 2.0;
 
 static KOMPILACJA_TRWA: AtomicBool = AtomicBool::new(false);

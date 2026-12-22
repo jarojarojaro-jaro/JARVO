@@ -92,7 +92,7 @@ fn num(x: f64) -> Value {
     Number::from_f64(x).map(Value::Number).unwrap_or(Value::Null)
 }
 
-fn prawda(v: Option<&Value>) -> bool {
+pub(crate) fn prawda(v: Option<&Value>) -> bool {
     match v {
         None | Some(Value::Null) => false,
         Some(Value::Bool(b)) => *b,
@@ -147,7 +147,7 @@ fn netloc(url: &str) -> String {
     po.split(['/', '?', '#']).next().unwrap_or("").to_owned()
 }
 
-fn mtime_s(p: &Path) -> Option<f64> {
+pub(crate) fn mtime_s(p: &Path) -> Option<f64> {
     fs::metadata(p)
         .ok()?
         .modified()
@@ -1282,7 +1282,7 @@ fn wynik_json(items: &[Value], sheet: Option<&Path>) -> Value {
     Value::Object(top)
 }
 
-fn czysc_sciezke(s: &str) -> String {
+pub(crate) fn czysc_sciezke(s: &str) -> String {
     let s = s.replace('\\', "/");
     let absolutna = s.starts_with('/');
     let mut czesci: Vec<&str> = Vec::new();

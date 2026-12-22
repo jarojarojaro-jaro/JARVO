@@ -3,6 +3,7 @@
 //! CLI (argparse 3.13) jest tutaj; cała logika instalacji jest w `jarvo_install_fleet::wykonaj`.
 //! Moduł wypisuje identyczny stdout, stderr i kod wyjścia jak `scripts/install_fleet.py`.
 
+use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -11,22 +12,6 @@ use jarvo_fundament::blad::Blad;
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_fundament::system;
 use serde_json::{Value, json};
-
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
-}
 
 fn akcja_opcji(
     flagi: &[&str],
@@ -166,32 +151,14 @@ fn schemat_argumentow() -> Value {
     })
 }
 
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
-fn wypisz_traceback(blad: &Blad) {
+pub(crate) fn wypisz_traceback(blad: &Blad) {
     wypisz_stderr(&format!(
         "Traceback (most recent call last):\n  {}: {blad}\n",
         nazwa_wyjatku_rdzenia(blad)
     ));
 }
 
-fn env_procesu() -> Vec<(String, String)> {
+pub(crate) fn env_procesu() -> Vec<(String, String)> {
     std::env::vars_os()
         .map(|(klucz, wartosc)| {
             (
@@ -202,7 +169,7 @@ fn env_procesu() -> Vec<(String, String)> {
         .collect()
 }
 
-fn zrealizuj(p: &Path) -> PathBuf {
+pub(crate) fn zrealizuj(p: &Path) -> PathBuf {
     match system::realpath(p.as_os_str()) {
         Ok(real) => system::pathlib(real.as_os_str()),
         Err(_) => system::pathlib(p.as_os_str()),
@@ -211,7 +178,7 @@ fn zrealizuj(p: &Path) -> PathBuf {
 
 /// Katalog kodu Jarva (odpowiednik `SKRYPTY.parent` z `scripts/install_fleet.py`): `JARVO_REPO`, obok binarki
 /// albo w bieżącym katalogu.
-fn katalog_repo() -> PathBuf {
+pub(crate) fn katalog_repo() -> PathBuf {
     let mut korzenie: Vec<PathBuf> = Vec::new();
     if let Some(repo) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
         korzenie.push(PathBuf::from(repo));

@@ -7,6 +7,11 @@
 //! przebiegu z `task_runs`), bez cache osobno i cache osobno. Złotówek tu nie liczymy (zależą od dostawcy i cennika,
 //! a na planie ChatGPT to zużycie limitu). Ostatnia linia wyjścia to JSON.
 
+use crate::profiles_fleet_report::teraz_zegara;
+use crate::profiles_kopalnia::{CZAS_NA_BAZE, blad_sqlite};
+use crate::profiles_prosty::liczba_ujemna;
+pub use crate::profiles_swiezosc::WynikCli;
+use crate::profiles_swiezosc::klucz_sortowania;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -32,8 +37,6 @@ pub const AWARIE: [&str; 5] = ["crashed", "timed_out", "spawn_failed", "reclaime
 pub const BRAKI_DNI: i64 = 30;
 pub const BRAKI_ILE: usize = 5;
 pub const START_PRACOWNIKA_S: i64 = 120;
-
-const CZAS_NA_BAZE: Duration = Duration::from_secs(5);
 
 /// Opis CLI: dokładnie dawny docstring modułu `liczby.py`, używany w `--help`.
 pub const OPIS_CLI: &str = r#"Liczby floty bez modelu (0 tokenów): jakość, eskalacje, awarie, cisza i tokeny z kanban.db i state.db.
@@ -132,11 +135,6 @@ fn klucz_z_value(v: &Value) -> String {
     }
 }
 
-/// Klucz porównania ścieżek jak `sorted(Path(...))` (części ścieżki, na Windows bez wielkości liter).
-fn klucz_sortowania(p: &Path) -> Vec<OsString> {
-    p.components().map(|c| system::normcase(c.as_os_str())).collect()
-}
-
 /// Wynik zapytania SQL jako obiekty `kolumna -> wartość` w kolejności kolumn.
 fn zapytanie_rusqlite(conn: &Connection, sql: &str, parametry: &[Parametr]) -> rusqlite::Result<Vec<Value>> {
     let mut stmt = conn.prepare(sql)?;
@@ -216,14 +214,6 @@ fn wiersz_sql(row: &rusqlite::Row<'_>, ile: usize) -> rusqlite::Result<Vec<Param
         wartosci.push(wartosc_sql(row.get_ref(i)?));
     }
     Ok(wartosci)
-}
-
-fn blad_sqlite(e: rusqlite::Error) -> Blad {
-    let tekst = match &e {
-        rusqlite::Error::SqliteFailure(_, Some(komunikat)) => komunikat.clone(),
-        _ => e.to_string(),
-    };
-    Blad::komunikat(Rodzaj::Sqlite, tekst)
 }
 
 /// Wykonuje operację SQLite z ponowieniem po zajętości bazy do 5 s, przerywanym sygnałem.
@@ -1198,14 +1188,6 @@ pub fn opis(w: &Value, cisza_min: i64) -> Result<Vec<String>, Blad> {
     Ok(linie)
 }
 
-/// Wynik `main`: zwykły powrót z kodem, pomoc CLI albo błąd argumentów (jak `SystemExit` w argparse).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WynikCli {
-    Zakonczony { kod: i32, wyjscie: String },
-    Pomoc { tekst: String },
-    Blad { tekst: String },
-}
-
 #[derive(Debug)]
 struct Argumenty {
     dni: i64,
@@ -1232,25 +1214,6 @@ fn tekst_pomocy(prog: &str) -> String {
 
 fn tekst_bledu(prog: &str, komunikat: &str) -> String {
     format!("usage: {prog} {UZYCIE}\n{prog}: error: {komunikat}\n")
-}
-
-fn liczba_ujemna(s: &str) -> bool {
-    let Some(reszta) = s.strip_prefix('-') else {
-        return false;
-    };
-    if reszta.is_empty() {
-        return false;
-    }
-    if reszta.bytes().all(|b| b.is_ascii_digit()) {
-        return true;
-    }
-    let mut czesci = reszta.split('.');
-    match (czesci.next(), czesci.next(), czesci.next()) {
-        (Some(a), Some(b), None) => {
-            !b.is_empty() && a.bytes().all(|x| x.is_ascii_digit()) && b.bytes().all(|x| x.is_ascii_digit())
-        }
-        _ => false,
-    }
 }
 
 fn wyglada_na_opcje(s: &str) -> bool {
@@ -1357,13 +1320,6 @@ fn parsuj_argumenty(argv: &[String]) -> WynikParsowania {
         return WynikParsowania::Blad(format!("unrecognized arguments: {}", nieznane.join(" ")));
     }
     WynikParsowania::Uruchom(a)
-}
-
-fn teraz_zegara() -> f64 {
-    match SystemTime::now().duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs_f64(),
-        Err(e) => -e.duration().as_secs_f64(),
-    }
 }
 
 /// Logika `main` modułu: argparse, odczyt liczb, opis tekstowy i JSON.

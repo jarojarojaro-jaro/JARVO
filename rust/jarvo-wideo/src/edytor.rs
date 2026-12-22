@@ -5,6 +5,7 @@
 //! koder H.264 przez VA-API albo x264). Ten moduł przenosi całą logikę z `hq/plugin/edytor.py` do Rusta; wiązanie
 //! PyO3 tłumaczy wartości, ścieżki, wyjątki i monkeypatch, a `hq/plugin/edytor.py` re-eksportuje nazwy.
 
+pub use crate::kolor_math::KOLOR_LUT_N;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::fmt::Write as _;
@@ -249,7 +250,6 @@ pub const KOLOR_WYKONCZENIE_DANE: [(&str, f64, f64); 5] = [
     ("ziarno", 0.0, 1.0),
 ];
 pub const KOLOR_LOOK_SILA: f64 = 0.35;
-pub const KOLOR_LUT_N: usize = 33;
 pub const SKORA_ODCIEN: (f64, f64) = (18.0, 35.0);
 pub const SKORA_CHROMA: f64 = 0.12;
 pub const SKORA_JASNOSC: f64 = 0.02;

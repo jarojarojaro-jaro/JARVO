@@ -11,6 +11,7 @@ mod notatka;
 pub(crate) mod pomoc;
 pub(crate) mod tekst;
 
+pub use crate::narzedzia::WEKTORY_CZAS_NARZEDZIA_S;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -49,8 +50,6 @@ pub const PODOBNY_TYTUL: f64 = 0.75;
 pub const MAX_LINKOW: usize = 8;
 pub const KANDYDATOW_FOLDERU: usize = 2;
 pub const MIN_ALIASU: usize = 4;
-pub const WEKTORY_CZAS_NARZEDZIA_S: f64 = 2.0;
-
 pub static LIMIT_KONTA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)RateLimit|\b429\b|usage limit").expect("LIMIT_KONTA"));
 

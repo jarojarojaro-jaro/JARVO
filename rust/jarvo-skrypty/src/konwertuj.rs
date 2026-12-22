@@ -13,6 +13,8 @@ mod pdf;
 mod svg;
 mod zip;
 
+use crate::evals_wyniki::{akcja_pomocy};
+use crate::run_evals::{akcja_opcji};
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -70,44 +72,6 @@ Wynik: JSON {pliki, trasa, rozmiar_przed, rozmiar_po, sek}; kod 1 = błąd z opi
 "#;
 
 const POMOCNICY: &[&str] = &["--pdfium-zadanie", "--pikepdf-zadanie"];
-
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
-}
-
-fn akcja_opcji(
-    flagi: &[&str],
-    dest: &str,
-    typ: &str,
-    domyslna: Value,
-    pomoc: Option<&str>,
-) -> Value {
-    json!({
-        "flagi": flagi,
-        "dest": dest,
-        "nargs": null,
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": pomoc,
-        "dzieci": [],
-        "akcja": "_StoreAction",
-        "typ": typ,
-        "domyslna": domyslna
-    })
-}
 
 fn akcja_flaga(flagi: &[&str], dest: &str, pomoc: &str) -> Value {
     json!({

@@ -10,6 +10,7 @@
 //! narzędzi. Zmienne ustawiamy tylko w procesach Jarva, nigdy w zmiennych użytkownika: odinstalowanie nie zostawia
 //! śladów, a prywatny Hermes właściciela nie widzi Jarva.
 
+use crate::telefon::{jako_mapa, sciezka_z_value};
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -177,26 +178,6 @@ fn mapa_get(v: &Value) -> Result<&Map<String, Value>, Blad> {
         inne => Err(Blad::komunikat(
             Rodzaj::BrakAtrybutu,
             format!("'{}' object has no attribute 'get'", typ_pythona(inne)),
-        )),
-    }
-}
-
-fn jako_mapa<'a>(v: &'a Value, metoda: &str) -> Result<&'a Map<String, Value>, Blad> {
-    match v {
-        Value::Object(mapa) => Ok(mapa),
-        inne => Err(Blad::komunikat(
-            Rodzaj::BrakAtrybutu,
-            format!("'{}' object has no attribute '{metoda}'", typ_pythona(inne)),
-        )),
-    }
-}
-
-fn sciezka_z_value(v: &Value) -> Result<PathBuf, Blad> {
-    match v {
-        Value::String(s) => Ok(system::pathlib(OsStr::new(s))),
-        inne => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("expected str, bytes or os.PathLike object, not {}", typ_pythona(inne)),
         )),
     }
 }

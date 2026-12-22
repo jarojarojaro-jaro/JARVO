@@ -8,6 +8,7 @@
 //! `hermes("flota_teraz_w_toku", [baza, prog])`, a stała treść zapytania zostaje po stronie Pythona. Rust waliduje
 //! wiersze, filtruje klucze własne, interpretuje `zasoby` i składa tekst. Plik `telefon-zadania.json` czyta Rust.
 
+use crate::metody_pm::{obiekt, zly_typ};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -612,24 +613,8 @@ fn czas_epoch() -> f64 {
         .unwrap_or(0.0)
 }
 
-fn obiekt(args: &Value) -> Result<&Map<String, Value>, Blad> {
-    args.as_object().ok_or_else(|| {
-        Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("argumenty muszą być obiektem, jest {}", typ_pythona(args)),
-        )
-    })
-}
-
 fn brak_argumentu(klucz: &str) -> Blad {
     Blad::komunikat(Rodzaj::ZlyTyp, format!("brak argumentu: {klucz}"))
-}
-
-fn zly_typ(klucz: &str, oczekiwany: &str, v: &Value) -> Blad {
-    Blad::komunikat(
-        Rodzaj::ZlyTyp,
-        format!("argument {klucz} musi być {oczekiwany}, jest {}", typ_pythona(v)),
-    )
 }
 
 fn tekst_wymagany<'a>(mapa: &'a Map<String, Value>, klucz: &str) -> Result<&'a str, Blad> {

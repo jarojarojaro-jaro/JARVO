@@ -6,6 +6,7 @@
 //! Lokalny nasłuch rusza przy tworzeniu routera (start procesu), a `dostep::uruchom` włącza i wyłącza jego
 //! drugi nasłuch na adresie panelu w sieci (`state/preview.json` dostaje wtedy `url_siec`).
 
+use crate::pliki::{DETAIL_PLIK, ENCODINGS_KLUCZE, SUFFIX_MAP, dekoduj_json, sufiks_pythona};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -36,10 +37,10 @@ use regex::Regex;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-const PARAMETRY: &str = "parametry.json";
-const MAKS_POL: usize = 40;
-const MAKS_TEKST: usize = 400;
-const TYPY: [&str; 6] = ["liczba", "kolor", "tekst", "przelacznik", "wybor", "krzywa"];
+pub const PARAMETRY: &str = "parametry.json";
+pub(crate) const MAKS_POL: usize = 40;
+pub(crate) const MAKS_TEKST: usize = 400;
+pub(crate) const TYPY: [&str; 6] = ["liczba", "kolor", "tekst", "przelacznik", "wybor", "krzywa"];
 const TYPY_LISTA: &str = "kolor | krzywa | liczba | przelacznik | tekst | wybor";
 const PREVIEW_PORT_DOMYSLNY: i64 = 9120;
 const PREVIEW_BIND_DOMYSLNY: &str = "127.0.0.1";
@@ -47,7 +48,6 @@ const PREVIEW_CSP: &str = concat!(
     "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads ",
     "allow-popups-to-escape-sandbox"
 );
-const DETAIL_PLIK: &str = "Plik poza katalogami floty albo nie istnieje";
 const DETAIL_ANIM: &str = "To nie animacja z kontraktem __seek (kontrakt-html.md) albo plik poza katalogami floty";
 const MSG_BIBLIOTEKA: &str = "Nie ma takiej biblioteki.";
 const MSG_LINK: &str = concat!(
@@ -1573,21 +1573,7 @@ fn czy_plik(p: &Path) -> bool {
     fs::metadata(p).map(|m| m.is_file()).unwrap_or(false)
 }
 
-fn sufiks_pythona(p: &Path) -> String {
-    let name = nazwa_path(p);
-    let Some(i) = name.rfind('.') else {
-        return String::new();
-    };
-    let i_znakow = name[..i].chars().count();
-    let znaki: Vec<char> = name.chars().collect();
-    if i_znakow > 0 && i_znakow + 1 < znaki.len() {
-        znaki[i_znakow..].iter().collect()
-    } else {
-        String::new()
-    }
-}
-
-fn jako_posix(p: &Path) -> String {
+pub(crate) fn jako_posix(p: &Path) -> String {
     let s = tekst_sciezki(p);
     if cfg!(windows) { s.replace('\\', "/") } else { s }
 }
@@ -1734,51 +1720,6 @@ fn dekoduj_utf32(b: &[u8], little: bool) -> Option<String> {
         out.push(char::from_u32(kod)?);
     }
     Some(out)
-}
-
-fn dekoduj_json(b: &[u8]) -> Option<String> {
-    if b.is_empty() {
-        return None;
-    }
-    if b.starts_with(&[0xFF, 0xFE, 0x00, 0x00]) {
-        return dekoduj_utf32(&b[4..], true);
-    }
-    if b.starts_with(&[0x00, 0x00, 0xFE, 0xFF]) {
-        return dekoduj_utf32(&b[4..], false);
-    }
-    if b.starts_with(&[0xFF, 0xFE]) {
-        return dekoduj_utf16(&b[2..], true);
-    }
-    if b.starts_with(&[0xFE, 0xFF]) {
-        return dekoduj_utf16(&b[2..], false);
-    }
-    if b.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        return std::str::from_utf8(&b[3..]).ok().map(str::to_owned);
-    }
-    if b.len() >= 4 {
-        if b[0] == 0 {
-            return if b[1] == 0 {
-                dekoduj_utf32(b, false)
-            } else {
-                dekoduj_utf16(b, false)
-            };
-        }
-        if b[1] == 0 {
-            return if b[2] == 0 && b[3] == 0 {
-                dekoduj_utf32(b, true)
-            } else {
-                dekoduj_utf16(b, true)
-            };
-        }
-    } else if b.len() == 2 {
-        if b[0] == 0 {
-            return dekoduj_utf16(b, false);
-        }
-        if b[1] == 0 {
-            return dekoduj_utf16(b, true);
-        }
-    }
-    std::str::from_utf8(b).ok().map(str::to_owned)
 }
 
 fn parsuj_json_ciala(tekst: &str) -> Option<Value> {
@@ -1929,16 +1870,6 @@ const MIME_WBUDOWANE: [(&str, &str); 79] = [
     (".rst", "text/x-rst"),
     (".xml", "text/xml"),
 ];
-
-const SUFFIX_MAP: [(&str, &str); 6] = [
-    (".svgz", ".svg.gz"),
-    (".tgz", ".tar.gz"),
-    (".taz", ".tar.gz"),
-    (".tz", ".tar.gz"),
-    (".tbz2", ".tar.bz2"),
-    (".txz", ".tar.xz"),
-];
-const ENCODINGS_KLUCZE: [&str; 5] = [".gz", ".Z", ".bz2", ".xz", ".br"];
 
 static MIME_MAPA: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
     let mut mapa: HashMap<String, String> = HashMap::with_capacity(256);

@@ -4,6 +4,7 @@
 //! przychodzą przez trait `Lowca`: wiązanie PyO3 woła prawdziwy moduł `lowca_lib` leniwie, bez kopiowania logiki.
 //! HTTP idzie przez `ureq` bez przekierowań, z nagłówkiem `Authorization: Bearer` tylko do hosta API.
 
+use crate::profiles_pakiet::parsuj_json;
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsStr;
 use std::fmt;
@@ -499,27 +500,6 @@ fn data_z_epoch_lokalny(sek: i64) -> Data {
 fn data_z_epoch_utc(sek: i64) -> Option<Data> {
     let (rok, miesiac, dzien) = cywil_z_dni(sek.div_euclid(86_400));
     (1..=9999).contains(&rok).then_some(Data { rok, miesiac, dzien })
-}
-
-fn parsuj_json(tekst: &str) -> Result<Value, Blad> {
-    if tekst.starts_with('\u{feff}') {
-        return Err(Blad::Json {
-            komunikat: "Unexpected UTF-8 BOM (decode using utf-8-sig)".to_owned(),
-            dokument: tekst.to_owned(),
-            pozycja: 0,
-        });
-    }
-    jarvo_fundament::json::loads(tekst).map_err(|e| {
-        let pelny = e.to_string();
-        let komunikat = pelny
-            .strip_suffix(&format!(" at line {} column {}", e.line(), e.column()))
-            .unwrap_or(&pelny);
-        Blad::Json {
-            komunikat: komunikat.to_owned(),
-            pozycja: pozycja_bledu(tekst, e.line(), e.column()),
-            dokument: tekst.to_owned(),
-        }
-    })
 }
 
 fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {

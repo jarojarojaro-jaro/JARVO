@@ -28,7 +28,7 @@ use serde_json::{Map, Number, Value};
 const RUNDA_S: f64 = 5.0;
 const TYTUL_MAKS: usize = 120;
 const WYNIK_MAKS: usize = 300;
-const TEKST_MAKS: usize = 20_000;
+pub(crate) const TEKST_MAKS: usize = 20_000;
 const ZAKLADKA_S: f64 = 120.0;
 const WYNIK_WSTECZ_S: f64 = 2.0 * 86400.0;
 const ZAJETY_S: f64 = 600.0;
@@ -53,7 +53,7 @@ const KOLUMNY: [&str; 17] = [
     "watek_id",
     "klucz",
 ];
-const SKROT: [&str; 16] = [
+pub(crate) const SKROT: [&str; 16] = [
     "id",
     "rodzaj",
     "agent",
@@ -657,7 +657,7 @@ fn klucz_sortowania(w: &Map<String, Value>) -> f64 {
     }
 }
 
-fn wartosc_sql(v: ValueRef<'_>) -> rusqlite::Result<Value> {
+pub(crate) fn wartosc_sql(v: ValueRef<'_>) -> rusqlite::Result<Value> {
     Ok(match v {
         ValueRef::Null => Value::Null,
         ValueRef::Integer(i) => Value::from(i),
@@ -667,7 +667,7 @@ fn wartosc_sql(v: ValueRef<'_>) -> rusqlite::Result<Value> {
     })
 }
 
-fn tekst_utf8(b: &[u8]) -> rusqlite::Result<String> {
+pub(crate) fn tekst_utf8(b: &[u8]) -> rusqlite::Result<String> {
     std::str::from_utf8(b)
         .map(str::to_owned)
         .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(e)))
@@ -697,7 +697,7 @@ fn zapytanie_arc(
     zapytanie_conn(&g, sql, args)
 }
 
-fn py_float(f: f64) -> String {
+pub(crate) fn py_float(f: f64) -> String {
     if f.is_nan() {
         "nan".to_owned()
     } else if f.is_infinite() && f > 0.0 {
@@ -709,7 +709,7 @@ fn py_float(f: f64) -> String {
     }
 }
 
-fn repr_bajtow(b: &[u8]) -> String {
+pub(crate) fn repr_bajtow(b: &[u8]) -> String {
     let mut s = String::from("b'");
     for &x in b {
         match x {
@@ -726,7 +726,7 @@ fn repr_bajtow(b: &[u8]) -> String {
     s
 }
 
-fn py_tekst_z_wartosci(v: &SqlValue) -> String {
+pub(crate) fn py_tekst_z_wartosci(v: &SqlValue) -> String {
     match v {
         SqlValue::Null => String::new(),
         SqlValue::Integer(0) => String::new(),

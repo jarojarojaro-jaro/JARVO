@@ -2,6 +2,7 @@
 //! wyjście linia po linii (`-progress`, `klatka`), uchwyt do przerwania z innej trasy, limit czasu i całe drzewo
 //! procesów (grupa procesów na POSIX, Job Object z KILL_ON_JOB_CLOSE na Windows).
 
+pub use crate::kolor::proces::katalog_wtyczki;
 use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -373,12 +374,4 @@ pub fn stt_bin() -> Option<String> {
         };
     }
     program("jarvo-stt")
-}
-
-/// Katalog wtyczki w instalacji: `<home>/plugins/jarvo-hq/dashboard` (po rozwiązaniu dowiązań).
-pub fn katalog_wtyczki(home: &Path) -> PathBuf {
-    let p = home.join("plugins").join("jarvo-hq").join("dashboard");
-    system::realpath(p.as_os_str())
-        .map(|r| system::pathlib(r.as_os_str()))
-        .unwrap_or_else(|_| system::pathlib(p.as_os_str()))
 }

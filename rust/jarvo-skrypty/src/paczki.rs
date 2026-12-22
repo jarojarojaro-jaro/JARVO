@@ -5,6 +5,8 @@
 //! z instalacji, moduły profilu zgodności i rejestr npm. Wypisuje te same teksty na stdout i stderr oraz
 //! zwraca kod wyjścia jak oryginalny skrypt (`prog` to `paczki.py`).
 
+use crate::sources::{wypisz_stderr, wypisz_stdout};
+use crate::wydanie::{wypisz_blad};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -28,31 +30,6 @@ const MODULY_ZGODNOSCI: [&str; 10] = [
     "expo-local-authentication",
     "expo-tracking-transparency",
 ];
-
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut wyjscie = io::stdout().lock();
-    let _ = wyjscie.write_all(tekst.as_bytes());
-    let _ = wyjscie.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut bledy = io::stderr().lock();
-    let _ = bledy.write_all(tekst.as_bytes());
-    let _ = bledy.flush();
-}
-
-fn wypisz_blad(blad: &Blad) {
-    wypisz_stderr(&format!(
-        "Traceback (most recent call last):\n  {}: {blad}\n",
-        nazwa_wyjatku_rdzenia(blad)
-    ));
-}
 
 fn szablon_w(kat: &Path) -> Option<PathBuf> {
     [

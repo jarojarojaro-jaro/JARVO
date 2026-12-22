@@ -5,6 +5,7 @@
 //! `jarvo_build::fleet::load_yaml`, JSON `jarvo_fundament::json`, wzorce `regex`.
 //! Moduł wypisuje identyczny stdout i stderr oraz zwraca kod wyjścia.
 
+use crate::zrodla::{or_tekst, or_value};
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Write};
@@ -213,20 +214,6 @@ fn mapa<'a>(v: &'a Value, metoda: &str) -> Wynik<&'a Map<String, Value>> {
 
 fn pobierz_wymagane<'a>(m: &'a Map<String, Value>, klucz: &str) -> Wynik<&'a Value> {
     m.get(klucz).ok_or_else(|| key_error(klucz))
-}
-
-fn or_value(v: Option<&Value>, domyslna: Value) -> Value {
-    match v {
-        Some(x) if prawdziwa(x) => x.clone(),
-        _ => domyslna,
-    }
-}
-
-fn or_tekst(v: Option<&Value>) -> String {
-    match v {
-        Some(x) if prawdziwa(x) => tekst_pythona(x),
-        _ => String::new(),
-    }
 }
 
 fn tekst_pola(v: &Value, klucz: &str) -> Wynik<String> {

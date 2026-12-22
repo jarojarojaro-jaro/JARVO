@@ -4,6 +4,7 @@
 //! Argumenty parsuje `jarvo_argumenty::parsuj_skrypt`, YAML `jarvo_build::yaml`, zapis plików
 //! `jarvo_narzedzia::profiles_mobile_lib`. Moduł wypisuje identyczne stdout/stderr i kod wyjścia.
 
+use crate::evals_wyniki::{akcja_pomocy, akcja_pozycyjna, podparser};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::io::{self, Write};
@@ -195,7 +196,7 @@ static KLUCZE_OBCE: &[(&str, &[(&str, &str)])] = &[
     ),
 ];
 
-const ZAWSZE_BLOKUJ: [&str; 10] = [
+pub(crate) const ZAWSZE_BLOKUJ: [&str; 10] = [
     "android.permission.RECORD_AUDIO",
     "android.permission.SYSTEM_ALERT_WINDOW",
     "android.permission.READ_EXTERNAL_STORAGE",
@@ -229,14 +230,14 @@ enum BladSkryptu {
     Inny(String),
 }
 
-fn wypisz_stdout(tekst: &str) {
+pub(crate) fn wypisz_stdout(tekst: &str) {
     let stdout = io::stdout();
     let mut out = stdout.lock();
     let _ = out.write_all(tekst.as_bytes());
     let _ = out.flush();
 }
 
-fn wypisz_stderr(tekst: &str) {
+pub(crate) fn wypisz_stderr(tekst: &str) {
     let stderr = io::stderr();
     let mut err = stderr.lock();
     let _ = err.write_all(tekst.as_bytes());
@@ -758,7 +759,7 @@ fn pole_bool(v: &Value, klucz: &str) -> bool {
     v.get(klucz).and_then(Value::as_bool).unwrap_or(false)
 }
 
-fn lista_tekstow(v: &Value) -> Vec<String> {
+pub(crate) fn lista_tekstow(v: &Value) -> Vec<String> {
     v.as_array()
         .map(|a| a.iter().map(tekst_pythona).collect())
         .unwrap_or_default()
@@ -820,39 +821,7 @@ fn raport_md(w: &Value) -> String {
     l.join("\n")
 }
 
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
-}
-
-fn akcja_pozycyjna(dest: &str) -> Value {
-    json!({
-        "flagi": [],
-        "dest": dest,
-        "nargs": null,
-        "metavar": null,
-        "wybory": null,
-        "wymagane": true,
-        "pomoc": null,
-        "dzieci": [],
-        "akcja": "_StoreAction",
-        "typ": "str",
-        "domyslna": null
-    })
-}
-
-fn akcja_flaga(flagi: &[&str], dest: &str) -> Value {
+pub(crate) fn akcja_flaga(flagi: &[&str], dest: &str) -> Value {
     json!({
         "flagi": flagi,
         "dest": dest,
@@ -881,17 +850,6 @@ fn akcja_opcji(flagi: &[&str], dest: &str, pomoc: Option<&str>) -> Value {
         "akcja": "_StoreAction",
         "typ": "str",
         "domyslna": null
-    })
-}
-
-fn podparser(prog: &str, grupy: Vec<Value>) -> Value {
-    json!({
-        "skrypt": true,
-        "prog": prog,
-        "opis": null,
-        "skroty": true,
-        "wykluczenia": [],
-        "grupy": grupy
     })
 }
 

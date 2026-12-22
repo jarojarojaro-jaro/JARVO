@@ -5,6 +5,8 @@
 //! zależne (`seo_check`, `security_check`) wołamy tą samą binarką (`std::env::current_exe` + `skrypt NAZWA`),
 //! bez Pythona. Wypisujemy te same teksty na stdout i stderr oraz zwracamy kod wyjścia jak `sys.exit(main())`.
 
+use crate::sources::{wypisz_stderr, wypisz_stdout};
+use crate::wydanie::{wypisz_blad};
 use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -26,31 +28,6 @@ const PONOWNIE_MAKS: usize = 60;
 const PONOWNIE_CZAS_S: f64 = 150.0;
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 Jarvo-audyt";
 const BRAK_CHROME: &str = "Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.";
-
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut wyjscie = io::stdout().lock();
-    let _ = wyjscie.write_all(tekst.as_bytes());
-    let _ = wyjscie.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut bledy = io::stderr().lock();
-    let _ = bledy.write_all(tekst.as_bytes());
-    let _ = bledy.flush();
-}
-
-fn wypisz_blad(blad: &Blad) {
-    wypisz_stderr(&format!(
-        "Traceback (most recent call last):\n  {}: {blad}\n",
-        nazwa_wyjatku_rdzenia(blad)
-    ));
-}
 
 /// `utf8()` z oryginału: w Ruście strumienie są zawsze UTF-8.
 pub(crate) fn utf8() {}

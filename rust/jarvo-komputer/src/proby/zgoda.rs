@@ -2,6 +2,8 @@
 //! Cała logika zgód i bramki jest w `crate::zgoda` i `crate::bramka`; ten plik tylko przekazuje wywołania
 //! i dane wstrzyknięte w teście (czas, otoczenie, realna awaria zapisu rejestru).
 
+use crate::proby::profil::Blad;
+use crate::proby::zasady::tekst;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 use std::sync::{Mutex, RwLock};
@@ -11,8 +13,6 @@ use serde_json::{Map, Value, json};
 
 use crate::bramka;
 use crate::zgoda::{self, BladZgody};
-
-type Blad = (String, String);
 
 const KLUCZE_OTOCZENIA: [&str; 5] = [
     "HERMES_KANBAN_DB",
@@ -45,13 +45,6 @@ fn odpowiedz(id: u64, wynik: Value) {
 
 fn blad(id: u64, rodzaj: &str, tekst: &str) {
     wyslij(&json!({"typ": "blad", "id": id, "rodzaj": rodzaj, "tekst": tekst}));
-}
-
-fn tekst<'a>(wiadomosc: &'a Value, klucz: &str) -> Result<&'a str, Blad> {
-    wiadomosc
-        .get(klucz)
-        .and_then(Value::as_str)
-        .ok_or_else(|| ("TypeError".to_owned(), format!("brak tekstu {klucz}")))
 }
 
 fn tekst_opcjonalny<'a>(wiadomosc: &'a Value, klucz: &str) -> Result<Option<&'a str>, Blad> {

@@ -8,6 +8,7 @@
 //! Każde czekanie (proces, strumień, limit czasu, ponowienie) ma parametr `przerwanie` i kończy się
 //! `BladOd::Przerwanie`, które wiązanie zamienia na `KeyboardInterrupt`.
 
+use crate::zmiany_hosta::casefold;
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
@@ -385,12 +386,6 @@ fn napis_z_utf16(jednostki: &[u16]) -> String {
 fn skroc_znaki(s: &str, n: usize) -> String {
     let kody: Vec<u32> = kody_z_napisu(s).into_iter().take(n).collect();
     napis_z_kodow(&kody)
-}
-
-/// `str.casefold()` z Pythona: pełne składanie małych liter.
-fn casefold(s: &str) -> String {
-    use caseless::Caseless;
-    s.chars().default_case_fold().collect()
 }
 
 fn sprawdz_przerwanie(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), BladOd> {

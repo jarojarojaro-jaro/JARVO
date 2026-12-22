@@ -22,11 +22,11 @@ use super::py::{
 
 type Kolor = (f64, f64, f64);
 
-const KOLOR_SUWAKI: [&str; 4] = ["brightness", "contrast", "saturation", "temperature"];
-const KOLOR_X: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
-const KOLOR_S: [f64; 5] = [0.0, -0.04, 0.0, 0.04, 0.0];
-const KOLOR_WEJSCIA: [&str; 4] = ["rec709", "hlg", "pq", "log"];
-const KOLOR_LICZBY: [(&str, f64, f64, f64); 6] = [
+pub(crate) const KOLOR_SUWAKI: [&str; 4] = ["brightness", "contrast", "saturation", "temperature"];
+pub(crate) const KOLOR_X: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
+pub(crate) const KOLOR_S: [f64; 5] = [0.0, -0.04, 0.0, 0.04, 0.0];
+pub(crate) const KOLOR_WEJSCIA: [&str; 4] = ["rec709", "hlg", "pq", "log"];
+pub(crate) const KOLOR_LICZBY: [(&str, f64, f64, f64); 6] = [
     ("ekspozycja", -3.0, 3.0, 0.0),
     ("odcien", -100.0, 100.0, 0.0),
     ("pivot", 0.2, 0.8, 0.5),
@@ -34,14 +34,14 @@ const KOLOR_LICZBY: [(&str, f64, f64, f64); 6] = [
     ("vibrance", -100.0, 100.0, 0.0),
     ("skora", 0.0, 1.0, 0.6),
 ];
-const KOLOR_TROJKI: [(&str, f64, f64, f64); 4] = [
+pub(crate) const KOLOR_TROJKI: [(&str, f64, f64, f64); 4] = [
     ("balans", 0.5, 2.0, 1.0),
     ("cienie", -0.2, 0.2, 0.0),
     ("srodek", 0.5, 2.0, 1.0),
     ("swiatla", 0.5, 2.0, 1.0),
 ];
-const KOLOR_KRZYWE: [&str; 4] = ["master", "r", "g", "b"];
-const KOLOR_KRZYWA_MAX: usize = 16;
+pub(crate) const KOLOR_KRZYWE: [&str; 4] = ["master", "r", "g", "b"];
+pub(crate) const KOLOR_KRZYWA_MAX: usize = 16;
 const KOLOR_ODCIENIE: [(&str, i64); 8] = [
     ("czerwien", 0),
     ("pomarancz", 30),
@@ -52,26 +52,26 @@ const KOLOR_ODCIENIE: [(&str, i64); 8] = [
     ("fiolet", 270),
     ("magenta", 315),
 ];
-const KOLOR_ODCIEN_SZER: f64 = 45.0;
-const KOLOR_WYKONCZENIE: [(&str, f64, f64); 5] = [
+pub(crate) const KOLOR_ODCIEN_SZER: f64 = 45.0;
+pub(crate) const KOLOR_WYKONCZENIE: [(&str, f64, f64); 5] = [
     ("poswiata", 0.0, 1.0),
     ("deband", 0.0, 1.0),
     ("winieta", 0.0, 1.0),
     ("ostrosc", -1.0, 1.0),
     ("ziarno", 0.0, 1.0),
 ];
-const KOLOR_LOOK_SILA: f64 = 0.35;
-const KOLOR_LUT_N: usize = 33;
-const KOLOR_WERSJA: i64 = 3;
-const SKORA_ODCIEN: (f64, f64) = (18.0, 35.0);
-const SKORA_CHROMA: f64 = 0.12;
-const SKORA_JASNOSC: f64 = 0.02;
-const WINIETA_ROG: f64 = 0.555;
-const WINIETA_Y0: f64 = 0.42;
-const WINIETA_MASKA: i64 = 128;
+pub(crate) const KOLOR_LOOK_SILA: f64 = 0.35;
+pub(crate) const KOLOR_LUT_N: usize = 33;
+pub(crate) const KOLOR_WERSJA: i64 = 3;
+pub(crate) const SKORA_ODCIEN: (f64, f64) = (18.0, 35.0);
+pub(crate) const SKORA_CHROMA: f64 = 0.12;
+pub(crate) const SKORA_JASNOSC: f64 = 0.02;
+pub(crate) const WINIETA_ROG: f64 = 0.555;
+pub(crate) const WINIETA_Y0: f64 = 0.42;
+pub(crate) const WINIETA_MASKA: i64 = 128;
 const POSWIATA_SKALA: f64 = 4.0;
-const SDR_KONIEC: &str = "format=yuv420p";
-const TONEMAP: &str = "mobius:param=0.5:desat=0";
+pub(crate) const SDR_KONIEC: &str = "format=yuv420p";
+pub(crate) const TONEMAP: &str = "mobius:param=0.5:desat=0";
 
 fn styl_krzywa_lift(nazwa: &str) -> Option<(f64, f64)> {
     match nazwa {
@@ -552,7 +552,7 @@ fn kolor_tabele(k: &Map<String, Value>) -> Option<(Tabele, f64)> {
     Some((tab, s))
 }
 
-fn kolor_macierz(s: f64) -> [[f64; 3]; 3] {
+pub fn kolor_macierz(s: f64) -> [[f64; 3]; 3] {
     [
         [0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s],
         [0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s],

@@ -6,6 +6,7 @@
 //! z przerwaniem sygnałem Pythona i drzewem procesu właściwym dla platformy (`system::windows::uruchom_w_zadaniu`,
 //! `libc::killpg`).
 
+use crate::profiles_strona::czytaj_plik_replace;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -277,12 +278,6 @@ fn json_opcjonalny(tekst: Option<&str>) -> Option<Value> {
     }
     let wartosc = jarvo_fundament::json::loads(tekst).ok()?;
     if wartosc.is_null() { None } else { Some(wartosc) }
-}
-
-fn czytaj_plik_replace(p: &Path) -> Result<String, Blad> {
-    let dane = fs::read(p).map_err(|e| Blad::systemu(e, p))?;
-    let tekst = String::from_utf8_lossy(&dane);
-    Ok(przenosne::nowe_linie(&tekst).into_owned())
 }
 
 // ------------------------------------------------------------------ URL i formularze

@@ -4,6 +4,7 @@
 //! JSON `serde_json`, HTTP `jarvo_fundament::siec::Klient`, daty `chrono`. Moduł wypisuje identyczny
 //! stdout i stderr oraz zwraca kod wyjścia.
 
+use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
 use std::cmp::Ordering;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -69,24 +70,6 @@ impl BladSkryptu {
     }
 }
 
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
 fn wypisz_blad(blad: BladSkryptu) -> i32 {
     match blad {
         BladSkryptu::Wyjatek { klasa, tekst } => {
@@ -94,22 +77,6 @@ fn wypisz_blad(blad: BladSkryptu) -> i32 {
         }
     }
     1
-}
-
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
 }
 
 fn akcja_opcji(flagi: &[&str], dest: &str, domyslna: &str, pomoc: &str) -> Value {

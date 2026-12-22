@@ -4,6 +4,8 @@
 //! parsuje `jarvo_argumenty::parsuj_skrypt`. Ten moduł wypisuje te same teksty na stdout i stderr,
 //! obsługuje serwer i zwraca kod wyjścia jak oryginalny skrypt; `prog` to `atrapa_modelu.py`.
 
+use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr};
+use crate::odcisk::{nazwa_wyjatku};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,33 +15,6 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_narzedzia::scripts_atrapa_modelu as rdzen;
 use serde_json::{Value, json};
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
-fn nazwa_wyjatku(blad: &Blad) -> String {
-    match blad {
-        Blad::Komunikat { rodzaj, .. } => match rodzaj {
-            Rodzaj::Sqlite | Rodzaj::SqliteZajety => "sqlite3.OperationalError".to_owned(),
-            Rodzaj::SqliteBaza => "sqlite3.DatabaseError".to_owned(),
-            Rodzaj::SqliteIntegralnosc => "sqlite3.IntegrityError".to_owned(),
-            Rodzaj::SqliteDane => "sqlite3.DataError".to_owned(),
-            Rodzaj::SqliteWewnetrzny => "sqlite3.InternalError".to_owned(),
-            Rodzaj::SqliteInterfejs => "sqlite3.InterfaceError".to_owned(),
-            Rodzaj::SqlitePamiec => "sqlite3.MemoryError".to_owned(),
-            Rodzaj::SqliteProgramowanie => "sqlite3.ProgrammingError".to_owned(),
-            _ => nazwa_wyjatku_rdzenia(blad),
-        },
-        Blad::Json { .. } => "json.decoder.JSONDecodeError".to_owned(),
-        _ => nazwa_wyjatku_rdzenia(blad),
-    }
-}
 
 fn wypisz_traceback(blad: &Blad) -> i32 {
     match blad {
@@ -71,22 +46,6 @@ fn wypisz_overflow(tekst: &str) -> i32 {
         "Traceback (most recent call last):\n  OverflowError: {tekst}\n"
     ));
     1
-}
-
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
 }
 
 fn schemat_argumentow() -> Value {

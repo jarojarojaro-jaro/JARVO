@@ -67,7 +67,7 @@ impl BladSkryptu {
     }
 }
 
-fn wypisz_stdout(tekst: &str) {
+pub(crate) fn wypisz_stdout(tekst: &str) {
     if tekst.is_empty() {
         return;
     }
@@ -76,7 +76,7 @@ fn wypisz_stdout(tekst: &str) {
     let _ = out.flush();
 }
 
-fn wypisz_stderr(tekst: &str) {
+pub(crate) fn wypisz_stderr(tekst: &str) {
     if tekst.is_empty() {
         return;
     }
@@ -97,7 +97,7 @@ fn wypisz_blad(blad: BladSkryptu) -> i32 {
     1
 }
 
-fn env_fleet() -> Env {
+pub(crate) fn env_fleet() -> Env {
     let pary: Vec<(String, String)> = std::env::vars_os()
         .map(|(klucz, wartosc)| {
             (
@@ -186,7 +186,7 @@ fn fmt_wartosci(v: &Value) -> Result<String, BladSkryptu> {
     }
 }
 
-fn pole_tekst(pola: &Map<String, Value>, klucz: &str) -> Option<String> {
+pub(crate) fn pole_tekst(pola: &Map<String, Value>, klucz: &str) -> Option<String> {
     match pola.get(klucz) {
         Some(Value::String(s)) => Some(s.clone()),
         _ => None,
@@ -195,7 +195,7 @@ fn pole_tekst(pola: &Map<String, Value>, klucz: &str) -> Option<String> {
 
 /// Wartości opcji `action="append"`: `parsuj_skrypt` pilnuje składni i błędów, a tu zbieramy wszystkie wystąpienia
 /// (także skrócone `--ag` i `--agent=…`) w kolejności.
-fn zbierz_append(argv: &[String], flaga: &str) -> Vec<String> {
+pub(crate) fn zbierz_append(argv: &[String], flaga: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < argv.len() {
@@ -222,7 +222,7 @@ fn zbierz_append(argv: &[String], flaga: &str) -> Vec<String> {
     out
 }
 
-fn akcja_pomocy() -> Value {
+pub(crate) fn akcja_pomocy() -> Value {
     json!({
         "flagi": ["-h", "--help"],
         "dest": "help",
@@ -238,7 +238,7 @@ fn akcja_pomocy() -> Value {
     })
 }
 
-fn akcja_opcji(
+pub(crate) fn akcja_opcji(
     flagi: &[&str],
     dest: &str,
     typ: &str,
@@ -261,7 +261,7 @@ fn akcja_opcji(
     })
 }
 
-fn akcja_flaga(flagi: &[&str], dest: &str, pomoc: Option<&str>) -> Value {
+pub(crate) fn akcja_flaga(flagi: &[&str], dest: &str, pomoc: Option<&str>) -> Value {
     json!({
         "flagi": flagi,
         "dest": dest,
@@ -277,7 +277,7 @@ fn akcja_flaga(flagi: &[&str], dest: &str, pomoc: Option<&str>) -> Value {
     })
 }
 
-fn podparser(prog: &str, grupy: Vec<Value>) -> Value {
+pub(crate) fn podparser(prog: &str, grupy: Vec<Value>) -> Value {
     json!({
         "skrypt": true,
         "prog": prog,
@@ -371,7 +371,7 @@ fn schemat_argumentow() -> Value {
     })
 }
 
-fn akcja_pozycyjna(dest: &str) -> Value {
+pub(crate) fn akcja_pozycyjna(dest: &str) -> Value {
     json!({
         "flagi": [],
         "dest": dest,

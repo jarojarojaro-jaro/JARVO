@@ -13,6 +13,7 @@
 //! Logika bez Pythona; wiązanie: `rust/jarvo-py/src/profiles_wgraj.rs`. Katalogi `_sciezki` pochodzą z
 //! `crate::profiles__sciezki`, a połączenie z serwerem z implementacji traitu `Polaczenie`.
 
+use crate::profiles_prosty::liczba_ujemna;
 use std::collections::{HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
@@ -2988,25 +2989,6 @@ fn blad_cli(polecenie: Option<&str>, komunikat: &str) -> Parsowanie {
         None => "wgraj.py".to_owned(),
     };
     Parsowanie::Blad(format!("{}\n{prog}: error: {komunikat}\n", usage_dla(polecenie)))
-}
-
-fn liczba_ujemna(s: &str) -> bool {
-    let Some(reszta) = s.strip_prefix('-') else {
-        return false;
-    };
-    if reszta.is_empty() {
-        return false;
-    }
-    if reszta.bytes().all(|b| b.is_ascii_digit()) {
-        return true;
-    }
-    let mut czesci = reszta.split('.');
-    match (czesci.next(), czesci.next(), czesci.next()) {
-        (Some(a), Some(b), None) => {
-            !b.is_empty() && a.bytes().all(|x| x.is_ascii_digit()) && b.bytes().all(|x| x.is_ascii_digit())
-        }
-        _ => false,
-    }
 }
 
 fn wyglada_na_opcje(s: &str) -> bool {

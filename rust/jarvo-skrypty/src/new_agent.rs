@@ -3,6 +3,9 @@
 //! Port 1:1 `scripts/new-agent.py` na `jarvo_build::fleet`, `jarvo_argumenty::parsuj_skrypt` i fundament.
 //! `prog` to `new-agent.py`; argumenty bez nazwy programu.
 
+use crate::evals_wyniki::{akcja_flaga, akcja_pomocy, wypisz_stderr, wypisz_stdout};
+use crate::install_fleet::{zrealizuj};
+use crate::skan_skilli::{env_procesu};
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
@@ -159,24 +162,6 @@ impl BladSkryptu {
 
 }
 
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
 fn wypisz_blad(blad: BladSkryptu) -> i32 {
     match blad {
         BladSkryptu::SystemExit(komunikat) => {
@@ -187,13 +172,6 @@ fn wypisz_blad(blad: BladSkryptu) -> i32 {
         }
     }
     1
-}
-
-fn zrealizuj(p: &Path) -> PathBuf {
-    match system::realpath(p.as_os_str()) {
-        Ok(real) => system::pathlib(real.as_os_str()),
-        Err(_) => system::pathlib(p.as_os_str()),
-    }
 }
 
 fn katalog_repo() -> PathBuf {
@@ -220,18 +198,6 @@ fn katalog_repo() -> PathBuf {
     }
     let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     zrealizuj(&cwd)
-}
-
-fn env_procesu() -> Env {
-    let pary: Vec<(String, String)> = std::env::vars_os()
-        .map(|(klucz, wartosc)| {
-            (
-                klucz.to_string_lossy().into_owned(),
-                wartosc.to_string_lossy().into_owned(),
-            )
-        })
-        .collect();
-    Env::z_par(&pary)
 }
 
 fn zlacz_rel(base: &Path, rel: &str) -> PathBuf {
@@ -657,22 +623,6 @@ fn dalej_biznesowy(name: &str, slug: &str, marka: &str, n: Option<&Path>) -> Str
     linie.join("\n")
 }
 
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
-}
-
 fn akcja_opcji(
     flagi: &[&str],
     dest: &str,
@@ -694,22 +644,6 @@ fn akcja_opcji(
         "akcja": "_StoreAction",
         "typ": "str",
         "domyslna": domyslna
-    })
-}
-
-fn akcja_flaga(flagi: &[&str], dest: &str, pomoc: Option<&str>) -> Value {
-    json!({
-        "flagi": flagi,
-        "dest": dest,
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": pomoc,
-        "dzieci": [],
-        "akcja": "_StoreTrueAction",
-        "typ": "str",
-        "domyslna": false
     })
 }
 

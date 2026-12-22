@@ -5,6 +5,9 @@
 //! `<dane>/jarvo/poczekalnia.jsonl`. Zastosowanie zmiany idzie kodem Hermesa w jego Pythonie (`HERMES_SRC`/`HERMES_PY`),
 //! jak w oryginale; natywnie nie odtwarzamy `write_approval` i nie osłabiamy kontroli.
 
+use crate::evals_wyniki::{akcja_pomocy, akcja_pozycyjna, podparser, wypisz_stderr, wypisz_stdout};
+use crate::kuznia::{BLOKUJE};
+use crate::zgodnosc::{akcja_flaga};
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -31,7 +34,6 @@ use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::system;
 use serde_json::{Map, Value, json};
 
-const BLOKUJE: [&str; 2] = ["high", "critical"];
 const POLA_TEKSTU: [&str; 3] = ["content", "file_content", "new_string"];
 const STARE_DNI: i64 = 14;
 
@@ -68,25 +70,7 @@ if res.get("success"):
 print(json.dumps(res, ensure_ascii=False))
 "#;
 
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
-fn wypisz_blad(blad: &Blad) {
+pub(crate) fn wypisz_blad(blad: &Blad) {
     wypisz_stderr(&format!(
         "Traceback (most recent call last):\n  {}: {blad}\n",
         nazwa_wyjatku_rdzenia(blad)
@@ -824,38 +808,6 @@ fn wypisz_liste_ludzka(w: &Value) -> Result<(), Blad> {
     Ok(())
 }
 
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
-}
-
-fn akcja_pozycyjna(dest: &str) -> Value {
-    json!({
-        "flagi": [],
-        "dest": dest,
-        "nargs": null,
-        "metavar": null,
-        "wybory": null,
-        "wymagane": true,
-        "pomoc": null,
-        "dzieci": [],
-        "akcja": "_StoreAction",
-        "typ": "str",
-        "domyslna": null
-    })
-}
-
 fn akcja_opcji(
     flagi: &[&str],
     dest: &str,
@@ -875,33 +827,6 @@ fn akcja_opcji(
         "akcja": "_StoreAction",
         "typ": "str",
         "domyslna": domyslna
-    })
-}
-
-fn akcja_flaga(flagi: &[&str], dest: &str) -> Value {
-    json!({
-        "flagi": flagi,
-        "dest": dest,
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": null,
-        "dzieci": [],
-        "akcja": "_StoreTrueAction",
-        "typ": "str",
-        "domyslna": false
-    })
-}
-
-fn podparser(prog: &str, grupy: Vec<Value>) -> Value {
-    json!({
-        "skrypt": true,
-        "prog": prog,
-        "opis": null,
-        "skroty": true,
-        "wykluczenia": [],
-        "grupy": grupy
     })
 }
 

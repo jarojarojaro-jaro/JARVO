@@ -7,6 +7,7 @@
 
 #![allow(clippy::too_many_arguments)]
 
+pub use crate::hq_agenci::WZOR_PROFILU;
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
@@ -143,8 +144,6 @@ pub const POLA_WATKU_ZMIANA: [&str; 7] = [
     "podglad",
     "kanal",
 ];
-/// Wzór nazwy profilu (jak `PROFIL_RE` w Pythonie).
-pub const WZOR_PROFILU: &str = r"^[a-z0-9-]+$";
 /// SELECT wątków z listą członków rozmowy (`_WATEK_SQL`).
 pub const WATEK_SQL: &str = "SELECT w.*, (SELECT json_group_array(agent) FROM (SELECT agent FROM czlonkowie c \
 WHERE c.watek_id = w.id AND c.rola = 'rozmowa' ORDER BY c.dodany_at, c.agent)) AS czlonkowie_json FROM watki w";

@@ -4,6 +4,7 @@
 //! identyczny stdout i stderr oraz zwraca kod wyjścia jak oryginał. Bez PyO3 i bez wywoływania Pythona
 //! dla logiki skryptu; programy zewnętrzne (git, uv, npm) idą przez PATH jak w oryginale.
 
+use crate::pobierz_link::{as_posix};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Write as _};
@@ -178,15 +179,6 @@ fn uv_zwolnienia(pakiety: &[&str]) -> Vec<String> {
         }
     }
     out
-}
-
-fn as_posix(p: &Path) -> String {
-    let s = tekst_sciezki(p);
-    if cfg!(windows) {
-        s.replace('\\', "/")
-    } else {
-        s
-    }
 }
 
 fn powloka() -> &'static [(&'static str, &'static str)] {

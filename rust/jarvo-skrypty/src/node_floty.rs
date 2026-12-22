@@ -3,6 +3,7 @@
 //! Cała logika, parser argumentów i kopiowanie locka są w `jarvo_narzedzia::infra_node_floty::main`. Ten moduł wypisuje
 //! te same teksty na stdout i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `node_floty.py`.
 
+use crate::install_fleet::{env_procesu};
 use std::io::{self, Write};
 use std::path::PathBuf;
 
@@ -103,17 +104,6 @@ fn katalog_infra_node() -> PathBuf {
         None => PathBuf::from("infra").join("node"),
     };
     system::pathlib(p.as_os_str())
-}
-
-fn env_procesu() -> Vec<(String, String)> {
-    std::env::vars_os()
-        .map(|(klucz, wartosc)| {
-            (
-                klucz.to_string_lossy().into_owned(),
-                wartosc.to_string_lossy().into_owned(),
-            )
-        })
-        .collect()
 }
 
 /// Uruchamia `node_floty.py` z argumentami bez nazwy programu. Zwraca kod wyjścia.

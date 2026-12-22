@@ -1,5 +1,6 @@
 //! Wspólne narzędzia konwertera: procesy, programy, katalogi tymczasowe, ścieżki, soffice, Chromium.
 
+pub use crate::transkrybuj::{wypisz_stderr, wypisz_stdout};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read, Write};
@@ -24,26 +25,6 @@ impl std::fmt::Display for Blad {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(&self.0)
     }
-}
-
-pub fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let stdout = io::stdout();
-    let mut out = stdout.lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-pub fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let stderr = io::stderr();
-    let mut err = stderr.lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
 }
 
 pub fn sciezka_arg(s: &str) -> PathBuf {

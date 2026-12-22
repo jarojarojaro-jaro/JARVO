@@ -3,6 +3,7 @@
 //! Pobieranie (HTTP i `file:`), tekst HTML (fallback bez trafilatury) oraz rejestr źródeł są w
 //! `sources.rs`; ten moduł odtwarza argparse, wynik JSON/czytelny i kody wyjścia oryginału.
 
+use crate::sources::{TIERS, TYPY, akcja_opcji, akcja_pomocy, wypisz_blad, wypisz_stderr, wypisz_stdout};
 use std::io::{self, Write};
 use std::sync::LazyLock;
 
@@ -20,48 +21,8 @@ use jarvo_fundament::{Blad, Rodzaj};
 use crate::sources::{self, BladSkryptu, Meta};
 
 const UA: &str = "Mozilla/5.0 (X11; Linux x86_64) jarvo-sherlock/1.0";
-const TIERS: [&str; 4] = ["A", "B", "C", "D"];
-const TYPY: [&str; 4] = ["pierwotne", "wtorne", "dane", "opinia"];
-
 static TITLE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?is)<title[^>]*>(.*?)</title>").expect("wzorzec tytułu"));
-
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut wyjscie = io::stdout().lock();
-    let _ = wyjscie.write_all(tekst.as_bytes());
-    let _ = wyjscie.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut bledy = io::stderr().lock();
-    let _ = bledy.write_all(tekst.as_bytes());
-    let _ = bledy.flush();
-}
-
-fn wypisz_blad(blad: &Blad) {
-    wypisz_stderr(&format!(
-        "Traceback (most recent call last):\n  {}: {blad}\n",
-        nazwa_wyjatku_rdzenia(blad)
-    ));
-}
-
-fn akcja_pomocy() -> Value {
-    akcja_opcji(
-        &["-h", "--help"],
-        "help",
-        "_HelpAction",
-        "str",
-        None,
-        Value::String("==SUPPRESS==".to_owned()),
-        Some("show this help message and exit"),
-    )
-}
 
 fn akcja_pozycyjna(dest: &str, typ: &str, wymagane: bool, pomoc: Option<&str>) -> Value {
     json!({
@@ -76,39 +37,6 @@ fn akcja_pozycyjna(dest: &str, typ: &str, wymagane: bool, pomoc: Option<&str>) -
         "akcja": "_StoreAction",
         "typ": typ,
         "domyslna": null
-    })
-}
-
-fn akcja_opcji(
-    flagi: &[&str],
-    dest: &str,
-    akcja: &str,
-    typ: &str,
-    wybory: Option<&[&str]>,
-    domyslna: Value,
-    pomoc: Option<&str>,
-) -> Value {
-    let nargs = if matches!(akcja, "_StoreTrueAction" | "_HelpAction") {
-        Value::String("0".to_owned())
-    } else {
-        Value::Null
-    };
-    let wybory_val = match wybory {
-        Some(lista) => json!(lista),
-        None => Value::Null,
-    };
-    json!({
-        "flagi": flagi,
-        "dest": dest,
-        "nargs": nargs,
-        "metavar": null,
-        "wybory": wybory_val,
-        "wymagane": false,
-        "pomoc": pomoc,
-        "dzieci": [],
-        "akcja": akcja,
-        "typ": typ,
-        "domyslna": domyslna
     })
 }
 

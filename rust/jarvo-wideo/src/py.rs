@@ -1,5 +1,6 @@
 //! Pomocnicze odpowiedniki funkcji Pythona używane przez przeniesione obliczenia koloru.
 
+pub(crate) use crate::film::nazwa_pliku;
 use std::path::Path;
 
 pub(crate) fn max_f64(a: f64, b: f64) -> f64 {
@@ -29,12 +30,6 @@ pub(crate) fn round_int(x: f64) -> Option<i64> {
 
 pub(crate) fn str_sciezki(p: &Path) -> String {
     crate::edytor::tekst_sciezki(p)
-}
-
-pub(crate) fn nazwa_pliku(p: &Path) -> String {
-    p.file_name()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default()
 }
 
 pub(crate) fn stem_pythona(p: &Path) -> String {

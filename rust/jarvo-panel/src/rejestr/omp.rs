@@ -2,6 +2,7 @@
 //! zdarzenia huba, stop/dopisz, rozmówcy omp i podagenci. Korzysta z `jarvo_logika_panelu::hq_omp_sesje`,
 //! `hq_rozmowcy` i `hq_podagenci_omp`; bez Pythona i bez atrap.
 
+use crate::aplikacja::fleet_file;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -173,13 +174,6 @@ fn ino_metadanych(meta: &std::fs::Metadata) -> u64 {
         let _ = meta;
         0
     }
-}
-
-fn fleet_file(home: &Path) -> PathBuf {
-    home.join("plugins")
-        .join("jarvo-hq")
-        .join("dashboard")
-        .join("fleet.json")
 }
 
 fn katalog_jarvo(home: &Path) -> PathBuf {

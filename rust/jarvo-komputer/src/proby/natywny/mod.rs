@@ -2,6 +2,7 @@
 //! Wszystkie operacje i stan są w prawdziwym Ruście (`crate::sterownik`, `crate::wejscie`, `crate::usluga`,
 //! `crate::bramka`, `crate::zgoda`, `crate::wtyczka`); ten moduł przekazuje wywołania i dane wstrzyknięte w teście.
 
+pub(crate) use crate::proby::profil::{Blad, liczba_f64, liczba_i64, liczba_u64, tekst};
 use std::collections::HashMap;
 use std::io::{self, BufRead, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -20,8 +21,6 @@ pub(crate) mod usluga;
 pub(crate) mod wejscie;
 pub(crate) mod zgoda;
 
-pub(crate) type Blad = (String, String);
-
 pub(crate) fn blad_typu(tekst: impl Into<String>) -> Blad {
     ("TypeError".to_owned(), tekst.into())
 }
@@ -30,57 +29,12 @@ pub(crate) fn blad_wartosci(tekst: impl Into<String>) -> Blad {
     ("ValueError".to_owned(), tekst.into())
 }
 
-pub(crate) fn tekst<'a>(wiadomosc: &'a Value, klucz: &str) -> Result<&'a str, Blad> {
-    wiadomosc
-        .get(klucz)
-        .and_then(Value::as_str)
-        .ok_or_else(|| blad_typu(format!("brak tekstu {klucz}")))
-}
-
 pub(crate) fn tekst_opcjonalny<'a>(wiadomosc: &'a Value, klucz: &str) -> Result<Option<&'a str>, Blad> {
     match wiadomosc.get(klucz) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) => Ok(Some(s.as_str())),
         Some(_) => Err(blad_typu(format!("zły tekst {klucz}"))),
     }
-}
-
-pub(crate) fn liczba_u64(wiadomosc: &Value, klucz: &str) -> Result<u64, Blad> {
-    let v = wiadomosc
-        .get(klucz)
-        .ok_or_else(|| blad_typu(format!("brak liczby {klucz}")))?;
-    if let Some(u) = v.as_u64() {
-        return Ok(u);
-    }
-    if let Some(i) = v.as_i64() {
-        return u64::try_from(i).map_err(|_| blad_wartosci("liczba poza zakresem"));
-    }
-    Err(blad_typu(format!("zła liczba {klucz}")))
-}
-
-pub(crate) fn liczba_i64(wiadomosc: &Value, klucz: &str) -> Result<i64, Blad> {
-    let v = wiadomosc
-        .get(klucz)
-        .ok_or_else(|| blad_typu(format!("brak liczby {klucz}")))?;
-    if let Some(i) = v.as_i64() {
-        return Ok(i);
-    }
-    if let Some(u) = v.as_u64() {
-        return i64::try_from(u).map_err(|_| blad_wartosci("liczba poza zakresem"));
-    }
-    if let Some(f) = v.as_f64() {
-        if f.is_finite() {
-            return Ok(f.trunc() as i64);
-        }
-    }
-    Err(blad_typu(format!("zła liczba {klucz}")))
-}
-
-pub(crate) fn liczba_f64(wiadomosc: &Value, klucz: &str) -> Result<f64, Blad> {
-    wiadomosc
-        .get(klucz)
-        .and_then(Value::as_f64)
-        .ok_or_else(|| blad_typu(format!("brak liczby {klucz}")))
 }
 
 pub(crate) fn liczba_f64_opcjonalna(wiadomosc: &Value, klucz: &str) -> Result<Option<f64>, Blad> {

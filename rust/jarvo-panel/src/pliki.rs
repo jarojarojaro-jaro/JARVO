@@ -3,6 +3,9 @@
 //! CSRF zapisu. Ścieżki po rozwiązaniu dowiązań tylko w katalogach floty, blokada plików z poświadczeniami,
 //! `FileResponse` Starlette (ETag, Last-Modified, Range), kompresja bliźniakiem `.gz` i CSP sandbox.
 
+use crate::ustawienia::{
+    BladZakresu, format_http_date, mtime_f64, odpowiedz_416, odpowiedz_tekst, parsuj_int_py, wartosc_naglowka,
+};
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::io;
@@ -38,9 +41,9 @@ use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 use tokio_util::io::ReaderStream;
 use url::form_urlencoded;
 
-const MSG_MISSING: &str = "Field required";
+pub(crate) const MSG_MISSING: &str = "Field required";
 const MSG_BOOL: &str = "Input should be a valid boolean, unable to interpret input";
-const DETAIL_PLIK: &str = "Plik poza katalogami floty albo nie istnieje";
+pub(crate) const DETAIL_PLIK: &str = "Plik poza katalogami floty albo nie istnieje";
 const DETAIL_ZASOB: &str = "Nie ma takiego zasobu";
 const DETAIL_BRAK_PULPITU: &str =
     "Na tym komputerze nie ma pulpitu, więc folderu nie otworzę. Ścieżkę możesz skopiować.";
@@ -382,7 +385,7 @@ pub(crate) fn sprawdz_plik(home: &Path, jarvo: &Path, raw: &str) -> Result<Optio
     hq_hq_core::safe_path(raw, &mut na_dysk, &mut allowed, &mut poufny)
 }
 
-fn parametry_zapytania(query: Option<&str>) -> HashMap<String, String> {
+pub(crate) fn parametry_zapytania(query: Option<&str>) -> HashMap<String, String> {
     let mut mapa = HashMap::new();
     if let Some(q) = query {
         for (k, v) in form_urlencoded::parse(q.as_bytes()) {
@@ -414,7 +417,7 @@ fn bool_pydantic(s: &str) -> Option<bool> {
     }
 }
 
-fn blad_pola(bledy: &mut Vec<Value>, typ: &str, pole: &str, msg: &str, input: Value) {
+pub(crate) fn blad_pola(bledy: &mut Vec<Value>, typ: &str, pole: &str, msg: &str, input: Value) {
     let mut m = Map::new();
     m.insert("type".to_owned(), Value::String(typ.to_owned()));
     m.insert(
@@ -438,35 +441,6 @@ fn odpowiedz_detail(status: u16, detail: &str) -> Response {
 
 fn blad_wewnetrzny() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
-}
-
-fn odpowiedz_tekst(status: u16, tekst: &str) -> Response {
-    let mut odp = Response::new(Body::from(tekst.to_owned()));
-    *odp.status_mut() = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
-    let naglowki = odp.headers_mut();
-    naglowki.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/plain; charset=utf-8"),
-    );
-    if let Ok(v) = HeaderValue::from_str(&tekst.len().to_string()) {
-        naglowki.insert(header::CONTENT_LENGTH, v);
-    }
-    odp
-}
-
-fn odpowiedz_416(rozmiar: u64) -> Response {
-    let mut odp = Response::new(Body::empty());
-    *odp.status_mut() = StatusCode::RANGE_NOT_SATISFIABLE;
-    let naglowki = odp.headers_mut();
-    naglowki.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("text/plain; charset=utf-8"),
-    );
-    naglowki.insert(header::CONTENT_LENGTH, HeaderValue::from_static("0"));
-    if let Ok(v) = HeaderValue::from_str(&format!("bytes */{rozmiar}")) {
-        naglowki.insert(header::CONTENT_RANGE, v);
-    }
-    odp
 }
 
 // ------------------------------------------------------------------------------------------- FileResponse Starlette
@@ -684,11 +658,6 @@ pub(crate) async fn plik_http(
     }
 }
 
-enum BladZakresu {
-    Zly(&'static str),
-    Niemozliwy,
-}
-
 fn parsuj_zakres(naglowek: &str, rozmiar: u64) -> Result<Vec<(u64, u64)>, BladZakresu> {
     let Some((jednostki, zakres)) = naglowek.split_once('=') else {
         return Err(BladZakresu::Zly("Malformed range header."));
@@ -757,69 +726,6 @@ fn parsuj_zakres(naglowek: &str, rozmiar: u64) -> Result<Vec<(u64, u64)>, BladZa
         }
     }
     Ok(scalone)
-}
-
-fn parsuj_int_py(tekst: &str) -> Option<i128> {
-    let s = system::py_strip(tekst);
-    if s.is_empty() {
-        return None;
-    }
-    let (znak, reszta) = match s.as_bytes()[0] {
-        b'+' => (1i128, &s[1..]),
-        b'-' => (-1i128, &s[1..]),
-        _ => (1i128, s),
-    };
-    if reszta.is_empty() {
-        return None;
-    }
-    let mut cyfry = String::new();
-    let mut poprzednia_cyfra = false;
-    for c in reszta.chars() {
-        if c == '_' {
-            if !poprzednia_cyfra {
-                return None;
-            }
-            poprzednia_cyfra = false;
-            continue;
-        }
-        let d = c.to_digit(10)?;
-        cyfry.push(char::from_digit(d, 10)?);
-        poprzednia_cyfra = true;
-    }
-    if !poprzednia_cyfra {
-        return None;
-    }
-    let mut wartosc: i128 = 0;
-    for c in cyfry.chars() {
-        let d = c.to_digit(10)? as i128;
-        wartosc = wartosc.saturating_mul(10).saturating_add(d);
-    }
-    Some(wartosc.saturating_mul(znak))
-}
-
-fn wartosc_naglowka(naglowki: &HeaderMap, nazwa: &str) -> Option<String> {
-    naglowki.get(nazwa).map(|v| match v.to_str() {
-        Ok(s) => s.to_owned(),
-        Err(_) => v.as_bytes().iter().map(|&b| b as char).collect(),
-    })
-}
-
-fn mtime_f64(meta: &std::fs::Metadata) -> f64 {
-    match meta.modified() {
-        Ok(t) => match t.duration_since(UNIX_EPOCH) {
-            Ok(d) => d.as_secs_f64(),
-            Err(e) => -e.duration().as_secs_f64(),
-        },
-        Err(_) => 0.0,
-    }
-}
-
-fn format_http_date(mtime: f64) -> String {
-    let sekundy = mtime.floor() as i64;
-    match DateTime::from_timestamp(sekundy, 0) {
-        Some(dt) => dt.format("%a, %d %b %Y %H:%M:%S GMT").to_string(),
-        None => "Thu, 01 Jan 1970 00:00:00 GMT".to_owned(),
-    }
 }
 
 fn cytuj_python(tekst: &str) -> String {
@@ -941,7 +847,7 @@ fn typ_zasobu(nazwa: &str) -> Option<&'static str> {
     }
 }
 
-fn sufiks_pythona(p: &Path) -> String {
+pub(crate) fn sufiks_pythona(p: &Path) -> String {
     let name = nazwa_path(p);
     let Some(i) = name.rfind('.') else {
         return String::new();
@@ -1176,7 +1082,7 @@ fn dekoduj_utf32(b: &[u8], little: bool) -> Option<String> {
     Some(out)
 }
 
-fn dekoduj_json(b: &[u8]) -> Option<String> {
+pub(crate) fn dekoduj_json(b: &[u8]) -> Option<String> {
     if b.is_empty() {
         return None;
     }
@@ -1264,7 +1170,7 @@ fn zgadnij_typ_mime(zrodlo: &str) -> Option<String> {
     typy_mime().get(&ext.to_lowercase()).cloned()
 }
 
-const SUFFIX_MAP: [(&str, &str); 6] = [
+pub(crate) const SUFFIX_MAP: [(&str, &str); 6] = [
     (".svgz", ".svg.gz"),
     (".tgz", ".tar.gz"),
     (".taz", ".tar.gz"),
@@ -1273,7 +1179,7 @@ const SUFFIX_MAP: [(&str, &str); 6] = [
     (".txz", ".tar.xz"),
 ];
 
-const ENCODINGS_KLUCZE: [&str; 5] = [".gz", ".Z", ".bz2", ".xz", ".br"];
+pub(crate) const ENCODINGS_KLUCZE: [&str; 5] = [".gz", ".Z", ".bz2", ".xz", ".br"];
 
 static TYPY_MIME: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
     let mut mapa: HashMap<String, String> = HashMap::with_capacity(256);

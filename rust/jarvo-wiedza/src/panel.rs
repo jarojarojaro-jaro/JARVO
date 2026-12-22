@@ -22,6 +22,8 @@
 //! Bazy: panel dostaje `Indeks` (wiedza.db) od wołającego; pamięć Hermesa to pliki
 //! `memories/MEMORY.md` i `memories/USER.md` (bez SQLite).
 
+use crate::main_wiedzy::str_or_empty;
+use crate::przed::kapitalizuj;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
@@ -45,7 +47,7 @@ use jarvo_skarbiec::skarbiec::{
     dzis, hub_folder, mtime_f64, nazwa_pliku, podsumowanie_huba, podziel, wartosc_str_or_empty, zawiera_sekret,
 };
 
-const ZASIANE_BLEDY: &str = "bledy-zasiane.json";
+pub(crate) const ZASIANE_BLEDY: &str = "bledy-zasiane.json";
 
 /// `korzen_danych(hermes_home)` z `panel.py`: katalog danych z profilu Hermesa (`.../profiles/<agent>` → dwa poziomy wyżej).
 pub fn korzen_danych(hermes_home: &str) -> PathBuf {
@@ -143,13 +145,6 @@ pub fn panel(
 }
 
 // ------------------------------------------------------------------------------------------------ argumenty
-
-fn str_or_empty(v: Option<&Value>) -> String {
-    match v {
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => String::new(),
-    }
-}
 
 fn arg_tekst(args: &Value, klucze: &[&str], domyslny: &str) -> String {
     for klucz in klucze {
@@ -1088,18 +1083,6 @@ fn meta_agentow(stan: &Path) -> Result<Map<String, Value>, BladPanelu> {
         return Err(wartosc_bledu("Nieprawidłowe przypisania agentów w skarbcu."));
     }
     Ok(mapa)
-}
-
-fn kapitalizuj(s: &str) -> String {
-    let mut znaki = s.chars();
-    match znaki.next() {
-        Some(pierwszy) => {
-            let mut out: String = pierwszy.to_uppercase().collect();
-            out.push_str(&znaki.as_str().to_lowercase());
-            out
-        }
-        None => String::new(),
-    }
 }
 
 fn nazwy_agenta(agent: &str, meta: Option<&Map<String, Value>>) -> (String, String, String) {

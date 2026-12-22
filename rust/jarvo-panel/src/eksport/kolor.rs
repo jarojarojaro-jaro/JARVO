@@ -2,6 +2,12 @@
 //! stylów/suwaków, wypiek LUT `.cube`, funkcja punktowa (ekspozycja, balans, CDL, krzywe, odcienie, gęstość,
 //! vibrance, look, ochrona skóry) i łańcuch filtrów FFmpeg z wykończeniem.
 
+pub use crate::kolor::tor::kolor_macierz;
+use crate::kolor::tor::{
+    KOLOR_KRZYWA_MAX, KOLOR_KRZYWE, KOLOR_LICZBY, KOLOR_LOOK_SILA, KOLOR_LUT_N, KOLOR_ODCIEN_SZER, KOLOR_S,
+    KOLOR_SUWAKI, KOLOR_TROJKI, KOLOR_WEJSCIA, KOLOR_WERSJA, KOLOR_WYKONCZENIE, KOLOR_X, SDR_KONIEC, SKORA_CHROMA,
+    SKORA_JASNOSC, SKORA_ODCIEN, TONEMAP, WINIETA_MASKA, WINIETA_ROG, WINIETA_Y0,
+};
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -53,18 +59,6 @@ pub fn kolor_looki_wideografa(home: &Path, plugin_dir: &Path) {
     }
 }
 
-const KOLOR_LUT_N: usize = 33;
-const KOLOR_WERSJA: i64 = 3;
-const KOLOR_LOOK_SILA: f64 = 0.35;
-const KOLOR_ODCIEN_SZER: f64 = 45.0;
-const SKORA_ODCIEN: (f64, f64) = (18.0, 35.0);
-const SKORA_CHROMA: f64 = 0.12;
-const SKORA_JASNOSC: f64 = 0.02;
-const SDR_KONIEC: &str = "format=yuv420p";
-const TONEMAP: &str = "mobius:param=0.5:desat=0";
-const WINIETA_ROG: f64 = 0.555;
-const WINIETA_Y0: f64 = 0.42;
-const WINIETA_MASKA: i64 = 128;
 const POSWIATA_SKALA: i64 = 4;
 
 static HEX_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A#[0-9A-Fa-f]{6}(?:\n)?\z").expect("wzorzec HEX"));
@@ -104,26 +98,6 @@ fn styl(look: &str) -> Option<&'static [(&'static str, StVal)]> {
     }
 }
 
-const KOLOR_SUWAKI: [&str; 4] = ["brightness", "contrast", "saturation", "temperature"];
-const KOLOR_WEJSCIA: [&str; 4] = ["rec709", "hlg", "pq", "log"];
-const KOLOR_KRZYWE: [&str; 4] = ["master", "r", "g", "b"];
-const KOLOR_KRZYWA_MAX: usize = 16;
-const KOLOR_X: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
-const KOLOR_S: [f64; 5] = [0.0, -0.04, 0.0, 0.04, 0.0];
-const KOLOR_LICZBY: [(&str, f64, f64, f64); 6] = [
-    ("ekspozycja", -3.0, 3.0, 0.0),
-    ("odcien", -100.0, 100.0, 0.0),
-    ("pivot", 0.2, 0.8, 0.5),
-    ("gestosc", -100.0, 100.0, 0.0),
-    ("vibrance", -100.0, 100.0, 0.0),
-    ("skora", 0.0, 1.0, 0.6),
-];
-const KOLOR_TROJKI: [(&str, f64, f64, f64); 4] = [
-    ("balans", 0.5, 2.0, 1.0),
-    ("cienie", -0.2, 0.2, 0.0),
-    ("srodek", 0.5, 2.0, 1.0),
-    ("swiatla", 0.5, 2.0, 1.0),
-];
 const KOLOR_ODCIENIE: [(&str, f64); 8] = [
     ("czerwien", 0.0),
     ("pomarancz", 30.0),
@@ -134,14 +108,6 @@ const KOLOR_ODCIENIE: [(&str, f64); 8] = [
     ("fiolet", 270.0),
     ("magenta", 315.0),
 ];
-const KOLOR_WYKONCZENIE: [(&str, f64, f64); 5] = [
-    ("poswiata", 0.0, 1.0),
-    ("deband", 0.0, 1.0),
-    ("winieta", 0.0, 1.0),
-    ("ostrosc", -1.0, 1.0),
-    ("ziarno", 0.0, 1.0),
-];
-
 fn st_f64(v: StVal) -> f64 {
     match v {
         SI(i) => i as f64,
@@ -316,14 +282,6 @@ pub fn kolor_tabele(raw: &Value) -> Option<(Map<String, Value>, f64)> {
     }
     let s = r4(if sn < 0.0 { 1.0 + sn } else { 1.0 + 0.8 * sn });
     Some((tab, s))
-}
-
-pub fn kolor_macierz(s: f64) -> [[f64; 3]; 3] {
-    [
-        [0.213 + 0.787 * s, 0.715 - 0.715 * s, 0.072 - 0.072 * s],
-        [0.213 - 0.213 * s, 0.715 + 0.285 * s, 0.072 - 0.072 * s],
-        [0.213 - 0.213 * s, 0.715 - 0.715 * s, 0.072 + 0.928 * s],
-    ]
 }
 
 fn krzywa_tab(pts: &[(f64, f64)], n: usize) -> Vec<f64> {

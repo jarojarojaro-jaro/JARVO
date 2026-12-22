@@ -7,6 +7,8 @@
 //! (`kanban.db` przez `karta_z_bazy`, `rozmowy.db` przez `wiersz_czatu`) idzie wyłącznie przez styk
 //! `hermes("nazwa", [argumenty])`, nigdy przez `rusqlite` w tym procesie.
 
+use crate::main_wiedzy::str_or_empty;
+pub use crate::zapisy::{MAX_ORZECZEN, MAX_ORZECZEN_MARKI};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
@@ -43,8 +45,6 @@ pub use crate::zapisy::meta_agentow;
 pub type Uchylenia = Vec<(String, Vec<String>)>;
 type WynikOrzeczen = (Vec<String>, Uchylenia, Vec<(String, usize)>);
 
-pub const MAX_ORZECZEN: usize = 60;
-pub const MAX_ORZECZEN_MARKI: usize = 30;
 pub const MAX_ZNAKOW_ORZECZENIA: usize = 600;
 pub const ODCISKI_PROMPTU: &str = "wiedza-orzeczenia-promptu.json";
 pub const ODCISKI_MAX_SESJI: usize = 400;
@@ -437,7 +437,7 @@ pub fn arsenal(sk: &Skarbiec) -> String {
     format!("\n\n{NAGLOWEK_ARSENALU}{}", linie_wynik.join("\n"))
 }
 
-fn kapitalizuj(s: &str) -> String {
+pub(crate) fn kapitalizuj(s: &str) -> String {
     let mut znaki = s.chars();
     match znaki.next() {
         Some(pierwszy) => {
@@ -1264,13 +1264,6 @@ impl Profil {
             }
         }
         Ok(wynik)
-    }
-}
-
-fn str_or_empty(v: Option<&Value>) -> String {
-    match v {
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => String::new(),
     }
 }
 

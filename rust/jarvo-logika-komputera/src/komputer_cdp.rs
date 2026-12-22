@@ -12,6 +12,7 @@
 //! słuchacz może sam wysłać polecenie i czekać na odpowiedź. Chrome nie odpowiada na polecenia sesji, która się
 //! odłączyła, więc `Target.detachedFromTarget` kończy od razu polecenia tej sesji (`KoniecCelu`).
 
+pub use crate::komputer_kanal::WINDOWS;
 use std::collections::{HashMap, VecDeque};
 #[cfg(unix)]
 use std::ffi::CString;
@@ -27,7 +28,6 @@ use serde_json::{Map, Value};
 
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona};
 
-pub const WINDOWS: bool = cfg!(windows);
 pub const MAKS_WIADOMOSC: usize = 64 << 20;
 pub const CZAS_POLECENIA: f64 = 30.0;
 

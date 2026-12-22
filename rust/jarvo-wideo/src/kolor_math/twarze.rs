@@ -2,6 +2,11 @@
 //! klatki 0…1 na ramki twarzy 0…1 do pomiaru skóry. Biblioteka ONNX Runtime jest ładowana dynamicznie
 //! z venvów Jarva z manifestu, bez Pythona i bez pobierania bibliotek.
 
+use crate::maska::{
+    FnOrtGetApiBase, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, ORT_API_VERSION, ORT_DEVICE_ALLOCATOR,
+    ORT_LOGGING_LEVEL_ERROR, ORT_LOGGING_LEVEL_WARNING, ORT_MEM_TYPE_DEFAULT, OrtApiBase, dodaj_venvy_z_narzedzia,
+    powod_http, typ_os, venv_z_pythona,
+};
 use std::collections::HashMap;
 use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fs::File;
@@ -27,13 +32,6 @@ pub(crate) const NMS: f32 = 0.3;
 pub(crate) const MODEL_URL: &str = "https://huggingface.co/opencv/face_detection_yunet/resolve/3cc26e7f1014a5ee5d74a42acee58bafc9d0a310/face_detection_yunet_2023mar.onnx";
 pub(crate) const MODEL_SHA256: &str = "8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4";
 pub(crate) const MODEL_PLIK: &str = "face_detection_yunet_2023mar.onnx";
-const ORT_API_VERSION: u32 = 23;
-const ORT_LOGGING_LEVEL_WARNING: c_int = 2;
-const ORT_LOGGING_LEVEL_ERROR: c_int = 3;
-const ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT: c_int = 1;
-const ORT_DEVICE_ALLOCATOR: c_int = 0;
-const ORT_MEM_TYPE_DEFAULT: c_int = 0;
-
 #[derive(Clone)]
 pub(crate) struct BladDetektora {
     pub(crate) typ: &'static str,
@@ -86,12 +84,6 @@ nieprzezroczysty!(
 type OrtChar = u16;
 #[cfg(not(windows))]
 type OrtChar = c_char;
-
-#[repr(C)]
-struct OrtApiBase {
-    get_api: unsafe extern "system" fn(u32) -> *const OrtApi,
-    get_version_string: unsafe extern "system" fn() -> *const c_char,
-}
 
 /// Pola `OrtApi` z `onnxruntime_c_api.h` (v1.23.2, API 23) w kolejności; używane funkcje mają pełne
 /// sygnatury C, pozostałe to placeholdery tej samej wielkości (wskaźnik).
@@ -225,8 +217,6 @@ fn api() -> Result<Api, BladDetektora> {
         Err(e) => Err(e.clone()),
     }
 }
-
-type FnOrtGetApiBase = unsafe extern "system" fn() -> *const OrtApiBase;
 
 fn zaladuj_api() -> Result<Api, BladDetektora> {
     let kandydaci = kandydaci_bibliotek();
@@ -446,47 +436,6 @@ mod dynlib {
     pub(super) fn zamknij(_uchwyt: *mut c_void) {}
 }
 
-fn venv_z_pythona(p: &Path) -> Option<PathBuf> {
-    let rodzic = p.parent()?;
-    let nazwa = rodzic.file_name()?.to_string_lossy();
-    if nazwa.eq_ignore_ascii_case("bin") || nazwa.eq_ignore_ascii_case("Scripts") {
-        return rodzic.parent().map(Path::to_path_buf);
-    }
-    None
-}
-
-fn dodaj_venvy_z_narzedzia(narz: &Value, venvy: &mut Vec<PathBuf>) {
-    let Some(mapa) = narz.as_object() else {
-        return;
-    };
-    for (klucz, wpis) in mapa {
-        if !klucz.starts_with("venv-") {
-            continue;
-        }
-        let Some(m) = wpis.as_object() else {
-            continue;
-        };
-        if let Some(kat) = m.get("katalog").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-            venvy.push(PathBuf::from(kat));
-        }
-        if let Some(py) = m.get("python").and_then(Value::as_str).filter(|s| !s.is_empty())
-            && let Some(venv) = venv_z_pythona(Path::new(py))
-        {
-            venvy.push(venv);
-        }
-        if let Some(env) = m.get("env").and_then(Value::as_object) {
-            for (k, v) in env {
-                if k.ends_with("_PYTHON")
-                    && let Some(py) = v.as_str().filter(|s| !s.is_empty())
-                    && let Some(venv) = venv_z_pythona(Path::new(py))
-                {
-                    venvy.push(venv);
-                }
-            }
-        }
-    }
-}
-
 fn katalogi_site_packages(venv: &Path) -> Vec<PathBuf> {
     let mut wynik = vec![venv.join("Lib").join("site-packages")];
     for lib in ["lib", "lib64"] {
@@ -685,15 +634,6 @@ pub(crate) fn katalog_modeli() -> PathBuf {
         .join("yunet")
 }
 
-fn typ_os(e: &std::io::Error) -> &'static str {
-    match e.kind() {
-        std::io::ErrorKind::NotFound => "FileNotFoundError",
-        std::io::ErrorKind::PermissionDenied => "PermissionError",
-        std::io::ErrorKind::AlreadyExists => "FileExistsError",
-        _ => "OSError",
-    }
-}
-
 fn blad_os(e: &std::io::Error) -> BladDetektora {
     if let Some(kod) = e.raw_os_error() {
         let mut opis = std::io::Error::from_raw_os_error(kod).to_string();
@@ -722,38 +662,6 @@ fn python_urlopen_error(tekst: &str) -> String {
         return format!("<urlopen error [{prefiks} {kod}] {opis}>");
     }
     format!("<urlopen error {tekst}>")
-}
-
-fn powod_http(kod: u16) -> &'static str {
-    match kod {
-        200 => "OK",
-        201 => "Created",
-        204 => "No Content",
-        301 => "Moved Permanently",
-        302 => "Found",
-        304 => "Not Modified",
-        307 => "Temporary Redirect",
-        308 => "Permanent Redirect",
-        400 => "Bad Request",
-        401 => "Unauthorized",
-        403 => "Forbidden",
-        404 => "Not Found",
-        405 => "Method Not Allowed",
-        408 => "Request Timeout",
-        409 => "Conflict",
-        410 => "Gone",
-        413 => "Payload Too Large",
-        414 => "URI Too Long",
-        415 => "Unsupported Media Type",
-        422 => "Unprocessable Entity",
-        429 => "Too Many Requests",
-        500 => "Internal Server Error",
-        501 => "Not Implemented",
-        502 => "Bad Gateway",
-        503 => "Service Unavailable",
-        504 => "Gateway Timeout",
-        _ => "???",
-    }
 }
 
 fn blad_http(e: BladHttp) -> BladDetektora {

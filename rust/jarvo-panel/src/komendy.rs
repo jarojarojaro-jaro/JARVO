@@ -8,6 +8,13 @@
 //! zasila cache przy starcie i zmianie/wyborze modelu, nigdy w gorącej ścieżce licznika. Tryb rozmowy,
 //! dostawcy lokalni i sekcja „Na tym komputerze” korzystają z uchwytu `crate::lokalne::Lokalne`.
 
+use crate::aplikacja::{
+    CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, fleet_file, parametr, pary_zapytania,
+};
+use crate::lokalne::{PROFIL_LEKKI, czy_niefinit};
+use crate::zapisy::{
+    BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, SILNIK_EN, SILNIK_PL, W_KOSZU_EN, W_KOSZU_PL, parsuj_json, segment_sciezki,
+};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -39,23 +46,12 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use tokio::sync::{Mutex as TokioMutex, watch};
 
-const SILNIK_PL: &str = "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";
-const SILNIK_EN: &str = "The conversation engine is not running: reload the page or check Settings › Status.";
-const BRAK_ROZMOWY_PL: &str = "Nie ma takiej rozmowy.";
-const BRAK_ROZMOWY_EN: &str = "No such conversation.";
-const W_KOSZU_PL: &str = "Ta rozmowa jest w koszu: przywróć ją, żeby pisać dalej.";
-const W_KOSZU_EN: &str = "This conversation is in the trash: restore it to keep writing.";
-const ZLY_TYP_PL: &str = "Treść musi być w JSON.";
-const ZLY_TYP_EN: &str = "The body must be JSON.";
-const ZA_DUZE_PL: &str = "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.";
-const ZA_DUZE_EN: &str = "The message is too large: send smaller or fewer images.";
 const INNE_HERMES: (&str, &str) = (
     "Tej komendy Hermesa panel nie wykonuje (brama nie ma dla niej API). Użyj jej w terminalu (`hermes`).",
     "The panel does not run this Hermes command (the gateway has no API for it). Use it in the terminal (`hermes`).",
 );
 
 const TEKST_MAKS: usize = 2000;
-const CIALO_MAKS: usize = 64_000;
 const MODELE_NA_DOSTAWCE: usize = 16;
 const MODELE_W_OKNIE: usize = 400;
 const KATALOG_ODSWIEZ_S: f64 = 6.0 * 3600.0;
@@ -75,9 +71,8 @@ const OKNO_PAMIEC_S: f64 = 600.0;
 const KATALOG_OMP_S: f64 = 3600.0;
 const KATALOG_OMP_WYBOR_S: f64 = 300.0;
 const ODSWIEZ_OMP_S: f64 = 30.0;
-const PROFIL_LEKKI: &str = "jarvo-lekki";
-const WYSILKI_HERMESA: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
-const TRYBY_WYBOR: [&str; 2] = ["lekki", "pelny"];
+pub(crate) const WYSILKI_HERMESA: [&str; 7] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+pub(crate) const TRYBY_WYBOR: [&str; 2] = ["lekki", "pelny"];
 const LOKALNY: &str = "local-ai";
 const LOKALNI_DOSTAWCY: [&str; 5] = ["local-ai", "ollama", "lmstudio", "llamacpp", "vllm"];
 const ZEWNETRZNE_ACP: [&str; 3] = ["agy-acp", "omp-acp", "copilot-acp"];
@@ -343,31 +338,6 @@ fn sprawdz_silnik(naglowki: &HeaderMap) -> Option<Response> {
     }
 }
 
-fn pary_zapytania(query: Option<&str>) -> Vec<(String, String)> {
-    match query {
-        Some(q) => url::form_urlencoded::parse(q.as_bytes())
-            .map(|(k, v)| (k.into_owned(), v.into_owned()))
-            .collect(),
-        None => Vec::new(),
-    }
-}
-
-fn parametr<'a>(pary: &'a [(String, String)], nazwa: &str) -> Option<&'a str> {
-    pary.iter()
-        .rev()
-        .find(|(k, _)| k.as_str() == nazwa)
-        .map(|(_, v)| v.as_str())
-}
-
-fn segment_sciezki(sciezka: &str, od_konca: usize) -> String {
-    let raw = sciezka
-        .rsplit('/')
-        .filter(|s| !s.is_empty())
-        .nth(od_konca)
-        .unwrap_or("");
-    percent_decode_str(raw).decode_utf8_lossy().into_owned()
-}
-
 fn prawda(v: Option<&Value>) -> bool {
     v.is_some_and(prawdziwa)
 }
@@ -461,68 +431,6 @@ fn blad_nazwa(blad: &Blad) -> String {
     };
     let tekst = blad.to_string();
     if tekst.is_empty() { nazwa.to_owned() } else { tekst }
-}
-
-fn czy_niefinit(v: &Value) -> bool {
-    v.as_object()
-        .is_some_and(|m| m.len() == 1 && m.get("__jarvo_niefinit").is_some_and(|x| x.as_bool() == Some(true)))
-}
-
-fn parsuj_json(bajty: &[u8]) -> Option<Value> {
-    if let Ok(v) = serde_json::from_slice(bajty) {
-        return Some(v);
-    }
-    let tekst = std::str::from_utf8(bajty).ok()?;
-    let b = tekst.as_bytes();
-    let mut out = String::with_capacity(tekst.len());
-    let mut i = 0usize;
-    let mut w_napisie = false;
-    let mut po_ukosniku = false;
-    while i < b.len() {
-        let c = tekst[i..].chars().next()?;
-        if w_napisie {
-            out.push(c);
-            if po_ukosniku {
-                po_ukosniku = false;
-            } else if c == '\\' {
-                po_ukosniku = true;
-            } else if c == '"' {
-                w_napisie = false;
-            }
-            i += c.len_utf8();
-            continue;
-        }
-        if c == '"' {
-            w_napisie = true;
-            out.push(c);
-            i += 1;
-            continue;
-        }
-        let reszta = &tekst[i..];
-        let token = if reszta.starts_with("-Infinity") {
-            Some("-Infinity")
-        } else if reszta.starts_with("Infinity") {
-            Some("Infinity")
-        } else if reszta.starts_with("NaN") {
-            Some("NaN")
-        } else {
-            None
-        };
-        if let Some(token) = token {
-            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
-            let koniec = i + token.len();
-            let po_ok =
-                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
-            if przed_ok && po_ok {
-                out.push_str("{\"__jarvo_niefinit\":true}");
-                i = koniec;
-                continue;
-            }
-        }
-        out.push(c);
-        i += c.len_utf8();
-    }
-    serde_json::from_str(&out).ok()
 }
 
 fn waliduj_bool(v: &Value) -> Option<bool> {
@@ -2751,13 +2659,6 @@ async fn w_tle<T: Send + 'static>(f: impl FnOnce() -> Result<T, BladAkcji> + Sen
         Ok(v) => v,
         Err(_) => Err(BladAkcji::Http(blad_wewnetrzny())),
     }
-}
-
-fn fleet_file(home: &Path) -> PathBuf {
-    home.join("plugins")
-        .join("jarvo-hq")
-        .join("dashboard")
-        .join("fleet.json")
 }
 
 fn agenci_json(home: &Path) -> PathBuf {

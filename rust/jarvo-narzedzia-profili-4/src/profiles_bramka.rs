@@ -5,6 +5,8 @@
 //! eksporcie `dist-web` (serwer SPA z `aplikacja.py` i `wrogie.cjs` przez node) oraz polecenie CLI. Czekanie na proces
 //! jest przerywalne sygnałem Pythona przez parametr `przerwanie`.
 
+use crate::profiles_ios_ci::{linie_uzycia, usage};
+use crate::profiles_lowca_lib::parsuj_json;
 use std::borrow::Cow;
 use std::fs;
 use std::io;
@@ -111,27 +113,6 @@ fn pozycja_bledu(tekst: &str, wiersz: usize, kolumna: usize) -> usize {
         bajt -= 1;
     }
     tekst[..bajt].chars().count()
-}
-
-fn parsuj_json(tekst: &str) -> Result<Value, Blad> {
-    if tekst.starts_with('\u{feff}') {
-        return Err(Blad::Json {
-            komunikat: "Unexpected UTF-8 BOM (decode using utf-8-sig)".to_owned(),
-            dokument: tekst.to_owned(),
-            pozycja: 0,
-        });
-    }
-    jarvo_fundament::json::loads(tekst).map_err(|e| {
-        let pelny = e.to_string();
-        let komunikat = pelny
-            .strip_suffix(&format!(" at line {} column {}", e.line(), e.column()))
-            .unwrap_or(&pelny);
-        Blad::Json {
-            komunikat: komunikat.to_owned(),
-            pozycja: pozycja_bledu(tekst, e.line(), e.column()),
-            dokument: tekst.to_owned(),
-        }
-    })
 }
 
 fn wczytaj_json_opt(p: &Path) -> Option<Value> {
@@ -624,70 +605,6 @@ pub fn wrogie_web<Z: Zaleznosci>(
 }
 
 // ------------------------------------------------------------------ CLI (argparse)
-
-fn linie_uzycia(poczatek: &str, opt: &[&str], pos: &[&str], indent: &str, szerokosc: usize) -> Vec<String> {
-    let mut linie = Vec::new();
-    let indent_dl = indent.chars().count();
-    let kontynuacja = " ".repeat(indent_dl.saturating_sub(1));
-    let mut linia = poczatek.to_owned();
-    let mut dlugosc = linia.chars().count();
-    for czesc in opt {
-        let dl = czesc.chars().count();
-        if dlugosc + 1 + dl > szerokosc {
-            linie.push(linia);
-            linia = kontynuacja.clone();
-            dlugosc = indent_dl.saturating_sub(1);
-        }
-        linia.push(' ');
-        linia.push_str(czesc);
-        dlugosc += 1 + dl;
-    }
-    linie.push(linia);
-    let mut linia_pos = kontynuacja;
-    let mut dlugosc_pos = indent_dl.saturating_sub(1);
-    let mut cos_pos = false;
-    for czesc in pos {
-        let dl = czesc.chars().count();
-        if dlugosc_pos + 1 + dl > szerokosc && cos_pos {
-            linie.push(linia_pos);
-            linia_pos = " ".repeat(indent_dl.saturating_sub(1));
-            dlugosc_pos = indent_dl.saturating_sub(1);
-        }
-        linia_pos.push(' ');
-        linia_pos.push_str(czesc);
-        dlugosc_pos += 1 + dl;
-        cos_pos = true;
-    }
-    if !pos.is_empty() {
-        linie.push(linia_pos);
-    }
-    linie
-}
-
-fn usage(prog: &str, polecenie: Option<&str>, opt: &[&str], pos: &[&str]) -> String {
-    let nazwa = match polecenie {
-        Some(p) => format!("{prog} {p}"),
-        None => prog.to_owned(),
-    };
-    let prefix = "usage: ";
-    let mut czesci = vec![nazwa.as_str()];
-    czesci.extend_from_slice(opt);
-    czesci.extend_from_slice(pos);
-    let pelny = format!("{prefix}{}", czesci.join(" "));
-    if pelny.chars().count() <= 78 {
-        return pelny;
-    }
-    let dl_prog = nazwa.chars().count();
-    let indent = " ".repeat(prefix.len() + dl_prog + 1);
-    let linie = if prefix.len() + dl_prog <= 58 {
-        let mut linie = linie_uzycia(&format!("{prefix}{nazwa}"), opt, &[], &indent, 78);
-        linie.extend(linie_uzycia(&indent, &[], pos, &indent, 78).into_iter().skip(1));
-        linie
-    } else {
-        linie_uzycia(&format!("{prefix}{nazwa}"), opt, pos, &indent, 78)
-    };
-    linie.join("\n")
-}
 
 fn usage_glowne(prog: &str) -> String {
     usage(prog, None, &["[-h]"], &["{wrogie,ocena-szablon,werdykt} ..."])

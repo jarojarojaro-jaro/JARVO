@@ -17,6 +17,7 @@
 //! przez cechę [`Obiekty`], implementowaną w wiązaniu PyO3. Dzięki temu zachowanie (kolejność odczytów, wyjątki,
 //! monkeypatch) zostaje w rdzeniu, a wiązanie tylko tłumaczy obiekty.
 
+pub use crate::hq_wzmianki::KOORDYNATOR;
 use std::cmp::Ordering;
 use std::fmt::Write as _;
 use std::io;
@@ -26,8 +27,6 @@ use sha2::{Digest, Sha256};
 use jarvo_fundament::blad::Blad;
 use jarvo_fundament::system;
 
-/// Koordynator wątku domyślnie.
-pub const KOORDYNATOR: &str = "jarvo";
 /// Najwięcej wpisów w bloku (zostają najnowsze).
 pub const LIMIT_WPISOW: usize = 12;
 /// Najwięcej znaków w całym bloku kontekstu.

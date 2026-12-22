@@ -3,6 +3,7 @@
 //! Wszystkie tryby (`repo`, `naglowki`, `url` z `--zgoda-wlasciciela` i bez, `atak`) są przeniesione 1:1 z
 //! wyroczni, z tymi samymi bramkami zgody i adresu, limitami żądań, odstępem i treścią wyniku.
 
+use crate::evals_wyniki::{akcja_flaga, akcja_pomocy, wypisz_stderr, wypisz_stdout};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -428,24 +429,6 @@ impl BladSkryptu {
             tekst: tekst.into(),
         }
     }
-}
-
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
 }
 
 fn wypisz_blad(blad: &BladSkryptu) -> i32 {
@@ -3241,38 +3224,6 @@ fn lokalny(url: &str) -> bool {
 }
 
 // ------------------------------------------------------------------------------------------ CLI
-
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
-}
-
-fn akcja_flaga(flagi: &[&str], dest: &str, pomoc: Option<&str>) -> Value {
-    json!({
-        "flagi": flagi,
-        "dest": dest,
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": pomoc,
-        "dzieci": [],
-        "akcja": "_StoreTrueAction",
-        "typ": "str",
-        "domyslna": false
-    })
-}
 
 fn akcja_opcji(flagi: &[&str], dest: &str, typ: &str, nargs: Option<&str>, pomoc: Option<&str>) -> Value {
     json!({

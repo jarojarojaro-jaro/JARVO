@@ -4,6 +4,12 @@
 //! `home` to korzeń `HERMES_HOME`; katalog Jarva z `JARVO_DATA_DIR`. Wszystko poza rejestrem Hermesa,
 //! próbą ACP i statusem logowania Hermesa jest liczone w Ruście.
 
+use crate::aplikacja::{
+    BRAMA_MLODA_S, BRAMA_PO_OK_S, HISTORIA_CACHE_S, HISTORIA_WATKI, IMIE_MAKS, KLUCZE_DOSTAWCOW, OAUTH_ZNANI,
+    StatusHermesa, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, config_yaml, czy_niefinit, dlugosc_ciala,
+    klucze_dostawcy, naglowek_latin1, parsuj_json, poprawny_int, stan_bramy_wstaje, wiek_bramy, yaml_prawdziwa,
+    yaml_str_or_empty,
+};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -40,12 +46,7 @@ use sha2::{Digest, Sha256};
 use tokio::task::spawn_blocking;
 
 const NARZEDZIA_S: f64 = 300.0;
-const BRAMA_MLODA_S: f64 = 120.0;
-const BRAMA_PO_OK_S: f64 = 60.0;
-const HISTORIA_WATKI: i64 = 5;
 const HISTORIA_DNI: f64 = 7.0;
-const HISTORIA_CACHE_S: f64 = 600.0;
-const IMIE_MAKS: usize = 40;
 const CHATGPT: &str = "openai-codex";
 const POWOD_MOZGU: &str = "mózg podłączony";
 const RUTYNY_DOMYSLNE: [&str; 4] = [
@@ -54,14 +55,10 @@ const RUTYNY_DOMYSLNE: [&str; 4] = [
     "jarvo-weekly-review",
     "jarvo-knowledge-freshness",
 ];
-const ZLY_TYP_PL: &str = "Treść musi być w JSON.";
-const ZLY_TYP_EN: &str = "The body must be JSON.";
-const ZA_DUZE_PL: &str = "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.";
-const ZA_DUZE_EN: &str = "The message is too large: send smaller or fewer images.";
 const BEGIN_KLUCZE: &str =
     "# >>> Jarvo: klucze wspólne z głównego .env (zarządzane automatycznie, nie edytuj tego bloku)";
 const END_KLUCZE: &str = "# <<< Jarvo: klucze wspólne";
-const NEVER_SHARED: [&str; 3] = [
+pub(crate) const NEVER_SHARED: [&str; 3] = [
     "API_SERVER_KEY",
     "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD",
     "SUDO_PASSWORD",
@@ -86,26 +83,6 @@ const PRZEDROSTKI: [(&str, &str); 10] = [
     ("hf_", "huggingface"),
     ("sk-", "openai-api"),
 ];
-const KLUCZE_DOSTAWCOW: [(&str, &[&str]); 8] = [
-    ("openrouter", &["OPENROUTER_API_KEY"]),
-    ("commandcode", &["COMMANDCODE_API_KEY"]),
-    ("commandcode-anthropic", &["COMMANDCODE_API_KEY"]),
-    ("anthropic", &["ANTHROPIC_API_KEY", "ANTHROPIC_TOKEN"]),
-    ("openai", &["OPENAI_API_KEY"]),
-    ("gemini", &["GEMINI_API_KEY", "GOOGLE_API_KEY"]),
-    ("deepseek", &["DEEPSEEK_API_KEY"]),
-    ("xai", &["XAI_API_KEY"]),
-];
-const OAUTH_ZNANI: [&str; 7] = [
-    "openai-codex",
-    "nous",
-    "xai-oauth",
-    "qwen-oauth",
-    "google-gemini-cli",
-    "copilot",
-    "spotify",
-];
-
 static ID_RUTYNY_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?m)^\s*-\s*id:\s*["']?([A-Za-z0-9_.-]+)"#).expect("wzór id rutyny"));
 static BEZ_TOKENU_RE: LazyLock<Regex> =
@@ -188,13 +165,6 @@ struct KluczDoZapisu {
     d: Value,
     zestaw: Value,
     klucz: String,
-}
-
-#[derive(Debug)]
-struct StatusHermesa {
-    sposob: String,
-    polaczony: bool,
-    zmienne: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -1707,79 +1677,11 @@ fn status_hermesa(profil: &Path, dostawca: &str) -> Option<StatusHermesa> {
     })
 }
 
-fn klucze_dostawcy(d: &str) -> &'static [&'static str] {
-    for (nazwa, zmienne) in KLUCZE_DOSTAWCOW {
-        if nazwa == d {
-            return zmienne;
-        }
-    }
-    &[]
-}
-
-fn config_yaml(profil: &Path) -> Yaml {
-    let Ok(tekst) = przenosne::czytaj_tekst(&profil.join("config.yaml"), Kodowanie::Utf8, 1) else {
-        return Yaml::Null;
-    };
-    match serde_yaml::from_str::<Yaml>(&tekst) {
-        Ok(v @ Yaml::Mapping(_)) => v,
-        _ => Yaml::Null,
-    }
-}
-
 fn yaml_get<'a>(v: &'a Yaml, klucz: &str) -> Option<&'a Yaml> {
     let Yaml::Mapping(m) = v else {
         return None;
     };
     map_get(m, klucz)
-}
-
-fn yaml_prawdziwa(v: &Yaml) -> bool {
-    match v {
-        Yaml::Null => false,
-        Yaml::Bool(b) => *b,
-        Yaml::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
-        Yaml::String(s) => !s.is_empty(),
-        Yaml::Sequence(a) => !a.is_empty(),
-        Yaml::Mapping(m) => !m.is_empty(),
-        _ => false,
-    }
-}
-
-fn yaml_str_or_empty(v: &Yaml) -> String {
-    if !yaml_prawdziwa(v) {
-        return String::new();
-    }
-    match v {
-        Yaml::String(s) => s.clone(),
-        Yaml::Bool(b) => {
-            if *b {
-                "True".to_owned()
-            } else {
-                "False".to_owned()
-            }
-        }
-        Yaml::Number(n) => {
-            if let Some(i) = n.as_i64() {
-                i.to_string()
-            } else if let Some(u) = n.as_u64() {
-                u.to_string()
-            } else if let Some(f) = n.as_f64() {
-                if f.is_nan() {
-                    "nan".to_owned()
-                } else if f == f64::INFINITY {
-                    "inf".to_owned()
-                } else if f == f64::NEG_INFINITY {
-                    "-inf".to_owned()
-                } else {
-                    fjson::repr_float(f)
-                }
-            } else {
-                String::new()
-            }
-        }
-        Yaml::Sequence(_) | Yaml::Mapping(_) => yaml_repr(v),
-        _ => String::new(),
-    }
 }
 
 fn yaml_repr(v: &Yaml) -> String {
@@ -2021,62 +1923,8 @@ fn historia(home: &Path, pierwsza: &Path) -> bool {
     wynik
 }
 
-fn wiek_bramy(home: &Path, teraz: f64) -> Option<f64> {
-    let p = home.join("gateway-starts.log");
-    let mut plik = fs::File::open(&p).ok()?;
-    let dlugosc = plik.seek(SeekFrom::End(0)).ok()?;
-    plik.seek(SeekFrom::Start(dlugosc.saturating_sub(512))).ok()?;
-    let mut dane = Vec::new();
-    plik.read_to_end(&mut dane).ok()?;
-    let tekst: String = dane
-        .iter()
-        .map(|&b| if b < 0x80 { b as char } else { '\u{fffd}' })
-        .collect();
-    let slowa = split_whitespace_py(&tekst);
-    for s in slowa.iter().rev() {
-        let Some(t) = fjson::parsuj::<f64>(s) else {
-            continue;
-        };
-        return Some((teraz - t).max(0.0));
-    }
-    None
-}
-
 fn brama_mloda(home: &Path, teraz: f64) -> bool {
     wiek_bramy(home, teraz).is_some_and(|w| w < BRAMA_MLODA_S)
-}
-
-fn stan_bramy_wstaje(home: &Path, teraz: f64) -> bool {
-    let p = home.join("gateway_state.json");
-    let Ok(meta) = fs::metadata(&p) else {
-        return false;
-    };
-    if meta.len() > 65536 {
-        return false;
-    }
-    let Ok(tekst) = przenosne::czytaj_tekst(&p, Kodowanie::Utf8, 1) else {
-        return false;
-    };
-    let Ok(Value::Object(d)) = serde_json::from_str::<Value>(&tekst) else {
-        return false;
-    };
-    let Ok(meta) = fs::metadata(&p) else {
-        return false;
-    };
-    let wiek = match meta.modified() {
-        Ok(t) => match t.duration_since(UNIX_EPOCH) {
-            Ok(d) => teraz - d.as_secs_f64(),
-            Err(e) => teraz + e.duration().as_secs_f64(),
-        },
-        Err(_) => return false,
-    };
-    if matches!(
-        d.get("gateway_state"),
-        Some(Value::String(s)) if s.as_str() == "starting" || s.as_str() == "restarting"
-    ) {
-        return true;
-    }
-    d.get("desired_state").and_then(Value::as_str) == Some("running") && (-5.0..BRAMA_MLODA_S).contains(&wiek)
 }
 
 fn zdrowie_bramy(api_base: &str) -> bool {
@@ -2539,120 +2387,6 @@ fn gotowosc_calosc(stan: &Stan) -> Value {
 }
 
 // ------------------------------------------------------------------------------------------- ciało i błędy
-
-fn naglowek_latin1(naglowki: &HeaderMap, nazwa: &str) -> String {
-    match naglowki.get(nazwa) {
-        None => String::new(),
-        Some(v) => match v.to_str() {
-            Ok(s) => s.to_owned(),
-            Err(_) => v.as_bytes().iter().map(|&b| b as char).collect(),
-        },
-    }
-}
-
-fn poprawny_int(s: &str) -> bool {
-    let s = system::py_strip(s);
-    let mut znaki = s.chars().peekable();
-    if matches!(znaki.peek().copied(), Some('+') | Some('-')) {
-        znaki.next();
-    }
-    let mut ostatnia_cyfra = false;
-    let mut jakakolwiek = false;
-    while let Some(c) = znaki.next() {
-        if c == '_' {
-            if !ostatnia_cyfra || znaki.peek().copied().and_then(fjson::wartosc_cyfry).is_none() {
-                return false;
-            }
-            ostatnia_cyfra = false;
-        } else if fjson::wartosc_cyfry(c).is_some() {
-            ostatnia_cyfra = true;
-            jakakolwiek = true;
-        } else {
-            return false;
-        }
-    }
-    jakakolwiek && ostatnia_cyfra
-}
-
-fn dlugosc_ciala(s: &str) -> i128 {
-    if s.is_empty() {
-        return 0;
-    }
-    if let Some(v) = fjson::parsuj::<i128>(s) {
-        return v;
-    }
-    if poprawny_int(s) {
-        if system::py_strip(s).starts_with('-') {
-            i128::MIN
-        } else {
-            i128::MAX
-        }
-    } else {
-        0
-    }
-}
-
-fn parsuj_json(bajty: &[u8]) -> Option<Value> {
-    if let Ok(v) = serde_json::from_slice::<Value>(bajty) {
-        return Some(v);
-    }
-    let tekst = std::str::from_utf8(bajty).ok()?;
-    let b = tekst.as_bytes();
-    let mut out = String::with_capacity(tekst.len());
-    let mut i = 0usize;
-    let mut w_napisie = false;
-    let mut po_ukosniku = false;
-    while i < b.len() {
-        let c = tekst[i..].chars().next()?;
-        if w_napisie {
-            out.push(c);
-            if po_ukosniku {
-                po_ukosniku = false;
-            } else if c == '\\' {
-                po_ukosniku = true;
-            } else if c == '"' {
-                w_napisie = false;
-            }
-            i += c.len_utf8();
-            continue;
-        }
-        if c == '"' {
-            w_napisie = true;
-            out.push(c);
-            i += 1;
-            continue;
-        }
-        let reszta = &tekst[i..];
-        let token = if reszta.starts_with("-Infinity") {
-            Some("-Infinity")
-        } else if reszta.starts_with("Infinity") {
-            Some("Infinity")
-        } else if reszta.starts_with("NaN") {
-            Some("NaN")
-        } else {
-            None
-        };
-        if let Some(token) = token {
-            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
-            let koniec = i + token.len();
-            let po_ok =
-                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
-            if przed_ok && po_ok {
-                out.push_str("{\"\\u0000jarvo_niefinit\":true}");
-                i = koniec;
-                continue;
-            }
-        }
-        out.push(c);
-        i += c.len_utf8();
-    }
-    serde_json::from_str(&out).ok()
-}
-
-fn czy_niefinit(v: &Value) -> bool {
-    v.as_object()
-        .is_some_and(|m| m.len() == 1 && m.get("\u{0}jarvo_niefinit").is_some_and(|x| x.as_bool() == Some(true)))
-}
 
 async fn czytaj_cialo(naglowki: &HeaderMap, cialo: Body, maks: usize) -> Result<Value, Response> {
     let typ = naglowek_latin1(naglowki, "content-type");

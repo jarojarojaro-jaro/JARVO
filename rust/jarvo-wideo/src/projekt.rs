@@ -5,6 +5,8 @@
 //! `wideo_lib` (lektor, render, miejsca), `kolor_math` (auto koloru) i przeglądarkę Node + Playwright
 //! (napisy i typografia rysowane tymi samymi plikami JS co edytor HQ).
 
+use crate::klipy::RE_EBUR_I;
+use crate::typografia::arg_i64;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -247,7 +249,6 @@ static RE_ED_FONTS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"\[\s*"([^"]+)", "([^"]+)", "(\w+)", \d+, \d+\]"#).expect("regex ED_FONTS"));
 static RE_ZRODLO_SKARBCA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\s*\(źródło: .*\)\s*$").expect("regex źródła skarbca"));
-static RE_EBUR_I: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"I:\s+(-?[\d.]+) LUFS").expect("regex LUFS"));
 static RE_EBUR_PK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"Peak:\s+(-?[\d.]+|-inf) dBFS").expect("regex peak"));
 static RE_NIE_ALNUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^a-z0-9-]+").expect("regex nazwy ścieżki"));
 
@@ -400,11 +401,6 @@ fn arg_f64(pola: &Map<String, Value>, klucz: &str) -> Option<f64> {
 
 fn arg_f64_lub(pola: &Map<String, Value>, klucz: &str, dom: f64) -> f64 {
     arg_f64(pola, klucz).unwrap_or(dom)
-}
-
-fn arg_i64(pola: &Map<String, Value>, klucz: &str) -> Option<i64> {
-    pola.get(klucz)
-        .and_then(|v| v.as_i64().or_else(|| v.as_u64().map(|u| u as i64)))
 }
 
 fn arg_flaga(pola: &Map<String, Value>, klucz: &str) -> bool {

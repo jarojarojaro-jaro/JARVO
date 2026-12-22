@@ -3,6 +3,8 @@
 //! Logika jest portem `scripts/check-models.py` (wyrocznia 0a30e08f) na `jarvo_build::fleet`
 //! i `jarvo_fundament::siec`. Moduł wypisuje identyczny stdout i stderr oraz zwraca kod wyjścia.
 
+use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};
+use crate::skan_skilli::{env_procesu};
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -58,24 +60,6 @@ impl BladSkryptu {
     }
 }
 
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
 fn wypisz_blad(blad: BladSkryptu) -> i32 {
     match blad {
         BladSkryptu::SystemExit(komunikat) => {
@@ -123,18 +107,6 @@ fn korzen_repo() -> PathBuf {
         return system::pathlib(cwd.as_os_str());
     }
     PathBuf::from(".")
-}
-
-fn env_procesu() -> Env {
-    let pary: Vec<(String, String)> = std::env::vars_os()
-        .map(|(klucz, wartosc)| {
-            (
-                klucz.to_string_lossy().into_owned(),
-                wartosc.to_string_lossy().into_owned(),
-            )
-        })
-        .collect();
-    Env::z_par(&pary)
 }
 
 fn url_dostawcy(provider: &str) -> Option<&'static str> {

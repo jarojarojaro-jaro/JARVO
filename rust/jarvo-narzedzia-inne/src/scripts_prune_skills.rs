@@ -5,6 +5,7 @@
 //! nie są ruszane. Aktualizacja dystrybucji Hermesa scala katalogi, ale nie kasuje usuniętych skilli,
 //! a ten skrypt domyka tę lukę.
 
+pub use crate::sprzatanie_kart::Przerwanie;
 use std::collections::BTreeSet;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -18,9 +19,6 @@ use jarvo_fundament::{Prawa, usun_drzewo};
 
 /// Wyjście polecenia: tekst i czy trafia na błąd standardowy (`print(..., file=sys.stderr)`).
 pub type Wypisz<'a, E> = dyn FnMut(&str, bool) -> Result<(), E> + 'a;
-
-/// Sprawdzenie sygnału Pythona (`py.check_signals`): Ctrl+C daje `KeyboardInterrupt`.
-pub type Przerwanie<'a, E> = dyn FnMut() -> Result<(), E> + 'a;
 
 /// Skill zarządzany przez repo: `.vendored.json` albo `metadata.jarvo` (dawniej `tars`) we frontmatterze.
 pub fn managed(skill_dir: &Path) -> Result<bool, Blad> {

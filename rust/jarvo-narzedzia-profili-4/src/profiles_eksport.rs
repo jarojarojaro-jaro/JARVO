@@ -3,6 +3,7 @@
 //! Logika `profiles/jarvo-ads/scripts/eksport.py`: rozpoznawanie nagłówków PL i EN, liczby z przecinkiem
 //! dziesiętnym, spacjami i „--”, CSV z tytułowymi wierszami Google Ads, grupowanie i wskaźniki.
 
+use crate::profiles_check_media::PREFIX_UZYCIE;
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -601,7 +602,6 @@ fn formatuj_tabele(dane: &[Map<String, Value>]) -> Result<String, Blad> {
     Ok(out)
 }
 
-const PREFIX_UZYCIE: &str = "usage: ";
 const OPCJE_DLUGIE: [&str; 5] = ["--help", "--grupuj", "--metryka", "--dni", "--json"];
 const GRUPUJ: [&str; 3] = ["kampania", "zestaw", "reklama"];
 const METRYKA: [&str; 4] = ["hook", "ctr", "cvr", "cpa"];

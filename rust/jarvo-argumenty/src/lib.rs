@@ -4,6 +4,7 @@
 //! grupy akcji, wykluczenia i podpolecenia. Ten moduł odtwarza `parse_known_args`, `error`, `print_help`
 //! i `polecenie_help` z `jarvo/cli.py` (c69cbc2b).
 
+use crate::pomoc::SUPPRESS;
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
@@ -20,7 +21,6 @@ use jarvo_logika_instalacji::cli::{ArgumentyCli, WynikParsowania, WynikPomocy};
 pub mod delegowane;
 mod pomoc;
 
-const SUPPRESS: &str = "==SUPPRESS==";
 const MAX_CYFR_INT: usize = 4300;
 
 static OPIS_PARSERA: LazyLock<Result<Value, String>> =

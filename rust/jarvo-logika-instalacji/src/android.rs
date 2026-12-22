@@ -4,6 +4,7 @@
 //! dzienniku zmian hosta, przywracanie ustawień telefonu przez `profiles/jarvo-mobile/scripts/urzadzenie.py`.
 //! Wiązanie PyO3 jest w `rust/jarvo-py/src/android.rs`; sąsiedzi z Pythona idą przez `Sasiad` i `UrzadzenieFloty`.
 
+use crate::tesseract::ustaw_zmienna;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 #[cfg(windows)]
@@ -296,14 +297,6 @@ fn env_value(pary: &[(String, String)]) -> Value {
         mapa.insert(k.clone(), Value::String(v.clone()));
     }
     Value::Object(mapa)
-}
-
-fn ustaw_zmienna(env: &mut Vec<(String, String)>, klucz: &str, wartosc: &str) {
-    if let Some((_, v)) = env.iter_mut().find(|(k, _)| k == klucz) {
-        *v = wartosc.to_owned();
-    } else {
-        env.push((klucz.to_owned(), wartosc.to_owned()));
-    }
 }
 
 fn wypisz<S: Sasiad>(s: &mut S, gdzie: Wyjscie, tekst: &str) -> Result<(), S::Blad> {

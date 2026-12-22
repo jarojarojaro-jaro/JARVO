@@ -60,7 +60,7 @@ pub(crate) const POSREDNICY: &[&str] = &[
 
 const SLOWO_KLASA: &str = r"[\p{L}\p{N}_]";
 const SLOWO_KROPKA_KLASA: &str = r"[\p{L}\p{N}_.,]";
-const SPACJA_PY: &str = concat!(
+pub(crate) const SPACJA_PY: &str = concat!(
     r"\t\n\x{0b}\x{0c}\r ",
     r"\x{1c}-\x{1f}\x{85}\x{a0}\x{1680}\x{2000}-\x{200a}",
     r"\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}"
@@ -71,7 +71,7 @@ const SPACJA_KLASA: &str = concat!(
     r"\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}]"
 );
 /// Granica słowa jak `\b` w Pythonie (na podstawie pythonowego `\w`).
-const GRANICA_SLOWA_PY: &str = concat!(
+pub(crate) const GRANICA_SLOWA_PY: &str = concat!(
     r"(?:(?<=[\p{L}\p{N}_])(?![\p{L}\p{N}_])",
     r"|(?<![\p{L}\p{N}_])(?=[\p{L}\p{N}_]))"
 );

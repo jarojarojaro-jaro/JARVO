@@ -15,6 +15,7 @@
 //! idą przez interfejs zwrotny; wiązanie PyO3 woła rzeczywiste moduły Pythona. Wszystkie czekania sprawdzają
 //! przerwanie (`py.check_signals`), więc Ctrl+C daje `KeyboardInterrupt`.
 
+use crate::jedna_tura::teraz_epoch;
 use std::cell::RefCell;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -211,13 +212,6 @@ pub trait Operacje<E: BladOperacji>: Http<E> + Procesy<E> {
     {
         crate::panel_siec::serve(self, adres, port, wlacz)
     }
-}
-
-fn teraz_epoch() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
 }
 
 fn lista_tekstu(v: Option<&Value>) -> Vec<String> {

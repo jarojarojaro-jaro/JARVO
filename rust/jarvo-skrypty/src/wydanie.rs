@@ -7,6 +7,8 @@
 //! Wypisuje te same teksty na stdout i stderr oraz zwraca kod wyjścia jak oryginalny skrypt
 //! (`prog` to `wydanie.py`).
 
+use crate::sources::{wypisz_stderr, wypisz_stdout};
+use crate::zgodnosc::{ZAWSZE_BLOKUJ};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -21,25 +23,7 @@ use jarvo_narzedzia::profiles_wydanie as rdzen;
 use regex::{Regex, RegexBuilder};
 use serde_json::Value;
 
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut wyjscie = io::stdout().lock();
-    let _ = wyjscie.write_all(tekst.as_bytes());
-    let _ = wyjscie.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut bledy = io::stderr().lock();
-    let _ = bledy.write_all(tekst.as_bytes());
-    let _ = bledy.flush();
-}
-
-fn wypisz_blad(blad: &Blad) {
+pub(crate) fn wypisz_blad(blad: &Blad) {
     wypisz_stderr(&format!(
         "Traceback (most recent call last):\n  {}: {blad}\n",
         nazwa_wyjatku_rdzenia(blad)
@@ -109,19 +93,6 @@ static OGOLNIKI: LazyLock<Regex> = LazyLock::new(|| {
     .build()
     .expect("poprawny wzór ogólników")
 });
-
-const ZAWSZE_BLOKUJ: [&str; 10] = [
-    "android.permission.RECORD_AUDIO",
-    "android.permission.SYSTEM_ALERT_WINDOW",
-    "android.permission.READ_EXTERNAL_STORAGE",
-    "android.permission.WRITE_EXTERNAL_STORAGE",
-    "android.permission.ACCESS_BACKGROUND_LOCATION",
-    "android.permission.READ_MEDIA_IMAGES",
-    "android.permission.READ_MEDIA_VIDEO",
-    "android.permission.READ_MEDIA_AUDIO",
-    "android.permission.QUERY_ALL_PACKAGES",
-    "com.google.android.gms.permission.AD_ID",
-];
 
 fn uprawnienia_zgodnosci() -> Value {
     serde_json::json!({

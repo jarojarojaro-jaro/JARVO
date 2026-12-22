@@ -3,6 +3,7 @@
 //! `/api/plugins/jarvo-hq/`; rodzic dokłada prefiks, klucz panelu i globalny CSRF zapisu. Polecenia idą bez
 //! powłoki, Pythonem `-I -X utf8`, w katalogu roboczym agenta, z białą listą środowiska, limitem czasu i wyjścia.
 
+use crate::aplikacja::naglowek_latin1;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -2047,16 +2048,6 @@ async fn strona_agent(stan: Arc<Aplikacje>, agent: String) -> Result<(String, St
 }
 
 // ----------------------------------------------------------------------------------------------- trasy
-
-fn naglowek_latin1(naglowki: &HeaderMap, nazwa: &str) -> String {
-    match naglowki.get(nazwa) {
-        None => String::new(),
-        Some(v) => match v.to_str() {
-            Ok(s) => s.to_owned(),
-            Err(_) => v.as_bytes().iter().map(|&b| b as char).collect(),
-        },
-    }
-}
 
 fn dlugosc_cialo(s: &str) -> i128 {
     if s.is_empty() {

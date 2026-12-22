@@ -2,6 +2,7 @@
 //! `JARVO_E2E=1`, agenci testowi z `<dane>/jarvo/state/agenci.json` (wpisy `"test": true`, profile `test-e2e-*`).
 //! Inne wpisy agenci.json są pomijane; własni agenci są w fleet.json. Kolejność kluczy JSON zostaje (preserve_order).
 
+pub use crate::hq_wzmianki::WZOR_UCHWYTU;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -17,7 +18,6 @@ use jarvo_fundament::sciezka as fsciezka;
 type Wynik<T> = Result<T, Blad>;
 
 pub const WZOR_PROFILU: &str = r"^[a-z0-9-]+$";
-pub const WZOR_UCHWYTU: &str = r"^[a-z][a-z0-9]{1,15}$";
 pub const WZOR_TESTU: &str = r"^test-e2e-[a-z0-9]{1,12}$";
 pub const WZOR_KLUCZA_SESJI: &str = r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}";
 pub const POKOJE: [&str; 10] = [

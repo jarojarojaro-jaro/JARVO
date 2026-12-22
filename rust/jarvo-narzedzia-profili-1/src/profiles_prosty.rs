@@ -5,6 +5,10 @@
 //! `liczby.py` (domyślny katalog danych) pochodzą wprost z sąsiednich modułów rdzenia
 //! (`crate::profiles__sciezki`, `crate::profiles_liczby`).
 
+pub use crate::profiles_kopalnia::Parametr;
+use crate::profiles_kopalnia::{
+    CZAS_NA_BAZE, blad_sqlite, czy_zajete, otworz_ro_z_przerwaniem, tekst_sqlita, wartosc_sqlita, wykonaj_z_przerwaniem,
+};
 use std::cell::RefCell;
 use std::fmt;
 use std::io;
@@ -53,7 +57,6 @@ Słownik zamienników: skills/fleet/prosty-polski/references/slownik.md (jedno �
 Kod: 0 = bez potknięć, 1 = są potknięcia. Ostatnia linia wyjścia to JSON."#;
 
 const UZYCIE: &str = "[-h] [--tekst TEKST] [--tydzien] [pliki ...]";
-const CZAS_NA_BAZE: Duration = Duration::from_secs(5);
 const SQL_WIADOMOSCI: &str = "SELECT s.source, m.content, s.id FROM messages m JOIN sessions s ON s.id = m.session_id \
 WHERE m.role = 'assistant' AND m.timestamp >= ? AND m.content IS NOT NULL AND m.content != '' \
 AND (m.tool_calls IS NULL OR m.tool_calls IN ('', '[]'))";
@@ -233,22 +236,6 @@ pub enum WynikMain {
     Blad { tekst: String },
 }
 
-/// Wartość parametru zapytania SQL w adapterze połączenia dla `_sciezki`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Parametr {
-    Null,
-    Tekst(String),
-}
-
-impl ToSql for Parametr {
-    fn to_sql(&self, a: Assign) -> rusqlite::Result<()> {
-        match self {
-            Parametr::Null => a.assign_null(),
-            Parametr::Tekst(s) => a.assign_transient_text(s.as_str()),
-        }
-    }
-}
-
 /// Połączenie SQLite tylko do odczytu dla adaptera dzieci sesji `_sciezki`.
 pub struct Baza {
     conn: Connection,
@@ -355,80 +342,6 @@ impl<O: Otoczenie> profiles_liczby::Sciezki for SciezkiDanych<'_, O> {
 
 fn dane_domyslne(env: &impl Otoczenie) -> Result<PathBuf, Blad> {
     profiles_liczby::dane_domyslne(&SciezkiDanych { env })
-}
-
-fn blad_sqlite(e: rusqlite::Error) -> Blad {
-    let tekst = match &e {
-        rusqlite::Error::SqliteFailure(_, Some(komunikat)) => komunikat.clone(),
-        _ => e.to_string(),
-    };
-    Blad::komunikat(Rodzaj::Sqlite, tekst)
-}
-
-fn czy_zajete(e: &rusqlite::Error) -> bool {
-    matches!(
-        e.sqlite_error_code(),
-        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked)
-    )
-}
-
-fn wartosc_sqlita(v: &ValueRef<'_>) -> Value {
-    match v {
-        ValueRef::Null => Value::Null,
-        ValueRef::Integer(i) => Value::Number(Number::from(*i)),
-        ValueRef::Real(f) => Number::from_f64(*f).map_or(Value::Null, Value::Number),
-        ValueRef::Text(b) => Value::String(String::from_utf8_lossy(b).into_owned()),
-        ValueRef::Blob(_) => Value::Null,
-    }
-}
-
-fn tekst_sqlita(v: &ValueRef<'_>) -> Option<String> {
-    match v {
-        ValueRef::Text(b) => Some(String::from_utf8_lossy(b).into_owned()),
-        _ => None,
-    }
-}
-
-fn otworz_ro_z_przerwaniem(baza: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<Connection, Blad> {
-    let start = Instant::now();
-    loop {
-        sprawdz_przerwanie(przerwanie)?;
-        match sqlite::otworz_ro(baza, Duration::ZERO) {
-            Ok(db) => return Ok(db),
-            Err(e) if czy_zajete(&e) => {
-                let pozostalo = CZAS_NA_BAZE.saturating_sub(start.elapsed());
-                if pozostalo.is_zero() {
-                    return Err(blad_sqlite(e));
-                }
-                let krok = pozostalo.min(KROK_PRZERWANIA);
-                sen_z_przerwaniem(krok.as_secs_f64(), przerwanie)?;
-            }
-            Err(e) => return Err(blad_sqlite(e)),
-        }
-    }
-}
-
-fn wykonaj_z_przerwaniem<T>(
-    db: &Connection,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    mut czytaj: impl FnMut(&Connection) -> rusqlite::Result<T>,
-) -> Result<T, Blad> {
-    let start = Instant::now();
-    loop {
-        sprawdz_przerwanie(przerwanie)?;
-        match czytaj(db) {
-            Ok(v) => return Ok(v),
-            Err(e) if czy_zajete(&e) => {
-                let pozostalo = CZAS_NA_BAZE.saturating_sub(start.elapsed());
-                if pozostalo.is_zero() {
-                    return Err(blad_sqlite(e));
-                }
-                let krok = pozostalo.min(KROK_PRZERWANIA);
-                sen_z_przerwaniem(krok.as_secs_f64(), przerwanie)?;
-            }
-            Err(e) => return Err(blad_sqlite(e)),
-        }
-    }
 }
 
 fn ucieczka_regex(s: &str) -> String {
@@ -810,7 +723,7 @@ enum Parsowanie {
     Blad(String),
 }
 
-fn liczba_ujemna(s: &str) -> bool {
+pub(crate) fn liczba_ujemna(s: &str) -> bool {
     let Some(reszta) = s.strip_prefix('-') else {
         return false;
     };

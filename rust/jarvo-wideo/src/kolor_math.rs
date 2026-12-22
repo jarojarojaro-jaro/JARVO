@@ -1,6 +1,7 @@
 //! Obliczenia koloru z `profiles/jarvo-wideo/scripts/kolor.py` (pomiar klatek, tablica 3D LUT, auto, dopasowanie
 //! ujęć, nauka looku) w Ruście: klatki czyta ffmpeg (`rgb48le`), reszta liczy się natywnie, bez Pythona.
 
+pub(crate) use crate::pomiar::ostatnie_znaki;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
@@ -23,7 +24,7 @@ const SRODEK_MIN: f64 = 0.75;
 const ZYSK_MAX: f64 = 0.15;
 const KONTRAST_MAX: f64 = 0.15;
 const SZAROSC_18: f64 = 0.49;
-const KOLOR_LUT_N: usize = 33;
+pub const KOLOR_LUT_N: usize = 33;
 
 const P_JASNOSC: (f64, f64) = (0.36, 0.55);
 const P_NOC: (f64, f64) = (0.22, 0.55);
@@ -155,15 +156,6 @@ pub(crate) fn info(stan: &Stan, src: &Path) -> Result<Info, BladSkryptu> {
         .unwrap_or("")
         .to_owned();
     Ok(Info { duration, w, h, sdr })
-}
-
-pub(crate) fn ostatnie_znaki(s: &str, limit: usize) -> String {
-    let znaki: Vec<char> = s.chars().collect();
-    if znaki.len() <= limit {
-        s.to_owned()
-    } else {
-        znaki[znaki.len() - limit..].iter().collect()
-    }
 }
 
 /// `wl.even`: `max(2, int(round(n / 2)) * 2)`.

@@ -2,6 +2,8 @@
 //! Cała logika decyzji i proxy jest w `crate::filtr` i `crate::proxy`; ten plik tylko przekazuje wywołania
 //! i pytania o dane wstrzyknięte w teście (rozwiązywanie nazw, port podglądu, podstawiony `zapytaj_przez_proxy`).
 
+use crate::proby::profil::Blad;
+use crate::proby::zasady::tekst;
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -14,8 +16,6 @@ use serde_json::{Map, Value, json};
 
 use crate::filtr::{self, Filtr};
 use crate::proxy::{OpcjeProxy, Proxy};
-
-type Blad = (String, String);
 
 struct Most {
     zapis: Mutex<()>,
@@ -137,13 +137,6 @@ impl Stan {
             proxy.zatrzymaj();
         }
     }
-}
-
-fn tekst<'a>(wiadomosc: &'a Value, klucz: &str) -> Result<&'a str, Blad> {
-    wiadomosc
-        .get(klucz)
-        .and_then(Value::as_str)
-        .ok_or_else(|| ("TypeError".to_owned(), format!("brak tekstu {klucz}")))
 }
 
 fn liczba(wiadomosc: &Value, klucz: &str) -> Result<u64, Blad> {

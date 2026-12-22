@@ -1,5 +1,6 @@
 //! `lektor_linie.py`: polski lektor z listą linii (lemo-opuscar): synteza, przycięcie ciszy, czasy słów i kontrola wymowy.
 
+use crate::dwa_ekrany::blad_ff;
 use std::fs;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -25,16 +26,6 @@ static SCHEMAT: LazyLock<Value> = LazyLock::new(|| {
 });
 static RE_NORM: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&wzor_py(r"[^\w ]")).expect("wzorzec normalizacji lektora"));
-
-fn blad_ff(e: Blad) -> BladSkryptu {
-    match e {
-        Blad::Komunikat {
-            rodzaj: Rodzaj::Runtime,
-            tekst,
-        } => traceback("wideo_lib.FFError", tekst),
-        inne => BladSkryptu::from(inne),
-    }
-}
 
 fn norm(s: &str) -> Vec<String> {
     let t = s.to_lowercase().replace('-', " ");

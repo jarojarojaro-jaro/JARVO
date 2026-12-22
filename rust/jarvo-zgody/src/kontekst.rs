@@ -1,6 +1,7 @@
 //! Kontekst zgód: zmienne startu, łącznik z Hermesem (cienki styk Pythona), tryby i maskowanie.
 //! Port `zgody/plugin/__init__.py` (c69cbc2b), wiersze 282-598 oraz 4867-4975, plus `here` i `redaguj`.
 
+pub use crate::powloka::{DOMYSLNY_TRYB, NAZWA, OPISY_TRYBOW, SMART_LIMIT_S, TRYBY, ZMIENNA_FOLDERU, ZMIENNA_TRYBU};
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::io;
@@ -19,34 +20,10 @@ pub use crate::wywolaj;
 
 // ------------------------------------------------------------------------------------------------ stałe
 
-pub const NAZWA: &str = "jarvo-zgody";
-pub const TRYBY: [&str; 4] = ["pytaj", "projekt", "auto", "pelny"];
-pub const DOMYSLNY_TRYB: &str = "auto";
-pub const ZMIENNA_TRYBU: &str = "JARVO_TRYB_ZGOD";
-pub const ZMIENNA_FOLDERU: &str = "JARVO_FOLDER_PROJEKTU";
-pub const SMART_LIMIT_S: f64 = 20.0;
 pub const NIECZYTELNE_HERMESA: [&str; 2] = [
     "command parser limit exceeded",
     "command parser limit or malformed executable payload",
 ];
-
-pub static OPISY_TRYBOW: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
-    let mut m = HashMap::new();
-    m.insert(
-        "pytaj",
-        "pytam o każdy zapis, polecenie spoza listy tylko do odczytu, execute_code, procesy w tle i rutyny",
-    );
-    m.insert(
-        "projekt",
-        "zapisy i proste polecenia plikowe w folderze projektu bez pytania, poza nim pytam",
-    );
-    m.insert(
-        "auto",
-        "bez pytania: polecenia, zapisy, kod, procesy i rutyny, także w chronionych miejscach; pytam tylko o płatność albo zakup; masowe kasowanie, usuwanie danych Jarva, config.yaml i kod floty blokuję od razu, a to, o co Hermes zapytałby człowieka, rozstrzygam od razu jego oceną polecenia",
-    );
-    m.insert("pelny", "Hermes sam zatwierdza prośby (YOLO, tylko ta sesja)");
-    m
-});
 
 // ------------------------------------------------------------------------------------------------ stan
 

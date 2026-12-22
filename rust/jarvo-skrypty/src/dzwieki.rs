@@ -5,6 +5,8 @@
 //! i bez wywoływania Pythona. Argumenty parsuje `jarvo_argumenty::parsuj_skrypt`, teksty i JSON
 //! `jarvo_fundament`, pliki i procesy Jarva.
 
+use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
+use crate::install_fleet::{zrealizuj};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -359,24 +361,6 @@ fn traceback(typ: &str, tekst: impl Into<String>) -> BladSkryptu {
     }
 }
 
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
-fn wypisz_stderr(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut err = io::stderr().lock();
-    let _ = err.write_all(tekst.as_bytes());
-    let _ = err.flush();
-}
-
 fn wypisz_blad(blad: &BladSkryptu) -> i32 {
     match blad {
         BladSkryptu::SystemExit(tekst) => {
@@ -387,13 +371,6 @@ fn wypisz_blad(blad: &BladSkryptu) -> i32 {
             wypisz_stderr(&format!("Traceback (most recent call last):\n  {typ}: {tekst}\n"));
             1
         }
-    }
-}
-
-fn zrealizuj(p: &Path) -> PathBuf {
-    match system::realpath(p.as_os_str()) {
-        Ok(real) => system::pathlib(real.as_os_str()),
-        Err(_) => system::pathlib(p.as_os_str()),
     }
 }
 
@@ -1496,22 +1473,6 @@ fn zmierz() -> Result<i32, BladSkryptu> {
     let json = format!("{}\n", dumps(&kat, false, false, Some(1)));
     zapisz_tekst(&katalog_path, &json)?;
     sprawdz()
-}
-
-fn akcja_pomocy() -> Value {
-    json!({
-        "flagi": ["-h", "--help"],
-        "dest": "help",
-        "nargs": "0",
-        "metavar": null,
-        "wybory": null,
-        "wymagane": false,
-        "pomoc": "show this help message and exit",
-        "dzieci": [],
-        "akcja": "_HelpAction",
-        "typ": "str",
-        "domyslna": "==SUPPRESS=="
-    })
 }
 
 fn schemat_argumentow() -> Value {
