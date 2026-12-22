@@ -571,12 +571,9 @@ pub(crate) fn wykryj(src: &Path, odcinki: &[(f64, f64)], co: f64) -> Result<Valu
     let mut samples: Vec<Value> = Vec::new();
     for t in &chwile {
         let key = klucz_czasu(*t);
-        let faces = pam
-            .get("probki")
-            .and_then(Value::as_object)
-            .and_then(|p| p.get(&key))
-            .ok_or_else(|| traceback("KeyError", format!("'{key}'")))?;
-        samples.push(Value::Array(vec![json_float(*t), faces.clone()]));
+        if let Some(faces) = pam.get("probki").and_then(Value::as_object).and_then(|p| p.get(&key)) {
+            samples.push(Value::Array(vec![json_float(*t), faces.clone()]));
+        }
     }
     let mut out = Map::new();
     out.insert("w".to_owned(), Value::Number(Number::from(w_src)));
@@ -659,14 +656,15 @@ pub(crate) fn usta(src: &Path, odcinki: &[(f64, f64)], co: f64) -> Result<Value,
     let mut samples: Vec<Value> = Vec::new();
     for t in &chwile {
         let key = klucz_czasu(*t);
-        let v = pam
+        if let Some(v) = pam
             .get("usta")
             .and_then(Value::as_object)
             .and_then(|u| u.get("probki"))
             .and_then(Value::as_object)
             .and_then(|z| z.get(&key))
-            .ok_or_else(|| traceback("KeyError", format!("'{key}'")))?;
-        samples.push(Value::Array(vec![json_float(*t), v.clone()]));
+        {
+            samples.push(Value::Array(vec![json_float(*t), v.clone()]));
+        }
     }
     let mut out = Map::new();
     out.insert("w".to_owned(), Value::Number(Number::from(w_src)));
