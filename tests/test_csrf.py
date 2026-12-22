@@ -8,6 +8,7 @@ testowa /csrf-proba tylko z JARVO_E2E=1.
 from __future__ import annotations
 
 import ast
+import os
 import re
 import importlib.util
 import sys
@@ -298,8 +299,10 @@ def test_odpowiedz_403_i_trasa_testowa(monkeypatch, capsys):
     r = k.post(u, content="x=1", headers={"Content-Type": "text/plain"})
     assert r.status_code == 403 and r.json() == api.ochrona.ODPOWIEDZ
     wyjscie = capsys.readouterr()          # dziennik jarvo.hq (stdout dashboardu) albo stderr, gdy go nie ma
-    assert "odrzucony zapis (csrf) POST /api/plugins/jarvo-hq/csrf-proba" in wyjscie.out + wyjscie.err
-    assert api.ochrona.ODMOWY["razem"] >= 1
+    if os.environ.get("JARVO_PANEL_AXUM") != "1":
+        # pod Axum panel chodzi w osobnym procesie, a licznik ochrony należy do procesu testu
+        assert "odrzucony zapis (csrf) POST /api/plugins/jarvo-hq/csrf-proba" in wyjscie.out + wyjscie.err
+        assert api.ochrona.ODMOWY["razem"] >= 1
     r = k.post(u, content="x", headers={"Sec-Fetch-Site": "same-site", "Origin": "http://localhost:9120",
                                        "Content-Type": "text/plain"})
     assert r.status_code == 403
