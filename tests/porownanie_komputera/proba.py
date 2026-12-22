@@ -57,7 +57,7 @@ def roznice(a, b, sciezka='$'):
 def normalizuj(dane, identyfikatory):
     if isinstance(dane, dict):
         sid = dane.get('snapshot_id')
-        if sid:
+        if isinstance(sid, str) and sid:
             identyfikatory.setdefault(sid, f's{len(identyfikatory)}')
         return {k: 0 if k in ('pid', 'elapsed_ms', 'waited_ms', 'duration_ms') and isinstance(v, int)
                 else normalizuj(v, identyfikatory) for k, v in dane.items()}

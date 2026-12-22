@@ -24,7 +24,10 @@ from conftest import REPO
 
 sys.path.insert(0, str(REPO))
 from jarvo import chrome  # noqa: E402
-from komputer import filtr, kanal, przegladarka, zasady_natywne, zgoda_karty  # noqa: E402
+from jarvo.jarvo_rdzen import komputer_kanal as kanal  # noqa: E402
+from porownanie_komputera import filtr, zgoda as zgoda_karty  # noqa: E402
+from porownanie_komputera.profil import przegladarka  # noqa: E402
+from porownanie_komputera.zasady import zasady_natywne  # noqa: E402
 from porownanie_komputera import cdp  # noqa: E402
 from porownanie_komputera import cdp as sterownik_cdp  # noqa: E402
 from porownanie_komputera import cdp as wejscie_natywne  # noqa: E402
@@ -1008,7 +1011,7 @@ def test_wtyczka_jarva_idz_patrz_kroki_przez_bramke(przegl, monkeypatch):
     u = sciezki.Uklad(root=root, program=root / "program", dane=root / "dane", stan=root / "stan",
                       logi=root / "logi", cache=root / "cache", build=root / "build")
     u.bin_floty.mkdir(parents=True)
-    monkeypatch.setenv("HERMES_CUA_DRIVER_CMD", str(jk.nakladka_bramki(u, REPO, Path(sys.executable))))
+    monkeypatch.setenv("HERMES_CUA_DRIVER_CMD", str(jk.nakladka_bramki(u, REPO)))
     monkeypatch.setenv("JARVO_ROOT", str(root))
     monkeypatch.delenv("JARVO_KOMPUTER_GNIAZDO", raising=False)
     monkeypatch.setenv("JARVO_KOMPUTER_GRUPA", "grupa-testowa-wtyczki-0123456789")
