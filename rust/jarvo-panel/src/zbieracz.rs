@@ -675,7 +675,7 @@ fn tekst_utf8(b: &[u8]) -> rusqlite::Result<String> {
 
 fn zapytanie_conn(conn: &Connection, sql: &str, args: &[SqlValue]) -> rusqlite::Result<Vec<Map<String, Value>>> {
     let mut stmt = conn.prepare(sql)?;
-    let kolumny: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
+    let kolumny: Vec<String> = stmt.column_names().map(str::to_owned).collect();
     let mut rows = stmt.query(params_from_iter(args.iter()))?;
     let mut wynik = Vec::new();
     while let Some(row) = rows.next()? {
