@@ -1878,7 +1878,7 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
   odwołanego zadania. Automat Hermesa, który przepisuje i wznawia zadania „do rozpisania”, jest wyłączony
   (`kanban.auto_decompose: false` w `profiles/_host/config.yaml`).
 - **Hak „Teraz we flocie”** (`pre_llm_call` wtyczki jarvo-wiedza, którą ma każdy profil Hermesa jako dostawcę
-  pamięci; `wiedza/plugin/flota_teraz.py`): przed turą ≤ 12 linii `<agent> · <tytuł> · od HH:MM · <zasoby>` z wpisów
+  pamięci; `rust/jarvo-wiedza/src/flota_teraz.rs`): przed turą ≤ 12 linii `<agent> · <tytuł> · od HH:MM · <zasoby>` z wpisów
   w toku i z pytaniem z ostatniej doby poza bieżącym zadaniem (`klucz` = `sesja:<session_id>` haka albo
   `karta:<HERMES_KANBAN_TASK>`). Ten sam profil z innej sesji też widać, z dopiskiem „(twoja inna rozmowa)” albo
   „(twoja karta)”: 28.11 test OLX i SMS Jarva to były dwie sesje profilu `jarvo`. Dalej linie urządzeń zajętych przez

@@ -14,8 +14,7 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "wiedza"))
-import wiedza as w  # noqa: E402
+import wiedza_lib as w  # noqa: E402
 from sqlite_wiedzy import polaczenie  # noqa: E402
 
 FLEET = {"orchestrator": "jarvo", "agents": [
@@ -592,7 +591,7 @@ def test_domyslny_skarbiec(tmp_path):
                  if k not in ("JARVO_KNOWLEDGE_DIR", "HERMES_HOME", "JARVO_ROOT")}
         pelne.update(env)
         katalog = str(Path(w.__file__).resolve().parent)
-        kod = f"import sys; sys.path.insert(0, {katalog!r}); import wiedza as w; print(w.DOMYSLNY_SKARBIEC)"
+        kod = f"import sys; sys.path.insert(0, {katalog!r}); import wiedza_lib as w; print(w.DOMYSLNY_SKARBIEC)"
         r = subprocess.run([sys.executable, "-X", "utf8", "-c", kod], capture_output=True, env=pelne, timeout=120)
         assert r.returncode == 0, r.stderr.decode("utf-8", "replace")
         return r.stdout.decode("utf-8").rstrip("\r\n")

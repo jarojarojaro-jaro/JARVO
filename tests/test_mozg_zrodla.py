@@ -87,7 +87,7 @@ def test_czesci_grupy_szukanie_i_adresy(tmp_path):
 def test_czesci_mozgu_zgodne_z_folderami_skarbca():
     """Jedna definicja folderów (wiedza.py FOLDERY_SKARBCA): każdy folder skarbca ma dokładnie jedną część w Mózgu
     (MOZG_KATEGORIE w 63-mozg.js), Mózg nie zna folderów spoza niej; tożsamość to pierwsza część, archiwum drugorzędna."""
-    wiedza = load_script("wiedza/wiedza.py", "jarvo_test_wiedza_foldery_mozgu")
+    wiedza = load_script("tests/wiedza_lib.py", "jarvo_test_wiedza_foldery_mozgu")
     src = (REPO / "hq" / "web" / "src" / "63-mozg.js").read_text(encoding="utf-8")
     blok = re.search(r"^const MOZG_KATEGORIE = \[\n(.*?)^\];", src, re.M | re.S).group(1)
     czesci = re.findall(r'\{ k: "([a-z]+)".*?foldery: \[([^\]]*)\](.*?)\},?\n', blok, re.S)

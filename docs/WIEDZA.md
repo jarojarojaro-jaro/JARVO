@@ -330,7 +330,7 @@ operatora, której nie widział). Księga to folder `bledy/` w skarbcu: jedna no
 
 | Krok | Co robi kod |
 |---|---|
-| przypomnienie | hak `transform_tool_result` (`wiedza/plugin/ksiega_bledow.py`, każdy agent z wtyczką): sygnatury z plików `bledy/*.md` w pamięci procesu (czytane od nowa po zmianie katalogu, sprawdzenie najwyżej co 5 s), bez modelu. Wynik ze statusem `error` sprawdza każdą notatkę; zwykły wynik tylko poza narzędziami, które oddają cudzy tekst (pliki, terminal, kod, skille, pamięć); notatka z `narzedzia` tylko wyniki tych narzędzi; narzędzia `wiedza_*` nigdy. Wynik JSON jest rozpakowany (`\u0105` → `ą`), długi przycięty do 60 000 znaków początku i 8 000 końca. Dopisek: najwyżej 2 notatki, w sesji pełny krok raz, potem jedna linia „masz wyżej” |
+| przypomnienie | hak `transform_tool_result` (`rust/jarvo-wiedza/src/ksiega_bledow.rs`, każdy agent z wtyczką): sygnatury z plików `bledy/*.md` w pamięci procesu (czytane od nowa po zmianie katalogu, sprawdzenie najwyżej co 5 s), bez modelu. Wynik ze statusem `error` sprawdza każdą notatkę; zwykły wynik tylko poza narzędziami, które oddają cudzy tekst (pliki, terminal, kod, skille, pamięć); notatka z `narzedzia` tylko wyniki tych narzędzi; narzędzia `wiedza_*` nigdy. Wynik JSON jest rozpakowany (`\u0105` → `ą`), długi przycięty do 60 000 znaków początku i 8 000 końca. Dopisek: najwyżej 2 notatki, w sesji pełny krok raz, potem jedna linia „masz wyżej” |
 | nowy błąd | wynik `error` bez notatki: raz na sesję i narzędzie linia „Tego błędu nie ma w księdze… zapisz go: wiedza_zapisz z typ=blad…” |
 | zapis | `wiedza_zapisz` z `typ: blad` wymaga `sygnatury` (poprawne wyrażenia, bez sekretów) i akapitu „Jak poprawnie:”; kompilacja kładzie szkic błędu zawsze w `bledy/` jako `blad` (także gdy model zaproponuje inny folder albo typ, poza agentem marki), scala sygnatury i przy tym samym błędzie dolicza `wystapienia` |
 | licznik | przypomnienie +1 w `state/bledy-licznik.json` raz na sesję i notatkę, pod blokadą międzyprocesową, zapis atomowy (notatki pisze dalej tylko kompilacja); hub `bledy/_hub-bledy` pokazuje przy notatce wystąpienia i przypomnienia, dopisek: sumę |
@@ -813,7 +813,7 @@ Wpisy do [SOURCES.md](SOURCES.md) i [TOOLBOX.md](TOOLBOX.md) dojdą z etapem, w 
 | `jarvo skrypt build` → `build/plugins/jarvo-wiedza/` i `config.yaml` profili | kopia wtyczki z `jarvo skrypt wiedza`; `memory.provider`, `plugins.enabled`, `auxiliary.jarvo_wiedza.model` i `.timeout` (600 s ciszy dostawcy) w każdym profilu |
 | `scripts/install-fleet.sh` (krok „Wtyczka jarvo-wiedza”) | kopia do `<dane>/plugins/jarvo-wiedza`, dowiązanie w `<dane>/profiles/<agent>/plugins/` |
 | `tests/test_wiedza_plugin.py` | testy wtyczki na stubie `agent.memory_provider` |
-| `wiedza/plugin/ksiega_bledow.py`, `tests/test_ksiega_bledow.py` | hak `transform_tool_result` księgi błędów (§4b) i jego testy z zasiewem, lintem i kompilacją szkicu `blad` |
+| `rust/jarvo-wiedza/src/ksiega_bledow.rs`, `tests/test_ksiega_bledow.py` | hak `transform_tool_result` księgi błędów (§4b) i jego testy z zasiewem, lintem i kompilacją szkicu `blad` |
 | `wiedza/kompilacja.py` | kompilacja (jeden piszący): szkice → notatki głównym modelem, LOG, INDEX, punkt zapisu; CLI z `--na-sucho` |
 | `tests/test_kompilacja.py` | testy kompilacji z podstawionym modelem |
 | `tests/test_wiedza_marki.py` | zakres agenta biznesowego (§4a): szukanie, czytanie, przypomnienia, szkice, orzeczenia, strażnik, kompilacja |

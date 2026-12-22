@@ -16,9 +16,8 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO / "wiedza"))
-import wiedza as w  # noqa: E402
-import kompilacja as k  # noqa: E402
+import wiedza_lib as w  # noqa: E402
+import kompilacja_lib as k  # noqa: E402
 
 GIT = shutil.which("git") is not None
 FLEET = {"orchestrator": "jarvo", "agents": [
@@ -87,9 +86,9 @@ def _w_podprocesie(argv):
     """`wiedza.py` w osobnym procesie: Python sqlite3 nie może otwierać wiedza.db w PID, w którym działa Rust."""
     kod = ("import sys\n"
            "sys.path.insert(0, sys.argv[1])\n"
-           "import wiedza\n"
+           "import wiedza_lib as wiedza\n"
            "raise SystemExit(wiedza.main(sys.argv[2:]))\n")
-    return _w_python(kod, str(REPO / "wiedza"), *argv)
+    return _w_python(kod, str(REPO / "tests"), *argv)
 
 
 def _w_main(argv):
@@ -106,14 +105,14 @@ def _w_python(kod, *argumenty):
 def _w_lint(sk):
     kod = ("import json, sys\n"
            "sys.path.insert(0, sys.argv[1])\n"
-           "import wiedza as w\n"
+           "import wiedza_lib as w\n"
            "sk = w.Skarbiec(sys.argv[2], sys.argv[3])\n"
            "ix = w.Indeks(sk)\n"
            "try:\n"
            "    print(json.dumps(w.lint(sk, ix), ensure_ascii=False))\n"
            "finally:\n"
            "    ix.zamknij()\n")
-    wynik = _w_python(kod, str(REPO / "wiedza"), str(sk.root), str(sk.stan))
+    wynik = _w_python(kod, str(REPO / "tests"), str(sk.root), str(sk.stan))
     assert wynik.returncode == 0, wynik.stderr
     return json.loads(wynik.stdout)
 
@@ -121,7 +120,7 @@ def _w_lint(sk):
 def _w_szukaj_pierwsza(sk, zapytanie):
     kod = ("import json, sys\n"
            "sys.path.insert(0, sys.argv[1])\n"
-           "import wiedza as w\n"
+           "import wiedza_lib as w\n"
            "sk = w.Skarbiec(sys.argv[2], sys.argv[3])\n"
            "ix = w.Indeks(sk)\n"
            "try:\n"
@@ -129,7 +128,7 @@ def _w_szukaj_pierwsza(sk, zapytanie):
            "    print(json.dumps([x['sciezka'] for x in ix.szukaj(sys.argv[4])], ensure_ascii=False))\n"
            "finally:\n"
            "    ix.zamknij()\n")
-    wynik = _w_python(kod, str(REPO / "wiedza"), str(sk.root), str(sk.stan), zapytanie)
+    wynik = _w_python(kod, str(REPO / "tests"), str(sk.root), str(sk.stan), zapytanie)
     assert wynik.returncode == 0, wynik.stderr
     return json.loads(wynik.stdout)
 
@@ -657,7 +656,7 @@ def test_sprzatanie_zrobione_po_30_dniach(sk):
 
 TRZYMAJ_BLOKADE = """import sys, time
 sys.path.insert(0, sys.argv[1])
-import wiedza
+import wiedza_lib as wiedza
 b = wiedza.Blokada(sys.argv[2])
 assert b.wez(), b.powod
 print("wzieta", flush=True)
@@ -674,7 +673,7 @@ def test_blokada_systemu_miedzy_procesami(sk, tmp_path):
     odp = {"wyniki": [{"decyzja": "odrzuc", "powod": "test"}]}
     skrypt = tmp_path / "trzymaj.py"
     skrypt.write_text(TRZYMAJ_BLOKADE, encoding="utf-8")
-    p = subprocess.Popen([sys.executable, str(skrypt), str(REPO / "wiedza"), str(sk.stan)], stdin=subprocess.PIPE,
+    p = subprocess.Popen([sys.executable, str(skrypt), str(REPO / "tests"), str(sk.stan)], stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, text=True, encoding="utf-8", env=_env_podprocesu())
     try:
         assert p.stdout.readline().strip() == "wzieta"

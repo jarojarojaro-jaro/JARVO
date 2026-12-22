@@ -18,9 +18,8 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
-sys.path.insert(0, str(REPO / "wiedza"))
-import wiedza as w  # noqa: E402
-import kompilacja as k  # noqa: E402
+import wiedza_lib as w  # noqa: E402
+import kompilacja_lib as k  # noqa: E402
 from sqlite_wiedzy import polaczenie  # noqa: E402
 
 # stub interfejsu Hermesa: to samo API co agent/memory_provider.py (bez importu Hermesa w testach)
@@ -75,9 +74,9 @@ def _w_main(argv):
     """`wiedza.py` w osobnym procesie: Python sqlite3 nie otwiera wiedza.db w PID, w którym działa Rust."""
     kod = ("import sys\n"
            "sys.path.insert(0, sys.argv[1])\n"
-           "import wiedza\n"
+           "import wiedza_lib as wiedza\n"
            "raise SystemExit(wiedza.main(sys.argv[2:]))\n")
-    wynik = subprocess.run([sys.executable, "-c", kod, str(REPO / "wiedza"), *argv], capture_output=True, text=True,
+    wynik = subprocess.run([sys.executable, "-c", kod, str(REPO / "tests"), *argv], capture_output=True, text=True,
                            encoding="utf-8", errors="replace", env=_env_podprocesu())
     assert wynik.returncode == 0, wynik.stdout + wynik.stderr
     return wynik

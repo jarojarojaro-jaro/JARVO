@@ -14,14 +14,12 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
-sys.path.insert(0, str(REPO / "wiedza"))
-import wiedza as w  # noqa: E402
-import kompilacja as k  # noqa: E402
+import wiedza_lib as w  # noqa: E402
+from jarvo.wtyczki import wiedza as rdzen_wiedzy  # noqa: E402
+import kompilacja_lib as k  # noqa: E402
 
 # stałe księgi; dopisek idzie przez publiczny hak wtyczki `przypomnienie_bledu`
-_spec = importlib.util.spec_from_file_location("jarvo_ksiega_bledow_test", REPO / "wiedza" / "plugin" / "ksiega_bledow.py")
-kb = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(kb)
+kb = types.SimpleNamespace(**rdzen_wiedzy({}, "ksiega_bledow.stale"))
 
 # stub interfejsu Hermesa (jak w test_wiedza_plugin.py): agent/memory_provider.py bez importu Hermesa
 if "agent.memory_provider" not in sys.modules:

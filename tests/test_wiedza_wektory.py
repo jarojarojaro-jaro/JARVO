@@ -12,8 +12,7 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "wiedza"))
-import wiedza as w  # noqa: E402
+import wiedza_lib as w  # noqa: E402
 from sqlite_wiedzy import polaczenie  # noqa: E402
 from atrapa_wektorow import MODEL, AtrapaWektorow, modul_wektorow, usluga_atrapy, wektor, wolny_koder  # noqa: E402
 

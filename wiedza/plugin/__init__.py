@@ -185,7 +185,7 @@ _HERMES = {
     "zdarzenie_blokady": lambda *a: _modul("jarvo_cisza_tablicy", "cisza_tablicy.py").zdarzenie(*a),
     "is_autonomous_silence_response": lambda t: _modul("jarvo_cisza_tablicy", "cisza_tablicy.py").cisza(t),
     "model": lambda *a: wywolaj_model(*a), "modele": _modele, "debug": logger.debug,
-    "flota_teraz_w_toku": lambda *a: _modul("jarvo_flota_teraz", "flota_teraz.py")._odczyt(*a),
+    "flota_teraz_w_toku": lambda *a: _modul("jarvo_flota_teraz", "flota_teraz.py").odczyt(*a),
 }
 
 

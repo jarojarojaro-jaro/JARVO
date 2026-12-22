@@ -268,6 +268,5 @@ Na świeżym koncie użytkownika (albo maszynie wirtualnej):
 | `install.ps1` | przekierowanie na `jarvo/bootstrap/install.ps1` (instalacja natywna) | ✅ |
 | `jarvo/bootstrap/install.sh`, `jarvo/bootstrap/install.ps1` | pobranie kodu i uruchomienie `rust/jarvo-logika-instalacji/src/instalator.rs` | ✅ |
 | `rust/jarvo-logika-instalacji/src/cli.rs`, `rust/jarvo-logika-instalacji/src/instalator.rs`, `rust/jarvo-logika-instalacji/src/autostart.rs` | polecenie użytkownika `jarvo`, kroki instalacji, autostart (`systemd --user`, LaunchAgent, Harmonogram zadań) | ✅ |
-| `tests/test_installer.py` | składnia i próby na sucho `install.sh` (Linux, macOS, WSL, stara instalacja) | ✅ |
 | `.github/workflows/installer.yml` | próby `install.sh` na Linuksie i macOS | ✅ |
 | `.github/workflows/natywnie.yml` | instalacja natywna i testy na pięciu systemach | ✅ |

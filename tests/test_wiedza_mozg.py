@@ -13,9 +13,8 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO / "wiedza"))
-import kompilacja as k  # noqa: E402
-import wiedza as w  # noqa: E402
+import kompilacja_lib as k  # noqa: E402
+import wiedza_lib as w  # noqa: E402
 from test_wiedza_plugin import pl  # noqa: E402  (stub interfejsu Hermesa i moduł wtyczki)
 
 FLEET = {"orchestrator": "jarvo", "agents": [
