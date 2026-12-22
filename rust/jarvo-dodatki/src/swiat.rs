@@ -4,7 +4,6 @@
 
 use jarvo_fundament::wspolne::env_do_os;
 use std::collections::HashMap;
-use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 

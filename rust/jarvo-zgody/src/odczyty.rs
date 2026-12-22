@@ -10,7 +10,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use regex::Regex;
 use serde_json::Value;
 
-use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona};
+use jarvo_fundament::json::dumps;
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::system;
 

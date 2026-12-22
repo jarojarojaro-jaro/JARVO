@@ -3,9 +3,10 @@
 //! z venvów Jarva z manifestu, bez Pythona i bez pobierania bibliotek.
 
 use crate::maska::{
-    FnOrtGetApiBase, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, ORT_API_VERSION, ORT_DEVICE_ALLOCATOR,
-    ORT_LOGGING_LEVEL_ERROR, ORT_LOGGING_LEVEL_WARNING, ORT_MEM_TYPE_DEFAULT, OrtApiBase, dodaj_venvy_z_narzedzia,
-    powod_http, typ_os, venv_z_pythona,
+    Api, FnOrtGetApiBase, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, ORT_API_VERSION, ORT_DEVICE_ALLOCATOR,
+    ORT_LOGGING_LEVEL_ERROR, ORT_LOGGING_LEVEL_WARNING, ORT_MEM_TYPE_DEFAULT, OrtAllocator, OrtApi, OrtApiBase,
+    OrtChar, OrtEnv, OrtMemoryInfo, OrtRunOptions, OrtSession, OrtSessionOptions, OrtStatus, OrtTensorTypeAndShapeInfo,
+    OrtValue, dodaj_venvy_z_narzedzia, powod_http, typ_os, venv_z_pythona,
 };
 use jarvo_fundament::wspolne::{Tensor, katalog_bazowego_pythona, katalogi_site_packages, znajdz_biblioteki_w};
 pub(crate) use jarvo_fundament::wspolne::{katalog_modeli, rozmiar};
@@ -57,158 +58,6 @@ impl BladDetektora {
             lancuch: Some(ogniwa),
         }
     }
-}
-
-macro_rules! nieprzezroczysty {
-    ($($nazwa:ident),* $(,)?) => {
-        $(
-            #[repr(C)]
-            struct $nazwa {
-                _private: [u8; 0],
-            }
-        )*
-    };
-}
-
-nieprzezroczysty!(
-    OrtStatus,
-    OrtEnv,
-    OrtMemoryInfo,
-    OrtSession,
-    OrtSessionOptions,
-    OrtValue,
-    OrtTensorTypeAndShapeInfo,
-    OrtRunOptions,
-    OrtAllocator,
-);
-
-#[cfg(windows)]
-type OrtChar = u16;
-#[cfg(not(windows))]
-type OrtChar = c_char;
-
-/// Pola `OrtApi` z `onnxruntime_c_api.h` (v1.23.2, API 23) w kolejności; używane funkcje mają pełne
-/// sygnatury C, pozostałe to placeholdery tej samej wielkości (wskaźnik).
-#[repr(C)]
-struct OrtApi {
-    _p0: [*const c_void; 2],
-    get_error_message: unsafe extern "system" fn(*const OrtStatus) -> *const c_char,
-    create_env: unsafe extern "system" fn(c_int, *const c_char, *mut *mut OrtEnv) -> *mut OrtStatus,
-    _p4: [*const c_void; 3],
-    create_session: unsafe extern "system" fn(
-        *const OrtEnv,
-        *const OrtChar,
-        *const OrtSessionOptions,
-        *mut *mut OrtSession,
-    ) -> *mut OrtStatus,
-    _p8: *const c_void,
-    run: unsafe extern "system" fn(
-        *mut OrtSession,
-        *const OrtRunOptions,
-        *const *const c_char,
-        *const *const OrtValue,
-        usize,
-        *const *const c_char,
-        usize,
-        *mut *mut OrtValue,
-    ) -> *mut OrtStatus,
-    create_session_options: unsafe extern "system" fn(*mut *mut OrtSessionOptions) -> *mut OrtStatus,
-    _p11: [*const c_void; 11],
-    set_session_log_severity_level: unsafe extern "system" fn(*mut OrtSessionOptions, c_int) -> *mut OrtStatus,
-    _p23: *const c_void,
-    set_intra_op_num_threads: unsafe extern "system" fn(*mut OrtSessionOptions, c_int) -> *mut OrtStatus,
-    _p25: [*const c_void; 6],
-    session_get_output_count: unsafe extern "system" fn(*const OrtSession, *mut usize) -> *mut OrtStatus,
-    _p32: [*const c_void; 5],
-    session_get_output_name:
-        unsafe extern "system" fn(*const OrtSession, usize, *mut OrtAllocator, *mut *mut c_char) -> *mut OrtStatus,
-    _p38: [*const c_void; 11],
-    create_tensor_with_data: unsafe extern "system" fn(
-        *const OrtMemoryInfo,
-        *mut c_void,
-        usize,
-        *const i64,
-        usize,
-        c_int,
-        *mut *mut OrtValue,
-    ) -> *mut OrtStatus,
-    _p50: *const c_void,
-    get_tensor_mutable_data: unsafe extern "system" fn(*mut OrtValue, *mut *mut c_void) -> *mut OrtStatus,
-    _p52: [*const c_void; 8],
-    get_tensor_element_type: unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut c_int) -> *mut OrtStatus,
-    get_dimensions_count: unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut usize) -> *mut OrtStatus,
-    get_dimensions: unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut i64, usize) -> *mut OrtStatus,
-    _p63: [*const c_void; 2],
-    get_tensor_type_and_shape:
-        unsafe extern "system" fn(*const OrtValue, *mut *mut OrtTensorTypeAndShapeInfo) -> *mut OrtStatus,
-    _p66: [*const c_void; 3],
-    create_cpu_memory_info: unsafe extern "system" fn(c_int, c_int, *mut *mut OrtMemoryInfo) -> *mut OrtStatus,
-    _p70: [*const c_void; 6],
-    allocator_free: unsafe extern "system" fn(*mut OrtAllocator, *mut c_void) -> *mut OrtStatus,
-    _p77: *const c_void,
-    get_allocator_with_default_options: unsafe extern "system" fn(*mut *mut OrtAllocator) -> *mut OrtStatus,
-    _p79: [*const c_void; 13],
-    release_env: unsafe extern "system" fn(*mut OrtEnv),
-    release_status: unsafe extern "system" fn(*mut OrtStatus),
-    release_memory_info: unsafe extern "system" fn(*mut OrtMemoryInfo),
-    release_session: unsafe extern "system" fn(*mut OrtSession),
-    release_value: unsafe extern "system" fn(*mut OrtValue),
-    _p97: [*const c_void; 2],
-    release_tensor_type_and_shape_info: unsafe extern "system" fn(*mut OrtTensorTypeAndShapeInfo),
-    release_session_options: unsafe extern "system" fn(*mut OrtSessionOptions),
-}
-
-#[derive(Clone, Copy)]
-struct Api {
-    get_error_message: unsafe extern "system" fn(*const OrtStatus) -> *const c_char,
-    create_env: unsafe extern "system" fn(c_int, *const c_char, *mut *mut OrtEnv) -> *mut OrtStatus,
-    create_session: unsafe extern "system" fn(
-        *const OrtEnv,
-        *const OrtChar,
-        *const OrtSessionOptions,
-        *mut *mut OrtSession,
-    ) -> *mut OrtStatus,
-    run: unsafe extern "system" fn(
-        *mut OrtSession,
-        *const OrtRunOptions,
-        *const *const c_char,
-        *const *const OrtValue,
-        usize,
-        *const *const c_char,
-        usize,
-        *mut *mut OrtValue,
-    ) -> *mut OrtStatus,
-    create_session_options: unsafe extern "system" fn(*mut *mut OrtSessionOptions) -> *mut OrtStatus,
-    set_session_log_severity_level: unsafe extern "system" fn(*mut OrtSessionOptions, c_int) -> *mut OrtStatus,
-    set_intra_op_num_threads: unsafe extern "system" fn(*mut OrtSessionOptions, c_int) -> *mut OrtStatus,
-    session_get_output_count: unsafe extern "system" fn(*const OrtSession, *mut usize) -> *mut OrtStatus,
-    session_get_output_name:
-        unsafe extern "system" fn(*const OrtSession, usize, *mut OrtAllocator, *mut *mut c_char) -> *mut OrtStatus,
-    create_tensor_with_data: unsafe extern "system" fn(
-        *const OrtMemoryInfo,
-        *mut c_void,
-        usize,
-        *const i64,
-        usize,
-        c_int,
-        *mut *mut OrtValue,
-    ) -> *mut OrtStatus,
-    get_tensor_mutable_data: unsafe extern "system" fn(*mut OrtValue, *mut *mut c_void) -> *mut OrtStatus,
-    get_tensor_element_type: unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut c_int) -> *mut OrtStatus,
-    get_dimensions_count: unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut usize) -> *mut OrtStatus,
-    get_dimensions: unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut i64, usize) -> *mut OrtStatus,
-    get_tensor_type_and_shape:
-        unsafe extern "system" fn(*const OrtValue, *mut *mut OrtTensorTypeAndShapeInfo) -> *mut OrtStatus,
-    create_cpu_memory_info: unsafe extern "system" fn(c_int, c_int, *mut *mut OrtMemoryInfo) -> *mut OrtStatus,
-    allocator_free: unsafe extern "system" fn(*mut OrtAllocator, *mut c_void) -> *mut OrtStatus,
-    get_allocator_with_default_options: unsafe extern "system" fn(*mut *mut OrtAllocator) -> *mut OrtStatus,
-    release_env: unsafe extern "system" fn(*mut OrtEnv),
-    release_status: unsafe extern "system" fn(*mut OrtStatus),
-    release_memory_info: unsafe extern "system" fn(*mut OrtMemoryInfo),
-    release_session: unsafe extern "system" fn(*mut OrtSession),
-    release_value: unsafe extern "system" fn(*mut OrtValue),
-    release_tensor_type_and_shape_info: unsafe extern "system" fn(*mut OrtTensorTypeAndShapeInfo),
-    release_session_options: unsafe extern "system" fn(*mut OrtSessionOptions),
 }
 
 static API: LazyLock<Result<Api, BladDetektora>> = LazyLock::new(zaladuj_api);

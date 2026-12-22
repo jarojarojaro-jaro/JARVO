@@ -4,7 +4,6 @@ pub(crate) use jarvo_fundament::wspolne::OdpowiedzHttp;
 use jarvo_fundament::wspolne::{czas_limitu, dekoduj_chunked};
 use std::io::{self, Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
-use std::time::Duration;
 
 use url::Url;
 

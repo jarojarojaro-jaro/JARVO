@@ -86,7 +86,7 @@ macro_rules! nieprzezroczysty {
     ($($nazwa:ident),* $(,)?) => {
         $(
             #[repr(C)]
-            struct $nazwa {
+            pub(crate) struct $nazwa {
                 _private: [u8; 0],
             }
         )*
@@ -106,9 +106,9 @@ nieprzezroczysty!(
 );
 
 #[cfg(windows)]
-type OrtChar = u16;
+pub(crate) type OrtChar = u16;
 #[cfg(not(windows))]
-type OrtChar = c_char;
+pub(crate) type OrtChar = c_char;
 
 #[repr(C)]
 pub(crate) struct OrtApiBase {
@@ -193,16 +193,16 @@ pub(crate) struct OrtApi {
 }
 
 #[derive(Clone, Copy)]
-struct Api {
-    get_error_message: unsafe extern "system" fn(*const OrtStatus) -> *const c_char,
-    create_env: unsafe extern "system" fn(c_int, *const c_char, *mut *mut OrtEnv) -> *mut OrtStatus,
-    create_session: unsafe extern "system" fn(
+pub(crate) struct Api {
+    pub(crate) get_error_message: unsafe extern "system" fn(*const OrtStatus) -> *const c_char,
+    pub(crate) create_env: unsafe extern "system" fn(c_int, *const c_char, *mut *mut OrtEnv) -> *mut OrtStatus,
+    pub(crate) create_session: unsafe extern "system" fn(
         *const OrtEnv,
         *const OrtChar,
         *const OrtSessionOptions,
         *mut *mut OrtSession,
     ) -> *mut OrtStatus,
-    run: unsafe extern "system" fn(
+    pub(crate) run: unsafe extern "system" fn(
         *mut OrtSession,
         *const OrtRunOptions,
         *const *const c_char,
@@ -212,13 +212,14 @@ struct Api {
         usize,
         *mut *mut OrtValue,
     ) -> *mut OrtStatus,
-    create_session_options: unsafe extern "system" fn(*mut *mut OrtSessionOptions) -> *mut OrtStatus,
-    set_session_log_severity_level: unsafe extern "system" fn(*mut OrtSessionOptions, c_int) -> *mut OrtStatus,
-    set_intra_op_num_threads: unsafe extern "system" fn(*mut OrtSessionOptions, c_int) -> *mut OrtStatus,
-    session_get_output_count: unsafe extern "system" fn(*const OrtSession, *mut usize) -> *mut OrtStatus,
-    session_get_output_name:
+    pub(crate) create_session_options: unsafe extern "system" fn(*mut *mut OrtSessionOptions) -> *mut OrtStatus,
+    pub(crate) set_session_log_severity_level:
+        unsafe extern "system" fn(*mut OrtSessionOptions, c_int) -> *mut OrtStatus,
+    pub(crate) set_intra_op_num_threads: unsafe extern "system" fn(*mut OrtSessionOptions, c_int) -> *mut OrtStatus,
+    pub(crate) session_get_output_count: unsafe extern "system" fn(*const OrtSession, *mut usize) -> *mut OrtStatus,
+    pub(crate) session_get_output_name:
         unsafe extern "system" fn(*const OrtSession, usize, *mut OrtAllocator, *mut *mut c_char) -> *mut OrtStatus,
-    create_tensor_with_data: unsafe extern "system" fn(
+    pub(crate) create_tensor_with_data: unsafe extern "system" fn(
         *const OrtMemoryInfo,
         *mut c_void,
         usize,
@@ -227,22 +228,26 @@ struct Api {
         c_int,
         *mut *mut OrtValue,
     ) -> *mut OrtStatus,
-    get_tensor_mutable_data: unsafe extern "system" fn(*mut OrtValue, *mut *mut c_void) -> *mut OrtStatus,
-    get_tensor_element_type: unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut c_int) -> *mut OrtStatus,
-    get_dimensions_count: unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut usize) -> *mut OrtStatus,
-    get_dimensions: unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut i64, usize) -> *mut OrtStatus,
-    get_tensor_type_and_shape:
+    pub(crate) get_tensor_mutable_data: unsafe extern "system" fn(*mut OrtValue, *mut *mut c_void) -> *mut OrtStatus,
+    pub(crate) get_tensor_element_type:
+        unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut c_int) -> *mut OrtStatus,
+    pub(crate) get_dimensions_count:
+        unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut usize) -> *mut OrtStatus,
+    pub(crate) get_dimensions:
+        unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut i64, usize) -> *mut OrtStatus,
+    pub(crate) get_tensor_type_and_shape:
         unsafe extern "system" fn(*const OrtValue, *mut *mut OrtTensorTypeAndShapeInfo) -> *mut OrtStatus,
-    create_cpu_memory_info: unsafe extern "system" fn(c_int, c_int, *mut *mut OrtMemoryInfo) -> *mut OrtStatus,
-    allocator_free: unsafe extern "system" fn(*mut OrtAllocator, *mut c_void) -> *mut OrtStatus,
-    get_allocator_with_default_options: unsafe extern "system" fn(*mut *mut OrtAllocator) -> *mut OrtStatus,
-    release_env: unsafe extern "system" fn(*mut OrtEnv),
-    release_status: unsafe extern "system" fn(*mut OrtStatus),
-    release_memory_info: unsafe extern "system" fn(*mut OrtMemoryInfo),
-    release_session: unsafe extern "system" fn(*mut OrtSession),
-    release_value: unsafe extern "system" fn(*mut OrtValue),
-    release_tensor_type_and_shape_info: unsafe extern "system" fn(*mut OrtTensorTypeAndShapeInfo),
-    release_session_options: unsafe extern "system" fn(*mut OrtSessionOptions),
+    pub(crate) create_cpu_memory_info:
+        unsafe extern "system" fn(c_int, c_int, *mut *mut OrtMemoryInfo) -> *mut OrtStatus,
+    pub(crate) allocator_free: unsafe extern "system" fn(*mut OrtAllocator, *mut c_void) -> *mut OrtStatus,
+    pub(crate) get_allocator_with_default_options: unsafe extern "system" fn(*mut *mut OrtAllocator) -> *mut OrtStatus,
+    pub(crate) release_env: unsafe extern "system" fn(*mut OrtEnv),
+    pub(crate) release_status: unsafe extern "system" fn(*mut OrtStatus),
+    pub(crate) release_memory_info: unsafe extern "system" fn(*mut OrtMemoryInfo),
+    pub(crate) release_session: unsafe extern "system" fn(*mut OrtSession),
+    pub(crate) release_value: unsafe extern "system" fn(*mut OrtValue),
+    pub(crate) release_tensor_type_and_shape_info: unsafe extern "system" fn(*mut OrtTensorTypeAndShapeInfo),
+    pub(crate) release_session_options: unsafe extern "system" fn(*mut OrtSessionOptions),
 }
 
 static API: LazyLock<Result<Api, BladOnnx>> = LazyLock::new(zaladuj_api);

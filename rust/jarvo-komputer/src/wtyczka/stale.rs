@@ -7,7 +7,7 @@ use std::io;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use jarvo_fundament::json::{parsuj, prawdziwa, tekst_pythona};
+use jarvo_fundament::json::{parsuj, tekst_pythona};
 use jarvo_logika_komputera::komputer_sciezki::BladSciezki;
 use regex::{Regex, RegexBuilder};
 use serde_json::{Map, Value};
