@@ -793,6 +793,25 @@ impl local_ai::Interfejs for InterfejsLocalAi {
     }
 }
 
+fn swiat_procesu(u: &Uklad) -> swiat::SwiatLokalny {
+    swiat::SwiatLokalny::nowy(u, std::env::vars().collect())
+}
+
+/// Uruchamia model zapisany w `<stan>/llama-server.json` (nadzorca, systemd albo proces) i sprawdza jego odpowiedź.
+pub fn uruchom_zainstalowany(u: &Uklad) -> Result<Value, BladL> {
+    lokalny_instalator::uruchom_zainstalowany(&mut swiat_procesu(u), u, 90.0, 60.0, &mut || Ok(()))
+}
+
+/// Samonaprawa serwera modelu: lżejsze okno albo KV i restart, najwyżej raz na 10 min.
+pub fn samonapraw_serwer(u: &Uklad, powod: &str) -> Result<Option<Value>, BladL> {
+    lokalny_instalator::samonapraw_serwer(&mut swiat_procesu(u), u, powod, None, None, 600.0, &mut || Ok(()))
+}
+
+/// Po Stopie tury: restart serwera MLX, który dalej czyta prompt.
+pub fn przerwij_czytanie_mlx(u: &Uklad) -> Result<bool, BladL> {
+    lokalny_instalator::przerwij_czytanie_mlx(&mut swiat_procesu(u), u)
+}
+
 /// `jarvo local-ai status|on|off|zainstaluj` z pól argparse (`local_ai_polecenie`, `adres`, `nazwa`, `model`, `hf`,
 /// `plan`, `domyslny`).
 pub fn polecenie(u: &Uklad, env: &HashMap<String, String>, pola: &serde_json::Value) -> Result<i32, Blad> {

@@ -23,6 +23,7 @@ hmac.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 jarvo-fundament.workspace = true
+jarvo-local-ai = { path = "../jarvo-local-ai" }
 jarvo-logika-instalacji.workspace = true
 jarvo-logika-komputera.workspace = true
 jarvo-logika-panelu.workspace = true

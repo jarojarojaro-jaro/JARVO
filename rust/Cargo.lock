@@ -1395,6 +1395,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "jarvo-fundament",
+ "jarvo-local-ai",
  "jarvo-logika-instalacji",
  "jarvo-logika-komputera",
  "jarvo-logika-panelu",

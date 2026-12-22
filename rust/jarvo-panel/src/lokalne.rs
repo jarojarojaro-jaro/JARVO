@@ -3,7 +3,7 @@
 //! i `POST /app/lokalne/uruchom`. Ścieżki bez prefiksu wtyczki; rodzic dokłada prefiks, klucz panelu i globalny
 //! CSRF zapisu. `home` to korzeń danych Hermesa (`HERMES_HOME`), katalog Jarva z `JARVO_DATA_DIR` albo `home/jarvo`.
 //! Wykrywanie serwerów i podpięcie działają bez Pythona; instalacja modelu idzie przez `jarvo local-ai zainstaluj`
-//! z PATH, a plan, Hugging Face i uruchomienie mają własną logikę w Ruście. `router` zwraca też uchwyt
+//! tej samej wersji, start i samonaprawa serwera przez `jarvo-local-ai`, a plan i Hugging Face mają własną logikę. `router` zwraca też uchwyt
 //! `Lokalne` (Clone) z metodami serwerów, rozmiarów, trybu lekkiego i metryk; ten sam stan widzi `komendy.rs`.
 
 use std::collections::{HashMap, HashSet};
@@ -31,6 +31,7 @@ use jarvo_fundament::sciezki::{self, Uklad};
 use jarvo_fundament::system;
 use jarvo_fundament::tekst as ftekst;
 use jarvo_fundament::wzor_py::wzor_py;
+use jarvo_logika_instalacji::lokalny_instalator::BladL;
 use jarvo_logika_instalacji::manifest;
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_prace;
@@ -6965,228 +6966,23 @@ fn sciezka_logu_serwera(u: &Uklad, silnik: &str) -> PathBuf {
     })
 }
 
-fn argv_ze_stanu(d: &Value) -> Vec<String> {
-    match d.get("argv") {
-        Some(Value::Array(a)) => a.iter().map(tekst_pythona).collect(),
-        Some(Value::String(s)) => s.chars().map(|c| c.to_string()).collect(),
-        _ => Vec::new(),
-    }
-}
-
-fn zapisz_stan_uslugi(u: &Uklad, dane: &Value) -> Result<(), ()> {
-    let tresc = format!("{}\n", dumps(dane, false, false, Some(2)));
-    przenosne::zapisz_atomowo(&u.stan.join(PLIK_USLUGI), tresc.as_bytes(), None, 20).map_err(|_| ())
-}
-
-async fn uruchom_zainstalowany(client: &reqwest::Client, u: &Uklad) -> Result<Value, BladInstalacji> {
-    let d = wczytaj_json(&u.stan.join(PLIK_USLUGI));
-    let argv = argv_ze_stanu(&d);
-    let silnik = d
-        .get("silnik")
-        .filter(|v| prawdziwa(v))
-        .map(tekst_pythona)
-        .unwrap_or_else(|| "llama".to_owned());
-    let binarka_str = d
-        .get("binarka")
-        .filter(|v| prawdziwa(v))
-        .map(tekst_pythona)
-        .or_else(|| argv.first().cloned())
-        .unwrap_or_default();
-    let binarka = PathBuf::from(&binarka_str);
-    if argv.is_empty() || !binarka.is_file() {
-        return Err(BladInstalacji::nowy(
-            "brak_instalacji",
-            "Na tym komputerze nie ma jeszcze zainstalowanego modelu lokalnego.",
-            "No local model is installed on this computer yet.",
-        ));
-    }
-    let adres = d
-        .get("adres")
-        .filter(|v| prawdziwa(v))
-        .map(tekst_pythona)
-        .unwrap_or_else(|| ADRES.to_owned());
-    let nazwa = d
-        .get("nazwa")
-        .filter(|v| prawdziwa(v))
-        .map(tekst_pythona)
-        .or_else(|| d.get("model_id").filter(|v| prawdziwa(v)).map(tekst_pythona))
-        .unwrap_or_else(|| "model lokalny".to_owned());
-    let log_plik = d
-        .get("log_plik")
-        .filter(|v| prawdziwa(v))
-        .map(|v| PathBuf::from(tekst_pythona(v)))
-        .unwrap_or_else(|| sciezka_logu_serwera(u, &silnik));
-    if let Some(kat) = log_plik.parent() {
-        fs::create_dir_all(kat).map_err(|_| {
-            BladInstalacji::nowy(
-                "start_serwera",
-                "Nie udało się utworzyć katalogu dziennika serwera.",
-                "Could not create the server log directory.",
-            )
-        })?;
-    }
-    let max_tok = if silnik == "mlx" { 16 } else { 1 };
-    if let Ok(lista) = sprawdz_http(client.clone(), adres.clone(), String::new(), 1.5).await
-        && !lista.is_empty()
-    {
-        let pierwszy = lista.keys().next().cloned().unwrap_or_default();
-        sprawdz_odpowiedz_serwera(client, &adres, &pierwszy, LIMIT_PROBY_ODPOWIEDZI_S, max_tok).await?;
-        let model_juz = d
-            .get("nazwa")
-            .filter(|v| prawdziwa(v))
-            .map(tekst_pythona)
-            .or_else(|| d.get("model_id").filter(|v| prawdziwa(v)).map(tekst_pythona))
-            .unwrap_or(pierwszy);
-        let mut out = Map::new();
-        out.insert("ok".to_owned(), Value::Bool(true));
-        out.insert("juz_dzialal".to_owned(), Value::Bool(true));
-        out.insert("adres".to_owned(), Value::String(adres));
-        out.insert("silnik".to_owned(), Value::String(silnik));
-        out.insert("model".to_owned(), Value::String(model_juz));
-        return Ok(Value::Object(out));
-    }
-    let mut argv = argv;
-    if silnik != "mlx" && !argv.iter().any(|a| a == "--log-file") {
-        argv.push("--log-file".to_owned());
-        argv.push(tekst_sciezki(&log_plik));
-    }
-    let katalog = d
-        .get("katalog")
-        .filter(|v| prawdziwa(v))
-        .map(|v| PathBuf::from(tekst_pythona(v)))
-        .or_else(|| binarka.parent().map(Path::to_path_buf))
-        .unwrap_or_else(|| PathBuf::from("."));
-    let mut stan_u = d.as_object().cloned().unwrap_or_default();
-    stan_u.insert(
-        "argv".to_owned(),
-        Value::Array(argv.iter().map(|s| Value::String(s.clone())).collect()),
-    );
-    stan_u.insert("log_plik".to_owned(), Value::String(tekst_sciezki(&log_plik)));
-    stan_u.insert("wlaczony".to_owned(), Value::Bool(true));
-    zapisz_stan_uslugi(u, &Value::Object(stan_u)).map_err(|_| {
-        BladInstalacji::nowy(
-            "start_serwera",
-            "Nie udało się zapisać stanu usługi modelu.",
-            "Could not save the model service state.",
-        )
-    })?;
-    let logi = u.stan.join("logs");
-    fs::create_dir_all(&logi).map_err(|_| {
-        BladInstalacji::nowy(
-            "start_serwera",
-            "Nie udało się utworzyć katalogu dziennika serwera.",
-            "Could not create the server log directory.",
-        )
-    })?;
-    let cel_logu = if silnik == "mlx" {
-        log_plik.clone()
-    } else if argv.iter().any(|a| a == "--log-file") {
-        logi.join("llama-server.err.log")
-    } else {
-        logi.join("llama-server.log")
-    };
-    let plik_logu = fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&cel_logu)
-        .map_err(|e| {
-            BladInstalacji::nowy(
-                "start_serwera",
-                &format!("Nie udało się otworzyć dziennika serwera: {e}"),
-                &format!("Could not open the server log: {e}"),
-            )
-        })?;
-    let plik_bledow = plik_logu.try_clone().map_err(|e| {
-        BladInstalacji::nowy(
-            "start_serwera",
-            &format!("Nie udało się otworzyć dziennika serwera: {e}"),
-            &format!("Could not open the server log: {e}"),
-        )
-    })?;
-    let mut cmd = Command::new(&argv[0]);
-    cmd.args(&argv[1..]);
-    cmd.current_dir(&katalog);
-    cmd.stdin(Stdio::null());
-    cmd.stdout(Stdio::from(plik_logu));
-    cmd.stderr(Stdio::from(plik_bledow));
-    if silnik == "mlx" {
-        let hf = u.cache.join("hf");
-        let _ = fs::create_dir_all(hf.join("hub"));
-        cmd.env("HF_HOME", &hf);
-        cmd.env("HF_HUB_OFFLINE", "1");
-        cmd.env("PYTHONUNBUFFERED", "1");
-    } else if cfg!(target_os = "linux") {
-        let mut ld = katalog.to_string_lossy().into_owned();
-        if let Ok(stare) = std::env::var("LD_LIBRARY_PATH")
-            && !stare.is_empty()
-        {
-            ld.push(':');
-            ld.push_str(&stare);
-        }
-        cmd.env("LD_LIBRARY_PATH", ld);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(przenosne::flagi_tla());
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        cmd.process_group(0);
-    }
-    let nazwa_s = if silnik == "mlx" { "mlx_lm" } else { "llama-server" };
-    let mut dziecko = cmd.spawn().map_err(|e| {
-        BladInstalacji::nowy(
-            "start_serwera",
-            &format!("Nie udało się uruchomić {nazwa_s}: {e}"),
-            &format!("Could not start {nazwa_s}: {e}"),
-        )
-    })?;
-    let deadline = Instant::now() + Duration::from_secs(90);
-    let pierwszy_model;
-    loop {
-        if Instant::now() >= deadline {
-            let _ = dziecko.kill();
-            let _ = dziecko.wait();
-            return Err(BladInstalacji::nowy(
-                "serwer_timeout",
-                &format!("llama-server nie odpowiedział pod {adres} w 90 s. Model może się jeszcze wczytywać."),
-                &format!("llama-server did not respond at {adres} within 90 s. The model may still be loading."),
-            ));
-        }
-        if let Ok(Some(status)) = dziecko.try_wait() {
-            let kod = proces::kod(status);
-            return Err(BladInstalacji::nowy(
-                "serwer_padl",
-                &format!("llama-server zamknął się podczas startu (kod {kod}). Sprawdź dziennik llama-server.log."),
-                &format!("llama-server exited during startup (code {kod}). Check llama-server.log."),
-            ));
-        }
-        match sprawdz_http(client.clone(), adres.clone(), String::new(), 2.0).await {
-            Ok(lista) if !lista.is_empty() => {
-                pierwszy_model = lista.keys().next().cloned().unwrap_or_default();
-                break;
+async fn uruchom_zainstalowany(u: Uklad) -> Result<Value, BladInstalacji> {
+    let wynik = tokio::task::spawn_blocking(move || jarvo_local_ai::uruchom_zainstalowany(&u)).await;
+    wynik
+        .map_err(|e| BladL::Zewnetrzny(e.to_string()))
+        .flatten()
+        .map_err(|e| match e {
+            BladL::Instalacji(b) => BladInstalacji::nowy(&b.kod, &b.pl, &b.en),
+            BladL::Rdzen(b) => {
+                BladInstalacji::nowy("start_serwera", &b.to_string(), "Could not start the model server.")
             }
-            _ => {}
-        }
-        tokio::time::sleep(Duration::from_secs(1)).await;
-    }
-    let wynik_prob =
-        sprawdz_odpowiedz_serwera(client, &adres, &pierwszy_model, LIMIT_PROBY_ODPOWIEDZI_S, max_tok).await;
-    if wynik_prob.is_err() {
-        let _ = dziecko.kill();
-        let _ = dziecko.wait();
-    }
-    wynik_prob?;
-    let mut out = Map::new();
-    out.insert("ok".to_owned(), Value::Bool(true));
-    out.insert("juz_dzialal".to_owned(), Value::Bool(false));
-    out.insert("adres".to_owned(), Value::String(adres));
-    out.insert("silnik".to_owned(), Value::String(silnik));
-    out.insert("model".to_owned(), Value::String(nazwa));
-    out.insert("usluga".to_owned(), Value::String("proces".to_owned()));
-    Ok(Value::Object(out))
+            BladL::Zewnetrzny(t) => BladInstalacji::nowy("start_serwera", &t, "Could not start the model server."),
+            BladL::Przerwane => BladInstalacji::nowy(
+                "start_serwera",
+                "Przerwano start modelu.",
+                "Model start was interrupted.",
+            ),
+        })
 }
 
 fn parsuj_gotowe(tekst: &str) -> (String, String, String) {
@@ -7898,7 +7694,7 @@ async fn lokalne_uruchom(State(stan): State<Arc<Stan>>, req: Request) -> Respons
     let Some(u) = uklad_instalacji() else {
         return (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response();
     };
-    match uruchom_zainstalowany(&stan.http, &u).await {
+    match uruchom_zainstalowany(u).await {
         Ok(v) => {
             let mut cache = stan.serwery_cache.lock().unwrap_or_else(|e| e.into_inner());
             *cache = None;
