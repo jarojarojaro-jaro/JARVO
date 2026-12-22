@@ -330,11 +330,21 @@ pub type Zmienne = HashMap<String, Option<String>>;
 // ------------------------------------------------------------------------------------------------ znaki i liczby
 
 pub fn glob_znak(c: char) -> Option<char> {
-    GLOB.iter().find(|(a, _)| *a == c).map(|(_, b)| *b)
+    for &(a, b) in GLOB.iter() {
+        if a == c {
+            return Some(b);
+        }
+    }
+    None
 }
 
 pub fn odglob_znak(c: char) -> Option<char> {
-    ODGLOB.iter().find(|(a, _)| *a == c).map(|(_, b)| *b)
+    for &(a, b) in ODGLOB.iter() {
+        if a == c {
+            return Some(b);
+        }
+    }
+    None
 }
 
 const ND_ZERA: [u32; 71] = [
@@ -665,7 +675,7 @@ impl Rozbieracz {
                 } else {
                     linia.as_str()
                 };
-                if porownywana == spec.ogr {
+                if porownywana == spec.ogr.as_str() {
                     break;
                 }
                 if !spec.cytowany && (linia.contains("$(") || linia.contains('`')) {
@@ -674,7 +684,7 @@ impl Rozbieracz {
                 let zapisywana = if spec.bez_tabow {
                     linia.trim_start_matches('\t').to_string()
                 } else {
-                    linia
+                    linia.clone()
                 };
                 linie.push(zapisywana);
             }
@@ -788,10 +798,13 @@ impl Rozbieracz {
                 continue;
             }
             if c == '<' || c == '>' || c == '&' {
-                let op = PRZEKIEROWANIA
-                    .iter()
-                    .find(|o| zaczyna(&self.tekst, i, o))
-                    .copied();
+                let mut op: Option<&'static str> = None;
+                for &o in PRZEKIEROWANIA.iter() {
+                    if zaczyna(&self.tekst, i, o) {
+                        op = Some(o);
+                        break;
+                    }
+                }
                 if let Some(op) = op {
                     let deskryptor = self.w_slowie
                         && self.czesci.len() == 1
@@ -811,10 +824,13 @@ impl Rozbieracz {
                     continue;
                 }
             }
-            let sep = SEPARATORY
-                .iter()
-                .find(|s| zaczyna(&self.tekst, i, s))
-                .copied();
+            let mut sep: Option<&'static str> = None;
+            for &s in SEPARATORY.iter() {
+                if zaczyna(&self.tekst, i, s) {
+                    sep = Some(s);
+                    break;
+                }
+            }
             if let Some(sep) = sep {
                 if sep == "(" || sep == ")" {
                     self.zlozone = true;
@@ -1224,18 +1240,18 @@ fn pierwsza_klamra_znaki(znaki: &[char]) -> Option<(usize, usize, Vec<String>)> 
             }
             if let Some((a, b, krok)) = parsuj_sekwencje_liczbowa(&srodek) {
                 let prog = krok.mul_small((MAX_WARIANTOW as u32) + 1);
-                let diff = if a.cmp(&b) >= 0 {
+                let diff = if a.cmp(&b) != Ordering::Less {
                     a.sub_signed(&b)
                 } else {
                     b.sub_signed(&a)
                 };
-                if diff.cmp(&prog) >= 0 {
+                if diff.cmp(&prog) != Ordering::Less {
                     return None;
                 }
                 let mut wynik = Vec::new();
-                if a.cmp(&b) <= 0 {
+                if a.cmp(&b) != Ordering::Greater {
                     let mut v = a.clone();
-                    while v.cmp(&b) <= 0 {
+                    while v.cmp(&b) != Ordering::Greater {
                         wynik.push(v.to_decimal());
                         v = v.add_signed(&krok);
                         if wynik.len() > MAX_WARIANTOW + 1 {
@@ -1244,7 +1260,7 @@ fn pierwsza_klamra_znaki(znaki: &[char]) -> Option<(usize, usize, Vec<String>)> 
                     }
                 } else {
                     let mut v = a.clone();
-                    while v.cmp(&b) >= 0 {
+                    while v.cmp(&b) != Ordering::Less {
                         wynik.push(v.to_decimal());
                         v = v.sub_signed(&krok);
                         if wynik.len() > MAX_WARIANTOW + 1 {
@@ -1287,7 +1303,8 @@ static BEZ_ZMIENNYCH_KLAMER: LazyLock<Regex> =
 fn klamry_znaki(t: &[char], glebokosc: usize) -> Option<Vec<String>> {
     let ma_klamre = t.iter().any(|&c| c == '{' || c == '}');
     if !ma_klamre {
-        return Some(vec![t.iter().collect()]);
+        let tekst: String = t.iter().collect();
+        return Some(vec![tekst]);
     }
     if glebokosc > 8 {
         return None;
@@ -1349,7 +1366,7 @@ pub fn rozwin(slowo: &Slowo, zmienne: &Zmienne, dom: &str) -> Option<Vec<String>
                 if glowa == "~" {
                     tekst = format!("{}{}", dom_powloki(dom), reszta);
                 } else if pelne_dopasowanie_nazwy_zm(&glowa[1..]) {
-                    let rozw = system::rozwin_dom_os(OsStr::new(&glowa))
+                    let rozw = system::rozwin_dom_os(OsStr::new(glowa.as_str()))
                         .to_string_lossy()
                         .into_owned();
                     if rozw == glowa {
@@ -1613,7 +1630,7 @@ fn fnmatch_tokeny(name: &[char], tokens: &[TokenGlob]) -> bool {
             return false;
         }
     }
-    while ti < tokens.len() && matches!(tokens[ti], TokenGlob::Star) {
+    while ti < tokens.len() && matches!(&tokens[ti], TokenGlob::Star) {
         ti += 1;
     }
     ti == tokens.len()
@@ -1671,10 +1688,11 @@ fn glob0(dirname: &str, basename: &str) -> Vec<String> {
 fn process_dir(
     dirname: &str,
     basename: &str,
+    dironly: bool,
     emit: &mut dyn FnMut(String) -> bool,
 ) -> bool {
     let names = if ma_magic(basename) {
-        glob1(dirname, basename, false)
+        glob1(dirname, basename, dironly)
     } else {
         glob0(dirname, basename)
     };
@@ -1707,10 +1725,11 @@ fn iglob_emit(pathname: &str, dironly: bool, emit: &mut dyn FnMut(String) -> boo
         return true;
     }
     if dirname != pathname && ma_magic(&dirname) {
-        let mut proces = |d: String| -> bool { process_dir(&d, &basename, &mut *emit) };
+        let mut proces =
+            |d: String| -> bool { process_dir(&d, &basename, dironly, &mut *emit) };
         iglob_emit(&dirname, true, &mut proces)
     } else {
-        process_dir(&dirname, &basename, emit)
+        process_dir(&dirname, &basename, dironly, emit)
     }
 }
 
@@ -1807,13 +1826,13 @@ pub fn sciezki_celu(tekst: &str, cwd: Option<&str>, dom: &str) -> Option<Vec<Str
         }
     }
     let wzor = z_msys(&wzor_raw);
-    let wzor = if !system::isabs(OsStr::new(&wzor)) {
+    let wzor = if !system::isabs(OsStr::new(wzor.as_str())) {
         let cwd_str = cwd?;
         if cwd_str.is_empty() {
             return None;
         }
         let cwd_z = z_msys(cwd_str);
-        system::join(OsStr::new(&cwd_z), OsStr::new(&wzor))
+        system::join(OsStr::new(cwd_z.as_str()), OsStr::new(wzor.as_str()))
             .to_string_lossy()
             .into_owned()
     } else {
@@ -1824,7 +1843,7 @@ pub fn sciezki_celu(tekst: &str, cwd: Option<&str>, dom: &str) -> Option<Vec<Str
         if t.contains('\0') {
             return None;
         }
-        match system::realpath(OsStr::new(&t)) {
+        match system::realpath(OsStr::new(t.as_str())) {
             Ok(p) => wynik.push(p.to_string_lossy().into_owned()),
             Err(_) => return None,
         }
@@ -1916,4 +1935,915 @@ pub fn opcje(
         }
     }
     (pozycyjne, wartosci, nieznane)
+}
+
+// ------------------------------------------------------------------------------------------------ powłoka: klasyfikacja
+
+fn czy_flag_p(t: &str) -> bool {
+    let znaki: Vec<char> = t.chars().collect();
+    znaki.len() >= 2
+        && znaki[0] == '-'
+        && znaki[1..].iter().all(|c| c.is_ascii_lowercase())
+        && znaki[1..].contains(&'p')
+}
+
+fn czy_dysk(t: &str) -> bool {
+    let z: Vec<char> = t.chars().collect();
+    (z.len() == 2 && z[0].is_ascii_alphabetic() && z[1] == ':')
+        || (z.len() == 3
+            && z[0].is_ascii_alphabetic()
+            && z[1] == ':'
+            && (z[2] == '/' || z[2] == '\\'))
+}
+
+fn czy_set_a(t: &str) -> bool {
+    let z: Vec<char> = t.chars().collect();
+    z.len() >= 2
+        && z[0] == '-'
+        && z[1..].iter().all(|c| c.is_ascii_alphabetic())
+        && z[1..].contains(&'a')
+}
+
+fn zakazane_opcje(prog: &str) -> Option<(&'static str, &'static [&'static str])> {
+    for &(p, litery, dlugie) in ODCZYT_ZAKAZANE_OPCJE.iter() {
+        if p == prog {
+            return Some((litery, dlugie));
+        }
+    }
+    None
+}
+
+fn sed_do_ogranicznika(s: &[char], mut i: usize, d: char) -> Option<usize> {
+    while i < s.len() {
+        if s[i] == '\\' {
+            i += 2;
+            continue;
+        }
+        if s[i] == d {
+            return Some(i);
+        }
+        if s[i] == '\n' {
+            return None;
+        }
+        i += 1;
+    }
+    None
+}
+
+fn sed_spacje(s: &[char], mut i: usize) -> usize {
+    let n = s.len();
+    while i < n && (s[i] == ' ' || s[i] == '\t') {
+        i += 1;
+    }
+    i
+}
+
+fn sed_adres(s: &[char], mut i: usize) -> Option<usize> {
+    let n = s.len();
+    i = sed_spacje(s, i);
+    if i < n && py_isdigit(s[i]) {
+        while i < n && py_isdigit(s[i]) {
+            i += 1;
+        }
+        if i < n && s[i] == '~' {
+            i += 1;
+            while i < n && py_isdigit(s[i]) {
+                i += 1;
+            }
+        }
+    } else if i < n && s[i] == '$' {
+        i += 1;
+    } else if i < n && s[i] == '/' {
+        let j = sed_do_ogranicznika(s, i + 1, '/')?;
+        i = j + 1;
+        while i < n && (s[i] == 'I' || s[i] == 'M') {
+            i += 1;
+        }
+    }
+    Some(i)
+}
+
+pub fn sed_bezpieczny(skrypt: &str) -> bool {
+    let s: Vec<char> = skrypt.chars().collect();
+    let n = s.len();
+    let mut i = 0usize;
+    loop {
+        while i < n && matches!(s[i], ' ' | '\t' | ';' | '\n') {
+            i += 1;
+        }
+        if i >= n {
+            return true;
+        }
+        i = match sed_adres(&s, i) {
+            Some(v) => v,
+            None => return false,
+        };
+        i = sed_spacje(&s, i);
+        if i < n && s[i] == ',' {
+            i = match sed_adres(&s, i + 1) {
+                Some(v) => v,
+                None => return false,
+            };
+        }
+        i = sed_spacje(&s, i);
+        if i < n && s[i] == '!' {
+            i = sed_spacje(&s, i + 1);
+        }
+        if i >= n {
+            return false;
+        }
+        let c = s[i];
+        if "pd=lnNPDgGhHxzF".contains(c) {
+            i += 1;
+        } else if c == 'q' || c == 'Q' {
+            i += 1;
+            while i < n && py_isdigit(s[i]) {
+                i += 1;
+            }
+        } else if c == 's' || c == 'y' {
+            if i + 1 >= n {
+                return false;
+            }
+            let d = s[i + 1];
+            if d == '\\' || d == '\n' || d == ' ' || py_isalnum(d) {
+                return false;
+            }
+            let j = sed_do_ogranicznika(&s, i + 2, d);
+            let k = match j {
+                Some(j) => sed_do_ogranicznika(&s, j + 1, d),
+                None => None,
+            };
+            let Some(k) = k else {
+                return false;
+            };
+            i = k + 1;
+            if c == 's' {
+                while i < n && "gGiIpPmM0123456789".contains(s[i]) {
+                    i += 1;
+                }
+            }
+        } else {
+            return false;
+        }
+        i = sed_spacje(&s, i);
+        if i < n && s[i] != ';' && s[i] != '\n' {
+            return false;
+        }
+    }
+}
+
+pub fn plikowe(prog: &str, argi: &[Arg]) -> (Vec<Arg>, bool) {
+    let (krotkie, dlugie): (&str, &[&str]) = match prog {
+        "mkdir" => ("m", &["--mode"]),
+        "touch" => ("dtr", &["--date", "--reference", "--time"]),
+        "cp" => ("tS", &["--target-directory", "--suffix"]),
+        "mv" => ("tS", &["--target-directory", "--suffix"]),
+        "rm" => ("", &[]),
+        "rmdir" => ("", &[]),
+        "tee" => ("", &[]),
+        _ => ("", &[]),
+    };
+    let (poz, wart, nieznane) = opcje(argi, krotkie, dlugie);
+    let mut katalog: Vec<Arg> = Vec::new();
+    if let Some(v) = wart.get("t") {
+        katalog.extend(v.iter().cloned());
+    }
+    if let Some(v) = wart.get("--target-directory") {
+        katalog.extend(v.iter().cloned());
+    }
+    let cele = if prog == "cp" {
+        if !katalog.is_empty() || poz.len() >= 2 {
+            if !katalog.is_empty() {
+                katalog
+            } else {
+                poz[poz.len() - 1..].to_vec()
+            }
+        } else {
+            Vec::new()
+        }
+    } else if prog == "mv" {
+        if !katalog.is_empty() || poz.len() >= 2 {
+            let mut wynik = poz;
+            wynik.extend(katalog);
+            wynik
+        } else {
+            Vec::new()
+        }
+    } else if prog == "rmdir"
+        && argi.iter().any(|a| {
+            let p = a.plaski().unwrap_or_default();
+            p == "--parents" || czy_flag_p(&p)
+        })
+    {
+        let mut wynik = Vec::new();
+        for a in &poz {
+            let Some(t0) = a.tekst.as_ref() else {
+                wynik.push(a.clone());
+                continue;
+            };
+            if t0.chars().any(|c| odglob_znak(c).is_some()) {
+                wynik.push(a.clone());
+                continue;
+            }
+            let mut t = t0.clone();
+            while !t.is_empty() && t != "/" && t != "." && t != "\\" && !czy_dysk(&t) {
+                wynik.push(Arg {
+                    tekst: Some(t.clone()),
+                    pokaz: a.pokaz.clone(),
+                });
+                let bez = t.trim_end_matches(|c| c == '/' || c == '\\');
+                let nowy = system::dirname(OsStr::new(bez))
+                    .to_string_lossy()
+                    .into_owned();
+                if nowy == t {
+                    break;
+                }
+                t = nowy;
+            }
+        }
+        wynik
+    } else {
+        poz
+    };
+    (cele, nieznane)
+}
+
+pub fn sed(argi: &[Arg]) -> (&'static str, Vec<Arg>, bool) {
+    let mut w_miejscu = false;
+    let mut skrypty: Vec<Option<String>> = Vec::new();
+    let mut z_pliku = false;
+    let mut nieznane = false;
+    let mut pozycyjne: Vec<Arg> = Vec::new();
+    let mut po_kreskach = false;
+    let mut i = 0usize;
+    while i < argi.len() {
+        let arg = &argi[i];
+        let t = arg.plaski();
+        i += 1;
+        let Some(t) = t else {
+            pozycyjne.push(arg.clone());
+            nieznane = true;
+            continue;
+        };
+        if po_kreskach || t == "-" || !t.starts_with('-') {
+            pozycyjne.push(arg.clone());
+            continue;
+        }
+        if t == "--" {
+            po_kreskach = true;
+            continue;
+        }
+        if t.starts_with("--") {
+            let (nazwa, rowna, wart) = match t.split_once('=') {
+                Some((n, w)) => (n, true, Some(w)),
+                None => (t.as_str(), false, None),
+            };
+            if nazwa == "--in-place" {
+                w_miejscu = true;
+            } else if nazwa == "--expression" || nazwa == "--file" || nazwa == "--line-length" {
+                let tresc: Option<String> = if rowna {
+                    Some(wart.unwrap_or("").to_string())
+                } else {
+                    let v = argi.get(i).and_then(|a| a.plaski());
+                    i += 1;
+                    v
+                };
+                if nazwa == "--expression" {
+                    skrypty.push(tresc);
+                } else if nazwa == "--file" {
+                    z_pliku = true;
+                }
+            }
+            continue;
+        }
+        let t_znaki: Vec<char> = t.chars().collect();
+        let mut j = 1usize;
+        while j < t_znaki.len() {
+            let litera = t_znaki[j];
+            if litera == 'i' {
+                w_miejscu = true;
+                break;
+            }
+            if litera == 'e' || litera == 'f' || litera == 'l' {
+                let reszta: String = t_znaki[j + 1..].iter().collect();
+                let tresc = if !reszta.is_empty() {
+                    Some(reszta)
+                } else {
+                    let v = argi.get(i).and_then(|a| a.plaski());
+                    i += 1;
+                    v
+                };
+                if litera == 'e' {
+                    skrypty.push(tresc);
+                } else if litera == 'f' {
+                    z_pliku = true;
+                }
+                break;
+            }
+            j += 1;
+        }
+    }
+    if skrypty.is_empty() && !z_pliku && !pozycyjne.is_empty() {
+        let pierwszy = pozycyjne.remove(0);
+        skrypty.push(pierwszy.plaski());
+    }
+    let bezpieczny = !z_pliku
+        && skrypty.iter().all(|s| match s {
+            Some(t) => sed_bezpieczny(t),
+            None => false,
+        });
+    if w_miejscu {
+        (
+            if bezpieczny { "plikowe" } else { "inne" },
+            pozycyjne,
+            nieznane,
+        )
+    } else {
+        (
+            if bezpieczny { "odczyt" } else { "inne" },
+            Vec::new(),
+            nieznane,
+        )
+    }
+}
+
+pub fn git_odczyt(teksty: &[Option<String>]) -> bool {
+    let mut i = 0usize;
+    while i < teksty.len() && teksty[i].as_deref().unwrap_or("").starts_with('-') {
+        let o = teksty[i].as_deref().unwrap_or("");
+        if o == "-C" {
+            i += 2;
+            continue;
+        }
+        if matches!(
+            o,
+            "--no-pager" | "-P" | "--no-optional-locks" | "--version" | "--help"
+        ) {
+            i += 1;
+            continue;
+        }
+        return false;
+    }
+    if i >= teksty.len() {
+        return true;
+    }
+    let Some(sub) = teksty[i].as_deref() else {
+        return false;
+    };
+    let reszta = &teksty[i + 1..];
+    if reszta.iter().any(|r| match r {
+        None => true,
+        Some(s) => ["--output", "-O", "--open-files-in-pager", "--ext-diff"]
+            .iter()
+            .any(|p| s.starts_with(*p)),
+    }) {
+        return false;
+    }
+    if GIT_ODCZYT.contains(&sub) {
+        return true;
+    }
+    match sub {
+        "branch" => reszta.iter().all(|r| {
+            let s = r.as_deref().unwrap_or("");
+            GIT_BRANCH_ODCZYT.contains(&s)
+                || [
+                    "--contains",
+                    "--merged",
+                    "--no-merged",
+                    "--format",
+                    "--sort",
+                    "--points-at",
+                ]
+                .iter()
+                .any(|p| s.starts_with(*p))
+        }),
+        "remote" => {
+            reszta.is_empty()
+                || reszta
+                    .iter()
+                    .all(|r| matches!(r.as_deref(), Some("-v") | Some("--verbose")))
+                || matches!(
+                    reszta.first().and_then(|r| r.as_deref()),
+                    Some("show") | Some("get-url")
+                )
+        }
+        "tag" => {
+            reszta.is_empty()
+                || matches!(
+                    reszta.first().and_then(|r| r.as_deref()),
+                    Some("-l") | Some("--list") | Some("-n")
+                )
+        }
+        "config" => reszta.iter().any(|r| {
+            matches!(
+                r.as_deref(),
+                Some("--get")
+                    | Some("--get-all")
+                    | Some("--get-regexp")
+                    | Some("--list")
+                    | Some("-l")
+                    | Some("--get-urlmatch")
+            )
+        }),
+        "stash" => {
+            !reszta.is_empty()
+                && matches!(
+                    reszta.first().and_then(|r| r.as_deref()),
+                    Some("list") | Some("show")
+                )
+        }
+        "worktree" => {
+            !reszta.is_empty()
+                && reszta.first().and_then(|r| r.as_deref()) == Some("list")
+        }
+        "reflog" => {
+            reszta.is_empty()
+                || reszta.first().and_then(|r| r.as_deref()) == Some("show")
+        }
+        _ => false,
+    }
+}
+
+pub fn klasyfikuj(prog: &str, goly: bool, argi: &[Arg]) -> (&'static str, Vec<Arg>, bool) {
+    let teksty: Vec<Option<String>> = argi.iter().map(|a| a.plaski()).collect();
+    if !goly {
+        return ("inne", Vec::new(), false);
+    }
+    if prog == "cd" || prog == "pushd" || prog == "popd" {
+        return ("cd", Vec::new(), false);
+    }
+    if STAN_POWLOKI.contains(&prog) {
+        return ("stan", Vec::new(), false);
+    }
+    if prog == "command" {
+        let odczyt = teksty
+            .first()
+            .is_some_and(|t| matches!(t.as_deref(), Some("-v") | Some("-V")));
+        return (
+            if odczyt { "odczyt" } else { "inne" },
+            Vec::new(),
+            false,
+        );
+    }
+    if prog == "env" {
+        return (
+            if argi.is_empty() { "odczyt" } else { "inne" },
+            Vec::new(),
+            false,
+        );
+    }
+    if teksty.len() == 1
+        && teksty[0]
+            .as_deref()
+            .is_some_and(|t| WERSJA.contains(&t))
+    {
+        return ("odczyt", Vec::new(), false);
+    }
+    if prog == "git" {
+        return (
+            if git_odczyt(&teksty) { "odczyt" } else { "inne" },
+            Vec::new(),
+            false,
+        );
+    }
+    if prog == "find" {
+        let zapis = teksty.iter().any(|t| {
+            t.is_none() || t.as_deref().is_some_and(|s| FIND_ZAPIS.contains(&s))
+        });
+        return (
+            if zapis { "inne" } else { "odczyt" },
+            Vec::new(),
+            false,
+        );
+    }
+    if prog == "rg" {
+        let inne = teksty
+            .iter()
+            .any(|t| t.is_none() || t.as_deref().is_some_and(|s| s.starts_with("--pre")));
+        return (
+            if inne { "inne" } else { "odczyt" },
+            Vec::new(),
+            false,
+        );
+    }
+    if prog == "sort" {
+        if teksty.iter().any(|t| {
+            t.is_none()
+                || t.as_deref()
+                    .is_some_and(|s| s.starts_with("--compress-program"))
+        }) {
+            return ("inne", Vec::new(), false);
+        }
+        let (_poz, wart, niez) = opcje(
+            argi,
+            "otkSTy",
+            &[
+                "--output",
+                "--key",
+                "--buffer-size",
+                "--temporary-directory",
+                "--field-separator",
+                "--parallel",
+                "--files0-from",
+                "--batch-size",
+            ],
+        );
+        let mut cele = Vec::new();
+        if let Some(v) = wart.get("o") {
+            cele.extend(v.iter().cloned());
+        }
+        if let Some(v) = wart.get("--output") {
+            cele.extend(v.iter().cloned());
+        }
+        return (
+            if !cele.is_empty() { "zapis" } else { "odczyt" },
+            cele,
+            niez,
+        );
+    }
+    if prog == "uniq" {
+        let (poz, _wart, niez) = opcje(
+            argi,
+            "fsw",
+            &[
+                "--skip-fields",
+                "--skip-chars",
+                "--check-chars",
+                "--group",
+                "--all-repeated",
+            ],
+        );
+        let zapis = poz.len() >= 2;
+        let cele = if zapis {
+            vec![poz[1].clone()]
+        } else {
+            Vec::new()
+        };
+        return (
+            if zapis { "zapis" } else { "odczyt" },
+            cele,
+            niez,
+        );
+    }
+    if prog == "date" {
+        let inne = teksty.iter().any(|t| {
+            t.is_none()
+                || t.as_deref()
+                    .is_some_and(|s| s == "-s" || s.starts_with("--set"))
+        });
+        return (
+            if inne { "inne" } else { "odczyt" },
+            Vec::new(),
+            false,
+        );
+    }
+    if prog == "hostname" {
+        let inne = teksty
+            .iter()
+            .any(|t| t.is_none() || t.as_deref().is_some_and(|s| !s.starts_with('-')));
+        return (
+            if inne { "inne" } else { "odczyt" },
+            Vec::new(),
+            false,
+        );
+    }
+    if prog == "sed" {
+        return sed(argi);
+    }
+    if PLIKOWE.contains(&prog) {
+        let (cele, niez) = plikowe(prog, argi);
+        return (
+            if !cele.is_empty() || niez {
+                "plikowe"
+            } else {
+                "odczyt"
+            },
+            cele,
+            niez,
+        );
+    }
+    if ODCZYT.contains(&prog) {
+        if let Some((litery, dlugie)) = zakazane_opcje(prog) {
+            for t in &teksty {
+                let zle = match t {
+                    None => true,
+                    Some(s) => {
+                        dlugie.iter().any(|p| s.starts_with(*p))
+                            || (s.starts_with('-')
+                                && !s.starts_with("--")
+                                && s[1..].chars().any(|c| litery.contains(c)))
+                    }
+                };
+                if zle {
+                    return ("inne", Vec::new(), false);
+                }
+            }
+        }
+        return ("odczyt", Vec::new(), false);
+    }
+    ("inne", Vec::new(), false)
+}
+
+pub fn jedno_slowo(slowo: &Slowo, wartosci: &[&str]) -> bool {
+    slowo.czesci.len() == 1
+        && slowo.czesci[0].0 == 'u'
+        && wartosci.contains(&slowo.czesci[0].1.as_str())
+}
+
+// ------------------------------------------------------------------------------------------------ powłoka: analiza terminala
+
+struct Przypisanie {
+    nazwa: String,
+    koniec: usize,
+    plus: bool,
+}
+
+fn przypisanie(s: &str) -> Option<Przypisanie> {
+    let bytes = s.as_bytes();
+    if bytes.is_empty() {
+        return None;
+    }
+    let first = bytes[0];
+    if !(first.is_ascii_alphabetic() || first == b'_') {
+        return None;
+    }
+    let mut i = 1usize;
+    while i < bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_') {
+        i += 1;
+    }
+    let nazwa = s[..i].to_string();
+    let mut plus = false;
+    if i < bytes.len() && bytes[i] == b'+' {
+        plus = true;
+        i += 1;
+    }
+    if i >= bytes.len() || bytes[i] != b'=' {
+        return None;
+    }
+    i += 1;
+    Some(Przypisanie {
+        nazwa,
+        koniec: i,
+        plus,
+    })
+}
+
+pub fn analizuj_terminal(
+    polecenie: &str,
+    cwd0: Option<&str>,
+    dom: &str,
+    kasowania: Option<&mut Vec<Kasowanie>>,
+    glebokosc: usize,
+) -> Analiza {
+    let mut a = Analiza::default();
+    let mut kasowania = kasowania;
+    if polecenie.chars().count() > MAX_POLECENIA {
+        a.nieznane = true;
+        a.tylko_odczyt = false;
+        if let Some(k) = kasowania.as_mut() {
+            kasowanie::kasowanie_nierozebrane(
+                polecenie,
+                "polecenie za długie, żeby je rozebrać",
+                &mut **k,
+            );
+        }
+        return a;
+    }
+    let (polecenia, zlozone) = match rozbierz(polecenie) {
+        Ok(v) => v,
+        Err(e) => {
+            a.nieznane = true;
+            a.tylko_odczyt = false;
+            if let Some(k) = kasowania.as_mut() {
+                let powod = format!("polecenia nie da się rozebrać ({e})");
+                kasowanie::kasowanie_nierozebrane(polecenie, &powod, &mut **k);
+            }
+            return a;
+        }
+    };
+    a.nieznane = zlozone;
+    let mut cwd: Option<String> = cwd0.map(|s| s.to_string());
+    let mut zmienne: Zmienne = HashMap::new();
+    zmienne.insert("PWD".to_string(), cwd0.map(|s| s.to_string()));
+    let mut w_potoku = false;
+    for p in polecenia {
+        if let Some(k) = kasowania.as_mut() {
+            kasowanie::kasowania_podstawien(&p, cwd.as_deref(), dom, &mut **k, glebokosc);
+        }
+        let mut slowa: Vec<Slowo> = p.slowa.clone();
+        let mut przypisania: Vec<Slowo> = Vec::new();
+        while !slowa.is_empty() {
+            if slowa[0].czesci.is_empty() {
+                break;
+            }
+            if slowa[0].czesci[0].0 == 'u' && przypisanie(&slowa[0].czesci[0].1).is_some() {
+                przypisania.push(slowa.remove(0));
+            } else {
+                break;
+            }
+        }
+        for s in &przypisania {
+            if let Some(przyp) = przypisanie(&s.czesci[0].1) {
+                if ZMIENNE_GROZNE.is_match(&przyp.nazwa) {
+                    a.nieznane = true;
+                }
+            }
+        }
+        const KLAMRY_SLOWA: [&str; 2] = ["{", "}"];
+        while !slowa.is_empty()
+            && (jedno_slowo(&slowa[0], KLUCZOWE) || jedno_slowo(&slowa[0], &KLAMRY_SLOWA))
+        {
+            if !jedno_slowo(&slowa[0], &KLAMRY_SLOWA) {
+                a.nieznane = true;
+            }
+            if jedno_slowo(&slowa[0], NAGLOWKI) {
+                slowa.clear();
+                break;
+            }
+            slowa.remove(0);
+        }
+        let mut cele: Vec<Arg> = Vec::new();
+        let mut rodzaj: &'static str = "pusty";
+        if slowa.is_empty() {
+            for s in &przypisania {
+                let surowy = &s.czesci[0].1;
+                if let Some(przyp) = przypisanie(surowy) {
+                    let mut czesci: Vec<(char, String)> =
+                        vec![('u', surowy[przyp.koniec..].to_string())];
+                    if s.czesci.len() > 1 {
+                        czesci.extend(s.czesci[1..].iter().cloned());
+                    }
+                    let wartosc = if przyp.plus {
+                        None
+                    } else {
+                        plaski(&Slowo { czesci }, &zmienne, dom)
+                    };
+                    zmienne.insert(przyp.nazwa, wartosc);
+                }
+            }
+        } else {
+            let nazwa = plaski(&slowa[0], &zmienne, dom);
+            if nazwa.is_none() {
+                rodzaj = "inne";
+                let surowe = slowa[0].surowe();
+                a.inne.push(przyciagnij_znaki(&maskuj(&surowe), 40));
+                a.nieznane = true;
+            } else {
+                let nazwa = nazwa.unwrap();
+                let goly = !(nazwa.contains('/') || nazwa.contains('\\'));
+                let prog_raw = nazwa
+                    .rsplit(|c| c == '/' || c == '\\')
+                    .next()
+                    .unwrap_or("");
+                let mut prog = prog_raw.to_lowercase();
+                for rozsz in [".exe", ".cmd", ".bat", ".com"] {
+                    if prog.ends_with(rozsz) && prog.len() > rozsz.len() {
+                        let nowa_len = prog.len() - rozsz.len();
+                        prog.truncate(nowa_len);
+                    }
+                }
+                let argi: Vec<Arg> = slowa[1..]
+                    .iter()
+                    .flat_map(|s| argumenty(s, &zmienne, dom))
+                    .collect();
+                let (nowy_rodzaj, nowe_cele, niez) = klasyfikuj(&prog, goly, &argi);
+                rodzaj = nowy_rodzaj;
+                cele = nowe_cele;
+                if let Some(k) = kasowania.as_mut() {
+                    kasowanie::kasowania_polecenia(
+                        prog.as_str(),
+                        &argi,
+                        &p,
+                        cwd.as_deref(),
+                        dom,
+                        &mut **k,
+                        glebokosc,
+                    );
+                }
+                a.nieznane = a.nieznane || niez;
+                if rodzaj == "inne" {
+                    a.inne.push(przyciagnij_znaki(&maskuj(&prog), 40));
+                } else if rodzaj == "stan" {
+                    for x in &argi {
+                        let Some(t) = x.plaski() else {
+                            a.nieznane = true;
+                            continue;
+                        };
+                        let m = przypisanie(&t);
+                        let nazwa_zm: String = if let Some(mm) = &m {
+                            mm.nazwa.clone()
+                        } else if matches!(
+                            prog.as_str(),
+                            "unset" | "export" | "declare" | "typeset" | "local" | "readonly"
+                        ) {
+                            t.clone()
+                        } else {
+                            String::new()
+                        };
+                        if !nazwa_zm.is_empty() && ZMIENNE_GROZNE.is_match(&nazwa_zm) {
+                            a.nieznane = true;
+                        }
+                        if prog == "set"
+                            && (t == "allexport" || t == "-a" || czy_set_a(&t))
+                        {
+                            a.nieznane = true;
+                        }
+                        if m.is_some() && prog != "unset" {
+                            let mm = m.unwrap();
+                            let wartosc = if mm.plus {
+                                None
+                            } else {
+                                Some(t[mm.koniec..].to_string())
+                            };
+                            zmienne.insert(mm.nazwa, wartosc);
+                        } else if prog == "unset" && !t.is_empty() {
+                            zmienne.insert(t, None);
+                        }
+                    }
+                } else if rodzaj == "cd"
+                    && matches!(p.lacznik.as_str(), "" | ";" | "&&" | "||" | "\n")
+                    && !w_potoku
+                {
+                    let cel_cd = argi.first().and_then(|a| a.plaski());
+                    if prog == "popd" || cel_cd.as_deref() == Some("-") {
+                        cwd = None;
+                    } else if argi.is_empty() {
+                        cwd = realna(dom, None, false, None);
+                    } else if std::env::var("CDPATH").ok().is_some_and(|v| !v.is_empty())
+                        && cel_cd.as_deref().is_some_and(|s| {
+                            if s.is_empty() || s.starts_with('.') || s.starts_with('~') {
+                                return false;
+                            }
+                            let z = z_msys(s);
+                            !system::isabs(OsStr::new(z.as_str()))
+                        })
+                    {
+                        cwd = None;
+                    } else {
+                        let sc = sciezki_arg(&argi[0], cwd.as_deref(), dom);
+                        cwd = match sc {
+                            Some(v) if v.len() == 1 => Some(v[0].clone()),
+                            _ => None,
+                        };
+                    }
+                    zmienne.insert("PWD".to_string(), cwd.clone());
+                }
+            }
+        }
+        for (op, cel) in &p.przekierowania {
+            if !ZAPISUJACE.contains(&op.as_str()) {
+                continue;
+            }
+            let t = cel.zwykle();
+            if op.as_str() == ">&"
+                && t.as_deref()
+                    .is_some_and(|s| (!s.is_empty() && s.chars().all(py_isdigit)) || s == "-")
+            {
+                continue;
+            }
+            if kasowania.is_some() && matches!(op.as_str(), ">" | ">|" | "&>" | ">&") {
+                let pusto = kasowanie::bez_tresci(&slowa, &zmienne, dom);
+                let forma = format!("przekierowanie {op}");
+                let argumenty_celu = argumenty(cel, &zmienne, dom);
+                if let Some(k) = kasowania.as_mut() {
+                    for x in &argumenty_celu {
+                        kasowanie::dodaj_cel(
+                            &mut **k,
+                            x,
+                            cwd.as_deref(),
+                            dom,
+                            &forma,
+                            "oproznij",
+                            false,
+                            false,
+                            pusto,
+                        );
+                    }
+                }
+            }
+            cele.extend(argumenty(cel, &zmienne, dom));
+        }
+        let mut zapisy: Vec<(String, Option<Vec<String>>)> = Vec::new();
+        for cel in &cele {
+            let s = sciezki_arg(cel, cwd.as_deref(), dom);
+            if let Some(v) = &s {
+                if v.is_empty() {
+                    continue;
+                }
+            }
+            zapisy.push((cel.pokaz.clone(), s));
+        }
+        if !["odczyt", "cd", "stan", "pusty"].contains(&rodzaj) || !zapisy.is_empty() {
+            a.tylko_odczyt = false;
+        }
+        a.cele.extend(zapisy);
+        w_potoku = p.lacznik.as_str() == "|" || p.lacznik.as_str() == "|&";
+    }
+    if a.nieznane {
+        a.tylko_odczyt = false;
+    }
+    if let Some(k) = kasowania.as_mut() {
+        kasowanie::zabijanie_z_potoku(polecenie, &mut **k);
+    }
+    a
 }
