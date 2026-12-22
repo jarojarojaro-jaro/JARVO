@@ -24,8 +24,7 @@ fn ustaw_dowiazanie(link: &Path, cel: &Path, katalog: bool) -> Result<(), BladPr
     #[cfg(unix)]
     {
         let _ = katalog;
-        std::os::unix::fs::symlink(cel, link)
-            .map_err(|e| BladProby::nowy("OSError", e.to_string()))
+        std::os::unix::fs::symlink(cel, link).map_err(|e| BladProby::nowy("OSError", e.to_string()))
     }
     #[cfg(windows)]
     {
@@ -117,8 +116,7 @@ impl SciezkiTestowe {
             "sejf_kart" => {
                 let target = match cel {
                     Some(p) => {
-                        std::fs::create_dir_all(p)
-                            .map_err(|e| BladProby::nowy("OSError", e.to_string()))?;
+                        std::fs::create_dir_all(p).map_err(|e| BladProby::nowy("OSError", e.to_string()))?;
                         p.to_path_buf()
                     }
                     None => puste.join("kart"),
@@ -141,8 +139,7 @@ impl SciezkiTestowe {
             "strona_testowa" => {
                 let target = match cel {
                     Some(p) => {
-                        std::fs::create_dir_all(p)
-                            .map_err(|e| BladProby::nowy("OSError", e.to_string()))?;
+                        std::fs::create_dir_all(p).map_err(|e| BladProby::nowy("OSError", e.to_string()))?;
                         p.to_path_buf()
                     }
                     None => puste.join("strona"),

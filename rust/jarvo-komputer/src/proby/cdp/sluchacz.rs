@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use jarvo_rdzen::komputer_cdp::{Przegladarka, Sluchacz};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::sterownik::Sterownik;
 
@@ -20,11 +20,7 @@ pub(crate) struct SluchaczProby {
 }
 
 impl SluchaczProby {
-    pub(crate) fn nowy(
-        st: Weak<Sterownik>,
-        b: Arc<Przegladarka>,
-        opoznienia: Arc<Mutex<Vec<(String, f64)>>>,
-    ) -> Self {
+    pub(crate) fn nowy(st: Weak<Sterownik>, b: Arc<Przegladarka>, opoznienia: Arc<Mutex<Vec<(String, f64)>>>) -> Self {
         Self {
             st,
             b,
@@ -83,9 +79,7 @@ impl SluchaczProby {
         let Some(st) = self.st.upgrade() else {
             return;
         };
-        let reszta = url
-            .strip_prefix("https://mail.google.com/")
-            .unwrap_or("");
+        let reszta = url.strip_prefix("https://mail.google.com/").unwrap_or("");
         let bez_fragmentu = reszta.split('#').next().unwrap_or(reszta);
         let fake = format!("https://sklep.jarvo.test/{bez_fragmentu}");
         let (kod, naglowki, tresc) = match st.plik_testowy(&fake) {
@@ -93,21 +87,14 @@ impl SluchaczProby {
             _ => (
                 200,
                 vec![
-                    (
-                        "Content-Type".to_owned(),
-                        "text/html; charset=utf-8".to_owned(),
-                    ),
+                    ("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned()),
                     ("Cache-Control".to_owned(), "no-store".to_owned()),
                 ],
-                b"<html><head><title>Inbox</title></head><body><div role=\"main\">Inbox</div></body></html>"
-                    .to_vec(),
+                b"<html><head><title>Inbox</title></head><body><div role=\"main\">Inbox</div></body></html>".to_vec(),
             ),
         };
         let body = base64::engine::general_purpose::STANDARD.encode(&tresc);
-        let naglowki_json: Vec<Value> = naglowki
-            .iter()
-            .map(|(k, v)| json!({"name": k, "value": v}))
-            .collect();
+        let naglowki_json: Vec<Value> = naglowki.iter().map(|(k, v)| json!({"name": k, "value": v})).collect();
         let sesja_val = sesja.map(|s| Value::String(s.to_owned()));
         let _ = self.b.wyslij(
             "Fetch.fulfillRequest",
@@ -129,18 +116,12 @@ impl Sluchacz for SluchaczProby {
         match metoda {
             "Target.attachedToTarget" => {
                 let info = p.get("targetInfo");
-                let typ = info
-                    .and_then(|i| i.get("type"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
+                let typ = info.and_then(|i| i.get("type")).and_then(Value::as_str).unwrap_or("");
                 let tid = info
                     .and_then(|i| i.get("targetId"))
                     .and_then(Value::as_str)
                     .map(str::to_owned);
-                let s = p
-                    .get("sessionId")
-                    .and_then(Value::as_str)
-                    .map(str::to_owned);
+                let s = p.get("sessionId").and_then(Value::as_str).map(str::to_owned);
                 if let (Some(tid), Some(s)) = (tid.clone(), s.clone()) {
                     self.sesje
                         .lock()
@@ -164,21 +145,13 @@ impl Sluchacz for SluchaczProby {
             }
             "Target.targetInfoChanged" => {
                 let info = p.get("targetInfo");
-                let url = info
-                    .and_then(|i| i.get("url"))
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
+                let url = info.and_then(|i| i.get("url")).and_then(Value::as_str).unwrap_or("");
                 let tid = info
                     .and_then(|i| i.get("targetId"))
                     .and_then(Value::as_str)
                     .unwrap_or("");
                 if url.starts_with("https://mail.google.com/") && !tid.is_empty() {
-                    let sesja = self
-                        .sesje
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .get(tid)
-                        .cloned();
+                    let sesja = self.sesje.lock().unwrap_or_else(|e| e.into_inner()).get(tid).cloned();
                     if let Some(sesja) = sesja {
                         let pierwszy = {
                             let mut r = self.retry.lock().unwrap_or_else(|e| e.into_inner());

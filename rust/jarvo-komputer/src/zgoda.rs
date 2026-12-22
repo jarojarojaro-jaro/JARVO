@@ -228,7 +228,7 @@ fn wartosc_czasu(sek: f64) -> Value {
 
 /// `Path(dane) / PLIK_PLATNOSCI`.
 pub(crate) fn plik_platnosci(dane: &Path) -> PathBuf {
-    dane.join("jarvo").join("state").join("zgody-platnosci.json")
+    dane.join(PLIK_PLATNOSCI)
 }
 
 fn odbiorca_poprawny(odbiorca: &str) -> bool {

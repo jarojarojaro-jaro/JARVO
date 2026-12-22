@@ -3,10 +3,10 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use super::most::BladProby;
 use super::Probe;
+use super::most::BladProby;
 
 pub(crate) struct PrzegladarkaProby {
     pub(crate) p: Arc<crate::proces::Przegladarka>,
@@ -26,11 +26,7 @@ fn lista_napisow(v: Option<&Value>) -> Vec<String> {
 }
 
 pub(crate) fn nowy(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
-    let program = msg
-        .get("program")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
+    let program = msg.get("program").and_then(Value::as_str).unwrap_or("").to_owned();
     if program.is_empty() {
         return Err(BladProby::nowy("ValueError", "brak programu przeglądarki"));
     }
@@ -55,11 +51,7 @@ pub(crate) fn nowy(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
     };
     let p = crate::proces::Przegladarka::nowy(program, argumenty, env, log, opakowanie);
     let id = probe.next_id();
-    let argumenty_pelne: Vec<Value> = p
-        .argumenty()
-        .iter()
-        .map(|s| Value::String(s.clone()))
-        .collect();
+    let argumenty_pelne: Vec<Value> = p.argumenty().iter().map(|s| Value::String(s.clone())).collect();
     probe
         .przegladarki
         .lock()
@@ -84,8 +76,7 @@ fn znajdz(probe: &Probe, msg: &Value) -> Result<Arc<PrzegladarkaProby>, BladProb
 
 pub(crate) fn start(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
     let b = znajdz(probe, msg)?;
-    b.p.start()
-        .map_err(|e| BladProby::nowy("OSError", e.to_string()))?;
+    b.p.start().map_err(|e| BladProby::nowy("OSError", e.to_string()))?;
     Ok(json!({"pid": b.p.pid()}))
 }
 
@@ -98,8 +89,7 @@ pub(crate) fn wyslij(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
     let params = msg.get("params").cloned().unwrap_or_else(|| json!({}));
     let sesja = msg.get("sesja").and_then(Value::as_str);
     let czas = msg.get("czas").and_then(Value::as_f64);
-    b.p.wyslij(metoda, params, sesja, czas)
-        .map_err(BladProby::z_cdp)
+    b.p.wyslij(metoda, params, sesja, czas).map_err(BladProby::z_cdp)
 }
 
 pub(crate) fn dziala(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
@@ -130,10 +120,7 @@ pub(crate) fn pid(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
 pub(crate) fn argumenty(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
     let b = znajdz(probe, msg)?;
     Ok(Value::Array(
-        b.p.argumenty()
-            .iter()
-            .map(|s| Value::String(s.clone()))
-            .collect(),
+        b.p.argumenty().iter().map(|s| Value::String(s.clone())).collect(),
     ))
 }
 

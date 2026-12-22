@@ -100,7 +100,6 @@ pub(crate) static SKROTY_PRZEGLADARKI: LazyLock<HashSet<Vec<String>>> = LazyLock
     zbior
 });
 
-pub(crate) const KLAWISZE_AKCEPTUJACE: &[&str] = KLAWISZE_ENTER;
 
 /// Tekst okna JavaScript, którego OK zatwierdza właściciel (rdzenie słów, bo okno pyta pełnym zdaniem).
 pub(crate) static OKNO_WRAZLIWE: LazyLock<FancyRegex> = LazyLock::new(|| {

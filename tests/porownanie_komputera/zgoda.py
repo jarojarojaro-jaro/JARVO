@@ -365,6 +365,10 @@ def tresc_karty(task_id, baza=None):
     )
 
 
+def polecenie_rozmowy(dane, rozmowa):
+    return _most().zadanie("polecenie_rozmowy", dane=str(dane), rozmowa=rozmowa)
+
+
 def powiadomienie_karty() -> bytes:
     return bytes(_most().zadanie("powiadomienie_karty", env=_env()))
 
@@ -380,6 +384,8 @@ def _stale() -> dict[str, object]:
 
 
 def __getattr__(name: str) -> object:
+    if name == "POSREDNICY":
+        return tuple(_stale()[name])
     if name in ("WAZNOSC_PLATNOSCI_S", "DOKONCZENIE_PLATNOSCI_S", "PLIK_PLATNOSCI"):
         wartosc = _stale()[name]
         if name == "PLIK_PLATNOSCI":

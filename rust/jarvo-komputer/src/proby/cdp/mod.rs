@@ -168,10 +168,7 @@ fn katalog_proby() -> PathBuf {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let p = std::env::temp_dir().join(format!(
-        "jarvo-proba-cdp-{}-{nanos}",
-        std::process::id()
-    ));
+    let p = std::env::temp_dir().join(format!("jarvo-proba-cdp-{}-{nanos}", std::process::id()));
     let _ = std::fs::create_dir_all(&p);
     #[cfg(unix)]
     {
@@ -219,11 +216,7 @@ pub(crate) fn main() -> i32 {
         if typ != "zadanie" {
             continue;
         }
-        let op = msg
-            .get("op")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let op = msg.get("op").and_then(Value::as_str).unwrap_or("").to_owned();
         if op == "koniec" {
             most.odpowiedz_zadanie(&msg, Ok(Value::Null));
             break;
@@ -232,12 +225,10 @@ pub(crate) fn main() -> i32 {
         let most2 = Arc::clone(&most);
         let msg2 = msg.clone();
         let op2 = op.clone();
-        let _ = std::thread::Builder::new()
-            .name(format!("proba-{op}"))
-            .spawn(move || {
-                let wynik = probe2.obsluz(&op2, &msg2);
-                most2.odpowiedz_zadanie(&msg2, wynik);
-            });
+        let _ = std::thread::Builder::new().name(format!("proba-{op}")).spawn(move || {
+            let wynik = probe2.obsluz(&op2, &msg2);
+            most2.odpowiedz_zadanie(&msg2, wynik);
+        });
     }
     probe.zamknij();
     0

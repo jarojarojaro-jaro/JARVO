@@ -8,11 +8,11 @@ use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use jarvo_rdzen::komputer_kanal::Strumien;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
+use super::Probe;
 use super::most::BladProby;
 use super::sciezki;
-use super::Probe;
 use crate::wejscie::{KluczEkranu, SesjaNatywna, Wejscie};
 
 pub(crate) struct SesjaProby {
@@ -20,7 +20,6 @@ pub(crate) struct SesjaProby {
     pub(crate) klient: Arc<Strumien>,
     pub(crate) stop: Arc<AtomicBool>,
 }
-
 
 pub(crate) struct WejscieProby {
     pub(crate) wej: Arc<Wejscie>,
@@ -47,11 +46,7 @@ fn znajdz(probe: &Probe, msg: &Value) -> Result<Arc<WejscieProby>, BladProby> {
 fn adres_gniazda(probe: &Probe, id: u64) -> String {
     #[cfg(unix)]
     {
-        probe
-            .root
-            .join(format!("s{id}.sock"))
-            .to_string_lossy()
-            .to_string()
+        probe.root.join(format!("s{id}.sock")).to_string_lossy().to_string()
     }
     #[cfg(windows)]
     {
@@ -71,21 +66,13 @@ pub(crate) fn nowy(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
         .and_then(Value::as_str)
         .map(PathBuf::from)
         .ok_or_else(|| BladProby::nowy("ValueError", "brak katalogu danych"))?;
-    let token = msg
-        .get("token")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
+    let token = msg.get("token").and_then(Value::as_str).unwrap_or("").to_owned();
     let id = probe.next_id();
     let kanban_puste = probe.root.join(format!("wejscie-{id}-kanban-puste"));
     sciezki::utworz_katalog(&kanban_puste)?;
     let kanban_link = probe.root.join(format!("wejscie-{id}-kanban"));
     sciezki::ustaw_katalog(&kanban_link, &kanban_puste)?;
-    if let Some(sciezka) = msg
-        .get("kanban")
-        .and_then(Value::as_str)
-        .filter(|s| !s.is_empty())
-    {
+    if let Some(sciezka) = msg.get("kanban").and_then(Value::as_str).filter(|s| !s.is_empty()) {
         let cel = PathBuf::from(sciezka);
         sciezki::utworz_katalog(&cel)?;
         sciezki::ustaw_katalog(&kanban_link, &cel)?;
@@ -155,9 +142,7 @@ pub(crate) fn sesja_nowa(probe: &Probe, msg: &Value) -> Result<Value, BladProby>
         }
     });
     let serwer = crate::kanaly::Serwer::nowy(adres.clone(), obsluga, "proba");
-    serwer
-        .start()
-        .map_err(|e| BladProby::nowy("OSError", e.to_string()))?;
+    serwer.start().map_err(|e| BladProby::nowy("OSError", e.to_string()))?;
     let klient = jarvo_rdzen::komputer_kanal::polacz(&adres, 5.0, None, &mut || Ok(()))
         .map_err(|e| BladProby::nowy("OSError", e.to_string()))?;
     let serw_strumien = rx
@@ -175,22 +160,14 @@ pub(crate) fn sesja_nowa(probe: &Probe, msg: &Value) -> Result<Value, BladProby>
     let koniec = Instant::now() + Duration::from_secs(5);
     let mut znaleziona: Option<Arc<SesjaNatywna>> = None;
     while Instant::now() < koniec {
-        if let Some(s) = w
-            .wej
-            .sesje()
-            .into_iter()
-            .find(|s| !przed.contains(&s.numer()))
-        {
+        if let Some(s) = w.wej.sesje().into_iter().find(|s| !przed.contains(&s.numer())) {
             znaleziona = Some(s);
             break;
         }
         std::thread::sleep(Duration::from_millis(5));
     }
     let Some(sesja) = znaleziona else {
-        return Err(BladProby::nowy(
-            "OSError",
-            "nie utworzono sesji wejścia",
-        ));
+        return Err(BladProby::nowy("OSError", "nie utworzono sesji wejścia"));
     };
     let numer = sesja.numer();
     let klucz = sesja.klucz_ekranu().to_python_string();
@@ -208,10 +185,7 @@ pub(crate) fn sesja_nowa(probe: &Probe, msg: &Value) -> Result<Value, BladProby>
                     Ok(dane) if dane.is_empty() => break,
                     Ok(dane) => {
                         let b64 = base64::engine::general_purpose::STANDARD.encode(&dane);
-                        most.zdarzenie(
-                            "sesja_wyjscie",
-                            json!({"sesja_id": numer, "dane": b64}),
-                        );
+                        most.zdarzenie("sesja_wyjscie", json!({"sesja_id": numer, "dane": b64}));
                     }
                     Err(_) => {
                         if stop_p.load(Ordering::SeqCst) {
@@ -222,15 +196,8 @@ pub(crate) fn sesja_nowa(probe: &Probe, msg: &Value) -> Result<Value, BladProby>
                 }
             }
         });
-    let wpis = Arc::new(SesjaProby {
-        sesja,
-        klient,
-        stop,
-    });
-    w.sesje
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(numer, wpis);
+    let wpis = Arc::new(SesjaProby { sesja, klient, stop });
+    w.sesje.lock().unwrap_or_else(|e| e.into_inner()).insert(numer, wpis);
     Ok(json!({
         "sesja_id": numer,
         "numer": numer,
@@ -286,9 +253,7 @@ pub(crate) fn sesja_zamknij(probe: &Probe, msg: &Value) -> Result<Value, BladPro
     s.stop.store(true, Ordering::SeqCst);
     s.klient.zamknij();
     let koniec = Instant::now() + Duration::from_secs(2);
-    while Instant::now() < koniec
-        && w.wej.sesje().iter().any(|x| x.numer() == id)
-    {
+    while Instant::now() < koniec && w.wej.sesje().iter().any(|x| x.numer() == id) {
         std::thread::sleep(Duration::from_millis(10));
     }
     if w.wej.sesje().iter().any(|x| x.numer() == id) {
@@ -339,19 +304,10 @@ pub(crate) fn zapisz_platnosc(probe: &Probe, msg: &Value) -> Result<Value, BladP
     let strona = msg.get("strona").and_then(Value::as_str).unwrap_or("");
     let tytul = msg.get("tytul").and_then(Value::as_str).unwrap_or("");
     let karta = msg.get("karta").and_then(Value::as_str).unwrap_or("");
-    let z_sejfu = msg
-        .get("z_sejfu")
-        .map(crate::sterownik::prawda)
-        .unwrap_or(false);
+    let z_sejfu = msg.get("z_sejfu").map(crate::sterownik::prawda).unwrap_or(false);
     let zadanie = msg.get("zadanie").and_then(Value::as_str).unwrap_or("");
-    let zgoda: Option<Map<String, Value>> = msg
-        .get("zgoda")
-        .and_then(Value::as_object)
-        .cloned();
-    let polecenie = msg
-        .get("polecenie")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
+    let zgoda: Option<Map<String, Value>> = msg.get("zgoda").and_then(Value::as_object).cloned();
+    let polecenie = msg.get("polecenie").and_then(Value::as_str).map(str::to_owned);
     w.wej
         .zapisz_platnosc(
             strona,
@@ -426,13 +382,11 @@ fn klucz_z_value(v: &Value) -> Option<KluczEkranu> {
         Value::Null => None,
         Value::Number(n) => n.as_u64().map(KluczEkranu::Sesja),
         Value::String(s) => klucz_z_napisu(s),
-        Value::Array(a) if a.len() >= 4 && a[0].as_str() == Some("grupa") => {
-            Some(KluczEkranu::Grupa {
-                grupa: a[1].as_str()?.to_owned(),
-                karta: a[2].as_str().map(str::to_owned),
-                rozmowa: a[3].as_str().map(str::to_owned),
-            })
-        }
+        Value::Array(a) if a.len() >= 4 && a[0].as_str() == Some("grupa") => Some(KluczEkranu::Grupa {
+            grupa: a[1].as_str()?.to_owned(),
+            karta: a[2].as_str().map(str::to_owned),
+            rozmowa: a[3].as_str().map(str::to_owned),
+        }),
         Value::Object(m) => {
             if let Some(n) = m.get("sesja").and_then(crate::sterownik::jako_nr) {
                 return Some(KluczEkranu::Sesja(n));
@@ -453,9 +407,7 @@ pub(crate) fn karta_bez_klikania(probe: &Probe, msg: &Value) -> Result<Value, Bl
     let klucz = msg.get("klucz").and_then(klucz_z_value);
     let nr = msg.get("nr").and_then(crate::sterownik::jako_nr);
     let adres = msg.get("adres").and_then(Value::as_str).unwrap_or("");
-    Ok(Value::Bool(
-        w.wej.karta_bez_klikania(klucz.as_ref(), nr, adres),
-    ))
+    Ok(Value::Bool(w.wej.karta_bez_klikania(klucz.as_ref(), nr, adres)))
 }
 
 pub(crate) fn zamknij(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {

@@ -1129,7 +1129,7 @@ impl Usluga {
             proces::log(format!("BŁĄD: zapis stanu: {e}"));
             return KOD_BLAD;
         }
-        let wstrzymane = wejscie.stan().get("wstrzymane").map(prawdziwa).unwrap_or(false);
+        let wstrzymane = wejscie.wstrzymane();
         proces::log(format!(
             "gotowe: kanały {adres_cua} i {adres_ster}, pauza {}",
             if wstrzymane { "tak" } else { "nie" }

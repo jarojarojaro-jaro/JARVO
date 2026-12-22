@@ -65,9 +65,6 @@ impl Serwer {
         })
     }
 
-    pub(crate) fn adres(&self) -> &str {
-        &self.adres
-    }
 
     /// Otwiera kanał i uruchamia wątek nasłuchu. Błąd otwarcia (zajęty potok, złe gniazdo) wraca jako `Blad`.
     pub(crate) fn start(self: &Arc<Self>) -> Result<(), Blad> {
@@ -276,7 +273,3 @@ fn petla_windows(
     }
 }
 
-/// PID procesu po drugiej stronie połączenia przyjętego przez `Serwer` (do dziennika; `None`, gdy nie wiadomo).
-pub(crate) fn pid_klienta(strumien: &Strumien) -> Option<i32> {
-    strumien.pid_drugiej_strony(false)
-}

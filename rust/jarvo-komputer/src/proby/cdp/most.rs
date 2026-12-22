@@ -5,7 +5,7 @@ use std::io::Write;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 #[derive(Debug, Clone)]
 pub(crate) struct BladProby {
@@ -65,23 +65,15 @@ impl BladProby {
                 kod: None,
                 dane: json!({"metoda": metoda}),
             },
-            BladCdp::Przerwane(e) | BladCdp::System(e) => {
-                Self::nowy("OSError", e.to_string())
-            }
-            BladCdp::ZlyStatus(s) => {
-                Self::nowy("RuntimeError", format!("invalid wait status: {s}"))
-            }
+            BladCdp::Przerwane(e) | BladCdp::System(e) => Self::nowy("OSError", e.to_string()),
+            BladCdp::ZlyStatus(s) => Self::nowy("RuntimeError", format!("invalid wait status: {s}")),
         }
     }
 
     pub(crate) fn z_zgody(b: crate::zgoda::BladZgody) -> Self {
         match b {
-            crate::zgoda::BladZgody::RozstrzygnietaProsba => {
-                Self::nowy("RozstrzygnietaProsba", "RozstrzygnietaProsba")
-            }
-            crate::zgoda::BladZgody::NieaktualnaProsba => {
-                Self::nowy("NieaktualnaProsba", "NieaktualnaProsba")
-            }
+            crate::zgoda::BladZgody::RozstrzygnietaProsba => Self::nowy("RozstrzygnietaProsba", "RozstrzygnietaProsba"),
+            crate::zgoda::BladZgody::NieaktualnaProsba => Self::nowy("NieaktualnaProsba", "NieaktualnaProsba"),
             crate::zgoda::BladZgody::Wartosc(tekst) => Self::nowy("ValueError", tekst),
             crate::zgoda::BladZgody::Io(tekst) => Self::nowy("OSError", tekst),
         }
@@ -120,11 +112,7 @@ impl Most {
         let _ = wyjscie.flush();
     }
 
-    pub(crate) fn odpowiedz_zadanie(
-        &self,
-        msg: &Value,
-        wynik: Result<Value, BladProby>,
-    ) {
+    pub(crate) fn odpowiedz_zadanie(&self, msg: &Value, wynik: Result<Value, BladProby>) {
         let id = msg.get("zadanie_id").cloned().unwrap_or(Value::Null);
         match wynik {
             Ok(wynik) => self.wyslij(&json!({
@@ -222,12 +210,8 @@ impl Most {
         };
         let wynik = if msg.get("typ").and_then(Value::as_str) == Some("blad") {
             Err(BladProby::nowy(
-                msg.get("rodzaj")
-                    .and_then(Value::as_str)
-                    .unwrap_or("RuntimeError"),
-                msg.get("tekst")
-                    .and_then(Value::as_str)
-                    .unwrap_or("błąd"),
+                msg.get("rodzaj").and_then(Value::as_str).unwrap_or("RuntimeError"),
+                msg.get("tekst").and_then(Value::as_str).unwrap_or("błąd"),
             ))
         } else {
             Ok(msg.get("wynik").cloned().unwrap_or(Value::Null))

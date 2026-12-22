@@ -64,6 +64,9 @@ def normalizuj(dane, identyfikatory):
     if isinstance(dane, list):
         return [normalizuj(v, identyfikatory) for v in dane]
     if isinstance(dane, str):
+        if 'migawka ' in dane:
+            for sid, numer in identyfikatory.items():
+                dane = dane.replace('migawka ' + sid, 'migawka ' + numer)
         sid, sep, koniec = dane.partition(':')
         if sid in identyfikatory and (not sep or koniec.isdigit()):
             return identyfikatory[sid] + sep + koniec
@@ -145,6 +148,12 @@ def porownaj(klienci, strony, tryb):
     def para(opis, fn):
         nonlocal n, bledy
         a, b = [fn(k) for k in klienci]
+        for k, odp in zip(klienci, (a, b)):
+            sc = odp.get('result', {}).get('structuredContent', {})
+            for stan in (sc, sc.get('observation', {})):
+                sid = stan.get('snapshot_id')
+                if isinstance(sid, str):
+                    k.identyfikatory.setdefault(sid, f's{len(k.identyfikatory)}')
         n += 1
         pola = list(roznice(normalizuj(a, klienci[0].identyfikatory), normalizuj(b, klienci[1].identyfikatory)))
         if pola:
@@ -199,12 +208,17 @@ def porownaj(klienci, strony, tryb):
     stan()
     for k in klienci:
         k.pomiary['RSS KiB'].append(rss(k.serwer.pid) + rss(k.proces.pid))
-    for plik in sorted(strony.glob('*.html')):
+    for i, plik in enumerate(sorted(strony.glob('*.html'))):
         print(plik.name, flush=True)
-        narzedzie('navigate', url=URL + plik.name)
+        # Każda strona to osobny cel. Powtarzanie tej samej domeny uruchamia ochronę przed pętlą.
+        url = f'https://proba{i}.jarvo.test/{plik.name}'
+        for odp in narzedzie('navigate', url=url):
+            assert not odp['result']['isError'], 'odmowa nawigacji'
         if plik.name == 'platnosc_3ds.html':
             time.sleep(.5)
         wynik = stan()
+        for odp in wynik:
+            assert odp['result']['structuredContent']['url'].startswith(url), 'inna strona po przejściu'
         if plik.name == 'spa.html':
             klik('Menu konta', wynik)
             stan()

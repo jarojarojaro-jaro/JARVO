@@ -93,6 +93,7 @@ impl Przegladarka {
         Arc::clone(&self.rdzen)
     }
 
+    #[cfg(feature = "proby")]
     pub(crate) fn argumenty(&self) -> &[String] {
         &self.argumenty
     }
@@ -119,6 +120,7 @@ impl Przegladarka {
         self.rdzen.pid()
     }
 
+    #[cfg(feature = "proby")]
     pub(crate) fn proces(&self) -> Option<Arc<jarvo_rdzen::komputer_cdp::Proces>> {
         self.rdzen.proces()
     }

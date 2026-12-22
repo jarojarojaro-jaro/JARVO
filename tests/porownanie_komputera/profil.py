@@ -221,6 +221,15 @@ class _Przegladarka:
             return wartosc
         raise AttributeError(f"moduł {__name__!r} nie ma atrybutu {nazwa!r}")
 
+    def brak_piaskownicy(self, log):
+        return _most().zadanie("brak_piaskownicy", log=str(log))
+
+    def limit_cpu(self, otoczenie=None, *, znajdz=None):
+        return _most().zadanie("limit_cpu", env=otoczenie, bez_systemd=znajdz is not None and not znajdz("systemd-run"))
+
+    def ogranicz_cpu(self, pid):
+        return _most().zadanie("ogranicz_cpu", pid=pid)
+
     def gpu_linux(self) -> bool:
         return bool(_most().zadanie("gpu_linux"))
 

@@ -139,13 +139,6 @@ impl Proxy {
         Self::nowy(OpcjeProxy::default())
     }
 
-    pub fn port(&self) -> u16 {
-        self.port
-    }
-
-    pub fn filtr(&self) -> &Filtr {
-        &self.wspolny.filtr
-    }
 
     pub fn start(&mut self) -> Result<u16, String> {
         if self.watek.is_some() {

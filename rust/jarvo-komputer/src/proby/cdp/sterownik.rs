@@ -3,13 +3,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
+use super::Probe;
 use super::most::BladProby;
 use super::sciezki::SciezkiTestowe;
 use super::sluchacz::SluchaczProby;
-use super::Probe;
-use crate::sterownik::{jako_i64_val, jako_nr, prawda, tekst_py, Blad, Cel, Okno, Sterownik};
+use crate::sterownik::{Blad, Cel, Okno, Sterownik, jako_i64_val, jako_nr, prawda, tekst_py};
 
 pub(crate) struct SterownikProby {
     pub(crate) st: Arc<Sterownik>,
@@ -58,17 +58,10 @@ pub(crate) fn nowy(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
         .and_then(Value::as_str)
         .map(PathBuf::from)
         .ok_or_else(|| BladProby::nowy("ValueError", "brak katalogu pobrane"))?;
-    let wysylane = opcjonalna_sciezka(msg, "wysylane").unwrap_or_else(|| {
-        pobrane
-            .parent()
-            .unwrap_or(pobrane.as_path())
-            .join("wysylane")
-    });
+    let wysylane = opcjonalna_sciezka(msg, "wysylane")
+        .unwrap_or_else(|| pobrane.parent().unwrap_or(pobrane.as_path()).join("wysylane"));
     let w_tle = msg.get("w_tle").map(prawda).unwrap_or(true);
-    let marka = msg
-        .get("marka")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
+    let marka = msg.get("marka").and_then(Value::as_str).map(str::to_owned);
     let sejf_kart = opcjonalna_sciezka(msg, "sejf_kart");
     let sejf_hasel = opcjonalna_sciezka(msg, "sejf_hasel");
     let strona_testowa = opcjonalna_sciezka(msg, "strona_testowa");
@@ -112,16 +105,9 @@ pub(crate) fn nowy(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
 
 pub(crate) fn start(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
     let s = znajdz(probe, msg)?;
-    let sluchacz = SluchaczProby::nowy(
-        Arc::downgrade(&s.st),
-        Arc::clone(&s.st.b),
-        Arc::clone(&s.opoznienia),
-    );
+    let sluchacz = SluchaczProby::nowy(Arc::downgrade(&s.st), Arc::clone(&s.st.b), Arc::clone(&s.opoznienia));
     let sluchacz: Arc<dyn jarvo_rdzen::komputer_cdp::Sluchacz> = Arc::new(sluchacz);
-    s.st
-        .b
-        .sluchaj(sluchacz, &mut || Ok(()))
-        .map_err(BladProby::z_cdp)?;
+    s.st.b.sluchaj(sluchacz, &mut || Ok(())).map_err(BladProby::z_cdp)?;
     s.st.start().map_err(|e| BladProby::z_bladu(&e))?;
     Ok(json!({"pid": s.st.pid()}))
 }
@@ -149,10 +135,7 @@ fn wywolaj_z_tokenem(
     if let Some(tok) = token {
         let most = Arc::clone(&probe.most);
         let mut wykonaj = move |nazwa: &str, args: Value| -> Value {
-            match most.pytanie(
-                "wykonaj",
-                json!({"token": &tok, "nazwa": nazwa, "args": args}),
-            ) {
+            match most.pytanie("wykonaj", json!({"token": &tok, "nazwa": nazwa, "args": args})) {
                 Ok(v) => v,
                 Err(e) => crate::sterownik::blad("wykonaj", e.tekst, json!({})),
             }
@@ -178,10 +161,7 @@ pub(crate) fn wywolaj(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
     let args = msg.get("args").cloned().unwrap_or_else(|| json!({}));
     let mut konfig = msg.get("konfig").cloned().unwrap_or_else(|| json!({}));
     let wl = msg.get("wl").and_then(Value::as_str);
-    let token = msg
-        .get("token")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
+    let token = msg.get("token").and_then(Value::as_str).map(str::to_owned);
     let bez_maski = msg.get("bez_maski").map(prawda).unwrap_or(false);
     let mut wynik = wywolaj_z_tokenem(probe, &s.st, nazwa, &args, &mut konfig, wl, token);
     if nazwa == "get_window_state" && bez_maski {
@@ -198,17 +178,11 @@ pub(crate) fn obsluz_mcp(probe: &Probe, msg: &Value) -> Result<Value, BladProby>
         .ok_or_else(|| BladProby::nowy("ValueError", "brak wiadomości MCP"))?;
     let mut konfig = msg.get("konfig").cloned().unwrap_or_else(|| json!({}));
     let wl = msg.get("wl").and_then(Value::as_str);
-    let token = msg
-        .get("token")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
+    let token = msg.get("token").and_then(Value::as_str).map(str::to_owned);
     let wynik = if let Some(tok) = token {
         let most = Arc::clone(&probe.most);
         let mut wykonaj = move |nazwa: &str, args: Value| -> Value {
-            match most.pytanie(
-                "wykonaj",
-                json!({"token": &tok, "nazwa": nazwa, "args": args}),
-            ) {
+            match most.pytanie("wykonaj", json!({"token": &tok, "nazwa": nazwa, "args": args})) {
                 Ok(v) => v,
                 Err(e) => crate::sterownik::blad("wykonaj", e.tekst, json!({})),
             }
@@ -269,9 +243,7 @@ pub(crate) fn okno_info(probe: &Probe, msg: &Value) -> Result<Value, BladProby> 
 
 pub(crate) fn okna_info(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
     let s = znajdz(probe, msg)?;
-    Ok(Value::Array(
-        s.st.okna().iter().map(okno_json).collect(),
-    ))
+    Ok(Value::Array(s.st.okna().iter().map(okno_json).collect()))
 }
 
 pub(crate) fn statystyki(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
@@ -322,9 +294,7 @@ pub(crate) fn podglad(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
 pub(crate) fn wejscie_wlasciciela(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
     let s = znajdz(probe, msg)?;
     let z = msg.get("z").cloned().unwrap_or_else(|| json!({}));
-    s.st
-        .wejscie_wlasciciela(&z)
-        .map_err(|e| BladProby::z_bladu(&e))
+    s.st.wejscie_wlasciciela(&z).map_err(|e| BladProby::z_bladu(&e))
 }
 
 pub(crate) fn zatrzymaj_podglad(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
@@ -429,31 +399,20 @@ pub(crate) fn haslo_z_sejfu(probe: &Probe, msg: &Value) -> Result<Value, BladPro
     let s = znajdz(probe, msg)?;
     let domena = msg.get("domena").and_then(Value::as_str).unwrap_or("");
     let login_val = msg.get("login").cloned().unwrap_or(Value::Null);
-    let login = if login_val.is_null() {
-        None
-    } else {
-        Some(&login_val)
-    };
+    let login = if login_val.is_null() { None } else { Some(&login_val) };
     let dlugosc = msg
         .get("dlugosc")
         .and_then(jako_i64_val)
         .and_then(|v| usize::try_from(v).ok())
         .unwrap_or(20);
     let grupy_owned: Vec<String> = match msg.get("grupy") {
-        Some(Value::Array(a)) if !a.is_empty() => a
-            .iter()
-            .filter_map(|v| v.as_str().map(str::to_owned))
-            .collect(),
-        _ => crate::sterownik::ZNAKI_HASLA
-            .iter()
-            .map(|s| (*s).to_owned())
-            .collect(),
+        Some(Value::Array(a)) if !a.is_empty() => a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect(),
+        _ => crate::sterownik::ZNAKI_HASLA.iter().map(|s| (*s).to_owned()).collect(),
     };
     let grupy: Vec<&str> = grupy_owned.iter().map(String::as_str).collect();
-    let (haslo, nowe, domena_sejfu) = s
-        .st
-        .haslo_z_sejfu(domena, login, dlugosc, &grupy)
-        .map_err(|e| BladProby::z_bladu(&e))?;
+    let (haslo, nowe, domena_sejfu) =
+        s.st.haslo_z_sejfu(domena, login, dlugosc, &grupy)
+            .map_err(|e| BladProby::z_bladu(&e))?;
     Ok(json!([haslo, nowe, domena_sejfu]))
 }
 
@@ -465,8 +424,7 @@ pub(crate) fn zapisz_haslo(probe: &Probe, msg: &Value) -> Result<Value, BladProb
         .ok_or_else(|| BladProby::nowy("ValueError", "brak ścieżki pliku"))?;
     let dane = msg.get("dane").cloned().unwrap_or_else(|| json!({}));
     let domena = msg.get("domena").and_then(Value::as_str).unwrap_or("");
-    Sterownik::zapisz_haslo(Path::new(plik), &dane, domena)
-        .map_err(|e| BladProby::z_bladu(&e))?;
+    Sterownik::zapisz_haslo(Path::new(plik), &dane, domena).map_err(|e| BladProby::z_bladu(&e))?;
     Ok(Value::Null)
 }
 
@@ -496,10 +454,7 @@ pub(crate) fn poczta_3ds(probe: &Probe, msg: &Value) -> Result<Value, BladProby>
     let Some(okno) = s.st.okno(nr) else {
         return Ok(Value::Null);
     };
-    let poczta = s
-        .st
-        .poczta_3ds(&okno, nazwa)
-        .map_err(|e| BladProby::z_bladu(&e))?;
+    let poczta = s.st.poczta_3ds(&okno, nazwa).map_err(|e| BladProby::z_bladu(&e))?;
     Ok(match poczta {
         Some(p) => json!(p.nr),
         None => Value::Null,
@@ -635,8 +590,7 @@ pub(crate) fn sprawdz_fokus_w(probe: &Probe, msg: &Value) -> Result<Value, BladP
     };
     let cel = cel_z_value(msg.get("cel"));
     let opis = msg.get("opis_override").filter(|v| v.is_object());
-    sprawdz_fokus_w_proba(&s.st, &okno, cel.as_ref(), opis)
-        .map_err(|e| BladProby::z_bladu(&e))?;
+    sprawdz_fokus_w_proba(&s.st, &okno, cel.as_ref(), opis).map_err(|e| BladProby::z_bladu(&e))?;
     Ok(Value::Null)
 }
 
@@ -645,8 +599,7 @@ pub(crate) fn fokus_po_kliknieciu(probe: &Probe, msg: &Value) -> Result<Value, B
     let Some(okno) = okno_z_msg(&s.st, msg) else {
         return Err(BladProby::nowy("KeyError", "brak okna"));
     };
-    let cel = cel_z_value(msg.get("cel"))
-        .ok_or_else(|| BladProby::nowy("ValueError", "brak celu"))?;
+    let cel = cel_z_value(msg.get("cel")).ok_or_else(|| BladProby::nowy("ValueError", "brak celu"))?;
     let x = msg.get("x").and_then(Value::as_f64).unwrap_or(0.0);
     let y = msg.get("y").and_then(Value::as_f64).unwrap_or(0.0);
     s.st.fokus_po_kliknieciu(&okno, &cel, x, y)
@@ -656,11 +609,7 @@ pub(crate) fn fokus_po_kliknieciu(probe: &Probe, msg: &Value) -> Result<Value, B
 
 pub(crate) fn opoznienie_testowe(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
     let s = znajdz(probe, msg)?;
-    let fragment = msg
-        .get("fragment")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
+    let fragment = msg.get("fragment").and_then(Value::as_str).unwrap_or("").to_owned();
     let sekundy = msg.get("sekundy").and_then(Value::as_f64).unwrap_or(0.0);
     let mut lista = s.opoznienia.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(wpis) = lista.iter_mut().find(|wpis| wpis.0.as_str() == fragment.as_str()) {
@@ -682,10 +631,7 @@ fn unmask_snapshot(st: &Sterownik, wynik: &mut Value) {
     let Some(sc) = wynik.get_mut("structuredContent").and_then(Value::as_object_mut) else {
         return;
     };
-    let sid = sc
-        .get("snapshot_id")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
+    let sid = sc.get("snapshot_id").and_then(Value::as_str).map(str::to_owned);
     let nr = sc.get("window_id").and_then(jako_nr);
     let (Some(sid), Some(nr)) = (sid, nr) else {
         return;
@@ -707,10 +653,7 @@ fn unmask_snapshot(st: &Sterownik, wynik: &mut Value) {
         if !maska {
             continue;
         }
-        let idx = obj
-            .get("element_index")
-            .and_then(jako_i64_val)
-            .unwrap_or(-1);
+        let idx = obj.get("element_index").and_then(jako_i64_val).unwrap_or(-1);
         let Some(cel) = mig.mapa.get(&idx) else {
             continue;
         };
@@ -720,13 +663,7 @@ fn unmask_snapshot(st: &Sterownik, wynik: &mut Value) {
         let Ok(obiekt) = st.obiekt(&okno, &cel.0, cel.1, cel.2.as_deref()) else {
             continue;
         };
-        let Ok(wartosc) = st.js(
-            &cel.0,
-            &obiekt,
-            "function(){ return this.value; }",
-            &[],
-            true,
-        ) else {
+        let Ok(wartosc) = st.js(&cel.0, &obiekt, "function(){ return this.value; }", &[], true) else {
             continue;
         };
         let tekst = match wartosc {

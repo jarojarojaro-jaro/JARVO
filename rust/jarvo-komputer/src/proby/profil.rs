@@ -496,6 +496,18 @@ fn obsluz(op: &str, wiadomosc: &Value) -> Result<Value, Blad> {
             Ok(Value::String(przegladarka::bezpieczna_nazwa(nazwa, &katalog)))
         }
         "program" => obsluz_program(wiadomosc),
+        "brak_piaskownicy" => Ok(json!(przegladarka::brak_piaskownicy(Path::new(tekst(wiadomosc, "log")?)))),
+        "ogranicz_cpu" => Ok(json!(przegladarka::ogranicz_cpu(wiadomosc["pid"].as_i64().map(|n| n as i32)))),
+        "limit_cpu" => {
+            let env: Option<HashMap<String, String>> = serde_json::from_value(wiadomosc["env"].clone())
+                .map_err(|_| blad_typu("env ma być słownikiem"))?;
+            let slownik = env.as_ref().map(Slownik);
+            let brak = |_: &str| None;
+            Ok(json!(przegladarka::limit_cpu(
+                slownik.as_ref().map(|s| s as &dyn jarvo_rdzen::otoczenie::Otoczenie),
+                if wiadomosc["bez_systemd"] == true {Some(&brak)} else {None}
+            )))
+        }
         "x64_w_emulacji" => {
             let program = PathBuf::from(tekst(wiadomosc, "program")?);
             let maszyna = tekst_lub(wiadomosc, "maszyna", "");

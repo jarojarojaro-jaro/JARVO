@@ -167,21 +167,6 @@ pub struct OpcjeFlag<'a> {
     pub program: Option<&'a Path>,
 }
 
-impl<'a> OpcjeFlag<'a> {
-    pub fn nowe(profil: &'a Path, port_proxy: Option<u16>, okno: bool) -> Self {
-        Self {
-            profil,
-            port_proxy,
-            okno,
-            ekran: EKRAN,
-            bez_piaskownicy: false,
-            jezyk: "pl",
-            emulacja: false,
-            program: None,
-        }
-    }
-}
-
 fn liczba_ekranu(x: f64) -> String {
     if x.is_finite() && x.fract() == 0.0 {
         format!("{}", x as i64)
