@@ -1,0 +1,138 @@
+{
+ "skrypt": true,
+ "prog": "napisy.py sprawdz",
+ "opis": "Kontrola napisów wg zasad Netflix.",
+ "skroty": true,
+ "wykluczenia": [],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "plik",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": "SRT, edl.json z ciecie.py albo JSON słów",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    },
+    {
+     "flagi": [
+      "--slowa"
+     ],
+     "dest": "slowa",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "SRT: słowa z czasem (JSON albo edl.json) do tempa mowy (ostrzeżenie szybka_mowa)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--fps"
+     ],
+     "dest": "fps",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "klatki na sekundę filmu (domyślnie z edl.json albo 24)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "float",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--ciecia"
+     ],
+     "dest": "ciecia",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "cięcia ujęć w sekundach osi, po przecinku",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--edl"
+     ],
+     "dest": "edl",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "edl.json z ciecie.py: cięcia i fps gotowego filmu",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--prog"
+     ],
+     "dest": "prog",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "dopuszczalny odsetek napisów z błędami (%%)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "float",
+     "domyslna": 2.0
+    },
+    {
+     "flagi": [
+      "-o"
+     ],
+     "dest": "o",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "zapisz ułożone napisy jako SRT",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  }
+ ]
+}

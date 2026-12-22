@@ -1,7 +1,6 @@
 //! Obliczenia koloru z `profiles/jarvo-wideo/scripts/kolor.py` (pomiar klatek, tablica 3D LUT, auto, dopasowanie
 //! ujęć, nauka looku) w Ruście: klatki czyta ffmpeg (`rgb48le`), reszta liczy się natywnie, bez Pythona.
 
-use std::cmp::Ordering;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
@@ -625,40 +624,59 @@ pub(crate) fn pomiar(frames: &[Klatka], twarze: Option<&Twarze>) -> Result<Pomia
 
 pub(crate) fn zastosuj_tab(tab: &[[f32; 3]], n: usize, frame: &Klatka) -> Klatka {
     let n_i = n as i32;
+    let n2 = n * n;
     let skala = (n - 1) as f32;
     let mut out = Vec::with_capacity(frame.px.len());
     for px in frame.px.as_chunks::<3>().0 {
-        let mut c = [px[0], px[1], px[2]];
-        for v in &mut c {
-            *v = (*v).clamp(0.0, 1.0);
-        }
-        let x = [c[0] * skala, c[1] * skala, c[2] * skala];
-        let i = [
-            (x[0] as i32).min(n_i - 2),
-            (x[1] as i32).min(n_i - 2),
-            (x[2] as i32).min(n_i - 2),
-        ];
-        let f = [x[0] - i[0] as f32, x[1] - i[1] as f32, x[2] - i[2] as f32];
-        let mut order = [0usize, 1, 2];
-        order.sort_by(|&a, &b| f[b].partial_cmp(&f[a]).unwrap_or(Ordering::Equal));
-        let fs = [f[order[0]], f[order[1]], f[order[2]]];
-        let mut e1 = [0i32; 3];
-        e1[order[0]] = 1;
-        let mut e2 = e1;
-        e2[order[1]] = 1;
-        let idx = |v: [i32; 3]| -> usize { (v[2] as usize) * n * n + (v[1] as usize) * n + (v[0] as usize) };
-        let c0 = tab[idx(i)];
-        let c1 = tab[idx([i[0] + e1[0], i[1] + e1[1], i[2] + e1[2]])];
-        let c2 = tab[idx([i[0] + e2[0], i[1] + e2[1], i[2] + e2[2]])];
-        let c3 = tab[idx([i[0] + 1, i[1] + 1, i[2] + 1])];
-        let w0 = 1.0f32 - fs[0];
-        let w1 = fs[0] - fs[1];
-        let w2 = fs[1] - fs[2];
-        let w3 = fs[2];
-        for ch in 0..3 {
-            let v = ((w0 * c0[ch] + w1 * c1[ch]) + w2 * c2[ch]) + w3 * c3[ch];
-            out.push(v);
-        }
+        let c0 = px[0].clamp(0.0, 1.0);
+        let c1 = px[1].clamp(0.0, 1.0);
+        let c2 = px[2].clamp(0.0, 1.0);
+        let x0 = c0 * skala;
+        let x1 = c1 * skala;
+        let x2 = c2 * skala;
+        let i0 = (x0 as i32).min(n_i - 2);
+        let i1 = (x1 as i32).min(n_i - 2);
+        let i2 = (x2 as i32).min(n_i - 2);
+        let f0 = x0 - i0 as f32;
+        let f1 = x1 - i1 as f32;
+        let f2 = x2 - i2 as f32;
+        let (o0, o1, o2) = if f0 >= f1 {
+            if f1 >= f2 {
+                (0usize, 1usize, 2usize)
+            } else if f0 >= f2 {
+                (0, 2, 1)
+            } else {
+                (2, 0, 1)
+            }
+        } else if f0 >= f2 {
+            (1, 0, 2)
+        } else if f1 >= f2 {
+            (1, 2, 0)
+        } else {
+            (2, 1, 0)
+        };
+        let f = [f0, f1, f2];
+        let fs0 = f[o0];
+        let fs1 = f[o1];
+        let fs2 = f[o2];
+        let mut d1 = [0i32; 3];
+        d1[o0] = 1;
+        let mut d2 = d1;
+        d2[o1] = 1;
+        let ir = i0 as usize;
+        let ig = i1 as usize;
+        let ib = i2 as usize;
+        let a0 = tab[ib * n2 + ig * n + ir];
+        let a1 = tab[(ib + d1[2] as usize) * n2 + (ig + d1[1] as usize) * n + ir + d1[0] as usize];
+        let a2 = tab[(ib + d2[2] as usize) * n2 + (ig + d2[1] as usize) * n + ir + d2[0] as usize];
+        let a3 = tab[(ib + 1) * n2 + (ig + 1) * n + ir + 1];
+        let w0 = 1.0f32 - fs0;
+        let w1 = fs0 - fs1;
+        let w2 = fs1 - fs2;
+        let w3 = fs2;
+        out.push(((w0 * a0[0] + w1 * a1[0]) + w2 * a2[0]) + w3 * a3[0]);
+        out.push(((w0 * a0[1] + w1 * a1[1]) + w2 * a2[1]) + w3 * a3[1]);
+        out.push(((w0 * a0[2] + w1 * a1[2]) + w2 * a2[2]) + w3 * a3[2]);
     }
     Klatka {
         w: frame.w,

@@ -4209,15 +4209,8 @@ pub fn kolor_norm(raw: Option<&Dane>) -> Option<Dane> {
         .unwrap_or_else(Dane::pusty);
     let mut krzywe = IndexMap::new();
     for k in KOLOR_KRZYWE {
-        if let Some(p) = _krzywa_norm(kr.get(k)) {
-            krzywe.insert(
-                k.to_owned(),
-                Dane::List(
-                    p.into_iter()
-                        .map(|(x, y)| Dane::List(vec![Dane::Float(x), Dane::Float(y)]))
-                        .collect(),
-                ),
-            );
+        if let Some(p) = krzywa_norm_dane(kr.get(k)) {
+            krzywe.insert(k.to_owned(), Dane::List(p));
         }
     }
     if !krzywe.is_empty() {
@@ -4245,9 +4238,14 @@ pub fn kolor_norm(raw: Option<&Dane>) -> Option<Dane> {
         if !nazwa.is_empty() {
             let s = zaokraglij(num(lk.get("sila"), 0.0, 1.0, KOLOR_LOOK_SILA), 3);
             if s > 0.0 {
+                let sila = if sila_na_granicy(lk.get("sila")) && s >= 1.0 {
+                    Dane::Int(1)
+                } else {
+                    Dane::Float(s)
+                };
                 out.insert(
                     "look".to_owned(),
-                    Dane::slownik([("nazwa", Dane::Str(nazwa.to_owned())), ("sila", Dane::Float(s))]),
+                    Dane::slownik([("nazwa", Dane::Str(nazwa.to_owned())), ("sila", sila)]),
                 );
             }
         }
@@ -4268,6 +4266,70 @@ pub fn kolor_norm(raw: Option<&Dane>) -> Option<Dane> {
         out.insert("wykonczenie".to_owned(), Dane::Dict(wyk));
     }
     if out.is_empty() { None } else { Some(Dane::Dict(out)) }
+}
+
+fn krzywa_wartosc(raw: Option<&Dane>, dom: f64) -> Dane {
+    match raw {
+        Some(d) => match float_z_dane(d) {
+            Ok(v) if v.is_finite() => {
+                if v <= 0.0 {
+                    Dane::Int(0)
+                } else if v >= 1.0 {
+                    Dane::Int(1)
+                } else {
+                    Dane::Float(zaokraglij(v, 4))
+                }
+            }
+            _ => {
+                if dom == 0.0 {
+                    Dane::Int(0)
+                } else {
+                    Dane::Float(dom)
+                }
+            }
+        },
+        None => {
+            if dom == 0.0 {
+                Dane::Int(0)
+            } else {
+                Dane::Float(dom)
+            }
+        }
+    }
+}
+
+/// Punkty krzywej z typami liczb jak w Pythonie (`_krzywa_norm` zwraca int przy granicach 0/1).
+fn krzywa_norm_dane(raw: Option<&Dane>) -> Option<Vec<Dane>> {
+    let raw = raw?.as_lista()?;
+    let mut pts: Vec<(f64, f64, Dane, Dane)> = Vec::new();
+    for p in raw.iter().take(KOLOR_KRZYWA_MAX) {
+        let Some(p) = p.as_lista() else { continue };
+        if p.len() != 2 {
+            continue;
+        }
+        let x = zaokraglij(num(p.first(), 0.0, 1.0, -1.0), 4);
+        let y = zaokraglij(num(p.get(1), 0.0, 1.0, 0.0), 4);
+        let xd = krzywa_wartosc(p.first(), -1.0);
+        let yd = krzywa_wartosc(p.get(1), 0.0);
+        if let Some(e) = pts.iter_mut().find(|(px, _, _, _)| *px == x) {
+            e.1 = y;
+            e.3 = yd;
+        } else {
+            pts.push((x, y, xd, yd));
+        }
+    }
+    pts.retain(|(x, _, _, _)| *x != -1.0);
+    pts.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+    if pts.len() < 2 {
+        return None;
+    }
+    let prosta = pts.iter().all(|(x, y, _, _)| (x - y).abs() < 1e-4)
+        && pts.first().is_some_and(|p| p.0 == 0.0)
+        && pts.last().is_some_and(|p| p.0 == 1.0);
+    if prosta {
+        return None;
+    }
+    Some(pts.into_iter().map(|(_, _, xd, yd)| Dane::List(vec![xd, yd])).collect())
 }
 
 /// `_krzywa_norm(raw)`.
@@ -4552,6 +4614,14 @@ pub fn kolor_look_plik(nazwa: &str, ctx: &Kontekst) -> Option<PathBuf> {
     })
 }
 
+/// Czy `_num(v, 0, 1, …)` trafił w całkowitą granicę (w Pythonie `min`/`max` zwraca wtedy int).
+fn sila_na_granicy(v: Option<&Dane>) -> bool {
+    let Ok(x) = v.map(float_z_dane).unwrap_or(Ok(KOLOR_LOOK_SILA)) else {
+        return false;
+    };
+    x.is_finite() && (x <= 0.0 || x >= 1.0)
+}
+
 /// `kolor_look_domyslne(nazwa)`.
 pub fn kolor_look_domyslne(nazwa: &str, ctx: &Kontekst) -> Dane {
     let p = kolor_look_plik(nazwa, ctx);
@@ -4570,21 +4640,26 @@ pub fn kolor_look_domyslne(nazwa: &str, ctx: &Kontekst) -> Dane {
     .and_then(|k| k.get("wykonczenie").cloned())
     .unwrap_or_else(Dane::pusty);
     let sila = zaokraglij(num(rec.get("sila"), 0.0, 1.0, KOLOR_LOOK_SILA), 3);
-    Dane::slownik([("sila", Dane::Float(sila)), ("wykonczenie", wyk)])
+    let sila = if sila_na_granicy(rec.get("sila")) {
+        if sila >= 1.0 { Dane::Int(1) } else { Dane::Int(0) }
+    } else {
+        Dane::Float(sila)
+    };
+    Dane::slownik([("sila", sila), ("wykonczenie", wyk)])
 }
 
 /// `kolor_z_lookiem(grade, nazwa, sila)`.
 pub fn kolor_z_lookiem(grade: Option<&Dane>, nazwa: &str, sila: Option<f64>, ctx: &Kontekst) -> Dane {
     let dom = kolor_look_domyslne(nazwa, ctx);
-    let dom_sila = float_or(dom.get("sila"), KOLOR_LOOK_SILA);
+    let dom_sila = dom.get("sila").cloned().unwrap_or_else(|| Dane::Float(KOLOR_LOOK_SILA));
     let mut g = match grade {
         Some(Dane::Dict(m)) => m.clone(),
         _ => IndexMap::new(),
     };
-    let sila = sila.unwrap_or(dom_sila);
+    let sila = sila.map(Dane::Float).unwrap_or(dom_sila);
     g.insert(
         "look".to_owned(),
-        Dane::slownik([("nazwa", Dane::Str(nazwa.to_owned())), ("sila", Dane::Float(sila))]),
+        Dane::slownik([("nazwa", Dane::Str(nazwa.to_owned())), ("sila", sila)]),
     );
     let dom_wyk = dom.get("wykonczenie").cloned().unwrap_or_else(Dane::pusty);
     let ma_wyk = g.get("wykonczenie").is_some_and(Dane::prawda);

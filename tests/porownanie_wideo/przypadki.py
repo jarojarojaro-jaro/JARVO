@@ -59,6 +59,13 @@ GRADE = json.dumps({"grade": {
     "krzywe": {"master": [[0, 0.05], [0.5, 0.5], [1, 0.95]]},
     "odcienie": {"zielen": -20}, "gestosc": 8, "vibrance": 12,
 }}).encode()
+SRT = ("1\n00:00:00,200 --> 00:00:01,200\nDzień dobry wszystkim\n\n"
+       "2\n00:00:01,300 --> 00:00:02,000\nTo krótki film\n").encode()
+SLOWA = json.dumps([
+    {"start": 0.2, "end": 0.8, "text": "Dzień"},
+    {"start": 0.8, "end": 1.2, "text": "dobry"},
+    {"start": 1.3, "end": 2.0, "text": "film"},
+]).encode()
 
 
 def przypadki():
@@ -83,6 +90,10 @@ def przypadki():
     yield ("kolor", ["naucz", "film.mp4", "--nazwa", "test", "--bez-twarzy", "-o", "out"], {"film.mp4": film}, b"")
     yield ("kolor", ["lut", "--grade", "g.json", "-o", "lut.cube"], {"g.json": GRADE}, b"")
     yield ("kolor", ["naloz", "film.mp4", "--grade", "g.json", "-o", "out.mp4"], {"film.mp4": film, "g.json": GRADE}, b"")
+    yield ("napisy", ["film.mp4", "--srt", "in.srt"], {"film.mp4": film, "in.srt": SRT}, b"")
+    yield ("napisy", ["film.mp4", "--slowa", "slowa.json"], {"film.mp4": film, "slowa.json": SLOWA}, b"")
+    yield ("napisy", ["sprawdz", "in.srt"], {"in.srt": SRT}, b"")
+    yield ("napisy", ["tlumaczenie", "in.srt", "tlum.txt"], {"in.srt": SRT, "tlum.txt": b"Good morning everyone\n\nIt is a short film\n"}, b"")
     yield ("retime", ["--help"], {}, b"")
     yield ("retime", ["mapuj", "k.json", "1", "6", "-2"], {"k.json": KOTWICE}, b"")
     yield (
