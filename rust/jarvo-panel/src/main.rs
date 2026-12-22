@@ -96,6 +96,8 @@ use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 
 static ODMOWY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 const PREFIX_WTYCZKI: &str = "/api/plugins/jarvo-hq";
 const PREFIX_WIEDZA: &str = "/api/plugins/jarvo-wiedza";
 const PORT_DOMYSLNY: u16 = 9119;

@@ -11,7 +11,7 @@ use std::fmt::{self, Write as _};
 use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock};
 use std::time::UNIX_EPOCH;
 
 use axum::Router;
@@ -27,7 +27,7 @@ use jarvo_fundament::sqlite::czy_blad_sqlite;
 use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
 use jarvo_logika_panelu::hq_budzenia;
-use jarvo_logika_panelu::hq_czytnik_omp::{self, Czytnik as CzytnikOmp};
+use jarvo_logika_panelu::hq_czytnik_omp;
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci};
 use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Kontekst, Rozmowy};
@@ -1839,7 +1839,6 @@ enum Klucz {
 }
 
 static PAMIECI: LazyLock<Pamieci<Klucz>> = LazyLock::new(Pamieci::<Klucz>::nowe);
-static CZYTNIK_OMP: LazyLock<Mutex<CzytnikOmp>> = LazyLock::new(|| Mutex::new(CzytnikOmp::new()));
 
 static RE_POUFNE_1: LazyLock<Vec<Regex>> = LazyLock::new(|| {
     let prefiks = r#"(?:[\s/"'=:(<])"#;
@@ -2079,7 +2078,7 @@ fn omp_os_z(home: &Path, r: Option<&Value>) -> Result<Value, RdzBlad> {
         Some(w) => hq_omp_sesje::obce_tury(w)?,
         None => Vec::new(),
     };
-    let mut czyt = CZYTNIK_OMP.lock().unwrap_or_else(|e| e.into_inner());
+    let mut czyt = crate::os_rozmowy::CZYTNIK_OMP.lock().unwrap_or_else(|e| e.into_inner());
     Ok(czyt.os_sesji(Some(&plik), 200, &obce, !obce.is_empty()))
 }
 
