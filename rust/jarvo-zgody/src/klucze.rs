@@ -20,8 +20,8 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use jarvo_fundament::json::repr_float;
-use jarvo_fundament::tekst::linie as linie_py;
 use jarvo_fundament::system;
+use jarvo_fundament::tekst::linie as linie_py;
 
 pub const WINDOWS: bool = cfg!(windows);
 pub const MACOS: bool = cfg!(target_os = "macos");

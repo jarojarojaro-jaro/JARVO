@@ -13,8 +13,8 @@ use unicode_normalization::UnicodeNormalization;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::tekst_pythona;
-use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::sciezka::tekst_sciezki;
 
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec::{

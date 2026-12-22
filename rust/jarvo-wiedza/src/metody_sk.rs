@@ -21,11 +21,11 @@ use unicode_normalization::UnicodeNormalization;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{parsuj, prawdziwa, tekst_pythona, typ_pythona};
-use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki, zlacz};
-use jarvo_fundament::tekst::linie;
 use jarvo_fundament::przenosne;
+use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki, zlacz};
 use jarvo_fundament::sciezki::{MACOS, WINDOWS};
 use jarvo_fundament::system;
+use jarvo_fundament::tekst::linie;
 use jarvo_logika_instalacji::zmiany_hosta::casefold;
 
 use jarvo_skarbiec::lint;

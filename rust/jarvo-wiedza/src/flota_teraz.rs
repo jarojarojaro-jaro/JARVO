@@ -17,8 +17,8 @@ use serde_json::{Map, Value, json};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{float_json, parsuj, prawdziwa, repr_float, tekst_pythona, typ_pythona};
-use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::system;
 
 /// Maksymalna liczba linii bloku razem z nagłówkiem.

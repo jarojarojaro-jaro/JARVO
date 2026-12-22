@@ -28,12 +28,12 @@ use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_fundament::otoczenie::Otoczenie;
 use jarvo_fundament::proces;
 use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, wzgledna, zlacz, zlacz_wiele};
-use jarvo_fundament::tekst::linie;
-use jarvo_fundament::otoczenie::Otoczenie;
 use jarvo_fundament::sciezki::WINDOWS;
 use jarvo_fundament::system;
+use jarvo_fundament::tekst::linie;
 
 /// Nazwa skryptu profilu uruchamianego w osobnym procesie.
 pub const SKRYPT: &str = "pobierz_link.py";

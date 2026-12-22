@@ -24,10 +24,10 @@ use serde_json::{Map, Value, json};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, wartosc_cyfry};
 use jarvo_fundament::proces;
-use jarvo_fundament::sciezka::tekst_sciezki;
-use jarvo_fundament::tekst::linie;
 use jarvo_fundament::przenosne;
+use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::system;
+use jarvo_fundament::tekst::linie;
 use jarvo_skarbiec::skarbiec::{as_posix, zawiera_sekret};
 
 pub use crate::przed::{korzen, profil, sciezki};

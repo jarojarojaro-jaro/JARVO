@@ -14,12 +14,12 @@ use unicode_normalization::UnicodeNormalization;
 use jarvo_build::mapa;
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::{rodzic_pathlib, zlacz};
 use jarvo_fundament::skrot::sha256_hex;
+use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 use jarvo_logika_panelu::hq_wzmianki::kapitalizuj;
-use jarvo_fundament::przenosne::{self, Kodowanie};
-use jarvo_fundament::system;
 
 use jarvo_skarbiec::pamiec::{hub_frontmatter, synchronizuj_pamiec, zapewnij_hub, zapisz_tozsamosc};
 use jarvo_skarbiec::skarbiec::{

@@ -13,8 +13,8 @@ use serde_json::{Map, Value};
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona};
 use jarvo_fundament::sciezka::{tekst_sciezki, zlacz, zlacz_wiele};
 use jarvo_fundament::skrot::sha256_hex;
-use jarvo_fundament::tekst::linie;
 use jarvo_fundament::system;
+use jarvo_fundament::tekst::linie;
 use jarvo_logika_instalacji::zmiany_hosta::casefold;
 
 use crate::kasowanie::{Kasowanie, kasowania_zapisu, straznik_kasowania};

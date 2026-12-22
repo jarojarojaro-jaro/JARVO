@@ -23,13 +23,13 @@ use unicode_normalization::UnicodeNormalization;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, float_json, prawdziwa, tekst_pythona, typ_pythona, zaokraglij};
-use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki};
-use jarvo_fundament::skrot::hex;
-use jarvo_fundament::tekst::linie;
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_fundament::przenosne;
+use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki};
 use jarvo_fundament::sciezki::WINDOWS;
+use jarvo_fundament::skrot::hex;
 use jarvo_fundament::system::{self, py_isspace, py_split, py_strip};
+use jarvo_fundament::tekst::linie;
 
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec::{Skarbiec, czas_epoch, czytaj_tekst_zastepczo, dzis};

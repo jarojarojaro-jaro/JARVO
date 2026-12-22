@@ -15,11 +15,11 @@ use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, typ_pythona, wartosc_cyfry};
+use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::tekst::{linie, zloz};
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
-use jarvo_fundament::przenosne::{self, Kodowanie};
 
 use jarvo_skarbiec::indeks::Indeks;
 pub use jarvo_skarbiec::lint::{

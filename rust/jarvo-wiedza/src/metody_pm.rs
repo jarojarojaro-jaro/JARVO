@@ -27,8 +27,8 @@ use serde_json::{Map, Value, json};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, float_json, prawdziwa, tekst_pythona, typ_pythona};
-use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::sciezki::WINDOWS;
 use jarvo_fundament::system::py_strip;
 

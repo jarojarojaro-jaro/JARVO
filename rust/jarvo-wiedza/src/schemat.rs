@@ -16,9 +16,9 @@ use unicode_normalization::UnicodeNormalization;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, typ_pythona};
-use jarvo_fundament::sciezka::rodzic_pathlib;
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_fundament::przenosne;
+use jarvo_fundament::sciezka::rodzic_pathlib;
 use jarvo_fundament::system;
 
 pub const MAX_ZNAKOW: usize = 200_000;
