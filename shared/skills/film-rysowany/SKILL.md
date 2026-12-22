@@ -33,27 +33,27 @@ metadata:
 - **Wideograf:** dłuższy film, rolka do publikacji, muzyka, kilka stylów, zawsze z `kontrola-wideo`.
 
 ## Style
-`rysowany.py style [--json]` wypisuje 21 stylów, `rysowany.py wzor <id> [--czasy 2,6,12] [--arkusz plik.jpg]` pokazuje stopklatki wzoru.
+`jarvo skrypt rysowany style [--json]` wypisuje 21 stylów, `jarvo skrypt rysowany wzor <id> [--czasy 2,6,12] [--arkusz plik.jpg]` pokazuje stopklatki wzoru.
 Tabela: `references/style.md`; domyślny `paper`, np. `chalk` lekcje, `blueprint` systemy, `neon` AI, `notebook` finanse.
 
 ## Przebieg
 ```bash
 N="@@REPO_DIR@@/profiles/jarvo-wideo/scripts"; F=out/wideo/src/<film>
-@@PY@@ "$N/narzedzia.py" instaluj silnikjava                       # raz
-@@PY@@ "$N/rysowany.py" nowy $F --styl chalk [--pion] [--tytul "Jak działa agent?"]   # index.html + scena.js
-@@PY@@ "$N/film.py" narracja $F/narracja.txt -o $F/lektor.wav --os $F/os_czasu.json
-@@PY@@ "$N/rysowany.py" glos $F $F/os_czasu.json                    # → glos/voice.json
-#   krótki lektor: film.py lektor "…" -o $F/lektor.mp3; rysowany.py glos $F $F/lektor.slowa.json --lektor $F/lektor.mp3
-@@PY@@ "$N/rysowany.py" sprawdz $F [--json]                         # kod 1 = do poprawy
-@@PY@@ "$N/html_wideo.py" klatki $F/index.html --preset jarvo --czasy 1,3,5,8 --arkusz $F/klatki.jpg
-@@PY@@ "$N/rysowany.py" film $F -o out/wideo/<film>.mp4 [--fps 30] [--arkusz $F/arkusz.jpg] [-- --muzyka podklad.wav]
+jarvo skrypt narzedzia instaluj silnikjava                       # raz
+jarvo skrypt rysowany nowy $F --styl chalk [--pion] [--tytul "Jak działa agent?"]   # index.html + scena.js
+jarvo skrypt film narracja $F/narracja.txt -o $F/lektor.wav --os $F/os_czasu.json
+jarvo skrypt rysowany glos $F $F/os_czasu.json                    # → glos/voice.json
+#   krótki lektor: jarvo skrypt film lektor "…" -o $F/lektor.mp3; jarvo skrypt rysowany glos $F $F/lektor.slowa.json --lektor $F/lektor.mp3
+jarvo skrypt rysowany sprawdz $F [--json]                         # kod 1 = do poprawy
+jarvo skrypt html_wideo klatki $F/index.html --preset jarvo --czasy 1,3,5,8 --arkusz $F/klatki.jpg
+jarvo skrypt rysowany film $F -o out/wideo/<film>.mp4 [--fps 30] [--arkusz $F/arkusz.jpg] [-- --muzyka podklad.wav]
 ```
 1. Tekst lektora najpierw: jedno zdanie to jeden obraz, do ok. 15 słów, na tablicy tylko słowa-klucze.
 2. `scena.js` eksportuje `zbuduj(glos)` zwracające Storyboard; zdanie to `sb.say(glos.beat(N), () => {…})` z kotwicą `cue: 'słowo'`.
 3. API: `references/api-sceny.md`; zasady: `references/zasady-rysownika.md`; wzory: `@@TOOLS_DIR@@/silnikjava/examples/scenes/styles/<id>.js` i `…/reels/`.
 4. Każdy błąd i uwagę `sprawdz` poprawiasz w scenie (słowa lektora, kotwica, podział rysunku), nigdy przyspieszeniem ręki (`dur`, `fast`).
 5. `film` renderuje obraz, układa lektora pod oś silnika, tnie ujęcia na akapitach i `sb.clear()`, składa projekt `<film>.edycja.json` z karaoke.
-6. Kontrola: `kontrola-wideo` z `qa_wideo.py --z-kodu --lektor`, a `sprawdz` zastępuje tu `html_wideo.py pomiar`.
+6. Kontrola: `kontrola-wideo` z `jarvo skrypt qa_wideo --z-kodu --lektor`, a `sprawdz` zastępuje tu `jarvo skrypt html_wideo pomiar`.
 
 ## Pułapki
 - Każdy ślad robi ręka, wyjątki tylko nazwane (`ambient`, `magic`).
