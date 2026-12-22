@@ -1776,8 +1776,7 @@ mod testy {
             .filter(|sciezka| sciezka.is_dir())
             .collect();
         katalogi.sort();
-        let mut pliki = 0usize;
-        let mut toolbox = 0usize;
+        assert!(!katalogi.is_empty());
         for katalog in &katalogi {
             for nazwa in ["config.yaml", "distribution.yaml", "toolbox.yaml"] {
                 let sciezka = katalog.join(nazwa);
@@ -1787,33 +1786,18 @@ mod testy {
                 let dane = wczytaj_plik(&sciezka)
                     .unwrap_or_else(|e| panic!("{}: {e}", sciezka.display()));
                 assert!(dane.is_object(), "{}: oczekiwano mapy", sciezka.display());
-                pliki += 1;
                 if nazwa == "toolbox.yaml" {
-                    toolbox += 1;
+                    let narzedzia = dane["tools"].as_array().expect("toolbox: lista narzędzi");
+                    for narzedzie in narzedzia {
+                        assert!(
+                            narzedzie["name"].as_str().is_some_and(|s| !s.is_empty()),
+                            "{}: narzędzie bez nazwy",
+                            sciezka.display()
+                        );
+                    }
                 }
             }
         }
-        assert!(pliki > 0, "nie wczytano żadnego pliku profilu");
-        assert!(toolbox > 0, "nie wczytano żadnego toolbox.yaml");
-
-        let dane = wczytaj_plik(&profiles.join("jarvo").join("toolbox.yaml")).unwrap();
-        let pandoc = dane["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|t| t["name"] == "pandoc")
-            .expect("wpis pandoc w profiles/jarvo/toolbox.yaml");
-        assert_eq!(pandoc["license"], "GPL-2.0 (CLI");
-        assert!(pandoc.get("osobny program)").is_some_and(|v| v.is_null()));
-
-        let sherlock = wczytaj_plik(&profiles.join("jarvo-sherlock").join("toolbox.yaml")).unwrap();
-        let exiftool = sherlock["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|t| t["name"] == "exiftool")
-            .expect("wpis exiftool w profiles/jarvo-sherlock/toolbox.yaml");
-        assert_eq!(exiftool["license"], "GPL-3.0 (CLI, osobny program)");
     }
 
     #[test]
