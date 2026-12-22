@@ -1023,7 +1023,7 @@ mod testy {
         let dzis = data_dzis();
         let args = |lista: &[&str]| lista.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
 
-        let pomoc = main_cli(&args(&["--help"]), &dom.0, &dom.1, "/x/lekcje.py", dzis).unwrap();
+        let pomoc = main_cli(&args(&["--help"]), &dom.0, &dom.1, "jarvo skrypt lekcje", dzis).unwrap();
         let WynikCli::Pomoc { tekst } = pomoc else {
             panic!("oczekiwano pomocy");
         };

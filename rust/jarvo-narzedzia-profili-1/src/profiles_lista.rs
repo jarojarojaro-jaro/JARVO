@@ -5703,12 +5703,12 @@ mod testy {
         let pomoc = main_z_przerwaniem(&["--help".to_owned()], "jarvo skrypt lista", &mut bez).unwrap();
         match pomoc {
             WynikMain::Pomoc { tekst } => {
-                assert!(tekst.starts_with("usage: jarvo skrypt lista [-h] [--plik PLIK] {start,dodaj,pomin,sprawdz,wynik} ...\n\nLista do wyboru: plan, pozycje, sprawdzenie, wynik ze stemplem.\n"));
+                assert!(tekst.starts_with("usage: jarvo skrypt lista [-h] [--plik PLIK]\n                          {start,dodaj,pomin,sprawdz,wynik} ...\n\nLista do wyboru: plan, pozycje, sprawdzenie, wynik ze stemplem.\n"));
                 assert!(tekst.ends_with("  --plik PLIK           plan listy (domyślnie out/lista-wyboru.json)\n"));
             }
             inne => panic!("zły wynik: {inne:?}"),
         }
-        let blad = main_z_przerwaniem(&[], "lista.py", &mut bez).unwrap();
+        let blad = main_z_przerwaniem(&[], "jarvo skrypt lista", &mut bez).unwrap();
         match blad {
             WynikMain::BladArgumentow { tekst } => {
                 assert!(

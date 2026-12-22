@@ -2385,48 +2385,48 @@ mod testy {
         );
         assert_eq!(
             pomoc_zglos("jarvo skrypt indexnow"),
-            "usage: jarvo skrypt indexnow zglos [-h] [--katalog KATALOG] [--klucz KLUCZ] [--url URL]\n                         [--na-sucho] [--json]\n                         strona\n\npositional arguments:\n  strona\n\noptions:\n  -h, --help         show this help message and exit\n  --katalog KATALOG  public/ albo dist/ z plikiem klucza\n  --klucz KLUCZ\n  --url URL          tylko te adresy (można powtórzyć)\n  --na-sucho\n  --json\n"
+            "usage: jarvo skrypt indexnow zglos [-h] [--katalog KATALOG] [--klucz KLUCZ]\n                                   [--url URL] [--na-sucho] [--json]\n                                   strona\n\npositional arguments:\n  strona\n\noptions:\n  -h, --help         show this help message and exit\n  --katalog KATALOG  public/ albo dist/ z plikiem klucza\n  --klucz KLUCZ\n  --url URL          tylko te adresy (można powtórzyć)\n  --na-sucho\n  --json\n"
         );
         let args = |lista: &[&str]| lista.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
         assert_eq!(
             parsuj("jarvo skrypt indexnow", &args(&[])),
             Parsowanie::Blad(
-                "usage: jarvo skrypt indexnow [-h] {klucz,zglos} ...\nindexnow.py: error: the following arguments are required: cmd\n"
+                "usage: jarvo skrypt indexnow [-h] {klucz,zglos} ...\njarvo skrypt indexnow: error: the following arguments are required: cmd\n"
                     .to_owned()
             )
         );
         assert_eq!(
             parsuj("jarvo skrypt indexnow", &args(&["zle"])),
             Parsowanie::Blad(
-                "usage: jarvo skrypt indexnow [-h] {klucz,zglos} ...\nindexnow.py: error: argument cmd: invalid choice: 'zle' (choose from 'klucz', 'zglos')\n"
+                "usage: jarvo skrypt indexnow [-h] {klucz,zglos} ...\njarvo skrypt indexnow: error: argument cmd: invalid choice: 'zle' (choose from 'klucz', 'zglos')\n"
                     .to_owned()
             )
         );
         assert_eq!(
             parsuj("jarvo skrypt indexnow", &args(&["zglos"])),
             Parsowanie::Blad(
-                "usage: jarvo skrypt indexnow zglos [-h] [--katalog KATALOG] [--klucz KLUCZ] [--url URL]\n                         [--na-sucho] [--json]\n                         strona\nindexnow.py zglos: error: the following arguments are required: strona\n"
+                "usage: jarvo skrypt indexnow zglos [-h] [--katalog KATALOG] [--klucz KLUCZ]\n                                   [--url URL] [--na-sucho] [--json]\n                                   strona\njarvo skrypt indexnow zglos: error: the following arguments are required: strona\n"
                     .to_owned()
             )
         );
         assert_eq!(
             parsuj("jarvo skrypt indexnow", &args(&["zglos", "x", "--url"])),
             Parsowanie::Blad(
-                "usage: jarvo skrypt indexnow zglos [-h] [--katalog KATALOG] [--klucz KLUCZ] [--url URL]\n                         [--na-sucho] [--json]\n                         strona\nindexnow.py zglos: error: argument --url: expected one argument\n"
+                "usage: jarvo skrypt indexnow zglos [-h] [--katalog KATALOG] [--klucz KLUCZ]\n                                   [--url URL] [--na-sucho] [--json]\n                                   strona\njarvo skrypt indexnow zglos: error: argument --url: expected one argument\n"
                     .to_owned()
             )
         );
         assert_eq!(
             parsuj("jarvo skrypt indexnow", &args(&["zglos", "x", "--zle"])),
             Parsowanie::Blad(
-                "usage: jarvo skrypt indexnow [-h] {klucz,zglos} ...\nindexnow.py: error: unrecognized arguments: --zle\n"
+                "usage: jarvo skrypt indexnow [-h] {klucz,zglos} ...\njarvo skrypt indexnow: error: unrecognized arguments: --zle\n"
                     .to_owned()
             )
         );
         assert_eq!(
             parsuj("jarvo skrypt indexnow", &args(&["zglos", "x", "--json=1"])),
             Parsowanie::Blad(
-                "usage: jarvo skrypt indexnow zglos [-h] [--katalog KATALOG] [--klucz KLUCZ] [--url URL]\n                         [--na-sucho] [--json]\n                         strona\nindexnow.py zglos: error: argument --json: ignored explicit argument '1'\n"
+                "usage: jarvo skrypt indexnow zglos [-h] [--katalog KATALOG] [--klucz KLUCZ]\n                                   [--url URL] [--na-sucho] [--json]\n                                   strona\njarvo skrypt indexnow zglos: error: argument --json: ignored explicit argument '1'\n"
                     .to_owned()
             )
         );

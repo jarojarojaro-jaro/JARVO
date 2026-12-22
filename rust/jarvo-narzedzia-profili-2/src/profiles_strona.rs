@@ -3074,7 +3074,7 @@ mod testy {
                 assert!(
                     tekst.ends_with("jarvo skrypt strona kontakt: error: the following arguments are required: url\n")
                 );
-                assert!(tekst.contains("usage: jarvo skrypt strona kontakt [-h] [--max-stron MAX_STRON] [--json] [--z-html PLIK]\n                         url\n"));
+                assert!(tekst.contains("usage: jarvo skrypt strona kontakt [-h] [--max-stron MAX_STRON] [--json]\n                                   [--z-html PLIK]\n                                   url\n"));
             }
             inne => panic!("oczekiwano błędu, było {inne:?}"),
         }

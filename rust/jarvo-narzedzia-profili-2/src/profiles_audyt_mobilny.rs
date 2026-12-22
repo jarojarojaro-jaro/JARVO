@@ -4977,13 +4977,13 @@ mod testy {
         };
         assert!(
             tekst
-                .starts_with("usage: jarvo skrypt audyt_mobilny [-h] {audyt,ios,android,linki,opinie,sprawdz} ...\n\n")
+                .starts_with("usage: jarvo skrypt audyt_mobilny [-h]\n                                  {audyt,ios,android,linki,opinie,sprawdz} ...\n\n")
         );
         assert!(tekst.contains("Kod wyjścia: 0 = audyt zrobiony"));
         assert!(tekst.ends_with("  -h, --help            show this help message and exit\n"));
         assert!(f.zapytania.borrow().is_empty());
 
-        let blad = main(&[], "audyt_mobilny.py", &f, &mut p).unwrap();
+        let blad = main(&[], "jarvo skrypt audyt_mobilny", &f, &mut p).unwrap();
         let WynikCli::BladArgumentow(tekst) = blad else {
             panic!("oczekiwano błędu argumentów");
         };

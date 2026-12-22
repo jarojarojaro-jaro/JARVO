@@ -2373,7 +2373,7 @@ fn schemat_argumentow() -> Value {
 
 fn uzycie_blad_podaj() -> i32 {
     wypisz_stderr(
-        "usage: jarvo skrypt ostrozna [-h] [--markdown | --html | --zrzut PLIK.png] [-o PLIK]\n                   [--json] [--max-znakow MAX_ZNAKOW] [--sprawdz]\n                   [url]\nostrozna.py: error: podaj adres strony albo --sprawdz\n",
+        "usage: jarvo skrypt ostrozna [-h] [--markdown | --html | --zrzut PLIK.png]\n                             [-o PLIK] [--json] [--max-znakow MAX_ZNAKOW]\n                             [--sprawdz]\n                             [url]\njarvo skrypt ostrozna: error: podaj adres strony albo --sprawdz\n",
     );
     2
 }

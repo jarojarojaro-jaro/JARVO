@@ -2255,7 +2255,7 @@ mod testy {
         match pomoc {
             WynikMain::Pomoc { tekst } => {
                 assert!(tekst.starts_with(
-                    "usage: jarvo skrypt paczka [-h] [-o WYJSCIE] [--sprawdz] [--limit LIMIT] kampania\n\n"
+                    "usage: jarvo skrypt paczka [-h] [-o WYJSCIE] [--sprawdz] [--limit LIMIT]\n                           kampania\n\n"
                 ));
                 assert!(tekst.contains("Paczka kampanii do ręcznej publikacji"));
                 assert!(tekst.contains("--limit LIMIT"));

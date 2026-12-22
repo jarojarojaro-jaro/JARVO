@@ -1431,7 +1431,7 @@ mod testy {
         };
         assert_eq!(
             tekst,
-            "usage: jarvo skrypt raport_strona [-h] --fixture FIXTURE [--out OUT]\nraport_strona.py: error: the following arguments are required: --fixture\n"
+            "usage: jarvo skrypt raport_strona [-h] --fixture FIXTURE [--out OUT]\njarvo skrypt raport_strona: error: the following arguments are required: --fixture\n"
         );
 
         let fixture = root.join("dane.json");

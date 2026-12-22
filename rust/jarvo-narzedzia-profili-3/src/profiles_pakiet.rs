@@ -2751,7 +2751,7 @@ mod testy {
     fn pomoc_i_bledy_cli() {
         assert_eq!(
             usage_zrzuty("jarvo skrypt pakiet"),
-            "usage: jarvo skrypt pakiet zrzuty [-h] [--zrodlo {web,android,ios}]\n                        [--scenariusz SCENARIUSZ]\n                        app\n"
+            "usage: jarvo skrypt pakiet zrzuty [-h] [--zrodlo {web,android,ios}]\n                                  [--scenariusz SCENARIUSZ]\n                                  app\n"
         );
         assert_eq!(
             pomoc_pod("jarvo skrypt pakiet", "szkic"),
@@ -2778,7 +2778,7 @@ mod testy {
         assert_eq!(
             z.pisz[0],
             (
-                "usage: jarvo skrypt pakiet szkic [-h] [--nadpisz] app\npakiet.py szkic: error: the following arguments are required: app\n".into(),
+                "usage: jarvo skrypt pakiet szkic [-h] [--nadpisz] app\njarvo skrypt pakiet szkic: error: the following arguments are required: app\n".into(),
                 true
             )
         );

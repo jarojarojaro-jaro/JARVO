@@ -2145,7 +2145,7 @@ mod testy {
             panic!("oczekiwano SystemExit");
         };
         assert_eq!(kod, 0);
-        assert!(wyjscie.starts_with("usage: jarvo skrypt utrzymanie aktualizacja [-h] --wiadomosc WIADOMOSC --zgoda ZGODA\n                                  [--kanal KANAL]\n                                  app\n"));
+        assert!(wyjscie.starts_with("usage: jarvo skrypt utrzymanie aktualizacja [-h] --wiadomosc WIADOMOSC\n                                            --zgoda ZGODA [--kanal KANAL]\n                                            app\n"));
         let bad = main("jarvo skrypt utrzymanie", &[], &mut f, &mut p).unwrap();
         let WynikCli::SystemExitKod { kod, bledy, .. } = bad else {
             panic!("oczekiwano SystemExit");

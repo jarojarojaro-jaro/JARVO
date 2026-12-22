@@ -2721,7 +2721,7 @@ mod testy {
             panic!("oczekiwano pomocy");
         };
         assert!(tekst.starts_with(
-            "usage: jarvo skrypt fleet_report [-h] [--mode {daily,weekly}] [--fixture FIXTURE]\n                       [--now NOW]\n\n"
+            "usage: jarvo skrypt fleet_report [-h] [--mode {daily,weekly}]\n                                 [--fixture FIXTURE] [--now NOW]\n\n"
         ));
         assert!(tekst.contains("--fixture FIXTURE") && !tekst.contains("Zbiera dane"));
         let blad = main(

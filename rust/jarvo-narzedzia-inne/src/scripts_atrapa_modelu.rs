@@ -1485,7 +1485,7 @@ mod testy {
 
     #[test]
     fn argumenty_i_odpowiedzi_z_pliku() {
-        let domyslne = parsuj_argumenty(&["atrapa_modelu.py".to_owned()]);
+        let domyslne = parsuj_argumenty(&["jarvo skrypt atrapa_modelu".to_owned()]);
         assert_eq!(
             domyslne,
             WynikArgumentow::Uruchom(Argumenty {
@@ -1513,22 +1513,30 @@ mod testy {
                 odpowiedzi: Some("/tmp/o.json".to_owned()),
             })
         );
-        match parsuj_argumenty(&["atrapa_modelu.py".to_owned(), "--help".to_owned()]) {
+        match parsuj_argumenty(&["jarvo skrypt atrapa_modelu".to_owned(), "--help".to_owned()]) {
             WynikArgumentow::Pomoc(tekst) => {
                 assert!(tekst.contains("usage: jarvo skrypt atrapa_modelu"));
                 assert!(tekst.contains("Atrapa modelu zgodna z OpenAI"));
             }
             inne => panic!("oczekiwano pomocy, jest {inne:?}"),
         }
-        match parsuj_argumenty(&["atrapa_modelu.py".to_owned(), "--port".to_owned(), "zle".to_owned()]) {
+        match parsuj_argumenty(&[
+            "jarvo skrypt atrapa_modelu".to_owned(),
+            "--port".to_owned(),
+            "zle".to_owned(),
+        ]) {
             WynikArgumentow::Blad(tekst) => assert!(tekst.contains("invalid int value")),
             inne => panic!("oczekiwano błędu, jest {inne:?}"),
         }
-        match parsuj_argumenty(&["atrapa_modelu.py".to_owned(), "--host".to_owned()]) {
+        match parsuj_argumenty(&["jarvo skrypt atrapa_modelu".to_owned(), "--host".to_owned()]) {
             WynikArgumentow::Blad(tekst) => assert!(tekst.contains("expected one argument")),
             inne => panic!("oczekiwano błędu, jest {inne:?}"),
         }
-        match parsuj_argumenty(&["atrapa_modelu.py".to_owned(), "--port".to_owned(), "70000".to_owned()]) {
+        match parsuj_argumenty(&[
+            "jarvo skrypt atrapa_modelu".to_owned(),
+            "--port".to_owned(),
+            "70000".to_owned(),
+        ]) {
             WynikArgumentow::Uruchom(a) => assert_eq!(a.port, 70000),
             inne => panic!("oczekiwano uruchomienia, jest {inne:?}"),
         }

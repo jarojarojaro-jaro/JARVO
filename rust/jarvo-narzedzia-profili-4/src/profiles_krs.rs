@@ -2003,7 +2003,7 @@ mod testy {
     #[test]
     fn main_pomoc_bledy_i_wyjscia() {
         let atrapa = Atrapa::nowa();
-        let wynik = main(&["--help".to_owned()], "/x/krs.py", &atrapa, &mut || Ok(()));
+        let wynik = main(&["--help".to_owned()], "jarvo skrypt krs", &atrapa, &mut || Ok(()));
         assert!(matches!(wynik, Err(BladMain::SystemExit(0))));
         let wyjscie = atrapa.wyjscie.lock().unwrap().clone();
         assert!(
@@ -2037,15 +2037,15 @@ mod testy {
         assert!(matches!(wynik, Err(BladMain::SystemExit(0))));
         assert_eq!(
             *atrapa.wyjscie.lock().unwrap(),
-            "usage: jarvo skrypt krs biuletyn [-h] [--nowe] [--pkd PKD] [--woj WOJ] [--limit LIMIT]\n                       [-o O]\n                       data\n\npositional arguments:\n  data           RRRR-MM-DD\n\noptions:\n  -h, --help     show this help message and exit\n  --nowe         tylko firmy zarejestrowane tego dnia\n  --pkd PKD      prefiksy PKD po przecinku, np. 62,63.1,47.91\n  --woj WOJ      województwa (nazwa albo kod PL14) po przecinku\n  --limit LIMIT  najwięcej sprawdzonych odpisów (każdy = 1 zapytanie)\n  -o O           dopisz sygnały do pliku JSONL (domyślnie wypisz)\n"
+            "usage: jarvo skrypt krs biuletyn [-h] [--nowe] [--pkd PKD] [--woj WOJ]\n                                 [--limit LIMIT] [-o O]\n                                 data\n\npositional arguments:\n  data           RRRR-MM-DD\n\noptions:\n  -h, --help     show this help message and exit\n  --nowe         tylko firmy zarejestrowane tego dnia\n  --pkd PKD      prefiksy PKD po przecinku, np. 62,63.1,47.91\n  --woj WOJ      województwa (nazwa albo kod PL14) po przecinku\n  --limit LIMIT  najwięcej sprawdzonych odpisów (każdy = 1 zapytanie)\n  -o O           dopisz sygnały do pliku JSONL (domyślnie wypisz)\n"
         );
 
         let atrapa = Atrapa::nowa();
-        let wynik = main(&[], "krs.py", &atrapa, &mut || Ok(()));
+        let wynik = main(&[], "jarvo skrypt krs", &atrapa, &mut || Ok(()));
         assert!(matches!(wynik, Err(BladMain::SystemExit(2))));
         assert_eq!(
             *atrapa.bledy.lock().unwrap(),
-            "usage: jarvo skrypt krs [-h] {odpis,biuletyn} ...\nkrs.py: error: the following arguments are required: cmd\n"
+            "usage: jarvo skrypt krs [-h] {odpis,biuletyn} ...\njarvo skrypt krs: error: the following arguments are required: cmd\n"
         );
 
         let atrapa = Atrapa::nowa();
@@ -2053,7 +2053,7 @@ mod testy {
         assert!(matches!(wynik, Err(BladMain::SystemExit(2))));
         assert_eq!(
             *atrapa.bledy.lock().unwrap(),
-            "usage: jarvo skrypt krs [-h] {odpis,biuletyn} ...\nkrs.py: error: argument cmd: invalid choice: 'zle' (choose from 'odpis', 'biuletyn')\n"
+            "usage: jarvo skrypt krs [-h] {odpis,biuletyn} ...\njarvo skrypt krs: error: argument cmd: invalid choice: 'zle' (choose from 'odpis', 'biuletyn')\n"
         );
 
         let atrapa = Atrapa::nowa();
@@ -2087,7 +2087,7 @@ mod testy {
         assert!(matches!(wynik, Err(BladMain::SystemExit(2))));
         assert_eq!(
             *atrapa.bledy.lock().unwrap(),
-            "usage: jarvo skrypt krs [-h] {odpis,biuletyn} ...\nkrs.py: error: unrecognized arguments: --zle\n"
+            "usage: jarvo skrypt krs [-h] {odpis,biuletyn} ...\njarvo skrypt krs: error: unrecognized arguments: --zle\n"
         );
     }
 

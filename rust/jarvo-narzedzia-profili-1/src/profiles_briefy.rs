@@ -1752,7 +1752,7 @@ mod testy {
         let wynik = main(&["nieznane".to_owned()], &sciezki, &mut bez_przerwania()).unwrap();
         assert_eq!(wynik.kod, 2);
         assert!(wynik.wyjscie.starts_with("Archiwum briefów"));
-        assert_eq!(OPIS_CLI.chars().count(), 1528);
+        assert_eq!(OPIS_CLI.chars().count(), 1578);
         let wynik = main(
             &["odpowiedz".to_owned(), "B-2026-11-20/1".to_owned(), "tak".to_owned()],
             &sciezki,

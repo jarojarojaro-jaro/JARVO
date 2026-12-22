@@ -1,6 +1,6 @@
 //! Planer: czy test albo kampania przy danym budżecie coś rozstrzygnie i co przyniesie.
 //!
-//! Logika bez Pythona dla `profiles/jarvo-ads/scripts/planer.py`: liczebność testu dwóch proporcji i dwóch
+//! Logika bez Pythona dla `profiles/jarvo-ads/scripts/jarvo skrypt planer`: liczebność testu dwóch proporcji i dwóch
 //! częstości Poissona (alfa 0,05 dwustronnie, moc 80%), prognoza wyświetleń, kliknięć, konwersji i kosztów oraz
 //! raporty i kody wyjścia CLI (parser argparse buduje tymczasowe wiązanie PyO3).
 
@@ -26,16 +26,16 @@ pub const METR: [(&str, &str); 4] = [
 pub const OPIS_CLI: &str = concat!(
     "Planer: czy test albo kampania przy danym budżecie coś rozstrzygnie i co przyniesie.\n",
     "\n",
-    "  planer.py test --metryka hook --warianty 5 --budzet-dzienny 100 --dni 5 --bazowa 0.25 --roznica 0.2\n",
-    "  planer.py test --metryka cpa  --warianty 3 --budzet-dzienny 150 --dni 7 --cpa 40 --roznica 0.3\n",
-    "  planer.py prognoza --budzet 1500 --dni 14 --cpm 20 --ctr 0.012 --cvr 0.04\n",
+    "  jarvo skrypt planer test --metryka hook --warianty 5 --budzet-dzienny 100 --dni 5 --bazowa 0.25 --roznica 0.2\n",
+    "  jarvo skrypt planer test --metryka cpa  --warianty 3 --budzet-dzienny 150 --dni 7 --cpa 40 --roznica 0.3\n",
+    "  jarvo skrypt planer prognoza --budzet 1500 --dni 14 --cpm 20 --ctr 0.012 --cvr 0.04\n",
     "\n",
     "Założenia (CPM, CTR, CVR) podawaj z eksportu konta klienta albo oznacz jako założenie.\n",
     "Liczebność: test dwóch proporcji / dwóch częstości Poissona, alfa 0,05 (dwustronnie), moc 80%.\n",
     "Kod wyjścia: 0 = test wykonalny w czasie, 1 = niewykonalny (z rekomendacją), 2 = złe dane. --json dla maszyn."
 );
 
-/// Schemat parsera CLI `planer.py` dla `jarvo_argumenty::parsuj_skrypt`.
+/// Schemat parsera CLI `jarvo skrypt planer` dla `jarvo_argumenty::parsuj_skrypt`.
 pub fn schemat_cli() -> Value {
     let pomoc = json!({
         "flagi": ["-h", "--help"],
@@ -65,7 +65,7 @@ pub fn schemat_cli() -> Value {
     });
     let test = json!({
         "skrypt": true,
-        "prog": "planer.py test",
+        "prog": "jarvo skrypt planer test",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -196,7 +196,7 @@ pub fn schemat_cli() -> Value {
     });
     let prognoza = json!({
         "skrypt": true,
-        "prog": "planer.py prognoza",
+        "prog": "jarvo skrypt planer prognoza",
         "opis": null,
         "skroty": true,
         "wykluczenia": [],
@@ -276,7 +276,7 @@ pub fn schemat_cli() -> Value {
     json!({
         "skrypt": true,
         "surowy_opis": true,
-        "prog": "planer.py",
+        "prog": "jarvo skrypt planer",
         "opis": OPIS_CLI,
         "skroty": true,
         "wykluczenia": [],

@@ -73,7 +73,7 @@ pub fn uruchom(argv: &[String]) -> i32 {
     let out_arg = match pola.get("out").and_then(Value::as_str) {
         Some(tekst) if !tekst.is_empty() => tekst.to_owned(),
         _ => {
-            wypisz_stderr("usage: jarvo skrypt hqbuild [-h] [--out OUT]\nhqbuild.py: error: podaj --out\n");
+            wypisz_stderr("usage: jarvo skrypt hqbuild [-h] [--out OUT]\njarvo skrypt hqbuild: error: podaj --out\n");
             return 2;
         }
     };

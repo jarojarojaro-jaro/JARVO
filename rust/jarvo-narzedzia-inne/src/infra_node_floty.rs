@@ -1415,7 +1415,7 @@ mod testy {
 
     #[test]
     fn pomoc_i_uzycie_jak_argparse() {
-        let oczekiwane_uzycie = "usage: jarvo skrypt node_floty [-h] --npm NPM --cache CACHE [--stan STAN]\n                     [--ffmpeg FFMPEG]\n                     program";
+        let oczekiwane_uzycie = "usage: jarvo skrypt node_floty [-h] --npm NPM --cache CACHE [--stan STAN]\n                               [--ffmpeg FFMPEG]\n                               program";
         assert_eq!(formatuj_uzycie("jarvo skrypt node_floty", 78), oczekiwane_uzycie);
         let pomoc = tekst_pomocy("jarvo skrypt node_floty", 78);
         let linie: Vec<&str> = pomoc.lines().collect();
@@ -1423,8 +1423,8 @@ mod testy {
             linie,
             [
                 "usage: jarvo skrypt node_floty [-h] --npm NPM --cache CACHE [--stan STAN]",
-                "                     [--ffmpeg FFMPEG]",
-                "                     program",
+                "                               [--ffmpeg FFMPEG]",
+                "                               program",
                 "",
                 "Narzędzia npm floty natywnie (docs/NATYWNIE.md P02, M02, I32): infra/node →",
                 "`<program>/node-floty/<skrót locka>`.",

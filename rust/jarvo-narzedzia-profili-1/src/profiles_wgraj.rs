@@ -2834,18 +2834,19 @@ pub enum WynikCli {
     Blad { tekst: String },
 }
 
-const UZYCIE_GLOWNE: &str = "usage: jarvo skrypt wgraj [-h] [--json] [--host HOST]\n                {sprawdz,plan,wgraj,podglad,cofnij,kopie,z-buildu} ...";
+const UZYCIE_GLOWNE: &str = "usage: jarvo skrypt wgraj [-h] [--json] [--host HOST]\n                          {sprawdz,plan,wgraj,podglad,cofnij,kopie,z-buildu}\n                          ...";
 const UZYCIE_SPRAWDZ: &str = "usage: jarvo skrypt wgraj sprawdz [-h] [--wersja WERSJA] repo";
 const UZYCIE_PLAN: &str = "usage: jarvo skrypt wgraj plan [-h] [--wersja WERSJA] repo";
-const UZYCIE_WGRAJ: &str = "usage: jarvo skrypt wgraj wgraj [-h] [--wersja WERSJA] --odcisk ODCISK [--czekaj CZEKAJ]\n                      repo";
-const UZYCIE_COFNIJ: &str = "usage: jarvo skrypt wgraj cofnij [-h] --do DO --odcisk ODCISK [--czekaj CZEKAJ] repo";
+const UZYCIE_WGRAJ: &str = "usage: jarvo skrypt wgraj wgraj [-h] [--wersja WERSJA] --odcisk ODCISK\n                                [--czekaj CZEKAJ]\n                                repo";
+const UZYCIE_COFNIJ: &str = "usage: jarvo skrypt wgraj cofnij [-h] --do DO --odcisk ODCISK\n                                 [--czekaj CZEKAJ]\n                                 repo";
 const UZYCIE_KOPIE: &str = "usage: jarvo skrypt wgraj kopie [-h] repo";
 const UZYCIE_ZBUDLDU: &str = "usage: jarvo skrypt wgraj z-buildu [-h] --build BUILD repo";
 const UZYCIE_PODGLAD: &str = "usage: jarvo skrypt wgraj podglad [-h] [--wersja WERSJA] [--robocze] repo";
 
 const POMOC_GLOWNA: &str = concat!(
     "usage: jarvo skrypt wgraj [-h] [--json] [--host HOST]\n",
-    "                {sprawdz,plan,wgraj,podglad,cofnij,kopie,z-buildu} ...\n",
+    "                          {sprawdz,plan,wgraj,podglad,cofnij,kopie,z-buildu}\n",
+    "                          ...\n",
     "\n",
     "Wgrywanie stron na hosting przez SSH, za zgodą właściciela.\n",
     "\n",
@@ -2879,8 +2880,8 @@ const POMOC_PLAN: &str = concat!(
     "  --wersja WERSJA\n"
 );
 const POMOC_WGRAJ: &str = concat!(
-    "usage: jarvo skrypt wgraj wgraj [-h] [--wersja WERSJA] --odcisk ODCISK [--czekaj CZEKAJ]\n",
-    "                      repo\n",
+    "usage: jarvo skrypt wgraj wgraj [-h] [--wersja WERSJA] --odcisk ODCISK\n                                [--czekaj CZEKAJ]\n",
+    "                                repo\n",
     "\n",
     "positional arguments:\n",
     "  repo\n",
@@ -2892,7 +2893,7 @@ const POMOC_WGRAJ: &str = concat!(
     "  --czekaj CZEKAJ  ile sekund czekać na inne wgrywanie\n"
 );
 const POMOC_COFNIJ: &str = concat!(
-    "usage: jarvo skrypt wgraj cofnij [-h] --do DO --odcisk ODCISK [--czekaj CZEKAJ] repo\n",
+    "usage: jarvo skrypt wgraj cofnij [-h] --do DO --odcisk ODCISK\n                                 [--czekaj CZEKAJ]\n                                 repo\n",
     "\n",
     "positional arguments:\n",
     "  repo\n",

@@ -984,12 +984,12 @@ mod testy {
                 skip: napisy(&["zlozenie", "a", "b"]),
             }
         );
-        let opcje = parsuj_argumenty(&napisy(&["misja", "--out", "-1"]), "/x/pack.py").unwrap();
+        let opcje = parsuj_argumenty(&napisy(&["misja", "--out", "-1"]), "jarvo skrypt pack").unwrap();
         assert_eq!(opcje.out, "-1");
         let opcje = parsuj_argumenty(&napisy(&["--out", "o", "--", "-misja"]), "jarvo skrypt pack").unwrap();
         assert_eq!(opcje.mission_dir, "-misja");
         assert_eq!(
-            parsuj_argumenty(&[], "pack.py").unwrap_err(),
+            parsuj_argumenty(&[], "jarvo skrypt pack").unwrap_err(),
             WynikMain::BladArgumentow(
                 "usage: jarvo skrypt pack [-h] --out OUT [--skip SKIP] mission_dir\n\
                  jarvo skrypt pack: error: the following arguments are required: mission_dir, --out\n"
