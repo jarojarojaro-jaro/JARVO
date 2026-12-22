@@ -10,7 +10,11 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use super::{Czuwanie, ES_CONTINUOUS, ES_SYSTEM_REQUIRED, NAJDLUZEJ_S, STAN_SNU_S, StanSnu, ciemne, rutyny_czekaja};
+use serde_json::json;
+
+use super::{
+    Czuwanie, ES_CONTINUOUS, ES_SYSTEM_REQUIRED, NAJDLUZEJ_S, STAN_SNU_S, StanSnu, ciemne, rutyny_czekaja,
+};
 
 struct Zegar {
     czas: Arc<Mutex<f64>>,
@@ -42,6 +46,12 @@ struct Sprzatanie(Czuwanie);
 impl Drop for Sprzatanie {
     fn drop(&mut self) {
         let mut stan = self.0.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(t) = stan.zwolnienie.take() {
+            t.anuluj();
+        }
+        if let Some(t) = stan.straznik.take() {
+            t.anuluj();
+        }
         if let Some(mut proc) = stan.proc.take() {
             let _ = proc.kill();
             let _ = proc.wait();
@@ -77,20 +87,35 @@ fn wstaw_zywe_dziecko(c: &Czuwanie) {
     stan.proc = Some(dziecko_zywe());
 }
 
+fn pid_procesu(c: &Czuwanie) -> Option<u32> {
+    let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
+    stan.proc.as_ref().map(Child::id)
+}
+
+#[cfg(unix)]
+fn proces_zywy(pid: u32) -> bool {
+    // SAFETY: kill z sygnałem 0 tylko sprawdza istnienie procesu, nie wysyła sygnału.
+    unsafe { super::kill(pid as i32, 0) == 0 }
+}
+
 #[test]
 fn czuwanie_trzyma_blokade_do_konca_ostatniego_zapytania() {
     let zegar = Zegar::nowy(0.0);
     let c = Czuwanie::z_zegarem("darwin", zegar.f());
     let _sprzatanie = Sprzatanie(c.clone());
     wstaw_zywe_dziecko(&c);
+    let pid = pid_procesu(&c).expect("proces zastępczy");
 
     let mut stany = Vec::new();
     c.start("a");
     stany.push(c.trzyma());
+    assert_eq!(pid_procesu(&c), Some(pid));
     c.start("b");
+    assert_eq!(pid_procesu(&c), Some(pid)); // żywy proces nie jest wymieniany
     c.stop("a");
     c.zwolnij(); // termin zwolnienia minął, ale "b" jeszcze trwa
     assert!(c.trzyma());
+    assert_eq!(pid_procesu(&c), Some(pid));
     assert_eq!(stany, vec![true]);
     {
         let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
@@ -102,32 +127,43 @@ fn czuwanie_trzyma_blokade_do_konca_ostatniego_zapytania() {
         let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
         assert!(stan.zwolnienie.is_some());
     }
+    assert_eq!(pid_procesu(&c), Some(pid));
     c.start("c"); // następne zapytanie tury przed upływem PO_ZAPYTANIU_S
     {
         let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
         assert!(stan.zwolnienie.is_none());
     }
+    assert_eq!(pid_procesu(&c), Some(pid));
     assert_eq!(stany, vec![true]);
     c.stop("c");
     c.zwolnij();
     assert!(!c.trzyma());
+    assert_eq!(pid_procesu(&c), None);
     stany.push(c.trzyma());
     assert_eq!(stany, vec![true, false]);
 
     wstaw_zywe_dziecko(&c);
+    let pid2 = pid_procesu(&c).expect("proces zastępczy");
     c.start("zgubione"); // koniec nigdy nie przyszedł
+    assert_eq!(pid_procesu(&c), Some(pid2));
     stany.push(c.trzyma());
     zegar.ustaw(NAJDLUZEJ_S + 1.0);
     c.start("d");
+    assert!(c.trzyma());
+    assert_eq!(pid_procesu(&c), Some(pid2)); // wygasłe zapytanie nie wymienia żywego procesu
     c.stop("d");
     c.zwolnij();
     assert!(!c.trzyma());
+    assert_eq!(pid_procesu(&c), None);
     stany.push(c.trzyma());
     assert_eq!(stany, vec![true, false, true, false]);
     {
         let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
         assert!(stan.zapytania.is_empty());
+        assert!(stan.anon.is_empty());
         assert!(stan.proc.is_none());
+        assert!(stan.zwolnienie.is_none());
+        assert!(stan.straznik.is_none());
     }
 }
 
@@ -135,10 +171,25 @@ fn czuwanie_trzyma_blokade_do_konca_ostatniego_zapytania() {
 fn czuwanie_na_linuksie_nic_nie_robi() {
     let c = Czuwanie::nowy("linux");
     c.start("a");
+    c.start("");
+    c.stop("a");
     assert!(!c.trzyma());
     let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
     assert!(stan.proc.is_none());
     assert!(stan.watek.is_none());
+    assert!(stan.zapytania.is_empty());
+    assert!(stan.anon.is_empty());
+    assert!(stan.zwolnienie.is_none());
+    assert!(stan.straznik.is_none());
+}
+
+#[test]
+fn czuwanie_ident_zapytania_jak_python() {
+    assert_eq!(super::ident_zapytania(&json!({})), "");
+    assert_eq!(super::ident_zapytania(&json!({"api_request_id": null})), "");
+    assert_eq!(super::ident_zapytania(&json!({"api_request_id": ""})), "");
+    assert_eq!(super::ident_zapytania(&json!({"api_request_id": "a"})), "a");
+    assert_eq!(super::ident_zapytania(&json!({"api_request_id": 7})), "7");
 }
 
 #[test]
@@ -149,65 +200,116 @@ fn czuwanie_kilka_zapytan_blad_anonimowe_i_straznik() {
 
     // Dwa zapytania z id: błąd jednego (api_request_error -> stop) nie zwalnia blokady.
     wstaw_zywe_dziecko(&c);
+    let pid = pid_procesu(&c).expect("proces zastępczy");
     c.start("r1");
     c.start("r2");
     c.stop("r1");
     assert!(c.trzyma());
+    assert_eq!(pid_procesu(&c), Some(pid));
     {
         let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
         assert!(stan.zwolnienie.is_none());
+        assert!(stan.straznik.is_some());
     }
     c.stop("r2");
     {
         let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
         assert!(stan.zwolnienie.is_some());
+        assert!(stan.straznik.is_none());
     }
+    assert_eq!(pid_procesu(&c), Some(pid));
     c.zwolnij();
     assert!(!c.trzyma());
+    assert_eq!(pid_procesu(&c), None);
+    {
+        let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(stan.zapytania.is_empty());
+        assert!(stan.zwolnienie.is_none());
+        assert!(stan.straznik.is_none());
+    }
 
     // Dwa równoległe zapytania bez api_request_id nie znoszą się wzajemnie.
     wstaw_zywe_dziecko(&c);
+    let pid = pid_procesu(&c).expect("proces zastępczy");
     c.start("");
     c.start("");
     c.stop("");
     assert!(c.trzyma());
+    assert_eq!(pid_procesu(&c), Some(pid));
     {
         let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
         assert!(stan.zwolnienie.is_none());
         assert_eq!(stan.anon.len(), 1);
     }
     c.stop("");
+    {
+        let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(stan.zwolnienie.is_some());
+        assert!(stan.anon.is_empty());
+    }
+    assert_eq!(pid_procesu(&c), Some(pid));
     c.zwolnij();
     assert!(!c.trzyma());
+    assert_eq!(pid_procesu(&c), None);
+    {
+        let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(stan.anon.is_empty());
+        assert!(stan.zwolnienie.is_none());
+        assert!(stan.straznik.is_none());
+    }
 
     // Zgubione zapytanie przy stop() innego (po upływie NAJDLUZEJ_S): stop() przycina wygasłe i planuje zwolnienie.
     wstaw_zywe_dziecko(&c);
+    let pid = pid_procesu(&c).expect("proces zastępczy");
     c.start("zgubione");
     zegar.ustaw(100.0);
     c.start("ok");
+    {
+        let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(stan.zapytania.contains_key("zgubione"));
+        assert!(stan.zapytania.contains_key("ok"));
+    }
     zegar.ustaw(NAJDLUZEJ_S + 10.0);
     c.stop("ok");
     {
         let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(stan.zapytania.is_empty());
         assert!(stan.zwolnienie.is_some());
     }
+    assert!(c.trzyma());
+    assert_eq!(pid_procesu(&c), Some(pid));
     c.zwolnij();
     assert!(!c.trzyma());
+    assert_eq!(pid_procesu(&c), None);
+    {
+        let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(stan.zapytania.is_empty());
+        assert!(stan.zwolnienie.is_none());
+        assert!(stan.straznik.is_none());
+    }
 
     // Jedno zgubione zapytanie bez żadnego kolejnego wywołania: strażnik pilnuj_limit zwalnia blokadę.
     wstaw_zywe_dziecko(&c);
+    let pid = pid_procesu(&c).expect("proces zastępczy");
     c.start("samotne");
     assert!(c.trzyma());
+    assert_eq!(pid_procesu(&c), Some(pid));
     {
         let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
         assert!(stan.straznik.is_some());
+        assert!(stan.zwolnienie.is_none());
     }
     zegar.dodaj(NAJDLUZEJ_S + 1.0);
     c.pilnuj_limit();
     assert!(!c.trzyma());
+    assert_eq!(pid_procesu(&c), None);
     {
         let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(stan.zapytania.is_empty());
+        assert!(stan.anon.is_empty());
         assert!(stan.straznik.is_none());
+        assert!(stan.zwolnienie.is_none());
+        assert!(stan.proc.is_none());
     }
 }
 
@@ -220,11 +322,12 @@ fn czuwanie_padniety_caffeinate_i_brak_binarki() {
         let _sprzatanie = Sprzatanie(c.clone());
         c.start("a");
         assert!(c.trzyma());
-        {
+        let pid_a = {
             let mut stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
             let proc = stan.proc.as_mut().expect("caffeinate powinien wystartować");
             assert!(matches!(proc.try_wait(), Ok(None)));
-        }
+            proc.id()
+        };
         {
             let mut stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
             let proc = stan.proc.as_mut().expect("proces caffeinate");
@@ -233,18 +336,37 @@ fn czuwanie_padniety_caffeinate_i_brak_binarki() {
         }
         c.start("b");
         assert!(c.trzyma());
-        {
+        let pid_b = {
             let mut stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
             let proc = stan.proc.as_mut().expect("nowy caffeinate");
             assert!(matches!(proc.try_wait(), Ok(None)));
-        }
+            proc.id()
+        };
+        assert_ne!(pid_a, pid_b);
         c.stop("a");
+        assert!(c.trzyma());
+        assert_eq!(pid_procesu(&c), Some(pid_b));
+        {
+            let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
+            assert!(stan.zwolnienie.is_none());
+        }
         c.stop("b");
+        assert!(c.trzyma());
+        assert_eq!(pid_procesu(&c), Some(pid_b));
+        {
+            let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
+            assert!(stan.zwolnienie.is_some());
+        }
         c.zwolnij();
         assert!(!c.trzyma());
+        #[cfg(unix)]
+        assert!(!proces_zywy(pid_b));
         {
             let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
             assert!(stan.proc.is_none());
+            assert!(stan.zapytania.is_empty());
+            assert!(stan.zwolnienie.is_none());
+            assert!(stan.straznik.is_none());
         }
     } else {
         // Brak /usr/bin/caffeinate: bez wyjątku, trzyma=false, brak timera.
@@ -256,10 +378,12 @@ fn czuwanie_padniety_caffeinate_i_brak_binarki() {
             let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
             assert!(stan.proc.is_none());
             assert!(stan.straznik.is_none());
+            assert!(stan.zwolnienie.is_none());
         }
         c.stop("x");
         {
             let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
+            assert!(stan.zapytania.is_empty());
             assert!(stan.zwolnienie.is_none());
         }
     }
@@ -278,6 +402,7 @@ fn czuwanie_padniety_caffeinate_i_brak_binarki() {
     c2.start("a");
     c2.start("b");
     assert!(c2.trzyma());
+    assert_eq!(pid_procesu(&c2), Some(pid));
     {
         let mut stan = c2.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
         let proc = stan.proc.as_mut().expect("proces zastępczy");
@@ -285,12 +410,30 @@ fn czuwanie_padniety_caffeinate_i_brak_binarki() {
         assert!(matches!(proc.try_wait(), Ok(None)));
     }
     c2.stop("a");
+    assert!(c2.trzyma());
+    assert_eq!(pid_procesu(&c2), Some(pid));
+    {
+        let stan = c2.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(stan.zwolnienie.is_none());
+    }
     c2.stop("b");
+    assert!(c2.trzyma());
+    assert_eq!(pid_procesu(&c2), Some(pid));
+    {
+        let stan = c2.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(stan.zwolnienie.is_some());
+    }
     c2.zwolnij();
     assert!(!c2.trzyma());
+    #[cfg(unix)]
+    assert!(!proces_zywy(pid));
+    assert_eq!(pid_procesu(&c2), None);
     {
         let stan = c2.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
         assert!(stan.proc.is_none());
+        assert!(stan.zapytania.is_empty());
+        assert!(stan.zwolnienie.is_none());
+        assert!(stan.straznik.is_none());
     }
 
     // Padnięty proces zastępczy bez binarki: kolejny start próbuje uruchomić caffeinate i kończy się czysto.
@@ -312,14 +455,16 @@ fn czuwanie_padniety_caffeinate_i_brak_binarki() {
         {
             let stan = c3.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
             assert!(stan.straznik.is_none());
+            assert!(stan.zwolnienie.is_none());
         }
+        assert!(!c3.rdzen.watcher.chce.load(Ordering::SeqCst));
     }
 }
 
 #[test]
 fn czuwanie_windows_watek_i_uszkodzony_junction() {
     // Część o złamanym junctionie na Windows sprawdza test Rusta
-    // przenosne::testy::zlamany_junction_na_windows_usuwany_jak_katalog.
+    // jarvo_rdzen::przenosne::testy::zlamany_junction_na_windows_usuwany_jak_katalog.
     let zegar = Zegar::nowy(0.0);
     let c = Czuwanie::z_zegarem("win32", zegar.f());
     let _sprzatanie = Sprzatanie(c.clone());
@@ -328,11 +473,12 @@ fn czuwanie_windows_watek_i_uszkodzony_junction() {
     assert_eq!(ES_CONTINUOUS, 0x8000_0000);
     assert_eq!(ES_SYSTEM_REQUIRED, 0x0000_0001);
     assert_eq!(ES_CONTINUOUS | ES_SYSTEM_REQUIRED, 0x8000_0001);
+    assert!(c.rdzen.watcher.chce.load(Ordering::SeqCst));
     let id = {
         let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
         let watek = stan.watek.as_ref().expect("wątek czuwania");
         assert!(!watek.is_finished());
-        assert!(c.rdzen.watcher.chce.load(Ordering::SeqCst));
+        assert_eq!(watek.thread().name(), Some("jarvo-czuwanie"));
         watek.thread().id()
     };
     std::thread::sleep(Duration::from_millis(20));
@@ -340,12 +486,28 @@ fn czuwanie_windows_watek_i_uszkodzony_junction() {
         let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
         let watek = stan.watek.as_ref().expect("wątek czuwania");
         assert!(!watek.is_finished());
+        assert_eq!(watek.thread().name(), Some("jarvo-czuwanie"));
         assert_eq!(watek.thread().id(), id);
     }
     c.stop("w1");
+    assert!(c.trzyma());
+    assert!(c.rdzen.watcher.chce.load(Ordering::SeqCst));
+    {
+        let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(stan.zwolnienie.is_some());
+        let watek = stan.watek.as_ref().expect("wątek czuwania");
+        assert!(!watek.is_finished());
+        assert_eq!(watek.thread().id(), id);
+    }
     c.zwolnij();
     assert!(!c.trzyma());
     assert!(!c.rdzen.watcher.chce.load(Ordering::SeqCst));
+    {
+        let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(stan.zwolnienie.is_none());
+        assert!(stan.straznik.is_none());
+        assert!(stan.zapytania.is_empty());
+    }
     std::thread::sleep(Duration::from_millis(20));
     {
         let stan = c.rdzen.stan.lock().unwrap_or_else(|e| e.into_inner());
@@ -361,27 +523,39 @@ fn rutyny_na_macu_czekaja_na_pelne_wybudzenie() {
     let wyjscie = Arc::new(Mutex::new(
         "Current System Capabilities are: CPU Network \nCurrent Power State: 4\n".to_owned(),
     ));
+    let wolania = Arc::new(Mutex::new(0usize));
     let odczyt = Arc::clone(&wyjscie);
-    let wykonaj = Box::new(move || odczyt.lock().unwrap_or_else(|e| e.into_inner()).clone());
+    let licznik = Arc::clone(&wolania);
+    let wykonaj = Box::new(move || {
+        *licznik.lock().unwrap_or_else(|e| e.into_inner()) += 1;
+        odczyt.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    });
     let zegar = Zegar::nowy(100.0);
     let stan = StanSnu::z_funkcjami("darwin", zegar.f(), wykonaj);
     assert!(rutyny_czekaja(Some(&stan)));
     assert!(ciemne(Some(&stan)));
+    assert_eq!(*wolania.lock().unwrap_or_else(|e| e.into_inner()), 1);
     // Drugie wywołanie w tym samym czasie korzysta z pamięci stanu 10 s.
     assert!(rutyny_czekaja(Some(&stan)));
+    assert_eq!(*wolania.lock().unwrap_or_else(|e| e.into_inner()), 1);
     *wyjscie.lock().unwrap_or_else(|e| e.into_inner()) =
         "Current System Capabilities are: CPU Graphics Audio Network \n".to_owned();
     assert!(rutyny_czekaja(Some(&stan)));
+    assert_eq!(*wolania.lock().unwrap_or_else(|e| e.into_inner()), 1);
     zegar.dodaj(STAN_SNU_S);
     assert!(!rutyny_czekaja(Some(&stan)));
     assert!(!ciemne(Some(&stan)));
+    assert_eq!(*wolania.lock().unwrap_or_else(|e| e.into_inner()), 2);
     *wyjscie.lock().unwrap_or_else(|e| e.into_inner()) =
         "Current System Capabilities are: CPU Audio Network \n".to_owned();
     zegar.dodaj(STAN_SNU_S);
     assert!(!rutyny_czekaja(Some(&stan)));
+    assert!(!ciemne(Some(&stan)));
+    assert_eq!(*wolania.lock().unwrap_or_else(|e| e.into_inner()), 3);
     let wykonaj_zle: Box<dyn Fn() -> String + Send + Sync> = Box::new(|| panic!("brak pmset"));
     let zle = StanSnu::z_funkcjami("darwin", Zegar::nowy(0.0).f(), wykonaj_zle);
     assert!(!zle.ciemne());
+    assert!(!rutyny_czekaja(Some(&zle)));
     let linux = StanSnu::nowy("linux");
     assert!(!rutyny_czekaja(Some(&linux)));
     assert!(!ciemne(Some(&linux)));
