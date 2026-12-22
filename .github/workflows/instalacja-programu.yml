@@ -81,4 +81,4 @@ jobs:
         with:
           python-version: '3.13'
       - name: Instalacja, kontrola stanu, uruchomienie, zatrzymanie, aktualizacja i usunięcie
-        run: python -IBu instalacja.py ${{ matrix.tryb }}
+        run: python -IBu -X utf8 instalacja.py ${{ matrix.tryb }}
