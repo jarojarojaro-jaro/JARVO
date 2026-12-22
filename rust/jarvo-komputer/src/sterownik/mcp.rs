@@ -1,160 +1,12 @@
-//! MCP sterownika CDP: `wywolaj`, `obsluz_mcp` i maskowanie sekretów w odpowiedziach.
-//! Przekład 1:1 z `komputer/sterownik_cdp.py` (wyrocznia `c69cbc2b`, linie 4514-4627 oraz 3148-3193).
+//! MCP sterownika CDP: `wywolaj` i `obsluz_mcp`.
+//! Przekład 1:1 z `komputer/sterownik_cdp.py` (wyrocznia `c69cbc2b`, linie 4514-4627).
+//! Maskowanie sekretów w odpowiedziach (`bez_hasla`, `bez_karty`, `bez_hasla_w_odpowiedzi`) jest w `sejf.rs`.
 
 use super::*;
 
 use jarvo_rdzen::fundament::json::tekst_pythona;
 
-fn quote_znak(z: char, safe: &str, plus_spacje: bool) -> String {
-    if z.is_ascii_alphanumeric() || matches!(z, '_' | '.' | '-' | '~') || safe.contains(z) {
-        return z.to_string();
-    }
-    if plus_spacje && z == ' ' {
-        return "+".to_owned();
-    }
-    let mut bufor = [0u8; 4];
-    let kod = z.encode_utf8(&mut bufor);
-    let mut wynik = String::new();
-    for b in kod.as_bytes() {
-        wynik.push('%');
-        wynik.push_str(&format!("{:02X}", b));
-    }
-    wynik
-}
-
-/// `urllib.parse.quote(s, safe=safe)` z Pythona (UTF-8, wielkie cyfry szesnastkowe).
-fn quote_py(s: &str, safe: &str) -> String {
-    let mut wynik = String::new();
-    for z in s.chars() {
-        wynik.push_str(&quote_znak(z, safe, false));
-    }
-    wynik
-}
-
-/// `urllib.parse.quote_plus(s)` z Pythona (spacja jako `+`).
-fn quote_plus_py(s: &str) -> String {
-    let mut wynik = String::new();
-    for z in s.chars() {
-        wynik.push_str(&quote_znak(z, "", true));
-    }
-    wynik
-}
-
 impl Sterownik {
-    /// Tekst bez haseł wpisanych z sejfu i ich postaci URL-encoded (dłuższe hasła maskowane jako pierwsze).
-    pub(crate) fn bez_hasla(&self, tekst: &str) -> String {
-        if tekst.is_empty() {
-            return String::new();
-        }
-        let warianty: Vec<String> = {
-            let hasla = zamek(&self.wpisane_hasla);
-            if hasla.is_empty() {
-                return tekst.to_owned();
-            }
-            let mut zbior: HashSet<String> = HashSet::new();
-            for haslo in hasla.iter() {
-                if haslo.is_empty() {
-                    continue;
-                }
-                zbior.insert(haslo.clone());
-                for zakod in [
-                    quote_py(haslo, ""),
-                    quote_py(haslo, "-_.!~*'()"),
-                    quote_plus_py(haslo),
-                ] {
-                    if !zakod.is_empty() && zakod.as_str() != haslo.as_str() {
-                        zbior.insert(zakod);
-                    }
-                }
-            }
-            let mut lista: Vec<String> = zbior.into_iter().collect();
-            lista.sort_by(|a, b| {
-                b.chars()
-                    .count()
-                    .cmp(&a.chars().count())
-                    .then_with(|| a.cmp(b))
-            });
-            lista
-        };
-        let mut wynik = tekst.to_owned();
-        for wzor in warianty {
-            if wynik.contains(wzor.as_str()) {
-                wynik = wynik.replace(wzor.as_str(), UKRYTE_HASLO);
-            }
-        }
-        wynik
-    }
-
-    /// Rekurencyjnie maskuje hasła z sejfu we wszystkich napisach struktury odpowiedzi.
-    pub(crate) fn bez_hasla_w_strukturze(&self, wartosc: Value) -> Value {
-        if zamek(&self.wpisane_hasla).is_empty() {
-            return wartosc;
-        }
-        match wartosc {
-            Value::String(s) => Value::String(self.bez_hasla(&s)),
-            Value::Array(a) => Value::Array(
-                a.into_iter()
-                    .map(|x| self.bez_hasla_w_strukturze(x))
-                    .collect(),
-            ),
-            Value::Object(m) => {
-                let mut wynik = Map::new();
-                for (k, v) in m {
-                    wynik.insert(k, self.bez_hasla_w_strukturze(v));
-                }
-                Value::Object(wynik)
-            }
-            inne => inne,
-        }
-    }
-
-    /// Końcowe maskowanie haseł z sejfu w odpowiedzi narzędzia (części tekstowe `content` i `structuredContent`).
-    pub(crate) fn bez_hasla_w_odpowiedzi(&self, odp: Value) -> Value {
-        if zamek(&self.wpisane_hasla).is_empty() || !odp.is_object() {
-            return odp;
-        }
-        let mut odp = odp;
-        if let Some(mapa) = odp.as_object_mut() {
-            if let Some(Value::Array(content)) = mapa.get_mut("content") {
-                for c in content.iter_mut() {
-                    if let Some(obj) = c.as_object_mut() {
-                        if obj.get("type").and_then(Value::as_str) == Some("text") {
-                            if let Some(Value::String(t)) = obj.get_mut("text") {
-                                let nowy = self.bez_hasla(t);
-                                *t = nowy;
-                            }
-                        }
-                    }
-                }
-            }
-            if mapa.contains_key("structuredContent") {
-                let stary = mapa
-                    .get("structuredContent")
-                    .cloned()
-                    .unwrap_or(Value::Null);
-                let nowy = self.bez_hasla_w_strukturze(stary);
-                mapa.insert("structuredContent".to_owned(), nowy);
-            }
-        }
-        odp
-    }
-
-    /// Wartość pola w migawce: numer, ważność i CVC wpisane z sejfu, każdy numer karty i hasła z sejfu ukryte.
-    pub(crate) fn bez_karty(&self, wartosc: &str) -> String {
-        let oczyszczona: String = wartosc
-            .chars()
-            .filter(|c| !(jarvo_rdzen::system::py_isspace(*c) || *c == '/' || *c == '-'))
-            .collect();
-        let ukryj = {
-            let karty = zamek(&self.wpisane_karty);
-            !karty.is_empty() && karty.contains(&oczyszczona)
-        };
-        if ukryj {
-            return UKRYTA_KARTA.to_owned();
-        }
-        self.bez_hasla(&bez_numeru_karty(wartosc))
-    }
-
     /// Jedno narzędzie MCP; wynik w formacie tools/call (content, structuredContent, isError). `wykonaj`: droga
     /// jednego kroku run_steps (wejście: twarde zasady przed każdym krokiem); bez niej run_steps nie działa, bo
     /// kroki nie przeszłyby przez zasady. `wl`: klucz zadania agenta od wejścia: narzędzie działa tylko na jego
@@ -269,7 +121,7 @@ impl Sterownik {
             }
         }
         if nazwa == "get_window_state" {
-            return self.get_window_state(args, konfig);
+            return self.get_window_state(args, &*konfig);
         }
         if nazwa == "run_steps" {
             let Some(wykonaj) = wykonaj else {
@@ -330,7 +182,7 @@ impl Sterownik {
             return self.list_apps(args, wl);
         }
         if nazwa == "get_desktop_state" {
-            return self.get_desktop_state(args, konfig);
+            return self.get_desktop_state(args, &*konfig);
         }
         if nazwa == "get_screen_size" {
             let okno = self.okno_z_opcjonalnie(args)?;
@@ -365,10 +217,10 @@ impl Sterownik {
                     }
                 }
             }
-            return Ok(wynik("ustawione", json!({"config": konfig.clone()})));
+            return Ok(wynik("ustawione", json!({"config": (*konfig).clone()})));
         }
         if nazwa == "get_config" {
-            return Ok(wynik("konfiguracja", konfig.clone()));
+            return Ok(wynik("konfiguracja", (*konfig).clone()));
         }
         if matches!(
             nazwa,
