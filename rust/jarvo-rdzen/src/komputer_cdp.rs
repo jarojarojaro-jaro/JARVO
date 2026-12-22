@@ -937,10 +937,7 @@ pub fn uruchom_windows(
 
     let stdin_plik = std::fs::File::open("NUL")?;
     let stdout_plik = match log {
-        Some(sciezka) => std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(sciezka)?,
+        Some(sciezka) => std::fs::OpenOptions::new().create(true).append(true).open(sciezka)?,
         None => std::fs::OpenOptions::new().write(true).open("NUL")?,
     };
     let stdin_handle = stdin_plik.as_raw_handle() as HANDLE;
