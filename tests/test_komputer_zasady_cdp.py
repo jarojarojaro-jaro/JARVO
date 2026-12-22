@@ -14,7 +14,7 @@ import pytest
 from conftest import REPO
 
 sys.path.insert(0, str(REPO))
-from komputer import sterownik_cdp, wejscie_natywne, zasady_natywne  # noqa: E402
+from porownanie_komputera.zasady import sterownik_cdp, wejscie_natywne, zasady_natywne  # noqa: E402
 
 zasady = zasady_natywne.zasady
 
