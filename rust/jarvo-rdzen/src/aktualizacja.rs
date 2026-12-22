@@ -1544,11 +1544,31 @@ fn hex12(s: &str) -> bool {
     s.len() == 12 && s.chars().all(|z| z.is_ascii_digit() || ('a'..='f').contains(&z))
 }
 
+/// Nazwa wpisu w `<program>/hermes`, który jest checkoutem Hermesa albo resztką po nim:
+/// `<sha12>`, `<sha12>.new`, `<sha12>.stary-<czas>` albo `<sha12>.usun-<czas>`.
+fn checkout_hermesa(nazwa: &str) -> bool {
+    if hex12(nazwa) {
+        return true;
+    }
+    if !resztka(nazwa) {
+        return false;
+    }
+    if let Some(baza) = nazwa.strip_suffix(".new") {
+        return hex12(baza);
+    }
+    [".stary-", ".usun-"]
+        .into_iter()
+        .filter_map(|p| nazwa.rfind(p))
+        .max()
+        .is_some_and(|i| hex12(&nazwa[..i]))
+}
+
 fn hex8(s: &str) -> bool {
     s.len() == 8 && s.chars().all(|z| z.is_ascii_digit() || ('a'..='f').contains(&z))
 }
 
-/// `do_sprzatniecia`: katalogi wersji, ktorych nie uzywa biezaca instalacja.
+/// `do_sprzatniecia`: katalogi wersji, ktorych nie uzywa biezaca instalacja. Z `<program>/hermes` tylko
+/// checkouty Hermesa i resztki po nich (`checkout_hermesa`), nie katalogi menedżera pm ani obce wpisy.
 pub fn do_sprzatniecia(u: &Uklad) -> Vec<PathBuf> {
     let mut zostaja = sciezki_w(&srodowisko::biezace(u));
     if let Value::Object(mapa) = srodowisko::narzedzia(u) {
@@ -1563,15 +1583,20 @@ pub fn do_sprzatniecia(u: &Uklad) -> Vec<PathBuf> {
         zostaja.extend(sciezki_w(&llama));
     }
     let mut kandydaci = Vec::new();
+    let hermes = sciezka_join(&u.program, "hermes");
     let mut poziomy = vec![
         sciezka_join(&u.program, "app"),
-        sciezka_join(&u.program, "hermes"),
+        hermes.clone(),
         sciezka_join(&u.program, "venvs"),
         sciezka_join(&u.program, "web-dist"),
     ];
     poziomy.extend(katalogi_w(&sciezka_join(&u.program, "narzedzia")));
     for poziom in poziomy {
+        let tylko_checkouty = poziom == hermes;
         for k in katalogi_w(&poziom) {
+            if tylko_checkouty && !checkout_hermesa(&nazwa_path(&k)) {
+                continue;
+            }
             if !w_uzyciu(&k, &zostaja) {
                 kandydaci.push(k);
             }
@@ -5919,6 +5944,135 @@ mod testy {
             linie_pliku(&mut ctx, &plik, false).unwrap(),
             vec!["pierwsza".to_owned(), String::new(), "druga".to_owned()]
         );
+    }
+
+    #[test]
+    fn test_sprzatanie_hermes_filtruje_checkouty() {
+        let (_k, u) = nowy_uklad();
+        let app = u.program.join("app");
+        let hermes = u.program.join("hermes");
+        let biezacy = hermes.join(&sha('4')[..12]);
+        let stary = hermes.join(&sha('3')[..12]);
+        let resztki = [
+            hermes.join(format!("{}.new", &sha('3')[..12])),
+            hermes.join(format!("{}.stary-1700000000", &sha('3')[..12])),
+            hermes.join(format!("{}.usun-1700000000", &sha('3')[..12])),
+        ];
+        zapisz(&biezacy.join("plik"), "biezacy");
+        for k in [&stary, &resztki[0], &resztki[1], &resztki[2]] {
+            zapisz(&k.join("plik"), "stary");
+        }
+        let venv = hermes
+            .join("installs")
+            .join("klucz")
+            .join("environments")
+            .join("00000000-0000-0000-0000-000000000001")
+            .join("venv");
+        zapisz(&venv.join("bin").join("python"), "");
+        zapisz(&hermes.join("cache").join("pobrane").join("a.bin"), "cache");
+        zapisz(&hermes.join("logs").join("pm.log"), "log");
+        let obce = [
+            hermes.join("installs"),
+            hermes.join("cache"),
+            hermes.join("logs"),
+            hermes.join("stary0000000"),
+            hermes.join("cudzy.new"),
+            hermes.join("cache.stary-1700000000"),
+            hermes.join("abc.usun-1700000000"),
+        ];
+        for k in &obce {
+            zapisz(&k.join("plik"), "obcy");
+        }
+        zapisz(
+            &u.program.join("current.json"),
+            &json!({"app": tekst_sciezki(&app), "hermes": tekst_sciezki(&biezacy)}).to_string(),
+        );
+
+        let kandydaci = do_sprzatniecia(&u);
+        let mut nazwy: Vec<String> = kandydaci.iter().map(|k| nazwa_path(k)).collect();
+        nazwy.sort();
+        let mut oczekiwane = vec![
+            sha('3')[..12].to_owned(),
+            format!("{}.new", &sha('3')[..12]),
+            format!("{}.stary-1700000000", &sha('3')[..12]),
+            format!("{}.usun-1700000000", &sha('3')[..12]),
+        ];
+        oczekiwane.sort();
+        assert_eq!(nazwy, oczekiwane, "{kandydaci:?}");
+
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut log = |_t: &str| -> Result<(), BladAkt> { Ok(()) };
+        let mut z = TestZ::nowe();
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let wynik = sprzataj(&mut ctx, &u, &mut z, &mut log, Some(&app), None).unwrap();
+        assert!(!stary.exists(), "stary checkout nie został usunięty");
+        for k in &resztki {
+            assert!(!k.exists(), "resztka nie została usunięta: {}", tekst_sciezki(k));
+        }
+        assert!(biezacy.join("plik").is_file(), "usunięto bieżący checkout");
+        assert!(
+            venv.join("bin").join("python").is_file(),
+            "usunięto aktywne środowisko pm"
+        );
+        for k in &obce {
+            assert!(k.join("plik").is_file(), "usunięto obcy {}", tekst_sciezki(k));
+        }
+        assert_eq!(wynik["bledy"], json!([]));
+        assert_eq!(wynik["usuniete"].as_array().unwrap().len(), 4, "{wynik}");
+    }
+
+    #[test]
+    fn test_sprzatanie_hermes_stary_uklad_chroni_pm() {
+        let (_k, u) = nowy_uklad();
+        let app = u.program.join("app");
+        let hermes = u.program.join("hermes");
+        let biezacy = hermes.join(&sha('a')[..12]);
+        let stary = hermes.join(&sha('b')[..12]);
+        zapisz(&biezacy.join("plik"), "biezacy");
+        zapisz(&stary.join("plik"), "stary");
+        let pm = hermes.join("installs").join("klucz");
+        let venv = pm
+            .join("environments")
+            .join("00000000-0000-0000-0000-000000000001")
+            .join("venv");
+        let python = venv.join("bin").join("python");
+        zapisz(&python, "");
+        zapisz(&hermes.join("cache").join("pobrane").join("a.bin"), "cache");
+        zapisz(&hermes.join("logs").join("pm.log"), "log");
+        // Stary układ current.json: jest checkout Hermesa, bez pól hermes_python i hermes_pm.
+        zapisz(
+            &u.program.join("current.json"),
+            &json!({"app": tekst_sciezki(&app), "hermes": tekst_sciezki(&biezacy)}).to_string(),
+        );
+        let current = wczytaj_json(&u.program.join("current.json"));
+        assert!(current.get("hermes_python").is_none());
+        assert!(current.get("hermes_pm").is_none());
+        let kandydaci = do_sprzatniecia(&u);
+        assert_eq!(
+            kandydaci,
+            vec![stary.clone()],
+            "do sprzątania trafiło coś poza starym checkoutem: {kandydaci:?}"
+        );
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut log = |_t: &str| -> Result<(), BladAkt> { Ok(()) };
+        let mut z = TestZ::nowe();
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let wynik = sprzataj(&mut ctx, &u, &mut z, &mut log, Some(&app), None).unwrap();
+        assert!(!stary.exists(), "stary checkout nie został usunięty");
+        assert!(biezacy.join("plik").is_file(), "bieżący checkout zniknął");
+        assert!(python.is_file(), "aktywne środowisko pm zniknęło");
+        assert!(hermes.join("cache").join("pobrane").join("a.bin").is_file());
+        assert!(hermes.join("logs").join("pm.log").is_file());
+        assert_eq!(wynik["bledy"], json!([]));
+        assert_eq!(wynik["usuniete"], json!([tekst_sciezki(&stary)]));
     }
 
     #[test]
