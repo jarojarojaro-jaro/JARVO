@@ -6,11 +6,11 @@
 //! i skarbiec wiedzy działają natywnie, bez Pythona.
 
 mod drzewo;
-mod envfile;
+pub mod envfile;
 mod flota;
 mod json_python;
 mod opcje;
-mod operacje;
+pub mod operacje;
 mod wiedza;
 mod yaml;
 
