@@ -16,6 +16,7 @@ use serde_json::{Map, Value};
 use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_fundament::przenosne::Blokada;
 use jarvo_fundament::sciezka::{tekst_sciezki, zlacz_wiele};
+use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_fundament::{Blad, system};
 
 /// Domyślny model Agy, gdy konfiguracja skrzynki go nie podaje.
@@ -34,7 +35,7 @@ pub const BLOKADA_DOMYSLNA: [&str; 3] = [".jarvo", "silniki", "agy.lock"];
 pub const WZOR_WYNIKU: &str =
     r"(?s)\ACommand exited with code (-?\d+)\.\n\n(?:Command output:\n(.*)|No output from the command\.\s*)\z";
 
-static WYNIK: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_WYNIKU).unwrap());
+static WYNIK: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(WZOR_WYNIKU)).unwrap());
 
 fn wartosc_tekstu(v: Option<&Value>, domyslna: &str) -> String {
     match v {

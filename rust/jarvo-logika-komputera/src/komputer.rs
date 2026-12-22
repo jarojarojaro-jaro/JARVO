@@ -53,8 +53,9 @@ static KLUCZ_IMIENIA: LazyLock<Regex> = LazyLock::new(|| {
 static MIESIAC_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A(?:0?[1-9]|1[0-2])\z").expect("wzorzec miesiąca"));
 static ROK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A(?:20\d{2}|\d{2})\z").expect("wzorzec roku"));
 static CVC_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A\d{3,4}\z").expect("wzorzec CVC"));
-static IMIE_WZOR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A[^\W\d_]+(?:[ .'-]+[^\W\d_]+)+\z").expect("wzorzec imienia na karcie"));
+static IMIE_WZOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\A[\p{L}\p{Nl}\p{No}]+(?:[ .'-]+[\p{L}\p{Nl}\p{No}]+)+\z").expect("wzorzec imienia na karcie")
+});
 static NAZWA_WPISU: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[a-z0-9][a-z0-9_-]{0,63}\z").expect("wzorzec nazwy wpisu"));
 static KARTA_WPROWADZANA: LazyLock<Regex> =

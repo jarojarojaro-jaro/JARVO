@@ -18,6 +18,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::sync::LazyLock;
 
+use fancy_regex::{Regex as FancyRegex, RegexBuilder as FancyRegexBuilder};
 use regex::Regex;
 use serde_json::{Map, Number, Value};
 use unicode_normalization::UnicodeNormalization;
@@ -25,6 +26,7 @@ use unicode_normalization::UnicodeNormalization;
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{float_json, parsuj, prawdziwa, tekst_pythona, wartosc_cyfry};
 use jarvo_fundament::system;
+use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
 
 pub const TAK: &str = "tak";
 pub const ODMOWA: &str = "odmowa";
@@ -329,9 +331,20 @@ const RESZTA_BEZ_ZGODY: &str = "tylko po zgodzie, którą właściciel klika w p
     zaloguj się osobno, jeśli trzeba, i wróć do oferty. Poproś go w rozmowie wiadomością z kwotą, sklepem i \
     znacznikiem [[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]] i zapłać po jego kliknięciu";
 
-static SEKRETY_RE: LazyLock<Regex> = LazyLock::new(|| {
-    let wzor = WZORY_SEKRETOW.join("|").replacen("|$)", r"|(?:\n?\z))", 1);
-    Regex::new(&wzor).expect("wzorzec sekretów")
+static SEKRETY_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+    let wzor = WZORY_SEKRETOW
+        .iter()
+        .map(|w| {
+            if w.contains(r"[\s\S]") {
+                (*w).to_owned()
+            } else {
+                wzor_py_granice(w)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("|")
+        .replacen("|$)", r"|(?:\n?\z))", 1);
+    FancyRegex::new(&wzor).expect("wzorzec sekretów")
 });
 
 static KARTA_RE: LazyLock<Regex> =
@@ -343,12 +356,16 @@ static PRZEGLADARKA_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 static WRAZLIWE_CALE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    let wzor = format!("(?i){}", WZOR_WRAZLIWE_CALE.replacen('$', r"(?:\n?\z)", 1));
+    let wzor = format!("(?i){}", wzor_py(WZOR_WRAZLIWE_CALE).replacen('$', r"(?:\n?\z)", 1));
     Regex::new(&wzor).expect("wzorzec zgód")
 });
 
-static ADRES_ZAKAZANY_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!("(?i){WZOR_ADRES_ZAKAZANY}")).expect("wzorzec adresu"));
+static ADRES_ZAKAZANY_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegexBuilder::new(&wzor_py_granice(WZOR_ADRES_ZAKAZANY))
+        .case_insensitive(true)
+        .build()
+        .expect("wzorzec adresu")
+});
 
 static PLATNOSC_RE: LazyLock<Regex> = LazyLock::new(|| regex_wzorcow(PLATNOSC));
 static POLE_PLATNOSCI_RE: LazyLock<Regex> = LazyLock::new(|| regex_wzorcow(POLE_PLATNOSCI_WZORY));
@@ -362,12 +379,11 @@ static WRAZLIWE_RE: LazyLock<Regex> = LazyLock::new(|| {
     regex_wzorcow(&wzory)
 });
 
-static BIALE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[\x{FFFC}\s\x{1c}-\x{1f}]+").expect("wzorzec białych"));
+static BIALE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"[\x{FFFC}\s]+")).expect("wzorzec białych"));
 
 /// Pythonowe `re.search` dla `_wzorce`: granice słów bez lookbehind/lookahead (regex crate ich nie zna).
 fn regex_wzorcow(alternatywy: &[&str]) -> Regex {
-    let wzor = format!(r"(?i)(?:^|[^\w])(?:{})(?:[^\w]|\z)", alternatywy.join("|"));
+    let wzor = wzor_py(&format!(r"(?i)(?:^|[^\w])(?:{})(?:[^\w]|\z)", alternatywy.join("|")));
     Regex::new(&wzor).expect("wzorzec granic słów")
 }
 
@@ -1191,7 +1207,7 @@ fn sprawdz_tekst<K: Kontekst>(
     pole_el: Option<&Value>,
     stan: &mut Stan<'_, K>,
 ) -> Result<Option<Werdykt>, K::Blad> {
-    if SEKRETY_RE.is_match(tekst) {
+    if SEKRETY_RE.is_match(tekst).unwrap_or(true) {
         let opis_el = stan.opis(pole_el)?;
         return Ok(Some(odmowa(
             "sekret",
@@ -1208,7 +1224,7 @@ fn sprawdz_tekst<K: Kontekst>(
             "platnosc",
         )));
     }
-    if ADRES_ZAKAZANY_RE.is_match(tekst) {
+    if ADRES_ZAKAZANY_RE.is_match(tekst).unwrap_or(true) {
         let opis_el = stan.opis(pole_el)?;
         return Ok(Some(odmowa(
             "adres",
@@ -1481,8 +1497,22 @@ pub fn numery_kart(tekst: &str) -> Vec<String> {
 
 /// Zastępuje klucze, tokeny, klucze prywatne i numery kart znacznikiem; zwraca (tekst, liczba zamian).
 pub fn ukryj_sekrety(tekst: &str) -> (String, i64) {
-    let mut n = SEKRETY_RE.find_iter(tekst).count() as i64;
-    let mut wynik = SEKRETY_RE.replace_all(tekst, ZNACZNIK).into_owned();
+    let mut wynik = String::with_capacity(tekst.len());
+    let mut ostatni = 0usize;
+    let mut n = 0i64;
+    for dopasowanie in SEKRETY_RE.find_iter(tekst) {
+        let Ok(m) = dopasowanie else {
+            return (ZNACZNIK.to_owned(), 1);
+        };
+        if m.start() < ostatni {
+            continue;
+        }
+        wynik.push_str(&tekst[ostatni..m.start()]);
+        wynik.push_str(ZNACZNIK);
+        ostatni = m.end();
+        n += 1;
+    }
+    wynik.push_str(&tekst[ostatni..]);
     for numer in numery_kart(&wynik) {
         wynik = wynik.replace(&numer, ZNACZNIK);
         n += 1;

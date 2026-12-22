@@ -6,6 +6,7 @@
 
 use regex::{Captures, Regex, RegexBuilder};
 
+use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_fundament::{Blad, Rodzaj};
 
 #[derive(Debug, Clone, Copy)]
@@ -32,54 +33,6 @@ pub(crate) struct Wzor {
 
 fn blad_re(tekst: impl std::fmt::Display) -> Blad {
     Blad::komunikat(Rodzaj::ZlaWartosc, format!("re.error: {tekst}"))
-}
-
-/// Zamienia `\w` na klasę Pythona (`\p{L}\p{N}_`); resztę składni zostawia dla `regex`.
-fn tlumacz_wzor(wzor: &str) -> String {
-    let mut wynik = String::with_capacity(wzor.len());
-    let mut w_klasie = false;
-    let mut znaki = wzor.chars();
-    while let Some(c) = znaki.next() {
-        if c == '\\' {
-            if let Some(n) = znaki.next() {
-                match n {
-                    'w' => {
-                        if w_klasie {
-                            wynik.push_str("\\p{L}\\p{N}_");
-                        } else {
-                            wynik.push_str("[\\p{L}\\p{N}_]");
-                        }
-                    }
-                    'W' => {
-                        if w_klasie {
-                            wynik.push_str("\\W");
-                        } else {
-                            wynik.push_str("[^\\p{L}\\p{N}_]");
-                        }
-                    }
-                    _ => {
-                        wynik.push('\\');
-                        wynik.push(n);
-                    }
-                }
-            } else {
-                wynik.push('\\');
-            }
-            continue;
-        }
-        match c {
-            '[' if !w_klasie => {
-                w_klasie = true;
-                wynik.push(c);
-            }
-            ']' if w_klasie => {
-                w_klasie = false;
-                wynik.push(c);
-            }
-            _ => wynik.push(c),
-        }
-    }
-    wynik
 }
 
 /// Koniec grupy zaczynającej się na `start` (indeks bajtowy `(`), z pominięciem klas i ucieczek.
@@ -119,7 +72,7 @@ fn koniec_grupy(pat: &str, start: usize) -> Option<usize> {
 }
 
 fn zrob_warunek(inner: &str, negatywny: bool, miejsce: Miejsce) -> Result<Warunek, Blad> {
-    let przetlumaczony = tlumacz_wzor(inner);
+    let przetlumaczony = wzor_py(inner);
     let wzor = match miejsce {
         Miejsce::PrzedStartem | Miejsce::PrzedKoncem => format!("(?:{przetlumaczony})\\z"),
         Miejsce::PoStarcie | Miejsce::PoKoncu => format!("\\A(?:{przetlumaczony})"),
@@ -366,7 +319,7 @@ impl Wzor {
         let mut warunki = Vec::new();
         wyciagnij_poczatkowe(&mut reszta, &mut warunki)?;
         wyciagnij_koncowe(&mut reszta, &mut warunki)?;
-        let przetlumaczony = tlumacz_wzor(&reszta);
+        let przetlumaczony = wzor_py(&reszta);
         let re = RegexBuilder::new(&przetlumaczony)
             .dot_matches_new_line(dotall)
             .build()
