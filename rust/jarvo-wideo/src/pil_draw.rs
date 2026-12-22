@@ -585,26 +585,29 @@ impl Obraz {
     pub(crate) fn gauss_blur_l(&self, radius: f64) -> Obraz {
         debug_assert_eq!(self.kanaly, 1);
         let rad = gauss_promien(radius, 3);
-        let mut cur = self.dane.clone();
         let w = self.w;
         let h = self.h;
+        let mut a = self.dane.clone();
+        let mut b = vec![0u8; w * h];
         for _ in 0..3 {
-            cur = box_blur_poziomo(&cur, w, h, rad);
+            box_blur_poziomo_do(&a, &mut b, w, h, rad);
+            std::mem::swap(&mut a, &mut b);
         }
         let mut t = vec![0u8; w * h];
         for y in 0..h {
-            for x in 0..w {
-                t[x * h + y] = cur[y * w + x];
+            let row = &a[y * w..(y + 1) * w];
+            for (x, &v) in row.iter().enumerate() {
+                t[x * h + y] = v;
             }
         }
-        let mut cur2 = t;
         for _ in 0..3 {
-            cur2 = box_blur_poziomo(&cur2, h, w, rad);
+            box_blur_poziomo_do(&t, &mut a, h, w, rad);
+            std::mem::swap(&mut t, &mut a);
         }
         let mut out = vec![0u8; w * h];
         for y in 0..h {
             for x in 0..w {
-                out[y * w + x] = cur2[x * h + y];
+                out[y * w + x] = t[x * h + y];
             }
         }
         Obraz {
@@ -702,14 +705,13 @@ fn gauss_promien(radius: f64, passes: i32) -> f64 {
     f32v(f32v(f32v(x0 * x1) / x2) + x3)
 }
 
-fn box_blur_poziomo(dane: &[u8], w: usize, h: usize, rad: f64) -> Vec<u8> {
+fn box_blur_poziomo_do(dane: &[u8], out: &mut [u8], w: usize, h: usize, rad: f64) {
     let r = rad.trunc() as i64;
     let wsum = f32v(f32v(2.0 * rad) + 1.0);
     let unit = (16777216.0 / wsum) as i64;
     let edge = (16777216 - (2 * r + 1) * unit) >> 1;
-    let mut out = vec![0u8; w * h];
-    if w == 0 {
-        return out;
+    if w == 0 || h == 0 {
+        return;
     }
     let n = w as i64;
     let idx = |x: i64| -> usize { x.clamp(0, n - 1) as usize };
@@ -750,7 +752,6 @@ fn box_blur_poziomo(dane: &[u8], w: usize, h: usize, rad: f64) -> Vec<u8> {
             }
         }
     }
-    out
 }
 
 // ---------------------------------------------------------------- elipsy (algorytm Pillow)

@@ -130,16 +130,7 @@ fn kompresuj_zlib(dane: &[u8]) -> Option<Vec<u8>> {
     struct Libz {
         version: unsafe extern "C" fn() -> *const c_char,
         bound: unsafe extern "C" fn(c_ulong) -> c_ulong,
-        init: unsafe extern "C" fn(
-            *mut ZStream,
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            c_int,
-            *const c_char,
-            c_int,
-        ) -> c_int,
+        init: unsafe extern "C" fn(*mut ZStream, c_int, c_int, c_int, c_int, c_int, *const c_char, c_int) -> c_int,
         deflate: unsafe extern "C" fn(*mut ZStream, c_int) -> c_int,
         end: unsafe extern "C" fn(*mut ZStream) -> c_int,
     }
@@ -164,18 +155,31 @@ fn kompresuj_zlib(dane: &[u8]) -> Option<Vec<u8>> {
         }
         Some(Libz {
             // SAFETY: `dlsym` zwrócił wskaźnik do `zlibVersion` z libz o tej sygnaturze.
-            version: unsafe { std::mem::transmute_copy::<*mut c_void, unsafe extern "C" fn() -> *const c_char>(&wersja) },
+            version: unsafe {
+                std::mem::transmute_copy::<*mut c_void, unsafe extern "C" fn() -> *const c_char>(&wersja)
+            },
             // SAFETY: `dlsym` zwrócił wskaźnik do `compressBound` z libz o tej sygnaturze.
             bound: unsafe { std::mem::transmute_copy::<*mut c_void, unsafe extern "C" fn(c_ulong) -> c_ulong>(&b) },
             // SAFETY: `dlsym` zwrócił wskaźnik do `deflateInit2_` z libz o tej sygnaturze.
             init: unsafe {
                 std::mem::transmute_copy::<
                     *mut c_void,
-                    unsafe extern "C" fn(*mut ZStream, c_int, c_int, c_int, c_int, c_int, *const c_char, c_int) -> c_int,
+                    unsafe extern "C" fn(
+                        *mut ZStream,
+                        c_int,
+                        c_int,
+                        c_int,
+                        c_int,
+                        c_int,
+                        *const c_char,
+                        c_int,
+                    ) -> c_int,
                 >(&i)
             },
             // SAFETY: `dlsym` zwrócił wskaźnik do `deflate` z libz o tej sygnaturze.
-            deflate: unsafe { std::mem::transmute_copy::<*mut c_void, unsafe extern "C" fn(*mut ZStream, c_int) -> c_int>(&d) },
+            deflate: unsafe {
+                std::mem::transmute_copy::<*mut c_void, unsafe extern "C" fn(*mut ZStream, c_int) -> c_int>(&d)
+            },
             // SAFETY: `dlsym` zwrócił wskaźnik do `deflateEnd` z libz o tej sygnaturze.
             end: unsafe { std::mem::transmute_copy::<*mut c_void, unsafe extern "C" fn(*mut ZStream) -> c_int>(&e) },
         })
@@ -184,7 +188,8 @@ fn kompresuj_zlib(dane: &[u8]) -> Option<Vec<u8>> {
     if dane.len() > u32::MAX as usize {
         return None;
     }
-    let cap = (lib.bound)(dane.len() as c_ulong) as usize + 64;
+    // SAFETY: `lib` to załadowane symbole libz; `compressBound` tylko liczy rozmiar bufora.
+    let cap = unsafe { (lib.bound)(dane.len() as c_ulong) } as usize + 64;
     let mut out = vec![0u8; cap];
     // SAFETY: zera to poprawne `z_stream`; zlib wypełnia pola w `deflateInit2_`.
     let mut zs: ZStream = unsafe { std::mem::zeroed() };
