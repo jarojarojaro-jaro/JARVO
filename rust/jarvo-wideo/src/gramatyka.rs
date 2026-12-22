@@ -628,7 +628,7 @@ fn rozwiaz(spec: &Value, plik: &Path, os_cli: Option<&str>, fakty_cli: Option<&s
     }
     out.insert("cues".to_owned(), Value::Array(nowe.clone()));
     for k in DODATKI {
-        out.remove(k);
+        out.shift_remove(k);
     }
     let data_ok = match out.get("data") {
         None => {
@@ -1110,7 +1110,7 @@ fn cmd_szablon(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
-    let duration = s.remove("duration").unwrap_or(Value::Null);
+    let duration = s.shift_remove("duration").unwrap_or(Value::Null);
     let mut spec = Map::new();
     spec.insert("grammar".to_owned(), Value::String(nazwa.to_owned()));
     spec.insert("duration".to_owned(), duration);
@@ -1320,7 +1320,7 @@ fn cmd_wzor(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     };
     let Some(nazwa) = nazwa else {
         return Err(BladSkryptu::SystemExit(format!(
-            "✗ nieznana gramatyka {arg} ({}; prowadzacy)",
+            "✗ nieznana gramatyka {arg} ({}, prowadzacy)",
             nazwy_gramatyk()
         )));
     };

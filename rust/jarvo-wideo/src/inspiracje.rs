@@ -207,7 +207,40 @@ static RE_ORYGINAL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&wzor_py(r"原片出处[:：]\s*(.+)")).expect("regex oryginal"));
 static RE_ODWROTNY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"`([a-z0-9-]+)`").expect("regex obce"));
 static RE_NIE_SLOWO: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"\W+")).expect("regex W+"));
-static RE_PY: LazyLock<HashMap<&'static str, FRegex>> = LazyLock::new(|| {
+enum Wzorzec {
+    /// Bez granic `\b` w środku wzorca: granice na brzegach sprawdzamy ręcznie jak Python (bez fancy_regex).
+    Prosty {
+        re: Regex,
+        granica_start: bool,
+        granica_koniec: bool,
+    },
+    Zlozony(FRegex),
+}
+
+fn skompiluj_wzorzec(wzor: &str) -> Wzorzec {
+    let mut w = wzor;
+    let mut granica_start = false;
+    let mut granica_koniec = false;
+    if let Some(reszta) = w.strip_prefix(r"\b") {
+        granica_start = true;
+        w = reszta;
+    }
+    if let Some(reszta) = w.strip_suffix(r"\b") {
+        granica_koniec = true;
+        w = reszta;
+    }
+    if w.contains(r"\b") || w.contains(r"\B") {
+        return Wzorzec::Zlozony(FRegex::new(&wzor_py_granice(wzor)).expect("regex wzorca inspiracji"));
+    }
+    let re = Regex::new(&wzor_py(w)).expect("regex wzorca inspiracji");
+    Wzorzec::Prosty {
+        re,
+        granica_start,
+        granica_koniec,
+    }
+}
+
+static RE_PY: LazyLock<HashMap<&'static str, Wzorzec>> = LazyLock::new(|| {
     let wszystkie = [
         WZORCE_EXPLAINER,
         WZORCE_PROMO,
@@ -222,16 +255,57 @@ static RE_PY: LazyLock<HashMap<&'static str, FRegex>> = LazyLock::new(|| {
     for lista in wszystkie {
         for wzor in lista {
             if !mapa.contains_key(*wzor) {
-                let kompilacja = FRegex::new(&wzor_py_granice(wzor)).expect("regex wzorca inspiracji");
-                mapa.insert(*wzor, kompilacja);
+                mapa.insert(*wzor, skompiluj_wzorzec(wzor));
             }
         }
     }
     mapa
 });
 
+fn slowo_znak(c: char) -> bool {
+    static RE_SLOWO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\p{L}\p{N}_]$").expect("regex slowo"));
+    let mut buf = [0u8; 4];
+    RE_SLOWO.is_match(c.encode_utf8(&mut buf))
+}
+
+fn granica_py(tekst: &str, i: usize) -> bool {
+    let przed = tekst[..i].chars().next_back().is_some_and(slowo_znak);
+    let po = tekst[i..].chars().next().is_some_and(slowo_znak);
+    przed != po
+}
+
 fn regex_py(wzor: &str, tekst: &str) -> bool {
-    RE_PY.get(wzor).is_some_and(|r| r.is_match(tekst).unwrap_or(false))
+    match RE_PY.get(wzor) {
+        Some(Wzorzec::Zlozony(r)) => r.is_match(tekst).unwrap_or(false),
+        Some(Wzorzec::Prosty {
+            re,
+            granica_start,
+            granica_koniec,
+        }) => {
+            let mut pos = 0usize;
+            loop {
+                let Some(m) = re.find_at(tekst, pos) else {
+                    return false;
+                };
+                let s = m.start();
+                let e = m.end();
+                let start_ok = !*granica_start || granica_py(tekst, s);
+                let end_ok = !*granica_koniec || granica_py(tekst, e);
+                if start_ok && end_ok {
+                    return true;
+                }
+                let krok = tekst[s..].chars().next().map(char::len_utf8).unwrap_or(0);
+                if krok == 0 {
+                    return false;
+                }
+                pos = s + krok;
+                if pos > tekst.len() {
+                    return false;
+                }
+            }
+        }
+        None => false,
+    }
 }
 
 fn strip_py(s: &str) -> &str {

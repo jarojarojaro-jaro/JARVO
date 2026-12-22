@@ -646,7 +646,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     let out = if let Some(arg) = argv.first() {
         PathBuf::from(arg)
     } else {
-        narzedzia_references().join("flota-jarva.json")
+        narzedzia_references()
     };
     let tekst = format!("{}\n", fjson::dumps(&Value::Object(cfg), false, false, Some(1)));
     let dane: std::borrow::Cow<'_, str> = if cfg!(windows) {

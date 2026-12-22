@@ -74,21 +74,203 @@ pub fn zapisz_pil(path: &Path, w: usize, h: usize, channels: usize, dane: &[u8])
         surowe.extend_from_slice(&out);
         std::mem::swap(&mut poprzedni, &mut biezacy);
     }
-    let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(6));
-    enc.write_all(&surowe)
-        .map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::bez_sciezki(e)))?;
-    let idat = enc
-        .finish()
-        .map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::bez_sciezki(e)))?;
+    let idat = match kompresuj_zlib(&surowe) {
+        Some(v) => v,
+        None => {
+            let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(6));
+            enc.write_all(&surowe)
+                .map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::bez_sciezki(e)))?;
+            enc.finish()
+                .map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::bez_sciezki(e)))?
+        }
+    };
     let mut ihdr = Vec::with_capacity(13);
     ihdr.extend_from_slice(&(w as u32).to_be_bytes());
     ihdr.extend_from_slice(&(h as u32).to_be_bytes());
     ihdr.push(8);
-    ihdr.push(if channels == 4 { 6 } else { 2 });
+    ihdr.push(match channels {
+        1 => 0,
+        3 => 2,
+        _ => 6,
+    });
     ihdr.extend_from_slice(&[0, 0, 0]);
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
     png.extend_from_slice(&chunk(b"IHDR", &ihdr));
     png.extend_from_slice(&chunk(b"IDAT", &idat));
     png.extend_from_slice(&chunk(b"IEND", b""));
     std::fs::write(path, png).map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, path)))
+}
+
+/// Kompresja zlib (poziom 6) systemową biblioteką `libz` — te same bajty co Python `zlib.compress`.
+#[cfg(target_os = "linux")]
+fn kompresuj_zlib(dane: &[u8]) -> Option<Vec<u8>> {
+    use std::ffi::{c_int, c_ulong, c_void};
+    use std::sync::LazyLock;
+
+    struct Libz {
+        bound: unsafe extern "C" fn(c_ulong) -> c_ulong,
+        compress2: unsafe extern "C" fn(*mut u8, *mut c_ulong, *const u8, c_ulong, c_int) -> c_int,
+    }
+    static LIB: LazyLock<Option<Libz>> = LazyLock::new(|| {
+        // SAFETY: `dlopen` z poprawnym literałem C i flagami; uchwyt zostaje otwarty do końca procesu.
+        let h = unsafe { libc::dlopen(c"libz.so.1".as_ptr(), libc::RTLD_LAZY | libc::RTLD_LOCAL) };
+        if h.is_null() {
+            return None;
+        }
+        // SAFETY: `h` to otwarty uchwyt libz, a nazwy symboli są poprawne.
+        let b = unsafe { libc::dlsym(h, c"compressBound".as_ptr()) };
+        // SAFETY: jak wyżej.
+        let c = unsafe { libc::dlsym(h, c"compress2".as_ptr()) };
+        if b.is_null() || c.is_null() {
+            return None;
+        }
+        Some(Libz {
+            // SAFETY: `dlsym` zwrócił wskaźnik do funkcji `compressBound` z libz o tej sygnaturze.
+            bound: unsafe { std::mem::transmute_copy::<*mut c_void, unsafe extern "C" fn(c_ulong) -> c_ulong>(&b) },
+            // SAFETY: `dlsym` zwrócił wskaźnik do funkcji `compress2` z libz o tej sygnaturze.
+            compress2: unsafe {
+                std::mem::transmute_copy::<
+                    *mut c_void,
+                    unsafe extern "C" fn(*mut u8, *mut c_ulong, *const u8, c_ulong, c_int) -> c_int,
+                >(&c)
+            },
+        })
+    });
+    let lib = LIB.as_ref()?;
+    // SAFETY: `lib` to załadowane symbole libz; `out` ma rozmiar z `compressBound`, a `dane` jest poprawnym wycinkiem.
+    unsafe {
+        let cap = (lib.bound)(dane.len() as c_ulong) as usize;
+        let mut out = vec![0u8; cap.max(1)];
+        let mut dl = cap as c_ulong;
+        let rc = (lib.compress2)(out.as_mut_ptr(), &mut dl, dane.as_ptr(), dane.len() as c_ulong, 6);
+        if rc != 0 {
+            return None;
+        }
+        out.truncate(dl as usize);
+        Some(out)
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn kompresuj_zlib(_dane: &[u8]) -> Option<Vec<u8>> {
+    None
+}
+
+/// Odczyt PNG 8-bit (L, LA, RGB, RGBA, paleta) bez przeplotu; zwraca (szerokość, wysokość, kanały, dane).
+pub fn czytaj_png(path: &Path) -> Result<(usize, usize, usize, Vec<u8>), BladSkryptu> {
+    let blad = |s: &str| BladSkryptu::SystemExit(format!("nie mogę odczytać PNG {}: {s}", path.display()));
+    let dane = std::fs::read(path).map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, path)))?;
+    if dane.len() < 8 || &dane[..8] != b"\x89PNG\r\n\x1a\n" {
+        return Err(blad("to nie PNG"));
+    }
+    let mut poz = 8usize;
+    let mut w = 0usize;
+    let mut h = 0usize;
+    let mut bit = 0u8;
+    let mut typ_kolor = 0u8;
+    let mut idat: Vec<u8> = Vec::new();
+    let mut paleta: Vec<[u8; 3]> = Vec::new();
+    let mut alfa_pal: Vec<u8> = Vec::new();
+    let mut alfa = Vec::new();
+    while poz + 8 <= dane.len() {
+        let len = u32::from_be_bytes(dane[poz..poz + 4].try_into().unwrap()) as usize;
+        let typ = &dane[poz + 4..poz + 8];
+        let start = poz + 8;
+        let koniec = start + len;
+        if koniec + 4 > dane.len() {
+            return Err(blad("ucięty chunk"));
+        }
+        let cialo = &dane[start..koniec];
+        match typ {
+            b"IHDR" if cialo.len() >= 13 => {
+                w = u32::from_be_bytes(cialo[0..4].try_into().unwrap()) as usize;
+                h = u32::from_be_bytes(cialo[4..8].try_into().unwrap()) as usize;
+                bit = cialo[8];
+                typ_kolor = cialo[9];
+                if cialo[12] != 0 {
+                    return Err(blad("przeplot PNG nie jest obsługiwany"));
+                }
+            }
+            b"PLTE" => {
+                paleta = cialo.as_chunks::<3>().0.iter().map(|c| [c[0], c[1], c[2]]).collect();
+            }
+            b"tRNS" => {
+                alfa = cialo.to_vec();
+            }
+            b"IDAT" => idat.extend_from_slice(cialo),
+            b"IEND" => break,
+            _ => {}
+        }
+        poz = koniec + 4;
+    }
+    if w == 0 || h == 0 || bit != 8 {
+        return Err(blad("obsługuję tylko 8-bitowe PNG"));
+    }
+    let (kan_png, wyj_kanaly): (usize, usize) = match typ_kolor {
+        0 => (1, 1),
+        2 => (3, 3),
+        4 => (2, 4),
+        6 => (4, 4),
+        3 => (1, 4),
+        _ => return Err(blad("nieznany typ koloru PNG")),
+    };
+    if typ_kolor == 3 {
+        alfa_pal = alfa.clone();
+    }
+    let mut dec = flate2::read::ZlibDecoder::new(idat.as_slice());
+    let mut surowe = Vec::new();
+    std::io::Read::read_to_end(&mut dec, &mut surowe)
+        .map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::bez_sciezki(e)))?;
+    let stride = w * kan_png;
+    if surowe.len() < h * (stride + 1) {
+        return Err(blad("za mało danych"));
+    }
+    let bpp = kan_png;
+    let mut out = vec![0u8; w * h * wyj_kanaly];
+    let mut poprzedni = vec![0u8; stride];
+    let mut biezacy = vec![0u8; stride];
+    for y in 0..h {
+        let ft = surowe[y * (stride + 1)];
+        let wiersz = &surowe[y * (stride + 1) + 1..y * (stride + 1) + 1 + stride];
+        for i in 0..stride {
+            let x = wiersz[i];
+            let a = if i >= bpp { biezacy[i - bpp] } else { 0 };
+            let b = poprzedni[i];
+            let c = if i >= bpp { poprzedni[i - bpp] } else { 0 };
+            biezacy[i] = match ft {
+                0 => x,
+                1 => x.wrapping_add(a),
+                2 => x.wrapping_add(b),
+                3 => x.wrapping_add(((u16::from(a) + u16::from(b)) / 2) as u8),
+                4 => x.wrapping_add(paeth(a, b, c)),
+                _ => return Err(blad("nieznany filtr PNG")),
+            };
+        }
+        for x in 0..w {
+            let px = &biezacy[x * kan_png..x * kan_png + kan_png];
+            let cel = &mut out[(y * w + x) * wyj_kanaly..(y * w + x + 1) * wyj_kanaly];
+            match typ_kolor {
+                0 => cel[0] = px[0],
+                2 => cel.copy_from_slice(&px[..3]),
+                4 => {
+                    cel[0] = px[0];
+                    cel[1] = px[0];
+                    cel[2] = px[0];
+                    cel[3] = px[1];
+                }
+                6 => cel.copy_from_slice(&px[..4]),
+                3 => {
+                    let idx = px[0] as usize;
+                    let rgb = paleta.get(idx).copied().unwrap_or([0, 0, 0]);
+                    cel[0] = rgb[0];
+                    cel[1] = rgb[1];
+                    cel[2] = rgb[2];
+                    cel[3] = alfa_pal.get(idx).copied().unwrap_or(255);
+                }
+                _ => {}
+            }
+        }
+        std::mem::swap(&mut poprzedni, &mut biezacy);
+    }
+    Ok((w, h, wyj_kanaly, out))
 }

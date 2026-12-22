@@ -20,9 +20,9 @@ POMIAR = BASE["POMIAR"]
 uruchom = BASE["uruchom"]
 znormalizuj_traceback = BASE["znormalizuj_traceback"]
 
-# uuid.uuid4() w Pythonie czyta os.urandom(16); w Ruście losowy_hex czyta getrandom(32). Obie strony dostają
-# te same 32-bajtowe bloki z jednego pliku (losowanie.c dla Rusta, ta preambuła dla Pythona), żeby losowe id
-# zmian i elementów projektu dały się porównać bez normalizowania wyników.
+# uuid.uuid4() w Pythonie czyta os.urandom(16); w Ruście losowy_hex czyta getrandom(32); ruchy.py bez --ziarno
+# bierze 4 bajty z os.urandom(4)/getrandom(4). Obie strony dostają te same 32-bajtowe bloki z jednego pliku
+# (losowanie.c dla Rusta, ta preambuła dla Pythona), żeby losowe id, elementy projektu i ziarno były porównywalne.
 PROBA_LOSOWANIA = '''
 import os, runpy, sys
 sciezka = os.environ["PROBA_WIDEO_LOSOWANIE_PY"]
@@ -31,8 +31,8 @@ pozycja = 0
 systemowe = os.urandom
 def probka(n):
     global pozycja
-    if n == 16 and pozycja + 32 <= len(blok):
-        dane = blok[pozycja:pozycja + 16]
+    if n in (4, 16) and pozycja + 32 <= len(blok):
+        dane = blok[pozycja:pozycja + n]
         pozycja += 32
         return dane
     return systemowe(n)

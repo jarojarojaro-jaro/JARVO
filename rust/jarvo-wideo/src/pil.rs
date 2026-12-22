@@ -30,6 +30,22 @@ pub(crate) fn rysuj_tekst(_obraz: &mut RgbImage, _t: &TekstRys) -> bool {
 }
 
 #[cfg(not(target_os = "linux"))]
+pub(crate) fn maska_tekstu(
+    _tekst: &str,
+    _rozmiar: i64,
+    _gruby: bool,
+    _x: f64,
+    _y: f64,
+) -> Option<(Vec<u8>, i64, i64, i64, i64)> {
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
+pub(crate) fn bbox_tekstu(_tekst: &str, _rozmiar: i64, _gruby: bool) -> Option<(i64, i64, i64, i64)> {
+    None
+}
+
+#[cfg(not(target_os = "linux"))]
 pub(crate) fn zapisz_jpeg(_obraz: &RgbImage, _dest: &Path, _jakosc: i64) -> Option<std::io::Result<()>> {
     None
 }
@@ -651,21 +667,29 @@ mod natywne {
         })
     }
 
-    pub(super) fn rysuj_tekst(obraz: &mut RgbImage, t: &TekstRys) -> bool {
-        if t.tekst.is_empty() {
-            return true;
+    pub(super) fn maska_tekstu(
+        tekst: &str,
+        rozmiar: i64,
+        gruby: bool,
+        x: f64,
+        y: f64,
+    ) -> Option<(Vec<u8>, i64, i64, i64, i64)> {
+        if tekst.is_empty() {
+            return Some((Vec::new(), 0, 0, 0, 0));
         }
         // Pillow przekazuje ułamki startu do C jako float (`(ff)`) i liczy origin w 26.6 z `round`.
-        let fx = f64::from(t.x.fract() as f32);
-        let fy = f64::from(t.y.fract() as f32);
-        let xi = t.x.trunc() as i64;
-        let yi = t.y.trunc() as i64;
-        let Some((u, mask, w, h)) = z_fontem(t.rozmiar, t.gruby, |font, _| {
-            let u = font.uklad(&t.tekst)?;
+        let fx = f64::from(x.fract() as f32);
+        let fy = f64::from(y.fract() as f32);
+        let xi = x.trunc() as i64;
+        let yi = y.trunc() as i64;
+        z_fontem(rozmiar, gruby, |font, _| {
+            let u = font.uklad(tekst)?;
             let w = u.w0 + fx.ceil() as i64;
             let h = u.h0 + fy.ceil() as i64;
+            let x0 = xi + u.off_x;
+            let y0 = yi + u.off_y;
             if w <= 0 || h <= 0 {
-                return Some((u, Vec::new(), w, h));
+                return Some((Vec::new(), w, h, x0, y0));
             }
             let x_org = ((-(u.off_x as f64) + fx) * 64.0).round() as i64;
             let y_org = ((-(u.max_top as f64) - fy) * 64.0).round() as i64;
@@ -701,15 +725,25 @@ mod natywne {
                     }
                 }
             }
-            Some((u, mask, w, h))
-        }) else {
+            Some((mask, w, h, x0, y0))
+        })
+    }
+
+    pub(super) fn bbox_tekstu(tekst: &str, rozmiar: i64, gruby: bool) -> Option<(i64, i64, i64, i64)> {
+        let (ox, oy, w0, h0) = z_fontem(rozmiar, gruby, |font, _| font.wymiary(tekst))?;
+        Some((ox, oy, ox + w0, oy + h0))
+    }
+
+    pub(super) fn rysuj_tekst(obraz: &mut RgbImage, t: &TekstRys) -> bool {
+        if t.tekst.is_empty() {
+            return true;
+        }
+        let Some((mask, w, h, x0, y0)) = maska_tekstu(&t.tekst, t.rozmiar, t.gruby, t.x, t.y) else {
             return false;
         };
         if w <= 0 || h <= 0 || mask.is_empty() {
             return true;
         }
-        let x0 = xi + u.off_x;
-        let y0 = yi + u.off_y;
         let kolor = t.kolor;
         for row in 0..h {
             let dy = y0 + row;
@@ -774,4 +808,20 @@ pub(crate) fn rysuj_tekst(obraz: &mut RgbImage, t: &TekstRys) -> bool {
 #[cfg(target_os = "linux")]
 pub(crate) fn zapisz_jpeg(obraz: &RgbImage, dest: &Path, jakosc: i64) -> Option<std::io::Result<()>> {
     natywne::zapisz_jpeg(obraz, dest, jakosc)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn maska_tekstu(
+    tekst: &str,
+    rozmiar: i64,
+    gruby: bool,
+    x: f64,
+    y: f64,
+) -> Option<(Vec<u8>, i64, i64, i64, i64)> {
+    natywne::maska_tekstu(tekst, rozmiar, gruby, x, y)
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn bbox_tekstu(tekst: &str, rozmiar: i64, gruby: bool) -> Option<(i64, i64, i64, i64)> {
+    natywne::bbox_tekstu(tekst, rozmiar, gruby)
 }
