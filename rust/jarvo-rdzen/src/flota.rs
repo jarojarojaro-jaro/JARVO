@@ -140,6 +140,12 @@ pub trait ZaleznosciProfili<E> {
     fn local_ai_klucze(&mut self, u: &Uklad) -> Result<Value, E>;
 }
 
+/// Miejsce instalacji floty: układ instalacji i katalog kodu Jarva.
+pub struct MiejsceInstalacji<'a> {
+    pub u: &'a Uklad,
+    pub app: &'a Path,
+}
+
 /// Zależności `zainstaluj_flote`: funkcje modułu wołane przez wiązanie Pythona (monkeypatch działa jak w Pythonie).
 pub trait ZaleznosciFloty<E: From<Blad>> {
     fn katalog_kodu(&mut self, u: &Uklad) -> Result<PathBuf, E>;
@@ -217,7 +223,7 @@ pub trait ZaleznosciFloty<E: From<Blad>> {
     /// Wykonuje instalację floty (`argv_instalacji`) w `<dane>`; domyślnie proces Pythona z wiązania PyO3.
     fn wykonaj_instalacje(
         &mut self,
-        _app: &Path,
+        miejsce: MiejsceInstalacji<'_>,
         argv: &[String],
         env: &[(String, String)],
         log: &mut dyn FnMut(&str) -> Result<(), E>,
@@ -226,7 +232,7 @@ pub trait ZaleznosciFloty<E: From<Blad>> {
     ) -> Result<(i32, Vec<String>), E> {
         _strumien(
             argv,
-            &u.dane,
+            &miejsce.u.dane,
             env,
             log,
             czas,
@@ -1256,7 +1262,14 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     let argv_instalacji = z.argv_instalacji(u, &app, &python, pierwsza, opcje.wznow_rutyny, Some(&ustawienia))?;
     let czas_instalacji_limit = z.czas_instalacji();
     let (kod_instalacji, ogon_instalacji) =
-        z.wykonaj_instalacje(&app, &argv_instalacji, &e, log, czas_instalacji_limit, przerwanie)?;
+        z.wykonaj_instalacje(
+            MiejsceInstalacji { u, app: &app },
+            &argv_instalacji,
+            &e,
+            log,
+            czas_instalacji_limit,
+            przerwanie,
+        )?;
     let wynik = wczytaj_json(&podsumowanie);
     let pusty = match &wynik {
         Value::Object(mapa) => mapa.is_empty(),
