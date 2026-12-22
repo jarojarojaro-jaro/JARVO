@@ -641,6 +641,15 @@ def _scenariusze(pg, root: Path, wynik: Path, meta: dict, token: str) -> dict:
 
     # 4. zgoda (terminal w trybie manual)
     nowy_watek()
+    zgoda_dbg = []
+    def _zgoda_req(r):
+        if r.method == "POST" and "/zgoda" in r.url:
+            zgoda_dbg.append({"post": (r.post_data or "")[:500]})
+    def _zgoda_resp(r):
+        if r.request.method == "POST" and "/zgoda" in r.url:
+            zgoda_dbg.append({"status": r.status})
+    pg.on("request", _zgoda_req)
+    pg.on("response", _zgoda_resp)
     wyslij('[narzedzie:terminal {"command": "python3 -c \\"print(1)\\""}]')
     try:
         pg.wait_for_selector(".j-zgoda:not(.is-wygasla)", timeout=45000)
@@ -648,10 +657,10 @@ def _scenariusze(pg, root: Path, wynik: Path, meta: dict, token: str) -> dict:
         przyciski = karta.locator(".j-zgoda-b .j-btn").all_inner_texts()
         karta.locator(".j-zgoda-b .j-btn").filter(has_text="Odmów").first.click()
         pg.wait_for_selector(".j-zgoda:not(.is-wygasla)", state="detached", timeout=15000)
-        out["zgoda"] = {"ok": True, "przyciski": przyciski,
+        out["zgoda"] = {"ok": True, "przyciski": przyciski, "debug": zgoda_dbg,
                         "ekran": _normalizuj_tekst(pg.locator("body").inner_text())[:3000]}
     except Exception as e:  # noqa: BLE001
-        out["zgoda"] = {"ok": False, "blad": str(e)[:300], "przyciski": [],
+        out["zgoda"] = {"ok": False, "blad": str(e)[:300], "przyciski": [], "debug": zgoda_dbg,
                         "ekran": _normalizuj_tekst(pg.locator("body").inner_text())[:3000]}
 
     # 5. wgranie pliku

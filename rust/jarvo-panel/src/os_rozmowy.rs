@@ -6,8 +6,8 @@
 //! ten plik wykonuje `hq_scalanie::Kontekst` na `hq_rozmowy::Rozmowy`, `hq_hq_core`, `hq_budzenia`,
 //! `hq_omp_sesje`, `hq_czytnik_omp` i `hq_podagenci_omp` (oraz `obserwator.py` dla podagentów w tle).
 
-use std::collections::HashSet;
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::hash::{Hash, Hasher};
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -70,6 +70,72 @@ enum Klucz {
 }
 
 static PAMIECI: LazyLock<Pamieci<Klucz>> = LazyLock::new(Pamieci::<Klucz>::nowe);
+
+type KluczOsi = (String, String, String, String, i64);
+type WpisOsi = (Vec<(String, String)>, Value);
+static PAMIEC_OSI: LazyLock<Mutex<HashMap<KluczOsi, WpisOsi>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Sygnatura stanu, od którego zależy oś: wiadomości i przebiegi wątku oraz wiadomości profili.
+fn sygnatura_osi(home: &Path, wid: &str) -> Option<Vec<(String, String)>> {
+    let mut out = Vec::new();
+    let rozmowy = home.join("jarvo").join("state").join("rozmowy.db");
+    if rozmowy.is_file() {
+        let conn = rusqlite::Connection::open_with_flags(&rozmowy, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
+        let wpisy: String = conn
+            .query_row(
+                "SELECT printf('%d:%d', COUNT(*), COALESCE(SUM(seq), 0)) FROM wpisy WHERE watek_id = ?",
+                rusqlite::params![wid],
+                |r| r.get(0),
+            )
+            .ok()?;
+        let przebiegi: String = conn
+            .query_row(
+                "SELECT printf('%d:%d:%d:%d', COUNT(*), COALESCE(SUM(CASE WHEN stan = 'gotowe' THEN 1 ELSE 0 END), 0), \
+                 COALESCE(SUM(CASE WHEN stan IN ('pracuje','czeka_na_ture','czeka_na_zgode','wysylanie','zatrzymywanie') \
+                 THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN zgoda IS NOT NULL THEN 1 ELSE 0 END), 0)) \
+                 FROM przebiegi WHERE watek_id = ?",
+                rusqlite::params![wid],
+                |r| r.get(0),
+            )
+            .ok()?;
+        let watek: String = conn
+            .query_row(
+                "SELECT printf('%d:%s:%s', COUNT(*), COALESCE(MAX(tytul), ''), COALESCE(MAX(archiwum), 0)) \
+                 FROM watki WHERE id = ?",
+                rusqlite::params![wid],
+                |r| r.get(0),
+            )
+            .ok()?;
+        out.push(("rozmowy:wpisy".to_owned(), wpisy));
+        out.push(("rozmowy:przebiegi".to_owned(), przebiegi));
+        out.push(("rozmowy:watek".to_owned(), watek));
+    }
+    let profile = home.join("profiles");
+    if let Ok(rd) = std::fs::read_dir(&profile) {
+        for ent in rd.flatten() {
+            let plik = ent.path().join("state.db");
+            if !plik.is_file() {
+                continue;
+            }
+            let Ok(conn) = rusqlite::Connection::open_with_flags(&plik, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+            else {
+                return None;
+            };
+            let stan: String = conn
+                .query_row(
+                    "SELECT printf('%d:%d:%d:%d:%d', COUNT(*), COALESCE(MAX(id), 0), \
+                     COALESCE(MAX(display_order), 0), COALESCE(SUM(active), 0), COALESCE(SUM(compacted), 0)) \
+                     FROM messages",
+                    [],
+                    |r| r.get(0),
+                )
+                .ok()?;
+            out.push((format!("state:{}", plik.display()), stan));
+        }
+    }
+    out.sort();
+    Some(out)
+}
 
 static CZYTNIK_OMP: LazyLock<Mutex<CzytnikOmp>> = LazyLock::new(|| Mutex::new(CzytnikOmp::new()));
 
@@ -1812,10 +1878,25 @@ async fn os_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
         if w.is_none() {
             return Err(BladTrasy::BrakWatku);
         }
+        let klucz = (
+            stan.home.to_string_lossy().into_owned(),
+            wid.clone(),
+            przed.clone(),
+            po.clone(),
+            limit_arg,
+        );
+        let sygnatura_przed = sygnatura_osi(stan.home.as_path(), &wid);
+        if let Some(sygnatura) = &sygnatura_przed
+            && let Ok(pamiec) = PAMIEC_OSI.lock()
+            && let Some((s, wynik)) = pamiec.get(&klucz)
+            && s == sygnatura
+        {
+            return Ok(wynik.clone());
+        }
         let mut kontekst = KontekstRozmow::nowy(stan.home.as_path(), db.as_ref(), baza, &stan.sciezka_re, false, false);
         let przed_opt = if przed.is_empty() { None } else { Some(przed.as_str()) };
         let po_opt = if po.is_empty() { None } else { Some(po.as_str()) };
-        match hq_scalanie::os_watku(
+        let wynik = match hq_scalanie::os_watku(
             &mut kontekst,
             &PAMIECI,
             &wid,
@@ -1824,13 +1905,24 @@ async fn os_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
             limit_arg,
             PlikArg::Funkcja,
         ) {
-            Ok(v) => Ok(v),
+            Ok(v) => v,
             Err(Blad::Komunikat {
                 rodzaj: Rodzaj::ZlaWartosc,
                 ..
-            }) => Err(BladTrasy::ZlyKursor),
-            Err(_) => Err(BladTrasy::Wewnetrzny),
+            }) => return Err(BladTrasy::ZlyKursor),
+            Err(_) => return Err(BladTrasy::Wewnetrzny),
+        };
+        let sygnatura_po = sygnatura_osi(stan.home.as_path(), &wid);
+        if let (Some(przed), Some(po)) = (sygnatura_przed, sygnatura_po)
+            && przed == po
+            && let Ok(mut pamiec) = PAMIEC_OSI.lock()
+        {
+            if pamiec.len() >= 16 {
+                pamiec.clear();
+            }
+            pamiec.insert(klucz, (po, wynik.clone()));
         }
+        Ok(wynik)
     })
     .await;
     match wynik {
