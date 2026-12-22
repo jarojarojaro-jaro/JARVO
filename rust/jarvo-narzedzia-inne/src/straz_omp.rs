@@ -803,7 +803,7 @@ fn koniec_z_ogona(czytnik: &mut fs::File) -> Option<Value> {
     let start = rozmiar.checked_sub(OGON).filter(|s| *s > 0)?;
     czytnik.seek(SeekFrom::Start(start)).ok()?;
     let mut dane = Vec::with_capacity(OGON as usize);
-    czytnik.by_ref().take(OGON).read_to_end(&mut dane).ok()?;
+    Read::take(&mut *czytnik, OGON).read_to_end(&mut dane).ok()?;
     let pierwsza = dane.iter().position(|b| *b == b'\n')? + 1;
     let mut stan = StanKonca::nowy();
     for linia in dane[pierwsza..].split_inclusive(|b| *b == b'\n') {
