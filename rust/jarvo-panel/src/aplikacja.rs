@@ -1,7 +1,10 @@
 //! Start aplikacji Jarvo w panelu Rusta: logika `hq/plugin/aplikacja.py` oraz trasy `GET /app`,
 //! `GET /podpowiedzi`, `POST /podpowiedzi/{pid}/reakcja`, `POST /app/poznanie` i `POST /app/pierwsza-sesja`
-//! z `hq/plugin/trasy_aplikacji.py`. Ścieżki bez prefiksu wtyczki; rodzic dokłada prefiks, klucz panelu i
-//! globalny CSRF zapisu. `home` to korzeń danych Hermesa (`HERMES_HOME` po normalizacji w `main.rs`).
+//! z `hq/plugin/trasy_aplikacji.py`, a przy `JARVO_E2E=1` trasy testowe `/csrf-proba`, `/e2e/limit`,
+//! `/e2e/gotowosc` i `/e2e/wersja` z `hq/plugin/plugin_api.py`. Router podłącza `hello` strumienia
+//! (wersja paczki i stan silnika) przez `Hub::ustaw_hello`. Ścieżki bez prefiksu wtyczki; rodzic dokłada
+//! prefiks, klucz panelu i globalny CSRF zapisu. `home` to korzeń danych Hermesa (`HERMES_HOME` po normalizacji
+//! w `main.rs`).
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -181,15 +184,40 @@ static ID_RUTYNY_RE: LazyLock<Regex> =
 
 type PamiecDecyzji = Arc<Mutex<Option<(Instant, Vec<Value>)>>>;
 
+#[derive(Debug)]
+struct WersjaStan {
+    bazowa: String,
+    e2e: Mutex<Option<String>>,
+}
+
+impl WersjaStan {
+    fn nowa(bazowa: String) -> Self {
+        Self {
+            bazowa,
+            e2e: Mutex::new(None),
+        }
+    }
+
+    fn aktualna(&self) -> String {
+        let g = self.e2e.lock().unwrap_or_else(|e| e.into_inner());
+        (*g).clone().unwrap_or_else(|| self.bazowa.clone())
+    }
+
+    fn ustaw_e2e(&self, wartosc: Option<&str>) -> String {
+        let mut g = self.e2e.lock().unwrap_or_else(|e| e.into_inner());
+        *g = wartosc.map(str::to_owned);
+        (*g).clone().unwrap_or_else(|| self.bazowa.clone())
+    }
+}
+
 #[derive(Debug, Clone)]
 struct Stan {
     home: Arc<PathBuf>,
     jarvo_dir: Arc<PathBuf>,
     user_md: Arc<PathBuf>,
     pierwsza: Arc<PathBuf>,
-    wersja: Arc<String>,
-    limit: i64,
-    hub: crate::strumien::Hub,
+    wersja: Arc<WersjaStan>,
+    rej: crate::rejestr::Rejestr,
     gotowosc: Arc<Gotowosc>,
     nawyki: Arc<Nawyki>,
     decyzje: PamiecDecyzji,
@@ -212,6 +240,7 @@ struct StanGotowosci {
     model: Option<(f64, Value)>,
     brama: Option<(f64, String)>,
     brama_ok_at: Option<f64>,
+    brama_wymuszona: Option<String>,
     model_liczy: bool,
     pokolenie: u64,
 }
@@ -265,15 +294,27 @@ enum BladPoznania {
     Zapis,
 }
 
-pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub) -> axum::Router {
-    let home = system::pathlib(home.as_os_str());
+pub(crate) fn router(rej: crate::rejestr::Rejestr) -> axum::Router {
+    let home = system::pathlib(rej.home().as_os_str());
     let jarvo_dir = hq_hq_core::jarvo_dir(&home, std::env::var("JARVO_DATA_DIR").ok().as_deref());
     let profil = system::pathlib(home.join("profiles").join("jarvo").as_os_str());
     let user_md = system::pathlib(jarvo_dir.join("knowledge").join("user").join("USER.md").as_os_str());
     let pierwsza = system::pathlib(home.join("jarvo").join("state").join("pierwsza-sesja.json").as_os_str());
     let api_base = api_base_z_otoczenia();
-    let wersja = wersja_paczki(&home);
-    let limit = limit_przebiegow();
+    let wersja = Arc::new(WersjaStan::nowa(wersja_paczki(&home)));
+    let dziala = rej.dziala_flaga();
+    let wersja_hello = Arc::clone(&wersja);
+    rej.hub().ustaw_hello(move |naglowki| {
+        let mut mapa = Map::new();
+        mapa.insert("wersja".to_owned(), Value::String(wersja_hello.aktualna()));
+        mapa.insert(
+            "silnik".to_owned(),
+            Value::String(
+                silnik_hello_flaga(dziala.load(std::sync::atomic::Ordering::SeqCst), naglowki).to_owned(),
+            ),
+        );
+        Value::Object(mapa)
+    });
     let gotowosc = Arc::new(Gotowosc::nowa(
         home.clone(),
         profil.clone(),
@@ -287,21 +328,27 @@ pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub) -> axum::Router {
         jarvo_dir: Arc::new(jarvo_dir),
         user_md: Arc::new(user_md),
         pierwsza: Arc::new(pierwsza),
-        wersja: Arc::new(wersja),
-        limit,
-        hub,
+        wersja,
+        rej,
         gotowosc,
         nawyki,
         decyzje: Arc::new(Mutex::new(None)),
         pierwsza_zamek: Arc::new(Mutex::new(())),
     };
-    Router::new()
+    let mut router = Router::new()
         .route("/app", get(trasa_app))
         .route("/podpowiedzi", get(trasa_podpowiedzi))
         .route("/podpowiedzi/{pid}/reakcja", post(trasa_reakcja))
         .route("/app/poznanie", post(trasa_poznanie))
-        .route("/app/pierwsza-sesja", post(trasa_pierwsza))
-        .with_state(stan)
+        .route("/app/pierwsza-sesja", post(trasa_pierwsza));
+    if tryb_e2e() {
+        router = router
+            .route("/csrf-proba", post(trasa_csrf_proba))
+            .route("/e2e/limit", post(trasa_e2e_limit))
+            .route("/e2e/gotowosc", post(trasa_e2e_gotowosc))
+            .route("/e2e/wersja", post(trasa_e2e_wersja));
+    }
+    router.with_state(stan)
 }
 
 fn api_base_z_otoczenia() -> String {
@@ -312,20 +359,6 @@ fn api_base_z_otoczenia() -> String {
             std::env::var("API_SERVER_PORT").unwrap_or_else(|_| "8642".to_owned())
         ),
     }
-}
-
-fn limit_przebiegow() -> i64 {
-    if let Ok(raw) = std::env::var("JARVO_HQ_MAX_PRZEBIEGOW") {
-        let t = system::py_strip(&raw);
-        if !t.is_empty() && t.is_ascii() && t.bytes().all(|b| b.is_ascii_digit()) {
-            let n = t.parse::<i128>().unwrap_or(i128::MAX);
-            return n.clamp(1, 32) as i64;
-        }
-    }
-    let cpu = std::thread::available_parallelism()
-        .map(|n| n.get() as i64)
-        .unwrap_or(1);
-    ((cpu + 4).min(32) - 3).clamp(1, 8)
 }
 
 fn fleet_file(home: &Path) -> PathBuf {
@@ -377,28 +410,65 @@ fn naglowek_latin1(naglowki: &HeaderMap, nazwa: &str) -> String {
     }
 }
 
-fn silnik_wlaczony(naglowki: &HeaderMap) -> bool {
-    let env_wylaczony = std::env::var("JARVO_HQ_SILNIK").ok().as_deref() == Some("0");
-    let naglowek = naglowek_latin1(naglowki, "x-jarvo-silnik");
-    !env_wylaczony && system::py_strip(&naglowek) != "0"
+fn silnik_env_wylaczony() -> bool {
+    std::env::var("JARVO_HQ_SILNIK").ok().as_deref() == Some("0")
 }
 
-fn silnik_hello(naglowki: &HeaderMap) -> &'static str {
-    if std::env::var("JARVO_HQ_SILNIK").ok().as_deref() == Some("0") {
-        "wylaczony"
-    } else if system::py_strip(&naglowek_latin1(naglowki, "x-jarvo-silnik")) == "0" {
-        "awaria"
-    } else {
-        "ok"
+fn tryb_obserwatora() -> bool {
+    std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1")
+}
+
+fn tryb_e2e() -> bool {
+    std::env::var("JARVO_E2E").ok().as_deref() == Some("1")
+}
+
+fn naglowek_silnik_zero(naglowki: Option<&HeaderMap>) -> bool {
+    naglowki.is_some_and(|h| system::py_strip(&naglowek_latin1(h, "x-jarvo-silnik")) == "0")
+}
+
+fn silnik_hello_flaga(dziala: bool, naglowki: Option<&HeaderMap>) -> &'static str {
+    if silnik_env_wylaczony() {
+        return "wylaczony";
     }
+    if naglowek_silnik_zero(naglowki) {
+        return "awaria";
+    }
+    if dziala {
+        return "ok";
+    }
+    if tryb_obserwatora() {
+        "start"
+    } else if tryb_e2e() {
+        "ok"
+    } else {
+        "awaria"
+    }
+}
+
+fn silnik_wlaczony(rej: &crate::rejestr::Rejestr, naglowki: &HeaderMap) -> bool {
+    if silnik_env_wylaczony() || naglowek_silnik_zero(Some(naglowki)) {
+        return false;
+    }
+    if rej.dziala() {
+        return true;
+    }
+    if tryb_obserwatora() {
+        false
+    } else {
+        tryb_e2e()
+    }
+}
+
+fn silnik_hello(rej: &crate::rejestr::Rejestr, naglowki: &HeaderMap) -> &'static str {
+    silnik_hello_flaga(rej.dziala(), Some(naglowki))
 }
 
 async fn trasa_app(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
         return odp;
     }
-    let engine_on = silnik_wlaczony(request.headers());
-    let silnik = silnik_hello(request.headers());
+    let engine_on = silnik_wlaczony(&stan.rej, request.headers());
+    let silnik = silnik_hello(&stan.rej, request.headers());
     let stan2 = stan.clone();
     let wynik = tokio::task::spawn_blocking(move || zbuduj_app(&stan2, engine_on, silnik)).await;
     match wynik {
@@ -434,7 +504,7 @@ fn zbuduj_app(stan: &Stan, engine_on: bool, silnik: &str) -> Result<Value, BladA
     let komputer = std::env::var("JARVO_KOMPUTER").ok().as_deref() == Some("1");
     let agenci_wlasni = agenci_wlasni_dostepni();
     let glos = glos_dostepny();
-    let e2e = std::env::var("JARVO_E2E").ok().as_deref() == Some("1");
+    let e2e = tryb_e2e();
     let katalog_danych = hq_sciezki::jako_tekst(stan.home.as_os_str())
         .to_string_lossy()
         .into_owned();
@@ -443,7 +513,7 @@ fn zbuduj_app(stan: &Stan, engine_on: bool, silnik: &str) -> Result<Value, BladA
     ustawienia.insert(
         "limit_przebiegow".to_owned(),
         if engine_on {
-            Value::from(stan.limit)
+            Value::from(stan.rej.limit() as u64)
         } else {
             Value::Null
         },
@@ -461,7 +531,7 @@ fn zbuduj_app(stan: &Stan, engine_on: bool, silnik: &str) -> Result<Value, BladA
     funkcje.insert("e2e".to_owned(), Value::Bool(e2e));
 
     let mut out = Map::new();
-    out.insert("wersja".to_owned(), Value::String(stan.wersja.as_ref().clone()));
+    out.insert("wersja".to_owned(), Value::String(stan.wersja.aktualna()));
     out.insert("silnik".to_owned(), Value::String(silnik.to_owned()));
     out.insert("agenci".to_owned(), Value::Array(lista));
     out.insert(
@@ -490,7 +560,7 @@ async fn trasa_podpowiedzi(State(stan): State<Stan>, request: Request) -> Respon
     if miejsce != "start" {
         return crate::blad(422, "zle_dane", ZLE_MIEJSCE_PL, ZLE_MIEJSCE_EN);
     }
-    let engine_on = silnik_wlaczony(request.headers());
+    let engine_on = silnik_wlaczony(&stan.rej, request.headers());
     let stan2 = stan.clone();
     let wynik = tokio::task::spawn_blocking(move || zbuduj_podpowiedzi(&stan2, engine_on)).await;
     match wynik {
@@ -595,7 +665,7 @@ async fn trasa_poznanie(State(stan): State<Stan>, request: Request) -> Response 
     if wiersz_poznania(&body.imie, IMIE_MAKS).is_empty() {
         return crate::blad(422, "zle_dane", PODAJ_IMIE_PL, PODAJ_IMIE_EN);
     }
-    let engine_on = silnik_wlaczony(&czesci.headers);
+    let engine_on = silnik_wlaczony(&stan.rej, &czesci.headers);
     let stan2 = stan.clone();
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladPoznania> {
         let wlasciciel = stan2.gotowosc.zapisz_poznanie(&body).map_err(|_| BladPoznania::Zapis)?;
@@ -624,7 +694,7 @@ async fn trasa_pierwsza(State(stan): State<Stan>, request: Request) -> Response 
         Ok(b) => b,
         Err(odp) => return odp,
     };
-    if !silnik_wlaczony(&czesci.headers) {
+    if !silnik_wlaczony(&stan.rej, &czesci.headers) {
         return crate::blad(503, "silnik", SILNIK_START_PL, SILNIK_START_EN);
     }
     let stan2 = stan.clone();
@@ -637,6 +707,152 @@ async fn trasa_pierwsza(State(stan): State<Stan>, request: Request) -> Response 
         Ok(Err(BladPierwsza::Zapis)) => crate::blad(500, "zapis", ZAPIS_SESJI_PL, ZAPIS_SESJI_EN),
         Ok(Err(BladPierwsza::Wewnetrzny)) | Err(_) => blad_wewnetrzny(),
     }
+}
+
+async fn czytaj_json_e2e(cialo: Body) -> Option<Value> {
+    let bajty = to_bytes(cialo, CIALO_MAKS).await.ok()?;
+    if bajty.is_empty() {
+        return None;
+    }
+    let dane: &[u8] = &bajty;
+    let dane = dane.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(dane);
+    parsuj_json(dane)
+}
+
+fn parsuj_int_limit(s: &str) -> Option<i128> {
+    if let Some(v) = fjson::parsuj::<i128>(s) {
+        return Some(v);
+    }
+    let t = system::py_strip(s);
+    let mut znaki = t.chars().peekable();
+    let neg = match znaki.peek().copied() {
+        Some('+') => {
+            znaki.next();
+            false
+        }
+        Some('-') => {
+            znaki.next();
+            true
+        }
+        _ => false,
+    };
+    let mut wartosc: i128 = 0;
+    let mut jakakolwiek = false;
+    let mut poprzednia_cyfra = false;
+    while let Some(c) = znaki.next() {
+        if c == '_' {
+            if !poprzednia_cyfra || znaki.peek().copied().and_then(fjson::wartosc_cyfry).is_none() {
+                return None;
+            }
+            poprzednia_cyfra = false;
+            continue;
+        }
+        let cyfra = fjson::wartosc_cyfry(c)?;
+        jakakolwiek = true;
+        poprzednia_cyfra = true;
+        wartosc = wartosc.saturating_mul(10).saturating_add(i128::from(cyfra));
+    }
+    if !jakakolwiek || !poprzednia_cyfra {
+        return None;
+    }
+    Some(if neg { wartosc.saturating_neg() } else { wartosc })
+}
+
+fn int_limit(v: &Value) -> Option<i128> {
+    match v {
+        Value::Bool(b) => Some(if *b { 1 } else { 0 }),
+        Value::Number(n) => {
+            if let Some(i) = n.as_i64() {
+                Some(i128::from(i))
+            } else if let Some(u) = n.as_u64() {
+                Some(i128::from(u))
+            } else {
+                let f = n.as_f64()?;
+                if !f.is_finite() {
+                    return None;
+                }
+                Some(f.trunc() as i128)
+            }
+        }
+        Value::String(s) => parsuj_int_limit(s),
+        _ => None,
+    }
+}
+
+fn poprawna_wersja(s: &str) -> bool {
+    (1..=40).contains(&s.len())
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+fn blad_limit_pierwszy() -> Response {
+    crate::blad(422, "zle_dane", "Podaj limit 1–50.", "Give a limit 1–50.")
+}
+
+async fn trasa_csrf_proba() -> Response {
+    crate::odpowiedz_json(200, &serde_json::json!({"ok": true}))
+}
+
+async fn trasa_e2e_limit(State(stan): State<Stan>, request: Request) -> Response {
+    let (czesci, cialo) = request.into_parts();
+    let limit = match czytaj_json_e2e(cialo).await {
+        Some(Value::Object(mapa)) => match mapa.get("limit").and_then(int_limit) {
+            Some(n) => n,
+            None => return blad_limit_pierwszy(),
+        },
+        _ => return blad_limit_pierwszy(),
+    };
+    let dziala = silnik_wlaczony(&stan.rej, &czesci.headers);
+    if !dziala || !(1..=50).contains(&limit) {
+        let (status, kod) = if dziala { (422, "zle_dane") } else { (503, "silnik") };
+        return crate::blad(
+            status,
+            kod,
+            "Limit 1–50 przy działającym silniku.",
+            "Limit 1–50 with the engine running.",
+        );
+    }
+    let nowy = limit as usize;
+    let stary = stan.rej.ustaw_limit(nowy);
+    let mut out = Map::new();
+    out.insert("limit".to_owned(), Value::from(nowy as u64));
+    out.insert("poprzedni".to_owned(), Value::from(stary as u64));
+    crate::odpowiedz_json(200, &Value::Object(out))
+}
+
+async fn trasa_e2e_gotowosc(State(stan): State<Stan>, request: Request) -> Response {
+    let (_czesci, cialo) = request.into_parts();
+    let brama = czytaj_json_e2e(cialo).await.and_then(|v| {
+        let mapa = v.as_object()?;
+        match mapa.get("brama") {
+            Some(Value::String(s)) if s == "startuje" || s == "niedostepna" => Some(s.clone()),
+            _ => None,
+        }
+    });
+    let ustawiona = stan.gotowosc.ustaw_brame_wymuszona(brama.as_deref());
+    let mut out = Map::new();
+    out.insert(
+        "brama".to_owned(),
+        ustawiona.map(Value::String).unwrap_or(Value::Null),
+    );
+    crate::odpowiedz_json(200, &Value::Object(out))
+}
+
+async fn trasa_e2e_wersja(State(stan): State<Stan>, request: Request) -> Response {
+    let (_czesci, cialo) = request.into_parts();
+    let nowa = czytaj_json_e2e(cialo).await.and_then(|v| {
+        let mapa = v.as_object()?;
+        match mapa.get("wersja") {
+            Some(Value::String(s)) if poprawna_wersja(s) => Some(s.clone()),
+            _ => None,
+        }
+    });
+    let wersja = stan.wersja.ustaw_e2e(nowa.as_deref());
+    let rozlaczone = stan.rej.hub().rozlacz_wszystkie();
+    let mut out = Map::new();
+    out.insert("wersja".to_owned(), Value::String(wersja));
+    out.insert("rozlaczone".to_owned(), Value::from(rozlaczone as u64));
+    crate::odpowiedz_json(200, &Value::Object(out))
 }
 
 fn pierwsza_sesja_start(stan: &Stan, jezyk: &str) -> Result<Value, BladPierwsza> {
@@ -723,7 +939,8 @@ fn pierwsza_sesja_start(stan: &Stan, jezyk: &str) -> Result<Value, BladPierwsza>
     let mut dane_wpisu_zd = Map::new();
     dane_wpisu_zd.insert("watek_id".to_owned(), Value::String(wid.clone()));
     dane_wpisu_zd.insert("wpis".to_owned(), Value::Object(wpis));
-    stan.hub
+    stan.rej
+        .hub()
         .nadaj("watek.wpis", Value::Object(dane_wpisu_zd), Some(wid.as_str()));
     db.zapewnij_czlonka(&mut k, &wid, "jarvo", "rozmowa")
         .map_err(|_| BladPierwsza::Wewnetrzny)?;
@@ -754,15 +971,16 @@ fn pierwsza_sesja_start(stan: &Stan, jezyk: &str) -> Result<Value, BladPierwsza>
         .map_err(|_| BladPierwsza::Wewnetrzny)?;
     let mut dane_stanu = Map::new();
     dane_stanu.insert("przebieg".to_owned(), Value::Object(widok_przebiegu(&p)));
-    stan.hub
+    stan.rej
+        .hub()
         .nadaj("przebieg.stan", Value::Object(dane_stanu), Some(wid.as_str()));
-    status_watku(&db, &mut k, &stan.hub, &wid).map_err(|_| BladPierwsza::Wewnetrzny)?;
+    status_watku(&db, &mut k, stan.rej.hub(), &wid).map_err(|_| BladPierwsza::Wewnetrzny)?;
     db.aktywnosc(&mut k, &wid, at, Some(tekst.to_owned()), 0, None, None)
         .map_err(|_| BladPierwsza::Wewnetrzny)?;
     let nowy = db.watek(baza, &wid).map_err(|_| BladPierwsza::Wewnetrzny)?.unwrap_or(w);
     let mut dane_zmiany = Map::new();
     dane_zmiany.insert("watek".to_owned(), Value::Object(watek_krotki(&nowy)));
-    stan.hub.nadaj("watek.zmiana", Value::Object(dane_zmiany), None);
+    stan.rej.hub().nadaj("watek.zmiana", Value::Object(dane_zmiany), None);
     Ok(wynik_pierwszej(wid, true))
 }
 
@@ -1472,6 +1690,15 @@ impl Gotowosc {
         st.pokolenie += 1;
     }
 
+    fn ustaw_brame_wymuszona(&self, brama: Option<&str>) -> Option<String> {
+        let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
+        st.brama_wymuszona = brama.map(str::to_owned);
+        st.model = None;
+        st.brama = None;
+        st.pokolenie += 1;
+        st.brama_wymuszona.clone()
+    }
+
     fn licz_model(&self) -> Value {
         let pok = {
             let st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
@@ -1493,6 +1720,9 @@ impl Gotowosc {
         let teraz = czas_teraz();
         {
             let st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(b) = &st.brama_wymuszona {
+                return b.clone();
+            }
             if let Some((t, b)) = &st.brama
                 && teraz - *t < BRAMA_CACHE_S
             {

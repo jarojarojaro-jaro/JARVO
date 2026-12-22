@@ -32,7 +32,7 @@ const CIALO_MAKS: usize = 64_000;
 const RETRY: &[u8] = b"retry: 1000\n\n";
 const PING: &[u8] = b": ping\n\n";
 
-type FabrykaHello = Arc<dyn Fn() -> Value + Send + Sync>;
+type FabrykaHello = Arc<dyn for<'a> Fn(Option<&'a HeaderMap>) -> Value + Send + Sync>;
 type FunkcjaLogu = Arc<dyn Fn(&str) + Send + Sync>;
 
 fn zablokuj<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -216,7 +216,7 @@ impl Hub {
             bajty.copy_from_slice(&czas.to_le_bytes()[..3]);
         }
         let epoka = format!("{:02x}{:02x}{:02x}", bajty[0], bajty[1], bajty[2]);
-        let hello: FabrykaHello = Arc::new(|| Value::Object(Map::new()));
+        let hello: FabrykaHello = Arc::new(|_| Value::Object(Map::new()));
         let log: FunkcjaLogu = Arc::new(|_| {});
         Hub {
             epoka,
@@ -241,9 +241,9 @@ impl Hub {
         }
     }
 
-    fn hello_wynik(&self) -> Value {
+    fn hello_wynik(&self, naglowki: Option<&HeaderMap>) -> Value {
         let hello = Arc::clone(&zablokuj(&self.wewn.hello));
-        hello()
+        hello(naglowki)
     }
 
     fn log_arc(&self) -> FunkcjaLogu {
@@ -315,7 +315,6 @@ impl Hub {
     }
 
     /// Zdarzenie do pierścienia i do subskrybentów; bezpieczne z każdego wątku. Zwraca seq.
-    #[allow(dead_code)]
     pub(crate) fn nadaj(&self, typ: &str, dane: Value, watek_id: Option<&str>) -> u64 {
         let mut st = zablokuj(&self.wewn.stan);
         st.seq += 1;
@@ -341,19 +340,16 @@ impl Hub {
         seq
     }
 
-    #[allow(dead_code)]
     pub(crate) fn kursor(&self) -> String {
         let st = zablokuj(&self.wewn.stan);
         format!("{}.{}", self.epoka, st.seq)
     }
 
-    #[allow(dead_code)]
     pub(crate) fn liczba_polaczen(&self) -> usize {
         let st = zablokuj(&self.wewn.stan);
         st.polaczenia.len()
     }
 
-    #[allow(dead_code)]
     pub(crate) fn subskrybowane_watki(&self) -> HashSet<String> {
         let mut st = zablokuj(&self.wewn.stan);
         self.zapomnij_stare(&mut st, teraz_mono());
@@ -368,7 +364,13 @@ impl Hub {
         wynik
     }
 
-    pub(crate) fn polacz<I, S>(&self, klient: &str, watki: I, od: Option<&str>) -> Polaczenie
+    pub(crate) fn polacz<I, S>(
+        &self,
+        klient: &str,
+        watki: I,
+        od: Option<&str>,
+        naglowki: Option<&HeaderMap>,
+    ) -> Polaczenie
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
@@ -380,7 +382,7 @@ impl Hub {
                 w.to_owned()
             })
             .collect();
-        let hello_wynik = self.hello_wynik();
+        let hello_wynik = self.hello_wynik(naglowki);
         let mut st = zablokuj(&self.wewn.stan);
         let teraz_kursor = format!("{}.{}", self.epoka, st.seq);
         let hello = self.zbuduj_hello(hello_wynik, klient, &teraz_kursor);
@@ -589,7 +591,6 @@ impl Hub {
         true
     }
 
-    #[allow(dead_code)]
     pub(crate) fn rozlacz(&self, klient: &str, pol: Option<&Polaczenie>, powod: &str) {
         self.rozlacz_wewn(klient, pol.map(|p| &p.wewn), powod);
     }
@@ -621,7 +622,6 @@ impl Hub {
         ));
     }
 
-    #[allow(dead_code)]
     pub(crate) fn rozlacz_wszystkie(&self) -> usize {
         let wszystkie: Vec<Arc<PolaczenieWewn>> = {
             let st = zablokuj(&self.wewn.stan);
@@ -633,7 +633,6 @@ impl Hub {
         wszystkie.len()
     }
 
-    #[allow(dead_code)]
     pub(crate) fn zamknij_wszystkie(&self) {
         let wszystkie: Vec<Arc<PolaczenieWewn>> = {
             let mut st = zablokuj(&self.wewn.stan);
@@ -645,10 +644,9 @@ impl Hub {
         }
     }
 
-    #[allow(dead_code)]
     pub(crate) fn ustaw_hello<F>(&self, hello: F)
     where
-        F: Fn() -> Value + Send + Sync + 'static,
+        F: for<'a> Fn(Option<&'a HeaderMap>) -> Value + Send + Sync + 'static,
     {
         *zablokuj(&self.wewn.hello) = Arc::new(hello);
     }
@@ -688,7 +686,6 @@ struct PolaczenieWewn {
 }
 
 impl PolaczenieWewn {
-    #[allow(dead_code)]
     fn kursor_huba(&self) -> String {
         match self.hub.upgrade() {
             Some(hub) => {
@@ -699,7 +696,6 @@ impl PolaczenieWewn {
         }
     }
 
-    #[allow(dead_code)]
     fn wstaw(&self, ramka: Bytes, seq: i64) {
         let kursor_huba = if seq < 0 { Some(self.kursor_huba()) } else { None };
         let mut st = zablokuj(&self.stan);
@@ -774,7 +770,7 @@ impl Polaczenie {
         *zablokuj(&self.powod) = powod;
         self.zakonczone.store(true, Ordering::SeqCst);
         self.hub
-            .rozlacz_wewn(self.wewn.klient.as_str(), Some(&self.wewn), powod);
+            .rozlacz(self.wewn.klient.as_str(), Some(self), powod);
     }
 
     /// `retry`, `hello`, powtórka, na żywo, `: ping` co 10 s; koniec po 25 s albo przy zamknięciu.
@@ -846,8 +842,9 @@ impl Drop for Polaczenie {
         } else {
             "klient"
         };
-        self.hub
-            .rozlacz_wewn(self.wewn.klient.as_str(), Some(&self.wewn), powod);
+        let pol: &Polaczenie = self;
+        pol.hub
+            .rozlacz(pol.wewn.klient.as_str(), Some(pol), powod);
     }
 }
 
@@ -1135,7 +1132,7 @@ async fn strumien_sse(State(hub): State<Hub>, request: Request) -> Response {
         _ if !od.is_empty() => Some(od),
         _ => None,
     };
-    let pol = hub.polacz(&klient, ws, kursor.as_deref());
+    let pol = hub.polacz(&klient, ws, kursor.as_deref(), Some(request.headers()));
     let mut odp = Response::new(pol.strumien());
     *odp.status_mut() = StatusCode::OK;
     let naglowki = odp.headers_mut();

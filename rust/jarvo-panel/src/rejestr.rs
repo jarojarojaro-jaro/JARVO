@@ -4,7 +4,8 @@
 //! brama przez `crate::brama::Brama`, zdarzenia przez `crate::strumien::Hub`.
 //!
 //! Styk dla pozostałych modułów: `Rejestr` jest `Clone` przez `Arc`, ma synchroniczne `home()`, `hub()`, `brama()`,
-//! `obudz()`, a `nowy(home, hub, brama)` i `start()` uruchamiają pętle przez `tokio::spawn`.
+//! `limit()`, `ustaw_limit()`, `dziala()`, `dziala_flaga()`, `obudz()`, a `nowy(home, hub, brama)` i `start()`
+//! uruchamiają pętle przez `tokio::spawn`.
 
 #![allow(dead_code)]
 #![allow(clippy::style, clippy::complexity, clippy::perf)]
@@ -16,7 +17,7 @@ use std::fmt;
 use std::future::Future;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -464,10 +465,8 @@ fn limit_z_otoczenia() -> usize {
     if t.is_empty() || !t.bytes().all(|b| b.is_ascii_digit()) {
         return domyslny();
     }
-    match t.parse::<i64>() {
-        Ok(n) => n.clamp(1, 32) as usize,
-        Err(_) => domyslny(),
-    }
+    let n = t.parse::<i128>().unwrap_or(i128::MAX);
+    n.clamp(1, 32) as usize
 }
 
 /// Błąd akcji rejestru w kształcie `przebiegi.Blad` z Pythona; trasy akcji budują z niego odpowiedź.
@@ -717,7 +716,7 @@ impl fmt::Debug for Rejestr {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Rejestr")
             .field("home", &self.wewn.home)
-            .field("limit", &self.wewn.limit)
+            .field("limit", &self.limit())
             .finish_non_exhaustive()
     }
 }
@@ -731,9 +730,9 @@ struct Wewnetrzny {
     omp: omp::OmpStan,
     budzik: Notify,
     kontrola_budzik: Notify,
-    dziala: AtomicBool,
+    dziala: Arc<AtomicBool>,
     started: AtomicBool,
-    limit: usize,
+    limit: AtomicUsize,
     start_at: f64,
     mono: Instant,
 }
@@ -751,9 +750,9 @@ impl Rejestr {
                 omp,
                 budzik: Notify::new(),
                 kontrola_budzik: Notify::new(),
-                dziala: AtomicBool::new(false),
+                dziala: Arc::new(AtomicBool::new(false)),
                 started: AtomicBool::new(false),
-                limit: limit_z_otoczenia(),
+                limit: AtomicUsize::new(limit_z_otoczenia()),
                 start_at: zegar(),
                 mono: Instant::now(),
             }),
@@ -775,6 +774,17 @@ impl Rejestr {
     pub(crate) fn obudz(&self) {
         self.wewn.budzik.notify_one();
         self.wewn.kontrola_budzik.notify_one();
+    }
+
+    pub(crate) fn limit(&self) -> usize {
+        self.wewn.limit.load(Ordering::SeqCst)
+    }
+
+    /// Ustawia limit przebiegów (test E2E) i budzi dyspozytor; zwraca poprzedni limit.
+    pub(crate) fn ustaw_limit(&self, limit: usize) -> usize {
+        let stary = self.wewn.limit.swap(limit, Ordering::SeqCst);
+        self.zmiana_stanu(None);
+        stary
     }
 
     pub(crate) fn zamknij(&self) {
@@ -960,7 +970,7 @@ impl Rejestr {
     }
 
     fn aktywny_limit(&self) -> usize {
-        self.wewn.limit
+        self.limit()
     }
 }
 
@@ -6160,7 +6170,7 @@ impl Rejestr {
                     continue;
                 }
             }
-            if w_limicie >= self.wewn.limit {
+            if w_limicie >= self.limit() {
                 let biez = self.przebieg(&pid).unwrap_or_else(|| p.clone());
                 let _ = self.powod_wew(st, &biez, "limit", Map::new());
                 continue;
@@ -6715,10 +6725,14 @@ impl Rejestr {
         self.wewn.dziala.load(Ordering::SeqCst)
     }
 
+    pub(crate) fn dziala_flaga(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.wewn.dziala)
+    }
+
     pub(crate) fn zdrowie(&self) -> Map<String, Value> {
         let st = self.stan_lock();
         mapa_z_pol(vec![
-            ("limit", Value::Number((self.wewn.limit as u64).into())),
+            ("limit", Value::Number((self.limit() as u64).into())),
             ("sluchacze", Value::Number((st.sluchacze.len() as u64).into())),
             ("odpytywane", Value::Number((st.odpytywane.len() as u64).into())),
             ("dzienniki", Value::Number((st.dzienniki.len() as u64).into())),
