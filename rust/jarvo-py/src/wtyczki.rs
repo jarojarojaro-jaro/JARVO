@@ -3,7 +3,7 @@
 
 use std::cell::Cell;
 use std::ffi::{CStr, CString, c_char};
-use std::panic::{AssertUnwindSafe, panic};
+use std::panic::{self, AssertUnwindSafe};
 
 use jarvo_rdzen::blad::{Blad, Rodzaj};
 use jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia;
@@ -75,8 +75,8 @@ pub unsafe extern "C" fn jarvo_hak(
         let Some(argumenty) = tablica[1].as_array() else {
             return std::ptr::null_mut();
         };
-        if nazwa.starts_with("wiedza.") {
-            if argumenty.len() != 1 || !argumenty[0].is_object() {
+        if let Some(operacja) = nazwa.strip_prefix("wiedza.") {
+            if operacja.is_empty() || argumenty.len() != 1 || !argumenty[0].is_object() {
                 return std::ptr::null_mut();
             }
             let blad_abi = Cell::new(false);
