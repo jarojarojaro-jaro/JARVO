@@ -610,8 +610,9 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
   const naOsi = poDopisku && !ctx.jawne;
   const podzial = useMemo(() => (g ? Os.podzialDymka(przed, krokiP, p.granice, od, naOsi) : { kroki: krokiP, oddane: [] }),
     [g, przed, krokiP, p.granice, od, naOsi]);
-  const kroki = podzial.kroki;
   const tekst = tekstP.slice(g);
+  const notatka = trwa && !ctx.jawne && !!tekst.trim();
+  const kroki = notatka ? Os.zNotatka(podzial.kroki, tekst, odTs || p.przyjety_at || p.utworzony_at) : podzial.kroki;
   const z = p.zgoda;
   const zgoda = ostatni && p.stan === "czeka_na_zgode" && z && !z.wygasla;
   const wygasla = ostatni && !zgoda && (p.zgoda_wygasla || (z && z.wygasla ? z : null));
@@ -622,7 +623,7 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
   // więc dymek ich nie powtarza
   const godzina = (odcinek && odcinek.odTs) || start;
   const bezposrednio = p.agent !== ctx.koordynator && (p.zrodlo || "wlasciciel") === "wlasciciel";
-  const tresc = bezZnacznika(tekst.trim() ? tekst : "");
+  const tresc = bezZnacznika(tekst.trim() && !notatka ? tekst : "");
   const trescRef = useRef(tresc);
   trescRef.current = tresc;
   const kopia = useCallback(() => trescRef.current, []);
@@ -630,7 +631,7 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
     (ctx.watek && s.lokalne && s.lokalne[ctx.watek])
     || (s.gotowosc && s.gotowosc.model && s.gotowosc.model.dostawca === "local-ai")
   ));
-  const czekaNaSlowo = trwa && !tresc && !zgoda && p.stan !== "kolejka";
+  const czekaNaSlowo = trwa && !tresc && !notatka && !zgoda && p.stan !== "kolejka";
   const postepCzytania = usePostepLokalny(czekaNaSlowo && lokalny) || (czekaNaSlowo && !lokalny ? Os.czytaRozmowe(p.postep) : null);
   const oczekiwanie = czekaNaSlowo && poDopisku && Os.odpowiedzNaDopisek(p);
   return html`<article class=${cx("j-msg j-msg-ag", trwa && "is-zywy")} data-przebieg=${ostatni ? p.id : undefined} data-agent=${p.agent} aria-busy=${String(trwa)}>

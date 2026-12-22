@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- W rozmowie z Operatorem i Kernelem tekst w trakcie pracy od początku stoi w krokach, a osobną wiadomością jest tylko to, co sesja oddaje, i odpowiedź na końcu tury.
 - W trakcie pracy agenta rozmowa pokazuje 3 ostatnie linie kroków, a „Pokaż wcześniejsze” liczy ukryte kroki tak samo jak nagłówek.
 - Przyciski zgody pod prośbą agenta działają z Hermesem 1.0.8.
 - Panel Jarva działa na serwerze `jarvo-panel` w Ruście uruchamianym przez nadzorcę, a dashboard Hermesa stoi za nim na prywatnym porcie i jest ukryty w `jarvo status`; paczka, wydanie i `jarvo update` przenoszą `jarvo-panel` razem z sumą.
