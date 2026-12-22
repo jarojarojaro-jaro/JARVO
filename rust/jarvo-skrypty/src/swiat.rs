@@ -2579,12 +2579,8 @@ fn python_kandydaci() -> Vec<OsString> {
         return vec![v];
     }
     let mut wynik = Vec::new();
-    for nazwa in ["JARVO_TOOLS_PYTHON"] {
-        if let Some(v) = std::env::var_os(nazwa).filter(|v| !v.is_empty())
-            && !wynik.iter().any(|x: &OsString| x == &v)
-        {
-            wynik.push(v);
-        }
+    if let Some(v) = std::env::var_os("JARVO_TOOLS_PYTHON").filter(|v| !v.is_empty()) {
+        wynik.push(v);
     }
     for nazwa in ["python3", "python"] {
         let v = OsString::from(nazwa);
