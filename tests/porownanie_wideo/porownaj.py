@@ -46,7 +46,9 @@ runpy.run_path(sys.argv[0], run_name="__main__")
 
 def znormalizuj(stderr: bytes) -> bytes:
     # Adresy w logach ffmpeg (`@ 0x55c2...`) zależą od ASLR — maskujemy, żeby porównanie było deterministyczne.
-    return re.sub(rb"(@ )0x[0-9a-fA-F]+", rb"\1<addr>", znormalizuj_traceback(stderr))
+    out = re.sub(rb"(@ )0x[0-9a-fA-F]+", rb"\1<addr>", znormalizuj_traceback(stderr))
+    # Chromium/Playwright pod LD_PRELOAD wypisuje czasem wewnętrzny komunikat futex (nie dotyczy skryptu).
+    return re.sub(rb"(?m)^\[futex_waiter\.cc : \d+\] RAW: Futex operation failed with error -\d+\r?\n(?:\r?\n)?", b"", out)
 
 
 def przypadki_wideo():
