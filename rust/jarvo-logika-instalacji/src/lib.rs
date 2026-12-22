@@ -21,6 +21,7 @@ pub mod manifest;
 pub mod modele;
 pub mod nadzorca;
 pub mod odinstalowanie;
+pub mod onnx;
 pub mod os_floty_cli;
 pub mod paczka;
 pub mod panel_siec;

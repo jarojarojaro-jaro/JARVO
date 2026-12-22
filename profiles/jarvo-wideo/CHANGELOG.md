@@ -1,6 +1,7 @@
 # Changelog: jarvo-wideo
 
 ## Niewydane
+- Na Windows ARM64 `jarvo skrypt maska`, `twarze` i `kolor` biorą bibliotekę ONNX Runtime dla ARM64, tę samą co usługa wektorów.
 - `jarvo skrypt film scenorys` w kilka sekund robi przed renderem arkusze z klatką każdej sceny, kwestią lektora, czasem i źródłem (też film z kodu); `jarvo skrypt kadry obejrzyj` daje pakiet do oceny gotowego filmu: klatki na cięciach i co kilka sekund, transkrypcja i `jarvo skrypt qa_wideo`.
 - Analiza mowy w edytorze HQ i `jarvo skrypt ciecie plan` wyrównuje czasy słów polskiej mowy modelem CTC (wav2vec2 XLSR-53, ONNX int8, 0,36 GB pobierane przy pierwszym użyciu), więc granica słów w ciągłej mowie trafia w dźwięk z błędem ok. 10 ms.
 - Wszystkie napisy z mowy (SRT, wypalane, karaoke, edytor HQ, `jarvo skrypt film`) układa jedna funkcja wg zasad Netflix: 2 linie po 42 znaki, wejście do 0,25 s od słów, do 17 zn./s, przerwa od 2 klatek, bez wejścia w cięcie; `jarvo skrypt napisy sprawdz` i `tlumaczenie`.

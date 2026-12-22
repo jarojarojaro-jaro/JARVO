@@ -1,8 +1,8 @@
 //! `jarvo skrypt maska`: maska osoby (MODNet, Apache-2.0) dla typografii — gdzie w kadrze jest osoba i jej głowa,
 //! oraz sylwetki klatek osi do napisu „za osobą”. Natywnie, bez Pythona i PyO3: ONNX Runtime ładowany
-//! dynamicznie z venvów Jarva, klatki z ffmpeg jak przy eksporcie, PNG RGBA pisany własnym koderem.
+//! dynamicznie z instalacji Jarva, klatki z ffmpeg jak przy eksporcie, PNG RGBA pisany własnym koderem.
 
-pub(crate) use jarvo_fundament::wspolne::{dodaj_venvy_z_narzedzia, typ_os, venv_z_pythona};
+pub(crate) use jarvo_fundament::wspolne::typ_os;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::{CStr, CString, OsStr, c_char, c_int, c_void};
 use std::fs::{self, File};
@@ -16,12 +16,11 @@ use std::time::Duration;
 use indexmap::IndexMap;
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_fundament::blad::Blad;
-use jarvo_fundament::json::wczytaj_json;
-use jarvo_fundament::otoczenie::Proces;
 use jarvo_fundament::proces;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::siec::{BladHttp, Klient};
-use jarvo_fundament::{sciezki, system};
+use jarvo_fundament::system;
+use jarvo_logika_instalacji::onnx;
 use jarvo_narzedzia::profiles_eksperyment::parsuj_json;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -262,7 +261,7 @@ fn api() -> Result<Api, BladOnnx> {
 pub(crate) type FnOrtGetApiBase = unsafe extern "system" fn() -> *const OrtApiBase;
 
 fn zaladuj_api() -> Result<Api, BladOnnx> {
-    let kandydaci = kandydaci_bibliotek();
+    let kandydaci = onnx::kandydaci();
     if kandydaci.is_empty() {
         return Err(BladOnnx::nowy("ModuleNotFoundError", "No module named 'onnxruntime'"));
     }
@@ -473,156 +472,6 @@ mod dynlib {
     }
 
     pub(super) fn zamknij(_uchwyt: *mut c_void) {}
-}
-
-fn katalogi_site_packages(venv: &Path) -> Vec<PathBuf> {
-    let mut wynik = vec![venv.join("Lib").join("site-packages")];
-    for lib in ["lib", "lib64"] {
-        let baza = venv.join(lib);
-        wynik.push(baza.join("site-packages"));
-        if let Ok(rd) = fs::read_dir(&baza) {
-            for e in rd.flatten() {
-                let nazwa = e.file_name();
-                if nazwa.to_string_lossy().starts_with("python") {
-                    wynik.push(e.path().join("site-packages"));
-                }
-            }
-        }
-    }
-    wynik
-}
-
-fn katalog_bazowego_pythona(venv: &Path) -> Option<PathBuf> {
-    let tekst = fs::read_to_string(venv.join("pyvenv.cfg")).ok()?;
-    for linia in tekst.lines() {
-        let Some((klucz, wartosc)) = linia.split_once('=') else {
-            continue;
-        };
-        if klucz.trim().eq_ignore_ascii_case("home") {
-            let w = wartosc.trim();
-            if !w.is_empty() {
-                return Some(PathBuf::from(w));
-            }
-        }
-    }
-    None
-}
-
-fn znajdz_biblioteki_w(kat: &Path) -> Vec<PathBuf> {
-    let Ok(rd) = fs::read_dir(kat) else {
-        return Vec::new();
-    };
-    let mut wynik = Vec::new();
-    for e in rd.flatten() {
-        let p = e.path();
-        if !p.is_file() {
-            continue;
-        }
-        let nazwa = e.file_name().to_string_lossy().to_ascii_lowercase();
-        let pasuje = if cfg!(windows) {
-            nazwa == "onnxruntime.dll"
-                || (nazwa.starts_with("onnxruntime") && nazwa.ends_with(".dll") && !nazwa.contains("providers"))
-        } else if cfg!(target_os = "macos") {
-            nazwa.starts_with("libonnxruntime") && nazwa.ends_with(".dylib") && !nazwa.contains("providers")
-        } else {
-            nazwa.starts_with("libonnxruntime")
-                && (nazwa.ends_with(".so") || nazwa.contains(".so."))
-                && !nazwa.contains("providers")
-        };
-        if pasuje {
-            wynik.push(p);
-        }
-    }
-    wynik.sort();
-    wynik
-}
-
-fn kandydaci_bibliotek() -> Vec<(PathBuf, Vec<PathBuf>)> {
-    let mut venvy: Vec<PathBuf> = Vec::new();
-    for zmienna in [
-        "JARVO_TOOLS_PYTHON",
-        "JARVO_OCR_PYTHON",
-        "JARVO_LEMO_WAKE_PYTHON",
-        "JARVO_REMBG_PYTHON",
-    ] {
-        if let Some(v) = std::env::var_os(zmienna).filter(|v| !v.is_empty())
-            && let Some(venv) = venv_z_pythona(&PathBuf::from(v))
-        {
-            venvy.push(venv);
-        }
-    }
-    if let Ok(u) = sciezki::uklad(&Proces) {
-        let narz = jarvo_logika_instalacji::srodowisko::narzedzia_stanu(&u.stan);
-        dodaj_venvy_z_narzedzia(&narz, &mut venvy);
-        if let Ok(rd) = fs::read_dir(u.program.join("venvs")) {
-            for e in rd.flatten() {
-                let p = e.path();
-                if p.is_dir() {
-                    venvy.push(p);
-                }
-            }
-        }
-    }
-    for (zmienna, glebokosc) in [("JARVO_DATA_DIR", 2usize), ("HERMES_HOME", 1usize)] {
-        if let Some(v) = std::env::var_os(zmienna).filter(|v| !v.is_empty()) {
-            let p = PathBuf::from(v);
-            let mut baza = p.as_path();
-            for _ in 0..glebokosc {
-                let Some(rodzic) = baza.parent() else {
-                    break;
-                };
-                baza = rodzic;
-            }
-            if !baza.as_os_str().is_empty() {
-                let root = baza.to_path_buf();
-                let narz = wczytaj_json(&root.join("stan").join("narzedzia.json"));
-                dodaj_venvy_z_narzedzia(&narz, &mut venvy);
-                if let Ok(rd) = fs::read_dir(root.join("program").join("venvs")) {
-                    for e in rd.flatten() {
-                        let p = e.path();
-                        if p.is_dir() {
-                            venvy.push(p);
-                        }
-                    }
-                }
-            }
-        }
-    }
-    for p in [
-        "/opt/jarvo/venv",
-        "/opt/jarvo/venvs/narzedzia",
-        "/opt/jarvo/venvs/ocr",
-        "/opt/jarvo/venvs/lemo-wake",
-        "/opt/jarvo/venvs/rembg",
-    ] {
-        venvy.push(PathBuf::from(p));
-    }
-    let mut widziane: Vec<PathBuf> = Vec::new();
-    venvy.retain(|p| {
-        if widziane.iter().any(|x| x == p) {
-            false
-        } else {
-            widziane.push(p.clone());
-            true
-        }
-    });
-    let mut wynik = Vec::new();
-    for venv in venvy {
-        let mut dodatkowe = Vec::new();
-        if let Some(baza) = katalog_bazowego_pythona(&venv) {
-            dodatkowe.push(baza);
-        }
-        #[cfg(windows)]
-        dodatkowe.push(venv.join("Scripts"));
-        for sp in katalogi_site_packages(&venv) {
-            for kat in [sp.join("onnxruntime").join("capi"), sp.join("onnxruntime")] {
-                for lib in znajdz_biblioteki_w(&kat) {
-                    wynik.push((lib, dodatkowe.clone()));
-                }
-            }
-        }
-    }
-    wynik
 }
 
 struct SciezkaOrt {

@@ -99,7 +99,7 @@ prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybra
 
 | Dodatek | Co daje | Części | Na dysku |
 |---|---|---|---|
-| `narzedzia` | wektory skarbca (szukanie po znaczeniu), rozpoznawanie mowy jarvo-stt (model Parakeet 0,67 GB pobiera się przy pierwszym użyciu), trafilatura i yt-dlp (Jarvo, Sherlock), mniejsze PDF i zdjęcia HEIC | Python 3.12, venv `narzedzia`, model `e5-small` | ok. 1,0 GB |
+| `narzedzia` | wektory skarbca (szukanie po znaczeniu), rozpoznawanie mowy jarvo-stt (model Parakeet 0,67 GB pobiera się przy pierwszym użyciu), trafilatura i yt-dlp (Jarvo, Sherlock), mniejsze PDF i zdjęcia HEIC | Python 3.12, venv `narzedzia`, model `e5-small`, na Windows arm64 też `onnxruntime-windows-arm64` (19 MB) | ok. 1,0 GB |
 | `lektor` | lektor jarvo-tts bez sieci (HQ, Wideograf, odpowiedzi głosowe) | Python 3.12, venv `narzedzia`, modele `matcha-pl`, `paradee` | ok. 1,2 GB |
 | `ocr` | skill odczyt-ekranu (każdy agent), Konwerter (strony PDF) | Python 3.12, venv `ocr`, modele `indra-ocr`, `tessdata-fast`, pixi i Tesseract | ok. 0,69 GB |
 | `seo` | skrypty skilli SEO Weba (claude-seo) | Python 3.12, venv `claude-seo` | ok. 0,82 GB |

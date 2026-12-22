@@ -919,6 +919,39 @@
     }
    }
   },
+  "onnxruntime-windows-arm64": {
+   "wersja": "1.29.0",
+   "kiedy": "instalacja",
+   "licencja": "MIT (+ licencje bibliotek w paczce, ThirdPartyNotices.txt)",
+   "zrodlo": "onnxruntime",
+   "pliki": {
+    "windows-x64": {
+     "brak": "programy Jarva biorą ONNX Runtime z venvów"
+    },
+    "windows-arm64": {
+     "format": "zip",
+     "rozmiar": 13746981,
+     "sha256": "dc61a79cb39afd66ab3f01fd2c23591a7f01de89c1668e1fb6315067fc279164",
+     "url": "https://files.pythonhosted.org/packages/6f/d6/6883f89ea4b044e6e8447ebfaf9bcecdf457b7d80a683635e130b25498e0/onnxruntime-1.29.0-cp312-cp312-win_arm64.whl",
+     "usun": [
+      "capi/onnxruntime_pybind11_state.pyd",
+      "quantization",
+      "tools",
+      "transformers"
+     ],
+     "usun_poziom": 1
+    },
+    "macos-arm64": {
+     "brak": "programy Jarva biorą ONNX Runtime z venvów"
+    },
+    "linux-x64": {
+     "brak": "programy Jarva biorą ONNX Runtime z venvów"
+    },
+    "linux-arm64": {
+     "brak": "programy Jarva biorą ONNX Runtime z venvów"
+    }
+   }
+  },
   "pandoc": {
    "wersja": "3.15",
    "kiedy": "instalacja",
@@ -2205,7 +2238,8 @@
    "narzedzia": {
     "opis": "venv narzędzi floty: wektory skarbca (szukanie po znaczeniu), rozpoznawanie mowy jarvo-stt (głosówki), czytanie stron i filmów (trafilatura, yt-dlp), mniejsze PDF i zdjęcia HEIC",
     "narzedzia": [
-     "python312"
+     "python312",
+     "onnxruntime-windows-arm64"
     ],
     "venvy": [
      "narzedzia"

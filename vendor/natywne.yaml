@@ -697,6 +697,32 @@ narzedzia:
         bin: ["."]
         env: *pixi-env
 
+  # ONNX Runtime programów w Ruście (usługa wektorów, maska, twarze; rust/jarvo-logika-instalacji/src/onnx.rs) na Windows
+  # arm64: `jarvo` i `jarvo-panel` są tam programami arm64, a venvy stoją na Pythonie x64 (I27), więc ich onnxruntime.dll
+  # nie ładuje się do procesu arm64. To samo wydanie co w venvie narzędzi: koło win_arm64 z PyPI,
+  # którego suma jest też w infra/python/natywne/narzedzia.lock (koło to zip); przy zmianie wersji onnxruntime w locku
+  # zmieniamy i ten wpis. Paczka z wydania GitHuba (onnxruntime-win-arm64-1.29.0.zip) ma 82 MB, bo niesie symbole PDB.
+  # Zostają capi/onnxruntime.dll (podpis Microsoftu) i licencje, znika moduł Pythona i skrypty. DLL importuje
+  # MSVCP140.dll, MSVCP140_1.dll i VCRUNTIME140.dll arm64, których koło nie ma (I25, tak samo jak na x64).
+  onnxruntime-windows-arm64:
+    zrodlo: onnxruntime
+    wersja: "1.29.0"
+    licencja: MIT (+ licencje bibliotek w paczce, ThirdPartyNotices.txt)
+    rola: "biblioteka ONNX Runtime arm64 na Windows arm64: usługa wektorów skarbca, maska osoby i twarze w kadrze"
+    pliki:
+      windows-x64: &onnx-z-venvu
+        brak: "programy Jarva biorą ONNX Runtime z venvów"
+      windows-arm64:
+        url: https://files.pythonhosted.org/packages/6f/d6/6883f89ea4b044e6e8447ebfaf9bcecdf457b7d80a683635e130b25498e0/onnxruntime-1.29.0-cp312-cp312-win_arm64.whl
+        sha256: dc61a79cb39afd66ab3f01fd2c23591a7f01de89c1668e1fb6315067fc279164
+        rozmiar: 13746981
+        format: zip
+        usun_poziom: 1
+        usun: [capi/onnxruntime_pybind11_state.pyd, quantization, tools, transformers]
+      macos-arm64: *onnx-z-venvu
+      linux-x64: *onnx-z-venvu
+      linux-arm64: *onnx-z-venvu
+
   # ── Mobile (F08, U05, I24) ────────────────────────────────────────────────────────────────────────────────────────
   # scrcpy 5.1 (Genymobile, wydanie 2026-12-11): ekran telefonu w osobnym oknie (I24, U05).
   # Pliki z GitHub Actions (release.yml), SHA256SUMS.txt podpisany GPG autora, zgodny z digestami GitHuba.
@@ -1576,7 +1602,7 @@ lekka:
   dodatki:
     narzedzia:
       opis: "venv narzędzi floty: wektory skarbca (szukanie po znaczeniu), rozpoznawanie mowy jarvo-stt (głosówki), czytanie stron i filmów (trafilatura, yt-dlp), mniejsze PDF i zdjęcia HEIC"
-      narzedzia: [python312]
+      narzedzia: [python312, onnxruntime-windows-arm64]
       venvy: [narzedzia]
       modele: [e5-small]
     lektor:

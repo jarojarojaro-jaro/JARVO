@@ -11,7 +11,8 @@ base64 = "0.22.1"
 getrandom = "0.2"
 jarvo-fundament.workspace = true
 jarvo-skarbiec = { path = "../jarvo-skarbiec" }
-# biblioteka ONNX Runtime z pakietu onnxruntime w venvie narzędzi, ładowana przy starcie usługi
+# biblioteka ONNX Runtime z pakietu onnxruntime w venvie narzędzi (na Windows arm64 z narzędzia
+# onnxruntime-windows-arm64 z vendor/natywne.yaml), ładowana przy starcie usługi
 ort = { version = "2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-24"] }
 rusqlite.workspace = true
 serde_json.workspace = true

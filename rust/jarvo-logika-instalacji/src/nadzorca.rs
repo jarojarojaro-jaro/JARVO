@@ -3227,7 +3227,7 @@ pub fn wektory_gotowe(z: &dyn Sasiedzi, app: &Path, stan: &Path) -> Result<bool,
     z.wektory_zdrowie(app, stan)
 }
 
-/// Usługa `wektory` z kodu bieżącej wersji, venvu narzędzi i modelu e5-small.
+/// Usługa `wektory` z kodu bieżącej wersji, biblioteki ONNX Runtime i modelu e5-small.
 pub fn usluga_wektorow(
     z: &Arc<dyn Sasiedzi>,
     u: &Uklad,
@@ -6491,15 +6491,7 @@ mod testy {
         let python = t.sciezka().join("python");
         napisz(&python, "");
         let venv = t.sciezka().join("venv");
-        let (lib, onnx) = if WINDOWS {
-            (venv.join("Lib"), "onnxruntime.dll")
-        } else {
-            (venv.join("lib").join("python3.12"), "libonnxruntime.so.1.29.0")
-        };
-        napisz(
-            &lib.join("site-packages").join("onnxruntime").join("capi").join(onnx),
-            "",
-        );
+        crate::onnx::atrapa_w_venvie(&venv);
         let model = u.jarvo_dane().join("models").join("e5-small");
         fs::create_dir_all(&model).unwrap();
         let spis = serde_json::json!({

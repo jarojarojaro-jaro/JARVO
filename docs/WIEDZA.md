@@ -582,7 +582,8 @@ w `tests/test_wiedza.py`. Punkt wyjścia (2026-11-07, 30 pytań po polsku): hit@
 
 **Wektory (od 2026-11-08, decyzja W4 zmieniona przez właściciela).** Model `multilingual-e5-small` (MIT, eksport ONNX
 int8 Xenova, 135 MB, `modele.e5-small` pobierany przy instalacji) działa w jednej usłudze na instalację: `wektory`
-nadzorcy (`wiedza/wektory.py` w venvie narzędzi z onnxruntime, numpy i tokenizers; Windows, macOS, Linux). Brama
+nadzorcy (`jarvo skrypt wektory serwuj`, program w Ruście z biblioteką ONNX Runtime z venvu narzędzi, a na Windows arm64
+z narzędzia `onnxruntime-windows-arm64`; Windows, macOS, Linux). Brama
 Hermesa i `jarvo chat` nie mają tych bibliotek, więc wtyczka, kompilacja i `jarvo skrypt wiedza` pytają usługę po HTTP na
 127.0.0.1 z tokenem ze `state/wektory.json` (`KlientWektorow`, sama biblioteka standardowa). Osadzanie: prefiksy
 „query: ”/„passage: ”, tekst notatki = tytuł + streszczenie + 1200 znaków treści, do 512 tokenów, średnia z maską,
