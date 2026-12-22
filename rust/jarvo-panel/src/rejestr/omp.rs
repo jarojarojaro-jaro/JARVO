@@ -1528,6 +1528,13 @@ impl Rejestr {
         Some(p)
     }
 
+    pub(crate) fn lista_rozmowcow_silnika(&self) -> Result<Vec<Value>, String> {
+        let db = self.db().map_err(|e| BladOmp::from(e).nazwa())?;
+        let mut stan = zablokuj(&self.wewn.omp.rozmowcy);
+        let mut z = ZaleznosciOmp::nowy(self, &db);
+        hq_rozmowcy::lista(&mut stan, &mut z).map_err(|e| e.nazwa())
+    }
+
     pub(super) fn omp_synchronizuj(&self) {
         let Ok(db) = self.db() else {
             return;

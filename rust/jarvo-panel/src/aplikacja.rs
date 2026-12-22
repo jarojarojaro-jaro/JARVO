@@ -29,11 +29,10 @@ use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki};
 use jarvo_fundament::system;
 use jarvo_fundament::tekst as ftekst;
+use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
 use jarvo_logika_panelu::hq_hq_core;
-use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci};
 use jarvo_logika_panelu::hq_podpowiedzi::{self, BladPodpowiedzi, Nawyki};
-use jarvo_logika_panelu::hq_rozmowcy;
 use jarvo_logika_panelu::hq_rozmowy::{BazaSqlite, Kontekst, Rozmowy};
 use jarvo_logika_panelu::hq_sciezki;
 use percent_encoding::percent_decode_str;
@@ -175,7 +174,7 @@ const ZAPIS_SESJI_EN: &str = "Could not start the session.";
 static REAKCJA_KLUCZ_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_:.-]{1,96}$").expect("wzór klucza reakcji"));
 static FIRMA_SPLIT_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\s*(?:→|->|\||;)\s*").expect("wzór podziału firmy"));
+    LazyLock::new(|| Regex::new(&wzor_py(r"\s*(?:→|->|\||;)\s*")).expect("wzór podziału firmy"));
 static NAZWA_SIECI_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\A[a-z0-9]([a-z0-9-]{0,62})(\.[a-z0-9]([a-z0-9-]{0,62}))*\z").expect("wzór nazwy MagicDNS")
 });
@@ -482,7 +481,7 @@ fn zbuduj_app(stan: &Stan, engine_on: bool, silnik: &str) -> Result<Value, BladA
     let (mut agenci, tryb) = agencja(stan);
     let lista = agenci.lista(tryb).map_err(|_| BladApp::Wewnetrzny)?;
     let rozmowcy = if engine_on {
-        lista_rozmowcow(stan.home.as_path(), db_ref)
+        lista_rozmowcow(&stan.rej, db_ref)
     } else {
         Vec::new()
     };
@@ -1235,216 +1234,18 @@ fn tekst_z_wartosci(v: &Value) -> String {
     if prawdziwa(v) { tekst_pythona(v) } else { String::new() }
 }
 
-fn lista_rozmowcow(home: &Path, db: Option<&Rozmowy<BazaSqlite>>) -> Vec<Map<String, Value>> {
+fn lista_rozmowcow(rej: &crate::rejestr::Rejestr, db: Option<&Rozmowy<BazaSqlite>>) -> Vec<Map<String, Value>> {
     let Some(db) = db else {
         return Vec::new();
     };
-    let baza = db.polaczenie();
-    let agenci_json = hq_hq_core::jarvo_dir(home, std::env::var("JARVO_DATA_DIR").ok().as_deref())
-        .join("state")
-        .join("agenci.json");
-    let tryb = hq_agenci::e2e_z_wartosci(std::env::var("JARVO_E2E").ok().as_deref());
-    let mut agenci = Agenci::nowy(fleet_file(home), agenci_json);
-    let wpisy_omp_val = hq_omp_sesje::rozmowcy(home, None, &BrakZaleznosci).unwrap_or_default();
-    let konfig_val = match agenci.rozmowcy(Some(&Value::Array(wpisy_omp_val)), tryb) {
-        Ok(v) => v,
-        Err(_) => return Vec::new(),
-    };
-    let mut konfig: HashMap<String, Value> = HashMap::new();
-    for r in &konfig_val {
-        if let Some(k) = r.get("klucz").and_then(Value::as_str) {
-            konfig.insert(k.to_owned(), r.clone());
-        }
-    }
-    let rozmowcy = match db.rozmowcy(baza, false) {
-        Ok(v) => v,
-        Err(_) => return Vec::new(),
-    };
-    let wpisy_omp = hq_omp_sesje::wpisy(home, None, &BrakZaleznosci).unwrap_or_default();
-    let start = Instant::now();
-    let mut out: Vec<Map<String, Value>> = Vec::with_capacity(rozmowcy.len());
-    for r in rozmowcy {
-        let klucz = r.get("klucz").and_then(Value::as_str).unwrap_or("").to_owned();
-        let k = konfig.get(&klucz);
-        let watek = match r.get("watek_id").filter(|v| prawdziwa(v)) {
-            Some(v) => db.watek(baza, &tekst_pythona(v)).ok().flatten(),
-            None => None,
-        };
-        let zaplecze = r.get("zaplecze").and_then(Value::as_str).unwrap_or("hermes");
-        let st = if zaplecze == "omp" {
-            let cel = r.get("cel").map(tekst_pythona).unwrap_or_default();
-            match wpisy_omp_lookup(&wpisy_omp, &cel) {
-                Some(w_omp) => {
-                    let mut przerwanie = || Ok::<(), io::Error>(());
-                    match hq_omp_sesje::stan(w_omp, start.elapsed().as_secs_f64(), &mut przerwanie, &BrakZaleznosci) {
-                        Ok(st) => stan_omp_skrot(&st),
-                        Err(_) => {
-                            let mut m = Map::new();
-                            m.insert("stan".to_owned(), Value::String("offline".to_owned()));
-                            m.insert("powod".to_owned(), Value::String("blad".to_owned()));
-                            m
-                        }
-                    }
-                }
-                None => {
-                    let mut m = Map::new();
-                    m.insert("stan".to_owned(), Value::String("offline".to_owned()));
-                    m.insert("powod".to_owned(), Value::String("brak wpisu".to_owned()));
-                    m
-                }
-            }
-        } else {
-            stan_hermes_rozmowcy(db, baza, &r)
-        };
-        let nazwa = r.get("nazwa").cloned().unwrap_or(Value::Null);
-        let nazwa_en = match r.get("nazwa_en") {
-            Some(v) if prawdziwa(v) => v.clone(),
-            _ => nazwa.clone(),
-        };
-        let opis = k
-            .and_then(|x| x.get("opis"))
-            .cloned()
-            .unwrap_or_else(|| Value::String(String::new()));
-        let opis_en = k
-            .and_then(|x| x.get("opis_en"))
-            .cloned()
-            .unwrap_or_else(|| Value::String(String::new()));
-        let pokoj = k
-            .and_then(|x| x.get("pokoj"))
-            .cloned()
-            .unwrap_or_else(|| Value::String(String::new()));
-        let potwierdzenia = k.and_then(|x| x.get("potwierdzenia")).is_some_and(prawdziwa);
-        let kolejnosc = match r.get("kolejnosc_wlasna") {
-            Some(Value::Null) | None => r.get("kolejnosc").cloned().unwrap_or(Value::Null),
-            Some(v) => v.clone(),
-        };
-        let powod = match st.get("powod") {
-            Some(v) if prawdziwa(v) => v.clone(),
-            _ => match k.and_then(|x| x.get("blad")) {
-                Some(v) if prawdziwa(v) => v.clone(),
-                _ => Value::String(String::new()),
-            },
-        };
-        let czeka = st.get("czeka").cloned().unwrap_or(Value::from(0i64));
-        let terminal_od = st.get("terminal_od").cloned().unwrap_or(Value::Null);
-        let limit_do = st.get("limit_do").cloned().unwrap_or(Value::Null);
-        let (nieprzeczytane, podglad, aktywnosc_at) = match &watek {
-            Some(w) => (
-                w.get("nieprzeczytane").cloned().unwrap_or(Value::from(0i64)),
-                w.get("podglad")
-                    .cloned()
-                    .unwrap_or_else(|| Value::String(String::new())),
-                w.get("aktywnosc_at").cloned().unwrap_or(Value::Null),
-            ),
-            None => (Value::from(0i64), Value::String(String::new()), Value::Null),
-        };
-        let mut m = Map::new();
-        m.insert("klucz".to_owned(), r.get("klucz").cloned().unwrap_or(Value::Null));
-        m.insert("nazwa".to_owned(), nazwa);
-        m.insert("nazwa_en".to_owned(), nazwa_en);
-        m.insert("opis".to_owned(), opis);
-        m.insert("opis_en".to_owned(), opis_en);
-        m.insert("zaplecze".to_owned(), r.get("zaplecze").cloned().unwrap_or(Value::Null));
-        m.insert("cel".to_owned(), r.get("cel").cloned().unwrap_or(Value::Null));
-        m.insert("pokoj".to_owned(), pokoj);
-        m.insert("temat".to_owned(), Value::Bool(false));
-        m.insert("kolejnosc".to_owned(), kolejnosc);
-        m.insert("potwierdzenia".to_owned(), Value::Bool(potwierdzenia));
-        m.insert("watek_id".to_owned(), r.get("watek_id").cloned().unwrap_or(Value::Null));
-        m.insert("stan".to_owned(), r.get("stan").cloned().unwrap_or(Value::Null));
-        m.insert("stan_od".to_owned(), r.get("stan_od").cloned().unwrap_or(Value::Null));
-        m.insert("czeka".to_owned(), czeka);
-        m.insert("powod".to_owned(), powod);
-        m.insert("terminal_od".to_owned(), terminal_od);
-        m.insert("limit_do".to_owned(), limit_do);
-        m.insert("nieprzeczytane".to_owned(), nieprzeczytane);
-        m.insert("podglad".to_owned(), podglad);
-        m.insert("aktywnosc_at".to_owned(), aktywnosc_at);
-        if zaplecze == "omp" {
-            m.insert("podagenci".to_owned(), Value::Array(Vec::new()));
-            m.insert("podagenci_at".to_owned(), Value::from(0.0f64));
-        }
-        out.push(m);
-    }
-    out
-}
-
-fn wpisy_omp_lookup<'a>(wpisy: &'a [(String, hq_omp_sesje::Wpis)], cel: &str) -> Option<&'a hq_omp_sesje::Wpis> {
-    wpisy.iter().find(|(k, _)| k.as_str() == cel).map(|(_, w)| w)
-}
-
-fn stan_omp_skrot(st: &Value) -> Map<String, Value> {
-    let stan = st
-        .get("stan")
-        .and_then(Value::as_str)
-        .filter(|s| hq_rozmowcy::STANY.contains(s))
-        .unwrap_or("offline")
-        .to_owned();
-    let czeka = st
-        .get("czeka")
-        .filter(|v| prawdziwa(v))
-        .and_then(crate::ustawienia::int_python)
-        .unwrap_or(Value::from(0));
-    let powod = st
-        .get("powod")
-        .filter(|v| prawdziwa(v))
-        .map(tekst_pythona)
-        .unwrap_or_default();
-    let mut m = Map::new();
-    m.insert("stan".to_owned(), Value::String(stan));
-    m.insert("czeka".to_owned(), czeka);
-    m.insert("powod".to_owned(), Value::String(powod));
-    m.insert(
-        "terminal_od".to_owned(),
-        st.get("terminal_od").cloned().unwrap_or(Value::Null),
-    );
-    m.insert(
-        "limit_do".to_owned(),
-        st.get("limit_do").cloned().unwrap_or(Value::Null),
-    );
-    m
-}
-
-fn stan_hermes_rozmowcy(db: &Rozmowy<BazaSqlite>, baza: &BazaSqlite, r: &Map<String, Value>) -> Map<String, Value> {
-    let wid = r.get("watek_id").filter(|v| prawdziwa(v)).map(tekst_pythona);
-    let przebiegi = match &wid {
-        Some(w) => db.przebiegi_watku(baza, w, true).unwrap_or_default(),
-        None => Vec::new(),
-    };
-    let mut m = Map::new();
-    if przebiegi
-        .iter()
-        .any(|p| p.get("stan").and_then(Value::as_str) == Some("czeka_na_zgode"))
-    {
-        m.insert("stan".to_owned(), Value::String("czeka".to_owned()));
-        return m;
-    }
-    if przebiegi_aktywne(&przebiegi) {
-        m.insert("stan".to_owned(), Value::String("pracuje".to_owned()));
-        return m;
-    }
-    if !przebiegi.is_empty() {
-        m.insert("stan".to_owned(), Value::String("kolejka".to_owned()));
-        m.insert("czeka".to_owned(), Value::from(przebiegi.len() as i64));
-        return m;
-    }
-    let czeka = wid
-        .and_then(|w| db.watek(baza, &w).ok().flatten())
-        .and_then(|w| w.get("status").and_then(Value::as_str).map(|s| s == "czeka"))
-        .unwrap_or(false);
-    m.insert(
-        "stan".to_owned(),
-        Value::String(if czeka { "czeka".to_owned() } else { "wolny".to_owned() }),
-    );
-    m
-}
-
-fn przebiegi_aktywne(przebiegi: &[Map<String, Value>]) -> bool {
-    przebiegi.iter().any(|p| {
-        p.get("stan")
-            .and_then(Value::as_str)
-            .is_some_and(|s| hq_rozmowcy::AKTYWNE.contains(&s))
-    })
+    crate::rozmowy::lista_rozmowcow_panelu(rej, db)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|v| match v {
+            Value::Object(m) => Some(m),
+            _ => None,
+        })
+        .collect()
 }
 
 fn agenci_wlasni_dostepni() -> bool {

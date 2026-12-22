@@ -3034,6 +3034,8 @@ pub struct Usluga {
     pub przygotuj: Option<FPrzygotuj>,
     pub samonaprawa: Option<FSamonaprawa>,
     pub gotowa_meta: Option<MetaGotowej>,
+    /// Usługa wewnętrzna (np. Hermes dashboard za panelem): działa pod nadzorcą, ale nie trafia do statusu.
+    pub ukryta: bool,
 }
 
 impl std::fmt::Debug for Usluga {
@@ -3069,6 +3071,7 @@ impl Usluga {
             przygotuj: None,
             samonaprawa: None,
             gotowa_meta: None,
+            ukryta: false,
         }
     }
 }
@@ -3094,9 +3097,24 @@ pub fn uruchom_znacznik_stopu(python: &Path, env: &[(String, String)], pidy: &[i
     }
 }
 
+/// Panel Jarva w Ruście (`jarvo-panel`) i prywatny port Hermesa za nim.
+#[derive(Debug, Clone)]
+pub struct PanelJarva {
+    pub argv: Vec<String>,
+    pub hermes_port: i64,
+}
+
 /// Zależności z innych modułów Pythona (prawdziwe sąsiady przez PyO3).
 pub trait Sasiedzi: Send + Sync {
     fn argv_hermesa(&self, checkout: &Path, argumenty: &[String]) -> Result<Vec<String>, Blad>;
+    /// Panel Jarva (`jarvo-panel`) zamiast dashboardu Hermesa na porcie panelu; None = dashboard Hermesa.
+    fn panel_jarva(&self, _u: &Uklad, _port: i64, _env: &[(String, String)]) -> Result<Option<PanelJarva>, Blad> {
+        Ok(None)
+    }
+    /// Losowy token sesji panelu (co najmniej 32 bajty), wspólny dla jarvo-panel i Hermesa za nim.
+    fn token_panelu(&self) -> Result<String, Blad> {
+        Ok(String::new())
+    }
     fn python_jarva(&self, u: &Uklad) -> Result<PathBuf, Blad>;
     fn argumenty_korzenia(&self, u: &Uklad, env: &[(String, String)]) -> Result<Vec<String>, Blad>;
     fn env_podprocesu(&self, u: &Uklad, env: &[(String, String)]) -> Result<Vec<(String, String)>, Blad>;
@@ -3476,33 +3494,114 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
     brama.limit_stopu = Some(LIMIT_STOPU_BRAMY);
     brama.gotowa_meta = Some(MetaGotowej::Brama { dane: dane.clone() });
 
+    let panel_jarva = z.panel_jarva(u, port, env)?;
+    let port_hermesa = match &panel_jarva {
+        Some(p) => {
+            if !(1..=65535).contains(&p.hermes_port) {
+                return Err(blad_nadzorcy(format!(
+                    "JARVO_HERMES_PORT={}: potrzebny numer portu od 1 do 65535.",
+                    p.hermes_port
+                )));
+            }
+            if p.hermes_port == port {
+                return Err(blad_nadzorcy(format!(
+                    "panel i Hermes na tym samym porcie {port}: zmień JARVO_PANEL_PORT albo JARVO_HERMES_PORT."
+                )));
+            }
+            p.hermes_port
+        }
+        None => port,
+    };
     let adres = format!("http://127.0.0.1:{port}/api/status");
-    let argv_panelu = z.argv_hermesa(
+    let argv_hermes_dashboard = z.argv_hermesa(
         &checkout,
         &[
             "dashboard".to_owned(),
             "--host".to_owned(),
             "127.0.0.1".to_owned(),
             "--port".to_owned(),
-            port.to_string(),
+            port_hermesa.to_string(),
             "--no-open".to_owned(),
             "--skip-build".to_owned(),
         ],
     )?;
-    let adres_g = adres.clone();
-    let dane_g2 = dane.clone();
-    let gotowa_panelu: FGotowa = Arc::new(move || Ok(panel_gotowy(&adres_g, &dane_g2, 5.0)));
-    let mut panel = Usluga::nowa("panel", argv_panelu);
-    panel.cwd = Some(katalog);
-    panel.env = Some(env_panelu);
-    panel.gotowa = Some(gotowa_panelu);
-    panel.kolejnosc = 1;
-    panel.limit_stopu = Some(LIMIT_STOPU_PANELU);
-    panel.port = Some(port);
-    panel.gotowa_meta = Some(MetaGotowej::Panel {
-        adres,
-        dane: dane.clone(),
-    });
+    let mut ukryty_hermes = None;
+    let panel = if let Some(spec) = &panel_jarva {
+        let token = z.token_panelu()?;
+        if token.len() < 32 {
+            return Err(blad_nadzorcy(
+                "panel Jarva wymaga losowego tokenu sesji (co najmniej 32 bajty)".to_owned(),
+            ));
+        }
+        let adres_h = format!("http://127.0.0.1:{port_hermesa}/api/status");
+        let mut env_h = env_panelu.clone();
+        ustaw_zmienna(&mut env_h, "HERMES_DASHBOARD_SESSION_TOKEN", &token);
+        ustaw_zmienna(&mut env_h, "JARVO_HQ_SILNIK", "0");
+        ustaw_zmienna(&mut env_h, "JARVO_HQ_SIEC", "0");
+        env_h.retain(|(k, _)| k != "JARVO_PANEL_KEY" && k != "JARVO_PANEL_OBSERWATOR");
+        let adres_hg = adres_h.clone();
+        let dane_h = dane.clone();
+        let gotowa_h: FGotowa = Arc::new(move || Ok(panel_gotowy(&adres_hg, &dane_h, 5.0)));
+        let mut hermes_panel = Usluga::nowa("hermes-panel", argv_hermes_dashboard);
+        hermes_panel.cwd = Some(katalog.clone());
+        hermes_panel.env = Some(env_h);
+        hermes_panel.gotowa = Some(gotowa_h);
+        hermes_panel.kolejnosc = 0;
+        hermes_panel.limit_stopu = Some(LIMIT_STOPU_PANELU);
+        hermes_panel.port = Some(port_hermesa);
+        hermes_panel.gotowa_meta = Some(MetaGotowej::Panel {
+            adres: adres_h,
+            dane: dane.clone(),
+        });
+        hermes_panel.ukryta = true;
+        ukryty_hermes = Some(hermes_panel);
+
+        let python_s = python.to_string_lossy().into_owned();
+        let mut env_p = env_panelu;
+        ustaw_zmienna(
+            &mut env_p,
+            "HERMES_HOME",
+            &jarvo_fundament::sciezka::tekst_sciezki(&dane),
+        );
+        ustaw_zmienna(&mut env_p, "JARVO_PANEL_PORT", &port.to_string());
+        ustaw_zmienna(&mut env_p, "JARVO_HERMES_PORT", &port_hermesa.to_string());
+        ustaw_zmienna(&mut env_p, "JARVO_PANEL_KEY", &token);
+        ustaw_zmienna(&mut env_p, "JARVO_HERMES_PYTHON", &python_s);
+        ustaw_zmienna(&mut env_p, "JARVO_PANEL_OBSERWATOR", "1");
+        ustaw_zmienna(&mut env_p, "JARVO_PANEL_BEZ_STDIN", "1");
+        env_p.retain(|(k, _)| k != "HERMES_DASHBOARD_SESSION_TOKEN");
+        let adres_g = adres.clone();
+        let dane_g2 = dane.clone();
+        let gotowa_panelu: FGotowa = Arc::new(move || Ok(panel_gotowy(&adres_g, &dane_g2, 5.0)));
+        let mut panel = Usluga::nowa("panel", spec.argv.clone());
+        panel.cwd = Some(katalog);
+        panel.env = Some(env_p);
+        panel.gotowa = Some(gotowa_panelu);
+        panel.kolejnosc = 1;
+        panel.limit_stopu = Some(LIMIT_STOPU_PANELU);
+        panel.port = Some(port);
+        panel.gotowa_meta = Some(MetaGotowej::Panel {
+            adres,
+            dane: dane.clone(),
+        });
+        panel
+    } else {
+        let adres_g = adres.clone();
+        let dane_g2 = dane.clone();
+        let gotowa_panelu: FGotowa = Arc::new(move || Ok(panel_gotowy(&adres_g, &dane_g2, 5.0)));
+        let mut panel = Usluga::nowa("panel", argv_hermes_dashboard);
+        panel.cwd = Some(katalog);
+        panel.env = Some(env_panelu);
+        panel.gotowa = Some(gotowa_panelu);
+        panel.kolejnosc = 1;
+        panel.limit_stopu = Some(LIMIT_STOPU_PANELU);
+        panel.port = Some(port);
+        panel.gotowa_meta = Some(MetaGotowej::Panel {
+            adres,
+            dane: dane.clone(),
+        });
+        panel
+    };
 
     let app = biez.get("app").filter(|v| prawdziwa(v)).and_then(Value::as_str);
     let app_path = app.filter(|s| !s.is_empty()).map(Path::new);
@@ -3510,7 +3609,11 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
     let pomocnik = usluga_pomocnika(z, u, env, app_path)?;
     let wektory = usluga_wektorow(z, u, env, app_path)?;
     let llama = usluga_llama(z, u, env)?;
-    let mut wynik = vec![brama, panel];
+    let mut wynik = vec![brama];
+    if let Some(h) = ukryty_hermes {
+        wynik.push(h);
+    }
+    wynik.push(panel);
     wynik.extend(komputer);
     wynik.extend(pomocnik);
     wynik.extend(wektory);
@@ -4624,8 +4727,13 @@ impl Nadzorca {
         );
         nadzorca.insert("kanal".to_owned(), kanal);
         let mut uslugi = Map::new();
+        let mut ukryte = Map::new();
         for s in stany {
-            uslugi.insert(s.u.nazwa.clone(), self.opis(s));
+            if s.u.ukryta {
+                ukryte.insert(s.u.nazwa.clone(), self.opis(s));
+            } else {
+                uslugi.insert(s.u.nazwa.clone(), self.opis(s));
+            }
         }
         let mut dane = Map::new();
         dane.insert("wersja".to_owned(), Value::from(WERSJA_STANU));
@@ -4643,50 +4751,78 @@ impl Nadzorca {
         if let Err(e) = przenosne::zapisz_atomowo(&self.ster.plik_stanu, tekst.as_bytes(), None, 20) {
             self.log(&format!("nadzorca: nie zapisałem stanu ({})", tekst_bledu(&e)));
         }
+        let plik_ukryty = self.ster.u.stan.join("nadzorca-ukryte.json");
+        if ukryte.is_empty() {
+            let _ = przenosne::usun_plik(&plik_ukryty);
+        } else {
+            let mut dane_u = Map::new();
+            dane_u.insert("wersja".to_owned(), Value::from(WERSJA_STANU));
+            dane_u.insert("uslugi".to_owned(), Value::Object(ukryte));
+            dane_u.insert(
+                "zapisano".to_owned(),
+                Value::String(iso(Some(teraz_epoch())).unwrap_or_default()),
+            );
+            let mut tekst_u = serde_json::to_string_pretty(&Value::Object(dane_u)).unwrap_or_else(|_| "{}".to_owned());
+            tekst_u.push('\n');
+            if let Err(e) = przenosne::zapisz_atomowo(&plik_ukryty, tekst_u.as_bytes(), None, 20) {
+                self.log(&format!(
+                    "nadzorca: nie zapisałem stanu usług ukrytych ({})",
+                    tekst_bledu(&e)
+                ));
+            }
+        }
     }
 
     fn posprzataj_po_poprzednim(&self, stany: &[Stan], przerwanie: &dyn Przerwanie) -> Result<(), Blad> {
-        let stary = wczytaj_json(&self.ster.plik_stanu);
-        let Some(stare_uslugi) = stary.get("uslugi").and_then(Value::as_object) else {
-            return Ok(());
-        };
+        let mut poprzednie: Vec<Map<String, Value>> = Vec::new();
+        for plik in [
+            self.ster.plik_stanu.clone(),
+            self.ster.u.stan.join("nadzorca-ukryte.json"),
+        ] {
+            let stary = wczytaj_json(&plik);
+            if let Some(mapa) = stary.get("uslugi").and_then(Value::as_object) {
+                poprzednie.push(mapa.clone());
+            }
+        }
         let mut zywe: Vec<(String, i64, String, bool, f64, f64)> = Vec::new();
-        for (nazwa, wpis) in stare_uslugi {
-            let Some(wpis) = wpis.as_object() else { continue };
-            let Some(pid) = wpis.get("pid").and_then(Value::as_i64) else {
-                continue;
-            };
-            let Some(odcisk) = wpis.get("odcisk").and_then(Value::as_str) else {
-                continue;
-            };
-            if odcisk_procesu(Some(pid)).as_deref() != Some(odcisk) {
-                continue;
-            }
-            let launcher = wpis.get("launcher").is_some_and(prawdziwa) && WINDOWS;
-            self.log(&format!(
-                "{nazwa}: proces {pid} po poprzednim nadzorcy dalej działa, zatrzymuję go"
-            ));
-            let s = stany.iter().find(|s| &s.u.nazwa == nazwa);
-            if let Some(s) = s
-                && let Some(f) = s.u.przed_stopem.clone()
-            {
-                let pidy: Vec<i64> = if launcher {
-                    dzieci(pid).into_iter().map(|(p, _)| p).collect()
-                } else {
-                    vec![pid]
+        for stare_uslugi in &poprzednie {
+            for (nazwa, wpis) in stare_uslugi {
+                let Some(wpis) = wpis.as_object() else { continue };
+                let Some(pid) = wpis.get("pid").and_then(Value::as_i64) else {
+                    continue;
                 };
-                let _ = f(pidy);
+                let Some(odcisk) = wpis.get("odcisk").and_then(Value::as_str) else {
+                    continue;
+                };
+                if odcisk_procesu(Some(pid)).as_deref() != Some(odcisk) {
+                    continue;
+                }
+                let launcher = wpis.get("launcher").is_some_and(prawdziwa) && WINDOWS;
+                self.log(&format!(
+                    "{nazwa}: proces {pid} po poprzednim nadzorcy dalej działa, zatrzymuję go"
+                ));
+                let s = stany.iter().find(|s| &s.u.nazwa == nazwa);
+                if let Some(s) = s
+                    && let Some(f) = s.u.przed_stopem.clone()
+                {
+                    let pidy: Vec<i64> = if launcher {
+                        dzieci(pid).into_iter().map(|(p, _)| p).collect()
+                    } else {
+                        vec![pid]
+                    };
+                    let _ = f(pidy);
+                }
+                lagodnie(pid);
+                let limit = s.map_or(self.ster.cfg.limit_stopu, |s| self.limit(s));
+                zywe.push((
+                    nazwa.clone(),
+                    pid,
+                    odcisk.to_owned(),
+                    launcher,
+                    teraz_mono() + limit,
+                    limit,
+                ));
             }
-            lagodnie(pid);
-            let limit = s.map_or(self.ster.cfg.limit_stopu, |s| self.limit(s));
-            zywe.push((
-                nazwa.clone(),
-                pid,
-                odcisk.to_owned(),
-                launcher,
-                teraz_mono() + limit,
-                limit,
-            ));
         }
         while !zywe.is_empty() {
             let mut dalej = Vec::new();
@@ -5816,6 +5952,8 @@ mod testy {
         lokalny_blad: Option<String>,
         obniz: Option<ZmianaLamy>,
         pod_nadzorca: bool,
+        panel: Option<PanelJarva>,
+        token: String,
     }
 
     impl Atrapa {
@@ -5835,6 +5973,8 @@ mod testy {
                 lokalny_blad: None,
                 obniz: None,
                 pod_nadzorca: false,
+                panel: None,
+                token: String::new(),
             }
         }
     }
@@ -5849,6 +5989,14 @@ mod testy {
             ];
             w.extend_from_slice(argumenty);
             Ok(w)
+        }
+
+        fn panel_jarva(&self, _u: &Uklad, _port: i64, _env: &[(String, String)]) -> Result<Option<PanelJarva>, Blad> {
+            Ok(self.panel.clone())
+        }
+
+        fn token_panelu(&self) -> Result<String, Blad> {
+            Ok(self.token.clone())
         }
 
         fn python_jarva(&self, _u: &Uklad) -> Result<PathBuf, Blad> {
@@ -6468,6 +6616,70 @@ mod testy {
         );
         let blad = uslugi_jarva(&z, &u, &[("JARVO_PANEL_PORT".to_owned(), "abc".to_owned())]).unwrap_err();
         assert!(tekst_bledu(&blad).contains("JARVO_PANEL_PORT"));
+    }
+
+    #[test]
+    fn uslugi_jarva_z_panelem_rust_i_hermesem_za_nim() {
+        let t = Katalog::nowy();
+        let u = uklad_t(&t);
+        let mut atrapa = Atrapa::nowa();
+        let checkout = u.program.join("hermes").join("a6a70598");
+        let py = crate::srodowisko::hermes_python(&checkout);
+        napisz(&py, "");
+        napisz(
+            &u.program.join("current.json"),
+            &serde_json::json!({"hermes": checkout.to_string_lossy().into_owned()}).to_string(),
+        );
+        let token = "a".repeat(64);
+        atrapa.panel = Some(PanelJarva {
+            argv: vec!["/opt/jarvo/bin/jarvo-panel".to_owned()],
+            hermes_port: 9121,
+        });
+        atrapa.token = token.clone();
+        let z: Arc<dyn Sasiedzi> = Arc::new(atrapa);
+        let env = vec![
+            ("PATH".to_owned(), "/usr/bin".to_owned()),
+            ("JARVO_PANEL_PORT".to_owned(), "19123".to_owned()),
+            ("HERMES_HOME".to_owned(), u.dane.to_string_lossy().into_owned()),
+        ];
+        let uslugi = uslugi_jarva(&z, &u, &env).unwrap();
+        assert_eq!(uslugi[0].nazwa, "brama");
+        assert_eq!(uslugi[1].nazwa, "hermes-panel");
+        assert!(uslugi[1].ukryta);
+        assert_eq!(uslugi[2].nazwa, "panel");
+        assert!(!uslugi[2].ukryta);
+        assert_eq!(uslugi[2].argv, vec!["/opt/jarvo/bin/jarvo-panel".to_owned()]);
+        assert_eq!(uslugi[2].kolejnosc, 1);
+        assert_eq!(uslugi[2].port, Some(19123));
+        let env_h = usluga_env(&uslugi[1]);
+        assert_eq!(mapa_get(&env_h, "HERMES_DASHBOARD_SESSION_TOKEN"), Some(token.as_str()));
+        assert_eq!(mapa_get(&env_h, "JARVO_HQ_SILNIK"), Some("0"));
+        assert_eq!(mapa_get(&env_h, "JARVO_HQ_SIEC"), Some("0"));
+        let m = uslugi[1].argv.iter().position(|x| x == "-m").unwrap();
+        assert_eq!(
+            uslugi[1].argv[m..].to_vec(),
+            vec![
+                "-m".to_owned(),
+                "hermes_cli.main".to_owned(),
+                "dashboard".to_owned(),
+                "--host".to_owned(),
+                "127.0.0.1".to_owned(),
+                "--port".to_owned(),
+                "9121".to_owned(),
+                "--no-open".to_owned(),
+                "--skip-build".to_owned()
+            ]
+        );
+        let env_p = usluga_env(&uslugi[2]);
+        assert_eq!(mapa_get(&env_p, "HERMES_HOME"), Some(u.dane.to_string_lossy().as_ref()));
+        assert_eq!(mapa_get(&env_p, "JARVO_PANEL_PORT"), Some("19123"));
+        assert_eq!(mapa_get(&env_p, "JARVO_HERMES_PORT"), Some("9121"));
+        assert_eq!(mapa_get(&env_p, "JARVO_PANEL_KEY"), Some(token.as_str()));
+        assert_eq!(mapa_get(&env_p, "JARVO_PANEL_OBSERWATOR"), Some("1"));
+        assert_eq!(mapa_get(&env_p, "JARVO_PANEL_BEZ_STDIN"), Some("1"));
+        let py_s = py.to_string_lossy().into_owned();
+        assert_eq!(mapa_get(&env_p, "JARVO_HERMES_PYTHON"), Some(py_s.as_str()));
+        assert_eq!(mapa_get(&env_p, "HERMES_DASHBOARD_SESSION_TOKEN"), None);
     }
 
     fn usluga_env(u: &Usluga) -> Vec<(String, String)> {

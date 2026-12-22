@@ -149,7 +149,7 @@ def test_inna_platforma_tylko_z_wydania(tmp_path, wydania):
     assert rdzen.aktualny(app, plat=inna) and rdzen.zapewnij(app, env=env, log=lambda _t: None, plat=inna) == "aktualny"
 
 
-@pytest.mark.parametrize("uszkodzony", ["program", "modul", "komputer", None])
+@pytest.mark.parametrize("uszkodzony", ["program", "panel", "modul", "komputer", None])
 def test_program_z_wydania_wymaga_sum_wszystkich_plikow_przed_przelaczeniem(tmp_path, wydania, uszkodzony):
     katalog, env = wydania
     app = _drzewo(tmp_path / "app")
@@ -160,22 +160,25 @@ def test_program_z_wydania_wymaga_sum_wszystkich_plikow_przed_przelaczeniem(tmp_
     (w / modul).write_bytes(b"modul")
     sufiks = ".exe" if os.name == "nt" else ""
     program = f"jarvo-{PLAT}{sufiks}"
+    panel = rdzen.nazwa_panelu(PLAT)
     (w / program).write_bytes(b"program")
+    (w / panel).write_bytes(b"panel")
     komputer = rdzen.paczka_komputera(PLAT)
     (w / komputer).write_bytes(b"komputer")
-    suma = "0" * 64 if uszkodzony == "program" else rdzen.suma(b"program")
-    suma_modulu = "0" * 64 if uszkodzony == "modul" else rdzen.suma(b"modul")
-    suma_komputera = "0" * 64 if uszkodzony == "komputer" else rdzen.suma(b"komputer")
-    (w / rdzen.SUMY).write_text(
-        f"{suma_modulu}  {modul}\n{suma}  {program}\n{suma_komputera}  {komputer}\n", encoding="utf-8")
+    pliki = {"program": program, "panel": panel, "modul": modul, "komputer": komputer}
+    (w / rdzen.SUMY).write_text("".join(
+        f"{'0' * 64 if co == uszkodzony else rdzen.suma(co.encode())}  {nazwa}\n" for co, nazwa in pliki.items()), encoding="utf-8")
     cel = app / "bin" / f"jarvo{sufiks}"
+    cel_panelu = app / "bin" / f"jarvo-panel{sufiks}"
     if uszkodzony:
         with pytest.raises(rdzen.BladRdzenia, match="suma .* się nie zgadza"):
             rdzen.program(app, env)
-        assert not cel.exists() and not rdzen.plik_modulu(app).exists() and not rdzen.plik_komputera(app, PLAT).exists()
+        assert not cel.exists() and not cel_panelu.exists() and not rdzen.plik_modulu(app).exists()
+        assert not rdzen.plik_komputera(app, PLAT).exists()
     else:
         assert rdzen.program(app, env) == cel
         assert cel.read_bytes() == b"program" and os.access(cel, os.X_OK)
+        assert cel_panelu.read_bytes() == b"panel" and os.access(cel_panelu, os.X_OK)
         assert rdzen.plik_modulu(app).read_bytes() == b"modul" and rdzen.aktualny(app)
         assert rdzen.plik_komputera(app, PLAT).read_bytes() == b"komputer"
         assert rdzen.program(app, {"JARVO_RDZEN_WYDANIA": "http://127.0.0.1:9"}) == cel

@@ -1640,8 +1640,6 @@ def test_przycisk_panelu_do_konca_przez_pomocnika_pod_nadzorca(tmp_path, monkeyp
     monkeypatch.setenv("JARVO_ROOT", str(u.root))
     monkeypatch.setenv("JARVO_SHARE_KEYS", "0")
     api = load_script("hq/plugin/plugin_api.py", "jarvo_hq_plugin_api_natywny_update")
-    monkeypatch.setattr(api, "UPDATE_FILE", aktualizacja.plik_panelu(u))
-    monkeypatch.setattr(api, "UPDATE_REQUEST", u.jarvo_dane / aktualizacja.PROSBA_PANELU)
     app = FastAPI()
     app.include_router(api.router, prefix="/api/plugins/jarvo-hq")
     k = TestClient(app, headers={"X-Jarvo-Request": "1"})
@@ -1679,14 +1677,14 @@ def test_panel_natywnie_mowi_co_zrobic_gdy_pomocnik_nie_dziala(tmp_path, monkeyp
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from conftest import load_script
-    upd = tmp_path / "update.json"
+    stan_dir = tmp_path / "jarvo" / "state"
+    stan_dir.mkdir(parents=True)
+    upd = stan_dir / "update.json"
     upd.write_text(json.dumps({"state": "idle", "checked_at": time.time() - 3600}), encoding="utf-8")
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     monkeypatch.setenv("JARVO_SHARE_KEYS", "0")
     monkeypatch.setenv("JARVO_ROOT", str(tmp_path / "j"))
     api = load_script("hq/plugin/plugin_api.py", "jarvo_hq_plugin_api_rada")
-    monkeypatch.setattr(api, "UPDATE_FILE", upd)
-    monkeypatch.setattr(api, "UPDATE_REQUEST", tmp_path / "update-request")
     app = FastAPI()
     app.include_router(api.router, prefix="/api/plugins/jarvo-hq")
     r = TestClient(app, headers={"X-Jarvo-Request": "1"}).post("/api/plugins/jarvo-hq/update",
@@ -1697,7 +1695,7 @@ def test_panel_natywnie_mowi_co_zrobic_gdy_pomocnik_nie_dziala(tmp_path, monkeyp
     stan = api._update_state()
     assert stan["natywnie"] is True and not stan["online"]
     assert stan["rada"]["polecenie"] == "jarvo serwis --restart aktualizacje"
-    assert not (tmp_path / "update-request").exists()
+    assert not (stan_dir / "update-request").exists()
 
 
 def test_test_na_zywo_aktualizacji_gotowy_dla_ci(tmp_path, monkeypatch, capsys):

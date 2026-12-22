@@ -112,6 +112,10 @@ def nazwa_paczki(plat: str) -> str:
     return f"jarvo_rdzen-{plat}{'.pyd' if plat.startswith('windows') else '.so'}"
 
 
+def nazwa_panelu(plat: str) -> str:
+    return f"jarvo-panel-{plat}{'.exe' if plat.startswith('windows') else ''}"
+
+
 def suma(dane: bytes) -> str:
     return hashlib.sha256(dane).hexdigest()
 
@@ -251,25 +255,31 @@ def _z_wydania(wydanie: str, paczka: str, plat: str, env: Mapping[str, str], log
 
 
 def program(app: Path, env: Mapping[str, str] = os.environ) -> Path:
-    """Wejście dla aktualizacji ze starszego Jarva: publikujemy binarkę dopiero po weryfikacji obu plików."""
+    """Wejście dla aktualizacji ze starszego Jarva: publikujemy binarkę dopiero po weryfikacji wszystkich plików
+    (moduł, jarvo-komputer, jarvo-panel i jarvo)."""
     plat = platforma()
     rozszerzenie = ".exe" if plat.startswith("windows") else ""
     katalog = app / "bin"
     cel = katalog / f"jarvo{rozszerzenie}"
-    if katalog.is_symlink() or (hasattr(katalog, "is_junction") and katalog.is_junction()) or cel.is_symlink():
-        raise BladRdzenia(f"odmawiam instalacji przez dowiązanie: {cel}")
+    cel_panelu = katalog / f"jarvo-panel{rozszerzenie}"
+    for sciezka in (katalog, cel, cel_panelu):
+        if sciezka.is_symlink() or (hasattr(sciezka, "is_junction") and sciezka.is_junction()):
+            raise BladRdzenia(f"odmawiam instalacji przez dowiązanie: {sciezka}")
     skrot_rust = skrot(app)
     zgodny = aktualny(app, skrot_rust, plat)
-    if cel.is_file() and zgodny:
+    if cel.is_file() and cel_panelu.is_file() and zgodny:
         return cel
 
     def log(tekst: str) -> None:
         print(tekst, file=sys.stderr, flush=True)
 
-    dane = _z_wydania(nazwa_wydania(skrot_rust), f"jarvo-{plat}{rozszerzenie}", plat, env, log)
+    wydanie = nazwa_wydania(skrot_rust)
+    dane = _z_wydania(wydanie, f"jarvo-{plat}{rozszerzenie}", plat, env, log)
+    dane_panelu = _z_wydania(wydanie, nazwa_panelu(plat), plat, env, log)
     if not zgodny:
         pobierz(app, skrot_rust, env, log, plat)
     katalog.mkdir(exist_ok=True)
+    _zapisz_atomowo(cel_panelu, dane_panelu, 0o755)
     _zapisz_atomowo(cel, dane, 0o755)
     return cel
 

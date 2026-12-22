@@ -120,6 +120,7 @@ async fn uruchom() -> Result<(), String> {
     let port = port_z_otoczenia()?;
     let hermes_port = port_hermesa_z_otoczenia()?;
     let proba = std::env::var("JARVO_PANEL_PROBA").as_deref() == Ok("1");
+    let bez_stdin = std::env::var("JARVO_PANEL_BEZ_STDIN").as_deref() == Ok("1");
     let nasluch = TcpListener::bind(("127.0.0.1", port))
         .await
         .map_err(|e| format!("nie można nasłuchiwać na 127.0.0.1:{port}: {e}"))?;
@@ -144,9 +145,13 @@ async fn uruchom() -> Result<(), String> {
     let aplikacja = zegar::http(aplikacja);
     axum::serve(nasluch, aplikacja)
         .with_graceful_shutdown(async move {
-            czekaj_na_eof(hub, rejestr, obserwator).await;
-            if let Some(siec) = siec {
-                siec.abort();
+            if bez_stdin {
+                std::future::pending::<()>().await;
+            } else {
+                czekaj_na_eof(hub, rejestr, obserwator).await;
+                if let Some(siec) = siec {
+                    siec.abort();
+                }
             }
         })
         .await

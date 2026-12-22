@@ -25,6 +25,7 @@ use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, wartosc_cyf
 use jarvo_fundament::przenosne;
 use jarvo_fundament::sqlite::czy_blad_sqlite;
 use jarvo_fundament::system;
+use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
 use jarvo_logika_panelu::hq_budzenia;
 use jarvo_logika_panelu::hq_czytnik_omp::{self, Czytnik as CzytnikOmp};
@@ -86,7 +87,7 @@ const BRAK_PRACY_EN: &str = "Approval saved but no run was created. Check the co
 const CIALO_MAKS: usize = 64_000;
 const WAZNOSC_PLATNOSCI_S: f64 = 30.0 * 60.0;
 const DOKONCZENIE_PLATNOSCI_S: f64 = 5.0 * 60.0;
-const WZOR_SCIEZKI: &str = r#"[^\s,;"'<>()\[\]{}`]+"#;
+const WZOR_SCIEZKI: &str = r#"[^\s\x1c-\x1f,;"'<>()\[\]{}`]+"#;
 const POSREDNICY: [&str; 20] = [
     "checkout.stripe.com",
     "buy.stripe.com",
@@ -122,8 +123,9 @@ static ODBIORCA_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$").expect("wzór odbiorcy")
 });
 static DIGIT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d").expect("wzór cyfry"));
-static KOMENDA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?s)^/[A-Za-z][A-Za-z0-9_-]{0,31}(?:@[\w.-]+)?(?:\s+.*)?$").expect("wzór komendy"));
+static KOMENDA_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r"(?s)^/[A-Za-z][A-Za-z0-9_-]{0,31}(?:@[\w.-]+)?(?:\s+.*)?$")).expect("wzór komendy")
+});
 
 #[derive(Clone)]
 struct Stan {
@@ -1880,13 +1882,16 @@ static RE_POUFNE_2: LazyLock<Vec<Regex>> = LazyLock::new(|| {
         .collect()
 });
 static RE_SSH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.ssh/").expect("wzór ssh"));
-static RE_SSH_CONFIG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^config\b").expect("wzór config"));
-static RE_SSH_PUB: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[\w.-]+\.pub\b").expect("wzór pub"));
+static RE_SSH_CONFIG: LazyLock<fancy_regex::Regex> =
+    LazyLock::new(|| fancy_regex::Regex::new(&wzor_py_granice(r"^config\b")).expect("wzór config"));
+static RE_SSH_PUB: LazyLock<fancy_regex::Regex> =
+    LazyLock::new(|| fancy_regex::Regex::new(&wzor_py_granice(r"^[\w.-]+\.pub\b")).expect("wzór pub"));
 static RE_POUFNE_3: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\.secrets/|\.config/gh/|deploy3/|\.vnc/|\.agy-konta/|\.local/share/keyrings/|\.gnupg/")
         .expect("wzór poufny 3")
 });
-static RE_PROC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"/proc/[^/\s]+/environ\b").expect("wzór proc"));
+static RE_PROC: LazyLock<fancy_regex::Regex> =
+    LazyLock::new(|| fancy_regex::Regex::new(&wzor_py_granice(r"/proc/[^/\s]+/environ\b")).expect("wzór proc"));
 
 struct PlikOmp {
     plik: Option<PathBuf>,
@@ -1983,7 +1988,7 @@ fn dopasuj_ssh(tekst: &str) -> bool {
         let start = od + m.start();
         let end = od + m.end();
         let reszta = &tekst[end..];
-        if !RE_SSH_CONFIG.is_match(reszta) && !RE_SSH_PUB.is_match(reszta) {
+        if !RE_SSH_CONFIG.is_match(reszta).unwrap_or(false) && !RE_SSH_PUB.is_match(reszta).unwrap_or(false) {
             return true;
         }
         let Some(c) = tekst[start..].chars().next() else {
@@ -2004,7 +2009,7 @@ fn poufny_krok(tekst: &str) -> bool {
     if RE_POUFNE_2.iter().any(|re| dopasuj_z_sufiksem(re, tekst)) {
         return true;
     }
-    dopasuj_ssh(tekst) || RE_POUFNE_3.is_match(tekst) || RE_PROC.is_match(tekst)
+    dopasuj_ssh(tekst) || RE_POUFNE_3.is_match(tekst) || RE_PROC.is_match(tekst).unwrap_or(true)
 }
 
 fn plik_z(home: &Path, raw: &str) -> Result<Option<Value>, RdzBlad> {

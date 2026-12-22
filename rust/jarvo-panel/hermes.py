@@ -1,4 +1,4 @@
-"""Prywatne wywołania API Hermesa. Jedno żądanie z procesu panelu na stdin, bez serwera HTTP."""
+"""Prywatne wywołania API Hermesa. Jedno żądanie z procesu panelu na stdin (albo pętla z `--serwer`), bez serwera HTTP."""
 import contextlib
 import json
 import os
@@ -179,15 +179,30 @@ def wywolaj(operacja, dane):
     raise ValueError('Nieznana operacja')
 
 
-def main():
+def _obsluz(tekst):
     try:
         with contextlib.redirect_stdout(sys.stderr):
-            zadanie = json.load(sys.stdin)
-            wynik = wywolaj(zadanie['operacja'], zadanie['dane'])
-            odpowiedz = json.dumps({'wynik': wynik}, allow_nan=False)
+            zadanie = json.loads(tekst)
+            stary = os.environ.get('HERMES_HOME')
+            try:
+                wynik = wywolaj(zadanie['operacja'], zadanie['dane'])
+            finally:
+                if stary is None:
+                    os.environ.pop('HERMES_HOME', None)
+                else:
+                    os.environ['HERMES_HOME'] = stary
+            return json.dumps({'wynik': wynik}, allow_nan=False)
     except Exception as blad:
-        odpowiedz = json.dumps({'blad': type(blad).__name__})
-    print(odpowiedz)
+        return json.dumps({'blad': type(blad).__name__})
+
+
+def main():
+    if '--serwer' in sys.argv[1:]:
+        for linia in sys.stdin:
+            if linia.strip():
+                print(_obsluz(linia), flush=True)
+        return
+    print(_obsluz(sys.stdin.read()))
 
 
 if __name__ == '__main__':

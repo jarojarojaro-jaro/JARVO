@@ -29,13 +29,23 @@ Wersję Rusta przypina [`rust-toolchain.toml`](rust-toolchain.toml) (rustup pobi
 ## Osobny serwer panelu
 
 `jarvo-panel` jest osobnym procesem Axum, nie wymaga modułu Pythona. Budowa: `cargo build -p jarvo-panel`.
-To próba poza działającym dashboardem. Samo zbudowanie nie przełącza żadnej trasy. Nadzorca podaje
-`HERMES_HOME`, token sesji dashboardu `JARVO_PANEL_KEY` (co najmniej 32 bajty) i opcjonalnie `JARVO_PANEL_PORT`
-(domyślnie 9119, 0 wybiera wolny port). Proces wypisuje adres `127.0.0.1:port` i kończy pracę po zamknięciu stdin.
-Hermes słucha lokalnie za panelem (`JARVO_HERMES_PORT`, domyślnie 9121). Klient używa
+Nadzorca programu `jarvo` uruchamia go na porcie panelu (`JARVO_PANEL_PORT`, domyślnie 9119), gdy binarka
+`jarvo-panel` jest w katalogu wersji; bez niej działa dotychczasowy dashboard Hermesa. Dashboard Hermesa stoi
+wtedy za panelem na prywatnym porcie (`JARVO_HERMES_PORT`, domyślnie 9121, a gdy panel ma 9121, to 9122),
+jako ukryta usługa `hermes-panel`: ma `HERMES_DASHBOARD_SESSION_TOKEN` równy losowemu `JARVO_PANEL_KEY`
+(co najmniej 32 bajty), `JARVO_HQ_SILNIK=0` i `JARVO_HQ_SIEC=0`, a jego stan trafia do
+`<stan>/nadzorca-ukryte.json`, nie do `nadzorca.json`, więc `jarvo status` i `doctor` widzą tylko panel.
+Panel dostaje `HERMES_HOME`, `JARVO_HERMES_PORT`, `JARVO_PANEL_KEY`, `JARVO_HERMES_PYTHON`,
+`JARVO_PANEL_OBSERWATOR=1` i `JARVO_PANEL_BEZ_STDIN=1`. Proces wypisuje adres `127.0.0.1:port`
+i kończy pracę po zamknięciu stdin (albo sygnałem, gdy działa pod nadzorcą). Klient używa
 `X-Hermes-Session-Token` jak w dashboardzie. Tylko podczas porównania `JARVO_PANEL_PROBA=1` przekazuje
 nieprzeniesione trasy wtyczek Jarva do Hermesa i zlicza je. Bez tej opcji brak trasy Jarva daje 404.
 Przy `JARVO_E2E=1` nagłówek `X-Jarvo-Silnik: 0` symuluje niedostępny silnik rozmów bez przekazywania tras.
+
+Paczka `jarvo` i wydanie `rdzen-<skrót12>` zawierają `jarvo-panel` (`scripts/pakiet_jarva.py --panel`,
+`scripts/rdzen.py program`, `jarvo update` przez `jarvo-aktualizacja`): sumy są sprawdzane przed zapisem,
+a aktualizacja zachowuje istniejącą binarkę `jarvo` i dokłada panel. `jarvo-panel` jest uruchamiany przez
+nadzorcę tylko na oddzielnej instalacji albo w próbie, nie obok żywego dashboardu.
 
 `JARVO_PANEL_OBSERWATOR=1` uruchamia obsługę kolejki rozmów, obserwatora i zbieranie osi floty.
 Włączaj tę opcję tylko na oddzielnej instalacji, bez drugiego procesu prowadzącego te same rozmowy.
@@ -108,8 +118,9 @@ moduł z innego `rust/`.
 Skrót (`python scripts/rdzen.py skrot`) to SHA-256 listy `<sha256 pliku>  <ścieżka>` śledzonych plików pod `rust/`,
 liczony tak samo z checkoutu i z archiwum wersji: commit, który nie rusza `rust/`, używa tej samej paczki. Wydanie
 buduje [`rdzen.yml`](../.github/workflows/rdzen.yml) przy pushu na `main` albo `rust` ze zmianą w `rust/`:
-na 5 platformach (`linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64`, `windows-arm64`) moduł i binarka,
-`cargo test`, import modułu, potem pliki `jarvo_rdzen-<platforma>.<so|pyd>`, `jarvo-<platforma>[.exe]`, `jarvo-komputer-<platforma>[.exe]` i `SUMY.txt`.
+na 5 platformach (`linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64`, `windows-arm64`) moduł i programy,
+`cargo test`, import modułu, potem pliki `jarvo_rdzen-<platforma>.<so|pyd>`, `jarvo-<platforma>[.exe]`,
+`jarvo-panel-<platforma>[.exe]`, `jarvo-komputer-<platforma>[.exe]` i `SUMY.txt`.
 
 Bootstrap i testy używają `zapewnij` do pobrania modułu wtyczek. Po wywołaniu `jarvo update` z wersji Python
 `jarvo/start.py` w archiwum nowej wersji pobiera również binarkę z tego samego wydania, sprawdza sumy i przekazuje
@@ -119,10 +130,11 @@ i Pythona 3.13 w katalogu Jarva, nie z interpretera w PATH.
 
 ### Dystrybucja w jednym pliku
 
-Po zbudowaniu modułu wtyczek z korzenia repo wykonaj `python scripts/pakiet_jarva.py <plik.tar.gz>`.
+Po zbudowaniu modułu wtyczek i `jarvo-panel` (`cargo build --release -p jarvo-panel`) z korzenia repo wykonaj
+`python scripts/pakiet_jarva.py --panel rust/target/release/jarvo-panel <plik.tar.gz>`.
 Przy `cargo build --release --locked -p jarvo` w `rust/` ustaw `JARVO_PAKIET` na pełną ścieżkę tego pliku
 oraz `JARVO_PAKIET_SHA` na pełny SHA bieżącego commita. Uruchomienie tej binarki poza drzewem kodu z argumentem
-`instaluj` rozpakowuje zasoby w katalogu wersji, skąd działa dalej zainstalowane polecenie.
+`instaluj` rozpakowuje zasoby w katalogu wersji (w tym `bin/jarvo-panel`), skąd działa dalej zainstalowane polecenie.
 Na gałęzi `proba/instalacja` osobna maszyna każdego systemu sprawdza instalację bez checkoutu i bez Pythona
 w PATH polecenia, aktualizację, powrót i stan komputera po odinstalowaniu.
 

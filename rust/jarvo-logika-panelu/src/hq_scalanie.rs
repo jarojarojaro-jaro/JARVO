@@ -43,7 +43,7 @@ pub const WZOR_BLAD_NARZEDZIA: &str = r#"^\s*(?:\{\s*"(?:error|blad)"|Error\b|ER
 /// Wzór linii cichej odpowiedzi agenta.
 pub const WZOR_CISZA: &str = r"^[ \t]*`?\[SILENT\]`?[.!]?[ \t]*$";
 /// Wzór ścieżek floty (dalsza część dla `sciezki.wzorzec`).
-pub const WZOR_SCIEZKI: &str = r#"[^\s,;\"'<>()\[\]{}`]+"#;
+pub const WZOR_SCIEZKI: &str = r#"[^\s\x1c-\x1f,;\"'<>()\[\]{}`]+"#;
 /// Wzór identyfikatora wywołania w adresie kroku.
 pub const ID_WYWOLANIA: &str = r"[A-Za-z0-9_.:|+=-]{1,160}";
 /// Wzór adresu kroku omp.

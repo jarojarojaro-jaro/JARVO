@@ -20,10 +20,12 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use base64::Engine as _;
+use fancy_regex::{Regex as FancyRegex, RegexBuilder as FancyRegexBuilder};
 use futures_util::StreamExt;
 use jarvo_fundament::json::prawdziwa;
 use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::sqlite;
+use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
 use jarvo_logika_panelu::hq_agenci;
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_kontekst;
@@ -180,8 +182,9 @@ static ZA_DUZA_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)context_compression_timeout|too large to compress|could not bring this session under")
         .expect("wzór za dużej rozmowy")
 });
-static ZA_DUZA_LICZBY_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"~?([\d][\d,. ]*)\s*tokens\s*vs\.?\s*([\d][\d,. ]*)").expect("wzór liczb rozmowy"));
+static ZA_DUZA_LICZBY_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r"~?([\d][\d,. ]*)\s*tokens\s*vs\.?\s*([\d][\d,. ]*)")).expect("wzór liczb rozmowy")
+});
 static BLAD_LOGOWANIA_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
         r"(?i)no codex oauth token|no codex credentials|codex_auth_missing|codex auth is missing|",
@@ -193,31 +196,49 @@ static BLAD_LOGOWANIA_RE: LazyLock<Regex> = LazyLock::new(|| {
     ))
     .expect("wzór błędu logowania")
 });
-static DOSTAWCA_W_BLEDZIE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
+static DOSTAWCA_W_BLEDZIE: LazyLock<Vec<(&'static str, FancyRegex)>> = LazyLock::new(|| {
     [
-        ("openai-codex", r"(?i)\b(?:openai-codex|codex|chatgpt)\b"),
-        ("anthropic", r"(?i)\b(?:anthropic|claude)\b"),
-        ("openrouter", r"(?i)\bopenrouter\b"),
-        ("commandcode", r"(?i)\bcommand ?code\b"),
-        ("nous", r"(?i)\bnous\b"),
-        ("xai-oauth", r"(?i)\bxai[- ]oauth\b"),
-        ("qwen-oauth", r"(?i)\bqwen[- ]oauth|qwen cli\b"),
-        ("deepseek", r"(?i)\bdeepseek\b"),
-        ("gemini", r"(?i)\bgemini\b"),
-        ("openai", r"(?i)\bopenai\b"),
+        ("openai-codex", r"\b(?:openai-codex|codex|chatgpt)\b"),
+        ("anthropic", r"\b(?:anthropic|claude)\b"),
+        ("openrouter", r"\bopenrouter\b"),
+        ("commandcode", r"\bcommand ?code\b"),
+        ("nous", r"\bnous\b"),
+        ("xai-oauth", r"\bxai[- ]oauth\b"),
+        ("qwen-oauth", r"\bqwen[- ]oauth|qwen cli\b"),
+        ("deepseek", r"\bdeepseek\b"),
+        ("gemini", r"\bgemini\b"),
+        ("openai", r"\bopenai\b"),
     ]
     .into_iter()
-    .map(|(k, w)| (k, Regex::new(w).expect("wzór dostawcy")))
+    .map(|(k, w)| {
+        (
+            k,
+            FancyRegexBuilder::new(&wzor_py_granice(w))
+                .case_insensitive(true)
+                .build()
+                .expect("wzór dostawcy"),
+        )
+    })
     .collect()
 });
 static LOK_OKNO_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?is)context window of ([\d,.]+) tokens.{0,80}?minimum ([\d,.]+)").expect("wzór okna")
 });
-static LOK_WCZYTUJE_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)loading model|model is loading|\b503\b|service unavailable").expect("wzór"));
-static LOK_BRAK_MODELU_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)model[^.\n]{0,80}(?:not found|does not exist|not loaded)|unknown model|no such model|\b404\b")
-        .expect("wzór")
+static LOK_WCZYTUJE_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegexBuilder::new(&wzor_py_granice(
+        r"loading model|model is loading|\b503\b|service unavailable",
+    ))
+    .case_insensitive(true)
+    .build()
+    .expect("wzór")
+});
+static LOK_BRAK_MODELU_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegexBuilder::new(&wzor_py_granice(
+        r"model[^.\n]{0,80}(?:not found|does not exist|not loaded)|unknown model|no such model|\b404\b",
+    ))
+    .case_insensitive(true)
+    .build()
+    .expect("wzór")
 });
 static LOK_POLACZENIE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
@@ -238,24 +259,34 @@ static LOK_PAMIEC_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static TAGI_PODGLADU_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\[\[(?:oddaj|czeka-na-tak|zgoda-platnosc:[^\]\n]*)\]\]").expect("wzór znaczników"));
-static CZLONY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[;:]\s+|,\s+(?:a\s+|i\s+)?").expect("wzór członów"));
-static PARAM_DOSTAWCY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[\w.:-]{1,80}\z").expect("wzór dostawcy"));
-static PARAM_MODELU_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[\w./:+@-]{1,200}\z").expect("wzór modelu"));
-static ZAMOWIENIE_LISTY_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(concat!(
+static CZLONY_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&wzor_py(r"[;:]\s+|,\s+(?:a\s+|i\s+)?")).expect("wzór członów"));
+static PARAM_DOSTAWCY_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&wzor_py(r"\A[\w.:-]{1,80}\z")).expect("wzór dostawcy"));
+static PARAM_MODELU_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&wzor_py(r"\A[\w./:+@-]{1,200}\z")).expect("wzór modelu"));
+static ZAMOWIENIE_LISTY_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+    let wzor = concat!(
         r"(?:(\d{1,3})|\b(kilkanascie|kilkadziesiat|dziesiec|pietnascie|dwadziescia|trzydziesci|",
         r"czterdziesci|piecdziesiat|sto))",
         r"(?:\s*[-–/]\s*(\d{1,3})|\s+(?:do|albo|lub|czy)\s+(\d{1,3}))?",
         r"(?:\s+[a-z]+){0,2}?\s+(?:opcj|ofert|propozycj|pozycj|produkt|model|rzecz|ogloszen|aukcj|przedmiot)"
-    ))
-    .expect("wzór zamówienia listy")
+    );
+    FancyRegex::new(&wzor_py_granice(wzor)).expect("wzór zamówienia listy")
 });
 static STEMPEL_LISTY_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"Lista sprawdzona: (\d+) pozycji, (\d+) sklepów, kategorie: ").expect("wzór stempla listy")
 });
-static LINK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"https?://[^\s)\]>"'<]+"#).expect("wzór linku"));
-static CENA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)\d[\d\s]*(?:[.,]\d{2})?\s*(?:zł|zl|pln|€|eur)\b|\$\s*\d").expect("wzór ceny"));
+static LINK_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&wzor_py(r#"https?://[^\s)\]>"'<]+"#)).expect("wzór linku"));
+static CENA_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
+    FancyRegexBuilder::new(&wzor_py_granice(
+        r"\d[\d\s]*(?:[.,]\d{2})?\s*(?:zł|zl|pln|€|eur)\b|\$\s*\d",
+    ))
+    .case_insensitive(true)
+    .build()
+    .expect("wzór ceny")
+});
 
 fn zablokuj<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
@@ -6553,8 +6584,8 @@ const ZAPOWIEDZ_VERBS: [&str; 31] = [
     "Szukam",
 ];
 const ZAPOWIEDZ_ZLE: [&str; 6] = ["Dziękuj", "Proponuj", "Rekomenduj", "Sugeruj", "Polecam", "Potwierdzam"];
-static ZAPOWIEDZ_OSOBA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A[A-ZĄĆĘŁŃÓŚŹŻ]\w+uję\b").expect("wzór zapowiedzi"));
+static ZAPOWIEDZ_OSOBA_RE: LazyLock<FancyRegex> =
+    LazyLock::new(|| FancyRegex::new(&wzor_py_granice(r"\A[A-ZĄĆĘŁŃÓŚŹŻ]\w+uję\b")).expect("wzór zapowiedzi"));
 
 fn przyczyna(powod: Option<&str>) -> &'static str {
     let szukany = powod.unwrap_or("");
@@ -6694,13 +6725,13 @@ fn blad_serwera_lokalnego(surowy: &str, dostawca: &str, model: &str, adres: &str
                 "The local model has a {n}-token window and Jarvo needs at least {mn}. Install the model again in Settings › Model, the installer sets a larger window."
             ),
         )
-    } else if LOK_WCZYTUJE_RE.is_match(tekst) {
+    } else if LOK_WCZYTUJE_RE.is_match(tekst).unwrap_or(false) {
         (
             "lokalny_wczytuje",
             "Model na tym komputerze jeszcze się wczytuje do pamięci. Poczekaj chwilę i kliknij Ponów.".to_owned(),
             "The local model is still loading into memory. Wait a moment and click Retry.".to_owned(),
         )
-    } else if LOK_BRAK_MODELU_RE.is_match(tekst) {
+    } else if LOK_BRAK_MODELU_RE.is_match(tekst).unwrap_or(false) {
         let (jaki, jaki_en) = if model.is_empty() {
             ("tego modelu".to_owned(), "this model".to_owned())
         } else {
@@ -6813,7 +6844,7 @@ fn blad_uwierzytelnienia(surowy: &str, powod: Option<&str>, dostawca: &str, mode
         let glowny = if BLAD_LOGOWANIA_RE.is_match(tekst) {
             DOSTAWCA_W_BLEDZIE
                 .iter()
-                .find(|(_, w)| w.is_match(tekst))
+                .find(|(_, w)| w.is_match(tekst).unwrap_or(false))
                 .map(|(k, _)| *k)
                 .unwrap_or("")
         } else {
@@ -6833,8 +6864,8 @@ fn blad_uwierzytelnienia(surowy: &str, powod: Option<&str>, dostawca: &str, mode
         ) || tekst.trim().is_empty()
             || BLAD_LOGOWANIA_RE.is_match(tekst)
             || LOK_OKNO_RE.is_match(tekst)
-            || LOK_WCZYTUJE_RE.is_match(tekst)
-            || LOK_BRAK_MODELU_RE.is_match(tekst)
+            || LOK_WCZYTUJE_RE.is_match(tekst).unwrap_or(false)
+            || LOK_BRAK_MODELU_RE.is_match(tekst).unwrap_or(false)
             || LOK_POLACZENIE_RE.is_match(tekst)
             || LOK_PAMIEC_RE.is_match(tekst)
         {
@@ -6851,7 +6882,7 @@ fn blad_uwierzytelnienia(surowy: &str, powod: Option<&str>, dostawca: &str, mode
     let mut slug = dostawca.trim().to_lowercase();
     if slug.is_empty() {
         for (kand, wzor) in DOSTAWCA_W_BLEDZIE.iter() {
-            if wzor.is_match(tekst) {
+            if wzor.is_match(tekst).unwrap_or(false) {
                 slug = (*kand).to_owned();
                 break;
             }
@@ -7045,6 +7076,9 @@ fn liczba_slowna(slowo: &str) -> Option<i64> {
 fn zamowienie_listy(tekst: &str) -> String {
     let (folded, mapa) = plasko_z_mapowaniem(tekst);
     for m in ZAMOWIENIE_LISTY_RE.captures_iter(&folded) {
+        let Ok(m) = m else {
+            continue;
+        };
         let calosc = m.get(0).expect("pełne dopasowanie");
         let start = calosc.start();
         if m.get(1).is_some() && start > 0 {
@@ -7105,7 +7139,12 @@ fn lista_w_odpowiedzi(tekst: &str) -> bool {
     for m in LINK_RE.find_iter(tekst) {
         linki.insert(m.as_str());
     }
-    linki.len() >= LISTA_LINKI || tekst.lines().filter(|linia| CENA_RE.is_match(linia)).count() >= LISTA_CENY
+    linki.len() >= LISTA_LINKI
+        || tekst
+            .lines()
+            .filter(|linia| CENA_RE.is_match(linia).unwrap_or(false))
+            .count()
+            >= LISTA_CENY
 }
 
 fn zaczyna_zapowiedz(s: &str) -> bool {
@@ -7126,7 +7165,7 @@ fn zaczyna_zapowiedz(s: &str) -> bool {
             return true;
         }
     }
-    ZAPOWIEDZ_OSOBA_RE.is_match(rest)
+    ZAPOWIEDZ_OSOBA_RE.is_match(rest).unwrap_or(false)
 }
 
 fn zapowiedz_bez_kroku(tekst: &str) -> String {

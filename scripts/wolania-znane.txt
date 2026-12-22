@@ -481,6 +481,7 @@ getsize
 getsockname
 getsockopt
 getsource
+gettarinfo
 getuser
 getvalue
 gmtime

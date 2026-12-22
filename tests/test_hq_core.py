@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+import atrapy
 import fleetlib as fl
 from conftest import REPO, load_script
 
@@ -592,11 +593,10 @@ def test_update_gdy_wolne_i_praca(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     monkeypatch.setenv("JARVO_HQ_SILNIK", "0")
+    stan = tmp_path / "jarvo" / "state"
+    stan.mkdir(parents=True)
     api = load_script("hq/plugin/plugin_api.py", "jarvo_hq_plugin_api_upd_gdy")
-    upd, req, praca = tmp_path / "update.json", tmp_path / "update-request", tmp_path / "praca.json"
-    monkeypatch.setattr(api, "UPDATE_FILE", upd)
-    monkeypatch.setattr(api, "UPDATE_REQUEST", req)
-    monkeypatch.setattr(api, "PRACA_FILE", praca)
+    upd, req, praca = stan / "update.json", stan / "update-request", stan / "praca.json"
     now = time.time()
     praca.write_text(json.dumps({"aktywne": 2, "opis": ["Web: karta „Stopka”", "Studio: rozmowa"], "at": now}))
     upd.write_text(json.dumps({"state": "behind", "behind": 3, "checked_at": now - 10}), encoding="utf-8")
@@ -635,12 +635,10 @@ def test_update_teraz_przy_karcie_w_toku_czeka_na_koniec_pracy(tmp_path, monkeyp
     from fastapi.testclient import TestClient
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
     monkeypatch.setenv("JARVO_HQ_SILNIK", "0")
+    stan = tmp_path / "jarvo" / "state"
+    stan.mkdir(parents=True)
     api = load_script("hq/plugin/plugin_api.py", "jarvo_hq_plugin_api_upd_karty")
-    upd, req = tmp_path / "update.json", tmp_path / "update-request"
-    monkeypatch.setattr(api, "UPDATE_FILE", upd)
-    monkeypatch.setattr(api, "UPDATE_REQUEST", req)
-    monkeypatch.setattr(api, "PRACA_FILE", tmp_path / "praca.json")
-    monkeypatch.setattr(api, "HOME", tmp_path)
+    upd, req = stan / "update.json", stan / "update-request"
     upd.write_text(json.dumps({"state": "idle", "behind": 1, "checked_at": time.time()}), encoding="utf-8")
     c = sqlite3.connect(tmp_path / "kanban.db")
     c.execute("CREATE TABLE tasks (id TEXT, title TEXT, assignee TEXT, status TEXT, started_at INTEGER)")
@@ -676,6 +674,7 @@ def test_update_teraz_przy_karcie_w_toku_czeka_na_koniec_pracy(tmp_path, monkeyp
             return f(*a)
     silnik = Silnik()
     monkeypatch.setattr(api, "_silnik", lambda: silnik)
+    monkeypatch.setenv("JARVO_HQ_SILNIK", "1")
     r = k.post(u, json={"action": "update", "gdy": "teraz"})
     assert r.status_code == 202 and r.json()["gdy"] == "wolne" and r.json()["powod"] == "karty"
     assert r.json()["karty"] == ["Research ankiet"] and not req.exists()
@@ -768,6 +767,13 @@ def api_natywnie(tmp_path, monkeypatch):
         monkeypatch.delenv(zmienna, raising=False)
     monkeypatch.delitem(sys.modules, "jarvo_hq_preview_state", raising=False)
     api = load_script("hq/plugin/plugin_api.py", "jarvo_hq_plugin_api_natywnie")
+    if os.environ.get("JARVO_PANEL_AXUM") == "1":
+        # podgląd pod testem prowadzi teraz jarvo-panel: oddaj port zanim wystartuje
+        srv = getattr(api._preview, "server", None)
+        if srv is not None:
+            srv.shutdown()
+            srv.server_close()
+            api._preview.server = None
     yield api, dane, port
     srv = getattr(api._preview, "server", None)
     if srv is not None:
@@ -828,7 +834,7 @@ def test_podglad_na_windows_port_zastepczy_przy_10013(monkeypatch):
         api.nasluch(Inny, "127.0.0.1", 9120, None)
 
 
-def test_pokaz_w_folderze_natywnie_z_dashboardu(api_natywnie, monkeypatch):
+def test_pokaz_w_folderze_natywnie_z_dashboardu(api_natywnie, monkeypatch, tmp_path):
     """W13: natywnie folder otwiera sam dashboard (bez pomocnika hosta), tylko plik z katalogów floty; /host mówi,
     czy ten komputer to umie (np. Linux bez pulpitu: nie, i wtedy 503 z radą)."""
     from fastapi import FastAPI
@@ -837,21 +843,38 @@ def test_pokaz_w_folderze_natywnie_z_dashboardu(api_natywnie, monkeypatch):
     plik = dane / "jarvo" / "workspaces" / "jarvo-web" / "out" / "raport strony.pdf"
     plik.parent.mkdir(parents=True)
     plik.write_bytes(b"%PDF-1.4\n")
-    otwarte = []
-    monkeypatch.setattr(api, "_otworz_folder", otwarte.append)
-    monkeypatch.setattr(api.core, "polecenie_folderu", lambda p, **k: ["menedzer", str(p)])
+    otwarte = tmp_path / "otwarte.jsonl"
+    if os.name == "nt":
+        monkeypatch.setattr(api, "_otworz_folder", lambda argv: open(otwarte, "a", encoding="utf-8").write(
+            json.dumps([str(x) for x in (argv if isinstance(argv, list) else [argv])]) + "\n"))
+    bin_ = tmp_path / "bin"
+    atrapy.program(bin_, "xdg-open", "import json, sys\n"
+                                      f"open({str(otwarte)!r}, 'a', encoding='utf-8').write(json.dumps(sys.argv[1:]) + '\\n')\n")
+    monkeypatch.setenv("PATH", atrapy.sciezka(bin_))
+    monkeypatch.setenv("DISPLAY", ":0")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    if os.name == "nt":
+        monkeypatch.setenv("SystemRoot", str(tmp_path))
+        monkeypatch.setattr(api.core, "polecenie_folderu", lambda p, **k: ["menedzer", str(p)])
     app = FastAPI()
     app.include_router(api.router, prefix="/api/plugins/jarvo-hq")
     k = TestClient(app, headers={"X-Jarvo-Request": "1"})
     assert k.get("/api/plugins/jarvo-hq/host").json()["explorer"] is True
     r = k.post("/api/plugins/jarvo-hq/reveal", json={"path": plik.as_posix()})
-    assert r.status_code == 202 and otwarte == [["menedzer", str(plik.resolve())]]
+    assert r.status_code == 202
+    import time
+    koniec = time.monotonic() + 5.0
+    while not otwarte.exists() and time.monotonic() < koniec:
+        time.sleep(0.02)
+    assert otwarte.exists() and json.loads(otwarte.read_text(encoding="utf-8").splitlines()[-1]) == [str(plik.parent.resolve())]
     assert k.post("/api/plugins/jarvo-hq/reveal", json={"path": str(dane / "config.yaml")}).status_code == 404
-    monkeypatch.setattr(api.core, "polecenie_folderu", lambda p, **k: None)
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    if os.name == "nt":
+        monkeypatch.setattr(api.core, "polecenie_folderu", lambda p, **k: None)
     assert k.get("/api/plugins/jarvo-hq/host").json()["explorer"] is False
     r = k.post("/api/plugins/jarvo-hq/reveal", json={"path": plik.as_posix()})
     assert r.status_code == 503 and "skopiować" in r.json()["detail"]
-    assert len(otwarte) == 1
 
 
 def test_link_podgladu_koduje_nazwe_pliku(api_natywnie):

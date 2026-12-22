@@ -30,6 +30,7 @@ use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::sciezki::{self, Uklad};
 use jarvo_fundament::system;
 use jarvo_fundament::tekst as ftekst;
+use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_logika_instalacji::manifest;
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_prace;
@@ -3914,7 +3915,7 @@ fn _czysty(s: &str, maks: usize) -> String {
 }
 
 fn wlasciciel_sciezka(sciezka: &Path) -> Value {
-    static FIRMA_SPLIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*(?:→|->|\||;)\s*").unwrap());
+    static FIRMA_SPLIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"\s*(?:→|->|\||;)\s*")).unwrap());
     let mut imie = String::new();
     let mut firma = String::new();
     if let Ok(dane) = fs::read(sciezka) {

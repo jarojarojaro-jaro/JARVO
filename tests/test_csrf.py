@@ -312,32 +312,45 @@ def test_odpowiedz_403_i_trasa_testowa(monkeypatch, capsys):
 def test_wiedza_403_bez_zapisu(tmp_path, monkeypatch):
     """Formularz text/plain na /remark: 403 i żaden szkic nie powstaje (trasa nie rusza skarbca)."""
     api = _api_wiedza(tmp_path, monkeypatch)
-    wywolane = []
-    monkeypatch.setattr(api.PANEL, "add_remark", lambda *a: wywolane.append(a) or {"szkic": "x"})
+    skarbiec = tmp_path / "knowledge"
+    skarbiec.mkdir(parents=True)
+    (skarbiec / "SCHEMA.md").write_text("# Schemat\n", encoding="utf-8")
+    (skarbiec / "a.md").write_text(
+        "---\ntyp: fakt\ntagi: [test]\nutworzono: 2026-11-01\nzmieniono: 2026-11-01\n"
+        "status: aktualna\nzrodlo: test\n---\n\n# A\n\n**Treść notatki.**\n", encoding="utf-8")
     k = _klient(api, "/api/plugins/jarvo-wiedza")
     r = k.post("/api/plugins/jarvo-wiedza/remark", content='{"path":"a.md","uwaga":"zla uwaga"}',
-               headers={"Content-Type": "text/plain", "Origin": "null", "Sec-Fetch-Site": "cross-site"})
-    assert r.status_code == 403 and r.json()["blad"]["kod"] == "csrf" and not wywolane
+               headers={"Content-Type": "text/plain", "Sec-Fetch-Site": "cross-site"})
+    assert r.status_code == 403 and r.json()["blad"]["kod"] == "csrf"
+    assert not (skarbiec / "skrzynka").exists()
     r = k.post("/api/plugins/jarvo-wiedza/remark", json={"path": "a.md", "uwaga": "dobra uwaga"},
                headers={"X-Jarvo-Request": "1"})
-    assert r.status_code == 200 and wywolane == [("a.md", "dobra uwaga")]
+    assert r.status_code == 200
+    szkic = r.json()["szkic"]
+    assert szkic.startswith("skrzynka/") and (skarbiec / f"{szkic}.md").is_file()
 
 
 def test_wiedza_put_pamieci_403_bez_naglowka(tmp_path, monkeypatch):
     """PUT /pamiec/{cel} (edytor pamięci w Mózgu) bez X-Jarvo-Request z innej witryny: 403 i plik pamięci bez zmian;
     z nagłówkiem zapis idzie do panelu."""
     api = _api_wiedza(tmp_path, monkeypatch)
-    wywolane = []
-    monkeypatch.setattr(api.PANEL, "zapisz_pamiec", lambda *a: wywolane.append(a) or {"wpisy": list(a[1])})
+    (tmp_path / "knowledge").mkdir(parents=True)
+    (tmp_path / "knowledge" / "SCHEMA.md").write_text("# Schemat\n", encoding="utf-8")
+    profil = tmp_path / "profiles" / "jarvo"
+    (profil / "memories").mkdir(parents=True)
+    plik = profil / "memories" / "USER.md"
+    plik.write_text("stary wpis", encoding="utf-8")
     k = _klient(api, "/api/plugins/jarvo-wiedza")
+    wersja = k.get("/api/plugins/jarvo-wiedza/pamiec").json()["user"]["wersja"]
     u = "/api/plugins/jarvo-wiedza/pamiec/user"
-    r = k.put(u, content='{"wpisy":["zly"],"wersja":"x"}', headers={"Content-Type": "text/plain", "Origin": "null",
+    r = k.put(u, content='{"wpisy":["zly"],"wersja":"x"}', headers={"Content-Type": "text/plain",
                                                                      "Sec-Fetch-Site": "cross-site"})
-    assert r.status_code == 403 and r.json()["blad"]["kod"] == "csrf" and not wywolane
-    r = k.put(u, json={"wpisy": ["zły"], "wersja": "x"}, headers={"Sec-Fetch-Site": "same-site", "Origin": "http://localhost:9120"})
-    assert r.status_code == 403 and not wywolane
-    r = k.put(u, json={"wpisy": ["dobry"], "wersja": "x"}, headers={"X-Jarvo-Request": "1"})
-    assert r.status_code == 200 and wywolane == [("user", ["dobry"], "x", "")]      # bez ?profil= pamięć Jarva
+    assert r.status_code == 403 and r.json()["blad"]["kod"] == "csrf" and plik.read_text(encoding="utf-8") == "stary wpis"
+    r = k.put(u, json={"wpisy": ["zły"], "wersja": wersja}, headers={"Sec-Fetch-Site": "same-site",
+                                                                     "Origin": "http://localhost:9120"})
+    assert r.status_code == 403 and plik.read_text(encoding="utf-8") == "stary wpis"
+    r = k.put(u, json={"wpisy": ["dobry"], "wersja": wersja}, headers={"X-Jarvo-Request": "1"})
+    assert r.status_code == 200 and plik.read_text(encoding="utf-8") == "dobry"      # bez ?profil= pamięć Jarva
 
 
 def test_front_wysyla_naglowek():

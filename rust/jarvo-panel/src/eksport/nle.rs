@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use jarvo_fundament::json::dumps;
+use jarvo_fundament::wzor_py::wzor_py;
 use regex::Regex;
 use serde_json::{Map, Value};
 
@@ -889,10 +890,13 @@ static WTRACENIA: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
         .split_whitespace()
         .collect()
 });
-static SPACJE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").expect("wzorzec spacji"));
-static TYTUL_PREFIKS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[-–—•*\d.:)\s]+").expect("wzorzec prefiksu"));
-static CZYSTE_PREFIKS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\W+").expect("wzorzec prefiksu słowa"));
-static CZYSTE_SUFIKS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\w'-]+$").expect("wzorzec sufiksu słowa"));
+static SPACJE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"\s+")).expect("wzorzec spacji"));
+static TYTUL_PREFIKS_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&wzor_py(r"^[-–—•*\d.:)\s]+")).expect("wzorzec prefiksu"));
+static CZYSTE_PREFIKS_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&wzor_py(r"^\W+")).expect("wzorzec prefiksu słowa"));
+static CZYSTE_SUFIKS_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&wzor_py(r"[^\w'-]+$")).expect("wzorzec sufiksu słowa"));
 
 fn tytul(s: &str, zapas: &str) -> String {
     let s = SPACJE_RE.replace_all(&s.replace('\n', " "), " ").into_owned();

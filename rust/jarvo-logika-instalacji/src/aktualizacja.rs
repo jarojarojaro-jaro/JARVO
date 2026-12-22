@@ -55,10 +55,11 @@ pub const CO_ILE_PROSBA: f64 = 3.0;
 pub const CO_ILE_STAN: f64 = 15.0;
 pub const CZAS_STARTU: f64 = 120.0;
 pub const PROBY_ARCHIWUM: usize = 2;
-pub const PROGRAMY_JARVA: [&str; 9] = [
+pub const PROGRAMY_JARVA: [&str; 10] = [
     "python.exe",
     "pythonw.exe",
     "hermes.exe",
+    "jarvo-panel.exe",
     "node.exe",
     "uv.exe",
     "uvx.exe",

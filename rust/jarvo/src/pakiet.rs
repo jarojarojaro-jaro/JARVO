@@ -120,6 +120,41 @@ fn zwykly_plik(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_file())
 }
 
+fn nazwa_panelu(bin_name: &str) -> &'static str {
+    if bin_name.ends_with(".exe") {
+        "jarvo-panel.exe"
+    } else {
+        "jarvo-panel"
+    }
+}
+
+fn panel_w_pakiecie(p: &Path) -> Result<(), Blad> {
+    if przenosne::jest_dowiazaniem(p) {
+        return Err(Blad::komunikat(
+            Rodzaj::ZlaWartosc,
+            format!("{} w pakiecie Jarva jest dowiązaniem", tekst_sciezki(p)),
+        ));
+    }
+    if !zwykly_plik(p) {
+        return Err(Blad::komunikat(
+            Rodzaj::Pobieranie,
+            format!("pakiet Jarva nie zawiera {}", tekst_sciezki(p)),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let meta = fs::metadata(p).map_err(|e| Blad::systemu(e, p))?;
+        if meta.permissions().mode() & 0o111 == 0 {
+            return Err(Blad::komunikat(
+                Rodzaj::Pobieranie,
+                format!("{} w pakiecie Jarva nie ma prawa wykonywania", tekst_sciezki(p)),
+            ));
+        }
+    }
+    Ok(())
+}
+
 fn sprawdz_cel(target: &Path, sha: &str, bin_name: &str, zrodlo: &Path) -> Result<Option<PathBuf>, Blad> {
     let meta = match fs::symlink_metadata(target) {
         Ok(meta) => meta,
@@ -199,6 +234,32 @@ fn sprawdz_cel(target: &Path, sha: &str, bin_name: &str, zrodlo: &Path) -> Resul
                 tekst_sciezki(&bin)
             ),
         ));
+    }
+    let panel = bin_dir.join(nazwa_panelu(bin_name));
+    sprawdz_dowiazanie(&panel)?;
+    if !zwykly_plik(&panel) {
+        return Err(Blad::komunikat(
+            Rodzaj::ZlaWartosc,
+            format!(
+                "{} już istnieje, ale nie ma w nim {}: nie nadpisuję ani nie kasuję",
+                tekst_sciezki(target),
+                tekst_sciezki(&panel)
+            ),
+        ));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let meta_panel = fs::metadata(&panel).map_err(|e| Blad::systemu(e, &panel))?;
+        if meta_panel.permissions().mode() & 0o111 == 0 {
+            return Err(Blad::komunikat(
+                Rodzaj::ZlaWartosc,
+                format!(
+                    "{} nie ma prawa wykonywania: nie nadpisuję ani nie kasuję",
+                    tekst_sciezki(&panel)
+                ),
+            ));
+        }
     }
     Ok(Some(bin))
 }
@@ -375,6 +436,8 @@ fn przygotuj(u: &Uklad, archiwum: &[u8], sha: &str) -> Result<PathBuf, Blad> {
             format!("pakiet Jarva zawiera {}, a ma być bez binarki", tekst_sciezki(&cel_bin)),
         ));
     }
+    let cel_panel = bin_dir.join(nazwa_panelu(bin_name));
+    panel_w_pakiecie(&cel_panel)?;
     skopiuj_binarke(&exe, &cel_bin)?;
 
     let plik_wersji = temp_dir.join(".jarvo-wersja");

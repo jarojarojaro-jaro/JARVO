@@ -27,7 +27,7 @@ env:
 
 jobs:
   instalacja:
-    if: github.ref == 'refs/heads/proba/instalacja'
+    if: github.ref == 'refs/heads/proba/instalacja' || github.ref == 'refs/heads/proba/serwer-front'
     strategy:
       fail-fast: false
       matrix:
@@ -125,7 +125,7 @@ jobs:
           "$RUNNER_TEMP/python/bin/python3" -Bu rust/zgodnosc/porownaj.py "$RUNNER_TEMP/oryginal.tar.gz" rust/target/debug/jarvo --pomiar
 
   kod:
-    if: github.ref != 'refs/heads/proba/program' && github.ref != 'refs/heads/proba/instalacja'
+    if: github.ref != 'refs/heads/proba/program' && github.ref != 'refs/heads/proba/instalacja' && github.ref != 'refs/heads/proba/serwer-front'
     strategy:
       fail-fast: false
       matrix:
@@ -246,7 +246,7 @@ jobs:
           python -m pytest -q -rfE -p no:cacheprovider tests/test_natywne.py tests/test_natywne_*.py tests/test_przenosne*.py tests/test_sciezki*.py
 
   modul:
-    if: github.ref != 'refs/heads/proba/program' && github.ref != 'refs/heads/proba/instalacja'
+    if: github.ref != 'refs/heads/proba/program' && github.ref != 'refs/heads/proba/instalacja' && github.ref != 'refs/heads/proba/serwer-front'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -282,6 +282,7 @@ jobs:
 
   testy:
     needs: modul
+    if: github.ref != 'refs/heads/proba/serwer-front'
     strategy:
       fail-fast: false
       matrix:
@@ -311,3 +312,113 @@ jobs:
           export JARVO_TEST_BIN="$PWD/jarvo/jarvo-test"
           mapfile -t pliki < <(git ls-files 'tests/test_*.py' | awk -v c=${{ matrix.czesc }} 'NR % 4 == c')
           python -m pytest -q -rfE --tb=no --show-capture=no -p no:cacheprovider -n 4 --dist loadfile "${pliki[@]}"
+
+  front:
+    if: github.ref == 'refs/heads/proba/serwer-front'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: "26.15.1"
+          package-manager-cache: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: front-${{ hashFiles('rust/Cargo.lock') }}
+      - name: Google Chrome z systemu
+        timeout-minutes: 10
+        run: |
+          if command -v google-chrome-stable >/dev/null; then echo "Google Chrome jest: $(command -v google-chrome-stable)"; exit 0; fi
+          sudo apt-get update -qq
+          wget -nv -O /tmp/chrome.deb "https://dl.google.com/linux/direct/google-chrome-stable_current_$(dpkg --print-architecture).deb"
+          sudo apt install -y /tmp/chrome.deb
+          command -v google-chrome-stable
+      - name: Zależności, moduł, jarvo-panel, pakiet i jarvo
+        env:
+          JARVO_PAKIET: ${{ runner.temp }}/zasoby.tar.gz
+          JARVO_PAKIET_SHA: ${{ github.sha }}
+        run: |
+          python -m pip install --disable-pip-version-check -q 'maturin>=1.16,<2' -r requirements-dev.txt
+          python scripts/rdzen.py zbuduj -- --locked
+          (cd rust && cargo build --release --locked -p jarvo-panel)
+          python scripts/pakiet_jarva.py --panel rust/target/release/jarvo-panel "$JARVO_PAKIET"
+          (cd rust && cargo build --release --locked -p jarvo)
+      - name: Stara wersja c69cbc2b i wspólny katalog danych
+        run: |
+          git fetch --no-tags --depth=1 origin c69cbc2b2a434521151e503b3b7ae0e2e17ae97a
+          mkdir -p "$RUNNER_TEMP/stara"
+          git archive --format=tar c69cbc2b2a434521151e503b3b7ae0e2e17ae97a | tar -x -C "$RUNNER_TEMP/stara"
+          python tests/live/serwer_front.py dane --wyjscie "$RUNNER_TEMP/dane-szablon"
+      - name: Front na wersji Python c69cbc2b
+        run: |
+          export JARVO_ROOT="$RUNNER_TEMP/root-python" JARVO_NO_AUTOSTART=1
+          python -I -X utf8 "$RUNNER_TEMP/stara/jarvo/start.py" instaluj --bez-autostartu
+          # ten sam front po obu stronach: porównujemy serwer, nie różnice wersji hq/web
+          python scripts/hqbuild.py --out "$RUNNER_TEMP/front-aktualny"
+          DASH=$(find "$JARVO_ROOT/dane" -type d -path '*/plugins/jarvo-hq/dashboard' | head -1)
+          test -n "$DASH"
+          # stary pakiet app-rdzen-*.js zawierałby wersję serwera różną od frontu i dawał pasek „nowa wersja”
+          find "$JARVO_ROOT/dane" -type d -path '*/plugins/jarvo-hq/dashboard' | while read -r D; do
+            find "$D/dist/zasoby" -maxdepth 1 -name 'app-rdzen-*.js' -delete
+            cp -a "$RUNNER_TEMP/front-aktualny/dashboard/dist/." "$D/dist/"
+            if [ -d "$RUNNER_TEMP/front-aktualny/dashboard/dzwieki" ]; then
+              cp -a "$RUNNER_TEMP/front-aktualny/dashboard/dzwieki/." "$D/dzwieki/"
+            fi
+          done
+          find "$JARVO_ROOT/dane" -type d -path '*/plugins/jarvo-wiedza/dashboard' | while read -r W; do
+            mkdir -p "$W/dist"
+            cp wiedza/plugin/dashboard/dist/index.js "$W/dist/index.js"
+          done
+          PY=$(find "$JARVO_ROOT" -path '*/venvs/narzedzia-*/bin/python' 2>/dev/null | head -1)
+          test -x "$PY"
+          "$PY" tests/live/serwer_front.py front --korzen "$JARVO_ROOT" --etykieta python \
+            --wyniki "$RUNNER_TEMP/front-python" --dane "$RUNNER_TEMP/dane-szablon"
+          "$HOME/.local/bin/jarvo" down || true
+          "$HOME/.local/bin/jarvo" uninstall --all --yes
+          rm -f "$HOME/.local/bin/jarvo"
+      - name: Front na wersji Rust
+        run: |
+          mkdir -p "$RUNNER_TEMP/start"
+          cp rust/target/release/jarvo "$RUNNER_TEMP/start/jarvo"
+          chmod +x "$RUNNER_TEMP/start/jarvo"
+          export JARVO_ROOT="$RUNNER_TEMP/root-rust"
+          "$RUNNER_TEMP/start/jarvo" instaluj --bez-autostartu
+          PY=$(find "$JARVO_ROOT" -path '*/venvs/narzedzia-*/bin/python' 2>/dev/null | head -1)
+          test -x "$PY"
+          echo "PY=$PY" >> "$GITHUB_ENV"
+          "$PY" tests/live/serwer_front.py front --korzen "$JARVO_ROOT" --etykieta rust \
+            --wyniki "$RUNNER_TEMP/front-rust" --dane "$RUNNER_TEMP/dane-szablon"
+      - name: Porównanie frontu
+        run: |
+          "$PY" tests/live/serwer_front.py porownaj --python "$RUNNER_TEMP/front-python" \
+            --rust "$RUNNER_TEMP/front-rust" --wyniki "$RUNNER_TEMP/front-porownanie"
+      - name: Wytrzymałość 30 minut (50 SSE, 6 rozmów, restart, stany Hermesa)
+        timeout-minutes: 70
+        run: |
+          "$PY" tests/live/serwer_wytrzymalosc.py --korzen "$RUNNER_TEMP/root-rust" \
+            --wyniki "$RUNNER_TEMP/wytrzymalosc" --czas 1800 --klienci 50 --rozmowy 6
+      - name: Artefakty frontu
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: serwer-front-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/front-python
+            ${{ runner.temp }}/front-rust
+            ${{ runner.temp }}/front-porownanie
+            ${{ runner.temp }}/wytrzymalosc
+          retention-days: 14
+          if-no-files-found: warn
+          include-hidden-files: false

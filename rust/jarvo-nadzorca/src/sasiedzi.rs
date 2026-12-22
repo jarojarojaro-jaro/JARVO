@@ -12,6 +12,7 @@ use jarvo_fundament::blad::Blad;
 use jarvo_fundament::json::tekst_pythona;
 use jarvo_fundament::proces;
 use jarvo_fundament::sciezki::{self, Uklad};
+use jarvo_fundament::system;
 use jarvo_logika_instalacji::instalator;
 use jarvo_logika_instalacji::lokalny_instalator;
 use jarvo_logika_instalacji::nadzorca::{self, Sasiedzi, WynikPoleceniaKompilacji, ZmianaLamy};
@@ -22,6 +23,85 @@ use crate::swiat::SwiatLokalny;
 
 fn pary_do_mapy(env: &[(String, String)]) -> HashMap<String, String> {
     env.iter().cloned().collect()
+}
+
+fn losowe_bajty(ile: usize) -> Result<Vec<u8>, Blad> {
+    let mut bajty = vec![0u8; ile];
+    #[cfg(unix)]
+    {
+        use std::io::Read;
+        let mut plik = std::fs::File::open("/dev/urandom").map_err(Blad::bez_sciezki)?;
+        plik.read_exact(&mut bajty).map_err(Blad::bez_sciezki)?;
+    }
+    #[cfg(windows)]
+    {
+        if !wypelnij_losowe_windows(&mut bajty) {
+            return Err(Blad::bez_sciezki(std::io::Error::other(
+                "nie udało się pobrać losowych bajtów",
+            )));
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        return Err(Blad::bez_sciezki(std::io::Error::other("brak źródła losowych bajtów")));
+    }
+    Ok(bajty)
+}
+
+#[cfg(windows)]
+#[link(name = "advapi32")]
+// SAFETY: deklaracja funkcji systemowej z poprawną sygnaturą typu C.
+unsafe extern "system" {
+    fn SystemFunction036(pb_buffer: *mut u8, cb_buffer: u32) -> u8;
+}
+
+#[cfg(windows)]
+fn wypelnij_losowe_windows(bajty: &mut [u8]) -> bool {
+    let Ok(ile) = u32::try_from(bajty.len()) else {
+        return false;
+    };
+    // SAFETY: bufor ma `ile` bajtów; SystemFunction036 wypełnia go losowymi danymi.
+    unsafe { SystemFunction036(bajty.as_mut_ptr(), ile) != 0 }
+}
+
+fn token_hex(ile: usize) -> Result<String, Blad> {
+    let bajty = losowe_bajty(ile)?;
+    let mut wynik = String::with_capacity(bajty.len() * 2);
+    for b in bajty {
+        use std::fmt::Write as _;
+        let _ = write!(&mut wynik, "{b:02x}");
+    }
+    Ok(wynik)
+}
+
+/// Ścieżka `jarvo-panel` obok aktywnej wersji (`bin/`), a w drzewie deweloperskim obok `jarvo`.
+fn sciezka_panelu(u: &Uklad) -> Option<PathBuf> {
+    let nazwa = if cfg!(windows) {
+        "jarvo-panel.exe"
+    } else {
+        "jarvo-panel"
+    };
+    let mut kandydaci: Vec<PathBuf> = Vec::new();
+    let biez = jarvo_logika_instalacji::srodowisko::biezace(u);
+    if let Some(Value::String(app)) = biez.get("app")
+        && !app.is_empty()
+    {
+        let p = system::pathlib(std::ffi::OsStr::new(app.as_str()));
+        kandydaci.push(p.join("bin").join(nazwa));
+    }
+    let app = crate::katalog_aplikacji(u);
+    kandydaci.push(app.join("bin").join(nazwa));
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(katalog) = exe.parent()
+    {
+        kandydaci.push(katalog.join(nazwa));
+    }
+    for kandydat in kandydaci {
+        if kandydat.is_file() {
+            return Some(system::pathlib(kandydat.as_os_str()));
+        }
+    }
+    None
 }
 
 pub(crate) fn stan_serwisu_impl(u: &Uklad) -> Result<(Option<Value>, String), Blad> {
@@ -138,6 +218,53 @@ fn sprzataj_impl(dane: &Path) -> Result<Vec<(String, f64)>, Blad> {
 impl Sasiedzi for Zaleznosci {
     fn argv_hermesa(&self, checkout: &Path, argumenty: &[String]) -> Result<Vec<String>, Blad> {
         Ok(jarvo_logika_instalacji::hermes::argv_hermesa(checkout, argumenty))
+    }
+
+    fn panel_jarva(
+        &self,
+        u: &Uklad,
+        port: i64,
+        env: &[(String, String)],
+    ) -> Result<Option<nadzorca::PanelJarva>, Blad> {
+        let Some(bin) = sciezka_panelu(u) else {
+            return Ok(None);
+        };
+        let hermes_port = match env
+            .iter()
+            .find(|(k, _)| k == "JARVO_HERMES_PORT")
+            .map(|(_, v)| system::py_strip(v))
+            .filter(|v| !v.is_empty())
+        {
+            Some(tekst) => match tekst.parse::<i64>().ok().filter(|p| (1..=65535).contains(p)) {
+                Some(p) => p,
+                None => {
+                    return Err(nadzorca::blad_nadzorcy(format!(
+                        "JARVO_HERMES_PORT={}: potrzebny numer portu od 1 do 65535.",
+                        system::repr_napisu(tekst)
+                    )));
+                }
+            },
+            None => {
+                if port == 9121 {
+                    9122
+                } else {
+                    9121
+                }
+            }
+        };
+        if hermes_port == port {
+            return Err(nadzorca::blad_nadzorcy(format!(
+                "panel i Hermes na tym samym porcie {port}: zmień JARVO_PANEL_PORT albo JARVO_HERMES_PORT."
+            )));
+        }
+        Ok(Some(nadzorca::PanelJarva {
+            argv: vec![bin.to_string_lossy().into_owned()],
+            hermes_port,
+        }))
+    }
+
+    fn token_panelu(&self) -> Result<String, Blad> {
+        token_hex(32)
     }
 
     fn python_jarva(&self, u: &Uklad) -> Result<PathBuf, Blad> {

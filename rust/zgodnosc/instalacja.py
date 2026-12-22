@@ -13,6 +13,7 @@ from pathlib import Path
 
 WINDOWS = os.name == 'nt'
 EXE = 'jarvo.exe' if WINDOWS else 'jarvo'
+PANEL = 'jarvo-panel.exe' if WINDOWS else 'jarvo-panel'
 STARA = 'c69cbc2b2a434521151e503b3b7ae0e2e17ae97a'
 
 
@@ -54,6 +55,7 @@ def przygotuj_wydanie(paczka, temp, sha):
     modul = 'jarvo_rdzen.pyd' if WINDOWS else 'jarvo_rdzen.abi3.so'
     komputer = 'jarvo-komputer.exe' if WINDOWS else 'jarvo-komputer'
     pliki = {
+        PANEL: f'jarvo-panel-{plat}{Path(PANEL).suffix}',
         EXE: f'jarvo-{plat}{Path(EXE).suffix}',
         modul: f'jarvo_rdzen-{plat}{Path(modul).suffix}',
         komputer: f'jarvo-komputer-{plat}{Path(komputer).suffix}',
@@ -109,6 +111,9 @@ def proba():
         s = uruchom(cli, 'status', '--json', kod=0 if dziala else 1, raport=True)
         sprawdz(s['zainstalowane'] and s['serwis']['dziala'] is dziala and s['wersja'] == wersja[:12],
                 f'Nieprawidłowy stan usługi lub wersja: {s["wersja"]}, {s["serwis"]["dziala"]}')
+        if wersja == sha:
+            sprawdz((root / 'program/app' / wersja[:12] / 'bin' / PANEL).is_file(),
+                    f'Brak {PANEL} w katalogu wersji')
         print('Wersja', s['wersja'], 'serwis działa:', dziala, flush=True)
 
     def doctor():

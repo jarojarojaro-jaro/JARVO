@@ -5,6 +5,7 @@ use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime};
 use jarvo_fundament::blad::Blad;
 use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_fundament::system;
+use jarvo_fundament::wzor_py::wzor_py;
 use regex::Regex;
 use regex::bytes::Regex as BytesRegex;
 use serde_json::{Map, Value};
@@ -47,7 +48,7 @@ pub const WZOR_NARZEDZIE_TELEFONU: &str = r"^mcp__phone__?(act|batch|screen|shot
 const WZOR_NAZWA_TELEFONU: &str = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$";
 /// Wzór działania telefonu, Komputera i pulpitu.
 const WZOR_DZIALANIE: &str = r"^[a-z_]{1,24}$";
-static RE_NAGLOWEK: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!("(?m){WZOR_NAGLOWEK}")).unwrap());
+static RE_NAGLOWEK: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(&format!("(?m){WZOR_NAGLOWEK}"))).unwrap());
 static RE_KLUCZ: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_KLUCZ).unwrap());
 static RE_LINKI: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
@@ -57,7 +58,8 @@ static RE_LINKI: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 static RE_ODDAJ: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\Ajarvo[ \t]+oddaj").unwrap());
-static RE_HEREDOC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"\A<<(-?)[ \t]*(['"]?)([\w.-]+)"#).unwrap());
+static RE_HEREDOC: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&wzor_py(r#"\A<<(-?)[ \t]*(['"]?)([\w.-]+)"#)).unwrap());
 static RE_EDIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[([^\]#]+)").unwrap());
 static RE_TELEFON: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_NARZEDZIE_TELEFONU).unwrap());
 static RE_NAZWA_TELEFONU: LazyLock<Regex> = LazyLock::new(|| Regex::new(WZOR_NAZWA_TELEFONU).unwrap());

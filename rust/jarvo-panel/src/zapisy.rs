@@ -24,6 +24,7 @@ use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use jarvo_fundament::blad::{Blad as RdzBlad, Rodzaj};
 use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_fundament::system;
+use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_kontekst;
@@ -121,8 +122,9 @@ const B64: GeneralPurpose = GeneralPurpose::new(
 
 static STERUJACE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]").expect("wzór znaków sterujących"));
-static KOMENDA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?s)^/[A-Za-z][A-Za-z0-9_-]{0,31}(?:@[\w.-]+)?(?:\s+.*)?$").expect("wzór komendy"));
+static KOMENDA_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&wzor_py(r"(?s)^/[A-Za-z][A-Za-z0-9_-]{0,31}(?:@[\w.-]+)?(?:\s+.*)?$")).expect("wzór komendy")
+});
 use crate::redakcja::poufny_krok;
 
 #[derive(Clone)]
