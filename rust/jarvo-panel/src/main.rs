@@ -9,13 +9,20 @@ mod aplikacje;
 mod brama;
 mod czytnik;
 mod diagnostyka;
+mod dostep;
 mod hermes;
 mod karty;
+mod klucze_omp;
 mod komendy;
+mod limity;
 mod linki;
+mod lokalne;
+mod mozg;
 mod mozg_zrodla;
+mod obserwator;
 mod os_floty;
 mod os_rozmowy;
+mod platnosci;
 mod pliki;
 #[cfg(test)]
 mod porownanie;
@@ -81,14 +88,22 @@ async fn uruchom() -> Result<(), String> {
         ));
     }
     let hub = strumien::Hub::default();
-    let (aplikacja, rejestr) = aplikacja(home, Arc::new(klucz), hub.clone(), hermes_port, adres.port(), proba);
+    let klucz = Arc::new(klucz);
+    let (aplikacja, rejestr, obserwator) =
+        aplikacja(home, klucz.clone(), hub.clone(), hermes_port, adres.port(), proba);
+    let siec = dostep::uruchom(rejestr.home(), adres.port(), aplikacja.clone(), klucz).await?;
     {
         let mut wyjscie = std::io::stdout().lock();
         writeln!(wyjscie, "{adres}").map_err(|e| format!("stdout: {e}"))?;
         wyjscie.flush().map_err(|e| format!("stdout: {e}"))?;
     }
     axum::serve(nasluch, aplikacja)
-        .with_graceful_shutdown(czekaj_na_eof(hub, rejestr))
+        .with_graceful_shutdown(async move {
+            czekaj_na_eof(hub, rejestr, obserwator).await;
+            if let Some(siec) = siec {
+                siec.abort();
+            }
+        })
         .await
         .map_err(|e| format!("serwer: {e}"))?;
     if proba {
@@ -142,13 +157,16 @@ fn port_z_zmiennej(nazwa: &str, domyslny: u16) -> Result<u16, String> {
     }
 }
 
-async fn czekaj_na_eof(hub: strumien::Hub, rejestr: rejestr::Rejestr) {
+async fn czekaj_na_eof(hub: strumien::Hub, rejestr: rejestr::Rejestr, obserwator: Option<obserwator::Obserwator>) {
     let mut stdin = tokio::io::stdin();
     let mut bufor = [0u8; 1024];
     while let Ok(n) = stdin.read(&mut bufor).await {
         if n == 0 {
             break;
         }
+    }
+    if let Some(obs) = obserwator {
+        obs.zamknij();
     }
     rejestr.zamknij();
     rejestr.brama().zamknij().await;
@@ -162,20 +180,28 @@ fn aplikacja(
     hermes_port: u16,
     port: u16,
     proba: bool,
-) -> (Router, rejestr::Rejestr) {
+) -> (Router, rejestr::Rejestr, Option<obserwator::Obserwator>) {
     let brama = brama::Brama::z_profilami(home.clone());
     let rej = rejestr::Rejestr::nowy(home.clone(), hub.clone(), brama);
-    if std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1") {
+    let obserwator = if std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1") {
         rej.start();
         zbieracz::uruchom(home.clone(), hub.clone());
-    }
+        Some(obserwator::uruchom(rej.clone()))
+    } else {
+        None
+    };
     let hq = karty::router(home.clone())
         .merge(raporty::router(home.clone(), hub.clone()))
         .merge(os_floty::router(home.clone()))
         .merge(rozmowy::router(rej.clone()))
         .merge(przebiegi::router(rej.clone()))
         .merge(komendy::router(rej.clone()))
-        .merge(diagnostyka::router(rej.clone()))
+        .merge(platnosci::router(rej.clone()))
+        .merge(mozg::router(home.clone(), hub.clone()))
+        .merge(lokalne::router(home.clone(), hub.clone()))
+        .merge(limity::router(home.clone()))
+        .merge(klucze_omp::router(home.clone(), hub.clone()))
+        .merge(diagnostyka::router(rej.clone(), obserwator.clone()))
         .merge(ustawienia::router(home.clone(), hub.clone()))
         .merge(os_rozmowy::router(home.clone()))
         .merge(zapisy::router(rej.clone()))
@@ -188,7 +214,7 @@ fn aplikacja(
     let trasy = Router::new()
         .nest(PREFIX_WTYCZKI, hq)
         .route_layer(middleware::from_fn(wymagaj_csrf));
-    (wejscie::router(trasy, hermes_port, port, klucz, proba), rej)
+    (wejscie::router(trasy, hermes_port, port, klucz, proba), rej, obserwator)
 }
 
 async fn wymagaj_csrf(OriginalUri(uri): OriginalUri, req: Request, next: Next) -> Response {

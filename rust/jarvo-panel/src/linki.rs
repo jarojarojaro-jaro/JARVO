@@ -279,15 +279,7 @@ fn blad_wewnetrzny() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
 }
 
-fn bezpieczna_sciezka(home: &Path, jarvo_dir: &Path, raw: &str) -> Result<Option<PathBuf>, Blad> {
-    let mut na_dysk = |tekst: &str| -> Result<PathBuf, Blad> {
-        let os = hq_sciezki::na_dysk(OsStr::new(tekst), home.as_os_str());
-        Ok(system::pathlib(&os))
-    };
-    let mut allowed = || hq_hq_core::allowed(jarvo_dir);
-    let mut poufny = |tekst: &str| -> Result<bool, Blad> { Ok(crate::redakcja::poufny_krok(tekst)) };
-    hq_hq_core::safe_path(raw, &mut na_dysk, &mut allowed, &mut poufny)
-}
+use crate::pliki::sprawdz_plik as bezpieczna_sciezka;
 
 fn sciezka_z_pola(v: Option<&Value>) -> String {
     match v {

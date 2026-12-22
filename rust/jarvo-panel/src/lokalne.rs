@@ -94,17 +94,10 @@ const HF_KWANT_ARG_RE: &str = r"^[A-Za-z0-9._-]{1,64}$";
 const HF_SHA256_RE: &str = r"^[0-9a-f]{64}$";
 const HF_PODZIAL_WZOR: &str = r"(?i)^(.+)-(\d{5})-of-(\d{5})\.gguf$";
 const HF_KWANT_WZOR: &str = r"(?i)(?:^|[-_. /])((?:UD-)?(?:IQ[1-4]_(?:XXS|XS|S|M|NL)|Q[2-8]_(?:K_(?:XXS|XS|S|M|L|XL)|K|0|1)|TQ[12]_0|MXFP4(?:_MOE)?|BF16|F16|F32))(?:$|[-_. /])";
-const HF_MOE_WZOR: &str = r"(?i)(?:^|[-_./])(?:a\d+(?:\.\d+)?b|\d+x\d+(?:\.\d+)?b|\d+e|moe|mixtral|gpt-oss)(?:$|[-_./])";
+const HF_MOE_WZOR: &str =
+    r"(?i)(?:^|[-_./])(?:a\d+(?:\.\d+)?b|\d+x\d+(?:\.\d+)?b|\d+e|moe|mixtral|gpt-oss)(?:$|[-_./])";
 const MLX_KWANT_WZOR: &str = r"(?i)(?:^|[-_. /])(\d+bit|bf16|fp16|f16)(?:$|[-_. /])";
-const HF_MLX_PLIKI_ROZSZ: [&str; 7] = [
-    ".safetensors",
-    ".json",
-    ".txt",
-    ".jinja",
-    ".model",
-    ".tiktoken",
-    ".spm",
-];
+const HF_MLX_PLIKI_ROZSZ: [&str; 7] = [".safetensors", ".json", ".txt", ".jinja", ".model", ".tiktoken", ".spm"];
 const HF_MLX_POMIN_NAZWY: [&str; 8] = [
     "readme.md",
     "license",
@@ -124,7 +117,11 @@ const HF_NIE_MODEL: [&str; 7] = [
     "organizations",
     "api",
 ];
-const NEVER_SHARED: [&str; 3] = ["API_SERVER_KEY", "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD", "SUDO_PASSWORD"];
+const NEVER_SHARED: [&str; 3] = [
+    "API_SERVER_KEY",
+    "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD",
+    "SUDO_PASSWORD",
+];
 const SHARE_SUFFIXES: [&str; 6] = [
     "_API_KEY",
     "_API_TOKEN",
@@ -133,7 +130,8 @@ const SHARE_SUFFIXES: [&str; 6] = [
     "_ACCESS_KEY",
     "_SECRET_KEY",
 ];
-const SHARE_BEGIN: &str = "# >>> Jarvo: klucze wspólne z głównego .env (zarządzane automatycznie, nie edytuj tego bloku)";
+const SHARE_BEGIN: &str =
+    "# >>> Jarvo: klucze wspólne z głównego .env (zarządzane automatycznie, nie edytuj tego bloku)";
 const SHARE_END: &str = "# <<< Jarvo: klucze wspólne";
 const SHARE_STATE: &str = ".jarvo-shared-keys.json";
 
@@ -543,10 +541,7 @@ fn prywatny_ip(ip: IpAddr) -> bool {
 
 fn prywatny_v4(v4: Ipv4Addr) -> bool {
     let o = v4.octets();
-    v4.is_loopback()
-        || (o[0] == 100 && (64..=127).contains(&o[1]))
-        || o[0] == 10
-        || (o[0] == 192 && o[1] == 168)
+    v4.is_loopback() || (o[0] == 100 && (64..=127).contains(&o[1])) || o[0] == 10 || (o[0] == 192 && o[1] == 168)
 }
 
 fn host_lokalny(host: &str) -> bool {
@@ -596,18 +591,18 @@ fn adres_serwera(tekst: &str) -> Result<String, BladLokalnego> {
 }
 
 fn bezpieczna_sciezka_hf(sciezka: &str) -> bool {
-    if sciezka.is_empty() || sciezka.starts_with('/') || sciezka.contains('\\') || sciezka.chars().any(|c| (c as u32) < 32) {
+    if sciezka.is_empty()
+        || sciezka.starts_with('/')
+        || sciezka.contains('\\')
+        || sciezka.chars().any(|c| (c as u32) < 32)
+    {
         return false;
     }
     sciezka.split('/').all(|c| !c.is_empty() && c != "." && c != "..")
 }
 
 fn waliduj_czlon_hf(wartosc: &str, wzor: &Regex) -> bool {
-    !wartosc.is_empty()
-        && wartosc != "."
-        && wartosc != ".."
-        && !wartosc.contains("..")
-        && wzor.is_match(wartosc)
+    !wartosc.is_empty() && wartosc != "." && wartosc != ".." && !wartosc.contains("..") && wzor.is_match(wartosc)
 }
 
 #[derive(Debug, Clone)]
@@ -639,25 +634,18 @@ fn parsuj_link_hf(tekst: &str) -> Result<SpecHF, BladInstalacji> {
         )
     };
     let t = system::py_strip(tekst);
-    if t.is_empty()
-        || t.chars().count() > 300
-        || t.chars().any(|c| system::py_isspace(c) || (c as u32) < 32)
-    {
+    if t.is_empty() || t.chars().count() > 300 || t.chars().any(|c| system::py_isspace(c) || (c as u32) < 32) {
         return Err(blad_link());
     }
-    let mut org = String::new();
-    let mut repo = String::new();
+    let org;
+    let mut repo;
     let mut kwant = String::new();
     let mut plik = String::new();
     let mut rewizja = "main".to_owned();
     if t.contains("://") {
         let p = parsuj_url_py(t).map_err(|_| blad_link())?;
         let host = p.hostname.as_deref().unwrap_or("");
-        if p.scheme != "https"
-            || !host.eq_ignore_ascii_case(HF_HOST)
-            || !matches!(p.port, None | Some(443))
-            || p.auth
-        {
+        if p.scheme != "https" || !host.eq_ignore_ascii_case(HF_HOST) || !matches!(p.port, None | Some(443)) || p.auth {
             return Err(BladInstalacji::nowy(
                 "tylko_hf_https",
                 "Obsługuję tylko adresy z huggingface.co przez https (albo skrót autor/repo).",
@@ -700,10 +688,7 @@ fn parsuj_link_hf(tekst: &str) -> Result<SpecHF, BladInstalacji> {
             rewizja = czesci[3].clone();
             plik = czesci[4..].join("/");
             let nazwa_p = plik.rsplit('/').next().unwrap_or("").to_ascii_lowercase();
-            if !(nazwa_p.ends_with(".gguf")
-                || nazwa_p.ends_with(".safetensors")
-                || nazwa_p == "config.json")
-            {
+            if !(nazwa_p.ends_with(".gguf") || nazwa_p.ends_with(".safetensors") || nazwa_p == "config.json") {
                 return Err(BladInstalacji::nowy(
                     "zly_link_hf",
                     "Ten link wskazuje plik bez rozszerzenia .gguf ani .safetensors.",
@@ -773,11 +758,7 @@ fn parsuj_link_hf(tekst: &str) -> Result<SpecHF, BladInstalacji> {
 
 fn quote_hf(s: &str, safe_slash: bool) -> String {
     use percent_encoding::{AsciiSet, NON_ALPHANUMERIC};
-    const BEZPIECZNE: &AsciiSet = &NON_ALPHANUMERIC
-        .remove(b'-')
-        .remove(b'.')
-        .remove(b'_')
-        .remove(b'~');
+    const BEZPIECZNE: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~');
     if safe_slash {
         const Z_SLASH: &AsciiSet = &BEZPIECZNE.remove(b'/');
         percent_encoding::utf8_percent_encode(s, Z_SLASH).to_string()
@@ -798,8 +779,7 @@ fn okno_z_katalogu_mlx(model_id: &str) -> i64 {
     if model_id.is_empty() || model_id.contains('\n') || model_id.contains('\0') {
         return 0;
     }
-    let absolutna = model_id.starts_with('/')
-        || (model_id.chars().count() > 2 && model_id.chars().nth(1) == Some(':'));
+    let absolutna = model_id.starts_with('/') || (model_id.chars().count() > 2 && model_id.chars().nth(1) == Some(':'));
     if !absolutna {
         return 0;
     }
@@ -845,8 +825,7 @@ fn parsuj_modele(bajty: &[u8], adres: &str) -> Result<Map<String, Value>, BladLo
     } else {
         bajty
     };
-    let tekst = std::str::from_utf8(ograniczone)
-        .map_err(|_| BladLokalnego::nowy("nie_openai", adres))?;
+    let tekst = std::str::from_utf8(ograniczone).map_err(|_| BladLokalnego::nowy("nie_openai", adres))?;
     let dane: Value = serde_json::from_str(tekst).map_err(|_| BladLokalnego::nowy("nie_openai", adres))?;
     let Value::Object(mapa) = dane else {
         return Err(BladLokalnego::nowy("nie_openai", adres));
@@ -1030,7 +1009,9 @@ async fn serwery(stan: &Stan, odswiez: bool) -> Vec<Value> {
         let client = stan.http.clone();
         zadania.push(tokio::spawn(async move {
             let adres = format!("http://127.0.0.1:{port}/v1");
-            let lista = sprawdz_http(client, adres.clone(), String::new(), CZAS_WYKRYCIA_S).await.ok()?;
+            let lista = sprawdz_http(client, adres.clone(), String::new(), CZAS_WYKRYCIA_S)
+                .await
+                .ok()?;
             let mut wpis = Map::new();
             wpis.insert("adres".to_owned(), Value::String(adres));
             wpis.insert("nazwa".to_owned(), Value::String(nazwa));
@@ -1088,15 +1069,16 @@ fn uklad_instalacji() -> Option<Uklad> {
     let zapis = wczytaj_json(&u.stan.join("srodowisko.json"));
     if let Some(Value::String(s)) = zapis.get("UV_CACHE_DIR") {
         let p = Path::new(s);
-        if p.is_absolute() && p.file_name() == Some(OsStr::new("uv")) {
-            if let Some(cache) = p.parent() {
-                let a = system::abspath(cache.as_os_str()).ok();
-                let b = system::abspath(u.cache.as_os_str()).ok();
-                if let (Some(a), Some(b)) = (a, b)
-                    && system::normcase(a.as_os_str()) != system::normcase(b.as_os_str())
-                {
-                    u.cache = cache.to_path_buf();
-                }
+        if p.is_absolute()
+            && p.file_name() == Some(OsStr::new("uv"))
+            && let Some(cache) = p.parent()
+        {
+            let a = system::abspath(cache.as_os_str()).ok();
+            let b = system::abspath(u.cache.as_os_str()).ok();
+            if let (Some(a), Some(b)) = (a, b)
+                && system::normcase(a.as_os_str()) != system::normcase(b.as_os_str())
+            {
+                u.cache = cache.to_path_buf();
             }
         }
     }
@@ -1116,24 +1098,26 @@ fn model_zapasowy(u: &Uklad, d: &Value, lista: Option<&Map<String, Value>>) -> S
         return tekst_pythona(v);
     }
     let stan_u = wczytaj_json(&u.stan.join(PLIK_USLUGI));
-    if let Some(Value::Array(argv)) = stan_u.get("argv") {
-        if argv.len() >= 2
-            && let Some(pos) = argv[..argv.len() - 1].iter().position(|x| x.as_str() == Some("--alias"))
-        {
-            return tekst_pythona(&argv[pos + 1]);
-        }
+    if let Some(Value::Array(argv)) = stan_u.get("argv")
+        && argv.len() >= 2
+        && let Some(pos) = argv[..argv.len() - 1]
+            .iter()
+            .position(|x| x.as_str() == Some("--alias"))
+    {
+        return tekst_pythona(&argv[pos + 1]);
     }
     if let Some(v) = stan_u.get("model_api_id")
         && prawdziwa(v)
     {
         return tekst_pythona(v);
     }
-    if let Some(Value::Array(argv)) = stan_u.get("argv") {
-        if argv.len() >= 2
-            && let Some(pos) = argv[..argv.len() - 1].iter().position(|x| x.as_str() == Some("--model"))
-        {
-            return tekst_pythona(&argv[pos + 1]);
-        }
+    if let Some(Value::Array(argv)) = stan_u.get("argv")
+        && argv.len() >= 2
+        && let Some(pos) = argv[..argv.len() - 1]
+            .iter()
+            .position(|x| x.as_str() == Some("--model"))
+    {
+        return tekst_pythona(&argv[pos + 1]);
     }
     String::new()
 }
@@ -1275,10 +1259,7 @@ fn przypisania_env(linie: &[String]) -> Map<String, Value> {
     for linia in linie {
         if let Some((nazwa, wartosc)) = linia_env_rozbij(linia) {
             let mut wpis = Map::new();
-            wpis.insert(
-                "linia".to_owned(),
-                Value::String(system::py_strip(linia).to_owned()),
-            );
+            wpis.insert("linia".to_owned(), Value::String(system::py_strip(linia).to_owned()));
             wpis.insert("wartosc".to_owned(), Value::String(wartosc));
             out.insert(nazwa, Value::Object(wpis));
         }
@@ -1326,8 +1307,14 @@ fn share_keys_sync(home: &Path, nadpisz: &HashSet<String>) -> Result<(), ()> {
         }
     }
     profile.sort_by(|a, b| {
-        let na = a.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        let nb = b.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let na = a
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let nb = b
+            .file_name()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
         na.cmp(&nb)
     });
     for prof in &profile {
@@ -1522,8 +1509,8 @@ fn ustaw_sciezke_json(wezel: &mut Value, czesci: &[&str], wartosc: &Value) -> bo
     } else {
         ostatni_oryg
     };
-    let nowa;
-    if plus_minus {
+
+    let nowa = if plus_minus {
         let stara_lista: Vec<Value> = match obj.get(ostatni) {
             Some(Value::Array(a)) => a.clone(),
             _ => Vec::new(),
@@ -1562,18 +1549,16 @@ fn ustaw_sciezke_json(wezel: &mut Value, czesci: &[&str], wartosc: &Value) -> bo
                 !kogo_klucz.is_some_and(|k| kogo.contains(&k))
             })
             .collect();
-        if !usun
-            && let Value::Array(a) = wartosc
-        {
+        if !usun && let Value::Array(a) = wartosc {
             wynik.extend(a.iter().cloned());
         }
         if wynik.is_empty() && stara_pusta {
             return false;
         }
-        nowa = Value::Array(wynik);
+        Value::Array(wynik)
     } else {
-        nowa = wartosc.clone();
-    }
+        wartosc.clone()
+    };
     let obecna = obj.get(ostatni).cloned().unwrap_or(Value::Null);
     if json_porownanie(&obecna) != json_porownanie(&nowa) {
         obj.insert(ostatni.to_owned(), nowa);
@@ -1635,9 +1620,7 @@ fn ustaw_w_profilach(u: &Uklad, klucze: &Map<String, Value>) -> Result<Vec<Strin
             #[cfg(unix)]
             let tryb = {
                 use std::os::unix::fs::PermissionsExt;
-                fs::metadata(&config)
-                    .ok()
-                    .map(|m| m.permissions().mode() & 0o777)
+                fs::metadata(&config).ok().map(|m| m.permissions().mode() & 0o777)
             };
             #[cfg(not(unix))]
             let tryb: Option<u32> = None;
@@ -1734,11 +1717,7 @@ fn yaml_linie(val: &Value, wciecie: usize) -> Vec<String> {
 
 fn wpis_local_ai_lekkiego(d: &Value, lista: &Map<String, Value>) -> Value {
     let mut baza = if prawdziwa(d) {
-        match wpis_local_ai(
-            d,
-            Some(lista),
-            d.get("z_kluczem").is_some_and(prawdziwa),
-        ) {
+        match wpis_local_ai(d, Some(lista), d.get("z_kluczem").is_some_and(prawdziwa)) {
             Value::Object(m) => m,
             _ => Map::new(),
         }
@@ -1794,7 +1773,10 @@ fn konfig_lekkiego(u: &Uklad, d: &Value, lista: &Map<String, Value>) -> Value {
     hints.insert("api_server".to_owned(), Value::Object(hints_api));
     let mut terminal = Map::new();
     terminal.insert("backend".to_owned(), Value::String("local".to_owned()));
-    terminal.insert("cwd".to_owned(), Value::String(as_posix(&u.dane.join("profiles").join(PROFIL_LEKKI))));
+    terminal.insert(
+        "cwd".to_owned(),
+        Value::String(as_posix(&u.dane.join("profiles").join(PROFIL_LEKKI))),
+    );
     let mut security = Map::new();
     security.insert("protected_instruction_files".to_owned(), Value::Bool(false));
     let mut updates = Map::new();
@@ -1828,12 +1810,12 @@ fn konfig_yaml_lekkiego(u: &Uklad, d: &Value, lista: &Map<String, Value>) -> Str
 }
 
 fn zapisz_jesli_inny(plik: &Path, tresc: &str, tryb: Option<u32>) -> Result<bool, ()> {
-    if plik.is_file() {
-        if let Ok(stara) = fs::read_to_string(plik) {
-            let stara = przenosne::nowe_linie(&stara);
-            if &*stara == tresc {
-                return Ok(false);
-            }
+    if plik.is_file()
+        && let Ok(stara) = fs::read_to_string(plik)
+    {
+        let stara = przenosne::nowe_linie(&stara);
+        if &*stara == tresc {
+            return Ok(false);
         }
     }
     if let Some(kat) = plik.parent() {
@@ -1902,17 +1884,13 @@ fn lekki_profil_zapewnij(u: &Uklad, d: &Value, lista: &Map<String, Value>) -> Re
     fs::create_dir_all(&kat).map_err(|_| ())?;
     let mut zm = false;
     zm |= zapisz_jesli_inny(&kat.join("SOUL.md"), SOUL, None)?;
-    zm |= zapisz_jesli_inny(
-        &kat.join("config.yaml"),
-        &konfig_yaml_lekkiego(u, d, lista),
-        None,
-    )?;
+    zm |= zapisz_jesli_inny(&kat.join("config.yaml"), &konfig_yaml_lekkiego(u, d, lista), None)?;
     zm |= zapewnij_env_lekkiego(u, &kat, d)?;
     let wtyczka = u.dane.join("plugins").join(WTYCZKA_STYLU);
-    if wtyczka.is_dir() {
-        if let Ok(true) = przenosne::ustaw_dowiazanie(&kat.join("plugins").join(WTYCZKA_STYLU), &wtyczka) {
-            zm = true;
-        }
+    if wtyczka.is_dir()
+        && let Ok(true) = przenosne::ustaw_dowiazanie(&kat.join("plugins").join(WTYCZKA_STYLU), &wtyczka)
+    {
+        zm = true;
     }
     let wtyczki = kat.join("plugins");
     if wtyczki.is_dir()
@@ -2054,25 +2032,15 @@ fn zapisz_klucz(home: &Path, klucz: &str) -> Result<(), ()> {
     share_keys_sync(home, &HashSet::new())
 }
 
-async fn podlacz(
-    stan: Arc<Stan>,
-    adres: String,
-    klucz: String,
-    domyslny: bool,
-) -> Result<Value, BladAkcji> {
+async fn podlacz(stan: Arc<Stan>, adres: String, klucz: String, domyslny: bool) -> Result<Value, BladAkcji> {
     let adres = tokio::task::spawn_blocking(move || adres_serwera(&adres))
         .await
         .map_err(|_| BladAkcji::Wewnetrzny)?
         .map_err(BladAkcji::Lokalny)?;
     let klucz = system::py_strip(&klucz).to_owned();
-    let lista = sprawdz_http(
-        stan.http.clone(),
-        adres.clone(),
-        klucz.clone(),
-        CZAS_SPRAWDZENIA_S,
-    )
-    .await
-    .map_err(BladAkcji::Lokalny)?;
+    let lista = sprawdz_http(stan.http.clone(), adres.clone(), klucz.clone(), CZAS_SPRAWDZENIA_S)
+        .await
+        .map_err(BladAkcji::Lokalny)?;
     if !stan.dostepne {
         return Err(BladAkcji::Lokalny(BladLokalnego::brak_instalacji()));
     }
@@ -2084,19 +2052,17 @@ async fn podlacz(
     let lista_k = lista.clone();
     let klucz_k = klucz.clone();
     let z_kluczem = !klucz.is_empty();
-    let (restart, opis, _profile, _agenci) = tokio::task::spawn_blocking(
-        move || -> Result<(String, String, Vec<String>, Vec<String>), ()> {
+    let (restart, opis, _profile, _agenci) =
+        tokio::task::spawn_blocking(move || -> Result<(String, String, Vec<String>, Vec<String>), ()> {
             if z_kluczem {
                 zapisz_klucz(&home, &klucz_k)?;
             }
-            let (profile, agenci, (wynik, opis)) =
-                wlacz_local_ai(&u, &adres_k, &lista_k, z_kluczem, domyslny)?;
+            let (profile, agenci, (wynik, opis)) = wlacz_local_ai(&u, &adres_k, &lista_k, z_kluczem, domyslny)?;
             Ok((wynik, opis, profile, agenci))
-        },
-    )
-    .await
-    .map_err(|_| BladAkcji::Wewnetrzny)?
-    .map_err(|_| BladAkcji::Wewnetrzny)?;
+        })
+        .await
+        .map_err(|_| BladAkcji::Wewnetrzny)?
+        .map_err(|_| BladAkcji::Wewnetrzny)?;
     {
         let mut cache = stan.serwery_cache.lock().unwrap_or_else(|e| e.into_inner());
         *cache = None;
@@ -2108,10 +2074,7 @@ async fn podlacz(
     wynik.insert("restart".to_owned(), Value::String(restart.clone()));
     let (pl, en) = restart_zdanie(&restart);
     wynik.insert("uwaga".to_owned(), Value::String(pl.replace("{opis}", &opis)));
-    wynik.insert(
-        "uwaga_en".to_owned(),
-        Value::String(en.replace("{opis}", &opis)),
-    );
+    wynik.insert("uwaga_en".to_owned(), Value::String(en.replace("{opis}", &opis)));
     if domyslny {
         let home2 = stan.home.clone();
         let jd = stan.jarvo_dir.clone();
@@ -2162,9 +2125,7 @@ fn port_api_bramy(dane: &Path) -> Option<u16> {
         if let Some((k, v)) = s.split_once('=') {
             wartosci.insert(
                 system::py_strip(k).to_owned(),
-                system::py_strip(v)
-                    .trim_matches(|c| c == '\'' || c == '"')
-                    .to_owned(),
+                system::py_strip(v).trim_matches(|c| c == '\'' || c == '"').to_owned(),
             );
         }
     }
@@ -2172,10 +2133,7 @@ fn port_api_bramy(dane: &Path) -> Option<u16> {
     if klucz.chars().count() < 16 {
         return None;
     }
-    match wartosci
-        .get("API_SERVER_PORT")
-        .and_then(|v| v.parse::<i64>().ok())
-    {
+    match wartosci.get("API_SERVER_PORT").and_then(|v| v.parse::<i64>().ok()) {
         Some(p) if (0..=u16::MAX as i64).contains(&p) => Some(p as u16),
         Some(_) => None,
         None => Some(8642),
@@ -2274,7 +2232,11 @@ fn zapytaj_brame(dane: &Path) -> Option<Value> {
             return None;
         }
         let p = PathBuf::from(cel);
-        if p.exists() { p } else { return None; }
+        if p.exists() {
+            p
+        } else {
+            return None;
+        }
     };
     let mut strumien = UnixStream::connect(&sciezka).ok()?;
     let limit = Duration::from_secs(2);
@@ -2324,11 +2286,7 @@ fn zrestartuj_brame(u: &Uklad) -> String {
         match proces::proba(&mut cmd, Duration::from_secs(30)) {
             Ok(Some(out)) if proces::kod(out.status) == 0 => "zrestartowana".to_owned(),
             Ok(Some(out)) => {
-                let tekst = format!(
-                    "{}{}",
-                    proces::tekst(&out.stdout),
-                    proces::tekst(&out.stderr)
-                );
+                let tekst = format!("{}{}", proces::tekst(&out.stdout), proces::tekst(&out.stderr));
                 let ostatnia = ftekst::linie(&tekst)
                     .into_iter()
                     .rev()
@@ -2451,7 +2409,7 @@ fn wiek_bramy(home: &Path, teraz: f64) -> Option<f64> {
         .collect();
     let slowa: Vec<&str> = tekst.split(system::py_isspace).filter(|s| !s.is_empty()).collect();
     for s in slowa.iter().rev() {
-        let Some(t) = parsuj::<f64>(*s) else {
+        let Some(t) = parsuj::<f64>(s) else {
             continue;
         };
         return Some((teraz - t).max(0.0));
@@ -2539,8 +2497,7 @@ fn _czysty(s: &str, maks: usize) -> String {
 }
 
 fn wlasciciel_sciezka(sciezka: &Path) -> Value {
-    static FIRMA_SPLIT: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\s*(?:→|->|\||;)\s*").unwrap());
+    static FIRMA_SPLIT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s*(?:→|->|\||;)\s*").unwrap());
     let mut imie = String::new();
     let mut firma = String::new();
     if let Ok(dane) = fs::read(sciezka) {
@@ -2548,13 +2505,7 @@ fn wlasciciel_sciezka(sciezka: &Path) -> Value {
         let tekst = przenosne::nowe_linie(&tekst);
         let tekst: String = tekst.chars().take(20_000).collect();
         let imie_raw = _pole(&tekst, "Imię / jak się zwracać").unwrap_or_default();
-        let imie_czesc = imie_raw
-            .split(',')
-            .next()
-            .unwrap_or("")
-            .split('(')
-            .next()
-            .unwrap_or("");
+        let imie_czesc = imie_raw.split(',').next().unwrap_or("").split('(').next().unwrap_or("");
         imie = _czysty(imie_czesc, 40);
         let firma_raw = match _pole(&tekst, "Firma / marki (nazwa → strona → brand kit)") {
             Some(v) => v,
@@ -2638,13 +2589,9 @@ fn dostawca(profil: &Path) -> (String, String) {
     if !matches!(m, Yaml::Mapping(_)) {
         return (String::new(), String::new());
     }
-    let provider = yaml_get(m, "provider")
-        .map(yaml_str_or_empty)
-        .unwrap_or_default();
+    let provider = yaml_get(m, "provider").map(yaml_str_or_empty).unwrap_or_default();
     let provider = system::py_strip(&provider).to_lowercase();
-    let base_url = yaml_get(m, "base_url")
-        .map(yaml_str_or_empty)
-        .unwrap_or_default();
+    let base_url = yaml_get(m, "base_url").map(yaml_str_or_empty).unwrap_or_default();
     let base_url = system::py_strip(&base_url).to_owned();
     (provider, base_url)
 }
@@ -2659,11 +2606,7 @@ fn klucze_dostawcy(d: &str) -> &'static [&'static str] {
 }
 
 fn zmienna_obecna(profil: &Path, nazwy: &[String]) -> bool {
-    let nazwy: Vec<&str> = nazwy
-        .iter()
-        .filter(|n| !n.is_empty())
-        .map(|n| n.as_str())
-        .collect();
+    let nazwy: Vec<&str> = nazwy.iter().filter(|n| !n.is_empty()).map(|n| n.as_str()).collect();
     for n in &nazwy {
         if let Ok(v) = std::env::var(*n)
             && !system::py_strip(&v).is_empty()
@@ -2732,10 +2675,7 @@ fn stan_modelu(profil: &Path) -> Value {
         out.insert("sposob".to_owned(), Value::String("oauth".to_owned()));
         return Value::Object(out);
     }
-    let mut zmienne: Vec<String> = klucze_dostawcy(&d)
-        .iter()
-        .map(|s| (*s).to_owned())
-        .collect();
+    let mut zmienne: Vec<String> = klucze_dostawcy(&d).iter().map(|s| (*s).to_owned()).collect();
     if zmienne.is_empty() {
         zmienne.push(format!("{}_API_KEY", d.to_uppercase().replace('-', "_")));
     }
@@ -2758,14 +2698,12 @@ fn app_repo() -> Option<PathBuf> {
 }
 
 fn dane_instalacji(home: &Path) -> PathBuf {
-    uklad_instalacji()
-        .map(|u| u.dane)
-        .unwrap_or_else(|| home.to_path_buf())
+    uklad_instalacji().map(|u| u.dane).unwrap_or_else(|| home.to_path_buf())
 }
 
 fn rutyny_ids(app: Option<&Path>) -> Vec<String> {
     static ID_RUTYNY: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?m)^\s*-\s*id:\s*[\"']?([A-Za-z0-9_.-]+)").unwrap());
+        LazyLock::new(|| Regex::new(r#"(?m)^\s*-\s*id:\s*["']?([A-Za-z0-9_.-]+)"#).unwrap());
     let mut ids: Vec<String> = Vec::new();
     if let Some(app) = app {
         let plik = app.join("profiles").join("jarvo").join("cron").join("jobs.yaml");
@@ -2874,10 +2812,7 @@ fn historia_jest(pierwsza: &Path, jarvo_dir: &Path) -> bool {
         return true;
     }
     let db = jarvo_dir.join("state").join("rozmowy.db");
-    let Ok(conn) = rusqlite::Connection::open_with_flags(
-        &db,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
-    ) else {
+    let Ok(conn) = rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY) else {
         return false;
     };
     let przed = czas_teraz() - 7.0 * 86400.0;
@@ -2907,10 +2842,7 @@ fn gotowosc_calosc(home: &Path, jarvo_dir: &Path) -> Value {
     } else {
         "niedostepna"
     };
-    let imie_ok = w
-        .get("imie")
-        .and_then(Value::as_str)
-        .is_some_and(|s| !s.is_empty());
+    let imie_ok = w.get("imie").and_then(Value::as_str).is_some_and(|s| !s.is_empty());
     let pierwsza_id = ps.clone().unwrap_or_default();
     let rutyny = rutyny_dzialaja(home, jarvo_dir);
     let historia = historia_jest(&pierwsza, jarvo_dir);
@@ -3061,18 +2993,19 @@ fn ram_gb(system_s: &str) -> f64 {
     if system_s == "linux" {
         if let Ok(tekst) = fs::read_to_string("/proc/meminfo") {
             for linia in ftekst::linie(&tekst) {
-                if linia.starts_with("MemTotal:") {
-                    if let Some(czesc) = linia.split_whitespace().nth(1)
-                        && let Ok(kb) = czesc.parse::<i64>()
-                    {
-                        return kb as f64 / (1024.0 * 1024.0);
-                    }
+                if linia.starts_with("MemTotal:")
+                    && let Some(czesc) = linia.split_whitespace().nth(1)
+                    && let Ok(kb) = czesc.parse::<i64>()
+                {
+                    return kb as f64 / (1024.0 * 1024.0);
                 }
             }
         }
     } else if system_s == "macos" {
         let (kod, wyj) = wykonaj_cicho(&["sysctl", "-n", "hw.memsize"], 5.0);
-        if kod == 0 && !wyj.is_empty() && wyj.bytes().all(|b| b.is_ascii_digit())
+        if kod == 0
+            && !wyj.is_empty()
+            && wyj.bytes().all(|b| b.is_ascii_digit())
             && let Ok(bajty) = wyj.parse::<i64>()
         {
             return bajty as f64 / (1024.0 * 1024.0 * 1024.0);
@@ -3087,7 +3020,9 @@ fn ram_gb(system_s: &str) -> f64 {
             ],
             5.0,
         );
-        if kod == 0 && !wyj.is_empty() && wyj.bytes().all(|b| b.is_ascii_digit())
+        if kod == 0
+            && !wyj.is_empty()
+            && wyj.bytes().all(|b| b.is_ascii_digit())
             && let Ok(bajty) = wyj.parse::<i64>()
         {
             return bajty as f64 / (1024.0 * 1024.0 * 1024.0);
@@ -3113,7 +3048,11 @@ fn pamiec_naszego_serwera(wykonaj: &mut dyn FnMut(&[&str]) -> (i32, String)) -> 
         let Some((nazwa, pamiec)) = reszta.rsplit_once(',') else {
             continue;
         };
-        let cz = [system::py_strip(uuid), system::py_strip(nazwa), system::py_strip(pamiec)];
+        let cz = [
+            system::py_strip(uuid),
+            system::py_strip(nazwa),
+            system::py_strip(pamiec),
+        ];
         if cz.iter().any(|x| x.is_empty()) {
             continue;
         }
@@ -3253,7 +3192,11 @@ fn wykryj_inne_gpu(system_s: &str, wykonaj: &mut dyn FnMut(&[&str]) -> (i32, Str
                 let (nazwa, ram_s) = linia.split_once('|').unwrap_or((linia, ""));
                 let n_low = nazwa.to_lowercase();
                 let ram_gb = if !ram_s.trim().is_empty() && ram_s.trim().bytes().all(|b| b.is_ascii_digit()) {
-                    ram_s.trim().parse::<i64>().map(|v| v as f64 / (1024.0 * 1024.0 * 1024.0)).unwrap_or(0.0)
+                    ram_s
+                        .trim()
+                        .parse::<i64>()
+                        .map(|v| v as f64 / (1024.0 * 1024.0 * 1024.0))
+                        .unwrap_or(0.0)
                 } else {
                     0.0
                 };
@@ -3273,7 +3216,8 @@ fn apple_wired_limit_mb(wykonaj: &mut dyn FnMut(&[&str]) -> (i32, String)) -> i6
     let (kod, wyj) = wykonaj(&["sysctl", "-n", "iogpu.wired_limit_mb"]);
     if kod == 0 {
         let t = system::py_strip(&wyj);
-        if !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit())
+        if !t.is_empty()
+            && t.bytes().all(|b| b.is_ascii_digit())
             && let Ok(v) = t.parse::<i64>()
             && v > 0
         {
@@ -3295,8 +3239,7 @@ fn limit_gpu_apple(ram_gb: f64, wired_limit_mb: i64) -> f64 {
 
 fn zapas_obliczen_apple(okno: i64, ub: i64) -> f64 {
     let ub_eff = if ub > 0 { ub.max(64) } else { 512 };
-    1.0 + 0.5 * (ub_eff as f64 / 512.0)
-        + (okno.max(0) as f64 * ub_eff as f64 * 5.0) / (1024.0 * 1024.0 * 1024.0)
+    1.0 + 0.5 * (ub_eff as f64 / 512.0) + (okno.max(0) as f64 * ub_eff as f64 * 5.0) / (1024.0 * 1024.0 * 1024.0)
 }
 
 fn vram_dla_modelu(sprzet: &Sprzet) -> f64 {
@@ -3315,7 +3258,11 @@ fn wykryj_sprzet() -> Sprzet {
     };
     let m = system::maszyna().to_lowercase();
     let m = if m.is_empty() { "x86_64".to_owned() } else { m };
-    let arch_s = if matches!(m.as_str(), "arm64" | "aarch64") { "arm64" } else { "x64" };
+    let arch_s = if matches!(m.as_str(), "arm64" | "aarch64") {
+        "arm64"
+    } else {
+        "x64"
+    };
     let plat = format!("{system_s}-{arch_s}");
     let ram = ram_gb(system_s);
     let mut wykonaj = |argv: &[&str]| wykonaj_cicho(argv, 5.0);
@@ -3384,7 +3331,13 @@ fn pamiec_kv_gib(meta: &MetaModel, kontekst: i64, udzial: f64, rozm_gib: f64) ->
     let wk = meta.wymiar_klucza;
     let wv = meta.wymiar_wartosci;
     let na_token = if w > 0 && (wk > 0 || wv > 0 || (d > 0 && g > 0)) {
-        let domyslny = if d > 0 && g > 0 { d / g } else if wk > 0 { wk } else { wv };
+        let domyslny = if d > 0 && g > 0 {
+            d / g
+        } else if wk > 0 {
+            wk
+        } else {
+            wv
+        };
         let dk = if wk > 0 { wk } else { domyslny };
         let dv = if wv > 0 { wv } else { dk };
         let glowy_kv = if meta.glowy_kv > 0 {
@@ -3414,8 +3367,16 @@ fn kv_kwant_dozwolony(meta: &MetaModel, fa: bool) -> bool {
     } else {
         meta.wymiar_wartosci
     };
-    let dk = if meta.wymiar_klucza > 0 { meta.wymiar_klucza } else { dom };
-    let dv = if meta.wymiar_wartosci > 0 { meta.wymiar_wartosci } else { dk };
+    let dk = if meta.wymiar_klucza > 0 {
+        meta.wymiar_klucza
+    } else {
+        dom
+    };
+    let dv = if meta.wymiar_wartosci > 0 {
+        meta.wymiar_wartosci
+    } else {
+        dk
+    };
     if dk > 0 && dk % 32 != 0 {
         return false;
     }
@@ -3436,13 +3397,7 @@ struct OknoKandydat {
     flagi: Vec<String>,
 }
 
-fn kandydaci_okna(
-    meta: &MetaModel,
-    rozmiar_bajty: i64,
-    sprzet: &Sprzet,
-    ub: i64,
-    fa: bool,
-) -> Vec<OknoKandydat> {
+fn kandydaci_okna(meta: &MetaModel, rozmiar_bajty: i64, sprzet: &Sprzet, ub: i64, fa: bool) -> Vec<OknoKandydat> {
     let rozm_gib = rozmiar_bajty as f64 / (1024.0 * 1024.0 * 1024.0);
     let mut w_ram = 0.0;
     let typy: Vec<(&str, f64)> = if kv_kwant_dozwolony(meta, fa) {
@@ -3459,10 +3414,7 @@ fn kandydaci_okna(
         }
         staly_zapas = 0.0;
         staly_budzet = 0.0;
-    } else if sprzet.gpu_typ != "brak"
-        && sprzet.vram_gb >= 1.0
-        && rozm_gib <= vram_dla_modelu(sprzet) * 0.90
-    {
+    } else if sprzet.gpu_typ != "brak" && sprzet.vram_gb >= 1.0 && rozm_gib <= vram_dla_modelu(sprzet) * 0.90 {
         staly_zapas = 0.6;
         staly_budzet = vram_dla_modelu(sprzet) - rozm_gib - staly_zapas;
         w_ram = sprzet.ram_gb * 0.60 - 1.0;
@@ -3518,7 +3470,7 @@ fn kandydaci_okna(
         let mut dopasowane: Vec<OknoKandydat> = Vec::new();
         for okno in &okna {
             if zaokr(pamiec_kv_gib(meta, *okno, *udzial, rozm_gib), 2) <= budzet_dla(*okno).0 {
-                dopasowane.push(wpis(*okno, *kv, *udzial, false, true));
+                dopasowane.push(wpis(*okno, kv, *udzial, false, true));
             }
         }
         if dopasowane.is_empty()
@@ -3530,10 +3482,8 @@ fn kandydaci_okna(
             dopasowane.push(najmniejsze.clone());
         }
         lista.extend(dopasowane);
-        if w_ram > 0.0
-            && zaokr(pamiec_kv_gib(meta, ostatnie, *udzial, rozm_gib), 2) <= w_ram
-        {
-            lista.push(wpis(ostatnie, *kv, *udzial, true, true));
+        if w_ram > 0.0 && zaokr(pamiec_kv_gib(meta, ostatnie, *udzial, rozm_gib), 2) <= w_ram {
+            lista.push(wpis(ostatnie, kv, *udzial, true, true));
         }
     }
     if lista.is_empty() {
@@ -3583,9 +3533,7 @@ fn wybierz_pakiety_llama(sprzet: &Sprzet, narzedzia: &Value) -> (String, Vec<Str
             );
         }
     }
-    if matches!(sprzet.gpu_typ.as_str(), "amd" | "intel")
-        && plik_dostepny(narzedzia, "llama-cpp-vulkan", plat)
-    {
+    if matches!(sprzet.gpu_typ.as_str(), "amd" | "intel") && plik_dostepny(narzedzia, "llama-cpp-vulkan", plat) {
         return ("vulkan".to_owned(), vec!["llama-cpp-vulkan".to_owned()]);
     }
     ("cpu".to_owned(), vec!["llama-cpp".to_owned()])
@@ -3596,9 +3544,33 @@ fn parametry_modelu(model_id: &str, sprzet: &Sprzet) -> Vec<String> {
     if model_id == "qwen4-35b-a3b" {
         if sprzet.gpu_typ == "apple" {
             return [
-                "-ngl", "99", "-c", "131072", "-fa", "on", "-ctk", "q4_0", "-ctv", "q4_0",
-                "-b", "2048", "-ub", "1024", "-np", "1", "--jinja", "--cache-ram", "0",
-                "--temp", "1.0", "--top-p", "0.95", "--top-k", "20", "--min-p", "0.0",
+                "-ngl",
+                "99",
+                "-c",
+                "131072",
+                "-fa",
+                "on",
+                "-ctk",
+                "q4_0",
+                "-ctv",
+                "q4_0",
+                "-b",
+                "2048",
+                "-ub",
+                "1024",
+                "-np",
+                "1",
+                "--jinja",
+                "--cache-ram",
+                "0",
+                "--temp",
+                "1.0",
+                "--top-p",
+                "0.95",
+                "--top-k",
+                "20",
+                "--min-p",
+                "0.0",
             ]
             .iter()
             .map(|s| (*s).to_owned())
@@ -3611,15 +3583,42 @@ fn parametry_modelu(model_id: &str, sprzet: &Sprzet) -> Vec<String> {
         } else {
             "0"
         };
-        let mut args = vec!["-ot".to_owned(), "per_layer_token_embd=CPU".to_owned(), "-ngl".to_owned(), "99".to_owned()];
+        let mut args = vec![
+            "-ot".to_owned(),
+            "per_layer_token_embd=CPU".to_owned(),
+            "-ngl".to_owned(),
+            "99".to_owned(),
+        ];
         if moe != "0" {
             args.push("--n-cpu-moe".to_owned());
             args.push(moe.to_owned());
         }
         for x in [
-            "-c", "262144", "-fa", "on", "-ctk", "q4_0", "-ctv", "q4_0", "-b", "2048", "-ub", "1024",
-            "-np", "1", "--jinja", "--cache-ram", "0", "--temp", "1.0", "--top-p", "0.95", "--top-k", "20",
-            "--min-p", "0.0",
+            "-c",
+            "262144",
+            "-fa",
+            "on",
+            "-ctk",
+            "q4_0",
+            "-ctv",
+            "q4_0",
+            "-b",
+            "2048",
+            "-ub",
+            "1024",
+            "-np",
+            "1",
+            "--jinja",
+            "--cache-ram",
+            "0",
+            "--temp",
+            "1.0",
+            "--top-p",
+            "0.95",
+            "--top-k",
+            "20",
+            "--min-p",
+            "0.0",
         ] {
             args.push(x.to_owned());
         }
@@ -3648,8 +3647,21 @@ fn parametry_modelu(model_id: &str, sprzet: &Sprzet) -> Vec<String> {
             "0".to_owned()
         };
         return [
-            "-ngl", ngl.as_str(), "-fa", "on", "-np", "1", "--jinja", "--temp", "0.6",
-            "--top-p", "0.95", "--top-k", "20", "--min-p", "0.0",
+            "-ngl",
+            ngl.as_str(),
+            "-fa",
+            "on",
+            "-np",
+            "1",
+            "--jinja",
+            "--temp",
+            "0.6",
+            "--top-p",
+            "0.95",
+            "--top-k",
+            "20",
+            "--min-p",
+            "0.0",
         ]
         .iter()
         .map(|s| (*s).to_owned())
@@ -3659,7 +3671,10 @@ fn parametry_modelu(model_id: &str, sprzet: &Sprzet) -> Vec<String> {
         "99".to_owned()
     } else if sprzet.gpu_typ != "brak" && sprzet.vram_gb >= 1.0 {
         let wpis = katalog_modelu(model_id);
-        let rozm_gib = wpis.as_ref().map(|m| m.rozmiar as f64 / (1024.0 * 1024.0 * 1024.0)).unwrap_or(0.0);
+        let rozm_gib = wpis
+            .as_ref()
+            .map(|m| m.rozmiar as f64 / (1024.0 * 1024.0 * 1024.0))
+            .unwrap_or(0.0);
         if rozm_gib > 0.0 && rozm_gib <= vram * 0.90 {
             "99".to_owned()
         } else if rozm_gib > 0.0 && vram >= 2.0 {
@@ -3681,8 +3696,21 @@ fn parametry_modelu(model_id: &str, sprzet: &Sprzet) -> Vec<String> {
         "0".to_owned()
     };
     [
-        "-ngl", ngl.as_str(), "-fa", "on", "-np", "1", "--jinja", "--temp", "0.6",
-        "--top-p", "0.95", "--top-k", "20", "--min-p", "0.0",
+        "-ngl",
+        ngl.as_str(),
+        "-fa",
+        "on",
+        "-np",
+        "1",
+        "--jinja",
+        "--temp",
+        "0.6",
+        "--top-p",
+        "0.95",
+        "--top-k",
+        "20",
+        "--min-p",
+        "0.0",
     ]
     .iter()
     .map(|s| (*s).to_owned())
@@ -3836,8 +3864,7 @@ fn rglob_plik(kat: &Path, nazwa: &str) -> Option<PathBuf> {
             let p = wpis.path();
             if p.file_name().and_then(|s| s.to_str()) == Some(nazwa) && p.is_file() {
                 out.push(p);
-            }
-            if p.is_dir() {
+            } else if wpis.file_type().is_ok_and(|typ| typ.is_dir()) {
                 zbierz(&p, nazwa, out);
             }
         }
@@ -3898,12 +3925,7 @@ fn zaokr_int(x: f64) -> i64 {
     zaokr(x, 0) as i64
 }
 
-fn plan_instalacji(
-    app: &Path,
-    sprzet: Option<Sprzet>,
-    model_id: &str,
-    u: Option<&Uklad>,
-) -> Result<Value, String> {
+fn plan_instalacji(app: &Path, sprzet: Option<Sprzet>, model_id: &str, u: Option<&Uklad>) -> Result<Value, String> {
     let sprzet = sprzet.unwrap_or_else(wykryj_sprzet);
     let narz = manifest::wczytaj(app).map_err(|e| typ_bledu_rdzenia(&e))?;
     let mod_all = manifest::modele(app).map_err(|e| typ_bledu_rdzenia(&e))?;
@@ -4000,18 +4022,12 @@ fn plan_instalacji(
     let parametry = parametry_modelu(&wybrany, &sprzet);
     let mut zainstalowany = false;
     if let Some(u) = u {
-        let katalog = m_wpis
-            .get("katalog")
-            .and_then(Value::as_str)
-            .unwrap_or("");
+        let katalog = m_wpis.get("katalog").and_then(Value::as_str).unwrap_or("");
         let kat_mod = u.jarvo_dane().join("models").join(katalog);
         let binarka = znajdz_binarke_w(&u.program.join("narzedzia").join(&nazwy_narz[0]));
         zainstalowany = modele_gotowy(&kat_mod, m_wpis) && binarka.is_some();
     }
-    let katalog = m_wpis
-        .get("katalog")
-        .map(|v| tekst_pythona(v))
-        .unwrap_or_default();
+    let katalog = m_wpis.get("katalog").map(tekst_pythona).unwrap_or_default();
     let mut model_obj = Map::new();
     model_obj.insert("id".to_owned(), Value::String(wybrany));
     model_obj.insert("nazwa".to_owned(), Value::String(m_meta.nazwa.to_owned()));
@@ -4068,10 +4084,7 @@ fn plik_basename_lower(s: &str) -> String {
 }
 
 fn bez_gguf(s: &str) -> String {
-    if s.len() >= 5
-        && s.get(s.len() - 5..)
-            .is_some_and(|x| x.eq_ignore_ascii_case(".gguf"))
-    {
+    if s.len() >= 5 && s.get(s.len() - 5..).is_some_and(|x| x.eq_ignore_ascii_case(".gguf")) {
         s[..s.len() - 5].to_owned()
     } else {
         s.to_owned()
@@ -4098,12 +4111,11 @@ fn wykryj_kwantyzacje(sciezka: &str) -> String {
     {
         return m.as_str().to_uppercase();
     }
-    if let Some((kat, _)) = sciezka.rsplit_once('/') {
-        if let Some(c) = KWANT.captures(kat)
-            && let Some(m) = c.get(1)
-        {
-            return m.as_str().to_uppercase();
-        }
+    if let Some((kat, _)) = sciezka.rsplit_once('/')
+        && let Some(c) = KWANT.captures(kat)
+        && let Some(m) = c.get(1)
+    {
+        return m.as_str().to_uppercase();
     }
     rdzen
 }
@@ -4172,8 +4184,7 @@ fn metadane_mlx(config: &Value) -> MetaModel {
         wynik.wymiar_wartosci = wynik.wymiar / wynik.glowy;
     }
     wynik.okno_treningu = okno;
-    wynik.ma_wizje = cfg.get("vision_config").is_some_and(prawdziwa)
-        || cfg.get("vision_tower").is_some_and(prawdziwa);
+    wynik.ma_wizje = cfg.get("vision_config").is_some_and(prawdziwa) || cfg.get("vision_tower").is_some_and(prawdziwa);
     let mut q = cfg.get("quantization").filter(|v| v.is_object());
     if q.is_none()
         && let Some(Value::Object(qc)) = cfg.get("quantization_config")
@@ -4219,12 +4230,7 @@ fn config_jest_mlx(config: &Value) -> bool {
     false
 }
 
-fn czy_repo_mlx(
-    wpisy: &[Value],
-    spec: &SpecHF,
-    config: Option<&Value>,
-    meta_repo: Option<&Value>,
-) -> bool {
+fn czy_repo_mlx(wpisy: &[Value], spec: &SpecHF, config: Option<&Value>, meta_repo: Option<&Value>) -> bool {
     let mut katalogi_cfg: HashSet<String> = HashSet::new();
     let mut katalogi_st: HashSet<String> = HashSet::new();
     for w in wpisy {
@@ -4256,13 +4262,10 @@ fn czy_repo_mlx(
         return true;
     }
     if let Some(Value::Object(m)) = meta_repo {
-        if let Some(Value::Array(tagi)) = m.get("tags") {
-            if tagi
-                .iter()
-                .any(|t| tekst_pythona(t).to_lowercase() == "mlx")
-            {
-                return true;
-            }
+        if let Some(Value::Array(tagi)) = m.get("tags")
+            && tagi.iter().any(|t| tekst_pythona(t).to_lowercase() == "mlx")
+        {
+            return true;
         }
         if let Some(v) = m.get("library_name")
             && tekst_pythona(v).to_lowercase() == "mlx"
@@ -4408,11 +4411,7 @@ fn rekord_pliku_hf(w: &Value) -> Option<PlikHF> {
     if !bezpieczna_sciezka_hf(&sc) {
         return None;
     }
-    let lfs = obj
-        .get("lfs")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
+    let lfs = obj.get("lfs").and_then(Value::as_object).cloned().unwrap_or_default();
     let rozm = lfs
         .get("size")
         .filter(|v| prawdziwa(v))
@@ -4461,10 +4460,7 @@ fn wybierz_mmproj(kandydaci: &[PlikHF]) -> Option<PlikHF> {
     Some(best.clone())
 }
 
-fn grupuj_pliki_hf(
-    wpisy: &[Value],
-    spec: &SpecHF,
-) -> Result<(Vec<WariantHF>, Option<PlikHF>), BladInstalacji> {
+fn grupuj_pliki_hf(wpisy: &[Value], spec: &SpecHF) -> Result<(Vec<WariantHF>, Option<PlikHF>), BladInstalacji> {
     static SHA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(HF_SHA256_RE).unwrap());
     static PODZIAL: LazyLock<Regex> = LazyLock::new(|| Regex::new(HF_PODZIAL_WZOR).unwrap());
     let mut mmproj_kandydaci: Vec<PlikHF> = Vec::new();
@@ -4483,11 +4479,7 @@ fn grupuj_pliki_hf(
         if nazwa_low.contains("imatrix") {
             continue;
         }
-        let lfs = w
-            .get("lfs")
-            .and_then(Value::as_object)
-            .cloned()
-            .unwrap_or_default();
+        let lfs = w.get("lfs").and_then(Value::as_object).cloned().unwrap_or_default();
         let mut sha = str_wartosci(lfs.get("oid"));
         sha = system::py_strip(&sha).to_lowercase();
         if !SHA_RE.is_match(&sha) {
@@ -4535,10 +4527,7 @@ fn grupuj_pliki_hf(
     let mmproj = wybierz_mmproj(&mmproj_kandydaci);
     let mut warianty: Vec<WariantHF> = Vec::new();
     let mut dodaj_wariant = |baza_sciezki: &str, czesci_pliki: Vec<PlikHF>| {
-        let glowny = czesci_pliki
-            .first()
-            .map(|p| p.cel.clone())
-            .unwrap_or_default();
+        let glowny = czesci_pliki.first().map(|p| p.cel.clone()).unwrap_or_default();
         let rozm_mod: i64 = czesci_pliki.iter().map(|p| p.rozmiar).sum();
         let rozm_mm = mmproj.as_ref().map(|m| m.rozmiar).unwrap_or(0);
         let mut pliki_wszystkie = czesci_pliki.clone();
@@ -4571,9 +4560,7 @@ fn grupuj_pliki_hf(
         elementy.sort_by_key(|x| x.0);
         let ile = elementy.first().map(|x| x.1).unwrap_or(0);
         let numery: Vec<i64> = elementy.iter().map(|x| x.0).collect();
-        let poprawne = ile >= 2
-            && elementy.iter().all(|x| x.1 == ile)
-            && numery == (1..=ile).collect::<Vec<_>>();
+        let poprawne = ile >= 2 && elementy.iter().all(|x| x.1 == ile) && numery == (1..=ile).collect::<Vec<_>>();
         if poprawne {
             let pliki: Vec<PlikHF> = elementy.into_iter().map(|x| x.2).collect();
             dodaj_wariant(&baza, pliki);
@@ -4588,24 +4575,17 @@ fn grupuj_pliki_hf(
                     "Pliki GGUF w repozytorium {} nie mają sumy kontrolnej sha256 (LFS).",
                     spec.repo_id()
                 ),
-                &format!(
-                    "GGUF files in {} have no sha256 (LFS) checksum.",
-                    spec.repo_id()
-                ),
+                &format!("GGUF files in {} have no sha256 (LFS) checksum.", spec.repo_id()),
             ));
         }
         return Err(BladInstalacji::nowy(
             "hf_brak_gguf",
-            &format!(
-                "W repozytorium {} nie znalazłem żadnych plików GGUF.",
-                spec.repo_id()
-            ),
+            &format!("W repozytorium {} nie znalazłem żadnych plików GGUF.", spec.repo_id()),
             &format!("No GGUF files were found in {}.", spec.repo_id()),
         ));
     }
-    warianty.sort_by(|a, b| {
-        (a.rozmiar, &a.kwantyzacja, &a.glowny_plik).cmp(&(b.rozmiar, &b.kwantyzacja, &b.glowny_plik))
-    });
+    warianty
+        .sort_by(|a, b| (a.rozmiar, &a.kwantyzacja, &a.glowny_plik).cmp(&(b.rozmiar, &b.kwantyzacja, &b.glowny_plik)));
     let mut licznik: HashMap<String, usize> = HashMap::new();
     for w in &warianty {
         *licznik.entry(w.kwantyzacja.clone()).or_insert(0) += 1;
@@ -4669,10 +4649,7 @@ async fn pobierz_json_hf(
                 }
             };
             let host = next.host_str().unwrap_or("").to_ascii_lowercase();
-            if next.scheme() != "https"
-                || host != HF_HOST
-                || !matches!(next.port(), None | Some(443))
-            {
+            if next.scheme() != "https" || host != HF_HOST || !matches!(next.port(), None | Some(443)) {
                 return Err(blad_polaczenia(
                     format!("Hugging Face zwrócił błąd HTTP {status}. Spróbuj za chwilę."),
                     format!("Hugging Face returned HTTP {status}. Try again in a moment."),
@@ -4691,14 +4668,8 @@ async fn pobierz_json_hf(
         if status == 404 {
             return Err(BladInstalacji::nowy(
                 "hf_nie_znaleziono",
-                &format!(
-                    "Nie znalazłem repozytorium {} na Hugging Face.",
-                    spec.repo_id()
-                ),
-                &format!(
-                    "Repository {} was not found on Hugging Face.",
-                    spec.repo_id()
-                ),
+                &format!("Nie znalazłem repozytorium {} na Hugging Face.", spec.repo_id()),
+                &format!("Repository {} was not found on Hugging Face.", spec.repo_id()),
             ));
         }
         if !(200..300).contains(&status) {
@@ -4773,12 +4744,7 @@ async fn pobierz_drzewo_hf(
     Ok(lista.iter().filter(|v| v.is_object()).cloned().collect())
 }
 
-async fn pobierz_config_hf(
-    client: &reqwest::Client,
-    spec: &SpecHF,
-    sciezka: &str,
-    timeout: f64,
-) -> Value {
+async fn pobierz_config_hf(client: &reqwest::Client, spec: &SpecHF, sciezka: &str, timeout: f64) -> Value {
     let url = url_pliku_hf(spec, sciezka);
     match pobierz_json_hf(client, &url, spec, timeout).await {
         Ok(v) if v.is_object() => v,
@@ -4786,11 +4752,7 @@ async fn pobierz_config_hf(
     }
 }
 
-async fn pobierz_meta_repo_hf(
-    client: &reqwest::Client,
-    spec: &SpecHF,
-    timeout: f64,
-) -> Value {
+async fn pobierz_meta_repo_hf(client: &reqwest::Client, spec: &SpecHF, timeout: f64) -> Value {
     let url = format!(
         "https://{HF_HOST}/api/models/{}/{}",
         quote_hf(&spec.org, false),
@@ -4832,8 +4794,7 @@ async fn grupuj_pliki_mlx(
     let mut kandydaci_kat: Vec<String> = po_kat
         .iter()
         .filter(|(_, pliki)| {
-            pliki.iter().any(|p| plik_basename_lower(&p.cel) == "config.json")
-                && pliki.iter().any(|p| p.waga)
+            pliki.iter().any(|p| plik_basename_lower(&p.cel) == "config.json") && pliki.iter().any(|p| p.waga)
         })
         .map(|(k, _)| k.clone())
         .collect();
@@ -4875,21 +4836,14 @@ async fn grupuj_pliki_mlx(
         let meta = metadane_mlx(&cfg_val);
         let mut pliki_wsz = pliki_kat.clone();
         if !kat.is_empty() {
-            let nazwy_w_kat: HashSet<String> = pliki_kat
-                .iter()
-                .map(|p| plik_basename_lower(&p.cel))
-                .collect();
+            let nazwy_w_kat: HashSet<String> = pliki_kat.iter().map(|p| plik_basename_lower(&p.cel)).collect();
             for wk in &wspolne_korzen {
                 if !nazwy_w_kat.contains(&plik_basename_lower(&wk.cel)) {
                     pliki_wsz.push(wk.clone());
                 }
             }
         }
-        pliki_wsz.sort_by(|a, b| {
-            (!a.waga)
-                .cmp(&(!b.waga))
-                .then_with(|| a.cel.cmp(&b.cel))
-        });
+        pliki_wsz.sort_by(|a, b| (!a.waga).cmp(&(!b.waga)).then_with(|| a.cel.cmp(&b.cel)));
         let rozm_wag: i64 = wagi.iter().map(|p| p.rozmiar).sum();
         let kwant = kwant_mlx_etykieta(&cfg_val, &spec.repo, &kat);
         let baza = if kat.is_empty() { spec.repo.clone() } else { kat.clone() };
@@ -4910,9 +4864,8 @@ async fn grupuj_pliki_mlx(
             meta,
         ));
     }
-    warianty.sort_by(|a, b| {
-        (a.rozmiar, &a.kwantyzacja, &a.podkatalog).cmp(&(b.rozmiar, &b.kwantyzacja, &b.podkatalog))
-    });
+    warianty
+        .sort_by(|a, b| (a.rozmiar, &a.kwantyzacja, &a.podkatalog).cmp(&(b.rozmiar, &b.kwantyzacja, &b.podkatalog)));
     let mut licznik: HashMap<String, usize> = HashMap::new();
     for w in &warianty {
         *licznik.entry(w.kwantyzacja.clone()).or_insert(0) += 1;
@@ -4969,9 +4922,7 @@ fn kandydaci_okna_mlx(meta: &MetaModel, rozmiar_wag_bajty: i64, sprzet: &Sprzet)
     for (kv, udzial, _flagi) in TYPY_KV_MLX {
         for okno in &okna {
             let budzet_kv = apple_limit - rozm_gib - zapas_obliczen_apple(*okno, 512);
-            if apple_limit > 0.0
-                && zaokr(pamiec_kv_gib(meta, *okno, udzial, rozm_gib), 2) <= budzet_kv
-            {
+            if apple_limit > 0.0 && zaokr(pamiec_kv_gib(meta, *okno, udzial, rozm_gib), 2) <= budzet_kv {
                 lista.push(wpis(*okno, kv, udzial, true));
             }
         }
@@ -5000,11 +4951,7 @@ fn wybor_kwantyzacji_indeks(lista: &[WariantHF], indeksy: &[usize]) -> Option<us
             b > 0 && b <= 4
         })
         .collect();
-    let kandydaci: Vec<usize> = if lekkie.is_empty() {
-        indeksy.to_vec()
-    } else {
-        lekkie
-    };
+    let kandydaci: Vec<usize> = if lekkie.is_empty() { indeksy.to_vec() } else { lekkie };
     let mut best = *kandydaci.first()?;
     for &i in &kandydaci[1..] {
         if lista[i].rozmiar > lista[best].rozmiar {
@@ -5014,10 +4961,7 @@ fn wybor_kwantyzacji_indeks(lista: &[WariantHF], indeksy: &[usize]) -> Option<us
     Some(best)
 }
 
-fn ocen_kwantyzacje_hf(
-    kwantyzacje: Vec<WariantHF>,
-    sprzet: &Sprzet,
-) -> (Vec<WariantHF>, WariantHF) {
+fn ocen_kwantyzacje_hf(kwantyzacje: Vec<WariantHF>, sprzet: &Sprzet) -> (Vec<WariantHF>, WariantHF) {
     let (glowny_zapas, glowny_maks, hybryda_zapas, hybryda_maks, glowny_tryb): (f64, f64, f64, f64, &str) =
         if sprzet.gpu_typ == "apple" {
             let gpu_gb = if sprzet.vram_gb > 0.0 {
@@ -5057,7 +5001,13 @@ fn ocen_kwantyzacje_hf(
                 }
             } else if glowny_maks > 0.0 && rozm_gib <= glowny_maks {
                 if glowny_tryb == "gpu" {
-                    (true, false, "gpu".to_owned(), "Na styk".to_owned(), "Tight fit".to_owned())
+                    (
+                        true,
+                        false,
+                        "gpu".to_owned(),
+                        "Na styk".to_owned(),
+                        "Tight fit".to_owned(),
+                    )
                 } else {
                     (
                         true,
@@ -5135,30 +5085,30 @@ fn ocen_kwantyzacje_hf(
         }
     }
     if ocenione.is_empty() {
-        return (Vec::new(), WariantHF::nowy(
-            String::new(),
-            String::new(),
-            String::new(),
+        return (
             Vec::new(),
-            String::new(),
-            String::new(),
-            0,
-            false,
-            false,
-            0,
-            0,
-            MetaModel::default(),
-        ));
+            WariantHF::nowy(
+                String::new(),
+                String::new(),
+                String::new(),
+                Vec::new(),
+                String::new(),
+                String::new(),
+                0,
+                false,
+                false,
+                0,
+                0,
+                MetaModel::default(),
+            ),
+        );
     }
     ocenione[idx].polecana = true;
     let domyslna = ocenione[idx].clone();
     (ocenione, domyslna)
 }
 
-fn ocen_kwantyzacje_mlx(
-    warianty: Vec<WariantHF>,
-    sprzet: &Sprzet,
-) -> (Vec<WariantHF>, WariantHF) {
+fn ocen_kwantyzacje_mlx(warianty: Vec<WariantHF>, sprzet: &Sprzet) -> (Vec<WariantHF>, WariantHF) {
     let jest_apple = sprzet.system == "macos" && sprzet.arch == "arm64";
     let mut ocenione = warianty;
     for w in &mut ocenione {
@@ -5170,40 +5120,33 @@ fn ocen_kwantyzacje_mlx(
             miesci_sie: false,
             z_zapasem: false,
         });
-        let (miesci, zapas, tryb, et_pl, et_en): (bool, bool, String, String, String) =
-            if !jest_apple {
-                (
-                    false,
-                    false,
-                    "nieobslugiwany".to_owned(),
-                    "Tylko Mac Apple Silicon".to_owned(),
-                    "Apple Silicon Mac only".to_owned(),
-                )
-            } else if k0.miesci_sie && k0.z_zapasem {
-                (
-                    true,
-                    true,
-                    "gpu".to_owned(),
-                    "Mieści się".to_owned(),
-                    "Fits".to_owned(),
-                )
-            } else if k0.miesci_sie {
-                (
-                    true,
-                    false,
-                    "gpu".to_owned(),
-                    "Na styk".to_owned(),
-                    "Tight fit".to_owned(),
-                )
-            } else {
-                (
-                    false,
-                    false,
-                    "za_duzy".to_owned(),
-                    "Za duży".to_owned(),
-                    "Too large".to_owned(),
-                )
-            };
+        let (miesci, zapas, tryb, et_pl, et_en): (bool, bool, String, String, String) = if !jest_apple {
+            (
+                false,
+                false,
+                "nieobslugiwany".to_owned(),
+                "Tylko Mac Apple Silicon".to_owned(),
+                "Apple Silicon Mac only".to_owned(),
+            )
+        } else if k0.miesci_sie && k0.z_zapasem {
+            (true, true, "gpu".to_owned(), "Mieści się".to_owned(), "Fits".to_owned())
+        } else if k0.miesci_sie {
+            (
+                true,
+                false,
+                "gpu".to_owned(),
+                "Na styk".to_owned(),
+                "Tight fit".to_owned(),
+            )
+        } else {
+            (
+                false,
+                false,
+                "za_duzy".to_owned(),
+                "Za duży".to_owned(),
+                "Too large".to_owned(),
+            )
+        };
         w.rozmiar_tekst = r_pl;
         w.rozmiar_tekst_en = r_en;
         w.miesci_sie = miesci;
@@ -5235,20 +5178,23 @@ fn ocen_kwantyzacje_mlx(
         }
     }
     if ocenione.is_empty() {
-        return (Vec::new(), WariantHF::nowy(
-            String::new(),
-            String::new(),
-            String::new(),
+        return (
             Vec::new(),
-            String::new(),
-            String::new(),
-            0,
-            false,
-            false,
-            0,
-            0,
-            MetaModel::default(),
-        ));
+            WariantHF::nowy(
+                String::new(),
+                String::new(),
+                String::new(),
+                Vec::new(),
+                String::new(),
+                String::new(),
+                0,
+                false,
+                false,
+                0,
+                0,
+                MetaModel::default(),
+            ),
+        );
     }
     ocenione[idx].polecana = true;
     let domyslna = ocenione[idx].clone();
@@ -5298,16 +5244,8 @@ fn dopasuj_wariant_hf(
         }
         return Err(BladInstalacji::nowy(
             "brak_pliku_hf",
-            &format!(
-                "Nie znalazłem pliku {} w repozytorium {}.",
-                spec.plik,
-                spec.repo_id()
-            ),
-            &format!(
-                "File {} was not found in {}.",
-                spec.plik,
-                spec.repo_id()
-            ),
+            &format!("Nie znalazłem pliku {} w repozytorium {}.", spec.plik, spec.repo_id()),
+            &format!("File {} was not found in {}.", spec.plik, spec.repo_id()),
         ));
     }
     if !spec.kwantyzacja.is_empty() {
@@ -5376,11 +5314,7 @@ fn odpowiedz_hf(
     Value::Object(m)
 }
 
-async fn sprawdz_hf_async(
-    client: &reqwest::Client,
-    spec: &SpecHF,
-    sprzet: Sprzet,
-) -> Result<Value, BladInstalacji> {
+async fn sprawdz_hf_async(client: &reqwest::Client, spec: &SpecHF, sprzet: Sprzet) -> Result<Value, BladInstalacji> {
     let wpisy = pobierz_drzewo_hf(client, spec, 15.0).await?;
     let ma_gguf = wpisy.iter().any(|w| {
         if !typ_pliku_hf_ok(w) {
@@ -5390,8 +5324,7 @@ async fn sprawdz_hf_async(
         p.ends_with(".gguf") && !plik_basename_lower(&p).contains("imatrix")
     });
     let chce_mlx = !spec.plik.is_empty()
-        && (spec.plik.to_lowercase().ends_with(".safetensors")
-            || plik_basename_lower(&spec.plik) == "config.json");
+        && (spec.plik.to_lowercase().ends_with(".safetensors") || plik_basename_lower(&spec.plik) == "config.json");
     if !ma_gguf || chce_mlx {
         let (warianty_mlx, cfg_mlx) = grupuj_pliki_mlx(client, &wpisy, spec).await?;
         if !warianty_mlx.is_empty() {
@@ -5489,12 +5422,8 @@ fn blad_za_malo_pamieci(szczegol: &str) -> BladInstalacji {
     };
     BladInstalacji::nowy(
         "za_malo_pamieci",
-        &format!(
-            "Serwer modelu zgłosił brak pamięci karty albo błąd obliczeń podczas próby odpowiedzi{dop}."
-        ),
-        &format!(
-            "The model server reported out of memory or a compute error during the response check{dop}."
-        ),
+        &format!("Serwer modelu zgłosił brak pamięci karty albo błąd obliczeń podczas próby odpowiedzi{dop}."),
+        &format!("The model server reported out of memory or a compute error during the response check{dop}."),
     )
 }
 
@@ -5566,12 +5495,8 @@ async fn sprawdz_odpowiedz_serwera(
             }
             return Err(BladInstalacji::nowy(
                 "serwer_blad",
-                &format!(
-                    "llama-server zwrócił błąd HTTP {status} na próbnej wiadomości ({przyciete})."
-                ),
-                &format!(
-                    "llama-server returned HTTP {status} on the test message ({przyciete})."
-                ),
+                &format!("llama-server zwrócił błąd HTTP {status} na próbnej wiadomości ({przyciete})."),
+                &format!("llama-server returned HTTP {status} on the test message ({przyciete})."),
             ));
         }
         let mut surowe = Vec::new();
@@ -5646,13 +5571,11 @@ async fn sprawdz_odpowiedz_serwera(
 }
 
 fn sciezka_logu_serwera(u: &Uklad, silnik: &str) -> PathBuf {
-    u.stan
-        .join("logs")
-        .join(if silnik == "mlx" {
-            "mlx-server.log"
-        } else {
-            "llama-server.log"
-        })
+    u.stan.join("logs").join(if silnik == "mlx" {
+        "mlx-server.log"
+    } else {
+        "llama-server.log"
+    })
 }
 
 fn argv_ze_stanu(d: &Value) -> Vec<String> {
@@ -5668,10 +5591,7 @@ fn zapisz_stan_uslugi(u: &Uklad, dane: &Value) -> Result<(), ()> {
     przenosne::zapisz_atomowo(&u.stan.join(PLIK_USLUGI), tresc.as_bytes(), None, 20).map_err(|_| ())
 }
 
-async fn uruchom_zainstalowany(
-    client: &reqwest::Client,
-    u: &Uklad,
-) -> Result<Value, BladInstalacji> {
+async fn uruchom_zainstalowany(client: &reqwest::Client, u: &Uklad) -> Result<Value, BladInstalacji> {
     let d = wczytaj_json(&u.stan.join(PLIK_USLUGI));
     let argv = argv_ze_stanu(&d);
     let silnik = d
@@ -5702,11 +5622,7 @@ async fn uruchom_zainstalowany(
         .get("nazwa")
         .filter(|v| prawdziwa(v))
         .map(tekst_pythona)
-        .or_else(|| {
-            d.get("model_id")
-                .filter(|v| prawdziwa(v))
-                .map(tekst_pythona)
-        })
+        .or_else(|| d.get("model_id").filter(|v| prawdziwa(v)).map(tekst_pythona))
         .unwrap_or_else(|| "model lokalny".to_owned());
     let log_plik = d
         .get("log_plik")
@@ -5732,11 +5648,7 @@ async fn uruchom_zainstalowany(
             .get("nazwa")
             .filter(|v| prawdziwa(v))
             .map(tekst_pythona)
-            .or_else(|| {
-                d.get("model_id")
-                    .filter(|v| prawdziwa(v))
-                    .map(tekst_pythona)
-            })
+            .or_else(|| d.get("model_id").filter(|v| prawdziwa(v)).map(tekst_pythona))
             .unwrap_or(pierwszy);
         let mut out = Map::new();
         out.insert("ok".to_owned(), Value::Bool(true));
@@ -5762,10 +5674,7 @@ async fn uruchom_zainstalowany(
         "argv".to_owned(),
         Value::Array(argv.iter().map(|s| Value::String(s.clone())).collect()),
     );
-    stan_u.insert(
-        "log_plik".to_owned(),
-        Value::String(tekst_sciezki(&log_plik)),
-    );
+    stan_u.insert("log_plik".to_owned(), Value::String(tekst_sciezki(&log_plik)));
     stan_u.insert("wlaczony".to_owned(), Value::Bool(true));
     zapisz_stan_uslugi(u, &Value::Object(stan_u)).map_err(|_| {
         BladInstalacji::nowy(
@@ -5848,31 +5757,23 @@ async fn uruchom_zainstalowany(
         )
     })?;
     let deadline = Instant::now() + Duration::from_secs(90);
-    let mut pierwszy_model = String::new();
+    let pierwszy_model;
     loop {
         if Instant::now() >= deadline {
             let _ = dziecko.kill();
             let _ = dziecko.wait();
             return Err(BladInstalacji::nowy(
                 "serwer_timeout",
-                &format!(
-                    "llama-server nie odpowiedział pod {adres} w 90 s. Model może się jeszcze wczytywać."
-                ),
-                &format!(
-                    "llama-server did not respond at {adres} within 90 s. The model may still be loading."
-                ),
+                &format!("llama-server nie odpowiedział pod {adres} w 90 s. Model może się jeszcze wczytywać."),
+                &format!("llama-server did not respond at {adres} within 90 s. The model may still be loading."),
             ));
         }
         if let Ok(Some(status)) = dziecko.try_wait() {
             let kod = proces::kod(status);
             return Err(BladInstalacji::nowy(
                 "serwer_padl",
-                &format!(
-                    "llama-server zamknął się podczas startu (kod {kod}). Sprawdź dziennik llama-server.log."
-                ),
-                &format!(
-                    "llama-server exited during startup (code {kod}). Check llama-server.log."
-                ),
+                &format!("llama-server zamknął się podczas startu (kod {kod}). Sprawdź dziennik llama-server.log."),
+                &format!("llama-server exited during startup (code {kod}). Check llama-server.log."),
             ));
         }
         match sprawdz_http(client.clone(), adres.clone(), String::new(), 2.0).await {
@@ -5884,14 +5785,8 @@ async fn uruchom_zainstalowany(
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
-    let wynik_prob = sprawdz_odpowiedz_serwera(
-        client,
-        &adres,
-        &pierwszy_model,
-        LIMIT_PROBY_ODPOWIEDZI_S,
-        max_tok,
-    )
-    .await;
+    let wynik_prob =
+        sprawdz_odpowiedz_serwera(client, &adres, &pierwszy_model, LIMIT_PROBY_ODPOWIEDZI_S, max_tok).await;
     if wynik_prob.is_err() {
         let _ = dziecko.kill();
         let _ = dziecko.wait();
@@ -5914,25 +5809,19 @@ fn parsuj_gotowe(tekst: &str) -> (String, String, String) {
         .find(|l| system::py_strip(l).starts_with("Gotowe: "))
         .map(system::py_strip)
         .unwrap_or("");
-    if let Some(reszta) = linia.strip_prefix("Gotowe: ") {
-        if let Some((model, dalej)) = reszta.split_once(" działa pod ") {
-            let (adres, usluga) = match dalej.split_once(" (usługa: ") {
-                Some((a, u)) => (a.to_owned(), u.trim_end_matches(')').to_owned()),
-                None => (dalej.to_owned(), String::new()),
-            };
-            return (model.to_owned(), adres, usluga);
-        }
+    if let Some(reszta) = linia.strip_prefix("Gotowe: ")
+        && let Some((model, dalej)) = reszta.split_once(" działa pod ")
+    {
+        let (adres, usluga) = match dalej.split_once(" (usługa: ") {
+            Some((a, u)) => (a.to_owned(), u.trim_end_matches(')').to_owned()),
+            None => (dalej.to_owned(), String::new()),
+        };
+        return (model.to_owned(), adres, usluga);
     }
     (String::new(), String::new(), String::new())
 }
 
-fn zainstaluj_w_tle(
-    stan: Arc<Stan>,
-    domyslny: bool,
-    model_id: String,
-    hf: String,
-    kwantyzacja: String,
-) {
+fn zainstaluj_w_tle(stan: Arc<Stan>, domyslny: bool, model_id: String, hf: String, kwantyzacja: String) {
     let mut args: Vec<String> = vec!["local-ai".to_owned(), "zainstaluj".to_owned()];
     if !model_id.is_empty() {
         args.push("--model".to_owned());
@@ -5960,14 +5849,7 @@ fn zainstaluj_w_tle(
             let kod = proces::kod(out.status);
             let stdout = proces::tekst(&out.stdout);
             let stderr = proces::tekst(&out.stderr);
-            (
-                kod == 0,
-                if kod == 0 {
-                    stdout
-                } else {
-                    format!("{stdout}{stderr}")
-                },
-            )
+            (kod == 0, if kod == 0 { stdout } else { format!("{stdout}{stderr}") })
         }
         Ok(None) => (false, "Instalacja przekroczyła limit czasu.".to_owned()),
         Err(e) => (false, format!("Nie udało się uruchomić instalatora: {e}")),
@@ -6058,7 +5940,7 @@ fn waliduj_lokalny(v: &Value) -> Result<LokalnyBody, String> {
     let adres = match obj.get("adres") {
         Some(Value::String(s)) => {
             let dl = s.chars().count();
-            if dl < 1 || dl > 300 {
+            if !(1..=300).contains(&dl) {
                 return Err("adres".to_owned());
             }
             s.clone()
@@ -6079,11 +5961,7 @@ fn waliduj_lokalny(v: &Value) -> Result<LokalnyBody, String> {
         None => false,
         Some(v) => bool_pydantic(v).ok_or_else(|| "domyslny".to_owned())?,
     };
-    Ok(LokalnyBody {
-        adres,
-        klucz,
-        domyslny,
-    })
+    Ok(LokalnyBody { adres, klucz, domyslny })
 }
 
 fn waliduj_instaluj(v: &Value) -> Result<LokalnyInstalujBody, String> {
@@ -6144,11 +6022,8 @@ fn waliduj_puste(v: &Value) -> Result<(), String> {
 }
 
 fn czy_niefinit(v: &Value) -> bool {
-    v.as_object().is_some_and(|m| {
-        m.len() == 1
-            && m.get("__jarvo_niefinit")
-                .is_some_and(|x| x.as_bool() == Some(true))
-    })
+    v.as_object()
+        .is_some_and(|m| m.len() == 1 && m.get("__jarvo_niefinit").is_some_and(|x| x.as_bool() == Some(true)))
 }
 
 fn parsuj_json_cialo(bajty: &[u8]) -> Option<Value> {
@@ -6195,17 +6070,10 @@ fn parsuj_json_cialo(bajty: &[u8]) -> Option<Value> {
             None
         };
         if let Some(token) = token {
-            let przed_ok = i == 0
-                || matches!(
-                    b[i - 1],
-                    b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':'
-                );
+            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
             let koniec = i + token.len();
-            let po_ok = koniec >= b.len()
-                || matches!(
-                    b[koniec],
-                    b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':'
-                );
+            let po_ok =
+                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
             if przed_ok && po_ok {
                 out.push_str("{\"__jarvo_niefinit\":true}");
                 i = koniec;
@@ -6219,12 +6087,7 @@ fn parsuj_json_cialo(bajty: &[u8]) -> Option<Value> {
 }
 
 fn blad_415() -> Response {
-    crate::blad(
-        415,
-        "zly_typ",
-        "Treść musi być w JSON.",
-        "The body must be JSON.",
-    )
+    crate::blad(415, "zly_typ", "Treść musi być w JSON.", "The body must be JSON.")
 }
 
 fn blad_413() -> Response {
@@ -6258,11 +6121,7 @@ fn blad_pole(pole: &str) -> Response {
     crate::odpowiedz_json(422, &Value::Object(mapa))
 }
 
-async fn czytaj_cialo<T>(
-    req: Request,
-    maks: usize,
-    waliduj: fn(&Value) -> Result<T, String>,
-) -> Result<T, Response> {
+async fn czytaj_cialo<T>(req: Request, maks: usize, waliduj: fn(&Value) -> Result<T, String>) -> Result<T, Response> {
     let (czesci, body) = req.into_parts();
     let typ = czesci
         .headers
@@ -6299,16 +6158,10 @@ fn odpowiedz_bledu_akcji(blad: BladAkcji, hf: bool) -> Response {
             crate::blad(status, e.kod, &e.pl, &e.en)
         }
         BladAkcji::Instalacji(e) => {
-            let status = if hf && e.kod == "hf_blad_polaczenia" {
-                503
-            } else {
-                422
-            };
+            let status = if hf && e.kod == "hf_blad_polaczenia" { 503 } else { 422 };
             crate::blad(status, &e.kod, &e.pl, &e.en)
         }
-        BladAkcji::Wewnetrzny => {
-            (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
-        }
+        BladAkcji::Wewnetrzny => (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response(),
     }
 }
 
@@ -6338,9 +6191,15 @@ fn plan_brak_instalacji() -> Value {
     m.insert("pobranie_tekst".to_owned(), Value::String(String::new()));
     m.insert("pobranie_tekst_en".to_owned(), Value::String(String::new()));
     m.insert("zdanie".to_owned(), Value::String(BLEDY_BRAK_INSTALACJI_PL.to_owned()));
-    m.insert("zdanie_en".to_owned(), Value::String(BLEDY_BRAK_INSTALACJI_EN.to_owned()));
+    m.insert(
+        "zdanie_en".to_owned(),
+        Value::String(BLEDY_BRAK_INSTALACJI_EN.to_owned()),
+    );
     m.insert("powod".to_owned(), Value::String(BLEDY_BRAK_INSTALACJI_PL.to_owned()));
-    m.insert("powod_en".to_owned(), Value::String(BLEDY_BRAK_INSTALACJI_EN.to_owned()));
+    m.insert(
+        "powod_en".to_owned(),
+        Value::String(BLEDY_BRAK_INSTALACJI_EN.to_owned()),
+    );
     m.insert("zainstalowany".to_owned(), Value::Bool(false));
     Value::Object(m)
 }
@@ -6371,10 +6230,7 @@ fn plan_do_bufora(p: &Value) -> Value {
         Value::Bool(p.get("mozliwy").is_some_and(prawdziwa)),
     );
     m.insert("dostepne".to_owned(), Value::Bool(true));
-    m.insert(
-        "sprzet".to_owned(),
-        p.get("sprzet").cloned().unwrap_or(Value::Null),
-    );
+    m.insert("sprzet".to_owned(), p.get("sprzet").cloned().unwrap_or(Value::Null));
     m.insert(
         "backend".to_owned(),
         Value::String(
@@ -6384,17 +6240,10 @@ fn plan_do_bufora(p: &Value) -> Value {
                 .unwrap_or_default(),
         ),
     );
-    m.insert(
-        "model".to_owned(),
-        p.get("model").cloned().unwrap_or(Value::Null),
-    );
+    m.insert("model".to_owned(), p.get("model").cloned().unwrap_or(Value::Null));
     m.insert(
         "pobranie_bajty".to_owned(),
-        Value::from(
-            p.get("pobranie_bajty")
-                .and_then(int_pythona)
-                .unwrap_or(0),
-        ),
+        Value::from(p.get("pobranie_bajty").and_then(int_pythona).unwrap_or(0)),
     );
     m.insert(
         "pobranie_tekst".to_owned(),
@@ -6462,10 +6311,7 @@ async fn lokalne_stan(State(stan): State<Arc<Stan>>, headers: HeaderMap) -> Resp
     let mut m = Map::new();
     m.insert("serwery".to_owned(), Value::Array(lista));
     m.insert("dostepne".to_owned(), Value::Bool(stan.dostepne));
-    m.insert(
-        "podlaczony".to_owned(),
-        Value::String(podlaczony_z_ustawienia(&d)),
-    );
+    m.insert("podlaczony".to_owned(), Value::String(podlaczony_z_ustawienia(&d)));
     crate::odpowiedz_json(200, &Value::Object(m))
 }
 
@@ -6481,11 +6327,7 @@ async fn lokalne_podlacz(State(stan): State<Arc<Stan>>, req: Request) -> Respons
     }
 }
 
-async fn lokalne_plan(
-    State(stan): State<Arc<Stan>>,
-    headers: HeaderMap,
-    RawQuery(query): RawQuery,
-) -> Response {
+async fn lokalne_plan(State(stan): State<Arc<Stan>>, headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
     if let Some(odmowa) = crate::odmowa_odczytu(&headers) {
         return odmowa;
     }
@@ -6515,11 +6357,7 @@ async fn lokalne_plan(
             } else {
                 let app = stan.app.clone().unwrap_or_default();
                 let u = uklad_instalacji();
-                match tokio::task::spawn_blocking(move || {
-                    plan_instalacji(&app, None, "", u.as_ref())
-                })
-                .await
-                {
+                match tokio::task::spawn_blocking(move || plan_instalacji(&app, None, "", u.as_ref())).await {
                     Ok(Ok(p)) => plan_do_bufora(&p),
                     Ok(Err(typ)) => plan_z_bledu(&typ),
                     Err(_) => plan_z_bledu("RuntimeError"),
@@ -6531,11 +6369,7 @@ async fn lokalne_plan(
         }
     };
     let trwa = inst_stan.get("trwa").is_some_and(prawdziwa);
-    let lista_serwerow = if trwa {
-        Vec::new()
-    } else {
-        serwery(&stan, false).await
-    };
+    let lista_serwerow = if trwa { Vec::new() } else { serwery(&stan, false).await };
     let ust = if trwa {
         Value::Object(Map::new())
     } else {
@@ -6548,24 +6382,14 @@ async fn lokalne_plan(
         Value::Object(m) => m,
         _ => Map::new(),
     };
-    wynik.insert(
-        "dziala".to_owned(),
-        Value::Bool(!lista_serwerow.is_empty()),
-    );
+    wynik.insert("dziala".to_owned(), Value::Bool(!lista_serwerow.is_empty()));
     wynik.insert("serwery".to_owned(), Value::Array(lista_serwerow));
-    wynik.insert(
-        "podlaczony".to_owned(),
-        Value::String(podlaczony_z_ustawienia(&ust)),
-    );
+    wynik.insert("podlaczony".to_owned(), Value::String(podlaczony_z_ustawienia(&ust)));
     wynik.insert("instalacja".to_owned(), inst_stan);
     crate::odpowiedz_json(200, &Value::Object(wynik))
 }
 
-async fn lokalne_hf(
-    State(stan): State<Arc<Stan>>,
-    headers: HeaderMap,
-    RawQuery(query): RawQuery,
-) -> Response {
+async fn lokalne_hf(State(stan): State<Arc<Stan>>, headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
     if let Some(odmowa) = crate::odmowa_odczytu(&headers) {
         return odmowa;
     }
@@ -6590,11 +6414,7 @@ async fn lokalne_hf(
     let spec = match parsuj_link_hf(link) {
         Ok(s) => s,
         Err(e) => {
-            let status = if e.kod == "hf_blad_polaczenia" {
-                503
-            } else {
-                422
-            };
+            let status = if e.kod == "hf_blad_polaczenia" { 503 } else { 422 };
             return crate::blad(status, &e.kod, &e.pl, &e.en);
         }
     };
@@ -6612,11 +6432,7 @@ async fn lokalne_hf(
     match sprawdz_hf_async(&stan.http, &spec, sprzet).await {
         Ok(v) => crate::odpowiedz_json(200, &v),
         Err(e) => {
-            let status = if e.kod == "hf_blad_polaczenia" {
-                503
-            } else {
-                422
-            };
+            let status = if e.kod == "hf_blad_polaczenia" { 503 } else { 422 };
             crate::blad(status, &e.kod, &e.pl, &e.en)
         }
     }
@@ -6652,7 +6468,10 @@ async fn lokalne_zainstaluj(State(stan): State<Arc<Stan>>, req: Request) -> Resp
         nowy.insert("trwa".to_owned(), Value::Bool(true));
         nowy.insert("etap".to_owned(), Value::String("start".to_owned()));
         nowy.insert("opis".to_owned(), Value::String("Przygotowuję instalację…".to_owned()));
-        nowy.insert("opis_en".to_owned(), Value::String("Preparing installation…".to_owned()));
+        nowy.insert(
+            "opis_en".to_owned(),
+            Value::String("Preparing installation…".to_owned()),
+        );
         nowy.insert("procent".to_owned(), Value::from(0));
         nowy.insert("pobrano".to_owned(), Value::from(0));
         nowy.insert("razem".to_owned(), Value::from(0));

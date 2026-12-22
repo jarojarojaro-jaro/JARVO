@@ -35,7 +35,7 @@ której używa Rust. Dzięki temu porównuje nawet numer wersji w nagłówkach p
 
 ```sh
 tmp=$(mktemp -d)
-git archive c69cbc2b hq/plugin/'*.py' tests/test_silnik_rozmow.py tests/test_raporty.py tests/test_os_floty.py tests/test_os_floty_odwolaj.py tests/test_aplikacje_agentow.py | tar x -C "$tmp"
+git archive c69cbc2b hq/plugin/'*.py' komputer/zgoda_karty.py tests/test_silnik_rozmow.py tests/test_raporty.py tests/test_os_floty.py tests/test_os_floty_odwolaj.py tests/test_aplikacje_agentow.py | tar x -C "$tmp"
 bash tests/porownanie_panelu/http.sh "$tmp" rust/target/debug/jarvo-panel
 ```
 

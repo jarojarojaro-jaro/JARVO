@@ -33,8 +33,8 @@ use jarvo_rdzen::przenosne::{self, Kodowanie};
 use jarvo_rdzen::system;
 use regex::Regex;
 use rusqlite::types::{Value as SqlValue, ValueRef};
-use rusqlite::{params_from_iter, Connection, OptionalExtension};
-use serde_json::{json, Map, Value};
+use rusqlite::{Connection, OptionalExtension, params_from_iter};
+use serde_json::{Map, Value, json};
 use tokio::task::JoinHandle;
 
 use crate::rejestr::Rejestr;
@@ -106,10 +106,7 @@ fn wartosc_f64_or0(v: Option<&Value>) -> f64 {
 
 fn wartosc_i64(v: Option<&Value>) -> i64 {
     match v {
-        Some(Value::Number(n)) => n
-            .as_i64()
-            .or_else(|| n.as_f64().map(|f| f.trunc() as i64))
-            .unwrap_or(0),
+        Some(Value::Number(n)) => n.as_i64().or_else(|| n.as_f64().map(|f| f.trunc() as i64)).unwrap_or(0),
         Some(Value::Bool(b)) => i64::from(*b),
         Some(Value::String(s)) => s.trim().parse::<i64>().unwrap_or(0),
         _ => 0,
@@ -600,9 +597,7 @@ fn platforma_z_holdera(holder: &str) -> String {
 }
 
 fn dzierzawy_profilu_conn(conn: &Connection, teraz: f64) -> Result<Vec<Dzierzawa>, BladObs> {
-    let mut stmt = conn.prepare(
-        "SELECT conversation_id, holder FROM session_turn_leases WHERE expires_at > ?",
-    )?;
+    let mut stmt = conn.prepare("SELECT conversation_id, holder FROM session_turn_leases WHERE expires_at > ?")?;
     let mut rows = stmt.query([teraz])?;
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
@@ -661,10 +656,7 @@ fn stan_sesji_conn(conn: &Connection, sesje: &[String]) -> Result<StanSesji, Bla
         let skompaktowane: i64 = row.get(1)?;
         Ok((max_id, skompaktowane))
     })?;
-    Ok(StanSesji {
-        max_id,
-        skompaktowane,
-    })
+    Ok(StanSesji { max_id, skompaktowane })
 }
 
 fn meta_json(raw: &Value) -> Option<Map<String, Value>> {
@@ -763,9 +755,7 @@ fn json_prawda(raw: &Value) -> bool {
 
 fn display_order_klucz(v: &Value) -> Option<i64> {
     match v {
-        Value::Number(n) => n
-            .as_i64()
-            .or_else(|| n.as_f64().map(|f| f.trunc() as i64)),
+        Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f.trunc() as i64)),
         Value::String(s) => s.trim().parse::<i64>().ok(),
         Value::Bool(b) => Some(i64::from(*b)),
         _ => None,
@@ -841,7 +831,7 @@ fn wiadomosci_po_conn(conn: &Connection, sesje: &[String], po_id: i64) -> Result
         let display_order = wartosc_sql(row.get_ref(6)?)?;
         let meta = meta_json(&display_metadata).unwrap_or_default();
         let rodzaj = rodzaj_wiersza(&role, &display_kind, Some(&meta)).unwrap_or_default();
-        if role == "assistant" && (rodzaj != "" && rodzaj != "failed_turn" || json_prawda(&tool_calls)) {
+        if role == "assistant" && (!rodzaj.is_empty() && rodzaj != "failed_turn" || json_prawda(&tool_calls)) {
             continue;
         }
         if role == "user" && !rodzaj.is_empty() {
@@ -930,10 +920,7 @@ fn zlec_przebieg(
         payload.insert("tekst".to_owned(), Value::String(t.to_owned()));
         payload.insert("wprost".to_owned(), Value::Bool(false));
         payload.insert("obrazy".to_owned(), Value::Array(Vec::new()));
-        pola.insert(
-            "payload_sha".to_owned(),
-            Value::String(hq_kontekst::payload_sha(t, 0)),
-        );
+        pola.insert("payload_sha".to_owned(), Value::String(hq_kontekst::payload_sha(t, 0)));
     }
     let zaplecze = db
         .watek(db.polaczenie(), watek_id)
@@ -946,9 +933,7 @@ fn zlec_przebieg(
     pola.insert("watek_id".to_owned(), Value::String(watek_id.to_owned()));
     pola.insert(
         "wpis_id".to_owned(),
-        wpis_id
-            .map(|s| Value::String(s.to_owned()))
-            .unwrap_or(Value::Null),
+        wpis_id.map(|s| Value::String(s.to_owned())).unwrap_or(Value::Null),
     );
     pola.insert("agent".to_owned(), Value::String(agent.to_owned()));
     pola.insert("rola".to_owned(), Value::String(rola.to_owned()));
@@ -958,10 +943,7 @@ fn zlec_przebieg(
         "lancuch_id".to_owned(),
         lancuch.map(Value::String).unwrap_or(Value::Null),
     );
-    pola.insert(
-        "lancuch_zrodlo".to_owned(),
-        Value::String(lancuch_zrodlo.to_owned()),
-    );
+    pola.insert("lancuch_zrodlo".to_owned(), Value::String(lancuch_zrodlo.to_owned()));
     pola.insert("autor".to_owned(), Value::Null);
     pola.insert("payload".to_owned(), Value::Object(payload));
     pola.insert("nadzorowany".to_owned(), Value::Bool(false));
@@ -995,9 +977,7 @@ fn domyslny_stan_aktualizacji() -> Map<String, Value> {
 fn int_python(v: &Value) -> Option<i64> {
     match v {
         Value::Bool(b) => Some(i64::from(*b)),
-        Value::Number(n) => n
-            .as_i64()
-            .or_else(|| n.as_f64().map(|f| f.trunc() as i64)),
+        Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f.trunc() as i64)),
         Value::String(s) => s.trim().parse::<i64>().ok(),
         _ => None,
     }
@@ -1460,10 +1440,7 @@ impl Obserwator {
         if !online {
             let mut rada = Map::new();
             rada.insert("komunikat".to_owned(), Value::String(RADA_POMOCNIKA_PL.to_owned()));
-            rada.insert(
-                "komunikat_en".to_owned(),
-                Value::String(RADA_POMOCNIKA_EN.to_owned()),
-            );
+            rada.insert("komunikat_en".to_owned(), Value::String(RADA_POMOCNIKA_EN.to_owned()));
             rada.insert(
                 "polecenie".to_owned(),
                 Value::String(RADA_POMOCNIKA_POLECENIE.to_owned()),
@@ -1488,11 +1465,7 @@ impl Obserwator {
             if !self.dziala() {
                 break;
             }
-            let sen = if self.wewn.rej.aktywne_liczba() > 0 {
-                0.5
-            } else {
-                1.0
-            };
+            let sen = if self.wewn.rej.aktywne_liczba() > 0 { 0.5 } else { 1.0 };
             tokio::time::sleep(Duration::from_secs_f64(sen)).await;
         }
     }
@@ -1500,7 +1473,7 @@ impl Obserwator {
     async fn cykl(&self) -> Result<(), BladObs> {
         let db = self.wewn.rej.db().map_err(BladObs::from)?;
         let teraz = zegar();
-        let zmienione_profile = self.profile(&db).await?;
+        let zmienione_profile = self.profile().await?;
         for (nazwa, typ) in [("agenci", "agenci.zmiana"), ("aktualizacja", "aktualizacja")] {
             let s = if nazwa == "agenci" {
                 syg_pliku(&self.wewn.pliki.agenci)
@@ -1535,21 +1508,21 @@ impl Obserwator {
             let st = self.zablokuj_stan();
             st.budzenia_blad_do
         };
-        if teraz >= blad_do {
-            if let Err(e) = self.budzenia_kanbana(&db, teraz).await {
-                if e.catchable_budzenia() {
-                    self.wewn.bledy.fetch_add(1, Ordering::SeqCst);
-                    {
-                        let mut st = self.zablokuj_stan();
-                        st.budzenia_blad_do = teraz + BUDZENIA_PO_BLEDZIE_S;
-                    }
-                    self.log(&format!(
-                        "jarvo-hq: budzenia kanbana, ponowię odczyt za {:.0} s: {}",
-                        BUDZENIA_PO_BLEDZIE_S, e.nazwa
-                    ));
-                } else {
-                    return Err(e);
+        if teraz >= blad_do
+            && let Err(e) = self.budzenia_kanbana(&db, teraz).await
+        {
+            if e.catchable_budzenia() {
+                self.wewn.bledy.fetch_add(1, Ordering::SeqCst);
+                {
+                    let mut st = self.zablokuj_stan();
+                    st.budzenia_blad_do = teraz + BUDZENIA_PO_BLEDZIE_S;
                 }
+                self.log(&format!(
+                    "jarvo-hq: budzenia kanbana, ponowię odczyt za {:.0} s: {}",
+                    BUDZENIA_PO_BLEDZIE_S, e.nazwa
+                ));
+            } else {
+                return Err(e);
             }
         }
         self.podagenci(&db, teraz)?;
@@ -1563,9 +1536,7 @@ impl Obserwator {
         }
         let nowe = {
             let mut st = self.zablokuj_stan();
-            if teraz - st.przypinanie_at >= PRZYPINANIE_S
-                && st.porzadki.as_ref().is_none_or(|h| h.is_finished())
-            {
+            if teraz - st.przypinanie_at >= PRZYPINANIE_S && st.porzadki.as_ref().is_none_or(|h| h.is_finished()) {
                 st.przypinanie_at = teraz;
                 true
             } else {
@@ -1598,10 +1569,7 @@ impl Obserwator {
         .await;
         if let Err(e) = wynik {
             self.wewn.bledy.fetch_add(1, Ordering::SeqCst);
-            self.log(&format!(
-                "jarvo-hq: obserwator, przypinanie i sprzątanie: {}",
-                e.nazwa
-            ));
+            self.log(&format!("jarvo-hq: obserwator, przypinanie i sprzątanie: {}", e.nazwa));
         }
     }
 
@@ -1614,9 +1582,7 @@ impl Obserwator {
                 return Ok(());
             }
         }
-        let lista = db
-            .sesje_czlonkow(db.polaczenie(), None, false)
-            .map_err(BladObs::from)?;
+        let lista = db.sesje_czlonkow(db.polaczenie(), None, false).map_err(BladObs::from)?;
         let mut nasze: HashSet<(String, String)> = HashSet::new();
         let mut grupy: Vec<GrupaSesji> = Vec::new();
         for s in &lista {
@@ -1685,10 +1651,8 @@ impl Obserwator {
             let db2 = db.clone();
             let agent2 = agent.clone();
             let czlonkowie = grupa.czlonkowie.clone();
-            let wynik = tokio::task::spawn_blocking(move || {
-                obs.czlonkowie_profilu_blok(&db2, &agent2, &czlonkowie)
-            })
-            .await;
+            let wynik =
+                tokio::task::spawn_blocking(move || obs.czlonkowie_profilu_blok(&db2, &agent2, &czlonkowie)).await;
             match wynik {
                 Ok(Ok(())) => {}
                 Ok(Err(e)) => return Err(e),
@@ -1797,16 +1761,7 @@ impl Obserwator {
                 continue;
             }
             let wynik = crate::rejestr::z_k(|k| {
-                db.ustaw_sesje(
-                    k,
-                    wid,
-                    agent,
-                    &dziecko,
-                    rola,
-                    "kompresja",
-                    Some(rodzic.as_str()),
-                    false,
-                )
+                db.ustaw_sesje(k, wid, agent, &dziecko, rola, "kompresja", Some(rodzic.as_str()), false)
             });
             match wynik {
                 Ok(_) => {}
@@ -1851,19 +1806,12 @@ impl Obserwator {
                 (String::new(), String::new()),
             );
             if !self.nasza_tura(db, wid, agent, rola, &tresc, &rodzaj)? {
-                let nowe = self.czytnik_sonda(
-                    agent,
-                    conn,
-                    |c| wiadomosci_po_conn(c, rodowod, odczyt),
-                    Vec::new(),
-                );
+                let nowe = self.czytnik_sonda(agent, conn, |c| wiadomosci_po_conn(c, rodowod, odczyt), Vec::new());
                 let wiadomosci = self.wiadomosci(&nowe);
                 self.nowe_wiersze(db, wid, agent, rola, &tresc, wiadomosci)?;
             }
-            let _ = crate::rejestr::z_k(|k| {
-                db.zmien_czlonek(k, wid, agent, rola, None, Some(st.max_id), 0)
-            })
-            .map_err(BladObs::from)?;
+            let _ = crate::rejestr::z_k(|k| db.zmien_czlonka(k, wid, agent, rola, None, Some(st.max_id), 0))
+                .map_err(BladObs::from)?;
         }
         if let Some(poprzedni) = poprzedni
             && st.skompaktowane != poprzedni.skompaktowane
@@ -1892,9 +1840,7 @@ impl Obserwator {
         if tresc.is_empty() {
             return Ok(true);
         }
-        let przebiegi = db
-            .przebiegi_watku(db.polaczenie(), wid, false)
-            .map_err(BladObs::from)?;
+        let przebiegi = db.przebiegi_watku(db.polaczenie(), wid, false).map_err(BladObs::from)?;
         let pasujace: Vec<&Map<String, Value>> = przebiegi
             .iter()
             .filter(|p| {
@@ -1950,20 +1896,15 @@ impl Obserwator {
         tresc: &str,
         wiadomosci: i64,
     ) -> Result<(), BladObs> {
-        self.wewn.rej.hub().nadaj(
-            "watek.os",
-            json!({"watek_id": wid, "agent": agent}),
-            Some(wid),
-        );
+        self.wewn
+            .rej
+            .hub()
+            .nadaj("watek.os", json!({"watek_id": wid, "agent": agent}), Some(wid));
         if rola == "nadzor" || wiadomosci <= 0 {
             return Ok(());
         }
         let b = hq_budzenia::parsuj(tresc);
-        let r = if b.is_none() {
-            hq_budzenia::rutyna(tresc)
-        } else {
-            None
-        };
+        let r = if b.is_none() { hq_budzenia::rutyna(tresc) } else { None };
         let nazwy = self.wewn.czytnik.agenci_nazwy_wyswietlane()?;
         let podglad = if let Some(b) = &b {
             let wykonawca = nazwy
@@ -1972,30 +1913,18 @@ impl Obserwator {
                 .unwrap_or_else(|| b.wykonawca.clone());
             format!("Karta „{}” · {} · {}", b.tytul, wykonawca, b.status_pl)
         } else if let Some(r) = &r {
-            let nazwa = nazwy
-                .get(agent)
-                .map(tekst_pythona)
-                .unwrap_or_else(|| agent.to_owned());
+            let nazwa = nazwy.get(agent).map(tekst_pythona).unwrap_or_else(|| agent.to_owned());
             let tekst = system::py_split(&r.tekst).collect::<Vec<_>>().join(" ");
-            format!(
-                "{nazwa} · {}: {}",
-                r.nazwa,
-                tekst.chars().take(120).collect::<String>()
-            )
+            format!("{nazwa} · {}: {}", r.nazwa, tekst.chars().take(120).collect::<String>())
         } else {
-            let nazwa = nazwy
-                .get(agent)
-                .map(tekst_pythona)
-                .unwrap_or_else(|| agent.to_owned());
+            let nazwa = nazwy.get(agent).map(tekst_pythona).unwrap_or_else(|| agent.to_owned());
             format!("{nazwa}: wiadomość spoza aplikacji")
         };
         let otwarty = self.wewn.rej.hub().subskrybowane_watki().contains(wid);
         let plus = if otwarty { 0 } else { wiadomosci };
         let at = zegar();
-        let w = crate::rejestr::z_k(|k| {
-            db.aktywnosc(k, wid, at, Some(podglad), plus, None, None)
-        })
-        .map_err(BladObs::from)?;
+        let w = crate::rejestr::z_k(|k| db.aktywnosc(k, wid, at, Some(podglad), plus, None, None))
+            .map_err(BladObs::from)?;
         if let Some(w) = w {
             let mut wybor = Map::new();
             for k in [
@@ -2018,20 +1947,12 @@ impl Obserwator {
             }
             let mut dane = Map::new();
             dane.insert("watek".to_owned(), Value::Object(wybor));
-            self.wewn
-                .rej
-                .hub()
-                .nadaj("watek.zmiana", Value::Object(dane), None);
+            self.wewn.rej.hub().nadaj("watek.zmiana", Value::Object(dane), None);
         }
         Ok(())
     }
 
-    fn notka_kompresji(
-        &self,
-        db: &Arc<Rozmowy<BazaSqlite>>,
-        wid: &str,
-        agent: &str,
-    ) -> Result<(), BladObs> {
+    fn notka_kompresji(&self, db: &Arc<Rozmowy<BazaSqlite>>, wid: &str, agent: &str) -> Result<(), BladObs> {
         let mut dane = Map::new();
         dane.insert("typ".to_owned(), Value::String("kompresja".to_owned()));
         dane.insert("agent".to_owned(), Value::String(agent.to_owned()));
@@ -2135,20 +2056,13 @@ impl Obserwator {
                 st.dzierzawy = obce;
             }
         }
-        let aktywne = db
-            .przebiegi_aktywne(db.polaczenie())
-            .map_err(BladObs::from)?;
+        let aktywne = db.przebiegi_aktywne(db.polaczenie()).map_err(BladObs::from)?;
         let przebiegi: Vec<hq_prace::Przebieg> = aktywne
             .into_iter()
             .filter(|p| {
                 matches!(
                     pole_tekst(p, "stan").as_str(),
-                    "wysylanie"
-                        | "przyjety"
-                        | "pracuje"
-                        | "czeka_na_ture"
-                        | "czeka_na_zgode"
-                        | "zatrzymywanie"
+                    "wysylanie" | "przyjety" | "pracuje" | "czeka_na_ture" | "czeka_na_zgode" | "zatrzymywanie"
                 )
             })
             .map(|p| hq_prace::Przebieg {
@@ -2160,14 +2074,9 @@ impl Obserwator {
             let st = self.zablokuj_stan();
             (st.karty.clone(), st.dzierzawy.clone())
         };
-        let stan = hq_prace::praca(
-            &przebiegi,
-            &karty,
-            &dzierzawy,
-            &nazwy,
-            Some(Value::from(teraz)),
-            || Value::Null,
-        );
+        let stan = hq_prace::praca(&przebiegi, &karty, &dzierzawy, &nazwy, Some(Value::from(teraz)), || {
+            Value::Null
+        });
         let dane = stan_pracy_value(&stan);
         let klucz = (stan.aktywne, stan.opis.clone());
         let zapisz = {
@@ -2193,8 +2102,7 @@ impl Obserwator {
                 self.log(&format!("jarvo-hq: praca.json: {}", b.nazwa));
             }
         }
-        self.aktualizacja_po_pracy(db, teraz, stan.aktywne as i64)
-            .await?;
+        self.aktualizacja_po_pracy(db, teraz, stan.aktywne as i64).await?;
         Ok(())
     }
 
@@ -2257,10 +2165,7 @@ impl Obserwator {
     }
 
     // ------------------------------------------------------------------------------------------- budzenia kanbana
-    fn wczytaj_kursory_kanbana(
-        &self,
-        db: &Arc<Rozmowy<BazaSqlite>>,
-    ) -> Result<HashMap<String, i64>, BladObs> {
+    fn wczytaj_kursory_kanbana(&self, db: &Arc<Rozmowy<BazaSqlite>>) -> Result<HashMap<String, i64>, BladObs> {
         let surowe = db
             .meta(db.polaczenie(), BUDZENIA_KANBANA_META, None)
             .map_err(BladObs::from)?;
@@ -2304,9 +2209,7 @@ impl Obserwator {
         chat_id: &str,
     ) -> Result<Option<(String, String, String)>, BladObs> {
         if !agent.is_empty()
-            && let Some((watek, rola)) = db
-                .watek_sesji(db.polaczenie(), agent, chat_id)
-                .map_err(BladObs::from)?
+            && let Some((watek, rola)) = db.watek_sesji(db.polaczenie(), agent, chat_id).map_err(BladObs::from)?
         {
             return Ok(Some((watek, agent.to_owned(), rola)));
         }
@@ -2336,11 +2239,7 @@ impl Obserwator {
         Ok(None)
     }
 
-    async fn budzenia_kanbana(
-        &self,
-        db: &Arc<Rozmowy<BazaSqlite>>,
-        teraz: f64,
-    ) -> Result<(), BladObs> {
+    async fn budzenia_kanbana(&self, db: &Arc<Rozmowy<BazaSqlite>>, teraz: f64) -> Result<(), BladObs> {
         let s = syg_pliku(&self.wewn.pliki.kanban);
         {
             let mut st = self.zablokuj_stan();
@@ -2371,24 +2270,20 @@ impl Obserwator {
                 ponow_at = teraz + 30.0;
                 continue;
             };
-            let watek = db
-                .watek(db.polaczenie(), &wid)
-                .map_err(BladObs::from)?;
+            let watek = db.watek(db.polaczenie(), &wid).map_err(BladObs::from)?;
             let kursor = (BUDZENIA_KANBANA_META.to_owned(), b.klucz.clone(), numer);
             kursory.insert(b.klucz.clone(), numer);
             let usuniety = watek
                 .as_ref()
                 .is_none_or(|w| prawdziwa(w.get("usuniety_at").unwrap_or(&Value::Null)));
             if usuniety {
-                crate::rejestr::z_k(|k| {
-                    db.pomin_budzenie(k, BUDZENIA_KANBANA_META, &b.klucz, numer)
-                })
-                .map_err(BladObs::from)?;
+                crate::rejestr::z_k(|k| db.pomin_budzenie(k, BUDZENIA_KANBANA_META, &b.klucz, numer))
+                    .map_err(BladObs::from)?;
                 continue;
             }
             let lancuch_id = format!("kanban:default:{}:{}", b.task_id, b.kursor);
             let p = zlec_przebieg(
-                &**db,
+                db,
                 &wid,
                 None,
                 &agent,
@@ -2452,10 +2347,11 @@ impl Obserwator {
             didy.dedup();
             for did in didy {
                 let cel = (agent.clone(), did.clone());
-                if {
+                let res = {
                     let st = self.zablokuj_stan();
                     st.obudzone.contains(&cel)
-                } {
+                };
+                if res {
                     continue;
                 }
                 let katalog = self
@@ -2482,10 +2378,7 @@ impl Obserwator {
                         && pole_tekst(q, "id").as_str() != p_id.as_str()
                         && wartosc_f64_or0(q.get("utworzony_at")) >= d.mtime
                         && pole_tekst(q, "zrodlo").as_str() != "system"
-                        && !matches!(
-                            pole_tekst(q, "stan").as_str(),
-                            "blad" | "przerwane" | "zgubione"
-                        )
+                        && !matches!(pole_tekst(q, "stan").as_str(), "blad" | "przerwane" | "zgubione")
                 });
                 if juz {
                     {
@@ -2495,10 +2388,7 @@ impl Obserwator {
                     continue;
                 }
                 let tekst = if d.przerwana {
-                    format!(
-                        "Podagenci przerwani restartem: {} z {} skończonych",
-                        d.gotowe, d.razem
-                    )
+                    format!("Podagenci przerwani restartem: {} z {} skończonych", d.gotowe, d.razem)
                 } else {
                     format!("Podagenci skończyli: {} z {}", d.gotowe, d.razem)
                 };
@@ -2512,7 +2402,7 @@ impl Obserwator {
                 dane.insert("typ".to_owned(), Value::String("podagenci".to_owned()));
                 dane.insert("agent".to_owned(), Value::String(agent.clone()));
                 dane.insert("delegacja".to_owned(), Value::String(did.clone()));
-                let wynik = transakcja(&**db, |k| {
+                let wynik = transakcja(db, |k| {
                     let w = db.dodaj_wpis(
                         k,
                         &wid,
@@ -2530,12 +2420,9 @@ impl Obserwator {
                     let powtorzony = w.get("powtorzony").is_some_and(prawdziwa);
                     let mut nowe = Vec::new();
                     if !powtorzony {
-                        let wpis_id = w
-                            .get("id")
-                            .map(hq_rozmowy::tekst_z_value)
-                            .unwrap_or_default();
+                        let wpis_id = w.get("id").map(hq_rozmowy::tekst_z_value).unwrap_or_default();
                         let p = zlec_przebieg(
-                            &**db,
+                            db,
                             &wid,
                             Some(wpis_id.as_str()),
                             &agent,
@@ -2566,9 +2453,7 @@ impl Obserwator {
                     Some(wid.as_str()),
                 );
                 self.wewn.rej.oglos_zlecenia(&wid, &nowe);
-                self.log(&format!(
-                    "jarvo-hq: podagenci {did} skończyli: budzę {agent} w {wid}"
-                ));
+                self.log(&format!("jarvo-hq: podagenci {did} skończyli: budzę {agent} w {wid}"));
             }
         }
         Ok(())
@@ -2598,17 +2483,14 @@ impl Obserwator {
             .meta(db.polaczenie(), "sprzatanie_at", Some("0".to_owned()))
             .map_err(BladObs::from)?;
         let ostatnie = match meta {
-            Some(s) if !s.is_empty() => s
-                .parse::<f64>()
-                .map_err(|_| BladObs::new("ValueError"))?,
+            Some(s) if !s.is_empty() => s.parse::<f64>().map_err(|_| BladObs::new("ValueError"))?,
             _ => 0.0,
         };
         if teraz - ostatnie < SPRZATANIE_S {
             return Ok(());
         }
         let teraz_repr = repr_float(teraz);
-        crate::rejestr::z_k(|k| db.ustaw_meta(k, "sprzatanie_at", &teraz_repr))
-            .map_err(BladObs::from)?;
+        crate::rejestr::z_k(|k| db.ustaw_meta(k, "sprzatanie_at", &teraz_repr)).map_err(BladObs::from)?;
         let wynik = crate::rejestr::z_k(|k| db.sprzataj(k)).map_err(BladObs::from)?;
         let do_odpiecia = wynik
             .get("do_odpiecia")
@@ -2619,38 +2501,19 @@ impl Obserwator {
             let agent = tekst_wartosci(s.get("agent"));
             let sid = tekst_wartosci(s.get("sesja_id"));
             let pola = json!({"pinned": false});
-            match self
-                .wewn
-                .rej
-                .brama()
-                .zmien_sesje(&agent, &sid, &pola)
-                .await
-            {
+            match self.wewn.rej.brama().zmien_sesje(&agent, &sid, &pola).await {
                 Ok(_) => {
-                    if let Err(e) =
-                        crate::rejestr::z_k(|k| db.ustaw_przypieta(k, &agent, &sid, false))
-                    {
-                        self.log(&format!(
-                            "jarvo-hq: odpięcie sesji {agent}: {}",
-                            BladObs::from(e).nazwa
-                        ));
+                    if let Err(e) = crate::rejestr::z_k(|k| db.ustaw_przypieta(k, &agent, &sid, false)) {
+                        self.log(&format!("jarvo-hq: odpięcie sesji {agent}: {}", BladObs::from(e).nazwa));
                     }
                 }
                 Err(_) => self.log(&format!("jarvo-hq: odpięcie sesji {agent}: BladBramy")),
             }
         }
-        let usuniete = wynik
-            .get("usuniete")
-            .and_then(Value::as_array)
-            .map_or(0, |a| a.len());
-        let zerowane = wynik
-            .get("payload_wyzerowane")
-            .and_then(Value::as_i64)
-            .unwrap_or(0);
+        let usuniete = wynik.get("usuniete").and_then(Value::as_array).map_or(0, |a| a.len());
+        let zerowane = wynik.get("payload_wyzerowane").and_then(Value::as_i64).unwrap_or(0);
         if usuniete > 0 || zerowane > 0 {
-            self.log(&format!(
-                "jarvo-hq: sprzątanie: wątki {usuniete}, treści {zerowane}"
-            ));
+            self.log(&format!("jarvo-hq: sprzątanie: wątki {usuniete}, treści {zerowane}"));
         }
         Ok(())
     }

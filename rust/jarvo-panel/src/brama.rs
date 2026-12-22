@@ -97,11 +97,13 @@ impl fmt::Display for BladBramy {
 
 impl std::error::Error for BladBramy {}
 
+type CzytajKlucz = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
 /// Wspólny klient HTTP i SSE bramy Hermesa. Klucz profilu pochodzi z callbacku po stronie Hermesa.
 #[derive(Clone)]
 pub(crate) struct Brama {
     api_base: String,
-    czytaj_klucz: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>,
+    czytaj_klucz: CzytajKlucz,
     http: Arc<RwLock<Option<reqwest::Client>>>,
 }
 
@@ -166,7 +168,7 @@ impl Brama {
             }),
         )
     }
-    pub(crate) fn nowa(api_base: String, czytaj_klucz: Arc<dyn Fn(&str) -> Option<String> + Send + Sync>) -> Self {
+    pub(crate) fn nowa(api_base: String, czytaj_klucz: CzytajKlucz) -> Self {
         let http = reqwest::Client::builder()
             .use_rustls_tls()
             .no_proxy()

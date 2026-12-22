@@ -14,6 +14,11 @@ from urllib.parse import quote
 def dolacz(archiwum, router, home, silnik, hub, m):
     import aplikacja
     import glos
+    import limity
+    import lokalne
+    m.lokalne = lokalne
+    import mozg
+    m.mozg = mozg
     import podpowiedzi
     import prace
     import raporty
@@ -56,7 +61,9 @@ def dolacz(archiwum, router, home, silnik, hub, m):
                            decyzje=lambda: hq_core.decisions(hq_core.read_board(home / 'kanban.db', time.time())),
                            glos=glos.Glos(stan / 'glos'), rutyny=rutyny, agenci_wlasni=aplikacja.AgenciWlasni(),
                            raporty=licznik.licznik, dostep=lambda: siec.dostep(siec.Sciezki(home / 'jarvo')),
-                           aplikacje=aplikacje.lista)
+                           aplikacje=aplikacje.lista, lokalne=lokalne.Lokalne(), mozg={'home': home,
+                           'flota': lambda: json.loads((plugin / 'fleet.json').read_text())})
+    limity.dolacz(router, limity=limity.Limity(flota=lambda: limity.z_floty(home / 'profiles/jarvo', aplikacja.dostawca)))
 
 
 def przygotuj(archiwum, home):
@@ -127,7 +134,8 @@ def seria(c, p, home):
     for tekst in ('', ' ', 'a' * 301, 'Wpis żółć'):
         c.post(p + '/aplikacje/jarvo-gra/akcje/szybko', json={'tekst': tekst})
     c.get(p + '/aplikacje/jarvo-gra/dane/gra')
-    for url in ('/app', '/podpowiedzi', '/podpowiedzi?miejsce=inne', '/app/agenci', '/update'):
+    for url in ('/app', '/podpowiedzi', '/podpowiedzi?miejsce=inne', '/app/agenci', '/update', '/app/klucz',
+                '/omp/logowania/brak', '/app/lokalne/hf', '/limity'):
         c.get(p + url)
         c.get(p + url, headers={'sec-fetch-site': 'cross-site'})
     for url, dane in [('/app/poznanie', {'imie': '   '}), ('/app/poznanie', {'imie': 'Łukasz', 'cele': ['Firma']}),
@@ -138,3 +146,13 @@ def seria(c, p, home):
         for tekst in (b'[]', b'{', b'{}', b'\xf0\x9f'):
             c.post(p + url, content=tekst, headers={'Content-Type': 'application/json'})
     c.get(p + '/app')
+    for url in ('/app/klucz', '/app/mozg/cli', '/omp/klucze', '/omp/logowania', '/omp/logowania/brak/kod',
+                '/rozmowy/zly/odmowa-platnosci', '/rozmowy/zly/zgoda-platnosci'):
+        for tekst in (b'{}', b'null', b'{', b'\xf0\x9f'):
+            c.post(p + url, content=tekst, headers={'Content-Type': 'application/json'})
+    c.delete(p + '/omp/logowania/brak')
+    for url in ('/app/lokalne', '/app/lokalne/plan', '/app/lokalne/hf?link=niepoprawny'):
+        c.get(p + url, headers={'sec-fetch-site': 'cross-site'})
+    for url in ('/app/lokalne', '/app/lokalne/zainstaluj'):
+        for tekst in (b'{', b'null', b'\xf0\x9f'):
+            c.post(p + url, content=tekst, headers={'Content-Type': 'application/json'})

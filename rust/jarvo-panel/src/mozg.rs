@@ -106,12 +106,10 @@ const OAUTH_ZNANI: [&str; 7] = [
     "spotify",
 ];
 
-static ID_RUTYNY_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?m)^\s*-\s*id:\s*["']?([A-Za-z0-9_.-]+)"#).expect("wzór id rutyny")
-});
-static BEZ_TOKENU_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\d{5,16}:[A-Za-z0-9_-]{30,64}").expect("wzór tokenu w komunikacie")
-});
+static ID_RUTYNY_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(?m)^\s*-\s*id:\s*["']?([A-Za-z0-9_.-]+)"#).expect("wzór id rutyny"));
+static BEZ_TOKENU_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\d{5,16}:[A-Za-z0-9_-]{30,64}").expect("wzór tokenu w komunikacie"));
 static BRAMA_OK_AT: Mutex<Option<f64>> = Mutex::new(None);
 static HISTORIA_CACHE: Mutex<Option<(f64, bool)>> = Mutex::new(None);
 
@@ -288,11 +286,7 @@ async fn klucz(State(stan): State<Stan>, request: Request) -> Response {
             let Some(v) = d.as_object().and_then(|m| m.get("nazwa")) else {
                 return blad_wewnetrzny();
             };
-            if prawdziwa(v) {
-                tekst_pythona(v)
-            } else {
-                String::new()
-            }
+            if prawdziwa(v) { tekst_pythona(v) } else { String::new() }
         }
         None => String::new(),
     };
@@ -502,9 +496,9 @@ fn zbuduj_klucz_dostawcy(stan: &Stan) -> Result<Value, ()> {
     Ok(Value::Object(out))
 }
 
-/// Brak modułu Hermesa albo pomocnik bez nowej operacji: jak ImportError w `mozg.py`.
+/// Brak modułu Hermesa: jak ImportError w `mozg.py`.
 fn brak_hermesa(blad: &str) -> bool {
-    matches!(blad, "ModuleNotFoundError" | "ImportError" | "ValueError")
+    matches!(blad, "ModuleNotFoundError" | "ImportError")
 }
 
 fn katalog(stan: &Stan) -> Result<Vec<Value>, ()> {
@@ -566,8 +560,7 @@ fn zapas() -> Vec<Value> {
 }
 
 fn czytaj_flote(sciezka: &Path) -> Result<Value, BladOperacji> {
-    let tekst = przenosne::czytaj_tekst(sciezka, Kodowanie::Utf8, 1)
-        .map_err(|_| BladOperacji::Wewnetrzny)?;
+    let tekst = przenosne::czytaj_tekst(sciezka, Kodowanie::Utf8, 1).map_err(|_| BladOperacji::Wewnetrzny)?;
     serde_json::from_str::<Value>(&tekst).map_err(|_| BladOperacji::Wewnetrzny)
 }
 
@@ -736,9 +729,7 @@ fn przygotuj_klucz(
 fn konto_url(id: &str) -> Option<&'static str> {
     match id {
         "openrouter" => Some("https://openrouter.ai/api/v1/key"),
-        "commandcode" | "commandcode-anthropic" => {
-            Some("https://api.commandcode.ai/alpha/billing/credits")
-        }
+        "commandcode" | "commandcode-anthropic" => Some("https://api.commandcode.ai/alpha/billing/credits"),
         "copilot" => Some("https://api.github.com/user"),
         _ => None,
     }
@@ -747,11 +738,7 @@ fn konto_url(id: &str) -> Option<&'static str> {
 fn sprawdzenie_klucza(d: &Value, klucz: &str) -> Result<Sprawdzenie, ()> {
     let obj = d.as_object().ok_or(())?;
     let id = obj.get("id").and_then(Value::as_str).ok_or(())?;
-    let mut url = obj
-        .get("modele_url")
-        .and_then(Value::as_str)
-        .ok_or(())?
-        .to_owned();
+    let mut url = obj.get("modele_url").and_then(Value::as_str).ok_or(())?.to_owned();
     let mut naglowki: Vec<(String, String)> = Vec::new();
     if id == "anthropic" {
         url = "https://api.anthropic.com/v1/models".to_owned();
@@ -825,16 +812,13 @@ fn finalizuj_klucz(k: &KluczDoZapisu) -> Result<WynikPodlaczenia, BladOperacji> 
     let modele = modele_flota(&k.flota).map_err(|()| BladOperacji::Wewnetrzny)?;
     let zestawy = zestawy_flota(modele).map_err(|()| BladOperacji::Wewnetrzny)?;
     let z_floty = zestawy.is_some_and(|m| m.contains_key(id.as_str()));
-    let ten_sam = modele
-        .and_then(|m| m.get("domyslny"))
-        .is_some_and(|v| v == &id_val);
+    let ten_sam = modele.and_then(|m| m.get("domyslny")).is_some_and(|v| v == &id_val);
     let profile = (|| -> Result<Vec<String>, BladOperacji> {
         let zmienna = match obj.get("zmienna") {
             Some(Value::String(s)) => s.as_str(),
             _ => return Err(BladOperacji::Mozg("zapis")),
         };
-        ustaw_zmienna(&k.home.join(".env"), zmienna, &k.klucz, true)
-            .map_err(|()| BladOperacji::Mozg("zapis"))?;
+        ustaw_zmienna(&k.home.join(".env"), zmienna, &k.klucz, true).map_err(|()| BladOperacji::Mozg("zapis"))?;
         let nadpisz: HashSet<String> = if zmienna.is_empty() {
             HashSet::new()
         } else {
@@ -861,12 +845,11 @@ fn finalizuj_klucz(k: &KluczDoZapisu) -> Result<WynikPodlaczenia, BladOperacji> 
         }
         Ok(profile)
     })()?;
-    let nazwa = k
-        .d
-        .as_object()
-        .and_then(|m| m.get("nazwa"))
-        .cloned()
-        .ok_or(BladOperacji::Wewnetrzny)?;
+    let nazwa =
+        k.d.as_object()
+            .and_then(|m| m.get("nazwa"))
+            .cloned()
+            .ok_or(BladOperacji::Wewnetrzny)?;
     Ok(WynikPodlaczenia {
         dostawca: id_val,
         nazwa,
@@ -874,11 +857,7 @@ fn finalizuj_klucz(k: &KluczDoZapisu) -> Result<WynikPodlaczenia, BladOperacji> 
     })
 }
 
-fn podlacz_cli_operacja(
-    stan: &Stan,
-    pid: &str,
-    narzedzia: &[Value],
-) -> Result<WynikPodlaczenia, BladOperacji> {
+fn podlacz_cli_operacja(stan: &Stan, pid: &str, narzedzia: &[Value]) -> Result<WynikPodlaczenia, BladOperacji> {
     let flota = czytaj_flote(stan.fleet.as_path())?;
     let d = if pasuje_id(pid) {
         let mut znaleziony = None;
@@ -903,8 +882,7 @@ fn podlacz_cli_operacja(
     let mut zapytanie = Map::new();
     zapytanie.insert("id".to_owned(), Value::String(pid.to_owned()));
     zapytanie.insert("domyslny".to_owned(), Value::String(pid.to_owned()));
-    let zestaw = zestaw_dla(&flota, &Value::Object(zapytanie))
-        .map_err(|()| BladOperacji::Wewnetrzny)?;
+    let zestaw = zestaw_dla(&flota, &Value::Object(zapytanie)).map_err(|()| BladOperacji::Wewnetrzny)?;
     let modele = modele_flota(&flota).map_err(|()| BladOperacji::Wewnetrzny)?;
     let zestawy = zestawy_flota(modele).map_err(|()| BladOperacji::Wewnetrzny)?;
     let z_floty = zestawy.is_some_and(|m| m.contains_key(pid));
@@ -1031,12 +1009,9 @@ fn sprawdz_cli(pid: &str) -> Option<Value> {
 }
 
 fn sprawdz_narzedzia() -> Result<Vec<Value>, ()> {
-    match crate::hermes::wywolaj("mozg_proby_narzedzi", json!({})) {
-        Ok(Value::Array(a)) => Ok(a),
-        Ok(_) => Err(()),
-        Err(e) if brak_hermesa(&e) => Ok(Vec::new()),
-        Err(_) => Err(()),
-    }
+    let mut lista = pobierz_narzedzia()?;
+    lista.retain(|n| n.get("id").and_then(Value::as_str).and_then(sprawdz_cli).is_some());
+    Ok(lista)
 }
 
 fn uruchom_proby_narzedzi(stan: &Stan, wymus: bool) {
@@ -1072,10 +1047,7 @@ fn uruchom_proby_narzedzi(stan: &Stan, wymus: bool) {
 
 fn proby_w_tle(stan: Stan) {
     loop {
-        let lista = match sprawdz_narzedzia() {
-            Ok(v) => Some(v),
-            Err(()) => None,
-        };
+        let lista = sprawdz_narzedzia().ok();
         let teraz = Instant::now();
         let mut st = stan.narzedzia.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(lista) = lista {
@@ -1110,21 +1082,15 @@ fn linia_przypisania(linia: &str) -> Option<(&str, &str)> {
         }
         let nazwa = &rest[..koniec];
         let reszta = &rest[koniec..];
-        let idx = reszta
-            .find(|c: char| !system::py_isspace(c))
-            .unwrap_or(reszta.len());
+        let idx = reszta.find(|c: char| !system::py_isspace(c)).unwrap_or(reszta.len());
         let reszta = &reszta[idx..];
         let wartosc = reszta.strip_prefix('=')?;
         Some((nazwa, wartosc))
     }
-    let idx = linia
-        .find(|c: char| !system::py_isspace(c))
-        .unwrap_or(linia.len());
+    let idx = linia.find(|c: char| !system::py_isspace(c)).unwrap_or(linia.len());
     let rest = &linia[idx..];
     if let Some(after) = rest.strip_prefix("export") {
-        let ws = after
-            .find(|c: char| !system::py_isspace(c))
-            .unwrap_or(after.len());
+        let ws = after.find(|c: char| !system::py_isspace(c)).unwrap_or(after.len());
         if ws > 0
             && let Some(wynik) = sprobuj(&after[ws..])
         {
@@ -1155,10 +1121,7 @@ fn parse_block(text: &str) -> (Vec<String>, Vec<String>) {
 fn assignments(lines: &[String]) -> Vec<(String, String, String)> {
     let mut out: Vec<(String, String, String)> = Vec::new();
     for line in lines {
-        if line
-            .trim_start_matches(system::py_isspace)
-            .starts_with('#')
-        {
+        if line.trim_start_matches(system::py_isspace).starts_with('#') {
             continue;
         }
         if let Some((name, value)) = linia_przypisania(line) {
@@ -1220,7 +1183,7 @@ fn shareable_names() -> Result<(Option<HashSet<String>>, HashSet<String>), ()> {
             Ok((names, blocked))
         }
         Err(e) if brak_hermesa(&e) => Ok((None, blocked)),
-        Err(_) => Err(()),
+        _ => Err(()),
     }
 }
 
@@ -1256,11 +1219,7 @@ fn sync_share_keys(home: &Path, nadpisz: &HashSet<String>) -> Result<(), ()> {
     };
     let profiles = lista_profili(home);
     for prof in profiles {
-        let name = prof
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned();
+        let name = prof.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let last = match state.get(name.as_str()) {
             None => Map::new(),
             Some(Value::Object(m)) => m.clone(),
@@ -1371,11 +1330,7 @@ fn zamien_z_ponowieniami(zrodlo: &Path, cel: &Path) -> Result<(), ()> {
     for proba in 0..10 {
         match przenosne::zamien(zrodlo, cel) {
             Ok(()) => return Ok(()),
-            Err(e)
-                if przenosne::WINDOWS
-                    && e.kind() == std::io::ErrorKind::PermissionDenied
-                    && proba < 9 =>
-            {
+            Err(e) if przenosne::WINDOWS && e.kind() == std::io::ErrorKind::PermissionDenied && proba < 9 => {
                 std::thread::sleep(Duration::from_millis(100));
             }
             Err(_) => return Err(()),
@@ -1522,7 +1477,7 @@ fn ustaw_profil(
     };
     let puste = tekst.trim().is_empty()
         || ftekst::linie(&tekst).iter().all(|l| {
-            let t = system::py_strip(*l);
+            let t = system::py_strip(l);
             t.is_empty() || t.starts_with('#')
         });
     let wartosc = if puste {
@@ -1631,9 +1586,7 @@ fn przelacz(
     let zapasowy = zapasowe
         .and_then(|m| m.get(dostawca))
         .and_then(Value::as_object)
-        .filter(|m| {
-            m.get("provider").is_some_and(prawdziwa) && m.get("model").is_some_and(prawdziwa)
-        });
+        .filter(|m| m.get("provider").is_some_and(prawdziwa) && m.get("model").is_some_and(prawdziwa));
     let flota_obj = flota.as_object().ok_or(BladPrzelaczenia::Inny)?;
     let agents: Vec<&Map<String, Value>> = match flota_obj.get("agents") {
         None => Vec::new(),
@@ -1673,16 +1626,8 @@ fn przelacz(
             zmienione.push(nazwa);
         }
     }
-    if ustaw_profil(
-        &home.join("config.yaml"),
-        dostawca,
-        &zv,
-        Some("fast"),
-        None,
-        None,
-        true,
-    )
-    .map_err(|()| BladPrzelaczenia::Inny)?
+    if ustaw_profil(&home.join("config.yaml"), dostawca, &zv, Some("fast"), None, None, true)
+        .map_err(|()| BladPrzelaczenia::Inny)?
     {
         zmienione.push("default".to_owned());
     }
@@ -1703,12 +1648,7 @@ fn nad_z_buildu(path: &Path) -> Option<Value> {
     }
 }
 
-fn zapisz_wybor(
-    stan: &Path,
-    dostawca: &str,
-    build_json: Option<&Path>,
-    zestaw: Option<&Value>,
-) -> Result<(), ()> {
+fn zapisz_wybor(stan: &Path, dostawca: &str, build_json: Option<&Path>, zestaw: Option<&Value>) -> Result<(), ()> {
     let nad = build_json.and_then(nad_z_buildu);
     let mut wybor = Map::new();
     wybor.insert("dostawca".to_owned(), Value::String(dostawca.to_owned()));
@@ -1762,10 +1702,7 @@ fn status_hermesa(profil: &Path, dostawca: &str) -> Option<StatusHermesa> {
         || mapa.get("logged_in").is_some_and(prawdziwa)
         || mapa.get("configured").is_some_and(prawdziwa);
     let zmienne: Vec<String> = match mapa.get("zmienne") {
-        Some(Value::Array(a)) => a
-            .iter()
-            .filter_map(|x| x.as_str().map(str::to_owned))
-            .collect(),
+        Some(Value::Array(a)) => a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect(),
         Some(Value::String(s)) => s.chars().map(|c| c.to_string()).collect(),
         _ => Vec::new(),
     };
@@ -1863,10 +1800,7 @@ fn yaml_repr(v: &Yaml) -> String {
         }
         Yaml::Number(_) => yaml_str_or_empty(v),
         Yaml::String(s) => system::repr_napisu(s),
-        Yaml::Sequence(a) => format!(
-            "[{}]",
-            a.iter().map(yaml_repr).collect::<Vec<_>>().join(", ")
-        ),
+        Yaml::Sequence(a) => format!("[{}]", a.iter().map(yaml_repr).collect::<Vec<_>>().join(", ")),
         Yaml::Mapping(m) => format!(
             "{{{}}}",
             m.iter()
@@ -1879,11 +1813,7 @@ fn yaml_repr(v: &Yaml) -> String {
 }
 
 fn zmienna_obecna(profil: &Path, nazwy: &[String]) -> bool {
-    let nazwy: Vec<&str> = nazwy
-        .iter()
-        .filter(|n| !n.is_empty())
-        .map(|n| n.as_str())
-        .collect();
+    let nazwy: Vec<&str> = nazwy.iter().filter(|n| !n.is_empty()).map(|n| n.as_str()).collect();
     for n in &nazwy {
         if let Ok(v) = std::env::var(*n)
             && !system::py_strip(&v).is_empty()
@@ -1924,13 +1854,9 @@ fn dostawca_profilu(profil: &Path) -> (String, String) {
     if !matches!(m, Yaml::Mapping(_)) {
         return (String::new(), String::new());
     }
-    let provider = yaml_get(m, "provider")
-        .map(yaml_str_or_empty)
-        .unwrap_or_default();
+    let provider = yaml_get(m, "provider").map(yaml_str_or_empty).unwrap_or_default();
     let provider = system::py_strip(&provider).to_lowercase();
-    let base_url = yaml_get(m, "base_url")
-        .map(yaml_str_or_empty)
-        .unwrap_or_default();
+    let base_url = yaml_get(m, "base_url").map(yaml_str_or_empty).unwrap_or_default();
     let base_url = system::py_strip(&base_url).to_owned();
     (provider, base_url)
 }
@@ -2057,13 +1983,7 @@ fn profil_wlasciciela(sciezka: &Path) -> bool {
     };
     let tekst: String = tekst.chars().take(20_000).collect();
     let imie_raw = pole(&tekst, "Imię / jak się zwracać").unwrap_or_default();
-    let imie_czesc = imie_raw
-        .split(',')
-        .next()
-        .unwrap_or("")
-        .split('(')
-        .next()
-        .unwrap_or("");
+    let imie_czesc = imie_raw.split(',').next().unwrap_or("").split('(').next().unwrap_or("");
     !czysty(imie_czesc, IMIE_MAKS).is_empty()
 }
 
@@ -2085,7 +2005,7 @@ fn historia(home: &Path, pierwsza: &Path) -> bool {
     let teraz = czas_teraz();
     {
         let cache = HISTORIA_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        let stan_cache = (*cache).clone();
+        let stan_cache = *cache;
         if let Some((t, wynik)) = stan_cache
             && (wynik || teraz - t < HISTORIA_CACHE_S)
         {
@@ -2098,8 +2018,7 @@ fn historia(home: &Path, pierwsza: &Path) -> bool {
     let Ok(db) = crate::rozmowy::baza(home) else {
         return false;
     };
-    let Ok(n) = db.watki_z_odpowiedzia(db.polaczenie(), teraz - HISTORIA_DNI * 86400.0, HISTORIA_WATKI)
-    else {
+    let Ok(n) = db.watki_z_odpowiedzia(db.polaczenie(), teraz - HISTORIA_DNI * 86400.0, HISTORIA_WATKI) else {
         return false;
     };
     let wynik = n >= HISTORIA_WATKI;
@@ -2121,7 +2040,7 @@ fn wiek_bramy(home: &Path, teraz: f64) -> Option<f64> {
         .collect();
     let slowa = split_whitespace_py(&tekst);
     for s in slowa.iter().rev() {
-        let Some(t) = fjson::parsuj::<f64>(*s) else {
+        let Some(t) = fjson::parsuj::<f64>(s) else {
             continue;
         };
         return Some((teraz - t).max(0.0));
@@ -2163,8 +2082,7 @@ fn stan_bramy_wstaje(home: &Path, teraz: f64) -> bool {
     ) {
         return true;
     }
-    d.get("desired_state").and_then(Value::as_str) == Some("running")
-        && (-5.0..BRAMA_MLODA_S).contains(&wiek)
+    d.get("desired_state").and_then(Value::as_str) == Some("running") && (-5.0..BRAMA_MLODA_S).contains(&wiek)
 }
 
 fn zdrowie_bramy(api_base: &str) -> bool {
@@ -2175,8 +2093,7 @@ fn zdrowie_bramy(api_base: &str) -> bool {
     match url.scheme() {
         "http" => http_status_200(&url, Duration::from_millis(1500)),
         "https" => {
-            let Ok(klient) = jarvo_rdzen::fundament::siec::Klient::z_limitem(Duration::from_millis(1500))
-            else {
+            let Ok(klient) = jarvo_rdzen::fundament::siec::Klient::z_limitem(Duration::from_millis(1500)) else {
                 return false;
             };
             match klient.odpowiedz(&adres, "jarvo-panel", &[], 0) {
@@ -2264,10 +2181,7 @@ fn http_status_200(url: &url::Url, timeout: Duration) -> bool {
     }
     let mut czesci = linia.split_whitespace();
     let _wersja = czesci.next();
-    matches!(
-        czesci.next().and_then(|s| s.parse::<u16>().ok()),
-        Some(200)
-    )
+    matches!(czesci.next().and_then(|s| s.parse::<u16>().ok()), Some(200))
 }
 
 fn brama_stan(home: &Path, api_base: &str) -> String {
@@ -2391,10 +2305,7 @@ fn stan_rutyn(u: &sciezki::Uklad, app: &Path) -> Result<Vec<WpisRutyny>, ()> {
             Value::Array(lista) => {
                 for j in lista {
                     if let Value::Object(m) = j {
-                        let id = m
-                            .get("id")
-                            .map(tekst_pythona)
-                            .unwrap_or_else(|| "None".to_owned());
+                        let id = m.get("id").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
                         zadania.insert(id, m.clone());
                     }
                 }
@@ -2452,10 +2363,7 @@ fn uruchom_hermes_cron(argv: &[String], env: &[(String, String)], cwd: &Path) ->
         return (1, String::new());
     }
     let mut cmd = Command::new(&argv[0]);
-    cmd.args(&argv[1..])
-        .env_clear()
-        .current_dir(cwd)
-        .stdin(Stdio::null());
+    cmd.args(&argv[1..]).env_clear().current_dir(cwd).stdin(Stdio::null());
     for (k, v) in env {
         cmd.env(k, v);
     }
@@ -2570,7 +2478,12 @@ fn przelacz_rutyny(u: &sciezki::Uklad, app: &Path) -> Result<Option<Value>, ()> 
             "{}\n",
             fjson::dumps(&Value::Object(stan.clone()), false, false, Some(1))
         );
-        zapisz_atomowo(&u.jarvo_dane().join("state").join("rutyny.json"), tekst.as_bytes(), 0o600, 20)?;
+        zapisz_atomowo(
+            &u.jarvo_dane().join("state").join("rutyny.json"),
+            tekst.as_bytes(),
+            0o600,
+            20,
+        )?;
     }
     Ok(Some(Value::Object(stan)))
 }
@@ -2579,9 +2492,7 @@ fn wlacz_po_mozgu() -> Result<Option<Value>, ()> {
     let Some(repo) = env_niepuste("JARVO_REPO").map(|s| PathBuf::from(s.as_str())) else {
         return Ok(None);
     };
-    if env_niepuste("JARVO_ROOT").is_none()
-        || !repo.join("jarvo").join("wiedza_cli.py").is_file()
-    {
+    if env_niepuste("JARVO_ROOT").is_none() || !repo.join("jarvo").join("wiedza_cli.py").is_file() {
         return Ok(None);
     }
     let u = uklad_instalacji()?;
@@ -2596,9 +2507,7 @@ fn rutyny_dzialaja() -> bool {
     let Some(repo) = env_niepuste("JARVO_REPO").map(|s| PathBuf::from(s.as_str())) else {
         return false;
     };
-    if env_niepuste("JARVO_ROOT").is_none()
-        || !repo.join("jarvo").join("wiedza_cli.py").is_file()
-    {
+    if env_niepuste("JARVO_ROOT").is_none() || !repo.join("jarvo").join("wiedza_cli.py").is_file() {
         return false;
     }
     let Ok(u) = uklad_instalacji() else {
@@ -2613,16 +2522,8 @@ fn rutyny_dzialaja() -> bool {
 
 fn gotowosc_calosc(stan: &Stan) -> Value {
     let profil = stan.home.join("profiles").join("jarvo");
-    let user_md = stan
-        .jarvo_dir
-        .join("knowledge")
-        .join("user")
-        .join("USER.md");
-    let pierwsza = stan
-        .home
-        .join("jarvo")
-        .join("state")
-        .join("pierwsza-sesja.json");
+    let user_md = stan.jarvo_dir.join("knowledge").join("user").join("USER.md");
+    let pierwsza = stan.home.join("jarvo").join("state").join("pierwsza-sesja.json");
     let wlasciciel = profil_wlasciciela(&user_md);
     let model = stan_modelu(&profil);
     let brama = brama_stan(stan.home.as_path(), stan.api_base.as_str());
@@ -2734,11 +2635,10 @@ fn parsuj_json(bajty: &[u8]) -> Option<Value> {
             None
         };
         if let Some(token) = token {
-            let przed_ok =
-                i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
+            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
             let koniec = i + token.len();
-            let po_ok = koniec >= b.len()
-                || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
+            let po_ok =
+                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
             if przed_ok && po_ok {
                 out.push_str("{\"\\u0000jarvo_niefinit\":true}");
                 i = koniec;
@@ -2752,11 +2652,8 @@ fn parsuj_json(bajty: &[u8]) -> Option<Value> {
 }
 
 fn czy_niefinit(v: &Value) -> bool {
-    v.as_object().is_some_and(|m| {
-        m.len() == 1
-            && m.get("\u{0}jarvo_niefinit")
-                .is_some_and(|x| x.as_bool() == Some(true))
-    })
+    v.as_object()
+        .is_some_and(|m| m.len() == 1 && m.get("\u{0}jarvo_niefinit").is_some_and(|x| x.as_bool() == Some(true)))
 }
 
 async fn czytaj_cialo(naglowki: &HeaderMap, cialo: Body, maks: usize) -> Result<Value, Response> {

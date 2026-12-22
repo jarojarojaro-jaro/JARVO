@@ -905,11 +905,7 @@ fn wybor_modelu(d: &Dostawca, m: &str) -> Map<String, Value> {
 
 type WynikZnajdzModelu = (Option<MapaWartosci>, Vec<MapaWartosci>);
 
-fn znajdz_model(
-    dostawcy: &[Dostawca],
-    cel: &str,
-    dostawca: &str,
-) -> WynikZnajdzModelu {
+fn znajdz_model(dostawcy: &[Dostawca], cel: &str, dostawca: &str) -> WynikZnajdzModelu {
     let mut c = system::py_strip(cel).to_lowercase();
     let mut wiersze: Vec<&Dostawca> = dostawcy
         .iter()

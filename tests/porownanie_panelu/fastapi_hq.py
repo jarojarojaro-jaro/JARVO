@@ -18,6 +18,8 @@ import brama
 import budzenia
 import kontekst
 import komendy
+import klucze_omp
+import omp_sesje
 import obserwator
 import scalanie
 import wzmianki
@@ -39,6 +41,7 @@ stan = home / 'jarvo/state'
 flota = agenci.Agenci(home / 'plugins/jarvo-hq/dashboard/fleet.json', stan / 'agenci.json')
 czytanie = czytnik.Czytnik(home / 'profiles', flota.nazwy)
 moduly = SimpleNamespace(hq_core=hq_core, ochrona=ochrona, przebiegi=przebiegi, silnik=silnik, karty=karty)
+moduly.brama, moduly.omp_sesje = brama, omp_sesje
 hub = strumien.Hub()
 if len(sys.argv) > 2:
     hub.epoka = sys.argv[2]  # Dokładnie ten sam losowy identyfikator startu co w drugiej instalacji.
@@ -54,7 +57,8 @@ db = rozmowy.Rozmowy(stan / 'rozmowy.db')
 serwis = rozmowcy.Serwis(db=db, agenci=flota, hub=hub, dane=home)
 moduly.rozmowy, moduly.scalanie, moduly.budzenia = rozmowy, scalanie, budzenia
 moduly.obserwator, moduly.wzmianki, moduly.kontekst = obserwator, wzmianki, kontekst
-rej = przebiegi.Rejestr(db, None, hub, czytnik=czytanie, agenci=flota, kontekst=kontekst, scalanie=scalanie,
+bramka = brama.KlientBramy(os.environ['JARVO_HQ_API_BASE'], brama.Klucze(home))
+rej = przebiegi.Rejestr(db, bramka, hub, czytnik=czytanie, agenci=flota, kontekst=kontekst, scalanie=scalanie,
                          budzenia=budzenia, cialo=brama.cialo, cialo_sha=brama.cialo_sha, blad_bramy=brama.BladBramy,
                          utajnij=ochrona.utajnij, etykieta=hq_core.tool_label)
 sil = SimpleNamespace(home=home, agenci=flota, czytnik=czytanie, db=db, rozmowcy=serwis, rejestr=rej, wykonaj=lambda coro: coro)
@@ -63,7 +67,9 @@ trasy_rozmow.dolacz(router, m=moduly, silnik=lambda: sil, hub=hub, agenci=flota,
 raporty.dolacz(router, archiwum=raporty.Archiwum(home, stan / 'raporty.db', utajnij=ochrona.utajnij), hub=hub)
 os_floty.dolacz(router, plik=stan / 'os-floty.db')
 komendy.dolacz(router, m=moduly, trasy=trasy_rozmow, silnik=lambda: sil, agenci=flota, hub=hub)
+klucze_omp.dolacz(router, trasy=trasy_rozmow, omp=omp_sesje, dane=home, utajnij=ochrona.utajnij)
 sil.limit = int(os.environ['JARVO_HQ_MAX_PRZEBIEGOW'])
+sil.brama = bramka
 sil.wykonaj_fn = asyncio.to_thread
 zasoby.dolacz(Path(sys.argv[1]), router, home, sil, hub, moduly)
 app = FastAPI()

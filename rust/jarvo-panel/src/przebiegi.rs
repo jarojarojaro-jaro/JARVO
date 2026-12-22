@@ -776,51 +776,47 @@ fn przygotuj_dopisz(stan: &Stan, pid: &str, body: &DopiszBody, podpis: Option<&s
             .to_owned();
         let lancuch_id = p.get("lancuch_id").and_then(Value::as_str).unwrap_or("").to_owned();
         let adresaci = [Value::String(agent.clone())];
-        let wynik_tx = z_tx_akcji(
-            db,
-            k,
-            |k| -> Result<WynikDopisu, BladAkcji> {
-                let w = db.dodaj_wpis(
-                    k,
-                    &wid,
-                    "wlasciciel",
-                    &body.tekst,
-                    &body.tekst,
-                    &adresaci,
-                    tryb,
-                    &[],
-                    &[],
-                    &dane,
-                    body.klucz.as_deref(),
-                    None,
-                )?;
-                if w.get("powtorzony").is_some_and(prawdziwa) {
-                    return Err(BladAkcji::Http(crate::blad(
-                        409,
-                        "klucz_zajety",
-                        KLUCZ_ZAJETY_WPIS_PL,
-                        KLUCZ_ZAJETY_WPIS_EN,
-                    )));
-                }
-                let w_id = w.get("id").cloned().unwrap_or(Value::Null);
-                let w_at = w
-                    .get("utworzony_at")
-                    .and_then(Value::as_f64)
-                    .unwrap_or_else(czas_systemowy);
-                let zlecenie = ZlecenieDopisu {
-                    wid: &wid,
-                    wpis_id: &w_id,
-                    agent: &agent,
-                    prosba: &body.tekst,
-                    rola: &rola,
-                    lancuch_id: &lancuch_id,
-                };
-                let q = zlec_dopis(db, k, &zlecenie)?;
-                db.aktywnosc(k, &wid, w_at, Some(format!("Ty: {}", body.tekst)), 0, None, None)?;
-                db.przeczytane(k, &wid, w_at)?;
-                Ok((w, q))
-            },
-        );
+        let wynik_tx = z_tx_akcji(db, k, |k| -> Result<WynikDopisu, BladAkcji> {
+            let w = db.dodaj_wpis(
+                k,
+                &wid,
+                "wlasciciel",
+                &body.tekst,
+                &body.tekst,
+                &adresaci,
+                tryb,
+                &[],
+                &[],
+                &dane,
+                body.klucz.as_deref(),
+                None,
+            )?;
+            if w.get("powtorzony").is_some_and(prawdziwa) {
+                return Err(BladAkcji::Http(crate::blad(
+                    409,
+                    "klucz_zajety",
+                    KLUCZ_ZAJETY_WPIS_PL,
+                    KLUCZ_ZAJETY_WPIS_EN,
+                )));
+            }
+            let w_id = w.get("id").cloned().unwrap_or(Value::Null);
+            let w_at = w
+                .get("utworzony_at")
+                .and_then(Value::as_f64)
+                .unwrap_or_else(czas_systemowy);
+            let zlecenie = ZlecenieDopisu {
+                wid: &wid,
+                wpis_id: &w_id,
+                agent: &agent,
+                prosba: &body.tekst,
+                rola: &rola,
+                lancuch_id: &lancuch_id,
+            };
+            let q = zlec_dopis(db, k, &zlecenie)?;
+            db.aktywnosc(k, &wid, w_at, Some(format!("Ty: {}", body.tekst)), 0, None, None)?;
+            db.przeczytane(k, &wid, w_at)?;
+            Ok((w, q))
+        });
         let (w, q) = match wynik_tx {
             Ok(v) => v,
             Err(BladAkcji::Sqlite(e)) if e.czy_sqlite() => {

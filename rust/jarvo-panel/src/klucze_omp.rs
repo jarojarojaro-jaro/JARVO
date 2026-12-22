@@ -63,11 +63,9 @@ const SUBSKRYPCJE: [(&str, &str, &str); 5] = [
     ("cursor", "Cursor", "konto Cursor"),
 ];
 
-static NIE_ALFANUM: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[^a-z0-9]+").expect("stały wzorzec"));
-static KOD_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b([A-Z0-9]{4,}(?:-[A-Z0-9]{3,})+)\b").expect("stały wzorzec")
-});
+static NIE_ALFANUM: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^a-z0-9]+").expect("stały wzorzec"));
+static KOD_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b([A-Z0-9]{4,}(?:-[A-Z0-9]{3,})+)\b").expect("stały wzorzec"));
 static KLIENT: LazyLock<Result<reqwest::Client, String>> = LazyLock::new(|| {
     reqwest::Client::builder()
         .timeout(Duration::from_secs_f64(CZAS_S))
@@ -113,12 +111,7 @@ fn blad_panelu() -> BladKlucza {
 }
 
 fn blad_brak_sesji() -> BladKlucza {
-    BladKlucza::new(
-        404,
-        "brak_sesji",
-        "Nie ma takiej sesji omp.",
-        "No such omp session.",
-    )
+    BladKlucza::new(404, "brak_sesji", "Nie ma takiej sesji omp.", "No such omp session.")
 }
 
 fn blad_brak_omp() -> BladKlucza {
@@ -131,12 +124,7 @@ fn blad_brak_omp() -> BladKlucza {
 }
 
 fn blad_klucza_odp(e: &BladKlucza) -> Response {
-    crate::blad(
-        e.status,
-        &e.kod,
-        &crate::utajnij(&e.pl),
-        &crate::utajnij(&e.en),
-    )
+    crate::blad(e.status, &e.kod, &crate::utajnij(&e.pl), &crate::utajnij(&e.en))
 }
 
 #[derive(Default)]
@@ -249,10 +237,7 @@ pub(crate) fn router(home: PathBuf, _hub: crate::strumien::Hub) -> Router {
     Router::new()
         .route("/omp/klucze", post(klucz_omp))
         .route("/omp/logowania", get(logowania_lista).post(logowanie_start))
-        .route(
-            "/omp/logowania/{lid}",
-            get(logowanie_stan).delete(logowanie_przerwij),
-        )
+        .route("/omp/logowania/{lid}", get(logowanie_stan).delete(logowanie_przerwij))
         .route("/omp/logowania/{lid}/kod", post(logowanie_kod))
         .with_state(stan)
 }
@@ -302,13 +287,7 @@ fn poprawny_int(s: &str) -> bool {
     let mut jakakolwiek = false;
     while let Some(c) = znaki.next() {
         if c == '_' {
-            if !ostatnia_cyfra
-                || znaki
-                    .peek()
-                    .copied()
-                    .and_then(fjson::wartosc_cyfry)
-                    .is_none()
-            {
+            if !ostatnia_cyfra || znaki.peek().copied().and_then(fjson::wartosc_cyfry).is_none() {
                 return false;
             }
             ostatnia_cyfra = false;
@@ -381,14 +360,10 @@ fn parsuj_json(bajty: &[u8]) -> Option<Value> {
             None
         };
         if let Some(token) = token {
-            let przed_ok = i == 0
-                || matches!(
-                    b[i - 1],
-                    b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':'
-                );
+            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
             let koniec = i + token.len();
-            let po_ok = koniec >= b.len()
-                || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
+            let po_ok =
+                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
             if przed_ok && po_ok {
                 out.push_str("{\"\\u0000jarvo_niefinit\":true}");
                 i = koniec;
@@ -402,11 +377,8 @@ fn parsuj_json(bajty: &[u8]) -> Option<Value> {
 }
 
 fn czy_niefinit(v: &Value) -> bool {
-    v.as_object().is_some_and(|m| {
-        m.len() == 1
-            && m.get(NIEFINIT)
-                .is_some_and(|x| x.as_bool() == Some(true))
-    })
+    v.as_object()
+        .is_some_and(|m| m.len() == 1 && m.get(NIEFINIT).is_some_and(|x| x.as_bool() == Some(true)))
 }
 
 async fn czytaj_cialo<T>(
@@ -573,10 +545,7 @@ fn poprawny_url(url: &str) -> bool {
     {
         return false;
     }
-    if sciezka.is_some_and(|s| {
-        s.chars()
-            .any(|c| c == '?' || c == '#' || system::py_isspace(c))
-    }) {
+    if sciezka.is_some_and(|s| s.chars().any(|c| c == '?' || c == '#' || system::py_isspace(c))) {
         return false;
     }
     true
@@ -618,9 +587,7 @@ fn plan(dostawca: &str, klucz: &str, url: &str, nazwa: &str) -> Result<Plan, Bla
         }
     };
     let dlugosc = klucz.chars().count();
-    if !(8..=512).contains(&dlugosc)
-        || !klucz.bytes().all(|b| (0x21..=0x7e).contains(&b))
-    {
+    if !(8..=512).contains(&dlugosc) || !klucz.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
         return Err(BladKlucza::new(
             422,
             "zly_klucz",
@@ -672,10 +639,7 @@ fn blad_sieci(p: &Plan, typ: &str) -> BladKlucza {
     BladKlucza::new(
         502,
         "siec",
-        format!(
-            "Nie połączyłem się z {} ({typ}). Nic nie zapisałem.",
-            p.nazwa
-        ),
+        format!("Nie połączyłem się z {} ({typ}). Nic nie zapisałem.", p.nazwa),
         format!("Could not reach {} ({typ}). Nothing was saved.", p.nazwa),
     )
 }
@@ -723,23 +687,14 @@ async fn sprawdz(p: &Plan, klucz: &str) -> Result<Value, BladKlucza> {
             return Err(BladKlucza::new(
                 422,
                 "odrzucony",
-                format!(
-                    "{} odrzucił ten klucz ({kod}). Nic nie zapisałem.",
-                    p.nazwa
-                ),
-                format!(
-                    "{} rejected this key ({kod}). Nothing was saved.",
-                    p.nazwa
-                ),
+                format!("{} odrzucił ten klucz ({kod}). Nic nie zapisałem.", p.nazwa),
+                format!("{} rejected this key ({kod}). Nothing was saved.", p.nazwa),
             ));
         }
         return Err(BladKlucza::new(
             502,
             "dostawca",
-            format!(
-                "{} odpowiedział kodem {kod}. Nic nie zapisałem.",
-                p.nazwa
-            ),
+            format!("{} odpowiedział kodem {kod}. Nic nie zapisałem.", p.nazwa),
             format!("{} answered with code {kod}. Nothing was saved.", p.nazwa),
         ));
     }
@@ -760,9 +715,7 @@ async fn sprawdz(p: &Plan, klucz: &str) -> Result<Value, BladKlucza> {
             Err(e) => return Err(blad_sieci(p, nazwa_bledu(&e))),
         }
     }
-    let tresc = tresc
-        .strip_prefix(b"\xef\xbb\xbf")
-        .unwrap_or(tresc.as_slice());
+    let tresc = tresc.strip_prefix(b"\xef\xbb\xbf").unwrap_or(tresc.as_slice());
     let wartosc: Value = if tresc.is_empty() {
         Value::Object(Map::new())
     } else {
@@ -786,10 +739,7 @@ fn katalog_omp() -> Result<PathBuf, ()> {
     }
 }
 
-fn z_zamkiem<T>(
-    plik: &Path,
-    f: impl FnOnce() -> Result<T, BladKlucza>,
-) -> Result<T, BladKlucza> {
+fn z_zamkiem<T>(plik: &Path, f: impl FnOnce() -> Result<T, BladKlucza>) -> Result<T, BladKlucza> {
     let zamek = przenosne::Zamek::new(plik, true);
     let blokada = zamek.zajmij(&mut || Ok(())).map_err(|_| blad_panelu())?;
     let wynik = f();
@@ -861,10 +811,7 @@ fn zapisz_atomowo(cel: &Path, tresc: &str, tryb: u32) -> Result<(), BladKlucza> 
     let Some((sciezka, mut plik)) = tmp else {
         return Err(blad_panelu());
     };
-    if plik.write_all(tresc.as_bytes()).is_err()
-        || plik.flush().is_err()
-        || plik.sync_all().is_err()
-    {
+    if plik.write_all(tresc.as_bytes()).is_err() || plik.flush().is_err() || plik.sync_all().is_err() {
         drop(plik);
         let _ = fs::remove_file(&sciezka);
         return Err(blad_panelu());
@@ -883,8 +830,7 @@ fn zapisz_sejf(konfig: &Path, sesja: &str, p: &Plan, klucz: &str) -> Result<Path
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(&sejf, fs::Permissions::from_mode(0o700))
-            .map_err(|_| blad_panelu())?;
+        fs::set_permissions(&sejf, fs::Permissions::from_mode(0o700)).map_err(|_| blad_panelu())?;
     }
     let plik = sejf.join(format!("{sesja}-{}.env", p.omp));
     let tresc = format!("{}={}\n", p.zmienna, klucz);
@@ -892,17 +838,11 @@ fn zapisz_sejf(konfig: &Path, sesja: &str, p: &Plan, klucz: &str) -> Result<Path
     Ok(plik)
 }
 
-fn dopisz_sekret(
-    konfig: &Path,
-    sesja: &str,
-    zmienna: &str,
-    plik: &Path,
-) -> Result<(), BladKlucza> {
+fn dopisz_sekret(konfig: &Path, sesja: &str, zmienna: &str, plik: &Path) -> Result<(), BladKlucza> {
     let cel = konfig.join("sesje.json");
     let lock = konfig.join(".sesje.json.lock");
     z_zamkiem(&lock, || -> Result<(), BladKlucza> {
-        let tekst = przenosne::czytaj_tekst(&cel, Kodowanie::Utf8, 1)
-            .map_err(|_| blad_panelu())?;
+        let tekst = przenosne::czytaj_tekst(&cel, Kodowanie::Utf8, 1).map_err(|_| blad_panelu())?;
         let surowe: Value = serde_json::from_str(&tekst).map_err(|_| blad_panelu())?;
         let mut mapa = match surowe {
             Value::Object(m) => m,
@@ -931,14 +871,8 @@ fn dopisz_sekret(
         let Some(Value::Object(sekrety)) = panel.get_mut("sekrety") else {
             return Err(blad_panelu());
         };
-        sekrety.insert(
-            zmienna.to_owned(),
-            Value::String(tekst_sciezki(plik)),
-        );
-        let tresc = format!(
-            "{}\n",
-            fjson::dumps(&Value::Object(mapa), false, false, Some(1))
-        );
+        sekrety.insert(zmienna.to_owned(), Value::String(tekst_sciezki(plik)));
+        let tresc = format!("{}\n", fjson::dumps(&Value::Object(mapa), false, false, Some(1)));
         let tryb = tryb_pliku(&cel, 0o600);
         zapisz_atomowo(&cel, &tresc, tryb)
     })
@@ -960,9 +894,7 @@ fn wpisy_omp(jarvo_dir: &Path) -> Result<Vec<(String, Wpis)>, BladKlucza> {
     let mut wynik: Vec<(String, Wpis)> = Vec::new();
     for (k, v) in &mapa {
         let klucz = system::py_strip(k).to_lowercase();
-        let Some(mut w) =
-            hq_omp_sesje::wpis_z(&klucz, v, None, &BrakZaleznosci).map_err(|_| blad_panelu())?
-        else {
+        let Some(mut w) = hq_omp_sesje::wpis_z(&klucz, v, None, &BrakZaleznosci).map_err(|_| blad_panelu())? else {
             continue;
         };
         w.konfig = Some(plik.clone());
@@ -1064,11 +996,7 @@ fn nie_umiem_models_yml() -> BladKlucza {
     )
 }
 
-fn plan_models_yml(
-    tekst: &str,
-    p: &Plan,
-    modele: &[ModelAnthropic],
-) -> Result<Option<String>, BladKlucza> {
+fn plan_models_yml(tekst: &str, p: &Plan, modele: &[ModelAnthropic]) -> Result<Option<String>, BladKlucza> {
     let dane_yaml = if system::py_strip(tekst).is_empty() {
         None
     } else {
@@ -1094,8 +1022,7 @@ fn plan_models_yml(
         .filter(|v| !matches!(*v, Yaml::Null));
     if let Some(jest) = jest {
         let api_ok = yaml_get(jest, "apiKey").is_some_and(|v| yaml_str_eq(v, &p.zmienna));
-        let url_ok = p.url.is_empty()
-            || yaml_get(jest, "baseUrl").is_some_and(|v| yaml_str_eq(v, &p.url));
+        let url_ok = p.url.is_empty() || yaml_get(jest, "baseUrl").is_some_and(|v| yaml_str_eq(v, &p.url));
         if jest.as_mapping().is_some() && api_ok && url_ok {
             return Ok(None);
         }
@@ -1116,10 +1043,10 @@ fn plan_models_yml(
     let gdzie = linie.iter().position(|x| czy_providers_linia(x));
     let mut nowe: Vec<String> = Vec::with_capacity(linie.len() + 8);
     if let Some(i) = gdzie {
-        let dzieci = linie[i + 1..].iter().copied().find(|x| {
-            !system::py_strip(x).is_empty()
-                && !x.trim_start_matches(system::py_isspace).starts_with('#')
-        });
+        let dzieci = linie[i + 1..]
+            .iter()
+            .copied()
+            .find(|x| !system::py_strip(x).is_empty() && !x.trim_start_matches(system::py_isspace).starts_with('#'));
         let wciecie = dzieci
             .map(|x| x.bytes().take_while(|&b| b == b' ').count())
             .filter(|&n| n > 0)
@@ -1149,7 +1076,7 @@ fn plan_models_yml(
         return Err(nie_umiem_models_yml());
     }
     let prov = yaml_get(&spr, "providers");
-    let mapa_prov = match prov.filter(|v| yaml_truthy(*v)) {
+    let mapa_prov = match prov.filter(|v| yaml_truthy(v)) {
         None => None,
         Some(v) => match v.as_mapping() {
             Some(m) => Some(m),
@@ -1244,9 +1171,7 @@ fn modele_omp_okna() -> Vec<(String, i64)> {
 fn okno_modelu(cache: &Arc<Mutex<KatalogOkien>>, id: &str) -> i64 {
     let lista = {
         let mut g = cache.lock().unwrap_or_else(|e| e.into_inner());
-        let trzeba = !g.trwa
-            && g.at
-                .is_none_or(|t| t.elapsed() > Duration::from_secs(KATALOG_CZAS_S));
+        let trzeba = !g.trwa && g.at.is_none_or(|t| t.elapsed() > Duration::from_secs(KATALOG_CZAS_S));
         if trzeba {
             g.trwa = true;
             let kopia = Arc::clone(cache);
@@ -1274,10 +1199,7 @@ fn okno_modelu(cache: &Arc<Mutex<KatalogOkien>>, id: &str) -> i64 {
         }
     }
     for (selector, okno) in &lista {
-        let sel_id = selector
-            .split_once('/')
-            .map(|(_, b)| b)
-            .unwrap_or(selector.as_str());
+        let sel_id = selector.split_once('/').map(|(_, b)| b).unwrap_or(selector.as_str());
         if sel_id == id {
             return *okno;
         }
@@ -1300,10 +1222,7 @@ fn poprawny_id_claude(id: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'.' || *c == b'-')
 }
 
-fn modele_anthropic(
-    odpowiedz: &Value,
-    okna: &Arc<Mutex<KatalogOkien>>,
-) -> Result<Vec<ModelAnthropic>, BladKlucza> {
+fn modele_anthropic(odpowiedz: &Value, okna: &Arc<Mutex<KatalogOkien>>) -> Result<Vec<ModelAnthropic>, BladKlucza> {
     let elementy: Vec<&Value> = match odpowiedz.get("data") {
         None => Vec::new(),
         Some(v) if !fjson::prawdziwa(v) => Vec::new(),
@@ -1369,8 +1288,7 @@ fn zapisz(
             .unwrap_or_else(|| PathBuf::from(".models.yml.jarvo.lock"));
         z_zamkiem(&lock, || -> Result<(PathBuf, Option<String>), BladKlucza> {
             let tekst = if models_yml.is_file() {
-                przenosne::czytaj_tekst(&models_yml, Kodowanie::Utf8, 1)
-                    .map_err(|_| blad_panelu())?
+                przenosne::czytaj_tekst(&models_yml, Kodowanie::Utf8, 1).map_err(|_| blad_panelu())?
             } else {
                 String::new()
             };
@@ -1393,10 +1311,7 @@ fn zapisz(
     dopisz_sekret(konfig, sesja, &p.zmienna, &plik)?;
     let mut wynik = Map::new();
     wynik.insert("dostawca".to_owned(), Value::String(p.dostawca.clone()));
-    wynik.insert(
-        "dostawca_omp".to_owned(),
-        Value::String(p.omp.clone()),
-    );
+    wynik.insert("dostawca_omp".to_owned(), Value::String(p.omp.clone()));
     wynik.insert("zmienna".to_owned(), Value::String(p.zmienna.clone()));
     wynik.insert("models_yml".to_owned(), Value::Bool(yml.is_some()));
     Ok(Value::Object(wynik))
@@ -1409,10 +1324,7 @@ async fn zrob_klucz(stan: &Stan, b: &KluczBody) -> Result<Value, BladKlucza> {
     let szukana = b.sesja.clone();
     let znaleziony = tokio::task::spawn_blocking(move || -> Result<Option<Wpis>, BladKlucza> {
         let lista = wpisy_omp(&jarvo_dir)?;
-        Ok(lista
-            .into_iter()
-            .find(|(k, _)| k == &szukana)
-            .map(|(_, w)| w))
+        Ok(lista.into_iter().find(|(k, _)| k == &szukana).map(|(_, w)| w))
     })
     .await;
     let w = match znaleziony {
@@ -1427,10 +1339,7 @@ async fn zrob_klucz(stan: &Stan, b: &KluczBody) -> Result<Value, BladKlucza> {
     let konfig = stan.jarvo_dir.join("konfig");
     let sesja = w.klucz.clone();
     let okna = Arc::clone(&stan.okna);
-    let wynik = tokio::task::spawn_blocking(move || {
-        zapisz(&konfig, &sesja, &p, &klucz, &odp, &okna)
-    })
-    .await;
+    let wynik = tokio::task::spawn_blocking(move || zapisz(&konfig, &sesja, &p, &klucz, &odp, &okna)).await;
     let wynik = match wynik {
         Ok(Ok(v)) => v,
         Ok(Err(e)) => return Err(e),
@@ -1488,11 +1397,7 @@ fn str_pusty(v: Option<&Value>) -> String {
 }
 
 impl Logowanie {
-    fn nowy(
-        program: &str,
-        dostawca: &str,
-        po_sukcesie: Box<dyn Fn() + Send + Sync>,
-    ) -> io::Result<Arc<Self>> {
+    fn nowy(program: &str, dostawca: &str, po_sukcesie: Box<dyn Fn() + Send + Sync>) -> io::Result<Arc<Self>> {
         let mut los = [0u8; 8];
         getrandom::getrandom(&mut los).map_err(|e| io::Error::other(e.to_string()))?;
         let id: String = los.iter().map(|b| format!("{b:02x}")).collect();
@@ -1562,9 +1467,7 @@ impl Logowanie {
             let typ = obj.get("type").and_then(Value::as_str);
             if typ == Some("extension_ui_request") {
                 self.obsluz_ui(obj);
-            } else if typ == Some("response")
-                && obj.get("command").and_then(Value::as_str) == Some("login")
-            {
+            } else if typ == Some("response") && obj.get("command").and_then(Value::as_str) == Some("login") {
                 let sukces = obj.get("success").is_some_and(fjson::prawdziwa);
                 if sukces {
                     {
@@ -1572,9 +1475,7 @@ impl Logowanie {
                         g.etap = "gotowe".to_owned();
                         g.komunikat.clear();
                     }
-                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        (self.po_sukcesie)()
-                    }));
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (self.po_sukcesie)()));
                 } else {
                     let surowy: String = str_pusty(obj.get("error")).chars().take(300).collect();
                     let komunikat = crate::utajnij(&surowy);
@@ -1600,10 +1501,7 @@ impl Logowanie {
         };
         match metoda {
             "open_url" => {
-                let instrukcje: String = str_pusty(obj.get("instructions"))
-                    .chars()
-                    .take(400)
-                    .collect();
+                let instrukcje: String = str_pusty(obj.get("instructions")).chars().take(400).collect();
                 let url: String = str_pusty(obj.get("url")).chars().take(4000).collect();
                 let kod = KOD_RE
                     .captures(&instrukcje)
@@ -1617,10 +1515,7 @@ impl Logowanie {
                 g.kod = kod;
             }
             "notify" => {
-                let postep: String = str_pusty(obj.get("message"))
-                    .chars()
-                    .take(300)
-                    .collect();
+                let postep: String = str_pusty(obj.get("message")).chars().take(300).collect();
                 let mut g = self.stan.lock().unwrap_or_else(|e| e.into_inner());
                 g.postep = postep;
             }
@@ -1652,11 +1547,7 @@ impl Logowanie {
     }
 
     fn etap(&self) -> String {
-        self.stan
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .etap
-            .clone()
+        self.stan.lock().unwrap_or_else(|e| e.into_inner()).etap.clone()
     }
 
     fn koniec(&self) -> bool {
@@ -1724,10 +1615,7 @@ fn ustaw_zegar(lg: &Arc<Logowanie>) {
     let zadanie = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs_f64(LOGOWANIE_S)).await;
         let lg3 = Arc::clone(&lg2);
-        let _ = tokio::task::spawn_blocking(move || {
-            lg3.przerwij("Minął czas na zalogowanie.")
-        })
-        .await;
+        let _ = tokio::task::spawn_blocking(move || lg3.przerwij("Minął czas na zalogowanie.")).await;
     });
     let abort = zadanie.abort_handle();
     if lg.koniec() {
@@ -1745,9 +1633,7 @@ fn ustaw_zegar(lg: &Arc<Logowanie>) {
 fn powod_terminala(id: &str) -> &'static str {
     match id {
         "github-copilot" => "omp pyta najpierw o adres GitHuba, a z panelu tego nie przekażę",
-        "openai-codex" => {
-            "logowanie z przeglądarką na tym komputerze; z telefonu wybierz ChatGPT wyżej"
-        }
+        "openai-codex" => "logowanie z przeglądarką na tym komputerze; z telefonu wybierz ChatGPT wyżej",
         "anthropic-long-lived" => "token na rok tworzy się w terminalu",
         "google" => "to klucz API Gemini: wklej go w zakładce Klucz API",
         "antigravity-cli" => "omp prosi o potwierdzenie ryzyka, a z panelu tego nie przekażę",
@@ -1795,12 +1681,8 @@ fn lista_dostawcow_z_odpowiedzi(obj: &Map<String, Value>) -> Result<Vec<Value>, 
             znane.push((id.clone(), xobj));
         }
     }
-    let dostepny = |x: &Map<String, Value>| {
-        x.get("available").is_none_or(fjson::prawdziwa)
-    };
-    let zalogowany = |x: &Map<String, Value>| {
-        x.get("authenticated").is_some_and(fjson::prawdziwa)
-    };
+    let dostepny = |x: &Map<String, Value>| x.get("available").is_none_or(fjson::prawdziwa);
+    let zalogowany = |x: &Map<String, Value>| x.get("authenticated").is_some_and(fjson::prawdziwa);
     let mut wynik = Vec::new();
     for (id, nazwa, opis) in SUBSKRYPCJE {
         let Some((_, x)) = znane.iter().find(|(k, _)| k.as_str() == id) else {
@@ -1831,10 +1713,7 @@ fn lista_dostawcow_z_odpowiedzi(obj: &Map<String, Value>) -> Result<Vec<Value>, 
         let mut m = Map::new();
         m.insert("id".to_owned(), Value::String(id.clone()));
         m.insert("nazwa".to_owned(), Value::String(nazwa));
-        m.insert(
-            "opis".to_owned(),
-            Value::String(powod_terminala(id).to_owned()),
-        );
+        m.insert("opis".to_owned(), Value::String(powod_terminala(id).to_owned()));
         m.insert("panel".to_owned(), Value::Bool(false));
         m.insert("zalogowany".to_owned(), Value::Bool(zalogowany(x)));
         wynik.push(Value::Object(m));
@@ -1979,12 +1858,7 @@ async fn logowania_lista(State(stan): State<Stan>, request: Request) -> Response
     if let Some(odmowa) = crate::odmowa_odczytu(request.headers()) {
         return odmowa;
     }
-    let b = stan
-        .login
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .biezace
-        .clone();
+    let b = stan.login.lock().unwrap_or_else(|e| e.into_inner()).biezace.clone();
     let lista = match lista_dostawcow(&stan).await {
         Ok(lista) => lista,
         Err(BladListy::Klucz(e)) => return blad_klucza_odp(&e),
@@ -2002,14 +1876,7 @@ async fn logowania_lista(State(stan): State<Stan>, request: Request) -> Response
 
 async fn logowanie_start(State(stan): State<Stan>, request: Request) -> Response {
     let (czesci, cialo) = request.into_parts();
-    let b = match czytaj_cialo(
-        &czesci.headers,
-        cialo,
-        LOGOWANIE_CIALO_MAKS,
-        waliduj_logowanie_body,
-    )
-    .await
-    {
+    let b = match czytaj_cialo(&czesci.headers, cialo, LOGOWANIE_CIALO_MAKS, waliduj_logowanie_body).await {
         Ok(b) => b,
         Err(odp) => return odp,
     };
@@ -2021,17 +1888,11 @@ async fn logowanie_start(State(stan): State<Stan>, request: Request) -> Response
             "This sign-in cannot be done from the dashboard.",
         ));
     }
-    let stare = stan
-        .login
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .biezace
-        .clone();
+    let stare = stan.login.lock().unwrap_or_else(|e| e.into_inner()).biezace.clone();
     if let Some(stare) = stare
         && !stare.koniec()
     {
-        let wynik = tokio::task::spawn_blocking(move || stare.przerwij("Zaczęto inne logowanie."))
-            .await;
+        let wynik = tokio::task::spawn_blocking(move || stare.przerwij("Zaczęto inne logowanie.")).await;
         if wynik.is_err() {
             return blad_wewnetrzny();
         }
@@ -2046,18 +1907,13 @@ async fn logowanie_start(State(stan): State<Stan>, request: Request) -> Response
             g.do_kiedy = None;
         }
         invalidate_okna(&stan_cb.okna);
-        let ma = wpisy_omp(stan_cb.jarvo_dir.as_path())
-            .is_ok_and(|l| l.iter().any(|(_, w)| w.blad.is_empty()));
+        let ma = wpisy_omp(stan_cb.jarvo_dir.as_path()).is_ok_and(|l| l.iter().any(|(_, w)| w.blad.is_empty()));
         if ma {
             crate::limity::po_zapisie();
         }
     });
     let dostawca = b.dostawca.clone();
-    let nowe = match tokio::task::spawn_blocking(move || {
-        Logowanie::nowy(&program, &dostawca, po)
-    })
-    .await
-    {
+    let nowe = match tokio::task::spawn_blocking(move || Logowanie::nowy(&program, &dostawca, po)).await {
         Ok(Ok(lg)) => lg,
         Ok(Err(_)) | Err(_) => return blad_wewnetrzny(),
     };

@@ -45,13 +45,14 @@ struct Stan {
     jarvo: PathBuf,
     brama: crate::brama::Brama,
     rej: crate::rejestr::Rejestr,
+    obserwator: Option<crate::obserwator::Obserwator>,
     flota: CacheFloty,
     reaktor: Arc<Mutex<ReaktorLokalny>>,
     profil_zamek: Arc<tokio::sync::Mutex<()>>,
     http_reactor: reqwest::Client,
 }
 
-pub(crate) fn router(rej: crate::rejestr::Rejestr) -> Router {
+pub(crate) fn router(rej: crate::rejestr::Rejestr, obserwator: Option<crate::obserwator::Obserwator>) -> Router {
     let home = rej.home().to_owned();
     let env_dir = std::env::var("JARVO_DATA_DIR").ok();
     let jarvo = hq_hq_core::jarvo_dir(&home, env_dir.as_deref());
@@ -66,6 +67,7 @@ pub(crate) fn router(rej: crate::rejestr::Rejestr) -> Router {
         jarvo,
         brama: rej.brama().clone(),
         rej,
+        obserwator,
         flota: Arc::new(Mutex::new(None)),
         reaktor: Arc::new(Mutex::new(ReaktorLokalny::nowy(&home))),
         profil_zamek: Arc::new(tokio::sync::Mutex::new(())),
@@ -419,6 +421,9 @@ async fn health(State(stan): State<Stan>) -> Response {
             rozmowy.insert(k.to_owned(), db.get(k).cloned().unwrap_or(Value::Null));
         }
         rozmowy.insert("limit".into(), zdrowie["limit"].clone());
+        if let Some(obs) = &stan.obserwator {
+            report.insert("obserwator".into(), Value::Object(obs.zdrowie()));
+        }
         report.insert("rejestr".into(), Value::Object(zdrowie));
         report.insert("rozmowy".into(), Value::Object(rozmowy));
         report.insert(
@@ -1487,7 +1492,7 @@ impl LlamaLog {
                 .filter(|ts| *ts != 0.0)
                 .map(|ts| czas_epoch() - ts);
             if wiek.is_none_or(|w| w > okno) {
-                self.to_idle(false);
+                self.przejdz_do_spoczynku(false);
             } else if let Some(w) = wiek {
                 let w = w.max(0.0);
                 self.mlx_last_ev_ts = (teraz_mono() - w).max(1e-6);
@@ -1549,14 +1554,14 @@ impl LlamaLog {
             self.mlx_mode = true;
             self.backend_error = None;
             self.stopped = false;
-            self.to_idle(fresh);
+            self.przejdz_do_spoczynku(fresh);
             return;
         }
         if ma(ln, b"Starting stream:") || ma(ln, b"Starting completion:") {
             self.mlx_mode = true;
             self.backend_error = None;
             self.stopped = false;
-            self.to_decode();
+            self.rozpocznij_dekodowanie();
             let czas = czas_z_linii_mlx(ln);
             self.mlx_czas_zdarzenia = czas;
             if fresh {
@@ -1586,7 +1591,7 @@ impl LlamaLog {
                     if fresh {
                         self.mlx_last_ev_ts = now;
                     }
-                    self.to_decode();
+                    self.rozpocznij_dekodowanie();
                 }
             }
             return;
@@ -1619,7 +1624,7 @@ impl LlamaLog {
                 self.rate = Some(rate);
                 self.backend_error = None;
                 self.fresh(fresh);
-                self.to_decode();
+                self.rozpocznij_dekodowanie();
             }
             return;
         }
@@ -1665,7 +1670,7 @@ impl LlamaLog {
             return;
         }
         if ma(ln, b"slot      release") || ma(ln, b"stop processing") {
-            self.to_idle(fresh);
+            self.przejdz_do_spoczynku(fresh);
             return;
         }
         if ma(ln, b"loading model") {
@@ -1680,7 +1685,7 @@ impl LlamaLog {
             return;
         }
         if ma(ln, b"cleaning up before exit") {
-            self.to_idle(fresh);
+            self.przejdz_do_spoczynku(fresh);
             self.backend_error = None;
             self.stopped = true;
         }
@@ -1774,7 +1779,7 @@ impl LlamaLog {
                 self.last_prompt = Some(r);
                 self.last_prompt_est = true;
             }
-            self.to_decode();
+            self.rozpocznij_dekodowanie();
             if now != 0.0 {
                 self.rate_t = now;
             }
@@ -1839,7 +1844,7 @@ impl LlamaLog {
         }
     }
 
-    fn to_decode(&mut self) {
+    fn rozpocznij_dekodowanie(&mut self) {
         if self.log_phase == "prefill"
             && let Some(r) = self.prefill_rate.filter(|r| *r != 0.0)
         {
@@ -1850,7 +1855,7 @@ impl LlamaLog {
         self.log_phase = "decode";
     }
 
-    fn to_idle(&mut self, fresh: bool) {
+    fn przejdz_do_spoczynku(&mut self, fresh: bool) {
         self.log_phase = "idle";
         self.mlx_pp_dt_logu = 0.0;
         self.prefill_n = None;
@@ -1982,7 +1987,7 @@ impl LlamaLog {
         self.eta
     }
 
-    fn from_slots(&mut self, t: f64, rows: &[SlotWiersz]) {
+    fn aktualizuj_ze_slotow(&mut self, t: f64, rows: &[SlotWiersz]) {
         if t < self.sl_t {
             return;
         }
@@ -2025,7 +2030,7 @@ impl LlamaLog {
                     self.last_prompt_n = Some(npp);
                     self.last_prompt_est = true;
                 }
-                self.to_decode();
+                self.rozpocznij_dekodowanie();
             }
             self.sl_phase = Some("decode");
             self.sl_n = Some(nd);
@@ -2423,7 +2428,7 @@ impl ReaktorLokalny {
                     dziala = true;
                     let rows = parsuj_slots(lista);
                     let t = teraz_mono();
-                    self.log.from_slots(t, &rows);
+                    self.log.aktualizuj_ze_slotow(t, &rows);
                 }
             } else if kod == 503 {
                 dziala = true;

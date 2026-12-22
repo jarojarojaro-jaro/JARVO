@@ -3427,7 +3427,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
         false
     }
 
-    async fn przypnij(&self, agent: &str, sid: &str) -> bool {
+    pub(crate) async fn przypnij(&self, agent: &str, sid: &str) -> bool {
         let pola = json!({"pinned": true});
         match self.wewn.brama.zmien_sesje(agent, sid, &pola).await {
             Ok(_) => {
@@ -5593,6 +5593,10 @@ impl Rejestr {
         })?;
         let _ = st;
         Ok(p)
+    }
+
+    pub(crate) fn oglos_zlecenia(&self, wid: &str, zlecenia: &[Map<String, Value>]) {
+        self.oglos_zlecenia_wew(&mut self.stan_lock(), wid, zlecenia);
     }
 
     fn oglos_zlecenia_wew(&self, st: &mut StanWewnetrzny, wid: &str, zlecenia: &[Map<String, Value>]) {

@@ -153,7 +153,7 @@ async fn file(State(stan): State<Stan>, request: Request) -> Response {
         ("content-security-policy".to_owned(), CSP_PLIK.to_owned()),
         ("cache-control".to_owned(), CACHE_PLIK.to_owned()),
     ];
-    odpowiedz_plikiem(
+    plik_http(
         sciezka,
         media,
         naglowki,
@@ -351,14 +351,16 @@ async fn zasoby_odpowiedz(stan: &Stan, nazwa: &str, headers: &HeaderMap) -> Resp
     let Some(typ) = typ_zasobu(nazwa) else {
         return blad_wewnetrzny();
     };
-    odpowiedz_plikiem(plik, Some(typ.to_owned()), naglowki, None, "inline", headers).await
+    plik_http(plik, Some(typ.to_owned()), naglowki, None, "inline", headers).await
 }
 
 // ------------------------------------------------------------------------------------------- ścieżki i walidacja
 
 fn bezpieczna_sciezka(stan: &Stan, raw: &str) -> Result<Option<PathBuf>, Blad> {
-    let home = &stan.home;
-    let jarvo = &stan.jarvo_dir;
+    sprawdz_plik(&stan.home, &stan.jarvo_dir, raw)
+}
+
+pub(crate) fn sprawdz_plik(home: &Path, jarvo: &Path, raw: &str) -> Result<Option<PathBuf>, Blad> {
     let mut na_dysk = |r: &str| -> Result<PathBuf, Blad> {
         let os = hq_sciezki::na_dysk(OsStr::new(r), home.as_os_str());
         Ok(system::pathlib(&os))
@@ -457,7 +459,7 @@ fn odpowiedz_416(rozmiar: u64) -> Response {
 
 // ------------------------------------------------------------------------------------------- FileResponse Starlette
 
-async fn odpowiedz_plikiem(
+pub(crate) async fn plik_http(
     sciezka: PathBuf,
     media_type: Option<String>,
     naglowki_bazowe: Vec<(String, String)>,

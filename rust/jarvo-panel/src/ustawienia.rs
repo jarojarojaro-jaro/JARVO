@@ -863,11 +863,8 @@ async fn trasa_przygotuj(State(stan): State<Stan>, request: Request) -> Response
             sz,
         })) => {
             let n = brak.len();
-            let _ = tokio::spawn(async move {
-                let _ = tokio::task::spawn_blocking(move || {
-                    wsad_tts(&katalog_zadania, program, brak, &model, sz);
-                })
-                .await;
+            tokio::task::spawn_blocking(move || {
+                wsad_tts(&katalog_zadania, program, brak, &model, sz);
             });
             crate::odpowiedz_json(202, &json!({"w_kolejce": n}))
         }
