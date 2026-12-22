@@ -6,6 +6,8 @@ i `jarvo-komputer` (przeglądarka Jarva). Python zostaje tylko tam, gdzie wymaga
 * wtyczki Hermesa (`zgody`, `wiedza`, `sesje`, `komputer`, `pulpit`, `styl`, `dostawcy`): rejestrują haki i narzędzia,
   a decyzje podejmuje biblioteka `jarvo_rdzen` ([`jarvo-wtyczki`](jarvo-wtyczki)) wołana przez `jarvo/wtyczki.py`,
 * modele mowy (`infra/bin/jarvo-stt`, `jarvo-tts`) i CAD (`cad_model_biblioteka.py`): biblioteki tych modeli są w Pythonie,
+* cienkie styki bibliotek w skillach: `ocr_model.py` (Indra, PDFium), `konwertuj_model.py` (Pillow, pikepdf),
+  `ostrozna_model.py` (Camoufox, trafilatura); trasy, limity i komunikaty są w `jarvo skrypt`,
 * `scripts/rdzen.py` i `scripts/pakiet_jarva.py`: pobranie i złożenie programów, zanim jest `jarvo`.
 
 | skrzynia | co |
