@@ -605,7 +605,7 @@ fn losuj(
     let mut rng = Mt19937::new(ziarno);
     let mut zajete: HashSet<String> = bez.clone();
     let pula: Vec<&Value> = techniki.iter().filter(|t| pasuje(t, Some(rodzaj))).collect();
-    let mut sekundy_wartosc: Value;
+    let sekundy_wartosc: Value;
     let wybrane: Vec<Value>;
     if let Some(kat) = kategoria {
         let podpula: Vec<&Value> = pula
@@ -771,7 +771,7 @@ fn karta(t: &Value) -> String {
 
 fn plan_md(plan: &Value) -> String {
     let obj = plan.as_object().expect("plan to obiekt");
-    let ziarno = obj.get("ziarno").map(py_str).unwrap_or_default();
+    let ziarno = obj.get("ziarno").map(|v| py_str(Some(v))).unwrap_or_default();
     let rodzaj = obj.get("rodzaj").map(|v| py_str(Some(v))).unwrap_or_default();
     let energia = obj.get("energia").map(|v| py_str(Some(v))).unwrap_or_default();
     let kategoria = obj.get("kategoria").and_then(Value::as_str);
@@ -991,7 +991,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                 Ok(0)
             }
             "losuj" => {
-                let mut_bez: HashSet<String> = pola
+                let mut mut_bez: HashSet<String> = pola
                     .get("bez")
                     .and_then(Value::as_str)
                     .unwrap_or("")
