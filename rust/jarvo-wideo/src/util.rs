@@ -48,7 +48,7 @@ pub fn probe_json(path: &Path) -> Value {
 
 fn szukaj_edytora(katalog: &Path) -> Option<Kontekst> {
     let plik = katalog.join("edytor.py");
-    if plik.is_file() {
+    if plik.is_file() || katalog.join("looki").is_dir() {
         Some(Kontekst::nowy(katalog.to_path_buf(), plik))
     } else {
         None

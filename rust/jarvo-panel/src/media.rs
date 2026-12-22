@@ -1063,7 +1063,7 @@ async fn edit_info(State(stan): State<Stan>, request: Request) -> Response {
     }
 }
 
-fn gather_info(home: &Path, p: &Path, t: &Narzedzia) -> Result<Value, ()> {
+fn gather_info(_home: &Path, p: &Path, t: &Narzedzia) -> Result<Value, ()> {
     let rodzic = rodzic_pathlib(p);
     let mut sib: Vec<(PathBuf, f64)> = Vec::new();
     for entry in fs::read_dir(&rodzic).map_err(|_| ())? {
@@ -1114,7 +1114,7 @@ fn gather_info(home: &Path, p: &Path, t: &Narzedzia) -> Result<Value, ()> {
     subs.sort_by_key(|a| a.to_lowercase());
     subs.truncate(30);
     let file = media_entry(p)?;
-    let earshot = wideo_skrypt_istnieje(home, "projekt.py") && earshot_dostepny()?;
+    let earshot = crate::jarvo_bin::dostepny() && earshot_dostepny()?;
     let zmiany = zmiany_wczytaj(p).map_err(|_| ())?;
     let zmiany_lista: Vec<Value> = zmiany.iter().map(zmiana_na_liste).collect();
     let mut m = Map::new();
@@ -1131,18 +1131,6 @@ fn gather_info(home: &Path, p: &Path, t: &Narzedzia) -> Result<Value, ()> {
     m.insert("project_mtime".to_owned(), f64_json(mtime_proj));
     m.insert("zmiany".to_owned(), Value::Array(zmiany_lista));
     Ok(Value::Object(m))
-}
-
-fn wideo_skrypt_istnieje(home: &Path, nazwa: &str) -> bool {
-    let kandydaci = [
-        home.join("profiles").join("jarvo-wideo").join("scripts").join(nazwa),
-        home.join("plugins")
-            .join("profiles")
-            .join("jarvo-wideo")
-            .join("scripts")
-            .join(nazwa),
-    ];
-    kandydaci.iter().any(|p| p.is_file())
 }
 
 fn earshot_dostepny() -> Result<bool, ()> {
@@ -3261,7 +3249,7 @@ fn wiedza_lib_jest(home: &Path) -> bool {
     let baza = home.join("plugins");
     ["jarvo-wiedza", "wiedza"]
         .iter()
-        .any(|n| baza.join(n).join("wiedza.py").is_file())
+        .any(|n| baza.join(n).join("plugin.yaml").is_file() || baza.join(n).join("wiedza.py").is_file())
 }
 
 fn regula_skarbca(home: &Path, jarvo_dir: &Path, tresc: &str, zrodlo: &str) -> Result<Option<(String, i64)>, String> {

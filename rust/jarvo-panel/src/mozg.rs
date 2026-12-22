@@ -2235,7 +2235,7 @@ fn app_aktywna(u: &sciezki::Uklad, repo: &Path) -> PathBuf {
         && !app.is_empty()
     {
         let p = PathBuf::from(app.as_str());
-        if p.join("jarvo").join("start.py").is_file() {
+        if crate::jarvo_bin::jest_katalog_jarva(&p) {
             return system::pathlib(p.as_os_str());
         }
     }
@@ -2490,7 +2490,7 @@ fn wlacz_po_mozgu() -> Result<Option<Value>, ()> {
     let Some(repo) = env_niepuste("JARVO_REPO").map(|s| PathBuf::from(s.as_str())) else {
         return Ok(None);
     };
-    if env_niepuste("JARVO_ROOT").is_none() || !repo.join("jarvo").join("wiedza_cli.py").is_file() {
+    if env_niepuste("JARVO_ROOT").is_none() || !crate::jarvo_bin::jest_katalog_jarva(&repo) {
         return Ok(None);
     }
     let u = uklad_instalacji()?;
@@ -2505,7 +2505,7 @@ fn rutyny_dzialaja() -> bool {
     let Some(repo) = env_niepuste("JARVO_REPO").map(|s| PathBuf::from(s.as_str())) else {
         return false;
     };
-    if env_niepuste("JARVO_ROOT").is_none() || !repo.join("jarvo").join("wiedza_cli.py").is_file() {
+    if env_niepuste("JARVO_ROOT").is_none() || !crate::jarvo_bin::jest_katalog_jarva(&repo) {
         return false;
     }
     let Ok(u) = uklad_instalacji() else {

@@ -6421,7 +6421,7 @@ impl Stan {
             || (self.app.join("vendor").join("natywne.lock.json").is_file() && swiat.binarka()?.is_some());
         if !wyglada {
             return Err(BladI::Instalator(format!(
-                "{} nie wygląda na kod Jarva (brak jarvo/start.py)",
+                "{} nie wygląda na kod Jarva (brak vendor/natywne.lock.json ani jarvo/start.py)",
                 tekst_sciezki(&self.app)
             )));
         }

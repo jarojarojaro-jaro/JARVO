@@ -203,7 +203,7 @@ impl Cechy for Zaleznosci {
             && !app.is_empty()
         {
             let p = system::pathlib(OsStr::new(app.as_str()));
-            if p.join("jarvo").join("start.py").is_file() {
+            if p.join("vendor").join("natywne.lock.json").is_file() || p.join("jarvo").join("start.py").is_file() {
                 return Ok(p);
             }
         }

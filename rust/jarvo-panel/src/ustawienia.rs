@@ -1209,7 +1209,7 @@ fn agenci_wlasni_dostepne() -> bool {
     let (Some(_), Some(app)) = (root, app) else {
         return false;
     };
-    PathBuf::from(app).join("jarvo").join("agenci.py").is_file()
+    crate::jarvo_bin::jest_katalog_jarva(&PathBuf::from(app))
 }
 
 fn iterowalne(v: &Value) -> Result<Vec<Value>, ()> {

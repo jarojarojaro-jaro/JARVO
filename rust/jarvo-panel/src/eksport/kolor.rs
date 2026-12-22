@@ -26,18 +26,11 @@ fn katalog_wtyczki() -> &'static Path {
     KATALOG_WTYCZKI.get().expect("katalog wtyczki z routera")
 }
 
-/// `_kolor_looki_wideografa` z `plugin_api.py`: dopisz looki obok `kolor.py` profilu do `JARVO_LOOKI`.
+/// `_kolor_looki_wideografa` z `plugin_api.py`: dopisz katalog `looki` profilu Wideografa do `JARVO_LOOKI`.
 pub fn kolor_looki_wideografa(home: &Path, plugin_dir: &Path) {
-    let Some(skrypt) = super::proces::wideo_skrypt(home, plugin_dir, "kolor.py") else {
+    let Some(looki) = crate::jarvo_bin::katalog_lookow_wideografa(home, plugin_dir) else {
         return;
     };
-    let Some(rodzic) = skrypt.parent() else {
-        return;
-    };
-    let looki = rodzic.join("looki");
-    if !looki.is_dir() {
-        return;
-    }
     let sep = if cfg!(windows) { ';' } else { ':' };
     let obecne = std::env::var("JARVO_LOOKI").unwrap_or_default();
     let mut lista: Vec<String> = Vec::new();

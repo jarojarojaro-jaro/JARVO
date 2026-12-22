@@ -1087,6 +1087,7 @@ impl Swiat for SwiatNatywny {
         if let Ok(exe) = std::env::current_exe() {
             for p in exe.ancestors() {
                 if p.join("jarvo").join("omp").join("mozg_sesji.ts").is_file()
+                    || p.join("vendor").join("natywne.lock.json").is_file()
                     || p.join("jarvo").join("start.py").is_file()
                 {
                     return Ok(p.to_path_buf());
@@ -1096,6 +1097,7 @@ impl Swiat for SwiatNatywny {
         if let Ok(cwd) = std::env::current_dir() {
             for p in cwd.ancestors() {
                 if p.join("jarvo").join("omp").join("mozg_sesji.ts").is_file()
+                    || p.join("vendor").join("natywne.lock.json").is_file()
                     || p.join("jarvo").join("start.py").is_file()
                 {
                     return Ok(p.to_path_buf());

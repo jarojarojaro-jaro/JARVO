@@ -98,8 +98,79 @@ fn main() -> ExitCode {
         }
         return ExitCode::SUCCESS;
     }
+    let args: Vec<String> = env::args().skip(1).collect();
+    if args.len() >= 2 && args[0] == "skrypt" {
+        let nazwa = &args[1];
+        let reszta = &args[2..];
+        let dom = env::var_os("HERMES_HOME").unwrap();
+        let mut linia = String::from(nazwa.as_str());
+        for a in reszta {
+            linia.push('\t');
+            linia.push_str(a);
+        }
+        linia.push('\n');
+        let mut log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(Path::new(&dom).join("skrypty.log"))
+            .unwrap();
+        log.write_all(linia.as_bytes()).unwrap();
+        match nazwa.as_str() {
+            "projekt" => {
+                if reszta.len() >= 3 && reszta[0] == "efekt" {
+                    let film = Path::new(&reszta[1]);
+                    let rodzaj = &reszta[2];
+                    let ziarno: i64 = reszta
+                        .iter()
+                        .position(|a| a == "--ziarno")
+                        .and_then(|i| reszta.get(i + 1))
+                        .and_then(|v| v.parse().ok())
+                        .unwrap_or(1);
+                    let dest = film
+                        .parent()
+                        .unwrap()
+                        .join("dzwieki")
+                        .join(format!("efekt-{rodzaj}-{ziarno}.wav"));
+                    std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+                    let mut data = b"RIFF".to_vec();
+                    data.extend(std::iter::repeat(0).take(60));
+                    data.extend(b"WAVEfmt ");
+                    std::fs::write(&dest, data).unwrap();
+                    let czas = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_795_853_000);
+                    let f = std::fs::OpenOptions::new().write(true).open(&dest).unwrap();
+                    f.set_times(std::fs::FileTimes::new().set_accessed(czas).set_modified(czas))
+                        .unwrap();
+                    let esc = dest.to_string_lossy().replace('\\', "\\\\").replace('"', "\\\"");
+                    println!("{{\"plik\": \"{esc}\", \"szczyt\": 0.25}}");
+                    return ExitCode::SUCCESS;
+                }
+                return ExitCode::SUCCESS;
+            }
+            "film" => {
+                if let Some(pos) = reszta.iter().position(|a| a == "-o")
+                    && reszta.first().map(String::as_str) == Some("lektor")
+                    && let Some(out) = reszta.get(pos + 1)
+                {
+                    let dest = Path::new(out);
+                    std::fs::create_dir_all(dest.parent().unwrap()).unwrap();
+                    let mut data = b"RIFF".to_vec();
+                    data.extend(std::iter::repeat(0).take(60));
+                    data.extend(b"WAVEfmt ");
+                    std::fs::write(dest, data).unwrap();
+                    let czas = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_795_853_100);
+                    let f = std::fs::OpenOptions::new().write(true).open(dest).unwrap();
+                    f.set_times(std::fs::FileTimes::new().set_accessed(czas).set_modified(czas))
+                        .unwrap();
+                    return ExitCode::SUCCESS;
+                }
+                return ExitCode::SUCCESS;
+            }
+            "html_wideo" => return ExitCode::SUCCESS,
+            _ => return ExitCode::from(2),
+        }
+    }
     let argv = ["flota", "stop", "--json", "t_5b554892", "odwołane przyciskiem w panelu"];
-    if env::args().skip(1).ne(argv) {
+    if args.iter().map(String::as_str).ne(argv) {
         return ExitCode::from(3);
     }
     let dom = env::var_os("HERMES_HOME").unwrap();

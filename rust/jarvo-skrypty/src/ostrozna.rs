@@ -989,7 +989,9 @@ fn przy_uzyciu_kontekst() -> Result<Option<Kontekst>, BladOst> {
         return Ok(None);
     }
     let app = system::pathlib(OsStr::new(&sciezka_app));
-    if !zlacz_wiele(&app, &["jarvo", "przy_uzyciu.py"]).is_file() {
+    if !zlacz_wiele(&app, &["vendor", "natywne.lock.json"]).is_file()
+        && !zlacz_wiele(&app, &["jarvo", "przy_uzyciu.py"]).is_file()
+    {
         return Ok(None);
     }
     let mut env: HashMap<String, OsString> = HashMap::new();

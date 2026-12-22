@@ -23,7 +23,8 @@ pub(crate) fn app_domyslny() -> PathBuf {
         .or_else(|| std::env::current_exe().ok())
         .unwrap_or_default();
     if let Some(k) = program.ancestors().skip(1).find(|k| {
-        k.join("scripts").join("build.py").is_file()
+        k.join("vendor").join("natywne.lock.json").is_file()
+            || k.join("scripts").join("build.py").is_file()
             || k.join("jarvo").join("start.py").is_file()
             || k.join("branding").join("patch_dashboard.py").is_file()
             || k.join("branding").join("powloka.json").is_file()

@@ -569,18 +569,6 @@ fn as_uri(p: &Path) -> String {
     out
 }
 
-fn sys_executable() -> String {
-    if let Ok(py) = std::env::var("JARVO_HERMES_PYTHON")
-        && !py.is_empty()
-    {
-        return py;
-    }
-    let nazwa = if cfg!(windows) { "python" } else { "python3" };
-    system::ktory(OsStr::new(nazwa), None)
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|| nazwa.to_owned())
-}
-
 fn here() -> PathBuf {
     if let Some(repo) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
         let p = zlacz(&PathBuf::from(repo), "profiles/jarvo-wideo/scripts");
@@ -6623,9 +6611,11 @@ fn cmd_popraw_ujecie(film: &Path, pola: &Map<String, Value>) -> Result<i32, Blad
     fs::create_dir_all(&kat).map_err(|e| BladSkryptu::from(Blad::systemu(e, &kat)))?;
     let tmp = zlacz(&kat, &format!(".render-{id}.mp4"));
     let html = shlex_split(&opcje)?;
+    let exe = std::env::current_exe().map_err(|e| BladSkryptu::from(Blad::bez_sciezki(e)))?;
     let mut cmd: Vec<String> = vec![
-        sys_executable(),
-        edytor::tekst_sciezki(&zlacz(&here(), "html_wideo.py")),
+        edytor::tekst_sciezki(&exe),
+        "skrypt".to_owned(),
+        "html_wideo".to_owned(),
         "wideo".to_owned(),
         edytor::tekst_sciezki(&strona),
         "--preset".to_owned(),

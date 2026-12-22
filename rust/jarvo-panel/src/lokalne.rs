@@ -299,7 +299,7 @@ impl Stan {
         let app = match (root, app_raw) {
             (Some(_), Some(raw)) => {
                 let p = PathBuf::from(raw);
-                if p.join("jarvo").join("local_ai.py").is_file() {
+                if crate::jarvo_bin::jest_katalog_jarva(&p) {
                     Some(p)
                 } else {
                     None
@@ -4108,7 +4108,7 @@ fn app_repo() -> Option<PathBuf> {
     let _root = std::env::var_os("JARVO_ROOT").filter(|v| !v.is_empty())?;
     let raw = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty())?;
     let p = PathBuf::from(raw);
-    if p.join("jarvo").join("wiedza_cli.py").is_file() {
+    if crate::jarvo_bin::jest_katalog_jarva(&p) {
         Some(p)
     } else {
         None

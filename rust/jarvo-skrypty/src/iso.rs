@@ -1853,33 +1853,6 @@ fn sprawdz(
     Ok(if ma_bledy { 1 } else { 0 })
 }
 
-fn html_wideo(ctx: &IsoCtx) -> Result<PathBuf, BladIso> {
-    let mut kandydaci: Vec<PathBuf> = Vec::new();
-    if let Some(v) = std::env::var_os("JARVO_HTML_WIDEO").filter(|v| !v.is_empty()) {
-        kandydaci.push(system::pathlib(&v));
-    }
-    if let Some(dom) = std::env::var_os("HERMES_HOME").filter(|v| !v.is_empty()) {
-        kandydaci.push(zlacz_wiele(
-            &system::pathlib(&dom),
-            &["scripts", "html_wideo.py"],
-        ));
-    }
-    if let Some(repo) = &ctx.repo {
-        kandydaci.push(zlacz_wiele(
-            repo,
-            &["profiles", "jarvo-wideo", "scripts", "html_wideo.py"],
-        ));
-    }
-    for k in kandydaci {
-        if k.exists() {
-            return Ok(k);
-        }
-    }
-    Err(BladIso::nowy(
-        "film robi Wideograf (html_wideo.py): zleć mu `iso.py wideo` z tą stroną",
-    ))
-}
-
 #[allow(clippy::too_many_arguments)]
 fn polecenie_wideo(
     strona: &Path,
@@ -2890,7 +2863,6 @@ fn wykonaj(pola: &Map<String, Value>, akcenty: &[String], figury_png: &[String],
             Some(Value::Number(n)) => n.as_i64(),
             _ => None,
         };
-        let _skrypt = html_wideo(ctx)?;
         let cmd_w = polecenie_wideo(
             &strona,
             &out,

@@ -2095,7 +2095,7 @@ fn lokalne_ustawienie() -> Map<String, Value> {
         return Map::new();
     };
     let app = PathBuf::from(app);
-    if !app.join("jarvo").join("local_ai.py").is_file() {
+    if !crate::jarvo_bin::jest_katalog_jarva(&app) {
         return Map::new();
     }
     let root = PathBuf::from(root);

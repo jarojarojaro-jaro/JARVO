@@ -593,7 +593,8 @@ fn katalog_kodu() -> PathBuf {
         korzenie.extend(cwd.ancestors().map(Path::to_path_buf));
     }
     for korzen in &korzenie {
-        let ma_kod = korzen.join("jarvo").join("start.py").is_file()
+        let ma_kod = korzen.join("vendor").join("natywne.lock.json").is_file()
+            || korzen.join("jarvo").join("start.py").is_file()
             || korzen.join("jarvo").join("jarvo-komputer").is_file()
             || korzen.join("jarvo").join("jarvo-komputer.exe").is_file()
             || korzen.join("komputer").join("jarvo_cua.py").is_file()

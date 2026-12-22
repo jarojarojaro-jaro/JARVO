@@ -396,7 +396,7 @@ pub(crate) fn katalog_aplikacji(u: &Uklad) -> PathBuf {
         && !app.is_empty()
     {
         let p = jarvo_fundament::system::pathlib(std::ffi::OsStr::new(app.as_str()));
-        if p.join("jarvo").join("start.py").is_file() {
+        if p.join("vendor").join("natywne.lock.json").is_file() || p.join("jarvo").join("start.py").is_file() {
             return p;
         }
     }

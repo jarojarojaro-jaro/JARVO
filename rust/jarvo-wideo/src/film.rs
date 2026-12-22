@@ -394,18 +394,6 @@ fn ogon_linii(tekst: &str, ile: usize) -> String {
     linie[start..].join("\n")
 }
 
-fn sys_executable() -> String {
-    if let Ok(py) = std::env::var("JARVO_HERMES_PYTHON")
-        && !py.is_empty()
-    {
-        return py;
-    }
-    let nazwa = if cfg!(windows) { "python" } else { "python3" };
-    system::ktory(OsStr::new(nazwa), None)
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|| nazwa.to_owned())
-}
-
 fn czy_os_error(typ: &str) -> bool {
     matches!(
         typ,
@@ -3089,9 +3077,11 @@ fn klatki_kodu(
             edytor::tekst_sciezki(katalog),
         ]
     } else {
+        let exe = std::env::current_exe().map_err(|e| BladSkryptu::from(Blad::bez_sciezki(e)))?;
         vec![
-            sys_executable(),
-            edytor::tekst_sciezki(&HERE.join("html_wideo.py")),
+            edytor::tekst_sciezki(&exe),
+            "skrypt".to_owned(),
+            "html_wideo".to_owned(),
             "klatki".to_owned(),
             edytor::tekst_sciezki(strona),
             "--czasy".to_owned(),
