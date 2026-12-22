@@ -159,7 +159,7 @@ jobs:
 
       # Moduł natywny jarvo_rdzen (rust/README.md): bootstrap pobiera go z wydania rdzen-<skrót12> tego kodu, które
       # buduje workflow rdzen (zmiana rust/ startuje go tym samym pushem), więc czekamy na wydanie; moduł w checkoucie
-      # potrzebują też skrypty tests/live (import pakietu jarvo) i pytest w kroku dokumentów
+      # potrzebują też skrypty tests/live (import pakietu jarvo)
       - name: Moduł natywny jarvo_rdzen (wydanie tego kodu)
         timeout-minutes: 55
         run: python scripts/rdzen.py pobierz --czekaj 3000
@@ -206,9 +206,7 @@ jobs:
           DOPUSC_MEDIA: ${{ matrix.dopusc_media }}
         run: python -X utf8 -B tests/live/natywnie_media.py --wyniki "$RUNNER_TEMP/natywnie-artefakty/media" --dopusc "$DOPUSC_MEDIA"
 
-      # --- dokumenty i OCR na żywo (E8): konwerter, OCR, pack.py, Konwerter w panelu, SVG → PNG, a z --pytest
-      #     tests/test_konwertuj.py i tests/test_ocr.py na programach i venvach z instalacji (pytest i PyYAML jak
-      #     w requirements-dev.txt; bez shellcheck-py, który nie ma koła win_arm64)
+      # --- dokumenty i OCR na żywo (E8): konwerter, OCR, pack, SVG → PNG
       - name: Dokumenty i OCR na żywo (konwerter, OCR, pack, Konwerter w panelu)
         if: ${{ !cancelled() }}
         timeout-minutes: 25
