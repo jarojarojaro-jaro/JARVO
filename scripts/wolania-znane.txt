@@ -333,6 +333,7 @@ fetchall
 fetchone
 fft2
 fftfreq
+file_digest
 fileno
 filter_by
 filterwarnings
@@ -538,6 +539,7 @@ makedirs
 makefile
 maketrans
 median
+memfd_create
 meshgrid
 mkfifo
 mkstemp
@@ -574,6 +576,7 @@ partition
 pdf_page
 percentile
 perf_counter
+perf_counter_ns
 phonemize
 pipe
 pixbuf_get_from_window
@@ -661,6 +664,7 @@ send_header
 send_response
 send_signal
 send_text
+serialize
 serve_forever
 server_close
 setFormatter
@@ -767,6 +771,7 @@ utime
 uuid4
 valid_signals
 virtual_memory
+wait4
 wait_closed
 wait_for_element_state
 wait_for_selector
