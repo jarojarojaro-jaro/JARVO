@@ -5,7 +5,7 @@
 //! `jarvo_build::fleet::load_yaml`, JSON `jarvo_rdzen::fundament::json`, wzorce `regex`.
 //! Moduł wypisuje identyczny stdout i stderr oraz zwraca kod wyjścia.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -299,7 +299,7 @@ fn eq_int_one(v: &Value) -> bool {
 fn w_zbiorze_str(v: &Value, zbior: &[&str]) -> Wynik<bool> {
     match v {
         Value::Array(_) | Value::Object(_) => Err(unhashable(v)),
-        Value::String(s) => Ok(zbior.contains(&s.as_str())),
+        Value::String(s) => Ok(zbior.iter().any(|x| *x == s.as_str())),
         _ => Ok(false),
     }
 }
@@ -337,7 +337,7 @@ fn zawiera_py(kontener: &Value, wartosc: &Value) -> Wynik<bool> {
         },
         Value::Array(lista) => Ok(lista.iter().any(|x| py_eq(x, wartosc))),
         Value::String(s) => match wartosc {
-            Value::String(w) => Ok(s.contains(w)),
+            Value::String(w) => Ok(s.contains(w.as_str())),
             inne => Err(BladSkryptu::wyjatek(
                 "TypeError",
                 format!(
@@ -699,7 +699,7 @@ fn bledy(dane: &Value, zrodla: Option<&Value>, repo: &Path) -> Wynik<Vec<String>
             }
             if let Value::Object(pliki_map) = &pliki {
                 for platforma in pliki_map.keys() {
-                    if !PLATFORMY.contains(&platforma.as_str()) {
+                    if !PLATFORMY.iter().any(|p| *p == platforma.as_str()) {
                         wynik.push(format!("{gdzie}: nieznana platforma {platforma}"));
                     }
                 }
@@ -769,9 +769,11 @@ fn bledy(dane: &Value, zrodla: Option<&Value>, repo: &Path) -> Wynik<Vec<String>
             }
             let url = or_tekst(get_pole(&p_base, "url")?);
             let rewizja_val = get_pole(m, "rewizja")?;
+            let rewizja_tekst = rewizja_val.filter(|v| prawdziwa(*v)).map(tekst_pythona);
             if !url.starts_with("https://")
-                || (rewizja_val.is_some_and(prawdziwa)
-                    && !url.contains(&tekst_pythona(rewizja_val.unwrap()))
+                || (rewizja_tekst
+                    .as_deref()
+                    .is_some_and(|r| !url.contains(r))
                     && url.contains("huggingface.co"))
             {
                 wynik.push(format!("{gp}: url https z rewizją modelu w adresie"));
@@ -853,7 +855,7 @@ fn bledy_lekkiej(dane: &Value, repo: &Path) -> Wynik<Vec<String>> {
         }
     };
     let mut wynik: Vec<String> = Vec::new();
-    let mut znane: Map<String, HashSet<String>> = Map::new();
+    let mut znane: HashMap<String, HashSet<String>> = HashMap::new();
     for sekcja in ["narzedzia", "venvy", "modele"] {
         let val = or_value(get_pole(dane, sekcja)?, Value::Object(Map::new()));
         znane.insert(sekcja.to_owned(), zbior_py(&val)?);
@@ -881,20 +883,17 @@ fn bledy_lekkiej(dane: &Value, repo: &Path) -> Wynik<Vec<String>> {
         }
     }
     znane.insert("zrodla_skilli".to_owned(), zrodla_skilli);
-    let mut pokryte: Map<String, HashSet<String>> = Map::new();
+    let mut pokryte: HashMap<String, HashSet<String>> = HashMap::new();
     for sekcja in SEKCJE_LEKKIEJ {
         pokryte.insert(sekcja.to_owned(), HashSet::new());
     }
 
-    let mut wpisy: Vec<(String, Value)> = Vec::new();
-    wpisy.push(("rdzen".to_owned(), Value::Object(rdzen)));
+    let mut wpisy: Vec<(String, Value)> = vec![("rdzen".to_owned(), Value::Object(rdzen))];
     for (k, v) in dodatki {
-        if k == "rdzen" {
-            if let Some((_, istniejacy)) = wpisy.iter_mut().find(|(n, _)| n == "rdzen") {
-                *istniejacy = Value::Object(v);
-            }
+        if k.as_str() == "rdzen" {
+            wpisy[0].1 = v;
         } else {
-            wpisy.push((k, Value::Object(v)));
+            wpisy.push((k, v));
         }
     }
     for (nazwa, wpis) in wpisy {
@@ -905,15 +904,15 @@ fn bledy_lekkiej(dane: &Value, repo: &Path) -> Wynik<Vec<String>> {
         }
         let wpis_map = wpis.as_object().unwrap();
         let mut dozwolone: Vec<&str> = SEKCJE_LEKKIEJ.to_vec();
-        if nazwa != "rdzen" {
+        if nazwa.as_str() != "rdzen" {
             dozwolone.push("opis");
         }
         let obce = pola_zbedne(&wpis_map.keys().cloned().collect::<Vec<_>>(), &dozwolone);
         if !obce.is_empty() {
             wynik.push(format!("{gdzie}: nieznane pola {}", lista_repr(&obce)));
         }
-        if nazwa != "rdzen" {
-            if !RE_NAZWA.is_match(&nazwa) || nazwa == "wszystkie" {
+        if nazwa.as_str() != "rdzen" {
+            if !RE_NAZWA.is_match(&nazwa) || nazwa.as_str() == "wszystkie" {
                 wynik.push(format!(
                     "{gdzie}: nazwa dodatku z małych liter, cyfr i myślników (bez „wszystkie”)"
                 ));
