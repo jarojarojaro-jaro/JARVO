@@ -208,12 +208,22 @@ impl Indeks {
             .db
             .take()
             .ok_or_else(|| Blad::komunikat(Rodzaj::Sqlite, "baza indeksu jest zamknięta"))?;
-        let wynik = self.odswiez_z(&db, pelny, ostrzezenia);
+        let sk = self.sk.clone();
+        let wynik = self.odswiez_z(&db, pelny, ostrzezenia, |rel| sk.wczytaj(rel));
         self.db = Some(db);
         wynik
     }
 
-    fn odswiez_z(&mut self, db: &Connection, pelny: bool, ostrzezenia: &mut dyn FnMut(&str)) -> Result<Value, Blad> {
+    fn odswiez_z<F>(
+        &mut self,
+        db: &Connection,
+        pelny: bool,
+        ostrzezenia: &mut dyn FnMut(&str),
+        mut wczytaj: F,
+    ) -> Result<Value, Blad>
+    where
+        F: FnMut(&str) -> Result<crate::skarbiec::Notatka, Blad>,
+    {
         let sk = self.sk.clone();
         let przebuduj = self.przebuduj;
         let pelny = pelny || przebuduj;
@@ -253,17 +263,6 @@ impl Indeks {
             .optional()
             .map_err(blad_sqlite)?
             .flatten();
-        let trzeba_kluczy = pelny
-            || pliki.iter().any(|rel| match stare_map.get(rel) {
-                Some(stary) => stan_plikow.get(rel).is_some_and(|v| v != stary),
-                None => true,
-            })
-            || podpis_indeksu.as_deref() != Some(podpis.as_str());
-        let klucze_teksty = if trzeba_kluczy {
-            self.teksty_kluczy(&sk, &podpis, ostrzezenia)?.clone()
-        } else {
-            HashMap::new()
-        };
         let poprzednie = self.odswiezono(db);
         let mut nowe: i64 = 0;
         let mut zmienione: i64 = 0;
@@ -285,7 +284,7 @@ impl Indeks {
                 {
                     continue;
                 }
-                let n = match sk.wczytaj(&rel) {
+                let n = match wczytaj(&rel) {
                     Ok(n) => n,
                     Err(e) if jest_brak_pliku(&e) => {
                         pliki.retain(|x| x != &rel);
@@ -312,7 +311,11 @@ impl Indeks {
                     db.execute("DELETE FROM sekcje WHERE rodzic = ?", params![rel])
                         .map_err(blad_sqlite)?;
                 }
-                let klucze = klucze_teksty.get(&rel).cloned().unwrap_or_default();
+                let klucze = self
+                    .teksty_kluczy(&sk, &podpis, &mut *ostrzezenia)?
+                    .get(&rel)
+                    .cloned()
+                    .unwrap_or_default();
                 dodaj_sekcje(db, &n, &klucze)?;
                 let tagi = wartosc_tagow(&n.fm)?;
                 let tresc_fts = bez_listy_gen(&n.tresc);
@@ -363,7 +366,8 @@ impl Indeks {
             }
             if pelny || podpis_indeksu.as_deref() != Some(podpis.as_str()) {
                 if !pelny {
-                    odswiez_klucze(db, &pliki, &klucze_teksty)?;
+                    let klucze_teksty = self.teksty_kluczy(&sk, &podpis, &mut *ostrzezenia)?;
+                    odswiez_klucze(db, &pliki, klucze_teksty)?;
                 }
                 db.execute(
                     "INSERT OR REPLACE INTO meta (klucz, wartosc) VALUES ('klucze', ?)",
@@ -390,7 +394,7 @@ impl Indeks {
                     if notatki.contains_key(&rel) {
                         continue;
                     }
-                    match sk.wczytaj(&rel) {
+                    match wczytaj(&rel) {
                         Ok(n) if n.sciezka == rel => {
                             notatki.insert(rel, n);
                         }
