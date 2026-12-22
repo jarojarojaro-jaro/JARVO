@@ -76,6 +76,14 @@ fn uruchom(python: PathBuf) -> Result<Pomocnik, String> {
     })
 }
 
+/// Pomocnik z najcięższymi importami w tle, chwilę po starcie panelu: pierwsze limity i komendy nie czekają kilku sekund.
+pub(crate) fn rozgrzej() {
+    thread::spawn(|| {
+        thread::sleep(Duration::from_secs(5));
+        let _ = wywolaj("rozgrzej", Value::Object(Map::new()));
+    });
+}
+
 /// Wywołanie synchroniczne (do `spawn_blocking`): bez powłoki, z limitem czasu i trwałym procesem pomocnika.
 /// `{"blad": typ}` wraca jako `Err(typ)`; błąd uruchomienia, czasu albo protokołu jako `Err(opis)`.
 pub(crate) fn wywolaj(operacja: &str, dane: Value) -> Result<Value, String> {

@@ -157,6 +157,10 @@ def wywolaj(operacja, dane):
             from hermes_cli.codex_models import DEFAULT_CODEX_MODELS
             return DEFAULT_CODEX_MODELS
         return modele or []
+    if operacja == 'rozgrzej':
+        # najcięższe importy przed pierwszym otwarciem limitów i komend
+        import agent.account_usage, hermes_cli.commands, hermes_cli.inventory, hermes_cli.web_server_profiles  # noqa: E401, F401
+        return True
     if operacja == 'rejestr':
         from hermes_cli.commands import COMMAND_REGISTRY
         return [{'nazwa': c.name, 'aliasy': list(c.aliases or ()), 'opis_en': c.description or '',

@@ -292,6 +292,7 @@ fn aplikacja(
         hub.ustaw_log(|wpis| log_hq!("{wpis}"));
         platnosci::odzyskaj_zgody(&rej)?;
         rej.start();
+        hermes::rozgrzej();
         zbieracz::uruchom(home.clone(), hub.clone());
         Some(obserwator::uruchom(rej.clone()))
     } else {
