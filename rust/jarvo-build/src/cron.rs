@@ -14,7 +14,7 @@ use jarvo_rdzen::fundament::proces::tekst as tekst_procesu;
 
 use crate::fleet::render_tokens;
 use crate::hermes;
-use crate::util::{self, BladBudowy, Wynik, czytaj_tekst, parsuj_yaml, prawda, wyjscie};
+use crate::util::{self, BladBudowy, Env, Wynik, czytaj_tekst, parsuj_yaml, prawda, wyjscie};
 
 const CRON_SNIPPET: &str = r#"
 import json, os, shutil
@@ -80,6 +80,7 @@ fn utworz_katalog_tymczasowy() -> Wynik<KatalogTymczasowy> {
 
 /// `build_cron(agent_dir, out_dir, tokens, hermes_src)`: liczba zadań albo błąd (SystemExit po polsku).
 pub fn zbuduj_cron(
+    env: &Env,
     agent_dir: &Path,
     out_dir: &Path,
     tokeny: &[(String, String)],
@@ -111,6 +112,7 @@ pub fn zbuduj_cron(
         .unwrap_or_default();
     let kontekst = format!("Budowa crona dla {nazwa_agenta}");
     let wynik = hermes::uruchom_python_hermesa(
+        env,
         hermes_src,
         CRON_SNIPPET,
         &kontekst,

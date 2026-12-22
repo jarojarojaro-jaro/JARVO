@@ -639,7 +639,7 @@ pub(crate) fn vendor_skills(
     lock: &Value,
     resolver: &mut SourceResolver,
     report: &mut Vec<Value>,
-    mut straznik: Option<&mut Straznik>,
+    mut straznik: Option<&mut Straznik<'_>>,
     tokens: Option<&[(String, String)]>,
     log: &mut dyn FnMut(&str) -> Result<(), Blad>,
 ) -> Wynik<()> {
