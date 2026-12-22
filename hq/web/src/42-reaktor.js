@@ -34,7 +34,8 @@ function rTempa(a, x) {
     const n = liczba(l.n_gen), tok = liczba(l.tok);
     const koniec = f === "decode" ? (n > 0 && tok > 0 ? Math.max(pre.t0, t - n / tok) : t) : null;
     // po prefillu: t/s serwera (`last_prompt`, `/_meter` `prefill_tps`), inaczej przetworzone tokeny / czas fazy
-    const s = koniec != null ? Math.max(0, koniec - pre.t0) : pre.s, nn = liczba(l.last_prompt_n) ?? pre.n;
+    const s = koniec != null ? Math.max(0, koniec - pre.t0) : pre.s, czytane = liczba(l.last_prompt_n);
+    const nn = czytane == null ? pre.n : Math.max(0, czytane - (liczba(l.last_cached) || 0));   // bez tokenów z pamięci podręcznej
     pre = { ...pre, s, tps: liczba(l.last_prompt) ?? liczba(l.prefill_tps) ?? (nn > 0 && s > 0 ? nn / s : pre.tps),
       n: nn, postep: null, eta: null, zywy: false };
   }
