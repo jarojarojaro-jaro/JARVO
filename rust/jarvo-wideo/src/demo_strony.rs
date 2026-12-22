@@ -477,9 +477,9 @@ impl Rezyser<'_> {
         if !self.nagranie {
             return Ok(());
         }
-        self.br.loc_scroll_center(sel, idx)?;
+        self.br.loc_scroll_if_needed(sel, idx)?;
         self.br.wait_for_timeout(250)?;
-        if let Some((x, y, w, h)) = self.br.loc_scroll_box(sel, idx)? {
+        if let Some((x, y, w, h)) = self.br.loc_box(sel, idx)? {
             self.br.mouse_move(x + w / 2.0, y + h / 2.0, Some(14))?;
             self.br.wait_for_timeout((350.0 * self.tempo) as i64)?;
         }
@@ -714,12 +714,12 @@ fn do_mp4(webm: &Path, mp4: &Path, start: f64, dlugosc: f64, rozmiar: &[i64]) ->
         "-an".to_owned(),
         tekst_sciezki(mp4),
     ]);
-    let wyjscie = Command::new(&cmd[0])
+    let status = Command::new(&cmd[0])
         .args(&cmd[1..])
-        .output()
+        .status()
         .map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, Path::new(&cmd[0]))))?;
-    if !wyjscie.status.success() {
-        let kod_wyj = wyjscie.status.code().unwrap_or(-1);
+    if !status.success() {
+        let kod_wyj = status.code().unwrap_or(-1);
         let lista: Vec<String> = cmd.iter().map(|s| system::repr_napisu(s)).collect();
         return Err(traceback(
             "subprocess.CalledProcessError",

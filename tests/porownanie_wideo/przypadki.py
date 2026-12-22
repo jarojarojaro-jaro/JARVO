@@ -393,6 +393,7 @@ def przypadki():
     yield ("film", ["sprawdz", "nie-ma.json"], {}, b"")
     yield ("film", ["narracja", "narracja.txt", "--sprawdz"], {"narracja.txt": NARRACJA}, b"")
     yield ("film", ["cache"], {}, b"")
+    yield ("film", ["glosy"], {}, b"")
     yield ("klipy", ["sprawdz", "plan.json"], {"plan.json": PLAN_KLIPY, "film.mp4": film, "film.mowa.json": MOWA}, b"")
     yield ("klipy", ["sprawdz", "zly.json"], {"zly.json": b"{"}, b"")
     yield ("klipy", ["sprawdz", "nie-ma.json"], {}, b"")

@@ -105,7 +105,28 @@ def main(argv: list[str]) -> int:
         env["ORT_DISABLE_TELEMETRY"] = "1"
         # x264 w trybie ABR (montaz.py zmniejsz) z wątkami daje za każdym razem inne bajty — 1 wątek jak w stałej próbie.
         env["JARVO_WIDEO_WATKI"] = "1"
-        env_py = {**env, "PROBA_WIDEO_LOSOWANIE_PY": str(losowanie)}
+        # Dzieci Pythona (np. projekt.py wołany przez maskotka.py) też dostają wspólną próbkę losowości:
+        # sitecustomize w PYTHONPATH podmienia ich os.urandom tak samo jak preambuła poniżej (Rust: LD_PRELOAD).
+        pysite = Path(katalog) / "pysite"
+        pysite.mkdir()
+        (pysite / "sitecustomize.py").write_text(
+            "import os\n"
+            "sciezka = os.environ.get('PROBA_WIDEO_LOSOWANIE_PY')\n"
+            "if sciezka:\n"
+            "    blok = open(sciezka, 'rb').read()\n"
+            "    pozycja = 0\n"
+            "    systemowe = os.urandom\n"
+            "    def probka(n):\n"
+            "        global pozycja\n"
+            "        if n in (4, 16) and pozycja + 32 <= len(blok):\n"
+            "            dane = blok[pozycja:pozycja + n]\n"
+            "            pozycja += 32\n"
+            "            return dane\n"
+            "        return systemowe(n)\n"
+            "    os.urandom = probka\n",
+            encoding="utf-8",
+        )
+        env_py = {**env, "PROBA_WIDEO_LOSOWANIE_PY": str(losowanie), "PYTHONPATH": str(pysite)}
         env_rs = {**env, "PROBA_WIDEO_LOSOWANIE": str(losowanie)}
         lista = subprocess.check_output([str(jarvo), "skrypt", "--help"], env=env, text=True)
         nazwy_jarvo = {s.strip() for s in lista.splitlines() if s.startswith("  ")}
@@ -135,11 +156,13 @@ def main(argv: list[str]) -> int:
                     ep["JARVO_TOOLS_PYTHON"] = os.environ["PROBA_WIDEO_PYTHON"]
                     er["JARVO_TOOLS_PYTHON"] = os.environ["PROBA_WIDEO_PYTHON"]
                 # Pythona 3.13 na flota-02 nie ma Pillow (krytyka.py w ciecie.py sprawdz, kadry.py, malarz.py,
-                # dwa_ekrany.py, maskotka.py); pyort to 3.12 z PIL i numpy. Dla ciecie/kadry/malarz/dwa_ekrany/
-                # maskotki argparse daje identyczne wyjście co 3.13; krytyka --help/błąd uruchamiamy 3.13 (jak
-                # resztę), bo 3.12 inaczej zawija listę podkomend w użyciu, a Pillow potrzebuje tylko `ciecia`.
-                if nazwa in ("ciecie", "kadry", "malarz", "dwa_ekrany", "maskotka") or (
-                    nazwa == "krytyka" and args[:1] == ["ciecia"]
+                # dwa_ekrany.py, maskotka.py); pyort to 3.12 z PIL i numpy. Pomoc i błędy argparse bierzemy z
+                # żywego 3.13 (jego argparse formatuje `-o, --wyjscie WYJSCIE` i wybory jak Rust), a pyort
+                # tylko tam, gdzie skrypt naprawdę potrzebuje Pillow (maskotka --help na 3.12 różni się).
+                pomoc = args[:1] == ["--help"] or (bool(args) and args[0].startswith("--nieznane="))
+                if not pomoc and (
+                    nazwa in ("ciecie", "kadry", "malarz", "dwa_ekrany", "maskotka")
+                    or (nazwa == "krytyka" and args[:1] == ["ciecia"])
                 ):
                     py_exe = os.environ["PROBA_WIDEO_PYTHON"]
             py = [py_exe, "-B", "-c", PROBA_LOSOWANIA, str(skrypty[nazwa])]

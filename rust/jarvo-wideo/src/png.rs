@@ -101,15 +101,47 @@ pub fn zapisz_pil(path: &Path, w: usize, h: usize, channels: usize, dane: &[u8])
     std::fs::write(path, png).map_err(|e| BladSkryptu::from(jarvo_rdzen::Blad::systemu(e, path)))
 }
 
-/// Kompresja zlib (poziom 6) systemową biblioteką `libz` — te same bajty co Python `zlib.compress`.
+/// Układ `z_stream` z zlib (LP64): deflateInit2_ sprawdza rozmiar struktury.
+#[cfg(target_os = "linux")]
+#[repr(C)]
+struct ZStream {
+    next_in: *mut u8,
+    avail_in: u32,
+    total_in: std::ffi::c_ulong,
+    next_out: *mut u8,
+    avail_out: u32,
+    total_out: std::ffi::c_ulong,
+    msg: *const std::ffi::c_char,
+    state: *mut std::ffi::c_void,
+    zalloc: *mut std::ffi::c_void,
+    zfree: *mut std::ffi::c_void,
+    opaque: *mut std::ffi::c_void,
+    data_type: std::ffi::c_int,
+    adler: std::ffi::c_ulong,
+    reserved: std::ffi::c_ulong,
+}
+
+/// Kompresja zlib poziom 6, strategia `Z_FILTERED` — dokładnie tak jak Pillow (`PngEncode.c`).
 #[cfg(target_os = "linux")]
 fn kompresuj_zlib(dane: &[u8]) -> Option<Vec<u8>> {
-    use std::ffi::{c_int, c_ulong, c_void};
+    use std::ffi::{c_char, c_int, c_ulong, c_void};
     use std::sync::LazyLock;
 
     struct Libz {
+        version: unsafe extern "C" fn() -> *const c_char,
         bound: unsafe extern "C" fn(c_ulong) -> c_ulong,
-        compress2: unsafe extern "C" fn(*mut u8, *mut c_ulong, *const u8, c_ulong, c_int) -> c_int,
+        init: unsafe extern "C" fn(
+            *mut ZStream,
+            c_int,
+            c_int,
+            c_int,
+            c_int,
+            c_int,
+            *const c_char,
+            c_int,
+        ) -> c_int,
+        deflate: unsafe extern "C" fn(*mut ZStream, c_int) -> c_int,
+        end: unsafe extern "C" fn(*mut ZStream) -> c_int,
     }
     static LIB: LazyLock<Option<Libz>> = LazyLock::new(|| {
         // SAFETY: `dlopen` z poprawnym literałem C i flagami; uchwyt zostaje otwarty do końca procesu.
@@ -118,37 +150,77 @@ fn kompresuj_zlib(dane: &[u8]) -> Option<Vec<u8>> {
             return None;
         }
         // SAFETY: `h` to otwarty uchwyt libz, a nazwy symboli są poprawne.
+        let wersja = unsafe { libc::dlsym(h, c"zlibVersion".as_ptr()) };
+        // SAFETY: jak wyżej.
         let b = unsafe { libc::dlsym(h, c"compressBound".as_ptr()) };
         // SAFETY: jak wyżej.
-        let c = unsafe { libc::dlsym(h, c"compress2".as_ptr()) };
-        if b.is_null() || c.is_null() {
+        let i = unsafe { libc::dlsym(h, c"deflateInit2_".as_ptr()) };
+        // SAFETY: jak wyżej.
+        let d = unsafe { libc::dlsym(h, c"deflate".as_ptr()) };
+        // SAFETY: jak wyżej.
+        let e = unsafe { libc::dlsym(h, c"deflateEnd".as_ptr()) };
+        if wersja.is_null() || b.is_null() || i.is_null() || d.is_null() || e.is_null() {
             return None;
         }
         Some(Libz {
-            // SAFETY: `dlsym` zwrócił wskaźnik do funkcji `compressBound` z libz o tej sygnaturze.
+            // SAFETY: `dlsym` zwrócił wskaźnik do `zlibVersion` z libz o tej sygnaturze.
+            version: unsafe { std::mem::transmute_copy::<*mut c_void, unsafe extern "C" fn() -> *const c_char>(&wersja) },
+            // SAFETY: `dlsym` zwrócił wskaźnik do `compressBound` z libz o tej sygnaturze.
             bound: unsafe { std::mem::transmute_copy::<*mut c_void, unsafe extern "C" fn(c_ulong) -> c_ulong>(&b) },
-            // SAFETY: `dlsym` zwrócił wskaźnik do funkcji `compress2` z libz o tej sygnaturze.
-            compress2: unsafe {
+            // SAFETY: `dlsym` zwrócił wskaźnik do `deflateInit2_` z libz o tej sygnaturze.
+            init: unsafe {
                 std::mem::transmute_copy::<
                     *mut c_void,
-                    unsafe extern "C" fn(*mut u8, *mut c_ulong, *const u8, c_ulong, c_int) -> c_int,
-                >(&c)
+                    unsafe extern "C" fn(*mut ZStream, c_int, c_int, c_int, c_int, c_int, *const c_char, c_int) -> c_int,
+                >(&i)
             },
+            // SAFETY: `dlsym` zwrócił wskaźnik do `deflate` z libz o tej sygnaturze.
+            deflate: unsafe { std::mem::transmute_copy::<*mut c_void, unsafe extern "C" fn(*mut ZStream, c_int) -> c_int>(&d) },
+            // SAFETY: `dlsym` zwrócił wskaźnik do `deflateEnd` z libz o tej sygnaturze.
+            end: unsafe { std::mem::transmute_copy::<*mut c_void, unsafe extern "C" fn(*mut ZStream) -> c_int>(&e) },
         })
     });
     let lib = LIB.as_ref()?;
-    // SAFETY: `lib` to załadowane symbole libz; `out` ma rozmiar z `compressBound`, a `dane` jest poprawnym wycinkiem.
-    unsafe {
-        let cap = (lib.bound)(dane.len() as c_ulong) as usize;
-        let mut out = vec![0u8; cap.max(1)];
-        let mut dl = cap as c_ulong;
-        let rc = (lib.compress2)(out.as_mut_ptr(), &mut dl, dane.as_ptr(), dane.len() as c_ulong, 6);
-        if rc != 0 {
-            return None;
-        }
-        out.truncate(dl as usize);
-        Some(out)
+    if dane.len() > u32::MAX as usize {
+        return None;
     }
+    let cap = (lib.bound)(dane.len() as c_ulong) as usize + 64;
+    let mut out = vec![0u8; cap];
+    // SAFETY: zera to poprawne `z_stream`; zlib wypełnia pola w `deflateInit2_`.
+    let mut zs: ZStream = unsafe { std::mem::zeroed() };
+    // SAFETY: `lib` to załadowane symbole libz; argumenty zgodne z deflateInit2_ (poziom 6, Z_DEFLATED, okno 15,
+    // memLevel 8, strategia Z_FILTERED = 1, wersja i rozmiar struktury).
+    let rc = unsafe {
+        (lib.init)(
+            &mut zs,
+            6,
+            8,
+            15,
+            8,
+            1,
+            (lib.version)(),
+            std::mem::size_of::<ZStream>() as c_int,
+        )
+    };
+    if rc != 0 {
+        return None;
+    }
+    zs.next_in = dane.as_ptr() as *mut u8;
+    zs.avail_in = dane.len() as u32;
+    zs.next_out = out.as_mut_ptr();
+    zs.avail_out = cap as u32;
+    // SAFETY: bufor wejściowy i wyjściowy są poprawne i wystarczająco duże (compressBound + 64).
+    let rc = unsafe { (lib.deflate)(&mut zs, 4) }; // Z_FINISH
+    let total = zs.total_out as usize;
+    // SAFETY: `zs` zainicjalizowany przez `deflateInit2_`.
+    unsafe {
+        (lib.end)(&mut zs);
+    }
+    if rc != 1 {
+        return None;
+    }
+    out.truncate(total.min(cap));
+    Some(out)
 }
 
 #[cfg(not(target_os = "linux"))]
