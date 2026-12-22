@@ -358,16 +358,17 @@ jobs:
           DASH=$(find "$JARVO_ROOT/dane" -type d -path '*/plugins/jarvo-hq/dashboard' | head -1)
           test -n "$DASH"
           # stary pakiet app-rdzen-*.js zawierałby wersję serwera różną od frontu i dawał pasek „nowa wersja”
-          find "$DASH/dist/zasoby" -maxdepth 1 -name 'app-rdzen-*.js' -delete
-          cp -a "$RUNNER_TEMP/front-aktualny/dashboard/dist/." "$DASH/dist/"
-          if [ -d "$RUNNER_TEMP/front-aktualny/dashboard/dzwieki" ]; then
-            cp -a "$RUNNER_TEMP/front-aktualny/dashboard/dzwieki/." "$DASH/dzwieki/"
-          fi
-          WIEDZA_DASH=$(find "$JARVO_ROOT/dane" -type d -path '*/plugins/jarvo-wiedza/dashboard' | head -1)
-          if [ -n "$WIEDZA_DASH" ]; then
-            mkdir -p "$WIEDZA_DASH/dist"
-            cp wiedza/plugin/dashboard/dist/index.js "$WIEDZA_DASH/dist/index.js"
-          fi
+          find "$JARVO_ROOT/dane" -type d -path '*/plugins/jarvo-hq/dashboard' | while read -r D; do
+            find "$D/dist/zasoby" -maxdepth 1 -name 'app-rdzen-*.js' -delete
+            cp -a "$RUNNER_TEMP/front-aktualny/dashboard/dist/." "$D/dist/"
+            if [ -d "$RUNNER_TEMP/front-aktualny/dashboard/dzwieki" ]; then
+              cp -a "$RUNNER_TEMP/front-aktualny/dashboard/dzwieki/." "$D/dzwieki/"
+            fi
+          done
+          find "$JARVO_ROOT/dane" -type d -path '*/plugins/jarvo-wiedza/dashboard' | while read -r W; do
+            mkdir -p "$W/dist"
+            cp wiedza/plugin/dashboard/dist/index.js "$W/dist/index.js"
+          done
           PY=$(find "$JARVO_ROOT" -path '*/venvs/narzedzia-*/bin/python' 2>/dev/null | head -1)
           test -x "$PY"
           "$PY" tests/live/serwer_front.py front --korzen "$JARVO_ROOT" --etykieta python \
