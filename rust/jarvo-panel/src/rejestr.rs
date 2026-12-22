@@ -4361,6 +4361,7 @@ impl Rejestr {
             other if prawdziwa(other) => hq_rozmowy::tekst_z_value(other),
             _ => String::new(),
         };
+        let tekst = crate::czytnik::bez_przypomnienia(&tekst);
         let linie: Vec<String> = if tekst.is_empty() {
             Vec::new()
         } else {
@@ -4421,7 +4422,13 @@ impl Rejestr {
                 decyzje.insert(qid, "sprawdz".to_owned());
                 continue;
             }
-            if !st.w_locie.contains(&qid) && !st.steer_wyslany.contains(&qid) && !st.sprzed_startu.contains(&qid) {
+            // brama przyjmuje steer także w ostatnich chwilach tury, gdy model już skończył: włączony jest dopiero ten,
+            // którego wiersz stoi w `state.db`, a reszta idzie jako następna tura
+            let przyjety = st.steer_wyslany.contains(&qid) && decyzje.get(&qid).map(String::as_str) == Some("wlaczony");
+            if !st.w_locie.contains(&qid)
+                && !st.sprzed_startu.contains(&qid)
+                && (przyjety || !st.steer_wyslany.contains(&qid))
+            {
                 if self.steer_juz_w_state(q, p) {
                     st.steer_wyslany.insert(qid);
                     if let Some(wpis_id) = q.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str)

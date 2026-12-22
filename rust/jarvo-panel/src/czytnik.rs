@@ -306,11 +306,13 @@ pub(crate) fn z_przypomnieniem(tekst: &str, zlecenie: &str) -> String {
 
 /// Treść dopisku bez przypomnień panelu.
 pub(crate) fn bez_przypomnienia(tekst: &str) -> String {
-    if !tekst.contains(PRZYPOMNIENIE) {
-        return tekst.to_owned();
+    let mut out = tekst.to_owned();
+    while let Some(od) = out.find(PRZYPOMNIENIE) {
+        let koniec = out[od..].find('\n').map_or(out.len(), |n| od + n);
+        let poczatek = out[..od].trim_end_matches('\n').len();
+        out.replace_range(poczatek..koniec, "");
     }
-    let linie: Vec<&str> = tekst.split('\n').filter(|l| !l.starts_with(PRZYPOMNIENIE)).collect();
-    linie.join("\n").trim_matches('\n').to_owned()
+    out
 }
 
 /// Tekst dopisku z wiersza `steer` (bez znacznika Hermesa); wynik przechodzi przez `crate::utajnij`.
@@ -1218,7 +1220,9 @@ mod testy_dopisku {
         assert_eq!(tekst_steera(&wiersz), "gdzie jest raport");
         assert!(dopisek_w_steerze(&wiersz, "gdzie jest raport"));
         let dwa = format!("{wyslany}\n\n{}", z_przypomnieniem("i jeszcze to", "bierz"));
-        assert_eq!(bez_przypomnienia(&dwa).lines().filter(|l| !l.is_empty()).count(), 2);
+        assert_eq!(bez_przypomnienia(&dwa), "gdzie jest raport\n\ni jeszcze to");
+        let razem = format!("{wyslany}\n{}", z_przypomnieniem("i jeszcze to", "bierz"));
+        assert_eq!(bez_przypomnienia(&razem), "gdzie jest raport\ni jeszcze to");
         assert_eq!(z_przypomnieniem("sam dopisek", " "), "sam dopisek");
     }
 }

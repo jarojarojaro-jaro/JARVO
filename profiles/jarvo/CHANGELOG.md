@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Wiadomość właściciela wysłana, gdy agent właśnie kończy, zaczyna od razu następną turę.
 - Jarvo pracuje nad zadaniem bez limitu liczby działań; po trzech nieudanych próbach tego samego kroku zmienia drogę.
 - Agenci floty wykonują polecenia terminala bez pytania właściciela; zgody wymaga skasowanie dysku lub systemu, wyniesienie kluczy, zatrzymanie samego agenta oraz płatność.
 - Dopisek właściciela w trakcie pracy przypomina agentowi zlecenie, nad którym pracuje, więc po odpowiedzi agent kończy je w tej samej turze.
