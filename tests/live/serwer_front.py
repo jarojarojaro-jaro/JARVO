@@ -637,7 +637,7 @@ def front(korzen: Path, etykieta: str, wyniki: Path, dane: Path) -> None:
         _hermes_config(inst, "model.provider", "custom")
         _hermes_config(inst, "model.base_url", base_url)
         _hermes_config(inst, "model.default", "atrapa")
-        _hermes_config(inst, "approvals.mode", "manual")
+        inst.scal_config(inst.u.dane / "profiles" / "jarvo" / "config.yaml", {"approvals": {"mode": "manual"}})
         r = inst.jarvo_cmd("up", czas=300)
         musi(r.kod == 0, f"jarvo up: kod {r.kod}: {r.stderr[-500:]}")
         _czekaj_panel(180)
