@@ -92,7 +92,6 @@ async fn uruchom() -> Result<(), String> {
         ));
     }
     let hub = strumien::Hub::default();
-    hub.ustaw_log(|wpis| eprintln!("jarvo-hq: {wpis}"));
     let klucz = Arc::new(klucz);
     let (aplikacja, rejestr, obserwator) =
         aplikacja(home, klucz.clone(), hub.clone(), hermes_port, adres.port(), proba)?;
@@ -190,6 +189,7 @@ fn aplikacja(
     let (lokalne_router, lokalne) = lokalne::router(home.clone(), hub.clone());
     let rej = rejestr::Rejestr::nowy(home.clone(), hub.clone(), brama, lokalne.clone());
     let obserwator = if std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1") {
+        hub.ustaw_log(|wpis| eprintln!("{wpis}"));
         platnosci::odzyskaj_zgody(&rej)?;
         rej.start();
         zbieracz::uruchom(home.clone(), hub.clone());
