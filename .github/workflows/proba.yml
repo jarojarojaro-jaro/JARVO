@@ -26,7 +26,106 @@ env:
   PYTHONUTF8: "1"
 
 jobs:
+  instalacja:
+    if: github.ref == 'refs/heads/proba/instalacja'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    uses: ./.github/workflows/instalacja-programu.yml
+    with:
+      system: ${{ matrix.os }}
+
+  program:
+    if: github.ref == 'refs/heads/proba/program'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025, macos-15]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: program-${{ matrix.os }}-${{ hashFiles('rust/Cargo.lock') }}
+      - name: Budowa polecenia bez PyO3
+        id: budowa
+        run: cargo build --locked --keep-going -p jarvo
+      - name: Testy programu i jego adapterów
+        run: |
+          cargo test --locked --no-fail-fast -p jarvo -p jarvo-argumenty -p jarvo-sesje -p jarvo-bin-floty -p jarvo-instalacja -p jarvo-os -p jarvo-build -p jarvo-install-fleet -p jarvo-aktualizacja -p jarvo-nadzorca -p jarvo-komputer -p jarvo-wiedza-cli -p jarvo-local-ai -p jarvo-skarbiec
+          cargo test --locked -p jarvo-fundament --lib -- sqlite drzewo::
+          cargo test --locked -p jarvo-logika-instalacji --lib -- wywolania:: nadzorca::testy:: lokalny_instalator::testy:: cli::testy::test_sprawdz_python cli::testy::test_polecenie_doctor programy_floty::testy:: flota::testy::zainstaluj_flote odinstalowanie::testy:: aktualizacja::testy:: instalator::testy:: env_git_env_pm_i_dom_pm
+          cargo test --locked -p jarvo-logika-komputera --lib -- komputer::testy::
+          cargo test --locked -p jarvo-logika-wiedzy --lib -- wiedza_cli::testy::
+      - name: Kod zakończenia polecenia przy wymianie jarvo.cmd
+        if: runner.os == 'Windows'
+        run: cargo test --locked -p jarvo-logika-instalacji --test instalator natywne_jarvo_cmd_przetrwa_podmiane_i_zwraca_kod -- --exact
+      - name: Wyrocznia CLI z c69cbc2b i próba bez Pythona w PATH
+        if: runner.os == 'Linux' && !cancelled() && steps.budowa.outcome == 'success'
+        working-directory: .
+        run: |
+          git fetch --no-tags --depth=1 origin c69cbc2b2a434521151e503b3b7ae0e2e17ae97a
+          bash rust/zgodnosc/archiwum.sh "$RUNNER_TEMP/oryginal.tar.gz"
+          tar -xzf "$RUNNER_TEMP/oryginal.tar.gz" -C "$RUNNER_TEMP" vendor/natywne.lock.json
+          lock="$RUNNER_TEMP/vendor/natywne.lock.json"
+          bash rust/zgodnosc/czysta.sh rust/target/debug/jarvo "$lock"
+          cd "$RUNNER_TEMP"
+          plik='.narzedzia.python313.pliki["linux-x64"]'
+          curl -fsSL "$(jq -r "$plik.url" "$lock")" -o py.tar.gz
+          echo "$(jq -r "$plik.sha256" "$lock")  py.tar.gz" | sha256sum --check
+          tar -xzf py.tar.gz
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/python/bin/python3" -Bu rust/zgodnosc/porownaj.py "$RUNNER_TEMP/oryginal.tar.gz" rust/target/debug/jarvo --pomiar
+
+  porownanie:
+    if: github.ref == 'refs/heads/proba/skladanie'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: porownanie-${{ hashFiles('rust/Cargo.lock') }}
+      - name: Budowa polecenia bez PyO3
+        id: budowa
+        run: cargo build --locked -p jarvo
+      - name: Wyrocznia CLI z c69cbc2b i próba bez Pythona w PATH
+        working-directory: .
+        run: |
+          git fetch --no-tags --depth=1 origin c69cbc2b2a434521151e503b3b7ae0e2e17ae97a
+          bash rust/zgodnosc/archiwum.sh "$RUNNER_TEMP/oryginal.tar.gz"
+          tar -xzf "$RUNNER_TEMP/oryginal.tar.gz" -C "$RUNNER_TEMP" vendor/natywne.lock.json
+          lock="$RUNNER_TEMP/vendor/natywne.lock.json"
+          bash rust/zgodnosc/czysta.sh rust/target/debug/jarvo "$lock"
+          cd "$RUNNER_TEMP"
+          plik='.narzedzia.python313.pliki["linux-x64"]'
+          curl -fsSL "$(jq -r "$plik.url" "$lock")" -o py.tar.gz
+          echo "$(jq -r "$plik.sha256" "$lock")  py.tar.gz" | sha256sum --check
+          tar -xzf py.tar.gz
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/python/bin/python3" -Bu rust/zgodnosc/porownaj.py "$RUNNER_TEMP/oryginal.tar.gz" rust/target/debug/jarvo --pomiar
+
   kod:
+    if: github.ref != 'refs/heads/proba/program' && github.ref != 'refs/heads/proba/instalacja'
     strategy:
       fail-fast: false
       matrix:
@@ -146,6 +245,7 @@ jobs:
           python -m pytest -q -rfE -p no:cacheprovider tests/test_natywne.py tests/test_natywne_*.py tests/test_przenosne*.py tests/test_sciezki*.py
 
   modul:
+    if: github.ref != 'refs/heads/proba/program' && github.ref != 'refs/heads/proba/instalacja'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:

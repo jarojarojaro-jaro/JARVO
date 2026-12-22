@@ -673,6 +673,16 @@ pub trait Zaplecze {
     fn sqlite_wersja(&self) -> Result<String, Blad>;
     fn sqlite_wersja_info(&self) -> Result<(i64, i64, i64), Blad>;
     fn fts5_ok(&self) -> Result<bool, Blad>;
+    /// Doctor: wiersz „Python” podany przez zaplecze bez Pythona; `None` liczy z `sys_version_info` i
+    /// `sys_executable` (PyO3 bez zmian).
+    fn python_doctor(&self, _u: &Uklad) -> Result<Option<Value>, Blad> {
+        Ok(None)
+    }
+    /// Doctor: pierwszy wiersz „SQLite” podany przez zaplecze bez Pythona; `None` liczy z `sqlite_wersja`,
+    /// `sqlite_wersja_info` i `fts5_ok` (PyO3 bez zmian).
+    fn sqlite_doctor(&self, _u: &Uklad) -> Result<Option<Value>, Blad> {
+        Ok(None)
+    }
     fn uruchom_argv(&self, argv: &[String]) -> Result<Uruchomienie, Blad>;
     fn parsuj(&self, argv: &[String]) -> Result<WynikParsowania, Blad>;
     fn blad_argumentow(&self, tekst: &str) -> Result<i32, Blad>;
@@ -969,11 +979,12 @@ pub fn ogon(p: &Path, n: i64) -> Result<Vec<String>, Blad> {
     if n <= 0 {
         return Ok(Vec::new());
     }
+    let n = usize::try_from(n).unwrap_or(usize::MAX);
     let koniec = plik.seek(SeekFrom::End(0)).map_err(|e| Blad::systemu(e, p))?;
     let mut pozycja = koniec;
     let mut dane: Vec<u8> = Vec::new();
     let blok: u64 = 1 << 16;
-    while pozycja > 0 && dane.iter().filter(|&&b| b == b'\n').count() as i64 <= n {
+    while pozycja > 0 && dane.iter().filter(|&&b| b == b'\n').count() <= n {
         let start = pozycja.saturating_sub(blok);
         plik.seek(SeekFrom::Start(start)).map_err(|e| Blad::systemu(e, p))?;
         let mut bufor = vec![0u8; (pozycja - start) as usize];
@@ -984,7 +995,6 @@ pub fn ogon(p: &Path, n: i64) -> Result<Vec<String>, Blad> {
     }
     let tekst = String::from_utf8_lossy(&dane);
     let linie = linie_pythona(&tekst);
-    let n = n as usize;
     let start = linie.len().saturating_sub(n);
     Ok(linie[start..].iter().map(|wiersz| (*wiersz).to_owned()).collect())
 }
@@ -2172,6 +2182,9 @@ pub fn sprawdz_miejsce(u: &Uklad, z: &dyn Zaplecze) -> Result<Value, Blad> {
 
 /// `sprawdz_python`: wersja Pythona i zgodność z Pythonem Jarva.
 pub fn sprawdz_python(u: &Uklad, z: &dyn Zaplecze) -> Result<Value, Blad> {
+    if let Some(w) = z.python_doctor(u)? {
+        return Ok(w);
+    }
     let (major, minor, micro) = z.sys_version_info()?;
     let wersja = format!("{major}.{minor}.{micro}");
     let exe = z.sys_executable()?;
@@ -2221,31 +2234,35 @@ fn czy_wersja_sqlite(w: &str) -> Option<[i64; 3]> {
 /// `sprawdz_sqlite`: wersja SQLite z FTS5 i SQLite środowiska Hermesa.
 pub fn sprawdz_sqlite(u: &Uklad, z: &dyn Zaplecze) -> Result<Vec<Value>, Blad> {
     let mut wyniki = Vec::new();
-    let wersja = z.sqlite_wersja()?;
-    let (a, b, c) = z.sqlite_wersja_info()?;
-    if !sqlite_ok(&[a, b, c]) {
-        let exe = z.sys_executable()?;
-        let minimum = SQLITE_MIN.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(".");
-        wyniki.push(wynik(
-            "SQLite",
-            "blad",
-            &format!("{wersja} w {exe}: ma błąd WAL-reset (potrzebne {minimum}+)"),
-            "Polecenie jarvo ma działać na Pythonie z instalacji (python-build-standalone 20261021, SQLite 3.53): uruchom je przez jarvo.cmd albo ~/.local/bin/jarvo, a gdy to nie pomoże, zainstaluj ponownie.",
-        ));
-    } else if !z.fts5_ok()? {
-        wyniki.push(wynik(
-            "SQLite",
-            "blad",
-            &format!("{wersja}: brak FTS5 z remove_diacritics"),
-            "Wyszukiwanie skarbca bez polskich znaków nie zadziała: zainstaluj ponownie.",
-        ));
+    if let Some(w) = z.sqlite_doctor(u)? {
+        wyniki.push(w);
     } else {
-        wyniki.push(wynik(
-            "SQLite",
-            "ok",
-            &format!("{wersja} z FTS5 (remove_diacritics)"),
-            "",
-        ));
+        let wersja = z.sqlite_wersja()?;
+        let (a, b, c) = z.sqlite_wersja_info()?;
+        if !sqlite_ok(&[a, b, c]) {
+            let exe = z.sys_executable()?;
+            let minimum = SQLITE_MIN.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(".");
+            wyniki.push(wynik(
+                "SQLite",
+                "blad",
+                &format!("{wersja} w {exe}: ma błąd WAL-reset (potrzebne {minimum}+)"),
+                "Polecenie jarvo ma działać na Pythonie z instalacji (python-build-standalone 20261021, SQLite 3.53): uruchom je przez jarvo.cmd albo ~/.local/bin/jarvo, a gdy to nie pomoże, zainstaluj ponownie.",
+            ));
+        } else if !z.fts5_ok()? {
+            wyniki.push(wynik(
+                "SQLite",
+                "blad",
+                &format!("{wersja}: brak FTS5 z remove_diacritics"),
+                "Wyszukiwanie skarbca bez polskich znaków nie zadziała: zainstaluj ponownie.",
+            ));
+        } else {
+            wyniki.push(wynik(
+                "SQLite",
+                "ok",
+                &format!("{wersja} z FTS5 (remove_diacritics)"),
+                "",
+            ));
+        }
     }
     let biez = srodowisko::biezace(u);
     let checkout_val = match &biez {

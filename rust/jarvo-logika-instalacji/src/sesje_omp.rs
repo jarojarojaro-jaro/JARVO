@@ -227,6 +227,39 @@ pub trait Swiat: Clone + Send + Sync + 'static {
     fn pid_procesu(&self) -> i64;
     fn python_executable(&self) -> Result<PathBuf, Self::Blad>;
     fn repo_root(&self) -> Result<PathBuf, Self::Blad>;
+    /// Polecenie programu Jarva w tle (domyślnie Python z wiązania PyO3, w Ruście bieżąca binarka).
+    fn jarvo_argv(&self, korzen: Option<&Path>, reszta: &[String]) -> Result<Vec<String>, Self::Blad> {
+        let mut argv = vec![
+            self.python_executable()?.to_string_lossy().into_owned(),
+            "-X".into(),
+            "utf8".into(),
+            "-m".into(),
+            "jarvo".into(),
+        ];
+        if let Some(k) = korzen {
+            argv.push("--korzen".into());
+            argv.push(k.to_string_lossy().into_owned());
+        }
+        argv.extend(reszta.iter().cloned());
+        Ok(argv)
+    }
+    /// Polecenie wtyczki terminalu dla `sesja <klucz> wiedza` (domyślnie Python z wiązania PyO3, w Ruście bieżąca binarka).
+    fn jarvo_wiedza_argv(&self, korzen: Option<&Path>, klucz: &str) -> Result<Vec<String>, Self::Blad> {
+        let repo = self.repo_root()?;
+        let mut cli = vec![
+            self.python_executable()?.to_string_lossy().into_owned(),
+            "-I".into(),
+            "-X".into(),
+            "utf8".into(),
+            repo.join("jarvo").join("start.py").to_string_lossy().into_owned(),
+        ];
+        if let Some(k) = korzen {
+            cli.push("--korzen".into());
+            cli.push(k.to_string_lossy().into_owned());
+        }
+        cli.extend(["sesja".into(), klucz.to_owned(), "wiedza".into()]);
+        Ok(cli)
+    }
     fn home(&self) -> Result<PathBuf, Self::Blad>;
     fn ustaw_handler_sigterm(&self) -> Result<(), Self::Blad>;
     fn straz_zamknij_straz(
@@ -6023,18 +6056,8 @@ fn sprzatnij_po_poprzedniej<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<(), W::Bl
 }
 
 pub fn uruchom_skrzynke_w_tle<W: Swiat>(sw: &W, w: &W::Obiekt, korzen: Option<&Path>) -> Result<(), W::Blad> {
-    let mut argv = vec![
-        sw.python_executable()?.to_string_lossy().into_owned(),
-        "-X".into(),
-        "utf8".into(),
-        "-m".into(),
-        "jarvo".into(),
-    ];
-    if let Some(k) = korzen {
-        argv.push("--korzen".into());
-        argv.push(k.to_string_lossy().into_owned());
-    }
-    argv.extend(["sesja".into(), w_klucz(sw, w)?, "skrzynka".into()]);
+    let reszta = ["sesja".to_owned(), w_klucz(sw, w)?, "skrzynka".to_owned()];
+    let argv = sw.jarvo_argv(korzen, &reszta)?;
     let repo = sw.repo_root()?;
     sw.uruchom_skrzynke_tlo(&argv, &repo)
 }
@@ -6045,19 +6068,8 @@ pub fn mozg_terminalu<W: Swiat>(sw: &W, w: &W::Obiekt, korzen: Option<&Path>) ->
     if !w_wiedza(sw, w)? || !rozszerzenie.is_file() {
         return Ok((Vec::new(), empty_obj()));
     }
-    let mut cli = vec![
-        sw.python_executable()?.to_string_lossy().into_owned(),
-        "-I".into(),
-        "-X".into(),
-        "utf8".into(),
-        repo.join("jarvo").join("start.py").to_string_lossy().into_owned(),
-    ];
-    if let Some(k) = korzen {
-        cli.push("--korzen".into());
-        cli.push(k.to_string_lossy().into_owned());
-    }
     let klucz = w_klucz(sw, w)?;
-    cli.extend(["sesja".into(), klucz.clone(), "wiedza".into()]);
+    let cli = sw.jarvo_wiedza_argv(korzen, &klucz)?;
     let cli_json = dumps(
         &Value::Array(cli.into_iter().map(Value::String).collect()),
         true,

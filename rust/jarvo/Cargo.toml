@@ -1,15 +1,42 @@
 [package]
 name = "jarvo"
-description = "Polecenie jarvo w Ruście (część 1: jarvo version)"
+description = "Natywne polecenie jarvo"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+jarvo-agenci = { path = "../jarvo-agenci" }
+jarvo-aktualizacja = { path = "../jarvo-aktualizacja" }
+jarvo-argumenty = { path = "../jarvo-argumenty" }
+jarvo-bin-floty = { path = "../jarvo-bin-floty" }
+jarvo-build = { path = "../jarvo-build" }
+jarvo-dodatki = { path = "../jarvo-dodatki" }
 jarvo-fundament.workspace = true
+jarvo-instalacja = { path = "../jarvo-instalacja" }
+jarvo-kanal = { path = "../jarvo-kanal" }
+jarvo-komputer = { path = "../jarvo-komputer" }
+jarvo-local-ai = { path = "../jarvo-local-ai" }
 jarvo-logika-instalacji.workspace = true
-serde_json.workspace = true
+jarvo-nadzorca = { path = "../jarvo-nadzorca" }
+jarvo-odinstalowanie = { path = "../jarvo-odinstalowanie" }
+jarvo-os = { path = "../jarvo-os" }
+jarvo-sesje = { path = "../jarvo-sesje" }
+jarvo-siec = { path = "../jarvo-siec" }
+jarvo-stan = { path = "../jarvo-stan" }
+jarvo-telefon = { path = "../jarvo-telefon" }
+jarvo-wiedza-cli = { path = "../jarvo-wiedza-cli" }
+regex.workspace = true
+rusqlite.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
 
 [lints]
 workspace = true

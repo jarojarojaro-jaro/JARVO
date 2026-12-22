@@ -1,7 +1,8 @@
 # Jarvo w Ruście
 
-Warstwa Jarva przechodzi do Rusta moduł po module: moduł Pythona przenosimy w całości, a jego plik `.py` zostaje
-samym re-eksportem z modułu natywnego (te same nazwy, sygnatury, typy zwracane i wyjątki). Testy pytest są wyrocznią.
+Program `jarvo` korzysta bezpośrednio z rdzenia i natywnych adapterów. Nie ładuje `jarvo-py`.
+Hermes nadal jest osobnym procesem ze swoim środowiskiem. Pakiet Pythona pozostaje dostępny podczas migracji.
+Zgodność poleceń sprawdzamy względem wersji `c69cbc2b`, łącznie z kodami wyjścia i zmianami plików.
 
 | skrzynia | co |
 |---|---|
@@ -13,8 +14,13 @@ samym re-eksportem z modułu natywnego (te same nazwy, sygnatury, typy zwracane 
 | [`jarvo-logika-komputera`](jarvo-logika-komputera) | okna i zasady Komputera |
 | [`jarvo-argumenty`](jarvo-argumenty) | parser i pomoc argumentów polecenia `jarvo` oraz skryptów agentów (zgodność z argparse) |
 | [`jarvo-py`](jarvo-py) | moduł natywny `jarvo_rdzen` (PyO3, stabilne ABI od Pythona 3.11) w pakiecie jako `jarvo/jarvo_rdzen.abi3.so` (Windows `.pyd`); `jarvo/sciezki.py`, `przenosne.py`, `manifest.py`, `chrome.py`, `srodowisko.py`, `tesseract.py`, `pobieracz.py`, `mozg_sesji.py`, `straz_omp.py`, `manimgx.py`, `venvy.py`, `hermes.py` i `sprzatanie_kart.py` re-eksportują jego podmoduły |
-| [`jarvo`](jarvo) | binarka polecenia `jarvo`; na razie tylko `jarvo version` (ten sam wiersz co w Pythonie) |
+| [`jarvo`](jarvo) | binarka CLI: wersja i pomoc, diagnoza i logi, serwis, instalacja, flota, sesje i urządzenia |
 | [`jarvo-panel`](jarvo-panel) | osobny serwer HTTP panelu z Axum, bez ładowania interpretera Pythona |
+| [`jarvo-kanal`](jarvo-kanal), [`jarvo-nadzorca`](jarvo-nadzorca), [`jarvo-siec`](jarvo-siec) | kanał sterowania, procesy usług i panel w sieci |
+| [`jarvo-stan`](jarvo-stan), [`jarvo-os`](jarvo-os), [`jarvo-wiedza-cli`](jarvo-wiedza-cli), [`jarvo-skarbiec`](jarvo-skarbiec) | raporty, oś floty, skarbiec i rutyny |
+| [`jarvo-instalacja`](jarvo-instalacja), [`jarvo-aktualizacja`](jarvo-aktualizacja), [`jarvo-odinstalowanie`](jarvo-odinstalowanie), [`jarvo-dodatki`](jarvo-dodatki) | instalacja i utrzymanie programu |
+| [`jarvo-flota`](jarvo-flota), [`jarvo-build`](jarvo-build), [`jarvo-install-fleet`](jarvo-install-fleet), [`jarvo-branding`](jarvo-branding), [`jarvo-bin-floty`](jarvo-bin-floty) | przygotowanie floty, panelu i poleceń narzędziowych |
+| [`jarvo-agenci`](jarvo-agenci), [`jarvo-sesje`](jarvo-sesje), [`jarvo-local-ai`](jarvo-local-ai), [`jarvo-telefon`](jarvo-telefon), [`jarvo-komputer`](jarvo-komputer) | agenci, silniki sesji, modele lokalne, telefon i Komputer |
 
 Wersję Rusta przypina [`rust-toolchain.toml`](rust-toolchain.toml) (rustup pobiera ją sam), zależności `Cargo.lock`.
 
@@ -103,10 +109,20 @@ buduje [`rdzen.yml`](../.github/workflows/rdzen.yml) przy pushu na `main` albo `
 na 5 platformach (`linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64`, `windows-arm64`) moduł i binarka,
 `cargo test`, import modułu, potem pliki `jarvo_rdzen-<platforma>.<so|pyd>`, `jarvo-<platforma>[.exe]` i `SUMY.txt`.
 
-`zapewnij` wołają: bootstrap (`jarvo/bootstrap/install.sh`, `install.ps1`) na nowym kodzie przed instalatorem,
-`jarvo update` na kodzie nowej wersji przed jej instalatorem (błąd = koniec bez przełączenia), `jarvo/start.py`, gdy
-modułu brak (tak przechodzi na wersję z Rustem także aktualizacja ze starej wersji),
-i workflow testów. Binarki `jarvo` instalator jeszcze nie używa.
+Bootstrap i testy używają `zapewnij` do pobrania modułu wtyczek. Po wywołaniu `jarvo update` z wersji Python
+`jarvo/start.py` w archiwum nowej wersji pobiera również binarkę z tego samego wydania, sprawdza sumy i przekazuje
+jej instalację oraz diagnozę. Brak pliku lub błędna suma zatrzymują zmianę wersji. Polecenie i nadzorca po zmianie
+uruchamiają binarkę. Powrót przez `jarvo update --ref <pełny SHA poprzedniej wersji>` korzysta z jej instalatora
+i Pythona 3.13 w katalogu Jarva, nie z interpretera w PATH.
+
+### Dystrybucja w jednym pliku
+
+Po zbudowaniu modułu wtyczek z korzenia repo wykonaj `python scripts/pakiet_jarva.py <plik.tar.gz>`.
+Przy `cargo build --release --locked -p jarvo` w `rust/` ustaw `JARVO_PAKIET` na pełną ścieżkę tego pliku
+oraz `JARVO_PAKIET_SHA` na pełny SHA bieżącego commita. Uruchomienie tej binarki poza drzewem kodu z argumentem
+`instaluj` rozpakowuje zasoby w katalogu wersji, skąd działa dalej zainstalowane polecenie.
+Na gałęzi `proba/instalacja` osobna maszyna każdego systemu sprawdza instalację bez checkoutu i bez Pythona
+w PATH polecenia, aktualizację, powrót i stan komputera po odinstalowaniu.
 
 ## Kontrole
 
@@ -161,6 +177,21 @@ Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
 * `profiles/jarvo/scripts/patrol.py`: `jarvo.jarvo_rdzen.profiles_patrol`.
 * `profiles/jarvo/scripts/fleet_report.py`: `jarvo.jarvo_rdzen.profiles_fleet_report`.
 * `profiles/jarvo-mobile/scripts/wydanie.py`: `jarvo.jarvo_rdzen.profiles_wydanie`.
+
+## Porównanie z wersją w Pythonie
+Porównanie binarki z oryginałem na Linuksie (Python 3.13 służy wyłącznie do prób, w `PATH` poleceń nie ma Pythona):
+z korzenia repo `rust/zgodnosc/archiwum.sh /tmp/oryginal.tar.gz`, następnie
+`python3.13 rust/zgodnosc/porownaj.py /tmp/oryginal.tar.gz rust/target/release/jarvo`.
+Każdy przypadek używa dwóch osobnych kopii pod tą samą ścieżką. Porównanie sprawdza kod wyjścia,
+oba strumienie bajt po bajcie, treść plików, dowiązania i uprawnienia. Szerokość terminala ustawia `--kolumny`,
+a losowanie powtarza się po podaniu tego samego `--ziarno`.
+Pojedynczy zakres wybiera `--grupa poczatek`, `odczyt`, `serwis` lub `program`. Próba samej binarki bez
+kodu Pythona i bez interpretera w PATH: `bash rust/zgodnosc/czysta.sh rust/target/release/jarvo vendor/natywne.lock.json`.
+Opcja `--pomiar` w porównaniu dodaje numer próby, czas w µs i szczyt RSS w KiB (Python, potem Rust) oraz argumenty.
+To próba na pustym korzeniu i przygotowanych układach plików, nie instalacja Hermesa ani modeli.
+W `doctor` porównanie wymaga wersji i ścieżki Pythona Hermesa albo diagnozy jego braku, a także dokładnej wersji
+wbudowanego SQLite, ścieżki binarki i wyniku FTS5. Osobno sprawdza SQLite Hermesa. Nagłówek `instaluj` i `up`
+ma podawać wersję Pythona z manifestu.
 
 ## Narzędzia i skrypty
 * `infra/bin/jarvo_tts_pl.py`: `jarvo.jarvo_rdzen.infra_jarvo_tts_pl`.
