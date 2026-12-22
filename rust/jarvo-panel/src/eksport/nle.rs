@@ -10,7 +10,7 @@ use jarvo_rdzen::fundament::json::dumps;
 use regex::Regex;
 use serde_json::{Map, Value};
 
-use super::edytor::{BladEdycji, layout_clips, normalize};
+use super::edytor::{BladEdycji, Liczba, layout_clips, normalize, num_py, round_liczba};
 use super::mowa::is_filler;
 use super::util::{
     as_posix, fnum, losowy_hex, prawda_opt, py_capitalize, py_round, py_round_int, py_strip, str_or_empty, str_py,
@@ -233,12 +233,18 @@ pub struct ObrazEl {
     pub out: f64,
     pub tempo: f64,
     pub glosnosc: f64,
+    pub glosnosc_l: Liczba,
     pub fi: f64,
+    pub fi_l: Liczba,
     pub fo: f64,
+    pub fo_l: Liczba,
     pub fit: String,
     pub fx: f64,
+    pub fx_l: Liczba,
     pub fy: f64,
+    pub fy_l: Liczba,
     pub zoom: f64,
+    pub zoom_l: Liczba,
     pub kolor: Option<Value>,
     pub nazwa: String,
     pub przejscie: Option<PrzejscieOs>,
@@ -252,8 +258,11 @@ pub struct DzwiekEl {
     pub do_: i64,
     pub in_: f64,
     pub glosnosc: f64,
+    pub glosnosc_l: Liczba,
     pub fi: f64,
+    pub fi_l: Liczba,
     pub fo: f64,
+    pub fo_l: Liczba,
     pub nazwa: String,
     pub warstwa: usize,
 }
@@ -442,6 +451,77 @@ fn zrodlo_nle(
     zrodla.len() - 1
 }
 
+const KOLOR_KRZYWA_MAX: usize = 16;
+
+fn krzywe_otio(raw: &Value) -> Option<Vec<Value>> {
+    let raw = raw.as_array()?;
+    let mut pts: Vec<(Liczba, Liczba)> = Vec::new();
+    for p in raw.iter().take(KOLOR_KRZYWA_MAX) {
+        let Some(pair) = p.as_array() else {
+            continue;
+        };
+        if pair.len() != 2 {
+            continue;
+        }
+        let x = round_liczba(
+            num_py(Some(&pair[0]), Liczba::Int(0), Liczba::Int(1), Liczba::Int(-1)),
+            4,
+        );
+        let y = round_liczba(
+            num_py(Some(&pair[1]), Liczba::Int(0), Liczba::Int(1), Liczba::Int(0)),
+            4,
+        );
+        if let Some(slot) = pts.iter_mut().find(|(kx, _)| kx.f64() == x.f64()) {
+            slot.1 = y;
+        } else {
+            pts.push((x, y));
+        }
+    }
+    pts.retain(|(x, _)| x.f64() != -1.0);
+    pts.sort_by(|a, b| a.0.f64().total_cmp(&b.0.f64()));
+    if pts.len() < 2 {
+        return None;
+    }
+    let prosta = pts.iter().all(|(x, y)| (x.f64() - y.f64()).abs() < 1e-4)
+        && pts[0].0.f64() == 0.0
+        && pts[pts.len() - 1].0.f64() == 1.0;
+    if prosta {
+        return None;
+    }
+    Some(pts.into_iter().map(|(x, y)| Value::Array(vec![x.wartosc(), y.wartosc()])).collect())
+}
+
+fn kolor_otio(raw: Option<&Value>, norm: &Value) -> Value {
+    let (Some(raw_obj), Some(norm_obj)) = (raw.and_then(Value::as_object), norm.as_object()) else {
+        return norm.clone();
+    };
+    let mut out = norm_obj.clone();
+    if let Some(Value::Object(krzywe)) = out.get_mut("krzywe")
+        && let Some(raw_krzywe) = raw_obj.get("krzywe").and_then(Value::as_object)
+    {
+        for (k, v) in krzywe.iter_mut() {
+            if let Some(raw_p) = raw_krzywe.get(k)
+                && let Some(punkty) = krzywe_otio(raw_p)
+            {
+                *v = Value::Array(punkty);
+            }
+        }
+    }
+    if let Some(Value::Object(look)) = out.get_mut("look")
+        && look.contains_key("sila")
+        && let Some(raw_look) = raw_obj.get("look").and_then(Value::as_object)
+    {
+        let s = round_liczba(
+            num_py(raw_look.get("sila"), Liczba::Int(0), Liczba::Int(1), Liczba::Float(0.35)),
+            3,
+        );
+        if s.f64() > 0.0 {
+            look.insert("sila".to_owned(), s.wartosc());
+        }
+    }
+    Value::Object(out)
+}
+
 type WpisMowy = (f64, f64, f64, String);
 type WpisyMowy = (Vec<WpisMowy>, Vec<f64>);
 
@@ -543,13 +623,19 @@ pub fn os_nle(
             out: c.out,
             tempo: c.speed,
             glosnosc: if c.muted { 0.0 } else { c.volume },
+            glosnosc_l: if c.muted { Liczba::Float(0.0) } else { c.volume_l },
             fi: c.fade_in,
+            fi_l: c.fade_in_l,
             fo: c.fade_out,
+            fo_l: c.fade_out_l,
             fit: c.fit.to_owned(),
             fx: c.fx,
+            fx_l: c.fx_l,
             fy: c.fy,
+            fy_l: c.fy_l,
             zoom: c.zoom,
-            kolor: c.color.clone(),
+            zoom_l: c.zoom_l,
+            kolor: c.color.as_ref().map(|k| kolor_otio(r.get("color"), k)),
             nazwa: nazwa_el,
             przejscie,
         });
@@ -616,8 +702,11 @@ pub fn os_nle(
             do_,
             in_: m.in_,
             glosnosc: m.volume,
+            glosnosc_l: m.volume_l,
             fi: m.fade_in,
+            fi_l: m.fade_in_l,
             fo: m.fade_out,
+            fo_l: m.fade_out_l,
             nazwa: nazwa_baza,
             warstwa: 0,
         });
@@ -1910,13 +1999,13 @@ struct DoOtio<'a> {
     od: i64,
     do_: i64,
     tempo: f64,
-    glosnosc: f64,
-    fi: f64,
-    fo: f64,
+    glosnosc: Liczba,
+    fi: Liczba,
+    fo: Liczba,
     fit: &'a str,
-    fx: f64,
-    fy: f64,
-    zoom: f64,
+    fx: Liczba,
+    fy: Liczba,
+    zoom: Liczba,
     kolor: Option<&'a Value>,
     id: &'a Value,
 }
@@ -1947,15 +2036,15 @@ fn otio_klip(k: &DoOtio, fps: i64, dzwiek: bool) -> Value {
         otio_tr(0.0, py_round(dl * fps as f64, 6), fps as f64)
     };
     let mut meta = Map::new();
-    meta.insert("glosnosc".to_owned(), fnum(k.glosnosc));
-    meta.insert("narastanie".to_owned(), fnum(k.fi));
-    meta.insert("wyciszanie".to_owned(), fnum(k.fo));
+    meta.insert("glosnosc".to_owned(), k.glosnosc.wartosc());
+    meta.insert("narastanie".to_owned(), k.fi.wartosc());
+    meta.insert("wyciszanie".to_owned(), k.fo.wartosc());
     if !dzwiek {
         let mut kadr = Map::new();
         kadr.insert("fit".to_owned(), Value::String(k.fit.to_owned()));
-        kadr.insert("fx".to_owned(), fnum(k.fx));
-        kadr.insert("fy".to_owned(), fnum(k.fy));
-        kadr.insert("zoom".to_owned(), fnum(k.zoom));
+        kadr.insert("fx".to_owned(), k.fx.wartosc());
+        kadr.insert("fy".to_owned(), k.fy.wartosc());
+        kadr.insert("zoom".to_owned(), k.zoom.wartosc());
         meta.insert("kadr".to_owned(), Value::Object(kadr));
         if let Some(kolor) = k.kolor {
             meta.insert("kolor".to_owned(), kolor.clone());
@@ -2056,13 +2145,13 @@ pub fn otio(o: &Os) -> Value {
             od: x.od,
             do_: x.do_,
             tempo: x.tempo,
-            glosnosc: x.glosnosc,
-            fi: x.fi,
-            fo: x.fo,
+            glosnosc: x.glosnosc_l,
+            fi: x.fi_l,
+            fo: x.fo_l,
             fit: &x.fit,
-            fx: x.fx,
-            fy: x.fy,
-            zoom: x.zoom,
+            fx: x.fx_l,
+            fy: x.fy_l,
+            zoom: x.zoom_l,
             kolor: x.kolor.as_ref(),
             id: &x.id,
         };
@@ -2098,13 +2187,13 @@ pub fn otio(o: &Os) -> Value {
                 od: x.od,
                 do_: x.do_,
                 tempo: 1.0,
-                glosnosc: x.glosnosc,
-                fi: x.fi,
-                fo: x.fo,
+                glosnosc: x.glosnosc_l,
+                fi: x.fi_l,
+                fo: x.fo_l,
                 fit: "contain",
-                fx: 0.5,
-                fy: 0.5,
-                zoom: 1.0,
+                fx: Liczba::Float(0.5),
+                fy: Liczba::Float(0.5),
+                zoom: Liczba::Float(1.0),
                 kolor: None,
                 id: &x.id,
             };

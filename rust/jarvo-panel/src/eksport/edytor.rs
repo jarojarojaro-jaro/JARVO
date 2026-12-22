@@ -18,8 +18,8 @@ use super::dzwiek::{glos_norm, glos_wejscie, rola_audio, sciszanie_graf, sciszan
 use super::kolor::{kolor_lancuch, kolor_norm};
 use super::proces;
 use super::util::{
-    f_liczba, int_py, mtime_f64, num_val, prawda_opt, py_eq, py_g, py_round, py_round_int, py_strip, str_or_empty,
-    str_py, tekst_sciezki, with_name_py,
+    f_liczba, float_py, fnum, int_py, mtime_f64, num_val, prawda_opt, py_eq, py_g, py_round, py_round_int, py_strip,
+    str_or_empty, str_py, tekst_sciezki, with_name_py,
 };
 
 pub const MAX_CLIPS: usize = 200;
@@ -125,13 +125,19 @@ pub struct Klip {
     pub out: f64,
     pub speed: f64,
     pub volume: f64,
+    pub volume_l: Liczba,
     pub muted: bool,
     pub fit: &'static str,
     pub fx: f64,
+    pub fx_l: Liczba,
     pub fy: f64,
+    pub fy_l: Liczba,
     pub zoom: f64,
+    pub zoom_l: Liczba,
     pub fade_in: f64,
+    pub fade_in_l: Liczba,
     pub fade_out: f64,
+    pub fade_out_l: Liczba,
     pub transition: Option<Transition>,
     pub color: Option<Value>,
     pub voice: Option<String>,
@@ -152,10 +158,13 @@ pub struct AudioEl {
     pub out: f64,
     pub start: f64,
     pub volume: f64,
+    pub volume_l: Liczba,
     pub rola: String,
     pub voice: Option<String>,
     pub fade_in: f64,
+    pub fade_in_l: Liczba,
     pub fade_out: f64,
+    pub fade_out_l: Liczba,
 }
 
 #[derive(Clone, Debug)]
@@ -253,12 +262,69 @@ pub fn kadr_eksportu(w: i64, h: i64) -> (i64, i64) {
     (even((w as f64 * k + 0.5).floor()), even((h as f64 * k + 0.5).floor()))
 }
 
-pub fn zanik(x: &Map<String, Value>, d: f64) -> (f64, f64) {
-    let lim = 0.0f64.max(ZANIK_MAX.min(d / 2.0));
+/// Liczba z Pythona: `int` i `float` są w JSON różne (`1` i `1.0`). `_num` zwraca typ granicy
+/// albo domyślnej, gdy przycina lub nie da się przeliczyć.
+#[derive(Clone, Copy, Debug)]
+pub enum Liczba {
+    Int(i64),
+    Float(f64),
+}
+
+impl Liczba {
+    pub fn f64(self) -> f64 {
+        match self {
+            Self::Int(i) => i as f64,
+            Self::Float(f) => f,
+        }
+    }
+
+    pub fn wartosc(self) -> Value {
+        match self {
+            Self::Int(i) => Value::from(i),
+            Self::Float(f) => fnum(f),
+        }
+    }
+
+    fn max_py(self, inna: Self) -> Self {
+        if inna.f64() > self.f64() { inna } else { self }
+    }
+
+    fn min_py(self, inna: Self) -> Self {
+        if inna.f64() < self.f64() { inna } else { self }
+    }
+}
+
+pub fn num_py(v: Option<&Value>, lo: Liczba, hi: Liczba, default: Liczba) -> Liczba {
+    let Some(x) = v.and_then(float_py) else {
+        return default;
+    };
+    if !x.is_finite() {
+        return default;
+    }
+    hi.min_py(lo.max_py(Liczba::Float(x)))
+}
+
+pub fn round_liczba(l: Liczba, n: usize) -> Liczba {
+    match l {
+        Liczba::Int(i) => Liczba::Int(i),
+        Liczba::Float(f) => Liczba::Float(py_round(f, n)),
+    }
+}
+
+fn zanik_py(x: &Map<String, Value>, d: f64) -> (Liczba, Liczba) {
+    let lim = Liczba::Float(0.0).max_py(Liczba::Float(ZANIK_MAX).min_py(Liczba::Float(d / 2.0)));
     (
-        num_val(x.get("fadeIn"), 0.0, ZANIK_MAX, 0.0).min(lim),
-        num_val(x.get("fadeOut"), 0.0, ZANIK_MAX, 0.0).min(lim),
+        num_py(x.get("fadeIn"), Liczba::Int(0), Liczba::Float(ZANIK_MAX), Liczba::Int(0)).min_py(lim),
+        num_py(x.get("fadeOut"), Liczba::Int(0), Liczba::Float(ZANIK_MAX), Liczba::Int(0)).min_py(lim),
     )
+}
+
+fn zanik_obecny(fi: Liczba, fo: Liczba) -> (Liczba, Liczba) {
+    if fi.f64() != 0.0 || fo.f64() != 0.0 {
+        (fi, fo)
+    } else {
+        (Liczba::Float(0.0), Liczba::Float(0.0))
+    }
 }
 
 pub fn ciche_ciecie(d: f64) -> f64 {
@@ -570,7 +636,8 @@ pub fn normalize(project: &Value, resolve: &mut dyn FnMut(&str) -> Option<PathBu
         } else {
             num_val(c.get("speed"), 0.25, 4.0, 1.0)
         };
-        let volume = num_val(c.get("volume"), 0.0, 2.0, 1.0);
+        let volume_l = num_py(c.get("volume"), Liczba::Int(0), Liczba::Int(2), Liczba::Int(1));
+        let volume = volume_l.f64();
         let muted = prawda_opt(c.get("muted"));
         let fit = match c.get("fit") {
             Some(Value::String(s)) if s == "cover" || s == "blur" => {
@@ -582,10 +649,14 @@ pub fn normalize(project: &Value, resolve: &mut dyn FnMut(&str) -> Option<PathBu
             }
             _ => "contain",
         };
-        let fx = num_val(c.get("fx"), 0.0, 1.0, 0.5);
-        let fy = num_val(c.get("fy"), 0.0, 1.0, 0.5);
-        let zoom = num_val(c.get("zoom"), 1.0, 3.0, 1.0);
-        let (fi, fo) = zanik(c, (b - a) / speed);
+        let fx_l = num_py(c.get("fx"), Liczba::Int(0), Liczba::Int(1), Liczba::Float(0.5));
+        let fx = fx_l.f64();
+        let fy_l = num_py(c.get("fy"), Liczba::Int(0), Liczba::Int(1), Liczba::Float(0.5));
+        let fy = fy_l.f64();
+        let zoom_l = num_py(c.get("zoom"), Liczba::Int(1), Liczba::Int(3), Liczba::Int(1));
+        let zoom = zoom_l.f64();
+        let (fi_l, fo_l) = zanik_py(c, (b - a) / speed);
+        let (fi_l, fo_l) = zanik_obecny(fi_l, fo_l);
         let transition = c.get("transition").and_then(Value::as_object).and_then(|tr| {
             let typ = match tr.get("type") {
                 Some(Value::String(s)) if PRZEJSCIA.contains(&s.as_str()) => s.clone(),
@@ -609,13 +680,19 @@ pub fn normalize(project: &Value, resolve: &mut dyn FnMut(&str) -> Option<PathBu
             out: b,
             speed,
             volume,
+            volume_l,
             muted,
             fit,
             fx,
+            fx_l,
             fy,
+            fy_l,
             zoom,
-            fade_in: if fi != 0.0 || fo != 0.0 { fi } else { 0.0 },
-            fade_out: if fi != 0.0 || fo != 0.0 { fo } else { 0.0 },
+            zoom_l,
+            fade_in: fi_l.f64(),
+            fade_in_l: fi_l,
+            fade_out: fo_l.f64(),
+            fade_out_l: fo_l,
             transition,
             color,
             voice,
@@ -682,17 +759,22 @@ pub fn normalize(project: &Value, resolve: &mut dyn FnMut(&str) -> Option<PathBu
             if b - a >= MIN_CLIP {
                 let rola = rola_audio(&Value::Object(m.clone()), &path, b - a);
                 let voice = glos_norm(m.get("voice"));
-                let (fi, fo) = zanik(m, b - a);
+                let (fi_l, fo_l) = zanik_py(m, b - a);
+                let (fi_l, fo_l) = zanik_obecny(fi_l, fo_l);
+                let volume_l = num_py(m.get("volume"), Liczba::Int(0), Liczba::Int(2), Liczba::Int(1));
                 audio.push(AudioEl {
                     src: path,
                     in_: a,
                     out: b,
                     start,
-                    volume: num_val(m.get("volume"), 0.0, 2.0, 1.0),
+                    volume: volume_l.f64(),
+                    volume_l,
                     rola,
                     voice,
-                    fade_in: fi,
-                    fade_out: fo,
+                    fade_in: fi_l.f64(),
+                    fade_in_l: fi_l,
+                    fade_out: fo_l.f64(),
+                    fade_out_l: fo_l,
                 });
             }
         }
