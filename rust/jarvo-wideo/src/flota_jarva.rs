@@ -1,4 +1,5 @@
-//! `skills/wideo/zywy-schemat/references/flota-jarva.py`: przykład żywego schematu „Jak działa flota Jarva”.
+//! `jarvo skrypt flota-jarva`: przykład żywego schematu „Jak działa flota Jarva”, wzór w
+//! `skills/wideo/zywy-schemat/references/flota-jarva.json`.
 
 use std::fs;
 use std::path::PathBuf;
@@ -10,7 +11,6 @@ use jarvo_fundament::json as fjson;
 
 use crate::bledy::{BladSkryptu, wypisz_blad};
 use crate::edytor::tekst_sciezki;
-use crate::narzedzia;
 
 fn seq(ks: &[i64]) -> Value {
     let mut m = Map::new();
@@ -578,6 +578,10 @@ fn buduj() -> (Vec<Value>, Vec<Value>) {
 }
 
 fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
+    if matches!(argv.first().map(String::as_str), Some("-h" | "--help")) {
+        println!("jarvo skrypt flota-jarva [wyjscie.json]      # config żywego schematu, domyślnie flota-jarva.json");
+        return Ok(0);
+    }
     let (e, flows) = buduj();
     let mut cfg = Map::new();
     {
@@ -646,7 +650,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     let out = if let Some(arg) = argv.first() {
         PathBuf::from(arg)
     } else {
-        narzedzia_references()
+        PathBuf::from("flota-jarva.json")
     };
     let tekst = format!("{}\n", fjson::dumps(&Value::Object(cfg), false, false, Some(1)));
     let dane: std::borrow::Cow<'_, str> = if cfg!(windows) {
@@ -662,19 +666,6 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         liczba_flows
     );
     Ok(0)
-}
-
-fn narzedzia_references() -> PathBuf {
-    // `Path(__file__).with_suffix(".json")` dla `profiles/jarvo-wideo/skills/wideo/zywy-schemat/references/flota-jarva.py`
-    narzedzia::katalog_skryptow_wideo()
-        .parent()
-        .map(|p| p.to_path_buf())
-        .unwrap_or_default()
-        .join("skills")
-        .join("wideo")
-        .join("zywy-schemat")
-        .join("references")
-        .join("flota-jarva.json")
 }
 
 pub fn uruchom(argv: &[String]) -> i32 {

@@ -1,7 +1,7 @@
 //! Styki wspólne skryptów Wideografa z edytorem HQ: `probe` jak `edytor.probe`, kontekst biblioteki looków
 //! i ścieżki programów z PATH.
 
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -104,6 +104,29 @@ pub fn here() -> PathBuf {
     crate::narzedzia::katalog_skryptow_wideo()
 }
 
+/// Plik skillu zewnętrznego z zainstalowanego profilu `jarvo-wideo`: w repo go nie ma, dokłada go budowa profilu.
+/// `HERMES_HOME` to dane instalacji albo profil agenta (także innego); bez pliku pierwszy kandydat (do komunikatu).
+pub fn z_profilu(wzgledna: &[&str]) -> PathBuf {
+    z_profilu_dla(std::env::var_os("HERMES_HOME").filter(|v| !v.is_empty()), wzgledna)
+}
+
+fn z_profilu_dla(hermes_home: Option<OsString>, wzgledna: &[&str]) -> PathBuf {
+    let mut katalogi = Vec::new();
+    if let Some(home) = hermes_home.map(PathBuf::from) {
+        katalogi.push(home.join("profiles").join("jarvo-wideo"));
+        if let Some(profile) = home.parent() {
+            katalogi.push(profile.join("jarvo-wideo"));
+        }
+    }
+    katalogi.extend(here().parent().map(Path::to_path_buf));
+    let mut pliki = katalogi.iter().map(|k| k.join(wzgledna.iter().collect::<PathBuf>()));
+    let pierwszy = pliki.next().unwrap_or_default();
+    if pierwszy.is_file() {
+        return pierwszy;
+    }
+    pliki.find(|p| p.is_file()).unwrap_or(pierwszy)
+}
+
 /// Kroje OFL z polskimi znakami (kopia `hq/web/fonts/kroje` albo `kroje` obok skryptów).
 pub fn kroje_dir() -> Option<PathBuf> {
     let h = here();
@@ -121,4 +144,26 @@ pub fn czcionka_plik(gruby: bool) -> Option<PathBuf> {
     }
     pliki.extend(crate::wideo_lib::pliki_krojow(false));
     pliki.into_iter().find(|p| p.is_file())
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use crate::testowe::Katalog;
+
+    #[test]
+    fn plik_z_profilu_z_danych_i_z_profilu_agenta() {
+        let t = Katalog::nowy();
+        let wideo = t.sciezka().join("profiles").join("jarvo-wideo");
+        let plik = wideo.join("skills").join("a.html");
+        std::fs::create_dir_all(wideo.join("skills")).unwrap();
+        std::fs::write(&plik, "x").unwrap();
+        for home in [
+            t.sciezka().to_path_buf(),
+            wideo.clone(),
+            wideo.with_file_name("jarvo-studio"),
+        ] {
+            assert_eq!(z_profilu_dla(Some(home.into_os_string()), &["skills", "a.html"]), plik);
+        }
+    }
 }

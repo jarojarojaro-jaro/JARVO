@@ -122,20 +122,8 @@ static SCHEMAT: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("schematy/zywy_schemat.json")).expect("schemat zywy_schemat.json")
 });
 
-fn katalog_skryptow() -> PathBuf {
-    html_wideo::katalog_skryptow()
-}
-
 fn szablon_domyslny() -> PathBuf {
-    katalog_skryptow()
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."))
-        .join("skills")
-        .join("video")
-        .join("live-panel")
-        .join("assets")
-        .join("template.html")
+    crate::util::z_profilu(&["skills", "video", "live-panel", "assets", "template.html"])
 }
 
 fn czytaj_tekst_py(p: &Path) -> Result<String, BladSkryptu> {
