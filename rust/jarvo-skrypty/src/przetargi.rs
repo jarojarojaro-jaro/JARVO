@@ -207,7 +207,7 @@ impl rdzen::Zaleznosci for Zaleznosci {
         match klucz {
             Value::String(kod) => Ok(ll::WOJ
                 .iter()
-                .find(|(kod_woj, _)| *kod_woj == kod)
+                .find(|(kod_woj, _)| *kod_woj == kod.as_str())
                 .map_or_else(|| domyslny.clone(), |(_, nazwa)| Value::String((*nazwa).to_owned()))),
             Value::Array(_) | Value::Object(_) => Err(Blad::komunikat(
                 Rodzaj::ZlyTyp,
