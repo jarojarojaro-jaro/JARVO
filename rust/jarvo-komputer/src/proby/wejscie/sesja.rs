@@ -287,7 +287,7 @@ impl SesjaProb {
                 return;
             }
             let mut w = self.ocen(&nazwa, &args_val);
-            if w.wolno() && jarvo_rdzen::infra_zasady::DZIALANIA.contains(&nazwa) {
+            if w.wolno() && jarvo_rdzen::infra_zasady::DZIALANIA.contains(&nazwa.as_str()) {
                 let (bez_zmian, w2, swieze) = self.swiezy_element(&nazwa, &args_val, w);
                 w = w2;
                 if !bez_zmian {
