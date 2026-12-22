@@ -1467,7 +1467,9 @@ fn usun_wpis(
 ) -> Result<bool, BladOd> {
     for proba in 0..3 {
         let wynik = match operacja {
-            OperacjaUsun::Unlink => fs::remove_file(sciezka),
+            // Jak `os.unlink`: na Windows dowiązanie do katalogu i junction (także zerwany) usuwa
+            // `RemoveDirectoryW`, więc wybór `Unlink` przy zerwanym junction nie kończy się odmową dostępu.
+            OperacjaUsun::Unlink => crate::przenosne::usun_plik(sciezka),
             OperacjaUsun::Rmdir => fs::remove_dir(sciezka),
             OperacjaUsun::ChmodKatalog => chmod_do_usuniecia(sciezka, true),
         };
@@ -3986,6 +3988,43 @@ mod testy {
         assert!(wynik && bledy.is_empty());
         assert!(!drzewo.exists());
         assert!(usun_drzewo_z(&k.sciezka().join("nie-ma"), &mut bledy, &[], &mut noop()).unwrap());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn usun_drzewo_z_prawdziwym_junction_na_windows() {
+        fn mklink_junction(link: &Path, cel: &Path) {
+            let polecenie = format!("mklink /J \"{}\" \"{}\"", link.display(), cel.display());
+            let wynik = Command::new("cmd")
+                .args(["/D", "/C", polecenie.as_str()])
+                .output()
+                .unwrap();
+            assert!(
+                wynik.status.success(),
+                "mklink /J nie wyszedł: {}{}",
+                String::from_utf8_lossy(&wynik.stdout),
+                String::from_utf8_lossy(&wynik.stderr)
+            );
+        }
+        let k = Katalog::nowy();
+        let cel = k.sciezka().join("cel");
+        fs::create_dir_all(&cel).unwrap();
+        fs::write(cel.join("cudzy.txt"), "zostaje").unwrap();
+        let cel_zerwany = k.sciezka().join("cel-zerwany");
+        fs::create_dir(&cel_zerwany).unwrap();
+        let drzewo = k.sciezka().join("drzewo");
+        fs::create_dir(&drzewo).unwrap();
+        let link = drzewo.join("link");
+        let zerwany = drzewo.join("zerwany");
+        mklink_junction(&link, &cel);
+        mklink_junction(&zerwany, &cel_zerwany);
+        fs::remove_dir(&cel_zerwany).unwrap();
+        let mut bledy = Vec::new();
+        let wynik = usun_drzewo_z(&drzewo, &mut bledy, &[], &mut noop()).unwrap();
+        assert!(wynik, "bledy: {bledy:?}");
+        assert!(bledy.is_empty());
+        assert!(!drzewo.exists());
+        assert_eq!(fs::read(cel.join("cudzy.txt")).unwrap(), b"zostaje");
     }
 
     #[cfg(unix)]
