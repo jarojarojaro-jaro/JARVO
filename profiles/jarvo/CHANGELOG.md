@@ -3,6 +3,7 @@
 ## Niewydane
 - Cały Jarvo działa na programach w Ruście: panel, instalator, `jarvo skrypt`, programy floty i wyszukiwanie w pamięci; Python zostaje tylko w łącznikach wtyczek Hermesa oraz w modelach mowy i CAD.
 - Przyciski Tak i Nie pod planem stoją w rozmowie także wtedy, gdy agent po planie pracuje dalej.
+- `jarvo oddaj` uruchomione tak, że panel by go nie pokazał, zwraca błąd i każe wysłać wiadomość jeszcze raz.
 - Na Windows ARM64 wtyczka zgód ładuje bibliotekę właściwą dla Pythona Hermesa.
 - Komputer, HTML do wideo, podgląd aplikacji i konwerter na macOS i Windows czekają na pełną odpowiedź lokalnego serwera.
 - Gdy model pisze kod albo polecenie, rozmowa pokazuje je na żywo razem z tempem w tokenach na sekundę, także w terminalu.

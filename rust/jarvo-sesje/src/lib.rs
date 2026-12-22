@@ -43,6 +43,14 @@ pub fn polecenie(
             let akcja = pola.get("akcja").and_then(Value::as_str);
             sesje_polecenie_sesja(&sw, u, akcja, &klucz, reszta)
         }
+        // Panel czyta wiadomość z polecenia narzędzia bash; z komórki `eval` nie dotarłaby do właściciela.
+        "oddaj" if env.contains_key("PI_TOOL_BRIDGE_SESSION") => {
+            eprintln!(
+                "jarvo oddaj: właściciel NIE dostał tej wiadomości, bo poszła z narzędzia eval; \
+                 powtórz to samo polecenie narzędziem bash"
+            );
+            Ok(2)
+        }
         "oddaj" => {
             let tekst: Vec<String> = match pola.get("tekst") {
                 Some(Value::Array(a)) => a.iter().map(tekst_pythona).collect(),

@@ -4,10 +4,16 @@ from __future__ import annotations
 import asyncio
 import importlib.util
 import json
+import os
+import subprocess
 import sys
 import time
 from pathlib import Path
 from types import SimpleNamespace
+
+import pytest
+
+from skrypty_cli import BIN
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -262,3 +268,18 @@ def test_cele_delegacji_zapisane_obok_manifestu(tmp_path, monkeypatch):
     for zly in ("deleg_zle", "deleg_aaaaaa11"):                     # zły identyfikator, brak katalogu
         s.hak_po_narzedziu(tool_name="delegate_task", args=args, result=json.dumps({"delegation_id": zly}))
     assert [p.name for p in live.rglob("*") if p.is_file()] == ["jarvo-cele.json"]
+
+
+@pytest.mark.parametrize("z_eval", [False, True])
+def test_oddaj_z_komorki_eval_to_blad_a_nie_falszywe_potwierdzenie(tmp_path, z_eval):
+    """Panel czyta wiadomość z polecenia narzędzia bash: wysłana z komórki `eval` ginęła, a agent widział „oddane”."""
+    env = {**os.environ, "JARVO_ROOT": str(tmp_path)}
+    env.pop("PI_TOOL_BRIDGE_SESSION", None)
+    if z_eval:
+        env["PI_TOOL_BRIDGE_SESSION"] = "x"
+    r = subprocess.run([str(BIN), "oddaj"], input="wniosek\n", env=env, capture_output=True, text=True, encoding="utf-8",
+                       timeout=60)
+    if z_eval:
+        assert r.returncode == 2 and "NIE dostał" in r.stderr and "oddane" not in r.stdout
+    else:
+        assert r.returncode == 0 and "oddane właścicielowi (7 znaków)" in r.stdout
