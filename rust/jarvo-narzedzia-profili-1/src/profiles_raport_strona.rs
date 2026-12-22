@@ -1,8 +1,8 @@
-//! Przegląd tygodnia jako strona HTML (profiles/jarvo/scripts/raport_strona.py).
+//! Przegląd tygodnia jako strona HTML (jarvo skrypt raport_strona).
 //!
 //! Logika bez Pythona: z danych `fleet_report.py --mode weekly` (jakość, liczby floty, prosty polski) składa jedną
 //! stronę HTML z kaflami, paskami jakości i tokenów na agenta oraz listami kart. Zapis do
-//! `<dane>/jarvo/workspaces/jarvo/raporty/tydzien-RRRR-MM-DD.html` i link z `scripts/jarvo_link.py`.
+//! `<dane>/jarvo/workspaces/jarvo/raporty/tydzien-RRRR-MM-DD.html` i link z `jarvo skrypt jarvo_link`.
 //! Domyślne katalogi pochodzą z sąsiada `_sciezki` (`crate::profiles__sciezki`), a ścieżkę modułu skryptu
 //! przekazuje jawnie wiązanie PyO3 (`__file__` re-eksportu).
 
@@ -29,7 +29,7 @@ use jarvo_fundament::{limit_czasu, proces};
 /// Nagłówek CSP strony (bez skryptów i sieci).
 pub const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; img-src data:";
 
-/// Opis modułu z `profiles/jarvo/scripts/raport_strona.py` (treść pomocy CLI).
+/// Opis modułu z `jarvo skrypt raport_strona` (treść pomocy CLI).
 pub const OPIS_CLI: &str = r#"Przegląd tygodnia jako strona (pomysł Karpathy'ego: liczby łatwiej zrozumieć z obrazu niż ze ściany tekstu).
 
 Bez modelu (0 tokenów): z danych `fleet_report.py --mode weekly` (jakość, liczby floty, prosty polski) składa jedną

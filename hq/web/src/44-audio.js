@@ -1,5 +1,5 @@
 // ------------------------------------------------------------------ edytor: menu Audio (jak w CapCut)
-// Efekty i Muzyka z biblioteki CC0 (scripts/dzwieki.py, odsłuch przed dodaniem), muzyka ze skarbca i z katalogu filmu,
+// Efekty i Muzyka z biblioteki CC0 (jarvo skrypt dzwieki, odsłuch przed dodaniem), muzyka ze skarbca i z katalogu filmu,
 // Wyodrębnij (dźwięk innego filmu), Lektor (domyślnie lokalny polski Matcha, do tego Edge TTS i lokalny Paradee po angielsku,
 // ten sam co film.py Wideografa), Nagraj (mikrofon przez HTTPS;
 // bez HTTPS wgranie notatki głosowej). Każda droga kończy się plikiem obok filmu (dzwieki/, lektor/) i wywołaniem

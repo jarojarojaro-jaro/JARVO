@@ -1,5 +1,5 @@
 //! Aplikacja Expo z szablonu JARVO: założenie, konfiguracja, kontrole, eksport webowy, podgląd w HQ i w Expo Go
-//! (`profiles/jarvo-mobile/scripts/aplikacja.py`).
+//! (`jarvo skrypt aplikacja`).
 //!
 //! Logika bez Pythona. Zależności z `mobile_lib`, `paczki` i `zgodnosc` przychodzą przez trait `Zaleznosci`;
 //! wiązanie PyO3 woła prawdziwe moduły sąsiadów leniwie. Pliki i procesy idą przez `przenosne` i `fundament`.

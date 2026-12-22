@@ -1,5 +1,5 @@
 //! Źródła skilli (`SourceResolver`), `vendor_skills`, `sprawdz_indeks`, opisy kategorii i skill `roster`:
-//! natywny port odpowiednich funkcji `scripts/build.py` bez Pythona.
+//! natywny port odpowiednich funkcji `jarvo skrypt build` bez Pythona.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
@@ -287,7 +287,7 @@ fn usun_klon(path: &Path) -> Wynik<()> {
     }
 }
 
-/// Odpowiednik `SourceResolver` z `scripts/build.py`.
+/// Odpowiednik `SourceResolver` z `jarvo skrypt build`.
 pub(crate) struct SourceResolver {
     pub app: PathBuf,
     pub env: Env,
@@ -632,7 +632,7 @@ fn sprawdz_indeks(agent: &str, skill: &Path, dane: &Path) -> Wynik<()> {
     Ok(())
 }
 
-/// `vendor_skills` z `scripts/build.py`: kopiuje skille z locka, sprawdza licencje, zapisuje `.vendored.json`.
+/// `vendor_skills` z `jarvo skrypt build`: kopiuje skille z locka, sprawdza licencje, zapisuje `.vendored.json`.
 #[allow(clippy::too_many_arguments)] // sygnatura odwzorowuje wywołanie vendor_skills z build.py
 pub(crate) fn vendor_skills(
     app: &Path,

@@ -1,4 +1,4 @@
-//! Prosty polski bez modelu (profiles/jarvo/scripts/prosty.py): długość akapitów, słowa urzędowe, strona bierna
+//! Prosty polski bez modelu (jarvo skrypt prosty): długość akapitów, słowa urzędowe, strona bierna
 //! i łańcuchy rzeczowników w tekście do właściciela, a także statystyki tygodnia z bazy sesji Jarva.
 //!
 //! Logika bez Pythona. Zależności `_sciezki.py` (sesje zwykłych rozmów panelu i katalogi z otoczenia) oraz

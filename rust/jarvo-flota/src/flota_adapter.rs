@@ -39,7 +39,7 @@ pub fn potwierdz_restart_panelu(u: &Uklad, odcisk: &str) -> Result<(), Blad> {
     flota::potwierdz_restart_panelu(u, odcisk).map(|_| ())
 }
 
-/// Opcje, które zna natywny build (`jarvo_build`): wszystkie z `scripts/build.py` c69cbc2b.
+/// Opcje, które zna natywny build (`jarvo_build`): wszystkie z `jarvo skrypt build` c69cbc2b.
 const OPCJE_BUILDU_NATYWNE: [&str; 18] = [
     "--out",
     "--hermes-src",

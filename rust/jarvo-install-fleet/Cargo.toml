@@ -1,6 +1,6 @@
 [package]
 name = "jarvo-install-fleet"
-description = "Natywna instalacja floty Jarva (scripts/install_fleet.py): profile, wtyczki, skarbiec, motywy i podsumowanie"
+description = "Natywna instalacja floty Jarva (jarvo skrypt install_fleet): profile, wtyczki, skarbiec, motywy i podsumowanie"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

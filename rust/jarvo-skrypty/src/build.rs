@@ -1,7 +1,7 @@
 //! Natywne wejście skryptu `build.py`: budowa dystrybucji floty Jarva bez Pythona.
 //!
 //! CLI (argparse 3.13, opis surowy) i wypisanie wyników są tutaj; cała logika budowy jest w
-//! `jarvo_build::wykonaj`. Moduł wypisuje identyczny stdout, stderr i kod wyjścia jak `scripts/build.py`.
+//! `jarvo_build::wykonaj`. Moduł wypisuje identyczny stdout, stderr i kod wyjścia jak `jarvo skrypt build`.
 
 use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
 use crate::install_fleet::{env_procesu, katalog_repo, wypisz_traceback};

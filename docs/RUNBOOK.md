@@ -19,9 +19,9 @@ Szczegóły instalatora i manifestu narzędzi są w [INSTALER.md](INSTALER.md) i
 - **Windows (PowerShell):**
   `irm https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/stabilna/jarvo/bootstrap/install.ps1 | iex`
 
-Instalator (`jarvo/instalator.py`) pobiera przypięte narzędzia z `vendor/natywne.lock.json`, stawia Hermesa,
+Instalator (`rust/jarvo-logika-instalacji/src/instalator.rs`) pobiera przypięte narzędzia z `vendor/natywne.lock.json`, stawia Hermesa,
 buduje profile i wtyczki, rejestruje autostart (`systemd --user` / LaunchAgent / Harmonogram zadań)
-i uruchamia nadzorcę (`jarvo/nadzorca.py`).
+i uruchamia nadzorcę (`rust/jarvo-logika-instalacji/src/nadzorca.rs`).
 
 ## 2. Pierwsze uruchomienie i weryfikacja
 
@@ -69,4 +69,4 @@ Windows: `%LOCALAPPDATA%\Jarvo\dane`, albo pod `JARVO_ROOT`).
 3. Jeśli przycisk aktualizacji w panelu zgłasza brak pomocnika: `jarvo serwis --restart aktualizacje`
    (gdy nadzorca stoi: `jarvo up`).
 4. Wyniki agentów w przeglądarce: panel HQ udostępnia serwer podglądu lokalnie, a link tworzy
-   `scripts/jarvo_link.py`.
+   `jarvo skrypt jarvo_link`.

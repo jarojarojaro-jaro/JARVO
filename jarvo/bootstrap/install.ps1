@@ -7,15 +7,15 @@
 # w vendor/natywne.lock.json (tests/test_natywne_cli.py pilnuje zgodnosci). Kroki:
 #   1. korzen: $env:JARVO_ROOT (wzgledny albo z ~ liczony od biezacego katalogu, pelny wraca do zmiennej) albo
 #      %LOCALAPPDATA%\Jarvo; katalog programu ma sciezke ASCII (przy polskich znakach
-#      krotka nazwa 8.3 korzenia, jak jarvo/sciezki.py),
+#      krotka nazwa 8.3 korzenia, jak rust/jarvo-fundament/src/sciezki.rs),
 #   2. uv i Python do <root>\program\narzedzia\<nazwa>\<wersja>: suma przed rozpakowaniem (SHA-256 z .NET), tar.exe
-#      dla tar.gz, ZipFile z .NET dla zip; znacznik .jarvo-suma jak w jarvo/pobieracz.py, wiec instalator
+#      dla tar.gz, ZipFile z .NET dla zip; znacznik .jarvo-suma jak w rust/jarvo-logika-instalacji/src/pobieracz.rs, wiec instalator
 #      w Pythonie niczego nie pobiera drugi raz,
 #   3. kod Jarva: ref ($env:JARVO_REF albo galaz stabilna) -> SHA przez API GitHuba, archiwum tego commitu do
 #      <root>\program\app\<sha12> (nowa wersja obok starej), rozpakowane Pythonem z kroku 2 (nazwy plikow w UTF-8;
 #      tar.exe czyta je w stronie kodowej systemu i psul polskie litery w nazwach notatek skarbca), potem modul
 #      natywny jarvo_rdzen tego kodu: python <app>\scripts\rdzen.py zapewnij (wydanie GitHuba z suma),
-#   4. python -I -X utf8 <app>\jarvo\start.py instaluj: dalej instalator w Pythonie (jarvo/instalator.py), juz bez
+#   4. python -I -X utf8 <app>\jarvo\start.py instaluj: dalej instalator w Pythonie (rust/jarvo-logika-instalacji/src/instalator.rs), juz bez
 #      JARVO_TOKEN w otoczeniu (klucz byl potrzebny tylko do pobrania kodu).
 # Drugie uruchomienie niczego nie psuje: sprawdzone pliki zostaja, gotowe kroki sa pomijane.
 #
@@ -149,7 +149,7 @@
     return $pelna
   }
 
-  # <program> jak w jarvo/sciezki.py: sciezka ASCII (espeak-ng, OpenCV i Tesseract maja waskie API sciezek)
+  # <program> jak w rust/jarvo-fundament/src/sciezki.rs: sciezka ASCII (espeak-ng, OpenCV i Tesseract maja waskie API sciezek)
   function JarvoKatalogProgramu([string]$Korzen) {
     $p = Join-Path $Korzen 'program'
     if ($p -notmatch '[^\x00-\x7F]') { return $p }
@@ -265,7 +265,7 @@
   }
 
   # Archiwum tar.gz kodu do $Cel bez katalogu z archiwum (poziom 1), Pythonem z kroku 2: tarfile czyta nazwy plikow
-  # jako UTF-8 i pilnuje sciezek (filtr "data", jak jarvo/pobieracz.py przy `jarvo update`). tar.exe z Windows czyta
+  # jako UTF-8 i pilnuje sciezek (filtr "data", jak rust/jarvo-logika-instalacji/src/pobieracz.rs przy `jarvo update`). tar.exe z Windows czyta
   # nazwy z naglowka tar w stronie kodowej systemu: notatki wiedza\bledy\*.md z polskimi literami w nazwie trafialy
   # na dysk ze znieksztalcona nazwa, a swiezy skarbiec mial martwe linki (lint w `jarvo doctor`).
   # Kod Pythona bez cudzyslowow: Windows PowerShell 5.1 nie zabezpiecza ich w argumentach programow.
@@ -275,7 +275,7 @@
   }
 
   # Kod Jarva z commitu $Sha do $Cel (bez .git); .jarvo-wersja = pelny SHA dla instalatora i `jarvo --wersja`,
-  # .jarvo-ref = ref z JARVO_REF (albo stabilna): `jarvo update` sprawdza potem ten sam ref (jarvo/aktualizacja.py)
+  # .jarvo-ref = ref z JARVO_REF (albo stabilna): `jarvo update` sprawdza potem ten sam ref (rust/jarvo-logika-instalacji/src/aktualizacja.rs)
   function JarvoKod([string]$Sha, [string]$Cel, [string]$Pobrane, [string]$Python, [string]$Ref) {
     $archiwum = Join-Path $Pobrane "jarvo-$Sha.tar.gz"
     $adres = JarvoAdresKodu $Sha

@@ -454,7 +454,7 @@ function zLicznikiem(o, d) {
   return { ...o, model: d.model, wysilek: d.wysilek, fast: d.fast,
     modele: o.modele.map((m) => (!!m.biezacy === (m === wybrany) ? m : { ...m, biezacy: m === wybrany })) };
 }
-// Model Local AI (llama-swap na serwerze GPU, jarvo/local_ai.py): Hermes podaje dostawcę `custom:local-ai` (albo
+// Model Local AI (llama-swap na serwerze GPU, rust/jarvo-logika-instalacji/src/local_ai.rs): Hermes podaje dostawcę `custom:local-ai` (albo
 // `local-ai`), omp model `local-ai/<id>`. Wynik: id modelu w llama-swap albo "" (inny dostawca)
 function modelLokalny(dostawca, model) {
   const d = String(dostawca || "").trim().toLowerCase().replace(/^custom:/, "").replace(/\s+/g, "-");
@@ -584,7 +584,7 @@ function Stopka({ watek }) {
     onClick=${(e) => otworz(co, e)}>${tresc}</button>`;
   const zamknij = () => setMenu(null);
   // model z serwera na tym komputerze, którego profile jeszcze nie znają (`podlacz`): najpierw podpięcie
-  // (POST /app/lokalne, jarvo/local_ai.py), potem zwykłe /model
+  // (POST /app/lokalne, rust/jarvo-logika-instalacji/src/local_ai.rs), potem zwykłe /model
   const wybierz = async (m) => {
     if (m.biezacy) { zamknij(); return; }
     if (m.podlacz) {

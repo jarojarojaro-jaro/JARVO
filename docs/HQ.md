@@ -77,7 +77,7 @@ Pliki w repo:
 | Ścieżka | Rola |
 |---|---|
 | `hq/plugin/manifest.json` | manifest pluginu dashboardu (zakładka **Jarvo** `/jarvo` w menu, przed CHAT, ikona `MessageSquare`; bez `css`: styl wczytuje loader) |
-| `hq/plugin/ochrona.py` | ochrona zapisu (CSRF) obu wtyczek: `Trasa` dokłada `wymagaj_zapisu` każdej trasie POST (testy: `tests/test_csrf.py`); `scripts/build.py` kopiuje ten sam plik do `jarvo-wiedza` |
+| `hq/plugin/ochrona.py` | ochrona zapisu (CSRF) obu wtyczek: `Trasa` dokłada `wymagaj_zapisu` każdej trasie POST (testy: `tests/test_csrf.py`); `jarvo skrypt build` kopiuje ten sam plik do `jarvo-wiedza` |
 | `branding/powloka.json`, `branding/powloka.js` | łatka powłoki dashboardu: wpis `/jarvo` w menu, przekierowania Hermesa na `__JARVO_CEL__`, styl i skrypt w `index.html` (sekcja 2c; testy: `tests/test_powloka.py`) |
 | `hq/plugin/plugin_api.py` | trasy FastAPI, proxy czatu do gatewaya |
 | `hq/plugin/hq_core.py` | logika stanu (bez FastAPI, testowana w `tests/test_hq_core.py`) |
@@ -86,23 +86,23 @@ Pliki w repo:
 | `hq/plugin/rozmowy.py`, `czytnik.py`, `wzmianki.py`, `kontekst.py`, `agenci.py` | silnik rozmów nowej aplikacji, etap 2a: magazyn `rozmowy.db`, czytnik sesji Hermesa, parser `@uchwyt` (bliźniak przeglądarki `hq/web/src/12-wzmianki.js`), blok kontekstu i raport nadzoru, lista agentów (sekcja 2d; testy: `tests/test_rozmowy_db.py`, `test_czytnik.py`, `test_wzmianki.py`, `test_kontekst.py`, `test_agenci.py`) |
 | `hq/plugin/silnik.py`, `przebiegi.py`, `brama.py`, `strumien.py`, `scalanie.py`, `budzenia.py`, `prace.py`, `obserwator.py`, `trasy_rozmow.py` | silnik rozmów, etap 2b: wątek silnika, maszyna stanów przebiegów, klient `/v1/runs` bramy, strumień SSE aplikacji, oś czasu wątku, wiersze budzenia kanbana, `praca.json`, obserwator plików, trasy `/rozmowy`, `/przebiegi`, `/strumien` (sekcja 2e; testy: `tests/test_silnik_rozmow.py` z atrapą bramy `tests/atrapa_bramy.py`, `test_brama.py`, `test_strumien.py`, `test_scalanie.py`, `test_budzenia.py`) |
 | `hq/plugin/aplikacja.py`, `podpowiedzi.py`, `trasy_aplikacji.py` | start aplikacji, etap 3c: właściciel z `USER.md` i gotowość (model, brama, profil właściciela; same nazwy i wartości logiczne), podpowiedzi startu N0 z rankingiem w `nawyki.db`, trasy `GET /app`, `/podpowiedzi` (sekcja 2f; testy: `tests/test_aplikacja.py`) |
-| `hq/plugin/aplikacje_agentow.py`, `hq/web/src/66-aplikacje.js` | aplikacje agentów (sekcja 2h): sprawdzian manifestu `app/app.json` (ten sam w `scripts/validate.py`), uruchamianie poleceń z manifestu, trasy `/aplikacje…`; widok `#/app/<agent>` z komponentów (pakiet `app-aplikacje`; testy: `tests/test_aplikacje_agentow.py`, `tests/js/hq_front.test.cjs`) |
+| `hq/plugin/aplikacje_agentow.py`, `hq/web/src/66-aplikacje.js` | aplikacje agentów (sekcja 2h): sprawdzian manifestu `app/app.json` (ten sam w `jarvo skrypt validate`), uruchamianie poleceń z manifestu, trasy `/aplikacje…`; widok `#/app/<agent>` z komponentów (pakiet `app-aplikacje`; testy: `tests/test_aplikacje_agentow.py`, `tests/js/hq_front.test.cjs`) |
 | `hq/plugin/animacja.py` | animacja HTML: schemat i zapis `parametry.json`, stan pomiaru, mostek podglądu (testy: `tests/test_animacja.py`); build dokłada do pluginu `pomiar.py` Wideografa (odcisk i aktualność raportu) |
-| `shared/skills/konwersja-plikow/scripts/konwertuj.py` (kopiowany do pluginu) | konwerter plików karty Konwerter w Centrali, ten sam co skill floty (testy: `tests/test_konwertuj.py`, `tests/test_hq_core.py`) |
+| `jarvo skrypt konwertuj` (kopiowany do pluginu) | konwerter plików karty Konwerter w Centrali, ten sam co skill floty (testy: `tests/test_konwertuj.py`, `tests/test_hq_core.py`) |
 | `shared/skills/izometria/` (kopiowany do pluginu jako `izometria/`, bez przykładów, z krojem OFL) | figura floty w Centrali: `iso.py flota` z `fleet.json` pluginu, ten sam co skill floty (testy: `tests/test_iso.py`, `tests/test_hq_core.py`) |
 | `hq/web/src/*.js` | frontend: aplikacja Jarvo, napisy, typografia (`48-typografia.js`), edytor filmów i jego uwagi z kadrami, animacja ujęcia z parametrami, widżet aktualizacji |
 | `hq/web/src/02-sklep.js` … `21-ikony.js`, `30-pasek.js` … `34-pliki.js`, `38-start.js`, `61-szuflada.js`, `90-app.js` | nowa aplikacja, etap 3 (3a–3c): ekran startu (`38-start.js`), sklep, trasa, słownik PL/EN, skróty, motyw, ścieżki floty (`07-sciezki.js`), klient API i strumień, wzmianki (`12-wzmianki.js`), bezpieczny Markdown (`13-markdown.js`), czas, oś, akcje, prymitywy UI, ikony, pasek rozmów, widok wątku (`31-watek.js`), wiadomości, kroki i zgody (`32-wiadomosc.js`), kompozytor (`33-kompozytor.js`), karty plików i podgląd (`34-pliki.js`), szuflada ustawień i powłoka `AppJarvo` (sekcja 2f; testy: `tests/js/hq_front.test.cjs` w node, `tests/test_hq_front.py`) |
 | `hq/web/style.css` | styl (tokeny motywu dashboardu, animacje, responsywność; edytor i okno animacji z własnymi tokenami) |
-| `hq/web/dzwieki/` | biblioteka dźwięków CC0 menu Audio i Wideografa (157 efektów w 13 kategoriach, 9 podkładów; `katalog.json` z rolą, szczytem i flagą „gra” każdego efektu, `LICENCJE.md` z autorem i źródłem każdego pliku), budowana przez `scripts/dzwieki.py` (`pobierz`, `zbuduj`, `zmierz`, `sprawdz`; test `tests/test_dzwieki.py`) |
-| `hq/web/fonts/` | Inter (OFL, `LICENSE-Inter.txt`): krój zapasowy edytora, gdy system nie ma SF Pro, Segoe UI ani Roboto; `kroje/`: kroje napisów i typografii (OFL, `scripts/kroje.py`) |
+| `hq/web/dzwieki/` | biblioteka dźwięków CC0 menu Audio i Wideografa (157 efektów w 13 kategoriach, 9 podkładów; `katalog.json` z rolą, szczytem i flagą „gra” każdego efektu, `LICENCJE.md` z autorem i źródłem każdego pliku), budowana przez `jarvo skrypt dzwieki` (`pobierz`, `zbuduj`, `zmierz`, `sprawdz`; test `tests/test_dzwieki.py`) |
+| `hq/web/fonts/` | Inter (OFL, `LICENSE-Inter.txt`): krój zapasowy edytora, gdy system nie ma SF Pro, Segoe UI ani Roboto; `kroje/`: kroje napisów i typografii (OFL, `jarvo skrypt kroje`) |
 | `branding/fonts/` | kroje motywu Fosfor (VT323, IBM Plex Mono, OFL) i `fosfor.css`; te same pliki na stronie logowania |
 | `hq/web/vendor/htm.umd.js` | htm 3.1.1 (Apache-2.0): składnia podobna do JSX bez kompilacji |
 | `hq/web/demo/` | strona demo i symulator floty |
-| `scripts/hqbuild.py` | build pluginu (sklejenie JS w `dist/zasoby/app-<skrót>.js` i `.css` z bliźniakami `.gz`, loader `dist/index.js`, `fleet.json` z fleet.yaml i SOUL) i demo (testy: `tests/test_hq_zasoby.py`) |
-| `scripts/share_keys.py` (kopiowany do pluginu) | wspólne klucze floty na żywo: klucz dostawcy z głównego `.env` trafia do `.env` agentów |
+| `jarvo skrypt hqbuild` | build pluginu (sklejenie JS w `dist/zasoby/app-<skrót>.js` i `.css` z bliźniakami `.gz`, loader `dist/index.js`, `fleet.json` z fleet.yaml i SOUL) i demo (testy: `tests/test_hq_zasoby.py`) |
+| `jarvo skrypt share_keys` (kopiowany do pluginu) | wspólne klucze floty na żywo: klucz dostawcy z głównego `.env` trafia do `.env` agentów |
 
-Instalacja i aktualizacja floty jest częścią `jarvo instaluj` i `jarvo update`: `scripts/build.py` buduje plugin do
-`<root>/build/plugins/jarvo-hq`, `scripts/install_fleet.py` kopiuje go do `<dane>/plugins/jarvo-hq`, włącza
+Instalacja i aktualizacja floty jest częścią `jarvo instaluj` i `jarvo update`: `jarvo skrypt build` buduje plugin do
+`<root>/build/plugins/jarvo-hq`, `jarvo skrypt install_fleet` kopiuje go do `<dane>/plugins/jarvo-hq`, włącza
 (Hermes wymaga jawnego włączenia pluginów użytkownika), generuje brakujące `API_SERVER_KEY` profili, a nadzorca
 `jarvo serwis` restartuje panel. Panel czyta listę wtyczek tylko przy starcie, więc restart następuje, gdy odcisk
 treści `jarvo-hq` i `jarvo-wiedza` różni się od odcisku z ostatniego restartu (`<dane>/plugins/.odcisk-panelu`).
@@ -219,11 +219,11 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   wymusza (`!important` na zaokrągleniach i tle pól, poświata tekstu, wyłączone animacje).
 - **Napisy** rysuje jedna funkcja na kanwie: w podglądzie i przy eksporcie (PNG na napis nakładany przez ffmpeg),
   więc plik wygląda jak podgląd, łącznie z krojem. **Kroje** napisów i typografii: 68 rodzin OFL (lista w
-  `scripts/kroje.py`, m.in. Montserrat, Poppins, Inter, Kanit, Anton, Bebas Neue, Teko, Titan One, Nunito, Playfair
+  `jarvo skrypt kroje`, m.in. Montserrat, Poppins, Inter, Kanit, Anton, Bebas Neue, Teko, Titan One, Nunito, Playfair
   Display, Bodoni Moda, Lobster, Dancing Script, Bangers, Bungee, Monoton, Press Start 2P, Rubik Bubbles, Space Mono;
   latin + latin-ext, a test czyta mapę znaków każdego pliku i sprawdza „ąćęłńóśźż”; kroje bez polskich znaków albo
   bez licencji OFL odpadają przy dodawaniu) leżą lokalnie w `hq/web/fonts/kroje/` (`kroje.css`, sumy SHA-256
-  w `sumy.json`, wersje w `scripts/kroje.py`; `kroje.py sprawdz` w testach). Każdy jest do wyboru w panelu tekstu
+  w `sumy.json`, wersje w `jarvo skrypt kroje`; `kroje.py sprawdz` w testach). Każdy jest do wyboru w panelu tekstu
   (`ED_FONTS` w `44-napisy.js`: 70 pozycji z dwoma systemowymi) i w panelu słowa typografii (`TYPO_KROJE`), w obu
   przewijanym polem z nagłówkami grup (systemowe, mocne, wąskie, okrągłe, szeryfowe, odręczne, ozdobne, techniczne)
   i nazwą pisaną danym krojem; pole samo przewija się do wybranego kroju. Lista napisów zna grubości plików
@@ -578,7 +578,7 @@ przy każdym pliku HTML, który ma obok `parametry.json` albo `__seek` w kodzie 
 ## 2c. Powłoka: /jarvo, osadzanie, zasoby
 
 Jak Jarvo wchodzi w dashboard Hermesa. Kod Hermesa zostaje bez zmian poza łatkami przy budowie obrazu
-(`branding/patch_dashboard.py`).
+(`rust/jarvo-branding/src`).
 
 - **Adres.** Zakładka pluginu `jarvo-hq` to `/jarvo`, pierwsza pozycja menu. Skrypt powłoki (`branding/powloka.js`,
   wklejany do `index.html` jako pierwsze dziecko `<body>`) jeszcze przed startem aplikacji Hermesa zamienia adres `/`
@@ -641,7 +641,7 @@ Jak Jarvo wchodzi w dashboard Hermesa. Kod Hermesa zostaje bez zmian poza łatka
 ## 2d. Rozmowy: magazyn, czytnik, wzmianki, kontekst
 
 Zaplecze rozmów nowej aplikacji (czat zamiast budynku). Etap 2a to moduły danych w Pythonie: magazyn, czytnik,
-wzmianki, kontekst, lista agentów. Build kopiuje je do pluginu (`PLUGIN_FILES` w `scripts/hqbuild.py`), a wczytuje
+wzmianki, kontekst, lista agentów. Build kopiuje je do pluginu (`PLUGIN_FILES` w `jarvo skrypt hqbuild`), a wczytuje
 `plugin_api.py` razem z silnikiem z etapu 2b (sekcja 2e). Każdy z nich to czysty Python (sqlite3, bez Hermesa
 i FastAPI), więc testy idą na hoście. Front aplikacji, który z nich korzysta, przychodzi w etapie 3.
 
@@ -737,8 +737,8 @@ i FastAPI), więc testy idą na hoście. Front aplikacji, który z nich korzysta
   zlecenie od Jarva (`[Zlecenie od Jarva <kod>]`) i raport nadzoru (do 4 pozycji, najwyżej 3500 znaków).
 - **`ochrona.utajnij`** (`hq/plugin/ochrona.py`): ukrywa sekrety w tekście, który aplikacja przekazuje agentom albo
   zapisuje: najpierw `redact_sensitive_text` Hermesa (gdy jest), potem zawsze wzorce Komputera (kopia `SEKRETY`
-  i `KARTA` z `infra/komputer/zasady.py`, test pilnuje zgodności) i numery kart z sumą Luhna → `[ukryte]`.
-- **Atrapa modelu do testów** (`scripts/atrapa_modelu.py`, docs/JARVO-CALOSC.md): `[wolno:<s>]` rozkłada strumień na
+  i `KARTA` z `rust/jarvo-logika-komputera/src/infra_zasady.rs`, test pilnuje zgodności) i numery kart z sumą Luhna → `[ukryte]`.
+- **Atrapa modelu do testów** (`jarvo skrypt atrapa_modelu`, docs/JARVO-CALOSC.md): `[wolno:<s>]` rozkłada strumień na
   `<s>` sekund, `[plik:<ścieżka>]` dokłada w odpowiedzi linię `Plik: <ścieżka>`, `--dziennik <plik>` zapisuje każde
   ciało zapytania jako linię JSON (test E2E sprawdza z niego, co dostał agent); `--odpowiedzi <plik.json>` (`{fragment: odpowiedź}`) daje gotowe odpowiedzi do zrzutów ekranu
   z realistyczną treścią (pierwszy fragment znaleziony w wiadomości wygrywa).
@@ -879,7 +879,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     kończy przebieg od razu (`ok` = `gotowe`, nieudana z polem `blad` = `blad` z tym komunikatem albo `zatrzymane`
     po Stopie), bez czekania na przeniesienie wiadomości; nieudana bez `blad` (stara skrzynka, sprzątanie po
     padniętej) albo z `ponowi` (restart skrzynki, wiadomości ruszą znowu) i brak wiadomości przez 10 s rozstrzyga
-    stan skrzynki. Skrzynka (`jarvo/sesje_omp.py`, `po_turze`) przenosi wiadomości tury do `zrobione/` albo `bledy/`
+    stan skrzynki. Skrzynka (`rust/jarvo-logika-instalacji/src/sesje_omp.rs`, `po_turze`) przenosi wiadomości tury do `zrobione/` albo `bledy/`
     po zakończeniu tury. Tura rozpoczęta poza panelem (wynik zadania w tle, budzik) też ma przebieg:
     po rundzie stanów `Rejestr.tura_omp` zakłada go w stanie `pracuje` bez wpisu
     właściciela (`zrodlo: system`, `lancuch_id: tura:<id>`, czas od startu tury, w widoku `tlo: {tura, sama}`),
@@ -1254,7 +1254,7 @@ innych kanałów etap 6.
     pominięte, mózg z linii gotowości) sesji nie ma, zostaje **Do pracy**. Mózg podłączony poza spotkaniem (szuflada
     Połączeń) przy gotowym profilu też zaczyna sesję sam, raz.
   - **Rutyny po podłączeniu mózgu.** Udane `POST /app/klucz` i `POST /app/mozg/chatgpt` włączają rutyny Jarva, które
-    czekały na mózg (`aplikacja.Rutyny.po_mozgu` → `jarvo/wiedza_cli.py` `wlacz_po_mozgu`: raz na instalację, nigdy
+    czekały na mózg (`aplikacja.Rutyny.po_mozgu` → `rust/jarvo-logika-wiedzy/src/wiedza_cli.rs` `wlacz_po_mozgu`: raz na instalację, nigdy
     po `jarvo rutyny off`; [BOSS.md §4](BOSS.md#4-pilnowanie-nic-nie-ginie)). Gdy `gotowosc.rutyny` jest prawdą, pod
     kwestią Jarva stoi jedno zdanie (`poz.rutyny`, pakiet `poznajmy`): „Od teraz codziennie rano piszę Ci brief i sam
     pilnuję pracy, a wyłączysz to poleceniem jarvo rutyny off.”, a wątek **Pierwsza sesja** otwiera się wtedy po 6 s
@@ -1624,7 +1624,7 @@ innych kanałów etap 6.
   `ciemny-390.jpg` (JPEG 80, w każdym ekran startu obok wątku z odpowiedzią atrapy, motyw „Jak w systemie”). Jedyny
   pomijany błąd strony to komunikat Chromium „ViewTransition opt-in disabled”: dashboard Hermesa włącza przejścia
   widoku między dokumentami, a strona `/login` nie, więc każde przejście na logowanie (także z `/sessions`) go zgłasza.
-- **Rozmiar i pakiety (centrum, krok 1a).** Build dzieli aplikację na pakiety (`scripts/hqbuild.py` `PAKIETY`):
+- **Rozmiar i pakiety (centrum, krok 1a).** Build dzieli aplikację na pakiety (`jarvo skrypt hqbuild` `PAKIETY`):
   rdzeń `app-rdzen-<h>.js` (powłoka, pasek, wątek, kompozytor, Markdown, strumień, API, i18n PL, znaki agentów, okna
   plików, podgląd pracy Wideografa) i na żądanie `app-edytor` (edytor filmów i animacja ujęcia wraz z klientem API),
   `app-poznajmy` (pierwsze spotkanie z lektorem), `app-ustawienia`, `app-stopka` (stopka bloczka
@@ -1723,7 +1723,7 @@ logowanie OAuth > klucz z `/login` > zmienna środowiska. Dlatego klucz Anthropi
 `anthropic-klucz` (jego modele idą zawsze na klucz, płatne za tokeny), a modele `anthropic/…` zostają na subskrypcji,
 dopóki logowanie jest zapisane (bez niego też pójdą na `ANTHROPIC_API_KEY`); formularz mówi to wprost.
 
-Kiedy działa: skrzynka (`jarvo/sesje_omp.py`) przed każdą turą czyta `panel.sekrety` na nowo (`omp_sesje.odswiez_sekrety`)
+Kiedy działa: skrzynka (`rust/jarvo-logika-instalacji/src/sesje_omp.rs`) przed każdą turą czyta `panel.sekrety` na nowo (`omp_sesje.odswiez_sekrety`)
 i przy innym odcisku plików (`odcisk_sekretow`: ścieżka, czas zmiany, rozmiar, bez czytania wartości) zamyka proces omp
 i startuje nowy z nowym środowiskiem, więc klucz działa od następnej wiadomości, a rozmowa zostaje. Terminal sesji
 dostaje go przy następnym starcie. Wybierak modeli: sesja z `panel.sekrety` ma własny katalog `omp models --json`
@@ -1747,7 +1747,7 @@ Google ma w omp tylko klucz API.
 
 Formularz pod listą agentów (tylko instalacja natywna, `funkcje.agenci_wlasni` w `GET /app`): nazwa, rola jednym
 zdaniem, instrukcja tekstem albo z pliku `.md`/`.txt`. `POST /app/agenci` zapisuje agenta w danych właściciela
-(`jarvo/agenci.py`, `docs/FLEET.md` „Agenci właściciela”) i zleca wdrożenie pomocnikowi aktualizacji; 202, 422
+(`rust/jarvo-logika-instalacji/src/agenci.rs`, `docs/FLEET.md` „Agenci właściciela”) i zleca wdrożenie pomocnikowi aktualizacji; 202, 422
 `zle_dane`, 409 `zajete`. `GET /app/agenci` daje listę i stan wdrożenia, formularz odświeża go co 10 s, dopóki trwa.
 W Ustawieniach › Rozmówcy przycisk „Nowy agent” prowadzi do tego formularza.
 
@@ -1869,9 +1869,9 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
   `null`. Kopia bazy z 28.11 (1031 wpisów, 22 dni): „sms” 28 trafień z 6 dni w ~15 ms, „huntera” ~7 ms (bez
   kolumny, w locie: 200–420 ms).
 - **`jarvo flota os [--dzien RRRR-MM-DD] [--agent a] [--szukaj tekst] [--pelne <id>] [--json]`**
-  (`jarvo/os_floty_cli.py`): ten sam odczyt w terminalu; linia kończy się `#<id>` do `--pelne` (prompt i pełny
+  (`rust/jarvo-logika-instalacji/src/os_floty_cli.rs`): ten sam odczyt w terminalu; linia kończy się `#<id>` do `--pelne` (prompt i pełny
   wynik); `--szukaj` daje trafienia wszystkich dni z datą przed linią i fragmentem pod nią.
-- **`jarvo flota stop <numer zadania> <powód>`** (`jarvo/os_floty_cli.py`, `jarvo/sprzatanie_kart.py`): zadanie odwołane
+- **`jarvo flota stop <numer zadania> <powód>`** (`rust/jarvo-logika-instalacji/src/os_floty_cli.rs`, `rust/jarvo-narzedzia-inne/src/sprzatanie_kart.rs`): zadanie odwołane
   przez właściciela. Zapis w `<dane>/jarvo/state/odwolane-zadania.json`, komentarz i archiwum na liście zadań (Hermes
   kończy przebieg), potem koniec wszystkich procesów zadania: scope'y `hermes-worker-kanban-<zadanie>-run-*` dostają
   SIGTERM, po 4 s SIGKILL; kod 0 tylko, gdy żaden nie żyje. Nadzorca zatrzymuje też każdy późniejszy przebieg
@@ -2258,7 +2258,7 @@ jarvo panel siec https on  # tailscale serve: panel pod https://<nazwa MagicDNS>
   (`<dane>/jarvo/wejscie`, katalog 700, pliki 600); pierwsze użycie przenosi plik atomowo, więc klucz działa raz.
   Stronę `GET /login` podaje bramka, nie Hermes: wygląd jarvo.pl (logo, kolory, DM Sans i JetBrains Mono z `site/`),
   teksty po polsku (po angielsku, gdy w panelu wybrano inny język), jedno pole „Klucz jednorazowy” i podpowiedź, skąd
-  go wziąć. Źródło `branding/panel-siec/logowanie.html`; build wtyczki (`scripts/hqbuild.py`) wstawia logo i kroje
+  go wziąć. Źródło `branding/panel-siec/logowanie.html`; build wtyczki (`jarvo skrypt hqbuild`) wstawia logo i kroje
   jako data: URL i zapisuje `logowanie.html` obok `siec.py`, więc bez sesji nie trzeba żadnych innych plików. Strona
   logowania obrazu (branding/logowanie, `patch_dashboard.py`) łata Pythona Hermesa tylko w kontenerze; natywnie łatka
   `--web` zostawia Hermesa bez zmian, stąd osobna strona panelu w sieci. Link
@@ -2281,7 +2281,7 @@ jarvo panel siec https on  # tailscale serve: panel pod https://<nazwa MagicDNS>
   Tailscale ma inny adres = uwaga; bez sekretu albo odpowiedź 200 bez logowania = błąd.
 - **Podgląd stron w sieci.** Póki panel słucha w sieci, „▶ Odpal” (podgląd :9120, link z losowym tokenem, CSP
   sandbox) słucha też na tym samym adresie Tailscale, więc strona agenta otwiera się na telefonie i Macu, a
-  `scripts/jarvo_link.py` daje link z adresu w sieci (`url_siec` w `state/preview.json`).
+  `jarvo skrypt jarvo_link` daje link z adresu w sieci (`url_siec` w `state/preview.json`).
 - **Granice.** Operacje `on`, `off`, `wyloguj` i `klucz` robi tylko
   właściciel albo operator w swoim terminalu (proces Jarva dostaje odmowę). Komputer Jarva nie dosięgnie panelu w sieci: jego filtr odrzuca 100.64.0.0/10.
 - Testy: `tests/test_panel_siec.py` (bramka, klucz, sesje, kompresja, polecenia, doctor; z `JARVO_TEST_HERMES_SRC`
@@ -2308,7 +2308,7 @@ widok składa się z gotowych komponentów `66-aplikacje.js` (pakiet na żądani
   paskiem stanu po wpisie), `podglad` (ścieżka do `{szablon akcji: {klucz źródła: nowa wartość}}`: stan po szybkim
   wpisie policzony przez źródło bez zapisu), `odpowiedzi` (`"karta-wyniku"`: wiadomość agenta z kartą wyniku
   `gra.py wynik` jako karta; reszta tekstu i wiadomości spoza formatu zostają zwykłym tekstem). Sprawdza go
-  `aplikacje_agentow.sprawdz` w panelu i w `scripts/validate.py`; zły manifest panel pomija z wpisem w dzienniku.
+  `aplikacje_agentow.sprawdz` w panelu i w `jarvo skrypt validate`; zły manifest panel pomija z wpisem w dzienniku.
 - **Komponenty i kształt danych:** `poziom` {poziom, ranga, xp, xp_od, xp_do, procent, do_nastepnego, nastepna_ranga};
   `liczby` [{ikona, etykieta, wartosc, ton}]; `atrybuty` [{id, ikona, nazwa, poziom, procent, dzis}]; `rozbicie`
   {suma, jednostka, pozycje: [{ikona, opis, wartosc, uwaga}], uwagi}; `misje` [{ikona, opis, postep, cel, zrobione,
@@ -2412,7 +2412,7 @@ widok składa się z gotowych komponentów `66-aplikacje.js` (pakiet na żądani
   strona wygenerowana przez agenta nie wykona skryptu w sesji dashboardu.
 - **▶ Odpal**: strona agenta idzie z osobnego portu 9120 (ten sam `JARVO_BIND_IP`; serwer podglądu i proxy ekranu
   słuchają w kontenerze na wszystkich interfejsach, na Windows tylko na 127.0.0.1, zmiana: `JARVO_PREVIEW_BIND`), tylko pod adresem z losowym
-  tokenem, który wydaje zalogowany dashboard albo agent (`scripts/jarvo_link.py`; wspólny plik
+  tokenem, który wydaje zalogowany dashboard albo agent (`jarvo skrypt jarvo_link`; wspólny plik
   `state/preview-links.json`, ważny 7 dni, przetrwa restart). Wykonawca karty działa z `HERMES_HOME` swojego profilu
   (`/opt/data/profiles/<agent>`), więc `hq_core` wylicza z niego korzeń danych (`/opt/data/jarvo`). Nagłówek `CSP: sandbox` bez
   `allow-same-origin` daje stronie nieprzezroczyste pochodzenie: jej skrypty działają, ale nie czytają ciasteczek
@@ -2476,7 +2476,7 @@ robota, nagrywanie, hologram na pulpicie szefa). Animacje są skokowe jak w grac
 wyłączają się przy `prefers-reduced-motion`. Na wąskim ekranie wieżę przesuwa się w bok palcem.
 
 **Nowy pokój:** dodaj klucz w `ROOMS` i funkcję wnętrza (`ROOM_DRAW`) w `hq/web/src/20-art.js`, wygląd
-postaci w `LOOKS`, wpisz klucz do `HQ_ROOMS` w `scripts/fleetlib.py` (walidator pilnuje zgodności)
+postaci w `LOOKS`, wpisz klucz do `HQ_ROOMS` w `rust/jarvo-build/src/fleet.rs` (walidator pilnuje zgodności)
 i ustaw `hq_room` agenta.
 
 ## 5. Motyw „Fosfor” (wygląd całego dashboardu)
@@ -2484,18 +2484,18 @@ i ustaw `hq_room` agenta.
 Cały dashboard (menu, górny pasek, czat, Jarvo HQ) wygląda jak terminal CRT z 1982: czcionki VT323 i IBM Plex
 Mono, linie skanowania, numerowane menu, podświetlenie w negatywie. Wieża zostaje w swoich kolorach.
 
-- **Jeden kolor → cały wygląd.** `scripts/install_themes.py` liczy z niego odcienie, tło, ramki i poświatę,
+- **Jeden kolor → cały wygląd.** `jarvo skrypt install_themes` liczy z niego odcienie, tło, ramki i poświatę,
   a z `branding/fosfor/theme.css` składa motywy Hermesa w `<HERMES_HOME>/dashboard-themes/`. Motyw dwukolorowy
   podaje dodatkowo `frame`, `fill`, `bg`, `muted`, `line` (i opcjonalnie `accent`).
 - **Zmiana koloru:** przełącznik motywów w lewym dolnym rogu: domyślny **Jarvo · biało-czerwony** (dwukolorowy)
   oraz Fosfor: błękit, bursztyn, zieleń, biel. Własny kolor: dopisz linię w `branding/fosfor/palettes.yaml`
   i wdroż. Wybór zrobiony w dashboardzie przetrwa wdrożenia.
-- Kolory terminala czatu idą z motywu (łatka w `branding/patch_dashboard.py`), skórka TUI jest biało-czerwona
+- Kolory terminala czatu idą z motywu (łatka w `rust/jarvo-branding/src`), skórka TUI jest biało-czerwona
   (`branding/skin-jarvo.yaml`).
 - **Strona logowania** (`/login`, przed dashboardem) to strona tytułowa Jarvo z `branding/logowanie/` (`strona.html`,
   `strona.css`, `strona.js`, `robot.svg`): kremowy papier, winieta „Jarvo” z robotem CRT (maskotka z `favicon.svg`,
   mruga i świeci anteną) zamiast kropki, dymek z powitaniem, trzy kolumny (powitanie, wejście, „Na start”) i taśma
-  na dole; na telefonie wejście jest pierwsze. Łatka `patch_login` w `branding/patch_dashboard.py` podmienia CSS
+  na dole; na telefonie wejście jest pierwsze. Łatka `patch_login` w `rust/jarvo-branding/src` podmienia CSS
   i `<body>` szablonu Hermesa; formularz i skrypt hasła Hermesa zostają, więc logowanie hasłem działa jak dotąd.
   Kroje Instrument Serif, Inter, JetBrains Mono i Caveat (OFL, `hq/web/fonts/kroje`, w obrazie przez `.dockerignore`
   i `COPY` w `infra/Dockerfile`) oraz fonty Fosforu (strona „brak metod logowania”) idą do publicznego `/fonts/`
@@ -2566,7 +2566,7 @@ Dashboard ma pełny polski (tłumaczenie `branding/i18n/pl.json`, ~750 tekstów 
 polsku. Na klasycznych stronach język zmienia przełącznik w lewym dolnym rogu (**POLSKI** / **EN** / …), w aplikacji
 Jarvo **Ustawienia › Konto › Język** (ten sam klucz `hermes-locale`, więc strony Hermesa idą za wyborem). Aplikacja
 mówią po polsku albo po angielsku (każdy inny język = angielski); nazwy pokoi, role i opisy agentów po angielsku są w
-`fleet.yaml` (`en:`). Tłumaczenie wstrzykuje `branding/patch_dashboard.py` przy budowie obrazu (brakujący klucz =
+`fleet.yaml` (`en:`). Tłumaczenie wstrzykuje `rust/jarvo-branding/src` przy budowie obrazu (brakujący klucz =
 tekst angielski), więc zmiana `branding/` przebudowuje tylko ostatnią warstwę obrazu (sekundy, ta sama wersja
 Hermesa). Etykiety wpisane w kod po angielsku na stronie Sesje (liczniki, „Import sessions”) tłumaczy łatka
 (`patch_sessions`, klucze `sessions.*` w `pl.json`); inne takie etykiety Hermesa zostają po angielsku.

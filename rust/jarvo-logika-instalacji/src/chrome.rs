@@ -15,7 +15,7 @@
 //! Windows  %ProgramFiles%, %ProgramFiles(x86)% i %LOCALAPPDATA% z Google\Chrome\Application\chrome.exe.
 //! ```
 //!
-//! Procesy Jarva dostają znalezioną ścieżkę w `ZMIENNE_FLOTY` (jarvo/srodowisko.py), a bez Chrome zdanie z poleceniem
+//! Procesy Jarva dostają znalezioną ścieżkę w `ZMIENNE_FLOTY` (rust/jarvo-logika-instalacji/src/srodowisko.rs), a bez Chrome zdanie z poleceniem
 //! instalacji w `JARVO_CHROME_BRAK`: skrypty floty wypisują je zamiast własnego komunikatu.
 
 use std::ffi::{OsStr, OsString};

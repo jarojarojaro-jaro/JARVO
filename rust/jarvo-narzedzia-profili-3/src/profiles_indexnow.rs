@@ -1,4 +1,4 @@
-//! IndexNow: klucz strony i zgłoszenie adresów z sitemapy po wdrożeniu (profiles/jarvo-web/scripts/indexnow.py).
+//! IndexNow: klucz strony i zgłoszenie adresów z sitemapy po wdrożeniu (jarvo skrypt indexnow).
 //!
 //! `klucz` tworzy w katalogu (public/ projektu Astro, trafia do dist/) plik `<klucz>.txt` z kluczem (32 znaki hex).
 //! Katalog ma już ważny plik klucza: zwraca go bez zmian. Klucz jest jawny z założenia (leży na stronie).

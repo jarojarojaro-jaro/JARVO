@@ -1,4 +1,4 @@
-//! Odświeżanie zapisanego system promptu trwających rozmów jednego profilu Hermesa (`scripts/odswiez_prompt.py`).
+//! Odświeżanie zapisanego system promptu trwających rozmów jednego profilu Hermesa (`jarvo skrypt odswiez_prompt`).
 //!
 //! Rozmowa, która trwa, bierze prompt zapisany w wierszu sesji przy pierwszej turze (Hermes
 //! `agent/conversation_loop.py` `_restore_or_build_system_prompt`), więc po wgraniu nowego SOUL.md działałaby

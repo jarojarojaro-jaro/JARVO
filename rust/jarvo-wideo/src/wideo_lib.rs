@@ -1,6 +1,6 @@
 //! Wspólne klocki skryptów Wideografa: formaty, FFmpeg/ffprobe, lektor, napisy ASS/SRT, cache.
 //!
-//! Port 1:1 `profiles/jarvo-wideo/scripts/wideo_lib.py` bez Pythona i PyO3. Logika edytora HQ jest w
+//! Port 1:1 `jarvo skrypt wideo_lib` bez Pythona i PyO3. Logika edytora HQ jest w
 //! `crate::edytor`, a liczby w tekście w `jarvo_narzedzia::profiles_fakty` (ten sam zapis co Wideograf).
 //! Lektor lokalny idzie przez `jarvo-tts` i `jarvo-stt`; Edge TTS nie jest przeniesiony (jasny błąd).
 

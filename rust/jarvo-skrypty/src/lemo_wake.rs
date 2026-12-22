@@ -1,6 +1,6 @@
 //! Natywne wejście skryptu `lemo_wake.py` (profil `jarvo-studio`): instalacja i środowisko lemo-wake.
 //!
-//! Wyrocznia: `profiles/jarvo-studio/scripts/lemo_wake.py` z `c69cbc2b` / `0a30e08f`. Ten moduł wypisuje
+//! Wyrocznia: `jarvo skrypt lemo_wake` z `c69cbc2b` / `0a30e08f`. Ten moduł wypisuje
 //! identyczny stdout i stderr oraz zwraca kod wyjścia jak oryginał. Bez PyO3 i bez wywoływania Pythona
 //! dla logiki skryptu; programy zewnętrzne (git, uv, npm) idą przez PATH jak w oryginale.
 

@@ -2,8 +2,8 @@
 //! S01, S11, F12; etapy E3 i E4).
 //!
 //! Moduł woła zależności z innych części repo przez interfejs zwrotny (`Swiat`), a wiązanie `jarvo-py` tłumaczy go na
-//! prawdziwe moduły Pythona (`jarvo/autostart.py`, `jarvo/bin_floty.py`, `jarvo/cli.py`, `jarvo/flota.py`,
-//! `jarvo/modele.py`, `jarvo/nadzorca.py`, `jarvo/przy_uzyciu.py`, `jarvo/zmiany_hosta.py` i pozostałe). Logika,
+//! prawdziwe moduły Pythona (`rust/jarvo-logika-instalacji/src/autostart.rs`, `rust/jarvo-logika-instalacji/src/bin_floty.rs`, `rust/jarvo-logika-instalacji/src/cli.rs`, `rust/jarvo-logika-instalacji/src/flota.rs`,
+//! `rust/jarvo-logika-instalacji/src/modele.rs`, `rust/jarvo-logika-instalacji/src/nadzorca.rs`, `rust/jarvo-logika-instalacji/src/przy_uzyciu.rs`, `rust/jarvo-logika-instalacji/src/zmiany_hosta.rs` i pozostałe). Logika,
 //! komunikaty, kolejność kroków, bilans miejsca i przebieg instalacji zostają tutaj.
 
 pub use crate::nadzorca::PORT_PANELU;
@@ -435,7 +435,7 @@ pub enum WynikAutostartu {
 
 // --------------------------------------------------------------------------- interfejs świata i zależności Pythona
 
-/// Moduł `infra/node/node_floty.py` wersji `app`.
+/// Moduł `rust/jarvo-skrypty/src/node_floty.rs` wersji `app`.
 pub trait NodeFloty {
     fn suma_locka(&self) -> Result<String, BladI>;
     fn katalog_wersji(&self, program: &Path, suma: &str) -> Result<PathBuf, BladI>;

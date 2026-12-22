@@ -1,4 +1,4 @@
-//! `wiedza/mapa.py` z commita c69cbc2b: mapa Jarva („Jarvo od A do Z”), rdzeń promptu, notatka i bloki GEN.
+//! `rust/jarvo-build/src/mapa.rs` z commita c69cbc2b: mapa Jarva („Jarvo od A do Z”), rdzeń promptu, notatka i bloki GEN.
 
 pub use jarvo_fundament::wspolne::SEKCJE;
 use jarvo_fundament::wspolne::{SEKCJA_GEN, str_or_empty};

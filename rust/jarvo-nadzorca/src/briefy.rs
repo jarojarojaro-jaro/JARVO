@@ -1,4 +1,4 @@
-//! Archiwum briefów w skarbcu: natywny odpowiednik `synchronizuj` z `profiles/jarvo/scripts/briefy.py`.
+//! Archiwum briefów w skarbcu: natywny odpowiednik `synchronizuj` z `jarvo skrypt briefy`.
 //!
 //! Nadzorca woła to co minutę: z wyjść rutyn (`<profil>/cron/output/<zadanie>/<data>.md`) powstają notatki
 //! `briefy/B-RRRR-MM-DD.md` i `briefy/T-RRRR-Wtt.md` z tabelą decyzji, hubem i zamknięciem powtórek.

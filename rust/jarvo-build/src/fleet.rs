@@ -1,4 +1,4 @@
-//! `scripts/fleetlib.py` i część `scripts/build.py` wspólna dla tokenów i układu: flota z `fleet.yaml`,
+//! `rust/jarvo-build/src/fleet.rs` i część `jarvo skrypt build` wspólna dla tokenów i układu: flota z `fleet.yaml`,
 //! nakładka prywatna i agenci właściciela, lock skilli, frontmatter, tokeny ścieżek i zakazy, kalibracja,
 //! roster, mapa agenta i pisownie ścieżek.
 
@@ -68,7 +68,7 @@ static RE_NAGLOWEK_SEKCJI: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^### ").expect("wzorzec nagłówka sekcji"));
 static RE_DYSK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z]:").expect("wzorzec dysku"));
 
-/// Układ instalacji używany przez build (pola `Uklad` z `scripts/build.py`, ścieżki zawsze z `/`).
+/// Układ instalacji używany przez build (pola `Uklad` z `jarvo skrypt build`, ścieżki zawsze z `/`).
 #[derive(Debug, Clone)]
 pub struct UkladBudowy {
     pub system: String,

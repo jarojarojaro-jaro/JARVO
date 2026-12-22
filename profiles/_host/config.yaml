@@ -4,7 +4,7 @@
 # security.tirith_enabled, security.allow_lazy_installs i auth.adopt_external_logins: false
 # oraz terminal.home_mode: profile i terminal.auto_source_bashrc: false (docs/NATYWNIE.md, sekcja d).
 
-model:                      # nadpisywane przez scripts/build.py: dostawca floty i model `fast`
+model:                      # nadpisywane przez jarvo skrypt build: dostawca floty i model `fast`
   provider: openrouter
   default: anthropic/claude-haiku-4.5
 
@@ -29,13 +29,13 @@ kanban:
 
 # Wiadomości głosowe transkrybuje gateway: Parakeet przez jarvo-stt (bez faster-whisper).
 # Polecenie to HERMES_LOCAL_STT_COMMAND (build/host/srodowisko.json)
-# z scripts/build.py (pełna ścieżka jarvo-stt, na Windows .exe, z „/” i w cudzysłowie: Hermes dzieli je shlex.split).
+# z jarvo skrypt build (pełna ścieżka jarvo-stt, na Windows .exe, z „/” i w cudzysłowie: Hermes dzieli je shlex.split).
 stt:
   provider: local_command
   language: pl
 
 # Głos floty (narzędzie text_to_speech): lokalny polski
-# Matcha-TTS-PL v2 przez jarvo-tts, bez sieci i bez klucza. scripts/build.py kopiuje ten blok do
+# Matcha-TTS-PL v2 przez jarvo-tts, bez sieci i bez klucza. jarvo skrypt build kopiuje ten blok do
 # każdego profilu bez własnego `tts`. Głos żeński: voice: pl-PL-Matcha-Damski. WAV → Opus robi Hermes (dymek głosowy).
 # build.py wpisuje w miejsce nazwy program floty z instalacji
 # ("<program>/bin-floty/jarvo-tts.exe" na Windows), z „/” i w cudzysłowie, a argumenty zostają.

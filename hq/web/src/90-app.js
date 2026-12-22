@@ -478,6 +478,6 @@ function AplikacjaJarvo() {
   </div>`;
 }
 
-// Zakładkę /jarvo rejestruje loader (dist/index.js ze scripts/hqbuild.py): wczytuje ten pakiet dopiero na /jarvo
+// Zakładkę /jarvo rejestruje loader (dist/index.js ze jarvo skrypt hqbuild): wczytuje ten pakiet dopiero na /jarvo
 // i owija App w osłonę błędów. Aplikacja sama chowa powłokę Hermesa i zdejmuje zasłonę startową.
 window.__JARVO_APP__ = { App: AppJarvo };

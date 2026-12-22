@@ -1,6 +1,6 @@
 //! Hermes natywnie z przypięcia (docs/NATYWNIE.md: H01, H02, H03, H13, H16, H23, H24, I13; c3 punkt 5, c4).
 //!
-//! Logika `jarvo/hermes.py` bez Pythona: instalacja i aktualizacja Hermesa jego menedżerem (pm), środowisko,
+//! Logika `rust/jarvo-logika-instalacji/src/hermes.rs` bez Pythona: instalacja i aktualizacja Hermesa jego menedżerem (pm), środowisko,
 //! dowiązania, front dashboardu z pnpm i łatkami Jarva oraz bezpieczna konfiguracja przez CLI Hermesa. Wywołania
 //! programów, zamek, czas i podmieniane w testach funkcje idą przez trait `Operacje`; wiązanie PyO3 daje implementację
 //! z Pythona, a `Zwykle` działa w Ruście bez Pythona.

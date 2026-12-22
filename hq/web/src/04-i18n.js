@@ -2,7 +2,7 @@
 // localStorage „hermes-locale”). Liczba mnoga przez Intl.PluralRules (pl: one/few/many/other): wpis z obiektem
 // form, parametr n. Szablony są neutralne: nazwy agenta nie odmieniamy („Dołącza: Web”, „Web · gotowe”), więc
 // {agent} nigdy nie stoi po „do”, „dla”, „od” ani przed czasownikiem w czasie przeszłym (test w test_hq_front.py).
-// Oba słowniki mają te same klucze (test i scripts/validate.py).
+// Oba słowniki mają te same klucze (test i jarvo skrypt validate).
 const SLOWNIK = {
   pl: {
     "ui.zamknij": "Zamknij", "ui.otworz": "Otwórz", "ui.ponow": "Spróbuj ponownie", "ui.odswiez": "Odśwież",

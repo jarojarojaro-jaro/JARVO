@@ -37,7 +37,6 @@ import platform
 import shutil
 import subprocess
 import sys
-import sysconfig
 import tempfile
 import time
 import urllib.error
@@ -69,18 +68,24 @@ def domyslna_aplikacja() -> Path:
     return Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+def _maszyna() -> str:
+    """Architektura komputera; na Windowsie z rejestru, bo Python x64 na ARM64 podaje swoją."""
+    if sys.platform != "win32":
+        return platform.machine()
+    import winreg
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                        r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment") as klucz:
+        return winreg.QueryValueEx(klucz, "PROCESSOR_ARCHITECTURE")[0]
+
+
 def platforma() -> str:
-    """Platforma Pythona, który załaduje moduł: liczy się architektura procesu, nie komputera (Python x64 na Windows
-    ARM64 ładuje tylko moduł x64)."""
-    if sys.platform == "win32":
-        system, arch = "windows", {"win-amd64": "x64", "win-arm64": "arm64"}.get(sysconfig.get_platform())
-    else:
-        system = "macos" if sys.platform == "darwin" else "linux" if sys.platform.startswith("linux") else sys.platform
-        arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(platform.machine().lower())
+    """Platforma komputera w nazwach wydania."""
+    system = {"win32": "windows", "darwin": "macos"}.get(sys.platform, sys.platform)
+    arch = {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(_maszyna().lower())
     nazwa = f"{system}-{arch}"
     if nazwa not in PLATFORMY:
-        raise BladRdzenia(f"moduł jarvo_rdzen nie ma paczki dla tego Pythona ({sys.platform}, {platform.machine()}, "
-                          f"{sysconfig.get_platform()}); są: {', '.join(PLATFORMY)}")
+        raise BladRdzenia(f"Jarvo nie ma programu dla tego komputera ({sys.platform}, {_maszyna()}); "
+                          f"są: {', '.join(PLATFORMY)}")
     return nazwa
 
 
@@ -289,7 +294,9 @@ def pobierz(app: Path, skrot_rust: str | None = None, env: Mapping[str, str] = o
     paczka = nazwa_paczki(plat)
     program = paczka_komputera(plat)
     try:
-        adresy, accept, klucz = _adresy(wydanie, [SUMY, paczka, program], env)
+        # Windows ARM64: Hermes działa na Pythonie arm64, a programy mowy na Pythonie x64
+        druga = nazwa_paczki("windows-x64") if plat == "windows-arm64" else None
+        adresy, accept, klucz = _adresy(wydanie, [SUMY, paczka, program, *([druga] if druga else [])], env)
         log(f"moduł jarvo_rdzen: pobieram {paczka} z wydania {wydanie}")
         sumy_wydania = {}
         for wiersz in _pobierz(adresy[SUMY], f"{SUMY} wydania {wydanie}", accept=accept,
@@ -309,6 +316,8 @@ def pobierz(app: Path, skrot_rust: str | None = None, env: Mapping[str, str] = o
 
         dane = sprawdzona(paczka)
         komputer = sprawdzona(program)
+        if druga:
+            _zapisz_atomowo(app / "jarvo" / "jarvo_rdzen-x64.pyd", sprawdzona(druga), 0o755)
     except BrakWydania as e:
         raise BrakWydania(f"brak wydania {wydanie} z modułem jarvo_rdzen dla {plat} ({e})") from None
     poloz(app, dane, skrot_rust, plat, komputer)

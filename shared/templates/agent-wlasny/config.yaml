@@ -1,4 +1,4 @@
-# Agent właściciela (`jarvo agent nowy`, panel: Ustawienia › Zespół › Nowy agent). scripts/build.py bierze ten plik,
+# Agent właściciela (`jarvo agent nowy`, panel: Ustawienia › Zespół › Nowy agent). jarvo skrypt build bierze ten plik,
 # gdy profil w <dane>/jarvo/agenci/profiles/<agent>/ nie ma własnego config.yaml; tokeny @@...@@ podstawia build.
 model:
   provider: "@@PROVIDER@@"

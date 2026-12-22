@@ -1,6 +1,6 @@
 //! Odczyt `plugins.enabled` z `config.yaml` Hermesa wspólnym czytnikiem `jarvo-build` (bez Pythona i PyYAML).
 //!
-//! Zachowanie jak w `jarvo/zgody_cli.py` z c69cbc2b: błąd składni YAML to `Err("YAMLError")`, a `plugins`
+//! Zachowanie jak w `rust/jarvo/src` z c69cbc2b: błąd składni YAML to `Err("YAMLError")`, a `plugins`
 //! będące niepustą wartością inną niż mapa to `Err("AttributeError")` (w Pythonie `.get` na nie-słowniku).
 
 use serde_json::Value;

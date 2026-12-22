@@ -1,6 +1,6 @@
 //! Formatowanie pomocy, użycia i błędów drzewa parsera `jarvo` bez Pythona.
 //!
-//! Odwzorowanie `argparse.HelpFormatter` z Pythona 3.13 (oryginał `jarvo/cli.py` z `c69cbc2b`):
+//! Odwzorowanie `argparse.HelpFormatter` z Pythona 3.13 (oryginał `rust/jarvo-logika-instalacji/src/cli.rs` z `c69cbc2b`):
 //! dynamiczna szerokość z `COLUMNS`, zawijanie jak `textwrap` (z dzieleniem wyrazów po łącznikach),
 //! opisy, grupy, aliasy poleceń i ukryte akcje (`==SUPPRESS==`). Polskie tytuły, opisy i napisy
 //! akcji przychodzą w JSON; tu tłumaczone są tylko napisy generowane przez argparse (użycie i błąd).

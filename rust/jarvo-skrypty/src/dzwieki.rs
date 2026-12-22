@@ -1,6 +1,6 @@
 //! Natywne wejście skryptu `dzwieki.py`: biblioteka dźwięków CC0 edytora HQ i Wideografa.
 //!
-//! Wyrocznia: `scripts/dzwieki.py` z commita `0a30e08f` (ten sam plik co w `c69cbc2b`). Pobieranie,
+//! Wyrocznia: `jarvo skrypt dzwieki` z commita `0a30e08f` (ten sam plik co w `c69cbc2b`). Pobieranie,
 //! przygotowanie przez ffmpeg/ffprobe, pomiar szczytów i sprawdzenie zgodności są tutaj; bez PyO3
 //! i bez wywoływania Pythona. Argumenty parsuje `jarvo_argumenty::parsuj_skrypt`, teksty i JSON
 //! `jarvo_fundament`, pliki i procesy Jarva.

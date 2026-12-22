@@ -1,5 +1,5 @@
 //! Darmowy audyt mobilny firmy: aplikacje w App Store i Google Play, linki strona → aplikacja, PWA i wymogi widoczne
-//! publicznie (profiles/jarvo-mobile/scripts/audyt_mobilny.py).
+//! publicznie (jarvo skrypt audyt_mobilny).
 //!
 //! Logika bez Pythona. Zależności z `mobile_lib` (HTTP, daty, domena, zapis, podsumowanie, wagi i znaki kontroli)
 //! przychodzą przez trait `Mobilne`: wiązanie PyO3 woła prawdziwy moduł `mobile_lib` leniwie, bez kopiowania jego

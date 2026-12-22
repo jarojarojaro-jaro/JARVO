@@ -8,13 +8,13 @@
 # (tests/test_natywne_cli.py pilnuje zgodności). Kroki jak w install.ps1:
 #   1. platforma: macOS arm64 (Mac z Intelem: odmowa, decyzja I06; Terminal pod Rosettą nie myli wykrycia), Linux
 #      x64 i arm64 z glibc; korzeń: $JARVO_ROOT albo ~/.jarvo (macOS), ${XDG_DATA_HOME:-~/.local/share}/jarvo
-#      (Linux), jak jarvo/sciezki.py,
+#      (Linux), jak rust/jarvo-fundament/src/sciezki.rs,
 #   2. uv i Python do <root>/program/narzedzia/<nazwa>/<wersja>: curl -fL#, suma (sha256sum albo shasum -a 256)
-#      przed rozpakowaniem, tar; znacznik .jarvo-suma jak w jarvo/pobieracz.py, więc instalator w Pythonie
+#      przed rozpakowaniem, tar; znacznik .jarvo-suma jak w rust/jarvo-logika-instalacji/src/pobieracz.rs, więc instalator w Pythonie
 #      niczego nie pobiera drugi raz,
 #   3. kod Jarva: ref ($JARVO_REF albo gałąź stabilna) -> SHA przez API GitHuba, archiwum commitu do <root>/program/app/<sha12>,
 #      potem moduł natywny jarvo_rdzen tego kodu: python3 <app>/scripts/rdzen.py zapewnij (wydanie GitHuba z sumą),
-#   4. python3 -I -X utf8 <app>/jarvo/start.py instaluj: dalej instalator w Pythonie (jarvo/instalator.py), już bez
+#   4. python3 -I -X utf8 <app>/jarvo/start.py instaluj: dalej instalator w Pythonie (rust/jarvo-logika-instalacji/src/instalator.rs), już bez
 #      JARVO_TOKEN w otoczeniu (klucz był potrzebny tylko do pobrania kodu).
 #
 # Zmienne (opcjonalne): JARVO_ROOT, JARVO_REF (gałąź, tag albo pełny SHA), JARVO_TOKEN (klucz do prywatnej kopii
@@ -32,7 +32,7 @@ fi
 set -euo pipefail
 
 REPO_GH="jarojarojaro-jaro/JARVO"
-ZNACZNIK="Jarvo natywnie (jarvo instaluj)"      # ten sam co w jarvo/instalator.py
+ZNACZNIK="Jarvo natywnie (jarvo instaluj)"      # ten sam co w rust/jarvo-logika-instalacji/src/instalator.rs
 
 say() { printf '[jarvo] %s\n' "$*"; }
 plan() { printf '  (na sucho) %s\n' "$*"; }
@@ -89,10 +89,10 @@ platforma() {   # ustawia PLATFORMA
   esac
 }
 
-katalogi() {   # ROOT, PROGRAM, POBRANE jak jarvo/sciezki.py
+katalogi() {   # ROOT, PROGRAM, POBRANE jak rust/jarvo-fundament/src/sciezki.rs
   local cache
   if [ -n "${JARVO_ROOT:-}" ] && [ "${JARVO_ROOT%/}" != "${XDG_DATA_HOME:-$HOME/.local/share}/jarvo" ]; then
-    # JARVO_ROOT równy domyślnemu korzeniowi niczego nie przenosi (jak jarvo/sciezki.py: logi i cache w XDG)
+    # JARVO_ROOT równy domyślnemu korzeniowi niczego nie przenosi (jak rust/jarvo-fundament/src/sciezki.rs: logi i cache w XDG)
     ROOT="$JARVO_ROOT"
     case "$ROOT" in "~"/*) ROOT="$HOME/${ROOT#\~/}" ;; esac
     case "$ROOT" in /*) ;; *) ROOT="$PWD/$ROOT" ;; esac
@@ -162,7 +162,7 @@ ukryty() { if [ -n "${JARVO_TOKEN:-}" ]; then printf ' (Authorization: Bearer <u
 
 wersja() {   # ustawia SHA: pełny SHA z JARVO_REF albo z API (Accept: application/vnd.github.sha = sam SHA, bez JSON)
   local ref="${JARVO_REF:-stabilna}" adres
-  REF="$ref"                       # do .jarvo-ref: `jarvo update` sprawdza potem ten sam ref (jarvo/aktualizacja.py)
+  REF="$ref"                       # do .jarvo-ref: `jarvo update` sprawdza potem ten sam ref (rust/jarvo-logika-instalacji/src/aktualizacja.rs)
   if printf '%s' "$ref" | grep -Eq '^[0-9a-fA-F]{40}$'; then
     SHA="$(printf '%s' "$ref" | tr 'A-F' 'a-f')"
     return 0

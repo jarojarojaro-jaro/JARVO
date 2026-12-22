@@ -1,4 +1,4 @@
-//! Kontrola `jarvo doctor` dla wtyczki zgód (`jarvo/zgody_cli.py` z c69cbc2b): profil hosta i profile bramy,
+//! Kontrola `jarvo doctor` dla wtyczki zgód (`rust/jarvo/src` z c69cbc2b): profil hosta i profile bramy,
 //! konfiguracja `plugins.enabled`, pliki wtyczki, start działającej bramy i błędy ładowania w logach Hermesa.
 //!
 //! Bez Pythona: `config.yaml` czytamy własnym parserem (`yaml`), czas i logi liczymy natywnie. Obecność środowiska

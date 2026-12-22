@@ -1,6 +1,6 @@
 //! Kontrola plików mediów względem specyfikacji platform (ffprobe; bez dodatkowych bibliotek).
 //!
-//! Logika modułu `profiles/jarvo-studio/scripts/check_media.py` bez Pythona: wymiary, długość, kodek i waga
+//! Logika modułu `jarvo skrypt check_media` bez Pythona: wymiary, długość, kodek i waga
 //! plików mediów przez ffprobe względem tabeli SPECS. Wiązanie: `rust/jarvo-py/src/profiles_check_media.rs`.
 
 use crate::profiles_lowca_lib::parsuj_json;
@@ -21,7 +21,7 @@ use jarvo_fundament::proces;
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::system;
 
-/// Opis modułu z `profiles/jarvo-studio/scripts/check_media.py` (treść pomocy CLI).
+/// Opis modułu z `jarvo skrypt check_media` (treść pomocy CLI).
 pub const OPIS_MODULU: &str = "\
 Kontrola plików mediów względem specyfikacji platform (ffprobe; bez dodatkowych bibliotek).
 

@@ -14,7 +14,7 @@ Zgodność poleceń sprawdzamy względem wersji `c69cbc2b`, łącznie z kodami w
 | [`jarvo-logika-wiedzy`](jarvo-logika-wiedzy) | pamięć sesji i polecenia wiedzy |
 | [`jarvo-logika-komputera`](jarvo-logika-komputera) | okna i zasady Komputera |
 | [`jarvo-argumenty`](jarvo-argumenty) | parser i pomoc argumentów polecenia `jarvo` oraz skryptów agentów (zgodność z argparse) |
-| [`jarvo-py`](jarvo-py) | moduł natywny `jarvo_rdzen` (PyO3, stabilne ABI od Pythona 3.11) w pakiecie jako `jarvo/jarvo_rdzen.abi3.so` (Windows `.pyd`); `jarvo/sciezki.py`, `przenosne.py`, `manifest.py`, `chrome.py`, `srodowisko.py`, `tesseract.py`, `pobieracz.py`, `mozg_sesji.py`, `straz_omp.py`, `manimgx.py`, `venvy.py`, `hermes.py` i `sprzatanie_kart.py` re-eksportują jego podmoduły |
+| [`jarvo-py`](jarvo-py) | moduł natywny `jarvo_rdzen` (PyO3, stabilne ABI od Pythona 3.11) w pakiecie jako `jarvo/jarvo_rdzen.abi3.so` (Windows `.pyd`); `rust/jarvo-fundament/src/sciezki.rs`, `przenosne.py`, `manifest.py`, `chrome.py`, `srodowisko.py`, `tesseract.py`, `pobieracz.py`, `mozg_sesji.py`, `straz_omp.py`, `manimgx.py`, `venvy.py`, `hermes.py` i `sprzatanie_kart.py` re-eksportują jego podmoduły |
 | [`jarvo`](jarvo) | binarka CLI: wersja i pomoc, diagnoza i logi, serwis, instalacja, flota, sesje i urządzenia |
 | [`jarvo-panel`](jarvo-panel) | osobny serwer HTTP panelu z Axum, bez ładowania interpretera Pythona |
 | [`jarvo-kanal`](jarvo-kanal), [`jarvo-nadzorca`](jarvo-nadzorca), [`jarvo-siec`](jarvo-siec) | kanał sterowania, procesy usług i panel w sieci |
@@ -112,7 +112,7 @@ Moduł zgodny z `rust/` zostaje; inaczej przychodzi z wydania GitHuba `rdzen-<sk
 z `SUMY.txt`), a gdy wydania nie ma i jest `cargo`, buduje się na miejscu przez [maturin](https://www.maturin.rs)
 (`python -m pip install "maturin>=1.16,<2"`). Moduł trafia do `jarvo/` obok plików pakietu (`jarvo_rdzen.abi3.so`,
 Windows `jarvo_rdzen.pyd`), a obok niego `jarvo/jarvo_rdzen.skrot` ze skrótem i platformą; oba ignoruje git.
-`pytest` bez zgodnego modułu kończy się od razu tą radą (`tests/conftest.py`), a `scripts/validate.py` zgłasza
+`pytest` bez zgodnego modułu kończy się od razu tą radą (`tests/conftest.py`), a `jarvo skrypt validate` zgłasza
 moduł z innego `rust/`.
 
 Skrót (`python scripts/rdzen.py skrot`) to SHA-256 listy `<sha256 pliku>  <ścieżka>` śledzonych plików pod `rust/`,
@@ -167,44 +167,44 @@ Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
 Agent Ads uruchamia `jarvo skrypt planer`, `jarvo skrypt eksperyment`, `jarvo skrypt eksport` i `jarvo skrypt paczka`.
 Testy poleceń korzystają z `cargo build --locked -p jarvo` w `rust/` albo binarki wskazanej przez `JARVO_TEST_BIN`.
 
-* `profiles/jarvo-studio/scripts/check_media.py`: `jarvo.jarvo_rdzen.profiles_check_media`.
-* `profiles/jarvo/scripts/briefy.py`: `jarvo.jarvo_rdzen.profiles_briefy`.
-* `profiles/jarvo/scripts/liczby.py`: `jarvo.jarvo_rdzen.profiles_liczby`.
+* `jarvo skrypt check_media`: `jarvo.jarvo_rdzen.profiles_check_media`.
+* `jarvo skrypt briefy`: `jarvo.jarvo_rdzen.profiles_briefy`.
+* `jarvo skrypt liczby`: `jarvo.jarvo_rdzen.profiles_liczby`.
 * `profiles/jarvo/scripts/swiezosc.py`: `jarvo.jarvo_rdzen.profiles_swiezosc`.
-* `profiles/jarvo-lowca/scripts/ceidg.py`: `jarvo.jarvo_rdzen.profiles_ceidg`.
-* `profiles/jarvo-lowca/scripts/krs.py`: `jarvo.jarvo_rdzen.profiles_krs`.
-* `profiles/jarvo-mobile/scripts/paczki.py`: `jarvo.jarvo_rdzen.profiles_paczki`.
-* `profiles/jarvo-mobile/scripts/ze_strony.py`: `jarvo.jarvo_rdzen.profiles_ze_strony`.
-* `profiles/jarvo/scripts/kopalnia.py`: `jarvo.jarvo_rdzen.profiles_kopalnia`.
-* `profiles/jarvo-mobile/scripts/bramka.py`: `jarvo.jarvo_rdzen.profiles_bramka`.
+* `jarvo skrypt ceidg`: `jarvo.jarvo_rdzen.profiles_ceidg`.
+* `jarvo skrypt krs`: `jarvo.jarvo_rdzen.profiles_krs`.
+* `jarvo skrypt paczki`: `jarvo.jarvo_rdzen.profiles_paczki`.
+* `jarvo skrypt ze_strony`: `jarvo.jarvo_rdzen.profiles_ze_strony`.
+* `jarvo skrypt kopalnia`: `jarvo.jarvo_rdzen.profiles_kopalnia`.
+* `jarvo skrypt bramka`: `jarvo.jarvo_rdzen.profiles_bramka`.
 * `profiles/jarvo/scripts/brief_daily.py`: `jarvo.jarvo_rdzen.profiles_brief_daily`.
 * `profiles/jarvo/scripts/review_weekly.py`: `jarvo.jarvo_rdzen.profiles_review_weekly`.
-* `profiles/jarvo-mobile/scripts/utrzymanie.py`: `jarvo.jarvo_rdzen.profiles_utrzymanie`.
-* `profiles/jarvo/scripts/_sciezki.py`: `jarvo.jarvo_rdzen.profiles__sciezki`.
-* `profiles/jarvo/scripts/pack.py`: `jarvo.jarvo_rdzen.profiles_pack`.
+* `jarvo skrypt utrzymanie`: `jarvo.jarvo_rdzen.profiles_utrzymanie`.
+* `jarvo skrypt _sciezki`: `jarvo.jarvo_rdzen.profiles__sciezki`.
+* `jarvo skrypt pack`: `jarvo.jarvo_rdzen.profiles_pack`.
 * `profiles/jarvo/skills/ekran/praca-na-ekranie/scripts/nagraj.py`: `jarvo.jarvo_rdzen.profiles_nagraj`.
 * `profiles/jarvo/skills/warsztat/lista-wyboru/scripts/lista.py`: `jarvo.jarvo_rdzen.profiles_lista`.
-* `profiles/jarvo-lowca/scripts/lowca_lib.py`: `jarvo.jarvo_rdzen.profiles_lowca_lib`.
-* `profiles/jarvo-mobile/scripts/ios_ci.py`: `jarvo.jarvo_rdzen.profiles_ios_ci`.
-* `profiles/jarvo-mobile/scripts/mobile_lib.py`: `jarvo.jarvo_rdzen.profiles_mobile_lib`.
-* `profiles/jarvo-mobile/scripts/urzadzenie.py`: `jarvo.jarvo_rdzen.profiles_urzadzenie`.
-* `profiles/jarvo-sherlock/scripts/fakty.py`: `jarvo.jarvo_rdzen.profiles_fakty`.
-* `profiles/jarvo-web/scripts/seo_check.py`: `jarvo.jarvo_rdzen.profiles_seo_check`.
-* `profiles/jarvo/scripts/raport_strona.py`: `jarvo.jarvo_rdzen.profiles_raport_strona`.
-* `profiles/jarvo-lowca/scripts/strona.py`: `jarvo.jarvo_rdzen.profiles_strona`.
-* `profiles/jarvo-mobile/scripts/audyt_mobilny.py`: `jarvo.jarvo_rdzen.profiles_audyt_mobilny`.
-* `profiles/jarvo/scripts/prosty.py`: `jarvo.jarvo_rdzen.profiles_prosty`.
-* `profiles/jarvo-mobile/scripts/aplikacja.py`: `jarvo.jarvo_rdzen.profiles_aplikacja`.
-* `profiles/jarvo-mobile/scripts/pakiet.py`: `jarvo.jarvo_rdzen.profiles_pakiet`.
-* `profiles/jarvo-web/scripts/indexnow.py`: `jarvo.jarvo_rdzen.profiles_indexnow`.
-* `profiles/jarvo/scripts/lekcje.py`: `jarvo.jarvo_rdzen.profiles_lekcje`.
-* `profiles/jarvo/scripts/wgraj.py`: `jarvo.jarvo_rdzen.profiles_wgraj`.
-* `profiles/jarvo-lowca/scripts/przetargi.py`: `jarvo.jarvo_rdzen.profiles_przetargi`.
-* `profiles/jarvo-lowca/scripts/zrodlo.py`: `jarvo.jarvo_rdzen.profiles_zrodlo`.
-* `profiles/jarvo-mobile/scripts/sklep_check.py`: `jarvo.jarvo_rdzen.profiles_sklep_check`.
+* `jarvo skrypt lowca_lib`: `jarvo.jarvo_rdzen.profiles_lowca_lib`.
+* `jarvo skrypt ios_ci`: `jarvo.jarvo_rdzen.profiles_ios_ci`.
+* `jarvo skrypt mobile_lib`: `jarvo.jarvo_rdzen.profiles_mobile_lib`.
+* `jarvo skrypt urzadzenie`: `jarvo.jarvo_rdzen.profiles_urzadzenie`.
+* `jarvo skrypt fakty`: `jarvo.jarvo_rdzen.profiles_fakty`.
+* `jarvo skrypt seo_check`: `jarvo.jarvo_rdzen.profiles_seo_check`.
+* `jarvo skrypt raport_strona`: `jarvo.jarvo_rdzen.profiles_raport_strona`.
+* `jarvo skrypt strona`: `jarvo.jarvo_rdzen.profiles_strona`.
+* `jarvo skrypt audyt_mobilny`: `jarvo.jarvo_rdzen.profiles_audyt_mobilny`.
+* `jarvo skrypt prosty`: `jarvo.jarvo_rdzen.profiles_prosty`.
+* `jarvo skrypt aplikacja`: `jarvo.jarvo_rdzen.profiles_aplikacja`.
+* `jarvo skrypt pakiet`: `jarvo.jarvo_rdzen.profiles_pakiet`.
+* `jarvo skrypt indexnow`: `jarvo.jarvo_rdzen.profiles_indexnow`.
+* `jarvo skrypt lekcje`: `jarvo.jarvo_rdzen.profiles_lekcje`.
+* `jarvo skrypt wgraj`: `jarvo.jarvo_rdzen.profiles_wgraj`.
+* `jarvo skrypt przetargi`: `jarvo.jarvo_rdzen.profiles_przetargi`.
+* `jarvo skrypt zrodlo`: `jarvo.jarvo_rdzen.profiles_zrodlo`.
+* `jarvo skrypt sklep_check`: `jarvo.jarvo_rdzen.profiles_sklep_check`.
 * `profiles/jarvo/scripts/patrol.py`: `jarvo.jarvo_rdzen.profiles_patrol`.
-* `profiles/jarvo/scripts/fleet_report.py`: `jarvo.jarvo_rdzen.profiles_fleet_report`.
-* `profiles/jarvo-mobile/scripts/wydanie.py`: `jarvo.jarvo_rdzen.profiles_wydanie`.
+* `jarvo skrypt fleet_report`: `jarvo.jarvo_rdzen.profiles_fleet_report`.
+* `jarvo skrypt wydanie`: `jarvo.jarvo_rdzen.profiles_wydanie`.
 
 ## Porównanie z wersją w Pythonie
 Porównanie binarki z oryginałem na Linuksie (Python 3.13 służy wyłącznie do prób, w `PATH` poleceń nie ma Pythona):
@@ -223,40 +223,40 @@ ma podawać wersję Pythona z manifestu.
 
 ## Narzędzia i skrypty
 * `infra/bin/jarvo_tts_pl.py`: `jarvo.jarvo_rdzen.infra_jarvo_tts_pl`.
-* `infra/komputer/okna.py`: `jarvo.jarvo_rdzen.infra_okna`.
-* `infra/komputer/zasady.py`: `jarvo.jarvo_rdzen.infra_zasady`.
-* `infra/node/node_floty.py`: `jarvo.jarvo_rdzen.infra_node_floty`.
-* `scripts/atrapa_modelu.py`: `jarvo.jarvo_rdzen.scripts_atrapa_modelu`.
-* `scripts/jarvo_link.py`: `jarvo.jarvo_rdzen.scripts_jarvo_link` korzysta z tych samych funkcji podglądu `hq_hq_core` co panel, bez wczytywania `hq_core.py`.
-* `scripts/odcisk.py`: `jarvo.jarvo_rdzen.scripts_odcisk`.
-* `scripts/odswiez_prompt.py`: `jarvo.jarvo_rdzen.scripts_odswiez_prompt`.
-* `scripts/prune_skills.py`: `jarvo.jarvo_rdzen.scripts_prune_skills`.
-* `shared/skills/graf-kodu/scripts/graf_kodu.py`: `jarvo.jarvo_rdzen.shared_graf_kodu`.
+* `rust/jarvo-logika-komputera/src/infra_okna.rs`: `jarvo.jarvo_rdzen.infra_okna`.
+* `rust/jarvo-logika-komputera/src/infra_zasady.rs`: `jarvo.jarvo_rdzen.infra_zasady`.
+* `rust/jarvo-skrypty/src/node_floty.rs`: `jarvo.jarvo_rdzen.infra_node_floty`.
+* `jarvo skrypt atrapa_modelu`: `jarvo.jarvo_rdzen.scripts_atrapa_modelu`.
+* `jarvo skrypt jarvo_link`: `jarvo.jarvo_rdzen.scripts_jarvo_link` korzysta z tych samych funkcji podglądu `hq_hq_core` co panel, bez wczytywania `hq_core.py`.
+* `jarvo skrypt odcisk`: `jarvo.jarvo_rdzen.scripts_odcisk`.
+* `jarvo skrypt odswiez_prompt`: `jarvo.jarvo_rdzen.scripts_odswiez_prompt`.
+* `jarvo skrypt prune_skills`: `jarvo.jarvo_rdzen.scripts_prune_skills`.
+* `jarvo skrypt graf_kodu`: `jarvo.jarvo_rdzen.shared_graf_kodu`.
 
 ## Moduły pakietu Jarvo
-* `jarvo/autostart.py`: `jarvo.jarvo_rdzen.autostart`.
-* `jarvo/zmiany_hosta.py`: `jarvo.jarvo_rdzen.zmiany_hosta`.
-* `jarvo/bin_floty.py`: `jarvo.jarvo_rdzen.bin_floty`.
-* `jarvo/modele.py`: `jarvo.jarvo_rdzen.modele`.
-* `jarvo/os_floty_cli.py`: `jarvo.jarvo_rdzen.os_floty_cli`.
-* `jarvo/paczka.py`: `jarvo.jarvo_rdzen.paczka`.
-* `jarvo/sesje_omp.py`: `jarvo.jarvo_rdzen.sesje_omp`.
-* `jarvo/agenci.py`: `jarvo.jarvo_rdzen.agenci`.
-* `jarvo/android.py`: `jarvo.jarvo_rdzen.android`.
-* `jarvo/cli.py`: `jarvo.jarvo_rdzen.cli`.
-* `jarvo/dodatki.py`: `jarvo.jarvo_rdzen.dodatki`.
-* `jarvo/lekki_profil.py`: `jarvo.jarvo_rdzen.lekki_profil`.
-* `jarvo/lokalny_instalator.py`: `jarvo.jarvo_rdzen.lokalny_instalator`.
-* `jarvo/panel_siec.py`: `jarvo.jarvo_rdzen.panel_siec`.
-* `jarvo/przy_uzyciu.py`: `jarvo.jarvo_rdzen.przy_uzyciu`.
-* `jarvo/stan.py`: `jarvo.jarvo_rdzen.stan`.
-* `jarvo/instalator.py`: `jarvo.jarvo_rdzen.instalator`.
-* `jarvo/aktualizacja.py`: `jarvo.jarvo_rdzen.aktualizacja`.
-* `jarvo/local_ai.py`: `jarvo.jarvo_rdzen.local_ai`.
-* `jarvo/nadzorca.py`: `jarvo.jarvo_rdzen.nadzorca`.
-* `jarvo/flota.py`: `jarvo.jarvo_rdzen.flota`.
-* `jarvo/odinstalowanie.py`: `jarvo.jarvo_rdzen.odinstalowanie`.
-* `jarvo/wiedza_cli.py`: `jarvo.jarvo_rdzen.wiedza_cli`.
+* `rust/jarvo-logika-instalacji/src/autostart.rs`: `jarvo.jarvo_rdzen.autostart`.
+* `rust/jarvo-logika-instalacji/src/zmiany_hosta.rs`: `jarvo.jarvo_rdzen.zmiany_hosta`.
+* `rust/jarvo-logika-instalacji/src/bin_floty.rs`: `jarvo.jarvo_rdzen.bin_floty`.
+* `rust/jarvo-logika-instalacji/src/modele.rs`: `jarvo.jarvo_rdzen.modele`.
+* `rust/jarvo-logika-instalacji/src/os_floty_cli.rs`: `jarvo.jarvo_rdzen.os_floty_cli`.
+* `rust/jarvo-logika-instalacji/src/paczka.rs`: `jarvo.jarvo_rdzen.paczka`.
+* `rust/jarvo-logika-instalacji/src/sesje_omp.rs`: `jarvo.jarvo_rdzen.sesje_omp`.
+* `rust/jarvo-logika-instalacji/src/agenci.rs`: `jarvo.jarvo_rdzen.agenci`.
+* `rust/jarvo-logika-instalacji/src/android.rs`: `jarvo.jarvo_rdzen.android`.
+* `rust/jarvo-logika-instalacji/src/cli.rs`: `jarvo.jarvo_rdzen.cli`.
+* `rust/jarvo-logika-instalacji/src/dodatki.rs`: `jarvo.jarvo_rdzen.dodatki`.
+* `rust/jarvo-logika-instalacji/src/lekki_profil.rs`: `jarvo.jarvo_rdzen.lekki_profil`.
+* `rust/jarvo-logika-instalacji/src/lokalny_instalator.rs`: `jarvo.jarvo_rdzen.lokalny_instalator`.
+* `rust/jarvo-logika-instalacji/src/panel_siec.rs`: `jarvo.jarvo_rdzen.panel_siec`.
+* `rust/jarvo-logika-instalacji/src/przy_uzyciu.rs`: `jarvo.jarvo_rdzen.przy_uzyciu`.
+* `rust/jarvo-logika-instalacji/src/stan.rs`: `jarvo.jarvo_rdzen.stan`.
+* `rust/jarvo-logika-instalacji/src/instalator.rs`: `jarvo.jarvo_rdzen.instalator`.
+* `rust/jarvo-logika-instalacji/src/aktualizacja.rs`: `jarvo.jarvo_rdzen.aktualizacja`.
+* `rust/jarvo-logika-instalacji/src/local_ai.rs`: `jarvo.jarvo_rdzen.local_ai`.
+* `rust/jarvo-logika-instalacji/src/nadzorca.rs`: `jarvo.jarvo_rdzen.nadzorca`.
+* `rust/jarvo-logika-instalacji/src/flota.rs`: `jarvo.jarvo_rdzen.flota`.
+* `rust/jarvo-logika-instalacji/src/odinstalowanie.rs`: `jarvo.jarvo_rdzen.odinstalowanie`.
+* `rust/jarvo-logika-wiedzy/src/wiedza_cli.rs`: `jarvo.jarvo_rdzen.wiedza_cli`.
 
 ## Logika panelu
 * `hq/plugin/budzenia.py`: `jarvo.jarvo_rdzen.hq_budzenia`.

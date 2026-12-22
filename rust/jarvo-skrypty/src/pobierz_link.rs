@@ -1,6 +1,6 @@
 //! Natywne wejście skryptu `pobierz_link.py` (profil `jarvo`): link od właściciela → treść do analizy.
 //!
-//! Wyrocznia: `profiles/jarvo/scripts/pobierz_link.py` z `c69cbc2b` / `0a30e08f`. Argumenty parsuje
+//! Wyrocznia: `jarvo skrypt pobierz_link` z `c69cbc2b` / `0a30e08f`. Argumenty parsuje
 //! `jarvo_argumenty::parsuj_skrypt`, tekst i JSON idą przez wspólny fundament, a pliki i programy przez
 //! `jarvo_rdzen`. Ten moduł wypisuje identyczny stdout i stderr oraz zwraca kod wyjścia jak oryginał.
 

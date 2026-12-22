@@ -179,8 +179,8 @@ pub trait Zaplecze {
     fn jako_any(&self) -> &dyn Any;
 }
 
-/// Interfejs zwrotny sąsiadów z umowy, których w tej gałęzi nie ma jeszcze w Ruście: `jarvo/instalator.py`,
-/// `jarvo/zmiany_hosta.py` i `jarvo/autostart.py`. Wiązanie woła prawdziwe moduły Pythona.
+/// Interfejs zwrotny sąsiadów z umowy, których w tej gałęzi nie ma jeszcze w Ruście: `rust/jarvo-logika-instalacji/src/instalator.rs`,
+/// `rust/jarvo-logika-instalacji/src/zmiany_hosta.rs` i `rust/jarvo-logika-instalacji/src/autostart.rs`. Wiązanie woła prawdziwe moduły Pythona.
 pub trait Sasiedzi {
     fn korzen_domyslny(&self, u: &Uklad, env: &Map<String, Value>) -> Result<bool, BladOd>;
     fn bezwzgledny(&self, u: &Uklad) -> Result<Uklad, BladOd>;
@@ -1924,7 +1924,7 @@ pub fn usun_wpis_aplikacji(nazwa: &str) -> Result<(), BladOd> {
 
 // ---------------------------------------------------------------- układ i korzeń
 
-/// Układ, z którym działa instalacja. Procesy floty mają JARVO_ROOT w otoczeniu (jarvo/srodowisko.py), a na
+/// Układ, z którym działa instalacja. Procesy floty mają JARVO_ROOT w otoczeniu (rust/jarvo-logika-instalacji/src/srodowisko.rs), a na
 /// Linuksie JARVO_ROOT przenosi logi i cache z katalogów XDG do korzenia (sciezki.uklad). Polecenie jarvo i autostart
 /// podają korzeń tylko wtedy, gdy nie jest domyślny, więc dla domyślnego liczymy układ bez JARVO_ROOT, jak one.
 pub fn uklad_instalacji_z(u: &Uklad, env: &Map<String, Value>, s: &dyn Sasiedzi) -> Result<Uklad, BladOd> {

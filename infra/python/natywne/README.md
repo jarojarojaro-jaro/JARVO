@@ -3,7 +3,7 @@
 Locki z sumą sha256 każdego koła dla venvów Jarva poza obrazem ([NATYWNIE.md](../../../docs/NATYWNIE.md), P01, I31).
 Który venv bierze który lock i na którym Pythonie, mówi sekcja `venvy` w
 [`vendor/natywne.yaml`](../../../vendor/natywne.yaml). Suma każdego locka trafia do `vendor/natywne.lock.json`, więc
-lock zmieniony bez `python scripts/natywne.py generuj` nie przejdzie `scripts/natywne.py sprawdz` ani testów.
+lock zmieniony bez `jarvo skrypt natywne generuj` nie przejdzie `jarvo skrypt natywne sprawdz` ani testów.
 
 | Plik | Venv | Wejście |
 |---|---|---|
@@ -25,7 +25,7 @@ Odtworzenie locka (uv 0.12.13, w czystym środowisku: uv czyta też `uv.toml` u�
       [--constraints wejscia/<venv>.ograniczenia] wejscia/<venv>.in -o <venv>.lock
 
 Dokładne polecenie każdego locka jest w jego nagłówku. Potem trzeba wkleić nagłówek z powrotem, uruchomić
-`python scripts/natywne.py generuj` i przejrzeć nowe wersje według [SOURCES.md](../../../docs/SOURCES.md).
+`jarvo skrypt natywne generuj` i przejrzeć nowe wersje według [SOURCES.md](../../../docs/SOURCES.md).
 Instalacja (instalator, c3 krok 6):
 
     uv pip install --no-config --no-deps --require-hashes --only-binary :all: --compile-bytecode -r <lock>

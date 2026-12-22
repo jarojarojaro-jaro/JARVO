@@ -4,12 +4,23 @@ from __future__ import annotations
 import ctypes as c
 import json
 import os
+import sysconfig
 from collections.abc import Callable, Mapping
 from pathlib import Path, PurePath
 from typing import Any
 
 _odpowiedz = c.CFUNCTYPE(c.c_void_p, c.c_char_p)
-_modul = c.CDLL(str(Path(__file__).resolve().with_name("jarvo_rdzen.pyd" if os.name == "nt" else "jarvo_rdzen.abi3.so")))
+
+
+def _biblioteka() -> str:
+    katalog = Path(__file__).resolve().parent
+    if os.name != "nt":
+        return str(katalog / "jarvo_rdzen.abi3.so")
+    x64 = katalog / "jarvo_rdzen-x64.pyd"        # komputer ARM64 z programami mowy na Pythonie x64
+    return str(x64 if sysconfig.get_platform() == "win-amd64" and x64.is_file() else katalog / "jarvo_rdzen.pyd")
+
+
+_modul = c.CDLL(_biblioteka())
 _hak = _modul.jarvo_hak
 _hak.argtypes = (c.c_char_p, _odpowiedz)
 _hak.restype = c.c_void_p

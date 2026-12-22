@@ -1,6 +1,6 @@
 //! Natywne wejście skryptu `kroje.py`: kroje OFL (Fontsource) do napisów i typografii.
 //!
-//! Wyrocznia: `scripts/kroje.py` z commita `0a30e08f` (ten sam plik co w `c69cbc2b`). Pobieranie plików,
+//! Wyrocznia: `jarvo skrypt kroje` z commita `0a30e08f` (ten sam plik co w `c69cbc2b`). Pobieranie plików,
 //! sumy SHA-256, `kroje.css` i sprawdzenie zgodności są tutaj; bez PyO3 i bez wywoływania Pythona.
 
 use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};

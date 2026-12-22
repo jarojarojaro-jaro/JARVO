@@ -19,26 +19,26 @@ dev-deps:
 	$(PY) -m pip install -r requirements-dev.txt
 
 validate:
-	$(PY) scripts/validate.py
+	jarvo skrypt validate
 
 test:
 	$(PY) -m pytest -q tests
 
 build:
-	$(PY) scripts/build.py --hermes-src $(HERMES_SRC)
+	jarvo skrypt build --hermes-src $(HERMES_SRC)
 
 models:
-	$(PY) scripts/check-models.py
+	jarvo skrypt check-models
 
 pins:
-	$(PY) scripts/check-pins.py
+	jarvo skrypt check-pins
 
 zrodla:
-	$(PY) scripts/zrodla.py sprawdz
+	jarvo skrypt zrodla sprawdz
 
 hq-demo:
-	$(PY) scripts/hqbuild.py --demo build/hq-demo
+	jarvo skrypt hqbuild --demo build/hq-demo
 	@echo "Otwórz: cd build/hq-demo && python3 -m http.server 8000  →  http://127.0.0.1:8000"
 
 new-agent:
-	$(PY) scripts/new-agent.py --name $(NAME) --title "$(TITLE)"
+	jarvo skrypt new-agent --name $(NAME) --title "$(TITLE)"

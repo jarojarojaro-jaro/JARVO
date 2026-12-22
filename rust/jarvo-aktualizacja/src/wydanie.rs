@@ -89,12 +89,17 @@ fn zapewnij_wewnetrznie(app: &Path, srodowisko: &SrodowiskoWydan) -> Result<Path
     let skrot_rust = skrot(app)?;
     let wydanie = nazwa_wydania(&skrot_rust);
     // Kolejność zapisu: binarka na końcu, dopiero ona czyni wersję uruchamialną.
-    let pliki = [
-        (nazwa_modulu(&plat), &cele.modul),
+    let modul_x64 = app.join("jarvo").join("jarvo_rdzen-x64.pyd");
+    let mut pliki = vec![(nazwa_modulu(&plat), &cele.modul)];
+    // Windows ARM64: Hermes działa na Pythonie arm64, a programy mowy na Pythonie x64.
+    if plat == "windows-arm64" {
+        pliki.push((nazwa_modulu("windows-x64"), &modul_x64));
+    }
+    pliki.extend([
         (nazwa_programu("jarvo-komputer", &plat), &cele.komputer),
         (nazwa_programu("jarvo-panel", &plat), &cele.panel),
         (nazwa_programu("jarvo", &plat), &cele.binarka),
-    ];
+    ]);
     let nazwy: Vec<&str> = pliki.iter().map(|(nazwa, _)| nazwa.as_str()).collect();
     let klient = siec::Klient::instalator().map_err(BladAkt::Blad)?;
     let adresy =

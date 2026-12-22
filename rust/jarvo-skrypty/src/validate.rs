@@ -1,6 +1,6 @@
 //! Natywne wejście skryptu `validate.py`: walidacja repo floty Jarvo.
 //!
-//! Port 1:1 `scripts/validate.py` (wyrocznia `c69cbc2b`, zmiany main `0a30e08f`) na `jarvo_build::fleet`,
+//! Port 1:1 `jarvo skrypt validate` (wyrocznia `c69cbc2b`, zmiany main `0a30e08f`) na `jarvo_build::fleet`,
 //! `jarvo_build::mapa`, `crate::evalslib`, `jarvo_argumenty::parsuj_skrypt` i fundament. `prog` to `validate.py`;
 //! argumenty bez nazwy programu. Sprawdzanie wołań idzie przez ten sam program (`skrypt wolania`), bez Pythona.
 

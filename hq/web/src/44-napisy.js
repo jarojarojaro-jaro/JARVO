@@ -2,7 +2,7 @@
 // trzy miejsca: podgląd w edytorze, eksport z edytora (PNG na napis) i Wideograf (projekt.py render przez
 // przeglądarkę bez okna). Dzięki temu napis wygląda tak samo w podglądzie, w pliku z edytora i w pliku od agenta.
 
-// Kroje spoza systemu leżą lokalnie (hq/web/fonts/kroje, OFL, scripts/kroje.py): podgląd, eksport i render agenta
+// Kroje spoza systemu leżą lokalnie (hq/web/fonts/kroje, OFL, jarvo skrypt kroje): podgląd, eksport i render agenta
 // mają te same pliki, bez Google Fonts.
 // Kroje zwykłych napisów: [rodzina CSS, nazwa, grupa, grubość pogrubionego, grubość zwykłego]. Grubości to te, które
 // mają pliki w fonts/kroje (kroje.py), więc przeglądarka nie pogrubia sztucznie kroju z jedną grubością.

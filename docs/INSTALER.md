@@ -80,7 +80,7 @@ prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybra
 
 - **Rdzeń:** Hermes z venvem (brama, kanban, panel HQ, skarbiec wiedzy), Python 3.13 (polecenie `jarvo`,
   nadzorca), uv, git z systemu, Node.js (budowa frontu panelu), ripgrep i jq. Przeglądanie stron przez agentów
-  (`browser_exec`) działa na Google Chrome z systemu (`jarvo/chrome.py`). Flota buduje się z wszystkimi agentami i wszystkimi ich skillami (Jarvo dla każdego to cała
+  (`browser_exec`) działa na Google Chrome z systemu (`rust/jarvo-logika-instalacji/src/chrome.rs`). Flota buduje się z wszystkimi agentami i wszystkimi ich skillami (Jarvo dla każdego to cała
   flota bez dodatków właściciela); dodatki dokładają tylko programy, venvy i modele. Mechanizm `zrodla_skilli`
   (`build.py --bez-zrodla`) zostaje, ale żaden dodatek dziś go nie używa.
 - **W obu profilach od 2026-11-29:** źródła skilli floty w `~/.cache/jarvo/build` to rzadkie klony jednego commitu (tylko
@@ -91,7 +91,7 @@ prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybra
   a wyszukiwanie skarbca bez usługi wektorów samo przechodzi na szukanie po słowach (SQLite FTS5, `wiedza.szukaj`), więc
   e5-small jest w dodatku `narzedzia`, nie w rdzeniu; `jarvo doctor` pokazuje to jako informację.
 - **Dodatki** (sekcja `lekka` w `vendor/natywne.yaml`; każdy wpis `kiedy: instalacja` jest w rdzeniu albo w dodatku,
-  pilnuje tego `scripts/natywne.py`): `jarvo dodatki` pokazuje listę z miejscem na dysku, `jarvo dodatki ocr lektor`
+  pilnuje tego `jarvo skrypt natywne`): `jarvo dodatki` pokazuje listę z miejscem na dysku, `jarvo dodatki ocr lektor`
   doinstalowuje wybrane, `jarvo dodatki --wszystkie` wszystkie (także te, które dojdą w nowszych wersjach). Polecenie
   uruchamia instalator aktywnej wersji z opcjami tej instalacji (jak `jarvo update`): gotowe części zostają, nowe
   pobierają się z sumą, programy floty, środowisko procesów i flota dostają nowe narzędzia, serwis startuje od nowa.
@@ -104,11 +104,11 @@ prawdziwym przebiegu, a `jarvo doctor` przed instalacją liczy miejsce dla wybra
 | `ocr` | skill odczyt-ekranu (każdy agent), Konwerter (strony PDF) | Python 3.12, venv `ocr`, modele `indra-ocr`, `tessdata-fast`, pixi i Tesseract | ok. 0,69 GB |
 | `seo` | skrypty skilli SEO Weba (claude-seo) | Python 3.12, venv `claude-seo` | ok. 0,82 GB |
 | `dokumenty` | pandoc, qpdf, exiftool (konwersje dokumentów, PDF, metadane: Jarvo, Sherlock, Konwerter HQ) | narzędzia `pandoc`, `qpdf`, `exiftool` | ok. 0,15 GB |
-| `media` | wideo i render: Wideograf, Studio, edytor HQ, zrzuty i PDF stron Weba, HyperFrames, Lighthouse, inspo-mcp | ffmpeg, ffmpeg-playwright, fonty Inter, DejaVu i Noto, narzędzia npm floty; przeglądarka to Google Chrome z systemu (`jarvo/chrome.py`, nie pobieramy go) | ok. 1,3 GB |
+| `media` | wideo i render: Wideograf, Studio, edytor HQ, zrzuty i PDF stron Weba, HyperFrames, Lighthouse, inspo-mcp | ffmpeg, ffmpeg-playwright, fonty Inter, DejaVu i Noto, narzędzia npm floty; przeglądarka to Google Chrome z systemu (`rust/jarvo-logika-instalacji/src/chrome.rs`, nie pobieramy go) | ok. 1,3 GB |
 
 **Google Chrome z systemu.** Komputer Jarva, przeglądarka agentów (`browser_exec` Hermesa, `browser.executable_path`)
 i cała praca na pikselach (zrzuty, PDF, HyperFrames, Lighthouse, rendery 3D) biorą Google Chrome stable zainstalowany
-w systemie (`jarvo/chrome.py`); Jarvo go nie pobiera. Gdy go nie ma, instalator na końcu, `jarvo doctor` i `jarvo komputer on` podają jedno zdanie
+w systemie (`rust/jarvo-logika-instalacji/src/chrome.rs`); Jarvo go nie pobiera. Gdy go nie ma, instalator na końcu, `jarvo doctor` i `jarvo komputer on` podają jedno zdanie
 z poleceniem: Linux `wget -O /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
 && sudo apt install -y /tmp/chrome.deb` (arm64: `_arm64.deb`), macOS i Windows https://www.google.com/chrome.
 Dawne kopie Chrome for Testing (`narzedzia/chrome-headless-shell` 283 MB, `chrome-komputer` 413 MB) usuwa sprzątanie
@@ -185,9 +185,9 @@ głównym przekierowują do bootstrapu.
 |---|---|---|
 | Instalator Linux/WSL/macOS | [`install.sh`](../install.sh) | zatrzymuje się na starej instalacji z Dockerem; na Linuksie i macOS uruchamia instalację natywną (`jarvo/bootstrap/install.sh`); w WSL podaje polecenie PowerShella dla instalacji natywnej na Windowsie |
 | Instalator Windows | [`install.ps1`](../install.ps1) | przekierowanie na `jarvo/bootstrap/install.ps1` (instalacja natywna bez WSL) |
-| Polecenie użytkownika | `jarvo` (`jarvo/cli.py`) | `up`, `down`, `status`, `logs`, `update`, `chat`, `panel`, `autostart`, `doctor`, `wiedza`, `rutyny`, `komputer`, `android`, `uninstall`, `version`, `help` |
-| Instalacja natywna | `jarvo/bootstrap/install.sh`, `jarvo/bootstrap/install.ps1`, `jarvo/instalator.py` | instalacja na Linux, macOS i Windows bez Dockera |
-| Autostart | `jarvo/autostart.py` | Linux: `systemd --user` (`jarvo.service`), macOS: LaunchAgent (`pl.jarvo.nadzorca`), Windows: Harmonogram zadań (`Jarvo-<SID>`) |
+| Polecenie użytkownika | `jarvo` (`rust/jarvo-logika-instalacji/src/cli.rs`) | `up`, `down`, `status`, `logs`, `update`, `chat`, `panel`, `autostart`, `doctor`, `wiedza`, `rutyny`, `komputer`, `android`, `uninstall`, `version`, `help` |
+| Instalacja natywna | `jarvo/bootstrap/install.sh`, `jarvo/bootstrap/install.ps1`, `rust/jarvo-logika-instalacji/src/instalator.rs` | instalacja na Linux, macOS i Windows bez Dockera |
+| Autostart | `rust/jarvo-logika-instalacji/src/autostart.rs` | Linux: `systemd --user` (`jarvo.service`), macOS: LaunchAgent (`pl.jarvo.nadzorca`), Windows: Harmonogram zadań (`Jarvo-<SID>`) |
 | Testy | [`tests/test_installer.py`](../tests/test_installer.py), [`.github/workflows/installer.yml`](../.github/workflows/installer.yml), [`.github/workflows/natywnie.yml`](../.github/workflows/natywnie.yml) | testy składni i próby na sucho `install.sh` oraz testy instalacji natywnej na Linux, macOS i Windows |
 
 Polecenia instalacji natywnej: `curl -fsSL …/install.sh | bash` (Linux, macOS) oraz `irm …/install.ps1 | iex` (Windows).
@@ -266,8 +266,8 @@ Na świeżym koncie użytkownika (albo maszynie wirtualnej):
 |---|---|---|
 | `install.sh` | ochrona przed nadpisaniem starej instalacji z Dockerem, przekazanie Linuksa i macOS do `jarvo/bootstrap/install.sh`, komunikat PowerShella w WSL | ✅ |
 | `install.ps1` | przekierowanie na `jarvo/bootstrap/install.ps1` (instalacja natywna) | ✅ |
-| `jarvo/bootstrap/install.sh`, `jarvo/bootstrap/install.ps1` | pobranie kodu i uruchomienie `jarvo/instalator.py` | ✅ |
-| `jarvo/cli.py`, `jarvo/instalator.py`, `jarvo/autostart.py` | polecenie użytkownika `jarvo`, kroki instalacji, autostart (`systemd --user`, LaunchAgent, Harmonogram zadań) | ✅ |
+| `jarvo/bootstrap/install.sh`, `jarvo/bootstrap/install.ps1` | pobranie kodu i uruchomienie `rust/jarvo-logika-instalacji/src/instalator.rs` | ✅ |
+| `rust/jarvo-logika-instalacji/src/cli.rs`, `rust/jarvo-logika-instalacji/src/instalator.rs`, `rust/jarvo-logika-instalacji/src/autostart.rs` | polecenie użytkownika `jarvo`, kroki instalacji, autostart (`systemd --user`, LaunchAgent, Harmonogram zadań) | ✅ |
 | `tests/test_installer.py` | składnia i próby na sucho `install.sh` (Linux, macOS, WSL, stara instalacja) | ✅ |
 | `.github/workflows/installer.yml` | próby `install.sh` na Linuksie i macOS | ✅ |
 | `.github/workflows/natywnie.yml` | instalacja natywna i testy na pięciu systemach | ✅ |

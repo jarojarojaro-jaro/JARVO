@@ -13,7 +13,7 @@ i middleware `tool_execution` z `obraz.py`. Hak zwraca `approve` (prośba trafia
 zawsze, odmowa; w CLI, TUI i w HQ przez `/v1/runs`), `block` albo nic. Middleware oddaje wynik narzędzia
 MCP z obrazem (np. `shot` telefonu, który Hermes zamienia na tekst `MEDIA:<plik>`) jako obraz dla modelu głównego
 (koperta `_multimodal`, JPEG o dłuższym boku do 1280 px, tekst wyniku bez zmian), gdy model przyjmuje obraz według
-tej samej bramki co zrzut `computer_use` (wpisy modeli w `jarvo/flota.py`, `MODELE_Z_OBRAZEM`).
+tej samej bramki co zrzut `computer_use` (wpisy modeli w `rust/jarvo-logika-instalacji/src/flota.rs`, `MODELE_Z_OBRAZEM`).
 
 | Tryb | Co robi hak |
 |---|---|
@@ -85,7 +85,7 @@ na końcu „auto”. Trybu nie trzymamy w `approvals.mode`, bo wdrożenie nadpi
 zapisuje w `command_allowlist` wąski klucz `plugin_rule:jarvo-zgody:<narzędzie>:<odcisk folderu>:<skrót treści>`.
 
 Testy: `tests/test_zgody.py` i `tests/test_zgody_klucze.py` (atrapa kontekstu wtyczki, bez Hermesa). Budowa i instalacja wtyczki we flocie
-(`scripts/build.py`, instalator, `jarvo chat --tryb`) to etap E4.
+(`jarvo skrypt build`, instalator, `jarvo chat --tryb`) to etap E4.
 
 ## Strażnik kluczy
 
@@ -122,7 +122,7 @@ plików `.env` i `auth.json` danych Jarva i profili, tokenów w domu (`~/.phoneu
 `true`, ścieżek, adresów bez hasła i nazw modeli), odświeża je po zmianie mtime albo rozmiaru i zamienia każde
 wystąpienie, także w base64 (trzy przesunięcia), URL-encoded i z ucieczkami JSON, na `[klucz ukryty: NAZWA]`. Potem
 wzorce: `redact_sensitive_text` Hermesa (teksty do 64 KB; dłuższe terminal i pliki Hermes redaguje sam), kopia
-`SEKRETY` z `infra/komputer/zasady.py`, `Bearer`/`Basic` z tokenem, hasło w adresie, klucz PEM. Tekst JSON zostaje
+`SEKRETY` z `rust/jarvo-logika-komputera/src/infra_zasady.rs`, `Bearer`/`Basic` z tokenem, hasło w adresie, klucz PEM. Tekst JSON zostaje
 poprawnym JSON-em, obrazy (`data:…;base64`, części `image_url`) i bajty bez zmian, a błąd maskowania zostawia same
 wzorce i wpis w logu. Pomiar 4.12 na serwerze floty: 200 KB i 150 wartości ok. 12 ms (tekst) i 14 ms (JSON
 terminala); test pilnuje progu 40 ms.

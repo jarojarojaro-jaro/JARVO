@@ -7,7 +7,7 @@
 //! nasłuch włącza i wyłącza sam panel w ciągu kilku sekund, bez restartu (bez przerwy w rozmowach i pracy kart).
 //!
 //! `on`, `off`, `wyloguj` i `klucz` robi tylko właściciel albo operator w swoim terminalu: wywołane przez proces Jarva
-//! (agent, rutyna, karta kanbana; jarvo/srodowisko.py proces_floty) kończą się odmową. `status` może każdy.
+//! (agent, rutyna, karta kanbana; rust/jarvo-logika-instalacji/src/srodowisko.rs proces_floty) kończą się odmową. `status` może każdy.
 //! `jarvo status` pokazuje adres w sieci, a `jarvo doctor` ostrzega, gdy tryb jest włączony, a panel w sieci nie
 //! odpowiada (Tailscale wyłączony, panel bez nowej wersji wtyczki), i zgłasza błąd, gdy odpowiada bez logowania.
 //!

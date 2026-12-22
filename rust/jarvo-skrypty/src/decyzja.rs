@@ -1,6 +1,6 @@
 //! Natywne wejście `decyzja.py`: potrzeby firmy → rekomendacja „natywna czy PWA” z kosztami.
 //!
-//! Logika i teksty pochodzą z `profiles/jarvo-mobile/scripts/decyzja.py` (wyrocznia 0a30e08f).
+//! Logika i teksty pochodzą z `jarvo skrypt decyzja` (wyrocznia 0a30e08f).
 //! Argumenty parsuje `jarvo_argumenty::parsuj_skrypt`, YAML `jarvo_build::yaml`, datę i zapis
 //! plików `jarvo_narzedzia::profiles_mobile_lib`. Moduł wypisuje identyczne stdout/stderr i kod wyjścia.
 

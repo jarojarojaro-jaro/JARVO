@@ -1,5 +1,5 @@
 //! Bramka aplikacji: jeden werdykt z kontroli kodu, zrzutów, testów wrogich (web, Android, iOS) i oceny rubryką
-//! (`profiles/jarvo-mobile/scripts/bramka.py`).
+//! (`jarvo skrypt bramka`).
 //!
 //! Logika bez Pythona: ocena rubryki i werdykt (`out/jakosc/werdykt-runda-N.json`, `WERDYKT.md`), warstwa web na
 //! eksporcie `dist-web` (serwer SPA z `aplikacja.py` i `wrogie.cjs` przez node) oraz polecenie CLI. Czekanie na proces

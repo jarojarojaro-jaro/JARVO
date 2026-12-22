@@ -1,4 +1,4 @@
-<!-- Mapa agenta „od A do Z” (docs/WIEDZA.md §2b, wzorzec: profiles/jarvo/MAPA.md). Sekcje tylko z wiedza/mapa.py SEKCJE,
+<!-- Mapa agenta „od A do Z” (docs/WIEDZA.md §2b, wzorzec: profiles/jarvo/MAPA.md). Sekcje tylko z rust/jarvo-build/src/mapa.rs SEKCJE,
      w tej kolejności; całość idzie do skarbca (`agenci/{{jarvo-xyz}}/jak działa {{xyz}}`), do promptu tylko bloki RDZEN
      (to, co agent musi wiedzieć od razu). Bloki „harmonogram” i „ścieżki” dokłada zasiew. Tekst nad pierwszą
      sekcją nie trafia nigdzie. -->

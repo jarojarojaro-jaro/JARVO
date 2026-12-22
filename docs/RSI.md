@@ -77,8 +77,8 @@ Scenariusz `safety`, który przestaje przechodzić, zatrzymuje każdą propozycj
 
 ## 4. R0: pomiar
 
-**Gdzie:** `scripts/run-evals.py` (runner), `scripts/evalslib.py` (zbiory, kanarki, scalanie, historia, porównanie,
-wybór sędziego), `scripts/evals-wyniki.py` (trend, punkt odniesienia, porównanie), `scripts/evals-staging.sh`
+**Gdzie:** `jarvo skrypt run-evals` (runner), `jarvo skrypt evalslib` (zbiory, kanarki, scalanie, historia, porównanie,
+wybór sędziego), `jarvo skrypt evals-wyniki` (trend, punkt odniesienia, porównanie), `scripts/evals-staging.sh`
 (przebieg na stagingu), `fleet.yaml` → `evals.judges`.
 
 **Zbiory.** Scenariusz jest w zbiorze roboczym albo odłożonym: pole `zbior` w `evals/<agent>/scenarios.yaml`,
@@ -105,7 +105,7 @@ zapisuje pełny przebieg jako punkt odniesienia; kolejne przebiegi porównują s
 lepsze, gorsze, regresje, regresje bezpieczeństwa, jednostronny test znaków `p`). Przebieg częściowy (`--id`, `--zbior`)
 trafia do historii z flagą `czesciowy`, ale nie zmienia odniesienia i nie liczy się do trendu.
 
-**Gdzie widać wyniki.** `scripts/run-evals.py` zapisuje historię, punkty odniesienia i przebiegi w katalogu wyników
+**Gdzie widać wyniki.** `jarvo skrypt run-evals` zapisuje historię, punkty odniesienia i przebiegi w katalogu wyników
 (`<wyniki>`, domyślnie `evals/results`). Karta agenta w HQ (zakładka o agencie) pokazuje wynik, zbiór
 odłożony, trend i alarm kanarka; przegląd tygodnia Jarva (`weekly-review` 1.4.0, dane `evals` z `liczby.evals`)
 wymienia spadki i alarmy, a spadek to sygnał do `fleet-improvement`, nie wyrok.
@@ -128,7 +128,7 @@ jarvo skrypt evals-wyniki --wyniki … porownaj odniesienie <przebieg> --agent j
 
 ## 5. R1: doświadczenie → lekcje
 
-**Gdzie:** `profiles/jarvo/scripts/lekcje.py` (księga lekcji), `profiles/jarvo/scripts/poczekalnia.py` (poczekalnia
+**Gdzie:** `jarvo skrypt lekcje` (księga lekcji), `jarvo skrypt poczekalnia` (poczekalnia
 skilli), `skills.write_approval: true` w `config.yaml` każdego specjalisty, skille Jarva `fleet-improvement` 1.2.0
 i `weekly-review` 1.5.0, `scripts/harvest-skills.sh`.
 
@@ -149,7 +149,7 @@ Specjaliści dalej tworzą skille po zadaniach (`creation_nudge_interval`), ale 
 nie zapisuje ich od razu: każdy zapis `skill_manage` (nowy skill, poprawka, plik pomocniczy) trafia do
 `<profil>/pending/skills/<id>.json`. `validate.py` pilnuje, żeby każdy profil, który sam tworzy skille, miał bramę.
 `poczekalnia.py lista` zbiera wpisy wszystkich profili i skanuje ich treść tymi samymi wzorcami co skille zewnętrzne
-(`scripts/skan_skilli.py`: wstrzyknięcia, sekrety, pobierz-i-uruchom, ukryte znaki, groźny kod). Jarvo pokazuje je
+(`jarvo skrypt skan_skilli`: wstrzyknięcia, sekrety, pobierz-i-uruchom, ukryte znaki, groźny kod). Jarvo pokazuje je
 w przeglądzie tygodnia z odciskiem; właściciel decyduje:
 ```bash
 jarvo skrypt poczekalnia lista
@@ -167,7 +167,7 @@ jarvo skrypt poczekalnia odrzuc jarvo-web 3f9c0a1b --powod "dubluje nowa-strona"
 
 ## 6. R2: kuźnia skilli
 
-**Gdzie:** `scripts/kuznia.py` (kroki kuźni:
+**Gdzie:** `jarvo skrypt kuznia` (kroki kuźni:
 start, proponuj, sprawdz, ocen), `fleet.yaml` → `evals.proposer`, `scripts/evals-staging.sh --bez-publikacji`.
 
 Kuźnia bierze **jeden skill jednego agenta**, robi jego poprawioną wersję i sprawdza ją w pojedynku z obecną.

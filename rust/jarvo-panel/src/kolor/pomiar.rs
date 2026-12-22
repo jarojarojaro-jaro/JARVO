@@ -1,4 +1,4 @@
-//! Obliczenia koloru z `profiles/jarvo-wideo/scripts/kolor.py` (pomiar klatek, tablica 3D LUT, auto, dopasowanie
+//! Obliczenia koloru z `jarvo skrypt kolor` (pomiar klatek, tablica 3D LUT, auto, dopasowanie
 //! ujęć, nauka looku) w Ruście: klatki czyta ffmpeg (`rgb48le`), reszta liczy się natywnie, bez Pythona.
 
 use crate::kolor::tor::KOLOR_LUT_N;

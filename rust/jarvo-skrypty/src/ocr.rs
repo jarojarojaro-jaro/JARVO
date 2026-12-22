@@ -1,6 +1,6 @@
 //! Natywne wejście skryptu `ocr.py` (skill `odczyt-ekranu`).
 //!
-//! Logika i teksty pochodzą z `shared/skills/odczyt-ekranu/scripts/ocr.py` (wyrocznia 0a30e08f).
+//! Logika i teksty pochodzą z `jarvo skrypt ocr` (wyrocznia 0a30e08f).
 //! CLI parsuje `jarvo_argumenty::parsuj_skrypt`, JSON i teksty `jarvo_fundament::json`,
 //! ścieżki i programy `jarvo_fundament::system`. Tesseract, Ghostscript, qpdf i ffmpeg są wołane
 //! natywnie. Po trzech próbach przeniesienia bibliotek modelu (raport modele-1.md, `zespol notka 337`)

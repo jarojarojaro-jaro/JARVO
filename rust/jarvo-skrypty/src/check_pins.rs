@@ -1,6 +1,6 @@
 //! Natywne wejście skryptu `check-pins.py`: sprawdzenie przypiętych pakietów npm i Python.
 //!
-//! Port `scripts/check-pins.py` (wyrocznia 0a30e08f): argumenty parsuje `jarvo_argumenty::parsuj_skrypt`,
+//! Port `jarvo skrypt check-pins` (wyrocznia 0a30e08f): argumenty parsuje `jarvo_argumenty::parsuj_skrypt`,
 //! JSON `serde_json`, HTTP `jarvo_fundament::siec::Klient`, daty `chrono`. Moduł wypisuje identyczny
 //! stdout i stderr oraz zwraca kod wyjścia.
 

@@ -1,4 +1,4 @@
-/* Jarvo: skrypt powłoki w index.html dashboardu (branding/patch_dashboard.py wkleja go jako pierwsze dziecko <body>,
+/* Jarvo: skrypt powłoki w index.html dashboardu (rust/jarvo-branding/src wkleja go jako pierwsze dziecko <body>,
    po bootstrapie Hermesa z __HERMES_BASE_PATH__). Działa przed aplikacją: przepisuje "/" i "/base" na "/jarvo",
    daje przekierowaniom Hermesa cel (__JARVO_CEL__), stawia zasłonę startową na /jarvo z bezpiecznikiem 8 s,
    rozpoznaje osadzenie w ramce szuflady, nie pokazuje dashboardu w ramce obcej strony, a przy data-jarvo-app

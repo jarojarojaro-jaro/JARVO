@@ -1,4 +1,4 @@
-# jarvo-studio: marketing i kreacja. Tokeny @@...@@ podstawia scripts/build.py.
+# jarvo-studio: marketing i kreacja. Tokeny @@...@@ podstawia jarvo skrypt build.
 model:
   provider: "@@PROVIDER@@"
   default: "@@MODEL@@"

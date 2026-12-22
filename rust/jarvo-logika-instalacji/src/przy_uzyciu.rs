@@ -3,10 +3,10 @@
 //! Instalator bierze z manifestu (vendor/natywne.lock.json) tylko wpisy `kiedy: instalacja`. Wpisy `kiedy: przy-uzyciu`
 //! instaluje program, który ich potrzebuje, w chwili pierwszego użycia, tą samą drogą co instalator:
 //!
-//!   narzędzie  plik z manifestu przez jarvo/pobieracz.py (suma sha256 przed rozpakowaniem, katalog wersji, pasek na
+//!   narzędzie  plik z manifestu przez rust/jarvo-logika-instalacji/src/pobieracz.rs (suma sha256 przed rozpakowaniem, katalog wersji, pasek na
 //!              stderr) do `<program>/narzedzia/<nazwa>/<wersja>`: platform-tools i scrcpy (`jarvo android`, po
 //!              akceptacji licencji Google), three (podgląd warsztatu 3D bez Node.js),
-//!   venv       lock z sumami przez jarvo/venvy.py (uv i Python z instalacji, --require-hashes) do
+//!   venv       lock z sumami przez rust/jarvo-logika-instalacji/src/venvy.rs (uv i Python z instalacji, --require-hashes) do
 //!              `<program>/venvs/<nazwa>-<12 znaków sumy locka>`: cad (warsztat 3D), manimgx (Wideograf).
 //!
 //! Wynik trafia do `<stan>/narzedzia.json` (ten sam wpis co z instalatora: wersja, katalog, bin, env; venv także python)
@@ -17,7 +17,7 @@
 //! programy floty pytają o narzędzie tym modułem (`gotowe_narzedzie`, `gotowy_venv`), a nie tylko o zmienną.
 //!
 //! Wołają go procesy Jarva i floty (`jarvo android`, cad.py w terminalu agenta, manimgx): korzeń z JARVO_ROOT albo
-//! domyślny (jarvo/sciezki.py), kod aktywnej wersji z `<program>/current.json`, katalog cache instalacji z jej zapisu
+//! domyślny (rust/jarvo-fundament/src/sciezki.rs), kod aktywnej wersji z `<program>/current.json`, katalog cache instalacji z jej zapisu
 //! (`uklad_instalacji`: na Linuksie JARVO_ROOT z otoczenia floty przeniósłby cache pod korzeń). Bez instalacji natywnej
 //! (kontener: narzędzia są w obrazie) `natywnie()` daje False i nic nie instalujemy. Każdy błąd instalacji (sieć, suma,
 //! uv zablokowany przez ochronę systemu, zapis na dysku) to BladPrzyUzyciu z radą, nigdy ślad stosu. Pobieraniem
@@ -1108,7 +1108,7 @@ fn wartosc_albo_pytajnik(v: Option<&Value>) -> String {
     }
 }
 
-/// Venv `nazwa` z locka manifestu: gotowy zostaje (bez uv i bez sieci), inaczej instalacja przez jarvo/venvy.py
+/// Venv `nazwa` z locka manifestu: gotowy zostaje (bez uv i bez sieci), inaczej instalacja przez rust/jarvo-logika-instalacji/src/venvy.rs
 /// z wyjściem uv w `log` i wpis `venv-<nazwa>` w narzedzia.json. Zwraca wpis (katalog, python, env).
 pub fn venv<E: BladPrzyUzyciuOps, S: Sasiedzi<E>>(
     u: &Uklad,

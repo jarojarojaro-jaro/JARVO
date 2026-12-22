@@ -1,13 +1,13 @@
 # Kalibracja pod rodzinę modelu
 
-`scripts/build.py` dokleja do SOUL każdego agenta jeden blok stąd, wybrany po modelu agenta
+`jarvo skrypt build` dokleja do SOUL każdego agenta jeden blok stąd, wybrany po modelu agenta
 (`fleet.yaml` → poziom modelu → identyfikator bez prefiksu dostawcy, bez rozróżniania wielkości liter):
 `gpt-*`, `chatgpt*`, `o3*`, `o4*` → `gpt.md`, `claude*` → `claude.md`, `deepseek*` → `deepseek.md`, `kimi*` →
-`kimi.md`, reszta → `generic.md` (lista w `MODEL_FAMILIES`, `scripts/fleetlib.py`).
+`kimi.md`, reszta → `generic.md` (lista w `MODEL_FAMILIES`, `rust/jarvo-build/src/fleet.rs`).
 Z pliku trafia sekcja `### Wszyscy` i sekcja roli: `### Orkiestrator` (Jarvo) albo `### Wykonawca`; komentarze
 HTML w pliku to notatki autora i do SOUL nie trafiają. Blok siedzi między znacznikami `<!-- Jarvo:CALIBRATION … -->`:
-gdy w panelu wybierzesz agentowi inny model, `scripts/install_fleet.py` (`scripts/profile_model.py`) podmienia go pod
-nową rodzinę. Sekcje i limit reguł pilnuje `scripts/validate.py`.
+gdy w panelu wybierzesz agentowi inny model, `jarvo skrypt install_fleet` (`jarvo skrypt profile_model`) podmienia go pod
+nową rodzinę. Sekcje i limit reguł pilnuje `jarvo skrypt validate`.
 
 Zasady pisania (za oh-my-hermes, `MODEL_OPTI.md`, MIT):
 - blok przeciwdziała **znanej słabości rodziny**, a nie opisuje dobre praktyki ogólnie,

@@ -1,4 +1,4 @@
-//! `wiedza/mapa.py`: sekcje mapy, rdzeń do promptu, notatka „od A do Z” i arsenał floty.
+//! `rust/jarvo-build/src/mapa.rs`: sekcje mapy, rdzeń do promptu, notatka „od A do Z” i arsenał floty.
 
 use jarvo_fundament::wspolne::{SEKCJA_GEN, SEKCJE};
 const TYTUL: &str = "Od A do Z";

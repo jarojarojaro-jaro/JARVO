@@ -1,4 +1,4 @@
-# jarvo-lowca: łowca leadów (sygnały zakupowe z oficjalnych źródeł). Tokeny @@...@@ podstawia scripts/build.py.
+# jarvo-lowca: łowca leadów (sygnały zakupowe z oficjalnych źródeł). Tokeny @@...@@ podstawia jarvo skrypt build.
 model:
   provider: "@@PROVIDER@@"
   default: "@@MODEL@@"

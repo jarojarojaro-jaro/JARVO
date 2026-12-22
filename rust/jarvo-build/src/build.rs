@@ -1,4 +1,4 @@
-//! Natywny odpowiednik `scripts/build.py`: CLI, układ natywny, budowa profili, hosta, skarbca wiedzy i pluginów,
+//! Natywny odpowiednik `jarvo skrypt build`: CLI, układ natywny, budowa profili, hosta, skarbca wiedzy i pluginów,
 //! bez uruchamiania Pythona. Publiczne wejście: [`wykonaj`].
 
 use std::collections::{BTreeSet, HashMap, HashSet};

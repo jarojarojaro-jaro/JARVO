@@ -1,5 +1,5 @@
 // Jarvo HQ: wspólne podstawy. Pliki src/*.js są sklejane (w kolejności nazw) w jedno IIFE
-// przez scripts/build.py, więc stałe z tego pliku są widoczne w następnych.
+// przez jarvo skrypt build, więc stałe z tego pliku są widoczne w następnych.
 
 const SDK = window.__HERMES_PLUGIN_SDK__;
 const React = SDK.React;
@@ -25,7 +25,7 @@ const L = (pl, en) => (isPL() ? pl : en);
 // język dashboardu Hermesa (kontekst i18n)
 const useHostI18n = (SDK && SDK.useI18n) || (() => null);
 
-// Pakiety na żądanie (docs/HQ.md §2f): build (scripts/hqbuild.py) wstawia mapę {nazwa: {js, css, zalezy}} w miejsce
+// Pakiety na żądanie (docs/HQ.md §2f): build (jarvo skrypt hqbuild) wstawia mapę {nazwa: {js, css, zalezy}} w miejsce
 // znacznika; w pełnym pakiecie (demo, testy) mapy nie ma i wszystko jest już wczytane. Pakiet rejestruje swoje nazwy
 // przez W.__pakiet; zależności (np. Oś floty ↔ Aktualizacje) ładują się równolegle, a nazwy z drugiego pakietu dostają
 // wartość, gdy ten dojdzie. Wejście pakietu (komponent) bierze się przez Zasoby.wez po Zasoby.daj w pliku pakietu.

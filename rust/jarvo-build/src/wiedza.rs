@@ -1,4 +1,4 @@
-//! Skarbiec wiedzy z `scripts/build.py`: `fleet.json`, kopia repo do skarbca, tożsamość agentów i wtyczka wiedzy.
+//! Skarbiec wiedzy z `jarvo skrypt build`: `fleet.json`, kopia repo do skarbca, tożsamość agentów i wtyczka wiedzy.
 
 use std::collections::{BTreeSet, HashSet};
 use std::fs;

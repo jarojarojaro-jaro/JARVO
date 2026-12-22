@@ -1,7 +1,7 @@
 //! Wydanie aplikacji: od gotowego pakietu do TestFlight, ścieżki wewnętrznej Google i recenzji, zawsze z kont
 //! właściciela i na jego polecenie (A2).
 //!
-//! Logika `profiles/jarvo-mobile/scripts/wydanie.py` bez Pythona. Zależności spoza obszaru (`mobile_lib.py`,
+//! Logika `jarvo skrypt wydanie` bez Pythona. Zależności spoza obszaru (`mobile_lib.py`,
 //! `sklep_check.py`) idą przez trait `Zaleznosci`; wiązanie PyO3 woła prawdziwe moduły sąsiadów leniwie.
 //! Pliki, JSON, procesy i przerwanie idą przez `fundament` oraz `przenosne`.
 

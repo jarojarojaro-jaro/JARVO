@@ -1,6 +1,6 @@
 //! `film.py`: krótki film z planu (lektor → ujęcia → napisy → muzyka → MP4), scenorys, narracja, lektor, głosy, cache.
 //!
-//! Port 1:1 `profiles/jarvo-wideo/scripts/film.py` bez Pythona i PyO3. FFmpeg/ffprobe i lektor idą przez
+//! Port 1:1 `jarvo skrypt film` bez Pythona i PyO3. FFmpeg/ffprobe i lektor idą przez
 //! `crate::wideo_lib`, logika edytora HQ przez `crate::edytor`, narzędzia przez `crate::narzedzia`/`crate::util`.
 //! Rysowanie arkuszy scenorysu (Pillow w Pythonie) jest natywne w `film_arkusz.rs` (surowy RGB + ffmpeg drawtext).
 

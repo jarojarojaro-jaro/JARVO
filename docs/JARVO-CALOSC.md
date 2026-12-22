@@ -116,7 +116,7 @@ walidator: `[a-z0-9-]+`, tylko specjalista, jedna marka = jeden agent). W skarbc
 `fleet/`, `inspiracje/` i księgę błędów `bledy/` ([FLEET.md](FLEET.md#agenci-biznesowi), [WIEDZA.md](WIEDZA.md)); Jarvo i operator wiedzą wszystko.
 Telefon: jeden przydzielony (`jarvo telefon przydziel jarvo-sklep <telefon>`: serwer `phone` z `PHONEUSE_ONLY`, inne
 telefony niewidoczne i odrzucane); ekran opcjonalnie (`komputer: true`, natywnie własne okno na zadanie). Publiczne repo nie ma
-żadnego agenta biznesowego: każdy zakłada swoich (`scripts/new-agent.py --marka sklep`) w prywatnej nakładce
+żadnego agenta biznesowego: każdy zakłada swoich (`jarvo skrypt new-agent --marka sklep`) w prywatnej nakładce
 (`<root>/nakladka` albo `JARVO_NAKLADKA`), którą build i `jarvo update` dołączają do floty.
 
 ### 2a. jarvo-mobile — szczegóły
@@ -250,7 +250,7 @@ w cudze konta, nie obchodzi wykrywania automatu; jedyny wyjątek zapisany w SOUL
 odrzuconą stronę publiczną zapasową przeglądarką Camoufox, skill `ostrozna-przegladarka`, a jej odmowa to koniec; odmowa
 zabezpieczenia terminala z radą „skrypt do pliku i uruchomienie po ścieżce” to instrukcja, którą agent wykonuje bez
 pytania właściciela i bez zatrzymania zadania) i **reguła 17: zgoda A2 dotyczy dokładnie tej wersji**
-(odcisk plików `scripts/odcisk.py`; zmiana po zgodzie = nowa zgoda).
+(odcisk plików `jarvo skrypt odcisk`; zmiana po zgodzie = nowa zgoda).
 
 ---
 
@@ -264,12 +264,12 @@ logowania) uruchamia nadzorcę `jarvo serwis` z procesami: brama, panel, Kompute
 Porty: 9119 panel, 8642 API bramy, 9120 podgląd HQ. Panel z Maca albo telefonu
 przez Tailscale (`jarvo panel siec on`, logowanie kluczem `jarvo panel klucz`).
 
-**Narzędzia** (`vendor/natywne.yaml`, wersje w `jarvo status`): Google Chrome z systemu (`jarvo/chrome.py`, Komputer Jarva i `browser_exec`),
+**Narzędzia** (`vendor/natywne.yaml`, wersje w `jarvo status`): Google Chrome z systemu (`rust/jarvo-logika-instalacji/src/chrome.rs`, Komputer Jarva i `browser_exec`),
 Camoufox (zapasowa przeglądarka Łowcy i Sherlocka po odmowie strony), FFmpeg,
 Node.js z paczkami floty, Python 3.12 i 3.13, uv, pandoc, qpdf, exiftool, jq, ripgrep, Tesseract (pixi), platform-tools
 (Android), modele lokalne: e5-small (wektory skarbca), Indra OCR, lektor Matcha PL i Paradee EN, fonty Noto.
 
-**Instalacja** działa wyłącznie natywnie (Linux, macOS, Windows: `jarvo/bootstrap/install.sh` i `install.ps1`, `jarvo/instalator.py`, usługa systemowa, `jarvo update`).
+**Instalacja** działa wyłącznie natywnie (Linux, macOS, Windows: `jarvo/bootstrap/install.sh` i `install.ps1`, `rust/jarvo-logika-instalacji/src/instalator.rs`, usługa systemowa, `jarvo update`).
 
 **Modele:** domyślnie provider `openai-codex` (jeden model `gpt-6-luna`, głębia myślenia per agent
 przez `reasoning_effort`). Presety alternatywne w `fleet.yaml` (`models.presets`): `openrouter` (Claude Opus 5.5 / Sonnet 5 /
@@ -346,7 +346,7 @@ Widok **Mózg** w panelu pokazuje graf skarbca, notatki i wyszukiwarkę ([WIEDZA
   publikację, Enter w takim formularzu i wpisywanie haseł, kart, BLIK i kodów zostawia właścicielowi, sekretów nie
   wpisuje i ukrywa je w odpowiedziach, wyłącza schowek i DevTools. Pauzę zdejmie tylko właściciel; każde zadanie ma
   własne okno przeglądarki (`cudze_okno`); dziennik bez treści.
-  Test na żywo: `scripts/komputer_natywny_test.py`.
+  Test na żywo: `jarvo skrypt komputer_natywny_test`.
   Agent z `komputer: true` (dziś tylko `jarvo`) dostaje wtyczkę `jarvo-komputer` (narzędzie `komputer`: stan,
   dziennik, prośba do właściciela jako pauza z powodem; wznowić nie umie); sesja z narzędziem ekranu albo telefonu
   nie daje wyciągu rozmowy do skarbca (treść ekranu).
@@ -355,7 +355,7 @@ Widok **Mózg** w panelu pokazuje graf skarbca, notatki i wyszukiwarkę ([WIEDZA
   klik, pisanie, klawisze, okna, uruchamianie programów, paczki kroków z paragonem); te same twarde zasady płatności
   co Komputer, bez terminali i okna Komputera, jedno zadanie agenta naraz. Kdenlive i Inkscape (AppImage) pobiera
   pierwsze uruchomienie.
-- **Skan skilli z cudzych repo** (`scripts/skan_skilli.py`, przy każdym buildzie): skaner Hermesa + wzorce
+- **Skan skilli z cudzych repo** (`jarvo skrypt skan_skilli`, przy każdym buildzie): skaner Hermesa + wzorce
   getsentry `skill-scanner` i ECC (wstrzyknięcia, `curl|sh`, sekrety, ukryte znaki, hooki, `postinstall`).
   High/critical bez przejrzanego wyjątku (`vendor/skan-wyjatki.yaml`, przypięty do commitu) zatrzymuje wdrożenie.
 - **Bezpieczeństwo aplikacji (jarvo-web):** skill `bezpieczenstwo-aplikacji` (28 punktów, w tym funkcje AI, sesje,
@@ -364,14 +364,14 @@ Widok **Mózg** w panelu pokazuje graf skarbca, notatki i wyszukiwarkę ([WIEDZA
   na dwóch kontach, limit logowania, upload, wylogowanie, cache odpowiedzi zalogowanego), audyt zależności (`supply-chain-risk-auditor`,
   Trail of Bits), przegląd kodu wg OWASP (`security-review`, getsentry); bramka jakości BLOKUJE oddanie strony przy
   KRYTYCZNE/WYSOKIE.
-- **Wgrywanie stron właściciela na hosting** (skill Jarva `wgrywanie-stron`, `profiles/jarvo/scripts/wgraj.py`): każda
+- **Wgrywanie stron właściciela na hosting** (skill Jarva `wgrywanie-stron`, `jarvo skrypt wgraj`): każda
   strona to repo `jarojarojaro-jaro/<domena>` = `public_html`, `main` = strona na żywo. Wgrywa tylko Jarvo, na polecenie
   właściciela, dokładnie odcisk z planu (hash drzewa wersji); jedno połączenie SSH (ControlMaster) i jedna próba logowania
   na przebieg, jedno wgrywanie naraz we flocie (blokada w `state/`), kopia `~/kopie-stron/<domena>/` przed wgraniem,
   rsync bez plików `chronione` i metadanych repo, weryfikacja sumami sha256 przez to samo połączenie, potem tag
   `wgranie-…` i przewinięcie `main`; cofnięcie nowym commitem z drzewem tagu. Śledzony sekret z `.gitignore` = odmowa.
 - **Skrzynka linków** (skill Jarva `skrzynka-linkow`, narzędzie `pobierz_link` z wtyczki `jarvo-wiedza`,
-  `profiles/jarvo/scripts/pobierz_link.py`): właściciel udostępnia z telefonu wpis X, film YouTube albo stronę;
+  `jarvo skrypt pobierz_link`): właściciel udostępnia z telefonu wpis X, film YouTube albo stronę;
   Jarvo pobiera treść narzędziem (fxtwitter bez logowania, `yt-dlp -J`, trafilatura;
   film 360p i transkrypcja skryptem `transkrypcja-filmu` tylko na żądanie), ocenia ją i zawsze zgłasza szkic
   `wiedza_zapisz` (źródło = link, tagi `skrzynka-linkow` i tematy). Z nauki robi działanie (zasada 14 SOUL): najwyżej
@@ -414,8 +414,8 @@ nagłówki `curl -sI https://jarvo.pl | grep -i -E "strict-transport|content-sec
 | `shared/templates/` | szablony SOUL, skilla, evals i toolboxa (`make new-agent`) |
 | `security/redteam/` | promptfoo: prowider, config, scenariusze ataków |
 | `vendor/skills.lock.yaml` | skille zewnętrzne przypięte do commitów (licencje w docs/SOURCES.md) |
-| `vendor/zrodla.yaml` | spis wszystkich repo, z których bierzemy kod, skille albo wzorce (status, ostatni przejrzany commit); `scripts/zrodla.py sprawdz` pokazuje nowości, rutyna pon/śr/pt robi z nich propozycje do zatwierdzenia |
-| `vendor/natywne.yaml` | instalacja natywna: narzędzia (wersja i plik z sumą sha256 na każdą platformę albo `brak:` z powodem), modele (pliki z rewizją i sumą) i venvy (locki w `infra/python/natywne/`); lock `vendor/natywne.lock.json` z `scripts/natywne.py generuj` |
+| `vendor/zrodla.yaml` | spis wszystkich repo, z których bierzemy kod, skille albo wzorce (status, ostatni przejrzany commit); `jarvo skrypt zrodla sprawdz` pokazuje nowości, rutyna pon/śr/pt robi z nich propozycje do zatwierdzenia |
+| `vendor/natywne.yaml` | instalacja natywna: narzędzia (wersja i plik z sumą sha256 na każdą platformę albo `brak:` z powodem), modele (pliki z rewizją i sumą) i venvy (locki w `infra/python/natywne/`); lock `vendor/natywne.lock.json` z `jarvo skrypt natywne generuj` |
 | `vendor/pixi/tesseract/` | Tesseract 5.5.3 z conda-forge dla instalacji natywnej (`pixi.toml`, `pixi.lock` z sumą każdej paczki, `.pixi/config.toml` bez skryptów post-link) |
 | `vendor/skan-wyjatki.yaml` | przejrzane fałszywe alarmy skanu skilli zewnętrznych, przypięte do commitu źródła |
 | `evals/<agent>/` | scenariusze testów zachowań (w zakresie, poza zakresem, routing, protokół, bezpieczeństwo) |
@@ -453,7 +453,7 @@ SOURCES (licencje).
 - Przed commitem: `python -m pytest -q` i `jarvo skrypt validate` bez błędów (na Windows i macOS z
   `PYTHONUTF8=1`). Na czystej maszynie najpierw `make dev-deps` (pytest, pyyaml i shellcheck z `requirements-dev.txt`).
 - **Instalacja natywna jednym poleceniem** (od etapu E13): nowa zależność do manifestu `vendor/natywne.yaml` (sumy na
-  pięć platform, lock z `scripts/natywne.py generuj`), zmiany na komputerze tylko przez `jarvo/zmiany_hosta.py`, Hermes
+  pięć platform, lock z `jarvo skrypt natywne generuj`), zmiany na komputerze tylko przez `rust/jarvo-logika-instalacji/src/zmiany_hosta.rs`, Hermes
   przypięty w `vendor/natywne.yaml`.
 - **Po każdym dodaniu test na działającej instalacji natywnej**, nie tylko pytest: instalacja próbna w osobnym
   katalogu (`JARVO_ROOT`, bootstrap z `JARVO_REF` albo `jarvo --korzen <katalog> instaluj`; obok starej instalacji
@@ -463,8 +463,8 @@ SOURCES (licencje).
 - **Testy aplikacji i frontu:** testy czystych modułów frontu
   w node: `TZ=Europe/Warsaw node tests/js/hq_front.test.cjs` (też w `tests/test_hq_front.py`). Testy E2E w przeglądarce
   uruchamia `tests/live/jarvo_e2e.cjs` (`etap1`, `etap2`, `etap3`) z pomocnikiem `tests/live/jarvo_e2e_etap2.py`
-  i atrapą modelu `scripts/atrapa_modelu.py` (szczegóły: docs/HQ.md §2e, §2f).
-- **Rozmowa bez klucza dostawcy (piaskownica, CI):** `scripts/atrapa_modelu.py --port 9199` to atrapa modelu zgodna
+  i atrapą modelu `jarvo skrypt atrapa_modelu` (szczegóły: docs/HQ.md §2e, §2f).
+- **Rozmowa bez klucza dostawcy (piaskownica, CI):** `jarvo skrypt atrapa_modelu --port 9199` to atrapa modelu zgodna
   z OpenAI (strumień, wywołanie narzędzia `[narzedzie:NAZWA {…}]`, `[wolno]`, `[wolno:<s>]` = strumień rozłożony na
   `<s>` sekund (razem z `[narzedzie:…]`: odpowiedź po wyniku narzędzia), `[plik:<ścieżka>]` = linia `Plik: <ścieżka>` w odpowiedzi (karta pliku), `[blad]`, `[dlugo]`;
   `--dziennik <plik>` zapisuje każde ciało zapytania jako jedną linię JSON z adresem zapytania w polu `_sciezka`,
@@ -482,7 +482,7 @@ SOURCES (licencje).
   `tests/test_silnik_wyscigi.py`, trasy i ścieżki `tests/test_trasy_rozmow.py`; znaczniki w treści sterują atrapą (`[wolno:<s>]`, `[zgoda]`,
   `[blad]`, `[przerwij]`, `[urwij]`, `[czekaj]`; z `czas_zgody` atrapa sama odmawia zgody po tylu sekundach, jak
   Hermes po `approvals.timeout`). Na hoście potrzebuje FastAPI i httpx, bez nich test jest pomijany.
-- Instalacja lokalna użytkownika: natywna, jednym poleceniem `jarvo/bootstrap/install.ps1` albo `jarvo/bootstrap/install.sh` (README, [INSTALER.md](INSTALER.md)). Polecenie użytkownika to `jarvo` (`jarvo/cli.py`), dane i programy leżą w układzie z `jarvo/sciezki.py`, aktualizacje wykonuje `jarvo update`.
+- Instalacja lokalna użytkownika: natywna, jednym poleceniem `jarvo/bootstrap/install.ps1` albo `jarvo/bootstrap/install.sh` (README, [INSTALER.md](INSTALER.md)). Polecenie użytkownika to `jarvo` (`rust/jarvo-logika-instalacji/src/cli.rs`), dane i programy leżą w układzie z `rust/jarvo-fundament/src/sciezki.rs`, aktualizacje wykonuje `jarvo update`.
 
 ---
 
@@ -509,8 +509,8 @@ bezpieczeństwo web, landing jarvo.pl z nagłówkami.
 4. **Pętla samodoskonalenia (RSI), plan w [RSI.md](RSI.md) (zgoda właściciela 2026-10-13):** flota poprawia własne
    skille i prompty bez uczenia wag, z pomiarem, bramkami i Twoją zgodą na każdą zmianę. R0 pomiar ✅ 2026-10-13:
    runner evals z sędzią innej rodziny modeli (`fleet.yaml` → `evals.judges`), powtórzeniami, zbiorem odłożonym,
-   kanarkami (znacznik-pułapka w plikach evals), historią i punktem odniesienia (`scripts/evalslib.py`,
-   `scripts/evals-wyniki.py`); wyniki ze stagingu w karcie agenta w HQ i w przeglądzie tygodnia. R1 lekcje ✅ 2026-10-13:
+   kanarkami (znacznik-pułapka w plikach evals), historią i punktem odniesienia (`jarvo skrypt evalslib`,
+   `jarvo skrypt evals-wyniki`); wyniki ze stagingu w karcie agenta w HQ i w przeglądzie tygodnia. R1 lekcje ✅ 2026-10-13:
    księga lekcji z pomiarem skutku wdrożonej reguły (pomogło / zaszkodziło z evals, `lekcje.py`) i poczekalnia skilli:
    specjaliści mają `skills.write_approval: true`, więc skill, który agent sam sobie dopisze, czeka na Twoją zgodę,
    skanowany tymi samymi wzorcami co skille zewnętrzne (`poczekalnia.py`, zgoda przypięta do odcisku). R2 kuźnia

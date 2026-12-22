@@ -10,7 +10,7 @@ use jarvo_fundament::system;
 use jarvo_logika_instalacji::srodowisko;
 
 /// Katalog kodu Jarva, z którego działa ta binarka (odpowiednik `APP` z modułów Pythona): najbliższy katalog nad
-/// programem z `branding/powloka.json`, `fleet.yaml`, `scripts/build.py` albo `jarvo/start.py`.
+/// programem z `branding/powloka.json`, `fleet.yaml`, `jarvo skrypt build` albo `jarvo/start.py`.
 pub(crate) fn app_domyslny() -> PathBuf {
     let argv0 = std::env::args_os().next().unwrap_or_default();
     let z_argv = if Path::new(&argv0).components().count() > 1 {

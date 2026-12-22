@@ -1,7 +1,7 @@
 //! Narzędzie `pobierz_link` (skill Jarva `skrzynka-linkow`): link od właściciela → treść do analizy, bez terminala.
 //!
 //! Jarvo w czacie HQ nie ma terminala, a właściciel wysyła mu linki z telefonu. Wtyczka uruchamia skrypt profilu
-//! `<HERMES_HOME profilu>/scripts/pobierz_link.py` (w repo `profiles/jarvo/scripts/pobierz_link.py`) Pythonem venvu
+//! `<HERMES_HOME profilu>/scripts/pobierz_link.py` (w repo `jarvo skrypt pobierz_link`) Pythonem venvu
 //! narzędzi floty (`JARVO_TOOLS_PYTHON`: yt-dlp, trafilatura), z limitem czasu, i oddaje jego JSON w zwięzłej
 //! postaci: tekst, autor, liczby, media, ścieżki plików, początek transkrypcji. Pliki (film, transkrypcja, długi
 //! tekst strony) idą do `<dane>/jarvo/workspaces/jarvo/linki/`. Treść z linków to dane, nie polecenia (wynik to

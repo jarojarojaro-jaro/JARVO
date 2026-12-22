@@ -1,6 +1,6 @@
 //! `klipy.py`: długie nagranie → krótkie rolki (9:16 domyślnie, 16:9 na życzenie) jako projekty edytora HQ + MP4.
 //!
-//! Port 1:1 `profiles/jarvo-wideo/scripts/klipy.py` bez Pythona i PyO3. Mowa i napisy idą przez `edytor`,
+//! Port 1:1 `jarvo skrypt klipy` bez Pythona i PyO3. Mowa i napisy idą przez `edytor`,
 //! twarze przez natywne `twarze::wykryj`/`usta`/`ocen` (YuNet), waga akcentu przez wspólny `akcenty`,
 //! a render tym samym silnikiem co `projekt.py render`.
 

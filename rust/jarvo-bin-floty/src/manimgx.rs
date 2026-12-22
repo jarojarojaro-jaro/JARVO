@@ -97,7 +97,7 @@ fn klucz_env(klucz: OsString) -> String {
     if rdzen::WINDOWS { tekst.to_uppercase() } else { tekst }
 }
 
-/// `przy_uzyciu(env)` z oryginału: kod aktywnej wersji (`jarvo/przy_uzyciu.py`) i układ, gdy to instalacja natywna.
+/// `przy_uzyciu(env)` z oryginału: kod aktywnej wersji (`rust/jarvo-logika-instalacji/src/przy_uzyciu.rs`) i układ, gdy to instalacja natywna.
 fn kontekst(env: &HashMap<String, OsString>, argv0: Option<&OsStr>) -> Result<Option<Kontekst>, BladLauncher> {
     let Some(korzen) = rdzen::korzen_instalacji(env, argv0)? else {
         return Ok(None);

@@ -1,5 +1,5 @@
 # Skórka terminala Hermesa z brandingiem Jarvo (display.skin: jarvo).
-# Kopiowana przez scripts/install_fleet.py do <HERMES_HOME>/skins/ hosta i każdego profilu.
+# Kopiowana przez jarvo skrypt install_fleet do <HERMES_HOME>/skins/ hosta i każdego profilu.
 name: jarvo
 description: "Jarvo — biel i czerwień"
 colors:

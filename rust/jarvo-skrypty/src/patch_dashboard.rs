@@ -2,7 +2,7 @@
 //!
 //! CLI (argparse 3.13) jest tutaj; łatanie kopii dista jest w `jarvo_branding::patch` (ścieżka natywna
 //! `--web <dist> --natywnie`). Moduł wypisuje identyczny stdout, stderr i kod wyjścia jak
-//! `branding/patch_dashboard.py`.
+//! `rust/jarvo-branding/src`.
 
 use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr};
 use crate::install_fleet::{katalog_repo, wypisz_traceback};

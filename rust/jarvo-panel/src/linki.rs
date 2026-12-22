@@ -127,7 +127,6 @@ struct SiecPodgladu {
 
 struct StanGlobalny {
     uruchomiono: bool,
-    probowano: bool,
     port: Option<u16>,
     blad: Option<String>,
     stan: Option<StanPodgladu>,
@@ -137,7 +136,6 @@ struct StanGlobalny {
 static PODGLAD_GLOBALNY: LazyLock<Mutex<StanGlobalny>> = LazyLock::new(|| {
     Mutex::new(StanGlobalny {
         uruchomiono: false,
-        probowano: false,
         port: None,
         blad: None,
         stan: None,
@@ -455,10 +453,9 @@ fn zapewnij_podglad(stan: &StanPodgladu) {
     let uruchomiono = {
         let mut g = PODGLAD_GLOBALNY.lock().unwrap_or_else(|e| e.into_inner());
         g.stan = Some(stan.clone());
-        if g.uruchomiono || g.probowano {
+        if g.uruchomiono {
             return;
         }
-        g.probowano = true;
         let port = match stan.port_konfig.clone() {
             Ok(p) => p,
             Err(msg) => {

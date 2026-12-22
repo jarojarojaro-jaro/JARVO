@@ -1,4 +1,4 @@
-//! Wzorce i podmiany w stylu Pythona `re` dla `branding/patch_dashboard.py` (c69cbc2b).
+//! Wzorce i podmiany w stylu Pythona `re` dla `rust/jarvo-branding/src` (c69cbc2b).
 //!
 //! Skrzynia `regex` nie ma lookaround ani odwołań wstecznych w samym wzorcu. Lookaround na brzegach wzorca
 //! (jak w `powloka.json`) jest tu sprawdzany przy dopasowaniu, a `\w` znaczy to samo co w Pythonie:

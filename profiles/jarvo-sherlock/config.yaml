@@ -1,4 +1,4 @@
-# jarvo-sherlock: researcher-detektyw. Tokeny @@...@@ podstawia scripts/build.py.
+# jarvo-sherlock: researcher-detektyw. Tokeny @@...@@ podstawia jarvo skrypt build.
 model:
   provider: "@@PROVIDER@@"
   default: "@@MODEL@@"

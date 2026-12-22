@@ -2,8 +2,8 @@
 #
 # Każde narzędzie przechodzi przegląd z docs/SOURCES.md i ma wpis w vendor/zrodla.yaml (`zrodlo`). Plik dla nowej
 # platformy to nowy artefakt: przegląd obejmuje też jego. Bez „latest”: dokładny adres, sha256 i rozmiar.
-# Z tego pliku `scripts/natywne.py generuj` robi vendor/natywne.lock.json, który czyta instalator (sama biblioteka
-# standardowa, bez YAML); `scripts/natywne.py sprawdz` i tests/test_natywne.py pilnują, że lock jest aktualny i że
+# Z tego pliku `jarvo skrypt natywne generuj` robi vendor/natywne.lock.json, który czyta instalator (sama biblioteka
+# standardowa, bez YAML); `jarvo skrypt natywne sprawdz` i tests/test_natywne.py pilnują, że lock jest aktualny i że
 # każdy wpis jest kompletny. Przegląd wpisów z etapu E2: 2026-10-24 (docs/SOURCES.md, docs/TOOLBOX.md).
 #
 # platformy: windows-x64, windows-arm64, macos-arm64, linux-x64, linux-arm64 (macOS Intel nie jest wspierany, I06).
@@ -17,7 +17,7 @@
 #   usun (ścieżki usuwane po rozpakowaniu: zbędne programy), zmien_nazwe ({stara: nowa} po rozpakowaniu)
 #   albo `brak: <powód>` (np. brak wydania na tę platformę) i opcjonalnie `zamiast: <inne narzędzie>`.
 #   Dowiązania z archiwów: na POSIX zostają dowiązaniami (tylko w obrębie katalogu narzędzia), na Windows twarde
-#   z tar są rozpakowane, a symboliczne zastępuje kopia celu (jarvo/pobieracz.py).
+#   z tar są rozpakowane, a symboliczne zastępuje kopia celu (rust/jarvo-logika-instalacji/src/pobieracz.rs).
 # kiedy: instalacja (domyślnie) | przy-uzyciu (pobierane leniwie, z paskiem i pytaniem) | dodatek (na życzenie)
 #
 # modele.<nazwa>: pliki niezależne od platformy (wagi, słowniki) do <dane>/jarvo/models/<katalog>: zrodlo, rewizja (pełny
@@ -329,7 +329,7 @@ narzedzia:
   # ── Przeglądarki (C01–C07) ────────────────────────────────────────────────────────────────────────────────────────
   # Google Chrome stable nie jest w manifeście (decyzja właściciela 29.11): Komputer, przeglądarka agentów
   # (browser_exec Hermesa przez browser.executable_path), zrzuty, PDF, HyperFrames, Lighthouse i rendery 3D biorą
-  # Chrome zainstalowany w systemie, który aktualizuje się sam (jarvo/chrome.py; bez niego `jarvo doctor`,
+  # Chrome zainstalowany w systemie, który aktualizuje się sam (rust/jarvo-logika-instalacji/src/chrome.rs; bez niego `jarvo doctor`,
   # `jarvo komputer on` i instalator mówią, jak go zainstalować). Tu zostają ffmpeg Playwrighta i Camoufox (zapas
   # po odmowie strony).
 
@@ -826,7 +826,7 @@ narzedzia:
   # AppImage x86_64 bez sudo, przegląd 2026-11-27. Suma Kdenlive = plik .sha256 z download.kde.org = własne liczenie,
   # Inkscape = sha256sum ze strony wydania = własne liczenie. W środku Kdenlive są też melt, ffmpeg i kdenlive_render
   # (skill kdenlive woła melt przez scripts/melt.py). Uruchamia je narzędzie `pulpit` (akcja uruchom), które przy
-  # pierwszym użyciu pobiera plik tą drogą co reszta (jarvo/przy_uzyciu.py); potem są w PATH procesów floty.
+  # pierwszym użyciu pobiera plik tą drogą co reszta (rust/jarvo-logika-instalacji/src/przy_uzyciu.rs); potem są w PATH procesów floty.
   # AppImage montuje się przez FUSE 2 (libfuse2); bez niego silnik pulpitu ustawia APPIMAGE_EXTRACT_AND_RUN=1.
   # Tylko Linux x86_64: pulpit agentów to ekran X11 serwera, a wydania arm64 tych programów nie ma.
   kdenlive:
@@ -867,7 +867,7 @@ narzedzia:
         nazwa_pliku: inkscape
         bin: ["."]
       linux-arm64: *pulpit-brak-arm
-  # llama.cpp b13077 (dodatek: instalacja lokalnego modelu jednym kliknięciem, jarvo/lokalny_instalator.py)
+  # llama.cpp b13077 (dodatek: instalacja lokalnego modelu jednym kliknięciem, rust/jarvo-logika-instalacji/src/lokalny_instalator.rs)
   llama-cpp:
     zrodlo: llama-cpp
     wersja: "b13077"
@@ -1423,7 +1423,7 @@ modele:
         url: https://raw.githubusercontent.com/googlefonts/noto-emoji/8998f5dd683424a73e2314a8c1f1e359c19e8742/fonts/LICENSE
         sha256: 6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2
         rozmiar: 4301
-  # Lokalne modele LLM (dodatek: instalacja jednym kliknięciem z jarvo/lokalny_instalator.py)
+  # Lokalne modele LLM (dodatek: instalacja jednym kliknięciem z rust/jarvo-logika-instalacji/src/lokalny_instalator.rs)
   qwen4-35b-a3b:
     zrodlo: qwen4-35b-a3b-gguf
     rewizja: b2c89d159ad8c9b0a93b8b33866d821332442d23
@@ -1565,7 +1565,7 @@ venvy:
 # microSD) tylko rdzeń: Hermes z venvem (przypięcie wyżej), Python 3.13, uv, git, Node.js dla frontu panelu, ripgrep i jq.
 # Reszta wpisów `kiedy: instalacja` to dodatki: `jarvo dodatki <nazwa>` doinstaluje je bez
 # ponownej instalacji, a instalator i `jarvo update` pamiętają wybór w <stan>/ustawienia.json. Każdy wpis instalacji jest
-# w rdzeniu albo w co najmniej jednym dodatku (scripts/natywne.py sprawdza). Sekcje: narzedzia, venvy, modele, kroki
+# w rdzeniu albo w co najmniej jednym dodatku (jarvo skrypt natywne sprawdza). Sekcje: narzedzia, venvy, modele, kroki
 # instalatora (tesseract: środowisko pixi z vendor/pixi/tesseract; node-floty: narzędzia npm floty z infra/node)
 # i zrodla_skilli: źródła git z vendor/skills.lock.yaml, których skille służą tylko temu dodatkowi (lekka instalacja
 # bez dodatku buduje flotę bez nich: build.py --bez-zrodla). Skille wszystkich agentów floty idą w obu profilach

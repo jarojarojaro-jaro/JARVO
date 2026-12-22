@@ -1,5 +1,5 @@
 //! Brief do filmu (`out/fakty.json`) Sherlocka: szablon, kontrola liczb z rejestrem źródeł i ten sam zapis liczb
-//! co u Wideografa. Logika bez Pythona; plik `profiles/jarvo-sherlock/scripts/fakty.py` tylko re-eksportuje moduł.
+//! co u Wideografa. Logika bez Pythona; plik `jarvo skrypt fakty` tylko re-eksportuje moduł.
 
 use crate::profiles_utrzymanie::rozwiaz_opcje;
 use jarvo_fundament::wspolne::obiekt;

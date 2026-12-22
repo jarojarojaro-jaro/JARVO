@@ -2,10 +2,10 @@
 //!
 //! Skille Wideografa wołają `manimgx inspect|render …` (profiles/jarvo-wideo/skills/wideo/film-z-kodu/references/
 //! manimgx.md). Venv `manimgx` z manifestu (vendor/natywne.yaml, `kiedy: przy-uzyciu`: ManimGX 0.1.1 na Pythonie 3.13
-//! z locka infra/python/requirements-manimgx.txt z sumami sha256) instaluje jarvo/przy_uzyciu.py, z postępem na stderr
+//! z locka infra/python/requirements-manimgx.txt z sumami sha256) instaluje rust/jarvo-logika-instalacji/src/przy_uzyciu.rs, z postępem na stderr
 //! (ok. 85 MB pobrania na Windows, 64 MB na macOS, ok. 230 MB na dysku; próba na Windows 11: 12 s), ale dopiero za
 //! zgodą (docs/NATYWNIE.md c3 pkt 9: „z paskiem i pytaniem”): w terminalu właściciela pierwsze wywołanie pyta
-//! „Pobrać teraz? [t/N]”, a proces floty (agent, rutyna, karta kanbana; znaczniki jak w jarvo/srodowisko.py) albo
+//! „Pobrać teraz? [t/N]”, a proces floty (agent, rutyna, karta kanbana; znaczniki jak w rust/jarvo-logika-instalacji/src/srodowisko.rs) albo
 //! wywołanie bez terminala dostaje kod 127 z tym, ile pobierze i jak zainstalować: agent pyta właściciela w rozmowie i
 //! za jego zgodą woła `manimgx --jarvo-zainstaluj`. Także `--version` przed instalacją niczego nie pobiera. Potem
 //! program przekazuje argumenty do `Scripts\manimgx.exe` (macOS i Linux: bin/manimgx) venvu, z MANIMGX_CACHE_DIR w
@@ -175,7 +175,7 @@ pub fn korzen_instalacji(env: &impl Otoczenie, argv0: Option<&OsStr>) -> Result<
 }
 
 /// Ścieżka kodu aktywnej wersji z JARVO_REPO albo `program/current.json` (`app`), gdy jest bezwzględna i ma
-/// `jarvo/przy_uzyciu.py`; inaczej None (nigdy kod z katalogu bieżącego).
+/// `rust/jarvo-logika-instalacji/src/przy_uzyciu.rs`; inaczej None (nigdy kod z katalogu bieżącego).
 pub fn sciezka_aplikacji(repo: Option<&str>, current_json: &Value) -> Option<PathBuf> {
     let sciezka_app = match repo {
         Some(r) => r.to_owned(),

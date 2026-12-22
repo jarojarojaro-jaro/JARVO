@@ -2,7 +2,7 @@
 
 Wszystkie pliki w tym katalogu są na licencji **CC0 1.0** (domena publiczna,
 https://creativecommons.org/publicdomain/zero/1.0/): wolno ich używać w filmach, także komercyjnie,
-bez podawania autora. Autorów wymieniamy z wdzięczności. Plik generowany: `python3 scripts/dzwieki.py zbuduj`.
+bez podawania autora. Autorów wymieniamy z wdzięczności. Plik generowany: `jarvo skrypt dzwieki zbuduj`.
 
 | Plik | Nazwa | Autor i źródło |
 |---|---|---|

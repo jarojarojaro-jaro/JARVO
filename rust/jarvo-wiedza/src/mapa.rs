@@ -1,4 +1,4 @@
-//! Dyspozytor funkcji `wiedza/mapa.py` (c69cbc2b): mapa Jarva („Jarvo od A do Z”).
+//! Dyspozytor funkcji `rust/jarvo-build/src/mapa.rs` (c69cbc2b): mapa Jarva („Jarvo od A do Z”).
 //!
 //! Algorytmy są w gotowej skrzyni `jarvo_build::mapa` (d2b38e5c); ten moduł mapuje nazwę operacji
 //! i obiekt nazwanych parametrów (JSON) na jej wywołania, zwracając oryginalne typy i kolejność.
@@ -153,7 +153,7 @@ fn mapa_tekstow_opcjonalna(obj: &Map<String, Value>, klucz: &str) -> Result<Opti
     }
 }
 
-/// Wywołanie funkcji z `wiedza/mapa.py` po nazwie (także z prefiksem `mapa.` albo `wiedza.mapa.`)
+/// Wywołanie funkcji z `rust/jarvo-build/src/mapa.rs` po nazwie (także z prefiksem `mapa.` albo `wiedza.mapa.`)
 /// i obiekcie nazwanych parametrów wg oryginału.
 pub fn wywolaj(nazwa: &str, args: &Value) -> Result<Value, Blad> {
     let bez_wiedzy = nazwa.strip_prefix("wiedza.").unwrap_or(nazwa);

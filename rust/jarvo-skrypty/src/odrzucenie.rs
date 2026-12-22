@@ -1,6 +1,6 @@
 //! Natywne wejście `odrzucenie.py`: wiadomość recenzenta → wytyczne, odpowiedź, lekcja i nauka.
 //!
-//! Logika i teksty pochodzą z `profiles/jarvo-mobile/scripts/odrzucenie.py` (wyrocznia 0a30e08f).
+//! Logika i teksty pochodzą z `jarvo skrypt odrzucenie` (wyrocznia 0a30e08f).
 //! Argumenty parsuje `jarvo_argumenty::parsuj_skrypt`, YAML `jarvo_build::yaml`, datę i zapis
 //! plików `jarvo_narzedzia::profiles_mobile_lib`. Moduł wypisuje identyczne stdout/stderr i kod wyjścia.
 

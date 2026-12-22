@@ -1,6 +1,6 @@
 //! Natywne wejście skryptu `kuznia.py`: kuźnia skilli (proponuj, sprawdz, start, ocen).
 //!
-//! Port 1:1 `scripts/kuznia.py` na `jarvo_build::fleet`, `jarvo_build::skan`, `jarvo_argumenty::parsuj_skrypt`,
+//! Port 1:1 `jarvo skrypt kuznia` na `jarvo_build::fleet`, `jarvo_build::skan`, `jarvo_argumenty::parsuj_skrypt`,
 //! `crate::evalslib` i fundament. `prog` to `kuznia.py`; argumenty bez nazwy programu.
 
 use crate::evals_wyniki::{akcja_flaga, akcja_opcji, akcja_pomocy, env_fleet, podparser, wypisz_stderr, wypisz_stdout};

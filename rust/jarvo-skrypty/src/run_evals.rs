@@ -1,6 +1,6 @@
 //! Natywne wejście skryptu `run-evals.py`: runner evals floty Jarvo.
 //!
-//! Port 1:1 `scripts/run-evals.py` na `crate::evalslib`, `jarvo_build::fleet`, `jarvo_argumenty::parsuj_skrypt`
+//! Port 1:1 `jarvo skrypt run-evals` na `crate::evalslib`, `jarvo_build::fleet`, `jarvo_argumenty::parsuj_skrypt`
 //! i fundament. `prog` to `run-evals.py`; argumenty bez nazwy programu.
 
 use crate::evals_wyniki::{akcja_flaga, akcja_pomocy, env_fleet, pole_tekst, wypisz_stderr, wypisz_stdout, zbierz_append};

@@ -1,5 +1,5 @@
 //! Utrzymanie aplikacji po wydaniu: stan (SDK, terminy, wersja w sklepie, opinie), kalendarz terminów sklepów,
-//! poprawka przez EAS Update (A2) i plan podniesienia Expo SDK (`profiles/jarvo-mobile/scripts/utrzymanie.py`).
+//! poprawka przez EAS Update (A2) i plan podniesienia Expo SDK (`jarvo skrypt utrzymanie`).
 //!
 //! Logika bez Pythona. Zależności z `mobile_lib`, `wydanie`, `aplikacja` i `audyt_mobilny` przychodzą przez trait
 //! `Zaleznosci`; wiązanie PyO3 woła prawdziwe moduły sąsiadów leniwie. Pliki, JSON i procesy idą przez `fundament`

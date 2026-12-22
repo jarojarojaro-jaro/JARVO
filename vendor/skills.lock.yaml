@@ -1,4 +1,4 @@
-# Skille zewnętrzne (third-party), które scripts/build.py kopiuje do profili agentów.
+# Skille zewnętrzne (third-party), które jarvo skrypt build kopiuje do profili agentów.
 #
 # Każde źródło jest przypięte do konkretnego commita. Aktualizacja = zmiana `rev` w PR
 # (przejrzyj diff upstreamu!). Licencja jest kopiowana razem ze skillem (LICENSE-UPSTREAM).
@@ -389,7 +389,7 @@ agents:
     - {source: hermes, path: optional-skills/web-development/publish-site, dest: deploy/publish-site}
     - {source: hermes, path: optional-skills/web-development/cloudflare-temporary-deploy, dest: deploy/cloudflare-temporary-deploy}
     # nakładka: przewodniki bez upstreamowego SKILL.md (npx …@latest z telemetrią); jak z nich korzystać mówi nasz
-    # skill web/modern-web-guidance, jego INDEX.tsv buduje scripts/indeks_przewodnikow.py
+    # skill web/modern-web-guidance, jego INDEX.tsv buduje jarvo skrypt indeks_przewodnikow
     - {source: modern-web-guidance, path: skills/modern-web-guidance, dest: web/modern-web-guidance/upstream, pomin: [SKILL.md]}
 
   jarvo-studio:

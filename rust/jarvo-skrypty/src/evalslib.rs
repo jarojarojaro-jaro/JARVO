@@ -1,4 +1,4 @@
-//! Port `scripts/evalslib.py`: pomiar evals floty Jarvo (zbiory, kanarki, ocena, scalanie, historia,
+//! Port `jarvo skrypt evalslib`: pomiar evals floty Jarvo (zbiory, kanarki, ocena, scalanie, historia,
 //! punkt odniesienia, porównanie przebiegów, sędzia z innej rodziny). Biblioteka bez wejścia CLI.
 
 use crate::evals_wyniki::env_fleet;
@@ -65,7 +65,7 @@ fn env_procesu() -> HashMap<String, OsString> {
         .collect()
 }
 
-/// Katalog kodu Jarva (odpowiednik `fl.REPO_ROOT` z `scripts/fleetlib.py`): `JARVO_REPO`, obok binarki
+/// Katalog kodu Jarva (odpowiednik `fl.REPO_ROOT` z `rust/jarvo-build/src/fleet.rs`): `JARVO_REPO`, obok binarki
 /// albo w bieżącym katalogu.
 pub fn korzen_repo() -> PathBuf {
     let zrealizuj = |p: &Path| match system::realpath(p.as_os_str()) {
@@ -97,7 +97,7 @@ pub fn korzen_repo() -> PathBuf {
     zrealizuj(&cwd)
 }
 
-/// `katalog_danych(env)`: HERMES_HOME, a bez niego `<dane>` z `jarvo/sciezki.py`.
+/// `katalog_danych(env)`: HERMES_HOME, a bez niego `<dane>` z `rust/jarvo-fundament/src/sciezki.rs`.
 pub fn katalog_danych(env: Option<&HashMap<String, OsString>>) -> Result<PathBuf, BladBudowy> {
     let proces = env.is_none().then(env_procesu);
     let e = match env {
@@ -112,7 +112,7 @@ pub fn katalog_danych(env: Option<&HashMap<String, OsString>>) -> Result<PathBuf
     Ok(u.dane)
 }
 
-/// `katalog_buildu(env)`: JARVO_BUILD_DIR, `<root>/build` z `jarvo/sciezki.py` (gdy ustawiono JARVO_ROOT
+/// `katalog_buildu(env)`: JARVO_BUILD_DIR, `<root>/build` z `rust/jarvo-fundament/src/sciezki.rs` (gdy ustawiono JARVO_ROOT
 /// albo build instalacji istnieje), inaczej `<repo>/build`.
 pub fn katalog_buildu(env: Option<&HashMap<String, OsString>>) -> Result<PathBuf, BladBudowy> {
     let proces = env.is_none().then(env_procesu);

@@ -1,4 +1,4 @@
-//! `build_cron` z `scripts/build.py`: `cron/jobs.yaml` → `cron/jobs.json` przez prawdziwe API crona Hermesa
+//! `build_cron` z `jarvo skrypt build`: `cron/jobs.yaml` → `cron/jobs.json` przez prawdziwe API crona Hermesa
 //! w środowisku Hermesa (proces Pythona Hermesa z `--hermes-src`), jak w oryginale.
 
 use jarvo_fundament::wspolne::KatalogTymczasowy;

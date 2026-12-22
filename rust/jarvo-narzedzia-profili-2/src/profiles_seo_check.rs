@@ -1,6 +1,6 @@
 //! Kontrola SEO on-page, „head” i widoczności: jedna strona albo cały build (tylko biblioteka standardowa).
 //!
-//! Logika modułu `profiles/jarvo-web/scripts/seo_check.py` bez Pythona: parser HTML, ocena sekcji `head`, `icons`,
+//! Logika modułu `jarvo skrypt seo_check` bez Pythona: parser HTML, ocena sekcji `head`, `icons`,
 //! `og`, `jsonld`, `content` i `crawl`, kontrola katalogu buildu oraz CLI. Wiązanie:
 //! `rust/jarvo-py/src/profiles_seo_check.rs`.
 
@@ -25,7 +25,7 @@ use jarvo_fundament::przenosne::{self, nowe_linie};
 use jarvo_fundament::skrot::hex;
 use jarvo_fundament::system;
 
-/// Opis modułu z `profiles/jarvo-web/scripts/seo_check.py` (treść pomocy CLI).
+/// Opis modułu z `jarvo skrypt seo_check` (treść pomocy CLI).
 pub const OPIS_MODULU: &str = r#"Kontrola SEO on-page, „head” i widoczności: jedna strona albo cały build (tylko biblioteka standardowa).
 
     python3 seo_check.py <url|plik.html> [--json] [--base-url https://domena.pl] [--podglad]

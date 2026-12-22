@@ -1,4 +1,4 @@
-//! `jarvo version`: wersja kodu Jarva i przypięty Hermes, ten sam wiersz co `polecenie_wersja` z jarvo/cli.py.
+//! `jarvo version`: wersja kodu Jarva i przypięty Hermes, ten sam wiersz co `polecenie_wersja` z rust/jarvo-logika-instalacji/src/cli.rs.
 //! Odpowiedniki `srodowisko.wczytaj_json` i `biezace` oraz `instalator.katalog_aplikacji`, `wersja_aplikacji`
 //! i `head_gita` dla tego jednego polecenia; te moduły przejdą do jarvo-logika-instalacji w częściach 3 i 4.
 

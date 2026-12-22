@@ -1,5 +1,5 @@
 #!/bin/sh
-# Przed każdym pushem: walidacja repo (scripts/validate.py, w tym wołania nazw, których nie ma: scripts/wolania.py).
+# Przed każdym pushem: walidacja repo (jarvo skrypt validate, w tym wołania nazw, których nie ma: jarvo skrypt wolania).
 # 8.12 na GitHub poszedł commit z metodą, której nikt nie napisał; testy na atrapach go przepuściły.
 # Włączenie w klonie: git config core.hooksPath scripts/hooks
 korzen=$(git rev-parse --show-toplevel) || exit 1
@@ -9,7 +9,7 @@ python="$korzen/.venv/bin/python"
 if ! git -C "$korzen" diff --quiet HEAD -- '*.py' 2>/dev/null; then
   echo "pre-push: w katalogu są niezacommitowane zmiany w plikach .py; walidacja sprawdza katalog roboczy razem z nimi" >&2
 fi
-if ! wynik=$(cd "$korzen" && "$python" scripts/validate.py 2>&1); then
+if ! wynik=$(cd "$korzen" && "$python" jarvo skrypt validate 2>&1); then
   echo "$wynik" | tail -15 >&2
   echo "pre-push: walidacja repo ma błędy, push wstrzymany" >&2
   exit 1

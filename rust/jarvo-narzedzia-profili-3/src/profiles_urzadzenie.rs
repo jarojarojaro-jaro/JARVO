@@ -1,7 +1,7 @@
 //! Telefon testowy z Androidem przez adb (warstwa 2 bramki aplikacji): instalacja, zrzuty, logi i testy wrogie na
 //! prawdziwym systemie Android (telefon właściciela przez USB albo Wi-Fi albo emulator z Android Studio).
 //!
-//! Logika modułu `profiles/jarvo-mobile/scripts/urzadzenie.py` bez Pythona. Ruch do urządzenia idzie przez trait
+//! Logika modułu `jarvo skrypt urzadzenie` bez Pythona. Ruch do urządzenia idzie przez trait
 //! `Urzadzenie` (wiązanie PyO3 przekazuje wywołania do obiektu Pythona, także podklas i atrap), a procesy i czekanie
 //! są przerywalne sygnałem przez parametr `przerwanie`. Ustawienia telefonu opisuje jedna deklaratywna tabela:
 //! odczyt, wartości dozwolone, domyślna wartość i polecenia przywrócenia; dziennik przywróceń na dysku zna tylko

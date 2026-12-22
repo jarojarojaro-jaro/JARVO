@@ -1,6 +1,6 @@
 //! Natywne programy floty Jarva w `<program>/bin-floty` (docs/NATYWNIE.md: S01, F12, V01, V05, V11, E05).
 //!
-//! Zamiast `jarvo/programy_floty.py`, koła `jarvo_programy_floty` i trampolin uv wpisy w `bin-floty` są tą samą
+//! Zamiast `rust/jarvo-logika-instalacji/src/programy_floty.rs`, koła `jarvo_programy_floty` i trampolin uv wpisy w `bin-floty` są tą samą
 //! binarką Jarva pod nazwami programów (`python3`, `jarvo-tts`, `jarvo-stt`, `jarvo-klucz`, `jarvo-model`,
 //! `jarvo-ekran`, `tesseract`, `manimgx`; na Windows z `.exe`). Binarka rozpoznaje program z `argv[0]`
 //! (`nazwa_z_argv0`), a `uruchom` wykonuje skrypt `<app>/infra/bin/<nazwa>` aktywną wersją Pythona z instalacji,

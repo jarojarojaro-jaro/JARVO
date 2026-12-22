@@ -150,7 +150,7 @@ const zPrzymiotnik = (p, r) => { const m = p.toLowerCase();
 const O_INNEJ_KARCIE = /(?<![\p{L}\d])(?:sald[oaue]|doładow\p{L}*|sejf\p{L}*|płatnoś\p{L}*|numer\p{L}*|visa|mastercard|solcard|revolut|przedpłacon\p{L}*|cv[vc]|3-?d ?secure|3ds|bank\p{L}*|zapła[tc]\p{L}*|zakup\p{L}*|kup(?:i[łćl]\p{L}*|ion\p{L}*|uj\p{L}*)?|sklep\p{L}*|transakcj\p{L}*|obciąż\p{L}*|declin\p{L}*|wydawc\p{L}*|stripe|checkout|blik|graficzn\p{L}*|gpu|vram|nvidia|geforce|radeon|rtx|gtx)(?![\p{L}\d])|(?<!\p{L})(?:USD|zł)(?![\p{L}\d])/iu;
 const bezKarty = (t) => (!t || !/kar(t|ci)/i.test(t) || O_INNEJ_KARCIE.test(t) ? t : t.split(/(`[^`\n]*`)/).map((c, i) => (i % 2 ? c : c.replace(KARTA_RE,
   (_, przed, p, odstep, r, czas) => przed + (p ? zPrzymiotnik(p, r) + odstep : "") + zJak(r, KARTA[r.toLowerCase()]) + (czas && r.toLowerCase() === "karta" ? czas.slice(0, -1) + "o" : czas || "")))).join(""));
-// „[[oddaj]]” (jarvo/sesje_omp.py): skończona sprawa oddana w trakcie tury; w widoku bez znacznika
+// „[[oddaj]]” (rust/jarvo-logika-instalacji/src/sesje_omp.rs): skończona sprawa oddana w trakcie tury; w widoku bez znacznika
 const bezZnacznika = (t) => bezKarty(t && (t.includes(ZNACZNIK_TAK) || t.includes(Os.ZNACZNIK_ODDAJ) || t.includes("[[zgoda-platnosc:"))
   ? t.split(ZNACZNIK_TAK).join("").split(Os.ZNACZNIK_ODDAJ).join("").replace(Os.PROSBA_PLATNOSCI_G, "").trim() : t);
 const czekaNaTak = (x) => !!(x && (x.czeka_na_tak || String(x.tekst || "").includes(ZNACZNIK_TAK)

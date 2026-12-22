@@ -1,4 +1,4 @@
-# jarvo-mobile: Twórca aplikacji (aplikacje mobilne Expo, audyt mobilny, sklepy). Tokeny @@...@@ podstawia scripts/build.py.
+# jarvo-mobile: Twórca aplikacji (aplikacje mobilne Expo, audyt mobilny, sklepy). Tokeny @@...@@ podstawia jarvo skrypt build.
 model:
   provider: "@@PROVIDER@@"
   default: "@@MODEL@@"
@@ -53,7 +53,7 @@ approvals:
     deployments), because the owner ordered it. ESCALATE only purchases or payments.
   deny:
     - "*submit-expo-feedback*"        # skille Expo każą wysyłać opinię do Expo: dane projektu klienta nie wychodzą
-    - "*--akceptuje-licencje*"        # licencję Android SDK akceptuje tylko właściciel (jarvo/android.py też odmawia flocie)
+    - "*--akceptuje-licencje*"        # licencję Android SDK akceptuje tylko właściciel (rust/jarvo-logika-instalacji/src/android.rs też odmawia flocie)
     - "rm -rf /*"
     - "git push --force*"
     - "* | sh"

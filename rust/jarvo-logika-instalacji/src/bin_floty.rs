@@ -1,8 +1,8 @@
-//! Programy floty w `<program>/bin-floty` (docs/NATYWNIE.md: S01, F12, V11, E05; kontrakt z scripts/build.py).
+//! Programy floty w `<program>/bin-floty` (docs/NATYWNIE.md: S01, F12, V11, E05; kontrakt z jarvo skrypt build).
 //!
 //! Zawartość: python3 (Python venvu narzędzi), skrypty `<app>/infra/bin` aktywnej wersji (jarvo-tts, jarvo-stt,
 //! jarvo-klucz, jarvo-model, jarvo-ekran) i tesseract z pixi. Windows: trampoliny uv z odtwarzalnego koła
-//! `jarvo_programy_floty` instalowanego bez sieci w venvie narzędzi. POSIX: kopia jarvo/programy_floty.py i skrypty
+//! `jarvo_programy_floty` instalowanego bez sieci w venvie narzędzi. POSIX: kopia rust/jarvo-logika-instalacji/src/programy_floty.rs i skrypty
 //! sh z `exec`. Pliki zapisujemy tylko przy innej treści; nieużywane programy znikają. Dane sąsiada z Pythona
 //! (jarvo.programy_floty) wiązanie podaje przez `Sasiedzi`, a proces uv i środowisko biorą wspólne hermes i venvy.
 pub use crate::tesseract::Log;
@@ -235,7 +235,7 @@ fn zbuduj_zip(pliki: &[(String, Vec<u8>)]) -> Result<Vec<u8>, Blad> {
     Ok(wynik)
 }
 
-/// Koło `jarvo_programy_floty`: moduł z jarvo/programy_floty.py i punkty wejścia console_scripts; stałe daty i
+/// Koło `jarvo_programy_floty`: moduł z rust/jarvo-logika-instalacji/src/programy_floty.rs i punkty wejścia console_scripts; stałe daty i
 /// kolejność, więc ta sama treść źródła = te same bajty.
 pub fn zbuduj_kolo<E, S>(sasiedzi: &mut S) -> Result<(String, Vec<u8>), E>
 where

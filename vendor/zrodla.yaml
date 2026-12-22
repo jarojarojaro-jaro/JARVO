@@ -1,8 +1,8 @@
 # Spis źródeł Jarva: każde repo, z którego bierzemy kod, skille albo wzorce, i te, które obserwujemy.
 #
-# `scripts/zrodla.py sprawdz` porównuje `przejrzane` z obecnym stanem repo i pokazuje nowości (zmiany, nowe katalogi,
+# `jarvo skrypt zrodla sprawdz` porównuje `przejrzane` z obecnym stanem repo i pokazuje nowości (zmiany, nowe katalogi,
 # zmiana licencji). Rutyna pon/śr/pt robi z tego raport do zatwierdzenia przez właściciela; nic nie aktualizuje sama.
-# Po przeglądzie: `scripts/zrodla.py przejrzane <nazwa> [commit]`. Przypięcie wersji kopiowanej do floty to osobna
+# Po przeglądzie: `jarvo skrypt zrodla przejrzane <nazwa> [commit]`. Przypięcie wersji kopiowanej do floty to osobna
 # decyzja: `rev` w skills.lock.yaml (i stała w narzędziu, które instaluje bibliotekę), zawsze po zgodzie właściciela.
 #
 # status: uzywane       = kod, skill albo wzorce są w Jarvie (opis i licencja w docs/SOURCES.md)
@@ -443,7 +443,7 @@ zrodla:
     repo: https://github.com/NousResearch/hermes-agent-self-evolution
     status: uzywane
     przejrzane: 0a929e3aa20e15cf04dc7c28492a7d41a5139125
-    notatka: "MIT, prototyp niedziałający (issue #141: skill bez zmian, metryka z pokrycia słów): bierzemy projekt bramek (benchmark jako bramka, nie cel; limity rozmiaru; tylko przez PR), kod własny w kuźni R2 (scripts/kuznia.py: limity rozmiaru, bramki, wynik tylko jako patch do decyzji)"
+    notatka: "MIT, prototyp niedziałający (issue #141: skill bez zmian, metryka z pokrycia słów): bierzemy projekt bramek (benchmark jako bramka, nie cel; limity rozmiaru; tylko przez PR), kod własny w kuźni R2 (jarvo skrypt kuznia: limity rozmiaru, bramki, wynik tylko jako patch do decyzji)"
   gepa:
     repo: https://github.com/gepa-ai/gepa
     status: uzywane

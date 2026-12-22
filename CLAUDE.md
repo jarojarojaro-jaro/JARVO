@@ -16,7 +16,7 @@
   każdy dokument, który ją opisuje: `README.md`, `docs/*.md` (także `docs/JARVO-CALOSC.md`), README i CHANGELOG profilu.
   Nazwy, liczby (skille, skrypty, evals, ataki red teamu), ścieżki, komendy, flagi i statusy w roadmapie mają odpowiadać repo.
   Przed commitem szukamy w dokumentach starych nazw i liczb (`grep -rn`); dokument niezgodny z kodem to błąd jak każdy inny.
-  `scripts/validate.py` sprawdza to, co da się automatycznie: linki i kotwice w `*.md`, obecność każdego agenta
+  `jarvo skrypt validate` sprawdza to, co da się automatycznie: linki i kotwice w `*.md`, obecność każdego agenta
   w dokumentach przeglądowych i liczby w kolumnach „Skille” / „Workflowy własne” / „Evals” tabel.
 - **Skarbiec wiedzy (knowledge base) też zgodny z kodem.** Agenci czytają skarbiec (`<dane>/jarvo/knowledge` instalacji
   natywnej: Windows `%LOCALAPPDATA%\Jarvo\dane\jarvo\knowledge`, macOS `~/.jarvo/dane/…`, Linux
@@ -36,16 +36,16 @@
 - **Instalacja jednym poleceniem musi działać dalej po każdej zmianie.** Jarvo instaluje się natywnie, bez Dockera
   i WSL (`jarvo/bootstrap/install.ps1` i `install.sh`, polecenie z README; to samo testuje `natywnie.yml`). Nowa
   zależność floty (program, paczka npm/pip, model) idzie do manifestu `vendor/natywne.yaml` (pliki na pięć platform
-  z sumą sha256 albo jawne „brak”, `kiedy: instalacja | przy-uzyciu | dodatek`), lock z `scripts/natywne.py generuj`
+  z sumą sha256 albo jawne „brak”, `kiedy: instalacja | przy-uzyciu | dodatek`), lock z `jarvo skrypt natywne generuj`
   (`sprawdz` w CI), venvy z locków w `infra/python/natywne/`; instalator i `jarvo update` pobiorą ją same. Zmiana na
-  komputerze użytkownika poza katalogiem Jarva (PATH, autostart, pliki) tylko przez `jarvo/zmiany_hosta.py` (dziennik
+  komputerze użytkownika poza katalogiem Jarva (PATH, autostart, pliki) tylko przez `rust/jarvo-logika-instalacji/src/zmiany_hosta.rs` (dziennik
   cofany przy `jarvo uninstall`). Wersja Hermesa tylko w `vendor/natywne.yaml` (sekcja `hermes`).
   Opis zmian instalacji w `docs/INSTALER.md`.
-- Przed commitem: `python -m pytest -q` i `python scripts/validate.py` bez błędów (na Windows i macOS z
+- Przed commitem: `python -m pytest -q` i `jarvo skrypt validate` bez błędów (na Windows i macOS z
   `PYTHONUTF8=1`; na Windows `python`, nie `python3`). Na czystej maszynie najpierw `make dev-deps` (pytest, pyyaml,
   shellcheck z `requirements-dev.txt`) — nie doinstalowujemy narzędzi ręcznie, wszystko jest przypięte w repo.
 - Push pilnuje hak `scripts/hooks/pre-push` (włączenie w klonie: `git config core.hooksPath scripts/hooks`): przed
-  każdym pushem idzie `scripts/validate.py`, w tym `scripts/wolania.py` (wołania funkcji i metod, których nie ma).
+  każdym pushem idzie `jarvo skrypt validate`, w tym `jarvo skrypt wolania` (wołania funkcji i metod, których nie ma).
 - **Po każdym dodaniu test na działającej instalacji natywnej**, nie tylko pytest: instalacja próbna w osobnym
   katalogu (`JARVO_ROOT=<katalog>` i bootstrap z `JARVO_REF=<commit>` albo `jarvo --korzen <katalog> instaluj` z kodu
   repo), potem `jarvo doctor`,

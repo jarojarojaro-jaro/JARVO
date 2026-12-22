@@ -49,7 +49,7 @@ do mapy w skarbcu. Tekst, który dostaje model, składa `validate.zbudowany_prom
 |---|---|---|
 | `SOUL.md` | sama postać: kim jestem, szefem jest @@WLASCICIEL@@, szefem floty Jarvo, moja marka albo dziedzina, `## Charakter` (zachowania), `## Głos`; bez znaczników | tak, pierwszy |
 | `ZASADY.md` | procedury: `## Zakres` (z jednym zdaniem „Poza zakresem”), `## Zasady pracy` (ostatnia: **Pamięć**, kiedy `memory`), `## Mapa workflowów`, `## Standard jakości`, `## Autonomia`, `## Moja mapa (skrót)` ze znacznikiem `<!-- Jarvo:MAPA -->`, `<!-- Jarvo:PROTOCOL -->`, `## Formaty wyjścia` | tak, po postaci |
-| `MAPA.md` | „<Krótka nazwa> od A do Z”: sekcje tylko z `wiedza/mapa.py SEKCJE`, w tej kolejności; bloki `<!-- Jarvo:RDZEN -->` tylko z tym, co agent musi wiedzieć od razu | tylko bloki RDZEN (u Jarva też zwarte ścieżki oraz rutyny) |
+| `MAPA.md` | „<Krótka nazwa> od A do Z”: sekcje tylko z `rust/jarvo-build/src/mapa.rs SEKCJE`, w tej kolejności; bloki `<!-- Jarvo:RDZEN -->` tylko z tym, co agent musi wiedzieć od razu | tylko bloki RDZEN (u Jarva też zwarte ścieżki oraz rutyny) |
 
 Build skleja `SOUL.md` + `ZASADY.md` w `SOUL.md` profilu Hermesa i wstawia rdzeń mapy w miejsce znacznika; pełne pliki
 (tokeny podstawione) idą do `build/wiedza/tozsamosc/` (Jarvo) i `build/wiedza/tozsamosc/agenci/<agent>/`, z których zasiew
@@ -59,9 +59,9 @@ i protokołem floty (zasady 8, 11, 16 protokołu już są w prompcie). Zasada, k
 jednym zdaniem, bez przykładów i historii (decyzja właściciela 23.11; historia idzie do CHANGELOG i bazy).
 
 Profil bez `ZASADY.md` (dawny układ, już nieużywany we flocie): walidator wymaga sekcji `## Misja` i `## Osobowość` oraz
-znacznika `<!-- Jarvo:PROTOCOL -->`; bez znacznika build się zatrzymuje. Nowy profil zakłada `scripts/new-agent.py`
+znacznika `<!-- Jarvo:PROTOCOL -->`; bez znacznika build się zatrzymuje. Nowy profil zakłada `jarvo skrypt new-agent`
 z szablonów `shared/templates/{SOUL,ZASADY,MAPA}.template.md`, agenta biznesowego jednej firmy
-`scripts/new-agent.py --marka <slug> --title "…"` (wpis z `marka`, SOUL, ZASADY z zasadami zgody, art. 398 PKE, RODO,
+`jarvo skrypt new-agent --marka <slug> --title "…"` (wpis z `marka`, SOUL, ZASADY z zasadami zgody, art. 398 PKE, RODO,
 izolacji marki i pamięci, MAPA z sekcją „Biznesy”, config bez ekranu w rozmowie i cronie, wstrzymana rutyna dnia, evals
 z pytaniem o cudzą markę i odmową bez zgody; [FLEET.md](FLEET.md#agenci-biznesowi)).
 
@@ -89,7 +89,7 @@ Rodzaje skilli agenta:
 - **workflowy główne:** 3–8 najważniejszych procedur dziedziny,
 - **playbooki:** krótsze przepisy na konkretne sytuacje,
 - **skille zewnętrzne:** z katalogu Hermesa [H] i z repozytoriów OSS przypiętych do commitu, przypisane agentom
-  w [`vendor/skills.lock.yaml`](../vendor/skills.lock.yaml); build skanuje każdy (`scripts/skan_skilli.py`, wyjątki
+  w [`vendor/skills.lock.yaml`](../vendor/skills.lock.yaml); build skanuje każdy (`jarvo skrypt skan_skilli`, wyjątki
   w [`vendor/skan-wyjatki.yaml`](../vendor/skan-wyjatki.yaml)) i dokłada go z licencją (`LICENSE-UPSTREAM`) i `.vendored.json`
   (`pomin` przy wpisie agenta = wzorce plików, których nie kopiujemy, np. filmy przykładów),
 - **skille wspólne floty:** własne skille w `shared/skills/` (narzędziowe jak `graf-kodu`, metodyczne jak `hooki`), przypisywane agentom w tym samym locku.
@@ -210,7 +210,7 @@ Mechanizmy techniczne:
 - **Definition of Done agenta:** lista warunków, które musi spełnić każdy wynik (w SOUL i w rubryce sędziego),
 - **rubryka sędziego:** jak Jarvo ocenia wynik tego agenta (skill `sdlc-review` u Jarva: `references/rubric-<agent>.md` generowane z `quality/rubric.md` agenta),
 - **evals:** `evals/<agent>/*.yaml` (szablon: `shared/templates/eval.template.yaml`), czyli scenariusze
-  „zlecenie → oczekiwane zachowanie → kryteria”, uruchamiane przez `scripts/run-evals.py` po zmianie
+  „zlecenie → oczekiwane zachowanie → kryteria”, uruchamiane przez `jarvo skrypt run-evals` po zmianie
   SOUL lub skilli; CI sprawdza tylko ich strukturę (`validate.py`). Każdy plik ma kanarek (znacznik-pułapka), ≥ 2 scenariusze
   w zbiorze odłożonym (pole `zbior` albo skrót id), a runner liczy powtórzenia, prowadzi historię i punkt odniesienia
   (pomiar pętli samodoskonalenia, [RSI.md](RSI.md) §4),
@@ -261,7 +261,7 @@ i koniec (12–17: pełna samokontrola wobec DoD bez osłabiania kontroli (testy
 samodzielne zamknięcie przez `kanban_complete`, odpowiedzialność za kompletność i jakość wyniku, brak wiadomości
 do właściciela w zadaniu z listy, blokada to koniec (odmowa terminala z radą
 „skrypt do pliku i uruchomienie po ścieżce” to instrukcja do wykonania, nie blokada), zgoda A2 przypięta do odcisku
-wersji plików z `scripts/odcisk.py`). Przed zasadami stoi zdanie o dwóch trybach pracy: zasady pracy nad kartą
+wersji plików z `jarvo skrypt odcisk`). Przed zasadami stoi zdanie o dwóch trybach pracy: zasady pracy nad kartą
 dotyczą zadania z listy, a gdy właściciel pisze do agenta wprost (rozmowa z agentem albo `@uchwyt`), agent robi pracę
 i oddaje wynik w rozmowie, bez mowy o liście zadań i statusach. Pełna treść: `shared/protocol/kontrakt-zlecenia.md`.
 
@@ -331,7 +331,7 @@ shared/skills/                         # wspólne skille własne (np. graf-kodu)
 fleet.yaml (wpis agenta)               # kind, handle (+ aliasy), rola (+ en.rola), model_tier, autonomy_max, hq_room, pin_skills, description, oddaj_gdy; opcjonalnie komputer, marka (agent biznesowy)
 ```
 
-Build (`scripts/build.py`) dokłada do kopii profilu: `profile.yaml` (opis z `fleet.yaml` do routingu kanbana),
+Build (`jarvo skrypt build`) dokłada do kopii profilu: `profile.yaml` (opis z `fleet.yaml` do routingu kanbana),
 protokół i kalibrację w SOUL, u Jarva skrót floty (`<!-- Jarvo:ROSTER -->`) i skill `roster`,
 tabelę „komu oddać” z pól `oddaj_gdy` wszędzie, gdzie skill ma `<!-- Jarvo:ODDAJ -->`, pomija skille, którym
 brakuje usługi z `metadata.jarvo.wymaga` (i dopisuje je do SOUL jako niedostępne),
@@ -348,4 +348,4 @@ bez nakładki wstawia słowo „właściciel” we właściwej formie („do wł
 prywatna podaje w `fleet.yaml` sekcję `wlasciciel:` z kluczami `imie`, `marka`, `cel` i opcjonalnie
 `odmiana: {d: …, c: …, n: …, ms: …}`: samo `imie` trafia do każdej formy (imię nieodmienne), a `odmiana` daje formy
 imienia odmiennego (brakująca forma = `imie`). Wartości i lista tokenów: `fleetlib.tokeny_wlasciciela`;
-`scripts/validate.py` zgłasza token właściciela spoza tej listy.
+`jarvo skrypt validate` zgłasza token właściciela spoza tej listy.

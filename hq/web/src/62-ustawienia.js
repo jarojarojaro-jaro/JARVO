@@ -161,7 +161,7 @@ function SekcjaZespol() {
     ${wlasni && html`<${NowyAgent}/>`}`;
 }
 
-// Nowy agent (1.12, GET i POST /app/agenci, jarvo/agenci.py): nazwa, rola i instrukcja (tekst albo plik .md/.txt).
+// Nowy agent (1.12, GET i POST /app/agenci, rust/jarvo-logika-instalacji/src/agenci.rs): nazwa, rola i instrukcja (tekst albo plik .md/.txt).
 // Serwer zapisuje agenta w danych właściciela i zleca wdrożenie floty; stan odświeżany co 10 s, dopóki trwa.
 const AGENT_PUSTY = { nazwa: "", rola: "", instrukcja: "" };
 const trwaWdrozenie = (d) => !!(d && d.wdrozenie && ["czeka", "wdraza"].includes(d.wdrozenie.stan));

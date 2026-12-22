@@ -1,4 +1,4 @@
-//! `scripts/hqbuild.py`: plugin dashboardu Hermesa (Jarvo HQ) budowany bez Pythona.
+//! `jarvo skrypt hqbuild`: plugin dashboardu Hermesa (Jarvo HQ) budowany bez Pythona.
 //!
 //! Skleja `hq/web/src/*.js` w pakiety na żądanie, style w pakiety CSS, kompresuje zasoby gzipem z `mtime=0`
 //! i składa `dist/index.js`, `fleet.json`, stronę logowania panelu w sieci oraz kopiuje pliki wtyczki.

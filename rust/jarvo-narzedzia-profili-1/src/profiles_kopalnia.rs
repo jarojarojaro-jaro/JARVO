@@ -1,4 +1,4 @@
-//! Kopalnia pomysłów (profiles/jarvo/scripts/kopalnia.py): dane bez modelu do porannego briefu z 48 h
+//! Kopalnia pomysłów (jarvo skrypt kopalnia): dane bez modelu do porannego briefu z 48 h
 //! (wiadomości właściciela z state.db, zmienione notatki skarbca, własne skille floty) i wcześniejsze pomysły
 //! z briefów z 30 dni.
 //!

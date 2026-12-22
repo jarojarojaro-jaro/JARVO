@@ -10,8 +10,8 @@
 //!                [--torch-backend <torch_backend>] -r <lock>
 //! ```
 //!
-//! Przed instalacją sprawdzamy sumę locka z manifestem (lock zmieniony bez `scripts/natywne.py generuj` zatrzymuje
-//! instalację). Środowisko uv jak przy Hermesie (jarvo/hermes.py: bez zmiennych UV_* właściciela, UV_PYTHON_DOWNLOADS=
+//! Przed instalacją sprawdzamy sumę locka z manifestem (lock zmieniony bez `jarvo skrypt natywne generuj` zatrzymuje
+//! instalację). Środowisko uv jak przy Hermesie (rust/jarvo-logika-instalacji/src/hermes.rs: bez zmiennych UV_* właściciela, UV_PYTHON_DOWNLOADS=
 //! never, UV_CACHE_DIR w <cache>/uv, UV_LINK_MODE=copy, bo na Windows załadowanych .pyd nie da się nadpisać). Venvu nie
 //! budujemy w katalogu tymczasowym i nie przenosimy (ścieżki w pyvenv.cfg i programach venvu są bezwzględne), więc
 //! gotowość mówi znacznik `.jarvo-venv.json` zapisany na końcu: venv bez znacznika to resztka przerwanej instalacji
@@ -23,7 +23,7 @@
 //! Wpis dla `<stan>/narzedzia.json`: `venv-<nazwa>` = {"wersja": skrót locka, "katalog", "python", "bin", "env"}.
 //! `env` daje procesom floty interpreter venvu (JARVO_TOOLS_PYTHON, JARVO_OCR_PYTHON, CLAUDE_SEO_PYTHON…), a `bin`
 //! (tylko venv narzędzi) dokłada jego programy (yt-dlp, trafilatura) do PATH procesów floty, jak /opt/jarvo/venv/bin
-//! w obrazie. Python venvu narzędzi to też @@PY@@ skilli i shim python3 (jarvo/flota.py, jarvo/bin_floty.py, F12);
+//! w obrazie. Python venvu narzędzi to też @@PY@@ skilli i shim python3 (rust/jarvo-logika-instalacji/src/flota.rs, rust/jarvo-logika-instalacji/src/bin_floty.rs, F12);
 //! @@PY@@ idzie przez stałą ścieżkę `<program>/venvs/narzedzia` (dowiązanie albo junction na katalog z narzedzia.json,
 //! srodowisko.uzgodnij_stale, M5), więc prompty i skille nie zmieniają się z każdym nowym lockiem.
 //!

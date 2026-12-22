@@ -1,4 +1,4 @@
-//! Składa wyniki kart misji w jeden pakiet (profiles/jarvo/scripts/pack.py).
+//! Składa wyniki kart misji w jeden pakiet (jarvo skrypt pack).
 //!
 //! Zbiera `<katalog-misji>/<rola>/out/`, kopiuje do `<out>/pakiet/<rola>/`, zapisuje `MANIFEST.json`
 //! i tworzy `<out>/pakiet.zip`. Logika bez Pythona; wiązanie: `rust/jarvo-py/src/profiles_pack.rs`.
@@ -20,7 +20,7 @@ use jarvo_fundament::skrot::plik_hex;
 use jarvo_fundament::sprawdz_przerwanie;
 use jarvo_fundament::system;
 
-/// Opis modułu z `profiles/jarvo/scripts/pack.py` (treść pomocy CLI).
+/// Opis modułu z `jarvo skrypt pack` (treść pomocy CLI).
 pub const OPIS_MODULU: &str = "\
 Składa wyniki kart misji w jeden pakiet.
 

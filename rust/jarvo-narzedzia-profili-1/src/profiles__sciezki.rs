@@ -2,7 +2,7 @@
 //! oraz sesje zwykłych rozmów panelu z `rozmowy.db`.
 //!
 //! Cron Hermesa uruchamia skrypt rutyny z HERMES_HOME profilu (`<dane>/profiles/jarvo`), więc `<dane>` leży dwa
-//! katalogi wyżej; JARVO_DATA_DIR to `<dane>/jarvo` (jarvo/srodowisko.py, HQ). Zmienne JARVO_*_DIR wygrywają. Bez
+//! katalogi wyżej; JARVO_DATA_DIR to `<dane>/jarvo` (rust/jarvo-logika-instalacji/src/srodowisko.rs, HQ). Zmienne JARVO_*_DIR wygrywają. Bez
 //! HERMES_HOME i bez zmiennych: domyślny katalog instalacji natywnej.
 //!
 //! `sesje_zwyklej_rozmowy`: sesje Hermesa zwykłych rozmów panelu (docs/HQ.md „Zwykła rozmowa”), których brief i

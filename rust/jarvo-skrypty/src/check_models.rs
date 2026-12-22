@@ -1,6 +1,6 @@
 //! Natywne wejście skryptu `check-models.py`: sprawdzenie modeli floty i sędziów evals u dostawcy.
 //!
-//! Logika jest portem `scripts/check-models.py` (wyrocznia 0a30e08f) na `jarvo_build::fleet`
+//! Logika jest portem `jarvo skrypt check-models` (wyrocznia 0a30e08f) na `jarvo_build::fleet`
 //! i `jarvo_fundament::siec`. Moduł wypisuje identyczny stdout i stderr oraz zwraca kod wyjścia.
 
 use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};

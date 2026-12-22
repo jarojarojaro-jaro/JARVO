@@ -1,4 +1,4 @@
-# jarvo-ads: specjalista płatnych reklam (Meta Ads, Google Ads). Tokeny @@...@@ podstawia scripts/build.py.
+# jarvo-ads: specjalista płatnych reklam (Meta Ads, Google Ads). Tokeny @@...@@ podstawia jarvo skrypt build.
 # Agent przygotowuje paczki do publikacji i pracuje na eksportach CSV (docs/ADS.md); bez kluczy do kont reklamowych.
 model:
   provider: "@@PROVIDER@@"

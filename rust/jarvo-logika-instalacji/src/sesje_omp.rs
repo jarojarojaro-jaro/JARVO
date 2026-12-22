@@ -1,7 +1,7 @@
 //! `jarvo sesja <klucz> [stan|terminal|skrzynka|straz|napraw]`: wykonawca sesji omp z wpisu `sesje.json`.
 //!
 //! Cała logika jest w Ruście. Sąsiedzi z pakietu (hq/plugin/omp_sesje.py, czytnik_omp.py, ochrona.py, limity.py,
-//! jarvo/mozg_sesji.py, jarvo/silniki, jarvo/straz_omp.py, jarvo/paczka.py) są wołani przez interfejs zwrotny
+//! rust/jarvo-logika-wiedzy/src/mozg_sesji.rs, jarvo/silniki, rust/jarvo-narzedzia-inne/src/straz_omp.rs, rust/jarvo-logika-instalacji/src/paczka.rs) są wołani przez interfejs zwrotny
 //! `Swiat`, który wiązanie PyO3 podłącza do prawdziwych modułów Pythona.
 
 pub use crate::jedna_tura::{SIGKILL, SIGTERM};

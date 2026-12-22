@@ -217,10 +217,10 @@ Wszystkie źródła bez kluczy. Odmowa źródła = blokada, bez obchodzenia; opi
 |---|---|---|---|---|
 | Kanban Hermesa | tablica zleceń, zadania i samodzielne zamykanie (`kanban_complete`) | MIT (Hermes) | n/d | toolset `kanban` |
 | [Langfuse](https://github.com/langfuse/langfuse) | ślady przebiegów, koszty per agent | MIT (core) | 2026-09 | plugin `langfuse` + sidecar |
-| [promptfoo](https://github.com/promptfoo/promptfoo) | red team floty (`scripts/redteam.sh`, ataki z `security/redteam/`); evals z `evals/` robi `scripts/run-evals.py` | MIT | 2026-09 | CLI w kontenerze (0.123.1, instalowany przy pierwszym użyciu) |
+| [promptfoo](https://github.com/promptfoo/promptfoo) | red team floty (`scripts/redteam.sh`, ataki z `security/redteam/`); evals z `evals/` robi `jarvo skrypt run-evals` | MIT | 2026-09 | CLI w kontenerze (0.123.1, instalowany przy pierwszym użyciu) |
 | [DeepEval](https://github.com/confident-ai/deepeval) | alternatywa dla promptfoo (metryki LLM-sędziego) | Apache-2.0 | 2026-09 | do oceny |
 | `computer_use` Hermesa | patrzenie (`capture`: drzewo dostępności, znaczniki na zrzucie, obraz) i działania na ekranie (klik, pisanie, klawisze, przewijanie, `set_value`) z werdyktem po działaniu | MIT | n/d | toolset `computer_use`; sterownik przez `HERMES_CUA_DRIVER_CMD` = bramka `jarvo-komputer bramka` |
-| Komputer Jarva (`rust/jarvo-komputer/src/sterownik`, `infra/komputer/zasady.py`) | osobna przeglądarka pod kontrolą CDP z wejściem i twardymi zasadami (płatność, wysyłka i publikacja tylko ze zgodą właściciela w karcie, pola kart i kodów dla człowieka), ukrywanie sekretów, dziennik | własny kod (MIT) | n/d | wtyczka `jarvo-komputer`, włącza właściciel: `jarvo komputer on` |
+| Komputer Jarva (`rust/jarvo-komputer/src/sterownik`, `rust/jarvo-logika-komputera/src/infra_zasady.rs`) | osobna przeglądarka pod kontrolą CDP z wejściem i twardymi zasadami (płatność, wysyłka i publikacja tylko ze zgodą właściciela w karcie, pola kart i kodów dla człowieka), ukrywanie sekretów, dziennik | własny kod (MIT) | n/d | wtyczka `jarvo-komputer`, włącza właściciel: `jarvo komputer on` |
 | [cua-driver](https://github.com/trycua/cua) 0.21.0 | sterownik ekranu w Komputerze (AT-SPI, zrzuty, wejście w tle); telemetria i aktualizacje wyłączone, suma SHA-256 w `vendor/zrodla.yaml` | MIT | 2026-10 | binarka w obrazie `jarvo-komputer` |
 | wtyczka `jarvo-komputer` (`komputer/plugin`) | narzędzie `komputer`: `stan` (czy Komputer działa, pauza, kto steruje), `dziennik` (ostatnie działania bez treści), `oddaj` (prośba do właściciela jako pauza z powodem); natywnie strony przez bramkę i wejście z twardymi zasadami: `idz` (navigate), `patrz` (drzewo z numerami), `kroki` (run_steps: do 20 działań, każdy krok oceniony), `czekaj` (wait_for do 30 s); wznowić nie umie | własny kod (MIT) | n/d | wtyczka Hermesa, healthcheck `komputer/plugin/__init__.py stan` (opcjonalny) |
 | [Pandoc](https://github.com/jgm/pandoc) | konwersje dokumentów (MD ↔ DOCX ↔ PDF ↔ HTML), skill `dokumenty` | GPL-2.0 | 2026-09 | CLI |
@@ -408,18 +408,18 @@ w ciągu 12 miesięcy albo świadomy wyjątek), przypięta wersja i healthcheck.
 | Warstwa | Co |
 |---|---|
 | Hermes | wersja przypięta w `vendor/natywne.yaml` (sekcja `hermes`), instalowana własnym menedżerem z Pythonem, Node i ffmpeg |
-| przeglądarki | Google Chrome z systemu (`jarvo/chrome.py`, `browser_exec` i Komputer Jarva przez CDP); Camoufox (Firefox) dla `ostrozna.py` Łowcy i Sherlocka po odmowie strony |
+| przeglądarki | Google Chrome z systemu (`rust/jarvo-logika-instalacji/src/chrome.rs`, `browser_exec` i Komputer Jarva przez CDP); Camoufox (Firefox) dla `ostrozna.py` Łowcy i Sherlocka po odmowie strony |
 | narzędzia Node | `infra/node/package.json` (`lighthouse`, `axe-core`, `playwright-core`, `sharp`, `svgo`, `favicons`, `linkinator`, `html-validate`, `dembrandt`, `inspo-mcp`, `three`) |
 | narzędzia Pythona | venv `narzedzia` z `infra/python/natywne/` (trafilatura, yt-dlp, onnx-asr, misaki + `en_core_web_sm`, phonemizer, camoufox, Playwright) |
 | warsztat 3D | venv `cad` (`build123d` na OpenCascade, lock z sumami sha256) |
 | odczyt ekranu (OCR) | venv `ocr` (Indra OCR) i Tesseract (`vendor/pixi/tesseract/`) |
-| ManimGX | venv instalowany przy pierwszym użyciu (`jarvo/manimgx.py`, `manimgx --jarvo-zainstaluj`) |
+| ManimGX | venv instalowany przy pierwszym użyciu (`rust/jarvo-narzedzia-inne/src/manimgx.rs`, `manimgx --jarvo-zainstaluj`) |
 
 Zasady doboru i przypięć (`make pins` sprawdza piny):
 - o dodaniu wersji decyduje przegląd źródła, nie jej wiek ([SOURCES.md](SOURCES.md#przegląd-przed-dodaniem-każde-źródło-osobno)),
-- każda nowa zależność trafia do `vendor/natywne.yaml` (pliki na pięć platform z sumami sha256 albo jawne `brak`), lock odświeża `scripts/natywne.py generuj`,
+- każda nowa zależność trafia do `vendor/natywne.yaml` (pliki na pięć platform z sumami sha256 albo jawne `brak`), lock odświeża `jarvo skrypt natywne generuj`,
 - przeglądarka agentów (`browser_exec`): Google Chrome z systemu przez CDP z trwałym profilem `<dane>/profiles/<agent>/przegladarka/profil`,
-- ManimGX: instalowany na żądanie przez `manimgx --jarvo-zainstaluj` za zgodą właściciela (`jarvo/manimgx.py`).
+- ManimGX: instalowany na żądanie przez `manimgx --jarvo-zainstaluj` za zgodą właściciela (`rust/jarvo-narzedzia-inne/src/manimgx.rs`).
   Przegląd 2026-10-11 (decyzja właściciela): licencje (kod MIT, koło GPL-3.0-or-later), brak telemetrii i sieci w czasie
   renderu (sprawdzone bez sieci), koła przypięte sha256, wydanie 2026-10-07. Instalacja przez `uv pip install --no-config`:
   bez `[tool.uv]` Hermesa z `/opt/hermes` (jego ograniczenia paczek i okno `exclude-newer`), tylko plik z sumami,
@@ -430,7 +430,7 @@ Zasady doboru i przypięć (`make pins` sprawdza piny):
   tekstur, zablokowane w `cad_model.py`,
 - rozpoznawanie mowy: `/opt/jarvo/bin/jarvo-stt` (Hermes: `HERMES_LOCAL_STT_COMMAND`, `stt.provider: local_command`),
 - głos floty (narzędzie `text_to_speech`): `jarvo-tts --plik` jako
-  komenda TTS Hermesa (`tts.providers.matcha` w `profiles/_host/config.yaml`, `scripts/build.py` wstawia ją każdemu profilowi),
+  komenda TTS Hermesa (`tts.providers.matcha` w `profiles/_host/config.yaml`, `jarvo skrypt build` wstawia ją każdemu profilowi),
   głos `pl-PL-Matcha-Meski`; WAV na Opus (dymek głosowy) zamienia Hermes,
 - lektor angielski: `/opt/jarvo/bin/jarvo-tts` z modelem Paradee w `/opt/jarvo/models/paradee/`; pliki modelu i koło
   spaCy przypięte sumą SHA-256, a build kończy się próbą mowy (`jarvo-tts --sprawdz en-US-Paradee`). misaki bez dodatku `[en]`
@@ -467,8 +467,8 @@ nie pokazuje. Też `trust: full` (bez `readOnlyHint`); `confirm=true` w `act` i 
 
 Instalacja bez Dockera i WSL ([NATYWNIE.md](NATYWNIE.md), etap E2; bootstrap `jarvo/bootstrap/`, domyślny od etapu E13).
 Źródło prawdy: [`vendor/natywne.yaml`](../vendor/natywne.yaml), czyli adres, SHA-256 i rozmiar pliku dla każdej
-platformy albo `brak:` z powodem. Z niego `scripts/natywne.py generuj` robi `vendor/natywne.lock.json`, który czyta
-instalator. Pliki pobiera u źródła [`jarvo/pobieracz.py`](../jarvo/pobieracz.py): sprawdza sumę przed rozpakowaniem
+platformy albo `brak:` z powodem. Z niego `jarvo skrypt natywne generuj` robi `vendor/natywne.lock.json`, który czyta
+instalator. Pliki pobiera u źródła [`rust/jarvo-logika-instalacji/src/pobieracz.rs`](../jarvo/pobieracz.py): sprawdza sumę przed rozpakowaniem
 i rozpakowuje do `<program>/narzedzia/<nazwa>/<wersja>`. Z tego nic nie hostujemy; licencje są w
 [SOURCES.md](SOURCES.md#instalacja-natywna). Dowiązania z archiwów:
 - na macOS i Linuksie zostają dowiązaniami w katalogu narzędzia (np. `lib/libqpdf.so.30` w qpdf), a cel poza nim to błąd;
@@ -496,7 +496,7 @@ natywny ma mniej funkcji.
 | Git for Windows | 2.56.1.windows.2 | tar.bz2 (ucrt64) | tar.bz2 (clangarm64) | brak: git z systemu | brak: git z systemu | instalacja | `git --version`, `ls-remote` po https i Git Bash 5.3 na Windows 11; `GIT_CONFIG_NOSYSTEM=1` |
 | ripgrep | 16.0.0 | zip | x64 w emulacji | tar.gz | tar.gz (musl) | instalacja | PCRE2 10.46 w binarce |
 | jq | 1.8.2 | `jq.exe` | `jq.exe` arm64 | plik | plik | instalacja | atestacja SLSA; kod floty go nie używa |
-| Google Chrome (z systemu, poza manifestem) | stable | Program Files | Program Files | `/Applications` | `.deb` Google | właściciel | Komputer, `browser_exec` (`browser.executable_path`) i piksele: zrzuty, PDF, HyperFrames, Lighthouse, 3D; `jarvo/chrome.py` |
+| Google Chrome (z systemu, poza manifestem) | stable | Program Files | Program Files | `/Applications` | `.deb` Google | właściciel | Komputer, `browser_exec` (`browser.executable_path`) i piksele: zrzuty, PDF, HyperFrames, Lighthouse, 3D; `rust/jarvo-logika-instalacji/src/chrome.rs` |
 | ffmpeg Playwrighta | 1011 | zip | x64 w emulacji | zip | zip | instalacja | LGPL, tylko VP8/WebM, PNG, MJPEG |
 | Camoufox | 159.0-beta.51 | zip | x64 w emulacji | zip | zip, bez grup fontów macOS i Windows | przy użyciu | paczki Windows i macOS mają fonty wszystkich systemów (decyzja właściciela); 1,33–1,35 GB; repo, program i pliki wydania pod nazwą Camoucat |
 | Chrome for Testing (Komputer Jarva) | 158.0.8127.36 | zip | x64 w emulacji | zip | zip | przy użyciu | `jarvo komputer on`; CDP po potoku, ruch przez proxy filtrujące; 134/134 sprawdzeń Komputera na Windows 11 (na 157) |

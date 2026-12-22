@@ -56,7 +56,7 @@ pub const SPRAWDZ: [&str; 6] = [
     "sharp",
     "three",
 ];
-/// Wzór błędów sieci przy `npm ci` (ten sam co `jarvo/hermes.py` SIEC_NPM).
+/// Wzór błędów sieci przy `npm ci` (ten sam co `rust/jarvo-logika-instalacji/src/hermes.rs` SIEC_NPM).
 pub const WZOR_SIEC_NPM: &str = concat!(
     r"\b(EIDLETIMEOUT|ETIMEDOUT|ESOCKETTIMEDOUT|ECONNRESET|ECONNREFUSED|EAI_AGAIN|ENOTFOUND|",
     r"ENETUNREACH|EPIPE)\b|npm error network|socket hang up"

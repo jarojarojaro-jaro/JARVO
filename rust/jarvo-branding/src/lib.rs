@@ -1,6 +1,6 @@
 //! Branding Jarvo w statycznej kopii dashboardu Hermesa (instalacja natywna).
 //!
-//! Odtwarza `branding/patch_dashboard.py <brand> --web <dist> --natywnie` z commita c69cbc2b bez Pythona:
+//! Odtwarza `rust/jarvo-branding/src <brand> --web <dist> --natywnie` z commita c69cbc2b bez Pythona:
 //! podmienia tytuł karty, favicon, logo, markę, powłokę `/jarvo`, polskie tłumaczenie i stronę sesji w kopii
 //! dista, a na końcu zmienia nazwy zmienionych plików JS (cache przeglądarki). Pliki Pythona Hermesa zostają
 //! bez zmian (S12), więc checkout Hermesa jest czysty.
@@ -695,7 +695,7 @@ fn bust_cache(changed: &HashSet<PathBuf>, assets_dir: &Path, index: &Path) -> Re
     Ok(rename.len())
 }
 
-/// `branding/patch_dashboard.py <brand> --web <dist> --natywnie` z c69cbc2b bez Pythona.
+/// `rust/jarvo-branding/src <brand> --web <dist> --natywnie` z c69cbc2b bez Pythona.
 ///
 /// `dist` to kopia frontu dashboardu Hermesa (np. `<program>/web-dist/<skrót>.new`), `brand` katalog brandingu
 /// (powloka.json, powloka.js, i18n/pl.json, favicon.ico, favicon.svg). `app` nie jest potrzebny w ścieżce

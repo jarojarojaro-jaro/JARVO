@@ -5,7 +5,7 @@
 //! modele `model-<nazwa>`, Tesseract) i bieżącą wersję (`<program>/current.json`), a build floty zmienne bramy
 //! (`<root>/build/host/srodowisko.json`, np. HERMES_LOCAL_STT_COMMAND). `srodowisko()` składa z nich słownik:
 //! katalogi Jarva, wszystkie zmienne `env` wpisów narzedzia.json (JARVO_TOOLS_PYTHON, JARVO_OCR_PYTHON,
-//! TESSDATA_PREFIX…), zmienne buildu i Google Chrome z systemu (jarvo/chrome.py: CHROME_PATH,
+//! TESSDATA_PREFIX…), zmienne buildu i Google Chrome z systemu (rust/jarvo-logika-instalacji/src/chrome.rs: CHROME_PATH,
 //! PUPPETEER_EXECUTABLE_PATH, HYPERFRAMES_BROWSER_PATH), a PATH zaczyna od `<program>/bin-floty` i katalogów `bin`
 //! narzędzi. Zmienne ustawiamy tylko w procesach Jarva, nigdy w zmiennych użytkownika: odinstalowanie nie zostawia
 //! śladów, a prywatny Hermes właściciela nie widzi Jarva.
@@ -101,16 +101,16 @@ pub const MODELE: [(&str, &str); 3] = [
 pub const TESSDATA: &str = "tessdata-fast";
 
 /// Stała ścieżka aktywnej wersji kodu (M5): build floty wpisuje ją w prompty i skille (`@@REPO_DIR@@`, `@@PY@@`,
-/// jarvo/flota.py) zamiast katalogów ze skrótem wersji.
+/// rust/jarvo-logika-instalacji/src/flota.rs) zamiast katalogów ze skrótem wersji.
 pub const STALY_KOD: [&str; 2] = ["app", "current"];
 
 /// Stała ścieżka aktywnego venvu narzędzi (M5).
 pub const STALY_VENV: [&str; 2] = ["venvs", "narzedzia"];
 
-/// Znacznik checkoutu Hermesa: commit, dodatki, Python i środowisko (jarvo/hermes.py).
+/// Znacznik checkoutu Hermesa: commit, dodatki, Python i środowisko (rust/jarvo-logika-instalacji/src/hermes.rs).
 pub const ZNACZNIK_HERMESA: &str = ".jarvo-hermes.json";
 
-/// Commit checkoutu Hermesa bez .git (jarvo/hermes.py, jak obraz Hermesa).
+/// Commit checkoutu Hermesa bez .git (rust/jarvo-logika-instalacji/src/hermes.rs, jak obraz Hermesa).
 pub const PLIK_COMMITU_HERMESA: &str = ".hermes_build_sha";
 
 /// Zmienne, po których widać, że polecenie wywołał proces Jarva (agent z terminalem, rutyna, karta kanbana).

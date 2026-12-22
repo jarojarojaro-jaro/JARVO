@@ -1,6 +1,6 @@
 //! Natywne wejście `poczekalnia.py`: poczekalnia skilli floty (lista, zatwierdzenie, odrzucenie).
 //!
-//! Logika z `profiles/jarvo/scripts/poczekalnia.py` (wyrocznia 0a30e08f): odcisk SHA-256 wersji zmiany, skan treści
+//! Logika z `jarvo skrypt poczekalnia` (wyrocznia 0a30e08f): odcisk SHA-256 wersji zmiany, skan treści
 //! przez `jarvo_build::skan::skanuj_tekst`, brama `skills.write_approval` z `config.yaml` i log decyzji w
 //! `<dane>/jarvo/poczekalnia.jsonl`. Zastosowanie zmiany idzie kodem Hermesa w jego Pythonie (`HERMES_SRC`/`HERMES_PY`),
 //! jak w oryginale; natywnie nie odtwarzamy `write_approval` i nie osłabiamy kontroli.
@@ -483,7 +483,7 @@ fn podsumuj_z(dane: &Path, teraz: Option<f64>) -> Result<Value, Blad> {
     Ok(Value::Object(obj))
 }
 
-/// Port `poczekalnia.podsumuj` z `profiles/jarvo/scripts/poczekalnia.py`: wpisy poczekalni skilli i profile
+/// Port `poczekalnia.podsumuj` z `jarvo skrypt poczekalnia`: wpisy poczekalni skilli i profile
 /// z wyłączoną bramą (`skills.write_approval`). Skan treści idzie tym samym `jarvo_build::skan` co `skan_skilli.py`.
 pub fn podsumuj(dane: &std::path::Path) -> Result<serde_json::Value, jarvo_fundament::Blad> {
     podsumuj_z(dane, None)

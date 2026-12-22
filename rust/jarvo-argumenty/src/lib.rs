@@ -2,7 +2,7 @@
 //!
 //! Opis parsera argparse (Python 3.13) jest w `parser.json` (dostarczany przy integracji): drzewo parserów,
 //! grupy akcji, wykluczenia i podpolecenia. Ten moduł odtwarza `parse_known_args`, `error`, `print_help`
-//! i `polecenie_help` z `jarvo/cli.py` (c69cbc2b).
+//! i `polecenie_help` z `rust/jarvo-logika-instalacji/src/cli.rs` (c69cbc2b).
 
 use crate::pomoc::SUPPRESS;
 use std::any::Any;
@@ -1240,7 +1240,7 @@ pub fn parsuj(argv: &[String]) -> Result<WynikParsowania, Blad> {
     }
 }
 
-/// Pomoc całości albo jednego polecenia jak `polecenie_help` z `jarvo/cli.py`.
+/// Pomoc całości albo jednego polecenia jak `polecenie_help` z `rust/jarvo-logika-instalacji/src/cli.rs`.
 pub fn pomoc(temat: Option<&str>) -> Result<WynikPomocy, Blad> {
     let p = parser()?;
     let Some(temat) = temat else {

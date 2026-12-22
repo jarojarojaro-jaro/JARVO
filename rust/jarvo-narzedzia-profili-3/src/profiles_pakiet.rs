@@ -1,6 +1,6 @@
 //! Pakiet do sklepów: metadane, grafiki i zrzuty, które sprawdza potem `sklep_check.py`.
 //!
-//! Logika `profiles/jarvo-mobile/scripts/pakiet.py` bez Pythona. Zależności spoza obszaru
+//! Logika `jarvo skrypt pakiet` bez Pythona. Zależności spoza obszaru
 //! (`aplikacja.py`, `mobile_lib.py`, `urzadzenie.py`) idą przez trait `Zaleznosci` i `Urzadzenie`;
 //! wiązanie PyO3 woła prawdziwe moduły sąsiadów.
 

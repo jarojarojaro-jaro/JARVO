@@ -157,7 +157,7 @@ Notatki `typ: tozsamosc` (frontmatter: `status: aktualna`, `zmieniono` = data zm
 | `jarvo/pamięć jarva` | `profiles/jarvo/memories/MEMORY.md` Hermesa, wpisy jako lista | „Edytuj” = edytor wpisów (PUT /pamiec/memory) |
 | `user/pamięć jarva o tobie` | `profiles/jarvo/memories/USER.md`, wpisy jako lista | „Edytuj” = edytor wpisów (PUT /pamiec/user) |
 
-Pliki tożsamości przygotowuje build (`scripts/build.py tozsamosc_do_skarbca` → `build/wiedza/tozsamosc/`: tokeny @@…@@
+Pliki tożsamości przygotowuje build (`jarvo skrypt build tozsamosc_do_skarbca` → `build/wiedza/tozsamosc/`: tokeny @@…@@
 podstawione, `zrodla.json` z datą ostatniego commitu pliku); `wiedza.py zasiej` bierze katalog `tozsamosc` obok `--repo`
 (albo `--tozsamosc`). Kompilator ich nie pisze ani nie bierze jako kandydatów, lint ich nie zgłasza, a przypomnienie agenta
 nie wstrzykuje mu jego własnej tożsamości (`wiedza.tozsamosc_w_prompcie`: ma ją w prompcie, SOUL, ZASADY, KRYTYCZNE, MEMORY,
@@ -196,9 +196,9 @@ od następnej rozmowy (Hermes czyta pamięć na starcie sesji). Test `tests/test
 ### 2b. Mapa Jarva: jedno źródło, dwie postacie
 
 `profiles/jarvo/MAPA.md` (repo: mechanizmy) i ten sam plik w nakładce (konkret właściciela) mają 11 sekcji `## ` w stałej
-kolejności (`wiedza/mapa.py SEKCJE`). W sekcji: bloki `<!-- Jarvo:RDZEN -->…<!-- /Jarvo:RDZEN -->` (gęste linie do promptu)
+kolejności (`rust/jarvo-build/src/mapa.rs SEKCJE`). W sekcji: bloki `<!-- Jarvo:RDZEN -->…<!-- /Jarvo:RDZEN -->` (gęste linie do promptu)
 i puste znaczniki bloków generowanych `<!-- Jarvo:GEN agenci|skille|arsenal|sciezki|harmonogram -->`.
-- **Rdzeń w prompcie**: `scripts/build.py` podmienia `<!-- Jarvo:MAPA -->` w ZASADY.md Jarva na `fleetlib.rdzen_mapy`
+- **Rdzeń w prompcie**: `jarvo skrypt build` podmienia `<!-- Jarvo:MAPA -->` w ZASADY.md Jarva na `fleetlib.rdzen_mapy`
   (bloki RDZEN repo i nakładki, zwarte ścieżki i harmonogram, bez dat i liczników, ≤ 1200 tok., `mapa.MAX_TOKENOW_RDZENIA`).
   W SOUL, czyli w tierze „stable” promptu Hermesa (`agent/system_prompt.py`: stable → context → volatile; bloki wtyczek
   pamięci stoją w volatile za MEMORY/USER), więc jest częścią wspólnego prefiksu nowych sesji (cache dostawcy). Zespół
@@ -296,7 +296,7 @@ ze skarbca widzi tylko to, co dotyczy tego biznesu. Chodzi o skupienie i trafno�
 przypomnień o projektach marki B), nie o tajność: wszyscy agenci działają jako ten sam użytkownik systemu. Jarvo, operator
 i agenci bez `marka` widzą cały skarbiec jak dotąd, a w przypomnieniu dostają orzeczenia każdej marki (reguły jednej marki, np. wyniki Enigmy w `orzeczenia/marki/enigmalabz`, nie leżą w `wszyscy`, więc nie trafiają do agentów innych marek).
 
-`marka` idzie z `fleet.yaml` przez `build/wiedza/fleet.json` (`scripts/build.py`) do zasiewu, który zapisuje ją w
+`marka` idzie z `fleet.yaml` przez `build/wiedza/fleet.json` (`jarvo skrypt build`) do zasiewu, który zapisuje ją w
 `state/wiedza-agenci.json` (czytają ją wtyczka i kompilacja) i zakłada, gdy ich nie ma, hub marki
 `brands/<marka>/_hub-<marka>.md` (lista notatek marki, link w hubie agenta) i `orzeczenia/marki/<marka>.md`. Brand kit
 (`BRAND.md` z `brand-z-url`) może przyjść później.
@@ -352,9 +352,9 @@ not callable” i nie działały (karta t_8a8a79ab: odmowa Komputera bez dopisku
 
 ### 4c. Sesje omp (Kernel): ten sam mózg w skrzynce i w terminalu sesji
 
-Sesja omp (wpis `sesje.json` z `panel.zaplecze = "omp"`, wykonawca `jarvo/sesje_omp.py`) nie jest profilem Hermesa:
+Sesja omp (wpis `sesje.json` z `panel.zaplecze = "omp"`, wykonawca `rust/jarvo-logika-instalacji/src/sesje_omp.rs`) nie jest profilem Hermesa:
 nie ma haka `prefetch`, a jej baza to własny katalog notatek (Kernel: wiki w repo `~/dev/KERNEL`). Zamiast drugiego
-mechanizmu jest cienka warstwa `jarvo/mozg_sesji.py` nad tym samym silnikiem (`wiedza.py`: `Skarbiec`, `Indeks`,
+mechanizmu jest cienka warstwa `rust/jarvo-logika-wiedzy/src/mozg_sesji.rs` nad tym samym silnikiem (`wiedza.py`: `Skarbiec`, `Indeks`,
 `notatki_przypomnienia`, `graf`, wektory z usługi wektorów instalacji) i tą samą mapą (`mapa.rdzen`, `mapa.notatka`).
 Pola wpisu i obieg: docstring modułu; polecenie `jarvo sesja <klucz> wiedza stan|przypomnij|ocena|indeksuj|tozsamosc`
 (oraz `przed-tura`, `po-turze` dla wtyczki terminalu).
@@ -671,7 +671,7 @@ jako osobna zakładka; nie zastępuje skarbca (nie ma notatek, linków, orzecze�
    `python3 wiedza/wiedza.py`): `zasiej` (katalogi, `SCHEMA.md`, huby folderów i agentów z `build/wiedza/fleet.json`,
    orzeczenia, `fleet/lekcje.md`, docs repo i `--repo` (pliki profili z buildu) do `zrodla/jarvo-repo/`, git init i punkt zapisu), `indeksuj` (FTS5 w `state/wiedza.db`,
    `INDEX.md`, listy w hubach), `szukaj`, `czytaj`, `zapisz`, `orzeczenie`, `lint`, `graf`, `cofnij`, `status`, `ocena`; `wiedza/SCHEMA.md`;
-   `scripts/build.py` pisze `build/wiedza/fleet.json` (skille własne z opisami i materiałami, zewnętrzne z locka, skrypty,
+   `jarvo skrypt build` pisze `build/wiedza/fleet.json` (skille własne z opisami i materiałami, zewnętrzne z locka, skrypty,
    serwery MCP z `config.yaml` z `trust` i narzędziami z `tools.include`, nazwy zmiennych środowiska z `distribution.yaml`
    i `terminal.env_passthrough` bez wartości, narzędzia z `toolbox.yaml`, identyfikatory evals, spis źródeł z
    `vendor/zrodla.yaml`) i `build/wiedza/repo/` (SOUL bez znacznika protokołu, README, CHANGELOG, rubryka, `references/**/*.md`
@@ -800,17 +800,17 @@ Wpisy do [SOURCES.md](SOURCES.md) i [TOOLBOX.md](TOOLBOX.md) dojdą z etapem, w 
 | `wiedza/wiedza.py` | wejście narzędzia skarbca i biblioteka dla Hermesa, korzystają ze wspólnego modułu `jarvo_rdzen` |
 | `rust/jarvo-wiedza`, `rust/jarvo-skarbiec` | zasiew, indeks, szukanie, szkice, kompilacja, orzeczenia, lint, graf, punkty zapisu, pomiar przypomnień `ocena` |
 | `wiedza/SCHEMA.md` | zasady skarbca kopiowane do `knowledge/SCHEMA.md` |
-| `wiedza/mapa.py` | mapa Jarva (§2b): rdzeń do promptu (build, validate) i notatka `jarvo/jak działa jarvo` (zasiew) |
-| `jarvo/mozg_sesji.py`, `tests/test_mozg_sesji.py` | mózg sesji omp (§4c): przypomnienie przed turą w skrzynce, linki od właściciela w rejestrze, tożsamość z rdzeniem mapy, graf Mózgu, `ocena`; `jarvo sesja <klucz> wiedza …` |
+| `rust/jarvo-build/src/mapa.rs` | mapa Jarva (§2b): rdzeń do promptu (build, validate) i notatka `jarvo/jak działa jarvo` (zasiew) |
+| `rust/jarvo-logika-wiedzy/src/mozg_sesji.rs`, `tests/test_mozg_sesji.py` | mózg sesji omp (§4c): przypomnienie przed turą w skrzynce, linki od właściciela w rejestrze, tożsamość z rdzeniem mapy, graf Mózgu, `ocena`; `jarvo sesja <klucz> wiedza …` |
 | `jarvo/omp/mozg_sesji.ts` | wtyczka omp terminalu sesji (§4c): `wiedza przed-tura` → ukryty `<memory-context>`, `wiedza po-turze` w tle; ładuje ją `jarvo sesja <klucz> terminal` dla wpisu z `panel.wiedza` |
-| `scripts/build.py` → `build/wiedza/tozsamosc/` | tożsamość Jarva dla skarbca (§2a): SOUL, ZASADY, KRYTYCZNE, MAPA repo i nakładki, `zrodla.json` |
+| `jarvo skrypt build` → `build/wiedza/tozsamosc/` | tożsamość Jarva dla skarbca (§2a): SOUL, ZASADY, KRYTYCZNE, MAPA repo i nakładki, `zrodla.json` |
 | `tests/test_wiedza_mozg.py` | tożsamość i mapa, lustro pamięci po treści, GET/PUT /pamiec (zgodność z Hermesem), archiwum, przeniesienie, streszczenia, routing kompilatora, obieg end to end |
 | `wiedza/bledy/*.md` | zasiew księgi błędów (§4b): notatki `blad` z błędów floty, `zasiej --bledy` dokłada tylko nowe |
-| `scripts/build.py` → `build/wiedza/fleet.json` | dane do hubów agentów (rola, skille z opisami, skille zewnętrzne, skrypty, serwery MCP, `marka` agenta biznesowego) |
+| `jarvo skrypt build` → `build/wiedza/fleet.json` | dane do hubów agentów (rola, skille z opisami, skille zewnętrzne, skrypty, serwery MCP, `marka` agenta biznesowego) |
 | `scripts/install-fleet.sh` (krok „Skarbiec wiedzy”) | `zasiej` przy każdym wdrożeniu |
 | `tests/test_wiedza.py` | testy skarbca |
 | `wiedza/plugin/plugin.yaml`, `wiedza/plugin/__init__.py` | wtyczka `jarvo-wiedza`: dostawca pamięci (`SkarbiecProvider`), hak kanbana (`karta_zamknieta`), zadanie pomocnicze `jarvo_wiedza` |
-| `scripts/build.py` → `build/plugins/jarvo-wiedza/` i `config.yaml` profili | kopia wtyczki z `wiedza.py`; `memory.provider`, `plugins.enabled`, `auxiliary.jarvo_wiedza.model` i `.timeout` (600 s ciszy dostawcy) w każdym profilu |
+| `jarvo skrypt build` → `build/plugins/jarvo-wiedza/` i `config.yaml` profili | kopia wtyczki z `wiedza.py`; `memory.provider`, `plugins.enabled`, `auxiliary.jarvo_wiedza.model` i `.timeout` (600 s ciszy dostawcy) w każdym profilu |
 | `scripts/install-fleet.sh` (krok „Wtyczka jarvo-wiedza”) | kopia do `<dane>/plugins/jarvo-wiedza`, dowiązanie w `<dane>/profiles/<agent>/plugins/` |
 | `tests/test_wiedza_plugin.py` | testy wtyczki na stubie `agent.memory_provider` |
 | `wiedza/plugin/ksiega_bledow.py`, `tests/test_ksiega_bledow.py` | hak `transform_tool_result` księgi błędów (§4b) i jego testy z zasiewem, lintem i kompilacją szkicu `blad` |

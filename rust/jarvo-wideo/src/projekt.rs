@@ -1,6 +1,6 @@
 //! `projekt.py`: projekt montażu z edytora HQ (Wideograf pracuje na tym samym projekcie co użytkownik).
 //!
-//! Port 1:1 `profiles/jarvo-wideo/scripts/projekt.py` bez Pythona i PyO3. Projekt to `<film>.edycja.json`
+//! Port 1:1 `jarvo skrypt projekt` bez Pythona i PyO3. Projekt to `<film>.edycja.json`
 //! obok filmu; zmiany idą przez `edytor` (oś, walidacja, eksport), `eksport_nle` (przekazanie do NLE),
 //! `wideo_lib` (lektor, render, miejsca), `kolor_math` (auto koloru) i przeglądarkę Node + Playwright
 //! (napisy i typografia rysowane tymi samymi plikami JS co edytor HQ).

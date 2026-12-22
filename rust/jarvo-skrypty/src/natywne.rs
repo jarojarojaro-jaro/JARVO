@@ -1,7 +1,7 @@
 //! Natywne wejście skryptu `natywne.py`: manifest narzędzi instalacji natywnej
 //! (`vendor/natywne.yaml` → `vendor/natywne.lock.json`).
 //!
-//! Port `scripts/natywne.py` (wyrocznia c69cbc2b, zmiany main 0a30e08f): YAML i lock przez
+//! Port `jarvo skrypt natywne` (wyrocznia c69cbc2b, zmiany main 0a30e08f): YAML i lock przez
 //! `jarvo_build::fleet::load_yaml`, JSON `jarvo_fundament::json`, wzorce `regex`.
 //! Moduł wypisuje identyczny stdout i stderr oraz zwraca kod wyjścia.
 

@@ -16,7 +16,7 @@
 // wtedy /api/ tylko z nim: lider czyta ten sam strumień przez fetch (ZrodloFetch, ten sam interfejs); jego koniec
 // albo błąd sieci to readyState 2 i to samo ponowienie z ?od= co po zamkniętym EventSource.
 
-// skrót paczki tej karty: rdzeń app-rdzen-<12 hex>.js (scripts/hqbuild.py, jak WERSJA w plugin_api._wersja_paczki).
+// skrót paczki tej karty: rdzeń app-rdzen-<12 hex>.js (jarvo skrypt hqbuild, jak WERSJA w plugin_api._wersja_paczki).
 // 20.11 wzorzec znał tylko dawne app-<hex>.js: wersja była pusta („Wersja Jarva” = „—”, bez paska „Nowa wersja”)
 const WERSJA_PAKIETU = (() => {
   try {

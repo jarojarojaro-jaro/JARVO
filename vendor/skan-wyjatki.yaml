@@ -1,4 +1,4 @@
-# Znane fałszywe alarmy skanu skilli zewnętrznych (scripts/skan_skilli.py, uruchamia go scripts/build.py).
+# Znane fałszywe alarmy skanu skilli zewnętrznych (jarvo skrypt skan_skilli, uruchamia go jarvo skrypt build).
 #
 # Ustalenie high/critical bez wyjątku zatrzymuje build. Każdy wyjątek ktoś przeczytał w kontekście i opisał w `powod`.
 # Wyjątek jest przypięty do źródła i commitu z locka (`rev`, prefiks SHA): po zmianie `rev` ustalenie wraca jako błąd,

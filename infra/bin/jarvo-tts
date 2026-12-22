@@ -25,10 +25,10 @@ Angielski: tekst → fonemy (misaki, ten sam G2P co Kokoro, na którym uczono mo
 espeak-ng) → tokeny → jeden graf ONNX → fala 24 kHz. Logika jak w paradee/tts.py (github.com/sahilmahendrakar/paradee).
 
 Modele: $JARVO_TTS_MODEL_DIR (Paradee) i $JARVO_TTS_MATCHA_DIR (Matcha: meski/, damski/, LICENSE, ATTRIBUTION.md).
-Domyślnie leżą w `<dane>/jarvo/models/paradee` i `<dane>/jarvo/models/matcha-pl` (układ natywny z jarvo/sciezki.py).
+Domyślnie leżą w `<dane>/jarvo/models/paradee` i `<dane>/jarvo/models/matcha-pl` (układ natywny z rust/jarvo-fundament/src/sciezki.rs).
 Instalator pobiera je z manifestu (vendor/natywne.yaml, modele.matcha-pl i modele.paradee: rewizja i sha256
-każdego pliku) do `<dane>/jarvo/models`, a jarvo/srodowisko.py ustawia obie zmienne. Program floty
-`<program>/bin-floty/jarvo-tts(.exe)` uruchamia ten skrypt Pythonem venvu narzędzi (jarvo/programy_floty.py).
+każdego pliku) do `<dane>/jarvo/models`, a rust/jarvo-logika-instalacji/src/srodowisko.rs ustawia obie zmienne. Program floty
+`<program>/bin-floty/jarvo-tts(.exe)` uruchamia ten skrypt Pythonem venvu narzędzi (rust/jarvo-logika-instalacji/src/programy_floty.rs).
 """
 
 from __future__ import annotations

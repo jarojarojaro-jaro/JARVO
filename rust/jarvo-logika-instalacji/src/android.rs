@@ -1,7 +1,7 @@
 //! Telefon testowy Twórcy aplikacji: `jarvo android status|on|off|ekran` (docs/NATYWNIE.md: N12, U04, U05, E13, F08).
 //!
 //! Logika bez Pythona: adb z platform-tools, zgoda na licencję, stan w `<stan>/android.json`, ślady plików adb w
-//! dzienniku zmian hosta, przywracanie ustawień telefonu przez `profiles/jarvo-mobile/scripts/urzadzenie.py`.
+//! dzienniku zmian hosta, przywracanie ustawień telefonu przez `jarvo skrypt urzadzenie`.
 //! Wiązanie PyO3 jest w `rust/jarvo-py/src/android.rs`; sąsiedzi z Pythona idą przez `Sasiad` i `UrzadzenieFloty`.
 
 use crate::tesseract::ustaw_zmienna;
@@ -154,7 +154,7 @@ pub enum BladOkna<E> {
     Inny(E),
 }
 
-/// Operacje na module `profiles/jarvo-mobile/scripts/urzadzenie.py` aktywnej wersji Jarva.
+/// Operacje na module `jarvo skrypt urzadzenie` aktywnej wersji Jarva.
 pub trait UrzadzenieFloty<E> {
     /// `_znany(wpis)`.
     fn znany(&mut self, wpis: &Value) -> Result<bool, E>;
@@ -1202,7 +1202,7 @@ pub fn _android_wersja<S: Sasiad>(
     Ok(linie.last().map(|s| (*s).to_owned()))
 }
 
-/// `profiles/jarvo-mobile/scripts/urzadzenie.py` aktywnej wersji Jarva albo None.
+/// `jarvo skrypt urzadzenie` aktywnej wersji Jarva albo None.
 pub fn _urzadzenie_floty<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<Option<S::Urzadzenie>, S::Blad> {
     s.urzadzenie_floty(u)
 }

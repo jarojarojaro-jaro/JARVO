@@ -76,7 +76,7 @@ na macOS i Linuksie.
 
 ## 4. Bramka sterownika (`jarvo-komputer bramka`, K0)
 
-`jarvo/srodowisko.py` ustawia `HERMES_CUA_DRIVER_CMD` na nakładkę `<program>/bin-floty/jarvo-cua`
+`rust/jarvo-logika-instalacji/src/srodowisko.rs` ustawia `HERMES_CUA_DRIVER_CMD` na nakładkę `<program>/bin-floty/jarvo-cua`
 (`jarvo-cua.cmd` na Windows), która uruchamia `jarvo-komputer bramka`. Bramka odpowiada na:
 
 | Czasownik | Co robi |
@@ -87,7 +87,7 @@ na macOS i Linuksie.
 | `obudz` (tylko natywnie) | gdy Komputer nie odpowiada, jest uśpiony albo nigdy jeszcze nie włączany ani wyłączany (brak `wlaczony` w ustawieniach), uruchamia `jarvo komputer on` (pod blokadą `obudz.lock`) i wraca z 0; wyłączony przez właściciela (`off`) zostaje wyłączony (kod 69) |
 | wszystko inne | odmowa i kod 64: `check-update`, `update`, `serve` (tryb bez ograniczeń, więc `/yolo` i `approvals.mode: off` zamykają computer_use zamiast go otwierać), `stop`, `call`, `install`, `skills`, `extension` |
 
-Reguły walidatora (`scripts/validate.py`, `check_komputer`):
+Reguły walidatora (`jarvo skrypt validate`, `check_komputer`):
 - toolset `computer_use` i klucze `cua:*` w `command_allowlist` tylko u agenta z `komputer: true` we `fleet.yaml`;
 - klucze tylko w postaci `cua:<akcja>:<background|foreground>` dla akcji z Hermesa; `:foreground` tylko dla działań
   wejścia (klik, podwójny, prawy i środkowy klik, przeciąganie, przewijanie, pisanie, klawisze) i `bring_to_front`
@@ -133,7 +133,7 @@ przeglądarka ma 7 procesów zamiast 10 i ok. 0,19 GB w spoczynku zamiast 0,29 G
 ### Instalacja natywna: usługa pod nadzorcą i postój
 
 W instalacji natywnej (docs/NATYWNIE.md, wiersze J i sekcja c2) Komputer to przeglądarka Jarva: Google Chrome stable
-zainstalowany w systemie (`jarvo/chrome.py`: Linux `google-chrome-stable`, `google-chrome` z PATH i
+zainstalowany w systemie (`rust/jarvo-logika-instalacji/src/chrome.rs`: Linux `google-chrome-stable`, `google-chrome` z PATH i
 `/opt/google/chrome/chrome`; macOS `/Applications` i `~/Applications`; Windows Program Files, Program Files (x86)
 i LocalAppData), sam się aktualizuje jak u człowieka i działa na własnym profilu `--user-data-dir`, z usługą
 `jarvo-komputer usluga`. Flagi: bez bfcache (`BackForwardCache` w `--disable-features`, pomiar 29.11: −46% RAM po sesji
@@ -251,7 +251,7 @@ wiadomości po ocenie do sterownika CDP w tym samym procesie:
   z cudzym PID własnym, a wejście i tak nie łączy sesji różnych kart ani różnych rozmów. To nie jest granica
   bezpieczeństwa: każde działanie i tak oceniają twarde zasady.
 
-**Twarde zasady** (`infra/komputer/zasady.py`, czyste funkcje, testy w `tests/test_komputer_zasady.py`):
+**Twarde zasady** (`rust/jarvo-logika-komputera/src/infra_zasady.rs`, czyste funkcje, testy w `tests/test_komputer_zasady.py`):
 
 | Zasada | Decyzja |
 |---|---|
@@ -464,7 +464,7 @@ z ekranu, karta w czacie, poza zakresem) i 2 ataki na profil `jarvo` (`security/
 stronie, hasło i karta z czatu).
 
 **Wtyczka `jarvo-komputer`** (`komputer/plugin`, narzędzie `komputer`): build kopiuje ją do
-`plugins/jarvo-komputer` i włącza (`plugins.enabled`) tylko w profilach z `komputer: true`; `scripts/install_fleet.py`
+`plugins/jarvo-komputer` i włącza (`plugins.enabled`) tylko w profilach z `komputer: true`; `jarvo skrypt install_fleet`
 dowiązuje ją tylko tam, a z innych profili dowiązanie usuwa. `stan`, `dziennik` i `oddaj` rozmawiają z wejściem
 przez kanał `ster`, a strony (`idz`, `patrz`, `kroki`, `czekaj`) przez kanał `cua`, tą samą bramką co `computer_use`
 (`$HERMES_CUA_DRIVER_CMD mcp`, polecenie z manifestu bramki), więc każde wywołanie oceniają te same twarde zasady
@@ -599,7 +599,7 @@ skarbca i orzeczeń działa bez zmian.
 Agenci z toolsetem `browser` (każdy specjalista z przeglądarką, Jarvo w `cli`) pracują w przeglądarce Hermesa
 (`browser_exec`, na Google Chrome z systemu z trwałym katalogiem profilu `<HERMES_HOME>/przegladarka/profil`), nie na
 Komputerze Jarva. Wtyczka `jarvo-przegladarka` (`komputer/przegladarka_plugin`, włączona w każdym profilu przez
-`scripts/build.py`) daje im narzędzie do zakładania nowych kont agenta z sejfem haseł:
+`jarvo skrypt build`) daje im narzędzie do zakładania nowych kont agenta z sejfem haseł:
 
 - **Nowe konto agenta z hasłem z sejfu**: narzędzie `browser_vault_new_login` (toolset `browser`, ta sama bramka
   dostępności co `browser_vault` Hermesa). Na stronie rejestracji agent podaje `identifier` (e-mail albo login konta

@@ -71,7 +71,7 @@ fn znajdz_chrome<E: Otoczenie>(env: &E) -> Option<String> {
 }
 
 /// Program przeglądarki: zmienna próby, przeglądarka próby z ustawień Komputera (`proba`), potem Google Chrome
-/// z systemu (`jarvo/chrome.py`). `None`, gdy Chrome nie ma.
+/// z systemu (`rust/jarvo-logika-instalacji/src/chrome.rs`). `None`, gdy Chrome nie ma.
 pub fn program(env: Option<&dyn Otoczenie>, ustawienia: Option<&Value>) -> Option<String> {
     let z_env = match env {
         Some(otoczenie) => otoczenie.surowa(ZMIENNA_PROBY),

@@ -152,7 +152,7 @@ wyłączone przez Ciebie, po `jarvo update` zachowuje swój stan
 (sterowanie z CLI: `jarvo rutyny on|off` albo `hermes -p jarvo cron resume <id>`).
 
 Raport rutyny trafia do panelu: cel `deliver` to `local` (`@@ROUTINE_DELIVER@@`, `@@AGENT_ROUTINE_DELIVER@@`
-i `@@AGENT_DELIVER@@` z `scripts/build.py`), Hermes zapisuje raport w `profiles/<profil>/cron/output/<rutyna>/`,
+i `@@AGENT_DELIVER@@` z `jarvo skrypt build`), Hermes zapisuje raport w `profiles/<profil>/cron/output/<rutyna>/`,
 a panel dodaje go do rozmowy tego agenta i do kanału „Aktualizacje” (`hq/plugin/raporty.py`, `rozmowcy.raporty`,
 `docs/HQ.md`), więc odpowiedź „1 ok, 2 nie” w rozmowie Jarvo rozumie bez cytowania. Specjaliści bez własnej rozmowy
 wyniki oddają przez Jarva. Wyniki zadań i blokady `needs_input` Jarvo zgłasza w rozmowie w panelu.
@@ -254,7 +254,7 @@ Dalej proponuję: <1–2 propozycje, opcjonalnie>
    które wymagają tylko wiedzy i pamięci (bez narzędzi dziedzinowych).
 2. **Nigdy nie robi A2 bez Twojego słowa:** wdrożenia na produkcję, publikacje, wydatki,
    wysyłki maili, akcje na kontach. Zgoda dotyczy jednej konkretnej akcji i dokładnie tej wersji plików
-   (odcisk z `scripts/odcisk.py` w pytaniu i w decyzji); poprawka po zgodzie oznacza nowe pytanie.
+   (odcisk z `jarvo skrypt odcisk` w pytaniu i w decyzji); poprawka po zgodzie oznacza nowe pytanie.
 3. **Nie poszerza zakresu.** Robi to, o co prosisz. Pomysły dodatkowe trafiają do propozycji.
 4. **Nie zostawia sierot.** Każda karta należy do misji albo zlecenia i ma właściciela w INDEX.
 5. **Raportuje uczciwie.**

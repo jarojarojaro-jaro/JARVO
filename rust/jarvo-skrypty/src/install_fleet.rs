@@ -1,7 +1,7 @@
 //! Natywne wejście skryptu `install_fleet.py`: instalacja albo aktualizacja floty Jarva z buildu.
 //!
 //! CLI (argparse 3.13) jest tutaj; cała logika instalacji jest w `jarvo_install_fleet::wykonaj`.
-//! Moduł wypisuje identyczny stdout, stderr i kod wyjścia jak `scripts/install_fleet.py`.
+//! Moduł wypisuje identyczny stdout, stderr i kod wyjścia jak `jarvo skrypt install_fleet`.
 
 pub(crate) use jarvo_fundament::wspolne::{zrealizuj};
 use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
@@ -168,7 +168,7 @@ pub(crate) fn env_procesu() -> Vec<(String, String)> {
         .collect()
 }
 
-/// Katalog kodu Jarva (odpowiednik `SKRYPTY.parent` z `scripts/install_fleet.py`): `JARVO_REPO`, obok binarki
+/// Katalog kodu Jarva (odpowiednik `SKRYPTY.parent` z `jarvo skrypt install_fleet`): `JARVO_REPO`, obok binarki
 /// albo w bieżącym katalogu.
 pub(crate) fn katalog_repo() -> PathBuf {
     let mut korzenie: Vec<PathBuf> = Vec::new();

@@ -1,6 +1,6 @@
 //! Natywne wejście `zgodnosc.py`: profil zgodności aplikacji → wymagania sklepów i konfiguracja szablonu.
 //!
-//! Logika i teksty pochodzą z `profiles/jarvo-mobile/scripts/zgodnosc.py` (wyrocznia 0a30e08f).
+//! Logika i teksty pochodzą z `jarvo skrypt zgodnosc` (wyrocznia 0a30e08f).
 //! Argumenty parsuje `jarvo_argumenty::parsuj_skrypt`, YAML `jarvo_build::yaml`, zapis plików
 //! `jarvo_narzedzia::profiles_mobile_lib`. Moduł wypisuje identyczne stdout/stderr i kod wyjścia.
 

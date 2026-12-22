@@ -1,6 +1,6 @@
-//! Mózg sesji omp: ten sam obieg wiedzy co u Jarva (docs/WIEDZA.md), podłączony do skrzynki sesji (jarvo/sesje_omp.py).
+//! Mózg sesji omp: ten sam obieg wiedzy co u Jarva (docs/WIEDZA.md), podłączony do skrzynki sesji (rust/jarvo-logika-instalacji/src/sesje_omp.rs).
 //!
-//! Silnik wiedzy (`wiedza/wiedza.py`: indeks FTS5, wektory, przypomnienie, graf, ocena) i mapa (`wiedza/mapa.py`:
+//! Silnik wiedzy (`wiedza/wiedza.py`: indeks FTS5, wektory, przypomnienie, graf, ocena) i mapa (`rust/jarvo-build/src/mapa.rs`:
 //! rdzeń mapy, notatka, arsenał) zostają w Pythonie do czasu przeniesienia tych modułów: rdzeń rozmawia z nimi przez
 //! cechę `Wiedza`, wiązanie `jarvo-py` woła prawdziwe moduły Pythona, a testy rdzenia podstawiają atrapę. Cała logika
 //! tej warstwy (konfiguracja wpisu, wiersze rejestru, linki od właściciela, blok przypomnienia, dziennik, pomiar,
@@ -124,7 +124,7 @@ pub struct OpcjePrzypomnienia<'a> {
     pub wektory_stan: Option<&'a Path>,
 }
 
-/// Silnik wiedzy i mapy, po którym chodzi ta warstwa. W Pythonie to `wiedza/wiedza.py` i `wiedza/mapa.py`; w testach
+/// Silnik wiedzy i mapy, po którym chodzi ta warstwa. W Pythonie to `wiedza/wiedza.py` i `rust/jarvo-build/src/mapa.rs`; w testach
 /// rdzenia atrapa na plikach tymczasowych.
 pub trait Wiedza {
     type Blad: From<Blad>;

@@ -1,6 +1,6 @@
 //! Natywne wejście skryptu `evals-wyniki.py`: trend, punkt odniesienia i porównanie dwóch przebiegów.
 //!
-//! Port 1:1 `scripts/evals-wyniki.py` na `crate::evalslib`, `jarvo_build::fleet`, `jarvo_argumenty::parsuj_skrypt`
+//! Port 1:1 `jarvo skrypt evals-wyniki` na `crate::evalslib`, `jarvo_build::fleet`, `jarvo_argumenty::parsuj_skrypt`
 //! i fundament. `prog` to `evals-wyniki.py`; argumenty bez nazwy programu.
 
 use std::ffi::OsStr;

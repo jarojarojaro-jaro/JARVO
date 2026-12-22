@@ -24,7 +24,7 @@ agentów z pulpitem to mniej odmów „pulpit zajęty”.
 ```
  Hermes (profil z pulpit: true)
    └─ wtyczka jarvo-pulpit (pulpit/plugin/__init__.py): narzędzie `pulpit`, zamek pulpitu, zrzut jako obraz
-        └─ silnik (pulpit/plugin/silnik.py, /usr/bin/python3: PyGObject z AT-SPI, Wnck, Gdk + Pillow)
+        └─ silnik (rust/jarvo-pulpit/src, /usr/bin/python3: PyGObject z AT-SPI, Wnck, Gdk + Pillow)
              ├─ zrzut: Gdk (okno główne X11) → 1280×720 JPEG z numerami elementów
              ├─ elementy: AT-SPI aktywnego okna i jego otwartych menu (do 60, najwyżej 200; ok. 2,5 s na przejście)
              ├─ wejście: XTEST (libX11, libXtst przez ctypes), polskie znaki przez chwilowo przypisany wolny klawisz
@@ -62,14 +62,14 @@ agentów z pulpitem to mniej odmów „pulpit zajęty”.
 Programy `uruchom`: gimp, calc, writer, impress, draw, libreoffice, mousepad, thunar, ristretto, parole, firefox
 (też jako `przegladarka`, np. edytor HQ), kdenlive i inkscape. Kdenlive 26.08.3 i Inkscape 1.4.4 to AppImage
 z [`vendor/natywne.yaml`](../vendor/natywne.yaml) (`kiedy: przy-uzyciu`, sha256): pierwsze `uruchom` pobiera plik
-przez `jarvo/przy_uzyciu.py`, potem są też w PATH procesów floty. Opcji programów w `argumenty` nie ma (tylko pliki
+przez `rust/jarvo-logika-instalacji/src/przy_uzyciu.rs`, potem są też w PATH procesów floty. Opcji programów w `argumenty` nie ma (tylko pliki
 i adresy).
 
 ## Twarde zasady
 
 Silnik sprawdza je przed działaniem; odmowa nic nie robi.
 - Płatność: kliknięcie przycisku albo linku płatności (cel i przodkowie, wzorce z
-  [`infra/komputer/zasady.py`](../infra/komputer/zasady.py), `KATEGORIE = ("platnosc",)`), Enter w takim polu,
+  [`rust/jarvo-logika-komputera/src/infra_zasady.rs`](../infra/komputer/zasady.py), `KATEGORIE = ("platnosc",)`), Enter w takim polu,
   pisanie w pole karty, CVV, BLIK albo numeru karty (Luhn) wymagają przejścia do Komputera Jarva.
   Pulpit nie potwierdza sprzedawcy ani kwoty zamówienia. Klucz albo token w tekście: zawsze odmowa.
 - Bez terminali, okna uruchamiania poleceń (xfrun4, appfinder) i menedżera zadań: polecenia idą przez `terminal`
@@ -86,7 +86,7 @@ Silnik sprawdza je przed działaniem; odmowa nic nie robi.
 
 ## Instalacja
 
-- Build ([`scripts/build.py`](../scripts/build.py), tylko układ natywny na Linuksie) kopiuje `pulpit/plugin` do
+- Build ([`jarvo skrypt build`](../scripts/build.py), tylko układ natywny na Linuksie) kopiuje `pulpit/plugin` do
   `plugins/jarvo-pulpit` razem z `zasady.py`, włącza wtyczkę i dokłada toolset `pulpit` na
   platformach rozmowy i zadań (bez cron) w profilach z `pulpit: true`; `validate.py` nie pozwala wpisać toolsetu
   ręcznie. `install_fleet.py` dowiązuje wtyczkę w tych profilach.

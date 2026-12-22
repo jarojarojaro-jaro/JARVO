@@ -1,5 +1,5 @@
 //! Wspólne narzędzia Twórcy aplikacji: grzeczne HTTP (uczciwy User-Agent, robots.txt, pauza na host, pamięć
-//! odpowiedzi), daty, wynik kontroli i zapis raportów (profiles/jarvo-mobile/scripts/mobile_lib.py).
+//! odpowiedzi), daty, wynik kontroli i zapis raportów (jarvo skrypt mobile_lib).
 
 use crate::profiles_seo_check::ISO_8859_2;
 use jarvo_fundament::wspolne::{WIN_1250, WIN_1252};

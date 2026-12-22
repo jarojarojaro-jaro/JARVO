@@ -1,4 +1,4 @@
-//! Natywne wejście `profiles/jarvo-web/scripts/security_check.py` (wyrocznia c69cbc2b, zmiany do main 0a30e08f).
+//! Natywne wejście `jarvo skrypt security_check` (wyrocznia c69cbc2b, zmiany do main 0a30e08f).
 //!
 //! Wszystkie tryby (`repo`, `naglowki`, `url` z `--zgoda-wlasciciela` i bez, `atak`) są przeniesione 1:1 z
 //! wyroczni, z tymi samymi bramkami zgody i adresu, limitami żądań, odstępem i treścią wyniku.

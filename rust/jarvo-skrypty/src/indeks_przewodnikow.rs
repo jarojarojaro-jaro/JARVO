@@ -1,6 +1,6 @@
 //! Natywne wejście skryptu `indeks_przewodnikow.py`: INDEX.tsv przewodników Modern Web Guidance.
 //!
-//! Port `scripts/indeks_przewodnikow.py` (wyrocznia 0a30e08f): lock z `jarvo_build::fleet`, pliki
+//! Port `jarvo skrypt indeks_przewodnikow` (wyrocznia 0a30e08f): lock z `jarvo_build::fleet`, pliki
 //! i git przez `std::process`, wzorce `regex`. Moduł wypisuje identyczny stdout i stderr oraz zwraca kod wyjścia.
 
 use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};

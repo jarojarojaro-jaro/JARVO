@@ -1,4 +1,4 @@
-//! `scripts/skan_skilli.py`: skan skilli zewnętrznych przed wpięciem do profili, wyjątki przypięte do commitu
+//! `jarvo skrypt skan_skilli`: skan skilli zewnętrznych przed wpięciem do profili, wyjątki przypięte do commitu
 //! źródła i pamięć skanu w cache. Skaner Hermesa (`tools/skills_guard.py`) działa jako proces w środowisku
 //! Hermesa (jak w oryginale), bez PyO3.
 

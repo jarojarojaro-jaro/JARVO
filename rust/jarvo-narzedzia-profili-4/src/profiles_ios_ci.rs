@@ -1,6 +1,6 @@
 //! Testy i zrzuty aplikacji w symulatorze iOS na GitHub Actions (runner macos-26).
 //!
-//! Logika modułu `profiles/jarvo-mobile/scripts/ios_ci.py` bez Pythona: przygotowanie workflow w repo aplikacji,
+//! Logika modułu `jarvo skrypt ios_ci` bez Pythona: przygotowanie workflow w repo aplikacji,
 //! wypchnięcie kodu na gałąź `jarvo/ci`, uruchomienie przebiegu i pobranie artefaktu, ocena zrzutów w formacie
 //! warstw bramki oraz polecenie CLI. Token GitHub idzie do gita przez zmienne środowiska (`GIT_CONFIG_*`), nigdy
 //! w argumentach polecenia. Czekanie i procesy są przerywalne sygnałem Pythona przez parametr `przerwanie`.

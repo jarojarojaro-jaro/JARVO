@@ -1,6 +1,6 @@
-//! Natywne wejście silnika pulpitu `pulpit/plugin/silnik.py` (wtyczka `jarvo-pulpit`) jako `jarvo skrypt silnik`.
+//! Natywne wejście silnika pulpitu `rust/jarvo-pulpit/src` (wtyczka `jarvo-pulpit`) jako `jarvo skrypt silnik`.
 //!
-//! Wyrocznia: `pulpit/plugin/silnik.py` z commita `c69cbc2b` (bez zmian do main `0a30e08f`). Protokół to JSON Lines:
+//! Wyrocznia: `rust/jarvo-pulpit/src` z commita `c69cbc2b` (bez zmian do main `0a30e08f`). Protokół to JSON Lines:
 //! wiersz gotowości, potem polecenia `{"id": ..., "argumenty": {...}}` i odpowiedzi z `id` na stdout.
 //!
 //! X11/XTEST, Gdk, Wnck i AT-SPI wołane przez `dlopen` (libc) bez nowych zależności Cargo. Obraz odtwarza Pillow

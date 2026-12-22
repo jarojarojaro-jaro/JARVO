@@ -1,7 +1,7 @@
 //! Telefony właściciela dla floty przez serwer MCP PHONEUSE: `jarvo telefon on|off|status|przydziel|zabierz|spis`
 //! (docs/MOBILE.md „Telefon przez PHONEUSE”).
 //!
-//! Logika `jarvo/telefon.py` bez Pythona: stan `<stan>/telefon.json`, wpis `mcp_servers.phone` w profilach
+//! Logika `rust/jarvo-logika-instalacji/src/telefon.rs` bez Pythona: stan `<stan>/telefon.json`, wpis `mcp_servers.phone` w profilach
 //! (YAML czytany i pisany Pythonem Hermesa z kodu aktywnej wersji Jarva), sprawdzenie serwera i SDK, restart bramy
 //! bez kart w toku i spis telefonów z pomiaru adb. Zależności spoza modułu (android, flota, nadzorca, przy_uzyciu,
 //! stan, hq/plugin/prace.py, czas i wypisywanie) idą przez trait `Operacje`, żeby logika działała też bez Pythona.
@@ -484,27 +484,6 @@ pub fn klucze_profili<E: BladOperacji>(
 fn lista_repr(argv: &[String]) -> String {
     let elementy: Vec<String> = argv.iter().map(|a| system::repr_napisu(a)).collect();
     format!("[{}]", elementy.join(", "))
-}
-
-fn uruchom_proces<E: BladOperacji>(
-    argv: &[String],
-    cwd: Option<&Path>,
-    env: Option<&[(String, String)]>,
-    limit: Duration,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<io::Result<Option<Output>>, E> {
-    let mut cmd = Command::new(&argv[0]);
-    cmd.args(&argv[1..]);
-    if let Some(cwd) = cwd {
-        cmd.current_dir(cwd);
-    }
-    if let Some(env) = env {
-        cmd.env_clear();
-        cmd.envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
-    }
-    cmd.stdin(Stdio::null());
-    let mut sprawdz = || sprawdz_przerwanie(przerwanie).map_err(E::from);
-    proces::wynik(&mut cmd, limit, false, None, &mut sprawdz, &mut proces::spij::<E>)
 }
 
 /// (wersja mcp, błąd): import MCP SDK 2.x tym Pythonem (-I: bez zmiennych i katalogu bieżącego).

@@ -2,7 +2,7 @@
 //!
 //! CLI (argparse 3.13, opis surowy) jest tutaj; budowa pluginu jest w `jarvo_build::hqbuild::build_plugin`,
 //! a wczytanie floty w `jarvo_build::fleet::load_fleet`. Moduł wypisuje identyczny stdout, stderr i kod
-//! wyjścia jak `scripts/hqbuild.py`.
+//! wyjścia jak `jarvo skrypt hqbuild`.
 
 use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
 use crate::install_fleet::{env_procesu, katalog_repo, wypisz_traceback};

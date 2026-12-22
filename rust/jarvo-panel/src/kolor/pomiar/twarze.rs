@@ -1,4 +1,4 @@
-//! Natywny detektor twarzy YuNet (ONNX Runtime) z `profiles/jarvo-wideo/scripts/twarze.py` i `kolor.py`:
+//! Natywny detektor twarzy YuNet (ONNX Runtime) z `jarvo skrypt twarze` i `kolor.py`:
 //! klatki 0…1 na ramki twarzy 0…1 do pomiaru skóry. Biblioteka ONNX Runtime jest ładowana dynamicznie
 //! z venvów Jarva z manifestu, bez Pythona i bez pobierania bibliotek.
 

@@ -46,7 +46,7 @@ Każdy agent ma we `fleet.yaml` pole `handle`: uchwyt `@…`, którym właścici
 (`@web popraw stopkę`, [HQ.md §2d](HQ.md#2d-rozmowy-magazyn-czytnik-wzmianki-kontekst)). Uchwyt to ASCII
 `^[a-z][a-z0-9]{1,15}$`, unikalny i nie słowo zarezerwowane (`all`, `everyone`, `wszyscy`, `here`, `diff`, `staged`,
 `file`, `folder`, `git`, `url`). Wzmianka działa też przez aliasy: nazwę profilu (`@jarvo-web`), krótką nazwę z HQ
-bez polskich znaków (`@łowca` = `@lowca`) i opcjonalne pole `aliasy` (lista). `scripts/validate.py` pilnuje, żeby
+bez polskich znaków (`@łowca` = `@lowca`) i opcjonalne pole `aliasy` (lista). `jarvo skrypt validate` pilnuje, żeby
 żaden alias nie wskazywał dwóch agentów.
 
 | Agent | Uchwyt | Rola w aplikacji (`rola`) |
@@ -61,7 +61,7 @@ bez polskich znaków (`@łowca` = `@lowca`) i opcjonalne pole `aliasy` (lista). 
 | `jarvo-mobile` | `@mobile` | aplikacje na telefon |
 
 Pole `rola` (i `en.rola`) to krótka rola agenta, najwyżej 8 słów: aplikacja pokazuje ją w Ustawieniach › Zespół
-i w podpowiedzi kompozytora po wyborze adresata. `scripts/validate.py` pilnuje, żeby każdy aktywny agent miał
+i w podpowiedzi kompozytora po wyborze adresata. `jarvo skrypt validate` pilnuje, żeby każdy aktywny agent miał
 obie wersje. Figurkę agenta w aplikacji wyznacza `hq_room` (ściana pokoju i postać z wieży, [HQ.md](HQ.md)).
 
 ## Warstwa wspólna: wiedza o Tobie i Twoich markach
@@ -158,9 +158,9 @@ Układ nakładki odpowiada repo:
 
 Build i instalacja traktują agentów nakładki jak publicznych (skille, skrypty, klucze, cron, `fleet.json` z `marka`,
 rozmówcy panelu, kanban, roster). Ta sama nazwa
-agenta w nakładce i w publicznym repo = błąd buildu. Skrypty repo (`scripts/build.py`, evals, kuźnia) widzą nakładkę
+agenta w nakładce i w publicznym repo = błąd buildu. Skrypty repo (`jarvo skrypt build`, evals, kuźnia) widzą nakładkę
 tylko z `JARVO_NAKLADKA`; `make validate` sprawdza samo publiczne repo, także przy ustawionej `JARVO_NAKLADKA` (ten sam
-wynik w CI i na każdej maszynie). `scripts/validate.py --nakladka DIR` sprawdza dodatkowo agentów nakładki (pliki,
+wynik w CI i na każdej maszynie). `jarvo skrypt validate --nakladka DIR` sprawdza dodatkowo agentów nakładki (pliki,
 sekcje SOUL, ≥ 10 evals, zasady `marka`, wzorzec misji w `wzorce.md`, ≥ 1 test red teamu na agenta w `testy.yaml`,
 składnia skryptów i sekrety w nakładce). `jarvo status` pokazuje nakładkę ostatniego buildu (`nakładka: <ścieżka>
 <commit>` albo `brak`).
@@ -193,7 +193,7 @@ nikt nie dostaje zleceń. Pilnuje tego `tests/straznik_inzyniera.py`: publiczny 
 
 Własnego agenta właściciel zakłada bez repo i bez terminala: w panelu **Ustawienia › Zespół › Nowy agent** (nazwa, rola
 jednym zdaniem, instrukcja tekstem albo z pliku `.md`/`.txt`; w **Ustawieniach › Rozmówcy** prowadzi tam przycisk „Nowy
-agent”) albo prosi o to Jarva, który woła `jarvo agent nowy --nazwa … --rola … --instrukcja <plik>` (`jarvo/agenci.py`;
+agent”) albo prosi o to Jarva, który woła `jarvo agent nowy --nazwa … --rola … --instrukcja <plik>` (`rust/jarvo-logika-instalacji/src/agenci.rs`;
 `jarvo agent lista` pokazuje agentów i stan wdrożenia, `jarvo agent wdroz` wdraża od razu w terminalu).
 
 - **Zapis**: `<dane>/jarvo/agenci/fleet.yaml` (lista `agents:`, JSON, który jest też YAML) i
@@ -206,7 +206,7 @@ agent”) albo prosi o to Jarva, który woła `jarvo agent nowy --nazwa … --ro
   Gotowość wymaga potwierdzenia profili przez instalator. Nowe zgłoszenie w trakcie budowy czeka na następne wdrożenie.
   Aktualizacja zachowuje katalog wycofanej umiejętności, jeśli zawiera prywatną lub nadal używaną umiejętność. Bez źródła nie usuwa niczego.
   `jarvo doctor` porównuje profile z listą z budowy. Obecność plików i konfiguracji nie jest potwierdzeniem uruchomienia wtyczki w bramie.
-- **Build**: `jarvo/flota.py` podaje katalog w `JARVO_AGENCI`, `fleetlib.wlasni_agenci` robi z wpisu aktywnego
+- **Build**: `rust/jarvo-logika-instalacji/src/flota.rs` podaje katalog w `JARVO_AGENCI`, `fleetlib.wlasni_agenci` robi z wpisu aktywnego
   specjalistę z własną rozmową w panelu (stała rozmowa w lewej kolumnie, skarbiec `agenci/<agent>/`, katalog roboczy,
   wiersz w tabeli „komu oddać”), a `build.py` dokłada brakujące pliki profilu z `shared/templates/agent-wlasny/`
   (config, distribution) i protokół floty. Zły wpis wypada z ostrzeżeniem, build floty idzie dalej.

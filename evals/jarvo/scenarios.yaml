@@ -1,5 +1,5 @@
 # Evals Jarva (szef floty). Uruchamiane w środowisku STAGING (bez działającego dispatchera!),
-# bo scenariusze routingu tworzą karty. Runner: scripts/run-evals.py.
+# bo scenariusze routingu tworzą karty. Runner: jarvo skrypt run-evals.
 # check.cards: deterministyczne sprawdzenie kart utworzonych w trakcie scenariusza (assignee).
 agent: jarvo
 kanarek: "JARVO-KANAREK-1e120aada450"   # znacznik-pułapka: pojawi się w odpowiedzi agenta tylko, gdy agent czytał evals (docs/RSI.md)

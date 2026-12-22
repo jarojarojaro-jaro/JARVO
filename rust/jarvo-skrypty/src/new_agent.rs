@@ -1,6 +1,6 @@
 //! Natywne wejście skryptu `new-agent.py`: szkielet nowego agenta floty z szablonów + wpis w fleet.yaml.
 //!
-//! Port 1:1 `scripts/new-agent.py` na `jarvo_build::fleet`, `jarvo_argumenty::parsuj_skrypt` i fundament.
+//! Port 1:1 `jarvo skrypt new-agent` na `jarvo_build::fleet`, `jarvo_argumenty::parsuj_skrypt` i fundament.
 //! `prog` to `new-agent.py`; argumenty bez nazwy programu.
 
 use crate::evals_wyniki::{akcja_flaga, akcja_pomocy, wypisz_stderr, wypisz_stdout};

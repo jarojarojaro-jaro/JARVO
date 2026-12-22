@@ -1,7 +1,7 @@
 //! Flota natywnie: build profili i instalacja floty w układzie instalacji (docs/NATYWNIE.md: S05, S06, S07, E4).
 //!
-//! `zainstaluj_flote` buduje profile przez `scripts/build.py` Pythonem venvu Hermesa do `<root>/build`, potem
-//! instaluje flotę przez `scripts/install_fleet.py` w `<dane>` i zwraca podsumowanie z polem `build`. Środowisko
+//! `zainstaluj_flote` buduje profile przez `jarvo skrypt build` Pythonem venvu Hermesa do `<root>/build`, potem
+//! instaluje flotę przez `jarvo skrypt install_fleet` w `<dane>` i zwraca podsumowanie z polem `build`. Środowisko
 //! obu kroków to otoczenie bez zmiennych obcych (srodowisko.OBCE) z HERMES_HOME Jarva, Pythonem Hermesa dla
 //! budowy crona i wyjściem w UTF-8. Polecenia dostają listę argumentów bez powłoki i `-P`.
 //!
@@ -43,9 +43,9 @@ pub const CZAS_BUILDU: f64 = 3600.0;
 pub const CZAS_INSTALACJI: f64 = 3600.0;
 /// Sekundy bez wyjścia programu, po których log dostaje znak życia.
 pub const CISZA: f64 = 30.0;
-/// Zmienna nakładki prywatnej, jak scripts/fleetlib.py.
+/// Zmienna nakładki prywatnej, jak rust/jarvo-build/src/fleet.rs.
 pub const NAKLADKA_ENV: &str = "JARVO_NAKLADKA";
-/// Zmienna agentów właściciela, jak scripts/fleetlib.py.
+/// Zmienna agentów właściciela, jak rust/jarvo-build/src/fleet.rs.
 pub const AGENCI_ENV: &str = "JARVO_AGENCI";
 /// Git pull nakładki: dłużej nie czekamy, aktualizacja idzie dalej.
 pub const CZAS_PULL: f64 = 120.0;
@@ -184,7 +184,7 @@ pub trait ZaleznosciFloty<E: From<Blad>> {
     fn przygotuj_powloki(&mut self, u: &Uklad, agenci: &[String]) -> Result<(), E>;
     fn wartosci_tokenow(&mut self, u: &Uklad, app: &Path, py: &Path) -> Result<Value, E>;
     fn lekki_profil_zapewnij(&mut self, u: &Uklad) -> Result<Value, E>;
-    /// Brak kodu floty w `app`: domyślnie skrypty `scripts/build.py` i `scripts/install_fleet.py`; natywnie kod jest
+    /// Brak kodu floty w `app`: domyślnie skrypty `jarvo skrypt build` i `jarvo skrypt install_fleet`; natywnie kod jest
     /// w skrzyniach, więc wystarczy katalog.
     fn brak_kodu(&mut self, app: &Path) -> Result<Option<String>, E> {
         let build_py = zlacz_wiele(app, &["scripts", "build.py"]);

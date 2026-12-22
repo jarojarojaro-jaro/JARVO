@@ -1,8 +1,8 @@
-//! Manifest narzędzi z sumami (vendor/natywne.lock.json, generowany z vendor/natywne.yaml przez scripts/natywne.py).
+//! Manifest narzędzi z sumami (vendor/natywne.lock.json, generowany z vendor/natywne.yaml przez jarvo skrypt natywne).
 //!
 //! Instalator czyta go bez dodatkowych bibliotek. Wpis platformy to plik do pobrania (url, sha256, rozmiar, format,
-//! opcjonalnie usun_poziom, nazwa_pliku, usun, zmien_nazwe, bin, env: wszystko to wykonuje jarvo/pobieracz.py;
-//! rozpakowane: zmierzone bajty po rozpakowaniu dla szacunku miejsca w jarvo/instalator.py) albo `brak` z powodem:
+//! opcjonalnie usun_poziom, nazwa_pliku, usun, zmien_nazwe, bin, env: wszystko to wykonuje rust/jarvo-logika-instalacji/src/pobieracz.rs;
+//! rozpakowane: zmierzone bajty po rozpakowaniu dla szacunku miejsca w rust/jarvo-logika-instalacji/src/instalator.rs) albo `brak` z powodem:
 //! wtedy narzędzia na tym systemie nie ma i `jarvo doctor` mówi to wprost. Sekcja `venvy` mówi, z którego locka
 //! w infra/python/ i na którym Pythonie z sekcji narzedzia zbudować venv (c3, krok 6).
 //!

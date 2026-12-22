@@ -1,6 +1,6 @@
 //! Paczka npm przed `npx expo install`: czy to ta, o którą chodzi, i czy można jej zaufać w aplikacji ze sklepu.
 //!
-//! Logika modułu `profiles/jarvo-mobile/scripts/paczki.py` bez Pythona. Zależności zewnętrzne (`mobile_lib`,
+//! Logika modułu `jarvo skrypt paczki` bez Pythona. Zależności zewnętrzne (`mobile_lib`,
 //! `zgodnosc`, szablon JARVO, rejestr npm) przychodzą przez trait `Zaleznosci`; wiązanie PyO3 woła prawdziwe moduły
 //! sąsiadów leniwie. Każde wywołanie zewnętrzne i pętla sprawdzają przerwanie sygnałem Pythona.
 

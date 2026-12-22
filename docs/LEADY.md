@@ -155,6 +155,6 @@ out/leady/<projekt>/
 Klientów dla jednej konkretnej firmy właściciela (np. z grup na Facebooku na przydzielonym telefonie albo z Map Google
 na Komputerze Jarva) szuka agent biznesowy tej marki z prywatnej nakładki ([FLEET.md](FLEET.md#agenci-biznesowi)),
 nie Łowca; Łowca zostaje przy leadach B2B z rejestrów i przetargów dla dowolnej oferty. Szkielet z
-`scripts/new-agent.py --marka` ma te same granice co Łowca: każde wyjście (post, komentarz, wiadomość) tylko za „tak”
+`jarvo skrypt new-agent --marka` ma te same granice co Łowca: każde wyjście (post, komentarz, wiadomość) tylko za „tak”
 właściciela albo z linią `ZGODA WŁAŚCICIELA` w karcie, żadnych zimnych maili, telefonów ani SMS-ów do firm (art. 398
 PKE) i minimum danych osób (RODO).

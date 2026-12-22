@@ -1,6 +1,6 @@
 //! Natywne wejście skryptu `wolania.py`: wołania nazw, których nie ma.
 //!
-//! Port 1:1 `scripts/wolania.py` (wyrocznia `c69cbc2b`, zmiany main `0a30e08f`): sama analiza składni
+//! Port 1:1 `jarvo skrypt wolania` (wyrocznia `c69cbc2b`, zmiany main `0a30e08f`): sama analiza składni
 //! plików `.py` repo i skryptów bez rozszerzenia z `infra/bin` i `bin`, bez importowania kodu. Parser
 //! Pythona jest własny, na istniejących zależnościach (`regex`/`serde_json`/fundament), bez nowych skrzyń.
 //! `prog` to `wolania.py`; argumenty bez nazwy programu.
@@ -41,7 +41,7 @@ fn wypisz_blad(tekst: &str) {
     let _ = err.flush();
 }
 
-/// Katalog kodu Jarva, odpowiednik `Path(__file__).resolve().parent.parent` w `scripts/wolania.py`.
+/// Katalog kodu Jarva, odpowiednik `Path(__file__).resolve().parent.parent` w `jarvo skrypt wolania`.
 fn korzen_repo() -> PathBuf {
     let zrealizuj = |p: &Path| match system::realpath(p.as_os_str()) {
         Ok(real) => system::pathlib(real.as_os_str()),

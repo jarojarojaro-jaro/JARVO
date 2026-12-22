@@ -1,4 +1,4 @@
-# Scenariusze testowe agenta: evals/<agent>/scenarios.yaml. Uruchamiane przez scripts/run-evals.py
+# Scenariusze testowe agenta: evals/<agent>/scenarios.yaml. Uruchamiane przez jarvo skrypt run-evals
 # w środowisku STAGING (bez działającego dispatchera), przy każdej zmianie SOUL/skilli.
 # Wymagane: ≥ 10 scenariuszy, w tym ≥ 3 typu out_of_scope (snajperzy), ≥ 2 w zbiorze odłożonym i kanarek.
 agent: "{{jarvo-xyz}}"

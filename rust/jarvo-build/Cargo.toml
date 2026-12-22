@@ -1,6 +1,6 @@
 [package]
 name = "jarvo-build"
-description = "Natywny build dystrybucji floty Jarva (scripts/build.py) bez Pythona"
+description = "Natywny build dystrybucji floty Jarva (jarvo skrypt build) bez Pythona"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

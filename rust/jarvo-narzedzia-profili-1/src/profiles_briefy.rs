@@ -1,4 +1,4 @@
-//! Archiwum briefów w skarbcu (profiles/jarvo/scripts/briefy.py): numery B-/T-, notatka z tabelą decyzji,
+//! Archiwum briefów w skarbcu (jarvo skrypt briefy): numery B-/T-, notatka z tabelą decyzji,
 //! odpowiedzi właściciela i filtrowanie spraw już ustalonych.
 //!
 //! Logika bez Pythona. Domyślne katalogi pochodzą z sąsiada `_sciezki` przez trait `Sciezki`: wiązanie PyO3
@@ -47,7 +47,7 @@ pub const WZOR_POWTORKA: &str = r"\(z ((?:B|T)-\d{4}-(?:\d{2}-\d{2}|W\d{2})/\d+)
 pub const WZOR_WIERSZ: &str = r"^\| ((?:B|T)-[\dW-]+/\d+) \| (.*) \| (.*) \| (.*) \| (.*) \|$";
 pub const WZOR_NAZWA_WYJSCIA: &str = r"(\d{4}-\d{2}-\d{2})_(\d{2})-(\d{2})-(\d{2})\.md$";
 
-/// Opis modułu z `profiles/jarvo/scripts/briefy.py` (treść pomocy CLI).
+/// Opis modułu z `jarvo skrypt briefy` (treść pomocy CLI).
 pub const OPIS_CLI: &str = r#"Archiwum briefów w skarbcu (folder `briefy/`, decyzja właściciela 12.11): każdy poranny brief i przegląd tygodnia
 dostaje numer i notatkę z treścią i tabelą decyzji, do której Jarvo dopisuje odpowiedzi właściciela.
 

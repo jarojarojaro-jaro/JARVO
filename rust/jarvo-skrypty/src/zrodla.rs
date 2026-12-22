@@ -1,6 +1,6 @@
 //! Natywne wejście skryptu `zrodla.py`: spis źródeł Jarva (`vendor/zrodla.yaml`) i nowości w repo.
 //!
-//! Port `scripts/zrodla.py` (wyrocznia c69cbc2b, zmiany main 0a30e08f): CLI parsuje
+//! Port `jarvo skrypt zrodla` (wyrocznia c69cbc2b, zmiany main 0a30e08f): CLI parsuje
 //! `jarvo_argumenty::parsuj_skrypt`, lock floty bierze `jarvo_build::fleet::load_lock`, procesy `git`
 //! idą przez `jarvo_fundament::proces`, HTTP przez `fundament::siec::Klient`, archiwa przez
 //! `jarvo_logika_instalacji::pobieracz::rozpakuj`. Moduł wypisuje identyczny stdout i stderr oraz zwraca kod wyjścia.

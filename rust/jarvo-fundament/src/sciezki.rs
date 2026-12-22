@@ -7,7 +7,7 @@
 //! <stan>      <root>/stan: środowisko procesów, dziennik zmian hosta, blokady bramy, kanał nadzorcy
 //! logi        Windows i macOS <root>/logi, Linux ${XDG_STATE_HOME:-~/.local/state}/jarvo/logi
 //! cache       Windows i macOS <root>/cache, Linux ${XDG_CACHE_HOME:-~/.cache}/jarvo
-//! build       <root>/build: wynik scripts/build.py (odtwarzalny)
+//! build       <root>/build: wynik jarvo skrypt build (odtwarzalny)
 //! nakladka    <root>/nakladka: nakładka prywatna z własnymi agentami (docs/FLEET.md „Agenci biznesowi”), gdy jest;
 //!             JARVO_NAKLADKA wskazuje inny katalog
 //! ```

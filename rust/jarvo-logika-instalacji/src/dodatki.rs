@@ -10,7 +10,7 @@
 //! profil, dodatki i miejsce, które zajmą (tylko odczyt). `jarvo status` i `jarvo doctor` biorą stąd wiersz o
 //! profilu: brak dodatku to informacja, nie błąd.
 //!
-//! `jarvo/instalator.py` i `jarvo/aktualizacja.py` nie są jeszcze w Ruście, więc wołamy je przez interfejs zwrotny
+//! `rust/jarvo-logika-instalacji/src/instalator.rs` i `rust/jarvo-logika-instalacji/src/aktualizacja.rs` nie są jeszcze w Ruście, więc wołamy je przez interfejs zwrotny
 //! `Zaleznosci` (wiążanie PyO3 woła prawdziwe moduły Pythona, testy rdzenia mają własną implementację).
 
 use std::path::{Path, PathBuf};
@@ -62,8 +62,8 @@ impl BladZaleznosci for Blad {
     }
 }
 
-/// Interfejs zwrotny do modułów jeszcze nie przeniesionych do Rusta (`jarvo/instalator.py`,
-/// `jarvo/aktualizacja.py`) i wyjścia polecenia. Wiązanie PyO3 woła prawdziwe moduły Pythona (z monkeypatchami
+/// Interfejs zwrotny do modułów jeszcze nie przeniesionych do Rusta (`rust/jarvo-logika-instalacji/src/instalator.rs`,
+/// `rust/jarvo-logika-instalacji/src/aktualizacja.rs`) i wyjścia polecenia. Wiązanie PyO3 woła prawdziwe moduły Pythona (z monkeypatchami
 /// testów), testy rdzenia mają własną implementację.
 pub trait Zaleznosci {
     type Blad: From<Blad> + BladZaleznosci;

@@ -1,4 +1,4 @@
-//! Przebieg instalacji floty: te same kroki, komunikaty i podsumowanie co `scripts/install_fleet.py` z c69cbc2b.
+//! Przebieg instalacji floty: te same kroki, komunikaty i podsumowanie co `jarvo skrypt install_fleet` z c69cbc2b.
 
 use jarvo_fundament::wspolne::czas_epoch;
 use std::collections::{HashMap, HashSet, VecDeque};

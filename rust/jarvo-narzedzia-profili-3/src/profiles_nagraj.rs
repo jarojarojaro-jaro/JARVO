@@ -330,7 +330,7 @@ pub fn flagi_procesu(w_tle: bool) -> u32 {
     }
 }
 
-/// Korzeń instalacji (jarvo/sciezki.py): JARVO_ROOT, a bez niego z JARVO_DATA_DIR (`<root>/dane/jarvo`)
+/// Korzeń instalacji (rust/jarvo-fundament/src/sciezki.rs): JARVO_ROOT, a bez niego z JARVO_DATA_DIR (`<root>/dane/jarvo`)
 /// albo HERMES_HOME (`<root>/dane` lub `<root>/dane/profiles/<agent>`), na końcu domyślny korzeń systemu.
 pub fn korzen() -> Result<PathBuf, Blad> {
     let env = Proces;

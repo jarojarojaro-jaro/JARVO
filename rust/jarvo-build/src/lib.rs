@@ -1,4 +1,4 @@
-//! Natywny build dystrybucji floty Jarva: logika `scripts/build.py` z c69cbc2b bez Pythona.
+//! Natywny build dystrybucji floty Jarva: logika `jarvo skrypt build` z c69cbc2b bez Pythona.
 //!
 //! Skrzynia ma własny czytnik i pisarz YAML (`yaml`), logikę floty (`fleet`), skan skilli (`skan`),
 //! budowę wtyczki HQ (`hqbuild`) i przebieg budowy (`build`). Publiczne wejście to [`wykonaj`].

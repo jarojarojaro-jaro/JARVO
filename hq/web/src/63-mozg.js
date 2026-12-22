@@ -12,7 +12,7 @@
 // części i grup (`.j-sr`) dla czytnika ekranu. Telefon: mapa na cały ekran (dotyk: przesuwanie, dwa palce przybliżają).
 // Części: MOZG_KATEGORIE (foldery skarbca, ta sama lista co wiedza.py FOLDERY_SKARBCA, pilnuje tego test) albo
 // `kategorie` źródła z konfig/mozg.json; źródło z pliku bez nich dostaje części z folderów. Pakiet `mozg` (ten plik +
-// 63-mozg-neuron.js) i style z bloku „@@pakiet mozg” ładują się po wejściu w widok. Budżet: scripts/hqbuild.py BUDZET_GZIP.
+// 63-mozg-neuron.js) i style z bloku „@@pakiet mozg” ładują się po wejściu w widok. Budżet: jarvo skrypt hqbuild BUDZET_GZIP.
 
 const MOZG_WIEDZA = { korzen: "/api/plugins/jarvo-wiedza" };
 const MOZG_SKARBIEC = { klucz: "jarvo", nazwa: "Skarbiec Jarva", nazwa_en: "Jarvo's vault", rodzaj: "skarbiec" };

@@ -1,4 +1,4 @@
-//! Lista kontrolna przed wysłaniem do App Store i Google Play (profiles/jarvo-mobile/scripts/sklep_check.py).
+//! Lista kontrolna przed wysłaniem do App Store i Google Play (jarvo skrypt sklep_check).
 //!
 //! Logika bez Pythona: odczyt AAB (protobuf aapt2), ELF, IPA (plist), kontekst aplikacji, 44 punkty kontroli,
 //! raport Markdown i potwierdzenia. Zależności z profilu (mobile_lib, audyt_mobilny) wołane są bezpośrednio

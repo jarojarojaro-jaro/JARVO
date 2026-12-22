@@ -1,6 +1,6 @@
 //! Natywne wejście skryptu `transkrybuj.py` (skill `transkrypcja-filmu`).
 //!
-//! Logika i teksty pochodzą z `shared/skills/transkrypcja-filmu/scripts/transkrybuj.py`
+//! Logika i teksty pochodzą z `jarvo skrypt transkrybuj`
 //! (wyrocznia 0a30e08f). Argumenty parsuje `jarvo_argumenty::parsuj_skrypt`, JSON i tekst
 //! `jarvo_fundament::json`, ścieżki `jarvo_fundament::system`. Zewnętrzne programy
 //! (`yt-dlp`, `jarvo-stt`) są uruchamiane bezpośrednio, bez Pythona.
