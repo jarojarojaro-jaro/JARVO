@@ -1576,8 +1576,9 @@ fn check_profile(
             Ok(x) => x,
             Err(e) => {
                 r.err(format!(
-                    "{}: {rel}: frontmatter nie parsuje się: {}",
+                    "{}/{}: frontmatter nie parsuje się: {}",
                     a.name,
+                    rel,
                     e.tekst()
                 ));
                 continue;
@@ -1585,8 +1586,8 @@ fn check_profile(
         };
         if let Some(typ) = typ_daty {
             r.err(format!(
-                "{}: {rel}: frontmatter nie jest zgodny z JSON (Object of type {typ} is not JSON serializable); daty w cudzysłowie",
-                a.name
+                "{}/{}: frontmatter nie jest zgodny z JSON (Object of type {typ} is not JSON serializable); daty w cudzysłowie",
+                a.name, rel
             ));
         }
         let name = str_map(&fm, "name", "");
@@ -1596,8 +1597,9 @@ fn check_profile(
             .unwrap_or_default();
         if name != katalog_nazwa {
             r.err(format!(
-                "{}: {rel}: name={} ≠ nazwa katalogu",
+                "{}/{}: name={} ≠ nazwa katalogu",
                 a.name,
+                rel,
                 system::repr_napisu(&name)
             ));
         }
@@ -1610,11 +1612,12 @@ fn check_profile(
         }
         let desc = str_map(&fm, "description", "");
         if desc.is_empty() {
-            r.err(format!("{}: {rel}: brak description", a.name));
+            r.err(format!("{}/{}: brak description", a.name, rel));
         } else if desc.chars().count() > SKILL_PROMPT_DESC_LIMIT {
             r.err(format!(
-                "{}: {rel}: description {} > {SKILL_PROMPT_DESC_LIMIT} znaków (Hermes ucina w indeksie)",
+                "{}/{}: description {} > {SKILL_PROMPT_DESC_LIMIT} znaków (Hermes ucina w indeksie)",
                 a.name,
+                rel,
                 desc.chars().count()
             ));
         }
@@ -1622,8 +1625,9 @@ fn check_profile(
         let jarvo = mapa_or_pusty(metadata.get("jarvo"))?;
         if !matches!(jarvo.get("agent"), Some(Value::String(s)) if s.as_str() == a.name.as_str()) {
             r.err(format!(
-                "{}: {rel}: metadata.jarvo.agent={}",
+                "{}/{}: metadata.jarvo.agent={}",
                 a.name,
+                rel,
                 repr_opt(jarvo.get("agent"))
             ));
         }
@@ -1633,8 +1637,8 @@ fn check_profile(
             .is_some_and(|v| AUTONOMY_LEVELS.contains(&v))
         {
             r.err(format!(
-                "{}: {rel}: metadata.jarvo.autonomy niepoprawne",
-                a.name
+                "{}/{}: metadata.jarvo.autonomy niepoprawne",
+                a.name, rel
             ));
         }
         let reviewed = str_map(&jarvo, "reviewed", "");
@@ -1644,23 +1648,23 @@ fn check_profile(
                 let age = (dzis - data).num_days();
                 if age > SWIEZOSC_DNI {
                     r.warn(format!(
-                        "{}: {rel}: reviewed {reviewed} (> {SWIEZOSC_DNI} dni)",
-                        a.name
+                        "{}/{}: reviewed {reviewed} (> {SWIEZOSC_DNI} dni)",
+                        a.name, rel
                     ));
                 }
             }
             None => {
                 r.err(format!(
-                    "{}: {rel}: metadata.jarvo.reviewed musi być RRRR-MM-DD",
-                    a.name
+                    "{}/{}: metadata.jarvo.reviewed musi być RRRR-MM-DD",
+                    a.name, rel
                 ));
             }
         }
         let slowa = system::py_split(&body).count();
         if slowa < 80 {
             r.warn(format!(
-                "{}: {rel}: bardzo krótki skill ({slowa} słów)",
-                a.name
+                "{}/{}: bardzo krótki skill ({slowa} słów)",
+                a.name, rel
             ));
         }
         for caps in RE_SKILL_REF.captures_iter(&body) {
@@ -1674,8 +1678,8 @@ fn check_profile(
                 .unwrap_or_else(|| PathBuf::from(odnosnik));
             if !sciezka.exists() {
                 r.err(format!(
-                    "{}: {rel}: odwołanie do nieistniejącego {odnosnik}",
-                    a.name
+                    "{}/{}: odwołanie do nieistniejącego {odnosnik}",
+                    a.name, rel
                 ));
             }
         }
@@ -1777,9 +1781,9 @@ fn parsuj_date(tekst: &str) -> Option<NaiveDate> {
     None
 }
 
-fn wczytaj_skill(
-    path: &Path,
-) -> Result<(Map<String, Value>, String, Option<&'static str>), BladBudowy> {
+type WczytanySkill = (Map<String, Value>, String, Option<&'static str>);
+
+fn wczytaj_skill(path: &Path) -> Result<WczytanySkill, BladBudowy> {
     let tekst = czytaj_tekst(path)?;
     let raw_fm = RE_FRONTMATTER
         .captures(&tekst)

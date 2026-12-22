@@ -2284,6 +2284,9 @@ mod linuks {
 
     impl Pulpit {
         fn nowy(ekran: &str, argv: &[String]) -> Result<Self, Blad> {
+            if !gi_dostepne() {
+                return Err(brak_gi());
+            }
             let c_display = CString::new("DISPLAY").expect("DISPLAY");
             let c_ekran = CString::new(ekran).map_err(|_| Blad::runtime("embedded null byte"))?;
             unsafe { libc::setenv(c_display.as_ptr(), c_ekran.as_ptr(), 1) };
