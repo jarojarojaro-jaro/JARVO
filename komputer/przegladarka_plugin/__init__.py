@@ -1,25 +1,23 @@
 """Wtyczka jarvo-przegladarka: zakładanie nowych kont agenta z hasłem z sejfu Hermesa
 (docs/KOMPUTER.md „Przeglądarka agentów floty”).
 
-Narzędzie `browser_vault_new_login` (toolset `browser`, więc ma je każdy agent z przeglądarką): na stronie rejestracji
-tworzy silne hasło (`secrets`), zapisuje je w lokalnym sejfie Hermesa jako wpis `login` przypięty do originu strony
-i wpisuje je w każde widoczne pole hasła (hasło i powtórzenie) tym samym kanałem co `browser_vault` (`action="fill"`):
-przypięcie do sprawdzonej karty (`_pinned_page_session`), inspekcja pól skryptem bez sekretu, wpis skryptem z sekretem
-tylko przez gniazdo CDP nadzorcy albo stronę wtyczki, z originem sprawdzonym w tym samym skrypcie, potwierdzenie
-odczytem (`_read_back`) i zdjęcie stempli po wpisie (`_stamps_removed`). Hasło nie trafia do argumentów, wyniku,
-dziennika ani tekstu błędu; jego bajty są zgłoszone do redakcji wyników przeglądarki Hermesa. Bez pola hasła na stronie
-nic nie jest zapisane; wpis, którego strona nie przyjęła, jest usuwany. Logowanie później: `browser_vault`
-(`action="fill"`) z uchwytem z wyniku.
+Cienki styk Pythona: rejestracja narzędzia `browser_vault_new_login` (toolset `browser`) i wywołania API Hermesa
+w przypiętej sesji. Decyzje i cała logika wtyczki są w programie w Ruście (`jarvo-komputer przegladarka-plugin`):
+to Rust waliduje wywołanie, tworzy hasło, prowadzi sejf i kanał `browser_vault` oraz buduje wynik. Python przekazuje
+do programu prywatnym potokiem JSON Lines tylko wywołania zaufanych funkcji Hermesa (sejf, klasyfikator pól, redakcja,
+gniazdo nadzorcy) i wykonuje je w sesji Hermesa. Hasło nigdy nie trafia do argumentów CLI, wyniku narzędzia ani
+dziennika; jest wymieniane wyłącznie w pamięci prywatnego potoku.
 """
 from __future__ import annotations
 
 import contextlib
 import json
 import logging
-import re
-import secrets
-import string
-from typing import Any, Optional
+import math
+import os
+import subprocess
+from pathlib import Path
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +25,6 @@ NOWE_KONTO = "browser_vault_new_login"
 DLUGOSC = 24                                  # domyślna długość hasła; zakres DLUGOSC_MIN..DLUGOSC_MAX
 DLUGOSC_MIN, DLUGOSC_MAX = 12, 64
 SYMBOLE = "-_.!@#%+="                          # bez cudzysłowów, ukośników i spacji: przechodzą przez każdy formularz
-_RE_TELEFON = re.compile(r"(?:\(\s*)?\+?[\d\s().-]+")
 DALEJ = ("Wpisz identyfikator w pole e-mail albo loginu przez browser_exec, dokończ formularz i wyślij go; "
          "później logujesz się na to konto przez browser_vault (action=\"fill\") z tym uchwytem.")
 
@@ -55,168 +52,382 @@ SCHEMAT_NOWE_KONTO = {
     },
 }
 
+_WYJATKI = {
+    "TypeError": TypeError,
+    "ValueError": ValueError,
+    "OverflowError": OverflowError,
+    "AttributeError": AttributeError,
+    "ImportError": ImportError,
+    "ModuleNotFoundError": ModuleNotFoundError,
+    "KeyError": KeyError,
+    "IndexError": IndexError,
+    "OSError": OSError,
+    "PermissionError": PermissionError,
+    "FileNotFoundError": FileNotFoundError,
+    "RuntimeError": RuntimeError,
+    "TimeoutError": TimeoutError,
+}
+
+
+def _wyjatek(typ: str, tekst: str) -> BaseException:
+    klasa = _WYJATKI.get(typ)
+    if klasa is None:
+        return RuntimeError(f"{typ}: {tekst}" if typ else tekst)
+    return klasa(tekst)
+
+
+def _binarka() -> Path:
+    """Program Komputera: JARVO_KOMPUTER_BIN (próby), potem <app>/jarvo/jarvo-komputer[.exe]."""
+    ze_zmiennej = os.environ.get("JARVO_KOMPUTER_BIN", "").strip()
+    if ze_zmiennej:
+        return Path(ze_zmiennej)
+    nazwa = "jarvo-komputer.exe" if os.name == "nt" else "jarvo-komputer"
+    here = Path(__file__).resolve()
+    for katalog in here.parents:
+        kandydat = katalog / "jarvo" / nazwa
+        if kandydat.is_file():
+            return kandydat
+    raise FileNotFoundError(f"brak binarki Komputera ({nazwa}) obok wtyczki; ustaw JARVO_KOMPUTER_BIN")
+
+
+def _przygotuj(wartosc: Any) -> Any:
+    """Wartości, których JSON i Rust nie przeniosą wprost: duże liczby całkowite i nieskończoności jako tekst."""
+    if isinstance(wartosc, bool):
+        return wartosc
+    if isinstance(wartosc, int):
+        if -(1 << 63) <= wartosc < (1 << 64):
+            return wartosc
+        return str(wartosc)
+    if isinstance(wartosc, float):
+        if math.isnan(wartosc) or math.isinf(wartosc):
+            return str(wartosc)
+        return wartosc
+    if isinstance(wartosc, dict):
+        return {k: _przygotuj(v) for k, v in wartosc.items()}
+    if isinstance(wartosc, (list, tuple)):
+        return [_przygotuj(v) for v in wartosc]
+    return wartosc
+
+
+def _zebierz_znaki(wartosc: Any, zbior: set[str]) -> None:
+    if isinstance(wartosc, str):
+        zbior.update(wartosc)
+    elif isinstance(wartosc, dict):
+        for klucz, wart in wartosc.items():
+            _zebierz_znaki(klucz, zbior)
+            _zebierz_znaki(wart, zbior)
+    elif isinstance(wartosc, (list, tuple)):
+        for wart in wartosc:
+            _zebierz_znaki(wart, zbior)
+
+
+def _zamien_surogaty(wartosc: Any, mapa: dict[int, str], odwrotna: dict[str, str],
+                     zajete: set[str]) -> Any:
+    """Samotne surrogaty Pythona (np. ucięte emoji) na wolne znaki prywatne; Rust widzi poprawny UTF-8."""
+    if isinstance(wartosc, str):
+        if not any(0xd800 <= ord(z) <= 0xdfff for z in wartosc):
+            return wartosc
+        wynik = []
+        for z in wartosc:
+            kod = ord(z)
+            if 0xd800 <= kod <= 0xdfff:
+                if kod not in mapa:
+                    for numer in range(0xf0000, 0xffffe):
+                        znak = chr(numer)
+                        if znak not in zajete and znak not in odwrotna:
+                            mapa[kod] = znak
+                            odwrotna[znak] = z
+                            break
+                    else:
+                        raise UnicodeError("brak znaku prywatnego dla surogatu")
+                wynik.append(mapa[kod])
+            else:
+                wynik.append(z)
+        return "".join(wynik)
+    if isinstance(wartosc, dict):
+        return {_zamien_surogaty(k, mapa, odwrotna, zajete): _zamien_surogaty(v, mapa, odwrotna, zajete)
+                for k, v in wartosc.items()}
+    if isinstance(wartosc, list):
+        return [_zamien_surogaty(v, mapa, odwrotna, zajete) for v in wartosc]
+    if isinstance(wartosc, tuple):
+        return tuple(_zamien_surogaty(v, mapa, odwrotna, zajete) for v in wartosc)
+    return wartosc
+
+
+def _odwroc_surogaty(wartosc: Any, odwrotna: dict[str, str]) -> Any:
+    if isinstance(wartosc, str):
+        if not any(z in odwrotna for z in wartosc):
+            return wartosc
+        return "".join(odwrotna.get(z, z) for z in wartosc)
+    if isinstance(wartosc, dict):
+        return {_odwroc_surogaty(k, odwrotna): _odwroc_surogaty(v, odwrotna) for k, v in wartosc.items()}
+    if isinstance(wartosc, list):
+        return [_odwroc_surogaty(v, odwrotna) for v in wartosc]
+    return wartosc
+
+
+def _obsluga(stan: dict[str, Any]):
+    """Zaufane funkcje Hermesa dla programu w Ruście; każda woła prawdziwe API w procesie Hermesa."""
+
+    def bv():
+        from tools import browser_vault_tool as modul
+        return modul
+
+    def importy():
+        try:
+            from agent.redact import register_vault_redaction_value  # noqa: F401
+            from agent.vault_login_classifier import build_fill_js  # noqa: F401
+            from agent.vault_store import get_vault_store, scrub_secret_from_text  # noqa: F401
+            from tools import browser_vault_tool as bv_modul  # noqa: F401
+        except Exception as e:                                   # noqa: BLE001 - Hermes bez sejfu albo bez cryptography
+            return {"ok": False, "typ": type(e).__name__}
+        return {"ok": True}
+
+    def focus_bound_origin(tid):
+        bv()._focus_bound_origin(tid, "", "login")
+        return None
+
+    def current_page_check(tid):
+        strona = bv()._current_page_check(tid)
+        stan["strona"] = strona
+        if strona is None:
+            return {"obecna": False}
+        return {"obecna": True, "origin": getattr(strona, "origin", None)}
+
+    def unreadable_page_refusal(tid, komunikat):
+        funkcja = getattr(bv(), "_unreadable_page_refusal", None)
+        if callable(funkcja):
+            return {"ma": True, "wynik": funkcja(tid, komunikat)}
+        return {"ma": False}
+
+    def zapisz_cm(cm):
+        stan["nastepny_cm"] += 1
+        token = stan["nastepny_cm"]
+        stan["cm"][token] = cm
+        return token
+
+    def pinned_enter(tid):
+        funkcja = getattr(bv(), "_pinned_page_session", None)
+        cm = funkcja(tid, stan.get("strona")) if callable(funkcja) else contextlib.nullcontext(None)
+        odmowa = cm.__enter__()
+        return {"token": zapisz_cm(cm), "odmowa": odmowa}
+
+    def pinned_exit(token):
+        cm = stan["cm"].pop(token, None)
+        if cm is not None:
+            cm.__exit__(None, None, None)
+        return None
+
+    def stamps_enter(tid, nonce):
+        funkcja = getattr(bv(), "_stamps_removed", None)
+        cm = funkcja(tid, nonce) if callable(funkcja) else contextlib.nullcontext()
+        cm.__enter__()
+        return {"token": zapisz_cm(cm)}
+
+    def stamps_exit(token):
+        cm = stan["cm"].pop(token, None)
+        if cm is not None:
+            cm.__exit__(None, None, None)
+        return None
+
+    def build_inspection_js(nonce):
+        from agent.vault_login_classifier import LoginControl, build_inspection_js as buduj  # noqa: F401
+        return buduj(nonce)
+
+    def eval_js(tid, wyrazenie):
+        return bv()._eval_js(tid, wyrazenie)
+
+    def parse_json_result(raw):
+        return bv()._parse_json_result(raw)
+
+    def login_control(r):
+        from agent.vault_login_classifier import LoginControl
+        p = LoginControl.from_dict(r)
+        return {"index": p.index, "type": p.type}
+
+    def nowe_haslo_hook(dlugosc, znaki):
+        return nowe_haslo(dlugosc, znaki)
+
+    def vault_add(kind, label, secret, origin):
+        from agent.vault_store import get_vault_store
+        sejf = get_vault_store()
+        meta = sejf.add_item(kind, label, secret, origin=origin)
+        stan["sejf"] = sejf
+        return meta.id
+
+    def vault_remove(item_id):
+        sejf = stan.get("sejf")
+        sejf.remove_item(item_id)
+        return None
+
+    def redact_register(haslo):
+        from agent.redact import register_vault_redaction_value
+        register_vault_redaction_value(haslo)
+        return None
+
+    def build_fill_js(fills, origin, nonce):
+        from agent.vault_login_classifier import build_fill_js as buduj
+        return buduj(fills, expected_origin=origin, nonce=nonce)
+
+    def eval_js_secret(tid, wyrazenie):
+        return bv()._eval_js_secret(tid, wyrazenie)
+
+    def read_back(tid, fills, nonce, origin):
+        funkcja = getattr(bv(), "_read_back", None)
+        if not callable(funkcja):
+            return {"ma": False}
+        return {"ma": True, "wynik": funkcja(tid, fills, nonce, origin)}
+
+    def scrub_secret(tekst, sekret):
+        from agent.vault_store import scrub_secret_from_text
+        return scrub_secret_from_text(tekst, sekret)
+
+    def warning(tekst):
+        logger.warning("%s", tekst)
+        return None
+
+    return {
+        "importy": importy,
+        "focus_bound_origin": focus_bound_origin,
+        "current_page_check": current_page_check,
+        "unreadable_page_refusal": unreadable_page_refusal,
+        "pinned_enter": pinned_enter,
+        "pinned_exit": pinned_exit,
+        "stamps_enter": stamps_enter,
+        "stamps_exit": stamps_exit,
+        "build_inspection_js": build_inspection_js,
+        "eval_js": eval_js,
+        "parse_json_result": parse_json_result,
+        "login_control": login_control,
+        "nowe_haslo": nowe_haslo_hook,
+        "vault_add": vault_add,
+        "vault_remove": vault_remove,
+        "redact_register": redact_register,
+        "build_fill_js": build_fill_js,
+        "eval_js_secret": eval_js_secret,
+        "read_back": read_back,
+        "scrub_secret": scrub_secret,
+        "warning": warning,
+    }
+
+
+def _uruchom(żądanie: dict[str, Any]) -> str:
+    """Jedna rozmowa z programem w Ruście: żądanie, wywołania zwrotne Hermesa i wynik (bez dziennika treści)."""
+    binarka = _binarka()
+    dodatkowe = {}
+    if os.name == "nt":
+        dodatkowe["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    proc = subprocess.Popen(
+        [str(binarka), "przegladarka-plugin"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="strict",
+        bufsize=1,
+        **dodatkowe,
+    )
+    mapa: dict[int, str] = {}
+    odwrotna: dict[str, str] = {}
+    zajete: set[str] = set()
+    przygotowane = _przygotuj(żądanie)
+    _zebierz_znaki(przygotowane, zajete)
+    zadanie_zamienione = _zamien_surogaty(przygotowane, mapa, odwrotna, zajete)
+    stan: dict[str, Any] = {"strona": None, "cm": {}, "nastepny_cm": 0, "sejf": None}
+    obsluga = _obsluga(stan)
+    bledy: dict[int, BaseException] = {}
+    nastepny_blad = 0
+    try:
+        proc.stdin.write(json.dumps(zadanie_zamienione, ensure_ascii=False, separators=(",", ":")) + "\n")
+        proc.stdin.flush()
+        for linia in proc.stdout:
+            if not linia.strip():
+                continue
+            wiadomosc = _odwroc_surogaty(json.loads(linia), odwrotna)
+            typ = wiadomosc.get("typ")
+            if typ == "wynik":
+                return wiadomosc.get("tekst", "")
+            if typ == "blad":
+                raise _wyjatek(wiadomosc.get("typ_bledu") or "RuntimeError", wiadomosc.get("tekst") or "")
+            if typ == "wyjatek":
+                id_bledu = wiadomosc.get("id_bledu")
+                if id_bledu in bledy:
+                    raise bledy[id_bledu]
+                raise _wyjatek(wiadomosc.get("typ_bledu") or "RuntimeError", wiadomosc.get("tekst") or "")
+            ident = wiadomosc.get("id")
+            operacja = wiadomosc.get("op")
+            argumenty = wiadomosc.get("args")
+            if not isinstance(argumenty, list):
+                argumenty = []
+            try:
+                wynik = obsluga[operacja](*argumenty)
+                odpowiedz = {"id": ident, "wynik": wynik}
+            except Exception as e:
+                nastepny_blad += 1
+                id_bledu = nastepny_blad
+                bledy[id_bledu] = e
+                odpowiedz = {"id": ident, "blad": {"typ": type(e).__name__, "tekst": str(e), "id": id_bledu}}
+            zajete_odp: set[str] = set()
+            _zebierz_znaki(odpowiedz, zajete_odp)
+            odpowiedz_zamieniona = _zamien_surogaty(odpowiedz, mapa, odwrotna, zajete_odp)
+            try:
+                tekst = json.dumps(odpowiedz_zamieniona, ensure_ascii=False, separators=(",", ":"))
+            except Exception as e:
+                nastepny_blad += 1
+                id_bledu = nastepny_blad
+                bledy[id_bledu] = e
+                blad_obj = {"id": ident, "blad": {"typ": type(e).__name__, "tekst": str(e), "id": id_bledu}}
+                zajete_b: set[str] = set()
+                _zebierz_znaki(blad_obj, zajete_b)
+                tekst = json.dumps(_zamien_surogaty(blad_obj, mapa, odwrotna, zajete_b),
+                                   ensure_ascii=False, separators=(",", ":"))
+            proc.stdin.write(tekst + "\n")
+            proc.stdin.flush()
+        raise RuntimeError("jarvo-komputer przegladarka-plugin zakończył się bez wyniku")
+    finally:
+        try:
+            if proc.stdin is not None:
+                proc.stdin.close()
+        except Exception:
+            pass
+        try:
+            if proc.stdout is not None:
+                proc.stdout.close()
+        except Exception:
+            pass
+        try:
+            proc.wait(timeout=5)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                pass
+
 
 def nowe_haslo(dlugosc: int = DLUGOSC, znaki: bool = True) -> str:
-    """Hasło z `secrets`: małe i wielkie litery, cyfry i (przy `znaki`) symbole z SYMBOLE, każda grupa co najmniej raz."""
-    dlugosc = max(DLUGOSC_MIN, min(DLUGOSC_MAX, int(dlugosc)))
-    grupy = [string.ascii_lowercase, string.ascii_uppercase, string.digits] + ([SYMBOLE] if znaki else [])
-    alfabet = "".join(grupy)
-    while True:
-        haslo = "".join(secrets.choice(alfabet) for _ in range(dlugosc))
-        if all(any(z in g for z in haslo) for g in grupy):
-            return haslo
+    """Hasło z programu w Ruście: małe i wielkie litery, cyfry i (przy `znaki`) symbole z SYMBOLE, każda grupa co najmniej raz."""
+    return _uruchom({"tryb": "nowe_haslo", "dlugosc": dlugosc, "znaki": bool(znaki)})
 
 
-def _typ_identyfikatora(identyfikator: str) -> str:
-    """Jak browser_vault_save_login Hermesa: email, phone albo username."""
-    if "@" in identyfikator:
-        return "email"
-    if _RE_TELEFON.fullmatch(identyfikator) and sum(z.isdigit() for z in identyfikator) >= 7:
-        return "phone"
-    return "username"
-
-
-def _blad(rodzaj: str, tekst: str) -> str:
-    return json.dumps({"success": False, "error_type": rodzaj, "error": tekst}, ensure_ascii=False)
-
-
-def _pola_hasla(bv: Any, tid: str, nonce: str) -> list:
-    """Widoczne, edytowalne pola `input[type=password]` z inspekcji Hermesa (skrypt bez sekretu, stempel `nonce`)."""
-    from agent.vault_login_classifier import LoginControl, build_inspection_js
-    inspekcja = bv._eval_js(tid, build_inspection_js(nonce))
-    surowe = bv._parse_json_result(inspekcja.get("result")) if inspekcja.get("success") else None
-    if isinstance(surowe, str):
-        surowe = bv._parse_json_result(surowe)
-    pola = [LoginControl.from_dict(r) for r in (surowe if isinstance(surowe, list) else []) if isinstance(r, dict)]
-    return [p for p in pola if p.type == "password"]
-
-
-def _sprawdz_strone(bv: Any, tid: str) -> tuple[Any, Optional[str]]:
-    """Skupia kartę z polem hasła i zwraca (sprawdzona_strona, origin) dla Hermesa 1.0.8."""
-    bv._focus_bound_origin(tid, "", "login")
-    strona = bv._current_page_check(tid)
-    if strona is None:
-        return None, None
-    return strona, getattr(strona, "origin", None)
-
-
-def _brak_strony(bv: Any, tid: str) -> str:
-    komunikat = "Najpierw otwórz stronę rejestracji serwisu przez browser_exec; hasło jest zapisywane dla jej originu."
-    if callable(getattr(bv, "_unreadable_page_refusal", None)):
-        odmowa = bv._unreadable_page_refusal(tid, komunikat)
-        if isinstance(odmowa, dict) and odmowa.get("error_type"):
-            return json.dumps(odmowa, ensure_ascii=False)
-    return _blad("brak_strony", komunikat)
-
-
-def nowe_konto(identifier: str, label: str = "", dlugosc: int = DLUGOSC, znaki: bool = True,
-               task_id: Optional[str] = None) -> str:
-    """Nowe konto agenta na bieżącej stronie rejestracji (docstring modułu). Wynik JSON bez hasła."""
-    identyfikator = str(identifier or "").strip()
-    if not identyfikator:
-        return _blad("brak_identyfikatora", "Podaj identifier: e-mail albo login konta agenta, którym rejestrujesz konto.")
-    try:
-        from agent.redact import register_vault_redaction_value
-        from agent.vault_login_classifier import build_fill_js
-        from agent.vault_store import get_vault_store, scrub_secret_from_text
-        from tools import browser_vault_tool as bv
-    except Exception as e:                                   # noqa: BLE001 - Hermes bez sejfu albo bez cryptography
-        return _blad("sejf_niedostepny", f"Sejf Hermesa jest niedostępny w tej sesji ({type(e).__name__}), "
-                                         "więc konta z hasłem nie założysz; zgłoś to jednym zdaniem.")
-    tid = task_id or "default"
-    strona, origin = _sprawdz_strone(bv, tid)
-    if not origin:
-        return _brak_strony(bv, tid)
-    przypiecie = bv._pinned_page_session(tid, strona) if callable(getattr(bv, "_pinned_page_session", None)) \
-        else contextlib.nullcontext(None)
-    with przypiecie as odmowa_kanalu:
-        if odmowa_kanalu is not None:
-            return json.dumps(odmowa_kanalu, ensure_ascii=False)
-        nonce = secrets.token_hex(8)
-        czyszczenie = bv._stamps_removed(tid, nonce) if callable(getattr(bv, "_stamps_removed", None)) \
-            else contextlib.nullcontext()
-        with czyszczenie:
-            pola = _pola_hasla(bv, tid, nonce)
-            if not pola:
-                return _blad("brak_pola_hasla",
-                             f"Na stronie {origin} nie ma widocznego pola hasła, więc niczego nie zapisano; "
-                             "przejdź do kroku formularza z hasłem i wywołaj narzędzie ponownie.")
-            haslo = nowe_haslo(dlugosc, znaki)
-            sekret = {"password": haslo}
-            try:
-                sejf = get_vault_store()
-                host = origin.split("://", 1)[-1]
-                meta = sejf.add_item("login", (label or "").strip() or host,
-                                     {"identifier_type": _typ_identyfikatora(identyfikator), "identifier": identyfikator,
-                                      "password": haslo}, origin=origin)
-            except Exception as e:                           # noqa: BLE001 - sejf zablokowany, uszkodzony, bez klucza
-                return _blad("sejf_niedostepny",
-                             "Nie udało się zapisać hasła w sejfie Hermesa, więc niczego nie wpisano: "
-                             + scrub_secret_from_text(f"{type(e).__name__}: {e}", sekret)[:200])
-            wpisy: Optional[list[dict[str, Any]]] = None
-            odczyt: Optional[dict[str, Any]] = None
-            try:
-                register_vault_redaction_value(haslo)       # przed wpisem: żaden późniejszy wynik przeglądarki go nie pokaże
-                wpisy = [{"index": p.index, "token": "current-password", "value": haslo} for p in pola]
-                wynik = bv._eval_js_secret(tid, build_fill_js(wpisy, expected_origin=origin, nonce=nonce))
-                odp = bv._parse_json_result(wynik.get("result")) if wynik.get("success") else None
-                if isinstance(odp, str):
-                    odp = bv._parse_json_result(odp)
-                wypelnione = int(odp.get("filled", 0) or 0) if isinstance(odp, dict) else 0
-                if wypelnione and callable(getattr(bv, "_read_back", None)):
-                    odczyt = bv._read_back(tid, wpisy, nonce, origin)
-                    if not odczyt.get("success"):
-                        wypelnione = 0
-            except Exception as e:                           # noqa: BLE001 - tekst błędu bez sekretu (niżej scrub)
-                wynik = {"success": False, "error": f"{type(e).__name__}: {e}"}
-                odp = None
-                wypelnione = 0
-            finally:
-                if wpisy is not None:
-                    wpisy.clear()
-                del wpisy
-                del haslo
-            if not wypelnione:
-                try:
-                    sejf.remove_item(meta.id)                # hasło, którego strona nie dostała, nie zostaje w sejfie
-                except Exception as e:                       # noqa: BLE001
-                    logger.warning("jarvo-przegladarka: nie usunięto wpisu %s po nieudanym wpisie hasła: %s", meta.id,
-                                   type(e).__name__)
-                if isinstance(odp, dict) and odp.get("refused") == "origin_changed":
-                    powod, rodzaj = "strona zmieniła adres przed wpisem", "origin_changed"
-                elif isinstance(odczyt, dict) and not odczyt.get("success"):
-                    powod = scrub_secret_from_text(str(odczyt.get("error") or "strona odrzuciła wpisane hasło"),
-                                                   sekret)[:200]
-                    rodzaj = str(odczyt.get("error_type") or "wpis_nieudany")
-                else:
-                    powod = scrub_secret_from_text(str(wynik.get("error") or "żadne pole nie przyjęło hasła"),
-                                                   sekret)[:200]
-                    rodzaj = str(wynik.get("error_type") or "wpis_nieudany")
-                sekret.clear()
-                return _blad(rodzaj,
-                             f"Hasła nie wpisano w stronę ({powod}), więc wpis w sejfie usunięto i nic nie zostało zapisane.")
-            sekret.clear()
-            return json.dumps({"success": True, "handle": meta.id, "origin": origin, "identifier": identyfikator,
-                               "wypelnione_pola": wypelnione, "next": DALEJ}, ensure_ascii=False)
+_NOWE_HASLO_ORYGINAL = nowe_haslo
 
 
 def obsluz_nowe_konto(args: Any, **kw: Any) -> str:
     """Handler narzędzia: ogrodzenie strony jak inne narzędzia sejfu (dzierżawa Bot Desktop), wynik bez hasła."""
     args = args if isinstance(args, dict) else {}
     tid = kw.get("task_id")
-    try:
-        dlugosc = int(args.get("dlugosc") or DLUGOSC)
-    except (TypeError, ValueError):
-        dlugosc = DLUGOSC
-    znaki = args.get("znaki")
-    znaki = True if znaki is None else (znaki if isinstance(znaki, bool) else str(znaki).lower() not in ("false", "0", "nie"))
+    hook_haslo = nowe_haslo is not _NOWE_HASLO_ORYGINAL
 
     def zadanie() -> str:
-        return nowe_konto(str(args.get("identifier") or ""), str(args.get("label") or ""), dlugosc, znaki, task_id=tid)
+        return _uruchom({"tryb": "obsluz", "args": args, "task_id": tid, "hook_haslo": hook_haslo})
     try:
         from tools import browser_vault_tool as bv
     except ImportError:
-        return zadanie()                                     # Hermes bez sejfu: nowe_konto powie to samo jednym błędem
+        return zadanie()                                     # Hermes bez sejfu: program powie to samo jednym błędem
     return bv._fenced_page_op(tid, zadanie)
 
 
