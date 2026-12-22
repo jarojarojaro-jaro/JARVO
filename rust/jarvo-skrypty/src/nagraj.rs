@@ -3,13 +3,13 @@
 //! Logika, stan, strażnik i ffmpeg są w `jarvo_rdzen::profiles_nagraj`; tutaj wypisanie tych samych
 //! tekstów na stdout i stderr, kod wyjścia jak `sys.exit(main())` w Pythonie oraz program strażnika.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use jarvo_rdzen::fundament::skrot::sha256_hex;
-use jarvo_rdzen::profiles_nagraj::{self as rdzen, WynikCli, ZegarSystemowy};
+use jarvo_rdzen::profiles_nagraj::{self as rdzen, ZegarSystemowy};
 
 fn wypisz_stdout(tekst: &str) {
     let stdout = io::stdout();
@@ -29,7 +29,10 @@ fn wypisz_stderr(tekst: &str) {
 fn prefiks_wywołania() -> Vec<OsString> {
     let argumenty: Vec<OsString> = std::env::args_os().collect();
     for i in 1..argumenty.len() {
-        if argumenty[i] == "skrypt" && i + 1 < argumenty.len() && argumenty[i + 1] == "nagraj" {
+        if argumenty[i].as_os_str() == OsStr::new("skrypt")
+            && i + 1 < argumenty.len()
+            && argumenty[i + 1].as_os_str() == OsStr::new("nagraj")
+        {
             return vec![argumenty[i].clone(), argumenty[i + 1].clone()];
         }
     }
@@ -129,7 +132,11 @@ fn program_straza() -> (PathBuf, PathBuf) {
 
 /// Uruchamia `nagraj.py` z argumentami `argv` (bez nazwy skryptu); `prog` to `nagraj.py`.
 pub fn uruchom(argv: &[String]) -> i32 {
-    let (python, skrypt) = program_straza();
+    let (python, skrypt) = if argv.iter().any(|arg| arg == "start") {
+        program_straza()
+    } else {
+        (PathBuf::from("jarvo"), PathBuf::from("skrypt"))
+    };
     let mut zegar = ZegarSystemowy;
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     let wynik = match rdzen::main_z_przerwaniem(
