@@ -193,7 +193,7 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: .
         run: |
-          python -m pip install -r requirements-dev.txt
+          python -m pip install -r requirements-dev.txt numpy
           python tests/porownanie_panelu/systemy.py oryginal
       - name: Wersja wyroczni Hermesa
         id: hermes

@@ -126,10 +126,16 @@ fn odpowiedz_blad(blad: Blad) -> Response {
         | Blad::Json { .. } => 400,
         _ => 500,
     };
-    let detail = if status == 500 {
-        format!("błąd skarbca: {blad}")
-    } else {
-        blad.to_string()
+    let detail = match &blad {
+        // Otwarcie pliku w Pythonie idzie przez bibliotekę C: brak pliku to `Errno 2` także na Windows.
+        Blad::System {
+            sciezka: Some(sciezka), ..
+        } if status == 404 => format!(
+            "[Errno 2] No such file or directory: {}",
+            jarvo_fundament::system::repr_napisu(&sciezka.to_string_lossy())
+        ),
+        _ if status == 500 => format!("błąd skarbca: {blad}"),
+        _ => blad.to_string(),
     };
     crate::odpowiedz_json(status, &json!({"detail": detail}))
 }

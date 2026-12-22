@@ -50,7 +50,7 @@ def _diag(napis):
     except OSError:
         pass
 args = sys.argv[1:]
-with open(Path(os.environ['HERMES_HOME']) / 'skrypty.log', 'a', encoding='utf-8') as f:
+with open(Path(os.environ['HERMES_HOME']) / 'skrypty.log', 'a', encoding='utf-8', newline='\n') as f:
     f.write('projekt\\t' + '\\t'.join(args) + '\\n')
 _diag('start')
 if args and args[0] == 'efekt':
@@ -73,7 +73,7 @@ sys.exit(0)
 import os, sys
 from pathlib import Path
 args = sys.argv[1:]
-with open(Path(os.environ['HERMES_HOME']) / 'skrypty.log', 'a', encoding='utf-8') as f:
+with open(Path(os.environ['HERMES_HOME']) / 'skrypty.log', 'a', encoding='utf-8', newline='\n') as f:
     f.write('film\\t' + '\\t'.join(args) + '\\n')
 if args and args[0] == 'lektor':
     dest = Path(args[args.index('-o') + 1])
@@ -98,7 +98,7 @@ def _diag(napis):
 args = sys.argv[1:]
 if len(args) >= 2 and args[0] == 'skrypt':
     nazwa, reszta = args[1], args[2:]
-    with open(Path(os.environ['HERMES_HOME']) / 'skrypty.log', 'a', encoding='utf-8') as f:
+    with open(Path(os.environ['HERMES_HOME']) / 'skrypty.log', 'a', encoding='utf-8', newline='\n') as f:
         f.write(nazwa + '\\t' + '\\t'.join(reszta) + '\\n')
     if nazwa == 'projekt':
         _diag('start')
